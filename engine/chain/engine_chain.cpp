@@ -1579,24 +1579,29 @@ static inline void final_sample_guard(float* dst, int total_samples) {
 }
 
 
-static bool mc_vendor_tail_active(auradsp_handle h) {
-    return h->jdsp.convolverEnabled || h->jdsp.ddcEnabled ||
-           h->jdsp.liveprogEnabled || h->jdsp.crossfeedEnabled ||
-           h->jdsp.sterEnhEnabled;
+/* 离散 MC 里所有只作用于前置 FL/FR 对的 vendor 级，合成一次调用。
+ *
+ * [B2-R1] 旧实现分成两段：bass 在 EQ 前一次、尾链在 EQ 后一次，各走一次
+ * `JamesDSPProcessMultiplexedStageSet` → 高采样率下 FL/FR 每块过两趟 ASRC
+ * （64 抽头 FIR，半长 32 工作样本 ≈ 0.67ms/次），比 C/LFE/SL/SR 多约 1.3ms，
+ * 且第二次转换的滤波历史里混着 bass 之前的样本（块率污染）。
+ * 现在合成一次转换：bass 随尾链落到 EQ/arbmag 之后（与立体声的低音顺序
+ * 不再一致——这是本轮明确接受的取舍，换取声道间不再错拍）。
+ * 增删任一级都要同步 kMcVendorTailStages 与 kMcVendorTailIds。 */
+static constexpr int kMcVendorTailStages[] = {2, 6, 7, 9, 10, 11};
+static constexpr const char* kMcVendorTailIds =
+    "bass,convolver,ddc,liveprog,crossfeed,stereo";
+
+static bool mc_vendor_flfr_active(auradsp_handle h) {
+    return h->jdsp.bassBoostEnabled || h->jdsp.convolverEnabled ||
+           h->jdsp.ddcEnabled || h->jdsp.liveprogEnabled ||
+           h->jdsp.crossfeedEnabled || h->jdsp.sterEnhEnabled;
 }
 
-/* 离散 MC 的 vendor 尾链：stage 索引与 id 串必须逐项对应。
- * 索引表供逐声道网格采样，id 串供 StageSet 处理——增删任一项都要两边同步
- * （B2-R2：旧实现把索引表内联在 else 分支里，和 id 串是两份独立字面量，
- * 一旦有人改了一边就会静默错位）。 */
-static constexpr int kMcVendorTailStages[] = {6, 7, 9, 10, 11};
-static constexpr const char* kMcVendorTailIds =
-    "convolver,ddc,liveprog,crossfeed,stereo";
-
-/* 尾链真处理后采样：这些 stage 只作用于 FL/FR（Category B），其余声道本轮
- * 根本没被碰过，按直通采样即可；FL/FR 必须取 StageSet 内部逐 stage 采到的
- * 真峰值（jdsp.stagePeakL/R），否则 6/7/9/10/11 会全部显示同一个"尾链输出"
- * 电平，看起来像五级一模一样的效果器。 */
+/* 合成调用真处理后采样：这些 stage 只作用于 FL/FR（Category B），其余声道
+ * 本轮根本没被碰过，按直通采样即可；FL/FR 必须取 StageSet 内部逐 stage 采到
+ * 的真峰值（jdsp.stagePeakL/R），否则整组会全部显示同一个"组输出"电平，
+ * 看起来像六级一模一样的效果器。 */
 static inline void sample_vendor_tail_grid(auradsp_handle h, const float* dst,
                                            int frames, int ch) {
     for (const int stage : kMcVendorTailStages) {
@@ -1675,38 +1680,21 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     sample_stage_mc_vendor(h, 1, dst, frames, ch);   /* Stage 1: Comp (S1 补接) */
 
     // 3. Category B 跨声道/声场效果器与前置 FL/FR vendor 核心（仅作用于前置立体声对，保持环绕声场完整性）
-    // Step 11: Vendor bass (前置 FL/FR 对)
-    if (h->shelf_scratch && h->mx_stereo && h->jdsp.bassBoostEnabled) {
+    /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
+     * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
+     * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
+     * 不进 ASRC、没有跨声道时差代价。 */
+    if (h->shelf_scratch && h->mx_stereo && h->jdsp.bassBoostEnabled &&
+        h->p.bass_enable.load(std::memory_order_relaxed)) {
         for (int i = 0; i < frames; ++i) {
             h->shelf_scratch[i * 2]     = dst[i * ch + 0];
             h->shelf_scratch[i * 2 + 1] = dst[i * ch + 1];
         }
-
-        if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-            basspsycho_process(h, h->shelf_scratch, frames);
-        }
-
-        /* [PATCHED-AuraDSP P-020 B4] 门控改走「本次调用」参数 */
-        AuraStageGates g;
-        g.tube = 0;    /* tube 已由 tube_process_mc 逐声道处理 */
-        g.comp = 0;    /* comp 已由 comp_process_mc 逐声道处理 */
-        g.bass = -1;   /* bass 只看全局 bassBoostEnabled（控制线程不写） */
-        g.eq = 0;      /* eq 已由 eq_process_mc 逐声道处理 */
-        g.arbmag = 0;  /* arbmag 逐声道改走池，不在链内跑 FL/FR 对 */
-        g.limiter = 0; /* MC 侧由 limiter_process_mc 承担 lookahead/link/mask */
-
-        JamesDSPProcessMultiplexedStageSet(&h->jdsp, h->shelf_scratch,
-                                           h->mx_stereo, (size_t)frames,
-                                           "bass", 1, &g);
-
+        basspsycho_process(h, h->shelf_scratch, frames);
         for (int i = 0; i < frames; ++i) {
-            dst[i * ch + 0] = h->mx_stereo[i * 2];
-            dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
+            dst[i * ch + 0] = h->shelf_scratch[i * 2];
+            dst[i * ch + 1] = h->shelf_scratch[i * 2 + 1];
         }
-    } else {
-        /* bass 关：本级直通。逐声道网格也要写，否则 8 声道条会停在
-         * 上一次开启 bass 时的电平（B2-R2 的同一类陈旧槽）。 */
-        sample_stage_mc_vendor(h, 2, dst, frames, ch);
     }
 
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
@@ -1727,17 +1715,18 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     }
     sample_stage_mc_vendor(h, 4, dst, frames, ch);   /* Stage 4: Arbmag 输出（S1 改镜像口：网格+L/R 同源） */
 
-    // Step 14: Category B 其余 vendor 核心（仅作用于前置 FL/FR，保持环绕声场完整性）
+    /* Step 14: Category B 全部 FL/FR vendor 核心（含 bass）合成一次调用。
+     * 只在这里做一次 ASRC——bass 从 EQ 前移到本组之后（B2-R1 的取舍）。 */
     if (h->shelf_scratch && h->mx_stereo) {
         AuraStageGates g;
         g.tube = 0;
         g.comp = 0;
-        g.bass = 0;
+        g.bass = -1;   /* bass 只看全局 bassBoostEnabled（控制线程不写） */
         g.eq = 0;
         g.arbmag = 0;
         g.limiter = 0;
 
-        if (mc_vendor_tail_active(h)) {
+        if (mc_vendor_flfr_active(h)) {
             for (int i = 0; i < frames; ++i) {
                 h->mx_stereo[i * 2]     = dst[i * ch + 0];
                 h->mx_stereo[i * 2 + 1] = dst[i * ch + 1];

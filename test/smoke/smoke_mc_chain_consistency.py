@@ -197,9 +197,71 @@ def check_reverb_range(kind):
     print(f"PASS reverb {kind} range maxdev={dev:.6f}")
 
 
+def check_flfr_merge():
+    """B2-R1：bass 与尾链合并成一次 FL/FR vendor 调用后的行为守卫。
+
+    为什么不用"两次转换 vs 一次转换"的延迟差做判据：这里的 ASRC 是
+    **最小相位**设计（`isminphase = 1`），群延迟不体现在冲激首达上，
+    会和 basspsycho 的线性相位 FIR（192 帧 @48k，96k 下 384 帧）混在一起
+    测不出来。能确定性守住的是合并语义本身：
+
+      · 空链仍然逐样本对齐（不因为改了分支就多跑一次转换）；
+      · 只开 bass、只开尾链、两者同开都必须有声（合并没把哪一级吃掉）；
+      · 两级串联：同开的延迟不小于任一单级，也不超过两级之和（不是并联
+        或重复处理）。
+    """
+    def probe(bass_on, tail_on):
+        e = Engine(96000.0, 512, 8)
+        e.isolate()
+        e.set_f("bass.gain", 6.0)
+        e.set_i("bass.enable", 1 if bass_on else 0)
+        # stereo.enable 只有在 mix>0 时才真的置位（apply_stereo 的门控），
+        # 而 isolate() 会把 mix 归零，所以这里显式给一个非零 mix。
+        e.set_i("stereo.enable", 1 if tail_on else 0)
+        e.set_f("stereo.mix", 0.5 if tail_on else 0.0)
+        frames = e.block * 6
+        src = [0.0] * (frames * e.ch)
+        src[0] = 0.5
+        out = []
+        for block in range(6):
+            chunk = src[block * e.block * e.ch:(block + 1) * e.block * e.ch]
+            out.extend(e.process(chunk))
+        e.close()
+        first = -1
+        peak = 0.0
+        for i in range(frames):
+            v = out[i * e.ch]
+            if first < 0 and abs(v) > 1e-4:
+                first = i
+            peak = max(peak, abs(v))
+        return first, peak
+
+    none_delay, none_peak = probe(False, False)
+    bass_delay, bass_peak = probe(True, False)
+    tail_delay, tail_peak = probe(False, True)
+    both_delay, both_peak = probe(True, True)
+    print(f"PASS MC FL/FR merge delay none={none_delay} bass={bass_delay} "
+          f"tail={tail_delay} both={both_delay} "
+          f"peaks={none_peak:.3f}/{bass_peak:.3f}/{tail_peak:.3f}/{both_peak:.3f}")
+    assert none_delay == 0, f"empty MC chain must stay sample-aligned, got {none_delay}"
+    assert bass_peak > 1e-3, "bass-only path went silent"
+    assert tail_peak > 1e-3, "tail-only path went silent"
+    assert both_peak > 1e-3, "merged FL/FR path went silent"
+    assert bass_delay > 0 and tail_delay > 0, (
+        f"both vendor segments must still delay: bass={bass_delay} tail={tail_delay}")
+    assert both_delay >= max(bass_delay, tail_delay) - 1, (
+        "merged path must be the series of both stages: "
+        f"bass={bass_delay} tail={tail_delay} both={both_delay}")
+    assert both_delay <= bass_delay + tail_delay + 8, (
+        "merged path must not run either stage twice: "
+        f"bass={bass_delay} tail={tail_delay} both={both_delay}")
+
+
 def run_mode(mode):
     if mode == "noop_asrc":
         check_noop_asrc()
+    elif mode == "flfr_merge":
+        check_flfr_merge()
     elif mode == "limiter_mask":
         check_limiter_mask()
     elif mode == "comp_gr":
@@ -218,7 +280,7 @@ def run_mode(mode):
 
 def main():
     modes = sys.argv[1:] or [
-        "noop_asrc", "limiter_mask", "comp_gr", "reverb_room",
+        "noop_asrc", "flfr_merge", "limiter_mask", "comp_gr", "reverb_room",
         "reverb_width", "probe_topology", "latency_rate",
     ]
     for mode in modes:
