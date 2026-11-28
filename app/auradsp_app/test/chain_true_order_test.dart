@@ -159,7 +159,7 @@ void main() {
       expect(card.contains('trueChainOrderFrom'), isTrue);
       expect(card.contains('isChainPinnedStage'), isTrue);
       expect(card.contains('discreteMc:_discreteMc'), isTrue);
-      expect(card.contains('if(_discreteMc)return;'), isTrue);
+      expect(card.contains('if(_discreteMc){return;}'), isTrue);
       expect(card.contains('lock_outline_rounded'), isTrue);
       expect(card.contains('addListener(_onModelChanged)'), isTrue);
       expect(

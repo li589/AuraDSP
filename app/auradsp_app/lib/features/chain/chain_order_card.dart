@@ -66,7 +66,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   void _onModelChanged() {
     final discreteMc = _discreteMc;
     if (widget.model.graphOrder == _lastSyncedRaw &&
-        discreteMc == _lastDiscreteMc) return;
+        discreteMc == _lastDiscreteMc) {
+      return;
+    }
     setState(_initOrderFromModel);
   }
 
@@ -156,7 +158,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                   itemCount: _order.length,
                   // ignore: deprecated_member_use
                   onReorder: (oldI, newI) {
-                    if (_discreteMc) return;
+                    if (_discreteMc) {
+                      return;
+                    }
                     setState(() {
                       if (newI > oldI) newI -= 1;
                       final item = _order.removeAt(oldI);
