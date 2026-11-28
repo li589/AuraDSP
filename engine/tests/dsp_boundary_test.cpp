@@ -8,6 +8,10 @@
 #include <cstring>
 #include <memory>
 
+extern "C" void VTInit(VacuumTube* tube, double fs);
+extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
+                          float* outLeft, float* outRight, size_t frames);
+
 namespace {
 int failures = 0;
 
@@ -127,6 +131,87 @@ int RunGateBoundary() {
     return failures;
 }
 
+int RunHarmonicBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.exciter_amount.store(0.01f, std::memory_order_relaxed);
+    h->p.exciter_oversample.store(1, std::memory_order_relaxed);
+    h->p.exciter_hifreq.store(3000.0f, std::memory_order_relaxed);
+    float impulse[2] = {1.0f, 0.0f};
+    exciter_process(h.get(), impulse, 1);
+    Check(std::fabs(impulse[0]) < 1e-6f,
+          "exciter dry path must retain the 21-sample oversampler latency");
+    float silence[2] = {};
+    for (int i = 0; i < 21; ++i) exciter_process(h.get(), silence, 1);
+    Check(silence[0] > 0.99f, "exciter dry impulse must emerge after 21 samples");
+
+    h->p.exciter_amount.store(0.0f, std::memory_order_relaxed);
+    float zeroOutput[2] = {0.25f, -0.5f};
+    exciter_process(h.get(), zeroOutput, 1);
+    Check(zeroOutput[0] == 0.25f && zeroOutput[1] == -0.5f,
+          "zero exciter must be bit exact");
+    Check(h->exc_os[0].up_pos == 0 && h->exc_os[0].down_pos == 0,
+          "zero exciter must reset and not advance its oversampler");
+
+    h->p.exciter_amount.store(0.01f, std::memory_order_relaxed);
+    h->p.exciter_channels.store(0x03, std::memory_order_relaxed);
+    float mcImpulse[2] = {1.0f, 0.0f};
+    exciter_process_mc(h.get(), mcImpulse, 1, 2);
+    Check(std::fabs(mcImpulse[0]) < 1e-6f,
+          "MC exciter dry path must retain the 21-sample oversampler latency");
+    float mcSilence[2] = {};
+    for (int i = 0; i < 21; ++i) exciter_process_mc(h.get(), mcSilence, 1, 2);
+    Check(mcSilence[0] > 0.99f, "MC exciter dry impulse must emerge after 21 samples");
+
+    auto p = std::make_unique<auradsp_handle_s>();
+    p->sample_rate = 48000.0f;
+    p->p.bass_harmonics.store(1.0f, std::memory_order_relaxed);
+    p->p.bass_harmonicblend.store(1.0f, std::memory_order_relaxed);
+    p->p.bass_oversample.store(1, std::memory_order_relaxed);
+    p->p.bass_subfreq.store(10.0f, std::memory_order_relaxed);
+    p->p.bass_cutoff_f.store(120.0f, std::memory_order_relaxed);
+    float psychoImpulse[2] = {1.0f, 0.0f};
+    basspsycho_process(p.get(), psychoImpulse, 1);
+    Check(std::fabs(psychoImpulse[0]) < 1e-6f,
+          "basspsycho dry path must retain the 21-sample oversampler latency");
+    float psychoSilence[2] = {};
+    for (int i = 0; i < 21; ++i) basspsycho_process(p.get(), psychoSilence, 1);
+    Check(psychoSilence[0] > 0.99f, "basspsycho dry impulse must emerge after 21 samples");
+    p->p.bass_harmonics.store(0.0f, std::memory_order_relaxed);
+    float psychoZero[2] = {0.25f, -0.5f};
+    basspsycho_process(p.get(), psychoZero, 1);
+    Check(psychoZero[0] == 0.25f && psychoZero[1] == -0.5f,
+          "zero basspsycho must be bit exact");
+    Check(p->psycho_os[0].up_pos == 0 && p->psycho_os[0].down_pos == 0,
+          "zero basspsycho must reset and not advance its oversampler");
+    return failures;
+}
+
+int RunTubeDcBoundary() {
+    VacuumTube tube = {};
+    VTInit(&tube, 48000.0);
+    tube.character = 0;
+    tube.drywet = 1.0f;
+    tube.outcomp = 0.0f;
+    tube.pregain = 4.0f;
+    tube.postgain = 0.25f;
+    float left[9600], right[9600], outLeft[9600], outRight[9600];
+    for (int i = 0; i < 9600; ++i) {
+        left[i] = right[i] = (i / 240) % 2 == 0 ? 1.0f : -1.0f;
+    }
+    VTProcess(&tube, left, right, outLeft, outRight, 9600);
+    double mean = 0.0;
+    double energy = 0.0;
+    for (int i = 4800; i < 9600; ++i) {
+        mean += outLeft[i];
+        energy += outLeft[i] * outLeft[i];
+    }
+    mean /= 4800.0;
+    Check(std::fabs(mean) < 0.01, "Tube squared-harmonic branch must reject DC");
+    Check(std::sqrt(energy / 4800.0) > 0.02, "Tube DC blocker must preserve harmonics");
+    return failures;
+}
+
 int RunMultimodalEqBoundary() {
     auto jdsp = std::make_unique<JamesDSPLib>();
     std::memset(jdsp.get(), 0, sizeof(JamesDSPLib));
@@ -212,6 +297,8 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
     else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
     else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
+    else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
+    else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");

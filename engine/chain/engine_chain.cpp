@@ -319,9 +319,12 @@ void reset_channel_state_rt(auradsp_handle h) {
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->exc_lp[c] = 0.0f;
         h->exc_os[c].reset();
+        for (int i = 0; i < 32; ++i) h->exc_dry[c][i] = 0.0f;
+        h->exc_dry_pos[c] = 0;
         h->loud_lp[c] = 0.0f;
         h->loud_hp[c] = 0.0f;
     }
+    h->exc_zero_active = false;
     h->loud_level = 0.0;
 
     /* 6. limiter */
@@ -352,6 +355,11 @@ void reset_channel_state_rt(auradsp_handle h) {
     h->psy_sub_r = 0.0f;
     h->psycho_os[0].reset();
     h->psycho_os[1].reset();
+    for (int c = 0; c < 2; ++c) {
+        for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
+        h->psycho_dry_pos[c] = 0;
+    }
+    h->psycho_zero_active = false;
 
     /* 8. haas */
     if (h->haas_ring && h->haas_ring_len > 0) {
