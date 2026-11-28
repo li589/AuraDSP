@@ -419,6 +419,7 @@ struct McReverbState {
     /* 重置请求（控制线程写、RT 线程消费）。直接清 1MB 延迟线会让湿声
      * 瞬间归零形成爆音；RT 侧先做 5ms 湿声淡出，再清状态。 */
     std::atomic<int32_t> reset_req{0};
+    bool  clear_pending = false;   /* 淡出归零后，下一块入口才清状态 */
     float fade = 1.0f;            /* 湿声淡出系数（1=正常，0=静音） */
     bool  fading_out = false;
 };

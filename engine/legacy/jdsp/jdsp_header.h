@@ -229,13 +229,21 @@ typedef struct
 //   for each abitrary length sample:
 //   float outputL, outputR;
 //   sf_reverb_process(&rv, inputL, inputR, &outputL, &outputR);
+/* [PATCHED-AuraDSP P-068] 192k/osf2 全长度固定容量；长延迟独立扩容，避免污染短延迟槽。 */
 #define SF_REVERB_DS        3000
+#define SF_REVERB_DSL       40000
 typedef struct
 {
 	int pos;                 // current write position
 	int size;                // delay size
 	float buf[SF_REVERB_DS]; // delay buffer
 } sf_rv_delay_st;
+typedef struct
+{
+	int pos;
+	int size;
+	float buf[SF_REVERB_DSL];
+} sf_rv_long_delay_st;
 // 1st order IIR filter
 typedef struct
 {
@@ -263,7 +271,7 @@ typedef struct
 typedef struct
 {
 	int             delaytblL[18], delaytblR[18];
-	sf_rv_delay_st  delayPWL, delayPWR;
+	sf_rv_long_delay_st delayPWL, delayPWR;
 	sf_rv_delay_st  delayRL, delayLR;
 	sf_rv_biquad_st allpassXL, allpassXR;
 	sf_rv_biquad_st allpassL, allpassR;
@@ -306,7 +314,7 @@ typedef struct
 } sf_rv_lfo_st;
 // all-pass filter
 // maximum size
-#define SF_REVERB_APS       3400
+#define SF_REVERB_APS       5120
 typedef struct
 {
 	int pos;
@@ -317,8 +325,8 @@ typedef struct
 } sf_rv_allpass_st;
 // 2nd order all-pass filter
 // maximum sizes of the two buffers
-#define SF_REVERB_AP2S1     4200
-#define SF_REVERB_AP2S2     3000
+#define SF_REVERB_AP2S1     23040
+#define SF_REVERB_AP2S2     7040
 typedef struct
 {
 	//    line 1                 line 2
@@ -330,10 +338,10 @@ typedef struct
 } sf_rv_allpass2_st;
 // 3rd order all-pass filter with modulation
 // maximum sizes of the three buffers and maximum mod size of the first line
-#define SF_REVERB_AP3S1     4000
-#define SF_REVERB_AP3M1     600
-#define SF_REVERB_AP3S2     2000
-#define SF_REVERB_AP3S3     3000
+#define SF_REVERB_AP3S1     16384
+#define SF_REVERB_AP3M1     384
+#define SF_REVERB_AP3S2     9216
+#define SF_REVERB_AP3S3     15104
 typedef struct
 {
 	//    line 1 (with modulation)                 line 2                 line 3
@@ -345,8 +353,8 @@ typedef struct
 } sf_rv_allpass3_st;
 // modulated all-pass filter
 // maximum size and maximum mod size
-#define SF_REVERB_APMS      3600
-#define SF_REVERB_APMM      137
+#define SF_REVERB_APMS      7040
+#define SF_REVERB_APMM      384
 typedef struct
 {
 	int rpos, wpos;
@@ -358,7 +366,7 @@ typedef struct
 } sf_rv_allpassm_st;
 // comb filter
 // maximum size of the buffer
-#define SF_REVERB_CS        1500
+#define SF_REVERB_CS        8704
 typedef struct
 {
 	int pos;
@@ -368,7 +376,7 @@ typedef struct
 //
 // the final reverb state structure
 //
-// note: this struct is about 1Mb
+// note: this struct is about 3.5MiB with 192k/osf2 fixed capacities
 typedef struct
 {
 	sf_rv_earlyref_st   earlyref;
@@ -380,23 +388,23 @@ typedef struct
 	sf_rv_allpassm_st   diffL[10], diffR[10];
 	sf_rv_allpass_st    crossL[4], crossR[4];
 	sf_rv_iir1_st       clpfL, clpfR; // cross LPF
-	sf_rv_delay_st      cdelayL, cdelayR; // cross delay
+	sf_rv_long_delay_st cdelayL, cdelayR; // cross delay
 	sf_rv_biquad_st     bassapL, bassapR; // bass all-pass
 	sf_rv_biquad_st     basslpL, basslpR; // bass lowpass
 	sf_rv_iir1_st       damplpL, damplpR; // dampening lowpass
 	sf_rv_allpassm_st   dampap1L, dampap1R; // dampening all-pass (1)
 	sf_rv_delay_st      dampdL, dampdR; // dampening delay
 	sf_rv_allpassm_st   dampap2L, dampap2R; // dampening all-pass (2)
-	sf_rv_delay_st      cbassd1L, cbassd1R; // cross-fade bass delay (1)
+	sf_rv_long_delay_st cbassd1L, cbassd1R; // cross-fade bass delay (1)
 	sf_rv_allpass2_st   cbassap1L, cbassap1R; // cross-fade bass allpass (1)
-	sf_rv_delay_st      cbassd2L, cbassd2R; // cross-fade bass delay (2)
+	sf_rv_long_delay_st cbassd2L, cbassd2R; // cross-fade bass delay (2)
 	sf_rv_allpass3_st   cbassap2L, cbassap2R; // cross-fade bass allpass (2)
 	sf_rv_lfo_st        lfo2;
 	sf_rv_iir1_st       lfo2_lpf;
 	sf_rv_comb_st       combL, combR;
 	sf_rv_biquad_st     lastlpfL, lastlpfR;
-	sf_rv_delay_st      lastdelayL, lastdelayR;
-	sf_rv_delay_st      inpdelayL, inpdelayR;
+	sf_rv_long_delay_st  lastdelayL, lastdelayR;
+	sf_rv_long_delay_st  inpdelayL, inpdelayR;
 	int outco[32];
 	float loopdecay;
 	float wet1, wet2;

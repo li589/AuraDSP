@@ -8,10 +8,23 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 extern "C" void VTInit(VacuumTube* tube, double fs);
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
                           float* outLeft, float* outRight, size_t frames);
+extern "C" void sf_presetreverb(sf_reverb_state_st* reverb, int rate,
+                                sf_reverb_preset preset);
+extern "C" void sf_advancereverb(sf_reverb_state_st* reverb, int rate,
+                                 int oversamplefactor, float ertolate,
+                                 float erefwet, float dry, float ereffactor,
+                                 float erefwidth, float width, float wet,
+                                 float wander, float bassb, float spin,
+                                 float inputlpf, float basslpf,
+                                 float damplpf, float outputlpf,
+                                 float rt60, float delay);
+extern "C" void sf_reverb_process(sf_reverb_state_st* reverb, float inputL,
+                                  float inputR, float* outputL, float* outputR);
 
 namespace {
 int failures = 0;
@@ -340,6 +353,155 @@ int RunSpatialBoundary() {
     return failures;
 }
 
+int RunReverbStateBoundary() {
+    auto low = std::make_unique<sf_reverb_state_st>();
+    auto high = std::make_unique<sf_reverb_state_st>();
+    sf_presetreverb(low.get(), 44100, SF_REVERB_PRESET_PLATEHIGH);
+    sf_presetreverb(high.get(), 48000, SF_REVERB_PRESET_PLATEHIGH);
+    const double lowDelay = (double)low->outco[7] / 44100.0;
+    const double highDelay = (double)high->outco[7] / 48000.0;
+    Check(std::fabs(lowDelay - highDelay) / highDelay < 0.01,
+          "vendor reverb tuning must preserve physical delay across rates");
+
+    for (int preset = SF_REVERB_PRESET_PLATEHIGH;
+         preset <= SF_REVERB_PRESET_LONGREVERB2; ++preset) {
+        auto rv = std::make_unique<sf_reverb_state_st>();
+        sf_presetreverb(rv.get(), 192000, (sf_reverb_preset)preset);
+        Check(rv->earlyref.delayPWL.size == rv->earlyref.delaytblL[17] + 10 &&
+              rv->earlyref.delayPWR.size == rv->earlyref.delaytblR[17] + 10,
+              "192k early reflections must not clamp their shared delay");
+        Check(rv->combL.size > 8000 && rv->cdelayL.size > 17000 &&
+              rv->cbassd1R.size > 16000 && rv->cbassd2R.size > 5600,
+              "192k osf2 comb and cross delays must not clamp");
+        Check(rv->diffL[0].size > 7000 && rv->cbassap1L.size1 > 21000 &&
+              rv->cbassap1R.size1 > 22000 && rv->cbassap2L.size1 > 13000 &&
+              rv->cbassap2R.size1 > 16000 && rv->cbassap2L.size2 > 9000 &&
+              rv->cbassap2L.size3 > 14000 && rv->cbassap2R.size3 > 15000,
+              "192k osf2 allpass capacities must cover tuned delays");
+        double tail_energy = 0.0;
+        bool finite = true;
+        for (int i = 0; i < 4000; ++i) {
+            const float input = (i == 0) ? 0.5f : 0.0f;
+            float outL = 0.0f, outR = 0.0f;
+            sf_reverb_process(rv.get(), input, input, &outL, &outR);
+            finite = finite && std::isfinite(outL) && std::isfinite(outR);
+            if (i >= 100) tail_energy += (double)outL * outL + (double)outR * outR;
+        }
+        Check(finite && tail_energy > 1e-8,
+              "192k osf2 presets must produce a finite non-empty tail");
+    }
+
+    auto custom = std::make_unique<sf_reverb_state_st>();
+    sf_advancereverb(custom.get(), 192000, 2, 0.0f, -30.0f, -12.0f, 2.5f,
+                     1.0f, 1.0f, 1.0f, 0.25f, 0.15f, 0.7f, 18000.0f,
+                     1000.0f, 16000.0f, 18000.0f, 1.8f, 0.1f);
+    Check(custom->earlyref.delayPWL.size == custom->earlyref.delaytblL[17] + 10,
+          "custom early reflections must retain the 2.5x room capacity");
+    Check(custom->lastdelayL.size >= 38000,
+          "100ms predelay at 192k/osf2 must retain full capacity");
+    Check(sizeof(sf_reverb_state_st) < 8u * 1024u * 1024u,
+          "vendor reverb state must stay below the 8MiB gate");
+
+    auto measure_first_wet = [](float delay) {
+        auto rv = std::make_unique<sf_reverb_state_st>();
+        sf_advancereverb(rv.get(), 48000, 2, 0.0f, -100.0f, -100.0f, 1.0f,
+                         1.0f, 1.0f, 0.0f, 0.25f, 0.15f, 0.7f, 18000.0f,
+                         1000.0f, 16000.0f, 18000.0f, 1.8f, delay);
+        for (int i = 0; i < 12000; ++i) {
+            const float input = (i == 0) ? 1.0f : 0.0f;
+            float outL = 0.0f, outR = 0.0f;
+            sf_reverb_process(rv.get(), input, input, &outL, &outR);
+            if (std::fabs(outL) > 1e-4f) return i;
+        }
+        return -1;
+    };
+    const int firstWet0 = measure_first_wet(0.0f);
+    const int firstWet100 = measure_first_wet(0.1f);
+    Check(firstWet0 >= 0 && std::fabs((float)(firstWet100 - firstWet0 - 4800)) <= 2.0f,
+          "100ms vendor predelay must remain sample accurate");
+
+    auto configure = [](auradsp_handle_s& handle) {
+        handle.sample_rate = 48000.0f;
+        handle.p.reverb_preset.store(-2, std::memory_order_relaxed);
+        handle.p.fv_decay.store(0.7f, std::memory_order_relaxed);
+        handle.p.fv_damp.store(0.5f, std::memory_order_relaxed);
+        handle.p.fv_roomsize.store(1.2f, std::memory_order_relaxed);
+        handle.p.fv_width.store(1.0f, std::memory_order_relaxed);
+        handle.p.fv_wet.store(1.0f, std::memory_order_relaxed);
+        handle.p.fv_dry.store(0.0f, std::memory_order_relaxed);
+        handle.p.reverb_predelay.store(0.0f, std::memory_order_relaxed);
+        handle.p.reverb_lfe.store(0, std::memory_order_relaxed);
+        handle.p.reverb_autogain.store(0, std::memory_order_relaxed);
+        handle.p.reverb_outgain.store(0.0f, std::memory_order_relaxed);
+    };
+    auto mc = std::make_unique<auradsp_handle_s>();
+    configure(*mc);
+    float io[512 * 2] = {};
+    for (int block = 0; block < 9; ++block) {
+        for (int i = 0; i < 512; ++i) {
+            const float s = 0.1f * std::sin(2.0 * 3.14159265358979 * 1000.0 *
+                                           (block * 512 + i) / 48000.0);
+            io[i * 2] = io[i * 2 + 1] = s;
+        }
+        if (block == 8) mc->mc_rev.reset_req.store(1, std::memory_order_relaxed);
+        mc_reverb_process_mc(mc.get(), io, 512, 2);
+    }
+    float maxJump = 0.0f;
+    for (int i = 241; i < 512; ++i)
+        maxJump = (std::max)(maxJump, std::fabs(io[i * 2] - io[(i - 1) * 2]));
+    Check(maxJump < 0.02f, "MC reverb reset must not clear delay state mid-block");
+    Check(mc->mc_rev.fade == 0.0f && mc->mc_rev.clear_pending &&
+          mc->mc_rev.sm_init && mc->mc_rev.len[0] > 2,
+          "MC reverb clear must wait for the next block boundary");
+
+    for (int ch : {2, 8}) {
+        auto gain = std::make_unique<auradsp_handle_s>();
+        configure(*gain);
+        gain->p.reverb_outgain.store(6.0f, std::memory_order_relaxed);
+        gain->rev_g_sm = 1.0f;
+        float silence[128 * 8] = {};
+        mc_reverb_process_mc(gain.get(), silence, 128, ch);
+        const float alpha = std::exp(-1.0f / (0.002f * 48000.0f));
+        const float target = std::pow(10.0f, 6.0f * 0.05f);
+        float expected = 1.0f;
+        for (int i = 0; i < 128; ++i)
+            expected = alpha * expected + (1.0f - alpha) * target;
+        Check(std::fabs(gain->rev_g_sm - expected) < 1e-4f,
+              "MC reverb gain time constant must not depend on channel count");
+    }
+
+    auto mc_tail_rms = [&configure](int block) {
+        auto handle = std::make_unique<auradsp_handle_s>();
+        configure(*handle);
+        std::vector<float> input((size_t)block * 2, 0.0f);
+        input[0] = input[1] = 0.5f;
+        double energy = 0.0;
+        int count = 0;
+        const int total_frames = (int)(0.6 * 48000.0);
+        for (int offset = 0; offset < total_frames; offset += block) {
+            const int frames = (std::min)(block, total_frames - offset);
+            mc_reverb_process_mc(handle.get(), input.data(), frames, 2);
+            if (offset + frames > (int)(0.5 * 48000.0)) {
+                const int begin = (std::max)(0, (int)(0.5 * 48000.0) - offset);
+                for (int i = begin; i < frames; ++i) {
+                    energy += (double)input[i * 2] * input[i * 2] +
+                              (double)input[i * 2 + 1] * input[i * 2 + 1];
+                    count += 2;
+                }
+            }
+            std::fill(input.begin(), input.end(), 0.0f);
+        }
+        return std::sqrt(energy / count);
+    };
+    const double tail128 = mc_tail_rms(128);
+    const double tail512 = mc_tail_rms(512);
+    const double tail2048 = mc_tail_rms(2048);
+    Check(std::fabs(tail128 - tail512) / (std::max)(tail128, tail512) < 0.05 &&
+          std::fabs(tail512 - tail2048) / (std::max)(tail512, tail2048) < 0.05,
+          "MC reverb decay must be invariant to block size");
+    return failures;
+}
+
 int RunMultimodalEqBoundary() {
     auto jdsp = std::make_unique<JamesDSPLib>();
     std::memset(jdsp.get(), 0, sizeof(JamesDSPLib));
@@ -429,6 +591,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
     else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
+    else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");
