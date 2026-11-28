@@ -815,16 +815,19 @@ struct auradsp_handle_s {
     float gate_ds_lp[kMxMaxChannels] = {};
     float gate_ds_env[kMxMaxChannels] = {};
     double gate_ag_in = 0.0, gate_ag_out = 0.0, gate_ag_comp = 1.0;
+    std::atomic<bool> gate_ag_reset_req{false};
     float  gate_ag_g_sm = 1.0f; /* 门控自动增益补偿一阶平滑状态（2ms 时间常数） */
     /* 全参数动态EQ状态（RT 独占；系数每块现算，无原子系数表；支持 8 声道）。
-     * 检波：单声道侧链 bell + 峰值包络；
-     * 施加：串联 bell/shelf（DF2T 8 声道独立状态）。 */
+     * 检波：标准声道对共享 BPF 峰值包络；
+     * 施加：静态与动态衰减 Shelf/Bell 双路径交叉淡化。 */
     struct DyneqBand {
         double det_z1[kMxMaxChannels] = {};
         double det_z2[kMxMaxChannels] = {};
         double env[kMxMaxChannels] = {};
         double z1[kMxMaxChannels] = {};
         double z2[kMxMaxChannels] = {};
+        double dyn_z1[kMxMaxChannels] = {};
+        double dyn_z2[kMxMaxChannels] = {};
     } dyneq_b[3];
     /* 心理声学低音 one-pole 状态（RT 独占；系数值每块现算） */
     float psy_lp_l = 0.0f, psy_lp_r = 0.0f;   /* cutoff LP */

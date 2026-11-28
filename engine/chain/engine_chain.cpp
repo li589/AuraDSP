@@ -303,6 +303,8 @@ void reset_channel_state_rt(auradsp_handle h) {
             h->dyneq_b[b].env[c] = 0.0;
             h->dyneq_b[b].z1[c] = 0.0;
             h->dyneq_b[b].z2[c] = 0.0;
+            h->dyneq_b[b].dyn_z1[c] = 0.0;
+            h->dyneq_b[b].dyn_z2[c] = 0.0;
         }
     }
 

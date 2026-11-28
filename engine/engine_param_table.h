@@ -106,10 +106,8 @@ static void hook_reverb_autogain(auradsp_handle h) {
 }
 
 static void hook_gate_autogain(auradsp_handle h) {
-    if (h->open.load()) {
-        h->gate_ag_in = h->gate_ag_out = 0.0;
-        h->gate_ag_comp = 1.0;
-    }
+    if (h->open.load())
+        h->gate_ag_reset_req.store(true, std::memory_order_release);
 }
 
 static void hook_dyneq_attack(auradsp_handle h) {

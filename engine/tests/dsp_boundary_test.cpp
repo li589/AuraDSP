@@ -91,6 +91,42 @@ int RunReverbBoundary() {
     return failures;
 }
 
+int RunGateBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
+    h->p.gate_attack.store(1.0f, std::memory_order_relaxed);
+    h->p.gate_release.store(10.0f, std::memory_order_relaxed);
+    h->p.gate_range.store(0.0f, std::memory_order_relaxed);
+    h->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
+    h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    h->p.gate_autogain.store(0, std::memory_order_relaxed);
+    float io[2] = {1.0f, 1.0f};
+    gate_process(h.get(), io, 1);
+    Check(h->gate_ds_env[0] > 0.0f && h->gate_ds_env[0] < 0.02f,
+          "stereo deesser must use the 2ms smoothing increment");
+
+    auto mc = std::make_unique<auradsp_handle_s>();
+    mc->sample_rate = 48000.0f;
+    mc->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
+    mc->p.gate_attack.store(1.0f, std::memory_order_relaxed);
+    mc->p.gate_release.store(10.0f, std::memory_order_relaxed);
+    mc->p.gate_range.store(0.0f, std::memory_order_relaxed);
+    mc->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
+    mc->p.gate_channels.store(0x03, std::memory_order_relaxed);
+    mc->p.deesser_enable.store(1, std::memory_order_relaxed);
+    mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    mc->p.gate_autogain.store(0, std::memory_order_relaxed);
+    float mcIo[2] = {1.0f, 1.0f};
+    gate_process_mc(mc.get(), mcIo, 1, 2);
+    Check(mc->gate_ds_env[0] > 0.0f && mc->gate_ds_env[0] < 0.02f,
+          "MC deesser must use the 2ms smoothing increment");
+    return failures;
+}
+
 int RunMultimodalEqBoundary() {
     auto jdsp = std::make_unique<JamesDSPLib>();
     std::memset(jdsp.get(), 0, sizeof(JamesDSPLib));
@@ -175,6 +211,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "multimodal_eq") == 0) failures += RunMultimodalEqBoundary();
     else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
     else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
+    else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");
