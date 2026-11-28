@@ -68,6 +68,10 @@ inline void chmap_fold_frame(const float* in, int srcCh,
             if (ly.sr >= 0) r += in[ly.sr] * k;
             if (ly.bl >= 0) l += in[ly.bl] * k;
             if (ly.br >= 0) r += in[ly.br] * k;
+            if (ly.bc >= 0) {
+                l += in[ly.bc] * k;
+                r += in[ly.bc] * k;
+            }
         }
         out[0] = l;
         out[1] = r;

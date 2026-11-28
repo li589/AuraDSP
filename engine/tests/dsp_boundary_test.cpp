@@ -2,6 +2,7 @@
 #include "dsp/dsp_mc_liveprog.h"
 #include "legacy/jdsp/jdsp_header.h"
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -245,6 +246,100 @@ int RunTubeDcBoundary() {
     return failures;
 }
 
+int RunSpatialBoundary() {
+    const float front = spatial_itd_samples(179.999f, 48000.0f);
+    const float rear = spatial_itd_samples(-179.999f, 48000.0f);
+    Check(std::fabs(front - rear) < 0.05f,
+          "ITD must remain continuous across the +/-180 degree wrap");
+    Check(spatial_itd_samples(180.0f, 48000.0f) < 0.05f &&
+          std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
+                    spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,
+          "rear-hemisphere ITD must fold around 90 degrees");
+
+    float previousFc = 0.0f, previousDb = 0.0f;
+    float maxPinnaJump = 0.0f, maxPinnaFcJump = 0.0f;
+    for (int i = 0; i <= 40; ++i) {
+        float fc = 0.0f, db = 0.0f;
+        spatial_pinna_peak(80.0f + i * 0.5f, 0.0f, &fc, &db);
+        if (i > 0) {
+            maxPinnaJump = (std::max)(maxPinnaJump, std::fabs(db - previousDb));
+            maxPinnaFcJump = (std::max)(maxPinnaFcJump, std::fabs(fc - previousFc));
+        }
+        previousFc = fc;
+        previousDb = db;
+    }
+    Check(maxPinnaJump < 1.5f && maxPinnaFcJump < 200.0f,
+          "pinna gain and frequency must interpolate across 90 degrees");
+
+    SpatialImageTap taps[12] = {};
+    const int count = spat_image_taps(48000.0f, 1.0f, 0.0f, taps, 12);
+    const float hx = 2.5f, hy = 3.5f, ey = 1.5f;
+    float expected[12];
+    int n = 0;
+    expected[n++] = std::hypot(2 * hx, ey);
+    expected[n++] = std::hypot(-2 * hx, ey);
+    expected[n++] = std::hypot(0.0f, 2 * hy - ey);
+    expected[n++] = std::hypot(0.0f, -2 * hy - ey);
+    expected[n++] = std::hypot(4 * hx, ey);
+    expected[n++] = std::hypot(-4 * hx, ey);
+    expected[n++] = std::hypot(0.0f, 4 * hy + ey);
+    expected[n++] = std::hypot(0.0f, ey - 4 * hy);
+    for (int sx : {-1, 1})
+        for (int sy : {-1, 1})
+            expected[n++] = std::hypot(sx * 2 * hx, sy * 4 * hy + ey);
+    std::sort(expected, expected + n);
+    int actual[12];
+    for (int i = 0; i < count; ++i) actual[i] = taps[i].off;
+    std::sort(actual, actual + count);
+    bool geometryOk = count == n;
+    for (int i = 0; geometryOk && i < count; ++i) {
+        const int oracle = (int)(expected[i] / 343.0f * 48000.0f + 0.5f);
+        geometryOk = std::fabs((float)(actual[i] - oracle)) <= 1.0f;
+    }
+    Check(geometryOk, "second-order image taps must match shoebox oracle");
+
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.spatial_room.store(0.0f, std::memory_order_relaxed);
+    h->p.spatial_width.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_center.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_mix.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_headazim.store(0.0f, std::memory_order_relaxed);
+    float io[16 * 2];
+    for (int i = 0; i < 16 * 2; ++i) io[i] = 0.1f;
+    spatial_process(h.get(), io, 16);
+    Check(h->spat_lp[1] > 0.0f, "center dead zone must advance far-ear lowpass state");
+
+    Check(layout_for(7).bc == 6, "6.1 layout must map ch6 to back-center");
+    auto binaural_band_ratio = [](int channel, float frequency) {
+        auto renderer = std::make_unique<auradsp_handle_s>();
+        renderer->sample_rate = 48000.0f;
+        renderer->p.spatial_room.store(0.0f, std::memory_order_relaxed);
+        renderer->p.spatial_width.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_center.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_mix.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_headazim.store(0.0f, std::memory_order_relaxed);
+        float input[512 * 7] = {};
+        float stereo[512 * 2] = {};
+        const double pi = std::acos(-1.0);
+        for (int i = 0; i < 512; ++i)
+            input[i * 7 + channel] = (float)(0.1 * std::sin(2.0 * pi * frequency * i / 48000.0));
+        spatial_binaural_process(renderer.get(), input, stereo, 512, 7);
+        double energy = 0.0;
+        for (int i = 256; i < 512; ++i)
+            energy += (double)stereo[i * 2] * stereo[i * 2] +
+                      (double)stereo[i * 2 + 1] * stereo[i * 2 + 1];
+        return std::sqrt(energy / (2.0 * 256.0));
+    };
+    const float rearRatio = binaural_band_ratio(6, 10000.0f) /
+                            (float)binaural_band_ratio(6, 440.0f);
+    const float frontRatio = binaural_band_ratio(2, 10000.0f) /
+                             (float)binaural_band_ratio(2, 440.0f);
+    Check(rearRatio < frontRatio * 0.8f,
+          "6.1 back-center must use rear pinna geometry");
+    return failures;
+}
+
 int RunMultimodalEqBoundary() {
     auto jdsp = std::make_unique<JamesDSPLib>();
     std::memset(jdsp.get(), 0, sizeof(JamesDSPLib));
@@ -333,6 +428,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
+    else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");

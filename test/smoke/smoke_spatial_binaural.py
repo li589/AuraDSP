@@ -12,6 +12,7 @@ import ctypes
 import math
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
@@ -160,6 +161,64 @@ bt7 = binaural_tail(0.7)
 check('binaural B3c reflections add IR tail',
       bt7 > 1e-3 and bt7 > 5.0 * max(bt0, 1e-12),
       'tail0=%.3e tail07=%.3e' % (bt0, bt7))
+
+lfe_dry = run_channel(6, 3, freq=60.0, mix=0.0)
+check('mix=0 preserves low-passed LFE in both ears',
+      lfe_dry[0] > 0.01 and lfe_dry[1] > 0.01,
+      'L=%.4f R=%.4f' % (lfe_dry[0], lfe_dry[1]))
+
+def spatial_runtime_and_high_rate_sweep():
+    def configure(handle):
+        dll.auradsp_set_param(handle, b'channels.count', ctypes.byref(i32(8)), 4)
+        dll.auradsp_set_param(handle, b'channels.mode', ctypes.byref(i32(1)), 4)
+        dll.auradsp_set_param(handle, b'spatial.enable', ctypes.byref(i32(1)), 4)
+        dll.auradsp_set_param(handle, b'spatial.binaural', ctypes.byref(i32(1)), 4)
+        dll.auradsp_set_param(handle, b'spatial.room', ctypes.byref(f32(0.7)), 4)
+        dll.auradsp_set_param(handle, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+        dll.auradsp_set_param(handle, b'spatial.autogain', ctypes.byref(i32(0)), 4)
+
+    handle = dll.auradsp_create(SR, BLOCK)
+    assert handle, 'create failed'
+    configure(handle)
+    source = (ctypes.c_float * (BLOCK * 8))()
+    output = (ctypes.c_float * (BLOCK * 8))()
+    for i in range(BLOCK):
+        for c in range(8):
+            source[i * 8 + c] = 0.1 * math.sin(2.0 * math.pi * 440.0 * i / SR)
+    for _ in range(12):
+        dll.auradsp_process(handle, source, output, BLOCK)
+    start = time.perf_counter()
+    for _ in range(120):
+        dll.auradsp_process(handle, source, output, BLOCK)
+    average_ms = (time.perf_counter() - start) * 1000.0 / 120.0
+    finite = all(math.isfinite(v) and abs(v) < 10.0 for v in output)
+    dll.auradsp_destroy(handle)
+
+    high = dll.auradsp_create(192000.0, BLOCK)
+    assert high, 'create failed'
+    configure(high)
+    high_source = (ctypes.c_float * (BLOCK * 8))()
+    high_output = (ctypes.c_float * (BLOCK * 8))()
+    for step in range(32):
+        values = (f32(-180.0 + step * 360.0 / 31.0), f32((step % 8) / 7.0),
+                  f32(0.5 + (step % 5) * 0.2), f32(-12.0 + (step % 7) * 3.0))
+        for pid, value in zip((b'spatial.headazim', b'spatial.room',
+                               b'spatial.width', b'spatial.outgain'), values):
+            dll.auradsp_set_param(high, pid, ctypes.byref(value), 4)
+        for i in range(BLOCK):
+            for c in range(8):
+                high_source[i * 8 + c] = 0.1 * math.sin(2.0 * math.pi * 440.0 * i / 192000.0)
+        dll.auradsp_process(high, high_source, high_output, BLOCK)
+        if not all(math.isfinite(v) and abs(v) < 10.0 for v in high_output):
+            finite = False
+    dll.auradsp_destroy(high)
+    return average_ms, finite
+
+
+average_ms, spatial_finite = spatial_runtime_and_high_rate_sweep()
+check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
+      'average=%.4fms' % average_ms)
+check('192k full spatial parameter sweep stays finite', spatial_finite)
 
 print('\n' + ('SPATIAL BINAURAL FAILURES: ' + str(FAIL) if FAIL
              else 'spatial binaural: all checks passed'))

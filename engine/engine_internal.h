@@ -1019,6 +1019,15 @@ static inline long long gate_file_bytes(auradsp_handle h) {
 void rebuild_hann(auradsp_handle h, int n);
 void shelf_process(auradsp_handle h, float* io, int frames);
 void shelf_recalc(auradsp_handle h);
+struct SpatialImageTap {
+    int off;
+    float gL, gR;
+};
+float spatial_itd_samples(float degrees, float sample_rate);
+void spatial_pinna_peak(float degrees, float far_weight,
+                        float* frequency, float* gain_db);
+int spat_image_taps(float sample_rate, float room, float head,
+                    SpatialImageTap* taps, int cap);
 void spatial_reset(auradsp_handle h);
 void spatial_process(auradsp_handle h, float* io, int frames);
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
