@@ -342,7 +342,8 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
             h->mc_limiter_gain_buf[c][k] = 1.0f;
         }
     }
-    h->mc_limiter_dq_len = 0; /* PF-2：0 != 任何 la_len，首块强制重建 deque */
+    for (int c = 0; c < kMxMaxChannels; ++c)
+        h->mc_limiter_dq_len[c] = 0;
     h->open.store(true);
     h->state.store(AURADSP_STATE_PROCESSING);
     ref_guard.armed = false;
@@ -586,7 +587,7 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                 for (int c = 2; c < ch; ++c) out[i * ch + c] = 0.0f;
             }
             h->frames_since_viz += frames;
-            viz_write(h, h->shelf_scratch, frames, 2);
+            mcVizTap = true;
         } else {
             const int mode = h->p.channels_mode.load(std::memory_order_relaxed);
             if (mode == 1) {
@@ -620,8 +621,16 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
          * 此前 tap 在脚本之前，脚本对频谱/峰值不可见。双耳分支的
          * tap 是 shelf_scratch 立体声渲染面、不经本块，保持原位。 */
         if (mcVizTap) {
-            viz_write(h, out, frames, ch);
-            if (mcVizPeak) viz_scan_out_peak(h, out, frames, ch);
+            if (binaural) {
+                for (int i = 0; i < frames; ++i) {
+                    h->shelf_scratch[i * 2]     = out[i * ch];
+                    h->shelf_scratch[i * 2 + 1] = out[i * ch + 1];
+                }
+                viz_write(h, h->shelf_scratch, frames, 2);
+            } else {
+                viz_write(h, out, frames, ch);
+                if (mcVizPeak) viz_scan_out_peak(h, out, frames, ch);
+            }
         }
         int vizInt = h->viz_interval.load(std::memory_order_relaxed);
         if (vizInt < 64) vizInt = 480;

@@ -827,6 +827,10 @@ extern void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled);
 extern void CompressorProcessBlockStart(JamesDSPLib *jdsp);
 extern void CompressorProcessBlockEnd(JamesDSPLib *jdsp);
 extern void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float *out, size_t n, int enabled);
+/* [PATCHED-AuraDSP P-066] MC 声道对共享检测器与立体声内核。 */
+extern void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
+                                          const float *in0, const float *in1,
+                                          float *out0, float *out1, size_t n, int enabled);
 /* [PATCHED-AuraDSP P-019 B1-d] comp 启动缺额（工作域样本数）。
  *
  * FFTCompander 每 hop(ovpLen) 才产出一块输出，而每次调用至少要写回 n 个

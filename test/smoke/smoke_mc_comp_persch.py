@@ -8,7 +8,8 @@
   - FL/FR 单声道可选；
   - mask 可单声道独立选中，未选声道 100% bit-exact 直通；
   - 无跨声道状态串扰（热信号声道的深压缩不波及同选但冷信号的邻近声道，逐位一致）；
-  - comp.mode=1 性能模式回退：半选对完全不压缩（全直通），全选对按对处理；
+  - comp.mode=1 真声道对能量联动；半选对按选中声道独立压缩，未选声道直通；
+  - 奇数声道的孤立掩码有单声道兜底；
   - 运行中切 mode 无崩溃、无 NaN/Inf。
 """
 import ctypes
@@ -198,18 +199,19 @@ check("ch0 强信号与静音时 ch1 输出逐位一致 (max_dev < 1e-6，零跨
       max_crosstalk_dev < 1e-6,
       f"max_dev={max_crosstalk_dev:.2e}")
 
-print("\n=== [4] Mode 1 (逐对性能模式回退) 语义 ===")
+print("\n=== [4] Mode 1 (真声道对联动) 语义 ===")
 check("切换 comp.mode=1", e.set_i("comp.mode", 1) == 0)
 
-# 测试半选对：设置 comp.channels=0x04 (仅 ch2，ch3 未选)
-# 在 Mode 1 下，pair 1 (ch2, ch3) 属于半选对，必须完全跳过（全直通）
+# 半选对：仅选 ch2；ch2 走单声道兜底，ch3 保持直通。
 e.set_i("comp.channels", 0x04)
 for b in range(10):
     sig = make_dynamic_signal(b)
     last_out = e.process(sig, BLOCK)
     last_sig = sig
 
-for c in range(8):
+c2_diff = ch_avg_dev(last_sig, last_out, BLOCK, CH, 2)
+check("Mode 1 半选对 (mask=0x04): ch2 独立压缩生效", c2_diff > 0.05, f"diff={c2_diff:.4f}")
+for c in [0, 1, 3, 4, 5, 6, 7]:
     dev = ch_max_dev(last_sig, last_out, BLOCK, CH, c)
     check(f"Mode 1 半选对 (mask=0x04): ch{c} 100% 直通", dev < 1e-6, f"dev={dev:.2e}")
 
@@ -229,6 +231,52 @@ check("Mode 1 全选对 (mask=0x0C): ch3 压缩生效", p1_c3_diff > 0.05, f"dif
 for c in [0, 1, 4, 5, 6, 7]:
     dev = ch_max_dev(last_sig, last_out, BLOCK, CH, c)
     check(f"Mode 1 全选对 (mask=0x0C): ch{c} 直通", dev < 1e-6, f"dev={dev:.2e}")
+
+rc_gr, gr = e.get_f("gr.comp")
+check("MC comp 发布真实 GR", rc_gr == 0 and gr > 0.05, f"rc={rc_gr} gr={gr:.6f}")
+
+
+def run_pair_link(neighbor_hot):
+    h = dll.auradsp_create(ctypes.c_float(SR), BLOCK)
+    for pid, value in (("channels.count", 8), ("channels.mode", 1),
+                       ("limiter.enable", 0), ("comp.enable", 1),
+                       ("comp.mode", 1), ("comp.channels", 0x03)):
+        dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(value)), 4)
+    in_arr = (ctypes.c_float * (BLOCK * CH))()
+    out_arr = (ctypes.c_float * (BLOCK * CH))()
+    for b in range(12):
+        for i in range(BLOCK):
+            n = b * BLOCK + i
+            in_arr[i * CH + 0] = 0.08 * math.sin(2.0 * math.pi * 440.0 * n / SR)
+            in_arr[i * CH + 1] = (0.5 * ((n * 7) % 97 - 48) / 48.0
+                                  if neighbor_hot else 0.01 * math.sin(2.0 * math.pi * 220.0 * n / SR))
+            for c in range(2, CH):
+                in_arr[i * CH + c] = 0.0
+        dll.auradsp_process(h, in_arr, out_arr, BLOCK)
+    result = [out_arr[i * CH + 0] for i in range(BLOCK)]
+    dll.auradsp_destroy(h)
+    return result
+
+
+pair_cold = run_pair_link(False)
+pair_hot = run_pair_link(True)
+pair_link_dev = max(abs(a - b) for a, b in zip(pair_cold, pair_hot))
+check("Mode 1 同对邻声道能量真实联动 ch0", pair_link_dev > 1e-4,
+      f"max_dev={pair_link_dev:.3g}")
+
+# 6ch 的 ch5 没有完整声道对，孤立选中时必须走单声道兜底。
+e.set_i("channels.count", 6)
+e.set_i("comp.channels", 1 << 5)
+for b in range(10):
+    sig = make_dynamic_signal(b, ch=6)
+    last_out = e.process(sig, BLOCK, 6)
+    last_sig = sig
+odd_diff = ch_avg_dev(last_sig, last_out, BLOCK, 6, 5)
+check("Mode 1 奇数声道孤立掩码有单声道兜底", odd_diff > 0.05, f"diff={odd_diff:.4f}")
+for c in range(5):
+    dev = ch_max_dev(last_sig, last_out, BLOCK, 6, c)
+    check(f"Mode 1 奇数兜底: ch{c} 直通", dev < 1e-6, f"dev={dev:.2e}")
+e.set_i("channels.count", 8)
 
 print("\n=== [5] mask=0 不变式与动态切换安全 ===")
 e.set_i("comp.mode", 0)

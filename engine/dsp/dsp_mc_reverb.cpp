@@ -136,7 +136,7 @@ void mc_reverb_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (preset == -2) {
         const float decay = mc_clampf(h->p.fv_decay.load(std::memory_order_relaxed), 0.0f, 1.0f);
         rt60 = 0.5f + 5.5f * decay;
-        room = mc_clampf(h->p.fv_roomsize.load(std::memory_order_relaxed), 0.5f, 2.0f);
+        room = mc_clampf(h->p.fv_roomsize.load(std::memory_order_relaxed), 0.5f, 2.5f);
         damp_hz = 18000.0f * powf(1.0f / 18.0f,
                                    mc_clampf(h->p.fv_damp.load(std::memory_order_relaxed), 0.0f, 1.0f));
         wet = mc_clampf(h->p.fv_wet.load(std::memory_order_relaxed), 0.0f, 1.0f);

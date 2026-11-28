@@ -317,6 +317,14 @@ int auradsp_probe_component_current(const char* component, double arg,
                                     double sample_rate,
                                     uint32_t* out_samples);
 
+/* Batch 2 H-06：按当前声道拓扑实测，覆盖离散 MC 的双 ASRC/全声道链延迟。
+ * channels=4/6/8，mode=0 矩阵、1 离散；binaural!=0 时启用双耳渲染。
+ * resource_path 可为 NULL；arg 仅 haas 使用。 */
+int auradsp_probe_component_topology(const char* component,
+                                     const char* resource_path, double arg,
+                                     double sample_rate, int channels, int mode,
+                                     int binaural, uint32_t* out_samples);
+
 /* ---- C2：EQ 实际频率响应实测 ----
  *
  * 传入 eq.curve 同格式字符串（"f:g;f:g;..."），在 [f_min, f_max] 上按

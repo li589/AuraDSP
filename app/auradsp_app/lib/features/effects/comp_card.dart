@@ -434,31 +434,9 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     final inDb = math.max(model.levelL.value, model.levelR.value);
     _targetInDb = inDb.clamp(-48.0, 0.0);
 
-    // 优先采用 C++ 引擎实时输出的精确物理 GR 检波值
+    // 只消费 C++ 引擎的真实 GR；0 dB 保持 0 dB，不在客户端编造压限读数。
     final engineGr = model.grComp.value.abs().clamp(0.0, 24.0);
-    if (engineGr > 0.05) {
-      _targetGr = engineGr;
-    } else {
-      final threshold = model.compThreshold;
-      final ratio = model.compRatio;
-      const knee = 10.0;
-
-      double target = 0.0;
-      if (inDb > -48.0) {
-        final delta = inDb - threshold;
-        double yRaw;
-        if (2 * delta < -knee) {
-          yRaw = inDb;
-        } else if (2 * delta.abs() <= knee) {
-          final kTerm = delta + knee / 2.0;
-          yRaw = inDb + ((1.0 / ratio) - 1.0) * (kTerm * kTerm) / (2.0 * knee);
-        } else {
-          yRaw = threshold + delta / ratio;
-        }
-        target = (inDb - yRaw).clamp(0.0, 24.0);
-      }
-      _targetGr = target;
-    }
+    _targetGr = engineGr;
 
     // 瞬态响应 (Attack)
     if (_targetInDb >= _smoothInDb) {

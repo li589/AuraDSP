@@ -107,12 +107,74 @@ int RunMultimodalEqBoundary() {
     Check(jdsp->mEQ.gain[NUMPTS + 1] == 64.0, "Nyquist endpoint must inherit clamped gain");
     return failures;
 }
+
+int RunPoolFirstBlock() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->max_block = 512;
+    JamesDSPGlobalMemoryAllocation();
+    Check(JamesDSPInit(&h->jdsp, 512, 48000.0f) == 1,
+          "init legacy core for first-block pool reload");
+    eq_pool_alloc(h.get());
+    arbmag_pool_alloc(h.get());
+    h->p.eq_enable.store(1, std::memory_order_relaxed);
+    apply_eq(h.get());
+    h->jdsp.blockSize = 0;
+    h->lat_block_frames.store(0, std::memory_order_relaxed);
+    eq_pool_reload(h.get());
+    const int eqBank = h->eq_pool.active.load(std::memory_order_acquire);
+    Check(h->eq_pool.bank[eqBank].loaded != 0,
+          "EQ pool reload must use max_block before first RT block");
+
+    char arb[] = "GraphicEQ: 20 0; 1000 6; 20000 0";
+    ArbitraryResponseEqualizerStringParser(&h->jdsp, arb);
+    Check(h->jdsp.arbMag.instance.filterLen > 0, "ArbMag fixture must build an IR");
+    h->p.arbmag_ready.store(1, std::memory_order_relaxed);
+    h->p.arbmag_enable.store(1, std::memory_order_relaxed);
+    apply_arbmag(h.get());
+    const int arbInitial = h->arbmag_pool.active.load(std::memory_order_acquire);
+    Check(h->arbmag_pool.bank[arbInitial].loaded != 0,
+          "ArbMag pool fixture must load before blockSize is cleared");
+    h->jdsp.blockSize = 0;
+    h->lat_block_frames.store(0, std::memory_order_relaxed);
+    arbmag_pool_reload(h.get());
+    const int arbBank = h->arbmag_pool.active.load(std::memory_order_acquire);
+    Check(h->arbmag_pool.bank[arbBank].loaded != 0,
+          "ArbMag pool reload must use max_block before first RT block");
+    eq_pool_free(h.get());
+    arbmag_pool_free(h.get());
+    JamesDSPFree(&h->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    return failures;
+}
+
+int RunLimiterDequeBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.limiter_enable.store(1, std::memory_order_relaxed);
+    h->p.limiter_lookahead.store(1, std::memory_order_relaxed);
+    h->p.limiter_link.store(0, std::memory_order_relaxed);
+    h->p.limiter_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.limiter_threshold.store(0.0f, std::memory_order_relaxed);
+    h->p.limiter_release_ms.store(100.0f, std::memory_order_relaxed);
+    float io[16 * 8] = {};
+    h->mc_limiter_la_len = 72;
+    limiter_process_mc(h.get(), io, 16, 8);
+    h->mc_limiter_la_len = 36;
+    limiter_process_mc(h.get(), io, 16, 8);
+    for (int c = 0; c < 8; ++c)
+        Check(h->mc_limiter_dq_len[c] == 36,
+              "each limiter channel must reset its deque when lookahead changes");
+    return failures;
+}
 }
 
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "liveprog";
     if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
     else if (std::strcmp(mode, "multimodal_eq") == 0) failures += RunMultimodalEqBoundary();
+    else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
+    else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");

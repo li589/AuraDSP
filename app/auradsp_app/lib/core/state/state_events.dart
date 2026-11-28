@@ -1858,6 +1858,9 @@ extension StateEvents on AppModel {
     // 会用出厂默认 12ms，与 compute_latency 动态上报脱节。
     final isHaas = compId == 'haas';
     final haasArg = haasDelayMs;
+    final probeChannels = effectiveChannelCount;
+    final probeMode = channelsMode;
+    final probeBinaural = spatialBinaural && spatialOn && effectiveChannelCount >= 4;
 
     try {
       final result = await Isolate.run(() {
@@ -1867,20 +1870,22 @@ extension StateEvents on AppModel {
           final compPtr = name.toNativeUtf8();
           try {
             out.value = 0;
-            int rc;
-            if (name == 'haas' && isHaas) {
-              rc = l.probeComponentCurrent(compPtr, haasArg, rate, out);
-            } else if (res.isEmpty) {
-              rc = l.probeComponent(compPtr, rate, out);
-            } else {
-              final p = res.toNativeUtf8();
-              try {
-                rc = l.probeComponentWithResource(compPtr, p, rate, out);
-              } finally {
-                malloc.free(p);
-              }
+            final p = res.isEmpty ? nullptr : res.toNativeUtf8();
+            try {
+              final rc = l.probeComponentTopology(
+                compPtr,
+                p,
+                isHaas ? haasArg : 0.0,
+                rate,
+                probeChannels,
+                probeMode,
+                probeBinaural ? 1 : 0,
+                out,
+              );
+              return rc == 0 ? out.value.toInt() : -1;
+            } finally {
+              if (p != nullptr) malloc.free(p);
             }
-            return rc == 0 ? out.value.toInt() : -1;
           } finally {
             malloc.free(out);
             malloc.free(compPtr);

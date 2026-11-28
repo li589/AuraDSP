@@ -317,23 +317,34 @@ add_test(NAME multimodal_eq_refresh_race
 set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
     PROPERTIES TIMEOUT 20)
 
+# Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
+add_executable(probe_topology_test "${API}/tests/probe_topology_test.cpp")
+target_include_directories(probe_topology_test PRIVATE "${API}")
+target_link_libraries(probe_topology_test PRIVATE auradsp_engine Threads::Threads ${CMAKE_DL_LIBS} m)
+set_property(TARGET probe_topology_test PROPERTY CXX_STANDARD 20)
+add_test(NAME probe_topology_test COMMAND probe_topology_test)
+set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
+
 # Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
 # here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
 add_executable(dsp_boundary_test
     "${API}/tests/dsp_boundary_test.cpp"
-    "${API}/dsp/dsp_mc_reverb.cpp")
+    "${API}/dsp/dsp_mc_reverb.cpp"
+    "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
+)
 target_include_directories(dsp_boundary_test PRIVATE "${API}")
 target_link_libraries(dsp_boundary_test PRIVATE auradsp_core_static Threads::Threads m)
 target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
 target_compile_options(dsp_boundary_test PRIVATE
     -include "${API}/auradsp_gcc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
-foreach(case_name liveprog reverb multimodal_eq)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque)
     add_test(NAME dsp_boundary_${case_name}
         COMMAND dsp_boundary_test ${case_name})
 endforeach()
 set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
-    dsp_boundary_multimodal_eq PROPERTIES TIMEOUT 10)
+    dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
+    dsp_boundary_limiter_deque PROPERTIES TIMEOUT 10)
 
 # 进程外宿主 plugin_host_x64（双宿主架构，Linux 无扩展名）：与
 # Windows 的 auradsp_plugin_host 目标对位——宿主自带一份插件层

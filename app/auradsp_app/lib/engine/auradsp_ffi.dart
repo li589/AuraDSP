@@ -883,6 +883,16 @@ final class AuraDspLib {
           .asFunction<
               int Function(Pointer<Utf8>, double, double, Pointer<Uint32>)>();
 
+  /// 按当前声道拓扑实测组件延迟，覆盖离散 MC 的双 ASRC 与全声道链。
+  late final int Function(
+          Pointer<Utf8>, Pointer<Utf8>, double, double, int, int, int,
+          Pointer<Uint32>) probeComponentTopology = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Double,
+          Double, Int32, Int32, Int32, Pointer<Uint32>)>>(
+          'auradsp_probe_component_topology')
+      .asFunction<int Function(Pointer<Utf8>, Pointer<Utf8>, double, double, int,
+          int, int, Pointer<Uint32>)>();
+
   /// C2：EQ 实际频率响应实测。curve 用 eq.curve 同格式（"f:g;f:g;..."）。
   ///
   /// **不接收 handle**，引擎内部自建私有 jdsp 实例 —— 复用调用方的会和音频

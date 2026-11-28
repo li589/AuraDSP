@@ -849,7 +849,7 @@ struct auradsp_handle_s {
     int   mc_limiter_dq[kMxMaxChannels][kLimLookaheadMax] = {};
     int   mc_limiter_dq_head[kMxMaxChannels] = {};
     int   mc_limiter_dq_count[kMxMaxChannels] = {};
-    int   mc_limiter_dq_len = 0;  /* deque 生效的 la_len；不等即失效重置 */
+    int   mc_limiter_dq_len[kMxMaxChannels] = {};  /* 每声道 deque 生效的 la_len */
     /* 释放包络平滑增益（每声道；初始 1.0 = 无压限） */
     float mc_limiter_env[kMxMaxChannels] = {};
     /* 历史输入样本，用于 4x ISP Cubic Hermite 插值（每声道保留上 2 个样本） */
@@ -1015,7 +1015,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
 void viz_write(auradsp_handle h, const float* out, int frames, int ch);
 /* [Phase B] 矩阵模式的 per-channel 输出电平实测（不动频谱历史）。 */
 void viz_scan_out_peak(auradsp_handle h, const float* out, int frames, int ch);
-void viz_write_eq_in(auradsp_handle h, const float* src, int frames);
+void viz_write_eq_in(auradsp_handle h, const float* src, int frames, int ch = 2);
 void gate_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void filter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void shelf_process_mc(auradsp_handle h, float* io, int frames, int ch);

@@ -2270,6 +2270,106 @@ void CompressorProcessBlockEnd(JamesDSPLib *jdsp)
 	comp_inflight_dec(&jdsp->compInFlight);
 }
 
+/* [PATCHED-AuraDSP P-066] 立体声缓冲区内核，供原生立体声与 MC 声道对共用。 */
+static void CompressorProcessGammatoneStereo(FFTCompander *cm,
+                                              const float *inLeft, const float *inRight,
+                                              float *outLeft, float *outRight,
+                                              unsigned int n)
+{
+	unsigned int smp, i, sb;
+	float yre, yim;
+	float *ZreL = cm->Zre;
+	float *ZimL = cm->Zim;
+	float *ZreR = ZreL + DYN_BANDS_GAMMATONE;
+	float *ZimR = ZimL + DYN_BANDS_GAMMATONE;
+	for (smp = 0; smp < n; smp++)
+	{
+		for (sb = 0; sb < DYN_BANDS_GAMMATONE; sb++)
+		{
+			filter2(&ZreL[sb], &ZimL[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], inLeft[smp], &yre, &yim);
+			float leftMag = hypotf(yre, yim);
+			filter2(&ZreR[sb], &ZimR[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], inRight[smp], &yre, &yim);
+			float rightMag = hypotf(yre, yim);
+			float magNormalized = mag2db((leftMag + rightMag) * 0.5f);
+			cm->oldBuf[sb] = cm->oldBuf[sb] + cm->fgt_fac * (magNormalized - cm->oldBuf[sb]);
+			cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, magNormalized);
+		}
+		cm->interpolatedGain[0] = cm->interpolatedGain[1];
+		cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];
+		float *gn = cm->interpolatedGain + 1;
+		cm->diffGain[0] = gn[0] + cm->dsSm * (cm->diffGain[0] - gn[0]);
+		for (sb = 0; sb < DYN_BANDS_GAMMATONE - 1; sb++)
+		{
+			float diff = gn[sb + 1] - gn[sb];
+			cm->diffGain[sb + 1] = diff + cm->dsSm * (cm->diffGain[sb + 1] - diff);
+		}
+		cm->updateIdx = (cm->updateIdx + 1) & (cm->updatePerNSmps - 1);
+		if (cm->updateIdx == 0)
+		{
+			float c1, c2, d0, d1, unityGain;
+			HSHOSVF2nd(cm->diffGain[0 + 1], cm->diffGain[0], &c1, &c2, &d0, &d1, &unityGain, cm->trigo);
+			cm->d0step[0] = (d0 - cm->d0[0]) * cm->alpha;
+			cm->d1step[0] = (d1 - cm->d1[0]) * cm->alpha;
+			cm->c1step[0] = (c1 - cm->c1[0]) * cm->alpha;
+			cm->c2step[0] = (c2 - cm->c2[0]) * cm->alpha;
+			cm->overallGainstep = (unityGain - cm->overallGain) * cm->alpha;
+			for (sb = 1; sb < DYN_BANDS_GAMMATONE - 1; sb++)
+			{
+				HSHOSVF2ndNoOverallGain(cm->diffGain[sb + 1], &c1, &c2, &d0, &d1, cm->trigo + sb * 4);
+				cm->d0step[sb] = (d0 - cm->d0[sb]) * cm->alpha;
+				cm->d1step[sb] = (d1 - cm->d1[sb]) * cm->alpha;
+				cm->c1step[sb] = (c1 - cm->c1[sb]) * cm->alpha;
+				cm->c2step[sb] = (c2 - cm->c2[sb]) * cm->alpha;
+			}
+		}
+		for (sb = 0; sb < DYN_BANDS_GAMMATONE - 1; sb++)
+		{
+			cm->d0[sb] += cm->d0step[sb];
+			cm->d1[sb] += cm->d1step[sb];
+			cm->c1[sb] += cm->c1step[sb];
+			cm->c2[sb] += cm->c2step[sb];
+		}
+		cm->overallGain += cm->overallGainstep;
+		float x1 = inLeft[smp];
+		float x2 = inRight[smp];
+		for (i = 0; i < DYN_BANDS_GAMMATONE - 1; i++)
+		{
+			float y1 = x1 - cm->z1_AL[i] - cm->z2_AL[i];
+			x1 = cm->d0[i] * y1 + cm->d1[i] * cm->z1_AL[i] + cm->z2_AL[i];
+			cm->z2_AL[i] = cm->z2_AL[i] + cm->c2[i] * cm->z1_AL[i];
+			cm->z1_AL[i] = cm->z1_AL[i] + cm->c1[i] * y1;
+			float y2 = x2 - cm->z1_AR[i] - cm->z2_AR[i];
+			x2 = cm->d0[i] * y2 + cm->d1[i] * cm->z1_AR[i] + cm->z2_AR[i];
+			cm->z2_AR[i] = cm->z2_AR[i] + cm->c2[i] * cm->z1_AR[i];
+			cm->z1_AR[i] = cm->z1_AR[i] + cm->c1[i] * y2;
+		}
+		outLeft[smp] = x1 * cm->overallGain;
+		outRight[smp] = x2 * cm->overallGain;
+	}
+}
+
+static float CompressorMeasureGr(const FFTCompander *cm)
+{
+	float min_g = 1.0f;
+	if (cm->tfresolution < 3)
+	{
+		unsigned int count = cm->smallGridSize > 0 ? cm->smallGridSize : (cm->procUpTo > 0 ? cm->procUpTo : 1);
+		if (count > HALFWNDLEN_DRS) count = HALFWNDLEN_DRS;
+		for (unsigned int i = 0; i < count; ++i)
+			if (cm->finalGain[i] > 0.0f && cm->finalGain[i] < min_g) min_g = cm->finalGain[i];
+	}
+	else
+	{
+		float og = cm->overallGain > 0.0f ? cm->overallGain : 1.0f;
+		for (int sb = 0; sb < DYN_BANDS_GAMMATONE; sb++)
+		{
+			float g = cm->interpolatedGain[sb + 1] * og;
+			if (g > 0.0f && g < min_g) min_g = g;
+		}
+	}
+	return (min_g < 0.999f && min_g > 1e-6f) ? -20.0f * log10f(min_g) : 0.0f;
+}
+
 void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 {
 	/* B1-c：在途守卫双计数——RT 单写者，每块必过（stage_comp 恒在链中），
@@ -2296,103 +2396,12 @@ void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 			}
 			else
 			{
-				unsigned int smp, i, sb;
-				float yre, yim;
-				float *ZreL = cm->Zre;
-				float *ZimL = cm->Zim;
-				float *ZreR = ZreL + DYN_BANDS_GAMMATONE;
-				float *ZimR = ZimL + DYN_BANDS_GAMMATONE;
-				for (smp = 0; smp < n; smp++)
-				{
-					for (sb = 0; sb < DYN_BANDS_GAMMATONE; sb++)
-					{
-						filter2(&ZreL[sb], &ZimL[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], jdsp->tmpBuffer[0][smp], &yre, &yim);
-						float leftMag = hypotf(yre, yim);
-						filter2(&ZreR[sb], &ZimR[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], jdsp->tmpBuffer[1][smp], &yre, &yim);
-						float rightMag = hypotf(yre, yim);
-						float magNormalized = mag2db((leftMag + rightMag) * 0.5f);
-						cm->oldBuf[sb] = cm->oldBuf[sb] + cm->fgt_fac * (magNormalized - cm->oldBuf[sb]);
-						cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, magNormalized);
-					}
-					cm->interpolatedGain[0] = cm->interpolatedGain[1];
-					cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];
-					float *gn = cm->interpolatedGain + 1;
-					cm->diffGain[0] = gn[0] + cm->dsSm * (cm->diffGain[0] - gn[0]);
-					for (sb = 0; sb < DYN_BANDS_GAMMATONE - 1; sb++)
-					{
-						float diff = gn[sb + 1] - gn[sb];
-						cm->diffGain[sb + 1] = diff + cm->dsSm * (cm->diffGain[sb + 1] - diff);
-					}
-					cm->updateIdx = (cm->updateIdx + 1) & (cm->updatePerNSmps - 1);
-					if (cm->updateIdx == 0)
-					{
-						float c1, c2, d0, d1, unityGain;
-						HSHOSVF2nd(cm->diffGain[0 + 1], cm->diffGain[0], &c1, &c2, &d0, &d1, &unityGain, cm->trigo);
-						cm->d0step[0] = (d0 - cm->d0[0]) * cm->alpha;
-						cm->d1step[0] = (d1 - cm->d1[0]) * cm->alpha;
-						cm->c1step[0] = (c1 - cm->c1[0]) * cm->alpha;
-						cm->c2step[0] = (c2 - cm->c2[0]) * cm->alpha;
-						cm->overallGainstep = (unityGain - cm->overallGain) * cm->alpha;
-						for (sb = 1; sb < DYN_BANDS_GAMMATONE - 1; sb++)
-						{
-							HSHOSVF2ndNoOverallGain(cm->diffGain[sb + 1], &c1, &c2, &d0, &d1, cm->trigo + sb * 4);
-							cm->d0step[sb] = (d0 - cm->d0[sb]) * cm->alpha;
-							cm->d1step[sb] = (d1 - cm->d1[sb]) * cm->alpha;
-							cm->c1step[sb] = (c1 - cm->c1[sb]) * cm->alpha;
-							cm->c2step[sb] = (c2 - cm->c2[sb]) * cm->alpha;
-						}
-					}
-					for (sb = 0; sb < DYN_BANDS_GAMMATONE - 1; sb++)
-					{
-						cm->d0[sb] += cm->d0step[sb];
-						cm->d1[sb] += cm->d1step[sb];
-						cm->c1[sb] += cm->c1step[sb];
-						cm->c2[sb] += cm->c2step[sb];
-					}
-					cm->overallGain += cm->overallGainstep;
-					float x1 = jdsp->tmpBuffer[0][smp];
-					float x2 = jdsp->tmpBuffer[1][smp];
-					for (i = 0; i < DYN_BANDS_GAMMATONE - 1; i++)
-					{
-						float y1 = x1 - cm->z1_AL[i] - cm->z2_AL[i];
-						x1 = cm->d0[i] * y1 + cm->d1[i] * cm->z1_AL[i] + cm->z2_AL[i];
-						cm->z2_AL[i] = cm->z2_AL[i] + cm->c2[i] * cm->z1_AL[i];
-						cm->z1_AL[i] = cm->z1_AL[i] + cm->c1[i] * y1;
-						float y2 = x2 - cm->z1_AR[i] - cm->z2_AR[i];
-						x2 = cm->d0[i] * y2 + cm->d1[i] * cm->z1_AR[i] + cm->z2_AR[i];
-						cm->z2_AR[i] = cm->z2_AR[i] + cm->c2[i] * cm->z1_AR[i];
-						cm->z1_AR[i] = cm->z1_AR[i] + cm->c1[i] * y2;
-					}
-					jdsp->tmpBuffer[0][smp] = x1 * cm->overallGain;
-					jdsp->tmpBuffer[1][smp] = x2 * cm->overallGain;
-				}
+				CompressorProcessGammatoneStereo(cm, jdsp->tmpBuffer[0], jdsp->tmpBuffer[1],
+				                                      jdsp->tmpBuffer[0], jdsp->tmpBuffer[1],
+				                                      (unsigned int)n);
 			}
 			/* [PATCHED-AuraDSP P-025 P2.4] 动态压缩增益衰减实时计量 */
-			float min_g = 1.0f;
-			if (cm->tfresolution < 3)
-			{
-				unsigned int count = cm->smallGridSize > 0 ? cm->smallGridSize : (cm->procUpTo > 0 ? cm->procUpTo : 1);
-				if (count > HALFWNDLEN_DRS) count = HALFWNDLEN_DRS;
-				for (unsigned int i = 0; i < count; ++i)
-				{
-					if (cm->finalGain[i] > 0.0f && cm->finalGain[i] < min_g) min_g = cm->finalGain[i];
-				}
-			}
-			else
-			{
-				float og = cm->overallGain > 0.0f ? cm->overallGain : 1.0f;
-				for (int sb = 0; sb < DYN_BANDS_GAMMATONE; ++sb)
-				{
-					float g = cm->interpolatedGain[sb + 1] * og;
-					if (g > 0.0f && g < min_g) min_g = g;
-				}
-			}
-			float gr_db = 0.0f;
-			if (min_g < 0.999f && min_g > 1e-6f)
-			{
-				gr_db = -20.0f * log10f(min_g);
-			}
-			jdsp->comp_gr = gr_db;
+			jdsp->comp_gr = CompressorMeasureGr(cm);
 		}
 	}
 	CompressorProcessBlockEnd(jdsp);
@@ -2484,28 +2493,36 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 			out[smp] = x1 * cm->overallGain;
 		}
 	}
-	float min_g = 1.0f;
+	float gr_db = CompressorMeasureGr(cm);
+	if (gr_db > jdsp->comp_gr) jdsp->comp_gr = gr_db;
+}
+
+/* [PATCHED-AuraDSP P-066] MC 声道对共享检测器，沿用原生立体声处理内核。 */
+void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
+                                  const float *in0, const float *in1,
+                                  float *out0, float *out1, size_t n, int enabled)
+{
+	if (!jdsp || ch0 < 0 || ch1 != ch0 + 1 || ch1 >= AURA_COMP_CHANNELS ||
+		!in0 || !in1 || !out0 || !out1 || n == 0)
+		return;
+	if (!enabled)
+	{
+		if (out0 != in0) memcpy(out0, in0, n * sizeof(float));
+		if (out1 != in1) memcpy(out1, in1, n * sizeof(float));
+		return;
+	}
+	FFTCompander *cm = jdsp->compActive[ch0];
+	if (!cm)
+	{
+		if (out0 != in0) memcpy(out0, in0, n * sizeof(float));
+		if (out1 != in1) memcpy(out1, in1, n * sizeof(float));
+		return;
+	}
+	cm->isMono = 0;
 	if (cm->tfresolution < 3)
-	{
-		unsigned int count = cm->smallGridSize > 0 ? cm->smallGridSize : (cm->procUpTo > 0 ? cm->procUpTo : 1);
-		if (count > HALFWNDLEN_DRS) count = HALFWNDLEN_DRS;
-		for (unsigned int i = 0; i < count; ++i)
-		{
-			if (cm->finalGain[i] > 0.0f && cm->finalGain[i] < min_g) min_g = cm->finalGain[i];
-		}
-	}
+		FFTCompanderProcessSamples(cm, in0, in1, (unsigned int)n, out0, out1);
 	else
-	{
-		float og = cm->overallGain > 0.0f ? cm->overallGain : 1.0f;
-		for (int sb = 0; sb < DYN_BANDS_GAMMATONE; ++sb)
-		{
-			float g = cm->interpolatedGain[sb + 1] * og;
-			if (g > 0.0f && g < min_g) min_g = g;
-		}
-	}
-	if (min_g < 0.999f && min_g > 1e-6f)
-	{
-		float gr_db = -20.0f * log10f(min_g);
-		if (gr_db > jdsp->comp_gr) jdsp->comp_gr = gr_db;
-	}
+		CompressorProcessGammatoneStereo(cm, in0, in1, out0, out1, (unsigned int)n);
+	float gr_db = CompressorMeasureGr(cm);
+	if (gr_db > jdsp->comp_gr) jdsp->comp_gr = gr_db;
 }

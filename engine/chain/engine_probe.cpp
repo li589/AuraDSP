@@ -1,6 +1,7 @@
 /* P2 split: probe (extern "C" context preserved from original). */
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
+#include <cstdio>
 extern "C" {
 
 
@@ -162,14 +163,19 @@ bool probe_is_supported(const char* comp) {
  * 能量用于判定「该组件是否真的参与了处理」——否则一个没接上的组件会被
  * 误报成「实测 0 ms 延迟」，把「测不到」谎报成「测到了」。
  *
- * 首非零按**逐声道**分别检测后取两者较大者返回：多数组件左右对称，两声道
+ * 首非零按**逐声道**分别检测后取最晚者返回：多数组件左右对称，两声道
  * 同一时刻过线，等价于旧实现；而 Haas 只延迟一侧（另一侧干声恒在 0），
- * 只有取「较晚的那一侧」才是延迟线的真实通过时刻。 */
+ * 只有取「较晚的那一侧」才是延迟线的真实通过时刻。MC 探针只激励 FL/FR，
+ * 其余声道保持零，避免未处理声道遮蔽真实组件的通过时刻。 */
 long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
-    float* in = (float*)calloc(kProbeBlock * 2, sizeof(float));
-    float* out = (float*)calloc(kProbeBlock * 2, sizeof(float));
+    const int activeCh = p ? p->channel_count.load(std::memory_order_relaxed) : 2;
+    const int pendingCh = p ? p->pending_channels.load(std::memory_order_relaxed) : 2;
+    const int ch = (pendingCh == 4 || pendingCh == 6 || pendingCh == 8) ? pendingCh : activeCh;
+    float* in = (float*)calloc(kProbeBlock * ch, sizeof(float));
+    float* out = (float*)calloc(kProbeBlock * ch, sizeof(float));
     if (!in || !out) { free(in); free(out); return -1; }
-    long firstL = -1, firstR = -1;
+    long first[AURADSP_CH_MAX] = {};
+    for (int c = 0; c < AURADSP_CH_MAX; ++c) first[c] = -1;
     double e = 0.0;
     /* 激励用**宽带噪声**而非单位冲激。
      *
@@ -187,20 +193,24 @@ long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
     };
     bool warmed = false;
     for (int processed = 0; processed < kProbeWindow; processed += kProbeBlock) {
-        for (int i = 0; i < kProbeBlock * 2; ++i) in[i] = next_noise();
+        for (int i = 0; i < kProbeBlock; ++i) {
+            in[i * ch] = next_noise();
+            in[i * ch + 1] = next_noise();
+        }
         if (!warmed) {
             /* 先过一段静音让内部状态收敛，避免起始瞬态被当成延迟。
              * 冲激方案是靠「第一块前全零」实现同一目的。 */
-            memset(in, 0, kProbeBlock * 2 * sizeof(float));
+            memset(in, 0, kProbeBlock * ch * sizeof(float));
             warmed = true;
         }
         auradsp_process(p, in, out, kProbeBlock);
-        for (int i = 0; i < kProbeBlock * 2; ++i) {
+        for (int i = 0; i < kProbeBlock * ch; ++i) {
             const double a = fabs((double)out[i]);
             if (a > (double)threshold) {
-                const int sample = processed + i / 2;
-                if ((i & 1) == 0) { if (firstL < 0) firstL = sample; }
-                else              { if (firstR < 0) firstR = sample; }
+                const int sample = processed + i / ch;
+                const int channel = i % ch;
+                if (channel < AURADSP_CH_MAX && first[channel] < 0)
+                    first[channel] = sample;
             }
             e += a * a;
         }
@@ -208,16 +218,37 @@ long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
     free(in);
     free(out);
     if (energy) *energy = e;
-    if (firstL < 0) return firstR;
-    if (firstR < 0) return firstL;
-    return (firstL > firstR) ? firstL : firstR;
+    long latest = -1;
+    for (int c = 0; c < AURADSP_CH_MAX; ++c)
+        if (first[c] > latest) latest = first[c];
+    return latest;
 }
 
 }  // namespace
 
 
+static void probe_apply_topology(auradsp_handle p, int channels, int mode, int binaural) {
+    if ((channels == 4 || channels == 6 || channels == 8) &&
+        p->pending_channels.load(std::memory_order_relaxed) != channels) {
+        const int32_t value = channels;
+        auradsp_set_param(p, "channels.count", &value, sizeof(value));
+    }
+    const int32_t pathMode = mode == 1 ? 1 : 0;
+    if (p->pending_mode.load(std::memory_order_relaxed) != pathMode) {
+        auradsp_set_param(p, "channels.mode", &pathMode, sizeof(pathMode));
+    }
+    if (binaural && channels >= 4 &&
+        (!p->p.spatial_enable.load(std::memory_order_relaxed) ||
+         !p->p.spatial_binaural.load(std::memory_order_relaxed))) {
+        const int32_t one = 1;
+        auradsp_set_param(p, "spatial.enable", &one, sizeof(one));
+        auradsp_set_param(p, "spatial.binaural", &one, sizeof(one));
+    }
+}
+
 static int probe_component_impl(const char* component, const char* resource_path,
                                 float probe_arg, double sample_rate,
+                                int channels, int mode, int binaural,
                                 uint32_t* out_samples) {
     if (!component || !out_samples) return -1;
     *out_samples = 0;
@@ -243,14 +274,17 @@ const bool is_ddc = !strcmp(component, "ddc");
     const double fs = (sample_rate > 8000.0) ? sample_rate : 48000.0;
     auradsp_handle probe = auradsp_create((float)fs, kProbeBlock);
     if (!probe) return -2;
+    probe_apply_topology(probe, channels, mode, binaural);
     /* ADR-006：延迟档已移除，探针无需再预设档位（原先下发 mode.latency=2）。 */
 
     /* 基线：全关，量出链自身的零点偏移与能量 */
     double base_energy = 0.0;
     probe_isolate(probe, "");
+    probe_apply_topology(probe, channels, mode, binaural);
     const long baseline = probe_first_nonzero(probe, 1e-7f, &base_energy);
 
     probe_isolate(probe, supported ? component : "", probe_arg);
+    probe_apply_topology(probe, channels, mode, binaural);
     if (!supported) {
         /* 带资源探测：先让资源就绪，再打开组件，
          * 否则 probe_isolate 已将它关掉且无资源时开启会被引擎拒绝。 */
@@ -294,7 +328,8 @@ const bool is_ddc = !strcmp(component, "ddc");
 
 int auradsp_probe_component(const char* component, double sample_rate,
                             uint32_t* out_samples) {
-    return probe_component_impl(component, nullptr, 0.0f, sample_rate, out_samples);
+    return probe_component_impl(component, nullptr, 0.0f, sample_rate,
+                                2, 0, 0, out_samples);
 }
 
 
@@ -303,7 +338,7 @@ int auradsp_probe_component_with_resource(const char* component,
                                           double sample_rate,
                                           uint32_t* out_samples) {
     return probe_component_impl(component, resource_path, 0.0f, sample_rate,
-                                out_samples);
+                                2, 0, 0, out_samples);
 }
 
 
@@ -314,7 +349,15 @@ int auradsp_probe_component_current(const char* component, double arg,
                                     double sample_rate,
                                     uint32_t* out_samples) {
     return probe_component_impl(component, nullptr, (float)arg, sample_rate,
-                                out_samples);
+                                2, 0, 0, out_samples);
+}
+
+int auradsp_probe_component_topology(const char* component,
+                                     const char* resource_path, double arg,
+                                     double sample_rate, int channels, int mode,
+                                     int binaural, uint32_t* out_samples) {
+    return probe_component_impl(component, resource_path, (float)arg, sample_rate,
+                                channels, mode, binaural, out_samples);
 }
 
 

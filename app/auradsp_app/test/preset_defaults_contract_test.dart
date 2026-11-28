@@ -133,6 +133,15 @@ void main() {
       }
     });
 
+    test('Symphonic Concert Hall 的展宽描述与实际开关一致', () {
+      final file = File('$_factoryDir/Symphonic Concert Hall.json');
+      final obj = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final params = (obj['params'] as Map).cast<String, dynamic>();
+      final stereo = (params['stereo'] as Map).cast<String, dynamic>();
+      expect(stereo['on'], isTrue);
+      expect((stereo['mix'] as num).toDouble(), greaterThan(0.5));
+    });
+
     test('出厂资产清单与资产目录双向一致', () {
       final registered = PresetLibrary.factoryAssetFiles.toSet();
       final onDisk = Directory(_factoryDir)

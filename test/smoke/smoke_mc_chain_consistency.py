@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Batch 2 MC chain consistency regressions."""
+import ctypes
+import math
+import os
+import random
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DLL = os.environ.get("AURADSP_DLL", os.path.join(
+    ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"))
+
+ZERO_EFFECTS = [
+    "bass.enable", "eq.enable", "tube.enable", "crossfeed.enable",
+    "limiter.enable", "convolver.enable", "ddc.enable", "liveprog.enable",
+    "shelf.enable", "bassmono.enable", "haas.enable", "exciter.enable",
+    "stereo.enable", "arbmag.enable", "spatial.enable", "gate.enable",
+    "filter.enable", "dyneq.enable", "loudness.enable", "comp.enable",
+]
+
+dll = ctypes.CDLL(DLL)
+dll.auradsp_create.restype = ctypes.c_void_p
+dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
+dll.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
+                                ctypes.POINTER(ctypes.c_float), ctypes.c_int]
+dll.auradsp_set_param.restype = ctypes.c_int
+dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                  ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_get_param.restype = ctypes.c_int
+dll.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                  ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
+dll.auradsp_get_latency_ms.restype = ctypes.c_double
+dll.auradsp_get_latency_ms.argtypes = [ctypes.c_void_p]
+dll.auradsp_probe_component_topology.restype = ctypes.c_int
+dll.auradsp_probe_component_topology.argtypes = [
+    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_double, ctypes.c_double,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)]
+
+
+def i32(v):
+    return ctypes.c_int32(v)
+
+
+def f32(v):
+    return ctypes.c_float(v)
+
+
+class Engine:
+    def __init__(self, sr=48000.0, block=512, ch=8):
+        self.sr = sr
+        self.block = block
+        self.ch = ch
+        self.h = dll.auradsp_create(ctypes.c_float(sr), block)
+        assert self.h, "engine create failed"
+
+    def close(self):
+        if self.h:
+            dll.auradsp_destroy(self.h)
+            self.h = None
+
+    def set_i(self, pid, v):
+        return dll.auradsp_set_param(self.h, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def set_f(self, pid, v):
+        return dll.auradsp_set_param(self.h, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    def get_f(self, pid):
+        v = f32(0)
+        rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        return rc, v.value
+
+    def isolate(self):
+        self.set_i("channels.count", self.ch)
+        self.set_i("channels.mode", 1 if self.ch > 2 else 0)
+        for pid in ZERO_EFFECTS:
+            self.set_i(pid, 0)
+        self.set_i("reverb.preset", -1)
+        for pid in ("stereo.mix", "post.gain", "bass.gain", "haas.mix", "exciter.amount"):
+            self.set_f(pid, 0.0)
+
+    def process(self, values):
+        n = self.block * self.ch
+        src = (ctypes.c_float * n)(*values)
+        dst = (ctypes.c_float * n)()
+        dll.auradsp_process(self.h, src, dst, self.block)
+        return list(dst)
+
+
+def noise(seed, n):
+    rng = random.Random(seed)
+    return [rng.uniform(-0.2, 0.2) for _ in range(n)]
+
+
+def check_noop_asrc():
+    e = Engine(96000.0, 512, 8)
+    e.isolate()
+    src = dst = None
+    for block in range(6):
+        src = noise(1000 + block, e.block * e.ch)
+        dst = e.process(src)
+    dev = max(abs(a - b) for a, b in zip(src, dst))
+    e.close()
+    assert dev < 1e-5, f"MC empty chain must not run empty ASRC stages: maxdev={dev:.6f}"
+    print(f"PASS MC no-op 96k passthrough maxdev={dev:.3g}")
+
+
+def check_limiter_mask():
+    e = Engine(48000.0, 512, 8)
+    e.isolate()
+    e.set_i("limiter.enable", 1)
+    e.set_i("limiter.lookahead", 1)
+    e.set_i("limiter.link", 0)
+    e.set_i("limiter.channels", 1)
+    e.set_f("limiter.threshold", -24.0)
+    values = []
+    for _ in range(e.block):
+        values.extend([0.1, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    for _ in range(10):
+        dst = e.process(values)
+    peak = max(abs(dst[i * e.ch + 1]) for i in range(e.block))
+    e.close()
+    assert peak > 0.75, f"unmasked lookahead channel must stay transparent: peak={peak:.6f}"
+    print(f"PASS MC limiter unmasked lookahead peak={peak:.6f}")
+
+
+def check_comp_gr():
+    e = Engine(48000.0, 512, 8)
+    e.isolate()
+    e.set_i("comp.enable", 1)
+    e.set_i("comp.mode", 0)
+    e.set_i("comp.channels", 0x0C)
+    for block in range(10):
+        e.process(noise(2000 + block, e.block * e.ch))
+    rc, gr = e.get_f("gr.comp")
+    e.close()
+    assert rc == 0 and gr > 0.05, f"MC compressor GR must be real: rc={rc} gr={gr:.6f}"
+    print(f"PASS MC compressor GR={gr:.6f} dB")
+
+
+def check_latency_rate():
+    mc = Engine(96000.0, 512, 8)
+    matrix = Engine(96000.0, 512, 8)
+    mc.isolate()
+    matrix.isolate()
+    matrix.set_i("channels.mode", 0)
+    for engine in (mc, matrix):
+        engine.set_i("comp.enable", 1)
+    mc_ms = dll.auradsp_get_latency_ms(mc.h)
+    matrix_ms = dll.auradsp_get_latency_ms(matrix.h)
+    mc.close()
+    matrix.close()
+    assert matrix_ms > 0.0 and mc_ms < matrix_ms * 0.75, (
+        f"MC comp latency must use device rate: mc={mc_ms:.6f}ms matrix={matrix_ms:.6f}ms")
+    print(f"PASS MC comp latency rate mc={mc_ms:.6f}ms matrix={matrix_ms:.6f}ms")
+
+
+def check_probe_topology():
+    out = ctypes.c_uint32(0)
+    rc = dll.auradsp_probe_component_topology(
+        b"comp", None, 0.0, 96000.0, 8, 1, 0, ctypes.byref(out))
+    assert rc == 0 and out.value > 0, f"MC topology probe failed: rc={rc} samples={out.value}"
+    print(f"PASS MC topology probe comp samples={out.value}")
+
+
+def _custom_reverb(sr, ch, room, width):
+    e = Engine(sr, 512, ch)
+    e.isolate()
+    e.set_i("reverb.preset", -2)
+    e.set_i("freeverb.enable", 1)
+    e.set_f("freeverb.decay", 0.7)
+    e.set_f("freeverb.damp", 0.4)
+    e.set_f("freeverb.wet", 0.35)
+    e.set_f("freeverb.dry", 0.8)
+    e.set_f("freeverb.roomsize", room)
+    e.set_f("freeverb.width", width)
+    return e
+
+
+def check_reverb_range(kind):
+    if kind == "room":
+        a = _custom_reverb(48000.0, 8, 2.0, 1.0)
+        b = _custom_reverb(48000.0, 8, 2.5, 1.0)
+    else:
+        a = _custom_reverb(48000.0, 2, 1.2, 1.0)
+        b = _custom_reverb(48000.0, 2, 1.2, 2.0)
+    last_a = last_b = None
+    for block in range(12):
+        src = noise(3000 + block, a.block * a.ch)
+        last_a = a.process(src)
+        last_b = b.process(src)
+    dev = max(abs(x - y) for x, y in zip(last_a, last_b))
+    a.close()
+    b.close()
+    assert dev > 1e-5, f"reverb {kind} upper range is a dead zone: maxdev={dev:.3g}"
+    print(f"PASS reverb {kind} range maxdev={dev:.6f}")
+
+
+def run_mode(mode):
+    if mode == "noop_asrc":
+        check_noop_asrc()
+    elif mode == "limiter_mask":
+        check_limiter_mask()
+    elif mode == "comp_gr":
+        check_comp_gr()
+    elif mode == "reverb_room":
+        check_reverb_range("room")
+    elif mode == "reverb_width":
+        check_reverb_range("width")
+    elif mode == "probe_topology":
+        check_probe_topology()
+    elif mode == "latency_rate":
+        check_latency_rate()
+    else:
+        raise SystemExit(2)
+
+
+def main():
+    modes = sys.argv[1:] or [
+        "noop_asrc", "limiter_mask", "comp_gr", "reverb_room",
+        "reverb_width", "probe_topology", "latency_rate",
+    ]
+    for mode in modes:
+        run_mode(mode)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except AssertionError as exc:
+        print(f"FAIL: {exc}")
+        sys.exit(1)

@@ -69,16 +69,17 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
  * 与 viz_write 分开而不是复用：那条写的是整链输出，两者必须独立，
  * 否则「输入 = 输出 × EQ 响应」的合成关系就不成立。
  * 本函数不做峰值统计（那条只服务于输出电平表）。 */
-void viz_write_eq_in(auradsp_handle h, const float* src, int frames) {
-    if (!h->eq_in_hist) return;
+void viz_write_eq_in(auradsp_handle h, const float* src, int frames, int ch) {
+    if (!h->eq_in_hist || !src || frames <= 0 || ch <= 0) return;
     const int mask = h->viz_fft_size.load(std::memory_order_relaxed) - 1;
+    const int stride = (ch < AURADSP_CH_MAX) ? ch : AURADSP_CH_MAX;
     for (int i = 0; i < frames; ++i) {
-        /* [第四十轮] 与 viz_write 同口径全声道均值（此 tap 恒立体声，
-         * 取 (L+R)/2 入 0 槽），纯 R 内容时 EQ 输入谱不再恒空，且与输
-         * 出 tap 的合成不变式精确成立。 */
-        const float l = src[i * 2], r = src[i * 2 + 1];
-        h->eq_in_hist[h->eq_in_hist_pos * 2]     = (l + r) * 0.5f;
-        h->eq_in_hist[h->eq_in_hist_pos * 2 + 1] = r;
+        float mean = 0.0f;
+        for (int c = 0; c < stride; ++c) mean += src[i * ch + c];
+        mean /= (float)stride;
+        const float right = ch > 1 ? src[i * ch + 1] : mean;
+        h->eq_in_hist[h->eq_in_hist_pos * 2]     = mean;
+        h->eq_in_hist[h->eq_in_hist_pos * 2 + 1] = right;
         h->eq_in_hist_pos = (h->eq_in_hist_pos + 1) & mask;
     }
 }
