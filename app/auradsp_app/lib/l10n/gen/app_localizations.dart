@@ -5104,6 +5104,12 @@ abstract class AppLocalizations {
   /// **'拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。'**
   String get chainOrderHint;
 
+  /// No description provided for @chainOrderMcHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。'**
+  String get chainOrderMcHint;
+
   /// No description provided for @chainReset.
   ///
   /// In zh, this message translates to:
@@ -5932,6 +5938,18 @@ abstract class AppLocalizations {
   /// **'精细 (多频带)'**
   String get compGranularityFine;
 
+  /// No description provided for @compGranularityUltraFine.
+  ///
+  /// In zh, this message translates to:
+  /// **'超精细 (窄频带)'**
+  String get compGranularityUltraFine;
+
+  /// No description provided for @compGranularityMaximum.
+  ///
+  /// In zh, this message translates to:
+  /// **'最高精度 (最窄频带)'**
+  String get compGranularityMaximum;
+
   /// No description provided for @compTfresolution.
   ///
   /// In zh, this message translates to:
@@ -5955,6 +5973,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'高频解析'**
   String get compTfresFine;
+
+  /// No description provided for @compTfresZeroLatency.
+  ///
+  /// In zh, this message translates to:
+  /// **'零延迟 (全采样率)'**
+  String get compTfresZeroLatency;
 
   /// No description provided for @compModePairBadge.
   ///

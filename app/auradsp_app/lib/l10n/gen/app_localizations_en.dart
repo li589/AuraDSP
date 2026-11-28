@@ -2812,6 +2812,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Drag to reorder processing (top-down); tap \"Apply\" when changed. Each node can be bypassed/enabled independently; per-node live stereo meters on the right.';
 
   @override
+  String get chainOrderMcHint =>
+      'In discrete multichannel mode the engine fixes the processing order. Nodes can still be bypassed or enabled; live meters remain available.';
+
+  @override
   String get chainReset => 'Reset to Defaults';
 
   @override
@@ -3289,6 +3293,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compGranularityFine => 'Fine (Multi-band)';
 
   @override
+  String get compGranularityUltraFine => 'Ultra-fine (Narrow-band)';
+
+  @override
+  String get compGranularityMaximum => 'Maximum (Narrowest-band)';
+
+  @override
   String get compTfresolution => 'TF Resolution';
 
   @override
@@ -3299,6 +3309,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compTfresFine => 'High Frequency';
+
+  @override
+  String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
 
   @override
   String get compModePairBadge => 'Pair Mode';

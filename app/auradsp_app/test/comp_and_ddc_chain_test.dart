@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/presets.dart';
@@ -61,6 +63,27 @@ void main() {
 
       m.setCompTfresolution(0);
       expect(m.compTfresolution, 0);
+    });
+
+    test('comp granularity 0..4 and TF resolution 0..3 are exposed', () {
+      final m = AppModel(testing: true);
+      m.setCompGranularity(4);
+      m.setCompTfresolution(3);
+      expect(m.compGranularity, 4);
+      expect(m.compTfresolution, 3);
+
+      final zh = AppLocalizationsZh();
+      final en = AppLocalizationsEn();
+      final ja = AppLocalizationsJa();
+      for (final l in [zh, en, ja]) {
+        expect(l.compGranularityUltraFine, isNotEmpty);
+        expect(l.compGranularityMaximum, isNotEmpty);
+        expect(l.compTfresZeroLatency, isNotEmpty);
+      }
+      final card = File('lib/features/effects/comp_card.dart').readAsStringSync();
+      expect(card.contains('l.compGranularityUltraFine'), isTrue);
+      expect(card.contains('l.compGranularityMaximum'), isTrue);
+      expect(card.contains('l.compTfresZeroLatency'), isTrue);
     });
 
     test('Presets capture and apply comp state', () {

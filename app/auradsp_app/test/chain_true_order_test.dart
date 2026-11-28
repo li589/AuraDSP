@@ -111,6 +111,22 @@ void main() {
       expect(sub.indexOf('eq') < sub.indexOf('arbmag'), isTrue);
     });
 
+    test('离散 MC 使用固定真序并忽略 graph.order', () {
+      expect(kTrueChainMcOrder, [
+        'gate', 'filter', 'dyneq', 'tube', 'bassmono', 'comp', 'eq',
+        'arbmag', 'bass', 'convolver', 'ddc', 'liveprog', 'crossfeed',
+        'stereo', 'haas', 'spatial', 'exciter', 'reverb', 'loudness',
+      ]);
+      expect(
+        trueChainOrderFrom('reverb,eq,tube,output', discreteMc: true),
+        kTrueChainMcOrder,
+      );
+      for (final id in kTrueChainMcOrder) {
+        expect(isChainPinnedStage(id, discreteMc: true), isTrue,
+            reason: '$id 在离散 MC 下必须锁定');
+      }
+    });
+
     test('钉死/vendor 分类互斥且覆盖全部 19 级', () {
       for (final id in kDefaultCoreOrder) {
         expect(
@@ -133,6 +149,7 @@ void main() {
       // 旧分桶的判别式：主桶排除 reverb/loudness 的写法不得回归。
       expect(panel.contains("id != 'reverb'"), isFalse);
       expect(panel.contains("id != 'loudness'"), isFalse);
+      expect(panel.contains('widget.model.channelsMode == 1'), isTrue);
     });
 
     test('链卡展示走真序规范化、钉死级锁定、外部改序重同步', () {
@@ -141,6 +158,8 @@ void main() {
       );
       expect(card.contains('trueChainOrderFrom'), isTrue);
       expect(card.contains('isChainPinnedStage'), isTrue);
+      expect(card.contains('discreteMc:_discreteMc'), isTrue);
+      expect(card.contains('if(_discreteMc)return;'), isTrue);
       expect(card.contains('lock_outline_rounded'), isTrue);
       expect(card.contains('addListener(_onModelChanged)'), isTrue);
       expect(

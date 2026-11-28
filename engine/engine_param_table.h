@@ -1064,33 +1064,34 @@ static auradsp_status set_graph_order(auradsp_handle h, const void* value, uint3
     return AURADSP_OK;
 }
 
-static auradsp_status get_graph_effects(auradsp_handle /*h*/, void* out_value, uint32_t bytes) {
+static auradsp_status get_graph_effects(auradsp_handle h, void* out_value, uint32_t bytes) {
     if (bytes < 2048) return AURADSP_E_PARAM;
-    const char* reg =
-        "["
-        "{\"id\":\"tube\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"bass\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"eq\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"convolver\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"liveprog\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"crossfeed\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"stereo\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"reverb\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"post\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"limiter\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"comp\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"bassmono\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"haas\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"exciter\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"gate\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"filter\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"dyneq\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"loudness\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"arbmag\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"ddc\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"spatial\",\"tier\":1,\"exposed\":true}"
-        "]";
-    snprintf((char*)out_value, bytes, "%s", reg);
+    struct Entry { const char* id; int tier; bool vendor; };
+    static const Entry entries[] = {
+        {"tube", 0, true}, {"bass", 0, true}, {"eq", 0, true},
+        {"convolver", 2, true}, {"liveprog", 0, true}, {"crossfeed", 1, true},
+        {"stereo", 0, true}, {"reverb", 2, true}, {"post", 0, false},
+        {"limiter", 0, false}, {"comp", 2, true}, {"bassmono", 1, false},
+        {"haas", 1, false}, {"exciter", 1, false}, {"gate", 1, false},
+        {"filter", 1, false}, {"dyneq", 1, false}, {"loudness", 1, false},
+        {"arbmag", 2, true}, {"ddc", 1, true}, {"spatial", 1, false},
+    };
+    const bool discrete_mc = h->pending_mode.load(std::memory_order_relaxed) != 0;
+    char* out = (char*)out_value;
+    size_t used = 0;
+    out[used++] = '[';
+    for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); ++i) {
+        const Entry& e = entries[i];
+        const char* reorderable = (!discrete_mc && e.vendor) ? "true" : "false";
+        const int n = snprintf(out + used, bytes - used,
+                               "%s{\"id\":\"%s\",\"tier\":%d,\"exposed\":true,\"reorderable\":%s}",
+                               i ? "," : "", e.id, e.tier, reorderable);
+        if (n < 0 || (size_t)n >= bytes - used) return AURADSP_E_PARAM;
+        used += (size_t)n;
+    }
+    if (bytes - used < 2) return AURADSP_E_PARAM;
+    out[used++] = ']';
+    out[used] = 0;
     return AURADSP_OK;
 }
 

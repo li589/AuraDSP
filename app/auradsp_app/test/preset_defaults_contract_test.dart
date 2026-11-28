@@ -142,6 +142,43 @@ void main() {
       expect((stereo['mix'] as num).toDouble(), greaterThan(0.5));
     });
 
+    test('出厂预设已清理 IEEE 尾数且 Flat Monitor 恢复限幅', () {
+      final names = [
+        'Studio Flat Monitor.json',
+        'Symphonic Concert Hall.json',
+        'Vintage Vinyl Tube.json',
+      ];
+      for (final name in names) {
+        final raw = File('$_factoryDir/$name').readAsStringSync();
+        expect(raw, isNot(matches(RegExp(r'-?\d+\.\d{7,}'))),
+            reason: '$name 仍残留未舍入浮点尾数');
+      }
+      final flat = jsonDecode(
+        File('$_factoryDir/Studio Flat Monitor.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final flatPost =
+          ((flat['params'] as Map)['post'] as Map).cast<String, dynamic>();
+      expect((flatPost['gain'] as num).toDouble(), 0.01);
+      expect(flatPost['limiterEnable'], isTrue);
+
+      final vintage = jsonDecode(
+        File('$_factoryDir/Vintage Vinyl Tube.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final vintagePost =
+          ((vintage['params'] as Map)['post'] as Map).cast<String, dynamic>();
+      expect((vintagePost['gain'] as num).toDouble(), -0.28);
+
+      final symphonic = jsonDecode(
+        File('$_factoryDir/Symphonic Concert Hall.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final eq = ((symphonic['params'] as Map)['eq'] as Map)
+          .cast<String, dynamic>();
+      expect(eq['gains'], [
+        -1.0, 0.0, 0.0, 0.0, 0.626, -0.752, -1.638, -1.082,
+        -0.578, -2.0, -2.0, -1.5, -1.336, -1.082, 1.315,
+      ]);
+    });
+
     test('出厂资产清单与资产目录双向一致', () {
       final registered = PresetLibrary.factoryAssetFiles.toSet();
       final onDisk = Directory(_factoryDir)

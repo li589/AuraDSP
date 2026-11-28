@@ -39,6 +39,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   /// 已同步的模型 graphOrder 原串：区分「自家下发的改序」（不回灌）
   /// 与「外部改序」（预设/会话/事件回填，必须重同步本地序）。
   String? _lastSyncedRaw;
+  bool? _lastDiscreteMc;
 
   @override
   void initState() {
@@ -47,24 +48,34 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     widget.model.addListener(_onModelChanged);
   }
 
-  /// 展示序恒为引擎真序（第七轮 S1）：钉死级归位，只有 vendor 段的
-  /// 相对序取自 graphOrder。此前按存档串原样呈现任意交错序，与引擎
-  /// 实际执行序不符（项 1 定罪）。
+  bool get _discreteMc => widget.model.channelsMode == 1;
+
+  List<String> get _defaultOrder =>
+      _discreteMc ? kTrueChainMcOrder : kTrueChainDefaultOrder;
+
+  /// 展示序恒为当前拓扑的引擎真序；离散 MC 不使用 graph.order。
   void _initOrderFromModel() {
     _lastSyncedRaw = widget.model.graphOrder;
-    _order = trueChainOrderFrom(widget.model.graphOrder);
+    _lastDiscreteMc = _discreteMc;
+    _order = trueChainOrderFrom(
+      widget.model.graphOrder,
+      discreteMc: _discreteMc,
+    );
   }
 
   void _onModelChanged() {
-    if (widget.model.graphOrder == _lastSyncedRaw) return;
+    final discreteMc = _discreteMc;
+    if (widget.model.graphOrder == _lastSyncedRaw &&
+        discreteMc == _lastDiscreteMc) return;
     setState(_initOrderFromModel);
   }
 
   /// 检查当前排序是否偏离系统默认排序（以真序默认值为准）
   bool get _isNonDefaultOrder {
-    if (_order.length != kTrueChainDefaultOrder.length) return true;
+    final defaults = _defaultOrder;
+    if (_order.length != defaults.length) return true;
     for (var i = 0; i < _order.length; i++) {
-      if (_order[i] != kTrueChainDefaultOrder[i]) return true;
+      if (_order[i] != defaults[i]) return true;
     }
     return false;
   }
@@ -79,8 +90,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   /// 恢复默认顺序
   void _resetToDefault() {
     setState(() {
-      _order = List<String>.from(kTrueChainDefaultOrder);
-      _applyOrder();
+      _order = List<String>.from(_defaultOrder);
+      if (!_discreteMc) _applyOrder();
     });
   }
 
@@ -113,7 +124,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
     return SectionCard(
       title: l.chainOrderTitle, // 「处理顺序」
-      hint: l.chainOrderHint,
+      hint: _discreteMc ? l.chainOrderMcHint : l.chainOrderHint,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -145,6 +156,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                   itemCount: _order.length,
                   // ignore: deprecated_member_use
                   onReorder: (oldI, newI) {
+                    if (_discreteMc) return;
                     setState(() {
                       if (newI > oldI) newI -= 1;
                       final item = _order.removeAt(oldI);
@@ -179,7 +191,10 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
                     // 第七轮 S1：钉死级（引擎内位置固定）不给拖柄、示锁形；
                     // 只有 vendor 级可拖动调序。
-                    final pinned = isChainPinnedStage(id);
+                    final pinned = isChainPinnedStage(
+                      id,
+                      discreteMc: _discreteMc,
+                    );
                     final row = Container(
                       key: pinned ? ValueKey(id) : null,
                       margin: const EdgeInsets.symmetric(vertical: 3),

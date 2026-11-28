@@ -525,42 +525,64 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     // 后、其余全部塞进主桶），与真实执行序在默认序下即有四处偏差，
     // 且跨桶拖动在图上纹丝不动（项 1 定罪）。
 
-    // 3. 前置钉死段 gate → filter → bassmono
-    for (final id in kChainPinnedHead) {
-      if (widget.order.contains(id)) addCoreNode(id);
-    }
+    if (widget.model.channelsMode == 1) {
+      // 离散 MC：按 process_multichannel_chain 固定真序展示，插件槽位
+      // 跟随各自真实边界，不再套用立体声 vendor 分桶。
+      for (final id in widget.order) {
+        addCoreNode(id);
+        switch (id) {
+          case 'filter':
+            addPluginSlotsForStage(0);
+            break;
+          case 'tube':
+            addPluginSlotsForStage(1);
+            break;
+          case 'stereo':
+            addPluginSlotsForStage(2);
+            break;
+          case 'reverb':
+            addPluginSlotsForStage(3);
+            break;
+        }
+      }
+    } else {
+      // 3. 前置钉死段 gate → filter → bassmono
+      for (final id in kChainPinnedHead) {
+        if (widget.order.contains(id)) addCoreNode(id);
+      }
 
-    // 4. Stage 0: Pre-DSP 插件槽位
-    addPluginSlotsForStage(0);
+      // 4. Stage 0: Pre-DSP 插件槽位
+      addPluginSlotsForStage(0);
 
-    // 5. dyneq（Stage 0 之后、vendor 段之前钉死）
-    for (final id in kChainPinnedMid) {
-      if (widget.order.contains(id)) addCoreNode(id);
-    }
+      // 5. dyneq（Stage 0 之后、vendor 段之前钉死）
+      for (final id in kChainPinnedMid) {
+        if (widget.order.contains(id)) addCoreNode(id);
+      }
 
-    // 6. Stage 1: Pre-Vendor 插件槽位
-    addPluginSlotsForStage(1);
+      // 6. Stage 1: Pre-Vendor 插件槽位
+      addPluginSlotsForStage(1);
 
-    // 7. vendor 段（相对序 = graphOrder 的 vendor 子序，
-    //    reverb 在其真实名次，不再被摘出钉位）
-    for (final id in vendorSubsequenceOf(widget.order)) {
-      addCoreNode(id);
-    }
+      // 7. vendor 段（相对序 = graphOrder 的 vendor 子序，
+      //    reverb 在其真实名次，不再被摘出钉位）
+      for (final id in vendorSubsequenceOf(widget.order)) {
+        addCoreNode(id);
+      }
 
-    // 8. Stage 2: Post-Vendor 插件槽位
-    addPluginSlotsForStage(2);
+      // 8. Stage 2: Post-Vendor 插件槽位
+      addPluginSlotsForStage(2);
 
-    // 9. 尾段钉死级 haas → spatial → exciter
-    for (final id in kChainPinnedTail) {
-      if (widget.order.contains(id)) addCoreNode(id);
-    }
+      // 9. 尾段钉死级 haas → spatial → exciter
+      for (final id in kChainPinnedTail) {
+        if (widget.order.contains(id)) addCoreNode(id);
+      }
 
-    // 10. Stage 3: Post-Exciter 插件槽位
-    addPluginSlotsForStage(3);
+      // 10. Stage 3: Post-Exciter 插件槽位
+      addPluginSlotsForStage(3);
 
-    // 11. loudness（Stage 3 之后、限幅器之前钉死）
-    for (final id in kChainPinnedPost) {
-      if (widget.order.contains(id)) addCoreNode(id);
+      // 11. loudness（Stage 3 之后、限幅器之前钉死）
+      for (final id in kChainPinnedPost) {
+        if (widget.order.contains(id)) addCoreNode(id);
+      }
     }
 
     // 12. Output Gate

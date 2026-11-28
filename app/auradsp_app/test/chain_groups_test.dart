@@ -67,6 +67,25 @@ void main() {
     expect(model.stageMeterIndex('spatial'), 20);
   });
 
+  testWidgets('discrete MC chain locks every row and uses fixed-order hint', (tester) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true)..channelsMode = 1;
+    await tester.pumpWidget(_app(model));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.lock_outline_rounded), findsWidgets);
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
+    expect(find.textContaining('engine fixes the processing order'), findsOneWidget);
+
+    model.channelsMode = 0;
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsWidgets);
+  });
+
   test('chain group table covers every default-order stage', () {
     final grouped = kChainGroups.values.expand((members) => members).toSet();
     for (final id in kDefaultCoreOrder) {

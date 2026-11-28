@@ -2658,6 +2658,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。';
 
   @override
+  String get chainOrderMcHint => '离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。';
+
+  @override
   String get chainReset => '恢复默认';
 
   @override
@@ -3117,6 +3120,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compGranularityFine => '精细 (多频带)';
 
   @override
+  String get compGranularityUltraFine => '超精细 (窄频带)';
+
+  @override
+  String get compGranularityMaximum => '最高精度 (最窄频带)';
+
+  @override
   String get compTfresolution => '时频分辨率';
 
   @override
@@ -3127,6 +3136,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compTfresFine => '高频解析';
+
+  @override
+  String get compTfresZeroLatency => '零延迟 (全采样率)';
 
   @override
   String get compModePairBadge => '性能模式：逐对';

@@ -2687,6 +2687,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'ドラッグで処理順を調整（上から下へ）。変更後は「適用」をタップ。各ノードは独立してバイパス/有効化可能。右側にノード別ライブステレオメーター。';
 
   @override
+  String get chainOrderMcHint =>
+      '離散マルチチャンネルモードでは処理順がエンジンで固定されます。ノードのバイパス/有効化とライブメーターは利用できます。';
+
+  @override
   String get chainReset => 'デフォルトに戻す';
 
   @override
@@ -3148,6 +3152,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compGranularityFine => '高精細 (マルチバンド)';
 
   @override
+  String get compGranularityUltraFine => '超高精細 (狭帯域)';
+
+  @override
+  String get compGranularityMaximum => '最高精度 (最狭帯域)';
+
+  @override
   String get compTfresolution => '時間周波数分解能';
 
   @override
@@ -3158,6 +3168,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compTfresFine => '高周波';
+
+  @override
+  String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
 
   @override
   String get compModePairBadge => 'ペアモード（省電力）';

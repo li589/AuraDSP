@@ -305,7 +305,7 @@
       ]
     },
     "post": {
-      "gain": -0.27999999999999936,
+      "gain": -0.28,
       "limiterEnable": true,
       "release": 100.0,
       "threshold": -0.1,
