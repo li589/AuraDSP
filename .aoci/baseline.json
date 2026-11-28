@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-11-28T11:56:18Z",
+  "updated_at": "2026-11-28T14:42:18Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -269,9 +269,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "8fd7a96baff15d4b57ec0f998c17c575d6ac5c32496b548cd21b683231a4fbd7",
-      "size": 546441,
-      "normalized_sha256": "8fd7a96baff15d4b57ec0f998c17c575d6ac5c32496b548cd21b683231a4fbd7"
+      "sha256": "46310d260461ade1c2cb7ddda12ac039038e83bc9bf857c0777018fd237ae45a",
+      "size": 547300,
+      "normalized_sha256": "46310d260461ade1c2cb7ddda12ac039038e83bc9bf857c0777018fd237ae45a"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -3784,9 +3784,9 @@
     },
     "core/desktop/linux/CMakeLists.txt": {
       "role": "index",
-      "sha256": "ef0025743640c74e3277838e4636c417e19c6c07dc50eedc54f4a39be3f3b11a",
-      "size": 24751,
-      "normalized_sha256": "bf5732af064dd9f1c67126167d114bfe59bde59bd36ab109b66ea23f92a6fcd4"
+      "sha256": "d3c2a8371ec2f205787c3a413a744de4a26b04b5e5393ba04dd1b262a93b98a6",
+      "size": 25165,
+      "normalized_sha256": "5110b30b8a6a38d0e33ad9d48550902fe2c7c681089feb9ec4dbe7571c24b3a3"
     },
     "core/desktop/linux/build_engine.sh": {
       "role": "index",
@@ -4557,9 +4557,9 @@
     },
     "core/desktop/windows/CMakeLists.txt": {
       "role": "index",
-      "sha256": "ab0795712bb9c80aaa112c1c07c087a94afaa13078198243996c4d0b61b9bf39",
-      "size": 33654,
-      "normalized_sha256": "ce79c4286e43c48182f82ba0f866744ca652a83c0211f5bbea9c9789fb7ac0ff"
+      "sha256": "1329c915b0cd1d348d0d401fdcec4cf7337f4d4b32e48d3315f03e9ff4f2e684",
+      "size": 34068,
+      "normalized_sha256": "bc8696b57ee549ffc1247f1e164aad524ef5278e6d71ac44855aee741a3eddaf"
     },
     "core/desktop/windows/build_engine.sh": {
       "role": "index",
@@ -6615,9 +6615,9 @@
     },
     "engine/legacy/PATCHES.md": {
       "role": "index",
-      "sha256": "ce6f1e82916ec13bce552e1a523a69b070dcfa2f24caafaa5a94360dfb94f4ba",
-      "size": 118946,
-      "normalized_sha256": "f388465d5da2f231718adf3abed58247a1786d179b77b7422fb2fa9bbabec1b5"
+      "sha256": "4aa2424f3ad863ceb301830a8dd9bde13b8a9c7640e60dfd262447af8d43ddea",
+      "size": 120339,
+      "normalized_sha256": "a6ff195c9a62497edf2eb367311e4d5c0fac749c75a717984b8899b4bdd64846"
     },
     "engine/legacy/cpthread.c": {
       "role": "index",
@@ -7443,15 +7443,15 @@
     },
     "engine/legacy/jdsp/jdspController.c": {
       "role": "index",
-      "sha256": "16229ef47dba4cc13d2f0d04044efb62d29d8564a288fad1c58199db10061b5f",
-      "size": 74360,
-      "normalized_sha256": "aff120ea7e2f3c50132137f563dbbb2dfbcda4cde6e28baf80656432cea19f42"
+      "sha256": "c552dc72c6121be2953d9282de26dbea030cf2a2e239d81b972788df266cc1d5",
+      "size": 78075,
+      "normalized_sha256": "d2d3289be7f5ade318151149bb1ff81fa850f3a74994990fd3da18146b686e0c"
     },
     "engine/legacy/jdsp/jdsp_header.h": {
       "role": "index",
-      "sha256": "12ecf7a516e77ff507e3780e7894baa6fafffc2ad5f2b4376d01f15c012c2fe3",
-      "size": 42682,
-      "normalized_sha256": "a2b3497b2ef460bfef623a0cce6126ba4292be06b36113141f540200fcd8b9a2"
+      "sha256": "696534984f65f1bade07cca016f366260540392df6ac9f50f6ad6a7e5ed77669",
+      "size": 42932,
+      "normalized_sha256": "b32cf3f2150fbddb1631ee77666b6d230ed3d862ef9515d6c140526893281ebf"
     },
     "engine/platform/android/README.md": {
       "role": "index",
@@ -7551,9 +7551,9 @@
     },
     "engine/plugins/api/plugin_host.h": {
       "role": "index",
-      "sha256": "b6f33ddbc3135e34cf3c81004f74372a33261a83aabd1d81bae7bcc4aec921fd",
-      "size": 28370,
-      "normalized_sha256": "e49aea137910ee420a4a377a17e418c49f7ed5e183fcbab16c317a528cd9ec5a"
+      "sha256": "b3cd041b5c956fd482a8017954aafa1c93bd30b9130190cf53316d9a2cfb10cb",
+      "size": 28594,
+      "normalized_sha256": "0e0240c0df3e4ef5eacc2e2583285d6603ac17d8a7674bb7d413964567942071"
     },
     "engine/plugins/api/plugin_metadata_util.h": {
       "role": "index",
@@ -7605,9 +7605,9 @@
     },
     "engine/plugins/driver/plugin_host_manager.cpp": {
       "role": "index",
-      "sha256": "d80d43e3743247d7a4e23505efe092c5f274ab971068f385e5f4dd679ded1e6f",
-      "size": 77388,
-      "normalized_sha256": "15fe33e2fb1c11bc7ab1f706405b3fde7094660fcbd6f03cc161d2637e72e41b"
+      "sha256": "4cc4151ded68e850ae57eaa7c95b63cf4f87a8d399c0e59c62ba9665626d63d7",
+      "size": 78189,
+      "normalized_sha256": "de1d55cf64853e1a3596fbe3705ddf120424ce1c4c869d8aba01660d0b1d139e"
     },
     "engine/plugins/driver/plugin_json.cpp": {
       "role": "index",
@@ -7785,9 +7785,9 @@
     },
     "engine/plugins/platform/host/plugin_host_command.cpp": {
       "role": "index",
-      "sha256": "9624b679920dacb0813dfef7d0c160659e66144e3c6a34a88b6f3c6263f0af4c",
-      "size": 15423,
-      "normalized_sha256": "3176658694662a2d0a083410547d3c6b8352dc89173287240a366a33ed18a30b"
+      "sha256": "63a4ca10370260adaff40129e22e14b9b32eb7c30694635521af16ff4149ea92",
+      "size": 15514,
+      "normalized_sha256": "844c00312c618707f2aae7596e7857a7cb8a9509aa21b1298651a9e7d3fe5f8e"
     },
     "engine/plugins/platform/host/plugin_host_command.h": {
       "role": "index",
@@ -7887,9 +7887,9 @@
     },
     "engine/plugins/platform/win32/host/process_plugin_proxy.h": {
       "role": "index",
-      "sha256": "45ae91261b6e2374bedc00200f10c0a2feae5273e96740ecf4bc464a36353408",
-      "size": 9081,
-      "normalized_sha256": "9f987e35b50a0330d61e1299e424b23e578328d4a07f1a7ea304e18a612ae25d"
+      "sha256": "bdebf6bf3e856dfa3706b1e09c2be75484860cd14c9685bfa1c25872e9d62828",
+      "size": 9163,
+      "normalized_sha256": "1b6dee82d100557f8bb0d2652d6182284f08ca2b299f0789443f136a5e1c66f2"
     },
     "engine/plugins/platform/win32/module_pump.h": {
       "role": "index",
@@ -7953,9 +7953,9 @@
     },
     "engine/plugins/tests/plugin_control_async.cpp": {
       "role": "observe",
-      "sha256": "d9cf4affee1ecde45572b1df211114d4d041952ae59148d4bfe05f9d9d5594dd",
-      "size": 13573,
-      "normalized_sha256": "d9cf4affee1ecde45572b1df211114d4d041952ae59148d4bfe05f9d9d5594dd"
+      "sha256": "10ab8ab8325a33a2a5eb6aaf6af178b3948ab8af4f6e8b424413677521ffadf7",
+      "size": 20021,
+      "normalized_sha256": "10ab8ab8325a33a2a5eb6aaf6af178b3948ab8af4f6e8b424413677521ffadf7"
     },
     "engine/plugins/tests/plugin_host_direct.cpp": {
       "role": "observe",
@@ -8007,9 +8007,9 @@
     },
     "engine/tests/legacy_mutex_test.c": {
       "role": "observe",
-      "sha256": "842941bc685556c55d076b4b650f6c8d43034332801cc2ab10a4094e7cae8a85",
-      "size": 1555,
-      "normalized_sha256": "842941bc685556c55d076b4b650f6c8d43034332801cc2ab10a4094e7cae8a85"
+      "sha256": "0965a3110f977af3b0c36ae9d38b44b53e9b39b9bb70c6ee5384481f09f2257b",
+      "size": 7354,
+      "normalized_sha256": "0965a3110f977af3b0c36ae9d38b44b53e9b39b9bb70c6ee5384481f09f2257b"
     },
     "engine/tests/multimodal_eq_concurrency_test.c": {
       "role": "observe",

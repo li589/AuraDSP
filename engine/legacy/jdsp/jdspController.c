@@ -391,6 +391,103 @@ static float *jdsp_create_block_storage(float fs, float trueSampleRate,
 	return storage;
 }
 
+/* [PATCHED-AuraDSP P-065] 块存储只在所有 RT 块退出后替换。RT 路径只做
+ * 原子计数/门控，不持锁、不分配、不等待；超时由控制侧保留旧存储。 */
+static long jdsp_block_inflight_inc(volatile long *p)
+{
+#ifdef _WIN32
+	return _InterlockedIncrement(p);
+#else
+	return __sync_add_and_fetch(p, 1);
+#endif
+}
+
+static long jdsp_block_inflight_dec(volatile long *p)
+{
+#ifdef _WIN32
+	return _InterlockedDecrement(p);
+#else
+	return __sync_sub_and_fetch(p, 1);
+#endif
+}
+
+static long jdsp_block_inflight_load(volatile long *p)
+{
+#ifdef _WIN32
+	return _InterlockedCompareExchange(p, 0, 0);
+#else
+	return __sync_val_compare_and_swap(p, 0, 0);
+#endif
+}
+
+static long jdsp_block_pending_load(volatile long *p)
+{
+	return jdsp_block_inflight_load(p);
+}
+
+static void jdsp_block_pending_store(volatile long *p, int value)
+{
+#ifdef _WIN32
+	_InterlockedExchange(p, value ? 1 : 0);
+#else
+	__sync_lock_test_and_set(p, value ? 1 : 0);
+#endif
+}
+
+static int jdsp_enter_rt_block(JamesDSPLib *jdsp)
+{
+	if (!jdsp)
+		return 0;
+	jdsp_block_inflight_inc(&jdsp->rtBlockInFlight);
+	if (jdsp_block_pending_load(&jdsp->rtBlockSwapPending))
+	{
+		jdsp_block_inflight_dec(&jdsp->rtBlockInFlight);
+		return 0;
+	}
+	return 1;
+}
+
+static void jdsp_leave_rt_block(JamesDSPLib *jdsp)
+{
+	if (jdsp)
+		jdsp_block_inflight_dec(&jdsp->rtBlockInFlight);
+}
+
+static int jdsp_begin_block_swap(JamesDSPLib *jdsp)
+{
+	jdsp_block_pending_store(&jdsp->rtBlockSwapPending, 1);
+	for (int i = 0; i < 1000; ++i)
+	{
+		if (jdsp_block_inflight_load(&jdsp->rtBlockInFlight) == 0)
+			return 1;
+#ifdef _WIN32
+		Sleep(1);
+#else
+		usleep(1000);
+#endif
+	}
+	jdsp_block_pending_store(&jdsp->rtBlockSwapPending, 0);
+	return 0;
+}
+
+static void jdsp_end_block_swap(JamesDSPLib *jdsp)
+{
+	jdsp_block_pending_store(&jdsp->rtBlockSwapPending, 0);
+}
+
+static void jdsp_drain_rt_for_free(JamesDSPLib *jdsp)
+{
+	jdsp_block_pending_store(&jdsp->rtBlockSwapPending, 1);
+	while (jdsp_block_inflight_load(&jdsp->rtBlockInFlight) != 0)
+	{
+#ifdef _WIN32
+		Sleep(1);
+#else
+		usleep(1000);
+#endif
+	}
+}
+
 static void jdsp_install_block_storage(JamesDSPLib *jdsp, size_t blockSizeMax,
                                        float *storage, float *parts[6],
                                        size_t scratch, size_t ringSize)
@@ -405,17 +502,6 @@ static void jdsp_install_block_storage(JamesDSPLib *jdsp, size_t blockSizeMax,
 	(void)storage;
 }
 
-static void jdsp_invalidate_block_storage(JamesDSPLib *jdsp)
-{
-	/* Keep the old base alive for final destruction, but no interior pointer
-	 * may be reused after a failed replacement. */
-	for (int i = 1; i < 6; ++i)
-		jdsp->tmpBuffer[i] = NULL;
-	jdsp->blockSizeMax = 0;
-	jdsp->asrcScratchSize = 0;
-	jdsp->pw2BlockMemSize = 0;
-}
-
 int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 {
 	float *parts[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
@@ -426,11 +512,17 @@ int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 	storage = jdsp_create_block_storage(jdsp->fs, jdsp->trueSampleRate,
 		jdsp->enableASRC, n, parts, &scratch, &ringSize);
 	if (!storage)
+		return 0;
+	jdsp_lock(jdsp);
+	if (!jdsp_begin_block_swap(jdsp))
 	{
-		jdsp_invalidate_block_storage(jdsp);
+		jdsp_unlock(jdsp);
+		free(storage);
 		return 0;
 	}
 	jdsp_install_block_storage(jdsp, n, storage, parts, scratch, ringSize);
+	jdsp_end_block_swap(jdsp);
+	jdsp_unlock(jdsp);
 	return 1;
 }
 void JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
@@ -849,6 +941,8 @@ int JamesDSPFilterVendorOrder(const char *in, char *out, int out_size)
 // Process（P-004 表驱动 + M3.5-c 节点电平采样）
 void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 {
+	if (!jdsp_enter_rt_block(jdsp))
+		return;
 	for (int i = 0; i < jdsp->chainLen; ++i)
 	{
 		if (jdsp->chain[i].lock)
@@ -872,10 +966,13 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 			jdsp->stagePeakR[sidx] = maxR;
 		}
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 {
 	/* [PATCHED-AuraDSP P-004] 链体表驱动（与 JamesDSPProcess 同表） */
+	if (!jdsp_enter_rt_block(jdsp))
+		return;
 	for (int i = 0; i < jdsp->chainLen; ++i)
 	{
 		if (jdsp->chain[i].lock)
@@ -907,6 +1004,7 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 		JamesDSPRefreshConvolutions(jdsp, 0);
 		jdsp->processInternal = JamesDSPProcess;
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 size_t iabs(size_t value)
 {
@@ -1214,9 +1312,11 @@ static void jdsp_zero_p24_interleaved(uint8_t *y, size_t n)
 
 void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y2, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s16(y1, y2, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1260,12 +1360,15 @@ void pint16(JamesDSPLib *jdsp, int16_t *x1, int16_t *x2, int16_t *y1, int16_t *y
 			u.i = 32767;
 		y2[i] = u.i;
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s16_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1308,12 +1411,15 @@ void pint16Multiplexed(JamesDSPLib *jdsp, int16_t *x, int16_t *y, size_t n)
 			u.i = 32767;
 		y[(i << 1) + 1] = (int16_t)u.i;
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pint32(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s32(y1, y2, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1356,12 +1462,15 @@ void pint32(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y
 			y2[i] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
 		}
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pint32Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s32_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1404,12 +1513,15 @@ void pint32Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 			y[(i << 1) + 1] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
 		}
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s32(y1, y2, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1440,12 +1552,15 @@ void pint8_24(JamesDSPLib *jdsp, int32_t *x1, int32_t *x2, int32_t *y1, int32_t 
 		f = jdsp->tmpBuffer[1][i] * scale;
 		y2[i] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_s32_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1476,12 +1591,15 @@ void pint8_24Multiplexed(JamesDSPLib *jdsp, int32_t *x, int32_t *y, size_t n)
 		f = jdsp->tmpBuffer[1][i] * scale;
 		y[(i << 1) + 1] = (int32_t)(f > 0 ? f + 0.5f : f - 0.5f);
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *y2, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_p24(y1, y2, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1507,12 +1625,15 @@ void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *
 		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[0][i]), y1 + i * 3);
 		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[1][i]), y2 + i * 3);
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_p24_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1538,12 +1659,15 @@ void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[0][i]), y + (i << 1) * 3);
 		jdsp->p24_from_i32(clamp24_from_float(jdsp->tmpBuffer[1][i]), y + ((i << 1) + 1) * 3);
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_float(y1, y2, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	if (jdsp->blockSize != n)
@@ -1568,12 +1692,15 @@ void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, siz
 		y1[i] = jdsp->tmpBuffer[0][i];
 		y2[i] = jdsp->tmpBuffer[1][i];
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 void pfloat32Multiplexed(JamesDSPLib *jdsp, float *x, float *y, size_t n)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_float_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	/* [PATCHED-AuraDSP P-060] Convolver FIFOs accept any block within the
@@ -1597,6 +1724,7 @@ void pfloat32Multiplexed(JamesDSPLib *jdsp, float *x, float *y, size_t n)
 		y[i << 1] = jdsp->tmpBuffer[0][i];
 		y[(i << 1) + 1] = jdsp->tmpBuffer[1][i];
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 extern void JamesDSPOfflineResampling(float const *in, float *out, size_t lenIn, size_t lenOut, int channels, double src_ratio);
 /* [PATCHED-AuraDSP P-021 B5] 多声道声道对选择：仅跑 ids 指定的阶段子集（默认顺序），
@@ -1620,9 +1748,11 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
                                         size_t n, const char *ids, char samplePeaks,
                                         const AuraStageGates *gates)
 {
-	if (!jdsp_prepare_process_block(jdsp, n))
+	const int rtEntered = jdsp_enter_rt_block(jdsp);
+	if (!rtEntered || !jdsp_prepare_process_block(jdsp, n))
 	{
 		jdsp_zero_float_interleaved(y, n);
+		if (rtEntered) jdsp_leave_rt_block(jdsp);
 		return;
 	}
 	jdsp->blockSize = n;
@@ -1699,6 +1829,7 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
 		y[i << 1] = jdsp->tmpBuffer[0][i];
 		y[(i << 1) + 1] = jdsp->tmpBuffer[1][i];
 	}
+	jdsp_leave_rt_block(jdsp);
 }
 // Binary blobs
 extern const int hrtfLenPerChannel;
@@ -2169,6 +2300,8 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 		goto rate_fail;
 	jdsp_lock(jdsp);
 	locked = 1;
+	if (!jdsp_begin_block_swap(jdsp))
+		goto rate_fail;
 	jdsp_commit_blob_bank(jdsp, &nextBlobs);
 	if (jdsp->enableASRC)
 	{
@@ -2197,6 +2330,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 		CompressorEnable(jdsp, jdsp->compEnabled);
 		StereoEnhancementRefresh(jdsp);
 	}
+	jdsp_end_block_swap(jdsp);
 	jdsp_unlock(jdsp);
 	return;
 
@@ -2211,6 +2345,7 @@ void JamesDSPFree(JamesDSPLib *jdsp)
 {
 	if (!jdsp) return;
 	jdsp_lock(jdsp);
+	jdsp_drain_rt_for_free(jdsp);
 	StereoEnhancementDestructor(jdsp);
 	CompressorDestructor(jdsp);
 	LiveProgDestructor(jdsp);

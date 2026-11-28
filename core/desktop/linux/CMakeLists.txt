@@ -284,8 +284,10 @@ set_property(TARGET legacy_mutex_test PROPERTY C_STANDARD 11)
 set_property(TARGET legacy_mutex_test PROPERTY LINKER_LANGUAGE CXX)
 add_test(NAME legacy_mutex_recursive COMMAND legacy_mutex_test recursive)
 add_test(NAME legacy_mutex_sample_rate COMMAND legacy_mutex_test sample_rate)
+add_test(NAME legacy_mutex_block_swap COMMAND legacy_mutex_test block_swap)
+add_test(NAME legacy_mutex_rate_swap COMMAND legacy_mutex_test rate_swap)
 set_tests_properties(legacy_mutex_recursive legacy_mutex_sample_rate
-    PROPERTIES TIMEOUT 10)
+    legacy_mutex_block_swap legacy_mutex_rate_swap PROPERTIES TIMEOUT 10)
 
 # Batch 1 C-06: concurrent biquad publication must yield coherent snapshots.
 add_executable(biquad_snapshot_test "${API}/tests/biquad_snapshot_test.cpp")
@@ -396,14 +398,17 @@ if(AURADSP_ENABLE_PLUGINS)
         ${CMAKE_DL_LIBS}
         m
     )
-    foreach(case_name bypass status hint reuse fallback generation ready interleaved)
+    foreach(case_name bypass status hint reuse fallback generation ready interleaved
+        interleaved_unload unload_lock unbypass reactivate_fail)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
     endforeach()
     set_tests_properties(plugin_control_async_bypass plugin_control_async_status
         plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
         plugin_control_async_generation plugin_control_async_ready
-        plugin_control_async_interleaved PROPERTIES TIMEOUT 15)
+        plugin_control_async_interleaved plugin_control_async_interleaved_unload
+    plugin_control_async_unload_lock plugin_control_async_unbypass
+    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
 endif()
 
 if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)

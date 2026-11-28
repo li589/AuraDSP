@@ -1489,3 +1489,21 @@ yquist * 0.999，
   `smoke_eq_response.py` 新增禁止直接 Free 活动卷积器的源码不变性。
 - **上游同步冲突风险**：中（改 MultimodalEQ 结构、活动指针发布和 Process
   生命周期；升级时需同时核对双槽复用条件与在途计数配对）。
+
+## P-065 jdspController.c + jdsp_header.h — 块缓冲热替换 RT 排空（2026-11-28，Batch 1 复审）
+
+- **问题**：`jdsp_install_block_storage` 直接替换六个 `tmpBuffer` 指针并
+  `free(oldStorage)`；`JamesDSPReallocateBlock` / `JamesDSPSetSampleRate` 与
+  PCM、StageSet、峰值扫描并发时，RT 可能继续读写已释放旧块。
+- **修法**：新增 RT 块在途计数和交换 pending 原子门。RT 先增计数再检查
+  pending，只做原子操作且不锁不等待；pending 拒绝路径不二次减计数。控制侧
+  先置 pending、有界排空，再替换指针，超时保留旧存储并返回失败；采样率
+  标量与刷新全部发布后才清 pending。`JamesDSPFree` 使用无超时排空，确保
+  返回时不存在仍在访问块的 RT 线程。所有 PCM/StageSet/处理链入口与正常/
+  早退出口成对计数。
+- **验收**：`legacy_mutex_block_swap` / `legacy_mutex_rate_swap` 用真实
+  `pfloat32` 与 `processInternal` 阻塞回调，证明控制侧在 RT 块退出前不完成
+  替换、旧指针在块内保持不变、pending 拒绝块输出零且不破坏在途计数、计数
+  归零；修复前两项均判红。
+- **上游同步冲突风险**：中（改 JamesDSPLib 布局与全部 RT 入口/出口；升级时
+  必须同步核对新增计数配对、pending 顺序和 Free 排空路径）。

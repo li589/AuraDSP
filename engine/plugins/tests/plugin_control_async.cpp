@@ -78,11 +78,50 @@ private:
     PluginMetadata m_meta;
 };
 
-bool WaitTrue(const std::atomic<bool>& flag) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+bool WaitTrueWithin(const std::atomic<bool>& flag, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!flag.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
         std::this_thread::yield();
     return flag.load(std::memory_order_acquire);
+}
+
+class InterleavedBlockingInstance : public BlockingInstance {
+public:
+    InterleavedBlockingInstance(Gate* bypass, Gate* transport,
+                                std::atomic<bool>* destroyed, Gate* destructorRelease)
+        : BlockingInstance(bypass, nullptr), m_transport(transport),
+          m_destroyed(destroyed), m_destructorRelease(destructorRelease) {}
+    ~InterleavedBlockingInstance() override {
+        m_destroyed->store(true, std::memory_order_release);
+        m_destructorRelease->EnterAndWait();
+    }
+    bool interleavedTransport() const override {
+        m_transport->EnterAndWait();
+        return true;
+    }
+    void processInterleaved(float*, uint32_t, uint32_t, uint32_t) override {}
+
+private:
+    Gate* m_transport;
+    std::atomic<bool>* m_destroyed;
+    Gate* m_destructorRelease;
+};
+
+class FailingActivateInstance : public BlockingInstance {
+public:
+    using BlockingInstance::BlockingInstance;
+    bool activate(double, uint32_t) override { return false; }
+};
+
+bool WaitTrue(const std::atomic<bool>& flag) {
+    return WaitTrueWithin(flag, std::chrono::milliseconds(500));
+}
+
+bool WaitFalseWithin(const std::atomic<bool>& flag, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (flag.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    return !flag.load(std::memory_order_acquire);
 }
 
 bool ReturnsQuickly(const std::function<void()>& call, Gate* release) {
@@ -282,13 +321,17 @@ int RunBypassFastReady() {
     manager.m_slots[0].bypassed.store(true, std::memory_order_release);
 
     manager.setBypassSlot(0, false);
-    const bool bypassed = manager.isBypassedSlot(0);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (!manager.m_slots[0].bypassReady.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
     const bool ready = manager.m_slots[0].bypassReady.load(std::memory_order_acquire);
+    const bool bypassed = manager.isBypassedSlot(0);
     if (bypassed || !ready) {
-        std::fprintf(stderr, "FAIL: fast unbypass returned before bypassReady became true\n");
+        std::fprintf(stderr, "FAIL: fast unbypass never published bypassReady\n");
         return 1;
     }
-    puts("plugin fast unbypass: immediately ready on return");
+    puts("plugin fast unbypass: readiness published asynchronously");
     return 0;
 }
 
@@ -334,6 +377,112 @@ int RunInterleavedGate() {
     return 0;
 }
 
+int RunInterleavedUnload() {
+    Gate transport;
+    Gate destructorRelease;
+    PluginHostManager manager;
+    if (!manager.ensureChannelScratch(64)) return 1;
+    std::atomic<bool> destroyed{false};
+    std::atomic<bool> processorReturned{false};
+    auto* instance = new InterleavedBlockingInstance(nullptr, &transport, &destroyed,
+                                                     &destructorRelease);
+    manager.m_slots[0].instance.reset(instance);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.m_slots[0].bypassReady.store(true, std::memory_order_release);
+
+    float buffer[16] = {};
+    std::thread processor([&] {
+        manager.processSlotInterleaved(0, buffer, 8, 2, 0x3u);
+        processorReturned.store(true, std::memory_order_release);
+    });
+    const bool entered = transport.WaitEntered();
+    std::thread unloader([&] { manager.unloadPluginSlot(0); });
+    const bool detached = entered && WaitFalseWithin(
+        manager.m_slots[0].hasActive, std::chrono::milliseconds(200));
+    const bool destroyedEarly = destroyed.load(std::memory_order_acquire);
+    transport.Release();
+    const bool returned = WaitTrueWithin(processorReturned, std::chrono::milliseconds(500));
+    destructorRelease.Release();
+    processor.join();
+    unloader.join();
+    if (!detached || destroyedEarly || !returned) {
+        std::fprintf(stderr, "FAIL: interleaved instance was destroyed before transport probe returned\n");
+        return 1;
+    }
+    puts("plugin interleaved lifetime: guarded before instance access");
+    return 0;
+}
+
+int RunUnloadWithoutHostLock() {
+    Gate bypass;
+    PluginHostManager manager;
+    manager.m_slots[0].instance = std::make_unique<BlockingInstance>(&bypass, nullptr);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.setBypassSlot(0, true);
+    const bool entered = bypass.WaitEntered();
+
+    std::thread unloader([&] { manager.unloadPluginSlot(0); });
+    const bool detached = WaitFalseWithin(
+        manager.m_slots[0].hasActive, std::chrono::milliseconds(200));
+    bool hostLockAvailable = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::unique_lock<std::recursive_mutex> lock(manager.m_hostMutex, std::try_to_lock);
+        if (lock.owns_lock()) {
+            hostLockAvailable = true;
+            break;
+        }
+        std::this_thread::yield();
+    }
+    bypass.Release();
+    unloader.join();
+    if (!entered || !detached || !hostLockAvailable) {
+        std::fprintf(stderr, "FAIL: unload held host mutex while bypass RPC was blocked\n");
+        return 1;
+    }
+    puts("plugin unload lifetime: host mutex released before RPC drain");
+    return 0;
+}
+
+int RunUnbypassNonblocking() {
+    Gate bypass;
+    PluginHostManager manager;
+    manager.m_slots[0].instance = std::make_unique<BlockingInstance>(&bypass, nullptr);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.setBypassSlot(0, true);
+    const bool entered = bypass.WaitEntered();
+    std::atomic<bool> callerStarted{false};
+    std::atomic<bool> returned{false};
+    std::thread caller([&] {
+        callerStarted.store(true, std::memory_order_release);
+        manager.setBypassSlot(0, false);
+        returned.store(true, std::memory_order_release);
+    });
+    const bool quick = entered && WaitTrueWithin(callerStarted, std::chrono::milliseconds(100)) &&
+                       WaitTrueWithin(returned, std::chrono::milliseconds(80));
+    bypass.Release();
+    caller.join();
+    if (!quick) {
+        std::fprintf(stderr, "FAIL: unbypass waited for asynchronous plugin readiness\n");
+        return 1;
+    }
+    puts("plugin unbypass publication: nonblocking");
+    return 0;
+}
+
+int RunReactivateFailure() {
+    PluginHostManager manager;
+    manager.m_slots[0].instance = std::make_unique<FailingActivateInstance>(nullptr, nullptr);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.updateFormat(48000.0, 256);
+    if (manager.hasActivePluginSlot(0) || !manager.m_slots[0].fault.load(std::memory_order_acquire)) {
+        std::fprintf(stderr, "FAIL: failed reactivation republished an active slot\n");
+        return 1;
+    }
+    puts("plugin reactivation failure: remains inactive and faulted");
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -345,5 +494,9 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "generation") == 0) return RunBypassGeneration();
     if (strcmp(mode, "ready") == 0) return RunBypassFastReady();
     if (strcmp(mode, "interleaved") == 0) return RunInterleavedGate();
+    if (strcmp(mode, "interleaved_unload") == 0) return RunInterleavedUnload();
+    if (strcmp(mode, "unload_lock") == 0) return RunUnloadWithoutHostLock();
+    if (strcmp(mode, "unbypass") == 0) return RunUnbypassNonblocking();
+    if (strcmp(mode, "reactivate_fail") == 0) return RunReactivateFailure();
     return RunBypass();
 }

@@ -741,6 +741,10 @@ typedef struct dspsys
 	 * (tmpBuffer[0..3]); >= blockSizeMax and >= ceil(blockSizeMax*fs/trueFs). */
 	size_t asrcScratchSize;
 	float *tmpBuffer[6];
+	/* [PATCHED-AuraDSP P-065] RT 块在途计数与存储交换门控。控制侧先置
+	 * pending 再排空，RT 先计数再检查 pending，杜绝 tmpBuffer 热替换 UAF。 */
+	volatile long rtBlockInFlight;
+	volatile long rtBlockSwapPending;
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	/* [PATCHED-AuraDSP P-004 / M3.5-c] */

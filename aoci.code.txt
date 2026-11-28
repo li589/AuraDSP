@@ -788,7 +788,7 @@ Log.h[LV4T]: F:libutils Log 桩：ALOGD/I/W/E 宏转发 __android_log_print，LO
 SystemClock.h[LV4T]: F:libutils SystemClock 桩：elapsedRealtimeNano 用 CLOCK_BOOTTIME 实现，语义与 AOSP 一致 | R:code:core/android/stubs/README.md | A:L | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/core/desktop/linux/===
-CMakeLists.txt[FV6L]: F:声明 Linux 引擎、进程内/远程插件宿主与原生/异步控制测试构建 | R:code:engine/core_sources.cmake,code:engine/auradsp_engine.map,code:engine/legacy/jdsp/jdsp_header.h | A:以 OBJECT 库聚合核心链入 .so 并用 version script 收口导出，包装 STATIC 归档供纯核/DSP 单测选择性链接，共享 COMMON 源表构建宿主与 8 用例 plugin_control_async | S:auradsp_engine 必须保持 OBJECT 否则漏抽符号且禁叠 hidden visibility；纯 C 测试禁注入含 C++ 头的 auradsp_gcc_shim.h；test_plugin_control_async 须链 auradsp_engine 供给 auradsp_version
+CMakeLists.txt[FV6L]: F:声明 Linux 引擎、进程内/远程插件宿主与原生/异步控制测试构建 | R:code:engine/core_sources.cmake,code:engine/auradsp_engine.map,code:engine/legacy/jdsp/jdsp_header.h,code:engine/plugins/tests/plugin_control_async.cpp | A:以 OBJECT 库聚合核心链入 .so 并用 version script 收口导出，包装 STATIC 归档供纯核/DSP 单测选择性链接；共享 COMMON 源表构建宿主，注册 12 例插件控制与 4 例 legacy 生命周期 CTest | S:auradsp_engine 必须保持 OBJECT 否则漏抽符号且禁叠 hidden visibility；纯 C 测试禁注入含 C++ 头的 auradsp_gcc_shim.h；test_plugin_control_async 须链 auradsp_engine 供给 auradsp_version
 build_engine.sh[FV3T]: F:Linux 引擎一键构建入口：preset linux-x64 配置加 release 构建并报告 .so 路径 | R:- | A:- | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/core/desktop/windows-drivers/01_vaio_driver/===
@@ -950,7 +950,7 @@ vaio_multichannel_probe.cpp[XH5M]: F:端到端验证AuraVAIO多声道格式支�
 vaio_set_format.cpp[XH4S]: F:查看/设置渲染端点设备格式的开发工具（IPolicyConfig） | R:code:core/desktop/windows-drivers/common/AuraVaioIpc.h | A:经未公开但长期稳定的IPolicyConfig改系统面板同份端点属性 | S:SetDeviceFormat第二参数是独占格式传nullptr只改共享设备格式；不进发行包
 
 ===D:/temp_desktop/Proj/JamesDSP/core/desktop/windows/===
-CMakeLists.txt[FV7L]: F:声明 Windows 引擎 DLL、APO 风味目标、远程/进程内插件宿主与原生测试构建 | R:code:engine/core_sources.cmake,code:engine/auradsp_engine.def,code:core/desktop/windows-drivers/CMakeLists.txt | A:共享核心编为静态库，按插件开关组合驱动与代理，APO 用 /MT 并按能力隔离输出目录；注册 dsp_boundary、test_plugin_control_async(8 用例含 ready/interleaved)等 CTest 与测试夹具 | S:out 与 out-noplugins 混用会错位句柄；新源须入 core_sources.cmake，导出须同步 .def/.map；remote 禁用时须切 HOST_INPROC
+CMakeLists.txt[FV7L]: F:声明 Windows 引擎 DLL、APO 风味目标、远程/进程内插件宿主与原生测试构建 | R:code:engine/core_sources.cmake,code:engine/auradsp_engine.def,code:core/desktop/windows-drivers/CMakeLists.txt,code:engine/plugins/tests/plugin_control_async.cpp | A:共享核心编为静态库，按插件开关组合驱动与代理，APO 用 /MT 并按能力隔离输出目录；注册 dsp_boundary、12 例 plugin_control_async 与 4 例 legacy_mutex CTest | S:out 与 out-noplugins 混用会错位句柄；新源须入 core_sources.cmake，导出须同步 .def/.map；remote 禁用时须切 HOST_INPROC
 build_engine.sh[FV4T]: F:引擎DLL构建入口：preset windows-x64配置构建并同步产物到消费端点 | R:code:core/desktop/windows/CMakeLists.txt | A:按CMake缓存决定是否编plugin_host_x64，构建后调sync_artifacts分发三端点 | S:产物真相源是out/Release/，同步失败仅告警不中止构建
 
 ===D:/temp_desktop/Proj/JamesDSP/docs/00-总览/===
@@ -1288,7 +1288,7 @@ dsp_spatial.cpp[KD7L]: F:空间音效：参数化HRTF加早期反射（影院/�
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/legacy/===
 MemoryUsage.h[LZ3T]: F:上游内存用量统计头（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
-PATCHES.md[SG8L]: F:登记 legacy 源码全部 PATCHED-AuraDSP P-NNN 补丁的问题、修法、验收与上游冲突风险 | R:code:AGENT.md | A:按唯一递增编号维护 P-001 起的补丁台账，绑定源码标记、行为影响、测试证据和同步风险，覆盖 ASRC、卷积器、递归锁、EQ 与 LiveProg 等遗产修改 | S:编号不得复用、跳号或别名冲突；每个代码标记必须紧跟已登记 P-NNN，缺登记或未说明上游风险均视为门禁违规
+PATCHES.md[SG8L]: F:登记 legacy 源码全部 PATCHED-AuraDSP P-NNN 补丁的问题、修法、验收与上游冲突风险 | R:code:AGENT.md,code:engine/legacy/jdsp/jdspController.c,code:engine/legacy/jdsp/jdsp_header.h | A:按唯一递增编号维护 P-001 起补丁台账，绑定源码标记、行为影响、测试证据和同步风险；P-065 记录块缓冲 RT 排空、pending 拒绝计数、采样率发布序与 Free 排空 | S:编号不得复用、跳号或别名冲突；每个代码标记必须紧跟已登记 P-NNN，缺登记或未说明上游风险均视为门禁违规
 cpthread.c[LZ3S]: F:上游跨平台线程封装实现（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
 cpthread.h[LZ3T]: F:提供 JamesDSP 遗产代码的 Windows/POSIX 线程类型声明与递归 mutex 初始化 | R:code:engine/legacy/PATCHES.md | A:Windows 以 CriticalSection/条件变量/SRWLOCK 包装 pthread API；POSIX 直接使用系统 pthread，并在包含系统头前启用 _GNU_SOURCE，以 PTHREAD_MUTEX_RECURSIVE 初始化可重入锁 | S:POSIX 必须显式递归锁；Free 先解锁再销毁，Windows 沿用递归临界区
 essential.h[LZ3S]: F:上游基础宏与类型定义头（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
@@ -1448,8 +1448,8 @@ spectralInterpolatorFloat.c[LZ5S]: F:上游频谱插值（float）实现（James
 spectralInterpolatorFloat.h[LZ5T]: F:上游频谱插值（float）声明（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/legacy/jdsp/===
-jdspController.c[LZ6L]: F:管理 JamesDSP 遗产效果链、ASRC 精确块布局/环缓冲、PCM/StageSet 与采样率生命周期 | R:code:engine/legacy/PATCHES.md,code:engine/legacy/jdsp/jdsp_header.h | A:jdsp_block_layout 对正整数 fs/trueSampleRate 用 jdsp_gcd_u64 精确整数向上取整（非整数回落 ceil），Init/SetSampleRate/RefreshBlob 事务准备，StageSet 带调用级 gates | S:采样率须有限整数、超容安全失败；ASRC 整数率布局不可仅靠浮点 ceil 否则 44.1k/48k 倍率舍入少算环容量；SetSampleRate 须在 jdsp_lock 外完成
-jdsp_header.h[LZ5L]: F:聚合声明 JamesDSPLib、效果器状态、ASRC 缓冲布局、MultimodalEQ 双槽与 StageSet 门控契约 | R:code:engine/legacy/PATCHES.md,code:engine/legacy/jdsp/jdspController.c | A:定义跨 C/C++ 的遗产结构与 API，mEQ 同时保存 conv/convB、activeConv、procCount/swapProc/inFlight，AuraStageGates 让 RT 使用调用级开关而不回写全局状态 | S:结构布局是 ABI 与 handle 大小的一部分，修改必须全量重建并同步补丁；activeConv 只能在影子刷新完成后发布，RT 不得写回全局 stage 开关
+jdspController.c[LZ6L]: F:管理 JamesDSP 遗产效果链、ASRC 精确块布局/环缓冲、PCM/StageSet 与采样率生命周期 | R:code:engine/legacy/PATCHES.md,code:engine/legacy/jdsp/jdsp_header.h,code:engine/tests/legacy_mutex_test.c | A:以精确整数布局准备 ASRC 与块存储；所有 RT 入口先增在途计数再查 swap pending，控制侧排空后替换并释放旧存储；StageSet 支持调用级 gates，采样率与刷新全部发布后才清 pending | S:采样率须有限整数且超容安全失败；pending 拒绝路径不得二次减计数；SetSampleRate 重活在 jdsp_lock 外准备；Free 必须无超时排空 RT 后才能返回
+jdsp_header.h[LZ5L]: F:聚合声明 JamesDSPLib、效果器状态、ASRC 缓冲布局、MultimodalEQ 双槽与 StageSet 门控契约 | R:code:engine/legacy/PATCHES.md,code:engine/legacy/jdsp/jdspController.c | A:定义跨 C/C++ 的遗产结构与 API；mEQ 保存双卷积槽与在途计数，AuraStageGates 提供调用级开关，rtBlockInFlight/rtBlockSwapPending 为块存储热替换建立无锁握手 | S:结构布局是 ABI 与 handle 大小的一部分，修改必须全量重建并同步补丁；RT 原子计数用 Interlocked/__sync 而非 MSVC 未启用的 C11 stdatomic；activeConv 只能在影子刷新完成后发布
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/platform/android/===
 README.md[SG4T]: F:engine/platform/android端口说明：Android侧平台适配的现状与边界 | R:code:engine/AGENT.md | A:平台端口目录的局部说明 | S:-
@@ -1476,7 +1476,7 @@ win_compat.cpp[IP5S]: F:Windows兼容层实现：模块加载等Win32细节的�
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/api/===
 plugin_format_driver.h[IE7T]: F:插件格式驱动接口：各格式（VST3/CLAP/VST2等）向宿主注册的统一驱动面 | R:code:engine/plugins/api/plugin_host.h | A:格式实现只经此接口接入，宿主不感知格式细节 | S:新增格式必须实现本接口，禁止在宿主层写格式分支
-plugin_host.h[IE8L]: F:定义插件扫描、实例生命周期、格式驱动、槽位同步原语与异步控制任务契约 | R:code:engine/plugins/driver/plugin_host_manager.cpp,code:engine/plugins/driver/inflight_guard.h | A:PluginSlot 含 inFlight/destroyPending、bypassReadyCv、bypassExecMutex 与故障闩锁；管理器含 m_controlWakeup 唤醒谓词、m_channelHintGeneration 与 applying 门控 | S:引擎与格式驱动唯一契约；卸载靠 hasActive/inFlight 握手；每槽 bypassExecMutex 仅收口于 bypass 执行不得与 m_hostMutex 反向嵌套；旁路/通道提示未就绪前 RT 须维持有效旁路
+plugin_host.h[IE8L]: F:定义插件扫描、实例生命周期、格式驱动、槽位同步原语与异步控制任务契约 | R:code:engine/plugins/driver/plugin_host_manager.cpp,code:engine/plugins/driver/inflight_guard.h | A:PluginSlot 含 RT/控制双在途计数、destroyPending、bypassReadyCv、controlExecMutex、remoteClientKind 与故障闩锁；管理器以每槽 lifecycle mutex 串行化挂载/卸载，并以 generation/applying 门控异步旁路和声道提示 | S:引擎与格式驱动唯一契约；RT 必须在实例解引用前增 inFlight；controlExecMutex 不得与 m_hostMutex 反向嵌套；旁路、提示或故障未就绪时 RT 保持有效旁路
 plugin_metadata_util.h[IE5T]: F:插件元数据填充原语：扫描与加载共用，只依赖PluginMetadata不依赖格式SDK | R:code:engine/plugins/api/plugin_host.h | A:保持格式无关，避免元数据逻辑在各格式驱动里复制 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/driver/===
@@ -1487,7 +1487,7 @@ plugin_bundle.h[IE5T]: F:插件bundle内二进制解析声明 | R:code:engine/pl
 plugin_chain_component.cpp[IE8M]: F:插件链组件：把插件槽接入处理链，逐槽故障隔离（SEH）与旁路、延迟对齐 | R:code:engine/plugins/driver/plugin_chain_component.h,code:engine/chain/engine_chain.cpp | A:Phase 3起链的插件阶段经本组件路由；故障槽自动旁路并上报；复位与再启用只置m_rtResetPending、由RT在块首统一清延迟线与掩码（P-047同范式） | S:插件崩溃必须被隔离为单槽旁路，禁止波及整链与宿主进程；控制线程不得直改延迟线与m_lastMasks，那是RT独占状态
 plugin_chain_component.h[IE7T]: F:插件链组件声明：槽位状态、旁路与处理接口，含RT复位待办原子标志 | R:code:engine/plugins/driver/plugin_chain_component.cpp | A:与实现成对；m_lastMasks与多延迟线内容自L7修复起归RT独占，控制面只经原子标志请求复位 | S:-
 plugin_driver_registry.cpp[IE6S]: F:插件格式驱动注册表：汇总已注册格式驱动供扫描与加载分发 | R:code:engine/plugins/api/plugin_format_driver.h | A:新增格式在此登记后自动进入扫描面 | S:-
-plugin_host_manager.cpp[IE8L]: F:管理插件实例装载/卸载、进程内与远程路由、异步控制、RT 在途排空、状态查询与声道 scratch 代际 | R:code:engine/plugins/api/plugin_host.h,code:engine/plugins/driver/inflight_guard.h,code:engine/plugins/driver/process_plugin_proxy.h,code:engine/plugins/driver/plugin_format_driver.h | A:controlLoop 以条件变量唤醒执行 load/unload 与待同步旁路/声道提示；bypassExecMutex 同步实例切换与 setBypass 并按 generation 更新 bypassReady/channelHintApplying；setBypassSlot 解除旁路时有界等待 bypassReadyCv；卸载与再激活经 InFlightGuard 等在途归零后隔离或销毁 | S:controlLoop 禁持 m_hostMutex 调插件旁路；bypassReady 为假或 channelHintApplying 为真时 RT 与 interleaved 路径均须直通旁路；m_scratchGenerations 旧代只增不释以防 RT UAF；RT 未排空超时实例交隔离区绝不析构
+plugin_host_manager.cpp[IE8L]: F:管理插件实例装载/卸载、进程内与远程路由、异步控制、RT/控制在途排空、状态查询与声道 scratch 代际 | R:code:engine/plugins/api/plugin_host.h,code:engine/plugins/driver/inflight_guard.h,code:engine/plugins/platform/win32/host/process_plugin_proxy.h,code:engine/plugins/platform/host/plugin_host_command.cpp | A:controlLoop 执行 load/unload、旁路与声道提示；实例指针在宿主锁内摘取并增控制计数，插件 RPC 与销毁等待均在锁外；每槽生命周期锁防换实例竞态，远端按 x64/x86 客户端分别闩锁 | S:setBypassSlot 不得等待 bypassReady；卸载不得持 m_hostMutex 等 controlExecMutex；重激活失败保持 inactive/fault；remote setChannelHint 返回 false 或失联只故障对应客户端槽；scratch 旧代只增不释
 plugin_json.cpp[IE5S]: F:插件元数据JSON序列化实现（不依赖格式SDK） | R:code:engine/plugins/driver/plugin_json.h | A:元数据跨进程传递（远程宿主）经此序列化 | S:-
 plugin_json.h[IE5T]: F:插件元数据JSON序列化声明 | R:code:engine/plugins/driver/plugin_json.cpp | A:与实现成对 | S:-
 plugin_scanner.cpp[IE7L]: F:实现插件目录枚举、快扫/分块深扫元数据、双宿主位桥分派与 PluginHostManager 构造/析构 | R:code:engine/plugins/api/plugin_host.h,code:engine/plugins/driver/plugin_driver_registry.cpp,code:engine/plugins/driver/plugin_host_client.h | A:快扫仅读 PE 版本与路径启发；深扫按位数借 x64/x86 宿主隔离或回退受超时保护的进程内查询，结果按指纹缓存；scanBegin/scanStep 按 kMaxScannedPlugins 截断；构造启动双宿主与 controlThread，析构停 worker、唤醒 bypassReadyCv 并 join 后卸载全槽 | S:快扫禁 LoadLibrary；无可用宿主时 VST2 禁进程内深扫；析构必先唤醒全槽 bypassReadyCv 并 join worker 再卸载槽位与宿主
@@ -1527,7 +1527,7 @@ plugin_engine_state.h[IE6T]: F:插件引擎状态桥声明 | R:code:engine/plugi
 plugin_host.cpp[IE7M]: F:插件宿主集成入口：把宿主管理器装配进引擎侧集成层 | R:code:engine/plugins/integration/plugin_abi.cpp | A:集成层装配点，引擎本体经ABI调用 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/host/===
-plugin_host_command.cpp[IE6M]: F:远程宿主命令编解码实现：宿主进程与引擎之间的命令帧 | R:code:engine/plugins/platform/host/plugin_host_command.h | A:win32与posix宿主共用的协议层；QueryMetadata应答条数按kMaxMetadataBatch截断，防超长应答撑爆协议缓冲 | S:命令协议变更必须双平台宿主同步
+plugin_host_command.cpp[IE6M]: F:远程宿主命令编解码实现：宿主进程与引擎之间的命令帧 | R:code:engine/plugins/platform/host/plugin_host_command.h,code:engine/plugins/driver/plugin_host_manager.cpp | A:win32/posix 共用的协议层；QueryMetadata 应答按 kMaxMetadataBatch 截断；Load 先 updateFormat，再持槽 lifecycle mutex 完成 prepare/detach/commit 并在锁外销毁旧实例 | S:命令协议变更必须双平台宿主同步；同槽 prepare/commit 必须与同步和异步生命周期互斥，防止旧实例销毁与新实例 RPC 串扰
 plugin_host_command.h[IE6T]: F:远程宿主命令协议声明 | R:code:engine/plugins/platform/host/plugin_host_command.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/posix/host/===
@@ -1550,7 +1550,7 @@ plugin_ipc_protocol.h[IE7M]: F:Windows宿主IPC协议：命令、应答与共享
 plugin_shared_region.cpp[IE6S]: F:Windows共享内存区实现：宿主与引擎之间的音频与参数共享段 | R:code:engine/plugins/platform/win32/host/plugin_shared_region.h | A:音频数据经共享段零拷贝传递 | S:-
 plugin_shared_region.h[IE6T]: F:Windows共享内存区声明 | R:code:engine/plugins/platform/win32/host/plugin_shared_region.cpp | A:与实现成对 | S:-
 process_plugin_proxy.cpp[IE7M]: F:进程外插件代理：把远程宿主中的插件实例包装为本地实例接口 | R:code:engine/plugins/platform/win32/host/plugin_host_client.cpp | A:链组件经代理无差别调用进程内与进程外实例 | S:代理必须透传故障状态供链组件旁路决策
-process_plugin_proxy.h[IE6T]: F:进程外插件代理声明 | R:code:engine/plugins/platform/win32/host/process_plugin_proxy.cpp | A:与实现成对 | S:-
+process_plugin_proxy.h[IE6T]: F:进程外插件代理声明与远程客户端身份访问 | R:code:engine/plugins/platform/win32/host/process_plugin_proxy.cpp,code:engine/plugins/driver/plugin_host_manager.cpp | A:声明代理的加载、激活、PCM/交错处理、编辑器与遥测接口；client() 仅供控制侧识别 x64/x86 路由以隔离远端故障 | S:client() 返回共享引用而不转移所有权；代理生命周期仍由 PluginSlot 与控制在途计数保护
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/win32/===
 module_pump.h[IE5T]: F:Windows模块消息泵：插件GUI与宿主事件循环的驱动 | R:code:engine/plugins/platform/win32/host/auradsp_plugin_host_main.cpp | A:供win32宿主与进程内托管共用 | S:-

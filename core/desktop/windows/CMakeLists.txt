@@ -245,8 +245,10 @@ set_property(TARGET legacy_mutex_test PROPERTY C_STANDARD 11)
 set_property(TARGET legacy_mutex_test PROPERTY LINKER_LANGUAGE CXX)
 add_test(NAME legacy_mutex_recursive COMMAND legacy_mutex_test recursive)
 add_test(NAME legacy_mutex_sample_rate COMMAND legacy_mutex_test sample_rate)
+add_test(NAME legacy_mutex_block_swap COMMAND legacy_mutex_test block_swap)
+add_test(NAME legacy_mutex_rate_swap COMMAND legacy_mutex_test rate_swap)
 set_tests_properties(legacy_mutex_recursive legacy_mutex_sample_rate
-    PROPERTIES TIMEOUT 10)
+    legacy_mutex_block_swap legacy_mutex_rate_swap PROPERTIES TIMEOUT 10)
 
 # Batch 1 C-06: concurrent biquad publication must yield coherent snapshots.
 add_executable(biquad_snapshot_test "${API}/tests/biquad_snapshot_test.cpp")
@@ -621,14 +623,17 @@ set_property(TARGET test_plugin_control_async PROPERTY CXX_STANDARD 20)
 set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
-foreach(case_name bypass status hint reuse fallback generation ready interleaved)
+foreach(case_name bypass status hint reuse fallback generation ready interleaved
+        interleaved_unload unload_lock unbypass reactivate_fail)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
 endforeach()
 set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
     plugin_control_async_generation plugin_control_async_ready
-    plugin_control_async_interleaved PROPERTIES TIMEOUT 15)
+    plugin_control_async_interleaved plugin_control_async_interleaved_unload
+    plugin_control_async_unload_lock plugin_control_async_unbypass
+    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
 
 # B3 验收（2026-10-24）：RT 异常滞留时卸载必须隔离实例而不是硬清零后销毁。
 # 假实例 process() 阻塞注入"插件死锁在音频线程内"，断言 dtor 未跑、

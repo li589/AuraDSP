@@ -185,6 +185,7 @@ bool handleHostCommand(const HostTransport& transport,
                  * 请求才 launch），create 期转发被 alive() 守卫跳过且此后不再补发，
                  * 于是宿主 scratch 永远为零。 */
                 manager.updateFormat(sampleRate, maxBlock);
+                std::lock_guard<std::mutex> lifecycleLock(manager.m_slotLifecycleMutex[slot]);
                 auto instance = manager.prepareInstance(slot, path, pluginId);
                 if (instance) {
                     std::unique_ptr<IPluginInstance> oldInstance;
@@ -193,7 +194,7 @@ bool handleHostCommand(const HostTransport& transport,
                         oldInstance = manager.detachInstanceLocked(slot);
                         manager.commitInstanceLocked(slot, std::move(instance));
                     }
-                    PluginHostManager::destroyInstance(std::move(oldInstance));
+                    manager.destroyInstance(slot, std::move(oldInstance));
                     if (manager.m_slots[slot].instance) {
                         fillRemoteInfo(manager.m_slots[slot].instance->getMetadata(),
                                        manager.m_slots[slot].instance->busInfo(), info);
