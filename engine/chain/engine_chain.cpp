@@ -1585,6 +1585,33 @@ static bool mc_vendor_tail_active(auradsp_handle h) {
            h->jdsp.sterEnhEnabled;
 }
 
+/* 离散 MC 的 vendor 尾链：stage 索引与 id 串必须逐项对应。
+ * 索引表供逐声道网格采样，id 串供 StageSet 处理——增删任一项都要两边同步
+ * （B2-R2：旧实现把索引表内联在 else 分支里，和 id 串是两份独立字面量，
+ * 一旦有人改了一边就会静默错位）。 */
+static constexpr int kMcVendorTailStages[] = {6, 7, 9, 10, 11};
+static constexpr const char* kMcVendorTailIds =
+    "convolver,ddc,liveprog,crossfeed,stereo";
+
+/* 尾链真处理后采样：这些 stage 只作用于 FL/FR（Category B），其余声道本轮
+ * 根本没被碰过，按直通采样即可；FL/FR 必须取 StageSet 内部逐 stage 采到的
+ * 真峰值（jdsp.stagePeakL/R），否则 6/7/9/10/11 会全部显示同一个"尾链输出"
+ * 电平，看起来像五级一模一样的效果器。 */
+static inline void sample_vendor_tail_grid(auradsp_handle h, const float* dst,
+                                           int frames, int ch) {
+    for (const int stage : kMcVendorTailStages) {
+        sample_stage_peak_mc(h, stage, dst, frames, ch);
+        if (ch > 0) {
+            h->stage_peak_ch[stage][0] = h->jdsp.stagePeakL[stage];
+            h->stage_peak_l[stage] = h->jdsp.stagePeakL[stage];
+        }
+        if (ch > 1) {
+            h->stage_peak_ch[stage][1] = h->jdsp.stagePeakR[stage];
+            h->stage_peak_r[stage] = h->jdsp.stagePeakR[stage];
+        }
+    }
+}
+
 /* 离散多声道处理链本体 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch) {
     if (!h || !src || !dst || frames <= 0 || ch <= 0) return;
@@ -1677,13 +1704,9 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
             dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
         }
     } else {
-        float peakL = 0.0f, peakR = 0.0f;
-        for (int i = 0; i < frames; ++i) {
-            peakL = (std::max)(peakL, std::fabs(dst[i * ch]));
-            peakR = (std::max)(peakR, std::fabs(dst[i * ch + 1]));
-        }
-        h->jdsp.stagePeakL[2] = peakL;
-        h->jdsp.stagePeakR[2] = peakR;
+        /* bass 关：本级直通。逐声道网格也要写，否则 8 声道条会停在
+         * 上一次开启 bass 时的电平（B2-R2 的同一类陈旧槽）。 */
+        sample_stage_mc_vendor(h, 2, dst, frames, ch);
     }
 
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
@@ -1722,22 +1745,19 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
 
             JamesDSPProcessMultiplexedStageSet(&h->jdsp, h->mx_stereo,
                                                h->mx_stereo, (size_t)frames,
-                                               "convolver,ddc,liveprog,crossfeed,stereo", 1,
+                                               kMcVendorTailIds, 1,
                                                &g);
 
             for (int i = 0; i < frames; ++i) {
                 dst[i * ch + 0] = h->mx_stereo[i * 2];
                 dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
             }
+            sample_vendor_tail_grid(h, dst, frames, ch);
         } else {
-            float peakL = 0.0f, peakR = 0.0f;
-            for (int i = 0; i < frames; ++i) {
-                peakL = (std::max)(peakL, std::fabs(dst[i * ch]));
-                peakR = (std::max)(peakR, std::fabs(dst[i * ch + 1]));
-            }
-            for (int stage : {6, 7, 9, 10, 11}) {
-                h->jdsp.stagePeakL[stage] = peakL;
-                h->jdsp.stagePeakR[stage] = peakR;
+            /* 尾链关：这五级全部直通，逐声道网格按直通电平写实，
+             * 不再只更新 L/R 而把 8 声道条留在上一块的陈旧值上。 */
+            for (const int stage : kMcVendorTailStages) {
+                sample_stage_mc_vendor(h, stage, dst, frames, ch);
             }
         }
 
