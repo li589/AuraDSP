@@ -187,6 +187,39 @@ int RunHarmonicBoundary() {
     return failures;
 }
 
+int RunLoudnessBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.loudness_amount.store(1.0f, std::memory_order_relaxed);
+    float stereo[128 * 2];
+    for (int i = 0; i < 128 * 2; ++i) stereo[i] = 0.1f;
+    loudness_process(h.get(), stereo, 128);
+    const double expected = 0.1 * (1.0 - std::exp(-128.0 / (0.5 * 48000.0)));
+    Check(std::fabs(h->loud_level - expected) < 1e-6,
+          "loudness envelope must use a frame-based 0.5s time constant");
+
+    h->p.loudness_amount.store(0.0f, std::memory_order_relaxed);
+    h->loud_lp[0] = h->loud_lp[1] = 0.25f;
+    h->loud_hp[0] = h->loud_hp[1] = -0.125f;
+    h->loud_level = 0.2;
+    loudness_process(h.get(), stereo, 128);
+    Check(h->loud_level == 0.0 && h->loud_lp[0] == 0.0 && h->loud_hp[0] == 0.0,
+          "zero loudness must reset rather than freeze IIR state");
+
+    auto mc = std::make_unique<auradsp_handle_s>();
+    mc->sample_rate = 48000.0f;
+    mc->p.loudness_amount.store(1.0f, std::memory_order_relaxed);
+    mc->p.loudness_channels.store(0xC0, std::memory_order_relaxed);
+    float mcIo[8] = {};
+    mcIo[0] = mcIo[1] = 0.5f;
+    mcIo[6] = mcIo[7] = 0.01f;
+    loudness_process_mc(mc.get(), mcIo, 1, 8);
+    const double mcExpected = 0.01 * (1.0 - std::exp(-1.0 / (0.5 * 48000.0)));
+    Check(std::fabs(mc->loud_level - mcExpected) < 1e-6,
+          "MC loudness RMS must include only selected channels");
+    return failures;
+}
+
 int RunTubeDcBoundary() {
     VacuumTube tube = {};
     VTInit(&tube, 48000.0);
@@ -299,6 +332,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
+    else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");

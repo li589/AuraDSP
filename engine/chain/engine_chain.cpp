@@ -363,8 +363,10 @@ void reset_channel_state_rt(auradsp_handle h) {
 
     /* 8. haas */
     if (h->haas_ring && h->haas_ring_len > 0) {
-        memset(h->haas_ring, 0, sizeof(float) * h->haas_ring_len);
+        memset(h->haas_ring, 0, sizeof(float) * (size_t)h->haas_ring_len * 2);
         h->haas_pos = 0;
+        h->haas_delay_sm = 0.0f;
+        h->haas_delay_init = false;
     }
 
     /* 9. spatial（RT 独占状态：环形缓冲 / 历史 / one-pole） */

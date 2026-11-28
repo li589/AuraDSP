@@ -243,7 +243,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     }
     /* Haas 延迟环：25ms 上限 + 一块余量，清零（开轮即录制，无陈旧音频 burst） */
     h->haas_ring_len = (int)(0.025 * sample_rate) + max_block_frames + 64;
-    h->haas_ring = new (std::nothrow) float[(size_t)h->haas_ring_len]();
+    h->haas_ring = new (std::nothrow) float[(size_t)h->haas_ring_len * 2]();
     if (!h->haas_ring) {
         cleanup_handle(h);
         return nullptr;

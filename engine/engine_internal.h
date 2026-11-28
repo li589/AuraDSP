@@ -862,10 +862,12 @@ struct auradsp_handle_s {
     std::atomic<float> gr_comp{0.0f};
     std::atomic<float> gr_gate{0.0f};
     std::atomic<float> gr_dyneq[3] = {};
-    /* Haas 右声道延迟环（RT 独占；create 时按 25ms 上限分配并清零） */
+    /* Haas 左右独立延迟环（RT 独占；create 时按 25ms 上限分配并清零） */
     float* haas_ring = nullptr;
     int    haas_ring_len = 0;
     int    haas_pos = 0;
+    float  haas_delay_sm = 0.0f;
+    bool   haas_delay_init = false;
     /* 空间音效 RT 状态（全固定数组，handle 随体分配，RT 零分配） */
     static constexpr int kSpatSpk = 8;      // 立体声 5 + 多声道 8 的上限
     static constexpr int kSpatItdLen = 256; // 远耳 ITD 线（0.8ms@192k=154 < 256）
