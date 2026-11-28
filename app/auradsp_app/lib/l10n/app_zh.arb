@@ -578,6 +578,17 @@
   "upmixFill": "声道填充",
   "upmixFillHint": "关闭后立体声源不会填充未使用声道，环绕源不受影响，LFE 直通。",
   "meterBusScope": "{bus} · {ch} 声道",
+  "meterBusScopeMerged": "{bus} · {ch} 声道 · 全总线合并",
+  "@meterBusScopeMerged": {
+    "placeholders": {
+      "bus": {
+        "type": "String"
+      },
+      "ch": {
+        "type": "int"
+      }
+    }
+  },
   "@meterBusScope": {
     "placeholders": {
       "bus": {

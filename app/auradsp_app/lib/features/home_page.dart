@@ -14,6 +14,7 @@ import '../core/design.dart';
 import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
+import '../engine/viz/viz_hub.dart' show VizChannelView;
 import '../platform/adapters.dart';
 import 'chrome.dart';
 import 'widgets.dart';
@@ -486,12 +487,10 @@ class _OutputLevelRow extends StatelessWidget {
   final bool active;
   const _OutputLevelRow({required this.model, required this.active});
 
-  /// WAVEFORMATEX 声道序标签（与引擎 speaker_layout.h 同序）：
-  /// 4ch 是 Quad 4.0（FL FR BL BR），6/8ch 才是 FL FR C LFE SL SR [BL BR]。
-  static List<String> _labelsFor(int ch) {
-    if (ch == 4) return const ['FL', 'FR', 'BL', 'BR'];
-    return const ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
-  }
+  /// 声道序标签统一由 [VizChannelView.labelsFor] 裁决（WAVEFORMATEX 序：
+  /// 4ch 是 Quad 4.0，6/8ch 才是 FL FR C LFE SL SR [BL BR]），
+  /// 避免各卡各写一份导致 4ch 被标成 C/LFE。
+  static List<String> _labelsFor(int ch) => VizChannelView.labelsFor(ch);
 
   @override
   Widget build(BuildContext context) {
@@ -600,10 +599,14 @@ class _MeterBusScope extends StatelessWidget {
         );
         final bus = g < names.length ? names[g] : 'G${g + 1}';
         final cc = model.vizChannelCount.value;
+        // 跨总线合并（VB）：这组柱描述"系统全声道"，频谱仍跟随 [bus]。
+        final merged = model.vizHub.channels.merged;
         return Align(
           alignment: Alignment.centerLeft,
           child: Text(
-            l.meterBusScope(bus, cc),
+            merged
+                ? l.meterBusScopeMerged(bus, cc)
+                : l.meterBusScope(bus, cc),
             style: monoOf(p, size: 10, color: p.textDim),
           ),
         );

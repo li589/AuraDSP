@@ -1253,6 +1253,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String meterBusScopeMerged(String bus, int ch) {
+    return '$bus · $ch ch · all buses';
+  }
+
+  @override
   String get audioMode => 'Audio Mode';
 
   @override

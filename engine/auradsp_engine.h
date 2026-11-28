@@ -263,6 +263,16 @@ const char*    auradsp_last_error(auradsp_handle h);
 /* ---- 可视化（UI 线程；返回实际读取帧数） ---- */
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames);
 
+/* [跨组声道电平] 只读最近一块的逐声道输出峰值（线性幅度，非 dBFS）。
+ *
+ * VB 桥把 Voicemeeter 的每条输出总线当作独立引擎组，viz 帧只能来自
+ * "最热的一组"——多总线分发时其余声道的电平就永远看不见。桥用本函数
+ * 逐组取峰值再做跨组最大合并，UI 才能得到"系统全声道"电平。
+ *
+ * 不加锁、不分配、不改状态：只读 RT 侧已发布的 ch_out_peak 遥测。
+ * 返回写入的声道数（0 = 无句柄/无有效块），调用方按返回值决定合并宽度。 */
+int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count);
+
 /* [PCM tap]（2026-11-23 W2）：读最近 frames 帧的处理后立体声
  * PCM（L/R 交织 float，out 容量 frames*2）。供 projectM 等波形
  * 消费者喂入——viz 频谱是仪表数据、不可当 PCM 用。SPSC：写侧

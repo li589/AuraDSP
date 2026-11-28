@@ -20,31 +20,11 @@ extension StateEvents on AppModel {
   /// 一并补齐。电平地板与旧上升沿一致（-90），逐声道回「无帧」
   /// 态（count=0，UI 回退 L/R 两柱）。
   void _clearVizState() {
-    spectrum.value = List<double>.filled(32, 0.0);
+    // 数据面清零统一由 VizHub 完成（与旧逐字段实现等价）；声道数
+    // 回填仍走显示合成，保证布局在清屏瞬间不闪空。
     projectmPcmSnapshot.value = <double>[];
-    eqInSpectrum.value = List<double>.filled(32, 0.0);
-    levelL.value = -90.0;
-    levelR.value = -90.0;
-    grLimiter.value = 0.0;
-    grComp.value = 0.0;
-    grGate.value = 0.0;
-    grDyneqLow.value = 0.0;
-    grDyneqMid.value = 0.0;
-    grDyneqHigh.value = 0.0;
-    // 长度必须与声明一致（kEngineStageCount；_StageStereoMeter
-    // 按 0..18 索引，越界回退 -120 会造成 LED 恒灭）。
-    stageLevelsL.value = List<double>.filled(kEngineStageCount, -90.0);
-    stageLevelsR.value = List<double>.filled(kEngineStageCount, -90.0);
-    inputMeterInL.value = -120.0;
-    inputMeterInR.value = -120.0;
-    inputMeterOutL.value = -120.0;
-    inputMeterOutR.value = -120.0;
-    vizChannelCount.value = 0;
-    vizChannelLevels.value = List<double>.filled(kVizChannelMax, -120.0);
-    vizStageChLevels.value =
-        List<double>.filled(kVizStageTelemetry * kVizChannelMax, -120.0);
+    vizHub.clear();
     _vizDisplayCleared = true;
-    // S3：清帧后立刻以合成值回填声道数（布局不闪空；电平已清零）。
     refreshDisplayChannelCount();
   }
 
@@ -1132,6 +1112,7 @@ extension StateEvents on AppModel {
         final frameGeneration = rawGeneration.toInt();
         if (frameGeneration != _vizGeneration) {
           if (frameGeneration < _vizGeneration) _clearVizState();
+          vizHub.noteFrameRejected();
           dbgLog('viz: dropped generation $frameGeneration '
               '(active $_vizGeneration)');
           break;
@@ -1146,30 +1127,36 @@ extension StateEvents on AppModel {
             dbgLog('viz: dropped $vizBackend frame '
                 '(expected $expectedVizBackend)');
           }
+          vizHub.noteFrameRejected();
           break;
         }
         // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
         // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
         if (vizBackend == 'sysapo' &&
             (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+          vizHub.noteFrameRejected();
           break;
         }
         vizSource = vizBackend;
         // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
         // （电平双表低于 -89 且频谱近零 = 无声帧）。
         _vizLastFrameAt = DateTime.now();
-        final frameSilent = (raw['l'] as num).toDouble() <= -89.0 &&
-            (raw['r'] as num).toDouble() <= -89.0 &&
-            (raw['spectrum'] as List)
-                .cast<num>()
-                .every((v) => v.toDouble() <= 0.001);
+        // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
+        // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
+        // 空帧污染显示面。
+        final frame = VizWire.decode(raw);
+        if (frame == null) {
+          vizHub.noteFrameRejected();
+          break;
+        }
+        vizHub.noteFrameAccepted();
+        final frameSilent = frame.silent;
         if (frameSilent) {
           _vizSilentSince ??= _vizLastFrameAt;
         } else {
           _vizSilentSince = null;
           _vizDisplayCleared = false;
         }
-        spectrum.value = (raw['spectrum'] as List).cast<double>();
         final pcm = raw['pcm'];
         // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
         // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
@@ -1216,89 +1203,30 @@ extension StateEvents on AppModel {
         } else {
           projectmPcmSnapshot.value = <double>[];
         }
-        if (raw['eqIn'] != null) {
-          eqInSpectrum.value = (raw['eqIn'] as List).cast<double>();
-        }
-        levelL.value = (raw['l'] as num).toDouble();
-        levelR.value = (raw['r'] as num).toDouble();
-        if (raw['stageL'] != null) {
-          final sL = (raw['stageL'] as List)
-              .cast<num>()
-              .map((e) => e.toDouble())
-              .toList();
-          stageLevelsL.value = sL;
-          if (sL.length >= 30) {
-            grLimiter.value = sL[24];
-            grComp.value = sL[25];
-            grGate.value = sL[26];
-            grDyneqLow.value = sL[27];
-            grDyneqMid.value = sL[28];
-            grDyneqHigh.value = sL[29];
-          }
-        }
-        if (raw['stageR'] != null) {
-          stageLevelsR.value = (raw['stageR'] as List)
-              .cast<num>()
-              .map((e) => e.toDouble())
-              .toList();
-        }
-        if (raw['inputInL'] != null) {
-          inputMeterInL.value = (raw['inputInL'] as num).toDouble();
-        }
-        if (raw['inputInR'] != null) {
-          inputMeterInR.value = (raw['inputInR'] as num).toDouble();
-        }
-        if (raw['inputOutL'] != null) {
-          inputMeterOutL.value = (raw['inputOutL'] as num).toDouble();
-        }
-        if (raw['inputOutR'] != null) {
-          inputMeterOutR.value = (raw['inputOutR'] as num).toDouble();
-        }
-        // [Phase B 多声道电平] per-channel 遥测：消息按 chCount 裁剪
-        // （stageCh = 21×chCount），此处规范为定长（chLevels 8、
-        // stageCh 21×8），缺列 -120，UI 侧统一索引。
+        // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
+        // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
+        // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
+        var displayCh = vizChannelCount.value;
         if (raw['chCount'] != null) {
-          final cc = (raw['chCount'] as num).toInt();
           final streamAccepted = noteStreamChannelCount(
-            cc,
-            eventTimestampMs: (raw['ts'] as num?)?.toInt(),
-          ); // S3：登记流真值与到达时刻
-          // 第四十六轮 S1：显示宽按生效宽钳制（原始 cc 仍供
-          // 下方 stageCh 切片等来源真相用途）。形态切换前生成的迟到
-          // ASIO 帧只更新电平，不重建已失效的流宽 epoch。
+            frame.channelCount,
+            eventTimestampMs: raw['ts'] is num
+                ? (raw['ts'] as num).toInt()
+                : null,
+          );
           if (streamAccepted) {
-            vizChannelCount.value = clampStreamChForDisplay(cc);
+            displayCh = clampStreamChForDisplay(frame.channelCount);
           }
-          final cl = (raw['chLevels'] as List?)
-                  ?.cast<num>()
-                  .map((e) => e.toDouble())
-                  .toList() ??
-              const <double>[];
-          final full =
-              List<double>.filled(kVizChannelMax, -120.0);
-          for (int i = 0; i < cl.length && i < kVizChannelMax; ++i) {
-            full[i] = cl[i];
-          }
-          vizChannelLevels.value = full;
-          final sc = (raw['stageCh'] as List?)
-                  ?.cast<num>()
-                  .map((e) => e.toDouble())
-                  .toList() ??
-              const <double>[];
-          final n = cc <= 0
-              ? 0
-              : (cc > kVizChannelMax ? kVizChannelMax : cc);
-          final grid = List<double>.filled(
-              kVizStageTelemetry * kVizChannelMax, -120.0);
-          if (n > 0 && sc.length >= kVizStageTelemetry * n) {
-            for (int s = 0; s < kVizStageTelemetry; ++s) {
-              for (int c = 0; c < n; ++c) {
-                grid[s * kVizChannelMax + c] = sc[s * n + c];
-              }
-            }
-          }
-          vizStageChLevels.value = grid;
         }
+        // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
+        // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
+        // 只描述当前最热那条总线的声道。
+        final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
+        vizHub.publish(
+          frame,
+          displayChannelCount: displayCh,
+          mergedChannels: merged,
+        );
         break;
       case 'error':
         final msg = raw['msg'] as String;

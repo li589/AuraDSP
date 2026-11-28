@@ -2907,6 +2907,42 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               bridgeStaleSince = 0;
               bridgeStaleSent = false;
               v['backend'] = vizBackend;
+              // [可视化统一] VB 多总线：viz 帧只来自"最热的一组"，
+              // 逐声道电平必须跨组取最大才能显示"系统全声道"——
+              // 否则主页只有当前最热总线的 FL/FR 有声，其余声道要
+              // 等到那条总线超过现任 2 倍（+6 dB）才换擂（用户实测
+              // 的"几乎不显示/延迟显示"）。原生侧已把各组合并成
+              // dBFS，这里只做长度归一与标记；无该能力的桥返回
+              // null，保持原帧语义，绝不补零冒充。
+              final mergedPeaks = brc.vizChannelPeaks();
+              // 静音帧（整桥门控/冻结补帧）不合并：此时引擎的
+              // ch_out_peak 是门控前的旧值，合并会把"已清零"重新点亮。
+              // 判据与 VizFrame.silent 同口径（频谱近零 + L/R 双双低于
+              // -89）；只看 L/R 会误杀"只有 LFE 有声"的总线。
+              final frameSpectrum = (v['spectrum'] as List?)?.cast<num>();
+              final spectrumSilent = frameSpectrum == null ||
+                  frameSpectrum.every((e) => e.toDouble() <= 0.001);
+              final frameSilent = spectrumSilent &&
+                  ((v['l'] as num?)?.toDouble() ?? -120.0) <= -89.0 &&
+                  ((v['r'] as num?)?.toDouble() ?? -120.0) <= -89.0;
+              if (mergedPeaks != null &&
+                  mergedPeaks.isNotEmpty &&
+                  !frameSilent) {
+                final levels = List<double>.filled(8, -120.0);
+                final rawLevels =
+                    (v['chLevels'] as List?)?.cast<num>() ?? const <num>[];
+                for (var i = 0; i < rawLevels.length && i < 8; i++) {
+                  levels[i] = rawLevels[i].toDouble();
+                }
+                for (var i = 0; i < mergedPeaks.length && i < 8; i++) {
+                  if (mergedPeaks[i] > levels[i]) levels[i] = mergedPeaks[i];
+                }
+                var width = (v['chCount'] as num?)?.toInt() ?? 0;
+                if (mergedPeaks.length > width) width = mergedPeaks.length;
+                v['chLevels'] = levels;
+                v['chCount'] = width;
+                v['vizMerge'] = 1;
+              }
               // [W5 ASIO PCM tap] Client 形态下引擎在 DAW 进程内，桥是
               // 唯一 PCM 来源：按 viz 节奏拉最近 512 帧处理后立体声。
               // 桥无导出/无新帧（GATED 或旁路）时不给 pcm 键——状态层

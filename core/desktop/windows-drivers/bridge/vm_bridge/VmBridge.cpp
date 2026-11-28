@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 
 #include <atomic>
 #include <chrono>
@@ -65,6 +66,9 @@ struct BridgeCtl {
     FnEngCreate create = nullptr;
     FnEngGetParam getParam = nullptr;
     FnEngVizRead vizRead = nullptr;
+    /* [可视化统一] 逐组读 ch_out_peak 的"在场性探测"入口：旧引擎无此
+     * 符号时为 nullptr，合并逻辑整体跳过并回落"只显示最热组"。 */
+    int(__cdecl* channelPeaks)(void*, float*, int) = nullptr;
     PumpCtx ctx;
     HANDLE monitor = nullptr;
     volatile LONG running = 0;
@@ -717,6 +721,7 @@ static void ClearProcessingAbi() {
     g_b.create = nullptr;
     g_b.getParam = nullptr;
     g_b.vizRead = nullptr;
+    g_b.channelPeaks = nullptr;
     g_b.ctx.process = nullptr;
     g_b.ctx.processGeometry = nullptr;
     g_b.ctx.requestGeometry = nullptr;
@@ -1543,6 +1548,8 @@ int vb_start(const char* engine_dll, const char* params_json) {
             (FnEngDestroy)GetProcAddress(g_b.eng, "auradsp_destroy");
         g_b.vizRead =
             (FnEngVizRead)GetProcAddress(g_b.eng, "auradsp_viz_read");
+        g_b.channelPeaks = (int(__cdecl*)(void*, float*, int))GetProcAddress(
+            g_b.eng, "auradsp_channel_peaks");
         // [PATCHED-AuraDSP P-028 §7-2] 引擎在位即强校验 ABI（缺符号同罪）；
         // 不符按引擎不可用降级透传——VM 桥无引擎本就合法，不比 ASIO/VAIO 硬失败。
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
@@ -1984,6 +1991,45 @@ int vb_viz_read(void* out1600, int count) {
     // 静音帧的通道数必须与引擎工作声道数一致（否则 UI 表头在静音时跳变）。
     return g_silentViz.Emit(
         out1600, 0, vmcore::NormalizeWorkCh(g_b.ctx.workCh));
+}
+
+// [可视化统一] 跨总线组合并的逐声道电平（dBFS）。
+//
+// 背景：ab_viz_read 返回的帧只来自 HottestVizGroup()——多总线分发时
+// 其余声道的电平永远不会出现在主页（用户实测：FL/FR 正常，其余几乎
+// 不显示或延迟显示，要等到那条总线超过现任 2 倍才换擂）。本函数逐组
+// 读引擎的 ch_out_peak 取最大，UI 拿到的就是"系统全声道"电平；
+// 频谱仍跟随最热组（频谱是内容视图，多总线叠加没有意义）。
+//
+// 语义边界：
+//   · 只统计 busMask 打开且有引擎的组（关掉的总线看的是干声，不跟）；
+//   · dB 对幅度单调，逐声道取较大值即等价于跨组取峰值最大；
+//   · 旧引擎无 auradsp_channel_peaks 时返回 0，UI 回落"只显示最热组"，
+//     不静默改义。
+// 返回写入的声道数（0=桥未运行/无引擎/无该符号）。
+extern "C" int ab_viz_channel_peaks(float* out, int count) {
+    if (!out || count <= 0) return 0;
+    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    if (!g_b.channelPeaks) return 0;
+    constexpr int kChMax = 8;
+    const long mask = InterlockedCompareExchange(&g_b.ctx.busMask, 0, 0);
+    float peak[kChMax] = {};
+    int width = 0;
+    for (int g = 0; g < vmcore::PumpCtx::kMaxGroups; ++g) {
+        if (!g_b.ctx.eng[g]) continue;
+        if ((mask & (1L << g)) == 0) continue;
+        float cur[kChMax] = {};
+        const int n = g_b.channelPeaks(g_b.ctx.eng[g], cur, kChMax);
+        if (n <= 0) continue;
+        if (n > width) width = n;
+        for (int c = 0; c < n && c < kChMax; ++c)
+            if (cur[c] > peak[c]) peak[c] = cur[c];
+    }
+    if (width <= 0) return 0;
+    const int n = width < count ? width : count;
+    for (int c = 0; c < n; ++c)
+        out[c] = peak[c] > 1e-6f ? 20.0f * log10f(peak[c]) : -120.0f;
+    return n;
 }
 
 // §7-2（P-028）桥 ABI 协商：返回桥编译所依据的引擎 ABI 版本（viz 帧布局代际）。

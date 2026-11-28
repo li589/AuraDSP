@@ -468,6 +468,7 @@
   "upmixFill": "チャンネル充填",
   "upmixFillHint": "オフにするとステレオ音源は未使用チャンネルを埋めません。サラウンド音源は影響を受けず、LFE は直通します。",
   "meterBusScope": "{bus} · {ch} ch",
+  "meterBusScopeMerged": "{bus} · {ch} ch · 全バス統合",
   "audioMode": "オーディオモード",
   "audioParadigm": "処理パラダイム",
   "audioParadigmHint": "オーディオ接続形態の選択：アタッチメントモードはインプレース傍受、パイプラインモードはエンドツーエンド転送、ASIOモードはプロ向けホストとデバイスに接続",

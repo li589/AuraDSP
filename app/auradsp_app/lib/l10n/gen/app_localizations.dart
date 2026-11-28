@@ -2224,6 +2224,12 @@ abstract class AppLocalizations {
   /// **'{bus} · {ch} 声道'**
   String meterBusScope(String bus, int ch);
 
+  /// No description provided for @meterBusScopeMerged.
+  ///
+  /// In zh, this message translates to:
+  /// **'{bus} · {ch} 声道 · 全总线合并'**
+  String meterBusScopeMerged(String bus, int ch);
+
   /// No description provided for @audioMode.
   ///
   /// In zh, this message translates to:

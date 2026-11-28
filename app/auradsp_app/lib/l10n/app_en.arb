@@ -468,6 +468,7 @@
   "upmixFill": "Channel fill",
   "upmixFillHint": "When off, stereo sources will not fill unused channels; surround sources are unaffected and LFE passes through.",
   "meterBusScope": "{bus} · {ch} ch",
+  "meterBusScopeMerged": "{bus} · {ch} ch · all buses",
   "audioMode": "Audio Mode",
   "audioParadigm": "Processing Paradigm",
   "audioParadigmHint": "Select audio topology: Attachment Mode intercepts in-place; Pipeline Mode flows end-to-end; ASIO Mode connects pro hosts and devices",

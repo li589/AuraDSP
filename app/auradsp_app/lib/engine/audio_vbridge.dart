@@ -86,6 +86,10 @@ class AuraVmBridge implements AudioBridgeCommon {
   @override
   Map<String, dynamic>? vizRead() => core.vizRead();
 
+  /// VB 专属：跨总线组合并的逐声道电平（见 ab_viz_channel_peaks）。
+  @override
+  List<double>? vizChannelPeaks() => core.vizChannelPeaks();
+
   /// VM 桥无 PCM tap（引擎在 App 自身进程，本地泵直读），恒 0。
   @override
   int pcmRead(Pointer<Float> out, int frames) => core.pcmRead(out, frames);

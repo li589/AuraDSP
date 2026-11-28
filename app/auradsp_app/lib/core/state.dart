@@ -20,6 +20,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
 import '../engine/local_channel_policy.dart';
+import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
 import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;
 import 'debug/debug_trace.dart';
@@ -27,13 +28,7 @@ import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
 import 'nav.dart';
 import '../engine/auradsp_ffi.dart'
-    show
-        ParamId,
-        kEngineStageCount,
-        AuraDspLib,
-        VizBands,
-        kVizChannelMax,
-        kVizStageTelemetry;
+    show ParamId, AuraDspLib, VizBands;
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
@@ -1270,7 +1265,15 @@ class AppModel extends ChangeNotifier {
     conn = next;
     connTick.value++;
   }
-  final spectrum = ValueNotifier<List<double>>(List.filled(32, 0));
+  /// 可视化反馈统一层（VizHub）：唯一持有 viz ValueNotifier 的地方。
+  ///
+  /// 四套后端（进程内泵 / ASIO / APO / VB 桥）的帧统一经
+  /// `VizWire.decode` 归一化后由本对象发布；下面的 getter 只是转发，
+  /// 供既有 UI 调用点零改动使用。新增可视化数据**必须**走这里，
+  /// 不得在别处新建 notifier 或直接拼装字段。
+  final vizHub = VizHub();
+
+  ValueNotifier<List<double>> get spectrum => vizHub.spectrum;
   final projectmPcmSnapshot = ValueNotifier<List<double>>(<double>[]);
 
   /// vendor 链入口（= 均衡器输入）的 32 段频谱，口径与 [spectrum] 相同。
@@ -1278,28 +1281,24 @@ class AppModel extends ChangeNotifier {
   /// [spectrum] 取的是整条链的**最终输出**——EQ 之后的 vendor 混响 /
   /// MC FDN / 卷积 / 插件全都算在内。拿它当均衡器面板的背景柱，用户看到的
   /// 频谱并不是均衡器输出的东西，调 EQ 时背景柱几乎不动。
-  final eqInSpectrum = ValueNotifier<List<double>>(List.filled(32, 0));
-  final levelL = ValueNotifier<double>(-90);
-  final levelR = ValueNotifier<double>(-90);
+  ValueNotifier<List<double>> get eqInSpectrum => vizHub.eqInSpectrum;
+  ValueNotifier<double> get levelL => vizHub.levelL;
+  ValueNotifier<double> get levelR => vizHub.levelR;
   // [M3.5-c] 12 个 stage 的实时双声道微型电平 (dBFS)
-  final stageLevelsL = ValueNotifier<List<double>>(
-    List.filled(kEngineStageCount, -120.0),
-  );
-  final stageLevelsR = ValueNotifier<List<double>>(
-    List.filled(kEngineStageCount, -120.0),
-  );
+  ValueNotifier<List<double>> get stageLevelsL => vizHub.stageL;
+  ValueNotifier<List<double>> get stageLevelsR => vizHub.stageR;
   // 输入门控实时本级输入/输出电平 (dBFS)
-  final inputMeterInL = ValueNotifier<double>(-120.0);
-  final inputMeterInR = ValueNotifier<double>(-120.0);
-  final inputMeterOutL = ValueNotifier<double>(-120.0);
-  final inputMeterOutR = ValueNotifier<double>(-120.0);
+  ValueNotifier<double> get inputMeterInL => vizHub.inputInL;
+  ValueNotifier<double> get inputMeterInR => vizHub.inputInR;
+  ValueNotifier<double> get inputMeterOutL => vizHub.inputOutL;
+  ValueNotifier<double> get inputMeterOutR => vizHub.inputOutR;
 
   // [Phase B 多声道电平] per-channel 电平（ADR-003，2026-10-24）。
   // stereo 时 [0]/[1] 与 levelL/R 同源一致；MC（5.1/7.1）为全声道。
   // vizChannelCount=0（无帧/断流）时 UI 回退 L/R 两柱行为。
   // 第四十二轮 S3 起：静默期该值由 displayChannelCount 合成推入
   // （配置+设备格式即时反映），流活跃时仍由 viz 事件写流真值。
-  final vizChannelCount = ValueNotifier<int>(0);
+  ValueNotifier<int> get vizChannelCount => vizHub.channelCount;
   // S3 合成用的流真值登记（viz 声道事件到达时刻与值）。
   DateTime? _lastVizChAt;
   int _streamCh = 0;
@@ -1311,14 +1310,10 @@ class AppModel extends ChangeNotifier {
   int _displayGen = 0;
   int _displayGenConsumed = 0;
   /// 定长 kChannelMax；未用声道 -120。
-  final vizChannelLevels = ValueNotifier<List<double>>(
-    List.filled(kVizChannelMax, -120.0),
-  );
+  ValueNotifier<List<double>> get vizChannelLevels => vizHub.channelLevels;
   /// 扁平 [stage * kChannelMax + ch]，stage 0..kVizStageTelemetry-1 有效；
   /// 21..31（预留/GR）恒 -120。GR 单值仍读 stageLevelsL 的 L 列。
-  final vizStageChLevels = ValueNotifier<List<double>>(
-    List.filled(kVizStageTelemetry * kVizChannelMax, -120.0),
-  );
+  ValueNotifier<List<double>> get vizStageChLevels => vizHub.stageChLevels;
 
   /// 当前 viz 帧的实际来源（生产者标签：'local'/'vaio'/'vb'/
   /// 'asio'/'sysapo'）；尚无帧或刚切换待新源首帧时为 null。
@@ -1348,12 +1343,12 @@ class AppModel extends ChangeNotifier {
   Timer? _vizWatchdogTimer;
 
   // 动态衰减量计量 (Gain Reduction, dB, 负值或 0.0)
-  final grLimiter = ValueNotifier<double>(0.0);
-  final grComp = ValueNotifier<double>(0.0);
-  final grGate = ValueNotifier<double>(0.0);
-  final grDyneqLow = ValueNotifier<double>(0.0);
-  final grDyneqMid = ValueNotifier<double>(0.0);
-  final grDyneqHigh = ValueNotifier<double>(0.0);
+  ValueNotifier<double> get grLimiter => vizHub.grLimiter;
+  ValueNotifier<double> get grComp => vizHub.grComp;
+  ValueNotifier<double> get grGate => vizHub.grGate;
+  ValueNotifier<double> get grDyneqLow => vizHub.grDyneqLow;
+  ValueNotifier<double> get grDyneqMid => vizHub.grDyneqMid;
+  ValueNotifier<double> get grDyneqHigh => vizHub.grDyneqHigh;
 
   // 一次性事件（shell 监听弹 snackbar）
   final eventSeq = ValueNotifier<int>(0);
@@ -1897,26 +1892,10 @@ class AppModel extends ChangeNotifier {
     _toIso?.send({'cmd': 'shutdown'});
     _iso?.kill(priority: Isolate.beforeNextEvent);
     _fromIso?.close();
-    spectrum.dispose();
+    // viz 数据面（含 spectrum）由 VizHub 一次性释放；此处不得再单独
+    // dispose 转发 getter，否则同一 notifier 会被释放两次。
     projectmPcmSnapshot.dispose();
-    eqInSpectrum.dispose();
-    levelL.dispose();
-    levelR.dispose();
-    stageLevelsL.dispose();
-    stageLevelsR.dispose();
-    inputMeterInL.dispose();
-    inputMeterInR.dispose();
-    inputMeterOutL.dispose();
-    inputMeterOutR.dispose();
-    vizChannelCount.dispose();
-    vizChannelLevels.dispose();
-    vizStageChLevels.dispose();
-    grLimiter.dispose();
-    grComp.dispose();
-    grGate.dispose();
-    grDyneqLow.dispose();
-    grDyneqMid.dispose();
-    grDyneqHigh.dispose();
+    vizHub.dispose();
     eventSeq.dispose();
     pluginManager.removeListener(notifyListeners);
     pluginManager.dispose();

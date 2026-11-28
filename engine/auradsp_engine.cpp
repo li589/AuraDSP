@@ -841,6 +841,19 @@ uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max
     return h->viz.read(out, max_frames);
 }
 
+int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count) {
+    if (!h || !out || count <= 0) return 0;
+    /* 门控生效时输出整块被清零，ch_out_peak 停留在门控前的旧值——
+     * 直接返回 0（该组本块无贡献），否则桥的跨组合并会把静音期的
+     * 陈旧峰值重新点亮成"有声"。 */
+    if (h->gate_active) return 0;
+    const int ch = h->last_block_ch;
+    if (ch <= 0) return 0;
+    const int n = ch < count ? ch : count;
+    for (int c = 0; c < n; ++c) out[c] = h->ch_out_peak[c];
+    return n;
+}
+
 uint32_t auradsp_pcm_read(auradsp_handle h, float* out, uint32_t frames) {
     if (!h || !out || !frames || !h->pcm_hist) return 0;
     const uint64_t total = h->pcm_frames_written.load(std::memory_order_acquire);

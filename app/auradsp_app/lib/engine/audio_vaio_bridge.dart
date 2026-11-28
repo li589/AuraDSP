@@ -92,6 +92,10 @@ class AuraVaioBridge implements AudioBridgeCommon {
   @override
   Map<String, dynamic>? vizRead() => core.vizRead();
 
+  /// 无跨组聚合（VAIO 桥单引擎）：恒 null，调用方保持原帧语义。
+  @override
+  List<double>? vizChannelPeaks() => null;
+
   /// VAIO 桥无 PCM tap（同 VM：引擎在 App 自身进程），恒 0。
   @override
   int pcmRead(Pointer<Float> out, int frames) => core.pcmRead(out, frames);

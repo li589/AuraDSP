@@ -44,6 +44,12 @@ abstract interface class AudioBridgeCommon {
 
   Map<String, dynamic>? vizRead();
 
+  /// 跨组聚合的逐声道电平（dBFS）。仅 VB 桥实现：它把每条 Voicemeeter
+  /// 输出总线当作独立引擎组，viz 帧只能来自"最热的一组"，其余声道的
+  /// 电平必须靠原生侧逐组取峰值合并。无该能力的桥返回 null（调用方
+  /// 保持原帧语义，不得用零填充冒充）。
+  List<double>? vizChannelPeaks();
+
   /// 桥内引擎的处理后立体声 PCM（L/R 交织 float32）。真值仅 ASIO 桥
   /// 提供（Client 形态下引擎在 DAW 进程内）；VM/VAIO 与旧桥恒返回 0，
   /// 调用方必须据此降级为输入快照，不得把零填充当处理后音频。
@@ -69,6 +75,8 @@ typedef _SetParamC = Int32 Function(Pointer<Utf8>, Int32, Pointer<Void>);
 typedef _SetParamDart = int Function(Pointer<Utf8>, int, Pointer<Void>);
 typedef _VizReadC = Int32 Function(Pointer<Void>, Int32);
 typedef _VizReadDart = int Function(Pointer<Void>, int);
+typedef _ChPeaksC = Int32 Function(Pointer<Float>, Int32);
+typedef _ChPeaksDart = int Function(Pointer<Float>, int);
 typedef _PcmReadC = Int32 Function(Pointer<Float>, Int32);
 typedef _PcmReadDart = int Function(Pointer<Float>, int);
 typedef _TestStartC = Int32 Function(Int32, Pointer<Float>, Int32, Int32, Int32);
@@ -202,6 +210,42 @@ class AudioBridgeCore {
       }
     } finally {
       malloc.free(idp);
+    }
+  }
+
+  /// `ab_viz_channel_peaks` 是可选导出（当前仅 VM/VB 桥实现）：其他桥没有
+  /// 该符号，缺失即永久降级为"只显示最热组"。首次访问探测一次并缓存。
+  _ChPeaksDart? _chPeaks;
+  bool _chPeaksProbed = false;
+
+  _ChPeaksDart? get _chPeaksFn {
+    if (!_chPeaksProbed) {
+      _chPeaksProbed = true;
+      try {
+        _chPeaks = dylib.lookupFunction<_ChPeaksC, _ChPeaksDart>(
+            'ab_viz_channel_peaks');
+      } catch (e, st) {
+        swallow(e, st);
+        _chPeaks = null;
+      }
+    }
+    return _chPeaks;
+  }
+
+  /// 跨组聚合的逐声道电平（dBFS）。null = 该桥无此能力或桥未运行。
+  List<double>? vizChannelPeaks() {
+    final fn = _chPeaksFn;
+    if (fn == null) return null;
+    final buf = malloc<Float>(8);
+    try {
+      final n = fn(buf, 8);
+      if (n <= 0 || n > 8) return null;
+      return List<double>.generate(n, (i) => buf[i].toDouble());
+    } catch (e, st) {
+      swallow(e, st);
+      return null;
+    } finally {
+      malloc.free(buf);
     }
   }
 

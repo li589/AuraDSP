@@ -1161,6 +1161,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String meterBusScopeMerged(String bus, int ch) {
+    return '$bus · $ch 声道 · 全总线合并';
+  }
+
+  @override
   String get audioMode => '音频模式';
 
   @override
