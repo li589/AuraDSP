@@ -518,14 +518,27 @@ if ($PmSdk -and (Test-Path (Join-Path $PmSdk "lib\projectM-4.lib"))) {
     if ($PmBuildRc -eq 0 -and (Test-Path $PmBridgeDll) -and (Test-Path $PmCoreDll)) {
         Copy-Item $PmBridgeDll $DistPortable -Force
         Copy-Item $PmCoreDll $DistPortable -Force
-        Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
+        # 落地核对：复制后必须真的在 dist 里，否则等于"以为打了、其实没打"。
+        $PmStagedBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
+        $PmStagedCore = Join-Path $DistPortable "projectM-4.dll"
+        if ((Test-Path $PmStagedBridge) -and (Test-Path $PmStagedCore)) {
+            Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
+        }
+        else {
+            Write-Host "  -> 错误: projectM 桥复制后未见于 dist (bridge=$(Test-Path $PmStagedBridge) core=$(Test-Path $PmStagedCore))，MilkDrop 将回落程序化样式" -ForegroundColor Red
+        }
     }
     else {
-        Write-Host "  -> 警告: projectM 桥构建未产出，包内无 MilkDrop 原生渲染" -ForegroundColor DarkYellow
+        Write-Host "  -> 警告: projectM 桥构建未产出 (cmake.rc=$PmBuildRc bridge=$(Test-Path $PmBridgeDll) core=$(Test-Path $PmCoreDll))，包内无 MilkDrop 原生渲染" -ForegroundColor DarkYellow
     }
 }
 else {
-    Write-Host "  -> 跳过 projectM 桥 (未设置 AURADSP_PROJECTM_SDK 或 SDK 不完整)" -ForegroundColor DarkGray
+    if (-not $PmSdk) {
+        Write-Host "  -> 跳过 projectM 桥: 未设置 AURADSP_PROJECTM_SDK，MilkDrop 将回落程序化样式" -ForegroundColor DarkYellow
+    }
+    else {
+        Write-Host "  -> 跳过 projectM 桥: SDK 缺少 lib\projectM-4.lib (SDK=$PmSdk)" -ForegroundColor DarkYellow
+    }
 }
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
