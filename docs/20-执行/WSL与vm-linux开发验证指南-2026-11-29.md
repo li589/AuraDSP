@@ -16,7 +16,8 @@
 
 - Windows：Git Bash，工作树 `D:\temp_desktop\Proj\JamesDSP`。
 - WSL：Debian，GCC 14.2.0，`gcc`/`g++` 可用；`cmake`/`ctest` 不在 PATH。
-- vm-linux：宿主机 `~/.ssh/config` 当前没有该别名；历史地址 `192.168.204.130:22` 本次连接超时。
+- vm-linux：宿主机 `~/.ssh/config` 已配置别名 `vm-linux` → `192.168.204.130`，用户 `li`，现有主机密钥记录有效；2026-11-29 已恢复连通。
+- VM 当前环境：Ubuntu 24.04.5 LTS、CMake/CTest 3.28.3、Ninja 1.11.1、GCC 13.3.0、Flutter 3.47.9 / Dart 3.13.7，8 核、约 6.2 GiB 内存。
 - 上述 VM 状态每次使用前都要重新探测，不能把历史 IP 或历史连通结果当成当前事实。
 
 ## 2. WSL 使用
@@ -175,23 +176,16 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 vm-linux '
 '
 ```
 
-如果别名不存在，先确认虚拟机已开机、NAT 网卡正常、当前 IP 未变化。历史记录中的地址为 `192.168.204.130`、用户为 `li`、工作目录为 `/home/li/Workspace/AuraDSP`；这些只是探测线索，不是永久事实。
-
-```bash
-ssh -o BatchMode=yes -o ConnectTimeout=10 li@192.168.204.130 '
-  hostname
-  test -d /home/li/Workspace/AuraDSP && echo workspace-ok
-'
-```
-
-需要配置别名时，只修改宿主机用户级 `~/.ssh/config`，不把凭据或主机指纹写进仓库：
+如果别名不存在，先确认虚拟机已开机、NAT 网卡正常、当前 IP 未变化。当前已配置的宿主机用户级 `~/.ssh/config` 为：
 
 ```ssh-config
 Host vm-linux
-    HostName <当前虚拟机IP>
+    HostName 192.168.204.130
     User li
     IdentityFile ~/.ssh/id_ed25519
 ```
+
+密钥认证已可免密登录；`sudo` 密码只用于交互式提权，不写入 SSH 配置。若 VM 迁移导致 IP 变化，先探测再更新别名，不要盲目删除 known_hosts。
 
 ### 3.2 源码同步
 
@@ -207,6 +201,26 @@ ssh vm-linux '
 ```
 
 执行前确认 VM 工作树没有需要保留的未提交修改。不要用 `git reset --hard` 或 `git clean` 覆盖未知工作。
+
+本地提交尚未 push、但 VM 已包含共同祖先时，可用临时 git bundle 快进，避免改远端或手抄文件清单：
+
+```bash
+# Windows 开发机：VM 当前提交为 82791689，本地待验证头为 feature/linux
+git bundle create /tmp/jamesdsp-feature-linux.bundle 82791689..feature/linux
+scp /tmp/jamesdsp-feature-linux.bundle vm-linux:/tmp/
+
+# VM：工作树必须干净
+ssh vm-linux '
+  set -e
+  cd /home/li/Workspace/AuraDSP
+  test -z "$(git status --porcelain)"
+  git fetch /tmp/jamesdsp-feature-linux.bundle feature/linux
+  git merge --ff-only FETCH_HEAD
+  rm -f /tmp/jamesdsp-feature-linux.bundle
+'
+```
+
+Git Bash 中可用 Windows 临时目录替代 `/tmp`，但远端清理路径要与实际 scp 目标一致。
 
 ### 3.3 标准构建与测试
 
@@ -267,4 +281,8 @@ ssh vm-linux '
 已知环境限制：
 ```
 
-2026-11-29 的一次实际记录：WSL Debian + GCC 14.2.0 直编，在全新对象目录中通过 legacy 4/4、EQ 2/2、MC 拓扑、geometry 175 项和 13 个 DSP boundary；当前 WSL 无 CMake/CTest，vm-linux 历史地址不可达，因此未伪造 CTest 或 VM 成功证据。
+2026-11-29 的实际记录：
+
+- WSL Debian + GCC 14.2.0 直编：legacy 4/4、EQ 2/2、MC 拓扑、geometry 175 项和 13 个 DSP boundary 全部通过。
+- vm-linux Ubuntu 24.04 + GCC 13.3.0：从本地 bundle 快进到 `c6cf20aa`，标准 `cmake --preset linux-x64`、Ninja Release 构建成功，CTest **39/39 通过**（Windows 专属 VAIO 项不计入 Linux）。
+- 当前 WSL 仍无 CMake/CTest；需要标准 CTest 证据时使用 vm-linux，不伪造 WSL CTest 成功。
