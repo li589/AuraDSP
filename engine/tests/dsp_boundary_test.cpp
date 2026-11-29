@@ -634,6 +634,34 @@ void test_compressor() {
     FFTCompanderInit(initialized.get(), 48000.0f, 0, 3, 1.0);
     Check(initialized->oldBuf[0] == -100.0f,
           "compressor detector must start at -100 dB");
+
+    auto identity = std::make_unique<auradsp_handle_s>();
+    identity->sample_rate = 48000.0f;
+    JamesDSPGlobalMemoryAllocation();
+    if (JamesDSPInit(&identity->jdsp, 64, 48000.0f) != 1) {
+        Check(false, "init legacy core for compressor band identity");
+        JamesDSPGlobalMemoryDeallocation();
+        return;
+    }
+    const double identityFreqs[7] = {95.0, 400.0, 200.0, 800.0, 1600.0, 3400.0, 7500.0};
+    const double identityGains[7] = {-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70};
+    const double expectedFreqs[7] = {95.0, 400.0, 401.0, 800.0, 1600.0, 3400.0, 7500.0};
+    for (int i = 0; i < 7; ++i) {
+        identity->p.comp_freq[i].store((float)identityFreqs[i], std::memory_order_relaxed);
+        identity->p.comp_gain[i].store((float)identityGains[i], std::memory_order_relaxed);
+    }
+    identity->p.comp_enable.store(1, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
+    for (int i = 0; i < 7; ++i) {
+        identityPreserved = identityPreserved &&
+            identity->jdsp.compActive[0]->freq2[i + 1] == expectedFreqs[i] &&
+            std::fabs(identity->jdsp.compActive[0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+    }
+    Check(identityPreserved,
+          "compressor frequency clamping must not reorder band gains");
+    JamesDSPFree(&identity->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
 }
 
 void test_compressor_commit_retry() {

@@ -141,6 +141,51 @@ void main() {
       );
     });
 
+    test('frequency ingress clamps without reordering band gains', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      final gains = [-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70];
+      for (var i = 0; i < 7; i++) {
+        model.setCompGain(i, gains[i]);
+      }
+      model.setCompFreq(1, 400.0);
+      model.setCompFreq(2, 200.0);
+      expect(model.compFreqs, [95.0, 400.0, 401.0, 800.0, 1600.0, 3400.0, 7500.0]);
+      expect(model.compGains, gains);
+    });
+
+    test('preset frequency normalization preserves gain index identity', () {
+      final gains = [-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70];
+      final preset = AuraPreset(
+        schemaVersion: PresetLibrary.schemaVersionCurrent,
+        name: 'ReversedBands',
+        createdAt: DateTime.now().toIso8601String(),
+        params: {
+          'comp': {
+            'freq1': 400.0,
+            'freq2': 200.0,
+            for (var i = 0; i < 7; i++) 'gain${i + 1}': gains[i],
+          },
+        },
+      );
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      PresetLibrary.apply(model, preset);
+      expect(model.compFreqs, [400.0, 401.0, 402.0, 800.0, 1600.0, 3400.0, 7500.0]);
+      expect(model.compGains, gains);
+    });
+
+    test('NaN threshold and ratio do not poison compressor state', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompThreshold(-24.0);
+      model.setCompRatio(6.0);
+      model.setCompThreshold(double.nan);
+      model.setCompRatio(double.nan);
+      expect(model.compThreshold, -24.0);
+      expect(model.compRatio, 6.0);
+    });
+
     test('Presets capture and apply comp state', () {
       final m1 = AppModel(testing: true);
       m1.setCompEnabled(true);

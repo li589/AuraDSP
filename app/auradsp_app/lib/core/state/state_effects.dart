@@ -526,6 +526,7 @@ extension StateEffects on AppModel {
   }
 
   void setCompThreshold(double v, {bool forceFlush = false}) {
+    if (v.isNaN) return;
     // forceFlush 仅保留调用兼容；真实参数始终立即下发。
     compThreshold = v.clamp(-48.0, 0.0);
     setFloat(ParamId.compThreshold, compThreshold);
@@ -534,6 +535,7 @@ extension StateEffects on AppModel {
   }
 
   void setCompRatio(double v) {
+    if (v.isNaN) return;
     compRatio = v.clamp(1.0, 20.0);
     setFloat(ParamId.compRatio, compRatio);
     _notifyUi();
@@ -542,8 +544,14 @@ extension StateEffects on AppModel {
 
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
-    compFreqs[band] = freq;
-    setFloat('comp.freq${band + 1}', freq);
+    final candidate = List<double>.of(compFreqs)..[band] = freq;
+    final normalized = ParamRegistry.normalizeCompFrequencies(candidate);
+    for (var i = 0; i < normalized.length; i++) {
+      if (normalized[i] != compFreqs[i]) {
+        compFreqs[i] = normalized[i];
+        setFloat('comp.freq${i + 1}', normalized[i]);
+      }
+    }
     _notifyUi();
     scheduleAutoSave();
   }

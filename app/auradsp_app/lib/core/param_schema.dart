@@ -1352,6 +1352,24 @@ abstract final class ParamRegistry {
   );
   static final compFreqs = [compFreq1, compFreq2, compFreq3, compFreq4, compFreq5, compFreq6, compFreq7];
   static final compGains = [compGain1, compGain2, compGain3, compGain4, compGain5, compGain6, compGain7];
+
+  static List<double> normalizeCompFrequencies(List<double> values) {
+    final out = List<double>.of(values);
+    for (var i = 0; i < out.length; i++) {
+      final value = out[i];
+      out[i] = value.isNaN
+          ? compFreqs[i].defaultValue
+          : value.clamp(20.0, 20000.0);
+    }
+    for (var i = 1; i < out.length; i++) {
+      if (out[i] < out[i - 1] + 1.0) out[i] = out[i - 1] + 1.0;
+    }
+    if (out.isNotEmpty && out.last > 20000.0) out[out.length - 1] = 20000.0;
+    for (var i = out.length - 2; i >= 0; i--) {
+      if (out[i] > out[i + 1] - 1.0) out[i] = out[i + 1] - 1.0;
+    }
+    return out;
+  }
   static final compAutoGain = ParamSpec<bool>(
     id: 'comp.autogain', section: 'comp', key: 'autoGain',
     type: ParamType.boolean, defaultValue: ParamDefaults.compAutoGain,

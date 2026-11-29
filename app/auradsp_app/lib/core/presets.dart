@@ -487,8 +487,22 @@ abstract final class PresetLibrary {
           (preset.isFactory || !preset.params.containsKey('visualizer'))) {
         continue;
       }
-      final secData = (p[section.name] as Map<String, dynamic>?) ?? {};
+      var secData = (p[section.name] as Map<String, dynamic>?) ?? {};
       if (secData.isEmpty) continue;
+      if (section.name == 'comp') {
+        final frequencies = [
+          for (var i = 0; i < 7; i++) secData['freq${i + 1}'],
+        ];
+        if (frequencies.every((value) => value is num)) {
+          final normalized = ParamRegistry.normalizeCompFrequencies(
+            frequencies.map((value) => (value as num).toDouble()).toList(),
+          );
+          secData = Map<String, dynamic>.from(secData);
+          for (var i = 0; i < normalized.length; i++) {
+            secData['freq${i + 1}'] = normalized[i];
+          }
+        }
+      }
 
       if (section.customApplyOnly) {
         if (section.postApply != null) {

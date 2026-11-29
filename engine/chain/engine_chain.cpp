@@ -627,23 +627,11 @@ void apply_convolver(auradsp_handle h) {
 }
 
 
-/* E-01：7 个频带按频率成对排序并强制严格递增（最小间隔 1Hz）。
- * 参数表对 comp.freqN 各自只做 [20,20000] 钳制，用户把相邻滑块拖交叉后
- * 传给 pchip 的横坐标不再单调：interpolation.c 逐点 printf 刷日志（控制
- * 线程同步 IO，实测一次拖动 5008 行/389KB），upper_bound 在无序数组上
- * 还会取错分段导致增益曲线失真。排序不改变「频率→增益」语义，只恢复
- * 横坐标单调；等值频点按最小间隔拉开，避免插值分母为 0。 */
-static void sort_comp_bands(double* freqs, double* gains) {
-    for (int i = 1; i < 7; ++i) {
-        for (int j = i; j > 0 && freqs[j] < freqs[j - 1]; --j) {
-            const double tf = freqs[j];
-            freqs[j] = freqs[j - 1];
-            freqs[j - 1] = tf;
-            const double tg = gains[j];
-            gains[j] = gains[j - 1];
-            gains[j - 1] = tg;
-        }
-    }
+/* E-01：7 个频带按索引保持并强制严格递增（最小间隔 1Hz）。
+ * 参数表对 comp.freqN 各自只做 [20,20000] 钳制；外部预设/会话可能给出
+ * 非单调频点。这里只调整频率，不交换 gainN，确保 UI、预设与引擎的
+ * band 索引身份一致；等值频点按最小间隔拉开，避免插值分母为 0。 */
+static void clamp_comp_bands(double* freqs) {
     const double kMinGap = 1.0;
     for (int i = 1; i < 7; ++i) {
         if (freqs[i] < freqs[i - 1] + kMinGap) freqs[i] = freqs[i - 1] + kMinGap;
@@ -676,7 +664,7 @@ void apply_comp(auradsp_handle h) {
             freqs[i] = (double)h->p.comp_freq[i].load(std::memory_order_relaxed);
             gains[i] = (double)h->p.comp_gain[i].load(std::memory_order_relaxed);
         }
-        sort_comp_bands(freqs, gains);
+        clamp_comp_bands(freqs);
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；
          * 正常调参（阈值/增益/频率变动）走影子更新增益曲线，不触发 FFTCompanderInit
          * 重置环形缓冲区，杜绝拖动滑块时音频断续。
