@@ -3177,11 +3177,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compModePairHint =>
-      'CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペアの両方を選択する必要があり、片方のみ選択されたペアはバイパスされます。';
+      'CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペア全体は検出器を共有し、片方のみの場合は選択したチャンネルを単独で処理します（隣接チャンネルとは連動しません）。';
 
   @override
-  String get compModeSemiSelectedWarning =>
-      'ペアモードは完全なペア選択が必要です。片方のみのペアはバイパスされます';
+  String get compModeSemiSelectedWarning => '片側のみ選択：選択したチャンネルはペア連動なしで単独圧縮されます';
 
   @override
   String get autoGainCompensation => '自動ゲイン補正';

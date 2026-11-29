@@ -284,6 +284,20 @@ int RunSpatialBoundary() {
     Check(maxPinnaJump < 1.5f && maxPinnaFcJump < 200.0f,
           "pinna gain and frequency must interpolate across 90 degrees");
 
+    /* [B3-R2] 远耳权重只落在远耳上：中置两耳都是近耳，峰增益必须回到 +2.2dB；
+     * 90 度时近耳 -0.9dB、远耳再扣 1dB 到 -1.9dB。旧写法用 50:50 混合权重
+     * 直接当远耳权重，中置两耳各被扣 0.5dB（+1.7dB），是混合副产物。 */
+    float pinnaFc = 0.0f, pinnaDb = 0.0f;
+    spatial_pinna_peak(0.0f, 0.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb - 2.2f) < 1e-4f,
+          "centre pinna peak must stay at +2.2dB for both ears");
+    spatial_pinna_peak(90.0f, 0.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb + 0.9f) < 0.05f,
+          "90deg near-ear pinna peak must be -0.9dB");
+    spatial_pinna_peak(90.0f, 1.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb + 1.9f) < 0.05f,
+          "90deg far-ear pinna peak must be -1.9dB");
+
     SpatialImageTap taps[12] = {};
     const int count = spat_image_taps(48000.0f, 1.0f, 0.0f, taps, 12);
     const float hx = 2.5f, hy = 3.5f, ey = 1.5f;

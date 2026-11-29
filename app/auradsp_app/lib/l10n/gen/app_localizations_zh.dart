@@ -3144,10 +3144,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compModePairBadge => '性能模式：逐对';
 
   @override
-  String get compModePairHint => '性能模式成对分配压缩槽位以节省计算资源与内存。需成对选择声道，半选对将不被压缩。';
+  String get compModePairHint =>
+      '性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。';
 
   @override
-  String get compModeSemiSelectedWarning => '性能模式需成对选择，半选对未生效';
+  String get compModeSemiSelectedWarning => '半选对：该声道按单声道独立压缩，不与邻声道联动';
 
   @override
   String get autoGainCompensation => '自动增益补偿';

@@ -1076,7 +1076,9 @@ static auradsp_status get_graph_effects(auradsp_handle h, void* out_value, uint3
         {"filter", 1, false}, {"dyneq", 1, false}, {"loudness", 1, false},
         {"arbmag", 2, true}, {"ddc", 1, true}, {"spatial", 1, false},
     };
-    const bool discrete_mc = h->pending_mode.load(std::memory_order_relaxed) != 0;
+    /* 用 RT 实际生效的拓扑回答，而不是 pending：切回矩阵后音频还要跑最后
+     * 一块 MC，按 pending 会提前把固定级放成可拖动，图与声音短暂不一致。 */
+    const bool discrete_mc = h->p.channels_mode.load(std::memory_order_relaxed) != 0;
     char* out = (char*)out_value;
     size_t used = 0;
     out[used++] = '[';

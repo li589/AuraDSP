@@ -880,6 +880,10 @@ struct auradsp_handle_s {
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态
+    /* [B3-R1] 远耳路径必须与近耳分开一组状态：近/远是同一支路上的两个信号，
+     * 共用 biquad 状态会把刚算完（且按权重丢弃）的近耳分量留在滤波器记忆里，
+     * 远耳于是输出一条不延迟的串音——ITD 线索被削掉约 17dB。 */
+    float  spat_src_far_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 远耳 pinna 状态
     /* B3b：早期反射 L/R 全通扩散器（2 耳 × 2 级；4.1ms@192k=788 < 1024） */
     static constexpr int kSpatApMax = 1024;
     float  spat_ap_buf[2][2][kSpatApMax]; // [耳][级] 全通延迟线

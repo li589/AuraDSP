@@ -128,17 +128,33 @@ static inline void spat_render_source(auradsp_handle h, int source, float m,
         out_r += near_r;
     } else {
         farValue *= far_gain;
-        float far_l = spat_bq(h->spat_src_pinna[source][0][0],
+        /* [B3-R1] 远耳走自己的一组 biquad 状态。共用近耳状态会让刚刚算完、
+         * 随后被丢弃的近耳分量继续留在滤波器记忆里，远耳第一个样本就把它
+         * 读出来。 */
+        float far_l = spat_bq(h->spat_src_far_pinna[source][0][0],
                               b0[0], b1[0], b2[0], a1[0], a2[0], farValue);
-        far_l = spat_bq(h->spat_src_pinna[source][0][1],
+        far_l = spat_bq(h->spat_src_far_pinna[source][0][1],
                         b0[1], b1[1], b2[1], a1[1], a2[1], far_l);
-        float far_r = spat_bq(h->spat_src_pinna[source][1][0],
+        float far_r = spat_bq(h->spat_src_far_pinna[source][1][0],
                               b0[2], b1[2], b2[2], a1[2], a2[2], farValue);
-        far_r = spat_bq(h->spat_src_pinna[source][1][1],
+        far_r = spat_bq(h->spat_src_far_pinna[source][1][1],
                         b0[3], b1[3], b2[3], a1[3], a2[3], far_r);
-        const float near_r_weight = 0.5f + 0.5f * sinf(degrees * kPiF / 180.0f);
-        out_l += near_l * (1.0f - near_r_weight) + far_l * near_r_weight;
-        out_r += near_r * near_r_weight + far_r * (1.0f - near_r_weight);
+        /* 直达声只进近耳、延迟声只进远耳——旧实现如此，是本轮重构把两侧
+         * 按 (1-w)/w 混合，等于把未延迟的直达声按权重漏进远耳（实测 110°
+         * 时远耳首达从 ITD 位置提前到 0，强度约为远耳峰值的 28%），ITD 线
+         * 索因此被削。只有接近正后方时两耳才真正等价，那时才需要对称化。 */
+        float ear_l = (degrees > 0.0f) ? far_l : near_l;
+        float ear_r = (degrees > 0.0f) ? near_r : far_r;
+        const float folded = fminf(fabsf(degrees), 180.0f - fabsf(degrees));
+        const float sym =
+            1.0f - spat_clampf(folded / 30.0f, 0.0f, 1.0f);
+        if (sym > 0.0f) {
+            const float mid = 0.5f * (ear_l + ear_r);
+            ear_l += (mid - ear_l) * sym;
+            ear_r += (mid - ear_r) * sym;
+        }
+        out_l += ear_l;
+        out_r += ear_r;
     }
     if (++pos >= kItdLen) pos = 0;
     h->spat_ring_pos[source] = pos;
@@ -252,6 +268,8 @@ void spatial_reset(auradsp_handle h) {
         h->spat_ring_pos[s] = 0;
         h->spat_lp[s] = 0.0f;
         memset(h->spat_src_pinna[s], 0, sizeof(h->spat_src_pinna[s]));
+        memset(h->spat_src_far_pinna[s],
+               0, sizeof(h->spat_src_far_pinna[s]));
     }
     memset(h->spat_hist, 0, sizeof(h->spat_hist));
     h->spat_hist_pos = 0;
@@ -330,7 +348,13 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     for (int s = 0; s < 5; ++s) {
         const float deg = srcDeg[s];
         for (int ear = 0; ear < 2; ++ear) {
-            const float farWeight = (ear == 0) ? nearRWeight[s] : 1.0f - nearRWeight[s];
+            /* 远耳权重只落在远耳上：中置时两耳都是"近耳"（权重 0，峰增益回到
+             * 2.2dB），硬声像时远耳拿满 1（-1dB）。旧写法用 nearRWeight 直接
+             * 当权重，中置两耳各扣 0.5dB，是 50:50 混合的副产物而非设计。 */
+            const float lateral = fabsf(2.0f * nearRWeight[s] - 1.0f);
+            const bool far_is_left = nearRWeight[s] > 0.5f;
+            const float farWeight =
+                ((ear == 0) == far_is_left) ? lateral : 0.0f;
             float fc0 = 0.0f, g0 = 0.0f;
             spatial_pinna_peak(deg, farWeight, &fc0, &g0);
             spat_peaking(fs, fc0, 1.1f, g0,
@@ -516,7 +540,11 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     for (int c = 0; c < nsrc; ++c) {
         const float deg = srcDeg[c];
         for (int ear = 0; ear < 2; ++ear) {
-            const float farWeight = (ear == 0) ? nearRWeight[c] : 1.0f - nearRWeight[c];
+            /* 同 stereo 路径：远耳权重只落在远耳上（中置两耳 0，峰增益 2.2dB）。 */
+            const float lateral = fabsf(2.0f * nearRWeight[c] - 1.0f);
+            const bool far_is_left = nearRWeight[c] > 0.5f;
+            const float farWeight =
+                ((ear == 0) == far_is_left) ? lateral : 0.0f;
             float fc0 = 0.0f, g0 = 0.0f;
             spatial_pinna_peak(deg, farWeight, &fc0, &g0);
             spat_peaking(fs, fc0, 1.1f, g0,

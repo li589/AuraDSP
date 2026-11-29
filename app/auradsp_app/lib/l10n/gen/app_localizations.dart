@@ -5989,13 +5989,13 @@ abstract class AppLocalizations {
   /// No description provided for @compModePairHint.
   ///
   /// In zh, this message translates to:
-  /// **'性能模式成对分配压缩槽位以节省计算资源与内存。需成对选择声道，半选对将不被压缩。'**
+  /// **'性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。'**
   String get compModePairHint;
 
   /// No description provided for @compModeSemiSelectedWarning.
   ///
   /// In zh, this message translates to:
-  /// **'性能模式需成对选择，半选对未生效'**
+  /// **'半选对：该声道按单声道独立压缩，不与邻声道联动'**
   String get compModeSemiSelectedWarning;
 
   /// No description provided for @autoGainCompensation.

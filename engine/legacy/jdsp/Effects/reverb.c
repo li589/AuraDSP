@@ -132,14 +132,19 @@ static inline float long_delay_step(sf_rv_long_delay_st *delay, float v)
 
 static inline float long_delay_get(sf_rv_long_delay_st *delay, int offset)
 {
-    if (offset > delay->size)
-        return delay->buf[delay->pos];
-    else if (offset <= 0)
-        offset = 1;
-    int pos = delay->pos - offset;
-    if (pos < 0)
-        pos += delay->size;
-    return delay->buf[pos];
+	/* offset 是回看样本数（1 = 上一个写入的样本）。越界时钳到最旧的有效槽：
+	 * 旧实现返回 buf[pos]（即将被覆盖的当前槽），那是一个"还没写完"的样本，
+	 * 采样率上限一旦提高就会静默读到错拍数据。 */
+	if (delay->size <= 1)
+		return delay->buf[delay->pos];
+	if (offset < 1)
+		offset = 1;
+	if (offset >= delay->size)
+		offset = delay->size - 1;
+	int pos = delay->pos - offset;
+	if (pos < 0)
+		pos += delay->size;
+	return delay->buf[pos];
 }
 
 static inline float long_delay_getlast(sf_rv_long_delay_st *delay)

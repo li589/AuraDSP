@@ -215,6 +215,54 @@ def spatial_runtime_and_high_rate_sweep():
     return average_ms, finite
 
 
+def far_ear_first_arrival(idx, ch=6):
+    """远耳首达样本数：近/远共用一组 pinna 状态时，远耳会在 0 就被近耳残留
+    点亮（实测 ITD 被削成 0），本函数把 ITD 线索钉成可比对的数字。"""
+    h = make(ch, binaural=1, head=0.0, mix=1.0, mode=0, room=0.0)
+    left, right = [], []
+    for b in range(4):
+        buf = (ctypes.c_float * (BLOCK * ch))()
+        if b == 0:
+            buf[idx] = 0.5
+        out = (ctypes.c_float * (BLOCK * ch))()
+        dll.auradsp_process(h, buf, out, BLOCK)
+        for i in range(BLOCK):
+            left.append(out[i * ch + 0])
+            right.append(out[i * ch + 1])
+    dll.auradsp_destroy(h)
+
+    def first(xs, thr=1e-5):
+        for i, v in enumerate(xs):
+            if abs(v) > thr:
+                return i
+        return -1
+
+    return first(left), first(right)
+
+
+def itd_samples(degrees, sr=SR):
+    """与引擎 spatial_itd_samples 同式：折叠到 [0,90] 后 Woodworth。"""
+    absolute = abs(degrees)
+    folded = min(absolute, 180.0 - absolute)
+    th = math.radians(folded)
+    return (0.0875 / 343.0) * (th + math.sin(th)) * sr
+
+
+def check_far_ear_itd():
+    for name, idx, expect_far_left in (
+            ('SR 110deg', 5, True), ('SL 110deg', 4, False)):
+        l0, r0 = far_ear_first_arrival(idx)
+        itd = itd_samples(110.0)
+        far_first = l0 if expect_far_left else r0
+        near_first = r0 if expect_far_left else l0
+        check(name + ' near ear starts immediately', 0 <= near_first <= 2,
+              'near=%d' % near_first)
+        check(name + ' far ear waits for ITD', far_first >= itd - 2.0,
+              'far=%d expected>=%.1f (crosstalk leak)' % (far_first, itd - 2.0))
+
+
+check_far_ear_itd()
+
 average_ms, spatial_finite = spatial_runtime_and_high_rate_sweep()
 check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
       'average=%.4fms' % average_ms)

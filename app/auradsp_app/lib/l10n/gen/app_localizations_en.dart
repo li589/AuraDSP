@@ -3318,11 +3318,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compModePairHint =>
-      'Allocates compression slots per channel-pair to save CPU and memory. Requires selecting both channels of a pair; semi-selected pairs pass through uncompressed.';
+      'Allocates compression slots per channel pair to save CPU and memory: a full pair shares one detector; a half-selected pair processes the chosen channel on its own, without pair linking.';
 
   @override
   String get compModeSemiSelectedWarning =>
-      'Pair mode requires selecting full pairs; semi-selected pairs are bypassed';
+      'Half-selected pair: the chosen channel compresses on its own, without pair linking';
 
   @override
   String get autoGainCompensation => 'Auto Gain Compensation';
