@@ -17,6 +17,10 @@ W3 起桥自持 GL 上下文（隐藏 WGL 窗口 + 专用渲染线程），宿�
   8. resize 后新尺寸帧可取；destroy 返回 0；
   9. 双实例交错渲染各自使用正确尺寸的 WGL 上下文；第二实例存在后，
      第一实例改尺寸/预设仍能发布新帧且不破坏第二实例。
+ 10. PM-1：已提交预设在「被取代的慢加载成功污染 + 最新请求失败」后，
+     桥自动重载已提交预设恢复出帧，不再永久冻结在最后一帧旧画面；
+ 11. PM-2：同步 load_preset 在渲染队列堵塞时 10s 超时返回 -4，
+     不再无界自旋等待。
 
 产物经环境变量定位（AURADSP_PM_BRIDGE_DLL / AURADSP_PM_SDK_BIN），
 未设置时自 SKIP 退出 0（仓库惯例）；开发机门禁显式设置后实跑。
@@ -464,6 +468,42 @@ def main() -> int:
 
     check(dll.auradsp_projectm_destroy(fresh) == 0, "新实例 destroy 返回 0")
 
+    # PM-1（2026-11-30 增量审查）：已有已提交预设时，「被取代的慢加载成功
+    # 污染 + 最新请求失败」不得把渲染永久冻结——桥必须自动重载已提交
+    # 预设恢复出帧。修复前：restoration_required 闩死、blocked 恒 true，
+    # render_pixels 永远只回最后一帧旧画面（两快照逐字节相同）。
+    pm1 = dll.auradsp_projectm_create(320, 180, 30.0)
+    check(pm1 is not None, "PM-1 实例 create 成功")
+    if pm1:
+        pm1 = ctypes.c_void_p(pm1)
+        rc = dll.auradsp_projectm_load_preset(pm1, good.encode("utf-8"))
+        check(rc == 0, "PM-1 先提交合法预设（实得 %d）" % rc)
+        stale = request(slow_path, pm1)
+        time.sleep(0.1)
+        bad_req = request(corrupt, pm1)
+        status, current = wait_read(bad_req, handle=pm1)
+        check(status == -3 and current == good,
+              "PM-1 竞态后最新请求失败且当前路径保留"
+              "（status=%d path=%s）" % (status, current))
+
+        def snap_pm1():
+            bb = (ctypes.c_ubyte * (320 * 180 * 4))()
+            end = time.time() + 0.8
+            last = -3
+            while time.time() < end:
+                dll.auradsp_projectm_feed_pcm(pm1, pcm, frames, 2)
+                last = dll.auradsp_projectm_render_pixels(pm1, bb)
+                time.sleep(0.05)
+            return bytes(bb) if last == 0 else b""
+
+        f1 = snap_pm1()
+        f2 = snap_pm1()
+        d_pm1 = mean_diff(f1, f2)
+        check(bool(f1) and bool(f2) and d_pm1 > 0.01,
+              "PM-1 污染+最新失败后渲染恢复出新帧（帧差 %.4f）" % d_pm1)
+        check(dll.auradsp_projectm_destroy(pm1) == 0,
+              "PM-1 实例 destroy 返回 0")
+
     # Dual-instance WGL regression: one render thread loops both contexts.
     # Each instance must render through its own HDC/HGLRC after interleaving;
     # otherwise A's FBO/projectM work executes against B's current context.
@@ -592,6 +632,33 @@ def main() -> int:
 
         # Per-render scope only: process exit reclaims these contexts. The
         # existing single-instance destroy checks above cover that lifecycle.
+
+    # PM-2（2026-11-30 增量审查）：同步 load_preset 必须有界等待。渲染队列
+    # 是全桥单例：先在 20 个独立实例上各投递一只慢预设（单只解析实测
+    # ~0.9s，合计 ~19s 堵塞），再对新实例调同步加载——修复前 for(;;)
+    # 自旋到队列排空才返回 0；修复后应在 10s 超时点返回 -4。
+    pm2 = dll.auradsp_projectm_create(320, 180, 30.0)
+    check(pm2 is not None, "PM-2 实例 create 成功")
+    if pm2:
+        pm2 = ctypes.c_void_p(pm2)
+        blockers = []
+        for _ in range(20):
+            b = dll.auradsp_projectm_create(64, 64, 30.0)
+            if b:
+                b = ctypes.c_void_p(b)
+                blockers.append(b)
+                request(slow_path, b)
+        check(len(blockers) == 20,
+              "PM-2 堵塞实例 20 个就绪（实得 %d）" % len(blockers))
+        started = time.time()
+        rc = dll.auradsp_projectm_load_preset(pm2, good.encode("utf-8"))
+        elapsed = time.time() - started
+        check(rc == -4 and 9.0 <= elapsed < 15.0,
+              "PM-2 同步加载队列堵塞时超时返回 -4"
+              "（rc=%d elapsed=%.1fs）" % (rc, elapsed))
+        # pm2 与 blockers 均不 destroy：队列里仍有未完成任务引用其上下文，
+        # 进程退出统一回收（与双实例节同口径）。
+
     print("smoke_projectm_bridge_runtime: %s" % ("FAIL" if FAILS else "PASS"))
     return 1 if FAILS else 0
 
