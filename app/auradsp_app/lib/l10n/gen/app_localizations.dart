@@ -4060,6 +4060,12 @@ abstract class AppLocalizations {
   /// **'清除 IR'**
   String get convClear;
 
+  /// No description provided for @ddcClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除滤波器'**
+  String get ddcClear;
+
   /// No description provided for @convNoIr.
   ///
   /// In zh, this message translates to:

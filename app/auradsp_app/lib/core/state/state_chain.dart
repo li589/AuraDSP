@@ -719,6 +719,11 @@ extension StateChain on AppModel {
       'value': 0,
       'isFloat': false,
     });
+    // [用户实测 2026-11-29] convolver.clear 数值参数不在 APO 参数表里，
+    // 宿主直接丢弃——清除后 APO 引擎继续处理旧 IR，getParams 回读把
+    // ready/文件名镜像回来，UI 上"文件又回来了"。空路径串两条通道都
+    // 认识（主引擎 set_convolver_ir_path('') 与 APO str 槽卸载）。
+    send({'cmd': 'setParamStr', 'id': ParamId.convIrPath, 'text': ''});
     scheduleAutoSave();
   }
 
@@ -752,6 +757,21 @@ extension StateChain on AppModel {
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
       ddcDetails = '已加载校准文件';
     }
+  }
+
+  void clearVdc() {
+    // [用户实测 2026-11-29] DDC 此前没有任何清除入口。空路径串两条通道
+    // 都会卸载（主引擎 set_ddc_load('') → DDCClear；APO str 槽 → 同），
+    // 引擎卸载后回读自然把 ready/文件名镜像回「未加载」。
+    ddcPath = null;
+    ddcFileName = null;
+    ddcDetails = null;
+    ddcReady = false;
+    _notifyUi();
+    send({'cmd': 'setParamStr', 'id': ParamId.ddcLoad, 'text': ''});
+    // D3 同款：字符串参数走 meta 通道，主动 getParams 让 ddcReady 立即翻转。
+    _toIso?.send({'cmd': 'getParams'});
+    scheduleAutoSave();
   }
 
   void loadVdc(String path) {

@@ -839,6 +839,7 @@
   "convTitle": "インパルス応答",
   "convOpenIr": "IR ファイルを開く",
   "convClear": "IR をクリア",
+  "ddcClear": "DDC をクリア",
   "convNoIr": "IR 未読込（WAV / FLAC。形式判定・サイズ制限・健全性チェック付き）",
   "convResampled": "ソースのサンプルレートが異なるため自動リサンプルしました",
   "fvDecayLabel": "減衰",

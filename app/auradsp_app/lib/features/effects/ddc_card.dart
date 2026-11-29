@@ -59,6 +59,10 @@ class _DdcCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2.0),
                   child: Text(model.ddcDetails!, style: captionOf(p)),
                 ),
+              // [用户实测 2026-11-29] DDC 此前没有任何清除入口——只能加载
+              // 不能卸载，与卷积卡片对齐补上。
+              AuraChip(l.ddcClear, icon: Icons.delete_outline, danger: true,
+                  onTap: () => model.clearVdc()),
             ] else
               Text(l.ddcNoFile, style: captionOf(p)),
           ],

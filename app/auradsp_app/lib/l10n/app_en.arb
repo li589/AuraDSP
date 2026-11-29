@@ -839,6 +839,7 @@
   "convTitle": "Impulse Response",
   "convOpenIr": "Open IR file",
   "convClear": "Clear IR",
+  "ddcClear": "Clear DDC",
   "convNoIr": "No IR loaded (WAV / FLAC; sniffed, size-capped, sanity-checked)",
   "convResampled": "Source rate differs from device — resampled automatically",
   "fvDecayLabel": "Decay",

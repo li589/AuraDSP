@@ -2119,6 +2119,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get convClear => '清除 IR';
 
   @override
+  String get ddcClear => '清除滤波器';
+
+  @override
   String get convNoIr => '未加载脉冲文件（支持 WAV / FLAC；含格式嗅探、尺寸限额与健全性校验）';
 
   @override

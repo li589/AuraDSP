@@ -969,6 +969,7 @@
   "convTitle": "脉冲响应",
   "convOpenIr": "打开 IR 文件",
   "convClear": "清除 IR",
+  "ddcClear": "清除滤波器",
   "convNoIr": "未加载脉冲文件（支持 WAV / FLAC；含格式嗅探、尺寸限额与健全性校验）",
   "convResampled": "源采样率与设备不同，已自动重采样",
   "fvDecayLabel": "衰减",

@@ -2146,6 +2146,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get convClear => 'IR をクリア';
 
   @override
+  String get ddcClear => 'DDC をクリア';
+
+  @override
   String get convNoIr => 'IR 未読込（WAV / FLAC。形式判定・サイズ制限・健全性チェック付き）';
 
   @override
