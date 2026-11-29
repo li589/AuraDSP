@@ -669,6 +669,12 @@ extension StateEvents on AppModel {
           if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
         }
         if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
+        if (raw['compThreshold'] != null) {
+          compThreshold = (raw['compThreshold'] as num).toDouble();
+        }
+        if (raw['compRatio'] != null) {
+          compRatio = (raw['compRatio'] as num).toDouble();
+        }
         if (raw['compTimeconstant'] != null) {
           compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
         }
