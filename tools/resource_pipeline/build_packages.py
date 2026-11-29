@@ -104,6 +104,22 @@ def run_packaging():
     acoustic_addon_paths = set()
     community_addon_paths = set()
 
+    # 随包插件二进制（2026-11-29）：assets/plugins/ 下的 CLAP bundle 不进
+    # manifest.json（大二进制不版本化），按目录实扫纳入 core + full。
+    # core 内置保证开箱可用，full 可覆盖更新；跳过 .keep/README 等占位文件。
+    plugins_rel_paths = set()
+    plugins_dir = RESOURCE_DIR / "plugins"
+    if plugins_dir.is_dir():
+        for p in plugins_dir.rglob("*"):
+            if p.is_file() and p.suffix.lower() in (".clap", ".so"):
+                rel = p.relative_to(RESOURCE_DIR).as_posix()
+                plugins_rel_paths.add(rel)
+    if plugins_rel_paths:
+        core_rel_paths.update(plugins_rel_paths)
+        full_rel_paths.update(plugins_rel_paths)
+        print(f"  • 随包插件纳入 core/full: {len(plugins_rel_paths)} 个 "
+              f"({', '.join(sorted(plugins_rel_paths))})")
+
     for item in items:
         rel = item["relative_path"]
         tier = item.get("tier", "full")
@@ -144,6 +160,17 @@ def run_packaging():
 
     print("\n正在压缩生成各层级分发包...")
 
+    # 随包插件的 synthetic manifest 条目（不在主 manifest.json 中登记）
+    plugin_items = [{
+        "id": f"plugin-{Path(rel).stem}",
+        "type": "plugin",
+        "category": Path(rel).parent.name,
+        "name": Path(rel).stem,
+        "relative_path": rel,
+        "size_bytes": (RESOURCE_DIR / rel).stat().st_size,
+        "tier": "core",
+    } for rel in sorted(plugins_rel_paths)]
+
     # 1.1 生成 Core 核心精选包
     core_manifest = {
         "package_type": "core",
@@ -151,7 +178,7 @@ def run_packaging():
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(core_rel_paths),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": [it for it in items if it["relative_path"] in core_rel_paths]
+        "items": [it for it in items if it["relative_path"] in core_rel_paths] + plugin_items
     }
     core_zip = DIST_DIR / "auradsp-resource-core.zip"
     build_zip(core_zip, core_rel_paths, RESOURCE_DIR, custom_manifest=core_manifest)
@@ -159,11 +186,11 @@ def run_packaging():
     # 1.2 生成 Full 全量一体包
     full_manifest = {
         "package_type": "full",
-        "description": "AuraDSP 全量完整声学资源库 (含全部脉冲、DDC耳机校准与Liveprog)",
+        "description": "AuraDSP 全量完整声学资源库 (含全部脉冲、DDC耳机校准、Liveprog 与随包插件)",
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(full_rel_paths),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": items
+        "items": items + plugin_items
     }
     full_zip = DIST_DIR / "auradsp-resource-full.zip"
     build_zip(full_zip, full_rel_paths, RESOURCE_DIR, custom_manifest=full_manifest)
