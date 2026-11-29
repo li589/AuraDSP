@@ -84,8 +84,8 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
  * current_path names its successfully loaded preset, -3 on load failure, -4
  * when superseded, -2 when unavailable, and -1 for invalid arguments/buffer.
  * A request that completed as latest keeps reporting its terminal status
- * until a newer request completes, so an automatic restoration posted after
- * a failure cannot mask that failure from the caller that issued it.
+ * from a short completion history, so an automatic restoration posted (and
+ * completed) after a failure cannot mask that failure from its caller.
  * current_path is optional; when supplied it is always NUL-terminated on
  * success and contains the last successfully committed preset, including on
  * failure. Rendering is frozen while a request is pending. If a superseded

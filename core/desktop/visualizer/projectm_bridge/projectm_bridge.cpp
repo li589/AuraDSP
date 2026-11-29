@@ -333,6 +333,14 @@ struct auradsp_projectm_context {
     uint64_t latest_preset_request = 0;
     uint64_t completed_preset_request = 0;
     int latest_preset_status = 1;
+    /* PM-1 follow-up: short history of recent completions (ring, 4 deep).
+     * A single completed slot is not enough: the automatic restoration
+     * supersedes AND completes within milliseconds, erasing the failed
+     * request's terminal status before its caller can poll it. Guarded
+     * by preset_mtx like the other preset fields. */
+    uint64_t completion_ids[4] = {};
+    int completion_status[4] = {};
+    int completion_cursor = 0;
     bool preset_render_blocked = false;
     bool preset_restoration_required = false;
     /* PM-1: nonzero while an automatic restoration load (posted after a
@@ -745,6 +753,18 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_feed_pcm(
  * ordinary queued request tracked via ctx->restoration_request_id; if
  * the restoration itself fails, the completion paths give up and
  * unblock rather than freezing forever (see below). */
+/* Record a latest-request completion: the single-slot pair (used for
+ * the pending check) plus the 4-deep history ring (used by
+ * read_preset_load). Caller must hold ctx->preset_mtx. */
+static void record_completion(auradsp_projectm_context* ctx, uint64_t id,
+                              int status) {
+    ctx->completed_preset_request = id;
+    ctx->latest_preset_status = status;
+    ctx->completion_ids[ctx->completion_cursor] = id;
+    ctx->completion_status[ctx->completion_cursor] = status;
+    ctx->completion_cursor = (ctx->completion_cursor + 1) % 4;
+}
+
 static void post_restoration(auradsp_projectm_context* ctx,
                              const std::string& restore_path) {
     const uint64_t id = auradsp_projectm_request_preset_load(
@@ -786,8 +806,7 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
             {
                 std::lock_guard<std::mutex> lock(ctx->preset_mtx);
                 if (ctx->latest_preset_request == request_id) {
-                    ctx->completed_preset_request = request_id;
-                    ctx->latest_preset_status = -2;
+                    record_completion(ctx, request_id, -2);
                     if (request_id == ctx->restoration_request_id) {
                         /* PM-1: the restoration attempt itself failed.
                          * Give up restoring and unblock rather than
@@ -826,8 +845,7 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
         {
             std::lock_guard<std::mutex> lock(ctx->preset_mtx);
             if (ctx->latest_preset_request == request_id) {
-                ctx->completed_preset_request = request_id;
-                ctx->latest_preset_status = ok ? 0 : -3;
+                record_completion(ctx, request_id, ok ? 0 : -3);
                 if (ok) {
                     ctx->current_preset_path = path;
                     ctx->preset_restoration_required = false;
@@ -890,13 +908,14 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_read_preset_load(
     }
     if (request_id > ctx->latest_preset_request) return -1;
     /* PM-1 follow-up: a request that completed as latest keeps its
-     * recorded terminal status readable even after a newer request (in
-     * particular the automatic restoration) supersedes it — otherwise
-     * callers polling their own request could never observe its -3/-2
-     * failure. Once a NEWER request completes, this id falls through to
-     * the superseded branch below. */
-    if (request_id == ctx->completed_preset_request) {
-        return ctx->latest_preset_status;
+     * recorded terminal status readable in the completion history even
+     * after a newer request (in particular the automatic restoration)
+     * supersedes and completes — otherwise callers polling their own
+     * request could never observe its -3/-2 failure. */
+    for (int i = 0; i < 4; ++i) {
+        if (ctx->completion_ids[i] == request_id) {
+            return ctx->completion_status[i];
+        }
     }
     if (request_id != ctx->latest_preset_request) return -4;
     return 1;
