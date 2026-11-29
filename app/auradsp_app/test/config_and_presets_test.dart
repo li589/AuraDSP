@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:auradsp_app/core/audio_modes.dart';
 import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/core/session_memory.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -31,6 +32,56 @@ String _readStateLibrary() {
     }
   }
   return [src, ...parts].join('\n');
+}
+
+const _seededCompressor = <String, dynamic>{
+  'enable': true,
+  'threshold': -31.0,
+  'ratio': 9.0,
+  'timeconstant': 0.4,
+  'granularity': 4,
+  'tfresolution': 3,
+  'autoGain': true,
+  'outputGain': 5.0,
+  'mode': 1,
+  'channels': 1,
+  'freq1': 111.0,
+  'freq2': 222.0,
+  'freq3': 333.0,
+  'freq4': 444.0,
+  'freq5': 555.0,
+  'freq6': 666.0,
+  'freq7': 777.0,
+  'gain1': -1.0,
+  'gain2': -1.0,
+  'gain3': -1.0,
+  'gain4': -1.0,
+  'gain5': -1.0,
+  'gain6': -1.0,
+  'gain7': -1.0,
+};
+
+ParamSection get _compressorSection => ParamRegistry.sections
+    .singleWhere((section) => section.name == 'comp');
+
+AppModel _modelWithSeededCompressor() {
+  final model = AppModel(testing: true);
+  for (final spec in _compressorSection.specs) {
+    spec.write(model, spec.cast(_seededCompressor[spec.key]));
+  }
+  return model;
+}
+
+void _expectCompressorValues(AppModel model, Map<String, dynamic> expected) {
+  for (final spec in _compressorSection.specs) {
+    expect(spec.read(model), expected[spec.key], reason: spec.id);
+  }
+}
+
+void _expectCompressorDefaults(AppModel model) {
+  _expectCompressorValues(model, {
+    for (final spec in _compressorSection.specs) spec.key: spec.defaultValue,
+  });
 }
 
 void main() {
@@ -377,6 +428,60 @@ void main() {
       }
     });
 
+    test('explicit null session version replays no parameters or anchors', () {
+      final restored = _modelWithSeededCompressor();
+      restored.setFloat('post.gain', 2.75);
+      restored.appliedPresetFingerprint = 'stale-null-anchor';
+      restored.presetDirty = true;
+
+      SessionMemory.restoreMemoryImage(restored, {
+        'version': null,
+        'appliedPresetFingerprint': 'stale-null-anchor',
+        'presetDirty': true,
+        'parameters': {
+          'post': {'gain': 1.25},
+          'comp': _seededCompressor,
+        },
+      });
+
+      expect(restored.postGain, 2.75);
+      _expectCompressorValues(restored, _seededCompressor);
+      expect(restored.appliedPresetFingerprint,
+          isNot('stale-null-anchor'));
+      expect(restored.appliedPresetFingerprint,
+          PresetLibrary.fingerprintOf(restored));
+      expect(restored.presetDirty, isFalse);
+      expect(restored.evaluatePresetDirty(), isFalse);
+    });
+
+    test(
+      'missing session version replays legacy non-compressor state and resets comp',
+      () {
+        final restored = _modelWithSeededCompressor();
+        restored.setFloat('post.gain', 2.75);
+        restored.appliedPresetFingerprint = 'stale-missing-version-anchor';
+        restored.presetDirty = true;
+
+        SessionMemory.restoreMemoryImage(restored, {
+          'appliedPresetFingerprint': 'stale-missing-version-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'post': {'gain': 1.25},
+            'comp': _seededCompressor,
+          },
+        });
+
+        expect(restored.postGain, 1.25);
+        _expectCompressorDefaults(restored);
+        expect(restored.appliedPresetFingerprint,
+            isNot('stale-missing-version-anchor'));
+        expect(restored.appliedPresetFingerprint,
+            PresetLibrary.fingerprintOf(restored));
+        expect(restored.presetDirty, isFalse);
+        expect(restored.evaluatePresetDirty(), isFalse);
+      },
+    );
+
     for (final version in <Object>[
       10,
       9.5,
@@ -500,6 +605,30 @@ void main() {
         expect(restored.evaluatePresetDirty(), isFalse);
       },
     );
+
+    for (final entry in <String, Map<String, dynamic>>{
+      'v8 session with empty parameters': {
+        'version': 8,
+        'parameters': <String, dynamic>{},
+      },
+      'missing-version session with empty parameters': {
+        'parameters': <String, dynamic>{},
+      },
+      'v8 session with comp-only parameters': {
+        'version': 8,
+        'parameters': {'comp': _seededCompressor},
+      },
+      'missing-version session with comp-only parameters': {
+        'parameters': {'comp': _seededCompressor},
+      },
+    }.entries) {
+      test('${entry.key} resets every compressor field to registry defaults',
+          () {
+        final restored = _modelWithSeededCompressor();
+        SessionMemory.restoreMemoryImage(restored, entry.value);
+        _expectCompressorDefaults(restored);
+      });
+    }
 
     test('守护：apply() 写 activePresetName（预设高亮依赖），会话回放不得污染成 __restored__', () {
       final m = AppModel(testing: true);

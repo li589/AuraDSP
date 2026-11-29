@@ -12,6 +12,7 @@ import 'config.dart';
 import 'audio_modes.dart';
 import '../platform/platform_profile.dart';
 import 'io/document_store.dart';
+import 'param_schema.dart';
 import 'plugins/plugin_manager.dart';
 import 'presets.dart';
 import 'state.dart';
@@ -135,8 +136,9 @@ abstract final class SessionMemory {
   static void restoreMemoryImage(AppModel m, Map<String, dynamic> session) {
     try {
       final rawVersion = session['version'];
-      final sessionVersion =
-          rawVersion == null ? 0 : _parseIntegralVersion(rawVersion);
+      final sessionVersion = session.containsKey('version')
+          ? _parseIntegralVersion(rawVersion)
+          : 0;
       if (session['activePresetName'] is String) {
         m.activePresetName = session['activePresetName'] as String;
       }
@@ -348,8 +350,15 @@ abstract final class SessionMemory {
         );
         if (sessionVersion < 9) {
           // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
-          // 移除后 fullRewrite 只按当前 defaults.json 建立 comp 基线。
+          // 显式补 ParamRegistry 默认节，确保空会话/仅 comp 会话也重置
+          // 全部压缩器字段，同时保留其它节的旧参数回放。
           params.remove('comp');
+          final compSection = ParamRegistry.sections
+              .singleWhere((section) => section.name == 'comp');
+          params['comp'] = {
+            for (final spec in compSection.specs)
+              spec.key: spec.defaultValue,
+          };
         }
       }
       if (params.isNotEmpty) {
