@@ -44,13 +44,6 @@ const Map<String, Set<String>> kAliasToEngineId = {
   'reverb.width': {'freeverb.width'},
   // 总开关走 reverb.preset（WP1：freeverb.enable 已退役为 deprecated 写别名）
   'reverb.enable': {'reverb.preset'},
-  // 输出增益门命名差异（UI outputgain ↔ 引擎 outgain）
-  'bass.outputgain': {'bass.outgain'},
-  'eq.outputgain': {'eq.outgain'},
-  'tube.outputgain': {'tube.outgain'},
-  'comp.outputgain': {'comp.outgain'},
-  'reverb.outputgain': {'reverb.outgain'},
-  'arbmag.outputgain': {'arbmag.outgain'},
   // 其它历史命名/语义差
   'bass.harmonicBlend': {'bass.harmonicblend'}, // 引擎 id 全小写
   'bass.subFloor': {'bass.subfreq'},
@@ -1417,6 +1410,41 @@ ${hits.join('\n')}''');
       final card = _read('app/auradsp_app/lib/features/effects/reverb_card.dart');
       expect(card.contains('kReverbCuratedPresets'), isTrue,
           reason: 'reverb_card 必须使用 curated 预设表，禁止硬编码另一套映射');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Part M：输出增益门公共 ID 契约（B4b）—— registry 直达引擎规范 id
+  // ---------------------------------------------------------------------------
+  group('Part M 输出增益门统一 ID 契约', () {
+    test('七个输出增益门使用 <section>.outgain，且无 outputgain 别名', () {
+      const expected = {
+        'bass': 'bass.outgain',
+        'eq': 'eq.outgain',
+        'tube': 'tube.outgain',
+        'comp': 'comp.outgain',
+        'reverb': 'reverb.outgain',
+        'arbmag': 'arbmag.outgain',
+        'spatial': 'spatial.outgain',
+      };
+      final actual = {
+        for (final spec in ParamRegistry.allParams)
+          if (spec.category == ParamCategory.outputGate &&
+              spec.type == ParamType.float)
+            spec.section: spec.id,
+      };
+      expect(actual, expected,
+          reason: '输出增益门公共 ID 必须直接使用引擎规范 ID；'
+              'Dart 字段名与序列化 key 保持不变');
+
+      final outputGainAliases = [
+        for (final entry in kAliasToEngineId.entries)
+          if (entry.key.endsWith('.outputgain') ||
+              entry.value.any((id) => id.endsWith('.outputgain')))
+            entry,
+      ];
+      expect(outputGainAliases, isEmpty,
+          reason: '输出增益门不得再使用 *.outputgain 别名白名单');
     });
   });
 }

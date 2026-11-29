@@ -253,7 +253,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setBassAutoGain(v),
   );
   static final bassOutputGain = ParamSpec<double>(
-    id: 'bass.outputgain', section: 'bass', key: 'outputGain',
+    id: 'bass.outgain', section: 'bass', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.bassOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -356,7 +356,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setReverbAutoGain(v),
   );
   static final reverbOutputGain = ParamSpec<double>(
-    id: 'reverb.outputgain', section: 'reverb', key: 'outputGain',
+    id: 'reverb.outgain', section: 'reverb', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.reverbOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -417,7 +417,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setTubeAutoGain(v),
   );
   static final tubeOutputGain = ParamSpec<double>(
-    id: 'tube.outputgain', section: 'tube', key: 'outputGain',
+    id: 'tube.outgain', section: 'tube', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.tubeOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -497,7 +497,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setEqAutoGain(v),
   );
   static final eqOutputGain = ParamSpec<double>(
-    id: 'eq.outputgain', section: 'eq', key: 'outputGain',
+    id: 'eq.outgain', section: 'eq', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.eqOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -1382,7 +1382,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setCompAutoGain(v),
   );
   static final compOutputGain = ParamSpec<double>(
-    id: 'comp.outputgain', section: 'comp', key: 'outputGain',
+    id: 'comp.outgain', section: 'comp', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.compOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -1425,7 +1425,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setArbmagAutoGain(v),
   );
   static final arbmagOutputGain = ParamSpec<double>(
-    id: 'arbmag.outputgain', section: 'arbmag', key: 'outputGain',
+    id: 'arbmag.outgain', section: 'arbmag', key: 'outputGain',
     type: ParamType.float, defaultValue: 0.0,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
