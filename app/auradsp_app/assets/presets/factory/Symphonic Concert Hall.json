@@ -164,7 +164,7 @@
       "binaural": false,
       "headAzim": 0.0,
       "headTrack": false,
-      "enable": false
+      "enable": true
     },
     "gate": {
       "threshold": -40.0,
