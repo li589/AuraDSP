@@ -399,6 +399,16 @@ Send-UiStep "[3b/6] 编译 smoke 测试目标..."
 # -------------------------------------------------------------------------
 # Step 4: 编译 Flutter 桌面应用 (auradsp_app.exe)
 # -------------------------------------------------------------------------
+# MilkDrop 脚本开发源在仓库 assets/milkdrop，Flutter 只能打包包内资源，
+# 构建前镜像一份，避免"开发目录有、包里没有"的漂移。
+if (-not $SkipFlutter) {
+    Write-Host "`n[3c/6] 同步 MilkDrop 脚本到 Flutter 资源..." -ForegroundColor Yellow
+    python "$ProjectRoot\tools\resource_pipeline\sync_milkdrop_assets.py"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  -> 警告: MilkDrop 脚本镜像失败，包内预设可能缺件或与开发源不一致" -ForegroundColor DarkYellow
+    }
+}
+
 if (-not $SkipFlutter) {
     Write-Host "`n[4/6] 编译 Flutter 桌面端 (auradsp_app)..." -ForegroundColor Yellow
 Send-UiStep "[4/6] 编译 Flutter 桌面端..."
