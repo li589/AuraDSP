@@ -634,9 +634,12 @@ def main() -> int:
         # existing single-instance destroy checks above cover that lifecycle.
 
     # PM-2（2026-11-30 增量审查）：同步 load_preset 必须有界等待。渲染队列
-    # 是全桥单例：先在 20 个独立实例上各投递一只慢预设（单只解析实测
-    # ~0.9s，合计 ~19s 堵塞），再对新实例调同步加载——修复前 for(;;)
-    # 自旋到队列排空才返回 0；修复后应在 10s 超时点返回 -4。
+    # 是全桥单例：先建好 20 个独立实例，再一次性向它们各投递一只慢预设
+    # （单只解析实测 ~0.9s，合计 ~19s 堵塞），随即对新实例调同步加载——
+    # 修复前 for(;;) 自旋到队列排空才返回 0；修复后应在 10s 超时点
+    # 返回 -4。注意投递必须与创建分开两段：create 与渲染线程同步
+    # 握手，边建边投会让解析在投递期就被逐个排空（首版夹具实测堵塞
+    # 只剩 ~0.9s 即此因）。
     pm2 = dll.auradsp_projectm_create(320, 180, 30.0)
     check(pm2 is not None, "PM-2 实例 create 成功")
     if pm2:
@@ -645,11 +648,11 @@ def main() -> int:
         for _ in range(20):
             b = dll.auradsp_projectm_create(64, 64, 30.0)
             if b:
-                b = ctypes.c_void_p(b)
-                blockers.append(b)
-                request(slow_path, b)
+                blockers.append(ctypes.c_void_p(b))
         check(len(blockers) == 20,
               "PM-2 堵塞实例 20 个就绪（实得 %d）" % len(blockers))
+        for b in blockers:
+            request(slow_path, b)
         started = time.time()
         rc = dll.auradsp_projectm_load_preset(pm2, good.encode("utf-8"))
         elapsed = time.time() - started
