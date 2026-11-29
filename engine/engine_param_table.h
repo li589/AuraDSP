@@ -58,6 +58,12 @@ static void hook_bass_gain(auradsp_handle h) {
 
 static void hook_bass_mode(auradsp_handle h) {
     const int32_t mode = h->p.bass_mode.load(std::memory_order_relaxed);
+    /* ENG-4：同值重发不得重应用配方——mode 之后显式设置的
+     * harmonics/blend 会被静默覆写。系统其余回放路径（App 会话/预设
+     * 回放、APO 优先槽+依赖重放）口径均为「显式值最终获胜」，引擎
+     * 侧在此对齐：配方只在模式真正变化（含首次设置）时生效。 */
+    if (mode == h->bass_mode_applied) return;
+    h->bass_mode_applied = mode;
     if (mode == 1) {
         h->p.bass_harmonics.store(0.35f, std::memory_order_relaxed);
         h->p.bass_harmonicblend.store(0.5f, std::memory_order_relaxed);

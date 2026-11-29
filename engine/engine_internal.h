@@ -617,6 +617,10 @@ struct auradsp_handle_s {
      * （自定义模式还含 fcut/feed）真正变化时才重建 bs2b，避免拖动滑块时
      * 每 tick 清空滤波器历史造成爆音。仅控制线程访问。 */
     int    xfeed_state_mode{-1};
+    /* ENG-4：bass.mode hook 最近一次实际应用配方的模式值（-1=尚未
+     * 应用）。同值重发 mode 不得覆写用户显式 harmonics/blend，与
+     * xfeed 同款「控制侧已应用镜像」。仅控制线程访问。 */
+    int    bass_mode_applied{-1};
     unsigned xfeed_state_fs{0};
     float  xfeed_state_fcut{-1.0f};
     float  xfeed_state_feed{-1.0f};
