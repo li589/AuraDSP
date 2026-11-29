@@ -20,7 +20,8 @@ import '../../core/effect_registry.dart';
 import '../../core/error_sink.dart';
 import '../../core/io/resource_gate.dart';
 import '../../core/channel_layout.dart';
-import '../../core/eel_slider_parser.dart';
+// arbmag_card.dart 是 effects_page.dart 的 part 文件，节点解析函数归父库。
+import '../effects_page.dart' show parseArbmagNodes;import '../../core/eel_slider_parser.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../core/ui_helpers.dart';
@@ -933,6 +934,26 @@ class FullChainTransferCalculator {
   }
 
   /// 全链路端到端频响与延迟分析计算（纯内存计算）
+  /// arbmag 节点的对数频轴 dB 插值；节点区间外保持端点常值。
+  /// 与曲线卡片预览（log 轴折线）同一口径。
+  static double _interpArbmagDb(
+    List<({double freq, double gain})> nodes,
+    double f,
+  ) {
+    if (f <= nodes.first.freq) return nodes.first.gain;
+    if (f >= nodes.last.freq) return nodes.last.gain;
+    final lf = math.log(f);
+    for (var i = 1; i < nodes.length; i++) {
+      if (f <= nodes[i].freq) {
+        final lo = math.log(nodes[i - 1].freq);
+        final hi = math.log(nodes[i].freq);
+        final t = hi > lo ? (lf - lo) / (hi - lo) : 0.0;
+        return nodes[i - 1].gain + (nodes[i].gain - nodes[i - 1].gain) * t;
+      }
+    }
+    return nodes.last.gain;
+  }
+
   static FullChainResponseResult compute({
     required AppModel model,
     required String
@@ -1198,6 +1219,22 @@ class FullChainTransferCalculator {
         }
       }
 
+      // 任意幅度均衡 (arbmag) - 纯线性分块 FFT 卷积：节点在对数频轴上
+      // 折线插值 dB，与曲线卡片预览同一插值口径（EqualizerAPO GraphicEQ）。
+      // [遗漏补齐 2026-11-29 审计] 此前最终频响完全不含本效果器。
+      if (model.isStageEnabled('arbmag') &&
+          model.arbmagOn &&
+          model.arbmagReady) {
+        final nodes = parseArbmagNodes(model.arbmagString)
+            .where((n) => n.freq > 0)
+            .toList(growable: false);
+        if (nodes.length >= 2) {
+          for (var i = 0; i < freqs.length; i++) {
+            gains[i] += _interpArbmagDb(nodes, freqs[i]);
+          }
+        }
+      }
+
       // 电子管与激励器 (Tube & Exciter) - 引擎默认排除 LFE
       if ((model.isStageEnabled('tube') || model.isStageEnabled('exciter')) &&
           !isLfe) {
@@ -1218,7 +1255,10 @@ class FullChainTransferCalculator {
 
     // 3. 延迟拆分统一走 AppModel 口径（R-05）：总延迟与插件部分都由
     //    state 单点计算，分析器不再自行遍历槽位换算，避免两套数值。
-    final totalLat = model.fullChainLatencyMs;
+    // [用户裁定 2026-11-29] PDC 显示改为端到端口径（pathLatencyMs +
+    // fullChainLatencyMs），与顶栏/主页同源同值——旧口径只含处理链，
+    // 与顶栏差出一段路径延迟，用户实测"两处 PDC 对不上"。
+    final totalLat = model.latencyMs;
     final pluginLat = model.pluginChainLatencyMs;
     final coreLat = model.coreChainLatencyMs;
 
@@ -1514,34 +1554,38 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                   ),
                 ),
               ],
-
-              // 延迟提示（右对齐：与左侧声道选择之间用 Spacer 隔开，
-              // 旧布局紧贴声道下拉，视觉上像同一组的控件）
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: p.bg.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(AuraRadius.xs),
-                  border: Border.all(color: p.hairline.withValues(alpha: 0.6)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.timer_outlined, size: 13, color: p.accent),
-                    const SizedBox(width: 4),
-                    Text(
-                      'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
-                      style: monoOf(
-                        p,
-                        size: 11,
-                        color: p.accent,
-                      ).copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
             ],
+          ),
+
+          const SizedBox(height: AuraSpace.xs),
+
+          // 延迟提示（右对齐独占一行；[用户裁定 2026-11-29] 旧布局在
+          // Wrap 里紧贴声道下拉，视觉上像同一组控件）
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: p.bg.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(AuraRadius.xs),
+                border: Border.all(color: p.hairline.withValues(alpha: 0.6)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.timer_outlined, size: 13, color: p.accent),
+                  const SizedBox(width: 4),
+                  Text(
+                    'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
+                    style: monoOf(
+                      p,
+                      size: 11,
+                      color: p.accent,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
           ),
 
           const SizedBox(height: AuraSpace.sm),

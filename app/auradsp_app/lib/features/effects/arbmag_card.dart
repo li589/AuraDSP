@@ -212,6 +212,27 @@ class _ArbmagCardState extends State<_ArbmagCard> {
   }
 }
 
+/// 解析 arbmag 节点串（EqualizerAPO GraphicEQ 口径：`f g; f g; ...`）。
+/// 曲线预览与全链路频响分析共用同一解析，保证两处所见即所算。
+List<({double freq, double gain})> parseArbmagNodes(String raw) {
+  if (raw.isEmpty) return const [];
+  final clean = raw.replaceAll(RegExp(r'^[Gg]raphic[Ee][Qq]:\s*'), '');
+  final pairs = clean.split(';');
+  final list = <({double freq, double gain})>[];
+  for (final p in pairs) {
+    final parts = p.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      final f = double.tryParse(parts[0]);
+      final g = double.tryParse(parts[1]);
+      if (f != null && g != null) {
+        list.add((freq: f, gain: g));
+      }
+    }
+  }
+  list.sort((a, b) => a.freq.compareTo(b.freq));
+  return list;
+}
+
 class _ArbmagCurvePreview extends StatelessWidget {
   final String rawString;
   final AuraPalette palette;
@@ -223,24 +244,8 @@ class _ArbmagCurvePreview extends StatelessWidget {
     required this.emptyHint,
   });
 
-  static List<({double freq, double gain})> parseNodes(String raw) {
-    if (raw.isEmpty) return const [];
-    final clean = raw.replaceAll(RegExp(r'^[Gg]raphic[Ee][Qq]:\s*'), '');
-    final pairs = clean.split(';');
-    final list = <({double freq, double gain})>[];
-    for (final p in pairs) {
-      final parts = p.trim().split(RegExp(r'\s+'));
-      if (parts.length >= 2) {
-        final f = double.tryParse(parts[0]);
-        final g = double.tryParse(parts[1]);
-        if (f != null && g != null) {
-          list.add((freq: f, gain: g));
-        }
-      }
-    }
-    list.sort((a, b) => a.freq.compareTo(b.freq));
-    return list;
-  }
+  static List<({double freq, double gain})> parseNodes(String raw) =>
+      parseArbmagNodes(raw);
 
   @override
   Widget build(BuildContext context) {
