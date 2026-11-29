@@ -80,10 +80,6 @@ const Set<String> kNoEngineWriteSpecIds = {
   // 注：eq.bandsCount / eq.q / eq.filter / eq.interp / eq.bypass 不在此列——
   // 它们都经 _pushEqCurve 向引擎下发 eq.curve（链非空；引擎无同名参数，
   // 形态走 kUiOnlySpecIds 豁免期望断言）
-  'routing.apoTargetEndpoint', // APO 端点，ConfigManager 域
-  'routing.asioBufSize', // ASIO 缓冲档，ConfigManager 域
-  'routing.asioDriver', // ASIO 驱动，ConfigManager 域
-  'routing.asioOutPair', // ASIO 输出对，ConfigManager 域
   'routing.asioFlavor', // ASIO 子形态，ConfigManager 域
   'routing.asioRenderEndpoint', // 虚拟 ASIO 汇后端端点，ConfigManager 域
   // 注：routing.monitorMirroring / routing.vaioOutputEndpoint 已于
@@ -127,6 +123,18 @@ const Set<String> kNonRoundtripSpecIds = {
   // 会被安全回落到默认枚举，探针无法原样读回（业务上正是期望的容错行为）。
   'visualizer.style', 'visualizer.colorTheme', 'visualizer.lyricsSource',
 };
+
+/// comp.freq1..7 共享同一有序数组，setter 会归一化整组；由 Part A 专用
+/// 批量闭环覆盖，不能套用独立 spec 的中点探针。
+const List<String> kOrderedCompFreqSpecIds = [
+  'comp.freq1',
+  'comp.freq2',
+  'comp.freq3',
+  'comp.freq4',
+  'comp.freq5',
+  'comp.freq6',
+  'comp.freq7',
+];
 
 /// Part C：UI 专属 spec——引擎无对应参数（经 alias 归一后仍不在引擎表）。
 /// 与差集断言精确相等（双向）。
@@ -729,6 +737,9 @@ void main() {
       var checked = 0;
       for (final spec in ParamRegistry.allParams) {
         if (kNonRoundtripSpecIds.contains(spec.id)) continue;
+        if (kOrderedCompFreqSpecIds.contains(spec.id)) {
+          continue; // 有序整族由下方批量闭环覆盖
+        }
         checked++;
         final old = spec.getter(m);
         Object probe;
@@ -776,6 +787,45 @@ void main() {
       expect(failures, isEmpty,
           reason: 'Part A 闭环失败 ${failures.length} 项：\n'
               '${failures.join('\n')}');
+    });
+
+    test('comp.freq1..7 严格递增批量写入并精确还原', () {
+      final m = AppModel(testing: true);
+      m.audioMode = 'system';
+      final freqSpecs = ParamRegistry.compFreqs;
+      final gainSpecs = ParamRegistry.compGains;
+      expect(freqSpecs.map((spec) => spec.id),
+          orderedEquals(kOrderedCompFreqSpecIds),
+          reason: 'comp 频率 spec 必须按 band1..7 顺序注册');
+      expect(gainSpecs, hasLength(7));
+
+      final originalFreqs = [for (final spec in freqSpecs) spec.getter(m)];
+      final originalGains = [for (final spec in gainSpecs) spec.getter(m)];
+      const probeFreqs = [
+        100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0,
+      ];
+
+      for (var i = 0; i < freqSpecs.length; i++) {
+        _invokeSetter(freqSpecs[i], m, probeFreqs[i]);
+      }
+
+      expect([for (final spec in freqSpecs) spec.getter(m)],
+          orderedEquals(probeFreqs),
+          reason: '七段频率必须按严格递增探针精确回读');
+      expect([for (final spec in gainSpecs) spec.getter(m)],
+          orderedEquals(originalGains),
+          reason: '频率批量写入不得改动任何增益');
+
+      for (var i = 0; i < freqSpecs.length; i++) {
+        _invokeSetter(freqSpecs[i], m, originalFreqs[i]);
+      }
+
+      expect([for (final spec in freqSpecs) spec.getter(m)],
+          orderedEquals(originalFreqs),
+          reason: '七段频率必须精确还原原始有序列表');
+      expect([for (final spec in gainSpecs) spec.getter(m)],
+          orderedEquals(originalGains),
+          reason: '频率还原不得改动任何增益');
     });
   });
 
