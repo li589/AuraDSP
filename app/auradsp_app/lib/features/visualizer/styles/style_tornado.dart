@@ -222,10 +222,11 @@ class _TornadoParticleField {
     for (var i = 0; i < profile.length; i++) {
       // The reference projects its wide spawning mouth to the top of the screen.
       final t = i / 255.0;
-      // Ease both ends of the funnel so the shoulder grows continuously rather
-      // than opening abruptly near the spawning mouth.
-      final eased = t * t * (3.0 - 2.0 * t);
-      profile[i] = 0.20 + 3.85 * eased;
+      // 旧实现用 smoothstep 缓动两端，它在 t→0 处导数为 0，于是底部一整段
+      // 半径几乎不变——视觉上是一根等粗的管道，而不是收拢的喇叭口。
+      // 换成幂曲线：底部更细、开口更陡，中段才快速展开。
+      final eased = math.pow(t, 1.9).toDouble();
+      profile[i] = 0.13 + 3.92 * eased;
     }
     return profile;
   }
@@ -647,17 +648,29 @@ class _TornadoParticleField {
     if (identical(_lutPalette, palette) && _lutBloom == bloom) return;
     _lutPalette = palette;
     _lutBloom = bloom;
+    // 旧版把 [primary, g0, secondary, peak] 四色均分 0..1，而 peak 通常是
+    // 近白色——等于四分之一条色带恒为白/浅灰。色相再怎么随音频偏移，落进
+    // 这一段也看不出来，实测就是"粒子一片白、色彩不跟音乐动"。
+    // 现在把 peak 压到末尾 ~12%，并在回到 primary 前闭合色环，让 0..0.88
+    // 都是可辨识的彩色区间。
     final stops = <Color>[
       palette.primary,
       palette.gradient.isNotEmpty ? palette.gradient.first : palette.secondary,
       palette.secondary,
+      palette.primary,
       palette.peak,
     ];
+    const lutStops = <double>[0.0, 0.30, 0.55, 0.88, 1.0];
     final lightBackground = palette.peak.computeLuminance() < 0.45;
     for (var i = 0; i < _colorLut.length; i++) {
-      final scaled = (i / 255.0) * (stops.length - 1);
-      final low = scaled.floor().clamp(0, stops.length - 2);
-      var color = Color.lerp(stops[low], stops[low + 1], scaled - low)!;
+      final t = i / (_colorLut.length - 1);
+      var seg = 0;
+      while (seg < lutStops.length - 2 && t > lutStops[seg + 1]) {
+        seg++;
+      }
+      final span = lutStops[seg + 1] - lutStops[seg];
+      final local = span <= 0 ? 0.0 : ((t - lutStops[seg]) / span).clamp(0.0, 1.0);
+      var color = Color.lerp(stops[seg], stops[seg + 1], local)!;
       if (lightBackground) {
         color = Color.lerp(color, const Color(0xFF000000), 0.22)!;
       }
@@ -707,6 +720,7 @@ class TornadoBackdropPainter extends CustomPainter {
 
   Paint? _bgPaint;
   Paint? _vignettePaint;
+  Paint? _groundGlowPaint;
   Size? _shaderSize;
 
   TornadoBackdropPainter({required this.palette, required this.bloom});
@@ -717,7 +731,9 @@ class TornadoBackdropPainter extends CustomPainter {
     final peakLuminance = palette.peak.computeLuminance().clamp(0.0, 1.0);
     final base = Color.lerp(
       const Color(0xFFF4F7FB),
-      const Color(0xFF05090E),
+      // 参考稿是纯黑底 + 地面辉光：暗主题再压深一档，让粒子自身发光承担
+      // 全部亮度，而不是被一层灰蓝渐变抬起来。
+      const Color(0xFF01030A),
       peakLuminance,
     )!;
     _bgPaint = Paint()
@@ -739,6 +755,25 @@ class TornadoBackdropPainter extends CustomPainter {
         colors: const [Color(0x00000000), Color(0x12000000), Color(0x56000000)],
         stops: const [0.0, 0.55, 1.0],
       ).createShader(Offset.zero & size);
+
+    // 地面辉光：参考稿是黑底 + 地面升起的光晕。只在暗主题铺——亮主题叠一层
+    // 暗色会把底衬压灰，破坏"背景跟随主题亮度"的既有契约（实测亮度掉到 170）。
+    if (peakLuminance > 0.45) {
+      final ground =
+          Color.lerp(palette.secondary, const Color(0xFF000000), 0.55)!;
+      _groundGlowPaint = Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.0, 0.92),
+          radius: 0.72,
+          colors: [
+            ground.withValues(alpha: 0.28 + bloom * 0.10),
+            ground.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 1.0],
+        ).createShader(Offset.zero & size);
+    } else {
+      _groundGlowPaint = null;
+    }
   }
 
   @override
@@ -746,6 +781,9 @@ class TornadoBackdropPainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0) return;
     _ensureShaders(size);
     canvas.drawRect(Offset.zero & size, _bgPaint!);
+    if (_groundGlowPaint != null) {
+      canvas.drawRect(Offset.zero & size, _groundGlowPaint!);
+    }
     canvas.drawRect(Offset.zero & size, _vignettePaint!);
   }
 
