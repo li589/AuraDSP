@@ -256,6 +256,29 @@ void ApoEngineHost::PublishLoadDiag() {
     tele_->loadErr = loadErr_;
 }
 
+void ApoEngineHost::ClearEngineFnPointers() {
+    fnCreate_ = nullptr;
+    fnDestroy_ = nullptr;
+    fnProcessGeometry_ = nullptr;
+    fnRequestGeometry_ = nullptr;
+    fnGetActiveGeometry_ = nullptr;
+    fnSetParam_ = nullptr;
+    fnGetParam_ = nullptr;
+    fnLastError_ = nullptr;
+    fnLatency_ = nullptr;
+    fnVizRead_ = nullptr;
+    fnSlotLoad_ = nullptr;
+    fnSlotUnload_ = nullptr;
+    fnSlotBypass_ = nullptr;
+    fnSlotStage_ = nullptr;
+    fnSlotChannels_ = nullptr;
+    fnSlotLoadPreset_ = nullptr;
+    fnSlotStatus_ = nullptr;
+    fnSetPdc_ = nullptr;
+    fnChainEnabled_ = nullptr;
+    pluginsOk_ = false;
+}
+
 bool ApoEngineHost::LoadEngine() {
     std::wstring dir;
     if (!SelfModuleDir(dir)) {
@@ -330,13 +353,9 @@ bool ApoEngineHost::LoadEngine() {
             loadErr_ = 0;
             return true;
         }
-        fnCreate_ = nullptr;
-        fnDestroy_ = nullptr;
-        fnProcessGeometry_ = nullptr;
-        fnSetParam_ = nullptr;
-        fnGetParam_ = nullptr;
-        fnLatency_ = nullptr;
-        fnVizRead_ = nullptr;
+        // APO-4：旧实现只清 7 个指针，几何/错误/插件指针残留指向
+        // 已卸载 DLL；统一走 ClearEngineFnPointers 全量清零。
+        ClearEngineFnPointers();
         FreeLibrary(h);
     }
     // 加载上了但 ABI/符号不符（DLL 缺失/依赖缺失已在上方以
@@ -406,6 +425,7 @@ bool ApoEngineHost::TryStart(UINT32 rate, UINT32 streamChannels,
         PublishLoadDiag();
         FreeLibrary(hEngineDll_);
         hEngineDll_ = nullptr;
+        ClearEngineFnPointers();
         ReleaseSeat();
         return false;
     }
@@ -424,6 +444,7 @@ bool ApoEngineHost::TryStart(UINT32 rate, UINT32 streamChannels,
         engine_ = nullptr;
         FreeLibrary(hEngineDll_);
         hEngineDll_ = nullptr;
+        ClearEngineFnPointers();
         ReleaseSeat();
         return false;
     }
@@ -438,6 +459,7 @@ bool ApoEngineHost::TryStart(UINT32 rate, UINT32 streamChannels,
         engine_ = nullptr;
         FreeLibrary(hEngineDll_);
         hEngineDll_ = nullptr;
+        ClearEngineFnPointers();
         ReleaseSeat();
         return false;
     }
@@ -619,7 +641,8 @@ void ApoEngineHost::ReleaseResources() {
         FreeLibrary(hEngineDll_);
         hEngineDll_ = nullptr;
     }
-    fnLastError_ = nullptr;
+    // APO-4：旧实现此处只清 fnLastError_ 一个；统一全量清零。
+    ClearEngineFnPointers();
     delete[] inBuf_;
     inBuf_ = nullptr;
     delete[] outBuf_;

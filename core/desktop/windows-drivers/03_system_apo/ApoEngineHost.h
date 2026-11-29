@@ -88,6 +88,9 @@ class ApoEngineHost {
     using FnPluginFlag = int (*)(auradsp_handle, int);
 
     bool LoadEngine();
+    // APO-4：引擎 DLL 卸载（或即将卸载）时统一清零全部引擎函数指针
+    // 与插件通道开关，杜绝残留指针指向已卸载模块（潜伏 UAF）。
+    void ClearEngineFnPointers();
     void ReleaseResources();  // 仅 worker 已确认退出（或从未创建）后调用
     bool ClaimSeat();
     void ReleaseSeat();
