@@ -742,6 +742,14 @@ extension StateCore on AppModel {
           compTfresolution = v.toInt();
           break;
         }
+        if (id == ParamId.compThreshold) {
+          compThreshold = v;
+          break;
+        }
+        if (id == ParamId.compRatio) {
+          compRatio = v;
+          break;
+        }
         if (id.startsWith('comp.freq')) {
           final idx = int.tryParse(id.replaceFirst('comp.freq', ''));
           if (idx != null && idx >= 1 && idx <= 7) {

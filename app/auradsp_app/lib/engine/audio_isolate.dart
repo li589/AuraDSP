@@ -1273,6 +1273,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFvDa = idp('freeverb.damp'), iFvW = idp('freeverb.wet'), iFvDr = idp('freeverb.dry');
             final iCpE = idp(ParamId.compEnable), iCpT = idp(ParamId.compTimeconstant);
             final iCpG = idp(ParamId.compGranularity), iCpR = idp(ParamId.compTfresolution);
+            final iCpTh = idp(ParamId.compThreshold), iCpRa = idp(ParamId.compRatio);
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
             final iArbE = idp(ParamId.arbmagEnable), iArbR = idp(ParamId.arbmagReady);
@@ -1485,6 +1486,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compTimeconstant': rdFloat(iCpT) ?? 0.14,
                 'compGranularity': rdInt(iCpG) ?? 1,
                 'compTfresolution': rdInt(iCpR) ?? 1,
+                'compThreshold': rdFloat(iCpTh) ?? -18.0,
+                'compRatio': rdFloat(iCpRa) ?? 4.0,
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
                     rdFloat(iCpF[i]) ?? [95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0][i],
@@ -1518,7 +1521,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'eqCurve': eqCurveRb,
               });
             } finally {
-              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
+              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iCpTh, iCpRa, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
                 malloc.free(q);
               }
             }

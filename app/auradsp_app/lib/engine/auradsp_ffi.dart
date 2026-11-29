@@ -170,6 +170,8 @@ abstract final class ParamId {
   static const compTimeconstant = 'comp.timeconstant';
   static const compGranularity = 'comp.granularity';
   static const compTfresolution = 'comp.tfresolution';
+  static const compThreshold = 'comp.threshold';
+  static const compRatio = 'comp.ratio';
   static const compFreq1 = 'comp.freq1';
   static const compFreq2 = 'comp.freq2';
   static const compFreq3 = 'comp.freq3';

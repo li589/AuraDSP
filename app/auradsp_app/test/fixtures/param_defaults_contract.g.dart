@@ -1,7 +1,7 @@
 // GENERATED FILE — DO NOT EDIT.
 // 由 tools/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
-// 覆盖引擎参数 235 个（含 29 个 set 分支动态 id）。
+// 覆盖引擎参数 237 个（含 29 个 set 分支动态 id）。
 
 class ParamDefaultRow {
   final String engineId;
@@ -22,6 +22,8 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('tube.channel_mask', 'tube_channels', 255),
   ParamDefaultRow('tube.oversample', 'tube_oversample', 1),
   ParamDefaultRow('comp.enable', 'comp_enable', 0),
+  ParamDefaultRow('comp.threshold', 'comp_threshold', -18.0),
+  ParamDefaultRow('comp.ratio', 'comp_ratio', 4.0),
   ParamDefaultRow('comp.timeconstant', 'comp_timeconstant', 0.14),
   ParamDefaultRow('comp.granularity', 'comp_granularity', 1),
   ParamDefaultRow('comp.tfresolution', 'comp_tfresolution', 1),
@@ -301,6 +303,8 @@ const List<ParamRangeRow> kEngineRangeRows = [
   ParamRangeRow('tube.outgain', -12.0, 6.0),
   ParamRangeRow('tube.channels', 0.0, 255.0),
   ParamRangeRow('tube.channel_mask', 0.0, 255.0),
+  ParamRangeRow('comp.threshold', -48.0, 0.0),
+  ParamRangeRow('comp.ratio', 1.0, 20.0),
   ParamRangeRow('comp.timeconstant', 0.02, 0.5),
   ParamRangeRow('comp.granularity', 0.0, 4.0),
   ParamRangeRow('comp.tfresolution', 0.0, 3.0),
@@ -442,5 +446,5 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1571;internal:1071;create:875';
+const String kContractLineCounts = 'param_table:1575;internal:1077;create:875';
 

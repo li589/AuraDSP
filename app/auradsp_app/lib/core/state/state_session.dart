@@ -409,6 +409,8 @@ extension StateSession on AppModel {
       }
 
       // 动态压限器
+      setFloat(ParamId.compThreshold, compThreshold);
+      setFloat(ParamId.compRatio, compRatio);
       setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);

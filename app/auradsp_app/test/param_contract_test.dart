@@ -58,11 +58,6 @@ const Map<String, Set<String>> kAliasToEngineId = {
   // B3 定案：bass_shaping.enable 已删除（假参数；开关复用 shelf.enable + bassmono.enable）
   'gate.hold': {'gate.hold_ms'},
   // B3 定案：stereo 分带 spec id 已统一为引擎层名称 stereo.band1..5（无别名）
-  // comp 宏观阈值换算为 7 段压限量下发
-  'comp.threshold': {
-    'comp.gain1', 'comp.gain2', 'comp.gain3', 'comp.gain4',
-    'comp.gain5', 'comp.gain6', 'comp.gain7',
-  },
 };
 
 /// setter 走 helper 方法的 spec（method → helper 名）；
@@ -89,8 +84,6 @@ const Set<String> kNoEngineWriteSpecIds = {
   'routing.attachmentMode', // 宿主路由配置，ConfigManager 域
   'routing.pipelineInput', // 宿主路由配置，ConfigManager 域
   'routing.pipelineOutput', // 宿主路由配置，ConfigManager 域
-  // 方法链为空（方法体走 config.* + ConfigManager.save，不引用任何引擎 id）
-  'comp.ratio', // 引擎无 comp.ratio 参数（vendor 多段压缩无比率）；静态孤儿 spec
   // 注：eq.bandsCount / eq.q / eq.filter / eq.interp / eq.bypass 不在此列——
   // 它们都经 _pushEqCurve 向引擎下发 eq.curve（链非空；引擎无同名参数，
   // 形态走 kUiOnlySpecIds 豁免期望断言）
@@ -165,9 +158,6 @@ const Set<String> kUiOnlySpecIds = {
   'visualizer.showPeaks', 'visualizer.showDbScale', 'visualizer.showLyrics',
   'visualizer.showTranslation', 'visualizer.lyricsSource',
   'visualizer.milkdropPresetPath',
-  // 压缩器宏控（2026-10-31 接线进 registry）：阈值经 alias 归一为
-  // comp.gain1..7（引擎侧有对应参数，故不入 uiOnly）；比率仅 UI 传递曲线。
-  'comp.ratio',
 };
 
 /// Part C：引擎侧参数 UI 不通过 registry 暴露的状态/掩码/计量/别名族/
@@ -330,7 +320,6 @@ const Set<String> kKnownMemberConflicts = {
 /// Part F：macro 换算别名——UI 域与引擎域量纲不同，范围本应不同，跳过比对。
 const Set<String> kRangeCheckSkipSpecIds = {
   'bass.intensity', // UI 0..1 → 引擎 bass.gain 0..15 dB
-  'comp.threshold', // UI -48..0 dB → 引擎 comp.gain1..7 -1.2..1.2
 };
 
 /// Part F：已登记的"spec 数值范围 ≠ 引擎表范围"分歧。
