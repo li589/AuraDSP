@@ -332,7 +332,7 @@ const List<ParamRangeRow> kEngineRangeRows = [
   ParamRangeRow('bass.outgain', -12.0, 6.0),
   ParamRangeRow('bass.harmonics', 0.0, 1.0),
   ParamRangeRow('bass.harmonicblend', 0.0, 1.0),
-  ParamRangeRow('bass.mode', 0.0, 2.0),
+  ParamRangeRow('bass.mode', 0.0, 3.0),
   ParamRangeRow('bass.subfreq', 10.0, 40.0),
   ParamRangeRow('bass.cutoff', 30.0, 300.0),
   ParamRangeRow('eq.outgain', -12.0, 6.0),
@@ -446,5 +446,5 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1587;internal:1074;create:875';
+const String kContractLineCounts = 'param_table:1590;internal:1074;create:875';
 

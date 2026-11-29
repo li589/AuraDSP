@@ -197,7 +197,9 @@ abstract final class ParamRegistry {
   static final bassMode = ParamSpec<int>(
     id: 'bass.mode', section: 'bass', key: 'mode',
     type: ParamType.int32, defaultValue: ParamDefaults.bassMode,
-    min: 0, max: 2,
+    // [用户裁定 2026-11-29] 3 = 用户自定义：手调 harmonics/blend 后由 UI
+    // 自动切入，hook 不覆写现场值；chips 只渲染 0..2，值 3 时三个都不选中。
+    min: 0, max: 3,
     options: ['动态增强', '纯净低架', '心理声学谐波'],
     getter: (m) => m.bassMode,
     setter: (m, v) => m.setBassMode(v),

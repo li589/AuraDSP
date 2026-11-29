@@ -97,11 +97,15 @@ class _BassAdvanced extends StatelessWidget {
             param: ParamRegistry.bassHarmonics,
             model: m,
             customLabel: l.bassHarmonics,
+            // [用户裁定 2026-11-29] 手调配方参数即退出预设模式：切入
+            // mode 3（自定义，hook 不覆写现场值），三个预设 chip 全灭。
+            onChanged: (_) => m.setBassMode(3),
           ),
           ParamSlider(
             param: ParamRegistry.bassHarmonicBlend,
             model: m,
             customLabel: l.bassBlend,
+            onChanged: (_) => m.setBassMode(3),
           ),
           ParamSlider(
             param: ParamRegistry.bassSubFloor,
