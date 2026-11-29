@@ -3683,4 +3683,16 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get asioSinkDefaultTag => 'システム既定';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop プリセット';
+
+  @override
+  String get milkdropAddDirectory => 'フォルダーを追加';
+
+  @override
+  String get milkdropClose => '閉じる';
+
+  @override
+  String get milkdropEmptyLibrary => '利用できるプリセットフォルダーがありません';
 }

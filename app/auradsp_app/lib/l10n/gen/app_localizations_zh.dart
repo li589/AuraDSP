@@ -3645,4 +3645,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get asioSinkDefaultTag => '系统默认';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop 预设库';
+
+  @override
+  String get milkdropAddDirectory => '添加目录';
+
+  @override
+  String get milkdropClose => '关闭';
+
+  @override
+  String get milkdropEmptyLibrary => '未找到可用的预设目录';
 }

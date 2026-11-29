@@ -1743,5 +1743,9 @@
   "asioChainDisabledNotice": "ASIO 链路已停用（处理已暂停，处于静音状态）",
   "asioRenderFollowDefault": "跟随系统默认",
   "asioSinkActual": "实际生效端点",
-  "asioSinkDefaultTag": "系统默认"
+  "asioSinkDefaultTag": "系统默认",
+  "milkdropLibraryTitle": "MilkDrop 预设库",
+  "milkdropAddDirectory": "添加目录",
+  "milkdropClose": "关闭",
+  "milkdropEmptyLibrary": "未找到可用的预设目录"
 }

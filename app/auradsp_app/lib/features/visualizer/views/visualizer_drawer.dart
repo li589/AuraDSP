@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
+import '../../../core/path_memory.dart';
 import '../../../core/ui_helpers.dart';
+import '../../../platform/dialogs/file_selector_dialog.dart';
 import '../../effects_page.dart' show ValueSlider;
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
+import 'milkdrop_library_dialog.dart';
 import 'visualizer_drawer_widgets.dart';
 
 /// 可视化高级参数调节侧边抽屉面板
@@ -491,6 +494,48 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 6),
+                    // 预设库（级联）：按文件夹分类浏览内置 + 用户目录。
+                    OutlinedButton.icon(
+                      key: const ValueKey('milkdrop-open-library'),
+                      icon: const Icon(Icons.account_tree_outlined, size: 14),
+                      label: const Text(
+                        '预设库',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        foregroundColor: p.text,
+                        side: BorderSide(color: p.hairline),
+                        minimumSize: const Size.fromHeight(32),
+                      ),
+                      onPressed: () async {
+                        final entry = await showDialog<MilkdropEntry>(
+                          context: context,
+                          builder: (_) => MilkdropLibraryDialog(
+                            builtinDir: MilkdropPreset.builtinDir,
+                            initialUserDirs: PathMemory.milkdropDirs(),
+                            onPick: (_) {},
+                            pickDirectory: () =>
+                                const FileSelectorDialog().selectDirectory(
+                              title: '添加 MilkDrop 预设目录',
+                            ),
+                            onUserDirsChanged: PathMemory.setMilkdropDirs,
+                          ),
+                        );
+                        if (entry == null) return;
+                        onSelectMilkdropPreset?.call(
+                          MilkdropPreset(
+                            name: entry.displayName,
+                            filePath: entry.path,
+                          ),
+                        );
+                      },
                     ),
                     if (milkdropPresets != null && milkdropPresets!.isNotEmpty) ...[
                       const SizedBox(height: 8),

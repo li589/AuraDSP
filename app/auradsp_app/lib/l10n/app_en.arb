@@ -1610,5 +1610,9 @@
   "asioChainDisabledNotice": "ASIO chain disabled (processing paused, output silent)",
   "asioRenderFollowDefault": "Follow system default",
   "asioSinkActual": "Active endpoint",
-  "asioSinkDefaultTag": "system default"
+  "asioSinkDefaultTag": "system default",
+  "milkdropLibraryTitle": "MilkDrop presets",
+  "milkdropAddDirectory": "Add folder",
+  "milkdropClose": "Close",
+  "milkdropEmptyLibrary": "No preset folder found"
 }

@@ -18,6 +18,7 @@
  *   - 失败/取消 → 不写（保持上次记忆）。
  * 单一事实源：各 UI 不再自持 _dir 静态字段，一律经 PathMemory 读写。
  */
+import 'dart:convert';
 import 'dart:io';
 
 import 'config.dart';
@@ -43,6 +44,8 @@ abstract final class PathMemory {
   // MilkDrop 预设与目录（可视化层）
   static const String slotMilkdropPreset = 'milkdropPreset';
   static const String slotMilkdropDir = 'milkdropDir';
+  /// 用户添加的 MilkDrop 目录列表（JSON 数组）。无旧用户，直接多值槽。
+  static const String slotMilkdropDirs = 'milkdropDirs';
   // 文本输入式「添加目录」对话框的上次输入（播种 TextField）
   static const String slotLastScriptDir = 'lastScriptDir';
   static const String slotLastPluginDir = 'lastPluginDir';
@@ -108,6 +111,23 @@ abstract final class PathMemory {
     _dirs[slot] = dir;
     return _flush();
   }
+
+  /// 用户添加的 MilkDrop 目录列表；损坏/缺失一律当空表。
+  static List<String> milkdropDirs() {
+    final raw = rawDirFor(slotMilkdropDirs);
+    if (raw == null) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [for (final v in decoded) if (v is String && v.isNotEmpty) v];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 写回列表。空表写入 "[]" 而不是清空槽位（setDir 拒绝空串）。
+  static bool setMilkdropDirs(List<String> dirs) =>
+      setDir(slotMilkdropDirs, jsonEncode(dirs));
 
   /// slot 的兜底初始目录（无记忆时）：统一由 ResourceLocator 探测
   /// 安装包/运行目录资源库、配置中心与工程 assets。

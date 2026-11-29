@@ -1610,5 +1610,9 @@
   "asioChainDisabledNotice": "ASIO チェーンは無効です（処理停止中、無音）",
   "asioRenderFollowDefault": "システム既定に従う",
   "asioSinkActual": "実際に有効な出力先",
-  "asioSinkDefaultTag": "システム既定"
+  "asioSinkDefaultTag": "システム既定",
+  "milkdropLibraryTitle": "MilkDrop プリセット",
+  "milkdropAddDirectory": "フォルダーを追加",
+  "milkdropClose": "閉じる",
+  "milkdropEmptyLibrary": "利用できるプリセットフォルダーがありません"
 }

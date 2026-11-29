@@ -3839,4 +3839,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioSinkDefaultTag => 'system default';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop presets';
+
+  @override
+  String get milkdropAddDirectory => 'Add folder';
+
+  @override
+  String get milkdropClose => 'Close';
+
+  @override
+  String get milkdropEmptyLibrary => 'No preset folder found';
 }

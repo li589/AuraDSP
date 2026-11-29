@@ -6951,6 +6951,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'系统默认'**
   String get asioSinkDefaultTag;
+
+  /// No description provided for @milkdropLibraryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'MilkDrop 预设库'**
+  String get milkdropLibraryTitle;
+
+  /// No description provided for @milkdropAddDirectory.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加目录'**
+  String get milkdropAddDirectory;
+
+  /// No description provided for @milkdropClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get milkdropClose;
+
+  /// No description provided for @milkdropEmptyLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到可用的预设目录'**
+  String get milkdropEmptyLibrary;
 }
 
 class _AppLocalizationsDelegate
