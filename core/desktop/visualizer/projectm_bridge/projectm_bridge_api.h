@@ -83,6 +83,9 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
  * render queue. Returns 1 while pending, 0 when this request completed and
  * current_path names its successfully loaded preset, -3 on load failure, -4
  * when superseded, -2 when unavailable, and -1 for invalid arguments/buffer.
+ * A request that completed as latest keeps reporting its terminal status
+ * until a newer request completes, so an automatic restoration posted after
+ * a failure cannot mask that failure from the caller that issued it.
  * current_path is optional; when supplied it is always NUL-terminated on
  * success and contains the last successfully committed preset, including on
  * failure. Rendering is frozen while a request is pending. If a superseded

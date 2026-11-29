@@ -338,8 +338,13 @@ def main() -> int:
     frame_a = grab(1.2)
     check(dll.auradsp_projectm_set_active(h, 0) == 0,
           "原生渲染 active=0 接受")
-    inactive_frame = grab(0.4)
-    check(inactive_frame == frame_a,
+    # 不与 frame_a 直接比等：PM-1 修复后渲染已恢复为活态，grab 结束到
+    # set_active 生效之间前台帧仍会前进一两帧（旧断言只因渲染被 PM-1
+    # 冻结才恒成立）。真口径是「停活后不再产新帧」：停活期两段采样
+    # 必须逐字节一致。
+    inactive_1 = grab(0.4)
+    inactive_2 = grab(0.4)
+    check(bool(inactive_1) and inactive_1 == inactive_2,
           "active=0 时保留上一完成帧且不继续渲染")
     check(dll.auradsp_projectm_set_active(h, 1) == 0,
           "原生渲染 active=1 恢复")

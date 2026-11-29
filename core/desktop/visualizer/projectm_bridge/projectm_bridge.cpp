@@ -889,9 +889,17 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_read_preset_load(
         std::memcpy(current_path, ctx->current_preset_path.c_str(), needed);
     }
     if (request_id > ctx->latest_preset_request) return -1;
+    /* PM-1 follow-up: a request that completed as latest keeps its
+     * recorded terminal status readable even after a newer request (in
+     * particular the automatic restoration) supersedes it — otherwise
+     * callers polling their own request could never observe its -3/-2
+     * failure. Once a NEWER request completes, this id falls through to
+     * the superseded branch below. */
+    if (request_id == ctx->completed_preset_request) {
+        return ctx->latest_preset_status;
+    }
     if (request_id != ctx->latest_preset_request) return -4;
-    if (ctx->completed_preset_request != request_id) return 1;
-    return ctx->latest_preset_status;
+    return 1;
 }
 
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_load_preset(
