@@ -366,12 +366,19 @@ class _ValueSliderState extends State<ValueSlider> {
                         raw.endsWith('s') ||
                         raw.endsWith(':1');
                     final text = alreadyHasUnit ? raw : '$raw $u';
-                    return Text(
-                      text,
-                      textAlign: TextAlign.right,
-                      style: monoOf(p,
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        text,
+                        maxLines: 1,
+                        textAlign: TextAlign.right,
+                        style: monoOf(
+                          p,
                           size: 12,
-                          color: widget.enabled ? p.text : p.textDim),
+                          color: widget.enabled ? p.text : p.textDim,
+                        ),
+                      ),
                     );
                   },
                 ),

@@ -6,6 +6,7 @@ import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/features/widgets.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _compApp(AppModel model) {
@@ -56,6 +57,36 @@ void main() {
     tfSlider.onChanged(3);
     await tester.pump();
     expect(model.compTfresolution, 2);
+    tfSlider.onChanged(1);
+    await tester.pump();
+    final transientReadout = find.descendant(
+      of: find.byKey(const ValueKey('compTfresolutionSlider')),
+      matching: find.text('Transient'),
+    );
+    expect(transientReadout, findsOneWidget);
+    final readoutSlot = find.ancestor(
+      of: transientReadout,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is SizedBox && widget.width == 60,
+      ),
+    );
+    expect(readoutSlot, findsOneWidget);
+    expect(tester.getSize(readoutSlot).width, 60);
+    final paragraph = tester.renderObject<RenderParagraph>(transientReadout);
+    final readoutText = tester.widget<Text>(transientReadout);
+    final lineBoxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: readoutText.data!.length),
+    );
+    expect(
+      lineBoxes.map((box) => box.top).toSet(),
+      hasLength(1),
+      reason: 'Transient must fit the 60px readout without wrapping',
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(
+      tester.getSize(readoutSlot).height,
+      lessThanOrEqualTo(paragraph.preferredLineHeight + 0.01),
+    );
     expect(find.text('Multiband fine-tuning'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compResetFrequenciesButton')),
