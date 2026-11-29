@@ -284,6 +284,12 @@ void main() {
       final stereo = (params['stereo'] as Map).cast<String, dynamic>();
       expect(stereo['on'], isTrue);
       expect((stereo['mix'] as num).toDouble(), greaterThan(0.5));
+      // ENG-3：分类「空间声学」、描述自称「3D 声学室模拟…声场展宽」，
+      // spatial 段不得整体关闭（此前 enable=false 只消了一半矛盾：
+      // stereo 展宽在、3D 空间段却是关的）。
+      final spatial = (params['spatial'] as Map).cast<String, dynamic>();
+      expect(spatial['enable'], isTrue,
+          reason: 'Symphonic Concert Hall 描述为 3D 声学展宽，spatial 必须启用');
     });
 
     test('出厂预设已清理 IEEE 尾数且 Flat Monitor 恢复限幅', () {
