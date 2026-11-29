@@ -55,7 +55,9 @@ abstract final class SessionMemory {
         // → 恢复端按版本丢弃 v6 及更早的锚点，见 restoreMemoryImage。
         // v8（全面复审 S3 / ASIO-1）：asioOutPair 语义统一为起始声道
         // 偏移 → 恢复端对 v7 及更早的存量值做一次性换算。
-        'version': 8,
+        // v9（动态压缩器重构 Task 5）：comp 使用真实 threshold/ratio 与
+        // 七段频率/增益；v8 及更早会话不得回放旧 comp 参数组或旧指纹。
+        'version': 9,
         'savedAt': DateTime.now().toIso8601String(),
         'activePresetName': m.activePresetName,
         'appliedPresetFingerprint': m.appliedPresetFingerprint,
@@ -326,7 +328,15 @@ abstract final class SessionMemory {
         m.savedPluginPdc = session['pluginPdc'] as bool;
       }
 
-      final params = (session['parameters'] as Map<String, dynamic>?) ?? {};
+      final sessionVersion = (session['version'] as num?)?.toInt() ?? 0;
+      final params = Map<String, dynamic>.from(
+        (session['parameters'] as Map<String, dynamic>?) ?? {},
+      );
+      if (sessionVersion < 9) {
+        // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
+        // 移除后 fullRewrite 只按当前 defaults.json 建立 comp 基线。
+        params.remove('comp');
+      }
       if (params.isNotEmpty) {
         // PresetLibrary.apply() 末尾会执行 `m.activePresetName = preset.name`。
         // 会话恢复不是「加载某个预设」，所以这里在 apply 之后把名字还原成
@@ -335,6 +345,7 @@ abstract final class SessionMemory {
         // 效果页的预设高亮（比较 m.activePresetName == item.name）永远不命中。
         final restoredPresetName = m.activePresetName;
         final dummyPreset = AuraPreset(
+          schemaVersion: PresetLibrary.schemaVersionCurrent,
           name: '__restored__',
           createdAt: DateTime.now().toIso8601String(),
           params: params,
@@ -344,15 +355,9 @@ abstract final class SessionMemory {
         m.activePresetName = restoredPresetName;
       }
 
-      // 脏态随会话恢复（决策 #3）：即使未保存为文件的自定义态，重启后
-      // 仍显示「自定义（未保存）」。apply 上面把指纹锚到了回放后的状态，
-      // 这里必须用会话里存的锚点/脏标记覆盖，否则脏态被误清。
-      // 旧版（v4 及更早）会话无这两个键 → 保持默认（无锚点、不脏），平滑升级。
-      // v7（2026-10-28）：指纹的构成变了（routing 退出预设/指纹），v6 及更早
-      // 存的锚点与新版算法必然失配 → 升级后会误报「自定义（未保存）」。故按
-      // 版本号丢弃旧锚点，由上面 apply 写入的新锚点重新起算（一次性的脏态归零）。
-      final sessionVersion = (session['version'] as num?)?.toInt() ?? 0;
-      if (sessionVersion >= 7) {
+      // v9 起恢复会话保存的锚点/脏标记；v8 及更早丢弃旧锚点，并以恢复后的
+      // 当前状态重新锚定，避免旧 comp 语义或旧指纹算法造成误报脏态。
+      if (sessionVersion >= 9) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;
@@ -360,6 +365,9 @@ abstract final class SessionMemory {
         if (session['presetDirty'] is bool) {
           m.presetDirty = session['presetDirty'] as bool;
         }
+      } else {
+        m.appliedPresetFingerprint = PresetLibrary.fingerprintOf(m);
+        m.presetDirty = false;
       }
     } catch (e, st) { swallow(e, st); }
   }

@@ -1,6 +1,6 @@
 {
   "name": "Pop Vocal Clarity",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "流行人声",
   "description": "突出人声泛音与透亮度，注入适度三极管暖声与精致短混响",
@@ -238,10 +238,10 @@
       "enable": false
     },
     "comp": {
-      "threshold": -18.0,
-      "ratio": 4.0,
-      "timeconstant": 0.14,
-      "granularity": 1,
+      "threshold": -20.0,
+      "ratio": 3.0,
+      "timeconstant": 0.12,
+      "granularity": 2,
       "tfresolution": 1,
       "autoGain": false,
       "outputGain": 0.0,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
-      "gain3": -0.35,
+      "gain1": -0.2,
+      "gain2": -0.3,
+      "gain3": -0.4,
       "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain5": -0.25,
+      "gain6": -0.15,
+      "gain7": -0.1
     },
     "arbmag": {
       "string": "",

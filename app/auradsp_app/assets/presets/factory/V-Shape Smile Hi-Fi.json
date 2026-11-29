@@ -1,6 +1,6 @@
 {
   "name": "V-Shape Smile Hi-Fi",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "流行",
   "description": "两端提升中间平缓的经典 Smile 调音，能量充沛，明快抓耳",
@@ -239,10 +239,10 @@
     },
     "comp": {
       "threshold": -18.0,
-      "ratio": 4.0,
-      "timeconstant": 0.14,
-      "granularity": 1,
-      "tfresolution": 1,
+      "ratio": 3.5,
+      "timeconstant": 0.16,
+      "granularity": 3,
+      "tfresolution": 3,
       "autoGain": false,
       "outputGain": 0.0,
       "mode": 0,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
-      "gain3": -0.35,
-      "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain1": -0.3,
+      "gain2": -0.25,
+      "gain3": -0.15,
+      "gain4": -0.1,
+      "gain5": -0.15,
+      "gain6": -0.25,
+      "gain7": -0.3
     },
     "arbmag": {
       "string": "",

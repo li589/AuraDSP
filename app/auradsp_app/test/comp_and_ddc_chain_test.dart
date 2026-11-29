@@ -144,25 +144,39 @@ void main() {
     test('Presets capture and apply comp state', () {
       final m1 = AppModel(testing: true);
       m1.setCompEnabled(true);
+      m1.setCompThreshold(-24.0, forceFlush: true);
+      m1.setCompRatio(6.0);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
+      m1.setCompFreq(2, 1234.0);
+      m1.setCompGain(2, -0.77);
 
       final preset = PresetLibrary.snapshot(m1, name: 'CompTest');
+      expect(preset.schemaVersion, 4);
       expect(preset.params['comp'], isNotNull);
       final compMap = preset.params['comp'] as Map<String, dynamic>;
       expect(compMap['enable'], isTrue);
+      expect(compMap['threshold'], -24.0);
+      expect(compMap['ratio'], 6.0);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
+      expect(compMap['freq3'], 1234.0);
+      expect(compMap['gain3'], -0.77);
+      expect(compMap.containsKey('algorithm'), isFalse);
 
       final m2 = AppModel(testing: true);
       expect(m2.compOn, isFalse);
       PresetLibrary.apply(m2, preset);
       expect(m2.compOn, isTrue);
+      expect(m2.compThreshold, -24.0);
+      expect(m2.compRatio, 6.0);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);
+      expect(m2.compFreqs[2], 1234.0);
+      expect(m2.compGains[2], -0.77);
     });
   });
 }

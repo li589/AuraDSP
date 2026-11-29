@@ -1,6 +1,6 @@
 {
   "name": "Symphonic Concert Hall",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "空间声学",
   "description": "大动态 3D 声学室模拟，深度去相关声场展宽，带来身临其境的音乐厅听感",
@@ -238,11 +238,11 @@
       "enable": false
     },
     "comp": {
-      "threshold": -18.0,
-      "ratio": 4.0,
-      "timeconstant": 0.14,
-      "granularity": 1,
-      "tfresolution": 1,
+      "threshold": -22.0,
+      "ratio": 2.5,
+      "timeconstant": 0.3,
+      "granularity": 2,
+      "tfresolution": 2,
       "autoGain": false,
       "outputGain": 0.0,
       "mode": 0,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
-      "gain3": -0.35,
-      "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain1": -0.15,
+      "gain2": -0.2,
+      "gain3": -0.25,
+      "gain4": -0.25,
+      "gain5": -0.2,
+      "gain6": -0.15,
+      "gain7": -0.1
     },
     "arbmag": {
       "string": "",

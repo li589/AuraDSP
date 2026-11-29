@@ -198,19 +198,33 @@ void main() {
     });
   });
 
-  group('PresetLibrary v2 & Factory Presets Tests', () {
+  group('PresetLibrary v4 & Factory Presets Tests', () {
+    test('current preset schema is v4 and new presets default to it', () {
+      final preset = AuraPreset(
+        name: '__schema_default__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: const <String, dynamic>{},
+      );
+      expect(PresetLibrary.schemaVersionCurrent, 4);
+      expect(preset.schemaVersion, 4);
+    });
+
     test('Factory presets are auto-initialized and available', () {
       final presets = PresetLibrary.listAll();
       final factoryPresets = presets.where((p) => p.isFactory).toList();
 
-      expect(factoryPresets.length, greaterThanOrEqualTo(6));
-      final names = factoryPresets.map((p) => p.name).toList();
-      expect(names, contains('Pop Vocal Clarity'));
-      expect(names, contains('Rock Bass Impact'));
-      expect(names, contains('Symphonic Concert Hall'));
-      expect(names, contains('Vintage Vinyl Tube'));
-      expect(names, contains('V-Shape Smile Hi-Fi'));
-      expect(names, contains('Studio Flat Monitor'));
+      expect(factoryPresets.length, 8);
+      final names = factoryPresets.map((p) => p.name).toSet();
+      expect(names, {
+        'Pop Vocal Clarity',
+        'Rock Bass Impact',
+        'Symphonic Concert Hall',
+        'Vintage Vinyl Tube',
+        'V-Shape Smile Hi-Fi',
+        'Studio Flat Monitor',
+        'Vocal Glue',
+        'Master Bus Control',
+      });
     });
 
     test('Factory presets cannot be deleted', () {
@@ -225,7 +239,7 @@ void main() {
 
     test('User preset save, list, export, import, and delete cycle', () {
       final userPreset = AuraPreset(
-        schemaVersion: 2,
+        schemaVersion: 4,
         name: 'Unit_Test_Preset_Alpha',
         category: 'Test',
         description: 'Automated test preset',
@@ -300,6 +314,127 @@ void main() {
       expect(ConfigManager.baseDir, isNot(Directory.systemTemp.path));
       expect(ConfigManager.baseDir, isNot(sandbox));
     });
+
+    test('SessionMemory v9 round-trips real compressor parameters', () {
+      final prev = ConfigManager.baseDir;
+      final dir = Directory.systemTemp.createTempSync('auradsp_session_v9_');
+      ConfigManager.baseDirOverride = dir.path;
+      try {
+        const frequencies = [
+          110.0,
+          220.0,
+          440.0,
+          880.0,
+          1760.0,
+          3520.0,
+          7700.0,
+        ];
+        const gains = [-0.11, -0.22, -0.33, -0.44, -0.55, -0.66, -0.77];
+        final source = AppModel(testing: true)
+          ..setCompEnabled(true)
+          ..setCompThreshold(-24.0)
+          ..setCompRatio(6.0);
+        for (var i = 0; i < 7; i++) {
+          source.setCompFreq(i, frequencies[i]);
+          source.setCompGain(i, gains[i]);
+        }
+
+        expect(SessionMemory.save(source), isTrue);
+        final session = SessionMemory.load()!;
+        expect(session['version'], 9);
+        final comp = ((session['parameters'] as Map)['comp'] as Map);
+        expect(comp['threshold'], -24.0);
+        expect(comp['ratio'], 6.0);
+        expect(comp.containsKey('algorithm'), isFalse);
+        for (var i = 0; i < 7; i++) {
+          expect(comp['freq${i + 1}'], frequencies[i]);
+          expect(comp['gain${i + 1}'], gains[i]);
+        }
+
+        final restored = AppModel(testing: true);
+        SessionMemory.restoreMemoryImage(restored, session);
+        expect(restored.compOn, isTrue);
+        expect(restored.compThreshold, -24.0);
+        expect(restored.compRatio, 6.0);
+        expect(restored.compFreqs, frequencies);
+        expect(restored.compGains, gains);
+      } finally {
+        ConfigManager.baseDirOverride = prev;
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+
+    test(
+      'v8 sessions restore non-compressor state and reanchor without comp',
+      () {
+        final restored = AppModel(testing: true)
+          ..setCompThreshold(-31.0)
+          ..setCompRatio(9.0);
+        SessionMemory.restoreMemoryImage(restored, {
+          'version': 8,
+          'activePresetName': 'Legacy Session',
+          'appliedPresetFingerprint': 'stale-v8-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'post': {'gain': 1.25},
+            'comp': {
+              'enable': true,
+              'threshold': -30.0,
+              'ratio': 8.0,
+              'timeconstant': 0.4,
+              'granularity': 4,
+              'tfresolution': 3,
+              'autoGain': true,
+              'outputGain': 5.0,
+              'mode': 1,
+              'channels': 1,
+              'freq1': 111.0,
+              'freq2': 222.0,
+              'freq3': 333.0,
+              'freq4': 444.0,
+              'freq5': 555.0,
+              'freq6': 666.0,
+              'freq7': 777.0,
+              'gain1': -1.0,
+              'gain2': -1.0,
+              'gain3': -1.0,
+              'gain4': -1.0,
+              'gain5': -1.0,
+              'gain6': -1.0,
+              'gain7': -1.0,
+            },
+          },
+        });
+
+        expect(restored.postGain, 1.25);
+        expect(restored.activePresetName, 'Legacy Session');
+        expect(restored.compOn, isFalse);
+        expect(restored.compThreshold, -18.0);
+        expect(restored.compRatio, 4.0);
+        expect(restored.compTimeconstant, 0.14);
+        expect(restored.compGranularity, 1);
+        expect(restored.compTfresolution, 1);
+        expect(restored.compFreqs, [
+          95.0,
+          200.0,
+          400.0,
+          800.0,
+          1600.0,
+          3400.0,
+          7500.0,
+        ]);
+        expect(restored.compGains, List<double>.filled(7, -0.35));
+        expect(restored.appliedPresetFingerprint, isNot('stale-v8-anchor'));
+        expect(
+          restored.appliedPresetFingerprint,
+          PresetLibrary.fingerprintOf(restored),
+        );
+        expect(restored.presetDirty, isFalse);
+        expect(restored.evaluatePresetDirty(), isFalse);
+      },
+    );
 
     test('守护：apply() 写 activePresetName（预设高亮依赖），会话回放不得污染成 __restored__', () {
       final m = AppModel(testing: true);
@@ -508,7 +643,7 @@ void main() {
         // 恢复端据此丢弃 v6 及更早的锚点（否则升级后误显「自定义（未保存）」）。
         // v8（全面复审 S3，2026-11-11）：asioOutPair 语义迁移 → 恢复端对
         // v7 及更早会话中的该值做一次性映射，故落盘版本为 8。
-        expect(session['version'], 8);
+        expect(session['version'], 9);
         expect(session['presetDirty'], isTrue);
         expect(session['appliedPresetFingerprint'], anchor);
 
@@ -775,14 +910,14 @@ void main() {
   });
 
   group('Liveprog v2: 会话/预设带回使能与滑块', () {
-    test('snapshot 携带 liveprog{enabled,params,codeHash}（schemaVersion 3）',
+    test('snapshot 携带 liveprog{enabled,params,codeHash}（schemaVersion 4）',
         () {
       final m = AppModel(testing: true);
       m.lpEnabled = true;
       m.lpParams[0] = 0.7;
       m.lpCode = '@init\nx = 1;\n@sample\nspl0 = 1;\n';
       final snap = PresetLibrary.snapshot(m, name: '__lp__');
-      expect(snap.schemaVersion, 3);
+      expect(snap.schemaVersion, 4);
       final lp = snap.params['liveprog'] as Map<String, dynamic>;
       expect(lp['enabled'], isTrue);
       expect((lp['params'] as List)[0], closeTo(0.7, 1e-9));

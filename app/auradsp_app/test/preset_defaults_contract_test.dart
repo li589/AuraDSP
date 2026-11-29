@@ -25,6 +25,83 @@ import 'package:flutter_test/flutter_test.dart';
 const String _defaultsPath = 'assets/presets/defaults.json';
 const String _factoryDir = 'assets/presets/factory';
 
+const List<double> _defaultCompFrequencies = [
+  95.0,
+  200.0,
+  400.0,
+  800.0,
+  1600.0,
+  3400.0,
+  7500.0,
+];
+
+const Map<String, Map<String, dynamic>> _factoryCompContracts = {
+  'Pop Vocal Clarity.json': {
+    'threshold': -20.0,
+    'ratio': 3.0,
+    'timeconstant': 0.12,
+    'granularity': 2,
+    'tfresolution': 1,
+    'gains': [-0.20, -0.30, -0.40, -0.35, -0.25, -0.15, -0.10],
+  },
+  'Rock Bass Impact.json': {
+    'threshold': -16.0,
+    'ratio': 4.0,
+    'timeconstant': 0.22,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.15, -0.25, -0.35, -0.30, -0.20, -0.10, -0.05],
+  },
+  'Symphonic Concert Hall.json': {
+    'threshold': -22.0,
+    'ratio': 2.5,
+    'timeconstant': 0.30,
+    'granularity': 2,
+    'tfresolution': 2,
+    'gains': [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
+  },
+  'Vintage Vinyl Tube.json': {
+    'threshold': -24.0,
+    'ratio': 2.0,
+    'timeconstant': 0.18,
+    'granularity': 2,
+    'tfresolution': 0,
+    'gains': [-0.20, -0.25, -0.30, -0.25, -0.20, -0.15, -0.10],
+  },
+  'V-Shape Smile Hi-Fi.json': {
+    'threshold': -18.0,
+    'ratio': 3.5,
+    'timeconstant': 0.16,
+    'granularity': 3,
+    'tfresolution': 3,
+    'gains': [-0.30, -0.25, -0.15, -0.10, -0.15, -0.25, -0.30],
+  },
+  'Studio Flat Monitor.json': {
+    'threshold': -30.0,
+    'ratio': 1.5,
+    'timeconstant': 0.20,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+  },
+  'Vocal Glue.json': {
+    'threshold': -18.0,
+    'ratio': 3.0,
+    'timeconstant': 0.18,
+    'granularity': 2,
+    'tfresolution': 1,
+    'gains': [-0.25, -0.35, -0.45, -0.40, -0.30, -0.20, -0.15],
+  },
+  'Master Bus Control.json': {
+    'threshold': -12.0,
+    'ratio': 6.0,
+    'timeconstant': 0.25,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
+  },
+};
+
 Map<String, dynamic> _readDefaultsParams() {
   final json =
       jsonDecode(File(_defaultsPath).readAsStringSync()) as Map<String, dynamic>;
@@ -57,6 +134,73 @@ void main() {
   });
 
   group('预设基线契约：defaults.json ↔ ParamRegistry', () {
+    test('defaults asset is schema v4 with real compressor parameters', () {
+      final json = jsonDecode(
+        File(_defaultsPath).readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(json['schemaVersion'], 4);
+      final comp = ((json['params'] as Map)['comp'] as Map);
+      expect(comp['threshold'], isA<num>());
+      expect(comp['ratio'], isA<num>());
+      expect(comp.containsKey('algorithm'), isFalse);
+      for (var i = 1; i <= 7; i++) {
+        expect(comp['freq$i'], isA<num>());
+        expect(comp['gain$i'], isA<num>());
+      }
+    });
+
+    test(
+      'eight factory assets are schema v4 with exact compressor contracts',
+      () {
+        final files = Directory(_factoryDir)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.toLowerCase().endsWith('.json'))
+            .toList();
+        expect(files.length, 8);
+        expect(
+          files.map((f) => f.path.split(RegExp(r'[\\/]')).last).toSet(),
+          _factoryCompContracts.keys.toSet(),
+        );
+        expect(
+          PresetLibrary.factoryAssetFiles.toSet(),
+          _factoryCompContracts.keys.toSet(),
+        );
+
+        final encoder = JsonEncoder.withIndent('  ');
+        for (final f in files) {
+          final name = f.path.split(RegExp(r'[\\/]')).last;
+          final raw = f.readAsStringSync();
+          final obj = jsonDecode(raw) as Map<String, dynamic>;
+          expect(raw, encoder.convert(obj), reason: '$name 必须保持稳定 JSON 格式');
+          expect(obj['schemaVersion'], 4, reason: name);
+          final comp = ((obj['params'] as Map)['comp'] as Map);
+          final expected = _factoryCompContracts[name]!;
+          expect(comp.containsKey('algorithm'), isFalse, reason: name);
+          expect(comp['threshold'], expected['threshold'], reason: name);
+          expect(comp['ratio'], expected['ratio'], reason: name);
+          expect(comp['timeconstant'], expected['timeconstant'], reason: name);
+          expect(comp['granularity'], expected['granularity'], reason: name);
+          expect(comp['tfresolution'], expected['tfresolution'], reason: name);
+          expect(comp['enable'], isFalse, reason: name);
+          expect(comp['autoGain'], isFalse, reason: name);
+          expect(comp['mode'], 0, reason: name);
+          expect(comp['channels'], 255, reason: name);
+          expect(comp['outputGain'], 0.0, reason: name);
+          expect(
+            [for (var i = 1; i <= 7; i++) comp['freq$i']],
+            _defaultCompFrequencies,
+            reason: name,
+          );
+          expect(
+            [for (var i = 1; i <= 7; i++) comp['gain$i']],
+            expected['gains'],
+            reason: name,
+          );
+        }
+      },
+    );
+
     test('键集双向一致（无缺键、无孤儿键），且值等于全新模型的默认值', () {
       final fresh = PresetLibrary.snapshot(
         AppModel(testing: true),
@@ -281,25 +425,41 @@ void main() {
       expect(m.presetDirty, isFalse);
     });
 
-    test('v6 及更早会话的锚点按版本丢弃（指纹算法变更不误报脏）', () {
+    test('v8 及更早会话丢弃旧锚点，v9 起正常采纳', () {
       final m = AppModel(testing: true);
       SessionMemory.restoreMemoryImage(m, {
         'version': 6,
         'appliedPresetFingerprint': 'stale-anchor-from-v6',
         'presetDirty': true,
       });
-      expect(m.appliedPresetFingerprint, isNull,
-          reason: 'v6 锚点按旧算法（含 routing）生成，必然失配 → 必须丢弃');
+      expect(
+        m.appliedPresetFingerprint,
+        PresetLibrary.fingerprintOf(m),
+        reason: 'v6 旧锚点必须丢弃，并由恢复后的当前状态重新锚定',
+      );
       expect(m.presetDirty, isFalse);
 
-      // v7 起正常采纳
-      final m2 = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(m2, {
-        'version': 7,
-        'appliedPresetFingerprint': 'anchor-v7',
+      final v8 = AppModel(testing: true);
+      SessionMemory.restoreMemoryImage(v8, {
+        'version': 8,
+        'appliedPresetFingerprint': 'stale-anchor-from-v8',
         'presetDirty': true,
       });
-      expect(m2.appliedPresetFingerprint, 'anchor-v7');
+      expect(
+        v8.appliedPresetFingerprint,
+        PresetLibrary.fingerprintOf(v8),
+        reason: 'v8 comp 语义早于真实 threshold/ratio，旧锚点必须丢弃并重锚',
+      );
+      expect(v8.presetDirty, isFalse);
+
+      // v9 起正常采纳
+      final m2 = AppModel(testing: true);
+      SessionMemory.restoreMemoryImage(m2, {
+        'version': 9,
+        'appliedPresetFingerprint': 'anchor-v9',
+        'presetDirty': true,
+      });
+      expect(m2.appliedPresetFingerprint, 'anchor-v9');
       expect(m2.presetDirty, isTrue);
     });
   });

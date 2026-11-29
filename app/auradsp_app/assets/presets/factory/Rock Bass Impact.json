@@ -1,6 +1,6 @@
 {
   "name": "Rock Bass Impact",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "重低音",
   "description": "心理声学谐波强化，低频下潜强劲下沉，配合现代五极管动态饱和",
@@ -238,9 +238,9 @@
       "enable": false
     },
     "comp": {
-      "threshold": -18.0,
+      "threshold": -16.0,
       "ratio": 4.0,
-      "timeconstant": 0.14,
+      "timeconstant": 0.22,
       "granularity": 1,
       "tfresolution": 1,
       "autoGain": false,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
+      "gain1": -0.15,
+      "gain2": -0.25,
       "gain3": -0.35,
-      "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain4": -0.3,
+      "gain5": -0.2,
+      "gain6": -0.1,
+      "gain7": -0.05
     },
     "arbmag": {
       "string": "",

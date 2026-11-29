@@ -1,7 +1,7 @@
 /*
- * presets.dart — AuraDSP 预设系统 v2
+ * presets.dart — AuraDSP 预设系统 v4
  *
- * 规范：统一 Schema v2，区分出厂预设 (只读) 与用户预设。
+ * 规范：统一 Schema v4，区分出厂预设 (只读) 与用户预设。
  * 覆盖全部 8 大效果卡片完整参数（包含交互式 EQ 曲线、低音谐波、电子管饱和度等）。
  * 存储路径：ConfigManager.dataDir/presets/（S5b 起用户数据根）
  */
@@ -31,7 +31,7 @@ class AuraPreset {
   final Map<String, dynamic> params;
 
   AuraPreset({
-    this.schemaVersion = 2,
+    this.schemaVersion = PresetLibrary.schemaVersionCurrent,
     required this.name,
     this.category = 'General',
     this.description = '',
@@ -89,6 +89,8 @@ abstract final class PresetLibrary {
     'Vintage Vinyl Tube.json',
     'V-Shape Smile Hi-Fi.json',
     'Studio Flat Monitor.json',
+    'Vocal Glue.json',
+    'Master Bus Control.json',
   ];
 
   static final Map<String, String> _factoryAssetCache = {};
@@ -98,15 +100,11 @@ abstract final class PresetLibrary {
   static List<String> get factoryAssetFiles =>
       List.unmodifiable(_factoryAssetFiles);
 
-  /// 当前预设 schema 版本（`snapshot` 写入、`importFromFile` 校验的唯一真源）。
+  /// 当前预设 schema 版本（`snapshot` 写入、公共读取闸门的唯一真源）。
   ///
-  /// 版本口径（2026-11-08 审计登记）：schemaVersion 只做 [1, 本版本]
-  /// 准入闸门，**没有显式版本迁移器**——v1/v2 老预设的「迁移」由
-  /// [apply] 的 defaults.json 基线深合并 + 按现行 registry 规格迭代
-  /// 完成（缺键补默认、未知键忽略）。推论：registry 删键即静默丢弃
-  /// 老预设的对应设置且无迁移日志；删键前须知悉此口径。基线与规格
-  /// 的键集一致性由 preset_defaults_contract_test 钉住。
-  static const int schemaVersionCurrent = 3;
+  /// 新-only 契约：`importFromFile` 与 `listAll` 的所有扫描只接受 v4，
+  /// 更低和更高版本均拒绝；不提供旧 schema 迁移器。
+  static const int schemaVersionCurrent = 4;
 
   /// 预载出厂预设与默认基线资产（异步）。rootBundle 仅提供异步 API，
   /// 而 ensureInitialized/apply 在同步路径上——故 main 启动时预载一次
@@ -255,7 +253,9 @@ abstract final class PresetLibrary {
     try {
       for (final f in DocumentStore.listJsonFiles(factoryDir)) {
         final read = DocumentStore.readJson(f.path);
-        if (read.ok) list.add(AuraPreset.fromJson(read.data!));
+        if (!read.ok) continue;
+        final preset = AuraPreset.fromJson(read.data!);
+        if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
       }
     } catch (e, st) { swallow(e, st); }
 
@@ -264,7 +264,8 @@ abstract final class PresetLibrary {
       for (final f in DocumentStore.listJsonFiles(userDir)) {
         final read = DocumentStore.readJson(f.path);
         if (read.ok) {
-          list.add(AuraPreset.fromJson(read.data!));
+          final preset = AuraPreset.fromJson(read.data!);
+          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
         } else {
           // 损坏的用户预设（2026-11-08 审计·预设低4）：旧实现静默
           // 跳过，坏文件永久留在目录里、UI 无痕、每次启动重复扫。
@@ -292,7 +293,8 @@ abstract final class PresetLibrary {
             params.isEmpty) {
           continue; // 非预设文件（配置文件/会话/路径记忆等）
         }
-        list.add(AuraPreset.fromJson(json));
+        final preset = AuraPreset.fromJson(json);
+        if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
       }
     } catch (e, st) { swallow(e, st); }
 
@@ -370,22 +372,21 @@ abstract final class PresetLibrary {
 
   /// 从外部文件导入预设。
   ///
-  /// 两道闸门（2026-10-28）：
-  /// - **版本闸门**：高于 [schemaVersionCurrent] 的文件来自更新版本的应用，
-  ///   本版本读不懂它的节 —— 静默「导入了但什么也没发生」比拒绝更糟，直接返回 null；
+  /// 两道闸门：
+  /// - **版本闸门**：只接受当前 schema v4；更低和更高版本的语义都不属于
+  ///   本版本，直接返回 null，不做迁移；
   /// - **同名不覆盖**：导入是外部来源，覆盖用户已有预设属数据丢失，改名加序号。
   static AuraPreset? importFromFile(String srcPath) {
     try {
       final read = DocumentStore.readJson(srcPath);
       if (!read.ok) return null;
       final preset = AuraPreset.fromJson(read.data!);
-      if (preset.schemaVersion < 1 ||
-          preset.schemaVersion > schemaVersionCurrent) {
+      if (preset.schemaVersion != schemaVersionCurrent) {
         return null;
       }
       // 导入后存入用户预设（出厂同名不受影响：出厂只读，改名只针对用户侧）
       final userPreset = AuraPreset(
-        schemaVersion: preset.schemaVersion,
+        schemaVersion: schemaVersionCurrent,
         name: _uniqueUserName(preset.name),
         category: preset.category,
         description: preset.description,

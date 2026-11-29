@@ -1,6 +1,6 @@
 {
   "name": "Studio Flat Monitor",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "专业监听",
   "description": "全频带线性直通，零额外染色与平直响应，供母带与录音回放基准对比",
@@ -238,9 +238,9 @@
       "enable": false
     },
     "comp": {
-      "threshold": -18.0,
-      "ratio": 4.0,
-      "timeconstant": 0.14,
+      "threshold": -30.0,
+      "ratio": 1.5,
+      "timeconstant": 0.2,
       "granularity": 1,
       "tfresolution": 1,
       "autoGain": false,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
-      "gain3": -0.35,
-      "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain1": -0.05,
+      "gain2": -0.05,
+      "gain3": -0.05,
+      "gain4": -0.05,
+      "gain5": -0.05,
+      "gain6": -0.05,
+      "gain7": -0.05
     },
     "arbmag": {
       "string": "",

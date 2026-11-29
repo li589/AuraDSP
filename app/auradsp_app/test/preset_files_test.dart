@@ -132,6 +132,31 @@ void main() {
       File(ok).deleteSync();
     });
 
+    test('schema 3 is parseable but rejected by the public import gate', () {
+      final path = writeTemp({
+        'schemaVersion': 3,
+        'name': 'From Schema Three',
+        'parameters': {
+          'gate': {'threshold': 0.4},
+        },
+      });
+      addTearDown(() {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      });
+
+      final parsed = AuraPreset.fromJson(
+        jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>,
+      );
+      expect(
+        parsed.schemaVersion,
+        3,
+        reason: 'fromJson remains a permissive data parser for gate tests',
+      );
+      expect(PresetLibrary.importFromFile(path), isNull);
+      expect(_userPresets().any((e) => e.name == 'From Schema Three'), isFalse);
+    });
+
     test('同名导入改名而非覆盖', () {
       expect(PresetLibrary.saveUserPreset(_p('Dup', gate: 0.1)), isTrue);
       final path = writeTemp({
@@ -151,6 +176,56 @@ void main() {
       final original = all.firstWhere((e) => e.name == 'Dup');
       expect((original.params['gate'] as Map)['threshold'],
           closeTo(0.1, 1e-9), reason: '用户原有的 Dup 不得被导入件覆盖');
+    });
+  });
+
+  group('listAll schema gate', () {
+    test('every scan excludes non-v4 user, root, and factory presets', () {
+      PresetLibrary.ensureInitialized();
+      final probes = <String, String>{
+        '${PresetLibrary.userDir}${Platform.pathSeparator}legacy_user.json':
+            'Legacy User',
+        '${PresetLibrary.baseDir}${Platform.pathSeparator}legacy_root.json':
+            'Legacy Root',
+        '${PresetLibrary.factoryDir}${Platform.pathSeparator}legacy_factory.json':
+            'Legacy Factory',
+      };
+      final written = <File>[];
+      for (final entry in probes.entries) {
+        final f = File(entry.key)
+          ..writeAsStringSync(
+            jsonEncode({
+              'schemaVersion': 3,
+              'name': entry.value,
+              'parameters': {
+                'gate': {'threshold': 0.4},
+              },
+            }),
+          );
+        written.add(f);
+      }
+      final future =
+          File(
+            '${PresetLibrary.userDir}${Platform.pathSeparator}future_user.json',
+          )..writeAsStringSync(
+            jsonEncode({
+              'schemaVersion': 5,
+              'name': 'Future User',
+              'parameters': {
+                'gate': {'threshold': 0.4},
+              },
+            }),
+          );
+      written.add(future);
+      addTearDown(() {
+        for (final f in written) {
+          if (f.existsSync()) f.deleteSync();
+        }
+      });
+
+      final names = PresetLibrary.listAll().map((e) => e.name).toSet();
+      expect(names.intersection(probes.values.toSet()), isEmpty);
+      expect(names.contains('Future User'), isFalse);
     });
   });
 
