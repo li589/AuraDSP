@@ -3,10 +3,12 @@
 # 三方一致性：① 生成器 --check（引擎表 → C/Dart 序号表不漂移）；
 # ② 手写 ApoShared.h 的布局常量与生成器常量交叉断言；
 # ③ 生成产物自身的哨兵（计数、首末 id、字符串槽表）。
+import importlib.util
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 # Windows 控制台多为 cp1252：中文标签 print 会 UnicodeEncodeError
 # 让门自杀（2026-11-10 J5 实测）；放宽为 replace 只损字形不损裁定。
@@ -30,6 +32,44 @@ def read(p):
         return f.read()
 
 
+def check_compressor_law_ids_declared():
+    """Remove each appended id in a temp source and require the real parser to reject it."""
+    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
+    generator = importlib.util.module_from_spec(spec)
+    old_dont_write_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(generator)
+    finally:
+        sys.dont_write_bytecode = old_dont_write_bytecode
+
+    source = read('engine/engine_param_table.h')
+    original_path = generator.PARAM_TABLE
+    try:
+        with tempfile.TemporaryDirectory(prefix='apo_compressor_ids_') as td:
+            for pid in generator.COMPRESSOR_LAW_IDS:
+                pattern = (rf'(?m)^[ \t]*PARAM_FLOAT\(\s*"{re.escape(pid)}"'
+                           rf'[^\r\n]*(?:\r?\n|$)')
+                mutated, count = re.subn(pattern, '', source, count=1)
+                check(count == 1, f'幽灵槽回归夹具移除 {pid} 声明')
+                if count != 1:
+                    continue
+                path = os.path.join(td, pid + '.h')
+                with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write(mutated)
+                generator.PARAM_TABLE = path
+                try:
+                    generator.parse_numeric_params()
+                except AssertionError as exc:
+                    check(pid in str(exc),
+                          f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                else:
+                    check(False, f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+    finally:
+        generator.PARAM_TABLE = original_path
+
+
 def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
@@ -38,6 +78,8 @@ def main():
     check(r.returncode == 0, 'gen_apo_param_layout --check 无漂移')
     for line in r.stdout.splitlines():
         print('    ' + line)
+
+    check_compressor_law_ids_declared()
 
     c_h = read('core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h')
     dart = read('app/auradsp_app/lib/engine/apo_param_index.dart')

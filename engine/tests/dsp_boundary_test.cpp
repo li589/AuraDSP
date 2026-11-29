@@ -621,6 +621,94 @@ void test_compressor() {
     Check(initialized->oldBuf[0] == -100.0f,
           "compressor detector must start at -100 dB");
 }
+
+void test_compressor_commit_retry() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    JamesDSPGlobalMemoryAllocation();
+    if (JamesDSPInit(&h->jdsp, 64, 48000.0f) != 1) {
+        Check(false, "init legacy core for compressor commit retry");
+        JamesDSPGlobalMemoryDeallocation();
+        return;
+    }
+
+    const double freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+    const double gains[7] = {-0.35f, -0.3f, -0.25f, -0.2f, -0.15f, -0.1f, -0.05f};
+    for (int i = 0; i < 7; ++i) {
+        h->p.comp_freq[i].store((float)freqs[i], std::memory_order_relaxed);
+        h->p.comp_gain[i].store((float)gains[i], std::memory_order_relaxed);
+    }
+    h->p.comp_enable.store(1, std::memory_order_relaxed);
+    h->p.comp_threshold.store(-12.0f, std::memory_order_relaxed);
+    h->p.comp_ratio.store(8.0f, std::memory_order_relaxed);
+    h->p.comp_timeconstant.store(0.14f, std::memory_order_relaxed);
+    h->p.comp_granularity.store(1, std::memory_order_relaxed);
+    h->p.comp_tfresolution.store(3, std::memory_order_relaxed);
+
+    FFTCompander* before[AURA_COMP_CHANNELS];
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
+        before[ch] = h->jdsp.compActive[ch];
+
+    // Deterministic -4 after seven channels publish: no timing race and no production hook.
+    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = nullptr;
+    apply_comp(h.get());
+    bool published = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS - 1; ++ch) {
+        published = published && h->jdsp.compActive[ch] != before[ch] &&
+                    h->jdsp.compActive[ch]->thresholdDb == -12.0f &&
+                    h->jdsp.compActive[ch]->ratio == 8.0f;
+    }
+    Check(published, "failed commit must retain channels already published");
+    Check(h->jdsp.compActive[AURA_COMP_CHANNELS - 1] == nullptr,
+          "failure point must remain unpublished");
+    Check(h->jdsp.compEnabled == 0,
+          "failed commit must not newly enable the compressor");
+    Check(h->jdsp.compForceRefresh == 1,
+          "failed commit must request a retry");
+    CompressorEnable(&h->jdsp, 1);
+    Check(h->jdsp.compEnabled == 0,
+          "legacy enable must also stay disabled after a failed refresh");
+    Check(h->jdsp.compForceRefresh == 1,
+          "legacy enable must preserve the retry request after failure");
+
+    float input[64];
+    float output[64];
+    for (int i = 0; i < 64; ++i)
+        input[i] = 0.1f * std::sin(2.0f * 3.14159265358979f * 1000.0f * i / 48000.0f);
+    bool bypassFinite = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        CompressorProcessChannel(&h->jdsp, ch, input, output, 64,
+                                 h->jdsp.compEnabled);
+        for (int i = 0; i < 64; ++i)
+            bypassFinite = bypassFinite && std::isfinite(output[i]) && output[i] == input[i];
+    }
+    Check(bypassFinite, "disabled compressor must bypass with finite output after failure");
+
+    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
+    h->p.comp_threshold.store(-6.0f, std::memory_order_relaxed);
+    h->p.comp_ratio.store(2.0f, std::memory_order_relaxed);
+    apply_comp(h.get());
+    Check(h->jdsp.compEnabled == 1 && h->jdsp.compForceRefresh == 0,
+          "retry must enable the compressor only after all channels publish");
+    bool converged = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        converged = converged && h->jdsp.compActive[ch] != nullptr &&
+                    h->jdsp.compActive[ch]->thresholdDb == -6.0f &&
+                    h->jdsp.compActive[ch]->ratio == 2.0f;
+    }
+    Check(converged, "retry must converge already-published and pending channels");
+
+    bool processedFinite = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        CompressorProcessChannel(&h->jdsp, ch, input, output, 64, 1);
+        for (float sample : output)
+            processedFinite = processedFinite && std::isfinite(sample);
+    }
+    Check(processedFinite, "retried compressor must produce finite output on every channel");
+
+    JamesDSPFree(&h->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+}
 }
 
 int main(int argc, char** argv) {
@@ -636,6 +724,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
+    else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");

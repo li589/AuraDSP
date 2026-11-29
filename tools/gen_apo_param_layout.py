@@ -168,11 +168,19 @@ def parse_numeric_params():
     i = src.find('kEngineParamTable[]')
     assert i > 0, 'kEngineParamTable not found'
     body = src[i:]
-    out = [(m.group(2), TYPE_CODE[m.group(1)])
-           for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)
-           if m.group(2) not in COMPRESSOR_LAW_IDS]
+    numeric = [(m.group(2), TYPE_CODE[m.group(1)])
+               for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)]
+    numeric_ids = [x[0] for x in numeric]
+    assert len(numeric_ids) == len(set(numeric_ids)), 'duplicate numeric param id'
+    declared = dict(numeric)
+    missing = set(COMPRESSOR_LAW_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_LAW_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_LAW_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_LAW_IDS 必须为 PARAM_FLOAT: {pid}'
+    out = [(pid, typ) for pid, typ in numeric if pid not in COMPRESSOR_LAW_IDS]
     ids = [x[0] for x in out]
-    assert len(ids) == len(set(ids)), 'duplicate numeric param id'
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
         out.append((dyn, 0))

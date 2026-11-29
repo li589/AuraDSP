@@ -868,8 +868,9 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 参数：新 compander 参数（fgt_facT/granularity/tfresolution，变化或
  * forceRefresh 时触发 FFTCompanderInit 全量重算）；freq/gains/cpy 非空且
  * cpy=1 时复制新增益曲线；applyCurve=1 时重算 pchip/DREmult 曲线。
- * 返回 1=已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内无可用影子槽或
- * 活动快照始终被 RT 占用，旧快照继续生效，不静音不退化）。 */
+ * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
+ * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
+ * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
 extern int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
                             int tfresolution, float thresholdDb, float ratio,
                             char forceRefresh, const double *freq, const double *gains,

@@ -1818,7 +1818,8 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
  *     b) compProcCount >= retiredAt——换下后至少跑满 1 个音频块。
  *   - 两条件皆不满足（RT 卡在长块内）时控制侧有界等待（500ms 墙钟，
  *     Sleep(1) 实际粒度 5-15ms 故按时间收敛），仍无槽返回 -4（引擎忙，
- *     旧快照继续生效），绝不退化到活动槽原地重建——那会与 RT 竞争（UAF）；
+ *     已发布声道继续使用新快照，未发布声道保持旧快照；调用方保留刷新
+ *     请求并重试），绝不退化到活动槽原地重建——那会与 RT 竞争（UAF）；
  *   - stage_comp 的 lock 标志随之置 0：RT 不再为 comp 取锁。
  */
 #include <time.h>
@@ -1983,7 +1984,8 @@ static void CompressorCarryState(FFTCompander *dst, const FFTCompander *src)
  * 省掉 1.19MB 全量拷贝）；initWillRun=0 时先全量带入表与 scratch——
  * 表为 RT 只读（控制写）故源稳定，scratch 撕裂无害（每帧写前必读，与
  * 当前实现 Init 后残留上帧数据同类不变量），状态字段再由携带集修正。
- * 返回 1=装载完成；-4=墙钟超限（旧快照不受影响）。 */
+ * 返回 1=本声道装载完成；-4=墙钟超限或活动快照缺失（本声道不发布；
+ * 先前声道可能已发布，调用方不得假定全事务回滚）。 */
 static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *active, double deadline, char initWillRun)
 {
 	if (!active) return -4;
@@ -2121,7 +2123,9 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
 				cm->headRoomdB = cm->DREmult[i] * 12.0f;
 	}
 }
-/* [PATCHED-AuraDSP P-034] 逐声道重建提交：遍历 8 个声道活动槽 */
+/* [PATCHED-AuraDSP P-034] 逐声道重建提交：遍历 8 个声道活动槽。
+ * 每个声道重建后立即发布，不是八声道全事务；后续声道返回 -4 时
+ * 不回滚先前已发布声道，调用方须保留刷新请求并在重试中继续收敛。 */
 int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
                      int tfresolution, float thresholdDb, float ratio,
                      char forceRefresh, const double *freq, const double *gains,
@@ -2133,11 +2137,13 @@ int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
 
 	for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
 	{
+		FFTCompander *active = jdsp->compActive[ch];
+		if (!active)
+			return -4;
 		int slot = CompressorPickSlotWait(jdsp, deadline);
 		if (slot < 0)
 			return -4;
 		CompSlot *dst = &jdsp->compSlots[slot];
-		FFTCompander *active = jdsp->compActive[ch];
 		/* 变更判定以活动快照当前参数为基线（这三个字段控制侧写、RT 不碰，
 		 * 读取稳定）；判定结果同时决定影子装载范围（Init 会重算全部表/簿记，
 		 * 无需 1.19MB 全量拷贝）。 */
@@ -2168,8 +2174,9 @@ int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
 		cm->thresholdDb = thresholdDb;
 		cm->ratio = ratio;
 		cm->isMono = (ch > 0) ? 1 : 0;
-		/* 原子换指针（x86-64 对齐指针存即原子；RT 块首只读一次，数据依赖保证
-		 * 后续字段读取不会重排到指针读取之前） */
+		/* 逐声道原子换指针（x86-64 对齐指针存即原子；RT 块首只读一次，
+		 * 数据依赖保证后续字段读取不会重排到指针读取之前）。后续声道失败
+		 * 不回滚本声道发布，重试从当前活动快照继续。 */
 		FFTCompander *prev = jdsp->compActive[ch];
 		jdsp->compActive[ch] = cm;
 		dst->retiredAt = 0;
@@ -2222,17 +2229,22 @@ void CompressorDestructor(JamesDSPLib *jdsp)
 
 void CompressorEnable(JamesDSPLib *jdsp, char enable)
 {
+	const char wasEnabled = jdsp->compEnabled;
 	if (jdsp->compForceRefresh)
 	{
 		/* B1-c：刷新走影子提交（替代持锁原地全量重置）。以活动快照当前参数
 		 * 为基线，forceRefresh=1 恒触发 Init。失败（-4，RT 卡在 comp 内
-		 * >500ms 的极端场景）不清标志——保留旧快照继续运行，下次 Enable /
-		 * apply_comp 补上，绝不静默丢掉刷新语义。 */
+		 * >500ms 的极端场景）不清标志——已发布声道继续使用新快照，
+		 * 未发布声道保持旧快照，下次 Enable / apply_comp 补上，绝不静默
+		 * 丢掉刷新语义。此前停用时，失败的刷新不得因本次 Enable 请求
+		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
 		FFTCompander *a = jdsp->compActive[0];
 		if (a && CompressorCommit(jdsp, a->fgt_facT, a->granularity,
 		                          a->tfresolution, a->thresholdDb, a->ratio,
 		                          1, 0, 0, 0, 1) == 1)
 			jdsp->compForceRefresh = 0;
+		else if (enable && !wasEnabled)
+			return;
 	}
 	if (enable)
 		jdsp->compEnabled = 1;

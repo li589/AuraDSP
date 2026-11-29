@@ -666,9 +666,10 @@ void apply_comp(auradsp_handle h) {
          * Z13 用互斥关闭了竞争，但持锁时长即重建时长——参数频调时 RT
          * 反复卡死。影子方案下 RT 块首只读一次 compActive 快照，控制
          * 线程在非活动槽重建后原子换指针，两侧零交集。
-         * -4（引擎忙：RT 卡在 comp 内 >500ms 的极端场景）时旧快照继续
-         * 生效，p-struct 已存新值，下一次任意 comp.* 变更会补上——
-         * 不静音、不退化到活动槽原地重建（UAF）。 */
+         * -4（引擎忙：RT 卡在 comp 内 >500ms 的极端场景）时提交可能已
+         * 逐声道发布部分新快照；p-struct 已存新值，compForceRefresh 保持 1，
+         * 下一次任意 comp.* 变更会重试收敛——不静音、不退化到活动槽原地
+         * 重建（UAF），失败时也不新启用压限器。 */
         double freqs[7];
         double gains[7];
         for (int i = 0; i < 7; ++i) {
@@ -693,8 +694,8 @@ void apply_comp(auradsp_handle h) {
             h->jdsp.compForceRefresh = 0;
             h->jdsp.compEnabled = 1;
         } else {
-            /* P-069：影子提交失败时旧快照继续生效；保留刷新请求，绝不在
-             * 半初始化状态下启用压限器。 */
+            /* P-069：提交逐声道立即发布，失败时先前声道可能已换入新快照，
+             * 后续声道仍为旧快照；保留刷新请求，绝不在失败时新启用压限器。 */
             h->jdsp.compForceRefresh = 1;
         }
     } else {
