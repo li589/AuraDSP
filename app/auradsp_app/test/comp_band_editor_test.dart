@@ -44,6 +44,19 @@ Future<void> _dragFrom(WidgetTester tester, Offset start, Offset offset) async {
   await tester.pump(const Duration(milliseconds: 350));
 }
 
+Future<void> _dragToFrequency(
+  WidgetTester tester,
+  AppModel model,
+  int band,
+  double frequency,
+) async {
+  const size = Size(800, 240);
+  final plotRect = compPlotRect(size);
+  final start = _nodePosition(model, band, size: size);
+  final targetX = plotRect.left + compFreqToX(frequency, plotRect.width);
+  await _dragFrom(tester, start, Offset(targetX - start.dx, 0));
+}
+
 void main() {
   group('compressor editor geometry', () {
     test('frequency axis is logarithmic from 20 Hz to 20 kHz and clamps', () {
@@ -134,6 +147,67 @@ void main() {
       },
     );
   }
+
+  testWidgets('drag after a single tap does not trigger a pending reset', (
+    tester,
+  ) async {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    const band = 2;
+    model.setCompFreq(band, 600);
+    model.setCompGain(band, 0.4);
+    final frequenciesBefore = List<double>.of(model.compFreqs);
+    final gainsBefore = List<double>.of(model.compGains);
+
+    await tester.pumpWidget(_editorApp(model, freeFrequency: true));
+    final node = _nodePosition(model, band);
+    await tester.tapAt(node);
+    await tester.pump(const Duration(milliseconds: 50));
+    await _dragFrom(tester, node, const Offset(0, -30));
+
+    expect(model.compFreqs, equals(frequenciesBefore));
+    expect(model.compGains[band], greaterThan(gainsBefore[band]));
+    expect(
+      model.compGains.sublist(0, band),
+      equals(gainsBefore.sublist(0, band)),
+    );
+    expect(
+      model.compGains.sublist(band + 1),
+      equals(gainsBefore.sublist(band + 1)),
+    );
+  });
+
+  testWidgets('reset clamps to a moved lower neighbor without reordering', (
+    tester,
+  ) async {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    const band = 2;
+    model.setCompGain(band, 0.4);
+
+    await tester.pumpWidget(_editorApp(model, freeFrequency: true));
+    await _dragToFrequency(tester, model, band, 600);
+    expect(model.compFreqs[band], closeTo(600, 1e-9));
+    await _dragToFrequency(tester, model, band - 1, 500);
+    expect(model.compFreqs[band - 1], closeTo(500, 1e-9));
+    expect(model.compFreqs[band - 1], greaterThan(400));
+
+    final frequenciesBefore = List<double>.of(model.compFreqs);
+    final gainsBefore = List<double>.of(model.compGains);
+    final node = _nodePosition(model, band);
+    await tester.tapAt(node);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(node);
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(model.compFreqs[band], closeTo(501, 1e-9));
+    expect(model.compGains[band], -0.35);
+    for (var i = 0; i < model.compFreqs.length; i++) {
+      if (i == band) continue;
+      expect(model.compFreqs[i], frequenciesBefore[i]);
+      expect(model.compGains[i], gainsBefore[i]);
+    }
+  });
 
   for (final size in [const Size(800, 240), const Size(320, 240)]) {
     testWidgets('axis labels stay inside and never overlap at $size', (

@@ -135,6 +135,7 @@ class _CompBandEditorState extends State<CompBandEditor> {
   int? _hoveredIndex;
   int? _selectedIndex;
   int? _draggedIndex;
+  int? _doubleTapIndex;
   Offset? _lastDragPosition;
 
   int? get _activeIndex {
@@ -167,6 +168,7 @@ class _CompBandEditorState extends State<CompBandEditor> {
     );
     setState(() {
       _draggedIndex = index;
+      _doubleTapIndex = null;
       if (index != null) _selectedIndex = index;
       _lastDragPosition = details.localPosition - plotRect.topLeft;
     });
@@ -197,10 +199,25 @@ class _CompBandEditorState extends State<CompBandEditor> {
       widget.frequencies,
       widget.gains,
     );
+    setState(() {
+      _doubleTapIndex = index;
+      if (index != null) _selectedIndex = index;
+    });
+  }
+
+  void _onDoubleTap() {
+    final index = _doubleTapIndex;
+    _doubleTapIndex = null;
     if (index == null) return;
-    setState(() => _selectedIndex = index);
-    widget.onFrequencyChanged(index, kCompDefaultFrequencies[index]);
+    widget.onFrequencyChanged(
+      index,
+      _clampFrequency(index, kCompDefaultFrequencies[index]),
+    );
     widget.onGainChanged(index, kCompDefaultGains[index]);
+  }
+
+  void _onDoubleTapCancel() {
+    _doubleTapIndex = null;
   }
 
   void _finishDrag() {
@@ -254,6 +271,8 @@ class _CompBandEditorState extends State<CompBandEditor> {
               });
             },
             onDoubleTapDown: (details) => _onDoubleTapDown(details, plotRect),
+            onDoubleTap: _onDoubleTap,
+            onDoubleTapCancel: _onDoubleTapCancel,
             onPanStart: (details) => _onPanStart(details, plotRect),
             onPanUpdate: (details) => _onPanUpdate(details, plotRect),
             onPanEnd: (_) => _finishDrag(),
@@ -527,6 +546,8 @@ class _CompBandPainter extends CustomPainter {
       );
     }
 
+    canvas.restore();
+
     for (var i = 0; i < points.length; i++) {
       final active = i == activeIndex;
       if (active) {
@@ -562,7 +583,6 @@ class _CompBandPainter extends CustomPainter {
       );
     }
 
-    canvas.restore();
     canvas.drawRRect(
       RRect.fromRectAndRadius(bounds, radius),
       Paint()
