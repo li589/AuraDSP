@@ -13,6 +13,10 @@ id，C 侧（AuraApo worker）与 Dart 侧（isolate publisher）必须共用
   app/auradsp_app/lib/engine/apo_param_index.dart
     kApoNumParamIndex（id→序号）/ kApoNumParamTypes / 块布局常量
 
+应用顺序元数据（不改变块布局）：bass.mode 的引擎 hook 会写入谐波配方，
+因此 worker 必须先应用它，再按序号应用显式 harmonics/harmonicblend，
+保证会话/预设保存的显式值最终获胜。优先清单只允许登记 bass.mode。
+
 收录规则（与设计 D4 对齐）：
   - 静态数值项：表内 PARAM_FLOAT / PARAM_INT / PARAM_BOOL 宏条目
     （custom_set 为空、值走 Params 原子字段的标准路径），按表序；
@@ -148,6 +152,10 @@ FILE_EFFECT_ENABLE_IDS = ('convolver.enable', 'ddc.enable')
 # Task 1 v7：真实压缩阈值/比率只许追加在既有 342 槽之后。
 COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
 
+# 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
+# 这是顺序契约，不是新槽；现有索引与块版本保持不变。
+APPLY_PRIORITY_IDS = ('bass.mode',)
+
 # 明确豁免（不入块）及理由——分类完备性断言要求表中每个 id 必须
 # 恰好落入「入块 / 豁免 / 只读 / 字符串槽」之一，新增参数不分类即
 # 生成失败，杜绝下一批静默缺席。
@@ -219,6 +227,18 @@ def parse_numeric_params():
     return out
 
 
+def apply_priority_indices(params):
+    """Resolve priority ids against the stable numeric layout, failing closed."""
+    assert len(APPLY_PRIORITY_IDS) == len(set(APPLY_PRIORITY_IDS)), \
+        'APPLY_PRIORITY_IDS 必须唯一'
+    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
+    assert len(index_by_id) == len(params), 'duplicate numeric param id'
+    missing = set(APPLY_PRIORITY_IDS) - index_by_id.keys()
+    assert not missing, \
+        f'APPLY_PRIORITY_IDS 未在 APO 数值槽声明: {sorted(missing)}'
+    return [index_by_id[pid] for pid in APPLY_PRIORITY_IDS]
+
+
 def layout(params):
     values_off = HEADER_BYTES + MASK_BYTES
     strings_off = values_off + 4 * len(params)
@@ -232,10 +252,12 @@ def layout(params):
     return values_off, strings_off, slot_offs, total
 
 
-def gen_c(params, values_off, strings_off, slot_offs, total, digest):
+def gen_c(params, values_off, strings_off, slot_offs, total, digest,
+          priority_indices):
     total3 = total + 8 * 24  # v3 覆写表尾段
     ids = ',\n    '.join(f'"{pid}"' for pid, _ in params)
     types = ', '.join(str(t) for _, t in params)
+    priority = ', '.join(str(i) for i in priority_indices)
     str_ids = ',\n    '.join(f'"{sid}"' for sid, _ in STRING_SLOTS)
     str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
     str_offs = ', '.join(str(o) for o in slot_offs)
@@ -253,6 +275,11 @@ static const char* const kApoNumParamIds[APO_NUM_PARAM_COUNT] = {{
 static const unsigned char kApoNumParamTypes[APO_NUM_PARAM_COUNT] = {{
     {types}
 }};
+
+// 应用优先槽（不改动上面的数值槽序）：先应用 bass.mode 的引擎配方 hook，
+// 再按数值顺序应用显式 harmonics/harmonicblend，确保保存的显式值获胜。
+#define APO_PRIORITY_PARAM_COUNT {len(priority_indices)}
+static const unsigned int kApoPriorityParamIndices[APO_PRIORITY_PARAM_COUNT] = {{ {priority} }};
 
 // 字符串定长槽（顺序即块内排列）。
 #define APO_STR_SLOT_COUNT {len(STRING_SLOTS)}
@@ -283,10 +310,12 @@ static const unsigned int kApoStrSlotOffsets[APO_STR_SLOT_COUNT] = {{ {str_offs}
 """
 
 
-def gen_dart(params, values_off, strings_off, slot_offs, total, digest):
+def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
+             priority_indices):
     total3 = total + 8 * 24  # v3 覆写表尾段
     entries = ',\n  '.join(f"'{pid}': {i}" for i, (pid, _) in enumerate(params))
     types = ', '.join(str(t) for _, t in params)
+    priority = ', '.join(str(i) for i in priority_indices)
     str_entries = ',\n  '.join(
         f"'{sid}': {i}" for i, (sid, _) in enumerate(STRING_SLOTS))
     str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
@@ -304,6 +333,10 @@ const Map<String, int> kApoNumParamIndex = {{
 
 /// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序）。
 const List<int> kApoNumParamTypes = [{types}];
+
+/// 应用优先槽（不改动数值槽序）：bass.mode 先写引擎配方，显式谐波值后覆盖。
+const int kApoPriorityParamCount = {len(priority_indices)};
+const List<int> kApoPriorityParamIndices = [{priority}];
 
 /// 字符串定长槽：id→槽序号（顺序即块内排列）。
 const Map<String, int> kApoStrSlotIndex = {{
@@ -334,11 +367,14 @@ const int kApoEpOverrideEntryBytes = 24;
 def main():
     check = '--check' in sys.argv
     params = parse_numeric_params()
+    priority_indices = apply_priority_indices(params)
     values_off, strings_off, slot_offs, total = layout(params)
     digest = sha16(PARAM_TABLE)
     outs = [
-        (OUT_C, gen_c(params, values_off, strings_off, slot_offs, total, digest)),
-        (OUT_DART, gen_dart(params, values_off, strings_off, slot_offs, total, digest)),
+        (OUT_C, gen_c(params, values_off, strings_off, slot_offs, total, digest,
+                      priority_indices)),
+        (OUT_DART, gen_dart(params, values_off, strings_off, slot_offs, total,
+                            digest, priority_indices)),
     ]
     rc = 0
     for path, content in outs:

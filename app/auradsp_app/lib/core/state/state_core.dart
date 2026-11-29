@@ -721,7 +721,8 @@ extension StateCore on AppModel {
           fvWidth = v;
           break;
         }
-        // [PATCHED-AuraDSP P-032] bass.mode 的镜像登记（纯 UI 模式状态）。
+        // [PATCHED-AuraDSP P-032] bass.mode 镜像：引擎 hook 会应用模式配方；
+        // 会话/预设回放先发 mode，再发显式谐波值，保存值最终获胜。
         if (id == 'bass.mode') {
           bassMode = v.round();
           break;

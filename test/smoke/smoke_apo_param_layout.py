@@ -70,6 +70,27 @@ def check_compressor_law_ids_declared():
         generator.PARAM_TABLE = original_path
 
 
+def check_apply_priority_plan(c_h, dart):
+    """The worker must replay the bass mode recipe before explicit harmonics."""
+    c_ids_match = re.search(
+        r'kApoNumParamIds\[APO_NUM_PARAM_COUNT\]\s*=\s*\{([^}]*)\}', c_h)
+    c_ids = re.findall(r'"([^"]+)"', c_ids_match.group(1)) if c_ids_match else []
+    c_priority_match = re.search(
+        r'kApoPriorityParamIndices\[APO_PRIORITY_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_priority_match = re.search(
+        r'kApoPriorityParamIndices\s*=\s*\[([^\]]*)\]', dart)
+    c_priority = ([int(x) for x in re.findall(r'\d+', c_priority_match.group(1))]
+                  if c_priority_match else [])
+    dart_priority = ([int(x) for x in re.findall(r'\d+', dart_priority_match.group(1))]
+                     if dart_priority_match else [])
+    priority_ids = [c_ids[i] for i in c_priority if 0 <= i < len(c_ids)]
+    check(priority_ids == ['bass.mode'],
+          'APO 应用优先计划仅含 bass.mode（不含 harmonics/harmonicblend）')
+    check(c_priority == [42] and dart_priority == [42],
+          'C/Dart 优先计划将既有 bass.mode 槽 @42 前置')
+
+
 def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
@@ -128,6 +149,7 @@ def main():
     check("'convolver.ir.path': 4" in dart and "'ddc.load': 5" in dart
           and '"convolver.ir.path"' in c_h and '"ddc.load"' in c_h,
           'v5 文件中转槽入块（convolver.ir.path@4 / ddc.load@5）')
+    check_apply_priority_plan(c_h, dart)
 
     # ② ApoShared.h 与生成布局的常量交叉断言
     m = re.search(r'struct ApoParamBlockHeader \{([^}]*)\}', shared)

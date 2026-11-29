@@ -179,6 +179,62 @@ bool PublishStringParam(const char* id, const wchar_t* path) {
     return true;
 }
 
+uint32_t FindNumericParamIndex(const char* id) {
+    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; ++i) {
+        if (strcmp(kApoNumParamIds[i], id) == 0) return i;
+    }
+    return UINT32_MAX;
+}
+
+void CheckGeneratedApoApplyPlan() {
+    const uint32_t modeIdx = FindNumericParamIndex("bass.mode");
+    const uint32_t harmonicsIdx = FindNumericParamIndex("bass.harmonics");
+    const uint32_t blendIdx = FindNumericParamIndex("bass.harmonicblend");
+    const bool priorityOnlyMode =
+        APO_PRIORITY_PARAM_COUNT == 1 && modeIdx < APO_NUM_PARAM_COUNT &&
+        kApoPriorityParamIndices[0] == modeIdx;
+
+    std::vector<uint32_t> plan;
+    plan.reserve(APO_NUM_PARAM_COUNT);
+    for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
+        plan.push_back(kApoPriorityParamIndices[p]);
+    }
+    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; ++i) {
+        bool isPriority = false;
+        for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
+            if (kApoPriorityParamIndices[p] == i) {
+                isPriority = true;
+                break;
+            }
+        }
+        if (!isPriority) plan.push_back(i);
+    }
+
+    bool coversEverySlotOnce = plan.size() == APO_NUM_PARAM_COUNT;
+    std::vector<bool> seen(APO_NUM_PARAM_COUNT, false);
+    for (uint32_t idx : plan) {
+        if (idx >= APO_NUM_PARAM_COUNT || seen[idx]) {
+            coversEverySlotOnce = false;
+        } else {
+            seen[idx] = true;
+        }
+    }
+    auto positionOf = [&](uint32_t idx) {
+        for (uint32_t i = 0; i < plan.size(); ++i) {
+            if (plan[i] == idx) return i;
+        }
+        return static_cast<uint32_t>(plan.size());
+    };
+    const bool modeBeforeHarmonics =
+        modeIdx < APO_NUM_PARAM_COUNT && harmonicsIdx < APO_NUM_PARAM_COUNT &&
+        blendIdx < APO_NUM_PARAM_COUNT &&
+        positionOf(modeIdx) < positionOf(harmonicsIdx) &&
+        positionOf(modeIdx) < positionOf(blendIdx);
+    check("generated APO priority plan contains only bass.mode", priorityOnlyMode);
+    check("generated APO apply plan orders mode before harmonics and covers every slot once",
+          coversEverySlotOnce && modeBeforeHarmonics);
+}
+
 // Task 18 is deliberately read through a local projection so these regression
 // tests compile and run against the v7 host for genuine RED evidence.
 struct Task18TelemetryTail {
@@ -361,6 +417,7 @@ int RunApoEngineSuite(bool trustedFixture) {
     g_fail = 0;
     printf("apo_engine_test mode: %s\n",
            trustedFixture ? "trusted-fixture" : "production");
+    CheckGeneratedApoApplyPlan();
     CheckProductionPluginAcl();
     const bool local = !HasGlobalPrivilege();
     if (local) {

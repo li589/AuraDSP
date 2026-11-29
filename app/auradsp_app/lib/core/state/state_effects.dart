@@ -1005,7 +1005,8 @@ extension StateEffects on AppModel {
     // 引擎侧没有 bass.mode 参数 → 回读 getIntNullable 恒 null → isolate
     // 兜底 0 → params 回读把 UI 无条件覆盖成 0 → 用户选任何模式都被弹回
     // 「自然低音」（滑块会动、模式却跳回，即用户报告的现象）。
-    // 引擎侧 bass.mode 是纯状态载体（不参与 DSP 计算），见 PATCHES.md。
+    // 引擎侧 bass.mode hook 会按模式应用谐波配方；会话/预设回放先发
+    // mode，再发显式 harmonics/harmonicblend，保存的显式值最终获胜。
     setInt('bass.mode', mode);
     if (mode == 1) {
       setBassHarmonics(0.35);
