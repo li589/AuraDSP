@@ -548,6 +548,17 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void resetCompFrequencies() {
+    for (var i = 0; i < 7; i++) {
+      final spec = ParamRegistry.compFreqs[i];
+      final value = spec.defaultValue;
+      compFreqs[i] = value;
+      setFloat(spec.id, value);
+    }
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompGain(int band, double gain) {
     if (band < 0 || band >= 7) return;
     compGains[band] = gain;

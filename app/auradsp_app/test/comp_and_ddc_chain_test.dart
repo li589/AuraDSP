@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/features/chain_page.dart';
+import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_zh.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_en.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_ja.dart';
@@ -84,6 +85,17 @@ void main() {
       expect(card.contains('l.compGranularityUltraFine'), isTrue);
       expect(card.contains('l.compGranularityMaximum'), isTrue);
       expect(card.contains('l.compTfresZeroLatency'), isTrue);
+    });
+
+    test('frequency reset leaves every band gain untouched', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompFreq(2, 1234.0);
+      model.setCompGain(2, -0.91);
+      final gainsBefore = List<double>.of(model.compGains);
+      model.resetCompFrequencies();
+      expect(model.compFreqs, equals(kCompDefaultFrequencies));
+      expect(model.compGains, equals(gainsBefore));
     });
 
     test('Presets capture and apply comp state', () {
