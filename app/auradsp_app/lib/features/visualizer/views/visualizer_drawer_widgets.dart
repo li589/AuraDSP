@@ -242,6 +242,9 @@ class VisualizerDrawerOverlay extends StatelessWidget {
   final List<MilkdropPreset>? milkdropPresets;
   final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
   final bool isProjectMNativeActive;
+
+  /// 桥自报状态（不可用时即回退原因），透传给抽屉徽标。
+  final String? projectMStatusText;
   final bool scopePreset;
   final ValueChanged<bool>? onScopeChanged;
   final bool hasStyleOverride;
@@ -258,6 +261,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
     this.milkdropPresets,
     this.onSelectMilkdropPreset,
     this.isProjectMNativeActive = false,
+    this.projectMStatusText,
     this.scopePreset = false,
     this.onScopeChanged,
     this.hasStyleOverride = false,
@@ -308,6 +312,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
                       milkdropPresets: milkdropPresets,
                       onSelectMilkdropPreset: onSelectMilkdropPreset,
                       isProjectMNativeActive: isProjectMNativeActive,
+                      projectMStatusText: projectMStatusText,
                       scopePreset: scopePreset,
                       onScopeChanged: onScopeChanged,
                       hasStyleOverride: hasStyleOverride,

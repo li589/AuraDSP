@@ -556,6 +556,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
                   );
                 },
                 isProjectMNativeActive: projectMBridge.isAvailable,
+                projectMStatusText: projectMBridge.statusDescription,
               ),
             ],
           ),

@@ -30,6 +30,9 @@ class VisualizerConfigDrawer extends StatelessWidget {
   final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
   final bool isProjectMNativeActive;
 
+  /// 桥自报的状态（不可用时是回退原因）。仅用于解释徽标，不参与逻辑。
+  final String? projectMStatusText;
+
   /// 设置范围（2026-11-23）：false = 全局设置，true = 当前预设
   /// （当前风格的单独覆盖）。切换只改写入口，不改当前显示值。
   final bool scopePreset;
@@ -47,6 +50,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
     this.milkdropPresets,
     this.onSelectMilkdropPreset,
     this.isProjectMNativeActive = false,
+    this.projectMStatusText,
     this.scopePreset = false,
     this.onScopeChanged,
     this.hasStyleOverride = false,
@@ -385,28 +389,49 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           width: 0.8,
                         ),
                       ),
-                      child: Row(
+                      // 桥自报的原因（缺库/未初始化）跟着徽标一起显示：
+                      // 只说"内置模拟"等于让用户自己猜为什么没走 projectM。
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            isProjectMNativeActive ? Icons.bolt_rounded : Icons.info_outline_rounded,
-                            size: 14,
-                            color: isProjectMNativeActive ? p.accent : p.textDim,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              isProjectMNativeActive
-                                  ? l.visualizerEngineNativeActive
-                                  : l.visualizerEngineFallbackActive,
-                              style: TextStyle(
-                                fontSize: 11,
+                          Row(
+                            children: [
+                              Icon(
+                                isProjectMNativeActive ? Icons.bolt_rounded : Icons.info_outline_rounded,
+                                size: 14,
                                 color: isProjectMNativeActive ? p.accent : p.textDim,
-                                fontWeight: FontWeight.w500,
                               ),
-                              maxLines: 1,
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  isProjectMNativeActive
+                                      ? l.visualizerEngineNativeActive
+                                      : l.visualizerEngineFallbackActive,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isProjectMNativeActive ? p.accent : p.textDim,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (!isProjectMNativeActive &&
+                              (projectMStatusText?.isNotEmpty ?? false)) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              projectMStatusText!,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: p.textDim,
+                                height: 1.25,
+                              ),
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
