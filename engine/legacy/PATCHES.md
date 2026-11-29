@@ -1547,3 +1547,20 @@ yquist * 0.999，
   与既有 Vendor/MC 拓扑门禁全部通过。
 - **上游同步冲突风险**：高（改 `sf_reverb_state_st` 布局、全部长延迟调用点与容量
   常量；升级时须同步核对 192k/osf2 容量表、浮点调谐和双影子槽内存预算）。
+
+## P-069 dynamic.c + jdsp_header.h — 真实 compressor threshold/ratio 与共享增益律（2026-11-29，动态压缩器重构 Task 1）
+
+- **问题**：旧压限器只对瞬时谱升沿使用 `DREmult`，没有真实全局阈值与压缩比；
+  `comp.threshold` / `comp.ratio` 仅存在于宿主侧，无法进入共享检波增益律。
+- **修法**：`FFTCompander` 增加 `thresholdDb` / `ratio`，新增共享
+  `CompressorDetectorGainDb()`，线性与 dB 路径都根据平滑检波值计算
+  `min(max(detectorDb-thresholdDb,0)*(1-1/ratio)*DREmult[idx],headRoomdB)`；
+  初始化将 `oldBuf` 设为 -100dB，shadow commit 同步发布两个新标量且不触发
+  `FFTCompanderInit`。不增加旧算法开关、迁移分支或 RT 分配/锁/IO。
+- **行为影响**：`ratio=1` 时动态增益恒为 0；正频段系数仍可扩展；阈值以下保持
+  单位增益；七段 `gainN` 继续独立表达频段系数，不再被阈值宏改写。
+- **验收**：`dsp_boundary_compressor` 覆盖 -3.15dB 压缩、阈值以下、ratio=1、
+  正频段扩展与 -100dB 启动态；comp SMOKE 覆盖 roundtrip/clamp/非有限输入、
+  七段不变与 Stereo/MC 路径；并发 SMOKE  hammer threshold/ratio。
+- **上游同步冲突风险**：中（改 `FFTCompander` 布局、检波增益公式、初始化与
+  shadow commit 签名；升级时须核对全部处理路径使用同一 helper 及状态复位语义）。

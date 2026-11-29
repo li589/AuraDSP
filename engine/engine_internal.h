@@ -332,6 +332,8 @@ struct Params {
     std::atomic<float>    input_ch_gain[8];     /* 各声道单控比例 [0.0, 2.0]，默认 1.0 (100%) */
     /* 动态压限器（Compressor / FFTCompander） */
     std::atomic<int32_t>  comp_enable{0};
+    std::atomic<float>    comp_threshold{-18.0f}; /* dBFS [-48, 0] 全局阈值 */
+    std::atomic<float>    comp_ratio{4.0f};        /* [1, 20] 全局压缩比 */
     std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */

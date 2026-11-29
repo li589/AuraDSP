@@ -43,7 +43,8 @@ smoke_apo_param_layout 交叉断言）：
     零值覆盖——首帧全量应用若不设此门会把未触碰参数清零）
   values 区：数值槽总数 * 4B（v1=325 槽，v2=339 槽，
     v4=340 槽：channels.count 入块，追加末尾不移位；
-    v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位）
+    v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位；
+    v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位）
   strings 区：各槽按上表顺序紧密排列
   映射大小：32768B（向上取整）。
 
@@ -117,7 +118,9 @@ def sha16(path):
 # v6（Task 18 / H10）：convolver.enable 与 ddc.enable 追加为数值槽
 # 340/341。sysapo 的 ModeCaps.fileEffects 已开放，但旧豁免使开关永远无法
 # 到达真实 APO；字符串先应用、enable 后应用才能保证冷启动与恢复可听。
-PARAMS_VERSION = 6
+# v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
+# 342/343；参数虽声明在 comp 分组，APO 仍须追加末尾以保持全部旧序号。
+PARAMS_VERSION = 7
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -142,6 +145,9 @@ CUSTOM_NUMERIC = {
 # 声明位置插入而移动 convolver.mix 等既有槽。此处登记顺序即槽序。
 FILE_EFFECT_ENABLE_IDS = ('convolver.enable', 'ddc.enable')
 
+# Task 1 v7：真实压缩阈值/比率只许追加在既有 342 槽之后。
+COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
+
 # 明确豁免（不入块）及理由——分类完备性断言要求表中每个 id 必须
 # 恰好落入「入块 / 豁免 / 只读 / 字符串槽」之一，新增参数不分类即
 # 生成失败，杜绝下一批静默缺席。
@@ -163,7 +169,8 @@ def parse_numeric_params():
     assert i > 0, 'kEngineParamTable not found'
     body = src[i:]
     out = [(m.group(2), TYPE_CODE[m.group(1)])
-           for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)]
+           for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)
+           if m.group(2) not in COMPRESSOR_LAW_IDS]
     ids = [x[0] for x in out]
     assert len(ids) == len(set(ids)), 'duplicate numeric param id'
     for dyn in DYNAMIC_FLOAT_IDS:
@@ -188,6 +195,7 @@ def parse_numeric_params():
         have.add(pid)
     out.extend(extra)
     out.extend((pid, TYPE_CODE['BOOL']) for pid in FILE_EFFECT_ENABLE_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_LAW_IDS)
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}
@@ -338,7 +346,7 @@ def main():
                 f.write(content)
             print(f'WROTE: {os.path.relpath(path, ROOT)}')
     print(f'numeric params: {len(params)} '
-          f'(static 184 + dynamic {len(DYNAMIC_FLOAT_IDS)}), '
+          f'(dynamic {len(DYNAMIC_FLOAT_IDS)}), '
           f'block used {total} / {MAPPING_BYTES} bytes')
     return rc
 

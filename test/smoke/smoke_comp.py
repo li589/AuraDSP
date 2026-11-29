@@ -2,8 +2,10 @@
 
 验收标准：
   1. 关闭时直通。
-  2. 开启后热信号（0.9）峰值被压住（<0.9），冷信号（0.05）基本通过。
-  3. set/get 回读对称。
+  2. 开启后热信号（0.5）被真实 threshold/ratio 压住，ratio=1 恢复单位增益。
+  3. 检波阈值以下保持单位增益；正频段系数扩展、负频段系数压缩。
+  4. threshold/ratio roundtrip、clamp、NaN/Inf 拒绝且不改写七段 gain。
+  5. set/get 回读对称。
 """
 import ctypes
 import math
@@ -51,12 +53,12 @@ h = dll.auradsp_create(SR, BLOCK)
 assert h, 'create failed'
 
 
-def set_i(pid, v):
-    return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+def set_i(pid, v, handle=None):
+    return dll.auradsp_set_param(h if handle is None else handle, pid.encode(), ctypes.byref(i32(v)), 4)
 
 
-def set_f(pid, v):
-    return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+def set_f(pid, v, handle=None):
+    return dll.auradsp_set_param(h if handle is None else handle, pid.encode(), ctypes.byref(f32(v)), 4)
 
 
 def get_f(pid):
@@ -71,7 +73,8 @@ def get_i(pid):
     return rc, v.value
 
 
-def run_sine(freq, amp, blocks=40):
+def run_sine(freq, amp, blocks=40, handle=None):
+    engine = h if handle is None else handle
     n0 = 0
     rms = peak = 0.0
     for b in range(blocks):
@@ -81,7 +84,7 @@ def run_sine(freq, amp, blocks=40):
             buf[i * 2] = s
             buf[i * 2 + 1] = s
         out = (ctypes.c_float * (BLOCK * 2))()
-        dll.auradsp_process(h, buf, out, BLOCK)
+        dll.auradsp_process(engine, buf, out, BLOCK)
         n0 += BLOCK
         if b >= blocks - 4:
             acc = sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK
@@ -100,12 +103,44 @@ check('granularity set/get+clamp',
 check('tfresolution set/get+clamp',
       set_i('comp.tfresolution', 1) == 0 and get_i('comp.tfresolution') == (0, 1) and
       set_i('comp.tfresolution', 99) == 0 and get_i('comp.tfresolution') == (0, 3))
+check('threshold/ratio factory defaults',
+      get_f('comp.threshold') == (0, -18.0) and get_f('comp.ratio') == (0, 4.0))
+
+band_values = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4]
+for i, value in enumerate(band_values, 1):
+    check('gain%d fixture set' % i, set_f('comp.gain%d' % i, value) == 0)
+gains_before = [get_f('comp.gain%d' % i) for i in range(1, 8)]
+check('threshold/ratio roundtrip',
+      set_f('comp.threshold', -24.0) == 0 and get_f('comp.threshold') == (0, -24.0) and
+      set_f('comp.ratio', 6.0) == 0 and get_f('comp.ratio') == (0, 6.0))
+gains_after = [get_f('comp.gain%d' % i) for i in range(1, 8)]
+check('threshold/ratio do not rewrite seven band gains',
+      all(a == b for a, b in zip(gains_before, gains_after)))
+check('threshold/ratio clamp',
+      set_f('comp.threshold', 99.0) == 0 and get_f('comp.threshold') == (0, 0.0) and
+      set_f('comp.threshold', -99.0) == 0 and get_f('comp.threshold') == (0, -48.0) and
+      set_f('comp.ratio', 99.0) == 0 and get_f('comp.ratio') == (0, 20.0) and
+      set_f('comp.ratio', -99.0) == 0 and get_f('comp.ratio') == (0, 1.0))
+set_f('comp.threshold', -24.0)
+set_f('comp.ratio', 6.0)
+nonfinite_ok = True
+for pid in ('comp.threshold', 'comp.ratio'):
+    for value in (float('nan'), float('inf'), -float('inf')):
+        nonfinite_ok = nonfinite_ok and set_f(pid, value) != 0
+nonfinite_ok = nonfinite_ok and get_f('comp.threshold') == (0, -24.0) \
+    and get_f('comp.ratio') == (0, 6.0)
+check('threshold/ratio reject NaN/Inf without state corruption', nonfinite_ok)
+set_f('comp.threshold', -18.0)
+set_f('comp.ratio', 4.0)
+for i in range(1, 8):
+    set_f('comp.gain%d' % i, -0.35)
 check('outgain set/get+clamp',
       set_f('comp.outgain', 6.0) == 0 and abs(get_f('comp.outgain')[1] - 6.0) < 1e-6 and
       set_f('comp.outgain', 99.0) == 0 and abs(get_f('comp.outgain')[1] - 6.0) < 1e-6 and
       set_f('comp.outgain', -99.0) == 0 and abs(get_f('comp.outgain')[1] + 12.0) < 1e-6)
 check('autogain set/get', set_i('comp.autogain', 1) == 0 and get_i('comp.autogain') == (0, 1))
 set_i('comp.autogain', 0)
+check('limiter disabled for isolated compressor checks', set_i('limiter.enable', 0) == 0)
 set_i('comp.granularity', 2)
 set_i('comp.tfresolution', 1)
 set_f('comp.outgain', 0.0)
@@ -115,15 +150,46 @@ set_i('comp.enable', 0)
 r, p = run_sine(1000.0, 0.9)
 check('disabled passthrough', abs(p - 0.9) < 0.02, 'peak=%.4f' % p)
 
-# 2. 超阈值热信号被压（阈值 0dBFS：1.5 → 压到 ~1.0）
+# 2. 超阈值热信号被真实 threshold/ratio 压缩；ratio=1 必须恢复单位增益
 set_i('comp.enable', 1)
-r_hot, p_hot = run_sine(1000.0, 1.5, blocks=60)
-check('hot peak squashed (<1.5)', p_hot < 1.5, 'peak=%.4f' % p_hot)
-check('hot still audible (>0.5)', p_hot > 0.5, 'peak=%.4f' % p_hot)
+_, p_hot = run_sine(1000.0, 0.5, blocks=80)
+check('hot signal compressed (<0.5)', p_hot < 0.5, 'peak=%.4f' % p_hot)
+check('hot signal remains non-zero', p_hot > 0.02, 'peak=%.4f' % p_hot)
+set_f('comp.ratio', 1.0)
+_, p_unity = run_sine(1000.0, 0.5, blocks=80)
+check('ratio=1 is unity (+-2%)', abs(p_unity - 0.5) / 0.5 < 0.02,
+      'peak=%.4f' % p_unity)
+check('ratio=4 applies measurable compression', p_hot < p_unity * 0.6,
+      'ratio4=%.4f ratio1=%.4f' % (p_hot, p_unity))
+set_f('comp.ratio', 4.0)
 
-# 3. 冷信号基本通过
-_, p_cold = run_sine(1000.0, 0.05, blocks=60)
-check('quiet passes (+-15%)', abs(p_cold - 0.05) / 0.05 < 0.15, 'peak=%.4f' % p_cold)
+# 3. 用新引擎隔离历史包络；低于 -18dB 阈值的信号保持单位增益
+quiet_h = dll.auradsp_create(SR, BLOCK)
+assert quiet_h, 'create below-threshold engine failed'
+set_i('comp.enable', 1, quiet_h)
+set_i('limiter.enable', 0, quiet_h)
+set_i('comp.autogain', 0, quiet_h)
+set_f('comp.threshold', -18.0, quiet_h)
+set_f('comp.ratio', 4.0, quiet_h)
+_, p_below = run_sine(1000.0, 0.005, blocks=80, handle=quiet_h)
+dll.auradsp_destroy(quiet_h)
+check('below-threshold detector stays unity (+-3%)',
+      abs(p_below - 0.005) / 0.005 < 0.03, 'peak=%.6f' % p_below)
+
+# 4. 七段系数符号独立于全局 threshold/ratio：负系数压缩，正系数扩展
+for i in range(1, 8):
+    set_f('comp.gain%d' % i, 0.35)
+_, p_expand = run_sine(1000.0, 0.5, blocks=80)
+for i in range(1, 8):
+    set_f('comp.gain%d' % i, -0.35)
+_, p_compress = run_sine(1000.0, 0.5, blocks=80)
+check('positive band coefficients expand', p_expand > 0.5,
+      'peak=%.4f' % p_expand)
+check('negative band coefficients compress', p_compress < 0.5,
+      'peak=%.4f' % p_compress)
+check('band coefficient sign changes gain direction',
+      p_expand > p_compress * 1.5,
+      'expand=%.4f compress=%.4f' % (p_expand, p_compress))
 
 # 4. outgain 声学：同条件 0 vs +6dB 精确翻倍（压缩量与电平无关时比值只剩门增益）
 set_f('comp.outgain', 0.0)

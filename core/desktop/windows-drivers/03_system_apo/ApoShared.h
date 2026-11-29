@@ -61,7 +61,11 @@
 // ddc.load 追加在字符串区末尾（存量槽偏移不变），头部 strUsed
 // 扩为 [6]、reserved 相应缩为 [5]（头仍 64B）；分端点覆写表偏移
 // 随字符串区扩大后移（见 ApoParamIndex.h 生成值）。
-#define APO_PARAMS_VERSION 6u
+// v6（Task 18 / H10）：convolver.enable 与 ddc.enable 追加为数值槽
+// 340/341，存量序号不移位。
+// v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
+// 342/343；版本全等门继续让异版 App/APO 整体拒绝。
+#define APO_PARAMS_VERSION 7u
 
 struct ApoParamBlockHeader {
     uint32_t magic;        // APO_PARAMS_MAGIC

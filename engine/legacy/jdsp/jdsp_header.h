@@ -95,6 +95,9 @@ typedef struct str_dynfreqdomain
 	float DREmultUniform[HALFWNDLEN_DRS];
 	float DREmult[HALFWNDLEN_DRS];
 	float oldBuf[HALFWNDLEN_DRS];
+	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
+	float thresholdDb;
+	float ratio;
 	ierper pch;
 	float headRoomdB;
 	float fgt_fac, fgt_facT;
@@ -824,6 +827,10 @@ extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthAct
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);
 // Compressor
+/* [PATCHED-AuraDSP P-069] 原生检波初始化和共享阈值/比率增益律。 */
+extern void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit);
+extern float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
+                                     float detectorDb);
 extern void CompressorConstructor(JamesDSPLib *jdsp);
 extern void CompressorDestructor(JamesDSPLib *jdsp);
 extern void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int tfresolution, char forceRefresh);
@@ -864,8 +871,8 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 返回 1=已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内无可用影子槽或
  * 活动快照始终被 RT 占用，旧快照继续生效，不静音不退化）。 */
 extern int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
-                            int tfresolution, char forceRefresh,
-                            const double *freq, const double *gains,
+                            int tfresolution, float thresholdDb, float ratio,
+                            char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 // Bass boost
 extern void BassBoostEnable(JamesDSPLib *jdsp);

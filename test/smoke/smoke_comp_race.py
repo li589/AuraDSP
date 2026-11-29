@@ -11,7 +11,8 @@ comp.gain 滑块（11:58:25-27 三条 setParam 后 0.8s 内崩溃），与用户
 「效果器调节时闪退」吻合。
 
 本测试以多线程复刻该时序（ctypes 外部调用释放 GIL，各线程真实并发）：
-  - 「UI 线程 A」：高频 auradsp_set_param(comp.gain1..7) 模拟拖滑块；
+  - 「UI 线程 A」：高频 auradsp_set_param(comp.gain1..7) 与 comp.threshold/
+    comp.ratio 模拟拖滑块；
   - 「UI 线程 B」：comp.timeconstant/granularity/tfresolution + enable
     开关（结构变更 → FFTCompanderInit 全量重算路径）；
   - 「RT 线程」：连续 auradsp_process 灌入固定缓冲，抽样扫描输出有限性。
@@ -49,7 +50,7 @@ DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
 
 SR = 48000.0
 BLOCK = 512
-UI_SECONDS = 6.0          # UI 线程连续拖参数时长
+UI_SECONDS = 7.0          # UI 线程连续拖参数时长（含 threshold/ratio）
 JOIN_TIMEOUT = 20.0       # 死锁防御：超时即失败
 FAIL = []
 
@@ -92,6 +93,8 @@ def set_f(pid, v):
 
 # 预热：开压限 + 非零增益，让 compander 流水进入 count>0 的稳定产出态
 set_i('comp.enable', 1)
+set_f('comp.threshold', -18.0)
+set_f('comp.ratio', 4.0)
 for g in range(7):
     set_f('comp.gain%d' % (g + 1), -0.2 + 0.05 * g)
 warm = (ctypes.c_float * (BLOCK * 2))()
@@ -108,6 +111,7 @@ rt_blocks = [0]
 rt_max_block_ms = [0.0]   # B1-c：单块墙钟尖峰（Z13 下可被锁挡整个 Init 时长）
 rt_blocks_per_sec = [0.0] # B1-c：UI hammering 期间 RT 块吞吐
 uiA_calls = [0]
+uiA_law_calls = [0]
 uiB_calls = [0]
 ui_errors = []
 
@@ -120,6 +124,12 @@ def ui_thread_a():
     for g in range(7):
         c = f32(-0.2)
         cells.append((('comp.gain%d' % (g + 1)).encode(), c, ctypes.byref(c)))
+    threshold = f32(-18.0)
+    ratio = f32(4.0)
+    law_cells = [
+        (b'comp.threshold', threshold, ctypes.byref(threshold)),
+        (b'comp.ratio', ratio, ctypes.byref(ratio)),
+    ]
     n = 0
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < UI_SECONDS:
@@ -128,6 +138,13 @@ def ui_thread_a():
             rc = dll.auradsp_set_param(h, name, ref, 4)
             if rc != 0:
                 ui_errors.append('A gain rc=%d' % rc)
+        threshold.value = -48.0 + 48.0 * ((n * 29) % 100) / 100.0
+        ratio.value = 1.0 + 19.0 * ((n * 47) % 100) / 100.0
+        for name, c, ref in law_cells:
+            rc = dll.auradsp_set_param(h, name, ref, 4)
+            if rc != 0:
+                ui_errors.append('A %s rc=%d' % (name.decode(), rc))
+        uiA_law_calls[0] += 2
         n += 1
     uiA_calls[0] = n
 
@@ -230,6 +247,8 @@ check('rt output always finite', not rt_nonfinite,
       'first bad block=%s' % (rt_nonfinite[0] if rt_nonfinite else None))
 check('rt produced audio (blocks>1000)', rt_blocks[0] > 1000, 'blocks=%d' % rt_blocks[0])
 check('ui A hammered gains (sweeps>50)', uiA_calls[0] > 50, 'sweeps=%d' % uiA_calls[0])
+check('ui A hammered threshold/ratio (calls>100)', uiA_law_calls[0] > 100,
+      'calls=%d' % uiA_law_calls[0])
 check('ui B hammered struct params (iters>50)', uiB_calls[0] > 50, 'iters=%d' % uiB_calls[0])
 # B1-c：RT 不阻塞两项。Z13 下 RT 的 stage_comp 每块取 jdsp_lock，而持锁方
 # 在做全量 FFTCompanderInit（默认 tfres=1 CWT 重档，实测 ~10ms 级）——
@@ -238,8 +257,8 @@ check('rt throughput not collapsed (blocks/s>=800)', rt_blocks_per_sec[0] >= 800
       'blocks/s=%.0f' % rt_blocks_per_sec[0])
 check('rt max block no lock-wait spike (<10ms)', rt_max_block_ms[0] < 10.0,
       'max=%.2fms' % rt_max_block_ms[0])
-print('  [info] uiA sweeps=%d, uiB iters=%d, rt blocks=%d, rt blocks/s=%.0f, rt max block=%.2fms'
-      % (uiA_calls[0], uiB_calls[0], rt_blocks[0], rt_blocks_per_sec[0], rt_max_block_ms[0]))
+print('  [info] uiA sweeps=%d, threshold/ratio calls=%d, uiB iters=%d, rt blocks=%d, rt blocks/s=%.0f, rt max block=%.2fms'
+      % (uiA_calls[0], uiA_law_calls[0], uiB_calls[0], rt_blocks[0], rt_blocks_per_sec[0], rt_max_block_ms[0]))
 
 # 收尾：竞争测试后引擎仍可用（无状态损坏残留）
 set_i('comp.enable', 1)

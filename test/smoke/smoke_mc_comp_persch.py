@@ -242,6 +242,8 @@ def run_pair_link(neighbor_hot):
                        ("limiter.enable", 0), ("comp.enable", 1),
                        ("comp.mode", 1), ("comp.channels", 0x03)):
         dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(value)), 4)
+    dll.auradsp_set_param(h, b"comp.threshold", ctypes.byref(f32(-48.0)), 4)
+    dll.auradsp_set_param(h, b"comp.ratio", ctypes.byref(f32(20.0)), 4)
     in_arr = (ctypes.c_float * (BLOCK * CH))()
     out_arr = (ctypes.c_float * (BLOCK * CH))()
     for b in range(12):
@@ -302,6 +304,43 @@ for b in range(30):
             break
 
 check("连续动态切换 comp.mode 输出无 NaN/Inf", all_finite)
+
+print("\n=== [6] 真实 threshold/ratio 覆盖 Mode 0 / 完整对 / 半选对 / 奇数声道 ===")
+def run_law_probe(mode, mask, ch, target_c, ratio):
+    probe = Engine()
+    probe.set_i("channels.count", ch)
+    probe.set_i("channels.mode", 1)
+    probe.set_i("limiter.enable", 0)
+    probe.set_i("comp.enable", 1)
+    probe.set_i("comp.mode", mode)
+    probe.set_i("comp.channels", mask)
+    probe.set_f("comp.threshold", -48.0)
+    probe.set_f("comp.ratio", ratio)
+    for b in range(20):
+        sig = make_dynamic_signal(b, ch=ch)
+        out = probe.process(sig, BLOCK, ch)
+    input_rms = math.sqrt(sum(sig[i * ch + target_c] ** 2 for i in range(BLOCK)) / BLOCK)
+    output_rms = math.sqrt(sum(out[i * ch + target_c] ** 2 for i in range(BLOCK)) / BLOCK)
+    probe.close()
+    return input_rms, output_rms
+
+
+law_cases = (
+    ("Mode 0 逐声道", 0, 0x04, 8, 2),
+    ("Mode 1 完整对", 1, 0x0C, 8, 2),
+    ("Mode 1 半选对", 1, 0x04, 8, 2),
+    ("Mode 1 奇数声道", 1, 1 << 5, 6, 5),
+)
+for label, mode, mask, ch, target_c in law_cases:
+    input_rms, unity_rms = run_law_probe(mode, mask, ch, target_c, 1.0)
+    _, compressed_rms = run_law_probe(mode, mask, ch, target_c, 20.0)
+    check(label + ": ratio=1 保持输入能量 (+-5%)",
+          abs(unity_rms - input_rms) / input_rms < 0.05,
+          f"in={input_rms:.4f} out={unity_rms:.4f}")
+    check(label + ": threshold/ratio 真实压低能量",
+          compressed_rms < unity_rms * 0.7,
+          f"ratio1={unity_rms:.4f} ratio20={compressed_rms:.4f}")
+
 e.close()
 
 if FAIL:

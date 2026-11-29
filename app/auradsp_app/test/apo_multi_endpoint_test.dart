@@ -41,15 +41,17 @@ void main() {
     });
   });
 
-  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6：参数块布局常量', () {
-    test('文件效果开关追加尾部，覆写表随 v6 主体后移', () {
-      expect(kApoParamBlockVersion, 6);
-      expect(kApoNumParamCount, 342);
+  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7：参数块布局常量', () {
+    test('压缩阈值/比率追加尾部，覆写表随 v7 主体后移', () {
+      expect(kApoParamBlockVersion, 7);
+      expect(kApoNumParamCount, 344);
       expect(kApoNumParamIndex['convolver.enable'], 340);
       expect(kApoNumParamIndex['ddc.enable'], 341);
+      expect(kApoNumParamIndex['comp.threshold'], 342);
+      expect(kApoNumParamIndex['comp.ratio'], 343);
       expect(kApoNumParamIndex['channels.count'], 335);
       expect(kApoNumParamIndex['viz.fftSize'], 339);
-      expect(kApoEpOverrideOffset, 29144);
+      expect(kApoEpOverrideOffset, 29152);
       expect(kApoEpOverrideCount, 8);
       expect(kApoEpOverrideEntryBytes, 24);
       expect(kApoBlockUsedBytes,

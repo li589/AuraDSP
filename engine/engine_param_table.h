@@ -1278,6 +1278,8 @@ static const EngineParamDesc kEngineParamTable[] = {
 
     // 02 动态压限 (Compressor)
     PARAM_BOOL("comp.enable", comp_enable, hook_comp_enable),
+    PARAM_FLOAT("comp.threshold", comp_threshold, -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.ratio", comp_ratio, 1.0f, 20.0f, hook_comp_update),
     PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),

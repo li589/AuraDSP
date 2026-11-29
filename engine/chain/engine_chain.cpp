@@ -682,13 +682,21 @@ void apply_comp(auradsp_handle h) {
          * 若 granularity/tfresolution/timeconstant 变更，CompressorCommit 内部
          * initWillRun 仍会自动识别并安全重建。 */
         char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled;
-        CompressorCommit(&h->jdsp,
+        const int commitResult = CompressorCommit(&h->jdsp,
                          h->p.comp_timeconstant.load(std::memory_order_relaxed),
                          h->p.comp_granularity.load(std::memory_order_relaxed),
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
+                         h->p.comp_threshold.load(std::memory_order_relaxed),
+                         h->p.comp_ratio.load(std::memory_order_relaxed),
                          forceRefresh, freqs, gains, 1, 1);
-        h->jdsp.compForceRefresh = 0;
-        h->jdsp.compEnabled = 1;
+        if (commitResult == 1) {
+            h->jdsp.compForceRefresh = 0;
+            h->jdsp.compEnabled = 1;
+        } else {
+            /* P-069：影子提交失败时旧快照继续生效；保留刷新请求，绝不在
+             * 半初始化状态下启用压限器。 */
+            h->jdsp.compForceRefresh = 1;
+        }
     } else {
         /* 关闭只写 enabled 标志（x86 对齐 int 原子；RT 最多少停用一块），
          * 无结构变更，无需任何互斥。 */

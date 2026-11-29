@@ -592,6 +592,35 @@ int RunLimiterDequeBoundary() {
               "each limiter channel must reset its deque when lookahead changes");
     return failures;
 }
+
+void test_compressor() {
+    // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
+    auto cm = std::make_unique<FFTCompander>();
+    cm->thresholdDb = -18.0f;
+    cm->ratio = 4.0f;
+    cm->oldBuf[0] = -18.0f;
+    cm->DREmult[0] = -0.35f;
+    cm->headRoomdB = 10.0f;
+
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
+          "gain must use threshold and ratio");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,
+          "below threshold must be unity");
+
+    cm->ratio = 1.0f;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f)) < 1e-6f,
+          "ratio 1 must be unity");
+
+    cm->ratio = 4.0f;
+    cm->DREmult[0] = 0.35f;
+    Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
+          "positive band coefficient must still expand");
+
+    auto initialized = std::make_unique<FFTCompander>();
+    FFTCompanderInit(initialized.get(), 48000.0f, 0, 3, 1.0);
+    Check(initialized->oldBuf[0] == -100.0f,
+          "compressor detector must start at -100 dB");
+}
 }
 
 int main(int argc, char** argv) {
@@ -606,6 +635,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
     else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
+    else if (std::strcmp(mode, "compressor") == 0) test_compressor();
     else failures += RunLiveProgBoundary();
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");
