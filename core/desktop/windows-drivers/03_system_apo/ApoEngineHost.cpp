@@ -1045,7 +1045,8 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         // 严禁用块内零值覆盖（位图语义见 ApoShared.h）。
         if (!bitSet(i)) return false;
         // force 只绕过 diff 抑制；有效位、特殊分支与记账语义不变。
-        if (!force && snapshotValid_ && appliedNum_[i] == values[i]) return false;
+        // APO-2：上轮真实下发失败的槽不被 diff 抑制，后续快照自动重试。
+        if (!force && snapshotValid_ && !numFailed_[i] && appliedNum_[i] == values[i]) return false;
         const char* id = kApoNumParamIds[i];
         // channels.count（第四十六轮 S2）：不再跳过——记账后
         // 由循环后 ApplyEngChResolution 与流宽合成生效宽并
@@ -1068,8 +1069,11 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         uint32_t v = values[i];
         const bool appliedNow = fnSetParam_(engine_, id, &v, sizeof(v)) == 0;
         if (appliedNow) applied++;
-        // 保持既有失败记账：失败值也写入 diff 基线，值变化前不重试。
+        // 保持既有失败记账：失败值也写入 diff 基线；但 APO-2 起失败槽
+        // 另记 numFailed_，diff 抑制对其豁免——后续快照同值也重试，
+        // 成功即清（优先槽 bass.mode 的依赖重放靠此恢复）。
         appliedNum_[i] = values[i];
+        numFailed_[i] = !appliedNow;
         return appliedNow;
     };
     // bass.mode 的引擎 hook 会写入谐波配方；先重放优先槽，再让正常
