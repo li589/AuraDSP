@@ -80,15 +80,43 @@ def check_apply_priority_plan(c_h, dart):
         c_h)
     dart_priority_match = re.search(
         r'kApoPriorityParamIndices\s*=\s*\[([^\]]*)\]', dart)
+    c_dependent_counts_match = re.search(
+        r'kApoPriorityDependentCounts\[APO_PRIORITY_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_dependent_counts_match = re.search(
+        r'kApoPriorityDependentCounts\s*=\s*\[([^\]]*)\]', dart)
+    c_dependent_match = re.search(
+        r'kApoDependentParamIndices\[APO_DEPENDENT_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_dependent_match = re.search(
+        r'kApoDependentParamIndices\s*=\s*\[([^\]]*)\]', dart)
     c_priority = ([int(x) for x in re.findall(r'\d+', c_priority_match.group(1))]
                   if c_priority_match else [])
     dart_priority = ([int(x) for x in re.findall(r'\d+', dart_priority_match.group(1))]
                      if dart_priority_match else [])
+    c_dependent_counts = ([int(x) for x in re.findall(
+        r'\d+', c_dependent_counts_match.group(1))]
+        if c_dependent_counts_match else [])
+    dart_dependent_counts = ([int(x) for x in re.findall(
+        r'\d+', dart_dependent_counts_match.group(1))]
+        if dart_dependent_counts_match else [])
+    c_dependents = ([int(x) for x in re.findall(
+        r'\d+', c_dependent_match.group(1))]
+        if c_dependent_match else [])
+    dart_dependents = ([int(x) for x in re.findall(
+        r'\d+', dart_dependent_match.group(1))]
+        if dart_dependent_match else [])
     priority_ids = [c_ids[i] for i in c_priority if 0 <= i < len(c_ids)]
+    dependent_ids = [c_ids[i] for i in c_dependents if 0 <= i < len(c_ids)]
     check(priority_ids == ['bass.mode'],
           'APO 应用优先计划仅含 bass.mode（不含 harmonics/harmonicblend）')
     check(c_priority == [42] and dart_priority == [42],
           'C/Dart 优先计划将既有 bass.mode 槽 @42 前置')
+    check(dependent_ids == ['bass.harmonics', 'bass.harmonicblend'],
+          'APO 依赖计划仅含显式 harmonics/harmonicblend')
+    check(c_dependent_counts == [2] and dart_dependent_counts == [2]
+          and c_dependents == [40, 41] and dart_dependents == [40, 41],
+          'C/Dart 依赖元数据将 bass.mode 映射到既有谐波槽 @40/@41')
 
 
 def main():

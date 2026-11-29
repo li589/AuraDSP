@@ -1040,11 +1040,12 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         }
     }
     PublishFileErrors();
-    auto applyNumericSlot = [&](uint32_t i) {
+    auto applyNumericSlot = [&](uint32_t i, bool force) -> bool {
         // 有效位未置：App 从未写过此参数——保持引擎默认值，
         // 严禁用块内零值覆盖（位图语义见 ApoShared.h）。
-        if (!bitSet(i)) return;
-        if (snapshotValid_ && appliedNum_[i] == values[i]) return;
+        if (!bitSet(i)) return false;
+        // force 只绕过 diff 抑制；有效位、特殊分支与记账语义不变。
+        if (!force && snapshotValid_ && appliedNum_[i] == values[i]) return false;
         const char* id = kApoNumParamIds[i];
         // channels.count（第四十六轮 S2）：不再跳过——记账后
         // 由循环后 ApplyEngChResolution 与流宽合成生效宽并
@@ -1052,27 +1053,44 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         if (strcmp(id, "channels.count") == 0) {
             userCh_ = values[i];
             appliedNum_[i] = values[i];
-            return;
+            return true;
         }
         // mode 与 count 只能在循环后的同代几何请求中下发，避免跨代拼接。
         if (strcmp(id, "channels.mode") == 0) {
             if (!modeOvr) lastBlockMode_ = (int32_t)values[i];
             appliedNum_[i] = values[i];
-            return;
+            return true;
         }
         if (fillOvr && strcmp(id, "channels.upmix_fill") == 0) {
             appliedNum_[i] = values[i];
-            return;
+            return true;
         }
         uint32_t v = values[i];
-        if (fnSetParam_(engine_, id, &v, sizeof(v)) == 0) applied++;
+        const bool appliedNow = fnSetParam_(engine_, id, &v, sizeof(v)) == 0;
+        if (appliedNow) applied++;
+        // 保持既有失败记账：失败值也写入 diff 基线，值变化前不重试。
         appliedNum_[i] = values[i];
+        return appliedNow;
     };
     // bass.mode 的引擎 hook 会写入谐波配方；先重放优先槽，再让正常
     // 序号循环应用显式 harmonics/harmonicblend，保存的显式值最终获胜。
-    // 有效位、diff 抑制、失败记账与 applied 计数仍由同一 applicator 负责。
+    // 优先槽成功应用时，同快照中的有效依赖槽须强制重放，否则增量
+    // mode 变化会被 diff 抑制而丢掉显式值；首帧已在普通循环前应用的
+    // 依赖槽则显式跳过，避免同一快照重复下发。
+    bool replayedDependents[APO_NUM_PARAM_COUNT] = {};
+    uint32_t dependentOffset = 0;
     for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
-        applyNumericSlot(kApoPriorityParamIndices[p]);
+        const uint32_t dependentBegin = dependentOffset;
+        const uint32_t dependentCount = kApoPriorityDependentCounts[p];
+        dependentOffset += dependentCount;
+        if (!applyNumericSlot(kApoPriorityParamIndices[p], false)) continue;
+        for (uint32_t d = 0; d < dependentCount; ++d) {
+            const uint32_t dependentIndex =
+                kApoDependentParamIndices[dependentBegin + d];
+            if (!bitSet(dependentIndex)) continue;
+            replayedDependents[dependentIndex] = true;
+            applyNumericSlot(dependentIndex, true);
+        }
     }
     for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; i++) {
         bool isPriority = false;
@@ -1082,8 +1100,8 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
                 break;
             }
         }
-        if (isPriority) continue;
-        applyNumericSlot(i);
+        if (isPriority || replayedDependents[i]) continue;
+        applyNumericSlot(i, false);
     }
     // 覆写对齐：块从未写过 mode/fill（有效位未置、上面的循环没
     // 覆盖到）时，覆写仍须生效——与已下发哨兵比对后补下发；覆写

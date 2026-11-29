@@ -359,6 +359,12 @@ const List<int> kApoNumParamTypes = [2, 0, 1, 0, 0, 0, 2, 1, 1, 2, 2, 0, 1, 1, 0
 const int kApoPriorityParamCount = 1;
 const List<int> kApoPriorityParamIndices = [42];
 
+/// 每个优先槽的依赖数量及平坦依赖槽表；worker 仅在优先槽成功应用后
+/// 强制重放有效依赖槽，并在普通循环中跳过已重放槽。
+const List<int> kApoPriorityDependentCounts = [2];
+const int kApoDependentParamCount = 2;
+const List<int> kApoDependentParamIndices = [40, 41];
+
 /// 字符串定长槽：id→槽序号（顺序即块内排列）。
 const Map<String, int> kApoStrSlotIndex = {
   'eq.curve': 0,

@@ -15,7 +15,8 @@ id，C 侧（AuraApo worker）与 Dart 侧（isolate publisher）必须共用
 
 应用顺序元数据（不改变块布局）：bass.mode 的引擎 hook 会写入谐波配方，
 因此 worker 必须先应用它，再按序号应用显式 harmonics/harmonicblend，
-保证会话/预设保存的显式值最终获胜。优先清单只允许登记 bass.mode。
+保证会话/预设保存的显式值最终获胜。优先槽成功变化时还须强制重放其
+依赖槽，避免增量快照被 diff 抑制；依赖清单只允许 harmonics/harmonicblend。
 
 收录规则（与设计 D4 对齐）：
   - 静态数值项：表内 PARAM_FLOAT / PARAM_INT / PARAM_BOOL 宏条目
@@ -156,6 +157,12 @@ COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。
 APPLY_PRIORITY_IDS = ('bass.mode',)
 
+# 优先槽成功应用后必须强制重放的依赖槽。顺序即生成产物中的平坦顺序；
+# 每个优先槽的依赖数量另行生成，worker 不得猜测映射。
+APPLY_DEPENDENT_IDS = {
+    'bass.mode': ('bass.harmonics', 'bass.harmonicblend'),
+}
+
 # 明确豁免（不入块）及理由——分类完备性断言要求表中每个 id 必须
 # 恰好落入「入块 / 豁免 / 只读 / 字符串槽」之一，新增参数不分类即
 # 生成失败，杜绝下一批静默缺席。
@@ -239,6 +246,29 @@ def apply_priority_indices(params):
     return [index_by_id[pid] for pid in APPLY_PRIORITY_IDS]
 
 
+def apply_dependent_indices(params):
+    """Resolve per-priority dependent slots without changing numeric order."""
+    assert set(APPLY_DEPENDENT_IDS) == set(APPLY_PRIORITY_IDS), \
+        'APPLY_DEPENDENT_IDS 必须与每个优先槽一一对应'
+    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
+    counts = []
+    indices = []
+    for pid in APPLY_PRIORITY_IDS:
+        dependents = APPLY_DEPENDENT_IDS[pid]
+        assert len(dependents) == len(set(dependents)), \
+            f'APPLY_DEPENDENT_IDS 依赖槽必须唯一: {pid}'
+        assert not set(dependents) & set(APPLY_PRIORITY_IDS), \
+            f'APPLY_DEPENDENT_IDS 不得引用优先槽: {pid}'
+        missing = set(dependents) - index_by_id.keys()
+        assert not missing, \
+            f'APPLY_DEPENDENT_IDS 未在 APO 数值槽声明: {sorted(missing)}'
+        counts.append(len(dependents))
+        indices.extend(index_by_id[did] for did in dependents)
+    assert len(indices) == len(set(indices)), \
+        'APPLY_DEPENDENT_IDS 不得跨优先槽重复登记依赖槽'
+    return counts, indices
+
+
 def layout(params):
     values_off = HEADER_BYTES + MASK_BYTES
     strings_off = values_off + 4 * len(params)
@@ -253,11 +283,13 @@ def layout(params):
 
 
 def gen_c(params, values_off, strings_off, slot_offs, total, digest,
-          priority_indices):
+          priority_indices, dependent_counts, dependent_indices):
     total3 = total + 8 * 24  # v3 覆写表尾段
     ids = ',\n    '.join(f'"{pid}"' for pid, _ in params)
     types = ', '.join(str(t) for _, t in params)
     priority = ', '.join(str(i) for i in priority_indices)
+    dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
+    dependents = ', '.join(str(i) for i in dependent_indices)
     str_ids = ',\n    '.join(f'"{sid}"' for sid, _ in STRING_SLOTS)
     str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
     str_offs = ', '.join(str(o) for o in slot_offs)
@@ -280,6 +312,12 @@ static const unsigned char kApoNumParamTypes[APO_NUM_PARAM_COUNT] = {{
 // 再按数值顺序应用显式 harmonics/harmonicblend，确保保存的显式值获胜。
 #define APO_PRIORITY_PARAM_COUNT {len(priority_indices)}
 static const unsigned int kApoPriorityParamIndices[APO_PRIORITY_PARAM_COUNT] = {{ {priority} }};
+
+// 每个优先槽的依赖数量及平坦依赖槽表：优先槽成功应用后，worker 强制
+// 重放有效依赖槽并在普通循环中跳过它们，避免首帧重复应用。
+#define APO_DEPENDENT_PARAM_COUNT {len(dependent_indices)}
+static const unsigned int kApoPriorityDependentCounts[APO_PRIORITY_PARAM_COUNT] = {{ {dependent_counts_s} }};
+static const unsigned int kApoDependentParamIndices[APO_DEPENDENT_PARAM_COUNT] = {{ {dependents} }};
 
 // 字符串定长槽（顺序即块内排列）。
 #define APO_STR_SLOT_COUNT {len(STRING_SLOTS)}
@@ -311,11 +349,13 @@ static const unsigned int kApoStrSlotOffsets[APO_STR_SLOT_COUNT] = {{ {str_offs}
 
 
 def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
-             priority_indices):
+             priority_indices, dependent_counts, dependent_indices):
     total3 = total + 8 * 24  # v3 覆写表尾段
     entries = ',\n  '.join(f"'{pid}': {i}" for i, (pid, _) in enumerate(params))
     types = ', '.join(str(t) for _, t in params)
     priority = ', '.join(str(i) for i in priority_indices)
+    dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
+    dependents = ', '.join(str(i) for i in dependent_indices)
     str_entries = ',\n  '.join(
         f"'{sid}': {i}" for i, (sid, _) in enumerate(STRING_SLOTS))
     str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
@@ -337,6 +377,12 @@ const List<int> kApoNumParamTypes = [{types}];
 /// 应用优先槽（不改动数值槽序）：bass.mode 先写引擎配方，显式谐波值后覆盖。
 const int kApoPriorityParamCount = {len(priority_indices)};
 const List<int> kApoPriorityParamIndices = [{priority}];
+
+/// 每个优先槽的依赖数量及平坦依赖槽表；worker 仅在优先槽成功应用后
+/// 强制重放有效依赖槽，并在普通循环中跳过已重放槽。
+const List<int> kApoPriorityDependentCounts = [{dependent_counts_s}];
+const int kApoDependentParamCount = {len(dependent_indices)};
+const List<int> kApoDependentParamIndices = [{dependents}];
 
 /// 字符串定长槽：id→槽序号（顺序即块内排列）。
 const Map<String, int> kApoStrSlotIndex = {{
@@ -368,13 +414,15 @@ def main():
     check = '--check' in sys.argv
     params = parse_numeric_params()
     priority_indices = apply_priority_indices(params)
+    dependent_counts, dependent_indices = apply_dependent_indices(params)
     values_off, strings_off, slot_offs, total = layout(params)
     digest = sha16(PARAM_TABLE)
     outs = [
         (OUT_C, gen_c(params, values_off, strings_off, slot_offs, total, digest,
-                      priority_indices)),
+                      priority_indices, dependent_counts, dependent_indices)),
         (OUT_DART, gen_dart(params, values_off, strings_off, slot_offs, total,
-                            digest, priority_indices)),
+                            digest, priority_indices, dependent_counts,
+                            dependent_indices)),
     ]
     rc = 0
     for path, content in outs:

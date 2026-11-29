@@ -361,6 +361,12 @@ static const unsigned char kApoNumParamTypes[APO_NUM_PARAM_COUNT] = {
 #define APO_PRIORITY_PARAM_COUNT 1
 static const unsigned int kApoPriorityParamIndices[APO_PRIORITY_PARAM_COUNT] = { 42 };
 
+// 每个优先槽的依赖数量及平坦依赖槽表：优先槽成功应用后，worker 强制
+// 重放有效依赖槽并在普通循环中跳过它们，避免首帧重复应用。
+#define APO_DEPENDENT_PARAM_COUNT 2
+static const unsigned int kApoPriorityDependentCounts[APO_PRIORITY_PARAM_COUNT] = { 2 };
+static const unsigned int kApoDependentParamIndices[APO_DEPENDENT_PARAM_COUNT] = { 40, 41 };
+
 // 字符串定长槽（顺序即块内排列）。
 #define APO_STR_SLOT_COUNT 6
 static const char* const kApoStrSlotIds[APO_STR_SLOT_COUNT] = {

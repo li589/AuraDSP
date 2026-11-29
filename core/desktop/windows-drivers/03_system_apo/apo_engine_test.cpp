@@ -80,19 +80,43 @@ bool HasGlobalPrivilege() {
     return found;
 }
 
+constexpr int kSineBlockCount = 16;
+constexpr int kSineFrameCount = 512;
+
 double Rms(const float* b, int n) {
     double acc = 0;
     for (int i = 0; i < n; i++) acc += (double)b[i] * b[i];
     return sqrt(acc / n);
 }
 
-void FillSine(float* b, int frames, int startIdx) {
+void FillSine(float* b, int frames, int startIdx, double frequencyHz = 440.0) {
     for (int i = 0; i < frames; i++) {
-        float s = (float)(0.2 * sin(2 * 3.14159265358979 * 440.0 *
+        float s = (float)(0.2 * sin(2 * 3.14159265358979 * frequencyHz *
                                     (startIdx + i) / 48000.0));
         b[i * 2] = s;
         b[i * 2 + 1] = s;
     }
+}
+
+double RunSineBlocks(IAudioProcessingObjectRT* rt,
+                     APO_CONNECTION_PROPERTY** pinProps,
+                     APO_CONNECTION_PROPERTY** poutProps,
+                     int fromBlock, double frequencyHz) {
+    auto* inBuf = reinterpret_cast<float*>(pinProps[0]->pBuffer);
+    auto* outBuf = reinterpret_cast<float*>(poutProps[0]->pBuffer);
+    double acc = 0;
+    int cnt = 0;
+    for (int b = 0; b < kSineBlockCount; b++) {
+        FillSine(inBuf, kSineFrameCount, (fromBlock + b) * kSineFrameCount,
+                 frequencyHz);
+        memset(outBuf, 0, kSineFrameCount * 2 * sizeof(float));
+        rt->APOProcess(1, pinProps, 1, poutProps);
+        if (b >= kSineBlockCount / 2) {
+            acc += Rms(outBuf, kSineFrameCount * 2);
+            cnt++;
+        }
+    }
+    return acc / cnt;
 }
 
 bool PublishNumericParam(const char* id, uint32_t value) {
@@ -129,6 +153,12 @@ bool PublishNumericParam(const char* id, uint32_t value) {
     UnmapViewOfFile(pb);
     CloseHandle(h);
     return true;
+}
+
+bool PublishFloatParam(const char* id, float value) {
+    uint32_t bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    return PublishNumericParam(id, bits);
 }
 
 bool PublishStringParam(const char* id, const wchar_t* path) {
@@ -193,6 +223,12 @@ void CheckGeneratedApoApplyPlan() {
     const bool priorityOnlyMode =
         APO_PRIORITY_PARAM_COUNT == 1 && modeIdx < APO_NUM_PARAM_COUNT &&
         kApoPriorityParamIndices[0] == modeIdx;
+    const bool dependentOnlyExplicitHarmonics =
+        APO_PRIORITY_PARAM_COUNT == 1 && APO_DEPENDENT_PARAM_COUNT == 2 &&
+        kApoPriorityDependentCounts[0] == 2 &&
+        harmonicsIdx < APO_NUM_PARAM_COUNT && blendIdx < APO_NUM_PARAM_COUNT &&
+        kApoDependentParamIndices[0] == harmonicsIdx &&
+        kApoDependentParamIndices[1] == blendIdx;
 
     std::vector<uint32_t> plan;
     plan.reserve(APO_NUM_PARAM_COUNT);
@@ -231,6 +267,8 @@ void CheckGeneratedApoApplyPlan() {
         positionOf(modeIdx) < positionOf(harmonicsIdx) &&
         positionOf(modeIdx) < positionOf(blendIdx);
     check("generated APO priority plan contains only bass.mode", priorityOnlyMode);
+    check("generated APO dependents are exactly explicit harmonics and blend",
+          dependentOnlyExplicitHarmonics);
     check("generated APO apply plan orders mode before harmonics and covers every slot once",
           coversEverySlotOnce && modeBeforeHarmonics);
 }
@@ -584,7 +622,7 @@ int RunApoEngineSuite(bool trustedFixture) {
     }
 
     // 音频脚手架：16 块 × 512 帧正弦，RMS 取后 8 块（避链路瞬态）。
-    const int kBlocks = 16, kFrames = 512;
+    const int kBlocks = kSineBlockCount, kFrames = kSineFrameCount;
     static float inBuf[kFrames * 2], outBuf[kFrames * 2];
     APO_CONNECTION_PROPERTY inProp{}, outProp{};
     inProp.pBuffer = (UINT_PTR)inBuf;
@@ -594,18 +632,7 @@ int RunApoEngineSuite(bool trustedFixture) {
     APO_CONNECTION_PROPERTY* pinProps[1] = {&inProp};
     APO_CONNECTION_PROPERTY* poutProps[1] = {&outProp};
     auto runBlocks = [&](int fromBlock, double& rmsOut) {
-        double acc = 0;
-        int cnt = 0;
-        for (int b = 0; b < kBlocks; b++) {
-            FillSine(inBuf, kFrames, (fromBlock + b) * kFrames);
-            memset(outBuf, 0, sizeof(outBuf));
-            rt->APOProcess(1, pinProps, 1, poutProps);
-            if (b >= kBlocks / 2) {
-                acc += Rms(outBuf, kFrames * 2);
-                cnt++;
-            }
-        }
-        rmsOut = acc / cnt;
+        rmsOut = RunSineBlocks(rt, pinProps, poutProps, fromBlock, 440.0);
     };
     const double rmsIn = 0.2 / sqrt(2.0);
 
@@ -899,6 +926,39 @@ int RunApoEngineSuite(bool trustedFixture) {
         check("baseline processed (defaults, near unity)",
               baseRms / rmsIn > 0.7 && baseRms / rmsIn < 1.35, d);
     }
+
+    // Incremental bass.mode changes run the engine recipe hook, which writes
+    // harmonics internally. The worker must replay the unchanged explicit
+    // values from the same snapshot or returning to mode 0 audibly loses them.
+    const bool bassFixturePublished =
+        PublishFloatParam("input.gain", 0.0f) &&
+        PublishNumericParam("bass.enable", 1) &&
+        PublishFloatParam("bass.gain", 0.0f) &&
+        PublishFloatParam("bass.harmonics", 0.75f) &&
+        PublishFloatParam("bass.harmonicblend", 0.65f);
+    check("bass incremental replay fixture published", bassFixturePublished);
+    Sleep(700);
+    check("bass incremental mode 2 publish",
+          PublishNumericParam("bass.mode", 2));
+    Sleep(500);
+    const double bassMode2Rms =
+        RunSineBlocks(rt, pinProps, poutProps, kBlocks, 60.0);
+    check("bass incremental mode 0 publish",
+          PublishNumericParam("bass.mode", 0));
+    Sleep(500);
+    const double bassMode0Rms =
+        RunSineBlocks(rt, pinProps, poutProps, 2 * kBlocks, 60.0);
+    {
+        const double ratio = bassMode0Rms / bassMode2Rms;
+        char d[128];
+        snprintf(d, sizeof(d), "mode2=%.6f mode0=%.6f ratio=%.3f",
+                 bassMode2Rms, bassMode0Rms, ratio);
+        check("DECISIVE: incremental bass.mode restores explicit harmonics",
+              ratio > 0.95 && ratio < 1.05, d);
+    }
+    check("bass incremental replay cleanup publish",
+          PublishNumericParam("bass.enable", 0));
+    Sleep(500);
 
     // Geometry host regression: a mode request is pending until the next
     // process block, counts exactly one applied parameter, and telemetry
