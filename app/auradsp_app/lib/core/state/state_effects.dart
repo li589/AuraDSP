@@ -1014,6 +1014,10 @@ extension StateEffects on AppModel {
     } else if (mode == 2) {
       setBassHarmonics(0.7);
       setBassHarmonicBlend(0.7);
+    } else if (mode == 3) {
+      // [用户裁定 2026-11-29] 自定义：harmonics/blend 由用户手调，本地
+      // 与引擎 hook（mode 3 空分支）一致——都不得覆写现场值。旧实现
+      // 落进 else 分支把 harmonics 清零，用户一拖 blend 注入量就归零。
     } else {
       setBassHarmonics(0.0);
     }

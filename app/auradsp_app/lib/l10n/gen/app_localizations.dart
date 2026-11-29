@@ -637,7 +637,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHysteresis.
   ///
   /// In zh, this message translates to:
-  /// **'迟滞防抖 (Hysteresis)'**
+  /// **'迟滞防抖'**
   String get gateHysteresis;
 
   /// No description provided for @gateHintHysteresis.
@@ -649,7 +649,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateRange.
   ///
   /// In zh, this message translates to:
-  /// **'衰减底线 (Range)'**
+  /// **'衰减底线'**
   String get gateRange;
 
   /// No description provided for @gateHintRange.
@@ -661,7 +661,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHold.
   ///
   /// In zh, this message translates to:
-  /// **'保持时间 (Hold)'**
+  /// **'保持时间'**
   String get gateHold;
 
   /// No description provided for @gateHintHold.
@@ -4321,7 +4321,7 @@ abstract class AppLocalizations {
   /// No description provided for @bassBlend.
   ///
   /// In zh, this message translates to:
-  /// **'谐波色彩平衡'**
+  /// **'谐波混合比'**
   String get bassBlend;
 
   /// No description provided for @bassSubFloor.

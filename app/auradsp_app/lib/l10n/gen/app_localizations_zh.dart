@@ -301,21 +301,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintThreshold => '低于该电平的背景底噪将被衰减。太高会吃掉弱音尾音，太低门几乎不动作。';
 
   @override
-  String get gateHysteresis => '迟滞防抖 (Hysteresis)';
+  String get gateHysteresis => '迟滞防抖';
 
   @override
   String get gateHintHysteresis =>
       '开门与关门之间的电平缓冲差。防止信号在阈值临界点反复振荡抽吸，确保人声起伏时门状态平稳自然。';
 
   @override
-  String get gateRange => '衰减底线 (Range)';
+  String get gateRange => '衰减底线';
 
   @override
   String get gateHintRange =>
       '门完全关闭时的最大衰减深度。设为 -60dB 为静音，设为 -12~-24dB 可保留自然背景底噪，避免数码窒息感。';
 
   @override
-  String get gateHold => '保持时间 (Hold)';
+  String get gateHold => '保持时间';
 
   @override
   String get gateHintHold => '信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。';
@@ -2253,7 +2253,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassHarmonics => '谐波注入量';
 
   @override
-  String get bassBlend => '谐波色彩平衡';
+  String get bassBlend => '谐波混合比';
 
   @override
   String get bassSubFloor => '下潜保护切除';
