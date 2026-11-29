@@ -249,6 +249,7 @@ class ValueSlider extends StatefulWidget {
   final double value;
   final double defaultValue;
   final double min, max;
+  final int? divisions;
   final String unit;
   final bool enabled;
   final String Function(double)? format;
@@ -268,6 +269,7 @@ class ValueSlider extends StatefulWidget {
     required this.defaultValue,
     required this.min,
     required this.max,
+    this.divisions,
     required this.unit,
     required this.onChanged,
     this.onChangedEnd,
@@ -326,6 +328,7 @@ class _ValueSliderState extends State<ValueSlider> {
                   value: displayed.clamp(widget.min, widget.max),
                   min: widget.min,
                   max: widget.max,
+                  divisions: widget.divisions,
                   onChanged: widget.enabled
                       ? (v) {
                           setState(() => _dragging = v);
