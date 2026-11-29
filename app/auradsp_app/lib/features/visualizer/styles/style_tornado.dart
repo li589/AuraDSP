@@ -374,17 +374,26 @@ class _TornadoParticleField {
     u = u.clamp(0.0, 1.0);
     final profileIndex = (u * 255.0).round().clamp(0, 255);
     final radius = _radiusProfile[profileIndex] * _radiusJitter[i] * spread;
+    // 横向弯曲与湍流都必须跟着当地半径走。旧实现给定值（bend ±0.38、
+    // turbulence ±0.12），而底部半径只有 0.13：整根细柱被甩出约 3 倍半径，
+    // 还按两个不同相位的三角函数缓慢绕圈——这就是"龙卷风有时候是歪的"。
+    // 湍流占半径 38% 也让底部轮廓发毛、帧间跳动。
+    final radiusRatio = (radius / 4.05).clamp(0.0, 1.0);
+    final bendScale = 0.10 + 0.90 * radiusRatio;
+    final core = 1.0 - _smoothstep(0.45, 1.0, u);
+    final bendX = (math.sin(_flow * 0.82 + u * 2.4) * 0.30 +
+            math.sin(u * 9.0 - _flow * 0.37) * 0.08) *
+        core *
+        bendScale;
+    final bendZ = (math.cos(_flow * 0.69 - u * 2.1) * 0.22 +
+            math.cos(u * 8.1 + _flow * 0.41) * 0.07) *
+        core *
+        bendScale;
     final turbulence =
         math.sin(u * 13.0 + _colorPhase[i] * _tau + _flow * 0.7) * 0.09 +
         math.sin(u * 27.0 - _colorPhase[i] * 11.0 - _flow * 0.43) * 0.035;
-    final core = 1.0 - _smoothstep(0.32, 1.0, u);
-    final bendX =
-        math.sin(_flow * 0.82 + u * 2.4) * 0.30 * core +
-        math.sin(u * 9.0 - _flow * 0.37) * 0.08 * core;
-    final bendZ =
-        math.cos(_flow * 0.69 - u * 2.1) * 0.22 * core +
-        math.cos(u * 8.1 + _flow * 0.41) * 0.07 * core;
-    final r = radius + turbulence * (0.35 + spread * 0.18);
+    final r = radius +
+        turbulence * (0.35 + spread * 0.18) * (0.20 + 0.80 * radiusRatio);
     out[offset] = bendX + math.cos(angle) * r;
     out[offset + 1] = _floor + u * _height;
     out[offset + 2] = bendZ + math.sin(angle) * r * 0.88;

@@ -303,7 +303,10 @@ void main() {
           reason:
               'The contracting funnel must retain asymmetric centroid drift.',
         );
-        expect(mirrorError, greaterThan(0.20));
+        // [契约修订 2026-11-29] 旧阈值 0.20 按固定 ±0.38 弯曲校准；用户裁定
+        // 细底被甩出 3 倍半径看起来"歪"，弯曲改为随当地半径缩放后实测
+        // mirrorError≈0.178——仍远高于完美旋转体的 0.0，只是不再甩底。
+        expect(mirrorError, greaterThan(0.15));
       },
     );
 
