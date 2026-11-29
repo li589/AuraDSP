@@ -741,6 +741,32 @@ void main() {
       });
     }
 
+    test('v9 rejects map-valued chainOrder and reanchors valid sections', () {
+      final restored = _modelWithSeededCompressor();
+      restored.setGraphOrder('output,eq,comp');
+      restored.setFloat('post.gain', 2.75);
+      restored.appliedPresetFingerprint = 'stale-v9-chain-order-anchor';
+      restored.presetDirty = true;
+
+      expect(
+        () => SessionMemory.restoreMemoryImage(restored, {
+          'version': 9,
+          'appliedPresetFingerprint': 'stale-v9-chain-order-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'chainOrder': {'invalid': true},
+            'post': {'gain': 1.25},
+          },
+        }),
+        returnsNormally,
+      );
+
+      expect(restored.postGain, 1.25);
+      expect(restored.graphOrder, 'output,eq,comp',
+          reason: 'map-valued chainOrder must not be replayed as a section');
+      _expectReanchored(restored, 'stale-v9-chain-order-anchor');
+    });
+
     test('守护：apply() 写 activePresetName（预设高亮依赖），会话回放不得污染成 __restored__', () {
       final m = AppModel(testing: true);
       expect(m.activePresetName, isNull);

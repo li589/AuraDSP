@@ -353,8 +353,13 @@ abstract final class SessionMemory {
             for (final entry in rawParameters.entries) {
               final key = entry.key;
               final value = entry.value;
-              if (key == 'chainOrder' && value is String) {
-                params[key] = value;
+              if (key == 'chainOrder') {
+                // chainOrder 是标量字符串，不能按通用 Map 节处理。
+                if (value is String) {
+                  params[key] = value;
+                } else {
+                  parametersMalformed = true;
+                }
               } else if (key is String && value is Map) {
                 params[key] = Map<String, dynamic>.from(value);
               } else {
