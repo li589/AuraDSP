@@ -13,6 +13,17 @@ const List<double> kCompDefaultFrequencies = [
   7500,
 ];
 
+/// Canonical compressor band gains used when a node is reset.
+const List<double> kCompDefaultGains = [
+  -0.35,
+  -0.35,
+  -0.35,
+  -0.35,
+  -0.35,
+  -0.35,
+  -0.35,
+];
+
 int compTfresEngineToUi(int engineValue) =>
     kCompTfresEngineOrder.indexOf(engineValue).clamp(0, 3);
 
