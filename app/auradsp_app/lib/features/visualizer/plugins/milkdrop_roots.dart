@@ -36,6 +36,34 @@ abstract final class MilkdropRoots {
   /// 内置根的显示名（菜单第一列）。
   static const String builtinLabel = '内置';
 
+  /// 解析内置根目录：清单声明 → 运行目录约定 → 内置脚本落盘处，取第一个
+  /// 真正含脚本的。打包后的脚本在 `<exeDir>/resources/milkdrop`，但
+  /// `builtin_dirs.json` 目前并不总是存在，所以不能只依赖清单。
+  static String? resolveBuiltinDir({
+    String? manifestDir,
+    String? exeDir,
+    String? fallback,
+    MilkdropLister lister = fileSystemLister,
+  }) {
+    final candidates = <String>[
+      if (manifestDir != null && manifestDir.isNotEmpty) manifestDir,
+      if (exeDir != null && exeDir.isNotEmpty)
+        '$exeDir${Platform.pathSeparator}resources'
+            '${Platform.pathSeparator}milkdrop',
+      if (fallback != null && fallback.isNotEmpty) fallback,
+    ];
+    for (final dir in candidates) {
+      final root = MilkdropLibrary.scanFolder(
+        root: dir,
+        label: builtinLabel,
+        builtin: true,
+        list: lister,
+      );
+      if (!root.isEmpty) return dir;
+    }
+    return null;
+  }
+
   /// 组装根列表。[userDirs] 里重复/空白的项会被忽略。
   static List<MilkdropFolder> build({
     required String? builtinDir,

@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/path_memory.dart';
+import '../../../platform/platform_profile.dart';
 import '../../../core/ui_helpers.dart';
 import '../../../platform/dialogs/file_selector_dialog.dart';
 import '../../effects_page.dart' show ValueSlider;
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
+import '../plugins/milkdrop_roots.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'milkdrop_library_dialog.dart';
 import 'visualizer_drawer_widgets.dart';
@@ -518,7 +520,12 @@ class VisualizerConfigDrawer extends StatelessWidget {
                         final entry = await showDialog<MilkdropEntry>(
                           context: context,
                           builder: (_) => MilkdropLibraryDialog(
-                            builtinDir: MilkdropPreset.builtinDir,
+                            // 清单（builtin_dirs.json）目前不保证存在，先按运行目录约定找，
+                            // 再退回内置脚本落盘处；两者都空时菜单不显示内置根。
+                            builtinDir: MilkdropRoots.resolveBuiltinDir(
+                              exeDir: PlatformProfile.executableDir,
+                              fallback: MilkdropPreset.builtinDir,
+                            ),
                             initialUserDirs: PathMemory.milkdropDirs(),
                             onPick: (_) {},
                             pickDirectory: () =>
