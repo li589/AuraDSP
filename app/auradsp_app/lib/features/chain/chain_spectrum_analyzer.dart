@@ -1515,7 +1515,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 ),
               ],
 
-              // 延迟提示
+              // 延迟提示（右对齐：与左侧声道选择之间用 Spacer 隔开，
+              // 旧布局紧贴声道下拉，视觉上像同一组的控件）
+              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
