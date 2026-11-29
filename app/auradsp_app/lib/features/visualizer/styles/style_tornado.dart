@@ -335,16 +335,21 @@ class _TornadoParticleField {
     for (var i = 0; i < particleCount; i++) {
       final currentU = _heightU[i];
       final profileIndex = (currentU * 255.0).round().clamp(0, 255);
+      // 半径比例即「外圈程度」：profile 从底部 0.20 涨到顶部 4.05。
       final radiusFraction =
           (_radiusProfile[profileIndex] * _radiusJitter[i] / 4.05).clamp(
             0.0,
             1.0,
           );
-      // The reference core rises faster while the outer ring nearly stalls.
-      // Keep a small floor so particles at maximum radius cannot deadlock.
-      final riseWeight = 0.08 + 1.92 * (1.0 - radiusFraction);
+      // 旧系数 0.08 + 1.92*(1-r) 把内外圈速度差拉到约 25 倍：顶部（r≈1）
+      // 几乎停滞，粒子几秒内全被吸到顶端堆成实心云，漏斗中段被抽空
+      // （用户实测：顶部一片密、下面几乎全空，且要等很久才"稳定"）。
+      // 压到约 2.3 倍——保留「内圈快、外圈慢」的观感，但顶部持续通过，
+      // 密度呈下密上疏的漏斗，不再有死区。
+      final riseWeight = 0.52 + 0.68 * (1.0 - radiusFraction);
+      // 基础速度约 3.5 秒爬完整个高度（旧值一圈 7 秒以上）。
       final verticalVelocity =
-          (0.058 + 0.022 * _riseSpeed[i]) * _speedFactor * riseWeight;
+          (0.220 + 0.060 * _riseSpeed[i]) * _speedFactor * riseWeight;
       var u = currentU + dt * verticalVelocity;
       if (u >= 1.0) u -= 1.0;
       _heightU[i] = u;
