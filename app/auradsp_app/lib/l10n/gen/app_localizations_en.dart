@@ -3284,6 +3284,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compGranularity => 'Granularity';
 
   @override
+  String get compGranularityVeryLow => 'Very low';
+
+  @override
+  String get compGranularityLow => 'Low';
+
+  @override
+  String get compGranularityMedium => 'Medium';
+
+  @override
+  String get compGranularityHigh => 'High';
+
+  @override
+  String get compGranularityVeryHigh => 'Very high';
+
+  @override
   String get compGranularityCoarse => 'Coarse (Low Load)';
 
   @override
@@ -3302,6 +3317,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresolution => 'TF Resolution';
 
   @override
+  String get compTfresZeroLatencyShort => 'Zero latency';
+
+  @override
+  String get compTfresTransientShort => 'Transient response';
+
+  @override
+  String get compTfresBalancedShort => 'Balanced';
+
+  @override
+  String get compTfresFineShort => 'High-frequency detail';
+
+  @override
   String get compTfresTransient => 'Transient';
 
   @override
@@ -3312,6 +3339,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
+
+  @override
+  String get compMultibandFineTune => 'Multiband fine-tuning';
+
+  @override
+  String get compFreeFrequency => 'Free frequency adjustment';
+
+  @override
+  String get compResetFrequencies => 'Reset frequencies';
+
+  @override
+  String get compTransferIllustrative =>
+      'Global transfer curve is illustrative';
 
   @override
   String get compModePairBadge => 'Pair Mode';

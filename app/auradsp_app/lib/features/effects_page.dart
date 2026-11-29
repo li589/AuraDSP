@@ -30,6 +30,8 @@ import '../core/ui_helpers.dart';
 import '../engine/auradsp_ffi.dart' show kVizChannelMax;
 import '../l10n/gen/app_localizations.dart';
 import 'chrome.dart';
+import 'effects/comp_band_editor.dart';
+import 'effects/compressor_ui_contract.dart';
 import 'interactive_eq.dart';
 import 'widgets.dart';
 

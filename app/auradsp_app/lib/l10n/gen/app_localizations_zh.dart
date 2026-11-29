@@ -3111,6 +3111,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compGranularity => '分析颗粒度';
 
   @override
+  String get compGranularityVeryLow => '极低';
+
+  @override
+  String get compGranularityLow => '低';
+
+  @override
+  String get compGranularityMedium => '中等';
+
+  @override
+  String get compGranularityHigh => '高';
+
+  @override
+  String get compGranularityVeryHigh => '极高';
+
+  @override
   String get compGranularityCoarse => '粗略 (低负荷)';
 
   @override
@@ -3129,6 +3144,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compTfresolution => '时频分辨率';
 
   @override
+  String get compTfresZeroLatencyShort => '零延迟';
+
+  @override
+  String get compTfresTransientShort => '瞬态响应';
+
+  @override
+  String get compTfresBalancedShort => '平衡';
+
+  @override
+  String get compTfresFineShort => '高频解析';
+
+  @override
   String get compTfresTransient => '瞬态响应';
 
   @override
@@ -3139,6 +3166,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compTfresZeroLatency => '零延迟 (全采样率)';
+
+  @override
+  String get compMultibandFineTune => '多段微调';
+
+  @override
+  String get compFreeFrequency => '频率自由调节';
+
+  @override
+  String get compResetFrequencies => '重置频率';
+
+  @override
+  String get compTransferIllustrative => '全局传输曲线示意';
 
   @override
   String get compModePairBadge => '性能模式：逐对';

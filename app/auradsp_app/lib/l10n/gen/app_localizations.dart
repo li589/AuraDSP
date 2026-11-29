@@ -5920,6 +5920,36 @@ abstract class AppLocalizations {
   /// **'分析颗粒度'**
   String get compGranularity;
 
+  /// No description provided for @compGranularityVeryLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'极低'**
+  String get compGranularityVeryLow;
+
+  /// No description provided for @compGranularityLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'低'**
+  String get compGranularityLow;
+
+  /// No description provided for @compGranularityMedium.
+  ///
+  /// In zh, this message translates to:
+  /// **'中等'**
+  String get compGranularityMedium;
+
+  /// No description provided for @compGranularityHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'高'**
+  String get compGranularityHigh;
+
+  /// No description provided for @compGranularityVeryHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'极高'**
+  String get compGranularityVeryHigh;
+
   /// No description provided for @compGranularityCoarse.
   ///
   /// In zh, this message translates to:
@@ -5956,6 +5986,30 @@ abstract class AppLocalizations {
   /// **'时频分辨率'**
   String get compTfresolution;
 
+  /// No description provided for @compTfresZeroLatencyShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'零延迟'**
+  String get compTfresZeroLatencyShort;
+
+  /// No description provided for @compTfresTransientShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'瞬态响应'**
+  String get compTfresTransientShort;
+
+  /// No description provided for @compTfresBalancedShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'平衡'**
+  String get compTfresBalancedShort;
+
+  /// No description provided for @compTfresFineShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频解析'**
+  String get compTfresFineShort;
+
   /// No description provided for @compTfresTransient.
   ///
   /// In zh, this message translates to:
@@ -5979,6 +6033,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'零延迟 (全采样率)'**
   String get compTfresZeroLatency;
+
+  /// No description provided for @compMultibandFineTune.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段微调'**
+  String get compMultibandFineTune;
+
+  /// No description provided for @compFreeFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'频率自由调节'**
+  String get compFreeFrequency;
+
+  /// No description provided for @compResetFrequencies.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置频率'**
+  String get compResetFrequencies;
+
+  /// No description provided for @compTransferIllustrative.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局传输曲线示意'**
+  String get compTransferIllustrative;
 
   /// No description provided for @compModePairBadge.
   ///

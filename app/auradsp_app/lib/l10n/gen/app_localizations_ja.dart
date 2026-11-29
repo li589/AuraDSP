@@ -3143,6 +3143,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compGranularity => '粒度';
 
   @override
+  String get compGranularityVeryLow => '超低';
+
+  @override
+  String get compGranularityLow => '低';
+
+  @override
+  String get compGranularityMedium => '中';
+
+  @override
+  String get compGranularityHigh => '高';
+
+  @override
+  String get compGranularityVeryHigh => '超高';
+
+  @override
   String get compGranularityCoarse => '低負荷';
 
   @override
@@ -3161,6 +3176,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compTfresolution => '時間周波数分解能';
 
   @override
+  String get compTfresZeroLatencyShort => 'ゼロレイテンシ';
+
+  @override
+  String get compTfresTransientShort => '過渡応答';
+
+  @override
+  String get compTfresBalancedShort => 'バランス';
+
+  @override
+  String get compTfresFineShort => '高周波数分解能';
+
+  @override
   String get compTfresTransient => '過渡応答';
 
   @override
@@ -3171,6 +3198,18 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
+
+  @override
+  String get compMultibandFineTune => 'マルチバンド微調整';
+
+  @override
+  String get compFreeFrequency => '周波数を自由調整';
+
+  @override
+  String get compResetFrequencies => '周波数をリセット';
+
+  @override
+  String get compTransferIllustrative => 'グローバル伝達曲線の概念図';
 
   @override
   String get compModePairBadge => 'ペアモード（省電力）';
