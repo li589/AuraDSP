@@ -54,6 +54,38 @@ extern "C" {
 #include "legacy/jdsp/jdsp_header.h"
 #include "legacy/jdsp/Effects/eel2/fft.h"
 }
+
+/* ENG-5：FFTCompander 布局契约（P-069 只许尾部追加 thresholdDb/ratio）。
+ * 原守卫只是 dsp_boundary_test 里的运行时 Check 且只钉 pch 偏移与两点
+ * 相对序——headRoomdB 之后中插字段令尾部整体平移时测不出。改为编译期
+ * 相对链（与上方 ABI 哨兵同哲学：定义可见处即钉）：任一锚点间插入或
+ * 删除字段都会断裂相邻关系、编译期红。 */
+static_assert(offsetof(FFTCompander, pch) ==
+              ((offsetof(FFTCompander, oldBuf) +
+                sizeof(((FFTCompander*)nullptr)->oldBuf) +
+                alignof(ierper) - 1) / alignof(ierper)) * alignof(ierper),
+              "FFTCompander pch must retain its pre-P-069 offset");
+static_assert(offsetof(FFTCompander, headRoomdB) ==
+              ((offsetof(FFTCompander, pch) + sizeof(ierper) +
+                alignof(float) - 1) / alignof(float)) * alignof(float),
+              "FFTCompander headRoomdB must directly follow pch");
+static_assert(offsetof(FFTCompander, spectralRate) ==
+              offsetof(FFTCompander, headRoomdB) + 3 * sizeof(float),
+              "FFTCompander spectralRate must follow headRoomdB/fgt_fac/fgt_facT");
+static_assert(offsetof(FFTCompander, isMono) ==
+              ((offsetof(FFTCompander, tmp) +
+                sizeof(((FFTCompander*)nullptr)->tmp) +
+                alignof(int) - 1) / alignof(int)) * alignof(int),
+              "FFTCompander isMono must directly follow tmp");
+static_assert(offsetof(FFTCompander, thresholdDb) ==
+              offsetof(FFTCompander, isMono) + sizeof(int),
+              "FFTCompander thresholdDb must directly follow isMono (P-069 tail)");
+static_assert(offsetof(FFTCompander, ratio) ==
+              offsetof(FFTCompander, thresholdDb) + sizeof(float),
+              "FFTCompander ratio must directly follow thresholdDb");
+static_assert(offsetof(FFTCompander, ratio) + sizeof(float) ==
+              sizeof(FFTCompander),
+              "FFTCompander ratio must remain the last field (P-069 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
