@@ -674,9 +674,15 @@ void apply_comp(auradsp_handle h) {
          * 设备率上直跑 compander（comp_process_mc），立体声经 ASRC 跑在
          * jdsp.fs 工作率。路径率与已提交表率（jdsp.compTableFs）不一致
          * 时同样强制全量刷新，使模式/设备率切换后表自动收敛到当前路径
-         * （与 eq/arbmag 在 a879ed8c 的设备率口径对齐）。 */
+         * （与 eq/arbmag 在 a879ed8c 的设备率口径对齐）。
+         * 路径判读用 pending 拓扑而非 active（p.channels_mode）：提交
+         * 发生在控制线程，而 active 模式要等 RT 在下一块消费 pending
+         * 几何后才更新——按 active 判读则「先设几何、再设 comp 参数」
+         * 的宿主序列永远在旧模式下建表，且此后无任何重提交触发点。
+         * pending 是宿主已提交的拓扑意图，RT 首块即收敛到它；过渡的
+         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。 */
         const bool discrete_mc =
-            h->p.channels_mode.load(std::memory_order_relaxed) != 0;
+            h->pending_mode.load(std::memory_order_relaxed) != 0;
         const float table_fs = discrete_mc
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;

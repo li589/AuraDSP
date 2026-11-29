@@ -1580,7 +1580,11 @@ yquist * 0.999，
   `apply_comp`（engine/chain/engine_chain.cpp，非 legacy）按路径传率：
   离散 MC 传设备率 `h->sample_rate`、其余传 `jdsp->fs`，并以新增字段
   `JamesDSPLib::compTableFs` 记录已提交表率，路径率变化时强制全量
-  刷新使表自动收敛。不增加 RT 分配/锁/IO，提交仍走影子槽换指针。
+  刷新使表自动收敛。路径判读用 pending 拓扑（`pending_mode`）而非
+  active：提交在控制线程发生，active 要等 RT 消费 pending 几何后才
+  更新，按 active 判读会让「先设几何、再设参数」的宿主序列永远按旧
+  模式建表且无重提交触发点（首版修复实测无效后定罪改判）。不增加
+  RT 分配/锁/IO，提交仍走影子槽换指针。
 - **行为影响**：立体声/矩阵路径建表率不变（恒 jdsp->fs），声音不变；
   离散 MC 在 48k 设备率下与旧行为一致（表率同为 48000），仅 96k/192k
   离散场景的频段落点回到与 48k 一致的位置。
