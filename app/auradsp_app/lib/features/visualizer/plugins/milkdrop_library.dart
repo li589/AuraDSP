@@ -1,13 +1,73 @@
 // MilkDrop 库：显示名与目录扫描的唯一裁决点。
 //
-// 背景（2026-11-29 方案 §3.3）：下拉与底栏各自派生名字——下拉取声明名、
-// 底栏直接取文件名——同一个预设会显示成两个名字。这里把"叫什么"收敛成
-// 一个静态函数，UI 两侧都只能读它。
+// 背景（2026-11-29 方案 §3.3）：
+//   · 下拉与底栏各自派生名字——下拉取声明名、底栏直接取文件名——同一个预设
+//     会显示成两个名字。"叫什么"必须只有一个函数。
+//   · 预设按文件夹分类（最多两级，a/b/xxx.milk），内置目录只读、用户目录可删；
+//     UI 的级联菜单只吃这里产出的树，不自己扫盘。
+
+/// 目录项（扫描回调的最小单位，不含 IO 实现）。
+class MilkdropDirItem {
+  const MilkdropDirItem({required this.name, required this.isDirectory});
+
+  final String name;
+  final bool isDirectory;
+}
+
+/// 列目录的回调：测试注入内存树，生产注入真实文件系统。
+/// 只返回直接子项的名字与类型，扫描器自己决定递归与排序。
+typedef MilkdropLister = List<MilkdropDirItem> Function(String dirPath);
+
+/// 一个可播放的预设。
+class MilkdropEntry {
+  const MilkdropEntry({
+    required this.path,
+    required this.relPath,
+    required this.displayName,
+  });
+
+  /// 绝对路径（交给引擎加载）。
+  final String path;
+
+  /// 相对根目录的路径（`A/B/x.milk`），用于记忆与去重；换根目录不失效。
+  final String relPath;
+
+  /// 唯一显示名（下拉、底栏、提示共用）。
+  final String displayName;
+}
+
+/// 扫描出的目录节点。
+class MilkdropFolder {
+  const MilkdropFolder({
+    required this.path,
+    required this.label,
+    required this.builtin,
+    required this.folders,
+    required this.presets,
+  });
+
+  final String path;
+  final String label;
+
+  /// 内置目录禁止删除；用户目录可删（只移除登记，不删磁盘）。
+  final bool builtin;
+
+  final List<MilkdropFolder> folders;
+  final List<MilkdropEntry> presets;
+
+  bool get isEmpty => folders.isEmpty && presets.isEmpty;
+}
 
 /// MilkDrop 预设库的纯函数集合（无 IO，便于单测）。
 abstract final class MilkdropLibrary {
   /// 可识别的脚本扩展名（小写，含点）。
   static const List<String> extensions = <String>['.milk', '.milkdrop'];
+
+  /// 允许的最深文件夹层数（a/b/xxx.milk → 2）。
+  static const int maxFolderDepth = 2;
+
+  /// 单个目录最多收录的条目数：防超大目录把菜单拖垮。
+  static const int maxPerDir = 200;
 
   /// 预设显示名，唯一裁决点。
   ///
@@ -25,5 +85,77 @@ abstract final class MilkdropLibrary {
       }
     }
     return name.isNotEmpty ? name : '未命名';
+  }
+
+  /// 判断文件名是否是 MilkDrop 脚本（大小写不敏感）。
+  static bool isPresetFile(String name) {
+    final lower = name.toLowerCase();
+    return extensions.any(lower.endsWith);
+  }
+
+  /// 扫描一棵目录树。[depth] 从 0 起，达到 [maxFolderDepth] 后不再进入子目录。
+  ///
+  /// 规则：目录在前、文件在后，各自按小写名字排序；空目录被丢弃（菜单里不留
+  /// 死项）；单目录最多 [maxPerDir] 项。
+  static MilkdropFolder scanFolder({
+    required String root,
+    required String label,
+    required bool builtin,
+    required MilkdropLister list,
+    String relPrefix = '',
+    int depth = 0,
+  }) {
+    final items = list(root);
+
+    final presets = <MilkdropEntry>[];
+    final folderNames = <String>[];
+    for (final item in items) {
+      if (item.isDirectory) {
+        folderNames.add(item.name);
+      } else if (isPresetFile(item.name)) {
+        final rel = relPrefix.isEmpty ? item.name : '$relPrefix/${item.name}';
+        presets.add(
+          MilkdropEntry(
+            path: '$root/${item.name}',
+            relPath: rel,
+            displayName: displayName(item.name),
+          ),
+        );
+      }
+    }
+
+    presets.sort(
+      (a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+    );
+    if (presets.length > maxPerDir) {
+      presets.removeRange(maxPerDir, presets.length);
+    }
+
+    folderNames.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final folders = <MilkdropFolder>[];
+    if (depth < maxFolderDepth) {
+      for (final name in folderNames) {
+        final childRel = relPrefix.isEmpty ? name : '$relPrefix/$name';
+        final child = scanFolder(
+          root: '$root/$name',
+          label: name,
+          builtin: builtin,
+          list: list,
+          relPrefix: childRel,
+          depth: depth + 1,
+        );
+        // 空目录不进菜单：点进去什么都没有，比不显示更糟。
+        if (!child.isEmpty) folders.add(child);
+      }
+    }
+
+    return MilkdropFolder(
+      path: root,
+      label: label,
+      builtin: builtin,
+      folders: folders,
+      presets: presets,
+    );
   }
 }

@@ -132,6 +132,16 @@ def run_packaging():
                 core_rel_paths.add(rel)
                 full_rel_paths.add(rel)
 
+    # MilkDrop 脚本同口径全量纳入 Core 和 Full（开发源：assets/milkdrop/）。
+    # 目录结构原样保留，安装后落到 milkdrop/ 下，选择器按 ≤2 级文件夹分类读取。
+    for r, _, fs in os.walk(RESOURCE_DIR / "milkdrop"):
+        for f in fs:
+            if f.lower().endswith((".milk", ".milkdrop")):
+                p = Path(r) / f
+                rel = str(p.relative_to(RESOURCE_DIR)).replace("\\", "/")
+                core_rel_paths.add(rel)
+                full_rel_paths.add(rel)
+
     print("\n正在压缩生成各层级分发包...")
 
     # 1.1 生成 Core 核心精选包

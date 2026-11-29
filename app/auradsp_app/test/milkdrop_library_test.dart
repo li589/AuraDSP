@@ -31,4 +31,87 @@ void main() {
       expect(MilkdropLibrary.displayName('deep/er/cosmic.milk'), 'cosmic');
     });
   });
+
+  group('MilkdropLibrary.scan', () {
+    /// 用内存目录树代替真实 IO：扫描逻辑是纯函数，不该为了测试去建文件。
+    MilkdropLister tree(Map<String, List<String>> layout) {
+      return (dir) {
+        final names = layout[dir] ?? const <String>[];
+        return [
+          for (final n in names)
+            MilkdropDirItem(
+              name: n,
+              isDirectory: layout.containsKey('$dir/$n'),
+            ),
+        ];
+      };
+    }
+
+    test('folders before presets, both sorted, non-presets ignored', () {
+      final list = tree({
+        'root': ['zeta.milk', 'alpha.milk', 'notes.txt', 'Sub'],
+        'root/Sub': ['b.milkdrop'],
+      });
+      final folder = MilkdropLibrary.scanFolder(
+        root: 'root',
+        label: '内置',
+        builtin: true,
+        list: list,
+      );
+      expect(folder.folders.map((f) => f.label), ['Sub']);
+      expect(folder.presets.map((p) => p.displayName), ['alpha', 'zeta']);
+      expect(folder.presets.first.relPath, 'alpha.milk');
+      expect(folder.folders.single.presets.single.relPath, 'Sub/b.milkdrop');
+    });
+
+    test('two folder levels are scanned, a third is not entered', () {
+      final list = tree({
+        'root': ['A'],
+        'root/A': ['B', 'lvl1.milk'],
+        'root/A/B': ['C', 'lvl2.milk'],
+        'root/A/B/C': ['tooDeep.milk'],
+      });
+      final folder = MilkdropLibrary.scanFolder(
+        root: 'root',
+        label: '内置',
+        builtin: true,
+        list: list,
+      );
+      final level1 = folder.folders.single;
+      expect(level1.label, 'A');
+      expect(level1.presets.map((p) => p.displayName), ['lvl1']);
+      final level2 = level1.folders.single;
+      expect(level2.label, 'B');
+      expect(level2.presets.map((p) => p.displayName), ['lvl2']);
+      expect(level2.presets.single.relPath, 'A/B/lvl2.milk');
+      expect(level2.folders, isEmpty, reason: '第三层不进入选择器');
+    });
+
+    test('a folder with no presets is dropped instead of shown empty', () {
+      final list = tree({
+        'root': ['Empty'],
+        'root/Empty': [],
+      });
+      final folder = MilkdropLibrary.scanFolder(
+        root: 'root',
+        label: '内置',
+        builtin: true,
+        list: list,
+      );
+      expect(folder.folders, isEmpty);
+    });
+
+    test('a single directory is capped', () {
+      final list = tree({
+        'root': [for (var i = 0; i < 260; i++) 'p$i.milk'],
+      });
+      final folder = MilkdropLibrary.scanFolder(
+        root: 'root',
+        label: '内置',
+        builtin: true,
+        list: list,
+      );
+      expect(folder.presets.length, MilkdropLibrary.maxPerDir);
+    });
+  });
 }
