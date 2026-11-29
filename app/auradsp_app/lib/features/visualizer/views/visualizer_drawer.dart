@@ -7,6 +7,7 @@ import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../../effects_page.dart' show ValueSlider;
 import '../models/visualizer_types.dart';
+import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'visualizer_drawer_widgets.dart';
 
@@ -425,12 +426,15 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
+                              // 与下拉同源：先在登记表里取声明名，找不到才回退
+                              // 文件名；旧写法自己 split + 去 '.milk'，既漏了
+                              // .milkdrop，也会把 builtin: 伪路径原样显示。
                               (config.milkdropPresetPath != null &&
                                       config.milkdropPresetPath!.isNotEmpty)
-                                  ? config.milkdropPresetPath!
-                                      .split(RegExp(r'[/\\]'))
-                                      .last
-                                      .replaceAll('.milk', '')
+                                  ? MilkdropLibrary.labelFor(
+                                      config.milkdropPresetPath,
+                                      milkdropPresets ?? const <MilkdropPreset>[],
+                                    )
                                   : 'Cosmic Warp (${l.visualizerThemeSystem})',
                               style: TextStyle(
                                 fontSize: 12,

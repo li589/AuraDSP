@@ -6,6 +6,8 @@
 //   · 预设按文件夹分类（最多两级，a/b/xxx.milk），内置目录只读、用户目录可删；
 //     UI 的级联菜单只吃这里产出的树，不自己扫盘。
 
+import 'milkdrop_preset.dart';
+
 /// 目录项（扫描回调的最小单位，不含 IO 实现）。
 class MilkdropDirItem {
   const MilkdropDirItem({required this.name, required this.isDirectory});
@@ -91,6 +93,17 @@ abstract final class MilkdropLibrary {
   static bool isPresetFile(String name) {
     final lower = name.toLowerCase();
     return extensions.any(lower.endsWith);
+  }
+
+  /// 当前选中预设的标签：先在已登记的预设里按路径找声明名，找不到才回退
+  /// 文件名。`builtin:cosmic_warp` 这类伪路径只有登记表认识，直接派生会
+  /// 显示成 `builtin:cosmic_warp`。
+  static String labelFor(String? path, Iterable<MilkdropPreset> presets) {
+    if (path == null || path.isEmpty) return '';
+    for (final preset in presets) {
+      if (preset.filePath == path) return preset.name;
+    }
+    return displayName(path);
   }
 
   /// 扫描一棵目录树。[depth] 从 0 起，达到 [maxFolderDepth] 后不再进入子目录。

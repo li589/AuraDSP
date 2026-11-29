@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_library.dart';
+import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 
 void main() {
   group('MilkdropLibrary.displayName', () {
@@ -29,6 +30,26 @@ void main() {
 
     test('never leaks directories into the label', () {
       expect(MilkdropLibrary.displayName('deep/er/cosmic.milk'), 'cosmic');
+    });
+  });
+
+  group('MilkdropLibrary.labelFor', () {
+    test('resolves a builtin pseudo-path through the registry', () {
+      final presets = [
+        const MilkdropPreset(name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
+      ];
+      expect(
+        MilkdropLibrary.labelFor('builtin:cosmic_warp', presets),
+        'Cosmic Warp',
+      );
+    });
+
+    test('falls back to the file stem outside the registry', () {
+      expect(MilkdropLibrary.labelFor('/x/y/neon.milkdrop', const []), 'neon');
+    });
+
+    test('empty path yields an empty label', () {
+      expect(MilkdropLibrary.labelFor(null, const []), '');
     });
   });
 
