@@ -286,3 +286,4 @@ ssh vm-linux '
 - WSL Debian + GCC 14.2.0 直编：legacy 4/4、EQ 2/2、MC 拓扑、geometry 175 项和 13 个 DSP boundary 全部通过。
 - vm-linux Ubuntu 24.04 + GCC 13.3.0：从本地 bundle 快进到 `c6cf20aa`，标准 `cmake --preset linux-x64`、Ninja Release 构建成功，CTest **39/39 通过**（Windows 专属 VAIO 项不计入 Linux）。
 - 当前 WSL 仍无 CMake/CTest；需要标准 CTest 证据时使用 vm-linux，不伪造 WSL CTest 成功。
+- 2026-11-29 Batch 4 收尾复验：WSL Debian + GCC 14.2.0 使用全新 C++ 对象目录 `build/linux/direct-b4-final`，legacy 4/4、MC 拓扑、geometry 175 项、13 个 DSP boundary 与 `bass.mode` C API 配方均通过。vm-linux 本轮 SSH 连接超时，未把历史 VM 结果冒充本轮证据。
