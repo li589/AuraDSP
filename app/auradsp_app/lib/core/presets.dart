@@ -20,6 +20,15 @@ import 'state.dart';
 
 import 'error_sink.dart';
 import '../engine/debug_log.dart';
+
+/// Parse only finite integral versions; never truncate a fractional value.
+int? _parseIntegralVersion(Object? value) {
+  if (value is! num || !value.isFinite || value != value.truncateToDouble()) {
+    return null;
+  }
+  return value.toInt();
+}
+
 class AuraPreset {
   final int schemaVersion;
   final String name;
@@ -43,7 +52,7 @@ class AuraPreset {
 
   factory AuraPreset.fromJson(Map<String, dynamic> json) {
     return AuraPreset(
-      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
+      schemaVersion: _parseIntegralVersion(json['schemaVersion']) ?? 1,
       name: (json['name'] as String?) ?? 'Unnamed',
       category: (json['category'] as String?) ?? 'General',
       description: (json['description'] as String?) ?? '',

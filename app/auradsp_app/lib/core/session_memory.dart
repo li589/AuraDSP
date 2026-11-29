@@ -18,6 +18,15 @@ import 'state.dart';
 import 'visualizer_types.dart';
 
 import 'error_sink.dart';
+
+/// Parse only finite integral versions; null means malformed or fractional.
+int? _parseIntegralVersion(Object? value) {
+  if (value is! num || !value.isFinite || value != value.truncateToDouble()) {
+    return null;
+  }
+  return value.toInt();
+}
+
 abstract final class SessionMemory {
   static String get sessionPath =>
       '${ConfigManager.dataDir}${Platform.pathSeparator}session_state.json';
@@ -125,6 +134,9 @@ abstract final class SessionMemory {
   /// 恢复内存镜像（UI 启动初期，引擎未连接前）
   static void restoreMemoryImage(AppModel m, Map<String, dynamic> session) {
     try {
+      final rawVersion = session['version'];
+      final sessionVersion =
+          rawVersion == null ? 0 : _parseIntegralVersion(rawVersion);
       if (session['activePresetName'] is String) {
         m.activePresetName = session['activePresetName'] as String;
       }
@@ -216,8 +228,7 @@ abstract final class SessionMemory {
       }
       if (session['asioOutPair'] is num) {
         final pairRaw = (session['asioOutPair'] as num).toInt();
-        final pairVer = (session['version'] as num?)?.toInt() ?? 0;
-        m.config.asioOutPair = pairVer < 8
+        m.config.asioOutPair = sessionVersion != null && sessionVersion < 8
             ? AppConfig.migrateAsioOutPairV4(pairRaw)
             : pairRaw;
       }
@@ -328,14 +339,18 @@ abstract final class SessionMemory {
         m.savedPluginPdc = session['pluginPdc'] as bool;
       }
 
-      final sessionVersion = (session['version'] as num?)?.toInt() ?? 0;
-      final params = Map<String, dynamic>.from(
-        (session['parameters'] as Map<String, dynamic>?) ?? {},
-      );
-      if (sessionVersion < 9) {
-        // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
-        // 移除后 fullRewrite 只按当前 defaults.json 建立 comp 基线。
-        params.remove('comp');
+      final params = <String, dynamic>{};
+      if (sessionVersion != null && sessionVersion <= 9) {
+        params.addAll(
+          Map<String, dynamic>.from(
+            (session['parameters'] as Map<String, dynamic>?) ?? {},
+          ),
+        );
+        if (sessionVersion < 9) {
+          // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
+          // 移除后 fullRewrite 只按当前 defaults.json 建立 comp 基线。
+          params.remove('comp');
+        }
       }
       if (params.isNotEmpty) {
         // PresetLibrary.apply() 末尾会执行 `m.activePresetName = preset.name`。
@@ -355,9 +370,9 @@ abstract final class SessionMemory {
         m.activePresetName = restoredPresetName;
       }
 
-      // v9 起恢复会话保存的锚点/脏标记；v8 及更早丢弃旧锚点，并以恢复后的
-      // 当前状态重新锚定，避免旧 comp 语义或旧指纹算法造成误报脏态。
-      if (sessionVersion >= 9) {
+      // 仅精确 v9 恢复会话保存的锚点/脏标记。v8 及更早丢弃旧锚点，
+      // 不支持的分数/非有限/未来版本也不得回放参数或锚点；统一以当前状态重锚。
+      if (sessionVersion == 9) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;

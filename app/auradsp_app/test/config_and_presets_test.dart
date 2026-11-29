@@ -334,14 +334,21 @@ void main() {
           ..setCompEnabled(true)
           ..setCompThreshold(-24.0)
           ..setCompRatio(6.0);
+        source.appliedPresetFingerprint = PresetLibrary.fingerprintOf(source);
         for (var i = 0; i < 7; i++) {
           source.setCompFreq(i, frequencies[i]);
           source.setCompGain(i, gains[i]);
         }
+        source.setFloat('post.gain', 1.25);
+        source.evaluatePresetDirty();
+        final anchor = source.appliedPresetFingerprint;
+        expect(source.presetDirty, isTrue);
 
         expect(SessionMemory.save(source), isTrue);
         final session = SessionMemory.load()!;
         expect(session['version'], 9);
+        expect(session['presetDirty'], isTrue);
+        expect(session['appliedPresetFingerprint'], anchor);
         final comp = ((session['parameters'] as Map)['comp'] as Map);
         expect(comp['threshold'], -24.0);
         expect(comp['ratio'], 6.0);
@@ -358,6 +365,10 @@ void main() {
         expect(restored.compRatio, 6.0);
         expect(restored.compFreqs, frequencies);
         expect(restored.compGains, gains);
+        expect(restored.postGain, 1.25);
+        expect(restored.appliedPresetFingerprint, anchor);
+        expect(restored.presetDirty, isTrue);
+        expect(restored.evaluatePresetDirty(), isTrue);
       } finally {
         ConfigManager.baseDirOverride = prev;
         try {
@@ -365,6 +376,60 @@ void main() {
         } catch (_) {}
       }
     });
+
+    for (final version in <Object>[
+      10,
+      9.5,
+      double.nan,
+      double.infinity,
+      '9',
+    ]) {
+      test('session version $version does not replay state or stale anchors', () {
+        final restored = AppModel(testing: true)
+          ..setCompEnabled(true)
+          ..setCompThreshold(-31.0)
+          ..setCompRatio(9.0);
+        restored.setFloat('post.gain', 2.75);
+        restored.appliedPresetFingerprint = 'stale-unsupported-anchor';
+        restored.presetDirty = true;
+
+        SessionMemory.restoreMemoryImage(restored, {
+          'version': version,
+          'appliedPresetFingerprint': 'stale-unsupported-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'post': {'gain': 1.25},
+            'comp': {
+              'enable': false,
+              'threshold': -30.0,
+              'ratio': 8.0,
+            },
+          },
+        });
+
+        expect(
+          {
+            'postGain': restored.postGain,
+            'compOn': restored.compOn,
+            'compThreshold': restored.compThreshold,
+            'compRatio': restored.compRatio,
+          },
+          {
+            'postGain': 2.75,
+            'compOn': true,
+            'compThreshold': -31.0,
+            'compRatio': 9.0,
+          },
+          reason: 'unsupported versions must not replay any parameter group',
+        );
+        expect(restored.appliedPresetFingerprint,
+            isNot('stale-unsupported-anchor'));
+        expect(restored.appliedPresetFingerprint,
+            PresetLibrary.fingerprintOf(restored));
+        expect(restored.presetDirty, isFalse);
+        expect(restored.evaluatePresetDirty(), isFalse);
+      });
+    }
 
     test(
       'v8 sessions restore non-compressor state and reanchor without comp',
