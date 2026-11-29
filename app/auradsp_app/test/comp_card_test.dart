@@ -45,10 +45,42 @@ void main() {
       find.byKey(const ValueKey('compTfresolutionSlider')),
       findsOneWidget,
     );
+    final granularitySlider = tester.widget<ValueSlider>(
+      find.byKey(const ValueKey('compGranularitySlider')),
+    );
+    expect(granularitySlider.divisions, 4);
+    final tfSlider = tester.widget<ValueSlider>(
+      find.byKey(const ValueKey('compTfresolutionSlider')),
+    );
+    expect(tfSlider.divisions, 3);
+    tfSlider.onChanged(3);
+    await tester.pump();
+    expect(model.compTfresolution, 2);
     expect(find.text('Multiband fine-tuning'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('compResetFrequenciesButton')),
+      findsNothing,
+    );
     expect(find.byType(CompBandEditor), findsNothing);
     await tester.tap(find.byKey(const ValueKey('compMultibandSwitch')));
     await tester.pumpAndSettle();
     expect(find.byType(CompBandEditor), findsOneWidget);
+    final resetButton = find.byKey(
+      const ValueKey('compResetFrequenciesButton'),
+    );
+    final freeFrequencyLabel = find.text('Free frequency adjustment');
+    final freeFrequencySwitch = find.byKey(
+      const ValueKey('compFreeFrequencySwitch'),
+    );
+    final resetRect = tester.getRect(resetButton);
+    final labelRect = tester.getRect(freeFrequencyLabel);
+    final switchRect = tester.getRect(freeFrequencySwitch);
+    expect(labelRect.right, lessThan(resetRect.left));
+    expect(resetRect.right, lessThanOrEqualTo(switchRect.left));
+    expect(switchRect.left - resetRect.right, closeTo(AuraSpace.xs, 0.01));
+    expect(tfSlider.format!(0), 'Zero');
+    expect(tfSlider.format!(1), 'Transient');
+    expect(tfSlider.format!(2), 'Balanced');
+    expect(tfSlider.format!(3), 'Fine');
   });
 }

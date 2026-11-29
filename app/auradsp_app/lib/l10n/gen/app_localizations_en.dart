@@ -3317,16 +3317,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresolution => 'TF Resolution';
 
   @override
-  String get compTfresZeroLatencyShort => 'Zero latency';
+  String get compTfresZeroLatencyShort => 'Zero';
 
   @override
-  String get compTfresTransientShort => 'Transient response';
+  String get compTfresTransientShort => 'Transient';
 
   @override
   String get compTfresBalancedShort => 'Balanced';
 
   @override
-  String get compTfresFineShort => 'High-frequency detail';
+  String get compTfresFineShort => 'Fine';
 
   @override
   String get compTfresTransient => 'Transient';

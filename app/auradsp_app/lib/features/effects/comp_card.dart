@@ -183,6 +183,13 @@ class _CompressorCardState extends State<_CompressorCard> {
                   const SizedBox(height: AuraSpace.xs),
                   Row(
                     children: [
+                      Expanded(
+                        child: Text(
+                          l.compFreeFrequency,
+                          style: labelOf(p, color: p.text),
+                        ),
+                      ),
+                      const SizedBox(width: AuraSpace.xs),
                       IconButton(
                         key: const ValueKey('compResetFrequenciesButton'),
                         tooltip: l.compResetFrequencies,
@@ -190,12 +197,6 @@ class _CompressorCardState extends State<_CompressorCard> {
                         icon: const Icon(Icons.restart_alt_rounded, size: 18),
                       ),
                       const SizedBox(width: AuraSpace.xs),
-                      Expanded(
-                        child: Text(
-                          l.compFreeFrequency,
-                          style: labelOf(p, color: p.text),
-                        ),
-                      ),
                       AuraSwitch(
                         key: const ValueKey('compFreeFrequencySwitch'),
                         value: _freeFrequency,
