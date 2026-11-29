@@ -21,7 +21,8 @@ import '../../core/error_sink.dart';
 import '../../core/io/resource_gate.dart';
 import '../../core/channel_layout.dart';
 // arbmag_card.dart 是 effects_page.dart 的 part 文件，节点解析函数归父库。
-import '../effects_page.dart' show parseArbmagNodes;import '../../core/eel_slider_parser.dart';
+import '../effects_page.dart' show parseArbmagNodes;
+import '../../core/eel_slider_parser.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../core/ui_helpers.dart';
@@ -282,11 +283,10 @@ class FullChainTransferCalculator {
     final double norm;
     if (!isBinaural) {
       const kSpatDeg = [-30.0, 0.0, 30.0, -110.0, 110.0];
-      srcDeg.addAll([
-        for (final d in kSpatDeg) _wrapDeg(d * width - head),
-      ]);
+      srcDeg.addAll([for (final d in kSpatDeg) _wrapDeg(d * width - head)]);
       srcPowWeight.addAll([1.0, 0.5 * center * center, 1.0, 0.49, 0.49]);
-      norm = 1.0 /
+      norm =
+          1.0 /
           math.sqrt(
             2.0 +
                 0.5 * center * center +
@@ -355,9 +355,7 @@ class FullChainTransferCalculator {
       const monoSendVar = 0.5;
       for (var k = 0; k < 12; k++) {
         final dist = math.sqrt(ix[k] * ix[k] + iy[k] * iy[k]);
-        final az = _wrapDeg(
-          math.atan2(ix[k], iy[k]) * 180.0 / math.pi - head,
-        );
+        final az = _wrapDeg(math.atan2(ix[k], iy[k]) * 180.0 / math.pi - head);
         final s = math.sin(az * math.pi / 180.0);
         final gl = s > 0.0 ? 1.0 - 0.5 * s : 1.0;
         final gr = s > 0.0 ? 1.0 : 1.0 - 0.5 * (-s);
@@ -379,8 +377,8 @@ class FullChainTransferCalculator {
       for (var s = 0; s < srcDeg.length; s++) {
         final deg = srcDeg[s];
         final isCenter = deg.abs() < 0.5;
-        final isFar = !isCenter &&
-            ((deg > 0.5 && ear == 0) || (deg < -0.5 && ear == 1));
+        final isFar =
+            !isCenter && ((deg > 0.5 && ear == 0) || (deg < -0.5 && ear == 1));
         final th = deg.abs() * math.pi / 180.0;
         double headPow = 1.0;
         if (isFar) {
@@ -388,7 +386,8 @@ class FullChainTransferCalculator {
           final farGain = 1.0 - 0.5 * ax;
           final ax2 = (th / (110.0 * math.pi / 180.0)).clamp(0.0, 1.0);
           final fcLp = (8000.0 - 5500.0 * ax2).clamp(1500.0, 8000.0);
-          headPow = farGain * farGain * _calcOnePoleLpMagSq(f, fcLp, sampleRate);
+          headPow =
+              farGain * farGain * _calcOnePoleLpMagSq(f, fcLp, sampleRate);
         }
         final rear = deg.abs() > 90.0;
         final g0 = (rear ? -4.0 : 2.2) - (isFar ? 1.0 : 0.0);
@@ -546,10 +545,9 @@ class FullChainTransferCalculator {
       final gp = double.tryParse(gPre?.group(1) ?? '') ?? 0.0;
       final lp = double.tryParse(lPre?.group(1) ?? '') ?? 0.0;
       final rp = double.tryParse(rPre?.group(1) ?? '') ?? 0.0;
-      final chPreamp = gp +
-          (channel == 'FL'
-              ? lp
-              : (channel == 'FR' ? rp : 0.5 * (lp + rp)));
+      final chPreamp =
+          gp +
+          (channel == 'FL' ? lp : (channel == 'FR' ? rp : 0.5 * (lp + rp)));
       if (chPreamp != 0.0) {
         for (var i = 0; i < freqs.length; i++) {
           out[i] += chPreamp;
@@ -625,12 +623,7 @@ class FullChainTransferCalculator {
               q: q,
               sampleRate: sampleRate,
             ),
-            'NO' => calcNotchDb(
-              f: f,
-              cutoff: fc,
-              q: q,
-              sampleRate: sampleRate,
-            ),
+            'NO' => calcNotchDb(f: f, cutoff: fc, q: q, sampleRate: sampleRate),
             _ => 0.0,
           };
           out[i] += db * w;
@@ -678,15 +671,18 @@ class FullChainTransferCalculator {
       final fHi = double.tryParse(splitMatch.group(2)!) ?? 3500.0;
       final gLo = math.pow(
         10.0,
-        (_resolveEelToken('slider1', sliderValues, params, metas) ?? 0.0) / 20.0,
+        (_resolveEelToken('slider1', sliderValues, params, metas) ?? 0.0) /
+            20.0,
       );
       final gMid = math.pow(
         10.0,
-        (_resolveEelToken('slider2', sliderValues, params, metas) ?? 0.0) / 20.0,
+        (_resolveEelToken('slider2', sliderValues, params, metas) ?? 0.0) /
+            20.0,
       );
       final gHi = math.pow(
         10.0,
-        (_resolveEelToken('slider3', sliderValues, params, metas) ?? 0.0) / 20.0,
+        (_resolveEelToken('slider3', sliderValues, params, metas) ?? 0.0) /
+            20.0,
       );
       for (var i = 0; i < freqs.length; i++) {
         final f = freqs[i];
@@ -722,9 +718,8 @@ class FullChainTransferCalculator {
     }
 
     // 5. 常量乘子（如 spl0 *= 0.5 / spl0 = 0）
-    final mulMatch = RegExp(
-      r'spl[01]\s*\*=\s*([-+]?\d+(?:\.\d+)?)',
-    ).firstMatch(trimmed);
+    final mulMatch = RegExp(r'spl[01]\s*\*=\s*([-+]?\d+(?:\.\d+)?)')
+        .firstMatch(trimmed);
     if (mulMatch != null) {
       final lin = double.tryParse(mulMatch.group(1)!)?.abs() ?? 1.0;
       final db = lin <= 1e-3
@@ -749,10 +744,8 @@ class FullChainTransferCalculator {
     if (code.isEmpty) return;
 
     final chCount = model.effectiveChannelCount;
-    final isBinaural =
-        model.spatialBinaural && model.spatialOn && chCount >= 4;
-    final isDiscrete =
-        !isBinaural && chCount >= 4 && model.channelsMode == 1;
+    final isBinaural = model.spatialBinaural && model.spatialOn && chCount >= 4;
+    final isDiscrete = !isBinaural && chCount >= 4 && model.channelsMode == 1;
     final isLfe = channel == 'LFE';
     final isFrontPair = channel == 'FL' || channel == 'FR';
 
@@ -801,8 +794,10 @@ class FullChainTransferCalculator {
       } else {
         final linPow = math.pow(10.0, d / 10.0).toDouble();
         final avgPow = (1.0 - stageWeight) + stageWeight * linPow;
-        gains[i] += (10.0 * math.log(math.max(avgPow, 1e-6)) / math.ln10)
-            .clamp(-60.0, 30.0);
+        gains[i] += (10.0 * math.log(math.max(avgPow, 1e-6)) / math.ln10).clamp(
+          -60.0,
+          30.0,
+        );
       }
     }
   }
@@ -1465,127 +1460,134 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
           const SizedBox(height: AuraSpace.sm),
 
-          // 声道选择与 Voicemeeter 总线选择行
-          Wrap(
-            spacing: AuraSpace.sm,
-            runSpacing: AuraSpace.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          // 声道选择与 Voicemeeter 总线选择行（左）；延迟 chip 同行贴右缘
+          // [用户裁定 2026-11-29] 旧布局 chip 在 Wrap 里紧贴声道下拉，
+          // 独占一行又偏离标题区，最终取「同行两端」排布。
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // 声道选择胶囊组（根据当前设置动态提供 FL/FR 或全部 8 声道）
+              Expanded(
+                child: Wrap(
+                  spacing: AuraSpace.sm,
+                  runSpacing: AuraSpace.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    // 声道选择胶囊组（根据当前设置动态提供 FL/FR 或全部 8 声道）
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: p.panelRaised,
+                        borderRadius: BorderRadius.circular(AuraRadius.sm),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _channelPill(
+                            label: '全部',
+                            isSelected: _selectedChannel == 'all',
+                            onTap: () => setState(() {
+                              _selectedChannel = 'all';
+                            }),
+                            p: p,
+                          ),
+                          for (final ch in availableChannels)
+                            _channelPill(
+                              label: ch,
+                              isSelected: _selectedChannel == ch,
+                              onTap: () => setState(() {
+                                _selectedChannel = ch;
+                              }),
+                              p: p,
+                            ),
+                        ],
+                      ),
+                    ),
+
+                    // Voicemeeter 专属总线下拉菜单（严格仅在 isVbMode 下显现）
+                    if (isVb) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.alt_route_rounded,
+                              size: 14,
+                              color: p.accent,
+                            ),
+                            const SizedBox(width: 6),
+                            Text('VB 总线:', style: captionOf(p)),
+                            const SizedBox(width: 6),
+                            DropdownButtonHideUnderline(
+                              child: DropdownButton<int>(
+                                value: _selectedVbBus,
+                                dropdownColor: p.panelRaised,
+                                isDense: true,
+                                style: monoOf(
+                                  p,
+                                  size: 11,
+                                  color: p.text,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                                items: enabledVbBuses.map((b) {
+                                  final isMaster = b.index == 0;
+                                  return DropdownMenuItem<int>(
+                                    value: b.index,
+                                    child: Text(
+                                      '${b.name}${isMaster ? " (Master)" : ""}',
+                                    ),
+                                  );
+                                }).toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() {
+                                      _selectedVbBus = val;
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: AuraSpace.sm),
+              // 延迟提示（同行右缘，端到端口径与顶栏同值）
               Container(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: p.panelRaised,
-                  borderRadius: BorderRadius.circular(AuraRadius.sm),
-                  border: Border.all(color: p.hairline),
+                  color: p.bg.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(AuraRadius.xs),
+                  border: Border.all(color: p.hairline.withValues(alpha: 0.6)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _channelPill(
-                      label: '全部',
-                      isSelected: _selectedChannel == 'all',
-                      onTap: () => setState(() {
-                        _selectedChannel = 'all';
-                      }),
-                      p: p,
+                    Icon(Icons.timer_outlined, size: 13, color: p.accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
+                      style: monoOf(
+                        p,
+                        size: 11,
+                        color: p.accent,
+                      ).copyWith(fontWeight: FontWeight.w600),
                     ),
-                    for (final ch in availableChannels)
-                      _channelPill(
-                        label: ch,
-                        isSelected: _selectedChannel == ch,
-                        onTap: () => setState(() {
-                          _selectedChannel = ch;
-                        }),
-                        p: p,
-                      ),
                   ],
                 ),
               ),
-
-              // Voicemeeter 专属总线下拉菜单（严格仅在 isVbMode 下显现）
-              if (isVb) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.panelRaised,
-                    borderRadius: BorderRadius.circular(AuraRadius.sm),
-                    border: Border.all(color: p.hairline),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.alt_route_rounded, size: 14, color: p.accent),
-                      const SizedBox(width: 6),
-                      Text('VB 总线:', style: captionOf(p)),
-                      const SizedBox(width: 6),
-                      DropdownButtonHideUnderline(
-                        child: DropdownButton<int>(
-                          value: _selectedVbBus,
-                          dropdownColor: p.panelRaised,
-                          isDense: true,
-                          style: monoOf(
-                            p,
-                            size: 11,
-                            color: p.text,
-                          ).copyWith(fontWeight: FontWeight.w600),
-                          items: enabledVbBuses.map((b) {
-                            final isMaster = b.index == 0;
-                            return DropdownMenuItem<int>(
-                              value: b.index,
-                              child: Text(
-                                '${b.name}${isMaster ? " (Master)" : ""}',
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _selectedVbBus = val;
-                              });
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ],
-          ),
-
-          const SizedBox(height: AuraSpace.xs),
-
-          // 延迟提示（右对齐独占一行；[用户裁定 2026-11-29] 旧布局在
-          // Wrap 里紧贴声道下拉，视觉上像同一组控件）
-          Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: p.bg.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(AuraRadius.xs),
-                border: Border.all(color: p.hairline.withValues(alpha: 0.6)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.timer_outlined, size: 13, color: p.accent),
-                  const SizedBox(width: 4),
-                  Text(
-                    'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
-                    style: monoOf(
-                      p,
-                      size: 11,
-                      color: p.accent,
-                    ).copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
           ),
 
           const SizedBox(height: AuraSpace.sm),
