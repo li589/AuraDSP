@@ -71,6 +71,10 @@ def get_i(pid):
     return rc, v.value
 
 
+def close_to(actual, expected):
+    return abs(actual - expected) < 1e-6
+
+
 def run_sine(freq, amp=0.2, blocks=20):
     n0 = 0
     rms = 0.0
@@ -95,12 +99,33 @@ expect = 0.2 / math.sqrt(2)
 check('enable set/get', set_i('bass.enable', 1) == 0 and get_i('bass.enable') == (0, 1))
 check('gain set/get', set_f('bass.gain', 10.0) == 0 and abs(get_f('bass.gain')[1] - 10.0) < 1e-6)
 
-# 1. 关闭直通
+# 1. 直接写引擎模式必须同步谐波配方（与 UI setBassMode 同口径）
+set_f('bass.harmonics', 0.8)
+set_f('bass.harmonicblend', 0.23)
+check('bass.mode=1 harmonic recipe',
+      set_i('bass.mode', 1) == 0 and get_i('bass.mode') == (0, 1) and
+      close_to(get_f('bass.harmonics')[1], 0.35) and
+      close_to(get_f('bass.harmonicblend')[1], 0.5))
+check('bass.mode=2 harmonic recipe',
+      set_i('bass.mode', 2) == 0 and get_i('bass.mode') == (0, 2) and
+      close_to(get_f('bass.harmonics')[1], 0.7) and
+      close_to(get_f('bass.harmonicblend')[1], 0.7))
+set_f('bass.harmonics', 0.8)
+set_f('bass.harmonicblend', 0.23)
+check('bass.mode=0 harmonic recipe preserves blend',
+      set_i('bass.mode', 0) == 0 and get_i('bass.mode') == (0, 0) and
+      close_to(get_f('bass.harmonics')[1], 0.0) and
+      close_to(get_f('bass.harmonicblend')[1], 0.23))
+# 恢复出厂谐波参数，避免模式配方检查影响后续音频验收。
+set_f('bass.harmonics', 0.45)
+set_f('bass.harmonicblend', 0.5)
+
+# 2. 关闭直通
 set_i('bass.enable', 0)
 r = run_sine(60.0)
 check('disabled passthrough', abs(r - expect) / expect < 0.02, 'rms=%.5f' % r)
 
-# 2. +10dB 低频
+# 3. +10dB 低频
 set_i('bass.enable', 1)
 set_f('bass.gain', 10.0)
 r60 = run_sine(60.0, blocks=28)

@@ -56,6 +56,19 @@ static void hook_bass_gain(auradsp_handle h) {
     }
 }
 
+static void hook_bass_mode(auradsp_handle h) {
+    const int32_t mode = h->p.bass_mode.load(std::memory_order_relaxed);
+    if (mode == 1) {
+        h->p.bass_harmonics.store(0.35f, std::memory_order_relaxed);
+        h->p.bass_harmonicblend.store(0.5f, std::memory_order_relaxed);
+    } else if (mode == 2) {
+        h->p.bass_harmonics.store(0.7f, std::memory_order_relaxed);
+        h->p.bass_harmonicblend.store(0.7f, std::memory_order_relaxed);
+    } else {
+        h->p.bass_harmonics.store(0.0f, std::memory_order_relaxed);
+    }
+}
+
 static void hook_stereo_enable(auradsp_handle h) {
     if (h->open.load()) apply_stereo(h);
 }
@@ -1339,10 +1352,9 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("bass.autogain", bass_autogain, hook_fx_gains),
     PARAM_FLOAT("bass.harmonics", bass_harmonics, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("bass.harmonicblend", bass_harmonicblend, 0.0f, 1.0f, nullptr),
-    /* [PATCHED-AuraDSP P-032] 纯状态载体：ViPER 三模式是 UI 侧谐波配方宏，
-     * 引擎不据此计算，但必须有此参数才能被回读（否则 UI 选择被回读弹回 0）。
-     * 见 engine_internal.h bass_mode 处的说明。 */
-    PARAM_INT("bass.mode", bass_mode, 0, 2, nullptr),
+    /* H-04：模式与 UI setBassMode 同口径，在引擎内应用谐波配方；
+     * 0 保留当前 blend，1/2 分别写死 harmonics/blend。 */
+    PARAM_INT("bass.mode", bass_mode, 0, 2, hook_bass_mode),
     PARAM_FLOAT("bass.subfreq", bass_subfreq, 10.0f, 40.0f, nullptr),
     PARAM_FLOAT("bass.cutoff", bass_cutoff_f, 30.0f, 300.0f, nullptr),
     PARAM_BOOL("bass.oversample", bass_oversample, nullptr),

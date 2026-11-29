@@ -175,8 +175,8 @@ struct Params {
      * 0=仅回填「对应下混输入声道本块非严格零」的声道。
      * 出厂默认 0（2026-11-07）：未使用声道保持静默，用户需要时显式打开。 */
     std::atomic<int32_t>  upmix_fill{0};
-    /* WP0 脚手架：channels.count 的纯状态载体（0=自动/1=手动，同 bass.mode
-     * 模式，不参与 DSP 计算，仅保证 UI 选择可回读）。 */
+    /* WP0 脚手架：channels.count 的自动/手动模式状态载体（0=自动/1=手动），
+     * 不参与 DSP 计算，仅保证 UI 选择可回读。 */
     std::atomic<int32_t>  channels_count_mode{0};
     /* Liveprog（EEL2 实时可编程 DSP；vendor 补丁 P-001 提供 slider1..8） */
     std::atomic<int32_t>  lp_enable{0};
@@ -234,8 +234,8 @@ struct Params {
     std::atomic<int32_t>  spatial_binaural{0};     /* 1=6/8ch→2ch 双耳虚拟环绕 */
     std::atomic<int32_t>  spatial_fdn{0};          /* deprecated（WP1 移除）：旧会话写别名 */
     std::atomic<float>    spatial_late{0.25f};     /* deprecated（WP1 移除）：旧会话写别名 */
-    /* 头跟踪：headazim 始终作为手动/外部朝向消费；headtrack 仅表示外部源
-     * （OpenTrack UDP）是否开启，DSP 不区分来源。 */
+    /* 头跟踪：headtrack 是宿主 OpenTrack UDP 接收开关的引擎镜像，仅供
+     * 回读/远程状态同步，不是 DSP 处理开关；DSP 只消费有效 headazim。 */
     std::atomic<float>    spatial_headazim{0.0f}; /* 度 [-180,180] 头部偏航 */
     std::atomic<int32_t>  spatial_headtrack{0};  /* 0=关闭 1=跟随 */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
@@ -277,12 +277,9 @@ struct Params {
     std::atomic<float>    bass_subfreq{25.0f};    /* Hz [10,40] 谐波下限 */
     std::atomic<float>    bass_cutoff_f{120.0f};  /* Hz [30,300] 谐波上限 */
     std::atomic<int32_t>  bass_oversample{1};     /* 0=1x节能 1=2x高精抗混叠过采样 */
-    /* [PATCHED-AuraDSP P-032] ViPER 三模式（0=自然低音 1=纯净低音 2=超重低音）
-     * 是**UI 侧谐波配方宏**（setBassMode 写 bass.harmonics/harmonicblend），
-     * 引擎侧此前没有对应参数 → 回读 getIntNullable('bass.mode') 恒为 null，
-     * isolate 兜底成 0 后无条件覆盖 UI → 用户选任何模式都被弹回"自然低音"。
-     * 这里补一个纯状态载体参数：让回读返回用户真实选择（值域 0..2），
-     * 不参与任何 DSP 计算。 */
+    /* H-04：ViPER 三模式（0=自然低音 1=纯净低音 2=超重低音）由引擎
+     * hook_bass_mode 应用谐波配方，与 UI setBassMode 同口径；模式本身仍
+     * 通过 bass.mode 回读，0 模式保留当前 harmonicblend。 */
     std::atomic<int32_t>  bass_mode{0};
     /* 独立滤波器（RBJ biquad：HP/LP/BP，链头 gate 之后） */
     std::atomic<int32_t>  filter_enable{0};

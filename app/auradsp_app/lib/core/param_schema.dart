@@ -35,6 +35,7 @@ abstract final class ParamFlags {
   static const int realtimeSafe       = 1 << 2; // RT 线程安全 (无锁/无内存分配)
   static const int requiresDspRebuild = 1 << 3; // 修改会触发 DSP 重建 (如 FFT 点数/IR 重载)
   static const int isDerivation       = 1 << 4; // 派生参数 (UI 不直接设值，如 bass.gain)
+  static const int hostOwned          = 1 << 5; // 宿主拥有并消费；引擎仅镜像回读/远程状态
 }
 
 /// 强类型参数描述符
@@ -82,6 +83,7 @@ class ParamSpec<T> {
   bool get isSessionOnly => (flags & ParamFlags.sessionOnly) != 0;
   bool get isRealtimeSafe => (flags & ParamFlags.realtimeSafe) != 0;
   bool get isDerivation => (flags & ParamFlags.isDerivation) != 0;
+  bool get isHostOwned => (flags & ParamFlags.hostOwned) != 0;
 
   T read(AppModel m) => getter(m);
   void write(AppModel m, T val) => setter(m, clamp(val));
@@ -805,6 +807,8 @@ abstract final class ParamRegistry {
   static final spatialHeadTrack = ParamSpec<bool>(
     id: 'spatial.headtrack', section: 'spatial', key: 'headTrack',
     type: ParamType.boolean, defaultValue: ParamDefaults.spatialHeadTrack,
+    flags: ParamFlags.presetSerializable | ParamFlags.realtimeSafe |
+        ParamFlags.hostOwned,
     getter: (m) => m.spatialHeadTrack,
     setter: (m, v) => m.setSpatialHeadTrack(v),
   );

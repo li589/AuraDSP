@@ -48,6 +48,17 @@ void main() {
       }
     });
 
+    test('hostOwned 仅标记 spatial.headtrack，不标记 bass.mode', () {
+      expect(ParamRegistry.spatialHeadTrack.isHostOwned, isTrue);
+      expect(ParamRegistry.bassMode.isHostOwned, isFalse);
+      expect(
+        ParamRegistry.allParams
+            .where((spec) => spec.isHostOwned)
+            .map((spec) => spec.id),
+        ['spatial.headtrack'],
+      );
+    });
+
     test('ParamSpec clamp 与 cast 类型安全兜底', () {
       final tubeGainSpec = ParamRegistry.tubeGain;
       expect(tubeGainSpec.clamp(20.0), closeTo(12.0, 1e-6));
