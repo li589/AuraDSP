@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'config.dart';
+import 'error_sink.dart';
 import 'io/document_store.dart';
 import 'io/resource_gate.dart';
 import 'io/resource_locator.dart';
@@ -120,7 +121,8 @@ abstract final class PathMemory {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return [for (final v in decoded) if (v is String && v.isNotEmpty) v];
-    } catch (_) {
+    } catch (e, st) {
+      swallow(e, st);
       return const [];
     }
   }
