@@ -61,7 +61,11 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_feed_pcm(
     int channels);
 
 /**
- * Load a UTF-8 MilkDrop preset. Returns -3 if projectM reports a load failure.
+ * Load a UTF-8 MilkDrop preset (synchronous compatibility wrapper over the
+ * queued request API). Returns 0 on success, -3 if projectM reports a load
+ * failure, and -4 if the queued load does not complete within 10 seconds;
+ * on timeout the request is not cancelled and may still complete in the
+ * background (poll it with auradsp_projectm_read_preset_load).
  */
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_load_preset(
     auradsp_projectm_t handle, const char* preset_path);
@@ -81,8 +85,12 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
  * when superseded, -2 when unavailable, and -1 for invalid arguments/buffer.
  * current_path is optional; when supplied it is always NUL-terminated on
  * success and contains the last successfully committed preset, including on
- * failure. Rendering is frozen while a request is pending and remains frozen
- * after a superseded successful load until a later latest request succeeds.
+ * failure. Rendering is frozen while a request is pending. If a superseded
+ * successful load contaminated the live preset and the latest request then
+ * fails, the bridge automatically reloads the last committed preset and
+ * rendering resumes once that restoration completes; with no committed
+ * preset to restore, rendering stays frozen on the last completed frame
+ * until a later latest request succeeds.
  */
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_read_preset_load(
     auradsp_projectm_t handle, uint64_t request_id, char* current_path,

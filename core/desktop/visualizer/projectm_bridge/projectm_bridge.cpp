@@ -335,6 +335,10 @@ struct auradsp_projectm_context {
     int latest_preset_status = 1;
     bool preset_render_blocked = false;
     bool preset_restoration_required = false;
+    /* PM-1: nonzero while an automatic restoration load (posted after a
+     * latest-request failure on a contaminated preset) is in flight.
+     * Guarded by preset_mtx like the other preset fields. */
+    uint64_t restoration_request_id = 0;
     std::string current_preset_path;
 
     // Caller-thread side state.
@@ -735,6 +739,22 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_feed_pcm(
     return 0;
 }
 
+/* PM-1: after a latest-request failure left a contaminated preset (a
+ * superseded load had already succeeded into projectM), reload the last
+ * committed preset so rendering can resume. The restoration is an
+ * ordinary queued request tracked via ctx->restoration_request_id; if
+ * the restoration itself fails, the completion paths give up and
+ * unblock rather than freezing forever (see below). */
+static void post_restoration(auradsp_projectm_context* ctx,
+                             const std::string& restore_path) {
+    const uint64_t id = auradsp_projectm_request_preset_load(
+        static_cast<auradsp_projectm_t>(ctx), restore_path.c_str());
+    if (id != 0) {
+        std::lock_guard<std::mutex> lock(ctx->preset_mtx);
+        ctx->restoration_request_id = id;
+    }
+}
+
 AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
     auradsp_projectm_t handle, const char* preset_path) {
     if (handle == nullptr || preset_path == nullptr ||
@@ -762,11 +782,31 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
     RenderThread::instance().post([ctx, path, request_id] {
         WglContextScope gl_scope(ctx->gl);
         if (!gl_scope) {
-            std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-            if (ctx->latest_preset_request == request_id) {
-                ctx->completed_preset_request = request_id;
-                ctx->latest_preset_status = -2;
-                ctx->preset_render_blocked = ctx->preset_restoration_required;
+            std::string restore_path;
+            {
+                std::lock_guard<std::mutex> lock(ctx->preset_mtx);
+                if (ctx->latest_preset_request == request_id) {
+                    ctx->completed_preset_request = request_id;
+                    ctx->latest_preset_status = -2;
+                    if (request_id == ctx->restoration_request_id) {
+                        /* PM-1: the restoration attempt itself failed.
+                         * Give up restoring and unblock rather than
+                         * freezing forever on a stale frame. */
+                        ctx->restoration_request_id = 0;
+                        ctx->preset_restoration_required = false;
+                        ctx->preset_render_blocked = false;
+                    } else {
+                        ctx->preset_render_blocked =
+                            ctx->preset_restoration_required;
+                        if (ctx->preset_restoration_required &&
+                            !ctx->current_preset_path.empty()) {
+                            restore_path = ctx->current_preset_path;
+                        }
+                    }
+                }
+            }
+            if (!restore_path.empty()) {
+                post_restoration(ctx, restore_path);
             }
             return;
         }
@@ -782,27 +822,51 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
         } catch (...) {
             ok = false;
         }
-        std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-        if (ctx->latest_preset_request == request_id) {
-            ctx->completed_preset_request = request_id;
-            ctx->latest_preset_status = ok ? 0 : -3;
-            if (ok) {
-                ctx->current_preset_path = path;
-                ctx->preset_restoration_required = false;
-                ctx->preset_render_blocked = false;
+        std::string restore_path;
+        {
+            std::lock_guard<std::mutex> lock(ctx->preset_mtx);
+            if (ctx->latest_preset_request == request_id) {
+                ctx->completed_preset_request = request_id;
+                ctx->latest_preset_status = ok ? 0 : -3;
+                if (ok) {
+                    ctx->current_preset_path = path;
+                    ctx->preset_restoration_required = false;
+                    ctx->preset_render_blocked = false;
+                    ctx->restoration_request_id = 0;
+                } else if (request_id == ctx->restoration_request_id) {
+                    /* PM-1: the restoration attempt itself failed. Give up
+                     * restoring and unblock (render whatever projectM
+                     * currently holds) rather than freezing forever. */
+                    ctx->restoration_request_id = 0;
+                    ctx->preset_restoration_required = false;
+                    ctx->preset_render_blocked = false;
+                } else {
+                    // projectM leaves its current preset unchanged on an
+                    // ordinary failure. Resume only if no superseded success
+                    // contaminated it; if one did, restore the committed
+                    // preset (posted below, outside the lock).
+                    ctx->preset_render_blocked =
+                        ctx->preset_restoration_required;
+                    if (ctx->preset_restoration_required &&
+                        !ctx->current_preset_path.empty()) {
+                        restore_path = ctx->current_preset_path;
+                    }
+                }
             } else {
-                // projectM leaves its current preset unchanged on an ordinary
-                // failure. Resume only if no superseded success contaminated it.
-                ctx->preset_render_blocked = ctx->preset_restoration_required;
+                if (request_id == ctx->restoration_request_id) {
+                    ctx->restoration_request_id = 0;
+                }
+                if (ok) {
+                    // The uncancellable load succeeded after being superseded. Keep the
+                    // committed path and last completed frame; only a later successful
+                    // latest request may publish a path and resume rendering.
+                    ctx->preset_restoration_required = true;
+                    ctx->preset_render_blocked = true;
+                }
             }
-            return;
         }
-        if (ok) {
-            // The uncancellable load succeeded after being superseded. Keep the
-            // committed path and last completed frame; only a later successful
-            // latest request may publish a path and resume rendering.
-            ctx->preset_restoration_required = true;
-            ctx->preset_render_blocked = true;
+        if (!restore_path.empty()) {
+            post_restoration(ctx, restore_path);
         }
     });
     return request_id;
@@ -841,10 +905,18 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_load_preset(
     const uint64_t request_id =
         auradsp_projectm_request_preset_load(handle, preset_path);
     if (request_id == 0) return -2;
+    /* PM-2: bounded wait. A wedged render queue (or a lost task) must not
+     * hang the calling thread forever: 10 s is far beyond any healthy
+     * preset parse. On timeout the request is NOT cancelled — it stays
+     * queued and may still complete in the background; its outcome
+     * remains readable via auradsp_projectm_read_preset_load. */
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
     for (;;) {
         const int status =
             auradsp_projectm_read_preset_load(handle, request_id, nullptr, 0);
         if (status == 1) {
+            if (std::chrono::steady_clock::now() >= deadline) return -4;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
