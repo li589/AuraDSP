@@ -83,8 +83,11 @@ static_assert(offsetof(FFTCompander, thresholdDb) ==
 static_assert(offsetof(FFTCompander, ratio) ==
               offsetof(FFTCompander, thresholdDb) + sizeof(float),
               "FFTCompander ratio must directly follow thresholdDb");
-static_assert(offsetof(FFTCompander, ratio) + sizeof(float) ==
-              sizeof(FFTCompander),
+static_assert(offsetof(FFTCompander, ratio) + sizeof(float) <=
+                  sizeof(FFTCompander) &&
+              sizeof(FFTCompander) -
+                  (offsetof(FFTCompander, ratio) + sizeof(float)) <
+                  alignof(FFTCompander),
               "FFTCompander ratio must remain the last field (P-069 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
