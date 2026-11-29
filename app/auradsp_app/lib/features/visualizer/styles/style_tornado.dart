@@ -197,7 +197,9 @@ class _TornadoParticleField {
     final random = math.Random(0x70A0D);
     for (var i = 0; i < particleCount; i++) {
       _heightU[i] = random.nextDouble();
-      _angle[i] = random.nextDouble() * _tau;
+      // 黄金角步进替代纯随机相位：随机撒点会结块，旋转起来一片稀一片密
+      // （用户实测"散布不均匀"）。留 0.18rad 抖动避免机械感。
+      _angle[i] = (i * 2.399963229728653) % _tau + random.nextDouble() * 0.18;
       _radiusJitter[i] = 0.76 + random.nextDouble() * 0.48;
       _riseSpeed[i] = 0.78 + random.nextDouble() * 0.44;
       _spinBias[i] = 0.82 + random.nextDouble() * 0.36;
@@ -324,7 +326,11 @@ class _TornadoParticleField {
     }
     _flow += dt * 0.50 * _speedFactor;
     _introElapsed = math.min(_introDuration, _introElapsed + dt);
-    _colorShift = _smoothedMid * 0.16 + _smoothedTreble * 0.10;
+    // 旧系数（mid*0.16 + treble*0.10）峰峰值不到 0.26，肉眼几乎看不出
+    // 色彩在跟音频走。提高幅度并让低频参与，形成"随拍起伏"的色环。
+    _colorShift = _smoothedBass * 0.26 +
+        _smoothedMid * 0.34 +
+        _smoothedTreble * 0.22;
 
     for (var i = 0; i < particleCount; i++) {
       final currentU = _heightU[i];
@@ -529,7 +535,7 @@ class _TornadoParticleField {
     final y = _projectedY;
     final depth = _projectedDepth;
     final diameter =
-        ((2.35 + _particleSize[i] * 3.25) *
+        ((3.20 + _particleSize[i] * 4.60) *
                 (_cameraNear / depth) *
                 _pixelScale *
                 (1.0 + _smoothedTreble * 0.10))
