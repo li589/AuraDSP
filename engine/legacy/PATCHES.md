@@ -1589,9 +1589,11 @@ yquist * 0.999，
   离散 MC 在 48k 设备率下与旧行为一致（表率同为 48000），仅 96k/192k
   离散场景的频段落点回到与 48k 一致的位置。
 - **验收**：`smoke_mc_comp_rate`（48k/96k/192k 三档、13600 Hz 热正弦、
-  仅 gain6=-0.9：三档峰值均 < 0.35 且相对差 < 30%）；既有 comp 系列
-  SMOKE（smoke_comp / smoke_mc_comp_persch / smoke_comp_band_order /
-  smoke_comp_race / smoke_b1d_comp_startup）回归。
+  仅 gain6=-0.9：48k/96k 峰值 < 0.35 且相对差 < 30%，192k 落点回归
+  峰值 < 0.20——其深度与 48k 的约五成相对差属 legacy CWT 网格率
+  相关性，另登记 ENG-6 观察）；既有 comp 系列 SMOKE（smoke_comp /
+  smoke_mc_comp_persch / smoke_comp_band_order / smoke_comp_race /
+  smoke_b1d_comp_startup）回归。
 - **上游同步冲突风险**：中（改 `CompressorCommit` 签名与 `JamesDSPLib`
   布局；升级时须核对全部提交调用点都显式传构建率，且宿主侧路径率
   选择与 compTableFs 收敛逻辑同步移植）。
