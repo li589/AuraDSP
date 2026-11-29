@@ -553,7 +553,9 @@ extension StateEffects on AppModel {
       final spec = ParamRegistry.compFreqs[i];
       final value = spec.defaultValue;
       compFreqs[i] = value;
-      setFloat(spec.id, value);
+      _mirror(spec.id, value);
+      _markSent(spec.id);
+      send({'cmd': 'setParam', 'id': spec.id, 'value': value, 'isFloat': true});
     }
     _notifyUi();
     scheduleAutoSave();

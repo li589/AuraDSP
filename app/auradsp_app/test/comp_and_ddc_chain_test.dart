@@ -98,6 +98,49 @@ void main() {
       expect(model.compGains, equals(gainsBefore));
     });
 
+    test('frequency reset notifies once and sends only default frequencies', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompFreq(2, 1234.0);
+      model.setCompGain(2, -0.91);
+      model.setCompThreshold(-24.5);
+      final gainsBefore = List<double>.of(model.compGains);
+      model.sentParamsForTesting.clear();
+
+      var notifications = 0;
+      model.addListener(() => notifications++);
+      model.resetCompFrequencies();
+
+      expect(notifications, 1);
+      expect(model.compFreqs, equals(kCompDefaultFrequencies));
+      expect(model.compGains, equals(gainsBefore));
+      expect(model.compThreshold, -24.5);
+      expect(model.sentParamsForTesting, hasLength(7));
+      expect(
+        model.sentParamsForTesting.map((param) => param['id']),
+        ['comp.freq1', 'comp.freq2', 'comp.freq3', 'comp.freq4',
+          'comp.freq5', 'comp.freq6', 'comp.freq7'],
+      );
+      expect(
+        model.sentParamsForTesting.map((param) => param['value']),
+        kCompDefaultFrequencies,
+      );
+      expect(
+        model.sentParamsForTesting.every(
+          (param) => param['cmd'] == 'setParam' && param['isFloat'] == true,
+        ),
+        isTrue,
+      );
+      expect(
+        model.sentParamsForTesting.where(
+          (param) =>
+              param['id'] == 'comp.threshold' ||
+              (param['id'] as String).startsWith('comp.gain'),
+        ),
+        isEmpty,
+      );
+    });
+
     test('Presets capture and apply comp state', () {
       final m1 = AppModel(testing: true);
       m1.setCompEnabled(true);
