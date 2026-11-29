@@ -20,9 +20,12 @@ import 'visualizer_types.dart';
 
 import 'error_sink.dart';
 
-/// Parse only finite integral versions; null means malformed or fractional.
+/// Parse only finite, non-negative integral versions; null means malformed.
 int? _parseIntegralVersion(Object? value) {
-  if (value is! num || !value.isFinite || value != value.truncateToDouble()) {
+  if (value is! num ||
+      !value.isFinite ||
+      value < 0 ||
+      value != value.truncateToDouble()) {
     return null;
   }
   return value.toInt();
@@ -342,12 +345,28 @@ abstract final class SessionMemory {
       }
 
       final params = <String, dynamic>{};
+      var parametersMalformed = false;
       if (sessionVersion != null && sessionVersion <= 9) {
-        params.addAll(
-          Map<String, dynamic>.from(
-            (session['parameters'] as Map<String, dynamic>?) ?? {},
-          ),
-        );
+        if (session.containsKey('parameters')) {
+          final rawParameters = session['parameters'];
+          if (rawParameters is Map) {
+            for (final entry in rawParameters.entries) {
+              final key = entry.key;
+              final value = entry.value;
+              if (key == 'chainOrder' && value is String) {
+                params[key] = value;
+              } else if (key is String && value is Map) {
+                params[key] = Map<String, dynamic>.from(value);
+              } else {
+                // 非 map 的节会在 apply 的类型转换处中断整个恢复；丢弃坏节，
+                // 保留其它有效节，并让 v9 据此放弃旧锚点。
+                parametersMalformed = true;
+              }
+            }
+          } else {
+            parametersMalformed = true;
+          }
+        }
         if (sessionVersion < 9) {
           // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
           // 显式补 ParamRegistry 默认节，确保空会话/仅 comp 会话也重置
@@ -379,9 +398,10 @@ abstract final class SessionMemory {
         m.activePresetName = restoredPresetName;
       }
 
-      // 仅精确 v9 恢复会话保存的锚点/脏标记。v8 及更早丢弃旧锚点，
-      // 不支持的分数/非有限/未来版本也不得回放参数或锚点；统一以当前状态重锚。
-      if (sessionVersion == 9) {
+      // 仅精确 v9 且参数结构完整时恢复会话保存的锚点/脏标记。v8 及更早、
+      // 不支持的分数/非有限/未来版本、以及结构损坏的 v9 均不得回放旧锚点；
+      // 统一以当前状态重锚。
+      if (sessionVersion == 9 && !parametersMalformed) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;

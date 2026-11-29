@@ -84,6 +84,13 @@ void _expectCompressorDefaults(AppModel model) {
   });
 }
 
+void _expectReanchored(AppModel model, String staleAnchor) {
+  expect(model.appliedPresetFingerprint, isNot(staleAnchor));
+  expect(model.appliedPresetFingerprint, PresetLibrary.fingerprintOf(model));
+  expect(model.presetDirty, isFalse);
+  expect(model.evaluatePresetDirty(), isFalse);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -384,7 +391,8 @@ void main() {
         final source = AppModel(testing: true)
           ..setCompEnabled(true)
           ..setCompThreshold(-24.0)
-          ..setCompRatio(6.0);
+          ..setCompRatio(6.0)
+          ..setGraphOrder('comp,eq,output');
         source.appliedPresetFingerprint = PresetLibrary.fingerprintOf(source);
         for (var i = 0; i < 7; i++) {
           source.setCompFreq(i, frequencies[i]);
@@ -417,6 +425,7 @@ void main() {
         expect(restored.compFreqs, frequencies);
         expect(restored.compGains, gains);
         expect(restored.postGain, 1.25);
+        expect(restored.graphOrder, 'comp,eq,output');
         expect(restored.appliedPresetFingerprint, anchor);
         expect(restored.presetDirty, isTrue);
         expect(restored.evaluatePresetDirty(), isTrue);
@@ -483,6 +492,7 @@ void main() {
     );
 
     for (final version in <Object>[
+      -1,
       10,
       9.5,
       double.nan,
@@ -495,11 +505,13 @@ void main() {
           ..setCompThreshold(-31.0)
           ..setCompRatio(9.0);
         restored.setFloat('post.gain', 2.75);
+        restored.config.asioOutPair = 5;
         restored.appliedPresetFingerprint = 'stale-unsupported-anchor';
         restored.presetDirty = true;
 
         SessionMemory.restoreMemoryImage(restored, {
           'version': version,
+          'asioOutPair': 1,
           'appliedPresetFingerprint': 'stale-unsupported-anchor',
           'presetDirty': true,
           'parameters': {
@@ -518,14 +530,17 @@ void main() {
             'compOn': restored.compOn,
             'compThreshold': restored.compThreshold,
             'compRatio': restored.compRatio,
+            'asioOutPair': restored.config.asioOutPair,
           },
           {
             'postGain': 2.75,
             'compOn': true,
             'compThreshold': -31.0,
             'compRatio': 9.0,
+            'asioOutPair': 1,
           },
-          reason: 'unsupported versions must not replay any parameter group',
+          reason:
+              'unsupported versions must not replay parameters or migrate ASIO pairs',
         );
         expect(restored.appliedPresetFingerprint,
             isNot('stale-unsupported-anchor'));
@@ -627,6 +642,102 @@ void main() {
         final restored = _modelWithSeededCompressor();
         SessionMemory.restoreMemoryImage(restored, entry.value);
         _expectCompressorDefaults(restored);
+      });
+    }
+
+    final malformedParameterPayloads = <String, Object?>{
+      'string': 'not-a-map',
+      'list': <Object?>[],
+      'null': null,
+    };
+    for (final entry in malformedParameterPayloads.entries) {
+      test('v8 ${entry.key} parameters still reset every compressor field', () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v8-non-map-anchor';
+        restored.presetDirty = true;
+
+        expect(
+          () => SessionMemory.restoreMemoryImage(restored, {
+            'version': 8,
+            'appliedPresetFingerprint': 'stale-v8-non-map-anchor',
+            'presetDirty': true,
+            'parameters': entry.value,
+          }),
+          returnsNormally,
+        );
+
+        _expectCompressorDefaults(restored);
+        _expectReanchored(restored, 'stale-v8-non-map-anchor');
+      });
+
+      test('v9 ${entry.key} parameters replay nothing and reanchor', () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v9-non-map-anchor';
+        restored.presetDirty = true;
+
+        expect(
+          () => SessionMemory.restoreMemoryImage(restored, {
+            'version': 9,
+            'appliedPresetFingerprint': 'stale-v9-non-map-anchor',
+            'presetDirty': true,
+            'parameters': entry.value,
+          }),
+          returnsNormally,
+        );
+
+        _expectCompressorValues(restored, _seededCompressor);
+        _expectReanchored(restored, 'stale-v9-non-map-anchor');
+      });
+
+      test('v8 filters a malformed ${entry.key} section and resets comp', () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v8-section-anchor';
+        restored.presetDirty = true;
+
+        expect(
+          () => SessionMemory.restoreMemoryImage(restored, {
+            'version': 8,
+            'appliedPresetFingerprint': 'stale-v8-section-anchor',
+            'presetDirty': true,
+            'parameters': {
+              'bass': entry.value,
+              'post': {'gain': 1.25},
+              'comp': _seededCompressor,
+            },
+          }),
+          returnsNormally,
+        );
+
+        expect(restored.postGain, 1.25);
+        _expectCompressorDefaults(restored);
+        _expectReanchored(restored, 'stale-v8-section-anchor');
+      });
+
+      test('v9 applies valid sections and reanchors after a malformed '
+          '${entry.key} section', () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v9-section-anchor';
+        restored.presetDirty = true;
+
+        expect(
+          () => SessionMemory.restoreMemoryImage(restored, {
+            'version': 9,
+            'appliedPresetFingerprint': 'stale-v9-section-anchor',
+            'presetDirty': true,
+            'parameters': {
+              'bass': entry.value,
+              'post': {'gain': 1.25},
+              'comp': {'enable': false, 'threshold': -24.0, 'ratio': 6.0},
+            },
+          }),
+          returnsNormally,
+        );
+
+        expect(restored.postGain, 1.25);
+        expect(restored.compOn, isFalse);
+        expect(restored.compThreshold, -24.0);
+        expect(restored.compRatio, 6.0);
+        _expectReanchored(restored, 'stale-v9-section-anchor');
       });
     }
 
