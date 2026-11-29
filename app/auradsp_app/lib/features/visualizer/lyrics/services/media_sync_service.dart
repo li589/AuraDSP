@@ -395,10 +395,15 @@ class MediaSyncService {
         // 暂停：把已流逝时间折算进锚点后冻结
         _anchorClock(estimated);
       } else if (!_isPlaying) {
-        // 从暂停恢复：只接受更靠后的位置，避免恢复瞬间回跳
-        _anchorClock(
-          track.position > estimated ? track.position : estimated,
-        );
+        // 从暂停恢复：SMTC 快照可能滞后（仍停在暂停前的旧值），轻微滞后
+        // 保持单调时钟；但明显更靠前的位置必须接受——单曲循环回绕时
+        // position 从曲末跳回曲首，旧实现无脑取 max 会把每一次回绕都吞掉，
+        // 单调时钟永远停在曲末，歌词就此钉在最后一行（用户实测）。
+        final resumeDelta = track.position - estimated;
+        if (resumeDelta >= Duration.zero ||
+            resumeDelta <= -_backwardSeekFloor) {
+          _anchorClock(track.position);
+        }
       } else if (track.position > Duration.zero) {
         final delta = track.position - estimated;
         if (delta >= _forwardResync) {
