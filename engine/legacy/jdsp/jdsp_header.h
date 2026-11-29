@@ -95,9 +95,6 @@ typedef struct str_dynfreqdomain
 	float DREmultUniform[HALFWNDLEN_DRS];
 	float DREmult[HALFWNDLEN_DRS];
 	float oldBuf[HALFWNDLEN_DRS];
-	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
-	float thresholdDb;
-	float ratio;
 	ierper pch;
 	float headRoomdB;
 	float fgt_fac, fgt_facT;
@@ -145,6 +142,9 @@ typedef struct str_dynfreqdomain
 	float specHannReal[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1], specHannImag[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1];
 	cplx tmp[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1];
 	int isMono; /* [PATCHED-AuraDSP P-034] 1=跳过通道 1 (Right) 的 FFT/CWT/STFT，节约 50% CPU */
+	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
+	float thresholdDb;
+	float ratio;
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp

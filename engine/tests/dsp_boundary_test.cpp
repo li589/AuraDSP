@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -594,6 +595,19 @@ int RunLimiterDequeBoundary() {
 }
 
 void test_compressor() {
+    const std::size_t oldBufEnd =
+        offsetof(FFTCompander, oldBuf) +
+        sizeof(((FFTCompander*)nullptr)->oldBuf);
+    const std::size_t pchAlignment = alignof(ierper);
+    const std::size_t alignedPchOffset =
+        ((oldBufEnd + pchAlignment - 1) / pchAlignment) * pchAlignment;
+    Check(offsetof(FFTCompander, pch) == alignedPchOffset,
+          "compressor pch must retain its pre-P-069 offset");
+    Check(offsetof(FFTCompander, thresholdDb) > offsetof(FFTCompander, isMono),
+          "compressor thresholdDb must follow the pre-existing fields");
+    Check(offsetof(FFTCompander, ratio) > offsetof(FFTCompander, isMono),
+          "compressor ratio must follow the pre-existing fields");
+
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
     cm->thresholdDb = -18.0f;
