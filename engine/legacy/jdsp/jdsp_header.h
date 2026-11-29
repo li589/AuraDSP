@@ -666,6 +666,10 @@ typedef struct dspsys
 	// Effect
 	// Compressor
 	int compEnabled, compForceRefresh;
+	/* [PATCHED-AuraDSP P-070] 当前活动快照频段表的构建采样率（Hz）：
+	 * 立体声路径 = fs（ASRC 工作率），离散 MC 路径 = 设备率。宿主
+	 * apply_comp 在路径率变化时据此强制全量刷新；0 = 尚未提交。 */
+	float compTableFs;
 	/* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（替代原单体内嵌 FFTCompander comp）：
 	 * RT 块首读一次 compActive 即得一致快照（x86-64 对齐指针存/取即原子，
 	 * 数据依赖保证读取顺序）；控制线程在非活动槽 compSlots[] 上全量拷贝 +
@@ -865,13 +869,15 @@ extern void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
  * 否则又是"报得比听得少"。 */
 extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int blockLen);
 /* [PATCHED-AuraDSP P-018 B1-c] 影子构建 + 原子换指针一体化提交（RT 零锁等待）。
- * 参数：新 compander 参数（fgt_facT/granularity/tfresolution，变化或
+ * 参数：tableFs = 频段表构建采样率（[PATCHED-AuraDSP P-070]：立体声传
+ * jdsp->fs，离散 MC 传设备率，见 dynamic.c 的 CompressorCommit 注）；
+ * 新 compander 参数（fgt_facT/granularity/tfresolution，变化或
  * forceRefresh 时触发 FFTCompanderInit 全量重算）；freq/gains/cpy 非空且
  * cpy=1 时复制新增益曲线；applyCurve=1 时重算 pchip/DREmult 曲线。
  * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
  * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
-extern int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
+extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
                             int tfresolution, float thresholdDb, float ratio,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);

@@ -1564,3 +1564,30 @@ yquist * 0.999，
   七段不变与 Stereo/MC 路径；并发 SMOKE  hammer threshold/ratio。
 - **上游同步冲突风险**：中（改 `FFTCompander` 布局、检波增益公式、初始化与
   shadow commit 签名；升级时须核对全部处理路径使用同一 helper 及状态复位语义）。
+
+## P-070 dynamic.c + jdsp_header.h — CompressorCommit 频段表构建率显式化（2026-11-30，ENG-1 / C-04 残留）
+
+- **问题**：离散多声道链 `comp_process_mc` 在设备采样率上逐声道直跑
+  FFTCompander，但 `CompressorCommit` 的频段表（FFTCompanderInit /
+  CompressorApplyParamTail / CompressorApplyCurve）一律以 `jdsp->fs`
+  （ASRC 工作率，恒 48000）构建：设备率 96k/192k 时整张频段图按率比
+  错位。探针实测（仅 gain6=-0.9 扫频）：48k 作用中心 13600 Hz，96k
+  整体上移 2 倍到 27200 Hz、13600 只剩裙边。eq/arbmag 已在 a879ed8c
+  改用设备率，comp 为同批 C-04 唯一残留。
+- **修法**：`CompressorCommit` 新增 `tableFs` 参数，三处建表调用改用
+  它；legacy 内部调用方（CompressorEnable / CompressorSetParam /
+  CompressorSetGain）传 `jdsp->fs`（立体声语义不变）；宿主
+  `apply_comp`（engine/chain/engine_chain.cpp，非 legacy）按路径传率：
+  离散 MC 传设备率 `h->sample_rate`、其余传 `jdsp->fs`，并以新增字段
+  `JamesDSPLib::compTableFs` 记录已提交表率，路径率变化时强制全量
+  刷新使表自动收敛。不增加 RT 分配/锁/IO，提交仍走影子槽换指针。
+- **行为影响**：立体声/矩阵路径建表率不变（恒 jdsp->fs），声音不变；
+  离散 MC 在 48k 设备率下与旧行为一致（表率同为 48000），仅 96k/192k
+  离散场景的频段落点回到与 48k 一致的位置。
+- **验收**：`smoke_mc_comp_rate`（48k/96k/192k 三档、13600 Hz 热正弦、
+  仅 gain6=-0.9：三档峰值均 < 0.35 且相对差 < 30%）；既有 comp 系列
+  SMOKE（smoke_comp / smoke_mc_comp_persch / smoke_comp_band_order /
+  smoke_comp_race / smoke_b1d_comp_startup）回归。
+- **上游同步冲突风险**：中（改 `CompressorCommit` 签名与 `JamesDSPLib`
+  布局；升级时须核对全部提交调用点都显式传构建率，且宿主侧路径率
+  选择与 compTableFs 收敛逻辑同步移植）。

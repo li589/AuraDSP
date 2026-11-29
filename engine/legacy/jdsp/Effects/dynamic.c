@@ -2125,8 +2125,12 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
 }
 /* [PATCHED-AuraDSP P-034] 逐声道重建提交：遍历 8 个声道活动槽。
  * 每个声道重建后立即发布，不是八声道全事务；后续声道返回 -4 时
- * 不回滚先前已发布声道，调用方须保留刷新请求并在重试中继续收敛。 */
-int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
+ * 不回滚先前已发布声道，调用方须保留刷新请求并在重试中继续收敛。
+ * [PATCHED-AuraDSP P-070] 频段表构建率改由调用方显式传入 tableFs：
+ * 立体声路径传 jdsp->fs（ASRC 工作率），离散 MC 路径传设备率——
+ * comp_process_mc 在设备率上直跑 compander，表若按工作率构建，
+ * 96k/192k 下整张频段图按率比错位（ENG-1 / C-04 残留）。 */
+int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
                      int tfresolution, float thresholdDb, float ratio,
                      char forceRefresh, const double *freq, const double *gains,
                      char cpy, char applyCurve)
@@ -2156,11 +2160,11 @@ int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
 		/* 构建（只写影子槽，与 RT 零交集） */
 		if (initWillRun)
 		{
-			FFTCompanderInit(cm, jdsp->fs, tfresolution, 3, 1.0);
+			FFTCompanderInit(cm, tableFs, tfresolution, 3, 1.0);
 			cm->fgt_facT = fgt_facT;
 			cm->tfresolution = tfresolution;
 			cm->granularity = granularity;
-			CompressorApplyParamTail(cm, jdsp->fs);
+			CompressorApplyParamTail(cm, tableFs);
 		}
 		if (cpy && freq && gains)
 		{
@@ -2168,7 +2172,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
 			memcpy(cm->gains2 + 1, gains, NUMPTS_DRS * sizeof(double));
 		}
 		if (applyCurve)
-			CompressorApplyCurve(cm, jdsp->fs);
+			CompressorApplyCurve(cm, tableFs);
 		/* [PATCHED-AuraDSP P-069] 八个影子槽接收同一组宏参数；不进入
 		 * initWillRun，调阈值/比率不重建 OLA、检波器或滤波器状态。 */
 		cm->thresholdDb = thresholdDb;
@@ -2215,6 +2219,7 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 	}
 	jdsp->compProcCount = 0;
 	jdsp->compSwapProc = 0;
+	jdsp->compTableFs = 0.0f; /* [PATCHED-AuraDSP P-070] 尚未提交过频段表 */
 	jdsp->compInFlight = 0;
 	jdsp->comp_gr = 0.0f;
 }
@@ -2239,7 +2244,7 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 		 * 丢掉刷新语义。此前停用时，失败的刷新不得因本次 Enable 请求
 		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
 		FFTCompander *a = jdsp->compActive[0];
-		if (a && CompressorCommit(jdsp, a->fgt_facT, a->granularity,
+		if (a && CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity,
 		                          a->tfresolution, a->thresholdDb, a->ratio,
 		                          1, 0, 0, 0, 1) == 1)
 			jdsp->compForceRefresh = 0;
@@ -2267,7 +2272,7 @@ void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int 
 	FFTCompander *a = jdsp->compActive[0];
 	if (!a)
 		return;
-	CompressorCommit(jdsp, fgt_facT, granularity, tfresolution,
+	CompressorCommit(jdsp, jdsp->fs, fgt_facT, granularity, tfresolution,
 	                 a->thresholdDb, a->ratio, forceRefresh, 0, 0, 0, 1);
 }
 
@@ -2278,7 +2283,7 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 	FFTCompander *a = jdsp->compActive[0];
 	if (!a)
 		return;
-	CompressorCommit(jdsp, a->fgt_facT, a->granularity, a->tfresolution,
+	CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity, a->tfresolution,
 	                 a->thresholdDb, a->ratio, 0, freq, gains, cpy, 1);
 }
 

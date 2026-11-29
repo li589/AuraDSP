@@ -670,8 +670,19 @@ void apply_comp(auradsp_handle h) {
          * 重置环形缓冲区，杜绝拖动滑块时音频断续。
          * 若 granularity/tfresolution/timeconstant 变更，CompressorCommit 内部
          * initWillRun 仍会自动识别并安全重建。 */
-        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled;
-        const int commitResult = CompressorCommit(&h->jdsp,
+        /* ENG-1（P-070）：频段表必须按消费路径的采样率构建——离散 MC 在
+         * 设备率上直跑 compander（comp_process_mc），立体声经 ASRC 跑在
+         * jdsp.fs 工作率。路径率与已提交表率（jdsp.compTableFs）不一致
+         * 时同样强制全量刷新，使模式/设备率切换后表自动收敛到当前路径
+         * （与 eq/arbmag 在 a879ed8c 的设备率口径对齐）。 */
+        const bool discrete_mc =
+            h->p.channels_mode.load(std::memory_order_relaxed) != 0;
+        const float table_fs = discrete_mc
+            ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
+            : (float)h->jdsp.fs;
+        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
+                            h->jdsp.compTableFs != table_fs;
+        const int commitResult = CompressorCommit(&h->jdsp, table_fs,
                          h->p.comp_timeconstant.load(std::memory_order_relaxed),
                          h->p.comp_granularity.load(std::memory_order_relaxed),
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
@@ -681,6 +692,7 @@ void apply_comp(auradsp_handle h) {
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;
             h->jdsp.compEnabled = 1;
+            h->jdsp.compTableFs = table_fs;
         } else {
             /* P-069：提交逐声道立即发布，失败时先前声道可能已换入新快照，
              * 后续声道仍为旧快照；保留刷新请求，绝不在失败时新启用压限器。 */
