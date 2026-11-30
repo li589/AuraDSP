@@ -184,7 +184,9 @@ class _SpatialReverbAdvanced extends StatelessWidget {
         '${(m.reverbOutputGain >= 0 ? "+" : "")}${m.reverbOutputGain.toStringAsFixed(1)} dB';
     final roomStr =
         '${(m.fvRoomSize).toStringAsFixed(1)}x · ${(m.fvDecay * 100).toStringAsFixed(0)}%';
-    final maxWidth = m.reverbMcPath ? 2.0 : 1.0;
+    // R-H06：两条路径共用 ParamSpec 语义域 [0.2, 2.0]——立体声路径自
+    // ENG-2（P-071）起 width>1 已真加宽，滑块不再钳 1.0。
+    const maxWidth = 2.0;
 
     return AdvancedSection(
       summary: '$roomStr · $agcStr · $trimStr',

@@ -286,7 +286,7 @@
   "reverbHintMix": "Reverb level ratio. Higher = more spacious, hall-like ambience.",
   "reverbHintSize": "Simulated room size. Larger = wider stage and longer reflection gaps.",
   "reverbHintDecay": "Reverb decay time. Higher = longer tails.",
-  "reverbHintWidth": "Binaural width of the reverb; wraps echoes around the head.",
+  "reverbHintWidth": "Stereo width applied to the reverb wet difference: 1.0 keeps the original width; above 1.0 the M/S side component is amplified, up to 2.0.",
   "reverbHintDamp": "High-frequency damping. Higher = warmer; lower = brighter.",
   "reverbHintDry": "Dry signal retention; keeps vocals articulate and solid.",
   "reverbHintWidthMc": "Multichannel FDN width: only FL/FR, SL/SR and BL/BR are widened; C and LFE stay untouched.",
