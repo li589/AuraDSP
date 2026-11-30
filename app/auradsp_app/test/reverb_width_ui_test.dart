@@ -2,6 +2,7 @@
 // ENG-2（P-071）已让立体声路径在 width>1 时真加宽（湿声差值 M/S 侧分量
 // 放大），但滑块在立体声路径仍钳在 1.0，用户够不到。本测试钉住：
 // 两条路径滑块 max 均为 2.0、设 2.0 后模型回读一致、说明文案按路径分支。
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects_page.dart';
