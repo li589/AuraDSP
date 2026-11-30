@@ -49,6 +49,49 @@ void main() {
       expect(res.isBusBypassed, isFalse);
     });
 
+    test('TST-3: arbmag 折入最终频响（8c72f311 补测）', () {
+      final model = AppModel(testing: true);
+      model.arbmagReady = true;
+      model.arbmagString = 'GraphicEQ: 200 0; 1000 6; 5000 0';
+
+      model.arbmagOn = false;
+      final base = FullChainTransferCalculator.compute(
+        model: model,
+        channel: 'stereo',
+      );
+      model.arbmagOn = true;
+      final withArb = FullChainTransferCalculator.compute(
+        model: model,
+        channel: 'stereo',
+      );
+
+      int nearest(double f) {
+        var best = 0;
+        var bestErr = double.infinity;
+        for (var i = 0; i < base.frequencies.length; i++) {
+          final err = (base.frequencies[i] / f - 1).abs();
+          if (err < bestErr) {
+            bestErr = err;
+            best = i;
+          }
+        }
+        return best;
+      }
+
+      final i1000 = nearest(1000);
+      final i200 = nearest(200);
+      expect(
+        withArb.gainsDb[i1000] - base.gainsDb[i1000],
+        closeTo(6.0, 0.3),
+        reason: 'arbmag 节点 1000Hz/+6dB 必须折入最终频响',
+      );
+      expect(
+        withArb.gainsDb[i200] - base.gainsDb[i200],
+        closeTo(0.0, 0.3),
+        reason: '节点 200Hz/0dB 处不得被 arbmag 抬升',
+      );
+    });
+
     test('Filter 开启后高低切频响响应计算准确', () {
       final model = AppModel(testing: true);
       model.filterOn = true;

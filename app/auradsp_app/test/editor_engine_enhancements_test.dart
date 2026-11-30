@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/eel_slider_parser.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
@@ -158,6 +159,42 @@ slider2:0.5<0.0,1.0,0.05>Dry Wet Mix
       expect(model.compGains, gainsBefore);
       expect(model.mirrorFloat('comp.threshold', 99.0), closeTo(-24.0, 1e-6));
       expect(model.mirrorFloat('comp.ratio', 99.0), closeTo(6.0, 1e-6));
+    });
+
+    test('TST-5: threshold 现行口径——立即下发、逐次不丢、末值收敛', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.sentParamsForTesting.clear();
+      for (var i = 0; i < 50; i++) {
+        model.setCompThreshold(-48.0 + i * 0.5);
+      }
+      final sends = model.sentParamsForTesting
+          .where((e) => e['id'] == ParamId.compThreshold)
+          .toList();
+      // 93af07eb 重设计后的口径：真实参数始终立即下发（forceFlush
+      // 仅保留调用兼容），无节流丢弃。旧「防风暴节流」用例随行为
+      // 变更退役，本用例钉现行口径：50 次调用 50 次下发、末次即
+      // 末值、mirror 同步——节流若被重新引入并丢弃中间/末值即红。
+      expect(sends.length, 50);
+      expect(sends.last['value'], closeTo(-23.5, 1e-6));
+      expect(model.compThreshold, closeTo(-23.5, 1e-6));
+      expect(model.mirrorFloat('comp.threshold', 99.0), closeTo(-23.5, 1e-6));
+    });
+
+    test('TST-5: 七段 compGains 逐段下发且 mirror 同值', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      const gains = [-0.11, -0.22, -0.33, -0.44, -0.55, -0.66, -0.77];
+      for (var i = 0; i < 7; i++) {
+        model.setCompGain(i, gains[i]);
+      }
+      for (var i = 0; i < 7; i++) {
+        expect(model.compGains[i], closeTo(gains[i], 1e-6));
+        expect(
+          model.mirrorFloat('comp.gain${i + 1}', 99.0),
+          closeTo(gains[i], 1e-6),
+        );
+      }
     });
   });
 }
