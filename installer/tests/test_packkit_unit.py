@@ -404,11 +404,43 @@ def test_release_setup_unsigned_env_guard() -> None:
             check("env 干净 + setup：正常 spawn", run_mock.call_count == 1)
 
 
+def test_signer_thumbprint_failures() -> None:
+    print("== 发布者指纹解析失败口径（INS-13） ==")
+    args = mock.Mock(cert_thumbprint="")
+    fake_os = mock.Mock()
+    fake_os.name = "nt"
+    fake_os.environ = {"AURADSP_SIGN_PFX": r"C:\x.pfx",
+                       "AURADSP_SIGN_PASS": "s3cret-value"}
+    bad = mock.Mock(returncode=1, stdout="")
+    with mock.patch.object(signing, "os", fake_os), \
+            mock.patch.object(signing, "_run_ps", return_value=bad) as ps_mock:
+        try:
+            signing.resolve_signer_thumbprint(args)
+        except SystemExit:
+            check("PFX 读取失败抛 SystemExit（die 口径）", True)
+        except RuntimeError:
+            check("PFX 读取失败抛 SystemExit（die 口径）", False)
+        else:
+            check("PFX 读取失败抛 SystemExit（die 口径）", False)
+        called_ps = ps_mock.call_args[0][0] if ps_mock.call_args else ""
+        check("PS 命令不含口令明文", "s3cret-value" not in called_ps,
+              f"→ {called_ps[:80]}")
+    good = mock.Mock(
+        returncode=0,
+        stdout="00112233445566778899AABBCCDDEEFF00112233\n")
+    with mock.patch.object(signing, "os", fake_os), \
+            mock.patch.object(signing, "_run_ps", return_value=good):
+        thumb = signing.resolve_signer_thumbprint(args)
+        check("PFX 成功路径返回指纹",
+              thumb == "00112233445566778899AABBCCDDEEFF00112233")
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
                test_setup_image, test_version, test_installer_unsigned_test_mode,
                test_release_setup_unsigned_env_guard,
+               test_signer_thumbprint_failures,
                test_driver_signature_gate):
         fn()
         print()
