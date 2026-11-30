@@ -60,6 +60,26 @@ class VisualizerConfigDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    // VIZ-4（2026-11-30 增量审查）：DropdownButton 要求 value 恰好
+    // 命中一个 item。config 的 milkdropPresetPath 可能不在
+    // milkdropPresets 表内（级联库选中只改 config 不入表、会话恢复
+    // 的历史路径同理）——旧实现直接拿原路径作 value，打开抽屉即
+    // 断言崩溃、release 选中项空白。这里为不在表的当前路径合成
+    // 一个置顶项（名字走 labelFor 单一真相），不变量在抽屉本地
+    // 闭合，不依赖各生产方维护该表。
+    final rawPresetPath = config.milkdropPresetPath;
+    final dropdownPath =
+        (rawPresetPath == null || rawPresetPath.isEmpty) ? null : rawPresetPath;
+    final dropdownPresets = <MilkdropPreset>[
+      if (dropdownPath != null &&
+          milkdropPresets != null &&
+          !milkdropPresets!.any((pr) => pr.filePath == dropdownPath))
+        MilkdropPreset(
+          name: MilkdropLibrary.labelFor(dropdownPath, milkdropPresets!),
+          filePath: dropdownPath,
+        ),
+      ...?milkdropPresets,
+    ];
     // 桌面保持 320 逻辑像素；窄屏按 90% 宽度收缩，避免手机端溢出
     final drawerWidth = math.min(320.0, MediaQuery.sizeOf(context).width * 0.9);
 
@@ -585,14 +605,14 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           child: DropdownButton<String>(
                             isExpanded: true,
                             isDense: true,
-                            value: config.milkdropPresetPath,
+                            value: dropdownPath,
                             hint: Text(
                               '${milkdropPresets!.length} ${l.visualizerCategoryMilkdrop}',
                               style: TextStyle(fontSize: 12, color: p.textDim),
                             ),
                             dropdownColor: p.panelRaised,
                             items: [
-                              for (final pr in milkdropPresets!)
+                              for (final pr in dropdownPresets)
                                 DropdownMenuItem<String>(
                                   value: pr.filePath,
                                   child: Text(
