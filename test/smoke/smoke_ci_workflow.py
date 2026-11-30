@@ -22,7 +22,8 @@ ROOT = os.path.dirname(TEST_DIR)
 WF = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 JOBS = ["gate-static", "build-engine-linux", "smoke-linux", "abi-linux",
-        "build-engine-windows", "dart-tests", "asset-guard", "build-app-linux"]
+        "build-engine-windows", "build-apo-windows", "dart-tests",
+        "dart-tests-windows", "asset-guard", "build-app-linux"]
 
 FAILS = []
 
@@ -50,6 +51,21 @@ def main():
     for job in ("smoke-linux", "dart-tests", "build-app-linux"):
         check("needs: build-engine-linux" in job_block(text, job),
               f"{job} needs build-engine-linux")
+    # CI-3：新 job 落地时结构哨兵必须同步（此前清单停在旧 8 个，
+    # 删新 job 或断其 needs 这道门不会红）。
+    for job in ("build-apo-windows", "dart-tests-windows"):
+        check("needs: build-engine-windows" in job_block(text, job),
+              f"{job} needs build-engine-windows")
+    # CI-2：geometry atomic 步零匹配必须报错——ctest 默认零用例
+    # 退出 0，J2 又是下游 needs 根，假绿会向全链传播。
+    geo = [ln for ln in text.splitlines() if "geometry_atomic_test" in ln]
+    check(any("--no-tests=error" in ln for ln in geo),
+          "geometry_atomic_test 步带 --no-tests=error")
+    # CI-4：J 编号唯一（此前 Linux/Windows 两个 Dart job 同标
+    # J6，「J6 红」有歧义）。以各 job 的 name: 行为准对账。
+    labels = re.findall(r"^    name: (J[0-9]+[a-z]?) ", text, re.M)
+    check(len(labels) == len(set(labels)),
+          f"job name 的 J 编号唯一（实际 {labels}）")
     check("feature/linux" in text, "触发分支含 feature/linux")
     print("smoke_ci_workflow: " + ("FAIL" if FAILS else "PASS"))
     return 1 if FAILS else 0

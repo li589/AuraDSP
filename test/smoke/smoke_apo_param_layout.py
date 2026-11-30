@@ -70,6 +70,66 @@ def check_compressor_law_ids_declared():
         generator.PARAM_TABLE = original_path
 
 
+def check_file_effect_enable_ids_declared():
+    """CI-1: FILE_EFFECT_ENABLE_IDS 此前只被扫描跳过 + 硬编码 BOOL
+    追加，生成器从不断言其声明存在/类型——删/改名/改类型后
+    --check 与 smoke 仍全绿（幽灵槽）。与 COMPRESSOR_LAW_IDS
+    同口径：删声明或改类型都必须让生成器抛错且消息含 pid。"""
+    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
+    generator = importlib.util.module_from_spec(spec)
+    old_dont_write_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(generator)
+    finally:
+        sys.dont_write_bytecode = old_dont_write_bytecode
+
+    source = read('engine/engine_param_table.h')
+    original_path = generator.PARAM_TABLE
+    try:
+        with tempfile.TemporaryDirectory(prefix='apo_file_effect_ids_') as td:
+            for pid in generator.FILE_EFFECT_ENABLE_IDS:
+                line_pat = (rf'(?m)^[ \t]*PARAM_CUSTOM_SET_STANDARD_GET\(\s*"{re.escape(pid)}"'
+                            rf'[^\r\n]*(?:\r?\n|$)')
+                # (a) 删声明
+                mutated, count = re.subn(line_pat, '', source, count=1)
+                check(count == 1, f'文件效应夹具移除 {pid} 声明')
+                if count == 1:
+                    path = os.path.join(td, pid + '.del.h')
+                    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(mutated)
+                    generator.PARAM_TABLE = path
+                    try:
+                        generator.parse_numeric_params()
+                    except AssertionError as exc:
+                        check(pid in str(exc),
+                              f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                    else:
+                        check(False, f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                # (b) 改类型 kBool -> kFloat
+                mutated2, count2 = re.subn(
+                    line_pat,
+                    lambda m: m.group(0).replace('ParamType::kBool',
+                                                 'ParamType::kFloat'),
+                    source, count=1)
+                check(count2 == 1, f'文件效应夹具改型 {pid}')
+                if count2 == 1:
+                    path = os.path.join(td, pid + '.type.h')
+                    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(mutated2)
+                    generator.PARAM_TABLE = path
+                    try:
+                        generator.parse_numeric_params()
+                    except AssertionError as exc:
+                        check(pid in str(exc),
+                              f'生成器必须拒绝改型的 {pid}（须 kBool）')
+                    else:
+                        check(False, f'生成器必须拒绝改型的 {pid}（须 kBool）')
+    finally:
+        generator.PARAM_TABLE = original_path
+
+
 def check_apply_priority_plan(c_h, dart):
     """The worker must replay the bass mode recipe before explicit harmonics."""
     c_ids_match = re.search(
@@ -129,6 +189,7 @@ def main():
         print('    ' + line)
 
     check_compressor_law_ids_declared()
+    check_file_effect_enable_ids_declared()
 
     c_h = read('core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h')
     dart = read('app/auradsp_app/lib/engine/apo_param_index.dart')
