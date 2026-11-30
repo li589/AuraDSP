@@ -15,11 +15,14 @@ class ProjectMPainter extends CustomPainter implements VisualizerTimeAware {
     required this.fallbackPainter,
   }) : super(repaint: bridge.frameListenable);
 
+  /// VIZ-9（2026-11-30 增量审查）：drawImageRect 的 Paint 提升为
+  /// 字段全程复用——此前每帧 Paint() 新建，违背本轮统一的 paint
+  /// 零逐帧分配纪律（其余画笔均已字段化）。
+  final Paint _framePaint = Paint()..filterQuality = FilterQuality.low;
+
   /// VIZ-9 分配回归缝：paint 的 drawImageRect 所用 Paint。
-  /// 当前实现每帧在 paint 内新建，本 getter 同口径返回新实例；
-  /// 修复后返回全生命周期复用的同一实例。
   @visibleForTesting
-  Paint get debugFramePaint => Paint()..filterQuality = FilterQuality.low;
+  Paint get debugFramePaint => _framePaint;
 
   @override
   void setVisualizerTime(double t) => fallbackPainter.setVisualizerTime(t);
@@ -38,12 +41,7 @@ class ProjectMPainter extends CustomPainter implements VisualizerTimeAware {
       image.height.toDouble(),
     );
     final dst = Offset.zero & size;
-    canvas.drawImageRect(
-      image,
-      src,
-      dst,
-      Paint()..filterQuality = FilterQuality.low,
-    );
+    canvas.drawImageRect(image, src, dst, _framePaint);
   }
 
   @override
