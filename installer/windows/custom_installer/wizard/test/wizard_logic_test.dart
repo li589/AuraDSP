@@ -109,6 +109,114 @@ void main() {
     });
   });
 
+  group('回滚撤销计划（INS-2/INS-7）', () {
+    test('全新安装失败：注册类副作用全撤销 + 清单/卸载器删除', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: false,
+        asioRegistered: true,
+        vaioInstalled: true,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, [
+        RollbackAction.unregisterAsio,
+        RollbackAction.uninstallVaio,
+        RollbackAction.deleteRunValue,
+        RollbackAction.deleteUninstallKey,
+        RollbackAction.deleteManifestAndUninstaller,
+      ]);
+    });
+
+    test('覆盖安装失败：注册项写回快照、清单恢复旧文，ASIO/VAIO 不动', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: true,
+        asioRegistered: true,
+        vaioInstalled: true,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: true,
+        uninstallSnapshotAvailable: true,
+        manifestSnapshotAvailable: true,
+      );
+      expect(plan, [
+        RollbackAction.restoreRunValue,
+        RollbackAction.restoreUninstallKey,
+        RollbackAction.restoreManifest,
+      ]);
+    });
+
+    test('覆盖安装无快照时不臆测恢复（保留新值，不删键）', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: true,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, isEmpty);
+    });
+
+    test('未发生的副作用不进计划', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: false,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: false,
+        registryWritten: false,
+        manifestWritten: false,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, isEmpty);
+    });
+  });
+
+  group('降级卸载保留驱动目录（INS-3）', () {
+    test('VAIO 待手动清理时 driver/ 整目录保留', () {
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/install_vaio.ps1',
+          vaioManualRemedyPending: true,
+        ),
+        isTrue,
+      );
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/auravaio.sys',
+          vaioManualRemedyPending: true,
+        ),
+        isTrue,
+      );
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'auradsp_app.exe',
+          vaioManualRemedyPending: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('无待清理事项时不保留', () {
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/install_vaio.ps1',
+          vaioManualRemedyPending: false,
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('SetupArgs.parse', () {
     test('引导壳标准参数', () {
       final a = SetupArgs.parse([
