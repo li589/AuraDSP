@@ -506,6 +506,34 @@ void main() {
       expect(restored.evaluatePresetDirty(), isFalse);
     });
 
+    test('SES-4: chainOrder is canonicalized on setGraphOrder and restore',
+        () {
+      // 'eq,eq,bogus,comp'：重复 eq、未知 bogus、残缺其余 9 级。
+      // 规范形 = 展示侧 vendorSubsequenceOf 收敛序 + ',output'：
+      // 保序去重、丢未知、缺失按默认相对序回插。
+      const canonical = 'tube,bass,eq,comp,arbmag,convolver,ddc,'
+          'liveprog,crossfeed,stereo,reverb,output';
+      final direct = AppModel(testing: true);
+      direct.setGraphOrder('eq,eq,bogus,comp');
+      expect(direct.graphOrder, canonical);
+
+      // 超长垃圾串同样收敛到有界规范形（默认序）。
+      const defaultCanonical = 'tube,comp,bass,eq,arbmag,convolver,ddc,'
+          'liveprog,crossfeed,stereo,reverb,output';
+      direct.setGraphOrder('eq,${'x' * 5000}');
+      expect(direct.graphOrder, defaultCanonical);
+
+      final restored = AppModel(testing: true);
+      SessionMemory.restoreMemoryImage(restored, {
+        'version': 9,
+        'parameters': {
+          'chainOrder': 'eq,eq,bogus,comp',
+          'post': {'gain': 0.5},
+        },
+      });
+      expect(restored.graphOrder, canonical);
+    });
+
     test(
       'missing session version replays legacy non-compressor state and resets comp',
       () {
