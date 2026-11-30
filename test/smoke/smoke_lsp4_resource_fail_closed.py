@@ -64,8 +64,15 @@ def make_tree(with_plugin: bool, with_ghost: bool) -> Path:
     (assets / "manifest.json").write_text(
         json.dumps({"items": items, "build_date": "lsp4-test"}),
         encoding="utf-8")
+    # LSP-1/2 后：有插件二进制时许可证文件为出包前置条件，
+    # 本 smoke 的对照组须备齐（内容真伪由 LSP-125 smoke 守）。
+    (assets / "plugins" / "clap").mkdir(parents=True, exist_ok=True)
+    for lic in ("COPYING", "COPYING.LESSER"):
+        (assets / "plugins" / "clap" / lic).write_text(
+            "dummy license", encoding="utf-8")
+    (assets / "plugins" / "THIRD_PARTY_NOTICES.md").write_text(
+        "dummy notices", encoding="utf-8")
     if with_plugin:
-        (assets / "plugins").mkdir()
         (assets / "plugins" / "x.clap").write_bytes(b"CLAP-dummy")
     return tmp
 

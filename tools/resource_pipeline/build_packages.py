@@ -36,6 +36,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 DIST_DIR = PROJECT_ROOT / "dist" / "resources"
 
+# 随包插件 bundle 身份（LSP-5）：与 assets/plugins/clap/README 及
+# 《LSP 插件 CLAP 发行实施规划》钉住的版本一致；升级 bundle 时
+# 同步改此处与 README。
+PLUGIN_BUNDLE_VERSION = "1.2.35"
+PLUGIN_BUNDLE_LICENSE = "LGPL-3.0-or-later"
+PLUGIN_BUNDLE_SOURCE = "https://github.com/lsp-plugins/lsp-plugins"
+
 
 def calculate_md5_bytes(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
@@ -134,6 +141,26 @@ def run_packaging():
         full_rel_paths.update(plugins_rel_paths)
         print(f"  • 随包插件纳入 core/full: {len(plugins_rel_paths)} 个 "
               f"({', '.join(sorted(plugins_rel_paths))})")
+        # LSP-1/LSP-2：许可证与第三方声明必须与二进制同行。
+        # 有插件而缺许可证 = README 的随包声明造假，拒绝出包。
+        license_rel_paths = set()
+        for rel in ("plugins/clap/COPYING",
+                    "plugins/clap/COPYING.LESSER",
+                    "plugins/THIRD_PARTY_NOTICES.md",
+                    "plugins/clap/README.md"):
+            if (RESOURCE_DIR / rel).is_file():
+                license_rel_paths.add(rel)
+        missing_licenses = {
+            "plugins/clap/COPYING",
+            "plugins/clap/COPYING.LESSER",
+            "plugins/THIRD_PARTY_NOTICES.md",
+        } - license_rel_paths
+        if missing_licenses:
+            print("错误: 随包插件缺许可证/声明文件，拒绝出包: "
+                  + ", ".join(sorted(missing_licenses)))
+            return False
+        core_rel_paths.update(license_rel_paths)
+        full_rel_paths.update(license_rel_paths)
     else:
         # LSP-4：随包插件是发行承诺的一部分，扫空集绝不静默出包。
         # 最常见成因：.clap 被 .gitignore 排除，干净检出/CI 上
@@ -183,7 +210,9 @@ def run_packaging():
 
     print("\n正在压缩生成各层级分发包...")
 
-    # 随包插件的 synthetic manifest 条目（不在主 manifest.json 中登记）
+    # 随包插件的 synthetic manifest 条目（不在主 manifest.json 中登记）。
+    # LSP-5：条目必须可验、可归属——实算 hash_md5 + 版本 + 许可证 +
+    # 上游地址（LGPL 标版本/指源码在包内的结构化载体）。
     plugin_items = [{
         "id": f"plugin-{Path(rel).stem}",
         "type": "plugin",
@@ -191,6 +220,10 @@ def run_packaging():
         "name": Path(rel).stem,
         "relative_path": rel,
         "size_bytes": (RESOURCE_DIR / rel).stat().st_size,
+        "hash_md5": calculate_md5_file(RESOURCE_DIR / rel),
+        "version": PLUGIN_BUNDLE_VERSION,
+        "license": PLUGIN_BUNDLE_LICENSE,
+        "source": PLUGIN_BUNDLE_SOURCE,
         "tier": "core",
     } for rel in sorted(plugins_rel_paths)]
 
