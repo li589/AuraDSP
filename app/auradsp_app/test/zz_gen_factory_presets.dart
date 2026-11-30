@@ -26,6 +26,34 @@ Map<String, dynamic> _deepMerge(
   return out;
 }
 
+/// SES-10（2026-11-30 增量审查）：合并后按基线键集剪枝。
+/// 此前 existing-first 深合并会把已从注册表删除的旧键从旧文件
+/// 里「复活」进新产物（契约测试只能在事后抓到）。基线快照是
+/// 键集的单一真相：existing 只许覆盖共有键的值，不许带入基线
+/// 没有的键。返回被剪掉的键路径供生成日志明示，不静默丢弃。
+List<String> _pruneToBaseline(
+  Map<String, dynamic> merged,
+  Map<String, dynamic> base, [
+  String prefix = '',
+]) {
+  final pruned = <String>[];
+  for (final key in merged.keys.toList()) {
+    final path = prefix.isEmpty ? key : '$prefix.$key';
+    if (!base.containsKey(key)) {
+      merged.remove(key);
+      pruned.add(path);
+    } else if (merged[key] is Map<String, dynamic> &&
+        base[key] is Map<String, dynamic>) {
+      pruned.addAll(_pruneToBaseline(
+        merged[key] as Map<String, dynamic>,
+        base[key] as Map<String, dynamic>,
+        path,
+      ));
+    }
+  }
+  return pruned;
+}
+
 Map<String, dynamic> _compOverride({
   required double threshold,
   required double ratio,
@@ -225,6 +253,10 @@ void main() {
     for (final factory in _factories) {
       final existing = _readExistingMetadata(factory.name);
       final merged = _deepMerge(base, _readExistingParams(factory.name));
+      final pruned = _pruneToBaseline(merged, base);
+      if (pruned.isNotEmpty) {
+        debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
+      }
       merged['comp'] = factory.comp;
       File('$outDir/factory/${factory.name}.json').writeAsStringSync(
         enc.convert({
