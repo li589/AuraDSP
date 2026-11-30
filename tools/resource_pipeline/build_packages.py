@@ -57,7 +57,22 @@ def calculate_sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+class PackagingError(Exception):
+    """打包输入不完整（清单文件缺失等）——必须 fail-closed 中止，
+    绝不静默跳过后照常宣称成功（LSP-4）。"""
+
+
 def build_zip(zip_path: Path, items_to_include, root_dir: Path, custom_manifest=None):
+    # LSP-4：写包前先全量核对清单文件都在。旧实现边写边跳过缺失
+    # 文件，manifest 的 total_files 仍按应含数写、与实际脱节，
+    # 缺文件出包无人察觉。
+    missing = [rel for rel in items_to_include
+               if not (root_dir / rel).is_file()]
+    if missing:
+        raise PackagingError(
+            f"{zip_path.name} 清单文件缺失 {len(missing)} 个: "
+            + ", ".join(sorted(missing)[:8])
+            + (" …" if len(missing) > 8 else ""))
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     if zip_path.exists():
         zip_path.unlink()
@@ -119,6 +134,14 @@ def run_packaging():
         full_rel_paths.update(plugins_rel_paths)
         print(f"  • 随包插件纳入 core/full: {len(plugins_rel_paths)} 个 "
               f"({', '.join(sorted(plugins_rel_paths))})")
+    else:
+        # LSP-4：随包插件是发行承诺的一部分，扫空集绝不静默出包。
+        # 最常见成因：.clap 被 .gitignore 排除，干净检出/CI 上
+        # assets/plugins 恒为空——旧实现零提示照常「全部成功」。
+        print("错误: assets/plugins 下未扫到任何 .clap/.so 插件二进制，"
+              "拒绝出包。请先落实随包插件二进制再打包"
+              "（干净检出上 .clap 被 .gitignore 排除时恒为空）。")
+        return False
 
     for item in items:
         rel = item["relative_path"]
@@ -262,4 +285,12 @@ def run_packaging():
 
 
 if __name__ == "__main__":
-    run_packaging()
+    # LSP-4：退出码必须反映成败。旧实现丢弃 run_packaging() 的
+    # 返回值，清单缺失等失败路径退出码恒 0，调用方（build_
+    # windows.ps1 / packkit）无从察觉。
+    try:
+        _ok = run_packaging()
+    except PackagingError as e:
+        print(f"错误: {e}")
+        _ok = False
+    sys.exit(0 if _ok else 1)
