@@ -91,10 +91,21 @@ void main() {
       // 破坏：debug 直接断言崩溃、release 选中项空白/错位。级联库
       // 选中与会话恢复的历史路径都会产生这种状态。
       expect(tester.takeException(), isNull);
-      // 当前路径应以合成项显示其派生名，而不是崩溃或空白。抽屉
-      // 正文是 ListView，MilkDrop 节在首屏之外（sliver 子项默认
-      // 被 finder 视为 offstage），故 skipOffstage: false。
-      expect(find.text('x', skipOffstage: false), findsOneWidget);
+      // 抽屉正文是 ListView，MilkDrop 节在首屏之外、初始未挂载，
+      // 先滚动到可见再断言合成项（红日志实证断言来自本下拉、
+      // value=/tmp/user/x.milk 零命中）。
+      final dropdown = find.byType(DropdownButton<String>);
+      await tester.scrollUntilVisible(dropdown, 120);
+      await tester.pumpAndSettle();
+      final button = tester.widget<DropdownButton<String>>(dropdown);
+      expect(button.value, '/tmp/user/x.milk');
+      expect(
+        button.items!.map((i) => i.value),
+        contains('/tmp/user/x.milk'),
+      );
+      // 合成项以 labelFor 派生名 'x' 显示，不是空白。
+      expect(find.text('x'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
