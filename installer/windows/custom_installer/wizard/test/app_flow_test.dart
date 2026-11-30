@@ -98,6 +98,11 @@ class _FakeTargetInspector implements InstallTargetInspector {
   Future<void> deleteProbe(File file) async {
     operations.add('delete:${file.path}');
   }
+
+  @override
+  Future<void> probeExistingWritable(File file) async {
+    operations.add('writable:${file.path}');
+  }
 }
 
 Future<void> _pumpShell(

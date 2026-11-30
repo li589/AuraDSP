@@ -67,6 +67,11 @@ class _FakeTargetInspector implements InstallTargetInspector {
     operations.add('delete:${file.path}');
     if (deleteError != null) throw deleteError!;
   }
+
+  @override
+  Future<void> probeExistingWritable(File file) async {
+    operations.add('writable:${file.path}');
+  }
 }
 
 void main() {

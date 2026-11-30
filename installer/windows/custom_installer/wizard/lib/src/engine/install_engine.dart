@@ -70,6 +70,11 @@ abstract interface class InstallTargetInspector {
   Future<File> createProbe(String path);
   Future<void> writeProbe(File file);
   Future<void> deleteProbe(File file);
+
+  /// 已有文件可写性探针（INS-9）：以追加写模式打开后立即
+  /// 关闭，不写任何字节——只读/被占用锁定的已有文件在此
+  /// 抛 FileSystemException，新建探针则发现不了这类问题。
+  Future<void> probeExistingWritable(File file);
 }
 
 class _DefaultInstallTargetInspector implements InstallTargetInspector {
@@ -105,6 +110,12 @@ class _DefaultInstallTargetInspector implements InstallTargetInspector {
 
   @override
   Future<void> deleteProbe(File file) => file.delete();
+
+  @override
+  Future<void> probeExistingWritable(File file) async {
+    final raf = await file.open(mode: FileMode.writeOnlyAppend);
+    await raf.close();
+  }
 }
 
 InstallTargetAccess _targetAccessFailure(
@@ -141,8 +152,19 @@ Future<InstallTargetAccess> inspectInstallTarget(
   try {
     await target.createDirectory(dir);
     if (overwrite) {
-      await target.listDirectory(dir);
+      final listing = await target.listDirectory(dir);
       await target.readManifest(File(p.join(dir, 'install_manifest.json')));
+      // INS-9：新建探针只能证明目录可写；覆盖安装真正撞墙的是
+      // 已有文件被只读/占用锁定——对已存在的关键 exe 逐个做
+      // 可写探针，失败在预检阶段就报，不等解压中途。
+      const keyExes = {'auradsp_app.exe', 'auradsp.exe', 'uninstall.exe'};
+      for (final entity in listing) {
+        if (entity is! File) continue;
+        if (!keyExes.contains(p.basename(entity.path).toLowerCase())) {
+          continue;
+        }
+        await target.probeExistingWritable(entity);
+      }
     }
     probe = await target.createProbe(dir);
     await target.writeProbe(probe);
