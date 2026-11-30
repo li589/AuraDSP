@@ -24,7 +24,11 @@ void main() {
             initialUserDirs: const ['/user1'],
             onPick: (_) {},
             onUserDirsChanged: (dirs) => changed = dirs,
-            lister: (dir) => const <MilkdropDirItem>[],
+            // 空目录的根会被 Roots.build 跳过（菜单不挂空项），
+            // 每个根给一只脚本让根成立。
+            lister: (dir) => const [
+              MilkdropDirItem(name: 'x.milk', isDirectory: false),
+            ],
           ),
         ),
       ),
