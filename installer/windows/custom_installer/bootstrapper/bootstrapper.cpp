@@ -215,11 +215,18 @@ bool VerifyTrustedPublisher(const std::wstring& path, HANDLE file) {
     WINTRUST_DATA trust{};
     trust.cbStruct = sizeof(trust);
     trust.dwUIChoice = WTD_UI_NONE;
+    /* INS-11（2026-11-30 登记，用户裁定：暂时关闭并登记）：吊销检查
+     * 显式关闭——安装场景须支持离线/内网分发，在线吊销查询（OCSP/CRL）
+     * 在断网环境会误杀合法包。当前信任锚是签名有效性 + 下方签名者
+     * 指纹 pin（kExpectedSignerThumbprint），吊销兜底依赖 pin 轮换：
+     * 证书被吊销时必须同步更换 pin 并重发引导壳，否则吊销形同虚设。
+     * 重新开启的条件：发行改走可联网验证的渠道，或引入离线 CRL 随包
+     * 分发时，在此改 WTD_REVOKE_WHOLECHAIN 并补吊销态回归测试。 */
     trust.fdwRevocationChecks = WTD_REVOKE_NONE;
     trust.dwUnionChoice = WTD_CHOICE_FILE;
     trust.pFile = &fileInfo;
     trust.dwStateAction = WTD_STATEACTION_VERIFY;
-    trust.dwProvFlags = WTD_REVOCATION_CHECK_NONE;
+    trust.dwProvFlags = WTD_REVOCATION_CHECK_NONE;  // 同上 INS-11 登记
     GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     LONG status = WinVerifyTrust(nullptr, &policy, &trust);
     trust.dwStateAction = WTD_STATEACTION_CLOSE;
