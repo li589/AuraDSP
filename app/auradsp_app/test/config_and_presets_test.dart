@@ -283,7 +283,10 @@ void main() {
       // 好节照常生效，坏节被跳过
       expect(m.postGain, 1.5);
       // apply 末尾的 chainOrder / 命名 / 指纹必须执行（未被坏节中断）
-      expect(m.graphOrder, 'post,eq');
+      // SES-4 后 chainOrder 入口规范化：'post' 非 vendor 级被丢弃，
+      // 余级收敛为默认规范形——有值即证明 apply 末尾段已执行。
+      expect(m.graphOrder,
+          'tube,comp,bass,eq,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output');
       expect(m.activePresetName, '__ses1__');
       expect(m.presetDirty, isFalse);
       expect(m.appliedPresetFingerprint, PresetLibrary.fingerprintOf(m));
@@ -447,7 +450,10 @@ void main() {
         expect(restored.compFreqs, frequencies);
         expect(restored.compGains, gains);
         expect(restored.postGain, 1.25);
-        expect(restored.graphOrder, 'comp,eq,output');
+        // SES-4：setGraphOrder 入口已规范化（'comp,eq,output' 收敛
+        // 为默认规范形），保存/恢复往返保持规范形不变。
+        expect(restored.graphOrder,
+            'tube,comp,bass,eq,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output');
         expect(restored.appliedPresetFingerprint, anchor);
         expect(restored.presetDirty, isTrue);
         expect(restored.evaluatePresetDirty(), isTrue);
@@ -833,7 +839,10 @@ void main() {
       );
 
       expect(restored.postGain, 1.25);
-      expect(restored.graphOrder, 'output,eq,comp',
+      // SES-4：种子值经 setGraphOrder 已规范化（output 归末位、
+      // 缺失回插）；本断言的本意不变——map 型 chainOrder 不得被回放。
+      expect(restored.graphOrder,
+          'tube,bass,eq,comp,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output',
           reason: 'map-valued chainOrder must not be replayed as a section');
       _expectReanchored(restored, 'stale-v9-chain-order-anchor');
     });

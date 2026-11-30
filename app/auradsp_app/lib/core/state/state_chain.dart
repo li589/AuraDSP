@@ -102,11 +102,14 @@ extension StateChain on AppModel {
   // ---- 处理链顺序 / stage 索引 / 组开关 ----
 
   void setGraphOrder(String order) {
-    graphOrder = order;
+    // SES-4：入口统一规范化（重复/未知/残缺/超长串收敛为引擎可
+    // 接受的 12 id 恰好各一次），存储与下发同值，不再出现 UI 按
+    // 收敛序展示、引擎却拒收保持旧序的不一致。
+    graphOrder = AppModel.normalizeChainOrder(order);
     send({
       'cmd': 'setParamStr',
       'id': 'graph.order',
-      'text': AppModel.filterVendorOrder(order),
+      'text': AppModel.filterVendorOrder(graphOrder!),
     });
     // chainOrder 在 snapshot/会话 schema 内，必须持久化，
     // 否则处理链重排重启即丢（此前唯一漏掉的大类用户动作）。

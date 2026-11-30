@@ -1654,6 +1654,21 @@ class AppModel extends ChangeNotifier {
       .where(_vendorStageIds.contains)
       .join(',');
 
+  /// SES-4（2026-11-30 增量审查）：chainOrder 入口规范化。引擎
+  /// JamesDSPRebuildChain 要求 12 个 vendor id 恰好各一次：重复/
+  /// 未知/残缺串会被引擎拒收（链保持旧序），而展示侧却按收敛序
+  /// 呈现，两边不一致；超长串还会无界落盘。故存储与下发统一先
+  /// 规范化——与展示侧同一收敛口径（[vendorSubsequenceOf] 保序
+  /// 去重、丢未知、缺失按默认相对序回插），'output' 恒居末位
+  /// （链卡既有约定：vendor 子序 + ',output'）。
+  static String normalizeChainOrder(String order) {
+    final ids = order
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty);
+    return '${vendorSubsequenceOf(ids).join(',')},output';
+  }
+
   /* ---- 多段图形均衡器（Phase 3） ---- */
 
   /// C4：按当前采样率重建 EQ 频率网格，增益按**频率**重新映射。
