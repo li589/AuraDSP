@@ -478,11 +478,15 @@ class StateBadge extends StatelessWidget {
   final int engineState;
   final bool bypass;
   final bool live;
+  /// [用户裁定 2026-11-30] 窄屏顶栏徽标可点击切换处理/旁路（与宽屏
+  /// MasterStatusConsole 同能力）；为 null 时保持纯展示。
+  final VoidCallback? onTap;
   const StateBadge({
     super.key,
     required this.engineState,
     required this.bypass,
     required this.live,
+    this.onTap,
   });
 
   @override
@@ -495,7 +499,7 @@ class StateBadge extends StatelessWidget {
       0 => (l.stateIdle, p.textDim),
       _ => live ? (l.stateProcessing, p.success) : (l.stateIdle, p.textDim),
     };
-    return Container(
+    final badge = Container(
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -524,6 +528,14 @@ class StateBadge extends StatelessWidget {
             ).copyWith(fontWeight: FontWeight.w600),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return badge;
+    return Tooltip(
+      message: bypass ? l.stateProcessing : l.stateBypass,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(onTap: onTap, child: badge),
       ),
     );
   }

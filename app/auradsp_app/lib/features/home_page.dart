@@ -14,6 +14,7 @@ import '../core/design.dart';
 import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
+import '../core/ui_helpers.dart';
 import '../engine/viz/viz_hub.dart' show VizChannelView;
 import '../platform/adapters.dart';
 import 'chrome.dart';
@@ -193,19 +194,13 @@ class _Hero extends StatelessWidget {
               style: displayOf(p, size: 40, color: color),
               child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
-            const SizedBox(height: AuraSpace.sm + 2),
-            Text(
-              model.liveSpectrum ? l.heroHintProcessing : l.heroHintIdle,
-              style: captionOf(p),
-            ),
           ],
         );
-        // 延迟 + 旁路在窄屏另起一行，避免与状态文案抢水平空间
-        // （2026-11-20 P1 实测 360px 溢出 108px）。
-        final readouts = Wrap(
-          spacing: AuraSpace.xl,
-          runSpacing: AuraSpace.md,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        // [用户裁定 2026-11-30] 延迟 + 电源开关：宽屏右侧紧凑排布；
+        // 窄屏整行撑满（延迟居左、开关贴右），不再依赖 Wrap 的左对齐。
+        Widget readouts({required bool stretch}) => Row(
+          mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Tooltip(
               message: l.latencyTip,
@@ -218,7 +213,11 @@ class _Hero extends StatelessWidget {
                 valueColor: LatencyPresenter.color(model.latencyMs, p),
               ),
             ),
-            _BypassButton(model: model),
+            if (stretch)
+              const Spacer()
+            else
+              const SizedBox(width: AuraSpace.xl),
+            _PowerButton(model: model),
           ],
         );
         return SectionCard(
@@ -234,7 +233,7 @@ class _Hero extends StatelessWidget {
                   children: [
                     info,
                     const SizedBox(height: AuraSpace.lg),
-                    readouts,
+                    readouts(stretch: true),
                   ],
                 );
               }
@@ -243,7 +242,7 @@ class _Hero extends StatelessWidget {
                 children: [
                   Expanded(child: info),
                   const SizedBox(width: AuraSpace.xl),
-                  readouts,
+                  readouts(stretch: false),
                 ],
               );
             },
@@ -254,15 +253,15 @@ class _Hero extends StatelessWidget {
   }
 }
 
-class _BypassButton extends StatefulWidget {
+class _PowerButton extends StatefulWidget {
   final AppModel model;
-  const _BypassButton({required this.model});
+  const _PowerButton({required this.model});
 
   @override
-  State<_BypassButton> createState() => _BypassButtonState();
+  State<_PowerButton> createState() => _PowerButtonState();
 }
 
-class _BypassButtonState extends State<_BypassButton> {
+class _PowerButtonState extends State<_PowerButton> {
   bool _hover = false;
   bool _down = false;
 
@@ -273,9 +272,11 @@ class _BypassButtonState extends State<_BypassButton> {
     return ListenableBuilder(
       listenable: widget.model,
       builder: (_, _) {
-        final on = widget.model.bypass;
-        final bg = on ? p.accent2 : p.panelRaised;
-        final fg = on ? p.accentContrast : p.text;
+        // [用户裁定 2026-11-30] 由「旁路」按钮改为无文字电源开关，语义取反：
+        // 亮 = 处理中（!bypass），灭 = 旁路。引擎侧 bypass 语义不变。
+        final processing = !widget.model.bypass;
+        final bg = processing ? p.accent : p.panelRaised;
+        final fg = processing ? p.accentContrast : p.textDim;
         return MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hover = true),
@@ -283,48 +284,33 @@ class _BypassButtonState extends State<_BypassButton> {
             _hover = false;
             _down = false;
           }),
-          child: GestureDetector(
-            onTapDown: (_) => setState(() => _down = true),
-            onTapUp: (_) => setState(() => _down = false),
-            onTapCancel: () => setState(() => _down = false),
-            onTap: widget.model.toggleBypass,
-            child: AnimatedScale(
-              duration: AuraDur.instant,
-              scale: _down ? 0.97 : 1.0,
-              child: AnimatedContainer(
-                duration: AuraDur.base,
-                curve: AuraCurve.emphasized,
-                height: AuraSize.heroCompact,
-                padding: const EdgeInsets.symmetric(horizontal: AuraSpace.xl),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(AuraRadius.md),
-                  border: Border.all(
-                    color: on
-                        ? p.accent2
-                        : (_hover
-                              ? p.textDim.withValues(alpha: 0.5)
-                              : p.hairline),
+          child: Tooltip(
+            message: processing ? l.stateProcessing : l.stateBypass,
+            child: GestureDetector(
+              onTapDown: (_) => setState(() => _down = true),
+              onTapUp: (_) => setState(() => _down = false),
+              onTapCancel: () => setState(() => _down = false),
+              onTap: widget.model.toggleBypass,
+              child: AnimatedScale(
+                duration: AuraDur.instant,
+                scale: _down ? 0.94 : 1.0,
+                child: AnimatedContainer(
+                  duration: AuraDur.base,
+                  curve: AuraCurve.emphasized,
+                  width: AuraSize.heroCompact,
+                  height: AuraSize.heroCompact,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(AuraRadius.md),
+                    border: Border.all(
+                      color: processing
+                          ? p.accent
+                          : (_hover
+                                ? p.textDim.withValues(alpha: 0.5)
+                                : p.hairline),
+                    ),
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      on ? Icons.power_settings_new : Icons.bolt_outlined,
-                      size: 18,
-                      color: fg,
-                    ),
-                    const SizedBox(width: AuraSpace.sm + 2),
-                    Text(
-                      on ? l.bypassOn : l.bypassOff,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.3,
-                        color: fg,
-                      ),
-                    ),
-                  ],
+                  child: Icon(Icons.power_settings_new, size: 20, color: fg),
                 ),
               ),
             ),
@@ -452,27 +438,30 @@ class _SpectrumCardState extends State<_SpectrumCard> {
             const SizedBox(height: AuraSpace.xs),
           ],
           _OutputLevelRow(model: widget.model, active: widget.active),
-          const SizedBox(height: AuraSpace.sm + 2),
-          Align(
-            alignment: Alignment.centerRight,
-            // R2：离屏不订阅 levelL/R——静态读数替代（回页父级以
-            // active=true 重建即恢复）。
-            child: widget.active
-                ? ValueListenableBuilder<double>(
-                    valueListenable: widget.model.levelL,
-                    builder: (_, lDb, _) => ValueListenableBuilder<double>(
-                      valueListenable: widget.model.levelR,
-                      builder: (_, rDb, _) => Text(
-                        'L ${dbfsText(lDb)}  R ${dbfsText(rDb)} dBFS',
-                        style: monoOf(p, size: 11, color: p.textDim),
+          // [用户裁定 2026-11-30] 窄屏隐藏 L/R dBFS 数值行（电平条已足够）。
+          if (!context.isCompactWidth) ...[
+            const SizedBox(height: AuraSpace.sm + 2),
+            Align(
+              alignment: Alignment.centerRight,
+              // R2：离屏不订阅 levelL/R——静态读数替代（回页父级以
+              // active=true 重建即恢复）。
+              child: widget.active
+                  ? ValueListenableBuilder<double>(
+                      valueListenable: widget.model.levelL,
+                      builder: (_, lDb, _) => ValueListenableBuilder<double>(
+                        valueListenable: widget.model.levelR,
+                        builder: (_, rDb, _) => Text(
+                          'L ${dbfsText(lDb)}  R ${dbfsText(rDb)} dBFS',
+                          style: monoOf(p, size: 11, color: p.textDim),
+                        ),
                       ),
+                    )
+                  : Text(
+                      'L ${dbfsText(-90.0)}  R ${dbfsText(-90.0)} dBFS',
+                      style: monoOf(p, size: 11, color: p.textDim),
                     ),
-                  )
-                : Text(
-                    'L ${dbfsText(-90.0)}  R ${dbfsText(-90.0)} dBFS',
-                    style: monoOf(p, size: 11, color: p.textDim),
-                  ),
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -531,41 +520,54 @@ class _OutputLevelRow extends StatelessWidget {
             final p = paletteOf(context);
             final n = cc.clamp(3, 8);
             final labels = _labelsFor(cc);
-            return Row(
+            // [用户裁定 2026-11-30] 多声道分行：FL/FR 独占第一行（与立体声
+            // 同款双柱），其余声道（C/LFE/SL/SR/BL/BR）第二行平铺。
+            Widget cell(int c) => Row(
               children: [
-                for (var c = 0; c < n; c++) ...[
-                  if (c > 0) const SizedBox(width: AuraSpace.sm),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 22,
-                          child: Text(
-                            labels[c],
-                            style: monoOf(p, size: 9, color: p.textDim),
-                          ),
+                SizedBox(
+                  width: 22,
+                  child: Text(
+                    labels[c],
+                    style: monoOf(p, size: 9, color: p.textDim),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: RepaintBoundary(
+                    child: SizedBox(
+                      height: 8,
+                      child: CustomPaint(
+                        size: const Size(double.infinity, 8),
+                        painter: MeterPainter(
+                          value: ((levels[c] + 60) / 60).clamp(0.0, 1.0),
+                          track: p.hairline,
+                          fill: levels[c] > -3 ? p.error : p.accent,
                         ),
-                        const SizedBox(width: 3),
-                        Expanded(
-                          child: RepaintBoundary(
-                            child: SizedBox(
-                              height: 8,
-                              child: CustomPaint(
-                                size: const Size(double.infinity, 8),
-                                painter: MeterPainter(
-                                  value: ((levels[c] + 60) / 60).clamp(
-                                    0.0,
-                                    1.0,
-                                  ),
-                                  track: p.hairline,
-                                  fill: levels[c] > -3 ? p.error : p.accent,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
+                  ),
+                ),
+              ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: cell(0)),
+                    const SizedBox(width: AuraSpace.sm),
+                    Expanded(child: cell(1)),
+                  ],
+                ),
+                if (n > 2) ...[
+                  const SizedBox(height: AuraSpace.xs + 1),
+                  Row(
+                    children: [
+                      for (var c = 2; c < n; c++) ...[
+                        if (c > 2) const SizedBox(width: AuraSpace.sm),
+                        Expanded(child: cell(c)),
+                      ],
+                    ],
                   ),
                 ],
               ],
@@ -604,9 +606,7 @@ class _MeterBusScope extends StatelessWidget {
         return Align(
           alignment: Alignment.centerLeft,
           child: Text(
-            merged
-                ? l.meterBusScopeMerged(bus, cc)
-                : l.meterBusScope(bus, cc),
+            merged ? l.meterBusScopeMerged(bus, cc) : l.meterBusScope(bus, cc),
             style: monoOf(p, size: 10, color: p.textDim),
           ),
         );

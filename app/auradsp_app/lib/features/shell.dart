@@ -873,6 +873,7 @@ class _TopBar extends StatelessWidget {
                         engineState: model.engineState,
                         bypass: model.bypass,
                         live: model.liveSpectrum,
+                        onTap: () => model.toggleBypass(),
                       )
                     else
                       MasterStatusConsole(
