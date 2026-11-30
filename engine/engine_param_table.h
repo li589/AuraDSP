@@ -205,12 +205,22 @@ static void hook_spatial_enable(auradsp_handle h) {
     /* WP6：统一全模块重置逐通道状态并重算延迟 */
     reset_channel_state(h);
     compute_latency(h, &h->latency_ms);
+    /* R-C04-A：空间开关参与双耳折叠判读，折叠状态变化即 comp 消费
+     * 路径变化，须重提交使频段表率收敛（同 hook_comp_update 守卫）。 */
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
 }
 
 static void hook_spatial_binaural(auradsp_handle h) {
     /* WP6：双耳切换改变输入布局与混响引擎归属，统一全模块重置并重算延迟 */
     reset_channel_state(h);
     compute_latency(h, &h->latency_ms);
+    /* R-C04-A：双耳折叠开关直接切换 comp 消费路径（设备率 <-> 工作率），
+     * 重提交使频段表率随折叠状态收敛，不等下一次 comp 调参。 */
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
 }
 
 static void hook_spatial_custom_param(auradsp_handle h) {

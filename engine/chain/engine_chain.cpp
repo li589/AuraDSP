@@ -684,9 +684,23 @@ void apply_comp(auradsp_handle h) {
          * 几何后才更新——按 active 判读则「先设几何、再设 comp 参数」
          * 的宿主序列永远在旧模式下建表，且此后无任何重提交触发点。
          * pending 是宿主已提交的拓扑意图，RT 首块即收敛到它；过渡的
-         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。 */
+         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。
+         * R-C04-A（2026-12-01）补漏：双耳折叠是第三条消费路径——
+         * auradsp_process 的派发在 spatial.binaural && spatial.enable
+         * && 声道数>=4 时（与 channels.mode 无关）把全流折成双耳立体
+         * 声对并复用完整立体声链，comp 随之在 jdsp.fs 工作率消费，
+         * 而非 comp_process_mc 的设备率。旧判读只看 pending_mode，
+         * 离散+双耳时按设备率建表、按工作率消费，96k 实测压缩深度
+         * 由 ~0.08 塌到 0.28（smoke_mc_comp_binaural_rate 钉住）。
+         * 折叠判读与 RT 派发同式，声道数取 pending（同上纪律）；
+         * 双耳/空间开关变化时由 hook_spatial_* 重提交使表率收敛。 */
+        const bool binaural_fold =
+            h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+            h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            h->pending_channels.load(std::memory_order_relaxed) >= 4;
         const bool discrete_mc =
-            h->pending_mode.load(std::memory_order_relaxed) != 0;
+            h->pending_mode.load(std::memory_order_relaxed) != 0 &&
+            !binaural_fold;
         const float table_fs = discrete_mc
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;

@@ -2,15 +2,20 @@
 # -*- coding: utf-8 -*-
 """smoke_mc_comp_binaural_rate.py — 双耳 + 离散 MC 下 comp 判率契约（R-C04-A）。
 
-源码判读（2026-12-01）：
-  - 双耳（spatial.binaural）只改混响路径归属（reverb_path_kind）与链尾
-    FL/FR 的 spatial 处理，不改压缩器路径：离散链中 vendor 尾链的
-    AuraStageGates 明确 g.comp=0，comp 只经 comp_process_mc 在设备率
-    逐声道直跑。故 apply_comp 的建表率按 pending_mode 判读（ENG-1 /
-    P-070）对「离散 + 双耳」同样成立：表率 = 设备率。
-  - 本 smoke 钉住该契约：与 smoke_mc_comp_rate 同场景（8ch 离散、仅
-    FL、仅 gain6=-0.9、13600 Hz 热正弦）叠加 spatial.enable +
-    spatial.binaural，48k/96k/192k 落点断言与无双耳时一致。
+定罪与修复（2026-12-01，R-C04-A）：
+  - 初判曾以为双耳只改混响归属——错。auradsp_process 的顶层派发在
+    spatial.binaural && spatial.enable && 声道数>=4 时（与
+    channels.mode 无关）把全流折成双耳立体声对、复用完整立体声链
+    （其余声道置零），comp 随之在 jdsp.fs 工作率（ASRC）消费，而非
+    comp_process_mc 的设备率。ENG-1 的建表率只按 pending_mode 判
+    读，离散+双耳时按设备率建表、按工作率消费：96k 实测压缩深度
+    由 ~0.08 塌到 0.2781（48k 因两率相同无感，属同类错位）。
+  - 修复：apply_comp 的判率改为有效消费路径（pending_mode 离散
+    且未双耳折叠才用设备率），hook_spatial_enable/binaural 在折叠
+    状态变化时重提交 comp，使表率不依赖下一次 comp 调参收敛。
+  - 本 smoke 钉住修复后契约：与 smoke_mc_comp_rate 同场景（8ch 离
+    散、仅 FL、仅 gain6=-0.9、13600 Hz 热正弦）叠加 spatial.enable
+    + spatial.binaural，48k/96k/192k 落点断言与无双耳时一致。
   - 另加一条顺序用例（96k）：先在矩阵模式提交 comp 参数（表按
     jdsp->fs 建），再切离散 + 双耳且不再触碰任何 comp 参数，稳态
     落点必须仍然正确——钉「几何切换后表率自动收敛、无首块起持续
