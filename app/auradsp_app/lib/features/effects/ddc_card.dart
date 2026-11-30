@@ -37,34 +37,34 @@ class _DdcCard extends StatelessWidget {
         builder: (_, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // [用户裁定 2026-11-30] 文件名与采样率并排（率右对齐、单行），
+            // 清除按钮改「清除 VDC」进动作区、与打开按钮同行——对齐卷积卡片。
             _ResourceSlot(
               icon: Icons.filter_alt_outlined,
               title: l.ddcFilterTitle,
-              detail: model.ddcReady ? l.ddcLoaded : null,
+              detail: model.ddcReady
+                  ? '${l.ddcLoaded}：${model.ddcFileName ?? ''}'
+                  : null,
+              trailingInfo: model.ddcReady && model.ddcDetails != null
+                  ? Text(
+                      model.ddcDetails!,
+                      style: captionOf(p),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : null,
               actions: [
                 AuraChip(l.ddcOpen, icon: Icons.folder_open_outlined,
                     onTap: () => _pickVdc(context)),
-                // 已加载态由 _ResourceSlot 的 detail 行展示（l.ddcLoaded），
-                // 此前这里还有个同文案死芯片（onTap: null），重复且误导，已删。
+                if (model.ddcFileName != null)
+                  AuraChip(l.ddcClearVdc, icon: Icons.delete_outline,
+                      danger: true, onTap: model.clearVdc),
               ],
             ),
-            const SizedBox(height: AuraSpace.sm),
-            // D3：parseVdcMetadata 已算出文件名与采样率/长度，这里真正展示出来，
-            // 否则用户只能看到一句「已加载」，无从判断加载的是哪个文件。
-            if (model.ddcFileName != null) ...[
-              Text('${l.ddcLoaded}：${model.ddcFileName}',
-                  style: captionOf(p)),
-              if (model.ddcDetails != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2.0),
-                  child: Text(model.ddcDetails!, style: captionOf(p)),
-                ),
-              // [用户实测 2026-11-29] DDC 此前没有任何清除入口——只能加载
-              // 不能卸载，与卷积卡片对齐补上。
-              AuraChip(l.ddcClear, icon: Icons.delete_outline, danger: true,
-                  onTap: () => model.clearVdc()),
-            ] else
+            if (model.ddcFileName == null) ...[
+              const SizedBox(height: AuraSpace.sm),
               Text(l.ddcNoFile, style: captionOf(p)),
+            ],
           ],
         ),
       ),

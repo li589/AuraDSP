@@ -4066,6 +4066,12 @@ abstract class AppLocalizations {
   /// **'清除滤波器'**
   String get ddcClear;
 
+  /// No description provided for @ddcClearVdc.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除 VDC'**
+  String get ddcClearVdc;
+
   /// No description provided for @convNoIr.
   ///
   /// In zh, this message translates to:

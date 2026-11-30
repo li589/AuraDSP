@@ -2260,6 +2260,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ddcClear => 'Clear DDC';
 
   @override
+  String get ddcClearVdc => 'Clear VDC';
+
+  @override
   String get convNoIr =>
       'No IR loaded (WAV / FLAC; sniffed, size-capped, sanity-checked)';
 

@@ -205,13 +205,6 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                             letterSpacing: 0.3,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '全链路 24 节点拓扑 · 实时 Stage 0~4 插件注入 · 支持平移缩放',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: monoOf(p, size: 10, color: p.textDim),
-                        ),
                       ],
                     ),
                   ),

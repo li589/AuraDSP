@@ -840,6 +840,7 @@
   "convOpenIr": "Open IR file",
   "convClear": "Clear IR",
   "ddcClear": "Clear DDC",
+  "ddcClearVdc": "Clear VDC",
   "convNoIr": "No IR loaded (WAV / FLAC; sniffed, size-capped, sanity-checked)",
   "convResampled": "Source rate differs from device — resampled automatically",
   "fvDecayLabel": "Decay",

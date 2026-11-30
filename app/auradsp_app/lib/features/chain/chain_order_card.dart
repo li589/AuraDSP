@@ -126,7 +126,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
     return SectionCard(
       title: l.chainOrderTitle, // 「处理顺序」
-      hint: _discreteMc ? l.chainOrderMcHint : l.chainOrderHint,
+      // [用户裁定 2026-11-30] 移除卡片下的操作说明小字。
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

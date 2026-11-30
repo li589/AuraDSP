@@ -31,9 +31,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    // 1. 验证大号标题与副标题渲染
+    // 1. 验证大号标题渲染（[用户裁定 2026-11-30] 副标题实现细节文案已移除）
     expect(find.text('全局信号流顺序'), findsOneWidget);
-    expect(find.text('全链路 24 节点拓扑 · 实时 Stage 0~4 插件注入 · 支持平移缩放'), findsOneWidget);
     expect(find.text('显示全景'), findsOneWidget);
 
     // 2. 点击“显示全景”按钮展开面板

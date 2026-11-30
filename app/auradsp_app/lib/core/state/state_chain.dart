@@ -736,25 +736,29 @@ extension StateChain on AppModel {
       if (!read.ok) return;
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
       final lines = read.text!.split(RegExp(r'\r?\n'));
-      final rates = <String>[];
-      int maxPoles = 0;
+      // VDC 文件可为多个采样率各带一组系数（SR_44100/SR_48000/…），
+      // 引擎按设备率选组。UI 只展示与本机设备率匹配的那组；
+      // 文件不含设备率时列出可选组，不再向用户暴露阶数等实现细节
+      // （[用户裁定 2026-11-30]）。
+      final rates = <int>[];
       for (final line in lines) {
         if (line.startsWith('SR_')) {
           final parts = line.split(':');
           if (parts.isNotEmpty) {
-            final sr = parts[0].replaceAll('SR_', '');
-            rates.add('$sr Hz');
-            if (parts.length > 1) {
-              final coeffs = parts[1].split(',');
-              final stages = coeffs.length ~/ 5;
-              if (stages > maxPoles) maxPoles = stages;
-            }
+            final sr = int.tryParse(parts[0].replaceAll('SR_', ''));
+            if (sr != null && sr > 0) rates.add(sr);
           }
         }
       }
-      ddcDetails = rates.isNotEmpty
-          ? '${rates.join(', ')} · ${maxPoles > 0 ? '$maxPoles 阶双二阶' : '校准矩阵'}'
-          : '已解析校准矩阵';
+      if (rates.isEmpty) {
+        ddcDetails = null;
+      } else {
+        final device = engineRate > 0 ? engineRate : 48000;
+        final matched = rates.contains(device) ? device : null;
+        ddcDetails = matched != null
+            ? '$matched Hz'
+            : rates.map((r) => '$r Hz').join(' / ');
+      }
     } catch (e, st) {
       swallow(e, st);
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
