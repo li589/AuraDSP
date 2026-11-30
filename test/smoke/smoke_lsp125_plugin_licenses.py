@@ -92,7 +92,7 @@ assets = tmp / "assets"
 clap_dir = assets / "plugins" / "clap"
 clap_dir.mkdir(parents=True)
 clap_bytes = b"CLAP-dummy-lsp125"
-(clap_dir / "lsp-plugins.clap").write_bytes(clap_bytes)
+(clap_dir / "lsp-plugins-clap-win.clap").write_bytes(clap_bytes)
 for name in ("COPYING", "COPYING.LESSER"):
     src_f = PLUGINS / "clap" / name
     if src_f.is_file():

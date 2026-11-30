@@ -30,7 +30,8 @@ def prepare_staging_copy(args) -> tuple[tempfile.TemporaryDirectory, Path]:
     td = tempfile.TemporaryDirectory(prefix="auradsp-staging-")
     work = Path(td.name) / "staging"
     shutil.copytree(args.staging, work)
-    records = apply_resources(work, args.resources, args.packs_dir, args.what_if)
+    records = apply_resources(work, args.resources, args.packs_dir, args.what_if,
+                              platform="windows")
     apply_defaults(work, args.what_if)
     refresh_build_info(work, {
         "pack.resources": args.resources,

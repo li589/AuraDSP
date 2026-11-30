@@ -133,9 +133,22 @@ def run_packaging():
     plugins_dir = RESOURCE_DIR / "plugins"
     if plugins_dir.is_dir():
         for p in plugins_dir.rglob("*"):
-            if p.is_file() and p.suffix.lower() in (".clap", ".so"):
-                rel = p.relative_to(RESOURCE_DIR).as_posix()
-                plugins_rel_paths.add(rel)
+            if not p.is_file() or p.suffix.lower() not in (".clap", ".so"):
+                continue
+            # LSP-8：扫描白名单——冻结命名 lsp-plugins-clap-{平台}.clap
+            # 与 lsp-plugins 前缀的 .so 才算随包插件；目录里误放的
+            # 其它 .clap/.so 不静默入包，逐个点名警告后排除。
+            name = p.name.lower()
+            whitelisted = (
+                name.startswith("lsp-plugins-clap-")
+                if name.endswith(".clap")
+                else name.startswith("lsp-plugins"))
+            if not whitelisted:
+                print(f"警告: 插件目录含非冻结命名文件，已排除不打包: "
+                      f"{p.relative_to(RESOURCE_DIR).as_posix()}")
+                continue
+            rel = p.relative_to(RESOURCE_DIR).as_posix()
+            plugins_rel_paths.add(rel)
     if plugins_rel_paths:
         core_rel_paths.update(plugins_rel_paths)
         full_rel_paths.update(plugins_rel_paths)

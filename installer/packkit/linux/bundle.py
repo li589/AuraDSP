@@ -69,7 +69,8 @@ def staged_bundle(bundle: Path, out_dir: Path, resources: str,
     try:
         work = stage_root / "bundle"
         shutil.copytree(bundle, work, symlinks=True)
-        apply_resources(work, resources, packs_dir, what_if=False)
+        apply_resources(work, resources, packs_dir, what_if=False,
+                        platform="linux")
         log(f"resources: 档位 {resources}（已在 staging 副本合并）")
         apply_defaults(work, what_if=False, strict=False)
         yield work

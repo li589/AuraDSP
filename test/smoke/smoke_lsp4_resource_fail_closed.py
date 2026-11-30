@@ -73,7 +73,7 @@ def make_tree(with_plugin: bool, with_ghost: bool) -> Path:
     (assets / "plugins" / "THIRD_PARTY_NOTICES.md").write_text(
         "dummy notices", encoding="utf-8")
     if with_plugin:
-        (assets / "plugins" / "x.clap").write_bytes(b"CLAP-dummy")
+        (assets / "plugins" / "lsp-plugins-clap-win.clap").write_bytes(b"CLAP-dummy")
     return tmp
 
 

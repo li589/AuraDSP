@@ -105,14 +105,37 @@ def finalize_resources(res_dir: Path, what_if: bool) -> None:
 
 
 def _clear_tier_content(res_dir: Path) -> None:
-    for sub in ("convolver", "ddc", "liveprog"):
+    # LSP-6：plugins 同在清底之列——不清时 staging 残留的旧/异
+    # 平台 .clap 会原样进交付包（与 2026-11-12 底料事故同型）。
+    for sub in ("convolver", "ddc", "liveprog", "plugins"):
         d = res_dir / sub
         if d.exists():
             shutil.rmtree(d)
     log("resources: 已清 staging 自带内容目录（档位以 zip 为准）")
 
 
-def _extract_pack(pack: Path, res_dir: Path) -> int:
+# LSP-6：随包插件按平台只落对应份。资源包内含全部平台份
+# （lsp-plugins-clap-{win,linux}.clap），合并方按目标平台过滤，
+# 异平台份不落盘（每份约 14-15MB，不再双份冗余）。
+_PLATFORM_CLAP_TAG = {"windows": "win", "linux": "linux"}
+
+
+def _is_foreign_platform_clap(name: str, platform: str | None) -> bool:
+    if platform is None:
+        return False
+    tag = _PLATFORM_CLAP_TAG.get(platform)
+    if tag is None:
+        return False
+    lower = name.lower()
+    prefix = "plugins/clap/lsp-plugins-clap-"
+    if not (lower.startswith(prefix) and lower.endswith(".clap")):
+        return False
+    entry_tag = lower[len(prefix):-len(".clap")]
+    return entry_tag != tag
+
+
+def _extract_pack(pack: Path, res_dir: Path,
+                  platform: str | None = None) -> int:
     """解一个资源包进 res_dir，返回落盘条目数。"""
     count = 0
     with zipfile.ZipFile(pack) as zf:
@@ -122,6 +145,8 @@ def _extract_pack(pack: Path, res_dir: Path) -> int:
             # Windows 文件系统大小写不敏感，USER_DATA/ 变体会落进同一
             # 目录，敏感前缀检查不得被大小写绕开。
             if name.endswith("/") or name.lower().startswith("user_data/"):
+                continue
+            if _is_foreign_platform_clap(name, platform):
                 continue
             if info.file_size > MAX_ENTRY_BYTES:
                 raise die(f"资源包 {pack.name} 条目超上限: {name}"
@@ -137,6 +162,7 @@ def _extract_pack(pack: Path, res_dir: Path) -> int:
 
 def apply_resources(
     work_staging: Path, kind: str, packs_dir: Path, what_if: bool,
+    platform: str | None = None,
 ) -> list[dict[str, str]]:
     """在 staging 副本上应用资源策略，返回合并记录（写入 build-info）。"""
     validate_resource_tier(kind, packs_dir)
@@ -177,7 +203,7 @@ def apply_resources(
             if want != sha:
                 raise die(f"资源包 {pack.name} 的 SHA-256 与 "
                           "SHA256SUMS.txt 不符，拒绝合并")
-        count = 0 if what_if else _extract_pack(pack, res_dir)
+        count = 0 if what_if else _extract_pack(pack, res_dir, platform)
         records.append({"pack": pack.name, "sha256": sha, "files": str(count)})
         log(f"resources: 合并 {pack.name}（{count} 文件，sha256 {sha[:12]}…）")
 
