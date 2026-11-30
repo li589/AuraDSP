@@ -1,0 +1,5 @@
+.AuraDSP.qoder.site
+.qoder/
+
+# 旧版站备份（二进制归档，不入库）
+promo-site-old.tar.gz

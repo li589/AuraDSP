@@ -1,0 +1,305 @@
+@layer layout {
+  .product-stage {
+    position: fixed;
+    z-index: 0;
+    inset: 0;
+    isolation: isolate;
+    overflow: clip;
+    background: var(--site-bg);
+  }
+
+  .stage-background {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 69% 43%, var(--accent-wash), transparent 34%),
+      radial-gradient(circle at 92% 12%, color-mix(in srgb, var(--site-fg) 4%, transparent), transparent 30%),
+      linear-gradient(135deg, color-mix(in srgb, var(--site-surface) 62%, var(--site-bg)), var(--site-bg) 58%);
+  }
+
+  .stage-grid {
+    position: absolute;
+    inset: calc(var(--header-size) + var(--safe-top)) var(--gutter-end) calc(var(--footer-size) + var(--safe-bottom));
+    border-inline-end: 1px solid var(--border-soft);
+    pointer-events: none;
+  }
+
+  .stage-grid span:first-child {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 39%;
+    border-inline-start: 1px solid color-mix(in srgb, var(--site-border) 42%, transparent);
+  }
+
+  .stage-grid span:last-child {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 50%;
+    border-block-start: 1px solid color-mix(in srgb, var(--site-border) 42%, transparent);
+  }
+
+  .stage-wash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--site-bg) 94%, transparent), transparent 19%, transparent 79%, color-mix(in srgb, var(--site-bg) 92%, transparent)),
+      linear-gradient(90deg, var(--site-bg) 0%, color-mix(in srgb, var(--site-bg) 92%, transparent) 20%, transparent 48%);
+  }
+
+  #product-canvas {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-medium) ease;
+  }
+
+  .signal-fallback {
+    position: absolute;
+    inset:
+      calc(var(--header-size) + var(--safe-top) + 2rem)
+      calc(var(--gutter-end) + 3.5rem)
+      calc(var(--footer-size) + var(--safe-bottom) + 1.25rem)
+      37%;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0.75rem;
+    transition: opacity var(--motion-medium) ease, visibility var(--motion-medium) ease;
+  }
+
+  .signal-fallback svg {
+    inline-size: 100%;
+    max-block-size: 100%;
+    block-size: auto;
+  }
+
+  .signal-fallback figcaption {
+    color: var(--site-muted);
+    font-size: var(--text-xs);
+    letter-spacing: 0.08em;
+    text-align: center;
+  }
+
+  .product-stage:is(.is-webgl-ready, [data-renderer="webgl"]) #product-canvas {
+    opacity: 1;
+  }
+
+  .product-stage:is(.is-webgl-ready, [data-renderer="webgl"]) .signal-fallback {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  #drag-surface {
+    position: absolute;
+    inset:
+      calc(var(--header-size) + var(--safe-top) + 1rem)
+      calc(var(--gutter-end) + 2.5rem)
+      calc(var(--footer-size) + var(--safe-bottom) + 1rem)
+      35%;
+    pointer-events: none;
+  }
+
+  #drag-surface[data-interactive="true"] {
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: pan-y;
+  }
+
+  #drag-surface[data-interactive="true"]:active {
+    cursor: grabbing;
+  }
+
+  #hotspots {
+    position: absolute;
+    z-index: 7;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .stage-index {
+    position: absolute;
+    inset-block-start: calc(var(--header-size) + var(--safe-top) + 1.8rem);
+    inset-inline-start: 39%;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--site-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.1em;
+    pointer-events: none;
+  }
+
+  .stage-index > span:first-child {
+    color: color-mix(in srgb, var(--site-muted) 76%, transparent);
+    font-size: var(--text-xs);
+  }
+
+  .stage-index .crosshair {
+    margin-inline-start: 1rem;
+    color: var(--site-accent);
+    font-size: 1.15rem;
+    font-weight: 400;
+  }
+
+  .pointer-hint {
+    position: absolute;
+    inset-inline-start: 67%;
+    inset-block-end: calc(var(--footer-size) + var(--safe-bottom) + 1.7rem);
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    color: var(--site-muted);
+    font-size: var(--text-xs);
+    letter-spacing: 0.1em;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .pointer-hint span {
+    color: var(--site-accent);
+    font-size: 1.15rem;
+  }
+}
+
+@layer components {
+  .chain-guide {
+    fill: none;
+    stroke: var(--site-border);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .chain-orbit {
+    fill: none;
+    stroke: color-mix(in srgb, var(--site-border) 72%, transparent);
+    stroke-width: 1;
+    stroke-dasharray: 3 9;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .chain-flow {
+    fill: none;
+    stroke: var(--site-accent);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-dasharray: 5 8;
+    opacity: 0.64;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .chain-node-side {
+    fill: color-mix(in srgb, var(--site-bg) 78%, var(--site-surface));
+    stroke: var(--site-border);
+    stroke-width: 1;
+  }
+
+  .chain-node-front {
+    fill: color-mix(in srgb, var(--site-surface) 88%, var(--site-bg));
+    stroke: var(--site-border);
+    stroke-width: 1;
+  }
+
+  .chain-node-top {
+    fill: color-mix(in srgb, var(--site-surface) 76%, var(--site-fg) 5%);
+    stroke: color-mix(in srgb, var(--site-border) 86%, var(--site-fg) 8%);
+    stroke-width: 1;
+  }
+
+  .chain-node-inset {
+    fill: color-mix(in srgb, var(--site-bg) 72%, transparent);
+    stroke: color-mix(in srgb, var(--site-border) 68%, transparent);
+    stroke-width: 1;
+  }
+
+  .chain-node-led {
+    fill: var(--site-accent);
+  }
+
+  .chain-node-trace {
+    fill: none;
+    stroke: color-mix(in srgb, var(--site-accent) 46%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+  }
+
+  .chain-label {
+    fill: var(--site-fg);
+    font-family: var(--site-font);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+  }
+
+  .chain-index {
+    fill: var(--site-accent);
+    font-family: var(--site-font);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.14em;
+  }
+
+  .chain-caption {
+    fill: var(--site-muted);
+    font-family: var(--site-font);
+    font-size: 9px;
+    letter-spacing: 0.13em;
+  }
+
+  .hotspot {
+    position: absolute;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    min-block-size: 2.75rem;
+    padding: 0.4rem;
+    color: var(--site-fg);
+    pointer-events: auto;
+    transform: translate(-0.75rem, -0.75rem);
+  }
+
+  .hotspot-dot {
+    inline-size: 1.15rem;
+    block-size: 1.15rem;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    border: 1px solid var(--site-accent);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--site-bg) 72%, transparent);
+  }
+
+  .hotspot-dot::after {
+    content: "";
+    inline-size: 0.28rem;
+    block-size: 0.28rem;
+    border-radius: 50%;
+    background: var(--site-accent);
+  }
+
+  .hotspot-line {
+    inline-size: 2.5rem;
+    block-size: 1px;
+    background: color-mix(in srgb, var(--site-accent) 55%, transparent);
+  }
+
+  .hotspot-label {
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--site-border);
+    border-radius: var(--site-radius);
+    background: var(--surface-glass);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .hotspot[data-side="left"] {
+    flex-direction: row-reverse;
+    transform: translate(calc(-100% + 0.75rem), -0.75rem);
+  }
+}
