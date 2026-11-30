@@ -347,6 +347,72 @@ void main() {
       }
     });
 
+    test('SES-3: legacy v1-v3 user presets are cleaned up, not hidden',
+        () {
+      final dir = Directory(PresetLibrary.userDir)
+        ..createSync(recursive: true);
+      final sep = Platform.pathSeparator;
+      final legacy = File('${dir.path}${sep}AAA_SES3_Legacy.json');
+      final good = File('${dir.path}${sep}ZZZ_SES3_Good.json');
+      // 软件未发布、不存在存量用户（用户裁定 2026-11-30）：旧版预设
+      // 不迁移不隔离，扫描即清理——此前 ==4 硬门令其静默不可见、
+      // 不可删、永久留置。
+      legacy.writeAsStringSync('{"schemaVersion":3,"name":"SES3 Legacy",'
+          '"createdAt":"2026-11-01T00:00:00.000",'
+          '"parameters":{"post":{"gain":0.5}}}');
+      good.writeAsStringSync('{"schemaVersion":4,"name":"SES3 Good",'
+          '"createdAt":"2026-11-30T00:00:00.000",'
+          '"parameters":{"post":{"gain":0.5}}}');
+      try {
+        final all = PresetLibrary.listAll();
+        expect(all.any((p) => p.name == 'SES3 Legacy'), isFalse);
+        expect(all.any((p) => p.name == 'SES3 Good'), isTrue);
+        // 旧版文件被直接清理：原名消失且不留 .corrupt 隔离件
+        expect(legacy.existsSync(), isFalse,
+            reason: '旧版用户预设应在扫描时被清理');
+        expect(
+          dir
+              .listSync()
+              .whereType<File>()
+              .any((f) => f.path.contains('AAA_SES3_Legacy')),
+          isFalse,
+        );
+        expect(good.existsSync(), isTrue);
+      } finally {
+        for (final f in dir.listSync().whereType<File>()) {
+          if (f.path.contains('SES3')) {
+            try {
+              f.deleteSync();
+            } catch (_) {}
+          }
+        }
+      }
+    });
+
+    test('SES-3: legacy preset-shaped file in root dir is cleaned up', () {
+      final dir = Directory(PresetLibrary.baseDir)..createSync(recursive: true);
+      final sep = Platform.pathSeparator;
+      final legacy = File('${dir.path}${sep}SES3_RootLegacy.json');
+      final notPreset = File('${dir.path}${sep}SES3_NotAPreset.json');
+      legacy.writeAsStringSync('{"schemaVersion":2,"name":"SES3 Root",'
+          '"parameters":{"post":{"gain":0.5}}}');
+      notPreset.writeAsStringSync('{"someConfig":true}');
+      try {
+        final all = PresetLibrary.listAll();
+        expect(all.any((p) => p.name == 'SES3 Root'), isFalse);
+        expect(legacy.existsSync(), isFalse,
+            reason: '根目录旧版预设形态文件应被清理');
+        expect(notPreset.existsSync(), isTrue,
+            reason: '非预设形态的配置文件不得误删');
+      } finally {
+        for (final f in [legacy, notPreset]) {
+          try {
+            if (f.existsSync()) f.deleteSync();
+          } catch (_) {}
+        }
+      }
+    });
+
     test('Factory presets cannot be deleted', () {
       final factoryPresets =
           PresetLibrary.listAll().where((p) => p.isFactory).toList();
