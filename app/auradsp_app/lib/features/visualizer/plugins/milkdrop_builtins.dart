@@ -53,7 +53,6 @@ abstract final class MilkdropBuiltinStaging {
         }
         return (stale: stale, missing: missing);
       });
-      MilkdropPreset.builtinDir = dirPath;
       final sep = Platform.pathSeparator;
       for (final id in prepared.missing) {
         final data = await rootBundle.load('assets/milkdrop/$id.milk');
@@ -64,8 +63,15 @@ abstract final class MilkdropBuiltinStaging {
         );
       }
       if (prepared.stale) {
-        await File('$dirPath${sep}version').writeAsString('$_contentVersion');
+        // VIZ-7（2026-11-30 增量审查）：戳文件名必须与读侧一致
+        // （.version）。此前写 'version' 读 '.version'，戳恒读
+        // 不到 ⇒ 每次冷启动都判 stale、三只 .milk 全量重写，
+        // 内容版本 bump 机制同时被「恒重写」掩盖失效。
+        await File('$dirPath$sep.version').writeAsString('$_contentVersion');
       }
+      // builtinDir 在文件全部落盘后才回填：此前先回填，首帧可能
+      // 拿到尚不存在的路径去 select（靠控制器冷却重试自愈）。
+      MilkdropPreset.builtinDir = dirPath;
       _done = true;
     } catch (e, st) {
       // 落盘失败不阻断可视化：内置预设回落声明参数的 Dart 渲染。
