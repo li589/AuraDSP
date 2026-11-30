@@ -65,6 +65,35 @@ void main() {
   );
 
   testWidgets(
+    'TST-6: drawer badge carries the bridge-reported unavailable reason',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: VisualizerConfigDrawer(
+              config: const VisualizerConfig(
+                style: VisualizerStyle.projectM,
+              ),
+              onConfigChanged: (_) {},
+              onClose: () {},
+              onResetToDefaults: () {},
+              isProjectMNativeActive: false,
+              projectMStatusText: 'SENTINEL-REASON-XYZ',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 9da56a17：桥自报的不可用原因须透传到抽屉徽标第二行，
+      // 只显示「内置模拟」等于让用户猜缺库/未初始化/解析失败。
+      final reason = find.text('SENTINEL-REASON-XYZ');
+      await tester.scrollUntilVisible(reason, 120);
+      await tester.pumpAndSettle();
+      expect(reason, findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'VIZ-4: drawer dropdown tolerates a config path missing from the list',
     (tester) async {
       await tester.pumpWidget(
