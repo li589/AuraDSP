@@ -1,16 +1,21 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:flutter/material.dart' show CustomPainter, Alignment, RadialGradient;
+
+import 'package:flutter/material.dart'
+    show Alignment, CustomPainter, RadialGradient;
 
 import '../models/visualizer_themes.dart';
 import '../shaders/gpu_shader_service.dart';
 import 'visualizer_time_aware.dart';
+
+enum VisualizerRendererKind { cpuPainter, gpuShader }
 
 /// Hardware-accelerated GPU Fragment Shader Visualizer Painter
 class GpuShaderPainter extends CustomPainter implements VisualizerTimeAware {
   final GpuShaderType shaderType;
   final List<double> bands;
   final VisualizerPalette palette;
+  final GpuShaderService _service;
   double time;
   final double sensitivity;
 
@@ -29,7 +34,34 @@ class GpuShaderPainter extends CustomPainter implements VisualizerTimeAware {
     required this.palette,
     required this.time,
     required this.sensitivity,
-  }) : _fallbackRingColor = palette.primary.withValues(alpha: 0.7);
+    GpuShaderService? service,
+  }) : _service = service ?? GpuShaderService.instance,
+       _fallbackRingColor = palette.primary.withValues(alpha: 0.7),
+       super(repaint: service ?? GpuShaderService.instance);
+
+  GpuShaderCompileStatus get compileStatus =>
+      _service.compileStatusFor(shaderType);
+
+  VisualizerRendererKind get rendererKind =>
+      _service.shaderFor(shaderType) != null
+      ? VisualizerRendererKind.gpuShader
+      : VisualizerRendererKind.cpuPainter;
+
+  String get statusDescription {
+    final status = compileStatus;
+    final error = _service.errorFor(shaderType);
+    return switch (status) {
+      GpuShaderCompileStatus.failed =>
+        'Shader compilation failed for ${shaderType.assetPath}'
+            '${error == null ? '' : ': $error'}',
+      GpuShaderCompileStatus.compiled =>
+        'GPU shader active: ${shaderType.assetPath}',
+      GpuShaderCompileStatus.compiling =>
+        'Compiling shader: ${shaderType.assetPath}',
+      GpuShaderCompileStatus.idle =>
+        'Shader not initialized: ${shaderType.assetPath}',
+    };
+  }
 
   @override
   void setVisualizerTime(double t) => time = t;
@@ -46,7 +78,7 @@ class GpuShaderPainter extends CustomPainter implements VisualizerTimeAware {
       treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity).clamp(0.0, 2.0);
     }
 
-    final shader = GpuShaderService.instance.shaderFor(shaderType);
+    final shader = _service.shaderFor(shaderType);
     if (shader != null) {
       // Uniform indices mapping:
       // vec2 uResolution (floats 0, 1)
@@ -78,7 +110,7 @@ class GpuShaderPainter extends CustomPainter implements VisualizerTimeAware {
       _shaderPaint.shader = shader;
       canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), _shaderPaint);
     } else {
-      // Graceful fallback gradient if shader is compiling or unsupported
+      // Graceful fallback gradient if shader is compiling or unsupported.
       _drawFallback(canvas, size, bass, mid);
     }
   }

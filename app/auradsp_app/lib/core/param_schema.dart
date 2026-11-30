@@ -35,6 +35,7 @@ abstract final class ParamFlags {
   static const int realtimeSafe       = 1 << 2; // RT 线程安全 (无锁/无内存分配)
   static const int requiresDspRebuild = 1 << 3; // 修改会触发 DSP 重建 (如 FFT 点数/IR 重载)
   static const int isDerivation       = 1 << 4; // 派生参数 (UI 不直接设值，如 bass.gain)
+  static const int hostOwned          = 1 << 5; // 宿主拥有并消费；引擎仅镜像回读/远程状态
 }
 
 /// 强类型参数描述符
@@ -82,6 +83,7 @@ class ParamSpec<T> {
   bool get isSessionOnly => (flags & ParamFlags.sessionOnly) != 0;
   bool get isRealtimeSafe => (flags & ParamFlags.realtimeSafe) != 0;
   bool get isDerivation => (flags & ParamFlags.isDerivation) != 0;
+  bool get isHostOwned => (flags & ParamFlags.hostOwned) != 0;
 
   T read(AppModel m) => getter(m);
   void write(AppModel m, T val) => setter(m, clamp(val));
@@ -164,7 +166,10 @@ abstract final class ParamRegistry {
   static final inputBalanceL = ParamSpec<double>(
     id: 'input.balance.1', section: 'input', key: 'balanceL',
     type: ParamType.float, defaultValue: ParamDefaults.inputBalanceL,
-    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    // 上限 2.0 与引擎 indexed 处理一致（input_ch_gain 全 8 声道
+    // 同口径 [0,2]）：曾误写 1.0 使 L/R 被 App 侧钳在 100%、而
+    // 无 spec 的 3–8 声道可达 200%（2026-11-12 用户实报）。
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
     formatter: (v) => (v * 100).toStringAsFixed(0),
     getter: (m) => m.inputBalanceL,
     setter: (m, v) => m.setInputBalanceL(v),
@@ -172,7 +177,7 @@ abstract final class ParamRegistry {
   static final inputBalanceR = ParamSpec<double>(
     id: 'input.balance.2', section: 'input', key: 'balanceR',
     type: ParamType.float, defaultValue: ParamDefaults.inputBalanceR,
-    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
     formatter: (v) => (v * 100).toStringAsFixed(0),
     getter: (m) => m.inputBalanceR,
     setter: (m, v) => m.setInputBalanceR(v),
@@ -192,7 +197,9 @@ abstract final class ParamRegistry {
   static final bassMode = ParamSpec<int>(
     id: 'bass.mode', section: 'bass', key: 'mode',
     type: ParamType.int32, defaultValue: ParamDefaults.bassMode,
-    min: 0, max: 2,
+    // [用户裁定 2026-11-29] 3 = 用户自定义：手调 harmonics/blend 后由 UI
+    // 自动切入，hook 不覆写现场值；chips 只渲染 0..2，值 3 时三个都不选中。
+    min: 0, max: 3,
     options: ['动态增强', '纯净低架', '心理声学谐波'],
     getter: (m) => m.bassMode,
     setter: (m, v) => m.setBassMode(v),
@@ -248,7 +255,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setBassAutoGain(v),
   );
   static final bassOutputGain = ParamSpec<double>(
-    id: 'bass.outputgain', section: 'bass', key: 'outputGain',
+    id: 'bass.outgain', section: 'bass', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.bassOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -351,7 +358,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setReverbAutoGain(v),
   );
   static final reverbOutputGain = ParamSpec<double>(
-    id: 'reverb.outputgain', section: 'reverb', key: 'outputGain',
+    id: 'reverb.outgain', section: 'reverb', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.reverbOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -412,7 +419,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setTubeAutoGain(v),
   );
   static final tubeOutputGain = ParamSpec<double>(
-    id: 'tube.outputgain', section: 'tube', key: 'outputGain',
+    id: 'tube.outgain', section: 'tube', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.tubeOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -492,7 +499,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setEqAutoGain(v),
   );
   static final eqOutputGain = ParamSpec<double>(
-    id: 'eq.outputgain', section: 'eq', key: 'outputGain',
+    id: 'eq.outgain', section: 'eq', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.eqOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -802,6 +809,8 @@ abstract final class ParamRegistry {
   static final spatialHeadTrack = ParamSpec<bool>(
     id: 'spatial.headtrack', section: 'spatial', key: 'headTrack',
     type: ParamType.boolean, defaultValue: ParamDefaults.spatialHeadTrack,
+    flags: ParamFlags.presetSerializable | ParamFlags.realtimeSafe |
+        ParamFlags.hostOwned,
     getter: (m) => m.spatialHeadTrack,
     setter: (m, v) => m.setSpatialHeadTrack(v),
   );
@@ -1349,6 +1358,24 @@ abstract final class ParamRegistry {
   );
   static final compFreqs = [compFreq1, compFreq2, compFreq3, compFreq4, compFreq5, compFreq6, compFreq7];
   static final compGains = [compGain1, compGain2, compGain3, compGain4, compGain5, compGain6, compGain7];
+
+  static List<double> normalizeCompFrequencies(List<double> values) {
+    final out = List<double>.of(values);
+    for (var i = 0; i < out.length; i++) {
+      final value = out[i];
+      out[i] = value.isNaN
+          ? compFreqs[i].defaultValue
+          : value.clamp(20.0, 20000.0);
+    }
+    for (var i = 1; i < out.length; i++) {
+      if (out[i] < out[i - 1] + 1.0) out[i] = out[i - 1] + 1.0;
+    }
+    if (out.isNotEmpty && out.last > 20000.0) out[out.length - 1] = 20000.0;
+    for (var i = out.length - 2; i >= 0; i--) {
+      if (out[i] > out[i + 1] - 1.0) out[i] = out[i + 1] - 1.0;
+    }
+    return out;
+  }
   static final compAutoGain = ParamSpec<bool>(
     id: 'comp.autogain', section: 'comp', key: 'autoGain',
     type: ParamType.boolean, defaultValue: ParamDefaults.compAutoGain,
@@ -1357,7 +1384,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setCompAutoGain(v),
   );
   static final compOutputGain = ParamSpec<double>(
-    id: 'comp.outputgain', section: 'comp', key: 'outputGain',
+    id: 'comp.outgain', section: 'comp', key: 'outputGain',
     type: ParamType.float, defaultValue: ParamDefaults.compOutputGain,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -1400,7 +1427,7 @@ abstract final class ParamRegistry {
     setter: (m, v) => m.setArbmagAutoGain(v),
   );
   static final arbmagOutputGain = ParamSpec<double>(
-    id: 'arbmag.outputgain', section: 'arbmag', key: 'outputGain',
+    id: 'arbmag.outgain', section: 'arbmag', key: 'outputGain',
     type: ParamType.float, defaultValue: 0.0,
     min: -12.0, max: 6.0, step: 0.1, unit: 'dB',
     category: ParamCategory.outputGate,
@@ -1537,6 +1564,22 @@ abstract final class ParamRegistry {
     getter: (m) => m.config.modeCategory,
     setter: (m, v) => {},
   );
+  static final routingAsioFlavor = ParamSpec<String>(
+    id: 'routing.asioFlavor', section: 'routing', key: 'asioFlavor',
+    type: ParamType.string, defaultValue: 'client',
+    flags: ParamFlags.presetSerializable | ParamFlags.sessionOnly,
+    getter: (m) => m.config.asioFlavor,
+    setter: (m, v) => {},
+  );
+  static final routingAsioRenderEndpoint = ParamSpec<String>(
+    id: 'routing.asioRenderEndpoint',
+    section: 'routing',
+    key: 'asioRenderEndpoint',
+    type: ParamType.string, defaultValue: '',
+    flags: ParamFlags.presetSerializable | ParamFlags.sessionOnly,
+    getter: (m) => m.config.asioRenderEndpoint,
+    setter: (m, v) => {},
+  );
   static final routingAttachmentMode = ParamSpec<String>(
     id: 'routing.attachmentMode', section: 'routing', key: 'attachmentMode',
     type: ParamType.string, defaultValue: 'sysapo',
@@ -1623,7 +1666,7 @@ abstract final class ParamRegistry {
   );
   static final routingMonitorMirroring = ParamSpec<bool>(
     id: 'routing.monitorMirroring', section: 'routing', key: 'monitorMirroring',
-    type: ParamType.boolean, defaultValue: false,
+    type: ParamType.boolean, defaultValue: true,
     flags: ParamFlags.presetSerializable | ParamFlags.sessionOnly,
     getter: (m) => m.config.monitorMirroring,
     setter: (m, v) => m.setMonitorMirroring(v),
@@ -1636,7 +1679,7 @@ abstract final class ParamRegistry {
     type: ParamType.string, defaultValue: 'bars',
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.style.id,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(style: VisualizerStyle.fromId(v))),
   );
   static final vizColorTheme = ParamSpec<String>(
@@ -1644,7 +1687,7 @@ abstract final class ParamRegistry {
     type: ParamType.string, defaultValue: 'system',
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.colorTheme.id,
-    setter: (m, v) => m.setVisualizerConfig(m.visualizerConfig.value
+    setter: (m, v) => m.applyVisualizerEdit(m.visualizerConfig.value
         .copyWith(colorTheme: VisualizerColorTheme.fromId(v))),
   );
   static final vizSensitivity = ParamSpec<double>(
@@ -1652,7 +1695,7 @@ abstract final class ParamRegistry {
     type: ParamType.float, defaultValue: 1.0, min: 0.2, max: 3.0, step: 0.1,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.sensitivity,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(sensitivity: v)),
   );
   static final vizDecayRate = ParamSpec<double>(
@@ -1660,7 +1703,7 @@ abstract final class ParamRegistry {
     type: ParamType.float, defaultValue: 0.6, min: 0.1, max: 0.95,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.decayRate,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(decayRate: v)),
   );
   static final vizGravity = ParamSpec<double>(
@@ -1668,7 +1711,7 @@ abstract final class ParamRegistry {
     type: ParamType.float, defaultValue: 1.8, min: 0.5, max: 4.0,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.gravity,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(gravity: v)),
   );
   static final vizBarCount = ParamSpec<int>(
@@ -1676,7 +1719,7 @@ abstract final class ParamRegistry {
     type: ParamType.int32, defaultValue: 32, min: 32, max: 64,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.barCount,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(barCount: v)),
   );
   static final vizLineWidth = ParamSpec<double>(
@@ -1684,7 +1727,7 @@ abstract final class ParamRegistry {
     type: ParamType.float, defaultValue: 1.5, min: 0.8, max: 3.5,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.lineWidth,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(lineWidth: v)),
   );
   static final vizBloom = ParamSpec<double>(
@@ -1692,7 +1735,7 @@ abstract final class ParamRegistry {
     type: ParamType.float, defaultValue: 0.5, min: 0.0, max: 1.0,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.bloom,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(bloom: v)),
   );
   static final vizShowGrid = ParamSpec<bool>(
@@ -1700,7 +1743,7 @@ abstract final class ParamRegistry {
     type: ParamType.boolean, defaultValue: true,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.showGrid,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(showGrid: v)),
   );
   static final vizShowPeaks = ParamSpec<bool>(
@@ -1708,7 +1751,7 @@ abstract final class ParamRegistry {
     type: ParamType.boolean, defaultValue: true,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.showPeaks,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(showPeaks: v)),
   );
   static final vizShowDbScale = ParamSpec<bool>(
@@ -1716,7 +1759,7 @@ abstract final class ParamRegistry {
     type: ParamType.boolean, defaultValue: true,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.showDbScale,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(showDbScale: v)),
   );
   static final vizShowLyrics = ParamSpec<bool>(
@@ -1724,7 +1767,7 @@ abstract final class ParamRegistry {
     type: ParamType.boolean, defaultValue: false,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.showLyrics,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(showLyrics: v)),
   );
   static final vizShowTranslation = ParamSpec<bool>(
@@ -1732,7 +1775,7 @@ abstract final class ParamRegistry {
     type: ParamType.boolean, defaultValue: true,
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.showTranslation,
-    setter: (m, v) => m.setVisualizerConfig(
+    setter: (m, v) => m.applyVisualizerEdit(
         m.visualizerConfig.value.copyWith(showTranslation: v)),
   );
   static final vizLyricsSource = ParamSpec<String>(
@@ -1740,8 +1783,17 @@ abstract final class ParamRegistry {
     type: ParamType.string, defaultValue: 'auto',
     category: ParamCategory.hidden,
     getter: (m) => m.visualizerConfig.value.lyricsSource.id,
-    setter: (m, v) => m.setVisualizerConfig(m.visualizerConfig.value
+    setter: (m, v) => m.applyVisualizerEdit(m.visualizerConfig.value
         .copyWith(lyricsSource: LyricsSource.fromId(v))),
+  );
+  static final vizMilkdropPresetPath = ParamSpec<String>(
+    id: 'visualizer.milkdropPresetPath', section: 'visualizer', key: 'milkdropPresetPath',
+    type: ParamType.string, defaultValue: '',
+    category: ParamCategory.hidden,
+    getter: (m) => m.visualizerConfig.value.milkdropPresetPath ?? '',
+    setter: (m, v) => m.applyVisualizerEdit(v.isEmpty
+        ? m.visualizerConfig.value.copyWith(clearMilkdropPresetPath: true)
+        : m.visualizerConfig.value.copyWith(milkdropPresetPath: v)),
   );
 
   /* =========================================================================
@@ -1967,8 +2019,6 @@ abstract final class ParamRegistry {
     ParamSection(
       name: 'comp',
       specs: [
-        // 阈值/比率必须在 freq/gain 之前：阈值 setter 会重算 7 段增益，
-        // 随后由 compGainN 写回快照值（注册顺序即应用顺序）。
         compThreshold, compRatio,
         compTimeconstant, compGranularity, compTfresolution,
         compAutoGain, compOutputGain, compMode, compEnable, compChannels,
@@ -2075,6 +2125,7 @@ abstract final class ParamRegistry {
         vizStyle, vizColorTheme, vizSensitivity, vizDecayRate, vizGravity,
         vizBarCount, vizLineWidth, vizBloom, vizShowGrid, vizShowPeaks,
         vizShowDbScale, vizShowLyrics, vizShowTranslation, vizLyricsSource,
+        vizMilkdropPresetPath,
       ],
     ),
     // 23. 路由
@@ -2082,7 +2133,7 @@ abstract final class ParamRegistry {
       name: 'routing',
       specs: [
         routingModeCategory, routingAttachmentMode, routingPipelineInput,
-        routingPipelineOutput, routingPipelineInputDevice, routingPipelineOutputDevice,
+        routingPipelineOutput, routingAsioFlavor, routingAsioRenderEndpoint, routingPipelineInputDevice, routingPipelineOutputDevice,
         routingPipelineInputEnabled, routingPipelineOutputEnabled,
         routingAsioDriver, routingAsioBufSize, routingAsioOutPair,
         routingVaioOutputEndpoint, routingApoTargetEndpoint, routingMonitorMirroring,

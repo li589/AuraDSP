@@ -387,10 +387,10 @@ def img_taps_ms(room):
     hy = 1.2 + 2.3 * room
     ey = 1.5
     pts = [(2 * hx, ey), (-2 * hx, ey), (0, 2 * hy - ey), (0, -2 * hy - ey),
-           (4 * hx, ey), (-4 * hx, ey), (0, 4 * hy - ey), (0, -4 * hy - ey)]
+           (4 * hx, ey), (-4 * hx, ey), (0, 4 * hy + ey), (0, ey - 4 * hy)]
     for sx in (-1, 1):
         for sy in (-1, 1):
-            pts.append((sx * 2 * hx, sy * (2 * hy - ey)))
+            pts.append((sx * 2 * hx, sy * 4 * hy + ey))
     return [math.hypot(x, y) / 343.0 * 1000.0 for x, y in pts]
 
 

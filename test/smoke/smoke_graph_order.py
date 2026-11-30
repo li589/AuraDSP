@@ -8,6 +8,7 @@
   3. 切回默认序，恢复基准。
 """
 import ctypes
+import json
 import math
 import os
 import sys
@@ -181,6 +182,28 @@ check('app payload: reorder changes peak (>2x)',
       'default=%.5f swapped=%.5f' % (pk_app, pk_app_sw))
 set_i('liveprog.enable', 0)
 set_i('eq.enable', 0)
+
+def graph_effects():
+    buf = ctypes.create_string_buffer(2048)
+    rc = dll.auradsp_get_param(h, b'graph.effects', buf, 2048)
+    if rc != 0:
+        return None
+    return json.loads(buf.value.decode('utf-8'))
+
+
+set_i('channels.mode', 0)
+reg = graph_effects()
+check('graph.effects stereo vendor reorderable flags',
+      reg is not None and
+      next(e for e in reg if e['id'] == 'eq').get('reorderable') is True and
+      next(e for e in reg if e['id'] == 'gate').get('reorderable') is False,
+      str(reg))
+set_i('channels.mode', 1)
+reg_mc = graph_effects()
+check('graph.effects discrete MC marks every stage fixed',
+      reg_mc is not None and
+      all(e.get('reorderable') is False for e in reg_mc),
+      str(reg_mc))
 
 dll.auradsp_destroy(h)
 

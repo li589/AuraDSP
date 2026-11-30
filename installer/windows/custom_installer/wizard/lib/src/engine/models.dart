@@ -33,7 +33,13 @@ class InstallOptions {
     ddcPresets = m.components.contains('ddc');
   }
 
+  /// resume 状态的模式版本（INS-6）：写入方与读回方必须同版，
+  /// 旧版/无版状态一律拒绝——该文件跨 UAC 边界且位于用户可写
+  /// 目录，字段缺失时绝不允许猜默认值。
+  static const int resumeSchemaVersion = 1;
+
   Map<String, dynamic> toJson() => {
+        'version': resumeSchemaVersion,
         'installDir': installDir,
         'allUsers': allUsers,
         'asio': asio,
@@ -45,26 +51,52 @@ class InstallOptions {
         'closeRunningApps': closeRunningApps,
       };
 
-  factory InstallOptions.fromJson(Map<String, dynamic> j) => InstallOptions(
-        installDir: j['installDir'] as String,
-        allUsers: j['allUsers'] as bool? ?? false,
-        asio: j['asio'] as bool? ?? true,
-        vaio: j['vaio'] as bool? ?? true,
-        ddcPresets: j['ddcPresets'] as bool? ?? true,
-        desktopShortcut: j['desktopShortcut'] as bool? ?? true,
-        startMenuShortcut: j['startMenuShortcut'] as bool? ?? true,
-        autostart: j['autostart'] as bool? ?? false,
-        closeRunningApps: j['closeRunningApps'] as bool? ?? false,
-      );
+  factory InstallOptions.fromJson(Map<String, dynamic> j) {
+    // INS-6（2026-11-30 增量审查）：此前缺字段默认 asio/vaio=true，
+    // 一份被截断/伪造的 resume 状态能静默 opt-in 驱动级组件。
+    // 合法状态由本类 toJson 产出、字段恒全；缺版本或缺组件字段
+    // 一律抛 FormatException，由恢复路径 fail-closed 报错中止。
+    if (j['version'] != resumeSchemaVersion) {
+      throw FormatException(
+          'resume 状态版本不受支持：${j['version']}（期望 $resumeSchemaVersion）');
+    }
+    bool requiredBool(String key) {
+      final v = j[key];
+      if (v is! bool) {
+        throw FormatException('resume 状态缺组件字段或类型不对：$key');
+      }
+      return v;
+    }
+
+    return InstallOptions(
+      installDir: j['installDir'] as String,
+      allUsers: j['allUsers'] as bool? ?? false,
+      asio: requiredBool('asio'),
+      vaio: requiredBool('vaio'),
+      ddcPresets: requiredBool('ddcPresets'),
+      desktopShortcut: j['desktopShortcut'] as bool? ?? false,
+      startMenuShortcut: j['startMenuShortcut'] as bool? ?? false,
+      autostart: j['autostart'] as bool? ?? false,
+      closeRunningApps: j['closeRunningApps'] as bool? ?? false,
+    );
+  }
 }
 
 class ManifestFile {
-  const ManifestFile({required this.path, required this.size, required this.sha256});
+  const ManifestFile({
+    required this.path,
+    required this.size,
+    required this.sha256,
+  });
   final String path; // 相对安装目录，正斜杠
   final int size;
   final String sha256;
 
-  Map<String, dynamic> toJson() => {'path': path, 'size': size, 'sha256': sha256};
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'size': size,
+        'sha256': sha256,
+      };
   factory ManifestFile.fromJson(Map<String, dynamic> j) => ManifestFile(
         path: j['path'] as String,
         size: j['size'] as int,
@@ -95,8 +127,10 @@ class InstallManifest {
   final List<ManifestFile> files;
   final List<String> shortcuts; // .lnk 绝对路径
   final String installedAtIso;
+
   /// 升级前的版本（全新安装为 null），用于完成页展示与升级台账。
   final String? previousFullVersion;
+
   /// fresh / upgrade / repair
   final String updateMode;
 
@@ -140,27 +174,82 @@ class InstallManifest {
 
 /// 向导运行时自带清单（pack.py 写入 ZIP-W 根，向导启动时读）。
 class WizardManifest {
-  const WizardManifest({required this.version, required this.fullVersion, required this.payloadSha256});
+  const WizardManifest({
+    required this.version,
+    required this.fullVersion,
+    required this.payloadSha256,
+    required this.payloadFiles,
+  });
   final String version;
   final String fullVersion;
   final String payloadSha256;
+  final List<ManifestFile> payloadFiles;
 
-  factory WizardManifest.fromJson(Map<String, dynamic> j) => WizardManifest(
-        version: j['version'] as String? ?? '0.0.0',
-        fullVersion: j['fullVersion'] as String? ?? '',
-        payloadSha256: j['payloadSha256'] as String? ?? '',
-      );
+  factory WizardManifest.fromJson(Map<String, dynamic> j) {
+    final payloadFiles = j['payloadFiles'];
+    if (payloadFiles is! List) {
+      throw const FormatException('missing trusted payloadFiles');
+    }
+    return WizardManifest(
+      version: j['version'] as String? ?? '0.0.0',
+      fullVersion: j['fullVersion'] as String? ?? '',
+      payloadSha256: j['payloadSha256'] as String? ?? '',
+      payloadFiles: payloadFiles
+          .map((e) => ManifestFile.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
 }
 
 /// 安装/卸载进度事件（引擎 → Progress 页）。
 class ProgressEvent {
   const ProgressEvent(this.step, this.detail, [this.fraction]);
-  final String step; // guard/extract/asio/driver/shortcuts/registry/uninstaller/cleanup
+  final String
+      step; // guard/extract/asio/driver/shortcuts/registry/uninstaller/cleanup
   final String detail;
   final double? fraction; // 0..1（该步内或全局，由引擎保持单调）
 }
 
 typedef ProgressSink = void Function(ProgressEvent e);
+
+/// 文件写入失败时的用户决策（仿 Windows Installer 的
+/// 重试 / 跳过 / 取消）。由 UI 层经回调提供；静默模式不提供
+/// 回调，文件失败直接终止整单（与 /quiet 下的 MSI 一致）。
+enum FileErrorDecision { retry, skip, cancel }
+
+/// 一次文件写入失败的现场（errorText 为异常原文、原样展示）。
+class FileErrorPrompt {
+  const FileErrorPrompt({
+    required this.step,
+    required this.relPath,
+    required this.errorText,
+    required this.critical,
+  });
+
+  /// 出错环节（如 extract）。
+  final String step;
+
+  /// 出错文件（相对安装目录）。
+  final String relPath;
+
+  /// 错误原文（含 errno 与路径），不做翻译/截断。
+  final String errorText;
+
+  /// 关键文件：不允许跳过，UI 禁用「跳过」按钮。
+  final bool critical;
+}
+
+typedef FileErrorHandler = Future<FileErrorDecision> Function(
+  FileErrorPrompt prompt,
+);
+
+/// 用户在失败弹窗选择「取消」：终止安装并走既有回滚。
+class InstallCancelled implements Exception {
+  const InstallCancelled();
+
+  @override
+  String toString() => 'InstallCancelled';
+}
 
 class EngineResult {
   const EngineResult({
@@ -169,12 +258,24 @@ class EngineResult {
     this.warnings = const [],
     this.keptPaths = const [],
     this.leftoverPaths = const [],
+    this.degradedReasons = const [],
   });
   final bool ok;
   final String? error;
   final List<String> warnings;
+
+  /// 降级完成的结构化原因码（INS-10）：提权被拒/未提权导致
+  /// 特权步骤被跳过或留有待手动清理项时非空。静默/自动流没有
+  /// 对话框可看，完成页与调用方据此判定「装/卸了但不完整」，
+  /// 不必解析 warnings 人话文本。码表见 InstallEngine 的
+  /// installDegradedReasons / uninstallDegradedReasons。
+  final List<String> degradedReasons;
+
+  bool get degraded => degradedReasons.isNotEmpty;
+
   /// 卸载时明确保留的用户数据位置（完成页展示，避免「以为数据没了」）。
   final List<String> keptPaths;
+
   /// 被占用、需等向导进程退出后由隐藏清理脚本删除的文件（绝对路径）。
   final List<String> leftoverPaths;
 }

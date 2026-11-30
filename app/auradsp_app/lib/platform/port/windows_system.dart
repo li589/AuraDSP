@@ -5,6 +5,14 @@
 // 业务层（core/state）只消费语义化方法，不再拼命令、不再找脚本。
 import 'dart:io';
 
+import '../system/windows_system_tools.dart';
+
+/// 无装配环境的调用方（音频隔离体等）取端口实现。UI 侧走
+/// PlatformAdapters / AppModel 注入（含测试替身），不经此；
+/// 实现本身无状态且各方法以 available 自守，非 Windows 上
+/// 行为与 Null 实现等价（失败即 false / 空结果）。
+WindowsSystemPort createWindowsSystemPort() => const WindowsSystemTools();
+
 abstract interface class WindowsSystemPort {
   /// 当前平台是否具备这套 Windows 系统工具。
   bool get available;
@@ -45,11 +53,15 @@ abstract interface class WindowsSystemPort {
   Future<ProcessResult> apoStatus(String exePath, double timeout);
 
   /// apo_config.exe install（可选 UAC 提权 / 复合插槽）。
+  /// [propsMode]/[propsFill] 非空时同进程顺带写端点 FX 属性集
+  /// （身份令牌 + 声道覆写，第四十一轮；值域同 apoEndpointProps）。
   Future<ApoRunResult> apoInstall(
     String exePath, {
     required String target,
     required bool composite,
     required bool elevated,
+    String propsMode = '',
+    String propsFill = '',
   });
 
   /// apo_config.exe uninstall（可选 UAC 提权）。
@@ -58,6 +70,24 @@ abstract interface class WindowsSystemPort {
     required String target,
     required bool elevated,
   });
+
+  /// apo_config.exe endpoint-props（可选 UAC 提权）：写端点 FX
+  /// 属性集——身份令牌 + 声道覆写持久层（第四十一轮 APO 多端点
+  /// v2）。[mode]/[fill] ∈ '0' | '1' | 'keep' | 'clear'；
+  /// [clear] = true 时整组清除（分离端点前调用）。
+  Future<ApoRunResult> apoEndpointProps(
+    String exePath, {
+    required String target,
+    String mode = 'keep',
+    String fill = 'keep',
+    bool clear = false,
+    required bool elevated,
+  });
+
+  /// 给目录授予 LocalService 读权限（icacls 按 SID 授予，语言
+  /// 无关）：APO 文件中转根的 ACL 准备。同步执行；平台不支持
+  /// 或失败返回 false（调用方 best-effort，不因之阻断主流程）。
+  bool grantDirReadToLocalService(String dirPath);
 }
 
 /// apo_config.exe install/uninstall 的运行结果。

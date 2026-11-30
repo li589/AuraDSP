@@ -4,6 +4,7 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:auradsp_app/ui/chrome.dart';
 import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,8 +41,44 @@ void main() {
       // 输出子面板（旧断言假设模式会自动改写，已过时）。
       model.setPipelineOutput('vaio');
       await tester.pumpAndSettle();
-      expect(find.text('物理输出'), findsOneWidget);
-      expect(find.text('自动选择（非VAIO扬声器）'), findsOneWidget);
+      // 2×2 口径（r65 S4）：输出轴 = VAIO 时该下拉是监听镜像
+      // 目标，标签改「监听镜像设备」（此前为「物理输出」）。
+      expect(find.text('监听镜像设备'), findsOneWidget);
+      expect(find.text('自动选择（非AuraVAIO）'), findsOneWidget);
+    });
+
+    // ASIO-2 补全（2026-11-14）：监听镜像开关接真值可切换，
+    // 「尚未实现」整行与常显提示框均已删除（说明收进问号气泡）。
+    testWidgets('monitor mirroring switch is live; stale hints gone',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineOutput('vaio');
+      await tester.pumpAndSettle();
+      expect(find.text('本地监听'), findsOneWidget);
+      expect(find.textContaining('尚未实现'), findsNothing);
+      // 虚拟端点说明只在 InfoBadge 气泡里，不再常显为正文。
+      expect(find.textContaining('是虚拟输出'), findsNothing);
+      final mirrorRow = find.ancestor(
+        of: find.text('本地监听'),
+        matching: find.byWidgetPredicate(
+            (w) => w is Row && w.children.any((c) => c is AuraSwitch)),
+      );
+      expect(mirrorRow, findsOneWidget);
+      final mirrorSwitch =
+          find.descendant(of: mirrorRow, matching: find.byType(AuraSwitch));
+      expect(mirrorSwitch, findsOneWidget);
+      // 本地监听默认开（2026-11-23 B 案）：开关初始为开，点按后关。
+      expect(tester.widget<AuraSwitch>(mirrorSwitch).value, isTrue);
+      expect(tester.widget<AuraSwitch>(mirrorSwitch).onChanged, isNotNull);
+      await tester.ensureVisible(mirrorSwitch);
+      await tester.tap(mirrorSwitch);
+      await tester.pumpAndSettle();
+      expect(model.config.monitorMirroring, isFalse);
+      expect(tester.widget<AuraSwitch>(mirrorSwitch).value, isFalse);
     });
 
     testWidgets('vaio output selection persists', (tester) async {
@@ -54,6 +91,52 @@ void main() {
       model.setVaioOutputEndpoint('Realtek High Definition Audio');
       await tester.pumpAndSettle();
       expect(model.config.vaioOutputEndpoint, 'Realtek High Definition Audio');
+    });
+
+    // 第二十一轮：断路器跳过态必须在设备页 VAIO 块有常驻横幅
+    // 与一键「仍然启动」；跳过态在进入 VAIO 之后置位（手动进入
+    // 本身会清除它，故以字段直注复现 ready 跳过的会话内状态）。
+    testWidgets('guard tripped in vaio mode shows banner; start-anyway clears',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineInput('vaio');
+      model.vaioBootGuardTripped = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(model.vaioGuardBlocksCurrentMode, isTrue);
+      // 点 chip 本体（内层 Text 的中心点落在壳层 Stack 的命中
+      // 链外，首跑实证 tap 落空）：先滚入视口再点。
+      final chip = find.byWidgetPredicate(
+          (w) => w is AuraChip && w.label == '仍然启动');
+      expect(chip, findsOneWidget);
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(model.vaioBootGuardTripped, isFalse);
+      expect(find.text('仍然启动'), findsNothing);
+    });
+
+    // 无关模式（附加范式 sysapo：pipelineChain 为 null、audioMode
+    // 非 vaio）下跳过态不挡任何链路，横幅不得出现。注意管线范式
+    // 内 wasapi 输出也合成 vaio 模式（composeMode 口径），不算
+    // 「无关模式」——首跑以此误设前提失败后按此口径修正。
+    testWidgets('guard tripped without vaio chain shows no banner',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('sysapo');
+      model.vaioBootGuardTripped = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(model.vaioGuardBlocksCurrentMode, isFalse);
+      expect(find.text('仍然启动'), findsNothing);
     });
   }, skip: !PlatformProfile.isWindows ? 'VAIO settings panel is Windows only' : null);
 }

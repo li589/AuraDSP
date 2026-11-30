@@ -55,6 +55,12 @@ static inline int nextprime(int v)
     return v;
 }
 
+/* [PATCHED-AuraDSP P-068] 用浮点物理时基缩放，消除 44.1k/48k 整数比漂移。 */
+static inline int rv_scale(int base, float factor)
+{
+    return nextprime((int)lroundf(base * factor));
+}
+
 // generate a random float [0, 1) using a simple (but good quality) RNG
 static inline float randfloat()
 {
@@ -105,6 +111,43 @@ static inline float delay_get(sf_rv_delay_st *delay, int offset)
 }
 
 static inline float delay_getlast(sf_rv_delay_st *delay)
+{
+    return delay->buf[delay->pos];
+}
+
+static inline void long_delay_make(sf_rv_long_delay_st *delay, int size)
+{
+    delay->pos = 0;
+    delay->size = clampi(size, 1, SF_REVERB_DSL);
+    memset(delay->buf, 0, sizeof(float) * delay->size);
+}
+
+static inline float long_delay_step(sf_rv_long_delay_st *delay, float v)
+{
+    float out = delay->buf[delay->pos];
+    delay->buf[delay->pos] = v;
+    delay->pos = (delay->pos + 1) % delay->size;
+    return out;
+}
+
+static inline float long_delay_get(sf_rv_long_delay_st *delay, int offset)
+{
+	/* offset 是回看样本数（1 = 上一个写入的样本）。越界时钳到最旧的有效槽：
+	 * 旧实现返回 buf[pos]（即将被覆盖的当前槽），那是一个"还没写完"的样本，
+	 * 采样率上限一旦提高就会静默读到错拍数据。 */
+	if (delay->size <= 1)
+		return delay->buf[delay->pos];
+	if (offset < 1)
+		offset = 1;
+	if (offset >= delay->size)
+		offset = delay->size - 1;
+	int pos = delay->pos - offset;
+	if (pos < 0)
+		pos += delay->size;
+	return delay->buf[pos];
+}
+
+static inline float long_delay_getlast(sf_rv_long_delay_st *delay)
 {
     return delay->buf[delay->pos];
 }
@@ -233,8 +276,8 @@ static inline void earlyref_make(sf_rv_earlyref_st *earlyref, int rate, float fa
         earlyref->delaytblL[i] = (int)(delaytblLc[i] * factor);
         earlyref->delaytblR[i] = (int)(delaytblRc[i] * factor);
     }
-    delay_make(&earlyref->delayPWL, earlyref->delaytblL[17] + 10);
-    delay_make(&earlyref->delayPWR, earlyref->delaytblR[17] + 10);
+    long_delay_make(&earlyref->delayPWL, earlyref->delaytblL[17] + 10);
+    long_delay_make(&earlyref->delayPWR, earlyref->delaytblR[17] + 10);
     iir1_makeLPF(&earlyref->lpfL, rate, 20000.0f);
     earlyref->lpfR = earlyref->lpfL;
     iir1_makeHPF(&earlyref->hpfL, rate, 4.0f);
@@ -246,12 +289,12 @@ static inline void earlyref_step(sf_rv_earlyref_st *earlyref, float inputL, floa
     static const float gaintblL[18] = { 0.841f, 0.504f, 0.491f, 0.379f, 0.380f, 0.346f, 0.289f, 0.272f, 0.192f, 0.193f, 0.217f, 0.181f, 0.180f, 0.181f, 0.176f, 0.142f, 0.167f, 0.134f };
     static const float gaintblR[18] = { 0.842f, 0.506f, 0.489f, 0.382f, 0.300f, 0.346f, 0.290f, 0.271f, 0.193f, 0.192f, 0.217f, 0.195f, 0.192f, 0.166f, 0.186f, 0.131f, 0.168f, 0.133f };
     float wetL = 0, wetR = 0;
-    delay_step(&earlyref->delayPWL, inputL);
-    delay_step(&earlyref->delayPWR, inputR);
+    long_delay_step(&earlyref->delayPWL, inputL);
+    long_delay_step(&earlyref->delayPWR, inputR);
     for (int i = 0; i < 18; i++)
     {
-        wetL += gaintblL[i] * delay_get(&earlyref->delayPWL, earlyref->delaytblL[i]);
-        wetR += gaintblR[i] * delay_get(&earlyref->delayPWR, earlyref->delaytblR[i]);
+        wetL += gaintblL[i] * long_delay_get(&earlyref->delayPWL, earlyref->delaytblL[i]);
+        wetR += gaintblR[i] * long_delay_get(&earlyref->delayPWR, earlyref->delaytblR[i]);
     }
     float L = delay_step(&earlyref->delayRL, inputR + wetR);
     L = biquad_step(&earlyref->allpassXL, L);
@@ -651,30 +694,30 @@ void sf_advancereverb(sf_reverb_state_st *rv, int rate, int oversamplefactor, fl
 	iir1_makeLPF(&rv->lfo2_lpf, osrate, 12.0f);
 	static const int diffLc[10] = { 617, 535, 434, 347, 218, 162, 144, 122, 109, 74 };
 	static const int diffRc[10] = { 603, 547, 416, 364, 236, 162, 140, 131, 111, 79 };
-	int totfactor = osrate / 34125;
-	int msize = nextprime(10 * osrate / 34125);
+	const float totfactor = (float)osrate / 34125.0f;
+	int msize = nextprime((int)lroundf(10.0f * totfactor));
 	for (int i = 0; i < 10; i++)
 	{
-		allpassm_make(&rv->diffL[i], nextprime(diffLc[i] * totfactor), msize, -0.78f, 1);
-		allpassm_make(&rv->diffR[i], nextprime(diffRc[i] * totfactor), msize, -0.78f, 1);
+		allpassm_make(&rv->diffL[i], rv_scale(diffLc[i], totfactor), msize, -0.78f, 1);
+		allpassm_make(&rv->diffR[i], rv_scale(diffRc[i], totfactor), msize, -0.78f, 1);
 	}
 	static const int crossLc[4] = { 430, 341, 264, 174 };
 	static const int crossRc[4] = { 447, 324, 247, 191 };
 	for (int i = 0; i < 4; i++)
 	{
-		allpass_make(&rv->crossL[i], nextprime(crossLc[i] * totfactor), 0.78f, 1);
-		allpass_make(&rv->crossR[i], nextprime(crossRc[i] * totfactor), 0.78f, 1);
+		allpass_make(&rv->crossL[i], rv_scale(crossLc[i], totfactor), 0.78f, 1);
+		allpass_make(&rv->crossR[i], rv_scale(crossRc[i], totfactor), 0.78f, 1);
 	}
 	iir1_makeLPF(&rv->clpfL, osrate, inputlpf);
 	rv->clpfR = rv->clpfL;
-	delay_make(&rv->cdelayL, nextprime(1572 * totfactor));
-	delay_make(&rv->cdelayR, nextprime(16 * totfactor));
-	delay_make(&rv->dampdL, nextprime(2 * totfactor));
-	delay_make(&rv->dampdR, nextprime(totfactor));
-	delay_make(&rv->cbassd1L, nextprime(1055 * totfactor));
-	delay_make(&rv->cbassd1R, nextprime(1460 * totfactor));
-	delay_make(&rv->cbassd2L, nextprime(344 * totfactor));
-	delay_make(&rv->cbassd2R, nextprime(500 * totfactor));
+	long_delay_make(&rv->cdelayL, rv_scale(1572, totfactor));
+	long_delay_make(&rv->cdelayR, rv_scale(16, totfactor));
+	delay_make(&rv->dampdL, rv_scale(2, totfactor));
+	delay_make(&rv->dampdR, nextprime((int)lroundf(totfactor)));
+	long_delay_make(&rv->cbassd1L, rv_scale(1055, totfactor));
+	long_delay_make(&rv->cbassd1R, rv_scale(1460, totfactor));
+	long_delay_make(&rv->cbassd2L, rv_scale(344, totfactor));
+	long_delay_make(&rv->cbassd2R, rv_scale(500, totfactor));
 	biquad_makeAPF(&rv->bassapL, osrate, 150.0f, 4.0f);
 	rv->bassapR = rv->bassapL;
 	biquad_makeLPF(&rv->basslpL, osrate, basslpf, 2.0f);
@@ -686,26 +729,26 @@ void sf_advancereverb(sf_reverb_state_st *rv, int rate, int oversamplefactor, fl
 	float decay2 = powf(10.0f, log10f(0.844f) / rt60);
 	float decay3 = powf(10.0f, log10f(0.906f) / rt60);
 	rv->loopdecay = decay0;
-	msize = nextprime(32 * totfactor);
-	allpassm_make(&rv->dampap1L, nextprime(239 * totfactor), msize, 0.375f, decay2);
-	allpassm_make(&rv->dampap1R, nextprime(205 * totfactor), msize, 0.375f, decay2);
-	allpassm_make(&rv->dampap2L, nextprime(392 * totfactor), msize, 0.312f, decay3);
-	allpassm_make(&rv->dampap2R, nextprime(329 * totfactor), msize, 0.312f, decay3);
-	allpass2_make(&rv->cbassap1L, nextprime(1944 * totfactor), nextprime(612 * totfactor),
+	msize = nextprime((int)lroundf(32.0f * totfactor));
+	allpassm_make(&rv->dampap1L, rv_scale(239, totfactor), msize, 0.375f, decay2);
+	allpassm_make(&rv->dampap1R, rv_scale(205, totfactor), msize, 0.375f, decay2);
+	allpassm_make(&rv->dampap2L, rv_scale(392, totfactor), msize, 0.312f, decay3);
+	allpassm_make(&rv->dampap2R, rv_scale(329, totfactor), msize, 0.312f, decay3);
+	allpass2_make(&rv->cbassap1L, rv_scale(1944, totfactor), rv_scale(612, totfactor),
 		0.250f, 0.406f, decay1, decay2);
-	allpass2_make(&rv->cbassap1R, nextprime(2032 * totfactor), nextprime(368 * totfactor),
+	allpass2_make(&rv->cbassap1R, rv_scale(2032, totfactor), rv_scale(368, totfactor),
 		0.250f, 0.406f, decay1, decay2);
 	allpass3_make(&rv->cbassap2L,
-		nextprime(1212 * totfactor),
-		nextprime(121 * totfactor),
-		nextprime(816 * totfactor),
-		nextprime(1264 * totfactor),
+		rv_scale(1212, totfactor),
+		rv_scale(121, totfactor),
+		rv_scale(816, totfactor),
+		rv_scale(1264, totfactor),
 		0.250f, 0.250f, 0.406f, decay1, decay1, decay2);
 	allpass3_make(&rv->cbassap2R,
-		nextprime(1452 * totfactor),
-		nextprime(5 * totfactor),
-		nextprime(688 * totfactor),
-		nextprime(1340 * totfactor),
+		rv_scale(1452, totfactor),
+		rv_scale(5, totfactor),
+		rv_scale(688, totfactor),
+		rv_scale(1340, totfactor),
 		0.250f, 0.250f, 0.406f, decay1, decay1, decay2);
 	static const int outco[32] =
 	{
@@ -713,25 +756,25 @@ void sf_advancereverb(sf_reverb_state_st *rv, int rate, int oversamplefactor, fl
 		625, 468, 312,  24,  36, 790, 189,   8,  10, 359,  30, 10, 109, 1310, 800,  10
 	};
 	for (int i = 0; i < 32; i++)
-		rv->outco[i] = outco[i] * totfactor;
-	comb_make(&rv->combL, nextprime(22 * osrate / 1000));
+		rv->outco[i] = (int)lroundf(outco[i] * totfactor);
+	comb_make(&rv->combL, nextprime((int)lroundf(22.0f * osrate / 1000.0f)));
 	rv->combR = rv->combL;
 	biquad_makeLPF(&rv->lastlpfL, osrate, outputlpf, 1.0f);
 	rv->lastlpfR = rv->lastlpfL;
-	int delaysamp = (int)(osrate * delay);
+	int delaysamp = (int)lroundf(osrate * delay);
 	if (delaysamp >= 0)
 	{
-		delay_make(&rv->inpdelayL, 0);
-		delay_make(&rv->inpdelayR, 0);
-		delay_make(&rv->lastdelayL, delaysamp);
-		delay_make(&rv->lastdelayR, delaysamp);
+		long_delay_make(&rv->inpdelayL, 0);
+		long_delay_make(&rv->inpdelayR, 0);
+		long_delay_make(&rv->lastdelayL, delaysamp);
+		long_delay_make(&rv->lastdelayR, delaysamp);
 	}
 	else
 	{
-		delay_make(&rv->inpdelayL, -delaysamp);
-		delay_make(&rv->inpdelayR, -delaysamp);
-		delay_make(&rv->lastdelayL, 0);
-		delay_make(&rv->lastdelayR, 0);
+		long_delay_make(&rv->inpdelayL, -delaysamp);
+		long_delay_make(&rv->inpdelayR, -delaysamp);
+		long_delay_make(&rv->lastdelayL, 0);
+		long_delay_make(&rv->lastdelayR, 0);
 	}
 }
 // now that all the components are done (thank god), we can start on the actual reverb effect
@@ -837,8 +880,8 @@ void sf_reverb_process(sf_reverb_state_st *rv, float inputL, float inputR, float
         outL = iir1_step(&rv->clpfL, outL + crossfeed * crossR);
         outR = iir1_step(&rv->clpfR, outR + crossfeed * crossL);
         // bass boost
-        crossL = delay_getlast(&rv->cdelayL);
-        crossR = delay_getlast(&rv->cdelayR);
+        crossL = long_delay_getlast(&rv->cdelayL);
+        crossR = long_delay_getlast(&rv->cdelayR);
         outL += rv->loopdecay *
                 (crossR + rv->bassb * biquad_step(&rv->basslpL, biquad_step(&rv->bassapL, crossR)));
         outR += rv->loopdecay *
@@ -855,30 +898,30 @@ void sf_reverb_process(sf_reverb_state_st *rv, float inputL, float inputR, float
                                                 iir1_step(&rv->damplpR, outR), -lfo, -mnoise)),
                              lfo, mnoise);
         // update cross fade bass boost delay
-        delay_step(&rv->cdelayL,
+        long_delay_step(&rv->cdelayL,
                    allpass3_step(&rv->cbassap2L,
-                                 delay_step(&rv->cbassd2L,
+                                 long_delay_step(&rv->cbassd2L,
                                             allpass2_step(&rv->cbassap1L,
-                                                    delay_step(&rv->cbassd1L, outL))),
+                                                    long_delay_step(&rv->cbassd1L, outL))),
                                  lfo));
-        delay_step(&rv->cdelayR,
+        long_delay_step(&rv->cdelayR,
                    allpass3_step(&rv->cbassap2R,
-                                 delay_step(&rv->cbassd2R,
+                                 long_delay_step(&rv->cbassd2R,
                                             allpass2_step(&rv->cbassap1R,
-                                                    delay_step(&rv->cbassd1R, outR))),
+                                                    long_delay_step(&rv->cbassd1R, outR))),
                                  -lfo));
         //
         float D1 =
-            delay_get(&rv->cbassd1L, rv->outco[0]);
+            long_delay_get(&rv->cbassd1L, rv->outco[0]);
         float D2 =
-            delay_get(&rv->cbassd2L, rv->outco[1]) -
-            delay_get(&rv->cbassd2R, rv->outco[2]) +
-            delay_get(&rv->cbassd2L, rv->outco[3]) -
-            delay_get(&rv->cdelayR, rv->outco[4]) -
-            delay_get(&rv->cbassd1R, rv->outco[5]) -
-            delay_get(&rv->cbassd2R, rv->outco[6]);
+            long_delay_get(&rv->cbassd2L, rv->outco[1]) -
+            long_delay_get(&rv->cbassd2R, rv->outco[2]) +
+            long_delay_get(&rv->cbassd2L, rv->outco[3]) -
+            long_delay_get(&rv->cdelayR, rv->outco[4]) -
+            long_delay_get(&rv->cbassd1R, rv->outco[5]) -
+            long_delay_get(&rv->cbassd2R, rv->outco[6]);
         float D3 =
-            delay_get(&rv->cdelayL, rv->outco[7]) +
+            long_delay_get(&rv->cdelayL, rv->outco[7]) +
             allpass2_get1(&rv->cbassap1L, rv->outco[8]) +
             allpass2_get2(&rv->cbassap1L, rv->outco[9]) -
             allpass2_get2(&rv->cbassap1R, rv->outco[10]) +
@@ -887,18 +930,18 @@ void sf_reverb_process(sf_reverb_state_st *rv, float inputL, float inputR, float
             allpass3_get3(&rv->cbassap2L, rv->outco[13]) -
             allpass3_get2(&rv->cbassap2R, rv->outco[14]);
         float D4 =
-            delay_get(&rv->cdelayL, rv->outco[15]);
+            long_delay_get(&rv->cdelayL, rv->outco[15]);
         float B1 =
-            delay_get(&rv->cbassd1R, rv->outco[16]);
+            long_delay_get(&rv->cbassd1R, rv->outco[16]);
         float B2 =
-            delay_get(&rv->cbassd2R, rv->outco[17]) -
-            delay_get(&rv->cbassd2L, rv->outco[18]) +
-            delay_get(&rv->cbassd2R, rv->outco[19]) -
-            delay_get(&rv->cdelayL, rv->outco[20]) -
-            delay_get(&rv->cbassd1L, rv->outco[21]) -
-            delay_get(&rv->cbassd2L, rv->outco[22]);
+            long_delay_get(&rv->cbassd2R, rv->outco[17]) -
+            long_delay_get(&rv->cbassd2L, rv->outco[18]) +
+            long_delay_get(&rv->cbassd2R, rv->outco[19]) -
+            long_delay_get(&rv->cdelayL, rv->outco[20]) -
+            long_delay_get(&rv->cbassd1L, rv->outco[21]) -
+            long_delay_get(&rv->cbassd2L, rv->outco[22]);
         float B3 =
-            delay_get(&rv->cdelayR, rv->outco[23]) +
+            long_delay_get(&rv->cdelayR, rv->outco[23]) +
             allpass2_get1(&rv->cbassap1R, rv->outco[24]) +
             allpass2_get2(&rv->cbassap1R, rv->outco[25]) -
             allpass2_get2(&rv->cbassap1L, rv->outco[26]) +
@@ -907,18 +950,18 @@ void sf_reverb_process(sf_reverb_state_st *rv, float inputL, float inputR, float
             allpass3_get3(&rv->cbassap2R, rv->outco[29]) -
             allpass3_get2(&rv->cbassap2L, rv->outco[30]);
         float B4 =
-            delay_get(&rv->cdelayR, rv->outco[31]);
+            long_delay_get(&rv->cdelayR, rv->outco[31]);
         float D = D1 * 0.469f + D2 * 0.219f + D3 * 0.064f + D4 * 0.045f;
         float B = B1 * 0.469f + B2 * 0.219f + B3 * 0.064f + B4 * 0.045f;
         lfo = iir1_step(&rv->lfo2_lpf, lfo_step(&rv->lfo2) * rv->wander);
         outL = comb_step(&rv->combL, D, lfo);
         outR = comb_step(&rv->combR, B, -lfo);
-        outL = delay_step(&rv->lastdelayL, biquad_step(&rv->lastlpfL, outL));
-        outR = delay_step(&rv->lastdelayR, biquad_step(&rv->lastlpfR, outR));
+        outL = long_delay_step(&rv->lastdelayL, biquad_step(&rv->lastlpfL, outL));
+        outR = long_delay_step(&rv->lastdelayR, biquad_step(&rv->lastlpfR, outR));
         osL[i2] = outL * rv->wet1 + outR * rv->wet2 +
-                  delay_step(&rv->inpdelayL, osL[i2]) * rv->dry2;
+                  long_delay_step(&rv->inpdelayL, osL[i2]) * rv->dry2;
         osR[i2] = outR * rv->wet1 + outL * rv->wet2 +
-                  delay_step(&rv->inpdelayR, osR[i2]) * rv->dry2;
+                  long_delay_step(&rv->inpdelayR, osR[i2]) * rv->dry2;
     }
     float outL = oversample_stepdown(&rv->oversampleL, osL);
     float outR = oversample_stepdown(&rv->oversampleR, osR);

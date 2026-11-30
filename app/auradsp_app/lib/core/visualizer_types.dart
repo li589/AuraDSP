@@ -68,12 +68,12 @@ enum VisualizerStyle {
     description: 'GPU fragment shader rendering infinite audio-reactive warp tunnel',
   ),
 
-  /// Winamp MilkDrop 2 / projectM 外部视效引擎
-  milkDrop(
-    id: 'milkDrop',
-    label: 'MilkDrop',
+  /// 极坐标谐波射线 (原错名 MilkDrop，现更名为 Harmonic Warp 消除与 projectM 引擎歧义)
+  harmonicWarp(
+    id: 'harmonicWarp',
+    label: 'Harmonic Warp',
     icon: Icons.album_rounded,
-    description: 'Winamp MilkDrop 2 procedural music visualizer engine',
+    description: 'Polar spectrum harmonic rays and pulsing radial wave warp',
   ),
 
   /// 流体动力学：频谱驱动的二维不可压流场（Stable Fluids）
@@ -93,12 +93,20 @@ enum VisualizerStyle {
     description: 'Coherent particle funnel vortex with depth-sorted orbiting dust',
   ),
 
-  /// 星云流：WMP 经典柔雾星云（低频云团 + 稀疏星点）
+  /// 星云：经典深空柔雾星云与漂移尘埃（多层流场漂移 + 恒星光芒）
   nebulaFlow(
     id: 'nebulaFlow',
-    label: 'Nebula Flow',
+    label: 'Nebula',
     icon: Icons.cloud_rounded,
-    description: 'Soft volumetric cloud drift with sparse twinkling stars',
+    description: 'Deep cosmic nebula with drifting interstellar dust clouds and pulsating stellar fields',
+  ),
+
+  /// Winamp MilkDrop 2 / projectM 外部脚本视效引擎 (支持 .milk 预设脚本)
+  projectM(
+    id: 'projectM',
+    label: 'MilkDrop (projectM)',
+    icon: Icons.auto_awesome_motion_rounded,
+    description: 'Winamp MilkDrop procedural script visualizer engine via libprojectM',
   );
 
   final String id;
@@ -119,6 +127,7 @@ enum VisualizerStyle {
   /// 保证用户已保存的配置 / 预设 / 会话记忆仍可读回。
   static VisualizerStyle fromId(String? id) {
     if (id == 'mirrorWeave') return VisualizerStyle.nebulaFlow;
+    if (id == 'milkDrop') return VisualizerStyle.harmonicWarp;
     return VisualizerStyle.values
         .firstWhere((e) => e.id == id, orElse: () => VisualizerStyle.bars);
   }
@@ -284,6 +293,9 @@ class VisualizerConfig {
   /// 在线歌词来源（R6）
   final LyricsSource lyricsSource;
 
+  /// MilkDrop 脚本预设路径（.milk 文件路径，或 null 为内置预设）
+  final String? milkdropPresetPath;
+
   const VisualizerConfig({
     this.style = VisualizerStyle.bars,
     this.colorTheme = VisualizerColorTheme.system,
@@ -299,6 +311,7 @@ class VisualizerConfig {
     this.showLyrics = false,
     this.showTranslation = true,
     this.lyricsSource = LyricsSource.auto,
+    this.milkdropPresetPath,
   });
 
   VisualizerConfig copyWith({
@@ -316,6 +329,8 @@ class VisualizerConfig {
     bool? showLyrics,
     bool? showTranslation,
     LyricsSource? lyricsSource,
+    String? milkdropPresetPath,
+    bool clearMilkdropPresetPath = false,
   }) {
     return VisualizerConfig(
       style: style ?? this.style,
@@ -332,6 +347,9 @@ class VisualizerConfig {
       showLyrics: showLyrics ?? this.showLyrics,
       showTranslation: showTranslation ?? this.showTranslation,
       lyricsSource: lyricsSource ?? this.lyricsSource,
+      milkdropPresetPath: clearMilkdropPresetPath
+          ? null
+          : (milkdropPresetPath ?? this.milkdropPresetPath),
     );
   }
 
@@ -351,6 +369,7 @@ class VisualizerConfig {
         'showLyrics': showLyrics,
         'showTranslation': showTranslation,
         'lyricsSource': lyricsSource.id,
+        'milkdropPresetPath': milkdropPresetPath,
       };
 
   /// 容错读取：坏值逐项回落出厂值，不因单键脏数据丢整份配置。
@@ -389,6 +408,7 @@ class VisualizerConfig {
       showLyrics: b('showLyrics', false),
       showTranslation: b('showTranslation', true),
       lyricsSource: LyricsSource.fromId(s('lyricsSource')),
+      milkdropPresetPath: s('milkdropPresetPath'),
     );
   }
 
@@ -410,7 +430,8 @@ class VisualizerConfig {
         other.showDbScale == showDbScale &&
         other.showLyrics == showLyrics &&
         other.showTranslation == showTranslation &&
-        other.lyricsSource == lyricsSource;
+        other.lyricsSource == lyricsSource &&
+        other.milkdropPresetPath == milkdropPresetPath;
   }
 
   @override
@@ -429,7 +450,127 @@ class VisualizerConfig {
         showLyrics,
         showTranslation,
         lyricsSource,
+        milkdropPresetPath,
       );
+}
+
+/// 每风格稀疏覆盖（2026-11-23 r64 裁定；2026-11-24 审查 Dart-F2
+/// 落地）：只记与全局不同的调参字段，null = 跟随全局。此前覆盖表
+/// 存整份生效快照——首次在预设档改任一滑块，该风格全部调参字段
+/// 即被冻结，之后全局改动对该风格静默失效、预设值也被挡住。
+/// 旧档整份 JSON 经 fromJson 读入时，在场调参字段一律视为覆盖
+/// （加载时生效行为不变），下次写入即收敛为稀疏形态。
+class VisualizerStyleOverride {
+  final VisualizerColorTheme? colorTheme;
+  final double? sensitivity;
+  final double? decayRate;
+  final double? gravity;
+  final int? barCount;
+  final double? lineWidth;
+  final double? bloom;
+  final bool? showGrid;
+  final bool? showPeaks;
+  final bool? showDbScale;
+
+  const VisualizerStyleOverride({
+    this.colorTheme,
+    this.sensitivity,
+    this.decayRate,
+    this.gravity,
+    this.barCount,
+    this.lineWidth,
+    this.bloom,
+    this.showGrid,
+    this.showPeaks,
+    this.showDbScale,
+  });
+
+  bool get isEmpty =>
+      colorTheme == null &&
+      sensitivity == null &&
+      decayRate == null &&
+      gravity == null &&
+      barCount == null &&
+      lineWidth == null &&
+      bloom == null &&
+      showGrid == null &&
+      showPeaks == null &&
+      showDbScale == null;
+
+  /// 写入端收敛：与当前全局逐字段 diff，只保留不同字段。
+  factory VisualizerStyleOverride.diff(
+      VisualizerConfig tuned, VisualizerConfig global) {
+    return VisualizerStyleOverride(
+      colorTheme: tuned.colorTheme != global.colorTheme ? tuned.colorTheme : null,
+      sensitivity: tuned.sensitivity != global.sensitivity ? tuned.sensitivity : null,
+      decayRate: tuned.decayRate != global.decayRate ? tuned.decayRate : null,
+      gravity: tuned.gravity != global.gravity ? tuned.gravity : null,
+      barCount: tuned.barCount != global.barCount ? tuned.barCount : null,
+      lineWidth: tuned.lineWidth != global.lineWidth ? tuned.lineWidth : null,
+      bloom: tuned.bloom != global.bloom ? tuned.bloom : null,
+      showGrid: tuned.showGrid != global.showGrid ? tuned.showGrid : null,
+      showPeaks: tuned.showPeaks != global.showPeaks ? tuned.showPeaks : null,
+      showDbScale: tuned.showDbScale != global.showDbScale ? tuned.showDbScale : null,
+    );
+  }
+
+  /// 合并端：非 null 字段替换全局，null 回落全局（copyWith 的
+  /// ?? 语义恰好实现回落）。
+  VisualizerConfig applyTo(VisualizerConfig global) {
+    return global.copyWith(
+      colorTheme: colorTheme,
+      sensitivity: sensitivity,
+      decayRate: decayRate,
+      gravity: gravity,
+      barCount: barCount,
+      lineWidth: lineWidth,
+      bloom: bloom,
+      showGrid: showGrid,
+      showPeaks: showPeaks,
+      showDbScale: showDbScale,
+    );
+  }
+
+  /// 只写非 null 字段（稀疏落盘）。
+  Map<String, dynamic> toJson() => {
+        if (colorTheme != null) 'colorTheme': colorTheme!.id,
+        if (sensitivity != null) 'sensitivity': sensitivity,
+        if (decayRate != null) 'decayRate': decayRate,
+        if (gravity != null) 'gravity': gravity,
+        if (barCount != null) 'barCount': barCount,
+        if (lineWidth != null) 'lineWidth': lineWidth,
+        if (bloom != null) 'bloom': bloom,
+        if (showGrid != null) 'showGrid': showGrid,
+        if (showPeaks != null) 'showPeaks': showPeaks,
+        if (showDbScale != null) 'showDbScale': showDbScale,
+      };
+
+  /// 容错读取（与 VisualizerConfig.fromJson 同钳位口径）：在场且
+  /// 合法的调参字段才记为覆盖，其余（含全局域键）忽略。
+  factory VisualizerStyleOverride.fromJson(Map<String, dynamic> json) {
+    double? d(String key, double lo, double hi) {
+      final v = json[key];
+      if (v is num && v.isFinite) return v.toDouble().clamp(lo, hi);
+      return null;
+    }
+
+    bool? b(String key) => json[key] is bool ? json[key] as bool : null;
+    final bc = json['barCount'];
+    return VisualizerStyleOverride(
+      colorTheme: json['colorTheme'] is String
+          ? VisualizerColorTheme.fromId(json['colorTheme'] as String)
+          : null,
+      sensitivity: d('sensitivity', 0.2, 3.0),
+      decayRate: d('decayRate', 0.1, 0.95),
+      gravity: d('gravity', 0.5, 4.0),
+      barCount: bc is num ? ((bc.toInt() == 64) ? 64 : 32) : null,
+      lineWidth: d('lineWidth', 0.8, 3.5),
+      bloom: d('bloom', 0.0, 1.0),
+      showGrid: b('showGrid'),
+      showPeaks: b('showPeaks'),
+      showDbScale: b('showDbScale'),
+    );
+  }
 }
 
 /// 风格与配色的多语言显示名（枚举内 label 仅作英文兜底）
@@ -442,10 +583,11 @@ extension VisualizerStyleL10n on VisualizerStyle {
         VisualizerStyle.pulseOrb => l.visualizerStylePulseOrb,
         VisualizerStyle.auroraShader => l.visualizerStyleAurora,
         VisualizerStyle.tunnelShader => l.visualizerStyleTunnel,
-        VisualizerStyle.milkDrop => l.visualizerStyleMilkdrop,
+        VisualizerStyle.harmonicWarp => l.visualizerStyleHarmonicWarp,
         VisualizerStyle.fluidDynamics => l.visualizerStyleFluid,
         VisualizerStyle.tornado => l.visualizerStyleTornado,
         VisualizerStyle.nebulaFlow => l.visualizerStyleNebulaFlow,
+        VisualizerStyle.projectM => l.visualizerStyleProjectM,
       };
 }
 

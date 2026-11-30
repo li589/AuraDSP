@@ -56,6 +56,12 @@ final class NullRegistry implements RegistryPort {
   bool writeString(String keyPath, String valueName, String value) => false;
 
   @override
+  int? readDword(String keyPath, String valueName) => null;
+
+  @override
+  bool writeDword(String keyPath, String valueName, int value) => false;
+
+  @override
   bool deleteValue(String keyPath, String valueName) => false;
 }
 
@@ -132,6 +138,8 @@ final class NullWindowsSystem implements WindowsSystemPort {
     required String target,
     required bool composite,
     required bool elevated,
+    String propsMode = '',
+    String propsFill = '',
   }) async =>
       const ApoRunResult(exitCode: 1);
 
@@ -142,6 +150,20 @@ final class NullWindowsSystem implements WindowsSystemPort {
     required bool elevated,
   }) async =>
       const ApoRunResult(exitCode: 1);
+
+  @override
+  Future<ApoRunResult> apoEndpointProps(
+    String exePath, {
+    required String target,
+    String mode = 'keep',
+    String fill = 'keep',
+    bool clear = false,
+    required bool elevated,
+  }) async =>
+      const ApoRunResult(exitCode: 1);
+
+  @override
+  bool grantDirReadToLocalService(String dirPath) => false;
 }
 
 final class NullWindowPort implements WindowPort {
@@ -171,6 +193,9 @@ final class NullWindowPort implements WindowPort {
   Future<void> init({bool startInTray = false}) async {
     if (startInTray) _visible.value = false;
   }
+
+  @override
+  void setCloseToTray(bool value) {}
 
   @override
   Future<void> dispose() async {}

@@ -170,6 +170,8 @@ abstract final class ParamId {
   static const compTimeconstant = 'comp.timeconstant';
   static const compGranularity = 'comp.granularity';
   static const compTfresolution = 'comp.tfresolution';
+  static const compThreshold = 'comp.threshold';
+  static const compRatio = 'comp.ratio';
   static const compFreq1 = 'comp.freq1';
   static const compFreq2 = 'comp.freq2';
   static const compFreq3 = 'comp.freq3';
@@ -345,6 +347,19 @@ abstract final class VizBands {
   }
 }
 
+/// 完整声道几何快照（16 字节）：generation 标识同一次请求，channels/mode
+/// 必须与该代一起读取；不得从不同代拼接宿主缓冲步进。
+final class AuraDspGeometry extends Struct {
+  @Uint64()
+  external int generation;
+
+  @Int32()
+  external int channels;
+
+  @Int32()
+  external int mode;
+}
+
 /// auradsp_viz_frame（1600 字节：8+8+128+128+4+4+128+128 + 4+32+1024+4尾填充）
 ///
 /// [Phase B 多声道电平 / ADR-003] 尾部追加段（ABI v2，2026-10-24）：
@@ -476,6 +491,41 @@ final class AuraDspLib {
                       Int32)>>('auradsp_process')
           .asFunction();
 
+  /// 共享 channel_map.h 的宿主重映射；禁止在 Dart 另抄声道布局表。
+  late final int Function(
+      Pointer<Float>, int, Pointer<Float>, int, int, int) remapChannels = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Float>, Int32, Pointer<Float>, Int32,
+                  Int32, Int32)>>('auradsp_remap_channels')
+      .asFunction();
+
+  late final int Function(Pointer<Void>, Pointer<Float>, Pointer<Float>, int,
+          Pointer<AuraDspGeometry>) processGeometry =
+      dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
+                      Int32, Pointer<AuraDspGeometry>)>>('auradsp_process_geometry')
+          .asFunction();
+
+  late final int Function(
+          Pointer<Void>, int, int, Pointer<Uint64>) requestGeometry =
+      dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Int32, Int32,
+                      Pointer<Uint64>)>>('auradsp_request_geometry')
+          .asFunction();
+
+  late final int Function(Pointer<Void>, Pointer<AuraDspGeometry>)
+      getActiveGeometry = dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>,
+                      Pointer<AuraDspGeometry>)>>('auradsp_get_active_geometry')
+          .asFunction();
+
   late final int Function(Pointer<Void>, Pointer<Uint8>, Pointer<Void>, int)
       setParam = dylib
           .lookup<
@@ -513,6 +563,27 @@ final class AuraDspLib {
               NativeFunction<
                   Uint32 Function(Pointer<Void>, Pointer<VizFrame>,
                       Uint32)>>('auradsp_viz_read')
+          .asFunction();
+
+  /// [跨组声道电平] 只读最近一块的逐声道输出峰值（线性幅度）。
+  /// 返回写入的声道数（0=无句柄/无有效块）。
+  late final int Function(Pointer<Void>, Pointer<Float>, int) channelPeaks =
+      dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Float>,
+                      Int32)>>('auradsp_channel_peaks')
+          .asFunction();
+
+  /// [PCM tap]（2026-11-23 W2）：最近 frames 帧处理后立体声
+  /// PCM（L/R 交织），返回实际帧数；旧引擎无此导出时绑定即抛
+  /// （加载侧按在场性降级，见 projectM 喂入路径）。
+  late final int Function(Pointer<Void>, Pointer<Float>, int) pcmRead =
+      dylib
+          .lookup<
+              NativeFunction<
+                  Uint32 Function(Pointer<Void>, Pointer<Float>,
+                      Uint32)>>('auradsp_pcm_read')
           .asFunction();
 
   late final Pointer<Utf8> Function() version = dylib
@@ -824,6 +895,16 @@ final class AuraDspLib {
           .asFunction<
               int Function(Pointer<Utf8>, double, double, Pointer<Uint32>)>();
 
+  /// 按当前声道拓扑实测组件延迟，覆盖离散 MC 的双 ASRC 与全声道链。
+  late final int Function(
+          Pointer<Utf8>, Pointer<Utf8>, double, double, int, int, int,
+          Pointer<Uint32>) probeComponentTopology = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Double,
+          Double, Int32, Int32, Int32, Pointer<Uint32>)>>(
+          'auradsp_probe_component_topology')
+      .asFunction<int Function(Pointer<Utf8>, Pointer<Utf8>, double, double, int,
+          int, int, Pointer<Uint32>)>();
+
   /// C2：EQ 实际频率响应实测。curve 用 eq.curve 同格式（"f:g;f:g;..."）。
   ///
   /// **不接收 handle**，引擎内部自建私有 jdsp 实例 —— 复用调用方的会和音频
@@ -845,6 +926,26 @@ late final int Function(int, Pointer<Utf8>, int, double, Pointer<Float>)
                     Pointer<Float>)>>('auradsp_probe_eq_response')
         .asFunction<
             int Function(int, Pointer<Utf8>, int, double, Pointer<Float>)>();
+
+late final int Function(
+  int,
+  Pointer<Utf8>,
+  Pointer<Float>,
+  int,
+  int,
+  int,
+  int,
+  double,
+  Pointer<Float>,
+) probeLiveprogResponse = dylib
+    .lookup<
+        NativeFunction<
+            Int32 Function(Int, Pointer<Utf8>, Pointer<Float>, Int, Int, Int,
+                Int, Double, Pointer<Float>)>>(
+        'auradsp_probe_liveprog_response')
+    .asFunction<
+        int Function(int, Pointer<Utf8>, Pointer<Float>, int, int, int, int,
+            double, Pointer<Float>)>();
 
   /// 响应探针实际使用的上限频率：与引擎侧钳位公式保持一致。
   ///
@@ -879,6 +980,53 @@ late final int Function(int, Pointer<Utf8>, int, double, Pointer<Float>)
       /* 非法输入返回非 0 是**契约**，不是异常：调用方据此回退到本地插值。
        * 刻意不写成 assert —— 那样会把「预期被拒绝」变成崩溃，
        * 而拒绝本身正是这里要测的行为。 */
+      if (rc != 0) return null;
+      return List<double>.generate(nPoints, (i) => out[i], growable: false);
+    } finally {
+      alloc.releaseAll();
+    }
+  }
+
+  /// [probeLiveprogResponse] 的安全封装：在隔离的宿主中以单位脉冲实测 EEL2 脚本
+  /// （立体声或 8 声道 MC）频率响应。
+  ///
+  /// 返回 null 表示脚本为空、语法未就绪或参数无效；调用方应平滑降级或保留缓存。
+  List<double>? measureLiveprogResponse(
+    String code,
+    int sampleRate, {
+    List<double> params = const [],
+    int channel = -1,
+    bool multichannel = false,
+    int nPoints = 129,
+    double fMin = 20.0,
+    double fMax = 20000.0,
+  }) {
+    if (code.trim().isEmpty || nPoints < 2 || nPoints > 1024) return null;
+    final nParams = params.length.clamp(0, 64);
+    final alloc = Arena();
+    try {
+      final out = alloc<Float>(nPoints);
+      final text = code.toNativeUtf8(allocator: alloc);
+      final pBuf = nParams > 0 ? alloc<Float>(nParams) : nullptr;
+      for (var i = 0; i < nParams; i++) {
+        pBuf[i] = params[i];
+      }
+      final hi = responseFMax(
+        sampleRate: sampleRate,
+        fMin: fMin,
+        fMax: fMax,
+      );
+      final rc = probeLiveprogResponse(
+        sampleRate,
+        text,
+        pBuf,
+        nParams,
+        channel,
+        multichannel ? 1 : 0,
+        nPoints,
+        hi,
+        out,
+      );
       if (rc != 0) return null;
       return List<double>.generate(nPoints, (i) => out[i], growable: false);
     } finally {

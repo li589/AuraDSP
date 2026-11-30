@@ -61,25 +61,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingChBr => 'Back R';
 
   @override
-  String get routingAllChannels => 'All Channels (8/8)';
-
-  @override
-  String get routingStereo => 'Stereo (FL/FR)';
-
-  @override
-  String get routingNoSub => 'No Sub (7/8)';
-
-  @override
-  String get routingAllBypassed => 'All Bypassed (0/8)';
-
-  @override
-  String get routingSurroundOnly => 'Surround Only (4/8)';
-
-  @override
-  String get routingPairHint =>
-      'Applied per stereo pair: FL/FR, C/LFE, SL/SR and BL/BR toggle together; a single channel has no effect';
-
-  @override
   String routingSelectedCount(int count, int total) {
     return '$count/$total Selected';
   }
@@ -97,9 +78,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelRouting => 'Channel Routing';
-
-  @override
-  String get routingPresets => 'Presets:';
 
   @override
   String get routingPresetAll => 'All';
@@ -124,7 +102,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelCountHint =>
-      'Working channel topology. Auto negotiates with source and device; or manually lock to 2.0 / 4.0 / 5.1 / 7.1.';
+      'Auto follows the input source and output device; or lock to 2.0 / 4.0 / 5.1 / 7.1 manually.';
 
   @override
   String get channelCountAuto => 'Auto';
@@ -138,7 +116,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setConnStatus => 'Connection';
 
   @override
-  String get setConnActive => 'Connected (active callback)';
+  String get setConnActive => 'Connected';
 
   @override
   String get setConnIdle => 'Not connected (waiting for Voicemeeter)';
@@ -169,11 +147,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setNoEndpoint => 'No audio endpoint available';
 
   @override
-  String setApoActive(int sr, int frames) {
-    return 'Active ($sr Hz · $frames frames)';
-  }
-
-  @override
   String get setApoAttached => 'Attached (waiting for playback stream)';
 
   @override
@@ -197,6 +170,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setCompositeSlot => 'Composite slot';
 
   @override
+  String get apoCompositeTip =>
+      'Composite slot can only be chosen before attaching; detach first to change it';
+
+  @override
   String get setRefreshStatus => 'Refresh status';
 
   @override
@@ -205,11 +182,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apoModeHint =>
-      'Switching modes only selects the attach target; use Attach / Detach below to actually apply or remove the APO.';
+      'Switching modes only selects the attach target; use Attach / Detach below to actually apply or remove the APO. Checking an endpoint also selects it; meters and visuals follow the selected endpoint.';
+
+  @override
+  String get apoSwitchDetachTitle => 'Uninstalling System APO';
+
+  @override
+  String get apoSwitchDetachHint =>
+      'The mode switch first uninstalls the APO. Mode options stay locked until it finishes; the switch then applies automatically.';
 
   @override
   String get apoEngineNoteActive =>
       'APO engine active: audio through this endpoint is processed by the AuraDSP engine in real time (the plugin chain does not run in APO mode).';
+
+  @override
+  String apoEngineDetail(String rate, String ch, String n) {
+    return 'Engine actual: $rate Hz · $ch ch · $n params applied';
+  }
 
   @override
   String get apoEngineNoteWaiting =>
@@ -234,19 +223,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get setVaioReady =>
-      'AuraVAIO KMDF driver ready (Sysvad virtual sound card)';
+  String setVaioReady(String track) {
+    return 'auravaio kmdf $track driver ready (sysvad)';
+  }
 
   @override
   String get setVaioMissing =>
       'AuraVAIO virtual sound card driver not detected';
 
   @override
-  String get setVaioUnknown => 'AuraVAIO driver status not checked yet';
+  String get setVaioGuardPaused =>
+      'Previous session ended unexpectedly; VAIO bridge autostart is paused (crash protection)';
 
   @override
-  String get setVaioDesc =>
-      'KMDF kernel-mode virtual audio driver providing a full-duplex virtual audio cable';
+  String get setVaioStartAnyway => 'Start anyway';
+
+  @override
+  String get setVaioUnknown => 'Not detected';
+
+  @override
+  String get vaioStatusNotInstalled => 'Not installed';
+
+  @override
+  String get vaioStatusLoadFailed => 'Load failed';
+
+  @override
+  String vaioStatusReady(String track) {
+    return '$track driver ready';
+  }
 
   @override
   String get setInstallDriverUac => 'Install driver (UAC)';
@@ -461,47 +465,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Empty @sample section (output will be silent) — sure this is intended?';
 
   @override
-  String eelSliderRange(int n) {
-    return 'slider$n out of range (only slider1..8 map to UI sliders)';
-  }
-
-  @override
   String eelReadonlyAssign(String name) {
     return '$name is read-only; assignment has no effect';
   }
-
-  @override
-  String get lpDocIntro =>
-      'EEL2 is a high-performance expression language for real-time audio. In AuraDSP every script runs instantly on the audio pump thread.';
-
-  @override
-  String get lpDocSectionsTitle => 'Core sections';
-
-  @override
-  String get lpDocSampleCode =>
-      '@init\n// Runs on sample-rate change or first load; init variables & coefficients\n\n@sample\n// Runs per sample. IO vars are spl0 (L) and spl1 (R)\nspl0 = spl0 * 0.5;\nspl1 = spl1 * 0.5;';
-
-  @override
-  String get lpDocSlidersTitle => 'Slider syntax';
-
-  @override
-  String get lpDocSampleSlider =>
-      'slider1: 0< -12, 12, 0.5 > Gain (dB)\n// sliderN: default< min, max, step > label\n// The host auto-generates live sliders for these!';
-
-  @override
-  String get lpDocBuiltinsTitle => 'Common built-in constants & functions';
-
-  @override
-  String get lpDocBuiltinConsts =>
-      '• Constants: srate (sample rate), \$pi (pi)\n';
-
-  @override
-  String get lpDocBuiltinFns =>
-      '• Functions: sin, cos, tan, sqrt, exp, log, abs, min, max, rand, floor, ceil\n';
-
-  @override
-  String get lpDocBuiltinChannels =>
-      '• Channels: spl0 (L in/out), spl1 (R in/out)';
 
   @override
   String get ioNoInputDevices => 'No input devices available';
@@ -525,17 +491,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'AuraVAIO virtual input endpoint (Stereo / 7.1 ch)';
 
   @override
+  String ioVaioEndpointDescLayout(String layout) {
+    return 'AuraVAIO virtual input endpoint ($layout)';
+  }
+
+  @override
+  String get ioWorkFormat => 'Working format';
+
+  @override
+  String ioWorkFormatValue(int bits, String rate) {
+    return '$bits bit / $rate';
+  }
+
+  @override
   String get ioChannelStatus => 'Channel status';
 
   @override
-  String get ioVaioActive => 'Active (full-duplex DMA ring buffer)';
+  String get ioVaioActive => 'Active';
 
   @override
-  String get ioVaioReady => 'Ready (waiting for system/app stream)';
+  String get ioVaioReady => 'Ready';
 
   @override
-  String get ioVaioGuide =>
-      'In system sound settings or your media player, select \"AuraVAIO\" as the default output device to route audio through AuraDSP.';
+  String get ioVaioGuideShort =>
+      'In system sound settings or your player, set the default output to AuraVAIO.';
 
   @override
   String get ioAsioChannelLabel => 'Input channels';
@@ -548,11 +527,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ioAsioGuide =>
-      'In your DAW (FL Studio / Cubase / Reaper / Ableton) select \"AuraDSP Virtual ASIO\" as Audio Device to route project audio here.';
+      'In your DAW (FL Studio / Cubase / Reaper / Ableton) select \"AuraDSP Driver\" as the audio device to route project audio here.';
 
   @override
-  String get ioWasapiRenderDesc =>
-      'WASAPI physical render (speakers/headphones)';
+  String get ioModeLabel => 'Mode';
 
   @override
   String get ioNoOutputDevices => 'No output devices available';
@@ -565,14 +543,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Driven by the VAIO bridge chain — this input selection has no effect. Point the player\'s output at the AuraVAIO endpoint';
 
   @override
-  String get ioOutputOverriddenByVaio =>
-      'Driven by the VAIO bridge chain — this output device selection has no effect. Switch the output type to VAIO to set the physical landing point';
-
-  @override
-  String get ioOutputOverriddenByAsio =>
-      'Driven by the ASIO bridge chain — this output selection has no effect; the ASIO driver decides the output';
-
-  @override
   String get ioOnlyVirtualOutputs =>
       'Only virtual output endpoints (no physical sound card)';
 
@@ -580,7 +550,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ioPhysicalOutput => 'Physical output';
 
   @override
-  String get ioAutoSelect => 'Auto select (non-VAIO speaker)';
+  String get ioAutoSelect => 'Auto select (non-AuraVAIO)';
 
   @override
   String get ioNoPhysicalOutputs => 'No physical output devices available';
@@ -667,9 +637,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get bassHintFrequency =>
       'Upper limit of the bass boost. Audio below it is thickened; 60–120 Hz is a good range.';
-
-  @override
-  String get bassShelfRouting => 'Low-shelf channel routing';
 
   @override
   String get irEnvelope => 'Impulse envelope';
@@ -922,14 +889,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Audio callback deadline is determined by the driver buffer size (e.g. 128 frames @ 48kHz = 2.7ms budget). When DSP callback duration (EMA) continuously exceeds 85% of this budget, heavy plugins are automatically narrowed to the monitored bus to prevent audio dropouts and glitches, restoring automatically when load normalizes.';
 
   @override
-  String get vbProtectActive =>
-      'Active: plugins only on the monitored bus, others passthrough (callback over budget)';
-
-  @override
   String get vbProtectActiveTag => 'Protection Active';
-
-  @override
-  String get shelfTitle => 'Low Shelf';
 
   @override
   String get shelfHint =>
@@ -942,19 +902,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shelfGain => 'Gain';
 
   @override
-  String get shelfFreqInfo =>
-      'Everything below moves together, 40–400Hz; try 80–120Hz.';
-
-  @override
-  String get shelfGainInfo =>
-      'Positive lifts, negative cuts; stacks with bass boost, mind doubling.';
-
-  @override
   String get bassShapingTitle => 'Bass Shaping';
-
-  @override
-  String get bassShapingHint =>
-      'Combines low-shelf filtering with bass mono-making for a clean and focused low-end';
 
   @override
   String get shelfFreqTooltip =>
@@ -1065,6 +1013,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Bridge modes follow the VB/ASIO device; this choice is only saved as a preference (it applies after switching back to in-process mode or on the next launch)';
 
   @override
+  String get sampleRateFollowApo =>
+      'In System APO mode the sample rate follows the endpoint stream format; this is only the local-chain request value';
+
+  @override
+  String get channelsFollowApo =>
+      'In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing';
+
+  @override
   String get latencyLabel => 'Latency';
 
   @override
@@ -1084,7 +1040,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'Full-chain end-to-end latency: $ms ms\nClick to run full-chain measurement and clock sync';
+    return 'Total DSP-chain latency: $ms ms\nClick to run chain measurement and clock sync';
   }
 
   @override
@@ -1092,8 +1048,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Re-measure full-chain frequency response and end-to-end latency';
 
   @override
+  String get chainFinalResponseTitle => 'Final Response';
+
+  @override
   String chainLatencyMeasuredMsg(String ms) {
-    return 'Full-chain latency measurement complete; end-to-end latency updated to $ms ms';
+    return 'DSP-chain latency updated to $ms ms';
+  }
+
+  @override
+  String chainLatencyMeasuredPartialMsg(String ms) {
+    return 'DSP-chain latency updated to $ms ms (some components are estimates)';
   }
 
   @override
@@ -1107,9 +1071,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reverbPreset => 'Preset';
-
-  @override
-  String get reverbOff => 'Off';
 
   @override
   String get stereoWiden => 'Stereo Expansion';
@@ -1128,9 +1089,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postResetAllTrim => 'Reset All';
 
   @override
-  String get equalizer => 'Equalizer';
-
-  @override
   String get limiter => 'Limiter';
 
   @override
@@ -1138,11 +1096,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get engineForm => 'Desktop (in-process)';
-
-  @override
-  String engineAbi(int a, String v) {
-    return 'ABI v$a · $v';
-  }
 
   @override
   String get theme => 'Color scheme';
@@ -1197,9 +1150,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reverbPreset7 => 'Plate Reverb';
 
   @override
-  String get sourceCard => 'Audio Source';
-
-  @override
   String get srcTone => 'Test Tone 440Hz';
 
   @override
@@ -1213,6 +1163,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get testSrcTitle => 'Test Audio Source';
+
+  @override
+  String get testWaveTitle => 'Waveform';
+
+  @override
+  String get testUseSrcTitle => 'Source Test';
+
+  @override
+  String get testNoSource => 'No test audio selected';
+
+  @override
+  String get testOpenAudio => 'Open Audio';
+
+  @override
+  String get wavePlay => 'Play';
+
+  @override
+  String get waveSine => 'Sine';
+
+  @override
+  String get waveSquare => 'Square';
+
+  @override
+  String get waveTriangle => 'Triangle';
+
+  @override
+  String get waveFreq => 'Frequency';
+
+  @override
+  String get waveSweep => 'Auto Sweep';
+
+  @override
+  String get waveSweepDesc => '20 Hz – 20 kHz · 20 s loop';
+
+  @override
+  String get testDebugTitle => 'Debug';
+
+  @override
+  String get testDebugMode => 'Debug Mode (restart required)';
+
+  @override
+  String get testAsioHint =>
+      'Test signals (waveform and file) are unavailable whenever ASIO is in the chain on either side: ASIO paths do not accept software injection. Use an external source instead.';
 
   @override
   String get testSrcHint =>
@@ -1245,10 +1238,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelPhaseA =>
-      'DSP strategy when input or output device is multi-channel (4.0 / 5.1 / 7.1): Discrete = all channels independently pass through DSP with per-effect masks and upmixing plugin support; Matrix = folded to stereo for DSP and upmixed back to surround (LFE passthrough). Binaural Virtual Surround takes highest priority when enabled.';
+      'Multichannel strategy: Matrix folds to stereo for processing, then upmixes back (LFE passes through); Discrete processes every channel independently. Binaural virtual surround takes priority when on.';
 
   @override
-  String get upmixFill => 'Fill unused channels';
+  String get upmixFill => 'Channel fill';
 
   @override
   String get upmixFillHint =>
@@ -1260,24 +1253,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get audioMode => 'Audio Mode';
+  String meterBusScopeMerged(String bus, int ch) {
+    return '$bus · $ch ch · all buses';
+  }
 
   @override
-  String get audioModeHint =>
-      'Mode switches apply instantly; WASAPI will converge on AuraVAIO only';
+  String get audioMode => 'Audio Mode';
 
   @override
   String get audioParadigm => 'Processing Paradigm';
 
   @override
   String get audioParadigmHint =>
-      'Select audio topology: Attachment Mode intercepts in-place; Pipeline Mode flows end-to-end';
+      'Select audio topology: Attachment Mode intercepts in-place; Pipeline Mode flows end-to-end; ASIO Mode connects pro hosts and devices';
 
   @override
   String get paradigmAttachment => 'Attachment Mode';
 
   @override
   String get paradigmPipeline => 'Pipeline Mode';
+
+  @override
+  String get paradigmAsio => 'ASIO Mode';
+
+  @override
+  String get asioFlavorVirtual => 'Virtual ASIO';
+
+  @override
+  String get asioFlavorClient => 'ASIO Client';
 
   @override
   String get modeVoicemeeterApi => 'Voicemeeter API';
@@ -1303,16 +1306,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inputVaio => 'AuraVAIO Virtual Input';
 
   @override
-  String get inputAsioDriver => 'AuraDSP Virtual ASIO';
-
-  @override
   String get outputWasapi => 'WASAPI Standard Output';
 
   @override
   String get outputVaio => 'AuraVAIO Virtual Output';
-
-  @override
-  String get outputAsioClient => 'AuraDSP ASIO Client';
 
   @override
   String get tooltipInputWasapi =>
@@ -1324,7 +1321,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tooltipInputAsioDriver =>
-      'AuraDSP Virtual ASIO: Expose a virtual ASIO driver for DAWs like FL Studio, Cubase, Ableton, etc.';
+      'Virtual ASIO: the locally registered \"AuraDSP Driver\" virtual driver, hosted by DAWs like FL Studio, Cubase and Ableton to inject audio';
 
   @override
   String get tooltipOutputWasapi =>
@@ -1380,10 +1377,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apoTargetEndpoint => 'Target Endpoint';
 
   @override
-  String get apoTargetEndpointHint =>
-      'Select the Windows audio endpoint to attach AuraDSP System APO effects';
-
-  @override
   String get apoStatus => 'APO Status';
 
   @override
@@ -1407,6 +1400,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get asioDriverCardTitle => 'AuraDSP Virtual ASIO Driver';
 
   @override
+  String get asioDriverChannels => 'Driver channels';
+
+  @override
+  String get asioDriverChannelsHint =>
+      'Stored in the registry; applies the next time a DAW connects (driver re-created)';
+
+  @override
+  String get asioDriverChannelsSaved =>
+      'ASIO driver channel count saved; applies on the next DAW connection';
+
+  @override
+  String get asioDriverChannelsFailed =>
+      'Failed to save the ASIO driver channel count (registry write failed)';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO Virtual Audio Driver';
 
   @override
@@ -1416,16 +1424,56 @@ class AppLocalizationsEn extends AppLocalizations {
   String get asioDriverStatus => 'Driver Status';
 
   @override
-  String get asioDriverRegistered => 'Registered in System';
+  String get asioDriverRegistered => 'Registered';
 
   @override
   String get asioDriverNotRegistered => 'Not Registered';
 
   @override
-  String get asioDriverActionRegister => 'Register Driver';
+  String get asioDriverActionUnregister => 'Unregister Driver';
 
   @override
-  String get asioDriverActionUnregister => 'Unregister Driver';
+  String get engineEffectiveTitle => 'Engine effective values';
+
+  @override
+  String get engineEffectiveHint =>
+      'Values read back from the engines themselves. If they differ from the settings, trust these.';
+
+  @override
+  String get effEngineLocal => 'Local engine';
+
+  @override
+  String get effEngineBridge => 'Bridge engine';
+
+  @override
+  String get effEngineApo => 'System APO';
+
+  @override
+  String get effModeMatrix => 'Matrix downmix';
+
+  @override
+  String get effModeDiscrete => 'Discrete per-channel';
+
+  @override
+  String get effFillLabel => 'Channel fill';
+
+  @override
+  String get effOn => 'On';
+
+  @override
+  String get effOff => 'Off';
+
+  @override
+  String get effNotRunning => 'Not running';
+
+  @override
+  String get effNoBridge => 'No bridge engine running';
+
+  @override
+  String get effApplied => 'parameters applied';
+
+  @override
+  String get effChannelsUnit => 'ch';
 
   @override
   String get asioDawStatus => 'DAW Status';
@@ -1441,32 +1489,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get virtualSinkNotice =>
-      'Note: AuraVAIO is a virtual sink. Open OBS or a recording app to listen to output.';
+      'Processed audio is rendered into the AuraVAIO speaker endpoint and delivered through the virtual microphone (select the AuraVAIO microphone in OBS or your recorder). With local monitoring on, the same audio also plays on the physical device selected below; off means silence on this machine while delivery continues.';
 
   @override
-  String get monitorMirroring => 'Headphone Monitor Mirroring';
+  String get virtualSinkNoticeVaioIn =>
+      'Audio played into the AuraVAIO speaker endpoint is processed and sent straight to the VAIO virtual microphone (select the AuraVAIO microphone in OBS or your recorder). With local monitoring on, the same audio also plays on the physical device selected below; off means silence on this machine while delivery continues.';
 
   @override
-  String get monitorMirroringHint =>
-      'Mirror audio to physical headphones while pushing to the virtual sink for local listening';
+  String get ioMirrorTarget => 'Monitor mirror device';
+
+  @override
+  String get monitorMirroring => 'Local monitoring';
 
   @override
   String get audioDevice => 'Device';
 
   @override
-  String get modeAuto => 'Auto';
+  String get ioConfigTitle => 'I/O Configuration';
+
+  @override
+  String get driverCardTitle => 'Drivers';
+
+  @override
+  String get channelCardTitle => 'Channels';
 
   @override
   String get sampleRate => 'Sample Rate';
 
   @override
   String get buffer => 'Buffer';
-
-  @override
-  String get modeVaio => 'AuraVAIO';
-
-  @override
-  String get modeVb => 'Voicemeeter';
 
   @override
   String get modeSysApo => 'System APO';
@@ -1531,9 +1582,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linuxOutputSinkDefault => 'PulseAudio default output';
 
   @override
-  String get linuxOutputFormat => 'Output format';
-
-  @override
   String get linuxCaptureSource => 'Capture source';
 
   @override
@@ -1584,9 +1632,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
 
   @override
-  String get modeAsio => 'ASIO';
-
-  @override
   String get asioDriver => 'ASIO Driver';
 
   @override
@@ -1608,6 +1653,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get asioRefresh => 'Refresh';
 
   @override
+  String get vaioDeviceInUse => 'This device is being used by another person';
+
+  @override
   String get asioSwitches => 'Switches';
 
   @override
@@ -1626,21 +1674,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioDropouts => 'Dropouts';
-
-  @override
-  String get modeRoot => 'Root';
-
-  @override
-  String get modeRootless => 'Rootless';
-
-  @override
-  String get modeSystem => 'System';
-
-  @override
-  String get modeVirtual => 'Virtual';
-
-  @override
-  String get modeDriver => 'Driver';
 
   @override
   String get catAppearance => 'Appearance';
@@ -1698,9 +1731,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pageVisualizerTitle => 'Live Spectrum';
 
   @override
-  String get pageSettingsEyebrow => 'PREFERENCES';
-
-  @override
   String get pageSettingsTitle => 'Settings';
 
   @override
@@ -1708,9 +1738,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get levelsTitle => 'Levels';
-
-  @override
-  String get deviceLabel => 'Output device';
 
   @override
   String get peakLabel => 'Peak';
@@ -1810,6 +1837,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerDrawerTitle => 'Visualizer Settings';
+
+  @override
+  String get visualizerScopeGlobal => 'Global';
+
+  @override
+  String get visualizerScopePreset => 'Current preset';
+
+  @override
+  String get visualizerScopePresetInherit =>
+      'This style currently follows the global settings; edits here will be remembered for it separately.';
+
+  @override
+  String get visualizerScopePresetActive =>
+      'This style uses its own settings, independent of the global ones.';
+
+  @override
+  String get visualizerScopeFollowGlobal => 'Follow global again';
 
   @override
   String get visualizerDrawerCloseTip => 'Close settings';
@@ -1948,6 +1992,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleTunnel => 'Neon Tunnel';
 
   @override
+  String get visualizerStyleHarmonicWarp => 'Harmonic Warp';
+
+  @override
   String get visualizerStyleMilkdrop => 'MilkDrop';
 
   @override
@@ -1957,7 +2004,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleTornado => 'Particle Tornado';
 
   @override
-  String get visualizerStyleNebulaFlow => 'Nebula Flow';
+  String get visualizerStyleNebulaFlow => 'Nebula';
+
+  @override
+  String get visualizerStyleProjectM => 'MilkDrop (projectM)';
+
+  @override
+  String get visualizerMilkdropSection => 'MilkDrop Presets (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFile => 'Open Preset File (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFolder => 'Import Preset Directory';
+
+  @override
+  String get visualizerCategoryNative => 'Native Styles';
+
+  @override
+  String get visualizerCategoryMilkdrop => 'MilkDrop Presets';
+
+  @override
+  String get visualizerEngineNativeActive => 'libprojectM Hardware Accelerated';
+
+  @override
+  String get visualizerEngineFallbackActive => 'Built-in Procedural Simulation';
+
+  @override
+  String get visualizerDrawerSectionStyle => 'Visualizer Style & Presets';
+
+  @override
+  String get visualizerMilkdropPresetEmpty =>
+      'Import .milk preset scripts or folders using the buttons above';
+
+  @override
+  String get visualizerMilkdropPresetBuiltin => 'Built-in';
 
   @override
   String get visualizerThemeSystem => 'System Theme';
@@ -2001,32 +2082,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navLiveprog => 'Scripts';
 
   @override
-  String get pageLiveprogEyebrow => 'Live Coding';
-
-  @override
-  String get pageLiveprogTitle => 'Programmable DSP';
-
-  @override
-  String get lpEditor => 'EEL2 Editor';
-
-  @override
-  String get lpEditorHint =>
-      'Registers spl0/spl1 (L/R samples), srate, slider1..8; @init section needs at least one statement';
-
-  @override
-  String get lpApply => 'Apply & compile';
-
-  @override
   String get lpUnload => 'Unload';
-
-  @override
-  String get lpNew => 'New template';
-
-  @override
-  String get lpCompileOk => 'Compiled — script is running';
-
-  @override
-  String get lpNoCode => 'No script loaded (passthrough when enabled)';
 
   @override
   String get lpStatusOk => 'Running';
@@ -2073,15 +2129,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get lpOverwriteTitle => 'Overwrite?';
-
-  @override
-  String get lpOverwriteBody => 'A script with this name exists. Overwrite it?';
-
-  @override
-  String get lpOverwriteAction => 'Overwrite';
-
-  @override
   String get lpDeleteTitle => 'Delete script';
 
   @override
@@ -2094,20 +2141,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpRenameTitle => 'Rename script';
 
   @override
-  String get lpOpFailed => 'Operation failed, please retry';
-
-  @override
   String get lpCompiledIdle => 'Compiled · Click Apply in toolbar to run';
-
-  @override
-  String get lpSliders => 'Script sliders (slider1..8)';
-
-  @override
-  String get lpSliderHint =>
-      'Declared range wins; 0..1 when undeclared; changes apply live';
-
-  @override
-  String get lpLibrary => 'Script Library';
 
   @override
   String get lpLibraryEmpty =>
@@ -2223,6 +2257,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get convClear => 'Clear IR';
 
   @override
+  String get ddcClear => 'Clear DDC';
+
+  @override
+  String get ddcClearVdc => 'Clear VDC';
+
+  @override
   String get convNoIr =>
       'No IR loaded (WAV / FLAC; sniffed, size-capped, sanity-checked)';
 
@@ -2231,16 +2271,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Source rate differs from device — resampled automatically';
 
   @override
-  String get fvTitle => 'Parametric Reverb';
-
-  @override
   String get fvDecayLabel => 'Decay';
 
   @override
   String get fvDampLabel => 'Damping';
-
-  @override
-  String get fvWetLabel => 'Wet';
 
   @override
   String get fvDryLabel => 'Dry';
@@ -2253,17 +2287,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Save/load full engine parameter snapshots (under the config dir/presets); T2 effects get guard-rejected in Music tier (honest, not silent)';
 
   @override
-  String get presetLoadHint => 'Click to load:';
-
-  @override
-  String get presetEmpty =>
-      'Library is empty — dial in settings and save with the name field below';
-
-  @override
   String get presetSave => 'Save current';
-
-  @override
-  String get presetDelete => 'Delete';
 
   @override
   String get presetSaved => 'Preset saved';
@@ -2282,12 +2306,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Delete failed (file may be locked or already gone)';
 
   @override
-  String get presetLoaded => 'Preset loaded';
-
-  @override
-  String get presetLoadFail => 'Preset read failed';
-
-  @override
   String get navPlugins => 'Plugins';
 
   @override
@@ -2295,10 +2313,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get convMix => 'Mix';
-
-  @override
-  String get convMixHint =>
-      'Dry/wet: 0% = original signal only, 100% = convolution only (default 100%, same as classic IR loading)';
 
   @override
   String get ddcTitle => 'VDC Spatial Correction';
@@ -2314,22 +2328,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ddcLoaded => 'Loaded';
 
   @override
-  String get ddcClear => 'Clear';
-
-  @override
-  String get lpFormat => 'Format';
-
-  @override
-  String get convSpectrumTitle => 'IR Frequency Response';
-
-  @override
-  String get fv3DTitle => '3D Soundfield Stage';
-
-  @override
   String get advanced => 'Advanced';
-
-  @override
-  String get stageTube => 'Tube';
 
   @override
   String get tubeTitle => 'Tube Simulator';
@@ -2360,9 +2359,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String eqBands(int n) {
     return '$n bands';
   }
-
-  @override
-  String get eqPresets => 'Presets';
 
   @override
   String get eqFlat => 'Flat Reset';
@@ -2435,9 +2431,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dlgCancel => 'Cancel';
 
   @override
-  String get dlgAdd => 'Add';
-
-  @override
   String get dlgSave => 'Save';
 
   @override
@@ -2447,14 +2440,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dlgUnload => 'Unload';
 
   @override
-  String get memTitle => 'Persistent Memory & External Config';
+  String get memTitle => 'Session & Config';
 
   @override
-  String get memHint =>
-      'Automatically records all effect settings and restores them seamlessly on next launch.';
+  String get memHint => 'Session state and config files are stored locally.';
 
   @override
-  String get memAutoRestore => 'Auto-save and restore session on exit';
+  String get memAutoRestore => 'Restore last session at startup';
 
   @override
   String memDir(String path) {
@@ -2470,28 +2462,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memClear => 'Clear Session Memory';
 
   @override
-  String get memCleared =>
-      'Persistent session memory cleared; next launch starts from clean defaults';
+  String get memCleared => 'Session memory cleared; next launch uses defaults';
 
   @override
-  String get memReset => 'Reset External Config to Defaults';
+  String get memReset => 'Restore default config';
 
   @override
-  String get memResetDone =>
-      'config.json has been reset to the standard template';
+  String get memResetDone => 'Config restored to defaults';
 
   @override
   String get sysTitle => 'System';
 
   @override
-  String get sysHint => 'System tray residency and launch at startup';
+  String get sysHint => 'Changes apply immediately';
 
   @override
-  String get sysTray => 'Minimize to tray';
+  String get sysTray => 'Hide to tray on close';
 
   @override
-  String get sysTrayHint =>
-      'Closing the window hides to the system tray while audio keeps playing; quit via the tray menu';
+  String get sysTrayHint => 'Audio keeps playing; quit from the tray menu';
+
+  @override
+  String get sysTrayHintOff => 'The close button quits the app directly';
 
   @override
   String get sysAutostart => 'Launch at login';
@@ -2504,7 +2496,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sysAutostartHint =>
-      'Start AuraDSP automatically when signing in to the system';
+      'Starts automatically at sign-in and stays in the tray';
+
+  @override
+  String get sysAutostartFailed => 'Failed to change the autostart setting';
 
   @override
   String get latUnmeasured => 'Unmeasured';
@@ -2525,10 +2520,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String latTipEstimated(String text) {
     return 'Estimated (not measured): $text\nFrom the nominal table or an analytic estimate; no impulse-response measurement was run';
   }
-
-  @override
-  String get eqCanvasHint =>
-      'Drag vertically for gain · double-tap a node to zero 0dB · double-tap background to flatten';
 
   @override
   String get eqBypassOn => 'Bypass active';
@@ -2584,15 +2575,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get eqQTip =>
       'Q-Factor filter sharpness (0.3 - 10.0)\nDrag vertically · double-tap to reset 1.41';
-
-  @override
-  String get stTube => 'Tube';
-
-  @override
-  String get stComp => 'Limiter';
-
-  @override
-  String get stBassmono => 'Bass Mono';
 
   @override
   String get stGate => 'Noise Gate';
@@ -2657,9 +2639,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stLoudness => 'Loudness';
 
   @override
-  String get stDyneq => 'Dynamic EQ';
-
-  @override
   String get dyneqTitle => 'Dynamic Equalizer';
 
   @override
@@ -2700,9 +2679,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loudnessAmount => 'Amount';
 
   @override
-  String get exciterHint => 'Harmonic air for compressed highs';
-
-  @override
   String get exciterAmount => 'Amount';
 
   @override
@@ -2711,16 +2687,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get exciterHifreqInfo =>
       'Harmonics from content above this freq only. Go lower for MP3s lacking highs, higher for harsh sibilance.';
-
-  @override
-  String get chainPinnedFirst => 'pinned first';
-
-  @override
-  String get chainPinnedLast => 'pinned last';
-
-  @override
-  String get haasHint =>
-      'One side delayed widens the stage, the other stays dry';
 
   @override
   String get haasDelay => 'Delay';
@@ -2776,36 +2742,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spatialRoom => 'Room';
 
   @override
-  String get spatialRoomInfo =>
-      'Room acoustic volume and early reflection strength: 0 for free-field, higher values expand room boundary reflections.';
-
-  @override
   String get spatialWidth => 'Width';
-
-  @override
-  String get spatialWidthInfo =>
-      'Soundstage width and speaker aperture: expands stereo boundary for immersive out-of-head projection.';
 
   @override
   String get spatialCenter => 'Center';
 
   @override
-  String get spatialCenterInfo =>
-      'Center vocal imaging and dialogue focus: enhances solidity and clarity of phantom center vocals.';
-
-  @override
   String get spatialOutGain => 'Output';
 
   @override
-  String get spatialOutGainInfo =>
-      'Spatial output gain trim compensation (-12 to +6 dB).';
-
-  @override
   String get spatialAutoGain => 'Auto gain';
-
-  @override
-  String get spatialAutoGainInfo =>
-      'Equal-loudness calibration: continuously matches input energy to prevent unexpected volume shifts.';
 
   @override
   String get spatialMix => 'Spatial mix';
@@ -2853,14 +2799,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Multichannel file: fold-down runs through the engine, passthrough bypasses it; falls back to fold-down when the device has fewer channels';
 
   @override
-  String get bassmonoHint =>
-      'Chain head: mono below crossover, saves small speakers';
-
-  @override
   String get bassmonoFreq => 'Bass Mono Frequency';
-
-  @override
-  String get stEq => 'Equalizer';
 
   @override
   String get stArbmag => 'Arbitrary-response EQ';
@@ -2879,7 +2818,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Drag to reorder processing (top-down); tap \"Apply\" when changed. Each node can be bypassed/enabled independently; per-node live stereo meters on the right.';
 
   @override
-  String get chainApply => 'Apply Order';
+  String get chainOrderMcHint =>
+      'In discrete multichannel mode the engine fixes the processing order. Nodes can still be bypassed or enabled; live meters remain available.';
 
   @override
   String get chainReset => 'Reset to Defaults';
@@ -2906,36 +2846,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chainGrpOut => 'Output Stage';
 
   @override
-  String get chainFlowTitle => 'Signal Flow (Current Order)';
-
-  @override
-  String get chainFlowCaption => 'Global signal-flow overview:';
-
-  @override
-  String get chainNodeInput => 'Input Gate';
-
-  @override
-  String get chainNodeLimiter => 'Main Limiter';
-
-  @override
-  String get chainNodeOutputGate => 'Output Gate';
-
-  @override
-  String get chainNodeOutput => 'Audio Output';
-
-  @override
   String get lpManual => 'Manual';
-
-  @override
-  String get lpManualTitle => 'EEL2 Script Quick Reference';
-
-  @override
-  String get lpManualContent =>
-      '【Audio Stream Registers】\n• spl0: Left channel sample (float, nominal ±1.0)\n• spl1: Right channel sample (float, nominal ±1.0)\n• srate: Active audio device sample rate (Hz)\n\n【Sliders】\n• slider1 ~ slider8: Interactive dynamic slider variables (default 0.0 ~ 1.0)\n\n【Sections】\n• @init: Runs once on load/reset (requires at least one statement or variable initialization)\n• @slider: Triggered on user slider change\n• @sample: Real-time per-sample DSP loop';
-
-  @override
-  String get lpEditorTooltip =>
-      'Real-time programmable audio DSP engine based on Cockos EEL2.';
 
   @override
   String get exciterMode => 'Mode';
@@ -2960,17 +2871,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Haas Effect surround: Delays one channel by 0~25ms to create an expansive, out-of-head 3D soundstage using binaural time arrival differences.';
 
   @override
-  String get bassmonoCombinedTooltip =>
-      'Sums low frequencies below cutoff into mono to eliminate phase cancellations and improve punch.';
-
-  @override
   String get inputGate => 'Input Gate';
 
   @override
   String get inputGain => 'Master Input Gain';
-
-  @override
-  String get channelBalance => 'Channel Balance';
 
   @override
   String get channelBalanceHint =>
@@ -2983,10 +2887,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelRight => 'Right Channel (R)';
 
   @override
-  String get inputStageIn => 'Stage In';
+  String get inputStageIn => 'DSP Input';
 
   @override
-  String get inputStageOut => 'Stage Out';
+  String get inputStageOut => 'DSP Output';
 
   @override
   String get chainStagePreDsp => 'Pre-DSP';
@@ -3026,6 +2930,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chainPdcLabel => 'Delay compensation (PDC)';
 
   @override
+  String get chainPdcBridgeUnsupported =>
+      'PDC sync is unavailable in bridge/APO modes (in-process chain only)';
+
+  @override
   String chainSlotStatusLine(String a, int b) {
     return 'Status: $a • latency: $b samples';
   }
@@ -3039,24 +2947,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chainBypassed => 'Bypassed';
-
-  @override
-  String get chainEnable => 'Enable';
-
-  @override
-  String lpSaved(String name) {
-    return 'Saved: $name.eel';
-  }
-
-  @override
-  String get lpAddDirTitle => 'Add External Script Preset Folder';
-
-  @override
-  String get lpAddDirPrompt =>
-      'Enter the full folder path containing .eel / .txt script presets:';
-
-  @override
-  String get lpAddDirExample => 'E.g.: …/AudioScripts/EelPresets';
 
   @override
   String lpChars(int n) {
@@ -3077,30 +2967,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get lpShowAll => 'All 8 slots';
-
-  @override
-  String lpAdaptive(int n) {
-    return 'Adaptive ($n)';
-  }
-
-  @override
-  String get lpNoSliders =>
-      'Current code declares no slider1..8 params (pure algorithmic processing)';
-
-  @override
-  String get lpExpandSliders => 'Expand all 8 sliders';
-
-  @override
   String get lpAddDir => 'Add External Folder';
-
-  @override
-  String get lpSlidersHint =>
-      'Sliders adapt to the slider params declared/referenced by the current script; tap top-right to switch mode.';
-
-  @override
-  String get lpLibraryHint =>
-      'Supports the local script library plus auto-indexed external preset folders.';
 
   @override
   String get convIrTitle => 'Impulse Response (IR)';
@@ -3112,9 +2979,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ddcFilterTitle => 'VDC Filter';
-
-  @override
-  String get stereoBandActive => 'Per-band active';
 
   @override
   String get stBand0 => 'Low';
@@ -3160,9 +3024,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enter a name to save current state as a user preset';
 
   @override
-  String get convSpectrumCaption => '32 bands · 0..1 normalized energy';
-
-  @override
   String get sliderResetTip => 'Click to reset to default';
 
   @override
@@ -3171,9 +3032,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get plugAddDirPrompt =>
       'Enter or paste the full folder path containing 64-bit VST3 / CLAP effects:';
-
-  @override
-  String get plugAddDirExample => 'E.g.: …/AudioPlugins/VST3';
 
   @override
   String get plugAddScan => 'Add & Scan';
@@ -3186,10 +3044,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plugLibTitle => 'Third-party Effect Library';
-
-  @override
-  String get plugLibHint =>
-      'Scans and manages system-standard 64-bit VST3 / CLAP folders plus custom folders. Zero-latency and lookahead compensation, stereo-plane RT-Safe.';
 
   @override
   String get plugDeepScan => 'Deep scan';
@@ -3217,35 +3071,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plugSearchHint => 'Search plugin name, vendor or path...';
-
-  @override
-  String get plugM1Title => 'M1 Plugin Host Engine Spec';
-
-  @override
-  String get plugM1Hint =>
-      'Multi-format in-process host with 64-bit VST3 and CLAP support.';
-
-  @override
-  String get plugFeatSlots =>
-      'Quad slots (Slot 1 ~ Slot 4) managed independently & concurrently';
-
-  @override
-  String get plugFeatStages =>
-      'Full-chain stage insertion (Pre-DSP ~ Post-Limiter)';
-
-  @override
-  String get plugFeatGui =>
-      'Native Win32 GUI popups on a dedicated message loop';
-
-  @override
-  String get plugFeatDirs =>
-      'Custom plugin folder search & local state snapshots';
-
-  @override
-  String get plugFeatRt => 'Flat stereo RT-Safe preallocation, zero locks';
-
-  @override
-  String get plugFeatRoute => 'Per-route plugin setup (VB)';
 
   @override
   String plugSlot(int n) {
@@ -3284,14 +3109,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pick an installed VST3 / CLAP plugin from the library list below to load';
 
   @override
-  String get plugScanNow => 'Scan Installed Plugins Now';
-
-  @override
-  String plugMountedTitle(int n) {
-    return 'Currently Loaded Plugin (Slot $n)';
-  }
-
-  @override
   String plugMountedTitleNamed(int n, String name) {
     return 'Currently Loaded Plugin (Slot $n): $name';
   }
@@ -3300,6 +3117,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String plugEditorTitleNamed(int n, String name) {
     return '$name (Slot $n)';
   }
+
+  @override
+  String get plugApoEditHint =>
+      'In APO mode, editor changes normally apply when the editor closes. Apply them right away:';
+
+  @override
+  String get plugApplyNow => 'Apply now';
+
+  @override
+  String get plugAutoApply => 'Auto apply';
+
+  @override
+  String get plugRestoreOpen => 'Restore as opened';
 
   @override
   String get plugOpenGuiBtn => 'Open UI (GUI)';
@@ -3353,12 +3183,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get plugUnloading => 'Unloading…';
 
   @override
-  String get plugStateActive => 'Active';
-
-  @override
-  String get plugStateBypassed => 'Bypassed';
-
-  @override
   String get plugUnloadFromSlot => 'Unload from This Slot';
 
   @override
@@ -3400,11 +3224,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String plugSlotBypassed(int n) {
     return 'Slot $n bypassed';
-  }
-
-  @override
-  String plugSlotLoaded(int n) {
-    return 'Slot $n loaded';
   }
 
   @override
@@ -3471,6 +3290,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compGranularity => 'Granularity';
 
   @override
+  String get compGranularityVeryLow => 'Very low';
+
+  @override
+  String get compGranularityLow => 'Low';
+
+  @override
+  String get compGranularityMedium => 'Medium';
+
+  @override
+  String get compGranularityHigh => 'High';
+
+  @override
+  String get compGranularityVeryHigh => 'Very high';
+
+  @override
   String get compGranularityCoarse => 'Coarse (Low Load)';
 
   @override
@@ -3480,7 +3314,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compGranularityFine => 'Fine (Multi-band)';
 
   @override
+  String get compGranularityUltraFine => 'Ultra-fine (Narrow-band)';
+
+  @override
+  String get compGranularityMaximum => 'Maximum (Narrowest-band)';
+
+  @override
   String get compTfresolution => 'TF Resolution';
+
+  @override
+  String get compTfresZeroLatencyShort => 'Zero';
+
+  @override
+  String get compTfresTransientShort => 'Transient';
+
+  @override
+  String get compTfresBalancedShort => 'Balanced';
+
+  @override
+  String get compTfresFineShort => 'Fine';
 
   @override
   String get compTfresTransient => 'Transient';
@@ -3492,15 +3344,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresFine => 'High Frequency';
 
   @override
+  String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
+
+  @override
+  String get compMultibandFineTune => 'Multiband fine-tuning';
+
+  @override
+  String get compFreeFrequency => 'Free frequency adjustment';
+
+  @override
+  String get compResetFrequencies => 'Reset frequencies';
+
+  @override
+  String get compTransferIllustrative =>
+      'Global transfer curve is illustrative';
+
+  @override
   String get compModePairBadge => 'Pair Mode';
 
   @override
   String get compModePairHint =>
-      'Allocates compression slots per channel-pair to save CPU and memory. Requires selecting both channels of a pair; semi-selected pairs pass through uncompressed.';
+      'Allocates compression slots per channel pair to save CPU and memory: a full pair shares one detector; a half-selected pair processes the chosen channel on its own, without pair linking.';
 
   @override
   String get compModeSemiSelectedWarning =>
-      'Pair mode requires selecting full pairs; semi-selected pairs are bypassed';
+      'Half-selected pair: the chosen channel compresses on its own, without pair linking';
 
   @override
   String get autoGainCompensation => 'Auto Gain Compensation';
@@ -3549,10 +3417,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get arbmagApply => 'Apply Code';
 
   @override
-  String get arbmagInvalidFormat =>
-      'Invalid GraphicEQ format or no valid frequency nodes found';
-
-  @override
   String get crossfeedTitle => 'Crossfeed';
 
   @override
@@ -3579,11 +3443,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get crossfeedFeed => 'Feed Level';
-
-  @override
-  String crossfeedActiveDesc(String mode, String fcut, String feed) {
-    return 'Active: $mode ($fcut Hz, $feed dB)';
-  }
 
   @override
   String get fxCatFront => 'Front Shaping';
@@ -3661,10 +3520,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testAudioMp3Prompt => 'Enter or select MP3 audio file path:';
 
   @override
-  String get testAudioLoad => 'Load Audio';
+  String get testAudioAnyPrompt =>
+      'Enter or select a test audio (WAV/MP3) file path:';
 
   @override
-  String get pathPickerTitle => 'Select Path';
+  String get testAudioLoad => 'Load Audio';
 
   @override
   String get pathPickerConfirm => 'Confirm';
@@ -3751,22 +3611,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errHostUnavailable => 'Host unavailable';
 
   @override
-  String get lpFindReplace => 'Find & Replace';
-
-  @override
-  String get lpSidebarLeft => 'Toggle Left Panel (Outline & Library)';
-
-  @override
-  String get lpSidebarRight => 'Toggle Right Panel (Sliders & Console)';
-
-  @override
   String get lpConsole => 'Console';
-
-  @override
-  String get lpNewScriptWizard => 'Script Wizard';
-
-  @override
-  String get lpApoImportTitle => 'Import APO TXT';
 
   @override
   String get lpConfirmDiscardTitle => 'Discard Changes?';
@@ -3810,6 +3655,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpTargetMultichannel => 'Multichannel Script';
+
+  @override
+  String get lpMcApoUnsupported =>
+      'Multichannel scripts are unavailable in System APO mode (script code is not part of the APO parameter block)';
 
   @override
   String get lpMcHint =>
@@ -3890,12 +3739,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibSaveCurrent => 'Save Current Script to Library';
 
   @override
-  String get lpLibCustomDirs => 'Script Directories';
-
-  @override
-  String get lpSlidersPanelTitle => 'Parameter Sliders';
-
-  @override
   String get lpSlidersCollapse => 'Collapse Panel';
 
   @override
@@ -3909,13 +3752,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpTabOutputChannels => 'Output Channels (8)';
-
-  @override
-  String get lpCustomVarTag => 'Script Var';
-
-  @override
-  String get lpCustomVarHint =>
-      'Script internal variable (initialized in @init; bind to slider1..8 for host real-time control)';
 
   @override
   String get lpInputTrimHint =>
@@ -3973,6 +3809,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get plugScanDirsBuiltin => 'Built-in';
 
   @override
+  String get plugScanDirInvalid => 'Folder missing or no longer valid';
+
+  @override
   String get plugScanDirsBuiltinHint =>
       'Folder shipped with the app; created automatically and cannot be removed';
 
@@ -4015,4 +3854,47 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ambientHint =>
       'Glow behind the home page that follows the music. Turn it off to stop drawing entirely and save GPU.';
+
+  @override
+  String get apoEndpointSelectedTag => 'Selected';
+
+  @override
+  String apoChannelsActual(String mode, String fill) {
+    return 'Engine in effect: $mode · $fill';
+  }
+
+  @override
+  String get apoChannelsGlobal =>
+      'System APO mode uses this same global channel setup on every attached endpoint';
+
+  @override
+  String get apoFillFill => 'Fill';
+
+  @override
+  String get apoFillGated => 'Gated';
+
+  @override
+  String get asioChainDisabledNotice =>
+      'ASIO chain disabled (processing paused, output silent)';
+
+  @override
+  String get asioRenderFollowDefault => 'Follow system default';
+
+  @override
+  String get asioSinkActual => 'Active endpoint';
+
+  @override
+  String get asioSinkDefaultTag => 'system default';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop presets';
+
+  @override
+  String get milkdropAddDirectory => 'Add folder';
+
+  @override
+  String get milkdropClose => 'Close';
+
+  @override
+  String get milkdropEmptyLibrary => 'No preset folder found';
 }

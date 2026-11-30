@@ -3,6 +3,7 @@ import 'package:auradsp_app/core/notice.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/engine/apo_transit.dart';
 import 'package:auradsp_app/features/notice_host.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -108,6 +109,72 @@ void main() {
       m.handleMessageForTesting(
           _guardMsg('liveprog.code', 'syntax error at line 3'));
       expect(m.lpError, 'syntax error at line 3');
+    });
+  });
+
+  group('APO 文件中转失败可见性', () {
+    test('复用 apotelemetry 错误补丁且不覆盖引擎运行状态，显式空输入可清除', () {
+      final m = AppModel(testing: true);
+      m.apoEngineActive = true;
+      m.apoEngineRate = 48000;
+      m.convReady = true;
+      const error = 'convolver.ir.path: source file is missing';
+      m.handleMessageForTesting({
+        'evt': 'apotelemetry',
+        'endpointId': '',
+        'transitFileError': true,
+        'previousTransitFileError': '',
+        'lastFileError': error,
+        'fileStatusValid': true,
+        'convReady': false,
+        'ddcReady': true,
+      });
+      expect(m.apoLastFileError, error);
+      expect(m.lastApoError, error);
+      expect(m.convReady, isFalse);
+      expect(m.ddcReady, isTrue);
+      expect(m.apoEngineActive, isTrue);
+      expect(m.apoEngineRate, 48000);
+      expect(m.hasPendingNotice, isTrue);
+
+      // An intentional empty user path is a successful unload, not another
+      // conversion failure. It clears only the transit error it previously set.
+      m.handleMessageForTesting({
+        'evt': 'apotelemetry',
+        'endpointId': '',
+        'transitFileError': true,
+        'previousTransitFileError': error,
+        'lastFileError': '',
+        'fileStatusValid': true,
+        'convReady': false,
+        'ddcReady': true,
+      });
+      expect(m.apoLastFileError, isEmpty);
+      expect(m.lastApoError, isNull);
+      expect(m.apoEngineActive, isTrue);
+      expect(m.apoEngineRate, 48000);
+      m.dispose();
+    });
+  });
+
+  group('APO 插件不支持状态', () {
+    test('经 pluginSlotLoaded 现有路由到达插件状态消费方', () async {
+      final m = AppModel(testing: true);
+      const reason = '当前版本不支持在系统 APO 内加载第三方插件';
+      final transit = await ApoTransit.transitPluginPathForAsync(
+        r'C:\fixtures\unsupported.clap',
+      );
+      m.handleMessageForTesting({
+        'evt': 'pluginSlotLoaded',
+        'slot': 0,
+        'path': r'C:\fixtures\unsupported.clap',
+        'rc': 0,
+        'status': '{}',
+        'stage': 3,
+        'errorMessage': transit.errorMessage,
+      });
+      expect(m.pluginManager.lastError, reason);
+      m.dispose();
     });
   });
 

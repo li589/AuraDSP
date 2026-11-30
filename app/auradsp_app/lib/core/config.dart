@@ -9,6 +9,7 @@
 
 import 'dart:io';
 
+import 'defaults/defaults_layer.dart';
 import 'io/document_store.dart';
 import 'io/resource_gate.dart';
 
@@ -52,12 +53,20 @@ class AppConfig {
   String attachmentMode; // 'sysapo' | 'voicemeeter_api'
   String pipelineInput; // 'asio_driver' | 'vaio' | 'wasapi'
   String pipelineOutput; // 'wasapi' | 'vaio' | 'asio_client'
+  String asioFlavor; // ASIO 范式子形态：'virtual' | 'client'（2026-11-20 重构）
+  String asioRenderEndpoint; // 虚拟 ASIO 汇后端端点 id（''=跟随系统默认；S3）
   String pipelineInputDevice; // WASAPI 采集端点
   String pipelineOutputDevice; // WASAPI 渲染端点
   bool pipelineInputEnabled; // 输入端启用开关
   bool pipelineOutputEnabled; // 输出端启用开关
-  String apoTargetEndpoint; // System APO 目标挂接端点
-  bool monitorMirroring; // 虚拟端点本地耳机监听镜像
+  String apoTargetEndpoint; // System APO 选中端点（UI 跟随对象；v2 起多端点可同时附加，本值只定选中）
+
+  // 分端点声道覆写（第四十一轮）已于第四十二轮 S2 废除（user
+  // 裁定声道设置只剩全局一份）：本键不再读写，旧 config 中残留
+  // 的 apoEndpointChannels 在加载时忽略、下次保存时消失；端点
+  // FX 里 r41 写入的覆写值在下次附加时由 install --props clear
+  // 清除。引擎侧参数块 v3 覆写表保留休眠。
+  bool monitorMirroring; // VAIO 本地监听门（2026-11-23 B 案：关=本地静音，默认开）
 
   // ASIO 桥选择项（audioMode=='asio' 时生效；见 AsioBridge.h 契约）
   String asioDriver; // detect 的 name（UTF-8 显示名）；''=未选择
@@ -77,6 +86,16 @@ class AppConfig {
   bool ambientSpectrum;
   int autoSaveDebounceMs;
 
+  /// 关窗行为（第十二轮 A1，此前设置页开关是写死常开的假开关）：
+  /// true = 关闭窗口隐藏到托盘（默认，与旧「常驻」行为一致）；
+  /// false = 点关闭按钮直接退出。托盘不可用时恒直接退出。
+  bool closeToTray;
+
+  /// 调试模式（第四十四轮 S4）：开 = 运行时启用结构化调试
+  /// 流（DebugTrace，默认临时目录路径）；关 = 停流关文件。
+  /// 与 --debug 命令行并存（命令行优先开，开关只补开/关运行时）。
+  bool debugMode;
+
   // 安全与资源参数
   double maxIrDurationSeconds;
   double maxFileSizeMb;
@@ -95,6 +114,12 @@ class AppConfig {
   /// 同一份数据另随会话记忆与预设系统保存/恢复。
   VisualizerConfig visualizerConfig;
 
+  /// 每方案（风格）可视化覆盖表（2026-11-23 user 裁定）：键为
+  /// VisualizerStyle.id，只替换调参字段（配色/灵敏度/衰减/重力/
+  /// 柱数/线宽/辉光/网格/峰值/dB 刻度）；风格、歌词与 MilkDrop
+  /// 路径恒归全局 [visualizerConfig]。抽屉「当前预设」档写入。
+  Map<String, VisualizerStyleOverride> visualizerPerStyle;
+
   AppConfig({
     this.sampleRate = 48000,
     this.maxBlockFrames = 1024,
@@ -108,12 +133,14 @@ class AppConfig {
     String? attachmentMode,
     String? pipelineInput,
     String? pipelineOutput,
+    String? asioFlavor,
+    this.asioRenderEndpoint = '',
     this.pipelineInputDevice = '',
     this.pipelineOutputDevice = '',
     this.pipelineInputEnabled = true,
     this.pipelineOutputEnabled = true,
     this.apoTargetEndpoint = '',
-    this.monitorMirroring = false,
+    this.monitorMirroring = true,
     this.asioDriver = '',
     this.asioBufSize = 0,
     this.asioOutPair = 0,
@@ -128,6 +155,8 @@ class AppConfig {
     this.themeId = 'auraDark',
     this.autoRestoreSession = true,
     this.ambientSpectrum = true,
+    this.closeToTray = true,
+    this.debugMode = false,
     this.autoSaveDebounceMs = 500,
     this.maxIrDurationSeconds = 30.0,
     this.maxFileSizeMb = 64.0,
@@ -135,6 +164,7 @@ class AppConfig {
     this.pluginScanDirsSeeded = false,
     List<String>? customScriptDirs,
     VisualizerConfig? visualizerConfig,
+    Map<String, VisualizerStyleOverride>? visualizerPerStyle,
   })  : modeCategory = modeCategory ?? AudioModes.categoryForMode(audioMode),
         attachmentMode = attachmentMode ??
             ((audioMode == 'vbcallback' || audioMode == 'voicemeeter_api')
@@ -145,9 +175,27 @@ class AppConfig {
             (audioMode == 'asio'
                 ? AudioModes.outputAsioClient
                 : (audioMode == 'vaio' ? AudioModes.outputVaio : AudioModes.outputWasapi)),
+        asioFlavor = asioFlavor ?? AudioModes.asioClient,
         pluginScanDirs = pluginScanDirs ?? [],
         customScriptDirs = customScriptDirs ?? [],
-        visualizerConfig = visualizerConfig ?? const VisualizerConfig();
+        visualizerConfig = visualizerConfig ?? const VisualizerConfig(),
+        visualizerPerStyle = visualizerPerStyle ?? {} {
+    // ASIO 模式重构 S1 迁移：旧存量「管线类别 + ASIO 管线对」
+    // 在此统一提升为 ASIO 范式（纯函数 migrateParadigm，config
+    // 加载与会话恢复同口径）。新鲜构造（默认对 wasapi/wasapi）
+    // 不受影响。
+    // 注意 asioFlavor 传的是构造参数原文（可空）：字段初值已填
+    // 缺省 client，若把字段值传给迁移，「未存过 flavor」与
+    // 「存了 client」不可分辨，推导（输入优先）会被缺省值短路。
+    final mig = AudioModes.migrateParadigm(
+      category: this.modeCategory,
+      pipelineInput: this.pipelineInput,
+      pipelineOutput: this.pipelineOutput,
+      asioFlavor: asioFlavor,
+    );
+    this.modeCategory = mig.category;
+    this.asioFlavor = mig.flavor;
+  }
 
   factory AppConfig.fromJson(Map<String, dynamic> json) {
     final audio = (json['audio'] as Map<String, dynamic>?) ?? {};
@@ -173,12 +221,14 @@ class AppConfig {
       attachmentMode: rawAttach,
       pipelineInput: rawPipeIn,
       pipelineOutput: rawPipeOut,
+      asioFlavor: audio['asioFlavor'] as String?,
+      asioRenderEndpoint: (audio['asioRenderEndpoint'] as String?) ?? '',
       pipelineInputDevice: (audio['pipelineInputDevice'] as String?) ?? '',
       pipelineOutputDevice: (audio['pipelineOutputDevice'] as String?) ?? '',
       pipelineInputEnabled: (audio['pipelineInputEnabled'] as bool?) ?? true,
       pipelineOutputEnabled: (audio['pipelineOutputEnabled'] as bool?) ?? true,
       apoTargetEndpoint: (audio['apoTargetEndpoint'] as String?) ?? '',
-      monitorMirroring: (audio['monitorMirroring'] as bool?) ?? false,
+      monitorMirroring: (audio['monitorMirroring'] as bool?) ?? true,
       asioDriver: (audio['asioDriver'] as String?) ?? '',
       asioBufSize: (audio['asioBufSize'] as num?)?.toInt() ?? 0,
       asioOutPair: (audio['asioOutPair'] as num?)?.toInt() ?? 0,
@@ -195,6 +245,8 @@ class AppConfig {
       themeId: (ui['themeId'] as String?) ?? 'auraDark',
       autoRestoreSession: (ui['autoRestoreSession'] as bool?) ?? true,
       ambientSpectrum: (ui['ambientSpectrum'] as bool?) ?? true,
+      closeToTray: (ui['closeToTray'] as bool?) ?? true,
+      debugMode: (ui['debugMode'] as bool?) ?? false,
       autoSaveDebounceMs: (ui['autoSaveDebounceMs'] as num?)?.toInt() ?? 500,
       maxIrDurationSeconds: (safety['maxIrDurationSeconds'] as num?)?.toDouble() ?? 30.0,
       maxFileSizeMb: (safety['maxFileSizeMb'] as num?)?.toDouble() ?? 64.0,
@@ -207,7 +259,26 @@ class AppConfig {
               .toList() ??
           [],
       visualizerConfig: VisualizerConfig.fromJson(viz),
+      visualizerPerStyle: _readVisualizerPerStyle(viz),
     );
+  }
+
+  /// 每方案覆盖表解析：visualizer 节的 perStyle 子表，键为风格
+  /// id、值为稀疏覆盖 JSON（只含被改过的调参字段）。旧档整份
+  /// 快照 JSON 同样可读（在场调参字段视为覆盖）。坏条目逐条跳过。
+  static Map<String, VisualizerStyleOverride> _readVisualizerPerStyle(
+      Map<String, dynamic> viz) {
+    final out = <String, VisualizerStyleOverride>{};
+    final raw = viz['perStyle'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        if (e.key is String && e.value is Map) {
+          out[e.key as String] = VisualizerStyleOverride.fromJson(
+              Map<String, dynamic>.from(e.value as Map));
+        }
+      }
+    }
+    return out;
   }
 
   /// 扫描目录解析（含旧键迁移）。容错：坏条目跳过，不因单条脏数据丢全表。
@@ -237,8 +308,19 @@ class AppConfig {
     return out;
   }
 
+  /// 配置 v3→v4 一次性迁移（全面复审 S3 / ASIO-1）：asioOutPair 的
+  /// 语义由「声道对序号」（旧面板 0..3，标签 ch 1/2、3/4…）统一为
+  /// 「输出块起始声道偏移」（桥 AsioHost::create_io 的 outBase 本
+  /// 就按偏移消费，配置注释亦然——旧面板是唯一按序号解读处，用
+  /// 户选 ch 3/4 实际却从偏移 1 起播）。按旧面板标签意图换算：
+  /// 0→0、1→2、2→4、3→6；其余值（手改档）钳制到 0..6 偶数。
+  static int migrateAsioOutPairV4(int old) {
+    if (old >= 0 && old <= 3) return old * 2;
+    return (old.clamp(0, 6) ~/ 2) * 2;
+  }
+
   Map<String, dynamic> toJson() => {
-        'version': 3,
+        'version': 4,
         'audio': {
           'sampleRate': sampleRate,
           'maxBlockFrames': maxBlockFrames,
@@ -252,6 +334,8 @@ class AppConfig {
           'attachmentMode': attachmentMode,
           'pipelineInput': pipelineInput,
           'pipelineOutput': pipelineOutput,
+          'asioFlavor': asioFlavor,
+          'asioRenderEndpoint': asioRenderEndpoint,
           'pipelineInputDevice': pipelineInputDevice,
           'pipelineOutputDevice': pipelineOutputDevice,
           'pipelineInputEnabled': pipelineInputEnabled,
@@ -274,6 +358,8 @@ class AppConfig {
           'themeId': themeId,
           'autoRestoreSession': autoRestoreSession,
           'ambientSpectrum': ambientSpectrum,
+          'closeToTray': closeToTray,
+          'debugMode': debugMode,
           'autoSaveDebounceMs': autoSaveDebounceMs,
         },
         'safety': {
@@ -285,7 +371,11 @@ class AppConfig {
           'pluginScanDirsSeeded': pluginScanDirsSeeded,
           'customScriptDirs': customScriptDirs,
         },
-        'visualizer': visualizerConfig.toJson(),
+        'visualizer': {
+          ...visualizerConfig.toJson(),
+          'perStyle': visualizerPerStyle
+              .map((k, v) => MapEntry(k, v.toJson())),
+        },
       };
 }
 
@@ -413,14 +503,30 @@ abstract final class ConfigManager {
   static AppConfig load() {
     final read = DocumentStore.readJson(configPath);
     if (read.ok) {
-      final json = read.data!;
+      final userJson = read.data!;
+      // 版本号先从用户原始档读（迁移判定口径不变）：分层合并后
+      // version 会被默认层同名键干扰——用户档缺 version 的远古
+      // 档若被默认层的现行 version 顶上，迁移会被误跳过。
+      final ver = (userJson['version'] as num?)?.toInt() ?? 0;
+      // 分层解析（资源计划 Part D）：默认层（安装目录 defaults/
+      // config.default.json）在下、用户档在上深合并——用户覆盖
+      // 默认、未覆盖用默认；无默认层时合并恒等、行为不变。
+      final defaults = DefaultsLayer.configDefaults();
+      final json = defaults.isEmpty
+          ? userJson
+          : DefaultsLayer.deepMergeUnder(defaults, userJson);
       final cfg = AppConfig.fromJson(json);
       // v2 -> v3 迁移：可视化帧率旧默认 30 在核显上把 GPU 顶到 ~70%
       //（30fps 全窗口重绘，见 §13.4.27.3）。旧配置里 vizFps 恒为旧默认
       //（无 UI 可改），故按版本号安全强制降到新默认并落盘新版本。
-      final ver = (json['version'] as num?)?.toInt() ?? 0;
       if (ver < 3) {
         cfg.vizFps = AppConfig.defaultVizFps;
+        save(cfg);
+      }
+      // v3 -> v4 迁移：asioOutPair 语义统一为起始声道偏移
+      // （全面复审 S3 / ASIO-1），按旧面板标签意图一次性换算落盘。
+      if (ver < 4) {
+        cfg.asioOutPair = AppConfig.migrateAsioOutPairV4(cfg.asioOutPair);
         save(cfg);
       }
       return cfg;
@@ -440,15 +546,41 @@ abstract final class ConfigManager {
         swallow(e, st);
       }
     }
-    // 首次运行或解析失败，生成并写入默认配置
-    final cfg = AppConfig();
+    // 首次运行或解析失败，生成并写入默认配置。有默认层时以
+    // 它为基（分发面可携带与代码默认不同的发行口径）；无默认
+    // 层时即代码默认 AppConfig()，行为与分层前一致。
+    final defaults = DefaultsLayer.configDefaults();
+    final cfg =
+        defaults.isEmpty ? AppConfig() : AppConfig.fromJson(defaults);
     save(cfg);
     return cfg;
   }
 
+  static Map<String, dynamic>? _codeDefaultsJson;
+
   static bool save(AppConfig config) {
     try {
-      return writeJsonFile(configPath, config.toJson());
+      // 稀疏落盘（资源计划 Part D 后置步，2026-11-12 落地）：
+      // 用户档只写与基线不同的键。基线 = load 时会垫在用户档
+      // 之下的同一张表——默认层在场用默认层（发行口径可能与
+      // 代码默认不同），缺失时用代码默认（进程内缓存一次）。
+      // 收益：用户文件瘦身；默认层随版本升级时，未被用户改过
+      // 的键自动跟随新默认（全量落盘会把旧默认冻在用户档里
+      // 永远盖住新默认）。version 强制落盘：load 的迁移判定
+      // 读用户原始档的 version，稀疏掉会误判远古档、重复执行
+      // 已完成的迁移（如 asioOutPair 二次换算 = 数据损坏）。
+      // 等价性（merge(baseline, sparse) ≡ 全量）由
+      // test/config_sparse_save_test.dart 的回归电池钉死。
+      final layer = DefaultsLayer.configDefaults();
+      final baseline = layer.isNotEmpty
+          ? layer
+          : (_codeDefaultsJson ??= AppConfig().toJson());
+      final sparse = DefaultsLayer.sparseDiff(
+        baseline,
+        config.toJson(),
+        forceKeep: const {'version'},
+      );
+      return writeJsonFile(configPath, sparse);
     } catch (e, st) {
       swallow(e, st);
       return false;

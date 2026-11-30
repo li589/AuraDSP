@@ -13,7 +13,17 @@
  * [Phase B 多声道电平] ch 参数：块的实际 stride。除历史与 L/R 峰值（仍取
  * ch0/ch1，行为不变）外，同一趟顺带记录 ch_out_peak[0..ch-1]——与 viz_lvl_l/r
  * 同源同趟，保证 channel_levels[0]/[1] 与 level_l/r_dbfs 逐位一致。
- * [ch..7] 清零：声道数动态变化时杜绝跨块残留（如 MC8→stereo 切换）。 */
+ * [ch..7] 清零：声道数动态变化时杜绝跨块残留（如 MC8→stereo 切换）。
+ * [第四十轮] 历史窗 0 槽改全声道均值（单声道化）：旧实现 0 槽恒为
+ * FL——compute_bands 只读 0 槽，于是 FL 无信号时（离散逐声道测
+ * C/SL、纯 R 声道内容等）频谱恒空（user 实测坐实）。均值让任一声道
+ * 有信号频谱即有内容。选均值而非 peak-follow 的原因：初版逐帧
+ * peak-follow 会把不同声道波形逐帧拼接，破坏 EQ tap 的合成不变式
+ * （spectrum ≈ eq_in_spectrum + H_eq，smoke_eq_viz_tap band17 残
+ * 差 8.32 dB 判红）；均值是线性泛函，与 eq_in tap 同口径时合成关
+ * 系精确成立。代价：多声道稀释（8ch 单声道有信号时幅度 1/8，频谱
+ * 标尺下仍清晰可见）与理论上的反相抵消（显示用途可接受）。
+ * 1 槽仍写 ch1（R），布局不变。 */
 void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
     const int mask = h->viz_fft_size.load(std::memory_order_relaxed) - 1;
     /* 历史写入与块峰值合并为一趟遍历：旧实现分两趟，等于把 out 多读一遍
@@ -23,9 +33,17 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
     for (int i = 0; i < frames; ++i) {
         const float l = out[i * ch];
         const float r = out[i * ch + 1];
-        h->viz_hist[h->viz_hist_pos * 2]     = l;
+        float mean = 0.0f;
+        for (int c = 0; c < ch && c < AURADSP_CH_MAX; ++c) mean += out[i * ch + c];
+        mean /= (float)(ch < AURADSP_CH_MAX ? ch : AURADSP_CH_MAX);
+        h->viz_hist[h->viz_hist_pos * 2]     = mean;
         h->viz_hist[h->viz_hist_pos * 2 + 1] = r;
         h->viz_hist_pos = (h->viz_hist_pos + 1) & mask;
+        if (h->pcm_hist) {
+            h->pcm_hist[h->pcm_hist_pos * 2]     = l;
+            h->pcm_hist[h->pcm_hist_pos * 2 + 1] = r;
+            h->pcm_hist_pos = (h->pcm_hist_pos + 1) & (kPcmHistFrames - 1);
+        }
         const float a = fabsf(l), b = fabsf(r);
         if (a > lvl_l) lvl_l = a;
         if (b > lvl_r) lvl_r = b;
@@ -33,6 +51,9 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
             const float ac = fabsf(out[i * ch + c]);
             if (ac > pk_ch[c]) pk_ch[c] = ac;
         }
+    }
+    if (h->pcm_hist) {
+        h->pcm_frames_written.fetch_add((uint64_t)frames, std::memory_order_release);
     }
     h->viz_lvl_l = lvl_l > 1e-6f ? 20.0f * log10f(lvl_l) : -120.0f;
     h->viz_lvl_r = lvl_r > 1e-6f ? 20.0f * log10f(lvl_r) : -120.0f;
@@ -48,12 +69,17 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
  * 与 viz_write 分开而不是复用：那条写的是整链输出，两者必须独立，
  * 否则「输入 = 输出 × EQ 响应」的合成关系就不成立。
  * 本函数不做峰值统计（那条只服务于输出电平表）。 */
-void viz_write_eq_in(auradsp_handle h, const float* src, int frames) {
-    if (!h->eq_in_hist) return;
+void viz_write_eq_in(auradsp_handle h, const float* src, int frames, int ch) {
+    if (!h->eq_in_hist || !src || frames <= 0 || ch <= 0) return;
     const int mask = h->viz_fft_size.load(std::memory_order_relaxed) - 1;
+    const int stride = (ch < AURADSP_CH_MAX) ? ch : AURADSP_CH_MAX;
     for (int i = 0; i < frames; ++i) {
-        h->eq_in_hist[h->eq_in_hist_pos * 2]     = src[i * 2];
-        h->eq_in_hist[h->eq_in_hist_pos * 2 + 1] = src[i * 2 + 1];
+        float mean = 0.0f;
+        for (int c = 0; c < stride; ++c) mean += src[i * ch + c];
+        mean /= (float)stride;
+        const float right = ch > 1 ? src[i * ch + 1] : mean;
+        h->eq_in_hist[h->eq_in_hist_pos * 2]     = mean;
+        h->eq_in_hist[h->eq_in_hist_pos * 2 + 1] = right;
         h->eq_in_hist_pos = (h->eq_in_hist_pos + 1) & mask;
     }
 }
@@ -100,7 +126,7 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
     const int half = kN / 2;
     const int nmag = half < 2048 ? half : 2048;
 
-    /* 1) 按时间序提取整窗 + 汉宁窗（L 声道） */
+    /* 1) 按时间序提取整窗 + 汉宁窗（0 槽 = 全声道均值单声道化） */
     for (int i = 0; i < kN; ++i) {
         const int idx = (pos + i) & mask;   /* pos 即最旧帧 */
         scratch[i] = hist[idx * 2] * h->hann[i];
@@ -145,18 +171,38 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
     /* 4) 32 对数带：幅度归一（汉宁相干增益 0.5 × 单边 2）→ dBFS → [0,1] */
     const float amp_scale = 4.0f / (float)kN;
     for (int b = 0; b < AURADSP_VIZ_BANDS; ++b) {
-        const int lo = (int)(kBandEdges[b] / bin_hz);
-        int hi = (int)(kBandEdges[b + 1] / bin_hz);
-        /* 窄于单个 FFT bin 的频带必须至少占一个 bin，否则被结构性丢弃。
-         * 4096@48kHz 时 bin_hz≈11.72Hz，而 25–31Hz 的 band1 只有 6Hz 宽：
-         * lo==hi==2 → 原先直接判 0，白噪音下第二根柱子永远不显示、
-         * 低频整体缺频。向上取整到 lo+1 让它与相邻带共享该 bin。 */
-        if (hi <= lo) hi = lo + 1;
-        if (lo >= nmag) { out_bands[b] = 0; continue; }
-        const int hb = hi > nmag ? nmag : hi;
+        /* bin 归属按中心频率落带（BandBinRange，第四十二轮 S6）：
+         * 旧截断口径把纯音峰系统性记高一带（60Hz→band5、
+         * 120Hz→band8）；窄带借最近 bin 的旧补丁并入该函数。 */
+        int lo = 0, hb = 0;
+        if (!BandBinRange(kBandEdges[b], kBandEdges[b + 1], bin_hz, nmag,
+                          &lo, &hb)) {
+            out_bands[b] = 0;
+            continue;
+        }
         float m = 0;
         for (int i = lo; i < hb; ++i) if (mag[i] > m) m = mag[i];
-        const float amp = m * amp_scale;
+        /* 峰值统计偏置校正（2026-11-23 晚，user 报「频谱高频大部分
+         * 时候比低频高」定罪）：对数带的高频带 bin 数随带号爆炸
+         * （48kHz/4096 时 band0 仅 1 个 bin、band31 有 273 个），
+         * 噪声型内容取带内最大值时，期望被系统性抬高
+         * 10*log10(H_N) dB（H_N 为调和数：指数分布 N 个样本最大值
+         * 的期望与均值之比），顶带相对底带约 +8 dB——音乐高频多为
+         * 噪声型（镲片/谐波喷雾）吃满偏置、低频多为基音单 bin 主导
+         * 无偏置，于是显示上高频常压低频。按 H_N ≈ ln N + γ +
+         * 1/(2N) 在功率域扣回（幅度除以 sqrt(H_N)）：N=1 不动
+         * （纯音与低带标定不变），噪声谱恢复平坦。相邻 bin 经汉宁
+         * 窗相关、有效独立数略小于 N，校正为近似（残余 ≲1 dB，
+         * 远小于原倾斜）。两条 tap 共用本函数，EQ 合成不变式在
+         * 差分中自动抵消、不受影响。 */
+        const int nBins = hb - lo;
+        float peakCorr = 1.0f;
+        if (nBins > 1) {
+            const float hn = logf((float)nBins) + 0.5772157f
+                             + 0.5f / (float)nBins;
+            peakCorr = 1.0f / sqrtf(hn);
+        }
+        const float amp = m * amp_scale * peakCorr;
         /* -75..0 dBFS → 0..1。
          * 上游一阶 DC blocker 已压掉直流/次声；-75 是「显示下限」与
          * 「窗口旁瓣红线」的折中：纯 60Hz 正弦在 band0 的汉宁窗旁瓣实测约
@@ -251,8 +297,10 @@ void emit_viz(auradsp_handle h) {
     h->input_lvl_out_r = f.stage_levels_r[13];
     /* [Phase B 多声道电平] per-channel 字段填充（ABI v2 追加段）。
      * 统一裁决点：c >= last_block_ch 一律 -120（不信任任何跨块残留），
-     * c < 2 与 stage_levels_l/r 同源（stereo 逐位不变），
-     * vendor 段 0..11 与 GR 段 24..29 仅 [0]/[1] 或全 -120（作用域语义）。 */
+     * c < 2 与 stage_levels_l/r 同源（stereo 逐位不变）；
+     * vendor 段 0..11 中真 vendor 级仅 [0]/[1]、共享索引的自研
+     * MC 级按 stage_peak_ch 全宽发列（第四十九轮 S1）；GR 段
+     * 24..29 全 -120（作用域语义）。 */
     const int blkCh = h->last_block_ch;
     f.channel_count = (uint32_t)(blkCh > 0 ? blkCh : 0);
     for (int c = 0; c < AURADSP_CH_MAX; ++c) {
@@ -262,15 +310,36 @@ void emit_viz(auradsp_handle h) {
     for (int i = 0; i < AURADSP_STAGE_MAX; ++i) {
         for (int c = 0; c < AURADSP_CH_MAX; ++c) {
             if (i < AURADSP_VENDOR_STAGES) {
-                /* vendor：MC 下只作用于 FL/FR 对（ADR-003 Category B），其余声道 -120 */
-                f.stage_ch_levels[i][c] = (c == 0) ? f.stage_levels_l[i]
-                                        : (c == 1) ? f.stage_levels_r[i] : -120.0f;
+                /* vendor 索引级分两类（第四十九轮 S1 补全）：真
+                 * vendor 处理（MC 下只作用于 FL/FR 对，
+                 * ADR-003 Category B）恒 FL/FR 两列；与之共享
+                 * 索引的自研 MC 效果（tube/comp/eq/arbmag/
+                 * reverb/output）在 MC 链有全宽 tap 写
+                 * stage_peak_ch——stage_ch_active>2 时按自研级
+                 * 同口径发 [2..] 列（无 tap 的级其槽恒 0，
+                 * 自然 -120 诚实暗，不借位）。 */
+                if (c < 2) {
+                    f.stage_ch_levels[i][c] = (c == 0) ? f.stage_levels_l[i]
+                                                           : f.stage_levels_r[i];
+                } else if (c < h->stage_ch_active) {
+                    const float p = h->stage_peak_ch[i][c];
+                    f.stage_ch_levels[i][c] = p > 1e-6f ? 20.0f * log10f(p) : -120.0f;
+                } else {
+                    f.stage_ch_levels[i][c] = -120.0f;
+                }
             } else if (i >= 24 && i <= 29) {
                 f.stage_ch_levels[i][c] = -120.0f;   /* GR 单值计量，per-channel 无意义 */
             } else if (c < 2) {
                 /* 自研效果器段 L/R 列与 stage_levels_l/r 同源（stereo 逐位不变） */
                 f.stage_ch_levels[i][c] = (c == 0) ? f.stage_levels_l[i] : f.stage_levels_r[i];
-            } else if (c < h->stage_ch_active) {
+            } else if (c < ((i == 12 || i == 13) ? blkCh : h->stage_ch_active)) {
+                /* stage 12/13 例外（第四十七轮 S5）：链首输入门控
+                 * 的逐声道峰值在 auradsp_process 入口按原始输入
+                 * 全声道采集（增益前/后、下混之前），有效宽 = 本
+                 * 块声道数而非链宽——矩阵模式 stage_ch_active=2
+                 * 曾把这两级的 [2..7] 恒压 -120，输入卡多声道输
+                 * 入/输出行永不亮（r46 宾机反馈定罪）。其余自研
+                 * 级仍受 stage_ch_active 门控（链真实作用域）。 */
                 const float p = h->stage_peak_ch[i][c];
                 f.stage_ch_levels[i][c] = p > 1e-6f ? 20.0f * log10f(p) : -120.0f;
             } else {

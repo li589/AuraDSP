@@ -31,9 +31,11 @@ import 'audio_abridge.dart';
 import 'audio_vaio_bridge.dart';
 import 'backend_switch.dart';
 import 'bridge_manager.dart';
+import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
 import 'apo_param_index.dart';
 import 'apo_plugin_block.dart';
+import 'apo_transit.dart';
 import 'debug_log.dart';
 import 'local_channel_policy.dart';
 
@@ -45,6 +47,7 @@ part 'audio_slots.dart';
 part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
 part 'audio_isolate_apo.dart';
+part 'audio_isolate_asio.dart';
 
 
 
@@ -104,7 +107,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // UI 拉取节流：与 config.vizFps 同源，不再是写死的 33ms
   final vizIntervalMs = (1000.0 / vizFps).round();
 
-  void send(Map<String, dynamic> m) => toMain.send(m);
+  // 所有 viz 生产者共用一个出口：本地/WASAPI、三桥以及 APO/ASIO
+  // telemetry 都沿用 evt=viz，仅在此补当前 active pipeline 代际。
+  var vizGeneration = 0;
+  void send(Map<String, dynamic> m) {
+    if (m['evt'] == 'viz') m['generation'] = vizGeneration;
+    toMain.send(m);
+  }
 
   AuraDspLib? lib;
   Pointer<Void>? handle;
@@ -115,6 +124,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 引擎变速变调（WindowsCaptureController 消费）。
   double engineRateHz = 0;
   Source? source;
+  // 第四十四轮 S4：测试源传输状态。filePaused 本地文件暂停
+  // （泵填静音、游标冻结）；bridgeWave 桥波形参数（桥无可变
+  // 频生成器，波形经渲染注入）；bridgeFile* 桥文件缓存与播
+  // 放时钟（暂停/定位以偏移重注入实现，位置为墙钟估算）。
+  bool filePaused = false;
+  int lastSourcePosSentAt = 0;
+  Map<String, dynamic>? bridgeWave;
+  Timer? bridgeWaveDebounce;
+  Float32List? bridgeFileData;
+  int bridgeFileCh = 2;
+  int bridgeFileRate = 0;
+  int bridgeFileFrames = 0;
+  int bridgeFileBaseFrame = 0;
+  int bridgeFileStartedAtMs = 0;
+  bool bridgeFilePaused = false;
   bool bypass = false;
   // 5.1 直通（Phase 2）：file 源 raw 多声道绕开引擎直出（输出 untouched；
   // 引擎仍照常跑 fold 版供 viz/电平表，零额外开销）。设备声道不足时自动回落 fold。
@@ -127,6 +151,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   double? lastSentLatency;
   // B2b：本地 handle 当前 channels.count 的影子（引擎默认 2；重建后归 2）。
   int engineChCount = 2;
+  // 第四十二轮 S1 声道自动回退：userChCount = 用户设置值（参数
+  // 原值，不被钳制改写）；capabilityCh = 当前输出路径的实际声
+  // 道能力（8 = 未知/不钳）。三路派发（本地 handle / APO 发布 /
+  // 桥）的 channels.count 一律走 clampChannelsToCapability 的
+  // 生效值；能力变化时经 redispatchChannels 重派。
+  int userChCount = 2;
+  int capabilityCh = 8;
 
   // VB-Callback 模式面（05 桥）：与 WASAPI 路径互斥，一次只跑一边。
   // 当前后端唯一真相源是 BridgeManager.activeId（不再维护 vbActive 等副本）。
@@ -140,6 +171,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // AuraVAIO 虚拟声卡模式面（Mode 1 桥）：与 VB/ASIO/WASAPI 互斥。
   AuraVaioBridge? vaio;
   String vaioOutputEndpointInUse = '';
+  bool vaioMirrorInUse = false;
+  bool vaioOutputVaioInUse = false; // 2×2 输出轴在用值（r65 S2）
+  // VAIO 启动失败自愈（第四十七轮 S4）：start rc!=0（如输出
+  // 端点被其它程序占用 0x8889000A）此前是终局——桥从未进入
+  // active 记账，状态轮询与死亡回收网都够不着。失败即登记
+  // 重试（保存本次启动参数），泵循环每 5s 重试一次，直到成
+  // 功或停桥（stopVaioBridge 清登记，含模式切走）。不设上
+  // 限：占用何时释放不可知，失败的 start 本身成本可忽略。
+  bool vaioRetryPending = false;
+  int vaioRetryAt = 0;
+  String vaioRetryEndpoint = '';
+  bool vaioRetryMirror = true; // 本地监听门默认开（2026-11-23 B 案）
+  bool vaioRetryOutputVaio = false; // 2×2 输出轴重试快照（r65 S2）
   // 桥模式共用诊断/节流状态（P1：同一时刻只有一个后端出声，不再按后端各一份）。
   bool bridgeVizNullLogged = false;
   bool bridgeNoCbLogged = false;
@@ -148,6 +192,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   int bridgeStatusPollAt = 0; // 上次 status 轮询（1s 节流）
   // P4 静音门控：桥上报 gated=1 时泵降到 50ms；gated=0 下一轮即回落 10ms。
   bool bridgeGated = false;
+  // 桥非计划死亡自动重启闸门（2026-11-15 无声事件）：轮询发现桥
+  // 自报已停而管理器仍记账在跑时走 stop→start 回收，本闸门限速。
+  final bridgeDeathGate = BridgeDeathGate();
     String lastVaioGeo = '';
     String lastVaioFx = ''; // S4 取证对象的上次落盘内容（每 start 一次）
   // 参数镜像：每次 setParam 记录，vb_start 后全量回放，保证两边一致。
@@ -158,12 +205,38 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   // APO 真处理通道（P1）：参数块发布者 + telemetry 读者。两平台
   // 无条件构造、惰性激活（非 Windows 首次激活失败即永久静默）。
+  // 参数块 v3 尾段覆写表自第四十二轮 S2 起恒写空表（分端点声
+  // 道覆写已废除，worker 侧能力休眠）。
   final apoPublisher = ApoParamPublisher()
-    ..bind(mirror: paramMirror, strMirror: paramStrMirror, bypassOf: () => bypass);
+    ..bind(
+        mirror: paramMirror,
+        strMirror: paramStrMirror,
+        bypassOf: () => bypass,
+        send: send);
   // Part I Q2：插件块发布者（sysapo 激活时把 pluginMirror 同步进
-  // AuraDSP_ApoPlugins；未激活时全部方法为空操作）。
+  // AuraDSP_ApoPlugins；未激活时全部方法为空操作）。中转落定
+  // 回调在 syncApoPlugins 声明后以语句接上（2026-11-23 异步
+  // 中转）——不能写进本初始化式：syncApoPlugins 是本作用域的
+  // 局部函数，初始化式在声明点之前引用它会让整个声明失效
+  // （gate_final 实测：全部调用点 Method not found）。
   final apoPluginPublisher = ApoPluginPublisher();
   final apoTelemetry = ApoTelemetryReader();
+  // ASIO S4 通道：参数块发布者 + 遥测读者（虚拟形态控制模式下
+  // 激活；Client 形态走桥会话、两者恒空操作）。与 APO 发布者共
+  // 用同一份参数镜像。
+  // 链路总闸静音（主状态 asiomode 的 muted 键维护）：发布者经
+  // 参数块 mute 字段下发驱动（r61 验收修复）。
+  bool asioMuted = false;
+  final asioPublisher = AsioParamPublisher()
+    ..bind(
+        mirror: paramMirror,
+        strMirror: paramStrMirror,
+        bypassOf: () => bypass,
+        muteOf: () => asioMuted);
+  final asioTelemetry = AsioTelemetryReader();
+  // 虚拟形态控制模式在场标志（asiomode 分支维护）：为真时不存
+  // 在桥会话，asiorestart 只重发参数块。
+  bool asioControlMode = false;
   // VB 总线掩码（session 级；进桥/重建后下发，CHANGE 重建不丢——掩码活在 ctx）。
   // 出厂只开 A1/A2：其余路按需开路再建句柄。
   int vbBusMask = 0x03;
@@ -191,6 +264,35 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           ? AuraDspLib.pluginGetPdcWrap(l, h)
           : false,
     );
+  }
+
+  // 中转落定 → 补同步（声明点之后赋值，初始化期执行、消息
+  // 循环开始前已接好）。
+  apoPluginPublisher.onTransitSettled = () => syncApoPlugins();
+
+  // 中转孤儿回收（2026-11-23）：'apopublish' 全量发布后，两
+  // 个发布者的当前引用集即中转根的 keep 集；30 分钟节流，
+  // 回收「无引用且 mtime 老于 7 天」的滞留副本（文件效果与
+  // 插件共用同一中转根）。声明点在此处、调用点在消息处理器
+  // 内（运行时），与 syncApoPlugins 同一接线纪律。
+  var lastOrphanCollectAt = DateTime.fromMillisecondsSinceEpoch(0);
+  void maybeCollectApoOrphans() {
+    final now = DateTime.now();
+    if (now.difference(lastOrphanCollectAt) <
+        const Duration(minutes: 30)) {
+      return;
+    }
+    // Keep-set guard: if no full snapshot ever completed (e.g. the
+    // params block could not be created), the param publisher's
+    // referenced set is empty and collecting could delete copies
+    // the config still points at. Skip; the next cycle retries.
+    if (!apoPublisher.hasFlushed) return;
+    lastOrphanCollectAt = now;
+    final referenced = <String>{
+      ...apoPublisher.referencedTransitPaths,
+      ...apoPluginPublisher.currentTransitPaths,
+    };
+    ApoTransit.collectOrphans(referenced);
   }
 
   // P1 桥治理：注册表 + 惰性加载 + 当前后端（vm/asio/vaio）。
@@ -296,10 +398,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var lastStageLen = 32; // 与 kEngineStageCount 对齐
 
   void sendIdleViz() {
-    if (idleVizSent) return;
+    if (vizSuspended || idleVizSent) return;
     idleVizSent = true;
     send({
       'evt': 'viz',
+      'backend': 'local',
       'spectrum': List<double>.filled(lastSpectrumLen, 0.0),
       'eqIn': List<double>.filled(lastSpectrumLen, 0.0),
       'l': -90.0,
@@ -341,6 +444,132 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     return engineChCount;
   }
 
+  /// 第四十二轮 S1：按当前能力重派生效声道数到三路（本地 handle
+  /// 经 applyEngineChannels、APO 发布、活动桥）。本地侧同值时
+  /// applyEngineChannels 零开销短路；桥/发布侧同值重发无害。
+  void redispatchChannels() {
+    dispatchChannelsToCapability(
+      userChCount: userChCount,
+      capabilityCh: capabilityCh,
+      applyEngineChannels: applyEngineChannels,
+      publishApo: (ch) => apoPublisher.onNumeric('channels.count', ch),
+      publishAsio: (ch) => asioPublisher.setEffectiveChannels(ch.toInt()),
+      publishBridge: (ch) {
+        bridgeManager.active?.setParam('channels.count',
+            isFloat: false, value: ch);
+      },
+    );
+  }
+
+  /// 输出路径声道能力更新。来源（第四十五轮 S1/S2 收敛后只剩
+  /// 设备事实三路）：状态层 chcap（分模式计算）/ 本地渲染
+  /// devCh / ASIO 起桥预置。桥 viz 声道曾在 r44 短暂喂入，因
+  /// 流几何回声棘轮已撤。变化才重派。
+  void updateCapabilityCh(int ch) {
+    if (ch == capabilityCh) return;
+    capabilityCh = ch;
+    dbgLog('channels capability -> $ch (user=$userChCount)');
+    redispatchChannels();
+  }
+
+  /* ---- 第四十四轮 S4：测试源波形/传输（桥渲染 + 文件缓存） ---- */
+
+  /// 桥波形渲染：桥内生成器只有固定 440 正弦/粉噪，波形与
+  /// 扫频在 isolate 合成立体声 PCM 环、经 kind3 文件注入播
+  /// 放（泵内 FillTestSignalN 对 kind3 无缝循环）。定频取
+  /// ≥0.5s 的整数周期长度（循环无接缝）；扫频渲染完整 20s
+  /// 对数扫。内容采样率用请求率申报（桥按 testRate 比例消费）。
+  Float32List renderBridgeWave(Map<String, dynamic> w, int rate) {
+    final shape = w['shape'] as String? ?? 'sine';
+    final freq = (w['freq'] as num?)?.toDouble() ?? 440;
+    final sweep = w['sweep'] == true;
+    final r = rate > 0 ? rate : 48000;
+    if (sweep) {
+      final frames = (WaveSource.sweepSeconds * r).round();
+      final buf = Float32List(frames * 2);
+      WaveSource(shape: shape, freq: freq, sweep: true).fill(buf, frames, r);
+      return buf;
+    }
+    final cycles = math.max(1, (0.5 * freq).round());
+    final frames = math.max(1, (cycles * r / freq).round());
+    final buf = Float32List(frames * 2);
+    WaveSource(shape: shape, freq: freq).fill(buf, frames, r);
+    return buf;
+  }
+
+  /// 桥波形注入（渲染 → kind3）。桥未活时静默（与既有测试
+  /// 注入的失败口径一致：状态层以 playing 回执缺失表意）。
+  void injectBridgeWave() {
+    final b = bridgeManager.active;
+    final w = bridgeWave;
+    if (b == null || w == null) return;
+    final rate = requestedRate > 0 ? requestedRate : 48000;
+    final pcm = renderBridgeWave(w, rate);
+    final ptr = malloc<Float>(pcm.length);
+    try {
+      ptr.asTypedList(pcm.length).setAll(0, pcm);
+      b.testStart(3, pcm: ptr, frames: pcm.length ~/ 2, ch: 2, rate: rate);
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  /// 桥文件当前位置估算（帧）：基点 + 墙钟流逝（桥泵按内容
+  /// 采样率消费，与 FillTestSignalN 同口径）；循环取模。桥
+  /// 状态不回测试游标，估算是桥侧传输位置的唯一来源。
+  int bridgeFilePositionFrames() {
+    if (bridgeFileFrames <= 0 || bridgeFileRate <= 0) return 0;
+    if (bridgeFilePaused) return bridgeFileBaseFrame % bridgeFileFrames;
+    final elapsedMs =
+        DateTime.now().millisecondsSinceEpoch - bridgeFileStartedAtMs;
+    final adv = (elapsedMs * bridgeFileRate) ~/ 1000;
+    return (bridgeFileBaseFrame + adv) % bridgeFileFrames;
+  }
+
+  /// 桥文件按帧偏移重注入（暂停恢复/定位共用）。
+  void injectBridgeFileAt(int fromFrame) {
+    final b = bridgeManager.active;
+    final data = bridgeFileData;
+    if (b == null || data == null || bridgeFileFrames <= 0) return;
+    final ch = bridgeFileCh;
+    final start = fromFrame.clamp(0, bridgeFileFrames - 1);
+    final frames = bridgeFileFrames - start;
+    final view =
+        Float32List.sublistView(data, start * ch, (start + frames) * ch);
+    final ptr = malloc<Float>(view.length);
+    try {
+      ptr.asTypedList(view.length).setAll(0, view);
+      b.testStart(3, pcm: ptr, frames: frames, ch: ch, rate: bridgeFileRate);
+    } finally {
+      malloc.free(ptr);
+    }
+    bridgeFileBaseFrame = start;
+    bridgeFileStartedAtMs = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// 测试源位置回执（状态层驱动进度条与暂停态呈现）：本地
+  /// 取 FileSource 真游标，桥取墙钟估算。
+  void sendSourcePos() {
+    if (bridgeManager.active != null && bridgeFileData != null) {
+      send({
+        'evt': 'sourcepos',
+        'ratio': bridgeFileFrames <= 0
+            ? 0.0
+            : bridgeFilePositionFrames() / bridgeFileFrames,
+        'paused': bridgeFilePaused,
+      });
+      return;
+    }
+    final fs = source is FileSource ? source as FileSource : null;
+    if (fs != null) {
+      send({
+        'evt': 'sourcepos',
+        'ratio': fs.positionRatio,
+        'paused': filePaused,
+      });
+    }
+  }
+
   /* ---- VB-Callback 模式面（与 WASAPI 路径互斥） ---- */
 
   /// D4-a：桥停掉之后把 WASAPI 拉回来。返回 null = 已恢复；否则返回失败原因。
@@ -359,9 +588,36 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
   }
 
+  void stopVbBridge() {
+    if (!bridgeManager.isActive('vm')) return;
+    dbgLog('vbmode: stop requested');
+    try {
+      vb?.testStop();
+    } catch (e, st) { swallow(e, st); }
+    try {
+      vb?.stop();
+    } catch (e, st) { swallow(e, st); }
+    bridgeManager.clearActive(vb!);
+    final resumeErr = resumeWasapi('vbmode');
+    unawaited(syncPluginMirrorToLocal(lib, handle));
+    send({
+      'evt': 'vbstatus',
+      'running': false,
+      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+    });
+  }
+
   void startVbBridge() {
     windowsCapture.detach(restoreSaved: false);
-    if (bridgeManager.isActive('vm')) return;
+    if (bridgeManager.isActive('vm')) {
+      // 记账在跑但原生桥已自报死亡（泵自退）：先走正式 stop 全
+      // 拆解再落入下方真启动，不再静默吞掉启动请求（2026-11-15
+      // 无声事件楔死口径，startVaioBridge 同）。
+      final st = vb?.status();
+      if (st == null || st['running'] == true) return;
+      dbgLog('vbmode: start preempted by dead bridge - recycling first');
+      stopVbBridge();
+    }
     dbgLog('vbmode: start requested');
     try {
       vb ??= bridgeManager.load<AuraVmBridge>('vm');
@@ -445,25 +701,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     send({'evt': 'vbstatus', ...?st, 'running': true});
   }
 
-  void stopVbBridge() {
-    if (!bridgeManager.isActive('vm')) return;
-    dbgLog('vbmode: stop requested');
-    try {
-      vb?.testStop();
-    } catch (e, st) { swallow(e, st); }
-    try {
-      vb?.stop();
-    } catch (e, st) { swallow(e, st); }
-    bridgeManager.clearActive(vb!);
-    final resumeErr = resumeWasapi('vbmode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
-    send({
-      'evt': 'vbstatus',
-      'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
-    });
-  }
-
   /* ---- ASIO 模式面（04 桥；与 VB/WASAPI 互斥） ---- */
 
   /// 驱动清单回执：无论后续能否启动，都先把 detect 结果发给设置页。
@@ -499,6 +736,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     return 2;
   }
 
+  void stopAsioBridge() {
+    if (!bridgeManager.isActive('asio')) return;
+    dbgLog('asiomode: stop requested');
+    try {
+      ab?.testStop();
+    } catch (e, st) { swallow(e, st); }
+    try {
+      ab?.stop();
+    } catch (e, st) { swallow(e, st); }
+    bridgeManager.clearActive(ab!);
+    asioDriverInUse = '';
+    final resumeErr = resumeWasapi('asiomode');
+    unawaited(syncPluginMirrorToLocal(lib, handle));
+    send({
+      'evt': 'asiostatus',
+      'running': false,
+      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+    });
+  }
+
   /// driver/bufSize/outPair/channels 由主 isolate 随命令带参（config 真相源在主侧）。
   /// driver 为空则取清单第一个（零配置可用；清单也空则报 no-drivers）。
   /// [channels] ∈ {2,4,6,8} 为 io 声道数（B2c）；桥按驱动能力自动降级。
@@ -508,7 +765,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       required int outPair,
       int channels = 2}) {
     windowsCapture.detach(restoreSaved: false);
-    if (bridgeManager.isActive('asio')) return;
+    if (bridgeManager.isActive('asio')) {
+      // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
+      final st = ab?.status();
+      if (st == null || st['running'] == true) return;
+      dbgLog('asiomode: start preempted by dead bridge - recycling first');
+      stopAsioBridge();
+    }
     dbgLog('asiomode: start requested driver="$driver" '
         'buf=$bufSize pair=$outPair ch=$channels');
     try {
@@ -597,30 +860,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     // 供文件声道变化时的热切判断与状态展示。
     final liveCh = (st?['ioCh'] as num?)?.toInt() ?? 0;
     asioCh = liveCh > 0 ? liveCh : channels;
+    // 第四十四轮 S1：ASIO io 声道在启动时即为确知能力，先于
+    // 首帧 viz 预置钳制器（viz 流随后以同一真值持续校正）。
+    updateCapabilityCh(asioCh);
     dbgLog('asiomode: started sr=${st?['sr']} nbs=${st?['nbs']} '
         'outPair=${st?['outPair']} ioCh=${st?['ioCh']} driver=${st?['driver']} '
         'note=${st?['note']}');
     send({'evt': 'asiostatus', ...?st, 'running': true, 'driverInUse': drv});
-  }
-
-  void stopAsioBridge() {
-    if (!bridgeManager.isActive('asio')) return;
-    dbgLog('asiomode: stop requested');
-    try {
-      ab?.testStop();
-    } catch (e, st) { swallow(e, st); }
-    try {
-      ab?.stop();
-    } catch (e, st) { swallow(e, st); }
-    bridgeManager.clearActive(ab!);
-    asioDriverInUse = '';
-    final resumeErr = resumeWasapi('asiomode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
-    send({
-      'evt': 'asiostatus',
-      'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
-    });
   }
 
   /* ---- AuraVAIO 虚拟声卡模式面（Mode 1 桥；与 VB/ASIO/WASAPI 互斥） ---- */
@@ -648,22 +894,67 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     send({'evt': 'vaiodetect', ...?info});
   }
 
-  void startVaioBridge({String outputEndpointSubstr = ''}) {
+  void stopVaioBridge() {
+    // 自愈重试登记先清（第四十七轮 S4）：桥从未启动成功时
+    // 不在 active 记账里，下面的早退不能把重试留着。
+    vaioRetryPending = false;
+    if (!bridgeManager.isActive('vaio')) return;
+    dbgLog('vaiomode: stop requested');
+    try {
+      vaio?.testStop();
+    } catch (e, st) { swallow(e, st); }
+    try {
+      vaio?.stop();
+    } catch (e, st) { swallow(e, st); }
+    bridgeManager.clearActive(vaio!);
+    vaioOutputEndpointInUse = '';
+    vaioMirrorInUse = false;
+    vaioOutputVaioInUse = false;
+    final resumeErr = resumeWasapi('vaiomode');
+    unawaited(syncPluginMirrorToLocal(lib, handle));
+    send({
+      'evt': 'vaiostatus',
+      'running': false,
+      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+    });
+  }
+
+  void startVaioBridge(
+      {String outputEndpointSubstr = '',
+      bool monitorMirror = true,
+      bool outputVaio = false}) {
     windowsCapture.detach(restoreSaved: false);
-    if (bridgeManager.isActive('vaio')) return;
-    dbgLog('vaiomode: start requested output="$outputEndpointSubstr"');
+    if (bridgeManager.isActive('vaio')) {
+      // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
+      final st = vaio?.status();
+      if (st == null || st['running'] == true) return;
+      dbgLog('vaiomode: start preempted by dead bridge - recycling first');
+      stopVaioBridge();
+    }
+    dbgLog('vaiomode: start requested output="$outputEndpointSubstr" mirror=$monitorMirror outvaio=$outputVaio');
     try {
       vaio ??= bridgeManager.load<AuraVaioBridge>('vaio');
     } catch (e) {
       send({'evt': 'vaiostatus', 'running': false, 'note': 'bridge-missing: $e'});
       return;
     }
-    final rc = vaio!.start(AuraDspLib.loadedPath ?? '', '', outputEndpointSubstr: outputEndpointSubstr);
+    final rc = vaio!.start(AuraDspLib.loadedPath ?? '', '',
+        outputEndpointSubstr: outputEndpointSubstr,
+        monitorMirror: monitorMirror,
+        outputVaio: outputVaio);
     dbgLog('vaiomode: start rc=$rc');
     lastVaioGeo = ''; // 每次桥启动必落一条几何快照（噪声态取证）
     lastVaioFx = ''; // S4：取证对象同口径，每 start 必落一次
     if (rc != 0) {
       final st = vaio!.status();
+      // 启动失败登记自愈重试（第四十七轮 S4）：泵循环 5s 后
+      // 以同参数再 start，占用释放即自动恢复，无需用户重选
+      // 模式。状态照旧上报（面板 note + 通知去重在状态层）。
+      vaioRetryPending = true;
+      vaioRetryAt = DateTime.now().millisecondsSinceEpoch + 5000;
+      vaioRetryEndpoint = outputEndpointSubstr;
+      vaioRetryMirror = monitorMirror;
+      vaioRetryOutputVaio = outputVaio;
       send({
         'evt': 'vaiostatus',
         'running': false,
@@ -671,6 +962,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    vaioRetryPending = false;
     // 回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行）。
     bridgeManager.replaySession(vaio!,
         params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
@@ -703,6 +995,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     source = null;
     bridgeManager.switchTo('vaio', vaio!);
     vaioOutputEndpointInUse = outputEndpointSubstr;
+    vaioMirrorInUse = monitorMirror;
+    vaioOutputVaioInUse = outputVaio;
     bridgeManager.replayPluginMirror(vaio!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
     bridgeVizNullLogged = false;
@@ -713,26 +1007,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     bridgeStatusAt = bridgeStatusPollAt;
     final st = vaio!.status();
     send({'evt': 'vaiostatus', ...?st, 'running': true});
-  }
-
-  void stopVaioBridge() {
-    if (!bridgeManager.isActive('vaio')) return;
-    dbgLog('vaiomode: stop requested');
-    try {
-      vaio?.testStop();
-    } catch (e, st) { swallow(e, st); }
-    try {
-      vaio?.stop();
-    } catch (e, st) { swallow(e, st); }
-    bridgeManager.clearActive(vaio!);
-    vaioOutputEndpointInUse = '';
-    final resumeErr = resumeWasapi('vaiomode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
-    send({
-      'evt': 'vaiostatus',
-      'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
-    });
   }
 
   /// 停掉除 [keep] 之外的其余桥（互斥切换唯一入口）。
@@ -752,15 +1026,81 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
   }
 
+  /// 桥非计划死亡回收（2026-11-15 无声事件）：状态轮询发现当前
+  /// 后端自报 running=false（原生泵自判死亡退出，如输出端点被
+  /// 系统重建后 WASAPI 客户端失效）而 BridgeManager 仍记账在跑
+  /// 时调用。计划内停止都在消息处理内同步清账，轮询看不到中间
+  /// 态，故此处命中必为非计划死亡。回收走正式 stop→start（原生
+  /// stop 对泵自死形态有全拆解口径，第四轮项 3）；重启参数用死
+  /// 前的在用会话值（stop 会清掉 in-use 字段，先快照）。自动重
+  /// 启由 BridgeDeathGate 限速：超限只拆不启并回明确状态，防
+  /// 端点真死时无限打转。
+  void recycleDeadBridge(String backend, Map<String, dynamic> st) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    dbgLog('$backend: unplanned death (note=${st['note']}) - recycling');
+    final mayRestart = bridgeDeathGate.recordDeath(backend, nowMs);
+    final evt = backend == 'vm'
+        ? 'vbstatus'
+        : (backend == 'asio' ? 'asiostatus' : 'vaiostatus');
+    if (backend == 'vaio') {
+      final ep = vaioOutputEndpointInUse;
+      final mir = vaioMirrorInUse;
+      final ov = vaioOutputVaioInUse;
+      stopVaioBridge();
+      if (mayRestart) {
+        startVaioBridge(
+            outputEndpointSubstr: ep, monitorMirror: mir, outputVaio: ov);
+      }
+    } else if (backend == 'vm') {
+      stopVbBridge();
+      if (mayRestart) startVbBridge();
+    } else if (backend == 'asio') {
+      final drv = asioDriverInUse;
+      final bs = asioBufSize;
+      final op = asioOutPair;
+      stopAsioBridge();
+      if (mayRestart) {
+        startAsioBridge(
+            driver: drv,
+            bufSize: bs,
+            outPair: op,
+            channels: asioChannelsFromSource());
+      }
+    }
+    if (!mayRestart) {
+      dbgLog('$backend: auto-restart suspended '
+          '(deaths=${bridgeDeathGate.deathCount(backend, nowMs)} in window)');
+      send({'evt': evt, 'running': false, 'note': 'bridge-died-repeatedly'});
+    }
+  }
+
   /* 高频日志采样器：setParam / setParamStr 每帧都可能触发（拖滑块 ~60Hz），
    * 无门控的同步落盘会在音频泵线程上产生上百次/秒 flushSync，
    * 直接抬升 WASAPI 抖动、诱发 underrun。 */
   final logSetParam = ThrottledLog('setParam');
   final logSetParamStr = ThrottledLog('setParamStr');
   final logCmd = ThrottledLog('cmd', head: 40, every: 200);
+  const vizProducerCommands = <String>{
+    'source',
+    'linuxmode',
+    'capturemode',
+    'capturerestart',
+    'vbmode',
+    'asiomode',
+    'asiorestart',
+    'vaiomode',
+    'vaiorestart',
+    'apotelemetry',
+    'apotarget',
+  };
 
   fromMain.listen((raw) {
     final m = raw as Map;
+    if (vizProducerCommands.contains(m['cmd'])) {
+      // 与下方生产者拆装同一次 isolate 回调原子生效；Timer 只能在命令
+      // 之间运行，旧泵不可能在代际提前更新后盖出新代际帧。
+      vizGeneration = (m['generation'] as num?)?.toInt() ?? vizGeneration;
+    }
     // 命令轨迹（采样）：完整命令流对排障有用，但每帧一条会淹没日志
     if (logCmd.shouldLog) {
       dbgLog('cmd: ${m['cmd']} ${m['kind'] ?? m['id'] ?? ''} ${m['value'] ?? ''}');
@@ -769,24 +1109,40 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       switch (m['cmd'] as String) {
         case 'setParam':
           final t0 = DateTime.now();
-          final rc = AuraDspLib.setValue(lib!, handle!, m['id'] as String,
-              isFloat: m['isFloat'] as bool, value: (m['value'] as num).toDouble());
-          if (m['id'] == 'channels.count' && rc == Status.ok) {
-            engineChCount = (m['value'] as num).toInt();
+          // 第四十二轮 S1：channels.count 的派发值按当前输出路径
+          // 能力钳制（自动回退）；用户设置值只记 userChCount 与
+          // 参数镜像，不被钳制改写，能力恢复后重派自动回升。
+          final isCount = m['id'] == 'channels.count';
+          var dispatchValue = (m['value'] as num).toDouble();
+          if (isCount) {
+            userChCount = dispatchValue.toInt();
+            dispatchValue =
+                clampChannelsToCapability(userChCount, capabilityCh)
+                    .toDouble();
           }
-          // 参数镜像 + 桥同路由（setParamStr 如 liveprog.code 暂不同步）。
+          final rc = AuraDspLib.setValue(lib!, handle!, m['id'] as String,
+              isFloat: m['isFloat'] as bool, value: dispatchValue);
+          if (isCount && rc == Status.ok) {
+            engineChCount = dispatchValue.toInt();
+          }
+          // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
+          // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
           paramMirror[m['id'] as String] = (
             isFloat: m['isFloat'] as bool,
             value: (m['value'] as num).toDouble()
           );
-          apoPublisher.onNumeric(
-              m['id'] as String, (m['value'] as num).toDouble());
+          apoPublisher.onNumeric(m['id'] as String, dispatchValue);
+          if (isCount) {
+            asioPublisher.setEffectiveChannels(dispatchValue.toInt());
+          } else {
+            asioPublisher.noteChanged();
+          }
           final brcBridge = bridgeManager.active;
           if (brcBridge != null) {
             final bridgeId = bridgeManager.activeId ?? '?';
             final brc = brcBridge.setParam(m['id'] as String,
                 isFloat: m['isFloat'] as bool,
-                value: (m['value'] as num).toDouble());
+                value: dispatchValue);
             // 桥 handle 为空（如 CHANGE 重建间隙）会返回 0：记一笔备查。
             if (brc == 0 || (bridgeId == 'vaio' && brc != 0)) {
               dbgLog('$bridgeId: setParam ${m['id']} rc=$brc');
@@ -917,6 +1273,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFvDa = idp('freeverb.damp'), iFvW = idp('freeverb.wet'), iFvDr = idp('freeverb.dry');
             final iCpE = idp(ParamId.compEnable), iCpT = idp(ParamId.compTimeconstant);
             final iCpG = idp(ParamId.compGranularity), iCpR = idp(ParamId.compTfresolution);
+            final iCpTh = idp(ParamId.compThreshold), iCpRa = idp(ParamId.compRatio);
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
             final iArbE = idp(ParamId.arbmagEnable), iArbR = idp(ParamId.arbmagReady);
@@ -1129,6 +1486,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compTimeconstant': rdFloat(iCpT) ?? 0.14,
                 'compGranularity': rdInt(iCpG) ?? 1,
                 'compTfresolution': rdInt(iCpR) ?? 1,
+                'compThreshold': rdFloat(iCpTh) ?? -18.0,
+                'compRatio': rdFloat(iCpRa) ?? 4.0,
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
                     rdFloat(iCpF[i]) ?? [95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0][i],
@@ -1162,7 +1521,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'eqCurve': eqCurveRb,
               });
             } finally {
-              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
+              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iCpTh, iCpRa, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
                 malloc.free(q);
               }
             }
@@ -1178,6 +1537,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (rc == Status.ok) {
               paramStrMirror[m['id'] as String] = m['text'] as String;
               apoPublisher.onString(m['id'] as String, m['text'] as String);
+              asioPublisher.noteChanged();
             }
             final activeBridge = bridgeManager.active;
             if (activeBridge != null) {
@@ -1227,6 +1587,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
         case 'source':
           final kind = m['kind'] as String;
+          // 新源命令一律自未暂停态起（第四十四轮 S4）：暂停是
+          // 独立 sourcepause 命令，不随源切换残留。
+          filePaused = false;
+          bridgeFilePaused = false;
           // 桥模式：测试源走桥注入（自动静音桥输入），isolate 本地 source 保持空。
           // P1：VB/ASIO/VAIO 同构部分收敛为一份；ASIO 多声道（B2c）与热切保留
           // 专属分支，行为与旧三份一致。
@@ -1245,20 +1609,30 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (tk == 3) {
               final fpath = m['path'] as String;
               final lb = lib;
-              // B2c（ASIO）：多声道文件按原始声道注入（4/6/8 才有 raw 直通；
-              // 其余回落 fold 立体声）。声道与当前桥 io 声道不符则热切桥。
-              final decoded = fpath.toLowerCase().endsWith('.mp3')
+              // 多声道文件按原始声道注入（4/6/8 才有 raw 直通；其
+              // 余回落 fold 立体声——非标准布局先以 raw 解码探声
+              // 道、再按 fold 重解，避免以 ch=2 误帧宽解释 raw
+              // 数据）。ASIO 声道与当前桥 io 声道不符则热切桥；
+              // VAIO/VB 泵宽随引擎/组宽自适应，不热切（第四十
+              // 五轮 S4；此前 VAIO/VB 恒 fold，7.1 测试文件只剩
+              // FL/FR——宾机实证）。
+              final isMp3 = fpath.toLowerCase().endsWith('.mp3');
+              var decoded = isMp3
                   ? (lb == null ? null : decodeMp3File(lb, fpath))
-                  : (isAsio
-                      ? decodeWavFile(fpath, fold: false)
-                      : decodeWavFile(fpath));
+                  : decodeWavFile(fpath, fold: false);
+              var ch = 2;
+              if (decoded != null && !isMp3) {
+                final srcCh = decoded.channels;
+                if (srcCh == 4 || srcCh == 6 || srcCh == 8) {
+                  ch = srcCh;
+                } else if (srcCh > 2) {
+                  decoded = decodeWavFile(fpath);
+                }
+              }
               if (decoded == null) {
                 send({'evt': 'error', 'msg': '$label模式文件解析失败'});
               } else {
-                var ch = 2;
                 if (isAsio) {
-                  final srcCh = decoded.channels;
-                  ch = (srcCh == 4 || srcCh == 6 || srcCh == 8) ? srcCh : 2;
                   if (ch != asioCh) {
                     final drv = asioDriverInUse;
                     final bs = asioBufSize, op = asioOutPair;
@@ -1281,14 +1655,41 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } finally {
                   malloc.free(ptr);
                 }
+                // 第四十四轮 S4：缓存解码 PCM 供暂停/定位（偏
+                // 移重注入）；波形态清零（互斥：文件源接管）。
+                bridgeWave = null;
+                bridgeFileData = decoded.data;
+                bridgeFileCh = ch;
+                bridgeFileRate = decoded.sampleRate;
+                bridgeFileFrames = n;
+                bridgeFileBaseFrame = 0;
+                bridgeFileStartedAtMs =
+                    DateTime.now().millisecondsSinceEpoch;
+                sendSourcePos();
               }
+            } else if (tk == 1) {
+              // 第四十四轮 S4：桥内生成器只有固定 440 正弦，
+              // 波形/频率/扫频一律走 isolate 渲染注入（kind3
+              // 语义）；粉噪仍走桥原生 kind2（无参数）。
+              bridgeFileData = null;
+              bridgeWave = {
+                'shape': (m['wave'] as String?) ?? 'sine',
+                'freq': (m['freq'] as num?)?.toDouble() ?? 440,
+                'sweep': m['sweep'] == true,
+              };
+              injectBridgeWave();
             } else if (tk != 0) {
+              bridgeWave = null;
+              bridgeFileData = null;
               srcBridge.testStart(tk);
             }
             send({'evt': 'playing', 'playing': true});
             break;
           }
           if (srcBridge != null) {
+            bridgeWave = null;
+            bridgeWaveDebounce?.cancel();
+            bridgeFileData = null;
             srcBridge.testStop();
           }
           // 捕获链在跑时点测试源 = 用户显式接管本地链：先拆
@@ -1302,7 +1703,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               source = null;
               break;
             case 'tone':
-              source = ToneSource(440);
+              source = WaveSource(
+                shape: (m['wave'] as String?) ?? 'sine',
+                freq: (m['freq'] as num?)?.toDouble() ?? 440,
+                sweep: m['sweep'] == true,
+              );
               break;
             case 'pink':
               source = PinkSource();
@@ -1342,6 +1747,64 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             'srcCh': fs0?.fileCh ?? 2,
           });
           break;
+        case 'sourceparam':
+          // 波形参数热改（第四十四轮 S4）：本地直接改
+          // WaveSource 字段（相位连续、无爆音）；桥侧更新
+          // bridgeWave 并 200ms 去抖重渲染注入（拖动滑杆时
+          // 不逐帧重注）。
+          if (source is WaveSource) {
+            final ws = source as WaveSource;
+            if (m['wave'] is String) ws.shape = m['wave'] as String;
+            if (m['freq'] is num) ws.freq = (m['freq'] as num).toDouble();
+            if (m['sweep'] is bool) ws.sweep = m['sweep'] as bool;
+          }
+          if (bridgeWave != null && bridgeManager.active != null) {
+            bridgeWave = {
+              'shape': (m['wave'] as String?) ?? bridgeWave!['shape'],
+              'freq': (m['freq'] as num?)?.toDouble() ?? bridgeWave!['freq'],
+              'sweep': (m['sweep'] as bool?) ?? bridgeWave!['sweep'],
+            };
+            bridgeWaveDebounce?.cancel();
+            bridgeWaveDebounce =
+                Timer(const Duration(milliseconds: 200), injectBridgeWave);
+          }
+          break;
+        case 'sourcepause':
+          {
+            final paused = m['paused'] == true;
+            if (bridgeManager.active != null && bridgeFileData != null) {
+              if (paused && !bridgeFilePaused) {
+                bridgeFileBaseFrame = bridgeFilePositionFrames();
+                bridgeFilePaused = true;
+                bridgeManager.active!.testStop();
+              } else if (!paused && bridgeFilePaused) {
+                bridgeFilePaused = false;
+                injectBridgeFileAt(bridgeFileBaseFrame);
+              }
+              sendSourcePos();
+            } else {
+              filePaused = paused;
+              sendSourcePos();
+            }
+          }
+          break;
+        case 'sourceseek':
+          {
+            final ratio = ((m['ratio'] as num?)?.toDouble() ?? 0)
+                .clamp(0.0, 1.0)
+                .toDouble();
+            if (bridgeManager.active != null && bridgeFileData != null) {
+              bridgeFileBaseFrame = (ratio * bridgeFileFrames).round();
+              if (!bridgeFilePaused) {
+                injectBridgeFileAt(bridgeFileBaseFrame);
+              }
+              sendSourcePos();
+            } else if (source is FileSource) {
+              (source as FileSource).seekRatio(ratio);
+              sendSourcePos();
+            }
+          }
+          break;
         case 'linuxmode':
           // ADR-012 D-5：Linux 三模式切换（组建/拆除采集管线）。
           linuxModes.applyMode(m['mode'] as String? ?? 'system');
@@ -1358,6 +1821,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
               loopback: (m['loopback'] as bool?) ?? true,
               outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
+              // 镜像键缺席 = 无镜像（2×2 S3）；在场时 '' 表示
+              // 默认端点镜像，与无镜像严格区分。
+              mirrorEndpoint: m.containsKey('mirrorEndpoint')
+                  ? (m['mirrorEndpoint'] as String?) ?? ''
+                  : null,
             );
           } else {
             windowsCapture.detach(restoreSaved: true);
@@ -1370,11 +1838,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
               loopback: (m['loopback'] as bool?) ?? true,
               outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
+              mirrorEndpoint: m.containsKey('mirrorEndpoint')
+                  ? (m['mirrorEndpoint'] as String?) ?? ''
+                  : null,
             );
           }
           break;
         case 'vbmode':
           if (m['on'] as bool) {
+            bridgeDeathGate.reset('vm'); // 显式指令：死亡限速重新布防
             stopOtherBridges('vm');
             startVbBridge();
           } else {
@@ -1383,21 +1855,59 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'asiomode':
           if (m['on'] as bool) {
+            bridgeDeathGate.reset('asio');
             // 三桥互斥由 stopOtherBridges 统一收口（主 isolate 的 setAudioMode
             // 已保证一次只选一个模式，这里防御性再压一遍）。
             stopOtherBridges('asio');
-            startAsioBridge(
-              driver: (m['driver'] as String?) ?? '',
-              bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
-              outPair: (m['outPair'] as num?)?.toInt() ?? 0,
-              channels: (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
-            );
+            if ((m['flavor'] as String?) == 'virtual') {
+              // S4 虚拟形态 = 控制模式（方案 D1）：不自开自家驱
+              // 动会话（去假会话）——本地链全停，参数块发布 +
+              // 遥测读者即全部通道；残留的 Client 会话先收掉。
+              // 对账重发（asioActive 恒假）会重复命中本分支：
+              // 已在控制模式时只重发参数块，不重建读者。
+              asioMuted = m['muted'] == true;
+              if (!asioControlMode) {
+                if (bridgeManager.isActive('asio')) stopAsioBridge();
+                asioControlMode = true;
+                asioPublisher.active = true;
+                asioTelemetry.start(send);
+                dbgLog('asiomode: virtual control mode on');
+              }
+              asioPublisher.flushAll();
+            } else {
+              if (asioControlMode) {
+                asioControlMode = false;
+                asioPublisher.active = false;
+                asioTelemetry.stop();
+              }
+              startAsioBridge(
+                driver: (m['driver'] as String?) ?? '',
+                bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
+                outPair: (m['outPair'] as num?)?.toInt() ?? 0,
+                channels: (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
+              );
+            }
           } else {
+            if (asioControlMode) {
+              // 离开 ASIO 模式前先解静音再撤发布：驱动不留在
+              // mute 态（App 已无控制台可解，r61 验收修复）。
+              asioMuted = false;
+              asioPublisher.flushAll();
+              asioControlMode = false;
+              asioPublisher.active = false;
+              asioTelemetry.stop();
+            }
             stopAsioBridge();
           }
           break;
         case 'asiorestart':
+          // 控制模式下无会话可重启：参数块全量重发即可。
+          if (asioControlMode) {
+            asioPublisher.flushAll();
+            break;
+          }
           // 驱动/缓冲/声道数变更：热切换（stop → start 新参数）。
+          bridgeDeathGate.reset('asio');
           if (!bridgeManager.isActive('asio')) break;
           stopAsioBridge();
           startAsioBridge(
@@ -1407,24 +1917,40 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             channels: (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
           );
           break;
+        case 'asioendpointseq':
+          // W7：输出端点变更 → 参数块 reserved1[0] 递增，驱动泵在块
+          // 边界重开汇（读注册表取新端点）。虚拟形态专属；Client 形态
+          // 端点由桥 start 参数决定，bump 自动空操作。
+          asioPublisher.bumpEndpointSeq();
+          break;
+        case 'asioRequestSeq':
+          // 虚拟档位请求代号 → reserved1[1]，驱动 init 时捕获。
+          asioPublisher.setRequestSeq((m['requestSeq'] as num).toInt());
+          break;
         case 'asiodetect':
           detectAsioDrivers();
           break;
         case 'vaiomode':
           if (m['on'] as bool) {
+            bridgeDeathGate.reset('vaio');
             stopOtherBridges('vaio');
             startVaioBridge(
               outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
+              monitorMirror: (m['monitorMirror'] as bool?) ?? false,
+              outputVaio: (m['outputVaio'] as bool?) ?? false,
             );
           } else {
             stopVaioBridge();
           }
           break;
         case 'vaiorestart':
+          bridgeDeathGate.reset('vaio');
           if (!bridgeManager.isActive('vaio')) break;
           stopVaioBridge();
           startVaioBridge(
             outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
+            monitorMirror: (m['monitorMirror'] as bool?) ?? false,
+            outputVaio: (m['outputVaio'] as bool?) ?? false,
           );
           break;
         case 'vaiodetect':
@@ -1434,6 +1960,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           bypass = m['value'] as bool;
           bridgeManager.active?.setBypass(bypass);
           apoPublisher.onBypass(bypass);
+          asioPublisher.noteChanged();
           break;
         case 'apopublish':
           // 进 sysapo / 附加后全量重发参数块（镜像即全量真相）。
@@ -1441,16 +1968,69 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // Part I Q2：插件发布者同点激活并同步镜像（身份+开关）。
           apoPluginPublisher.active = true;
           syncApoPlugins();
+          maybeCollectApoOrphans();
           break;
         case 'apotelemetry':
           // sysapo 生效期间读 APO 回传块并合成 viz 事件。
+          // endpointId（第四十一轮）：跟随的选中端点（全 id）；
+          // 缺席/空 = 旧全局块。切换目标不重启读者定时器。
           if (m['on'] == true) {
-            apoTelemetry.start(send);
+            final target = m['endpointId']?.toString() ?? '';
+            apoPublisher.endpointId = target;
+            apoTelemetry.setTarget(target);
+            apoTelemetry.start(
+              send,
+              transitFileErrorOf: () => apoPublisher.transitFileError,
+              transitFileFailedOf: apoPublisher.hasTransitError,
+            );
             apoPluginPublisher.active = true;
             syncApoPlugins();
           } else {
             apoTelemetry.stop();
             apoPluginPublisher.active = false;
+          }
+          break;
+        case 'apotarget':
+          // 仅切换 telemetry 跟随端点（读者已在运行）。
+          apoPublisher.endpointId = m['endpointId']?.toString() ?? '';
+          apoTelemetry.setTarget(apoPublisher.endpointId);
+          break;
+        case 'chcap':
+          // 第四十二轮 S1：状态层告知当前输出路径声道能力
+          // （sysapo 选中端点的 mix 声道数）；能力变化重派生效
+          // 声道数（自动回退/回升）。
+          updateCapabilityCh((m['ch'] as num?)?.toInt() ?? 8);
+          break;
+        case 'enginevalues':
+          {
+            // 引擎生效值回读（第三十五轮）：本机引擎 + 当前桥引擎
+            // 经 get_param 回读声道模式/铺满，面板展示引擎真实
+            // 生效值（非设置镜像）；未建/未开的段缺席，状态层显
+            // 「—」。APO 行走 telemetry v6，不经此路。
+            final resp = <String, dynamic>{'evt': 'enginevalues'};
+            final libNow = lib;
+            if (libNow != null && handle != null) {
+              final mode =
+                  AuraDspLib.getInt(libNow, handle, 'channels.mode');
+              final fill =
+                  AuraDspLib.getInt(libNow, handle, 'channels.upmix_fill');
+              resp['local'] = {
+                'mode': mode == -999999 ? -1 : mode,
+                'fill': fill == -999999 ? -1 : fill,
+                'rate': requestedRate,
+              };
+            }
+            final ab = bridgeManager.active;
+            final bst = ab?.status();
+            if (ab != null && bst != null && bst['running'] == true) {
+              resp['bridge'] = {
+                'mode': ab.getIntParam('channels.mode') ?? -1,
+                'fill': ab.getIntParam('channels.upmix_fill') ?? -1,
+                'rate': (bst['sr'] as num?)?.toInt() ?? 0,
+                'ch': (bst['outCh'] as num?)?.toInt() ?? 0,
+              };
+            }
+            send(resp);
           }
           break;
         case 'apoPluginReload':
@@ -1466,11 +2046,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // Part I Q3/D3：影子链状态收获——影子 savePreset 到
             // 本进程临时文件，读回字节经发布器进插件块状态区
             // （取代 Q2 的 base64 命令口径：全程不出 isolate）。
+            // 三动作引擎（2026-11-12）：auto=true 为自动应用轮
+            // 询——发布走去重（无变化不落块、不推进 stateGen），
+            // 回执 changed 标注本轮是否真的发布；手动（立即应
+            // 用/关窗收获）仍强制发布。
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
+            final auto = m['auto'] == true;
             final l = lib;
             final h = handle;
             var ok = false;
             var tooLarge = false;
+            var changed = false;
             if (l != null && h != null && apoPluginPublisher.active) {
               try {
                 final tmp = File('${Directory.systemTemp.path}'
@@ -1481,7 +2067,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   final bytes = tmp.readAsBytesSync();
                   tooLarge = bytes.length > kApoPluginStateBytes;
                   if (!tooLarge) {
-                    ok = apoPluginPublisher.publishSlotState(slot, bytes);
+                    if (auto) {
+                      changed = apoPluginPublisher
+                          .publishSlotStateIfChanged(slot, bytes);
+                      ok = true;
+                    } else {
+                      ok = apoPluginPublisher.publishSlotState(slot, bytes);
+                      changed = ok;
+                    }
                   }
                 }
               } catch (e) {
@@ -1493,6 +2086,79 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               'slot': slot,
               'ok': ok,
               'tooLarge': tooLarge,
+              'changed': changed,
+              'auto': auto,
+            });
+            break;
+          }
+        case 'apoSnapshotBaseline':
+          {
+            // 三动作引擎：编辑器打开时快照基线（恢复动作用）。
+            // 与收获同导管（savePreset→字节），只存发布器内存。
+            final slot = (m['slot'] as num?)?.toInt() ?? 0;
+            final l = lib;
+            final h = handle;
+            var ok = false;
+            if (l != null && h != null && apoPluginPublisher.active) {
+              try {
+                final tmp = File('${Directory.systemTemp.path}'
+                    '/auradsp_apo_baseline_$slot.bin');
+                final rc = AuraDspLib.pluginSlotSavePresetWrap(
+                    l, h, slot, tmp.path);
+                if (rc == 1 && tmp.existsSync()) {
+                  final bytes = tmp.readAsBytesSync();
+                  if (bytes.length <= kApoPluginStateBytes) {
+                    apoPluginPublisher.setBaseline(slot, bytes);
+                    ok = true;
+                  }
+                }
+              } catch (e) {
+                dbgLog('apo baseline snapshot failed slot=$slot: $e');
+              }
+            }
+            send({
+              'evt': 'apoBaselineResult',
+              'slot': slot,
+              'ok': ok,
+            });
+            break;
+          }
+        case 'apoRestoreBaseline':
+          {
+            // 三动作引擎：恢复到编辑器打开时的状态——基线字节
+            // 写临时文件经 loadPreset 灌回影子（编辑器参数随之
+            // 复原），同时强制发布到 APO（听感即刻复原）。无基
+            // 线（快照失败/插件已换）时明确回失败，不静默。
+            final slot = (m['slot'] as num?)?.toInt() ?? 0;
+            final l = lib;
+            final h = handle;
+            var ok = false;
+            var noBaseline = false;
+            if (l != null && h != null && apoPluginPublisher.active) {
+              final baseline = apoPluginPublisher.baselineOf(slot);
+              if (baseline == null) {
+                noBaseline = true;
+              } else {
+                try {
+                  final tmp = File('${Directory.systemTemp.path}'
+                      '/auradsp_apo_baseline_$slot.bin');
+                  tmp.writeAsBytesSync(baseline, flush: true);
+                  final rc = AuraDspLib.pluginSlotLoadPresetWrap(
+                      l, h, slot, tmp.path);
+                  if (rc == 1) {
+                    ok = apoPluginPublisher.publishSlotState(
+                        slot, baseline);
+                  }
+                } catch (e) {
+                  dbgLog('apo baseline restore failed slot=$slot: $e');
+                }
+              }
+            }
+            send({
+              'evt': 'apoRestoreResult',
+              'slot': slot,
+              'ok': ok,
+              'noBaseline': noBaseline,
             });
             break;
           }
@@ -1563,60 +2229,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
-        case 'pluginLoad':
-          {
-            if (lib != null && handle != null) {
-              final path = m['path'] as String;
-              final id = (m['id'] as String?) ?? '';
-              final rc = AuraDspLib.pluginLoadWrap(lib, handle, path, id: id);
-              final statusJson = AuraDspLib.pluginGetStatusJson(lib, handle);
-              send({
-                'evt': 'pluginLoaded',
-                'path': path,
-                'rc': rc,
-                'status': statusJson,
-              });
-              // F2：加载可能因延迟线分配失败触发引擎自动关 PDC，
-              // 回读引擎真值同步 UI（get_pdc 此前全仓无调用点）。
-              try {
-                send({
-                  'evt': 'pluginPdcSync',
-                  'pdc': AuraDspLib.pluginGetPdcWrap(lib, handle),
-                });
-              } catch (e) {
-                dbgLog('plugin: pdc sync read failed: $e');
-              }
-            }
-            break;
-          }
-        case 'pluginUnload':
-          {
-            if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginUnloadWrap(lib, handle);
-              final statusJson = AuraDspLib.pluginGetStatusJson(lib, handle);
-              send({
-                'evt': 'pluginUnloaded',
-                'rc': rc,
-                'status': statusJson,
-              });
-            }
-            break;
-          }
-        case 'pluginSetBypass':
-          {
-            if (lib != null && handle != null) {
-              final bypassVal = m['bypass'] as bool;
-              final rc = AuraDspLib.pluginSetBypassWrap(lib, handle, bypassVal);
-              final statusJson = AuraDspLib.pluginGetStatusJson(lib, handle);
-              send({
-                'evt': 'pluginBypass',
-                'bypass': bypassVal,
-                'rc': rc,
-                'status': statusJson,
-              });
-            }
-            break;
-          }
+        // 全面复审 S6（ENG-5)：单槽旧命令 pluginLoad/pluginUnload/
+        // pluginSetBypass/pluginGetStatus/pluginSlotGetInsertStage/
+        // probeComponentLatency 已删——全仓零发送方（多槽命令族
+        // pluginSlot* 与延迟测定 componentLatency 直查路径为现行
+        // 口径）；事件侧 pluginLoaded 等兼容 shim 在
+        // plugin_manager_events 保留，无害。
         case 'pluginSetPdc':
           {
             if (lib != null && handle != null) {
@@ -1626,17 +2244,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'evt': 'pluginPdc',
                 'pdc': pdcVal,
                 'rc': rc,
-              });
-            }
-            break;
-          }
-        case 'pluginGetStatus':
-          {
-            if (lib != null && handle != null) {
-              final statusJson = AuraDspLib.pluginGetStatusJson(lib, handle);
-              send({
-                'evt': 'pluginStatus',
-                'status': statusJson,
               });
             }
             break;
@@ -1688,7 +2295,44 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final h = handle;
             if (l != null && h != null) {
               slotLoadInFlight.add(slot);
-              unawaited(_slotLoadAsync(l, h, slot, path, id, send).then((rc) {
+              unawaited(() async {
+                // N1 异步中转（2026-11-23 用户裁定）：APO 激活时，
+                // 插件文件先异步中转再开始影子加载——复制全程落在
+                // 槽位忙态（加载动画）窗口内，且不冻结事件循环。
+                // 中转失败 = 本次加载失败（fail-closed，与宿主围栏
+                // 同口径）：沿用插件槽位终态事件并携带明确原因，镜像
+                // 保持空，绝不下发原始路径。
+                if (apoPluginPublisher.active) {
+                  final transit =
+                      await apoPluginPublisher.preparePluginTransit(path);
+                  if (transit.path == null) {
+                    pluginMirror[slot] = PluginSlotCfg();
+                    slotLoadInFlight.remove(slot);
+                    send({
+                      'evt': 'pluginSlotBusy',
+                      'slot': slot,
+                      'busy': true
+                    });
+                    send({
+                      'evt': 'pluginSlotLoaded',
+                      'slot': slot,
+                      'path': path,
+                      'rc': 0,
+                      'status':
+                          AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+                      'errorMessage': transit.errorMessage,
+                      'stage': 3,
+                      'busy': false,
+                    });
+                    send({
+                      'evt': 'pluginSlotBusy',
+                      'slot': slot,
+                      'busy': false
+                    });
+                    return;
+                  }
+                }
+                final rc = await _slotLoadAsync(l, h, slot, path, id, send);
                 if (rc == 1) {
                   pluginMirror[slot]
                     ..loaded = true
@@ -1725,7 +2369,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } catch (e) {
                   dbgLog('plugin: pdc sync read failed: $e');
                 }
-              }));
+              }());
             }
             break;
           }
@@ -2062,83 +2706,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
-        case 'pluginSlotGetInsertStage':
-          {
-            final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              send({
-                'evt': 'pluginSlotInsertStage',
-                'slot': slot,
-                'stage': pb.getInsertStage(slot),
-                'rc': 1,
-              });
-              break;
-            }
-            if (lib != null && handle != null) {
-              final stage = AuraDspLib.pluginSlotGetInsertStageWrap(lib, handle, slot);
-              send({
-                'evt': 'pluginSlotInsertStage',
-                'slot': slot,
-                'stage': stage,
-                'rc': 1,
-              });
-            }
-            break;
-          }
+        case 'setVizGeneration':
+          vizGeneration = (m['value'] as num?)?.toInt() ?? vizGeneration;
+          break;
         case 'setVizSuspended':
           vizSuspended = (m['value'] as bool?) ?? false;
           break;
         case 'shutdown':
           running = false;
           break;
-        case 'probeComponentLatency':
-          {
-            // D11：真实脉冲响应测量。引擎侧自建一次性探针 handle，不触碰正在
-            // 放音的 handle（两个 handle 可安全共存，见 tools/probe_concurrent.py）。
-            // 代价：每次约数十毫秒，故只在用户显式点击时触发，绝不进音频路径。
-            final comp = (m['comp'] as String?) ?? '';
-            final l = lib;
-            final rate = audioOut?.sampleRate.toDouble() ?? 48000.0;
-            if (l == null || comp.isEmpty) {
-              send({
-                'evt': 'componentLatency',
-                'comp': comp,
-                'rc': -2,
-                'samples': 0,
-              });
-              break;
-            }
-            final out = malloc<Uint32>();
-            final compPtr = comp.toNativeUtf8();
-            int rc;
-            try {
-              out.value = 0;
-              // convolver / ddc 需要外部资源才能在探针内就绪；有路径时走
-              // 带资源探针，才是真正的「实测」而非「不可测」。
-              final resPath = (m['resource'] as String?) ?? '';
-              if (resPath.isEmpty) {
-                rc = l.probeComponent(compPtr, rate, out);
-              } else {
-                final p = resPath.toNativeUtf8();
-                try {
-                  rc = l.probeComponentWithResource(compPtr, p, rate, out);
-                } finally {
-                  malloc.free(p);
-                }
-              }
-              send({
-                'evt': 'componentLatency',
-                'comp': comp,
-                'rc': rc,
-                'samples': rc == 0 ? out.value.toInt() : 0,
-              });
-            } finally {
-              malloc.free(compPtr);
-              malloc.free(out);
-            }
-            break;
-          }
       }
     } catch (e) {
       send({'evt': 'error', 'msg': e.toString()});
@@ -2243,7 +2819,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   final inPtrEng = malloc<Float>(maxBlock * 8);
   final inBufEng = inPtrEng.asTypedList(maxBlock * 8);
   final outPtrEng8 = malloc<Float>(maxBlock * 8);
+  final outBufEng = outPtrEng8.asTypedList(maxBlock * 8);
   final vizBuf = malloc<VizFrame>(8); // 持久化复用，零运行时堆分配
+  final pcmBufEng = malloc<Float>(512 * 2); // [W2] PCM tap 拉取缓冲
+  var pcmReadUsable = true; // 旧引擎无 auradsp_pcm_read 时首访抛错后关停
   var lastPumpErrAt = 0;
   // 泵连续失败计数（细审 R-B 2 后为通用计数：任何泵轮异常
   // 都累计、仅成功轮清零；旧口径只认 WASAPI 死亡码两码并
@@ -2305,6 +2884,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       pumpRounds++;
       // 桥模式：WASAPI 泵暂停（设备已 stop），可视化与状态走当前后端。
       // P1：三桥共用一段（互斥保证只有一个 active）；P4：gated 时降载。
+      // VAIO 启动失败自愈重试（第四十七轮 S4）：失败时桥不在
+      // active 记账内，下方桥段不会跑——重试只能挂在桥段之
+      // 外、泵循环恒在处。
+      if (vaioRetryPending &&
+          DateTime.now().millisecondsSinceEpoch >= vaioRetryAt) {
+        vaioRetryPending = false;
+        dbgLog('vaiomode: retrying start (self-heal after failure)');
+        startVaioBridge(
+            outputEndpointSubstr: vaioRetryEndpoint,
+            monitorMirror: vaioRetryMirror,
+            outputVaio: vaioRetryOutputVaio);
+      }
       final brc = bridgeManager.active;
       if (brc != null) {
         final backend = bridgeManager.activeId ?? '?';
@@ -2319,7 +2910,61 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               bridgeStaleSince = 0;
               bridgeStaleSent = false;
               v['backend'] = vizBackend;
+              // [可视化统一] VB 多总线：viz 帧只来自"最热的一组"，
+              // 逐声道电平必须跨组取最大才能显示"系统全声道"——
+              // 否则主页只有当前最热总线的 FL/FR 有声，其余声道要
+              // 等到那条总线超过现任 2 倍（+6 dB）才换擂（用户实测
+              // 的"几乎不显示/延迟显示"）。原生侧已把各组合并成
+              // dBFS，这里只做长度归一与标记；无该能力的桥返回
+              // null，保持原帧语义，绝不补零冒充。
+              final mergedPeaks = brc.vizChannelPeaks();
+              // 静音帧（整桥门控/冻结补帧）不合并：此时引擎的
+              // ch_out_peak 是门控前的旧值，合并会把"已清零"重新点亮。
+              // 判据与 VizFrame.silent 同口径（频谱近零 + L/R 双双低于
+              // -89）；只看 L/R 会误杀"只有 LFE 有声"的总线。
+              final frameSpectrum = (v['spectrum'] as List?)?.cast<num>();
+              final spectrumSilent = frameSpectrum == null ||
+                  frameSpectrum.every((e) => e.toDouble() <= 0.001);
+              final frameSilent = spectrumSilent &&
+                  ((v['l'] as num?)?.toDouble() ?? -120.0) <= -89.0 &&
+                  ((v['r'] as num?)?.toDouble() ?? -120.0) <= -89.0;
+              if (mergedPeaks != null &&
+                  mergedPeaks.isNotEmpty &&
+                  !frameSilent) {
+                final levels = List<double>.filled(8, -120.0);
+                final rawLevels =
+                    (v['chLevels'] as List?)?.cast<num>() ?? const <num>[];
+                for (var i = 0; i < rawLevels.length && i < 8; i++) {
+                  levels[i] = rawLevels[i].toDouble();
+                }
+                for (var i = 0; i < mergedPeaks.length && i < 8; i++) {
+                  if (mergedPeaks[i] > levels[i]) levels[i] = mergedPeaks[i];
+                }
+                var width = (v['chCount'] as num?)?.toInt() ?? 0;
+                if (mergedPeaks.length > width) width = mergedPeaks.length;
+                v['chLevels'] = levels;
+                v['chCount'] = width;
+                v['vizMerge'] = 1;
+              }
+              // [W5 ASIO PCM tap] Client 形态下引擎在 DAW 进程内，桥是
+              // 唯一 PCM 来源：按 viz 节奏拉最近 512 帧处理后立体声。
+              // 桥无导出/无新帧（GATED 或旁路）时不给 pcm 键——状态层
+              // 保持清空并回落程序化渲染，绝不补零冒充处理后音频。
+              if (backend == 'asio') {
+                final got = brc.pcmRead(pcmBufEng, 512);
+                if (got > 0) {
+                  v['pcmSource'] = 'engine';
+                  v['pcm'] =
+                      List<double>.of(pcmBufEng.asTypedList(got * 2));
+                }
+              }
               send({'evt': 'viz', ...v});
+              // 第四十五轮 S1：桥 viz 声道**不再**喂钳制器——r44 S1
+              // 的喂入把能力绑在流几何回声上（VAIO ringCh 空闲=2、
+              // 随播放内容变），形成只能降不能升的棘轮死锁（宾机
+              // 实证：VAIO 切 7.1 回 2.0、5.1 后回不去 7.1）。能力
+              // 改由设备事实供（状态侧分模式计算经 chcap 下发 /
+              // ASIO 预置 / 本地泵 devCh），viz 回归纯显示用途。
               if (!bridgeVizOkLogged) {
                 bridgeVizOkLogged = true;
                 dbgLog('$backend: viz flowing l=${v['l']} r=${v['r']}');
@@ -2355,10 +3000,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'evt': evt,
                 ...st,
                 if (backend == 'asio') 'driverInUse': asioDriverInUse,
+                // 全面复审 S2（VAIO-7）：请求值改键名下发，不再覆盖
+                // 桥 status 自带的 outputEndpoint（实际落地端点名）；
+                // 此前覆盖使自动选择时面板端点行恒空、具名时显示的
+                // 也是请求值而非桥核实值。
                 if (backend == 'vaio')
-                  'outputEndpoint': vaioOutputEndpointInUse,
+                  'requestedEndpoint': vaioOutputEndpointInUse,
+                if (backend == 'vaio') 'requestedMirror': vaioMirrorInUse,
               });
               bridgeGated = ((st['gated'] as num?)?.toInt() ?? 0) == 1;
+              // 桥文件位置回执（第四十四轮 S4）：随 1s 状态轮询
+              // 附送墙钟估算位置，驱动测试页进度条。
+              if (bridgeFileData != null) sendSourcePos();
               // VAIO 几何快照（2026-11-09）：格式/声道几何元组变化
               // 时落一行日志——噪声态时用户无需操作，事后从日志尾
               // 即可读出当时的 bits/ringSr/ringCh/outCh/outBits，
@@ -2380,16 +3033,35 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       'bits=${fx['bits']} raw=${fx['raw']} '
                       'peak=${fx['peak']} meanAbs=${fx['meanAbs']} '
                       'peakShift=${fx['peakShift']} '
-                      'meanAbsShift=${fx['meanAbsShift']}';
+                      'meanAbsShift=${fx['meanAbsShift']} '
+                      // 第三十九轮取证：逐声道峰值保持变化即落盘，
+                      // 形成逐段时序（旧桥无此三键、恒 null 不误触）。
+                      'chInPk=${fx['chInPk']} chOutPk=${fx['chOutPk']} '
+                      'engFill=${fx['engFill']} engMode=${fx['engMode']} '
+                      'engCount=${fx['engCount']}';
                   if (fxs != lastVaioFx) {
                     lastVaioFx = fxs;
                     dbgLog('vaio-forensics: $fxs');
                   }
                 }
               }
+              // 桥非计划死亡对账（2026-11-15 无声事件）：管理器记
+              // 账在跑而桥自报已停（泵自判死亡）→ 回收重启；计划
+              // 内停止同步清账、轮询看不到此态，命中必为非计划。
+              if (st['running'] == false) {
+                recycleDeadBridge(backend, st);
+              }
             }
           }
         } catch (e, st) { swallowThrottled(e, st, 'pump-$vizBackend'); }
+        continue;
+      }
+      if (asioControlMode) {
+        // S4 控制模式（方案 D1）：本地链全停——不读源、不处理、
+        // 不出声，泵仅维持节拍等命令/模式切换（与 source==null
+        // 的空转口径一致，不停 audioOut）。参数与遥测由
+        // AsioParamPublisher / AsioTelemetryReader 各自驱动。
+        noteIdle(DateTime.now().millisecondsSinceEpoch);
         continue;
       }
       try {
@@ -2414,12 +3086,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         }
 
         if (source != null) {
-          source!.fill(srcBuf, frames, w.sampleRate);
+          // 文件暂停（第四十四轮 S4）：填静音、游标冻结；引擎
+          // 与 viz 照常跑（暂停态电平归零即诚实呈现）。
+          final srcPaused = filePaused && source is FileSource;
+          if (srcPaused) {
+            srcBuf.fillRange(0, frames * 2, 0);
+          } else {
+            source!.fill(srcBuf, frames, w.sampleRate);
+          }
+          if (source is FileSource && !srcPaused) {
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            if (nowMs - lastSourcePosSentAt >= 250) {
+              lastSourcePosSentAt = nowMs;
+              sendSourcePos();
+            }
+          }
           if (frames > maxBlock) {
             dbgLog('GUARD: frames=$frames > maxBlock=$maxBlock!');
           }
           final devCh = w.channels;
+          // 第四十二轮 S1：本地输出设备声道能力喂给钳制器（手动
+          // 模式下引擎声道数自动回退到设备能力内，变化才重派）。
+          updateCapabilityCh(devCh);
           final fs = source is FileSource ? source as FileSource : null;
+          final rawMulti = source is RawMultichannelSource
+              ? (source as RawMultichannelSource)
+              : null;
           // 5.1 直通判定（本地渲染 only）：raw 就绪 + 用户开直通 +
           // 设备声道兜得住；任一不满足回落 fold。引擎照常跑 fold 版供 viz。
           final rawSrc = (fs != null &&
@@ -2443,18 +3135,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
             if (countMode == 0) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
-              final want = fs == null
+              final want = rawMulti == null
                   ? 2
                   : localEngineChannels(
-                      hasRaw: fs.raw != null,
-                      rawCh: fs.rawCh,
+                      hasRaw: rawMulti.hasRaw,
+                      rawCh: rawMulti.rawCh,
                       passthrough51: passthrough51,
                       bypass: bypass,
                       devCh: devCh,
                       channelsMode: cm,
                       binauralActive: binauralOn);
-              if (fs != null && want > 2 && applyEngineChannels(want) == fs.rawCh) {
-                fs.fillRaw(inBufEng, frames, w.sampleRate);
+              if (rawMulti != null && want > 2 && applyEngineChannels(want) == rawMulti.rawCh) {
+                if (srcPaused) {
+                  inBufEng.fillRange(0, frames * rawMulti.rawCh, 0);
+                } else {
+                  rawMulti.fillRaw(inBufEng, frames, w.sampleRate);
+                }
                 lib!.process(handle!, inPtrEng, outPtrEng8, frames);
                 engineMulti = true;
                 if (procRounds == 1) {
@@ -2471,22 +3167,48 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
               }
             } else {
-              // 手动模式：保持引擎 channels.count 不变（用户/配置锁定，不调用 applyEngineChannels 覆盖）
-              if (engineChCount > 2 && fs != null && fs.raw != null && fs.rawCh == engineChCount) {
-                fs.fillRaw(inBufEng, frames, w.sampleRate);
-                lib!.process(handle!, inPtrEng, outPtrEng8, frames);
-                engineMulti = true;
-              } else if (engineChCount > 2) {
-                // 输入非同声道数：将立体声 srcBuf 铺入 inBufEng 前两声道，其余声道补 0
-                for (var i = 0; i < frames; i++) {
-                  final base = i * engineChCount;
-                  inBufEng[base] = srcBuf[i * 2];
-                  inBufEng[base + 1] = srcBuf[i * 2 + 1];
-                  for (var c = 2; c < engineChCount; c++) {
-                    inBufEng[base + c] = 0.0;
+              // 手动模式：保持 channels.count 不变；原始宽与工作宽不同也必须
+              // 先经 engine/channel_map.h 重映射，禁止只铺 FL/FR 后清零。
+              if (rawMulti != null &&
+                  rawMulti.hasRaw &&
+                  rawMulti.rawCh > 0 &&
+                  rawMulti.rawCh <= 8) {
+                final rawCh = rawMulti.rawCh;
+                if (rawCh == engineChCount) {
+                  if (srcPaused) {
+                    inBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(inBufEng, frames, w.sampleRate);
+                  }
+                } else {
+                  // outBufEng 先作 raw scratch；重映射完成后才由 process 覆写。
+                  // 全容量视图在初始化时创建，泵内不新建 sublist/view。
+                  if (srcPaused) {
+                    outBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(outBufEng, frames, w.sampleRate);
+                  }
+                  final rc = lib!.remapChannels(
+                      outPtrEng8, rawCh, inPtrEng, engineChCount, frames, cm);
+                  if (rc != 0) {
+                    throw StateError('channel remap failed: rawCh=$rawCh '
+                        'engineCh=$engineChCount mode=$cm rc=$rc');
                   }
                 }
-                lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                if (engineChCount > 2) {
+                  lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                  engineMulti = true;
+                } else {
+                  lib!.process(handle!, inPtrEng, outPtrEng, frames);
+                }
+              } else if (engineChCount > 2) {
+                final rc = lib!.remapChannels(
+                    srcPtr, 2, inPtrEng, engineChCount, frames, cm);
+                if (rc != 0) {
+                  throw StateError('stereo channel expansion failed: '
+                      'engineCh=$engineChCount mode=$cm rc=$rc');
+                }
+                lib.process(handle!, inPtrEng, outPtrEng8, frames);
                 engineMulti = true;
               } else {
                 lib!.process(handle!, srcPtr, outPtrEng, frames);
@@ -2494,12 +3216,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
           }
           if (rawSrc != null) {
-            rawSrc.fillRaw(inBufEng, frames, w.sampleRate);
+            if (srcPaused) {
+              inBufEng.fillRange(0, frames * rawSrc.rawCh, 0);
+            } else {
+              rawSrc.fillRaw(inBufEng, frames, w.sampleRate);
+            }
             w.write(inBufEng, frames: frames, srcCh: rawSrc.rawCh);
           } else if (engineMulti) {
             // 引擎输出 Nch：devCh==2 写 L/R；devCh>=N 写全部（环绕监听）。
-            w.write(outPtrEng8.asTypedList(frames * engineChCount),
-                frames: frames, srcCh: engineChCount);
+            w.write(outBufEng, frames: frames, srcCh: engineChCount);
           } else {
             w.write(bypass ? srcBuf : engOut, frames: frames);
           }
@@ -2518,6 +3243,27 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               final sp = fr.spectrumToList();
               final eqIn = fr.eqInSpectrumToList();
               final stageL = fr.stageLevelsLToList();
+              // [W2/W4] projectM 喂入优先取引擎处理后 PCM
+              // （auradsp_pcm_read 沿 viz 节奏拉最近 512 帧）；
+              // 旧引擎无此导出时回落输入快照（pcmSource='source'）。
+              var pcmSource = 'source';
+              var pcmSnapshot = srcPaused
+                  ? const <double>[]
+                  : List<double>.of(
+                      srcBuf.take(math.min(frames, 512) * 2));
+              if (!srcPaused && pcmReadUsable) {
+                try {
+                  final got = lib.pcmRead(handle, pcmBufEng, 512);
+                  if (got > 0) {
+                    pcmSnapshot =
+                        List<double>.of(pcmBufEng.asTypedList(got * 2));
+                    pcmSource = 'engine';
+                  }
+                } catch (e, st) {
+                  swallow(e, st);
+                  pcmReadUsable = false;
+                }
+              }
               lastSpectrumLen = sp.length;
               lastStageLen = stageL.length;
               if (vizCount <= 5 || vizCount % 100 == 0) {
@@ -2528,7 +3274,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
               send({
                 'evt': 'viz',
+                'backend': 'local',
                 'spectrum': sp,
+                'pcmSource': pcmSnapshot.isEmpty ? null : pcmSource,
+                'pcm': pcmSnapshot,
                 'eqIn': eqIn,
                 'l': fr.levelLDbfs,
                 'r': fr.levelRDbfs,
@@ -2567,6 +3316,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             outReinitAttempts = 0;
             outReinitNextAt = nowMs; // 首试立即（端点多半已回来）
             dbgLog('wasapi: output invalidated, entering reinit');
+            // 全面复审 S1（ENG-9）：进恢复窗通知 UI 一次（此前
+            // 最长约 30s 静默无声而界面仍显正常）。
+            send({'evt': 'outRecovering'});
           }
           if (nowMs - outInvalidSince < kOutReinitWindowMs) {
             if (nowMs >= outReinitNextAt) {
@@ -2574,6 +3326,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               if (windowsCapture.reinitOutput()) {
                 dbgLog('wasapi: out reinit ok '
                     '(attempt $outReinitAttempts)');
+                // 全面复审 S1（ENG-9）：恢复成功回 UI 一次。
+                send({'evt': 'outRecovered'});
                 outInvalidSince = 0;
                 outReinitAttempts = 0;
                 audioOutErrRounds = 0;
@@ -2643,6 +3397,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       malloc.free(inPtrEng);
       malloc.free(outPtrEng8);
       malloc.free(vizBuf);
+      malloc.free(pcmBufEng);
     }
   }
 

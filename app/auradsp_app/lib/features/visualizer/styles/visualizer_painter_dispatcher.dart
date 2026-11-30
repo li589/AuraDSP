@@ -1,16 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/waveform_synthesizer.dart';
 import '../models/visualizer_themes.dart';
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_preset.dart';
+import '../plugins/projectm_bridge_contract.dart';
 import '../shaders/gpu_shader_service.dart';
+import 'style_projectm.dart';
 import 'style_cyber_grid.dart';
 import 'style_fluid.dart';
 import 'style_goniometer.dart';
 import 'style_gpu_shader.dart';
 import 'style_milkdrop.dart';
-import 'style_nebula_flow.dart';
 import 'style_oscilloscope.dart';
 import 'style_pulse_orb.dart';
 import 'style_spectrum_bars.dart';
@@ -29,8 +32,16 @@ CustomPainter buildVisualizerPainter({
   required WaveformSynthesizer waveformSynth,
   required double time,
   bool? showGrid,
+  ProjectMBridge? projectMBridge,
+  GpuShaderService? service,
+  Color? backgroundColor,
 }) {
   final grid = showGrid ?? config.showGrid;
+  final shaderService = service ?? GpuShaderService.instance;
+  void ensureShader(GpuShaderType type) {
+    unawaited(shaderService.ensureCompiled(type));
+  }
+
   switch (style) {
     case VisualizerStyle.oscilloscope:
       return OscilloscopePainter(
@@ -70,31 +81,36 @@ CustomPainter buildVisualizerPainter({
       );
 
     case VisualizerStyle.auroraShader:
+      ensureShader(GpuShaderType.aurora);
       return GpuShaderPainter(
         shaderType: GpuShaderType.aurora,
         bands: rawBands,
         palette: palette,
         time: time,
         sensitivity: config.sensitivity,
+        service: shaderService,
       );
 
     case VisualizerStyle.tunnelShader:
+      ensureShader(GpuShaderType.tunnel);
       return GpuShaderPainter(
         shaderType: GpuShaderType.tunnel,
         bands: rawBands,
         palette: palette,
         time: time,
         sensitivity: config.sensitivity,
+        service: shaderService,
       );
 
-    case VisualizerStyle.milkDrop:
-      return MilkdropPainter(
-        preset: MilkdropPreset.builtInPresets.first,
+    case VisualizerStyle.harmonicWarp:
+      ensureShader(GpuShaderType.harmonicWarp);
+      return GpuShaderPainter(
+        shaderType: GpuShaderType.harmonicWarp,
         bands: rawBands,
         palette: palette,
         time: time,
         sensitivity: config.sensitivity,
-        lineWidth: config.lineWidth,
+        service: shaderService,
       );
 
     case VisualizerStyle.bars:
@@ -113,23 +129,61 @@ CustomPainter buildVisualizerPainter({
         palette: palette,
         bloom: config.bloom,
         animationTime: time,
+        backgroundColor: backgroundColor,
       );
 
     case VisualizerStyle.tornado:
-      return ParticleTornadoPainter(
+      return TornadoParticlePainter(
         bands: rawBands,
         palette: palette,
         bloom: config.bloom,
-        animationTime: time,
-        lineWidth: config.lineWidth,
+        time: time,
+        sensitivity: config.sensitivity,
       );
 
     case VisualizerStyle.nebulaFlow:
-      return NebulaFlowPainter(
+      ensureShader(GpuShaderType.nebula);
+      return GpuShaderPainter(
+        shaderType: GpuShaderType.nebula,
         bands: rawBands,
         palette: palette,
-        bloom: config.bloom,
-        animationTime: time,
+        time: time,
+        sensitivity: config.sensitivity,
+        service: shaderService,
+      );
+
+    case VisualizerStyle.projectM:
+      final bridge = projectMBridge;
+      final nativePreset = bridge?.currentPreset;
+      final requestedPath = config.milkdropPresetPath;
+      final preset = requestedPath == null || requestedPath.isEmpty
+          ? MilkdropPreset.builtInPresets.first
+          : nativePreset ?? MilkdropPreset.lightweight(requestedPath);
+      if (bridge != null &&
+          bridge.isAvailable &&
+          bridge.isLoaded &&
+          nativePreset != null &&
+          config.milkdropPresetPath != null &&
+          config.milkdropPresetPath!.isNotEmpty) {
+        return ProjectMPainter(
+          bridge: bridge,
+          fallbackPainter: MilkdropPainter(
+            preset: preset,
+            bands: rawBands,
+            palette: palette,
+            time: time,
+            sensitivity: config.sensitivity,
+            lineWidth: config.lineWidth,
+          ),
+        );
+      }
+      return MilkdropPainter(
+        preset: preset,
+        bands: rawBands,
+        palette: palette,
+        time: time,
+        sensitivity: config.sensitivity,
+        lineWidth: config.lineWidth,
       );
   }
 }

@@ -10,6 +10,8 @@
 #include "vst3_metadata.h"
 #include "win32_util.h"
 
+#include <functional>
+
 #include <steinberg/vst3_static.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -151,6 +153,11 @@ public:
 
 class AuraComponentHandler : public Steinberg::Vst::IComponentHandler {
 public:
+    // Set by the owning instance: restartComponent(kLatencyChanged)
+    // must re-query the processor latency, otherwise a VST3 plugin
+    // whose latency changes via preset/parameter has no refresh
+    // path short of reactivation (CLAP and VST2 both self-refresh).
+    std::function<void(Steinberg::int32)> onRestartComponent;
     AuraComponentHandler2Impl m_handler2;
     AuraComponentHandler() {
         m_handler2.parent = this;
@@ -188,6 +195,7 @@ public:
         return Steinberg::kResultOk;
     }
     virtual Steinberg::tresult PLUGIN_API restartComponent(Steinberg::int32 flags) override {
+        if (onRestartComponent) onRestartComponent(flags);
         return Steinberg::kResultOk;
     }
 };
@@ -642,7 +650,13 @@ inline Steinberg::tresult PLUGIN_API AuraPlugInterfaceSupportImpl::queryInterfac
 
 class Vst3PluginInstance : public IPluginInstance {
 public:
-    Vst3PluginInstance() = default;
+    Vst3PluginInstance() {
+        m_componentHandler.onRestartComponent = [this](Steinberg::int32 flags) {
+            if ((flags & Steinberg::Vst::kLatencyChanged) != 0 && m_processor) {
+                m_meta.latency = m_processor->getLatencySamples();
+            }
+        };
+    }
     ~Vst3PluginInstance() override {
         // 兜底卸载（load 失败等提前析构路径）。unload 内部已释放共享泵引用
         // （C1：最后一实例时 PumpDeleter 负责停线程），故此处无需再停。
@@ -1349,9 +1363,20 @@ public:
         context.continousTimeSamples = m_continuousTimeSamples;
         context.projectTimeSamples = m_continuousTimeSamples;
         {
-            FILETIME ft = {};
-            GetSystemTimeAsFileTime(&ft);
-            context.systemTime = (static_cast<int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+            /* [审查 L10 2026-11-25] systemTime 改时间轴推算：每 512 块
+             * 向 OS 时钟重同步一次，其余块按采样数推进（100ns 单位），
+             * 不再每块一次系统调用进 RT 路径；推算值块间单调递增。 */
+            if (m_blocksSinceTimeSync == 0) {
+                FILETIME ft = {};
+                GetSystemTimeAsFileTime(&ft);
+                m_systemTime100ns = (static_cast<int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+            }
+            if (++m_blocksSinceTimeSync >= 512) m_blocksSinceTimeSync = 0;
+            context.systemTime = m_systemTime100ns;
+            if (m_sampleRate > 0.0) {
+                m_systemTime100ns += static_cast<int64_t>(
+                    static_cast<double>(numFrames) * 10000000.0 / m_sampleRate + 0.5);
+            }
         }
         m_continuousTimeSamples += numFrames;
 
@@ -1856,6 +1881,8 @@ private:
     double m_sampleRate = 48000.0;
     uint32_t m_maxBlockSize = 1024;
     int64_t m_continuousTimeSamples = 0;
+    int64_t m_systemTime100ns = 0;      // L10：推算用 systemTime 基准（100ns）
+    uint32_t m_blocksSinceTimeSync = 0; // L10：距上次 OS 时钟重同步的块数
     int32_t m_inChannels = 2;
     int32_t m_outChannels = 2;
     int32_t m_channelHint = 2;

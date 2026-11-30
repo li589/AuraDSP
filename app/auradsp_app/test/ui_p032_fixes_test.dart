@@ -13,6 +13,7 @@
 import 'dart:io';
 
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 与引擎 getParams 同形的回读消息（字段集与 param_schema_test 一致）。
@@ -21,11 +22,15 @@ Map<String, dynamic> fakeParams({
   int bassMode = 0,
   double fvRoomSize = 1.2,
   double fvWidth = 1.0,
+  double? bassHarmonics,
+  double? bassHarmonicBlend,
 }) {
   return {
     'evt': 'params',
     'bassEnable': 1,
     'bassGain': 6.0,
+    if (bassHarmonics != null) 'bassHarmonics': bassHarmonics,
+    if (bassHarmonicBlend != null) 'bassHarmonicBlend': bassHarmonicBlend,
     'reverbPreset': reverbPreset,
     'stereoMix': 0.5,
     'eqEnable': 1,
@@ -100,6 +105,23 @@ void main() {
       m.handleMessageForTesting(fakeParams(bassMode: 1));
       expect(m.bassMode, 1);
     });
+
+    test('TST-2: 切到自定义(3)保留现场 harmonics/blend（80221b35 补测）', () {
+      final m = AppModel(testing: true);
+      m.setBassMode(1); // 配方态出发（harmonics/blend 被配方写为 0.35/0.5）
+      m.setBassHarmonics(0.42); // 用户手调现场值
+      m.setBassHarmonicBlend(0.33);
+      m.setBassMode(3); // 切自定义：mode-3 分支必须为空，不得覆写现场值
+      expect(m.bassMode, 3);
+      expect(m.bassHarmonics, 0.42,
+          reason: 'mode 3 是自定义：不得把用户手调值覆写为配方值');
+      expect(m.bassHarmonicBlend, 0.33);
+      // 引擎镜像同值：回读一轮后仍保持。
+      m.handleMessageForTesting(fakeParams(
+          bassMode: 3, bassHarmonics: 0.42, bassHarmonicBlend: 0.33));
+      expect(m.bassHarmonics, 0.42);
+      expect(m.bassHarmonicBlend, 0.33);
+    });
   });
 
   group('P-032 空间混响预设不再跳变两次', () {
@@ -168,6 +190,35 @@ void main() {
       expect(m.convIrPath, isNull);
       expect(m.convFrames, 0);
       expect(m.convChannels, 0);
+    });
+
+    test('TST-1: clear 向 APO 通道下发空路径串卸载（07d1b997 补测）', () {
+      final m = AppModel(testing: true);
+      m.convReady = true;
+      m.convIrPath = r'C:\AuraDSP\ir\hall.irs';
+      m.ddcReady = true;
+      m.ddcPath = r'C:\AuraDSP\ddc\phone.vdc';
+      m.ddcFileName = 'phone.vdc';
+      m.sentStrParamsForTesting.clear();
+
+      // convolver.clear 数值参数不在 APO 参数表里、宿主直接丢弃；
+      // 只有空 ir.path 字符串槽两条通道都认（卸载旧 IR）。
+      m.clearConvolver();
+      expect(
+        m.sentStrParamsForTesting,
+        contains(equals({'id': ParamId.convIrPath, 'len': 0})),
+        reason: 'clearConvolver 必须下发空 conv.ir.path 卸载 APO 侧旧 IR',
+      );
+
+      m.clearVdc();
+      expect(
+        m.sentStrParamsForTesting,
+        contains(equals({'id': ParamId.ddcLoad, 'len': 0})),
+        reason: 'clearVdc 必须下发空 ddc.load 卸载两侧 DDC',
+      );
+      expect(m.ddcReady, isFalse);
+      expect(m.ddcPath, isNull);
+      expect(m.ddcFileName, isNull);
     });
   });
 

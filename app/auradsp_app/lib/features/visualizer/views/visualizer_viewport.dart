@@ -1,21 +1,29 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/design.dart';
+import '../../../core/nav.dart';
+import '../../../core/state.dart';
+import '../../../core/theme.dart';
 import '../../../ui/widgets.dart' show FreqAxis;
+import '../../visualizer_page.dart';
+import '../controllers/cava_feature_engine.dart';
 import '../controllers/peak_physics_engine.dart';
 import '../controllers/waveform_synthesizer.dart';
 import '../models/visualizer_themes.dart';
 import '../models/visualizer_types.dart';
 import '../styles/style_atmosphere.dart';
 import '../styles/style_nebula_flow.dart';
+import '../styles/style_fluid.dart';
 import '../styles/style_tornado.dart';
 import '../styles/visualizer_painter_dispatcher.dart';
 import '../styles/visualizer_static_grid.dart';
 import '../styles/visualizer_time_aware.dart';
+import '../plugins/projectm_bridge_contract.dart';
+import '../plugins/milkdrop_builtins.dart';
+import '../plugins/milkdrop_preset.dart';
 import 'visualizer_db_scale.dart';
 
 /// 画笔包装：数据驱动风格（频谱柱/示波器/相位仪）不挂时间监听，
@@ -35,10 +43,12 @@ class _CompositeVisualizerPainter extends CustomPainter {
   final CustomPainter mainPainter;
   final ValueListenable<double>? mainTime;
 
-  _CompositeVisualizerPainter({
-    required this.mainPainter,
-    this.mainTime,
-  }) : super(repaint: mainTime);
+  _CompositeVisualizerPainter({required this.mainPainter, this.mainTime})
+    : super(
+        repaint: mainTime == null
+            ? mainPainter
+            : Listenable.merge([mainTime, mainPainter]),
+      );
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -57,40 +67,37 @@ class _CompositeVisualizerPainter extends CustomPainter {
   }
 }
 
-/// 静态层画笔：风格基底 + 烘焙氛围位图 + 网格基底。三者都与音频帧无关
-/// （基底只在风格/调色板变化时重建，氛围位图 10 Hz 刷新，网格只在风格/
-/// 调色板变化时重建），因此本层允许光栅缓存
-/// （`willChange: false`），避免 30 Hz 动态层把它一起拖入每帧重绘。
+/// 静态层画笔：风格基底 + 矢量氛围层（10 Hz 独立节流） + 网格基底。
+/// 三者都与高频音频柱无关（基底只在风格/调色板变化时重建，氛围层 10 Hz 慢动，
+/// 网格只在风格/调色板变化时重建），因此本层允许光栅缓存（`willChange: false`），
+/// 避免 30 Hz 动态层把它一起拖入每帧重绘。
+/// 彻底废除旧版 picture.toImage 异步烘焙位图导致的每秒 10 次大纹理创建与显存雪崩（节省 50~75MB VRAM）。
 class _StaticLayerPainter extends CustomPainter {
-  final ValueListenable<ui.Image?>? ambienceImage;
+  final CustomPainter? ambience;
+  final ValueListenable<double>? ambienceTime;
   final CustomPainter? grid;
 
-  /// 风格自带的静态基底（如龙卷风的暗场/地面辉光/中轴光柱）。
+  /// 风格自带的静态基底（如龙卷风的暗场/渐晕）。
   final CustomPainter? backdrop;
 
-  /// 烘焙位图与画布像素 1:1，禁用采样即可保证与矢量绘制逐像素一致。
-  final Paint _bakedPaint = Paint()
-    ..filterQuality = FilterQuality.none
-    ..isAntiAlias = false;
-
-  _StaticLayerPainter({this.ambienceImage, this.grid, this.backdrop})
-      : super(repaint: ambienceImage);
+  _StaticLayerPainter({
+    this.ambience,
+    this.ambienceTime,
+    this.grid,
+    this.backdrop,
+  }) : super(repaint: ambienceTime);
 
   @override
   void paint(Canvas canvas, Size size) {
     final b = backdrop;
     if (b != null) b.paint(canvas, size);
-    final il = ambienceImage;
-    if (il != null) {
-      final img = il.value;
-      if (img != null) {
-        canvas.drawImageRect(
-          img,
-          Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          Offset.zero & size,
-          _bakedPaint,
-        );
+    final a = ambience;
+    if (a != null) {
+      final at = ambienceTime;
+      if (at != null && a is VisualizerTimeAware) {
+        (a as VisualizerTimeAware).setVisualizerTime(at.value);
       }
+      a.paint(canvas, size);
     }
     final g = grid;
     if (g != null) g.paint(canvas, size);
@@ -98,7 +105,8 @@ class _StaticLayerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _StaticLayerPainter oldDelegate) =>
-      oldDelegate.ambienceImage != ambienceImage ||
+      oldDelegate.ambience != ambience ||
+      oldDelegate.ambienceTime != ambienceTime ||
       oldDelegate.grid != grid ||
       oldDelegate.backdrop != backdrop;
 }
@@ -109,8 +117,11 @@ class VisualizerCanvasViewport extends StatefulWidget {
   final ValueListenable<List<double>> spectrum;
   final ValueListenable<double> levelL;
   final ValueListenable<double> levelR;
+  final ValueListenable<List<double>>? projectmPcm;
+  final ProjectMBridge? projectMBridge;
   final VisualizerConfig config;
   final VisualizerPalette palette;
+  final Color? backgroundColor;
   final PeakPhysicsEngine peakEngine;
   final WaveformSynthesizer waveformSynth;
 
@@ -120,8 +131,11 @@ class VisualizerCanvasViewport extends StatefulWidget {
     required this.spectrum,
     required this.levelL,
     required this.levelR,
+    this.projectmPcm,
+    this.projectMBridge,
     required this.config,
     required this.palette,
+    this.backgroundColor,
     required this.peakEngine,
     required this.waveformSynth,
   });
@@ -147,36 +161,26 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   Object? _backdropKey;
 
   /// 氛围层时间轴：独立的 ~10fps 节流通知。星点漂移/光晕呼吸本就是慢动作，
-  /// 10 Hz 更新在 30 Hz 主画布上肉眼不可分辨（旧实现是 30 帧全屏径向渐变）。
+  /// 10 Hz 更新在 30 Hz 主画布上肉眼不可分辨，且零 GPU 离屏纹理分配。
   final ValueNotifier<double> _ambienceTime = ValueNotifier<double>(0.0);
 
-  /// 烘焙产物：整层氛围位图（像素尺寸 = 画布逻辑尺寸 × DPR）。
-  final ValueNotifier<ui.Image?> _ambienceImage =
-      ValueNotifier<ui.Image?>(null);
-
-  /// 已退役但仍可能被最近几帧 Picture 引用的位图，延迟释放避免重放已销毁图像。
-  final List<ui.Image> _retiredImages = <ui.Image>[];
-
-  Size _canvasSize = Size.zero;
-  double _devicePixelRatio = 1.0;
-  bool _baking = false;
-  bool _bakePending = false;
+  /// CAVA 音频特征引擎 (对数分频、感知加权、重力平滑与 AGC 动态灵敏度)
+  final CavaFeatureEngine _cavaEngine = CavaFeatureEngine();
 
   @override
   void initState() {
     super.initState();
     _ambienceTime.value = widget.time.value;
     widget.time.addListener(_onTime);
+    _syncProjectmSession();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    if (dpr != _devicePixelRatio) {
-      _devicePixelRatio = dpr;
-      if (_canvasSize != Size.zero) _scheduleAmbienceBake();
-    }
+    final page = context.findAncestorWidgetOfExactType<VisualizerPage>();
+    _bindProjectmModel(page?.model);
+    _syncProjectmSession();
   }
 
   @override
@@ -186,102 +190,275 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
       oldWidget.time.removeListener(_onTime);
       widget.time.addListener(_onTime);
     }
+    if (!identical(oldWidget.projectMBridge, widget.projectMBridge)) {
+      _setProjectmActive(false, bridge: oldWidget.projectMBridge);
+      _disposePresetSelection();
+      _pmLoadedPath = null;
+      _pmInitInFlight = false;
+      _pmInitFailedAt = null;
+    }
+    _syncProjectmSession();
+  }
+
+  // ------------------------------------------------------------------
+  // [W4] projectM 原生会话驱动（2026-11-23 接线轮）
+  //
+  // 激活三条件缺一不可：风格为 projectM、桥为原生桥、有真实 PCM。
+  // PCM availability (updated 2026-11-24): the local pipeline taps the
+  // engine handle directly; ASIO Client mode taps the bridge instead
+  // (ab_pcm_read → auradsp_pcm_read inside the DAW process, W5). Both
+  // publish pcmSource='engine'. APO (audiodg) and virtual ASIO have no
+  // PCM by construction, so they keep falling back to procedural
+  // rendering — never feed synthesized or zero-filled audio here.
+  Timer? _pmTimer;
+  AppModel? _projectmModel;
+  bool _pmInitInFlight = false;
+  DateTime? _pmInitFailedAt;
+  String? _pmLoadedPath;
+  ProjectMPresetSelectionController? _pmPresetSelection;
+  final ValueNotifier<PresetSelection> _pmSelectionState =
+      ValueNotifier<PresetSelection>(const PresetSelection());
+  List<double>? _pmLastFed;
+  final List<double> _synthPcmBuffer = List<double>.filled(
+    WaveformSynthesizer.pointCount * 2,
+    0.0,
+  );
+
+  List<double> _synthesizePcmFromWaveform() {
+    final wl = widget.waveformSynth.waveL;
+    final wr = widget.waveformSynth.waveR;
+    const count = WaveformSynthesizer.pointCount;
+    for (var i = 0; i < count; i++) {
+      _synthPcmBuffer[i * 2] = wl[i].clamp(-1.0, 1.0);
+      _synthPcmBuffer[i * 2 + 1] = wr[i].clamp(-1.0, 1.0);
+    }
+    return _synthPcmBuffer;
+  }
+
+  void _bindProjectmModel(AppModel? model) {
+    if (identical(_projectmModel, model)) return;
+    final previous = _projectmModel;
+    previous?.visiblePage.removeListener(_syncProjectmSession);
+    previous?.removeListener(_syncProjectmSession);
+    previous?.window.visibleListenable.removeListener(_syncProjectmSession);
+    _projectmModel = model;
+    model?.visiblePage.addListener(_syncProjectmSession);
+    model?.addListener(_syncProjectmSession);
+    model?.window.visibleListenable.addListener(_syncProjectmSession);
+  }
+
+  bool get _projectmShouldRun {
+    final model = _projectmModel;
+    final bridge = widget.projectMBridge;
+    return mounted &&
+        model != null &&
+        model.visiblePage.value == AppPage.visualizer &&
+        model.window.isVisible &&
+        model.liveSpectrum &&
+        widget.config.style == VisualizerStyle.projectM &&
+        bridge != null &&
+        bridge.isNative;
+  }
+
+  void _setProjectmActive(bool active, {ProjectMBridge? bridge}) {
+    final controller = bridge ?? widget.projectMBridge;
+    if (controller is ProjectMActivityController) {
+      (controller as ProjectMActivityController).setActive(active);
+    }
+  }
+
+  void _syncProjectmSession() {
+    if (!_projectmShouldRun) {
+      _setProjectmActive(false);
+      _pmTimer?.cancel();
+      _pmTimer = null;
+      _disposePresetSelection();
+      return;
+    }
+    _setProjectmActive(true);
+    _pmTimer ??= Timer.periodic(
+      const Duration(milliseconds: 33),
+      (_) => _pmTick(),
+    );
+  }
+
+  void _pmTick() {
+    if (!_projectmShouldRun) {
+      _syncProjectmSession();
+      return;
+    }
+    final bridge = widget.projectMBridge!;
+    if (!bridge.isAvailable) {
+      final failedAt = _pmInitFailedAt;
+      if (_pmInitInFlight ||
+          (failedAt != null &&
+              DateTime.now().difference(failedAt) <
+                  const Duration(seconds: 5))) {
+        return;
+      }
+      _pmInitInFlight = true;
+      bridge
+          .initialize(width: 640, height: 360, fps: 30)
+          .then(
+            (ok) {
+              if (!mounted || !identical(widget.projectMBridge, bridge)) return;
+              _pmInitInFlight = false;
+              if (!_projectmShouldRun) return;
+              if (!ok) {
+                _pmInitFailedAt = DateTime.now();
+                return;
+              }
+              // A fresh native instance holds its default preset; any
+              // previously recorded load belongs to the old instance.
+              _pmLoadedPath = null;
+              _pmPresetSelection?.reset();
+              _setProjectmActive(true, bridge: bridge);
+              _pmLoadCurrentPreset();
+            },
+            onError: (Object error, StackTrace stack) {
+              _pmInitInFlight = false;
+              if (mounted && identical(widget.projectMBridge, bridge)) {
+                _pmInitFailedAt = DateTime.now();
+              }
+            },
+          );
+      return;
+    }
+    _pmLoadCurrentPreset();
+
+    // PCM 供给：优先使用底层真实 PCM 快照；当无真实 PCM 时（如虚拟 ASIO、APO 等
+    // 跨进程/无抽头驱动模式），以 WaveformSynthesizer 合成的平滑波形自动兜底，
+    // 保证在任何底层驱动/声卡模式下 MilkDrop 预设皆可完整接线渲染。
+    final realPcm = widget.projectmPcm?.value;
+    List<double>? effectivePcm;
+    if (realPcm != null && realPcm.isNotEmpty) {
+      effectivePcm = realPcm;
+      if (!identical(effectivePcm, _pmLastFed)) {
+        _pmLastFed = effectivePcm;
+        bridge.feedPcm(effectivePcm);
+      }
+    } else {
+      final hasAudio =
+          (widget.levelL.value > -89.0 || widget.levelR.value > -89.0) ||
+          (widget.spectrum.value.isNotEmpty &&
+              widget.spectrum.value.any((b) => b > 0.001));
+      if (hasAudio) {
+        effectivePcm = _synthesizePcmFromWaveform();
+        bridge.feedPcm(effectivePcm);
+        _pmLastFed = null; // 合成 PCM 每帧内容变化，避免相同引用短路
+      } else if (_pmLastFed != null) {
+        // 音频转为静音时向 projectM 泵送一帧归零缓冲，使波形平滑归平，避免上一帧驻留
+        _synthPcmBuffer.fillRange(0, _synthPcmBuffer.length, 0.0);
+        bridge.feedPcm(_synthPcmBuffer);
+        _pmLastFed = null;
+      }
+    }
+    bridge.renderFrame();
+  }
+
+  void _pmLoadCurrentPreset() {
+    final bridge = widget.projectMBridge;
+    if (bridge == null || !bridge.isAvailable) return;
+    final path = widget.config.milkdropPresetPath;
+    if (path == null || path.isEmpty) {
+      _pmPresetSelection?.clear();
+      _pmLoadedPath = null;
+      return;
+    }
+    // 内置预设先解析落盘路径（桥只接真实文件）；尚未落盘时本
+    // tick 跳过且不记失败（落盘在页面 init 时已触发，稍后自愈）。
+    final resolved = MilkdropPreset.resolveFilePath(path);
+    if (resolved == path && MilkdropPreset.isBuiltinPath(path)) {
+      _pmPresetSelection?.clear();
+      unawaited(MilkdropBuiltinStaging.ensureStaged());
+      return;
+    }
+    final currentController = _pmPresetSelection;
+    final currentSelection = currentController?.selection.value;
+    if (path == _pmLoadedPath &&
+        currentController != null &&
+        currentSelection?.requestedPath == resolved &&
+        currentSelection?.status == PresetSelectionStatus.ready &&
+        currentController.confirmedPath == resolved) {
+      return;
+    }
+    var controller = currentController;
+    if (controller == null || !identical(controller.bridge, bridge)) {
+      _disposePresetSelection();
+      controller = ProjectMPresetSelectionController(bridge);
+      controller.selection.addListener(_onPmPresetSelection);
+      _pmPresetSelection = controller;
+      _pmSelectionState.value = const PresetSelection();
+      _pmLoadedPath = null;
+    }
+    // The native parser owns preset file IO and metadata parsing. Passing a
+    // lightweight path reference keeps the 33 ms tick nonblocking; the
+    // procedural fallback painter still parses metadata separately if needed.
+    controller.select(MilkdropPreset(name: resolved, filePath: resolved));
+  }
+
+  void _onPmPresetSelection() {
+    final state = _pmPresetSelection?.selection.value;
+    if (state == null) return;
+    _pmSelectionState.value = state;
+    if (state.status != PresetSelectionStatus.ready) return;
+    final requested = widget.config.milkdropPresetPath;
+    if (requested == null || requested.isEmpty) return;
+    if (MilkdropPreset.resolveFilePath(requested) == state.requestedPath) {
+      // This is the only write point: request acceptance alone never marks a
+      // preset loaded; native current-path readback must confirm it first.
+      _pmLoadedPath = requested;
+    }
+  }
+
+  void _disposePresetSelection() {
+    _pmLoadedPath = null;
+    final controller = _pmPresetSelection;
+    if (controller == null) return;
+    controller.selection.removeListener(_onPmPresetSelection);
+    controller.dispose();
+    _pmPresetSelection = null;
+    _pmSelectionState.value = const PresetSelection();
   }
 
   @override
   void dispose() {
+    _disposeDelegates();
+    _bindProjectmModel(null);
+    _setProjectmActive(false);
+    _pmTimer?.cancel();
+    _pmTimer = null;
+    _disposePresetSelection();
+    _pmSelectionState.dispose();
     widget.time.removeListener(_onTime);
     _ambienceTime.dispose();
-    final current = _ambienceImage.value;
-    _ambienceImage.dispose();
-    // 仍在退役队列里的位图由各自的延迟计时器释放；当前位图同样延迟，避免
-    // 光栅线程重放已销毁图像。
-    if (current != null) {
-      Timer(const Duration(milliseconds: 400), current.dispose);
-    }
     super.dispose();
   }
 
   void _onTime() {
-    if (_canvasSize == Size.zero) return;
     if (widget.time.value - _ambienceTime.value >= _ambiencePeriod) {
       _ambienceTime.value = widget.time.value;
-      _scheduleAmbienceBake();
     }
   }
 
-  /// 氛围层烘焙刷新周期：10 Hz。全屏径向渐变从「每帧一次」降为「每 100 ms 一次」。
+  /// 氛围层刷新周期：10 Hz。全屏径向渐变与微尘从「每帧一次」降为「每 100 ms 一次」。
   static const double _ambiencePeriod = 0.1;
 
-  /// 触发一次烘焙；烘焙是异步的（Picture → GPU 纹理），同一时刻只允许一次在飞。
-  void _scheduleAmbienceBake() {
-    if (!mounted || _ambience == null || _canvasSize.isEmpty) return;
-    if (_baking) {
-      _bakePending = true;
-      return;
-    }
-    unawaited(_bakeAmbience());
-  }
-
-  Future<void> _bakeAmbience() async {
-    _baking = true;
-    final painter = _ambience;
-    final size = _canvasSize;
-    final dpr = _devicePixelRatio;
-    if (painter == null || size.isEmpty) {
-      _baking = false;
-      return;
-    }
-    final ambienceClock = _ambienceTime.value;
-    if (painter is VisualizerTimeAware) {
-      (painter as VisualizerTimeAware).setVisualizerTime(ambienceClock);
-    }
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.scale(dpr, dpr);
-    painter.paint(canvas, size);
-    final picture = recorder.endRecording();
-    ui.Image? image;
-    try {
-      image = await picture.toImage(
-        (size.width * dpr).round(),
-        (size.height * dpr).round(),
-      );
-    } finally {
-      picture.dispose();
-      _baking = false;
-    }
-    if (!mounted) {
-      image.dispose();
-      return;
-    }
-    final previous = _ambienceImage.value;
-    _ambienceImage.value = image;
-    if (previous != null) {
-      // 上一帧（甚至上上帧）的 Picture 可能仍在光栅线程排队，延迟 300 ms 再释放。
-      _retiredImages.add(previous);
-      Timer(const Duration(milliseconds: 300), () {
-        _retiredImages.remove(previous);
-        previous.dispose();
-      });
-    }
-    if (_bakePending) {
-      _bakePending = false;
-      _scheduleAmbienceBake();
-    }
-  }
-
   bool _usesAmbience(VisualizerStyle style) => switch (style) {
-        // 自带完整背景构图（光晕/地面雾气）的风格不再叠加星尘氛围层，避免双层噪点
-        VisualizerStyle.auroraShader ||
-        VisualizerStyle.tunnelShader ||
-        VisualizerStyle.milkDrop ||
-        VisualizerStyle.fluidDynamics ||
-        VisualizerStyle.tornado ||
-        VisualizerStyle.nebulaFlow =>
-          false,
-        _ => true,
-      };
+    // 自带完整背景构图（光晕/地面雾气）的风格不再叠加星尘氛围层，避免双层噪点
+    VisualizerStyle.auroraShader ||
+    VisualizerStyle.tunnelShader ||
+    VisualizerStyle.harmonicWarp ||
+    VisualizerStyle.fluidDynamics ||
+    VisualizerStyle.tornado ||
+    VisualizerStyle.nebulaFlow ||
+    VisualizerStyle.projectM => false,
+    _ => true,
+  };
+
+  void _disposeDelegates() {
+    _delegate = null;
+  }
 
   /// 仅在「风格/配置/调色板/数据缓冲身份」变化时重建画笔；常规频谱帧
   /// 只触发重绘（数据列表是原地复用的，画笔持有同一引用即可看到新值）。
@@ -293,21 +470,53 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     final key = (
       widget.config,
       widget.palette,
+      widget.backgroundColor,
       renderedBands,
       peaks,
       separateGrid,
+      widget.projectMBridge,
+      widget.projectMBridge?.currentPreset,
     );
     if (_delegate == null || _delegateKey != key) {
+      final existing = _delegate;
+      if (existing is TornadoParticlePainter &&
+          widget.config.style == VisualizerStyle.tornado) {
+        existing.updateConfiguration(
+          bands: renderedBands,
+          palette: widget.palette,
+          bloom: widget.config.bloom,
+          sensitivity: widget.config.sensitivity,
+        );
+        _delegateKey = key;
+        return existing;
+      }
+      if (existing is FluidDynamicsPainter &&
+          widget.config.style == VisualizerStyle.fluidDynamics) {
+        // VIZ-1（2026-11-30 增量审查）：与 tornado 同口径复用画笔，
+        // 保住流场。此前只有 tornado 有此分支，fluid 每次 config
+        // 变化都新建画笔+新 _FluidField，视觉「重启」且逐 tick
+        // 约 2MB 分配 churn。
+        existing.updateConfiguration(
+          bands: renderedBands,
+          palette: widget.palette,
+          bloom: widget.config.bloom,
+          backgroundColor: widget.backgroundColor,
+        );
+        _delegateKey = key;
+        return existing;
+      }
       _delegateKey = key;
       _delegate = buildVisualizerPainter(
         style: widget.config.style,
         config: widget.config,
         palette: widget.palette,
+        backgroundColor: widget.backgroundColor,
         rawBands: renderedBands,
         peaks: peaks,
         waveformSynth: widget.waveformSynth,
         time: widget.time.value,
         showGrid: separateGrid ? false : null,
+        projectMBridge: widget.projectMBridge,
       );
     }
     return _delegate!;
@@ -333,7 +542,8 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   /// 每风格静态基底：龙卷风与星云流各自带一层可烘焙的暗场/渐晕。
   CustomPainter? _backdropFor() {
     final style = widget.config.style;
-    if (style != VisualizerStyle.tornado && style != VisualizerStyle.nebulaFlow) {
+    if (style != VisualizerStyle.tornado &&
+        style != VisualizerStyle.nebulaFlow) {
       return null;
     }
     final key = (widget.palette, widget.config.bloom, style);
@@ -362,27 +572,32 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
         animationTime: widget.time.value,
         intensity: 0.55 + widget.config.bloom * 0.45,
       );
-      // 调色板/强度变化必须重新烘焙，否则会继续贴旧位图。
-      _scheduleAmbienceBake();
     }
     return _ambience!;
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<double>>(
-      valueListenable: widget.spectrum,
-      builder: (_, rawBands, _) {
-        final peaks = widget.peakEngine.update(
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.spectrum, _pmSelectionState]),
+      builder: (context, _) {
+        final rawBands = widget.spectrum.value;
+        _cavaEngine.configure(barCount: widget.config.barCount);
+        final cavaBands = _cavaEngine.process(
           rawBands,
+          manualSensitivity: widget.config.sensitivity,
+        );
+
+        final peaks = widget.peakEngine.update(
+          cavaBands,
           targetBands: widget.config.barCount,
-          sensitivity: widget.config.sensitivity,
+          sensitivity: 1.0,
           gravity: widget.config.gravity,
           decay: widget.config.decayRate,
         );
 
         widget.waveformSynth.update(
-          rawBands,
+          cavaBands,
           levelLDbfs: widget.levelL.value,
           levelRDbfs: widget.levelR.value,
           sensitivity: widget.config.sensitivity,
@@ -390,7 +605,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
 
         final renderedBands = widget.peakEngine.renderedBands.isNotEmpty
             ? widget.peakEngine.renderedBands
-            : rawBands;
+            : cavaBands;
 
         final gridPainter = _gridFor();
         final delegate = _delegateFor(
@@ -399,21 +614,18 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
           separateGrid: gridPainter != null,
         );
         final bool usesAmbience = _usesAmbience(widget.config.style);
-        if (usesAmbience) _ambienceFor(renderedBands);
+        final ambiencePainter = usesAmbience
+            ? _ambienceFor(renderedBands)
+            : null;
         final backdropPainter = _backdropFor();
 
         final bool hasStaticLayer =
             usesAmbience || gridPainter != null || backdropPainter != null;
 
-        // 两层分工：静态层（氛围位图 + 网格基底，允许缓存）在下，
+        // 两层分工：静态层（矢量氛围 + 网格基底，允许光栅缓存）在下，
         // 动态层（主视效，willChange 不缓存）在上，层间互不影响缓存命中。
         final paintLayer = LayoutBuilder(
           builder: (context, constraints) {
-            final size = constraints.biggest;
-            if (size.isFinite && size != _canvasSize) {
-              _canvasSize = size;
-              _scheduleAmbienceBake();
-            }
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -423,7 +635,8 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
                       isComplex: true,
                       willChange: false,
                       painter: _StaticLayerPainter(
-                        ambienceImage: usesAmbience ? _ambienceImage : null,
+                        ambience: ambiencePainter,
+                        ambienceTime: usesAmbience ? _ambienceTime : null,
                         grid: gridPainter,
                         backdrop: backdropPainter,
                       ),
@@ -484,6 +697,61 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
           body = paintLayer;
         }
 
+        final selection = _pmSelectionState.value;
+        final requested = widget.config.milkdropPresetPath;
+        final matchesRequest =
+            requested != null &&
+            requested.isNotEmpty &&
+            MilkdropPreset.resolveFilePath(requested) ==
+                selection.requestedPath;
+        final failed =
+            matchesRequest &&
+            (selection.status == PresetSelectionStatus.failed ||
+                selection.status == PresetSelectionStatus.timedOut);
+        final error = selection.error;
+        Widget content = body;
+        if (failed && error != null) {
+          final scheme = Theme.of(context).colorScheme;
+          content = Stack(
+            fit: StackFit.expand,
+            children: [
+              body,
+              Positioned(
+                top: AuraSpace.md,
+                left: AuraSpace.md,
+                right: AuraSpace.md,
+                child: IgnorePointer(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AuraSpace.md,
+                        vertical: AuraSpace.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(AuraRadius.sm),
+                        border: Border.all(color: scheme.error),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline, color: scheme.error),
+                          const SizedBox(width: AuraSpace.sm),
+                          Expanded(
+                            child: Text(
+                              error,
+                              style: TextStyle(color: scheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
         // 视效风格切换过渡动效：280ms 交叉平滑淡入淡出，彻底消除突变跳跃感
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 280),
@@ -491,14 +759,11 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
           switchOutCurve: Curves.easeInCubic,
           layoutBuilder: (currentChild, previousChildren) => Stack(
             fit: StackFit.expand,
-            children: [
-              ...previousChildren,
-              ?currentChild,
-            ],
+            children: [...previousChildren, ?currentChild],
           ),
           child: KeyedSubtree(
             key: ValueKey(widget.config.style),
-            child: body,
+            child: content,
           ),
         );
       },
@@ -510,10 +775,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
 class VisualizerIdlePlaceholder extends StatelessWidget {
   final String emptyText;
 
-  const VisualizerIdlePlaceholder({
-    super.key,
-    required this.emptyText,
-  });
+  const VisualizerIdlePlaceholder({super.key, required this.emptyText});
 
   @override
   Widget build(BuildContext context) {

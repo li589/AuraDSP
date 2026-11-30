@@ -108,12 +108,19 @@ final class WindowsSystemTools implements WindowsSystemPort {
       final resultFile = _asioResultFile();
       _deleteQuietly(resultFile);
       if (elevated) {
-        final tail = register
-            ? ", '-ResultFile', '\"${resultFile.path}\"'"
-            : ", '-Unregister', '-ResultFile', '\"${resultFile.path}\"'";
+        // ArgumentList 必须给单个预拼接字符串（2026-11-12 定罪）：
+        // 数组形态下 Start-Process 拼接不保内嵌引号，子进程又
+        // 是 powershell.exe（自有命令行解析）时，含空格路径的
+        // -File 参数被拆断、碎片被当命令名执行 → 弹窗报脚本
+        // 「无法识别为 cmdlet/函数/脚本文件」。开发机含空格路
+        // 径实测：数组形态脚本根本不执行、单字符串形态参数完
+        // 整到达。目标为 exe 的 apo_config 走 CommandLineToArgvW
+        // 解析、不受影响，故 APO 侧数组形态不改。
+        final argsLine = '-ExecutionPolicy Bypass -File "$scriptPath"'
+            '${register ? '' : ' -Unregister'}'
+            ' -ResultFile "${resultFile.path}"';
         final cmd =
-            'Start-Process powershell -Verb RunAs -Wait -ArgumentList '
-            '\'-ExecutionPolicy\', \'Bypass\', \'-File\', \'"$scriptPath"\'$tail';
+            "Start-Process powershell -Verb RunAs -Wait -ArgumentList '$argsLine'";
         final res = await Process.run('powershell', ['-Command', cmd]);
         return _apoResultFromFile(res.exitCode, resultFile);
       }
@@ -133,10 +140,12 @@ final class WindowsSystemTools implements WindowsSystemPort {
     }
     final action = register ? 'register' : 'unregister';
     if (elevated) {
+      // 同 bundled 分支：单字符串 ArgumentList（数组形态在子
+      // powershell + 含空格路径下拆断 -File 参数，2026-11-12）。
+      final argsLine =
+          '-ExecutionPolicy Bypass -File "$scriptPath" -Action $action';
       final cmd =
-          'Start-Process powershell -Verb RunAs -Wait -ArgumentList '
-          '\'-ExecutionPolicy\', \'Bypass\', \'-File\', \'"$scriptPath"\', '
-          '\'-Action\', \'$action\'';
+          "Start-Process powershell -Verb RunAs -Wait -ArgumentList '$argsLine'";
       final res = await Process.run('powershell', ['-Command', cmd]);
       return ApoRunResult(exitCode: res.exitCode);
     }
@@ -156,12 +165,18 @@ final class WindowsSystemTools implements WindowsSystemPort {
     // M-4）：--timeout 只约束工具内心跳等待，工具被拦截/
     // 挂死时无进程级超时则 checkApoStatus 的 Future 永不
     // 完成、设置页刷新悬挂无错误呈现。
+    // stdoutEncoding 必须显式 utf8（资源计划 Stage 0 / §8.3 定罪）：apo_config
+    // 输出 UTF-8 JSON，Dart 默认按 systemEncoding（中文 Windows
+    // = GBK）解码会把设备名解成乱码——面板「已附加（设备名）」
+    // 与端点清单名都走此通道。inspectAudioDevices 早已显式，
+    // 此处漏网。
     return Process.run(exePath, [
       'status',
       '--timeout',
       timeout.toString(),
       '--json',
-    ]).timeout(const Duration(seconds: 10));
+    ], stdoutEncoding: utf8)
+        .timeout(const Duration(seconds: 10));
   }
 
   @override
@@ -170,15 +185,20 @@ final class WindowsSystemTools implements WindowsSystemPort {
     required String target,
     required bool composite,
     required bool elevated,
+    String propsMode = '',
+    String propsFill = '',
   }) async {
+    final withProps = propsMode.isNotEmpty;
     if (elevated) {
       final resultFile = _apoResultFile();
       _deleteQuietly(resultFile);
       final modeArg = composite ? ", '--composite'" : '';
+      final propsArg =
+          withProps ? ", '--props', '$propsMode', '$propsFill'" : '';
       final cmd =
           "Start-Process \"$exePath\" -Verb RunAs -Wait -ArgumentList "
           "'install', '\"$target\"', '--yes', '--force', "
-          "'--result-file', '\"${resultFile.path}\"'$modeArg";
+          "'--result-file', '\"${resultFile.path}\"'$modeArg$propsArg";
       final res = await Process.run('powershell', ['-Command', cmd]);
       return _apoResultFromFile(res.exitCode, resultFile);
     }
@@ -188,8 +208,9 @@ final class WindowsSystemTools implements WindowsSystemPort {
       '--yes',
       '--force',
       if (composite) '--composite',
+      if (withProps) ...['--props', propsMode, propsFill],
       '--json',
-    ]);
+    ], stdoutEncoding: utf8);
     return _apoResultFromStdout(res);
   }
 
@@ -215,8 +236,56 @@ final class WindowsSystemTools implements WindowsSystemPort {
       if (target.isNotEmpty) target,
       '--yes',
       '--json',
-    ]);
+    ], stdoutEncoding: utf8);
     return _apoResultFromStdout(res);
+  }
+
+  @override
+  Future<ApoRunResult> apoEndpointProps(
+    String exePath, {
+    required String target,
+    String mode = 'keep',
+    String fill = 'keep',
+    bool clear = false,
+    required bool elevated,
+  }) async {
+    final verb = clear ? 'endpoint-props-clear' : 'endpoint-props';
+    if (elevated) {
+      final resultFile = _apoResultFile();
+      _deleteQuietly(resultFile);
+      final tail = clear ? '' : ", '$mode', '$fill'";
+      final cmd =
+          "Start-Process \"$exePath\" -Verb RunAs -Wait -ArgumentList "
+          "'$verb', '\"$target\"'$tail, "
+          "'--result-file', '\"${resultFile.path}\"'";
+      final res = await Process.run('powershell', ['-Command', cmd]);
+      return _apoResultFromFile(res.exitCode, resultFile);
+    }
+    final res = await Process.run(exePath, [
+      verb,
+      target,
+      if (!clear) mode,
+      if (!clear) fill,
+      '--json',
+    ], stdoutEncoding: utf8);
+    return _apoResultFromStdout(res);
+  }
+
+  @override
+  bool grantDirReadToLocalService(String dirPath) {
+    if (!available) return false;
+    try {
+      // *S-1-5-19 = LocalService；(OI)(CI) 对象/容器继承，(R) 读。
+      // 逐字保留自原 ApoTransit._ensureRoot 的 icacls 调用
+      // （第十八轮 CI 附带项：Process 直连须收回平台层）。
+      final res = Process.runSync(
+          'icacls', [dirPath, '/grant', r'*S-1-5-19:(OI)(CI)R'],
+          runInShell: false);
+      return res.exitCode == 0;
+    } catch (e, st) {
+      swallow(e, st);
+      return false;
+    }
   }
 
   // ---- APO 结果通道（--result-file）----

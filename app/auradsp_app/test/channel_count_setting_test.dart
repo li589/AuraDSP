@@ -23,6 +23,8 @@ Map<String, dynamic> _paramsEvt({
   int channelsCountMode = 0,
   int? dyneqChannels,
   int? exciterChannels,
+  num? compThreshold,
+  num? compRatio,
 }) => {
       'evt': 'params',
       'bassEnable': 0,
@@ -51,6 +53,8 @@ Map<String, dynamic> _paramsEvt({
       'channelsCountMode': channelsCountMode,
       if (dyneqChannels != null) ...{'dyneqChannels': dyneqChannels},
       if (exciterChannels != null) ...{'exciterChannels': exciterChannels},
+      if (compThreshold != null) ...{'compThreshold': compThreshold},
+      if (compRatio != null) ...{'compRatio': compRatio},
     };
 
 void main() {
@@ -181,6 +185,23 @@ void main() {
       ));
       expect(model.getParamById('dyneq.channels'), 0x37);
       expect(model.getParamById('exciter.channels'), 0x37);
+    });
+  });
+
+  group('动态压缩器 params 回读', () {
+    test('引擎回读纠正 compThreshold 与 compRatio 模型字段', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompThreshold(-6.0);
+      model.setCompRatio(2.0);
+
+      model.handleMessageForTesting(_paramsEvt(
+        compThreshold: -24,
+        compRatio: 7.5,
+      ));
+
+      expect(model.compThreshold, closeTo(-24.0, 1e-9));
+      expect(model.compRatio, closeTo(7.5, 1e-9));
     });
   });
 

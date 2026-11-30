@@ -107,10 +107,14 @@ void compute_ir_spectrum(auradsp_handle h, const float* data, size_t frames, int
         }
 
         for (int b = 0; b < AURADSP_VIZ_BANDS; ++b) {
-            const int lo = (int)(kBandEdges[b] / bin_hz);
-            const int hi = (int)(kBandEdges[b + 1] / bin_hz);
-            if (hi <= lo || lo >= nmag) { h->ir_spectrum[c][b] = 0.0f; continue; }
-            const int hb = hi > nmag ? nmag : hi;
+            // bin 归属与频谱显示同口径（BandBinRange，第四十二轮
+            // S6）；旧截断口径下窄带直接判 0、低带峰位偏高一带。
+            int lo = 0, hb = 0;
+            if (!BandBinRange(kBandEdges[b], kBandEdges[b + 1], bin_hz,
+                              nmag, &lo, &hb)) {
+                h->ir_spectrum[c][b] = 0.0f;
+                continue;
+            }
             float m = 0.0f;
             for (int i = lo; i < hb; ++i) if (mag[i] > m) m = mag[i];
             const float rel = m / max_m;
@@ -125,15 +129,7 @@ void compute_ir_spectrum(auradsp_handle h, const float* data, size_t frames, int
 }
 
 
-/* FileGate 文件体积上限（字节）：来自 gate.maxFileMb，兜底 64MiB。
- * 注意兜底判据必须是 "> 0" 而不是 "> 1"——set_param 已把取值夹到 [1,4096]，
- * 用 "> 1" 会把用户显式设置的 1MB 误判成"未设置"而回退到 64MB。
- * 控制线程下发，create 时也会按当时的值生效。 */
-static inline long long gate_file_bytes(auradsp_handle h) {
-    const float mb = h->gate_max_file_mb.load(std::memory_order_relaxed);
-    const double v = (mb > 0.0f) ? (double)mb : 64.0;
-    return (long long)(v * 1024.0 * 1024.0);
-}
+/* gate_file_bytes 已提升至 engine_internal.h（FileGate 统一口径，见该处）。 */
 
 
 /* 重建汉宁窗。窗长必须**等于**实际 FFT 长度：取长窗的前 kN 个采样会只拿到
@@ -253,6 +249,14 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
     }
     free(bytes);
 
+    /* 审查 L2：采样率缺失（损坏头）时时长门与重采样都会静默跳过、
+     * 按错率装载，直接判参数错误。 */
+    if (src_rate == 0) {
+        free(data);
+        set_error(h, "convolver.ir: parse failed (missing sample rate)");
+        return AURADSP_E_PARAM;
+    }
+
     /* L4：健全性扫描（NaN/Inf 会毒化卷积输出） */
     const size_t n = frames * ch;
     float peak = 0.0f;
@@ -291,6 +295,14 @@ const float maxIrSec = h->gate_max_ir_seconds.load(std::memory_order_relaxed);
     if (src_rate != 0 && fabs((double)src_rate - h->jdsp.fs) > 0.5) {
         const double ratio = (double)h->jdsp.fs / (double)src_rate;
         out_frames = (size_t)ceil((double)frames * ratio);
+        /* 审查 L2：重采样可放大帧数（低率文件到高引擎率），重采样后
+         * 必须复查同一硬顶，否则 16M/64M 上限被放大倍率绕过。 */
+        if (out_frames > 16u * 1024 * 1024 ||
+            (unsigned long long)out_frames * ch > 64ull * 1024 * 1024) {
+            free(data);
+            set_error(h, "convolver.ir: file too large (resampled length exceeds max 16M frames / 64M samples)");
+            return AURADSP_E_PARAM;
+        }
         float* res = (float*)malloc(out_frames * ch * sizeof(float));
         if (!res) { free(data); set_error(h, "convolver.ir: out of memory (resample)"); return AURADSP_E_IO; }
         memset(res, 0, out_frames * ch * sizeof(float));
@@ -303,6 +315,17 @@ const float maxIrSec = h->gate_max_ir_seconds.load(std::memory_order_relaxed);
     const int rc = Convolver1DLoadImpulseResponse(&h->jdsp, proc, ch, out_frames, 1);
     if (rc != 1) {
         free(proc);
+        /* [审查 M3 2026-11-24] vendor 装载开头已销毁旧卷积器并替换
+         * IR 存储，失败后实际已无卷积可用。此前失败路径不清状态：
+         * ir_ready 与元数据仍称旧 IR 就绪、延迟仍计卷积——UI 与实际
+         * 静默不一致（与 P-030 修过的失效模式同型）。失败即如实清零，
+         * 界面/延迟回到「无 IR」口径；存储里的新 IR 副本保留，下次
+         * 加载或 fs 重建可重试。 */
+        h->ir_ready.store(false);
+        h->ir_frames.store(0);
+        h->ir_channels.store(0);
+        h->ir_src_rate.store(0);
+        h->ir_peak.store(0.0f);
         set_error(h, "convolver.ir: internal (vendor load failed, partition select?)");
         return AURADSP_E_STATE;
     }

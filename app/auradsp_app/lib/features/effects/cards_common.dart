@@ -273,11 +273,15 @@ class _ResourceSlot extends StatelessWidget {
     required this.title,
     required this.actions,
     this.detail,
+    this.trailingInfo,
   });
 
   final IconData icon;
   final String title;
   final String? detail;
+  /// [用户裁定 2026-11-30] detail 行右侧的静态信息（如 VDC 采样率），
+  /// 与动作按钮分离：贴 Expanded 右缘、单行不换行。
+  final Widget? trailingInfo;
   final List<Widget> actions;
 
   @override
@@ -312,10 +316,19 @@ class _ResourceSlot extends StatelessWidget {
                 ),
                 if (detail != null) ...[
                   const SizedBox(width: AuraSpace.sm),
-                  Text(
-                    detail!,
-                    style: captionOf(p).copyWith(color: p.accent),
+                  Flexible(
+                    child: Text(
+                      detail!,
+                      style: captionOf(p).copyWith(color: p.accent),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
+                ],
+                if (trailingInfo != null) ...[
+                  const Spacer(),
+                  const SizedBox(width: AuraSpace.sm),
+                  trailingInfo!,
                 ],
               ],
             ),

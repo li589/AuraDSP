@@ -40,10 +40,50 @@ void main() {
     expect(find.text('Spatial Effects'), findsWidgets);
     expect(find.text('Spatial'), findsNWidgets(2));
 
+    // 第五十六轮 S3：混响徽标与分组解耦——reverb 行内徽标是
+    // Spatial Effects 而非 Output（其注册分组仍是 chOut，
+    // 整组旁路语义由下方组测试守，不随徽标变）。
+    final reverbName = find.descendant(
+      of: find.byType(ReorderableListView),
+      matching: find.text('Spatial Reverb'),
+    );
+    expect(reverbName, findsOneWidget);
+    final reverbRow = find
+        .ancestor(of: reverbName, matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(
+          of: reverbRow, matching: find.text('Spatial Effects')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: reverbRow, matching: find.text('Output')),
+      findsNothing,
+    );
+
     // 空间行与默认顺序（haas 之后）
     expect(kDefaultCoreOrder.indexOf('spatial'),
         kDefaultCoreOrder.indexOf('haas') + 1);
     expect(model.stageMeterIndex('spatial'), 20);
+  });
+
+  testWidgets('discrete MC chain locks every row and uses fixed-order hint', (tester) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true)..channelsMode = 1;
+    await tester.pumpWidget(_app(model));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.lock_outline_rounded), findsWidgets);
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
+    expect(find.textContaining('engine fixes the processing order'), findsOneWidget);
+
+    model.channelsMode = 0;
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.drag_indicator_rounded), findsWidgets);
   });
 
   test('chain group table covers every default-order stage', () {

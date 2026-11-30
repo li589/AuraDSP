@@ -13,17 +13,20 @@
 
 ### 1.2 跨端交互与显隐状态契约
 AuraDSP 采用跨平台自适应响应系统：
-1. **电脑端（桌面/鼠标环境，`!context.isMobile`）**：
-   - **持续常驻显示**：电脑端视口充裕，问号徽标常驻保持可见；
+1. **指针环境（`!context.usesTouchInput`；桌面与窄窗口鼠标均适用）**：
+   - **持续常驻显示**：指针环境视口充裕，问号徽标常驻保持可见；
    - **交互反馈**：鼠标悬停 300ms 自动弹出气泡；鼠标移开即隐藏；点击徽标可切换锁定显示/手动关闭。
-2. **移动端（触屏移动端环境，`context.isMobile`）**：
-   - **平时持续隐藏**：为了保持极简高阶的暗黑美学，移动端非滑动状态下问号徽标透明度为 0 并忽略指针命中 (`IgnorePointer(ignoring: true)`)；
+2. **触屏环境（`context.usesTouchInput`；Android/触屏设备，与窗口宽度解耦）**：
+   - **平时持续隐藏**：为了保持极简高阶的暗黑美学，触屏非滑动状态下问号徽标透明度为 0 并忽略指针命中 (`IgnorePointer(ignoring: true)`)；
    - **滑动唤醒机制**：用户滑动页面或列表时，触发 `recordScroll()`，问号徽标平滑淡入（`AnimatedOpacity 1.0`）；
    - **延迟自动淡出**：用户停止滑动后，延迟 **2.6 秒**，问号平滑淡出隐藏；
    - **触屏点击响应**：用户可直接点击问号弹出解释气泡。气泡弹出后若无操作，**3.5 秒后自动淡出收起**，防止遮挡关键控制项；用户再次点击徽标可立即关闭。
 3. **架构支持**：
    - 全局/页面根骨架 `PageScaffold` 已内嵌 `HelpVisibilityController` 与 `HelpVisibilityScope`，自动监听 `ScrollNotification`；
    - 新增组件只需直接放置 `InfoBadge(message: l10n.someTip)`，无需手动处理滚动监听，Scope 会自动联动生效。
+4. **宽度与输入能力分离（Q3 owner 裁定，2026-11-20）**：
+   - `AuraBreakpoint` / `isCompactWidth` 只决定布局形态；
+   - `AuraInputScope` 在 `MaterialApp.builder` 中包住 Navigator（覆盖页面与 Dialog），监听真实 `PointerDown`，以 `context.usesTouchInput` 决定交互语义；窄桌面窗口（鼠标）不得按移动端隐藏徽标。
 
 ---
 
@@ -101,3 +104,34 @@ AuraDSP 采用跨平台自适应响应系统：
   - `reverb` $\rightarrow$ `l.spatialReverbTitle`（空间混响）
   - `output` $\rightarrow$ `l.postGain`（输出增益）
 - 严禁同一效果器在处理链页和效果页使用不同的同义词。
+
+---
+
+## 6. 浮层（Dialog）窄屏规范（P2，2026-11-20）
+
+- 所有 `Dialog` / `AlertDialog` 必须设置 `insetPadding: auraDialogInset(context)`（`ui/aura_dialog.dart`）；窄屏 12px，桌面沿用 40/24。
+- 内容尺寸禁止裸写固定宽高：用 `AuraDialogConstraints(maxWidth:, maxHeight:)` 包住，内部保留显式设计尺寸；`AlertDialog` 内容含 `ListView` 等惰性视口时**不要**用 `width/height: double.infinity`（会触发 intrinsic 尺寸断言）。
+- 360px 下浮层实际矩形不得超出视口；主操作按钮命中区 ≥48×48。
+- 新增浮层必须在 `test/dialog_layout_test.dart` 或对应页面测试中补 360 回归。
+
+---
+
+## 7. 页内窄屏降级规范（P3，2026-11-20）
+
+- **判定基准是内容宽度，不是视口断点**：`PageScaffold` 在 mobile/tablet 档留白不同，480 档内容区可能比 360 更窄。凡"左右两簇争宽"的布局，用 `LayoutBuilder` 取 `maxWidth` 判定（首页 hero、视效 HUD 均已按此修正）。
+- **`Row(mainAxisSize.min)` 的子项拿到的是无界主轴约束**，内层 `Flexible`/`Expanded` 不生效。要让文本/胶囊可压缩，必须让它们处在有界父约束下（外层 `Expanded`/`Flexible`，或 `LayoutBuilder` 给出的 maxWidth）。
+- **`SectionCard.trailing` 在 <480 自动换行**（`SectionTitle` 已内建）；新增卡片不要再自己写"标题 + 动作"同排 Row。
+- **必须全部可见的等价控件**（页签、分段控件）窄屏用 `FittedBox(fit: BoxFit.scaleDown)` 等比缩小，不要藏进横向滚动。
+- **可折行的控件组**（视效 HUD、量程胶囊）窄屏用 `Wrap` 折行；禁止用 `SingleChildScrollView` 把主操作藏到视口外。
+- 降级允许压缩/截断次级文本，**不允许为了过测试隐藏主操作**。新增页面必须在 `test/narrow_pages_test.dart` 的 `_pageNames` 对应档位补 360 回归。
+
+---
+
+## 8. 触控目标（R7，2026-11-20）
+
+- **尺寸按输入能力判定，不按视口宽度**：`context.usesTouchInput` 为真时，交互控件命中区 ≥48×48；指针环境保持紧凑视觉尺寸。
+- 命中区变大**必须让布局盒真的到 48**：`RenderBox` 只在自己尺寸内命中，`OverflowBox`/负偏移画出去的部分收不到点击。做法是 `SizedBox(48) + Center(视觉件)`。
+- 口径：**孤立图标 48**（Material）、**行内控件 44**（Apple HIG；行内排布密集，48 会把表头整体抬高一档）。
+- 已达标：`InfoBadge` 23↔48、顶栏 `_IconAction` 32↔48、底栏 60、`AuraChip` 30↔44、`AuraSegmented` 38↔44、`AuraSwitch` 40↔44、`AuraDropdown` 32↔44、链卡旁路胶囊 22↔44。
+- 新控件用 `AuraTouchTarget`（`core/ui_helpers.dart`）：指针环境原样返回子树、触屏 `SizedBox(44)+Center`；**必须包在手势识别器之外**，包在里侧收不到外圈点击。
+- 回归在 `test/touch_target_test.dart`；新增可点控件请同步加断言（widget 测试默认平台是 android，断言顺序固定「先鼠标 → 再触屏」）。

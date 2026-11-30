@@ -142,6 +142,9 @@ typedef struct str_dynfreqdomain
 	float specHannReal[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1], specHannImag[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1];
 	cplx tmp[2][PREPAD + HALFWNDLEN_DRS + POSPAD - 1];
 	int isMono; /* [PATCHED-AuraDSP P-034] 1=跳过通道 1 (Right) 的 FFT/CWT/STFT，节约 50% CPU */
+	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
+	float thresholdDb;
+	float ratio;
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp
@@ -163,7 +166,7 @@ typedef struct
 	uint64_t retiredAt;
 } CompSlot;
 #define AURA_COMP_CHANNELS 8
-/* [AuraDSP P-046 2026-10-31] 8 活动槽 + 1 个轮换影子槽（原实现误写成
+/* [PATCHED-AuraDSP P-046 2026-10-31] 8 活动槽 + 1 个轮换影子槽（原实现误写成
  * CHANNELS*2=16，每个 FFTCompander ~1.5MB → 每引擎白占 10.8MB；VB 8 总线
  * +1 软件引擎共 9 份，进程多出近 100MB）。P-034 的设计文档本来就是 9 槽：
  * CompressorCommit 逐声道选一个非活动槽、换指针后等退休槽安全再复用。 */
@@ -181,6 +184,9 @@ typedef struct
 	float drywet;     /* 湿比 0..1（0=干声直通，1=全湿=旧行为） */
 	float outcomp;    /* 输出补偿 dB（只作用于湿信号） */
 	float tapeLp[2];  /* Tape 档 HF 阻尼一阶状态 */
+	/* [PATCHED-AuraDSP P-067] 平方谐波支路 DC blocker 状态，Enable 时清零。 */
+	float harmonicDcLp[2];
+	float harmonicDcBeta;
 	/* [A-12] drywet<1 时干声延迟线：与过采样湿声的主峰（约 10 样本）对齐，
 	 * 避免干湿混合产生梳状深坑。仅 oversample 路径使用。 */
 	float dryDelay[2][32];
@@ -226,13 +232,21 @@ typedef struct
 //   for each abitrary length sample:
 //   float outputL, outputR;
 //   sf_reverb_process(&rv, inputL, inputR, &outputL, &outputR);
+/* [PATCHED-AuraDSP P-068] 192k/osf2 全长度固定容量；长延迟独立扩容，避免污染短延迟槽。 */
 #define SF_REVERB_DS        3000
+#define SF_REVERB_DSL       40000
 typedef struct
 {
 	int pos;                 // current write position
 	int size;                // delay size
 	float buf[SF_REVERB_DS]; // delay buffer
 } sf_rv_delay_st;
+typedef struct
+{
+	int pos;
+	int size;
+	float buf[SF_REVERB_DSL];
+} sf_rv_long_delay_st;
 // 1st order IIR filter
 typedef struct
 {
@@ -260,7 +274,7 @@ typedef struct
 typedef struct
 {
 	int             delaytblL[18], delaytblR[18];
-	sf_rv_delay_st  delayPWL, delayPWR;
+	sf_rv_long_delay_st delayPWL, delayPWR;
 	sf_rv_delay_st  delayRL, delayLR;
 	sf_rv_biquad_st allpassXL, allpassXR;
 	sf_rv_biquad_st allpassL, allpassR;
@@ -303,7 +317,7 @@ typedef struct
 } sf_rv_lfo_st;
 // all-pass filter
 // maximum size
-#define SF_REVERB_APS       3400
+#define SF_REVERB_APS       5120
 typedef struct
 {
 	int pos;
@@ -314,8 +328,8 @@ typedef struct
 } sf_rv_allpass_st;
 // 2nd order all-pass filter
 // maximum sizes of the two buffers
-#define SF_REVERB_AP2S1     4200
-#define SF_REVERB_AP2S2     3000
+#define SF_REVERB_AP2S1     23040
+#define SF_REVERB_AP2S2     7040
 typedef struct
 {
 	//    line 1                 line 2
@@ -327,10 +341,10 @@ typedef struct
 } sf_rv_allpass2_st;
 // 3rd order all-pass filter with modulation
 // maximum sizes of the three buffers and maximum mod size of the first line
-#define SF_REVERB_AP3S1     4000
-#define SF_REVERB_AP3M1     600
-#define SF_REVERB_AP3S2     2000
-#define SF_REVERB_AP3S3     3000
+#define SF_REVERB_AP3S1     16384
+#define SF_REVERB_AP3M1     384
+#define SF_REVERB_AP3S2     9216
+#define SF_REVERB_AP3S3     15104
 typedef struct
 {
 	//    line 1 (with modulation)                 line 2                 line 3
@@ -342,8 +356,8 @@ typedef struct
 } sf_rv_allpass3_st;
 // modulated all-pass filter
 // maximum size and maximum mod size
-#define SF_REVERB_APMS      3600
-#define SF_REVERB_APMM      137
+#define SF_REVERB_APMS      7040
+#define SF_REVERB_APMM      384
 typedef struct
 {
 	int rpos, wpos;
@@ -355,7 +369,7 @@ typedef struct
 } sf_rv_allpassm_st;
 // comb filter
 // maximum size of the buffer
-#define SF_REVERB_CS        1500
+#define SF_REVERB_CS        8704
 typedef struct
 {
 	int pos;
@@ -365,7 +379,7 @@ typedef struct
 //
 // the final reverb state structure
 //
-// note: this struct is about 1Mb
+// note: this struct is about 3.5MiB with 192k/osf2 fixed capacities
 typedef struct
 {
 	sf_rv_earlyref_st   earlyref;
@@ -377,23 +391,23 @@ typedef struct
 	sf_rv_allpassm_st   diffL[10], diffR[10];
 	sf_rv_allpass_st    crossL[4], crossR[4];
 	sf_rv_iir1_st       clpfL, clpfR; // cross LPF
-	sf_rv_delay_st      cdelayL, cdelayR; // cross delay
+	sf_rv_long_delay_st cdelayL, cdelayR; // cross delay
 	sf_rv_biquad_st     bassapL, bassapR; // bass all-pass
 	sf_rv_biquad_st     basslpL, basslpR; // bass lowpass
 	sf_rv_iir1_st       damplpL, damplpR; // dampening lowpass
 	sf_rv_allpassm_st   dampap1L, dampap1R; // dampening all-pass (1)
 	sf_rv_delay_st      dampdL, dampdR; // dampening delay
 	sf_rv_allpassm_st   dampap2L, dampap2R; // dampening all-pass (2)
-	sf_rv_delay_st      cbassd1L, cbassd1R; // cross-fade bass delay (1)
+	sf_rv_long_delay_st cbassd1L, cbassd1R; // cross-fade bass delay (1)
 	sf_rv_allpass2_st   cbassap1L, cbassap1R; // cross-fade bass allpass (1)
-	sf_rv_delay_st      cbassd2L, cbassd2R; // cross-fade bass delay (2)
+	sf_rv_long_delay_st cbassd2L, cbassd2R; // cross-fade bass delay (2)
 	sf_rv_allpass3_st   cbassap2L, cbassap2R; // cross-fade bass allpass (2)
 	sf_rv_lfo_st        lfo2;
 	sf_rv_iir1_st       lfo2_lpf;
 	sf_rv_comb_st       combL, combR;
 	sf_rv_biquad_st     lastlpfL, lastlpfR;
-	sf_rv_delay_st      lastdelayL, lastdelayR;
-	sf_rv_delay_st      inpdelayL, inpdelayR;
+	sf_rv_long_delay_st  lastdelayL, lastdelayR;
+	sf_rv_long_delay_st  inpdelayL, inpdelayR;
 	int outco[32];
 	float loopdecay;
 	float wet1, wet2;
@@ -586,6 +600,8 @@ typedef struct
 	FFTConvolver2x2 *activeConv;
 	volatile long convProcCount;
 	volatile long convSwapProc;
+	/* [PATCHED-AuraDSP P-064] 0 proves no RT call still owns the retired bank. */
+	volatile long convInFlight;
 	double freq[NUMPTS + 2];
 	double gain[NUMPTS + 2];
 	// IIR
@@ -650,6 +666,10 @@ typedef struct dspsys
 	// Effect
 	// Compressor
 	int compEnabled, compForceRefresh;
+	/* [PATCHED-AuraDSP P-070] 当前活动快照频段表的构建采样率（Hz）：
+	 * 立体声路径 = fs（ASRC 工作率），离散 MC 路径 = 设备率。宿主
+	 * apply_comp 在路径率变化时据此强制全量刷新；0 = 尚未提交。 */
+	float compTableFs;
 	/* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（替代原单体内嵌 FFTCompander comp）：
 	 * RT 块首读一次 compActive 即得一致快照（x86-64 对齐指针存/取即原子，
 	 * 数据依赖保证读取顺序）；控制线程在非活动槽 compSlots[] 上全量拷贝 +
@@ -735,7 +755,22 @@ typedef struct dspsys
 	JLimiter limiter;
 	int limiterEnabled; /* [PATCHED-AuraDSP P-012] limiter.enable 总开关（默认 1，关时只做 postGain） */
 	size_t blockSize, blockSizeMax, pw2BlockMemSize;
+	/* [PATCHED-AuraDSP P-060] Capacity of each ASRC work partition
+	 * (tmpBuffer[0..3]); >= blockSizeMax and >= ceil(blockSizeMax*fs/trueFs). */
+	size_t asrcScratchSize;
 	float *tmpBuffer[6];
+	/* [PATCHED-AuraDSP P-071] 立体声 vendor 混响真加宽（ENG-2，2026-11-30
+	 * 用户裁定）：auraFvWidth 保存 freeverb.width 真实值（0.2..2.0；vendor
+	 * np.width 仍饱和 1.0），auraWidthSnap 是与块存储同生命周期同容量
+	 * （asrcScratchSize / blockSizeMax）的进场快照，stage_reverb 用它对
+	 * 混响差值（湿声贡献）的 M/S 侧分量按真实宽度补放大。 */
+	float auraFvWidth;
+	float *auraWidthSnap[2];
+	size_t auraWidthSnapCap;
+	/* [PATCHED-AuraDSP P-065] RT 块在途计数与存储交换门控。控制侧先置
+	 * pending 再排空，RT 先计数再检查 pending，杜绝 tmpBuffer 热替换 UAF。 */
+	volatile long rtBlockInFlight;
+	volatile long rtBlockSwapPending;
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	/* [PATCHED-AuraDSP P-004 / M3.5-c] */
@@ -783,14 +818,14 @@ typedef struct dspsys
 // JamesDSP controller
 extern void JamesDSPGlobalMemoryAllocation();
 extern void JamesDSPGlobalMemoryDeallocation();
-extern void JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t blockSizeMax);
+extern int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t blockSizeMax); /* [PATCHED-AuraDSP P-060] */
 extern void JamesDSP_Load_benchmark(double *_c0, double *_c1);
 extern void JamesDSP_Save_benchmark(double *_c0, double *_c1);
 extern void JamesDSP_Start_benchmark();
 extern void jdsp_lock(JamesDSPLib *jdsp);
 extern void jdsp_unlock(JamesDSPLib *jdsp);
 extern void JamesDSPFree(JamesDSPLib *jdsp);
- extern void JamesDSPInit(JamesDSPLib *jdsp, int blockSizeMax, float sample_rate);
+ extern int JamesDSPInit(JamesDSPLib *jdsp, int blockSizeMax, float sample_rate); /* [PATCHED-AuraDSP P-060] */
  extern void JamesDSPSetPostGain(JamesDSPLib *jdsp, double pGaindB);
  extern void JamesDSPSetPostGainCh(JamesDSPLib *jdsp, int ch, double pGaindB); /* [PATCHED-AuraDSP P-037] */
  /* [PATCHED-AuraDSP P-010] 每效果输出增益门 + 自动补偿（0=tube 1=comp 2=bass 3=eq 4=arbmag） */
@@ -804,6 +839,10 @@ extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthAct
 extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease);
 extern void JLimiterInit(JamesDSPLib *jdsp);
 // Compressor
+/* [PATCHED-AuraDSP P-069] 原生检波初始化和共享阈值/比率增益律。 */
+extern void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit);
+extern float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
+                                     float detectorDb);
 extern void CompressorConstructor(JamesDSPLib *jdsp);
 extern void CompressorDestructor(JamesDSPLib *jdsp);
 extern void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int tfresolution, char forceRefresh);
@@ -818,6 +857,10 @@ extern void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled);
 extern void CompressorProcessBlockStart(JamesDSPLib *jdsp);
 extern void CompressorProcessBlockEnd(JamesDSPLib *jdsp);
 extern void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float *out, size_t n, int enabled);
+/* [PATCHED-AuraDSP P-066] MC 声道对共享检测器与立体声内核。 */
+extern void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
+                                          const float *in0, const float *in1,
+                                          float *out0, float *out1, size_t n, int enabled);
 /* [PATCHED-AuraDSP P-019 B1-d] comp 启动缺额（工作域样本数）。
  *
  * FFTCompander 每 hop(ovpLen) 才产出一块输出，而每次调用至少要写回 n 个
@@ -834,14 +877,17 @@ extern void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in,
  * 否则又是"报得比听得少"。 */
 extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int blockLen);
 /* [PATCHED-AuraDSP P-018 B1-c] 影子构建 + 原子换指针一体化提交（RT 零锁等待）。
- * 参数：新 compander 参数（fgt_facT/granularity/tfresolution，变化或
+ * 参数：tableFs = 频段表构建采样率（[PATCHED-AuraDSP P-070]：立体声传
+ * jdsp->fs，离散 MC 传设备率，见 dynamic.c 的 CompressorCommit 注）；
+ * 新 compander 参数（fgt_facT/granularity/tfresolution，变化或
  * forceRefresh 时触发 FFTCompanderInit 全量重算）；freq/gains/cpy 非空且
  * cpy=1 时复制新增益曲线；applyCurve=1 时重算 pchip/DREmult 曲线。
- * 返回 1=已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内无可用影子槽或
- * 活动快照始终被 RT 占用，旧快照继续生效，不静音不退化）。 */
-extern int CompressorCommit(JamesDSPLib *jdsp, float fgt_facT, int granularity,
-                            int tfresolution, char forceRefresh,
-                            const double *freq, const double *gains,
+ * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
+ * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
+ * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
+extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
+                            int tfresolution, float thresholdDb, float ratio,
+                            char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 // Bass boost
 extern void BassBoostEnable(JamesDSPLib *jdsp);
@@ -890,6 +936,7 @@ extern void DDCConstructor(JamesDSPLib *jdsp);
 extern void DDCDestructor(JamesDSPLib *jdsp);
 extern int DDCEnable(JamesDSPLib *jdsp, char enable);
 extern void DDCDisable(JamesDSPLib *jdsp);
+extern void DDCClear(JamesDSPLib *jdsp);
 extern int DDCStringParser(JamesDSPLib *jdsp, char *newStr);
 extern void DDCProcess(JamesDSPLib *jdsp, size_t n);
 // Crossfeed

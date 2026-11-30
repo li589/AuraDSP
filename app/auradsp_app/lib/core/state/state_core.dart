@@ -64,6 +64,12 @@ extension StateCore on AppModel {
   // ---- 命令下发 ----
 
   void setInt(String id, int v) {
+    // 全面复审 S3（UI-1）：链页 stage 开关经 setInt 开卷积的路径
+    // 同样受文件型拦截（仅开启方向、仅两 id 命中）。
+    if (v != 0 && fileEffectGateBlocks(id, true)) {
+      _notifyUi();
+      return;
+    }
     if (id == 'channels.mode') {
       // X-8：引擎 channels.mode 仅接受 0..1，下发前先 clamp，防非法值下发与淤积
       v = v.clamp(0, 1);
@@ -114,6 +120,22 @@ extension StateCore on AppModel {
 
   /// 当前模式能力（Part I ModeCaps）：功能层只问能力。
   ModeCaps get modeCaps => AudioModes.capsFor(audioMode);
+
+  /// 文件型效果在 APO 模式的拦截守卫（全面复审 S3，UI-1）：
+  /// setParam 的内联拦截只覆盖走 setParam 的入口，卡片开关与链页
+  /// stage 开关直调强类型 setter / setInt 曾全部绕过——sysapo 下
+  /// 点开卷积/DDC 不弹拦截、开关照常亮起、影子引擎照常加载文件，
+  /// 而 APO 实际处理毫无变化（违业主裁定）。汇聚点共用本守卫：
+  /// 仅拦截「开启」方向，关闭恒放行（进 APO 模式的自动关闭走
+  /// setter 关方向，不受影响）。
+  bool fileEffectGateBlocks(String id, bool turningOn) {
+    if (!turningOn) return false;
+    if (modeCaps.fileEffects) return false;
+    if (!kApoFileEffectEnables.contains(id)) return false;
+    postNotice('该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
+        '模式下不可用', level: NoticeLevel.warning);
+    return true;
+  }
 
   /// 强类型通用参数设值
   void setParam<T>(ParamSpec<T> spec, T value, {bool notify = true}) {
@@ -699,7 +721,8 @@ extension StateCore on AppModel {
           fvWidth = v;
           break;
         }
-        // [PATCHED-AuraDSP P-032] bass.mode 的镜像登记（纯 UI 模式状态）。
+        // [PATCHED-AuraDSP P-032] bass.mode 镜像：引擎 hook 会应用模式配方；
+        // 会话/预设回放先发 mode，再发显式谐波值，保存值最终获胜。
         if (id == 'bass.mode') {
           bassMode = v.round();
           break;
@@ -718,6 +741,14 @@ extension StateCore on AppModel {
         }
         if (id == ParamId.compTfresolution) {
           compTfresolution = v.toInt();
+          break;
+        }
+        if (id == ParamId.compThreshold) {
+          compThreshold = v;
+          break;
+        }
+        if (id == ParamId.compRatio) {
+          compRatio = v;
           break;
         }
         if (id.startsWith('comp.freq')) {
@@ -750,8 +781,21 @@ extension StateCore on AppModel {
           arbmagAutoGain = v != 0;
           break;
         }
-        final m = RegExp(r'^liveprog\.param([1-8])$').firstMatch(id);
-        if (m != null) lpParams[int.parse(m.group(1)!) - 1] = v;
+        final m = RegExp(r'^liveprog\.param([1-9]|[1-5][0-9]|6[0-4])$')
+            .firstMatch(id);
+        if (m != null) {
+          final idx = int.parse(m.group(1)!);
+          lpSliderValues[idx] = v;
+          if (idx <= 8) lpParams[idx - 1] = v;
+          break;
+        }
+        final mmc = RegExp(r'^liveprogmc\.param([1-9]|[1-5][0-9]|6[0-4])$')
+            .firstMatch(id);
+        if (mmc != null) {
+          final idx = int.parse(mmc.group(1)!);
+          lpMcSliderValues[idx] = v;
+          if (idx <= 8) lpMcParams[idx - 1] = v;
+        }
     }
   }
 
@@ -759,6 +803,7 @@ extension StateCore on AppModel {
 
   void _spawn() {
     setConn(EngineConn.connecting);
+    isolateSpawnSampleRate = config.sampleRate; // ENG-2：生成率锚点
     _notifyUi();
     final port = ReceivePort();
     _fromIso = port;
@@ -793,9 +838,18 @@ extension StateCore on AppModel {
   }
 
   @visibleForTesting
-  void handleMessageForTesting(dynamic raw) => _onMessage(raw);
+  void handleMessageForTesting(dynamic raw) {
+    // 旧测试夹具在 generation 字段引入前只伪造显示载荷；给缺字段的
+    // fake viz 补当前代际，显式带代际的矩阵用例仍走生产严格过滤。
+    if (raw is Map && raw['evt'] == 'viz' && raw['generation'] == null) {
+      raw = Map<String, dynamic>.from(raw)
+        ..['generation'] = _vizGeneration;
+    }
+    _onMessage(raw);
+  }
 
   void _restartIsolate() {
+    _advanceVizGeneration();
     final token = ++_restartToken;
     unawaited(_restartIsolateAsync(token));
   }
@@ -882,24 +936,135 @@ extension StateCore on AppModel {
   // ---- 测试钩子 / 音源 ----
 
   void setSource(String kind, {String? path}) {
+    // ASIO 链路下测试源一律无效（第四十九轮 S3，user 裁
+    // 定）：输入或输出任一端经 ASIO 时软件注入不被接受
+    // （实测无声且无可视化），源起播在唯一互斥点拦截，
+    // stop 永远放行。谓词以合成链为准（asioInChain，第
+    // 五十轮 S2 订正——旧 audioMode 判定在输入 ASIO 拓
+    // 扑下合成模式仍为 vaio、拦截落空）。
+    if (kind != 'stop' && asioInChain) {
+      postNotice('ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
+          level: NoticeLevel.warning);
+      return;
+    }
+    // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
+    // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
     sourceKind = kind == 'stop' ? '' : kind;
-    sourcePath = (kind == 'file' && path != null) ? path : '';
-    // 文件源记住扩展名（mp3/wav 芯片各自高亮；isolate 侧按扩展名选解码器）。
-    sourceExt = '';
+    // 文件源记住扩展名（isolate 侧按扩展名选解码器）。
+    // 第四十四轮 S4：路径跨源保留——切到波形源/停止不卸载
+    // 已选文件（测试页可切回续播），仅新选文件才替换。
     if (kind == 'file' && path != null) {
+      sourcePath = path;
+      sourceExt = '';
       final dot = path.lastIndexOf('.');
       if (dot >= 0 && dot < path.length - 1) {
         sourceExt = path.substring(dot + 1).toLowerCase();
       }
     }
     playing = kind != 'stop';
+    sourcePaused = false;
+    if (kind != 'file') sourcePosRatio = 0;
     _notifyUi();
-    send({'cmd': 'source', 'kind': kind, 'path': path});
+    _sendVizProducerCommand({
+      'cmd': 'source',
+      'kind': kind,
+      'path': path,
+      if (kind == 'tone') 'wave': waveShape,
+      if (kind == 'tone') 'freq': waveFreq,
+      if (kind == 'tone') 'sweep': waveSweep,
+    }, advance: true);
+  }
+
+  /// 波形源是否在播（波形卡播放/停止键口径）。
+  bool get waveActive => sourceKind == 'tone' || sourceKind == 'pink';
+
+  /// 选波形（第四十四轮 S4）：粉噪与 tone 在 isolate 侧是
+  /// 不同源类型，跨类切换走整源重发；tone 内部换形走
+  /// sourceparam 热改（相位连续）。
+  void setWaveShape(String shape) {
+    final wasPink = sourceKind == 'pink';
+    final isPink = shape == 'pink';
+    waveShape = shape;
+    if (waveActive) {
+      if (wasPink != isPink) {
+        setSource(isPink ? 'pink' : 'tone');
+        return;
+      }
+      if (!isPink) send({'cmd': 'sourceparam', 'wave': shape});
+    }
+    _notifyUi();
+  }
+
+  /// 波形播放/停止。与文件源互斥——setSource 即唯一互斥点，
+  /// 任一源起播都替换当前源（isolate 同刻只有一个 source）。
+  void toggleWave() {
+    if (waveActive) {
+      setSource('stop');
+    } else {
+      setSource(waveShape == 'pink' ? 'pink' : 'tone');
+    }
+  }
+
+  /// 频率热改（20–20000 Hz）：播放中经 sourceparam 下发
+  /// （本地相位连续、桥侧去抖重渲染）；未播只存值。
+  void setWaveFreq(double hz) {
+    waveFreq = hz.clamp(20, 20000).toDouble();
+    if (sourceKind == 'tone') {
+      send({'cmd': 'sourceparam', 'freq': waveFreq});
+    }
+    _notifyUi();
+  }
+
+  /// 扫频开关（20→20k 对数扫、20 秒循环）：开时频率手调停用。
+  void setWaveSweep(bool on) {
+    waveSweep = on;
+    if (sourceKind == 'tone') {
+      send({'cmd': 'sourceparam', 'sweep': on});
+    }
+    _notifyUi();
+  }
+
+  /// 文件源播放/暂停：未装载（切走后）以保留路径重新起播；
+  /// 已装载走 sourcepause（本地游标冻结/桥偏移重注入）。
+  void toggleFilePlay() {
+    if (sourceKind != 'file') {
+      if (sourcePath.isNotEmpty) setSource('file', path: sourcePath);
+      return;
+    }
+    setSourcePaused(!sourcePaused);
+  }
+
+  void setSourcePaused(bool paused) {
+    sourcePaused = paused;
+    send({'cmd': 'sourcepause', 'paused': paused});
+    _notifyUi();
+  }
+
+  /// 文件定位（0..1，比率口径、无时间显示）：拖动结束才发
+  /// （桥侧每次定位都重注入，不逐帧打扰）。
+  void seekSource(double ratio) {
+    sourcePosRatio = ratio.clamp(0.0, 1.0).toDouble();
+    send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
+    _notifyUi();
+  }
+
+  /// 调试模式开关（第四十四轮 S4）：落盘 + 运行时启停结构化
+  /// 调试流（DebugTrace）。仅接既有设施，不动 isolate 侧
+  /// dbgLog 取证文件。
+  void setDebugMode(bool on) {
+    if (config.debugMode == on) return;
+    config.debugMode = on;
+    if (!_testing) {
+      ConfigManager.save(config);
+      DebugTrace.instance.setEnabledRuntime(on);
+    }
+    _notifyUi();
   }
 
   /// 设置工作声道模式（0=自动, 1=手动）
   void setChannelsCountMode(int mode) {
     final m = mode.clamp(0, 1);
+    _displayGen++; // S3：显示合成代际（refresh 覆盖门据此放行）
     channelsCountMode = m;
     config.channelsCountMode = m;
     ConfigManager.save(config);
@@ -909,10 +1074,40 @@ extension StateCore on AppModel {
   /// 设置手动工作声道数（2, 4, 6, 8）
   void setChannelsCount(int count) {
     if (count == 2 || count == 4 || count == 6 || count == 8) {
-      channelsCount = count;
-      config.channelsCount = count;
-      ConfigManager.save(config);
-      setInt('channels.count', count);
+      _applyChannelsCount(count, syncAsioRegistry: true);
     }
+  }
+
+  /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套
+  /// config/UI/typed channels.count/能力发布路径，且不递归调用 setter。
+  void _applyChannelsCount(int count, {required bool syncAsioRegistry}) {
+    if (count != 2 && count != 4 && count != 6 && count != 8) return;
+    final virtualAsio =
+        audioMode == 'asio' && config.asioFlavor == AudioModes.asioVirtual;
+    if (syncAsioRegistry && virtualAsio) {
+      // 注册表是虚拟驱动档位真源；失败时保持 config/UI/param 不变。
+      if (!_writeAsioDriverChannels(count)) return;
+      asioDriverChannels = count;
+    }
+    if (!syncAsioRegistry && !virtualAsio) {
+      // 驱动档位 setter 的 Client/非 ASIO 调用只更新驱动镜像与显示，
+      // 不得顺带改写工作宽度或派发 channels.count（保留既有行为）。
+      _displayGen++;
+      _sendChCap();
+      refreshDisplayChannelCount();
+      _notifyUi();
+      return;
+    }
+    if (virtualAsio) {
+      asioDriverChannels = count;
+      _requestAsioVirtualChannels(count);
+    }
+    _displayGen++;
+    channelsCount = count;
+    config.channelsCount = count;
+    ConfigManager.save(config);
+    _sendChCap();
+    // setInt 负责 typed 派发、乐观镜像与 UI/display 刷新。
+    setInt('channels.count', count);
   }
 }

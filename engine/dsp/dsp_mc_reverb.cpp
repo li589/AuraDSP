@@ -105,6 +105,7 @@ void mc_clear_state(McReverbState& s) {
     s.sm_init = false;
     s.fade = 1.0f;
     s.fading_out = false;
+    s.clear_pending = false;
 }
 
 }  // namespace
@@ -126,17 +127,23 @@ void mc_reverb_reset(auradsp_handle h) {
 void mc_reverb_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || !io || frames <= 0 || ch <= 0) return;
     const int32_t preset = h->p.reverb_preset.load(std::memory_order_relaxed);
-    if (preset == -1 || preset < -2) return; /* -1 关；越界不应到达 */
+    if (preset == -1 || preset < -2 || preset > 18) return; /* -1 关；越界不应到达 */
 
     McReverbState& s = h->mc_rev;
     const float fs = (h->sample_rate > 8000.0f) ? h->sample_rate : 48000.0f;
+    if (s.clear_pending) {
+        mc_clear_state(s);
+        h->rev_ag_in = h->rev_ag_out = 0.0;
+        h->rev_ag_comp = 1.0;
+        h->rev_g_sm = 1.0f;
+    }
 
     /* ---- 参数解析：预设表 / 自定义映射（§3.3 / §3.5） ---- */
     float rt60, room, damp_hz, wet, dry, width, pre_ms;
     if (preset == -2) {
         const float decay = mc_clampf(h->p.fv_decay.load(std::memory_order_relaxed), 0.0f, 1.0f);
         rt60 = 0.5f + 5.5f * decay;
-        room = mc_clampf(h->p.fv_roomsize.load(std::memory_order_relaxed), 0.5f, 2.0f);
+        room = mc_clampf(h->p.fv_roomsize.load(std::memory_order_relaxed), 0.5f, 2.5f);
         damp_hz = 18000.0f * powf(1.0f / 18.0f,
                                    mc_clampf(h->p.fv_damp.load(std::memory_order_relaxed), 0.0f, 1.0f));
         wet = mc_clampf(h->p.fv_wet.load(std::memory_order_relaxed), 0.0f, 1.0f);
@@ -332,14 +339,13 @@ void mc_reverb_process_mc(auradsp_handle h, float* io, int frames, int ch) {
             }
         }
 
-        /* 淡出推进：到 0 后清状态，湿声从新尾音重新开始（此刻新尾≈0） */
+        /* 淡出推进：归零后只标记，当前块继续使用旧延迟线，下一块入口再清。 */
         if (s.fading_out) {
             s.fade -= fade_step;
             if (s.fade <= 0.0f) {
-                mc_clear_state(s);
-                h->rev_ag_in = h->rev_ag_out = 0.0;
-                h->rev_ag_comp = 1.0;
-                h->rev_g_sm = 1.0f;
+                s.fade = 0.0f;
+                s.fading_out = false;
+                s.clear_pending = true;
             }
         }
     }
@@ -362,9 +368,10 @@ void mc_reverb_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (g_target != 1.0f || fabsf(g_sm - 1.0f) >= 1e-6f) {
         const float alpha = (float)exp(-1.0 / (0.002 * (double)fs));
         const float beta = 1.0f - alpha;
-        for (int i = 0; i < total; ++i) {
+        for (int n = 0; n < frames; ++n) {
             g_sm = alpha * g_sm + beta * g_target;
-            io[i] *= g_sm;
+            for (int c = 0; c < ch; ++c)
+                io[n * ch + c] *= g_sm;
         }
         h->rev_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
     } else {

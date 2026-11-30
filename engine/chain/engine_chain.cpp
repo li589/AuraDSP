@@ -20,6 +20,9 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     const double sr = (double)h->sample_rate;          /* 设备/流采样率 */
     const double wsr = (double)h->jdsp.fs;             /* 工作采样率（=sr 除非 ASRC） */
     const double lat_sr = (wsr > 0.0) ? wsr : sr;      /* 结构性帧数的换算基准 */
+    const bool mcIndependent = h->pending_mode.load(std::memory_order_relaxed) == 1;
+    const double compLatSr = mcIndependent ? sr : lat_sr;
+    const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
     /* 心理声学低音：vendor basspsycho 使用 192 帧（48k 下 4ms）线性相位
      * FIR，实测 onset 在 44.1/48/96/192k 均为 4.0ms（帧数随工作采样率缩放）。
      * 该模块此前从未计入总延迟，导致开着低音增强时上报值偏小 4ms。 */
@@ -73,11 +76,10 @@ void compute_latency(auradsp_handle h, double* out_ms) {
              * 快照，避免直接读 vendor 结构里的非原子字段。 */
             size_t devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
             if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
-            const double ratio = (sr > 0.0) ? (lat_sr / sr) : 1.0;
-            const size_t workBlk = (size_t)((double)devBlk * ratio + 0.5);
+            const size_t workBlk = (size_t)((double)devBlk * compBlockRatio + 0.5);
             const unsigned int deficit = CompressorStartupDeficit(
                 (unsigned int)cp.ovpLen, (unsigned int)workBlk);
-            ms += FramesToMs((double)(cp.frames + (int)deficit), lat_sr);
+            ms += FramesToMs((double)(cp.frames + (int)deficit), compLatSr);
         }
     }
     if (h->p.arbmag_enable.load(std::memory_order_relaxed) &&
@@ -88,9 +90,8 @@ void compute_latency(auradsp_handle h, double* out_ms) {
          * 块）时回落引擎创建时给的 max_block，它正是一块的上界。 */
         size_t devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
         if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
-        const double ratio = (sr > 0.0) ? (lat_sr / sr) : 1.0;
-        const size_t workBlk = (size_t)((double)devBlk * ratio + 0.5);
-        ms += FramesToMs((double)workBlk, lat_sr);
+        const size_t workBlk = (size_t)((double)devBlk * compBlockRatio + 0.5);
+        ms += FramesToMs((double)workBlk, compLatSr);
     }
     /* Haas = 纯延迟线，按当前设定值动态上报（0..25ms，Viper 差分环绕同量级）。
      * 这是**用户设的毫秒值**（延迟线内部按 ms*sr 折算样本），不做采样率换算。 */
@@ -143,6 +144,7 @@ void apply_reverb(auradsp_handle h) {
     if (reverb_path_kind(h) == 0 && rv != -1) {
         if (rv >= 0) {
             Reverb_SetParam(j, rv);   /* 重建混响（仅预设真正变化时调用） */
+            j->auraFvWidth = 1.0f;    /* P-071：预设路径无 width 语义，关真加宽 */
         } else if (rv == -2) {
             /* [PATCHED-AuraDSP P-033] 立体声自定义混响：将 freeverb.* 与 reverb.predelay
              * 映射为 vendor Progenitor2 原生参数（文档 §3.4）。 */
@@ -159,6 +161,9 @@ void apply_reverb(auradsp_handle h) {
             // 下限对齐 0.2（旧实现 0..1 会把 0.2 以下也放行，且 >1 静默饱和）。
             const float width = clamp_f(h->p.fv_width.load(std::memory_order_relaxed), 0.2f, 2.0f);
             const float predelay = clamp_f(h->p.reverb_predelay.load(std::memory_order_relaxed), 0.0f, 100.0f);
+            /* P-071（ENG-2）：真实宽度交给 stage_reverb 的差值加宽（vendor
+             * np.width 仍饱和 1.0 渲染，>1 部分由侧分量补放大兑现）。 */
+            j->auraFvWidth = width;
 
             np.oversamplefactor = 1;
             np.ertolate = (wet < 0.001f) ? 0.0f : 0.3f;
@@ -166,7 +171,7 @@ void apply_reverb(auradsp_handle h) {
             np.wet_db = (wet < 0.001f) ? -100.0f : clamp_f(20.0f * log10f(wet), -100.0f, 0.0f);
             np.erefwet_db = (wet < 0.001f) ? -100.0f : clamp_f(np.wet_db - 9.0f, -100.0f, 0.0f);
             np.ereffactor = room;
-            np.erefwidth = 0.7f;
+            np.erefwidth = width > 1.0f ? 0.7f + 0.3f * (width - 1.0f) : 0.7f;
             // vendor width 域是 0..1：>1 的加宽在 Progenitor2 上饱和为 1.0
             np.width = width > 1.0f ? 1.0f : width;
             np.wander = 0.2f;
@@ -195,11 +200,11 @@ void apply_reverb(auradsp_handle h) {
  * reverb.engine 只读参数与 WP1 的 apply_reverb 必须共用本判定。 */
 int reverb_path_kind(auradsp_handle h) {
     if (!h) return 1;
-    if (h->p.channels_mode.load(std::memory_order_relaxed) == 0) return 0;
+    if (h->pending_mode.load(std::memory_order_relaxed) == 0) return 0;
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
-        h->channel_count.load(std::memory_order_relaxed) >= 4;
+        h->pending_channels.load(std::memory_order_relaxed) >= 4;
     return binaural ? 0 : 1;
 }
 
@@ -208,7 +213,7 @@ int reverb_path_kind(auradsp_handle h) {
  *
  * [PATCHED-AuraDSP P-047] 拆成「控制侧」+「RT 侧」两段（L-02）：
  *   - 控制侧（reset_channel_state，控制线程）：只做控制线程自己的事
- *     （池重载、vendor 段重建、liveprog 声道数）+ 置位 reset_req 标志；
+ *     （池重载、vendor 段重建、liveprog 声道数）+ 写入目标代 reset_req；
  *   - RT 侧（reset_channel_state_rt，音频线程）：真正清理 RT 独占状态。
  * 原实现在控制线程直清 gate / filter / dyneq / tube / limiter / haas /
  * spatial 等 RT 正在使用的非原子状态 ⇒ 数据竞争（切通道数或空间开关时可能
@@ -233,7 +238,7 @@ int reverb_path_kind(auradsp_handle h) {
  * 调用点：set_channels_mode/count、hook_spatial_binaural、
  * hook_spatial_enable；set_reverb_preset 只重置混响状态，不全量 reset。
  * 控制线程调用；不得在音频线程执行。 */
-void reset_channel_state(auradsp_handle h) {
+void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
     if (!h) return;
 
     /* 1. 池重载（控制线程；P-047 双槽化后与 RT 零交集） */
@@ -253,12 +258,18 @@ void reset_channel_state(auradsp_handle h) {
     }
 
     /* 4. liveprog 环境感知 [PATCHED-AuraDSP P-038] */
-    const int cur_ch = h->channel_count.load(std::memory_order_relaxed);
+    const int cur_ch = h->pending_channels.load(std::memory_order_relaxed);
     LiveProgSetChannels(&h->jdsp, cur_ch > 0 ? cur_ch : 2);
     if (h->mc_lp) mc_liveprog_set_channels(h->mc_lp, cur_ch > 0 ? cur_ch : 2);
 
-    /* 5. 请求 RT 侧清理独占状态（RT 在 auradsp_process 入口消费） */
-    h->reset_req.store(1, std::memory_order_release);
+    /* 5. 请求 RT 侧清理独占状态。几何请求显式携带下一代；非几何重置
+     * 绑定当前 pending（准备期间则绑定仍在本 RT 生效的 active）。 */
+    if (target_generation == 0) {
+        target_generation = h->pending_generation.load(std::memory_order_seq_cst);
+        if (target_generation == 0)
+            target_generation = h->active_generation.load(std::memory_order_seq_cst);
+    }
+    h->reset_req.store(target_generation, std::memory_order_release);
 }
 
 /* RT 侧：清理全部 RT 独占的逐声道 / 逐块状态。
@@ -296,6 +307,8 @@ void reset_channel_state_rt(auradsp_handle h) {
             h->dyneq_b[b].env[c] = 0.0;
             h->dyneq_b[b].z1[c] = 0.0;
             h->dyneq_b[b].z2[c] = 0.0;
+            h->dyneq_b[b].dyn_z1[c] = 0.0;
+            h->dyneq_b[b].dyn_z2[c] = 0.0;
         }
     }
 
@@ -310,9 +323,12 @@ void reset_channel_state_rt(auradsp_handle h) {
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->exc_lp[c] = 0.0f;
         h->exc_os[c].reset();
+        for (int i = 0; i < 32; ++i) h->exc_dry[c][i] = 0.0f;
+        h->exc_dry_pos[c] = 0;
         h->loud_lp[c] = 0.0f;
         h->loud_hp[c] = 0.0f;
     }
+    h->exc_zero_active = false;
     h->loud_level = 0.0;
 
     /* 6. limiter */
@@ -329,7 +345,8 @@ void reset_channel_state_rt(auradsp_handle h) {
             h->mc_limiter_gain_buf[c][k] = 1.0f;
         }
     }
-    h->mc_limiter_dq_len = 0;
+    for (int c = 0; c < kMxMaxChannels; ++c)
+        h->mc_limiter_dq_len[c] = 0;
 
     /* 7. bassmono / basspsycho */
     for (int c = 0; c < 8; ++c) {
@@ -342,11 +359,18 @@ void reset_channel_state_rt(auradsp_handle h) {
     h->psy_sub_r = 0.0f;
     h->psycho_os[0].reset();
     h->psycho_os[1].reset();
+    for (int c = 0; c < 2; ++c) {
+        for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
+        h->psycho_dry_pos[c] = 0;
+    }
+    h->psycho_zero_active = false;
 
     /* 8. haas */
     if (h->haas_ring && h->haas_ring_len > 0) {
-        memset(h->haas_ring, 0, sizeof(float) * h->haas_ring_len);
+        memset(h->haas_ring, 0, sizeof(float) * (size_t)h->haas_ring_len * 2);
         h->haas_pos = 0;
+        h->haas_delay_sm = 0.0f;
+        h->haas_delay_init = false;
     }
 
     /* 9. spatial（RT 独占状态：环形缓冲 / 历史 / one-pole） */
@@ -503,22 +527,25 @@ void apply_liveprogmc(auradsp_handle h) {
     if (!h->mc_lp) return;
     mc_liveprog_set_sample_rate(h->mc_lp,
         (h->jdsp.trueSampleRate > 0.0f) ? h->jdsp.trueSampleRate : h->jdsp.fs);
-    const int cur_ch = h->channel_count.load(std::memory_order_relaxed);
+    const int cur_ch = h->pending_channels.load(std::memory_order_relaxed);
     mc_liveprog_set_channels(h->mc_lp, cur_ch > 0 ? cur_ch : 2);
     mc_liveprog_set_enabled(h->mc_lp,
         h->p.lp_mc_enable.load(std::memory_order_relaxed) ? 1 : 0);
 }
 
 
-/* MC 代码加载成功后刷新滑块指针并写回宿主存储值（平移 lp_refresh_sliders）。 */
+/* MC 代码加载成功后把宿主显式设置过的滑块发布到 LiveProg 影子槽。 */
 void mc_lp_refresh_sliders(auradsp_handle h) {
     if (!h->mc_lp) return;
     for (int i = 0; i < 64; ++i) {
-        h->lp_mc_slider_ptr[i] = mc_liveprog_slider_var(h->mc_lp, i + 1);
-        if (h->lp_mc_slider_ptr[i])
-            *h->lp_mc_slider_ptr[i] = h->p.lp_mc_param[i].load(std::memory_order_relaxed);
+        if (h->lp_mc_param_set[i]) {
+            mc_liveprog_set_slider(h->mc_lp, i + 1,
+                h->p.lp_mc_param[i].load(std::memory_order_relaxed));
+        }
     }
-    mc_liveprog_exec_slider_section(h->mc_lp);
+    /* [审查 M11 2026-11-24] 同 lp_refresh_sliders：不在控制线程对
+     * 活动槽 execute @slider；MC 处理路径每块开头在 RT 线程执行
+     * slider 段，新值下一块生效。 */
 }
 
 
@@ -604,23 +631,11 @@ void apply_convolver(auradsp_handle h) {
 }
 
 
-/* E-01：7 个频带按频率成对排序并强制严格递增（最小间隔 1Hz）。
- * 参数表对 comp.freqN 各自只做 [20,20000] 钳制，用户把相邻滑块拖交叉后
- * 传给 pchip 的横坐标不再单调：interpolation.c 逐点 printf 刷日志（控制
- * 线程同步 IO，实测一次拖动 5008 行/389KB），upper_bound 在无序数组上
- * 还会取错分段导致增益曲线失真。排序不改变「频率→增益」语义，只恢复
- * 横坐标单调；等值频点按最小间隔拉开，避免插值分母为 0。 */
-static void sort_comp_bands(double* freqs, double* gains) {
-    for (int i = 1; i < 7; ++i) {
-        for (int j = i; j > 0 && freqs[j] < freqs[j - 1]; --j) {
-            const double tf = freqs[j];
-            freqs[j] = freqs[j - 1];
-            freqs[j - 1] = tf;
-            const double tg = gains[j];
-            gains[j] = gains[j - 1];
-            gains[j - 1] = tg;
-        }
-    }
+/* E-01：7 个频带按索引保持并强制严格递增（最小间隔 1Hz）。
+ * 参数表对 comp.freqN 各自只做 [20,20000] 钳制；外部预设/会话可能给出
+ * 非单调频点。这里只调整频率，不交换 gainN，确保 UI、预设与引擎的
+ * band 索引身份一致；等值频点按最小间隔拉开，避免插值分母为 0。 */
+static void clamp_comp_bands(double* freqs) {
     const double kMinGap = 1.0;
     for (int i = 1; i < 7; ++i) {
         if (freqs[i] < freqs[i - 1] + kMinGap) freqs[i] = freqs[i - 1] + kMinGap;
@@ -643,29 +658,56 @@ void apply_comp(auradsp_handle h) {
          * Z13 用互斥关闭了竞争，但持锁时长即重建时长——参数频调时 RT
          * 反复卡死。影子方案下 RT 块首只读一次 compActive 快照，控制
          * 线程在非活动槽重建后原子换指针，两侧零交集。
-         * -4（引擎忙：RT 卡在 comp 内 >500ms 的极端场景）时旧快照继续
-         * 生效，p-struct 已存新值，下一次任意 comp.* 变更会补上——
-         * 不静音、不退化到活动槽原地重建（UAF）。 */
+         * -4（引擎忙：RT 卡在 comp 内 >500ms 的极端场景）时提交可能已
+         * 逐声道发布部分新快照；p-struct 已存新值，compForceRefresh 保持 1，
+         * 下一次任意 comp.* 变更会重试收敛——不静音、不退化到活动槽原地
+         * 重建（UAF），失败时也不新启用压限器。 */
         double freqs[7];
         double gains[7];
         for (int i = 0; i < 7; ++i) {
             freqs[i] = (double)h->p.comp_freq[i].load(std::memory_order_relaxed);
             gains[i] = (double)h->p.comp_gain[i].load(std::memory_order_relaxed);
         }
-        sort_comp_bands(freqs, gains);
+        clamp_comp_bands(freqs);
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；
          * 正常调参（阈值/增益/频率变动）走影子更新增益曲线，不触发 FFTCompanderInit
          * 重置环形缓冲区，杜绝拖动滑块时音频断续。
          * 若 granularity/tfresolution/timeconstant 变更，CompressorCommit 内部
          * initWillRun 仍会自动识别并安全重建。 */
-        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled;
-        CompressorCommit(&h->jdsp,
+        /* ENG-1（P-070）：频段表必须按消费路径的采样率构建——离散 MC 在
+         * 设备率上直跑 compander（comp_process_mc），立体声经 ASRC 跑在
+         * jdsp.fs 工作率。路径率与已提交表率（jdsp.compTableFs）不一致
+         * 时同样强制全量刷新，使模式/设备率切换后表自动收敛到当前路径
+         * （与 eq/arbmag 在 a879ed8c 的设备率口径对齐）。
+         * 路径判读用 pending 拓扑而非 active（p.channels_mode）：提交
+         * 发生在控制线程，而 active 模式要等 RT 在下一块消费 pending
+         * 几何后才更新——按 active 判读则「先设几何、再设 comp 参数」
+         * 的宿主序列永远在旧模式下建表，且此后无任何重提交触发点。
+         * pending 是宿主已提交的拓扑意图，RT 首块即收敛到它；过渡的
+         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。 */
+        const bool discrete_mc =
+            h->pending_mode.load(std::memory_order_relaxed) != 0;
+        const float table_fs = discrete_mc
+            ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
+            : (float)h->jdsp.fs;
+        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
+                            h->jdsp.compTableFs != table_fs;
+        const int commitResult = CompressorCommit(&h->jdsp, table_fs,
                          h->p.comp_timeconstant.load(std::memory_order_relaxed),
                          h->p.comp_granularity.load(std::memory_order_relaxed),
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
+                         h->p.comp_threshold.load(std::memory_order_relaxed),
+                         h->p.comp_ratio.load(std::memory_order_relaxed),
                          forceRefresh, freqs, gains, 1, 1);
-        h->jdsp.compForceRefresh = 0;
-        h->jdsp.compEnabled = 1;
+        if (commitResult == 1) {
+            h->jdsp.compForceRefresh = 0;
+            h->jdsp.compEnabled = 1;
+            h->jdsp.compTableFs = table_fs;
+        } else {
+            /* P-069：提交逐声道立即发布，失败时先前声道可能已换入新快照，
+             * 后续声道仍为旧快照；保留刷新请求，绝不在失败时新启用压限器。 */
+            h->jdsp.compForceRefresh = 1;
+        }
     } else {
         /* 关闭只写 enabled 标志（x86 对齐 int 原子；RT 最多少停用一块），
          * 无结构变更，无需任何互斥。 */
@@ -795,12 +837,17 @@ void arbmag_pool_free(auradsp_handle h) {
  * [PATCHED-AuraDSP P-047] 改为「影子 bank 重建 + 原子发布」：原实现直接在
  * 活动卷积器上 LoadImpulseResponse（内部 free + 重分配），与 RT 的 Process
  * 竞争 ⇒ 释放后使用（UAF）。 */
+static unsigned mc_pool_block_frames(auradsp_handle h) {
+    const int frames = h->lat_block_frames.load(std::memory_order_relaxed);
+    return (unsigned)(frames > 0 ? frames : (h->max_block > 0 ? h->max_block : 0));
+}
+
 void arbmag_pool_reload(auradsp_handle h) {
     if (!h) return;
     /* 曲线已清空（ready=0）时不重建：此时 coeffGen 的节点已被 EqNodesFree
      * 释放，重建只会得到一条平坦 IR，与「曲线已清空 ⇒ 直通」的语义不符。 */
     if (!h->p.arbmag_ready.load(std::memory_order_relaxed)) return;
-    const unsigned block = (unsigned)h->jdsp.blockSize;
+    const unsigned block = mc_pool_block_frames(h);
     const unsigned irLen = h->jdsp.arbMag.instance.filterLen;
     float* eqFil = nullptr;
     if (block != 0 && irLen != 0) {
@@ -897,6 +944,7 @@ void arbmag_pool_process_strided(auradsp_handle h, float* io, int frames,
  * 定义置于 MC 链之前：调用点在定义前，static inline 亦须先声明后使用。 */
 static inline void sample_stage_peak_mc(auradsp_handle h, int stage_idx,
                                         const float* interleaved, int frames, int ch) {
+    if (ch > AURADSP_CH_MAX) ch = AURADSP_CH_MAX;
     float pk[AURADSP_CH_MAX] = {};
     for (int i = 0; i < frames; ++i) {
         const float* row = interleaved + (size_t)i * ch;
@@ -909,6 +957,21 @@ static inline void sample_stage_peak_mc(auradsp_handle h, int stage_idx,
     for (int c = ch; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[stage_idx][c] = 0.0f;
     h->stage_peak_l[stage_idx] = pk[0];
     h->stage_peak_r[stage_idx] = ch > 1 ? pk[1] : pk[0];
+}
+
+
+/* [第四十九轮 S1] MC 链 vendor 索引级（0..11）采样：emit_viz 对
+ * i<12 的 L/R 只读 jdsp.stagePeakL/R（vendor 内部采样口），而 MC
+ * 模式下 tube/comp/eq/arbmag/reverb/output 走自研 *_process_mc、
+ * 不过 vendor，其 jdsp 峰值槽永不更新（陈旧/恒零——D1 离散下这
+ * 些效果器「无显示/只显假立体声」的根因）。本 helper 在自研处理
+ * 后采样并把 L/R 镜像进 jdsp 槽，与 stage_peak_ch 网格同源同值；
+ * 立体声链不走此口（vendor 自采样，逐位不变）。 */
+static inline void sample_stage_mc_vendor(auradsp_handle h, int sidx,
+                                          const float* interleaved, int frames, int ch) {
+    sample_stage_peak_mc(h, sidx, interleaved, frames, ch);
+    h->jdsp.stagePeakL[sidx] = h->stage_peak_l[sidx];
+    h->jdsp.stagePeakR[sidx] = h->stage_peak_r[sidx];
 }
 
 
@@ -950,7 +1013,7 @@ void eq_pool_free(auradsp_handle h) {
 
 void eq_pool_reload(auradsp_handle h) {
     if (!h) return;
-    const unsigned block = (unsigned)h->jdsp.blockSize;
+    const unsigned block = mc_pool_block_frames(h);
     const float dev_sr = (h->sample_rate > 0.0) ? (float)h->sample_rate : 48000.0f;
     const unsigned irLen = h->jdsp.mEQ.instance.filterLen ? h->jdsp.mEQ.instance.filterLen : 8192;
 
@@ -1043,7 +1106,6 @@ void eq_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
             eq_pool_process_strided(h, dst, frames, ch, c);
         }
     }
-    sample_stage_peak_mc(h, 3, dst, frames, ch);
 }
 
 /* [PATCHED-AuraDSP P-034] 动态范围压缩器离散多声道处理（支持 8 声道独立与成对模式） */
@@ -1068,26 +1130,46 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
                 }
             }
         } else {
+            auto processMono = [&](int c) {
+                for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
+                CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
+                if (g != 1.0f) {
+                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
+                } else {
+                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
+                }
+            };
             for (int p = 0; p < 4; ++p) {
                 const int p0 = kChPairFirst[p];
-                if (p0 + 1 >= ch) break;
-                const uint32_t bits = kChMaskPair[p];
-                if ((mask & bits) == bits) {
-                    for (int c = p0; c <= p0 + 1; ++c) {
-                        for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
-                        CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
-                        if (g != 1.0f) {
-                            for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
-                        } else {
-                            for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
-                        }
+                if (p0 >= ch) break;
+                const uint32_t bit0 = 1u << p0;
+                const uint32_t bit1 = (p0 + 1 < ch) ? (1u << (p0 + 1)) : 0u;
+                const bool first = (mask & bit0) != 0;
+                const bool second = bit1 && (mask & bit1) != 0;
+                if (first && second) {
+                    float* right = scratch + frames;
+                    for (int i = 0; i < frames; ++i) {
+                        scratch[i] = dst[i * ch + p0];
+                        right[i] = dst[i * ch + p0 + 1];
                     }
+                    CompressorProcessChannelPair(&h->jdsp, p0, p0 + 1,
+                                                 scratch, right, scratch, right,
+                                                 (size_t)frames, 1);
+                    for (int i = 0; i < frames; ++i) {
+                        dst[i * ch + p0] = scratch[i] * g;
+                        dst[i * ch + p0 + 1] = right[i] * g;
+                    }
+                } else if (first) {
+                    processMono(p0);
+                } else if (second) {
+                    processMono(p0 + 1);
                 }
             }
         }
     }
     CompressorProcessBlockEnd(&h->jdsp);
-    sample_stage_peak_mc(h, 1, dst, frames, ch);
+    h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
+                     std::memory_order_relaxed);
 }
 
 
@@ -1123,8 +1205,11 @@ void lp_refresh_sliders(auradsp_handle h) {
         if (h->lp_slider_ptr[i])
             *h->lp_slider_ptr[i] = h->p.lp_param[i].load(std::memory_order_relaxed);
     }
-    if (eel->codehandleSlider)
-        NSEEL_code_execute(eel->codehandleSlider);
+    /* [审查 M11 2026-11-24] 此处不再由控制线程直接 execute @slider：
+     * 换槽后活动 VM 可能正被 RT 块使用，并发执行同一 VM 会撕裂
+     * @slider 结果。滑块值已写回寄存器，立体声处理路径每块开头在
+     * RT 线程执行 slider 段（liveprogWrapper 块首），新值下一块即
+     * 生效；加载期影子槽上的一次执行在编译路径内已完成。 */
 }
 
 
@@ -1143,6 +1228,15 @@ void lp_refresh_sliders(auradsp_handle h) {
 
 /* 各声道的标准 -3dB 下混/上混系数 (1 / sqrt(2) ≈ 0.70710678) */
 constexpr float kMxSqrtHalf = 0.70710678f;
+
+/* [channels.upmix_fill] 源活动门控的活动阈值（约 -80 dBFS）。严格判零
+ * 会被 int16 链路的量化抖动击穿：Windows 混音器向 int16 端点（如 VAIO
+ * 渲染端点）输出时带 ±1~2 LSB 的 dither（≈3~6e-5），「无声」声道不再
+ * 是严格 0、被误判为有源，门控随之退化成无条件铺满（2026-11-16
+ * 第三十九轮定罪；APO/VB 为 float 链路、静音严格为 0，故不受影响）。
+ * 1e-4 高于 int16 抖动上限、远低于任何可闻信号；阈值只决定回填开/关，
+ * 不影响声道本音的下混折入。 */
+constexpr float kMxActivityEps = 1.0e-4f;
 
 
 /* M→2 下混 + 旁路声道留存。返回 false 表示 scratch 不可用（应直通）。
@@ -1198,10 +1292,12 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
     const SpeakerLayout ly = layout_for(ch);
 
     /* [channels.upmix_fill] 0 = 源活动门控：只有「对应下混输入声道本块
-     * 非严格零」（或仍在 ~250ms 保持窗内）才回填；无源声道写 0，避免把
-     * 立体声源铺成 C/SL/SR/BL/BR 幻象环绕。1 = 历史行为（无条件铺满）。
-     * 判零沿用仓库严格 0 语义（极弱信号也算有声）；LFE 直通、FL/FR 恒写。
-     * 只访问 RT 独占的 h->upmix_hold，无锁无分配。 */
+     * 活动量越过 kMxActivityEps」（或仍在 ~250ms 保持窗内）才回填；无源
+     * 声道写 0，避免把立体声源铺成 C/SL/SR/BL/BR 幻象环绕。1 = 历史行为
+     * （无条件铺满）。活动判定不用严格 0：int16 链路的量化抖动会让无声
+     * 道恒带 ±1~2 LSB 噪声、严格判零等于恒有源（见 kMxActivityEps 注释，
+     * 第三十九轮定罪）。LFE 直通、FL/FR 恒写。只访问 RT 独占的
+     * h->upmix_hold，无锁无分配。 */
     const bool gated =
         h->p.upmix_fill.load(std::memory_order_relaxed) == 0 && ch > 2;
     bool fill[kMxMaxChannels] = {};
@@ -1212,7 +1308,7 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         for (int i = 0; i < frames; ++i) {
             const float* sp = keep + (size_t)i * ch;
             for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
-                if (sp[c] != 0.0f) active |= (1u << c);
+                if (fabsf(sp[c]) > kMxActivityEps) active |= (1u << c);
             }
         }
         for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
@@ -1402,18 +1498,19 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
                 float delayed_s = h->mc_limiter_la_buf[c][read_pos];
 
                 if (!in_mask) {
-                    current_gain = 1.0f;
-                    final_s = delayed_s;
+                    h->mc_limiter_la_pos[c] = read_pos;
+                    io[i * ch + c] = delayed_s;
+                    continue;
                 } else {
                     const int dqCap = (int)auradsp_handle_s::kLimLookaheadMax;
                     int* dq = h->mc_limiter_dq[c];
                     int& dq_head = h->mc_limiter_dq_head[c];
                     int& dq_count = h->mc_limiter_dq_count[c];
                     const float* gb = h->mc_limiter_gain_buf[c];
-                    if (h->mc_limiter_dq_len != la_len) {
+                    if (h->mc_limiter_dq_len[c] != la_len) {
                         dq_head = 0;
                         dq_count = 0;
-                        h->mc_limiter_dq_len = la_len;
+                        h->mc_limiter_dq_len[c] = la_len;
                     } else if (dq_count > 0 && dq[dq_head] == pos) {
                         dq_head = (dq_head + 1 >= dqCap) ? 0 : dq_head + 1;
                         --dq_count;
@@ -1496,6 +1593,61 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
 
 
 
+/* [审查 M1 2026-11-24] 链尾样本安全卫士：NaN/Inf 归零、±10 钳位。
+ * 两条链共用；每链在 Stage 4 插件链前后各调一次，Stage 4 之后那道
+ * 保证卫士是链上最后一个写者。 */
+static inline void final_sample_guard(float* dst, int total_samples) {
+    for (int i = 0; i < total_samples; ++i) {
+        float s = dst[i];
+        if (std::isnan(s) || std::isinf(s)) {
+            dst[i] = 0.0f;
+        } else if (s > 10.0f) {
+            dst[i] = 10.0f;
+        } else if (s < -10.0f) {
+            dst[i] = -10.0f;
+        }
+    }
+}
+
+
+/* 离散 MC 里所有只作用于前置 FL/FR 对的 vendor 级，合成一次调用。
+ *
+ * [B2-R1] 旧实现分成两段：bass 在 EQ 前一次、尾链在 EQ 后一次，各走一次
+ * `JamesDSPProcessMultiplexedStageSet` → 高采样率下 FL/FR 每块过两趟 ASRC
+ * （64 抽头 FIR，半长 32 工作样本 ≈ 0.67ms/次），比 C/LFE/SL/SR 多约 1.3ms，
+ * 且第二次转换的滤波历史里混着 bass 之前的样本（块率污染）。
+ * 现在合成一次转换：bass 随尾链落到 EQ/arbmag 之后（与立体声的低音顺序
+ * 不再一致——这是本轮明确接受的取舍，换取声道间不再错拍）。
+ * 增删任一级都要同步 kMcVendorTailStages 与 kMcVendorTailIds。 */
+static constexpr int kMcVendorTailStages[] = {2, 6, 7, 9, 10, 11};
+static constexpr const char* kMcVendorTailIds =
+    "bass,convolver,ddc,liveprog,crossfeed,stereo";
+
+static bool mc_vendor_flfr_active(auradsp_handle h) {
+    return h->jdsp.bassBoostEnabled || h->jdsp.convolverEnabled ||
+           h->jdsp.ddcEnabled || h->jdsp.liveprogEnabled ||
+           h->jdsp.crossfeedEnabled || h->jdsp.sterEnhEnabled;
+}
+
+/* 合成调用真处理后采样：这些 stage 只作用于 FL/FR（Category B），其余声道
+ * 本轮根本没被碰过，按直通采样即可；FL/FR 必须取 StageSet 内部逐 stage 采到
+ * 的真峰值（jdsp.stagePeakL/R），否则整组会全部显示同一个"组输出"电平，
+ * 看起来像六级一模一样的效果器。 */
+static inline void sample_vendor_tail_grid(auradsp_handle h, const float* dst,
+                                           int frames, int ch) {
+    for (const int stage : kMcVendorTailStages) {
+        sample_stage_peak_mc(h, stage, dst, frames, ch);
+        if (ch > 0) {
+            h->stage_peak_ch[stage][0] = h->jdsp.stagePeakL[stage];
+            h->stage_peak_l[stage] = h->jdsp.stagePeakL[stage];
+        }
+        if (ch > 1) {
+            h->stage_peak_ch[stage][1] = h->jdsp.stagePeakR[stage];
+            h->stage_peak_r[stage] = h->jdsp.stagePeakR[stage];
+        }
+    }
+}
+
 /* 离散多声道处理链本体 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch) {
     if (!h || !src || !dst || frames <= 0 || ch <= 0) return;
@@ -1541,6 +1693,7 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     if (h->p.tube_enable.load(std::memory_order_relaxed)) {
         tube_process_mc(h, dst, frames, ch);
     }
+    sample_stage_mc_vendor(h, 0, dst, frames, ch);   /* Stage 0: Tube (S1 补接) */
 
     auradsp::plugin_chain_process_n(h, 1, dst, (uint32_t)frames, (uint32_t)ch);
 
@@ -1553,40 +1706,34 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
 
     /* [PATCHED-AuraDSP P-034] Step 10: comp_process_mc (全声道逐声道/成对独立压缩) */
     comp_process_mc(h, dst, frames, ch);
+    /* [第四十九轮 S1] comp 逐声道采样补接：mode=0 逐声道独立，
+     * mode=1 声道对共享检测器，未选声道保持直通。 */
+    sample_stage_mc_vendor(h, 1, dst, frames, ch);   /* Stage 1: Comp (S1 补接) */
 
     // 3. Category B 跨声道/声场效果器与前置 FL/FR vendor 核心（仅作用于前置立体声对，保持环绕声场完整性）
-    // Step 11: Vendor bass (前置 FL/FR 对)
-    if (h->shelf_scratch && h->mx_stereo) {
+    /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
+     * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
+     * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
+     * 不进 ASRC、没有跨声道时差代价。 */
+    if (h->shelf_scratch && h->mx_stereo && h->jdsp.bassBoostEnabled &&
+        h->p.bass_enable.load(std::memory_order_relaxed)) {
         for (int i = 0; i < frames; ++i) {
             h->shelf_scratch[i * 2]     = dst[i * ch + 0];
             h->shelf_scratch[i * 2 + 1] = dst[i * ch + 1];
         }
-
-        if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-            basspsycho_process(h, h->shelf_scratch, frames);
-        }
-
-        /* [PATCHED-AuraDSP P-020 B4] 门控改走「本次调用」参数 */
-        AuraStageGates g;
-        g.tube = 0;    /* tube 已由 tube_process_mc 逐声道处理 */
-        g.comp = 0;    /* comp 已由 comp_process_mc 逐声道处理 */
-        g.bass = -1;   /* bass 只看全局 bassBoostEnabled（控制线程不写） */
-        g.eq = 0;      /* eq 已由 eq_process_mc 逐声道处理 */
-        g.arbmag = 0;  /* arbmag 逐声道改走池，不在链内跑 FL/FR 对 */
-        g.limiter = 0; /* MC 侧由 limiter_process_mc 承担 lookahead/link/mask */
-
-        JamesDSPProcessMultiplexedStageSet(&h->jdsp, h->shelf_scratch,
-                                           h->mx_stereo, (size_t)frames,
-                                           "bass", 1, &g);
-
+        basspsycho_process(h, h->shelf_scratch, frames);
         for (int i = 0; i < frames; ++i) {
-            dst[i * ch + 0] = h->mx_stereo[i * 2];
-            dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
+            dst[i * ch + 0] = h->shelf_scratch[i * 2];
+            dst[i * ch + 1] = h->shelf_scratch[i * 2 + 1];
         }
     }
 
+    /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
+    viz_write_eq_in(h, dst, frames, ch);
+
     /* [PATCHED-AuraDSP P-035] Step 12: eq_process_mc (全声道逐声道独立 EQ，设备采样率 IR) */
     eq_process_mc(h, dst, frames, ch);
+    sample_stage_mc_vendor(h, 3, dst, frames, ch);   /* Stage 3: EQ (S1 补接) */
 
     // Step 13: arbmag 逐声道池统一全声道处理
     /* [PATCHED-AuraDSP P-047] loaded 改读「本块快照的活动 bank」。 */
@@ -1597,31 +1744,41 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
             arbmag_pool_process_strided(h, dst, frames, ch, c);
         }
     }
-    sample_stage_peak_mc(h, 4, dst, frames, ch);
+    sample_stage_mc_vendor(h, 4, dst, frames, ch);   /* Stage 4: Arbmag 输出（S1 改镜像口：网格+L/R 同源） */
 
-    // Step 14: Category B 其余 vendor 核心（仅作用于前置 FL/FR，保持环绕声场完整性）
+    /* Step 14: Category B 全部 FL/FR vendor 核心（含 bass）合成一次调用。
+     * 只在这里做一次 ASRC——bass 从 EQ 前移到本组之后（B2-R1 的取舍）。 */
     if (h->shelf_scratch && h->mx_stereo) {
         AuraStageGates g;
         g.tube = 0;
         g.comp = 0;
-        g.bass = 0;
+        g.bass = -1;   /* bass 只看全局 bassBoostEnabled（控制线程不写） */
         g.eq = 0;
         g.arbmag = 0;
         g.limiter = 0;
 
-        for (int i = 0; i < frames; ++i) {
-            h->mx_stereo[i * 2]     = dst[i * ch + 0];
-            h->mx_stereo[i * 2 + 1] = dst[i * ch + 1];
-        }
+        if (mc_vendor_flfr_active(h)) {
+            for (int i = 0; i < frames; ++i) {
+                h->mx_stereo[i * 2]     = dst[i * ch + 0];
+                h->mx_stereo[i * 2 + 1] = dst[i * ch + 1];
+            }
 
-        JamesDSPProcessMultiplexedStageSet(&h->jdsp, h->mx_stereo,
-                                           h->mx_stereo, (size_t)frames,
-                                           "convolver,ddc,liveprog,crossfeed,stereo", 1,
-                                           &g);
+            JamesDSPProcessMultiplexedStageSet(&h->jdsp, h->mx_stereo,
+                                               h->mx_stereo, (size_t)frames,
+                                               kMcVendorTailIds, 1,
+                                               &g);
 
-        for (int i = 0; i < frames; ++i) {
-            dst[i * ch + 0] = h->mx_stereo[i * 2];
-            dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
+            for (int i = 0; i < frames; ++i) {
+                dst[i * ch + 0] = h->mx_stereo[i * 2];
+                dst[i * ch + 1] = h->mx_stereo[i * 2 + 1];
+            }
+            sample_vendor_tail_grid(h, dst, frames, ch);
+        } else {
+            /* 尾链关：这五级全部直通，逐声道网格按直通电平写实，
+             * 不再只更新 L/R 而把 8 声道条留在上一块的陈旧值上。 */
+            for (const int stage : kMcVendorTailStages) {
+                sample_stage_mc_vendor(h, stage, dst, frames, ch);
+            }
         }
 
         /* 15. post_gain_process_mc：全声道输出增益与逐声道 trim（D13 / M-4）
@@ -1662,6 +1819,7 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     if (h->p.reverb_preset.load(std::memory_order_relaxed) != -1) {
         mc_reverb_process_mc(h, dst, frames, ch);
     }
+    sample_stage_mc_vendor(h, 10, dst, frames, ch);  /* Stage 10: MC Reverb (S1 补接) */
 
     auradsp::plugin_chain_process_n(h, 3, dst, (uint32_t)frames, (uint32_t)ch);
 
@@ -1672,21 +1830,18 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     /* [ADR-010] 限幅器 = 本链最后一道门：post gain / trim / loudness 全部在其之前，
      * 链内不得再有任何会抬电平的环节排到它后面。 */
     limiter_process_mc(h, dst, frames, ch);
+    sample_stage_mc_vendor(h, 11, dst, frames, ch);  /* Stage 11: Output/限幅后 (S1 补接) */
 
     // 5. 全局多声道输出样本安全卫士：过滤 NaN / Inf 异常浮点并实施 [-10.0, +10.0] 极限钳位
-    const int total_samples = frames * ch;
-    for (int i = 0; i < total_samples; ++i) {
-        float s = dst[i];
-        if (std::isnan(s) || std::isinf(s)) {
-            dst[i] = 0.0f;
-        } else if (s > 10.0f) {
-            dst[i] = 10.0f;
-        } else if (s < -10.0f) {
-            dst[i] = -10.0f;
-        }
-    }
+    final_sample_guard(dst, frames * ch);
 
     auradsp::plugin_chain_process_n(h, 4, dst, (uint32_t)frames, (uint32_t)ch);
+
+    /* [审查 M1 2026-11-24] Stage 4（Post-Limiter）插件链排在卫士之后，
+     * 其输出原先直达出口：插件产 NaN/Inf/>10 无人拦截。卫士须为链上
+     * 最后一个写者——Stage 4 之后再补一道（前道保留，兼作插件输入
+     * 卫生）。矩阵/双耳复用立体声链、离散复用本链，四出口同口径。 */
+    final_sample_guard(dst, frames * ch);
 
     /* [PATCHED-AuraDSP P-047] MC 块结束：释放在途守卫计数。
      * 顺序：先递减 in_flight（表示「此刻无 RT 在用池」），proc_count 保持单调
@@ -1843,18 +1998,11 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
     limiter_process_mc(h, dst, frames, 2);
 
     /* 全局输出样本安全卫士：过滤 NaN / Inf 异常浮点并实施 [-10.0, +10.0] 极限钳位 */
-    const int total_samples = frames * 2;
-    for (int i = 0; i < total_samples; ++i) {
-        float s = dst[i];
-        if (std::isnan(s) || std::isinf(s)) {
-            dst[i] = 0.0f;
-        } else if (s > 10.0f) {
-            dst[i] = 10.0f;
-        } else if (s < -10.0f) {
-            dst[i] = -10.0f;
-        }
-    }
+    final_sample_guard(dst, frames * 2);
 
     /* Stage 4: Post-Limiter（链尾，最终安全输出后） */
     auradsp::plugin_chain_process(h, 4, dst, (uint32_t)frames);
+
+    /* [审查 M1 2026-11-24] 同 MC 链：卫士补到 Stage 4 之后作最后写者。 */
+    final_sample_guard(dst, frames * 2);
 }

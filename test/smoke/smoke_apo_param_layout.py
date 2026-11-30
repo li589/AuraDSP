@@ -3,10 +3,12 @@
 # 三方一致性：① 生成器 --check（引擎表 → C/Dart 序号表不漂移）；
 # ② 手写 ApoShared.h 的布局常量与生成器常量交叉断言；
 # ③ 生成产物自身的哨兵（计数、首末 id、字符串槽表）。
+import importlib.util
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 # Windows 控制台多为 cp1252：中文标签 print 会 UnicodeEncodeError
 # 让门自杀（2026-11-10 J5 实测）；放宽为 replace 只损字形不损裁定。
@@ -30,6 +32,153 @@ def read(p):
         return f.read()
 
 
+def check_compressor_law_ids_declared():
+    """Remove each appended id in a temp source and require the real parser to reject it."""
+    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
+    generator = importlib.util.module_from_spec(spec)
+    old_dont_write_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(generator)
+    finally:
+        sys.dont_write_bytecode = old_dont_write_bytecode
+
+    source = read('engine/engine_param_table.h')
+    original_path = generator.PARAM_TABLE
+    try:
+        with tempfile.TemporaryDirectory(prefix='apo_compressor_ids_') as td:
+            for pid in generator.COMPRESSOR_LAW_IDS:
+                pattern = (rf'(?m)^[ \t]*PARAM_FLOAT\(\s*"{re.escape(pid)}"'
+                           rf'[^\r\n]*(?:\r?\n|$)')
+                mutated, count = re.subn(pattern, '', source, count=1)
+                check(count == 1, f'幽灵槽回归夹具移除 {pid} 声明')
+                if count != 1:
+                    continue
+                path = os.path.join(td, pid + '.h')
+                with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write(mutated)
+                generator.PARAM_TABLE = path
+                try:
+                    generator.parse_numeric_params()
+                except AssertionError as exc:
+                    check(pid in str(exc),
+                          f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                else:
+                    check(False, f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+    finally:
+        generator.PARAM_TABLE = original_path
+
+
+def check_file_effect_enable_ids_declared():
+    """CI-1: FILE_EFFECT_ENABLE_IDS 此前只被扫描跳过 + 硬编码 BOOL
+    追加，生成器从不断言其声明存在/类型——删/改名/改类型后
+    --check 与 smoke 仍全绿（幽灵槽）。与 COMPRESSOR_LAW_IDS
+    同口径：删声明或改类型都必须让生成器抛错且消息含 pid。"""
+    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
+    generator = importlib.util.module_from_spec(spec)
+    old_dont_write_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(generator)
+    finally:
+        sys.dont_write_bytecode = old_dont_write_bytecode
+
+    source = read('engine/engine_param_table.h')
+    original_path = generator.PARAM_TABLE
+    try:
+        with tempfile.TemporaryDirectory(prefix='apo_file_effect_ids_') as td:
+            for pid in generator.FILE_EFFECT_ENABLE_IDS:
+                line_pat = (rf'(?m)^[ \t]*PARAM_CUSTOM_SET_STANDARD_GET\(\s*"{re.escape(pid)}"'
+                            rf'[^\r\n]*(?:\r?\n|$)')
+                # (a) 删声明
+                mutated, count = re.subn(line_pat, '', source, count=1)
+                check(count == 1, f'文件效应夹具移除 {pid} 声明')
+                if count == 1:
+                    path = os.path.join(td, pid + '.del.h')
+                    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(mutated)
+                    generator.PARAM_TABLE = path
+                    try:
+                        generator.parse_numeric_params()
+                    except AssertionError as exc:
+                        check(pid in str(exc),
+                              f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                    else:
+                        check(False, f'生成器必须拒绝缺失的 {pid}，不得追加幽灵槽')
+                # (b) 改类型 kBool -> kFloat
+                mutated2, count2 = re.subn(
+                    line_pat,
+                    lambda m: m.group(0).replace('ParamType::kBool',
+                                                 'ParamType::kFloat'),
+                    source, count=1)
+                check(count2 == 1, f'文件效应夹具改型 {pid}')
+                if count2 == 1:
+                    path = os.path.join(td, pid + '.type.h')
+                    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                        f.write(mutated2)
+                    generator.PARAM_TABLE = path
+                    try:
+                        generator.parse_numeric_params()
+                    except AssertionError as exc:
+                        check(pid in str(exc),
+                              f'生成器必须拒绝改型的 {pid}（须 kBool）')
+                    else:
+                        check(False, f'生成器必须拒绝改型的 {pid}（须 kBool）')
+    finally:
+        generator.PARAM_TABLE = original_path
+
+
+def check_apply_priority_plan(c_h, dart):
+    """The worker must replay the bass mode recipe before explicit harmonics."""
+    c_ids_match = re.search(
+        r'kApoNumParamIds\[APO_NUM_PARAM_COUNT\]\s*=\s*\{([^}]*)\}', c_h)
+    c_ids = re.findall(r'"([^"]+)"', c_ids_match.group(1)) if c_ids_match else []
+    c_priority_match = re.search(
+        r'kApoPriorityParamIndices\[APO_PRIORITY_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_priority_match = re.search(
+        r'kApoPriorityParamIndices\s*=\s*\[([^\]]*)\]', dart)
+    c_dependent_counts_match = re.search(
+        r'kApoPriorityDependentCounts\[APO_PRIORITY_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_dependent_counts_match = re.search(
+        r'kApoPriorityDependentCounts\s*=\s*\[([^\]]*)\]', dart)
+    c_dependent_match = re.search(
+        r'kApoDependentParamIndices\[APO_DEPENDENT_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
+        c_h)
+    dart_dependent_match = re.search(
+        r'kApoDependentParamIndices\s*=\s*\[([^\]]*)\]', dart)
+    c_priority = ([int(x) for x in re.findall(r'\d+', c_priority_match.group(1))]
+                  if c_priority_match else [])
+    dart_priority = ([int(x) for x in re.findall(r'\d+', dart_priority_match.group(1))]
+                     if dart_priority_match else [])
+    c_dependent_counts = ([int(x) for x in re.findall(
+        r'\d+', c_dependent_counts_match.group(1))]
+        if c_dependent_counts_match else [])
+    dart_dependent_counts = ([int(x) for x in re.findall(
+        r'\d+', dart_dependent_counts_match.group(1))]
+        if dart_dependent_counts_match else [])
+    c_dependents = ([int(x) for x in re.findall(
+        r'\d+', c_dependent_match.group(1))]
+        if c_dependent_match else [])
+    dart_dependents = ([int(x) for x in re.findall(
+        r'\d+', dart_dependent_match.group(1))]
+        if dart_dependent_match else [])
+    priority_ids = [c_ids[i] for i in c_priority if 0 <= i < len(c_ids)]
+    dependent_ids = [c_ids[i] for i in c_dependents if 0 <= i < len(c_ids)]
+    check(priority_ids == ['bass.mode'],
+          'APO 应用优先计划仅含 bass.mode（不含 harmonics/harmonicblend）')
+    check(c_priority == [42] and dart_priority == [42],
+          'C/Dart 优先计划将既有 bass.mode 槽 @42 前置')
+    check(dependent_ids == ['bass.harmonics', 'bass.harmonicblend'],
+          'APO 依赖计划仅含显式 harmonics/harmonicblend')
+    check(c_dependent_counts == [2] and dart_dependent_counts == [2]
+          and c_dependents == [40, 41] and dart_dependents == [40, 41],
+          'C/Dart 依赖元数据将 bass.mode 映射到既有谐波槽 @40/@41')
+
+
 def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
@@ -39,13 +188,45 @@ def main():
     for line in r.stdout.splitlines():
         print('    ' + line)
 
+    check_compressor_law_ids_declared()
+    check_file_effect_enable_ids_declared()
+
     c_h = read('core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h')
     dart = read('app/auradsp_app/lib/engine/apo_param_index.dart')
     shared = read('core/desktop/windows-drivers/03_system_apo/ApoShared.h')
 
     # ③ 产物哨兵
-    check('#define APO_NUM_PARAM_COUNT 325' in c_h, 'C 表数值参数计数 325')
-    check('const int kApoNumParamCount = 325;' in dart, 'Dart 表数值参数计数 325')
+    # Task 18：文件路径与文件效果开关必须走同一 APO 闭环。两个 enable
+    # 只许追加在既有 340 槽之后，旧索引及全部字符串绝对偏移规则由
+    # 生成器统一维护；v5/v6 版本全等门继续让异版宿主安全拒绝。
+    # Task 1 v7：threshold/ratio 再追加到 342/343，既有 0..341 序号不动。
+    check('#define APO_NUM_PARAM_COUNT 344' in c_h, 'C 表数值参数计数 344')
+    check('const int kApoNumParamCount = 344;' in dart, 'Dart 表数值参数计数 344')
+    check("'convolver.enable': 340" in dart and "'ddc.enable': 341" in dart
+          and '"convolver.enable"' in c_h and '"ddc.enable"' in c_h,
+          'Task18 文件效果 enable 追加槽（convolver@340 / ddc@341）')
+    check("'comp.threshold': 342" in dart and "'comp.ratio': 343" in dart
+          and '"comp.threshold"' in c_h and '"comp.ratio"' in c_h,
+          'Task1 压缩阈值/比率追加槽（threshold@342 / ratio@343）')
+    # 全面复审 S3（APO-1）：追加段哨兵——自定义 setter 家族入块、
+    # 存量首槽不移位、块版本三方全等（ApoShared 手写 vs 两生成产物）。
+    # 第四十七轮 S3：channels.count 自豁免移入白名单 @335，
+    # channels.mode 起尾段移位一格（336 … viz.fftSize@339）。
+    check("'channels.count': 335" in dart
+          and "'channels.mode': 336" in dart
+          and "'viz.fftSize': 339" in dart,
+          'S3 追加段入块（channels.count@335 … viz.fftSize@339）')
+    check('APO_PARAM_BLOCK_VERSION 7' in c_h
+          and 'const int kApoParamBlockVersion = 7;' in dart
+          and '#define APO_PARAMS_VERSION 7u' in shared,
+          '参数块版本 v7 三方全等')
+    # 第四十一轮：尾段分端点覆写表常量双侧一致。Task 1 v7 在数值
+    # 尾段追加两个 float 槽，字符串区与覆写表各后移 8B；旧槽序号不变。
+    check('APO_EP_OVERRIDE_OFFSET 29152' in c_h
+          and 'const int kApoEpOverrideOffset = 29152;' in dart
+          and 'APO_BLOCK_USED_BYTES 29344' in c_h
+          and 'const int kApoBlockUsedBytes = 29344;' in dart,
+          '覆写表尾段常量双侧一致')
     sha_c = re.search(r'sha256\[:16\]=(\w+)', c_h)
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)
     check(sha_c and sha_d and sha_c.group(1) == sha_d.group(1),
@@ -54,11 +235,15 @@ def main():
           '动态参数族扩到 param64')
     check("'eq.curve': 0" in dart and "'liveprog.code': 2" in dart,
           'Dart 字符串槽序 eq.curve/arbmag/liveprog.code/graph.order')
+    check("'convolver.ir.path': 4" in dart and "'ddc.load': 5" in dart
+          and '"convolver.ir.path"' in c_h and '"ddc.load"' in c_h,
+          'v5 文件中转槽入块（convolver.ir.path@4 / ddc.load@5）')
+    check_apply_priority_plan(c_h, dart)
 
     # ② ApoShared.h 与生成布局的常量交叉断言
     m = re.search(r'struct ApoParamBlockHeader \{([^}]*)\}', shared)
     check(m is not None and 'writeSeq' in m.group(1) and 'bypass' in m.group(1)
-          and 'strUsed[4]' in m.group(1), 'ApoShared 参数头含 seqlock/bypass/strUsed[4]')
+          and 'strUsed[6]' in m.group(1), 'ApoShared 参数头含 seqlock/bypass/strUsed[6]')
     check('sizeof(ApoParamBlockHeader) == 64' in shared, '参数头 64B 静态断言在位')
     check('APO_BLOCK_HEADER_BYTES 64' in c_h, '生成布局头 64B 与手写头一致')
     check('APO_BLOCK_MASK_OFFSET 64' in c_h and

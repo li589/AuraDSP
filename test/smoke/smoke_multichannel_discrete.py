@@ -207,7 +207,7 @@ set_f32(h, "freeverb.wet", 0.5)
 set_f32(h, "freeverb.dry", 0.8)
 
 src, dst, sp, dp = process(h, F, CH)
-NB = 8
+NB = 40  # preset 0: 20ms predelay + >=47ms FDN delay; allow the tail to establish
 outs = []
 for b in range(NB):
     for i in range(F):

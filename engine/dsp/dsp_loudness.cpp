@@ -11,11 +11,20 @@
 void loudness_process(auradsp_handle h, float* io, int frames) {
     float amount = h->p.loudness_amount.load(std::memory_order_relaxed);
     if (amount < 0.0f) amount = 0.0f; if (amount > 1.0f) amount = 1.0f;
+    if (amount == 0.0f) {
+        h->loud_level = 0.0;
+        for (int c = 0; c < 2; ++c) {
+            h->loud_lp[c] = 0.0f;
+            h->loud_hp[c] = 0.0f;
+        }
+        return;
+    }
     /* [PATCHED-AuraDSP P-029] 自研链在 ASRC 之外、处理设备率样本，系数须用 h->sample_rate（旧用工作率 jdsp.fs，96k 下 2 倍错位） */
     const float fs = (float)h->sample_rate;
     if (fs <= 0.0f) return;
     const double lvl = stereo_block_rms(io, frames);
-    h->loud_level += (lvl - h->loud_level) * 0.02;
+    const double alpha = exp(-(double)frames / (0.5 * (double)fs));
+    h->loud_level += (lvl - h->loud_level) * (1.0 - alpha);
     /* 安静度 q：-20dBFS 为基准，每低 30dB 加满（amount 再缩放） */
     double levelDb = 20.0 * log10(h->loud_level + 1e-12);
     double q = (-20.0 - levelDb) / 30.0;
@@ -23,7 +32,6 @@ void loudness_process(auradsp_handle h, float* io, int frames) {
     q *= amount;
     const float lowG = (q <= 0.0) ? 0.0f : (float)(pow(10.0, 10.0 * q / 20.0) - 1.0);
     const float hiG = (q <= 0.0) ? 0.0f : (float)(pow(10.0, 6.0 * q / 20.0) - 1.0);
-    if (lowG <= 0.0f && hiG <= 0.0f) return;
     const float aL = 1.0f - expf(-2.0f * 3.14159265358979f * 200.0f / fs);
     const float aH = expf(-2.0f * 3.14159265358979f * 6000.0f / fs);
     float lpL = h->loud_lp[0], lpR = h->loud_lp[1];
@@ -48,21 +56,36 @@ void loudness_process(auradsp_handle h, float* io, int frames) {
 void loudness_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
     const uint32_t mask = (uint32_t)h->p.loudness_channels.load(std::memory_order_relaxed);
-    if ((mask & ((1u << ch) - 1u)) == 0) return;
+    const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    int selected = 0;
+    for (int c = 0; c < max_c; ++c)
+        if (mask & (1u << c)) ++selected;
+    if (selected == 0) return;
 
     float amount = h->p.loudness_amount.load(std::memory_order_relaxed);
     if (amount < 0.0f) amount = 0.0f; if (amount > 1.0f) amount = 1.0f;
+    if (amount == 0.0f) {
+        h->loud_level = 0.0;
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->loud_lp[c] = 0.0f;
+            h->loud_hp[c] = 0.0f;
+        }
+        return;
+    }
     const float fs = (float)h->sample_rate;
     if (fs <= 0.0f) return;
 
-    /* 多声道 RMS 评估（基于前两声道或全局估算回放响度） */
     double acc = 0.0;
-    for (int i = 0; i < frames; ++i) {
-        const double l = io[i * ch], r = (ch > 1) ? io[i * ch + 1] : l;
-        acc += l * l + r * r;
+    for (int c = 0; c < max_c; ++c) {
+        if (!(mask & (1u << c))) continue;
+        for (int i = 0; i < frames; ++i) {
+            const double v = io[i * ch + c];
+            acc += v * v;
+        }
     }
-    const double lvl = sqrt(acc / (2.0 * (double)frames));
-    h->loud_level += (lvl - h->loud_level) * 0.02;
+    const double lvl = sqrt(acc / ((double)frames * selected) + 1e-12);
+    const double alpha = exp(-(double)frames / (0.5 * (double)fs));
+    h->loud_level += (lvl - h->loud_level) * (1.0 - alpha);
 
     double levelDb = 20.0 * log10(h->loud_level + 1e-12);
     double q = (-20.0 - levelDb) / 30.0;
@@ -70,12 +93,10 @@ void loudness_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     q *= amount;
     const float lowG = (q <= 0.0) ? 0.0f : (float)(pow(10.0, 10.0 * q / 20.0) - 1.0);
     const float hiG = (q <= 0.0) ? 0.0f : (float)(pow(10.0, 6.0 * q / 20.0) - 1.0);
-    if (lowG <= 0.0f && hiG <= 0.0f) return;
 
     const float aL = 1.0f - expf(-2.0f * 3.14159265358979f * 200.0f / fs);
     const float aH = expf(-2.0f * 3.14159265358979f * 6000.0f / fs);
 
-    const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
     for (int c = 0; c < max_c; ++c) {
         if (!(mask & (1u << c))) continue;
         float lp = h->loud_lp[c];

@@ -122,6 +122,84 @@ r_quiet_mid = run_sine(1000.0, 0.01)
 check('quiet mid transparent (+-10%)', abs(r_quiet_mid - expect_q) / expect_q < 0.10,
       'rms=%.6f' % r_quiet_mid)
 
+def fresh_loudness_handle(channels=2, block=2048):
+    handle = dll.auradsp_create(SR, block)
+    assert handle, 'create failed'
+    def put_i(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(i32(value)), 4)
+    def put_f(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(f32(value)), 4)
+    put_i('channels.count', channels)
+    put_i('channels.mode', 1 if channels > 2 else 0)
+    for pid in ('limiter.enable', 'gate.enable', 'filter.enable', 'shelf.enable',
+                'dyneq.enable', 'bass.enable', 'eq.enable', 'tube.enable',
+                'comp.enable', 'arbmag.enable', 'crossfeed.enable',
+                'convolver.enable', 'ddc.enable', 'liveprog.enable',
+                'exciter.enable', 'haas.enable', 'spatial.enable'):
+        put_i(pid, 0)
+    put_i('reverb.preset', -1)
+    put_f('post.gain', 0.0)
+    put_i('loudness.enable', 1)
+    put_f('loudness.amount', 1.0)
+    return handle, put_i
+
+
+def loudness_rms_for_block(block):
+    handle, put_i = fresh_loudness_handle(block=block)
+    total_frames = 3 * int(SR)
+    samples = []
+    n0 = 0
+    while n0 < total_frames:
+        count = min(block, total_frames - n0)
+        buf = (ctypes.c_float * (count * 2))()
+        out = (ctypes.c_float * (count * 2))()
+        for i in range(count):
+            s = 0.02 * math.sin(2.0 * math.pi * 60.0 * (n0 + i) / SR)
+            buf[i * 2] = buf[i * 2 + 1] = s
+        dll.auradsp_process(handle, buf, out, count)
+        n0 += count
+        if n0 >= total_frames - int(SR * 0.5):
+            samples.extend(out[i * 2] for i in range(count))
+    dll.auradsp_destroy(handle)
+    return math.sqrt(sum(v * v for v in samples) / len(samples))
+
+
+def mc_selected_channel_ratio():
+    block = 512
+    handle, put_i = fresh_loudness_handle(8, block)
+    put_i('loudness.channels', 0xC0)
+    total_frames = 3 * int(SR)
+    samples = []
+    n0 = 0
+    while n0 < total_frames:
+        buf = (ctypes.c_float * (block * 8))()
+        out = (ctypes.c_float * (block * 8))()
+        for i in range(block):
+            n = n0 + i
+            front = 0.5 * math.sin(2.0 * math.pi * 60.0 * n / SR)
+            surround = 0.01 * math.sin(2.0 * math.pi * 60.0 * n / SR)
+            buf[i * 8] = buf[i * 8 + 1] = front
+            buf[i * 8 + 6] = buf[i * 8 + 7] = surround
+        dll.auradsp_process(handle, buf, out, block)
+        n0 += block
+        if n0 >= total_frames - int(SR * 0.5):
+            samples.extend(out[i * 8 + 6] for i in range(block))
+    dll.auradsp_destroy(handle)
+    rms = math.sqrt(sum(v * v for v in samples) / len(samples))
+    return rms / (0.01 / math.sqrt(2.0))
+
+
+r128 = loudness_rms_for_block(128)
+r512 = loudness_rms_for_block(512)
+r2048 = loudness_rms_for_block(2048)
+check('loudness block-size invariant 128/512',
+      abs(r128 - r512) < 0.001, 'r128=%.6f r512=%.6f' % (r128, r512))
+check('loudness block-size invariant 512/2048',
+      abs(r512 - r2048) < 0.001, 'r512=%.6f r2048=%.6f' % (r512, r2048))
+mc_ratio = mc_selected_channel_ratio()
+check('MC loudness measures selected surround channels', mc_ratio > 1.15,
+      'ratio=%.4f' % mc_ratio)
+
 dll.auradsp_destroy(h)
 
 print()

@@ -31,9 +31,8 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    // 1. 验证大号标题与副标题渲染
+    // 1. 验证大号标题渲染（[用户裁定 2026-11-30] 副标题实现细节文案已移除）
     expect(find.text('全局信号流顺序'), findsOneWidget);
-    expect(find.text('全链路 24 节点拓扑 · 实时 Stage 0~4 插件注入 · 支持平移缩放'), findsOneWidget);
     expect(find.text('显示全景'), findsOneWidget);
 
     // 2. 点击“显示全景”按钮展开面板
@@ -53,6 +52,26 @@ void main() {
     await tester.tap(find.text('收起面板'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('显示全景'), findsOneWidget);
+  });
+
+  testWidgets('全局信号流右侧操作贴齐卡片内容右边缘', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    await tester.pumpWidget(_wrap(ChainScifiFlowPanel(
+      order: kDefaultCoreOrder,
+      model: model,
+    )));
+    await tester.pumpAndSettle();
+
+    final panel = tester.getRect(find.byType(ChainScifiFlowPanel));
+    final button = tester.getRect(find.ancestor(
+      of: find.text('显示全景'),
+      matching: find.byType(AnimatedContainer),
+    ).first);
+    expect(button.right, closeTo(panel.right - AuraSpace.md, 1.5));
   });
 
   testWidgets('激活插件插槽在对应 Stage 准确渲染芯片节点', (tester) async {

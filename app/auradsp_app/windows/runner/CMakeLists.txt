@@ -77,4 +77,33 @@ foreach(BRIDGE_NAME auravm_bridge auravaio_bridge auraasio_bridge)
   endif()
 endforeach()
 
+# projectM 桥（可选件）：与 auradsp_engine.dll / 常驻桥同目录，App 按 DLL 名解析。
+#
+# 桥由 tools/windows/build_windows.ps1 在 AURADSP_PROJECTM_SDK 可用时产出到
+# build/projectm-bridge/Release。此前只有打包脚本往 dist 复制，本地 runner 目录
+# 永远拿不到桥——debug 时每次都在看 procedural fallback，且与发行包行为不一致，
+# 排查"为什么是原生风格"会被误导。这里按上面同样的 POST_BUILD 约定同步一份。
+set(AURADSP_PROJECTM_RELEASE
+    "${CMAKE_SOURCE_DIR}/../../../build/projectm-bridge/Release")
+set(AURADSP_PROJECTM_BRIDGE
+    "${AURADSP_PROJECTM_RELEASE}/auradsp_projectm_bridge.dll")
+if(EXISTS "${AURADSP_PROJECTM_BRIDGE}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${AURADSP_PROJECTM_BRIDGE}"
+      "$<TARGET_FILE_DIR:${BINARY_NAME}>")
+  # 桥依赖 libprojectM 本体；SDK 位置只在构建脚本里有，这里读同一个环境变量。
+  # 缺失时不复制（也不失败）——桥会自行回落到 procedural，UI 会显示原因。
+  if(DEFINED ENV{AURADSP_PROJECTM_SDK})
+    set(AURADSP_PROJECTM_CORE
+        "$ENV{AURADSP_PROJECTM_SDK}/bin/projectM-4.dll")
+    if(EXISTS "${AURADSP_PROJECTM_CORE}")
+      add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${AURADSP_PROJECTM_CORE}"
+          "$<TARGET_FILE_DIR:${BINARY_NAME}>")
+    endif()
+  endif()
+endif()
+
 

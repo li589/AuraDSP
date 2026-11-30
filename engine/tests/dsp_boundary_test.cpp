@@ -1,0 +1,774 @@
+#include "engine_internal.h"
+#include "dsp/dsp_mc_liveprog.h"
+#include "legacy/jdsp/jdsp_header.h"
+
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+extern "C" void VTInit(VacuumTube* tube, double fs);
+extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
+                          float* outLeft, float* outRight, size_t frames);
+extern "C" void sf_presetreverb(sf_reverb_state_st* reverb, int rate,
+                                sf_reverb_preset preset);
+extern "C" void sf_advancereverb(sf_reverb_state_st* reverb, int rate,
+                                 int oversamplefactor, float ertolate,
+                                 float erefwet, float dry, float ereffactor,
+                                 float erefwidth, float width, float wet,
+                                 float wander, float bassb, float spin,
+                                 float inputlpf, float basslpf,
+                                 float damplpf, float outputlpf,
+                                 float rt60, float delay);
+extern "C" void sf_reverb_process(sf_reverb_state_st* reverb, float inputL,
+                                  float inputR, float* outputL, float* outputR);
+
+namespace {
+int failures = 0;
+
+void Check(bool condition, const char* message) {
+    if (!condition) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+int RunLiveProgBoundary() {
+    JamesDSPGlobalMemoryAllocation();
+    McLiveProgHost* host = mc_liveprog_create(48000.0f, 2);
+    Check(host != nullptr, "create MC liveprog host");
+    if (host) {
+        const char* code = "@init\nspl0=spl0;\n@sample\nspl0=spl0*2.0;\n";
+        const int loaded = mc_liveprog_load(host, code);
+        Check(loaded == 1, "compile MC liveprog fixture");
+        if (loaded == 1) {
+            mc_liveprog_set_enabled(host, 1);
+            float zeroChannels = 0.25f;
+            float negativeChannels = 0.25f;
+            mc_liveprog_process(host, &zeroChannels, 1, 0);
+            mc_liveprog_process(host, &negativeChannels, 1, -1);
+            Check(zeroChannels == 0.25f, "zero channels must not execute or stride VM");
+            Check(negativeChannels == 0.25f, "negative channels must not execute or stride VM");
+
+            const char* envCode =
+                "@init\nspl0=spl0;\n@sample\n"
+                "spl0=slider1; spl1=srate/48000;\n";
+            const int envLoaded = mc_liveprog_load(host, envCode);
+            Check(envLoaded == 1, "compile MC liveprog environment fixture");
+            if (envLoaded == 1) {
+                mc_liveprog_set_slider(host, 1, 0.75f);
+                mc_liveprog_set_sample_rate(host, 44100.0f);
+                mc_liveprog_set_channels(host, 2);
+                float envBuffer[2] = {};
+                mc_liveprog_process(host, envBuffer, 1, 2);
+                Check(envBuffer[0] == 0.75f, "RT must consume shadow slider value");
+                Check(std::fabs(envBuffer[1] - 44100.0f / 48000.0f) < 1e-6f,
+                      "RT must consume shadow sample-rate value");
+            }
+
+            McLiveProgHost* initHost = mc_liveprog_create(48000.0f, 2);
+            Check(initHost != nullptr, "create second MC liveprog host for @init slider test");
+            if (initHost) {
+                const char* initSliderCode =
+                    "@init\nslider12 = 10.0;\n@slider\ns = 1.0 / slider12;\n@sample\nspl0 = s;\n";
+                Check(mc_liveprog_load(initHost, initSliderCode) == 1,
+                      "compile @init slider default fixture");
+                mc_liveprog_set_enabled(initHost, 1);
+                float initBuf[2] = {1.0f, 1.0f};
+                for (int b = 0; b < 3; ++b) {
+                    mc_liveprog_process(initHost, initBuf, 1, 2);
+                    Check(std::fabs(initBuf[0] - 0.1f) < 1e-6f,
+                          "RT must preserve @init slider defaults when untouched by host");
+                }
+                mc_liveprog_set_slider(initHost, 12, 4.0f);
+                mc_liveprog_process(initHost, initBuf, 1, 2);
+                Check(std::fabs(initBuf[0] - 0.25f) < 1e-6f,
+                      "explicit host slider update must override @init default");
+                mc_liveprog_destroy(initHost);
+            }
+        }
+        mc_liveprog_destroy(host);
+    }
+    JamesDSPGlobalMemoryDeallocation();
+    return failures;
+}
+
+int RunReverbBoundary() {
+    auto handle = std::make_unique<auradsp_handle_s>();
+    handle->sample_rate = 48000.0f;
+    handle->p.reverb_preset.store(19, std::memory_order_relaxed);
+    float reverbOutput = 0.25f;
+    mc_reverb_process_mc(handle.get(), &reverbOutput, 1, 2);
+    Check(reverbOutput == 0.25f, "invalid MC reverb preset must bypass safely");
+    handle->p.reverb_preset.store(INT_MAX, std::memory_order_relaxed);
+    mc_reverb_process_mc(handle.get(), &reverbOutput, 1, 2);
+    Check(reverbOutput == 0.25f, "extreme MC reverb preset must bypass safely");
+    return failures;
+}
+
+int RunGateBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
+    h->p.gate_attack.store(1.0f, std::memory_order_relaxed);
+    h->p.gate_release.store(10.0f, std::memory_order_relaxed);
+    h->p.gate_range.store(0.0f, std::memory_order_relaxed);
+    h->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
+    h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    h->p.gate_autogain.store(0, std::memory_order_relaxed);
+    float io[2] = {1.0f, 1.0f};
+    gate_process(h.get(), io, 1);
+    Check(h->gate_ds_env[0] > 0.0f && h->gate_ds_env[0] < 0.02f,
+          "stereo deesser must use the 2ms smoothing increment");
+
+    auto mc = std::make_unique<auradsp_handle_s>();
+    mc->sample_rate = 48000.0f;
+    mc->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
+    mc->p.gate_attack.store(1.0f, std::memory_order_relaxed);
+    mc->p.gate_release.store(10.0f, std::memory_order_relaxed);
+    mc->p.gate_range.store(0.0f, std::memory_order_relaxed);
+    mc->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
+    mc->p.gate_channels.store(0x03, std::memory_order_relaxed);
+    mc->p.deesser_enable.store(1, std::memory_order_relaxed);
+    mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    mc->p.gate_autogain.store(0, std::memory_order_relaxed);
+    float mcIo[2] = {1.0f, 1.0f};
+    gate_process_mc(mc.get(), mcIo, 1, 2);
+    Check(mc->gate_ds_env[0] > 0.0f && mc->gate_ds_env[0] < 0.02f,
+          "MC deesser must use the 2ms smoothing increment");
+    return failures;
+}
+
+int RunHarmonicBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.exciter_amount.store(0.01f, std::memory_order_relaxed);
+    h->p.exciter_oversample.store(1, std::memory_order_relaxed);
+    h->p.exciter_hifreq.store(3000.0f, std::memory_order_relaxed);
+    float impulse[2] = {1.0f, 0.0f};
+    exciter_process(h.get(), impulse, 1);
+    Check(std::fabs(impulse[0]) < 1e-6f,
+          "exciter dry path must retain the 21-sample oversampler latency");
+    float silence[2] = {};
+    for (int i = 0; i < 21; ++i) exciter_process(h.get(), silence, 1);
+    Check(silence[0] > 0.99f, "exciter dry impulse must emerge after 21 samples");
+
+    h->p.exciter_amount.store(0.0f, std::memory_order_relaxed);
+    float zeroOutput[2] = {0.25f, -0.5f};
+    exciter_process(h.get(), zeroOutput, 1);
+    Check(zeroOutput[0] == 0.25f && zeroOutput[1] == -0.5f,
+          "zero exciter must be bit exact");
+    Check(h->exc_os[0].up_pos == 0 && h->exc_os[0].down_pos == 0,
+          "zero exciter must reset and not advance its oversampler");
+
+    h->p.exciter_amount.store(0.01f, std::memory_order_relaxed);
+    h->p.exciter_channels.store(0x03, std::memory_order_relaxed);
+    float mcImpulse[2] = {1.0f, 0.0f};
+    exciter_process_mc(h.get(), mcImpulse, 1, 2);
+    Check(std::fabs(mcImpulse[0]) < 1e-6f,
+          "MC exciter dry path must retain the 21-sample oversampler latency");
+    float mcSilence[2] = {};
+    for (int i = 0; i < 21; ++i) exciter_process_mc(h.get(), mcSilence, 1, 2);
+    Check(mcSilence[0] > 0.99f, "MC exciter dry impulse must emerge after 21 samples");
+
+    auto p = std::make_unique<auradsp_handle_s>();
+    p->sample_rate = 48000.0f;
+    p->p.bass_harmonics.store(1.0f, std::memory_order_relaxed);
+    p->p.bass_harmonicblend.store(1.0f, std::memory_order_relaxed);
+    p->p.bass_oversample.store(1, std::memory_order_relaxed);
+    p->p.bass_subfreq.store(10.0f, std::memory_order_relaxed);
+    p->p.bass_cutoff_f.store(120.0f, std::memory_order_relaxed);
+    float psychoImpulse[2] = {1.0f, 0.0f};
+    basspsycho_process(p.get(), psychoImpulse, 1);
+    Check(std::fabs(psychoImpulse[0]) < 1e-6f,
+          "basspsycho dry path must retain the 21-sample oversampler latency");
+    float psychoSilence[2] = {};
+    for (int i = 0; i < 21; ++i) basspsycho_process(p.get(), psychoSilence, 1);
+    Check(psychoSilence[0] > 0.99f, "basspsycho dry impulse must emerge after 21 samples");
+    p->p.bass_harmonics.store(0.0f, std::memory_order_relaxed);
+    float psychoZero[2] = {0.25f, -0.5f};
+    basspsycho_process(p.get(), psychoZero, 1);
+    Check(psychoZero[0] == 0.25f && psychoZero[1] == -0.5f,
+          "zero basspsycho must be bit exact");
+    Check(p->psycho_os[0].up_pos == 0 && p->psycho_os[0].down_pos == 0,
+          "zero basspsycho must reset and not advance its oversampler");
+    return failures;
+}
+
+int RunLoudnessBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.loudness_amount.store(1.0f, std::memory_order_relaxed);
+    float stereo[128 * 2];
+    for (int i = 0; i < 128 * 2; ++i) stereo[i] = 0.1f;
+    loudness_process(h.get(), stereo, 128);
+    const double expected = 0.1 * (1.0 - std::exp(-128.0 / (0.5 * 48000.0)));
+    Check(std::fabs(h->loud_level - expected) < 1e-6,
+          "loudness envelope must use a frame-based 0.5s time constant");
+
+    h->p.loudness_amount.store(0.0f, std::memory_order_relaxed);
+    h->loud_lp[0] = h->loud_lp[1] = 0.25f;
+    h->loud_hp[0] = h->loud_hp[1] = -0.125f;
+    h->loud_level = 0.2;
+    loudness_process(h.get(), stereo, 128);
+    Check(h->loud_level == 0.0 && h->loud_lp[0] == 0.0 && h->loud_hp[0] == 0.0,
+          "zero loudness must reset rather than freeze IIR state");
+
+    auto mc = std::make_unique<auradsp_handle_s>();
+    mc->sample_rate = 48000.0f;
+    mc->p.loudness_amount.store(1.0f, std::memory_order_relaxed);
+    mc->p.loudness_channels.store(0xC0, std::memory_order_relaxed);
+    float mcIo[8] = {};
+    mcIo[0] = mcIo[1] = 0.5f;
+    mcIo[6] = mcIo[7] = 0.01f;
+    loudness_process_mc(mc.get(), mcIo, 1, 8);
+    const double mcExpected = 0.01 * (1.0 - std::exp(-1.0 / (0.5 * 48000.0)));
+    Check(std::fabs(mc->loud_level - mcExpected) < 1e-6,
+          "MC loudness RMS must include only selected channels");
+    return failures;
+}
+
+int RunTubeDcBoundary() {
+    VacuumTube tube = {};
+    VTInit(&tube, 48000.0);
+    tube.character = 0;
+    tube.drywet = 1.0f;
+    tube.outcomp = 0.0f;
+    tube.pregain = 4.0f;
+    tube.postgain = 0.25f;
+    float left[9600], right[9600], outLeft[9600], outRight[9600];
+    for (int i = 0; i < 9600; ++i) {
+        left[i] = right[i] = (i / 240) % 2 == 0 ? 1.0f : -1.0f;
+    }
+    VTProcess(&tube, left, right, outLeft, outRight, 9600);
+    double mean = 0.0;
+    double energy = 0.0;
+    for (int i = 4800; i < 9600; ++i) {
+        mean += outLeft[i];
+        energy += outLeft[i] * outLeft[i];
+    }
+    mean /= 4800.0;
+    Check(std::fabs(mean) < 0.01, "Tube squared-harmonic branch must reject DC");
+    Check(std::sqrt(energy / 4800.0) > 0.02, "Tube DC blocker must preserve harmonics");
+    return failures;
+}
+
+int RunSpatialBoundary() {
+    const float front = spatial_itd_samples(179.999f, 48000.0f);
+    const float rear = spatial_itd_samples(-179.999f, 48000.0f);
+    Check(std::fabs(front - rear) < 0.05f,
+          "ITD must remain continuous across the +/-180 degree wrap");
+    Check(spatial_itd_samples(180.0f, 48000.0f) < 0.05f &&
+          std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
+                    spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,
+          "rear-hemisphere ITD must fold around 90 degrees");
+
+    float previousFc = 0.0f, previousDb = 0.0f;
+    float maxPinnaJump = 0.0f, maxPinnaFcJump = 0.0f;
+    for (int i = 0; i <= 40; ++i) {
+        float fc = 0.0f, db = 0.0f;
+        spatial_pinna_peak(80.0f + i * 0.5f, 0.0f, &fc, &db);
+        if (i > 0) {
+            maxPinnaJump = (std::max)(maxPinnaJump, std::fabs(db - previousDb));
+            maxPinnaFcJump = (std::max)(maxPinnaFcJump, std::fabs(fc - previousFc));
+        }
+        previousFc = fc;
+        previousDb = db;
+    }
+    Check(maxPinnaJump < 1.5f && maxPinnaFcJump < 200.0f,
+          "pinna gain and frequency must interpolate across 90 degrees");
+
+    /* [B3-R2] 远耳权重只落在远耳上：中置两耳都是近耳，峰增益必须回到 +2.2dB；
+     * 90 度时近耳 -0.9dB、远耳再扣 1dB 到 -1.9dB。旧写法用 50:50 混合权重
+     * 直接当远耳权重，中置两耳各被扣 0.5dB（+1.7dB），是混合副产物。 */
+    float pinnaFc = 0.0f, pinnaDb = 0.0f;
+    spatial_pinna_peak(0.0f, 0.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb - 2.2f) < 1e-4f,
+          "centre pinna peak must stay at +2.2dB for both ears");
+    spatial_pinna_peak(90.0f, 0.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb + 0.9f) < 0.05f,
+          "90deg near-ear pinna peak must be -0.9dB");
+    spatial_pinna_peak(90.0f, 1.0f, &pinnaFc, &pinnaDb);
+    Check(std::fabs(pinnaDb + 1.9f) < 0.05f,
+          "90deg far-ear pinna peak must be -1.9dB");
+
+    SpatialImageTap taps[12] = {};
+    const int count = spat_image_taps(48000.0f, 1.0f, 0.0f, taps, 12);
+    const float hx = 2.5f, hy = 3.5f, ey = 1.5f;
+    float expected[12];
+    int n = 0;
+    expected[n++] = std::hypot(2 * hx, ey);
+    expected[n++] = std::hypot(-2 * hx, ey);
+    expected[n++] = std::hypot(0.0f, 2 * hy - ey);
+    expected[n++] = std::hypot(0.0f, -2 * hy - ey);
+    expected[n++] = std::hypot(4 * hx, ey);
+    expected[n++] = std::hypot(-4 * hx, ey);
+    expected[n++] = std::hypot(0.0f, 4 * hy + ey);
+    expected[n++] = std::hypot(0.0f, ey - 4 * hy);
+    for (int sx : {-1, 1})
+        for (int sy : {-1, 1})
+            expected[n++] = std::hypot(sx * 2 * hx, sy * 4 * hy + ey);
+    std::sort(expected, expected + n);
+    int actual[12];
+    for (int i = 0; i < count; ++i) actual[i] = taps[i].off;
+    std::sort(actual, actual + count);
+    bool geometryOk = count == n;
+    for (int i = 0; geometryOk && i < count; ++i) {
+        const int oracle = (int)(expected[i] / 343.0f * 48000.0f + 0.5f);
+        geometryOk = std::fabs((float)(actual[i] - oracle)) <= 1.0f;
+    }
+    Check(geometryOk, "second-order image taps must match shoebox oracle");
+
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.spatial_room.store(0.0f, std::memory_order_relaxed);
+    h->p.spatial_width.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_center.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_mix.store(1.0f, std::memory_order_relaxed);
+    h->p.spatial_headazim.store(0.0f, std::memory_order_relaxed);
+    float io[16 * 2];
+    for (int i = 0; i < 16 * 2; ++i) io[i] = 0.1f;
+    spatial_process(h.get(), io, 16);
+    Check(h->spat_lp[1] > 0.0f, "center dead zone must advance far-ear lowpass state");
+
+    Check(layout_for(7).bc == 6, "6.1 layout must map ch6 to back-center");
+    auto binaural_band_ratio = [](int channel, float frequency) {
+        auto renderer = std::make_unique<auradsp_handle_s>();
+        renderer->sample_rate = 48000.0f;
+        renderer->p.spatial_room.store(0.0f, std::memory_order_relaxed);
+        renderer->p.spatial_width.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_center.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_mix.store(1.0f, std::memory_order_relaxed);
+        renderer->p.spatial_headazim.store(0.0f, std::memory_order_relaxed);
+        float input[512 * 7] = {};
+        float stereo[512 * 2] = {};
+        const double pi = std::acos(-1.0);
+        for (int i = 0; i < 512; ++i)
+            input[i * 7 + channel] = (float)(0.1 * std::sin(2.0 * pi * frequency * i / 48000.0));
+        spatial_binaural_process(renderer.get(), input, stereo, 512, 7);
+        double energy = 0.0;
+        for (int i = 256; i < 512; ++i)
+            energy += (double)stereo[i * 2] * stereo[i * 2] +
+                      (double)stereo[i * 2 + 1] * stereo[i * 2 + 1];
+        return std::sqrt(energy / (2.0 * 256.0));
+    };
+    const float rearRatio = binaural_band_ratio(6, 10000.0f) /
+                            (float)binaural_band_ratio(6, 440.0f);
+    const float frontRatio = binaural_band_ratio(2, 10000.0f) /
+                             (float)binaural_band_ratio(2, 440.0f);
+    Check(rearRatio < frontRatio * 0.8f,
+          "6.1 back-center must use rear pinna geometry");
+    return failures;
+}
+
+int RunReverbStateBoundary() {
+    auto low = std::make_unique<sf_reverb_state_st>();
+    auto high = std::make_unique<sf_reverb_state_st>();
+    sf_presetreverb(low.get(), 44100, SF_REVERB_PRESET_PLATEHIGH);
+    sf_presetreverb(high.get(), 48000, SF_REVERB_PRESET_PLATEHIGH);
+    const double lowDelay = (double)low->outco[7] / 44100.0;
+    const double highDelay = (double)high->outco[7] / 48000.0;
+    Check(std::fabs(lowDelay - highDelay) / highDelay < 0.01,
+          "vendor reverb tuning must preserve physical delay across rates");
+
+    for (int preset = SF_REVERB_PRESET_PLATEHIGH;
+         preset <= SF_REVERB_PRESET_LONGREVERB2; ++preset) {
+        auto rv = std::make_unique<sf_reverb_state_st>();
+        sf_presetreverb(rv.get(), 192000, (sf_reverb_preset)preset);
+        Check(rv->earlyref.delayPWL.size == rv->earlyref.delaytblL[17] + 10 &&
+              rv->earlyref.delayPWR.size == rv->earlyref.delaytblR[17] + 10,
+              "192k early reflections must not clamp their shared delay");
+        Check(rv->combL.size > 8000 && rv->cdelayL.size > 17000 &&
+              rv->cbassd1R.size > 16000 && rv->cbassd2R.size > 5600,
+              "192k osf2 comb and cross delays must not clamp");
+        Check(rv->diffL[0].size > 7000 && rv->cbassap1L.size1 > 21000 &&
+              rv->cbassap1R.size1 > 22000 && rv->cbassap2L.size1 > 13000 &&
+              rv->cbassap2R.size1 > 16000 && rv->cbassap2L.size2 > 9000 &&
+              rv->cbassap2L.size3 > 14000 && rv->cbassap2R.size3 > 15000,
+              "192k osf2 allpass capacities must cover tuned delays");
+        double tail_energy = 0.0;
+        bool finite = true;
+        for (int i = 0; i < 4000; ++i) {
+            const float input = (i == 0) ? 0.5f : 0.0f;
+            float outL = 0.0f, outR = 0.0f;
+            sf_reverb_process(rv.get(), input, input, &outL, &outR);
+            finite = finite && std::isfinite(outL) && std::isfinite(outR);
+            if (i >= 100) tail_energy += (double)outL * outL + (double)outR * outR;
+        }
+        Check(finite && tail_energy > 1e-8,
+              "192k osf2 presets must produce a finite non-empty tail");
+    }
+
+    auto custom = std::make_unique<sf_reverb_state_st>();
+    sf_advancereverb(custom.get(), 192000, 2, 0.0f, -30.0f, -12.0f, 2.5f,
+                     1.0f, 1.0f, 1.0f, 0.25f, 0.15f, 0.7f, 18000.0f,
+                     1000.0f, 16000.0f, 18000.0f, 1.8f, 0.1f);
+    Check(custom->earlyref.delayPWL.size == custom->earlyref.delaytblL[17] + 10,
+          "custom early reflections must retain the 2.5x room capacity");
+    Check(custom->lastdelayL.size >= 38000,
+          "100ms predelay at 192k/osf2 must retain full capacity");
+    Check(sizeof(sf_reverb_state_st) < 8u * 1024u * 1024u,
+          "vendor reverb state must stay below the 8MiB gate");
+
+    auto measure_first_wet = [](float delay) {
+        auto rv = std::make_unique<sf_reverb_state_st>();
+        sf_advancereverb(rv.get(), 48000, 2, 0.0f, -100.0f, -100.0f, 1.0f,
+                         1.0f, 1.0f, 0.0f, 0.25f, 0.15f, 0.7f, 18000.0f,
+                         1000.0f, 16000.0f, 18000.0f, 1.8f, delay);
+        for (int i = 0; i < 12000; ++i) {
+            const float input = (i == 0) ? 1.0f : 0.0f;
+            float outL = 0.0f, outR = 0.0f;
+            sf_reverb_process(rv.get(), input, input, &outL, &outR);
+            if (std::fabs(outL) > 1e-4f) return i;
+        }
+        return -1;
+    };
+    const int firstWet0 = measure_first_wet(0.0f);
+    const int firstWet100 = measure_first_wet(0.1f);
+    Check(firstWet0 >= 0 && std::fabs((float)(firstWet100 - firstWet0 - 4800)) <= 2.0f,
+          "100ms vendor predelay must remain sample accurate");
+
+    auto configure = [](auradsp_handle_s& handle) {
+        handle.sample_rate = 48000.0f;
+        handle.p.reverb_preset.store(-2, std::memory_order_relaxed);
+        handle.p.fv_decay.store(0.7f, std::memory_order_relaxed);
+        handle.p.fv_damp.store(0.5f, std::memory_order_relaxed);
+        handle.p.fv_roomsize.store(1.2f, std::memory_order_relaxed);
+        handle.p.fv_width.store(1.0f, std::memory_order_relaxed);
+        handle.p.fv_wet.store(1.0f, std::memory_order_relaxed);
+        handle.p.fv_dry.store(0.0f, std::memory_order_relaxed);
+        handle.p.reverb_predelay.store(0.0f, std::memory_order_relaxed);
+        handle.p.reverb_lfe.store(0, std::memory_order_relaxed);
+        handle.p.reverb_autogain.store(0, std::memory_order_relaxed);
+        handle.p.reverb_outgain.store(0.0f, std::memory_order_relaxed);
+    };
+    auto mc = std::make_unique<auradsp_handle_s>();
+    configure(*mc);
+    float io[512 * 2] = {};
+    for (int block = 0; block < 9; ++block) {
+        for (int i = 0; i < 512; ++i) {
+            const float s = 0.1f * std::sin(2.0 * 3.14159265358979 * 1000.0 *
+                                           (block * 512 + i) / 48000.0);
+            io[i * 2] = io[i * 2 + 1] = s;
+        }
+        if (block == 8) mc->mc_rev.reset_req.store(1, std::memory_order_relaxed);
+        mc_reverb_process_mc(mc.get(), io, 512, 2);
+    }
+    float maxJump = 0.0f;
+    for (int i = 241; i < 512; ++i)
+        maxJump = (std::max)(maxJump, std::fabs(io[i * 2] - io[(i - 1) * 2]));
+    Check(maxJump < 0.02f, "MC reverb reset must not clear delay state mid-block");
+    Check(mc->mc_rev.fade == 0.0f && mc->mc_rev.clear_pending &&
+          mc->mc_rev.sm_init && mc->mc_rev.len[0] > 2,
+          "MC reverb clear must wait for the next block boundary");
+
+    for (int ch : {2, 8}) {
+        auto gain = std::make_unique<auradsp_handle_s>();
+        configure(*gain);
+        gain->p.reverb_outgain.store(6.0f, std::memory_order_relaxed);
+        gain->rev_g_sm = 1.0f;
+        float silence[128 * 8] = {};
+        mc_reverb_process_mc(gain.get(), silence, 128, ch);
+        const float alpha = std::exp(-1.0f / (0.002f * 48000.0f));
+        const float target = std::pow(10.0f, 6.0f * 0.05f);
+        float expected = 1.0f;
+        for (int i = 0; i < 128; ++i)
+            expected = alpha * expected + (1.0f - alpha) * target;
+        Check(std::fabs(gain->rev_g_sm - expected) < 1e-4f,
+              "MC reverb gain time constant must not depend on channel count");
+    }
+
+    auto mc_tail_rms = [&configure](int block) {
+        auto handle = std::make_unique<auradsp_handle_s>();
+        configure(*handle);
+        std::vector<float> input((size_t)block * 2, 0.0f);
+        input[0] = input[1] = 0.5f;
+        double energy = 0.0;
+        int count = 0;
+        const int total_frames = (int)(0.6 * 48000.0);
+        for (int offset = 0; offset < total_frames; offset += block) {
+            const int frames = (std::min)(block, total_frames - offset);
+            mc_reverb_process_mc(handle.get(), input.data(), frames, 2);
+            if (offset + frames > (int)(0.5 * 48000.0)) {
+                const int begin = (std::max)(0, (int)(0.5 * 48000.0) - offset);
+                for (int i = begin; i < frames; ++i) {
+                    energy += (double)input[i * 2] * input[i * 2] +
+                              (double)input[i * 2 + 1] * input[i * 2 + 1];
+                    count += 2;
+                }
+            }
+            std::fill(input.begin(), input.end(), 0.0f);
+        }
+        return std::sqrt(energy / count);
+    };
+    const double tail128 = mc_tail_rms(128);
+    const double tail512 = mc_tail_rms(512);
+    const double tail2048 = mc_tail_rms(2048);
+    Check(std::fabs(tail128 - tail512) / (std::max)(tail128, tail512) < 0.05 &&
+          std::fabs(tail512 - tail2048) / (std::max)(tail512, tail2048) < 0.05,
+          "MC reverb decay must be invariant to block size");
+    return failures;
+}
+
+int RunMultimodalEqBoundary() {
+    auto jdsp = std::make_unique<JamesDSPLib>();
+    std::memset(jdsp.get(), 0, sizeof(JamesDSPLib));
+    jdsp->fs = 48000.0;
+    double freq[NUMPTS] = {};
+    double gain[NUMPTS] = {};
+    for (int i = 0; i < NUMPTS; ++i) {
+        freq[i] = 20.0 * std::pow(1000.0, (double)i / (NUMPTS - 1));
+        gain[i] = (i == 0) ? -100.0 : ((i == NUMPTS - 1) ? 100.0 : 0.0);
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp.get(), 0, 1, freq, gain);
+    Check(jdsp->mEQ.gain[1] == -64.0, "first multimodal EQ gain must clamp to -64 dB");
+    Check(jdsp->mEQ.gain[NUMPTS] == 64.0, "last multimodal EQ gain must clamp to +64 dB");
+    Check(jdsp->mEQ.gain[NUMPTS + 1] == 64.0, "Nyquist endpoint must inherit clamped gain");
+    return failures;
+}
+
+int RunPoolFirstBlock() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->max_block = 512;
+    JamesDSPGlobalMemoryAllocation();
+    Check(JamesDSPInit(&h->jdsp, 512, 48000.0f) == 1,
+          "init legacy core for first-block pool reload");
+    eq_pool_alloc(h.get());
+    arbmag_pool_alloc(h.get());
+    h->p.eq_enable.store(1, std::memory_order_relaxed);
+    apply_eq(h.get());
+    h->jdsp.blockSize = 0;
+    h->lat_block_frames.store(0, std::memory_order_relaxed);
+    eq_pool_reload(h.get());
+    const int eqBank = h->eq_pool.active.load(std::memory_order_acquire);
+    Check(h->eq_pool.bank[eqBank].loaded != 0,
+          "EQ pool reload must use max_block before first RT block");
+
+    char arb[] = "GraphicEQ: 20 0; 1000 6; 20000 0";
+    ArbitraryResponseEqualizerStringParser(&h->jdsp, arb);
+    Check(h->jdsp.arbMag.instance.filterLen > 0, "ArbMag fixture must build an IR");
+    h->p.arbmag_ready.store(1, std::memory_order_relaxed);
+    h->p.arbmag_enable.store(1, std::memory_order_relaxed);
+    apply_arbmag(h.get());
+    const int arbInitial = h->arbmag_pool.active.load(std::memory_order_acquire);
+    Check(h->arbmag_pool.bank[arbInitial].loaded != 0,
+          "ArbMag pool fixture must load before blockSize is cleared");
+    h->jdsp.blockSize = 0;
+    h->lat_block_frames.store(0, std::memory_order_relaxed);
+    arbmag_pool_reload(h.get());
+    const int arbBank = h->arbmag_pool.active.load(std::memory_order_acquire);
+    Check(h->arbmag_pool.bank[arbBank].loaded != 0,
+          "ArbMag pool reload must use max_block before first RT block");
+    eq_pool_free(h.get());
+    arbmag_pool_free(h.get());
+    JamesDSPFree(&h->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    return failures;
+}
+
+int RunLimiterDequeBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.limiter_enable.store(1, std::memory_order_relaxed);
+    h->p.limiter_lookahead.store(1, std::memory_order_relaxed);
+    h->p.limiter_link.store(0, std::memory_order_relaxed);
+    h->p.limiter_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.limiter_threshold.store(0.0f, std::memory_order_relaxed);
+    h->p.limiter_release_ms.store(100.0f, std::memory_order_relaxed);
+    float io[16 * 8] = {};
+    h->mc_limiter_la_len = 72;
+    limiter_process_mc(h.get(), io, 16, 8);
+    h->mc_limiter_la_len = 36;
+    limiter_process_mc(h.get(), io, 16, 8);
+    for (int c = 0; c < 8; ++c)
+        Check(h->mc_limiter_dq_len[c] == 36,
+              "each limiter channel must reset its deque when lookahead changes");
+    return failures;
+}
+
+void test_compressor() {
+    const std::size_t oldBufEnd =
+        offsetof(FFTCompander, oldBuf) +
+        sizeof(((FFTCompander*)nullptr)->oldBuf);
+    const std::size_t pchAlignment = alignof(ierper);
+    const std::size_t alignedPchOffset =
+        ((oldBufEnd + pchAlignment - 1) / pchAlignment) * pchAlignment;
+    Check(offsetof(FFTCompander, pch) == alignedPchOffset,
+          "compressor pch must retain its pre-P-069 offset");
+    Check(offsetof(FFTCompander, thresholdDb) > offsetof(FFTCompander, isMono),
+          "compressor thresholdDb must follow the pre-existing fields");
+    Check(offsetof(FFTCompander, ratio) > offsetof(FFTCompander, isMono),
+          "compressor ratio must follow the pre-existing fields");
+
+    // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
+    auto cm = std::make_unique<FFTCompander>();
+    cm->thresholdDb = -18.0f;
+    cm->ratio = 4.0f;
+    cm->oldBuf[0] = -18.0f;
+    cm->DREmult[0] = -0.35f;
+    cm->headRoomdB = 10.0f;
+
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
+          "gain must use threshold and ratio");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,
+          "below threshold must be unity");
+
+    cm->ratio = 1.0f;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f)) < 1e-6f,
+          "ratio 1 must be unity");
+
+    cm->ratio = 4.0f;
+    cm->DREmult[0] = 0.35f;
+    Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
+          "positive band coefficient must still expand");
+
+    auto initialized = std::make_unique<FFTCompander>();
+    FFTCompanderInit(initialized.get(), 48000.0f, 0, 3, 1.0);
+    Check(initialized->oldBuf[0] == -100.0f,
+          "compressor detector must start at -100 dB");
+
+    auto identity = std::make_unique<auradsp_handle_s>();
+    identity->sample_rate = 48000.0f;
+    JamesDSPGlobalMemoryAllocation();
+    if (JamesDSPInit(&identity->jdsp, 64, 48000.0f) != 1) {
+        Check(false, "init legacy core for compressor band identity");
+        JamesDSPGlobalMemoryDeallocation();
+        return;
+    }
+    const double identityFreqs[7] = {95.0, 400.0, 200.0, 800.0, 1600.0, 3400.0, 7500.0};
+    const double identityGains[7] = {-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70};
+    const double expectedFreqs[7] = {95.0, 400.0, 401.0, 800.0, 1600.0, 3400.0, 7500.0};
+    for (int i = 0; i < 7; ++i) {
+        identity->p.comp_freq[i].store((float)identityFreqs[i], std::memory_order_relaxed);
+        identity->p.comp_gain[i].store((float)identityGains[i], std::memory_order_relaxed);
+    }
+    identity->p.comp_enable.store(1, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
+    for (int i = 0; i < 7; ++i) {
+        identityPreserved = identityPreserved &&
+            identity->jdsp.compActive[0]->freq2[i + 1] == expectedFreqs[i] &&
+            std::fabs(identity->jdsp.compActive[0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+    }
+    Check(identityPreserved,
+          "compressor frequency clamping must not reorder band gains");
+    JamesDSPFree(&identity->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+}
+
+void test_compressor_commit_retry() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    JamesDSPGlobalMemoryAllocation();
+    if (JamesDSPInit(&h->jdsp, 64, 48000.0f) != 1) {
+        Check(false, "init legacy core for compressor commit retry");
+        JamesDSPGlobalMemoryDeallocation();
+        return;
+    }
+
+    const double freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+    const double gains[7] = {-0.35f, -0.3f, -0.25f, -0.2f, -0.15f, -0.1f, -0.05f};
+    for (int i = 0; i < 7; ++i) {
+        h->p.comp_freq[i].store((float)freqs[i], std::memory_order_relaxed);
+        h->p.comp_gain[i].store((float)gains[i], std::memory_order_relaxed);
+    }
+    h->p.comp_enable.store(1, std::memory_order_relaxed);
+    h->p.comp_threshold.store(-12.0f, std::memory_order_relaxed);
+    h->p.comp_ratio.store(8.0f, std::memory_order_relaxed);
+    h->p.comp_timeconstant.store(0.14f, std::memory_order_relaxed);
+    h->p.comp_granularity.store(1, std::memory_order_relaxed);
+    h->p.comp_tfresolution.store(3, std::memory_order_relaxed);
+
+    FFTCompander* before[AURA_COMP_CHANNELS];
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
+        before[ch] = h->jdsp.compActive[ch];
+
+    // Deterministic -4 after seven channels publish: no timing race and no production hook.
+    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = nullptr;
+    apply_comp(h.get());
+    bool published = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS - 1; ++ch) {
+        published = published && h->jdsp.compActive[ch] != before[ch] &&
+                    h->jdsp.compActive[ch]->thresholdDb == -12.0f &&
+                    h->jdsp.compActive[ch]->ratio == 8.0f;
+    }
+    Check(published, "failed commit must retain channels already published");
+    Check(h->jdsp.compActive[AURA_COMP_CHANNELS - 1] == nullptr,
+          "failure point must remain unpublished");
+    Check(h->jdsp.compEnabled == 0,
+          "failed commit must not newly enable the compressor");
+    Check(h->jdsp.compForceRefresh == 1,
+          "failed commit must request a retry");
+    CompressorEnable(&h->jdsp, 1);
+    Check(h->jdsp.compEnabled == 0,
+          "legacy enable must also stay disabled after a failed refresh");
+    Check(h->jdsp.compForceRefresh == 1,
+          "legacy enable must preserve the retry request after failure");
+
+    float input[64];
+    float output[64];
+    for (int i = 0; i < 64; ++i)
+        input[i] = 0.1f * std::sin(2.0f * 3.14159265358979f * 1000.0f * i / 48000.0f);
+    bool bypassFinite = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        CompressorProcessChannel(&h->jdsp, ch, input, output, 64,
+                                 h->jdsp.compEnabled);
+        for (int i = 0; i < 64; ++i)
+            bypassFinite = bypassFinite && std::isfinite(output[i]) && output[i] == input[i];
+    }
+    Check(bypassFinite, "disabled compressor must bypass with finite output after failure");
+
+    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
+    h->p.comp_threshold.store(-6.0f, std::memory_order_relaxed);
+    h->p.comp_ratio.store(2.0f, std::memory_order_relaxed);
+    apply_comp(h.get());
+    Check(h->jdsp.compEnabled == 1 && h->jdsp.compForceRefresh == 0,
+          "retry must enable the compressor only after all channels publish");
+    bool converged = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        converged = converged && h->jdsp.compActive[ch] != nullptr &&
+                    h->jdsp.compActive[ch]->thresholdDb == -6.0f &&
+                    h->jdsp.compActive[ch]->ratio == 2.0f;
+    }
+    Check(converged, "retry must converge already-published and pending channels");
+
+    bool processedFinite = true;
+    for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
+        CompressorProcessChannel(&h->jdsp, ch, input, output, 64, 1);
+        for (float sample : output)
+            processedFinite = processedFinite && std::isfinite(sample);
+    }
+    Check(processedFinite, "retried compressor must produce finite output on every channel");
+
+    JamesDSPFree(&h->jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+}
+}
+
+int main(int argc, char** argv) {
+    const char* mode = (argc > 1) ? argv[1] : "liveprog";
+    if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
+    else if (std::strcmp(mode, "multimodal_eq") == 0) failures += RunMultimodalEqBoundary();
+    else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
+    else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
+    else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
+    else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
+    else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
+    else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
+    else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
+    else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
+    else if (std::strcmp(mode, "compressor") == 0) test_compressor();
+    else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
+    else failures += RunLiveProgBoundary();
+    if (failures != 0) return 1;
+    std::puts("dsp boundary safety: all checks passed");
+    return 0;
+}

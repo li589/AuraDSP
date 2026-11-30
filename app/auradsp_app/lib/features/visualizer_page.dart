@@ -15,6 +15,8 @@
  *                    FluidDynamics, ParticleTornado, GpuShader, Milkdrop, Atmosphere
  *   - views/       : VisualizerStage, VisualizerHud, VisualizerDrawer, VisualizerMeters, VisualizerDbScale
  */
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -33,24 +35,32 @@ import '../ui/path_picker_dialog.dart';
 import 'chrome.dart';
 import 'visualizer/lyrics/parsers/lrc_parser.dart';
 import 'visualizer/lyrics/services/media_sync_service.dart';
+import 'visualizer/plugins/milkdrop_builtins.dart';
+import 'visualizer/plugins/milkdrop_preset.dart';
+import 'visualizer/plugins/projectm_native_bridge.dart';
 import 'visualizer/views/visualizer_drawer_widgets.dart';
 import 'visualizer/views/visualizer_meters.dart';
 import 'visualizer/views/visualizer_stage.dart';
 
 class VisualizerPage extends StatefulWidget {
   final AppModel model;
-  const VisualizerPage({super.key, required this.model});
+  final MediaSyncService? mediaSync;
+  const VisualizerPage({super.key, required this.model, this.mediaSync});
 
   @override
   State<VisualizerPage> createState() => _VisualizerPageState();
 }
 
 class _VisualizerPageState extends State<VisualizerPage> {
-  /// 媒体同步服务：构造时带上配置里的歌词来源（预置在首次访问页面时创建）。
-  late final MediaSyncService _mediaSync = MediaSyncService(
-    lyricsSource: widget.model.visualizerConfig.value.lyricsSource,
-  );
+  /// 媒体同步服务：优先使用注入实例（测试），默认使用全局共享单例常驻监听。
+  late final MediaSyncService _mediaSync =
+      widget.mediaSync ?? MediaSyncService.instance;
   bool _drawerOpen = false;
+
+  /// 可视化设置范围（2026-11-23）：false = 全局设置档，
+  /// true = 当前预设档（当前风格单独覆盖）。页面级状态，
+  /// 抽屉开关不丢。
+  bool _vizScopePreset = false;
   VisualizerDisplayMode _displayMode = VisualizerDisplayMode.restore;
   final FocusNode _focusNode = FocusNode();
 
@@ -67,6 +77,10 @@ class _VisualizerPageState extends State<VisualizerPage> {
   /// 造成 UI 不跟手与大量短命对象。此处只在“是否在播放”翻转时触发重建。
   final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
 
+  /// 扫描或载入的 MilkDrop 预设列表（默认含内置回退拓扑预设）
+  List<MilkdropPreset> _milkdropPresets = MilkdropPreset.builtInPresets;
+  int _milkdropPickGeneration = 0;
+
   /// OS 全屏请求串行化：快速连点时保证「最后一次意图」最终生效。
   Future<void> _fullscreenChain = Future<void>.value();
 
@@ -80,11 +94,13 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final cfg = widget.model.visualizerConfig.value;
     _lyricsEnabled = cfg.showLyrics;
     _lastLyricsSource = cfg.lyricsSource;
+    _mediaSync.setLyricsSource(_lastLyricsSource);
     widget.model.visualizerConfig.addListener(_onVisualizerConfigChanged);
-    // 页面初始即为可视页时（如应用直接恢复到可视化页）不会触发变更回调，这里兜底启动
-    if (widget.model.visiblePage.value == AppPage.visualizer) {
-      _mediaSync.startAutoSync();
-    }
+    // 确保媒体监听已启动（启动时常驻开启，此处保证状态）
+    _mediaSync.startAutoSync();
+    // 内置 MilkDrop 预设资产落盘（原生桥只吃真实路径，见
+    // MilkdropBuiltinStaging）；失败已在内部留痕，不阻断页面。
+    unawaited(MilkdropBuiltinStaging.ensureStaged());
   }
 
   @override
@@ -99,7 +115,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
     _focusNode.dispose();
     _helpController.dispose();
-    _mediaSync.dispose();
+    if (widget.mediaSync != null) {
+      widget.mediaSync!.dispose();
+    }
     super.dispose();
   }
 
@@ -111,8 +129,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
-  /// 可视化配置变化：歌词开关翻转 → 启停媒体监听；歌词来源切换 → 换源重试。
-  /// 这样预设载入 / 会话恢复 / 抽屉修改三条路径都走同一反应逻辑。
+  /// 可视化配置变化：歌词来源切换 → 换源重试；歌词显示开关切换仅控制舞台覆盖层。
   void _onVisualizerConfigChanged() {
     final cfg = widget.model.visualizerConfig.value;
     if (cfg.lyricsSource != _lastLyricsSource) {
@@ -121,26 +138,18 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
     if (cfg.showLyrics != _lyricsEnabled) {
       _lyricsEnabled = cfg.showLyrics;
-      if (cfg.showLyrics) {
-        _mediaSync.startAutoSync();
-      } else {
-        _mediaSync.stopAutoSync();
-      }
     }
   }
 
   void _onVisiblePageChanged() {
     if (!mounted) return;
     if (widget.model.visiblePage.value == AppPage.visualizer) {
-      // 首次进入页面才启动系统媒体监听，避免应用启动即拉起常驻进程
       _mediaSync.startAutoSync();
       // 回到页面时恢复键盘焦点，F11 / Esc 立即可用
       _focusNode.requestFocus();
       return;
     }
-    // 离开页面即停媒体监听：旧实现只在关闭歌词时停订阅，切页后
-    // SMTC PowerShell 子进程仍每秒轮询（审查发现的后台空转）。
-    _mediaSync.stopAutoSync();
+    // 离开页面时保持后台媒体与时间轴追踪不中断，以便随时切回时已同步进度
     if (_displayMode != VisualizerDisplayMode.restore) {
       _applyDisplayMode(VisualizerDisplayMode.restore);
     }
@@ -152,7 +161,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
   void _toggleLyrics() {
     final cfg = widget.model.visualizerConfig.value;
     // 启停媒体监听由 _onVisualizerConfigChanged 统一响应（预设/会话同路径）
-    widget.model.setVisualizerConfig(cfg.copyWith(showLyrics: !cfg.showLyrics));
+    widget.model.applyVisualizerEdit(cfg.copyWith(showLyrics: !cfg.showLyrics));
   }
 
   /// 手动加载本地 LRC 文件（在线检索无结果或离线曲目时的兜底）。
@@ -178,6 +187,67 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final doc = LrcParser.parse(read.text!);
     if (doc.isNotEmpty) {
       _mediaSync.loadLyricDocument(doc);
+    }
+  }
+
+  /// 打开单个 Winamp MilkDrop 预设文件 (.milk)
+  Future<void> _pickMilkdropPreset() async {
+    final generation = ++_milkdropPickGeneration;
+    final l = l10nOf(context);
+    final path = await AuraPathPickerDialog.show(
+      context,
+      title: l.visualizerPickMilkdropFile,
+      prompt: l.visualizerPickMilkdropFile,
+      allowedExtensions: const ['milk'],
+      memorySlot: PathMemory.slotMilkdropPreset,
+      confirmLabel: l.visualizerPickMilkdropFile,
+    );
+    if (path == null || path.isEmpty) return;
+
+    final preset = await MilkdropPreset.parseFileAsync(path);
+    if (!mounted || generation != _milkdropPickGeneration) return;
+    MilkdropPreset.remember(preset);
+    final cfg = widget.model.visualizerConfig.value;
+    setState(() {
+      if (!_milkdropPresets.any((p) => p.filePath == path)) {
+        _milkdropPresets = [preset, ..._milkdropPresets];
+      }
+    });
+    widget.model.applyVisualizerEdit(
+      cfg.copyWith(style: VisualizerStyle.projectM, milkdropPresetPath: path),
+    );
+  }
+
+  /// 导入 MilkDrop 预设包目录 (.milk 集合)
+  Future<void> _pickMilkdropDirectory() async {
+    final generation = ++_milkdropPickGeneration;
+    final l = l10nOf(context);
+    final path = await AuraPathPickerDialog.show(
+      context,
+      title: l.visualizerPickMilkdropFolder,
+      prompt: l.visualizerPickMilkdropFolder,
+      mode: ResourcePickMode.directory,
+      memorySlot: PathMemory.slotMilkdropDir,
+      confirmLabel: l.visualizerPickMilkdropFolder,
+    );
+    if (path == null || path.isEmpty) return;
+
+    final presets = await MilkdropPresetScanner.scanDirectoryAsync(path);
+    if (!mounted || generation != _milkdropPickGeneration) return;
+    for (final preset in presets) {
+      MilkdropPreset.remember(preset);
+    }
+    if (presets.isNotEmpty) {
+      final cfg = widget.model.visualizerConfig.value;
+      setState(() {
+        _milkdropPresets = presets;
+      });
+      widget.model.applyVisualizerEdit(
+        cfg.copyWith(
+          style: VisualizerStyle.projectM,
+          milkdropPresetPath: presets.first.filePath,
+        ),
+      );
     }
   }
 
@@ -274,6 +344,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final p = paletteOf(context);
     final l = l10nOf(context);
     final expanded = _displayMode.isExpanded;
+    final projectMBridge = ProjectMBridgeFactory.instance;
 
     return HelpVisibilityScope(
       controller: _helpController,
@@ -288,142 +359,205 @@ class _VisualizerPageState extends State<VisualizerPage> {
           autofocus: true,
           onKeyEvent: _handleKeyEvent,
           child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 背景微动微晕
-          AmbientSpectrum(spectrum: widget.model.spectrum, palette: p),
-          if (p.isDark) const GrainOverlay(),
+            fit: StackFit.expand,
+            children: [
+              // 背景微动微晕
+              AmbientSpectrum(spectrum: widget.model.spectrum, palette: p),
+              if (p.isDark) const GrainOverlay(),
 
-          // 主内容层：标准工作区 ↔ 铺满；页头与电平表随档位平滑折叠
-          Positioned.fill(
-            child: AnimatedPadding(
-              duration: AuraDur.base,
-              curve: AuraCurve.emphasized,
-              padding: expanded
-                  ? EdgeInsets.zero
-                  : EdgeInsets.fromLTRB(
-                      context.responsivePageX,
-                      AuraSpace.pageTop,
-                      context.responsivePageX,
-                      AuraSpace.pageBottom,
-                    ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: expanded
-                        ? double.infinity
-                        : context.responsiveMaxW,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 顶栏标头（非还原档折叠为 0 高）
-                      AnimatedSwitcher(
-                        duration: AuraDur.base,
-                        switchInCurve: AuraCurve.emphasized,
-                        switchOutCurve: AuraCurve.emphasized,
-                        transitionBuilder: (child, animation) => SizeTransition(
-                          sizeFactor: animation,
-                          alignment: Alignment.topCenter,
-                          child: FadeTransition(
-                            opacity: animation,
-                            child: child,
-                          ),
+              // 主内容层：标准工作区 ↔ 铺满；页头与电平表随档位平滑折叠
+              Positioned.fill(
+                child: AnimatedPadding(
+                  duration: AuraDur.base,
+                  curve: AuraCurve.emphasized,
+                  padding: expanded
+                      ? EdgeInsets.zero
+                      : EdgeInsets.fromLTRB(
+                          context.responsivePageX,
+                          AuraSpace.pageTop,
+                          context.responsivePageX,
+                          AuraSpace.pageBottom,
                         ),
-                        child: expanded
-                            ? const SizedBox(
-                                key: ValueKey('visualizer-header-hidden'),
-                                width: double.infinity,
-                              )
-                            : Column(
-                                key: const ValueKey('visualizer-header'),
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  PageHeader(
-                                    eyebrow: l.pageVisualizerEyebrow,
-                                    title: l.pageVisualizerTitle,
-                                    trailing: VisualizerPeakReadout(
-                                      spectrum: widget.model.spectrum,
-                                      label: l.peakLabel,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: expanded
+                            ? double.infinity
+                            : context.responsiveMaxW,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 顶栏标头（非还原档折叠为 0 高）
+                          AnimatedSwitcher(
+                            duration: AuraDur.base,
+                            switchInCurve: AuraCurve.emphasized,
+                            switchOutCurve: AuraCurve.emphasized,
+                            transitionBuilder: (child, animation) =>
+                                SizeTransition(
+                                  sizeFactor: animation,
+                                  alignment: Alignment.topCenter,
+                                  child: FadeTransition(
+                                    opacity: animation,
+                                    child: child,
+                                  ),
+                                ),
+                            child: expanded
+                                ? const SizedBox(
+                                    key: ValueKey('visualizer-header-hidden'),
+                                    width: double.infinity,
+                                  )
+                                : Column(
+                                    key: const ValueKey('visualizer-header'),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      PageHeader(
+                                        eyebrow: l.pageVisualizerEyebrow,
+                                        title: l.pageVisualizerTitle,
+                                        trailing: VisualizerPeakReadout(
+                                          spectrum: widget.model.spectrum,
+                                          label: l.peakLabel,
+                                          active: active,
+                                        ),
+                                      ),
+                                      const SizedBox(height: AuraSpace.xl),
+                                    ],
+                                  ),
+                          ),
+
+                          // 核心视效舞台（三档共用同一实例，状态与动画不重建）
+                          Expanded(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: _playing,
+                              builder: (_, playing, _) => VisualizerStage(
+                                playing: playing,
+                                spectrum: widget.model.spectrum,
+                                levelL: widget.model.levelL,
+                                levelR: widget.model.levelR,
+                                projectmPcm: widget.model.projectmPcmSnapshot,
+                                projectMBridge: projectMBridge,
+                                config: config,
+                                displayMode: _displayMode,
+                                onStyleChanged: (st) =>
+                                    widget.model.applyVisualizerEdit(
+                                      config.copyWith(style: st),
+                                    ),
+                                onToggleStageMode: _toggleStageMode,
+                                onDisplayModeChanged: _applyDisplayMode,
+                                onToggleLyrics: _toggleLyrics,
+                                onOpenDrawer: _openDrawer,
+                                onOpenLocalLrc: _pickLocalLrc,
+                                onPickMilkdropFile: _pickMilkdropPreset,
+                                onPickMilkdropFolder: _pickMilkdropDirectory,
+                                milkdropPresets: _milkdropPresets,
+                                onSelectMilkdropPreset: (preset) {
+                                  _milkdropPickGeneration++;
+                                  MilkdropPreset.remember(preset);
+                                  final cfg =
+                                      widget.model.visualizerConfig.value;
+                                  widget.model.applyVisualizerEdit(
+                                    cfg.copyWith(
+                                      style: VisualizerStyle.projectM,
+                                      milkdropPresetPath: preset.filePath,
+                                    ),
+                                  );
+                                },
+                                isProjectMNativeActive:
+                                    projectMBridge.isAvailable,
+                                mediaSync: _mediaSync,
+                                emptyText: l.noAudio,
+                                active: active,
+                              ),
+                            ),
+                          ),
+
+                          // 底部声学测量电平（非还原档折叠为 0 高）
+                          AnimatedSwitcher(
+                            duration: AuraDur.base,
+                            switchInCurve: AuraCurve.emphasized,
+                            switchOutCurve: AuraCurve.emphasized,
+                            transitionBuilder: (child, animation) =>
+                                SizeTransition(
+                                  sizeFactor: animation,
+                                  alignment: Alignment.bottomCenter,
+                                  child: FadeTransition(
+                                    opacity: animation,
+                                    child: child,
+                                  ),
+                                ),
+                            child: expanded
+                                ? const SizedBox(
+                                    key: ValueKey('visualizer-meters-hidden'),
+                                    width: double.infinity,
+                                  )
+                                : Padding(
+                                    key: const ValueKey('visualizer-meters'),
+                                    padding: const EdgeInsets.only(
+                                      top: AuraSpace.xl,
+                                    ),
+                                    child: VisualizerMeters(
+                                      model: widget.model,
                                       active: active,
                                     ),
                                   ),
-                                  const SizedBox(height: AuraSpace.xl),
-                                ],
-                              ),
-                      ),
-
-                      // 核心视效舞台（三档共用同一实例，状态与动画不重建）
-                      Expanded(
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _playing,
-                          builder: (_, playing, _) => VisualizerStage(
-                            playing: playing,
-                            spectrum: widget.model.spectrum,
-                            levelL: widget.model.levelL,
-                            levelR: widget.model.levelR,
-                            config: config,
-                            displayMode: _displayMode,
-                            onStyleChanged: (st) => widget.model
-                                .setVisualizerConfig(config.copyWith(style: st)),
-                            onToggleStageMode: _toggleStageMode,
-                            onDisplayModeChanged: _applyDisplayMode,
-                            onToggleLyrics: _toggleLyrics,
-                            onOpenDrawer: _openDrawer,
-                            onOpenLocalLrc: _pickLocalLrc,
-                            mediaSync: _mediaSync,
-                            emptyText: l.noAudio,
-                            active: active,
                           ),
-                        ),
+                        ],
                       ),
-
-                      // 底部声学测量电平（非还原档折叠为 0 高）
-                      AnimatedSwitcher(
-                        duration: AuraDur.base,
-                        switchInCurve: AuraCurve.emphasized,
-                        switchOutCurve: AuraCurve.emphasized,
-                        transitionBuilder: (child, animation) => SizeTransition(
-                          sizeFactor: animation,
-                          alignment: Alignment.bottomCenter,
-                          child: FadeTransition(
-                            opacity: animation,
-                            child: child,
-                          ),
-                        ),
-                        child: expanded
-                            ? const SizedBox(
-                                key: ValueKey('visualizer-meters-hidden'),
-                                width: double.infinity,
-                              )
-                            : Padding(
-                                key: const ValueKey('visualizer-meters'),
-                                padding: const EdgeInsets.only(
-                                  top: AuraSpace.xl,
-                                ),
-                                child: VisualizerMeters(
-                                  model: widget.model,
-                                  active: active,
-                                ),
-                              ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
 
-          // 浮动参数抽屉：淡入 + 右侧滑入，关闭时反向过渡
-          VisualizerDrawerOverlay(
-            open: _drawerOpen,
-            config: config,
-            onConfigChanged: (newCfg) =>
-                widget.model.setVisualizerConfig(newCfg),
-            onClose: _closeDrawer,
-            onResetToDefaults: () =>
-                widget.model.setVisualizerConfig(const VisualizerConfig()),
-          ),
+              // 浮动参数抽屉：淡入 + 右侧滑入，关闭时反向过渡
+              VisualizerDrawerOverlay(
+                open: _drawerOpen,
+                config: config,
+                onConfigChanged: (newCfg) {
+                  if (newCfg.milkdropPresetPath != config.milkdropPresetPath) {
+                    _milkdropPickGeneration++;
+                  }
+                  // 范围分流（2026-11-23）：预设档写当前风格覆盖表，
+                  // 全局档写全局配置；显示值恒为生效配置。
+                  if (_vizScopePreset) {
+                    widget.model.setVisualizerStyleOverride(newCfg);
+                  } else {
+                    // [审查 Dart-F2] 全局档以原始全局为基底施加
+                    // 改动字段，避免当前风格覆盖值被烤进全局。
+                    widget.model.applyVisualizerEdit(newCfg);
+                  }
+                },
+                onClose: _closeDrawer,
+                onResetToDefaults: () {
+                  // 复位按档：预设档 = 当前风格恢复跟随全局；
+                  // 全局档 = 只复位调谐参数（审查 F5，user 裁定
+                  // 2026-11-25：风格/歌词/MilkDrop 选择保留）。
+                  if (_vizScopePreset) {
+                    widget.model.clearVisualizerStyleOverride();
+                  } else {
+                    widget.model.resetVisualizerTuningToDefaults();
+                  }
+                },
+                scopePreset: _vizScopePreset,
+                onScopeChanged: (v) => setState(() => _vizScopePreset = v),
+                hasStyleOverride: widget.model.visualizerHasStyleOverride,
+                onPickMilkdropFile: _pickMilkdropPreset,
+                onPickMilkdropFolder: _pickMilkdropDirectory,
+                milkdropPresets: _milkdropPresets,
+                onSelectMilkdropPreset: (preset) {
+                  _milkdropPickGeneration++;
+                  MilkdropPreset.remember(preset);
+                  final cfg = widget.model.visualizerConfig.value;
+                  widget.model.applyVisualizerEdit(
+                    cfg.copyWith(
+                      style: VisualizerStyle.projectM,
+                      milkdropPresetPath: preset.filePath,
+                    ),
+                  );
+                },
+                isProjectMNativeActive: projectMBridge.isAvailable,
+                projectMStatusText: projectMBridge.statusDescription,
+              ),
             ],
           ),
         ),

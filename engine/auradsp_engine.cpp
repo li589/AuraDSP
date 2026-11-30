@@ -17,7 +17,9 @@
  * 结果写 SPSC 环（引擎只写，UI 只读）。
  */
 #include "auradsp_engine.h"
+#include "chain/channel_map.h"
 #include "engine_internal.h"
+#include "geometry_snapshot.h"
 #include "platform/port/env.h"
 #include "plugins/integration/plugin_chain_adapter.h"
 
@@ -94,6 +96,90 @@ void global_unref() {
     /* 有意不调用 JamesDSPGlobalMemoryDeallocation：NSEEL 卸载期风险 > 退出前泄漏 */
 }
 
+/* 调用方必须持有 h->ctrl_mutex。只发布 pending，绝不从控制线程改 active。 */
+static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels,
+                                              int32_t mode, uint64_t* generation) {
+    if (!h || (channels != 2 && channels != 4 && channels != 6 && channels != 8) ||
+        (mode != 0 && mode != 1)) {
+        return AURADSP_E_PARAM;
+    }
+    const uint64_t current =
+        h->pending_generation.load(std::memory_order_seq_cst);
+    const int32_t old_channels = h->pending_channels.load(std::memory_order_seq_cst);
+    const int32_t old_mode = h->pending_mode.load(std::memory_order_seq_cst);
+    if (current != 0 && old_channels == channels && old_mode == mode) {
+        /* 相同请求不制造新代，也不重新 arm reset；宿主继续等待当前 pending
+         * 激活即可，不会被自身重复请求永久卡在过渡块。 */
+        if (generation) *generation = current;
+        return AURADSP_OK;
+    }
+    uint64_t next = 0;
+    if (!auradsp_detail::next_geometry_generation(current, &next)) {
+        return AURADSP_E_STATE;  /* 0 或耗尽：失败关闭，绝不回绕压掉真实变更。 */
+    }
+    /* 整个控制侧准备期间 pending generation 保持哨兵 0。RT 只能保留旧
+     * active；channel hint、reverb/liveprog 重配与 reset_req 全部就绪后，
+     * 才最后发布新代号。 */
+    auradsp_detail::begin_geometry_publication(h->pending_generation);
+    h->pending_channels.store(channels, std::memory_order_seq_cst);
+    h->pending_mode.store(mode, std::memory_order_seq_cst);
+    if (old_channels != channels) {
+        const int32_t old_def = (int32_t)ch_mask_no_lfe_for(old_channels);
+        const int32_t new_def = (int32_t)ch_mask_no_lfe_for(channels);
+        if (h->p.dyneq_channels.load(std::memory_order_relaxed) == old_def)
+            h->p.dyneq_channels.store(new_def, std::memory_order_relaxed);
+        if (h->p.exciter_channels.load(std::memory_order_relaxed) == old_def)
+            h->p.exciter_channels.store(new_def, std::memory_order_relaxed);
+        auradsp::plugin_chain_set_channel_hint(h, channels);
+    }
+    if (old_channels != channels || old_mode != mode) {
+        compute_latency(h, &h->latency_ms);
+        reset_channel_state(h, next);  /* 最后置 reset_req；下一次激活同块消费。 */
+    }
+    if (!auradsp_detail::finish_geometry_publication(h->pending_generation, next))
+        return AURADSP_E_STATE;
+    if (generation) *generation = next;
+    return AURADSP_OK;
+}
+
+template <typename A, typename B>
+static bool geometry_equal(const A& a, const B& b) {
+    return a.generation == b.generation && a.channels == b.channels &&
+           a.mode == b.mode;
+}
+
+static bool geometry_valid(const auradsp_geometry& g) {
+    return g.generation != 0 &&
+           (g.channels == 2 || g.channels == 4 || g.channels == 6 ||
+            g.channels == 8) &&
+           (g.mode == 0 || g.mode == 1);
+}
+
+/* [PATCHED-AuraDSP P-060] Shared cleanup for partial create and destroy. */
+static void cleanup_handle(auradsp_handle h) {
+    if (!h) return;
+    auradsp::plugin_chain_reset(h);
+    arbmag_pool_free(h);
+    eq_pool_free(h);
+    delete[] h->fft_scratch;
+    delete[] h->hann;
+    delete[] h->viz_hist;
+    delete[] h->eq_in_hist;
+    delete[] h->pcm_hist;
+    delete[] h->shelf_scratch;
+    delete[] h->conv_scratch;
+    delete[] h->mx_scratch;
+    delete[] h->mx_stereo;
+    delete[] h->haas_ring;
+    free(h->lp_code);
+    mc_liveprog_destroy(h->mc_lp);
+    h->mc_lp = nullptr;
+    free(h->lp_mc_code);
+    free(h->eq_curve);
+    free(h->arbmag_string);
+    delete h;
+}
+
 /* ================= ABI 实现 ================= */
 
 extern "C" {
@@ -102,7 +188,8 @@ const char* auradsp_version(void) { return AURADSP_VERSION; }
 uint32_t    auradsp_abi(void) { return AURADSP_ABI; }
 
 auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
-    if (sample_rate < 8000 || sample_rate > 192000) return nullptr;
+    if (!std::isfinite(sample_rate) || std::floor(sample_rate) != sample_rate ||
+        sample_rate < 8000 || sample_rate > 192000) return nullptr;
     if (max_block_frames <= 0 || max_block_frames > 16384) return nullptr;
     if (!global_init()) return nullptr;
 
@@ -119,46 +206,47 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     h->sample_rate = sample_rate;
     h->max_block = max_block_frames;
     if (!auradsp::plugin_chain_prepare(h, sample_rate, (uint32_t)max_block_frames)) {
-        delete h;
+        cleanup_handle(h);
         return nullptr;
     }
     h->fft_scratch = new (std::nothrow) float[kVizFftMax];
     h->hann = new (std::nothrow) float[kVizFftMax];
     if (!h->fft_scratch || !h->hann) {
-        delete[] h->fft_scratch; delete[] h->hann; delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
     h->viz_hist = new (std::nothrow) float[kVizFftMax * 2]();
     if (!h->viz_hist) {
-        delete[] h->fft_scratch; delete[] h->hann; delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
     /* [EQ tap] 第二条环形历史。分配失败不算致命：emit_viz 里对 nullptr
      * 已有分支，eq_in_spectrum 保持全 0，UI 会退回旧的全链输出谱。 */
     h->eq_in_hist = new (std::nothrow) float[kVizFftMax * 2]();
+    /* [PCM tap] same non-fatal policy as eq_in_hist (pcm_read stays 0). */
+    h->pcm_hist = new (std::nothrow) float[kPcmHistFrames * 2]();
     h->shelf_scratch = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->shelf_scratch) {
-        delete[] h->fft_scratch; delete[] h->hann; delete[] h->viz_hist; delete[] h->eq_in_hist; delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
     h->conv_scratch = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->conv_scratch) {
-        delete[] h->fft_scratch; delete[] h->hann; delete[] h->viz_hist; delete[] h->eq_in_hist;
-        delete[] h->shelf_scratch; delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
     h->mx_scratch = new (std::nothrow) float[(size_t)max_block_frames * kMxMaxChannels]();
     h->mx_stereo = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->mx_scratch || !h->mx_stereo) {
-        delete[] h->fft_scratch; delete[] h->hann; delete[] h->viz_hist; delete[] h->eq_in_hist;
-        delete[] h->shelf_scratch; delete[] h->conv_scratch;
-        delete[] h->mx_scratch; delete[] h->mx_stereo;
-        delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
     /* Haas 延迟环：25ms 上限 + 一块余量，清零（开轮即录制，无陈旧音频 burst） */
     h->haas_ring_len = (int)(0.025 * sample_rate) + max_block_frames + 64;
-    h->haas_ring = new (std::nothrow) float[(size_t)h->haas_ring_len]();
+    h->haas_ring = new (std::nothrow) float[(size_t)h->haas_ring_len * 2]();
     if (!h->haas_ring) {
-        delete[] h->fft_scratch; delete[] h->hann; delete[] h->viz_hist; delete[] h->eq_in_hist;
-        delete[] h->shelf_scratch; delete[] h->conv_scratch;
-        delete[] h->mx_scratch; delete[] h->mx_stereo;
-        delete h; return nullptr;
+        cleanup_handle(h);
+        return nullptr;
     }
 
     /* B5 后续：arbmag 逐声道池（句柄级，create 分配；失败不算致命——
@@ -211,8 +299,13 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
         h->p.comp_gain[i].store(-0.35f);
     }
 
-    std::lock_guard<std::mutex> lk(h->ctrl_mutex);
-    JamesDSPInit(&h->jdsp, max_block_frames, sample_rate);
+    std::unique_lock<std::mutex> lk(h->ctrl_mutex);
+    /* [PATCHED-AuraDSP P-060] Initial ASRC/work storage is mandatory. */
+    if (!JamesDSPInit(&h->jdsp, max_block_frames, sample_rate)) {
+        lk.unlock();
+        cleanup_handle(h);
+        return nullptr;
+    }
     /* P-005：scratch 绑定（必须在 memset 之后）+ 默认纯湿（=上游行为） */
     h->jdsp.auraConvScratch = h->conv_scratch;
     h->jdsp.auraConvWet = 1.0f;
@@ -249,7 +342,8 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
             h->mc_limiter_gain_buf[c][k] = 1.0f;
         }
     }
-    h->mc_limiter_dq_len = 0; /* PF-2：0 != 任何 la_len，首块强制重建 deque */
+    for (int c = 0; c < kMxMaxChannels; ++c)
+        h->mc_limiter_dq_len[c] = 0;
     h->open.store(true);
     h->state.store(AURADSP_STATE_PROCESSING);
     ref_guard.armed = false;
@@ -265,44 +359,86 @@ void auradsp_destroy(auradsp_handle h) {
             h->open.store(false);
         }
     }
-    auradsp::plugin_chain_reset(h);
-    arbmag_pool_free(h);
-    eq_pool_free(h);
-    delete[] h->fft_scratch;
-    delete[] h->hann;
-    delete[] h->viz_hist; delete[] h->eq_in_hist;
-    delete[] h->shelf_scratch;
-    delete[] h->conv_scratch;
-    delete[] h->mx_scratch;
-    delete[] h->mx_stereo;
-    delete[] h->haas_ring;
-    free(h->lp_code);
-    mc_liveprog_destroy(h->mc_lp);
-    h->mc_lp = nullptr;
-    free(h->lp_mc_code);
-    free(h->eq_curve);
-    free(h->arbmag_string);
-    delete h;
+    cleanup_handle(h);
     global_unref();
 }
 
-void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) {
+auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
+                                        int32_t mode, uint64_t* generation) {
+    if (!h) return AURADSP_E_PARAM;
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    return request_geometry_locked(h, channels, mode, generation);
+}
+
+auradsp_status auradsp_get_active_geometry(auradsp_handle h,
+                                           auradsp_geometry* out) {
+    if (!h || !out) return AURADSP_E_PARAM;
+    auradsp_detail::GeometrySnapshot snapshot;
+    if (!auradsp_detail::load_active_geometry_snapshot(
+            h->active_generation, h->active_channels, h->active_mode, &snapshot))
+        return AURADSP_E_STATE;
+    out->generation = snapshot.generation;
+    out->channels = snapshot.channels;
+    out->mode = snapshot.mode;
+    return AURADSP_OK;
+}
+
+static auradsp_status process_impl(auradsp_handle h, const float* in, float* out,
+                                   int frames,
+                                   const auradsp_geometry* expected) {
     /* ABI 是公开边界：空缓冲指针在内部 FFI 契约里虽不会出现，但违规调用
      * 会直接踩空；一次分支换内存安全（RT 开销可忽略）。 */
-    if (!h || !in || !out || !h->open.load(std::memory_order_acquire) || frames <= 0) return;
+    if (!h || !in || !out || frames <= 0) return AURADSP_E_PARAM;
+    if (!h->open.load(std::memory_order_acquire)) return AURADSP_E_STATE;
+    if (expected && !geometry_valid(*expected)) return AURADSP_E_PARAM;
+
+    /* [PATCHED-AuraDSP P-059] 两个公共 RT 入口共用此嵌套 guard；编译/
+     * 初始化路径不经过 process_impl，因此合法 @init 矩阵预计算不受影响。 */
+    aura_eel_rt_guard rt_guard;
+
+    /* expected 入口只允许处理 expected 自身：它必须等于当前 active（宿主
+     * 已按该宽度备缓冲），或等于完整 pending（宿主用足够 scratch 推进）。
+     * 两者皆不符时在触碰任何样本前返回 E_STATE，从协议上消除查询/process
+     * 竞态下把新宽度解释进旧精确缓冲的可能。 */
+    auradsp_detail::GeometrySnapshot active;
+    if (!auradsp_detail::load_active_geometry_snapshot(
+            h->active_generation, h->active_channels, h->active_mode, &active))
+        return AURADSP_E_STATE;
+    auradsp_detail::GeometrySnapshot pending;
+    const bool have_pending = auradsp_detail::load_pending_geometry_snapshot(
+        h->pending_generation, h->pending_channels, h->pending_mode, &pending);
+    if (expected) {
+        const bool matches_active = geometry_equal(active, *expected);
+        const bool matches_pending =
+            have_pending && geometry_equal(pending, *expected);
+        if (!matches_active && !matches_pending) return AURADSP_E_STATE;
+        if (matches_pending && !matches_active) {
+            h->channel_count.store(pending.channels, std::memory_order_seq_cst);
+            h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
+            auradsp_detail::publish_active_geometry_snapshot(
+                h->active_generation, h->active_channels, h->active_mode,
+                pending.generation, pending.channels, pending.mode);
+            active = pending;
+        }
+    } else if (have_pending && !geometry_equal(pending, active)) {
+        h->channel_count.store(pending.channels, std::memory_order_seq_cst);
+        h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
+        auradsp_detail::publish_active_geometry_snapshot(
+            h->active_generation, h->active_channels, h->active_mode,
+            pending.generation, pending.channels, pending.mode);
+        active = pending;
+    }
+
+    /* reset_req 绑定目标代：旧 active 不能吞掉准备中或竞争到来的新代 reset。
+     * claim 与恢复均为定常时间；CAS 只防止恢复旧值时覆盖控制侧刚写入的新值。 */
+    if (auradsp_detail::claim_geometry_reset(h->reset_req, active.generation))
+        reset_channel_state_rt(h);
+
     /* 内存安全防御：防御驱动层 frames > max_block 导致的 scratch 堆缓冲区溢出 */
+    const int frames_in = frames;
     if (frames > h->max_block) frames = h->max_block;
     /* E-03：给控制侧延迟计算留一个无竞争的设备域块长快照。 */
     h->lat_block_frames.store(frames, std::memory_order_relaxed);
-
-    /* [PATCHED-AuraDSP P-047] L-02：消费拓扑变更的 RT 状态重置请求。
-     * 控制线程（reset_channel_state）只置位 reset_req；真正的状态清理在 RT
-     * 执行 —— 控制线程直清 RT 正在使用的非原子状态是数据竞争（gate/filter/
-     * dyneq/tube/limiter/haas/spatial）。放在此处的理由：早于门控与任一处理
-     * 分支，保证本块按新拓扑开始时状态已是干净的。 */
-    if (h->reset_req.exchange(0, std::memory_order_acq_rel) != 0) {
-        reset_channel_state_rt(h);
-    }
 
     ScopedFtzDazGuard ftzGuard;
     const int st = h->state.load(std::memory_order_relaxed);
@@ -310,6 +446,12 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
     /* [ADR-003 Phase A] 多声道：先把 M 声道下混成立体声，处理完再上混回 M。
      * ch<=2 时整段跳过，立体声路径与改造前逐字节一致。 */
     const int ch = h->channel_count.load(std::memory_order_relaxed);
+    /* 审查 L4：截断后输出尾部清零——尾部不在处理范围内，违规调用方
+     * 读到的是旧数据而非本块结果；ch 已知后、任一处理分支之前执行。 */
+    if (frames_in > frames) {
+        std::memset(out + (size_t)frames * (size_t)ch, 0,
+                    (size_t)(frames_in - frames) * (size_t)ch * sizeof(float));
+    }
     const bool multichannel = (ch > 2);
     h->last_block_ch = ch;   /* [Phase B] emit_viz 填 channel_count；与 ch_out_peak 同块同源 */
 
@@ -367,7 +509,7 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
                 h->frames_since_viz %= vizIntG;
                 emit_viz(h);
             }
-            return;
+            return AURADSP_OK;
         }
     }
 
@@ -381,7 +523,7 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
             const int n = frames * ch;
             for (int i = 0; i < n; ++i)
                 out[i] = std::isfinite(in[i]) ? in[i] : 0.0f;
-            return;
+            return AURADSP_OK;
         }
         /* 多声道输入门控处理：缩放写入 mx_scratch 并统计本级 IN / OUT 电平 */
         float pk_in_l = 0.0f, pk_in_r = 0.0f;
@@ -389,6 +531,13 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
         /* [Phase B 多声道电平] per-channel 输入峰值（增益前）→ stage 12 槽位，
          * 与 stereo 的 input_lvl_in 语义严格一致。 */
         float pk_in_ch[AURADSP_CH_MAX] = {};
+        /* 门控输出 per-channel 峰值（增益后）→ stage 13 槽位（第四
+         * 十七轮 S5）：矩阵模式下 stereo 链不写 stage_peak_ch[13]，
+         * 输入卡的输出行只能靠这里——本级输出即 mx_scratch 全宽
+         * 实测（下混之前），与 stage 12 同为链首全宽口径。离散
+         * 模式下 MC 链的 sample_stage_peak_mc(13) 会以同语义覆
+         * 写，两路一致。 */
+        float pk_out_ch[AURADSP_CH_MAX] = {};
         for (int i = 0; i < frames; ++i) {
             for (int c = 0; c < ch; ++c) {
                 const float s_raw = in[i * ch + c];
@@ -406,6 +555,7 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
                     if (a_out > pk_out_r) pk_out_r = a_out;
                 }
                 if (c < AURADSP_CH_MAX && a_in > pk_in_ch[c]) pk_in_ch[c] = a_in;
+                if (c < AURADSP_CH_MAX && a_out > pk_out_ch[c]) pk_out_ch[c] = a_out;
             }
         }
         h->input_lvl_in_l = pk_in_l > 1e-6f ? 20.0f * log10f(pk_in_l) : -120.0f;
@@ -414,7 +564,13 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
         h->input_lvl_out_r = pk_out_r > 1e-6f ? 20.0f * log10f(pk_out_r) : -120.0f;
         for (int c = 0; c < ch && c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[12][c] = pk_in_ch[c];
         for (int c = ch; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[12][c] = 0.0f; /* 声道数下降时清陈旧槽 */
+        for (int c = 0; c < ch && c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[13][c] = pk_out_ch[c];
+        for (int c = ch; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[13][c] = 0.0f;
 
+        /* [审查 L18 2026-11-25] 离散/矩阵两模式的 viz tap 后移到
+         * MC LiveProg 之后（见分发后 tap 块），两分支只登记待写。 */
+        bool mcVizTap = false;
+        bool mcVizPeak = false;
         const bool binaural =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
@@ -431,33 +587,51 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
                 for (int c = 2; c < ch; ++c) out[i * ch + c] = 0.0f;
             }
             h->frames_since_viz += frames;
-            viz_write(h, h->shelf_scratch, frames, 2);
+            mcVizTap = true;
         } else {
             const int mode = h->p.channels_mode.load(std::memory_order_relaxed);
             if (mode == 1) {
                 /* 模式 1: 离散多声道独立处理 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
                 process_multichannel_chain(h, h->mx_scratch, out, frames, ch);
                 h->frames_since_viz += frames;
-                viz_write(h, out, frames, ch);
+                mcVizTap = true;
             } else {
                 /* 模式 0: 矩阵混音 (Phase A 修复版: 彻底解决左右环绕串扰与镜像颠倒) */
                 if (!mx_downmix(h, h->mx_scratch, h->shelf_scratch, frames, ch) || !h->mx_stereo) {
                     memcpy(out, in, (size_t)frames * ch * sizeof(float));
-                    return;
+                    return AURADSP_OK;
                 }
                 process_stereo_chain(h, h->shelf_scratch, h->mx_stereo, frames);
                 mx_upmix(h, out, h->mx_stereo, frames, ch);
                 h->frames_since_viz += frames;
-                /* 频谱/历史取下混立体声（既存语义）；per-channel 电平则按
-                 * mx_upmix 后真实写进设备的 out 实测——否则 [2..N-1] 恒 -120，
-                 * 多声道默认路径上 6 根柱永久假死。 */
-                viz_write(h, h->mx_stereo, frames, 2);
-                viz_scan_out_peak(h, out, frames, ch);
+                /* tap 后移至 MC LiveProg 后（L18）；tap 面仍是
+                 * mx_upmix 后真实写进设备的 out 全声道——旧口径取
+                 * 下混立体声时 LFE 直通不折入、LFE-only 内容频谱
+                 * 恒空（第四十一轮 user 实测坐实）。 */
+                mcVizTap = true;
+                mcVizPeak = true;
             }
         }
         /* 多声道 EEL 脚本级（方案 B）：模式分发后的母带位——脚本看到
          * 全链处理完成的最终多声道信号。未使能/未编译时逐字节直通。 */
         if (h->mc_lp) mc_liveprog_process(h->mc_lp, out, frames, ch);
+        /* [审查 L18 2026-11-25] viz tap 本体：频谱历史与逐声道峰值
+         * （viz_write 内填 ch_out_peak）须含 MC LiveProg 贡献，与
+         * 立体声路径口径一致（其 LiveProg 在链内、tap 在链后）。
+         * 此前 tap 在脚本之前，脚本对频谱/峰值不可见。双耳分支的
+         * tap 是 shelf_scratch 立体声渲染面、不经本块，保持原位。 */
+        if (mcVizTap) {
+            if (binaural) {
+                for (int i = 0; i < frames; ++i) {
+                    h->shelf_scratch[i * 2]     = out[i * ch];
+                    h->shelf_scratch[i * 2 + 1] = out[i * ch + 1];
+                }
+                viz_write(h, h->shelf_scratch, frames, 2);
+            } else {
+                viz_write(h, out, frames, ch);
+                if (mcVizPeak) viz_scan_out_peak(h, out, frames, ch);
+            }
+        }
         int vizInt = h->viz_interval.load(std::memory_order_relaxed);
         if (vizInt < 64) vizInt = 480;
         if (h->frames_since_viz >= vizInt) {
@@ -473,14 +647,14 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
             }
             gate_update(h, pk_in_max, pk_out_max, frames);
         }
-        return;
+        return AURADSP_OK;
     }
 
     if (st != AURADSP_STATE_PROCESSING) {
         const int n = frames * 2;
         for (int i = 0; i < n; ++i)
             out[i] = std::isfinite(in[i]) ? in[i] : 0.0f;
-        return;
+        return AURADSP_OK;
     }
     /* 立体声输入门控处理：写入 shelf_scratch 作为链前置工作区 */
     const float g0 = master_lin * h->p.input_ch_gain[0].load(std::memory_order_relaxed);
@@ -524,6 +698,44 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
                 h->ch_out_peak[0] > h->ch_out_peak[1] ? h->ch_out_peak[0]
                                                       : h->ch_out_peak[1],
                 frames);
+    return AURADSP_OK;
+}
+
+void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) {
+    (void)process_impl(h, in, out, frames, nullptr);
+}
+
+auradsp_status auradsp_remap_channels(
+    const float* src, int32_t src_channels, float* dst, int32_t dst_channels,
+    int32_t frames, int32_t mode) {
+    if (!src || !dst || src == dst || src_channels < 1 || src_channels > 8 ||
+        dst_channels < 1 || dst_channels > 8 || frames < 0 ||
+        (mode != 0 && mode != 1)) {
+        return AURADSP_E_PARAM;
+    }
+    if (frames == 0) return AURADSP_OK;
+    if (src_channels == dst_channels) {
+        std::memcpy(dst, src,
+                    (size_t)frames * (size_t)src_channels * sizeof(float));
+    } else if (mode != 0) {
+        if (dst_channels < src_channels) {
+            chmap_gather_discrete(src, src_channels, dst, dst_channels, frames);
+        } else {
+            chmap_scatter_discrete(src, src_channels, dst, dst_channels, frames);
+        }
+    } else if (dst_channels < src_channels) {
+        chmap_fold(src, src_channels, dst, dst_channels, frames);
+    } else {
+        chmap_scatter_discrete(src, src_channels, dst, dst_channels, frames);
+    }
+    return AURADSP_OK;
+}
+
+auradsp_status auradsp_process_geometry(auradsp_handle h, const float* in,
+                                        float* out, int frames,
+                                        const auradsp_geometry* expected) {
+    if (!expected) return AURADSP_E_PARAM;
+    return process_impl(h, in, out, frames, expected);
 }
 
 #include "engine_param_table.h"
@@ -627,6 +839,37 @@ const char* auradsp_last_error(auradsp_handle h) {
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames) {
     if (!h || !out || !max_frames) return 0;
     return h->viz.read(out, max_frames);
+}
+
+int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count) {
+    if (!h || !out || count <= 0) return 0;
+    /* 门控生效时输出整块被清零，ch_out_peak 停留在门控前的旧值——
+     * 直接返回 0（该组本块无贡献），否则桥的跨组合并会把静音期的
+     * 陈旧峰值重新点亮成"有声"。 */
+    if (h->gate_active) return 0;
+    const int ch = h->last_block_ch;
+    if (ch <= 0) return 0;
+    const int n = ch < count ? ch : count;
+    for (int c = 0; c < n; ++c) out[c] = h->ch_out_peak[c];
+    return n;
+}
+
+uint32_t auradsp_pcm_read(auradsp_handle h, float* out, uint32_t frames) {
+    if (!h || !out || !frames || !h->pcm_hist) return 0;
+    const uint64_t total = h->pcm_frames_written.load(std::memory_order_acquire);
+    if (total == 0) return 0;
+    uint32_t want = frames;
+    if ((uint64_t)want > total) want = (uint32_t)total;
+    if (want > (uint32_t)kPcmHistFrames) want = (uint32_t)kPcmHistFrames;
+    const uint64_t start = total - want;
+    for (uint32_t i = 0; i < want; ++i) {
+        const size_t slot = (size_t)((start + i) & (uint64_t)(kPcmHistFrames - 1)) * 2;
+        out[i * 2]     = h->pcm_hist[slot];
+        out[i * 2 + 1] = h->pcm_hist[slot + 1];
+    }
+    const uint64_t total2 = h->pcm_frames_written.load(std::memory_order_acquire);
+    if (total2 - start >= (uint64_t)kPcmHistFrames) return 0;
+    return want;
 }
 
 } /* extern "C" */

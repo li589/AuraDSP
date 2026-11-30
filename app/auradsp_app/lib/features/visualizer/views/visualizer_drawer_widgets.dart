@@ -4,6 +4,7 @@ import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../models/visualizer_types.dart';
+import '../plugins/milkdrop_preset.dart';
 import 'visualizer_drawer.dart';
 
 /// 颜色主题选择标签组
@@ -236,6 +237,17 @@ class VisualizerDrawerOverlay extends StatelessWidget {
   final ValueChanged<VisualizerConfig> onConfigChanged;
   final VoidCallback onClose;
   final VoidCallback onResetToDefaults;
+  final VoidCallback? onPickMilkdropFile;
+  final VoidCallback? onPickMilkdropFolder;
+  final List<MilkdropPreset>? milkdropPresets;
+  final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
+  final bool isProjectMNativeActive;
+
+  /// 桥自报状态（不可用时即回退原因），透传给抽屉徽标。
+  final String? projectMStatusText;
+  final bool scopePreset;
+  final ValueChanged<bool>? onScopeChanged;
+  final bool hasStyleOverride;
 
   const VisualizerDrawerOverlay({
     super.key,
@@ -244,6 +256,15 @@ class VisualizerDrawerOverlay extends StatelessWidget {
     required this.onConfigChanged,
     required this.onClose,
     required this.onResetToDefaults,
+    this.onPickMilkdropFile,
+    this.onPickMilkdropFolder,
+    this.milkdropPresets,
+    this.onSelectMilkdropPreset,
+    this.isProjectMNativeActive = false,
+    this.projectMStatusText,
+    this.scopePreset = false,
+    this.onScopeChanged,
+    this.hasStyleOverride = false,
   });
 
   @override
@@ -286,6 +307,15 @@ class VisualizerDrawerOverlay extends StatelessWidget {
                       onConfigChanged: onConfigChanged,
                       onClose: onClose,
                       onResetToDefaults: onResetToDefaults,
+                      onPickMilkdropFile: onPickMilkdropFile,
+                      onPickMilkdropFolder: onPickMilkdropFolder,
+                      milkdropPresets: milkdropPresets,
+                      onSelectMilkdropPreset: onSelectMilkdropPreset,
+                      isProjectMNativeActive: isProjectMNativeActive,
+                      projectMStatusText: projectMStatusText,
+                      scopePreset: scopePreset,
+                      onScopeChanged: onScopeChanged,
+                      hasStyleOverride: hasStyleOverride,
                     ),
                   ),
                 ],

@@ -33,6 +33,10 @@ VBB_API unsigned vb_abi(void);
 // 电平表照常计量；CHANGE 重建/session 内保持。返回生效后的掩码，<0=桥未运行。
 VBB_API int vb_set_bus_mask(int mask);
 
+// VB 专属：跨总线组合并的逐声道输出电平（dBFS）。
+// out 容量至少 count 个 float；返回写入的声道数，0=桥未运行/无引擎/旧引擎无符号。
+VBB_API int ab_viz_channel_peaks(float* out, int count);
+
 // ---- 插件槽（BUGFIX 2026-10-22：写操作同步全部组引擎，读/编辑器 eng[0]）----
 // 与 auradsp_plugin_slot_* 同语义（1=成功/0=失败）；桥未运行或无引擎时 0。
 // load 成功会写入桥内镜像，VM CHANGE 重建后自动回放到全部新引擎。

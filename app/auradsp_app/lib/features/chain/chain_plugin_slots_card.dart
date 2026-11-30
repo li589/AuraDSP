@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/audio_modes.dart';
 import '../../core/design.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/state.dart';
@@ -32,10 +33,7 @@ class ChainPluginSlotsCard extends StatelessWidget {
         children: [
           // 4 槽位独立控制卡片列表（插入阶段由卡片内下拉菜单精确调整）
           for (var s = 0; s < PluginManager.kMaxSlots; s++) ...[
-            _PluginSlotChainCard(
-              model: model,
-              slot: s,
-            ),
+            _PluginSlotChainCard(model: model, slot: s),
             if (s < PluginManager.kMaxSlots - 1)
               const SizedBox(height: AuraSpace.sm),
           ],
@@ -52,10 +50,7 @@ class _PluginSlotChainCard extends StatelessWidget {
   final AppModel model;
   final int slot;
 
-  const _PluginSlotChainCard({
-    required this.model,
-    required this.slot,
-  });
+  const _PluginSlotChainCard({required this.model, required this.slot});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +59,8 @@ class _PluginSlotChainCard extends StatelessWidget {
     final isActive = manager.isSlotActive(slot);
     final active = manager.getSlotPlugin(slot);
     final isBypassed = manager.isSlotBypassed(slot);
-    final remoteFailed = manager.getSlotStatus(slot).remoteFailed;
+    final slotStatus = manager.getSlotStatus(slot);
+    final remoteFailed = slotStatus.remoteFailed;
     final currentStage = manager.getSlotStage(slot);
 
     return Container(
@@ -75,8 +71,8 @@ class _PluginSlotChainCard extends StatelessWidget {
         border: Border.all(
           color: isActive
               ? (isBypassed
-                  ? p.warning.withValues(alpha: 0.4)
-                  : p.accent.withValues(alpha: 0.4))
+                    ? p.warning.withValues(alpha: 0.4)
+                    : p.accent.withValues(alpha: 0.4))
               : p.hairline,
         ),
       ),
@@ -112,22 +108,31 @@ class _PluginSlotChainCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(
-                      isActive
-                          ? l10nOf(context).chainSlotActive(
-                              slot + 1, active!.name, active.format.label)
-                          : l10nOf(context).chainSlotEmpty(slot + 1),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: p.text,
+                    Flexible(
+                      child: Text(
+                        isActive
+                            ? l10nOf(context).chainSlotActive(
+                                slot + 1,
+                                active!.name,
+                                active.format.label,
+                              )
+                            : l10nOf(context).chainSlotEmpty(slot + 1),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: p.text,
+                        ),
                       ),
                     ),
                     if (isActive && active != null) ...[
                       const SizedBox(width: AuraSpace.sm),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
                         decoration: BoxDecoration(
                           color: p.hairline,
                           borderRadius: BorderRadius.circular(3),
@@ -146,10 +151,11 @@ class _PluginSlotChainCard extends StatelessWidget {
                       ? l10nOf(context).chainSlotStatusLine(
                           isBypassed
                               ? (remoteFailed
-                                  ? l10nOf(context).chainSlotRemoteFailed
-                                  : l10nOf(context).chainSlotBypassed)
+                                    ? l10nOf(context).chainSlotRemoteFailed
+                                    : l10nOf(context).chainSlotBypassed)
                               : l10nOf(context).chainSlotProcessing,
-                          manager.getSlotLatency(slot))
+                          manager.getSlotLatency(slot),
+                        )
                       : l10nOf(context).chainSlotHint,
                   style: captionOf(p, color: p.textDim),
                 ),
@@ -191,19 +197,24 @@ class _PluginSlotChainCard extends StatelessWidget {
               onPressed: () => manager.showEditor(
                 slot: slot,
                 title: active != null
-                    ? l10nOf(context).plugEditorTitleNamed(slot + 1, active.name)
+                    ? l10nOf(context)
+                          .plugEditorTitleNamed(slot + 1, active.name)
                     : null,
               ),
               visualDensity: VisualDensity.compact,
             ),
             const SizedBox(width: AuraSpace.xs),
-            // 旁路开关
+            // 旁路开关。全面复审 S2（UI-6）：故障呈现与插件页同
+            // 口径——文案恒同普通旁路、仅呼吸闪动示异常（业主裁
+            // 定）；此前链页未传 pulse，故障槽与普通旁路无区别，
+            // 点击重试加载用户无从知晓。
             AuraChip(
               isBypassed
                   ? l10nOf(context).chainBypassed
                   : l10nOf(context).chainActive,
               selected: !isBypassed,
               danger: isBypassed,
+              pulse: slotStatus.fault,
               busy: manager.isSlotBypassPending(slot),
               onTap: manager.isSlotBypassPending(slot)
                   ? null
@@ -226,20 +237,38 @@ class _PdcToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final manager = model.pluginManager;
-    return Row(
+    // 全面复审 S2（ENG-4）：PDC 同步只作用于进程内本地链；桥链
+    // （VAIO/ASIO，声音在桥进程内处理、桥 FFI 无 PDC 面）与 APO
+    // 影子链下拨动无效——置灰并给说明，不再假装功能正常。
+    final chain = model.pipelineChain;
+    final pdcSupported =
+        model.modeCaps.pluginProcessing == PluginProcessing.local &&
+        chain != PipelineChain.vaio &&
+        chain != PipelineChain.asio;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.timeline_rounded, size: 16, color: p.accent),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            l10nOf(context).chainPdcLabel,
-            style: captionOf(p),
+        Row(
+          children: [
+            Icon(Icons.timeline_rounded, size: 16, color: p.accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(l10nOf(context).chainPdcLabel, style: captionOf(p)),
+            ),
+            AuraSwitch(
+              value: manager.pdcEnabled,
+              onChanged: pdcSupported ? (v) => manager.setPdc(v) : null,
+            ),
+          ],
+        ),
+        if (!pdcSupported)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 22),
+            child: Text(
+              l10nOf(context).chainPdcBridgeUnsupported,
+              style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+            ),
           ),
-        ),
-        AuraSwitch(
-          value: manager.pdcEnabled,
-          onChanged: (v) => manager.setPdc(v),
-        ),
       ],
     );
   }

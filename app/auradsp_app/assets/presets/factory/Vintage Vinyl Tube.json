@@ -1,6 +1,6 @@
 {
   "name": "Vintage Vinyl Tube",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "isFactory": true,
   "category": "模拟复古",
   "description": "模拟磁带温润饱和与电子管轻微二阶谐波染色，抚平数码生硬感",
@@ -238,11 +238,11 @@
       "enable": false
     },
     "comp": {
-      "threshold": -18.0,
-      "ratio": 4.0,
-      "timeconstant": 0.14,
-      "granularity": 1,
-      "tfresolution": 1,
+      "threshold": -24.0,
+      "ratio": 2.0,
+      "timeconstant": 0.18,
+      "granularity": 2,
+      "tfresolution": 0,
       "autoGain": false,
       "outputGain": 0.0,
       "mode": 0,
@@ -255,13 +255,13 @@
       "freq5": 1600.0,
       "freq6": 3400.0,
       "freq7": 7500.0,
-      "gain1": -0.35,
-      "gain2": -0.35,
-      "gain3": -0.35,
-      "gain4": -0.35,
-      "gain5": -0.35,
-      "gain6": -0.35,
-      "gain7": -0.35
+      "gain1": -0.2,
+      "gain2": -0.25,
+      "gain3": -0.3,
+      "gain4": -0.25,
+      "gain5": -0.2,
+      "gain6": -0.15,
+      "gain7": -0.1
     },
     "arbmag": {
       "string": "",
@@ -305,7 +305,7 @@
       ]
     },
     "post": {
-      "gain": -0.27999999999999936,
+      "gain": -0.28,
       "limiterEnable": true,
       "release": 100.0,
       "threshold": -0.1,
@@ -337,7 +337,8 @@
       "showDbScale": true,
       "showLyrics": false,
       "showTranslation": true,
-      "lyricsSource": "auto"
+      "lyricsSource": "auto",
+      "milkdropPresetPath": ""
     }
   }
 }

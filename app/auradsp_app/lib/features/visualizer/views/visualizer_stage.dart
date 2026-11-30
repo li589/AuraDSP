@@ -14,7 +14,8 @@ import '../lyrics/services/media_sync_service.dart';
 import '../lyrics/views/lyric_view.dart';
 import '../models/visualizer_themes.dart';
 import '../models/visualizer_types.dart';
-import '../shaders/gpu_shader_service.dart';
+import '../plugins/milkdrop_preset.dart';
+import '../plugins/projectm_bridge_contract.dart';
 import 'visualizer_hud.dart';
 import 'visualizer_viewport.dart';
 
@@ -24,6 +25,8 @@ class VisualizerStage extends StatefulWidget {
   final ValueListenable<List<double>> spectrum;
   final ValueListenable<double> levelL;
   final ValueListenable<double> levelR;
+  final ValueListenable<List<double>>? projectmPcm;
+  final ProjectMBridge? projectMBridge;
   final VisualizerConfig config;
   final VisualizerDisplayMode displayMode;
   final ValueChanged<VisualizerStyle> onStyleChanged;
@@ -32,6 +35,11 @@ class VisualizerStage extends StatefulWidget {
   final VoidCallback onToggleLyrics;
   final VoidCallback onOpenDrawer;
   final VoidCallback? onOpenLocalLrc;
+  final VoidCallback? onPickMilkdropFile;
+  final VoidCallback? onPickMilkdropFolder;
+  final List<MilkdropPreset>? milkdropPresets;
+  final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
+  final bool isProjectMNativeActive;
   final MediaSyncService? mediaSync;
   final String emptyText;
   final bool active;
@@ -42,6 +50,8 @@ class VisualizerStage extends StatefulWidget {
     required this.spectrum,
     required this.levelL,
     required this.levelR,
+    this.projectmPcm,
+    this.projectMBridge,
     required this.config,
     this.displayMode = VisualizerDisplayMode.restore,
     required this.onStyleChanged,
@@ -50,6 +60,11 @@ class VisualizerStage extends StatefulWidget {
     required this.onToggleLyrics,
     required this.onOpenDrawer,
     this.onOpenLocalLrc,
+    this.onPickMilkdropFile,
+    this.onPickMilkdropFolder,
+    this.milkdropPresets,
+    this.onSelectMilkdropPreset,
+    this.isProjectMNativeActive = false,
     this.mediaSync,
     required this.emptyText,
     required this.active,
@@ -81,6 +96,12 @@ class _VisualizerStageState extends State<VisualizerStage> {
   bool _audible = false;
   Timer? _silenceTimer;
 
+  /// 帧流停摆看守（r57 P3）：最近一帧到达时刻 + 看守计时器。
+  /// 衰减只在新帧到达时推进；帧流戛然而止时由看守补零帧驱动
+  /// 衰减（见 _ensureStallWatchdog）。
+  Timer? _stallTimer;
+  DateTime? _lastFrameAt;
+
   /// 窗口可见性：最小化/托盘隐藏时与 `active` 一样参与时间轴门控。
   /// 隔离层（setVizSuspended）只停了 `viz` 事件推送，UI 侧此前仍会按
   /// 30 Hz 空转，两者必须一起停。
@@ -95,14 +116,12 @@ class _VisualizerStageState extends State<VisualizerStage> {
   void initState() {
     super.initState();
     widget.spectrum.addListener(_onSpectrumFrame);
-    PlatformAdapters.instance.window.visibleListenable
-        .addListener(_onWindowVisibility);
+    PlatformAdapters.instance.window.visibleListenable.addListener(
+      _onWindowVisibility,
+    );
     // 默认静止：只有收到真实有声帧后时间轴才启动。
     _syncTimeline();
     _startHudTimer();
-    GpuShaderService.instance.initialize().then((_) {
-      if (mounted) setState(() {});
-    });
   }
 
   /// 产帧节奏：固定 30 Hz 时间轴驱动，不再跟着 vsync 空跑。
@@ -146,6 +165,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
   /// 只决定 UI 侧是否消费）。
   void _onSpectrumFrame() {
     if (!widget.active || !widget.playing) return;
+    _lastFrameAt = DateTime.now();
     final bands = widget.spectrum.value;
     var peak = 0.0;
     for (final v in bands) {
@@ -165,7 +185,47 @@ class _VisualizerStageState extends State<VisualizerStage> {
     _silenceTimer = null;
     _audible = true;
     _gatedSpectrum.value = widget.spectrum.value;
+    _ensureStallWatchdog();
     _syncTimeline();
+  }
+
+  /// 帧流停摆看守（r57 P3）：频谱物理衰减只在新帧到达时推进
+  /// （viewport 在 spectrum 通知里调 PeakPhysicsEngine.update）。
+  /// 链路停止/模式拆除/viz 挂起会让帧流**戛然而止**——连静默帧都
+  /// 不再来，_markSilenced 的迟滞计时器无从武装，柱体与峰帽便冻
+  /// 在最后一张有声帧上（业主实报「可视化页频谱偶尔落不下去」，
+  /// 是否发生取决于停声方式）。看守在帧龄超限时本地补零帧、走
+  /// 同一条衰减路径，全部落定后自停并关闸；帧流正常时仅查帧龄。
+  void _ensureStallWatchdog() {
+    _stallTimer ??= Timer.periodic(const Duration(milliseconds: 120), (_) {
+      if (!mounted) return;
+      final last = _lastFrameAt;
+      if (last == null) return;
+      if (DateTime.now().difference(last) < const Duration(milliseconds: 250)) {
+        return;
+      }
+      if (_peakSettled()) {
+        _stallTimer?.cancel();
+        _stallTimer = null;
+        if (_audible) {
+          _audible = false;
+          _syncTimeline();
+        }
+        return;
+      }
+      final n = _peakEngine.renderedBands.length;
+      _gatedSpectrum.value = List<double>.filled(n == 0 ? 32 : n, 0.0);
+    });
+  }
+
+  bool _peakSettled() {
+    for (final v in _peakEngine.renderedBands) {
+      if (v > 0.001) return false;
+    }
+    for (final v in _peakEngine.peaks) {
+      if (v > 0.001) return false;
+    }
+    return true;
   }
 
   /// 静默帧：连续静默满 [_silenceHold] 才停，避免句间停顿/轻音误判。
@@ -201,6 +261,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
         // 暂停/切页/无媒体：立刻关闸，不等待迟滞。
         _silenceTimer?.cancel();
         _silenceTimer = null;
+        _stallTimer?.cancel();
+        _stallTimer = null;
         _audible = false;
       }
       _syncTimeline();
@@ -215,9 +277,11 @@ class _VisualizerStageState extends State<VisualizerStage> {
     _hudHideTimer?.cancel();
     _timelineTimer?.cancel();
     _silenceTimer?.cancel();
+    _stallTimer?.cancel();
     widget.spectrum.removeListener(_onSpectrumFrame);
-    PlatformAdapters.instance.window.visibleListenable
-        .removeListener(_onWindowVisibility);
+    PlatformAdapters.instance.window.visibleListenable.removeListener(
+      _onWindowVisibility,
+    );
     _gatedSpectrum.dispose();
     _time.dispose();
     super.dispose();
@@ -283,20 +347,21 @@ class _VisualizerStageState extends State<VisualizerStage> {
         final state = sync.lyricsState.value;
 
         final statusTitle = switch (state) {
-          LyricsSyncState.idle || LyricsSyncState.noMedia =>
-            l.visualizerLyricsNoMedia,
+          LyricsSyncState.idle ||
+          LyricsSyncState.noMedia => l.visualizerLyricsNoMedia,
           LyricsSyncState.searching => l.visualizerLyricsSearching,
           LyricsSyncState.ready => l.visualizerLyricsReady,
           LyricsSyncState.notFound => l.visualizerLyricsNotFound,
           LyricsSyncState.unsupported => l.visualizerLyricsUnsupported,
         };
         final statusHint = switch (state) {
-          LyricsSyncState.idle || LyricsSyncState.noMedia =>
-            l.visualizerLyricsNoMediaHint,
+          LyricsSyncState.idle ||
+          LyricsSyncState.noMedia => l.visualizerLyricsNoMediaHint,
           LyricsSyncState.searching => l.visualizerLyricsSearchingHint,
-          LyricsSyncState.ready => doc.artist?.isNotEmpty == true
-              ? doc.artist!
-              : l.visualizerLyricsReady,
+          LyricsSyncState.ready =>
+            doc.artist?.isNotEmpty == true
+                ? doc.artist!
+                : l.visualizerLyricsReady,
           LyricsSyncState.notFound => l.visualizerLyricsNotFoundHint,
           LyricsSyncState.unsupported => l.visualizerLyricsUnsupportedHint,
         };
@@ -317,10 +382,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
                 statusTitle,
               ].join(' · ')
             : (docTitle.isNotEmpty
-                ? (docArtist.isNotEmpty
-                    ? docArtist
-                    : l.visualizerLyricsReady)
-                : statusHint);
+                  ? (docArtist.isNotEmpty ? docArtist : l.visualizerLyricsReady)
+                  : statusHint);
 
         final searching = state == LyricsSyncState.searching;
 
@@ -330,9 +393,11 @@ class _VisualizerStageState extends State<VisualizerStage> {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               // 浅色底上视效色彩更亮，遮罩需要更实，否则歌词（尤其非当前行）对比不足
+              // 2026-11-11：浅色再加实（0.74/0.9 → 0.84/0.94），与歌词行
+              // 对比度提升配套（真机反馈浅色歌词偏淡）。
               colors: [
-                p.bg.withValues(alpha: p.isDark ? 0.58 : 0.74),
-                p.bg.withValues(alpha: p.isDark ? 0.8 : 0.9),
+                p.bg.withValues(alpha: p.isDark ? 0.58 : 0.84),
+                p.bg.withValues(alpha: p.isDark ? 0.8 : 0.94),
               ],
             ),
           ),
@@ -413,13 +478,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
                     ? _LyricsEmptyState(
                         busy: searching,
                         icon: switch (state) {
-                          LyricsSyncState.searching => Icons.hourglass_top_rounded,
+                          LyricsSyncState.searching =>
+                            Icons.hourglass_top_rounded,
                           LyricsSyncState.notFound => Icons.search_off_rounded,
                           LyricsSyncState.ready => Icons.lyrics_outlined,
                           LyricsSyncState.unsupported =>
                             Icons.desktop_access_disabled_rounded,
-                          LyricsSyncState.idle || LyricsSyncState.noMedia =>
-                            Icons.music_off_rounded,
+                          LyricsSyncState.idle ||
+                          LyricsSyncState.noMedia => Icons.music_off_rounded,
                         },
                         title: statusTitle,
                         hint: statusHint,
@@ -474,12 +540,18 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   spectrum: _gatedSpectrum,
                   levelL: widget.levelL,
                   levelR: widget.levelR,
+                  projectmPcm: widget.projectmPcm,
+                  projectMBridge: widget.projectMBridge,
                   config: widget.config,
                   palette: palette,
+                  backgroundColor: p.bg,
                   peakEngine: _peakEngine,
                   waveformSynth: _waveformSynth,
                 )
-              else
+              // 歌词层开启时空闲占位让位：歌词层自带曲目/状态呈现，
+              // 两层空态同屏会让占位图标与文案透过半透明歌词层与歌词
+              // 行重叠互扰（2026-11-11 真机实报）。
+              else if (!widget.config.showLyrics)
                 VisualizerIdlePlaceholder(emptyText: widget.emptyText),
 
               // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
@@ -517,6 +589,11 @@ class _VisualizerStageState extends State<VisualizerStage> {
                         _onUserPointerActivity();
                         _resetPeaks();
                       },
+                      onPickMilkdropFile: widget.onPickMilkdropFile,
+                      onPickMilkdropFolder: widget.onPickMilkdropFolder,
+                      milkdropPresets: widget.milkdropPresets,
+                      onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
+                      isProjectMNativeActive: widget.isProjectMNativeActive,
                     ),
                   ),
                 ),
@@ -595,9 +672,7 @@ class _LyricsEmptyState extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: p.accent.withValues(alpha: 0.08),
-                border: Border.all(
-                  color: p.accent.withValues(alpha: 0.22),
-                ),
+                border: Border.all(color: p.accent.withValues(alpha: 0.22)),
               ),
               child: Center(
                 child: busy
@@ -627,11 +702,7 @@ class _LyricsEmptyState extends StatelessWidget {
             Text(
               hint,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.45,
-                color: p.textDim,
-              ),
+              style: TextStyle(fontSize: 12, height: 1.45, color: p.textDim),
             ),
           ],
         ),

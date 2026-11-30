@@ -37,30 +37,32 @@ class _DdcCard extends StatelessWidget {
         builder: (_, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // [用户裁定 2026-11-30 再次调整] 加载后行内**只显示文件名**
+            // （不保留「VDC 滤波器」标题、不带「已加载：」前缀、不标主题绿）——
+            // 与脉冲响应卡的信息形态一致；采样率右对齐贴最右按钮。
             _ResourceSlot(
               icon: Icons.filter_alt_outlined,
-              title: l.ddcFilterTitle,
-              detail: model.ddcReady ? l.ddcLoaded : null,
+              title: model.ddcFileName ?? l.ddcFilterTitle,
+              trailingInfo: model.ddcDetails != null
+                  ? Text(
+                      model.ddcDetails!,
+                      style: captionOf(p, color: p.textDim),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : null,
               actions: [
                 AuraChip(l.ddcOpen, icon: Icons.folder_open_outlined,
                     onTap: () => _pickVdc(context)),
-                // 已加载态由 _ResourceSlot 的 detail 行展示（l.ddcLoaded），
-                // 此前这里还有个同文案死芯片（onTap: null），重复且误导，已删。
+                if (model.ddcFileName != null)
+                  AuraChip(l.ddcClearVdc, icon: Icons.delete_outline,
+                      danger: true, onTap: model.clearVdc),
               ],
             ),
-            const SizedBox(height: AuraSpace.sm),
-            // D3：parseVdcMetadata 已算出文件名与采样率/长度，这里真正展示出来，
-            // 否则用户只能看到一句「已加载」，无从判断加载的是哪个文件。
-            if (model.ddcFileName != null) ...[
-              Text('${l.ddcLoaded}：${model.ddcFileName}',
-                  style: captionOf(p)),
-              if (model.ddcDetails != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2.0),
-                  child: Text(model.ddcDetails!, style: captionOf(p)),
-                ),
-            ] else
+            if (model.ddcFileName == null) ...[
+              const SizedBox(height: AuraSpace.sm),
               Text(l.ddcNoFile, style: captionOf(p)),
+            ],
           ],
         ),
       ),

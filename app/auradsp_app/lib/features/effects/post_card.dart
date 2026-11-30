@@ -148,6 +148,8 @@ class _PostChannelTrimSection extends StatelessWidget {
         if (chCount <= 0) chCount = model.effectiveChannelCount;
         if (chCount > 8) chCount = 8;
         if (chCount % 2 != 0) chCount += 1;
+        // Matrix/Binaural 的 post trim 只在立体声渲染面生效，隐藏无效的 c2..c7。
+        if (model.isStereoPath) chCount = 2;
 
         final labels = _labelsFor(chCount);
         final trims = List<double>.generate(

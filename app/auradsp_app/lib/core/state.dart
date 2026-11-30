@@ -19,19 +19,16 @@ import 'package:flutter/material.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
+import '../engine/local_channel_policy.dart';
+import '../engine/viz/viz_hub.dart';
+import '../platform/port/system_monitor.dart';
 import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;
 import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
 import 'nav.dart';
 import '../engine/auradsp_ffi.dart'
-    show
-        ParamId,
-        kEngineStageCount,
-        AuraDspLib,
-        VizBands,
-        kVizChannelMax,
-        kVizStageTelemetry;
+    show ParamId, AuraDspLib, VizBands;
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
@@ -40,6 +37,7 @@ import '../platform/port/registry.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
 import 'config.dart';
+import 'io/builtin_dirs.dart';
 import 'notice.dart';
 import 'audio_modes.dart';
 import 'eel_slider_parser.dart';
@@ -144,22 +142,32 @@ class AppModel extends ChangeNotifier {
   }
 
   int engineState = 0; // 0=bypass 1=processing 2=error
-  double latencyMs = 0;
 
-  /// 全链路端到端频响分析反哺延迟值（静音仿真测定，不向扬声器发声）
-  void updateFullChainMeasuredLatency(double ms) {
-    if ((latencyMs - ms).abs() > 0.05) {
-      latencyMs = ms;
-      _notifyUi();
-    }
-  }
+  /// 音频路径延迟（ms）：设备/缓冲段。唯一来源 = isolate 的
+  /// ready/state 事件上报（第四十四轮 S3 定源）；DSP 链路的
+  /// 算法延迟走 fullChainLatencyMs，两者不得互相覆写。
+  double pathLatencyMs = 0;
+
+  /// 端到端总延迟（ms）= 路径延迟 + 链路算法延迟（派生，无
+  /// 独立写入方）。一切状态面（系统卡/首页/状态徽标）只读
+  /// 本值——单一口径恒同源。此前 latencyMs 是普通字段、被
+  /// 路径上报与链路测定双写，显示值随最后到达的事件漂移
+  /// （user 第四十四轮质疑「延迟是诚实值吗」即此）。
+  double get latencyMs => pathLatencyMs + fullChainLatencyMs;
   bool playing = false;
   // 频谱门：进程内 playing 或 VB/ASIO/VAIO 桥活着都算 live。
   // Linux 的 virtual/driver 模式没有「播放音源」，音频来自 PA 采集
   // （linuxCaptureActive，由 linuxstatus 事件回推）；漏掉这一路会让频谱卡
   // 与可视化舞台误判空闲，而电平表/峰值仍在跳动（2026-11-02 实测）。
-  bool get liveSpectrum =>
-      playing || vbActive || asioActive || vaioActive || linuxCaptureActive;
+  // sysapo 同理：音频在 audiodg 内流经、本地管线不跑，活体信号是
+  // telemetry 座位（apoEngineActive）；漏掉这一路主页频谱与可视化舞台
+  // 在 APO 真处理时恒判空闲（2026-11-11 真机验收实报，与 11-02 同型）。
+  bool get liveSpectrum => playing ||
+      vbActive ||
+      asioActive ||
+      vaioActive ||
+      linuxCaptureActive ||
+      apoEngineActive;
   // 四态显示口径（右上徽标/主页 hero 共用）：engineState==0 混了"用户旁路"与
   // "无源空闲"，以前一刀切标"旁路"，导致开关 OFF 却处处显示旁路。拆开：
   // 开关开→旁路；开关没开但引擎报 0→空闲；引擎 1→看有没有活数据。
@@ -173,6 +181,15 @@ class AppModel extends ChangeNotifier {
   bool bypass = false;
   String sourceKind = ''; // '' | 'tone' | 'pink' | 'file'
   String sourcePath = ''; // 文件源路径（isolate 重启后重推音源用；tone/pink 为空）
+  // 第四十四轮 S4：波形生成参数与文件传输态。sourcePath 在
+  // 切到波形源后保留（已加载文件不卸载，测试页可切回续播）；
+  // sourcePaused/sourcePosRatio 由 isolate 的 sourcepos 回执
+  // 驱动（本地真游标/桥墙钟估算），UI 只读呈现。
+  String waveShape = 'sine'; // 'sine' | 'square' | 'triangle'
+  double waveFreq = 440;
+  bool waveSweep = false;
+  bool sourcePaused = false;
+  double sourcePosRatio = 0;
   // WASAPI 输出缺失（默认端点被独占/幽灵）：isolate 降级就绪的报错原文；
   // 非空即降级态（引擎照跑，VB/ASIO 不受影响），进程内试音等重试恢复。
   String wasapiError = '';
@@ -206,6 +223,12 @@ class AppModel extends ChangeNotifier {
   // VB-Callback 桥状态（isolate 回推；inactive 时为空）。
   bool vbActive = false;
   Map<String, dynamic> vbInfo = {};
+
+  /// 第四十五轮 S3：VB 回调协商出的每组声道能力（桥 status 的
+  /// negNbo 折算：每总线恒 8 宽 → 有整总线即 8）。null = 尚未
+  /// 协商/桥未运行。属系统监听的事实面：变化经 vbstatus 事件
+  /// 到达，与设备 formatChanged 同级触发声道能力重算。
+  int? vbNegotiatedCh;
   /// 当前可见页（shell 维护；P0-1 IndexedStack 保活后，页面定时器与高频
   /// 可视化消费点据此门控）。R2（2026-10-23）：改为 ValueNotifier——离屏页
   /// 30fps 高频消费点（频谱/电平/各级电平表）订阅它，仅在对应页可见时
@@ -233,7 +256,29 @@ class AppModel extends ChangeNotifier {
   void setVisualizerConfig(VisualizerConfig next, {bool persistConfig = true}) {
     if (config.visualizerConfig == next) return;
     config.visualizerConfig = next;
-    visualizerConfig.value = next;
+    visualizerConfig.value = effectiveVisualizerConfig(next);
+    _persistVisualizerConfig(persistConfig);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 全局档复位（审查 F5，user 裁定 2026-11-25）：只把调谐参数回
+  /// 出厂——调谐字段口径 = [VisualizerStyleOverride] 的 10 字段
+  /// （配色/灵敏度/衰减/重力/频段数/线宽/辉光/网格/峰值/dB 刻度）；
+  /// 风格、歌词（开关/双语/来源）与 MilkDrop 预设选择保留当前值，
+  /// 不再连带跳回 bars。各风格覆盖不动（按档复位不变）。
+  void resetVisualizerTuningToDefaults() {
+    final cur = config.visualizerConfig;
+    setVisualizerConfig(VisualizerConfig(
+      style: cur.style,
+      showLyrics: cur.showLyrics,
+      showTranslation: cur.showTranslation,
+      lyricsSource: cur.lyricsSource,
+      milkdropPresetPath: cur.milkdropPresetPath,
+    ));
+  }
+
+  void _persistVisualizerConfig(bool persistConfig) {
     if (persistConfig && !_isReplayingSession) {
       _vizConfigSaveTimer?.cancel();
       _vizConfigSaveTimer = Timer(const Duration(milliseconds: 300), () {
@@ -241,6 +286,123 @@ class AppModel extends ChangeNotifier {
         ConfigManager.save(config);
       });
     }
+  }
+
+  /// 生效配置（2026-11-23 user 裁定）：全局为底，当前风格的覆盖
+  /// 表只替换调参字段（配色/灵敏度/衰减/重力/柱数/线宽/辉光/
+  /// 网格/峰值/dB 刻度）；风格、歌词与 MilkDrop 路径恒归全局。
+  /// [visualizerConfig] 通知器发布的恒为生效值，消费端无感。
+  VisualizerConfig effectiveVisualizerConfig(VisualizerConfig global) {
+    final entry = config.visualizerPerStyle[global.style.id];
+    if (entry == null) return global;
+    return entry.applyTo(global);
+  }
+
+  /// 当前风格是否存在单独覆盖（抽屉「当前预设」档状态显示）。
+  bool get visualizerHasStyleOverride =>
+      config.visualizerPerStyle.containsKey(config.visualizerConfig.style.id);
+
+  /// 以生效值为基底的整份编辑写回全局（审查 Dart-F2，2026-11-24）：
+  /// [edited] 相对改前生效值变化了的字段才施加到原始全局，其余
+  /// 字段保持原始全局——防止当前风格的覆盖值被整份快照烤进全局
+  /// 存储（旧 param_schema setter 与抽屉全局档的共同病灶）。抽屉
+  /// 全局档、param_schema 全部 viz setter、页面单字段开关共用。
+  void applyVisualizerEdit(VisualizerConfig edited) {
+    final g = config.visualizerConfig;
+    final before = effectiveVisualizerConfig(g);
+    if (edited == before) return;
+    var next = g;
+    if (edited.style != before.style) {
+      next = next.copyWith(style: edited.style);
+    }
+    if (edited.colorTheme != before.colorTheme) {
+      next = next.copyWith(colorTheme: edited.colorTheme);
+    }
+    if (edited.sensitivity != before.sensitivity) {
+      next = next.copyWith(sensitivity: edited.sensitivity);
+    }
+    if (edited.decayRate != before.decayRate) {
+      next = next.copyWith(decayRate: edited.decayRate);
+    }
+    if (edited.gravity != before.gravity) {
+      next = next.copyWith(gravity: edited.gravity);
+    }
+    if (edited.barCount != before.barCount) {
+      next = next.copyWith(barCount: edited.barCount);
+    }
+    if (edited.lineWidth != before.lineWidth) {
+      next = next.copyWith(lineWidth: edited.lineWidth);
+    }
+    if (edited.bloom != before.bloom) {
+      next = next.copyWith(bloom: edited.bloom);
+    }
+    if (edited.showGrid != before.showGrid) {
+      next = next.copyWith(showGrid: edited.showGrid);
+    }
+    if (edited.showPeaks != before.showPeaks) {
+      next = next.copyWith(showPeaks: edited.showPeaks);
+    }
+    if (edited.showDbScale != before.showDbScale) {
+      next = next.copyWith(showDbScale: edited.showDbScale);
+    }
+    if (edited.showLyrics != before.showLyrics) {
+      next = next.copyWith(showLyrics: edited.showLyrics);
+    }
+    if (edited.showTranslation != before.showTranslation) {
+      next = next.copyWith(showTranslation: edited.showTranslation);
+    }
+    if (edited.lyricsSource != before.lyricsSource) {
+      next = next.copyWith(lyricsSource: edited.lyricsSource);
+    }
+    if (edited.milkdropPresetPath != before.milkdropPresetPath) {
+      next = next.copyWith(
+        milkdropPresetPath: edited.milkdropPresetPath,
+        clearMilkdropPresetPath: edited.milkdropPresetPath == null,
+      );
+    }
+    setVisualizerConfig(next);
+  }
+
+  /// 抽屉「当前预设」档写入口：把 [tuned] 与当前全局逐字段 diff
+  /// 后稀疏记入当前风格覆盖表（只存改过字段，r64 裁定；diff 为
+  /// 空则该风格无覆盖）；全局域字段（歌词/MilkDrop 路径）若有
+  /// 变化同步落全局。
+  void setVisualizerStyleOverride(VisualizerConfig tuned) {
+    final g = config.visualizerConfig;
+    final sparse = VisualizerStyleOverride.diff(tuned, g);
+    if (sparse.isEmpty) {
+      config.visualizerPerStyle.remove(g.style.id);
+    } else {
+      config.visualizerPerStyle[g.style.id] = sparse;
+    }
+    if (tuned.showLyrics != g.showLyrics ||
+        tuned.showTranslation != g.showTranslation ||
+        tuned.lyricsSource != g.lyricsSource ||
+        tuned.milkdropPresetPath != g.milkdropPresetPath) {
+      config.visualizerConfig = g.copyWith(
+        showLyrics: tuned.showLyrics,
+        showTranslation: tuned.showTranslation,
+        lyricsSource: tuned.lyricsSource,
+        milkdropPresetPath: tuned.milkdropPresetPath,
+        clearMilkdropPresetPath: tuned.milkdropPresetPath == null,
+      );
+    }
+    visualizerConfig.value =
+        effectiveVisualizerConfig(config.visualizerConfig);
+    _persistVisualizerConfig(true);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 当前风格恢复跟随全局（删除其覆盖表条目）。
+  void clearVisualizerStyleOverride() {
+    if (config.visualizerPerStyle.remove(config.visualizerConfig.style.id) ==
+        null) {
+      return;
+    }
+    visualizerConfig.value =
+        effectiveVisualizerConfig(config.visualizerConfig);
+    _persistVisualizerConfig(true);
     _notifyUi();
     scheduleAutoSave();
   }
@@ -267,6 +429,9 @@ class AppModel extends ChangeNotifier {
   // ASIO 常驻桥状态（04 桥；isolate 回推，与 VB 桥互斥——一次只跑一个后端）。
   bool asioActive = false;
   Map<String, dynamic> asioInfo = {};
+  /// 已为哪个汇端点 id 触发过一次设备表重扫（虚拟 ASIO 端点名解析
+  /// 用；同一 id 只扫一次，避免遥测心跳把扫描打成循环）。
+  String asioSinkRefreshedFor = '';
   // asio_detect 驱动清单（isolate 回推；[{name,dll,clsid}]，name 为 UTF-8 显示名）。
   List<Map<String, String>> asioDrivers = [];
   String asioDriversNote = ''; // 桥缺失/无驱动时的原因（设置页展示）
@@ -283,6 +448,10 @@ class AppModel extends ChangeNotifier {
   // 与三桥互斥，是管线类别内子状态而非第四种 audioMode）。
   bool captureActive = false;
   String captureNote = '';
+  // _captureCommand 最近一次拒绝起链的原因（'feedback' /
+  // 'vaio-missing'，state_audio_modes.dart 消费）：调用方据此
+  // 选提示文案，成功时清零。扩展不能声明字段，故落主类。
+  String? captureBlockReason;
   // S5a（ADR-012 D-5）：Linux 三模式状态（isolate 的 linuxstatus 事件回推，
   // 设置页据此渲染可用性与提示，不拿它当错误态）。
   bool linuxCaptureActive = false;
@@ -295,6 +464,19 @@ class AppModel extends ChangeNotifier {
   String linuxCaptureSource = '';
   Map<String, dynamic> vaioInfo = {};
   Map<String, dynamic> vaioDetectInfo = {};
+
+  /// 桥失败通知去重锚（全面复审 S1，VAIO-5/ASIO-3）：桥状态以约
+  /// 1s 节拍轮询回推，同一失败 note 只通知一次；桥恢复运行后清锚，
+  /// 下一次失败可再通知。
+  String lastVaioFailNote = '';
+  bool? _lastVaioBridgeOutputVaio;
+  String lastAsioFailNote = '';
+
+  /// ASIO 驱动请求重置的热切换在飞标记（全面复审 S4 / ASIO-6）：
+  /// asiostatus 心跳在桥清标志前会连报多帧 resetPending=1，此前
+  /// 每帧都重发 asiorestart、桥被反复 stop/start。置位后等状态
+  /// 回到 resetPending=0（或桥停）才允许下一次状态驱动重启。
+  bool asioResetRestartInFlight = false;
 
   /// 等待下一次 vaiodetect 事件的完成器（安装/卸载后诚实校验用，
   /// 真机报告 2026-11-09 §2.2）；事件到达时由 state_events 完成。
@@ -309,6 +491,8 @@ class AppModel extends ChangeNotifier {
   String get attachmentMode => config.attachmentMode;
   String get pipelineInput => config.pipelineInput;
   String get pipelineOutput => config.pipelineOutput;
+  String get asioFlavor => config.asioFlavor;
+  String get asioRenderEndpoint => config.asioRenderEndpoint;
   String get pipelineInputDevice => config.pipelineInputDevice;
   String get pipelineOutputDevice => config.pipelineOutputDevice;
   String get apoTargetEndpoint => config.apoTargetEndpoint;
@@ -324,6 +508,15 @@ class AppModel extends ChangeNotifier {
   bool get pipelineOutputEnabled => config.pipelineOutputEnabled;
   List<AudioDeviceItem> wasapiDevices = [];
 
+  // 设备枚举加载态（第四十二轮 S4）：枚举全程走 isolate 消息
+  // 不阻塞 UI，但此前没有加载呈现——首轮枚举返回前列表为空，
+  // 面板只能显示「无可用端点」（误导）。inFlight = 已发出探
+  // 测未回（refreshVaioDetect 置位、detect 事件清除，10 秒
+  // 代际看守防 isolate 死亡后永转）；done = 至少完成过一轮。
+  bool deviceScanInFlight = false;
+  bool deviceScanDone = false;
+  int _deviceScanGen = 0;
+
   /// 系统默认端点身份（第七轮 S2 地基）：apo_inspect 报告的
   /// defaultRender/defaultCapture（eConsole 口径端点 id）。解析层
   /// 此前只消费 endpoints、把这两个字段丢弃，模型层不知道
@@ -333,15 +526,38 @@ class AppModel extends ChangeNotifier {
   String defaultRenderId = '';
   String defaultCaptureId = '';
 
+  // 设备监听（2026-11-14 签名看守 → 第四十二轮 S5 收敛为平台
+  // 统一系统监听模块）：WindowsSystemMonitor / LinuxSystemMonitor
+  // 持有节拍、签名与变化分类，状态层只供探针闭包与事件处理
+  // （逻辑在 state_audio_modes.dart 的设备枚举段）。
+  WindowsSystemMonitorPort? _sysMonitor;
+  LinuxSystemMonitorPort? _linuxSysMonitor;
+  bool _deviceRefreshInFlight = false;
+  DateTime? _lastDeviceRefreshAt;
+  // 调和缺席起始时刻（键 in/out/vaio）：持续缺席满 20 秒才
+  // 修复，见 state_audio_modes.dart 的 reconcileDeviceSelections。
+  final Map<String, DateTime> _reconcileAbsentSince = {};
+
+  /// 判断是否为 AuraDSP 自身虚拟端点（AuraVAIO、虚拟 ASIO 等）。
+  /// 仅排除本应用自身创建的虚拟驱动，第三方虚拟端点（如 VB-Audio VoiceMeeter VAIO 等）保留。
+  static bool isAuraVirtualDevice(String name, [String id = '']) {
+    final n = name.toLowerCase();
+    final idLower = id.toLowerCase();
+    final isAuraVaio = n.contains('auravaio') ||
+        (n.contains('aura') && n.contains('vaio')) ||
+        idLower.contains('auravaio') ||
+        (idLower.contains('aura') && idLower.contains('vaio'));
+    final isAuraAsio = n.contains('auradsp virtual asio') ||
+        n.contains('auradsp asio') ||
+        idLower.contains('auradsp virtual asio') ||
+        idLower.contains('auradsp asio');
+    return isAuraVaio || isAuraAsio;
+  }
+
   List<AudioDeviceItem> get filteredWasapiInputs {
     final list = <AudioDeviceItem>[];
     for (final d in wasapiDevices) {
-      final n = d.name.toLowerCase();
-      if (n.contains('auravaio') ||
-          n.contains('auradsp virtual asio') ||
-          n.contains('auradsp asio')) {
-        continue;
-      }
+      if (isAuraVirtualDevice(d.name, d.id)) continue;
       list.add(d);
     }
     // 空列表就返回空（2026-10-28）：此前这里塞 3 条带「Realtek / 英特尔智音」
@@ -351,16 +567,27 @@ class AppModel extends ChangeNotifier {
     return list;
   }
 
+  /// VAIO 桥输入所吃的渲染端点（播放器输出指向它）在最近一轮设备
+  /// 扫描中的在场项，含系统默认格式（rate/ch/bits，apo_inspect
+  /// 读 PKEY_AudioEngine_DeviceFormat，r58 起与系统声音设置高级
+  /// 页同源；用户改声道数/采样率/位深后，统一系统监听触发重扫
+  /// 随之刷新）。
+  /// I/O 面板据此显示实时声道布局与工作格式（r57 P1）；未扫到
+  /// （未装驱动/未枚举）时为 null。
+  AudioDeviceItem? get vaioRenderEndpoint {
+    for (final d in wasapiDevices) {
+      if (d.isRender && d.name.toLowerCase().contains('auravaio')) {
+        return d;
+      }
+    }
+    return null;
+  }
+
   List<AudioDeviceItem> get filteredWasapiOutputs {
     final list = <AudioDeviceItem>[];
     for (final d in wasapiDevices) {
       if (!d.isRender) continue;
-      final n = d.name.toLowerCase();
-      if (n.contains('auravaio') ||
-          n.contains('auradsp virtual asio') ||
-          n.contains('auradsp asio')) {
-        continue;
-      }
+      if (isAuraVirtualDevice(d.name, d.id)) continue;
       list.add(d);
     }
     if (list.isEmpty) {
@@ -382,10 +609,7 @@ class AppModel extends ChangeNotifier {
           }
         }
         if (name.isEmpty) continue;
-        final n = name.toLowerCase();
-        if (!n.contains('auravaio') &&
-            !n.contains('auradsp virtual asio') &&
-            !n.contains('auradsp asio')) {
+        if (!isAuraVirtualDevice(name, id)) {
           list.add(AudioDeviceItem(id: id, name: name, isRender: true));
         }
       }
@@ -454,12 +678,7 @@ class AppModel extends ChangeNotifier {
         }
       }
       if (name.isEmpty) continue;
-      final lower = name.toLowerCase();
-      if (lower.contains('auravaio') ||
-          lower.contains('auradsp virtual asio') ||
-          lower.contains('auradsp asio')) {
-        continue;
-      }
+      if (isAuraVirtualDevice(name, id)) continue;
       list.add(AudioDeviceItem(id: id, name: name, isRender: true));
     }
     // 若 VAIO 探测结果暂未就绪，使用 filteredWasapiOutputs 兜底
@@ -501,6 +720,12 @@ class AppModel extends ChangeNotifier {
 
   // ASIO 驱动注册状态 (AuraDSP Virtual ASIO Driver)
   bool asioDriverInstalled = false;
+
+  /// AuraDSP 虚拟 ASIO 驱动的声道档位（2/4/6/8）：驱动构造时读
+  /// HKCU\SOFTWARE\AuraDSP\AsioDriver\Channels（全面复审 S3 /
+  /// ASIO-4——此前该值只有读者没有写者，档位永远是缺省 2）。
+  /// 本字段为 App 侧镜像，checkAsioDriverStatus 时刷新。
+  int asioDriverChannels = 2;
   // System APO 挂载状态与运行时遥测
   // apoAttached = 当前所选目标端点的附加态（附加裁定/引擎注记用）；
   // apoAnyAttached/apoAttachedName = 是否有任意端点已附加及其名
@@ -509,6 +734,21 @@ class AppModel extends ChangeNotifier {
   bool apoAttached = false;
   bool apoAnyAttached = false;
   String apoAttachedName = '';
+  // 切离 sysapo 的自动卸载（业主 2026-11-12）：在途旗标（UI
+  // 据此禁选模式卡 + 显示等待动画）、落定后续行的目标模式、
+  // 单测缝（真实卸载依赖提权工具与注册表，单测以此替代，
+  // 与 ConfigManager.baseDirOverride 同例）。
+  bool apoDetachBlocking = false;
+  String? _pendingModeAfterDetach;
+  Future<bool> Function()? apoDetachRunnerOverride;
+  // status 枚举到的全部端点（第十二轮 B1）：自动附加的「目标仍
+  // 存在」真值源；条目键为工具 status JSON 的 id/name 形状。
+  List<Map<String, dynamic>> apoKnownEndpoints = [];
+  // 启动自动附加一次性闩（第十二轮 B1）。
+  bool _apoAutoAttachTried = false;
+  // 遥测缺席监督的一次性通知闩（第十二轮 B2）：缺席周期内只
+  // 通知一次，遥测恢复（任一正常 apotelemetry 事件）即复位。
+  bool _apoAbsentNotified = false;
   // APO 真处理 telemetry（立项 P3）：isolate 读者经 apotelemetry
   // 事件回填——座位引擎是否在位 / 是否故障闩锁 / 引擎率与声道 /
   // 已应用参数项次。仅 sysapo 模式下有更新，其余模式保持复位值。
@@ -522,11 +762,44 @@ class AppModel extends ChangeNotifier {
   // 3 ABI 不符 / 4 create 失败 / 5 就绪；loadErr 为 Win32 错误码。
   int apoLoadStage = 0;
   int apoLoadErr = 0;
+  // telemetry v8 文件效果闭环诊断。旧宿主不伪造 ready/error：
+  // fileStatusValid=false 时保留 App 影子状态并忽略整个新尾段。
+  bool apoFileStatusValid = false;
+  int apoEnginePathHash = 0;
+  int apoEngineLoadGen = 0;
+  int apoStopStatus = 0;
+  String apoLastFileError = '';
+  // APO 引擎生效值回读（telemetry v6，第三十五轮）：座位引擎经
+  // auradsp_get_param 回读的真实值；-1 = 未知（旧版 APO 或引擎
+  // 未就绪），面板据此显「未运行」语义文案而非误报 0（S8）。
+  int apoEffMode = -1;
+  int apoEffFill = -1;
+  // APO 声道决议回显（第四十七轮 S3）：引擎 channels.count
+  // 回读优先、宿主决议宽兜底；0 = 未知（旧 APO 无此回显）。
+  // 与 apoEngineChannels（流宽）分开——驱动卡 APO 组声道行
+  // 显示本值，才是「引擎实际按几声道处理」。
+  int apoEffCount = 0;
+  int apoUserChSeen = 0;
+  // 本机/桥引擎生效值（isolate 'enginevalues' 应答，第三十五轮）：
+  // {'mode': int, 'fill': int, 'rate': int, 'ch': int}；null = 未查。
+  Map<String, int>? localEffValues;
+  Map<String, int>? bridgeEffValues;
+  DateTime? effValuesAt;
   bool apoHeartbeatAlive = false;
   int apoHeartbeatSeq = 0;
   int apoHeartbeatSr = 0;
   int apoHeartbeatFrames = 0;
   List<Map<String, dynamic>> apoInstalledEndpoints = [];
+  // 一键附加的排队集（第四十一轮立、第四十六轮 S3 改义；
+  // 会话级不落盘）：端点全 id。只存「已勾选待附加」的未附
+  // 加端点——checkApoStatus 调和时已附加者一律移出（其行态
+  // 由附加真值派生），故分离后回空而非以亮勾复活。
+  final Set<String> apoCheckedEndpoints = {};
+  // 已附加端点的锁定集（第四十六轮 S3 立、第四十七轮 S1
+  // 改可逆）：暗勾点按 → 亮叉锁定，叉再点回暗勾（user 裁
+  // 定）；锁定仅防误触排队逻辑，不影响卸载（分离后由调
+  // 和自动遗忘）。会话级不落盘。
+  final Set<String> apoLockedEndpoints = {};
   bool isApoOperating = false;
   bool apoCompositeMode = false;
 
@@ -897,6 +1170,7 @@ class AppModel extends ChangeNotifier {
       setFloat('liveprogmc.param$idx', v);
     }
     _notifyUi();
+    scheduleLiveprogProbe(multichannel: true);
     scheduleAutoSave();
   }
 
@@ -909,6 +1183,7 @@ class AppModel extends ChangeNotifier {
       setFloat('liveprog.param$idx', v);
     }
     _notifyUi();
+    scheduleLiveprogProbe(multichannel: false);
     scheduleAutoSave();
 
     final m = meta ?? lpSliderMetas[idx];
@@ -990,50 +1265,90 @@ class AppModel extends ChangeNotifier {
     conn = next;
     connTick.value++;
   }
-  final spectrum = ValueNotifier<List<double>>(List.filled(32, 0));
+  /// 可视化反馈统一层（VizHub）：唯一持有 viz ValueNotifier 的地方。
+  ///
+  /// 四套后端（进程内泵 / ASIO / APO / VB 桥）的帧统一经
+  /// `VizWire.decode` 归一化后由本对象发布；下面的 getter 只是转发，
+  /// 供既有 UI 调用点零改动使用。新增可视化数据**必须**走这里，
+  /// 不得在别处新建 notifier 或直接拼装字段。
+  final vizHub = VizHub();
+
+  ValueNotifier<List<double>> get spectrum => vizHub.spectrum;
+  final projectmPcmSnapshot = ValueNotifier<List<double>>(<double>[]);
 
   /// vendor 链入口（= 均衡器输入）的 32 段频谱，口径与 [spectrum] 相同。
   ///
   /// [spectrum] 取的是整条链的**最终输出**——EQ 之后的 vendor 混响 /
   /// MC FDN / 卷积 / 插件全都算在内。拿它当均衡器面板的背景柱，用户看到的
   /// 频谱并不是均衡器输出的东西，调 EQ 时背景柱几乎不动。
-  final eqInSpectrum = ValueNotifier<List<double>>(List.filled(32, 0));
-  final levelL = ValueNotifier<double>(-90);
-  final levelR = ValueNotifier<double>(-90);
+  ValueNotifier<List<double>> get eqInSpectrum => vizHub.eqInSpectrum;
+  ValueNotifier<double> get levelL => vizHub.levelL;
+  ValueNotifier<double> get levelR => vizHub.levelR;
   // [M3.5-c] 12 个 stage 的实时双声道微型电平 (dBFS)
-  final stageLevelsL = ValueNotifier<List<double>>(
-    List.filled(kEngineStageCount, -120.0),
-  );
-  final stageLevelsR = ValueNotifier<List<double>>(
-    List.filled(kEngineStageCount, -120.0),
-  );
+  ValueNotifier<List<double>> get stageLevelsL => vizHub.stageL;
+  ValueNotifier<List<double>> get stageLevelsR => vizHub.stageR;
   // 输入门控实时本级输入/输出电平 (dBFS)
-  final inputMeterInL = ValueNotifier<double>(-120.0);
-  final inputMeterInR = ValueNotifier<double>(-120.0);
-  final inputMeterOutL = ValueNotifier<double>(-120.0);
-  final inputMeterOutR = ValueNotifier<double>(-120.0);
+  ValueNotifier<double> get inputMeterInL => vizHub.inputInL;
+  ValueNotifier<double> get inputMeterInR => vizHub.inputInR;
+  ValueNotifier<double> get inputMeterOutL => vizHub.inputOutL;
+  ValueNotifier<double> get inputMeterOutR => vizHub.inputOutR;
 
   // [Phase B 多声道电平] per-channel 电平（ADR-003，2026-10-24）。
   // stereo 时 [0]/[1] 与 levelL/R 同源一致；MC（5.1/7.1）为全声道。
   // vizChannelCount=0（无帧/断流）时 UI 回退 L/R 两柱行为。
-  final vizChannelCount = ValueNotifier<int>(0);
+  // 第四十二轮 S3 起：静默期该值由 displayChannelCount 合成推入
+  // （配置+设备格式即时反映），流活跃时仍由 viz 事件写流真值。
+  ValueNotifier<int> get vizChannelCount => vizHub.channelCount;
+  // S3 合成用的流真值登记（viz 声道事件到达时刻与值）。
+  DateTime? _lastVizChAt;
+  int _streamCh = 0;
+  // ASIO 形态失效时刻：切换前生成、切换后才送达的 viz 不得重建旧流 epoch。
+  int _asioStreamInvalidatedAtMs = 0;
+  // 显示合成代际（S3 收口复验修正）：显示相关状态（声道数/
+  // 模式/目标端点/设备表）变更时递增；refreshDisplayChannelCount
+  // 据此判断合成值是否有资格覆盖 vizChannelCount 的现值。
+  int _displayGen = 0;
+  int _displayGenConsumed = 0;
   /// 定长 kChannelMax；未用声道 -120。
-  final vizChannelLevels = ValueNotifier<List<double>>(
-    List.filled(kVizChannelMax, -120.0),
-  );
+  ValueNotifier<List<double>> get vizChannelLevels => vizHub.channelLevels;
   /// 扁平 [stage * kChannelMax + ch]，stage 0..kVizStageTelemetry-1 有效；
   /// 21..31（预留/GR）恒 -120。GR 单值仍读 stageLevelsL 的 L 列。
-  final vizStageChLevels = ValueNotifier<List<double>>(
-    List.filled(kVizStageTelemetry * kVizChannelMax, -120.0),
-  );
+  ValueNotifier<List<double>> get vizStageChLevels => vizHub.stageChLevels;
+
+  /// 当前 viz 帧的实际来源（生产者标签：'local'/'vaio'/'vb'/
+  /// 'asio'/'sysapo'）；尚无帧或刚切换待新源首帧时为 null。
+  /// 第二十三轮按数据来源治理频谱残留的状态面。
+  String? vizSource;
+
+  /// 当前 active pipeline 的可视化代际。模式/路由/音源停止及 isolate
+  /// 重启都会推进；evt=viz 只接受携带此代际的帧，旧 isolate/旧桥迟到
+  /// 帧不得重新涂热已清理的显示面。
+  int _vizGeneration = 0;
+
+  /// 上次「切换清零」时的预期来源基线（见 state_audio_modes 的
+  /// expectedVizBackend / _syncVizSourceOnSwitch）。
+  String? _vizSourceBaseline;
+
+  /// 最近一次被来源过滤丢弃的帧标签（丢弃日志去重用）。
+  String? _lastDroppedVizBackend;
+
+  /// 可视化清屏看门狗记账（第四十九轮 S4，统一清屏机制）：
+  /// 最近一帧被接受的时刻、连续全静默的起始时刻、显示面是
+  /// 否已在清零态（防看门狗重复清的通知风暴）。切换清屏与
+  /// 断流/静默清屏共用 _clearVizState 一个实现。
+  DateTime? _vizLastFrameAt;
+  DateTime? _vizSilentSince;
+  bool _vizDisplayCleared = true;
+  // 看门狗句柄由模型持有，dispose 时取消，避免退出后继续写可视化状态。
+  Timer? _vizWatchdogTimer;
 
   // 动态衰减量计量 (Gain Reduction, dB, 负值或 0.0)
-  final grLimiter = ValueNotifier<double>(0.0);
-  final grComp = ValueNotifier<double>(0.0);
-  final grGate = ValueNotifier<double>(0.0);
-  final grDyneqLow = ValueNotifier<double>(0.0);
-  final grDyneqMid = ValueNotifier<double>(0.0);
-  final grDyneqHigh = ValueNotifier<double>(0.0);
+  ValueNotifier<double> get grLimiter => vizHub.grLimiter;
+  ValueNotifier<double> get grComp => vizHub.grComp;
+  ValueNotifier<double> get grGate => vizHub.grGate;
+  ValueNotifier<double> get grDyneqLow => vizHub.grDyneqLow;
+  ValueNotifier<double> get grDyneqMid => vizHub.grDyneqMid;
+  ValueNotifier<double> get grDyneqHigh => vizHub.grDyneqHigh;
 
   // 一次性事件（shell 监听弹 snackbar）
   final eventSeq = ValueNotifier<int>(0);
@@ -1063,8 +1378,22 @@ class AppModel extends ChangeNotifier {
   final List<AppNotice> _noticeQueue = [];
 
   /// 投递一条通用通知（text 须为已本地化文案）。
+  /// postNotice 同文去重锚（全面复审 S1，UI-10）：同一 (level|text)
+  /// 在窗口内重复投递只入队一次——状态事件可由轮询/边沿双路触发，
+  /// 防同因警告堆叠成串。窗口外再现视为新事件，正常投递。
+  String _lastNoticeKey = '';
+  int _lastNoticeAtMs = 0;
+  static const int _kNoticeDedupWindowMs = 10000;
+
   void postNotice(String text, {NoticeLevel level = NoticeLevel.info}) {
     if (text.isEmpty) return;
+    final now = debugNowOverride ?? DateTime.now().millisecondsSinceEpoch;
+    final key = '${level.name}|$text';
+    if (key == _lastNoticeKey && now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
+      return;
+    }
+    _lastNoticeKey = key;
+    _lastNoticeAtMs = now;
     _noticeQueue.add(AppNotice(text, level));
     eventSeq.value = ++_guardSeq;
   }
@@ -1109,6 +1438,16 @@ class AppModel extends ChangeNotifier {
   int _lastEditAt = 0;
 
   late final PluginManager pluginManager;
+
+  /// 安装内置目录登记（资源计划 P2）：打包期 builtin_dirs.json
+  /// 的运行时视图；无登记（开发/测试）时为空，全链回退旧口径。
+  final BuiltinDirs builtinDirs = BuiltinDirs.load();
+
+  /// 内置目录可用性（ensureBuiltinDirs 启动检查后填充）：
+  /// 绝对路径 → 目录是否存在（含创建尝试后的结果）。UI 失效
+  /// 标记优先读此表，缺项时按实时存在性判断。
+  final Map<String, bool> builtinDirStatus = {};
+
   String? savedPluginPath;
   String savedPluginId = '';
   bool savedPluginBypass = false;
@@ -1123,6 +1462,7 @@ class AppModel extends ChangeNotifier {
   /// 这里解决的是另一半：真 isolate（拉 DLL + 开 WASAPI 设备）与竞态回读。
   /// 生产代码一律默认 false，行为零变化。
   final bool _testing;
+  bool get isTesting => _testing;
 
   /// [PATCHED-AuraDSP P-032] testing 模式下记录已下发的 setParam 载荷。
   /// 供回归测试断言"参数确实发到了引擎"——此前 testing 模式下 _toIso
@@ -1149,6 +1489,10 @@ class AppModel extends ChangeNotifier {
   /// 测试模式（AppModel(testing:true)）保持同步通知——既有断言按
   /// 「setParam 调用后立刻可数」编写，合并属生产侧优化。
   void _notifyUi() {
+    // S3：任何状态变更顺带把显示声道数向合成值收敛（流活跃时
+    // 内部自跳过），使静默改设置/端点改格式即时反映到主页与
+    // 输入门控等只监听 vizChannelCount 的显示面。
+    refreshDisplayChannelCount();
     if (_testing) {
       if (!_disposed) notifyListeners();
       return;
@@ -1174,14 +1518,23 @@ class AppModel extends ChangeNotifier {
         windowsSystem = windowsSystem ?? const NullWindowsSystem(),
         window = window ?? NullWindowPort() {
     config = ConfigManager.load();
+    // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
+    // 开时，运行时补开结构化调试流。
+    if (!_testing && config.debugMode) {
+      DebugTrace.instance.setEnabledRuntime(true);
+    }
     // 氛围背景开关的页面级订阅源：外壳用 IndexedStack 保活、页面实例缓存，
     // 模型 notifyListeners 不会让保活页重建（Settings 还是模态覆盖层，
     // visiblePage 也不变）。凡「设置里改、别的页要立刻响应」的开关都必须
     // 走这样一个 ValueListenable，否则改了配置但画面不动。
     ambientEnabled = ValueNotifier<bool>(config.ambientSpectrum);
+    // 关窗偏好下发窗口端口（第十二轮 A1）：托盘 init 在 main._boot
+    // 里先行，这里把持久化的偏好补推给它（默认 true 与端口默认一致）。
+    this.window.setCloseToTray(config.closeToTray);
     // 可视化配置：config.json 是跨重启持久化副本，这里建立运行时真相源。
     // 随后 SessionMemory.restoreMemoryImage 会再用会话快照覆盖（若存在）。
-    visualizerConfig = ValueNotifier<VisualizerConfig>(config.visualizerConfig);
+    visualizerConfig = ValueNotifier<VisualizerConfig>(
+        effectiveVisualizerConfig(config.visualizerConfig));
     channelsCountMode = config.channelsCountMode.clamp(0, 1);
     final cc = config.channelsCount;
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
@@ -1192,6 +1545,13 @@ class AppModel extends ChangeNotifier {
       ConfigManager.save(config);
     }
     if (!testing) {
+      // 可视化清屏看门狗（第四十九轮 S4）：1 秒一拍，断流或
+      // 持续静默超 3 秒即统一清屏（见 state_events 的
+      // vizWatchdogTick）。句柄随模型释放。
+      _vizWatchdogTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => vizWatchdogTick(),
+      );
       checkAsioDriverStatus();
       checkApoStatus(silent: true);
       // VAIO 崩溃断路器消费点：必须早于 isolate ready 的自动
@@ -1230,6 +1590,9 @@ class AppModel extends ChangeNotifier {
     pluginManager
         .setApoShadow(modeCaps.pluginProcessing == PluginProcessing.apo);
     pluginManager.addListener(notifyListeners);
+    // 资源计划 P2：先做内置目录启动检查/创建，再归一插件扫描
+    // 目录（其两级内置条目依赖登记与状态）。
+    ensureBuiltinDirs();
     // 2026-10-28：扫描目录单源在 config.pluginScanDirs；该方法同时
     // 补内置条目、首次播种平台目录并同步参与扫描的目录集。
     ensurePluginScanDirs();
@@ -1254,6 +1617,12 @@ class AppModel extends ChangeNotifier {
       } else {
         SessionMemory.save(this);
       }
+    }
+    if (!_testing) {
+      // 第十二轮 B1：开机/启动自动附加（内部按模式、记忆目标、
+      // 目标存在性、未附加四重自门控；放在会话恢复之后，确保
+      // 恢复出的模式/目标就是裁定依据）。
+      unawaited(maybeAutoAttachApo());
     }
     if (!_testing) _spawn();
   }
@@ -1285,6 +1654,21 @@ class AppModel extends ChangeNotifier {
       .where(_vendorStageIds.contains)
       .join(',');
 
+  /// SES-4（2026-11-30 增量审查）：chainOrder 入口规范化。引擎
+  /// JamesDSPRebuildChain 要求 12 个 vendor id 恰好各一次：重复/
+  /// 未知/残缺串会被引擎拒收（链保持旧序），而展示侧却按收敛序
+  /// 呈现，两边不一致；超长串还会无界落盘。故存储与下发统一先
+  /// 规范化——与展示侧同一收敛口径（[vendorSubsequenceOf] 保序
+  /// 去重、丢未知、缺失按默认相对序回插），'output' 恒居末位
+  /// （链卡既有约定：vendor 子序 + ',output'）。
+  static String normalizeChainOrder(String order) {
+    final ids = order
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty);
+    return '${vendorSubsequenceOf(ids).join(',')},output';
+  }
+
   /* ---- 多段图形均衡器（Phase 3） ---- */
 
   /// C4：按当前采样率重建 EQ 频率网格，增益按**频率**重新映射。
@@ -1297,6 +1681,11 @@ class AppModel extends ChangeNotifier {
   /// 回放：参数/脚本/IR/插件/音源/bypass 全回来，约 1 秒静音间隙）。
   /// 桥模式跟对端走：仅落盘（回进程内/下次启动生效），设置页有 hint 明示。
   bool _pendingRestartPush = false; // isolate 重启后就绪时重推音源/bypass
+
+  /// isolate 生成时带入的采样率（全面复审 S4 / ENG-2）：桥模式
+  /// 下改采样率只落盘，isolate 仍按此旧率运行；切回进程内模式
+  /// 时与 config.sampleRate 比对、不符则重启 isolate 生效。
+  int isolateSpawnSampleRate = 0;
   /// isolate 重启（采样率等 spawn 期配置变更用）：关旧端口、杀旧实例、重起。
   /// 就绪后标准回放 + _pendingRestartPush 重推音源/bypass。
   int _restartToken = 0;
@@ -1314,11 +1703,6 @@ class AppModel extends ChangeNotifier {
   Timer? _eqCurveTimer;
   DateTime _lastEqCurveSentAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  // comp.threshold 宏观节流状态（下发逻辑见 state_effects.dart）
-  Timer? _compThresholdThrottleTimer;
-  double _lastDispatchedCompThreshold = -999.0;
-
-
   /// 引擎实测响应（dB），长度 [eqResponsePoints]；null 表示尚未取得。
   /// 绘制时应与 [eqResponseCurve] 比对，不一致说明已过期，需回退近似。
   List<double>? eqResponseDb;
@@ -1331,6 +1715,15 @@ class AppModel extends ChangeNotifier {
   String? eqResponseCurve;
 
   Timer? _eqResponseTimer;
+
+  /* ---- Liveprog 频率响应实测缓存（C++ 隔离宿主，立体声 + MC 分账） ---- */
+  static const int lpResponsePoints = 129;
+  final Map<String, ({double fMax, List<double> gainsDb})> lpResponseCache = {};
+  final Map<String, ({double fMax, List<double> gainsDb})> lpMcResponseCache = {};
+  final Set<String> _lpProbeInFlight = {};
+  final Set<String> _lpProbeFailedKeys = {};
+  Timer? _lpResponseTimer;
+  String _lpActiveSpectrumChannel = 'FL';
 
   /// UI 侧的引擎句柄。探针必须由 **UI isolate** 直接调用：
   /// 音频 isolate 正在驱动 WASAPI，在那里跑 29 ms 的探针必然造成 underrun。
@@ -1454,7 +1847,7 @@ class AppModel extends ChangeNotifier {
     config = ConfigManager.resetToDefaults();
     // 可视化配置同属 config.json：复位必须同步刷新运行时真相源，
     // 否则界面仍停留在旧风格/旧歌词源。
-    visualizerConfig.value = config.visualizerConfig;
+    visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
     // 「恢复默认」必须连带清除会话记忆：否则 autoRestoreSession 开启时
     // 下次启动 restoreMemoryImage 把旧参数全部还原（用户心智：全部归零）。
     // 先取消挂起的防抖保存——否则 500ms 后的 timer 会把文件写回来。
@@ -1468,6 +1861,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _vizGeneration++; // 销毁后的迟到 viz 一律失效
     hbTick.dispose();
     appearanceTick.dispose();
     connTick.dispose();
@@ -1482,15 +1876,21 @@ class AppModel extends ChangeNotifier {
     _trayVisibilitySubscribed = false;
     _debounceSaveTimer?.cancel();
     _lpCodeReloadTimer?.cancel();
+    _vizWatchdogTimer?.cancel();
+    _vizWatchdogTimer = null;
+    _sysMonitor?.stop();
+    _sysMonitor = null;
+    _linuxSysMonitor?.stop();
+    _linuxSysMonitor = null;
     _eqCurveTimer?.cancel();
     _eqResponseTimer?.cancel();
+    _lpResponseTimer?.cancel();
     // 可视化 config 写盘防抖：退出前补一次同步落盘，避免最后一次改动丢失
     if (_vizConfigSaveTimer != null) {
       _vizConfigSaveTimer!.cancel();
       _vizConfigSaveTimer = null;
       ConfigManager.save(config);
     }
-    _compThresholdThrottleTimer?.cancel();
     // 测试隔离：testing 构造不落盘（且 _iso/_fromIso 本来就是 null，?. 本就安全）。
     if (!_testing) {
       SessionMemory.save(this);
@@ -1501,22 +1901,10 @@ class AppModel extends ChangeNotifier {
     _toIso?.send({'cmd': 'shutdown'});
     _iso?.kill(priority: Isolate.beforeNextEvent);
     _fromIso?.close();
-    spectrum.dispose();
-    eqInSpectrum.dispose();
-    levelL.dispose();
-    levelR.dispose();
-    stageLevelsL.dispose();
-    stageLevelsR.dispose();
-    inputMeterInL.dispose();
-    inputMeterInR.dispose();
-    inputMeterOutL.dispose();
-    inputMeterOutR.dispose();
-    grLimiter.dispose();
-    grComp.dispose();
-    grGate.dispose();
-    grDyneqLow.dispose();
-    grDyneqMid.dispose();
-    grDyneqHigh.dispose();
+    // viz 数据面（含 spectrum）由 VizHub 一次性释放；此处不得再单独
+    // dispose 转发 getter，否则同一 notifier 会被释放两次。
+    projectmPcmSnapshot.dispose();
+    vizHub.dispose();
     eventSeq.dispose();
     pluginManager.removeListener(notifyListeners);
     pluginManager.dispose();

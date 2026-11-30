@@ -21,7 +21,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
   32 位自动经 `plugin_host_x86` 位桥隔离；原生编辑器窗口在 Windows 与 Linux（X11）双平台对等开放。
 - **系统级集成**：自研 AuraVAIO 内核虚拟声卡（多声道 WaveRT）、虚拟 ASIO、系统 APO、Voicemeeter 回调桥。
-- **工程纪律**：RT 线程零分配零锁零 IO；CI 八 job；140+ 冒烟门禁与多道脚本门禁常绿。
+- **工程纪律**：RT 线程零分配零锁零 IO；CI 九 job；170+ 冒烟门禁与多道脚本门禁常绿。
 
 三条贯穿全仓的约束（细节见 [`AGENT.md`](AGENT.md)）：
 
@@ -40,8 +40,9 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 | **Root** | Android（KSU / Magisk） | AIDL effects HAL 注入，系统级全局 | ● 端到端打通 + 重启持久化 |
 | **Rootless** | Android APK | 会话级 AudioEffect 前台服务 | ○ 蓝本 `source/RootlessJamesDSP` |
 
-Windows 四后端（`audio_modes.dart`）：`sysapo` 系统 APO（默认）· `vaio` AuraVAIO 虚拟声卡 ·
-`vbcallback` Voicemeeter 回调（按总线独立引擎）· `asio` 专业 ASIO（2/4/6/8 声道）。
+Windows 主卡三范式（ADR-014，`audio_modes.dart`）：**附加模式**（`sysapo` 系统 APO，默认）·
+**普通管线模式**（端点含 `vaio` AuraVAIO 虚拟声卡与 `vbcallback` Voicemeeter 回调；管线内输入/输出各自独立二选一 WASAPI / VAIO、四格自由组合，VAIO 输出时可把处理后音频镜像监听到所选 WASAPI 设备）·
+**ASIO 模式**（虚拟 ASIO / ASIO Client 二选一，2/4/6/8 声道）。
 Linux 三模式：`system`（PA 输出）· `virtual`（null-sink 虚拟设备）· `driver`（snd-aloop 回环），外加 ALSA 专家直连。
 双平台安装器均已落地（Windows 单文件向导 / Linux deb + AppImage + tar.gz），见 `installer/`。
 
@@ -100,10 +101,11 @@ bash installer/linux/pack.sh --build        # Linux 一键打包（deb / AppImag
 ```text
 engine/        桌面引擎（C++20）：auradsp_engine.{h,cpp,def} C ABI · chain/ 信号链与 IO
                · dsp/ 11 个自研效果 TU · plugins/ 插件宿主 · legacy/ JamesDSP 核 + PATCHES.md
-vendor/        第三方接口头只读（CLAP / VST3 / VST2 净室头）
+vendor/        第三方接口头只读（CLAP / VST3 / VST2 净室头 + libprojectM 头）
 assets/        运行资源（convolver / ddc / liveprog + manifest.json）
 core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASIO 与三桥 · linux CMake
 app/auradsp_app/  Flutter UI（效果卡 / 处理链 / 插件页 / 脚本 IDE / 可视化）
+promo-site/     AuraDSP 产品主页：单文件、零依赖静态 HTML；设计契约见 `promo-site/DESIGN.md`
 installer/     双平台安装器：windows 单文件向导 · linux deb/AppImage 打包链
 test/          smoke/ 冒烟门禁脚本 · ui/ UI 自动化
 tools/         bin 门禁工具 · resource_pipeline 资源包流水线
@@ -116,7 +118,7 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 | 门禁 | 覆盖 |
 |---|---|
 | `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6） |
-| 引擎冒烟 `test/runner.py` | 144 项登记：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
+| 引擎冒烟 `test/runner.py` | 174 项登记（2026-11-22 实点）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
 | 脚本门禁 | ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 |
 | CI（`ci.yml` + `windows-installer.yml`） | 八 job：静态门禁 / 双平台引擎构建 / Linux 冒烟 / ABI / Dart 测试 / 资源守卫 / Linux App 打包 / 安装器 |
 
@@ -130,8 +132,9 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 | [`docs/00-总览/产品架构总览.md`](docs/00-总览/产品架构总览.md) | 产品与品牌真相源：命名体系 / 形态矩阵 |
 | [`docs/30-审查/`](docs/30-审查/) | 历轮审查报告（全项目深审、三面审计等，均已结案） |
 | [`installer/docs/01_distribution_architecture.md`](installer/docs/01_distribution_architecture.md) | 发行架构：版本规范 / 双平台产物 / 资源包独立版本线 |
+| [`promo-site/DESIGN.md`](promo-site/DESIGN.md) | 产品主页设计契约：视觉、排版、交互、性能与静态发布约束 |
 
-架构决策记录见 `docs/adr/`。
+`promo-site/index.html` 可直接在浏览器打开预览；该站点无构建步骤和运行时依赖。架构决策记录见 `docs/adr/`。
 
 ## 许可证与致谢
 

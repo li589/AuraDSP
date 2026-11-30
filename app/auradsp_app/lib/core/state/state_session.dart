@@ -15,24 +15,67 @@ extension StateSession on AppModel {
   /// 内置插件目录（未来自带开源/自研插件）。subDir 顺手完成创建。
   String get bundledPluginDir => ConfigManager.dataSubDir('plugins').path;
 
+  /// 安装内置目录（打包期 builtin_dirs.json 登记；无登记为 null）。
+  String? installBuiltinDir(String kind) => builtinDirs[kind];
+
+  /// 用户级内置目录（运行时数据根下按类子目录）。
+  String userBuiltinDir(String kind) => ConfigManager.dataSubDir(kind).path;
+
+  /// 内置目录启动检查（资源计划 P2 / Part B3）：用户级四类目录
+  /// 访问即创建（dataSubDir 语义）；安装级登记目录缺失时尝试创
+  /// 建一次（便携/用户目录安装通常可写，只读安装则失败留痕），
+  /// 结果记入 builtinDirStatus，供各 UI 的失效标记消费。创建不
+  /// 了不报错——「内置 + 失效」正是设计内的呈现态。
+  void ensureBuiltinDirs() {
+    builtinDirStatus.clear();
+    for (final kind in BuiltinDirs.kinds) {
+      final p = userBuiltinDir(kind);
+      builtinDirStatus[p] = Directory(p).existsSync();
+    }
+    for (final kind in BuiltinDirs.kinds) {
+      final p = builtinDirs[kind];
+      if (p == null) continue;
+      var ok = Directory(p).existsSync();
+      if (!ok) {
+        try {
+          Directory(p).createSync(recursive: true);
+          ok = Directory(p).existsSync();
+        } catch (e, st) {
+          swallow(e, st);
+        }
+      }
+      builtinDirStatus[p] = ok;
+      dbgLog('builtin dir [$kind] install: $p -> ${ok ? "ok" : "INVALID"}');
+    }
+  }
+
   /// 启动时调用一次：保证内置条目存在（保留其勾选态）+ 平台目录首次播种
   /// + 同步扫描集。内置目录只禁止删除，是否参与扫描由用户勾选决定。
   void ensurePluginScanDirs() {
     final dirs = config.pluginScanDirs;
-    final builtinPath = bundledPluginDir;
 
-    // 内置条目归一：只允许一条、builtin 标记不可被配置篡改；
-    // enabled 尊重用户勾选（2026-10-28：只禁止删除，不禁止取消勾选，
-    // 否则「全选/清除」在存在内置项时无法表达真实全选语义）。
-    dirs.removeWhere((e) => e.builtin && e.path != builtinPath);
-    final idx = dirs.indexWhere((e) => e.path == builtinPath);
-    if (idx >= 0) {
-      dirs[idx] = dirs[idx].copyWith(builtin: true);
-    } else {
-      dirs.insert(
-        0,
-        PluginScanDirEntry(path: builtinPath, enabled: true, builtin: true),
-      );
+    // 两级内置归一（资源计划 P2）：安装内置（登记的
+    // resources/plugins，随包插件）+ 用户内置（数据根 plugins，
+    // 2026-10-28 既有口径）。builtin 条目只允许这两条路径，其
+    // 余 builtin 标记一律清除（防配置篡改/旧残留）；缺失则补入
+    // 头部（安装内置在前），enabled 尊重用户勾选（只禁止删除，
+    // 不禁止取消勾选，否则「全选/清除」无法表达真实语义）。
+    final canonical = <String>[];
+    final installBuiltin = builtinDirs['plugins'];
+    if (installBuiltin != null) canonical.add(installBuiltin);
+    canonical.add(bundledPluginDir);
+    dirs.removeWhere((e) => e.builtin && !canonical.contains(e.path));
+    for (var i = canonical.length - 1; i >= 0; i--) {
+      final path = canonical[i];
+      final idx = dirs.indexWhere((e) => e.path == path);
+      if (idx >= 0) {
+        dirs[idx] = dirs[idx].copyWith(builtin: true);
+      } else {
+        dirs.insert(
+          0,
+          PluginScanDirEntry(path: path, enabled: true, builtin: true),
+        );
+      }
     }
 
     // 平台预置目录：仅首次播种（目录必须真实存在，见 platform/plugins）。
@@ -214,8 +257,8 @@ extension StateSession on AppModel {
       // [PATCHED-AuraDSP P-032] ViPER 模式（谐波配方宏）必须一并下发：
       // 它在会话快照里被保存，但本方法是手写清单（不遍历 spec）→ 此前
       // 恢复后引擎侧仍是 0，回读把 UI 的模式覆盖成"自然低音"。
-      // 用 setInt 而非 setBassMode：配方（harmonics/blend）另行恢复，
-      // 此处只同步模式状态，避免重写配方。
+      // 用 setInt 而非 setBassMode：引擎 hook 会先应用模式配方，本方法
+      // 随后恢复显式 harmonics/harmonicblend，保存的显式值最终获胜。
       setInt('bass.mode', bassMode);
       // 声场（v1.2）：开关位独立后，直发 bypass _mirror（旧 setFloat 会把
       // UI 的 mix/band 回写冲掉）；关闭时下发 0，UI 值保留。开时与旧行为一致。
@@ -366,6 +409,8 @@ extension StateSession on AppModel {
       }
 
       // 动态压限器
+      setFloat(ParamId.compThreshold, compThreshold);
+      setFloat(ParamId.compRatio, compRatio);
       setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);
@@ -560,6 +605,17 @@ extension StateSession on AppModel {
     _notifyUi();
   }
 
+  /// 关窗到托盘开关（第十二轮 A1）：落盘 + 即时下发窗口端口。
+  /// 关窗裁定在托盘服务侧（偏好关、或托盘未就绪时点 X 直接退出，
+  /// 不留无图标可恢复的隐形进程）。
+  void setCloseToTray(bool on) {
+    if (config.closeToTray == on) return;
+    config.closeToTray = on;
+    window.setCloseToTray(on);
+    if (!_testing) ConfigManager.save(config);
+    _notifyUi();
+  }
+
   void setAutoRestoreSession(bool enable) {
     config.autoRestoreSession = enable;
     if (_testing) {
@@ -581,7 +637,10 @@ extension StateSession on AppModel {
     config.sampleRate = rate;
     ConfigManager.save(config);
     _rebuildEqGridForSampleRate();
-    if (audioMode == 'vbcallback' || audioMode == 'asio') {
+    // 桥模式（vb/asio/vaio）自协商率：只落盘不重启 isolate；
+    // 切回进程内模式时由 setAudioMode 的 ENG-2 对账补重启。
+    if (audioMode == 'vbcallback' || audioMode == 'asio' ||
+        audioMode == 'vaio') {
       _notifyUi();
       return;
     }

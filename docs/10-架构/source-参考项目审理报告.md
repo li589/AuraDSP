@@ -1,14 +1,14 @@
 # source/ 参考项目审理报告
 
-> 版本：**v2.8**（2026-11-02，新增 VST2 双轨参考资产：Xaymar Clean-Room vst2sdk 与 Steinberg 官方归档 vstsdk2.4，扩充 §1 / §2.11 / §3 / §4 / §5）
-> 范围：`source/` 下全部 19 个第三方参考克隆/归档的实测结构、源码完整性、磁盘占用、许可证与算法价值。
-> 定位：只读参考区（.gitignore 排除，不入主库）；本报告为 M1 插件宿主 / Phase 5~8 / 算法对照（M5 细化）提供完整决策依据。
+> 版本：**v3.1**（2026-11-28，新增 Windows 虚拟声卡音效参考 `fxsound2/fxsound-app`：AGPL-3.0 只读红线、体积与嵌套 `.git` 复核，扩充 §1 / §2.15 / §4 / §5 / §6）
+> 范围：`source/` 下全部 24 个第三方参考克隆/归档（22 个顶层目录，含 `ViPER4Windows/ViPERDSP` 与 `vst2sdk/vstsdk2.4` 两个嵌套项）的实测结构、源码完整性、磁盘占用、许可证与算法价值。
+> 定位：只读参考区（.gitignore 排除，不入主库）；本报告为 M1 插件宿主 / Phase 5~8 / 算法对照（M5 细化）与新一代音频可视化系统重构提供完整决策依据。
 
 ---
 
 ## 1. 资产总览（实测基线）
 
-截至 2026-11-02，`source/` 下全部 19 个参考项目/归档均已完成嵌套 `.git` 剥除，并在 `source/ORIGIN.md` 登记版本（`source/` 整体 gitignore，仅 `ORIGIN.md` 白名单入库；从参考仓提取进主库的第三方资产登记见 [`vendor/ORIGIN.md`](../../vendor/ORIGIN.md) 与 [`core/android/vendor-src/ORIGIN.md`](../../core/android/vendor-src/ORIGIN.md)）。最新实测占用与价值评估如下：
+截至 2026-11-28，`source/` 下全部 24 个参考项目/归档均已完成嵌套 `.git` 剥除，并在 `source/ORIGIN.md` 登记版本（`source/` 整体 gitignore，仅 `ORIGIN.md` 白名单入库；从参考仓提取进主库的第三方资产登记见 [`vendor/ORIGIN.md`](../../vendor/ORIGIN.md) 与 [`core/android/vendor-src/ORIGIN.md`](../../core/android/vendor-src/ORIGIN.md)）。最新实测占用与价值评估如下：
 
 | # | 目录 | 对应上游仓库 | 平台 / 技术栈 | 许可证 | 实测体积 / 文件数 | 对 AuraDSP 的参考价值与对齐里程碑 |
 |---|---|---|---|---|---|---|
@@ -31,8 +31,13 @@
 | 17 | **PeaceTXT-to-EEL-converter** | `nanbeimerco/PeaceTXT-to-EEL-converter` (main@5de0462) | 跨平台 / 纯前端 Web (HTML+JS+CSS) | README 声明 **MIT**，但**无 LICENSE 文件**（未确认；MIT 与 GPL-3.0 兼容） | 168 KB (5 文件) | ★★ **Equalizer APO / Peace 预设 → LiveProg EEL2 脚本转换参考**（RBJ Biquad Peaking/Low-Shelf/High-Shelf 系数生成、L/R 独立 EQ、前级/声道交换/极性反转，`app.js` 的 `generateEel` 为代码生成主体）。对齐引擎 `engine/legacy/` liveprog 级与 `assets/liveprog/*.eel`，可为 AuraDSP「导入 EqualizerAPO 预设」功能提供格式与算法蓝本；与既有的 `equalizerAPO64`(#8) 构成预设格式与宿主的闭环。**README 声明 MIT 但缺 LICENSE 文件，并入前须向上游确权** |
 | 18 | **vst2sdk** | `Xaymar/vst2sdk` (root@339d4f3) | 跨平台 / C99, C++20 单头文件 | BSD-3-Clause | 245 KB (10 文件) | ★★★ **Clean-Room 逆向 VST 2.x SDK 头号代码来源**（规避 Steinberg 法律风险，为 plugin_host_x64/x86 宿主提供合法 VST2 C-ABI 结构体与操作码定义） |
 | 19 | **vstsdk2.4** | archive.org vstsdk2_4.zip (v2.4 官方归档) | 跨平台 / C++ 官方 SDK | Steinberg Proprietary（**严禁并入主库**） | 21.18 MB (609 文件) | ★★★ **VST 2.4 原厂金标准对照**（官方 doc 详述结构体内存对齐、MIDI 事件、时钟与 Dispatcher 语义，为排查第三方老插件兼容性问题的权威真相源） |
+| 20 | **Virtual-Audio-Driver** | `VirtualDrivers/Virtual-Audio-Driver` (main@bb34fba) | Windows / C++, WDK PortCls+WaveRT | MIT（驱动代码派生自 WDK Sysvad 示例 → 该部分 **MS-PL**） | 717 KB (53 文件) | ★★★ **VAIO 驱动 Capture 侧与空间音效的直接补齐参考**。与本仓 `01_vaio_driver/src/` 同源（皆源自 WDK Sysvad），文件结构几乎一一对应：`Source/Main/minwavert*.cpp` ↔ 本仓 `MiniportWaveRT*.cpp`、`Source/Filters/speakertopo.cpp` ↔ `Topology.cpp`、`Source/Filters/micarraytopo.cpp` + `micarraywavtable.h` ↔ 本仓**缺失的 capture/麦克风阵列端点**、`Source/Inc/endpoints.h` ↔ `AuraVaoTables.h`。另含 Windows Sonic 空间音效挂载、独占模式、应用优先级的驱动侧实现 |
+| 21 | **SynchronousAudioRouter** | `eiz/SynchronousAudioRouter` (master@494ed9a) | Windows / C++, PortCls + ASIO + COM | GPL-3.0（另附 GPL-2.0 文本） | 1.4 MB (129 文件) | ★★★ **「虚拟设备↔ASIO↔物理接口」主时钟同步与多设备编排的正典参考**。`SynchronousAudioRouter/SarWaveFilterDescriptor.cpp` 为 PortCls 过滤器描述符式驱动；`SarAsio/` 是配套 ASIO 驱动（`wrapper.cpp` COM 包装、`mmwrapper.cpp` MMDevice 代理、`sarclient.cpp` 客户端、`ActivateAudioInterfaceWorker.idl` 音频接口激活 worker）—— 对应本仓 `auraasio_bridge`；`SarCtl`/`SarConfigure` 为控制面板；`RioPing`/`nm_ping` 为往返延迟测量工具。核心价值：虚拟流**统一同步到物理接口时钟**以消除漂移与欠载 |
+| 22 | **cava** | `karlstav/cava` (master@505cbf6) | 跨平台 / 纯 C (cavacore, FFTW/iniparser) | MIT | 5.38 MB (157 文件) | ★★★ **音频可视化特征层与物理平滑滤波正典真相源**。其核心核 `cavacore` 提供了对数自适应分频（支持 16~128 条可配频带）、感知等响加权（Acoustic weighting）、重力跌落（gravity fall-off）+ 积分平滑（integral noise reduction）以及实时动态范围自动增益（autosens），彻底解决传统原始 FFT 噪点大、频段拥挤、动感生硬的技术顽疾 |
+| 23 | **projectm** | `projectM-visualizer/projectm` (master@9e26f5b5b) | 跨平台 / C++, C-API (libprojectM v4) | LGPL-2.1 | 43.38 MB (901 文件) | ★★★ **Winamp MilkDrop 预设跨平台渲染引擎金标准**。libprojectM v4 提供了纯 C 外部 API（`projectM-4`）、完整的 `.milk` 预设方程式解析器（Per-frame / Per-pixel EEL 代码编译执行）、Warp 网格形变计算、着色器生成与跨平台 OpenGL/GLES/Metal 离屏渲染管线，是 AuraDSP 原生 MilkDrop 脚本预设引擎接入蓝本 |
+| 24 | **fxsound-app** | `fxsound2/fxsound-app` (main@c5ce4f0) | Windows / C++, JUCE GUI + 虚拟驱动接口 + 实时 DSP | **AGPL-3.0**（根 LICENSE + README §License；JUCE 依赖亦 AGPL-3.0） | 381.6 MB (867 文件；剥 `.git` 前 5069.7 MB；已删 release 安装包) | ★★ **Windows 系统级「虚拟声卡」音效应用参考**：JUCE GUI（`fxsound/`）+ 与 FxSound Audio Enhancer 虚拟驱动交互的 `audiopassthru/` + 实时 DSP `dsp/`（DfxDsp / ptechDsp / ptComSftDfx）。树内 `bin/` 含预编译 PDB（**仅只读参考、禁分发**），`release/` 下两个 setup.exe 已删除；`Resources/` 为未初始化 submodule。**AGPL-3.0 与 GPL-3.0 不兼容 → 禁并入主库，仅阅读参考** |
 
-总计占用：**~801 MB**，约 **14,724** 个源文件与资源。
+总计占用：**~1,266 MB**，约 **16,878** 个源文件与资源（2026-11-28 复测；新增 `fxsound-app` 381.6 MB / 867 文件，较 v3.0 的 ~884 MB / 16,011 文件增长；同时剥除 `projectm/vendor/projectm-eval/.git` 残留，并删除 FxSound `release/` 下两个 setup.exe）。
 
 ---
 
@@ -224,6 +229,117 @@
 
 ---
 
+### 2.12 Virtual-Audio-Driver 与 SynchronousAudioRouter（Windows 虚拟音频驱动的两个正交切面，2026-11-14 新增）
+
+**背景与定位**：本仓 VAIO 驱动（`core/desktop/windows-drivers/01_vaio_driver/`）是 PortCls/WaveRT 内核驱动，同样源自 WDK Sysvad 示例，但当前**只实现了 render（扬声器）端点**。本期两个新参考仓恰好补上两个正交维度的空白：
+
+- **Virtual-Audio-Driver = 端点维度**（同源代码对照，补齐 capture 侧与空间音效）；
+- **SynchronousAudioRouter = 时序维度**（主时钟同步、多设备动态创建、虚拟流↔ASIO 聚合编排）。
+
+#### A. Virtual-Audio-Driver（端点维度：render + capture 双端点）
+
+技术特征（上游 README 实证）：提供**虚拟扬声器输出 + 虚拟麦克风输入两个设备**；支持 Windows Sonic（Spatial Sound）、独占模式、应用优先级与音量控制；面向 Win10/11，需开启 testsigning（与本仓部署前提一致）。
+
+与本仓源文件的**一一对应关系**（两侧同源 WDK Sysvad，可直接对读）：
+
+| 本仓 `01_vaio_driver/src/` | 参考仓 `Source/` | 说明 |
+|---|---|---|
+| `MiniportWaveRT.cpp` / `MiniportWaveRTStream.cpp` | `Main/minwavert.cpp` / `minwavertstream.cpp` | WaveRT 微端口与流对象，两侧同构 |
+| `Topology.cpp` | `Filters/speakertopo.cpp` | 扬声器侧拓扑 |
+| `AuraVaoTables.h`（VAO/波表） | `Filters/speakertoptable.h` + `speakerwavtable.h` | 拓扑表与波表 |
+| `AdapterCommon.cpp` | `Main/adapter.cpp` | 适配器公共对象 |
+| —（**本仓缺失**） | `Filters/micarraytopo.cpp` + `micarraywavtable.h` + `Inc/mintopo.h` | **麦克风阵列 capture 端点的完整实现** |
+
+**可借鉴点**：
+1. **capture 端点补齐**：`micarraytopo.cpp` / `micarraywavtable.h` 给出多声道麦克风阵列的引脚-节点拓扑与波表写法。本仓若要做"虚拟麦克风"（把 DSP 处理后的流回灌给会议/直播软件），这是最短路径——比从 Sysvad 原始示例逆向更快，因为它已是可编译可运行的成品。
+2. **端点定义与拓扑表分离**：`Source/Inc/endpoints.h` 把端点声明抽出集中管理，便于一处声明多端点；本仓 `AuraVaoTables.h` 目前偏单端点组织。
+3. **空间音效与独占模式的驱动侧挂载点**：对照其 data-range / KSPROPERTY 属性集暴露方式，判断本仓是否需要为 Sonic 与独占模式补属性。
+
+**许可红线**：项目本体为 MIT（Copyright 2025 MikeTheTech），**但驱动代码派生自微软 WDK Sysvad 示例，该部分为 MS-PL**（仓内 `THIRD_PARTY_NOTICES.md` 明示并附许可证全文）。**MS-PL 与 GPL-3.0 不兼容** → 只能"读懂后自行重写"，**禁止直接复制文件进主库**。
+
+#### B. SynchronousAudioRouter（时序维度：主时钟同步 + 多设备 + ASIO 聚合）
+
+技术特征是它相对普通虚拟声卡的根本差异（上游 README 实证）：
+
+1. **所有虚拟音频流同步到物理音频接口**——缓解时钟漂移与缓冲欠载；
+2. 动态创建**无限多个自定义命名**的虚拟设备（不产生 "Line 6" 式冗余端点）；
+3. **按应用正则匹配覆盖默认设备**（对无法自选设备的程序同样生效）；
+4. 多路虚拟流**映射为单一多声道 ASIO 接口**，且该接口同时包含物理设备的全部通道；
+5. WaveRT 传输，USB 2.0 接口上 1–2 ms 缓冲即可用。
+
+源码构成（完整四件套）：
+
+- **驱动**：`SynchronousAudioRouter/SarWaveFilterDescriptor.cpp` + `SarTopologyFilterDescriptor.cpp` + `.inf`（过滤器描述符式 PortCls 驱动，与本仓的 miniport 式写法风格不同，可作第二种驱动组织范式对照）；
+- **ASIO 驱动**：`SarAsio/`——`wrapper.cpp`（COM 包装）、`mmwrapper.cpp`（MMDevice 代理）、`sarclient.cpp`（客户端协议）、`tinyasio.cpp`（ASIO 入口）、`ActivateAudioInterfaceWorker.idl`（音频接口激活 worker）、`config.cpp`/`configui.cpp`（配置与 UI）、`picojson.h`；
+- **控制与安装**：`SarCtl/`、`SarConfigure/`、`SarInstaller/`、`SarInstallerActions/`；
+- **测量工具**：`RioPing/`、`nm_ping/`（往返延迟 / 命名管道 ping）；
+- **第三方**：`SarAsio/glog`（Google logging 库副本）。
+
+**对本仓的直接价值**：
+1. **主时钟同步策略（最高价值）**：本仓 `auravm_bridge`（Voicemeeter 虚拟设备）+ `auraasio_bridge`（ASIO）+ `01_vaio_driver`（自有虚拟设备）三者并存，**时钟域不一致是天生风险**（VAIO 侧实测 PDC 在 74.7 ms 量级）。SAR"虚拟流统一跟随物理接口时钟"正是正解方向，其 ASIO 侧时钟与 v-bl 处理可对照 `SarAsio/wrapper.cpp`。
+2. **单一多声道 ASIO 聚合**：把 N 路虚拟流扇出/聚合成一个多声道 ASIO 接口并与物理设备通道合并——正是 AuraDSP"多路 + ASIO"的产品形态所需。
+3. **按应用路由**：正则匹配覆盖默认设备的做法，可作为应用级路由功能（本仓尚未实现）的实现参考，含其规则持久化与匹配时机。
+4. **`RioPing`/`nm_ping` 延迟测量范式**：可用于端到端往返延迟的独立验证——本仓现有 `tools/windows/perf_regression.py` 侧重引擎处理耗时，不覆盖"应用→虚拟设备→ASIO→物理设备"的整链往返。
+
+**许可**：GPL-3.0（仓内另附 `COPYING-V2.txt` 为 GPL-2.0 文本，双许可措辞以上游为准）。与本仓同为 GPL-3.0，但仍是**独立作品** → 仅作阅读参考，**禁止复制文件进主库**（避免版权归属与来源混淆）。
+
+#### C. 两仓对照后的工程判断
+
+- 本仓 VAIO 驱动的**结构是对的、覆盖是窄的**：render-only，无 capture、无多设备动态创建、无应用级路由、无主时钟同步。
+- 若推进"虚拟麦克风"与"多设备/ASIO 时钟统一"两件事，这两个仓分别提供**可编译的代码骨架**（前者）与**系统级方案**（后者），且都在 testsigning 前提下与本仓部署方式兼容。
+- 两者均不入主库、不作编译依赖；任何借鉴均按"读懂→按本仓规范重写→独立实现"的净室路径处理。
+
+### 2.13 cava（可视化频谱特征提取与平滑物理层正典真相源，2026-11-22 新增）
+
+- **背景与定位**：karlstav 的 `cava` 是 Linux/跨平台控制台与桌面端声名显赫的音频频谱可视化工具。其核心精华在于独立纯 C 模块 **`cavacore`**（`cavacore.c` / `cavacore.h`），它彻底解决了传统原始 FFT 频谱在可视化中呈现的“高频挤作一团、低频反应迟钝、噪声闪烁剧烈、动态范围忽大忽小”的根本缺陷。
+- **核心算法机制**：
+  1. **自适应对数分频**：不再硬编码频段数量，支持 16~128 条可配频带；根据输入采样率与目标频段数，精确计算每个频带对应的低/高频截止频率 `cut_off_frequency`，并以对数比例切分 FFT bins（`FFTbuffer_lower_cut_off` ~ `upper_cut_off`）。
+  2. **等响度感知加权（Acoustic Weighting）**：人类听觉对高频和超低频敏感度不同，cavacore 在生成 `multiplier` 表时引入了基于人耳感知的非线性增强乘数，保证全频段能量在视觉呈现上均衡。
+  3. **重力跌落（Gravity Fall-off）与积分平滑（Integral Smoothing）**：
+     - 当新一帧能量低于上一帧时，采用自适应重力衰减曲线 `cava_fall` 平滑回落，避免视觉硬切；
+     - 结合历史多帧加权积分（`noise_reduction` 系数，默认 0.77），滤除 FFT 高频微颤噪声，确保柱状图与粒子平滑如丝。
+  4. **动态自动增益（Autosens / AGC）**：实时监测全局峰值能量，自动平缓缩放灵敏度 `sens`，使得无论歌曲是低电平清唱还是高动态交响，频段高度均能优雅填满视口且永不顶格过曝。
+- **对 AuraDSP 的直接价值**：
+  - AuraDSP 现有的 32 频段硬编码提取与 Dart 侧 `PeakPhysicsEngine` 存在部分重叠且动态范围不够自然。参考 `cavacore` 的算法口径，重构特征层为**支持动态可变频带、感知加权、积分+重力双滤波、自动灵敏度**的工业级特征提取引擎，输出统一的 viz+ring / 遥测契约。
+- **许可与隔离**：**MIT 许可证**（高度宽松，完全兼容 GPL-3.0）；依铁律保持在 `source/cava/` 作为只读参考，净室复刻或抽取独立平滑核，严禁主库产生隐式直接构建依赖。
+
+### 2.14 projectm（Winamp MilkDrop 预设跨平台渲染引擎金标准，2026-11-22 新增）
+
+- **背景与定位**：`projectM` 是 Winamp 传奇视效 MilkDrop 的现代跨平台 C/C++ 开源重写版。当前主线为 **libprojectM v4**（`source/projectm/`），支持 Windows、Linux、macOS、Android 等多平台，是全球唯一能 100% 忠实解析并渲染数十万个社区 `.milk` 复杂动态着色器预设的工业级引擎。
+- **核心架构剖析**：
+  1. **纯 C 外部 API 契约（`src/api/include/projectM-4/`）**：
+     - `core.h`：`projectm_create()` / `projectm_destroy()` / `projectm_reset()` 实例生命周期控制。
+     - `audio.h`：`projectm_pcm_add_float()` 线程安全音频 PCM 注入接口，直接喂入立体声浮点采样。
+     - `parameters.h` / `callbacks.h`：预设加载、平滑过渡时间、渲染器状态与回调函数。
+     - `render_opengl.h`：`projectm_opengl_render_frame()` 提供标准 OpenGL / GLES 视口与离屏 FBO 渲染。
+  2. **MilkDropPreset 解析与表达式执行内核**：
+     - 完整实现 MilkDrop 2.x 的 Per-Frame / Per-Vertex 脚本编译器与数学虚拟机（含三角函数、波形变形、随机漂移与网格扭曲 Warp Mesh）；
+     - 动态将预设脚本编译为底层片元着色器（Fragment Shader）与顶点流水线。
+- **对 AuraDSP 的重构战略价值**：
+  - 目前 AuraDSP 内置的画笔“MilkDrop”实际上只是用 CustomPainter 绘制的三种简单极坐标几何图形（容易引起误解与命名混淆）。
+  - 引入真正的 `libprojectm` 原生渲染引擎后，AuraDSP 的预设系统将正式晋升为**双轨架构**：
+    1. **原生 GPU FragmentShader 预设**（轻量极速，由 Flutter 着色器驱动，原内置 MilkDrop 改名为“Harmonic Warp”并 GLSL 化）；
+    2. **MilkDrop 脚本预设引擎**（由 libprojectm 驱动，支持导入海量第三方 `.milk` 预设文件与预设包）。
+- **跨平台接线考量**：
+  - Windows: 基于 OpenGL 上下文离屏渲染至 FBO，经由 Flutter 外部纹理（External Texture）或共享内存传至 Flutter 视图渲染；
+  - Linux: 基于 EGL / OpenGL 离屏 FBO 绑定 Flutter 纹理；
+  - UI 统一性：集成 `PlatformAdapters.instance.picker` 统一文件/文件夹打开交互。
+- **许可与合规**：**LGPL-2.1**（`source/projectm/LICENSE.txt`）。LGPL-2.1 与主库 GPL-3.0 兼容，但需保持动态链接或清晰的 C ABI 隔离，严禁将未封装源码混入主业务树。
+
+### 2.15 fxsound-app（Windows 虚拟声卡音效应用，2026-11-28 新增）
+
+- **背景与定位**：FxSound 是 Windows 上的系统级音效增强程序，把处理链包装成「数字声卡」：纯净 passthrough 之上叠加音量、音色与 EQ 等效果。参考区快照锁定 `main@c5ce4f0`（2026-11-25 合并 PR #697）。
+- **三组件与风险分层**（上游自带 `CLAUDE.md` 对三组件的叙述仅作阅读参考，不约束本仓）：
+  1. `fxsound/`（224 文件）—— JUCE GUI 与预设/设置处理；
+  2. `audiopassthru/`（73 文件）—— 与 FxSound Audio Enhancer 虚拟音频驱动交互，缺陷影响系统级音频；
+  3. `dsp/`（240 文件）—— DfxDsp 实时处理链（ptechDsp / ptComSftDfx / ptutil），需关注 RT 线程分配、锁与阻塞以及数值正确性。
+- **体积来源**：`git clone` 实收 4.43 GiB（5,069.7 MB / 897 文件），其中 `.git` 占 4,546 MB；剥除后原 523.8 MB / 869 文件，**删除 `release/` 下两个 setup.exe（74.72 / 67.52 MB）后为 381.6 MB / 867 文件**。剩余体积主要来自 `bin/{x64,arm64,x86,Win7}/FxSound.pdb`（78.52 / 75.94 / 34.04 / 32.69 MB）与 NotoSans 字体（单件 6–8 MB）。PDB 只读保留、禁分发；`Resources/` 为未初始化 submodule（`.gitmodules` → `fxsound2/Resources`）。
+- **对 AuraDSP 的参考价值**：① 系统级虚拟声卡 + 应用态 DSP 的三层切分，对照本仓 VAIO / ASIO / System APO 的职责边界；② 用户态 DSP 的 preset / registry / private 分层（`dsp/DfxDsp*.cpp`）对照本仓 `engine/dsp/` 与参数表；③「纯净 passthrough + 效果叠加」的产品语义与预置持久化，对照四模式音频后端的切换与回读。
+- **许可与合规**：根 `LICENSE` 为 **GNU AGPL-3.0**（35,184 B），README §License 与 JUCE 依赖同为 AGPL-3.0。**AGPL-3.0 与 GPL-3.0 不兼容**（网络交互条款会传染部署侧），结论：**禁并入主库、禁搬运代码、禁随发行包分发**；仅作架构与产品语义的阅读参考，借鉴须按本仓规范独立净室重写。
+- **治理动作**：克隆后立即剥除根 `.git`；复核另发现 `source/projectm/vendor/projectm-eval/.git` 残留并一并剥除，最终递归复核 `source/` 下 `.git` 数量 = 0。
+
+---
+
 ## 3. 算法与系统能力对照矩阵
 
 | 功能 / 算法需求 | AuraDSP 当前状态 | `source/` 中最佳参考仓库 | 具体参考源码路径 / 说明 |
@@ -247,6 +363,12 @@
 | **Liveprog（EEL2）脚本编辑器 / IDE** | app/ Liveprog 编辑页（规划/待强化） | `LiveprogIDE`（新增 #16） | `src/eeleditor.{cpp,h,ui}`（Qt6 EEL2 语法高亮 + 停靠式多文档 IDE）+ `src/definitions/demo.eel`（样例脚本）；对齐引擎 `engine/legacy/` 的 liveprog 可编程级；**根无 LICENSE（ARR），仅阅读参考、禁搬运** |
 | **Equalizer APO / Peace 预设 → EEL2（liveprog）转换** | assets/liveprog 现有 47 个 .eel，无外部预设导入 | `PeaceTXT-to-EEL-converter`（新增 #17） | `app.js` 的 `parseTxt()`（Peace `.txt` 段解析）+ `generateEel()`（RBJ Biquad PK/LSC/HSC 系数 → EEL2 `calc_peak` / `calc_lshelf` / `calc_hshelf`；L/R 独立 EQ、前级、声道交换、极性反转）；为「导入 EqualizerAPO 预设」功能提供蓝本。**README 声明 MIT，缺 LICENSE 文件，并入前确权** |
 | **VST2 插件宿主与 32位位桥** | 规划支持 64 位与 32 位 VST2（双宿主 plugin_host_x64 / plugin_host_x86） | `vst2sdk` (Xaymar) / `vstsdk2.4` (Steinberg)（新增 #18 / #19） | `vst2sdk/include/vst.h`（Clean-Room 逆向头文件，合规编译源）；`vstsdk2.4/doc/`（原厂金标准规范与 Dispatcher 语义对照） |
+| **虚拟音频设备 capture 端点（虚拟麦克风）** | **未实现**——VAIO 驱动当前仅 render（扬声器）端点 | `Virtual-Audio-Driver`（新增 #20） | `Source/Filters/micarraytopo.cpp` + `micarraywavtable.h` + `Inc/mintopo.h`（麦克风阵列拓扑与波表）；`Source/Inc/endpoints.h`（端点集中声明） |
+| **虚拟流主时钟同步 / 时钟漂移消除** | 未实现——`auravm_bridge`/`auraasio_bridge`/VAIO 三套时钟域并存，PDC 实测 74.7 ms 量级 | `SynchronousAudioRouter`（新增 #21） | `SynchronousAudioRouter/SarWaveFilterDescriptor.cpp`（PortCls 过滤器描述符式驱动）；`SarAsio/wrapper.cpp`（ASIO 侧时钟与 v-bl 处理） |
+| **多路虚拟流 ↔ 单一多声道 ASIO 聚合** | `auraasio_bridge` 单接口，未做多虚拟流聚合 | `SynchronousAudioRouter`（新增 #21） | `SarAsio/sarclient.cpp`（客户端协议）+ `SarAsio/wrapper.cpp`；通道合并含物理设备全通道 |
+| **应用级音频路由（按进程覆盖默认设备）** | **未实现** | `SynchronousAudioRouter`（新增 #21） | `SarAsio/mmwrapper.cpp`（MMDevice 代理）+ `config.cpp`（正则规则持久化）；`SarCtl/` 控制面板 |
+| **音频可视化特征提取（动态对数频带/等响加权/平滑/AGC）** | 现有 32 段硬编码 FFT + 基础峰值衰减 | `cava`（新增 #22） | `cavacore.c` / `cavacore.h`（可变频带划分、等响度感知倍率、重力衰减+多帧积分平滑、动态自动增益 autosens） |
+| **MilkDrop 脚本预设引擎与离屏渲染** | 原内置 MilkDrop 仅为 CustomPainter 几何近似 | `projectm`（新增 #23） | `src/api/include/projectM-4/`（纯 C 导出 API）+ `src/libprojectM/`（MilkDrop 2.x 方程式与 Warp Mesh 引擎）；跨平台 OpenGL/GLES 渲染管线 |
 
 ---
 
@@ -258,6 +380,9 @@
    - **v2.6 更新（2026-10-24）**：新增 `LiveprogIDE/` 克隆（master@b2f3924）在登记前已剥除嵌套 `.git`（约 9.8 MB）；剥除后递归复核仍为 **0**，铁律持续有效。
    - **v2.7 更新（2026-10-25）**：新增 `PeaceTXT-to-EEL-converter/` 克隆（main@5de0462）在登记前已剥除嵌套 `.git`（约 129 KB）；剥除后递归复核仍为 **0**，铁律持续有效。
    - **v2.8 更新（2026-11-02）**：新增 `source/vst2sdk/`，内部包含 Xaymar clean-room 逆向库（vst2sdk）与 Steinberg 官方 2.4 归档（vstsdk2.4）。已彻底剥除 `vst2sdk/vst2sdk/.git` 目录（剥除前约 1.6 MB，剥除后净体积仅 245 KB）；递归复核 `source/` 下 `.git` 数量严格维持为 **0**。已确立法律隔离红线：官方 SDK 仅驻留 `source/` 作只读参考，严禁并入主库；净室库准许作为编译依赖。
+   - **v2.9 更新（2026-11-14）**：新增 `source/Virtual-Audio-Driver/`（main@bb34fba）与 `source/SynchronousAudioRouter/`（master@494ed9a）两个克隆。两者在登记前均已剥除嵌套 `.git`：前者剥除前 63 MB（含 `.git`）→ 剥离后 **717 KB / 53 文件**；后者剥除前 6.5 MB → 剥离后 **1.4 MB / 129 文件**。剥除后递归复核 `source/` 下 `.git` 数量严格维持为 **0**，铁律持续有效。附带记录：前者驱动代码派生自微软 WDK Sysvad 示例，仓内自带 `THIRD_PARTY_NOTICES.md` 声明 **MS-PL** 部分；后者树内 `SarAsio/glog` 为 Google logging 库副本（BSD 系），二者均随参考区只读保留，不入主库。
+    - **v3.0 更新（2026-11-22）**：新增 `source/cava/`（master@505cbf6）与 `source/projectm/`（master@9e26f5b5b）两个克隆。两者在登记前均已彻底剥除嵌套 `.git`：cava 剥离前 6.7 MB → 剥离后 **5.38 MB / 157 文件**；projectm 剥离前 242.3 MB → 剥离后 **43.38 MB / 901 文件**。剥除后递归复核 `source/` 下 `.git` 数量严格维持为 **0**，铁律持续有效。两仓许可证分别为 MIT 与 LGPL-2.1，与主库 GPL-3.0 兼容。严守“source/ 只读快照、禁直接链接与代码依赖、所需核心净室抽取或置入独立 bridge/vendor”的工程铁律。
+    - **v3.1 更新（2026-11-28）**：新增 `source/fxsound-app/`（main@c5ce4f0）。克隆实收 5,069.7 MB / 897 文件，其中 `.git` 4,546 MB；剥除后原 523.8 MB / 869 文件，**再删除 `release/` 下两个 setup.exe（74.72 / 67.52 MB）→ 381.6 MB / 867 文件**。剩余体积主因为 PDB（78.52 / 75.94 / 34.04 / 32.69 MB）与 NotoSans 字体。`Resources/` 为未初始化 submodule。复核时另发现 `source/projectm/vendor/projectm-eval/.git` 历史残留（此前 v3.0 声称归零时遗漏），已一并剥除；最终递归复核 `source/` 下 `.git` 数量严格为 **0**。许可为 **AGPL-3.0**，与 GPL-3.0 不兼容 → 只读参考、禁并入主库、禁分发其预编译二进制。
 2. **构建缓存审计**：
    - `source/RootJamesDSP/` 与 `source/RootlessJamesDSP/` 下存在由构建/导入自动生成的 `.gradle/` 目录。该目录仅为本地临时索引，建议后续可选择性清理或保留在本地。
 3. **大文件与二进制包审计**：
@@ -283,6 +408,8 @@
 | **P-10** | ✅ 已闭环 | 新增 LiveprogIDE 参考仓（timschneeb/LiveprogIDE，master@b2f3924） | 2026-10-24 克隆至 `source/`；嵌套 `.git` 已剥除（递归复核 `source/` 下 `.git` 数量 = 0），HEAD 锁定 `b2f3924`，已于 `source/ORIGIN.md` 追加 #16 登记、本报告升版 v2.6（§1 扩至 16 项、新增 §2.9、§3 补充一行、§4 审计更新）。许可研判：根目录**无 LICENSE 文件** → 按 **All Rights Reserved** 处理（timschneeb 作者，与 RootlessJamesDSP 同主；子依赖 QCodeEditor MIT / docking-system LGPL-2.1 各自带许可）。**根无 LICENSE → 代码禁并入 GPL-3.0 主库，仅作 EEL2/Liveprog 脚本编辑器 UX 的阅读参考**（对齐引擎 `engine/legacy/` 的 liveprog 可编程级），维持只读、禁搬运定位。 |
 | **P-11** | ✅ 已闭环 | 新增 PeaceTXT-to-EEL-converter 参考仓（nanbeimerco，main@5de0462） | 2026-10-25 克隆至 `source/`；嵌套 `.git` 已剥除（递归复核 `source/` 下 `.git` 数量 = 0），HEAD 锁定 `5de0462`，已于 `source/ORIGIN.md` 追加 #17 登记、本报告升版 v2.7（§1 扩至 17 项、新增 §2.10、§3 补充一行、§4 审计更新）。许可研判：README 的「ライセンス」章节**声明 MIT**，但**仓库无 LICENSE 文件** → 保守记为「声明 MIT、未落文件」；MIT 与 GPL-3.0 单向兼容，**风险显著低于 #16 LiveprogIDE（ARR，禁并入）**。结论：阅读参考与算法对照无碍；并入代码前须请上游补 LICENSE 或按 RBJ 公式自研重写。随仓 `jszip.min.js`（JSZip v3.10.1）为 MIT/GPLv3 双许可，可自由使用。 |
 | **P-12** | ✅ 已闭环 | 新增 VST2 SDK 双轨参考资产（Xaymar clean-room 与 Steinberg 官方归档） | 2026-11-02 用户置入 `source/vst2sdk/`；嵌套 `.git` 已剥除（递归复核 `source/` 下 `.git` 数量 = 0），HEAD 锁定 `root@339d4f3`，已于 `source/ORIGIN.md` 追加登记、本报告升版 v2.8（§1 扩至 19 项、新增 §2.11、§3 补充一行、§4 审计更新）。确立「编译走 Xaymar Clean-Room BSD-3-Clause、排错对照官方归档、官方源码绝不进主库」的双轨合规准则。 |
+| **P-13** | ✅ 已闭环 | 新增可视化参考仓（karlstav/cava 与 projectM-visualizer/projectm） | 2026-11-22 克隆至 `source/`；二者嵌套 `.git` 已剥除（递归复核 `source/` 下 `.git` 数量 = 0），cava 锁定 `505cbf6`（MIT），projectm 锁定 `9e26f5b5b`（LGPL-2.1），已于 `source/ORIGIN.md` 追加 #22 / #23 登记、本报告升版 v3.0（§1 扩至 23 项、新增 §2.13/§2.14、§3 补充两行、§4 审计更新）。遵循本仓「严禁向 `source/` 添加代码依赖」的准则，重构所需算法与 C-ABI 头文件将通过独立适配层迁移到 `core/desktop/visualizer/`，二者维持只读参考区定位。 |
+| **P-14** | ✅ 已闭环 | 新增 Windows 虚拟声卡参考仓 `fxsound2/fxsound-app`（main@c5ce4f0） | 2026-11-28 用户克隆至 `source/`（实收 4.43 GiB）；根 `.git` 已剥除（4,546 MB），剥后原 523.8 MB / 869 文件，**再删除 `release/` 下两个 setup.exe（74.72 / 67.52 MB）→ 381.6 MB / 867 文件**；复核另剥除 `source/projectm/vendor/projectm-eval/.git` 残留，递归复核 `source/` 下 `.git` 数量 = 0。已登记 `source/ORIGIN.md` 第 24 项，本报告升版 v3.1（§1 扩至 24 项、新增 §2.15、§4 审计更新）。许可研判：根 `LICENSE` 与 README 均为 **AGPL-3.0**，与 GPL-3.0 不兼容 → **禁并入主库、禁搬运代码、禁分发预编译二进制**，仅作虚拟声卡三层切分与用户态 DSP 组织方式的阅读参考；树内预编译 PDB / 字体只读保留，setup.exe 已删除。 |
 
 ---
 
@@ -295,4 +422,27 @@
 5. **ViPER4Windows / ViPERDSP 后续**：APO 层与 `viper_params_layout.dart` 可作为 Phase 7b 蓝本阅读；ViPERDSP 为 All Rights Reserved（仅限个人使用），**代码不得并入 GPL 分发**——若需落地 ViPER 系效果（VHE / 动态系统 / 心理声学低音等），按 §2.6 算法对照清单自研重写；若要走商品化，唯一正途是向听觉工坊 / 酷狗蝰蛇声学体系取得授权（§2.7）。
 6. **Windows APO 路线四维对照（tympan-apo / virtual-surround-sound / equalizerAPO64 / ViPER4Windows）**：Phase 7b 立项时，以 `equalizerAPO64` 为工程主蓝本、`ViPER4Windows` 为轻量闭环对照；`tympan-apo` 用于评估"Rust 重写 APO 层"可行性与 `IAudioSystemEffects v3` / AEC 槽位契约；`virtual-surround-sound` 的 `apo-forwarder-internals.md` 与 SPSC ring 范式作为"RT 线程内转发 + 设备热切换"的实战参考。所有参考维持只读、禁搬运（§2.8）。
 7. **virtual-surround-sound 专有二进制隔离**：将 `tools/SoundVolumeView.exe`（NIRSOFT 专有闭源）纳入本地不入库清单，避免随参考区误提交或分发；该工具仅用于本地端点调试，不参与 AuraDSP 任何构建或分发。
+8. **VAIO 驱动能力扩展（v2.9 新增：capture 端点 / 时钟同步）**：若要推进"虚拟麦克风"与"多路虚拟流时钟统一"两件事——前者以 `source/Virtual-Audio-Driver` 的 `Source/Filters/micarraytopo.cpp` + `micarraywavtable.h` 对照本仓缺失的 capture 端点结构（两仓同源 WDK Sysvad，可直接对读；**其驱动代码含 MS-PL 派生部分，禁复制、只能读懂后重写**）；后者以 `source/SynchronousAudioRouter` 的 `SarAsio/wrapper.cpp`（ASIO 侧时钟与 v-bl 处理）与 `SarWaveFilterDescriptor.cpp`（过滤器描述符式驱动组织）作为主时钟同步与多虚拟流聚合的方案参考。两者均属只读参考区，任何借鉴按"读懂→按本仓规范独立实现"的净室路径处理。
+9. **可视化系统双轨重构与 projectM 引入（v3.0 新增）**：
+   - 特征层按 CAVA 口径升级：对数分频（可变频段 16~128）、感知等响度加权、重力平滑积分与动态 AGC 自适应灵敏度，建立独立跨平台特征引擎并走 `auradsp_viz_frame` / ring 遥测契约。
+   - 渲染层迁往 FragmentShader（GPU GLSL）：重写原生样式预设，降低 CPU 绘图负荷与内存占用，将原内置 "MilkDrop" 样式重命名为 "Harmonic Warp / 极坐标谐波" 消除歧义。
+   - 接入 libprojectm 核心引擎：以独立 C-ABI 适配器桥接 projectM-4，桌面端（Windows/Linux）通过纹理共享或高效像素交换驱动原生 `.milk` 脚本；预设系统统一支持原生 GLSL 预设与 MilkDrop 脚本预设，并以统一资源选择器（`ResourcePicker`）接管文件/目录加载与歌词视窗图层融合。
+10. **FxSound 只读对照（v3.1 新增）**：如需梳理「系统级虚拟声卡 → 用户态 DSP → GUI」的职责边界，可读 `source/fxsound-app/audiopassthru/` 与 `dsp/DfxDsp*.cpp`，对照本仓 VAIO/ASIO/System APO 三桥与 `engine/dsp/` 的参数/预设分层；其 JUCE GUI 与预置持久化仅作产品语义参考。**AGPL-3.0 红线不变：禁并入、禁搬运、禁分发其二进制**；借鉴须按本仓规范净室重写。
 
+
+---
+
+## 勘误附记（2026-11-23，全量代码审查小件批次）
+
+本报告正文按仓库规矩不回改，以下两处以本附记为准：
+
+1. **§2.14 的 `projectm_reset()` 不存在**：libprojectM v4 的 C API
+   只有 `projectm_create()` / `projectm_destroy()` 生命周期对，
+   另有 `projectm_reset_textures()`（纹理重置，非实例重置）——
+   已对 `vendor/libprojectm/include/projectM-4/core.h` 逐字核实。
+   正文「实例生命周期控制」一句中的 `projectm_reset()` 应删去。
+2. **§2.14 的最高级措辞无实证**：「全球唯一能 100% 忠实解析并
+   渲染数十万个社区 .milk 预设的工业级引擎」属营销式表述，未经
+   核实。实情口径：libprojectM 是当前主要的开源 MilkDrop 兼容
+   引擎，社区预设规模大但无审计计数；渲染保真度以预设逐个兼容
+   为准，不存在「100%」保证。后续文档引用本节时按此口径。

@@ -146,6 +146,102 @@ expect_ag = 0.05 / math.sqrt(2)
 check('autogain stays near 1 when gate transparent', abs(ag - expect_ag) / expect_ag < 0.12,
       'rms=%.5f expect=%.5f' % (ag, expect_ag))
 
+def fresh_gate_handle(channels=2):
+    hh = dll.auradsp_create(SR, 128)
+    assert hh, 'create failed'
+    def put_i(pid, value):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(value)), 4)
+    def put_f(pid, value):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(value)), 4)
+    put_i('channels.count', channels)
+    put_i('channels.mode', 1 if channels > 2 else 0)
+    for pid in ('limiter.enable', 'filter.enable', 'shelf.enable', 'dyneq.enable',
+                'bass.enable', 'eq.enable', 'tube.enable', 'comp.enable',
+                'arbmag.enable', 'crossfeed.enable', 'stereo.enable',
+                'convolver.enable', 'ddc.enable', 'liveprog.enable',
+                'exciter.enable', 'loudness.enable', 'haas.enable', 'spatial.enable'):
+        put_i(pid, 0)
+    put_i('reverb.preset', -1)
+    put_f('post.gain', 0.0)
+    put_i('gate.enable', 1)
+    return hh, put_i, put_f
+
+
+def deesser_step_levels():
+    hh, put_i, put_f = fresh_gate_handle()
+    put_f('gate.threshold', -60.0)
+    put_f('gate.attack', 0.1)
+    put_f('gate.release', 100.0)
+    put_i('deesser.enable', 1)
+    put_f('deesser.freq', 6000.0)
+    put_f('deesser.amount', 1.0)
+    levels = []
+    for block in range(48):
+        buf = (ctypes.c_float * (128 * 2))()
+        out = (ctypes.c_float * (128 * 2))()
+        for i in range(128):
+            n = block * 128 + i
+            amp = 0.3 if block >= 16 else 0.01
+            s = amp * math.sin(2.0 * math.pi * 8000.0 * n / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(hh, buf, out, 128)
+        if block >= 16:
+            levels.append(math.sqrt(sum(out[i * 2] ** 2 for i in range(128)) / 128))
+    dll.auradsp_destroy(hh)
+    return levels
+
+
+def mc_gate_autogain_ratio(autogain):
+    hh, put_i, put_f = fresh_gate_handle(8)
+    put_f('gate.threshold', -20.0)
+    put_f('gate.range', -12.0)
+    put_i('gate.autogain', autogain)
+    put_i('deesser.enable', 0)
+    values = []
+    for block in range(120):
+        buf = (ctypes.c_float * (128 * 8))()
+        out = (ctypes.c_float * (128 * 8))()
+        for i in range(128):
+            s = 0.03 * math.sin(2.0 * math.pi * 1000.0 * (block * 128 + i) / SR)
+            for c in range(8):
+                buf[i * 8 + c] = s
+        dll.auradsp_process(hh, buf, out, 128)
+        if block >= 110:
+            values.extend(out[i * 8] for i in range(128))
+    dll.auradsp_destroy(hh)
+    return math.sqrt(sum(v * v for v in values) / len(values))
+
+
+step_levels = deesser_step_levels()
+steady_rms = sum(step_levels[-8:]) / 8.0
+check('deesser 2ms envelope follows amplitude step',
+      step_levels[1] < steady_rms * 1.08 and steady_rms < 0.18,
+      'early=%.4f steady=%.4f' % (step_levels[1], steady_rms))
+
+hh, put_i, put_f = fresh_gate_handle(8)
+put_f('gate.threshold', -20.0)
+put_i('gate.channels', 1)
+for _ in range(20):
+    buf = (ctypes.c_float * (128 * 8))(*([0.03] * (128 * 8)))
+    out = (ctypes.c_float * (128 * 8))()
+    dll.auradsp_process(hh, buf, out, 128)
+put_i('gate.channels', 0)
+buf = (ctypes.c_float * (128 * 8))(*([0.03] * (128 * 8)))
+out = (ctypes.c_float * (128 * 8))()
+dll.auradsp_process(hh, buf, out, 128)
+gr_value = f32(0)
+rc_gr = dll.auradsp_get_param(hh, b'gr.gate', ctypes.byref(gr_value), 4)
+gr_zero = gr_value.value
+dll.auradsp_destroy(hh)
+check('MC empty gate mask clears GR', rc_gr == 0 and gr_zero == 0.0,
+      'gr=%.6f' % gr_zero)
+
+ag_off = mc_gate_autogain_ratio(0)
+ag_on = mc_gate_autogain_ratio(1)
+check('MC gate autogain restores level', ag_on > ag_off * 1.15,
+      'off=%.6f on=%.6f' % (ag_off, ag_on))
+
 dll.auradsp_destroy(h)
 
 print()

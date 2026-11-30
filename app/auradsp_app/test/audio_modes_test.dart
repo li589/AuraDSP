@@ -77,7 +77,8 @@ void main() {
     expect(AudioModes.categoryForMode('sysapo'), AudioModes.categoryAttachment);
     expect(AudioModes.categoryForMode('vbcallback'), AudioModes.categoryAttachment);
     expect(AudioModes.categoryForMode('vaio'), AudioModes.categoryPipeline);
-    expect(AudioModes.categoryForMode('asio'), AudioModes.categoryPipeline);
+    // 2026-11-20 ASIO 重构：'asio' 模式归 ASIO 范式（第三范式）。
+    expect(AudioModes.categoryForMode('asio'), AudioModes.categoryAsio);
 
     expect(
         AudioModes.composeMode(
@@ -99,6 +100,96 @@ void main() {
             category: AudioModes.categoryPipeline,
             pipelineOut: AudioModes.outputWasapi),
         'vaio');
+    // ASIO 范式恒合成 'asio'（两子形态同模式）。
+    expect(
+        AudioModes.composeMode(category: AudioModes.categoryAsio),
+        'asio');
+  });
+
+  test('ASIO paradigm migration matrix (2026-11-20 restructure S1)', () {
+    // 存量：管线类别 + 输入 ASIO 驱动（DAW 注入）→ ASIO 范式/virtual。
+    var mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryPipeline,
+      pipelineInput: AudioModes.inputAsioDriver,
+      pipelineOutput: AudioModes.outputWasapi,
+    );
+    expect(mig.category, AudioModes.categoryAsio);
+    expect(mig.flavor, AudioModes.asioVirtual);
+    // 存量：管线类别 + 输出 ASIO Client → ASIO 范式/client。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryPipeline,
+      pipelineInput: AudioModes.inputWasapi,
+      pipelineOutput: AudioModes.outputAsioClient,
+    );
+    expect(mig.category, AudioModes.categoryAsio);
+    expect(mig.flavor, AudioModes.asioClient);
+    // 两侧皆 ASIO：输入优先（DAW 注入是主语义）→ virtual。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryPipeline,
+      pipelineInput: AudioModes.inputAsioDriver,
+      pipelineOutput: AudioModes.outputAsioClient,
+    );
+    expect(mig.category, AudioModes.categoryAsio);
+    expect(mig.flavor, AudioModes.asioVirtual);
+    // 已存合法 flavor 优先于推导。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryPipeline,
+      pipelineInput: AudioModes.inputAsioDriver,
+      pipelineOutput: AudioModes.outputAsioClient,
+      asioFlavor: AudioModes.asioClient,
+    );
+    expect(mig.flavor, AudioModes.asioClient);
+    // 非 ASIO 组合：类别不动，flavor 给出推导值（client 缺省）。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryPipeline,
+      pipelineInput: AudioModes.inputVaio,
+      pipelineOutput: AudioModes.outputWasapi,
+    );
+    expect(mig.category, AudioModes.categoryPipeline);
+    expect(mig.flavor, AudioModes.asioClient);
+    // 附加类别即使管线对残留 ASIO 值也不提升（附加不消费管线对）。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryAttachment,
+      pipelineInput: AudioModes.inputAsioDriver,
+      pipelineOutput: AudioModes.outputAsioClient,
+    );
+    expect(mig.category, AudioModes.categoryAttachment);
+    // 已是 ASIO 范式：保持，非法 flavor 回推导。
+    mig = AudioModes.migrateParadigm(
+      category: AudioModes.categoryAsio,
+      pipelineInput: AudioModes.inputVaio,
+      pipelineOutput: AudioModes.outputVaio,
+      asioFlavor: 'bogus',
+    );
+    expect(mig.category, AudioModes.categoryAsio);
+    expect(mig.flavor, AudioModes.asioClient);
+  });
+
+  test('config load migrates legacy pipeline-ASIO into ASIO paradigm', () {
+    final back = AppConfig.fromJson({
+      'audio': {
+        'audioMode': 'vaio',
+        'modeCategory': 'pipeline',
+        'pipelineInput': 'asio_driver',
+        'pipelineOutput': 'wasapi',
+      },
+    });
+    expect(back.modeCategory, AudioModes.categoryAsio);
+    expect(back.asioFlavor, AudioModes.asioVirtual);
+    // 新格式往返：asio 类别 + flavor 原样保留。
+    final back2 = AppConfig.fromJson(back.toJson());
+    expect(back2.modeCategory, AudioModes.categoryAsio);
+    expect(back2.asioFlavor, AudioModes.asioVirtual);
+    // 普通管线存量不受迁移影响。
+    final back3 = AppConfig.fromJson({
+      'audio': {
+        'audioMode': 'vaio',
+        'modeCategory': 'pipeline',
+        'pipelineInput': 'vaio',
+        'pipelineOutput': 'wasapi',
+      },
+    });
+    expect(back3.modeCategory, AudioModes.categoryPipeline);
   });
 
   test('Linux three modes (ADR-012 D-5): options, normalize, compose', () {
@@ -213,21 +304,19 @@ void main() {
     });
   });
   group('ModeCaps（Part I Q0-7 定版）', () {
-    test('sysapo: apo processing + shadow editors + no file/mc', () {
+    test('sysapo: apo processing + file via transit, no mc', () {
       final c = AudioModes.capsFor('sysapo');
       expect(c.pluginProcessing, PluginProcessing.apo);
-      expect(c.pluginEditors, PluginEditors.shadowInstance);
-      expect(c.pluginLiveMeters, isFalse);
       expect(c.routeSelector, isFalse);
-      expect(c.fileEffects, isFalse);
+      // 资源计划 P4：卷积/DDC 经 APO 文件中转后可用（此前为
+      // false = 进 APO 模式自动关闭，计划书 Part C 取代之）。
+      expect(c.fileEffects, isTrue);
       expect(c.mcScript, isFalse);
-      expect(c.chainVizLive, isTrue);
     });
 
     test('vbcallback: local + route selector on（VB 下拉唯一来源）', () {
       final c = AudioModes.capsFor('vbcallback');
       expect(c.pluginProcessing, PluginProcessing.local);
-      expect(c.pluginEditors, PluginEditors.liveInstance);
       expect(c.routeSelector, isTrue);
       expect(c.fileEffects, isTrue);
       expect(c.mcScript, isTrue);
@@ -239,12 +328,9 @@ void main() {
       for (final m in ['vaio', 'asio', 'system', 'virtual', 'driver']) {
         final c = AudioModes.capsFor(m);
         expect(c.pluginProcessing, PluginProcessing.local, reason: m);
-        expect(c.pluginEditors, PluginEditors.liveInstance, reason: m);
-        expect(c.pluginLiveMeters, isTrue, reason: m);
         expect(c.routeSelector, isFalse, reason: m);
         expect(c.fileEffects, isTrue, reason: m);
         expect(c.mcScript, isTrue, reason: m);
-        expect(c.chainVizLive, isTrue, reason: m);
       }
     });
 

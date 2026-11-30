@@ -87,7 +87,10 @@ class AuraAsioBridge implements AudioBridgeCommon {
   int stop() => core.stop();
 
   @override
-  Map<String, dynamic>? status() => core.statusJson(2048);
+  // cap 4096（S3）：asiostatus 增 daw* 遥测转读字段（DAW 在场/
+  // 已处理帧/峰值/汇端点），2048 在长驱动名/长端点 id 下会溢出
+  // 致整帧状态丢失，放宽一档。
+  Map<String, dynamic>? status() => core.statusJson(4096);
 
   @override
   int setParam(String id, {required bool isFloat, required double value}) =>
@@ -95,6 +98,16 @@ class AuraAsioBridge implements AudioBridgeCommon {
 
   @override
   Map<String, dynamic>? vizRead() => core.vizRead();
+
+  /// 无跨组聚合（ASIO 桥单引擎）：恒 null，调用方保持原帧语义。
+  @override
+  List<double>? vizChannelPeaks() => null;
+
+  /// 桥内引擎的处理后立体声 PCM（L/R 交织）。仅 ASIO Client 形态有意义：
+  /// DAW 打开本驱动时 App 没有自己的引擎句柄，projectM 的喂入只能经桥取。
+  /// 旧桥/引擎无 `ab_pcm_read` 时返回 0，调用方回落输入快照。
+  @override
+  int pcmRead(Pointer<Float> out, int frames) => core.pcmRead(out, frames);
 
   @override
   int testStart(int kind,

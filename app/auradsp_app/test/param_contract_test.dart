@@ -44,13 +44,6 @@ const Map<String, Set<String>> kAliasToEngineId = {
   'reverb.width': {'freeverb.width'},
   // 总开关走 reverb.preset（WP1：freeverb.enable 已退役为 deprecated 写别名）
   'reverb.enable': {'reverb.preset'},
-  // 输出增益门命名差异（UI outputgain ↔ 引擎 outgain）
-  'bass.outputgain': {'bass.outgain'},
-  'eq.outputgain': {'eq.outgain'},
-  'tube.outputgain': {'tube.outgain'},
-  'comp.outputgain': {'comp.outgain'},
-  'reverb.outputgain': {'reverb.outgain'},
-  'arbmag.outputgain': {'arbmag.outgain'},
   // 其它历史命名/语义差
   'bass.harmonicBlend': {'bass.harmonicblend'}, // 引擎 id 全小写
   'bass.subFloor': {'bass.subfreq'},
@@ -58,11 +51,6 @@ const Map<String, Set<String>> kAliasToEngineId = {
   // B3 定案：bass_shaping.enable 已删除（假参数；开关复用 shelf.enable + bassmono.enable）
   'gate.hold': {'gate.hold_ms'},
   // B3 定案：stereo 分带 spec id 已统一为引擎层名称 stereo.band1..5（无别名）
-  // comp 宏观阈值换算为 7 段压限量下发
-  'comp.threshold': {
-    'comp.gain1', 'comp.gain2', 'comp.gain3', 'comp.gain4',
-    'comp.gain5', 'comp.gain6', 'comp.gain7',
-  },
 };
 
 /// setter 走 helper 方法的 spec（method → helper 名）；
@@ -89,16 +77,16 @@ const Set<String> kNoEngineWriteSpecIds = {
   'routing.attachmentMode', // 宿主路由配置，ConfigManager 域
   'routing.pipelineInput', // 宿主路由配置，ConfigManager 域
   'routing.pipelineOutput', // 宿主路由配置，ConfigManager 域
-  // 方法链为空（方法体走 config.* + ConfigManager.save，不引用任何引擎 id）
-  'comp.ratio', // 引擎无 comp.ratio 参数（vendor 多段压缩无比率）；静态孤儿 spec
   // 注：eq.bandsCount / eq.q / eq.filter / eq.interp / eq.bypass 不在此列——
   // 它们都经 _pushEqCurve 向引擎下发 eq.curve（链非空；引擎无同名参数，
   // 形态走 kUiOnlySpecIds 豁免期望断言）
-  'routing.apoTargetEndpoint', // APO 端点，ConfigManager 域
-  'routing.asioBufSize', // ASIO 缓冲档，ConfigManager 域
-  'routing.asioDriver', // ASIO 驱动，ConfigManager 域
-  'routing.asioOutPair', // ASIO 输出对，ConfigManager 域
-  'routing.monitorMirroring', // 监视器镜像，ConfigManager 域
+  'routing.asioFlavor', // ASIO 子形态，ConfigManager 域
+  'routing.asioRenderEndpoint', // 虚拟 ASIO 汇后端端点，ConfigManager 域
+  // 注：routing.monitorMirroring / routing.vaioOutputEndpoint 已于
+  // 审查 Dart-F3（2026-11-24）移出本集——其 setter 在 WASAPI 进 +
+  // VAIO 出格经 _pipelineDeviceChanged 向 isolate 下发
+  // capturerestart（方法链非空），不再是纯落盘（与下注 W3/S2
+  // 两例同口径）。
   // 注：routing.pipelineInputDevice / pipelineOutputDevice 已于
   // 全接线 W3（2026-11-10）移出本集——其 setter 经
   // _pipelineDeviceChanged 向 isolate 下发 capturemode/
@@ -107,7 +95,6 @@ const Set<String> kNoEngineWriteSpecIds = {
   // 第七轮 S2（2026-11-11）移出本集——其 setter 经
   // applyPipelineChain 向 isolate 下发链路启停命令（方法链非空），
   // 不再是纯落盘（此前开关未接线、纯装饰，系项 5 定罪本体）。
-  'routing.vaioOutputEndpoint', // AuraVAIO 端点，ConfigManager 域
   // 可视化配置（2026-10-31）：AppModel.visualizerConfig → config.json /
   // SessionMemory / 预设快照，全部不符发引擎（纯 Dart 侧状态）。
   'visualizer.style', 'visualizer.colorTheme', 'visualizer.sensitivity',
@@ -115,6 +102,7 @@ const Set<String> kNoEngineWriteSpecIds = {
   'visualizer.lineWidth', 'visualizer.bloom', 'visualizer.showGrid',
   'visualizer.showPeaks', 'visualizer.showDbScale', 'visualizer.showLyrics',
   'visualizer.showTranslation', 'visualizer.lyricsSource',
+  'visualizer.milkdropPresetPath',
 };
 
 /// Part A（getter/setter 运行时闭环）排除项：setter 写入门槛非对称或空实现，
@@ -129,10 +117,24 @@ const Set<String> kNonRoundtripSpecIds = {
   'routing.attachmentMode', // noop setter：同上
   'routing.pipelineInput', // noop setter：同上
   'routing.pipelineOutput', // noop setter：同上
+  'routing.asioFlavor', // noop setter：同上
+  'routing.asioRenderEndpoint', // noop setter：同上
   // 可视化枚举型 spec（2026-10-31）：setter 走 fromId() 归一，未知探针值
   // 会被安全回落到默认枚举，探针无法原样读回（业务上正是期望的容错行为）。
   'visualizer.style', 'visualizer.colorTheme', 'visualizer.lyricsSource',
 };
+
+/// comp.freq1..7 共享同一有序数组，setter 会归一化整组；由 Part A 专用
+/// 批量闭环覆盖，不能套用独立 spec 的中点探针。
+const List<String> kOrderedCompFreqSpecIds = [
+  'comp.freq1',
+  'comp.freq2',
+  'comp.freq3',
+  'comp.freq4',
+  'comp.freq5',
+  'comp.freq6',
+  'comp.freq7',
+];
 
 /// Part C：UI 专属 spec——引擎无对应参数（经 alias 归一后仍不在引擎表）。
 /// 与差集断言精确相等（双向）。
@@ -142,10 +144,10 @@ const Set<String> kUiOnlySpecIds = {
   // EQ 预设名 / 旁路（字段直赋或 toggleEqBypass 特路）
   'eq.presetName', 'eq.bypass', 'liveprog.codeHash', 'liveprogmc.codeHash',
   // 宿主/路由配置（ConfigManager 域，不发电Engine）
-  // 注：bass.mode 曾在此登记为 UI 专属——P-032 起引擎新增了同名状态载体
-  // 参数（纯 UI 模式选择的状态回读通道，不参与 DSP 计算），故已移出。
+  // 注：bass.mode 曾在此登记为 UI 专属——P-032 起引擎新增了同名状态载体，
+  // H-04 起直接写 bass.mode 会在引擎内应用与 UI 相同的谐波配方，故仍不在此列。
   'routing.apoTargetEndpoint', 'routing.asioBufSize',
-  'routing.asioDriver', 'routing.asioOutPair', 'routing.attachmentMode',
+  'routing.asioDriver', 'routing.asioFlavor', 'routing.asioRenderEndpoint', 'routing.asioOutPair', 'routing.attachmentMode',
   'routing.modeCategory', 'routing.monitorMirroring', 'routing.pipelineInput',
   'routing.pipelineInputDevice', 'routing.pipelineInputEnabled',
   'routing.pipelineOutput', 'routing.pipelineOutputDevice',
@@ -156,9 +158,7 @@ const Set<String> kUiOnlySpecIds = {
   'visualizer.lineWidth', 'visualizer.bloom', 'visualizer.showGrid',
   'visualizer.showPeaks', 'visualizer.showDbScale', 'visualizer.showLyrics',
   'visualizer.showTranslation', 'visualizer.lyricsSource',
-  // 压缩器宏控（2026-10-31 接线进 registry）：阈值经 alias 归一为
-  // comp.gain1..7（引擎侧有对应参数，故不入 uiOnly）；比率仅 UI 传递曲线。
-  'comp.ratio',
+  'visualizer.milkdropPresetPath',
 };
 
 /// Part C：引擎侧参数 UI 不通过 registry 暴露的状态/掩码/计量/别名族/
@@ -321,7 +321,6 @@ const Set<String> kKnownMemberConflicts = {
 /// Part F：macro 换算别名——UI 域与引擎域量纲不同，范围本应不同，跳过比对。
 const Set<String> kRangeCheckSkipSpecIds = {
   'bass.intensity', // UI 0..1 → 引擎 bass.gain 0..15 dB
-  'comp.threshold', // UI -48..0 dB → 引擎 comp.gain1..7 -1.2..1.2
 };
 
 /// Part F：已登记的"spec 数值范围 ≠ 引擎表范围"分歧。
@@ -728,10 +727,19 @@ void main() {
   group('Part A — getter/setter 运行时闭环（allParams 全覆盖）', () {
     test('每个 spec 的 setter 必须可感知写入自身 getter 并可还原', () {
       final m = AppModel(testing: true);
+      // 平台默认模式差异钉死（Windows 主机测试债务修复）：构造
+      // 归一化落平台默认——Windows 默认 sysapo，其 ModeCaps 按
+      // 设计拦截文件型效果 setter（convolver/ddc enable），Part A
+      // 测的是 setter/getter 接线闭环而非模式门禁，显式钉到本地
+      // 链默认（与 Linux CI 的 system 默认同 caps），消除平台差。
+      m.audioMode = 'system';
       final failures = <String>[];
       var checked = 0;
       for (final spec in ParamRegistry.allParams) {
         if (kNonRoundtripSpecIds.contains(spec.id)) continue;
+        if (kOrderedCompFreqSpecIds.contains(spec.id)) {
+          continue; // 有序整族由下方批量闭环覆盖
+        }
         checked++;
         final old = spec.getter(m);
         Object probe;
@@ -779,6 +787,45 @@ void main() {
       expect(failures, isEmpty,
           reason: 'Part A 闭环失败 ${failures.length} 项：\n'
               '${failures.join('\n')}');
+    });
+
+    test('comp.freq1..7 严格递增批量写入并精确还原', () {
+      final m = AppModel(testing: true);
+      m.audioMode = 'system';
+      final freqSpecs = ParamRegistry.compFreqs;
+      final gainSpecs = ParamRegistry.compGains;
+      expect(freqSpecs.map((spec) => spec.id),
+          orderedEquals(kOrderedCompFreqSpecIds),
+          reason: 'comp 频率 spec 必须按 band1..7 顺序注册');
+      expect(gainSpecs, hasLength(7));
+
+      final originalFreqs = [for (final spec in freqSpecs) spec.getter(m)];
+      final originalGains = [for (final spec in gainSpecs) spec.getter(m)];
+      const probeFreqs = [
+        100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0,
+      ];
+
+      for (var i = 0; i < freqSpecs.length; i++) {
+        _invokeSetter(freqSpecs[i], m, probeFreqs[i]);
+      }
+
+      expect([for (final spec in freqSpecs) spec.getter(m)],
+          orderedEquals(probeFreqs),
+          reason: '七段频率必须按严格递增探针精确回读');
+      expect([for (final spec in gainSpecs) spec.getter(m)],
+          orderedEquals(originalGains),
+          reason: '频率批量写入不得改动任何增益');
+
+      for (var i = 0; i < freqSpecs.length; i++) {
+        _invokeSetter(freqSpecs[i], m, originalFreqs[i]);
+      }
+
+      expect([for (final spec in freqSpecs) spec.getter(m)],
+          orderedEquals(originalFreqs),
+          reason: '七段频率必须精确还原原始有序列表');
+      expect([for (final spec in gainSpecs) spec.getter(m)],
+          orderedEquals(originalGains),
+          reason: '频率还原不得改动任何增益');
     });
   });
 
@@ -1413,6 +1460,41 @@ ${hits.join('\n')}''');
       final card = _read('app/auradsp_app/lib/features/effects/reverb_card.dart');
       expect(card.contains('kReverbCuratedPresets'), isTrue,
           reason: 'reverb_card 必须使用 curated 预设表，禁止硬编码另一套映射');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Part M：输出增益门公共 ID 契约（B4b）—— registry 直达引擎规范 id
+  // ---------------------------------------------------------------------------
+  group('Part M 输出增益门统一 ID 契约', () {
+    test('七个输出增益门使用 <section>.outgain，且无 outputgain 别名', () {
+      const expected = {
+        'bass': 'bass.outgain',
+        'eq': 'eq.outgain',
+        'tube': 'tube.outgain',
+        'comp': 'comp.outgain',
+        'reverb': 'reverb.outgain',
+        'arbmag': 'arbmag.outgain',
+        'spatial': 'spatial.outgain',
+      };
+      final actual = {
+        for (final spec in ParamRegistry.allParams)
+          if (spec.category == ParamCategory.outputGate &&
+              spec.type == ParamType.float)
+            spec.section: spec.id,
+      };
+      expect(actual, expected,
+          reason: '输出增益门公共 ID 必须直接使用引擎规范 ID；'
+              'Dart 字段名与序列化 key 保持不变');
+
+      final outputGainAliases = [
+        for (final entry in kAliasToEngineId.entries)
+          if (entry.key.endsWith('.outputgain') ||
+              entry.value.any((id) => id.endsWith('.outputgain')))
+            entry,
+      ];
+      expect(outputGainAliases, isEmpty,
+          reason: '输出增益门不得再使用 *.outputgain 别名白名单');
     });
   });
 }

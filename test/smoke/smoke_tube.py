@@ -247,6 +247,41 @@ check('tube 48k 20k passband (>-1.5dB)', db48 > -1.5, '%.2f dB' % db48)
 check('tube 20k 44.1k/48k match (<0.3dB)', abs(db441 - db48) < 0.3,
       '44.1k=%.2f 48k=%.2f' % (db441, db48))
 
+def tube_dc_step_stats():
+    set_i('limiter.enable', 0)
+    set_f('post.gain', 0.0)
+    set_i('reverb.preset', -1)
+    set_i('tube.enable', 1)
+    set_i('tube.style', 0)
+    set_i('tube.oversample', 1)
+    set_f('tube.gain', 12.0)
+    set_f('tube.mix', 1.0)
+    set_f('tube.compensation', 0.0)
+    ys = []
+    half_period = int(SR / 200.0)
+    for block in range(120):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            n = block * BLOCK + i
+            s = 1.0 if (n // half_period) % 2 == 0 else -1.0
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(h, buf, out, BLOCK)
+        if block >= 110:
+            ys.extend(out[i * 2] for i in range(BLOCK))
+    ys = ys[-4800:]
+    mean = sum(ys) / len(ys)
+    rms = math.sqrt(sum(y * y for y in ys) / len(ys))
+    return mean, rms
+
+
+dc_mean, dc_rms = tube_dc_step_stats()
+check('tube square step rejects DC offset', abs(dc_mean) < 0.01,
+      'mean=%.5f rms=%.5f' % (dc_mean, dc_rms))
+check('tube DC blocker preserves harmonic output', dc_rms > 0.02,
+      'rms=%.5f' % dc_rms)
+
 dll.auradsp_destroy(h)
 
 print()

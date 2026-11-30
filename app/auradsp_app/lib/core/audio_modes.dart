@@ -9,10 +9,11 @@
  * - 其他: auto（跟随当前引擎行为）
  *
  * 本文件纯 Dart（只依赖 dart:io），可单测；label 由 UI 层经 l10n 映射。
- * 接线现状（2026-10-15）：vbcallback/asio 活切；进程内采样率经 isolate 重启
- * 即时生效；vaio/sysapo 选择仅持久化（VAIO 驱动点亮后接线）。
- * 方向锁定：WASAPI 渲染最终只收敛于 AuraVAIO 模式，sysapo 回归纯配置面；
- * 进程内链路是过渡形态，不再上新功能。
+ * 接线现状（2026-11-11 全面复审 S6 校订）：四模式全接线——vaio/asio
+ * 经桥活切、sysapo 为 APO 真处理（业主 2026-11-10 裁定，引擎嵌入
+ * APOProcess；旧「sysapo 回归纯配置面」方向锁定已被该裁定取代）、
+ * vbcallback 活切；进程内采样率经 isolate 重启生效（桥模式下改率
+ * 只落盘、切回进程内模式时对账重启，见 setAudioMode 的 ENG-2）。
  *
  * 【2026-11-10 业主裁定变更】管线模式全接线推翻了上款对管线
  * 输入侧的适用：管线输入 WASAPI 的回录捕获链（进程内本地链）
@@ -23,9 +24,18 @@
 import '../platform/platform_profile.dart';
 
 abstract final class AudioModes {
-  // ADR-009 两大交互范式
+  // ADR-009 两大交互范式；2026-11-20 ASIO 模式重构（业主裁定）
+  // 起 ASIO 升为第三范式：ASIO 是全双工单设备协议，不再拆进管线
+  // 的输入/输出交叉组合（方案 docs/20-执行/ASIO模式重构方案）。
   static const String categoryAttachment = 'attachment';
   static const String categoryPipeline = 'pipeline';
+  static const String categoryAsio = 'asio';
+
+  // ASIO 范式子形态：virtual = Driver 线（DAW 宿主我们的虚拟
+  // 驱动）；client = Client 线（App 宿主第三方 ASIO 驱动）。
+  static const String asioVirtual = 'virtual';
+  static const String asioClient = 'client';
+  static const List<String> asioFlavorOptions = [asioVirtual, asioClient];
 
   // 附加模式子项
   static const String attachSysApo = 'sysapo';
@@ -44,6 +54,7 @@ abstract final class AudioModes {
   static const List<String> categories = [
     categoryAttachment,
     categoryPipeline,
+    categoryAsio,
   ];
 
   static const List<String> attachmentOptions = [
@@ -116,8 +127,9 @@ abstract final class AudioModes {
       case 'vbcallback':
       case 'voicemeeter_api':
         return categoryAttachment;
-      case 'vaio':
       case 'asio':
+        return categoryAsio;
+      case 'vaio':
       default:
         return categoryPipeline;
     }
@@ -148,6 +160,12 @@ abstract final class AudioModes {
       }
       return 'sysapo';
     }
+    // ASIO 范式两子形态同合成 'asio' 模式；形态差异落在管线对
+    // （virtual → 输入 asio_driver；client → 输出 asio_client），
+    // 由状态层 setAsioFlavor/setModeCategory 拨对后合成链恒 asio。
+    if (category == categoryAsio) {
+      return 'asio';
+    }
     if (pipelineOut == outputAsioClient || pipelineOut == 'asio') {
       return 'asio';
     }
@@ -163,8 +181,11 @@ abstract final class AudioModes {
   /// - 输入 VAIO -> vaio 桥链（环的消费方只有 VAIO 桥）；
   /// - 输入 WASAPI + 输出 WASAPI -> capture 本地捕获链
   ///   （回录/直采 -> 本地引擎 -> 指定输出端点）；
-  /// - 输入 WASAPI + 输出 VAIO -> vaio 桥链（桥不接受外源
-  ///   注入；播放器须改投 VAIO 端点，面板指引已有此口径）；
+  /// - 输入 WASAPI + 输出 VAIO -> capture 本地捕获链（2×2
+  ///   口径，r65 S4）：处理后渲染进 VAIO 扬声器端点、驱动
+  ///   回环交付 VAIO 麦克风；监听开时镜像渲染到所选物理
+  ///   设备。此前回落桥链与输入轴语义不符（桥的输入实为
+  ///   VAIO 端点），2×2 起按轴归位；
   /// - 其余/未知 -> vaio 桥链（历史默认）。
   static PipelineChain composeChain({
     required String input,
@@ -174,10 +195,54 @@ abstract final class AudioModes {
       return PipelineChain.asio;
     }
     if (input == inputVaio) return PipelineChain.vaio;
-    if (input == inputWasapi && output == outputWasapi) {
+    if (input == inputWasapi) {
       return PipelineChain.capture;
     }
     return PipelineChain.vaio;
+  }
+
+  /// ASIO 子形态推导（存量管线对）：输入为 ASIO 驱动（DAW 注入，
+  /// 虚拟 ASIO 是主语义）优先判 virtual；其余判 client（输出
+  /// ASIO Client 是历史默认形态，旧默认路径即此）。
+  static String deriveAsioFlavor({
+    required String pipelineInput,
+    required String pipelineOutput,
+  }) {
+    return pipelineInput == inputAsioDriver ? asioVirtual : asioClient;
+  }
+
+  static bool isValidAsioFlavor(String? v) =>
+      v == asioVirtual || v == asioClient;
+
+  /// 范式迁移（ASIO 模式重构 S1，纯函数）：把旧「管线范式内嵌
+  /// ASIO」的存量组合提升为 ASIO 范式。config 加载与会话恢复
+  /// 共用同一口径，避免两处判定漂移。
+  ///
+  /// 规则：合成链为 asio（输入 asio_driver 或输出 asio_client）
+  /// 且类别非附加 → 类别升为 asio；已是 asio 类别时保持（子形态
+  /// 以已存合法值为准）。子形态缺失/非法时由存量对推导；其余
+  /// 组合类别原样返回，flavor 仍给出推导值备日后切入 ASIO 用。
+  static ({String category, String flavor}) migrateParadigm({
+    required String category,
+    required String pipelineInput,
+    required String pipelineOutput,
+    String? asioFlavor,
+  }) {
+    final flavor = isValidAsioFlavor(asioFlavor)
+        ? asioFlavor!
+        : deriveAsioFlavor(
+            pipelineInput: pipelineInput,
+            pipelineOutput: pipelineOutput,
+          );
+    if (category == categoryAsio) {
+      return (category: categoryAsio, flavor: flavor);
+    }
+    if (category != categoryAttachment &&
+        composeChain(input: pipelineInput, output: pipelineOutput) ==
+            PipelineChain.asio) {
+      return (category: categoryAsio, flavor: flavor);
+    }
+    return (category: category, flavor: flavor);
   }
 
   /// 模式切换时对 pipelineOutput 的覆写（非损口径，2026-11-09
@@ -197,31 +262,29 @@ abstract final class AudioModes {
     return outputWasapi;
   }
 
-  /// 模式能力查表（Q0-7 定版）：sysapo 的 fileEffects/mcScript
-  /// 为 false 是已上线口径（文件型效果自动关闭、MC 脚本不入
-  /// 参数块）的能力化重述，非新限制。未知 id 回退本地链缺省。
+  /// 模式能力查表（Q0-7 定版）：未知 id 回退本地链缺省。
+  /// sysapo 的 fileEffects 曾为 false（文件型效果自动关闭）；
+  /// 资源计划 P4（2026-11-12）起经 APO 文件中转（参数块只传
+  /// %ProgramData% 中转副本路径、引擎侧围栏校验）后可用，翻
+  /// 为 true——进 APO 模式不再自动关闭卷积/DDC，状态层重放路
+  /// 径时由发布者自动换副本（UI 仍显示原始路径，业主 Q3）。
+  /// mcScript 仍 false：多声道脚本的引擎内编译面未覆盖 APO。
   static ModeCaps capsFor(String mode) {
     switch (mode) {
       case 'sysapo':
         return const ModeCaps(
           pluginProcessing: PluginProcessing.apo,
-          pluginEditors: PluginEditors.shadowInstance,
-          pluginLiveMeters: false,
           routeSelector: false,
-          fileEffects: false,
+          fileEffects: true,
           mcScript: false,
-          chainVizLive: true,
         );
       case 'vbcallback':
       case 'voicemeeter_api':
         return const ModeCaps(
           pluginProcessing: PluginProcessing.local,
-          pluginEditors: PluginEditors.liveInstance,
-          pluginLiveMeters: true,
           routeSelector: true,
           fileEffects: true,
           mcScript: true,
-          chainVizLive: true,
         );
       default:
         return ModeCaps.localDefault;
@@ -232,21 +295,21 @@ abstract final class AudioModes {
 /// 插件处理位置（ModeCaps.pluginProcessing）。
 enum PluginProcessing { local, apo, none }
 
-/// 插件编辑器形态（ModeCaps.pluginEditors）：liveInstance =
-/// 编辑器开在发声实例上；shadowInstance = 编辑器开在 App 侧
-/// 影子实例上（发声在 APO 内），状态经收获/发布同步。
-enum PluginEditors { liveInstance, shadowInstance, none }
-
 /// 模式能力模型（Part I Q0-7 定版，2026-11-10）：功能层只问
 /// 能力、不再写模式字符串判断。随模式变化的能力才进本表；
 /// 故障旁路的呈现与恢复语义与模式无关、不进本表（计划书
 /// I.4——那是槽状态 fault 字段在插件栈一处的决定）。
+///
+/// 全面复审 S3（APO-5）删位记录：pluginEditors / pluginLiveMeters /
+/// chainVizLive 三位自立项起无任何生产消费点（仅测试断言），且
+/// pluginLiveMeters 的 sysapo=false 与现实相悖（APO 槽电平实际经
+/// telemetry 合并呈现）——能力表与行为可静默分叉，故删位。三者
+/// 的真实机制各自存续：编辑器形态由 state_events 的 P1-1 路由锁
+/// 定决定（sysapo 恒影子实例）；插件电平由 telemetry/状态合并的
+/// 数据有无驱动；链路 viz 实时性由 viz 事件来源（本地泵 / APO
+/// telemetry）决定。
 class ModeCaps {
   final PluginProcessing pluginProcessing;
-  final PluginEditors pluginEditors;
-
-  /// 插件槽实时表头（inRms/outRms）是否有实时来源。
-  final bool pluginLiveMeters;
 
   /// VB 路线选择类 UI（插件页路线下拉、频谱仪总线行）。
   final bool routeSelector;
@@ -257,28 +320,19 @@ class ModeCaps {
   /// 多声道 EEL 脚本级是否可用。
   final bool mcScript;
 
-  /// 处理链可视化是否有实时来源。
-  final bool chainVizLive;
-
   const ModeCaps({
     required this.pluginProcessing,
-    required this.pluginEditors,
-    required this.pluginLiveMeters,
     required this.routeSelector,
     required this.fileEffects,
     required this.mcScript,
-    required this.chainVizLive,
   });
 
   /// 本地链缺省能力（未知/新模式的回退：与历史行为一致）。
   static const ModeCaps localDefault = ModeCaps(
     pluginProcessing: PluginProcessing.local,
-    pluginEditors: PluginEditors.liveInstance,
-    pluginLiveMeters: true,
     routeSelector: false,
     fileEffects: true,
     mcScript: true,
-    chainVizLive: true,
   );
 }
 

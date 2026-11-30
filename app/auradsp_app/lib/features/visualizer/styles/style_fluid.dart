@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../models/visualizer_themes.dart';
+import 'visualizer_sprite_atlas.dart';
 import 'visualizer_time_aware.dart';
 
 /// 流体动力学：基于 Stable Fluids（Jos Stam）的二维不可压流场模拟
@@ -19,30 +19,72 @@ import 'visualizer_time_aware.dart';
 /// 渲染采用 128×72 固定低分双缓冲像素解码方案，结合 GPU 硬件双线性插值铺满全屏；
 /// 彻底废除每帧新建 ui.Vertices.raw 导致的底层 SkVertices 显存雪崩（曾导致可视化页内存狂飙至 2GB+），
 /// 显存与原生内存恒定在 72KB 以内，零 GC 压力，渲染帧率更高。
-class FluidDynamicsPainter extends CustomPainter implements VisualizerTimeAware {
-  final List<double> bands;
-  final VisualizerPalette palette;
-  final double bloom;
+class FluidDynamicsPainter extends CustomPainter
+    implements VisualizerTimeAware {
+  List<double> bands;
+  VisualizerPalette palette;
+  double bloom;
+  Color? backgroundColor;
   double animationTime;
 
-  /// 流场状态需跨帧保留；画笔实例也由视口缓存，整场播放只有这一份。
-  static final _FluidField _field = _FluidField();
+  /// 流场状态跨帧保留，但属于当前画笔；不同视口与测试互不污染。
+  /// 视口会缓存画笔实例，因此每帧仍只有这一份场状态。
+  final _FluidField _field;
 
   FluidDynamicsPainter({
     required this.bands,
     required this.palette,
     required this.bloom,
     required this.animationTime,
-  });
+    this.backgroundColor,
+    @visibleForTesting int? pressureIterations,
+  }) : _field = _FluidField(pressureIterations: pressureIterations);
+
+  /// 原地更新配置（VIZ-1，2026-11-30 增量审查）：与 tornado 的
+  /// updateConfiguration 同口径——视口在风格不变时复用本画笔，
+  /// 只换数据/调色/辉光/底色，_field 的速度/染料场跨配置保留。
+  /// 此前画笔字段全 final、无此等价物，任何 config 新实例都整
+  /// 画笔重建、流场清零重撒（拖滑杆时逐 tick 发生）。
+  void updateConfiguration({
+    required List<double> bands,
+    required VisualizerPalette palette,
+    required double bloom,
+    required Color? backgroundColor,
+  }) {
+    this.bands = bands;
+    this.palette = palette;
+    this.bloom = bloom;
+    this.backgroundColor = backgroundColor;
+  }
 
   @override
   void setVisualizerTime(double time) => animationTime = time;
+
+  /// Dye concentration at a simulation cell, exposed only for regression tests.
+  @visibleForTesting
+  double debugDyeAt(int x, int y) => _field.debugDyeAt(x, y);
+
+  /// Reusable attack/release buffer, exposed only for allocation regressions.
+  @visibleForTesting
+  Float32List get debugSmoothedBands => _field.smoothedBands;
+
+  @visibleForTesting
+  Float32List get debugDyeField => _field.debugDyeField;
+
+  @visibleForTesting
+  int get debugPressureIterations => _field.pressureIterations;
+
+  @visibleForTesting
+  Int32List get debugAtlasColors => _field.atlasColors;
+
+  @visibleForTesting
+  void debugClearDye() => _field.debugClearDye();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
     _field.step(animationTime, bands);
-    _field.paint(canvas, size, palette, bloom);
+    _field.paint(canvas, size, palette, bloom, backgroundColor);
   }
 
   @override
@@ -56,19 +98,25 @@ class _FluidField {
   static const int _cells = _nx * _ny;
   static const int _pressureIterationsMax = 12;
   static const int _pressureIterationsMin = 5;
+  static const double _attackSeconds = 0.035;
+  static const double _releaseSeconds = 0.24;
 
   /// 当前压力投影迭代数：自适应调节（见 step），初值即上限（质量优先）。
-  int _pressureIters = _pressureIterationsMax;
+  int _pressureIters;
+  final int? _fixedPressureIterations;
   final Stopwatch _stepWatch = Stopwatch();
   double _stepEmaMs = 0;
   static const int _lutSize = 128;
 
-  // 渲染网格规格（轻量化 48×28 采样，顶点数从 9417 降至 1421，原生内存骤降 85%）
-  static const int _rnx = 48;
-  static const int _rny = 28;
-  static const int _renderVertexColumns = _rnx + 1;
-  static const int _renderVertexCount = _renderVertexColumns * (_rny + 1);
-  static const int _renderIndexCount = _rnx * _rny * 6;
+  // 稀疏渲染网格：更大的柔边精灵重叠成连续流体，避免可见采样晶格。
+  static const int _rnx = 32;
+  static const int _rny = 18;
+  static const int _maxSprites = _rnx * _rny; // 576
+  static const double _spriteOverlap = 2.4;
+  // 大精灵覆盖面积高于旧网格，压低单次 alpha 防止流体糊成均匀浓雾。
+  static const double _spriteOpacity = 0.68;
+  static const int _bottomCoverageRows = 8;
+  static const int _sideCoverageColumns = 5;
 
   // 速度场与染料场的双缓冲
   final Float32List _u = Float32List(_cells);
@@ -105,43 +153,49 @@ class _FluidField {
   final Float32List _waveYSin3 = Float32List(_ny);
   final Float32List _waveYCos3 = Float32List(_ny);
 
-  // 渲染网格（位置只在尺寸变化时重建，颜色每帧写入）
-  final Float32List _positions = Float32List(_renderVertexCount * 2);
-  final Int32List _colors = Int32List(_renderVertexCount);
-  final Uint16List _indices = Uint16List(_renderIndexCount);
-  final Paint _meshPaint = Paint();
+  // drawRawAtlas 顶点与颜色提交缓冲（零逐帧分配，零 SkVertices 原生泄漏）
+  final Float32List _rst = Float32List(_maxSprites * 4);
+  final Float32List _rects = Float32List(_maxSprites * 4);
+  final Int32List _spriteColors = Int32List(_maxSprites);
+  final VisualizerSpriteAtlas _atlas = VisualizerSpriteAtlas.instance;
+  final Paint _batchPaint = Paint()
+    ..filterQuality = FilterQuality.low
+    ..isAntiAlias = true
+    ..color = const Color(0xFFFFFFFF);
 
-  Size _geometrySize = Size.zero;
   Int32List? _colorTable;
   List<Color>? _tableColors;
   double? _tableBloom;
   Color? _tablePeak;
+  Color? _tableBackground;
 
   double _lastTime = double.nan;
   double _simTime = 0.0;
   bool _primed = false;
+  Float32List _smoothedBands = Float32List(0);
   final math.Random _rng = math.Random(0x5F3A21);
 
-  // GC 辅助触发计数器，促使 Dart VM 定期触发 Native Finalizer，杜绝显存累积
-  int _renderFrameCount = 0;
+  _FluidField({int? pressureIterations})
+    : _pressureIters = pressureIterations ?? _pressureIterationsMax,
+      _fixedPressureIterations = pressureIterations;
 
-  _FluidField() {
-    var cursor = 0;
-    for (var y = 0; y < _rny; y++) {
-      for (var x = 0; x < _rnx; x++) {
-        final topLeft = y * _renderVertexColumns + x;
-        final topRight = topLeft + 1;
-        final bottomLeft = topLeft + _renderVertexColumns;
-        final bottomRight = bottomLeft + 1;
-        _indices[cursor++] = topLeft;
-        _indices[cursor++] = bottomLeft;
-        _indices[cursor++] = topRight;
-        _indices[cursor++] = topRight;
-        _indices[cursor++] = bottomLeft;
-        _indices[cursor++] = bottomRight;
-      }
-    }
-  }
+  @visibleForTesting
+  double debugDyeAt(int x, int y) => _dye[y * _nx + x];
+
+  @visibleForTesting
+  Float32List get debugDyeField => _dye;
+
+  @visibleForTesting
+  int get pressureIterations => _pressureIters;
+
+  @visibleForTesting
+  Int32List get atlasColors => _spriteColors;
+
+  @visibleForTesting
+  void debugClearDye() => _dye.fillRange(0, _dye.length, 0.0);
+
+  @visibleForTesting
+  Float32List get smoothedBands => _smoothedBands;
 
   /// 推进一步模拟。[time] 为外部动画时间轴（秒），[bands] 为低→高排列的能量。
   void step(double time, List<double> bands) {
@@ -152,29 +206,36 @@ class _FluidField {
     // 统计步进耗时 EMA：持续 >9ms 时逐帧降迭代（下限 _pressureIterationsMin，
     // 不可压性略降但视觉无感），持续 <3.5ms 时逐帧回升至上限——快机器永远
     // 满质量，慢机器自动保帧率。每帧至多调整 1 次，避免档位震荡。
-    _stepWatch.reset();
-    _stepWatch.start();
+    final adaptivePressure = _fixedPressureIterations == null;
+    if (adaptivePressure) {
+      _stepWatch.reset();
+      _stepWatch.start();
+    }
     _simTime += dt;
     if (!_primed) {
       _seedDye();
       _primed = true;
     }
-    _applyFlow(dt, bands);
-    _applyTurbulence(dt, bands);
-    _inject(dt, bands);
+    _smoothBands(dt, bands);
+    _applyFlow(dt, _smoothedBands);
+    _applyTurbulence(dt, _smoothedBands);
+    _inject(dt, _smoothedBands);
     _injectHaze();
     _advectVelocity(dt);
     _confineVorticity(dt);
     _project();
     _advectDye(dt);
+    _coverViewportEdges();
     _relaxVelocity(dt);
-    _stepWatch.stop();
-    final ms = _stepWatch.elapsedMicroseconds / 1000.0;
-    _stepEmaMs = _stepEmaMs == 0 ? ms : _stepEmaMs * 0.9 + ms * 0.1;
-    if (_stepEmaMs > 9.0 && _pressureIters > _pressureIterationsMin) {
-      _pressureIters--;
-    } else if (_stepEmaMs < 3.5 && _pressureIters < _pressureIterationsMax) {
-      _pressureIters++;
+    if (adaptivePressure) {
+      _stepWatch.stop();
+      final ms = _stepWatch.elapsedMicroseconds / 1000.0;
+      _stepEmaMs = _stepEmaMs == 0 ? ms : _stepEmaMs * 0.9 + ms * 0.1;
+      if (_stepEmaMs > 9.0 && _pressureIters > _pressureIterationsMin) {
+        _pressureIters--;
+      } else if (_stepEmaMs < 3.5 && _pressureIters < _pressureIterationsMax) {
+        _pressureIters++;
+      }
     }
   }
 
@@ -196,8 +257,10 @@ class _FluidField {
 
     for (var bi = 0; bi < blobs.length; bi++) {
       final b = blobs[bi];
-      final centerX = (_nx - 1) * (b[0] + b[1] * math.sin(_simTime * b[2] + bi * 1.3));
-      final centerY = (_ny - 1) * (b[3] + b[4] * math.sin(_simTime * b[5] + bi * 2.1));
+      final centerX =
+          (_nx - 1) * (b[0] + b[1] * math.sin(_simTime * b[2] + bi * 1.3));
+      final centerY =
+          (_ny - 1) * (b[3] + b[4] * math.sin(_simTime * b[5] + bi * 2.1));
       // 索引修正（2026-11-08）：半径/峰值应取 b[6]/b[7]。旧代码误取
       // b[4]（纵向游走幅度 ≈0.2）与 b[5]（角频率 ≈0.5），墨云实际缩成
       // 半径 ≤2 格的高浓度小点，设计中的大团漂移墨云从未真正出现过。
@@ -217,8 +280,7 @@ class _FluidField {
           final dx = x - centerX;
           final d2 = dx * dx + dy * dy;
           if (d2 > r2 * 2.6) continue;
-          final falloff =
-              math.exp(-d2 / (r2 * 1.6)) * (1.0 - d2 / (r2 * 3.4));
+          final falloff = math.exp(-d2 / (r2 * 1.6)) * (1.0 - d2 / (r2 * 3.4));
           if (falloff <= 0.02) continue;
           final target = peak * falloff;
           final cell = rowBase + x;
@@ -279,7 +341,7 @@ class _FluidField {
       for (var x = 0; x < _nx; x++) {
         field[rowBase + x] =
             (temp[upBase + x] + temp[rowBase + x] * 2.0 + temp[downBase + x]) *
-                0.25;
+            0.25;
       }
     }
   }
@@ -296,6 +358,79 @@ class _FluidField {
     if (!raw.isFinite || raw <= 0) return 0.0;
     if (raw < 0.004) return 0.0;
     return raw.clamp(0.008, 0.05);
+  }
+
+  /// 频段包络：快起慢落，且只在频段数量变化时重新分配 typed buffer。
+  void _smoothBands(double dt, List<double> bands) {
+    if (_smoothedBands.length != bands.length) {
+      final previous = _smoothedBands;
+      final next = Float32List(bands.length);
+      if (previous.isNotEmpty && next.isNotEmpty) {
+        for (var i = 0; i < next.length; i++) {
+          next[i] = _bandEnergy(
+            previous,
+            next.length == 1 ? 0.0 : i / (next.length - 1),
+          );
+        }
+      }
+      _smoothedBands = next;
+    }
+
+    final attack = 1.0 - math.exp(-dt / _attackSeconds);
+    final release = 1.0 - math.exp(-dt / _releaseSeconds);
+    for (var i = 0; i < bands.length; i++) {
+      final band = bands[i];
+      final target = band.isFinite ? band.clamp(0.0, 1.0).toDouble() : 0.0;
+      final current = _smoothedBands[i];
+      final blend = target > current ? attack : release;
+      _smoothedBands[i] = current + (target - current) * blend;
+    }
+  }
+
+  /// 四周边缘的柔和连续性衬底：只补低浓度缝隙，不叠加饱和亮带。
+  void _coverViewportEdges() {
+    var active = 0.0;
+    for (var i = 0; i < _smoothedBands.length; i++) {
+      active = math.max(active, _smoothedBands[i]);
+    }
+    if (active < 0.01) return;
+
+    final phase = _simTime * 0.65;
+    for (var x = 0; x < _nx; x++) {
+      final local = _bandEnergy(_smoothedBands, x / (_nx - 1));
+      final ripple =
+          math.sin(x * 0.47 + phase) * 0.5 +
+          math.sin(x * 0.19 - phase * 0.73) * 0.5;
+      final edgeFloor = 0.172 + local * 0.035 + ripple * 0.008;
+      for (var row = 0; row < _bottomCoverageRows; row++) {
+        final t = row / (_bottomCoverageRows - 1);
+        final falloff = 1.0 - t * t * (3.0 - 2.0 * t);
+        final bottomCell = (_ny - 1 - row) * _nx + x;
+        final bottomFloor = edgeFloor * falloff;
+        if (_dye[bottomCell] < bottomFloor) _dye[bottomCell] = bottomFloor;
+
+        final topCell = row * _nx + x;
+        final topFloor = edgeFloor * falloff * 0.68;
+        if (_dye[topCell] < topFloor) _dye[topCell] = topFloor;
+      }
+    }
+
+    for (var y = 0; y < _ny; y++) {
+      final local = _bandEnergy(_smoothedBands, y / (_ny - 1));
+      final ripple =
+          math.sin(y * 0.43 + phase * 0.82) * 0.5 +
+          math.sin(y * 0.17 - phase * 0.58) * 0.5;
+      final edgeFloor = 0.168 + local * 0.028 + ripple * 0.007;
+      for (var column = 0; column < _sideCoverageColumns; column++) {
+        final t = column / (_sideCoverageColumns - 1);
+        final falloff = 1.0 - t * t * (3.0 - 2.0 * t);
+        final floor = edgeFloor * falloff;
+        final leftCell = y * _nx + column;
+        final rightCell = y * _nx + (_nx - 1 - column);
+        if (_dye[leftCell] < floor) _dye[leftCell] = floor;
+        if (_dye[rightCell] < floor) _dye[rightCell] = floor;
+      }
+    }
   }
 
   /// 频段驱动的源项：底边若干“喷口”按频段能量注入染料与上升射流。
@@ -341,11 +476,8 @@ class _FluidField {
           if (jet < _v[cell]) _v[cell] = jet;
 
           // 交替横向剪切：让相邻射流互相卷绕
-          _u[cell] += math.sin(_simTime * 1.5 + i * 2.1) *
-              energy *
-              2.0 *
-              weight *
-              dt;
+          _u[cell] +=
+              math.sin(_simTime * 1.5 + i * 2.1) * energy * 2.0 * weight * dt;
         }
       }
     }
@@ -379,20 +511,43 @@ class _FluidField {
   /// 三个尺度分别负责大涡、中尺度卷曲与细丝褶皱。
   /// 三角函数按行/列预计算，逐格只做乘加。
   void _applyTurbulence(double dt, List<double> bands) {
-    var level = 0.0;
+    // 低频驱动大涡，中频驱动卷曲，高频驱动细丝；包络已在 step 中平滑。
+    final bassEnd = (bands.length * 0.25).round();
+    final midEnd = (bands.length * 0.70).round();
+    var bass = 0.0;
+    var mid = 0.0;
+    var treble = 0.0;
+    var bassCount = 0;
+    var midCount = 0;
+    var trebleCount = 0;
     for (var i = 0; i < bands.length; i++) {
       final band = bands[i];
-      if (band.isFinite) level += band.clamp(0.0, 1.0);
+      if (!band.isFinite) continue;
+      final energy = band.clamp(0.0, 1.0);
+      if (i < bassEnd) {
+        bass += energy;
+        bassCount++;
+      } else if (i < midEnd) {
+        mid += energy;
+        midCount++;
+      } else {
+        treble += energy;
+        trebleCount++;
+      }
     }
-    if (bands.isNotEmpty) level /= bands.length;
+    if (bassCount > 0) bass /= bassCount;
+    if (midCount > 0) mid /= midCount;
+    if (trebleCount > 0) treble /= trebleCount;
 
     // 力的大小必须让流速保持在 1~4 格/秒，否则半拉格朗日平流一步跨大半格，
     // 染料会被数值扩散抹成均匀雾。
-    final strength = (1.6 + level * 5.0) * dt;
+    final largeStrength = (0.90 + bass * 2.00) * dt;
+    final curlStrength = (0.45 + mid * 1.55) * dt;
+    final filamentStrength = (0.18 + treble * 0.95) * dt;
     final time = _simTime;
 
-    final kx1 = 0.07 + level * 0.03;
-    final ky1 = 0.09 + level * 0.035;
+    final kx1 = 0.07 + bass * 0.03;
+    final ky1 = 0.09 + bass * 0.035;
     const kx2 = 0.22;
     const ky2 = 0.26;
     const kx3 = 0.46;
@@ -438,14 +593,16 @@ class _FluidField {
       for (var x = 1; x < _nx - 1; x++) {
         final cell = rowBase + x;
         // u = ∂ψ/∂y，v = -∂ψ/∂x
-        final du = -ky1 * _waveXSin1[x] * sinY1 -
-            ky2 * _waveXSin2[x] * sinY2 -
-            ky3 * _waveXSin3[x] * sinY3;
-        final dv = -kx1 * _waveXCos1[x] * cosY1 -
-            kx2 * _waveXCos2[x] * cosY2 -
-            kx3 * _waveXCos3[x] * cosY3;
-        _u[cell] += du * strength;
-        _v[cell] += dv * strength;
+        final du =
+            -ky1 * _waveXSin1[x] * sinY1 * largeStrength -
+            ky2 * _waveXSin2[x] * sinY2 * curlStrength -
+            ky3 * _waveXSin3[x] * sinY3 * filamentStrength;
+        final dv =
+            -kx1 * _waveXCos1[x] * cosY1 * largeStrength -
+            kx2 * _waveXCos2[x] * cosY2 * curlStrength -
+            kx3 * _waveXCos3[x] * cosY3 * filamentStrength;
+        _u[cell] += du;
+        _v[cell] += dv;
       }
     }
   }
@@ -478,7 +635,8 @@ class _FluidField {
     for (var y = 0; y < _ny; y++) {
       final rowBase = y * _nx;
       final dy = y - centerY;
-      final shear = base *
+      final shear =
+          base *
           (0.35 + 0.65 * math.sin(y / _ny * math.pi * 1.7 + _simTime * 0.7));
       for (var x = 0; x < _nx; x++) {
         final cell = rowBase + x;
@@ -572,7 +730,8 @@ class _FluidField {
         final upV = _vPrev[(y > 0 ? y - 1 : 0) * _nx + x];
         final downV = _vPrev[(y < _ny - 1 ? y + 1 : _ny - 1) * _nx + x];
 
-        _u[cell] = _macCormack(
+        _u[cell] =
+            _macCormack(
               forward: _uForward[cell],
               backward: _uBackward[cell],
               previous: _uPrev[cell],
@@ -580,7 +739,8 @@ class _FluidField {
               high: math.max(math.max(leftU, rightU), math.max(upU, downU)),
             ) *
             damping;
-        _v[cell] = _macCormack(
+        _v[cell] =
+            _macCormack(
               forward: _vForward[cell],
               backward: _vBackward[cell],
               previous: _vPrev[cell],
@@ -630,8 +790,7 @@ class _FluidField {
           final left = x > 0 ? _pressure[cell - 1] : _pressure[cell];
           final right = x < _nx - 1 ? _pressure[cell + 1] : _pressure[cell];
           final up = y > 0 ? _pressure[cell - _nx] : _pressure[cell];
-          final down =
-              y < _ny - 1 ? _pressure[cell + _nx] : _pressure[cell];
+          final down = y < _ny - 1 ? _pressure[cell + _nx] : _pressure[cell];
           _pressure[cell] =
               (_divergence[cell] + left + right + up + down) * 0.25;
         }
@@ -645,8 +804,7 @@ class _FluidField {
         final left = x > 0 ? _pressure[cell - 1] : _pressure[cell];
         final right = x < _nx - 1 ? _pressure[cell + 1] : _pressure[cell];
         final up = y > 0 ? _pressure[cell - _nx] : _pressure[cell];
-        final down =
-            y < _ny - 1 ? _pressure[cell + _nx] : _pressure[cell];
+        final down = y < _ny - 1 ? _pressure[cell + _nx] : _pressure[cell];
         _u[cell] -= 0.5 * (right - left);
         _v[cell] -= 0.5 * (down - up);
       }
@@ -677,8 +835,11 @@ class _FluidField {
       final rowBase = y * _nx;
       for (var x = 0; x < _nx; x++) {
         final cell = rowBase + x;
-        _dyeForward[cell] =
-            _sample(_dyePrev, x - dt * _u[cell], y - dt * _v[cell]);
+        _dyeForward[cell] = _sample(
+          _dyePrev,
+          x - dt * _u[cell],
+          y - dt * _v[cell],
+        );
       }
     }
 
@@ -686,8 +847,11 @@ class _FluidField {
       final rowBase = y * _nx;
       for (var x = 0; x < _nx; x++) {
         final cell = rowBase + x;
-        _dyeBackward[cell] =
-            _sample(_dyeForward, x + dt * _u[cell], y + dt * _v[cell]);
+        _dyeBackward[cell] = _sample(
+          _dyeForward,
+          x + dt * _u[cell],
+          y + dt * _v[cell],
+        );
       }
     }
 
@@ -699,14 +863,8 @@ class _FluidField {
         final right = _dyePrev[rowBase + (x < _nx - 1 ? x + 1 : _nx - 1)];
         final up = _dyePrev[(y > 0 ? y - 1 : 0) * _nx + x];
         final down = _dyePrev[(y < _ny - 1 ? y + 1 : _ny - 1) * _nx + x];
-        final low = math.min(
-          math.min(left, right),
-          math.min(up, down),
-        );
-        final high = math.max(
-          math.max(left, right),
-          math.max(up, down),
-        );
+        final low = math.min(math.min(left, right), math.min(up, down));
+        final high = math.max(math.max(left, right), math.max(up, down));
         final corrected =
             _dyeForward[cell] + 0.5 * (_dyePrev[cell] - _dyeBackward[cell]);
         final clamped = corrected < low
@@ -744,93 +902,117 @@ class _FluidField {
     final fx = sx - x0;
     final fy = sy - y0;
 
-    final top = field[y0 * _nx + x0] * (1.0 - fx) +
-        field[y0 * _nx + x1] * fx;
-    final bottom = field[y1 * _nx + x0] * (1.0 - fx) +
-        field[y1 * _nx + x1] * fx;
+    final top = field[y0 * _nx + x0] * (1.0 - fx) + field[y0 * _nx + x1] * fx;
+    final bottom =
+        field[y1 * _nx + x0] * (1.0 - fx) + field[y1 * _nx + x1] * fx;
     return top * (1.0 - fy) + bottom * fy;
   }
 
-  /// 把染料场映射成轻量化顶点颜色并一次性同步绘制。
+  /// 把染料场映射为单批次 GPU 柔光精灵渲染（零 GC，零原生泄漏）。
   void paint(
     Canvas canvas,
     Size size,
     VisualizerPalette palette,
     double bloom,
+    Color? backgroundColor,
   ) {
-    _ensureGeometry(size);
-    final table = _resolveColorTable(palette, bloom);
+    _atlas.ensureImage();
+    final atlas = _atlas.imageOrNull;
+    if (atlas == null) return;
+
+    final table = _resolveColorTable(palette, bloom, backgroundColor);
 
     var total = 0.0;
-    var cursor = 0;
-    const double stepX = (_nx - 1.0) / _rnx;
-    const double stepY = (_ny - 1.0) / _rny;
+    const double stepX = (_nx - 1.0) / (_rnx - 1);
+    const double stepY = (_ny - 1.0) / (_rny - 1);
+    final cellW = size.width / _rnx;
+    final cellH = size.height / _rny;
+    // 采样点位于网格中心，柔边超出视口；底部不会因中心压在边缘而漏空。
+    final spriteScale = math.max(cellW, cellH) * _spriteOverlap / 192.0;
+    final blob = _atlas.blob;
+    final bx = blob.rect[0];
+    final by = blob.rect[1];
+    final bw = blob.rect[2];
+    final bh = blob.rect[3];
+    final halfBlobScaled = 96.0 * spriteScale;
 
-    for (var y = 0; y <= _rny; y++) {
+    var spriteCount = 0;
+    for (var y = 0; y < _rny; y++) {
       final sampleY = (y * stepY).clamp(0.0, _ny - 1.0);
-      for (var x = 0; x <= _rnx; x++) {
+      final py = (y + 0.5) * cellH;
+      for (var x = 0; x < _rnx; x++) {
         final sampleX = (x * stepX).clamp(0.0, _nx - 1.0);
         final dye = _sample(_dye, sampleX, sampleY);
         total += dye;
         final level = _gammaIndex(dye);
-        _colors[cursor++] = level <= 0 ? 0 : table[level];
+        if (level <= 0) continue;
+        final color = table[level];
+        if ((color & 0xFF000000) == 0) continue;
+
+        final px = (x + 0.5) * cellW;
+        final o = spriteCount * 4;
+        _rects[o] = bx;
+        _rects[o + 1] = by;
+        _rects[o + 2] = bw;
+        _rects[o + 3] = bh;
+
+        _rst[o] = spriteScale;
+        _rst[o + 1] = 0.0;
+        _rst[o + 2] = px - halfBlobScaled;
+        _rst[o + 3] = py - halfBlobScaled;
+
+        final alpha = (color >>> 24) & 0xFF;
+        final softenedAlpha = (alpha * _spriteOpacity).round();
+        _spriteColors[spriteCount] =
+            (color & 0x00FFFFFF) | (softenedAlpha << 24);
+        spriteCount++;
       }
     }
 
-    if (total < 2.0) {
+    // drawRawAtlas 仍接收固定容量缓冲；未使用槽位必须每帧清零，否则稀疏帧
+    // 会把上一帧的精灵继续提交给 GPU。
+    _spriteColors.fillRange(spriteCount, _maxSprites, 0);
+
+    if (total < _maxSprites * 0.02) {
       _primed = false;
       return;
     }
 
-    final vertices = ui.Vertices.raw(
-      ui.VertexMode.triangles,
-      _positions,
-      colors: _colors,
-      indices: _indices,
-    );
-    canvas.drawVertices(vertices, ui.BlendMode.dst, _meshPaint);
-
-    // 每 45 帧轻微触发 Dart 堆压力感知，促使 Finalizer 准时回收底层 SkVertices，
-    // 杜绝长时间播放下 C++ 显存暴涨到 2GB+。
-    _renderFrameCount++;
-    if (_renderFrameCount % 45 == 0) {
-      // 临时分配 1MB 堆空间并立即释放，告诉 GC 及时回收 Native 显存句柄
-      final _ = Uint8List(1024 * 1024);
-    }
-  }
-
-  /// 网格位置只在画布尺寸变化时重建（颜色缓冲每帧复用）。
-  void _ensureGeometry(Size size) {
-    if (_geometrySize == size) return;
-    _geometrySize = size;
-
-    final cellWidth = size.width / _rnx;
-    final cellHeight = size.height / _rny;
-    var cursor = 0;
-    for (var y = 0; y <= _rny; y++) {
-      final py = y * cellHeight;
-      for (var x = 0; x <= _rnx; x++) {
-        _positions[cursor++] = x * cellWidth;
-        _positions[cursor++] = py;
-      }
+    if (spriteCount > 0) {
+      canvas.drawRawAtlas(
+        atlas,
+        _rst,
+        _rects,
+        _spriteColors,
+        BlendMode.modulate,
+        null,
+        _batchPaint,
+      );
     }
   }
 
   /// 染料浓度 → ARGB 查找表（含透明度渐变），仅在配色或辉光参数变化时重建。
-  Int32List _resolveColorTable(VisualizerPalette palette, double bloom) {
+  Int32List _resolveColorTable(
+    VisualizerPalette palette,
+    double bloom,
+    Color? backgroundColor,
+  ) {
     final colors = palette.gradient;
     final cached = _colorTable;
     if (cached != null &&
         _tableBloom == bloom &&
         _tablePeak == palette.peak &&
+        _tableBackground == backgroundColor &&
         _sameColors(_tableColors, colors)) {
       return cached;
     }
 
     final table = cached ?? Int32List(_lutSize);
-    // 浅色主题的 peak 取正文深灰，深色主题取近白色；据此判断底色明暗。
-    // 浅色底上中低透明度只是淡淡一层灰绿，必须更快逼近不透明才看得出结构。
-    final lightBackground = palette.peak.computeLuminance() < 0.5;
+    _tableBackground = backgroundColor;
+    // 固定预设的 peak 可能仍是白色；舞台实际底色才是浅色对比度的真相源。
+    final lightBackground = backgroundColor != null
+        ? backgroundColor.computeLuminance() > 0.5
+        : palette.peak.computeLuminance() < 0.5;
     // 只用前两段配色，末尾收到峰值色：多数主题的第三色是品红/紫，
     // 整段走完会把染料核心染成粉色花斑，反而看不出流体结构。
     final stops = <Color>[
@@ -847,16 +1029,18 @@ class _FluidField {
       final scaled = t * (stops.length - 1);
       final lowIndex = scaled.floor().clamp(0, stops.length - 1);
       final highIndex = math.min(lowIndex + 1, stops.length - 1);
-      var base =
-          Color.lerp(stops[lowIndex], stops[highIndex], scaled - lowIndex)!;
+      var base = Color.lerp(
+        stops[lowIndex],
+        stops[highIndex],
+        scaled - lowIndex,
+      )!;
       // 浅色底上，主题色本身偏亮，半透明只会把底色调成一片淡色；
       // 往黑里压一档当作“墨水”，与米色底拉开明度差。
       if (lightBackground) {
         base = Color.lerp(base, const Color(0xFF000000), 0.35)!;
       }
       // 只让高浓度区域显影：低浓度一律透明，画面才是一缕缕丝而不是一层雾
-      final rampSpanT =
-          ((t - rampStart) / rampSpan).clamp(0.0, 1.0).toDouble();
+      final rampSpanT = ((t - rampStart) / rampSpan).clamp(0.0, 1.0).toDouble();
       final alpha =
           math.pow(rampSpanT, rampExponent).toDouble() * (0.95 + bloom * 0.1);
       table[i] = base.withValues(alpha: alpha).toARGB32();

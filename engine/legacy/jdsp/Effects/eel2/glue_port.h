@@ -404,10 +404,10 @@ static void *GLUE_realAddress(void *fn, void *fn_e, int32_t *size)
 #define EEL_BC_STACKSIZE (32768)
 // todo: check for stack overflows! we could determine if this is possible at compile time.
 #define EEL_BC_STACK_POP_SIZE 8
-#define EEL_BC_STACK_PUSH(type, val) (*(type *)(stackptr -= EEL_BC_STACK_POP_SIZE)) = (val)
+#define EEL_BC_STACK_PUSH(type, val) (*(type *)(stackptr - EEL_BC_STACK_POP_SIZE >= __stack ? (stackptr -= EEL_BC_STACK_POP_SIZE) : (aura_stack_overflow = 1, stackptr))) = (val) /* [PATCHED-AuraDSP P-056] */
 #define EEL_BC_STACK_POP() (stackptr += EEL_BC_STACK_POP_SIZE)
 #define EEL_BC_TRUE ((float*)(INT_PTR)1)
-static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt) 
+static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt, int32_t *aura_budget_io) 
 {
   char __stack[EEL_BC_STACKSIZE];
   char *iptr = (char*)cp;
@@ -420,8 +420,23 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
 #define fp_rewind(x) (_fpstacktop -= (x))
   float fpstack[GLUE_MAX_FPSTACK_SIZE];
   float *_fpstacktop=fpstack-1;
+  /* [PATCHED-AuraDSP P-053] 循环迭代总预算：loop/while 每次迭代在
+   * LOOP_END/WHILE_END 处扣减，耗尽即强制退出该循环，防恶意/失误
+   * 脚本（loop(2000000000)、while 死循环）把音频线程事实挂死。
+   * 未托管（aura_budget_io == NULL）：单次 execute 预算 400 万次。
+   * 托管模式：宿主（LiveProg 双宿主）在句柄上布防并按处理块补给，
+   * 同一块内逐帧 execute 共享同一预算——@sample 每帧一次 execute，
+   * 单次口径会被逐帧重置、等于没有上限（2026-11-24 批A 门禁实测
+   * 3 块 43.7 秒教训）。 */
+  int32_t aura_iter_budget = 4000000;
+  int32_t *aura_budgetp = aura_budget_io ? aura_budget_io : &aura_iter_budget;
+  /* [PATCHED-AuraDSP P-056] 解释器栈饱和标志：PUSH/MOVE_STACK 触界
+   * 置位，派发循环头检查后中止本次 execute（深递归/深嵌套脚本只
+   * 损失本次执行，不再溢出 32KB 帧内栈砸 RT 线程栈）。 */
+  int aura_stack_overflow = 0;
   for (;;)
   {
+    if (aura_stack_overflow) return;
     EEL_BC_TYPE inst = *(EEL_BC_TYPE *)iptr;
     iptr += sizeof(EEL_BC_TYPE);
     switch (inst)
@@ -496,6 +511,13 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_MOVE_STACK:
         stackptr += *(int32_t *)iptr;
+        /* [PATCHED-AuraDSP P-056] 帧调整越界钳制 + 置饱和标志：
+         * 钳后指针恒在栈内，循环头随即中止本次 execute。 */
+        if (stackptr < __stack || stackptr > __stack + EEL_BC_STACKSIZE)
+        {
+          aura_stack_overflow = 1;
+          stackptr = stackptr < __stack ? __stack : __stack + EEL_BC_STACKSIZE;
+        }
         iptr += sizeof(int32_t);
       break;
       case EEL_BC_STORE_P1_TO_STACK_AT_OFFS:
@@ -569,7 +591,7 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_LOOP_END:
         wtp = *(void **) (stackptr);
-        if (--(*(int32_t *)(stackptr+EEL_BC_STACK_POP_SIZE)) <= 0)
+        if (--(*(int32_t *)(stackptr+EEL_BC_STACK_POP_SIZE)) <= 0 || --(*aura_budgetp) < 0) /* [PATCHED-AuraDSP P-053] */
         {
           stackptr += EEL_BC_STACK_POP_SIZE*2;
           iptr += sizeof(GLUE_JMP_TYPE);
@@ -588,7 +610,7 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       case EEL_BC_WHILE_END:
         wtp = *(float **) stackptr;
         EEL_BC_STACK_POP();
-		if (--(*(int32_t *)stackptr) <= 0)
+		if (--(*(int32_t *)stackptr) <= 0 || --(*aura_budgetp) < 0) /* [PATCHED-AuraDSP P-053] */
 		{
 			EEL_BC_STACK_POP();
 			iptr += sizeof(GLUE_JMP_TYPE) + *(GLUE_JMP_TYPE *)iptr; // endpt
@@ -820,7 +842,11 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_MEGABUF:
         {
-		  p1 = ((float*)rt) + (uint32_t)(fp_pop() + NSEEL_CLOSEFACTOR);
+          /* [PATCHED-AuraDSP P-052] gmem 索引掩码回绕进 2^24 池：
+           * 原实现只转 uint32，负索引回绕、≥2^24 落池外堆内存，
+           * 脚本一行 gmem[-1]=x 即可越界读写。与上游 EEL2 原生
+           * 后端的块内寻址语义一致（单块池取模）。 */
+		  p1 = ((float*)rt) + ((uint32_t)(fp_pop() + NSEEL_CLOSEFACTOR) & (uint32_t)(NSEEL_RAM_ITEMSPERBLOCK - 1));
         }
       break;
       case EEL_BC_GENERIC1PARM:

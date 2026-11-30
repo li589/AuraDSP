@@ -29,9 +29,7 @@ static_assert(sizeof(kSpatDeg) / sizeof(kSpatDeg[0]) <=
                   auradsp_handle_s::kSpatSpk,
               "stereo speaker table must fit handle state");
 
-// 5.1/7.1 声道序 → 方位角（LFE 单独处理）
-constexpr float kBinauralDeg[8] =
-    {-30.0f, 30.0f, 0.0f, 0.0f, -110.0f, 110.0f, -150.0f, 150.0f};
+// 5.1/6.1/7.1 声道序 → 方位角由 layout_for 在 binaural 路径统一解析。
 
 inline float spat_clampf(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -44,6 +42,22 @@ inline float spat_wrap_deg(float deg) {
 }
 
 }  // namespace
+
+float spatial_itd_samples(float degrees, float sample_rate) {
+    const float absolute = fabsf(spat_wrap_deg(degrees));
+    const float folded = fminf(absolute, 180.0f - absolute);
+    const float th = folded * kPiF / 180.0f;
+    const float d = kSpatHeadR / kSpatSoundC * (th + sinf(th)) * sample_rate;
+    return spat_clampf(d, 0.0f, (float)(kItdLen - 1));
+}
+
+void spatial_pinna_peak(float degrees, float far_weight,
+                        float* frequency, float* gain_db) {
+    const float t = spat_clampf((fabsf(degrees) - 75.0f) / 30.0f, 0.0f, 1.0f);
+    const float rear = t * t * (3.0f - 2.0f * t);
+    *frequency = 8200.0f + 2300.0f * rear;
+    *gain_db = 2.2f - 6.2f * rear - spat_clampf(far_weight, 0.0f, 1.0f);
+}
 
 
 /* RBJ peaking 系数（每块现算；fs 相关，控制线程无法预计算） */
@@ -73,6 +87,77 @@ static inline float spat_bq(float* st, float b0, float b1, float b2,
     st[3] = st[2];
     st[2] = y;
     return y;
+}
+
+static inline float spat_read_delay(const float* ring, int pos, float delay) {
+    const int di = (int)delay;
+    const float frac = delay - (float)di;
+    int i0 = pos - di;
+    i0 %= kItdLen;
+    if (i0 < 0) i0 += kItdLen;
+    int i1 = i0 - 1;
+    if (i1 < 0) i1 += kItdLen;
+    return ring[i0] * (1.0f - frac) + ring[i1] * frac;
+}
+
+static inline void spat_render_source(auradsp_handle h, int source, float m,
+                                      float degrees, float itd, float far_gain,
+                                      float far_lp_a, const float* b0,
+                                      const float* b1, const float* b2,
+                                      const float* a1, const float* a2,
+                                      float& out_l, float& out_r) {
+    float near_l = spat_bq(h->spat_src_pinna[source][0][0],
+                           b0[0], b1[0], b2[0], a1[0], a2[0], m);
+    near_l = spat_bq(h->spat_src_pinna[source][0][1],
+                     b0[1], b1[1], b2[1], a1[1], a2[1], near_l);
+    float near_r = spat_bq(h->spat_src_pinna[source][1][0],
+                           b0[2], b1[2], b2[2], a1[2], a2[2], m);
+    near_r = spat_bq(h->spat_src_pinna[source][1][1],
+                     b0[3], b1[3], b2[3], a1[3], a2[3], near_r);
+
+    float* ring = h->spat_ring[source];
+    int pos = h->spat_ring_pos[source];
+    ring[pos] = m;
+    const float delayed = spat_read_delay(ring, pos, itd);
+    float farValue = h->spat_lp[source] + far_lp_a * (delayed - h->spat_lp[source]);
+    if (fabsf(farValue) < 1e-15f) farValue = 0.0f;
+    h->spat_lp[source] = farValue;
+
+    if (fabsf(degrees) < 0.5f) {
+        out_l += near_l;
+        out_r += near_r;
+    } else {
+        farValue *= far_gain;
+        /* [B3-R1] 远耳走自己的一组 biquad 状态。共用近耳状态会让刚刚算完、
+         * 随后被丢弃的近耳分量继续留在滤波器记忆里，远耳第一个样本就把它
+         * 读出来。 */
+        float far_l = spat_bq(h->spat_src_far_pinna[source][0][0],
+                              b0[0], b1[0], b2[0], a1[0], a2[0], farValue);
+        far_l = spat_bq(h->spat_src_far_pinna[source][0][1],
+                        b0[1], b1[1], b2[1], a1[1], a2[1], far_l);
+        float far_r = spat_bq(h->spat_src_far_pinna[source][1][0],
+                              b0[2], b1[2], b2[2], a1[2], a2[2], farValue);
+        far_r = spat_bq(h->spat_src_far_pinna[source][1][1],
+                        b0[3], b1[3], b2[3], a1[3], a2[3], far_r);
+        /* 直达声只进近耳、延迟声只进远耳——旧实现如此，是本轮重构把两侧
+         * 按 (1-w)/w 混合，等于把未延迟的直达声按权重漏进远耳（实测 110°
+         * 时远耳首达从 ITD 位置提前到 0，强度约为远耳峰值的 28%），ITD 线
+         * 索因此被削。只有接近正后方时两耳才真正等价，那时才需要对称化。 */
+        float ear_l = (degrees > 0.0f) ? far_l : near_l;
+        float ear_r = (degrees > 0.0f) ? near_r : far_r;
+        const float folded = fminf(fabsf(degrees), 180.0f - fabsf(degrees));
+        const float sym =
+            1.0f - spat_clampf(folded / 30.0f, 0.0f, 1.0f);
+        if (sym > 0.0f) {
+            const float mid = 0.5f * (ear_l + ear_r);
+            ear_l += (mid - ear_l) * sym;
+            ear_r += (mid - ear_r) * sym;
+        }
+        out_l += ear_l;
+        out_r += ear_r;
+    }
+    if (++pos >= kItdLen) pos = 0;
+    h->spat_ring_pos[source] = pos;
 }
 
 
@@ -117,13 +202,8 @@ static inline void spat_decorrelate(auradsp_handle h, float fs,
  * 用连续头影（near/far）给出左右耳增益。
  * 与直达声共用同一坐标系与 history 延迟线；room=0 时无反射。
  * 镜像 x 严格对称 → head=0 时左右耳能量对等（mono 兼容）。 */
-struct SpatTap {
-    int off;     // history 回看样本数
-    float gL, gR;  // 已含距离衰减 / 反射率 / 头影的左右耳增益
-};
-
-static int spat_image_taps(float fs, float room, float head,
-                           SpatTap* taps, int cap) {
+int spat_image_taps(float fs, float room, float head,
+                    SpatialImageTap* taps, int cap) {
     if (room <= 0.0005f || cap <= 0) return 0;
     const float hx = 0.8f + 1.7f * room;   // 房间半宽（m）
     const float hy = 1.2f + 2.3f * room;   // 房间半深（m）
@@ -143,13 +223,13 @@ static int spat_image_taps(float fs, float room, float head,
     // 2 阶同轴
     ix[n] = 4.0f * hx;  iy[n] = ey;  ord[n++] = 2;
     ix[n] = -4.0f * hx; iy[n] = ey;  ord[n++] = 2;
-    ix[n] = 0.0f; iy[n] = 4.0f * hy - ey;  ord[n++] = 2;
-    ix[n] = 0.0f; iy[n] = -4.0f * hy - ey; ord[n++] = 2;
+    ix[n] = 0.0f; iy[n] = 4.0f * hy + ey;  ord[n++] = 2;
+    ix[n] = 0.0f; iy[n] = ey - 4.0f * hy; ord[n++] = 2;
     // 2 阶对角
     for (int sx = -1; sx <= 1; sx += 2) {
         for (int sy = -1; sy <= 1; sy += 2) {
             ix[n] = (float)sx * 2.0f * hx;
-            iy[n] = (float)sy * (2.0f * hy - ey);
+            iy[n] = (float)sy * 4.0f * hy + ey;
             ord[n++] = 2;
         }
     }
@@ -188,6 +268,8 @@ void spatial_reset(auradsp_handle h) {
         h->spat_ring_pos[s] = 0;
         h->spat_lp[s] = 0.0f;
         memset(h->spat_src_pinna[s], 0, sizeof(h->spat_src_pinna[s]));
+        memset(h->spat_src_far_pinna[s],
+               0, sizeof(h->spat_src_far_pinna[s]));
     }
     memset(h->spat_hist, 0, sizeof(h->spat_hist));
     h->spat_hist_pos = 0;
@@ -237,8 +319,10 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
 
     // 每源方位（已应用头旋转）
     float srcDeg[5];
+    float nearRWeight[5];
     for (int s = 0; s < 5; ++s) {
         srcDeg[s] = spat_wrap_deg(kSpatDeg[s] * width - head);
+        nearRWeight[s] = 0.5f + 0.5f * sinf(srcDeg[s] * kPiF / 180.0f);
     }
 
     // 每源 ITD / ILD 系数
@@ -247,16 +331,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     float farLpA[5];
     for (int s = 0; s < 5; ++s) {
         const float deg = srcDeg[s];
-        const float th = fabsf(deg) * kPiF / 180.0f;
-        const float itdSec = kSpatHeadR / kSpatSoundC * (th + sinf(th));
-        float d = itdSec * fs;
-        d = spat_clampf(d, 0.0f, (float)(kItdLen - 1));
-        itdSamp[s] = d;
+        itdSamp[s] = spatial_itd_samples(deg, fs);
 
-        const float ax = spat_clampf(th / (kPiF * 0.5f), 0.0f, 1.0f);
+        const float ax = spat_clampf(fabsf(deg) / 90.0f, 0.0f, 1.0f);
         farGain[s] = 1.0f - 0.5f * ax;  // 远端 -6dB
 
-        const float ax2 = spat_clampf(th / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
+        const float ax2 = spat_clampf(fabsf(deg) / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
         const float fc = spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
         farLpA[s] = 1.0f - expf(-2.0f * kPiF * fc / fs);
     }
@@ -267,13 +347,17 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     const float ev = spat_clampf(elev / 30.0f, -1.0f, 1.0f);
     for (int s = 0; s < 5; ++s) {
         const float deg = srcDeg[s];
-        const bool rear = fabsf(deg) > 90.0f;
         for (int ear = 0; ear < 2; ++ear) {
-            const bool isFar = (deg > 0.5f && ear == 0) ||
-                               (deg < -0.5f && ear == 1);
-            float g0 = rear ? -4.0f : 2.2f;
-            if (isFar) g0 -= 1.0f;
-            spat_peaking(fs, rear ? 10500.0f : 8200.0f, 1.1f, g0,
+            /* 远耳权重只落在远耳上：中置时两耳都是"近耳"（权重 0，峰增益回到
+             * 2.2dB），硬声像时远耳拿满 1（-1dB）。旧写法用 nearRWeight 直接
+             * 当权重，中置两耳各扣 0.5dB，是 50:50 混合的副产物而非设计。 */
+            const float lateral = fabsf(2.0f * nearRWeight[s] - 1.0f);
+            const bool far_is_left = nearRWeight[s] > 0.5f;
+            const float farWeight =
+                ((ear == 0) == far_is_left) ? lateral : 0.0f;
+            float fc0 = 0.0f, g0 = 0.0f;
+            spatial_pinna_peak(deg, farWeight, &fc0, &g0);
+            spat_peaking(fs, fc0, 1.1f, g0,
                          &pb0[s][ear][0], &pb1[s][ear][0], &pb2[s][ear][0],
                          &pa1[s][ear][0], &pa2[s][ear][0]);
 
@@ -292,7 +376,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     spat_peaking(fs, 12500.0f, 2.0f, -3.0f,
                  &rb0[1], &rb1[1], &rb2[1], &ra1[1], &ra2[1]);
 
-    SpatTap rtaps[kSpatImgMax];
+    SpatialImageTap rtaps[kSpatImgMax];
     const int nTaps = spat_image_taps(fs, room, head, rtaps, kSpatImgMax);
     const float outG = powf(10.0f, spat_clampf(outgDb, -12.0f, 6.0f) * 0.05f);
 
@@ -322,76 +406,10 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         float oL = 0.0f, oR = 0.0f;
 
         for (int s = 0; s < 5; ++s) {
-            const float m = mSpk[s];
-            const float deg = srcDeg[s];
-
-            // 中置/正前方：双耳同幅，但走完整方向 pinna
-            if (fabsf(deg) < 0.5f) {
-                float l = spat_bq(h->spat_src_pinna[s][0][0],
-                                  pb0[s][0][0], pb1[s][0][0], pb2[s][0][0],
-                                  pa1[s][0][0], pa2[s][0][0], m);
-                l = spat_bq(h->spat_src_pinna[s][0][1],
-                            pb0[s][0][1], pb1[s][0][1], pb2[s][0][1],
-                            pa1[s][0][1], pa2[s][0][1], l);
-                float r = spat_bq(h->spat_src_pinna[s][1][0],
-                                  pb0[s][1][0], pb1[s][1][0], pb2[s][1][0],
-                                  pa1[s][1][0], pa2[s][1][0], m);
-                r = spat_bq(h->spat_src_pinna[s][1][1],
-                            pb0[s][1][1], pb1[s][1][1], pb2[s][1][1],
-                            pa1[s][1][1], pa2[s][1][1], r);
-                oL += l;
-                oR += r;
-                // 保持该源延迟线/状态连续，避免旋转离开中置时读到陈旧样本
-                float* ring = h->spat_ring[s];
-                int pos = h->spat_ring_pos[s];
-                ring[pos] = m;
-                if (++pos >= kItdLen) pos = 0;
-                h->spat_ring_pos[s] = pos;
-                continue;
-            }
-
-            const bool nearR = deg > 0.0f;
-            const int nearEar = nearR ? 1 : 0;
-            const int farEar = nearR ? 0 : 1;
-
-            // 近耳直达 + 方向 pinna
-            float nearSig = spat_bq(h->spat_src_pinna[s][nearEar][0],
-                                    pb0[s][nearEar][0], pb1[s][nearEar][0],
-                                    pb2[s][nearEar][0], pa1[s][nearEar][0],
-                                    pa2[s][nearEar][0], m);
-            nearSig = spat_bq(h->spat_src_pinna[s][nearEar][1],
-                              pb0[s][nearEar][1], pb1[s][nearEar][1],
-                              pb2[s][nearEar][1], pa1[s][nearEar][1],
-                              pa2[s][nearEar][1], nearSig);
-            if (nearR) oR += nearSig; else oL += nearSig;
-
-            // 远耳：ITD 延迟 + 头影低通 + ILD + 方向 pinna
-            float* ring = h->spat_ring[s];
-            int pos = h->spat_ring_pos[s];
-            ring[pos] = m;
-            const float d = itdSamp[s];
-            const int di = (int)d;
-            const float frac = d - (float)di;
-            int i0 = pos - di;
-            i0 %= kItdLen; if (i0 < 0) i0 += kItdLen;
-            int i1 = i0 - 1; if (i1 < 0) i1 += kItdLen;
-            const float delayed = ring[i0] * (1.0f - frac) + ring[i1] * frac;
-            float y = h->spat_lp[s] + farLpA[s] * (delayed - h->spat_lp[s]);
-            if (fabsf(y) < 1e-15f) y = 0.0f;
-            h->spat_lp[s] = y;
-            float farSig = y * farGain[s];
-            farSig = spat_bq(h->spat_src_pinna[s][farEar][0],
-                             pb0[s][farEar][0], pb1[s][farEar][0],
-                             pb2[s][farEar][0], pa1[s][farEar][0],
-                             pa2[s][farEar][0], farSig);
-            farSig = spat_bq(h->spat_src_pinna[s][farEar][1],
-                             pb0[s][farEar][1], pb1[s][farEar][1],
-                             pb2[s][farEar][1], pa1[s][farEar][1],
-                             pa2[s][farEar][1], farSig);
-            if (nearR) oL += farSig; else oR += farSig;
-
-            if (++pos >= kItdLen) pos = 0;
-            h->spat_ring_pos[s] = pos;
+            spat_render_source(h, s, mSpk[s], srcDeg[s], itdSamp[s],
+                               farGain[s], farLpA[s], &pb0[s][0][0],
+                               &pb1[s][0][0], &pb2[s][0][0],
+                               &pa1[s][0][0], &pa2[s][0][0], oL, oR);
         }
 
         // B3c 镜像源早期反射（mono 下混历史；tap 由房间几何逐块解出）
@@ -489,6 +507,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                          ? auradsp_handle_s::kSpatSpk : ch;
     const SpeakerLayout ly = layout_for(ch);
     float srcDeg[8];
+    float nearRWeight[8];
     for (int c = 0; c < nsrc; ++c) {
         float base = 0.0f;
         if (c == ly.fl) base = -30.0f;
@@ -499,18 +518,18 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         else if (c == ly.sr) base = 110.0f;
         else if (c == ly.bl) base = -150.0f;
         else if (c == ly.br) base = 150.0f;
+        else if (c == ly.bc) base = 180.0f;
         srcDeg[c] = spat_wrap_deg((c == ly.c) ? -head : base * width - head);
+        nearRWeight[c] = 0.5f + 0.5f * sinf(srcDeg[c] * kPiF / 180.0f);
     }
 
     float itdSamp[8], farGain[8], farLpA[8];
     for (int c = 0; c < nsrc; ++c) {
         const float deg = srcDeg[c];
-        const float th = fabsf(deg) * kPiF / 180.0f;
-        const float itdSec = kSpatHeadR / kSpatSoundC * (th + sinf(th));
-        itdSamp[c] = spat_clampf(itdSec * fs, 0.0f, (float)(kItdLen - 1));
-        const float ax = spat_clampf(th / (kPiF * 0.5f), 0.0f, 1.0f);
+        itdSamp[c] = spatial_itd_samples(deg, fs);
+        const float ax = spat_clampf(fabsf(deg) / 90.0f, 0.0f, 1.0f);
         farGain[c] = 1.0f - 0.5f * ax;
-        const float ax2 = spat_clampf(th / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
+        const float ax2 = spat_clampf(fabsf(deg) / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
         const float fc = spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
         farLpA[c] = 1.0f - expf(-2.0f * kPiF * fc / fs);
     }
@@ -520,13 +539,15 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     const float ev = spat_clampf(elev / 30.0f, -1.0f, 1.0f);
     for (int c = 0; c < nsrc; ++c) {
         const float deg = srcDeg[c];
-        const bool rear = fabsf(deg) > 90.0f;
         for (int ear = 0; ear < 2; ++ear) {
-            const bool isFar = (deg > 0.5f && ear == 0) ||
-                               (deg < -0.5f && ear == 1);
-            float g0 = rear ? -4.0f : 2.2f;
-            if (isFar) g0 -= 1.0f;
-            spat_peaking(fs, rear ? 10500.0f : 8200.0f, 1.1f, g0,
+            /* 同 stereo 路径：远耳权重只落在远耳上（中置两耳 0，峰增益 2.2dB）。 */
+            const float lateral = fabsf(2.0f * nearRWeight[c] - 1.0f);
+            const bool far_is_left = nearRWeight[c] > 0.5f;
+            const float farWeight =
+                ((ear == 0) == far_is_left) ? lateral : 0.0f;
+            float fc0 = 0.0f, g0 = 0.0f;
+            spatial_pinna_peak(deg, farWeight, &fc0, &g0);
+            spat_peaking(fs, fc0, 1.1f, g0,
                          &pb0[c][ear][0], &pb1[c][ear][0], &pb2[c][ear][0],
                          &pa1[c][ear][0], &pa2[c][ear][0]);
             const float fc1 = 7200.0f + 2600.0f * ev;
@@ -543,7 +564,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     spat_peaking(fs, 12500.0f, 2.0f, -3.0f,
                  &rb0[1], &rb1[1], &rb2[1], &ra1[1], &ra2[1]);
 
-    SpatTap rtaps[kSpatImgMax];
+    SpatialImageTap rtaps[kSpatImgMax];
     const int nTaps = spat_image_taps(fs, room, head, rtaps, kSpatImgMax);
     const float outG = powf(10.0f, spat_clampf(outgDb, -12.0f, 6.0f) * 0.05f);
     const float lfeA = 1.0f - expf(-2.0f * kPiF * 120.0f / fs);
@@ -575,75 +596,21 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
             else if (c == ly.lfe) continue;
             else if (c == ly.sl || c == ly.bl) { dryL += s * 0.70710678f; monoSend += 0.5f * s; }
             else if (c == ly.sr || c == ly.br) { dryR += s * 0.70710678f; monoSend += 0.5f * s; }
+            else if (c == ly.bc) { dryL += s * 0.70710678f; dryR += s * 0.70710678f; monoSend += 0.5f * s; }
 
             const float m = (c == ly.c) ? s * cGain : s;
-            const float deg = srcDeg[c];
-            if (fabsf(deg) < 0.5f) {
-                float l = spat_bq(h->spat_src_pinna[c][0][0],
-                                  pb0[c][0][0], pb1[c][0][0], pb2[c][0][0],
-                                  pa1[c][0][0], pa2[c][0][0], m);
-                l = spat_bq(h->spat_src_pinna[c][0][1],
-                            pb0[c][0][1], pb1[c][0][1], pb2[c][0][1],
-                            pa1[c][0][1], pa2[c][0][1], l);
-                float r = spat_bq(h->spat_src_pinna[c][1][0],
-                                  pb0[c][1][0], pb1[c][1][0], pb2[c][1][0],
-                                  pa1[c][1][0], pa2[c][1][0], m);
-                r = spat_bq(h->spat_src_pinna[c][1][1],
-                            pb0[c][1][1], pb1[c][1][1], pb2[c][1][1],
-                            pa1[c][1][1], pa2[c][1][1], r);
-                oL += l; oR += r;
-                float* ring = h->spat_ring[c];
-                int pos = h->spat_ring_pos[c];
-                ring[pos] = m;
-                if (++pos >= kItdLen) pos = 0;
-                h->spat_ring_pos[c] = pos;
-                continue;
-            }
-
-            const bool nearR = deg > 0.0f;
-            const int nearEar = nearR ? 1 : 0;
-            const int farEar = nearR ? 0 : 1;
-            float nearSig = spat_bq(h->spat_src_pinna[c][nearEar][0],
-                                    pb0[c][nearEar][0], pb1[c][nearEar][0],
-                                    pb2[c][nearEar][0], pa1[c][nearEar][0],
-                                    pa2[c][nearEar][0], m);
-            nearSig = spat_bq(h->spat_src_pinna[c][nearEar][1],
-                              pb0[c][nearEar][1], pb1[c][nearEar][1],
-                              pb2[c][nearEar][1], pa1[c][nearEar][1],
-                              pa2[c][nearEar][1], nearSig);
-            if (nearR) oR += nearSig; else oL += nearSig;
-
-            float* ring = h->spat_ring[c];
-            int pos = h->spat_ring_pos[c];
-            ring[pos] = m;
-            const float d = itdSamp[c];
-            const int di = (int)d;
-            const float frac = d - (float)di;
-            int i0 = pos - di;
-            i0 %= kItdLen; if (i0 < 0) i0 += kItdLen;
-            int i1 = i0 - 1; if (i1 < 0) i1 += kItdLen;
-            const float delayed = ring[i0] * (1.0f - frac) + ring[i1] * frac;
-            float y = h->spat_lp[c] + farLpA[c] * (delayed - h->spat_lp[c]);
-            if (fabsf(y) < 1e-15f) y = 0.0f;
-            h->spat_lp[c] = y;
-            float farSig = y * farGain[c];
-            farSig = spat_bq(h->spat_src_pinna[c][farEar][0],
-                             pb0[c][farEar][0], pb1[c][farEar][0],
-                             pb2[c][farEar][0], pa1[c][farEar][0],
-                             pa2[c][farEar][0], farSig);
-            farSig = spat_bq(h->spat_src_pinna[c][farEar][1],
-                             pb0[c][farEar][1], pb1[c][farEar][1],
-                             pb2[c][farEar][1], pa1[c][farEar][1],
-                             pa2[c][farEar][1], farSig);
-            if (nearR) oL += farSig; else oR += farSig;
-            if (++pos >= kItdLen) pos = 0;
-            h->spat_ring_pos[c] = pos;
+            spat_render_source(h, c, m, srcDeg[c], itdSamp[c],
+                               farGain[c], farLpA[c], &pb0[c][0][0],
+                               &pb1[c][0][0], &pb2[c][0][0],
+                               &pa1[c][0][0], &pa2[c][0][0], oL, oR);
         }
 
         if (ch >= 6) {
             const float lfe = sp[3];
             h->spat_lfe_lp += lfeA * (lfe - h->spat_lfe_lp);
             const float lfeSig = h->spat_lfe_lp * 0.5f;
+            dryL += lfeSig;
+            dryR += lfeSig;
             oL += lfeSig;
             oR += lfeSig;
         }

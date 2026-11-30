@@ -36,32 +36,33 @@ void main() {
     final model = AppModel(testing: true);
     await _pumpPage(tester, model);
 
-    // 默认 front：4 卡 (input, gate, filter, bass_shaping) + 预设卡 = 5
+    // 默认 front：4 卡 (input, gate, filter, bass_shaping)；预设卡已迁出为
+    // 顶栏弹窗（[用户裁定 2026-11-30]），不再计入页面卡片数。
     expect(model.effectsCategory, 'front');
-    expect(_sectionCards(tester), 5);
+    expect(_sectionCards(tester), 4);
     // 无"全部"下拉项
     expect(find.widgetWithText(DropdownMenuItem<String>, 'All'), findsNothing);
 
-    // 核心处理：6 卡 + 预设卡 = 7
+    // 核心处理：6 卡
     model.setEffectsCategory('core');
-    await tester.pumpAndSettle();
-    expect(_sectionCards(tester), 7);
-
-    // 立体声专用：5 卡 + 预设卡 = 6
-    model.setEffectsCategory('stereo_only');
     await tester.pumpAndSettle();
     expect(_sectionCards(tester), 6);
 
-    // 空间效果：空间卡 + 混响核心 + 预设卡；空间卡不编号 = 3
+    // 立体声专用：5 卡
+    model.setEffectsCategory('stereo_only');
+    await tester.pumpAndSettle();
+    expect(_sectionCards(tester), 5);
+
+    // 空间效果：空间卡 + 混响核心；空间卡不编号 = 2
     model.setEffectsCategory('spatial');
     await tester.pumpAndSettle();
-    expect(_sectionCards(tester), 3);
+    expect(_sectionCards(tester), 2);
     expect(find.text('Spatial Reverb'), findsOneWidget);
 
-    // 激励与输出：3 卡 + 预设卡 = 4
+    // 激励与输出：3 卡
     model.setEffectsCategory('late');
     await tester.pumpAndSettle();
-    expect(_sectionCards(tester), 4);
+    expect(_sectionCards(tester), 3);
   });
 
   test('per-category numbering is 1-based within each category', () {

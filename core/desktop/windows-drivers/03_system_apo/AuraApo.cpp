@@ -1,12 +1,15 @@
 // AuraApo.cpp — 自研 System APO（透传 + 心跳 + RT-safe；引擎接线见 ApoEngineHost）。
 #include "AuraApo.h"
 
+#include <propsys.h>
 #include <sddl.h>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 #include "AuraApoGuid.h"
 #include "AuraHeartbeat.h"
+#include "ApoEndpointProps.h"
 
 long CAuraApo::instCount = 0;
 
@@ -46,13 +49,18 @@ STDMETHODIMP_(ULONG) CAuraApo::Inner::Release() {
 // ---------------------------------------------------------------------------
 // CAuraApo 构造与析构
 // ---------------------------------------------------------------------------
-CAuraApo::CAuraApo(IUnknown* outer) {
+CAuraApo::CAuraApo(IUnknown* outer)
+    : engine_(new (std::nothrow) ApoEngineHost()) {
     inner_.self = this;
     outer_ = outer ? outer : static_cast<IUnknown*>(&inner_);
     InterlockedIncrement(&instCount);
 }
 
 CAuraApo::~CAuraApo() {
+    if (engine_) {
+        if (engine_->OwnerDestroy()) delete engine_;
+        engine_ = nullptr;
+    }
     CloseHeartbeat();
     InterlockedDecrement(&instCount);
 }
@@ -84,7 +92,7 @@ STDMETHODIMP CAuraApo::GetLatency(HNSTIME* pTime) {
     if (!pTime) return E_POINTER;
     // 引擎在位时如实报告其测量延迟（HNSTIME = 100ns 单位）；
     // 透传（含抢不到座位/引擎不可用）仍为 0（设计 D9）。
-    *pTime = (HNSTIME)(engine_.LatencyMs() * 10000.0);
+    *pTime = (HNSTIME)((engine_ ? engine_->LatencyMs() : 0.0) * 10000.0);
     return S_OK;
 }
 
@@ -110,9 +118,63 @@ STDMETHODIMP CAuraApo::GetRegistrationProperties(APO_REG_PROPERTIES** ppRegProps
     return S_OK;
 }
 
-STDMETHODIMP CAuraApo::Initialize(UINT32 /*cbDataSize*/, BYTE* /*pbyData*/) {
+STDMETHODIMP CAuraApo::Initialize(UINT32 cbDataSize, BYTE* pbyData) {
+    // [第四十一轮] IAudioSystemEffects 为标记接口，系统效果初始化
+    // 数据经本函数以 APOInitSystemEffects 抵达：其中
+    // pAPOEndpointProperties 是本端点 FX 属性存储——端点身份与声
+    // 道覆写的来源。数据缺失/形状不符时静默跳过（v1 行为不变）。
+    if (pbyData && cbDataSize >= sizeof(APOInitSystemEffects)) {
+        auto* init = reinterpret_cast<APOInitSystemEffects*>(pbyData);
+        if (init->APOInit.cbSize >= sizeof(APOInitBaseStruct)) {
+            // S0 尖刺定案（第四十一轮）：FX 属性集挂在系统效果存
+            // 储 pAPOSystemEffectsProperties；端点存储是设备属性、
+            // 不含 FX 值，仅作兜底尝试（令牌读到即止）。
+            if (init->pAPOSystemEffectsProperties)
+                ReadEndpointProps(init->pAPOSystemEffectsProperties);
+            if (endpoint_id_.empty() && init->pAPOEndpointProperties)
+                ReadEndpointProps(init->pAPOEndpointProperties);
+        }
+    }
     return S_OK;
 }
+
+void CAuraApo::ReadEndpointProps(IPropertyStore* store) {
+    if (!store) return;
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidToken), &v)) &&
+        v.vt == VT_LPWSTR && v.pwszVal) {
+        endpoint_id_ = v.pwszVal;
+    }
+    PropVariantClear(&v);
+    unsigned long flags = 0;
+    PropVariantInit(&v);
+    if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidFlags), &v)) &&
+        v.vt == VT_UI4) {
+        flags = v.ulVal;
+    }
+    PropVariantClear(&v);
+    if (flags & kAuraOverrideModeValid) {
+        PropVariantInit(&v);
+        if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidMode), &v)) &&
+            v.vt == VT_UI4) {
+            ep_mode_valid_ = true;
+            ep_mode_ = (int32_t)v.ulVal;
+        }
+        PropVariantClear(&v);
+    }
+    if (flags & kAuraOverrideFillValid) {
+        PropVariantInit(&v);
+        if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidFill), &v)) &&
+            v.vt == VT_UI4) {
+            ep_fill_valid_ = true;
+            ep_fill_ = (int32_t)v.ulVal;
+        }
+        PropVariantClear(&v);
+    }
+}
+
+
 
 bool CAuraApo::IsFloat32Type(IAudioMediaType* type) {
     const WAVEFORMATEX* wf = type ? type->GetAudioFormat() : nullptr;
@@ -178,12 +240,19 @@ STDMETHODIMP CAuraApo::LockForProcess(UINT32 numIn, APO_CONNECTION_DESCRIPTOR** 
     locked_ = true;
     OpenHeartbeat();
     // 真处理尝试（设计 P2）：失败静默——本实例保持透传。
-    engine_.TryStart(rate_, channels_);
+    // 第四十一轮：带上 Initialize 读到的端点上下文（身份+覆写）。
+    ApoEngineHost::EndpointContext ep;
+    ep.endpointId = endpoint_id_.empty() ? nullptr : endpoint_id_.c_str();
+    ep.modeValid = ep_mode_valid_;
+    ep.mode = ep_mode_;
+    ep.fillValid = ep_fill_valid_;
+    ep.fill = ep_fill_;
+    if (engine_) engine_->TryStart(rate_, channels_, ep);
     return S_OK;
 }
 
 STDMETHODIMP CAuraApo::UnlockForProcess() {
-    engine_.Stop();
+    if (engine_) engine_->Stop();
     CloseHeartbeat();
     locked_ = false;
     return S_OK;
@@ -205,7 +274,7 @@ STDMETHODIMP_(void) CAuraApo::APOProcess(UINT32 numIn, APO_CONNECTION_PROPERTY**
     if (cin->u32BufferFlags & BUFFER_SILENT) {
         if (dst) memset(dst, 0, bytes);
         cout->u32BufferFlags = BUFFER_SILENT;
-    } else if (engine_.Process((const float*)src, (float*)dst, frames)) {
+    } else if (engine_ && engine_->Process((const float*)src, (float*)dst, frames)) {
         // 真处理已写出 dst（INPLACE 同址亦可）；故障/旁路/未就绪
         // 时 Process 返回 false，落到下方透传拷贝。
         cout->u32BufferFlags = cin->u32BufferFlags;
@@ -215,14 +284,15 @@ STDMETHODIMP_(void) CAuraApo::APOProcess(UINT32 numIn, APO_CONNECTION_PROPERTY**
     }
     cout->u32ValidFrameCount = frames;
 
-    // 心跳上报：无锁、无分配
-    const LONG seq = InterlockedIncrement(&seq_);
-    const LONGLONG total =
-        InterlockedExchangeAdd64((volatile LONGLONG*)&frames_, (LONGLONG)frames) + (LONGLONG)frames;
+    // 心跳上报：无锁、无分配。全面复审 S4（APO-2）：心跳块由全部
+    // APO 实例（SFX/MFX/EFX × 多端点，同在 audiodg）共用——直接
+    // 对块内字段原子累加，不再以实例本地计数覆写（本地总数回写
+    // 会让 framesTotal 随实例交替倒退、seq 被后 Lock 者清零）。
     auto* hb = (AuraHeartbeat*)hbView_;
     if (hb) {
-        hb->seq = (uint32_t)seq;
-        hb->framesTotal = (uint64_t)total;
+        InterlockedIncrement((volatile LONG*)&hb->seq);
+        InterlockedExchangeAdd64((volatile LONGLONG*)&hb->framesTotal,
+                                 (LONGLONG)frames);
         hb->lastNbs = frames;
     }
 }
@@ -243,13 +313,13 @@ void CAuraApo::OpenHeartbeat() {
     // LocalService（audiodg）+ 任何用户进程可读写 + LPAC (S-1-15-2-1, S-1-15-2-2)
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:(A;;GA;;;LS)(A;;GA;;;WD)(A;;GA;;;S-1-15-2-1)(A;;GA;;;S-1-15-2-2)", SDDL_REVISION_1,
+            L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GA;;;S-1-15-2-1)(A;;GA;;;S-1-15-2-2)", SDDL_REVISION_1,
             &sd, nullptr) &&
         // Win7 退路：AppContainer ACE 在 Win7 的解析成败微软文档
         // 未载；失败时退回不含 LPAC 的口径（语义完整，见
         // ApoShared.h 的 AURA_APO_SHARED_SDDL_FALLBACK 注）。
         !ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:(A;;GA;;;LS)(A;;GA;;;WD)", SDDL_REVISION_1, &sd, nullptr))
+            L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)", SDDL_REVISION_1, &sd, nullptr))
         return;
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
@@ -264,6 +334,7 @@ void CAuraApo::OpenHeartbeat() {
     const wchar_t* hbName = localHb ? L"Local\\AuraAPO_Heartbeat" : AURA_HEARTBEAT_MAP_NAME;
     HANDLE hMap = CreateFileMappingW(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0,
                                      (DWORD)sizeof(AuraHeartbeat), hbName);
+    const bool preExisting = (GetLastError() == ERROR_ALREADY_EXISTS);
     LocalFree(sd);
     if (!hMap) return;
 
@@ -273,12 +344,22 @@ void CAuraApo::OpenHeartbeat() {
         return;
     }
     auto* hb = (AuraHeartbeat*)view;
-    hb->magic = AURA_HEARTBEAT_MAGIC;
-    hb->version = AURA_HEARTBEAT_VERSION;
-    hb->seq = 0;
-    hb->sampleRate = rate_;
-    hb->framesTotal = 0;
-    hb->lastNbs = 0;
+    // 全面复审 S4（APO-2）：仅创建者（或块内容无效时）初始化——
+    // 此前每个实例 Lock 都把 seq/framesTotal 清零重写，多端点
+    // 共存时计数互相踩踏。已存活块只补 pid（同进程恒同值）与
+    // 尚为 0 的 sampleRate（首个锁定者的率优先，避免多端点抖动）。
+    const bool alive = preExisting && hb->magic == AURA_HEARTBEAT_MAGIC &&
+                       hb->version == AURA_HEARTBEAT_VERSION;
+    if (!alive) {
+        hb->magic = AURA_HEARTBEAT_MAGIC;
+        hb->version = AURA_HEARTBEAT_VERSION;
+        hb->seq = 0;
+        hb->sampleRate = rate_;
+        hb->framesTotal = 0;
+        hb->lastNbs = 0;
+    } else if (hb->sampleRate == 0) {
+        hb->sampleRate = rate_;
+    }
     hb->pid = GetCurrentProcessId();
     hMap_ = hMap;
     hbView_ = view;

@@ -1,5 +1,7 @@
 /* P2 split: probe (extern "C" context preserved from original). */
 #include "engine_internal.h"
+#include "dsp/dsp_mc_liveprog.h"
+#include <cstdio>
 extern "C" {
 
 
@@ -161,14 +163,19 @@ bool probe_is_supported(const char* comp) {
  * 能量用于判定「该组件是否真的参与了处理」——否则一个没接上的组件会被
  * 误报成「实测 0 ms 延迟」，把「测不到」谎报成「测到了」。
  *
- * 首非零按**逐声道**分别检测后取两者较大者返回：多数组件左右对称，两声道
+ * 首非零按**逐声道**分别检测后取最晚者返回：多数组件左右对称，两声道
  * 同一时刻过线，等价于旧实现；而 Haas 只延迟一侧（另一侧干声恒在 0），
- * 只有取「较晚的那一侧」才是延迟线的真实通过时刻。 */
+ * 只有取「较晚的那一侧」才是延迟线的真实通过时刻。MC 探针只激励 FL/FR，
+ * 其余声道保持零，避免未处理声道遮蔽真实组件的通过时刻。 */
 long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
-    float* in = (float*)calloc(kProbeBlock * 2, sizeof(float));
-    float* out = (float*)calloc(kProbeBlock * 2, sizeof(float));
+    const int activeCh = p ? p->channel_count.load(std::memory_order_relaxed) : 2;
+    const int pendingCh = p ? p->pending_channels.load(std::memory_order_relaxed) : 2;
+    const int ch = (pendingCh == 4 || pendingCh == 6 || pendingCh == 8) ? pendingCh : activeCh;
+    float* in = (float*)calloc(kProbeBlock * ch, sizeof(float));
+    float* out = (float*)calloc(kProbeBlock * ch, sizeof(float));
     if (!in || !out) { free(in); free(out); return -1; }
-    long firstL = -1, firstR = -1;
+    long first[AURADSP_CH_MAX] = {};
+    for (int c = 0; c < AURADSP_CH_MAX; ++c) first[c] = -1;
     double e = 0.0;
     /* 激励用**宽带噪声**而非单位冲激。
      *
@@ -186,20 +193,24 @@ long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
     };
     bool warmed = false;
     for (int processed = 0; processed < kProbeWindow; processed += kProbeBlock) {
-        for (int i = 0; i < kProbeBlock * 2; ++i) in[i] = next_noise();
+        for (int i = 0; i < kProbeBlock; ++i) {
+            in[i * ch] = next_noise();
+            in[i * ch + 1] = next_noise();
+        }
         if (!warmed) {
             /* 先过一段静音让内部状态收敛，避免起始瞬态被当成延迟。
              * 冲激方案是靠「第一块前全零」实现同一目的。 */
-            memset(in, 0, kProbeBlock * 2 * sizeof(float));
+            memset(in, 0, kProbeBlock * ch * sizeof(float));
             warmed = true;
         }
         auradsp_process(p, in, out, kProbeBlock);
-        for (int i = 0; i < kProbeBlock * 2; ++i) {
+        for (int i = 0; i < kProbeBlock * ch; ++i) {
             const double a = fabs((double)out[i]);
             if (a > (double)threshold) {
-                const int sample = processed + i / 2;
-                if ((i & 1) == 0) { if (firstL < 0) firstL = sample; }
-                else              { if (firstR < 0) firstR = sample; }
+                const int sample = processed + i / ch;
+                const int channel = i % ch;
+                if (channel < AURADSP_CH_MAX && first[channel] < 0)
+                    first[channel] = sample;
             }
             e += a * a;
         }
@@ -207,16 +218,37 @@ long probe_first_nonzero(auradsp_handle p, float threshold, double* energy) {
     free(in);
     free(out);
     if (energy) *energy = e;
-    if (firstL < 0) return firstR;
-    if (firstR < 0) return firstL;
-    return (firstL > firstR) ? firstL : firstR;
+    long latest = -1;
+    for (int c = 0; c < AURADSP_CH_MAX; ++c)
+        if (first[c] > latest) latest = first[c];
+    return latest;
 }
 
 }  // namespace
 
 
+static void probe_apply_topology(auradsp_handle p, int channels, int mode, int binaural) {
+    if ((channels == 4 || channels == 6 || channels == 8) &&
+        p->pending_channels.load(std::memory_order_relaxed) != channels) {
+        const int32_t value = channels;
+        auradsp_set_param(p, "channels.count", &value, sizeof(value));
+    }
+    const int32_t pathMode = mode == 1 ? 1 : 0;
+    if (p->pending_mode.load(std::memory_order_relaxed) != pathMode) {
+        auradsp_set_param(p, "channels.mode", &pathMode, sizeof(pathMode));
+    }
+    if (binaural && channels >= 4 &&
+        (!p->p.spatial_enable.load(std::memory_order_relaxed) ||
+         !p->p.spatial_binaural.load(std::memory_order_relaxed))) {
+        const int32_t one = 1;
+        auradsp_set_param(p, "spatial.enable", &one, sizeof(one));
+        auradsp_set_param(p, "spatial.binaural", &one, sizeof(one));
+    }
+}
+
 static int probe_component_impl(const char* component, const char* resource_path,
                                 float probe_arg, double sample_rate,
+                                int channels, int mode, int binaural,
                                 uint32_t* out_samples) {
     if (!component || !out_samples) return -1;
     *out_samples = 0;
@@ -242,14 +274,17 @@ const bool is_ddc = !strcmp(component, "ddc");
     const double fs = (sample_rate > 8000.0) ? sample_rate : 48000.0;
     auradsp_handle probe = auradsp_create((float)fs, kProbeBlock);
     if (!probe) return -2;
+    probe_apply_topology(probe, channels, mode, binaural);
     /* ADR-006：延迟档已移除，探针无需再预设档位（原先下发 mode.latency=2）。 */
 
     /* 基线：全关，量出链自身的零点偏移与能量 */
     double base_energy = 0.0;
     probe_isolate(probe, "");
+    probe_apply_topology(probe, channels, mode, binaural);
     const long baseline = probe_first_nonzero(probe, 1e-7f, &base_energy);
 
     probe_isolate(probe, supported ? component : "", probe_arg);
+    probe_apply_topology(probe, channels, mode, binaural);
     if (!supported) {
         /* 带资源探测：先让资源就绪，再打开组件，
          * 否则 probe_isolate 已将它关掉且无资源时开启会被引擎拒绝。 */
@@ -293,7 +328,8 @@ const bool is_ddc = !strcmp(component, "ddc");
 
 int auradsp_probe_component(const char* component, double sample_rate,
                             uint32_t* out_samples) {
-    return probe_component_impl(component, nullptr, 0.0f, sample_rate, out_samples);
+    return probe_component_impl(component, nullptr, 0.0f, sample_rate,
+                                2, 0, 0, out_samples);
 }
 
 
@@ -302,7 +338,7 @@ int auradsp_probe_component_with_resource(const char* component,
                                           double sample_rate,
                                           uint32_t* out_samples) {
     return probe_component_impl(component, resource_path, 0.0f, sample_rate,
-                                out_samples);
+                                2, 0, 0, out_samples);
 }
 
 
@@ -313,7 +349,15 @@ int auradsp_probe_component_current(const char* component, double arg,
                                     double sample_rate,
                                     uint32_t* out_samples) {
     return probe_component_impl(component, nullptr, (float)arg, sample_rate,
-                                out_samples);
+                                2, 0, 0, out_samples);
+}
+
+int auradsp_probe_component_topology(const char* component,
+                                     const char* resource_path, double arg,
+                                     double sample_rate, int channels, int mode,
+                                     int binaural, uint32_t* out_samples) {
+    return probe_component_impl(component, resource_path, (float)arg, sample_rate,
+                                channels, mode, binaural, out_samples);
 }
 
 
@@ -460,6 +504,335 @@ MultimodalEqualizerAxisInterpolation(jd, interp, op, freqAx, gainAx);
     JamesDSPFree(jd);
     free(jd);
     /* 与 global_init() 配对：旧实现每次 EQ 响应实测都泄漏一个全局引用。 */
+    global_unref();
+    return AURADSP_OK;
+}
+
+namespace {
+constexpr int kLpProbeWin = 16384;
+constexpr int kLpProbeBlock = 256;
+constexpr int kLpProbeImpPos = 256;
+constexpr int kLpProbeTaper = 1024;
+constexpr float kLpProbeAmp = 0.25f;
+
+inline double lp_tukey_weight(int i) {
+    constexpr int kStart = kLpProbeWin - kLpProbeTaper;
+    if (i < kStart) return 1.0;
+    return 0.5 * (1.0 + cos(M_PI * (double)(i - kStart) /
+                            (double)(kLpProbeTaper - 1)));
+}
+
+int lp_run_stereo_pass(int sample_rate, const char* code,
+                       const float* params, int n_params,
+                       bool inject_impulse, float* out_ch_samples,
+                       double* out_warmup_peak) {
+    const size_t bytes = strlen(code);
+    char* mutable_code = (char*)malloc(bytes + 1);
+    if (!mutable_code) return AURADSP_E_IO;
+    memcpy(mutable_code, code, bytes + 1);
+
+    JamesDSPLib* jd = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jd) {
+        free(mutable_code);
+        return AURADSP_E_IO;
+    }
+
+    JamesDSPInit(jd, kLpProbeBlock, (float)sample_rate);
+    LiveProgSetChannels(jd, 2);
+
+    if (!jd->tmpBuffer[0]) {
+        const size_t per_ch = (size_t)(jd->blockSizeMax > kLpProbeBlock
+                                           ? jd->blockSizeMax
+                                           : kLpProbeBlock);
+        jd->tmpBuffer[0] = (float*)calloc(per_ch * 6, sizeof(float));
+        if (!jd->tmpBuffer[0]) {
+            free(mutable_code);
+            JamesDSPFree(jd);
+            free(jd);
+            return AURADSP_E_IO;
+        }
+        for (int c = 1; c < 6; ++c) {
+            jd->tmpBuffer[c] = jd->tmpBuffer[c - 1] + per_ch;
+        }
+    }
+
+    const int rc = LiveProgStringParser(jd, mutable_code);
+    free(mutable_code);
+    if (rc != 1 || !jd->eel || !jd->eel->vm) {
+        JamesDSPFree(jd);
+        free(jd);
+        return AURADSP_E_PARAM;
+    }
+
+    for (int p = 0; p < n_params && p < 64; ++p) {
+        char nm[16];
+        snprintf(nm, sizeof(nm), "slider%d", p + 1);
+        float* reg = NSEEL_VM_regvar(jd->eel->vm, nm);
+        if (reg) *reg = params[p];
+    }
+    LiveProgEnable(jd);
+
+    double warmup_peak = 0.0;
+    for (int offset = 0; offset < kLpProbeWin; offset += kLpProbeBlock) {
+        for (int i = 0; i < kLpProbeBlock; ++i) {
+            const float x = (inject_impulse && (offset + i) == kLpProbeImpPos)
+                                ? kLpProbeAmp
+                                : 0.0f;
+            jd->tmpBuffer[0][i] = x;
+            jd->tmpBuffer[1][i] = x;
+        }
+        LiveProgProcess(jd, (size_t)kLpProbeBlock);
+        for (int i = 0; i < kLpProbeBlock; ++i) {
+            const float s0 = jd->tmpBuffer[0][i];
+            const float s1 = jd->tmpBuffer[1][i];
+            const float v0 = std::isfinite(s0) ? s0 : 0.0f;
+            const float v1 = std::isfinite(s1) ? s1 : 0.0f;
+            out_ch_samples[0 * kLpProbeWin + offset + i] = v0;
+            out_ch_samples[1 * kLpProbeWin + offset + i] = v1;
+            if ((offset + i) < kLpProbeImpPos) {
+                const double a0 = fabs((double)v0);
+                const double a1 = fabs((double)v1);
+                if (a0 > warmup_peak) warmup_peak = a0;
+                if (a1 > warmup_peak) warmup_peak = a1;
+            }
+        }
+    }
+
+    if (out_warmup_peak) *out_warmup_peak = warmup_peak;
+    JamesDSPFree(jd);
+    free(jd);
+    return AURADSP_OK;
+}
+
+int lp_run_mc_pass(int sample_rate, const char* code,
+                   const float* params, int n_params, int n_ch,
+                   bool inject_impulse, float* out_ch_samples,
+                   double* out_warmup_peak) {
+    McLiveProgHost* host = mc_liveprog_create((float)sample_rate, n_ch);
+    float* blk = (float*)calloc((size_t)kLpProbeBlock * (size_t)n_ch,
+                                sizeof(float));
+    if (!host || !blk) {
+        free(blk);
+        mc_liveprog_destroy(host);
+        return AURADSP_E_IO;
+    }
+
+    const int rc = mc_liveprog_load(host, code);
+    if (rc != 1) {
+        free(blk);
+        mc_liveprog_destroy(host);
+        return AURADSP_E_PARAM;
+    }
+
+    for (int p = 0; p < n_params && p < 64; ++p)
+        mc_liveprog_set_slider(host, p + 1, params[p]);
+    mc_liveprog_set_enabled(host, 1);
+
+    double warmup_peak = 0.0;
+    for (int offset = 0; offset < kLpProbeWin; offset += kLpProbeBlock) {
+        for (int i = 0; i < kLpProbeBlock; ++i) {
+            const float x = (inject_impulse && (offset + i) == kLpProbeImpPos)
+                                ? kLpProbeAmp
+                                : 0.0f;
+            for (int c = 0; c < n_ch; ++c) {
+                blk[i * n_ch + c] = x;
+            }
+        }
+        mc_liveprog_process(host, blk, kLpProbeBlock, n_ch);
+        for (int i = 0; i < kLpProbeBlock; ++i) {
+            for (int c = 0; c < n_ch; ++c) {
+                const float s = blk[i * n_ch + c];
+                const float v = std::isfinite(s) ? s : 0.0f;
+                out_ch_samples[c * kLpProbeWin + offset + i] = v;
+                if ((offset + i) < kLpProbeImpPos) {
+                    const double a = fabs((double)v);
+                    if (a > warmup_peak) warmup_peak = a;
+                }
+            }
+        }
+    }
+
+    if (out_warmup_peak) *out_warmup_peak = warmup_peak;
+    free(blk);
+    mc_liveprog_destroy(host);
+    return AURADSP_OK;
+}
+}  // namespace
+
+int auradsp_probe_liveprog_response(int sample_rate, const char* code,
+                                    const float* params, int n_params,
+                                    int channel, int multichannel,
+                                    int n_points, double f_max, float* out_db) {
+    if (sample_rate < 8000 || sample_rate > 384000) return AURADSP_E_PARAM;
+    if (!code || !out_db || n_points < 2 || n_points > 1024)
+        return AURADSP_E_PARAM;
+    if (n_params < 0 || n_params > 64) return AURADSP_E_PARAM;
+    if (n_params > 0 && !params) return AURADSP_E_PARAM;
+    if (multichannel != 0 && multichannel != 1) return AURADSP_E_PARAM;
+    const int n_ch = multichannel ? 8 : 2;
+    if (channel < -1 || channel >= n_ch) return AURADSP_E_PARAM;
+    const size_t bytes = strlen(code);
+    if (bytes == 0 || bytes > 524288) return AURADSP_E_PARAM;
+
+    const double nyq = sample_rate * 0.5;
+    const double f0 = 20.0;
+    double f1 = f_max;
+    if (!(f1 > f0)) return AURADSP_E_PARAM;
+    if (f1 > nyq * 0.999) f1 = nyq * 0.999;
+
+    const int half = kLpProbeWin / 2;
+    float* imp_samples = (float*)calloc((size_t)n_ch * (size_t)kLpProbeWin,
+                                        sizeof(float));
+    float* re = (float*)malloc((size_t)kLpProbeWin * sizeof(float));
+    float* ref_re = (float*)calloc((size_t)kLpProbeWin, sizeof(float));
+    double* pow_acc = (double*)calloc((size_t)half, sizeof(double));
+    if (!imp_samples || !re || !ref_re || !pow_acc) {
+        free(pow_acc);
+        free(ref_re);
+        free(re);
+        free(imp_samples);
+        return AURADSP_E_IO;
+    }
+
+    global_init();
+
+    double warmup_peak = 0.0;
+    int rc = multichannel
+        ? lp_run_mc_pass(sample_rate, code, params, n_params, n_ch,
+                         true, imp_samples, &warmup_peak)
+        : lp_run_stereo_pass(sample_rate, code, params, n_params,
+                             true, imp_samples, &warmup_peak);
+    if (rc != AURADSP_OK) {
+        free(pow_acc);
+        free(ref_re);
+        free(re);
+        free(imp_samples);
+        global_unref();
+        return rc;
+    }
+
+    const int ch_start = (channel >= 0) ? channel : 0;
+    const int ch_end = (channel >= 0) ? (channel + 1) : n_ch;
+    const int ch_span = ch_end - ch_start;
+
+    bool pure_generator = false;
+    if (warmup_peak > 1e-4) {
+        float* zero_samples = (float*)calloc((size_t)n_ch * (size_t)kLpProbeWin,
+                                             sizeof(float));
+        if (!zero_samples) {
+            free(pow_acc);
+            free(ref_re);
+            free(re);
+            free(imp_samples);
+            global_unref();
+            return AURADSP_E_IO;
+        }
+        const int zrc = multichannel
+            ? lp_run_mc_pass(sample_rate, code, params, n_params, n_ch,
+                             false, zero_samples, nullptr)
+            : lp_run_stereo_pass(sample_rate, code, params, n_params,
+                                 false, zero_samples, nullptr);
+        if (zrc != AURADSP_OK) {
+            free(zero_samples);
+            free(pow_acc);
+            free(ref_re);
+            free(re);
+            free(imp_samples);
+            global_unref();
+            return zrc;
+        }
+
+        double warmup_diff = 0.0;
+        double post_peak = 0.0;
+        for (int c = ch_start; c < ch_end; ++c) {
+            for (int i = 0; i < kLpProbeWin; ++i) {
+                const float iv = imp_samples[c * kLpProbeWin + i];
+                const float zv = zero_samples[c * kLpProbeWin + i];
+                if (i < kLpProbeImpPos) {
+                    const double d = fabs((double)iv - (double)zv);
+                    if (d > warmup_diff) warmup_diff = d;
+                } else {
+                    const double a = fabs((double)iv);
+                    if (a > post_peak) post_peak = a;
+                }
+            }
+        }
+        if (warmup_diff > 1e-5 && post_peak < 3.0 * warmup_peak) {
+            pure_generator = true;
+        } else {
+            double net_energy = 0.0;
+            for (int c = ch_start; c < ch_end; ++c) {
+                for (int i = 0; i < kLpProbeWin; ++i) {
+                    const float diff = imp_samples[c * kLpProbeWin + i] -
+                                       zero_samples[c * kLpProbeWin + i];
+                    imp_samples[c * kLpProbeWin + i] = diff;
+                    net_energy += (double)diff * diff;
+                }
+            }
+            if (net_energy < 1e-10) {
+                pure_generator = true;
+            }
+        }
+        free(zero_samples);
+    }
+
+    if (pure_generator) {
+        for (int i = 0; i < n_points; ++i) out_db[i] = 0.0f;
+        free(pow_acc);
+        free(ref_re);
+        free(re);
+        free(imp_samples);
+        global_unref();
+        return AURADSP_OK;
+    }
+
+    ref_re[kLpProbeImpPos] =
+        kLpProbeAmp * (float)lp_tukey_weight(kLpProbeImpPos);
+    WDL_real_fft(ref_re, kLpProbeWin, 0);
+    const int32_t* perm = WDL_fft_permute_tab(half);
+
+    for (int c = ch_start; c < ch_end; ++c) {
+        for (int i = 0; i < kLpProbeWin; ++i) {
+            re[i] = imp_samples[c * kLpProbeWin + i] *
+                    (float)lp_tukey_weight(i);
+        }
+        WDL_real_fft(re, kLpProbeWin, 0);
+        for (int bin = 1; bin < half; ++bin) {
+            const int pi = perm ? perm[bin] : bin;
+            const double m_sq = (double)re[pi * 2] * re[pi * 2] +
+                                (double)re[pi * 2 + 1] * re[pi * 2 + 1];
+            const double r_sq = (double)ref_re[pi * 2] * ref_re[pi * 2] +
+                                (double)ref_re[pi * 2 + 1] * ref_re[pi * 2 + 1];
+            pow_acc[bin] += (r_sq > 1e-18) ? (m_sq / r_sq) : 1.0;
+        }
+    }
+
+    const double bin_hz = (double)sample_rate / (double)kLpProbeWin;
+    const double lf0 = log(f0), lf1 = log(f1);
+    for (int i = 0; i < n_points; ++i) {
+        const double t = (double)i / (double)(n_points - 1);
+        const double f = exp(lf0 + t * (lf1 - lf0));
+        const double exact_bin = f / bin_hz;
+        int b0 = (int)floor(exact_bin);
+        if (b0 < 1) b0 = 1;
+        if (b0 > half - 2) b0 = half - 2;
+        const int b1 = b0 + 1;
+        double frac = exact_bin - (double)b0;
+        if (frac < 0.0) frac = 0.0;
+        if (frac > 1.0) frac = 1.0;
+        const double p0 = pow_acc[b0] / (double)ch_span;
+        const double p1 = pow_acc[b1] / (double)ch_span;
+        const double avg_pow = p0 * (1.0 - frac) + p1 * frac;
+        double db = 10.0 * log10(avg_pow > 1e-6 ? avg_pow : 1e-6);
+        if (db < -60.0) db = -60.0;
+        if (db > 30.0) db = 30.0;
+        out_db[i] = (float)db;
+    }
+
+    free(pow_acc);
+    free(ref_re);
+    free(re);
+    free(imp_samples);
     global_unref();
     return AURADSP_OK;
 }

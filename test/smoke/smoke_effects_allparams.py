@@ -299,26 +299,26 @@ def persch_semantics(name, setup):
 
 
 def comp_pair_semantics(setup):
-    """6ch 离散：comp.mode=1 性能回退对语义（半选对不处理，全选对按对处理）。"""
-    def expect(mask, proc_pairs, passthru):
+    """6ch 离散：完整对共享检测，半选对按选中声道单声道兜底。"""
+    def expect(mask, proc_chans, passthru):
         h = mk_handle(6)
         setup(h)
         set_i(h, "comp.mode", 1)
         set_i(h, "comp.channels", mask)
         src, dst = run_ch(h, 6)
-        for (a, b) in proc_pairs:
-            d = max(ch_dev(src, dst, 6, a), ch_dev(src, dst, 6, b))
-            check(d > 0.01, f"comp (mode=1) mask=0x{mask:02X} 对({a},{b}) 处理 diff={d:.4f}")
+        for c in proc_chans:
+            d = ch_dev(src, dst, 6, c)
+            check(d > 0.01, f"comp (mode=1) mask=0x{mask:02X} 声道{c} 处理 diff={d:.4f}")
         for c in passthru:
             d = ch_dev(src, dst, 6, c)
             check(d < 1e-6, f"comp (mode=1) mask=0x{mask:02X} 声道{c} 应直通 dev={d:.2e}")
         lib.auradsp_destroy(h)
 
-    expect(0x03, [(0, 1)], [2, 3, 4, 5])    # 仅前组
-    expect(0x0C, [(2, 3)], [0, 1, 4, 5])    # 仅中/低音组
-    expect(0x30, [(4, 5)], [0, 1, 2, 3])    # 仅后组
-    expect(0x33, [(0, 1), (4, 5)], [2, 3])  # 前+后组多选
-    expect(0x04, [], [0, 1, 2, 3, 4, 5])    # 半选对不处理 -> 全直通
+    expect(0x03, [0, 1], [2, 3, 4, 5])    # 仅前组
+    expect(0x0C, [2, 3], [0, 1, 4, 5])    # 仅中/低音组
+    expect(0x30, [4, 5], [0, 1, 2, 3])    # 仅后组
+    expect(0x33, [0, 1, 4, 5], [2, 3])  # 前+后组多选
+    expect(0x04, [2], [0, 1, 3, 4, 5])    # 半选对单声道兜底
     expect(0x00, [], [0, 1, 2, 3, 4, 5])    # mask=0 → 全直通（不变式）
 
 
@@ -344,7 +344,7 @@ def part2_multichannel():
     persch_semantics("comp", setup_comp)
     persch_semantics("eq", setup_eq)
 
-    # comp mode=1：性能回退成对语义（半选对不处理，全选对按对处理）
+    # comp mode=1：完整对共享检测，半选对按选中声道单声道兜底
     comp_pair_semantics(setup_comp)
 
     # 11 个按声道处理效果器：mask=0 → 全声道直通（不变式）

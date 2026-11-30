@@ -199,11 +199,43 @@ set_fv('freeverb.decay', 0.5)
 set_fv('freeverb.wet', 1.0)
 set_fv('freeverb.dry', 0.0)
 set_fv('freeverb.roomsize', 1.0)
-set_f('reverb.outgain', 0.0)
-v0 = run_sine(1000.0, 0.1, blocks=24)
+
+
+def reverb_outgain_rms(gain_db):
+    handle = dll.auradsp_create(SR, BLOCK)
+    assert handle, 'create failed'
+    def put_i(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(i32(value)), 4)
+    def put_f(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(f32(value)), 4)
+    put_i('limiter.enable', 0)
+    put_i('reverb.preset', -1)
+    put_i('freeverb.enable', 1)
+    put_f('freeverb.decay', 0.5)
+    put_f('freeverb.wet', 1.0)
+    put_f('freeverb.dry', 0.0)
+    put_f('freeverb.roomsize', 1.0)
+    put_f('reverb.outgain', gain_db)
+    n0 = 0
+    rms = 0.0
+    for block in range(24):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.1 * math.sin(2.0 * math.pi * 1000.0 * (n0 + i) / SR)
+            buf[i * 2] = buf[i * 2 + 1] = s
+        dll.auradsp_process(handle, buf, out, BLOCK)
+        n0 += BLOCK
+        if block >= 20:
+            rms += math.sqrt(sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK)
+    dll.auradsp_destroy(handle)
+    return rms / 4.0
+
+
+v0 = reverb_outgain_rms(0.0)
 set_f('reverb.outgain', 6.0)
 check('reverb.outgain clamp', abs(get_f('reverb.outgain')[1] - 6.0) < 1e-6)
-v6 = run_sine(1000.0, 0.1, blocks=24)
+v6 = reverb_outgain_rms(6.0)
 check('reverb outgain +6dB doubles (+-8%)', abs(v6 / v0 - 2.0) / 2.0 < 0.08 if v0 > 0 else False,
       'ratio=%.4f' % (v6 / v0 if v0 > 0 else 0.0))
 set_f('reverb.outgain', 0.0)

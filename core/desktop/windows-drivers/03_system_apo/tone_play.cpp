@@ -15,16 +15,10 @@
 #include <string>
 #include <vector>
 
+#include "../common/TextConvert.h"
 namespace {
 
-std::string WideToUtf8(const wchar_t* w) {
-    if (!w || !*w) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    if (n <= 1) return {};
-    std::string s((size_t)n - 1, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
-    return s;
-}
+using auratext::WideToUtf8;  // single impl: windows-drivers/common/TextConvert.h (D3)
 
 bool ContainsCI(const std::string& hay, const std::string& needle) {
     if (needle.empty()) return true;
@@ -85,7 +79,18 @@ int main(int argc, char** argv) {
             PropVariantClear(&v);
             ps->Release();
         }
-        if (ContainsCI(nm, want)) {
+        // 端点 id 片段亦可作匹配键（同名设备的消歧手段：多个端点
+        // FriendlyName 相同如 "USB Audio Device" 时，传 id 中的 GUID
+        // 片段即可唯一命中；id 为 ASCII，不受控制台代码页影响）。
+        std::string idu;
+        {
+            LPWSTR idw = nullptr;
+            if (dev->GetId(&idw) == S_OK && idw) {
+                idu = WideToUtf8(idw);
+                CoTaskMemFree(idw);
+            }
+        }
+        if (ContainsCI(nm, want) || (!idu.empty() && ContainsCI(idu, want))) {
             ++hits;
             if (!pick) {
                 pick = dev;

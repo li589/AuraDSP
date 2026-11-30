@@ -83,6 +83,7 @@ std::vector<std::wstring> SlotKeys() {
 // 字符串转换 / 工具
 // ---------------------------------------------------------------------------
 
+// NOTE (D3): length-explicit variant -- converts exactly w.size() chars and keeps embedded NULs; deliberately NOT the NUL-terminated semantics of windows-drivers/common/TextConvert.h. Do not unify.
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(),
@@ -1096,21 +1097,54 @@ std::vector<Endpoint> FindEndpoints(const std::wstring& substr) {
     return out;
 }
 
-// COM 注册就绪检查（对齐 Python ensure_com_registered）。
+// 注册路径真值：InprocServer32 默认值指向的 DLL 路径。
+std::optional<std::wstring> RegisteredDllPath() {
+    auto v = RegRead(HKEY_CLASSES_ROOT,
+                     std::wstring(L"CLSID\\") + kOurClsid +
+                         L"\\InprocServer32",
+                     L"");
+    if (!v || v->type != REG_SZ || v->sz.empty()) return std::nullopt;
+    return v->sz;
+}
+
+// 路径规范化比较（去包裹引号 + 绝对化 + 大小写不敏感）。
+bool SameDllPath(const std::wstring& a, const std::wstring& b) {
+    auto norm = [](std::wstring p) {
+        if (p.size() >= 2 && p.front() == L'"' && p.back() == L'"')
+            p = p.substr(1, p.size() - 2);
+        wchar_t buf[MAX_PATH];
+        const DWORD n = GetFullPathNameW(p.c_str(), MAX_PATH, buf, nullptr);
+        if (n > 0 && n < MAX_PATH) p.assign(buf, n);
+        return ToLowerW(p);
+    };
+    return norm(a) == norm(b);
+}
+
+// COM 注册「现行」判定：注册项齐全，且 InprocServer32 指向随包
+// DLL。只查存在性会让旧版残留注册永久蒙混——vm-win10 第八轮
+// 项 2 实证定罪（2026-11-11）：注册指向 System32 里的 v1 透传
+// 副本（178,688 B），audiodg 按注册路径加载旧 DLL，引擎宿主
+// 永不启动、telemetry 块永不出现，面板却恒显「已就绪」。
+bool ComRegistrationCurrent() {
+    auto hasApo = RegRead(HKEY_CLASSES_ROOT,
+                          std::wstring(L"AudioEngine\\"
+                                       L"AudioProcessingObjects\\") +
+                              kOurClsid,
+                          L"FriendlyName");
+    auto reg = RegisteredDllPath();
+    if (!hasApo || !reg) return false;
+    const std::wstring dll = FindDll();
+    return FileExists(dll) && SameDllPath(*reg, dll);
+}
+
+// COM 注册就绪检查：未注册或注册指向旧路径时，用随包 DLL 重新
+// 注册并复核（自愈旧版残留注册）。
 bool EnsureComRegistered() {
-    const std::wstring apoSub =
-        std::wstring(L"AudioEngine\\AudioProcessingObjects\\") + kOurClsid;
-    const std::wstring clsidSub =
-        std::wstring(L"CLSID\\") + kOurClsid + L"\\InprocServer32";
-    auto hasApo = RegRead(HKEY_CLASSES_ROOT, apoSub, L"FriendlyName");
-    auto hasClsid = RegRead(HKEY_CLASSES_ROOT, clsidSub, L"");
-    if (hasApo && hasClsid) return true;
+    if (ComRegistrationCurrent()) return true;
     const std::wstring dll = FindDll();
     if (FileExists(dll)) {
         RunCmd({L"regsvr32", L"/s", dll});
-        hasApo = RegRead(HKEY_CLASSES_ROOT, apoSub, L"FriendlyName");
-        hasClsid = RegRead(HKEY_CLASSES_ROOT, clsidSub, L"");
-        return hasApo.has_value() && hasClsid.has_value();
+        return ComRegistrationCurrent();
     }
     return false;
 }
@@ -1141,6 +1175,142 @@ std::vector<InstalledEndpoint> GetInstalledChildApos() {
         out.push_back(std::move(ep));
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// 第九轮（2026-11-11）：挂载真值与 FX 安全写。定罪背景：卸载/计数/
+// doctor 旧实现只枚举上方台账（Child APOs），台账记录一旦缺失便
+// 集体失明——FxProperties 里三槽残留我方 CLSID 却报「未发现任何
+// 挂载端点」，残留再被 testenv 关闭放大为音频图构建失败、整机
+// 无声（vm-win10 实证）。自本轮起：存在性一律以 MMDevices 现值
+// 扫描为准，台账只作快照数据源；基线快照防毒（我方 CLSID 不入
+// 基线）；FX 写不开时走所有权接管退路且写后回读验证。
+// ---------------------------------------------------------------------------
+
+bool TakeOwnershipRepair(const std::wstring& fxSub);  // 定义在 doctor 段
+
+// 读一个端点的 FX 槽位占用（与 CmdStatus 实时推断同一读法）。
+apoplan::SlotOccupancy ReadOccupancy(const Endpoint& ep) {
+    auto rd = [&](const wchar_t* suffix) {
+        return RegRead(HKEY_LOCAL_MACHINE, ep.FxSub(),
+                       std::wstring(kFxBase) + suffix);
+    };
+    auto szOf = [&](const wchar_t* suffix) {
+        const auto v = rd(suffix);
+        return (v && v->type == REG_SZ) ? v->sz : std::wstring();
+    };
+    auto multiOf = [&](const wchar_t* suffix) {
+        const auto v = rd(suffix);
+        if (v && v->type == REG_MULTI_SZ) return v->multi;
+        if (v && v->type == REG_SZ && !v->sz.empty())
+            return std::vector<std::wstring>{v->sz};
+        return std::vector<std::wstring>{};
+    };
+    apoplan::SlotOccupancy occ;
+    occ.lfx = szOf(L",1");
+    occ.gfx = szOf(L",2");
+    occ.sfx = szOf(L",5");
+    occ.mfx = szOf(L",6");
+    occ.efx = szOf(L",7");
+    occ.compSfx = multiOf(L",13");
+    occ.compMfx = multiOf(L",14");
+    occ.compEfx = multiOf(L",15");
+    return occ;
+}
+
+struct LiveAttached {
+    Endpoint ep;
+    std::wstring shortGuid;
+    apoplan::InferredState inf;
+};
+
+// 现值扫描：任一槽位含我方 CLSID 的端点即「已挂载」（真值）。
+std::vector<LiveAttached> ScanLiveAttached() {
+    std::vector<LiveAttached> out;
+    for (const auto& ep : FindEndpoints(L"")) {
+        auto inf = apoplan::InferInstallState(ReadOccupancy(ep), kOurClsid);
+        if (inf.oursAnywhere) {
+            out.push_back(
+                LiveAttached{ep, ShortGuid(Utf8ToWide(ep.id)), inf});
+        }
+    }
+    return out;
+}
+
+// 回读验证：FX 任一受管槽位仍含我方 CLSID → true。
+bool FxContainsOurs(const std::wstring& fxSub) {
+    for (const auto& kn : SlotKeys()) {
+        const auto v = RegRead(HKEY_LOCAL_MACHINE, fxSub, kn);
+        if (!v) continue;
+        if (v->type == REG_SZ && apoplan::GuidEq(v->sz, kOurClsid))
+            return true;
+        if (v->type == REG_MULTI_SZ && apoplan::ListHas(v->multi, kOurClsid))
+            return true;
+    }
+    return false;
+}
+
+// 基线防毒：我方 CLSID 出现在「原始值」里只可能是自家残留——
+// 单槽等值 → 空 GUID 基线；复合列表 → 剔除我方（剔空 → 无值
+// 哨兵）。返回值是否被改动经 changed 回传（可审计）。
+RegValue SanitizeBaselineValue(const RegValue& v, bool* changed) {
+    if (v.type == REG_SZ && apoplan::GuidEq(v.sz, kOurClsid)) {
+        if (changed) *changed = true;
+        return RegSz(kNullGuid);
+    }
+    if (v.type == REG_MULTI_SZ) {
+        std::vector<std::wstring> clean;
+        for (const auto& x : v.multi) {
+            if (!apoplan::GuidEq(x, kOurClsid)) clean.push_back(x);
+        }
+        if (clean.size() != v.multi.size()) {
+            if (changed) *changed = true;
+            if (clean.empty()) return RegSz(kSentinelNoValue);
+            return RegMulti(clean);
+        }
+    }
+    return v;
+}
+
+// FX 键可写打开：直开失败且为拒绝访问时，接管所有权后重试
+// 一次（FxProperties 的 ACL 连管理员直写都拒，doctor --fix 同
+// 路径）；仍失败返回 nullptr，调用方如实报错。
+// 第四十二轮扩展（2026-11-16 宾机定因）：Voicemeeter 类虚拟
+// 端点根本没有 FxProperties 键，且其父端点键 ACL 不给管理员
+// CreateSubKey——直创被拒、对不存在的键接管所有权也无从下
+// 手（vm-win10 实证 fx_write_failed）。退路再进一层：接管
+// **父端点键**（所有权归 Administrators + 授完全控制）后重试
+// 创建。父键接管与既有 Fx 键接管同级，卸载按台账
+// HadFxPropertiesKey=0 删除自建键，父键 ACL 变更保留（与
+// doctor --fix 对 Fx 键的处理口径一致）。接管的 DACL 授予
+// 按 TakeOwnershipRepair 的 r43 不变式与原 DACL 合并——原
+// 服务 ACE 一律保留，保留的只是合并后的授予本身。
+HKEY OpenFxKeyWritable(const std::wstring& fxSub) {
+    LONG firstErr = ERROR_SUCCESS;
+    auto tryCreate = [&]() -> HKEY {
+        HKEY k = nullptr;
+        const LONG r = RegCreateKeyExW(
+            HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr, 0,
+            KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &k, nullptr);
+        if (r == ERROR_SUCCESS) return k;
+        firstErr = r;
+        return nullptr;
+    };
+    if (HKEY k = tryCreate()) return k;
+    if (firstErr != ERROR_ACCESS_DENIED) return nullptr;
+    // 第一层退路：键已存在但 ACL 拒绝（接管键本身）。
+    if (TakeOwnershipRepair(fxSub)) {
+        if (HKEY k = tryCreate()) return k;
+    }
+    // 第二层退路：键缺失且父键拒绝 CreateSubKey（接管父键）。
+    const size_t slash = fxSub.find_last_of(L'\\');
+    if (slash != std::wstring::npos) {
+        const std::wstring parent = fxSub.substr(0, slash);
+        if (TakeOwnershipRepair(parent)) {
+            if (HKEY k = tryCreate()) return k;
+        }
+    }
+    return nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,6 +1383,17 @@ Json BackupEndpoint(const Endpoint& ep, const std::wstring& mode) {
             snapshot.emplace_back(keyName, RegSz(kSentinelNoValue));
         }
     }
+    // 基线防毒（第九轮）：端点在无台账状态下已残留我方 CLSID
+    // 时（旧版/异源挂载未清），现值即「基线」会被毒化——日后
+    // 还原把残留当原始值写回、永不可清。入快照前一律消毒，
+    // 并以 baseline_sanitized 标记留痕（见 SanitizeBaselineValue）。
+    bool baselineSanitized = false;
+    for (auto& [kn, v] : snapshot) {
+        if (v.IsSentinel()) continue;
+        bool ch = false;
+        v = SanitizeBaselineValue(v, &ch);
+        baselineSanitized = baselineSanitized || ch;
+    }
 
     // 1. 注册表 Child APOs 快照。两条纪律（细审 R-C H-1/L-5）：
     // 其一，已有快照时保留首份——重复 install 无条件覆写会把
@@ -1273,6 +1454,7 @@ Json BackupEndpoint(const Endpoint& ep, const std::wstring& mode) {
         {"install_mode", Json::Str(WideToUtf8(mode))},
         {"schema", Json::Num(2)},
         {"backup_preserved", Json::Bool(snapExists)},
+        {"baseline_sanitized", Json::Bool(baselineSanitized)},
         {"slots", Json::Obj(std::move(slotObj))},
     });
     // 与 Python json.dump(indent=2) 的可读落盘等价（缩进不影响解析）。
@@ -1409,6 +1591,16 @@ RestoreResult RestoreEndpoint(const std::wstring& shortId) {
         }
     }
 
+    // 载入侧消毒（第九轮）：第九轮之前写下的台账/磁盘快照可能
+    // 已被毒化（基线含我方 CLSID），还原前统一消毒，老快照
+    // 由此自愈，不必逐台手工清理。
+    for (const auto& kn : SlotKeys()) {
+        const auto it = stored.find(kn);
+        if (it != stored.end() && !it->second.IsSentinel()) {
+            it->second = SanitizeBaselineValue(it->second, nullptr);
+        }
+    }
+
     if (snapSchema > 2) {
         return {false, L"备份数据版本 " + std::to_wstring(snapSchema) +
                             L" 高于本工具支持的 2，已中止还原（请使用新版 apo_config）"};
@@ -1437,10 +1629,10 @@ RestoreResult RestoreEndpoint(const std::wstring& shortId) {
     if (!hadKey) {
         RegDeleteKeyW(HKEY_LOCAL_MACHINE, fxSub.c_str());
     } else {
-        HKEY k = nullptr;
-        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr, 0,
-                            KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &k,
-                            nullptr) != ERROR_SUCCESS) {
+        // 打开走所有权接管退路（第九轮）：FxProperties 的 ACL
+        // 拒绝管理员直写时，旧实现在此直接失败、卸载全链中断。
+        HKEY k = OpenFxKeyWritable(fxSub);
+        if (!k) {
             return {false, L"写入 FxProperties 失败: 无法打开键"};
         }
         auto setValue = [&](const std::wstring& name, const RegValue& v) {
@@ -1492,11 +1684,72 @@ RestoreResult RestoreEndpoint(const std::wstring& shortId) {
         if (!writeOk) return {false, L"写入 FxProperties 失败"};
     }
 
+    // 写后回读验证（第九轮）：任一受管槽位仍含我方 CLSID 即
+    // 还原未成——如实失败且**不删台账记录**，保住重试与审计
+    // 线索；旧实现写完即删记录，残留自此不可见、不可清。
+    if (FxContainsOurs(fxSub)) {
+        return {false, L"还原后回读验证失败: FxProperties 仍残留 AuraAPO"};
+    }
+
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, childSub.c_str());
     if (RegEnumSubkeys(HKEY_LOCAL_MACHINE, kChildApoRoot).empty()) {
         RegDeleteKeyW(HKEY_LOCAL_MACHINE, kChildApoRoot);
     }
     return {true, L"端点 " + shortId + L" 恢复完成"};
+}
+
+// 无快照端点的现值剥离（第九轮）：现值扫描发现已挂载、台账
+// 与磁盘均无快照时（旧版/异源挂载残留），没有「原始值」可还
+// 原——按现值把我方 CLSID 从各槽位剥除：单槽等值改空 GUID
+// （Windows 无 FX 标记），复合列表剔除我方（剔空删值），他
+// 方值一律原样保留。写后回读验证，无残留才算成。
+RestoreResult StripOursFromFx(const Endpoint& ep) {
+    const std::wstring shortId = ShortGuid(Utf8ToWide(ep.id));
+    const std::wstring fxSub = ep.FxSub();
+    HKEY k = OpenFxKeyWritable(fxSub);
+    if (!k) {
+        return {false, L"剥离失败: 无法打开 FxProperties 键"};
+    }
+    bool writeOk = true;
+    const std::wstring fx = kFxBase;
+    for (const wchar_t* suffix : {L",1", L",2", L",5", L",6", L",7"}) {
+        const std::wstring name = fx + suffix;
+        const auto cur = RegRead(HKEY_LOCAL_MACHINE, fxSub, name);
+        if (cur && cur->type == REG_SZ &&
+            apoplan::GuidEq(cur->sz, kOurClsid)) {
+            if (!SetRegValueRaw(k, name, RegSz(kNullGuid))) writeOk = false;
+        }
+    }
+    for (const wchar_t* suffix : {L",13", L",14", L",15"}) {
+        const std::wstring name = fx + suffix;
+        const auto cur = RegRead(HKEY_LOCAL_MACHINE, fxSub, name);
+        if (!cur) continue;
+        std::vector<std::wstring> list;
+        if (cur->type == REG_MULTI_SZ) {
+            list = cur->multi;
+        } else if (cur->type == REG_SZ && !cur->sz.empty()) {
+            list = {cur->sz};
+        } else {
+            continue;
+        }
+        std::vector<std::wstring> clean;
+        for (const auto& x : list) {
+            if (!apoplan::GuidEq(x, kOurClsid)) clean.push_back(x);
+        }
+        if (clean.size() == list.size()) continue;
+        if (clean.empty()) {
+            if (RegDeleteValueW(k, name.c_str()) != ERROR_SUCCESS)
+                writeOk = false;
+        } else if (!SetRegValueRaw(k, name, RegMulti(clean))) {
+            writeOk = false;
+        }
+    }
+    RegCloseKey(k);
+    if (!writeOk) return {false, L"剥离失败: 写入 FxProperties 失败"};
+    if (FxContainsOurs(fxSub)) {
+        return {false, L"剥离后回读验证失败: 仍残留 AuraAPO"};
+    }
+    return {true, L"端点 " + shortId + L" 已按现值剥离 AuraAPO（无快照）"};
 }
 
 // ---------------------------------------------------------------------------
@@ -1509,7 +1762,38 @@ RestoreResult RestoreEndpoint(const std::wstring& shortId) {
 // 自报的真实成败与原因，而不是猜测失败层。
 std::wstring g_resultFile;
 
-void Out(const std::string& utf8) { fwrite(utf8.data(), 1, utf8.size(), stdout); }
+void Out(const std::string& utf8) {
+    // 控制台直写 UTF-16（2026-11-12 用户实测修复）：本工具的字节
+    // 流恒为 UTF-8——重定向到管道/文件时原样写出（App 按 UTF-8
+    // 解码 JSON，结果文件同口径）；但交互控制台按代码页解码字
+    // 节流，默认 936 必乱码，chcp 65001 下 conhost 对分段写入的
+    // UTF-8 解码同样不可靠（仍乱码）。真控制台改为转宽字符走
+    // WriteConsoleW，与代码页彻底无关。
+    static const bool isConsole = [] {
+        DWORD mode = 0;
+        HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+        return h != nullptr && h != INVALID_HANDLE_VALUE &&
+               GetFileType(h) == FILE_TYPE_CHAR &&
+               GetConsoleMode(h, &mode) != 0;
+    }();
+    if (isConsole) {
+        const int n = MultiByteToWideChar(
+            CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+            nullptr, 0);
+        if (n > 0) {
+            std::wstring w(static_cast<size_t>(n), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, utf8.data(),
+                                static_cast<int>(utf8.size()), w.data(),
+                                n);
+            DWORD written = 0;
+            WriteConsoleW(GetStdHandle(STD_OUTPUT_HANDLE), w.data(),
+                          static_cast<DWORD>(w.size()), &written,
+                          nullptr);
+            return;
+        }
+    }
+    fwrite(utf8.data(), 1, utf8.size(), stdout);
+}
 void OutLine(const std::string& utf8) {
     Out(utf8);
     Out("\n");
@@ -1528,6 +1812,94 @@ void OutJson(const Json& j) {
             CloseHandle(h);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// [第四十一轮] 端点 FX 属性集（APO 多端点 v2）：身份令牌 + 声道覆写。
+// APO 实例在 Initialize 时经 pAPOSystemEffectsProperties 读回
+// （S0 尖刺定案）。附加后由 App 调 endpoint-props 写令牌（+已有
+// 覆写期望），声道设置变更时同 verb 更新覆写；分离前 clear。
+// mode/fill 参数：0|1=设覆写，clear=撤覆写，keep=不动（读现有
+// flags 合成）。实时生效另有参数块 v3 覆写表通道，本 verb 只管
+// 持久层（重启/重附加后仍在）。
+// ---------------------------------------------------------------------------
+// 写端点 FX 属性集本体（无 JSON 发射，供 install --props 同进程
+// 复用）：返回 0 = 全部写入成功。flagsOut 可选回带合成后 flags。
+int WriteEndpointProps(const Endpoint& ep, bool clearAll,
+                       const std::wstring& modeArg,
+                       const std::wstring& fillArg, DWORD* flagsOut) {
+    const std::wstring base = L"{a5c3d21e-9b47-4f1a-8e6d-2f5b7c904e31}";
+    auto propName = [&](int pid) {
+        return base + L"," + std::to_wstring(pid);
+    };
+    HKEY k = OpenFxKeyWritable(ep.FxSub());
+    if (!k) return 1;
+    if (clearAll) {
+        for (int pid : {2, 3, 4, 5}) RegDeleteValueW(k, propName(pid).c_str());
+        RegCloseKey(k);
+        if (flagsOut) *flagsOut = 0;
+        return 0;
+    }
+    DWORD flags = 0;
+    DWORD sz = sizeof(flags);
+    RegQueryValueExW(k, propName(5).c_str(), nullptr, nullptr, (BYTE*)&flags, &sz);
+    auto applyOne = [&](const std::wstring& arg, int pid, DWORD bit) -> LONG {
+        if (arg == L"keep") return ERROR_SUCCESS;
+        if (arg == L"clear") {
+            flags &= ~bit;
+            // 值不存在即已是 clear 目标态，不算失败（r43：无
+            // r41 残留 props 的端点 pid3/pid4 本就不存在，
+            // ERROR_FILE_NOT_FOUND 被当失败使 r42 起恒传
+            // clear 的附加必报 endpoint_props_failed，宾机
+            // 2026-11-17 实证）。
+            const LONG dr = RegDeleteValueW(k, propName(pid).c_str());
+            return dr == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : dr;
+        }
+        const DWORD v = (DWORD)_wtoi(arg.c_str());
+        flags |= bit;
+        return RegSetValueExW(k, propName(pid).c_str(), 0, REG_DWORD,
+                              (const BYTE*)&v, sizeof(v));
+    };
+    const std::wstring token = Utf8ToWide(ep.id);
+    LONG r1 = RegSetValueExW(k, propName(2).c_str(), 0, REG_SZ,
+                             (const BYTE*)token.c_str(),
+                             (DWORD)((token.size() + 1) * sizeof(wchar_t)));
+    LONG r2 = applyOne(modeArg, 3, 1);
+    LONG r3 = applyOne(fillArg, 4, 2);
+    LONG r4 = RegSetValueExW(k, propName(5).c_str(), 0, REG_DWORD,
+                             (const BYTE*)&flags, sizeof(flags));
+    RegCloseKey(k);
+    if (flagsOut) *flagsOut = flags;
+    return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) ? 0 : 1;
+}
+
+int CmdEndpointProps(const std::wstring& substr, bool clearAll,
+                     const std::wstring& modeArg, const std::wstring& fillArg) {
+    auto eps = FindEndpoints(substr);
+    if (eps.size() != 1) {
+        OutJson(Json::Obj({{"ok", Json::Bool(false)},
+                           {"error", Json::Str("endpoint matches=" +
+                                               std::to_string(eps.size()) +
+                                               " (need exactly 1)")} }));
+        return 2;
+    }
+    DWORD flags = 0;
+    const int rc = WriteEndpointProps(eps[0], clearAll, modeArg, fillArg, &flags);
+    if (rc != 0) {
+        OutJson(Json::Obj({{"ok", Json::Bool(false)},
+                           {"error", Json::Str("fx props write failed (need admin)")}}));
+        return 1;
+    }
+    if (clearAll) {
+        OutJson(Json::Obj({{"ok", Json::Bool(true)},
+                           {"endpoint", Json::Str(eps[0].id)},
+                           {"cleared", Json::Bool(true)}}));
+    } else {
+        OutJson(Json::Obj({{"ok", Json::Bool(true)},
+                           {"endpoint", Json::Str(eps[0].id)},
+                           {"flags", Json::Num((double)flags)}}));
+    }
+    return 0;
 }
 
 int CmdStatus(bool asJson, const std::optional<double>& timeout) {
@@ -1554,30 +1926,7 @@ int CmdStatus(bool asJson, const std::optional<double>& timeout) {
         std::vector<std::wstring> keptGuids;
         for (const auto& b : installed) keptGuids.push_back(b.shortGuid);
         for (const auto& ep : FindEndpoints(L"")) {
-            auto rd = [&](const wchar_t* suffix) {
-                return RegRead(HKEY_LOCAL_MACHINE, ep.FxSub(),
-                               std::wstring(kFxBase) + suffix);
-            };
-            auto szOf = [&](const wchar_t* suffix) {
-                const auto v = rd(suffix);
-                return (v && v->type == REG_SZ) ? v->sz : std::wstring();
-            };
-            auto multiOf = [&](const wchar_t* suffix) {
-                const auto v = rd(suffix);
-                if (v && v->type == REG_MULTI_SZ) return v->multi;
-                if (v && v->type == REG_SZ && !v->sz.empty())
-                    return std::vector<std::wstring>{v->sz};
-                return std::vector<std::wstring>{};
-            };
-            apoplan::SlotOccupancy occ;
-            occ.lfx = szOf(L",1");
-            occ.gfx = szOf(L",2");
-            occ.sfx = szOf(L",5");
-            occ.mfx = szOf(L",6");
-            occ.efx = szOf(L",7");
-            occ.compSfx = multiOf(L",13");
-            occ.compMfx = multiOf(L",14");
-            occ.compEfx = multiOf(L",15");
+            apoplan::SlotOccupancy occ = ReadOccupancy(ep);
             LiveEp le;
             le.ep = ep;
             le.inf = apoplan::InferInstallState(occ, kOurClsid);
@@ -1587,6 +1936,37 @@ int CmdStatus(bool asJson, const std::optional<double>& timeout) {
                                     sg) != keptGuids.end();
             live.push_back(std::move(le));
         }
+    }
+
+    // 已挂载清单（第九轮）：存在性以现值扫描为准（live 里
+    // oursAnywhere 的端点），字段尽量取台账快照（EndpointId/
+    // DeviceName/InstallMode 等 App 消费形状不变）；无台账的
+    // 残留端点以现值合成最小字段集。旧实现直接把台账当清单，
+    // 台账缺失时面板/卸载与真实挂载状态全面脱节。
+    std::vector<InstalledEndpoint> attached;
+    for (const auto& le : live) {
+        if (!le.inf.oursAnywhere) continue;
+        const std::wstring sg = ShortGuid(Utf8ToWide(le.ep.id));
+        InstalledEndpoint m;
+        m.shortGuid = sg;
+        const InstalledEndpoint* rec = nullptr;
+        for (const auto& b : installed) {
+            if (b.shortGuid == sg) {
+                rec = &b;
+                break;
+            }
+        }
+        if (rec) {
+            m.values = rec->values;
+        } else {
+            m.values = {
+                {L"EndpointId", RegSz(Utf8ToWide(le.ep.id))},
+                {L"DeviceName", RegSz(le.ep.name)},
+                {L"Direction", RegSz(le.ep.DirectionTitle())},
+                {L"InstallMode", RegSz(le.inf.mode)},
+            };
+        }
+        attached.push_back(std::move(m));
     }
 
     const bool comRegistered =
@@ -1599,10 +1979,18 @@ int CmdStatus(bool asJson, const std::optional<double>& timeout) {
                 std::wstring(L"CLSID\\") + kOurClsid + L"\\InprocServer32",
                 L"")
             .has_value();
+    // 注册路径现行性（第八轮项 2）：键在不等于指向对——旧版残留
+    // 注册指向 System32 旧副本时 com_registered 恒真却永不处理。
+    // JSON 的 com_registered 收紧为「键齐 + 路径现行」，另附
+    // com_registered_path / com_path_current 供判读。
+    const auto registeredPath = RegisteredDllPath();
+    const bool comPathCurrent =
+        comRegistered && registeredPath.has_value() &&
+        FileExists(FindDll()) && SameDllPath(*registeredPath, FindDll());
 
     if (asJson) {
         std::vector<Json> eps;
-        for (const auto& ep : installed) {
+        for (const auto& ep : attached) {
             std::vector<std::pair<std::string, Json>> o;
             o.emplace_back("short_guid", Json::Str(WideToUtf8(ep.shortGuid)));
             for (const auto& [n, v] : ep.values) {
@@ -1614,7 +2002,11 @@ int CmdStatus(bool asJson, const std::optional<double>& timeout) {
             {"admin", Json::Bool(admin)},
             {"testenv", testenv ? testenv->ToJson() : Json{}},
             {"heartbeat", HeartbeatJson(hb, true)},
-            {"com_registered", Json::Bool(comRegistered)},
+            {"com_registered", Json::Bool(comRegistered && comPathCurrent)},
+            {"com_registered_path",
+             registeredPath ? Json::Str(WideToUtf8(*registeredPath))
+                            : Json{}},
+            {"com_path_current", Json::Bool(comPathCurrent)},
             {"installed_endpoints", Json::Arr(std::move(eps))},
             {"endpoints", Json::Arr([&] {
                  std::vector<Json> arr;
@@ -1656,17 +2048,26 @@ int CmdStatus(bool asJson, const std::optional<double>& timeout) {
                                       : testenv->sz)
                      : std::string("(absent=enforced)")));
     OutLine(std::string("COM 组件注册: ") +
-            (comRegistered ? "已就绪" : "未注册"));
+            (comRegistered
+                 ? (comPathCurrent
+                        ? "已就绪"
+                        : "已注册但指向旧路径（附加/修复时自动改注册）")
+                 : "未注册"));
+    if (registeredPath)
+        OutLine("  注册路径: " + WideToUtf8(*registeredPath));
     OutLine(std::string("实时音频心跳: ") +
-            (hb.alive ? "活跃处理中" : "静默 (无音频流或未激活)"));
+            // 全面复审 S6（APO-9)：心跳存活只证明 APO 实例在跑、
+            // 不证明引擎在处理（第五轮面板同口径教训）——文案对齐
+            // 「心跳活跃」，不冒称处理中；处理真值看引擎 telemetry。
+            (hb.alive ? "心跳活跃" : "静默 (无音频流或未激活)"));
     if (hb.alive) {
         OutLine("  采样率=" + std::to_string(hb.sr) +
                 "Hz, 序列号=" + std::to_string(hb.seq) +
                 ", 累计帧数=" + std::to_string(hb.frames) +
                 ", audiodg_PID=" + std::to_string(hb.pid));
     }
-    OutLine("已挂载端点数: " + std::to_string(installed.size()));
-    for (const auto& ep : installed) {
+    OutLine("已挂载端点数: " + std::to_string(attached.size()));
+    for (const auto& ep : attached) {
         OutLine("  - [" + WideToUtf8(ep.GetSz(L"Direction")) + "] " +
                 WideToUtf8(ep.GetSz(L"DeviceName")) + " (" +
                 WideToUtf8(ep.shortGuid) +
@@ -1727,6 +2128,12 @@ bool EnableTokenPrivilege(const wchar_t* name) {
 // FxProperties 不可写时的退路：接管所有权为 Administrators，再授
 // 予 Administrators/SYSTEM 完全控制。仅 doctor --fix 在探针失败
 // 时调用；任何一步失败即返回 false（doctor 如实报告未修复）。
+// 【r43 不变式】授 DACL 必须与原 DACL 合并（SetEntriesInAcl 传
+// 原 DACL），绝不整表替换：原 DACL 载有 Audiosrv /
+// AudioEndpointBuilder / TrustedInstaller 等服务 ACE，整表替换
+// 会把它们全部剥掉——若被接管的是系统默认端点，音频引擎读不
+// 到其端点键，GetDefault/建图全局失败、全机无声（2026-11-17
+// 宾机实证定罪）。读不到原 DACL 时宁可修复失败，也不盲替。
 bool TakeOwnershipRepair(const std::wstring& fxSub) {
     // SE_TAKE_OWNERSHIP_NAME 在 winnt.h 里是窄字符串常量，
     // 与本函数的宽字符串形参不合，直接用字面量。
@@ -1756,31 +2163,70 @@ bool TakeOwnershipRepair(const std::wstring& fxSub) {
     }
     if (ok && systemSid) {
         ok = false;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, WRITE_DAC,
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0,
+                          WRITE_DAC | READ_CONTROL,
                           &k) == ERROR_SUCCESS) {
-            EXPLICIT_ACCESSW ea[2]{};
-            for (int i = 0; i < 2; ++i) {
-                ea[i].grfAccessPermissions = KEY_ALL_ACCESS;
-                ea[i].grfAccessMode = SET_ACCESS;
-                ea[i].grfInheritance =
-                    SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-                ea[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-                ea[i].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
-            }
-            ea[0].Trustee.ptstrName = reinterpret_cast<LPWSTR>(admins);
-            ea[1].Trustee.ptstrName =
-                reinterpret_cast<LPWSTR>(systemSid);
-            PACL dacl = nullptr;
-            if (SetEntriesInAclW(2, ea, nullptr, &dacl) ==
-                ERROR_SUCCESS) {
-                SECURITY_DESCRIPTOR sd{};
-                if (InitializeSecurityDescriptor(
-                        &sd, SECURITY_DESCRIPTOR_REVISION) &&
-                    SetSecurityDescriptorDacl(&sd, TRUE, dacl, FALSE)) {
-                    ok = RegSetKeySecurity(k, DACL_SECURITY_INFORMATION,
-                                           &sd) == ERROR_SUCCESS;
+            // 先读回原 DACL 与控制位（PROTECTED 决定继承是否
+            // 生效，必须原样保留）；读不到即放弃（见函数头
+            // r43 不变式）。
+            PACL oldDacl = nullptr;
+            SECURITY_DESCRIPTOR_CONTROL oldCtrl = 0;
+            std::vector<BYTE> sdBuf;
+            DWORD need = 0;
+            RegGetKeySecurity(k, DACL_SECURITY_INFORMATION, nullptr,
+                              &need);
+            if (need > 0) {
+                sdBuf.resize(need);
+                if (RegGetKeySecurity(k, DACL_SECURITY_INFORMATION,
+                                      sdBuf.data(), &need) ==
+                    ERROR_SUCCESS) {
+                    BOOL present = FALSE, dflt = FALSE;
+                    if (GetSecurityDescriptorDacl(
+                            reinterpret_cast<PSECURITY_DESCRIPTOR>(
+                                sdBuf.data()),
+                            &present, &oldDacl, &dflt) &&
+                        present && oldDacl) {
+                        DWORD rev = 0;
+                        GetSecurityDescriptorControl(
+                            reinterpret_cast<PSECURITY_DESCRIPTOR>(
+                                sdBuf.data()),
+                            &oldCtrl, &rev);
+                    } else {
+                        oldDacl = nullptr;
+                    }
                 }
-                LocalFree(dacl);
+            }
+            if (oldDacl) {
+                EXPLICIT_ACCESSW ea[2]{};
+                for (int i = 0; i < 2; ++i) {
+                    ea[i].grfAccessPermissions = KEY_ALL_ACCESS;
+                    ea[i].grfAccessMode = SET_ACCESS;
+                    ea[i].grfInheritance =
+                        SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+                    ea[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                    ea[i].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+                }
+                ea[0].Trustee.ptstrName =
+                    reinterpret_cast<LPWSTR>(admins);
+                ea[1].Trustee.ptstrName =
+                    reinterpret_cast<LPWSTR>(systemSid);
+                PACL dacl = nullptr;
+                if (SetEntriesInAclW(2, ea, oldDacl, &dacl) ==
+                    ERROR_SUCCESS) {
+                    SECURITY_DESCRIPTOR sd{};
+                    if (InitializeSecurityDescriptor(
+                            &sd, SECURITY_DESCRIPTOR_REVISION) &&
+                        SetSecurityDescriptorDacl(&sd, TRUE, dacl,
+                                                  FALSE)) {
+                        SetSecurityDescriptorControl(
+                            &sd, SE_DACL_PROTECTED,
+                            oldCtrl & SE_DACL_PROTECTED);
+                        ok = RegSetKeySecurity(
+                                 k, DACL_SECURITY_INFORMATION,
+                                 &sd) == ERROR_SUCCESS;
+                    }
+                    LocalFree(dacl);
+                }
             }
             RegCloseKey(k);
         }
@@ -1788,6 +2234,140 @@ bool TakeOwnershipRepair(const std::wstring& fxSub) {
     FreeSid(admins);
     if (systemSid) FreeSid(systemSid);
     return ok;
+}
+
+// ---- 第十轮项 2：APO 文件对 audiodg（LocalService）可读 ----
+// audiodg 以 LocalService（S-1-5-19）身份加载 AuraApo.dll 与
+// 引擎 DLL；per-user 安装目录（AppData 等）默认 ACL 只有
+// SYSTEM/管理员/本人，LocalService 无读权 → 附加全绿但 APO
+// 永不加载、永不处理（第九轮收口新发现，guest 实证：只授
+// driver 目录 + 两 DLL 读权后同次播放 telemetry/心跳立现）。
+// 祖先目录遍历不查：LocalService 持 SeChangeNotifyPrivilege
+// 可绕过遍历检查，目标文件/目录自身 DACL 决定可读性。
+
+// DACL 中是否存在让 audiodg 身份可读的 ALLOW ACE：直接给
+// LocalService，或给 Everyone / Authenticated Users /
+// Builtin Users（LocalService 均可匹配）。上述任一 SID 被
+// DENY 读则以拒绝为准（本工具只追加 ALLOW、从严评估）。
+bool DaclAllowsAudiodgRead(PACL dacl) {
+    if (!dacl) return false;
+    SID_IDENTIFIER_AUTHORITY ntAuth = SECURITY_NT_AUTHORITY;
+    SID_IDENTIFIER_AUTHORITY worldAuth = SECURITY_WORLD_SID_AUTHORITY;
+    PSID sids[4] = {nullptr, nullptr, nullptr, nullptr};
+    AllocateAndInitializeSid(&ntAuth, 1, SECURITY_LOCAL_SERVICE_RID,
+                             0, 0, 0, 0, 0, 0, 0, &sids[0]);
+    AllocateAndInitializeSid(&ntAuth, 1,
+                             SECURITY_AUTHENTICATED_USER_RID,
+                             0, 0, 0, 0, 0, 0, 0, &sids[1]);
+    AllocateAndInitializeSid(&ntAuth, 2, SECURITY_BUILTIN_DOMAIN_RID,
+                             DOMAIN_ALIAS_RID_USERS, 0, 0, 0, 0, 0, 0,
+                             &sids[2]);
+    AllocateAndInitializeSid(&worldAuth, 1, SECURITY_WORLD_RID,
+                             0, 0, 0, 0, 0, 0, 0, &sids[3]);
+    const ACCESS_MASK kReadBits = FILE_READ_DATA | FILE_EXECUTE |
+                                  GENERIC_READ | GENERIC_EXECUTE |
+                                  GENERIC_ALL | FILE_ALL_ACCESS;
+    bool allowed = false;
+    for (WORD i = 0; i < dacl->AceCount; ++i) {
+        ACE_HEADER* hdr = nullptr;
+        if (!GetAce(dacl, i, reinterpret_cast<void**>(&hdr)) || !hdr)
+            continue;
+        if (hdr->AceType == ACCESS_ALLOWED_ACE_TYPE) {
+            const auto* ace = reinterpret_cast<ACCESS_ALLOWED_ACE*>(hdr);
+            if ((ace->Mask & kReadBits) == 0) continue;
+            const PSID sid = reinterpret_cast<PSID>(
+                const_cast<DWORD*>(&ace->SidStart));
+            for (PSID s : sids) {
+                if (s && EqualSid(sid, s)) allowed = true;
+            }
+        } else if (hdr->AceType == ACCESS_DENIED_ACE_TYPE) {
+            const auto* ace = reinterpret_cast<ACCESS_DENIED_ACE*>(hdr);
+            if ((ace->Mask & kReadBits) == 0) continue;
+            const PSID sid = reinterpret_cast<PSID>(
+                const_cast<DWORD*>(&ace->SidStart));
+            for (PSID s : sids) {
+                if (s && EqualSid(sid, s)) allowed = false;
+            }
+        }
+    }
+    for (PSID s : sids) {
+        if (s) FreeSid(s);
+    }
+    return allowed;
+}
+
+bool FileReadableByAudiodg(const std::wstring& path) {
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()),
+                              SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                              nullptr, nullptr, &dacl, nullptr,
+                              &sd) != ERROR_SUCCESS) {
+        return false;
+    }
+    const bool ok = DaclAllowsAudiodgRead(dacl);
+    LocalFree(sd);
+    return ok;
+}
+
+// 给 path 合并追加 LocalService 读+执行 ALLOW ACE（保留既有
+// ACE；目录带继承供今后放入的文件，既有文件另行逐个授）。
+// 已可读则不动。成功（含本已可读）返回 true。
+bool GrantAudiodgRead(const std::wstring& path, bool isDir) {
+    if (FileReadableByAudiodg(path)) return true;
+    PACL oldDacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()),
+                              SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                              nullptr, nullptr, &oldDacl, nullptr,
+                              &sd) != ERROR_SUCCESS) {
+        return false;
+    }
+    PSID ls = nullptr;
+    SID_IDENTIFIER_AUTHORITY ntAuth = SECURITY_NT_AUTHORITY;
+    bool ok = false;
+    if (AllocateAndInitializeSid(&ntAuth, 1, SECURITY_LOCAL_SERVICE_RID,
+                                 0, 0, 0, 0, 0, 0, 0, &ls)) {
+        EXPLICIT_ACCESS_W ea{};
+        ea.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+        ea.grfAccessMode = GRANT_ACCESS;
+        ea.grfInheritance = isDir ? (CONTAINER_INHERIT_ACE |
+                                     OBJECT_INHERIT_ACE)
+                                  : NO_INHERITANCE;
+        ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
+        ea.Trustee.ptstrName = reinterpret_cast<LPWSTR>(ls);
+        PACL newDacl = nullptr;
+        if (SetEntriesInAclW(1, &ea, oldDacl, &newDacl) == ERROR_SUCCESS &&
+            newDacl) {
+            ok = SetNamedSecurityInfoW(
+                     const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
+                     DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl,
+                     nullptr) == ERROR_SUCCESS;
+            LocalFree(newDacl);
+        }
+        FreeSid(ls);
+    }
+    LocalFree(sd);
+    return ok && FileReadableByAudiodg(path);
+}
+
+// 确保 APO 所在目录与关键 DLL 对 audiodg 可读（install 与
+// doctor --fix 共用）。返回 AuraApo.dll 的最终可读状态。
+bool EnsureApoFilesReadable() {
+    const std::wstring dll = FindDll();
+    if (dll.empty()) return false;
+    std::wstring dir = dll;
+    const size_t slash = dir.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) dir = dir.substr(0, slash);
+    GrantAudiodgRead(dir, true);
+    for (const wchar_t* f :
+         {L"AuraApo.dll", L"auradsp_engine_apo.dll",
+          L"auradsp_engine.dll", L"apo_config.exe"}) {
+        const std::wstring p = dir + L"\\" + f;
+        if (FileExists(p)) GrantAudiodgRead(p, false);
+    }
+    return FileReadableByAudiodg(dll);
 }
 
 struct DoctorCheck {
@@ -1834,26 +2414,16 @@ int CmdDoctor(bool fix, bool asJson) {
         }
         checks.push_back(c);
     }
-    // 2. COM 注册（注册项齐全 + 注册路径 DLL 存在）
+    // 2. COM 注册（注册项齐全 + 注册路径指向随包 DLL；只验「路径
+    // DLL 存在」会被旧版残留注册蒙混——第八轮项 2 定罪，见
+    // ComRegistrationCurrent 注）。
     {
         DoctorCheck c;
         c.name = "com_registration";
-        auto probe = [&] {
-            const auto a = RegRead(
-                HKEY_CLASSES_ROOT,
-                std::wstring(L"AudioEngine\\AudioProcessingObjects\\") +
-                    kOurClsid,
-                L"FriendlyName");
-            const auto p = RegRead(
-                HKEY_CLASSES_ROOT,
-                std::wstring(L"CLSID\\") + kOurClsid + L"\\InprocServer32",
-                L"");
-            return a.has_value() && p.has_value() &&
-                   p->type == REG_SZ && FileExists(p->sz);
-        };
+        auto probe = [&] { return ComRegistrationCurrent(); };
         c.ok = probe();
-        c.detail = c.ok ? "APO 注册项齐全且注册路径 DLL 存在"
-                        : "APO 未注册或注册路径 DLL 缺失";
+        c.detail = c.ok ? "APO 注册项齐全且指向随包 DLL"
+                        : "APO 未注册或注册指向旧路径/DLL 缺失";
         if (!c.ok && fix) {
             const std::wstring dll = FindDll();
             if (FileExists(dll)) RunCmd({L"regsvr32", L"/s", dll});
@@ -1898,17 +2468,26 @@ int CmdDoctor(bool fix, bool asJson) {
         DoctorCheck c;
         c.name = "fx_writable";
         std::vector<std::pair<std::wstring, std::wstring>> bad;
+        // 检查集合 = 台账 ∪ 现值挂载（第九轮）：无台账的残留
+        // 端点同样要查可写性——旧实现只查台账，残留端点恒报
+        // 「全部可写（0 个）」假绿。
+        std::map<std::wstring, std::wstring> fxByGuid;
         for (const auto& ep : installed) {
-            const std::wstring fxSub =
+            fxByGuid[ep.shortGuid] =
                 std::wstring(kMmBase) + L"\\" +
                 ep.GetSz(L"Direction") + L"\\" + ep.shortGuid +
                 L"\\FxProperties";
-            if (!FxKeyWritable(fxSub)) bad.emplace_back(ep.shortGuid, fxSub);
+        }
+        for (const auto& la : ScanLiveAttached()) {
+            fxByGuid.emplace(la.shortGuid, la.ep.FxSub());
+        }
+        for (const auto& [guid, fxSub] : fxByGuid) {
+            if (!FxKeyWritable(fxSub)) bad.emplace_back(guid, fxSub);
         }
         c.ok = bad.empty();
         if (c.ok) {
             c.detail = "已挂载端点 FxProperties 全部可写（" +
-                       std::to_string(installed.size()) + " 个）";
+                       std::to_string(fxByGuid.size()) + " 个）";
         } else {
             std::string list;
             for (const auto& [g, f] : bad) {
@@ -1950,6 +2529,63 @@ int CmdDoctor(bool fix, bool asJson) {
         checks.push_back(c);
     }
 
+    // 7. APO DLL 对 audiodg（LocalService）可读（第十轮项 2：
+    // per-user 目录 ACL 无 LocalService 时附加全绿但不处理）
+    {
+        DoctorCheck c;
+        c.name = "dll_audiodg_readable";
+        const std::wstring dll = FindDll();
+        auto probe = [&] {
+            return FileExists(dll) && FileReadableByAudiodg(dll);
+        };
+        c.ok = probe();
+        c.detail = c.ok ? "AuraApo.dll 对 LocalService 可读"
+                        : "AuraApo.dll 对 LocalService 不可读"
+                          "（per-user 目录 ACL）—audiodg 加载不了";
+        if (!c.ok && fix) {
+            EnsureApoFilesReadable();
+            if (probe()) {
+                c.ok = true;
+                c.fixed = true;
+            }
+        }
+        checks.push_back(c);
+    }
+
+    // 8. 文件中转根（资源计划 P4）：%ProgramData%\AuraDSP\
+    // apo-assets 存在且 LocalService 可读——APO 模式卷积/DDC
+    // 的文件副本落点；App 运行时也会自建 + icacls，此处为安
+    // 装期/巡检口径的同一检查。--fix 创建并授权。
+    {
+        DoctorCheck c;
+        c.name = "transit_dir";
+        wchar_t pd[MAX_PATH] = {};
+        DWORD n = GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+        std::wstring root = (n > 0 && n < MAX_PATH) ? pd : L"C:\\ProgramData";
+        root += L"\\AuraDSP\\apo-assets";
+        auto probe = [&] {
+            DWORD attr = GetFileAttributesW(root.c_str());
+            return attr != INVALID_FILE_ATTRIBUTES &&
+                   (attr & FILE_ATTRIBUTE_DIRECTORY) &&
+                   FileReadableByAudiodg(root);
+        };
+        c.ok = probe();
+        c.detail = c.ok ? "中转根存在且对 LocalService 可读"
+                        : "中转根缺失或 LocalService 不可读"
+                          "（APO 模式卷积/DDC 文件副本无处落）";
+        if (!c.ok && fix) {
+            std::wstring parent = root.substr(0, root.find_last_of(L'\\'));
+            CreateDirectoryW(parent.c_str(), nullptr);
+            CreateDirectoryW(root.c_str(), nullptr);
+            GrantAudiodgRead(root, true);
+            if (probe()) {
+                c.ok = true;
+                c.fixed = true;
+            }
+        }
+        checks.push_back(c);
+    }
+
     bool allOk = true;
     for (const auto& c : checks) allOk = allOk && c.ok;
     if (asJson) {
@@ -1980,7 +2616,9 @@ int CmdDoctor(bool fix, bool asJson) {
 }
 
 int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
-               bool asJson, apoplan::Only onlyReq) {
+               bool asJson, apoplan::Only onlyReq,
+               const std::wstring& propsMode = L"",
+               const std::wstring& propsFill = L"") {
     if (!IsAdmin()) {
         if (asJson) {
             OutJson(Json::Obj({
@@ -2095,6 +2733,11 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
         return 1;
     }
 
+    // 第十轮项 2：确保 audiodg（LocalService）能读 APO/引擎
+    // DLL——per-user 安装目录默认 ACL 无 LocalService，附加会
+    // 全绿但永不处理。结果进 JSON 的 acl_granted，绝不静默。
+    const bool aclOk = EnsureApoFilesReadable();
+
     const auto testenv =
         RegRead(HKEY_LOCAL_MACHINE, kTestEnvKey, kTestEnvVal);
     if (!testenv || testenv->type != REG_DWORD || testenv->dword != 1) {
@@ -2126,10 +2769,11 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
     // 整段静默跳过、RegSetValueExW 返回值全弃，末尾仍报
     // ok:true——ACL 异常/DLL 缺失时全链假成功。
     bool fxOk = true;
-    HKEY k = nullptr;
-    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr, 0,
-                        KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &k,
-                        nullptr) == ERROR_SUCCESS) {
+    // 打开走所有权接管退路（第九轮）：ACL 拒写时旧实现整段
+    // 跳过式失败的面已收窄为 fx_write_failed，但不做接管重试
+    // 会让可修的端点恒装不上（doctor 探针同路径已证可修）。
+    HKEY k = OpenFxKeyWritable(fxSub);
+    if (k) {
         auto setSz = [&](const std::wstring& n, const std::wstring& v) {
             if (RegSetValueExW(
                     k, n.c_str(), 0, REG_SZ,
@@ -2152,7 +2796,10 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
             if (stored && stored->IsSentinel()) {
                 RegDeleteValueW(k, slot.c_str());
             } else if (stored) {
-                RegValue v = *stored;
+                // 跨模式清理写回的基线同样消毒（第九轮）：旧
+                // 台账里的毒化基线不能借清理之名把我方 CLSID
+                // 再写回 foreign 槽位。
+                RegValue v = SanitizeBaselineValue(*stored, nullptr);
                 if (v.type == REG_MULTI_SZ) {
                     std::vector<std::wstring> clean;
                     for (const auto& x : v.multi) {
@@ -2261,6 +2908,40 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
     } else {
         fxOk = false;
     }
+    if (fxOk) {
+        // 写后回读验证（第九轮）：逐计划槽位核对现值——本应
+        // 写入我方的槽位必须在、本应清净的 foreign 槽位不得
+        // 残留我方（清理里的删除失败旧实现被忽略，正由此漏
+        // 网）；任一不符即按 fx_write_failed 如实失败，不报
+        // 假成功。
+        for (const int idx : plan.singleIdx) {
+            const auto v = RegRead(HKEY_LOCAL_MACHINE, fxSub, slotKeys[idx]);
+            if (!v || v->type != REG_SZ ||
+                !apoplan::GuidEq(v->sz, kOurClsid)) {
+                fxOk = false;
+            }
+        }
+        for (const int idx : plan.multiIdx) {
+            const auto v = RegRead(HKEY_LOCAL_MACHINE, fxSub, slotKeys[idx]);
+            bool has = false;
+            if (v && v->type == REG_MULTI_SZ)
+                has = apoplan::ListHas(v->multi, kOurClsid);
+            if (v && v->type == REG_SZ)
+                has = apoplan::GuidEq(v->sz, kOurClsid);
+            if (!has) fxOk = false;
+        }
+        for (const int idx : plan.foreignIdx) {
+            const auto v = RegRead(HKEY_LOCAL_MACHINE, fxSub, slotKeys[idx]);
+            if (v && v->type == REG_SZ &&
+                apoplan::GuidEq(v->sz, kOurClsid)) {
+                fxOk = false;
+            }
+            if (v && v->type == REG_MULTI_SZ &&
+                apoplan::ListHas(v->multi, kOurClsid)) {
+                fxOk = false;
+            }
+        }
+    }
     if (!fxOk) {
         const std::string msg = "写入 FxProperties 失败（注册表键不可写）";
         if (asJson) {
@@ -2273,6 +2954,29 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
             OutLine("FATAL: " + msg);
         }
         return 1;
+    }
+
+    // 身份令牌 + 声道覆写（第四十一轮）：在音频服务重启之前写，
+    // 使重启后首批实例的 Initialize 即读到（同一次提权内完成，
+    // 避免附加后再弹一次 UAC）。
+    int propsRc = 0;
+    if (!propsMode.empty()) {
+        propsRc = WriteEndpointProps(ep, false, propsMode, propsFill, nullptr);
+        if (propsRc != 0) {
+            const std::string msg =
+                "端点身份/覆写属性写入失败（APO 已挂载，可重试附加以补写）";
+            if (asJson) {
+                OutJson(Json::Obj({
+                    {"ok", Json::Bool(false)},
+                    {"error", Json::Str("endpoint_props_failed")},
+                    {"message", Json::Str(msg)},
+                    {"endpoint_id", Json::Str(ep.id)},
+                }));
+            } else {
+                OutLine("FATAL: " + msg);
+            }
+            return 1;
+        }
     }
 
     const bool restarted = RestartAudio();
@@ -2292,6 +2996,7 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
             {"capture_pre_only", Json::Bool(plan.capturePreOnly)},
             {"backup", std::move(meta)},
             {"audio_restarted", Json::Bool(restarted)},
+            {"acl_granted", Json::Bool(aclOk)},
         }));
     } else {
         OutLine("成功将 AuraAPO 挂载到 '" + WideToUtf8(name) + "' (" +
@@ -2325,7 +3030,22 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
     }
 
     const auto installed = GetInstalledChildApos();
-    if (installed.empty()) {
+    // 工作集 = 台账 ∪ 现值挂载（第九轮）：台账端点走快照还
+    // 原；现值挂载而无台账者（旧版/异源残留）走现值剥离。
+    // 旧实现只有台账一集，残留端点对卸载完全不可见。
+    const auto liveAttached = ScanLiveAttached();
+    std::vector<const LiveAttached*> liveOnly;
+    for (const auto& la : liveAttached) {
+        bool bookkept = false;
+        for (const auto& b : installed) {
+            if (b.shortGuid == la.shortGuid) {
+                bookkept = true;
+                break;
+            }
+        }
+        if (!bookkept) liveOnly.push_back(&la);
+    }
+    if (installed.empty() && liveAttached.empty()) {
         const std::string msg = "未发现任何挂载了 AuraAPO 的端点";
         if (asJson) {
             OutJson(Json::Obj({
@@ -2340,9 +3060,11 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
     }
 
     std::vector<const InstalledEndpoint*> toRestore;
+    std::vector<const LiveAttached*> toStrip;
     const std::wstring tLower = ToLowerW(target);
     if (target.empty() || tLower == L"all" || tLower == L"*") {
         for (const auto& ep : installed) toRestore.push_back(&ep);
+        for (const auto* la : liveOnly) toStrip.push_back(la);
     } else {
         for (const auto& ep : installed) {
             if (ContainsCi(ep.shortGuid, target) ||
@@ -2351,8 +3073,15 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
                 toRestore.push_back(&ep);
             }
         }
+        for (const auto* la : liveOnly) {
+            if (ContainsCi(la->shortGuid, target) ||
+                ContainsCi(la->ep.name, target) ||
+                ContainsCi(Utf8ToWide(la->ep.id), target)) {
+                toStrip.push_back(la);
+            }
+        }
     }
-    if (toRestore.empty()) {
+    if (toRestore.empty() && toStrip.empty()) {
         const std::string msg =
             "未找到匹配 '" + WideToUtf8(target) + "' 的已安装端点";
         if (asJson) {
@@ -2378,10 +3107,24 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
         }));
         restoredText.emplace_back(ep->shortGuid, r);
     }
+    for (const auto* la : toStrip) {
+        RestoreResult r = StripOursFromFx(la->ep);
+        restored.push_back(Json::Obj({
+            {"short_guid", Json::Str(WideToUtf8(la->shortGuid))},
+            {"ok", Json::Bool(r.ok)},
+            {"message", Json::Str(WideToUtf8(r.message))},
+            {"stripped", Json::Bool(true)},
+        }));
+        restoredText.emplace_back(la->shortGuid, r);
+    }
 
     // 全部卸载后清理全局未签名开关（testenv.json 从未由脚本写入时
-    // prev 恒为空 → 删除该值，与 Python 版行为一致）。
-    const auto remaining = GetInstalledChildApos();
+    // prev 恒为空 → 删除该值，与 Python 版行为一致）。「全部」
+    // 以现值扫描为准（第九轮）：任一端点仍挂载（含本次未选中
+    // 的目标）即不清——旧实现按台账判空，残留端点尚在挂载时
+    // 把 testenv 关掉，受保护 audiodg 拒载未签名 APO、音频图
+    // 构建失败整机无声（vm-win10 第九轮事件的放大器）。
+    const auto remaining = ScanLiveAttached();
     if (remaining.empty()) {
         std::optional<DWORD> prev;
         std::string text;
@@ -2425,6 +3168,8 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
         fields.emplace_back(
             "remaining_count",
             Json::Num(static_cast<double>(remaining.size())));
+        fields.emplace_back("testenv_kept",
+                            Json::Bool(!remaining.empty()));
         if (!allOk) {
             fields.emplace_back(
                 "message", Json::Str("部分端点还原失败，见 restored 明细"));
@@ -2434,6 +3179,10 @@ int CmdUninstall(const std::wstring& target, bool asJson) {
         for (const auto& [guid, r] : restoredText) {
             OutLine("还原结果: " + WideToUtf8(guid) + " -> " +
                     WideToUtf8(r.message));
+        }
+        if (!remaining.empty()) {
+            OutLine("仍有 " + std::to_string(remaining.size()) +
+                    " 个端点挂载，保留未签名加载环境（testenv）不清");
         }
         OutLine(std::string("音频服务重启: ") + (restarted ? "成功" : "失败"));
     }
@@ -2472,10 +3221,12 @@ void PrintHelp() {
     OutLine("用法:");
     OutLine("  apo_config status [--timeout <秒>] [--json]");
     OutLine("  apo_config verify-heartbeat [--timeout <秒>] [--json]");
-    OutLine("  apo_config install <端点名子串> --yes [--force] [--mode sfx-efx|composite|sfx-only|win7-sapo] [--only pre|post] [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config install <端点名子串> --yes [--force] [--mode sfx-efx|composite|sfx-only|win7-sapo] [--only pre|post] [--props <mode> <fill>] [--json] [--elevate] [--result-file <文件>]");
     OutLine("  apo_config uninstall [目标] --yes [--json] [--elevate] [--result-file <文件>]");
-    OutLine("  apo_config testenv-on | testenv-off [--json] [--elevate]");
+    OutLine("  apo_config testenv-on | testenv-off [--force] [--json] [--elevate]");
     OutLine("  apo_config doctor [--fix] [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config endpoint-props <端点子串> <mode:0|1|keep|clear> <fill:0|1|keep|clear> [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config endpoint-props-clear <端点子串> [--json] [--elevate] [--result-file <文件>]");
 }
 
 }  // namespace
@@ -2499,7 +3250,8 @@ int wmain(int argc, wchar_t* argv[]) {
     // 最终裁定（含 error/message），App 据此呈现真实原因。
     if (!g_resultFile.empty() && !args.empty() &&
         (args[0] == L"install" || args[0] == L"uninstall" ||
-         args[0] == L"doctor")) {
+         args[0] == L"doctor" || args[0] == L"endpoint-props" ||
+         args[0] == L"endpoint-props-clear")) {
         asJson = true;
     }
     if (hasElevate && !IsAdmin()) {
@@ -2569,6 +3321,28 @@ int wmain(int argc, wchar_t* argv[]) {
             return 1;
         }
         const bool on = verb == L"testenv-on";
+        // 关 testenv 前先看现值（第九轮）：仍有端点挂载时关掉
+        // 它，受保护 audiodg 立即拒载未签名 APO、整机无声——
+        // 拒绝执行并如实报错；确需强制关闭加 --force。
+        if (!on && !hasFlag(L"--force")) {
+            const auto still = ScanLiveAttached();
+            if (!still.empty()) {
+                const std::string msg =
+                    "仍有 " + std::to_string(still.size()) +
+                    " 个端点挂载 AuraAPO，拒绝关闭未签名加载环境"
+                    "（先卸载，或加 --force 强制关闭）";
+                if (asJson) {
+                    OutJson(Json::Obj({
+                        {"ok", Json::Bool(false)},
+                        {"error", Json::Str("still_attached")},
+                        {"message", Json::Str(msg)},
+                    }));
+                } else {
+                    OutLine("FATAL: " + msg);
+                }
+                return 1;
+            }
+        }
         if (on) {
             RegWrite(HKEY_LOCAL_MACHINE, kTestEnvKey, kTestEnvVal, RegDword(1));
         } else {
@@ -2593,6 +3367,20 @@ int wmain(int argc, wchar_t* argv[]) {
     }
     if (verb == L"doctor") {
         return CmdDoctor(hasFlag(L"--fix"), asJson);
+    }
+    if (verb == L"endpoint-props") {
+        if (args.size() < 4) {
+            OutLine("usage: apo_config endpoint-props <endpoint-substr> <mode:0|1|keep|clear> <fill:0|1|keep|clear> [--elevate]");
+            return 2;
+        }
+        return CmdEndpointProps(args[1], false, args[2], args[3]);
+    }
+    if (verb == L"endpoint-props-clear") {
+        if (args.size() < 2) {
+            OutLine("usage: apo_config endpoint-props-clear <endpoint-substr> [--elevate]");
+            return 2;
+        }
+        return CmdEndpointProps(args[1], true, L"keep", L"keep");
     }
     if (verb == L"install") {
         if (args.size() < 2 || args[1].rfind(L"--", 0) == 0) {
@@ -2648,8 +3436,15 @@ int wmain(int argc, wchar_t* argv[]) {
                 return 2;
             }
         }
+        std::wstring propsMode, propsFill;
+        for (size_t i = 2; i + 2 < args.size(); i++) {
+            if (args[i] == L"--props") {
+                propsMode = args[i + 1];
+                propsFill = args[i + 2];
+            }
+        }
         return CmdInstall(args[1], mode, hasFlag(L"--force"), asJson,
-                          onlyReq);
+                          onlyReq, propsMode, propsFill);
     }
     if (verb == L"uninstall") {
         if (!hasFlag(L"--yes")) {

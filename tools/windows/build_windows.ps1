@@ -29,6 +29,10 @@ param(
     [switch]$SkipDrivers = $false,
     [switch]$SkipFlutter = $false,
     [switch]$SkipHostX86 = $false,
+    # [加固 2026-11-30] 跳过 [3b] 测试目标编译——这些目标只服务 smoke 门禁，
+    # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
+    # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
+    [switch]$SkipTestTargets = $false,
     [switch]$Force = $true
 )
 
@@ -171,6 +175,20 @@ function Assert-Fresh {
     return $item
 }
 
+# -------------------------------------------------------------------------
+# Progress UI step mirroring (2026-11-24): when the release orchestrator
+# runs this script with AURADSP_PROGRESS_EVENTS pointing at its relay
+# events file, step banners are appended there as JSON lines so they show
+# in the same progress window. No env var = no-op; any failure is silent.
+# -------------------------------------------------------------------------
+function Send-UiStep([string]$Text) {
+    if (-not $env:AURADSP_PROGRESS_EVENTS) { return }
+    try {
+        $json = '{"t":"step","text":"' + $Text + '"}'
+        [IO.File]::AppendAllText($env:AURADSP_PROGRESS_EVENTS, $json + "`n", (New-Object System.Text.UTF8Encoding $false))
+    } catch { }
+}
+
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "         AuraDSP Windows 全栈构建与产物整理流水线           " -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
@@ -184,6 +202,7 @@ Write-Host "`n"
 # Step 1: 进程锁定检测与自动释放
 # -------------------------------------------------------------------------
 Write-Host "[1/6] 检查运行中进程与文件锁..." -ForegroundColor Yellow
+Send-UiStep "[1/6] 检查运行中进程与文件锁..."
 
 # 清理**本仓库构建树**相关的残留 MSBuild/cmake 进程（详见 Stop-StaleBuildProcesses）。
 Stop-StaleBuildProcesses
@@ -210,6 +229,7 @@ else {
 # -------------------------------------------------------------------------
 if (-not $SkipEngine) {
     Write-Host "`n[2/6] 检查与编译 C++ 核心引擎 (auradsp_engine.dll)..." -ForegroundColor Yellow
+Send-UiStep "[2/6] 编译 C++ 核心引擎..."
     $EngineOutDir = Join-Path $ProjectRoot "core\desktop\windows\out"
 
     Write-Host "  配置 CMake (预设 windows-x64，构建树 build/windows/x64)..."
@@ -237,13 +257,18 @@ if (-not $SkipEngine) {
     if ($ApoEngine) { $EngineTargets += "auradsp_engine_apo" }
 
     Write-Host "  编译 $BuildType 引擎动态库$(if ($HostRemote) { '与进程外插件宿主' })..."
-    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $EngineTargets + "--", "-m:$BuildJobs") `
+    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $EngineTargets + "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_engine.log")
 
     $EngineDll = Join-Path $EngineOutDir "$BuildType\auradsp_engine.dll"
     $EngineItem = Assert-Fresh -Path $EngineDll -Label "核心引擎 "
     $EngineSize = $EngineItem.Length
     Write-Host "  -> 核心引擎就绪: auradsp_engine.dll ($([math]::Round($EngineSize / 1MB, 2)) MB)" -ForegroundColor Green
+
+    # smoke 的引擎 DLL 第一候选是 test\auradsp_engine.dll（本地放置的
+    # 便捷副本）：每轮构建后以新鲜产物覆盖，防止旧副本遮蔽新构建
+    # （2026-11-24 批A 门禁实踩：冻结旧副本令 liveprog/gmem 冒烟跑旧 DLL）。
+    Copy-Item -LiteralPath $EngineDll -Destination (Join-Path $ProjectRoot "test\auradsp_engine.dll") -Force
 
     if ($ApoEngine) {
         $ApoEngineDll = Join-Path $EngineOutDir "$BuildType\auradsp_engine_apo.dll"
@@ -265,7 +290,7 @@ if (-not $SkipEngine) {
                     "-B", $X86BuildDir, "-G", "Visual Studio 18 2026", "-A", "Win32") | Out-Null
             }
             Invoke-Clean @("cmake", "--build", $X86BuildDir, "--config", $BuildType,
-                "--target", "plugin_host_x86", "--", "-m:$BuildJobs") `
+                "--target", "plugin_host_x86", "--", "-m:$BuildJobs", "-nodeReuse:false") `
                 -Log (Join-Path $ProjectRoot "build\reports\build_host_x86.log")
             $PluginHostX86Exe = Join-Path $EngineOutDir "$BuildType\plugin_host_x86.exe"
             if (Test-Path $PluginHostX86Exe) {
@@ -290,6 +315,7 @@ else {
 # -------------------------------------------------------------------------
 if (-not $SkipDrivers) {
     Write-Host "`n[3/6] 检查与编译 C++ 驱动常驻桥..." -ForegroundColor Yellow
+Send-UiStep "[3/6] 编译 C++ 驱动常驻桥..."
     $DriversOutDir = Join-Path $ProjectRoot "core\desktop\windows-drivers\out"
 
     Write-Host "  配置 CMake (预设 windows-x64；桥与引擎同一构建树)..."
@@ -297,11 +323,11 @@ if (-not $SkipDrivers) {
         -Log (Join-Path $ProjectRoot "build\reports\cmake_configure_drivers.log") | Out-Null
 
     Write-Host "  编译桥接动态库 (auradsp_bridges: vm / vaio / asio)..."
-    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auradsp_bridges", "--", "-m:$BuildJobs") `
+    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auradsp_bridges", "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_bridges.log")
 
     Write-Host "  编译 ASIO 虚拟驱动 (auraasio_driver，发行包必需)..."
-    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auraasio_driver", "--", "-m:$BuildJobs") `
+    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auraasio_driver", "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_asio.log")
     $AsioDrvPath = Join-Path $DriversOutDir "$BuildType\auraasio_driver.dll"
     if (Test-Path $AsioDrvPath) {
@@ -337,20 +363,25 @@ else {
 # 标准构建不会产出，于是**干净构建后跑门禁必然 FAIL 13 项**——
 # 与代码质量无关，纯粹是前置产物缺失。
 # 故把它们并入构建流水线：门禁要跑，先把门禁要用的东西建出来。
-if (-not $SkipDrivers) {
+if ($SkipTestTargets) {
+    Write-Host "`n[3b/6] 已按 -SkipTestTargets 跳过 smoke 测试目标编译" -ForegroundColor DarkYellow
+    Write-Host "  -> 注意：smoke 门禁需另行 run_smoke_relevant.bat" -ForegroundColor DarkYellow
+} elseif (-not $SkipDrivers) {
     Write-Host "`n[3b/6] 编译 smoke 门禁依赖的测试目标..." -ForegroundColor Yellow
+Send-UiStep "[3b/6] 编译 smoke 测试目标..."
     $TestTargets = @(
         "test_plugin_chain", "test_host_quarantine", "test_dll_dirs",
         "rt_drain_test", "vaio_pump_wait_test", "vm_detect",
         "vm_pump_test", "vm_parallel_test", "apo_inspect",
-        "silence_gate_test", "AuraApo", "apo_config"
+        "silence_gate_test", "AuraApo", "apo_config",
+        "channel_map_test", "auradsp_test_latency", "apo_engine_test"
     )
-    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $TestTargets + "--", "-m:$BuildJobs") `
+    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $TestTargets + "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_test_targets.log")
     # 校验产物：多数是 .exe，AuraApo 是 DLL（APO 驱动），按实际扩展名找。
     $Missing = @()
     foreach ($t in $TestTargets) {
-        $ext = if ($t -eq "AuraApo") { ".dll" } else { ".exe" }
+        $ext = if ($t -eq "AuraApo") { ".dll" } elseif ($t -eq "auradsp_test_latency") { ".clap" } else { ".exe" }
         $hit = @(Get-ChildItem -Path (Join-Path $ProjectRoot "core\desktop") -Filter "$t$ext" `
             -Recurse -File -ErrorAction SilentlyContinue)
         if ($hit.Count -eq 0) { $Missing += "$t$ext" }
@@ -359,13 +390,35 @@ if (-not $SkipDrivers) {
         throw "smoke 门禁依赖的测试目标未产出: $($Missing -join ', ')"
     }
     Write-Host "  -> 测试目标就绪: $($TestTargets.Count) 个" -ForegroundColor Green
+
+    # apo_engine_test 要求 auradsp_engine_apo.dll 与 AuraApo.dll 同目录
+    # （windows-drivers\out\<Config>）：AuraApo 由本步构建直接落位，纪律版
+    # 引擎来自 Step 2 的引擎树产物——复制新鲜件对齐三件套，不再靠手动放置
+    # （2026-11-24 批A 门禁实踩：同目录旧件冻结致参数块版本不一致全红）。
+    $ApoSrc = Join-Path $ProjectRoot "core\desktop\windows\out\$BuildType\auradsp_engine_apo.dll"
+    $ApoDstDir = Join-Path $ProjectRoot "core\desktop\windows-drivers\out\$BuildType"
+    if ((Test-Path $ApoSrc) -and (Test-Path $ApoDstDir)) {
+        Copy-Item -LiteralPath $ApoSrc -Destination $ApoDstDir -Force
+        Write-Host "  -> APO 测试三件套已对齐: auradsp_engine_apo.dll 已同步到驱动产物目录" -ForegroundColor Green
+    }
 }
 
 # -------------------------------------------------------------------------
 # Step 4: 编译 Flutter 桌面应用 (auradsp_app.exe)
 # -------------------------------------------------------------------------
+# MilkDrop 脚本开发源在仓库 assets/milkdrop，Flutter 只能打包包内资源，
+# 构建前镜像一份，避免"开发目录有、包里没有"的漂移。
+if (-not $SkipFlutter) {
+    Write-Host "`n[3c/6] 同步 MilkDrop 脚本到 Flutter 资源..." -ForegroundColor Yellow
+    python "$ProjectRoot\tools\resource_pipeline\sync_milkdrop_assets.py"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  -> 警告: MilkDrop 脚本镜像失败，包内预设可能缺件或与开发源不一致" -ForegroundColor DarkYellow
+    }
+}
+
 if (-not $SkipFlutter) {
     Write-Host "`n[4/6] 编译 Flutter 桌面端 (auradsp_app)..." -ForegroundColor Yellow
+Send-UiStep "[4/6] 编译 Flutter 桌面端..."
     $FlutterAppDir = Join-Path $ProjectRoot "app\auradsp_app"
     Set-Location $FlutterAppDir
 
@@ -399,6 +452,7 @@ else {
 # Step 5: 整理与归集发布包 (dist/AuraDSP-Windows-x64)
 # -------------------------------------------------------------------------
 Write-Host "`n[5/6] 规整分发产物与声学资源目录..." -ForegroundColor Yellow
+Send-UiStep "[5/6] 规整分发产物与资源目录..."
 $DistRoot = Join-Path $ProjectRoot "dist"
 $DistPortable = Join-Path $DistRoot "AuraDSP-Windows-x64"
 
@@ -454,6 +508,56 @@ else {
     Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
 }
 
+# projectM 桥（可选件）：环境变量 AURADSP_PROJECTM_SDK 指向
+# libprojectM 安装 SDK 时，构建桥并把 auradsp_projectm_bridge.dll
+# 与 projectM-4.dll 放进 staging 根（与主程序同目录，符合 DLL
+# 落点规矩），MilkDrop 原生渲染随包可用。SDK 缺失或构建失败时
+# 仅警告跳过——App 无桥时自动回落程序化样式，不阻断发行。
+$PmSdk = $env:AURADSP_PROJECTM_SDK
+if ($PmSdk -and (Test-Path (Join-Path $PmSdk "lib\projectM-4.lib"))) {
+    Write-Host "  构建 projectM 桥 (SDK: $PmSdk)..."
+    $PmSrc = Join-Path $ProjectRoot "core\desktop\visualizer\projectm_bridge"
+    $PmBuild = Join-Path $ProjectRoot "build\projectm-bridge"
+    $PmBridgeDll = Join-Path $PmBuild "Release\auradsp_projectm_bridge.dll"
+    # Freshness guard: the build tree persists across runs, so a
+    # failed build would otherwise leave a previous DLL in place
+    # and Test-Path below would stage it as this run's product
+    # (the repo's known stale-staging accident pattern). Delete
+    # the target first and check BOTH cmake exit codes.
+    if (Test-Path $PmBridgeDll) { Remove-Item $PmBridgeDll -Force }
+    $PmBuildRc = 1
+    cmake -S $PmSrc -B $PmBuild -G "Visual Studio 18 2026" -A x64 -DAURADSP_BUILD_PROJECTM_BRIDGE=ON -DAURADSP_PROJECTM_ROOT=$PmSdk | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        cmake --build $PmBuild --config Release -j 4 | Out-Null
+        $PmBuildRc = $LASTEXITCODE
+    }
+    $PmCoreDll = Join-Path $PmSdk "bin\projectM-4.dll"
+    if ($PmBuildRc -eq 0 -and (Test-Path $PmBridgeDll) -and (Test-Path $PmCoreDll)) {
+        Copy-Item $PmBridgeDll $DistPortable -Force
+        Copy-Item $PmCoreDll $DistPortable -Force
+        # 落地核对：复制后必须真的在 dist 里，否则等于"以为打了、其实没打"。
+        $PmStagedBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
+        $PmStagedCore = Join-Path $DistPortable "projectM-4.dll"
+        if ((Test-Path $PmStagedBridge) -and (Test-Path $PmStagedCore)) {
+            Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
+        }
+        else {
+            Write-Host "  -> 错误: projectM 桥复制后未见于 dist (bridge=$(Test-Path $PmStagedBridge) core=$(Test-Path $PmStagedCore))，MilkDrop 将回落程序化样式" -ForegroundColor Red
+        }
+    }
+    else {
+        Write-Host "  -> 警告: projectM 桥构建未产出 (cmake.rc=$PmBuildRc bridge=$(Test-Path $PmBridgeDll) core=$(Test-Path $PmCoreDll))，包内无 MilkDrop 原生渲染" -ForegroundColor DarkYellow
+    }
+}
+else {
+    if (-not $PmSdk) {
+        Write-Host "  -> 跳过 projectM 桥: 未设置 AURADSP_PROJECTM_SDK，MilkDrop 将回落程序化样式" -ForegroundColor DarkYellow
+    }
+    else {
+        Write-Host "  -> 跳过 projectM 桥: SDK 缺少 lib\projectM-4.lib (SDK=$PmSdk)" -ForegroundColor DarkYellow
+    }
+}
+
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
 # 工作区状态 / 顶层二进制 SHA256），使绿色包可追溯。
 Write-Host "  写入发行产物清单 (build-info.txt)..."
@@ -470,11 +574,24 @@ else {
 # -------------------------------------------------------------------------
 if ($BuildAddons) {
     Write-Host "`n[6/6] 生成独立扩展资源包 (tools/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
+Send-UiStep "[6/6] 生成独立扩展资源包..."
     python "$ProjectRoot\tools\resource_pipeline\build_packages.py"
 }
 
 if ($Package) {
     Write-Host "`n打包绿色便携 zip 归档..." -ForegroundColor Yellow
+    # INS-4（2026-11-30 增量审查）：直压前必须过非 warn 驱动签名门。
+    # 此前本路径只有 Step 5 staging 的 warn-only 检查，等于无门——
+    # 2026-11-29 的未签名包正是这样出的。verify 模式只验签不打包，
+    # 失败即中止，绝不带着未签名驱动出 zip。
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        throw "打包前签名验证需要 python，未找到——拒绝在无签名门的情况下出包"
+    }
+    Write-Host "  打包前驱动签名验证 (pack.py --mode verify)..."
+    python $PackPy --mode verify --staging $DistPortable
+    if ($LASTEXITCODE -ne 0) {
+        throw "驱动签名验证未通过 (exit=$LASTEXITCODE)，拒绝打包——详见上方 pack 输出"
+    }
     $ZipPath = Join-Path $DistRoot "AuraDSP-Windows-x64.zip"
     if (Test-Path $ZipPath) {
         Remove-Item -Path $ZipPath -Force
