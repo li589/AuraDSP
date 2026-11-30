@@ -1624,3 +1624,28 @@ yquist * 0.999，
 - **上游同步冲突风险**：中（改 `JamesDSPLib` 布局、块存储切分与
   stage_reverb；升级时须同步移植快照分区与差值加宽，且核对
   jdsp_create/install_block_storage 的全部调用点）。
+
+## P-072 multimodalEQ.c + jdsp_header.h — IIR 系数影子双缓冲（2026-12-01，R-C06）
+
+- **问题**：`operatingMode>0` 的 IIR 路径无发布纪律——控制线程
+  `MultimodalEqualizerAxisInterpolation` 直接改写 `mEQ.c1/c2/d0/d1/
+  sec/nSec/overallGain`，RT `MultimodalEqualizerProcess` 逐样本读
+  同一组数组：改写中途 nSec（步长）与 sec（段数）已变而系数未齐，
+  撕裂的极点组合可瞬时不稳定。原生 hammer（race_iir：双 zigzag
+  ±24 dB/段设计以 order 6 对刷 + 有界信号处理线程）在修复前实测
+  输出非有限/越界（rc=1）。
+- **修法**：与 P-064 FIR 双缓冲同范式。`MultimodalEQ` 新增 B 集
+  （`c1S/c2S/d0S/d1S/secS/nSecS/overallGainS`），A 集即原生字段；
+  控制线程只写非活动集，写满置 `iirPending`，由 `eq_publish_iir`
+  在 P-064 同款守卫（RT 在途且自上次发布未跑满 1 块则延后）下
+  原子翻转 `iirActive` 发布，延后者由下一次 AxisInterpolation /
+  Enable 重试。RT 在块首一次性载入活动集指针/步长/段数/总增益，
+  块内只读；z1/z2 状态两集共享（换代不清状态，与既有更新语义
+  一致）。RT 路径零分配、零锁、零 IO（仅多一次原子载入）。
+- **行为影响**：稳态系数与旧实现逐样本一致；并发更新下由「可能
+  撕裂」变为「块边界整集切换」。模式在 FIR/IIR 间切换的口径不变。
+- **验收**：`multimodal_eq_concurrency_test race_iir`（新增 ctest
+  `multimodal_eq_iir_race`，Win/Linux 双注册）修复前红、修复后绿；
+  既有 frozen/race、dsp_boundary 与 EQ 系列 smoke 回归全绿。
+- **上游同步冲突风险**：中（改 `MultimodalEQ` 布局与 IIR 设计/
+  处理路径；升级时须同步移植影子集与发布守卫）。

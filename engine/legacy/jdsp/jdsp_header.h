@@ -616,6 +616,21 @@ typedef struct
 	float z2_AR[(NUMPTS - 1) * MAXSECTIONS];
 	float overallGain;
 	char sec[NUMPTS - 1];
+	/* [PATCHED-AuraDSP P-072] IIR 系数影子集（B 集；A 集即上方原生
+	 * 字段）。控制线程只写非活动集，写满后由 eq_publish_iir 在
+	 * P-064 同款守卫满足时原子翻转 iirActive 发布；RT 在块首一次
+	 * 性载入活动集指针/步长、块内只读，杜绝系数撕裂。z1/z2 状态
+	 * 两集共享（换代不清状态，与既有系数更新语义一致）。 */
+	float c1S[(NUMPTS - 1) * MAXSECTIONS];
+	float c2S[(NUMPTS - 1) * MAXSECTIONS];
+	float d0S[(NUMPTS - 1) * MAXSECTIONS];
+	float d1S[(NUMPTS - 1) * MAXSECTIONS];
+	float overallGainS;
+	int nSecS;
+	char secS[NUMPTS - 1];
+	volatile long iirActive;	/* 0 = A 集，1 = B 集 */
+	volatile long iirSwapProc;	/* 上次发布时的 convProcCount 快照 */
+	char iirPending;		/* 影子集已写满、待发布 */
 } MultimodalEQ;
 extern unsigned int HSHOSVF(double fs, double fc, unsigned int filterOrder, double gain, double overallGainDb, float *c1, float *c2, float *d0, float *d1, float *overallGain);
 typedef struct
