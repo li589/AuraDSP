@@ -445,6 +445,15 @@ void main() {
       await _pumpFrames(tester);
 
       expect(elevationCalls, 1);
+      // INS-5：拒绝后先弹确认框，此时只探过一轮、尚未报错页；
+      // 点 Continue 后才走降级复探（第二轮），探针仍拒绝 → 错误页。
+      expect(find.text('Administrator rights not granted'), findsOneWidget);
+      expect(
+        inspector.operations.where((op) => op.startsWith('list:')),
+        hasLength(1),
+      );
+      await tester.tap(find.text('Continue anyway'));
+      await _pumpFrames(tester);
       expect(
         inspector.operations.where((op) => op.startsWith('list:')),
         hasLength(2),
