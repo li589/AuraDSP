@@ -240,10 +240,10 @@ class ProjectMNativeBridge
         _load = library.lookupFunction<_LoadC, _LoadDart>(
           'auradsp_projectm_load_preset',
         );
-        _requestLoad = library.lookupFunction<_RequestLoadC, _RequestLoadDart>(
+        _requestLoad = library.lookupFunction<_RequestLoadC, RequestLoadDart>(
           'auradsp_projectm_request_preset_load',
         );
-        _readLoad = library.lookupFunction<_ReadLoadC, _ReadLoadDart>(
+        _readLoad = library.lookupFunction<_ReadLoadC, ReadLoadDart>(
           'auradsp_projectm_read_preset_load',
         );
         _render = library.lookupFunction<_RenderC, _RenderDart>(
