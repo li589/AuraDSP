@@ -803,13 +803,19 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (elevation.resume) {
         std::wstring oldState = elevation.resumeSession + L"\\resume_options.json";
         std::wstring newState = session + L"\\resume_options.json";
-        if (GetFileAttributesW(oldState.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            if (!CopyFileW(oldState.c_str(), newState.c_str(), FALSE)) {
-                DeleteTreeBestEffort(session);
-                return Fail(L"Cannot protect the elevated resume state.");
-            }
-            cmd += L" --resume-options \"" + newState + L"\"";
+        // INS-1: missing resume state must fail closed. The old code
+        // silently launched the elevated wizard without --resume-options,
+        // which then installed with default options (default dir,
+        // asio/vaio=true) via auto-start -- the opposite of fail-closed.
+        if (GetFileAttributesW(oldState.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            DeleteTreeBestEffort(session);
+            return Fail(L"Elevated resume state is missing.");
         }
+        if (!CopyFileW(oldState.c_str(), newState.c_str(), FALSE)) {
+            DeleteTreeBestEffort(session);
+            return Fail(L"Cannot protect the elevated resume state.");
+        }
+        cmd += L" --resume-options \"" + newState + L"\"";
         cmd += L" --elevated --protected-session \"" + session + L"\"";
     }
     cmd += L" --setup-exe \"" + setupImage + L"\" --payload-off ";

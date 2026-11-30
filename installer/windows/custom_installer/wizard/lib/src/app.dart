@@ -365,7 +365,16 @@ class _SetupShellState extends State<SetupShell> {
 
   Future<void> _restoreResumeOptions() async {
     final path = widget.args.resumeOptions;
-    if (path == null) return;
+    if (path == null) {
+      // INS-1（2026-11-30 增量审查）：提权重启必须携带 resume 状态。
+      // 缺失时若放行，_options 保持默认值（默认目录 + asio/vaio=true）
+      // 且 autoStart 会直接以默认选项安装——与 fail-closed 宣称矛盾。
+      // 引导壳已在源头拦截（缺文件即 Fail），此处为向导侧第二道门。
+      if (widget.args.elevated) {
+        throw StateError('提权重启缺少 resume 状态文件，拒绝以默认选项继续安装');
+      }
+      return;
+    }
     _validateProtectedSession();
     try {
       final j =

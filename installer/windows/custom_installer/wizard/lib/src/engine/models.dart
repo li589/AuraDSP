@@ -33,7 +33,13 @@ class InstallOptions {
     ddcPresets = m.components.contains('ddc');
   }
 
+  /// resume 状态的模式版本（INS-6）：写入方与读回方必须同版，
+  /// 旧版/无版状态一律拒绝——该文件跨 UAC 边界且位于用户可写
+  /// 目录，字段缺失时绝不允许猜默认值。
+  static const int resumeSchemaVersion = 1;
+
   Map<String, dynamic> toJson() => {
+        'version': resumeSchemaVersion,
         'installDir': installDir,
         'allUsers': allUsers,
         'asio': asio,
@@ -45,17 +51,35 @@ class InstallOptions {
         'closeRunningApps': closeRunningApps,
       };
 
-  factory InstallOptions.fromJson(Map<String, dynamic> j) => InstallOptions(
-        installDir: j['installDir'] as String,
-        allUsers: j['allUsers'] as bool? ?? false,
-        asio: j['asio'] as bool? ?? true,
-        vaio: j['vaio'] as bool? ?? true,
-        ddcPresets: j['ddcPresets'] as bool? ?? true,
-        desktopShortcut: j['desktopShortcut'] as bool? ?? true,
-        startMenuShortcut: j['startMenuShortcut'] as bool? ?? true,
-        autostart: j['autostart'] as bool? ?? false,
-        closeRunningApps: j['closeRunningApps'] as bool? ?? false,
-      );
+  factory InstallOptions.fromJson(Map<String, dynamic> j) {
+    // INS-6（2026-11-30 增量审查）：此前缺字段默认 asio/vaio=true，
+    // 一份被截断/伪造的 resume 状态能静默 opt-in 驱动级组件。
+    // 合法状态由本类 toJson 产出、字段恒全；缺版本或缺组件字段
+    // 一律抛 FormatException，由恢复路径 fail-closed 报错中止。
+    if (j['version'] != resumeSchemaVersion) {
+      throw FormatException(
+          'resume 状态版本不受支持：${j['version']}（期望 $resumeSchemaVersion）');
+    }
+    bool requiredBool(String key) {
+      final v = j[key];
+      if (v is! bool) {
+        throw FormatException('resume 状态缺组件字段或类型不对：$key');
+      }
+      return v;
+    }
+
+    return InstallOptions(
+      installDir: j['installDir'] as String,
+      allUsers: j['allUsers'] as bool? ?? false,
+      asio: requiredBool('asio'),
+      vaio: requiredBool('vaio'),
+      ddcPresets: requiredBool('ddcPresets'),
+      desktopShortcut: j['desktopShortcut'] as bool? ?? false,
+      startMenuShortcut: j['startMenuShortcut'] as bool? ?? false,
+      autostart: j['autostart'] as bool? ?? false,
+      closeRunningApps: j['closeRunningApps'] as bool? ?? false,
+    );
+  }
 }
 
 class ManifestFile {
