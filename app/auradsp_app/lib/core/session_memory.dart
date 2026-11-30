@@ -132,7 +132,44 @@ abstract final class SessionMemory {
   /// 读取会话快照
   static Map<String, dynamic>? load() {
     final read = DocumentStore.readJson(sessionPath);
-    return read.ok ? read.data : null;
+    if (!read.ok) {
+      // SES-2：语法损坏的会话文件先隔离留证——否则启动随后的
+      // 无条件 save 会以默认态无备份覆盖（文件不存在时为空操作）。
+      _quarantineSessionFile();
+      return null;
+    }
+    final data = read.data!;
+    if (_hasUnsupportedVersion(data)) {
+      // SES-2：版本字段畸形（字符串等不可解析）或未来版本（> 9，
+      // 与 save() 写出的当前版本对应）的 parameters 按设计不回放，
+      // 但原文件可能是新版本写下的完整状态——先隔离留证再返回，
+      // 启动保存默认态时不丢原件。缺失/null 版本走旧版兼容回放
+      // 口径（既有测试钉死），不在此列。
+      _quarantineSessionFile();
+    }
+    return data;
+  }
+
+  static bool _hasUnsupportedVersion(Map<String, dynamic> session) {
+    final raw = session['version'];
+    if (raw == null) return false;
+    final v = _parseIntegralVersion(raw);
+    return v == null || v > 9;
+  }
+
+  /// 把当前 session_state.json 改名隔离为 `.corrupt-<毫秒戳>` 留证
+  /// （与预设 _quarantineCorruptUserPreset / config 的 APP-01 口径
+  /// 一致）。失败只记账，不阻塞启动。
+  static void _quarantineSessionFile() {
+    try {
+      final file = File(sessionPath);
+      if (file.existsSync()) {
+        file.renameSync('$sessionPath.corrupt-'
+            '${DateTime.now().millisecondsSinceEpoch}');
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 恢复内存镜像（UI 启动初期，引擎未连接前）
