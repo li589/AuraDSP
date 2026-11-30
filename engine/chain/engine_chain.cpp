@@ -105,6 +105,23 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (h->p.spatial_enable.load(std::memory_order_relaxed)) {
         ms += LatencyMs(kLatSpatial, lat_sr);
     }
+    /* R-M03：自研过采样级（激励器 / 心理声学低音）的半带 FIR 群延迟
+     * kLatencySamples=21 样本——过采样湿声滞后 21 样本、干声被同长度
+     * 延迟对齐，故整级附加延迟恰为 21 样本。两级都在 ASRC 之外处理
+     * **设备率**样本（P-029），按设备采样率 sr 换算，不用工作率。
+     * 门控与处理函数的零量早退口径一致：量为 0 时恒等直通、无延迟，
+     * 不得计费；过采样关时同样不计。 */
+    if (h->p.exciter_enable.load(std::memory_order_relaxed) &&
+        h->p.exciter_oversample.load(std::memory_order_relaxed) &&
+        h->p.exciter_amount.load(std::memory_order_relaxed) > 0.0f) {
+        ms += FramesToMs((double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+    }
+    if (h->p.bass_enable.load(std::memory_order_relaxed) &&
+        h->p.bass_oversample.load(std::memory_order_relaxed) &&
+        h->p.bass_harmonics.load(std::memory_order_relaxed) > 0.0f &&
+        h->p.bass_harmonicblend.load(std::memory_order_relaxed) > 0.0f) {
+        ms += FramesToMs((double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+    }
     /* D7：ASRC 中转环形缓冲的结构延迟（实测其它部分落在噪声内，见头注释）。
      * 只在 ASRC 真正启用时计入，否则 inFs==fs、该式为 0 也无意义。 */
     if (h->jdsp.enableASRC) {
