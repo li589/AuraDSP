@@ -91,8 +91,10 @@ void main() {
       // 破坏：debug 直接断言崩溃、release 选中项空白/错位。级联库
       // 选中与会话恢复的历史路径都会产生这种状态。
       expect(tester.takeException(), isNull);
-      // 当前路径应以合成项显示其派生名，而不是崩溃或空白。
-      expect(find.text('x'), findsOneWidget);
+      // 当前路径应以合成项显示其派生名，而不是崩溃或空白。抽屉
+      // 正文是 ListView，MilkDrop 节在首屏之外（sliver 子项默认
+      // 被 finder 视为 offstage），故 skipOffstage: false。
+      expect(find.text('x', skipOffstage: false), findsOneWidget);
     },
   );
 
