@@ -394,6 +394,7 @@ def test_release_setup_unsigned_env_guard() -> None:
                 check("env 残留 + setup 模式：编排层 SystemExit", False)
             check("拒绝时未 spawn pack 子进程", run_mock.call_count == 0)
             # 不含 setup 的档位不受影响
+            run_mock.reset_mock()
             plan.run_pack("light", ("portable",), out_dir, what_if=False)
             check("env 残留但无 setup：正常 spawn", run_mock.call_count == 1)
         with mock.patch.object(win_plan_mod.subprocess, "run") as run_mock, \

@@ -10,6 +10,7 @@ Windows 的两个平台特性都封装在这里，不泄漏到通用编排：
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -141,6 +142,15 @@ class WindowsPlan:
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool) -> None:
+        # INS-12（2026-11-30 增量审查）：未签名测试后门不得经发布
+        # 编排进入发行 Setup。env 会被 pack 子进程逐层继承，构建机
+        # 环境残留时旧行为只警告一行就把引导壳验签编成恒真，且
+        # 产物无从分辨。本地测试请直调 pack.py（不经编排）。
+        if "setup" in modes and not what_if and \
+                os.environ.get("AURADSP_SETUP_UNSIGNED_TEST_ONLY") == "1":
+            raise die("环境残留 AURADSP_SETUP_UNSIGNED_TEST_ONLY=1，"
+                      "拒绝经发布编排构建 Setup：未签名测试口径不得"
+                      "进入发行产物；请清除该环境变量后重试")
         cmd = [sys.executable, str(PACK_PY),
                "--mode", ",".join(modes),
                "--resources", tier,
