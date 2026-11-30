@@ -1,4 +1,6 @@
 // 根目录装载的契约：内置只读在前、用户目录可删在后、空目录不出现。
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_library.dart';
@@ -36,6 +38,52 @@ void main() {
     expect(roots.single.builtin, isFalse);
     expect(roots.single.label, 'my visuals');
     expect(roots.single.presets.single.displayName, 'b');
+  });
+
+  test('VIZ-5: a throwing lister degrades to empty instead of escaping', () {
+    // 目录在 exists 检查后被删/被换、或无读权限时，真实 lister 的
+    // listSync 会抛 FileSystemException。此前异常直接穿透
+    // build/resolveBuiltinDir，对话框与抽屉打开即崩；且首个候选
+    // 抛错会短路 resolveBuiltinDir 的后续候选回退。
+    List<MilkdropDirItem> throwing(String dir) =>
+        throw FileSystemException('simulated unreadable', dir);
+
+    expect(
+      MilkdropRoots.build(
+        builtinDir: '/gone',
+        userDirs: const ['/alsogone'],
+        lister: throwing,
+      ),
+      isEmpty,
+    );
+    expect(
+      MilkdropRoots.resolveBuiltinDir(
+        exeDir: '/gone',
+        fallback: '/alsogone',
+        lister: throwing,
+      ),
+      isNull,
+    );
+  });
+
+  test('VIZ-5: resolveBuiltinDir falls back past an unreadable candidate',
+      () {
+    List<MilkdropDirItem> flaky(String dir) {
+      if (dir.contains('gone')) {
+        throw FileSystemException('simulated unreadable', dir);
+      }
+      return fakeTree({
+        '/ok/resources/milkdrop': ['a.milk'],
+      })(dir);
+    }
+
+    // 首候选（manifest）抛错时应继续尝试 exeDir 候选并命中。
+    final resolved = MilkdropRoots.resolveBuiltinDir(
+      manifestDir: '/gone',
+      exeDir: '/ok',
+      lister: flaky,
+    );
+    expect(resolved, '/ok/resources/milkdrop');
   });
 
   test('empty or duplicate directories are dropped', () {
