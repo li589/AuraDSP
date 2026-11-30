@@ -157,6 +157,8 @@ static int RunRefreshRace(void) {
  * committed design must be the one audible afterwards. The iir_st
  * control case proves the same sequence is bounded when updates
  * land between blocks. */
+static float g_iir_bound = 24.0f;
+
 static void* IirProcessLoop(void* arg) {
     JamesDSPLib* jdsp = (JamesDSPLib*)arg;
     TestStore(&g_started, 1);
@@ -174,8 +176,8 @@ static void* IirProcessLoop(void* arg) {
         for (int i = 0; i < 256; ++i) {
             const float a = jdsp->tmpBuffer[0][i];
             const float b = jdsp->tmpBuffer[1][i];
-            if (!isfinite(a) || !isfinite(b) || fabsf(a) > 24.0f ||
-                fabsf(b) > 24.0f) {
+            if (!isfinite(a) || !isfinite(b) || fabsf(a) > g_iir_bound ||
+                fabsf(b) > g_iir_bound) {
                 TestStore(&g_stop, 1);
                 TestStore(&g_failed, 1);
                 break;
@@ -207,7 +209,7 @@ static double SteadyGainDb(JamesDSPLib* jdsp, double freqHz) {
     return 20.0 * log10(rms / (0.5 / sqrt(2.0)));
 }
 
-static int RunIirRace(void) {
+static int RunIirRace(int hot) {
     JamesDSPGlobalMemoryAllocation();
     JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
     if (!jdsp) return 1;
@@ -219,16 +221,23 @@ static int RunIirRace(void) {
     }
     double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
     FillAxis(freq, gainA);
-    /* Mild zigzags (+/-3 dB points, +/-6 dB shelves): individually
-     * stable and flip-safe with carried state (see iir_st control),
-     * but the two designs differ in every section coefficient, and
-     * the hammer also alternates operatingMode 1<->3 so nSec/sec —
-     * the stride and loop bounds — are in play for a torn read. */
+    /* Mild (race_iir): +/-3 dB zigzags, operatingMode alternates
+     * 1<->3 so nSec/sec — the stride and loop bounds — are in play;
+     * bound 24 is ~19x the single-thread control peak (1.237).
+     * Hot (race_iir_hot): +/-12 dB zigzags at order 6. The composite
+     * is stable but hot single-threaded (measured peak 153 for the
+     * same block-boundary flip sequence), so the bound is 1e6: only
+     * a genuinely unstable torn pole set (exponential growth) or a
+     * NaN can trip it. Pre-fix this mode fails reliably; the mild
+     * mode alone does not convict (torn mixtures of mild designs
+     * stay bounded), which is why both modes exist. */
+    const double amp = hot ? 12.0 : 3.0;
+    g_iir_bound = hot ? 1.0e6f : 24.0f;
     for (int i = 0; i < NUMPTS; ++i) {
-        gainA[i] = (i & 1) ? -3.0 : 3.0;
+        gainA[i] = (i & 1) ? -amp : amp;
         gainB[i] = -gainA[i];
     }
-    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainA);
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, hot ? 2 : 1, freq, gainA);
     MultimodalEqualizerEnable(jdsp, 1);
     TestStore(&g_stop, 0);
     TestStore(&g_started, 0);
@@ -248,8 +257,9 @@ static int RunIirRace(void) {
 #endif
     }
     for (int i = 0; i < 20000 && !TestLoad(&g_failed); ++i)
-        MultimodalEqualizerAxisInterpolation(jdsp, 0, (i & 1) ? 3 : 1,
-                                             freq, (i & 1) ? gainB : gainA);
+        MultimodalEqualizerAxisInterpolation(
+            jdsp, 0, hot ? 2 : ((i & 1) ? 3 : 1),
+            freq, (i & 1) ? gainB : gainA);
     TestStore(&g_stop, 1);
     pthread_join(thread, NULL);
     const int failed = TestLoad(&g_failed);
@@ -341,7 +351,8 @@ static int RunIirSingleThread(void) {
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
-    if (strcmp(mode, "race_iir") == 0) return RunIirRace();
+    if (strcmp(mode, "race_iir") == 0) return RunIirRace(0);
+    if (strcmp(mode, "race_iir_hot") == 0) return RunIirRace(1);
     if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
     return RunFrozenUpdate();
 }
