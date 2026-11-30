@@ -317,17 +317,12 @@ void main() {
       final sep = Platform.pathSeparator;
       final bad = File('${dir.path}${sep}AAA_SES5_Bad.json');
       final good = File('${dir.path}${sep}ZZZ_SES5_Good.json');
-      bad.writeAsStringSync(jsonEncode({
-        'schemaVersion': 4,
-        'name': 'SES5 Bad',
-        'parameters': <dynamic>[], // 结构畸形：parameters 必须是 Map
-      }));
-      good.writeAsStringSync(jsonEncode({
-        'schemaVersion': 4,
-        'name': 'SES5 Good',
-        'createdAt': DateTime.now().toIso8601String(),
-        'parameters': {'post': {'gain': 0.5}},
-      }));
+      // 结构畸形：parameters 是数组而非 Map（JSON 语法本身合法）。
+      bad.writeAsStringSync(
+          '{"schemaVersion":4,"name":"SES5 Bad","parameters":[]}');
+      good.writeAsStringSync('{"schemaVersion":4,"name":"SES5 Good",'
+          '"createdAt":"2026-11-30T00:00:00.000",'
+          '"parameters":{"post":{"gain":0.5}}}');
       try {
         final all = PresetLibrary.listAll();
         expect(all.any((p) => p.name == 'SES5 Good'), isTrue,
