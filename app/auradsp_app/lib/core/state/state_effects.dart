@@ -1004,6 +1004,13 @@ extension StateEffects on AppModel {
   /// ViPER 三模式 = 谐波配方宏（0=自然低音 / 1=纯净低音 / 2=超重低音）。
   /// 不再碰 shelf 引擎；配方写入谐波三滑块（随后的 slider 恢复会覆盖为快照真值）。
   void setBassMode(int mode) {
+    // APP-7（2026-11-30 增量审查）：等值短路，与引擎 hook 的
+    // change-only 口径（ENG-4）对齐。手调谐波/blend 滑块时每个
+    // tick 都调 setBassMode(3) 标记自定义，此前无短路 → 逐 tick
+    // 重发 bass.mode（APO 下多一次参数块写入与优先槽+依赖重放，
+    // 纯噪声）。会话/预设回放走 setInt 直发或 mode 后跟显式值，
+    // 不依赖同值重发重应用配方。
+    if (mode == bassMode) return;
     bassMode = mode;
     // [PATCHED-AuraDSP P-032] 必须把模式本身下发引擎：此前只写本地字段，
     // 引擎侧没有 bass.mode 参数 → 回读 getIntNullable 恒 null → isolate
