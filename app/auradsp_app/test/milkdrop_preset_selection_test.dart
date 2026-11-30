@@ -104,7 +104,9 @@ void main() {
         contains('/tmp/user/x.milk'),
       );
       // 合成项以 labelFor 派生名 'x' 显示，不是空白。
-      expect(find.text('x'), findsOneWidget);
+      // （DropdownButton 内部以 IndexedStack 叠放全部 item 子项
+      // 做尺寸测量，同一文案会出现多份，故只断言至少一份。）
+      expect(find.text('x'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );
