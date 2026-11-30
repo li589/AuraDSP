@@ -291,6 +291,10 @@ extension StateEffects on AppModel {
     }
   }
 
+  /// 测试探针：头部跟踪 UDP 接收器是否正在监听（APP-1/APP-2 回归用）。
+  @visibleForTesting
+  bool get headTrackerRunningForTesting => _headTracker.isRunning;
+
   void _startHeadTracker() {
     _headTracker
         .start(
