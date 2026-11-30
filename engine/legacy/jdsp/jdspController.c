@@ -346,8 +346,8 @@ static int jdsp_block_layout(float fs, float trueSampleRate, char enableASRC,
 
 static float *jdsp_create_block_storage(float fs, float trueSampleRate,
                                         char enableASRC, size_t blockSizeMax,
-                                        float *parts[6], size_t *scratch,
-                                        size_t *ringSize)
+                                        float *parts[6], float *snap[2],
+                                        size_t *scratch, size_t *ringSize)
 {
 	size_t count;
 	size_t bytes;
@@ -364,10 +364,16 @@ static float *jdsp_create_block_storage(float fs, float trueSampleRate,
 		if (work > SIZE_MAX - count)
 			return NULL;
 		count += work;
+		/* [PATCHED-AuraDSP P-071] 快照两分区（各 scratch）与块存储同生命周期 */
+		if (!jdsp_size_mul(*scratch, 2, &work))
+			return NULL;
+		if (work > SIZE_MAX - count)
+			return NULL;
+		count += work;
 	}
 	else
 	{
-		if (!jdsp_size_mul(blockSizeMax, 2, &count))
+		if (!jdsp_size_mul(blockSizeMax, 4, &count))
 			return NULL;
 	}
 	if (!jdsp_size_mul(count, sizeof(float), &bytes))
@@ -383,10 +389,14 @@ static float *jdsp_create_block_storage(float fs, float trueSampleRate,
 		parts[3] = parts[2] + *scratch;
 		parts[4] = parts[3] + *scratch;
 		parts[5] = parts[4] + *ringSize;
+		snap[0] = parts[5] + *ringSize;
+		snap[1] = snap[0] + *scratch;
 	}
 	else
 	{
 		parts[2] = parts[3] = parts[4] = parts[5] = NULL;
+		snap[0] = parts[1] + blockSizeMax;
+		snap[1] = snap[0] + blockSizeMax;
 	}
 	return storage;
 }
@@ -490,11 +500,17 @@ static void jdsp_drain_rt_for_free(JamesDSPLib *jdsp)
 
 static void jdsp_install_block_storage(JamesDSPLib *jdsp, size_t blockSizeMax,
                                        float *storage, float *parts[6],
+                                       float *snap[2],
                                        size_t scratch, size_t ringSize)
 {
 	float *oldStorage = jdsp->tmpBuffer[0];
 	for (int i = 0; i < 6; ++i)
 		jdsp->tmpBuffer[i] = parts[i];
+	/* [PATCHED-AuraDSP P-071] 快照随块存储一同安装（同一块 storage 内，
+	 * free(oldStorage) 即整体回收，无独立释放）。 */
+	jdsp->auraWidthSnap[0] = snap[0];
+	jdsp->auraWidthSnap[1] = snap[1];
+	jdsp->auraWidthSnapCap = jdsp->enableASRC ? scratch : blockSizeMax;
 	jdsp->blockSizeMax = blockSizeMax;
 	jdsp->asrcScratchSize = scratch;
 	jdsp->pw2BlockMemSize = ringSize;
@@ -505,12 +521,13 @@ static void jdsp_install_block_storage(JamesDSPLib *jdsp, size_t blockSizeMax,
 int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 {
 	float *parts[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+	float *snap[2] = { NULL, NULL };
 	float *storage;
 	size_t scratch, ringSize;
 	if (!jdsp || n == 0)
 		return 0;
 	storage = jdsp_create_block_storage(jdsp->fs, jdsp->trueSampleRate,
-		jdsp->enableASRC, n, parts, &scratch, &ringSize);
+		jdsp->enableASRC, n, parts, snap, &scratch, &ringSize);
 	if (!storage)
 		return 0;
 	jdsp_lock(jdsp);
@@ -520,7 +537,7 @@ int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 		free(storage);
 		return 0;
 	}
-	jdsp_install_block_storage(jdsp, n, storage, parts, scratch, ringSize);
+	jdsp_install_block_storage(jdsp, n, storage, parts, snap, scratch, ringSize);
 	jdsp_end_block_swap(jdsp);
 	jdsp_unlock(jdsp);
 	return 1;
@@ -718,7 +735,31 @@ static void stage_reverb(JamesDSPLib *jdsp, size_t n, const AuraStageGates *gate
 	if (jdsp->reverbEnabled)
 	{
 		double rin = jdsp->fxAutoGain[5] ? stage_rms(jdsp, n) : 0.0;
+		/* [PATCHED-AuraDSP P-071] freeverb.width > 1 真加宽（ENG-2）：vendor
+		 * width 域 0..1 已饱和渲染，进场快照与处理后输出的差值即混响贡献
+		 * 量，其 M/S 侧分量按真实宽度补放大、中分量不动——与 MC FDN 路径
+		 * 「只加宽湿声」语义一致；width<=1 或快照不可用时逐样本不变。 */
+		const float w = jdsp->auraFvWidth;
+		const int widen = (w > 1.0f && jdsp->auraWidthSnap[0] &&
+		                   jdsp->auraWidthSnap[1] && n <= jdsp->auraWidthSnapCap);
+		if (widen)
+		{
+			memcpy(jdsp->auraWidthSnap[0], jdsp->tmpBuffer[0], n * sizeof(float));
+			memcpy(jdsp->auraWidthSnap[1], jdsp->tmpBuffer[1], n * sizeof(float));
+		}
 		ReverbProcess(jdsp, n);
+		if (widen)
+		{
+			for (size_t i = 0; i < n; i++)
+			{
+				const float dL = jdsp->tmpBuffer[0][i] - jdsp->auraWidthSnap[0][i];
+				const float dR = jdsp->tmpBuffer[1][i] - jdsp->auraWidthSnap[1][i];
+				const float mid = (dL + dR) * 0.5f;
+				const float side = (dL - dR) * 0.5f;
+				jdsp->tmpBuffer[0][i] = jdsp->auraWidthSnap[0][i] + mid + side * w;
+				jdsp->tmpBuffer[1][i] = jdsp->auraWidthSnap[1][i] + mid - side * w;
+			}
+		}
 		stage_apply_fx_gain(jdsp, n, 5, rin);
 	}
 	else
@@ -2044,6 +2085,7 @@ int JamesDSPRefreshBlob(JamesDSPLib *jdsp, double targetFs)
 int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 {
 	float *parts[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+	float *snap[2] = { NULL, NULL };
 	float *storage;
 	size_t scratch, ringSize;
 	char enableASRC;
@@ -2122,10 +2164,10 @@ int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 			goto init_fail;
 	}
 	storage = jdsp_create_block_storage(jdsp->fs, jdsp->trueSampleRate,
-		jdsp->enableASRC, (size_t)n, parts, &scratch, &ringSize);
+		jdsp->enableASRC, (size_t)n, parts, snap, &scratch, &ringSize);
 	if (!storage)
 		goto init_fail;
-	jdsp_install_block_storage(jdsp, (size_t)n, storage, parts, scratch, ringSize);
+	jdsp_install_block_storage(jdsp, (size_t)n, storage, parts, snap, scratch, ringSize);
 	// Init IO control
 	JLimiterInit(jdsp);
 	JLimiterSetCoefficients(jdsp, -(double)(FLT_EPSILON * 10.0f), 100.0);
@@ -2254,6 +2296,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 	IntegerASRCHandler nextAsrc[2];
 	JamesDSPBlobBank nextBlobs;
 	float *parts[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+	float *snap[2] = { NULL, NULL };
 	float *storage = NULL;
 	size_t scratch, ringSize;
 	char nextEnableASRC;
@@ -2293,7 +2336,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 	/* [PATCHED-AuraDSP P-060] Build replacement filters, storage and blob bank
 	 * outside the RT-facing lock; failure leaves the old state fully usable. */
 	storage = jdsp_create_block_storage(nextFs, new_sample_rate, nextEnableASRC,
-		jdsp->blockSizeMax, parts, &scratch, &ringSize);
+		jdsp->blockSizeMax, parts, snap, &scratch, &ringSize);
 	if (!storage)
 		goto rate_fail;
 	if (!jdsp_prepare_blob(nextFs, &nextBlobs))
@@ -2311,7 +2354,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 	jdsp->asrc[0] = nextAsrc[0];
 	jdsp->asrc[1] = nextAsrc[1];
 	jdsp_install_block_storage(jdsp, jdsp->blockSizeMax, storage, parts,
-		scratch, ringSize);
+		snap, scratch, ringSize);
 	jdsp->trueSampleRate = new_sample_rate;
 	jdsp->fs = nextFs;
 	jdsp->enableASRC = nextEnableASRC;
@@ -2362,6 +2405,9 @@ void JamesDSPFree(JamesDSPLib *jdsp)
 	jdsp->blockSize = 0;
 	jdsp->blockSizeMax = 0;
 	jdsp->asrcScratchSize = 0;
+	jdsp->auraWidthSnap[0] = NULL; /* [PATCHED-AuraDSP P-071] 快照在块存储内，随其释放 */
+	jdsp->auraWidthSnap[1] = NULL;
+	jdsp->auraWidthSnapCap = 0;
 	jdsp->pw2BlockMemSize = 0;
 	int i;
 	if (jdsp->blobsCh1[0])

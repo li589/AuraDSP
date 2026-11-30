@@ -144,6 +144,7 @@ void apply_reverb(auradsp_handle h) {
     if (reverb_path_kind(h) == 0 && rv != -1) {
         if (rv >= 0) {
             Reverb_SetParam(j, rv);   /* 重建混响（仅预设真正变化时调用） */
+            j->auraFvWidth = 1.0f;    /* P-071：预设路径无 width 语义，关真加宽 */
         } else if (rv == -2) {
             /* [PATCHED-AuraDSP P-033] 立体声自定义混响：将 freeverb.* 与 reverb.predelay
              * 映射为 vendor Progenitor2 原生参数（文档 §3.4）。 */
@@ -160,6 +161,9 @@ void apply_reverb(auradsp_handle h) {
             // 下限对齐 0.2（旧实现 0..1 会把 0.2 以下也放行，且 >1 静默饱和）。
             const float width = clamp_f(h->p.fv_width.load(std::memory_order_relaxed), 0.2f, 2.0f);
             const float predelay = clamp_f(h->p.reverb_predelay.load(std::memory_order_relaxed), 0.0f, 100.0f);
+            /* P-071（ENG-2）：真实宽度交给 stage_reverb 的差值加宽（vendor
+             * np.width 仍饱和 1.0 渲染，>1 部分由侧分量补放大兑现）。 */
+            j->auraFvWidth = width;
 
             np.oversamplefactor = 1;
             np.ertolate = (wet < 0.001f) ? 0.0f : 0.3f;

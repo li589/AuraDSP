@@ -1597,3 +1597,30 @@ yquist * 0.999，
 - **上游同步冲突风险**：中（改 `CompressorCommit` 签名与 `JamesDSPLib`
   布局；升级时须核对全部提交调用点都显式传构建率，且宿主侧路径率
   选择与 compTableFs 收敛逻辑同步移植）。
+
+## P-071 jdspController.c + jdsp_header.h — 立体声 vendor 混响 freeverb.width 真加宽（2026-11-30，ENG-2 / H-06① 残留，用户裁定）
+
+- **问题**：`freeverb.width` 语义域 [0.2, 2.0]，MC FDN 路径全域兑现
+  （湿声 side×width）；立体声 vendor（Progenitor2）路径的原生 width
+  域只有 0..1，宿主 `apply_reverb` 把 >1 饱和为 1.0、仅 erefwidth
+  公式部分补偿——同一参数在两条路径下行为不一致。
+- **修法**：vendor 仍按 width=1.0 渲染（原生参数与既有音色不动）。
+  `JamesDSPLib` 新增 `auraFvWidth`（真实宽度，宿主 apply_reverb 在
+  自定义路径写入、预设路径复位 1.0）与 `auraWidthSnap[2]` 快照——
+  快照空间由 `jdsp_create_block_storage` 在块存储内追加两分区
+  （ASRC 时各 scratch、否则各 blockSizeMax），经
+  `jdsp_install_block_storage` 与 tmpBuffer 同步安装/回收，容量记
+  `auraWidthSnapCap`。`stage_reverb` 在 enabled 分支：width>1 且
+  快照可用时先快照 tmpBuffer[0/1]，`ReverbProcess` 后以差值（混响
+  贡献量）做 M/S 分解，侧分量按真实 width 放大、中分量不动再写回；
+  fx gain 在加宽之后施加。width<=1 或快照不可用时逐样本不变。
+- **行为影响**：仅立体声/矩阵/双耳路径 + 自定义混响 + width>1 时
+  尾音变宽（干声与中分量不动）；其余场景与旧行为逐样本一致。RT
+  路径只多两次块内 memcpy 与逐样本乘加，无分配/锁/IO。
+- **验收**：`smoke_freeverb_width_widen`（双声道矩阵、wet=1/dry=0、
+  单声道噪声突发后晚期尾音：width=2 side 能量 >2.2 倍于 width=1、
+  mid 能量比 [0.6, 1.6]）；`smoke_freeverb_width_contract` 钉双路径
+  口径与 P-071 在位。
+- **上游同步冲突风险**：中（改 `JamesDSPLib` 布局、块存储切分与
+  stage_reverb；升级时须同步移植快照分区与差值加宽，且核对
+  jdsp_create/install_block_storage 的全部调用点）。

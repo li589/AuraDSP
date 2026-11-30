@@ -759,6 +759,14 @@ typedef struct dspsys
 	 * (tmpBuffer[0..3]); >= blockSizeMax and >= ceil(blockSizeMax*fs/trueFs). */
 	size_t asrcScratchSize;
 	float *tmpBuffer[6];
+	/* [PATCHED-AuraDSP P-071] 立体声 vendor 混响真加宽（ENG-2，2026-11-30
+	 * 用户裁定）：auraFvWidth 保存 freeverb.width 真实值（0.2..2.0；vendor
+	 * np.width 仍饱和 1.0），auraWidthSnap 是与块存储同生命周期同容量
+	 * （asrcScratchSize / blockSizeMax）的进场快照，stage_reverb 用它对
+	 * 混响差值（湿声贡献）的 M/S 侧分量按真实宽度补放大。 */
+	float auraFvWidth;
+	float *auraWidthSnap[2];
+	size_t auraWidthSnapCap;
 	/* [PATCHED-AuraDSP P-065] RT 块在途计数与存储交换门控。控制侧先置
 	 * pending 再排空，RT 先计数再检查 pending，杜绝 tmpBuffer 热替换 UAF。 */
 	volatile long rtBlockInFlight;
