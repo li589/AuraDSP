@@ -385,6 +385,7 @@ abstract final class SessionMemory {
           };
         }
       }
+      var applyIncomplete = false;
       if (params.isNotEmpty) {
         // PresetLibrary.apply() 末尾会执行 `m.activePresetName = preset.name`。
         // 会话恢复不是「加载某个预设」，所以这里在 apply 之后把名字还原成
@@ -398,15 +399,17 @@ abstract final class SessionMemory {
           createdAt: DateTime.now().toIso8601String(),
           params: params,
         );
-        // 静默回填 model 内存字段
-        PresetLibrary.apply(m, dummyPreset);
+        // 静默回填 model 内存字段。SES-1：节内类型错误被 apply 逐节
+        // 隔离跳过时，本次恢复与存档状态并不等价——记账，下方锚点
+        // 回放据此否决（与结构损坏同口径，按当前状态重锚）。
+        applyIncomplete = PresetLibrary.apply(m, dummyPreset) > 0;
         m.activePresetName = restoredPresetName;
       }
 
       // 仅精确 v9 且参数结构完整时恢复会话保存的锚点/脏标记。v8 及更早、
       // 不支持的分数/非有限/未来版本、以及结构损坏的 v9 均不得回放旧锚点；
       // 统一以当前状态重锚。
-      if (sessionVersion == 9 && !parametersMalformed) {
+      if (sessionVersion == 9 && !parametersMalformed && !applyIncomplete) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;

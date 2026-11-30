@@ -474,9 +474,13 @@ abstract final class PresetLibrary {
   /// - 会话级参数（`sessionOnly`，全部 routing 设备/ASIO/模式镜像）——整节
   ///   跳过，预设不携带也不复写（2026-10-28：此前该标志无消费方，导致载入
   ///   预设会清空输出设备与 ASIO 缓冲并即时落盘）。
-  static void apply(AppModel m, AuraPreset preset, {bool fullRewrite = true}) {
+  /// 返回因节内错误被跳过的节数（SES-1，2026-11-30 增量审查）：单节的
+  /// 值类型错误只跳过本节，其余节与末尾 chainOrder/命名/指纹照常执行，
+  /// 不再留下半应用状态；调用方（会话恢复）据此决定是否回放旧锚点。
+  static int apply(AppModel m, AuraPreset preset, {bool fullRewrite = true}) {
     final p = fullRewrite ? _mergeDefaults(preset.params) : preset.params;
 
+    var skippedSections = 0;
     for (final section in ParamRegistry.sections) {
       if (_isSessionOnlySection(section)) continue;
       // 可视化偏好节（2026-10-31）：只在**用户预设显式携带**时应用。
@@ -487,59 +491,66 @@ abstract final class PresetLibrary {
           (preset.isFactory || !preset.params.containsKey('visualizer'))) {
         continue;
       }
-      var secData = (p[section.name] as Map<String, dynamic>?) ?? {};
-      if (secData.isEmpty) continue;
-      if (section.name == 'comp') {
-        final frequencies = [
-          for (var i = 0; i < 7; i++) secData['freq${i + 1}'],
-        ];
-        if (frequencies.every((value) => value is num)) {
-          final normalized = ParamRegistry.normalizeCompFrequencies(
-            frequencies.map((value) => (value as num).toDouble()).toList(),
-          );
-          secData = Map<String, dynamic>.from(secData);
-          for (var i = 0; i < normalized.length; i++) {
-            secData['freq${i + 1}'] = normalized[i];
+      try {
+        var secData = (p[section.name] as Map<String, dynamic>?) ?? {};
+        if (secData.isEmpty) continue;
+        if (section.name == 'comp') {
+          final frequencies = [
+            for (var i = 0; i < 7; i++) secData['freq${i + 1}'],
+          ];
+          if (frequencies.every((value) => value is num)) {
+            final normalized = ParamRegistry.normalizeCompFrequencies(
+              frequencies.map((value) => (value as num).toDouble()).toList(),
+            );
+            secData = Map<String, dynamic>.from(secData);
+            for (var i = 0; i < normalized.length; i++) {
+              secData['freq${i + 1}'] = normalized[i];
+            }
           }
         }
-      }
 
-      if (section.customApplyOnly) {
+        if (section.customApplyOnly) {
+          if (section.postApply != null) {
+            section.postApply!(m, secData, fullRewrite);
+          }
+          continue;
+        }
+
+        // 1. 将 specs 按 order 分组：常规参数 (order < 100) 先设，总开关 (order >= 100) 后开
+        final preSpecs = <ParamSpec>[];
+        final postSpecs = <ParamSpec>[];
+        for (final spec in section.specs) {
+          if (!spec.isPresetSerializable) continue;
+          if (spec.isSessionOnly) continue;
+          if (spec.isDerivation) continue;
+          if (spec.order >= 100) {
+            postSpecs.add(spec);
+          } else {
+            preSpecs.add(spec);
+          }
+        }
+        preSpecs.sort((a, b) => a.order.compareTo(b.order));
+        postSpecs.sort((a, b) => a.order.compareTo(b.order));
+
+        // 2. 依次应用常规参数
+        for (final spec in preSpecs) {
+          _applySpec(m, spec, secData);
+        }
+
+        // 3. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
         if (section.postApply != null) {
           section.postApply!(m, secData, fullRewrite);
         }
-        continue;
-      }
 
-      // 1. 将 specs 按 order 分组：常规参数 (order < 100) 先设，总开关 (order >= 100) 后开
-      final preSpecs = <ParamSpec>[];
-      final postSpecs = <ParamSpec>[];
-      for (final spec in section.specs) {
-        if (!spec.isPresetSerializable) continue;
-        if (spec.isSessionOnly) continue;
-        if (spec.isDerivation) continue;
-        if (spec.order >= 100) {
-          postSpecs.add(spec);
-        } else {
-          preSpecs.add(spec);
+        // 4. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
+        for (final spec in postSpecs) {
+          _applySpec(m, spec, secData);
         }
-      }
-      preSpecs.sort((a, b) => a.order.compareTo(b.order));
-      postSpecs.sort((a, b) => a.order.compareTo(b.order));
-
-      // 2. 依次应用常规参数
-      for (final spec in preSpecs) {
-        _applySpec(m, spec, secData);
-      }
-
-      // 3. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
-      if (section.postApply != null) {
-        section.postApply!(m, secData, fullRewrite);
-      }
-
-      // 4. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
-      for (final spec in postSpecs) {
-        _applySpec(m, spec, secData);
+      } catch (e, st) {
+        // SES-1：节内类型错误（如 gains 喂字符串数组）在此隔离——
+        // 跳过坏节并记账，不中断整个应用。
+        swallow(e, st);
+        skippedSections++;
       }
     }
 
@@ -557,6 +568,7 @@ abstract final class PresetLibrary {
     // 应用即归零（2026-10-28）：此前要等下一次防抖 evaluatePresetDirty
     // 才清，界面上「自定义（未保存）」徽标会多挂一个防抖窗口。
     m.presetDirty = false;
+    return skippedSections;
   }
 
   /// 整节都是会话级参数（`sessionOnly`）→ 该节与预设系统完全无关。
