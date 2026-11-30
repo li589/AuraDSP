@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-11-30T07:28:15Z",
+  "updated_at": "2026-11-30T08:19:28Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -275,9 +275,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "7b2b72a4a237808c9c7e4865da265e2defa8d89087c86b4bca1dac40557be791",
-      "size": 577934,
-      "normalized_sha256": "7b2b72a4a237808c9c7e4865da265e2defa8d89087c86b4bca1dac40557be791"
+      "sha256": "8d9ba824f68a5c839ba7fe87524f77ee25e3555758965babef03e76c4622cf9c",
+      "size": 578972,
+      "normalized_sha256": "8d9ba824f68a5c839ba7fe87524f77ee25e3555758965babef03e76c4622cf9c"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1048,9 +1048,9 @@
     },
     "app/auradsp_app/lib/core/presets.dart": {
       "role": "index",
-      "sha256": "a4585bd93e28cd94cfb013a4da8104fbf714598f39e895d1647b312ba364b1bc",
-      "size": 26522,
-      "normalized_sha256": "a4585bd93e28cd94cfb013a4da8104fbf714598f39e895d1647b312ba364b1bc"
+      "sha256": "73267013f856791551e40691cdf652ce8babe81581f7d747f0730fb17abd5f3d",
+      "size": 27513,
+      "normalized_sha256": "73267013f856791551e40691cdf652ce8babe81581f7d747f0730fb17abd5f3d"
     },
     "app/auradsp_app/lib/core/selection/resource_picker.dart": {
       "role": "index",
@@ -1450,9 +1450,9 @@
     },
     "app/auradsp_app/lib/features/effects/comp_band_editor.dart": {
       "role": "index",
-      "sha256": "27ce77578b1cdebf79bc9bf4d3ca918468260fb7240322231cdf6a1cda7ddfa0",
-      "size": 13435,
-      "normalized_sha256": "27ce77578b1cdebf79bc9bf4d3ca918468260fb7240322231cdf6a1cda7ddfa0"
+      "sha256": "6695522805fac0fbfdeda24268a57b69e0e3ed0ee546b408c37d28efd4b1de85",
+      "size": 18859,
+      "normalized_sha256": "6695522805fac0fbfdeda24268a57b69e0e3ed0ee546b408c37d28efd4b1de85"
     },
     "app/auradsp_app/lib/features/effects/comp_card.dart": {
       "role": "index",
@@ -1462,9 +1462,9 @@
     },
     "app/auradsp_app/lib/features/effects/compressor_ui_contract.dart": {
       "role": "index",
-      "sha256": "be65abe696b4a83cbe4e16614374a3f09cd43b98c7a4c473c2d28367ea55befe",
-      "size": 573,
-      "normalized_sha256": "be65abe696b4a83cbe4e16614374a3f09cd43b98c7a4c473c2d28367ea55befe"
+      "sha256": "81d5ae55b20cf5e04a1864c36636a334c5e72177dce5101c38b769415bcf7bf7",
+      "size": 744,
+      "normalized_sha256": "81d5ae55b20cf5e04a1864c36636a334c5e72177dce5101c38b769415bcf7bf7"
     },
     "app/auradsp_app/lib/features/effects/convolver_card.dart": {
       "role": "index",
@@ -1480,9 +1480,9 @@
     },
     "app/auradsp_app/lib/features/effects/ddc_card.dart": {
       "role": "index",
-      "sha256": "0a93f0d283fd186252d7f157b298a8345da6e753ce812e830168440cd422c19a",
-      "size": 3300,
-      "normalized_sha256": "705986a195e81b14d3b8c9dc64b9b14c09389d11c660acedb3fcf503631424c1"
+      "sha256": "9844bc04b4aef4521c2b2ab8288c9499af43ee45a653e5a753ae0e2d96d7f24f",
+      "size": 3502,
+      "normalized_sha256": "9844bc04b4aef4521c2b2ab8288c9499af43ee45a653e5a753ae0e2d96d7f24f"
     },
     "app/auradsp_app/lib/features/effects/dyneq_card.dart": {
       "role": "index",
@@ -1822,9 +1822,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/lyrics/services/media_sync_service.dart": {
       "role": "index",
-      "sha256": "1ab3ec9a38f7453770d9a1e7fe78f6e00a5391ebd42e45eec8f9321145e34cf2",
-      "size": 17731,
-      "normalized_sha256": "d51e70645c3c0f92929d987a83dee785ca0251de169041a3302f2f0afcc6daa1"
+      "sha256": "3df5a687b84dc1975968d7c0acc63710233d556a0deffea8631fbf6d9c87f17d",
+      "size": 18109,
+      "normalized_sha256": "3df5a687b84dc1975968d7c0acc63710233d556a0deffea8631fbf6d9c87f17d"
     },
     "app/auradsp_app/lib/features/visualizer/lyrics/services/online_lyrics_service.dart": {
       "role": "index",
@@ -1852,15 +1852,15 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_builtins.dart": {
       "role": "index",
-      "sha256": "1dba26afb712cbf7ee43b62ea3755fb5c2b3fa3e7afc54bb8552a26fa99b3880",
-      "size": 2807,
-      "normalized_sha256": "6cffcb035e31a32b96e55b314ffebdbc2f1f78c1997a80499b1ca497b784186d"
+      "sha256": "5097aa47d111dc3e83534055dc13c0dea75fdad6ff5fc430089fd593b48e7259",
+      "size": 3549,
+      "normalized_sha256": "5097aa47d111dc3e83534055dc13c0dea75fdad6ff5fc430089fd593b48e7259"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart": {
       "role": "index",
-      "sha256": "d883849782a9a15c8f944f8e404cee2c5299cb9511affd3cf961658907578d0a",
-      "size": 5826,
-      "normalized_sha256": "d883849782a9a15c8f944f8e404cee2c5299cb9511affd3cf961658907578d0a"
+      "sha256": "dfbe35c0cb51763351c2a442e77ed0baa26fa77f5a5f9a57ee291ddbbe5d900b",
+      "size": 6239,
+      "normalized_sha256": "dfbe35c0cb51763351c2a442e77ed0baa26fa77f5a5f9a57ee291ddbbe5d900b"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_preset.dart": {
       "role": "index",
@@ -1870,9 +1870,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_roots.dart": {
       "role": "index",
-      "sha256": "7135add810744746568f4e66945a797bd8399819c9d70babc4a51bb24804b220",
-      "size": 3489,
-      "normalized_sha256": "7135add810744746568f4e66945a797bd8399819c9d70babc4a51bb24804b220"
+      "sha256": "edb3c544e6acc9040b9169237bb43fb1645c8ab4b0e02a9b2d666ed361f0a1e0",
+      "size": 3973,
+      "normalized_sha256": "edb3c544e6acc9040b9169237bb43fb1645c8ab4b0e02a9b2d666ed361f0a1e0"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/projectm_bridge_contract.dart": {
       "role": "index",
@@ -1882,9 +1882,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/projectm_native_bridge.dart": {
       "role": "index",
-      "sha256": "ecc4c1655d5856985d5a40ce792a4c545e9685c7a375f787ebf0a93d98de0aab",
-      "size": 17225,
-      "normalized_sha256": "18481ae02309ef1895e7c51dabae05e997025d4724411b412f0a5a81565a91a4"
+      "sha256": "ef3568b24a260b60ad770c0f0fa72d60c4908951efc6b1b18c41efba0f485ff3",
+      "size": 17923,
+      "normalized_sha256": "ef3568b24a260b60ad770c0f0fa72d60c4908951efc6b1b18c41efba0f485ff3"
     },
     "app/auradsp_app/lib/features/visualizer/shaders/gpu_shader_service.dart": {
       "role": "index",
