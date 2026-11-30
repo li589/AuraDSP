@@ -117,7 +117,13 @@
   "vaioStatusNotInstalled": "Not installed",
   "vaioStatusLoadFailed": "Load failed",
   "vaioStatusReady": "{track} driver ready",
-  "@vaioStatusReady": {"placeholders": {"track": {"type": "String"}}},
+  "@vaioStatusReady": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
   "setInstallDriverUac": "Install driver (UAC)",
   "setInstallDriverUacPrompt": "Requesting administrator permission; please approve the system prompt to install audio driver components...",
   "setVaioInstallOk": "AuraVAIO driver installed and verified successfully!",
@@ -1629,5 +1635,15 @@
   "milkdropLibraryTitle": "MilkDrop presets",
   "milkdropAddDirectory": "Add folder",
   "milkdropClose": "Close",
-  "milkdropEmptyLibrary": "No preset folder found"
+  "milkdropEmptyLibrary": "No preset folder found",
+  "milkdropBuiltinRoot": "Built-in",
+  "milkdropFolderColumn": "Folders",
+  "milkdropEmptyColumn": "Empty",
+  "milkdropPresetLibrary": "Preset Library",
+  "milkdropAddPresetDirectory": "Add MilkDrop Preset Folder",
+  "milkdropBuiltinRoot": "Built-in",
+  "milkdropFolderColumn": "Folders",
+  "milkdropEmptyColumn": "Empty",
+  "milkdropPresetLibrary": "Preset Library",
+  "milkdropAddPresetDirectory": "Add MilkDrop Preset Folder"
 }

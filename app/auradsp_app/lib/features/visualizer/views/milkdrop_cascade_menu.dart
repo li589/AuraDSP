@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/ui_helpers.dart';
 import '../plugins/milkdrop_library.dart';
 
 class MilkdropCascadeMenu extends StatefulWidget {
@@ -83,7 +84,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
         children: [
           _column(
             theme,
-            header: '文件夹',
+            header: l10nOf(context).milkdropFolderColumn,
             children: [
               for (var i = 0; i < widget.roots.length; i++)
                 _rootRow(theme, widget.roots[i], i),
@@ -108,7 +109,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
                 for (final preset in root.presets)
                   _presetRow(theme, preset),
                 if (root.folders.isEmpty && root.presets.isEmpty)
-                  _emptyRow(theme, '空'),
+                  _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
             ),
           ],
@@ -128,7 +129,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
                 for (final preset in sub.presets)
                   _presetRow(theme, preset),
                 if (sub.folders.isEmpty && sub.presets.isEmpty)
-                  _emptyRow(theme, '空'),
+                  _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
             ),
           ],
@@ -141,7 +142,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
                 // 扫描深度到此为止（maxFolderDepth=2）：本列只有预设。
                 for (final preset in subSub.presets)
                   _presetRow(theme, preset),
-                if (subSub.presets.isEmpty) _emptyRow(theme, '空'),
+                if (subSub.presets.isEmpty) _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
             ),
           ],

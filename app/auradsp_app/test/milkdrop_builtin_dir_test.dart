@@ -24,7 +24,7 @@ void main() {
       fallback: '/data/builtin',
       lister: fakeTree({
         '/installed/milkdrop': ['a.milk'],
-        '${_res}': ['b.milk'],
+        _res: ['b.milk'],
         '/data/builtin': ['c.milk'],
       }),
     );
@@ -36,7 +36,7 @@ void main() {
       exeDir: '/app',
       fallback: '/data/builtin',
       lister: fakeTree({
-        '${_res}': ['Ambient'],
+        _res: ['Ambient'],
         '$_res/Ambient': ['x.milk'],
         '/data/builtin': ['c.milk'],
       }),

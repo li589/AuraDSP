@@ -74,7 +74,8 @@ abstract final class MilkdropLibrary {
 
   /// 预设显示名，唯一裁决点。
   ///
-  /// 优先级：文件内声明名 → 文件名（去扩展名）→ "未命名"。
+  /// 优先级：文件内声明名 → 文件名（去扩展名）→ "Unnamed"（文件名为空的
+  /// 病理边角，语言中立兜底，不走 l10n）。
   /// 声明名会 trim，纯空白视为未声明——否则 UI 会出现一行看不见的空标签。
   static String displayName(String filePath, {String? declared}) {
     final trimmed = declared?.trim();
@@ -87,7 +88,7 @@ abstract final class MilkdropLibrary {
         if (stem.isNotEmpty) return stem;
       }
     }
-    return name.isNotEmpty ? name : '未命名';
+    return name.isNotEmpty ? name : 'Unnamed';
   }
 
   /// 判断文件名是否是 MilkDrop 脚本（大小写不敏感）。

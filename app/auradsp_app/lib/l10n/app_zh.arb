@@ -138,7 +138,13 @@
   "vaioStatusNotInstalled": "未安装",
   "vaioStatusLoadFailed": "加载失败",
   "vaioStatusReady": "{track} 驱动已就绪",
-  "@vaioStatusReady": {"placeholders": {"track": {"type": "String"}}},
+  "@vaioStatusReady": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
   "setInstallDriverUac": "UAC提权安装驱动",
   "setInstallDriverUacPrompt": "正在唤起系统管理员授权，请在系统提示中点击允许安装驱动组件...",
   "setVaioInstallOk": "AuraVAIO 驱动已成功安装并通过系统验收！",
@@ -1762,5 +1768,15 @@
   "milkdropLibraryTitle": "MilkDrop 预设库",
   "milkdropAddDirectory": "添加目录",
   "milkdropClose": "关闭",
-  "milkdropEmptyLibrary": "未找到可用的预设目录"
+  "milkdropEmptyLibrary": "未找到可用的预设目录",
+  "milkdropBuiltinRoot": "内置",
+  "milkdropFolderColumn": "文件夹",
+  "milkdropEmptyColumn": "空",
+  "milkdropPresetLibrary": "预设库",
+  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录",
+  "milkdropBuiltinRoot": "内置",
+  "milkdropFolderColumn": "文件夹",
+  "milkdropEmptyColumn": "空",
+  "milkdropPresetLibrary": "预设库",
+  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录"
 }

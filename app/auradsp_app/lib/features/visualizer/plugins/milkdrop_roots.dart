@@ -44,8 +44,8 @@ List<MilkdropDirItem> fileSystemLister(String dirPath) {
 
 /// 根目录装载器。
 abstract final class MilkdropRoots {
-  /// 内置根的显示名（菜单第一列）。
-  static const String builtinLabel = '内置';
+  /// 内置根的默认显示名（语言中立兜底；UI 调用 build 时传 l10n 文案）。
+  static const String builtinLabel = 'Builtin';
 
   /// 解析内置根目录：清单声明 → 运行目录约定 → 内置脚本落盘处，取第一个
   /// 真正含脚本的。打包后的脚本在 `<exeDir>/resources/milkdrop`，但
@@ -80,13 +80,14 @@ abstract final class MilkdropRoots {
     required String? builtinDir,
     required Iterable<String> userDirs,
     MilkdropLister lister = fileSystemLister,
+    String builtinRootLabel = builtinLabel,
   }) {
     final roots = <MilkdropFolder>[];
 
     if (builtinDir != null && builtinDir.isNotEmpty) {
       final root = MilkdropLibrary.scanFolder(
         root: builtinDir,
-        label: builtinLabel,
+        label: builtinRootLabel,
         builtin: true,
         list: lister,
       );

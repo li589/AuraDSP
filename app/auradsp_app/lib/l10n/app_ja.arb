@@ -117,7 +117,13 @@
   "vaioStatusNotInstalled": "未インストール",
   "vaioStatusLoadFailed": "読み込み失敗",
   "vaioStatusReady": "{track} ドライバーの準備完了",
-  "@vaioStatusReady": {"placeholders": {"track": {"type": "String"}}},
+  "@vaioStatusReady": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
   "setInstallDriverUac": "ドライバーをインストール（UAC）",
   "setInstallDriverUacPrompt": "管理者権限をリクエストしています。システムのプロンプトでドライバーコンポーネントのインストールを許可してください…",
   "setVaioInstallOk": "AuraVAIO ドライバーのインストールと検証が完了しました！",
@@ -1629,5 +1635,15 @@
   "milkdropLibraryTitle": "MilkDrop プリセット",
   "milkdropAddDirectory": "フォルダーを追加",
   "milkdropClose": "閉じる",
-  "milkdropEmptyLibrary": "利用できるプリセットフォルダーがありません"
+  "milkdropEmptyLibrary": "利用できるプリセットフォルダーがありません",
+  "milkdropBuiltinRoot": "内蔵",
+  "milkdropFolderColumn": "フォルダ",
+  "milkdropEmptyColumn": "空",
+  "milkdropPresetLibrary": "プリセットライブラリ",
+  "milkdropAddPresetDirectory": "MilkDrop プリセットフォルダを追加",
+  "milkdropBuiltinRoot": "内蔵",
+  "milkdropFolderColumn": "フォルダ",
+  "milkdropEmptyColumn": "空",
+  "milkdropPresetLibrary": "プリセットライブラリ",
+  "milkdropAddPresetDirectory": "MilkDrop プリセットフォルダを追加"
 }

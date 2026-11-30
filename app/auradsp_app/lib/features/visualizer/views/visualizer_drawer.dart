@@ -548,8 +548,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     OutlinedButton.icon(
                       key: const ValueKey('milkdrop-open-library'),
                       icon: const Icon(Icons.account_tree_outlined, size: 14),
-                      label: const Text(
-                        '预设库',
+                      label: Text(
+                        l.milkdropPresetLibrary,
                         style: TextStyle(fontSize: 11),
                       ),
                       style: OutlinedButton.styleFrom(
@@ -577,7 +577,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             pickDirectory: () =>
                                 PlatformAdapters.instance.picker.browse(
                               ResourcePickRequest(
-                                title: '添加 MilkDrop 预设目录',
+                                title: l.milkdropAddPresetDirectory,
                                 mode: ResourcePickMode.directory,
                               ),
                             ),

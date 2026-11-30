@@ -44,12 +44,19 @@ class MilkdropLibraryDialog extends StatefulWidget {
 class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
   late final List<String> _userDirs =
       List<String>.from(widget.initialUserDirs);
-  late List<MilkdropFolder> _roots = _scan();
+  late List<MilkdropFolder> _roots;
+
+  @override
+  void initState() {
+    super.initState();
+    _roots = _scan();
+  }
 
   List<MilkdropFolder> _scan() => MilkdropRoots.build(
         builtinDir: widget.builtinDir,
         userDirs: _userDirs,
         lister: widget.lister,
+        builtinRootLabel: l10nOf(context).milkdropBuiltinRoot,
       );
 
   void _mutateDirs(void Function(List<String> dirs) change) {
