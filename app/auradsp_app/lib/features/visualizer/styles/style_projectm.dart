@@ -15,6 +15,12 @@ class ProjectMPainter extends CustomPainter implements VisualizerTimeAware {
     required this.fallbackPainter,
   }) : super(repaint: bridge.frameListenable);
 
+  /// VIZ-9 分配回归缝：paint 的 drawImageRect 所用 Paint。
+  /// 当前实现每帧在 paint 内新建，本 getter 同口径返回新实例；
+  /// 修复后返回全生命周期复用的同一实例。
+  @visibleForTesting
+  Paint get debugFramePaint => Paint()..filterQuality = FilterQuality.low;
+
   @override
   void setVisualizerTime(double t) => fallbackPainter.setVisualizerTime(t);
 

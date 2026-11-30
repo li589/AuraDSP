@@ -351,6 +351,38 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
       bridge.dispose();
       expect(bridge.isLoaded, isFalse);
     });
+
+    test('VIZ-9: ProjectMPainter paint 路径复用同一 Paint 实例', () async {
+      // 造一张真图让 paint 走 drawImageRect 路径（非回落路径）。
+      final rec = PictureRecorder();
+      Canvas(rec).drawRect(
+        const Rect.fromLTWH(0, 0, 4, 4),
+        Paint()..color = const Color(0xFF336699),
+      );
+      final img = await rec.endRecording().toImage(4, 4);
+      final painter = ProjectMPainter(
+        bridge: _StaticFrameBridge(img),
+        fallbackPainter: MilkdropPainter(
+          preset: MilkdropPreset.builtInPresets.first,
+          bands: List.filled(32, 0.5),
+          palette: testPalette,
+          time: 0.0,
+          sensitivity: 1.0,
+        ),
+      );
+      final before = painter.debugFramePaint;
+      for (var i = 0; i < 2; i++) {
+        final r = PictureRecorder();
+        painter.paint(Canvas(r), const Size(16, 16));
+        r.endRecording().dispose();
+      }
+      expect(
+        identical(before, painter.debugFramePaint),
+        isTrue,
+        reason: 'drawImageRect 的 Paint 必须复用同一实例（零逐帧分配）',
+      );
+      img.dispose();
+    });
   });
 
   group('VisualizerPainterDispatcher Routing Tests', () {
@@ -485,4 +517,14 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
       },
     );
   });
+}
+
+/// VIZ-9 用：currentFrame 恒为指定静态帧的桥。
+class _StaticFrameBridge extends MockProjectMBridge {
+  _StaticFrameBridge(this._img);
+
+  final Image _img;
+
+  @override
+  Image? get currentFrame => _img;
 }
