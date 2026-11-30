@@ -403,6 +403,13 @@ class MediaSyncService {
         if (resumeDelta >= Duration.zero ||
             resumeDelta <= -_backwardSeekFloor) {
           _anchorClock(track.position);
+        } else {
+          // VIZ-6（2026-11-30 增量审查）：小幅滞后保持单调位置，
+          // 但必须刷新时钟基——暂停期快照稀疏时 _lastSyncTime
+          // 停在暂停时刻，恢复后整段暂停时长会被计入播放进度
+          // （实测多跳 1.2s）。以当前单调估计重锚：位置不动、
+          // 时钟从此刻重新流逝。
+          _anchorClock(estimated);
         }
       } else if (track.position > Duration.zero) {
         final delta = track.position - estimated;
