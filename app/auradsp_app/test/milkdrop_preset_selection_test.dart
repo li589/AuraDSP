@@ -17,6 +17,7 @@ import 'package:auradsp_app/features/visualizer/plugins/projectm_native_bridge.d
 import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_projectm.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
 import 'package:auradsp_app/features/visualizer_page.dart';
@@ -60,6 +61,38 @@ void main() {
       // 旧实现 HUD 自己 split+replaceAll 派生，伪路径会原样上屏。
       expect(find.text('MilkDrop · Cosmic Warp'), findsOneWidget);
       expect(find.textContaining('builtin:cosmic_warp'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'VIZ-4: drawer dropdown tolerates a config path missing from the list',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: VisualizerConfigDrawer(
+              config: const VisualizerConfig(
+                style: VisualizerStyle.projectM,
+                milkdropPresetPath: '/tmp/user/x.milk',
+              ),
+              onConfigChanged: (_) {},
+              onClose: () {},
+              onResetToDefaults: () {},
+              milkdropPresets: const [
+                MilkdropPreset(
+                    name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // config 路径不在 items 里时 DropdownButton 的 value 不变量被
+      // 破坏：debug 直接断言崩溃、release 选中项空白/错位。级联库
+      // 选中与会话恢复的历史路径都会产生这种状态。
+      expect(tester.takeException(), isNull);
+      // 当前路径应以合成项显示其派生名，而不是崩溃或空白。
+      expect(find.text('x'), findsOneWidget);
     },
   );
 
