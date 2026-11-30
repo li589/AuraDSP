@@ -1025,6 +1025,31 @@ void main() {
       }
     });
 
+    test('INS-9：已有 exe 只读（被锁/不可写）时覆盖预检必须失败', () async {
+      if (!Platform.isWindows) return; // 只读属性语义为 Windows 口径
+      final temp = await Directory.systemTemp.createTemp('auradsp-ins9-');
+      try {
+        final exe = File('${temp.path}/auradsp_app.exe')
+          ..writeAsStringSync('old');
+        final attrib = await Process.run('attrib', ['+R', exe.path]);
+        expect(attrib.exitCode, 0);
+        try {
+          final result = await inspectInstallTarget(
+            temp.path,
+            elevated: false,
+            overwrite: true,
+          );
+          // 目录本身可写（新文件探针能过），但已有 exe 写不动：
+          // 覆盖必然中途撞墙，预检阶段就必须报失败。
+          expect(result.ok, isFalse);
+        } finally {
+          await Process.run('attrib', ['-R', exe.path]);
+        }
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
     test('读取失败发生在写入探针之前', () async {
       final inspector = _FakeTargetInspector()
         ..listError = const FileSystemException(
