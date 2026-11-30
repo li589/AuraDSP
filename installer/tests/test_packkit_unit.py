@@ -374,10 +374,40 @@ def test_driver_signature_gate() -> None:
                 check("Windows 有效签名行为保持", True)
 
 
+def test_release_setup_unsigned_env_guard() -> None:
+    print("== 发布编排未签名后门拦截（INS-12） ==")
+    from packkit.windows import release_plan as win_plan_mod
+    plan = win_plan_mod.WindowsPlan()
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = Path(td)
+        with mock.patch.object(win_plan_mod.subprocess, "run") as run_mock, \
+                mock.patch.dict(
+                    os.environ,
+                    {"AURADSP_SETUP_UNSIGNED_TEST_ONLY": "1"},
+                    clear=True):
+            try:
+                plan.run_pack("full", ("driver", "portable", "setup"),
+                              out_dir, what_if=False)
+            except SystemExit:
+                check("env 残留 + setup 模式：编排层 SystemExit", True)
+            else:
+                check("env 残留 + setup 模式：编排层 SystemExit", False)
+            check("拒绝时未 spawn pack 子进程", run_mock.call_count == 0)
+            # 不含 setup 的档位不受影响
+            plan.run_pack("light", ("portable",), out_dir, what_if=False)
+            check("env 残留但无 setup：正常 spawn", run_mock.call_count == 1)
+        with mock.patch.object(win_plan_mod.subprocess, "run") as run_mock, \
+                mock.patch.dict(os.environ, {}, clear=True):
+            plan.run_pack("full", ("driver", "portable", "setup"),
+                          out_dir, what_if=False)
+            check("env 干净 + setup：正常 spawn", run_mock.call_count == 1)
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
                test_setup_image, test_version, test_installer_unsigned_test_mode,
+               test_release_setup_unsigned_env_guard,
                test_driver_signature_gate):
         fn()
         print()
