@@ -21,10 +21,10 @@ import 'visualizer_time_aware.dart';
 /// 显存与原生内存恒定在 72KB 以内，零 GC 压力，渲染帧率更高。
 class FluidDynamicsPainter extends CustomPainter
     implements VisualizerTimeAware {
-  final List<double> bands;
-  final VisualizerPalette palette;
-  final double bloom;
-  final Color? backgroundColor;
+  List<double> bands;
+  VisualizerPalette palette;
+  double bloom;
+  Color? backgroundColor;
   double animationTime;
 
   /// 流场状态跨帧保留，但属于当前画笔；不同视口与测试互不污染。
@@ -39,6 +39,23 @@ class FluidDynamicsPainter extends CustomPainter
     this.backgroundColor,
     @visibleForTesting int? pressureIterations,
   }) : _field = _FluidField(pressureIterations: pressureIterations);
+
+  /// 原地更新配置（VIZ-1，2026-11-30 增量审查）：与 tornado 的
+  /// updateConfiguration 同口径——视口在风格不变时复用本画笔，
+  /// 只换数据/调色/辉光/底色，_field 的速度/染料场跨配置保留。
+  /// 此前画笔字段全 final、无此等价物，任何 config 新实例都整
+  /// 画笔重建、流场清零重撒（拖滑杆时逐 tick 发生）。
+  void updateConfiguration({
+    required List<double> bands,
+    required VisualizerPalette palette,
+    required double bloom,
+    required Color? backgroundColor,
+  }) {
+    this.bands = bands;
+    this.palette = palette;
+    this.bloom = bloom;
+    this.backgroundColor = backgroundColor;
+  }
 
   @override
   void setVisualizerTime(double time) => animationTime = time;

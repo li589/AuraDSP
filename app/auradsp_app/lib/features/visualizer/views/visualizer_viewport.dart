@@ -16,6 +16,7 @@ import '../models/visualizer_themes.dart';
 import '../models/visualizer_types.dart';
 import '../styles/style_atmosphere.dart';
 import '../styles/style_nebula_flow.dart';
+import '../styles/style_fluid.dart';
 import '../styles/style_tornado.dart';
 import '../styles/visualizer_painter_dispatcher.dart';
 import '../styles/visualizer_static_grid.dart';
@@ -485,6 +486,21 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
           palette: widget.palette,
           bloom: widget.config.bloom,
           sensitivity: widget.config.sensitivity,
+        );
+        _delegateKey = key;
+        return existing;
+      }
+      if (existing is FluidDynamicsPainter &&
+          widget.config.style == VisualizerStyle.fluidDynamics) {
+        // VIZ-1（2026-11-30 增量审查）：与 tornado 同口径复用画笔，
+        // 保住流场。此前只有 tornado 有此分支，fluid 每次 config
+        // 变化都新建画笔+新 _FluidField，视觉「重启」且逐 tick
+        // 约 2MB 分配 churn。
+        existing.updateConfiguration(
+          bands: renderedBands,
+          palette: widget.palette,
+          bloom: widget.config.bloom,
+          backgroundColor: widget.backgroundColor,
         );
         _delegateKey = key;
         return existing;
