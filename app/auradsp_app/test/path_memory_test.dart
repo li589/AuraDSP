@@ -29,6 +29,21 @@ void main() {
       }
     });
 
+    test('TST-4: milkdropDirs 写回后跨重载读回相等', () {
+      expect(PathMemory.setMilkdropDirs(['/a', '/b']), isTrue);
+      expect(PathMemory.milkdropDirs(), ['/a', '/b']);
+      PathMemory.resetForTest();
+      expect(PathMemory.milkdropDirs(), ['/a', '/b']);
+    });
+
+    test('TST-4: milkdropDirs 槽位 JSON 损坏时返回空表（DIS-1 路径）', () {
+      PathMemory.setDir(PathMemory.slotMilkdropDirs, '{broken json');
+      expect(PathMemory.milkdropDirs(), isEmpty);
+      // 非数组 JSON 同样回落空表，不抛
+      PathMemory.setDir(PathMemory.slotMilkdropDirs, '{"a":1}');
+      expect(PathMemory.milkdropDirs(), isEmpty);
+    });
+
     test('无记忆 slot 返回 null；已消失的目录视为无记忆', () {
       expect(PathMemory.dirFor(PathMemory.slotConvolverIr), isNull);
       expect(PathMemory.dirFor('__gone__'), isNull);
