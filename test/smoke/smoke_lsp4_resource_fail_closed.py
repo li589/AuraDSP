@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""smoke_lsp4_resource_fail_closed.py — 资源打包三层静默必须 fail-closed
+（LSP-4 黑盒子进程契约）。
+
+背景：build_packages.py 此前三层静默出包——
+  1. assets/plugins 扫空集（.clap 被 .gitignore 排除，干净检出上
+     恒为空）时零提示照常「全部成功」，插件凭空消失；
+  2. build_zip 对清单内缺失文件静默跳过，manifest 的
+     total_files 仍按应含数写、与实际脱节；
+  3. __main__ 丢弃 run_packaging() 返回值，失败退出码恒 0。
+
+本 smoke 把 build_packages.py 复制进临时树（其 PROJECT_ROOT
+按脚本位置推导），以子进程黑盒验证：
+  A. plugins 为空 → 退出码 != 0 且不生成 core zip；
+  B. 清单文件缺失 → 退出码 != 0；
+  C. 对照组（文件与插件齐备）→ 退出码 0，core zip 的
+     manifest.total_files 与实际条目数一致。
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
+
+FAIL = []
+
+
+def check(name, cond, detail=""):
+    print(("PASS  " if cond else "FAIL  ") + name +
+          ("  " + detail if detail and not cond else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+def make_tree(with_plugin: bool, with_ghost: bool) -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix="lsp4_"))
+    script_dir = tmp / "tools" / "resource_pipeline"
+    script_dir.mkdir(parents=True)
+    shutil.copy(SRC, script_dir / "build_packages.py")
+    assets = tmp / "assets"
+    (assets / "ir").mkdir(parents=True)
+    (assets / "ir" / "test.wav").write_bytes(b"RIFF-test")
+    items = [{
+        "id": "ir-test",
+        "relative_path": "ir/test.wav",
+        "tier": "core",
+        "type": "convolver",
+        "category": "01_test",
+    }]
+    if with_ghost:
+        items.append({
+            "id": "ir-ghost",
+            "relative_path": "ir/ghost.wav",
+            "tier": "core",
+            "type": "convolver",
+            "category": "01_test",
+        })
+    (assets / "manifest.json").write_text(
+        json.dumps({"items": items, "build_date": "lsp4-test"}),
+        encoding="utf-8")
+    if with_plugin:
+        (assets / "plugins").mkdir()
+        (assets / "plugins" / "x.clap").write_bytes(b"CLAP-dummy")
+    return tmp
+
+
+def run_case(name, with_plugin, with_ghost):
+    tmp = make_tree(with_plugin, with_ghost)
+    try:
+        r = subprocess.run(
+            [sys.executable, str(tmp / "tools" / "resource_pipeline"
+                                 / "build_packages.py")],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=300)
+        core_zip = tmp / "dist" / "resources" / "auradsp-resource-core.zip"
+        return r, core_zip
+    finally:
+        pass  # 保留 tmp 供失败时排查；系统临时目录自理
+
+
+# A. plugins 为空
+r, core_zip = run_case("A", with_plugin=False, with_ghost=False)
+check("A plugins 为空：退出码 != 0", r.returncode != 0,
+      f"rc={r.returncode}")
+check("A plugins 为空：不生成 core zip", not core_zip.exists())
+
+# B. 清单文件缺失
+r, core_zip = run_case("B", with_plugin=True, with_ghost=True)
+check("B 清单文件缺失：退出码 != 0", r.returncode != 0,
+      f"rc={r.returncode}")
+
+# C. 对照组成功 + total_files 属实
+r, core_zip = run_case("C", with_plugin=True, with_ghost=False)
+check("C 齐备：退出码 == 0", r.returncode == 0,
+      f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
+if core_zip.exists():
+    with zipfile.ZipFile(core_zip) as zf:
+        names = [n for n in zf.namelist() if n != "manifest.json"]
+        manifest = json.loads(zf.read("manifest.json"))
+    check("C core manifest.total_files == 实际条目数",
+          manifest.get("total_files") == len(names),
+          f"total_files={manifest.get('total_files')} actual={len(names)}")
+else:
+    check("C core zip 已生成", False)
+
+print()
+if FAIL:
+    print("SMOKE FAIL: %d check(s) failed" % len(FAIL))
+    sys.exit(1)
+print("SMOKE PASS")
