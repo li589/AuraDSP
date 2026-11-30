@@ -309,6 +309,30 @@ void main() {
     expect(find.textContaining('resume'), findsOneWidget);
   });
 
+  testWidgets('elevated auto-start without resume state fails closed', (
+    tester,
+  ) async {
+    // INS-1：提权重启却没有 --resume-options 时，向导绝不能保持
+    // 默认选项（默认目录 + asio/vaio=true）被 autoStart 直接装走。
+    // 引导壳已在源头拦截缺文件，此处为向导侧第二道门。
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    var readerCalls = 0;
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(const ['--elevated', '--auto-start']),
+      installedInfoReader: () async {
+        readerCalls++;
+        return null;
+      },
+      engineFactory: () => engine,
+      protectedSessionValidator: () {},
+    );
+
+    expect(readerCalls, 0);
+    expect(engine.options, isNull);
+    expect(find.text('Something went wrong'), findsOneWidget);
+  });
+
   testWidgets('elevation exception clears waiting state and shows error', (
     tester,
   ) async {

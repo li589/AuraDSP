@@ -70,6 +70,45 @@ class _FakeTargetInspector implements InstallTargetInspector {
 }
 
 void main() {
+  group('InstallOptions resume 序列化（INS-6）', () {
+    test('fromJson 缺组件字段必须抛错，不得默认 opt-in 驱动组件', () {
+      expect(
+        () => InstallOptions.fromJson({'installDir': r'C:\AuraDSP'}),
+        throwsFormatException,
+      );
+    });
+
+    test('fromJson 缺版本字段必须抛错', () {
+      final full = InstallOptions(installDir: r'C:\AuraDSP').toJson()
+        ..remove('version');
+      expect(() => InstallOptions.fromJson(full), throwsFormatException);
+    });
+
+    test('toJson/fromJson 往返保真', () {
+      final src = InstallOptions(
+        installDir: r'D:\Apps\AuraDSP',
+        allUsers: true,
+        asio: false,
+        vaio: false,
+        ddcPresets: false,
+        desktopShortcut: false,
+        startMenuShortcut: false,
+        autostart: true,
+        closeRunningApps: true,
+      );
+      final back = InstallOptions.fromJson(src.toJson());
+      expect(back.installDir, src.installDir);
+      expect(back.allUsers, src.allUsers);
+      expect(back.asio, src.asio);
+      expect(back.vaio, src.vaio);
+      expect(back.ddcPresets, src.ddcPresets);
+      expect(back.desktopShortcut, src.desktopShortcut);
+      expect(back.startMenuShortcut, src.startMenuShortcut);
+      expect(back.autostart, src.autostart);
+      expect(back.closeRunningApps, src.closeRunningApps);
+    });
+  });
+
   group('SetupArgs.parse', () {
     test('引导壳标准参数', () {
       final a = SetupArgs.parse([
