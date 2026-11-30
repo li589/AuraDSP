@@ -280,7 +280,15 @@ abstract final class PresetLibrary {
           final read = DocumentStore.readJson(f.path);
           if (read.ok) {
             final preset = AuraPreset.fromJson(read.data!);
-            if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+            if (preset.schemaVersion == schemaVersionCurrent) {
+              list.add(preset);
+            } else {
+              // SES-3（用户裁定 2026-11-30）：软件尚未发布、不存在
+              // 存量用户，旧版（v1–v3）用户预设不做迁移也不隔离
+              // 留证，扫描即直接清理——此前 ==4 硬门令其静默不可见、
+              // 不可删、永久留置。结构畸形文件仍走下方隔离口径。
+              _deleteLegacyPresetFile(f);
+            }
           } else {
             // 损坏的用户预设（2026-11-08 审计·预设低4）：旧实现静默
             // 跳过，坏文件永久留在目录里、UI 无痕、每次启动重复扫。
@@ -317,7 +325,13 @@ abstract final class PresetLibrary {
             continue; // 非预设文件（配置文件/会话/路径记忆等）
           }
           final preset = AuraPreset.fromJson(json);
-          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+          if (preset.schemaVersion == schemaVersionCurrent) {
+            list.add(preset);
+          } else {
+            // SES-3：根目录的旧版预设形态文件同口径清理（非预设
+            // 形态文件已在上方形状检查处跳过，不会误删配置）。
+            _deleteLegacyPresetFile(f);
+          }
         } catch (e, st) {
           // SES-5：根目录同口径逐文件隔离（根目录混住配置文件，
           // 只跳过不隔离改名）。
@@ -333,6 +347,16 @@ abstract final class PresetLibrary {
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return list;
+  }
+
+  /// SES-3：删除旧版预设文件（用户裁定不保留）。删除失败只留痕，
+  /// 不中断扫描——下次扫描会再试。
+  static void _deleteLegacyPresetFile(File f) {
+    try {
+      f.deleteSync();
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 坏用户预设隔离：改名为 `<原名>.corrupt-<毫秒戳>`（后缀不再是
