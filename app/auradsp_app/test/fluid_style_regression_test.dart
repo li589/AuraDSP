@@ -580,7 +580,7 @@ void main() {
     );
   });
 
-  testWidgets('VIZ-1: fluid field survives an equal-valued new config',
+  testWidgets('VIZ-1: fluid field survives a config value change',
       (tester) async {
     final time = ValueNotifier(0.0);
     final spectrum = ValueNotifier<List<double>>(_activeBands());
@@ -644,16 +644,20 @@ void main() {
     }
     expect(dyeSum, greaterThan(0), reason: 'field must have evolved');
 
-    // 等值新实例（copyWith 无改动）：配置值没变，流场不得重置。
-    await tester.pumpWidget(viewport(config.copyWith()));
+    // 配置值真变化（拖滑杆改 bloom）但风格不变：流场不得重置。
+    // 注：等值新实例一路由 VisualizerConfig 的值 == 挡住（key 不
+    // 变、画笔不重建），真正的缺口是值变化时 _delegateFor 的复用
+    // 分支只认 tornado——fluid 每次都整画笔重建、流场清零。
+    await tester.pumpWidget(viewport(config.copyWith(bloom: 0.9)));
     time.value = 13 / 30;
     await tester.pump();
     final after = fluidPainter();
+    expect(after.bloom, 0.9, reason: 'new config value must be applied');
     expect(
       identical(before, after),
       isTrue,
-      reason: 'an equal-valued config must reuse the fluid painter '
-          'so its velocity/dye field is preserved',
+      reason: 'a value change within the fluid style must reuse the '
+          'painter so its velocity/dye field is preserved',
     );
   });
 }
