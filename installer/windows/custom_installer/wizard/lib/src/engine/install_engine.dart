@@ -289,10 +289,89 @@ Future<InstalledInfo?> readInstalledInfo() async {
   return null;
 }
 
+/// 回滚时要撤销的注册类副作用（INS-2/INS-7）。顺序即执行顺序：
+/// 先注销 ASIO/VAIO（依赖文件还在原地），再注册表，最后清单。
+enum RollbackAction {
+  unregisterAsio,
+  uninstallVaio,
+  deleteRunValue,
+  restoreRunValue,
+  deleteUninstallKey,
+  restoreUninstallKey,
+  deleteManifestAndUninstaller,
+  restoreManifest,
+}
+
 class InstallEngine {
   InstallEngine({required this.args, required this.wizard});
   final SetupArgs args;
   final WizardManifest wizard;
+
+  // ---- 回滚撤销计划（纯逻辑，可单测；INS-2/INS-7） ----
+  /// 由「哪类副作用已发生 + 是否覆盖安装 + 快照是否可用」决定
+  /// 回滚动作集。全新安装的注册指向的都是本次新建物，整表撤销；
+  /// 覆盖安装的注册路径不变且旧文件会被恢复，注销 ASIO/VAIO
+  /// 反而打断旧安装——只按快照写回被改写的注册值与清单，
+  /// 无快照不臆测（宁可留新值，不删旧安装的注册）。
+  static List<RollbackAction> rollbackPlan({
+    required bool overwrite,
+    required bool asioRegistered,
+    required bool vaioInstalled,
+    required bool autostartWritten,
+    required bool registryWritten,
+    required bool manifestWritten,
+    required bool runSnapshotAvailable,
+    required bool uninstallSnapshotAvailable,
+    required bool manifestSnapshotAvailable,
+    bool uninstallerWritten = false,
+  }) {
+    final plan = <RollbackAction>[];
+    if (!overwrite) {
+      if (asioRegistered) plan.add(RollbackAction.unregisterAsio);
+      if (vaioInstalled) plan.add(RollbackAction.uninstallVaio);
+      if (autostartWritten) plan.add(RollbackAction.deleteRunValue);
+      if (registryWritten) plan.add(RollbackAction.deleteUninstallKey);
+      if (manifestWritten || uninstallerWritten) {
+        plan.add(RollbackAction.deleteManifestAndUninstaller);
+      }
+    } else {
+      if (autostartWritten && runSnapshotAvailable) {
+        plan.add(RollbackAction.restoreRunValue);
+      }
+      if (registryWritten && uninstallSnapshotAvailable) {
+        plan.add(RollbackAction.restoreUninstallKey);
+      }
+      if (manifestWritten && manifestSnapshotAvailable) {
+        plan.add(RollbackAction.restoreManifest);
+      }
+    }
+    return plan;
+  }
+
+  /// 降级卸载保留判定（纯逻辑，可单测；INS-3）：VAIO 待用户手动
+  /// 清理时 driver/ 整目录保留——否则卸载会把指引用户去跑的
+  /// install_vaio.ps1 自己删掉，补救路径自相矛盾。
+  static bool shouldPreserveOnUninstall(
+    String relPath, {
+    required bool vaioManualRemedyPending,
+  }) =>
+      vaioManualRemedyPending &&
+      (relPath == kDriverManualDirRel ||
+          relPath.startsWith('$kDriverManualDirRel/'));
+
+  /// 注册表快照写回时的类型还原：快照来自 reg query（全字符串），
+  /// 已知 DWORD 字段还原为 int，避免以 REG_SZ 写回改变类型。
+  static Map<String, Object> restoreTypedValues(
+    Map<String, String> snapshot,
+  ) {
+    const dwordNames = {'EstimatedSize', 'NoModify', 'NoRepair'};
+    return {
+      for (final e in snapshot.entries)
+        e.key: dwordNames.contains(e.key)
+            ? (int.tryParse(e.value) ?? e.value)
+            : e.value,
+    };
+  }
 
   // ---- 卸载表字段组装（纯逻辑，可单测；设计 §5.5） ----
   static Map<String, Object> uninstallValues({
@@ -345,6 +424,18 @@ class InstallEngine {
     final overwrite = plan?.isOverwrite ?? false;
     final hasOldManifest = plan?.previous?.hasManifest ?? false;
     String? backupDir;
+    // INS-2/INS-7：注册类副作用的完成标记与覆盖前快照，
+    // 供 catch 回滚按 rollbackPlan 撤销/写回。
+    var asioRegistered = false;
+    var vaioInstalled = false;
+    var autostartWritten = false;
+    var registryWritten = false;
+    var manifestWritten = false;
+    var uninstallerWritten = false;
+    Map<String, String>? runSnapshot;
+    Map<String, String>? uninstallSnapshot;
+    Map<String, String>? appKeySnapshot;
+    String? oldManifestText;
 
     try {
       // 0) 安装目录可写性预检：在进程守卫 / APO 分离 / 备份等
@@ -479,6 +570,8 @@ class InstallEngine {
                 'ASIO 注册失败（regsvr32 退出码 $rc）'
                 '${elevated ? '' : '；未提权时 DAW 可见性受限'}',
               );
+            } else {
+              asioRegistered = true;
             }
           } catch (e) {
             warnings.add('ASIO 注册失败: $e');
@@ -518,6 +611,9 @@ class InstallEngine {
             if (r.exitCode == kDriverSigningRequired) {
               warnings.add(kDriverSigningNotice);
             } else {
+              if (r.exitCode == 0 || r.exitCode == kDriverRebootRequired) {
+                vaioInstalled = true;
+              }
               if (r.exitCode == kDriverRebootRequired) {
                 warnings.add('VAIO 驱动已安装；旧驱动尚在内存中，重启电脑后新驱动完全生效');
               } else if (r.exitCode != 0) {
@@ -581,11 +677,21 @@ class InstallEngine {
         }
       }
       if (o.autostart) {
+        // INS-2：写前快照旧 Run 值，覆盖安装回滚时写回。
+        if (overwrite) {
+          try {
+            runSnapshot = await registryReadValues(
+              kHkeyCurrentUser,
+              r'Software\Microsoft\Windows\CurrentVersion\Run',
+            );
+          } catch (_) {}
+        }
         registryWriteValues(
           kHkeyCurrentUser,
           r'Software\Microsoft\Windows\CurrentVersion\Run',
           {'AuraDSP': '"$exe"'},
         );
+        autostartWritten = true;
       }
 
       // 7) 卸载器 + 清单 + 注册表
@@ -594,6 +700,17 @@ class InstallEngine {
         args.setupExe!,
         p.join(o.installDir, 'uninstall.exe'),
       );
+      uninstallerWritten = true;
+      // INS-7：覆盖安装先把旧清单原文与注册表旧值读进内存——
+      // 清单被 update_policy 归为用户文件、不进备份快照，
+      // 不先读下来，回滚时就只剩新清单配旧文件（幽灵安装）。
+      if (overwrite && hasOldManifest) {
+        try {
+          oldManifestText = await File(
+            p.join(o.installDir, 'install_manifest.json'),
+          ).readAsString();
+        } catch (_) {}
+      }
       final manifest = InstallManifest(
         version: wizard.version,
         fullVersion: wizard.fullVersion,
@@ -611,12 +728,26 @@ class InstallEngine {
       );
       await File(p.join(o.installDir, 'install_manifest.json'))
           .writeAsString(manifest.encode());
+      manifestWritten = true;
 
       sink(const ProgressEvent('registry', 'write', 0.97));
       final skipSystemRegistration = skipPrivilegedSteps && o.allUsers;
       if (skipSystemRegistration) {
         warnings.add('未以管理员运行：已跳过全用户注册表与公共开始菜单更新。');
       } else {
+        // INS-2：覆盖安装写注册表前快照旧值，回滚时写回。
+        if (overwrite) {
+          try {
+            uninstallSnapshot = await registryReadValues(
+              _hive,
+              r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
+            );
+            appKeySnapshot = await registryReadValues(
+              _hive,
+              r'Software\AuraDSP',
+            );
+          } catch (_) {}
+        }
         final regOk = registryWriteValues(
           _hive,
           r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
@@ -634,6 +765,7 @@ class InstallEngine {
           'UpdateMode': manifest.updateMode,
         });
         if (!regOk) warnings.add('卸载注册表项写入失败（不影响使用与文件卸载）');
+        registryWritten = true;
       }
 
       // 8) 升级成功：清理旧版遗留（旧清单有、新清单没有的随包文件），
@@ -673,6 +805,104 @@ class InstallEngine {
         leftoverPaths: leftovers,
       );
     } catch (e) {
+      // INS-2/INS-7：先撤销注册类副作用再动文件——ASIO 注销要
+      // 加载 DLL、VAIO 卸载要跑随包脚本，都依赖文件还在原地。
+      // 撤销失败只记警告，绝不掩盖原始错误。
+      final actions = rollbackPlan(
+        overwrite: overwrite,
+        asioRegistered: asioRegistered,
+        vaioInstalled: vaioInstalled,
+        autostartWritten: autostartWritten,
+        registryWritten: registryWritten,
+        manifestWritten: manifestWritten,
+        uninstallerWritten: uninstallerWritten,
+        runSnapshotAvailable: runSnapshot != null,
+        uninstallSnapshotAvailable: uninstallSnapshot != null,
+        manifestSnapshotAvailable: oldManifestText != null,
+      );
+      for (final action in actions) {
+        try {
+          switch (action) {
+            case RollbackAction.unregisterAsio:
+              await registerAsioDll(
+                asioDllPath(o.installDir),
+                register: false,
+              );
+            case RollbackAction.uninstallVaio:
+              final script = p.join(
+                o.installDir,
+                kDriverManualDirRel,
+                'install_vaio.ps1',
+              );
+              if (await File(script).exists()) {
+                await runProcessWithTimeout('powershell.exe', [
+                  '-NoProfile',
+                  '-ExecutionPolicy',
+                  'Bypass',
+                  '-File',
+                  script,
+                  '-Action',
+                  'uninstall',
+                  '-RemoveTestCert',
+                ], workingDirectory: p.dirname(script));
+              }
+            case RollbackAction.deleteRunValue:
+              registryDeleteValue(
+                kHkeyCurrentUser,
+                r'Software\Microsoft\Windows\CurrentVersion\Run',
+                'AuraDSP',
+              );
+            case RollbackAction.restoreRunValue:
+              final oldRun = runSnapshot?['AuraDSP'];
+              if (oldRun != null) {
+                registryWriteValues(
+                  kHkeyCurrentUser,
+                  r'Software\Microsoft\Windows\CurrentVersion\Run',
+                  {'AuraDSP': oldRun},
+                );
+              } else {
+                registryDeleteValue(
+                  kHkeyCurrentUser,
+                  r'Software\Microsoft\Windows\CurrentVersion\Run',
+                  'AuraDSP',
+                );
+              }
+            case RollbackAction.deleteUninstallKey:
+              registryDeleteTree(
+                _hive,
+                r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
+              );
+              registryDeleteTree(_hive, r'Software\AuraDSP');
+            case RollbackAction.restoreUninstallKey:
+              registryWriteValues(
+                _hive,
+                r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
+                restoreTypedValues(uninstallSnapshot!),
+              );
+              if (appKeySnapshot != null) {
+                registryWriteValues(
+                  _hive,
+                  r'Software\AuraDSP',
+                  restoreTypedValues(appKeySnapshot!),
+                );
+              }
+            case RollbackAction.deleteManifestAndUninstaller:
+              await File(
+                p.join(o.installDir, 'install_manifest.json'),
+              ).delete();
+              await File(p.join(o.installDir, 'uninstall.exe')).delete();
+            case RollbackAction.restoreManifest:
+              await File(
+                p.join(o.installDir, 'install_manifest.json'),
+              ).writeAsString(oldManifestText!);
+          }
+        } catch (_) {
+          warnings.add('回滚撤销（$action）未完成，可能残留注册信息，请重新运行安装或卸载清理');
+        }
+      }
+      if (overwrite && vaioInstalled) {
+        warnings.add('VAIO 驱动可能已更新到新版本：回滚不降级驱动，应用文件恢复旧版后与新驱动仍兼容');
+      }
       // 回滚：覆盖升级先恢复旧程序文件，再删本次新增文件；用户数据一律不动。
       if (overwrite && hasOldManifest && backupDir != null) {
         sink(const ProgressEvent('restore', 'rollback'));
@@ -1013,14 +1243,19 @@ $s.Save()
 
       // 3) VAIO：卸设备节点 + DriverStore 包 + 测试证书；先于删文件，
       //    否则已加载的 .sys 会占用导致删除失败。
+      // INS-3：未提权跳过清理时，第 6 步必须保留整个 driver/——
+      // 否则下面指引用户去跑的脚本会被本次卸载自己删掉。
+      var vaioManualRemedyPending = false;
       final driverDir = p.join(manifest.installDir, kDriverManualDirRel);
       final script = p.join(driverDir, 'install_vaio.ps1');
       if (await File(script).exists()) {
         sink(const ProgressEvent('driver', 'uninstall', 0.32));
         if (!elevated) {
+          vaioManualRemedyPending = true;
           warnings.add(
             '未以管理员运行：VAIO 驱动、设备节点与测试证书未清理。'
-            '请手动以管理员执行 driver\\install_vaio.ps1 -Action uninstall -RemoveTestCert',
+            '请手动以管理员执行 $script -Action uninstall -RemoveTestCert'
+            '（driver 目录已保留，执行后可自行删除）',
           );
         } else {
           final r =
@@ -1128,6 +1363,14 @@ $s.Save()
           final rel = p
               .relative(e.path, from: manifest.installDir)
               .replaceAll(r'\', '/');
+          // INS-3：VAIO 待手动清理时 driver/ 整目录保留。
+          if (shouldPreserveOnUninstall(
+            rel,
+            vaioManualRemedyPending: vaioManualRemedyPending,
+          )) {
+            keptPaths.add(e.path);
+            continue;
+          }
           final action = classifyUninstallPath(rel, programPaths, keepData);
           if (action == UninstallAction.keepUserData) continue;
           var deleted = false;
