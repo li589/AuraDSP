@@ -2,9 +2,14 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/visualizer_types.dart';
+import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
+import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_themes.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_sprite_atlas.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -571,6 +576,83 @@ void main() {
       lessThan(meanRgb(darkFrame.sprites) * 0.85),
       reason:
           'A light stage needs darker ink even when a preset peak is light.',
+    );
+  });
+
+  testWidgets('VIZ-1: fluid field survives an equal-valued new config',
+      (tester) async {
+    final time = ValueNotifier(0.0);
+    final spectrum = ValueNotifier<List<double>>(_activeBands());
+    final levelL = ValueNotifier(-8.0);
+    final levelR = ValueNotifier(-9.0);
+    addTearDown(time.dispose);
+    addTearDown(spectrum.dispose);
+    addTearDown(levelL.dispose);
+    addTearDown(levelR.dispose);
+    final peakEngine = PeakPhysicsEngine();
+    final synth = WaveformSynthesizer();
+
+    Widget viewport(VisualizerConfig config) => MaterialApp(
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 480,
+                height: 320,
+                child: VisualizerCanvasViewport(
+                  time: time,
+                  spectrum: spectrum,
+                  levelL: levelL,
+                  levelR: levelR,
+                  config: config,
+                  palette: _palette,
+                  peakEngine: peakEngine,
+                  waveformSynth: synth,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    FluidDynamicsPainter fluidPainter() {
+      for (final widget in tester.widgetList<CustomPaint>(
+        find.byType(CustomPaint),
+      )) {
+        final dynamic painter = widget.painter;
+        try {
+          final main = painter.mainPainter;
+          if (main is FluidDynamicsPainter) return main;
+        } on NoSuchMethodError {
+          continue;
+        }
+      }
+      throw StateError('Fluid painter not found');
+    }
+
+    const config = VisualizerConfig(style: VisualizerStyle.fluidDynamics);
+    await tester.pumpWidget(viewport(config));
+    // 推进若干帧，让流场离开种子状态（染料已注入并输运）。
+    for (var i = 1; i <= 12; i++) {
+      time.value = i / 30;
+      await tester.pump();
+    }
+    final before = fluidPainter();
+    var dyeSum = 0.0;
+    for (final v in before.debugDyeField) {
+      dyeSum += v;
+    }
+    expect(dyeSum, greaterThan(0), reason: 'field must have evolved');
+
+    // 等值新实例（copyWith 无改动）：配置值没变，流场不得重置。
+    await tester.pumpWidget(viewport(config.copyWith()));
+    time.value = 13 / 30;
+    await tester.pump();
+    final after = fluidPainter();
+    expect(
+      identical(before, after),
+      isTrue,
+      reason: 'an equal-valued config must reuse the fluid painter '
+          'so its velocity/dye field is preserved',
     );
   });
 }
