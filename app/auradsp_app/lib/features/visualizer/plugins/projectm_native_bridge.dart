@@ -135,6 +135,20 @@ class ProjectMNativeBridge
 
   ProjectMNativeBridge({this.creator});
 
+  /// VIZ-10 可测缝：以脚本化假 FFI 替身 request/read 两函数并置
+  /// 可用态，使 requestPresetLoad 的轮询裁决可在单测里演练
+  /// （测试环境无原生桥库）。句柄为占位地址，假函数不得解引用。
+  @visibleForTesting
+  void debugInstallFakeLoadFfi({
+    required _RequestLoadDart requestLoad,
+    required _ReadLoadDart readLoad,
+  }) {
+    _requestLoad = requestLoad;
+    _readLoad = readLoad;
+    _library = DynamicLibrary.process();
+    _handle = Pointer<Void>.fromAddress(0x1);
+  }
+
   @override
   bool get isNative => true;
 
