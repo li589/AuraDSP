@@ -17,7 +17,7 @@ from ..manifest import refresh_dist_manifest
 from ..naming import ArtifactNames
 from ..paths import INSTALL_DRIVER_PS1
 from ..staging import prepare_staging_copy
-from .driver import find_driver_dir
+from .driver import build_driver, find_driver_dir
 from .driver_payload import stage_driver_files
 from .installer_build import resolve_installer_dir
 from .payload import complete_payload_tree
@@ -102,6 +102,11 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
     载荷的临时副本，文件夹本体恒缺，测驱动面板必须先解压便携包（用户
     2026-11-10 报告）。build_windows.ps1 Step 5 亦调用本模式。
     """
+    # [加固 2026-11-30] --build-driver 此前只在 cli 里定义、无人消费——
+    # 帮助文本承诺「打包前重编并测试签名」而实际什么都不做（实踩：驱动
+    # 未签名时按提示加了开关仍被签名门拒绝）。这里接上真实行为。
+    if getattr(args, "build_driver", False):
+        build_driver()
     complete_payload_tree(args.staging, args, sign_warn_only=True)
     apply_defaults(args.staging, args.what_if)
     refresh_dist_manifest(args.staging)

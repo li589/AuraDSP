@@ -29,6 +29,10 @@ param(
     [switch]$SkipDrivers = $false,
     [switch]$SkipFlutter = $false,
     [switch]$SkipHostX86 = $false,
+    # [加固 2026-11-30] 跳过 [3b] 测试目标编译——这些目标只服务 smoke 门禁，
+    # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
+    # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
+    [switch]$SkipTestTargets = $false,
     [switch]$Force = $true
 )
 
@@ -253,7 +257,7 @@ Send-UiStep "[2/6] 编译 C++ 核心引擎..."
     if ($ApoEngine) { $EngineTargets += "auradsp_engine_apo" }
 
     Write-Host "  编译 $BuildType 引擎动态库$(if ($HostRemote) { '与进程外插件宿主' })..."
-    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $EngineTargets + "--", "-m:$BuildJobs") `
+    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $EngineTargets + "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_engine.log")
 
     $EngineDll = Join-Path $EngineOutDir "$BuildType\auradsp_engine.dll"
@@ -286,7 +290,7 @@ Send-UiStep "[2/6] 编译 C++ 核心引擎..."
                     "-B", $X86BuildDir, "-G", "Visual Studio 18 2026", "-A", "Win32") | Out-Null
             }
             Invoke-Clean @("cmake", "--build", $X86BuildDir, "--config", $BuildType,
-                "--target", "plugin_host_x86", "--", "-m:$BuildJobs") `
+                "--target", "plugin_host_x86", "--", "-m:$BuildJobs", "-nodeReuse:false") `
                 -Log (Join-Path $ProjectRoot "build\reports\build_host_x86.log")
             $PluginHostX86Exe = Join-Path $EngineOutDir "$BuildType\plugin_host_x86.exe"
             if (Test-Path $PluginHostX86Exe) {
@@ -319,11 +323,11 @@ Send-UiStep "[3/6] 编译 C++ 驱动常驻桥..."
         -Log (Join-Path $ProjectRoot "build\reports\cmake_configure_drivers.log") | Out-Null
 
     Write-Host "  编译桥接动态库 (auradsp_bridges: vm / vaio / asio)..."
-    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auradsp_bridges", "--", "-m:$BuildJobs") `
+    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auradsp_bridges", "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_bridges.log")
 
     Write-Host "  编译 ASIO 虚拟驱动 (auraasio_driver，发行包必需)..."
-    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auraasio_driver", "--", "-m:$BuildJobs") `
+    Invoke-Clean @("cmake", "--build", "--preset", $BuildPreset, "--target", "auraasio_driver", "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_asio.log")
     $AsioDrvPath = Join-Path $DriversOutDir "$BuildType\auraasio_driver.dll"
     if (Test-Path $AsioDrvPath) {
@@ -359,7 +363,10 @@ else {
 # 标准构建不会产出，于是**干净构建后跑门禁必然 FAIL 13 项**——
 # 与代码质量无关，纯粹是前置产物缺失。
 # 故把它们并入构建流水线：门禁要跑，先把门禁要用的东西建出来。
-if (-not $SkipDrivers) {
+if ($SkipTestTargets) {
+    Write-Host "`n[3b/6] 已按 -SkipTestTargets 跳过 smoke 测试目标编译" -ForegroundColor DarkYellow
+    Write-Host "  -> 注意：smoke 门禁需另行 run_smoke_relevant.bat" -ForegroundColor DarkYellow
+} elseif (-not $SkipDrivers) {
     Write-Host "`n[3b/6] 编译 smoke 门禁依赖的测试目标..." -ForegroundColor Yellow
 Send-UiStep "[3b/6] 编译 smoke 测试目标..."
     $TestTargets = @(
@@ -369,7 +376,7 @@ Send-UiStep "[3b/6] 编译 smoke 测试目标..."
         "silence_gate_test", "AuraApo", "apo_config",
         "channel_map_test", "auradsp_test_latency", "apo_engine_test"
     )
-    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $TestTargets + "--", "-m:$BuildJobs") `
+    Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $TestTargets + "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_test_targets.log")
     # 校验产物：多数是 .exe，AuraApo 是 DLL（APO 驱动），按实际扩展名找。
     $Missing = @()
