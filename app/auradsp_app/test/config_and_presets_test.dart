@@ -310,6 +310,48 @@ void main() {
       });
     });
 
+    test('SES-5: one structurally malformed user preset cannot abort listAll',
+        () {
+      final dir = Directory(PresetLibrary.userDir)
+        ..createSync(recursive: true);
+      final sep = Platform.pathSeparator;
+      final bad = File('${dir.path}${sep}AAA_SES5_Bad.json');
+      final good = File('${dir.path}${sep}ZZZ_SES5_Good.json');
+      bad.writeAsStringSync(jsonEncode({
+        'schemaVersion': 4,
+        'name': 'SES5 Bad',
+        'parameters': <dynamic>[], // 结构畸形：parameters 必须是 Map
+      }));
+      good.writeAsStringSync(jsonEncode({
+        'schemaVersion': 4,
+        'name': 'SES5 Good',
+        'createdAt': DateTime.now().toIso8601String(),
+        'parameters': {'post': {'gain': 0.5}},
+      }));
+      try {
+        final all = PresetLibrary.listAll();
+        expect(all.any((p) => p.name == 'SES5 Good'), isTrue,
+            reason: '坏文件不得中断同目录其余预设的扫描');
+        // 坏文件应被隔离（改名 .corrupt-*），不再每次启动重复中招
+        expect(bad.existsSync(), isFalse);
+        expect(
+          dir
+              .listSync()
+              .whereType<File>()
+              .any((f) => f.path.contains('AAA_SES5_Bad.json.corrupt-')),
+          isTrue,
+        );
+      } finally {
+        for (final f in dir.listSync().whereType<File>()) {
+          if (f.path.contains('SES5')) {
+            try {
+              f.deleteSync();
+            } catch (_) {}
+          }
+        }
+      }
+    });
+
     test('Factory presets cannot be deleted', () {
       final factoryPresets =
           PresetLibrary.listAll().where((p) => p.isFactory).toList();
