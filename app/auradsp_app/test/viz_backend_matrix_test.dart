@@ -212,6 +212,27 @@ void main() {
       );
     }
 
+    test('VIZ-8: stale frames after new-gen publish must not erase it', () {
+      final c = _cases[0];
+      final m = _model(c);
+      addTearDown(m.dispose);
+
+      m.handleMessageForTesting(_frame(c, generation: 0));
+      _expectHot(m, c);
+
+      m.setSource('stop'); // 代际 -> 1，清屏
+      _expectCleared(m);
+      m.handleMessageForTesting(_frame(c, generation: 1, fill: 0.55));
+      _expectHot(m, c, fill: 0.55);
+
+      // 迟到的旧代际帧连发：不得擦掉已发布的新代际帧（当前实现
+      // 无条件 _clearVizState，新帧被擦且每帧重复清屏）。
+      m.handleMessageForTesting(_frame(c, generation: 0, fill: 0.9));
+      _expectHot(m, c, fill: 0.55);
+      m.handleMessageForTesting(_frame(c, generation: 0, fill: 0.9));
+      _expectHot(m, c, fill: 0.55);
+    });
+
     test('APO EQ background uses eqIn tap and composes the EQ response', () {
       final c = _cases[3];
       final m = _model(c);
