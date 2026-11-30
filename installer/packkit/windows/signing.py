@@ -110,12 +110,31 @@ def check_driver_payload_signed(dest: Path, *, warn_only: bool) -> None:
         for cat in cats:
             try:
                 status, thumb = authenticode_info(cat)
-                if status != "Valid" or not thumb:
+                if not thumb:
                     problems.append(
-                        f"随包 .cat 未签名或签名无效（Status={status}）: {cat.name}"
+                        f"随包 .cat 未签名（无签名者证书）: {cat.name}"
                         "——Inf2Cat 后必须跑 sign_drivers.ps1 签名，或打包时加 "
                         "--build-driver；未签名的包在目标机报 Code 52、VAIO 不启动")
-                elif "auravaio" in cat.name.lower() or not signer_thumb:
+                    continue
+                if status != "Valid":
+                    # 测试签名在构建机未装测试根时 Status=UnknownError（签名
+                    # 脚本以「有签名者」为 OK 口径，见 sign_drivers.ps1）。
+                    # 门不把测试签名误杀，但收紧背书：随包 AuraDSP_TestSign.cer
+                    # 必须在场且指纹与签名者一致（装错证书等于没装）。
+                    cer = dest / "AuraDSP_TestSign.cer"
+                    backed = False
+                    if cer.is_file():
+                        try:
+                            backed = (cert_thumbprint(cer).upper()
+                                      == thumb.upper())
+                        except RuntimeError:
+                            backed = False
+                    if not backed:
+                        problems.append(
+                            f"随包 .cat 签名状态 {status} 且无随包测试证书背书"
+                            f"（缺 AuraDSP_TestSign.cer 或指纹不一致）: {cat.name}")
+                    continue
+                if "auravaio" in cat.name.lower() or not signer_thumb:
                     signer_thumb = thumb
             except RuntimeError as e:
                 problems.append(f"随包 .cat 签名无法验证（{e}）: {cat.name}")
