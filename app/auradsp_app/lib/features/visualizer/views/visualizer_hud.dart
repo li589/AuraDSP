@@ -6,6 +6,7 @@ import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../models/visualizer_types.dart';
+import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'visualizer_hud_buttons.dart';
 
@@ -75,7 +76,12 @@ class _VisualizerHudState extends State<VisualizerHud> {
   String? get _activeMilkdropPresetName {
     final path = widget.config.milkdropPresetPath;
     if (path != null && path.isNotEmpty) {
-      return path.split(RegExp(r'[/\\]')).last.replaceAll('.milk', '');
+      // VIZ-3（2026-11-30 增量审查）：显示名走 MilkdropLibrary.labelFor
+      // 单一真相（先查登记表声明名、再回退规范文件名派生）。旧实现
+      // 在此私自 split+replaceAll 派生：builtin:cosmic_warp 这类伪
+      // 路径原样上屏、含 .milk 中段的文件名被截断、.milkdrop 不剥。
+      return MilkdropLibrary.labelFor(
+          path, widget.milkdropPresets ?? const []);
     }
     if (widget.milkdropPresets != null && widget.milkdropPresets!.isNotEmpty) {
       return widget.milkdropPresets!.first.name;
