@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../../../core/config.dart';
@@ -19,6 +20,14 @@ abstract final class MilkdropBuiltinStaging {
   static const int _contentVersion = 1;
   static bool _done = false;
   static bool _inFlight = false;
+
+  /// 测试缝（VIZ-7）：静态闩锁使同一进程内无法重演「冷启动落盘」，
+  /// 用例以临时数据目录 + 清闩模拟全新启动。
+  @visibleForTesting
+  static void debugResetLatch() {
+    _done = false;
+    _inFlight = false;
+  }
 
   static Future<void> ensureStaged() async {
     if (_done || _inFlight) return;

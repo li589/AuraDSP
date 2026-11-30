@@ -83,5 +83,33 @@ void main() {
         expect(viaBuiltin.hasCustomEquations, isTrue);
       }
     });
+
+    test('VIZ-7: 版本戳写读同名，二次落盘不重写', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp_viz7_');
+      ConfigManager.baseDirOverride = tmp.path;
+      MilkdropBuiltinStaging.debugResetLatch();
+      try {
+        await MilkdropBuiltinStaging.ensureStaged();
+        final sep = Platform.pathSeparator;
+        final dirPath = '${tmp.path}${sep}milkdrop_builtins';
+        final stamp = File('$dirPath$sep.version');
+        expect(
+          stamp.existsSync(),
+          isTrue,
+          reason: 'stamp must exist under the name it is read by',
+        );
+        expect(stamp.readAsStringSync().trim(), '1');
+        // 哨兵：戳有效时二次落盘不得重写任何文件。
+        final target = File('$dirPath${sep}cosmic_warp.milk');
+        await target.writeAsString('sentinel');
+        MilkdropBuiltinStaging.debugResetLatch();
+        await MilkdropBuiltinStaging.ensureStaged();
+        expect(await target.readAsString(), 'sentinel');
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        MilkdropBuiltinStaging.debugResetLatch();
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
   });
 }
