@@ -81,12 +81,16 @@ void main() {
     }
 
     // 首候选（manifest）抛错时应继续尝试 exeDir 候选并命中。
+    // 返回值是被测函数以 Platform.pathSeparator 拼出的候选原串。
     final resolved = MilkdropRoots.resolveBuiltinDir(
       manifestDir: '/gone',
       exeDir: '/ok',
       lister: flaky,
     );
-    expect(resolved, '/ok/resources/milkdrop');
+    expect(
+      resolved,
+      ['/ok', 'resources', 'milkdrop'].join(Platform.pathSeparator),
+    );
   });
 
   test('empty or duplicate directories are dropped', () {
