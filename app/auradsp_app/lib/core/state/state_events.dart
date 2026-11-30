@@ -456,7 +456,15 @@ extension StateEvents on AppModel {
           spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
         }
         if (raw['spatialHeadTrack'] != null) {
-          spatialHeadTrack = (raw['spatialHeadTrack'] as int) != 0;
+          final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
+          if (nextTrack != spatialHeadTrack) {
+            spatialHeadTrack = nextTrack;
+            // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
+            // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
+            // 监听回写方位（或反之）。只同步不回发 setInt：这是
+            // 引擎实况的镜像，不是用户指令。
+            _syncHeadTracker();
+          }
         }
         if (raw['exciterEnable'] != null) {
           exciterOn = (raw['exciterEnable'] as int) != 0;
