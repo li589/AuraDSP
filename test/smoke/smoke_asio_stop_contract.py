@@ -53,7 +53,7 @@ dispose = func_body(CPP, "AuraAsioDriver::disposeBuffers()")
 check("disposeBuffers 函数可定位", bool(dispose))
 m = re.search(r"if\s*\(\s*stop\(\)\s*!=\s*ASE_OK\s*\)", dispose)
 check("ASIO-1: disposeBuffers 检查 stop() 返回值", m is not None)
-destroy_at = dispose.find("DestroyEngine")
+destroy_at = dispose.find("m_engineLoader.DestroyEngine")
 check("ASIO-1: stop 检查在 DestroyEngine 之前",
       m is not None and destroy_at > m.start(),
       f"check_at={m.start() if m else -1}, destroy_at={destroy_at}")
