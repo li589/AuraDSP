@@ -22,15 +22,23 @@ from pathlib import Path
 from ..common import die, log
 
 
-def _run_ps(ps: str) -> subprocess.CompletedProcess[str]:
-    """跨 PowerShell 版本安全运行命令（pwsh 优先，Windows PowerShell 则隔离 PSModulePath）。"""
+def _run_ps(ps: str, extra_env: dict[str, str] | None = None
+            ) -> subprocess.CompletedProcess[str]:
+    """跨 PowerShell 版本安全运行命令（pwsh 优先，Windows PowerShell 则隔离 PSModulePath）。
+
+    extra_env 合入子进程环境——敏感值（PFX 口令）走环境传递，
+    绝不拼进 -Command 命令串（进程列表可见，INS-13）。
+    """
     exe = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
     env = None
-    if exe.lower().endswith("powershell.exe") or exe.lower() == "powershell":
+    if exe.lower().endswith("powershell.exe") or exe.lower() == "powershell" \
+            or extra_env:
         env = os.environ.copy()
         # 避免 Windows PowerShell 5.1 误加载 PS7 模块导致 FormatXmlUpdateException
         paths = [p for p in env.get("PSModulePath", "").split(";") if "powershell\\7" not in p.lower()]
         env["PSModulePath"] = ";".join(paths)
+        if extra_env:
+            env.update(extra_env)
     return subprocess.run(
         [exe, "-NoProfile", "-Command", ps],
         capture_output=True, text=True, errors="replace", timeout=60, env=env)
@@ -146,14 +154,19 @@ def resolve_signer_thumbprint(args) -> str:
     pfx = os.environ.get("AURADSP_SIGN_PFX", "")
     if not thumb and pfx and os.name == "nt":
         ps_path = pfx.replace("'", "''")
-        ps_pass = os.environ.get("AURADSP_SIGN_PASS", "").replace("'", "''")
+        # INS-13：口令经子进程环境传递（$env:AURADSP_PFX_PASS_IN），
+        # 不拼进 -Command 命令串；失败走 die 统一错误口径，不再抛
+        # RuntimeError 绕过进度窗失败播报。
         r = _run_ps(
             "$c = [System.Security.Cryptography.X509Certificates."
-            f"X509Certificate2]::new('{ps_path}', '{ps_pass}'); "
-            "Write-Output $c.Thumbprint; $c.Dispose()")
+            f"X509Certificate2]::new('{ps_path}', $env:AURADSP_PFX_PASS_IN); "
+            "Write-Output $c.Thumbprint; $c.Dispose()",
+            extra_env={
+                "AURADSP_PFX_PASS_IN": os.environ.get("AURADSP_SIGN_PASS", ""),
+            })
         out = (r.stdout or "").strip()
         if r.returncode != 0 or not out:
-            raise RuntimeError(f"无法从 PFX 读取发布者指纹: {pfx}")
+            raise die(f"无法从 PFX 读取发布者指纹: {pfx}")
         thumb = out.splitlines()[0].strip()
     thumb = thumb.replace(" ", "")
     if thumb and not re.fullmatch(r"[0-9a-fA-F]{40}", thumb):
