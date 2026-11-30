@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,12 +11,16 @@ import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_atmosphere.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_goniometer.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_gpu_shader.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_nebula_flow.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
@@ -72,6 +77,24 @@ void main() {
         expect(palette.grid.a, greaterThan(0));
         expect(palette.glow.a, greaterThan(0));
       }
+    });
+
+    test('System palettes compare by value across rebuilds', () {
+      final first = VisualizerPalette.resolve(VisualizerColorTheme.system, auraDark);
+      final second = VisualizerPalette.resolve(VisualizerColorTheme.system, auraDark);
+      expect(identical(first, second), isFalse);
+      expect(first, second);
+      expect(first.hashCode, second.hashCode);
+
+      final changedGradient = VisualizerPalette(
+        primary: first.primary,
+        secondary: first.secondary,
+        peak: first.peak,
+        grid: first.grid,
+        glow: first.glow,
+        gradient: [first.gradient.first, const Color(0xFFFF0000)],
+      );
+      expect(first, isNot(changedGradient));
     });
   });
 
@@ -173,6 +196,51 @@ void main() {
   });
 
   group('Canvas style painters', () {
+    test(
+      'goniometer scales a quiet trace across the calibrated polar scope',
+      () async {
+        final points = Float32List(64);
+        for (var i = 0; i < 32; i++) {
+          final angle = i / 31 * 2 * math.pi;
+          points[i * 2] = 0.12 * math.cos(angle);
+          points[i * 2 + 1] = 0.08 * math.sin(angle);
+        }
+        final painter = GoniometerPainter(
+          points: points,
+          palette: VisualizerPalette.resolve(
+            VisualizerColorTheme.neonCyber,
+            auraDark,
+          ),
+          showGrid: false,
+          bloom: 0.0,
+        );
+        final recorder = ui.PictureRecorder();
+        painter.paint(Canvas(recorder), const Size(800, 480));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(800, 480);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!.buffer.asUint8List();
+        var minX = 800;
+        var minY = 480;
+        var maxX = -1;
+        var maxY = -1;
+        for (var y = 0; y < 480; y++) {
+          for (var x = 0; x < 800; x++) {
+            if (data[(y * 800 + x) * 4 + 3] == 0) continue;
+            minX = math.min(minX, x);
+            minY = math.min(minY, y);
+            maxX = math.max(maxX, x);
+            maxY = math.max(maxY, y);
+          }
+        }
+        image.dispose();
+        picture.dispose();
+        expect(maxX - minX, greaterThan(70));
+        expect(maxY - minY, greaterThan(40));
+      },
+    );
+
     test('New fluid / tornado styles and atmosphere layer paint without errors', () {
       final synth = WaveformSynthesizer();
       synth.update(
@@ -192,10 +260,11 @@ void main() {
         VisualizerStyle.pulseOrb,
         VisualizerStyle.fluidDynamics,
         VisualizerStyle.tornado,
+        VisualizerStyle.nebulaFlow,
       ]) {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
-        buildVisualizerPainter(
+        final painter = buildVisualizerPainter(
           style: style,
           config: VisualizerConfig(style: style),
           palette: palette,
@@ -203,7 +272,15 @@ void main() {
           peaks: peaks,
           waveformSynth: synth,
           time: 12.5,
-        ).paint(canvas, const Size(800, 480));
+        );
+        if (style == VisualizerStyle.tornado) {
+          expect(
+            painter,
+            isNot(isA<GpuShaderPainter>()),
+            reason: 'Tornado is a CPU particle flow, not the legacy raymarch.',
+          );
+        }
+        painter.paint(canvas, const Size(800, 480));
         AtmospherePainter(
           bands: bands,
           palette: palette,
@@ -212,6 +289,76 @@ void main() {
         recorder.endRecording();
       }
     });
+  });
+
+  testWidgets('fluid delegate survives equal palette rebuilds and resize', (
+    tester,
+  ) async {
+    final time = ValueNotifier(0.0);
+    final spectrum = ValueNotifier(List<double>.filled(64, 0.4));
+    final levelL = ValueNotifier(-8.0);
+    final levelR = ValueNotifier(-9.0);
+    addTearDown(time.dispose);
+    addTearDown(spectrum.dispose);
+    addTearDown(levelL.dispose);
+    addTearDown(levelR.dispose);
+    final peakEngine = PeakPhysicsEngine();
+    final synth = WaveformSynthesizer();
+    const config = VisualizerConfig(
+      style: VisualizerStyle.fluidDynamics,
+      showGrid: false,
+    );
+
+    Widget viewport(double width, VisualizerPalette palette) => MaterialApp(
+      theme: withAuraExtension(ThemeData.dark(), auraDark),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: width,
+            height: 300,
+            child: VisualizerCanvasViewport(
+              time: time,
+              spectrum: spectrum,
+              levelL: levelL,
+              levelR: levelR,
+              config: config,
+              palette: palette,
+              peakEngine: peakEngine,
+              waveformSynth: synth,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    FluidDynamicsPainter mainFluidPainter() {
+      for (final widget in tester.widgetList<CustomPaint>(find.byType(CustomPaint))) {
+        final dynamic painter = widget.painter;
+        try {
+          final main = painter.mainPainter;
+          if (main is FluidDynamicsPainter) return main;
+        } on NoSuchMethodError {
+          continue;
+        }
+      }
+      throw StateError('Fluid painter not found');
+    }
+
+    final firstPalette = VisualizerPalette.resolve(
+      VisualizerColorTheme.system,
+      auraDark,
+    );
+    await tester.pumpWidget(viewport(360, firstPalette));
+    final first = mainFluidPainter();
+
+    final rebuiltPalette = VisualizerPalette.resolve(
+      VisualizerColorTheme.system,
+      auraDark,
+    );
+    expect(identical(firstPalette, rebuiltPalette), isFalse);
+    await tester.pumpWidget(viewport(520, rebuiltPalette));
+    expect(mainFluidPainter(), same(first));
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   group('VisualizerConfigDrawer', () {
@@ -290,46 +437,25 @@ void main() {
       final palette = VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark);
       var t = 1.0;
       final frames = <Uint8List>[];
+      final painter = FluidDynamicsPainter(
+        bands: bands(),
+        palette: palette,
+        bloom: 0.5,
+        animationTime: t,
+      );
       for (var round = 0; round < 2; round++) {
         for (var i = 0; i < 12; i++) {
           t += 0.016;
-          FluidDynamicsPainter(
-            bands: bands(),
-            palette: palette,
-            bloom: 0.5,
-            animationTime: t,
-          ).paint(Canvas(ui.PictureRecorder()), size);
+          painter.setVisualizerTime(t);
+          painter.paint(Canvas(ui.PictureRecorder()), size);
         }
-        frames.add(await rasterize(FluidDynamicsPainter(
-          bands: bands(),
-          palette: palette,
-          bloom: 0.5,
-          animationTime: t,
-        )));
+        t += 0.016;
+        painter.setVisualizerTime(t);
+        frames.add(await rasterize(painter));
       }
       final changed = changedPixels(frames[0], frames[1]);
       expect(changed, greaterThan(500),
           reason: '流体背景必须整屏在动（当前变化像素=$changed）');
-    });
-
-    test('ParticleTornado：随时间旋转且画面有实质变化', () async {
-      final palette = VisualizerPalette.resolve(VisualizerColorTheme.aurora, auraDark);
-      final a = await rasterize(ParticleTornadoPainter(
-        bands: bands(),
-        palette: palette,
-        bloom: 0.5,
-        animationTime: 1.0,
-        lineWidth: 1.5,
-      ));
-      final b = await rasterize(ParticleTornadoPainter(
-        bands: bands(),
-        palette: palette,
-        bloom: 0.5,
-        animationTime: 3.0,
-        lineWidth: 1.5,
-      ));
-      expect(changedPixels(a, b), greaterThan(300),
-          reason: '龙卷风必须持续旋转/上升');
     });
 
     test('MilkDrop：拓扑缓慢连续旋转（相隔 2 秒仍有明显位移）', () async {
@@ -354,6 +480,35 @@ void main() {
       expect(changedPixels(a, b), greaterThan(120),
           reason: 'MilkDrop 必须缓慢持续旋转，而不是静止/跳变');
     });
+
+    test('NebulaFlow：星云重命名与多语言本地化正确', () {
+      expect(VisualizerStyle.nebulaFlow.label, 'Nebula');
+      final zh = lookupAppLocalizations(const Locale('zh'));
+      final en = lookupAppLocalizations(const Locale('en'));
+      final ja = lookupAppLocalizations(const Locale('ja'));
+      expect(VisualizerStyle.nebulaFlow.labelOf(zh), '星云');
+      expect(VisualizerStyle.nebulaFlow.labelOf(en), 'Nebula');
+      expect(VisualizerStyle.nebulaFlow.labelOf(ja), '星雲');
+    });
+
+    test('Backdrop 基底画笔零错误绘制且边界安全', () {
+      // tornado/nebulaFlow 样式本体已由 GPU 着色器路径承担
+      // （分发器路由有独立覆盖）；本文件只保留两个样式的静态
+      // 基底画笔（viewport 实际在用）的边界安全断言。原
+      // ParticleTornadoPainter/NebulaFlowPainter 已于 2026-11-23
+      // 作为死代码删除（分发器改道后零生产引用）。
+      final palette = VisualizerPalette.resolve(VisualizerColorTheme.aurora, auraDark);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+
+      final nebula = NebulaBackdropPainter(palette: palette, bloom: 0.5);
+      nebula.paint(canvas, Size.zero);
+      nebula.paint(canvas, const Size(1920, 1080));
+
+      final tornado = TornadoBackdropPainter(palette: palette, bloom: 0.5);
+      tornado.paint(canvas, Size.zero);
+      tornado.paint(canvas, const Size(1920, 1080));
+    });
   });
 
   group('VisualizerHud Widget Tests', () {
@@ -364,6 +519,7 @@ void main() {
 
       Widget buildHud() {
         return MaterialApp(
+          locale: const Locale('en'),
           theme: withAuraExtension(ThemeData.dark(), auraDark),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -410,8 +566,8 @@ void main() {
       await tester.tap(find.byType(VisualizerStyleDropdownButton));
       await tester.pumpAndSettle();
 
-      // Menu items are now visible
-      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length));
+      // Menu items are now visible (Native category tab shows all native styles, projectM is in MilkDrop tab)
+      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length - 1));
 
       // Tap Oscilloscope item
       final oscilloscopeItem = find.widgetWithText(VisualizerMenuItem, VisualizerStyle.oscilloscope.label);
@@ -435,7 +591,7 @@ void main() {
       // Open menu again
       await tester.tap(find.byType(VisualizerStyleDropdownButton));
       await tester.pumpAndSettle();
-      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length));
+      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length - 1));
 
       // Make HUD invisible -> menu should automatically close
       hudVisible = false;

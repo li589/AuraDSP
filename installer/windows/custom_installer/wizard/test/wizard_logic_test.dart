@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -8,16 +10,286 @@ import 'package:auradsp_setup/src/engine/models.dart';
 import 'package:auradsp_setup/src/engine/payload.dart';
 import 'package:auradsp_setup/src/engine/update_policy.dart';
 import 'package:auradsp_setup/src/engine/win32.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+List<ManifestFile> trustedPayload(Iterable<MapEntry<String, String>> entries) =>
+    entries
+        .map(
+          (entry) => ManifestFile(
+            path: entry.key.substring('payload/'.length),
+            size: entry.value.codeUnits.length,
+            sha256: sha256.convert(entry.value.codeUnits).toString(),
+          ),
+        )
+        .toList();
+
+class _FakeTargetInspector implements InstallTargetInspector {
+  final List<String> operations = [];
+  FileSystemException? listError;
+  FileSystemException? readError;
+  FileSystemException? writeError;
+  FileSystemException? deleteError;
+
+  @override
+  Future<void> createDirectory(String path) async {
+    operations.add('create:$path');
+  }
+
+  @override
+  Future<File> createProbe(String path) async {
+    operations.add('probe:$path');
+    return File('$path\\.auradsp-write-probe-test');
+  }
+
+  @override
+  Future<List<FileSystemEntity>> listDirectory(String path) async {
+    operations.add('list:$path');
+    if (listError != null) throw listError!;
+    return const [];
+  }
+
+  @override
+  Future<String?> readManifest(File file) async {
+    operations.add('read:${file.path}');
+    if (readError != null) throw readError!;
+    return null;
+  }
+
+  @override
+  Future<void> writeProbe(File file) async {
+    operations.add('write:${file.path}');
+    if (writeError != null) throw writeError!;
+  }
+
+  @override
+  Future<void> deleteProbe(File file) async {
+    operations.add('delete:${file.path}');
+    if (deleteError != null) throw deleteError!;
+  }
+
+  @override
+  Future<void> probeExistingWritable(File file) async {
+    operations.add('writable:${file.path}');
+  }
+}
+
 void main() {
+  group('InstallOptions resume 序列化（INS-6）', () {
+    test('fromJson 缺组件字段必须抛错，不得默认 opt-in 驱动组件', () {
+      expect(
+        () => InstallOptions.fromJson({'installDir': r'C:\AuraDSP'}),
+        throwsFormatException,
+      );
+    });
+
+    test('fromJson 缺版本字段必须抛错', () {
+      final full = InstallOptions(installDir: r'C:\AuraDSP').toJson()
+        ..remove('version');
+      expect(() => InstallOptions.fromJson(full), throwsFormatException);
+    });
+
+    test('toJson/fromJson 往返保真', () {
+      final src = InstallOptions(
+        installDir: r'D:\Apps\AuraDSP',
+        allUsers: true,
+        asio: false,
+        vaio: false,
+        ddcPresets: false,
+        desktopShortcut: false,
+        startMenuShortcut: false,
+        autostart: true,
+        closeRunningApps: true,
+      );
+      final back = InstallOptions.fromJson(src.toJson());
+      expect(back.installDir, src.installDir);
+      expect(back.allUsers, src.allUsers);
+      expect(back.asio, src.asio);
+      expect(back.vaio, src.vaio);
+      expect(back.ddcPresets, src.ddcPresets);
+      expect(back.desktopShortcut, src.desktopShortcut);
+      expect(back.startMenuShortcut, src.startMenuShortcut);
+      expect(back.autostart, src.autostart);
+      expect(back.closeRunningApps, src.closeRunningApps);
+    });
+  });
+
+  group('回滚撤销计划（INS-2/INS-7）', () {
+    test('全新安装失败：注册类副作用全撤销 + 清单/卸载器删除', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: false,
+        asioRegistered: true,
+        vaioInstalled: true,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, [
+        RollbackAction.unregisterAsio,
+        RollbackAction.uninstallVaio,
+        RollbackAction.deleteRunValue,
+        RollbackAction.deleteUninstallKey,
+        RollbackAction.deleteManifestAndUninstaller,
+      ]);
+    });
+
+    test('覆盖安装失败：注册项写回快照、清单恢复旧文，ASIO/VAIO 不动', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: true,
+        asioRegistered: true,
+        vaioInstalled: true,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: true,
+        uninstallSnapshotAvailable: true,
+        manifestSnapshotAvailable: true,
+      );
+      expect(plan, [
+        RollbackAction.restoreRunValue,
+        RollbackAction.restoreUninstallKey,
+        RollbackAction.restoreManifest,
+      ]);
+    });
+
+    test('覆盖安装无快照时不臆测恢复（保留新值，不删键）', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: true,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: true,
+        registryWritten: true,
+        manifestWritten: true,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, isEmpty);
+    });
+
+    test('未发生的副作用不进计划', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: false,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: false,
+        registryWritten: false,
+        manifestWritten: false,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+      );
+      expect(plan, isEmpty);
+    });
+  });
+
+  group('降级卸载保留驱动目录（INS-3）', () {
+    test('VAIO 待手动清理时 driver/ 整目录保留', () {
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/install_vaio.ps1',
+          vaioManualRemedyPending: true,
+        ),
+        isTrue,
+      );
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/auravaio.sys',
+          vaioManualRemedyPending: true,
+        ),
+        isTrue,
+      );
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'auradsp_app.exe',
+          vaioManualRemedyPending: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('无待清理事项时不保留', () {
+      expect(
+        InstallEngine.shouldPreserveOnUninstall(
+          'driver/install_vaio.ps1',
+          vaioManualRemedyPending: false,
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('降级结构化标记（INS-10）', () {
+    test('install 降级原因码', () {
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: true,
+          vaioSkippedNoElevation: false,
+          systemRegistrationSkipped: false,
+        ),
+        ['privileged-steps-skipped'],
+      );
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: false,
+          vaioSkippedNoElevation: true,
+          systemRegistrationSkipped: true,
+        ),
+        ['vaio-skipped-no-elevation', 'system-registration-skipped'],
+      );
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: false,
+          vaioSkippedNoElevation: false,
+          systemRegistrationSkipped: false,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('uninstall 降级原因码', () {
+      expect(
+        InstallEngine.uninstallDegradedReasons(
+          vaioManualRemedyPending: true,
+          hklmLeftoversPossible: true,
+        ),
+        ['vaio-manual-remedy-pending', 'hklm-leftovers-possible'],
+      );
+      expect(
+        InstallEngine.uninstallDegradedReasons(
+          vaioManualRemedyPending: false,
+          hklmLeftoversPossible: false,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('EngineResult.degraded 由原因码派生', () {
+      expect(const EngineResult(ok: true).degraded, isFalse);
+      expect(
+        const EngineResult(
+          ok: true,
+          degradedReasons: ['vaio-manual-remedy-pending'],
+        ).degraded,
+        isTrue,
+      );
+    });
+  });
+
   group('SetupArgs.parse', () {
     test('引导壳标准参数', () {
       final a = SetupArgs.parse([
-        '--setup-exe', r'C:\dl\AuraDSP-Setup-x64-v0.1.0.exe',
-        '--payload-off', '123456',
-        '--payload-len', '7890',
-        '--session-dir', r'C:\Temp\AuraDSP-Setup\ab12-34',
+        '--setup-exe',
+        r'C:\dl\AuraDSP-Setup-x64-v0.1.0.exe',
+        '--payload-off',
+        '123456',
+        '--payload-len',
+        '7890',
+        '--session-dir',
+        r'C:\Temp\AuraDSP-Setup\ab12-34',
       ]);
       expect(a.mode, SetupMode.install);
       expect(a.hasPayload, isTrue);
@@ -42,12 +314,18 @@ void main() {
 
   group('normalizeInstallDir（末段自动补 AuraDSP）', () {
     test('普通目录自动补、已有尾段保持不变', () {
-      expect(normalizeInstallDir(r'D:\Games', r'C:\AuraDSP'),
-          r'D:\Games\AuraDSP');
-      expect(normalizeInstallDir(r'D:\Apps\AuraDSP', r'C:\AuraDSP'),
-          r'D:\Apps\AuraDSP');
-      expect(normalizeInstallDir(r'D:\Apps\auradsp', r'C:\AuraDSP'),
-          r'D:\Apps\auradsp');
+      expect(
+        normalizeInstallDir(r'D:\Games', r'C:\AuraDSP'),
+        r'D:\Games\AuraDSP',
+      );
+      expect(
+        normalizeInstallDir(r'D:\Apps\AuraDSP', r'C:\AuraDSP'),
+        r'D:\Apps\AuraDSP',
+      );
+      expect(
+        normalizeInstallDir(r'D:\Apps\auradsp', r'C:\AuraDSP'),
+        r'D:\Apps\auradsp',
+      );
     });
 
     test('空串 / 盘符根 / 尾部斜杠 / 正斜杠 / UNC', () {
@@ -55,12 +333,18 @@ void main() {
       expect(normalizeInstallDir('   ', ''), r'C:\AuraDSP');
       expect(normalizeInstallDir('D:', r'C:\AuraDSP'), r'D:\AuraDSP');
       expect(normalizeInstallDir('D:\\', r'C:\AuraDSP'), r'D:\AuraDSP');
-      expect(normalizeInstallDir(r'D:\Games\\\', r'C:\AuraDSP'),
-          r'D:\Games\AuraDSP');
-      expect(normalizeInstallDir('D:/Games/AuraDSP/', r'C:\AuraDSP'),
-          r'D:\Games\AuraDSP');
-      expect(normalizeInstallDir(r'\\server\share', r'C:\AuraDSP'),
-          r'\\server\share\AuraDSP');
+      expect(
+        normalizeInstallDir(r'D:\Games\\\', r'C:\AuraDSP'),
+        r'D:\Games\AuraDSP',
+      );
+      expect(
+        normalizeInstallDir('D:/Games/AuraDSP/', r'C:\AuraDSP'),
+        r'D:\Games\AuraDSP',
+      );
+      expect(
+        normalizeInstallDir(r'\\server\share', r'C:\AuraDSP'),
+        r'\\server\share\AuraDSP',
+      );
     });
   });
 
@@ -75,9 +359,10 @@ void main() {
 
     test('全新安装用用户目录并补尾段', () {
       final p = planUpdate(
-          newFullVersion: '0.2.0.1',
-          requestedDir: r'D:\Games',
-          defaultDir: r'C:\AuraDSP');
+        newFullVersion: '0.2.0.1',
+        requestedDir: r'D:\Games',
+        defaultDir: r'C:\AuraDSP',
+      );
       expect(p.mode, UpdateMode.fresh);
       expect(p.installDir, r'D:\Games\AuraDSP');
       expect(p.isOverwrite, isFalse);
@@ -89,7 +374,9 @@ void main() {
         requestedDir: r'Z:\Elsewhere',
         defaultDir: r'C:\AuraDSP',
         installed: InstalledInfo(
-            fullVersion: '0.1.0.1', installDir: r'C:\Program Files\AuraDSP'),
+          fullVersion: '0.1.0.1',
+          installDir: r'C:\Program Files\AuraDSP',
+        ),
       );
       expect(p.mode, UpdateMode.upgrade);
       expect(p.installDir, r'C:\Program Files\AuraDSP');
@@ -97,21 +384,42 @@ void main() {
       expect(p.previous?.fullVersion, '0.1.0.1');
     });
 
+    test('已发现旧应用但缺少版本时按修复安装', () {
+      final repair = planUpdate(
+        newFullVersion: '0.2.0.1',
+        requestedDir: r'D:\Elsewhere',
+        defaultDir: r'C:\AuraDSP',
+        installed: const InstalledInfo(
+          fullVersion: '',
+          installDir: r'D:\Legacy\AuraDSP',
+        ),
+      );
+      expect(repair.mode, UpdateMode.repair);
+      expect(repair.installDir, r'D:\Legacy\AuraDSP');
+      expect(repair.isOverwrite, isTrue);
+    });
+
     test('同版本 = 修复，低版本 = 拦截', () {
       final repair = planUpdate(
-          newFullVersion: '0.1.0.1',
-          requestedDir: r'C:\AuraDSP',
-          defaultDir: r'C:\AuraDSP',
-          installed: const InstalledInfo(
-              fullVersion: '0.1.0.1', installDir: r'C:\Apps\AuraDSP'));
+        newFullVersion: '0.1.0.1',
+        requestedDir: r'C:\AuraDSP',
+        defaultDir: r'C:\AuraDSP',
+        installed: const InstalledInfo(
+          fullVersion: '0.1.0.1',
+          installDir: r'C:\Apps\AuraDSP',
+        ),
+      );
       expect(repair.mode, UpdateMode.repair);
       expect(repair.isOverwrite, isTrue);
       final down = planUpdate(
-          newFullVersion: '0.1.0.1',
-          requestedDir: r'C:\AuraDSP',
-          defaultDir: r'C:\AuraDSP',
-          installed: const InstalledInfo(
-              fullVersion: '0.9.0.1', installDir: r'C:\Apps\AuraDSP'));
+        newFullVersion: '0.1.0.1',
+        requestedDir: r'C:\AuraDSP',
+        defaultDir: r'C:\AuraDSP',
+        installed: const InstalledInfo(
+          fullVersion: '0.9.0.1',
+          installDir: r'C:\Apps\AuraDSP',
+        ),
+      );
       expect(down.mode, UpdateMode.downgradeBlocked);
       expect(down.isBlocked, isTrue);
     });
@@ -130,7 +438,8 @@ void main() {
 
   group('parseRegQuery（已装实例探测）', () {
     test('解析含空格的路径与多种类型', () {
-      const out = 'HKEY_CURRENT_USER\\Software\\AuraDSP\r\n'
+      const out =
+          'HKEY_CURRENT_USER\\Software\\AuraDSP\r\n'
           '    InstallDir    REG_SZ    C:\\Program Files\\AuraDSP\r\n'
           '    Version    REG_SZ    0.1.0.1\r\n'
           '    Flag    REG_DWORD    0x1\r\n';
@@ -141,8 +450,12 @@ void main() {
     });
 
     test('键不存在时为空表', () {
-      expect(parseRegQuery('ERROR: The system was unable to find the specified registry key.'),
-          isEmpty);
+      expect(
+        parseRegQuery(
+          'ERROR: The system was unable to find the specified registry key.',
+        ),
+        isEmpty,
+      );
     });
   });
 
@@ -189,9 +502,10 @@ void main() {
       expect(back.updateMode, 'upgrade');
       // 旧版清单没有新字段：按 fresh / null 兜底，不抛异常。
       final legacy = InstallManifest.decode(
-          '{"version":"0.1.0","fullVersion":"0.1.0.1",'
-          '"installDir":"C:\\\\Apps\\\\AuraDSP","allUsers":false,'
-          '"components":["app"],"files":[],"shortcuts":[],"installedAt":"x"}');
+        '{"version":"0.1.0","fullVersion":"0.1.0.1",'
+        '"installDir":"C:\\\\Apps\\\\AuraDSP","allUsers":false,'
+        '"components":["app"],"files":[],"shortcuts":[],"installedAt":"x"}',
+      );
       expect(legacy.updateMode, 'fresh');
       expect(legacy.previousFullVersion, isNull);
     });
@@ -201,14 +515,16 @@ void main() {
     test('字段齐备且口径正确', () {
       final v = InstallEngine.uninstallValues(
         installDir: r'C:\Program Files\AuraDSP',
-        fullVersion: '0.1.0.1',
+        displayVersion: '0.1.0',
         estimatedSizeKb: 145000,
       );
       expect(v['DisplayName'], 'AuraDSP');
-      expect(v['DisplayVersion'], '0.1.0.1');
+      expect(v['DisplayVersion'], '0.1.0');
       expect(v['UninstallString'], r'"C:\Program Files\AuraDSP\uninstall.exe"');
-      expect(v['QuietUninstallString'],
-          r'"C:\Program Files\AuraDSP\uninstall.exe" /silent');
+      expect(
+        v['QuietUninstallString'],
+        r'"C:\Program Files\AuraDSP\uninstall.exe" /silent',
+      );
       expect(v['URLInfoAbout'], 'https://github.com/li589/AuraDSP');
       expect(v['NoModify'], 1);
       expect(v['EstimatedSize'], 145000);
@@ -219,8 +535,11 @@ void main() {
     test('driver/ 恒保留；DDC 仍按勾选门控', () {
       final f = componentFilter(ddcPresets: false);
       expect(f('auradsp_app.exe'), isTrue);
-      expect(f('driver/AuraVaioDriver.sys'), isTrue,
-          reason: '不勾选 VAIO 也必须保留驱动与手动安装脚本');
+      expect(
+        f('driver/AuraVaioDriver.sys'),
+        isTrue,
+        reason: '不勾选 VAIO 也必须保留驱动与手动安装脚本',
+      );
       expect(f('driver/install_vaio.ps1'), isTrue);
       expect(f('resources/ddc/a.vdc'), isFalse);
       expect(f('resources/liveprog/a.eel'), isTrue);
@@ -231,8 +550,68 @@ void main() {
   });
 
   group('InstallOptions', () {
+    test('ASIO 勾选需要提权', () {
+      final o = InstallOptions(
+        installDir: defaultInstallDir(false),
+        asio: true,
+        vaio: false,
+      );
+      expect(installNeedsElevation(o), isTrue);
+    });
+
+    test('VAIO 勾选需要提权', () {
+      final o = InstallOptions(
+        installDir: defaultInstallDir(false),
+        asio: false,
+        vaio: true,
+      );
+      expect(installNeedsElevation(o), isTrue);
+    });
+
+    test('仅全用户安装需要提权', () {
+      final o = InstallOptions(
+        installDir: defaultInstallDir(true),
+        allUsers: true,
+        asio: false,
+        vaio: false,
+      );
+      expect(installNeedsElevation(o), isTrue);
+    });
+
+    test('全部关闭管理员步骤时无需提权', () {
+      final o = InstallOptions(
+        installDir: defaultInstallDir(false),
+        asio: false,
+        vaio: false,
+      );
+      expect(installNeedsElevation(o), isFalse);
+    });
+
+    test('降级安装不把跳过的驱动写进已安装组件', () {
+      final o = InstallOptions(installDir: defaultInstallDir(false));
+      expect(installedComponents(o, skipPrivilegedSteps: true), ['app', 'ddc']);
+      expect(installedComponents(o, skipPrivilegedSteps: false), [
+        'app',
+        'asio',
+        'vaio',
+        'ddc',
+      ]);
+    });
+
+    test('驱动超时/异常只产生警告，不否定应用本体', () {
+      final warning = vaioDriverFailureWarning(
+        TimeoutException('driver install timed out'),
+      );
+      expect(warning, contains('超时'));
+      expect(warning, contains('应用本体不受影响'));
+    });
+
     test('JSON 往返（提权重启动协议）', () {
-      final o = InstallOptions(installDir: r'D:\Apps\AuraDSP', allUsers: true, vaio: false);
+      final o = InstallOptions(
+        installDir: r'D:\Apps\AuraDSP',
+        allUsers: true,
+        vaio: false,
+      );
       final back = InstallOptions.fromJson(o.toJson());
       expect(back.installDir, r'D:\Apps\AuraDSP');
       expect(back.allUsers, isTrue);
@@ -242,16 +621,18 @@ void main() {
 
     test('升级沿用旧目录与旧组件选择', () {
       final o = InstallOptions(installDir: r'D:\Temp');
-      o.applyFrom(InstallManifest(
-        version: '0.1.0',
-        fullVersion: '0.1.0.1',
-        installDir: r'C:\Program Files\AuraDSP',
-        allUsers: true,
-        components: const ['app', 'asio'],
-        files: const [],
-        shortcuts: const [],
-        installedAtIso: 'x',
-      ));
+      o.applyFrom(
+        InstallManifest(
+          version: '0.1.0',
+          fullVersion: '0.1.0.1',
+          installDir: r'C:\Program Files\AuraDSP',
+          allUsers: true,
+          components: const ['app', 'asio'],
+          files: const [],
+          shortcuts: const [],
+          installedAtIso: 'x',
+        ),
+      );
       expect(o.installDir, r'C:\Program Files\AuraDSP');
       expect(o.allUsers, isTrue);
       expect(o.asio, isTrue);
@@ -267,21 +648,35 @@ void main() {
         'resources/ddc/a.vdc',
         'driver/AuraVaioDriver.sys',
       };
-      expect(classifyUninstallPath('auradsp_app.exe', program, true),
-          UninstallAction.deleteProgram);
-      expect(classifyUninstallPath('resources/ddc/a.vdc', program, true),
-          UninstallAction.deleteProgram);
-      expect(classifyUninstallPath('resources/ddc/my_own.vdc', program, true),
-          UninstallAction.keepUserData);
-      expect(classifyUninstallPath('resources/ddc/my_own.vdc', program, false),
-          UninstallAction.deleteAllUserData);
+      expect(
+        classifyUninstallPath('auradsp_app.exe', program, true),
+        UninstallAction.deleteProgram,
+      );
+      expect(
+        classifyUninstallPath('resources/ddc/a.vdc', program, true),
+        UninstallAction.deleteProgram,
+      );
+      expect(
+        classifyUninstallPath('resources/ddc/my_own.vdc', program, true),
+        UninstallAction.keepUserData,
+      );
+      expect(
+        classifyUninstallPath('resources/ddc/my_own.vdc', program, false),
+        UninstallAction.deleteAllUserData,
+      );
       // 卸载器与清单自身必须总是删除，否则下次安装会误判「已安装」。
-      expect(classifyUninstallPath('install_manifest.json', program, true),
-          UninstallAction.deleteProgram);
-      expect(classifyUninstallPath('uninstall.exe', program, true),
-          UninstallAction.deleteProgram);
-      expect(classifyUninstallPath(r'resources\ddc\my.vdc', program, true),
-          UninstallAction.keepUserData);
+      expect(
+        classifyUninstallPath('install_manifest.json', program, true),
+        UninstallAction.deleteProgram,
+      );
+      expect(
+        classifyUninstallPath('uninstall.exe', program, true),
+        UninstallAction.deleteProgram,
+      );
+      expect(
+        classifyUninstallPath(r'resources\ddc\my.vdc', program, true),
+        UninstallAction.keepUserData,
+      );
     });
 
     test('升级遗留 = 旧清单有、新清单没有，且非用户数据/生成物', () {
@@ -314,15 +709,21 @@ void main() {
 
   group('提权协议参数（UAC 后自动继续）', () {
     test('auto-start / auto-uninstall / keep-data 解析', () {
-      final a = SetupArgs.parse(
-          ['--resume-options', 'x', '--elevated', '--auto-start']);
+      final a = SetupArgs.parse([
+        '--resume-options',
+        'x',
+        '--elevated',
+        '--auto-start',
+      ]);
       expect(a.autoStart, isTrue);
       expect(a.autoUninstall, isFalse);
       expect(a.keepData, isNull);
 
       final b = SetupArgs.parse([
-        '--auto-uninstall', '--keep-data',
-        '--setup-exe', r'C:\Program Files\AuraDSP\uninstall.exe'
+        '--auto-uninstall',
+        '--keep-data',
+        '--setup-exe',
+        r'C:\Program Files\AuraDSP\uninstall.exe',
       ]);
       expect(b.mode, SetupMode.uninstall);
       expect(b.autoUninstall, isTrue);
@@ -349,11 +750,15 @@ void main() {
       expect(s, contains("O''Brien"));
       expect(s, contains('Remove-Item -LiteralPath'));
       expect(s, contains(r'$PSCommandPath'));
-      expect(s.contains('-WindowStyle Hidden'), isFalse,
-          reason: '窗口隐藏由启动参数负责，脚本内不重复');
+      expect(
+        s.contains('-WindowStyle Hidden'),
+        isFalse,
+        reason: '窗口隐藏由启动参数负责，脚本内不重复',
+      );
       // PowerShell 数组字面量不允许尾随逗号，曾导致「',' 后缺少表达式」。
-      final targetLine =
-          s.split('\n').firstWhere((l) => l.startsWith(r'$targets = @'));
+      final targetLine = s
+          .split('\n')
+          .firstWhere((l) => l.startsWith(r'$targets = @'));
       expect(targetLine.trim().endsWith(',)'), isFalse);
       expect(targetLine, contains("', '"));
     });
@@ -368,7 +773,8 @@ void main() {
 
   group('进程守卫路径核对（防误杀同名进程）', () {
     test('parseProcessPaths 解析 pid|path，跳过取不到路径的项', () {
-      const out = '1234|C:\\Program Files\\AuraDSP\\auradsp_app.exe\r\n'
+      const out =
+          '1234|C:\\Program Files\\AuraDSP\\auradsp_app.exe\r\n'
           '5678|C:\\Other\\auradsp_app.exe\r\n'
           '9999|\r\n'
           'bad|line\r\n';
@@ -391,13 +797,15 @@ void main() {
       };
       final owned = ownedProcessPids(paths, r'C:\Program Files\AuraDSP');
       expect(owned, <int>{100, 101, 102});
-      expect(ownedProcessPids(paths, ''), isEmpty,
-          reason: '没有安装目录时宁可不杀');
+      expect(ownedProcessPids(paths, ''), isEmpty, reason: '没有安装目录时宁可不杀');
     });
 
     test('大小写与斜杠归一', () {
       final owned = ownedProcessPids(<int, String>{
-        300: 'c:/program files/auradsp/PLUGIN_HOST_X64.EXE'.replaceAll('/', r'\'),
+        300: 'c:/program files/auradsp/PLUGIN_HOST_X64.EXE'.replaceAll(
+          '/',
+          r'\',
+        ),
       }, r'C:\Program Files\AuraDSP\');
       expect(owned, <int>{300});
     });
@@ -428,11 +836,22 @@ void main() {
           'payload/../AuraDSP2/evil.txt': 'evil',
         });
         await expectLater(
-          extractPayload(zip.path, dest.path, include: (_) => true),
+          extractPayload(
+            zip.path,
+            dest.path,
+            include: (_) => true,
+            trustedFiles: trustedPayload(const [
+              MapEntry('payload/ok.txt', 'fine'),
+              MapEntry('payload/../AuraDSP2/evil.txt', 'evil'),
+            ]),
+          ),
           throwsStateError,
         );
-        expect(File('${tmp.path}/AuraDSP2/evil.txt').existsSync(), isFalse,
-            reason: '越界条目不得落到同前缀兄弟目录');
+        expect(
+          File('${tmp.path}/AuraDSP2/evil.txt').existsSync(),
+          isFalse,
+          reason: '越界条目不得落到同前缀兄弟目录',
+        );
       } finally {
         await tmp.delete(recursive: true);
       }
@@ -440,17 +859,19 @@ void main() {
 
     test('isLockError 只认 32/33 占用码', () {
       expect(
-          isLockError(const FileSystemException(
-              'm', 'p', OSError('sharing', 32))),
-          isTrue);
+        isLockError(
+          const FileSystemException('m', 'p', OSError('sharing', 32)),
+        ),
+        isTrue,
+      );
       expect(
-          isLockError(
-              const FileSystemException('m', 'p', OSError('lock', 33))),
-          isTrue);
+        isLockError(const FileSystemException('m', 'p', OSError('lock', 33))),
+        isTrue,
+      );
       expect(
-          isLockError(const FileSystemException(
-              'm', 'p', OSError('denied', 5))),
-          isFalse);
+        isLockError(const FileSystemException('m', 'p', OSError('denied', 5))),
+        isFalse,
+      );
       expect(isLockError(StateError('x')), isFalse);
     });
 
@@ -481,8 +902,7 @@ void main() {
           writeAttempt: () async {
             attempts++;
             if (attempts <= 3) {
-              throw const FileSystemException(
-                  'm', 'p', OSError('sharing', 32));
+              throw const FileSystemException('m', 'p', OSError('sharing', 32));
             }
             // 让位后的写：模拟真实落盘
             await target.writeAsString('NEW');
@@ -490,8 +910,7 @@ void main() {
         );
         expect(attempts, 4, reason: '3 次重试 + 让位后 1 次');
         expect(aside, isNotNull);
-        expect(File(aside!).readAsStringSync(), 'OLD',
-            reason: '旧文件被改名保留，未被覆盖');
+        expect(File(aside!).readAsStringSync(), 'OLD', reason: '旧文件被改名保留，未被覆盖');
         expect(target.readAsStringSync(), 'NEW');
       } finally {
         await tmp.delete(recursive: true);
@@ -508,8 +927,8 @@ void main() {
             entry,
             target,
             sleep: (_) async {},
-            writeAttempt: () async => throw const FileSystemException(
-                'm', 'p', OSError('denied', 5)),
+            writeAttempt: () async =>
+                throw const FileSystemException('m', 'p', OSError('denied', 5)),
           ),
           throwsA(isA<FileSystemException>()),
         );
@@ -527,10 +946,19 @@ void main() {
           'payload/app.exe': 'bin',
           'payload/resources/x.txt': 'res',
         });
-        final written =
-            await extractPayload(zip.path, dest.path, include: (_) => true);
-        expect(written.map((f) => f.path),
-            containsAll(<String>['app.exe', 'resources/x.txt']));
+        final written = await extractPayload(
+          zip.path,
+          dest.path,
+          include: (_) => true,
+          trustedFiles: trustedPayload(const [
+            MapEntry('payload/app.exe', 'bin'),
+            MapEntry('payload/resources/x.txt', 'res'),
+          ]),
+        );
+        expect(
+          written.map((f) => f.path),
+          containsAll(<String>['app.exe', 'resources/x.txt']),
+        );
         expect(File('${dest.path}/app.exe').existsSync(), isTrue);
         expect(File('${dest.path}/resources/x.txt').existsSync(), isTrue);
       } finally {
@@ -538,4 +966,461 @@ void main() {
       }
     });
   });
+
+  group('安装目标读写预检', () {
+    test('覆盖安装先读目录与清单，再写删探针', () async {
+      final inspector = _FakeTargetInspector();
+      final result = await inspectInstallTarget(
+        r'D:\Apps\AuraDSP',
+        elevated: false,
+        overwrite: true,
+        inspector: inspector,
+      );
+      expect(result.ok, isTrue);
+      expect(inspector.operations, [
+        r'create:D:\Apps\AuraDSP',
+        r'list:D:\Apps\AuraDSP',
+        r'read:D:\Apps\AuraDSP\install_manifest.json',
+        r'probe:D:\Apps\AuraDSP',
+        r'write:D:\Apps\AuraDSP\.auradsp-write-probe-test',
+        r'delete:D:\Apps\AuraDSP\.auradsp-write-probe-test',
+      ]);
+    });
+
+    test('拒绝访问标记为可提权并给出目录错误', () async {
+      final inspector = _FakeTargetInspector()
+        ..writeError = const FileSystemException(
+          'denied',
+          r'D:\Apps\AuraDSP\.auradsp-write-probe',
+          OSError('denied', 5),
+        );
+      final result = await inspectInstallTarget(
+        r'D:\Apps\AuraDSP',
+        elevated: false,
+        overwrite: true,
+        inspector: inspector,
+      );
+      expect(result.ok, isFalse);
+      expect(result.accessDenied, isTrue);
+      expect(result.errorCode, 5);
+      expect(result.message, contains(r'D:\Apps\AuraDSP'));
+      expect(result.message, contains('管理员'));
+    });
+
+    test('默认探针不覆盖已有同名文件且不遗留探针', () async {
+      final temp = await Directory.systemTemp.createTemp('auradsp-probe-');
+      try {
+        final existing = File('${temp.path}/.auradsp-write-probe')
+          ..writeAsStringSync('keep');
+        final result = await inspectInstallTarget(
+          temp.path,
+          elevated: false,
+          overwrite: false,
+        );
+        expect(result.ok, isTrue);
+        expect(existing.readAsStringSync(), 'keep');
+        expect(
+          temp.listSync().where(
+            (e) => e.path.contains('.auradsp-write-probe-'),
+          ),
+          isEmpty,
+        );
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('INS-9：已有 exe 只读（被锁/不可写）时覆盖预检必须失败', () async {
+      if (!Platform.isWindows) return; // 只读属性语义为 Windows 口径
+      final temp = await Directory.systemTemp.createTemp('auradsp-ins9-');
+      try {
+        final exe = File('${temp.path}/auradsp_app.exe')
+          ..writeAsStringSync('old');
+        final attrib = await Process.run('attrib', ['+R', exe.path]);
+        expect(attrib.exitCode, 0);
+        try {
+          final result = await inspectInstallTarget(
+            temp.path,
+            elevated: false,
+            overwrite: true,
+          );
+          // 目录本身可写（新文件探针能过），但已有 exe 写不动：
+          // 覆盖必然中途撞墙，预检阶段就必须报失败。
+          expect(result.ok, isFalse);
+        } finally {
+          await Process.run('attrib', ['-R', exe.path]);
+        }
+      } finally {
+        await temp.delete(recursive: true);
+      }
+    });
+
+    test('读取失败发生在写入探针之前', () async {
+      final inspector = _FakeTargetInspector()
+        ..listError = const FileSystemException(
+          'denied',
+          r'D:\Apps\AuraDSP',
+          OSError('denied', 5),
+        );
+      final result = await inspectInstallTarget(
+        r'D:\Apps\AuraDSP',
+        elevated: false,
+        overwrite: true,
+        inspector: inspector,
+      );
+      expect(result.ok, isFalse);
+      expect(result.accessDenied, isTrue);
+      expect(
+        inspector.operations.any((op) => op.startsWith('write:')),
+        isFalse,
+      );
+    });
+  });
+
+  group('关键文件分类与不可写文案（S2/S3\'）', () {
+    test('isCriticalPayloadPath：resources/ 可跳过、其余关键', () {
+      expect(isCriticalPayloadPath('resources/ir/a.irs'), isFalse);
+      expect(isCriticalPayloadPath(r'resources\ddc\b.vdc'), isFalse);
+      expect(isCriticalPayloadPath('RESOURCES/x.bin'), isFalse);
+      expect(isCriticalPayloadPath('auradsp_app.exe'), isTrue);
+      expect(isCriticalPayloadPath('driver/install_vaio.ps1'), isTrue);
+      expect(isCriticalPayloadPath('data/flutter_assets/app.so'), isTrue);
+    });
+
+    test('writabilityFailureMessage：未提权拒绝访问给提权/改目录指引', () {
+      final m = writabilityFailureMessage(
+        dir: r'C:\Program Files\AuraDSP',
+        errorCode: 5,
+        rawError: 'denied-raw',
+        elevated: false,
+      );
+      expect(m, contains('管理员'));
+      expect(m, contains('改选'));
+      expect(m, contains('denied-raw'));
+    });
+
+    test('writabilityFailureMessage：已提权拒绝访问指引查权限', () {
+      final m = writabilityFailureMessage(
+        dir: r'D:\Apps\AuraDSP',
+        errorCode: 5,
+        rawError: 'denied-raw',
+        elevated: true,
+      );
+      expect(m, contains('安全软件'));
+    });
+
+    test('writabilityFailureMessage：其它错误通用文案带原文', () {
+      final m = writabilityFailureMessage(
+        dir: r'D:\Apps\AuraDSP',
+        errorCode: 112,
+        rawError: 'disk-full-raw',
+        elevated: false,
+      );
+      expect(m, contains(r'D:\Apps\AuraDSP'));
+      expect(m, contains('disk-full-raw'));
+    });
+
+    test('staleUpgradePaths：被跳过保留的文件不算遗留', () {
+      final prev = InstallManifest(
+        version: '0.1.0',
+        fullVersion: '0.1.0',
+        installDir: r'C:\X',
+        allUsers: false,
+        components: const ['app'],
+        files: const [
+          ManifestFile(path: 'a.dll', size: 1, sha256: 'x'),
+          ManifestFile(path: 'b.dll', size: 1, sha256: 'y'),
+        ],
+        shortcuts: const [],
+        installedAtIso: '2026-01-01T00:00:00',
+      );
+      expect(staleUpgradePaths(prev, const [], alsoPresent: {'a.dll'}), {
+        'b.dll',
+      });
+      expect(staleUpgradePaths(prev, const []), {'a.dll', 'b.dll'});
+    });
+  });
+
+  group('extractPayload 失败决策（重试/跳过/取消，S3\'）', () {
+    Future<File> writeZip(
+      Directory dir,
+      List<MapEntry<String, String>> entries,
+    ) async {
+      final archive = Archive();
+      for (final e in entries) {
+        archive.addFile(ArchiveFile(e.key, e.value.length, e.value.codeUnits));
+      }
+      final zipFile = File('${dir.path}/payload.zip');
+      await zipFile.writeAsBytes(ZipEncoder().encode(archive));
+      return zipFile;
+    }
+
+    // 失败构造：先落盘一个文件 blob.bin，再放它的「子条目」——
+    // 父路径已是文件，建目录必然抛 FileSystemException，与平台
+    // 无关、可重复。其余条目正常。
+    List<MapEntry<String, String>> fixture(String base) => [
+      MapEntry('payload/$base/blob.bin', 'file-not-dir'),
+      MapEntry('payload/$base/blob.bin/inner.dat', 'boom'),
+      const MapEntry('payload/ok.txt', 'fine'),
+    ];
+
+    test('跳过：失败条目不进清单、进跳过名单（resources 非关键）', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, fixture('resources'));
+        final prompts = <FileErrorPrompt>[];
+        final skipped = <String>[];
+        final written = await extractPayload(
+          zip.path,
+          dest.path,
+          include: (_) => true,
+          trustedFiles: trustedPayload(fixture('resources')),
+          skippedSink: skipped,
+          onFileError: (pr) async {
+            prompts.add(pr);
+            return FileErrorDecision.skip;
+          },
+        );
+        expect(written.map((f) => f.path), ['resources/blob.bin', 'ok.txt']);
+        expect(skipped, ['resources/blob.bin/inner.dat']);
+        expect(prompts, hasLength(1));
+        expect(prompts.single.critical, isFalse);
+        expect(prompts.single.relPath, 'resources/blob.bin/inner.dat');
+        expect(prompts.single.errorText, isNotEmpty);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('关键文件：根目录条目的 prompt 标记 critical', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, fixture('driver'));
+        final prompts = <FileErrorPrompt>[];
+        await extractPayload(
+          zip.path,
+          dest.path,
+          include: (_) => true,
+          trustedFiles: trustedPayload(fixture('driver')),
+          onFileError: (pr) async {
+            prompts.add(pr);
+            return FileErrorDecision.skip;
+          },
+        );
+        expect(prompts.single.critical, isTrue);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('重试：先重试再跳过，handler 被调用两次', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, fixture('resources'));
+        var calls = 0;
+        final skipped = <String>[];
+        await extractPayload(
+          zip.path,
+          dest.path,
+          include: (_) => true,
+          trustedFiles: trustedPayload(fixture('resources')),
+          skippedSink: skipped,
+          onFileError: (pr) async {
+            calls++;
+            return calls == 1
+                ? FileErrorDecision.retry
+                : FileErrorDecision.skip;
+          },
+        );
+        expect(calls, 2, reason: '结构性失败重试后仍失败，应再次询问');
+        expect(skipped, ['resources/blob.bin/inner.dat']);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('取消：抛 InstallCancelled', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, fixture('resources'));
+        await expectLater(
+          extractPayload(
+            zip.path,
+            dest.path,
+            include: (_) => true,
+            trustedFiles: trustedPayload(fixture('resources')),
+            onFileError: (pr) async => FileErrorDecision.cancel,
+          ),
+          throwsA(isA<InstallCancelled>()),
+        );
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('无回调（静默语义）：失败直接抛出，不吞', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, fixture('resources'));
+        await expectLater(
+          extractPayload(
+            zip.path,
+            dest.path,
+            include: (_) => true,
+            trustedFiles: trustedPayload(fixture('resources')),
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+  });
+
+  group('驱动进程超时', () {
+    test('超时终止进程树并返回非零结果', () async {
+      final process = _FakeProcess();
+      int? killedPid;
+      final result = await runProcessWithTimeout(
+        'powershell.exe',
+        const ['-File', 'install_vaio.ps1'],
+        timeout: const Duration(milliseconds: 10),
+        terminationGrace: const Duration(milliseconds: 10),
+        start: (_, _, {workingDirectory}) async => process,
+        killTree: (pid) async {
+          killedPid = pid;
+          process.finish(1);
+        },
+      );
+
+      expect(killedPid, process.pid);
+      expect(result.exitCode, -1);
+      expect(result.stderr, contains('timeout'));
+    });
+
+    test('终止失败也不抛出，明确报告进程可能仍在运行', () async {
+      final process = _FakeProcess();
+      final result = await runProcessWithTimeout(
+        'powershell.exe',
+        const ['-File', 'install_vaio.ps1'],
+        timeout: const Duration(milliseconds: 10),
+        terminationGrace: const Duration(milliseconds: 10),
+        start: (_, _, {workingDirectory}) async => process,
+        killTree: (_) async => throw StateError('taskkill failed'),
+      );
+
+      expect(result.exitCode, -1);
+      expect(result.stderr, contains('termination failed'));
+      expect(result.stderr, contains('still running'));
+    });
+
+    test('父进程退出但子进程占住管道也会超时返回', () async {
+      final process = _FakeProcess(immediateExit: 0, holdStreams: true);
+      final future = runProcessWithTimeout(
+        'powershell.exe',
+        const ['-File', 'install_vaio.ps1'],
+        timeout: const Duration(milliseconds: 10),
+        terminationGrace: const Duration(milliseconds: 10),
+        start: (_, _, {workingDirectory}) async => process,
+        killTree: (_) async {},
+      );
+
+      final result = await future.timeout(const Duration(seconds: 1));
+      expect(result.exitCode, -1);
+      expect(result.stderr, contains('timeout'));
+    });
+
+    test('真实 PowerShell 子进程树被超时终止', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-tree-');
+      final child = File('${tmp.path}/child.ps1');
+      final parent = File('${tmp.path}/parent.ps1');
+      final marker = File('${tmp.path}/child-survived.txt');
+      final pidFile = File('${tmp.path}/child.pid');
+      String quote(String value) => value.replaceAll("'", "''");
+      await child.writeAsString(
+        "Start-Sleep -Seconds 5\n"
+        "Set-Content -LiteralPath '${quote(marker.path)}' 'alive'\n",
+      );
+      await parent.writeAsString(
+        "\$child = '${quote(child.path)}'\n"
+        r"$p = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile', '-File', $child) -PassThru"
+        '\n'
+        "Set-Content -LiteralPath '${quote(pidFile.path)}' \$p.Id\n"
+        'Start-Sleep -Seconds 30\n',
+      );
+      try {
+        final result = await runProcessWithTimeout(
+          'powershell.exe',
+          ['-NoProfile', '-File', parent.path],
+          timeout: const Duration(seconds: 3),
+          terminationGrace: const Duration(seconds: 3),
+        );
+        expect(result.exitCode, -1);
+        expect(
+          pidFile.existsSync(),
+          isTrue,
+          reason:
+              'fixture must spawn a real descendant before timeout; '
+              'result=${result.stderr}',
+        );
+        await Future<void>.delayed(const Duration(seconds: 5));
+        expect(
+          marker.existsSync(),
+          isFalse,
+          reason: 'descendant must not survive taskkill /T /F',
+        );
+      } finally {
+        if (pidFile.existsSync()) {
+          final pid = (await pidFile.readAsString()).trim();
+          await Process.run('taskkill.exe', ['/PID', pid, '/T', '/F']);
+        }
+        await tmp.delete(recursive: true);
+      }
+    }, skip: !Platform.isWindows);
+  });
+}
+
+final class _FakeProcess implements Process {
+  _FakeProcess({this.immediateExit, this.holdStreams = false});
+
+  final int? immediateExit;
+  final bool holdStreams;
+  final String stdoutText = 'driver-out';
+  final String stderrText = 'driver-err';
+  final Completer<int> _exit = Completer<int>();
+  final StreamController<List<int>> _heldStdout = StreamController<List<int>>();
+  final StreamController<List<int>> _heldStderr = StreamController<List<int>>();
+
+  @override
+  final int pid = 4321;
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
+
+  @override
+  Stream<List<int>> get stdout =>
+      holdStreams ? _heldStdout.stream : Stream.value(utf8.encode(stdoutText));
+
+  @override
+  Stream<List<int>> get stderr =>
+      holdStreams ? _heldStderr.stream : Stream.value(utf8.encode(stderrText));
+
+  @override
+  Future<int> get exitCode =>
+      immediateExit != null ? Future<int>.value(immediateExit!) : _exit.future;
+
+  void finish(int code) {
+    if (!_exit.isCompleted) _exit.complete(code);
+  }
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    finish(-9);
+    return true;
+  }
 }

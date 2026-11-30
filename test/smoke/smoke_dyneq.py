@@ -208,6 +208,185 @@ except (ValueError, KeyError, IndexError) as ex:
 small = ctypes.create_string_buffer(1024)
 check('graph.effects 1024 rejected (no truncation)', dll.auradsp_get_param(h, b'graph.effects', small, 1024) != 0)
 
+# 7. 低采样率 Nyquist 钳位：Mid/High 的 ABI 上限仍为 8k/20k，
+#    但设备率低于 40k/16k 时不能直接拿去算 RBJ 系数。
+def low_rate_stability(sr, channels):
+    block = 256
+    handle = dll.auradsp_create(sr, block)
+    if not handle:
+        return False, 'create failed'
+
+    def put_i(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(i32(value)), 4)
+
+    def put_f(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(f32(value)), 4)
+
+    try:
+        put_i('channels.count', channels)
+        put_i('channels.mode', 1 if channels > 2 else 0)
+        put_i('limiter.enable', 0)
+        put_i('dyneq.enable', 1)
+        put_i('dyneq.mid.enable', 1)
+        put_i('dyneq.high.enable', 1)
+        put_f('dyneq.mid.freq', 8000.0)
+        put_f('dyneq.high.freq', 20000.0)
+        put_f('dyneq.mid.gain', 3.0)
+        put_f('dyneq.high.gain', 3.0)
+        put_f('dyneq.mid.range', 0.0)
+        put_f('dyneq.high.range', 0.0)
+        freq = min(1000.0, sr * 0.1)
+        peak = 0.0
+        energy = 0.0
+        n0 = 0
+        for _ in range(120):
+            buf = (ctypes.c_float * (block * channels))()
+            out = (ctypes.c_float * (block * channels))()
+            for i in range(block):
+                sample = 0.05 * math.sin(2 * math.pi * freq * (n0 + i) / sr)
+                for c in range(channels):
+                    buf[i * channels + c] = sample
+            dll.auradsp_process(handle, buf, out, block)
+            n0 += block
+            for value in out:
+                if not math.isfinite(value):
+                    return False, 'non-finite output'
+                peak = max(peak, abs(value))
+                energy += value * value
+        return peak < 0.5 and energy > 1e-6, 'peak=%.4f rms=%.4f' % (
+            peak, math.sqrt(energy / (block * channels * 120)))
+    finally:
+        dll.auradsp_destroy(handle)
+
+
+for sr in (8000, 11025, 16000, 22050, 24000, 32000, 40000):
+    for channels in (2, 4):
+        ok, detail = low_rate_stability(float(sr), channels)
+        check('low-rate dyneq stable at %dHz/%dch' % (sr, channels), ok, detail)
+
+def fresh_dyneq_handle(channels=2):
+    handle = dll.auradsp_create(SR, BLOCK)
+    assert handle, 'create failed'
+    def put_i(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(i32(value)), 4)
+    def put_f(pid, value):
+        return dll.auradsp_set_param(handle, pid.encode(), ctypes.byref(f32(value)), 4)
+    put_i('channels.count', channels)
+    put_i('channels.mode', 1 if channels > 2 else 0)
+    for pid in ('limiter.enable', 'gate.enable', 'filter.enable', 'shelf.enable',
+                'bass.enable', 'eq.enable', 'tube.enable', 'comp.enable',
+                'arbmag.enable', 'crossfeed.enable', 'stereo.enable',
+                'convolver.enable', 'ddc.enable', 'liveprog.enable',
+                'exciter.enable', 'loudness.enable', 'haas.enable', 'spatial.enable'):
+        put_i(pid, 0)
+    put_i('reverb.preset', -1)
+    put_f('post.gain', 0.0)
+    put_i('dyneq.enable', 1)
+    return handle, put_i, put_f
+
+
+def dynamic_shelf_amp(band, freq):
+    handle, put_i, put_f = fresh_dyneq_handle()
+    for name in ('low', 'mid', 'high'):
+        put_i('dyneq.%s.enable' % name, 1 if name == band else 0)
+    put_f('dyneq.%s.freq' % band, 120.0 if band == 'low' else 6000.0)
+    put_f('dyneq.%s.gain' % band, 0.0)
+    put_f('dyneq.%s.range' % band, 12.0)
+    put_f('dyneq.%s.threshold' % band, -30.0)
+    n0 = 0
+    samples = []
+    for block in range(60):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.3 * math.sin(2.0 * math.pi * freq * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(handle, buf, out, BLOCK)
+        n0 += BLOCK
+        if block >= 50:
+            samples.extend(out[i * 2] for i in range(BLOCK))
+    dll.auradsp_destroy(handle)
+    return fund(samples, freq)
+
+
+def mc_pair_output(neighbor_hot):
+    handle, put_i, put_f = fresh_dyneq_handle(8)
+    put_i('dyneq.low.enable', 0)
+    put_i('dyneq.mid.enable', 1)
+    put_i('dyneq.high.enable', 0)
+    put_i('dyneq.channels', 0x03)
+    put_f('dyneq.mid.freq', 1000.0)
+    put_f('dyneq.mid.gain', 0.0)
+    put_f('dyneq.mid.range', 12.0)
+    put_f('dyneq.mid.threshold', -30.0)
+    last = None
+    for block in range(60):
+        buf = (ctypes.c_float * (BLOCK * 8))()
+        out = (ctypes.c_float * (BLOCK * 8))()
+        for i in range(BLOCK):
+            n = block * BLOCK + i
+            buf[i * 8] = 0.01 * math.sin(2.0 * math.pi * 1000.0 * n / SR)
+            buf[i * 8 + 1] = (0.3 * math.sin(2.0 * math.pi * 1000.0 * n / SR)
+                              if neighbor_hot else 0.0)
+        dll.auradsp_process(handle, buf, out, BLOCK)
+        last = [out[i * 8] for i in range(BLOCK)]
+    dll.auradsp_destroy(handle)
+    return last
+
+
+def mc_dyneq_empty_mask_gr():
+    handle, put_i, put_f = fresh_dyneq_handle(8)
+    put_i('dyneq.low.enable', 0)
+    put_i('dyneq.mid.enable', 1)
+    put_i('dyneq.high.enable', 0)
+    put_i('dyneq.channels', 0x03)
+    put_f('dyneq.mid.freq', 1000.0)
+    put_f('dyneq.mid.gain', 0.0)
+    put_f('dyneq.mid.range', 12.0)
+    put_f('dyneq.mid.threshold', -30.0)
+    for _ in range(40):
+        buf = (ctypes.c_float * (BLOCK * 8))()
+        out = (ctypes.c_float * (BLOCK * 8))()
+        for i in range(BLOCK):
+            s = 0.3 * math.sin(2.0 * math.pi * 1000.0 * i / SR)
+            buf[i * 8] = s
+            buf[i * 8 + 1] = s
+        dll.auradsp_process(handle, buf, out, BLOCK)
+    before_value = f32(0)
+    dll.auradsp_get_param(handle, b'gr.dyneq.b2', ctypes.byref(before_value), 4)
+    before = before_value.value
+    put_i('dyneq.channels', 0)
+    dll.auradsp_process(handle, buf, out, BLOCK)
+    after_value = f32(0)
+    dll.auradsp_get_param(handle, b'gr.dyneq.b2', ctypes.byref(after_value), 4)
+    after = after_value.value
+    dll.auradsp_destroy(handle)
+    return before, after
+
+
+low_60 = dynamic_shelf_amp('low', 60.0)
+low_1k = dynamic_shelf_amp('low', 1000.0)
+high_1k = dynamic_shelf_amp('high', 1000.0)
+high_12k = dynamic_shelf_amp('high', 12000.0)
+check('dynamic low shelf attenuates its passband', low_60 < 0.15,
+      '60Hz=%.4f' % low_60)
+check('dynamic low shelf leaves upper band intact', low_1k > 0.28,
+      '1kHz=%.4f' % low_1k)
+check('dynamic high shelf leaves lower band intact', high_1k > 0.28,
+      '1kHz=%.4f' % high_1k)
+check('dynamic high shelf attenuates its passband', high_12k < 0.15,
+      '12kHz=%.4f' % high_12k)
+gr_before, gr_after = mc_dyneq_empty_mask_gr()
+check('MC empty dyneq mask clears GR', gr_before > 0.1 and gr_after == 0.0,
+      'before=%.4f after=%.4f' % (gr_before, gr_after))
+pair_quiet = mc_pair_output(False)
+pair_hot = mc_pair_output(True)
+pair_link_dev = math.sqrt(sum((a - b) ** 2 for a, b in zip(pair_quiet, pair_hot)) /
+                          len(pair_quiet))
+check('MC dyneq standard pairs share detection', pair_link_dev > 1e-4,
+      'rms_dev=%.6g' % pair_link_dev)
+
 dll.auradsp_destroy(h)
 
 print()

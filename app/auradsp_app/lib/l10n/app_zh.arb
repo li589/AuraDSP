@@ -39,7 +39,7 @@
   "routingPresetNoLfe": "无超低",
   "routingPresetSurround": "仅环绕",
   "channelCount": "声道数量",
-  "channelCountHint": "工作声道拓扑。自动模式跟随输入源与输出端点协商；亦可手动锁定 2.0 / 4.0 / 5.1 / 7.1。",
+  "channelCountHint": "自动跟随输入源与输出设备；也可手动锁定 2.0 / 4.0 / 5.1 / 7.1。",
   "channelCountAuto": "自动",
   "channelCountAutoDesc": "自动协商生效中 · 当前工作拓扑：{count} 声道",
   "@channelCountAutoDesc": {
@@ -50,7 +50,7 @@
     }
   },
   "setConnStatus": "连接状态",
-  "setConnActive": "已连接 (活跃回调)",
+  "setConnActive": "已连接",
   "setConnIdle": "未连接 (等待 Voicemeeter 启动)",
   "setVbNotEnabled": "Voicemeeter 未启用",
   "setDeviceDisconnected": "未连接设备",
@@ -83,16 +83,22 @@
   "apoCompositeTip": "复合插槽仅可在附加前选择；附加后需先卸载才能更改",
   "setRefreshStatus": "刷新状态",
   "setApoSafetyNote": "注册表安全保护：所有变更均经 HKLM\\SOFTWARE\\AuraDSP\\Child APOs 及磁盘双层快照原子保护，卸载时 100% 还原原始驱动配置。",
-  "apoModeHint": "模式切换仅选择附加目标；实际附加 / 卸载由下方「一键附加」「一键卸载」执行。",
+  "apoModeHint": "模式切换仅选择附加目标；实际附加 / 卸载由下方「一键附加」「一键卸载」执行。勾选端点会同时选中它；选中哪个端点，电平与可视化就跟随哪个端点。",
   "apoSwitchDetachTitle": "正在卸载 System APO",
   "apoSwitchDetachHint": "模式切换需先完成卸载，期间模式选项暂时锁定；卸载完成后将自动切换，请勿重复操作。",
   "apoEngineNoteActive": "APO 引擎处理中：经过此端点的声音由 AuraDSP 引擎实时处理（插件链在 APO 模式下不生效）。",
   "apoEngineDetail": "引擎实测：{rate} Hz · {ch} 声道 · 已应用 {n} 个参数",
   "@apoEngineDetail": {
     "placeholders": {
-      "rate": {"type": "String"},
-      "ch": {"type": "String"},
-      "n": {"type": "String"}
+      "rate": {
+        "type": "String"
+      },
+      "ch": {
+        "type": "String"
+      },
+      "n": {
+        "type": "String"
+      }
     }
   },
   "apoEngineNoteWaiting": "APO 已附加，等待引擎就绪；就绪前声音直通。",
@@ -118,11 +124,21 @@
     }
   },
   "setVaioReady": "auravaio kmdf {track} 驱动已就绪（sysvad）",
-  "@setVaioReady": {"placeholders": {"track": {"type": "String"}}},
+  "@setVaioReady": {
+    "placeholders": {
+      "track": {
+        "type": "String"
+      }
+    }
+  },
   "setVaioMissing": "未检测到 AuraVAIO 虚拟声卡驱动",
   "setVaioGuardPaused": "上次会话异常结束，VAIO 桥自动启动已暂停（崩溃保护）",
   "setVaioStartAnyway": "仍然启动",
-  "setVaioUnknown": "AuraVAIO 驱动状态未检测",
+  "setVaioUnknown": "未检测",
+  "vaioStatusNotInstalled": "未安装",
+  "vaioStatusLoadFailed": "加载失败",
+  "vaioStatusReady": "{track} 驱动已就绪",
+  "@vaioStatusReady": {"placeholders": {"track": {"type": "String"}}},
   "setInstallDriverUac": "UAC提权安装驱动",
   "setInstallDriverUacPrompt": "正在唤起系统管理员授权，请在系统提示中点击允许安装驱动组件...",
   "setVaioInstallOk": "AuraVAIO 驱动已成功安装并通过系统验收！",
@@ -142,11 +158,11 @@
   "setAsioUnregisterOk": "虚拟 ASIO 驱动已从系统注销",
   "setAsioUnregisterFailed": "注销失败，请使用管理员权限重试",
   "gateHintThreshold": "低于该电平的背景底噪将被衰减。太高会吃掉弱音尾音，太低门几乎不动作。",
-  "gateHysteresis": "迟滞防抖 (Hysteresis)",
+  "gateHysteresis": "迟滞防抖",
   "gateHintHysteresis": "开门与关门之间的电平缓冲差。防止信号在阈值临界点反复振荡抽吸，确保人声起伏时门状态平稳自然。",
-  "gateRange": "衰减底线 (Range)",
+  "gateRange": "衰减底线",
   "gateHintRange": "门完全关闭时的最大衰减深度。设为 -60dB 为静音，设为 -12~-24dB 可保留自然背景底噪，避免数码窒息感。",
-  "gateHold": "保持时间 (Hold)",
+  "gateHold": "保持时间",
   "gateHintHold": "信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。",
   "gateHintAttack": "信号越过开启阈值后门打开的速度。太慢会吃掉起音，太快可能引入瞬态爆音。",
   "gateHintRelease": "保持时间结束后门平滑关闭到衰减底线所需时间。较长的时间让淡出更自然。",
@@ -216,23 +232,41 @@
   "ioExclusiveDesc": "针对指定硬件/虚拟端口进行低延迟 WASAPI 独占/共享采集",
   "ioInputLabel": "输入端点",
   "ioVaioEndpointDesc": "AuraVAIO 虚拟输入端点 (Stereo / 7.1 ch)",
+  "ioVaioEndpointDescLayout": "AuraVAIO 虚拟输入端点 ({layout})",
+  "@ioVaioEndpointDescLayout": {
+    "placeholders": {
+      "layout": {
+        "type": "String"
+      }
+    }
+  },
+  "ioWorkFormat": "工作格式",
+  "ioWorkFormatValue": "{bits} 位 / {rate}",
+  "@ioWorkFormatValue": {
+    "placeholders": {
+      "bits": {
+        "type": "int"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
   "ioChannelStatus": "通道状态",
-  "ioVaioActive": "活跃传输中 (全双工 DMA 环形缓冲)",
-  "ioVaioReady": "就绪 (等待系统/应用推流)",
-  "ioVaioGuide": "请在系统声音设置或播放器中将默认输出设备选择为 \"AuraVAIO\"，声音将通过此虚拟输入端点送入 AuraDSP 声学处理管线。",
+  "ioVaioActive": "活跃传输中",
+  "ioVaioReady": "就绪",
+  "ioVaioGuideShort": "在系统声音设置或播放器中，将默认输出选为 AuraVAIO。",
   "ioAsioChannelLabel": "输入通道",
   "ioAsioActive": "DAW 实时注入 (活跃)",
   "ioAsioWait": "等待 DAW 连接 (宿主未开启)",
-  "ioAsioGuide": "在 DAW (FL Studio / Cubase / Reaper / Ableton) 的 Audio Device 中选择 \"AuraDSP Virtual ASIO\" 即可将工程音频路由至此。",
-  "ioWasapiRenderDesc": "WASAPI 物理渲染 (扬声器/耳机)",
+  "ioAsioGuide": "在 DAW（FL Studio / Cubase / Reaper / Ableton）的音频设备中选择 \"AuraDSP Driver\"，即可将工程音频路由至此。",
+  "ioModeLabel": "模式",
   "ioNoOutputDevices": "无可用输出设备",
   "ioNoAvailableSoundCard": "无可用声卡",
   "ioInputOverriddenByVaio": "当前由 VAIO 桥链驱动，输入选择不生效；请将播放器输出指向 AuraVAIO 端点",
-  "ioOutputOverriddenByVaio": "当前由 VAIO 桥链驱动，此输出设备选择不生效；桥的物理落点在下方落点面板设置",
-  "ioOutputOverriddenByAsio": "当前由 ASIO 桥链驱动，此输出选择不生效；输出由 ASIO 驱动决定",
   "ioOnlyVirtualOutputs": "仅有虚拟输出端点（无物理声卡）",
   "ioPhysicalOutput": "物理输出",
-  "ioAutoSelect": "自动选择（非VAIO扬声器）",
+  "ioAutoSelect": "自动选择（非AuraVAIO）",
   "ioNoPhysicalOutputs": "无可用物理输出设备",
   "ioProcessedFrames": "已处理帧",
   "ioOutputLabel": "输出端点",
@@ -466,6 +500,7 @@
     }
   },
   "chainFreqRefreshTooltip": "重新测算全链路频响与端到端延迟",
+  "chainFinalResponseTitle": "最终频响",
   "chainLatencyMeasuredMsg": "DSP 链延迟已更新为 {ms} ms",
   "@chainLatencyMeasuredMsg": {
     "placeholders": {
@@ -516,6 +551,20 @@
   "srcFile": "打开 WAV 文件",
   "srcStop": "停止",
   "testSrcTitle": "测试音频源",
+  "testWaveTitle": "波形生成",
+  "testUseSrcTitle": "使用源测试",
+  "testNoSource": "未选择测试音频源",
+  "testOpenAudio": "打开音频",
+  "wavePlay": "播放",
+  "waveSine": "正弦波",
+  "waveSquare": "方波",
+  "waveTriangle": "三角波",
+  "waveFreq": "频率",
+  "waveSweep": "自动扫频",
+  "waveSweepDesc": "20 Hz – 20 kHz · 20 秒循环",
+  "testDebugTitle": "调试",
+  "testDebugMode": "调试模式（需重启）",
+  "testAsioHint": "输入或输出任一端为 ASIO 时，测试信号（波形与文件）无效：ASIO 链路不接受软件注入，请改用外部信号源。",
   "testSrcHint": "测量用信号；停止后回到正式源",
   "srcMp3": "打开 MP3 文件",
   "bypassOn": "旁路 ON（A/B）",
@@ -525,21 +574,39 @@
   "channelMode": "声道模式",
   "channelsMatrix": "矩阵下混",
   "channelsDiscrete": "离散逐声道",
-  "channelPhaseA": "当输入音频或输出设备为多声道（4.0 / 5.1 / 7.1）时的 DSP 策略：离散多声道＝全声道独立流经 DSP，各效果器可独立指定作用声道，支持多声道插件与上混；矩阵下混＝折叠为立体声流经 DSP 效果器后再上混回填环绕声道（超低音直接直通）。「双耳虚拟环绕」开启时优先级最高，将自动以 HRIR 渲染为耳机立体声。",
-  "upmixFill": "未使用声道填充",
+  "channelPhaseA": "多声道处理策略：矩阵下混＝折叠为立体声处理后再上混回填（LFE 直通）；离散逐声道＝全声道独立处理。双耳虚拟环绕开启时优先。",
+  "upmixFill": "声道填充",
   "upmixFillHint": "关闭后立体声源不会填充未使用声道，环绕源不受影响，LFE 直通。",
   "meterBusScope": "{bus} · {ch} 声道",
+  "meterBusScopeMerged": "{bus} · {ch} 声道 · 全总线合并",
+  "@meterBusScopeMerged": {
+    "placeholders": {
+      "bus": {
+        "type": "String"
+      },
+      "ch": {
+        "type": "int"
+      }
+    }
+  },
   "@meterBusScope": {
     "placeholders": {
-      "bus": {"type": "String"},
-      "ch": {"type": "int"}
+      "bus": {
+        "type": "String"
+      },
+      "ch": {
+        "type": "int"
+      }
     }
   },
   "audioMode": "音频模式",
   "audioParadigm": "处理范式",
-  "audioParadigmHint": "选择音频接入形态：附加模式原地挂载处理，普通管线模式端到端流转",
+  "audioParadigmHint": "选择音频接入形态：附加模式原地挂载处理，普通管线模式端到端流转，ASIO 模式对接专业宿主与设备",
   "paradigmAttachment": "附加模式",
   "paradigmPipeline": "普通管线模式",
+  "paradigmAsio": "ASIO 模式",
+  "asioFlavorVirtual": "虚拟 ASIO",
+  "asioFlavorClient": "ASIO Client",
   "modeVoicemeeterApi": "Voicemeeter API",
   "pipelineIn": "输入端",
   "pipelineInHint": "选择音频如何进入 AuraDSP 核心处理管线",
@@ -547,13 +614,11 @@
   "pipelineOutHint": "选择经由 AuraDSP 处理后的最终音频送往的目标端点",
   "inputWasapi": "WASAPI 标准模式",
   "inputVaio": "AuraVAIO 虚拟输入",
-  "inputAsioDriver": "AuraDSP Virtual ASIO",
   "outputWasapi": "WASAPI 标准输出",
   "outputVaio": "AuraVAIO 虚拟输出",
-  "outputAsioClient": "AuraDSP ASIO Client",
   "tooltipInputWasapi": "WASAPI 标准模式：支持从系统物理麦克风录制，或对播放设备进行内录/环回 (Loopback) 采集",
   "tooltipInputVaio": "AuraVAIO 虚拟输入：接收系统音频或第三方播放器输出至 AuraVAIO 虚拟声卡的立体声/7.1 声道流",
-  "tooltipInputAsioDriver": "AuraDSP Virtual ASIO：作为虚拟 ASIO 驱动供 FL Studio、Cubase、Ableton 等专业 DAW 宿主调用注入音频",
+  "tooltipInputAsioDriver": "虚拟 ASIO：本机注册的 \"AuraDSP Driver\" 虚拟驱动，供 FL Studio、Cubase、Ableton 等专业 DAW 宿主调用注入音频",
   "tooltipOutputWasapi": "WASAPI 标准输出：将处理完成的声音输出至物理扬声器、耳机或第三方虚拟输出设备",
   "tooltipOutputVaio": "AuraVAIO 虚拟输出：将声音输出至虚拟端点作为数字汇聚，可搭配物理耳机监听镜像使用",
   "tooltipOutputAsioClient": "AuraDSP ASIO Client：作为客户端对接外置物理专业 ASIO 声卡，享受超低延迟硬件监听",
@@ -591,17 +656,35 @@
   "vaioDriverCardTitle": "AuraVAIO 虚拟声卡驱动",
   "wasapiDriverCardTitle": "WASAPI 音频引擎",
   "asioDriverStatus": "驱动状态",
-  "asioDriverRegistered": "已在系统注册",
+  "asioDriverRegistered": "已注册",
   "asioDriverNotRegistered": "未注册",
-  "asioDriverActionUnregister": "一键注销驱动",
+  "asioDriverActionUnregister": "注销驱动",
+  "engineEffectiveTitle": "引擎生效值",
+  "engineEffectiveHint": "引擎回读的实际生效值，与设置不一致时以此为准。",
+  "effEngineLocal": "本机引擎",
+  "effEngineBridge": "桥引擎",
+  "effEngineApo": "System APO",
+  "effModeMatrix": "矩阵下混",
+  "effModeDiscrete": "离散逐声道",
+  "effFillLabel": "声道填充",
+  "effOn": "开",
+  "effOff": "关",
+  "effNotRunning": "未运行",
+  "effNoBridge": "无桥引擎运行",
+  "effApplied": "已应用参数",
+  "effChannelsUnit": "声道",
   "asioDawStatus": "DAW 状态",
   "asioDawConnected": "活跃连接中",
   "asioDawIdle": "空闲（等待 DAW 接入）",
   "asioStatusCheck": "检测",
-  "virtualSinkNotice": "提示：AuraVAIO 为虚拟声卡输出，需在 OBS 或录音软件中选择 AuraVAIO 才能听到声音。",
-  "monitorMirroring": "本地耳机监听镜像",
-  "monitorMirroringHint": "尚未实现：监听镜像（向物理耳机分路一份处理后音频）仍在开发中，此开关暂不改变任何音频路径",
+  "virtualSinkNotice": "处理后的音频渲染进 AuraVAIO 扬声器端点，由虚拟麦克风端点交付录制（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。",
+  "virtualSinkNoticeVaioIn": "播放到 AuraVAIO 扬声器端点的音频经处理后直接送 VAIO 虚拟麦克风（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。",
+  "ioMirrorTarget": "监听镜像设备",
+  "monitorMirroring": "本地监听",
   "audioDevice": "设备",
+  "ioConfigTitle": "I/O配置",
+  "driverCardTitle": "驱动",
+  "channelCardTitle": "声道",
   "sampleRate": "采样率",
   "buffer": "缓冲区",
   "modeSysApo": "System APO",
@@ -644,6 +727,7 @@
   "asioDeviceChannels": "设备通道",
   "asioTransportChannels": "传输声道",
   "asioRefresh": "刷新驱动",
+  "vaioDeviceInUse": "该设备正在被另一个人使用",
   "asioSwitches": "回调帧",
   "asioSrMismatch": "驱动运行于 {sr} Hz，与全局设置 {cfg} Hz 不符（ASIO 跟随驱动）",
   "@asioSrMismatch": {
@@ -720,6 +804,11 @@
   "visualizerDisplayStageTip": "软件全屏：视效铺满应用窗口",
   "visualizerDisplayImmersiveTip": "仅视效全屏：隐藏导航与电平，只留视觉内容（Esc 逐级退出）",
   "visualizerDrawerTitle": "可视化设置",
+  "visualizerScopeGlobal": "全局设置",
+  "visualizerScopePreset": "当前预设",
+  "visualizerScopePresetInherit": "当前方案沿用全局设置，在此调整后将单独记住。",
+  "visualizerScopePresetActive": "当前方案使用单独设置，与全局互不影响。",
+  "visualizerScopeFollowGlobal": "恢复跟随全局",
   "visualizerDrawerCloseTip": "关闭设置",
   "visualizerSectionPalette": "色彩主题",
   "visualizerSectionPaletteInfo": "选择频谱与波形配色方案",
@@ -760,10 +849,22 @@
   "visualizerStylePulseOrb": "脉冲星云",
   "visualizerStyleAurora": "极光飘带",
   "visualizerStyleTunnel": "霓虹隧道",
+  "visualizerStyleHarmonicWarp": "极坐标谐波",
   "visualizerStyleMilkdrop": "MilkDrop",
   "visualizerStyleFluid": "流体动力学",
   "visualizerStyleTornado": "粒子龙卷风",
-  "visualizerStyleNebulaFlow": "星云流",
+  "visualizerStyleNebulaFlow": "星云",
+  "visualizerStyleProjectM": "MilkDrop (projectM)",
+  "visualizerMilkdropSection": "MilkDrop 脚本预设 (.milk)",
+  "visualizerPickMilkdropFile": "打开单个预设 (.milk)",
+  "visualizerPickMilkdropFolder": "导入预设包文件夹",
+  "visualizerCategoryNative": "原生视效",
+  "visualizerCategoryMilkdrop": "MilkDrop 预设",
+  "visualizerEngineNativeActive": "libprojectM 硬件加速已就绪",
+  "visualizerEngineFallbackActive": "内置着色器拓扑模拟",
+  "visualizerDrawerSectionStyle": "视效模式与预设",
+  "visualizerMilkdropPresetEmpty": "点击上方按钮导入 .milk 预设脚本或预设包文件夹",
+  "visualizerMilkdropPresetBuiltin": "内置精选",
   "visualizerThemeSystem": "跟随系统",
   "visualizerThemeNeonCyber": "赛博霓虹",
   "visualizerThemeAmberTube": "琥珀电子管",
@@ -868,6 +969,8 @@
   "convTitle": "脉冲响应",
   "convOpenIr": "打开 IR 文件",
   "convClear": "清除 IR",
+  "ddcClear": "清除滤波器",
+  "ddcClearVdc": "清除 VDC",
   "convNoIr": "未加载脉冲文件（支持 WAV / FLAC；含格式嗅探、尺寸限额与健全性校验）",
   "convResampled": "源采样率与设备不同，已自动重采样",
   "fvDecayLabel": "衰减",
@@ -911,7 +1014,7 @@
   "bassModeTooltip": "低音增强声学模式：\n• 自然低音：纯线性动态低频增益，无谐波渲染，保留原生打击瞬态\n• 纯净低音：注入适量偶次谐波，增强中低频饱满度与结像轮廓\n• 超重低音：深度次谐波合成与能量共振，使紧凑型耳机/音箱重现深潜体感",
   "bassCutoff": "截止频率",
   "bassHarmonics": "谐波注入量",
-  "bassBlend": "谐波色彩平衡",
+  "bassBlend": "谐波混合比",
   "bassSubFloor": "下潜保护切除",
   "tubeDrive": "饱和驱动度",
   "tubeStyle": "电子管音色风格",
@@ -924,9 +1027,9 @@
   "dlgSave": "保存",
   "dlgClose": "关闭",
   "dlgUnload": "卸载",
-  "memTitle": "持久化记忆与配置外置",
-  "memHint": "自动记录当前所有效果调音状态，并在应用下次启动时无缝恢复。",
-  "memAutoRestore": "退出时自动保存并恢复会话记忆",
+  "memTitle": "会话与配置",
+  "memHint": "会话状态与配置文件都保存在本地。",
+  "memAutoRestore": "启动时恢复上次会话",
   "memDir": "配置存储目录: {path}",
   "@memDir": {
     "placeholders": {
@@ -944,18 +1047,18 @@
     }
   },
   "memClear": "清除会话记忆",
-  "memCleared": "已清除持久化会话记忆，下次启动将使用纯净默认值",
-  "memReset": "重置外置配置为默认",
-  "memResetDone": "已重置 config.json 为标准配置模板",
+  "memCleared": "已清除会话记忆，下次启动使用默认设置",
+  "memReset": "恢复默认配置",
+  "memResetDone": "配置已恢复默认",
   "sysTitle": "系统",
-  "sysHint": "系统托盘常驻与开机自启动",
-  "sysTray": "最小化到托盘",
-  "sysTrayHint": "关闭窗口时隐藏到系统托盘，音频继续播放；退出请用托盘菜单",
-  "sysTrayHintOff": "关闭窗口时直接退出应用（不隐藏到系统托盘）",
+  "sysHint": "修改后立即生效",
+  "sysTray": "关闭时隐藏到托盘",
+  "sysTrayHint": "音频继续播放；退出请用托盘菜单",
+  "sysTrayHintOff": "点关闭按钮直接退出应用",
   "sysAutostart": "开机自启",
   "trayShow": "显示主窗口",
   "trayQuit": "退出",
-  "sysAutostartHint": "登录系统时自动启动并后台运行 AuraDSP",
+  "sysAutostartHint": "登录后自动启动，驻留在系统托盘",
   "sysAutostartFailed": "开机自启设置失败",
   "latUnmeasured": "未测量",
   "latTipMeasured": "组件处理延迟（脉冲响应实测）: {text}\n点击 ↻ 重新测量（约数十毫秒，不影响正在播放的音频）",
@@ -1078,6 +1181,7 @@
   "chainTitle": "处理链",
   "chainOrderTitle": "处理顺序",
   "chainOrderHint": "拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。",
+  "chainOrderMcHint": "离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。",
   "chainReset": "恢复默认",
   "chainReserved": "预留",
   "chainGrpInput": "输入整形",
@@ -1098,8 +1202,8 @@
   "channelBalanceHint": "每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 单通道控制。",
   "channelLeft": "左声道 (L)",
   "channelRight": "右声道 (R)",
-  "inputStageIn": "本级输入",
-  "inputStageOut": "本级输出",
+  "inputStageIn": "DSP输入",
+  "inputStageOut": "DSP输出",
   "chainStagePreDsp": "DSP 前置",
   "chainStagePreVendor": "DSP 主音效链前置",
   "chainStagePostVendor": "DSP 主音效链后置",
@@ -1398,16 +1502,32 @@
   "compHint": "平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。",
   "compTimeconstant": "响应时常数",
   "compGranularity": "分析颗粒度",
+  "compGranularityVeryLow": "极低",
+  "compGranularityLow": "低",
+  "compGranularityMedium": "中等",
+  "compGranularityHigh": "高",
+  "compGranularityVeryHigh": "极高",
   "compGranularityCoarse": "粗略 (低负荷)",
   "compGranularityNormal": "标准 (平衡)",
   "compGranularityFine": "精细 (多频带)",
+  "compGranularityUltraFine": "超精细 (窄频带)",
+  "compGranularityMaximum": "最高精度 (最窄频带)",
   "compTfresolution": "时频分辨率",
+  "compTfresZeroLatencyShort": "零延迟",
+  "compTfresTransientShort": "瞬态响应",
+  "compTfresBalancedShort": "平衡",
+  "compTfresFineShort": "高频解析",
   "compTfresTransient": "瞬态响应",
   "compTfresBalanced": "平衡",
   "compTfresFine": "高频解析",
+  "compTfresZeroLatency": "零延迟 (全采样率)",
+  "compMultibandFineTune": "多段微调",
+  "compFreeFrequency": "频率自由调节",
+  "compResetFrequencies": "重置频率",
+  "compTransferIllustrative": "全局传输曲线示意",
   "compModePairBadge": "性能模式：逐对",
-  "compModePairHint": "性能模式成对分配压缩槽位以节省计算资源与内存。需成对选择声道，半选对将不被压缩。",
-  "compModeSemiSelectedWarning": "性能模式需成对选择，半选对未生效",
+  "compModePairHint": "性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。",
+  "compModeSemiSelectedWarning": "半选对：该声道按单声道独立压缩，不与邻声道联动",
   "autoGainCompensation": "自动增益补偿",
   "autoGainCompensationTooltip": "随音效提升动态平抑输出电平，防止多级叠加导致削波失真",
   "outputGainGate": "输出增益门",
@@ -1468,6 +1588,7 @@
   "arbmagPrompt": "请输入或选择 AutoEq / GraphicEQ 曲线文件路径：",
   "testAudioWavPrompt": "请输入或选择测试音频 (WAV) 文件路径：",
   "testAudioMp3Prompt": "请输入或选择 MP3 音频文件路径：",
+  "testAudioAnyPrompt": "请输入或选择测试音频 (WAV/MP3) 文件路径：",
   "testAudioLoad": "加载音频",
   "pathPickerConfirm": "确认",
   "pathPickerBrowse": "浏览...",
@@ -1618,5 +1739,28 @@
   "plug32BitHint": "32 位插件（支持加载）",
   "ambient": "氛围背景",
   "ambientLabel": "频谱光晕",
-  "ambientHint": "主页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU"
+  "ambientHint": "主页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU",
+  "apoEndpointSelectedTag": "选中",
+  "apoChannelsActual": "引擎实际生效：{mode} · {fill}",
+  "@apoChannelsActual": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "fill": {
+        "type": "String"
+      }
+    }
+  },
+  "apoChannelsGlobal": "System APO 模式下同样使用这份全局声道设置（所有已附加端点一致）",
+  "apoFillFill": "铺满",
+  "apoFillGated": "门控",
+  "asioChainDisabledNotice": "ASIO 链路已停用（处理已暂停，处于静音状态）",
+  "asioRenderFollowDefault": "跟随系统默认",
+  "asioSinkActual": "实际生效端点",
+  "asioSinkDefaultTag": "系统默认",
+  "milkdropLibraryTitle": "MilkDrop 预设库",
+  "milkdropAddDirectory": "添加目录",
+  "milkdropClose": "关闭",
+  "milkdropEmptyLibrary": "未找到可用的预设目录"
 }

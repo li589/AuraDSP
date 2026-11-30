@@ -56,6 +56,28 @@ static void hook_bass_gain(auradsp_handle h) {
     }
 }
 
+static void hook_bass_mode(auradsp_handle h) {
+    const int32_t mode = h->p.bass_mode.load(std::memory_order_relaxed);
+    /* ENG-4：同值重发不得重应用配方——mode 之后显式设置的
+     * harmonics/blend 会被静默覆写。系统其余回放路径（App 会话/预设
+     * 回放、APO 优先槽+依赖重放）口径均为「显式值最终获胜」，引擎
+     * 侧在此对齐：配方只在模式真正变化（含首次设置）时生效。 */
+    if (mode == h->bass_mode_applied) return;
+    h->bass_mode_applied = mode;
+    if (mode == 1) {
+        h->p.bass_harmonics.store(0.35f, std::memory_order_relaxed);
+        h->p.bass_harmonicblend.store(0.5f, std::memory_order_relaxed);
+    } else if (mode == 2) {
+        h->p.bass_harmonics.store(0.7f, std::memory_order_relaxed);
+        h->p.bass_harmonicblend.store(0.7f, std::memory_order_relaxed);
+    } else if (mode == 3) {
+        // 用户自定义：harmonics/blend 由用户手调，hook 不得覆写。
+        // （mode 0=动态增强时显式清零谐波，3=自定义时保留现场值。）
+    } else {
+        h->p.bass_harmonics.store(0.0f, std::memory_order_relaxed);
+    }
+}
+
 static void hook_stereo_enable(auradsp_handle h) {
     if (h->open.load()) apply_stereo(h);
 }
@@ -106,10 +128,8 @@ static void hook_reverb_autogain(auradsp_handle h) {
 }
 
 static void hook_gate_autogain(auradsp_handle h) {
-    if (h->open.load()) {
-        h->gate_ag_in = h->gate_ag_out = 0.0;
-        h->gate_ag_comp = 1.0;
-    }
+    if (h->open.load())
+        h->gate_ag_reset_req.store(true, std::memory_order_release);
 }
 
 static void hook_dyneq_attack(auradsp_handle h) {
@@ -389,26 +409,7 @@ static auradsp_status set_convolver_mix(auradsp_handle h, const void* value, uin
     return AURADSP_OK;
 }
 
-static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value, uint32_t bytes) {
-    if (!h->open.load()) { set_error(h, "convolver.ir.path: engine closed"); return AURADSP_E_STATE; }
-    if (bytes == 0 || bytes > 4096) {
-        set_error(h, "convolver.ir.path: invalid length");
-        return AURADSP_E_PARAM;
-    }
-    char* pbuf = (char*)malloc((size_t)bytes + 1);
-    if (!pbuf) { set_error(h, "convolver.ir.path: out of memory"); return AURADSP_E_IO; }
-    memcpy(pbuf, value, bytes);
-    pbuf[bytes] = 0;
-    const auradsp_status st = load_ir_file(h, pbuf);
-    free(pbuf);
-    if (st != AURADSP_OK) return st;
-    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load())
-        apply_convolver(h);
-    return AURADSP_OK;
-}
-
-static auradsp_status set_convolver_clear(auradsp_handle h, const void* /*value*/, uint32_t bytes) {
-    if (bytes < 4) return AURADSP_E_PARAM;
+static void clear_convolver_loaded(auradsp_handle h) {
     /* [PATCHED-AuraDSP P-032] 清除 IR **不再强制关闭 conv_enable**：
      * 用户要求"无文件就回到未加载态、效果内部直通"，开关由用户自己管。
      * apply_convolver 在 conv_enable=1 且 ir_ready=false 时走
@@ -420,6 +421,50 @@ static auradsp_status set_convolver_clear(auradsp_handle h, const void* /*value*
     h->ir_peak.store(0.0f);
     memset(h->ir_spectrum, 0, sizeof(h->ir_spectrum));
     if (h->open.load()) apply_convolver(h);
+}
+
+static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value, uint32_t bytes) {
+    if (!h->open.load()) { set_error(h, "convolver.ir.path: engine closed"); return AURADSP_E_STATE; }
+    // APO empty-string publication is an explicit unload, not a malformed file.
+    if (bytes == 0 || (value && bytes == 1 && *(const char*)value == '\0')) {
+        clear_convolver_loaded(h);
+        compute_latency(h, &h->latency_ms);
+        return AURADSP_OK;
+    }
+    if (!value || bytes > 4096) {
+        clear_convolver_loaded(h);
+        compute_latency(h, &h->latency_ms);
+        set_error(h, "convolver.ir.path: invalid length");
+        return AURADSP_E_PARAM;
+    }
+    char* pbuf = (char*)malloc((size_t)bytes + 1);
+    if (!pbuf) {
+        clear_convolver_loaded(h);
+        compute_latency(h, &h->latency_ms);
+        set_error(h, "convolver.ir.path: out of memory");
+        return AURADSP_E_IO;
+    }
+    memcpy(pbuf, value, bytes);
+    pbuf[bytes] = 0;
+    const auradsp_status st = load_ir_file(h, pbuf);
+    free(pbuf);
+    if (st != AURADSP_OK) {
+        // Early open/parse failures used to leave the previous IR active and
+        // ready. Unload it before returning the original load error.
+        clear_convolver_loaded(h);
+        compute_latency(h, &h->latency_ms);
+        return st;
+    }
+    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load())
+        apply_convolver(h);
+    compute_latency(h, &h->latency_ms);
+    return AURADSP_OK;
+}
+
+static auradsp_status set_convolver_clear(auradsp_handle h, const void* /*value*/, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    clear_convolver_loaded(h);
+    compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
 
@@ -610,22 +655,51 @@ static auradsp_status get_arbmag_node_count(auradsp_handle h, void* out_value, u
 
 static auradsp_status set_ddc_load(auradsp_handle h, const void* value, uint32_t bytes) {
     if (!h->open.load()) { set_error(h, "ddc.load: engine closed"); return AURADSP_E_STATE; }
-    if (bytes == 0 || bytes > 4096) {
+    if (bytes == 0 || (value && bytes == 1 && *(const char*)value == '\0')) {
+        DDCClear(&h->jdsp);
+        h->p.ddc_ready.store(0);
+        compute_latency(h, &h->latency_ms);
+        return AURADSP_OK;
+    }
+    if (!value || bytes > 4096) {
+        DDCClear(&h->jdsp);
+        h->p.ddc_ready.store(0);
+        compute_latency(h, &h->latency_ms);
         set_error(h, "ddc.load: invalid path (length)");
         return AURADSP_E_PARAM;
     }
     char* pbuf = (char*)malloc((size_t)bytes + 1);
-    if (!pbuf) { set_error(h, "ddc.load: out of memory"); return AURADSP_E_IO; }
+    if (!pbuf) {
+        DDCClear(&h->jdsp);
+        h->p.ddc_ready.store(0);
+        compute_latency(h, &h->latency_ms);
+        set_error(h, "ddc.load: out of memory");
+        return AURADSP_E_IO;
+    }
     memcpy(pbuf, value, bytes);
     pbuf[bytes] = 0;
     auradsp_status st = AURADSP_OK;
-    char* content = read_text_file(h, pbuf, 4 * 1024 * 1024, &st);
+    /* V-04（2026-11-20 复核）：DDC 上限与 FileGate 统一——原写死 4MiB 与
+     * gate.maxFileMb 不一致（卷积器等路径均按 gate）。read_text_file 的
+     * max_bytes 是 long，钳到 2GiB-1 防 32 位 long 平台溢出。 */
+    const long long gateBytes = gate_file_bytes(h);
+    const long maxBytes = gateBytes > 2147483647LL ? 2147483647L : (long)gateBytes;
+    char* content = read_text_file(h, pbuf, maxBytes, &st);
     free(pbuf);
-    if (!content) return st;
+    if (!content) {
+        DDCClear(&h->jdsp);
+        h->p.ddc_ready.store(0);
+        compute_latency(h, &h->latency_ms);
+        return st;
+    }
     const int rc = DDCStringParser(&h->jdsp, content);
     free(content);
     if (rc < 0) {
+        // DDCStringParser historically retained the old active view on parse
+        // failure. H10 requires failure to unload, not merely clear a flag.
+        DDCClear(&h->jdsp);
         h->p.ddc_ready.store(0);
+        compute_latency(h, &h->latency_ms);
         if (rc == -4)
             set_error(h, "ddc.load: engine busy (no free ddc slot, retryable)");
         else
@@ -639,6 +713,7 @@ static auradsp_status set_ddc_load(auradsp_handle h, const void* value, uint32_t
          * 解析与换指针全程在控制线程（ctrl_mutex 串行化并发控制调用）。 */
         DDCEnable(&h->jdsp, 1);
     }
+    compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
 
@@ -678,12 +753,8 @@ static auradsp_status set_channels_mode(auradsp_handle h, const void* value, uin
         set_error(h, "channels.mode: out of range (0=matrix, 1=discrete)");
         return AURADSP_E_PARAM;
     }
-    h->p.channels_mode.store(v);
-    /* 模式切换会改变拓扑与输入布局；WP6：统一调用 reset_channel_state
-     * 全模块重置逐通道状态，并重算延迟。 */
-    reset_channel_state(h);
-    compute_latency(h, &h->latency_ms);
-    return AURADSP_OK;
+    return request_geometry_locked(
+        h, h->pending_channels.load(std::memory_order_relaxed), v, nullptr);
 }
 
 static auradsp_status set_channels_count(auradsp_handle h, const void* value, uint32_t bytes) {
@@ -693,32 +764,19 @@ static auradsp_status set_channels_count(auradsp_handle h, const void* value, ui
         set_error(h, "channels.count: out of range (2/4/6/8 only)");
         return AURADSP_E_PARAM;
     }
-    const int32_t old_ch = h->channel_count.load(std::memory_order_relaxed);
-    h->channel_count.store(v);
-    /* X-6 修复（2026-10-26）：dyneq/exciter 的 no-LFE 默认掩码随布局平移。
-     * 0xF7 是 8ch 位定义（bit3=LFE）；4ch Quad 布局下 bit3=BR，0xF7 会默认
-     * 跳过 BR。仅当掩码仍等于旧布局默认值（说明用户未自定义）时才改写为
-     * 新布局默认；用户自定义掩码原样保留（位位置语义，跨布局不做映射）。
-     * 其余效果默认 kChMaskAll(0xFF) 在所有布局下均含全部有效声道，无需平移。 */
-    if (old_ch != v) {
-        const int32_t old_def = (int32_t)ch_mask_no_lfe_for(old_ch);
-        const int32_t new_def = (int32_t)ch_mask_no_lfe_for(v);
-        if (h->p.dyneq_channels.load(std::memory_order_relaxed) == old_def)
-            h->p.dyneq_channels.store(new_def, std::memory_order_relaxed);
-        if (h->p.exciter_channels.load(std::memory_order_relaxed) == old_def)
-            h->p.exciter_channels.store(new_def, std::memory_order_relaxed);
-    }
-    auradsp::plugin_chain_set_channel_hint(h, v);
-    /* 通道数变化改变拓扑；WP6：统一调用 reset_channel_state
-     * 全模块重置逐通道状态，并重算延迟。 */
-    reset_channel_state(h);
-    compute_latency(h, &h->latency_ms);
+    return request_geometry_locked(
+        h, v, h->pending_mode.load(std::memory_order_relaxed), nullptr);
+}
+
+static auradsp_status get_channels_mode(auradsp_handle h, void* out_value, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    *(int32_t*)out_value = h->pending_mode.load(std::memory_order_relaxed);
     return AURADSP_OK;
 }
 
 static auradsp_status get_channels_count(auradsp_handle h, void* out_value, uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
-    *(int32_t*)out_value = h->channel_count.load();
+    *(int32_t*)out_value = h->pending_channels.load(std::memory_order_relaxed);
     return AURADSP_OK;
 }
 
@@ -1028,33 +1086,36 @@ static auradsp_status set_graph_order(auradsp_handle h, const void* value, uint3
     return AURADSP_OK;
 }
 
-static auradsp_status get_graph_effects(auradsp_handle /*h*/, void* out_value, uint32_t bytes) {
+static auradsp_status get_graph_effects(auradsp_handle h, void* out_value, uint32_t bytes) {
     if (bytes < 2048) return AURADSP_E_PARAM;
-    const char* reg =
-        "["
-        "{\"id\":\"tube\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"bass\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"eq\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"convolver\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"liveprog\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"crossfeed\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"stereo\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"reverb\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"post\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"limiter\",\"tier\":0,\"exposed\":true},"
-        "{\"id\":\"comp\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"bassmono\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"haas\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"exciter\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"gate\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"filter\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"dyneq\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"loudness\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"arbmag\",\"tier\":2,\"exposed\":true},"
-        "{\"id\":\"ddc\",\"tier\":1,\"exposed\":true},"
-        "{\"id\":\"spatial\",\"tier\":1,\"exposed\":true}"
-        "]";
-    snprintf((char*)out_value, bytes, "%s", reg);
+    struct Entry { const char* id; int tier; bool vendor; };
+    static const Entry entries[] = {
+        {"tube", 0, true}, {"bass", 0, true}, {"eq", 0, true},
+        {"convolver", 2, true}, {"liveprog", 0, true}, {"crossfeed", 1, true},
+        {"stereo", 0, true}, {"reverb", 2, true}, {"post", 0, false},
+        {"limiter", 0, false}, {"comp", 2, true}, {"bassmono", 1, false},
+        {"haas", 1, false}, {"exciter", 1, false}, {"gate", 1, false},
+        {"filter", 1, false}, {"dyneq", 1, false}, {"loudness", 1, false},
+        {"arbmag", 2, true}, {"ddc", 1, true}, {"spatial", 1, false},
+    };
+    /* 用 RT 实际生效的拓扑回答，而不是 pending：切回矩阵后音频还要跑最后
+     * 一块 MC，按 pending 会提前把固定级放成可拖动，图与声音短暂不一致。 */
+    const bool discrete_mc = h->p.channels_mode.load(std::memory_order_relaxed) != 0;
+    char* out = (char*)out_value;
+    size_t used = 0;
+    out[used++] = '[';
+    for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); ++i) {
+        const Entry& e = entries[i];
+        const char* reorderable = (!discrete_mc && e.vendor) ? "true" : "false";
+        const int n = snprintf(out + used, bytes - used,
+                               "%s{\"id\":\"%s\",\"tier\":%d,\"exposed\":true,\"reorderable\":%s}",
+                               i ? "," : "", e.id, e.tier, reorderable);
+        if (n < 0 || (size_t)n >= bytes - used) return AURADSP_E_PARAM;
+        used += (size_t)n;
+    }
+    if (bytes - used < 2) return AURADSP_E_PARAM;
+    out[used++] = ']';
+    out[used] = 0;
     return AURADSP_OK;
 }
 
@@ -1111,8 +1172,8 @@ static auradsp_status handle_indexed_param_set(auradsp_handle h, const char* id,
         const float v = *(const float*)value;
         if (!std::isfinite(v)) { set_error(h, "param: rejected (NaN/Inf input)"); return AURADSP_E_PARAM; }
         h->p.lp_mc_param[idx].store(v, std::memory_order_relaxed);
-        if (h->lp_mc_slider_ptr[idx])
-            *h->lp_mc_slider_ptr[idx] = v;
+        h->lp_mc_param_set[idx] = true;
+        mc_liveprog_set_slider(h->mc_lp, (int)n, v);
         return AURADSP_OK;
     }
     set_error(h, "param: unsupported (unknown param id)");
@@ -1239,6 +1300,8 @@ static const EngineParamDesc kEngineParamTable[] = {
 
     // 02 动态压限 (Compressor)
     PARAM_BOOL("comp.enable", comp_enable, hook_comp_enable),
+    PARAM_FLOAT("comp.threshold", comp_threshold, -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.ratio", comp_ratio, 1.0f, 20.0f, hook_comp_update),
     PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),
@@ -1298,10 +1361,9 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("bass.autogain", bass_autogain, hook_fx_gains),
     PARAM_FLOAT("bass.harmonics", bass_harmonics, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("bass.harmonicblend", bass_harmonicblend, 0.0f, 1.0f, nullptr),
-    /* [PATCHED-AuraDSP P-032] 纯状态载体：ViPER 三模式是 UI 侧谐波配方宏，
-     * 引擎不据此计算，但必须有此参数才能被回读（否则 UI 选择被回读弹回 0）。
-     * 见 engine_internal.h bass_mode 处的说明。 */
-    PARAM_INT("bass.mode", bass_mode, 0, 2, nullptr),
+    /* H-04：模式与 UI setBassMode 同口径，在引擎内应用谐波配方；
+     * 0 保留当前 blend，1/2 分别写死 harmonics/blend。 */
+    PARAM_INT("bass.mode", bass_mode, 0, 3, hook_bass_mode),
     PARAM_FLOAT("bass.subfreq", bass_subfreq, 10.0f, 40.0f, nullptr),
     PARAM_FLOAT("bass.cutoff", bass_cutoff_f, 30.0f, 300.0f, nullptr),
     PARAM_BOOL("bass.oversample", bass_oversample, nullptr),
@@ -1493,7 +1555,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_CUSTOM_GET_ONLY("gr.dyneq.b2", get_gr_dyneq_b2),
     PARAM_CUSTOM_GET_ONLY("gr.dyneq.b3", get_gr_dyneq_b3),
     PARAM_CUSTOM("channels.count", set_channels_count, get_channels_count),
-    PARAM_CUSTOM_SET_STANDARD_GET("channels.mode", channels_mode, ParamType::kInt32, set_channels_mode),
+    PARAM_CUSTOM("channels.mode", set_channels_mode, get_channels_mode),
     /* WP0 脚手架：channels.count 的自动/手动模式状态载体（纯状态）。 */
     PARAM_INT("channels.countMode", channels_count_mode, 0, 1, nullptr),
     /* [channels.upmix_fill] 矩阵上混回填策略：1=铺满未使用声道，

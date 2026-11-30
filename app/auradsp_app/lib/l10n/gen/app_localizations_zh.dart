@@ -99,8 +99,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelCount => '声道数量';
 
   @override
-  String get channelCountHint =>
-      '工作声道拓扑。自动模式跟随输入源与输出端点协商；亦可手动锁定 2.0 / 4.0 / 5.1 / 7.1。';
+  String get channelCountHint => '自动跟随输入源与输出设备；也可手动锁定 2.0 / 4.0 / 5.1 / 7.1。';
 
   @override
   String get channelCountAuto => '自动';
@@ -114,7 +113,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setConnStatus => '连接状态';
 
   @override
-  String get setConnActive => '已连接 (活跃回调)';
+  String get setConnActive => '已连接';
 
   @override
   String get setConnIdle => '未连接 (等待 Voicemeeter 启动)';
@@ -176,7 +175,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '注册表安全保护：所有变更均经 HKLM\\SOFTWARE\\AuraDSP\\Child APOs 及磁盘双层快照原子保护，卸载时 100% 还原原始驱动配置。';
 
   @override
-  String get apoModeHint => '模式切换仅选择附加目标；实际附加 / 卸载由下方「一键附加」「一键卸载」执行。';
+  String get apoModeHint =>
+      '模式切换仅选择附加目标；实际附加 / 卸载由下方「一键附加」「一键卸载」执行。勾选端点会同时选中它；选中哪个端点，电平与可视化就跟随哪个端点。';
 
   @override
   String get apoSwitchDetachTitle => '正在卸载 System APO';
@@ -229,7 +229,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setVaioStartAnyway => '仍然启动';
 
   @override
-  String get setVaioUnknown => 'AuraVAIO 驱动状态未检测';
+  String get setVaioUnknown => '未检测';
+
+  @override
+  String get vaioStatusNotInstalled => '未安装';
+
+  @override
+  String get vaioStatusLoadFailed => '加载失败';
+
+  @override
+  String vaioStatusReady(String track) {
+    return '$track 驱动已就绪';
+  }
 
   @override
   String get setInstallDriverUac => 'UAC提权安装驱动';
@@ -290,21 +301,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintThreshold => '低于该电平的背景底噪将被衰减。太高会吃掉弱音尾音，太低门几乎不动作。';
 
   @override
-  String get gateHysteresis => '迟滞防抖 (Hysteresis)';
+  String get gateHysteresis => '迟滞防抖';
 
   @override
   String get gateHintHysteresis =>
       '开门与关门之间的电平缓冲差。防止信号在阈值临界点反复振荡抽吸，确保人声起伏时门状态平稳自然。';
 
   @override
-  String get gateRange => '衰减底线 (Range)';
+  String get gateRange => '衰减底线';
 
   @override
   String get gateHintRange =>
       '门完全关闭时的最大衰减深度。设为 -60dB 为静音，设为 -12~-24dB 可保留自然背景底噪，避免数码窒息感。';
 
   @override
-  String get gateHold => '保持时间 (Hold)';
+  String get gateHold => '保持时间';
 
   @override
   String get gateHintHold => '信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。';
@@ -441,17 +452,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ioVaioEndpointDesc => 'AuraVAIO 虚拟输入端点 (Stereo / 7.1 ch)';
 
   @override
+  String ioVaioEndpointDescLayout(String layout) {
+    return 'AuraVAIO 虚拟输入端点 ($layout)';
+  }
+
+  @override
+  String get ioWorkFormat => '工作格式';
+
+  @override
+  String ioWorkFormatValue(int bits, String rate) {
+    return '$bits 位 / $rate';
+  }
+
+  @override
   String get ioChannelStatus => '通道状态';
 
   @override
-  String get ioVaioActive => '活跃传输中 (全双工 DMA 环形缓冲)';
+  String get ioVaioActive => '活跃传输中';
 
   @override
-  String get ioVaioReady => '就绪 (等待系统/应用推流)';
+  String get ioVaioReady => '就绪';
 
   @override
-  String get ioVaioGuide =>
-      '请在系统声音设置或播放器中将默认输出设备选择为 \"AuraVAIO\"，声音将通过此虚拟输入端点送入 AuraDSP 声学处理管线。';
+  String get ioVaioGuideShort => '在系统声音设置或播放器中，将默认输出选为 AuraVAIO。';
 
   @override
   String get ioAsioChannelLabel => '输入通道';
@@ -464,10 +487,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ioAsioGuide =>
-      '在 DAW (FL Studio / Cubase / Reaper / Ableton) 的 Audio Device 中选择 \"AuraDSP Virtual ASIO\" 即可将工程音频路由至此。';
+      '在 DAW（FL Studio / Cubase / Reaper / Ableton）的音频设备中选择 \"AuraDSP Driver\"，即可将工程音频路由至此。';
 
   @override
-  String get ioWasapiRenderDesc => 'WASAPI 物理渲染 (扬声器/耳机)';
+  String get ioModeLabel => '模式';
 
   @override
   String get ioNoOutputDevices => '无可用输出设备';
@@ -480,20 +503,13 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前由 VAIO 桥链驱动，输入选择不生效；请将播放器输出指向 AuraVAIO 端点';
 
   @override
-  String get ioOutputOverriddenByVaio =>
-      '当前由 VAIO 桥链驱动，此输出设备选择不生效；桥的物理落点在下方落点面板设置';
-
-  @override
-  String get ioOutputOverriddenByAsio => '当前由 ASIO 桥链驱动，此输出选择不生效；输出由 ASIO 驱动决定';
-
-  @override
   String get ioOnlyVirtualOutputs => '仅有虚拟输出端点（无物理声卡）';
 
   @override
   String get ioPhysicalOutput => '物理输出';
 
   @override
-  String get ioAutoSelect => '自动选择（非VAIO扬声器）';
+  String get ioAutoSelect => '自动选择（非AuraVAIO）';
 
   @override
   String get ioNoPhysicalOutputs => '无可用物理输出设备';
@@ -943,6 +959,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainFreqRefreshTooltip => '重新测算全链路频响与端到端延迟';
 
   @override
+  String get chainFinalResponseTitle => '最终频响';
+
+  @override
   String chainLatencyMeasuredMsg(String ms) {
     return 'DSP 链延迟已更新为 $ms ms';
   }
@@ -1056,6 +1075,49 @@ class AppLocalizationsZh extends AppLocalizations {
   String get testSrcTitle => '测试音频源';
 
   @override
+  String get testWaveTitle => '波形生成';
+
+  @override
+  String get testUseSrcTitle => '使用源测试';
+
+  @override
+  String get testNoSource => '未选择测试音频源';
+
+  @override
+  String get testOpenAudio => '打开音频';
+
+  @override
+  String get wavePlay => '播放';
+
+  @override
+  String get waveSine => '正弦波';
+
+  @override
+  String get waveSquare => '方波';
+
+  @override
+  String get waveTriangle => '三角波';
+
+  @override
+  String get waveFreq => '频率';
+
+  @override
+  String get waveSweep => '自动扫频';
+
+  @override
+  String get waveSweepDesc => '20 Hz – 20 kHz · 20 秒循环';
+
+  @override
+  String get testDebugTitle => '调试';
+
+  @override
+  String get testDebugMode => '调试模式（需重启）';
+
+  @override
+  String get testAsioHint =>
+      '输入或输出任一端为 ASIO 时，测试信号（波形与文件）无效：ASIO 链路不接受软件注入，请改用外部信号源。';
+
+  @override
   String get testSrcHint => '测量用信号；停止后回到正式源';
 
   @override
@@ -1085,10 +1147,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get channelPhaseA =>
-      '当输入音频或输出设备为多声道（4.0 / 5.1 / 7.1）时的 DSP 策略：离散多声道＝全声道独立流经 DSP，各效果器可独立指定作用声道，支持多声道插件与上混；矩阵下混＝折叠为立体声流经 DSP 效果器后再上混回填环绕声道（超低音直接直通）。「双耳虚拟环绕」开启时优先级最高，将自动以 HRIR 渲染为耳机立体声。';
+      '多声道处理策略：矩阵下混＝折叠为立体声处理后再上混回填（LFE 直通）；离散逐声道＝全声道独立处理。双耳虚拟环绕开启时优先。';
 
   @override
-  String get upmixFill => '未使用声道填充';
+  String get upmixFill => '声道填充';
 
   @override
   String get upmixFillHint => '关闭后立体声源不会填充未使用声道，环绕源不受影响，LFE 直通。';
@@ -1099,19 +1161,34 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String meterBusScopeMerged(String bus, int ch) {
+    return '$bus · $ch 声道 · 全总线合并';
+  }
+
+  @override
   String get audioMode => '音频模式';
 
   @override
   String get audioParadigm => '处理范式';
 
   @override
-  String get audioParadigmHint => '选择音频接入形态：附加模式原地挂载处理，普通管线模式端到端流转';
+  String get audioParadigmHint =>
+      '选择音频接入形态：附加模式原地挂载处理，普通管线模式端到端流转，ASIO 模式对接专业宿主与设备';
 
   @override
   String get paradigmAttachment => '附加模式';
 
   @override
   String get paradigmPipeline => '普通管线模式';
+
+  @override
+  String get paradigmAsio => 'ASIO 模式';
+
+  @override
+  String get asioFlavorVirtual => '虚拟 ASIO';
+
+  @override
+  String get asioFlavorClient => 'ASIO Client';
 
   @override
   String get modeVoicemeeterApi => 'Voicemeeter API';
@@ -1135,16 +1212,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputVaio => 'AuraVAIO 虚拟输入';
 
   @override
-  String get inputAsioDriver => 'AuraDSP Virtual ASIO';
-
-  @override
   String get outputWasapi => 'WASAPI 标准输出';
 
   @override
   String get outputVaio => 'AuraVAIO 虚拟输出';
-
-  @override
-  String get outputAsioClient => 'AuraDSP ASIO Client';
 
   @override
   String get tooltipInputWasapi =>
@@ -1156,7 +1227,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tooltipInputAsioDriver =>
-      'AuraDSP Virtual ASIO：作为虚拟 ASIO 驱动供 FL Studio、Cubase、Ableton 等专业 DAW 宿主调用注入音频';
+      '虚拟 ASIO：本机注册的 \"AuraDSP Driver\" 虚拟驱动，供 FL Studio、Cubase、Ableton 等专业 DAW 宿主调用注入音频';
 
   @override
   String get tooltipOutputWasapi => 'WASAPI 标准输出：将处理完成的声音输出至物理扬声器、耳机或第三方虚拟输出设备';
@@ -1253,13 +1324,55 @@ class AppLocalizationsZh extends AppLocalizations {
   String get asioDriverStatus => '驱动状态';
 
   @override
-  String get asioDriverRegistered => '已在系统注册';
+  String get asioDriverRegistered => '已注册';
 
   @override
   String get asioDriverNotRegistered => '未注册';
 
   @override
-  String get asioDriverActionUnregister => '一键注销驱动';
+  String get asioDriverActionUnregister => '注销驱动';
+
+  @override
+  String get engineEffectiveTitle => '引擎生效值';
+
+  @override
+  String get engineEffectiveHint => '引擎回读的实际生效值，与设置不一致时以此为准。';
+
+  @override
+  String get effEngineLocal => '本机引擎';
+
+  @override
+  String get effEngineBridge => '桥引擎';
+
+  @override
+  String get effEngineApo => 'System APO';
+
+  @override
+  String get effModeMatrix => '矩阵下混';
+
+  @override
+  String get effModeDiscrete => '离散逐声道';
+
+  @override
+  String get effFillLabel => '声道填充';
+
+  @override
+  String get effOn => '开';
+
+  @override
+  String get effOff => '关';
+
+  @override
+  String get effNotRunning => '未运行';
+
+  @override
+  String get effNoBridge => '无桥引擎运行';
+
+  @override
+  String get effApplied => '已应用参数';
+
+  @override
+  String get effChannelsUnit => '声道';
 
   @override
   String get asioDawStatus => 'DAW 状态';
@@ -1275,17 +1388,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get virtualSinkNotice =>
-      '提示：AuraVAIO 为虚拟声卡输出，需在 OBS 或录音软件中选择 AuraVAIO 才能听到声音。';
+      '处理后的音频渲染进 AuraVAIO 扬声器端点，由虚拟麦克风端点交付录制（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。';
 
   @override
-  String get monitorMirroring => '本地耳机监听镜像';
+  String get virtualSinkNoticeVaioIn =>
+      '播放到 AuraVAIO 扬声器端点的音频经处理后直接送 VAIO 虚拟麦克风（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。';
 
   @override
-  String get monitorMirroringHint =>
-      '尚未实现：监听镜像（向物理耳机分路一份处理后音频）仍在开发中，此开关暂不改变任何音频路径';
+  String get ioMirrorTarget => '监听镜像设备';
+
+  @override
+  String get monitorMirroring => '本地监听';
 
   @override
   String get audioDevice => '设备';
+
+  @override
+  String get ioConfigTitle => 'I/O配置';
+
+  @override
+  String get driverCardTitle => '驱动';
+
+  @override
+  String get channelCardTitle => '声道';
 
   @override
   String get sampleRate => '采样率';
@@ -1424,6 +1549,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get asioRefresh => '刷新驱动';
+
+  @override
+  String get vaioDeviceInUse => '该设备正在被另一个人使用';
 
   @override
   String get asioSwitches => '回调帧';
@@ -1598,6 +1726,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerDrawerTitle => '可视化设置';
 
   @override
+  String get visualizerScopeGlobal => '全局设置';
+
+  @override
+  String get visualizerScopePreset => '当前预设';
+
+  @override
+  String get visualizerScopePresetInherit => '当前方案沿用全局设置，在此调整后将单独记住。';
+
+  @override
+  String get visualizerScopePresetActive => '当前方案使用单独设置，与全局互不影响。';
+
+  @override
+  String get visualizerScopeFollowGlobal => '恢复跟随全局';
+
+  @override
   String get visualizerDrawerCloseTip => '关闭设置';
 
   @override
@@ -1719,6 +1862,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerStyleTunnel => '霓虹隧道';
 
   @override
+  String get visualizerStyleHarmonicWarp => '极坐标谐波';
+
+  @override
   String get visualizerStyleMilkdrop => 'MilkDrop';
 
   @override
@@ -1728,7 +1874,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerStyleTornado => '粒子龙卷风';
 
   @override
-  String get visualizerStyleNebulaFlow => '星云流';
+  String get visualizerStyleNebulaFlow => '星云';
+
+  @override
+  String get visualizerStyleProjectM => 'MilkDrop (projectM)';
+
+  @override
+  String get visualizerMilkdropSection => 'MilkDrop 脚本预设 (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFile => '打开单个预设 (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFolder => '导入预设包文件夹';
+
+  @override
+  String get visualizerCategoryNative => '原生视效';
+
+  @override
+  String get visualizerCategoryMilkdrop => 'MilkDrop 预设';
+
+  @override
+  String get visualizerEngineNativeActive => 'libprojectM 硬件加速已就绪';
+
+  @override
+  String get visualizerEngineFallbackActive => '内置着色器拓扑模拟';
+
+  @override
+  String get visualizerDrawerSectionStyle => '视效模式与预设';
+
+  @override
+  String get visualizerMilkdropPresetEmpty => '点击上方按钮导入 .milk 预设脚本或预设包文件夹';
+
+  @override
+  String get visualizerMilkdropPresetBuiltin => '内置精选';
 
   @override
   String get visualizerThemeSystem => '跟随系统';
@@ -1940,6 +2119,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get convClear => '清除 IR';
 
   @override
+  String get ddcClear => '清除滤波器';
+
+  @override
+  String get ddcClearVdc => '清除 VDC';
+
+  @override
   String get convNoIr => '未加载脉冲文件（支持 WAV / FLAC；含格式嗅探、尺寸限额与健全性校验）';
 
   @override
@@ -2074,7 +2259,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassHarmonics => '谐波注入量';
 
   @override
-  String get bassBlend => '谐波色彩平衡';
+  String get bassBlend => '谐波混合比';
 
   @override
   String get bassSubFloor => '下潜保护切除';
@@ -2113,13 +2298,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dlgUnload => '卸载';
 
   @override
-  String get memTitle => '持久化记忆与配置外置';
+  String get memTitle => '会话与配置';
 
   @override
-  String get memHint => '自动记录当前所有效果调音状态，并在应用下次启动时无缝恢复。';
+  String get memHint => '会话状态与配置文件都保存在本地。';
 
   @override
-  String get memAutoRestore => '退出时自动保存并恢复会话记忆';
+  String get memAutoRestore => '启动时恢复上次会话';
 
   @override
   String memDir(String path) {
@@ -2135,28 +2320,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get memClear => '清除会话记忆';
 
   @override
-  String get memCleared => '已清除持久化会话记忆，下次启动将使用纯净默认值';
+  String get memCleared => '已清除会话记忆，下次启动使用默认设置';
 
   @override
-  String get memReset => '重置外置配置为默认';
+  String get memReset => '恢复默认配置';
 
   @override
-  String get memResetDone => '已重置 config.json 为标准配置模板';
+  String get memResetDone => '配置已恢复默认';
 
   @override
   String get sysTitle => '系统';
 
   @override
-  String get sysHint => '系统托盘常驻与开机自启动';
+  String get sysHint => '修改后立即生效';
 
   @override
-  String get sysTray => '最小化到托盘';
+  String get sysTray => '关闭时隐藏到托盘';
 
   @override
-  String get sysTrayHint => '关闭窗口时隐藏到系统托盘，音频继续播放；退出请用托盘菜单';
+  String get sysTrayHint => '音频继续播放；退出请用托盘菜单';
 
   @override
-  String get sysTrayHintOff => '关闭窗口时直接退出应用（不隐藏到系统托盘）';
+  String get sysTrayHintOff => '点关闭按钮直接退出应用';
 
   @override
   String get sysAutostart => '开机自启';
@@ -2168,7 +2353,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get trayQuit => '退出';
 
   @override
-  String get sysAutostartHint => '登录系统时自动启动并后台运行 AuraDSP';
+  String get sysAutostartHint => '登录后自动启动，驻留在系统托盘';
 
   @override
   String get sysAutostartFailed => '开机自启设置失败';
@@ -2479,6 +2664,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。';
 
   @override
+  String get chainOrderMcHint => '离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。';
+
+  @override
   String get chainReset => '恢复默认';
 
   @override
@@ -2542,10 +2730,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelRight => '右声道 (R)';
 
   @override
-  String get inputStageIn => '本级输入';
+  String get inputStageIn => 'DSP输入';
 
   @override
-  String get inputStageOut => '本级输出';
+  String get inputStageOut => 'DSP输出';
 
   @override
   String get chainStagePreDsp => 'DSP 前置';
@@ -2929,6 +3117,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compGranularity => '分析颗粒度';
 
   @override
+  String get compGranularityVeryLow => '极低';
+
+  @override
+  String get compGranularityLow => '低';
+
+  @override
+  String get compGranularityMedium => '中等';
+
+  @override
+  String get compGranularityHigh => '高';
+
+  @override
+  String get compGranularityVeryHigh => '极高';
+
+  @override
   String get compGranularityCoarse => '粗略 (低负荷)';
 
   @override
@@ -2938,7 +3141,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compGranularityFine => '精细 (多频带)';
 
   @override
+  String get compGranularityUltraFine => '超精细 (窄频带)';
+
+  @override
+  String get compGranularityMaximum => '最高精度 (最窄频带)';
+
+  @override
   String get compTfresolution => '时频分辨率';
+
+  @override
+  String get compTfresZeroLatencyShort => '零延迟';
+
+  @override
+  String get compTfresTransientShort => '瞬态响应';
+
+  @override
+  String get compTfresBalancedShort => '平衡';
+
+  @override
+  String get compTfresFineShort => '高频解析';
 
   @override
   String get compTfresTransient => '瞬态响应';
@@ -2950,13 +3171,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compTfresFine => '高频解析';
 
   @override
+  String get compTfresZeroLatency => '零延迟 (全采样率)';
+
+  @override
+  String get compMultibandFineTune => '多段微调';
+
+  @override
+  String get compFreeFrequency => '频率自由调节';
+
+  @override
+  String get compResetFrequencies => '重置频率';
+
+  @override
+  String get compTransferIllustrative => '全局传输曲线示意';
+
+  @override
   String get compModePairBadge => '性能模式：逐对';
 
   @override
-  String get compModePairHint => '性能模式成对分配压缩槽位以节省计算资源与内存。需成对选择声道，半选对将不被压缩。';
+  String get compModePairHint =>
+      '性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。';
 
   @override
-  String get compModeSemiSelectedWarning => '性能模式需成对选择，半选对未生效';
+  String get compModeSemiSelectedWarning => '半选对：该声道按单声道独立压缩，不与邻声道联动';
 
   @override
   String get autoGainCompensation => '自动增益补偿';
@@ -3100,6 +3337,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get testAudioMp3Prompt => '请输入或选择 MP3 音频文件路径：';
+
+  @override
+  String get testAudioAnyPrompt => '请输入或选择测试音频 (WAV/MP3) 文件路径：';
 
   @override
   String get testAudioLoad => '加载音频';
@@ -3421,4 +3661,45 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ambientHint => '主页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU';
+
+  @override
+  String get apoEndpointSelectedTag => '选中';
+
+  @override
+  String apoChannelsActual(String mode, String fill) {
+    return '引擎实际生效：$mode · $fill';
+  }
+
+  @override
+  String get apoChannelsGlobal => 'System APO 模式下同样使用这份全局声道设置（所有已附加端点一致）';
+
+  @override
+  String get apoFillFill => '铺满';
+
+  @override
+  String get apoFillGated => '门控';
+
+  @override
+  String get asioChainDisabledNotice => 'ASIO 链路已停用（处理已暂停，处于静音状态）';
+
+  @override
+  String get asioRenderFollowDefault => '跟随系统默认';
+
+  @override
+  String get asioSinkActual => '实际生效端点';
+
+  @override
+  String get asioSinkDefaultTag => '系统默认';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop 预设库';
+
+  @override
+  String get milkdropAddDirectory => '添加目录';
+
+  @override
+  String get milkdropClose => '关闭';
+
+  @override
+  String get milkdropEmptyLibrary => '未找到可用的预设目录';
 }

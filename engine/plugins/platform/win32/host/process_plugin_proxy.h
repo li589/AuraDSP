@@ -70,6 +70,7 @@ public:
         return m_failed.load(std::memory_order_acquire) ||
                (m_client && !m_client->alive());
     }
+    const std::shared_ptr<PluginHostClient>& client() const { return m_client; }
     // E15 v2：实际传输延迟 = 每次回调块数 × 块长（恒为 1 个回调；128 帧回调
     // 时仍是 128，多块回调时为 numFrames——UI 的「传输延迟」显示据此更真实）。
     uint32_t transportLatency() const {

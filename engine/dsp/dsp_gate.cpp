@@ -47,12 +47,17 @@ void gate_process(auradsp_handle h, float* io, int frames) {
     float da = h->p.deesser_amount.load(std::memory_order_relaxed);
     if (da < 0.0f) da = 0.0f; if (da > 1.0f) da = 1.0f;
     const bool ag = h->p.gate_autogain.load(std::memory_order_relaxed) != 0;
+    if (h->gate_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
+        h->gate_ag_in = h->gate_ag_out = 0.0;
+        h->gate_ag_comp = 1.0;
+        h->gate_ag_g_sm = 1.0f;
+    }
 
     double rin = 0.0;
     if (ag) rin = stereo_block_rms(io, frames);
 
     const float bpa = (float)exp(-2.0 * 3.14159265358979323846 * (double)df / fs_d);
-    const float dsCoef = (float)exp(-1.0 / (0.002 * fs_d));   /* 侧链包络 ~2ms */
+    const float dsBeta = 1.0f - (float)exp(-1.0 / (0.002 * fs_d)); /* 侧链包络 ~2ms */
     const float dsThr = 0.05f;                            /* 归一化阈值（≈-26dBFS 齿音触发） */
     const float det_rel_coef = (float)exp(-1.0 / (0.010 * fs_d)); /* 门控侧链检波 ~10ms 释放 */
     float g = h->gate_gain[0];
@@ -95,7 +100,7 @@ void gate_process(auradsp_handle h, float* io, int frames) {
             hpR += (1.0f - bpa) * (xR - hpR);
             const float hiL = xL - hpL, hiR = xR - hpR;
             const float ds_in = 0.5f * (fabsf(hiL) + fabsf(hiR));
-            dsE += (ds_in - dsE) * dsCoef;
+            dsE += (ds_in - dsE) * dsBeta;
             float over = (dsE > dsThr) ? (dsE - dsThr) / (dsE + 1e-6f) : 0.0f;
             if (over > 1.0f) over = 1.0f;
             const float dg = 1.0f - da * over;
@@ -154,11 +159,34 @@ void gate_process(auradsp_handle h, float* io, int frames) {
 void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
     const uint32_t mask = (uint32_t)h->p.gate_channels.load(std::memory_order_relaxed);
-    if ((mask & ((1u << ch) - 1u)) == 0) return;
+    const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    if ((mask & ((1u << max_c) - 1u)) == 0) {
+        h->gr_gate.store(0.0f, std::memory_order_relaxed);
+        return;
+    }
 
     const float fs = (float)h->sample_rate;
     if (fs <= 0.0f) return;
     const double fs_d = (double)fs;
+    const bool ag = h->p.gate_autogain.load(std::memory_order_relaxed) != 0;
+    if (h->gate_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
+        h->gate_ag_in = h->gate_ag_out = 0.0;
+        h->gate_ag_comp = 1.0;
+        h->gate_ag_g_sm = 1.0f;
+    }
+    double rin = 0.0;
+    int selected = 0;
+    if (ag) {
+        for (int c = 0; c < max_c; ++c) {
+            if (!(mask & (1u << c))) continue;
+            ++selected;
+            for (int i = 0; i < frames; ++i) {
+                const double v = io[i * ch + c];
+                rin += v * v;
+            }
+        }
+        rin = sqrt(rin / (double)(frames * selected) + 1e-12);
+    }
     float thr = h->p.gate_threshold.load(std::memory_order_relaxed);
     if (thr < -60.0f) thr = -60.0f; if (thr > 0.0f) thr = 0.0f;
     float att = h->p.gate_attack.load(std::memory_order_relaxed);
@@ -193,12 +221,11 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (da < 0.0f) da = 0.0f; if (da > 1.0f) da = 1.0f;
 
     const float bpa = (float)exp(-2.0 * 3.14159265358979323846 * (double)df / fs_d);
-    const float dsCoef = (float)exp(-1.0 / (0.002 * fs_d));
+    const float dsBeta = 1.0f - (float)exp(-1.0 / (0.002 * fs_d));
     const float dsThr = 0.05f;
     const float det_rel_coef = (float)exp(-1.0 / (0.010 * fs_d));
 
     float min_ga = 1.0f;
-    const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
     for (int c = 0; c < max_c; ++c) {
         if (!(mask & (1u << c))) continue;
         float g = h->gate_gain[c];
@@ -238,7 +265,7 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
                 hp += (1.0f - bpa) * (x - hp);
                 const float hi = x - hp;
                 const float ds_in = fabsf(hi);
-                dsE += (ds_in - dsE) * dsCoef;
+                dsE += (ds_in - dsE) * dsBeta;
                 float over = (dsE > dsThr) ? (dsE - dsThr) / (dsE + 1e-6f) : 0.0f;
                 if (over > 1.0f) over = 1.0f;
                 const float dg = 1.0f - da * over;
@@ -259,5 +286,35 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
         gr_db = -20.0f * log10f(min_ga);
     }
     h->gr_gate.store(gr_db, std::memory_order_relaxed);
+
+    if (ag) {
+        double rout = 0.0;
+        for (int c = 0; c < max_c; ++c) {
+            if (!(mask & (1u << c))) continue;
+            for (int i = 0; i < frames; ++i) {
+                const double v = io[i * ch + c];
+                rout += v * v;
+            }
+        }
+        rout = sqrt(rout / (double)(frames * selected) + 1e-12);
+        h->gate_ag_in += (rin - h->gate_ag_in) * 0.05;
+        h->gate_ag_out += (rout - h->gate_ag_out) * 0.05;
+        double desired = 1.0;
+        if (h->gate_ag_in > 1e-6 && h->gate_ag_out > 1e-6)
+            desired = h->gate_ag_in / h->gate_ag_out;
+        if (desired < 0.25) desired = 0.25;
+        if (desired > 4.0) desired = 4.0;
+        h->gate_ag_comp += (desired - h->gate_ag_comp) * 0.1;
+        const float target = (float)h->gate_ag_comp;
+        float g_sm = h->gate_ag_g_sm;
+        const float alpha = (float)exp(-1.0 / (0.002 * fs_d));
+        const float beta = 1.0f - alpha;
+        for (int i = 0; i < frames; ++i) {
+            g_sm = alpha * g_sm + beta * target;
+            for (int c = 0; c < max_c; ++c)
+                if (mask & (1u << c)) io[i * ch + c] *= g_sm;
+        }
+        h->gate_ag_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
+    }
 }
 

@@ -72,7 +72,9 @@ add_library(auraasio_bridge SHARED
     "${ASIOBRIDGE}/AsioBridge.cpp"
     "${ASIOBRIDGE}/AsioBridge.def"
 )
-target_include_directories(auraasio_bridge PRIVATE "${VMCLIENT}" "${ASIODIR}" "${ASIOBRIDGE}" "${BRIDGECOMMON}")
+target_include_directories(auraasio_bridge PRIVATE "${VMCLIENT}" "${ASIODIR}" "${ASIOBRIDGE}" "${BRIDGECOMMON}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/04_asio_driver"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_link_libraries(auraasio_bridge PRIVATE auraasio_host ole32 version)
 target_compile_options(auraasio_bridge PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET auraasio_bridge PROPERTY CXX_STANDARD 20)
@@ -83,7 +85,8 @@ add_library(auravm STATIC
     "${VMCLIENT}/VmAudioCallback.cpp"
 )
 
-target_include_directories(auravm PUBLIC "${VMCLIENT}" "${BRIDGECOMMON}")
+target_include_directories(auravm PUBLIC "${VMCLIENT}" "${BRIDGECOMMON}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_compile_options(auravm PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET auravm PROPERTY CXX_STANDARD 20)
 set_property(TARGET auravm PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
@@ -109,7 +112,8 @@ set_property(TARGET vm_pump_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL
 add_executable(vm_parallel_test
     "${VMBRIDGE}/vm_parallel_test.cpp"
 )
-target_include_directories(vm_parallel_test PRIVATE "${VMCLIENT}" "${BRIDGECOMMON}")
+target_include_directories(vm_parallel_test PRIVATE "${VMCLIENT}" "${BRIDGECOMMON}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_link_libraries(vm_parallel_test PRIVATE version)
 target_compile_options(vm_parallel_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET vm_parallel_test PROPERTY CXX_STANDARD 20)
@@ -120,7 +124,8 @@ set_property(TARGET vm_parallel_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreade
 add_executable(rt_drain_test
     "${VMBRIDGE}/rt_drain_test.cpp"
 )
-target_include_directories(rt_drain_test PRIVATE "${VMCLIENT}" "${BRIDGECOMMON}")
+target_include_directories(rt_drain_test PRIVATE "${VMCLIENT}" "${BRIDGECOMMON}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_compile_options(rt_drain_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET rt_drain_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET rt_drain_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
@@ -214,7 +219,11 @@ set_target_properties(apo_probe_crash PROPERTIES
     OUTPUT_NAME "probe_crash" SUFFIX ".clap" PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out")
-target_link_libraries(apo_engine_test PRIVATE ole32 audiomediatypecrt)
+target_link_libraries(apo_engine_test PRIVATE ole32 audiomediatypecrt advapi32)
+# The executable is test-only too: it drives both the production DLL and the
+# explicitly trusted fixture DLL. Production AuraApo never receives this macro.
+target_compile_definitions(apo_engine_test PRIVATE
+    AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY=1)
 target_compile_options(apo_engine_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET apo_engine_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET apo_engine_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
@@ -268,6 +277,32 @@ target_link_libraries(AuraApo PRIVATE
     audiobaseprocessingobject ole32 advapi32 uuid version audioeng
     audiomediatypecrt legacy_stdio_definitions delayimp)
 
+# Test-only host for the controlled gain/crash fixtures. Keeping this as a
+# separate DLL is load-bearing: apo_engine_test.exe does not compile
+# ApoEngineHost.cpp, so defining the macro on the executable alone would leave
+# the production DLL unchanged and could not test the trusted loading path.
+add_library(AuraApoTrustedTest SHARED EXCLUDE_FROM_ALL
+    "${APO}/AuraApo.cpp"
+    "${APO}/ApoEngineHost.cpp"
+    "${APO}/ApoClassFactory.cpp"
+    "${APO}/AuraApoMain.cpp"
+    "${APO}/AuraApo.def"
+)
+target_compile_definitions(AuraApoTrustedTest PRIVATE
+    AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY=1)
+target_include_directories(AuraApoTrustedTest PRIVATE "${APO}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
+target_compile_options(AuraApoTrustedTest PRIVATE /utf-8 /W1 /EHsc /guard:cf)
+target_link_options(AuraApoTrustedTest PRIVATE /guard:cf
+    "/DELAYLOAD:advapi32.dll")
+set_property(TARGET AuraApoTrustedTest PROPERTY CXX_STANDARD 20)
+set_property(TARGET AuraApoTrustedTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_link_libraries(AuraApoTrustedTest PRIVATE
+    audiobaseprocessingobject ole32 advapi32 uuid version audioeng
+    audiomediatypecrt legacy_stdio_definitions delayimp)
+add_dependencies(apo_engine_test
+    AuraApoTrustedTest apo_probe_gain apo_probe_crash)
+
 
 add_executable(classfact_probe
     "${APO}/classfact_probe.cpp"
@@ -313,7 +348,8 @@ add_library(auravm_bridge SHARED
     "${VMCLIENT}/VmRemoteLoader.cpp"
     "${VMBRIDGE}/VmBridge.def"
 )
-target_include_directories(auravm_bridge PRIVATE "${VMCLIENT}" "${VMBRIDGE}" "${BRIDGECOMMON}")
+target_include_directories(auravm_bridge PRIVATE "${VMCLIENT}" "${VMBRIDGE}" "${BRIDGECOMMON}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_compile_options(auravm_bridge PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET auravm_bridge PROPERTY CXX_STANDARD 20)
 set_property(TARGET auravm_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
@@ -326,6 +362,7 @@ add_library(auravaio_bridge SHARED
     "${VAIOBRIDGE}/VaioBridge.def"
 )
 target_include_directories(auravaio_bridge PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine"
     "${VMCLIENT}"
     "${CMAKE_CURRENT_SOURCE_DIR}/01_vaio_driver/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/common"
@@ -335,7 +372,18 @@ target_include_directories(auravaio_bridge PRIVATE
 target_compile_options(auravaio_bridge PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET auravaio_bridge PROPERTY CXX_STANDARD 20)
 set_property(TARGET auravaio_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-target_link_libraries(auravaio_bridge PRIVATE ole32 avrt version)
+target_link_libraries(auravaio_bridge PRIVATE ole32 avrt version setupapi cfgmgr32)
+
+# 第五十五轮：声道适配统一表数值单测（engine/chain/channel_map.h，
+# 驱动无关）。位置映射 + 离散 gather/scatter + 矩阵下混全表；
+# 前身为第五十四轮的 vaio_channel_map_test（随表收编改名扩容）。
+add_executable(channel_map_test
+    "${BRIDGECOMMON}/channel_map_test.cpp"
+)
+target_include_directories(channel_map_test PRIVATE "${BRIDGECOMMON}" "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
+target_compile_options(channel_map_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET channel_map_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET channel_map_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
 # 多声道能力与扬声器向导端到端测试探针
 # D3 验收：VAIO 泵的节拍等待（事件驱动 + 上界）。驱动无关，只包含共享头
@@ -347,6 +395,25 @@ target_include_directories(vaio_pump_wait_test PRIVATE "${VAIOBRIDGE}")
 target_compile_options(vaio_pump_wait_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET vaio_pump_wait_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET vaio_pump_wait_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
+# Deterministic host-only geometry regressions. The test includes the
+# production bridge TU to exercise its real control helpers without a device.
+add_executable(vaio_geometry_test
+    "${VAIOBRIDGE}/vaio_geometry_test.cpp"
+)
+target_include_directories(vaio_geometry_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine"
+    "${VMCLIENT}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/01_vaio_driver/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/common"
+    "${BRIDGECOMMON}"
+    "${VAIOBRIDGE}"
+)
+target_compile_options(vaio_geometry_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET vaio_geometry_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET vaio_geometry_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+target_link_libraries(vaio_geometry_test PRIVATE ole32 avrt version setupapi cfgmgr32)
+add_test(NAME vaio_geometry_test COMMAND vaio_geometry_test)
 
 add_executable(vaio_multichannel_probe
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/vaio_multichannel_probe.cpp"
@@ -368,6 +435,7 @@ add_library(auraasio_driver SHARED
     "${ASIODRVDIR}/AuraAsioDriver.def"
 )
 target_include_directories(auraasio_driver PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine"
     "${ASIODRVDIR}"
     "${ASIO_SDK_ROOT}/common"
 )

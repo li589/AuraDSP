@@ -433,6 +433,20 @@ CMiniportWaveRTStream::AllocateAudioBuffer(
         return STATUS_INVALID_DEVICE_STATE;
     }
 
+    //
+    // C2 驱动审计（2026-11-18）：同一流不得重复分配缓冲。
+    // 旧实现直接覆盖 m_pDmaBuffer——前一次的 MDL 映射既不解也不释放，
+    // 内核页泄漏且旧 MDL 指针丢失（此后 FreeAudioBuffer 只能释放新的，
+    // 旧的永久悬挂）。正常路径由端口驱动先 Free 再 Allocate，重复调用
+    // 属异常状态；显式拒绝并留痕，避免静默泄漏。
+    //
+    if (m_pDmaBuffer != NULL)
+    {
+        AURA_TRACE("AllocateAudioBuffer: already allocated (%lu bytes), refuse\n",
+                   m_ulBufferSize);
+        return STATUS_DEVICE_ALREADY_ATTACHED;
+    }
+
     if (RequestedSize < m_ulBlockAlign)
     {
         return STATUS_UNSUCCESSFUL;
@@ -488,19 +502,55 @@ CMiniportWaveRTStream::FreeAudioBuffer(
 
     UNREFERENCED_PARAMETER(BufferSize);
 
+    BOOLEAN released = FALSE;
+
     if (AudioBufferMdl != NULL && m_pPortStream != NULL)
     {
         if (m_pDmaBuffer != NULL)
         {
             m_pPortStream->UnmapAllocatedPages(m_pDmaBuffer, AudioBufferMdl);
-            m_pDmaBuffer = NULL;
+            released = TRUE;
+            m_pPortStream->FreePagesFromMdl(AudioBufferMdl);
         }
-
-        m_pPortStream->FreePagesFromMdl(AudioBufferMdl);
+        else
+        {
+            //
+            // C2 复审加固：m_pDmaBuffer 已空说明是重复 Free（或调用方
+            // 传入了不属本流的 MDL）。此时不得再 FreePagesFromMdl——
+            // 旧实现会二次释放同一 MDL（内核池损坏风险）。
+            //
+            AURA_TRACE("FreeAudioBuffer: no mapping held, skip FreePages (mdl=%p)\n",
+                       AudioBufferMdl);
+        }
+    }
+    else if (m_pDmaBuffer != NULL)
+    {
+        //
+        // C2 驱动审计（2026-11-18 复审加固）：异常态（端口流已失效、
+        // 或调用方传入空 MDL）下无法完成释放，但调用方已声明本流缓冲
+        // 生命周期结束——必须让 m_pDmaBuffer 进入 NULL 态，否则随后的
+        // AllocateAudioBuffer 会被「重复分配守卫」永久拒绝、流无法重建。
+        // 代价是本块页泄漏（此态下端口流已死、流本体即将销毁，可接受）。
+        //
+        AURA_TRACE("FreeAudioBuffer: cannot release (port=%p mdl=%p), leak %u bytes\n",
+                   m_pPortStream, AudioBufferMdl, m_ulBufferSize);
+        released = TRUE;
     }
 
+    m_pDmaBuffer = NULL;
     m_ulBufferSize = 0;
-    m_Clock.Reset();
+
+    //
+    // C2 驱动审计（2026-11-18）：只有真正结束了缓冲生命周期才复位
+    // 时钟。旧实现无条件 Reset——AudioBufferMdl==NULL（端口驱动清空态）
+    // 或重复释放时也会把位置计数清零；若流此刻仍在 RUN，桥侧看到的
+    // TotalBytesWritten/WriteOffset 位移会突变（可听为跳音/丢音），
+    // 几何锚点也被误导。缓冲没了才没有位置可言。
+    //
+    if (released)
+    {
+        m_Clock.Reset();
+    }
 }
 
 #pragma code_seg("PAGE")

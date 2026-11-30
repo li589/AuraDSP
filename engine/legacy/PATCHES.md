@@ -88,6 +88,7 @@
   只有 conv2 才是真正的 IR 存储。故无需为其引入第二份
 - **兼容性**：外部调用方无需改动，auradsp_set_param("eq.curve") 语义不变；
   operatingMode != 0 的 IIR 分支未触及
+- **标记格式统一（2026-11-24，审查 M10）**：multimodalEQ.c 内的裸标记 `/* P-006：… */` 已改标准格式 `[PATCHED-AuraDSP P-006]`。
 
 ## P-007 multimodalEQ.c — EQ 频率轴按实际 Nyquist 收尾（2026-10-10）
 
@@ -101,6 +102,7 @@
 - **兼容性**：freq[NUMPTS]（用户最末点）已由引擎侧钳到 
 yquist * 0.999，
   故 freq[NUMPTS] < fs * 0.5 恒成立，单调性不被破坏。
+- **标记格式统一（2026-11-24，审查 M10）**：multimodalEQ.c 内两处裸标记 `/* P-007：… */` 已改标准格式 `[PATCHED-AuraDSP P-007]`。
 
 ## P-008 jdspController.c — 块长抖动抑制：不再无谓重建卷积器（电平抖动 / 卡顿修复，2026-10-12）
 
@@ -819,6 +821,11 @@ yquist * 0.999，
 ## P-038 LiveProg 运行环境感知与代码冗余清理（已实施，2026-10-26）
 
 - **状态**：已实施（2026-10-26，对应细审 REM-1/REM-2/REM-3）。
+- **口径注记（2026-11-25，审查 L13）**：多声道宿主
+  （engine/dsp/dsp_mc_liveprog.cpp）的 dev_srate 与 srate 同值
+  （恒等于引擎采样率），与本条立体声宿主 dev_srate=设备采样率
+  的口径不同；已在 dsp_mc_liveprog.h 头注写明，脚本跨宿主移植
+  时勿假设 dev_srate 为设备率。
 - **位置**：`jdsp/jdsp_header.h`、`jdsp/Effects/liveprogWrapper.c`、
   `jdsp/jdspController.c`、`engine/engine_internal.h`、`engine/chain/engine_chain.cpp`。
 - **动机**：
@@ -1025,6 +1032,7 @@ yquist * 0.999，
   偶发按页提交（每 64KB 一次），不在音频块热路径的常规节奏内。
 - **上游同步冲突风险**：中（`nseel-compiler.c` 两处函数体 + 头文件声明；
   逻辑替换，签名与 ABI 不变）。
+- **标记格式统一（2026-11-24，审查 M10）**：五处 `[AuraDSP … P-045]` 已改标准格式 `[PATCHED-AuraDSP P-045 …]`；补丁点另含 ns-eel-int.h 一处（gmem 惰性物理提交声明）。
 
 ## P-046 jdsp_header.h — comp 槽位按 P-034 设计收回 9 槽（2026-10-31）
 
@@ -1042,6 +1050,7 @@ yquist * 0.999，
   `smoke_b1d_comp_startup.py`(82)、`smoke_comp_band_order.py`、
   `smoke_chain_meter.py` 全绿；9 空引擎进程增量 327.7MB → 250.7MB。
 - **上游同步冲突风险**：低（单宏值 + 注释）。
+- **标记格式统一（2026-11-24，审查 M10）**：jdsp_header.h 的 `[AuraDSP P-046 2026-10-31]` 已改标准格式 `[PATCHED-AuraDSP P-046 2026-10-31]`。
 
 ## P-047 engine/engine_internal.h + engine/chain/engine_chain.cpp + engine/auradsp_engine.cpp + engine/engine_param_table.h + engine/dsp/dsp_spatial.cpp — 逐声道池双槽化 + 拓扑重置改请求位（L-01 / L-02，2026-10-31）
 
@@ -1173,3 +1182,445 @@ yquist * 0.999，
 - **影响面**：仅 44.1k 工作域的高频（20k 附近）与 96k/192k 设备的 EQ 显示/
   曲线；44.1k 之外的所有频段、所有预设的低频/中频行为不变。预设路径混响
   保持 `dry2=dry`，A/B 音色不跳变。
+
+## P-050 jdsp/Effects/vdc.c — PeakingFilterResampler 跳节错位修复（V-02，2026-11-20）
+
+- **问题**：重采样第一遍按原下标 `i` 把每节的（增益， 中心频， 带宽）存入
+  `cell[*][i]`（含被跳过的节），第二遍按 `0..outSOSCount-1` 读取设计输出
+  滤波器。被跳过的节（`centreFreq >= outFs`）不在尾部时，输出集合错位：
+  含被跳节、丢末尾保留节——曲线错误，无崩溃表象。2026-10-12 体检报告
+  V-02 提出、2026-11-20 复核报告确认代码形态仍在，本轮定罪修复。
+- **修法**：按保留序压紧写入——仅在保留判据成立时把三元组写入
+  `cell[*][outSOSCount]` 后再递增计数，读写下标一致。保留判据
+  （`centreFreq < outFs - DBL_EPSILON`）与设计公式一字未动；全保留或
+  尾部跳节时输出与原实现逐位一致。
+- **影响面**：仅非 44.1/48k 采样率下加载 DDC 且存在中段跳节时
+  （`outFs` 不高于约 24k，如 22050/16000 Hz 设备率）。常规 44.1/48k
+  直采路径与高采样率全保留路径不变。
+- **验收**：`test/smoke/smoke_ddc_parser_guard.py` 在 22050 Hz 下以
+  1000/23000/5000 Hz 三节构造 DDC，断言 5000 Hz 的 −12 dB 保留节生效
+  （修复前该节被丢弃、衰减不出现）。
+
+## P-051 jdsp/Effects/vdc.c — DDCParser 边界与非有限值加固（V-03，2026-11-20）
+
+- **问题**：① `get_doubleVDC` 用 strtod 解析，"nan"/"inf" 文本被当作
+  有效数字（不置 ERANGE），非有限系数进入 SOS 链毒化输出；
+  ② `DDCParser` 两节共用一个由 SR_48000 起数到串尾的数字个数：44.1 节
+  偏短时扫描越节串入 48k 节数字，极端时越过结尾 NUL 越界读；个数非
+  5 的倍数时尾组写出 `df[sosCount]` 造成堆溢出。
+- **修法**：`get_doubleVDC` 增加 `isfinite` 拒绝；解析拆为按节辅助
+  `DDCParseSection`（扫描严格限制在本节 `[start, end)` 内、读满本节
+  个数才成功）与 `DDCCountNumbers`（节内逗号计数）；两节个数必须相等
+  且为 5 的倍数，否则整份拒绝（`DDCParser` 返回 0，上层保持旧视图、
+  报解析失败）。分配失败亦走拒绝路径。
+- **影响面**：合法文件（两节等长、全有限数、无尾随逗号）解析结果与
+  原实现一致；畸形文件由「静默错位/越界」改为「明确拒绝」。
+  `jamesdsp.c` 的 stringEq 路径共用同一解析器，同等受益。
+- **验收**：`test/smoke/smoke_ddc_parser_guard.py` 覆盖 nan/inf 标记、
+  44.1 节截断、两节个数不等、个数非 5 倍数四类畸形输入均被拒绝
+  （set_param 非零且 ddc.ready=0），合法文件对照组正常加载。
+
+## P-052 jdsp/Effects/eel2 — gmem 索引掩码回绕（审查 H2，2026-11-24）
+
+- **问题**：gmem 寻址两条路径不钳位：① 解释器 `EEL_BC_MEGABUF`
+  （glue_port.h）索引只转 uint32 相加，负索引回绕、≥2^24 落 64MB
+  池外堆内存；② `__NSEEL_RAMAlloc`（ns-eel-int.h）基址原样相加，
+  eel_matrix 内建族与 MemSet/MemCpy 的基址同样可落池外（后者的
+  分块长度按块内位置计算、基址却没掩码）。脚本一行 `gmem[-1]=x`
+  即可在 RT 线程堆外读写/崩溃。
+- **修法**：两处统一按 `& (NSEEL_RAM_ITEMSPERBLOCK - 1)` 掩码回绕
+  进 2^24 单块池，与上游 EEL2 原生后端的块内寻址语义一致（上游
+  多块时高位选块，本仓单块池取模回绕）。合法索引（0 ≤ i < 2^24）
+  行为不变。
+- **残留**：eel_matrix 内建的跨度（rows×cols 等脚本给定的维度）
+  未逐函数钳制——基址已关进池内，但「合法基址 + 超大跨度」仍可
+  读出池尾之后；逐函数钳制属独立加固项，登记于全量审查报告
+  （2026-11-24）批 D 候选，未在本号内处理。
+- **验收**：`test/smoke/smoke_liveprog_gmem.py` 新增 [H] 越界回绕
+  用例（gmem[2^24] 回绕落池头、gmem[-1] 读写自洽、进程存活；
+  负索引具体落点随平台浮点→整数转换细节，不钉死）；既有
+  [A]–[G] 不变。
+
+## P-053 jdsp/Effects/eel2 + 两宿主 — EEL 执行预算与阻塞内建拒绝（审查 H1，2026-11-24）
+
+- **问题**：脚本执行无任何时间/指令预算：`while` 上限 2^24、
+  `loop(n)` 计数不钳（`loop(2000000000)` 近乎永久挂起），单个样本
+  内即可把 RT 线程事实挂死；`sleep()` 无条件注册（上限 3e7 ms），
+  两宿主从未调 `NSEEL_VM_SetFunctionValidator`。
+- **修法**：① 解释器 `GLUE_CALL_CODE`（glue_port.h）加单次 execute
+  循环迭代总预算 4,000,000：LOOP_END/WHILE_END 每迭代扣减，耗尽
+  即按自然退出路径离环（栈清理同口径）——嵌套循环共享同一预算，
+  恶意脚本最坏把单块拖慢数十毫秒级而非挂死，合法脚本（逐样本小
+  循环、@init 数百万级表初始化）不受影响；② eel2 提供默认校验器
+  `NSEEL_aura_default_validator`（nseel-compiler.c / ns-eel.h），
+  编译期拒绝 `sleep`；立体声宿主（liveprogWrapper.c）与 MC 宿主
+  （engine/dsp/dsp_mc_liveprog.cpp，非 legacy 侧只加注册一行）
+  在 VM 创建后统一注册。
+- **残留**：内建函数内部的长循环（如 memset 超大 len 的分块拷贝）
+  不经解释器预算，属带宽型消耗而非挂死，未在本号处理；EEL 编译
+  详细错误宿主仍未读取（P-003 既有欠账），sleep 拒绝在宿主侧
+  表现为编译失败（status≠1）。
+- **验收**：`test/smoke/smoke_liveprog.py` 新增第 10 节：sleep
+  编译拒绝、@sample 中 loop(2000000000) 被截断且 process 迅速
+  返回通路存活、@init 300 万次循环在预算内完整执行。
+- **修订（2026-11-24 晚，批A 门禁实测后）**：单次 execute 口径被
+  @sample 逐帧执行逐帧重置——loop(2e9) 每帧各烧 400 万次，
+  3 块（480 帧/块）实测 43.7 秒，等于没有上限。预算改为双口径：
+  未布防句柄维持单次 execute 预算（其他 EEL 消费者行为不变）；
+  LiveProg 双宿主经 `NSEEL_aura_budget_arm`（nseel-compiler.c /
+  ns-eel.h，句柄字段在 ns-eel-int.h）把 init/slider/process 句柄
+  置托管模式——init 编译后布防一次，slider/process 每处理块开头
+  各补满 400 万次，块内逐帧共享。@init 300 万次仍在单次布防内
+  完整执行（验收 10c 不变）。
+
+## P-054 eel2（ns-eel-int.h / ns-eel.h / nseel-compiler.c）— gmem 区惰性分配（2026-10-30 改动，2026-11-24 补登记）
+
+- **位置**：`NSEEL_VM_getram` 访问器与 `ramPtr` 改指针（ns-eel-int.h
+  两处、ns-eel.h 一处）；编译期内存访问构造 `nseel_createMemoryAccess`
+  与 gmem 指针嵌入点 `NSEEL_PProc_RAM`（nseel-compiler.c 两处）。
+- **改动**：gmem 区原为 VM 结构体内嵌 `float[1<<24]`（64MB），每个
+  VM 一建就吃满（三槽 × 多 handle 让空闲进程白占约 1.5GB）；改为
+  首次真正用到 RAM（x[y]/gmem/tds 等）时才 calloc 64MB（仍全零，
+  语义不变），未用 RAM 的脚本零占用；编译期确保已分配再嵌入指针，
+  否则 ramPtr 为 NULL 首访即 AV。
+- **与 P-045 的关系**：P-045（2026-10-31）是在本号惰性分配之上的
+  进一步优化——64MB 只保留地址空间、首次访问按页物理提交（VEH）。
+  两号独立成立：无 P-045 时本号是 calloc 一次到位。
+- **补登记缘由（审查 M10，2026-11-24）**：本改动原只有
+  `[AuraDSP 2026-10-30]` 日期标记、无编号无登记，补丁门禁
+  （patch_id_scan）不可见；本次统一改标准格式
+  `[PATCHED-AuraDSP P-054 2026-10-30]` 并补本条。同轮一并统一：
+  P-045 五处、P-046 一处缺 `PATCHED-` 前缀的标记，P-006/P-007 在
+  multimodalEQ.c 的三处裸标记，全部改为标准格式（各条目下有
+  一行 dated 注记）。
+
+## P-055 convolver1D（jdsp/Effects/convolver1D.c）— finalImpulse 空指针检查顺序（2026-11-25，审查 L1）
+
+- **位置**：`Convolver1DLoadImpulseResponse` 的 finalImpulse 分配处
+  与 `bufDeleteAndUnlock` 失败路径清理处（共两处标记）。
+- **改动**：finalImpulse 的 NULL 检查原写在 memset 之后——OOM 时
+  先对空指针 memset 直接崩溃，走不到失败路径；检查前移到
+  memset 之前。失败路径逐声道释放循环同样在 finalImpulse 为空
+  时解引用它，补 `if (finalImpulse)` 守卫（其余到达该路径的
+  调用点行为不变）。
+
+## P-056 jdsp/Effects/eel2/glue_port.h — 解释器栈 PUSH 饱和 + MOVE_STACK 钳制（2026-11-25，审查 L15）
+
+- **问题**：字节码解释器 `GLUE_CALL_CODE` 的帧内栈（32KB 局部
+  数组）无任何溢出检查（上游自带 TODO）：`EEL_BC_STACK_PUSH` 只
+  递减 stackptr，深递归/深嵌套脚本可把 stackptr 推过数组底、写坏
+  RT 线程栈；`EEL_BC_MOVE_STACK` 的帧调整量同样无钳制。
+- **修法**：① PUSH 改饱和语义：stackptr 已到栈底时不再递减、写
+  入栈底槽并置 `aura_stack_overflow` 标志（宏保持表达式形态，
+  LOOP 计数等以 PUSH 返回值判读的调用点语义不变）；② MOVE_STACK
+  执行后越界即钳回栈内并置同一标志；③ 派发循环头检查标志，置
+  位即中止本次 execute。合法脚本的嵌套/调用深度远小于 4096 槽，
+  行为不变；病理脚本只损失本次执行，不再内存破坏。
+- **残留**：饱和后本次 execute 的中间结果不可信（栈底槽被覆写），
+  属预期——目标是内存安全而非为病理脚本保结果；VM 的 fp 栈为
+  独立结构，不在本号范围。
+- **验收**：开发机门禁全量 smoke（smoke_liveprog 系列含预算用例
+  10a/10b/10c 不回归）。
+
+## P-057 jdsp/Effects/eel2/eel_matrix.h — 内建矩阵族跨度守卫（2026-11-25，审查 P-052 残留）
+
+- **问题**：eel_matrix 内建族（determinant/rank/transpose/pinv/
+  cholesky/mldivide/quadprog/lsqlin/roots/firls/zp2sos 等 19 个
+  函数）的 rows/cols/长度全部来自脚本：基址已由 P-052 掩码进
+  池，但跨度未钳——「合法基址 + 超大跨度」索引读出池尾，且
+  rows*cols 在 int32 里先行溢出（malloc 尺寸与循环界随之失真）。
+- **修法**：新增 `_eel_span_fits(offs, span)`：掩码后基址 + 元素
+  跨度（int64 计算）必须整段落在池块内，与 nseel-compiler.c 的
+  MemCpy 守卫同口径；19 个函数在首次 malloc/池访问前逐一校验
+  其全部输入/输出跨度（含求解器输出 info 的 2 元跨度、zp2sos/
+  tf2sos 按根数上界估算的 SOS 输出跨度），任一不合即整次调用
+  拒绝（按各函数既有错误口径返回 -1/0），负维度/负长度同样拒绝。
+- **残留**：求解器内部计算量（如大矩阵 determinant 的 CPU 时间）
+  属带宽型消耗，不在本号范围（同 P-053 残留口径）。
+- **验收**：开发机门禁全量 smoke（smoke_liveprog_gmem [A]–[H2]
+  与内置脚本编译/运行不回归）。
+
+## P-058 jdsp/Effects/eel2 矩阵形状、分配与求解失败契约（2026-11-25，审查 C1）
+
+- **位置**：`eel_matrix.h` 全部矩阵包装器及其直接分配点；
+  `numericSys/SolveLinearSystem/{inv,mldivide,mrdivide}.c` 的入口和工作缓冲分配。
+- **问题**：P-057 的池跨度检查仍以 `rows*cols` 的乘积作为输入，未先拒绝负/零
+  形状；负维度乘积可为正而穿透守卫，随后转置负索引读、求逆堆损坏。
+  `mldivide`/`mrdivide` 维度不匹配时未写 `Y_size`，包装器按未初始化尺寸复制；
+  多处分配结果未检查即解引用。
+- **修法**：新增 `eel_matrix_shape_valid(rows,cols,span)`，统一在偏移、分配和
+  数值调用前拒绝非正形状并计算 `int64_t` 跨度；求解器入口及所有失败路径发布
+  `{0,0}` 输出维度，包装器仅在正输出尺寸且乘积不超过已验证容量时复制。
+  所有本补丁范围内分配均检查 NULL，释放已得资源后按原函数错误口径返回；
+  工作缓冲尺寸改以 `size_t` 计算。合法输入的数值算法与输出布局不变。
+- **验收**：`test/smoke/smoke_eel_matrix_safety.py` 以独立子进程覆盖负转置、
+  负求逆、维度不匹配、零 rank 与失败尺寸回读；修复前负转置读访问违例、
+  负求逆 `0xC0000374`，修复后全部存活且输出有限。
+
+## P-059 jdsp/Effects/eel2 — 矩阵原生函数 RT 入口守卫（2026-11-25，Task 5 / H3）
+
+- **位置**：`engine/legacy/jdsp/Effects/eel2/ns-eel.h` 的 RT guard API 与 C++ RAII 边界；
+  `nseel-compiler.c` 的线程局部 guard 与矩阵类内建入口；
+  `eel_matrix.h` 全部 19 个包装器；`liveprogWrapper.c` 立体声 RT 块边界；
+  `dsp_mc_liveprog.cpp` 多声道 RT 块边界；两处编译路径的初跑 `@slider`；
+  `auradsp_engine.cpp` 公共 RT 处理入口。
+- **问题**：矩阵求解/滤波器设计内建会在音频线程分配堆内存并执行无界数值
+  循环；`linspace` / `peakFinder` 也分别包含长循环与堆分配。此前仅靠脚本
+  迭代预算无法约束单个 native 调用，违反 RT 零分配与有界计算纪律。
+- **修法**：新增单一 C 链接的 `aura_eel_rt_guard` 线程局部深度及饱和一次的
+  矩阵拒绝诊断；公共 process、立体声 LiveProg 块与 MC LiveProg 块均进入
+  可嵌套 guard，退出时恢复先前深度。所有矩阵类包装器在读取参数、分配或
+  进入数值层之前检查 guard，命中即返回 `EEL_MATRIX_RT_FORBIDDEN`，不写日志、
+  不做 IO。`@init` 编译/执行路径不进入 guard，合法预计算保持不变；编译路径
+  额外初跑的 `@slider` 也进入 guard，避免绕过严格的 `@init`-only 契约。
+- **验收**：矩阵安全 smoke 增加 stereo/MC 的 `@sample` / `@block` 拒绝、
+  编译初跑 `@slider` 拒绝、固定墙钟上限、几何入口、guard 退出恢复与合法
+  `@init` 预计算；原有 P-057/P-058 失败契约用例移到合法 `@init` 后继续执行。
+
+## P-060 jdspController.c + polyphaseASRC + jdsp_header.h + auradsp_engine.cpp — ASRC 长度、分配与失败安全（2026-11-28，Batch 1 C-01/E-01）
+
+- **问题**：三处 ASRC 缓冲布局按输入块长 `B` 分配 `tmpBuffer[0..3]`，但
+  `DoASRC_fwd/bwd` 会写工作域长度 `D=ceil(B*fs/trueFs)`；低采样率下
+  `tmpBuffer[2/3]` 稳定越界（8k/11.025k 实测堆损坏终止）。原布局还在替换前
+  释放旧基址、失败后保留悬空内指针。近邻大约分频比进入最小相位 FHT 时，
+  `num_taps*100` 的临时工作区可达约 192 MiB（48,048→48k 实测峰值 227 MiB）；
+  `psrc_generate/clone` 不检查分配，失败会继续 `memcpy/memset`。
+- **修法**：新增唯一 checked layout：`B=blockSizeMax`、
+  `D=ceil(B*fs/trueSampleRate)`、`I=ceil(D/ratio)`、
+  `scratch=max(B,D,I)`、`ring=next_pow_2(I)`；`tmpBuffer[0..3]` 四个分区均按
+  `scratch` 分配，`[4/5]` 仍按 `ring` 分配。所有乘法/加法/FHT 长度先做
+  `size_t` 与整数上界检查。替换缓冲先分配成功再释放旧基址；失败时清空所有
+  内指针并发布不可用容量，`JamesDSPFree` 释放后清空六指针。
+- **失败契约**：`JamesDSPReallocateBlock`/`JamesDSPInit` 返回状态；
+  `JamesDSPInit` 的初始 ASRC/缓冲失败会清理过滤器、缓冲与 mutex 并返回 0，
+  `auradsp_create` 据此返回 NULL。十个 PCM 处理入口及 StageSet 在存储/过滤器
+  不可用时输出数字零并返回；`DoASRC_fwd/bwd` 再校验过滤器与长度，不调用
+  未完成的 `SRCResampler`。`JamesDSPSetSampleRate` 先构建替换过滤器与缓冲，
+  全部成功后才提交，失败保留旧状态。
+- **E-01 最小相位上限**：约分后的 `num>256` 时强制线性相位。147/160 的
+  44.1/48、88.2/96、176.4/192 常见路径保持原最小相位行为；1000/1001 或互质
+  近邻率改用线性相位，避免数百 MiB FHT。`sample_ratio` 改欧几里得 GCD。
+- **psrc 分配契约**：`psrc_generate/clone` 返回状态，仅在全部缓冲区与系数
+  生成成功后发布过滤器；任一失败释放已得资源并清零。`psrc_free` 清零，
+  `psrc_filt/stereo` 拒绝无效过滤器/缓冲，零长 history 不解引用。
+- **RT 纪律**：Process/DoASRC 路径不新增分配、锁或 IO；块长超过控制侧预备容量时
+  直接输出数字零，不在 RT 内调用 `JamesDSPReallocateBlock`。所有 PCM 入口不再因
+  块长变化调用 `JamesDSPRefreshConvolutions`，避免卷积器重建引入分配与锁；零长度
+  调用同样安全早退。新增分配只在 init、显式 reallocation、SetSampleRate 与 psrc
+  构造路径。
+- **采样率与 blob 事务性**：公共 ABI、Init 与 SetSampleRate 拒绝 NaN/Inf 和小数
+  采样率，确保 float 布局与整数 ASRC 比率同源。`JamesDSPRefreshBlob` 改为先完整
+  分配、解码、重采样到临时 bank，全部成功后才替换旧 bank；失败保留旧状态。
+  SetSampleRate 的过滤器、存储与 blob 准备均在 `jdsp_lock` 外完成，仅在最终
+  提交与效果刷新阶段持锁，避免重采样准备期间阻塞 RT。Init 失败调用已构造效果器
+  析构，create 失败经统一 `cleanup_handle` 回收全部分配，不再只 `delete h`。
+- **E-01 最小相位上限**：约分后的 `num` 或 `denom` 任一 >256 时强制线性相位，
+  避免 191808Hz 这类分子未超限、插值分母 999 仍触发约 192 MiB FHT 的旁路。
+  147/160 的 44.1/48、88.2/96、176.4/192 常见路径保持原最小相位行为；1000/1001
+  或互质近邻率改用线性相位。`sample_ratio` 改欧几里得 GCD。
+- **验收增量**：`smoke_asrc_safety.py` 覆盖 8k–32k、44.1/48、88.2/96、176.4/192、
+  47952/47999/48048 与 191808Hz，以及 NaN/Inf/小数率拒绝、8k 块长 1、RT 固定容量
+  源码不变式；内存上限 160 MiB。
+- **上游同步冲突风险**：高（改 legacy 结构布局、Init 返回类型、blob 重建和 ASRC
+  构造链；升级时需逐函数核对三处 layout、所有 PCM 入口和事务提交点）。
+
+## P-061 FFTConvolver + convolver1D.c — 初始化、块长、几何与 OOM 守卫（2026-11-28，Batch 1 E-02）
+
+- **问题**：四种 `FFTConvolver` 的 Init 只清部分字段，Free 也不发布明确的
+  未初始化状态；Load 前 Process 会调用空函数指针/野指针。Load 不拒 NULL、
+  非有限 IR 或 `blockSize>524288`，Refresh 不校验几何，分配失败直接
+  `memset/memcpy`。`convolver1D.c` 的交织 IR 存储在 malloc 后立即 memcpy。
+- **修法**：四个结构体新增 `_initialized` 与 `_irLength`；Init 全量 memset，
+  Free 清理全部分配后全量 memset，只有 Load 完成才发布 initialized。
+  Load 在触碰旧状态前验证 NULL、非零/最大块长、IR 长度、全部 IR 样本有限性
+  与分配尺寸；Refresh 验证两侧 initialized、块/段几何与 IR 长度完全兼容。
+  所有段表和段缓冲使用 calloc 并逐项检查，失败统一走 Free，支持部分分配清理。
+- **Process 契约**：未初始化、已 Free 或关键指针/几何无效时，将请求的输出
+  清零后返回，不读输入、不调用 FFT。正常 1x1/2x2 卷积算法与缓冲布局不变。
+- **convolver1D**：交叠 IR 字节数与通道指针数组先做溢出检查；仅接受 1/2/4ch，
+  在触碰旧状态前扫描全部 IR 样本的有限性；updateOld 的替代 IR 先 malloc/判空
+  再复制，成功后才释放旧 IR，保留 P-055 的 finalImpulse 判空顺序与失败清理守卫。
+- **验收**：`engine/tests/convolver_safety_test.c` 由 Windows/Linux CMake 各注册
+  五个 CTest（uninitialized、oversized、invalid、refresh、normal）。修复前
+  uninitialized/invalid/refresh 实测 segfault，oversized 四项守卫失败；
+  修复后五项全绿，normal 的 1x1/2x2 与原地处理保持精确。
+- **上游同步冲突风险**：高（四种结构体布局、Load/Free/Refresh 和 Process
+  入口均改；升级时需保持 initialized 发布点与部分分配清理语义）。
+
+## P-062 cpthread.h + jdspController.c — POSIX 递归锁与 Free 解锁序（2026-11-28，Batch 1 C-02）
+
+- **问题**：非 Windows 使用默认 `PTHREAD_MUTEX_NORMAL`，`JamesDSPSetSampleRate`
+  持锁调用 `ArbitraryResponseEqualizerEnable` 等同锁 setters 时必现自死锁；
+  `JamesDSPFree` 在持锁状态销毁 mutex 后又调用 `jdsp_unlock`，属于 UB。
+- **修法**：新增 `aura_mutex_init_recursive`，POSIX 在系统头前启用 `_GNU_SOURCE`
+  并显式设置 `PTHREAD_MUTEX_RECURSIVE`（该常量是枚举，不能用 `#ifdef` 探测），
+  Windows 沿用本就可递归的 CriticalSection；`JamesDSPInit` 改走该初始化。
+  `JamesDSPFree` 先完成资源释放，再解锁，最后销毁 mutex 并清零
+  `isMutexSuccess`，不再解锁已销毁对象。
+- **验收**：`engine/tests/legacy_mutex_test.c` 在 Windows/Linux CTest 分别运行
+  同线程二次加锁与 `Init→SetSampleRate(forceRefresh=1)→Free` 两个真实用例；
+  Linux 修复前 recursive 用例 2 秒超时。
+- **上游同步冲突风险**：中（改 mutex 初始化入口与 Free 尾部顺序；上游若变更
+  锁生命周期需重新核对递归语义和解锁/销毁序）。
+
+## P-063 multimodalEQ.c — 最后一个 EQ 轴点纳入增益钳位（2026-11-28，Batch 1 E-03）
+
+- **问题**：`MultimodalEqualizerAxisInterpolation` 复制 15 个轴点后只遍历
+  `gain[0..14]`，漏掉 `gain[15]`；后续 Nyquist 端点又直接继承该未钳位值。
+  绕过 ABI 的直调可把 ±100 dB 送入滤波器设计。
+- **修法**：仅钳位实际复制的输入区间 `gain[1..15]`，再由既有逻辑把
+  `gain[0]` 与 `gain[16]` 分别继承首末钳位值，避免读取尚未初始化的端点。
+- **验收**：`engine/tests/dsp_boundary_test.cpp multimodal_eq` 在 Windows/
+  Linux CTest 验证首点 -100 dB、末点 +100 dB 均钳到 ±64 dB，且 Nyquist
+  端点继承 +64 dB；修复前末点与端点两项判红。
+- **上游同步冲突风险**：低（单处循环边界与注释，无结构或 ABI 变化）。
+
+## P-064 multimodalEQ.c + jdsp_header.h — 影子刷新与在途排空（2026-11-28，Batch 1 C-06）
+
+- **问题**：`MultimodalEqualizerEnable(forceRefresh)` 直接 `Free` 活动
+  `mEQ.conv` 后重载，RT 可能同时持有其 IR/overlap 指针；原有换槽守卫只看
+  `convProcCount`，音频停流时第二次更新会因计数冻结被静默丢弃。
+- **修法**：复用 `conv/convB` 双槽，控制线程只刷新非活动槽并以原子发布
+  `activeConv`；新增 RT 入口/出口原子在途计数，复用退役槽的条件改为
+  `convInFlight==0 || convProcCount-convSwapProc>=1`。刷新未获槽时保留
+  `equalizerForceRefresh`，后续控制调用继续重试。
+- **验收**：`multimodal_eq_frozen_update` 证明无块推进时连续两次刷新均换入；
+  `multimodal_eq_refresh_race` 验证刷新/处理并发不崩且输出有限；
+  `smoke_eq_response.py` 新增禁止直接 Free 活动卷积器的源码不变性。
+- **上游同步冲突风险**：中（改 MultimodalEQ 结构、活动指针发布和 Process
+  生命周期；升级时需同时核对双槽复用条件与在途计数配对）。
+
+## P-065 jdspController.c + jdsp_header.h — 块缓冲热替换 RT 排空（2026-11-28，Batch 1 复审）
+
+- **问题**：`jdsp_install_block_storage` 直接替换六个 `tmpBuffer` 指针并
+  `free(oldStorage)`；`JamesDSPReallocateBlock` / `JamesDSPSetSampleRate` 与
+  PCM、StageSet、峰值扫描并发时，RT 可能继续读写已释放旧块。
+- **修法**：新增 RT 块在途计数和交换 pending 原子门。RT 先增计数再检查
+  pending，只做原子操作且不锁不等待；pending 拒绝路径不二次减计数。控制侧
+  先置 pending、有界排空，再替换指针，超时保留旧存储并返回失败；采样率
+  标量与刷新全部发布后才清 pending。`JamesDSPFree` 使用无超时排空，确保
+  返回时不存在仍在访问块的 RT 线程。所有 PCM/StageSet/处理链入口与正常/
+  早退出口成对计数。
+- **验收**：`legacy_mutex_block_swap` / `legacy_mutex_rate_swap` 用真实
+  `pfloat32` 与 `processInternal` 阻塞回调，证明控制侧在 RT 块退出前不完成
+  替换、旧指针在块内保持不变、pending 拒绝块输出零且不破坏在途计数、计数
+  归零；修复前两项均判红。
+- **上游同步冲突风险**：中（改 JamesDSPLib 布局与全部 RT 入口/出口；升级时
+  必须同步核对新增计数配对、pending 顺序和 Free 排空路径）。
+
+## P-066 dynamic.c + jdsp_header.h — MC 压限声道对共享检测器（2026-11-28，Batch 2 H-05）
+
+- **问题**：`comp.mode=1` 在 MC 路径仍对两个声道分别运行单声道包络，邻声道
+  能量不能改变本声道增益；半选对与无完整配对的奇数声道还会被整体跳过。
+- **修法**：参数化既有立体声 Gammatone 内核并新增 `CompressorProcessChannelPair`，
+  以声道对首槽的立体声状态共享 L/R 检测器；半选对按选中声道走单声道兜底，
+  奇数声道同样可独立处理。复用统一 GR 测量，MC 块尾发布真实 `gr.comp`。
+- **验收**：`smoke_mc_comp_persch.py` 增加同对邻声道能量联动、半选/奇数掩码、
+  真实 GR 断言；修复前四项判红。立体声 comp 回归继续复用原 FFT 路径。
+- **上游同步冲突风险**：中（新增公开 legacy 入口并参数化 Gammatone 内核；升级时
+  须核对声道对状态槽、isMono 与 GR 计量口径）。
+
+## P-067 jdsp/Effects/vacuumTube.c + jdsp_header.h — 平方谐波支路 DC blocker（2026-11-29，Batch 3 B3b）
+
+- **问题**：`band^2` 平方谐波天然含直流分量，高驱动方波会在输出中积累非零均值；
+  该直流随后参与干湿混合与输出补偿。
+- **修法**：在平方谐波求和后、与干声及全通支路混合前串接 20Hz 一阶 DC blocker；
+  过采样分支按过采样后的速率更新时间常数，非过采样分支按设备率更新。每声道
+  状态随 `VTInit` 清零，不改变干声、全通支路或既有延时对齐。
+- **验收**：`smoke_tube.py` 与 `dsp_boundary_tube_dc` 新增 100Hz/0dBFS 方波、
+  +12dB 驱动下稳态均值 `<0.01` 与谐波输出非零断言；修复前均值 `0.02354` 判红，
+  修复后通过；既有三档音色、20k 通带和混响回归不变。
+- **上游同步冲突风险**：中（改 `VacuumTube` 布局与两条处理分支；升级时须同步核对
+  `harmonicDcLp` 初始化、过采样率时间常数和仅作用于平方谐波项的边界）。
+
+## P-068 reverb.c + jdsp_header.h — 物理时基调谐与 192k/osf2 固定容量（2026-11-29，Batch 3 B3e）
+
+- **问题**：`totfactor = osrate / 34125` 整数截断使 44.1k/48k 的扩散与梳状延迟
+  发生约 8.8% 物理时基漂移；早期反射、交叉/低音延迟、全通与 comb 固定数组在
+  高采样率/osf=2 下被静默截断；100ms 预延迟在 192k/osf2 超过原 `SF_REVERB_DS`。
+- **修法**：调谐统一改为 `lroundf(base * osrate / 34125.0f)`；长延迟使用独立
+  `SF_REVERB_DSL=40000` 槽，短延迟保持 3000；APS/AP2/AP3/APMS/comb 按
+  192k/osf2 最大请求扩容。所有容量仍为编译期固定数组，RT 零分配。
+- **验收**：`dsp_boundary_reverb_state` 检查 44.1k/48k 物理延迟差 `<1%`、预设
+  15..18 在 192k/osf2 的早期反射/全通/comb/交叉延迟不截断且尾音有限非空、
+  100ms 预延迟相对 0ms 基线精确增加 4800 样本、单槽小于 8MiB；四组混响 SMOKE
+  与既有 Vendor/MC 拓扑门禁全部通过。
+- **上游同步冲突风险**：高（改 `sf_reverb_state_st` 布局、全部长延迟调用点与容量
+  常量；升级时须同步核对 192k/osf2 容量表、浮点调谐和双影子槽内存预算）。
+
+## P-069 dynamic.c + jdsp_header.h — 真实 compressor threshold/ratio 与共享增益律（2026-11-29，动态压缩器重构 Task 1）
+
+- **问题**：旧压限器只对瞬时谱升沿使用 `DREmult`，没有真实全局阈值与压缩比；
+  `comp.threshold` / `comp.ratio` 仅存在于宿主侧，无法进入共享检波增益律。
+- **修法**：`FFTCompander` 增加 `thresholdDb` / `ratio`，新增共享
+  `CompressorDetectorGainDb()`，线性与 dB 路径都根据平滑检波值计算
+  `min(max(detectorDb-thresholdDb,0)*(1-1/ratio)*DREmult[idx],headRoomdB)`；
+  初始化将 `oldBuf` 设为 -100dB，shadow commit 同步发布两个新标量且不触发
+  `FFTCompanderInit`。不增加旧算法开关、迁移分支或 RT 分配/锁/IO。
+- **行为影响**：`ratio=1` 时动态增益恒为 0；正频段系数仍可扩展；阈值以下保持
+  单位增益；七段 `gainN` 继续独立表达频段系数，不再被阈值宏改写。
+- **验收**：`dsp_boundary_compressor` 覆盖 -3.15dB 压缩、阈值以下、ratio=1、
+  正频段扩展与 -100dB 启动态；comp SMOKE 覆盖 roundtrip/clamp/非有限输入、
+  七段不变与 Stereo/MC 路径；并发 SMOKE  hammer threshold/ratio。
+- **上游同步冲突风险**：中（改 `FFTCompander` 布局、检波增益公式、初始化与
+  shadow commit 签名；升级时须核对全部处理路径使用同一 helper 及状态复位语义）。
+
+## P-070 dynamic.c + jdsp_header.h — CompressorCommit 频段表构建率显式化（2026-11-30，ENG-1 / C-04 残留）
+
+- **问题**：离散多声道链 `comp_process_mc` 在设备采样率上逐声道直跑
+  FFTCompander，但 `CompressorCommit` 的频段表（FFTCompanderInit /
+  CompressorApplyParamTail / CompressorApplyCurve）一律以 `jdsp->fs`
+  （ASRC 工作率，恒 48000）构建：设备率 96k/192k 时整张频段图按率比
+  错位。探针实测（仅 gain6=-0.9 扫频）：48k 作用中心 13600 Hz，96k
+  整体上移 2 倍到 27200 Hz、13600 只剩裙边。eq/arbmag 已在 a879ed8c
+  改用设备率，comp 为同批 C-04 唯一残留。
+- **修法**：`CompressorCommit` 新增 `tableFs` 参数，三处建表调用改用
+  它；legacy 内部调用方（CompressorEnable / CompressorSetParam /
+  CompressorSetGain）传 `jdsp->fs`（立体声语义不变）；宿主
+  `apply_comp`（engine/chain/engine_chain.cpp，非 legacy）按路径传率：
+  离散 MC 传设备率 `h->sample_rate`、其余传 `jdsp->fs`，并以新增字段
+  `JamesDSPLib::compTableFs` 记录已提交表率，路径率变化时强制全量
+  刷新使表自动收敛。路径判读用 pending 拓扑（`pending_mode`）而非
+  active：提交在控制线程发生，active 要等 RT 消费 pending 几何后才
+  更新，按 active 判读会让「先设几何、再设参数」的宿主序列永远按旧
+  模式建表且无重提交触发点（首版修复实测无效后定罪改判）。不增加
+  RT 分配/锁/IO，提交仍走影子槽换指针。
+- **行为影响**：立体声/矩阵路径建表率不变（恒 jdsp->fs），声音不变；
+  离散 MC 在 48k 设备率下与旧行为一致（表率同为 48000），仅 96k/192k
+  离散场景的频段落点回到与 48k 一致的位置。
+- **验收**：`smoke_mc_comp_rate`（48k/96k/192k 三档、13600 Hz 热正弦、
+  仅 gain6=-0.9：48k/96k 峰值 < 0.35 且相对差 < 30%，192k 落点回归
+  峰值 < 0.20——其深度与 48k 的约五成相对差属 legacy CWT 网格率
+  相关性，另登记 ENG-6 观察）；既有 comp 系列 SMOKE（smoke_comp /
+  smoke_mc_comp_persch / smoke_comp_band_order / smoke_comp_race /
+  smoke_b1d_comp_startup）回归。
+- **上游同步冲突风险**：中（改 `CompressorCommit` 签名与 `JamesDSPLib`
+  布局；升级时须核对全部提交调用点都显式传构建率，且宿主侧路径率
+  选择与 compTableFs 收敛逻辑同步移植）。
+
+## P-071 jdspController.c + jdsp_header.h — 立体声 vendor 混响 freeverb.width 真加宽（2026-11-30，ENG-2 / H-06① 残留，用户裁定）
+
+- **问题**：`freeverb.width` 语义域 [0.2, 2.0]，MC FDN 路径全域兑现
+  （湿声 side×width）；立体声 vendor（Progenitor2）路径的原生 width
+  域只有 0..1，宿主 `apply_reverb` 把 >1 饱和为 1.0、仅 erefwidth
+  公式部分补偿——同一参数在两条路径下行为不一致。
+- **修法**：vendor 仍按 width=1.0 渲染（原生参数与既有音色不动）。
+  `JamesDSPLib` 新增 `auraFvWidth`（真实宽度，宿主 apply_reverb 在
+  自定义路径写入、预设路径复位 1.0）与 `auraWidthSnap[2]` 快照——
+  快照空间由 `jdsp_create_block_storage` 在块存储内追加两分区
+  （ASRC 时各 scratch、否则各 blockSizeMax），经
+  `jdsp_install_block_storage` 与 tmpBuffer 同步安装/回收，容量记
+  `auraWidthSnapCap`。`stage_reverb` 在 enabled 分支：width>1 且
+  快照可用时先快照 tmpBuffer[0/1]，`ReverbProcess` 后以差值（混响
+  贡献量）做 M/S 分解，侧分量按真实 width 放大、中分量不动再写回；
+  fx gain 在加宽之后施加。width<=1 或快照不可用时逐样本不变。
+- **行为影响**：仅立体声/矩阵/双耳路径 + 自定义混响 + width>1 时
+  尾音变宽（干声与中分量不动）；其余场景与旧行为逐样本一致。RT
+  路径只多两次块内 memcpy 与逐样本乘加，无分配/锁/IO。
+- **验收**：`smoke_freeverb_width_widen`（双声道矩阵、wet=1/dry=0、
+  单声道噪声突发后晚期尾音：width=2 side 能量 >2.2 倍于 width=1、
+  mid 能量比 [0.6, 1.6]）；`smoke_freeverb_width_contract` 钉双路径
+  口径与 P-071 在位。
+- **上游同步冲突风险**：中（改 `JamesDSPLib` 布局、块存储切分与
+  stage_reverb；升级时须同步移植快照分区与差值加宽，且核对
+  jdsp_create/install_block_storage 的全部调用点）。

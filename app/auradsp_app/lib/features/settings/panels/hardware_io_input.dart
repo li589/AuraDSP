@@ -29,7 +29,12 @@ class _InputLayer extends StatelessWidget {
                 Text(l.inputLayerTitle,
                     style: sectionOf(p, color: p.text)),
                 const SizedBox(width: AuraSpace.xs),
-                InfoBadge(message: l.tooltipInputWasapi),
+                // 第四十四轮 S2（user 裁定）：VAIO 输入指引（简化
+                // 版）自子面板末行移入本气泡；ASIO 指引同型移入。
+                InfoBadge(
+                    message: model.pipelineInput == AudioModes.inputVaio
+                        ? l.ioVaioGuideShort
+                        : l.tooltipInputWasapi),
               ],
             ),
             AuraSwitch(
@@ -66,8 +71,11 @@ class _InputLayer extends StatelessWidget {
             _WasapiInputSubpanel(model: model)
           else if (model.pipelineInput == AudioModes.inputVaio)
             _VaioInputSubpanel(model: model)
+          // ASIO 范式有专属 I/O 面板（_AsioIoPanel）；管线输入
+          // 自 S1 起不再有 ASIO 选项，存量组合经迁移提升为
+          // ASIO 范式，此处无第三种可达状态。
           else
-            _VirtualAsioInputSubpanel(model: model),
+            const SizedBox.shrink(),
         ],
       ],
     );
@@ -242,11 +250,9 @@ class _WasapiInputSubpanel extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          curDev.isEmpty ? l.ioLoopbackDesc : l.ioExclusiveDesc,
-          style: monoOf(p, size: 10, color: p.textDim),
-        ),
+        // 第三十七轮（业主目检裁定）：末行模式说明文字删除
+        // （原「默认内录/环回模式：实时…」与独占说明）——下拉
+        // 项上的环回/录音标签已表意。
       ],
     );
   }
@@ -256,22 +262,44 @@ class _VaioInputSubpanel extends StatelessWidget {
   final AppModel model;
   const _VaioInputSubpanel({required this.model});
 
+  // 端点声道数 -> 布局名（与音频页声道档位口径一致：2=Stereo、
+  // 4=4.0、6=5.1、8=7.1；其余档位直写声道数）。
+  static String _layoutLabel(int ch) => switch (ch) {
+        1 => 'Mono',
+        2 => 'Stereo',
+        4 => '4.0',
+        6 => '5.1',
+        8 => '7.1',
+        _ => '$ch ch',
+      };
+
+  static String _rateLabel(int rate) => rate % 1000 == 0
+      ? '${rate ~/ 1000} kHz'
+      : '${(rate / 1000).toStringAsFixed(1)} kHz';
+
   @override
   Widget build(BuildContext context) {
-    final p = paletteOf(context);
     final active = model.vaioActive;
     final l = l10nOf(context);
+    // r57 P1（user 建议）：端点括号内显示系统实时声道布局，并新增
+    // 工作格式行（系统设置的位深/采样率）——数据源为设备扫描的端点
+    // 共享格式（统一系统监听在格式变更时触发重扫）。未扫到格式时
+    // 回退旧静态文案且不显示工作格式行（不编造数值）。
+    final ep = model.vaioRenderEndpoint;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _InfoRow(l.ioInputLabel, l.ioVaioEndpointDesc),
+        _InfoRow(
+            l.ioInputLabel,
+            (ep != null && ep.ch > 0)
+                ? l.ioVaioEndpointDescLayout(_layoutLabel(ep.ch))
+                : l.ioVaioEndpointDesc),
         _InfoRow(l.ioChannelStatus, active ? l.ioVaioActive : l.ioVaioReady),
-        const SizedBox(height: 2),
-        Text(
-          l.ioVaioGuide,
-          style: monoOf(p, size: 10, color: p.textDim),
-        ),
+        if (ep != null && ep.rate > 0 && ep.bits > 0)
+          _InfoRow(l.ioWorkFormat,
+              l.ioWorkFormatValue(ep.bits, _rateLabel(ep.rate))),
+        // 指引文案已移至输入层标题旁气泡（第四十四轮 S2）。
       ],
     );
   }
@@ -283,7 +311,6 @@ class _VirtualAsioInputSubpanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = paletteOf(context);
     final active = model.asioActive;
     final l = l10nOf(context);
 
@@ -292,11 +319,7 @@ class _VirtualAsioInputSubpanel extends StatelessWidget {
       children: [
         _InfoRow(l.ioInputLabel, 'AuraDSP Virtual ASIO Client Stream'),
         _InfoRow(l.ioAsioChannelLabel, active ? l.ioAsioActive : l.ioAsioWait),
-        const SizedBox(height: 2),
-        Text(
-          l.ioAsioGuide,
-          style: monoOf(p, size: 10, color: p.textDim),
-        ),
+        // 指引文案已移至输入层标题旁气泡（第四十四轮 S2）。
       ],
     );
   }

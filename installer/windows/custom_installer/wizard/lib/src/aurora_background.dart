@@ -1,19 +1,31 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// 全窗极光背景：3 团缓慢漂移的径向光斑 + 暗角（设计 §4.2）。
+/// 全窗极光背景：3 团径向光斑 + 暗角（设计 §4.2）。
 ///
-/// 性能口径：不要用 AnimationController.repeat() —— 它按 vsync 60fps
-/// 全窗重绘 4 个大半径 RadialGradient（每帧新建 Shader），实测能把 GPU
-/// 推到 75%、内存推到 1G+。改为 24 档量化 + 900ms Timer（约 1.1fps），
-/// 并用 RepaintBoundary 隔离内容层，重绘成本降到原来的约 2%。
-/// 2026-11-12 再降载：安装/卸载运行中与等待提权时经 [auroraFrozen]
-/// 冻结步进（重活期间背景静止）；窗口不可见（生命周期非 resumed）
-/// 时同样停表——软件渲染环境下每次全窗渐变重绘都是整屏 shader 填充。
+/// 性能口径（第四十九轮 S5b 三轮实测、二分定罪，订正此前
+/// 「步进相位撑爆缓存」的误判）：
+/// - 病灶是「全窗大半径径向渐变 CustomPaint 挂在窗口根部」
+///   本身：开发机（虚拟显示适配器，GPU 共享内存走系统
+///   RAM）实测向导欢迎页空闲 Private 1.5–2.6GB、GPU
+///   Shared 最高 1.9GB；动画版与静态单相位版同病（静态
+///   版 1.49GB/1.41GB），换软件渲染仍 1.09GB——与帧率、
+///   相位数、GPU 后端都无关，是该渐变层在共享内存型
+///   适配器上的光栅资源膨胀。同机主应用空闲仅 425MB；
+///   宾机（VMware 适配器同路径）见约 600MB。
+/// - 二分实证：同版向导仅把背景换纯色 → WS 226MB /
+///   GPU Shared 144MB。故修复不靠降帧率：启动时把极光
+///   用 PictureRecorder 预渲染成一张 512×334 的静态图
+///   （窗口固定 920×600、同宽高比；渐变本身柔和，拉伸
+///   填充无可见差异），此后只是一张小位图的合成，全窗
+///   渐变层彻底退出光栅路径。
+/// [auroraFrozen] 保留为兼容开关（app 层仍写它），静态
+/// 实现下无实际作用。
 class AuroraBackground extends StatefulWidget {
   const AuroraBackground({super.key, required this.child});
   final Widget child;
@@ -22,65 +34,52 @@ class AuroraBackground extends StatefulWidget {
   State<AuroraBackground> createState() => _AuroraBackgroundState();
 }
 
-/// 背景冻结开关（app 层在运行安装/卸载或等待提权时置位）：
-/// 冻结期间极光停留在当前档位，不再周期重绘。
-final ValueNotifier<bool> auroraFrozen = ValueNotifier<bool>(false);
-
-class _AuroraBackgroundState extends State<AuroraBackground>
-    with WidgetsBindingObserver {
-  static const int _steps = 24;
-  Timer? _timer;
-  int _step = 0;
-  bool _lifecycleResumed = true;
-
-  bool get _shouldRun =>
-      _lifecycleResumed && !auroraFrozen.value;
-
-  void _syncTimer() {
-    if (_shouldRun) {
-      _timer ??= Timer.periodic(const Duration(milliseconds: 900), (_) {
-        if (!mounted) return;
-        setState(() => _step = (_step + 1) % _steps);
-      });
-    } else {
-      _timer?.cancel();
-      _timer = null;
-    }
-  }
+class _AuroraBackgroundState extends State<AuroraBackground> {
+  ui.Image? _image;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    auroraFrozen.addListener(_syncTimer);
-    _syncTimer();
+    _render();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _lifecycleResumed = state == AppLifecycleState.resumed;
-    _syncTimer();
+  Future<void> _render() async {
+    const size = Size(512, 334);
+    final recorder = ui.PictureRecorder();
+    const _AuroraPainter(0.3).paint(Canvas(recorder), size);
+    final image = await recorder.endRecording().toImage(512, 334);
+    if (!mounted) {
+      image.dispose();
+      return;
+    }
+    setState(() => _image = image);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    auroraFrozen.removeListener(_syncTimer);
-    _timer?.cancel();
+    _image?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _AuroraPainter(_step / _steps),
-      child: RepaintBoundary(child: widget.child),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Aurora.bg),
+        if (_image != null) RawImage(image: _image, fit: BoxFit.fill),
+        RepaintBoundary(child: widget.child),
+      ],
     );
   }
 }
 
+/// 背景冻结开关（历史兼容：app 层在运行安装/卸载或等待提权
+/// 时置位；背景已静态化，置位无实际效果，保留防调用点失效）。
+final ValueNotifier<bool> auroraFrozen = ValueNotifier<bool>(false);
+
 class _AuroraPainter extends CustomPainter {
-  _AuroraPainter(this.t);
+  const _AuroraPainter(this.t);
   final double t; // 0..1
 
   @override

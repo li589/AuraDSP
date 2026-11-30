@@ -1,7 +1,7 @@
 name: auradsp_app
 description: "AuraDSP — 跨平台音频效果应用（UI 层）。APP = AuraDSP Engines + UI 主体框架。"
 publish_to: "none"
-version: 0.1.0+1
+version: 0.1.0
 
 environment:
   sdk: ^3.13.5
@@ -35,6 +35,7 @@ flutter:
   assets:
     - assets/presets/defaults.json
     - assets/presets/factory/
+    - assets/milkdrop/
     - assets/presets/plugin_tables.json
     - assets/tray_icon.ico
     - assets/tray_icon.png
@@ -44,6 +45,8 @@ flutter:
   shaders:
     - shaders/aurora_wave.frag
     - shaders/neon_tunnel.frag
+    - shaders/nebula_flow.frag
+    - shaders/harmonic_warp.frag
 
   fonts:
     - family: AuraDisplay

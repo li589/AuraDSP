@@ -102,11 +102,14 @@ extension StateChain on AppModel {
   // ---- 处理链顺序 / stage 索引 / 组开关 ----
 
   void setGraphOrder(String order) {
-    graphOrder = order;
+    // SES-4：入口统一规范化（重复/未知/残缺/超长串收敛为引擎可
+    // 接受的 12 id 恰好各一次），存储与下发同值，不再出现 UI 按
+    // 收敛序展示、引擎却拒收保持旧序的不一致。
+    graphOrder = AppModel.normalizeChainOrder(order);
     send({
       'cmd': 'setParamStr',
       'id': 'graph.order',
-      'text': AppModel.filterVendorOrder(order),
+      'text': AppModel.filterVendorOrder(graphOrder!),
     });
     // chainOrder 在 snapshot/会话 schema 内，必须持久化，
     // 否则处理链重排重启即丢（此前唯一漏掉的大类用户动作）。
@@ -276,6 +279,8 @@ extension StateChain on AppModel {
     for (var i = 0; i < 8; i++) {
       setLiveprogParam(i, lpParams[i]);
     }
+    _notifyUi();
+    scheduleLiveprogProbe(multichannel: false, immediate: true);
     scheduleAutoSave();
   }
 
@@ -289,6 +294,9 @@ extension StateChain on AppModel {
       'value': on ? 1 : 0,
       'isFloat': false,
     });
+    if (on) {
+      scheduleLiveprogProbe(multichannel: false, immediate: true);
+    }
     scheduleAutoSave();
   }
 
@@ -323,6 +331,9 @@ extension StateChain on AppModel {
       'value': on ? 1 : 0,
       'isFloat': false,
     });
+    if (on) {
+      scheduleLiveprogProbe(multichannel: true, immediate: true);
+    }
     scheduleAutoSave();
   }
 
@@ -349,6 +360,8 @@ extension StateChain on AppModel {
       lpMcParams[index] = v;
     }
     setFloat('liveprogmc.param${index + 1}', v);
+    _notifyUi();
+    scheduleLiveprogProbe(multichannel: true);
   }
 
   void setLiveprogMcCode(String text) {
@@ -376,6 +389,8 @@ extension StateChain on AppModel {
     lpMcCode = normalized;
     lpMcDraftCode = normalized;
     send({'cmd': 'setParamStr', 'id': ParamId.lpMcCode, 'text': normalized});
+    _notifyUi();
+    scheduleLiveprogProbe(multichannel: true, immediate: true);
     scheduleAutoSave();
   }
 
@@ -387,8 +402,267 @@ extension StateChain on AppModel {
      * （config_and_presets Liveprog v2 用例抓到）。 */
     if (index >= 0 && index < 8) {
       lpSliderValues[index + 1] = v;
+      lpParams[index] = v;
     }
     setFloat('liveprog.param${index + 1}', v);
+    _notifyUi();
+    scheduleLiveprogProbe(multichannel: false);
+  }
+
+  static int _lpProbeChannelIndex(
+    String spectrumChannel, {
+    required bool multichannel,
+  }) {
+    if (multichannel) {
+      return switch (spectrumChannel) {
+        'FL' => 0,
+        'FR' => 1,
+        'C' => 2,
+        'LFE' => 3,
+        'SL' => 4,
+        'SR' => 5,
+        'BL' => 6,
+        'BR' => 7,
+        _ => -1,
+      };
+    }
+    return switch (spectrumChannel) {
+      'FL' => 0,
+      'FR' => 1,
+      _ => -1,
+    };
+  }
+
+  List<double> effectiveLiveprogParams({required bool multichannel}) {
+    final values = multichannel ? lpMcSliderValues : lpSliderValues;
+    final legacy = multichannel ? lpMcParams : lpParams;
+    final metas = multichannel ? lpMcSliderMetas : lpSliderMetas;
+    var maxIdx = 8;
+    for (final k in values.keys) {
+      if (k > maxIdx && k <= 64) maxIdx = k;
+    }
+    for (final k in metas.keys) {
+      if (k > maxIdx && k <= 64) maxIdx = k;
+    }
+    return List<double>.generate(maxIdx, (i) {
+      final idx = i + 1;
+      if (values.containsKey(idx)) return values[idx]!;
+      if (i < legacy.length) return legacy[i];
+      return metas[idx]?.defaultVal ?? 0.0;
+    }, growable: false);
+  }
+
+  static String _lpCodeDigest(String code) {
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (var i = 0; i < code.length; i++) {
+      final c = code.codeUnitAt(i);
+      h1 = ((h1 ^ c) * 0x01000193) & 0xffffffff;
+      h2 = (((h2 << 5) - h2) ^ (c + i)) & 0xffffffff;
+    }
+    return '${code.length}:${h1.toRadixString(16)}:${h2.toRadixString(16)}';
+  }
+
+  static String liveprogProbeKey({
+    required bool multichannel,
+    required int probeChannel,
+    required String code,
+    required int sampleRate,
+    required List<double> params,
+  }) {
+    final sb = StringBuffer()
+      ..write(multichannel ? 'mc' : 'st')
+      ..write('|')
+      ..write(sampleRate)
+      ..write('|')
+      ..write(probeChannel)
+      ..write('|')
+      ..write(_lpCodeDigest(code))
+      ..write('|');
+    for (var i = 0; i < params.length; i++) {
+      if (i > 0) sb.write(',');
+      sb.write(params[i].toStringAsFixed(4));
+    }
+    return sb.toString();
+  }
+
+  ({double fMax, List<double> gainsDb})? cachedLiveprogResponse({
+    required bool multichannel,
+    required String spectrumChannel,
+  }) {
+    final code = (multichannel ? lpMcCode : lpCode)?.trim() ?? '';
+    if (code.isEmpty) return null;
+    final rawRate = engineRate > 0 ? engineRate : 48000;
+    final sr = multichannel ? rawRate : eqWorkingRateFor(rawRate);
+    final chIdx = _lpProbeChannelIndex(
+      spectrumChannel,
+      multichannel: multichannel,
+    );
+    final params = effectiveLiveprogParams(multichannel: multichannel);
+    final key = liveprogProbeKey(
+      multichannel: multichannel,
+      probeChannel: chIdx,
+      code: code,
+      sampleRate: sr,
+      params: params,
+    );
+    return (multichannel ? lpMcResponseCache : lpResponseCache)[key];
+  }
+
+  Future<void> _probeLiveprogNow({
+    required bool multichannel,
+    required String spectrumChannel,
+    bool force = false,
+  }) async {
+    if (_testing || _disposed) return;
+    final code = (multichannel ? lpMcCode : lpCode)?.trim() ?? '';
+    if (code.isEmpty) return;
+    final rawRate = engineRate > 0 ? engineRate : 48000;
+    final sr = multichannel ? rawRate : eqWorkingRateFor(rawRate);
+    final chIdx = _lpProbeChannelIndex(
+      spectrumChannel,
+      multichannel: multichannel,
+    );
+    final params = effectiveLiveprogParams(multichannel: multichannel);
+    final key = liveprogProbeKey(
+      multichannel: multichannel,
+      probeChannel: chIdx,
+      code: code,
+      sampleRate: sr,
+      params: params,
+    );
+    final cache = multichannel ? lpMcResponseCache : lpResponseCache;
+    if (force) {
+      cache.remove(key);
+      _lpProbeFailedKeys.remove(key);
+    }
+    if (cache.containsKey(key) ||
+        _lpProbeInFlight.contains(key) ||
+        _lpProbeFailedKeys.contains(key)) {
+      return;
+    }
+    final lib = _probeLib;
+    if (lib == null) return;
+    final enginePath = AuraDspLib.loadedPath;
+    final fMax = math.min(
+      AuraDspLib.responseFMax(sampleRate: sr),
+      AuraDspLib.responseFMax(sampleRate: rawRate),
+    );
+    _lpProbeInFlight.add(key);
+    try {
+      final db = await Isolate.run(() {
+        final l = AuraDspLib.load(enginePath);
+        return l.measureLiveprogResponse(
+          code,
+          sr,
+          params: params,
+          channel: chIdx,
+          multichannel: multichannel,
+          nPoints: AppModel.lpResponsePoints,
+          fMax: fMax,
+        );
+      });
+      if (_disposed) return;
+      if (db == null) {
+        if (_lpProbeFailedKeys.length >= 64) {
+          _lpProbeFailedKeys.remove(_lpProbeFailedKeys.first);
+        }
+        _lpProbeFailedKeys.add(key);
+      } else {
+        if (cache.length >= 24) {
+          cache.remove(cache.keys.first);
+        }
+        cache[key] = (fMax: fMax, gainsDb: db);
+        _notifyUi();
+      }
+    } catch (e, st) {
+      swallow(e, st);
+      if (_lpProbeFailedKeys.length >= 64) {
+        _lpProbeFailedKeys.remove(_lpProbeFailedKeys.first);
+      }
+      _lpProbeFailedKeys.add(key);
+    } finally {
+      _lpProbeInFlight.remove(key);
+    }
+  }
+
+  void ensureLiveprogResponse(String spectrumChannel) {
+    _lpActiveSpectrumChannel = spectrumChannel;
+    if (_testing || _disposed) return;
+    if (lpEnabled && (lpCode?.trim().isNotEmpty ?? false)) {
+      unawaited(
+        _probeLiveprogNow(
+          multichannel: false,
+          spectrumChannel: spectrumChannel,
+        ),
+      );
+    }
+    if (lpMcEnabled &&
+        effectiveChannelCount > 2 &&
+        (lpMcCode?.trim().isNotEmpty ?? false)) {
+      unawaited(
+        _probeLiveprogNow(
+          multichannel: true,
+          spectrumChannel: spectrumChannel,
+        ),
+      );
+    }
+  }
+
+  Future<void> refreshLiveprogResponseNow(String spectrumChannel) async {
+    _lpActiveSpectrumChannel = spectrumChannel;
+    if (_testing || _disposed) return;
+    final tasks = <Future<void>>[];
+    if (lpEnabled && (lpCode?.trim().isNotEmpty ?? false)) {
+      tasks.add(
+        _probeLiveprogNow(
+          multichannel: false,
+          spectrumChannel: spectrumChannel,
+          force: true,
+        ),
+      );
+    }
+    if (lpMcEnabled &&
+        effectiveChannelCount > 2 &&
+        (lpMcCode?.trim().isNotEmpty ?? false)) {
+      tasks.add(
+        _probeLiveprogNow(
+          multichannel: true,
+          spectrumChannel: spectrumChannel,
+          force: true,
+        ),
+      );
+    }
+    if (tasks.isNotEmpty) {
+      await Future.wait(tasks);
+    }
+  }
+
+  void scheduleLiveprogProbe({bool? multichannel, bool immediate = false}) {
+    _lpResponseTimer?.cancel();
+    if (_testing || _disposed) return;
+    final ch = _lpActiveSpectrumChannel;
+    void kick() {
+      _lpResponseTimer = null;
+      if (_testing || _disposed) return;
+      if (multichannel != true &&
+          lpEnabled &&
+          (lpCode?.trim().isNotEmpty ?? false)) {
+        unawaited(_probeLiveprogNow(multichannel: false, spectrumChannel: ch));
+      }
+      if (multichannel != false &&
+          lpMcEnabled &&
+          effectiveChannelCount > 2 &&
+          (lpMcCode?.trim().isNotEmpty ?? false)) {
+        unawaited(_probeLiveprogNow(multichannel: true, spectrumChannel: ch));
+      }
+    }
+
+    if (immediate) {
+      scheduleMicrotask(kick);
+    } else {
+      _lpResponseTimer = Timer(const Duration(milliseconds: 80), kick);
+    }
   }
 
   // ---- 卷积 / VDC / DDC ----
@@ -448,6 +722,11 @@ extension StateChain on AppModel {
       'value': 0,
       'isFloat': false,
     });
+    // [用户实测 2026-11-29] convolver.clear 数值参数不在 APO 参数表里，
+    // 宿主直接丢弃——清除后 APO 引擎继续处理旧 IR，getParams 回读把
+    // ready/文件名镜像回来，UI 上"文件又回来了"。空路径串两条通道都
+    // 认识（主引擎 set_convolver_ir_path('') 与 APO str 槽卸载）。
+    send({'cmd': 'setParamStr', 'id': ParamId.convIrPath, 'text': ''});
     scheduleAutoSave();
   }
 
@@ -457,30 +736,49 @@ extension StateChain on AppModel {
       if (!read.ok) return;
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
       final lines = read.text!.split(RegExp(r'\r?\n'));
-      final rates = <String>[];
-      int maxPoles = 0;
+      // VDC 文件可为多个采样率各带一组系数（SR_44100/SR_48000/…），
+      // 引擎按设备率选组。UI 只展示与本机设备率匹配的那组；
+      // 文件不含设备率时列出可选组，不再向用户暴露阶数等实现细节
+      // （[用户裁定 2026-11-30]）。
+      final rates = <int>[];
       for (final line in lines) {
         if (line.startsWith('SR_')) {
           final parts = line.split(':');
           if (parts.isNotEmpty) {
-            final sr = parts[0].replaceAll('SR_', '');
-            rates.add('$sr Hz');
-            if (parts.length > 1) {
-              final coeffs = parts[1].split(',');
-              final stages = coeffs.length ~/ 5;
-              if (stages > maxPoles) maxPoles = stages;
-            }
+            final sr = int.tryParse(parts[0].replaceAll('SR_', ''));
+            if (sr != null && sr > 0) rates.add(sr);
           }
         }
       }
-      ddcDetails = rates.isNotEmpty
-          ? '${rates.join(', ')} · ${maxPoles > 0 ? '$maxPoles 阶双二阶' : '校准矩阵'}'
-          : '已解析校准矩阵';
+      if (rates.isEmpty) {
+        ddcDetails = null;
+      } else {
+        final device = engineRate > 0 ? engineRate : 48000;
+        final matched = rates.contains(device) ? device : null;
+        ddcDetails = matched != null
+            ? '$matched Hz'
+            : rates.map((r) => '$r Hz').join(' / ');
+      }
     } catch (e, st) {
       swallow(e, st);
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
       ddcDetails = '已加载校准文件';
     }
+  }
+
+  void clearVdc() {
+    // [用户实测 2026-11-29] DDC 此前没有任何清除入口。空路径串两条通道
+    // 都会卸载（主引擎 set_ddc_load('') → DDCClear；APO str 槽 → 同），
+    // 引擎卸载后回读自然把 ready/文件名镜像回「未加载」。
+    ddcPath = null;
+    ddcFileName = null;
+    ddcDetails = null;
+    ddcReady = false;
+    _notifyUi();
+    send({'cmd': 'setParamStr', 'id': ParamId.ddcLoad, 'text': ''});
+    // D3 同款：字符串参数走 meta 通道，主动 getParams 让 ddcReady 立即翻转。
+    _toIso?.send({'cmd': 'getParams'});
+    scheduleAutoSave();
   }
 
   void loadVdc(String path) {

@@ -78,8 +78,10 @@ class _OutputLayer extends StatelessWidget {
           ] else if (model.pipelineOutput == AudioModes.outputVaio)
             HbBuilder(tick: model.hbTick,
                 builder: (_) => _VaioOutputSubpanel(model: model))
+          // ASIO 范式有专属 I/O 面板（_AsioIoPanel）；管线输出
+          // 自 S1 起不再有 ASIO 选项，此处无第三种可达状态。
           else
-            _AsioClientOutputSubpanel(model: model),
+            const SizedBox.shrink(),
         ],
       ],
     );
@@ -113,12 +115,6 @@ class _WasapiOutputSubpanel extends StatelessWidget {
         curDev.isNotEmpty && matched == null && model.pipelinePairConflicts;
     final offlineShown = curDev.isNotEmpty && matched == null && !curExcluded;
     final noItems = inputBlocksDefault && outputs.isEmpty && !offlineShown;
-    // 项 4 诚实呈现（第七轮 S2）：合成链为桥链（VAIO/ASIO）时本
-    // 下拉的设备字段不被链路消费（只供捕获链）——与输入侧
-    // overriddenByVaio 同口径：说明行 + 置灰，不再假装切换有效
-    // （实测：输入 VAIO 时切「系统默认渲染」无事发生且无提示）。
-    final overriddenByBridge = model.pipelineChain == PipelineChain.vaio ||
-        model.pipelineChain == PipelineChain.asio;
     // 桥落点形态（业主 2026-11-12 裁定）：VAIO 桥链 + WASAPI
     // 输出时下方紧接着落点面板（物理输出下拉/采样率/已处理帧/
     // 输出端点俱全），本块只保留标题行——原先的桥链说明行、置
@@ -127,7 +123,7 @@ class _WasapiOutputSubpanel extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _InfoRow(l.outputWasapi, l.ioWasapiRenderDesc),
+          _InfoRow(l.ioModeLabel, l.outputWasapi),
         ],
       );
     }
@@ -135,15 +131,7 @@ class _WasapiOutputSubpanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _InfoRow(l.outputWasapi, l.ioWasapiRenderDesc),
-        if (overriddenByBridge) ...[
-          _InfoRow(
-              l.outputDeviceLabel,
-              model.pipelineChain == PipelineChain.vaio
-                  ? l.ioOutputOverriddenByVaio
-                  : l.ioOutputOverriddenByAsio),
-          const SizedBox(height: AuraSpace.xs),
-        ],
+        _InfoRow(l.ioModeLabel, l.outputWasapi),
         const SizedBox(height: AuraSpace.xs),
         Row(
           children: [
@@ -243,11 +231,9 @@ class _WasapiOutputSubpanel extends StatelessWidget {
                     : (outputs.isEmpty && !inputBlocksDefault
                         ? l.ioNoOutputDevices
                         : null),
-                onChanged: overriddenByBridge
-                    ? null
-                    : (v) {
-                        if (v != null) model.setPipelineOutputDevice(v);
-                      },
+                onChanged: (v) {
+                  if (v != null) model.setPipelineOutputDevice(v);
+                },
               ),
             ),
             const SizedBox(width: AuraSpace.xs),
@@ -307,63 +293,44 @@ class _VaioOutputSubpanel extends StatelessWidget {
     final selectedValue = matched != null
         ? matched.name
         : (curEndpoint.isEmpty ? '' : curEndpoint);
-    // 第七轮 S2（项 4 同口径）：合成链为 ASIO 桥时 VAIO 物理落点
-    // 不被消费——说明行 + 置灰，与 WASAPI 输出子面板一致。
-    final overriddenByAsio = model.pipelineChain == PipelineChain.asio;
-
     return ListenableBuilder(
       listenable: model,
       builder: (_, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!asBridgeLanding) ...[
-          Container(
-            padding: const EdgeInsets.all(AuraSpace.sm),
-            decoration: BoxDecoration(
-              color: p.panelRaised,
-              borderRadius: BorderRadius.circular(AuraRadius.sm),
-              border: Border.all(color: p.warning.withValues(alpha: 0.4)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 16, color: p.warning),
-                    const SizedBox(width: AuraSpace.xs),
-                    Expanded(
-                      child: Text(l.virtualSinkNotice,
-                          style: captionOf(p, color: p.warning)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AuraSpace.sm),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(l.monitorMirroring, style: labelOf(p, size: 12)),
-                    // 全面复审 S3（ASIO-2）：监听镜像全仓无消费端
-                    // （桥内 g_mirror 是参数镜像、非音频分路），真
-                    // 实现需第二路渲染泵、属新功能——开关置灰并在
-                    // hint 明示未实现，待业主裁定（遗留登记）。
-                    const AuraSwitch(value: false, onChanged: null),
-                  ],
-                ),
-                Text(l.monitorMirroringHint,
-                    style: monoOf(p, size: 10, color: p.textDim)),
-              ],
-            ),
+          // 业主 2026-11-14 裁定：虚拟端点说明整框常显太占版面，
+          // 收进监听镜像行尾的问号气泡（InfoBadge，与第十二轮 D
+          // 的 APO 范式说明同形态）。2×2 口径（r65 S4）：本面板
+          // 仅在输出轴 = VAIO 时出现，开关即镜像开关（裁定 2）、
+          // 下方下拉即镜像目标（裁定 1）；说明文案按输入轴分格。
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l.monitorMirroring, style: labelOf(p, size: 12)),
+                  const SizedBox(width: AuraSpace.xs),
+                  InfoBadge(
+                      message: model.pipelineInput == AudioModes.inputVaio
+                          ? l.virtualSinkNoticeVaioIn
+                          : l.virtualSinkNotice),
+                ],
+              ),
+              AuraSwitch(
+                value: model.monitorMirroring,
+                onChanged: (v) => model.setMonitorMirroring(v),
+              ),
+            ],
           ),
           const SizedBox(height: AuraSpace.sm),
-          ],
-          if (overriddenByAsio) ...[
-            _InfoRow(l.ioPhysicalOutput, l.ioOutputOverriddenByAsio),
-            const SizedBox(height: AuraSpace.sm),
           ],
           Row(children: [
             SizedBox(
                 width: 104,
-                child: Text(l.ioPhysicalOutput,
+                child: Text(
+                    asBridgeLanding ? l.ioPhysicalOutput : l.ioMirrorTarget,
                     style: labelOf(p, size: 12, color: p.textDim))),
             Expanded(
               child: AuraDropdown<String>(
@@ -436,11 +403,9 @@ class _VaioOutputSubpanel extends StatelessWidget {
                     ),
                 ],
                 hint: endpoints.isEmpty ? l.ioNoPhysicalOutputs : null,
-                onChanged: overriddenByAsio
-                    ? null
-                    : (v) {
-                        if (v != null) model.setVaioOutputEndpoint(v);
-                      },
+                onChanged: (v) {
+                  if (v != null) model.setVaioOutputEndpoint(v);
+                },
               ),
             ),
             const SizedBox(width: AuraSpace.xs),
@@ -449,14 +414,23 @@ class _VaioOutputSubpanel extends StatelessWidget {
                 onTap: () => model.refreshVaioDetect()),
           ]),
           if (info['note'] is String && (info['note'] as String).isNotEmpty)
-            _InfoRow('AuraVAIO', '${info['note']}'),
+            // 端点被占用（0x8889000A）只给一句人话（第四十七轮
+            // S4，user 裁定：Windows 口吻，不提进程/十六进制）；
+            // 其余 note 仍为诊断原文。
+            _InfoRow(
+                'AuraVAIO',
+                (info['note'] as String)
+                        .toUpperCase()
+                        .contains('0X8889000A')
+                    ? l.vaioDeviceInUse
+                    : '${info['note']}'),
           if (model.vaioActive) ...[
             if (info['sr'] is num)
               // 全面复审 S2（VAIO-6）：声道数读桥真值，不再硬编码 2 ch。
               _InfoRow(l.sampleRate,
                   '${(info['sr'] as num).toInt()} Hz / ${(info['channels'] as num?)?.toInt() ?? 2} ch'),
             if (info['frames'] is num)
-              _InfoRow(l.ioProcessedFrames, '${(info['frames'] as num).toInt()} frames'),
+              _ProcessedFramesRow(model: model),
             // 全面复审 S2（VAIO-8）：格式重同步计数与参数应用失败数
             // 上屏（此前只进日志，切歌噪声排障无从看起）。
             if ((info['fmtResyncs'] as num?)?.toInt() != null &&
@@ -481,6 +455,42 @@ class _VaioOutputSubpanel extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 已处理帧行（第四十四轮 S2，user 裁定）：独立 1 秒节流
+/// 刷新——此前随 VAIO 面板在任意模型通知时重建（高频跳动），
+/// 且原始整数无极值处理。数值格式走 formatFrameCount。
+class _ProcessedFramesRow extends StatefulWidget {
+  final AppModel model;
+  const _ProcessedFramesRow({required this.model});
+
+  @override
+  State<_ProcessedFramesRow> createState() => _ProcessedFramesRowState();
+}
+
+class _ProcessedFramesRowState extends State<_ProcessedFramesRow> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final frames = (widget.model.vaioInfo['frames'] as num?)?.toInt() ?? 0;
+    return _InfoRow(l.ioProcessedFrames, '${formatFrameCount(frames)} frames');
   }
 }
 
@@ -511,98 +521,3 @@ class _AsioClientOutputSubpanel extends StatelessWidget {
     );
   }
 }
-
-class _TestSourceChips extends StatelessWidget {
-  final AppModel model;
-  const _TestSourceChips({required this.model});
-
-  @override
-  Widget build(BuildContext context) {
-    final l = l10nOf(context);
-    return ListenableBuilder(
-      listenable: model,
-      builder: (_, _) => Wrap(
-        spacing: AuraSpace.sm,
-        runSpacing: AuraSpace.sm,
-        children: [
-          AuraChip(
-            l.srcTone,
-            icon: Icons.graphic_eq,
-            selected: model.playing && model.sourceKind == 'tone',
-            onTap: () => model.setSource('tone'),
-          ),
-          AuraChip(
-            l.srcPink,
-            icon: Icons.blur_on,
-            selected: model.playing && model.sourceKind == 'pink',
-            onTap: () => model.setSource('pink'),
-          ),
-          AuraChip(
-            l.srcFile,
-            icon: Icons.folder_open_outlined,
-            selected: model.playing &&
-                model.sourceKind == 'file' &&
-                model.sourceExt != 'mp3',
-            onTap: () async {
-              final path = await AuraPathPickerDialog.show(
-                context,
-                title: l.srcFile,
-                prompt: l.testAudioWavPrompt,
-                allowedExtensions: const ['wav'],
-                memorySlot: PathMemory.slotTestAudio,
-                confirmLabel: l.testAudioLoad,
-              );
-              if (path != null) {
-                model.setSource('file', path: path);
-              }
-            },
-          ),
-          AuraChip(
-            l.srcMp3,
-            icon: Icons.music_note_outlined,
-            selected: model.playing &&
-                model.sourceKind == 'file' &&
-                model.sourceExt == 'mp3',
-            onTap: () async {
-              final path = await AuraPathPickerDialog.show(
-                context,
-                title: l.srcMp3,
-                prompt: l.testAudioMp3Prompt,
-                allowedExtensions: const ['mp3'],
-                memorySlot: PathMemory.slotTestAudio,
-                confirmLabel: l.testAudioLoad,
-              );
-              if (path != null) {
-                model.setSource('file', path: path);
-              }
-            },
-          ),
-          if (model.sourceKind == 'file' && model.fileChannels > 2) ...[
-            AuraChip(
-              l.src51Fold,
-              icon: Icons.alt_route_rounded,
-              selected: model.source51Mode == 0,
-              onTap: () => model.setSource51Mode(0),
-            ),
-            AuraChip(
-              l.src51Pass,
-              icon: Icons.arrow_forward_rounded,
-              selected: model.source51Mode == 1,
-              onTap: () => model.setSource51Mode(1),
-            ),
-            InfoBadge(message: l.src51Hint),
-          ],
-          if (model.playing)
-            AuraChip(
-              l.srcStop,
-              icon: Icons.stop_rounded,
-              danger: true,
-              selected: true,
-              onTap: () => model.setSource('stop'),
-            ),
-        ],
-      ),
-    );
-  }
-}
-

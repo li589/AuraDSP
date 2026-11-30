@@ -36,6 +36,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 DIST_DIR = PROJECT_ROOT / "dist" / "resources"
 
+# 随包插件 bundle 身份（LSP-5）：与 assets/plugins/clap/README 及
+# 《LSP 插件 CLAP 发行实施规划》钉住的版本一致；升级 bundle 时
+# 同步改此处与 README。
+PLUGIN_BUNDLE_VERSION = "1.2.35"
+PLUGIN_BUNDLE_LICENSE = "LGPL-3.0-or-later"
+PLUGIN_BUNDLE_SOURCE = "https://github.com/lsp-plugins/lsp-plugins"
+
 
 def calculate_md5_bytes(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
@@ -57,7 +64,22 @@ def calculate_sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+class PackagingError(Exception):
+    """打包输入不完整（清单文件缺失等）——必须 fail-closed 中止，
+    绝不静默跳过后照常宣称成功（LSP-4）。"""
+
+
 def build_zip(zip_path: Path, items_to_include, root_dir: Path, custom_manifest=None):
+    # LSP-4：写包前先全量核对清单文件都在。旧实现边写边跳过缺失
+    # 文件，manifest 的 total_files 仍按应含数写、与实际脱节，
+    # 缺文件出包无人察觉。
+    missing = [rel for rel in items_to_include
+               if not (root_dir / rel).is_file()]
+    if missing:
+        raise PackagingError(
+            f"{zip_path.name} 清单文件缺失 {len(missing)} 个: "
+            + ", ".join(sorted(missing)[:8])
+            + (" …" if len(missing) > 8 else ""))
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     if zip_path.exists():
         zip_path.unlink()
@@ -104,6 +126,63 @@ def run_packaging():
     acoustic_addon_paths = set()
     community_addon_paths = set()
 
+    # 随包插件二进制（2026-11-29）：assets/plugins/ 下的 CLAP bundle 不进
+    # manifest.json（大二进制不版本化），按目录实扫纳入 core + full。
+    # core 内置保证开箱可用，full 可覆盖更新；跳过 .keep/README 等占位文件。
+    plugins_rel_paths = set()
+    plugins_dir = RESOURCE_DIR / "plugins"
+    if plugins_dir.is_dir():
+        for p in plugins_dir.rglob("*"):
+            if not p.is_file() or p.suffix.lower() not in (".clap", ".so"):
+                continue
+            # LSP-8：扫描白名单——冻结命名 lsp-plugins-clap-{平台}.clap
+            # 与 lsp-plugins 前缀的 .so 才算随包插件；目录里误放的
+            # 其它 .clap/.so 不静默入包，逐个点名警告后排除。
+            name = p.name.lower()
+            whitelisted = (
+                name.startswith("lsp-plugins-clap-")
+                if name.endswith(".clap")
+                else name.startswith("lsp-plugins"))
+            if not whitelisted:
+                print(f"警告: 插件目录含非冻结命名文件，已排除不打包: "
+                      f"{p.relative_to(RESOURCE_DIR).as_posix()}")
+                continue
+            rel = p.relative_to(RESOURCE_DIR).as_posix()
+            plugins_rel_paths.add(rel)
+    if plugins_rel_paths:
+        core_rel_paths.update(plugins_rel_paths)
+        full_rel_paths.update(plugins_rel_paths)
+        print(f"  • 随包插件纳入 core/full: {len(plugins_rel_paths)} 个 "
+              f"({', '.join(sorted(plugins_rel_paths))})")
+        # LSP-1/LSP-2：许可证与第三方声明必须与二进制同行。
+        # 有插件而缺许可证 = README 的随包声明造假，拒绝出包。
+        license_rel_paths = set()
+        for rel in ("plugins/clap/COPYING",
+                    "plugins/clap/COPYING.LESSER",
+                    "plugins/THIRD_PARTY_NOTICES.md",
+                    "plugins/clap/README.md"):
+            if (RESOURCE_DIR / rel).is_file():
+                license_rel_paths.add(rel)
+        missing_licenses = {
+            "plugins/clap/COPYING",
+            "plugins/clap/COPYING.LESSER",
+            "plugins/THIRD_PARTY_NOTICES.md",
+        } - license_rel_paths
+        if missing_licenses:
+            print("错误: 随包插件缺许可证/声明文件，拒绝出包: "
+                  + ", ".join(sorted(missing_licenses)))
+            return False
+        core_rel_paths.update(license_rel_paths)
+        full_rel_paths.update(license_rel_paths)
+    else:
+        # LSP-4：随包插件是发行承诺的一部分，扫空集绝不静默出包。
+        # 最常见成因：.clap 被 .gitignore 排除，干净检出/CI 上
+        # assets/plugins 恒为空——旧实现零提示照常「全部成功」。
+        print("错误: assets/plugins 下未扫到任何 .clap/.so 插件二进制，"
+              "拒绝出包。请先落实随包插件二进制再打包"
+              "（干净检出上 .clap 被 .gitignore 排除时恒为空）。")
+        return False
+
     for item in items:
         rel = item["relative_path"]
         tier = item.get("tier", "full")
@@ -132,7 +211,34 @@ def run_packaging():
                 core_rel_paths.add(rel)
                 full_rel_paths.add(rel)
 
+    # MilkDrop 脚本同口径全量纳入 Core 和 Full（开发源：assets/milkdrop/）。
+    # 目录结构原样保留，安装后落到 milkdrop/ 下，选择器按 ≤2 级文件夹分类读取。
+    for r, _, fs in os.walk(RESOURCE_DIR / "milkdrop"):
+        for f in fs:
+            if f.lower().endswith((".milk", ".milkdrop")):
+                p = Path(r) / f
+                rel = str(p.relative_to(RESOURCE_DIR)).replace("\\", "/")
+                core_rel_paths.add(rel)
+                full_rel_paths.add(rel)
+
     print("\n正在压缩生成各层级分发包...")
+
+    # 随包插件的 synthetic manifest 条目（不在主 manifest.json 中登记）。
+    # LSP-5：条目必须可验、可归属——实算 hash_md5 + 版本 + 许可证 +
+    # 上游地址（LGPL 标版本/指源码在包内的结构化载体）。
+    plugin_items = [{
+        "id": f"plugin-{Path(rel).stem}",
+        "type": "plugin",
+        "category": Path(rel).parent.name,
+        "name": Path(rel).stem,
+        "relative_path": rel,
+        "size_bytes": (RESOURCE_DIR / rel).stat().st_size,
+        "hash_md5": calculate_md5_file(RESOURCE_DIR / rel),
+        "version": PLUGIN_BUNDLE_VERSION,
+        "license": PLUGIN_BUNDLE_LICENSE,
+        "source": PLUGIN_BUNDLE_SOURCE,
+        "tier": "core",
+    } for rel in sorted(plugins_rel_paths)]
 
     # 1.1 生成 Core 核心精选包
     core_manifest = {
@@ -141,7 +247,7 @@ def run_packaging():
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(core_rel_paths),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": [it for it in items if it["relative_path"] in core_rel_paths]
+        "items": [it for it in items if it["relative_path"] in core_rel_paths] + plugin_items
     }
     core_zip = DIST_DIR / "auradsp-resource-core.zip"
     build_zip(core_zip, core_rel_paths, RESOURCE_DIR, custom_manifest=core_manifest)
@@ -149,14 +255,56 @@ def run_packaging():
     # 1.2 生成 Full 全量一体包
     full_manifest = {
         "package_type": "full",
-        "description": "AuraDSP 全量完整声学资源库 (含全部脉冲、DDC耳机校准与Liveprog)",
+        "description": "AuraDSP 全量完整声学资源库 (含全部脉冲、DDC耳机校准、Liveprog 与随包插件)",
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(full_rel_paths),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": items
+        "items": items + plugin_items
     }
     full_zip = DIST_DIR / "auradsp-resource-full.zip"
     build_zip(full_zip, full_rel_paths, RESOURCE_DIR, custom_manifest=full_manifest)
+
+    # 1.25 独立分平台插件包（LSP-3，用户裁定 2026-11-30）：插件除随
+    # core/full 完整携带外，另出独立形态 auradsp-plugins-{平台}-x64.zip
+    # 挂资源版本线单独分发/更新。每包只含本平台二进制 + 随附许可证与
+    # 声明（分发许可证义务不因独立形态豁免），manifest 标
+    # package_type=plugins 与 platform。平台判读与 packkit 的
+    # _is_foreign_platform_clap 同口径：lsp-plugins-clap-{win,linux}.clap
+    # 按文件名标签，.so 恒属 linux。某平台无二进制时跳过该包不出空包。
+    plugin_companions = [rel for rel in (
+        "plugins/clap/COPYING",
+        "plugins/clap/COPYING.LESSER",
+        "plugins/THIRD_PARTY_NOTICES.md",
+        "plugins/clap/README.md",
+    ) if (RESOURCE_DIR / rel).is_file()]
+
+    def _plugin_platform_of(rel: str):
+        name = Path(rel).name.lower()
+        if name.endswith(".so"):
+            return "linux"
+        if name.startswith("lsp-plugins-clap-") and name.endswith(".clap"):
+            return name[len("lsp-plugins-clap-"):-len(".clap")]
+        return None
+
+    for plat in ("win", "linux"):
+        plat_rels = {rel for rel in plugins_rel_paths
+                     if _plugin_platform_of(rel) == plat}
+        if not plat_rels:
+            print(f"  • 独立插件包 {plat}: 无本平台二进制，跳过")
+            continue
+        plat_all = plat_rels | set(plugin_companions)
+        plat_manifest = {
+            "package_type": "plugins",
+            "platform": plat,
+            "description": f"AuraDSP 随包 CLAP 插件独立分发包（{plat}）",
+            "parent_build_date": manifest_data.get("build_date"),
+            "total_files": len(plat_all),
+            "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
+            "items": [it for it in plugin_items
+                      if it["relative_path"] in plat_rels],
+        }
+        build_zip(DIST_DIR / f"auradsp-plugins-{plat}-x64.zip",
+                  plat_all, RESOURCE_DIR, custom_manifest=plat_manifest)
 
     # 1.3 生成独立 Addon 扩展包
     build_zip(DIST_DIR / "auradsp-addon-headphone-ddc.zip", ddc_addon_paths, RESOURCE_DIR)
@@ -225,4 +373,12 @@ def run_packaging():
 
 
 if __name__ == "__main__":
-    run_packaging()
+    # LSP-4：退出码必须反映成败。旧实现丢弃 run_packaging() 的
+    # 返回值，清单缺失等失败路径退出码恒 0，调用方（build_
+    # windows.ps1 / packkit）无从察觉。
+    try:
+        _ok = run_packaging()
+    except PackagingError as e:
+        print(f"错误: {e}")
+        _ok = False
+    sys.exit(0 if _ok else 1)

@@ -53,12 +53,20 @@ class AppConfig {
   String attachmentMode; // 'sysapo' | 'voicemeeter_api'
   String pipelineInput; // 'asio_driver' | 'vaio' | 'wasapi'
   String pipelineOutput; // 'wasapi' | 'vaio' | 'asio_client'
+  String asioFlavor; // ASIO 范式子形态：'virtual' | 'client'（2026-11-20 重构）
+  String asioRenderEndpoint; // 虚拟 ASIO 汇后端端点 id（''=跟随系统默认；S3）
   String pipelineInputDevice; // WASAPI 采集端点
   String pipelineOutputDevice; // WASAPI 渲染端点
   bool pipelineInputEnabled; // 输入端启用开关
   bool pipelineOutputEnabled; // 输出端启用开关
-  String apoTargetEndpoint; // System APO 目标挂接端点
-  bool monitorMirroring; // 虚拟端点本地耳机监听镜像
+  String apoTargetEndpoint; // System APO 选中端点（UI 跟随对象；v2 起多端点可同时附加，本值只定选中）
+
+  // 分端点声道覆写（第四十一轮）已于第四十二轮 S2 废除（user
+  // 裁定声道设置只剩全局一份）：本键不再读写，旧 config 中残留
+  // 的 apoEndpointChannels 在加载时忽略、下次保存时消失；端点
+  // FX 里 r41 写入的覆写值在下次附加时由 install --props clear
+  // 清除。引擎侧参数块 v3 覆写表保留休眠。
+  bool monitorMirroring; // VAIO 本地监听门（2026-11-23 B 案：关=本地静音，默认开）
 
   // ASIO 桥选择项（audioMode=='asio' 时生效；见 AsioBridge.h 契约）
   String asioDriver; // detect 的 name（UTF-8 显示名）；''=未选择
@@ -83,6 +91,11 @@ class AppConfig {
   /// false = 点关闭按钮直接退出。托盘不可用时恒直接退出。
   bool closeToTray;
 
+  /// 调试模式（第四十四轮 S4）：开 = 运行时启用结构化调试
+  /// 流（DebugTrace，默认临时目录路径）；关 = 停流关文件。
+  /// 与 --debug 命令行并存（命令行优先开，开关只补开/关运行时）。
+  bool debugMode;
+
   // 安全与资源参数
   double maxIrDurationSeconds;
   double maxFileSizeMb;
@@ -101,6 +114,12 @@ class AppConfig {
   /// 同一份数据另随会话记忆与预设系统保存/恢复。
   VisualizerConfig visualizerConfig;
 
+  /// 每方案（风格）可视化覆盖表（2026-11-23 user 裁定）：键为
+  /// VisualizerStyle.id，只替换调参字段（配色/灵敏度/衰减/重力/
+  /// 柱数/线宽/辉光/网格/峰值/dB 刻度）；风格、歌词与 MilkDrop
+  /// 路径恒归全局 [visualizerConfig]。抽屉「当前预设」档写入。
+  Map<String, VisualizerStyleOverride> visualizerPerStyle;
+
   AppConfig({
     this.sampleRate = 48000,
     this.maxBlockFrames = 1024,
@@ -114,12 +133,14 @@ class AppConfig {
     String? attachmentMode,
     String? pipelineInput,
     String? pipelineOutput,
+    String? asioFlavor,
+    this.asioRenderEndpoint = '',
     this.pipelineInputDevice = '',
     this.pipelineOutputDevice = '',
     this.pipelineInputEnabled = true,
     this.pipelineOutputEnabled = true,
     this.apoTargetEndpoint = '',
-    this.monitorMirroring = false,
+    this.monitorMirroring = true,
     this.asioDriver = '',
     this.asioBufSize = 0,
     this.asioOutPair = 0,
@@ -135,6 +156,7 @@ class AppConfig {
     this.autoRestoreSession = true,
     this.ambientSpectrum = true,
     this.closeToTray = true,
+    this.debugMode = false,
     this.autoSaveDebounceMs = 500,
     this.maxIrDurationSeconds = 30.0,
     this.maxFileSizeMb = 64.0,
@@ -142,6 +164,7 @@ class AppConfig {
     this.pluginScanDirsSeeded = false,
     List<String>? customScriptDirs,
     VisualizerConfig? visualizerConfig,
+    Map<String, VisualizerStyleOverride>? visualizerPerStyle,
   })  : modeCategory = modeCategory ?? AudioModes.categoryForMode(audioMode),
         attachmentMode = attachmentMode ??
             ((audioMode == 'vbcallback' || audioMode == 'voicemeeter_api')
@@ -152,9 +175,27 @@ class AppConfig {
             (audioMode == 'asio'
                 ? AudioModes.outputAsioClient
                 : (audioMode == 'vaio' ? AudioModes.outputVaio : AudioModes.outputWasapi)),
+        asioFlavor = asioFlavor ?? AudioModes.asioClient,
         pluginScanDirs = pluginScanDirs ?? [],
         customScriptDirs = customScriptDirs ?? [],
-        visualizerConfig = visualizerConfig ?? const VisualizerConfig();
+        visualizerConfig = visualizerConfig ?? const VisualizerConfig(),
+        visualizerPerStyle = visualizerPerStyle ?? {} {
+    // ASIO 模式重构 S1 迁移：旧存量「管线类别 + ASIO 管线对」
+    // 在此统一提升为 ASIO 范式（纯函数 migrateParadigm，config
+    // 加载与会话恢复同口径）。新鲜构造（默认对 wasapi/wasapi）
+    // 不受影响。
+    // 注意 asioFlavor 传的是构造参数原文（可空）：字段初值已填
+    // 缺省 client，若把字段值传给迁移，「未存过 flavor」与
+    // 「存了 client」不可分辨，推导（输入优先）会被缺省值短路。
+    final mig = AudioModes.migrateParadigm(
+      category: this.modeCategory,
+      pipelineInput: this.pipelineInput,
+      pipelineOutput: this.pipelineOutput,
+      asioFlavor: asioFlavor,
+    );
+    this.modeCategory = mig.category;
+    this.asioFlavor = mig.flavor;
+  }
 
   factory AppConfig.fromJson(Map<String, dynamic> json) {
     final audio = (json['audio'] as Map<String, dynamic>?) ?? {};
@@ -180,12 +221,14 @@ class AppConfig {
       attachmentMode: rawAttach,
       pipelineInput: rawPipeIn,
       pipelineOutput: rawPipeOut,
+      asioFlavor: audio['asioFlavor'] as String?,
+      asioRenderEndpoint: (audio['asioRenderEndpoint'] as String?) ?? '',
       pipelineInputDevice: (audio['pipelineInputDevice'] as String?) ?? '',
       pipelineOutputDevice: (audio['pipelineOutputDevice'] as String?) ?? '',
       pipelineInputEnabled: (audio['pipelineInputEnabled'] as bool?) ?? true,
       pipelineOutputEnabled: (audio['pipelineOutputEnabled'] as bool?) ?? true,
       apoTargetEndpoint: (audio['apoTargetEndpoint'] as String?) ?? '',
-      monitorMirroring: (audio['monitorMirroring'] as bool?) ?? false,
+      monitorMirroring: (audio['monitorMirroring'] as bool?) ?? true,
       asioDriver: (audio['asioDriver'] as String?) ?? '',
       asioBufSize: (audio['asioBufSize'] as num?)?.toInt() ?? 0,
       asioOutPair: (audio['asioOutPair'] as num?)?.toInt() ?? 0,
@@ -203,6 +246,7 @@ class AppConfig {
       autoRestoreSession: (ui['autoRestoreSession'] as bool?) ?? true,
       ambientSpectrum: (ui['ambientSpectrum'] as bool?) ?? true,
       closeToTray: (ui['closeToTray'] as bool?) ?? true,
+      debugMode: (ui['debugMode'] as bool?) ?? false,
       autoSaveDebounceMs: (ui['autoSaveDebounceMs'] as num?)?.toInt() ?? 500,
       maxIrDurationSeconds: (safety['maxIrDurationSeconds'] as num?)?.toDouble() ?? 30.0,
       maxFileSizeMb: (safety['maxFileSizeMb'] as num?)?.toDouble() ?? 64.0,
@@ -215,7 +259,26 @@ class AppConfig {
               .toList() ??
           [],
       visualizerConfig: VisualizerConfig.fromJson(viz),
+      visualizerPerStyle: _readVisualizerPerStyle(viz),
     );
+  }
+
+  /// 每方案覆盖表解析：visualizer 节的 perStyle 子表，键为风格
+  /// id、值为稀疏覆盖 JSON（只含被改过的调参字段）。旧档整份
+  /// 快照 JSON 同样可读（在场调参字段视为覆盖）。坏条目逐条跳过。
+  static Map<String, VisualizerStyleOverride> _readVisualizerPerStyle(
+      Map<String, dynamic> viz) {
+    final out = <String, VisualizerStyleOverride>{};
+    final raw = viz['perStyle'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        if (e.key is String && e.value is Map) {
+          out[e.key as String] = VisualizerStyleOverride.fromJson(
+              Map<String, dynamic>.from(e.value as Map));
+        }
+      }
+    }
+    return out;
   }
 
   /// 扫描目录解析（含旧键迁移）。容错：坏条目跳过，不因单条脏数据丢全表。
@@ -271,6 +334,8 @@ class AppConfig {
           'attachmentMode': attachmentMode,
           'pipelineInput': pipelineInput,
           'pipelineOutput': pipelineOutput,
+          'asioFlavor': asioFlavor,
+          'asioRenderEndpoint': asioRenderEndpoint,
           'pipelineInputDevice': pipelineInputDevice,
           'pipelineOutputDevice': pipelineOutputDevice,
           'pipelineInputEnabled': pipelineInputEnabled,
@@ -294,6 +359,7 @@ class AppConfig {
           'autoRestoreSession': autoRestoreSession,
           'ambientSpectrum': ambientSpectrum,
           'closeToTray': closeToTray,
+          'debugMode': debugMode,
           'autoSaveDebounceMs': autoSaveDebounceMs,
         },
         'safety': {
@@ -305,7 +371,11 @@ class AppConfig {
           'pluginScanDirsSeeded': pluginScanDirsSeeded,
           'customScriptDirs': customScriptDirs,
         },
-        'visualizer': visualizerConfig.toJson(),
+        'visualizer': {
+          ...visualizerConfig.toJson(),
+          'perStyle': visualizerPerStyle
+              .map((k, v) => MapEntry(k, v.toJson())),
+        },
       };
 }
 

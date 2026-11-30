@@ -23,7 +23,9 @@
 
 #include <windows.h>
 
+#include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
 #include "SilenceGate.h"
+#include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
 #include <cmath>
 #include <cstdint>
@@ -68,6 +70,10 @@ using FnUnreg = long(__stdcall*)();
 // ---- 引擎桥（auradsp_engine.dll 动态加载；与 app/ffi 候选路径同源） ----
 using FnEngCreate = void*(__cdecl*)(float, int);
 using FnEngProcess = void(__cdecl*)(void*, const float*, float*, int);
+using FnEngProcessGeometry = int(__cdecl*)(
+    void*, const float*, float*, int, const auradsp_geometry*);
+using FnEngRequestGeometry = int(__cdecl*)(void*, int32_t, int32_t, uint64_t*);
+using FnEngGetActiveGeometry = int(__cdecl*)(void*, auradsp_geometry*);
 using FnEngDestroy = void(__cdecl*)(void*);
 using FnEngSetParam = int(__cdecl*)(void*, const char*, const void*, unsigned int);
 using FnEngGetParam = int(__cdecl*)(void*, const char*, void*, unsigned int);
@@ -90,17 +96,29 @@ constexpr double kVmFanInWaitMs = 2.0;
 constexpr uint64_t kVmFanInSpinLimit = 200000ull;
 
 struct PumpCtx {
-    FnEngProcess process = nullptr;
+    FnEngProcess process = nullptr;  // 仅无几何 ABI 的驱动无关测试兼容路径。
+    FnEngProcessGeometry processGeometry = nullptr;
+    FnEngRequestGeometry requestGeometry = nullptr;
+    FnEngGetActiveGeometry getActiveGeometry = nullptr;
     FnEngDestroy destroy = nullptr;
     static constexpr int kMaxGroups = 8;
     void* eng[kMaxGroups] = {};  // 主线程按版型预建（RT 内禁分配）
     int nEng = 0;
     float* scratchIn = nullptr;   // 主线程预分配 8*kMaxNbs（双耳 8ch / 普通 2ch 共用）
     float* scratchOut = nullptr;
-    // 引擎工作声道数（2/4/6/8）：由 vb_set_param("channels.count") 更新，
-    // 必须与各引擎 handle 的 channels.count 逐块一致——否则 auradsp_process
-    // 按错误步长解释交织缓冲（8ch 喂 2/4/6 会分别变成 4×/2×/1.33× 速的断续）。
+    // 引擎工作声道数（2/4/6/8）：控制侧只写 per-handle pending 请求；
+    // 本影子仅由泵在所有处理组 active 与请求完整同代同宽后发布。
+    // 步进必须与各引擎 handle 的 channels.count 逐块一致——否则
+    // auradsp_process 会按错误步长解释交织缓冲。
     volatile LONG workCh = 2;
+    // 声道模式影子（0=矩阵 1=离散）：同样只由泵在完整 active geometry
+    // 匹配后发布。矩阵时 gather 把总线高声道折进工作声道；两模式
+    // 共同纪律：引擎生效时工作声道之外的总线槽清零，禁止原始透传
+    // （透传只属无引擎/掩码关/用户旁路三条非处理路径）。
+    volatile LONG chanMode = 0;
+    volatile LONG requestedChannels[kMaxGroups] = {2, 2, 2, 2, 2, 2, 2, 2};
+    volatile LONG requestedMode[kMaxGroups] = {};
+    volatile LONGLONG requestedGeneration[kMaxGroups] = {};
     // 双耳生效判定（与引擎同口径）：spatial.binaural && spatial.enable &&
     // workCh>=4。只用于“组内其余通道静音”；工作声道数只由 workCh 决定。
     volatile LONG spatialBinaural = 0;
@@ -112,6 +130,11 @@ struct PumpCtx {
     bool idle[kMaxGroups] = {};
     long sr = 0;
     long nbs = 0;
+    // 第四十五轮 S3：VB 回调协商面（BUFFER_OUT 的 nbi/nbo 总声道
+    // 指针数；每总线恒 8 宽）。RT 在有效块上变化时才写，status
+    // 读出供状态侧算 VB 声道能力（协商 = 系统监听的一路事实）。
+    volatile LONG negNbi = 0;
+    volatile LONG negNbo = 0;
     long changes = 0;             // CHANGE 到达计数（已落地重建，见主循环）
     volatile LONG pendingChange = 0;  // RT 置位，主线程轮询消费（无锁单写单读）
     volatile LONG startInfo = 0;      // STARTING 到达计数（主线程 CHANGE 重建时等新 audioInfo）
@@ -164,7 +187,7 @@ struct PumpCtx {
     const float* testFile = nullptr;  // 主线程 test_start 时拷贝，stop 时先清 kind 再 Sleep 后释放
     uint64_t testFrames = 0;     // 源帧数（按 testFileCh 交织）
     int testRate = 0;
-    int testFileCh = 2;          // testFile 交织声道数（2..8；pump 恒 2，ASIO 桥 B2c 可为 4/6/8）
+    int testFileCh = 2;          // testFile 交织声道数（2..8；ASIO 桥 B2c 与 VB 桥 r49 S2 均可为 4/6/8）
     double testPos = 0.0;  // 文件播放头（源帧单位，RT 独占，循环）
     // ---- Z17 组间并行处理（2026-10-24；bridge 专用，02 泵冻结不跟进）----
     // 根因：VM 单回调内 8 组串行 process，Ozone 级插件实测 0.76ms/组 @128
@@ -210,6 +233,21 @@ struct PumpCtx {
     long curHaveEng = 0;
     long curBinaural = 0;      // 块快照：生效双耳（worker 与 RT 预填须同口径）
     long curWorkCh = 2;        // 块快照：引擎工作声道数（与 handle 的 count 同步）
+    long curChanMode = 0;      // 块快照：声道模式（第四十七轮 S2，与 procCh 同批发布）
+    long curGeometryReady = 0; // 全组 active 与各自请求同代且同宽才为 1
+    LONG curGeometryAdvance = 0; // 错代组位图：本块只用零输入推进 active
+    // 每块几何快照固定预分配。发布时 pendingMask 先保住所有可能 claimant；
+    // 超时关闭认领后清除未认领位，只留下已认领未完成的 straggler。完成方
+    // 离开 ProcessGroupVm 后清位，此前 RT 不得复用该 slot。最多 8 个
+    // straggler 各占一代，加当前代故开 kMaxGroups+1 个槽，RT 无分配/锁/IO。
+    struct GeometrySnapshot {
+        volatile LONGLONG generation = 0;
+        volatile LONG pendingMask = 0;
+        auradsp_geometry expected[kMaxGroups] = {};
+    };
+    static constexpr int kGeometrySnapshotSlots = kMaxGroups + 1;
+    GeometrySnapshot geometrySnapshots[kGeometrySnapshotSlots] = {};
+    volatile LONG curGeometrySnapshot = -1; // 当前并行代slot；随 workGen 发布
     long curTestKind = 0;      // 块快照：testKind 翻转只影响下一块
     volatile LONG testReady = 0;      // bitmap：bit g = scratchInG[g] 已由 RT 预填测试信号
     // 共享量 per-group 中间槽：worker 写、RT fan-in 后归约。max/OR 与顺序
@@ -218,6 +256,95 @@ struct PumpCtx {
     double maxDiffGrp[kMaxGroups] = {};
     bool grpBypass[kMaxGroups] = {};
 };
+
+// 控制线程几何请求 helper（RT 不调用）：引擎接受后才发布该 handle 的
+// requested generation/channels/mode，且 generation 必须非 0。启动、重建与
+// 原生回归共用同一路径，避免各处手写“先发布句柄/代号，再请求”的漂移。
+inline bool VmRequestGroupGeometry(PumpCtx* c, int g, void* engine,
+                                   int32_t channels, int32_t mode) {
+    if (!c || g < 0 || g >= PumpCtx::kMaxGroups || !engine ||
+        !c->requestGeometry ||
+        (channels != 2 && channels != 4 && channels != 6 && channels != 8) ||
+        (mode != 0 && mode != 1))
+        return false;
+    uint64_t generation = 0;
+    if (c->requestGeometry(engine, channels, mode, &generation) != AURADSP_OK ||
+        generation == 0)
+        return false;
+    InterlockedExchange(&c->requestedChannels[g], channels);
+    InterlockedExchange(&c->requestedMode[g], mode);
+    InterlockedExchange64(&c->requestedGeneration[g], (LONGLONG)generation);
+    return true;
+}
+
+inline int VmLiveEngineCount(const PumpCtx* c) {
+    if (!c) return 0;
+    int live = 0;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
+        if (c->eng[g]) ++live;
+    return live;
+}
+
+// 多组组合请求为单一控制事务：任一 handle 失败时，已成功组全部回滚到
+// 请求前 pending。回滚请求同样经过 ABI 并发布真实新代号，不伪造旧代号。
+inline int VmApplyWorkGeometry(PumpCtx* c, int32_t requestedChannels,
+                               int32_t requestedMode) {
+    if (!c || (requestedMode != 0 && requestedMode != 1) || !c->requestGeometry)
+        return 0;
+    const int32_t channels =
+        (requestedChannels == 4 || requestedChannels == 6 || requestedChannels == 8)
+            ? requestedChannels
+            : 2;
+    const int live = VmLiveEngineCount(c);
+    if (live <= 0) return 0;
+    int32_t oldChannels[PumpCtx::kMaxGroups] = {};
+    int32_t oldMode[PumpCtx::kMaxGroups] = {};
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        oldChannels[g] = InterlockedCompareExchange(
+            &c->requestedChannels[g], 0, 0);
+        oldMode[g] = InterlockedCompareExchange(&c->requestedMode[g], 0, 0);
+    }
+    int ok = 0;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        if (!c->eng[g]) continue;
+        if (!VmRequestGroupGeometry(c, g, c->eng[g], channels, requestedMode))
+            break;
+        ++ok;
+    }
+    if (ok != live) {
+        int rolledBack = 0;
+        for (int g = 0; g < PumpCtx::kMaxGroups && rolledBack < ok; ++g) {
+            if (!c->eng[g]) continue;
+            (void)VmRequestGroupGeometry(c, g, c->eng[g], oldChannels[g],
+                                         oldMode[g]);
+            ++rolledBack;
+        }
+        return 0;
+    }
+    return ok;
+}
+
+// 选取一个没有未完成 claimant 的固定快照槽。单 RT 写；pendingMask=0 表示
+// 该代所有已认领组都已离开 ProcessGroupVm，可安全覆盖。扫描上限恒为 9。
+inline int VmAcquireGeometrySnapshot(PumpCtx* c) {
+    if (!c) return -1;
+    for (int i = 0; i < PumpCtx::kGeometrySnapshotSlots; ++i) {
+        if (InterlockedCompareExchange(&c->geometrySnapshots[i].pendingMask, 0, 0)
+            == 0)
+            return i;
+    }
+    return -1;
+}
+
+// fan-in 超时后原子关闭旧代剩余认领，返回尚未认领的位图。claimant 与
+// close 竞争同一原子操作：先成功者决定该位是否仍有 claimant；关闭后迟到
+// claimant 的 CAS 必失败，因此这些位可从 snapshot.pendingMask 安全释放。
+inline LONG VmCloseGeometryClaims(PumpCtx* c, LONG gen) {
+    const LONGLONG closed = InterlockedExchange64(
+        &c->workClaimPacked, (LONGLONG)gen << 32);
+    if ((LONG)(closed >> 32) != gen) return 0;
+    return (LONG)(closed & 0xFFFFFFFFLL);
+}
 
 // D2（2026-10-24）：RT 在途守卫 + 确定性排空等待（三桥共用）。
 //
@@ -364,8 +491,126 @@ inline int NormalizeWorkCh(long v) {
 // VM 总线通道序固定 7.1（FL,FR,C,LFE,SL,SR,BL,BR）；引擎 4ch 是 Quad
 // （FL,FR,BL,BR，见 speaker_layout.h），所以 4ch 档位必须把 BL/BR 对到
 // 总线 6/7，不能按前四路直接取，否则上混的环绕会落到 C/LFE 总线上。
+// 第五十五轮起表体收编至 engine/chain/channel_map.h，此处只委托
+// （总线恒 8 宽，故 streamCh 恒 8）。
 inline int BusChForSlot(int procCh, int slot) {
-    return (procCh == 4 && slot >= 2) ? slot + 4 : slot;
+    return chmap_stream_pos(procCh, 8, slot);
+}
+
+// 引擎进料槽集合（组内相对槽号）：本组真正会进引擎的总线槽。
+// 矩阵模式按折叠口径——2 声道折叠读 {0,1,2,4,5,6,7}（LFE 不入
+// 折，与 stereo gather 同集）；>2 声道折叠逐帧组全 8 槽。离散
+// 模式按 BusChForSlot 映射取前 procCh 槽。门控峰值与 idle 静
+// 音判据必须按此集合取：只看主对时，高声道单独有声会被误判整
+// 组静音——门控到期整组清零、idle 累计满后绕过 DSP（r65 乙次
+// 级定罪）。02 冻结参照 VmAudioCallback.cpp 是纯立体声泵，进
+// 料集恒为主对，其 PairIsSilent 判据与本口径天然一致，无需同步。
+inline int FeedSlots(long procCh, long chanMode, int* slots) {
+    if (chanMode == 0) {
+        if (procCh <= 2) {
+            const int kFold2[7] = {0, 1, 2, 4, 5, 6, 7};
+            for (int i = 0; i < 7; ++i) slots[i] = kFold2[i];
+            return 7;
+        }
+        for (int s = 0; s < 8; ++s) slots[s] = s;
+        return 8;
+    }
+    int cnt = 0;
+    for (long ch = 0; ch < procCh && cnt < 8; ++ch)
+        slots[cnt++] = BusChForSlot((int)procCh, (int)ch);
+    return cnt;
+}
+
+inline double BusSlotsPeak(VbAudioBuffer* ab, long base, const int* slots,
+                           int cnt, long n) {
+    double peak = 0.0;
+    for (int s = 0; s < cnt; ++s) {
+        const float* src = ab->r[base + slots[s]];
+        if (!src) continue;
+        for (long i = 0; i < n; ++i) {
+            const double a = src[i] < 0 ? -(double)src[i] : (double)src[i];
+            if (a > peak) peak = a;
+        }
+    }
+    return peak;
+}
+
+// 与 PairIsSilent 同口径：精确零才算静默。
+inline bool BusSlotsSilent(VbAudioBuffer* ab, long base, const int* slots,
+                           int cnt, long n) {
+    for (int s = 0; s < cnt; ++s) {
+        const float* src = ab->r[base + slots[s]];
+        if (!src) continue;
+        for (long i = 0; i < n; ++i)
+            if (src[i] != 0.0f) return false;
+    }
+    return true;
+}
+
+// 块首统一读取每组完整 active 几何。只有所有处理组都与各自请求同代、
+// 且 channels/mode 完全一致时才发布全局 workCh/chanMode；否则保留上一
+// 份完整几何，本块静音并仅推进错代组，禁止跨组/跨代部分切换。
+inline LONG SyncGeometryAtBlockStart(PumpCtx* c, int groups, long mask,
+                                     auradsp_geometry* expectedGeometry) {
+    // 02 冻结参照与不带几何 ABI 的驱动无关泵测试沿用旧工作宽；生产 VM
+    // 加载器强制 request/active/processGeometry 齐全，不会进入兼容路径。
+    if (!c->getActiveGeometry) {
+        c->curGeometryReady = 1;
+        c->curGeometryAdvance = 0;
+        return 0;
+    }
+    LONG advance = 0;
+    bool ready = true;
+    bool haveGeometry = false;
+    auradsp_geometry common{0, 0, 0};
+    for (int g = 0; g < groups; ++g) {
+        if (!c->eng[g] || (mask & (1L << g)) == 0) continue;
+        auradsp_geometry active{0, 0, 0};
+        const uint64_t requested = (uint64_t)InterlockedCompareExchange64(
+            &c->requestedGeneration[g], 0, 0);
+        const int32_t channels = InterlockedCompareExchange(
+            &c->requestedChannels[g], 0, 0);
+        const int32_t mode = InterlockedCompareExchange(
+            &c->requestedMode[g], 0, 0);
+        auradsp_geometry expected{requested, channels, mode};
+        const bool matches = c->getActiveGeometry &&
+            c->getActiveGeometry(c->eng[g], &active) == AURADSP_OK &&
+            requested != 0 && active.generation == requested &&
+            active.channels == channels && active.mode == mode;
+        if (matches) {
+            expected = active;
+        } else {
+            ready = false;
+            advance |= 1L << g;
+        }
+        expectedGeometry[g] = expected;
+        if (!matches) continue;
+        if (!haveGeometry) {
+            common = active;
+            haveGeometry = true;
+        } else if (active.channels != common.channels || active.mode != common.mode) {
+            ready = false;
+        }
+    }
+    if (ready && haveGeometry) {
+        InterlockedExchange(&c->workCh, common.channels);
+        InterlockedExchange(&c->chanMode, common.mode);
+    }
+    c->curGeometryReady = ready && haveGeometry ? 1 : 0;
+    c->curGeometryAdvance = advance;
+    return advance;
+}
+
+inline bool ProcessEngineGeometry(PumpCtx* c, void* eng, const float* in,
+                                  float* out, int frames,
+                                  const auradsp_geometry& expected) {
+    if (c->processGeometry)
+        return c->processGeometry(eng, in, out, frames, &expected) == AURADSP_OK;
+    if (c->process) {
+        c->process(eng, in, out, frames);
+        return true;
+    }
+    return false;
 }
 
 // Z17：单组处理主体——串行/并行共用的唯一实现（两条路径必须逐位同义）。
@@ -381,10 +626,14 @@ inline int BusChForSlot(int procCh, int slot) {
 // 多线程并发即数据竞争，且各组按 g 顺序消费同一信号流才逐位一致。
 inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
                            long mask, bool haveEng, int procCh, bool binaural,
-                           long testKind, bool testReady) {
+                           long testKind, bool testReady, long chanMode,
+                           bool geometryReady, bool advanceGeometry,
+                           auradsp_geometry expectedGeometry) {
     const long base = (long)g * 8;
     // v2：每组主对（base+0/1）恒进该组引擎；procCh>2 时组内前 procCh 路
-    // 一并进引擎（逐声道处理/矩阵上混后回写），其余通道 + 组外全部透传。
+    // 一并进引擎（逐声道处理/矩阵上混后回写）。组外通道不归本组管；
+    // 组内工作声道之外的槽：非处理路径透传，引擎生效路径由散射段
+    // 清零（第四十七轮 S2 通道纪律，见 PumpCtx::chanMode 注）。
     const float* inL = ab->r[base];
     const float* inR = ab->r[base + 1];
     float* outL = ab->w[base];
@@ -409,7 +658,13 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
     }
     // P3：门控用真实输入峰值——冻结检测只清表头，不得把"冻住的非零流"
     // 当成静音送进门控（否则那条总线会真的被切零）。
-    const float gateInPeak = (float)grpPeak;
+    // r65 乙次级：峰值按引擎进料槽集合取（FeedSlots），不再只看
+    // 主对——判据与"引擎实际会听到什么"同口径；立体声离散时集
+    // 合即主对，与旧口径逐位一致。
+    int feedSlots[8];
+    const int feedCnt = FeedSlots(procCh, chanMode, feedSlots);
+    const float gateInPeak =
+        (float)BusSlotsPeak(ab, base, feedSlots, feedCnt, n);
     if (g < 8) {
         // 冻结检测：步进 16 采、最多 64 点做 FNV 式折叠（RT 内纯整数运算）。
         // 同一块内容连续超 0.5s → 本块峰值按 0 计（只清表头）。
@@ -463,6 +718,24 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         if (outR != inR) memcpy(outR, inR, (size_t)n * sizeof(float));
         return;
     }
+    if (!geometryReady) {
+        // 只在错代组推进引擎；其余组不处理真实样本。输出整块静音，
+        // workCh/chanMode 保持上一完整代，下一块重新做全组代际判定。
+        if (advanceGeometry) {
+            float* sIn = c->scratchInG[g] ? c->scratchInG[g] : c->scratchIn;
+            float* sOut = c->scratchOutG[g] ? c->scratchOutG[g] : c->scratchOut;
+            if (sIn && sOut) {
+                memset(sIn, 0, (size_t)n * 8 * sizeof(float));
+                (void)ProcessEngineGeometry(c, eng, sIn, sOut, (int)n,
+                                            expectedGeometry);
+            }
+        }
+        for (long ch = base; ch < base + 8; ++ch) {
+            if (ab->w[ch]) memset(ab->w[ch], 0, (size_t)n * sizeof(float));
+        }
+        if (c->gate[g].enabled) c->gate[g].NoteOutput(0.0f);
+        return;
+    }
     // 静音空转（组独立，EAPO 同式）。
     if (!c->idle[g]) {
         // per-group scratch 优先；分配不全的极端场景回退共享对（仅串行安全，
@@ -471,7 +744,23 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         float* sOut = c->scratchOutG[g] ? c->scratchOutG[g] : c->scratchOut;
         if (procCh > 2) {
             // N>2：FL/FR/C/LFE/SL/SR/BL/BR 前 procCh 路按通道并行进引擎。
-            if (!testReady) {
+            if (!testReady && chanMode == 0 && procCh < 8) {
+                // 矩阵折叠 gather（第四十七轮 S2）：总线恒 8 宽
+                // 7.1 序，按引擎声道序折进工作声道——旧实现
+                // gather 与模式无关恒顺序截断，引擎根本收不到
+                // 可折叠的全景信号，矩阵与离散在 <8 声道时必然
+                // 同形（r46 定罪）。折叠表已收编至
+                // engine/chain/channel_map.h（第五十五轮），逐帧
+                // 委托 chmap_fold_frame（平面总线先组帧）。
+                for (long i = 0; i < n; ++i) {
+                    float b[8];
+                    for (int s = 0; s < 8; ++s) {
+                        const float* src = ab->r[base + s];
+                        b[s] = src ? src[i] : 0.0f;
+                    }
+                    chmap_fold_frame(b, 8, &sIn[i * procCh], procCh);
+                }
+            } else if (!testReady) {
                 for (long i = 0; i < n; ++i) {
                     for (int ch = 0; ch < procCh; ++ch) {
                         const float* src = ab->r[base + BusChForSlot(procCh, ch)];
@@ -486,6 +775,25 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         } else if (testKind != 0) {
             // 测试注入：静音主通道 VB 输入，测试信号进同一条 DSP 链。
             if (!testReady) FillTestSignal(c, sIn, n);
+        } else if (chanMode == 0) {
+            // 矩阵 8→2 折叠 gather（第四十七轮 S2；LFE 不入
+            // 折）：旧实现立体声档只取 FL/FR，高声道内容在进
+            // 引擎前即丢失。折叠表已收编至 channel_map.h
+            // （第五十五轮），逐帧组帧后委托（LFE 槽填 0，
+            // →2 折叠本就不读该位）。
+            const float* rC = ab->r[base + 2];
+            const float* rSL = ab->r[base + 4];
+            const float* rSR = ab->r[base + 5];
+            const float* rBL = ab->r[base + 6];
+            const float* rBR = ab->r[base + 7];
+            for (long i = 0; i < n; ++i) {
+                const float b[8] = {
+                    inL[i], inR[i],
+                    rC ? rC[i] : 0.0f, 0.0f,
+                    rSL ? rSL[i] : 0.0f, rSR ? rSR[i] : 0.0f,
+                    rBL ? rBL[i] : 0.0f, rBR ? rBR[i] : 0.0f};
+                chmap_fold_frame(b, 8, &sIn[i * 2], 2);
+            }
         } else {
             for (long i = 0; i < n; ++i) {
                 sIn[i * 2] = inL[i];
@@ -516,8 +824,18 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
             // L0：per-group process 耗时打点（QPC ~50ns × 8 组，可忽略）。
             LARGE_INTEGER gt0, gt1;
             QueryPerformanceCounter(&gt0);
-            c->process(eng, sIn, sOut, (int)n);
+            const bool processed = ProcessEngineGeometry(
+                c, eng, sIn, sOut, (int)n, expectedGeometry);
             QueryPerformanceCounter(&gt1);
+            if (!processed) {
+                memset(sOut, 0, (size_t)n * 8 * sizeof(float));
+                for (long ch = base; ch < base + 8; ++ch) {
+                    if (ab->w[ch]) memset(ab->w[ch], 0, (size_t)n * sizeof(float));
+                }
+                c->maxDiffGrp[g] = 0;
+                if (c->gate[g].enabled) c->gate[g].NoteOutput(0.0f);
+                return;
+            }
             if (g < 8) {
                 const uint64_t gt = (uint64_t)(gt1.QuadPart - gt0.QuadPart);
                 if (gt > c->maxGroupTicks[g]) c->maxGroupTicks[g] = gt;
@@ -546,12 +864,29 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
             }
             c->maxDiffGrp[g] = grpDiff;  // Z17：maxDiff 归约中间槽
             // N>2：把引擎逐声道输出回写总线（viz 的 channel_levels 与实测
-            // 输出同源，表头不再"引擎上混有电平、总线却没写入"）；未进引擎
-            // 的通道保持上方原样透传。
+            // 输出同源，表头不再"引擎上混有电平、总线却没写入"）。
             for (int ch = 2; ch < procCh; ++ch) {
                 float* dst = ab->w[base + BusChForSlot(procCh, ch)];
                 if (!dst) continue;
                 for (long i = 0; i < n; ++i) dst[i] = sOut[i * procCh + ch];
+            }
+            // 通道纪律（第四十七轮 S2）：引擎生效路径上，工作
+            // 声道之外的总线槽一律清零——顶部预拷贝的原始透传
+            // 到此为止（设 5.1 时 BL/BR 直通、输出恒 7.1 即此
+            // 症，r46 宾机定罪）。透传只属无引擎/掩码关/用户
+            // 旁路三条非处理路径，本段均已在上方分流。
+            for (int s = 2; s < 8; ++s) {
+                bool written = false;
+                for (int ch = 2; ch < procCh; ++ch) {
+                    if (BusChForSlot(procCh, ch) == s) {
+                        written = true;
+                        break;
+                    }
+                }
+                if (!written) {
+                    float* dst = ab->w[base + s];
+                    if (dst) memset(dst, 0, (size_t)n * sizeof(float));
+                }
             }
             if (binaural) {
                 // 双耳输出只保留 FL/FR；其余置零，避免 VM 下混把原环绕混回来。
@@ -559,7 +894,8 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
                     if (ab->w[ch]) memset(ab->w[ch], 0, (size_t)n * sizeof(float));
                 }
             }
-            const bool inSilent = PairIsSilent(inL, inR, n);
+            const bool inSilent =
+                BusSlotsSilent(ab, base, feedSlots, feedCnt, n);
             if (inSilent && outSilent)
                 c->idleSamples[g] += (uint64_t)n;
             else
@@ -572,7 +908,7 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         c->grpBypass[g] = true;  // Z17：bypassEntered 归约中间槽
         memcpy(outL, inL, (size_t)n * sizeof(float));
         memcpy(outR, inR, (size_t)n * sizeof(float));
-        if (!PairIsSilent(inL, inR, n)) {
+        if (!BusSlotsSilent(ab, base, feedSlots, feedCnt, n)) {
             c->idle[g] = false;
             c->idleSamples[g] = 0;
         }
@@ -587,7 +923,13 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
 // 两条路径都无条件清冻结位：同代内一个组只有一个 claimer，完成时引擎内
 // 必无他者，清位安全；而不清会留下"完成方先清、RT 后置位"的永久误冻
 // 窗口（见 VmMarkStuck 的 mark-then-recheck 说明）。
-inline void VmWorkComplete(PumpCtx* c, LONG gen, LONG bit) {
+inline void VmWorkComplete(PumpCtx* c, LONG gen, LONG bit, int snapshotIndex) {
+    if (snapshotIndex >= 0 && snapshotIndex < PumpCtx::kGeometrySnapshotSlots) {
+        auto& snapshot = c->geometrySnapshots[snapshotIndex];
+        if ((LONGLONG)InterlockedCompareExchange64(&snapshot.generation, 0, 0) ==
+            (LONGLONG)gen)
+            InterlockedAnd(&snapshot.pendingMask, ~bit);
+    }
     for (;;) {
         const LONGLONG cur = InterlockedCompareExchange64(&c->workDonePacked, 0, 0);
         if ((LONG)(cur >> 32) == gen) {
@@ -657,6 +999,9 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         InterlockedDecrement(&c->rtInBlock);
         return 0;
     }
+    // S3 协商面记录（变化才写，两次原子写非热路径成本）。
+    if (ab->nbi != c->negNbi) InterlockedExchange(&c->negNbi, ab->nbi);
+    if (ab->nbo != c->negNbo) InterlockedExchange(&c->negNbo, ab->nbo);
     const long n = ab->nbs;
     // 组数 = min(nbi,nbo)/8（EAPO 同式），钳到预建 handle 数。
     int ng = (int)(ab->nbi < ab->nbo ? ab->nbi : ab->nbo) / 8;
@@ -669,6 +1014,10 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
     // 也按块快照（原 per-group 活读，翻转时组间可撕裂；并行预填更必须同口径，
     // 否则 FillTestSignal 的共享相位/RNG 状态会数据竞争）。
     const long mask = InterlockedCompareExchange(&c->busMask, 0, 0);
+    auradsp_geometry expectedGeometry[PumpCtx::kMaxGroups] = {};
+    SyncGeometryAtBlockStart(c, ng, mask, expectedGeometry);
+    const bool geometryReady = c->curGeometryReady != 0;
+    const LONG geometryAdvance = c->curGeometryAdvance;
     // procCh 必须与引擎 channels.count 一致；binaural 只在真正生效时静音
     // 组内其余通道（与 auradsp_engine.cpp 的 binaural 分支同口径）。
     const int procCh = NormalizeWorkCh(
@@ -678,6 +1027,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         InterlockedCompareExchange(&c->spatialBinaural, 0, 0) != 0 &&
         InterlockedCompareExchange(&c->spatialEnable, 0, 0) != 0;
     const long testKind = InterlockedCompareExchange(&c->testKind, 0, 0);
+    const long chanMode = InterlockedCompareExchange(&c->chanMode, 0, 0);
     // 共享量归约槽清零（per-block；归约见尾部）。
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         c->peakInGrp[g] = 0.0;
@@ -694,6 +1044,11 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
                 break;
             }
         }
+    }
+    int snapshotIndex = -1;
+    if (par) {
+        snapshotIndex = VmAcquireGeometrySnapshot(c);
+        if (snapshotIndex < 0) par = false;  // 槽全被 straggler 占用：本块退串行
     }
     if (par) {
         // ---- Z17 并行路径：发布 → 认领（RT 也是 claimer）→ fan-in ----
@@ -717,7 +1072,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         // 才与串行路径逐位一致。只预填将真正进 DSP 的组（与 ProcessGroupVm
         // 内的 gather 条件同口径：eng 在、mask 开、非 idle）。B2：冻结组
         // 不预填——它本块不消费信号流（输出冻结），恢复后无缝续接。
-        if (testKind != 0 && haveEng) {
+        if (testKind != 0 && haveEng && geometryReady) {
             for (int g = 0; g < ng; ++g) {
                 if (stuck & (1L << g)) continue;
                 const long base = (long)g * 8;
@@ -731,6 +1086,14 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
             }
         }
         const LONG newGen = InterlockedCompareExchange(&c->workGen, 0, 0) + 1;
+        // 几何期望写入本代独占 slot；pendingMask 先保住全部 todo，防 RT 在
+        // claimant 已 CAS、尚未置完成位时复用本 slot。worker 见 workGen 后
+        // 才可读取，故 expected 的普通写在 Interlocked 发布屏障之后可见。
+        auto& snapshot = c->geometrySnapshots[snapshotIndex];
+        memcpy(snapshot.expected, expectedGeometry, sizeof(snapshot.expected));
+        InterlockedExchange64(&snapshot.generation, (LONGLONG)newGen);
+        InterlockedExchange(&snapshot.pendingMask, todo);
+        InterlockedExchange(&c->curGeometrySnapshot, snapshotIndex);
         // 完成位图切到新代际（旧代际位图作废；其未完成组已在上方结清为
         // straggler）。必须早于 gen bump——worker 见新 gen 时位图必已就绪。
         InterlockedExchange64(&c->workDonePacked, (LONGLONG)newGen << 32);
@@ -740,6 +1103,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         c->curHaveEng = haveEng ? 1 : 0;
         c->curBinaural = binaural ? 1 : 0;
         c->curWorkCh = procCh;
+        c->curChanMode = chanMode;
         c->curTestKind = testKind;
         InterlockedExchange(&c->testReady, testRdy);
         LONG expect = 0;
@@ -769,15 +1133,17 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
             int g = 0;
             for (LONG b = bit; !(b & 1); b >>= 1) ++g;
             ProcessGroupVm(c, ab, g, n, mask, haveEng, procCh, binaural,
-                           testKind, (testRdy & bit) != 0);
-            VmWorkComplete(c, newGen, bit);
+                           testKind, (testRdy & bit) != 0, chanMode,
+                           geometryReady, (geometryAdvance & bit) != 0,
+                           snapshot.expected[g]);
+            VmWorkComplete(c, newGen, bit, snapshotIndex);
         }
         // fan-in：音频线程禁阻塞 API，纯自旋（YieldProcessor 降耗降温）。
         // B2：QPC 墙钟为主判据、自旋计数仅作 qpf 不可用时的兜底（2×10^5，
         // 与旧固定 2ms 同量级）。超时 = 放弃本块：未完成组记账为 straggler
         // （后续块冻结该组直至 worker 真正离开引擎），绝不动 parallelOn
-        // （主线程所有权，RT 侧改配置状态本身也是隐患），绝不清
-        // workClaimPacked（代际字天然防跨块认领）。原 4×10^8 ≈ 4-12s 会把
+        // （主线程所有权，RT 侧改配置状态本身也是隐患）；超时只原子关闭尚未认领的位
+        // 已认领 straggler 仍由原代快照持有。原 4×10^8 ≈ 4-12s 会把
         // 音频线程钉死数秒。
         //
         // 截止 = 预算感知（2026-10-27）：**从回调起点**钳总时长 ≤ budget −
@@ -827,13 +1193,19 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         }
         if (timedOut) {
             InterlockedIncrement(&c->fanTimeouts);  // 诊断：冻结事件累计
-            // 记账：未完成组 → 冻结。VmMarkStuck 内部 recheck 消除"完成方
-            // 先清位、RT 后置位"的永久误冻窗口；此后才完成的 straggler 走
-            // 代际不匹配路径自行解冻。
+            // 先关闭旧代认领，区分"已认领 straggler"与"尚未认领"。后者不能
+            // 冻结：没有 claimant 会在未来完成并解冻；其 pending 位也可释放。
+            const LONG unclaimed = VmCloseGeometryClaims(c, newGen);
+            const LONG claimed = todo & ~unclaimed;
             const LONG done =
                 (LONG)(InterlockedCompareExchange64(&c->workDonePacked, 0, 0) &
                        0xFFFFFFFFLL);
-            VmMarkStuck(c, todo & ~done);
+            InterlockedAnd(&snapshot.pendingMask, ~unclaimed);
+            // 只冻结已认领未完成组。VmMarkStuck 内部 recheck 消除"完成方
+            // 先清位、RT 后置位"的永久误冻窗口；此后才完成的 straggler 走
+            // 代际不匹配路径自行解冻。
+            c->curTodo = claimed & ~done;
+            VmMarkStuck(c, c->curTodo);
         }
         ResetEvent(c->workerWake);
     } else {
@@ -845,7 +1217,9 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         for (int g = 0; g < ng; ++g) {
             if (stuck & (1L << g)) continue;
             ProcessGroupVm(c, ab, g, n, mask, haveEng, procCh, binaural,
-                           testKind, false);
+                           testKind, false, chanMode, geometryReady,
+                           (geometryAdvance & (1L << g)) != 0,
+                           expectedGeometry[g]);
         }
         c->curTodo = 0;  // 本块无并行发布：清账，防下一块误判 straggler
     }
@@ -911,7 +1285,12 @@ static DWORD WINAPI VmWorkerMain(LPVOID param) {
         const bool haveEng = c->curHaveEng != 0;
         const int procCh = NormalizeWorkCh(c->curWorkCh);
         const bool binaural = c->curBinaural != 0;
+        const long chanMode = c->curChanMode;
         const long testKind = c->curTestKind;
+        const bool geometryReady = c->curGeometryReady != 0;
+        const LONG geometryAdvance = c->curGeometryAdvance;
+        const LONG snapshotIndex = InterlockedCompareExchange(
+            &c->curGeometrySnapshot, -1, -1);
         const LONG testRdy = InterlockedCompareExchange(&c->testReady, 0, 0);
         for (;;) {
             const LONGLONG cur =
@@ -927,9 +1306,22 @@ static DWORD WINAPI VmWorkerMain(LPVOID param) {
                 continue;
             int g = 0;
             for (LONG b = bit; !(b & 1); b >>= 1) ++g;
+            if (snapshotIndex < 0
+                || snapshotIndex >= PumpCtx::kGeometrySnapshotSlots) {
+                VmWorkComplete(c, gen, bit, -1);
+                continue;
+            }
+            auto& snapshot = c->geometrySnapshots[snapshotIndex];
+            if ((LONGLONG)InterlockedCompareExchange64(&snapshot.generation, 0, 0)
+                != (LONGLONG)gen) {
+                VmWorkComplete(c, gen, bit, -1);
+                continue;
+            }
             ProcessGroupVm(c, ab, g, n, mask, haveEng, procCh, binaural,
-                           testKind, (testRdy & bit) != 0);
-            VmWorkComplete(c, gen, bit);
+                           testKind, (testRdy & bit) != 0, chanMode,
+                           geometryReady, (geometryAdvance & bit) != 0,
+                           snapshot.expected[g]);
+            VmWorkComplete(c, gen, bit, snapshotIndex);
         }
     }
     return 0;

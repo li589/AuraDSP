@@ -30,6 +30,41 @@
 #include "eel_matrix.h"
 #include "numericSys/FFTConvolver.h"
 #include "numericSys/HPFloat/xpre.h"
+/* [PATCHED-AuraDSP P-059] 单一 C 链接的线程局部 RT guard。深度可嵌套，
+ * 诊断每线程只饱和一次；所有操作均为常量时间且无分配、锁或 IO。 */
+#if defined(_MSC_VER)
+static __declspec(thread) uint32_t aura_eel_rt_guard_depth = 0;
+static __declspec(thread) uint32_t aura_eel_matrix_rt_diag = 0;
+#else
+static _Thread_local uint32_t aura_eel_rt_guard_depth = 0;
+static _Thread_local uint32_t aura_eel_matrix_rt_diag = 0;
+#endif
+void aura_eel_rt_guard_enter(void)
+{
+    if (aura_eel_rt_guard_depth != UINT32_MAX)
+        aura_eel_rt_guard_depth++;
+}
+void aura_eel_rt_guard_leave(void)
+{
+    if (aura_eel_rt_guard_depth != 0)
+        aura_eel_rt_guard_depth--;
+}
+int32_t aura_eel_rt_guard_is_active(void)
+{
+    return aura_eel_rt_guard_depth != 0;
+}
+int32_t aura_eel_matrix_rt_guard_reject(void)
+{
+    if (!aura_eel_rt_guard_is_active())
+        return 0;
+    if (aura_eel_matrix_rt_diag == 0)
+        aura_eel_matrix_rt_diag = 1;
+    return 1;
+}
+uint32_t aura_eel_matrix_rt_diagnostic(void)
+{
+    return aura_eel_matrix_rt_diag;
+}
 static void lstrcpyn_safe(char *o, const char *in, int32_t count)
 {
 	if (count > 0)
@@ -4292,6 +4327,9 @@ unsigned int peakfinder(unsigned int elements, const float *input, float sel, un
 }
 static float NSEEL_CGEN_CALL _eel_peakFinder(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-059] 峰值查找会分配并执行无界数值循环。 */
+	if (aura_eel_matrix_rt_guard_reject())
+		return EEL_MATRIX_RT_FORBIDDEN;
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
 	float *input = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR));
@@ -4398,6 +4436,9 @@ static float NSEEL_CGEN_CALL _eel_listSystemVariable(void *opaque, INT_PTR num_p
 }
 static float NSEEL_CGEN_CALL _eel_linspace(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-059] 向量生成循环只允许在 @init 预计算。 */
+	if (aura_eel_matrix_rt_guard_reject())
+		return EEL_MATRIX_RT_FORBIDDEN;
 	compileContext *c = (compileContext*)opaque;
 	float *vec = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR));
 	int32_t n = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
@@ -5174,7 +5215,7 @@ opcodeRec *nseel_createIfElse(compileContext *ctx, opcodeRec *code1, opcodeRec *
 }
 opcodeRec *nseel_createMemoryAccess(compileContext *ctx, opcodeRec *code1, opcodeRec *code2)
 {
-	/* [AuraDSP 2026-10-30] 任何 x[y] 内存访问都走这里，且运行时用 r12
+	/* [PATCHED-AuraDSP P-054 2026-10-30] 任何 x[y] 内存访问都走这里，且运行时用 r12
 	 * (= handle->ramPtr) 做基址：编译期必须确保 gmem 区已分配，否则
 	 * ramPtr 为 NULL，第一次读写就 AV。 */
 	EEL_RAM(ctx);
@@ -7760,12 +7801,18 @@ NSEEL_CODEHANDLE NSEEL_code_compile_ex(NSEEL_VMCTX _ctx, const char *_expression
 	return (NSEEL_CODEHANDLE)handle;
 }
 //------------------------------------------------------------------------------
+void NSEEL_aura_budget_arm(NSEEL_CODEHANDLE code, int32_t amount)
+{
+	codeHandleType *h = (codeHandleType *)code;
+	if (h) { h->aura_budget_managed = 1; h->aura_iter_budget = amount; }
+}
 void NSEEL_code_execute(NSEEL_CODEHANDLE code)
 {
 	codeHandleType *h = (codeHandleType *)code;
 	INT_PTR codeptr = (INT_PTR)h->code;
 	INT_PTR tabptr = (INT_PTR)h->workTable;
-	GLUE_CALL_CODE(tabptr, codeptr, (INT_PTR)h->ramPtr);
+	GLUE_CALL_CODE(tabptr, codeptr, (INT_PTR)h->ramPtr,
+	               h->aura_budget_managed ? &h->aura_iter_budget : NULL);
 }
 int32_t NSEEL_code_geterror_flag(NSEEL_VMCTX ctx)
 {
@@ -7822,7 +7869,7 @@ void NSEEL_init_memRegion(NSEEL_VMCTX _ctx)
 		InitRegion_context(ctx->region_context);
 	}
 }
-/* [AuraDSP 2026-10-31 P-045] gmem 区：64MB 只保留地址空间，首次访问按页提交
+/* [PATCHED-AuraDSP P-045 2026-10-31] gmem 区：64MB 只保留地址空间，首次访问按页提交
  * （Windows VEH；POSIX 依赖 calloc 的惰性零页）。语义仍是全零，脚本未触及
  * 的页不消耗物理内存。返回 NULL = 内存不足；调用方按「编译失败」处理。 */
 float *NSEEL_VM_getram(NSEEL_VMCTX _ctx)
@@ -7855,6 +7902,15 @@ void NSEEL_VM_SetFunctionValidator(NSEEL_VMCTX _ctx, const char * (*validateFunc
 		ctx->func_check_user = user;
 	}
 }
+/* [PATCHED-AuraDSP P-053] 默认校验器实现：sleep() 在音频/控制线程上
+ * 无条件阻塞（内建上限 3e7 ms），宿主一律编译期拒绝；其余放行。 */
+const char *NSEEL_aura_default_validator(const char *fn_name, void *user)
+{
+	(void)user;
+	if (fn_name && !strcmp(fn_name, "sleep"))
+		return "function disabled by host (blocking)";
+	return NULL;
+}
 void NSEEL_VM_free(NSEEL_VMCTX _ctx) // free when done with a VM and ALL of its code have been freed, as well
 {
 	if (_ctx)
@@ -7866,7 +7922,7 @@ void NSEEL_VM_free(NSEEL_VMCTX _ctx) // free when done with a VM and ALL of its 
 		freeBlocks(&ctx->tmpblocks_head);  // free blocks
 		freeBlocks(&ctx->blocks_head);  // free blocks
 		freeBlocks(&ctx->blocks_head_data);  // free blocks
-		aura_eel_ram_free(ctx->ram_state);  /* [AuraDSP P-045] 惰性 gmem 区 */
+		aura_eel_ram_free(ctx->ram_state);  /* [PATCHED-AuraDSP P-045] 惰性 gmem 区 */
 		ctx->ram_state = 0;
 		ctx->scanner = 0;
 		free(ctx);
@@ -7891,7 +7947,7 @@ void NSEEL_VM_SetStringFunc(NSEEL_VMCTX ctx, float(*onString)(void *caller_this,
 }
 void *NSEEL_PProc_RAM(void *data, int32_t data_size, compileContext *ctx)
 {
-	/* [AuraDSP 2026-10-30] gmem 指针嵌入点：脚本第一次真正引用 RAM 时才分配。 */
+	/* [PATCHED-AuraDSP P-054 2026-10-30] gmem 指针嵌入点：脚本第一次真正引用 RAM 时才分配。 */
 	if (data_size > 0)
 	{
 		float *ram = EEL_RAM(ctx);

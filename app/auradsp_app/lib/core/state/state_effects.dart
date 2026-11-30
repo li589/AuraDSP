@@ -291,6 +291,10 @@ extension StateEffects on AppModel {
     }
   }
 
+  /// 测试探针：头部跟踪 UDP 接收器是否正在监听（APP-1/APP-2 回归用）。
+  @visibleForTesting
+  bool get headTrackerRunningForTesting => _headTracker.isRunning;
+
   void _startHeadTracker() {
     _headTracker
         .start(
@@ -526,47 +530,45 @@ extension StateEffects on AppModel {
   }
 
   void setCompThreshold(double v, {bool forceFlush = false}) {
-    compThreshold = v;
-    // 宏观阈值联动压缩强度：阈值越深(-dB)，压限系数越负
-    final strength = ((-v) / 48.0).clamp(0.0, 1.0);
-    for (var i = 0; i < 7; i++) {
-      compGains[i] = (-strength * 0.9).clamp(-1.2, 1.2);
-      _mirror('comp.gain${i + 1}', compGains[i]);
-    }
+    if (v.isNaN) return;
+    // forceFlush 仅保留调用兼容；真实参数始终立即下发。
+    compThreshold = v.clamp(-48.0, 0.0);
+    setFloat(ParamId.compThreshold, compThreshold);
     _notifyUi();
     scheduleAutoSave();
-
-    final diff = (v - _lastDispatchedCompThreshold).abs();
-    if (_testing || forceFlush || diff >= 0.4) {
-      _compThresholdThrottleTimer?.cancel();
-      _compThresholdThrottleTimer = null;
-      _dispatchCompGainsToEngine();
-    } else {
-      _compThresholdThrottleTimer ??= Timer(const Duration(milliseconds: 30), () {
-        _compThresholdThrottleTimer = null;
-        _dispatchCompGainsToEngine();
-      });
-    }
-  }
-
-  void _dispatchCompGainsToEngine() {
-    _lastDispatchedCompThreshold = compThreshold;
-    for (var i = 0; i < 7; i++) {
-      _markSent('comp.gain${i + 1}');
-      send({'cmd': 'setParam', 'id': 'comp.gain${i + 1}', 'value': compGains[i], 'isFloat': true});
-    }
   }
 
   void setCompRatio(double v) {
-    compRatio = v;
+    if (v.isNaN) return;
+    compRatio = v.clamp(1.0, 20.0);
+    setFloat(ParamId.compRatio, compRatio);
     _notifyUi();
     scheduleAutoSave();
   }
 
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
-    compFreqs[band] = freq;
-    setFloat('comp.freq${band + 1}', freq);
+    final candidate = List<double>.of(compFreqs)..[band] = freq;
+    final normalized = ParamRegistry.normalizeCompFrequencies(candidate);
+    for (var i = 0; i < normalized.length; i++) {
+      if (normalized[i] != compFreqs[i]) {
+        compFreqs[i] = normalized[i];
+        setFloat('comp.freq${i + 1}', normalized[i]);
+      }
+    }
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void resetCompFrequencies() {
+    for (var i = 0; i < 7; i++) {
+      final spec = ParamRegistry.compFreqs[i];
+      final value = spec.defaultValue;
+      compFreqs[i] = value;
+      _mirror(spec.id, value);
+      _markSent(spec.id);
+      send({'cmd': 'setParam', 'id': spec.id, 'value': value, 'isFloat': true});
+    }
     _notifyUi();
     scheduleAutoSave();
   }
@@ -1002,12 +1004,20 @@ extension StateEffects on AppModel {
   /// ViPER 三模式 = 谐波配方宏（0=自然低音 / 1=纯净低音 / 2=超重低音）。
   /// 不再碰 shelf 引擎；配方写入谐波三滑块（随后的 slider 恢复会覆盖为快照真值）。
   void setBassMode(int mode) {
+    // APP-7（2026-11-30 增量审查）：等值短路，与引擎 hook 的
+    // change-only 口径（ENG-4）对齐。手调谐波/blend 滑块时每个
+    // tick 都调 setBassMode(3) 标记自定义，此前无短路 → 逐 tick
+    // 重发 bass.mode（APO 下多一次参数块写入与优先槽+依赖重放，
+    // 纯噪声）。会话/预设回放走 setInt 直发或 mode 后跟显式值，
+    // 不依赖同值重发重应用配方。
+    if (mode == bassMode) return;
     bassMode = mode;
     // [PATCHED-AuraDSP P-032] 必须把模式本身下发引擎：此前只写本地字段，
     // 引擎侧没有 bass.mode 参数 → 回读 getIntNullable 恒 null → isolate
     // 兜底 0 → params 回读把 UI 无条件覆盖成 0 → 用户选任何模式都被弹回
     // 「自然低音」（滑块会动、模式却跳回，即用户报告的现象）。
-    // 引擎侧 bass.mode 是纯状态载体（不参与 DSP 计算），见 PATCHES.md。
+    // 引擎侧 bass.mode hook 会按模式应用谐波配方；会话/预设回放先发
+    // mode，再发显式 harmonics/harmonicblend，保存的显式值最终获胜。
     setInt('bass.mode', mode);
     if (mode == 1) {
       setBassHarmonics(0.35);
@@ -1015,6 +1025,10 @@ extension StateEffects on AppModel {
     } else if (mode == 2) {
       setBassHarmonics(0.7);
       setBassHarmonicBlend(0.7);
+    } else if (mode == 3) {
+      // [用户裁定 2026-11-29] 自定义：harmonics/blend 由用户手调，本地
+      // 与引擎 hook（mode 3 空分支）一致——都不得覆写现场值。旧实现
+      // 落进 else 分支把 harmonics 清零，用户一拖 blend 注入量就归零。
     } else {
       setBassHarmonics(0.0);
     }

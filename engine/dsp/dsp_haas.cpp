@@ -19,24 +19,37 @@ void haas_process(auradsp_handle h, float* io, int frames) {
     const int dc = (h->p.haas_side.load(std::memory_order_relaxed) == 1) ? 0 : 1;
     /* [PATCHED-AuraDSP P-029] 自研链在 ASRC 之外、处理设备率样本，系数须用 h->sample_rate（旧用工作率 jdsp.fs，96k 下 2 倍错位） */
     const float fs = (float)h->sample_rate;
-    float d_float = (fs > 0.0f) ? (dms * 0.001f * fs) : 0.0f;
-    if (d_float < 0.0f) d_float = 0.0f;
+    float target = (fs > 0.0f) ? (dms * 0.001f * fs) : 0.0f;
     const float max_delay = (float)(ringLen - 2);
-    if (d_float > max_delay) d_float = max_delay;
-    const int d_int = (int)d_float;
-    const float frac = d_float - (float)d_int;
+    if (target > max_delay) target = max_delay;
+    float delaySm = h->haas_delay_sm;
+    if (!h->haas_delay_init) delaySm = target;
+    const float delayAlpha = (fs > 0.0f) ? expf(-1.0f / (0.020f * fs)) : 0.0f;
     const float dry = 1.0f - mix;
+    float* ringL = h->haas_ring;
+    float* ringR = h->haas_ring + ringLen;
     int pos = h->haas_pos;
     for (int i = 0; i < frames; ++i) {
-        const float din = io[i * 2 + dc];
-        h->haas_ring[pos] = din;
+        delaySm += (target - delaySm) * (1.0f - delayAlpha);
+        const int d_int = (int)delaySm;
+        const float frac = delaySm - (float)d_int;
+        const float xL = io[i * 2], xR = io[i * 2 + 1];
+        ringL[pos] = xL;
+        ringR[pos] = xR;
         int r0 = pos - d_int;
         if (r0 < 0) r0 += ringLen;
         int r1 = r0 - 1;
         if (r1 < 0) r1 += ringLen;
-        const float delayed = (1.0f - frac) * h->haas_ring[r0] + frac * h->haas_ring[r1];
-        io[i * 2 + dc] = din * dry + delayed * mix;
+        if (dc == 0) {
+            const float delayed = (1.0f - frac) * ringL[r0] + frac * ringL[r1];
+            io[i * 2] = xL * dry + delayed * mix;
+        } else {
+            const float delayed = (1.0f - frac) * ringR[r0] + frac * ringR[r1];
+            io[i * 2 + 1] = xR * dry + delayed * mix;
+        }
         if (++pos >= ringLen) pos = 0;
     }
     h->haas_pos = pos;
+    h->haas_delay_sm = delaySm;
+    h->haas_delay_init = true;
 }

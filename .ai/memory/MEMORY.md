@@ -532,3 +532,17 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   扫描口径（11-04 起）——快扫本地、深扫按位数进对应宿主，**进程内/外结果一致**；
   `AURA_PLUGIN_DEEP_SCAN=inproc` 回退引擎内深扫（此时 VST2 仍只快扫，安全铁律）。
   AU 未规划，LV2 暂缓。
+
+## projectM 可视化桥（2026-11-22 阶段状态）
+- projectM 是可选能力，`AURADSP_BUILD_PROJECTM_BRIDGE` 默认关闭；无 native frame 时必须保留 `MilkdropPainter` fallback。
+- 安全 PCM 只能取自本地 `Source.fill()` 原始交错双声道样本，不能从桥接 telemetry、频谱或电平反推。消息快照上限 512 stereo frames；Dart 与 native ABI 均校验通道数、偶数样本、帧上限、finite 与 [-1,1] 范围，非法整批拒绝。
+- portable OpenGL `glGetString(GL_VERSION)` 只能证明当前线程存在某个 GL context，不能证明它与 Flutter/Skia 或创建时 context 相同。Native bridge 调用须保持创建线程及同一已验证 context；宿主未提供 context identity verifier 时禁止初始化，继续 fallback。
+- Flutter viewport 预留可选 bridge/PCM 注入点，但应用组合根尚未注入 native bridge；widget/build/render 路径不直接调用 FFI。没有经验证的 Flutter context provider 时生产路径继续使用 MilkDrop。真实 SDK/context 下的 native 构建和运行验证仍待完成。
+- **2026-11-24 更新**：PCM 来源已扩展到 ASIO Client——`ab_pcm_read` 入公共桥契约（14→15 项），ASIO 桥绑引擎 `auradsp_pcm_read` 抽处理后立体声，VM/VAIO 诚实返回 0；state 层 `pcmSource=='engine'` 不限后端接纳、`'source'` 仍只 local。projectM 随 r2 起进入发行包（`AURADSP_PROJECTM_SDK=build/projectm-sdk/windows-x64-msvc/install` 必须设置）。原生渲染的真实 Flutter context 仍由业主真机复测确认。详见 `.ai/memory/2026-11-24.md`。
+
+## ASIO 声道契约（2026-11-24 闭环，勿回退）
+- **流宽 ≠ 引擎宽**：驱动不得把引擎 `channels.count` 钉成 DAW 协商流宽。App 经参数块下发用户档位，驱动按 `m_engineCh`/`m_channelMode` 影子在泵内适配：离散用 `chmap_gather_discrete`/`scatter_discrete`，矩阵收窄/扩张用 `chmap_fold`。遥测逐声道峰值须经 `chmap_stream_pos` 按引擎声道序上报，UI 的 N 槽标签才与数据一一对应——4.0 的 BL/BR 在 8 宽流里位于第 7/8 位，直接裁前 N 位会把 C/LFE 当 BL/BR。
+- **参数块是奇偶 seqlock**：`AsioDriverParamsBlock` v2 的 `writeSeq` 奇=写入中、偶=稳定；写者置奇→写载荷→置偶，读者必须偶数且前后两次相同。版本全等校验隔离旧块。与 APO 同口径，勿退回「写毕递增 seq + 稳定性复核」的弱版本。
+- **逐声道峰值 vs 折叠单值**：主页 2.0 两柱取 `chLevels[0]/[1]`（v3 遥测），不能用折叠单值 `peakOut`——矩阵 2.0 下 L/R 物理独立，单值会恒同亮。v2 旧块才回落单值。
+- **端点热切换**：参数块 `reserved1[0]` 作 endpointSeq，App 切端点递增、驱动泵块边界 Close/Open 汇并刷新遥测，免重开 DAW。
+- **set_channels_count 幂等**：仅宽度真变化时 `reset_channel_state`；参数块每轮重放整镜像，无条件重置会周期性清零全模块状态（爆音）。

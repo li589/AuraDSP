@@ -243,17 +243,119 @@ target_link_libraries(auradsp_engine PRIVATE
     m
 )
 
+add_executable(geometry_atomic_test
+    "${API}/tests/geometry_atomic_test.cpp"
+)
+target_include_directories(geometry_atomic_test PRIVATE "${API}")
+target_link_libraries(geometry_atomic_test PRIVATE auradsp_engine ${CMAKE_DL_LIBS} Threads::Threads)
+set_property(TARGET geometry_atomic_test PROPERTY CXX_STANDARD 20)
+add_test(NAME geometry_atomic_test COMMAND geometry_atomic_test)
+
+# Batch 1 E-02: same real-code native convolver regression as Windows.
+add_executable(convolver_safety_test
+    "${API}/tests/convolver_safety_test.c"
+    "${LEGACY}/jdsp/Effects/eel2/numericSys/FFTConvolver.c"
+    "${LEGACY}/jdsp/Effects/eel2/numericSys/codelet.c"
+)
+target_include_directories(convolver_safety_test PRIVATE
+    "${LEGACY}/jdsp/Effects/eel2/numericSys"
+)
+target_compile_options(convolver_safety_test PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:-include stdint.h>
+)
+set_property(TARGET convolver_safety_test PROPERTY C_STANDARD 11)
+set_property(TARGET convolver_safety_test PROPERTY C_EXTENSIONS ON)
+target_link_libraries(convolver_safety_test PRIVATE m)
+foreach(case_name uninitialized oversized invalid refresh normal)
+    add_test(NAME convolver_safety_${case_name}
+        COMMAND convolver_safety_test ${case_name})
+endforeach()
+
+# Unit tests only pull legacy C / standalone DSP objects; wrapping OBJECT core
+# in a STATIC archive mirrors Windows selective archive linking without
+# altering auradsp_engine's full OBJECT export closure or recompiling sources.
+add_library(auradsp_core_static STATIC $<TARGET_OBJECTS:auradsp_core>)
+
+# Batch 1 C-02: recursive legacy mutex and SetSampleRate/Free lifecycle.
+add_executable(legacy_mutex_test "${API}/tests/legacy_mutex_test.c")
+target_include_directories(legacy_mutex_test PRIVATE "${API}")
+target_link_libraries(legacy_mutex_test PRIVATE auradsp_core_static Threads::Threads m)
+set_property(TARGET legacy_mutex_test PROPERTY C_STANDARD 11)
+set_property(TARGET legacy_mutex_test PROPERTY LINKER_LANGUAGE CXX)
+add_test(NAME legacy_mutex_recursive COMMAND legacy_mutex_test recursive)
+add_test(NAME legacy_mutex_sample_rate COMMAND legacy_mutex_test sample_rate)
+add_test(NAME legacy_mutex_block_swap COMMAND legacy_mutex_test block_swap)
+add_test(NAME legacy_mutex_rate_swap COMMAND legacy_mutex_test rate_swap)
+set_tests_properties(legacy_mutex_recursive legacy_mutex_sample_rate
+    legacy_mutex_block_swap legacy_mutex_rate_swap PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-06: concurrent biquad publication must yield coherent snapshots.
+add_executable(biquad_snapshot_test "${API}/tests/biquad_snapshot_test.cpp")
+target_include_directories(biquad_snapshot_test PRIVATE "${API}")
+target_compile_definitions(biquad_snapshot_test PRIVATE AURADSP_NO_PLUGINS=1)
+target_compile_options(biquad_snapshot_test PRIVATE
+    -include "${API}/auradsp_gcc_shim.h")
+target_link_libraries(biquad_snapshot_test PRIVATE Threads::Threads)
+set_property(TARGET biquad_snapshot_test PROPERTY CXX_STANDARD 20)
+add_test(NAME biquad_snapshot_test COMMAND biquad_snapshot_test)
+set_tests_properties(biquad_snapshot_test PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-06: EQ refresh must not free the active convolver or lose updates.
+add_executable(multimodal_eq_concurrency_test
+    "${API}/tests/multimodal_eq_concurrency_test.c")
+target_include_directories(multimodal_eq_concurrency_test PRIVATE "${API}")
+target_link_libraries(multimodal_eq_concurrency_test PRIVATE
+    auradsp_core_static Threads::Threads m)
+target_compile_options(multimodal_eq_concurrency_test PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:-include stdint.h>)
+set_property(TARGET multimodal_eq_concurrency_test PROPERTY C_STANDARD 11)
+set_property(TARGET multimodal_eq_concurrency_test PROPERTY LINKER_LANGUAGE CXX)
+add_test(NAME multimodal_eq_frozen_update
+    COMMAND multimodal_eq_concurrency_test frozen)
+add_test(NAME multimodal_eq_refresh_race
+    COMMAND multimodal_eq_concurrency_test race)
+set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
+    PROPERTIES TIMEOUT 20)
+
+# Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
+add_executable(probe_topology_test "${API}/tests/probe_topology_test.cpp")
+target_include_directories(probe_topology_test PRIVATE "${API}")
+target_link_libraries(probe_topology_test PRIVATE auradsp_engine Threads::Threads ${CMAKE_DL_LIBS} m)
+set_property(TARGET probe_topology_test PROPERTY CXX_STANDARD 20)
+add_test(NAME probe_topology_test COMMAND probe_topology_test)
+set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
+# here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
+add_executable(dsp_boundary_test
+    "${API}/tests/dsp_boundary_test.cpp"
+    "${API}/dsp/dsp_mc_reverb.cpp"
+    "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
+)
+target_include_directories(dsp_boundary_test PRIVATE "${API}")
+target_link_libraries(dsp_boundary_test PRIVATE auradsp_core_static Threads::Threads m)
+target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
+target_compile_options(dsp_boundary_test PRIVATE
+    -include "${API}/auradsp_gcc_shim.h")
+set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry)
+    add_test(NAME dsp_boundary_${case_name}
+        COMMAND dsp_boundary_test ${case_name})
+endforeach()
+set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
+    dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
+    dsp_boundary_limiter_deque dsp_boundary_gate_envelope
+    dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
+    dsp_boundary_loudness_state dsp_boundary_spatial_geometry
+    dsp_boundary_reverb_state dsp_boundary_compressor
+    dsp_boundary_compressor_commit_retry PROPERTIES TIMEOUT 10)
+
 # 进程外宿主 plugin_host_x64（双宿主架构，Linux 无扩展名）：与
 # Windows 的 auradsp_plugin_host 目标对位——宿主自带一份插件层
 # （driver/formats/posix 平台层，HOST_INPROC 语义），经 IPC 协议
 # 与引擎协作；产物与引擎 .so 同目录（客户端 dladdr 定位）。
-if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
-    set(AURADSP_HOST_SOURCES
-        "${API}/plugins/platform/posix/host/plugin_host_main_posix.cpp"
-        # R-07（2026-11-05）：命令循环与 Op 分发下沉到平台无关层，
-        # POSIX 主程序只保留 socket/看门狗/唤醒等平台原语。
-        "${API}/plugins/platform/host/plugin_host_command.cpp"
-        "${API}/plugins/platform/posix/host/plugin_shared_region_posix.cpp"
+if(AURADSP_ENABLE_PLUGINS)
+    set(AURADSP_LINUX_PLUGIN_HOST_COMMON_SOURCES
         "${API}/platform/linux/fs_linux.cpp"
         "${API}/platform/linux/env_linux.cpp"
         "${API}/platform/linux/log_linux.cpp"
@@ -279,6 +381,59 @@ if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
         "${API}/plugins/formats/vst2/vst2_metadata.cpp"
         "${API}/plugins/platform/posix/plugin_util_posix.cpp"
         "${API}/plugins/platform/posix/plugin_gui_x11.cpp"
+    )
+
+    add_executable(test_plugin_control_async
+        "${API}/plugins/tests/plugin_control_async.cpp"
+        ${AURADSP_LINUX_PLUGIN_HOST_COMMON_SOURCES}
+    )
+    set_property(TARGET test_plugin_control_async PROPERTY CXX_STANDARD 20)
+    target_compile_definitions(test_plugin_control_async PRIVATE
+        AURADSP_HOST_INPROC=1
+    )
+    target_compile_options(test_plugin_control_async PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-include ${API}/auradsp_gcc_shim.h>
+    )
+    target_include_directories(test_plugin_control_async PRIVATE
+        "${API}"
+        "${API}/chain"
+        "${API}/plugins/api"
+        "${API}/plugins/driver"
+        "${API}/plugins/platform/posix"
+        "${LEGACY}"
+        "${LEGACY}/jdsp"
+        "${PLUGIN_API}"
+    )
+    target_link_options(test_plugin_control_async PRIVATE
+        "LINKER:--allow-multiple-definition"
+    )
+    target_link_libraries(test_plugin_control_async PRIVATE
+        auradsp_engine
+        Threads::Threads
+        ${CMAKE_DL_LIBS}
+        m
+    )
+    foreach(case_name bypass status hint reuse fallback generation ready interleaved
+        interleaved_unload unload_lock unbypass reactivate_fail)
+        add_test(NAME plugin_control_async_${case_name}
+            COMMAND test_plugin_control_async ${case_name})
+    endforeach()
+    set_tests_properties(plugin_control_async_bypass plugin_control_async_status
+        plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
+        plugin_control_async_generation plugin_control_async_ready
+        plugin_control_async_interleaved plugin_control_async_interleaved_unload
+    plugin_control_async_unload_lock plugin_control_async_unbypass
+    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+endif()
+
+if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
+    set(AURADSP_HOST_SOURCES
+        "${API}/plugins/platform/posix/host/plugin_host_main_posix.cpp"
+        # R-07（2026-11-05）：命令循环与 Op 分发下沉到平台无关层，
+        # POSIX 主程序只保留 socket/看门狗/唤醒等平台原语。
+        "${API}/plugins/platform/host/plugin_host_command.cpp"
+        "${API}/plugins/platform/posix/host/plugin_shared_region_posix.cpp"
+        ${AURADSP_LINUX_PLUGIN_HOST_COMMON_SOURCES}
     )
     add_executable(plugin_host_x64 ${AURADSP_HOST_SOURCES})
     set_property(TARGET plugin_host_x64 PROPERTY CXX_STANDARD 20)

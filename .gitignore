@@ -20,6 +20,7 @@ venv/
 .codegraph/
 .v2c/
 .video_agent/
+.mcp.json
 
 # --- 构建产物 ---
 **/out/
@@ -73,6 +74,8 @@ tools/**/_probe_ir/
 # .eel 脚本与 manifest.json 体积极小，正常版本化
 /assets/**/*.irs
 /assets/**/*.vdc
+# LSP 等随包插件二进制：大文件走资源包 Release 分发，不进 git（2026-11-29）
+/assets/plugins/**/*.clap
 # �����ַ���ɨ�������棨scan_engine_strings.py ����ʱ�������ɣ�����⣩
 engine/_scan_cache.json
 # A1 听感二选一 A/B 渲染产物（ab_listen_render.py 生成，过程文件不入库；

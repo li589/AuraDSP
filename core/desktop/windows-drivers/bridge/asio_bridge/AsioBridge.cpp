@@ -8,7 +8,9 @@
 // 线程模型：
 // - ASIO RT 线程：驱动 bufferSwitch → AsioHost::process_io → BridgeSink
 //   （零锁零分配零 syscall；仅原子量 + scratch + engine process）。
-// - Dart 线程：start/stop/set_param/test/viz/status/detect（直接调，无一进 RT）。
+// - Dart 线程：set_param/test/viz/status（直接调，无一进 RT）；start/stop/
+//   detect 的 SDK/COM 控制面经桥内 STA 控制线程串行执行（r57 P0，见
+//   asioctl 定罪注释——Dart 调用线程的 COM 套间不可控）。
 // - 停止时序（防 RT 踩已释放引擎，同 05 FreeTestFile 模式）：
 //   ASIOStop → 清 testKind → 等 rtInBlock 归零（墙钟 3s 上界，超限则保留
 //   缓冲不 free）→ dispose/exit → 毁引擎。
@@ -16,12 +18,92 @@
 
 #include "PluginBridge.h"
 #include "VizSilence.h"
+#include "JsonEscape.h"
 #include "../../04_asio_client/AsioHost.h"
+#include "AsioDriverShared.h"  // 虚拟 ASIO 驱动遥测契约（S3）
+#include "../../common/HostGeometry.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"  // TryLoadEngine / FillTestSignal / FnEng*
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <mutex>
+
+// ---- ASIO 控制线程（r57 P0）----
+// 【定罪 2026-11-19】IASIO 是 Apartment 模型 COM 类且无 proxy/stub，
+// CoCreateInstance 只能在 STA 套间线程上成功。Dart FFI 调用线程不固定
+// （isolate 重建即换线程；新线程 COM 或未初始化、或已初始化为 MTA），
+// 而 SDK 单例 asioDrivers 的构造会在首个调用线程上 CoInitialize(STA)
+// ——于是每进程首次 start 侥幸在那条线程上成功，stop 后换线程重开必
+// 失败，且旧错误文案误导为「COM 步/注册表」问题（宾机日志全量时序 +
+// harness 三态对照实证：新线程 STA 成功 / MTA、未初始化均失败）。
+// 【修法】桥内专设一条 STA 控制线程：全部 SDK/COM 控制面（detect 枚举、
+// start 的 open/caps/create/start、stop 的 stop/close/release）投递到
+// 该线程串行执行，驱动对象在同一套间内生灭。RT 回调、引擎参数面、
+// status/viz 原子读不经此线程（零新增 RT 风险）。线程随进程存活
+// （与 SDK 单例同生命周期；桥 DLL 不中途卸载）。
+namespace asioctl {
+
+struct Job {
+    std::function<int()> fn;
+    int result = 0;
+    HANDLE done = nullptr;
+};
+
+HANDLE g_thread = nullptr;
+DWORD g_tid = 0;
+HANDLE g_ready = nullptr;
+INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
+constexpr UINT kJobMsg = WM_APP + 0x51;
+
+DWORD WINAPI ThreadMain(void*) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    MSG msg;
+    PeekMessage(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // 先建队列
+    SetEvent(g_ready);
+    while (GetMessage(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == kJobMsg) {
+            Job* j = (Job*)msg.lParam;
+            j->result = j->fn();
+            SetEvent(j->done);
+        } else {
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+    }
+    CoUninitialize();
+    return 0;
+}
+
+BOOL CALLBACK InitCtl(PINIT_ONCE, PVOID, PVOID*) {
+    g_ready = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    g_thread = CreateThread(nullptr, 0, &ThreadMain, nullptr, 0, &g_tid);
+    if (g_thread && g_ready) WaitForSingleObject(g_ready, INFINITE);
+    return TRUE;
+}
+
+// 在控制线程上同步执行 f 并返回其结果。投递失败（线程未起）时退化为
+// 调用线程直接执行——保持旧行为兜底，绝不悬挂调用方。
+template <typename F>
+int Run(F&& f) {
+    InitOnceExecuteOnce(&g_once, &InitCtl, nullptr, nullptr);
+    if (!g_thread) return f();
+    Job j;
+    j.fn = std::forward<F>(f);
+    j.done = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    if (!j.done) return j.fn();
+    if (!PostThreadMessage(g_tid, kJobMsg, 0, (LPARAM)&j)) {
+        CloseHandle(j.done);
+        return j.fn();
+    }
+    WaitForSingleObject(j.done, INFINITE);
+    CloseHandle(j.done);
+    return j.result;
+}
+
+}  // namespace asioctl
+
 
 namespace {
 
@@ -49,40 +131,39 @@ void PathForJsonA(const std::string& in, char* out, size_t cap) {
 // Dart 侧 jsonDecode 抛错被吞、detect/status 整体按缺失
 // 处理（误报未检测到/状态丢失）。名称类自由文本一律走本
 // 函数；路径仍用 PathForJsonA 的斜杠式（既有口径）。
-void EscapeJsonA(const std::string& in, char* out, size_t cap) {
-    size_t j = 0;
-    auto put = [&](char c) { if (j + 1 < cap) out[j++] = c; };
-    for (size_t i = 0; i < in.size(); ++i) {
-        const unsigned char c = (unsigned char)in[i];
-        if (c == '"' || c == '\\') { put('\\'); put((char)c); }
-        else if (c < 0x20) {
-            char u[8];
-            snprintf(u, sizeof(u), "\u%04x", c);
-            for (const char* p = u; *p; ++p) put(*p);
-        } else put((char)c);
-    }
-    out[j] = '\0';
-}
+using aurabridge::EscapeJsonA;  // single impl: bridge/common/JsonEscape.h (D2)
 
 using vmcore::FnEngCreate;
 using vmcore::FnEngAbi;
 using vmcore::FnEngDestroy;
 using vmcore::FnEngGetParam;
-using vmcore::FnEngProcess;
+using vmcore::FnEngGetActiveGeometry;
+using vmcore::FnEngProcessGeometry;
+using vmcore::FnEngRequestGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::PumpCtx;
+
+// PCM tap（Client 形态）：处理后立体声 PCM（L/R 交织 float32）。
+// 引擎自 2026-11-23 起导出 auradsp_pcm_read（engine/auradsp_engine.h），
+// 与 auradsp_viz_read 同一 SPSC 环口径。VM/VAIO 无此需求，故类型与
+// 绑定都留在本桥，不进 VmPumpCore.h 共用面。
+using FnEngPcmRead = uint32_t(__cdecl*)(void* handle, float* out,
+                                        uint32_t frames);
 
 struct BridgeCtl {
     auraasio::AsioHost host;
     // 引擎（动态加载；单 handle——ASIO v1 只取一个立体声对进链）
     HMODULE engMod = nullptr;
     FnEngCreate create = nullptr;
-    FnEngProcess process = nullptr;
+    FnEngProcessGeometry processGeometry = nullptr;
+    FnEngRequestGeometry requestGeometry = nullptr;
+    FnEngGetActiveGeometry getActiveGeometry = nullptr;
     FnEngDestroy destroy = nullptr;
     FnEngSetParam setParam = nullptr;
     FnEngGetParam getParam = nullptr;
     FnEngVizRead vizRead = nullptr;
+    FnEngPcmRead pcmRead = nullptr;
     void* engine = nullptr;
     std::wstring enginePath;      // 加载到的引擎 DLL（宽字节原样）
     // 驱动信息（status 用）
@@ -90,6 +171,13 @@ struct BridgeCtl {
     std::string driverRaw;        // 注册表原始名（SDK load 键；status 调试用）
     long outPair = 0;
     int ioCh = 2;                 // io 声道数（2/4/6/8；start 定稿，RT 只读）
+    // 控制侧发布完整 expected geometry；RT 只读原子快照，按该宽度使用
+    // 预分配 scratch，绝不把 ioCh 精确缓冲交给另一宽度的 legacy process。
+    aurahost::GeometryState requestedGeometry;
+    std::mutex geometryMutex;
+    float* engIn = nullptr;
+    float* engOut = nullptr;
+    int scratchFrames = 0;
     long inCh = 0, outCh = 0, inLat = 0, outLat = 0;
     double sr = 0.0;
     long nbs = 0;
@@ -119,6 +207,73 @@ static aurabridge::SilentVizEmitter g_silentViz;
 auraplugin::Fns g_pluginFns;
 auraplugin::Mirror g_pluginMirror;
 
+void FreeEngineScratch() {
+    if (g_b.engIn) _aligned_free(g_b.engIn);
+    if (g_b.engOut) _aligned_free(g_b.engOut);
+    g_b.engIn = nullptr;
+    g_b.engOut = nullptr;
+    g_b.scratchFrames = 0;
+}
+
+bool AllocateEngineScratch(int frames) {
+    FreeEngineScratch();
+    if (frames <= 0) return false;
+    const size_t samples = (size_t)frames * 8u;
+    g_b.engIn = (float*)_aligned_malloc(samples * sizeof(float), 64);
+    g_b.engOut = (float*)_aligned_malloc(samples * sizeof(float), 64);
+    if (!g_b.engIn || !g_b.engOut) {
+        FreeEngineScratch();
+        return false;
+    }
+    g_b.scratchFrames = frames;
+    return true;
+}
+
+bool SeedBridgeGeometry() {
+    if (!g_b.engine || !g_b.getActiveGeometry) return false;
+    auradsp_geometry active{};
+    if (g_b.getActiveGeometry(g_b.engine, &active) != AURADSP_OK ||
+        !aurahost::ValidGeometry({active.generation, active.channels, active.mode}))
+        return false;
+    return g_b.requestedGeometry.Publish(
+        {active.generation, active.channels, active.mode});
+}
+
+bool RequestBridgeGeometryLocked(int32_t channels, int32_t mode) {
+    if (!g_b.engine || !g_b.requestGeometry ||
+        (channels != 2 && channels != 4 && channels != 6 && channels != 8) ||
+        (mode != 0 && mode != 1))
+        return false;
+    aurahost::GeometrySnapshot current{};
+    if (g_b.requestedGeometry.Load(&current) &&
+        current.channels == channels && current.mode == mode)
+        return true;
+    uint64_t generation = 0;
+    if (g_b.requestGeometry(g_b.engine, channels, mode, &generation) !=
+        AURADSP_OK)
+        return false;
+    return g_b.requestedGeometry.Publish({generation, channels, mode});
+}
+
+bool RequestBridgeGeometry(int32_t channels, int32_t mode) {
+    std::lock_guard<std::mutex> lock(g_b.geometryMutex);
+    return RequestBridgeGeometryLocked(channels, mode);
+}
+
+bool RequestBridgeChannels(int32_t channels) {
+    std::lock_guard<std::mutex> lock(g_b.geometryMutex);
+    aurahost::GeometrySnapshot current{};
+    if (!g_b.requestedGeometry.Load(&current)) return false;
+    return RequestBridgeGeometryLocked(channels, current.mode);
+}
+
+bool RequestBridgeMode(int32_t mode) {
+    std::lock_guard<std::mutex> lock(g_b.geometryMutex);
+    aurahost::GeometrySnapshot current{};
+    if (!g_b.requestedGeometry.Load(&current)) return false;
+    return RequestBridgeGeometryLocked(current.channels, mode);
+}
+
 // ---- RT sink（驱动 bufferSwitch 线程调用；零锁零分配零 syscall）----
 void BridgeSink(void* ctx, float* in, float* out, int frames) {
     auto* c = static_cast<BridgeCtl*>(ctx);
@@ -138,7 +293,7 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
         memcpy(out, in, bytes);
         return;
     }
-    if (c->process && c->engine) {
+    if (c->processGeometry && c->engine) {
         // P3 静音门控（单组）。测试注入是信号、旁路已提前返回，两者都不门控。
         const int testKind = InterlockedCompareExchange(&c->tc.testKind, 0, 0);
         if (c->gate.enabled && testKind == 0) {
@@ -151,7 +306,46 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
                 return;
             }
         }
-        c->process(c->engine, in, out, frames);
+        aurahost::GeometrySnapshot expected{};
+        if (frames > c->scratchFrames || !c->engIn || !c->engOut ||
+            !c->requestedGeometry.Load(&expected)) {
+            memset(out, 0, bytes);
+            c->gate.NoteOutput(0.0f);
+            return;
+        }
+        const float* engineIn = in;
+        float* engineOut = out;
+        if (expected.channels != ch) {
+            if (expected.mode == 1) {
+                chmap_gather_discrete(in, ch, c->engIn, expected.channels,
+                                      frames);
+            } else if (expected.channels < ch) {
+                chmap_fold(in, ch, c->engIn, expected.channels, frames);
+            } else {
+                chmap_scatter_discrete(in, ch, c->engIn, expected.channels,
+                                       frames);
+            }
+            engineIn = c->engIn;
+            engineOut = c->engOut;
+        }
+        const auradsp_geometry expectedAbi{
+            expected.generation, expected.channels, expected.mode};
+        if (c->processGeometry(c->engine, engineIn, engineOut, frames,
+                               &expectedAbi) != AURADSP_OK) {
+            // 控制请求竞争中 expected 可能已不再是 active/pending；失败关闭，
+            // 不猜宽度、不触碰错误 stride 的输出缓冲。
+            memset(out, 0, bytes);
+            c->gate.NoteOutput(0.0f);
+            return;
+        }
+        if (expected.channels != ch) {
+            if (expected.mode == 0 && expected.channels > ch) {
+                chmap_fold(engineOut, expected.channels, out, ch, frames);
+            } else {
+                chmap_scatter_discrete(engineOut, expected.channels, out, ch,
+                                       frames);
+            }
+        }
         if (c->gate.enabled) {
             c->gate.NoteOutput(
                 aurabridge::GateScanInterleaved(out, (long long)frames * ch));
@@ -162,14 +356,19 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
 }
 
 // "id=f1.5;gain=i3" 解析并下发引擎 handle（Dart 线程，无 RT 约束）。
-void ApplyParamsString(const char* s) {
-    if (!s || !*s || !g_b.setParam || !g_b.engine) {
-        if (s && *s && (!g_b.setParam || !g_b.engine)) ++g_b.paramsFailed;
+void ApplyParamsString(const char* s, int forcedChannels) {
+    if (!g_b.setParam || !g_b.engine || !g_b.requestGeometry) {
+        ++g_b.paramsFailed;
         return;
     }
+    int32_t desiredChannels = (int32_t)forcedChannels;
+    int32_t desiredMode = 0;
+    aurahost::GeometrySnapshot current{};
+    if (g_b.requestedGeometry.Load(&current)) desiredMode = current.mode;
+    bool geometrySeen = false;
     char buf[4096] = {0};
-    strncpy_s(buf, s, sizeof(buf) - 1);
-    // strtok 单线程调用（Dart 线程串行，无重入问题；同 05）。
+    if (s && *s) strncpy_s(buf, s, sizeof(buf) - 1);
+    // strtok 单线程调用（启动控制路径，无 RT 重入）。
     for (char* tok = strtok(buf, ";"); tok != nullptr; tok = strtok(nullptr, ";")) {
         char* eq = strchr(tok, '=');
         if (!eq || eq == tok) {
@@ -179,6 +378,17 @@ void ApplyParamsString(const char* s) {
         *eq = '\0';
         const char* id = tok;
         const char* vs = eq + 1;
+        if (strcmp(id, "channels.count") == 0) {
+            // ASIO ioCh 是宿主缓冲事实；参数镜像中的旧 count 不得覆盖它。
+            desiredChannels = (int32_t)forcedChannels;
+            geometrySeen = true;
+            continue;
+        }
+        if (strcmp(id, "channels.mode") == 0) {
+            desiredMode = (atoi(vs) != 0) ? 1 : 0;
+            geometrySeen = true;
+            continue;
+        }
         if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
             const float f = (float)atof(vs);
             if (g_b.setParam(g_b.engine, id, &f, 4) != 0) ++g_b.paramsFailed;
@@ -189,6 +399,11 @@ void ApplyParamsString(const char* s) {
             else ++g_b.paramsApplied;
         }
     }
+    if (!RequestBridgeGeometry(desiredChannels, desiredMode)) {
+        ++g_b.paramsFailed;
+    } else if (geometrySeen) {
+        ++g_b.paramsApplied;
+    }
 }
 
 void DestroyEngine() {
@@ -197,12 +412,17 @@ void DestroyEngine() {
     if (g_b.engMod) FreeLibrary(g_b.engMod);
     g_b.engMod = nullptr;
     g_b.create = nullptr;
-    g_b.process = nullptr;
+    g_b.processGeometry = nullptr;
+    g_b.requestGeometry = nullptr;
+    g_b.getActiveGeometry = nullptr;
     g_b.setParam = nullptr;
     g_b.getParam = nullptr;
     g_b.vizRead = nullptr;
+    g_b.pcmRead = nullptr;
     g_b.destroy = nullptr;
     g_b.enginePath.clear();
+    FreeEngineScratch();
+    g_b.requestedGeometry.Reset();
     // P3：引擎没了门控一并作废（下次 start 会重新 Configure）。
     g_b.gate.Reset();
     g_b.gate.enabled = false;
@@ -250,35 +470,37 @@ void ResetSession() {
 }  // namespace
 
 int asio_detect(char* out, int cap) {
-    if (!out || cap <= 0) return -1;
-    const auto drivers = auraasio::enumerate_drivers();
-    int n = 0;
-    // {"count":N,"drivers":[{...},...]}
-    n = _snprintf_s(out, (size_t)cap, _TRUNCATE, "{\"count\":%d,\"drivers\":[",
-                    (int)drivers.size());
-    if (n < 0) return -1;
-    for (size_t i = 0; i < drivers.size(); ++i) {
-        const auto& d = drivers[i];
-        char dll[512] = {0};
-        PathForJsonA(d.dllPath, dll, sizeof(dll));
-        char clsid[64] = {0};
-        strncpy_s(clsid, d.clsid.c_str(), sizeof(clsid) - 1);
-        // nameUtf8 为空时回退原始名（极端情况：ansi_to_utf8 失败）。
-        char nameEsc[512] = {0};
-        EscapeJsonA(d.nameUtf8.empty() ? d.name : d.nameUtf8, nameEsc,
-                    sizeof(nameEsc));
-        const char* name = nameEsc;
-        const int w = _snprintf_s(
-            out + n, (size_t)(cap - n), _TRUNCATE,
-            "%s{\"name\":\"%s\",\"dll\":\"%s\",\"clsid\":\"%s\"}",
-            (i ? "," : ""), name, dll, clsid);
+    return asioctl::Run([out, cap]() -> int {
+        if (!out || cap <= 0) return -1;
+        const auto drivers = auraasio::enumerate_drivers();
+        int n = 0;
+        // {"count":N,"drivers":[{...},...]}
+        n = _snprintf_s(out, (size_t)cap, _TRUNCATE, "{\"count\":%d,\"drivers\":[",
+                        (int)drivers.size());
+        if (n < 0) return -1;
+        for (size_t i = 0; i < drivers.size(); ++i) {
+            const auto& d = drivers[i];
+            char dll[512] = {0};
+            PathForJsonA(d.dllPath, dll, sizeof(dll));
+            char clsid[64] = {0};
+            strncpy_s(clsid, d.clsid.c_str(), sizeof(clsid) - 1);
+            // nameUtf8 为空时回退原始名（极端情况：ansi_to_utf8 失败）。
+            char nameEsc[512] = {0};
+            EscapeJsonA(d.nameUtf8.empty() ? d.name : d.nameUtf8, nameEsc,
+                        sizeof(nameEsc));
+            const char* name = nameEsc;
+            const int w = _snprintf_s(
+                out + n, (size_t)(cap - n), _TRUNCATE,
+                "%s{\"name\":\"%s\",\"dll\":\"%s\",\"clsid\":\"%s\"}",
+                (i ? "," : ""), name, dll, clsid);
+            if (w < 0 || w >= cap - n) return -1;
+            n += w;
+        }
+        const int w = _snprintf_s(out + n, (size_t)(cap - n), _TRUNCATE, "]}");
         if (w < 0 || w >= cap - n) return -1;
         n += w;
-    }
-    const int w = _snprintf_s(out + n, (size_t)(cap - n), _TRUNCATE, "]}");
-    if (w < 0 || w >= cap - n) return -1;
-    n += w;
-    return n;
+        return n;
+    });
 }
 
 int asio_start_ex(const char* driver_name, const char* engine_dll,
@@ -324,17 +546,26 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
     unsigned engAbi = 0;
     if (g_b.engMod) {
         g_b.create = (FnEngCreate)GetProcAddress(g_b.engMod, "auradsp_create");
-        g_b.process = (FnEngProcess)GetProcAddress(g_b.engMod, "auradsp_process");
+        g_b.processGeometry = (FnEngProcessGeometry)GetProcAddress(
+            g_b.engMod, "auradsp_process_geometry");
+        g_b.requestGeometry = (FnEngRequestGeometry)GetProcAddress(
+            g_b.engMod, "auradsp_request_geometry");
+        g_b.getActiveGeometry = (FnEngGetActiveGeometry)GetProcAddress(
+            g_b.engMod, "auradsp_get_active_geometry");
         g_b.destroy = (FnEngDestroy)GetProcAddress(g_b.engMod, "auradsp_destroy");
         g_b.setParam = (FnEngSetParam)GetProcAddress(g_b.engMod, "auradsp_set_param");
         g_b.getParam = (FnEngGetParam)GetProcAddress(g_b.engMod, "auradsp_get_param");
         g_b.vizRead = (FnEngVizRead)GetProcAddress(g_b.engMod, "auradsp_viz_read");
+        // 可选导出：旧引擎没有 PCM tap，缺失时 pcmRead 保持 nullptr，
+        // ab_pcm_read 返回 0（调用方回落输入快照，绝不伪造 PCM）。
+        g_b.pcmRead = (FnEngPcmRead)GetProcAddress(g_b.engMod, "auradsp_pcm_read");
         // [PATCHED-AuraDSP P-028 §7-2] 加载后强校验引擎 ABI（auradsp_abi 缺失也算不兼容）
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.engMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
         g_pluginFns.Resolve(g_b.engMod);
     }
-    if (!g_b.engMod || !g_b.create || !g_b.process || !g_b.destroy ||
+    if (!g_b.engMod || !g_b.create || !g_b.processGeometry ||
+        !g_b.requestGeometry || !g_b.getActiveGeometry || !g_b.destroy ||
         !engAbiFn || engAbi != vmcore::kEngineAbiExpected) {
         if (engAbiFn && engAbi != vmcore::kEngineAbiExpected)
             snprintf(g_b.note, sizeof(g_b.note),
@@ -347,121 +578,134 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
         return -5;
     }
 
-    // 3) 打开驱动（loadAsioDriver + ASIOInit）
-    //    sysRef 传 GetConsoleWindow()：与 asio_tone 一致。FL Studio ASIO
-    //    （ilwasapi2asio，WASAPI 包装驱动）实测对 sysRef=nullptr 敏感——
-    //    会给宿主进程派发终止（2026-10-15 矩阵实验定罪；VM 驱动两种都正常）。
-    //    GUI 宿主（APP isolate）无控制台窗口时退化为 nullptr，由 P3 传入
-    //    主窗口句柄（AsioHost::open 已支持任意 sysRef）。
-    std::string why;
-    if (!g_b.host.open(chosen->name.c_str(), (void*)GetConsoleWindow(), why)) {
-        snprintf(g_b.note, sizeof(g_b.note), "open-failed: %.80s", why.c_str());
-        DestroyEngine();
-        g_b.startRc = -2;
-        return -2;
-    }
+    // 3)-8) 在 STA 控制线程上执行（r57 P0，见 asioctl 定罪注释）。
+    // 引擎 DLL 已在调用线程预加载完毕，loader lock 序不变；本 lambda
+    // 同步执行（Run 阻塞等待），引用捕获的局部量在等待期间均存活。
+    return asioctl::Run([&, buf_size, out_pair, channels]() -> int {
+        // 3) 打开驱动（loadAsioDriver + ASIOInit）
+        //    sysRef 传 GetConsoleWindow()：与 asio_tone 一致。FL Studio ASIO
+        //    （ilwasapi2asio，WASAPI 包装驱动）实测对 sysRef=nullptr 敏感——
+        //    会给宿主进程派发终止（2026-10-15 矩阵实验定罪；VM 驱动两种都正常）。
+        //    GUI 宿主（APP isolate）无控制台窗口时退化为 nullptr，由 P3 传入
+        //    主窗口句柄（AsioHost::open 已支持任意 sysRef）。
+        std::string why;
+        if (!g_b.host.open(chosen->name.c_str(), (void*)GetConsoleWindow(), why)) {
+            snprintf(g_b.note, sizeof(g_b.note), "open-failed: %.108s", why.c_str());
+            DestroyEngine();
+            g_b.startRc = -2;
+            return -2;
+        }
 
-    // 4) 能力查询（status 面 + 引擎创建参数）
-    auraasio::DriverCaps caps;
-    if (!g_b.host.query_caps(caps)) {
-        snprintf(g_b.note, sizeof(g_b.note), "caps-failed");
-        DestroyEngine();
-        g_b.host.close();
-        g_b.startRc = -3;
-        return -3;
-    }
-    g_b.inCh = caps.inChannels;
-    g_b.outCh = caps.outChannels;
-    g_b.inLat = caps.inLatency;
-    g_b.outLat = caps.outLatency;
-    g_b.sr = caps.sampleRate;
-    // io 声道数（B2c）：请求值非 {2,4,6,8} 归 2；再按驱动能力向下取档
-    //（inCh/outCh/out_pair 余量）。取不到请求档即自动降级（保音频不断）。
-    long nCh = (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
-    {
-        const long ob = out_pair < 0 ? 0 : out_pair;
-        long avail = 2;
-        const long cand[4] = { 8, 6, 4, 2 };
-        for (int i = 0; i < 4; ++i) {
-            if (cand[i] <= nCh && cand[i] <= caps.inChannels &&
-                ob + cand[i] <= caps.outChannels) {
-                avail = cand[i];
-                break;
+        // 4) 能力查询（status 面 + 引擎创建参数）
+        auraasio::DriverCaps caps;
+        if (!g_b.host.query_caps(caps)) {
+            snprintf(g_b.note, sizeof(g_b.note), "caps-failed");
+            DestroyEngine();
+            g_b.host.close();
+            g_b.startRc = -3;
+            return -3;
+        }
+        g_b.inCh = caps.inChannels;
+        g_b.outCh = caps.outChannels;
+        g_b.inLat = caps.inLatency;
+        g_b.outLat = caps.outLatency;
+        g_b.sr = caps.sampleRate;
+        // io 声道数（B2c）：请求值非 {2,4,6,8} 归 2；再按驱动能力向下取档
+        //（inCh/outCh/out_pair 余量）。取不到请求档即自动降级（保音频不断）。
+        long nCh = (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
+        {
+            const long ob = out_pair < 0 ? 0 : out_pair;
+            long avail = 2;
+            const long cand[4] = { 8, 6, 4, 2 };
+            for (int i = 0; i < 4; ++i) {
+                if (cand[i] <= nCh && cand[i] <= caps.inChannels &&
+                    ob + cand[i] <= caps.outChannels) {
+                    avail = cand[i];
+                    break;
+                }
             }
+            if (avail != nCh) {
+                snprintf(g_b.note, sizeof(g_b.note), "ioCh %ld->%ld (driver caps)", nCh, avail);
+            }
+            nCh = avail;
         }
-        if (avail != nCh) {
-            snprintf(g_b.note, sizeof(g_b.note), "ioCh %ld->%ld (driver caps)", nCh, avail);
-        }
-        nCh = avail;
-    }
-    g_b.ioCh = (int)nCh;
-    // 预计缓冲大小（与 create_stereo_io 同规则；创建后若驱动回值不同则重建引擎）
-    g_b.nbs = (buf_size > 0) ? buf_size : caps.prefBuf;
+        g_b.ioCh = (int)nCh;
+        // 预计缓冲大小（与 create_stereo_io 同规则；创建后若驱动回值不同则重建引擎）
+        g_b.nbs = (buf_size > 0) ? buf_size : caps.prefBuf;
 
-    // 5) 创建引擎句柄（纯分配，无 LoadLibrary，可安全位于 open 之后）
-    g_b.engine = g_b.create((float)g_b.sr, (int)g_b.nbs);
-    if (!g_b.engine) {
-        snprintf(g_b.note, sizeof(g_b.note), "engine-create-failed");
-        DestroyEngine();
-        g_b.host.close();
-        g_b.startRc = -6;
-        return -6;
-    }
-
-    // 6) 创建 nCh 声道输入（ch0..nCh-1）+ 输出（out_pair..out_pair+nCh-1）缓冲
-    if (!g_b.host.create_io(nCh, buf_size, out_pair, why)) {
-        snprintf(g_b.note, sizeof(g_b.note), "buffers-failed: %.80s", why.c_str());
-        DestroyEngine();
-        g_b.host.close();
-        g_b.startRc = -4;
-        return -4;
-    }
-    g_b.outPair = out_pair < 0 ? 0 : out_pair;
-    // 全面复审 S4（ASIO-7）：请求缓冲尺寸被驱动范围/粒度协商钳制
-    // 时在 note 如实呈现（与 ioCh 协商注同口径）。
-    if (g_b.host.buf_clamped_from() > 0) {
-        snprintf(g_b.note, sizeof(g_b.note), "bufSize %ld->%ld (driver granularity)",
-                 g_b.host.buf_clamped_from(), g_b.host.buffer_size());
-    }
-    // 驱动回值缓冲大小与预估不符（granularity 取整等）：按实际值重建引擎句柄
-    if (g_b.engine && g_b.host.buffer_size() != g_b.nbs) {
-        if (g_b.destroy) g_b.destroy(g_b.engine);
-        g_b.nbs = g_b.host.buffer_size();
+        // 5) 创建引擎句柄（纯分配，无 LoadLibrary，可安全位于 open 之后）
         g_b.engine = g_b.create((float)g_b.sr, (int)g_b.nbs);
         if (!g_b.engine) {
-            snprintf(g_b.note, sizeof(g_b.note), "engine-recreate-failed");
+            snprintf(g_b.note, sizeof(g_b.note), "engine-create-failed");
             DestroyEngine();
             g_b.host.close();
             g_b.startRc = -6;
             return -6;
         }
-    }
 
-    // 7) 挂 sink（必须在 start 前；RT 启动后不再更改指针）
-    // P3：采样率/缓冲已定稿，配置静音门控（AURADSP_GATE=0 时禁用）。
-    g_b.gate.Configure((long long)(g_b.sr > 0.0 ? g_b.sr : 48000.0));
-    g_b.host.set_process_sink(&BridgeSink, &g_b);
-
-    // 8) 预下发参数 + 启动
-    ApplyParamsString(params_json);
-    // 传输声道数与引擎处理声道数必须等宽（process 读写按 channels.count 定 stride，
-    // 不等宽会错位）。桥以 io 声道数为权威，最后覆盖 mirror 可能带来的旧值。
-    if (g_b.setParam && g_b.engine) {
-        const int32_t cc = (int32_t)nCh;
-        if (g_b.setParam(g_b.engine, "channels.count", &cc, 4) != 0) {
-            snprintf(g_b.note, sizeof(g_b.note), "channels.count set failed (%ld)", nCh);
+        // 6) 创建 nCh 声道输入（ch0..nCh-1）+ 输出（out_pair..out_pair+nCh-1）缓冲
+        if (!g_b.host.create_io(nCh, buf_size, out_pair, why)) {
+            snprintf(g_b.note, sizeof(g_b.note), "buffers-failed: %.108s", why.c_str());
+            DestroyEngine();
+            g_b.host.close();
+            g_b.startRc = -4;
+            return -4;
         }
-    }
-    if (!g_b.host.start()) {
-        snprintf(g_b.note, sizeof(g_b.note), "asio-start-failed");
-        DestroyEngine();
-        g_b.host.close();
-        g_b.startRc = -7;
-        return -7;
-    }
-    g_b.startRc = 0;
-    InterlockedExchange(&g_b.running, 1);
-    return 0;
+        g_b.outPair = out_pair < 0 ? 0 : out_pair;
+        // 全面复审 S4（ASIO-7）：请求缓冲尺寸被驱动范围/粒度协商钳制
+        // 时在 note 如实呈现（与 ioCh 协商注同口径）。
+        if (g_b.host.buf_clamped_from() > 0) {
+            snprintf(g_b.note, sizeof(g_b.note), "bufSize %ld->%ld (driver granularity)",
+                     g_b.host.buf_clamped_from(), g_b.host.buffer_size());
+        }
+        // 驱动回值缓冲大小与预估不符（granularity 取整等）：按实际值重建引擎句柄
+        if (g_b.engine && g_b.host.buffer_size() != g_b.nbs) {
+            if (g_b.destroy) g_b.destroy(g_b.engine);
+            g_b.nbs = g_b.host.buffer_size();
+            g_b.engine = g_b.create((float)g_b.sr, (int)g_b.nbs);
+            if (!g_b.engine) {
+                snprintf(g_b.note, sizeof(g_b.note), "engine-recreate-failed");
+                DestroyEngine();
+                g_b.host.close();
+                g_b.startRc = -6;
+                return -6;
+            }
+        }
+
+        if (!SeedBridgeGeometry()) {
+            snprintf(g_b.note, sizeof(g_b.note), "engine-geometry-snapshot-failed");
+            DestroyEngine();
+            g_b.host.close();
+            g_b.startRc = -6;
+            return -6;
+        }
+
+        // 7) 挂 sink（必须在 start 前；RT 启动后不再更改指针）
+        // P3：采样率/缓冲已定稿，配置静音门控（AURADSP_GATE=0 时禁用）。
+        g_b.gate.Configure((long long)(g_b.sr > 0.0 ? g_b.sr : 48000.0));
+        if (!AllocateEngineScratch((int)g_b.nbs)) {
+            snprintf(g_b.note, sizeof(g_b.note), "engine-scratch-failed");
+            DestroyEngine();
+            g_b.host.close();
+            g_b.startRc = -6;
+            return -6;
+        }
+        g_b.host.set_process_sink(&BridgeSink, &g_b);
+
+        // 8) 预下发参数 + 启动。几何只经完整 request/expected 路径；ioCh
+        // 是宿主缓冲事实，参数镜像中的旧 channels.count 不得覆盖它。
+        ApplyParamsString(params_json, (int)nCh);
+        if (!g_b.host.start()) {
+            snprintf(g_b.note, sizeof(g_b.note), "asio-start-failed");
+            DestroyEngine();
+            g_b.host.close();
+            g_b.startRc = -7;
+            return -7;
+        }
+        g_b.startRc = 0;
+        InterlockedExchange(&g_b.running, 1);
+        return 0;
+    });
 }
 
 int asio_start(const char* driver_name, const char* engine_dll,
@@ -471,17 +715,110 @@ int asio_start(const char* driver_name, const char* engine_dll,
 }
 
 int asio_stop() {
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
-    InterlockedExchange(&g_b.running, 0);
-    // 停止时序（防 RT 踩已释放引擎，同 05）：stop → 等在途回调 → dispose/exit
-    g_b.host.stop();
-    FreeTestFile();
-    g_b.host.close();
-    // 显式释放驱动 COM 对象（SDK 单例 asioDrivers 仍在，下次 start 的
-    // loadDriver 会自行 removeCurrentDriver；此处主动释放避免跨会话占着驱动）。
-    auraasio::release_active_driver();
-    DestroyEngine();
-    return 0;
+    return asioctl::Run([]() -> int {
+        if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
+        InterlockedExchange(&g_b.running, 0);
+        // 停止时序（防 RT 踩已释放引擎，同 05）：stop → 等在途回调 → dispose/exit
+        g_b.host.stop();
+        FreeTestFile();
+        g_b.host.close();
+        // 显式释放驱动 COM 对象（SDK 单例 asioDrivers 仍在，下次 start 的
+        // loadDriver 会自行 removeCurrentDriver；此处主动释放避免跨会话占着驱动）。
+        auraasio::release_active_driver();
+        DestroyEngine();
+        return 0;
+    });
+}
+
+// ---------------------------------------------------------------------------
+// S3 最小遥测转读：虚拟 ASIO 驱动（DAW 进程内实例）发布的
+// Global\AuraDSP_AsioDriverTelemetry 块 → asiostatus 的 daw* 字段。
+// 活跃判定：块有效且 running=1，且 heartbeat 在最近数次 status
+// 轮询内推进过（status 约 1Hz；容忍 3 次未推进防抖）。块缺失/
+// 无效时 dawSeen=0，App 回落旧口径。
+// ---------------------------------------------------------------------------
+struct DawTelemetryView {
+    bool seen = false;
+    bool active = false;
+    uint64_t frames = 0;
+    float peakIn = 0.0f;
+    float peakOut = 0.0f;
+    uint32_t sr = 0;
+    uint32_t ch = 0;
+    uint32_t sinkBits = 0;
+    uint32_t sinkRate = 0;
+    bool sinkConfigured = false;
+    char sinkEndpointUtf8[512] = {0};
+};
+
+static const AsioDriverTelemetryBlock* DawTelemetryMap() {
+    static HANDLE hMap = nullptr;
+    static const AsioDriverTelemetryBlock* view = nullptr;
+    if (view) {
+        if (view->magic == ASIO_DRIVER_TELEMETRY_MAGIC) return view;
+        // 块内容失效（写者退出后内存被回收/重建）：拆掉重开。
+        UnmapViewOfFile(view);
+        view = nullptr;
+        CloseHandle(hMap);
+        hMap = nullptr;
+    }
+    hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, ASIO_DRIVER_TELEMETRY_NAME);
+    if (!hMap) return nullptr;
+    view = (const AsioDriverTelemetryBlock*)MapViewOfFile(
+        hMap, FILE_MAP_READ, 0, 0, sizeof(AsioDriverTelemetryBlock));
+    if (!view) {
+        CloseHandle(hMap);
+        hMap = nullptr;
+        return nullptr;
+    }
+    if (view->magic != ASIO_DRIVER_TELEMETRY_MAGIC ||
+        view->version < 1 || view->version > ASIO_DRIVER_TELEMETRY_VERSION) {
+        UnmapViewOfFile(view);
+        view = nullptr;
+        CloseHandle(hMap);
+        hMap = nullptr;
+        return nullptr;
+    }
+    return view;
+}
+
+static DawTelemetryView ReadDawTelemetry() {
+    DawTelemetryView v;
+    static long lastHeartbeat = 0;
+    static int stalePolls = 0;
+    const AsioDriverTelemetryBlock* b = DawTelemetryMap();
+    if (!b) {
+        stalePolls = 0;
+        lastHeartbeat = 0;
+        return v;
+    }
+    v.seen = true;
+    v.frames = b->processedFrames;
+    v.peakIn = b->peakIn;
+    v.peakOut = b->peakOut;
+    v.sr = b->sampleRate;
+    v.ch = b->channels;
+    v.sinkBits = b->sinkBits;
+    v.sinkRate = b->sinkRate;
+    v.sinkConfigured = b->sinkUsedConfigured != 0;
+    char esc[512] = {0};
+    WideCharToMultiByte(CP_UTF8, 0, b->sinkEndpointId, -1, esc, sizeof(esc),
+                        nullptr, nullptr);
+    EscapeJsonA(esc, v.sinkEndpointUtf8, sizeof(v.sinkEndpointUtf8));
+    const long hb = b->heartbeat;
+    if (b->running == 1) {
+        if (hb != lastHeartbeat) {
+            lastHeartbeat = hb;
+            stalePolls = 0;
+        } else {
+            ++stalePolls;
+        }
+        v.active = stalePolls <= 3;
+    } else {
+        lastHeartbeat = hb;
+        stalePolls = 0;
+    }
+    return v;
 }
 
 int asio_status(char* out, int cap) {
@@ -513,6 +850,7 @@ int asio_status(char* out, int cap) {
     EscapeJsonA(g_b.driverUtf8, drvEsc, sizeof(drvEsc));
     char noteEsc[512] = {0};
     EscapeJsonA(g_b.note, noteEsc, sizeof(noteEsc));
+    const DawTelemetryView daw = ReadDawTelemetry();
     const int n = snprintf(
         out, (size_t)cap,
         "{\"running\":%s,\"switches\":%llu,\"sr\":%.1f,\"nbs\":%ld,"
@@ -523,7 +861,11 @@ int asio_status(char* out, int cap) {
         "\"paramsApplied\":%d,\"paramsFailed\":%d,"
         "\"resetPending\":%d,\"latenciesChanged\":%d,\"dropouts\":%lu,"
         "\"gated\":%d,\"idleMs\":%lld,"
-        "\"engine\":\"%s\",\"engineOk\":%s}",
+        "\"engine\":\"%s\",\"engineOk\":%s,"
+        "\"dawSeen\":%d,\"dawActive\":%d,\"dawFrames\":%llu,"
+        "\"dawPeakIn\":%.6f,\"dawPeakOut\":%.6f,\"dawSr\":%u,\"dawCh\":%u,"
+        "\"dawSinkBits\":%u,\"dawSinkRate\":%u,\"dawSinkConfigured\":%d,"
+        "\"dawSinkEndpoint\":\"%s\"}",
         InterlockedCompareExchange(&g_b.running, 0, 0) ? "true" : "false",
         (unsigned long long)sw, g_b.sr, g_b.nbs,
         drvEsc, g_b.outPair, g_b.ioCh,
@@ -538,7 +880,12 @@ int asio_status(char* out, int cap) {
         g_b.dropouts,
         g_b.gate.enabled && g_b.gate.gated ? 1 : 0, g_b.gate.IdleMs(),
         eng,
-        (g_b.engine && g_b.process) ? "true" : "false");
+        (g_b.engine && g_b.processGeometry) ? "true" : "false",
+        daw.seen ? 1 : 0, daw.active ? 1 : 0,
+        (unsigned long long)daw.frames,
+        (double)daw.peakIn, (double)daw.peakOut, daw.sr, daw.ch,
+        daw.sinkBits, daw.sinkRate, daw.sinkConfigured ? 1 : 0,
+        daw.sinkEndpointUtf8);
     return (n >= 0 && n < cap) ? n : -1;
 }
 
@@ -546,6 +893,14 @@ int asio_set_param(const char* id, int isFloat, const void* v4) {
     (void)isFloat;  // 引擎按 id 自身语义取 4 字节；isFloat 仅调用方提示用
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
     if (!id || !v4 || !g_b.setParam || !g_b.engine) return -2;
+    if (strcmp(id, "channels.count") == 0 || strcmp(id, "channels.mode") == 0) {
+        int32_t value = 0;
+        memcpy(&value, v4, sizeof(value));
+        const bool ok = strcmp(id, "channels.count") == 0
+                            ? RequestBridgeChannels(value)
+                            : RequestBridgeMode(value != 0 ? 1 : 0);
+        return ok ? 0 : -3;
+    }
     return (g_b.setParam(g_b.engine, id, v4, 4) == 0) ? 0 : -3;
 }
 
@@ -586,6 +941,17 @@ int asio_viz_read(void* out1600, int count) {
     if (InterlockedCompareExchange(&g_b.userBypass, 0, 0)) return 0;
     if (InterlockedCompareExchange(&g_b.tc.testKind, 0, 0) != 0) return 0;
     return g_silentViz.Emit(out1600, 0, g_b.ioCh);
+}
+
+// 处理后 PCM 读出（Client 形态）：引擎最近 frames 帧处理后立体声
+// PCM（L/R 交织），返回实际帧数。线程模型与 viz_read 一致——仅 Dart
+// 控制线程调用，不进 RT。GATED/旁路期间引擎无新帧，返回 0 由调用方
+// 回落输入快照；绝不补零帧冒充"处理后音频"。
+int asio_pcm_read(void* out, int frames) {
+    if (!out || frames <= 0) return -1;
+    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    if (!g_b.pcmRead || !g_b.engine) return 0;
+    return (int)g_b.pcmRead(g_b.engine, (float*)out, (uint32_t)frames);
 }
 
 // §7-2（P-028）桥 ABI 协商：返回桥编译所依据的引擎 ABI 版本（viz 帧布局代际）。

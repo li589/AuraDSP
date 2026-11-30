@@ -12,6 +12,7 @@
 #include <audioclient.h>
 
 #include <vector>
+#include <string>
 #include <cstdint>
 
 class AuraAsioWasapiSink {
@@ -23,12 +24,24 @@ public:
     void Close();
     bool IsOpen() const { return m_open; }
 
-    // 写入立体声浮点音频 [-1.0f, +1.0f]
+    // 写入立体声浮点音频 [-1.0f, +1.0f]（既有双声道监听路径）。
+    // 端点更宽时仅前两声道有内容，其余声道写零——保持旧行为。
     void PushSamples(const float* inL, const float* inR, long count, double sourceSampleRate);
+
+    // 写入 srcCh 声道交织浮点音频（离散多声道直通）。实际宽度由汇按
+    // Open 时的端点混音格式定：srcCh 超出部分丢弃、不足补零。下混
+    // 责任在调用方（engine/chain/channel_map.h 单一真相表）——本层
+    // 不造第二套折叠规则。
+    void PushSamplesInterleaved(const float* interleaved, int srcCh,
+                                long count, double sourceSampleRate);
 
     double GetTargetSampleRate() const { return m_targetSampleRate; }
     int GetTargetChannels() const { return m_targetChannels; }
     uint64_t GetTotalFramesRendered() const { return m_totalFramesRendered; }
+    // S3（ASIO 模式重构）：汇实际生效端点的身份与格式，供遥测发布。
+    int GetValidBitsPerSample() const { return m_validBitsPerSample; }
+    const wchar_t* GetEndpointId() const { return m_endpointId.c_str(); }
+    bool UsedConfiguredEndpoint() const { return m_usedConfiguredEndpoint; }
 
 private:
     void DrainToWasapi();
@@ -42,14 +55,21 @@ private:
     double m_targetSampleRate = 48000.0;
     int m_targetChannels = 2;
     bool m_isFloat = true;
-    int m_bitsPerSample = 32;
+    int m_bitsPerSample = 32;      // 容器位深（wBitsPerSample）
+    int m_validBitsPerSample = 32; // 有效位深（extensible 的 ValidBits；24-in-32 时为 24）
+    std::wstring m_endpointId;     // 实际生效端点 id（Open 时写定）
+    bool m_usedConfiguredEndpoint = false; // true = 注册表指定端点生效
     UINT32 m_bufferFrames = 0;
 
     // 重采样相位累加器
     double m_resamplePhase = 0.0;
 
     // 单线程无锁环形缓冲（单生产者单消费者位于同一泵线程）
+    // 帧 stride 由端点混音格式定（m_fifoStride），容量按 8 声道上限
+    // 一次性分配；立体声端点仍是 2，读写路径与旧版逐样本等价。
     static constexpr size_t kFifoCapacity = 16384;
+    static constexpr int kMaxOutChannels = 8;
+    int m_fifoStride = 2;  // FIFO 每帧声道数（= 端点声道，1..8）
     std::vector<float> m_fifo;
     size_t m_fifoRead = 0;
     size_t m_fifoWrite = 0;

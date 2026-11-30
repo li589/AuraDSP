@@ -554,91 +554,11 @@ extension EqState on AppModel {
     _pushEqCurve();
   }
 
+
+
   void applyEqPreset(String style) {
     eqPresetName = style;
-    final newGains = List.filled(eqFrequencies.length, 0.0);
-
-    // 经典声学滤波器连续基函数 (对数频率空间连续平滑，杜绝高段数粗糙阶跃)
-    double bell(double x, double x0, double sigma, double gain) {
-      final d = (x - x0) / sigma;
-      return gain * math.exp(-0.5 * d * d);
-    }
-
-    double lowShelf(double x, double x0, double slope, double gain) {
-      return gain / (1.0 + math.exp(slope * (x - x0)));
-    }
-
-    double highShelf(double x, double x0, double slope, double gain) {
-      return gain / (1.0 + math.exp(-slope * (x - x0)));
-    }
-
-    for (var i = 0; i < eqFrequencies.length; i++) {
-      final f = eqFrequencies[i];
-      final x =
-          math.log(f) /
-          math.ln10; // log10(f) (20Hz ≈ 1.30, 1kHz = 3.0, 20kHz ≈ 4.30)
-      var g = 0.0;
-      switch (style) {
-        case 'pop':
-          g += bell(x, 1.95, 0.35, 3.5);
-          g += bell(x, 2.7, 0.3, -1.2);
-          g += bell(x, 3.45, 0.35, 2.5);
-          g += highShelf(x, 3.9, 4.0, 2.5);
-        case 'rock':
-          g += bell(x, 1.9, 0.35, 4.8);
-          g += bell(x, 2.7, 0.4, -2.5);
-          g += bell(x, 3.55, 0.3, 3.0);
-          g += highShelf(x, 3.95, 4.0, 3.8);
-        case 'jazz':
-          g += bell(x, 2.25, 0.4, 3.0);
-          g += bell(x, 3.0, 0.4, 1.5);
-          g += highShelf(x, 3.8, 3.5, -1.5);
-        case 'classical':
-          g += bell(x, 1.7, 0.3, 1.0);
-          g += bell(x, 3.2, 0.5, 1.2);
-          g += highShelf(x, 3.8, 3.0, 2.2);
-        case 'vocal':
-          g += lowShelf(x, 2.0, 5.0, -3.5);
-          g += bell(x, 3.45, 0.35, 4.5);
-          g += bell(x, 3.9, 0.3, 1.5);
-        case 'smile':
-          g += lowShelf(x, 2.1, 3.5, 5.5);
-          g += bell(x, 3.0, 0.5, -2.8);
-          g += highShelf(x, 3.9, 3.5, 5.5);
-        case 'bass_boost':
-          g += lowShelf(x, 2.2, 4.0, 6.5);
-          g += bell(x, 1.8, 0.25, 2.0);
-        case 'treble_boost':
-          g += highShelf(x, 3.5, 3.5, 6.0);
-        case 'electronic':
-          g += bell(x, 1.75, 0.3, 6.0);
-          g += bell(x, 2.1, 0.3, 3.0);
-          g += bell(x, 2.7, 0.35, -1.8);
-          g += highShelf(x, 3.85, 4.0, 4.5);
-        case 'hiphop':
-          g += bell(x, 1.8, 0.3, 6.5);
-          g += bell(x, 2.4, 0.35, 2.0);
-          g += bell(x, 3.4, 0.3, 2.0);
-        case 'acoustic':
-          g += bell(x, 2.0, 0.35, 2.0);
-          g += bell(x, 3.3, 0.4, 2.5);
-          g += highShelf(x, 3.9, 4.0, 2.0);
-        case 'metal':
-          g += bell(x, 1.9, 0.35, 5.0);
-          g += bell(x, 2.85, 0.4, -4.5);
-          g += bell(x, 3.55, 0.3, 3.5);
-          g += highShelf(x, 4.0, 4.5, 4.5);
-        case 'podcast':
-          g += lowShelf(x, 2.1, 5.0, -5.0);
-          g += bell(x, 3.4, 0.35, 4.0);
-          g += highShelf(x, 4.0, 4.0, -2.0);
-        case 'flat':
-        default:
-          g = 0.0;
-      }
-      newGains[i] = g.clamp(-18.0, 18.0);
-    }
-    eqGains = newGains;
+    eqGains = eqPresetCurveFor(style, eqFrequencies);
     _pushEqCurve();
   }
 
@@ -800,4 +720,92 @@ extension EqState on AppModel {
       _notifyUi();
     });
   }
+}
+
+/// [用户裁定 2026-11-30] 内置 EQ 预设曲线的唯一真相：应用与
+/// 「当前值是否仍是某预设」的组合匹配共用同一份配方。
+/// 返回与 [freqs] 逐点对齐、已钳到 ±18 dB 的增益数组。
+List<double> eqPresetCurveFor(String style, List<double> freqs) {
+  final newGains = List<double>.filled(freqs.length, 0.0);
+    // 经典声学滤波器连续基函数 (对数频率空间连续平滑，杜绝高段数粗糙阶跃)
+    double bell(double x, double x0, double sigma, double gain) {
+      final d = (x - x0) / sigma;
+      return gain * math.exp(-0.5 * d * d);
+    }
+
+    double lowShelf(double x, double x0, double slope, double gain) {
+      return gain / (1.0 + math.exp(slope * (x - x0)));
+    }
+
+    double highShelf(double x, double x0, double slope, double gain) {
+      return gain / (1.0 + math.exp(-slope * (x - x0)));
+    }
+
+    for (var i = 0; i < freqs.length; i++) {
+      final f = freqs[i];
+      final x =
+          math.log(f) /
+          math.ln10; // log10(f) (20Hz ≈ 1.30, 1kHz = 3.0, 20kHz ≈ 4.30)
+      var g = 0.0;
+      switch (style) {
+        case 'pop':
+          g += bell(x, 1.95, 0.35, 3.5);
+          g += bell(x, 2.7, 0.3, -1.2);
+          g += bell(x, 3.45, 0.35, 2.5);
+          g += highShelf(x, 3.9, 4.0, 2.5);
+        case 'rock':
+          g += bell(x, 1.9, 0.35, 4.8);
+          g += bell(x, 2.7, 0.4, -2.5);
+          g += bell(x, 3.55, 0.3, 3.0);
+          g += highShelf(x, 3.95, 4.0, 3.8);
+        case 'jazz':
+          g += bell(x, 2.25, 0.4, 3.0);
+          g += bell(x, 3.0, 0.4, 1.5);
+          g += highShelf(x, 3.8, 3.5, -1.5);
+        case 'classical':
+          g += bell(x, 1.7, 0.3, 1.0);
+          g += bell(x, 3.2, 0.5, 1.2);
+          g += highShelf(x, 3.8, 3.0, 2.2);
+        case 'vocal':
+          g += lowShelf(x, 2.0, 5.0, -3.5);
+          g += bell(x, 3.45, 0.35, 4.5);
+          g += bell(x, 3.9, 0.3, 1.5);
+        case 'smile':
+          g += lowShelf(x, 2.1, 3.5, 5.5);
+          g += bell(x, 3.0, 0.5, -2.8);
+          g += highShelf(x, 3.9, 3.5, 5.5);
+        case 'bass_boost':
+          g += lowShelf(x, 2.2, 4.0, 6.5);
+          g += bell(x, 1.8, 0.25, 2.0);
+        case 'treble_boost':
+          g += highShelf(x, 3.5, 3.5, 6.0);
+        case 'electronic':
+          g += bell(x, 1.75, 0.3, 6.0);
+          g += bell(x, 2.1, 0.3, 3.0);
+          g += bell(x, 2.7, 0.35, -1.8);
+          g += highShelf(x, 3.85, 4.0, 4.5);
+        case 'hiphop':
+          g += bell(x, 1.8, 0.3, 6.5);
+          g += bell(x, 2.4, 0.35, 2.0);
+          g += bell(x, 3.4, 0.3, 2.0);
+        case 'acoustic':
+          g += bell(x, 2.0, 0.35, 2.0);
+          g += bell(x, 3.3, 0.4, 2.5);
+          g += highShelf(x, 3.9, 4.0, 2.0);
+        case 'metal':
+          g += bell(x, 1.9, 0.35, 5.0);
+          g += bell(x, 2.85, 0.4, -4.5);
+          g += bell(x, 3.55, 0.3, 3.5);
+          g += highShelf(x, 4.0, 4.5, 4.5);
+        case 'podcast':
+          g += lowShelf(x, 2.1, 5.0, -5.0);
+          g += bell(x, 3.4, 0.35, 4.0);
+          g += highShelf(x, 4.0, 4.0, -2.0);
+        case 'flat':
+        default:
+          g = 0.0;
+      }
+      newGains[i] = g.clamp(-18.0, 18.0);
+    }
+  return newGains;
 }

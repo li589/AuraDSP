@@ -48,6 +48,17 @@ void main() {
       }
     });
 
+    test('hostOwned 仅标记 spatial.headtrack，不标记 bass.mode', () {
+      expect(ParamRegistry.spatialHeadTrack.isHostOwned, isTrue);
+      expect(ParamRegistry.bassMode.isHostOwned, isFalse);
+      expect(
+        ParamRegistry.allParams
+            .where((spec) => spec.isHostOwned)
+            .map((spec) => spec.id),
+        ['spatial.headtrack'],
+      );
+    });
+
     test('ParamSpec clamp 与 cast 类型安全兜底', () {
       final tubeGainSpec = ParamRegistry.tubeGain;
       expect(tubeGainSpec.clamp(20.0), closeTo(12.0, 1e-6));
@@ -142,6 +153,32 @@ void main() {
       m.setParamById('bass.mode', 1);
       expect(m.getParamById('bass.mode'), equals(1));
       expect(m.bassMode, equals(1));
+    });
+
+    test('APP-7: 手调谐波时 bass.mode 不逐 tick 重发（等值短路）', () {
+      final m = AppModel(testing: true);
+      m.setBassMode(3);
+      m.sentParamsForTesting.clear();
+      // 复刻 bass_card 两滑块的 tick 形态：每次 onChanged 先调
+      // setBassMode(3) 标记自定义，再写滑块值。
+      for (var i = 0; i < 10; i++) {
+        m.setBassMode(3);
+        m.setBassHarmonics(0.1 + i * 0.05);
+      }
+      expect(
+        m.sentParamsForTesting.where((e) => e['id'] == 'bass.mode').length,
+        0,
+        reason: '已是自定义模式时逐 tick 重发 bass.mode=3 是纯噪声下发',
+      );
+      expect(m.bassMode, 3);
+      // 真切换仍须下发一次并应用配方，不得被短路误伤。
+      m.sentParamsForTesting.clear();
+      m.setBassMode(1);
+      expect(
+        m.sentParamsForTesting.where((e) => e['id'] == 'bass.mode').length,
+        1,
+      );
+      expect(m.bassHarmonics, closeTo(0.35, 1e-9));
     });
 
     test('isSectionEnabled 与 isStageEnabled 一致性联动', () {

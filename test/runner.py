@@ -35,9 +35,40 @@ UI_DIR = os.path.join(TEST_DIR, "ui")
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
+    "smoke_viz_lifecycle.py",
+    # Task 19：受控 PCM 经真实原生 FFT/频带路径；engine_artifact 解析产物，
+    # 不访问音频设备或驱动，产物缺失时自 SKIP。
+    "smoke_viz_controlled_signals.py",
+    # 本地远程/应急工具安全门：分块哈希、PS1 解析退出码、应急脚本静态守卫。
+    "smoke_remote_tooling.py",
+    # 进度小窗隔离纪律（2026-11-24）：纯源码 + 本地行为，无显示依赖。
+    "smoke_progress_ui.py",
     "smoke_dart_platform_quarantine.py",
+    # r44 S4（2026-11-17）：测试页三段化结构门禁（WaveSource/传输
+    # 协议/状态保留路径/三卡布局），纯源码扫描，任意平台可跑。
+    "smoke_dart_test_wave.py",
+    # 登记完整性自检（2026-11-24 审查 F-1）：磁盘 smoke 与执行清单差集。
+    "smoke_runner_registry.py",
+    "smoke_apo_engch_truncate.py",
+    "smoke_dart_r46_display_list.py",
+    "smoke_r47_vb_channel_discipline.py",
+    "smoke_r47_vaio_selfheal.py",
+    "smoke_r47_input_metering.py",
+    "smoke_r49_mc_stage_meters.py",
+    "smoke_r49_vb_testfile_channels.py",
+    "smoke_dart_chcap_authority.py",
     # S2（2026-11-01）：Linux 源表闭包门禁，纯文本/源表扫描，任意平台可跑。
+    # 2026-11-20 重校：源表改从 CMake 派生（初版按 D-7 裁剪建模，已随
+    # 2026-11-02 插件宿主立项过期），真实闭包 134 文件 + 可达头 66 纳入扫描。
     "smoke_linux_source_table.py",
+    # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
+    # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
+    # 扫描，任意平台可跑。
+    "smoke_audio_modes_linux.py",
+    # Batch 1 C-01/E-01: real ABI subprocesses at low/near-neighbor rates.
+    "smoke_asrc_safety.py",
+    "smoke_linux_plugin_ui.py",
     # S1（2026-11-01）：Linux 引擎信号链功能门禁（产物缺失时自 SKIP）。
     "smoke_linux_engine_process.py",
     # S4 补强（2026-11-01）：同步工具与 CI 骨架门禁，两平台可跑。
@@ -54,6 +85,20 @@ PLATFORM_ANY = {
     # --check + ApoShared.h 手写布局交叉断言，纯源码/脚本，两平台可跑。
     "smoke_apo_param_layout.py",
     "smoke_apo_plugin_layout.py",
+    # ASIO 跨进程契约（r61 S5）：参数块（App 写/驱动读/seq 门/去
+    # 假会话）与遥测块（v2 频谱/版本接受域/Dart 偏移对位）。
+    # 纯源码扫描，两平台可跑。
+    "smoke_asio_driver_params.py",
+    "smoke_asio_telemetry_contract.py",
+    "smoke_audit_rulings_contract.py",
+    "smoke_vaio_capture_mute_contract.py",
+    "smoke_vaio_processed_ring_contract.py",
+    "smoke_vb_bridge_contract.py",
+    "smoke_apo_transit_contract.py",
+    # r43 门禁（2026-11-17）：apo_config ACL 接管必须合并原 DACL
+    # （整表替换剥服务 ACE → 默认端点不可读 → 全机无声）+ props
+    # clear 删不存在值不得误判失败。纯源码形状，两平台可跑。
+    "smoke_apo_config_acl_props.py",
     "smoke_round5_forensics.py",
     "smoke_round6_vaio_unmap.py",
     # VAIO 时钟帧格门（2026-11-12，白噪声专项 S3）：宿主编译真实
@@ -81,6 +126,9 @@ PLATFORM_ANY = {
     "smoke_liveprog_mc.py",
     "smoke_liveprog_mc_stress.py",
     "smoke_liveprog_mc_examples.py",
+    # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
+    # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
+    "smoke_ddc_parser_guard.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -109,7 +157,9 @@ PLATFORM_WINDOWS = {
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
+    "smoke_eel_matrix_safety.py",
     "smoke_viz_lowfreq.py",
+    "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
@@ -118,6 +168,7 @@ PLATFORM_WINDOWS = {
     "smoke_plugin_izotope_setproc.py",
     "smoke_three_key_plugins.py",
     "smoke_plugin_pdc.py",
+    "smoke_aud01_pdc_repro.py",
     "smoke_plugin_bus.py",
     "smoke_plugin_chain.py",
     "smoke_plugin_chain_stages.py",
@@ -143,6 +194,7 @@ PLATFORM_WINDOWS = {
     "smoke_dll_dirs.py",
     "smoke_d2_rt_drain.py",
     "smoke_d3_vaio_pump_wait.py",
+    "smoke_vaio_monitor_gate_contract.py",
     "smoke_b1d_comp_startup.py",
     "smoke_d1_latency_sr.py",
     "smoke_d7_asrc_consistency.py",
@@ -152,6 +204,7 @@ PLATFORM_WINDOWS = {
     "smoke_d6_patch_ids.py",
     "smoke_sr_rate_alignment.py",
     "smoke_eq_response.py",
+    "smoke_liveprog_response.py",
     "smoke_latency_real_resource.py",
     "smoke_g7_1_viz_mirror.py",
     "smoke_g7_2_bridge_abi.py",
@@ -166,6 +219,7 @@ PLATFORM_WINDOWS = {
     "smoke_apo_doctor.py",
     "smoke_ir_block_jitter.py",
     "smoke_eq_viz_tap.py",
+    "smoke_mc_viz_taps.py",
     "smoke_bassmono.py",
     "smoke_haas.py",
     "smoke_spatial.py",
@@ -188,12 +242,15 @@ PLATFORM_WINDOWS = {
     "smoke_asio_probe.py",
     "smoke_asio_tone.py",
     "smoke_asio_driver.py",
+    "smoke_asio_driver_channel_map.py",
     "smoke_asio_bridge.py",
     "smoke_asio_multichannel.py",
+    "smoke_asio_restart_threads.py",
     "smoke_vaio_bridge.py",
     # AuraVAIO 声道模式协商契约（2026-11-05）：countMode=auto/manual 下
     # channels.count 的有效档位回读与非法值拒绝。
     "smoke_vaio_channel_mode.py",
+    "smoke_channel_map.py",
     "smoke_crossfeed.py",
     "smoke_basspsycho.py",
     "smoke_filter.py",
@@ -224,6 +281,21 @@ PLATFORM_WINDOWS = {
     "smoke_reverb_native_params.py",
     "smoke_spatial_fdn_removed.py",
     "smoke_mc_comp_persch.py",
+    "smoke_mc_comp_rate.py",
+    "smoke_bass_mode_resend.py",
+    "smoke_apo_mode_retry.py",
+    "smoke_apo_loadengine_clear.py",
+    "smoke_dis3_throttle.py",
+    "smoke_ins4_package_signature_gate.py",
+    "smoke_ins1_resume_fail_closed.py",
+    "smoke_lsp4_resource_fail_closed.py",
+    "smoke_lsp3_plugin_standalone.py",
+    "smoke_lsp125_plugin_licenses.py",
+    "smoke_lsp68_plugin_platform.py",
+    "smoke_asio_stop_contract.py",
+    "smoke_freeverb_width_contract.py",
+    "smoke_freeverb_width_widen.py",
+    "smoke_mc_chain_consistency.py",
     "smoke_mc_eq_persch.py",
     "smoke_bassmono_pairs.py",
     "smoke_postgain_persch.py",
@@ -267,6 +339,25 @@ def platform_supported(required):
     return required == "any" or required == CURRENT_PLATFORM
 
 
+def _progress_ui(title, total=None):
+    """按路径加载 tools/bin/progress_ui.py 的 ProgressUI（进度小窗）。
+
+    加载/构造任何失败都返回 None：小窗全程旁观，runner 照常跑
+    （隔离纪律见 tools/bin/progress_ui.py，2026-11-24）。
+    """
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "auradsp_progress_ui",
+            os.path.join(ROOT_DIR, "tools", "bin", "progress_ui.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.ProgressUI(title, total=total)
+    except Exception:
+        return None
+
+
 def run_smoke_tests():
     print("========================================")
     print("  Running AuraDSP Engine Smoke Tests   ")
@@ -279,7 +370,12 @@ def run_smoke_tests():
         "smoke_liveprog.py",
         # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
         "smoke_liveprog_gmem.py",
+        # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
+        "smoke_eel_matrix_safety.py",
         "smoke_viz_lowfreq.py",
+        "smoke_viz_multichannel.py",
+        # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
+        "smoke_viz_controlled_signals.py",
         "smoke_latency_probe.py",
         "smoke_block1056.py",
         "smoke_plugin_host.py",
@@ -292,6 +388,7 @@ def run_smoke_tests():
         # 全链路。默认无 GUI（`--gui` 才开编辑器）；本机未安装目标插件时 SKIP。
         "smoke_three_key_plugins.py",
         "smoke_plugin_pdc.py",
+        "smoke_aud01_pdc_repro.py",
         "smoke_plugin_bus.py",
         "smoke_plugin_chain.py",
         "smoke_plugin_chain_stages.py",
@@ -343,6 +440,10 @@ def run_smoke_tests():
         # guard+排空单测 / ASIO 实测 test_stop 不再是固定 50ms。
         "smoke_d2_rt_drain.py",
         "smoke_d3_vaio_pump_wait.py",
+        # 监听镜像门禁（ASIO-2 补全，2026-11-14）：VAIO 桥第二路渲染
+        # 真接线（config mirror 键 → vaio_start → 泵内分路）+ 喂流规划
+        # 守恒/钳制单测。防「开关只落盘无消费端」的装饰实现回潮。
+        "smoke_vaio_monitor_gate_contract.py",
         # B1-d 门禁（2026-10-24）：comp 启动段原声直通。旧实现的抽干循环在
         # 管线首块产出前不执行，输出缓冲里仍是未处理输入（调用方 in==out）；
         # 块长不整除 hop 时还会周期性复发。改为显式启动缺额 D（吐静音）+
@@ -356,6 +457,8 @@ def run_smoke_tests():
         # 见下）+ limiter 按 lookahead 模式（默认 0ms）+ ASRC 环形缓冲分量 +
         # 上报值==脉冲实测。
         "smoke_d7_asrc_consistency.py",
+        # Batch 1 C-01/E-01: isolated low-rate and near-neighbor ASRC safety.
+        "smoke_asrc_safety.py",
         # D5 门禁（2026-10-24）：插件槽异步等待上界 150s → 5s + 墙钟收口 +
         # 超时兜底（同步 unload）+ timedOut 上报。数值与链路任一项回退即红。
         "smoke_d5_slot_timeout.py",
@@ -367,6 +470,18 @@ def run_smoke_tests():
         "smoke_d4b_swallow.py",
         "smoke_apo_param_layout.py",
     "smoke_apo_plugin_layout.py",
+    # ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
+    # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
+    "smoke_asio_driver_params.py",
+    "smoke_asio_telemetry_contract.py",
+    "smoke_apo_transit_contract.py",
+    "smoke_vaio_capture_mute_contract.py",
+    "smoke_vaio_processed_ring_contract.py",
+    "smoke_audit_rulings_contract.py",
+    # r43 门禁（2026-11-17）：ACL 接管合并原 DACL + props clear
+    # 容忍值不存在（宾机全机无声/附加误判实证）。平台分类在
+    # PLATFORM_ANY：纯源码扫描，Linux CI 必须实跑。
+    "smoke_apo_config_acl_props.py",
     "smoke_round5_forensics.py",
     "smoke_round6_vaio_unmap.py",
     "smoke_vaio_clock_grid.py",
@@ -401,6 +516,7 @@ def run_smoke_tests():
         # 曾"加载成功但无卷积"，现须显式拒绝。
         "smoke_sr_rate_alignment.py",
         "smoke_eq_response.py",
+        "smoke_liveprog_response.py",
         "smoke_latency_real_resource.py",
         # §7-1 门禁（2026-10-24）：viz 帧的 Python 镜像单源。改造前
         # tools/ 与 test/ 下各有 8 份彼此独立的手抄 ctypes 定义，ABI v1→v2
@@ -440,12 +556,44 @@ def run_smoke_tests():
         # M1 平台隔离门禁（2026-10-29）：引擎可移植核心零 OS 头/Win32 符号；
         # 端口头纯声明 + Windows 实现存在 + 扫描器反向自检。
         "smoke_platform_isolation.py",
+        # 进度小窗隔离纪律（2026-11-24）：UI 子进程永不带崩宿主脚本。
+        "smoke_progress_ui.py",
         # M4 Dart 平台隔离门禁（2026-10-29）：lib/ 业务文件零 Platform.is；
         # PlatformProfile 成员齐全；AudioOut 端口/工厂/WASAPI 实现归位。
         "smoke_dart_platform_quarantine.py",
+        # r44 S4 测试页三段化结构门禁（2026-11-17）：WaveSource 取代
+        # ToneSource、isolate 传输三命令、setSource 跨源保留路径、
+        # 测试页三卡与旧芯片退役，纯源码扫描。
+        "smoke_dart_test_wave.py",
+        # 2026-11-24 审查 F-1 补登记：以下 8 条自 r47/r49 登记日起只在
+        # PLATFORM_ANY 分类里、从未进执行清单（静默假绿），本轮补入；
+        # 防复发自检见 smoke_runner_registry.py。
+        "smoke_runner_registry.py",
+        # Task 12：证书身份与 SSH 主机密钥必须失败关闭；无网络/信任库副作用。
+        "smoke_remote_security.py",
+        # 本地工具维护：旧快照清理、分块哈希、PS1 解析与应急脚本守卫。
+        "smoke_remote_tooling.py",
+        # Task 13：停止监听后在途回调失效，退出释放可视化资源。
+        "smoke_viz_lifecycle.py",
+        "smoke_dart_chcap_authority.py",
+        "smoke_apo_engch_truncate.py",
+        "smoke_dart_r46_display_list.py",
+        "smoke_r47_vb_channel_discipline.py",
+        "smoke_r47_vaio_selfheal.py",
+        "smoke_r47_input_metering.py",
+        "smoke_r49_mc_stage_meters.py",
+        "smoke_r49_vb_testfile_channels.py",
         # S2 Linux 源表门禁（2026-11-01，ADR-012 §4.3）：Linux 编译闭包不含
         # jamesdsp.c / Win32 源、gcc shim 与 stdint 前置注入在场、.map 同源。
+        # 2026-11-20 重校：闭包从 CMake 派生（插件子系统 2026-11-02 立项后
+        # 默认 ON），真实源表 + 可达本地头的守卫感知 Win32 扫描。
         "smoke_linux_source_table.py",
+        # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
+        # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
+        # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
+        # 「能力把关不硬编码平台」+「不导出自身 LV2/CLAP」）。纯源码扫描。
+        "smoke_audio_modes_linux.py",
+        "smoke_linux_plugin_ui.py",
         # S1 Linux 引擎功能门禁（2026-11-01）：.so 信号链真实跑通（EQ tap
         # 非零，与 verify_dll_copies 同口径）；产物经 engine_artifact 解析，
         # 缺失时自 SKIP。Windows 上该产物不存在 → 自 SKIP 不误红。
@@ -477,6 +625,9 @@ def run_smoke_tests():
         "smoke_xdg_paths.py",
     "smoke_ir_block_jitter.py",
     "smoke_eq_viz_tap.py",
+    "smoke_mc_viz_taps.py",
+    "smoke_pcm_tap.py",
+    "smoke_projectm_bridge_runtime.py",
     "smoke_bassmono.py",
     "smoke_haas.py",
     "smoke_spatial.py",
@@ -490,6 +641,7 @@ def run_smoke_tests():
     "smoke_mp3.py",
         "smoke_vm_detect.py",
         "smoke_vm_pump.py",
+        "smoke_vb_bridge_contract.py",
         "smoke_vm_bridge.py",
         # Z12 超预算自动保护门禁（2026-10-23）：注入观测值 → 收窄到热组 →
         # 回落自动恢复；手动改掩码立即取消；关保护不进入。App 占槽时让路。
@@ -505,17 +657,23 @@ def run_smoke_tests():
     "smoke_asio_tone.py",
     # ASIO 自研驱动（Driver 线 Phase 1）：COM In-Proc Server 握手 + 能力协商 + MMCSS 双缓冲泵
     "smoke_asio_driver.py",
+    # Task 16：真实 remap ABI + channel_map 宿主夹具；引擎 DLL 依赖使其 Windows 专属。
+    "smoke_asio_driver_channel_map.py",
     # ASIO 常驻桥（Phase 2）：VM 虚拟 ASIO 上 10s，bypass 开/关峰值差 +
     # vizGrp/peak 断言 + slot 被占优雅让路（-3 语义同 05）
     "smoke_asio_bridge.py",
     # ASIO 多声道传输（B2c）：asio_start_ex(Nch) + 引擎 channels.count 对齐 +
     # 6ch 文件注入/bypass + 驱动能力降级；无 in/out>=6 驱动时自动 SKIP
     "smoke_asio_multichannel.py",
+    # ASIO 桥跨线程重开回归（r57 P0）：主线程 start/stop 后从新线程再启——
+    # IASIO 的 STA 套间约束；修复前二启必失败，无驱动/被占时自动让路
+    "smoke_asio_restart_threads.py",
     # AuraVAIO 虚拟声卡桥（Mode 1）：探测端点与无驱动防御 / 有驱动回环断言
     "smoke_vaio_bridge.py",
     # AuraVAIO 声道模式协商契约（2026-11-05）：auto/manual 切换下有效档位
     # 回读、非法值拒绝与 auto 下写 count 不改变有效档位。
     "smoke_vaio_channel_mode.py",
+    "smoke_channel_map.py",
     "smoke_crossfeed.py",
     "smoke_basspsycho.py",
     "smoke_filter.py",
@@ -537,6 +695,10 @@ def run_smoke_tests():
     # 交替 ddc.load 两份大 VDC + RT 连续 process。修复前 enable 落入
     # DDCStringParser 解析瞬窗即误拒；修复后控制侧同锁零误拒。
     "smoke_ddc_race.py",
+    # DDC 解析/文件门回归（2026-11-20 审查 V-02/V-03/V-04）：畸形 DDC
+    # （nan/inf、越节、个数不等、非 5 倍数）必须被拒；DDC 上限服从
+    # gate.maxFileMb；重采样跳节错位由内嵌 C 直测锁定（无编译器 SKIP）。
+    "smoke_ddc_parser_guard.py",
     # B1 liveprog 影子 VM 编译门禁（2026-10-24）：RT 连续 process 逐块
     # 计时 + UI 线程高频加载重脚本（~26ms 编译）/坏脚本/变增益脚本。
     # 修复前（持 jdsp_lock 原地编译）RT 每窗口被挡 ~26ms、总产出仅 ~400
@@ -577,6 +739,21 @@ def run_smoke_tests():
     "smoke_reverb_native_params.py",
     "smoke_spatial_fdn_removed.py",
     "smoke_mc_comp_persch.py",
+    "smoke_mc_comp_rate.py",
+    "smoke_bass_mode_resend.py",
+    "smoke_apo_mode_retry.py",
+    "smoke_apo_loadengine_clear.py",
+    "smoke_dis3_throttle.py",
+    "smoke_ins4_package_signature_gate.py",
+    "smoke_ins1_resume_fail_closed.py",
+    "smoke_lsp4_resource_fail_closed.py",
+    "smoke_lsp3_plugin_standalone.py",
+    "smoke_lsp125_plugin_licenses.py",
+    "smoke_lsp68_plugin_platform.py",
+    "smoke_asio_stop_contract.py",
+    "smoke_freeverb_width_contract.py",
+    "smoke_freeverb_width_widen.py",
+    "smoke_mc_chain_consistency.py",
     "smoke_mc_eq_persch.py",
     "smoke_bassmono_pairs.py",
     "smoke_postgain_persch.py",
@@ -606,26 +783,47 @@ def run_smoke_tests():
     all_pass = True
     passed = skipped = failed = 0
     skipped_files = []
+    ui = _progress_ui("AuraDSP Smoke Tests", total=len(smoke_files))
+    cancelled_run = False
     for sf in smoke_files:
+        if ui and ui.cancelled():
+            print("\n[CANCEL] 进度窗取消：跳过剩余 smoke")
+            all_pass = False
+            cancelled_run = True
+            break
         path = os.path.join(SMOKE_DIR, sf)
         if not os.path.exists(path):
             print(f"[WARN] File not found: {sf}")
+            if ui:
+                ui.advance()
+                ui.log(f"[WARN] {sf} not found")
             continue
         req = required_platform(sf)
         if not platform_supported(req):
             print(f"[SKIP] {sf} (requires {req}, current {CURRENT_PLATFORM})")
             skipped += 1
             skipped_files.append(sf)
+            if ui:
+                ui.advance()
+                ui.log(f"[SKIP] {sf}")
             continue
         print(f"\n---> Running {sf}...")
+        if ui:
+            ui.step(sf)
         res = subprocess.run([sys.executable, path], cwd=ROOT_DIR, check=False)
         if res.returncode != 0:
             print(f"[FAIL] {sf} returned code {res.returncode}")
             failed += 1
             all_pass = False
+            if ui:
+                ui.advance()
+                ui.log(f"[FAIL] {sf} (rc={res.returncode})")
         else:
             print(f"[PASS] {sf}")
             passed += 1
+            if ui:
+                ui.advance()
+                ui.log(f"[PASS] {sf}")
     print("\n========================================")
     if all_pass:
         print("  ALL SMOKE TESTS PASSED [100%]        ")
@@ -635,6 +833,10 @@ def run_smoke_tests():
     if skipped_files:
         print("  SKIPPED: " + ", ".join(skipped_files))
     print("========================================")
+    if ui:
+        ui.done(all_pass and not cancelled_run,
+                "用户取消" if cancelled_run else
+                f"PASS {passed} | SKIP {skipped} | FAIL {failed}")
     return 0 if all_pass else 1
 
 
@@ -742,7 +944,11 @@ def main():
                         help="Perf regression audio mode (default: sysapo)")
     parser.add_argument("--perf-strict", action="store_true",
                         help="Perf regression exits non-zero when thresholds are exceeded")
+    parser.add_argument("--no-progress-ui", action="store_true",
+                        help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     args = parser.parse_args()
+    if args.no_progress_ui:
+        os.environ["AURADSP_NO_UI"] = "1"
 
     if args.perf:
         return run_perf_regression(args.perf, args.perf_mode, args.perf_strict)

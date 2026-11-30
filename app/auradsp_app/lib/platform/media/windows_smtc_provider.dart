@@ -58,8 +58,27 @@ try {
     $mgrOp = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()
     $mgr = AwaitOp $mgrOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 
+    # [用户实测 2026-11-30] App 被强杀/直接关窗时 Dart 侧 dispose 不会执行，
+    # 本常驻进程会变成孤儿：继续每秒轮询，并持有 App 目录作为工作目录，
+    # 导致退出后目录删不掉（PowerShell 占用）。记录父 PID，循环里每 5 秒
+    # 轻量校验一次，父死即退。
+    $parentPid = 0
+    try {
+        $parentPid = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
+    } catch { }
+    $tick = 0
+
     while ($true) {
         try {
+            $tick++
+            if (($tick % 5) -eq 1 -and $parentPid -gt 0) {
+                $alive = $false
+                try {
+                    $pp = [System.Diagnostics.Process]::GetProcessById($parentPid)
+                    $alive = ($null -ne $pp) -and (-not $pp.HasExited)
+                } catch { $alive = $false }
+                if (-not $alive) { exit }
+            }
             $session = $mgr.GetCurrentSession()
             if ($session) {
                 $propsOp = $session.TryGetMediaPropertiesAsync()
@@ -100,6 +119,10 @@ try {
           '-Command',
           psScript,
         ],
+        // [用户实测 2026-11-30] 子进程工作目录固定到系统临时目录：即使
+        // 本常驻进程意外残留，也不会把 App 安装目录当 CWD 锁住（此前
+        // 继承父进程 CWD，退出后整个发行目录删不掉）。
+        workingDirectory: Directory.systemTemp.path,
         mode: ProcessStartMode.normal,
       ).then((proc) {
         _starting = false;

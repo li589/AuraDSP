@@ -2,7 +2,9 @@ part of '../settings_page.dart';
 
 /*
  * settings_audio_tab.dart — 音频设置页
- * 包含：处理范式与模式、设备与精细化调节、采样率、声道配置（声道数量与多声道模式）
+ * 包含：处理范式与模式、I/O 配置、采样率、声道（数量与模式合并）、
+ * 驱动（第四十四轮 S2 重构：原「设备」卡拆 I/O 与驱动两卡、
+ * 声道数量与声道模式合一卡、驱动置页末）
  */
 
 List<Widget> buildAudioTab(BuildContext context, AppModel model) {
@@ -11,7 +13,8 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
 
   return [
     // 1. 音频模式。Linux（ADR-012 D-5）无范式分层、直选三模式；其余
-    // 平台走 ADR-009 两范式（附加模式原地挂载；管线模式端到端流转）。
+    // 平台走三范式（附加模式原地挂载；管线模式端到端流转；ASIO
+    // 模式 2026-11-20 重构升为独立范式，子形态二选一）。
     if (PlatformProfile.isLinux)
       _linuxModeCard(context, model)
     else
@@ -21,12 +24,13 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 第一级：两大范式选择（切离 APO 的自动卸载在途时全卡
+          // 第一级：三大范式选择（切离 APO 的自动卸载在途时全卡
           // 禁选——业主 2026-11-12：等待落定前如何点都不生效）
           AuraSegmented<String>(
             segments: [
               AuraSegment(AudioModes.categoryAttachment, l.paradigmAttachment),
               AuraSegment(AudioModes.categoryPipeline, l.paradigmPipeline),
+              AuraSegment(AudioModes.categoryAsio, l.paradigmAsio),
             ],
             selected: model.modeCategory,
             onChanged: model.apoDetachBlocking
@@ -48,6 +52,26 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
                   ? null
                   : (v) => model.setAttachmentMode(v),
             ),
+          ] else if (model.modeCategory == AudioModes.categoryAsio) ...[
+            // ASIO 范式：子形态二选一（虚拟 ASIO = 我们是驱动、
+            // DAW 是宿主；ASIO Client = App 是宿主、开第三方
+            // 驱动）。本范式下不再出现输入/输出端选择——ASIO
+            // 全双工单设备，两线各自的连接配置在下方 I/O 卡
+            // （S2 整卡重画；S1 先行为等价搬家）。
+            Text(l.audioMode, style: labelOf(p, size: 12, color: p.textDim)),
+            const SizedBox(height: AuraSpace.xs),
+            AuraSegmented<String>(
+              segments: [
+                AuraSegment(AudioModes.asioVirtual, l.asioFlavorVirtual,
+                    tooltip: l.tooltipInputAsioDriver),
+                AuraSegment(AudioModes.asioClient, l.asioFlavorClient,
+                    tooltip: l.tooltipOutputAsioClient),
+              ],
+              selected: model.asioFlavor,
+              onChanged: model.apoDetachBlocking
+                  ? null
+                  : (v) => model.setAsioFlavor(v),
+            ),
           ] else ...[
             // 管线模式：输入端 + 输出端（上下文字对齐，帮助提示统一由 InfoBadge 承担）
             Row(
@@ -65,8 +89,6 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
                     tooltip: l.tooltipInputWasapi),
                 AuraSegment(AudioModes.inputVaio, l.inputVaio,
                     tooltip: l.tooltipInputVaio),
-                AuraSegment(AudioModes.inputAsioDriver, l.inputAsioDriver,
-                    tooltip: l.tooltipInputAsioDriver),
               ],
               selected: model.pipelineInput,
               onChanged: model.apoDetachBlocking
@@ -89,8 +111,6 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
                     tooltip: l.tooltipOutputWasapi),
                 AuraSegment(AudioModes.outputVaio, l.outputVaio,
                     tooltip: l.tooltipOutputVaio),
-                AuraSegment(AudioModes.outputAsioClient, l.outputAsioClient,
-                    tooltip: l.tooltipOutputAsioClient),
               ],
               selected: model.pipelineOutput,
               onChanged: model.apoDetachBlocking
@@ -102,38 +122,15 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
       ),
     ),
 
-    // 1.5 切离 APO 自动卸载的等待区（业主 2026-11-12）：卸载在途
-    // 时在模式卡下方出大动画，模式卡全部选项已禁选，落定后自动
-    // 续行切换（成功）或留在 sysapo 并报错（失败）。
-    if (model.apoDetachBlocking)
-      SectionCard(
-        title: l.apoSwitchDetachTitle,
-        child: Column(
-          children: [
-            const SizedBox(height: AuraSpace.md),
-            SizedBox(
-              width: 56,
-              height: 56,
-              child: CircularProgressIndicator(
-                strokeWidth: 5,
-                color: p.accent,
-              ),
-            ),
-            const SizedBox(height: AuraSpace.md),
-            Text(
-              l.apoSwitchDetachHint,
-              textAlign: TextAlign.center,
-              style: labelOf(p, size: 12.5, color: p.textDim),
-            ),
-            const SizedBox(height: AuraSpace.sm),
-          ],
-        ),
-      ),
+    // 1.5 切离 APO 的等待呈现已改为设置页级全覆盖层（第三十五
+    // 轮，业主裁定全覆盖）：见 settings_page.dart 的 detachCover
+    // 盖层——本页所有区块（含下方设备区）统一被盖，不再在此出卡。
 
-    // 2. 设备与精细化调节（根据当前范式与配置动态展示）
+    // 2. I/O 配置（第四十四轮 S2：原「设备」卡拆分——本卡只剩
+    // 输入/输出配置本体，驱动信息移至页末驱动卡）
     SectionCard(
-      title: l.audioDevice,
-      child: _DynamicAudioPanel(model: model),
+      title: l.ioConfigTitle,
+      child: _IoConfigPanel(model: model),
     ),
 
     // 3. 采样率（移入音频页；VB/ASIO 等桥模式跟随驱动，此处作为软件请求值与内部回退基准）
@@ -171,89 +168,106 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
       ),
     ),
 
-    // 4. 声道数量（物理设备拓扑：0=自动协商；2/4/6/8 手动指定）
-    SectionCard(
-      title: l.channelCount,
-      // 全面复审 S2（UI-4）：sysapo 下声道由端点流格式决定。
-      hint: model.audioMode == 'sysapo'
-          ? '${l.channelCountHint}\n${l.channelsFollowApo}'
-          : l.channelCountHint,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AuraSegmented<int>(
-            segments: [
-              AuraSegment(0, l.channelCountAuto),
-              const AuraSegment(2, '2.0'),
-              const AuraSegment(4, '4.0'),
-              const AuraSegment(6, '5.1'),
-              const AuraSegment(8, '7.1'),
-            ],
-            selected: model.channelsCountMode == 0 ? 0 : model.channelsCount,
-            onChanged: (v) {
-              if (v == 0) {
-                model.setChannelsCountMode(0);
-              } else {
-                model.setChannelsCountMode(1);
-                model.setChannelsCount(v);
-              }
-            },
-          ),
-          if (model.channelsCountMode == 0) ...[
+    // 4. 声道（第四十四轮 S2 合并：数量 + 模式 + 填充同卡；
+    // 第四十二轮 S2 的全局唯一口径沿用——所有模式都编辑全局
+    // 值，引擎侧覆写表休眠；实际生效值看页末驱动卡的引擎
+    // 生效值，本卡不再另行「引擎实际生效」行）
+    Builder(builder: (context) {
+      final shownMode = model.channelsMode;
+      final shownFill = model.channelsUpmixFill;
+      return SectionCard(
+        title: l.channelCardTitle,
+        // 全面复审 S2（UI-4）：sysapo 下补归属说明（声道由端点
+        // 流格式决定 / 全局设置对所有已附加端点一致）。虚拟 ASIO
+        // 下声道数量与驱动档位同源，补一句写注册表、DAW 重连生效
+        // （真机 2026-11-21：用户改 7.1 后不知为何仍是 2.0）。
+        hint: model.audioMode == 'sysapo'
+            ? '${l.channelCountHint}\n${l.channelsFollowApo}\n'
+                '${l.channelPhaseA}\n${l.apoChannelsGlobal}'
+            : (model.audioMode == 'asio' &&
+                    model.asioFlavor == AudioModes.asioVirtual)
+                ? '${l.channelCountHint}\n${l.channelPhaseA}\n'
+                    '${l.asioDriverChannelsHint}'
+                : '${l.channelCountHint}\n${l.channelPhaseA}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.channelCount,
+                style: labelOf(p, size: 12, color: p.textDim)),
             const SizedBox(height: AuraSpace.xs),
-            Padding(
-              padding: const EdgeInsets.only(top: 2, left: 2),
-              child: Text(
-                l.channelCountAutoDesc(model.effectiveChannelCount),
+            AuraSegmented<int>(
+              segments: [
+                AuraSegment(0, l.channelCountAuto),
+                const AuraSegment(2, '2.0'),
+                const AuraSegment(4, '4.0'),
+                const AuraSegment(6, '5.1'),
+                const AuraSegment(8, '7.1'),
+              ],
+              selected: model.channelsCountMode == 0 ? 0 : model.channelsCount,
+              onChanged: (v) {
+                if (v == 0) {
+                  model.setChannelsCountMode(0);
+                } else {
+                  model.setChannelsCountMode(1);
+                  model.setChannelsCount(v);
+                }
+              },
+            ),
+            if (model.channelsCountMode == 0) ...[
+              const SizedBox(height: AuraSpace.xs),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, left: 2),
+                child: Text(
+                  l.channelCountAutoDesc(model.effectiveChannelCount),
+                  style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+                ),
+              ),
+            ],
+            const SizedBox(height: AuraSpace.md),
+            Text(l.channelMode,
+                style: labelOf(p, size: 12, color: p.textDim)),
+            const SizedBox(height: AuraSpace.xs),
+            AuraSegmented<int>(
+              segments: [
+                AuraSegment(0, l.channelsMatrix),
+                AuraSegment(1, l.channelsDiscrete),
+              ],
+              selected: shownMode.clamp(0, 1),
+              onChanged: (v) => model.setInt('channels.mode', v),
+            ),
+            // [channels.upmix_fill] 仅矩阵模式相关：关闭后立体声源不铺满
+            // 未使用声道；环绕源（5.1/7.1 有源声道）与 LFE 直通不受影响。
+            if (shownMode == 0) ...[
+              const SizedBox(height: AuraSpace.sm),
+              Row(
+                children: [
+                  Text(l.upmixFill, style: captionOf(p, color: p.text)),
+                  const Spacer(),
+                  AuraSwitch(
+                    value: shownFill != 0,
+                    onChanged: (on) =>
+                        model.setInt('channels.upmix_fill', on ? 1 : 0),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AuraSpace.xs),
+              Text(
+                l.upmixFillHint,
                 style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
               ),
-            ),
-          ],
-        ],
-      ),
-    ),
-
-    // 5. 声道模式（多声道 DSP 策略：矩阵下混 vs 离散多声道）
-    SectionCard(
-      title: l.channelMode,
-      // 全面复审 S2（UI-4）：同声道数卡，sysapo 下补归属说明。
-      hint: model.audioMode == 'sysapo'
-          ? '${l.channelPhaseA}\n${l.channelsFollowApo}'
-          : l.channelPhaseA,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AuraSegmented<int>(
-            segments: [
-              AuraSegment(0, l.channelsMatrix),
-              AuraSegment(1, l.channelsDiscrete),
             ],
-            selected: model.channelsMode.clamp(0, 1),
-            onChanged: (v) => model.setInt('channels.mode', v),
-          ),
-          // [channels.upmix_fill] 仅矩阵模式相关：关闭后立体声源不铺满
-          // 未使用声道；环绕源（5.1/7.1 有源声道）与 LFE 直通不受影响。
-          if (model.channelsMode == 0) ...[
-            const SizedBox(height: AuraSpace.sm),
-            Row(
-              children: [
-                Text(l.upmixFill, style: captionOf(p, color: p.text)),
-                const Spacer(),
-                AuraSwitch(
-                  value: model.channelsUpmixFill != 0,
-                  onChanged: (on) =>
-                      model.setInt('channels.upmix_fill', on ? 1 : 0),
-                ),
-              ],
-            ),
-            const SizedBox(height: AuraSpace.xs),
-            Text(
-              l.upmixFillHint,
-              style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-            ),
           ],
-        ],
-      ),
+        ),
+      );
+    }),
+
+    // 5. 驱动（第四十四轮 S2：自原「设备」卡拆出、置页末；
+    // Linux 为驱动块组，OS 行已移至设置-系统引擎卡）
+    SectionCard(
+      title: l.driverCardTitle,
+      child: PlatformProfile.isLinux
+          ? _LinuxDriverBlocks(model: model)
+          : _DriverLayer(model: model),
     ),
   ];
 }

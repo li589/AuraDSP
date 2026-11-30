@@ -40,6 +40,14 @@ enum LyricsSyncState { idle, noMedia, searching, ready, notFound, unsupported }
 
 /// 统一媒体时钟同步与歌词编排调度服务
 class MediaSyncService {
+  static MediaSyncService? _instance;
+
+  /// 全局共享单例：启动即在后台监听系统媒体会话（Windows SMTC / Linux MPRIS）
+  static MediaSyncService get instance => _instance ??= MediaSyncService();
+
+  @visibleForTesting
+  static set instance(MediaSyncService val) => _instance = val;
+
   final MediaSessionProvider _provider;
   final OnlineLyricsService _onlineService;
 
@@ -132,13 +140,14 @@ class MediaSyncService {
   /// 平台媒体会话是否可用（UI 状态文案据此区分 unsupported 与 noMedia）。
   bool get hasSystemMediaSession => _hasSystemMediaSession;
 
-  /// 启动系统媒体传输控制 (SMTC) 监听，自动绑定歌词
+  /// 启动系统媒体传输控制 (SMTC / MPRIS) 监听，自动绑定歌词
   void startAutoSync() {
-    _sessionSub?.cancel();
-    _provider.start();
-    _sessionSub = _provider.trackStream.listen((track) {
-      updateTrack(track);
-    });
+    if (_sessionSub == null) {
+      _provider.start();
+      _sessionSub = _provider.trackStream.listen((track) {
+        updateTrack(track);
+      });
+    }
 
     // 无系统媒体会话服务（Linux/Android 等）：干净标注「暂不支持」，
     // 仍保留本地 LRC 手动加载能力。
@@ -386,10 +395,22 @@ class MediaSyncService {
         // 暂停：把已流逝时间折算进锚点后冻结
         _anchorClock(estimated);
       } else if (!_isPlaying) {
-        // 从暂停恢复：只接受更靠后的位置，避免恢复瞬间回跳
-        _anchorClock(
-          track.position > estimated ? track.position : estimated,
-        );
+        // 从暂停恢复：SMTC 快照可能滞后（仍停在暂停前的旧值），轻微滞后
+        // 保持单调时钟；但明显更靠前的位置必须接受——单曲循环回绕时
+        // position 从曲末跳回曲首，旧实现无脑取 max 会把每一次回绕都吞掉，
+        // 单调时钟永远停在曲末，歌词就此钉在最后一行（用户实测）。
+        final resumeDelta = track.position - estimated;
+        if (resumeDelta >= Duration.zero ||
+            resumeDelta <= -_backwardSeekFloor) {
+          _anchorClock(track.position);
+        } else {
+          // VIZ-6（2026-11-30 增量审查）：小幅滞后保持单调位置，
+          // 但必须刷新时钟基——暂停期快照稀疏时 _lastSyncTime
+          // 停在暂停时刻，恢复后整段暂停时长会被计入播放进度
+          // （实测多跳 1.2s）。以当前单调估计重锚：位置不动、
+          // 时钟从此刻重新流逝。
+          _anchorClock(estimated);
+        }
       } else if (track.position > Duration.zero) {
         final delta = track.position - estimated;
         if (delta >= _forwardResync) {
@@ -452,5 +473,8 @@ class MediaSyncService {
     currentLyrics.dispose();
     activeLineIndex.dispose();
     lyricsState.dispose();
+    if (identical(_instance, this)) {
+      _instance = null;
+    }
   }
 }

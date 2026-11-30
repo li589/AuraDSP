@@ -110,6 +110,8 @@ typedef struct {
   int32_t code_size; // in case the caller wants to write it out
   int32_t code_stats[4];
   void *ramPtr;
+  int32_t aura_budget_managed; /* [PATCHED-AuraDSP P-053] 非 0 = 托管迭代预算模式 */
+  int32_t aura_iter_budget;    /* [PATCHED-AuraDSP P-053] 托管模式剩余迭代预算（宿主按块补给） */
   int32_t workTable_size; // size (minus padding/extra space) of workTable -- only used if EEL_VALIDATE_WORKTABLE_USE set, but might be handy to have around too
 } codeHandleType;
 #include "s_str.h"
@@ -139,11 +141,11 @@ typedef struct
 	NSEEL_CODEHANDLE codePtr;
 	pthread_t threadID;
 } abstractThreads;
-/* [AuraDSP 2026-10-30] gmem 访问器：首次真正用到 RAM 时才 calloc 64MB。
+/* [PATCHED-AuraDSP P-054 2026-10-30] gmem 访问器：首次真正用到 RAM 时才 calloc 64MB。
  * 未引用 gmem/tds 等 RAM 特性的脚本不再为每个 VM 预占 64MB。 */
 float *NSEEL_VM_getram(NSEEL_VMCTX ctx);
 #define EEL_RAM(c) NSEEL_VM_getram((NSEEL_VMCTX)(c))
-/* [AuraDSP 2026-10-31 P-045] gmem 惰性物理提交：64MB 只保留地址空间，
+/* [PATCHED-AuraDSP P-045 2026-10-31] gmem 惰性物理提交：64MB 只保留地址空间，
  * 首次访问按页提交（Windows VEH）。见 Effects/aura_eel_ram.h。 */
 void *aura_eel_ram_alloc(void);
 void aura_eel_ram_clear(void *base);
@@ -182,7 +184,7 @@ typedef struct
   const char *function_curName; // name of current function
   float (*onString)(void *caller_this, eelStringSegmentRec *list);
   codeHandleType *tmpCodeHandle;
-  /* [AuraDSP 2026-10-30] 原为内嵌 float[1<<24]（64MB），每个 VM 一建就吃满，
+  /* [PATCHED-AuraDSP P-054 2026-10-30] 原为内嵌 float[1<<24]（64MB），每个 VM 一建就吃满，
    * 而 VM 三槽 × 每桥 8 handle 让空闲进程白占 ~1.5GB。改为首次真正用到
    * RAM（x[y]/gmem/tds…）时 calloc（仍全零，语义不变），未用 RAM 的脚本
    * 零成本；NSEEL_VM_free 释放。 */
@@ -249,7 +251,10 @@ _codeHandleFunctionRec *eel_createFunctionNamespacedInstance(compileContext *ctx
 const char *nseel_simple_tokenizer(const char **ptr, const char *endptr, int32_t *lenOut, int32_t *state);
 int32_t nseel_filter_escaped_string(char *outbuf, int32_t outbuf_sz, const char *rdptr, size_t rdptr_size, char delim_char); // returns length used, minus NUL char
 opcodeRec *nseel_translate(compileContext *ctx, const char *tmp, size_t tmplen); // tmplen=0 for nul-term
-#define __NSEEL_RAMAlloc(pblocks, w) (pblocks + w)
+/* [PATCHED-AuraDSP P-052] 基址偏移掩码回绕进 2^24 池（与 glue_port
+ * MEGABUF 同口径）：原样相加使 eel_matrix 内建族与 MemSet/MemCpy 的
+ * 基址可落池外；掩码后全部 gmem 寻址关在单块池内取模。 */
+#define __NSEEL_RAMAlloc(pblocks, w) (pblocks + ((w) & (NSEEL_RAM_ITEMSPERBLOCK - 1)))
 float * NSEEL_CGEN_CALL __NSEEL_RAM_MemSet(float *blocks,float *dest, float *v, float *lenptr);
 float * NSEEL_CGEN_CALL __NSEEL_RAM_MemCpy(float *blocks,float *dest, float *src, float *lenptr);
 float *dataSectionToRamDisk(void *opaque, size_t len);

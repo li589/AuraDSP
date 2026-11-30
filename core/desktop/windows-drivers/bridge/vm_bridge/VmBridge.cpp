@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 
 #include <atomic>
 #include <chrono>
@@ -42,6 +43,9 @@ using vmcore::FnEngAbi;
 using vmcore::FnEngDestroy;
 using vmcore::FnEngGetParam;
 using vmcore::FnEngProcess;
+using vmcore::FnEngProcessGeometry;
+using vmcore::FnEngRequestGeometry;
+using vmcore::FnEngGetActiveGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::FnReg;
@@ -62,6 +66,9 @@ struct BridgeCtl {
     FnEngCreate create = nullptr;
     FnEngGetParam getParam = nullptr;
     FnEngVizRead vizRead = nullptr;
+    /* [可视化统一] 逐组读 ch_out_peak 的"在场性探测"入口：旧引擎无此
+     * 符号时为 nullptr，合并逻辑整体跳过并回落"只显示最热组"。 */
+    int(__cdecl* channelPeaks)(void*, float*, int) = nullptr;
     PumpCtx ctx;
     HANDLE monitor = nullptr;
     volatile LONG running = 0;
@@ -105,11 +112,7 @@ static int PluginEngineCount() {
 }
 
 static int LiveEngineCount() {
-    int n = 0;
-    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g]) ++n;
-    }
-    return n;
+    return vmcore::VmLiveEngineCount(&g_b.ctx);
 }
 
 static int FirstLiveGroup() {
@@ -681,37 +684,74 @@ void MirrorSet(const char* id, bool isFloat, const void* v4) {
     ++g_mirrorN;
 }
 
-// 引擎工作声道数 = 泵的块步进数，channels.count 是唯一真相。二者一旦错位，
-// auradsp_process 会按错误步长解释交织缓冲（8ch 缓冲喂给 2/4/6 档位 =
-// 4×/2×/1.33× 速的持续断续）。只有全部 live handle 接受后才发布影子，
-// 避免“部分引擎已换档、泵仍按旧档步进”的中间态。
-int ApplyWorkChannels(FnEngSetParam setParam, int32_t requested) {
-    if (!setParam) return 0;
-    const int32_t ch = (requested == 4 || requested == 6 || requested == 8)
-                           ? requested : 2;
-    int ok = 0;
+int32_t RequestedWorkChannels() {
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g] && setParam(g_b.ctx.eng[g], "channels.count", &ch,
-                                       sizeof(ch)) == 0)
-            ++ok;
-    }
-    // 懒建句柄后 nEng 是版型槽数，实际在用句柄按 live 计数比较。
-    const int live = LiveEngineCount();
-    if (live > 0 && ok == live) InterlockedExchange(&g_b.ctx.workCh, ch);
-    return ok;
-}
-
-// 重建回放后把泵影子同步到镜像里的 channels.count（缺失/非法按 2）。
-void SyncWorkChFromMirror(FnEngSetParam setParam) {
-    int32_t ch = 2;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        if (!g_mirror[i].isFloat &&
-            strcmp(g_mirror[i].id, "channels.count") == 0) {
-            ch = g_mirror[i].i;
-            break;
+        if (g_b.ctx.eng[g]) {
+            return vmcore::NormalizeWorkCh(InterlockedCompareExchange(
+                &g_b.ctx.requestedChannels[g], 0, 0));
         }
     }
-    ApplyWorkChannels(setParam, ch);
+    return vmcore::NormalizeWorkCh(
+        InterlockedCompareExchange(&g_b.ctx.workCh, 0, 0));
+}
+
+int32_t RequestedWorkMode() {
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        if (g_b.ctx.eng[g]) {
+            return InterlockedCompareExchange(&g_b.ctx.requestedMode[g], 0, 0) == 1
+                       ? 1 : 0;
+        }
+    }
+    return InterlockedCompareExchange(&g_b.ctx.chanMode, 0, 0) == 1 ? 1 : 0;
+}
+
+bool RequestGroupGeometry(int g, void* engine, int32_t channels, int32_t mode) {
+    return vmcore::VmRequestGroupGeometry(&g_b.ctx, g, engine, channels, mode);
+}
+
+// 启动与 CHANGE 重建必须执行同一套完整处理 ABI 校验。legacy process 仍是
+// haveEng/兼容标记，不能只凭 processGeometry 就创建并发布活句柄。
+static bool ProcessingAbiReady() {
+    return g_b.create && g_b.ctx.process && g_b.ctx.processGeometry &&
+           g_b.ctx.requestGeometry && g_b.ctx.getActiveGeometry &&
+           g_b.ctx.destroy;
+}
+
+static void ClearProcessingAbi() {
+    g_b.create = nullptr;
+    g_b.getParam = nullptr;
+    g_b.vizRead = nullptr;
+    g_b.channelPeaks = nullptr;
+    g_b.ctx.process = nullptr;
+    g_b.ctx.processGeometry = nullptr;
+    g_b.ctx.requestGeometry = nullptr;
+    g_b.ctx.getActiveGeometry = nullptr;
+    g_b.ctx.destroy = nullptr;
+}
+
+// 控制线程只发布每组 pending 与请求代号，绝不直接切换 RT 的 workCh。
+// 任一组失败时把已请求组回滚到旧 pending；泵在块首仍只认全组同代同宽。
+int ApplyWorkGeometry(int32_t requestedChannels, int32_t requestedMode) {
+    if (!ProcessingAbiReady()) return 0;
+    return vmcore::VmApplyWorkGeometry(&g_b.ctx, requestedChannels, requestedMode);
+}
+
+int ApplyWorkChannels(FnEngSetParam, int32_t requested) {
+    return ApplyWorkGeometry(requested, RequestedWorkMode());
+}
+
+// 重建回放后只发一代组合几何（缺失/非法按 2ch 矩阵），不直接改泵影子。
+void SyncWorkChFromMirror(FnEngSetParam) {
+    int32_t channels = 2;
+    int32_t mode = 0;
+    for (int i = 0; i < g_mirrorN; ++i) {
+        if (g_mirror[i].isFloat) continue;
+        if (strcmp(g_mirror[i].id, "channels.count") == 0)
+            channels = g_mirror[i].i;
+        else if (strcmp(g_mirror[i].id, "channels.mode") == 0)
+            mode = g_mirror[i].i;
+    }
+    (void)ApplyWorkGeometry(channels, mode == 1 ? 1 : 0);
 }
 
 void MirrorReplay(FnEngSetParam setParam) {
@@ -721,7 +761,9 @@ void MirrorReplay(FnEngSetParam setParam) {
         const MirrorEnt& e = g_mirror[i];
         // 脚本启用位留到代码回放之后（加载顺序：效果器 → 脚本编译 → 已应用
         // 才启用）。这里先跳过，由 ApplyLiveprogEnableAll 收尾。
-        if (strcmp(e.id, "liveprog.enable") == 0) continue;
+        if (strcmp(e.id, "liveprog.enable") == 0 ||
+            strcmp(e.id, "channels.count") == 0 ||
+            strcmp(e.id, "channels.mode") == 0) continue;
         const void* v = e.isFloat ? (const void*)&e.f : (const void*)&e.i;
         bool all = LiveEngineCount() > 0;
         for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
@@ -907,14 +949,26 @@ void ReplayPluginsForEnabledGroups() {
 // 已发布后被销毁的指针。等待期在控制线程，音频线程零成本。
 
 // 只把一个句柄回放镜像（效果器参数；liveprog.enable 单独留到脚本之后）。
-static void MirrorReplayOne(void* e, FnEngSetParam setP) {
-    if (!e || !setP) return;
+static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
+    if (!e || !setP) return false;
+    int32_t channels = 2;
+    int32_t mode = 0;
     for (int i = 0; i < g_mirrorN; ++i) {
         const MirrorEnt& m = g_mirror[i];
         if (strcmp(m.id, "liveprog.enable") == 0) continue;
+        if (!m.isFloat && strcmp(m.id, "channels.count") == 0) {
+            channels = m.i;
+            continue;
+        }
+        if (!m.isFloat && strcmp(m.id, "channels.mode") == 0) {
+            mode = m.i;
+            continue;
+        }
         const void* v = m.isFloat ? (const void*)&m.f : (const void*)&m.i;
         setP(e, m.id, v, 4);
     }
+    channels = (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
+    return RequestGroupGeometry(g, e, channels, mode == 1 ? 1 : 0);
 }
 
 // 脚本"已应用"位：只有用户点过"应用"（liveprog.enable=1）才回放为启用。
@@ -945,7 +999,7 @@ static bool CreateGroupEngineLocked(int g, float sr) {
         EnqueueGroupLoads(g);
         return true;
     }
-    if (!g_b.create) {
+    if (!ProcessingAbiReady()) {
         g_grpCreateFail[g].store(true, std::memory_order_release);
         return false;
     }
@@ -963,8 +1017,12 @@ static bool CreateGroupEngineLocked(int g, float sr) {
     g_grpCreateFail[g].store(false, std::memory_order_release);
     g_grpFailed[g].store(0, std::memory_order_release);
     g_grpWaitAt[g].store(GetTickCount64(), std::memory_order_release);
-    // 1) 效果器：镜像里的启用状态逐条回放；关闭的效果器在引擎内直通。
-    MirrorReplayOne(e, setP);
+    // 1) 效果器：镜像里的启用状态逐条回放；几何组合请求失败则不发布半配句柄。
+    if (!MirrorReplayOne(g, e, setP)) {
+        if (g_b.ctx.destroy) g_b.ctx.destroy(e);
+        g_grpCreateFail[g].store(true, std::memory_order_release);
+        return false;
+    }
     // 2) 脚本：先编译代码；编译成功后才按"已应用"状态启用。
     for (int i = 0; i < g_strMirrorN; ++i) {
         const StrMirrorEnt& s = g_strMirror[i];
@@ -1075,6 +1133,7 @@ void RebuildEngines(int groups, float sr) {
     // 缓存的函数指针：任何一处被置空都会让泵退化成"无引擎直通"，表现正是
     // "声音在但没处理"。
     DestroyEngines();
+    bool abiOk = false;
     if (g_b.eng) {
         g_b.create =
             (FnEngCreate)GetProcAddress(g_b.eng, "auradsp_create");
@@ -1082,12 +1141,19 @@ void RebuildEngines(int groups, float sr) {
             (FnEngGetParam)GetProcAddress(g_b.eng, "auradsp_get_param");
         g_b.ctx.process =
             (FnEngProcess)GetProcAddress(g_b.eng, "auradsp_process");
+        g_b.ctx.processGeometry = (FnEngProcessGeometry)GetProcAddress(
+            g_b.eng, "auradsp_process_geometry");
+        g_b.ctx.requestGeometry = (FnEngRequestGeometry)GetProcAddress(
+            g_b.eng, "auradsp_request_geometry");
+        g_b.ctx.getActiveGeometry = (FnEngGetActiveGeometry)GetProcAddress(
+            g_b.eng, "auradsp_get_active_geometry");
         g_b.ctx.destroy =
             (FnEngDestroy)GetProcAddress(g_b.eng, "auradsp_destroy");
+        auto engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
+        abiOk = engAbiFn && engAbiFn() == vmcore::kEngineAbiExpected;
         g_pluginFns.Resolve(g_b.eng);
     }
-    if (g_b.create && g_b.ctx.process && g_b.ctx.destroy && g_b.ctx.scratchIn &&
-        g_b.ctx.scratchOut) {
+    if (abiOk && ProcessingAbiReady() && g_b.ctx.scratchIn && g_b.ctx.scratchOut) {
         // 懒建句柄：只为路开关打开的组建 DSP 链路（出厂 A1/A2）。
         // 关掉的路不建句柄 = 不占 DSP/效果器/脚本/插件内存；按需开路再建。
         std::lock_guard<std::mutex> eng(g_engineMut);
@@ -1096,22 +1162,29 @@ void RebuildEngines(int groups, float sr) {
                                                      : PumpCtx::kMaxGroups;
         for (int g = 0; g < want; ++g) {
             if (((bm >> g) & 1) == 0) continue;
-            g_b.ctx.eng[g] = g_b.create(sr, 2048);
-            // 新句柄的装载等待窗口从此开始：超时（kRouteSettleMs）未集齐即
-            // 判失败，routeState 不会永远停在"加载中"。
-            if (g_b.ctx.eng[g]) {
-                ClearGroupLoadFlags(g);
-                g_grpWaitAt[g].store(GetTickCount64(), std::memory_order_release);
-            } else {
+            void* e = g_b.create(sr, 2048);
+            if (!e) {
                 g_grpCreateFail[g].store(true, std::memory_order_release);
+                continue;
             }
+            // 与启动/懒建路径一致：先登记本 handle 的完整 pending 几何，
+            // 成功后才发布句柄；失败则销毁未发布句柄，绝不伪造 generation 1。
+            if (!RequestGroupGeometry(g, e, 2, 0)) {
+                if (g_b.ctx.destroy) g_b.ctx.destroy(e);
+                g_grpCreateFail[g].store(true, std::memory_order_release);
+                continue;
+            }
+            g_b.ctx.eng[g] = e;
+            ClearGroupLoadFlags(g);
+            g_grpWaitAt[g].store(GetTickCount64(), std::memory_order_release);
         }
         // nEng 保留为"版型槽数"（0..want），稀疏句柄由各调用点跳过 nullptr。
         g_b.ctx.nEng = want;
     }
-    if (LiveEngineCount() == 0 || !g_b.ctx.scratchIn || !g_b.ctx.scratchOut) {
+    if (!abiOk || !ProcessingAbiReady() || LiveEngineCount() == 0 ||
+        !g_b.ctx.scratchIn || !g_b.ctx.scratchOut) {
         DestroyEngines();
-        g_b.ctx.process = nullptr;
+        ClearProcessingAbi();
     }
     // 新句柄是空状态：idle 计数清零（否则可能直接判闲跳过 process），
     // 组内峰值清零（viz 别跟着旧句柄的账本走）。
@@ -1157,6 +1230,18 @@ void ApplyParamsString(const char* s) {
         bool okAll = LiveEngineCount() > 0;
         if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
             const float f = (float)atof(vs);
+            if (strcmp(id, "channels.count") == 0 ||
+                strcmp(id, "channels.mode") == 0) {
+                const int32_t iv = (int32_t)f;
+                const int ok = strcmp(id, "channels.count") == 0
+                    ? ApplyWorkChannels(setParam, iv)
+                    : ApplyWorkGeometry(RequestedWorkChannels(), iv);
+                if (ok > 0 && ok == LiveEngineCount())
+                    ++g_b.paramsApplied;
+                else
+                    ++g_b.paramsFailed;
+                continue;
+            }
             for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
                 if (!g_b.ctx.eng[g]) continue;
                 if (setParam(g_b.ctx.eng[g], id, &f, 4) != 0) {
@@ -1166,6 +1251,17 @@ void ApplyParamsString(const char* s) {
             }
         } else {
             const int32_t iv = (int32_t)atoi(vs);
+            if (strcmp(id, "channels.count") == 0 ||
+                strcmp(id, "channels.mode") == 0) {
+                const int ok = strcmp(id, "channels.count") == 0
+                    ? ApplyWorkChannels(setParam, iv)
+                    : ApplyWorkGeometry(RequestedWorkChannels(), iv);
+                if (ok > 0 && ok == LiveEngineCount())
+                    ++g_b.paramsApplied;
+                else
+                    ++g_b.paramsFailed;
+                continue;
+            }
             for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
                 if (!g_b.ctx.eng[g]) continue;
                 if (setParam(g_b.ctx.eng[g], id, &iv, 4) != 0) {
@@ -1174,11 +1270,7 @@ void ApplyParamsString(const char* s) {
                 }
             }
             if (okAll) {
-                // 泵步进影子必须与引擎同值（channels.count 是唯一真相）。
-                if (strcmp(id, "channels.count") == 0)
-                    InterlockedExchange(&g_b.ctx.workCh,
-                                        vmcore::NormalizeWorkCh(iv));
-                else if (strcmp(id, "spatial.binaural") == 0)
+                if (strcmp(id, "spatial.binaural") == 0)
                     InterlockedExchange(&g_b.ctx.spatialBinaural, iv ? 1 : 0);
                 else if (strcmp(id, "spatial.enable") == 0)
                     InterlockedExchange(&g_b.ctx.spatialEnable, iv ? 1 : 0);
@@ -1446,10 +1538,18 @@ int vb_start(const char* engine_dll, const char* params_json) {
         g_b.create = create;  // CHANGE 重建用；此前漏赋导致重建后零 handle 静默透传
         g_b.ctx.process =
             (FnEngProcess)GetProcAddress(g_b.eng, "auradsp_process");
+        g_b.ctx.processGeometry = (FnEngProcessGeometry)GetProcAddress(
+            g_b.eng, "auradsp_process_geometry");
+        g_b.ctx.requestGeometry = (FnEngRequestGeometry)GetProcAddress(
+            g_b.eng, "auradsp_request_geometry");
+        g_b.ctx.getActiveGeometry = (FnEngGetActiveGeometry)GetProcAddress(
+            g_b.eng, "auradsp_get_active_geometry");
         g_b.ctx.destroy =
             (FnEngDestroy)GetProcAddress(g_b.eng, "auradsp_destroy");
         g_b.vizRead =
             (FnEngVizRead)GetProcAddress(g_b.eng, "auradsp_viz_read");
+        g_b.channelPeaks = (int(__cdecl*)(void*, float*, int))GetProcAddress(
+            g_b.eng, "auradsp_channel_peaks");
         // [PATCHED-AuraDSP P-028 §7-2] 引擎在位即强校验 ABI（缺符号同罪）；
         // 不符按引擎不可用降级透传——VM 桥无引擎本就合法，不比 ASIO/VAIO 硬失败。
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
@@ -1459,7 +1559,8 @@ int vb_start(const char* engine_dll, const char* params_json) {
         g_pluginFns.Resolve(g_b.eng);
         const bool abiOk =
             engAbiFn && engAbi == vmcore::kEngineAbiExpected;
-        if (abiOk && create && g_b.ctx.process && g_b.ctx.destroy) {
+        bool engineReady = abiOk && ProcessingAbiReady();
+        if (engineReady) {
             g_b.ctx.scratchIn =
                 (float*)malloc(sizeof(float) * 8 * vmcore::kMaxNbs);
             g_b.ctx.scratchOut =
@@ -1478,30 +1579,40 @@ int vb_start(const char* engine_dll, const char* params_json) {
                 InterlockedCompareExchange(&g_b.ctx.busMask, 0, 0) & 0xFF;
             for (int g = 0; g < want; ++g) {
                 if (((bm0 >> g) & 1) == 0) continue;
-                g_b.ctx.eng[g] = create(sr0, 2048);
-                if (g_b.ctx.eng[g]) {
-                    ClearGroupLoadFlags(g);
-                    g_grpWaitAt[g].store(GetTickCount64(),
-                                         std::memory_order_release);
-                } else {
+                void* e = create(sr0, 2048);
+                if (!e) {
                     g_grpCreateFail[g].store(true, std::memory_order_release);
+                    continue;
                 }
+                // 句柄发布前先登记本 handle 的完整 pending 几何；失败则销毁
+                // 未发布句柄，绝不留 requestedGeneration=1 的伪造基线。
+                if (!RequestGroupGeometry(g, e, 2, 0)) {
+                    if (g_b.ctx.destroy) g_b.ctx.destroy(e);
+                    g_grpCreateFail[g].store(true, std::memory_order_release);
+                    continue;
+                }
+                g_b.ctx.eng[g] = e;
+                ClearGroupLoadFlags(g);
+                g_grpWaitAt[g].store(GetTickCount64(),
+                                     std::memory_order_release);
             }
             // nEng = 版型槽数（稀疏句柄由调用点跳过 nullptr）。
             g_b.ctx.nEng = want;
-            if (!g_b.ctx.scratchIn || !g_b.ctx.scratchOut ||
-                LiveEngineCount() == 0) {
-                DestroyEngines();
-                g_b.ctx.process = nullptr;
-            }
+            engineReady = g_b.ctx.scratchIn && g_b.ctx.scratchOut &&
+                          LiveEngineCount() > 0;
         }
-        if (!g_b.ctx.process) {
+        if (!engineReady) {
             if (engAbiFn && engAbi != vmcore::kEngineAbiExpected)
                 snprintf(g_b.note, sizeof(g_b.note),
                          "engine-abi-mismatch: bridge=%u engine=%u",
                          vmcore::kEngineAbiExpected, engAbi);
+            // 任何 ABI/scratch/句柄校验失败都先销毁已创建句柄，再卸载模块；
+            // 不能留下指向已卸载模块的函数指针或半发布句柄。
+            DestroyEngines();
             FreeLibrary(g_b.eng);
             g_b.eng = nullptr;
+            ClearProcessingAbi();
+            g_pluginFns.Resolve(nullptr);
         }
     }
     // Z17：组间并行 worker 池（引擎就绪即建；回调尚未 start，worker 静默）。
@@ -1691,6 +1802,7 @@ int vb_status(char* out, int cap) {
     }
     int n = snprintf(out, (size_t)cap,
                      "{\"running\":%s,\"frames\":%llu,\"sr\":%ld,\"nbs\":%ld,"
+                     "\"negNbi\":%ld,\"negNbo\":%ld,"
                      "\"groups\":%d,\"handles\":%d,\"peakIn\":%.6f,"
                      "\"gated\":%d,\"idleMs\":%lld,"
                      "\"maxCbUs\":%.1f,\"startRc\":%d,\"note\":\"%s\","
@@ -1705,7 +1817,10 @@ int vb_status(char* out, int cap) {
                       InterlockedCompareExchange(&g_b.running, 0, 0) ? "true"
                                                                      : "false",
                       (unsigned long long)g_b.ctx.frames, g_b.ctx.sr,
-                      g_b.ctx.nbs, g_b.ctx.groups, g_b.ctx.nEng, g_b.ctx.peakIn,
+                      g_b.ctx.nbs,
+                      InterlockedCompareExchange(&g_b.ctx.negNbi, 0, 0),
+                      InterlockedCompareExchange(&g_b.ctx.negNbo, 0, 0),
+                      g_b.ctx.groups, g_b.ctx.nEng, g_b.ctx.peakIn,
                       gated, idleMs,
                       cbUs, g_b.startRc, g_b.note, (long)g_b.ctx.testKind,
                       (long)g_b.ctx.userBypass, vizGrp,
@@ -1742,12 +1857,20 @@ int vb_set_param(const char* id, int isFloat, const void* v4) {
                             (on && g_b.ctx.nWorkers > 0) ? 1 : 0);
         return g_b.ctx.parallelOn ? LiveEngineCount() : 0;
     }
-    // channels.count 走专用通道：归一化 → 全部 handle 生效 → 才更新泵影子。
-    // 否则“引擎 4ch / 泵按 8ch 步进”会让输入帧率瞬间变成 2×，表现为持续哒哒。
-    if (!isFloat && strcmp(id, "channels.count") == 0) {
-        const int32_t ch = *(const int32_t*)v4;
-        MirrorSet(id, false, &ch);
-        return ApplyWorkChannels(setParam, ch);
+    // count/mode 组合走 pending 代际通道；控制线程不更新泵块步进。
+    if (strcmp(id, "channels.count") == 0 || strcmp(id, "channels.mode") == 0) {
+        const int32_t value = isFloat ? (int32_t)*(const float*)v4
+                                      : *(const int32_t*)v4;
+        const bool isCount = strcmp(id, "channels.count") == 0;
+        const int ok = isCount ? ApplyWorkChannels(setParam, value)
+                               : ApplyWorkGeometry(RequestedWorkChannels(), value);
+        if (ok > 0 && ok == LiveEngineCount()) {
+            const int32_t mirrored = isCount
+                ? (value == 4 || value == 6 || value == 8 ? value : 2)
+                : value;
+            MirrorSet(id, false, &mirrored);
+        }
+        return ok;
     }
     MirrorSet(id, isFloat != 0, v4);  // 重建后要靠它回放
     int ok = 0;
@@ -1806,23 +1929,107 @@ int vb_test_change() {
     return 0;
 }
 
+// r65 甲：冻结判据与泵内同口径——sigSame 超过约 0.5s 的块数。
+static bool VizGroupFrozen(int g) {
+    if (g < 0 || g >= vmcore::PumpCtx::kMaxGroups) return false;
+    const long sr = g_b.ctx.sr;
+    const long nbs = g_b.ctx.nbs;
+    const long frozenAt = (sr > 0 && nbs > 0) ? sr / nbs / 2 : 240;
+    return frozenAt > 0 && g_b.ctx.sigSame[g] > frozenAt;
+}
+
+// 回调帧计数停滞判据（VB 退出/回调停摆）。viz_read 仅控制线程
+// 调用，静态状态安全。
+static bool VizFramesStalled() {
+    static uint64_t s_lastFrames = 0;
+    static ULONGLONG s_lastAdvance = 0;
+    const uint64_t f = g_b.ctx.frames;
+    const ULONGLONG now = GetTickCount64();
+    if (f != s_lastFrames || s_lastAdvance == 0) {
+        s_lastFrames = f;
+        s_lastAdvance = now;
+        return false;
+    }
+    return now - s_lastAdvance > 1000;
+}
+
+// 处理后 PCM 抽头（ab_pcm_read）：VM 形态的引擎句柄由 App 自身
+// isolate 持有并直读 auradsp_pcm_read，桥内无需中转。恒 0 表示
+// 「本桥无桥内 PCM 源」——调用方据此回落输入快照，不得当静音音频。
+int vb_pcm_read(void* out, int frames) {
+    (void)out;
+    (void)frames;
+    return 0;
+}
+
 int vb_viz_read(void* out1600, int count) {
     if (!out1600 || count <= 0) return -1;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.vizRead) return 0;
     const int g = HottestVizGroup();
     if (!g_b.ctx.eng[g]) return 0;
+    const bool bypass =
+        InterlockedCompareExchange(&g_b.ctx.userBypass, 0, 0) != 0;
+    const bool testing =
+        InterlockedCompareExchange(&g_b.ctx.testKind, 0, 0) != 0;
+    // r65 甲：VB 停播后持续回放同一块冻结缓冲，引擎无限重处理、
+    // viz 帧不断流——主页电平残留永不清屏（两道清屏看门狗都靠
+    // "帧停"触发）。显示层收口：所选组输入冻结或回调帧停滞 >1s
+    // 时改发静音帧；音频路径与"冻结不动音频"的既有裁定不碰。
+    if (!bypass && !testing && (VizGroupFrozen(g) || VizFramesStalled())) {
+        return g_silentViz.Emit(
+            out1600, 0, vmcore::NormalizeWorkCh(g_b.ctx.workCh));
+    }
     const int n = g_b.vizRead(g_b.ctx.eng[g], out1600, count);
     if (n > 0) return n;
     // P3 收口：门控 GATED 后桥不再调 process，引擎 ring 不再产帧。整桥静音
     // 时补一帧合法静音帧，UI 不再先冻结 1.5s 等 stale 兜底。旁路/测试注入
     // 期间门控不 Tick（gated 可能是旧值），一律不补。
-    if (InterlockedCompareExchange(&g_b.ctx.userBypass, 0, 0)) return 0;
-    if (InterlockedCompareExchange(&g_b.ctx.testKind, 0, 0) != 0) return 0;
+    if (bypass) return 0;
+    if (testing) return 0;
     if (!AllGroupsGated()) return 0;
     // 静音帧的通道数必须与引擎工作声道数一致（否则 UI 表头在静音时跳变）。
     return g_silentViz.Emit(
         out1600, 0, vmcore::NormalizeWorkCh(g_b.ctx.workCh));
+}
+
+// [可视化统一] 跨总线组合并的逐声道电平（dBFS）。
+//
+// 背景：ab_viz_read 返回的帧只来自 HottestVizGroup()——多总线分发时
+// 其余声道的电平永远不会出现在主页（用户实测：FL/FR 正常，其余几乎
+// 不显示或延迟显示，要等到那条总线超过现任 2 倍才换擂）。本函数逐组
+// 读引擎的 ch_out_peak 取最大，UI 拿到的就是"系统全声道"电平；
+// 频谱仍跟随最热组（频谱是内容视图，多总线叠加没有意义）。
+//
+// 语义边界：
+//   · 只统计 busMask 打开且有引擎的组（关掉的总线看的是干声，不跟）；
+//   · dB 对幅度单调，逐声道取较大值即等价于跨组取峰值最大；
+//   · 旧引擎无 auradsp_channel_peaks 时返回 0，UI 回落"只显示最热组"，
+//     不静默改义。
+// 返回写入的声道数（0=桥未运行/无引擎/无该符号）。
+extern "C" int ab_viz_channel_peaks(float* out, int count) {
+    if (!out || count <= 0) return 0;
+    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    if (!g_b.channelPeaks) return 0;
+    constexpr int kChMax = 8;
+    const long mask = InterlockedCompareExchange(&g_b.ctx.busMask, 0, 0);
+    float peak[kChMax] = {};
+    int width = 0;
+    for (int g = 0; g < vmcore::PumpCtx::kMaxGroups; ++g) {
+        if (!g_b.ctx.eng[g]) continue;
+        if ((mask & (1L << g)) == 0) continue;
+        float cur[kChMax] = {};
+        const int n = g_b.channelPeaks(g_b.ctx.eng[g], cur, kChMax);
+        if (n <= 0) continue;
+        if (n > width) width = n;
+        for (int c = 0; c < n && c < kChMax; ++c)
+            if (cur[c] > peak[c]) peak[c] = cur[c];
+    }
+    if (width <= 0) return 0;
+    const int n = width < count ? width : count;
+    for (int c = 0; c < n; ++c)
+        out[c] = peak[c] > 1e-6f ? 20.0f * log10f(peak[c]) : -120.0f;
+    return n;
 }
 
 // §7-2（P-028）桥 ABI 协商：返回桥编译所依据的引擎 ABI 版本（viz 帧布局代际）。
@@ -1833,22 +2040,26 @@ int vb_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     if (kind < 1 || kind > 3) return -2;
     FreeTestFile();
     if (kind == 3) {
-        // 文件 PCM 拷贝（交织立体声 float32；单声道铺双声道）。
+        // 文件 PCM 拷贝（交织 float32）。第四十九轮 S2：与
+        // ASIO 桥 B2c 同语义支持 1..8 声道源——旧实现恒截断
+        // 为立体声且不写 testFileCh，多声道测试文件在 VB 模
+        // 式下 3..8 声道在桥门口即丢失（B2 复测混杂因子）。
+        // 单声道铺双声道，多声道按 ch 原样存储（泵侧
+        // FillTestSignalN 按 procCh 取用/补零，本已支持）。
         if (!pcm || frames <= 0 || rate <= 0) return -3;
-        const int srcCh = (ch == 1) ? 1 : 2;
-        float* buf = (float*)malloc(sizeof(float) * (size_t)frames * 2);
+        if (ch < 1 || ch > 8) return -3;
+        const int storeCh = (ch <= 1) ? 2 : ch;
+        float* buf = (float*)malloc(sizeof(float) * (size_t)frames * (size_t)storeCh);
         if (!buf) return -4;
-        for (int i = 0; i < frames; ++i) {
-            if (srcCh == 1) {
-                buf[i * 2] = buf[i * 2 + 1] = pcm[i];
-            } else {
-                buf[i * 2] = pcm[i * 2];
-                buf[i * 2 + 1] = pcm[i * 2 + 1];
-            }
+        if (ch <= 1) {
+            for (int i = 0; i < frames; ++i) buf[i * 2] = buf[i * 2 + 1] = pcm[i];
+        } else {
+            memcpy(buf, pcm, sizeof(float) * (size_t)frames * (size_t)storeCh);
         }
         g_b.ctx.testFile = buf;
         g_b.ctx.testFrames = (uint64_t)frames;
         g_b.ctx.testRate = rate;
+        g_b.ctx.testFileCh = storeCh;
         g_b.ctx.testPos = 0;
     }
     g_b.ctx.testPhase = 0;
@@ -1877,7 +2088,7 @@ int vb_set_bus_mask(int mask) {
     // 先切掩码：RT 新块立刻不再进即将被拆的组（关路语义的第一道闸）。
     g_b.busMask = mask;  // session 级保管（ctx 会被 memset，CHANGE 重建不丢）
     InterlockedExchange(&g_b.ctx.busMask, (LONG)mask);
-    if (!g_b.create || !g_b.ctx.destroy) return mask;
+    if (!ProcessingAbiReady()) return mask;
     // 路开关 = 绝对生命周期：关 → 拆该组句柄（连带效果器/脚本/插件内存）；
     // 开 → 重建句柄并回放效果器/脚本，插件后台装载（期间该路直通）。
     const bool suspend = LoadSuspensionUseful() && AnyPluginLoaded();

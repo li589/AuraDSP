@@ -83,32 +83,29 @@ class _CatBar extends StatelessWidget {
 
 
 
-/* ---- 04 动态设备与精细化调节面板（ADR-009） ---- */
+/* ---- 04 I/O 配置面板（ADR-009；第四十四轮 S2 拆分） ----
+ * 第四十四轮 S2（user 裁定）：原「设备」卡拆为 I/O配置 与驱动
+ * 两卡——本面板只承输入/输出配置本体（管线 = 输入层 + 输出层；
+ * 附加 = APO 端点面板 / VB 面板；Linux = 后端与 sink/source
+ * 行），驱动信息与控制整体移至音频页末尾的驱动卡
+ * （_DriverLayer / _LinuxDriverBlocks）。 */
 
-class _DynamicAudioPanel extends StatelessWidget {
+class _IoConfigPanel extends StatelessWidget {
   final AppModel model;
-  const _DynamicAudioPanel({required this.model});
+  const _IoConfigPanel({required this.model});
 
   @override
   Widget build(BuildContext context) {
-    // Linux（ADR-012 D-5/D-6）：设备面只有 PulseAudio sink/source，不存在
-    // Windows 的 APO / VAIO / ASIO 三层管线；必须在此提前返回，否则
-    // categoryForMode('system') 会落到管线分支、把 Windows 专有设备
-    // （WASAPI 端点/VAIO/ASIO）误显示到 Linux 设置页。
+    // Linux（ADR-012 D-5/D-6）：设备面只有 PulseAudio sink/source，
+    // 提前返回 Linux 形态（理由同原 _DynamicAudioPanel 注释）。
     if (PlatformProfile.isLinux) {
-      return _LinuxDevicePanel(model: model);
+      return _LinuxIoPanel(model: model);
     }
 
-    // V-04/R6：驱动信息层恒显示，可见性不再被处理范式裁剪；
-    // 范式只决定其下是附加面板还是管线输入/输出层。
     final p = paletteOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _DriverLayer(model: model),
-        const SizedBox(height: AuraSpace.md),
-        Container(height: 1, color: p.hairline),
-        const SizedBox(height: AuraSpace.md),
         if (model.modeCategory == AudioModes.categoryAttachment)
           if (model.attachmentMode == AudioModes.attachVoicemeeterApi)
             HbBuilder(
@@ -116,6 +113,10 @@ class _DynamicAudioPanel extends StatelessWidget {
                 builder: (_) => _VoicemeeterPanel(model: model))
           else
             _SystemApoPanel(model: model)
+        // ASIO 模式重构 S2：ASIO 范式下 I/O 配置整卡换成 ASIO
+        // 专属面板（Client / 虚拟两形态），不再走输入层+输出层。
+        else if (model.modeCategory == AudioModes.categoryAsio)
+          _AsioIoPanel(model: model)
         else ...[
           _InputLayer(model: model),
           const SizedBox(height: AuraSpace.md),
@@ -128,17 +129,19 @@ class _DynamicAudioPanel extends StatelessWidget {
   }
 }
 
-/* ---- Linux 设备卡（ADR-012 D-5）：PulseAudio 输出/采集状态 ---- */
+/* ---- Linux I/O 面（ADR-012 D-5；第四十四轮 S2 拆分） ----
+ * 后端选择 + 输出 sink / ALSA 设备 + 采集源行。驱动块（引擎/
+ * 虚拟设备/内核驱动）移至 _LinuxDriverBlocks（驱动卡），OS 行
+ * 移至设置-系统引擎卡（第四十四轮 S3）。 */
 
-class _LinuxDevicePanel extends StatelessWidget {
+class _LinuxIoPanel extends StatelessWidget {
   final AppModel model;
-  const _LinuxDevicePanel({required this.model});
+  const _LinuxIoPanel({required this.model});
 
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final info = model.info;
     final sink = model.linuxDefaultSink;
     final captureOn = model.linuxCaptureActive;
     final capSource = model.linuxCaptureSource;
@@ -149,33 +152,6 @@ class _LinuxDevicePanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 版式与 Windows 驱动层统一（2026-11-10 用户裁定）：层标题 +
-        // _DriverBlock 块组（文字左、按钮同行右）+ 操作系统行收尾。
-        Row(
-          children: [
-            Icon(Icons.developer_board_rounded, size: 15, color: p.accent),
-            const SizedBox(width: AuraSpace.xs),
-            Text(l.driverLayerTitle, style: sectionOf(p, color: p.text)),
-          ],
-        ),
-        const SizedBox(height: AuraSpace.sm),
-        _DriverBlock(
-          title: alsa ? 'ALSA (Linux)' : 'PulseAudio (Linux)',
-          lines: [
-            if (info != null) _DriverDetail('ABI v${info.abi} · ${info.version}'),
-            if (info != null)
-              _DriverDetail('${info.deviceRate} Hz · ${info.deviceCh} ch · '
-                  '${info.bufferFrames} frames'),
-          ],
-          actions: [
-            AuraChip(
-              l.setRefreshStatus,
-              icon: Icons.refresh_rounded,
-              onTap: () => model.refreshLinuxStatus(),
-            ),
-          ],
-        ),
-        const SizedBox(height: AuraSpace.sm),
         Row(children: [
           SizedBox(
               width: 104,
@@ -237,34 +213,8 @@ class _LinuxDevicePanel extends StatelessWidget {
                 ? (capSource.isEmpty ? '—' : capSource)
                 : l.linuxCaptureNone),
         const SizedBox(height: AuraSpace.xs),
-        _DriverBlock(
-          title: l.linuxVirtualDevice,
-          lines: [
-            _DriverStatus(
-              model.linuxVirtualSink
-                  ? l.linuxVirtualPresent
-                  : l.linuxVirtualAbsent,
-              model.linuxVirtualSink ? p.success : p.textDim,
-            ),
-          ],
-        ),
-        const SizedBox(height: AuraSpace.sm),
-        _DriverBlock(
-          title: l.linuxModeDriver,
-          lines: [
-            _DriverStatus(
-              model.linuxDriverLoaded
-                  ? l.linuxDriverPresent
-                  : l.linuxDriverAbsent,
-              model.linuxDriverLoaded ? p.success : p.textDim,
-            ),
-          ],
-        ),
-        const SizedBox(height: AuraSpace.xs),
         Text(alsa ? l.linuxAlsaExpertHint : l.linuxDeviceHint,
             style: captionOf(p, color: p.textDim).copyWith(fontSize: 11)),
-        const SizedBox(height: AuraSpace.xs),
-        _InfoRow(l.osVersionLabel, PlatformProfile.osVersion),
       ],
     );
   }
@@ -356,6 +306,68 @@ class _LinuxDevicePanel extends StatelessWidget {
     WidgetsBinding.instance
         .addPostFrameCallback((_) => controller.dispose());
     if (result != null) onSave(result);
+  }
+}
+
+/* ---- Linux 驱动块组（驱动卡内容；版式与 Windows 驱动层统一，
+ * 2026-11-10 用户裁定：_DriverBlock 块组，文字左、按钮同行右） ---- */
+
+class _LinuxDriverBlocks extends StatelessWidget {
+  final AppModel model;
+  const _LinuxDriverBlocks({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final info = model.info;
+    final alsa = model.config.linuxAudioBackend == 'alsa';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _DriverBlock(
+          title: alsa ? 'ALSA (Linux)' : 'PulseAudio (Linux)',
+          lines: [
+            if (info != null) _DriverDetail('ABI v${info.abi} · ${info.version}'),
+            if (info != null)
+              _DriverDetail('${info.deviceRate} Hz · ${info.deviceCh} ch · '
+                  '${info.bufferFrames} frames'),
+          ],
+          actions: [
+            AuraChip(
+              l.setRefreshStatus,
+              icon: Icons.refresh_rounded,
+              onTap: () => model.refreshLinuxStatus(),
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        _DriverBlock(
+          title: l.linuxVirtualDevice,
+          lines: [
+            _DriverStatus(
+              model.linuxVirtualSink
+                  ? l.linuxVirtualPresent
+                  : l.linuxVirtualAbsent,
+              model.linuxVirtualSink ? p.success : p.textDim,
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        _DriverBlock(
+          title: l.linuxModeDriver,
+          lines: [
+            _DriverStatus(
+              model.linuxDriverLoaded
+                  ? l.linuxDriverPresent
+                  : l.linuxDriverAbsent,
+              model.linuxDriverLoaded ? p.success : p.textDim,
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -527,6 +539,11 @@ class _SystemApoPanel extends StatelessWidget {
                         .copyWith(fontSize: 11)),
           ),
         const SizedBox(height: AuraSpace.xs),
+        // 端点列表（第四十一轮 v2 立、第四十六轮 S3 改版）：
+        // 左三态复选 = 排队/已附加/锁定（见 _ApoTriBox）；
+        // 点行主体 = 选中（单选，声道设置与主页的跟随对象，
+        // 只以整行底色呈现）；同名端点以 id 尾段消歧（工具
+        // 按全 id 匹配，永不歧义）。
         Row(
           children: [
             SizedBox(
@@ -534,101 +551,72 @@ class _SystemApoPanel extends StatelessWidget {
               child: Text(l.apoTargetEndpoint,
                   style: labelOf(p, size: 12, color: p.textDim)),
             ),
-            Expanded(
-              child: AuraDropdown<String>(
-                value: selectedValue,
-                items: [
-                  DropdownMenuItem<String>(
-                    value: '',
-                    child: Row(
-                      children: [
-                        Icon(Icons.auto_mode_rounded,
-                            size: 14,
-                            color: selEndpoint.isEmpty ? p.accent : p.textDim),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            l.setDefaultEndpoint,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: selEndpoint.isEmpty ? p.accent : p.text,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (selEndpoint.isNotEmpty && matched == null)
-                    DropdownMenuItem<String>(
-                      value: selEndpoint,
-                      child: Row(
-                        children: [
-                          Icon(Icons.link_off_rounded,
-                              size: 14, color: p.warning),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              l.setOfflineSuffix(
-                                  _formatOfflineDeviceName(l, selEndpoint, endpoints)),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.warning,
-                                fontStyle: FontStyle.italic,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  for (final ep in endpoints)
-                    DropdownMenuItem<String>(
-                      value: ep.id,
-                      child: Row(
-                        children: [
-                          Icon(
-                            _getAudioDeviceIcon(ep.name, isRender: true),
-                            size: 14,
-                            color: (ep.name == selEndpoint || ep.id == selEndpoint)
-                                ? p.accent
-                                : p.textDim,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              ep.friendlyName,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: (ep.name == selEndpoint || ep.id == selEndpoint)
-                                    ? p.accent
-                                    : p.text,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                hint: endpoints.isEmpty ? l.setNoEndpoint : null,
-                onChanged: (v) {
-                  if (v != null) model.setApoTargetEndpoint(v);
-                },
-              ),
-            ),
-            const SizedBox(width: AuraSpace.xs),
+            const Spacer(),
             AuraChip(l.asioRefresh,
                 icon: Icons.refresh_rounded,
-                // V-03：旧实现只发 vaiodetect，对 APO 状态毫无作用，
-                // 用户感知为「点刷新没反应」。端点列表（经 detect 回
-                // vaioPhysicalEndpoints）与 APO 挂载状态一并刷新。
+                // V-03：端点列表（经 detect 回 vaioPhysicalEndpoints）
+                // 与 APO 挂载状态一并刷新。
                 onTap: () {
                   model.refreshVaioDetect();
                   model.checkApoStatus();
                 }),
           ],
         ),
+        const SizedBox(height: AuraSpace.xs),
+        if (endpoints.isEmpty)
+          // S4：枚举在途时呈加载行，不误报「无可用端点」；未
+          // 发起过枚举（测试装配/就绪前）与枚举完成确为空同呈
+          // 空文案——判据只认在途旗，避免无 isolate 的环境里
+          // 加载动画永转（收口复验修正：原 !done 判据使三个
+          // 设置页测试的 pump 永不 settle）。
+          if (model.deviceScanInFlight)
+            Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: p.accent),
+                ),
+                const SizedBox(width: 8),
+                Text(l.plugLoading,
+                    style: captionOf(p, color: p.textDim)
+                        .copyWith(fontSize: 12)),
+              ],
+            )
+          else
+            Text(l.setNoEndpoint,
+                style: captionOf(p, color: p.textDim).copyWith(fontSize: 12))
+        else
+          _ApoEndpointList(
+            model: model,
+            endpoints: endpoints,
+            selectedId: selectedValue,
+          ),
+        if (selEndpoint.isNotEmpty && matched == null)
+          // 选中端点不在当前枚举（已拔出/禁用）：保留一行离线
+          // 呈现；状态层在确有已附加端点时会回落选中并明示。
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              children: [
+                Icon(Icons.link_off_rounded, size: 14, color: p.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l.setOfflineSuffix(
+                        _formatOfflineDeviceName(l, selEndpoint, endpoints)),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.warning,
+                      fontStyle: FontStyle.italic,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: AuraSpace.xs),
         Row(
           children: [
@@ -738,37 +726,27 @@ class _SystemApoPanel extends StatelessWidget {
             AuraChip(
               model.isApoOperating ? l.setProcessing : l.apoActionAttach,
               icon: Icons.link,
-              selected: model.apoAttached,
-              // 当前选择已附加时置灰（Stage 0 / §8.2）：重复附加
-              // 只会重走备份/写槽并刷新时间戳，让人误以为卸载
-              // 「没反应」后又被重挂；与复合钮置灰同口径。切换
-              // 到未附加端点时 apoAttached 转假、自动恢复可点。
-              onTap: (model.isApoOperating || model.apoAttached)
+              selected: model.apoAnyAttached,
+              // 一键附加（第四十一轮）：对复选集逐一附加未附加
+              // 者，单失败不连带；汇总与失败原因由状态层通知/
+              // 错误行呈现，本 chip 不再自行拼文案。
+              onTap: model.isApoOperating
                   ? null
                   : () async {
-                      final ok = await model.attachSystemApo();
-                      model.postNotice(
-                        ok
-                            ? l.setApoRegistered
-                            : (model.lastApoError ?? l.setApoAttachFailed),
-                        level: ok ? NoticeLevel.info : NoticeLevel.error,
-                      );
+                      await model.attachCheckedApoEndpoints();
                     },
             ),
             AuraChip(
               model.isApoOperating ? l.setProcessing : l.apoActionDetach,
               icon: Icons.link_off,
               danger: true,
+              // 一键卸载只卸带叉端点（第四十八轮 S2，user 裁
+              // 定）：汇总与失败原因由状态层通知呈现，本 chip
+              // 不再自行拼文案（与一键附加同口径）。
               onTap: model.isApoOperating
                   ? null
                   : () async {
-                      final ok = await model.detachSystemApo();
-                      model.postNotice(
-                        ok
-                            ? l.setApoUnregistered
-                            : (model.lastApoError ?? l.setApoUnregisterFailed),
-                        level: ok ? NoticeLevel.info : NoticeLevel.error,
-                      );
+                      await model.detachLockedApoEndpoints();
                     },
             ),
             // 第十二轮 C：复合与否只在附加那一刻被工具消费，附加
@@ -782,7 +760,7 @@ class _SystemApoPanel extends StatelessWidget {
                     ? Icons.layers_rounded
                     : Icons.layers_outlined,
                 selected: model.apoCompositeMode,
-                onTap: (model.isApoOperating || model.apoAttached)
+                onTap: model.isApoOperating
                     ? null
                     : () =>
                         model.setApoCompositeMode(!model.apoCompositeMode),
@@ -810,3 +788,205 @@ class _SystemApoPanel extends StatelessWidget {
   }
 }
 
+
+/// APO 端点行（第四十一轮 v2 立、第四十六轮 S3 改版）：
+/// 三态复选件（左）+ 名称（点行主体=选中）。选中态只以整
+/// 行遮罩样底色呈现（无「选中」标，名称/图标不因此变色）；
+/// 已附加以「亮文字 + 暗勾」呈现（无「已附加」标），暗勾
+/// 再点变亮叉锁定。格式后缀（声道数/采样率）来自 inspect
+/// 的 mix format，未知时不显示。
+/// APO 端点列表滚动区（第四十二轮 S4）：限高约 5 行，端点再多
+/// 也只在卡内纵向滚动，不再把整张卡撑高；滚动条仅溢出时显示。
+/// 操作（附加/卸载）进行中整表变暗且禁点（第四十六轮 S3）。
+class _ApoEndpointList extends StatefulWidget {
+  final AppModel model;
+  final List<AudioDeviceItem> endpoints;
+  final String selectedId;
+  const _ApoEndpointList({
+    required this.model,
+    required this.endpoints,
+    required this.selectedId,
+  });
+
+  @override
+  State<_ApoEndpointList> createState() => _ApoEndpointListState();
+}
+
+class _ApoEndpointListState extends State<_ApoEndpointList> {
+  final ScrollController _ctrl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final operating = widget.model.isApoOperating;
+    return Opacity(
+      opacity: operating ? 0.55 : 1.0,
+      child: IgnorePointer(
+        ignoring: operating,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 164),
+          child: ScrollTrap(
+            child: Scrollbar(
+            controller: _ctrl,
+            thumbVisibility: widget.endpoints.length > 5,
+            child: SingleChildScrollView(
+              controller: _ctrl,
+              // 滚轮门控（第五十六轮 S2）：列表可滚时滚轮只滚
+              // 列表、到顶到底不带动整页；不可滚时放行页面。
+              physics: const AuraListScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final ep in widget.endpoints)
+                    _ApoEndpointRow(
+                      model: widget.model,
+                      ep: ep,
+                      selected: ep.id == widget.selectedId,
+                      attached: widget.model.apoEndpointAttached(ep.id),
+                      checked:
+                          widget.model.apoCheckedEndpoints.contains(ep.id),
+                      locked:
+                          widget.model.apoLockedEndpoints.contains(ep.id),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 三态复选件（第四十六轮 S3、第四十七轮 S1 改可逆、
+/// 第四十八轮 S2 口径定版）：0 空 / 1 亮勾（待附加）/
+/// 2 暗勾（已附加保持）/ 3 亮叉（待卸载）。勾的亮暗与
+/// 文字的亮/正常共同表达附加成败——失败者留在 1（可取
+/// 消），成功者进 2；2 与 3 互点切换（叉再点回暗勾，
+/// user 裁定）；回空只经一键卸载且只卸 3 者（S2）。
+class _ApoTriBox extends StatelessWidget {
+  final int state;
+  final VoidCallback? onTap;
+  const _ApoTriBox({required this.state, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final Color border;
+    final Widget? glyph;
+    switch (state) {
+      case 1:
+        border = p.accent;
+        glyph = Icon(Icons.check_rounded, size: 13, color: p.accent);
+        break;
+      case 2:
+        border = p.textDim;
+        glyph = Icon(Icons.check_rounded, size: 13, color: p.textDim);
+        break;
+      case 3:
+        border = p.accent;
+        glyph = Icon(Icons.close_rounded, size: 13, color: p.accent);
+        break;
+      default:
+        border = p.textDim;
+        glyph = null;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 30,
+        height: 28,
+        alignment: Alignment.center,
+        child: Container(
+          width: 17,
+          height: 17,
+          decoration: BoxDecoration(
+            border: Border.all(color: border, width: 1.4),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: glyph,
+        ),
+      ),
+    );
+  }
+}
+
+class _ApoEndpointRow extends StatelessWidget {
+  final AppModel model;
+  final AudioDeviceItem ep;
+  final bool selected;
+  final bool attached;
+  final bool checked;
+  final bool locked;
+  const _ApoEndpointRow({
+    required this.model,
+    required this.ep,
+    required this.selected,
+    required this.attached,
+    required this.checked,
+    required this.locked,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    // 同名端点消歧：友好名相同者后缀 id 尾段（GUID 末 6 位）。
+    final dup = model.vaioPhysicalEndpoints
+            .where((e) => e.friendlyName == ep.friendlyName)
+            .length >
+        1;
+    final tail = ep.id.length > 8
+        ? ep.id.substring(ep.id.length - 7, ep.id.length - 1)
+        : ep.id;
+    final fmt = (ep.ch > 0 && ep.rate > 0) ? ' · ${ep.ch}ch ${ep.rate}Hz' : '';
+    // 三态派生与点击转移（第四十六轮 S3、第四十七轮 S1）：
+    // 已附加 > 排队 > 空；已附加行点复选件 = 锁定切换
+    // （暗勾 ↔ 亮叉，user 裁定叉可逆）。
+    final triState = attached ? (locked ? 3 : 2) : (checked ? 1 : 0);
+    final VoidCallback triTap = attached
+        ? () => model.toggleApoLocked(ep.id)
+        : () => model.toggleApoChecked(ep.id, !checked);
+    return InkWell(
+      onTap: () => model.setApoTargetEndpoint(ep.id),
+      child: Container(
+        // 选中态唯一呈现：整行遮罩样底色（第四十六轮 S3）。
+        decoration: BoxDecoration(
+          color: selected ? p.accent.withValues(alpha: 0.13) : null,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+          child: Row(
+            children: [
+              _ApoTriBox(state: triState, onTap: triTap),
+              const SizedBox(width: AuraSpace.xs),
+              Icon(_getAudioDeviceIcon(ep.name, isRender: true),
+                  size: 14, color: p.textDim),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${ep.friendlyName}${dup ? ' ($tail)' : ''}$fmt',
+                  style: TextStyle(
+                    fontSize: 12,
+                    // 已附加 = 亮文字（提亮 + 半粗）；其余正常。
+                    color: p.text,
+                    fontWeight:
+                        attached ? FontWeight.w600 : FontWeight.normal,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

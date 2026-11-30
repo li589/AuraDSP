@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/features/chain_page.dart';
+import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_zh.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_en.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_ja.dart';
@@ -63,28 +66,162 @@ void main() {
       expect(m.compTfresolution, 0);
     });
 
+    test('comp granularity 0..4 and TF resolution 0..3 are exposed', () {
+      final m = AppModel(testing: true);
+      m.setCompGranularity(4);
+      m.setCompTfresolution(3);
+      expect(m.compGranularity, 4);
+      expect(m.compTfresolution, 3);
+
+      final zh = AppLocalizationsZh();
+      final en = AppLocalizationsEn();
+      final ja = AppLocalizationsJa();
+      for (final l in [zh, en, ja]) {
+        expect(l.compGranularityUltraFine, isNotEmpty);
+        expect(l.compGranularityMaximum, isNotEmpty);
+        expect(l.compTfresZeroLatency, isNotEmpty);
+      }
+      final card = File('lib/features/effects/comp_card.dart').readAsStringSync();
+      expect(card.contains('l.compGranularityUltraFine'), isTrue);
+      expect(card.contains('l.compGranularityMaximum'), isTrue);
+      expect(card.contains('l.compTfresZeroLatency'), isTrue);
+    });
+
+    test('frequency reset leaves every band gain untouched', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompFreq(2, 1234.0);
+      model.setCompGain(2, -0.91);
+      final gainsBefore = List<double>.of(model.compGains);
+      model.resetCompFrequencies();
+      expect(model.compFreqs, equals(kCompDefaultFrequencies));
+      expect(model.compGains, equals(gainsBefore));
+    });
+
+    test('frequency reset notifies once and sends only default frequencies', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompFreq(2, 1234.0);
+      model.setCompGain(2, -0.91);
+      model.setCompThreshold(-24.5);
+      final gainsBefore = List<double>.of(model.compGains);
+      model.sentParamsForTesting.clear();
+
+      var notifications = 0;
+      model.addListener(() => notifications++);
+      model.resetCompFrequencies();
+
+      expect(notifications, 1);
+      expect(model.compFreqs, equals(kCompDefaultFrequencies));
+      expect(model.compGains, equals(gainsBefore));
+      expect(model.compThreshold, -24.5);
+      expect(model.sentParamsForTesting, hasLength(7));
+      expect(
+        model.sentParamsForTesting.map((param) => param['id']),
+        ['comp.freq1', 'comp.freq2', 'comp.freq3', 'comp.freq4',
+          'comp.freq5', 'comp.freq6', 'comp.freq7'],
+      );
+      expect(
+        model.sentParamsForTesting.map((param) => param['value']),
+        kCompDefaultFrequencies,
+      );
+      expect(
+        model.sentParamsForTesting.every(
+          (param) => param['cmd'] == 'setParam' && param['isFloat'] == true,
+        ),
+        isTrue,
+      );
+      expect(
+        model.sentParamsForTesting.where(
+          (param) =>
+              param['id'] == 'comp.threshold' ||
+              (param['id'] as String).startsWith('comp.gain'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('frequency ingress clamps without reordering band gains', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      final gains = [-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70];
+      for (var i = 0; i < 7; i++) {
+        model.setCompGain(i, gains[i]);
+      }
+      model.setCompFreq(1, 400.0);
+      model.setCompFreq(2, 200.0);
+      expect(model.compFreqs, [95.0, 400.0, 401.0, 800.0, 1600.0, 3400.0, 7500.0]);
+      expect(model.compGains, gains);
+    });
+
+    test('preset frequency normalization preserves gain index identity', () {
+      final gains = [-0.10, -0.20, -0.30, -0.40, -0.50, -0.60, -0.70];
+      final preset = AuraPreset(
+        schemaVersion: PresetLibrary.schemaVersionCurrent,
+        name: 'ReversedBands',
+        createdAt: DateTime.now().toIso8601String(),
+        params: {
+          'comp': {
+            'freq1': 400.0,
+            'freq2': 200.0,
+            for (var i = 0; i < 7; i++) 'gain${i + 1}': gains[i],
+          },
+        },
+      );
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      PresetLibrary.apply(model, preset);
+      expect(model.compFreqs, [400.0, 401.0, 402.0, 800.0, 1600.0, 3400.0, 7500.0]);
+      expect(model.compGains, gains);
+    });
+
+    test('NaN threshold and ratio do not poison compressor state', () {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setCompThreshold(-24.0);
+      model.setCompRatio(6.0);
+      model.setCompThreshold(double.nan);
+      model.setCompRatio(double.nan);
+      expect(model.compThreshold, -24.0);
+      expect(model.compRatio, 6.0);
+    });
+
     test('Presets capture and apply comp state', () {
       final m1 = AppModel(testing: true);
       m1.setCompEnabled(true);
+      m1.setCompThreshold(-24.0, forceFlush: true);
+      m1.setCompRatio(6.0);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
+      m1.setCompFreq(2, 1234.0);
+      m1.setCompGain(2, -0.77);
 
       final preset = PresetLibrary.snapshot(m1, name: 'CompTest');
+      expect(preset.schemaVersion, 4);
       expect(preset.params['comp'], isNotNull);
       final compMap = preset.params['comp'] as Map<String, dynamic>;
       expect(compMap['enable'], isTrue);
+      expect(compMap['threshold'], -24.0);
+      expect(compMap['ratio'], 6.0);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
+      expect(compMap['freq3'], 1234.0);
+      expect(compMap['gain3'], -0.77);
+      expect(compMap.containsKey('algorithm'), isFalse);
 
       final m2 = AppModel(testing: true);
       expect(m2.compOn, isFalse);
       PresetLibrary.apply(m2, preset);
       expect(m2.compOn, isTrue);
+      expect(m2.compThreshold, -24.0);
+      expect(m2.compRatio, 6.0);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);
+      expect(m2.compFreqs[2], 1234.0);
+      expect(m2.compGains[2], -0.77);
     });
   });
 }

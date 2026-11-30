@@ -67,6 +67,16 @@ extern "C" {
 
 typedef struct auradsp_handle_s* auradsp_handle;
 
+/* 完整声道几何。generation 在每次成功请求时递增；active 快照只在
+ * auradsp_process 块边界切换，宿主不得拼接不同代的 channels/mode。 */
+typedef struct auradsp_geometry {
+    uint64_t generation;
+    int32_t channels;
+    int32_t mode;
+} auradsp_geometry;
+typedef char auradsp_geometry_size_must_be_16[
+    (sizeof(auradsp_geometry) == 16) ? 1 : -1];
+
 typedef enum auradsp_status {
     AURADSP_OK = 0,
     AURADSP_E_PARAM = -1,          /* 参数 ID 未知或值越界 */
@@ -153,8 +163,12 @@ typedef struct auradsp_viz_frame {
      *        处理（engine_chain.cpp:919），但这些声道对的 per-channel 电平
      *        未按对回填，[2..7] 仍恒 -120 —— 已知遗留项；ADR-003 的
      *        「vendor 段只作用 FL/FR」诚实性约束对 comp/eq 并不成立；
-     *   12 gate 输入 / 13 gate 输出 / 14 dyneq / 15 filter / 18 exciter /
-     *        19 loudness：**离散模式（channels.mode=1）** 下 [0..ch-1] 有效；
+     *   12 gate 输入 / 13 gate 输出：**两模式下 [0..ch-1] 均有效**
+     *        （第四十七轮 S5 起）——这两级的逐声道峰值在处理入口
+     *        按原始输入全宽采集（增益前/后、下混之前），是链首
+     *        计量而非链内计量，有效宽 = 本块声道数；
+     *   14 dyneq / 15 filter / 18 exciter / 19 loudness：
+     *        **离散模式（channels.mode=1）** 下 [0..ch-1] 有效；
      *        矩阵模式（mode=0）走的是立体声链，仅 [0]/[1] 有效；
      *   16 bassmono / 17 haas / 20 spatial（Category B 仅作用于前置对）：
      *        仅 [0]/[1] 有效，[2..7] 恒 -120；
@@ -186,6 +200,32 @@ void           auradsp_destroy(auradsp_handle h);
 
 /* ---- RT 音频（仅音频线程；stereo 或多声道交织，按 channels.count 解释） ---- */
 void auradsp_process(auradsp_handle h, const float* in, float* out, int frames);
+
+/* 流宽 ↔ 引擎宽交织重映射，统一委托 engine/chain/channel_map.h。
+ * mode=0：收窄用 chmap_fold，扩展按 chmap_stream_pos 目标槽散布；
+ * mode=1：chmap_gather_discrete 保持离散声道身份。
+ * src/dst 不得重叠；frames 可为 0，声道宽须为 1..8。RT 定常时间、零分配/
+ * 锁/IO。供本地 WASAPI 等 Dart 宿主复用同一映射表，禁止另抄 Dart 表。 */
+auradsp_status auradsp_remap_channels(
+    const float* src, int32_t src_channels, float* dst, int32_t dst_channels,
+    int32_t frames, int32_t mode);
+
+/* 带期望几何的块入口：调用方必须按 expected->channels 准备精确交织缓冲。
+ * 引擎只处理 expected：它等于 active 时保留该代（即使期间到达新 pending），
+ * 或等于 pending 时先激活该代。两者皆不符返回 AURADSP_E_STATE，且不触碰
+ * 输入/输出或推进状态；因此宿主无需赢得查询/process 竞态。expected 为空、
+ * generation=0 或非法 channels/mode 返回 E_PARAM。RT 定常时间、零分配/锁/IO/等待。 */
+auradsp_status auradsp_process_geometry(
+    auradsp_handle h, const float* in, float* out, int frames,
+    const auradsp_geometry* expected);
+
+/* 请求只发布 pending；成功时 generation 非空则返回新代号。下一 RT 块开始
+ * 才激活完整几何。active 查询为定常时间、无分配/无锁，可在块边界调用；
+ * 发布中的瞬时状态返回 AURADSP_E_STATE，调用方须保留上一份完整快照。 */
+auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
+                                        int32_t mode, uint64_t* generation);
+auradsp_status auradsp_get_active_geometry(auradsp_handle h,
+                                           auradsp_geometry* out);
 
 /* ---- 参数与状态（控制线程） ---- */
 auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
@@ -222,6 +262,25 @@ const char*    auradsp_last_error(auradsp_handle h);
 
 /* ---- 可视化（UI 线程；返回实际读取帧数） ---- */
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames);
+
+/* [跨组声道电平] 只读最近一块的逐声道输出峰值（线性幅度，非 dBFS）。
+ *
+ * VB 桥把 Voicemeeter 的每条输出总线当作独立引擎组，viz 帧只能来自
+ * "最热的一组"——多总线分发时其余声道的电平就永远看不见。桥用本函数
+ * 逐组取峰值再做跨组最大合并，UI 才能得到"系统全声道"电平。
+ *
+ * 不加锁、不分配、不改状态：只读 RT 侧已发布的 ch_out_peak 遥测。
+ * 返回写入的声道数（0 = 无句柄/无有效块），调用方按返回值决定合并宽度。 */
+int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count);
+
+/* [PCM tap]（2026-11-23 W2）：读最近 frames 帧的处理后立体声
+ * PCM（L/R 交织 float，out 容量 frames*2）。供 projectM 等波形
+ * 消费者喂入——viz 频谱是仪表数据、不可当 PCM 用。SPSC：写侧
+ * 在 RT 的 viz_write 内旁路记录，读侧（UI 线程）按累计帧计数
+ * 做一致性校验，拷贝期间被写端绕圈（数据已覆写）时返回 0，
+ * 调用方下一 tick 重试。附加导出：auradsp_abi() 不变，宿主以
+ * GetProcAddress 在场性判可用（旧引擎无此符号即不可用）。 */
+uint32_t auradsp_pcm_read(auradsp_handle h, float* out, uint32_t frames);
 
 /* ---- 测试放音用的音频文件解码（isolate 线程；允许分配，非 RT 路径） ----
  * MP3（dr_mp3，vendor 自带头单实例化）。WAV 仍走 Dart 自解码，此处只做 MP3。
@@ -268,6 +327,14 @@ int auradsp_probe_component_current(const char* component, double arg,
                                     double sample_rate,
                                     uint32_t* out_samples);
 
+/* Batch 2 H-06：按当前声道拓扑实测，覆盖离散 MC 的双 ASRC/全声道链延迟。
+ * channels=4/6/8，mode=0 矩阵、1 离散；binaural!=0 时启用双耳渲染。
+ * resource_path 可为 NULL；arg 仅 haas 使用。 */
+int auradsp_probe_component_topology(const char* component,
+                                     const char* resource_path, double arg,
+                                     double sample_rate, int channels, int mode,
+                                     int binaural, uint32_t* out_samples);
+
 /* ---- C2：EQ 实际频率响应实测 ----
  *
  * 传入 eq.curve 同格式字符串（"f:g;f:g;..."），在 [f_min, f_max] 上按
@@ -285,6 +352,10 @@ int auradsp_probe_component_current(const char* component, double arg,
  */
 int auradsp_probe_eq_response(int sample_rate, const char* curve, int n_points,
                               double f_max, float* out_db);
+int auradsp_probe_liveprog_response(int sample_rate, const char* code,
+                                    const float* params, int n_params,
+                                    int channel, int multichannel,
+                                    int n_points, double f_max, float* out_db);
 
 /* ---- 第三方插件宿主（M1：VST3 / CLAP 64位） ---- */
 int      auradsp_plugin_scan(auradsp_handle h, const char* extra_dirs_json, int deep_scan);

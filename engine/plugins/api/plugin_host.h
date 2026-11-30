@@ -246,6 +246,9 @@ public:
         std::atomic<bool> hasActive{false};
         std::atomic<bool> bypassed{false};
         std::atomic<uint32_t> latency{0};
+        /* [审查 M7 2026-11-24] 传输失联的原子快照：由 process 路径在
+         * 在途守卫内每块发布，isBypassedSlot 只读快照不再解引用实例。 */
+        std::atomic<bool> transportFailed{false};
         std::atomic<int> insertStage{3}; // 0=Pre-DSP, 1=Pre-Vendor, 2=Post-Vendor, 3=Post-Reverb, 4=Post-Limiter
         std::atomic<uint32_t> channelMask{
             (1u << auradsp::limits::kBusChannels) - 1u};
@@ -261,6 +264,14 @@ public:
         /* C3 异步挂载/卸载任务状态（原子，供 Dart 无锁轮询）：
          * 0=无任务 1=进行中 2=成功 3=失败。终态（2/3）在下一次提交时被清零。 */
         std::atomic<int> taskState{0};
+        std::atomic<bool> bypassSyncPending{false};
+        std::atomic<bool> bypassReady{false};
+        std::atomic<uint32_t> bypassGeneration{0};
+        std::mutex bypassStateMutex;
+        std::condition_variable bypassReadyCv;
+        std::mutex controlExecMutex;
+        mutable std::atomic<bool> editorOpen{false};
+        mutable std::atomic<std::shared_ptr<const std::string>> statusCache;
         /* Phase 0 可观测性：RT 侧写、控制侧读；只用于诊断，不参与音频决策。 */
         std::atomic<uint64_t> processCalls{0};
         std::atomic<uint32_t> inRmsBits{0};
@@ -285,6 +296,8 @@ public:
         /* 最近一次加载失败的类别（PluginFaultCategory）：异步
          * prepare 在锁外算出、runControlTask 据此闩锁。 */
         std::atomic<int> lastLoadCategory{0};
+        std::atomic<uint32_t> execInFlight{0};
+        std::atomic<int> remoteClientKind{0}; // 0=local, 1=x64, 2=x86
     };
 
     PluginHostManager();
@@ -390,8 +403,8 @@ public:
      * 必须在 m_hostMutex 下但极短；destroy 是重活（deactivate / destroy /
      * FreeLibrary），**必须**在锁外执行，否则长耗时仍会卡住其他控制命令。 */
     std::unique_ptr<IPluginInstance> detachInstanceLocked(size_t slot);
-    static void destroyInstance(std::unique_ptr<IPluginInstance> instance);
-    void unloadPluginSlotLocked(size_t slot);
+    void destroyInstance(size_t slot, std::unique_ptr<IPluginInstance> instance);
+    std::unique_ptr<IPluginInstance> unloadPluginSlotLocked(size_t slot);
 
     /* Q1 故障闩锁的置位/清除（控制线程或 RT 崩溃点调用；
      * 置位同时复位遥测门控，语义与旁路切换一致）。 */
@@ -409,15 +422,19 @@ public:
 
     // ---- C3 异步挂载/卸载：控制线程 + 任务队列 ----
     struct ControlTask {
+        enum class Type { Load, Unload };
         size_t slot = 0;
-        bool isLoad = false;
+        Type type = Type::Load;
         std::string path;
         std::string pluginId;
         double sampleRate = 48000.0;
         uint32_t maxBlockSize = 1024;
     };
     bool submitTaskLocked(ControlTask task);
-    void ensureControlThreadLocked();
+    bool enqueueControlTask(ControlTask task);
+    void notifyControlWorker();
+    bool processPendingBypass();
+    bool processPendingChannelHint();
     void controlLoop();
     void runControlTask(const ControlTask& t);
 
@@ -426,6 +443,11 @@ public:
     std::condition_variable m_controlCv;
     std::thread m_controlThread;
     std::atomic<bool> m_controlRunning{false};
+    bool m_controlWakeup{false};
+    std::atomic<int> m_channelHintSyncPending{0};
+    std::atomic<uint32_t> m_channelHintGeneration{0};
+    std::atomic<bool> m_channelHintApplying{false};
+    std::mutex m_channelHintMutex;
 
     bool remoteMode() const { return m_remoteMode; }
 
@@ -450,10 +472,23 @@ public:
     double m_sampleRate{48000.0};
     uint32_t m_maxBlockSize{1024};
     std::atomic<int> m_channelHint{2};
-    std::array<std::unique_ptr<float[]>, 8> m_channelIn;
-    std::array<std::unique_ptr<float[]>, 8> m_channelOut;
-    std::unique_ptr<float[]> m_channelZero;
-    uint32_t m_channelScratchBlock = 0;
+    /* [审查 M6 2026-11-24] 声道 scratch 改代际双缓冲：控制侧扩容建
+     * 新代并原子发布，RT 每块只取一次当前代指针整块使用；旧代由
+     * m_scratchGenerations 持有至管理器析构，绝不在 RT 可能读取时
+     * 释放（旧实现 reset 旧缓冲与 RT 无同步，堆 UAF 窗口）。 */
+    struct ChannelScratch {
+        std::array<std::unique_ptr<float[]>, 8> in;
+        std::array<std::unique_ptr<float[]>, 8> out;
+        std::unique_ptr<float[]> zero;
+        uint32_t block = 0;
+    };
+    std::atomic<ChannelScratch*> m_scratchCurrent{nullptr};
+    std::vector<std::unique_ptr<ChannelScratch>> m_scratchGenerations;
+    /* [审查 M5 2026-11-24] 活动槽再激活协议：摘活 → 等在途排空 →
+     * 触碰实例（setChannelHint/activate/延迟/总线回读）→ 复活；
+     * 排空超时或激活失败则保持 inactive 并闩锁故障。调用方不持宿主锁。 */
+    void reactivateSlot(size_t slot, int channelHint, double sampleRate,
+                        uint32_t maxBlockSize);
     mutable std::recursive_mutex m_hostMutex;
 
     // ---- C2 分块扫描状态与元数据缓存 ----
@@ -478,6 +513,7 @@ public:
     std::unordered_map<std::string, std::pair<uint64_t, int64_t>> m_scanStamps;
     /* 缓存条目是否是深扫产出（用于上面"深度足够"判定）。 */
     std::unordered_map<std::string, bool> m_scanCacheDeep;
+    std::array<std::mutex, kMaxPluginSlots> m_slotLifecycleMutex;
 };
 
 bool editorQuarantineMatch(const std::string& name, const std::string& path);

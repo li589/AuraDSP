@@ -219,12 +219,22 @@ extension VbAsioState on AppModel {
   void setVaioOutputEndpoint(String endpoint) {
     if (config.vaioOutputEndpoint == endpoint) return;
     config.vaioOutputEndpoint = endpoint;
+    _sendChCap(); // S2：VAIO 链能力上限 = 输出端点扫描声道
     persistRoutingChange();
     if (vaioActive) {
-      _toIso?.send({
+      _sendVizProducerCommand({
         'cmd': 'vaiorestart',
         'outputEndpoint': config.vaioOutputEndpoint,
-      });
+        'monitorMirror': config.monitorMirroring,
+        'outputVaio': vaioBridgeOutputVaio,
+      }, advance: true);
+    } else if (pipelineChain == PipelineChain.capture &&
+        captureActive &&
+        config.pipelineOutput == AudioModes.outputVaio) {
+      // [审查 F3 2026-11-24] WASAPI 进 + VAIO 出格：镜像目标经
+      // _captureCommand 载荷消费，本格下补 capturerestart 热重发
+      // （与 setMonitorMirroring 同口径），否则换目标当场不生效。
+      _pipelineDeviceChanged();
     }
     _notifyUi();
   }
@@ -235,6 +245,20 @@ extension VbAsioState on AppModel {
     // detect 内，进程猝死会吞掉缓冲日志（真机报告
     // 2026-11-10 项 6）；入口/出口成对出现即可分层。
     dbgLog('ui.refreshVaioDetect: send', sync: true);
+    // S4 加载态：置位 + 通知（面板呈加载行）；10 秒代际看守
+    // 兜底清除（isolate 无回程时不永转；测试模式不设表，
+    // 免 fake-async 挂表）。
+    deviceScanInFlight = true;
+    final gen = ++_deviceScanGen;
+    if (!_testing) {
+      Future.delayed(const Duration(seconds: 10), () {
+        if (_deviceScanGen == gen && deviceScanInFlight) {
+          deviceScanInFlight = false;
+          _notifyUi();
+        }
+      });
+    }
+    _notifyUi();
     _toIso?.send({'cmd': 'vaiodetect'});
   }
 
@@ -264,11 +288,11 @@ extension VbAsioState on AppModel {
   }
 
   void _sendAsioRestart() {
-    _toIso?.send({
+    _sendVizProducerCommand({
       'cmd': 'asiorestart',
       'driver': config.asioDriver,
       'bufSize': config.asioBufSize,
       'outPair': config.asioOutPair,
-    });
+    }, advance: true);
   }
 }

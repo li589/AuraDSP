@@ -21,7 +21,7 @@ class BuiltinDirs {
   /// kind（convolver/ddc/liveprog/plugins）→ 绝对路径。
   final Map<String, String> byKind;
 
-  static const kinds = ['convolver', 'ddc', 'liveprog', 'plugins'];
+  static const kinds = ['convolver', 'ddc', 'liveprog', 'plugins', 'milkdrop'];
 
   String? operator [](String kind) => byKind[kind];
 

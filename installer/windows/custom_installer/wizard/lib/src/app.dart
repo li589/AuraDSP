@@ -13,10 +13,18 @@ import 'engine/install_engine.dart';
 import 'engine/models.dart';
 import 'engine/update_policy.dart';
 import 'engine/win32.dart';
+
 import 'package:auradsp_setup/l10n/app_localizations.dart';
+
 import 'theme.dart';
 
 enum _Page { welcome, options, progress, finish, error, uninstallConfirm }
+
+typedef InstalledInfoReader = Future<InstalledInfo?> Function();
+typedef ElevationRequester = Future<bool> Function({
+  required bool autoStart,
+  required bool autoUninstall,
+});
 
 class SetupApp extends StatelessWidget {
   const SetupApp({super.key, required this.args, required this.wizard});
@@ -37,9 +45,27 @@ class SetupApp extends StatelessWidget {
 }
 
 class SetupShell extends StatefulWidget {
-  const SetupShell({super.key, required this.args, required this.wizard});
+  const SetupShell({
+    super.key,
+    required this.args,
+    required this.wizard,
+    this.installedInfoReader,
+    this.elevationRequester,
+    this.elevatedChecker,
+    this.engineFactory,
+    this.targetInspector,
+    this.existingAppChecker,
+    this.protectedSessionValidator,
+  });
   final SetupArgs args;
   final WizardManifest wizard;
+  final InstalledInfoReader? installedInfoReader;
+  final ElevationRequester? elevationRequester;
+  final bool Function()? elevatedChecker;
+  final InstallEngine Function()? engineFactory;
+  final InstallTargetInspector? targetInspector;
+  final bool Function(String dir)? existingAppChecker;
+  final void Function()? protectedSessionValidator;
 
   @override
   State<SetupShell> createState() => _SetupShellState();
@@ -55,6 +81,7 @@ class _SetupShellState extends State<SetupShell> {
   late final Future<void> _resumeFuture;
   InstallManifest? _uninstallManifest;
   String? _manifestError;
+  bool _canReturnToOptions = false;
 
   final List<ProgressEvent> _events = [];
   double _fraction = 0;
@@ -90,7 +117,9 @@ class _SetupShellState extends State<SetupShell> {
       _loadUninstallManifest();
       if (widget.args.autoUninstall || widget.args.silent) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _uninstallManifest != null) _maybeElevateThenUninstall();
+          if (mounted && _uninstallManifest != null) {
+            _maybeElevateThenUninstall();
+          }
         });
       }
     } else {
@@ -108,37 +137,90 @@ class _SetupShellState extends State<SetupShell> {
     super.dispose();
   }
 
+  bool _isElevated() => widget.elevatedChecker?.call() ?? isElevated();
+
+  void _validateProtectedSession() {
+    final validator = widget.protectedSessionValidator;
+    if (validator != null) {
+      validator();
+    } else {
+      widget.args.validateProtectedSession();
+    }
+  }
+
+  void _showError(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _result = EngineResult(ok: false, error: '$error');
+      _page = _Page.error;
+      _running = false;
+      _detecting = false;
+      _canReturnToOptions = false;
+    });
+  }
+
+  bool _hasExistingApp(String dir) =>
+      widget.existingAppChecker?.call(dir) ?? hasExistingApp(dir);
+
+  Future<InstalledInfo?> _readTargetInstalledInfo() async {
+    if (!_hasExistingApp(_options.installDir)) return null;
+    InstallManifest? manifest;
+    try {
+      final file = File(p.join(_options.installDir, 'install_manifest.json'));
+      if (await file.exists()) {
+        manifest = InstallManifest.decode(await file.readAsString());
+      }
+    } catch (_) {
+      // 旧应用缺少可读清单时仍按修复安装处理，但保守保留磁盘现状。
+    }
+    return InstalledInfo(
+      fullVersion: manifest?.fullVersion ?? '',
+      installDir: _options.installDir,
+      allUsers: manifest?.allUsers ?? false,
+      manifest: manifest,
+    );
+  }
+
   /// 探测已装实例 → 生成更新计划。提权重启时保留 resume 的用户选择，
   /// 但升级/降级仍锁定为旧目录。
   Future<void> _detectInstalled() async {
-    // 提权重启先恢复用户选择，再探测已装实例，避免两者竞态覆盖安装目录。
-    await _resumeFuture;
-    final installed = await readInstalledInfo();
-    final plan = planUpdate(
-      newFullVersion: widget.wizard.fullVersion,
-      requestedDir: _options.installDir,
-      defaultDir: defaultInstallDir(false),
-      installed: installed,
-    );
-    if (!mounted) return;
-    setState(() {
-      _plan = plan;
-      _detecting = false;
-      if (widget.args.resumeOptions == null && plan.previous?.manifest != null) {
-        _options.applyFrom(plan.previous!.manifest!);
-      }
-      _options.installDir = (plan.isOverwrite || plan.isBlocked)
-          ? plan.installDir
-          : normalizeInstallDir(_options.installDir, plan.installDir);
-      _dirController.text = _options.installDir;
-    });
-    if (widget.args.autoStart && !widget.args.silent) {
-      // 提权重启后自动继续安装，无需用户再点一次「开始安装」。
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _maybeElevateThenInstall();
+    try {
+      // 提权重启先恢复用户选择，再探测已装实例，避免两者竞态覆盖安装目录。
+      await _resumeFuture;
+      var installed = await (widget.installedInfoReader ?? readInstalledInfo)();
+      installed ??= await _readTargetInstalledInfo();
+      final plan = planUpdate(
+        newFullVersion: widget.wizard.fullVersion,
+        requestedDir: _options.installDir,
+        defaultDir: defaultInstallDir(false),
+        installed: installed,
+      );
+      if (!mounted) return;
+      setState(() {
+        _plan = plan;
+        _detecting = false;
+        if (widget.args.resumeOptions == null &&
+            plan.previous?.manifest != null) {
+          _options.applyFrom(plan.previous!.manifest!);
+        }
+        if (plan.previous != null) {
+          _options.allUsers = plan.previous!.allUsers;
+        }
+        _options.installDir = (plan.isOverwrite || plan.isBlocked)
+            ? plan.installDir
+            : normalizeInstallDir(_options.installDir, plan.installDir);
+        _dirController.text = _options.installDir;
       });
-    } else if (widget.args.silent) {
-      _startSilent();
+      if (widget.args.autoStart && !widget.args.silent) {
+        // 提权重启后自动继续安装，无需用户再点一次「开始安装」。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybeElevateThenInstall();
+        });
+      } else if (widget.args.silent) {
+        _startSilent();
+      }
+    } catch (e) {
+      _showError(e);
     }
   }
 
@@ -150,15 +232,106 @@ class _SetupShellState extends State<SetupShell> {
   void _commitDir() {
     final plan = _plan;
     final normalized = normalizeInstallDir(
-        _dirController.text, defaultInstallDir(_options.allUsers));
+      _dirController.text,
+      defaultInstallDir(_options.allUsers),
+    );
     final effective = (plan != null && (plan.isOverwrite || plan.isBlocked))
         ? plan.installDir
         : normalized;
     _options.installDir = effective;
+    if (_hasExistingApp(effective)) {
+      _options.allUsers = _plan?.previous?.allUsers ?? false;
+    }
     if (_dirController.text != effective) {
       _dirController.text = effective;
       if (mounted) setState(() {});
     }
+  }
+
+  bool get _existingInstallContext =>
+      _plan?.previous != null || _hasExistingApp(_options.installDir);
+
+  Future<void> _refreshPlanForTarget() async {
+    _commitDir();
+    if (_plan?.previous != null || !_hasExistingApp(_options.installDir)) {
+      return;
+    }
+    final installed = await _readTargetInstalledInfo();
+    if (installed == null || !mounted) return;
+    final plan = planUpdate(
+      newFullVersion: widget.wizard.fullVersion,
+      requestedDir: installed.installDir,
+      defaultDir: defaultInstallDir(false),
+      installed: installed,
+    );
+    setState(() {
+      _plan = plan;
+      if (installed.manifest != null) _options.applyFrom(installed.manifest!);
+      _options.installDir = plan.installDir;
+      _dirController.text = plan.installDir;
+    });
+  }
+
+  void _showTargetAccessError(InstallTargetAccess access) {
+    if (!mounted) return;
+    setState(() {
+      _result = EngineResult(ok: false, error: access.message);
+      _page = _Page.error;
+      _running = false;
+      _canReturnToOptions = true;
+    });
+  }
+
+  /// 目录是否落在系统根下（Program Files / ProgramData）：
+  /// 这类目录与「当前用户」范围不匹配，降级时必须离开。
+  bool _isSystemInstallDir(String dir) {
+    final d = p.normalize(dir).toLowerCase();
+    for (final root in [r'C:\Program Files', env('ProgramData')]) {
+      if (root.isEmpty) continue;
+      final r = p.normalize(root).toLowerCase();
+      if (d == r || p.isWithin(r, d)) return true;
+    }
+    return false;
+  }
+
+  Future<bool> _continueAfterElevationDenied(
+    InstallTargetAccess initial,
+  ) async {
+    final existing = _existingInstallContext;
+    // INS-8：范围切换必须整批一致。此前只有「全新 + 探针失败」
+    // 才动目录、且已有安装根本不翻范围——探针偶然通过时以
+    // HKCU 范围装进 Program Files、已有全用户装以 allUsers=true
+    // 调引擎（清单与执行范围不一致）都会发生。现在：只要原为
+    // 全用户范围就统一翻为当前用户；全新安装再按目录定去留
+    // （探针失败或目录在系统根下 → 当前用户默认目录；用户自选
+    // 的可写目录保持不变，范围只影响注册与快捷方式落点）；
+    // 已有安装目录由定义固定，只翻范围。
+    if (_options.allUsers) {
+      _options.allUsers = false;
+      if (!existing &&
+          (!initial.ok || _isSystemInstallDir(_options.installDir))) {
+        _options.installDir = defaultInstallDir(false);
+        _plan = UpdatePlan(
+          mode: UpdateMode.fresh,
+          installDir: _options.installDir,
+        );
+      }
+    }
+    if (mounted) {
+      setState(() => _dirController.text = _options.installDir);
+    }
+    final access = await inspectInstallTarget(
+      _options.installDir,
+      elevated: false,
+      overwrite: _plan?.isOverwrite ?? false,
+      inspector: widget.targetInspector,
+    );
+    if (!access.ok) {
+      _showTargetAccessError(access);
+      return false;
+    }
+    await _runInstall(skipPrivilegedSteps: true);
+    return true;
   }
 
   Future<void> _openDriverReadme() async {
@@ -177,13 +350,17 @@ class _SetupShellState extends State<SetupShell> {
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
-            child: Text(l.signGuideBody,
-                style: const TextStyle(fontSize: 12.5, height: 1.6)),
+            child: Text(
+              l.signGuideBody,
+              style: const TextStyle(fontSize: 12.5, height: 1.6),
+            ),
           ),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(), child: Text(l.close)),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l.close),
+          ),
         ],
       ),
     );
@@ -209,9 +386,20 @@ class _SetupShellState extends State<SetupShell> {
 
   Future<void> _restoreResumeOptions() async {
     final path = widget.args.resumeOptions;
-    if (path == null) return;
+    if (path == null) {
+      // INS-1（2026-11-30 增量审查）：提权重启必须携带 resume 状态。
+      // 缺失时若放行，_options 保持默认值（默认目录 + asio/vaio=true）
+      // 且 autoStart 会直接以默认选项安装——与 fail-closed 宣称矛盾。
+      // 引导壳已在源头拦截（缺文件即 Fail），此处为向导侧第二道门。
+      if (widget.args.elevated) {
+        throw StateError('提权重启缺少 resume 状态文件，拒绝以默认选项继续安装');
+      }
+      return;
+    }
+    _validateProtectedSession();
     try {
-      final j = jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;
+      final j =
+          jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
       final restored = InstallOptions.fromJson(j);
       setState(() {
         _options.installDir = restored.installDir;
@@ -226,56 +414,55 @@ class _SetupShellState extends State<SetupShell> {
         _dirController.text = _options.installDir;
         _page = _Page.options;
       });
-    } catch (_) {
-      // 状态文件损坏则从欢迎页重新开始，不阻断安装。
-    } finally {
-      try {
-        await File(path).delete();
-      } catch (_) {}
+      File(path).deleteSync();
+    } catch (e) {
+      throw StateError('无法恢复提权状态 ($path)：$e');
     }
   }
 
-  void _startSilent() {
+  Future<void> _startSilent() async {
     if (widget.args.mode == SetupMode.uninstall) {
       if (_uninstallManifest != null) _maybeElevateThenUninstall();
     } else {
       _commitDir();
       _options.closeRunningApps = true;
-      _runInstall();
+      await _maybeElevateThenInstall();
     }
   }
 
-  InstallEngine get _engine => InstallEngine(args: widget.args, wizard: widget.wizard);
+  InstallEngine get _engine =>
+      widget.engineFactory?.call() ??
+      InstallEngine(args: widget.args, wizard: widget.wizard);
 
   /// 提权协议：写状态 → 请求 UAC → 成功则让新进程带 --auto-start /
-  /// --auto-uninstall 自动继续；失败则明确让用户选择，不静默降级、不卡住。
+  /// --auto-uninstall 自动继续；失败由调用方按权限预检结果降级。
   Future<bool> _requestElevation({
     required bool autoStart,
     required bool autoUninstall,
   }) async {
-    final session = widget.args.sessionDir ?? Directory.systemTemp.path;
+    final session = widget.args.sessionDir;
+    final setupExe = widget.args.setupExe;
+    final payloadSha256 = widget.args.payloadSha256;
+    if (session == null ||
+        session.isEmpty ||
+        setupExe == null ||
+        payloadSha256 == null ||
+        !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(payloadSha256)) {
+      throw StateError('missing trusted setup session, path or payload SHA256');
+    }
     final stateFile = File(p.join(session, 'resume_options.json'));
     await stateFile.writeAsString(jsonEncode(_options.toJson()));
-    final params =
-        StringBuffer('--resume-options "${stateFile.path}" --elevated');
+    // 只提权原 Setup：临时目录中的向导与旧 session 都不能成为
+    // 提权后的执行/状态来源。原摘要由 elevated bootstrapper 重新计算复核。
+    final params = StringBuffer(
+      '--elevated-resume "$session" --payload-sha256 "$payloadSha256"',
+    );
     if (autoStart) params.write(' --auto-start');
     if (autoUninstall) {
       params.write(' --auto-uninstall --mode uninstall');
       params.write(_keepData ? ' --keep-data' : ' --no-keep-data');
     }
-    if (widget.args.setupExe != null) {
-      params.write(' --setup-exe "${widget.args.setupExe}"');
-    }
-    if (widget.args.payloadOff != null) {
-      params.write(' --payload-off ${widget.args.payloadOff}');
-    }
-    if (widget.args.payloadLen != null) {
-      params.write(' --payload-len ${widget.args.payloadLen}');
-    }
-    if (widget.args.sessionDir != null) {
-      params.write(' --session-dir "${widget.args.sessionDir}"');
-    }
-    return relaunchElevated(Platform.resolvedExecutable, params.toString());
+    return relaunchElevated(setupExe, params.toString());
   }
 
   /// ShellExecute 是同步 FFI：先把「等待授权」层渲染出来再调用，
@@ -300,18 +487,20 @@ class _SetupShellState extends State<SetupShell> {
       builder: (ctx) => AlertDialog(
         backgroundColor: Aurora.panel,
         title: Text(l.elevDeniedTitle),
-        content:
-            Text(uninstall ? l.elevUninstallDeniedBody : l.elevDeniedBody),
+        content: Text(uninstall ? l.elevUninstallDeniedBody : l.elevDeniedBody),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop('cancel'),
-              child: Text(l.elevCancel)),
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: Text(l.elevCancel),
+          ),
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop('continue'),
-              child: Text(l.elevContinue)),
+            onPressed: () => Navigator.of(ctx).pop('continue'),
+            child: Text(l.elevContinue),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(ctx).pop('retry'),
-              child: Text(l.elevRetry)),
+            onPressed: () => Navigator.of(ctx).pop('retry'),
+            child: Text(l.elevRetry),
+          ),
         ],
       ),
     );
@@ -319,62 +508,124 @@ class _SetupShellState extends State<SetupShell> {
   }
 
   Future<void> _maybeElevateThenInstall() async {
-    _commitDir();
-    final needsAdmin = _options.allUsers || _options.vaio;
-    // autoStart 进程仍未提权说明提权失败，直接降级安装，避免 UAC 循环弹窗。
-    if (!needsAdmin || isElevated() || widget.args.autoStart) {
-      _runInstall();
-      return;
+    try {
+      _validateProtectedSession();
+      _commitDir();
+      await _refreshPlanForTarget();
+      if (!mounted || (_plan?.isBlocked ?? false)) return;
+      final elevated = _isElevated();
+      final access = await inspectInstallTarget(
+        _options.installDir,
+        elevated: elevated,
+        overwrite: _plan?.isOverwrite ?? false,
+        inspector: widget.targetInspector,
+      );
+      final needsAdmin = installNeedsElevation(_options) || access.accessDenied;
+      // autoStart 仍未提权说明提权失败：不循环弹 UAC，按降级路径处理。
+      if (!needsAdmin || elevated || widget.args.autoStart) {
+        if (!access.ok) {
+          _showTargetAccessError(access);
+          return;
+        }
+        await _runInstall(
+          skipPrivilegedSteps:
+              widget.args.autoStart &&
+              !elevated &&
+              installNeedsElevation(_options),
+        );
+        return;
+      }
+      await _showElevationWait();
+      final ok =
+          await (widget.elevationRequester?.call(
+                autoStart: true,
+                autoUninstall: false,
+              ) ??
+              _requestElevation(autoStart: true, autoUninstall: false));
+      if (!mounted) return;
+      if (ok) {
+        await _exitAfterElevation();
+        return;
+      }
+      final session = widget.args.sessionDir;
+      if (session != null && session.isNotEmpty) {
+        final stateFile = File(p.join(session, 'resume_options.json'));
+        try {
+          if (stateFile.existsSync()) stateFile.deleteSync();
+        } catch (_) {}
+      }
+      // INS-5：拒绝提权后必须先让用户确认（重试/降级继续/返回），
+      // 与卸载路径同口径——此前安装路径直接静默降级，安装版
+      // 对话框文案 elevDeniedBody 是死代码。静默安装无人值守，
+      // 不弹窗、直接降级，降级事实由结果 degradedReasons 上报。
+      if (widget.args.silent) {
+        await _continueAfterElevationDenied(access);
+        return;
+      }
+      final choice = await _elevationDeniedDialog(uninstall: false);
+      if (!mounted) return;
+      if (choice == 'retry') {
+        await _maybeElevateThenInstall();
+      } else if (choice == 'continue') {
+        await _continueAfterElevationDenied(access);
+      }
+      // cancel：停留在选项页，用户改选项后可自行再点开始。
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted && _awaitingElevation) {
+        setState(() => _awaitingElevation = false);
+      }
     }
-    await _showElevationWait();
-    final ok = await _requestElevation(autoStart: true, autoUninstall: false);
-    if (!mounted) return;
-    setState(() => _awaitingElevation = false);
-    if (ok) {
-      await _exitAfterElevation();
-      return;
-    }
-    if (widget.args.silent) {
-      _runInstall();
-      return;
-    }
-    final choice = await _elevationDeniedDialog(uninstall: false);
-    if (!mounted) return;
-    if (choice == 'retry') {
-      _maybeElevateThenInstall();
-    } else if (choice == 'continue') {
-      _runInstall();
-    }
-    // cancel：留在选项页，用户可自行调整或重试，不会卡在进度页。
   }
 
   /// 卸载一律请求管理员权限（清 HKLM / 设备节点 / 证书 / 公共快捷方式），
   /// 与常见软件「设置 → 应用 → 卸载」弹 UAC 的行为一致。
   Future<void> _maybeElevateThenUninstall() async {
-    if (_uninstallManifest == null) return;
-    // autoUninstall 进程仍未提权 = 提权失败，降级卸载并给出警告，不再循环弹 UAC。
-    if (isElevated() || widget.args.autoUninstall) {
-      _runUninstall();
-      return;
-    }
-    await _showElevationWait();
-    final ok = await _requestElevation(autoStart: false, autoUninstall: true);
-    if (!mounted) return;
-    setState(() => _awaitingElevation = false);
-    if (ok) {
-      await _exitAfterElevation();
-      return;
-    }
-    if (widget.args.silent || widget.args.autoUninstall) {
-      _runUninstall();
-      return;
-    }
-    final choice = await _elevationDeniedDialog(uninstall: true);
-    if (!mounted) return;
-    if (choice == 'retry') {
-      _maybeElevateThenUninstall();
-    } else if (choice == 'continue') {
-      _runUninstall();
+    try {
+      _validateProtectedSession();
+      if (_uninstallManifest == null) return;
+      // autoUninstall 进程仍未提权 = 提权失败，降级卸载并给出警告，不再循环弹 UAC。
+      if (_isElevated() || widget.args.autoUninstall) {
+        await _runUninstall();
+        return;
+      }
+      await _showElevationWait();
+      final ok =
+          await (widget.elevationRequester?.call(
+                autoStart: false,
+                autoUninstall: true,
+              ) ??
+              _requestElevation(autoStart: false, autoUninstall: true));
+      if (!mounted) return;
+      if (ok) {
+        await _exitAfterElevation();
+        return;
+      }
+      final session = widget.args.sessionDir;
+      if (session != null && session.isNotEmpty) {
+        final stateFile = File(p.join(session, 'resume_options.json'));
+        try {
+          if (stateFile.existsSync()) stateFile.deleteSync();
+        } catch (_) {}
+      }
+      if (widget.args.silent || widget.args.autoUninstall) {
+        await _runUninstall();
+        return;
+      }
+      final choice = await _elevationDeniedDialog(uninstall: true);
+      if (!mounted) return;
+      if (choice == 'retry') {
+        await _maybeElevateThenUninstall();
+      } else if (choice == 'continue') {
+        await _runUninstall();
+      }
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted && _awaitingElevation) {
+        setState(() => _awaitingElevation = false);
+      }
     }
   }
 
@@ -400,21 +651,86 @@ class _SetupShellState extends State<SetupShell> {
     });
   }
 
-  Future<void> _runInstall() async {
+  Future<void> _runInstall({bool skipPrivilegedSteps = false}) async {
     setState(() {
       _page = _Page.progress;
       _running = true;
+      _canReturnToOptions = false;
       _events.clear();
       _fraction = 0;
     });
-    final r = await _engine.install(_options, _onProgress, plan: _plan);
-    if (!mounted) return;
-    setState(() {
-      _running = false;
-      _result = r;
-      _page = r.ok ? _Page.finish : _Page.error;
-    });
-    if (widget.args.silent) await _closeWindow();
+    try {
+      final r = await _engine.install(
+        _options,
+        _onProgress,
+        plan: _plan,
+        onFileError: widget.args.silent ? null : _promptFileError,
+        skipPrivilegedSteps: skipPrivilegedSteps,
+      );
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _result = r;
+        _page = r.ok ? _Page.finish : _Page.error;
+      });
+      if (widget.args.silent) await _closeWindow();
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted && _running) setState(() => _running = false);
+    }
+  }
+
+  /// 单文件写入失败弹窗（仿 Windows Installer）：错误原文
+  /// 原样展示；关键文件禁用「跳过」。引擎在进度页后台运行，
+  /// 弹窗经本 State 的 context 呈现，决策回传引擎继续。
+  Future<FileErrorDecision> _promptFileError(FileErrorPrompt prompt) async {
+    final l = AppLocalizations.of(context);
+    final v = await showDialog<FileErrorDecision>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.fileErrorTitle),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.fileErrorBody(prompt.relPath)),
+                const SizedBox(height: 8),
+                SelectableText(
+                  prompt.errorText,
+                  style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+                ),
+                if (prompt.critical) ...[
+                  const SizedBox(height: 8),
+                  Text(l.fileErrorCriticalNote),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(FileErrorDecision.cancel),
+            child: Text(l.fileErrorCancel),
+          ),
+          TextButton(
+            onPressed: prompt.critical
+                ? null
+                : () => Navigator.of(ctx).pop(FileErrorDecision.skip),
+            child: Text(l.fileErrorSkip),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(FileErrorDecision.retry),
+            child: Text(l.fileErrorRetry),
+          ),
+        ],
+      ),
+    );
+    return v ?? FileErrorDecision.cancel;
   }
 
   Future<void> _runUninstall() async {
@@ -423,34 +739,54 @@ class _SetupShellState extends State<SetupShell> {
     setState(() {
       _page = _Page.progress;
       _running = true;
+      _canReturnToOptions = false;
       _events.clear();
       _fraction = 0;
     });
-    final r = await _engine.uninstall(m, keepData: _keepData, sink: _onProgress);
-    if (!mounted) return;
-    setState(() {
-      _running = false;
-      _result = r;
-      _page = r.ok ? _Page.finish : _Page.error;
-    });
-    if (widget.args.silent) await _closeWindow();
+    try {
+      final r = await _engine.uninstall(
+        m,
+        keepData: _keepData,
+        sink: _onProgress,
+      );
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _result = r;
+        _page = r.ok ? _Page.finish : _Page.error;
+      });
+      if (widget.args.silent) await _closeWindow();
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted && _running) setState(() => _running = false);
+    }
   }
 
   Future<void> _finishAndClose() async {
     if (_page == _Page.finish && _result?.ok == true) {
       if (widget.args.mode == SetupMode.install) {
         // 完成页的最终决定优先于安装前的默认勾选（可补建或取消）。
-        await _engine.setDesktopShortcut(_options.installDir,
-            create: _finishDesktopShortcut);
+        await _engine.setDesktopShortcut(
+          _options.installDir,
+          create: _finishDesktopShortcut,
+        );
       }
       if (widget.args.mode == SetupMode.install && _launchApp) {
         final exe = p.join(_options.installDir, 'auradsp_app.exe');
         if (File(exe).existsSync()) {
-          await Process.start(exe, [], workingDirectory: _options.installDir, mode: ProcessStartMode.detached);
+          await Process.start(
+            exe,
+            [],
+            workingDirectory: _options.installDir,
+            mode: ProcessStartMode.detached,
+          );
         }
       }
       if (widget.args.mode == SetupMode.install && _openSound) {
-        await Process.start('control', ['mmsys.cpl'], mode: ProcessStartMode.detached);
+        await Process.start('control', [
+          'mmsys.cpl',
+        ], mode: ProcessStartMode.detached);
       }
     }
     await _closeWindow();
@@ -464,13 +800,15 @@ class _SetupShellState extends State<SetupShell> {
     final leftovers = _result?.leftoverPaths ?? const <String>[];
     if (session.isNotEmpty || leftovers.isNotEmpty) {
       try {
-        final script = File(p.join(Directory.systemTemp.path,
-            'auradsp-cleanup-$pid.ps1'));
+        final script = File(
+          p.join(Directory.systemTemp.path, 'auradsp-cleanup-$pid.ps1'),
+        );
         // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径会乱码；
         // 手写 BOM + utf8 编码等价于 Python 的 utf-8-sig。
         script.writeAsStringSync(
-            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
-            encoding: utf8);
+          '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
+          encoding: utf8,
+        );
         spawnHiddenCleanup(script.path);
       } catch (_) {}
     }
@@ -510,9 +848,13 @@ class _SetupShellState extends State<SetupShell> {
                     children: [
                       const SteppedSpinner(),
                       const SizedBox(height: 16),
-                      Text(l.awaitingElevation,
-                          style: const TextStyle(
-                              color: Aurora.text, fontSize: 13.5)),
+                      Text(
+                        l.awaitingElevation,
+                        style: const TextStyle(
+                          color: Aurora.text,
+                          fontSize: 13.5,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -535,8 +877,13 @@ class _SetupShellState extends State<SetupShell> {
                 padding: const EdgeInsets.only(left: 16),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(l.appTitle,
-                      style: const TextStyle(color: Aurora.textDim, fontSize: 12.5)),
+                  child: Text(
+                    l.appTitle,
+                    style: const TextStyle(
+                      color: Aurora.textDim,
+                      fontSize: 12.5,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -574,11 +921,19 @@ class _SetupShellState extends State<SetupShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('AuraDSP',
-              style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, color: Aurora.text)),
+          const Text(
+            'AuraDSP',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w600,
+              color: Aurora.text,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text('v${widget.wizard.version}',
-              style: const TextStyle(color: Aurora.accent, fontSize: 13)),
+          Text(
+            'v${widget.wizard.version}',
+            style: const TextStyle(color: Aurora.accent, fontSize: 13),
+          ),
           const SizedBox(height: 40),
           for (var i = 0; i < steps.length; i++)
             Padding(
@@ -596,17 +951,28 @@ class _SetupShellState extends State<SetupShell> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(steps[i],
+                  Expanded(
+                    child: Text(
+                      steps[i],
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: i == active ? Aurora.text : Aurora.textDim,
-                          fontSize: 13.5,
-                          fontWeight: i == active ? FontWeight.w600 : FontWeight.normal)),
+                        color: i == active ? Aurora.text : Aurora.textDim,
+                        fontSize: 13.5,
+                        fontWeight: i == active
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
           const Spacer(),
-          const Text('li589/AuraDSP',
-              style: TextStyle(color: Aurora.textDim, fontSize: 11.5)),
+          const Text(
+            'li589/AuraDSP',
+            style: TextStyle(color: Aurora.textDim, fontSize: 11.5),
+          ),
         ],
       ),
     );
@@ -618,7 +984,10 @@ class _SetupShellState extends State<SetupShell> {
       transitionBuilder: (child, anim) => FadeTransition(
         opacity: anim,
         child: SlideTransition(
-          position: Tween(begin: const Offset(0.02, 0), end: Offset.zero).animate(anim),
+          position: Tween(
+            begin: const Offset(0.02, 0),
+            end: Offset.zero,
+          ).animate(anim),
           child: child,
         ),
       ),
@@ -645,16 +1014,20 @@ class _SetupShellState extends State<SetupShell> {
     final l = AppLocalizations.of(context);
     final plan = _plan;
     final blocked = plan?.isBlocked ?? false;
-    final isUpdate = plan?.mode == UpdateMode.upgrade;
     final ready = _licenseAccepted && !blocked && !_detecting;
     final banner = _updateBanner(context, plan);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.welcomeTitle,
-            style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600)),
+        Text(
+          l.welcomeTitle,
+          style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 14),
-        Text(l.welcomeBody, style: const TextStyle(color: Aurora.textDim, height: 1.55)),
+        Text(
+          l.welcomeBody,
+          style: const TextStyle(color: Aurora.textDim, height: 1.55),
+        ),
         const SizedBox(height: 14),
         if (banner != null) banner,
         const Spacer(),
@@ -664,37 +1037,33 @@ class _SetupShellState extends State<SetupShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Checkbox(
-                  value: _licenseAccepted,
-                  onChanged: (v) => setState(() => _licenseAccepted = v ?? false)),
+                value: _licenseAccepted,
+                onChanged: (v) => setState(() => _licenseAccepted = v ?? false),
+              ),
               Expanded(
-                  child: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(l.licenseAgree, style: const TextStyle(fontSize: 12.5)),
-              )),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    l.licenseAgree,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            FilledButton(
-              onPressed: ready
-                  ? () {
-                      _options.closeRunningApps = true;
-                      _maybeElevateThenInstall();
-                    }
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                child: Text(isUpdate ? l.quickUpdate : l.quickInstall),
-              ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(
+            onPressed: ready
+                ? () => setState(() => _page = _Page.options)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              child: Text(l.next),
             ),
-            const SizedBox(width: 12),
-            OutlinedButton(
-              onPressed: ready ? () => setState(() => _page = _Page.options) : null,
-              child: Text(l.customInstall),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -710,9 +1079,9 @@ class _SetupShellState extends State<SetupShell> {
       UpdateMode.upgrade => (l.updateDetected(oldVer, newVer), Aurora.accent),
       UpdateMode.repair => (l.updateRepair(newVer), Aurora.accent),
       UpdateMode.downgradeBlocked => (
-          '${l.updateDowngrade(oldVer, newVer)}\n${l.blockedHint}',
-          Aurora.warning
-        ),
+        '${l.updateDowngrade(oldVer, newVer)}\n${l.blockedHint}',
+        Aurora.warning,
+      ),
       UpdateMode.fresh => ('', Aurora.textDim),
     };
     if (text.isEmpty) return null;
@@ -727,12 +1096,18 @@ class _SetupShellState extends State<SetupShell> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(plan.isBlocked ? Icons.error_outline : Icons.system_update_alt,
-              size: 18, color: color),
+          Icon(
+            plan.isBlocked ? Icons.error_outline : Icons.system_update_alt,
+            size: 18,
+            color: color,
+          ),
           const SizedBox(width: 10),
           Expanded(
-              child: Text(text,
-                  style: TextStyle(color: color, fontSize: 12.5, height: 1.5))),
+            child: Text(
+              text,
+              style: TextStyle(color: color, fontSize: 12.5, height: 1.5),
+            ),
+          ),
         ],
       ),
     );
@@ -740,22 +1115,33 @@ class _SetupShellState extends State<SetupShell> {
 
   Widget _optionsPage(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final needsAdmin = _options.allUsers || _options.vaio;
+    final needsAdmin = installNeedsElevation(_options);
+    final existingApp = _existingInstallContext;
     final locked = (_plan?.isOverwrite ?? false) || (_plan?.isBlocked ?? false);
     final blocked = _plan?.isBlocked ?? false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.optionsTitle,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+        Text(
+          l.optionsTitle,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 18),
-        Text(l.installDirLabel, style: const TextStyle(color: Aurora.textDim, fontSize: 12.5)),
+        Text(
+          l.installDirLabel,
+          style: const TextStyle(color: Aurora.textDim, fontSize: 12.5),
+        ),
         const SizedBox(height: 6),
         TextField(
           controller: _dirController,
           focusNode: _dirFocus,
           readOnly: locked,
-          onChanged: (v) => _options.installDir = v.trim(),
+          onChanged: (v) => setState(
+            () => _options.installDir = normalizeInstallDir(
+              v.trim(),
+              defaultInstallDir(_options.allUsers),
+            ),
+          ),
           onSubmitted: (_) => _commitDir(),
           style: const TextStyle(fontSize: 13.5),
           decoration: InputDecoration(
@@ -763,11 +1149,16 @@ class _SetupShellState extends State<SetupShell> {
             filled: true,
             fillColor: Aurora.panel,
             border: const OutlineInputBorder(
-                borderSide: BorderSide(color: Aurora.hairline)),
+              borderSide: BorderSide(color: Aurora.hairline),
+            ),
             helperText: locked ? l.updateDirLocked : l.dirAutoAppendHint,
             helperStyle: const TextStyle(color: Aurora.textDim, fontSize: 11),
             suffixIcon: locked
-                ? const Icon(Icons.lock_outline, size: 16, color: Aurora.textDim)
+                ? const Icon(
+                    Icons.lock_outline,
+                    size: 16,
+                    color: Aurora.textDim,
+                  )
                 : null,
           ),
         ),
@@ -777,52 +1168,91 @@ class _SetupShellState extends State<SetupShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _checkRow(l.allUsers, _options.allUsers, (v) {
-                  _options.allUsers = v;
-                  if (!locked) {
-                    _options.installDir = defaultInstallDir(v);
-                    _dirController.text = _options.installDir;
-                  }
-                }),
-                const Divider(height: 18),
-                Text(l.driverGroupTitle,
-                    style: const TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w600)),
+                if (!existingApp)
+                  _checkRow(l.allUsers, _options.allUsers, (v) {
+                    _options.allUsers = v;
+                    if (!locked) {
+                      _options.installDir = defaultInstallDir(v);
+                      _dirController.text = _options.installDir;
+                    }
+                  }),
+                if (!existingApp) const Divider(height: 18),
+                Text(
+                  l.driverGroupTitle,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 const SizedBox(height: 4),
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: Text(l.driverOptionalHint,
-                      style: const TextStyle(
-                          color: Aurora.textDim, fontSize: 11.5, height: 1.4)),
+                  child: Text(
+                    l.driverOptionalHint,
+                    style: const TextStyle(
+                      color: Aurora.textDim,
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
                 ),
                 _checkRow(l.compAsio, _options.asio, (v) => _options.asio = v),
                 _checkRow(l.compVaio, _options.vaio, (v) => _options.vaio = v),
                 if (_options.vaio) _signWarning(context),
-                _checkRow(l.compDdc, _options.ddcPresets,
-                    (v) => _options.ddcPresets = v),
+                _checkRow(
+                  l.compDdc,
+                  _options.ddcPresets,
+                  (v) => _options.ddcPresets = v,
+                ),
                 const Divider(height: 18),
-                _checkRow(l.scDesktop, _options.desktopShortcut,
-                    (v) => _options.desktopShortcut = v),
-                _checkRow(l.scStartMenu, _options.startMenuShortcut,
-                    (v) => _options.startMenuShortcut = v),
-                _checkRow(l.scAutostart, _options.autostart,
-                    (v) => _options.autostart = v),
+                _checkRow(
+                  l.scDesktop,
+                  _options.desktopShortcut,
+                  (v) => _options.desktopShortcut = v,
+                ),
+                _checkRow(
+                  l.scStartMenu,
+                  _options.startMenuShortcut,
+                  (v) => _options.startMenuShortcut = v,
+                ),
+                _checkRow(
+                  l.scAutostart,
+                  _options.autostart,
+                  (v) => _options.autostart = v,
+                ),
                 const SizedBox(height: 6),
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: Text(l.manualDriverHint,
-                      style: const TextStyle(color: Aurora.textDim, fontSize: 11.5)),
+                  child: Text(
+                    l.manualDriverHint,
+                    style: const TextStyle(
+                      color: Aurora.textDim,
+                      fontSize: 11.5,
+                    ),
+                  ),
                 ),
                 if (needsAdmin && !isElevated())
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
-                    child: Row(children: [
-                      const Icon(Icons.shield_outlined, size: 15, color: Aurora.warning),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: Text(l.needsElevation,
-                              style: const TextStyle(color: Aurora.warning, fontSize: 12.5))),
-                    ]),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.shield_outlined,
+                          size: 15,
+                          color: Aurora.warning,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l.needsElevation,
+                            style: const TextStyle(
+                              color: Aurora.warning,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
@@ -831,8 +1261,9 @@ class _SetupShellState extends State<SetupShell> {
         Row(
           children: [
             OutlinedButton(
-                onPressed: () => setState(() => _page = _Page.welcome),
-                child: Text(l.back)),
+              onPressed: () => setState(() => _page = _Page.welcome),
+              child: Text(l.back),
+            ),
             const Spacer(),
             FilledButton(
               onPressed: blocked
@@ -842,7 +1273,10 @@ class _SetupShellState extends State<SetupShell> {
                       _maybeElevateThenInstall();
                     },
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
                 child: Text(l.startInstall),
               ),
             ),
@@ -866,25 +1300,41 @@ class _SetupShellState extends State<SetupShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const Icon(Icons.warning_amber_outlined, size: 16, color: Aurora.warning),
-            const SizedBox(width: 8),
-            Expanded(
-                child: Text(l.signWarnTitle,
-                    style: const TextStyle(
-                        color: Aurora.warning,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600))),
-          ]),
+          Row(
+            children: [
+              const Icon(
+                Icons.warning_amber_outlined,
+                size: 16,
+                color: Aurora.warning,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l.signWarnTitle,
+                  style: const TextStyle(
+                    color: Aurora.warning,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
-          Text(l.signWarnShort,
-              style: const TextStyle(
-                  color: Aurora.textDim, fontSize: 11.5, height: 1.5)),
+          Text(
+            l.signWarnShort,
+            style: const TextStyle(
+              color: Aurora.textDim,
+              fontSize: 11.5,
+              height: 1.5,
+            ),
+          ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-                onPressed: () => _showSignGuide(context),
-                child: Text(l.signViewGuide)),
+              onPressed: () => _showSignGuide(context),
+              child: Text(l.signViewGuide),
+            ),
           ),
         ],
       ),
@@ -896,7 +1346,10 @@ class _SetupShellState extends State<SetupShell> {
       onTap: () => setState(() => onChanged(!value)),
       child: Row(
         children: [
-          Checkbox(value: value, onChanged: (v) => setState(() => onChanged(v ?? false))),
+          Checkbox(
+            value: value,
+            onChanged: (v) => setState(() => onChanged(v ?? false)),
+          ),
           Expanded(child: Text(label, style: const TextStyle(fontSize: 13.5))),
         ],
       ),
@@ -926,8 +1379,12 @@ class _SetupShellState extends State<SetupShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.args.mode == SetupMode.uninstall ? l.uninstallProgressTitle : l.progressTitle,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+        Text(
+          widget.args.mode == SetupMode.uninstall
+              ? l.uninstallProgressTitle
+              : l.progressTitle,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 26),
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
@@ -937,8 +1394,12 @@ class _SetupShellState extends State<SetupShell> {
           ),
         ),
         const SizedBox(height: 14),
-        Text(last == null ? '' : '${_stepLabel(context, last.step)} — ${last.detail}',
-            style: const TextStyle(color: Aurora.textDim, fontSize: 12.5)),
+        Text(
+          last == null
+              ? ''
+              : '${_stepLabel(context, last.step)} — ${last.detail}',
+          style: const TextStyle(color: Aurora.textDim, fontSize: 12.5),
+        ),
         const SizedBox(height: 12),
         Expanded(
           child: Container(
@@ -952,8 +1413,14 @@ class _SetupShellState extends State<SetupShell> {
               itemCount: _events.length,
               itemBuilder: (context, i) {
                 final e = _events[_events.length - 1 - i];
-                return Text('${_stepLabel(context, e.step)}  ${e.detail}',
-                    style: const TextStyle(color: Aurora.textDim, fontSize: 11.5, height: 1.5));
+                return Text(
+                  '${_stepLabel(context, e.step)}  ${e.detail}',
+                  style: const TextStyle(
+                    color: Aurora.textDim,
+                    fontSize: 11.5,
+                    height: 1.5,
+                  ),
+                );
               },
             ),
           ),
@@ -974,47 +1441,70 @@ class _SetupShellState extends State<SetupShell> {
         const AnimatedCheck(),
         const SizedBox(height: 18),
         Text(
-            isUninstall
-                ? l.uninstalledTitle
-                : (isUpdate ? l.finishUpdatedTitle : l.finishTitle),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+          isUninstall
+              ? l.uninstalledTitle
+              : (isUpdate ? l.finishUpdatedTitle : l.finishTitle),
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        ),
         if (isUpdate && !isUninstall && _plan?.previous != null) ...[
           const SizedBox(height: 6),
-          Text(l.updateFrom(_plan!.previous!.fullVersion, widget.wizard.fullVersion),
-              style: const TextStyle(color: Aurora.accent, fontSize: 12.5)),
+          Text(
+            l.updateFrom(
+              _plan!.previous!.fullVersion,
+              widget.wizard.fullVersion,
+            ),
+            style: const TextStyle(color: Aurora.accent, fontSize: 12.5),
+          ),
         ],
         if (warnings.isNotEmpty) ...[
           const SizedBox(height: 14),
-          Text(l.warningsTitle, style: const TextStyle(color: Aurora.warning, fontSize: 13)),
+          Text(
+            l.warningsTitle,
+            style: const TextStyle(color: Aurora.warning, fontSize: 13),
+          ),
           const SizedBox(height: 6),
           Expanded(
             child: SingleChildScrollView(
-              child: Text(warnings.map((w) => '• $w').join('\n'),
-                  style: const TextStyle(color: Aurora.textDim, fontSize: 12.5, height: 1.6)),
+              child: Text(
+                warnings.map((w) => '• $w').join('\n'),
+                style: const TextStyle(
+                  color: Aurora.textDim,
+                  fontSize: 12.5,
+                  height: 1.6,
+                ),
+              ),
             ),
           ),
         ] else
           const Spacer(),
         if (isUninstall) ...[
-          Text(l.uninstallCleanNote,
-              style: const TextStyle(color: Aurora.textDim, fontSize: 12)),
+          Text(
+            l.uninstallCleanNote,
+            style: const TextStyle(color: Aurora.textDim, fontSize: 12),
+          ),
           if (_result?.keptPaths.isNotEmpty ?? false) ...[
             const SizedBox(height: 8),
-            Text(l.uninstallKeptTitle,
-                style: const TextStyle(color: Aurora.accent, fontSize: 12)),
+            Text(
+              l.uninstallKeptTitle,
+              style: const TextStyle(color: Aurora.accent, fontSize: 12),
+            ),
             for (final path in _result!.keptPaths)
               Padding(
                 padding: const EdgeInsets.only(left: 8, top: 2),
-                child: Text(path,
-                    style: const TextStyle(
-                        color: Aurora.textDim, fontSize: 11.5)),
+                child: Text(
+                  path,
+                  style: const TextStyle(color: Aurora.textDim, fontSize: 11.5),
+                ),
               ),
           ],
           const SizedBox(height: 8),
         ],
         if (!isUninstall) ...[
-          _checkRow(l.finishDesktopShortcut, _finishDesktopShortcut,
-              (v) => _finishDesktopShortcut = v),
+          _checkRow(
+            l.finishDesktopShortcut,
+            _finishDesktopShortcut,
+            (v) => _finishDesktopShortcut = v,
+          ),
           _checkRow(l.launchApp, _launchApp, (v) => _launchApp = v),
           _checkRow(l.openSound, _openSound, (v) => _openSound = v),
           if (_options.vaio)
@@ -1049,19 +1539,39 @@ class _SetupShellState extends State<SetupShell> {
       children: [
         const Icon(Icons.error_outline, size: 52, color: Aurora.error),
         const SizedBox(height: 16),
-        Text(l.errorTitle, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+        Text(
+          l.errorTitle,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 12),
         Text(l.errorBody, style: const TextStyle(color: Aurora.textDim)),
         const SizedBox(height: 8),
         Expanded(
           child: SingleChildScrollView(
-            child: Text(_result?.error ?? '',
-                style: const TextStyle(color: Aurora.error, fontSize: 12.5, height: 1.6)),
+            child: Text(
+              _result?.error ?? '',
+              style: const TextStyle(
+                color: Aurora.error,
+                fontSize: 12.5,
+                height: 1.6,
+              ),
+            ),
           ),
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton(onPressed: _closeWindow, child: Text(l.close)),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (_canReturnToOptions)
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  _canReturnToOptions = false;
+                  _page = _Page.options;
+                }),
+                child: Text(l.back),
+              ),
+            if (_canReturnToOptions) const SizedBox(width: 12),
+            FilledButton(onPressed: _closeWindow, child: Text(l.close)),
+          ],
         ),
       ],
     );
@@ -1073,17 +1583,26 @@ class _SetupShellState extends State<SetupShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.uninstallTitle,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+        Text(
+          l.uninstallTitle,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 14),
-        Text(l.uninstallBody, style: const TextStyle(color: Aurora.textDim, height: 1.55)),
+        Text(
+          l.uninstallBody,
+          style: const TextStyle(color: Aurora.textDim, height: 1.55),
+        ),
         const SizedBox(height: 10),
         if (m != null)
-          Text('${m.installDir}  •  v${m.version}',
-              style: const TextStyle(color: Aurora.textDim, fontSize: 12.5))
+          Text(
+            '${m.installDir}  •  v${m.version}',
+            style: const TextStyle(color: Aurora.textDim, fontSize: 12.5),
+          )
         else if (_manifestError != null)
-          Text(_manifestError!,
-              style: const TextStyle(color: Aurora.error, fontSize: 12.5)),
+          Text(
+            _manifestError!,
+            style: const TextStyle(color: Aurora.error, fontSize: 12.5),
+          ),
         const Spacer(),
         _checkRow(l.keepData, _keepData, (v) => _keepData = v),
         Padding(
@@ -1091,16 +1610,19 @@ class _SetupShellState extends State<SetupShell> {
           child: Text(
             _keepData ? l.keepDataHint : l.uninstallDeleteAllHint,
             style: TextStyle(
-                color: _keepData ? Aurora.textDim : Aurora.warning,
-                fontSize: 11.5,
-                height: 1.5),
+              color: _keepData ? Aurora.textDim : Aurora.warning,
+              fontSize: 11.5,
+              height: 1.5,
+            ),
           ),
         ),
         const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton(
-            onPressed: m == null || _running ? null : _maybeElevateThenUninstall,
+            onPressed: m == null || _running
+                ? null
+                : _maybeElevateThenUninstall,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: Text(l.startUninstall),

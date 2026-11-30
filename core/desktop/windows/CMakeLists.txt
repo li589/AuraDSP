@@ -199,6 +199,125 @@ add_library(auradsp_engine SHARED
     "${API}/auradsp_engine.def"
 )
 target_link_libraries(auradsp_engine PRIVATE auradsp_core auradsp_wincompat)
+
+add_executable(geometry_atomic_test
+    "${API}/tests/geometry_atomic_test.cpp"
+)
+target_include_directories(geometry_atomic_test PRIVATE "${API}")
+target_link_libraries(geometry_atomic_test PRIVATE auradsp_engine)
+target_compile_options(geometry_atomic_test PRIVATE /utf-8 /W4 /EHsc)
+set_property(TARGET geometry_atomic_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET geometry_atomic_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME geometry_atomic_test COMMAND geometry_atomic_test)
+
+# Batch 1 E-02: compile the real convolver/DFT code into a small native test.
+# Separate CTest cases preserve pre-fix crash/guard evidence independently.
+add_executable(convolver_safety_test
+    "${API}/tests/convolver_safety_test.c"
+    "${LEGACY}/jdsp/Effects/eel2/numericSys/FFTConvolver.c"
+    "${LEGACY}/jdsp/Effects/eel2/numericSys/codelet.c"
+)
+target_include_directories(convolver_safety_test PRIVATE
+    "${LEGACY}/jdsp/Effects/eel2/numericSys"
+)
+target_compile_definitions(convolver_safety_test PRIVATE
+    NDEBUG
+    _CRT_SECURE_NO_WARNINGS
+)
+target_compile_options(convolver_safety_test PRIVATE /utf-8 /W1)
+set_property(TARGET convolver_safety_test PROPERTY C_STANDARD 11)
+set_property(TARGET convolver_safety_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+foreach(case_name uninitialized oversized invalid refresh normal)
+    add_test(NAME convolver_safety_${case_name}
+        COMMAND convolver_safety_test ${case_name})
+endforeach()
+
+# Batch 1 C-02: recursive legacy mutex and SetSampleRate/Free lifecycle.
+add_executable(legacy_mutex_test "${API}/tests/legacy_mutex_test.c")
+target_include_directories(legacy_mutex_test PRIVATE "${API}")
+target_link_libraries(legacy_mutex_test PRIVATE auradsp_core)
+target_compile_definitions(legacy_mutex_test PRIVATE
+    NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    WINVER=0x0601 NTDDI_VERSION=0x06010000)
+target_compile_options(legacy_mutex_test PRIVATE
+    /utf-8 /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET legacy_mutex_test PROPERTY C_STANDARD 11)
+set_property(TARGET legacy_mutex_test PROPERTY LINKER_LANGUAGE CXX)
+add_test(NAME legacy_mutex_recursive COMMAND legacy_mutex_test recursive)
+add_test(NAME legacy_mutex_sample_rate COMMAND legacy_mutex_test sample_rate)
+add_test(NAME legacy_mutex_block_swap COMMAND legacy_mutex_test block_swap)
+add_test(NAME legacy_mutex_rate_swap COMMAND legacy_mutex_test rate_swap)
+set_tests_properties(legacy_mutex_recursive legacy_mutex_sample_rate
+    legacy_mutex_block_swap legacy_mutex_rate_swap PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-06: concurrent biquad publication must yield coherent snapshots.
+add_executable(biquad_snapshot_test "${API}/tests/biquad_snapshot_test.cpp")
+target_include_directories(biquad_snapshot_test PRIVATE "${API}")
+target_compile_definitions(biquad_snapshot_test PRIVATE
+    AURADSP_NO_PLUGINS=1 NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    WINVER=0x0601 NTDDI_VERSION=0x06010000)
+target_compile_options(biquad_snapshot_test PRIVATE
+    /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET biquad_snapshot_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET biquad_snapshot_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME biquad_snapshot_test COMMAND biquad_snapshot_test)
+set_tests_properties(biquad_snapshot_test PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-06: EQ refresh must not free the active convolver or lose updates.
+add_executable(multimodal_eq_concurrency_test
+    "${API}/tests/multimodal_eq_concurrency_test.c")
+target_include_directories(multimodal_eq_concurrency_test PRIVATE "${API}")
+target_link_libraries(multimodal_eq_concurrency_test PRIVATE auradsp_core)
+target_compile_definitions(multimodal_eq_concurrency_test PRIVATE
+    NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    WINVER=0x0601 NTDDI_VERSION=0x06010000)
+target_compile_options(multimodal_eq_concurrency_test PRIVATE
+    /utf-8 /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET multimodal_eq_concurrency_test PROPERTY C_STANDARD 11)
+set_property(TARGET multimodal_eq_concurrency_test PROPERTY LINKER_LANGUAGE CXX)
+add_test(NAME multimodal_eq_frozen_update
+    COMMAND multimodal_eq_concurrency_test frozen)
+add_test(NAME multimodal_eq_refresh_race
+    COMMAND multimodal_eq_concurrency_test race)
+set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
+    PROPERTIES TIMEOUT 20)
+
+# Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
+add_executable(probe_topology_test "${API}/tests/probe_topology_test.cpp")
+target_include_directories(probe_topology_test PRIVATE "${API}")
+target_link_libraries(probe_topology_test PRIVATE auradsp_engine)
+set_property(TARGET probe_topology_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET probe_topology_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME probe_topology_test COMMAND probe_topology_test)
+set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
+
+# Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
+# here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
+add_executable(dsp_boundary_test
+    "${API}/tests/dsp_boundary_test.cpp"
+    "${API}/dsp/dsp_mc_reverb.cpp"
+    "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
+)
+target_include_directories(dsp_boundary_test PRIVATE "${API}")
+target_link_libraries(dsp_boundary_test PRIVATE auradsp_core)
+target_compile_definitions(dsp_boundary_test PRIVATE
+    AURADSP_NO_PLUGINS=1 NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    WINVER=0x0601 NTDDI_VERSION=0x06010000)
+target_compile_options(dsp_boundary_test PRIVATE
+    /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry)
+    add_test(NAME dsp_boundary_${case_name}
+        COMMAND dsp_boundary_test ${case_name})
+endforeach()
+set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
+    dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
+    dsp_boundary_limiter_deque dsp_boundary_gate_envelope
+    dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
+    dsp_boundary_loudness_state dsp_boundary_spatial_geometry
+    dsp_boundary_reverb_state dsp_boundary_compressor
+    dsp_boundary_compressor_commit_retry PROPERTIES TIMEOUT 10)
+
 target_include_directories(auradsp_engine PRIVATE
     "${API}"
     "${API}/chain"
@@ -486,6 +605,51 @@ target_compile_options(test_plugin_chain PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET test_plugin_chain PROPERTY CXX_STANDARD 20)
 set_property(TARGET test_plugin_chain PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 target_link_libraries(test_plugin_chain PRIVATE auradsp_engine auradsp_wincompat version)
+
+# AUD-01 动态复现夹具（2026-11-23）：延迟随 state（预设）变化的
+# 最小 CLAP 插件。smoke_aud01_pdc_repro.py 以进程外模式加载，
+# 判别 loadPreset 后上报延迟的记账口径（见夹具源注释）。
+add_library(auradsp_test_latency SHARED
+    "${API}/plugins/tests/test_latency_plugin_clap.cpp"
+)
+target_include_directories(auradsp_test_latency PRIVATE "${PLUGIN_API}")
+target_compile_definitions(auradsp_test_latency PRIVATE NDEBUG _CRT_SECURE_NO_WARNINGS)
+target_compile_options(auradsp_test_latency PRIVATE /utf-8 /W1 /EHsc)
+set_target_properties(auradsp_test_latency PROPERTIES
+    OUTPUT_NAME "auradsp_test_latency" PREFIX "" SUFFIX ".clap"
+    CXX_STANDARD 20
+    MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
+# C-07：插件控制调用不得在调用线程或状态轮询线程等待宿主锁。
+add_executable(test_plugin_control_async
+    "${API}/plugins/tests/plugin_control_async.cpp"
+    ${AURADSP_PLUGIN_HOST_SOURCES}
+)
+target_include_directories(test_plugin_control_async PRIVATE
+    "${API}"
+    "${API}/plugins/api"
+    "${API}/plugins/driver"
+    "${API}/plugins/platform/win32"
+    "${PLUGIN_API}"
+)
+target_compile_definitions(test_plugin_control_async PRIVATE
+    NDEBUG _CRT_SECURE_NO_WARNINGS AURADSP_HOST_INPROC=1)
+target_compile_options(test_plugin_control_async PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET test_plugin_control_async PROPERTY CXX_STANDARD 20)
+set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+target_link_libraries(test_plugin_control_async PRIVATE
+    auradsp_engine auradsp_wincompat version)
+foreach(case_name bypass status hint reuse fallback generation ready interleaved
+        interleaved_unload unload_lock unbypass reactivate_fail)
+    add_test(NAME plugin_control_async_${case_name}
+        COMMAND test_plugin_control_async ${case_name})
+endforeach()
+set_tests_properties(plugin_control_async_bypass plugin_control_async_status
+    plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
+    plugin_control_async_generation plugin_control_async_ready
+    plugin_control_async_interleaved plugin_control_async_interleaved_unload
+    plugin_control_async_unload_lock plugin_control_async_unbypass
+    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
 
 # B3 验收（2026-10-24）：RT 异常滞留时卸载必须隔离实例而不是硬清零后销毁。
 # 假实例 process() 阻塞注入"插件死锁在音频线程内"，断言 dtor 未跑、

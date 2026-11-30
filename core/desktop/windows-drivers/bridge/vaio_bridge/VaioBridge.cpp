@@ -8,6 +8,7 @@
 // - 控制面（detect/start/stop/set_param/status/viz）在 Dart isolate 或控制线程执行。
 #include "VaioBridge.h"
 #include "VaioSampleConvert.h"
+#include "VaioChannelMap.h"
 
 #include <windows.h>
 #include <winioctl.h>
@@ -17,21 +18,28 @@
 #include <propkey.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <avrt.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "PluginBridge.h"
 #include "VizSilence.h"
+#include "JsonEscape.h"
 #include "../../common/AuraVaioIpc.h"
+#include "../../common/HostGeometry.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
 #include "vaio_pump_wait.h"
 
+#include "../../common/TextConvert.h"
 namespace {
 
 // JSON 路径转义
@@ -58,29 +66,9 @@ void PathForJsonA(const std::string& in, char* out, size_t cap) {
 // Dart 侧 jsonDecode 抛错被吞、detect/status 整体按缺失
 // 处理（误报未检测到/状态丢失）。名称类自由文本一律走本
 // 函数；路径仍用 PathForJsonA 的斜杠式（既有口径）。
-void EscapeJsonA(const std::string& in, char* out, size_t cap) {
-    size_t j = 0;
-    auto put = [&](char c) { if (j + 1 < cap) out[j++] = c; };
-    for (size_t i = 0; i < in.size(); ++i) {
-        const unsigned char c = (unsigned char)in[i];
-        if (c == '"' || c == '\\') { put('\\'); put((char)c); }
-        else if (c < 0x20) {
-            char u[8];
-            snprintf(u, sizeof(u), "\u%04x", c);
-            for (const char* p = u; *p; ++p) put(*p);
-        } else put((char)c);
-    }
-    out[j] = '\0';
-}
+using aurabridge::EscapeJsonA;  // single impl: bridge/common/JsonEscape.h (D2)
 
-std::string WideToUtf8(const wchar_t* w) {
-    if (!w || !*w) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    if (n <= 1) return {};
-    std::string s((size_t)n - 1, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
-    return s;
-}
+using auratext::WideToUtf8;  // single impl: windows-drivers/common/TextConvert.h (D3)
 
 bool ContainsCI(const std::string& hay, const std::string& needle) {
     if (needle.empty()) return true;
@@ -101,7 +89,7 @@ using vmcore::FnEngCreate;
 using vmcore::FnEngAbi;
 using vmcore::FnEngDestroy;
 using vmcore::FnEngGetParam;
-using vmcore::FnEngProcess;
+using vmcore::FnEngProcessGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
 using vmcore::PumpCtx;
@@ -125,6 +113,8 @@ int g_mirrorN = 0;
 std::vector<MirrorStrEnt> g_strMirror;
 CRITICAL_SECTION g_mirrorCs;
 bool g_mirrorCsInit = false;
+// 非 RT 控制侧专用：worker 与 Dart 控制调用串行化 engine 请求及发布。
+std::mutex g_geometryMutex;
 
 void InitMirrorCs() {
     if (!g_mirrorCsInit) {
@@ -213,10 +203,27 @@ struct VaioBridgeCtl {
     double fxPeakShift = -1, fxMeanAbsShift = -1; // 错位统计（仅 PCM16）
     volatile LONG fxDone = 0;  // 0 未采集 1 已采集（泵写、status 读）
 
+    // 第三十九轮取证：引擎入/出逐声道峰值保持（start 清零，泵在
+    // 引擎路径逐块累积，status 读）。与 status 侧 fnGetParam 回读
+    // 的 engFill/engMode/engCount 同行输出，一次判清「喂给引擎的
+    // 数据已填」与「引擎在填」——矩阵下混填充门控差异定位用。
+    double fxChInPk[8] = {};
+    double fxChOutPk[8] = {};
+
     // 第七轮 S3：格式切换重同步计数（帧长相关几何变化时泵把消费
     // 游标重对齐到最新写入位置、弃旧格式尾巴；status 恒输出，
     // 切歌白噪声复现时凭它判「重同步是否发生过」）。
     volatile LONG fmtResyncs = 0;
+
+    // C2 驱动审计（2026-11-18）：消费游标的两处静默钳制改可观测。
+    //   cursorResets  —— TotalBytesWritten 回退（内核重置/驱动重启）
+    //                    时把游标跟进到当前写入位置；
+    //   overrunDrops  —— 落后超过一整圈时强制跟进到最新一圈头部
+    //                    （丢弃一整圈旧数据）。
+    // 两者都会丢音频字节，旧实现无任何痕迹；status 恒输出，出现
+    // 跳音/丢音时可判「是否发生过跟进、发生了几次」。
+    volatile LONG cursorResets = 0;
+    volatile LONG overrunDrops = 0;
 
     // 第八轮项 3：相位锚校正计数与最近观测相位偏差（字节）。泵
     // 读环的物理偏移改以驱动自报 WriteOffset 为锚（见泵内注）；
@@ -245,7 +252,10 @@ struct VaioBridgeCtl {
     // 引擎 (auradsp_engine.dll)
     HMODULE hEngineMod = nullptr;
     FnEngCreate fnCreate = nullptr;
-    FnEngProcess fnProcess = nullptr;
+    FnEngProcessGeometry fnProcessGeometry = nullptr;
+    auradsp_status (*fnRequestGeometry)(void*, int32_t, int32_t,
+                                        uint64_t*) = nullptr;
+    auradsp_status (*fnGetActiveGeometry)(void*, auradsp_geometry*) = nullptr;
     FnEngDestroy fnDestroy = nullptr;
     FnEngSetParam fnSetParam = nullptr;
     FnEngGetParam fnGetParam = nullptr;
@@ -280,13 +290,40 @@ struct VaioBridgeCtl {
     bool wasapiIsFloat = true;        // true = IEEE float32 直通
     ULONG wasapiBits = 32;            // PCM 时为 16/32
 
+    // 本地监听（2026-11-23 B 案；r65 2×2 §五口径收敛）：start
+    // 配置 monitor_mirror 决定。2×2 起语义收敛为「VAIO 输出时的
+    // WASAPI 镜像开关」——VAIO 进 + WASAPI 出格主路恒发声（本桥
+    // 内的主路静音门控退役）；VAIO 出格决定镜像客户端是否存在。
+    bool monitorEnabled = true;            // start 配置：镜像开/关
+
+    // 2×2 输出轴（r65 S2）：outputVaio 时处理后音频写驱动处理
+    // 后环（S1）供 VAIO 麦克风端点交付，共享头 CaptureSource=2；
+    // WASAPI 客户端仅作镜像（monitorEnabled 决定其存在），关镜
+    // 像时不建物理端点、泵按环时钟自驱。
+    bool outputVaio = false;               // start 配置：输出轴 = VAIO
+    void* pProcMapped = nullptr;           // 处理后环用户映射
+    PAURA_VAIO_SHARED_HEADER pProcHeader = nullptr;
+    BYTE* pProcPayload = nullptr;
+    ULONG procDataSize = 0;
+    ULONG procBlockAlign = 0;
+    ULONGLONG procBytesWritten = 0;        // 泵内生产计数（字节）
+    double procPhase = 0.0;                // 处理后环重采样跨块相位
+    float* scratchProcRate = nullptr;      // 处理后环重采样暂存（引擎宽）
+    float* scratchProcRing = nullptr;      // 处理后环交织暂存（环宽）
+    BYTE* scratchProcRaw = nullptr;        // 处理后环原始字节暂存
+
     // 声道协商与多声道重映射状态
     int32_t engineChannels = 2;   // 引擎当前实际运行声道数 (2, 4, 6, 8)
-    int32_t countMode = 0;        // 0 = 自动跟随驱动环 (ringChannels), 1 = 手动锁定 (manualChannels)
+    std::atomic<int32_t> countMode{0};  // 0=自动跟随环，1=手动锁定
     int32_t manualChannels = 2;   // 手动模式下用户指定的声道数 (2, 4, 6, 8)
+    int32_t chanMode = 0;         // active 块几何模式；RT 只在代匹配后发布
+    aurahost::GeometryState requestedGeometry;
+    aurahost::GeometryIntentQueue geometryIntents;
 
     // 运行态与 RT 统计
     HANDLE hPumpThread = nullptr;
+    HANDLE hGeometryThread = nullptr;
+    HANDLE hGeometryStop = nullptr;
     volatile LONG running = 0;
     volatile LONG stopEvent = 0;
     volatile LONG userBypass = 0;
@@ -342,15 +379,60 @@ void DestroyEngine() {
         g_vaio.hEngineMod = nullptr;
     }
     g_vaio.fnCreate = nullptr;
-    g_vaio.fnProcess = nullptr;
+    g_vaio.fnProcessGeometry = nullptr;
+    g_vaio.fnRequestGeometry = nullptr;
+    g_vaio.fnGetActiveGeometry = nullptr;
     g_vaio.fnDestroy = nullptr;
     g_vaio.fnSetParam = nullptr;
     g_vaio.fnGetParam = nullptr;
     g_vaio.fnVizRead = nullptr;
     g_vaio.enginePath.clear();
+    g_vaio.requestedGeometry.Reset();
+    g_vaio.geometryIntents.Clear();
     // P3：引擎没了门控一并作废（下次 start 会重新 Configure）。
     g_vaio.gate.Reset();
     g_vaio.gate.enabled = false;
+}
+
+DWORD WINAPI VaioGeometryWorkerThreadProc(LPVOID);
+
+bool StartGeometryWorker() {
+    g_vaio.hGeometryStop = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_vaio.hGeometryStop) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note),
+                 "create-geometry-stop-failed: %lu", GetLastError());
+        return false;
+    }
+    g_vaio.hGeometryThread = CreateThread(
+        nullptr, 0, VaioGeometryWorkerThreadProc, nullptr, 0, nullptr);
+    if (!g_vaio.hGeometryThread) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note),
+                 "create-geometry-worker-failed: %lu", GetLastError());
+        CloseHandle(g_vaio.hGeometryStop);
+        g_vaio.hGeometryStop = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool StopGeometryWorker() {
+    if (g_vaio.hGeometryStop) SetEvent(g_vaio.hGeometryStop);
+    if (g_vaio.hGeometryThread) {
+        const DWORD waitRc = WaitForSingleObject(g_vaio.hGeometryThread, 2000);
+        if (waitRc != WAIT_OBJECT_0) {
+            snprintf(g_vaio.note, sizeof(g_vaio.note),
+                     "geometry-worker-stop-timeout: teardown deferred");
+            return false;
+        }
+        CloseHandle(g_vaio.hGeometryThread);
+        g_vaio.hGeometryThread = nullptr;
+    }
+    if (g_vaio.hGeometryStop) {
+        CloseHandle(g_vaio.hGeometryStop);
+        g_vaio.hGeometryStop = nullptr;
+    }
+    g_vaio.geometryIntents.Clear();
+    return true;
 }
 
 void DestroyWasapi() {
@@ -389,6 +471,29 @@ void DestroyWasapi() {
 
 void UnmapAndCloseRing() {
     if (g_vaio.hControlDev != INVALID_HANDLE_VALUE) {
+        // 先清录制源/静音标记再拆映射（见 vaio_start 置位处）：
+        // CaptureSource 清 0 后驱动录制读端回渲染环回环，桥进程
+        // 崩溃由驱动 Cleanup 兜底同清（S1 口径）。
+        if (g_vaio.pRingHeader) g_vaio.pRingHeader->CaptureSource = 0;
+        if (g_vaio.pRingHeader) g_vaio.pRingHeader->CaptureMuted = 0;
+        if (g_vaio.pProcMapped != nullptr) {
+            AURA_VAIO_UNMAP_REQUEST unmapReq = {0};
+            unmapReq.UserAddress = g_vaio.pProcMapped;
+            DWORD bytesRet = 0;
+            DeviceIoControl(
+                g_vaio.hControlDev,
+                IOCTL_AURAVAIO_UNMAP_PROCESSED_RING,
+                &unmapReq, sizeof(unmapReq),
+                nullptr, 0,
+                &bytesRet,
+                nullptr
+            );
+            g_vaio.pProcMapped = nullptr;
+            g_vaio.pProcHeader = nullptr;
+            g_vaio.pProcPayload = nullptr;
+            g_vaio.procDataSize = 0;
+            g_vaio.procBlockAlign = 0;
+        }
         if (g_vaio.pMappedRing != nullptr) {
             AURA_VAIO_UNMAP_REQUEST unmapReq = {0};
             unmapReq.UserAddress = g_vaio.pMappedRing;
@@ -435,147 +540,101 @@ void FreeScratchBuffers() {
         free(g_vaio.scratchRaw);
         g_vaio.scratchRaw = nullptr;
     }
+    if (g_vaio.scratchProcRate) {
+        free(g_vaio.scratchProcRate);
+        g_vaio.scratchProcRate = nullptr;
+    }
+    if (g_vaio.scratchProcRing) {
+        free(g_vaio.scratchProcRing);
+        g_vaio.scratchProcRing = nullptr;
+    }
+    if (g_vaio.scratchProcRaw) {
+        free(g_vaio.scratchProcRaw);
+        g_vaio.scratchProcRaw = nullptr;
+    }
 }
 
-void SetEngineChannels(int32_t count) {
-    if (count != 2 && count != 4 && count != 6 && count != 8) return;
-    if (g_vaio.pEngine && g_vaio.fnSetParam) {
-        g_vaio.fnSetParam(g_vaio.pEngine, "channels.count", &count, sizeof(count));
+bool SetEngineGeometryLocked(int32_t count, int32_t mode) {
+    if ((count != 2 && count != 4 && count != 6 && count != 8) ||
+        (mode != 0 && mode != 1)) return false;
+    aurahost::GeometrySnapshot current{};
+    if (!g_vaio.requestedGeometry.Load(&current)) return false;
+    if (current.channels == count && current.mode == mode) return true;
+    if (!g_vaio.pEngine || !g_vaio.fnRequestGeometry) return false;
+    uint64_t generation = 0;
+    if (g_vaio.fnRequestGeometry(g_vaio.pEngine, count, mode, &generation) !=
+        AURADSP_OK) return false;
+    return g_vaio.requestedGeometry.Publish({generation, count, mode});
+}
+
+bool SetEngineGeometry(int32_t count, int32_t mode) {
+    std::lock_guard<std::mutex> lock(g_geometryMutex);
+    return SetEngineGeometryLocked(count, mode);
+}
+
+bool SetEngineChannels(int32_t count) {
+    std::lock_guard<std::mutex> lock(g_geometryMutex);
+    aurahost::GeometrySnapshot current{};
+    if (!g_vaio.requestedGeometry.Load(&current)) return false;
+    return SetEngineGeometryLocked(count, current.mode);
+}
+
+bool SetEngineMode(int32_t mode) {
+    std::lock_guard<std::mutex> lock(g_geometryMutex);
+    aurahost::GeometrySnapshot current{};
+    if (!g_vaio.requestedGeometry.Load(&current)) return false;
+    return SetEngineGeometryLocked(current.channels, mode);
+}
+
+// RT pump only records the latest auto-follow intent. The non-RT worker
+// performs the potentially locking/allocating engine request.
+bool PostEngineGeometryIntent(int32_t count) {
+    return g_vaio.geometryIntents.Post(count);
+}
+
+bool ServiceEngineGeometryIntent() {
+    const int32_t count = g_vaio.geometryIntents.Take();
+    if (count == 0) return false;
+    std::lock_guard<std::mutex> lock(g_geometryMutex);
+    if (g_vaio.countMode.load(std::memory_order_acquire) != 0) return true;
+    aurahost::GeometrySnapshot current{};
+    if (!g_vaio.requestedGeometry.Load(&current)) return true;
+    (void)SetEngineGeometryLocked(count, current.mode);
+    return true;
+}
+
+DWORD WINAPI VaioGeometryWorkerThreadProc(LPVOID) {
+    while (WaitForSingleObject(g_vaio.hGeometryStop, 1) != WAIT_OBJECT_0) {
+        (void)ServiceEngineGeometryIntent();
     }
-    InterlockedExchange((volatile LONG*)&g_vaio.engineChannels, (LONG)count);
+    return 0;
 }
 
 // 零分配交织音频重映射：安全适配驱动共享环、DSP处理链与WASAPI输出三者之间的声道拓扑差异
+// 矩阵模式宽适配（流↔引擎/设备）：折叠与放置的表已收编至
+// engine/chain/channel_map.h（第五十五轮，全宿主单一真相），
+// 本函数只按宽对分发：同宽直通、下混走 chmap_fold、上扩走
+// chmap_scatter_discrete（布局放置 + 其余清零）。历史注记：
+// 本函数原为全量手写表，其中 8→4 的主次是 r47 修正前旧表
+// （SL/SR 为主），与 APO/VB 的定案（BL/BR 为主）漂移，第五
+// 十五轮随收编一并纠正；数值由 channel_map_test 守。
 void RemapInterleavedAudio(const float* src, int srcCh, float* dst, int dstCh, int frames) {
     if (srcCh == dstCh) {
         memcpy(dst, src, (size_t)frames * dstCh * sizeof(float));
         return;
     }
-    // 4ch (Quad: FL,FR,BL,BR) -> 2ch：后置按 -3dB 折入 L/R
-    if (srcCh == 4 && dstCh == 2) {
-        for (int f = 0; f < frames; ++f) {
-            dst[f * 2 + 0] = src[f * 4 + 0] + src[f * 4 + 2] * 0.70710678f;
-            dst[f * 2 + 1] = src[f * 4 + 1] + src[f * 4 + 3] * 0.70710678f;
-        }
+    if (srcCh > dstCh) {
+        chmap_fold(src, srcCh, dst, dstCh, frames);
         return;
     }
-    // 4ch (Quad) -> 6ch (5.1)：Quad 的后置即 5.1 的 SL/SR，C/LFE 无源
-    if (srcCh == 4 && dstCh == 6) {
-        for (int f = 0; f < frames; ++f) {
-            dst[f * 6 + 0] = src[f * 4 + 0];
-            dst[f * 6 + 1] = src[f * 4 + 1];
-            dst[f * 6 + 2] = 0.0f;
-            dst[f * 6 + 3] = 0.0f;
-            dst[f * 6 + 4] = src[f * 4 + 2];
-            dst[f * 6 + 5] = src[f * 4 + 3];
-        }
-        return;
-    }
-    // 4ch (Quad) -> 8ch (7.1)：Quad 的后置对到 BL/BR，C/LFE/SL/SR 无源
-    if (srcCh == 4 && dstCh == 8) {
-        for (int f = 0; f < frames; ++f) {
-            dst[f * 8 + 0] = src[f * 4 + 0];
-            dst[f * 8 + 1] = src[f * 4 + 1];
-            dst[f * 8 + 2] = 0.0f;
-            dst[f * 8 + 3] = 0.0f;
-            dst[f * 8 + 4] = 0.0f;
-            dst[f * 8 + 5] = 0.0f;
-            dst[f * 8 + 6] = src[f * 4 + 2];
-            dst[f * 8 + 7] = src[f * 4 + 3];
-        }
-        return;
-    }
-    // 6ch (5.1) -> 2ch：C/SL/SR 按 -3dB 折入 L/R，LFE 丢弃
-    if (srcCh == 6 && dstCh == 2) {
-        for (int f = 0; f < frames; ++f) {
-            const float c = src[f * 6 + 2] * 0.70710678f;
-            dst[f * 2 + 0] =
-                src[f * 6 + 0] + c + src[f * 6 + 4] * 0.70710678f;
-            dst[f * 2 + 1] =
-                src[f * 6 + 1] + c + src[f * 6 + 5] * 0.70710678f;
-        }
-        return;
-    }
-    // 6ch (5.1) -> 4ch (Quad)：C 折入 L/R，SL/SR 落到 BL/BR，LFE 丢弃
-    if (srcCh == 6 && dstCh == 4) {
-        for (int f = 0; f < frames; ++f) {
-            const float c = src[f * 6 + 2] * 0.70710678f;
-            dst[f * 4 + 0] = src[f * 6 + 0] + c;
-            dst[f * 4 + 1] = src[f * 6 + 1] + c;
-            dst[f * 4 + 2] = src[f * 6 + 4];
-            dst[f * 4 + 3] = src[f * 6 + 5];
-        }
-        return;
-    }
-    // 8ch (7.1) -> 2ch (Stereo)
-    if (srcCh == 8 && dstCh == 2) {
-        for (int f = 0; f < frames; ++f) {
-            float l = src[f * 8 + 0];
-            float r = src[f * 8 + 1];
-            const float c  = src[f * 8 + 2];
-            const float sl = src[f * 8 + 4];
-            const float sr = src[f * 8 + 5];
-            const float bl = src[f * 8 + 6];
-            const float br = src[f * 8 + 7];
-            if (c != 0.0f) {
-                const float ch = c * 0.70710678f;
-                l += ch;
-                r += ch;
-            }
-            if (sl != 0.0f) l += sl * 0.70710678f;
-            if (sr != 0.0f) r += sr * 0.70710678f;
-            if (bl != 0.0f) l += bl * 0.70710678f;
-            if (br != 0.0f) r += br * 0.70710678f;
-            dst[f * 2 + 0] = l;
-            dst[f * 2 + 1] = r;
-        }
-        return;
-    }
-    // 8ch (7.1) -> 6ch (5.1)
-    if (srcCh == 8 && dstCh == 6) {
-        for (int f = 0; f < frames; ++f) {
-            dst[f * 6 + 0] = src[f * 8 + 0];
-            dst[f * 6 + 1] = src[f * 8 + 1];
-            dst[f * 6 + 2] = src[f * 8 + 2];
-            dst[f * 6 + 3] = src[f * 8 + 3];
-            dst[f * 6 + 4] = src[f * 8 + 4] + src[f * 8 + 6] * 0.70710678f;
-            dst[f * 6 + 5] = src[f * 8 + 5] + src[f * 8 + 7] * 0.70710678f;
-        }
-        return;
-    }
-    // 8ch (7.1) -> 4ch (Quad)：C 折入 L/R，SL/BL、SR/BR 合到 BL/BR
-    if (srcCh == 8 && dstCh == 4) {
-        for (int f = 0; f < frames; ++f) {
-            const float c = src[f * 8 + 2] * 0.70710678f;
-            dst[f * 4 + 0] = src[f * 8 + 0] + c;
-            dst[f * 4 + 1] = src[f * 8 + 1] + c;
-            dst[f * 4 + 2] = src[f * 8 + 4] + src[f * 8 + 6] * 0.70710678f;
-            dst[f * 4 + 3] = src[f * 8 + 5] + src[f * 8 + 7] * 0.70710678f;
-        }
-        return;
-    }
-    // 2ch (Stereo) -> 多声道扩展 (前两声道直通，其余静音)
-    if (srcCh == 2 && dstCh > 2) {
-        for (int f = 0; f < frames; ++f) {
-            dst[f * dstCh + 0] = src[f * 2 + 0];
-            dst[f * dstCh + 1] = src[f * 2 + 1];
-            for (int c = 2; c < dstCh; ++c) {
-                dst[f * dstCh + c] = 0.0f;
-            }
-        }
-        return;
-    }
-    // 通用回退：按公共通道数复制，目标多余通道补零
-    const int copyCh = (srcCh < dstCh) ? srcCh : dstCh;
-    for (int f = 0; f < frames; ++f) {
-        for (int c = 0; c < copyCh; ++c) {
-            dst[f * dstCh + c] = src[f * srcCh + c];
-        }
-        for (int c = copyCh; c < dstCh; ++c) {
-            dst[f * dstCh + c] = 0.0f;
-        }
-    }
+    chmap_scatter_discrete(src, srcCh, dst, dstCh, frames);
 }
+
+// 离散逐声道专用适配在 VaioChannelMap.h：按声道布局位置
+// 映射截断/补零，绝不折叠——多出的声道丢弃（r46 user 裁
+// 定）。其表体已于第五十五轮收编至 engine/chain/
+// channel_map.h（VaioChannelMap.h 现为委托垫片），数值单测
+// channel_map_test 守回归。
 
 // 环数据格式归一：实现已抽到 VaioSampleConvert.h（格式升级一期，
 // 2026-11-12），按（格式类别， 容器位深， 有效位深）分发，宿主门禁
@@ -584,6 +643,68 @@ void RemapInterleavedAudio(const float* src, int srcCh, float* dst, int dstCh, i
 // 成 float 位型——电平全红、输出破碎、旁路近静音；一期之前靠引脚
 // 表「32 位恒 float、16 位恒 PCM」的隐含契约按位深分发，24 位起该
 // 契约由共享头 FormatKind/ValidBitsPerSample 显式承载。
+
+// 混音格式分类（§1.2 写侧）：共享模式常见 float32 或 PCM16/32；
+// EXTENSIBLE 时真子格式在 SubFormat GUID——其 Data1 即 WAVE 格
+// 式标签（1=PCM、3=IEEE float），尾部为固定 WAVE 子格式后缀。
+// 主路与监听镜像共用本分类；不支持的组合返回 false，调用方走
+// 诚实失败/降级路径，不带病灌字节。tagOut/bitsOut 供失败注记。
+bool ClassifyMixFormat(const WAVEFORMATEX* fmt, bool* isFloat,
+                       ULONG* bits, DWORD* tagOut, WORD* bitsOut) {
+    DWORD subTag = 0;
+    if (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+        fmt->cbSize >=
+            (WORD)(sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))) {
+        const WAVEFORMATEXTENSIBLE* ext =
+            reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
+        static const BYTE kWaveTail[8] = {0x80, 0x00, 0x00, 0xAA,
+                                          0x00, 0x38, 0x9B, 0x71};
+        if (ext->SubFormat.Data2 == 0 && ext->SubFormat.Data3 == 0x0010 &&
+            memcmp(ext->SubFormat.Data4, kWaveTail, 8) == 0) {
+            subTag = ext->SubFormat.Data1;
+        }
+    }
+    const DWORD tag = subTag ? subTag : (DWORD)fmt->wFormatTag;
+    const WORD b = fmt->wBitsPerSample;
+    if (tagOut) *tagOut = tag;
+    if (bitsOut) *bitsOut = b;
+    if (tag == WAVE_FORMAT_IEEE_FLOAT && b == 32) {
+        *isFloat = true;
+        *bits = 32;
+        return true;
+    }
+    if (tag == WAVE_FORMAT_PCM && (b == 16 || b == 32)) {
+        *isFloat = false;
+        *bits = b;
+        return true;
+    }
+    return false;
+}
+
+// float32 交织帧 → WASAPI 渲染缓冲的格式转换写（与读侧归一对
+// 称，§1.2）：float 直通、PCM16/32 钳位量化。主路与镜像共用。
+void WriteFramesConverted(BYTE* pDst, const float* src, int samples,
+                          bool isFloat, ULONG bits) {
+    if (isFloat) {
+        memcpy(pDst, src, (size_t)samples * sizeof(float));
+    } else if (bits == 16) {
+        int16_t* d = reinterpret_cast<int16_t*>(pDst);
+        for (int s = 0; s < samples; ++s) {
+            float v = src[s];
+            if (v > 1.0f) v = 1.0f;
+            else if (v < -1.0f) v = -1.0f;
+            d[s] = (int16_t)(v * 32767.0f);
+        }
+    } else {  // PCM 32
+        int32_t* d = reinterpret_cast<int32_t*>(pDst);
+        for (int s = 0; s < samples; ++s) {
+            double v = (double)src[s];
+            if (v > 1.0) v = 1.0;
+            else if (v < -1.0) v = -1.0;
+            d[s] = (int32_t)(v * 2147483647.0);
+        }
+    }
+}
 
 // 线性插值重采样（环速率 → 输出速率，同 §1.2）：两端格式各自
 // 独立协商（引脚表 44100–192000），泵历史上 1:1 逐帧消费、无重
@@ -620,12 +741,17 @@ void ReplayMirroredParams() {
         const MirrorEnt& e = g_mirror[i];
         if (strcmp(e.id, "channels.countMode") == 0) {
             const int32_t m = e.isFloat ? (int32_t)e.f : e.i;
-            g_vaio.countMode = (m != 0) ? 1 : 0;
+            g_vaio.countMode.store((m != 0) ? 1 : 0, std::memory_order_release);
             continue;
         }
         if (strcmp(e.id, "channels.count") == 0) {
             const int32_t c = e.isFloat ? (int32_t)e.f : e.i;
             if (c == 2 || c == 4 || c == 6 || c == 8) g_vaio.manualChannels = c;
+            continue;
+        }
+        if (strcmp(e.id, "channels.mode") == 0) {
+            const int32_t mode = (e.isFloat ? (int32_t)e.f : e.i) != 0 ? 1 : 0;
+            (void)SetEngineMode(mode);
             continue;
         }
         const void* v = e.isFloat ? (const void*)&e.f : (const void*)&e.i;
@@ -639,8 +765,18 @@ void ReplayMirroredParams() {
 
 void ApplyParamsString(const char* s) {
     if (!s || !*s || !g_vaio.pEngine || !g_vaio.fnSetParam) return;
-    char buf[4096] = {0};
-    strncpy_s(buf, s, sizeof(buf) - 1);
+    /* [审查 L1 2026-11-25] 参数串缓冲按载荷实长动态分配：旧固定
+     * 4096 字节在参数表增长后会静默截断尾部参数（现全量约 2.7KB）。
+     * 防御顶 64KB（远超契约规模），超顶记 paramsFailed 并整串拒收，
+     * 不再出现「截断后半截生效」的静默错误。 */
+    const size_t len = strlen(s);
+    if (len > 64u * 1024u) {
+        ++g_vaio.paramsFailed;
+        return;
+    }
+    std::vector<char> bufStorage(len + 1);
+    char* buf = bufStorage.data();
+    memcpy(buf, s, len + 1);
     for (char* tok = strtok(buf, ";"); tok != nullptr; tok = strtok(nullptr, ";")) {
         char* eq = strchr(tok, '=');
         if (!eq || eq == tok) {
@@ -653,12 +789,19 @@ void ApplyParamsString(const char* s) {
         if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
             const float f = (float)atof(vs);
             MirrorSet(id, true, &f);
+            if (strcmp(id, "channels.mode") == 0) {
+                if (SetEngineMode(((int)f != 0) ? 1 : 0))
+                    ++g_vaio.paramsApplied;
+                else
+                    ++g_vaio.paramsFailed;
+            }
             if (strcmp(id, "channels.countMode") == 0) {
-                g_vaio.countMode = ((int)f != 0) ? 1 : 0;
+                g_vaio.countMode.store(((int)f != 0) ? 1 : 0,
+                                       std::memory_order_release);
             } else if (strcmp(id, "channels.count") == 0) {
                 const int32_t cnt = (int32_t)f;
                 if (cnt == 2 || cnt == 4 || cnt == 6 || cnt == 8) g_vaio.manualChannels = cnt;
-            } else {
+            } else if (strcmp(id, "channels.mode") != 0) {
                 if (g_vaio.fnSetParam(g_vaio.pEngine, id, &f, 4) != 0) {
                     ++g_vaio.paramsFailed;
                 } else {
@@ -668,11 +811,18 @@ void ApplyParamsString(const char* s) {
         } else {
             const int32_t iv = (int32_t)atoi(vs);
             MirrorSet(id, false, &iv);
+            if (strcmp(id, "channels.mode") == 0) {
+                if (SetEngineMode((iv != 0) ? 1 : 0))
+                    ++g_vaio.paramsApplied;
+                else
+                    ++g_vaio.paramsFailed;
+            }
             if (strcmp(id, "channels.countMode") == 0) {
-                g_vaio.countMode = (iv != 0) ? 1 : 0;
+                g_vaio.countMode.store((iv != 0) ? 1 : 0,
+                                       std::memory_order_release);
             } else if (strcmp(id, "channels.count") == 0) {
                 if (iv == 2 || iv == 4 || iv == 6 || iv == 8) g_vaio.manualChannels = iv;
-            } else {
+            } else if (strcmp(id, "channels.mode") != 0) {
                 if (g_vaio.fnSetParam(g_vaio.pEngine, id, &iv, 4) != 0) {
                     ++g_vaio.paramsFailed;
                 } else {
@@ -683,7 +833,74 @@ void ApplyParamsString(const char* s) {
     }
 }
 
+// 处理后环生产（r65 S2，泵线程内调用）：引擎输出（scratchProcOut，
+// 输出率）→ 重采样到环率 → 按声道模式适配到环宽 → 按环格式量化
+// → 写处理后环载荷并推进生产计数（数据先行、计数后行，与内核
+// 写渲染环同序）。消费者（驱动录制读端）落后超一圈时按既有
+// snap 纪律丢旧，不阻塞生产者。格式组合不支持时整块写静音
+// （时序维持、内容诚实），与环读侧的格式契约外口径一致。
+static void WriteProcessedRingBlock(UINT32 framesToProcess, int safeEngineCh,
+                                    ULONG outRate, ULONG ringRate,
+                                    ULONG ringFmtKind, ULONG ringBits,
+                                    ULONG ringValidBits, ULONG blockAlign) {
+    /* [审查 L5 2026-11-25] 写处理后环用它自己的 procBlockAlign
+     * （MAP 应答回填），不再借渲染环的 blockAlign——旧写法是隐性
+     * 耦合（当前内核两侧恒相等才没出事）。未映射时回退入参。 */
+    const ULONG effBlockAlign =
+        g_vaio.procBlockAlign ? g_vaio.procBlockAlign : blockAlign;
+    if (!g_vaio.pProcHeader || !g_vaio.pProcPayload ||
+        g_vaio.procDataSize == 0 || effBlockAlign == 0) {
+        return;
+    }
+    const int ringCh = (int)(g_vaio.ringChannels ? g_vaio.ringChannels : 2);
+    // 1) 速率适配（引擎宽）：ratio = 源率/目标率，与环读侧同式。
+    const double ratio = (double)outRate / (double)ringRate;
+    int dstFrames = (int)(((double)framesToProcess - g_vaio.procPhase) / ratio);
+    if (dstFrames < 0) dstFrames = 0;
+    if (dstFrames > VaioBridgeCtl::kMaxFrames) dstFrames = VaioBridgeCtl::kMaxFrames;
+    if (dstFrames > 0) {
+        ResampleLinear(g_vaio.scratchProcOut, (int)framesToProcess,
+                       g_vaio.scratchProcRate, dstFrames, safeEngineCh,
+                       g_vaio.procPhase, ratio);
+    }
+    g_vaio.procPhase =
+        g_vaio.procPhase + (double)dstFrames * ratio - (double)framesToProcess;
+    if (dstFrames == 0) return;
+    // 2) 声道适配到环宽（离散截断 / 矩阵重映射，与主路同口径）。
+    if (g_vaio.chanMode == 1) {
+        VaioTruncateScatter(g_vaio.scratchProcRate, safeEngineCh,
+                            g_vaio.scratchProcRing, ringCh, dstFrames);
+    } else {
+        RemapInterleavedAudio(g_vaio.scratchProcRate, safeEngineCh,
+                              g_vaio.scratchProcRing, ringCh, dstFrames);
+    }
+    // 3) 量化到环格式并写入载荷（环绕两段拷贝），最后推进计数。
+    const ULONG bytes = (ULONG)dstFrames * effBlockAlign;
+    if (!VaioRingFormatSupported(ringFmtKind, ringBits, ringValidBits)) {
+        memset(g_vaio.scratchProcRaw, 0, bytes);
+    } else {
+        VaioConvertFloatToRing(g_vaio.scratchProcRing, g_vaio.scratchProcRaw,
+                               dstFrames, ringCh, ringFmtKind, ringBits,
+                               ringValidBits);
+    }
+    const ULONG dataSize = g_vaio.procDataSize;
+    ULONG writeOffset = (ULONG)(g_vaio.procBytesWritten % dataSize);
+    ULONG chunk1 = dataSize - writeOffset;
+    if (chunk1 >= bytes) {
+        memcpy(g_vaio.pProcPayload + writeOffset, g_vaio.scratchProcRaw, bytes);
+    } else {
+        memcpy(g_vaio.pProcPayload + writeOffset, g_vaio.scratchProcRaw, chunk1);
+        memcpy(g_vaio.pProcPayload, g_vaio.scratchProcRaw + chunk1,
+               bytes - chunk1);
+    }
+    g_vaio.procBytesWritten += bytes;
+    g_vaio.pProcHeader->WriteOffset =
+        (ULONG)(g_vaio.procBytesWritten % dataSize);
+    g_vaio.pProcHeader->TotalBytesWritten = g_vaio.procBytesWritten;
+}
+
 // RT 专用线程：零锁零分配音频泵
+
 DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     // 注册 MMCSS Pro Audio 优先级调度
     DWORD taskIndex = 0;
@@ -779,7 +996,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     int renderFailRounds = 0;
     HRESULT lastRenderHr = S_OK;
     bool bitsNoteWritten = false;
-    {
+    if (g_vaio.pAudioClient) {
         const HRESULT hrStart = g_vaio.pAudioClient->Start();
         if (FAILED(hrStart)) {
             lastRenderHr = hrStart;
@@ -788,6 +1005,10 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         } else {
             renderStarted = true;
         }
+    } else {
+        // VAIO 出无镜像：无渲染客户端，泵环时钟自驱（见循环内
+        // 无客户端节拍分支），不存在 Start 失败态。
+        renderStarted = true;
     }
 
     while (!InterlockedCompareExchange(&g_vaio.stopEvent, 0, 0)) {
@@ -843,16 +1064,22 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 snapKind == pHeader->FormatKind &&
                 snapValid == pHeader->ValidBitsPerSample;
             if (snapConsistent) {
+                // C2 驱动审计（2026-11-18）：帧形判定补入 BlockAlign 本身。
+                // 旧口径只认声道/位深/kind/valid——若某格式的 BlockAlign
+                // 单独漂移（非常规/畸形格式，或驱动换格式路径只改了
+                // BlockAlign），桥会继续按旧块宽读环，帧内永久错位。
+                // snapAlign==0 是旧驱动的空值，不采纳、不触发。
                 const bool frameShapeChanged =
                     (snapCh > 0 && snapCh != ringChannels) ||
                     (snapBits > 0 && snapBits != ringBits) ||
                     (snapKind != 0 && snapKind != ringFmtKind) ||
-                    (snapKind != 0 && snapValid != ringValidBits);
+                    (snapKind != 0 && snapValid != ringValidBits) ||
+                    (snapAlign > 0 && snapAlign != g_vaio.ringBlockAlign);
                 if (snapCh > 0 && snapCh != ringChannels) {
                     ringChannels = snapCh;
                     g_vaio.ringChannels = ringChannels;
-                    if (g_vaio.countMode == 0) {
-                        SetEngineChannels((int32_t)ringChannels);
+                    if (g_vaio.countMode.load(std::memory_order_acquire) == 0) {
+                        PostEngineGeometryIntent((int32_t)ringChannels);
                     }
                 }
                 if (snapBits > 0 && snapBits != ringBits) {
@@ -887,6 +1114,24 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             }
         }
 
+        UINT32 framesToProcess = 0;
+        if (!g_vaio.pAudioClient) {
+            // VAIO 出无镜像：环时钟自驱——按环内可读帧数推进，
+            // 无数据短睡等下一轮（stopEvent 在循环头复查）。
+            const ULONGLONG twNow = pHeader ? pHeader->TotalBytesWritten : 0;
+            ULONGLONG availNow =
+                twNow > userBytesRead ? twNow - userBytesRead : 0;
+            if (availNow > (ULONGLONG)dataSize) availNow = dataSize;
+            const ULONG availFr =
+                blockAlign > 0 ? (ULONG)(availNow / blockAlign) : 0;
+            framesToProcess = availFr > 512 ? 512 : availFr;
+            if (framesToProcess == 0) {
+                // 无数据：带上界事件等待后回循环头复查 stopEvent
+                // （D3 纪律：泵内零 Sleep；事件永不置位、上界即节拍）。
+                vmcore::WaitAudioPeriod(g_vaio.hAudioEvent, 2);
+                continue;
+            }
+        } else {
         UINT32 padFrames = 0;
         HRESULT hr = g_vaio.pAudioClient->GetCurrentPadding(&padFrames);
         if (FAILED(hr)) {
@@ -918,10 +1163,11 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         }
 
         // 单次处理块上限钳制在 512 帧，防止突发大块拉高瞬时延迟
-        UINT32 framesToProcess = (framesNeeded > 512) ? 512 : framesNeeded;
+        framesToProcess = (framesNeeded > 512) ? 512 : framesNeeded;
         if (framesToProcess > (UINT32)VaioBridgeCtl::kMaxFrames) {
             framesToProcess = (UINT32)VaioBridgeCtl::kMaxFrames;
         }
+        }  // else (pAudioClient 在场：WASAPI 节拍)
 
         // 本块的环帧消费量（速率归一）：输出 framesToProcess 帧
         // 消耗 framesToProcess × inRatio 个环帧，分数部分以
@@ -946,11 +1192,15 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         ULONGLONG availBytes = 0;
         if (totalWritten < userBytesRead) {
             // 内核重置或驱动重启：跟进对齐到当前写入位置，防止死锁滞后
+            // （C2：计入 cursorResets，status 可见）
+            InterlockedIncrement(&g_vaio.cursorResets);
             userBytesRead = totalWritten;
         } else if (totalWritten > userBytesRead) {
             availBytes = totalWritten - userBytesRead;
             // 环形缓冲覆写超载处理：若落后超过一整圈，强制跟进到最新一圈头部
+            // （C2：计入 overrunDrops，status 可见）
             if (availBytes > (ULONGLONG)dataSize) {
+                InterlockedIncrement(&g_vaio.overrunDrops);
                 availBytes = (ULONGLONG)dataSize;
                 userBytesRead = totalWritten - availBytes;
             }
@@ -959,9 +1209,28 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         const ULONG availFrames = blockAlign > 0 ? (ULONG)(availBytes / blockAlign) : 0;
         const ULONG minAvail = wholeInFrames > 0 ? wholeInFrames : 1;
 
+        // 本块 scratchIn 的交织宽度：真实输入恒 ringChannels；
+        // kind3 测试注入按引擎宽度填（见下），下游峰值/重映射
+        // 一律按 inCh 解释。
+        int inCh = (int)ringChannels;
         // 测试信号注入面（优先覆盖真实输入）
         if (g_vaio.tc.testKind != 0) {
-            vmcore::FillTestSignalN(&g_vaio.tc, g_vaio.scratchIn, (long)framesToProcess, (int)ringChannels);
+            int injCh = (int)ringChannels;
+            if (g_vaio.tc.testKind == 3) {
+                // 第四十五轮 S4：文件/波形注入宽 = min(文件声道，
+                // 引擎声道)——旧口径按 ringChannels 填，端点流格
+                // 式为双声道时 7.1 测试文件在泵内被截断只剩
+                // FL/FR（宾机实证）。kind1/2 只写 ch0/1，维持
+                // ring 宽旧行为。scratchIn 预分配恒 8 宽，安全。
+                const int engCh0 = (int)InterlockedCompareExchange(
+                    (volatile LONG*)&g_vaio.engineChannels, 0, 0);
+                const int safe0 =
+                    (engCh0 == 4 || engCh0 == 6 || engCh0 == 8) ? engCh0 : 2;
+                const int fileCh = g_vaio.tc.testFileCh;
+                injCh = fileCh < 1 ? 1 : (fileCh > safe0 ? safe0 : fileCh);
+                inCh = injCh;
+            }
+            vmcore::FillTestSignalN(&g_vaio.tc, g_vaio.scratchIn, (long)framesToProcess, injCh);
             // 测试注入时，虚拟声卡输入的音频同步步进丢弃，保持时序不滞后
             if (availFrames >= wholeInFrames) {
                 userBytesRead += wholeInFrames * blockAlign;
@@ -1121,36 +1390,101 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
 
         // 计算输入峰值
         float curPeakIn = 0.0f;
-        const int inSampleCount = (int)(framesToProcess * ringChannels);
+        const int inSampleCount = (int)(framesToProcess * (UINT32)inCh);
         for (int s = 0; s < inSampleCount; ++s) {
             float val = fabsf(g_vaio.scratchIn[s]);
             if (val > curPeakIn) curPeakIn = val;
         }
         g_vaio.peakIn = (double)curPeakIn;
 
+        auradsp_geometry activeGeometry{0, 0, 0};
+        const bool haveActive = g_vaio.fnGetActiveGeometry &&
+            g_vaio.fnGetActiveGeometry(g_vaio.pEngine, &activeGeometry) == AURADSP_OK;
+        aurahost::GeometrySnapshot requestedSnapshot{};
+        const bool haveRequested = g_vaio.requestedGeometry.Load(&requestedSnapshot);
+        auradsp_geometry expectedGeometry = activeGeometry;
+        if (haveRequested) {
+            expectedGeometry = auradsp_geometry{requestedSnapshot.generation,
+                                                requestedSnapshot.channels,
+                                                requestedSnapshot.mode};
+        }
+        const bool geometryReady = haveActive && haveRequested &&
+            activeGeometry.generation == requestedSnapshot.generation &&
+            activeGeometry.channels == requestedSnapshot.channels &&
+            activeGeometry.mode == requestedSnapshot.mode;
+        if (geometryReady) {
+            expectedGeometry = activeGeometry;
+            InterlockedExchange((volatile LONG*)&g_vaio.engineChannels,
+                                activeGeometry.channels);
+            InterlockedExchange((volatile LONG*)&g_vaio.chanMode,
+                                activeGeometry.mode);
+        }
         const int engineCh = (int)InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
         const int safeEngineCh = (engineCh == 4 || engineCh == 6 || engineCh == 8) ? engineCh : 2;
 
         bool enginePathRan = false;
         if (g_vaio.userBypass) {
             // 用户旁路：直通，不跑 DSP
-            RemapInterleavedAudio(g_vaio.scratchIn, (int)ringChannels, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
-        } else if (g_vaio.pEngine && g_vaio.fnProcess) {
+            RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+            // VAIO 出时处理后环的源恒为 scratchProcOut：旁路的
+            // 「处理结果」即输入重映射，同填一份引擎宽。
+            if (g_vaio.outputVaio) {
+                RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchProcOut, safeEngineCh, (int)framesToProcess);
+            }
+        } else if (g_vaio.pEngine && g_vaio.fnProcessGeometry) {
             enginePathRan = true;
             // P3 静音门控（单组）：GATED 时整块写零、跳过 DSP；测试注入是
             // 信号、用户旁路已提前返回，两者都不门控。
             const bool gateOn = g_vaio.gate.enabled && g_vaio.tc.testKind == 0;
-            if (gateOn && g_vaio.gate.Tick((float)curPeakIn, (long long)framesToProcess)) {
+            if (!geometryReady) {
+                // 保留旧 engineChannels/chanMode 给输出环；用 active 宽私有
+                // scratch 推进一代，过渡输出静音，不跨代解释真实样本。
+                if (haveActive) {
+                    float transitionIn[256 * 8];
+                    float transitionOut[256 * 8];
+                    UINT32 left = framesToProcess;
+                    while (left > 0) {
+                        const UINT32 chunk = left > 256 ? 256 : left;
+                        memset(transitionIn, 0, sizeof(transitionIn));
+                        (void)g_vaio.fnProcessGeometry(
+                            g_vaio.pEngine, transitionIn, transitionOut, (int)chunk,
+                            &expectedGeometry);
+                        left -= chunk;
+                    }
+                }
+                memset(g_vaio.scratchOut, 0,
+                       (size_t)framesToProcess * wasapiChannels * sizeof(float));
+                memset(g_vaio.scratchProcOut, 0,
+                       (size_t)framesToProcess * safeEngineCh * sizeof(float));
+                g_vaio.peakOut = 0.0;
+                if (g_vaio.gate.enabled) g_vaio.gate.NoteOutput(0.0f);
+            } else if (gateOn && g_vaio.gate.Tick((float)curPeakIn, (long long)framesToProcess)) {
                 memset(g_vaio.scratchOut, 0, (size_t)framesToProcess * wasapiChannels * sizeof(float));
                 memset(g_vaio.scratchProcOut, 0, (size_t)framesToProcess * safeEngineCh * sizeof(float));
                 if (g_vaio.gate.enabled) g_vaio.gate.NoteOutput(0.0f);
                 g_vaio.peakOut = 0.0;
             } else {
                 // 1. 将驱动环输入重映射至引擎工作声道数（消除声道步进错位）
-                RemapInterleavedAudio(g_vaio.scratchIn, (int)ringChannels, g_vaio.scratchProcIn, safeEngineCh, (int)framesToProcess);
+                // 离散模式走截断（不折叠，第四十六轮 S2）。
+                if (g_vaio.chanMode == 1) {
+                    VaioTruncateGather(g_vaio.scratchIn, inCh, g_vaio.scratchProcIn, safeEngineCh, (int)framesToProcess);
+                } else {
+                    RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchProcIn, safeEngineCh, (int)framesToProcess);
+                }
+
+                // 第三十九轮取证：引擎输入逐声道峰值保持（start 起算）。
+                for (int f = 0; f < (int)framesToProcess; ++f) {
+                    const float* spk = g_vaio.scratchProcIn + (size_t)f * safeEngineCh;
+                    for (int c = 0; c < safeEngineCh && c < 8; ++c) {
+                        const double a = fabs((double)spk[c]);
+                        if (a > g_vaio.fxChInPk[c]) g_vaio.fxChInPk[c] = a;
+                    }
+                }
 
                 // 2. 21 项音效链处理（交织 float32，严格按 safeEngineCh 步进）
-                g_vaio.fnProcess(g_vaio.pEngine, g_vaio.scratchProcIn, g_vaio.scratchProcOut, (int)framesToProcess);
+                (void)g_vaio.fnProcessGeometry(
+                    g_vaio.pEngine, g_vaio.scratchProcIn, g_vaio.scratchProcOut,
+                    (int)framesToProcess, &expectedGeometry);
 
                 // 3. 计算引擎真实输出峰值
                 float curPeakOut = 0.0f;
@@ -1163,11 +1497,28 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 // P3：记录引擎实际输出峰值，供下一块「尾音已衰完」判据（gated 时 0）。
                 if (g_vaio.gate.enabled) g_vaio.gate.NoteOutput(curPeakOut);
 
+                // 第三十九轮取证：引擎输出逐声道峰值保持（start 起算）。
+                for (int f = 0; f < (int)framesToProcess; ++f) {
+                    const float* spk = g_vaio.scratchProcOut + (size_t)f * safeEngineCh;
+                    for (int c = 0; c < safeEngineCh && c < 8; ++c) {
+                        const double a = fabs((double)spk[c]);
+                        if (a > g_vaio.fxChOutPk[c]) g_vaio.fxChOutPk[c] = a;
+                    }
+                }
+
                 // 4. 将引擎输出重映射至 WASAPI 物理设备声道数
-                RemapInterleavedAudio(g_vaio.scratchProcOut, safeEngineCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+                // 离散模式走截断（引擎宽大于设备宽时多余声道丢弃）。
+                if (g_vaio.chanMode == 1) {
+                    VaioTruncateScatter(g_vaio.scratchProcOut, safeEngineCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+                } else {
+                    RemapInterleavedAudio(g_vaio.scratchProcOut, safeEngineCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+                }
             }
         } else {
-            RemapInterleavedAudio(g_vaio.scratchIn, (int)ringChannels, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+            RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
+            if (g_vaio.outputVaio) {
+                RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchProcOut, safeEngineCh, (int)framesToProcess);
+            }
         }
 
         // 旁路/无引擎路径只做了重映射：峰值与门控尾音仍须按最终输出更新，
@@ -1187,30 +1538,40 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         double pumpUs = (double)(t1.QuadPart - t0.QuadPart) * qpcToUs;
         if (pumpUs > g_vaio.maxPumpUs) g_vaio.maxPumpUs = pumpUs;
 
+        // 写入输出（2×2 分流，r65 S2）：VAIO 出 = 处理后环为
+        // 主路、物理端点仅镜像；WASAPI 出 = 物理端点主路——
+        // r64 的主路静音门控退役，本格恒发声（§五对齐）。
+        if (g_vaio.outputVaio) {
+            WriteProcessedRingBlock(framesToProcess, safeEngineCh, outRate,
+                                    ringRate, ringFmtKind, ringBits,
+                                    ringValidBits, blockAlign);
+            g_vaio.totalPumpedFrames += framesToProcess;
+            renderFailRounds = 0;
+            if (g_vaio.pRenderClient) {
+                // 镜像渲染：同一处理后块（scratchOut 已按镜像宽
+                // 适配）写物理端点；镜像失败不入主路死亡核算。
+                BYTE* pDst = nullptr;
+                const HRESULT hrw =
+                    g_vaio.pRenderClient->GetBuffer(framesToProcess, &pDst);
+                if (SUCCEEDED(hrw) && pDst) {
+                    const int outSamples =
+                        (int)(framesToProcess * wasapiChannels);
+                    WriteFramesConverted(pDst, g_vaio.scratchOut, outSamples,
+                                         outIsFloat, outBits);
+                    g_vaio.pRenderClient->ReleaseBuffer(framesToProcess, 0);
+                }
+            }
+            continue;
+        }
         // 写入 WASAPI 物理输出缓冲区
         BYTE* pDst = nullptr;
-        hr = g_vaio.pRenderClient->GetBuffer(framesToProcess, &pDst);
+        HRESULT hr = g_vaio.pRenderClient->GetBuffer(framesToProcess, &pDst);
         if (SUCCEEDED(hr) && pDst) {
             // 写侧与读侧对称（§1.2）：物理端点混音格式为 PCM 时
             // 必须转换，直接灌 float 字节是同一类格式误读。
             const int outSamples = (int)(framesToProcess * wasapiChannels);
-            if (outIsFloat) {
-                memcpy(pDst, g_vaio.scratchOut, (size_t)outSamples * sizeof(float));
-            } else if (outBits == 16) {
-                int16_t* d = reinterpret_cast<int16_t*>(pDst);
-                for (int s = 0; s < outSamples; ++s) {
-                    float v = g_vaio.scratchOut[s];
-                    if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
-                    d[s] = (int16_t)(v * 32767.0f);
-                }
-            } else {  // PCM 32
-                int32_t* d = reinterpret_cast<int32_t*>(pDst);
-                for (int s = 0; s < outSamples; ++s) {
-                    double v = (double)g_vaio.scratchOut[s];
-                    if (v > 1.0) v = 1.0; else if (v < -1.0) v = -1.0;
-                    d[s] = (int32_t)(v * 2147483647.0);
-                }
-            }
+            WriteFramesConverted(pDst, g_vaio.scratchOut, outSamples,
+                                 outIsFloat, outBits);
             g_vaio.pRenderClient->ReleaseBuffer(framesToProcess, 0);
             // 帧数只计成功写出（细审 R-B 8）：旧实现在
             // GetBuffer 失败轮照常累加，frames 增长会掩盖
@@ -1336,6 +1697,98 @@ int vaio_detect(char* out, int cap) {
     }
     CoUninitialize();
 
+    // 2b. 加载状态三态（2026-11-23）：控制设备可开（或桥在跑）
+    // = ready；打不开时区分「装了但加载失败」与「未安装」——查
+    // Root 枚举下自家硬件 ID（INF 的 Root\AuraVAIO /
+    // Root\AuraVaioDriver，只匹配自家产品）的设备节点与 CM
+    // 问题码，再以 AuraVAIO 端点在场（任意状态）兜底。
+    const char* loadState = driverFound ? "ready" : "absent";
+    ULONG loadProblem = 0;
+    if (!driverFound) {
+        bool nodePresent = false;
+        HDEVINFO devs = SetupDiGetClassDevsW(
+            nullptr, L"Root", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+        if (devs != INVALID_HANDLE_VALUE) {
+            SP_DEVINFO_DATA info = {};
+            info.cbSize = sizeof(SP_DEVINFO_DATA);
+            for (DWORD i = 0; SetupDiEnumDeviceInfo(devs, i, &info); ++i) {
+                wchar_t hwids[512] = {};
+                if (!SetupDiGetDeviceRegistryPropertyW(
+                        devs, &info, SPDRP_HARDWAREID, nullptr,
+                        reinterpret_cast<PBYTE>(hwids),
+                        sizeof(hwids) - sizeof(wchar_t), nullptr)) {
+                    continue;
+                }
+                bool ours = false;
+                for (const wchar_t* hp = hwids; *hp;
+                     hp += wcslen(hp) + 1) {
+                    if (_wcsicmp(hp, L"Root\\AuraVAIO") == 0 ||
+                        _wcsicmp(hp, L"Root\\AuraVaioDriver") == 0) {
+                        ours = true;
+                        break;
+                    }
+                }
+                if (!ours) continue;
+                nodePresent = true;
+                ULONG cmStatus = 0, cmProblem = 0;
+                if (CM_Get_DevNode_Status(&cmStatus, &cmProblem,
+                                          info.DevInst, 0) == CR_SUCCESS) {
+                    loadProblem = cmProblem;
+                }
+                break;
+            }
+            SetupDiDestroyDeviceInfoList(devs);
+        }
+        bool endpointPresent = false;
+        if (!nodePresent) {
+            // 本节在 detect 的 CoUninitialize 之后，COM 需自理。
+            const HRESULT hrCo2 = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            IMMDeviceEnumerator* pEnum2 = nullptr;
+            if (SUCCEEDED(CoCreateInstance(
+                    __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                    __uuidof(IMMDeviceEnumerator), (void**)&pEnum2)) &&
+                pEnum2) {
+                for (EDataFlow flow : {eRender, eCapture}) {
+                    IMMDeviceCollection* pCol2 = nullptr;
+                    if (SUCCEEDED(pEnum2->EnumAudioEndpoints(
+                            flow, DEVICE_STATEMASK_ALL, &pCol2)) &&
+                        pCol2) {
+                        UINT cnt2 = 0;
+                        pCol2->GetCount(&cnt2);
+                        for (UINT i = 0; i < cnt2 && !endpointPresent;
+                             ++i) {
+                            IMMDevice* pDev2 = nullptr;
+                            if (FAILED(pCol2->Item(i, &pDev2)) || !pDev2)
+                                continue;
+                            IPropertyStore* pProp2 = nullptr;
+                            if (SUCCEEDED(pDev2->OpenPropertyStore(
+                                    STGM_READ, &pProp2)) &&
+                                pProp2) {
+                                PROPVARIANT var2;
+                                PropVariantInit(&var2);
+                                if (SUCCEEDED(pProp2->GetValue(
+                                        PKEY_Device_FriendlyName,
+                                        &var2)) &&
+                                    var2.pwszVal &&
+                                    ContainsCI(WideToUtf8(var2.pwszVal),
+                                               "AuraVAIO")) {
+                                    endpointPresent = true;
+                                }
+                                PropVariantClear(&var2);
+                                pProp2->Release();
+                            }
+                            pDev2->Release();
+                        }
+                        pCol2->Release();
+                    }
+                }
+                pEnum2->Release();
+            }
+            if (SUCCEEDED(hrCo2)) CoUninitialize();
+        }
+        if (nodePresent || endpointPresent) loadState = "failed";
+    }
+
     // 3. 构建输出 JSON
     // 全面复审 S5（VAIO-9)：运行支的 st 是合成值（不碰控制设备）、
     // ActiveRender/Capture 恒 0——与「真无活跃流」不可分辨。此前
@@ -1346,14 +1799,16 @@ int vaio_detect(char* out, int cap) {
     int n = _snprintf_s(
         out, (size_t)cap, _TRUNCATE,
         "{\"found\":%s,\"driverVersion\":\"%lu.%lu.%lu\",\"track\":\"%s\",\"kmdf\":\"%lu.%lu\","
-        "\"sampleRate\":%lu,\"channels\":%lu,\"bits\":%lu",
+        "\"sampleRate\":%lu,\"channels\":%lu,\"bits\":%lu,\"loadState\":\"%s\",\"loadProblem\":%lu",
         driverFound ? "true" : "false",
         ver.DriverVersionMajor, ver.DriverVersionMinor, ver.DriverBuildNumber,
         (ver.Track == 1) ? "modern" : "legacy",
         ver.KmdfMajor, ver.KmdfMinor,
         st.SampleRate ? st.SampleRate : 48000,
         st.Channels ? st.Channels : 2,
-        st.BitsPerSample ? st.BitsPerSample : 32
+        st.BitsPerSample ? st.BitsPerSample : 32,
+        loadState,
+        loadProblem
     );
     if (n < 0) return -1;
     if (!bridgeRunning) {
@@ -1390,12 +1845,17 @@ int vaio_detect(char* out, int cap) {
     return n;
 }
 
-int vaio_start(const char* engine_dll, const char* params_json, const char* output_endpoint_substr) {
+int vaio_start(const char* engine_dll, const char* params_json, const char* output_endpoint_substr,
+               int monitor_mirror, int output_vaio) {
     if (InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;  // 幂等成功
 
     // 复位状态
     memset(&g_vaio.tc, 0, sizeof(g_vaio.tc));
     g_vaio.userBypass = 0;
+    // 本地监听门（2026-11-23 B 案）：start 配置即决议，无运行期状态。
+    g_vaio.monitorEnabled = (monitor_mirror != 0);
+    // 2×2 输出轴（r65 S2）：start 配置即决议。
+    g_vaio.outputVaio = (output_vaio != 0);
     g_vaio.totalPumpedFrames = 0;
     g_vaio.peakIn = 0.0;
     g_vaio.peakOut = 0.0;
@@ -1404,12 +1864,15 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.note[0] = '\0';
     g_vaio.paramsApplied = 0;
     g_vaio.paramsFailed = 0;
-    g_vaio.countMode = 0;
+    g_vaio.countMode.store(0, std::memory_order_release);
     g_vaio.manualChannels = 2;
     g_vaio.engineChannels = 2;
+    g_vaio.geometryIntents.Clear();
     // S4 取证复位（泵线程启动后重新采集本会话的首块证据）。
     InterlockedExchange(&g_vaio.fxDone, 0);
     InterlockedExchange(&g_vaio.fmtResyncs, 0);
+    InterlockedExchange(&g_vaio.cursorResets, 0);
+    InterlockedExchange(&g_vaio.overrunDrops, 0);
     InterlockedExchange(&g_vaio.phaseResyncs, 0);
     InterlockedExchange(&g_vaio.phaseSkew, 0);
     // S3b 帧相位自愈复位（每 start 从未换相位状态开始）。
@@ -1478,7 +1941,56 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     g_vaio.pMappedRing = mapResp.UserAddress;
     g_vaio.pRingHeader = reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(mapResp.UserAddress);
-    g_vaio.pRingPayload = (BYTE*)mapResp.UserAddress + g_vaio.pRingHeader->DataOffsetBytes;
+    // 录制端点静音（2026-11-23 A 案）：桥在场期间驱动录制读端
+    // 喂静音——VAIO 麦克风端点不再回放处理前的原始渲染流。
+    // 拆映射前由 UnmapAndCloseRing 清 0，桥进程崩溃由驱动
+    // Cleanup 兜底清 0；旧驱动不读此字段（原 Reserved），无感。
+    g_vaio.pRingHeader->CaptureMuted = 1;
+    if (g_vaio.outputVaio) {
+        // 2×2 S2：映射处理后环并把录制源切到处理后环。旧驱动无
+        // 此 IOCTL → 明确失败（App 侧回落口径见 S4），不带病运行。
+        AURA_VAIO_MAP_REQUEST procReq = {0};
+        AURA_VAIO_MAP_RESPONSE procResp = {0};
+        DWORD procRet = 0;
+        const BOOL pok = DeviceIoControl(
+            g_vaio.hControlDev,
+            IOCTL_AURAVAIO_MAP_PROCESSED_RING,
+            &procReq, sizeof(procReq),
+            &procResp, sizeof(procResp),
+            &procRet,
+            nullptr
+        );
+        if (!pok || procResp.UserAddress == nullptr) {
+            snprintf(g_vaio.note, sizeof(g_vaio.note),
+                     "map-processed-ring-failed: %lu", GetLastError());
+            UnmapAndCloseRing();
+            g_vaio.startRc = -14;
+            return -14;
+        }
+        g_vaio.pProcMapped = procResp.UserAddress;
+        g_vaio.pProcHeader =
+            reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(procResp.UserAddress);
+        g_vaio.pProcPayload = (BYTE*)procResp.UserAddress +
+            (procResp.HeaderSizeBytes ? procResp.HeaderSizeBytes
+                                      : g_vaio.pProcHeader->DataOffsetBytes);
+        g_vaio.procDataSize = procResp.DataSizeBytes
+                                  ? procResp.DataSizeBytes
+                                  : g_vaio.pProcHeader->DataSizeBytes;
+        g_vaio.procBlockAlign = procResp.BlockAlign
+                                    ? procResp.BlockAlign
+                                    : g_vaio.pProcHeader->BlockAlign;
+        g_vaio.procBytesWritten = g_vaio.pProcHeader->TotalBytesWritten;
+        g_vaio.procPhase = 0.0;
+        g_vaio.pRingHeader->CaptureSource = AURA_VAIO_CAPTURE_PROCESSED;
+        g_vaio.pRingHeader->CaptureMuted = 0;
+    } else {
+        // WASAPI 输出时：VAIO 麦克风端点必须静音（只有 VAIO 输入 + VAIO 输出时，麦克风才输出处理后的音频）
+        g_vaio.pRingHeader->CaptureSource = AURA_VAIO_CAPTURE_MUTED;
+        g_vaio.pRingHeader->CaptureMuted = 1;
+    }
+    g_vaio.pRingPayload = (BYTE*)mapResp.UserAddress +
+        (mapResp.HeaderSizeBytes ? mapResp.HeaderSizeBytes
+                                 : g_vaio.pRingHeader->DataOffsetBytes);
     // 工作几何以 MAP 应答的内核真值为准（第四轮项 3 / DRV-03 口径）：
     // 此前读共享头副本——头由内核在格式变更时同锁同写、实践中不
     // 分歧，但应答是 IOCTL 当场从内核全局读出的权威值；头字段留
@@ -1523,7 +2035,12 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     unsigned engAbi = 0;
     if (g_vaio.hEngineMod) {
         g_vaio.fnCreate = (FnEngCreate)GetProcAddress(g_vaio.hEngineMod, "auradsp_create");
-        g_vaio.fnProcess = (FnEngProcess)GetProcAddress(g_vaio.hEngineMod, "auradsp_process");
+        g_vaio.fnProcessGeometry = (FnEngProcessGeometry)GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_process_geometry");
+        g_vaio.fnRequestGeometry = (decltype(g_vaio.fnRequestGeometry))GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_request_geometry");
+        g_vaio.fnGetActiveGeometry = (decltype(g_vaio.fnGetActiveGeometry))GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_get_active_geometry");
         g_vaio.fnDestroy = (FnEngDestroy)GetProcAddress(g_vaio.hEngineMod, "auradsp_destroy");
         g_vaio.fnSetParam = (FnEngSetParam)GetProcAddress(g_vaio.hEngineMod, "auradsp_set_param");
         g_vaio.fnGetParam = (FnEngGetParam)GetProcAddress(g_vaio.hEngineMod, "auradsp_get_param");
@@ -1538,8 +2055,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_pluginFns.Resolve(g_vaio.hEngineMod);
     }
 
-    if (!g_vaio.hEngineMod || !g_vaio.fnCreate || !g_vaio.fnProcess ||
-        !g_vaio.fnDestroy || !engAbiFn || engAbi != vmcore::kEngineAbiExpected) {
+    if (!g_vaio.hEngineMod || !g_vaio.fnCreate || !g_vaio.fnProcessGeometry ||
+        !g_vaio.fnDestroy || !g_vaio.fnRequestGeometry ||
+        !g_vaio.fnGetActiveGeometry || !engAbiFn ||
+        engAbi != vmcore::kEngineAbiExpected) {
         if (!engAbiFn || engAbi == vmcore::kEngineAbiExpected)
             snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-load-failed");
         UnmapAndCloseRing();
@@ -1549,6 +2068,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
 
     // 4. 初始化 WASAPI 物理音频播放端点
+    // 2×2 S2：VAIO 出且镜像关时无物理端点（else 分支定输出几何）；
+    // VAIO 出 + 镜像开时本块照常打开镜像目标设备。
+    const bool needWasapi = !g_vaio.outputVaio || g_vaio.monitorEnabled;
+    if (needWasapi) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -1687,39 +2210,16 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.wasapiSampleRate = g_vaio.pMixFormat->nSamplesPerSec > 0 ? g_vaio.pMixFormat->nSamplesPerSec : 48000;
     g_vaio.wasapiChannels = g_vaio.pMixFormat->nChannels > 0 ? g_vaio.pMixFormat->nChannels : 2;
 
-    // 混音格式分类（§1.2 写侧）：共享模式常见 float32 或 PCM16/32；
-    // EXTENSIBLE 时真子格式在 SubFormat GUID——其 Data1 即 WAVE
-    // 格式标签（1=PCM、3=IEEE float），尾部为固定 WAVE 子格式
-    // 后缀。不支持的格式在启动期明确失败，不再带病灌字节。
+    // 混音格式分类（§1.2 写侧，口径见 ClassifyMixFormat）：不
+    // 支持的格式在启动期明确失败，不再带病灌字节。
     {
-        const WAVEFORMATEX* fmt = g_vaio.pMixFormat;
-        DWORD subTag = 0;
-        if (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
-            fmt->cbSize >= (WORD)(sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))) {
-            const WAVEFORMATEXTENSIBLE* ext =
-                reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
-            static const BYTE kWaveTail[8] = {0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
-            if (ext->SubFormat.Data2 == 0 && ext->SubFormat.Data3 == 0x0010 &&
-                memcmp(ext->SubFormat.Data4, kWaveTail, 8) == 0) {
-                subTag = ext->SubFormat.Data1;
-            }
-        }
-        const DWORD tag = subTag ? subTag : (DWORD)fmt->wFormatTag;
-        const WORD bits = fmt->wBitsPerSample;
-        bool okFmt = true;
-        if (tag == WAVE_FORMAT_IEEE_FLOAT && bits == 32) {
-            g_vaio.wasapiIsFloat = true;
-            g_vaio.wasapiBits = 32;
-        } else if (tag == WAVE_FORMAT_PCM && (bits == 16 || bits == 32)) {
-            g_vaio.wasapiIsFloat = false;
-            g_vaio.wasapiBits = bits;
-        } else {
-            okFmt = false;
-        }
-        if (!okFmt) {
+        DWORD tag = 0;
+        WORD fmtBits = 0;
+        if (!ClassifyMixFormat(g_vaio.pMixFormat, &g_vaio.wasapiIsFloat,
+                               &g_vaio.wasapiBits, &tag, &fmtBits)) {
             snprintf(g_vaio.note, sizeof(g_vaio.note),
                      "wasapi-mix-format-unsupported: tag=0x%04lX bits=%u",
-                     (unsigned long)tag, (unsigned)bits);
+                     (unsigned long)tag, (unsigned)fmtBits);
             UnmapAndCloseRing();
             DestroyEngine();
             DestroyWasapi();
@@ -1790,6 +2290,25 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_vaio.startRc = -11;
         return -11;
     }
+    } else {
+        // VAIO 出且镜像关：输出几何跟随驱动环——引擎按环率创建、
+        // 泵环时钟自驱、处理后环即主路（见泵无客户端分支）。
+        g_vaio.wasapiSampleRate =
+            g_vaio.ringSampleRate ? g_vaio.ringSampleRate : 48000;
+        g_vaio.wasapiChannels = g_vaio.ringChannels ? g_vaio.ringChannels : 2;
+        g_vaio.wasapiBufferFrames = 512;
+        // 泵的无数据等待走 WaitAudioPeriod（D3：泵内零 Sleep）——
+        // 无 WASAPI 周期信号可等，建一个永不置位的事件仅作带上界
+        // 的等待句柄（DestroyWasapi 统一回收 hAudioEvent）。
+        g_vaio.hAudioEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!g_vaio.hAudioEvent) {
+            snprintf(g_vaio.note, sizeof(g_vaio.note),
+                     "create-audio-event-failed: %lu", GetLastError());
+            UnmapAndCloseRing();
+            g_vaio.startRc = -9;
+            return -9;
+        }
+    }
 
     // 5. 创建 DSP 引擎 handle (采样率按物理输出采样率或 VAIO 采样率对齐)
     const float engineSr = (float)g_vaio.wasapiSampleRate;
@@ -1803,6 +2322,31 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         return -12;
     }
 
+    auradsp_geometry initialActive{0, 0, 0};
+    if (!g_vaio.fnGetActiveGeometry ||
+        g_vaio.fnGetActiveGeometry(g_vaio.pEngine, &initialActive) != AURADSP_OK ||
+        !aurahost::ValidGeometry({initialActive.generation, initialActive.channels,
+                                  initialActive.mode})) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-geometry-query-failed");
+        UnmapAndCloseRing();
+        DestroyEngine();
+        DestroyWasapi();
+        g_vaio.startRc = -12;
+        return -12;
+    }
+    g_vaio.requestedGeometry.Reset();
+    if (!g_vaio.requestedGeometry.Publish({initialActive.generation,
+                                           initialActive.channels,
+                                           initialActive.mode})) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-geometry-publish-failed");
+        UnmapAndCloseRing();
+        DestroyEngine();
+        DestroyWasapi();
+        g_vaio.startRc = -12;
+        return -12;
+    }
+    g_vaio.engineChannels = initialActive.channels;
+    g_vaio.chanMode = initialActive.mode;
     const int32_t initCh = (int32_t)(g_vaio.ringChannels > 0 ? g_vaio.ringChannels : 2);
     SetEngineChannels(initCh);
 
@@ -1830,12 +2374,36 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     memset(g_vaio.scratchProcOut, 0, scratchBytes);
     memset(g_vaio.scratchRing, 0, scratchBytes);
     memset(g_vaio.scratchRaw, 0, scratchBytes);
+    if (g_vaio.outputVaio) {
+        // 处理后环生产暂存（同 scratch 口径：4096 帧 × 8 声道）。
+        g_vaio.scratchProcRate = (float*)malloc(scratchBytes);
+        g_vaio.scratchProcRing = (float*)malloc(scratchBytes);
+        g_vaio.scratchProcRaw = (BYTE*)malloc(scratchBytes);
+        if (!g_vaio.scratchProcRate || !g_vaio.scratchProcRing ||
+            !g_vaio.scratchProcRaw) {
+            snprintf(g_vaio.note, sizeof(g_vaio.note), "malloc-scratch-failed");
+            FreeScratchBuffers();
+            UnmapAndCloseRing();
+            DestroyEngine();
+            DestroyWasapi();
+            g_vaio.startRc = -11;
+            return -11;
+        }
+        memset(g_vaio.scratchProcRate, 0, scratchBytes);
+        memset(g_vaio.scratchProcRing, 0, scratchBytes);
+        memset(g_vaio.scratchProcRaw, 0, scratchBytes);
+    }
+    // 第三十九轮取证：逐声道峰值保持随 start 清零（单次起桥一轮观测）。
+    for (int c = 0; c < 8; ++c) {
+        g_vaio.fxChInPk[c] = 0;
+        g_vaio.fxChOutPk[c] = 0;
+    }
 
     // 7. 应用初始参数
     ApplyParamsString(params_json);
 
     // 7.1 声道模式决议与同步：根据 countMode 决定实际生效的工作声道数
-    if (g_vaio.countMode == 1) {
+    if (g_vaio.countMode.load(std::memory_order_acquire) == 1) {
         const int32_t manCh = (g_vaio.manualChannels == 4 || g_vaio.manualChannels == 6 || g_vaio.manualChannels == 8)
                                   ? g_vaio.manualChannels : 2;
         SetEngineChannels(manCh);
@@ -1857,9 +2425,21 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         (long long)(g_vaio.wasapiSampleRate ? g_vaio.wasapiSampleRate
                                             : g_vaio.ringSampleRate));
     InterlockedExchange(&g_vaio.stopEvent, 0);
+    if (!StartGeometryWorker()) {
+        FreeScratchBuffers();
+        UnmapAndCloseRing();
+        DestroyEngine();
+        DestroyWasapi();
+        g_vaio.startRc = -12;
+        return -12;
+    }
     g_vaio.hPumpThread = CreateThread(nullptr, 0, VaioPumpThreadProc, nullptr, 0, nullptr);
     if (!g_vaio.hPumpThread) {
         snprintf(g_vaio.note, sizeof(g_vaio.note), "create-pump-thread-failed: %lu", GetLastError());
+        if (!StopGeometryWorker()) {
+            g_vaio.startRc = -12;
+            return -12;
+        }
         FreeScratchBuffers();
         UnmapAndCloseRing();
         DestroyEngine();
@@ -1880,7 +2460,8 @@ int vaio_stop() {
     // vaio_start 在未释放的 WASAPI client 与引擎之上带病重建。
     // 线程已自退出时 WaitForSingleObject 立即返回，拆解安全。
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0) &&
-        !g_vaio.hPumpThread && !g_vaio.pEngine && !g_vaio.pAudioClient &&
+        !g_vaio.hPumpThread && !g_vaio.hGeometryThread &&
+        !g_vaio.hGeometryStop && !g_vaio.pEngine && !g_vaio.pAudioClient &&
         !g_vaio.pMappedRing) {
         return 0;
     }
@@ -1900,10 +2481,15 @@ int vaio_stop() {
         CloseHandle(g_vaio.hPumpThread);
         g_vaio.hPumpThread = nullptr;
     }
+    if (!StopGeometryWorker()) return -6;
 
     FreeTestFile();
     DestroyWasapi();
-    DestroyEngine();
+    {
+        // 控制请求与销毁共用同一序列化边界，避免 stop 与在途请求并发。
+        std::lock_guard<std::mutex> lock(g_geometryMutex);
+        DestroyEngine();
+    }
     UnmapAndCloseRing();
     FreeScratchBuffers();
 
@@ -1931,7 +2517,7 @@ int vaio_status(char* out, int cap) {
         "\"peakIn\":%.4f,\"peakOut\":%.4f,\"maxPumpUs\":%.2f,\"startRc\":%d,\"note\":\"%s\","
         "\"outputEndpoint\":\"%s\",\"engineOk\":%s,\"enginePath\":\"%s\","
         "\"paramsApplied\":%d,\"paramsFailed\":%d,\"bypass\":%ld,\"testKind\":%ld,"
-        "\"gated\":%d,\"idleMs\":%lld",
+        "\"gated\":%d,\"idleMs\":%lld,\"chanMode\":%ld",
         isRunning ? "true" : "false",
         (unsigned long long)g_vaio.totalPumpedFrames,
         g_vaio.wasapiSampleRate ? g_vaio.wasapiSampleRate : g_vaio.ringSampleRate,
@@ -1957,26 +2543,45 @@ int vaio_status(char* out, int cap) {
         InterlockedCompareExchange(&g_vaio.userBypass, 0, 0),
         InterlockedCompareExchange(&g_vaio.tc.testKind, 0, 0),
         (isRunning && g_vaio.gate.enabled && g_vaio.gate.gated) ? 1 : 0,
-        g_vaio.gate.IdleMs()
+        g_vaio.gate.IdleMs(),
+        (long)g_vaio.chanMode
     );
 
     if (n < 0 || n >= cap) return -1;
     int total = n;
     // S4 取证对象（采集完成后才出现；键缺席即未采集，消费者勿猜）。
     if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 1) {
+        // 第三十九轮取证：status 侧回读引擎三值（与泵侧峰值保持同行）。
+        int32_t engFill = -1, engMode = -1, engCount = -1;
+        if (g_vaio.pEngine && g_vaio.fnGetParam) {
+            int32_t v = 0;
+            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.upmix_fill", &v, 4) == 0) engFill = v;
+            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.mode", &v, 4) == 0) engMode = v;
+            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.count", &v, 4) == 0) engCount = v;
+        }
         const int m = _snprintf_s(
             out + total, (size_t)(cap - total), _TRUNCATE,
             ",\"forensics\":{\"tw0\":%llu,\"cur0\":%llu,\"dataSize\":%lu,"
             "\"align\":%lu,\"bits\":%lu,\"rate\":%lu,\"ch\":%lu,"
             "\"raw\":\"%s\",\"peak\":%.4f,\"meanAbs\":%.4f,"
-            "\"peakShift\":%.4f,\"meanAbsShift\":%.4f}",
+            "\"peakShift\":%.4f,\"meanAbsShift\":%.4f,"
+            "\"chInPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
+            "\"chOutPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
+            "\"engFill\":%ld,\"engMode\":%ld,\"engCount\":%ld}",
             (unsigned long long)g_vaio.fxTw0,
             (unsigned long long)g_vaio.fxCur0,
             g_vaio.fxDataSize, g_vaio.fxBlockAlign,
             g_vaio.fxBits, g_vaio.fxRate, g_vaio.fxCh,
             g_vaio.fxRawHex,
             g_vaio.fxPeak, g_vaio.fxMeanAbs,
-            g_vaio.fxPeakShift, g_vaio.fxMeanAbsShift);
+            g_vaio.fxPeakShift, g_vaio.fxMeanAbsShift,
+            g_vaio.fxChInPk[0], g_vaio.fxChInPk[1], g_vaio.fxChInPk[2],
+            g_vaio.fxChInPk[3], g_vaio.fxChInPk[4], g_vaio.fxChInPk[5],
+            g_vaio.fxChInPk[6], g_vaio.fxChInPk[7],
+            g_vaio.fxChOutPk[0], g_vaio.fxChOutPk[1], g_vaio.fxChOutPk[2],
+            g_vaio.fxChOutPk[3], g_vaio.fxChOutPk[4], g_vaio.fxChOutPk[5],
+            g_vaio.fxChOutPk[6], g_vaio.fxChOutPk[7],
+            (long)engFill, (long)engMode, (long)engCount);
         if (m < 0) return -1;
         total += m;
     }
@@ -1986,6 +2591,16 @@ int vaio_status(char* out, int cap) {
             out + total, (size_t)(cap - total), _TRUNCATE,
             ",\"fmtResyncs\":%ld",
             InterlockedCompareExchange(&g_vaio.fmtResyncs, 0, 0));
+        if (m < 0) return -1;
+        total += m;
+    }
+    // C2（2026-11-18）：游标静默钳制改可观测（见 g_vaio 字段注释）。
+    {
+        const int m = _snprintf_s(
+            out + total, (size_t)(cap - total), _TRUNCATE,
+            ",\"cursorResets\":%ld,\"overrunDrops\":%ld",
+            InterlockedCompareExchange(&g_vaio.cursorResets, 0, 0),
+            InterlockedCompareExchange(&g_vaio.overrunDrops, 0, 0));
         if (m < 0) return -1;
         total += m;
     }
@@ -2012,6 +2627,19 @@ int vaio_status(char* out, int cap) {
         if (m < 0) return -1;
         total += m;
     }
+    // 本地监听门（2026-11-23 B 案，恒输出）：1 = 本地出声中。
+    // 2×2 S2 追加：outVaio = 输出轴为 VAIO；procRing = 处理后环
+    // 已映射（CaptureSource 已置处理后环）。
+    {
+        const int m = _snprintf_s(
+            out + total, (size_t)(cap - total), _TRUNCATE,
+            ",\"monitor\":%d,\"outVaio\":%d,\"procRing\":%d",
+            g_vaio.monitorEnabled ? 1 : 0,
+            g_vaio.outputVaio ? 1 : 0,
+            g_vaio.pProcMapped != nullptr ? 1 : 0);
+        if (m < 0) return -1;
+        total += m;
+    }
     if (total + 1 >= cap) return -1;
     out[total++] = '}';
     out[total] = 0;
@@ -2022,9 +2650,19 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
     if (!id || !v4) return -1;
     MirrorSet(id, isFloat != 0, v4);
 
+    if (strcmp(id, "channels.mode") == 0) {
+        const int32_t mode = ((isFloat ? (int32_t)*(const float*)v4
+                                       : *(const int32_t*)v4) != 0) ? 1 : 0;
+        if (!InterlockedCompareExchange(&g_vaio.running, 0, 0) ||
+            !g_vaio.pEngine || !g_vaio.fnRequestGeometry) {
+            return 0;  // mirror-only success while stopped
+        }
+        return SetEngineMode(mode) ? 0 : -1;
+    }
+
     if (strcmp(id, "channels.countMode") == 0) {
         const int32_t mode = (isFloat ? (int)*(const float*)v4 : *(const int32_t*)v4) ? 1 : 0;
-        g_vaio.countMode = mode;
+        g_vaio.countMode.store(mode, std::memory_order_release);
         if (mode == 0) {
             const int32_t ringCh = (g_vaio.ringChannels > 0 ? (int32_t)g_vaio.ringChannels : 2);
             SetEngineChannels(ringCh);
@@ -2040,7 +2678,7 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
         const int32_t cnt = isFloat ? (int32_t)*(const float*)v4 : *(const int32_t*)v4;
         if (cnt == 2 || cnt == 4 || cnt == 6 || cnt == 8) {
             g_vaio.manualChannels = cnt;
-            if (g_vaio.countMode == 1) {
+            if (g_vaio.countMode.load(std::memory_order_acquire) == 1) {
                 SetEngineChannels(cnt);
             }
             return 0;
@@ -2066,8 +2704,9 @@ int vaio_set_param_str(const char* id, const char* utf8, int bytes) {
 int vaio_get_param(const char* id, int isFloat, void* out4) {
     if (!id || !out4) return -1;
     if (strcmp(id, "channels.countMode") == 0) {
-        if (isFloat) *(float*)out4 = (float)g_vaio.countMode;
-        else *(int32_t*)out4 = g_vaio.countMode;
+        const int32_t mode = g_vaio.countMode.load(std::memory_order_acquire);
+        if (isFloat) *(float*)out4 = (float)mode;
+        else *(int32_t*)out4 = mode;
         return 0;
     }
     if (strcmp(id, "channels.count") == 0) {
@@ -2081,8 +2720,23 @@ int vaio_get_param(const char* id, int isFloat, void* out4) {
 }
 
 int vaio_get_param_str(const char* id, char* out, int cap) {
-    if (!id || !out || cap <= 0 || !g_vaio.pEngine || !g_vaio.fnGetParam) return -1;
-    return g_vaio.fnGetParam(g_vaio.pEngine, id, out, (unsigned int)cap);
+    /* 契约与 asio/vb 两桥一致：引擎 get 返回的是状态码（0=成功），
+     * 本函数须回字节数——旧实现直传状态码，成功也恒回 0，Dart 侧
+     * 按 n<=0 判失败，VAIO 模式一切字符串读回静默失效（第四十一轮
+     * smoke_vaio_bridge 坐实）。 */
+    if (!id || !out || cap <= 1 || !g_vaio.pEngine || !g_vaio.fnGetParam) return -1;
+    out[0] = 0;
+    if (g_vaio.fnGetParam(g_vaio.pEngine, id, out, (unsigned int)cap) != 0) return -2;
+    out[cap - 1] = 0;  // 引擎保证 NUL 结尾，这里再兜一层
+    return (int)strlen(out);
+}
+
+// 处理后 PCM 抽头（ab_pcm_read）：VAIO 形态同 VM——引擎在 App 自身
+// 进程内，由 isolate 直读；桥侧恒 0（无桥内 PCM 源）。
+int vaio_pcm_read(void* out, int frames) {
+    (void)out;
+    (void)frames;
+    return 0;
 }
 
 int vaio_viz_read(void* out1600, int count) {
@@ -2238,7 +2892,16 @@ static int AbStartAdapt(const char* engine_dll, const char* params_json,
                         const char* config_json) {
     char ep[512];
     abcfg::StrInto(config_json, "endpoint", ep, (int)sizeof(ep), "");
-    return vaio_start(engine_dll, params_json, ep);
+    // 本地监听门（2026-11-23 B 案）：{"mirror":1} = 本地出声
+    // （键名沿用协议历史）；App 侧仅在开启时写出该键，缺键即
+    // 关，与 App config 默认 true 的出厂行为不冲突（默认流程
+    // 必然带键）。
+    const long mirror = abcfg::Long(config_json, "mirror", 0);
+    // 2×2 输出轴（r65 S2）：{"outvaio":1} = 处理后音频交付
+    // VAIO 麦克风（处理后环）；缺键即 WASAPI 输出（现行行为）。
+    const long outvaio = abcfg::Long(config_json, "outvaio", 0);
+    return vaio_start(engine_dll, params_json, ep, mirror != 0 ? 1 : 0,
+                      outvaio != 0 ? 1 : 0);
 }
 #define AB_LEGACY vaio
 #define AB_CAPS_JSON                        \

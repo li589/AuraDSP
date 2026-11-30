@@ -101,6 +101,8 @@ static void LiveProgSlotInitVM(LiveProg *pg, float fs, float devFs, int numCh)
 	pg->vm = NSEEL_VM_alloc(); // create virtual machine
 	if (!pg->vm)
 		return; /* OOM：槽不可用，编译时自然跳过 */
+	/* [PATCHED-AuraDSP P-053] 拒绝 sleep 等阻塞内建（编译期校验）。 */
+	NSEEL_VM_SetFunctionValidator(pg->vm, NSEEL_aura_default_validator, NULL);
 	pg->vmFs = NSEEL_VM_regvar(pg->vm, "srate");
 	if (pg->vmFs)
 		*pg->vmFs = fs;
@@ -209,7 +211,7 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 	compileContext *ctx = (compileContext*)pg->vm;
 	NSEEL_VM_freevars(pg->vm);
 	NSEEL_init_memRegion(pg->vm);
-	/* [AuraDSP 2026-10-31 P-045] gmem 每次编译前清零（旧内嵌数组的 memset 语义）。
+	/* [PATCHED-AuraDSP P-045 2026-10-31] gmem 每次编译前清零（旧内嵌数组的 memset 语义）。
 	 * 不再 memset 整个 64MB：只清已提交前缀——惰性分配器保证未提交页本来就是
 	 * 全零，语义等价，同时避免「一编译就提交满 64MB」。 */
 	if (ctx->ram_state)
@@ -273,6 +275,7 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 		pg->compileSucessfully = 0;
 		return -1;
 	}
+	NSEEL_aura_budget_arm(pg->codehandleInit, 4000000); /* [PATCHED-AuraDSP P-053] */
 	NSEEL_code_execute(pg->codehandleInit);
 
 	if (codeTextSlider && codeTextSlider[0])
@@ -288,7 +291,11 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 			}
 			return -5;
 		}
+		/* [PATCHED-AuraDSP P-059] 编译路径会额外初跑一次 @slider；
+		 * 该次也遵守 @init-only 契约，@init 本身仍在 guard 外。 */
+		aura_eel_rt_guard_enter();
 		NSEEL_code_execute(pg->codehandleSlider);
+		aura_eel_rt_guard_leave();
 	}
 
 	pg->codehandleProcess = NSEEL_code_compile(pg->vm, codeTextProcess, 0);
@@ -544,6 +551,8 @@ const char* checkErrorCode(int errCode)
 }
 void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 {
+	/* [PATCHED-AuraDSP P-059] slider/block/sample 均在 RT guard 内执行。 */
+	aura_eel_rt_guard_enter();
 	/* B1：在途守卫双计数——RT 单写者，每块必过（stage_liveprog 恒在链中），
 	 * 与 liveprogEnabled 无关：停用期间块边界也要放行影子槽复用。
 	 * eelProcCount 供 retiredAt 边界判定；eelInFlight 证明无调用持有快照
@@ -557,8 +566,14 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 		if (eel && eel->compileSucessfully && eel->codehandleProcess &&
 		    eel->input1 && eel->input2)
 		{
+			/* [PATCHED-AuraDSP P-053] 托管预算按块补给：slider 与
+			 * process 两句柄在每块开始时各补满 400 万次迭代。 */
 			if (eel->codehandleSlider)
+			{
+				NSEEL_aura_budget_arm(eel->codehandleSlider, 4000000);
 				NSEEL_code_execute(eel->codehandleSlider);
+			}
+			NSEEL_aura_budget_arm(eel->codehandleProcess, 4000000);
 			for (size_t i = 0; i < n; i++)
 			{
 				*eel->input1 = jdsp->tmpBuffer[0][i];
@@ -570,4 +585,5 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 		}
 	}
 	lp_inflight_dec(&jdsp->eelInFlight);
+	aura_eel_rt_guard_leave();
 }

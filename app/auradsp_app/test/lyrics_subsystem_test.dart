@@ -272,6 +272,98 @@ void main() {
       service.dispose();
     });
 
+    test('Single-track loop rewind re-anchors instead of being swallowed', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]Intro
+[00:01.00]Verse 1
+[00:02.00]Verse 2
+''');
+      final mockProvider = MockMediaSessionProvider();
+      final service = MediaSyncService(
+        provider: mockProvider,
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      service.startAutoSync();
+
+      // 曲末：最后一行亮起
+      mockProvider.emitTrack(const MediaTrackMetadata(
+        title: 'Loop Song',
+        artist: 'Artist',
+        position: Duration(seconds: 3),
+        isPlaying: true,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(service.activeLineIndex.value, 2);
+
+      // 部分播放器在循环切换瞬间短暂上报 paused
+      mockProvider.emitTrack(const MediaTrackMetadata(
+        title: 'Loop Song',
+        artist: 'Artist',
+        position: Duration(seconds: 3),
+        isPlaying: false,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      // 回绕：position 跳回曲首。旧实现恢复分支取 max(position, estimated)
+      // 会把回绕吞掉，单调时钟停在曲末，歌词钉在最后一行。
+      mockProvider.emitTrack(const MediaTrackMetadata(
+        title: 'Loop Song',
+        artist: 'Artist',
+        position: Duration.zero,
+        isPlaying: true,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(service.activeLineIndex.value, 0,
+          reason: 'loop rewind to 0 must re-anchor the clock');
+
+      mockProvider.emitTrack(const MediaTrackMetadata(
+        title: 'Loop Song',
+        artist: 'Artist',
+        position: const Duration(seconds: 1),
+        isPlaying: true,
+      ));
+      // 行指针由 50ms ticker 刷新，等待需覆盖至少两个 tick 相位
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+      expect(service.activeLineIndex.value, 1);
+
+      service.dispose();
+    });
+
+    test('VIZ-6: resume with small snapshot lag must not count pause time',
+        () async {
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _CountingOnlineLyricsService(),
+        hasSystemMediaSession: true,
+      );
+      MediaTrackMetadata snap({required bool playing, required double sec}) =>
+          MediaTrackMetadata(
+            title: 'Song',
+            artist: 'Artist',
+            isPlaying: playing,
+            position: Duration(milliseconds: (sec * 1000).round()),
+            duration: const Duration(minutes: 3),
+          );
+
+      await service.updateTrack(snap(playing: true, sec: 10));
+      await service.updateTrack(snap(playing: false, sec: 10));
+      // 暂停期快照稀疏：1.2s 内无新快照到达。
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      // 恢复播放，SMTC 快照小幅滞后（9.6 < 单调估计 10.0）。
+      await service.updateTrack(snap(playing: true, sec: 9.6));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // 显示位置应留在单调估计附近（≈10.0），不得把暂停的 1.2s
+      // 整段计入播放进度（≈11.2）。
+      final shown = service.displayPosition;
+      expect(
+        shown,
+        lessThan(const Duration(milliseconds: 10600)),
+        reason: 'pause duration leaked into playback position: $shown',
+      );
+      expect(shown, greaterThan(const Duration(milliseconds: 9400)));
+      service.dispose();
+    });
+
     test('SMTC zero-timeline protection preserves clock progression for NetEase CloudMusic', () async {
       final doc = LrcParser.parse('''
 [00:00.00]Intro

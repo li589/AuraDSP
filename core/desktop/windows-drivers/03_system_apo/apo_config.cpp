@@ -83,6 +83,7 @@ std::vector<std::wstring> SlotKeys() {
 // 字符串转换 / 工具
 // ---------------------------------------------------------------------------
 
+// NOTE (D3): length-explicit variant -- converts exactly w.size() chars and keeps embedded NULs; deliberately NOT the NUL-terminated semantics of windows-drivers/common/TextConvert.h. Do not unify.
 std::string WideToUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(),
@@ -1274,18 +1275,39 @@ RegValue SanitizeBaselineValue(const RegValue& v, bool* changed) {
 // FX 键可写打开：直开失败且为拒绝访问时，接管所有权后重试
 // 一次（FxProperties 的 ACL 连管理员直写都拒，doctor --fix 同
 // 路径）；仍失败返回 nullptr，调用方如实报错。
+// 第四十二轮扩展（2026-11-16 宾机定因）：Voicemeeter 类虚拟
+// 端点根本没有 FxProperties 键，且其父端点键 ACL 不给管理员
+// CreateSubKey——直创被拒、对不存在的键接管所有权也无从下
+// 手（vm-win10 实证 fx_write_failed）。退路再进一层：接管
+// **父端点键**（所有权归 Administrators + 授完全控制）后重试
+// 创建。父键接管与既有 Fx 键接管同级，卸载按台账
+// HadFxPropertiesKey=0 删除自建键，父键 ACL 变更保留（与
+// doctor --fix 对 Fx 键的处理口径一致）。接管的 DACL 授予
+// 按 TakeOwnershipRepair 的 r43 不变式与原 DACL 合并——原
+// 服务 ACE 一律保留，保留的只是合并后的授予本身。
 HKEY OpenFxKeyWritable(const std::wstring& fxSub) {
-    HKEY k = nullptr;
-    LONG r = RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr,
-                             0, KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr,
-                             &k, nullptr);
-    if (r == ERROR_SUCCESS) return k;
-    if (r == ERROR_ACCESS_DENIED && TakeOwnershipRepair(fxSub)) {
-        k = nullptr;
-        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr,
-                            0, KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr,
-                            &k, nullptr) == ERROR_SUCCESS) {
-            return k;
+    LONG firstErr = ERROR_SUCCESS;
+    auto tryCreate = [&]() -> HKEY {
+        HKEY k = nullptr;
+        const LONG r = RegCreateKeyExW(
+            HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, nullptr, 0,
+            KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &k, nullptr);
+        if (r == ERROR_SUCCESS) return k;
+        firstErr = r;
+        return nullptr;
+    };
+    if (HKEY k = tryCreate()) return k;
+    if (firstErr != ERROR_ACCESS_DENIED) return nullptr;
+    // 第一层退路：键已存在但 ACL 拒绝（接管键本身）。
+    if (TakeOwnershipRepair(fxSub)) {
+        if (HKEY k = tryCreate()) return k;
+    }
+    // 第二层退路：键缺失且父键拒绝 CreateSubKey（接管父键）。
+    const size_t slash = fxSub.find_last_of(L'\\');
+    if (slash != std::wstring::npos) {
+        const std::wstring parent = fxSub.substr(0, slash);
+        if (TakeOwnershipRepair(parent)) {
+            if (HKEY k = tryCreate()) return k;
         }
     }
     return nullptr;
@@ -1792,6 +1814,94 @@ void OutJson(const Json& j) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// [第四十一轮] 端点 FX 属性集（APO 多端点 v2）：身份令牌 + 声道覆写。
+// APO 实例在 Initialize 时经 pAPOSystemEffectsProperties 读回
+// （S0 尖刺定案）。附加后由 App 调 endpoint-props 写令牌（+已有
+// 覆写期望），声道设置变更时同 verb 更新覆写；分离前 clear。
+// mode/fill 参数：0|1=设覆写，clear=撤覆写，keep=不动（读现有
+// flags 合成）。实时生效另有参数块 v3 覆写表通道，本 verb 只管
+// 持久层（重启/重附加后仍在）。
+// ---------------------------------------------------------------------------
+// 写端点 FX 属性集本体（无 JSON 发射，供 install --props 同进程
+// 复用）：返回 0 = 全部写入成功。flagsOut 可选回带合成后 flags。
+int WriteEndpointProps(const Endpoint& ep, bool clearAll,
+                       const std::wstring& modeArg,
+                       const std::wstring& fillArg, DWORD* flagsOut) {
+    const std::wstring base = L"{a5c3d21e-9b47-4f1a-8e6d-2f5b7c904e31}";
+    auto propName = [&](int pid) {
+        return base + L"," + std::to_wstring(pid);
+    };
+    HKEY k = OpenFxKeyWritable(ep.FxSub());
+    if (!k) return 1;
+    if (clearAll) {
+        for (int pid : {2, 3, 4, 5}) RegDeleteValueW(k, propName(pid).c_str());
+        RegCloseKey(k);
+        if (flagsOut) *flagsOut = 0;
+        return 0;
+    }
+    DWORD flags = 0;
+    DWORD sz = sizeof(flags);
+    RegQueryValueExW(k, propName(5).c_str(), nullptr, nullptr, (BYTE*)&flags, &sz);
+    auto applyOne = [&](const std::wstring& arg, int pid, DWORD bit) -> LONG {
+        if (arg == L"keep") return ERROR_SUCCESS;
+        if (arg == L"clear") {
+            flags &= ~bit;
+            // 值不存在即已是 clear 目标态，不算失败（r43：无
+            // r41 残留 props 的端点 pid3/pid4 本就不存在，
+            // ERROR_FILE_NOT_FOUND 被当失败使 r42 起恒传
+            // clear 的附加必报 endpoint_props_failed，宾机
+            // 2026-11-17 实证）。
+            const LONG dr = RegDeleteValueW(k, propName(pid).c_str());
+            return dr == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : dr;
+        }
+        const DWORD v = (DWORD)_wtoi(arg.c_str());
+        flags |= bit;
+        return RegSetValueExW(k, propName(pid).c_str(), 0, REG_DWORD,
+                              (const BYTE*)&v, sizeof(v));
+    };
+    const std::wstring token = Utf8ToWide(ep.id);
+    LONG r1 = RegSetValueExW(k, propName(2).c_str(), 0, REG_SZ,
+                             (const BYTE*)token.c_str(),
+                             (DWORD)((token.size() + 1) * sizeof(wchar_t)));
+    LONG r2 = applyOne(modeArg, 3, 1);
+    LONG r3 = applyOne(fillArg, 4, 2);
+    LONG r4 = RegSetValueExW(k, propName(5).c_str(), 0, REG_DWORD,
+                             (const BYTE*)&flags, sizeof(flags));
+    RegCloseKey(k);
+    if (flagsOut) *flagsOut = flags;
+    return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) ? 0 : 1;
+}
+
+int CmdEndpointProps(const std::wstring& substr, bool clearAll,
+                     const std::wstring& modeArg, const std::wstring& fillArg) {
+    auto eps = FindEndpoints(substr);
+    if (eps.size() != 1) {
+        OutJson(Json::Obj({{"ok", Json::Bool(false)},
+                           {"error", Json::Str("endpoint matches=" +
+                                               std::to_string(eps.size()) +
+                                               " (need exactly 1)")} }));
+        return 2;
+    }
+    DWORD flags = 0;
+    const int rc = WriteEndpointProps(eps[0], clearAll, modeArg, fillArg, &flags);
+    if (rc != 0) {
+        OutJson(Json::Obj({{"ok", Json::Bool(false)},
+                           {"error", Json::Str("fx props write failed (need admin)")}}));
+        return 1;
+    }
+    if (clearAll) {
+        OutJson(Json::Obj({{"ok", Json::Bool(true)},
+                           {"endpoint", Json::Str(eps[0].id)},
+                           {"cleared", Json::Bool(true)}}));
+    } else {
+        OutJson(Json::Obj({{"ok", Json::Bool(true)},
+                           {"endpoint", Json::Str(eps[0].id)},
+                           {"flags", Json::Num((double)flags)}}));
+    }
+    return 0;
+}
+
 int CmdStatus(bool asJson, const std::optional<double>& timeout) {
     const bool admin = IsAdmin();
     const auto testenv =
@@ -2018,6 +2128,12 @@ bool EnableTokenPrivilege(const wchar_t* name) {
 // FxProperties 不可写时的退路：接管所有权为 Administrators，再授
 // 予 Administrators/SYSTEM 完全控制。仅 doctor --fix 在探针失败
 // 时调用；任何一步失败即返回 false（doctor 如实报告未修复）。
+// 【r43 不变式】授 DACL 必须与原 DACL 合并（SetEntriesInAcl 传
+// 原 DACL），绝不整表替换：原 DACL 载有 Audiosrv /
+// AudioEndpointBuilder / TrustedInstaller 等服务 ACE，整表替换
+// 会把它们全部剥掉——若被接管的是系统默认端点，音频引擎读不
+// 到其端点键，GetDefault/建图全局失败、全机无声（2026-11-17
+// 宾机实证定罪）。读不到原 DACL 时宁可修复失败，也不盲替。
 bool TakeOwnershipRepair(const std::wstring& fxSub) {
     // SE_TAKE_OWNERSHIP_NAME 在 winnt.h 里是窄字符串常量，
     // 与本函数的宽字符串形参不合，直接用字面量。
@@ -2047,31 +2163,70 @@ bool TakeOwnershipRepair(const std::wstring& fxSub) {
     }
     if (ok && systemSid) {
         ok = false;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0, WRITE_DAC,
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxSub.c_str(), 0,
+                          WRITE_DAC | READ_CONTROL,
                           &k) == ERROR_SUCCESS) {
-            EXPLICIT_ACCESSW ea[2]{};
-            for (int i = 0; i < 2; ++i) {
-                ea[i].grfAccessPermissions = KEY_ALL_ACCESS;
-                ea[i].grfAccessMode = SET_ACCESS;
-                ea[i].grfInheritance =
-                    SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-                ea[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-                ea[i].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
-            }
-            ea[0].Trustee.ptstrName = reinterpret_cast<LPWSTR>(admins);
-            ea[1].Trustee.ptstrName =
-                reinterpret_cast<LPWSTR>(systemSid);
-            PACL dacl = nullptr;
-            if (SetEntriesInAclW(2, ea, nullptr, &dacl) ==
-                ERROR_SUCCESS) {
-                SECURITY_DESCRIPTOR sd{};
-                if (InitializeSecurityDescriptor(
-                        &sd, SECURITY_DESCRIPTOR_REVISION) &&
-                    SetSecurityDescriptorDacl(&sd, TRUE, dacl, FALSE)) {
-                    ok = RegSetKeySecurity(k, DACL_SECURITY_INFORMATION,
-                                           &sd) == ERROR_SUCCESS;
+            // 先读回原 DACL 与控制位（PROTECTED 决定继承是否
+            // 生效，必须原样保留）；读不到即放弃（见函数头
+            // r43 不变式）。
+            PACL oldDacl = nullptr;
+            SECURITY_DESCRIPTOR_CONTROL oldCtrl = 0;
+            std::vector<BYTE> sdBuf;
+            DWORD need = 0;
+            RegGetKeySecurity(k, DACL_SECURITY_INFORMATION, nullptr,
+                              &need);
+            if (need > 0) {
+                sdBuf.resize(need);
+                if (RegGetKeySecurity(k, DACL_SECURITY_INFORMATION,
+                                      sdBuf.data(), &need) ==
+                    ERROR_SUCCESS) {
+                    BOOL present = FALSE, dflt = FALSE;
+                    if (GetSecurityDescriptorDacl(
+                            reinterpret_cast<PSECURITY_DESCRIPTOR>(
+                                sdBuf.data()),
+                            &present, &oldDacl, &dflt) &&
+                        present && oldDacl) {
+                        DWORD rev = 0;
+                        GetSecurityDescriptorControl(
+                            reinterpret_cast<PSECURITY_DESCRIPTOR>(
+                                sdBuf.data()),
+                            &oldCtrl, &rev);
+                    } else {
+                        oldDacl = nullptr;
+                    }
                 }
-                LocalFree(dacl);
+            }
+            if (oldDacl) {
+                EXPLICIT_ACCESSW ea[2]{};
+                for (int i = 0; i < 2; ++i) {
+                    ea[i].grfAccessPermissions = KEY_ALL_ACCESS;
+                    ea[i].grfAccessMode = SET_ACCESS;
+                    ea[i].grfInheritance =
+                        SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+                    ea[i].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                    ea[i].Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+                }
+                ea[0].Trustee.ptstrName =
+                    reinterpret_cast<LPWSTR>(admins);
+                ea[1].Trustee.ptstrName =
+                    reinterpret_cast<LPWSTR>(systemSid);
+                PACL dacl = nullptr;
+                if (SetEntriesInAclW(2, ea, oldDacl, &dacl) ==
+                    ERROR_SUCCESS) {
+                    SECURITY_DESCRIPTOR sd{};
+                    if (InitializeSecurityDescriptor(
+                            &sd, SECURITY_DESCRIPTOR_REVISION) &&
+                        SetSecurityDescriptorDacl(&sd, TRUE, dacl,
+                                                  FALSE)) {
+                        SetSecurityDescriptorControl(
+                            &sd, SE_DACL_PROTECTED,
+                            oldCtrl & SE_DACL_PROTECTED);
+                        ok = RegSetKeySecurity(
+                                 k, DACL_SECURITY_INFORMATION,
+                                 &sd) == ERROR_SUCCESS;
+                    }
+                    LocalFree(dacl);
+                }
             }
             RegCloseKey(k);
         }
@@ -2461,7 +2616,9 @@ int CmdDoctor(bool fix, bool asJson) {
 }
 
 int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
-               bool asJson, apoplan::Only onlyReq) {
+               bool asJson, apoplan::Only onlyReq,
+               const std::wstring& propsMode = L"",
+               const std::wstring& propsFill = L"") {
     if (!IsAdmin()) {
         if (asJson) {
             OutJson(Json::Obj({
@@ -2799,6 +2956,29 @@ int CmdInstall(const std::wstring& substr, std::wstring mode, bool force,
         return 1;
     }
 
+    // 身份令牌 + 声道覆写（第四十一轮）：在音频服务重启之前写，
+    // 使重启后首批实例的 Initialize 即读到（同一次提权内完成，
+    // 避免附加后再弹一次 UAC）。
+    int propsRc = 0;
+    if (!propsMode.empty()) {
+        propsRc = WriteEndpointProps(ep, false, propsMode, propsFill, nullptr);
+        if (propsRc != 0) {
+            const std::string msg =
+                "端点身份/覆写属性写入失败（APO 已挂载，可重试附加以补写）";
+            if (asJson) {
+                OutJson(Json::Obj({
+                    {"ok", Json::Bool(false)},
+                    {"error", Json::Str("endpoint_props_failed")},
+                    {"message", Json::Str(msg)},
+                    {"endpoint_id", Json::Str(ep.id)},
+                }));
+            } else {
+                OutLine("FATAL: " + msg);
+            }
+            return 1;
+        }
+    }
+
     const bool restarted = RestartAudio();
 
     if (asJson) {
@@ -3041,10 +3221,12 @@ void PrintHelp() {
     OutLine("用法:");
     OutLine("  apo_config status [--timeout <秒>] [--json]");
     OutLine("  apo_config verify-heartbeat [--timeout <秒>] [--json]");
-    OutLine("  apo_config install <端点名子串> --yes [--force] [--mode sfx-efx|composite|sfx-only|win7-sapo] [--only pre|post] [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config install <端点名子串> --yes [--force] [--mode sfx-efx|composite|sfx-only|win7-sapo] [--only pre|post] [--props <mode> <fill>] [--json] [--elevate] [--result-file <文件>]");
     OutLine("  apo_config uninstall [目标] --yes [--json] [--elevate] [--result-file <文件>]");
     OutLine("  apo_config testenv-on | testenv-off [--force] [--json] [--elevate]");
     OutLine("  apo_config doctor [--fix] [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config endpoint-props <端点子串> <mode:0|1|keep|clear> <fill:0|1|keep|clear> [--json] [--elevate] [--result-file <文件>]");
+    OutLine("  apo_config endpoint-props-clear <端点子串> [--json] [--elevate] [--result-file <文件>]");
 }
 
 }  // namespace
@@ -3068,7 +3250,8 @@ int wmain(int argc, wchar_t* argv[]) {
     // 最终裁定（含 error/message），App 据此呈现真实原因。
     if (!g_resultFile.empty() && !args.empty() &&
         (args[0] == L"install" || args[0] == L"uninstall" ||
-         args[0] == L"doctor")) {
+         args[0] == L"doctor" || args[0] == L"endpoint-props" ||
+         args[0] == L"endpoint-props-clear")) {
         asJson = true;
     }
     if (hasElevate && !IsAdmin()) {
@@ -3185,6 +3368,20 @@ int wmain(int argc, wchar_t* argv[]) {
     if (verb == L"doctor") {
         return CmdDoctor(hasFlag(L"--fix"), asJson);
     }
+    if (verb == L"endpoint-props") {
+        if (args.size() < 4) {
+            OutLine("usage: apo_config endpoint-props <endpoint-substr> <mode:0|1|keep|clear> <fill:0|1|keep|clear> [--elevate]");
+            return 2;
+        }
+        return CmdEndpointProps(args[1], false, args[2], args[3]);
+    }
+    if (verb == L"endpoint-props-clear") {
+        if (args.size() < 2) {
+            OutLine("usage: apo_config endpoint-props-clear <endpoint-substr> [--elevate]");
+            return 2;
+        }
+        return CmdEndpointProps(args[1], true, L"keep", L"keep");
+    }
     if (verb == L"install") {
         if (args.size() < 2 || args[1].rfind(L"--", 0) == 0) {
             // 早期参数错误也走结果文件通道（细审 R-C L-1）：
@@ -3239,8 +3436,15 @@ int wmain(int argc, wchar_t* argv[]) {
                 return 2;
             }
         }
+        std::wstring propsMode, propsFill;
+        for (size_t i = 2; i + 2 < args.size(); i++) {
+            if (args[i] == L"--props") {
+                propsMode = args[i + 1];
+                propsFill = args[i + 2];
+            }
+        }
         return CmdInstall(args[1], mode, hasFlag(L"--force"), asJson,
-                          onlyReq);
+                          onlyReq, propsMode, propsFill);
     }
     if (verb == L"uninstall") {
         if (!hasFlag(L"--yes")) {

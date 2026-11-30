@@ -254,11 +254,13 @@ const List<String> kChainVendorStages = [
 
 bool isChainVendorStage(String id) => kChainVendorStages.contains(id);
 
-bool isChainPinnedStage(String id) =>
-    kChainPinnedHead.contains(id) ||
-    kChainPinnedMid.contains(id) ||
-    kChainPinnedTail.contains(id) ||
-    kChainPinnedPost.contains(id);
+bool isChainPinnedStage(String id, {bool discreteMc = false}) {
+  if (discreteMc) return true;
+  return kChainPinnedHead.contains(id) ||
+      kChainPinnedMid.contains(id) ||
+      kChainPinnedTail.contains(id) ||
+      kChainPinnedPost.contains(id);
+}
 
 /// 从任意顺序中提取 vendor 子序：保序去重；缺失的 vendor 级按默认
 /// 相对序回插（旧存档/残缺 graphOrder 的收敛口径，与链卡历史行为一致）。
@@ -298,8 +300,32 @@ final List<String> kDefaultVendorOrder = vendorSubsequenceOf(kDefaultCoreOrder);
 final List<String> kTrueChainDefaultOrder =
     composeTrueChainOrder(kDefaultVendorOrder);
 
+/// 离散 MC 固定真序：对应 process_multichannel_chain，graph.order 不参与编排。
+const List<String> kTrueChainMcOrder = [
+  'gate',
+  'filter',
+  'dyneq',
+  'tube',
+  'bassmono',
+  'comp',
+  'eq',
+  'arbmag',
+  'bass',
+  'convolver',
+  'ddc',
+  'liveprog',
+  'crossfeed',
+  'stereo',
+  'haas',
+  'spatial',
+  'exciter',
+  'reverb',
+  'loudness',
+];
+
 /// 把任意 graphOrder 串规范化为链页真序列表（链卡展示/信号流共用）。
-List<String> trueChainOrderFrom(String? graphOrder) {
+List<String> trueChainOrderFrom(String? graphOrder, {bool discreteMc = false}) {
+  if (discreteMc) return List<String>.from(kTrueChainMcOrder);
   final ids = (graphOrder ?? '')
       .split(',')
       .map((s) => s.trim())

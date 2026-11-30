@@ -6,48 +6,120 @@ class _EngineInfo extends StatelessWidget {
   final AppModel model;
   const _EngineInfo({required this.model});
 
+  /// 当前模式的短名（与音频页分段控件同口径）：Linux 直选三模式；
+  /// Windows 附加范式显形态名，管线范式显范式名。
+  String _modeLabel(AppLocalizations l) {
+    if (PlatformProfile.isLinux) {
+      return switch (model.audioMode) {
+        'system' => l.linuxModeSystem,
+        'virtual' => l.linuxModeVirtual,
+        'driver' => l.linuxModeDriver,
+        _ => model.audioMode,
+      };
+    }
+    if (model.modeCategory == AudioModes.categoryAttachment) {
+      return model.attachmentMode == AudioModes.attachSysApo
+          ? l.modeSysApo
+          : l.modeVoicemeeterApi;
+    }
+    return l.paradigmPipeline;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final p = paletteOf(context);
     final l = l10nOf(context);
     final info = model.info;
+    // 状态行与主页徽标同口径（engineDisplay 四态），随模型通知
+    // 即时刷新；原先嵌在本卡的「关于」正文与关于页重复，第三
+    // 十六轮去除——关于信息只在关于页维护一份。
+    final stateText = switch (model.engineDisplay) {
+      EngineDisplay.processing => l.stateProcessing,
+      EngineDisplay.bypass => l.stateBypass,
+      EngineDisplay.error => l.stateError,
+      EngineDisplay.idle => l.stateIdle,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (info != null) ...[
-          _InfoRow('ABI', 'v${info.abi} · ${info.version}'),
-        ],
-        _InfoRow('Latency', LatencyPresenter.format(model.latencyMs)),
-        const SizedBox(height: AuraSpace.md),
-        Container(height: 1, color: p.hairline),
-        const SizedBox(height: AuraSpace.md),
-        Text(l.about, style: sectionOf(p)),
-        const SizedBox(height: AuraSpace.sm),
-        Text(l.aboutBody, style: captionOf(p)),
+        _InfoRow(l.statusLabel, stateText),
+        _InfoRow(l.audioMode, _modeLabel(l)),
+        _InfoRow(l.sampleRate, '${model.engineRate} Hz'),
+        _InfoRow(l.latencyLabel, LatencyPresenter.format(model.latencyMs)),
+        if (info != null) _InfoRow('ABI', 'v${info.abi} · ${info.version}'),
+        // 第四十四轮 S3（user 裁定）：操作系统行自音频页驱动
+        // 区移入本卡，串经平台层清洗（去 Dart 原串的引号）。
+        _InfoRow(l.osVersionLabel, PlatformProfile.osDisplay),
       ],
     );
   }
 }
 
+/// 已处理帧计数格式化（第四十四轮 S2）：千分位分组；极大值
+/// 按 M/B 进位，避免长串数字撑版（48kHz 连续运行一天约
+/// 4.1e9 帧）。刷新节流由 _ProcessedFramesRow 的 1 秒定时器
+/// 承担，本函数只管格式（可单测）。
+String formatFrameCount(int frames) {
+  if (frames < 0) return '0';
+  if (frames < 1000000) {
+    final s = frames.toString();
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+      b.write(s[i]);
+    }
+    return b.toString();
+  }
+  String scaled(double v, String unit) {
+    var t = v.toStringAsFixed(2);
+    if (t.contains('.')) {
+      t = t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    }
+    return '$t$unit';
+  }
+
+  if (frames < 1000000000) return scaled(frames / 1e6, 'M');
+  return scaled(frames / 1e9, 'B');
+}
+
+/// 设置页键值行单一实现（2026-11-23 重复代码收敛轮 D5：原
+/// hardware_drivers 的 _DriverKv 与本类同形、仅度量不同，已并
+/// 入本类）。默认度量 = 信息行（标签宽 104 / 字号 12 / 带纵向
+/// 间距）；驱动卡紧凑度量走 labelWidth 76 / fontSize 11 /
+/// padded false，逐像素与旧 _DriverKv 一致。
 class _InfoRow extends StatelessWidget {
   final String k, v;
-  const _InfoRow(this.k, this.v);
+  final double labelWidth;
+  final double fontSize;
+  final bool padded;
+  final Color? valueColor;
+  const _InfoRow(
+    this.k,
+    this.v, {
+    this.labelWidth = 104,
+    this.fontSize = 12,
+    this.padded = true,
+    this.valueColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: labelWidth,
+          child: Text(k, style: labelOf(p, size: fontSize, color: p.textDim)),
+        ),
+        Expanded(
+          child: Text(v, style: monoOf(p, size: fontSize, color: valueColor)),
+        ),
+      ],
+    );
+    if (!padded) return row;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 104,
-            child: Text(k, style: labelOf(p, size: 12, color: p.textDim)),
-          ),
-          Expanded(child: Text(v, style: monoOf(p, size: 12))),
-        ],
-      ),
+      child: row,
     );
   }
 }

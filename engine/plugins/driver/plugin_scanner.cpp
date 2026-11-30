@@ -1,5 +1,7 @@
 #include "plugin_host.h"
 
+#include "plugins/plugin_limits.h"
+
 #include "plugin_bundle.h"
 #include "plugin_format_driver.h"
 #include "plugin_metadata_util.h"
@@ -372,6 +374,12 @@ std::vector<PluginMetadata> PluginScanner::scan(const std::vector<std::string>& 
             metas.push_back(std::move(q));
         }
         for (auto& m : metas) results.push_back(std::move(m));
+        /* [审查 L8 2026-11-25] kMaxScannedPlugins 强制点（一次性扫描路）：
+         * 结果达协议上限即截断收工，避免超大插件目录把扫描规模撑爆。 */
+        if (results.size() >= auradsp::limits::kMaxScannedPlugins) {
+            results.resize(auradsp::limits::kMaxScannedPlugins);
+            break;
+        }
     }
     return results;
 }
@@ -400,6 +408,8 @@ PluginHostManager::PluginHostManager() {
     // 位桥可用性一次性写入（快扫的 32 位标记依赖它，见 D-5）。
     PluginScanner::setArchBridgeAvailable(m_remoteClientX86 != nullptr);
 #endif
+    m_controlRunning.store(true, std::memory_order_release);
+    m_controlThread = std::thread([this]() { controlLoop(); });
 }
 
 #ifndef AURADSP_HOST_INPROC
@@ -441,9 +451,12 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
 #endif
 
 PluginHostManager::~PluginHostManager() {
-    // 先停止控制线程（避免新任务进入）
+    // 先停止控制线程（在 m_controlMutex 下设退出状态并唤醒，避免丢通知死锁）
     m_controlRunning.store(false, std::memory_order_release);
-    m_controlCv.notify_all();
+    for (size_t s = 0; s < kMaxPluginSlots; ++s) {
+        m_slots[s].bypassReadyCv.notify_all();
+    }
+    notifyControlWorker();
     if (m_controlThread.joinable()) m_controlThread.join();
     // 再同步卸载所有槽（控制线程已停，安全）
     for (size_t s = 0; s < kMaxPluginSlots; ++s) {
@@ -495,6 +508,12 @@ int PluginHostManager::scanBegin(const std::string& extraDirsJson, bool deepScan
     auto job = std::make_unique<ScanJob>();
     job->deep = deepScan;
     job->candidates = PluginScanner::enumerate(collectSearchPathsLocked(extraDirsJson));
+    /* [审查 L8 2026-11-25] kMaxScannedPlugins 强制点（分块扫描路）：
+     * 候选数按协议上限截断，扫描工作量有界（多插件 bundle 的结果数
+     * 可略超候选数，量级仍受候选顶约束）。 */
+    if (job->candidates.size() > auradsp::limits::kMaxScannedPlugins) {
+        job->candidates.resize(auradsp::limits::kMaxScannedPlugins);
+    }
 
     // 结果渐进写入 m_scannedPlugins：扫描过程中 get_all 即返回已扫到的部分
     // （UI 边扫边长），scanEnd 只负责收尾与刷新缓存。

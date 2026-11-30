@@ -30,6 +30,8 @@ import '../core/ui_helpers.dart';
 import '../engine/auradsp_ffi.dart' show kVizChannelMax;
 import '../l10n/gen/app_localizations.dart';
 import 'chrome.dart';
+import 'effects/comp_band_editor.dart';
+import 'effects/compressor_ui_contract.dart';
 import 'interactive_eq.dart';
 import 'widgets.dart';
 
@@ -54,7 +56,6 @@ part 'effects/exciter_card.dart';
 part 'effects/loudness_card.dart';
 part 'effects/tube_card.dart';
 part 'effects/post_card.dart';
-part 'effects/preset_card.dart';
 part 'effects/channel_routing_selector.dart';
 part 'effects/pair_route_selector.dart';
 part 'effects/gain_reduction_meter.dart';
@@ -234,13 +235,12 @@ class EffectsPage extends StatelessWidget {
           },
         ),
         const SizedBox(height: AuraSpace.md),
-        _PresetCard(model: model),
       ],
     );
   }
 }
 
-/* ---- 00 Input Gate (输入门控：常驻不可关闭、总增益旋钮、本级 IN/OUT 电平对比、高级区条形声道平衡) ---- */
+/* ---- 00 Input Gate (输入门控：常驻不可关闭、总增益旋钮、DSP 输入/输出电平对比、高级区条形声道平衡) ---- */
 
 /* ---- 参数滑块 ---- */
 
@@ -249,6 +249,7 @@ class ValueSlider extends StatefulWidget {
   final double value;
   final double defaultValue;
   final double min, max;
+  final int? divisions;
   final String unit;
   final bool enabled;
   final String Function(double)? format;
@@ -268,6 +269,7 @@ class ValueSlider extends StatefulWidget {
     required this.defaultValue,
     required this.min,
     required this.max,
+    this.divisions,
     required this.unit,
     required this.onChanged,
     this.onChangedEnd,
@@ -326,6 +328,7 @@ class _ValueSliderState extends State<ValueSlider> {
                   value: displayed.clamp(widget.min, widget.max),
                   min: widget.min,
                   max: widget.max,
+                  divisions: widget.divisions,
                   onChanged: widget.enabled
                       ? (v) {
                           setState(() => _dragging = v);
@@ -361,12 +364,19 @@ class _ValueSliderState extends State<ValueSlider> {
                         raw.endsWith('s') ||
                         raw.endsWith(':1');
                     final text = alreadyHasUnit ? raw : '$raw $u';
-                    return Text(
-                      text,
-                      textAlign: TextAlign.right,
-                      style: monoOf(p,
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        text,
+                        maxLines: 1,
+                        textAlign: TextAlign.right,
+                        style: monoOf(
+                          p,
                           size: 12,
-                          color: widget.enabled ? p.text : p.textDim),
+                          color: widget.enabled ? p.text : p.textDim,
+                        ),
+                      ),
                     );
                   },
                 ),

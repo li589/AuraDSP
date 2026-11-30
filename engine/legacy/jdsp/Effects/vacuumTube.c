@@ -4,6 +4,14 @@
 #include <math.h>
 #include <float.h>
 #include "../jdsp_header.h"
+
+/* [PATCHED-AuraDSP P-067] 仅隔离平方谐波支路的直流，不改变干声与全通支路。 */
+static inline float VTBlockHarmonicDC(float x, float *state, float beta)
+{
+	*state += beta * (x - *state);
+	return x - *state;
+}
+
 void VTInit(VacuumTube *tb, double fs)
 {
 	tb->pregain = 1.0f;
@@ -44,10 +52,16 @@ void VTInit(VacuumTube *tb, double fs)
 		tb->needOversample = 1;
 	}
 	memset(tb->subband, 0, sizeof(tb->subband));
+	/* [PATCHED-AuraDSP P-067] DC blocker 按实际处理率预计算，RT 只做乘加。 */
+	const double dcRate = tb->needOversample ? tb->smp[0].factor : 1;
+	tb->harmonicDcBeta = (float)(1.0 - exp(-2.0 * 3.14159265358979323846 * 20.0 / (fs * dcRate)));
 	/* [PATCHED-AuraDSP P-011 2026-10-13] Tape 阻尼状态每次 Enable 清零；
 	 * character/drywet/outcomp 故意不碰（开关不丢用户值，由引擎 apply_tube 推送）。 */
 	tb->tapeLp[0] = 0.0f;
 	tb->tapeLp[1] = 0.0f;
+	/* [PATCHED-AuraDSP P-067] 平方谐波 DC 状态每次 Enable 清零。 */
+	tb->harmonicDcLp[0] = 0.0f;
+	tb->harmonicDcLp[1] = 0.0f;
 	memset(tb->dryDelay, 0, sizeof(tb->dryDelay));
 	tb->dryPos[0] = 0;
 	tb->dryPos[1] = 0;
@@ -98,8 +112,10 @@ void VTProcess(VacuumTube *tb, float *x1, float *x2, float *out1, float *out2, s
 				double harmonic3Ch2 = bandCh2[2] * bandCh2[2];
 				double harmonic4Ch2 = bandCh2[3] * bandCh2[3];
 				double harmonic5Ch2 = bandCh2[4] * bandCh2[4];
-			upsample[0][j] = (float)(bandCh1[0] + (harmonic2Ch1 + harmonic3Ch1 + harmonic4Ch1 + harmonic5Ch1) * hwOS + allpassCh1 + bandCh1[5]);
-			upsample[1][j] = (float)(bandCh2[0] + (harmonic2Ch2 + harmonic3Ch2 + harmonic4Ch2 + harmonic5Ch2) * hwOS + allpassCh2 + bandCh2[5]);
+				double harmonicSumCh1 = VTBlockHarmonicDC((float)(harmonic2Ch1 + harmonic3Ch1 + harmonic4Ch1 + harmonic5Ch1), &tb->harmonicDcLp[0], tb->harmonicDcBeta);
+				double harmonicSumCh2 = VTBlockHarmonicDC((float)(harmonic2Ch2 + harmonic3Ch2 + harmonic4Ch2 + harmonic5Ch2), &tb->harmonicDcLp[1], tb->harmonicDcBeta);
+				upsample[0][j] = (float)(bandCh1[0] + harmonicSumCh1 * hwOS + allpassCh1 + bandCh1[5]);
+				upsample[1][j] = (float)(bandCh2[0] + harmonicSumCh2 * hwOS + allpassCh2 + bandCh2[5]);
 		}
 		/* [PATCHED-AuraDSP P-011 2026-10-13] wet 整形：trim→Tape阻尼→补偿→干湿混合（dry 取原始输入）。 */
 		float w1 = oversample_stepdownSmpFloat(&tb->smp[0], upsample[0]) * tb->postgain * trim;
@@ -153,8 +169,10 @@ void VTProcess(VacuumTube *tb, float *x1, float *x2, float *out1, float *out2, s
 			double harmonic3Ch2 = bandCh2[2] * bandCh2[2];
 			double harmonic4Ch2 = bandCh2[3] * bandCh2[3];
 			double harmonic5Ch2 = bandCh2[4] * bandCh2[4];
-		out1[j] = (float)(bandCh1[0] + (harmonic2Ch1 + harmonic3Ch1 + harmonic4Ch1 + harmonic5Ch1) * hwD + allpassCh1 + bandCh1[5]) * tb->postgain;
-		out2[j] = (float)(bandCh2[0] + (harmonic2Ch2 + harmonic3Ch2 + harmonic4Ch2 + harmonic5Ch2) * hwD + allpassCh2 + bandCh2[5]) * tb->postgain;
+			double harmonicSumCh1 = VTBlockHarmonicDC((float)(harmonic2Ch1 + harmonic3Ch1 + harmonic4Ch1 + harmonic5Ch1), &tb->harmonicDcLp[0], tb->harmonicDcBeta);
+			double harmonicSumCh2 = VTBlockHarmonicDC((float)(harmonic2Ch2 + harmonic3Ch2 + harmonic4Ch2 + harmonic5Ch2), &tb->harmonicDcLp[1], tb->harmonicDcBeta);
+			out1[j] = (float)(bandCh1[0] + harmonicSumCh1 * hwD + allpassCh1 + bandCh1[5]) * tb->postgain;
+			out2[j] = (float)(bandCh2[0] + harmonicSumCh2 * hwD + allpassCh2 + bandCh2[5]) * tb->postgain;
 		/* [PATCHED-AuraDSP P-011 2026-10-13] wet 整形（与过采样分支同构）：trim→Tape阻尼→补偿→干湿混合。 */
 		{
 			float w1 = out1[j] * trim;

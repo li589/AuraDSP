@@ -12,12 +12,25 @@ import 'config.dart';
 import 'audio_modes.dart';
 import '../platform/platform_profile.dart';
 import 'io/document_store.dart';
+import 'param_schema.dart';
 import 'plugins/plugin_manager.dart';
 import 'presets.dart';
 import 'state.dart';
 import 'visualizer_types.dart';
 
 import 'error_sink.dart';
+
+/// Parse only finite, non-negative integral versions; null means malformed.
+int? _parseIntegralVersion(Object? value) {
+  if (value is! num ||
+      !value.isFinite ||
+      value < 0 ||
+      value != value.truncateToDouble()) {
+    return null;
+  }
+  return value.toInt();
+}
+
 abstract final class SessionMemory {
   static String get sessionPath =>
       '${ConfigManager.dataDir}${Platform.pathSeparator}session_state.json';
@@ -55,7 +68,9 @@ abstract final class SessionMemory {
         // → 恢复端按版本丢弃 v6 及更早的锚点，见 restoreMemoryImage。
         // v8（全面复审 S3 / ASIO-1）：asioOutPair 语义统一为起始声道
         // 偏移 → 恢复端对 v7 及更早的存量值做一次性换算。
-        'version': 8,
+        // v9（动态压缩器重构 Task 5）：comp 使用真实 threshold/ratio 与
+        // 七段频率/增益；v8 及更早会话不得回放旧 comp 参数组或旧指纹。
+        'version': 9,
         'savedAt': DateTime.now().toIso8601String(),
         'activePresetName': m.activePresetName,
         'appliedPresetFingerprint': m.appliedPresetFingerprint,
@@ -71,6 +86,8 @@ abstract final class SessionMemory {
         'attachmentMode': m.attachmentMode,
         'pipelineInput': m.pipelineInput,
         'pipelineOutput': m.pipelineOutput,
+        'asioFlavor': m.config.asioFlavor,
+        'asioRenderEndpoint': m.config.asioRenderEndpoint,
         'pipelineInputDevice': m.pipelineInputDevice,
         'pipelineOutputDevice': m.pipelineOutputDevice,
         'pipelineInputEnabled': m.pipelineInputEnabled,
@@ -97,7 +114,11 @@ abstract final class SessionMemory {
         'slots': slotSnapshots,
         // 可视化配置（2026-10-31）：此前只存在页面私有状态，重启即丢。
         // 与 config.json 同源；会话快照优先（用户改完立刻退出也能恢复）。
-        'visualizer': m.visualizerConfig.value.toJson(),
+        // 全局 + 每方案覆盖表分开存（2026-11-23）：旧实现存生效
+        // 值，恢复时生效值变全局会与覆盖表叠加；分开存可精确重建。
+        'visualizer': m.config.visualizerConfig.toJson(),
+        'visualizerPerStyle': m.config.visualizerPerStyle
+            .map((k, v) => MapEntry(k, v.toJson())),
         'parameters': snapshot.params,
       };
 
@@ -111,12 +132,53 @@ abstract final class SessionMemory {
   /// 读取会话快照
   static Map<String, dynamic>? load() {
     final read = DocumentStore.readJson(sessionPath);
-    return read.ok ? read.data : null;
+    if (!read.ok) {
+      // SES-2：语法损坏的会话文件先隔离留证——否则启动随后的
+      // 无条件 save 会以默认态无备份覆盖（文件不存在时为空操作）。
+      _quarantineSessionFile();
+      return null;
+    }
+    final data = read.data!;
+    if (_hasUnsupportedVersion(data)) {
+      // SES-2：版本字段畸形（字符串等不可解析）或未来版本（> 9，
+      // 与 save() 写出的当前版本对应）的 parameters 按设计不回放，
+      // 但原文件可能是新版本写下的完整状态——先隔离留证再返回，
+      // 启动保存默认态时不丢原件。缺失/null 版本走旧版兼容回放
+      // 口径（既有测试钉死），不在此列。
+      _quarantineSessionFile();
+    }
+    return data;
+  }
+
+  static bool _hasUnsupportedVersion(Map<String, dynamic> session) {
+    final raw = session['version'];
+    if (raw == null) return false;
+    final v = _parseIntegralVersion(raw);
+    return v == null || v > 9;
+  }
+
+  /// 把当前 session_state.json 改名隔离为 `.corrupt-<毫秒戳>` 留证
+  /// （与预设 _quarantineCorruptUserPreset / config 的 APP-01 口径
+  /// 一致）。失败只记账，不阻塞启动。
+  static void _quarantineSessionFile() {
+    try {
+      final file = File(sessionPath);
+      if (file.existsSync()) {
+        file.renameSync('$sessionPath.corrupt-'
+            '${DateTime.now().millisecondsSinceEpoch}');
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 恢复内存镜像（UI 启动初期，引擎未连接前）
   static void restoreMemoryImage(AppModel m, Map<String, dynamic> session) {
     try {
+      final rawVersion = session['version'];
+      final sessionVersion = session.containsKey('version')
+          ? _parseIntegralVersion(rawVersion)
+          : 0;
       if (session['activePresetName'] is String) {
         m.activePresetName = session['activePresetName'] as String;
       }
@@ -181,6 +243,25 @@ abstract final class SessionMemory {
       if (session['pipelineOutputEnabled'] is bool) {
         m.config.pipelineOutputEnabled = session['pipelineOutputEnabled'] as bool;
       }
+      if (session['asioFlavor'] is String) {
+        m.config.asioFlavor = session['asioFlavor'] as String;
+      }
+      if (session['asioRenderEndpoint'] is String) {
+        m.config.asioRenderEndpoint = session['asioRenderEndpoint'] as String;
+      }
+      // ASIO 模式重构 S1：旧会话（管线类别 + ASIO 管线对）恢复后
+      // 统一提升为 ASIO 范式，与 config 加载同口径（migrateParadigm）。
+      // 会话本身没存 flavor 时传 null 按会话的管线对推导，不被
+      // config 的缺省 client 短路（同 config 构造的口径注）。
+      final mig = AudioModes.migrateParadigm(
+        category: m.config.modeCategory,
+        pipelineInput: m.config.pipelineInput,
+        pipelineOutput: m.config.pipelineOutput,
+        asioFlavor:
+            session['asioFlavor'] is String ? m.config.asioFlavor : null,
+      );
+      m.config.modeCategory = mig.category;
+      m.config.asioFlavor = mig.flavor;
       if (session['asioDriver'] is String) {
         m.config.asioDriver = session['asioDriver'] as String;
       }
@@ -189,8 +270,7 @@ abstract final class SessionMemory {
       }
       if (session['asioOutPair'] is num) {
         final pairRaw = (session['asioOutPair'] as num).toInt();
-        final pairVer = (session['version'] as num?)?.toInt() ?? 0;
-        m.config.asioOutPair = pairVer < 8
+        m.config.asioOutPair = sessionVersion != null && sessionVersion < 8
             ? AppConfig.migrateAsioOutPairV4(pairRaw)
             : pairRaw;
       }
@@ -243,6 +323,17 @@ abstract final class SessionMemory {
 
       // 可视化配置（2026-10-31）：会话快照优先于 config.json，
       // 兼容旧会话（无该键 → 保持 config 已加载的值）。
+      if (session['visualizerPerStyle'] is Map) {
+        final perStyle = <String, VisualizerStyleOverride>{};
+        for (final e
+            in (session['visualizerPerStyle'] as Map).entries) {
+          if (e.key is String && e.value is Map) {
+            perStyle[e.key as String] = VisualizerStyleOverride.fromJson(
+                Map<String, dynamic>.from(e.value as Map));
+          }
+        }
+        m.config.visualizerPerStyle = perStyle;
+      }
       if (session['visualizer'] is Map) {
         m.setVisualizerConfig(
           VisualizerConfig.fromJson(
@@ -290,7 +381,48 @@ abstract final class SessionMemory {
         m.savedPluginPdc = session['pluginPdc'] as bool;
       }
 
-      final params = (session['parameters'] as Map<String, dynamic>?) ?? {};
+      final params = <String, dynamic>{};
+      var parametersMalformed = false;
+      if (sessionVersion != null && sessionVersion <= 9) {
+        if (session.containsKey('parameters')) {
+          final rawParameters = session['parameters'];
+          if (rawParameters is Map) {
+            for (final entry in rawParameters.entries) {
+              final key = entry.key;
+              final value = entry.value;
+              if (key == 'chainOrder') {
+                // chainOrder 是标量字符串，不能按通用 Map 节处理。
+                if (value is String) {
+                  params[key] = value;
+                } else {
+                  parametersMalformed = true;
+                }
+              } else if (key is String && value is Map) {
+                params[key] = Map<String, dynamic>.from(value);
+              } else {
+                // 非 map 的节会在 apply 的类型转换处中断整个恢复；丢弃坏节，
+                // 保留其它有效节，并让 v9 据此放弃旧锚点。
+                parametersMalformed = true;
+              }
+            }
+          } else {
+            parametersMalformed = true;
+          }
+        }
+        if (sessionVersion < 9) {
+          // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
+          // 显式补 ParamRegistry 默认节，确保空会话/仅 comp 会话也重置
+          // 全部压缩器字段，同时保留其它节的旧参数回放。
+          params.remove('comp');
+          final compSection = ParamRegistry.sections
+              .singleWhere((section) => section.name == 'comp');
+          params['comp'] = {
+            for (final spec in compSection.specs)
+              spec.key: spec.defaultValue,
+          };
+        }
+      }
+      var applyIncomplete = false;
       if (params.isNotEmpty) {
         // PresetLibrary.apply() 末尾会执行 `m.activePresetName = preset.name`。
         // 会话恢复不是「加载某个预设」，所以这里在 apply 之后把名字还原成
@@ -299,24 +431,22 @@ abstract final class SessionMemory {
         // 效果页的预设高亮（比较 m.activePresetName == item.name）永远不命中。
         final restoredPresetName = m.activePresetName;
         final dummyPreset = AuraPreset(
+          schemaVersion: PresetLibrary.schemaVersionCurrent,
           name: '__restored__',
           createdAt: DateTime.now().toIso8601String(),
           params: params,
         );
-        // 静默回填 model 内存字段
-        PresetLibrary.apply(m, dummyPreset);
+        // 静默回填 model 内存字段。SES-1：节内类型错误被 apply 逐节
+        // 隔离跳过时，本次恢复与存档状态并不等价——记账，下方锚点
+        // 回放据此否决（与结构损坏同口径，按当前状态重锚）。
+        applyIncomplete = PresetLibrary.apply(m, dummyPreset) > 0;
         m.activePresetName = restoredPresetName;
       }
 
-      // 脏态随会话恢复（决策 #3）：即使未保存为文件的自定义态，重启后
-      // 仍显示「自定义（未保存）」。apply 上面把指纹锚到了回放后的状态，
-      // 这里必须用会话里存的锚点/脏标记覆盖，否则脏态被误清。
-      // 旧版（v4 及更早）会话无这两个键 → 保持默认（无锚点、不脏），平滑升级。
-      // v7（2026-10-28）：指纹的构成变了（routing 退出预设/指纹），v6 及更早
-      // 存的锚点与新版算法必然失配 → 升级后会误报「自定义（未保存）」。故按
-      // 版本号丢弃旧锚点，由上面 apply 写入的新锚点重新起算（一次性的脏态归零）。
-      final sessionVersion = (session['version'] as num?)?.toInt() ?? 0;
-      if (sessionVersion >= 7) {
+      // 仅精确 v9 且参数结构完整时恢复会话保存的锚点/脏标记。v8 及更早、
+      // 不支持的分数/非有限/未来版本、以及结构损坏的 v9 均不得回放旧锚点；
+      // 统一以当前状态重锚。
+      if (sessionVersion == 9 && !parametersMalformed && !applyIncomplete) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;
@@ -324,6 +454,9 @@ abstract final class SessionMemory {
         if (session['presetDirty'] is bool) {
           m.presetDirty = session['presetDirty'] as bool;
         }
+      } else {
+        m.appliedPresetFingerprint = PresetLibrary.fingerprintOf(m);
+        m.presetDirty = false;
       }
     } catch (e, st) { swallow(e, st); }
   }

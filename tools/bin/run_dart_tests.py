@@ -38,6 +38,11 @@ WINDOWS_ONLY = {
     "test/settings_vaio_test.dart",
     "test/settings_paradigms_test.dart",
     "test/plugins_page_layout_test.dart",
+    # 虚拟 ASIO 宽度口径（2026-11-24 J6 定罪补登记）：手动档钳制
+    # 依赖 _capabilityChForMode 的能力合成，而该合成首行即
+    # isWindows 门（非 Windows 恒 null 不钳制）——断言对象是
+    # Windows 驱动档位范式本身，与本清单同口径。
+    "test/asio_virtual_channels_test.dart",
 }
 
 
@@ -92,6 +97,8 @@ def main():
         for f in skipped_platform:
             print(f"[SKIP-PLATFORM] {f}（Windows 范式专属，非 Windows 主机跳过）")
 
+    windows_only_executed = sum(f in WINDOWS_ONLY for f in files)
+
     t_start = time.perf_counter()
     for i, rel in enumerate(files, 1):
         print(f"\n---> [{i}/{len(files)}] {rel}")
@@ -116,8 +123,8 @@ def main():
     total = time.perf_counter() - t_start
     print("\n" + "=" * 56)
     print(f"  PASS {len(passed)} | RETRY-PASS {len(retried)} | "
-          f"FAIL {len(failed)} | SKIP-PLATFORM {len(skipped_platform)} | "
-          f"{total:.0f}s")
+          f"FAIL {len(failed)} | WINDOWS-ONLY {windows_only_executed} | "
+          f"SKIP-PLATFORM {len(skipped_platform)} | {total:.0f}s")
     if retried:
         print("  首跑失败但单文件复跑通过（并发串扰，非回归）:")
         for f in retried:

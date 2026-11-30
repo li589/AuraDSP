@@ -14,14 +14,15 @@ import 'core/design.dart';
 import 'core/presets.dart';
 import 'core/state.dart';
 import 'core/theme.dart';
+import 'core/ui_helpers.dart';
 import 'platform/adapters.dart';
 import 'engine/debug_log.dart';
 import 'features/debug/debug_hud.dart';
 import 'features/notice_host.dart';
 import 'features/visualizer/styles/visualizer_sprite_atlas.dart';
 import 'features/shell.dart';
-import 'features/widgets.dart';
 import 'l10n/gen/app_localizations.dart';
+import 'ui/aura_dialog.dart';
 
 void main(List<String> args) {
   // 调试总线：--debug / --debug-log=<path> 时才产生结构化 JSONL 事件流。
@@ -127,8 +128,9 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    PlatformAdapters.instance.window.visibleListenable
-        .removeListener(_onWindowVisibility);
+    PlatformAdapters.instance.window.visibleListenable.removeListener(
+      _onWindowVisibility,
+    );
     WidgetsBinding.instance.removeObserver(this);
     _model?.dispose();
     PlatformAdapters.instance.window.dispose();
@@ -171,7 +173,11 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
             // 引起 AnimatedSwitcher 页面切换与按钮微交互假死。
             // 显存与后台节流已由 chrome 背景光晕与音频可视化监听器精准独立接管。
             // 此处使用透明 Listener 守卫：任何指针落入均自愈拉起可见性。
-            final body = child ?? const SizedBox.shrink();
+            // AuraInputScope 必须包在 Navigator 之外：这样 AppShell 与
+            // showDialog 的 Overlay 路由都能读到同一份指针/触屏判定。
+            final body = AuraInputScope(
+              child: child ?? const SizedBox.shrink(),
+            );
             return Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: (e) {
@@ -242,44 +248,60 @@ class _FatalPage extends StatelessWidget {
     final l = l10nOf(context);
     return Scaffold(
       backgroundColor: p.bg,
-      body: Center(
-        child: Container(
-          width: 520,
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: p.panel,
-            borderRadius: BorderRadius.circular(AuraRadius.lg),
-            border: Border.all(color: p.error.withValues(alpha: 0.5)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l.engineFailed,
-                style: TextStyle(
-                  fontFamily: 'AuraDisplay',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: p.error,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                l.engineFailedBody,
-                style: TextStyle(fontSize: 13.5, color: p.text, height: 1.6),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(12),
+            child: AuraDialogConstraints(
+              maxWidth: 520,
+              maxHeight: 600,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: p.bg,
-                  borderRadius: BorderRadius.circular(AuraRadius.sm),
-                  border: Border.all(color: p.hairline),
+                  color: p.panel,
+                  borderRadius: BorderRadius.circular(AuraRadius.lg),
+                  border: Border.all(color: p.error.withValues(alpha: 0.5)),
                 ),
-                child: Text(msg, style: monoOf(p, size: 11, color: p.textDim)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l.engineFailed,
+                      style: TextStyle(
+                        fontFamily: 'AuraDisplay',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: p.error,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      l.engineFailedBody,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: p.text,
+                        height: 1.6,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.bg,
+                        borderRadius: BorderRadius.circular(AuraRadius.sm),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Text(
+                        msg,
+                        style: monoOf(p, size: 11, color: p.textDim),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),

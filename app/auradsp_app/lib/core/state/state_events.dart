@@ -20,42 +20,69 @@ extension StateEvents on AppModel {
   /// 一并补齐。电平地板与旧上升沿一致（-90），逐声道回「无帧」
   /// 态（count=0，UI 回退 L/R 两柱）。
   void _clearVizState() {
-    spectrum.value = List<double>.filled(32, 0.0);
-    eqInSpectrum.value = List<double>.filled(32, 0.0);
-    levelL.value = -90.0;
-    levelR.value = -90.0;
-    grLimiter.value = 0.0;
-    grComp.value = 0.0;
-    grGate.value = 0.0;
-    grDyneqLow.value = 0.0;
-    grDyneqMid.value = 0.0;
-    grDyneqHigh.value = 0.0;
-    // 长度必须与声明一致（kEngineStageCount；_StageStereoMeter
-    // 按 0..18 索引，越界回退 -120 会造成 LED 恒灭）。
-    stageLevelsL.value = List<double>.filled(kEngineStageCount, -90.0);
-    stageLevelsR.value = List<double>.filled(kEngineStageCount, -90.0);
-    inputMeterInL.value = -120.0;
-    inputMeterInR.value = -120.0;
-    inputMeterOutL.value = -120.0;
-    inputMeterOutR.value = -120.0;
-    vizChannelCount.value = 0;
-    vizChannelLevels.value = List<double>.filled(kVizChannelMax, -120.0);
-    vizStageChLevels.value =
-        List<double>.filled(kVizStageTelemetry * kVizChannelMax, -120.0);
+    // 数据面清零统一由 VizHub 完成（与旧逐字段实现等价）；声道数
+    // 回填仍走显示合成，保证布局在清屏瞬间不闪空。
+    projectmPcmSnapshot.value = <double>[];
+    vizHub.clear();
+    _vizDisplayCleared = true;
+    refreshDisplayChannelCount();
+  }
+
+  /// 推进 active pipeline 代际并立即清理所有 viz 消费面。新代际由实际
+  /// source/mode/restart 命令携带，isolate 在处理该命令、拆装生产者时同步
+  /// 更新；不得提前独立同步而给旧生产者帧盖新代际。
+  void _advanceVizGeneration() {
+    _vizGeneration++;
+    vizSource = null;
+    _vizLastFrameAt = null;
+    _vizSilentSince = null;
+    _clearVizState();
+  }
+
+  void _sendVizProducerCommand(
+    Map<String, dynamic> command, {
+    bool advance = true,
+  }) {
+    if (advance) _advanceVizGeneration();
+    send({...command, 'generation': _vizGeneration});
+  }
+
+  /// 可视化清屏看门狗（第四十九轮 S4，user 定案的统一机制）：
+  /// 1 秒一拍——数据断流（>3s 无被接受的新帧）或持续全静默
+  /// （>3s 帧帧无声）即 _clearVizState 清屏，治「切换/停播后
+  /// 频谱冻在旧帧不归零」。与切换清屏（_syncVizSourceOnSwitch）
+  /// 共用同一清屏实现，全平台全后端一致。已清零态直接返回，
+  /// 不重复通知。[now] 供单测注入时钟。
+  void vizWatchdogTick([DateTime? now]) {
+    if (_disposed) return;
+    if (_vizDisplayCleared) return;
+    final t = now ?? DateTime.now();
+    final last = _vizLastFrameAt;
+    final stale =
+        last == null || t.difference(last) > const Duration(seconds: 3);
+    final silentSince = _vizSilentSince;
+    final silent = silentSince != null &&
+        t.difference(silentSince) > const Duration(seconds: 3);
+    if (stale || silent) _clearVizState();
   }
 
   void _onMessage(dynamic raw) {
-    if (raw is! Map) return;
+    if (_disposed || raw is! Map) return;
     switch (raw['evt'] as String) {
       case 'isoReady':
         _toIso = raw['port'] as SendPort;
+        // 新 isolate 的 AsioParamPublisher._requestSeq 从 0 重置；先重放
+        // AppModel 当前有效 token（含已确认请求），后续 ready/asiomode
+        // 才能激活并落块。
+        _replayAsioVirtualChannelRequest();
+        send({'cmd': 'setVizGeneration', 'value': _vizGeneration});
         if (!window.isVisible) {
           send({'cmd': 'setVizSuspended', 'value': true});
         }
         if (PlatformProfile.isLinux) {
           // Linux：isolate 就绪即按当前模式组建管线（virtual/driver 的
           // 采集侧在 isolate 启动时不存在，必须由模式面补建）。
-          send({'cmd': 'linuxmode', 'mode': audioMode});
+          _sendVizProducerCommand({'cmd': 'linuxmode', 'mode': audioMode});
         }
         break;
       case 'linuxstatus':
@@ -66,6 +93,14 @@ extension StateEvents on AppModel {
         linuxDefaultIsVirtual = (raw['defaultIsVirtual'] as bool?) ?? false;
         linuxDefaultSink = (raw['defaultSink'] as String?) ?? '';
         linuxCaptureSource = (raw['captureSource'] as String?) ?? '';
+        // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。
+        _linuxSysMonitor?.noteExternalSnapshot(LinuxAudioSnapshot(
+          defaultSink: linuxDefaultSink,
+          captureSource: linuxCaptureSource,
+          virtualSinkPresent: linuxVirtualSink,
+          captureActive: linuxCaptureActive,
+          driverLoaded: linuxDriverLoaded,
+        ));
         _notifyUi();
         break;
       case 'ready':
@@ -79,8 +114,11 @@ extension StateEvents on AppModel {
         // 协商采样率可能与请求值不同：EQ 网格必须按实际引擎采样率重建，
         // 否则曲线、响应和生产链使用三套不同的频率假设。
         _rebuildEqGridForSampleRate(notify: false);
-        latencyMs = (raw['latencyMs'] as num).toDouble();
+        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
         setConn(EngineConn.ready);
+        // 第四十五轮 S2：新 isolate 的钳制器从缺省 8 起步——把
+        // 当前分模式能力补发一遍（重启恢复口径，幂等）。
+        _sendChCap();
         engineState = 1;
         _fatalRetries = 0; // 活过来了，backoff 计数清零
         // 输出恢复即清除降级标记（deviceRate>0 = 真有设备）。
@@ -91,7 +129,7 @@ extension StateEvents on AppModel {
         }
         // 持久化的是 VB 模式：就绪后自动进桥（与用户上次状态一致）。
         if (audioMode == 'vbcallback') {
-          _toIso?.send({'cmd': 'vbmode', 'on': true});
+          _sendVizProducerCommand({'cmd': 'vbmode', 'on': true});
         }
         // 插件级预设数据：厂商表 + 编辑器隔离名单（引擎跳过 removed()），
         // 就绪后加载并下发 close 名单；同时检查上一进程崩溃日志做自动登记。
@@ -99,12 +137,14 @@ extension StateEvents on AppModel {
         // 持久化的是 ASIO 模式：就绪后自动进桥（isolate 内部自带 detect）。
         // 第七轮 S2：开关总闸同样压过就绪恢复（见 _pipelineIoSuppressed）。
         if (audioMode == 'asio' && !_pipelineIoSuppressed) {
-          _toIso?.send({
+          _sendVizProducerCommand({
             'cmd': 'asiomode',
             'on': true,
             'driver': config.asioDriver,
             'bufSize': config.asioBufSize,
             'outPair': config.asioOutPair,
+            'flavor': config.asioFlavor,
+            'muted': _asioVirtualMuted,
           });
         }
         // 持久化的是 AuraVAIO 模式：就绪后自动进桥。
@@ -128,10 +168,12 @@ extension StateEvents on AppModel {
                   level: NoticeLevel.warning);
             }
           } else {
-            _toIso?.send({
+            _sendVizProducerCommand({
               'cmd': 'vaiomode',
               'on': true,
               'outputEndpoint': config.vaioOutputEndpoint,
+              'monitorMirror': config.monitorMirroring,
+              'outputVaio': vaioBridgeOutputVaio,
             });
             _armVaioGuard();
           }
@@ -140,7 +182,11 @@ extension StateEvents on AppModel {
         // 并全量重发参数块（立项 P1/P3；非 Windows 侧静默）。
         if (audioMode == 'sysapo') {
           applyApoFileEffectPolicy();
-          _toIso?.send({'cmd': 'apotelemetry', 'on': true});
+          _sendVizProducerCommand({
+            'cmd': 'apotelemetry',
+            'on': true,
+            'endpointId': selectedApoEndpointId,
+          });
           _toIso?.send({'cmd': 'apopublish'});
         }
         // 模式恢复取证（2026-11-09）：与 isolate 侧
@@ -168,6 +214,12 @@ extension StateEvents on AppModel {
         if (PlatformProfile.supportsBridges) {
           refreshVaioDetect();
         }
+        // 设备签名看守（2026-11-14）→ 统一系统监听（第四十二
+        // 轮 S5）：就绪后启动，系统侧设备变化（改默认/插拔/改
+        // 格式/服务重启/APO 拓扑）数秒内自动刷新+调和，不再
+        // 依赖手动刷新按钮。幂等，isolate 重启再 ready 不重建。
+        startDeviceWatch();
+        startLinuxSystemMonitor();
         // 会话回放必须落在音频后端就绪之后：VB/ASIO/VAIO 模式下桥引擎才是
         // 真正的处理路径，提前回放会把插件装到本地引擎、随后建桥时镜像为空
         // （表现为重启后插件未挂载）。
@@ -181,10 +233,13 @@ extension StateEvents on AppModel {
           if (bypass) send({'cmd': 'bypass', 'value': true});
           send({'cmd': 'source51', 'value': source51Mode});
           if (sourceKind.isNotEmpty) {
-            send({
+            _sendVizProducerCommand({
               'cmd': 'source',
               'kind': sourceKind,
               'path': sourcePath.isEmpty ? null : sourcePath,
+              if (sourceKind == 'tone') 'wave': waveShape,
+              if (sourceKind == 'tone') 'freq': waveFreq,
+              if (sourceKind == 'tone') 'sweep': waveSweep,
             });
             playing = true;
           } else {
@@ -249,7 +304,9 @@ extension StateEvents on AppModel {
         if (raw['channelsCount'] != null) {
           final c = raw['channelsCount'] as int;
           if (c == 2 || c == 4 || c == 6 || c == 8) {
-            channelsCount = c;
+            // 虚拟 ASIO 的新档位请求确认前，旧引擎的 2ch 基线回读
+            // 不得把两个 UI 控件拉回旧宽度。
+            if (_pendingAsioVirtualRequestCh == null) channelsCount = c;
           }
         }
         // X-6 修复配套：dyneq/exciter 的 no-LFE 默认掩码随 channels.count
@@ -272,6 +329,9 @@ extension StateEvents on AppModel {
         if (raw['lpMcStatus'] != null) {
           lpMcStatus = raw['lpMcStatus'] as int;
           if (lpMcStatus == 1) lpMcError = null;
+        }
+        if ((lpEnabled && lpStatus == 1) || (lpMcEnabled && lpMcStatus == 1)) {
+          scheduleLiveprogProbe(immediate: true);
         }
         convEnabled = (raw['convEnable'] as int) != 0;
         convReady = (raw['convReady'] as int) != 0;
@@ -396,7 +456,15 @@ extension StateEvents on AppModel {
           spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
         }
         if (raw['spatialHeadTrack'] != null) {
-          spatialHeadTrack = (raw['spatialHeadTrack'] as int) != 0;
+          final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
+          if (nextTrack != spatialHeadTrack) {
+            spatialHeadTrack = nextTrack;
+            // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
+            // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
+            // 监听回写方位（或反之）。只同步不回发 setInt：这是
+            // 引擎实况的镜像，不是用户指令。
+            _syncHeadTracker();
+          }
         }
         if (raw['exciterEnable'] != null) {
           exciterOn = (raw['exciterEnable'] as int) != 0;
@@ -609,6 +677,12 @@ extension StateEvents on AppModel {
           if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
         }
         if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
+        if (raw['compThreshold'] != null) {
+          compThreshold = (raw['compThreshold'] as num).toDouble();
+        }
+        if (raw['compRatio'] != null) {
+          compRatio = (raw['compRatio'] as num).toDouble();
+        }
         if (raw['compTimeconstant'] != null) {
           compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
         }
@@ -653,6 +727,9 @@ extension StateEvents on AppModel {
             rbLp.isNotEmpty &&
             (lpCode == null || lpCode!.isEmpty)) {
           lpCode = rbLp;
+          if (lpEnabled) {
+            scheduleLiveprogProbe(multichannel: false, immediate: true);
+          }
         }
         final rbArb = raw['arbmagString'];
         if (rbArb is String && rbArb.isNotEmpty && rbArb != arbmagString) {
@@ -755,6 +832,9 @@ extension StateEvents on AppModel {
       case 'liveprog':
         lpStatus = raw['status'] as int;
         if (lpStatus == 1) lpError = null;
+        if (lpEnabled && lpStatus == 1) {
+          scheduleLiveprogProbe(multichannel: false, immediate: true);
+        }
         _notifyUi();
         break;
       case 'fatal':
@@ -789,7 +869,7 @@ extension StateEvents on AppModel {
         break;
       case 'state':
         engineState = raw['state'] as int;
-        latencyMs = (raw['latencyMs'] as num).toDouble();
+        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
         _notifyUi();
         break;
       case 'playing':
@@ -797,6 +877,16 @@ extension StateEvents on AppModel {
         if (raw['srcCh'] is int) {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
+        _notifyUi();
+        break;
+      case 'sourcepos':
+        // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
+        // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
+        if (raw['ratio'] is num) {
+          sourcePosRatio =
+              (raw['ratio'] as num).toDouble().clamp(0.0, 1.0).toDouble();
+        }
+        if (raw['paused'] is bool) sourcePaused = raw['paused'] as bool;
         _notifyUi();
         break;
       case 'paramResult':
@@ -851,6 +941,47 @@ extension StateEvents on AppModel {
         }
         break;
       case 'apotelemetry':
+        // 分端点过滤（第四十一轮）：只消费当前选中端点的事件；
+        // 切换跟随后旧端点的迟到事件（含缺席上报）一律丢弃。
+        if ((raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+          break;
+        }
+        if (raw['transitFileError'] == true) {
+          // Partial publisher patch on the existing telemetry route. Transit
+          // failures happen before the host has an engine error (its explicit
+          // empty unload succeeds), so they must not be erased by that empty
+          // host error or overwrite unrelated seat/rate/geometry state.
+          final previous = raw['previousTransitFileError']?.toString() ?? '';
+          final error = raw['lastFileError']?.toString() ?? '';
+          var changed = false;
+          if (error.isNotEmpty && error != apoLastFileError) {
+            postNotice('System APO 文件效果中转失败：$error',
+                level: NoticeLevel.error);
+            apoLastFileError = error;
+            lastApoError = error;
+            changed = true;
+          } else if (error.isEmpty &&
+              previous.isNotEmpty &&
+              apoLastFileError == previous) {
+            apoLastFileError = '';
+            if (lastApoError == previous) lastApoError = null;
+            changed = true;
+          }
+          if (!apoFileStatusValid && raw['fileStatusValid'] == true) {
+            apoFileStatusValid = true;
+            changed = true;
+          }
+          if (raw['convReady'] is bool && convReady != raw['convReady']) {
+            convReady = raw['convReady'] as bool;
+            changed = true;
+          }
+          if (raw['ddcReady'] is bool && ddcReady != raw['ddcReady']) {
+            ddcReady = raw['ddcReady'] as bool;
+            changed = true;
+          }
+          if (changed) _notifyUi();
+          break;
+        }
         // 遥测缺席监督（第十二轮 B2）：读者侧块缺席满 30s 上报。
         // 已附加却无遥测 = audiodg 内 APO 未在运行（静默无处理），
         // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
@@ -875,11 +1006,40 @@ extension StateEvents on AppModel {
         final appliedN = (raw['applied'] as num?)?.toInt() ?? 0;
         final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
         final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
+        final fileStatusValidN = raw['fileStatusValid'] == true;
+        final enginePathHashN =
+            (raw['enginePathHash'] as num?)?.toInt() ?? 0;
+        final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
+        final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
+        final fileErrorN = raw['lastFileError']?.toString() ?? '';
+        final convReadyN =
+            fileStatusValidN ? raw['convReady'] == true : convReady;
+        final ddcReadyN =
+            fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
+        final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
+        final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
+        // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
+        // 决议兜底；参数块所见 count 单独留痕（断链定位）。
+        final engChEngineN = (raw['engChEngine'] as num?)?.toInt() ?? 0;
+        final engChHostN = (raw['engChHost'] as num?)?.toInt() ?? 0;
+        final effCountN = engChEngineN > 0 ? engChEngineN : engChHostN;
+        final userChSeenN = (raw['userChSeen'] as num?)?.toInt() ?? 0;
         if (apoEngineActive != seatOn ||
             apoEngineFault != faultOn ||
             apoParamsApplied != appliedN ||
             apoLoadStage != loadStageN ||
-            apoLoadErr != loadErrN) {
+            apoEffMode != effModeN ||
+            apoEffFill != effFillN ||
+            apoEffCount != effCountN ||
+            apoUserChSeen != userChSeenN ||
+            apoLoadErr != loadErrN ||
+            apoFileStatusValid != fileStatusValidN ||
+            apoEnginePathHash != enginePathHashN ||
+            apoEngineLoadGen != engineLoadGenN ||
+            apoStopStatus != stopStatusN ||
+            apoLastFileError != fileErrorN ||
+            convReady != convReadyN ||
+            ddcReady != ddcReadyN) {
           // 全面复审 S1（APO-4）：引擎故障闩锁/加载失败此前只有设
           // 置面板一行小字，不在设置页完全无感——边沿各通知一次
           // （与 APO 插件故障通知同口径）。
@@ -895,6 +1055,26 @@ extension StateEvents on AppModel {
                 '当前无音频处理',
                 level: NoticeLevel.error);
           }
+          if (fileStatusValidN &&
+              fileErrorN.isNotEmpty &&
+              fileErrorN != apoLastFileError) {
+            postNotice('System APO 文件效果加载失败：$fileErrorN',
+                level: NoticeLevel.error);
+          }
+          if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
+            postNotice('System APO worker 未及时退出，资源已保留等待安全清理',
+                level: NoticeLevel.warning);
+          }
+          // The existing inline APO error row is shared with attach/detach
+          // failures. Clear only the exact file error this telemetry wrote;
+          // never erase an unrelated operation failure.
+          if (fileStatusValidN && fileErrorN.isNotEmpty) {
+            lastApoError = fileErrorN;
+          } else if (fileStatusValidN &&
+              fileErrorN.isEmpty &&
+              lastApoError == apoLastFileError) {
+            lastApoError = null;
+          }
           apoEngineActive = seatOn;
           apoEngineFault = faultOn;
           apoEngineRate = (raw['rate'] as num?)?.toInt() ?? 0;
@@ -902,11 +1082,65 @@ extension StateEvents on AppModel {
           apoParamsApplied = appliedN;
           apoLoadStage = loadStageN;
           apoLoadErr = loadErrN;
+          apoFileStatusValid = fileStatusValidN;
+          apoEnginePathHash = enginePathHashN;
+          apoEngineLoadGen = engineLoadGenN;
+          apoStopStatus = stopStatusN;
+          apoLastFileError = fileErrorN;
+          convReady = convReadyN;
+          ddcReady = ddcReadyN;
+          apoEffMode = effModeN;
+          apoEffFill = effFillN;
+          apoEffCount = effCountN;
+          apoUserChSeen = userChSeenN;
           _notifyUi();
         }
         break;
+      case 'enginevalues':
+        // 本机/桥引擎生效值应答（第三十五轮）：面板展开时由
+        // requestEngineValues 触发，值经 isolate 回读引擎。
+        Map<String, int>? pick(String key) {
+          final m = raw[key];
+          if (m is! Map) return null;
+          // 值由本机 isolate 自产（恒为 int），仍按防御口径取：
+          // 非 num 一律记 -1（未知），不让一条坏值打断事件分发
+          // （第三十六轮代码审查 F2）。
+          return {
+            for (final e in m.entries)
+              e.key.toString(): e.value is num ? (e.value as num).toInt() : -1,
+          };
+        }
+
+        localEffValues = pick('local');
+        bridgeEffValues = pick('bridge');
+        effValuesAt = DateTime.now();
+        _notifyUi();
+        break;
       case 'viz':
         if (!window.isVisible) break;
+        // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
+        // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
+        // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
+        final rawGeneration = raw['generation'];
+        if (rawGeneration is! num) break;
+        final frameGeneration = rawGeneration.toInt();
+        if (frameGeneration != _vizGeneration) {
+          // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
+          // 已发布守卫——显示已清零（_vizDisplayCleared）时不
+          // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
+          // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
+          // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
+          // 并逐帧重复整套清零+通道数刷新。
+          if (frameGeneration < _vizGeneration &&
+              !_vizDisplayCleared &&
+              _vizLastFrameAt == null) {
+            _clearVizState();
+          }
+          vizHub.noteFrameRejected();
+          dbgLog('viz: dropped generation $frameGeneration '
+              '(active $_vizGeneration)');
+          break;
+        }
         // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
         // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
         // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
@@ -917,84 +1151,106 @@ extension StateEvents on AppModel {
             dbgLog('viz: dropped $vizBackend frame '
                 '(expected $expectedVizBackend)');
           }
+          vizHub.noteFrameRejected();
+          break;
+        }
+        // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
+        // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
+        if (vizBackend == 'sysapo' &&
+            (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+          vizHub.noteFrameRejected();
           break;
         }
         vizSource = vizBackend;
-        spectrum.value = (raw['spectrum'] as List).cast<double>();
-        if (raw['eqIn'] != null) {
-          eqInSpectrum.value = (raw['eqIn'] as List).cast<double>();
+        // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
+        // （电平双表低于 -89 且频谱近零 = 无声帧）。
+        _vizLastFrameAt = DateTime.now();
+        // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
+        // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
+        // 空帧污染显示面。
+        final frame = VizWire.decode(raw);
+        if (frame == null) {
+          vizHub.noteFrameRejected();
+          break;
         }
-        levelL.value = (raw['l'] as num).toDouble();
-        levelR.value = (raw['r'] as num).toDouble();
-        if (raw['stageL'] != null) {
-          final sL = (raw['stageL'] as List)
-              .cast<num>()
-              .map((e) => e.toDouble())
-              .toList();
-          stageLevelsL.value = sL;
-          if (sL.length >= 30) {
-            grLimiter.value = sL[24];
-            grComp.value = sL[25];
-            grGate.value = sL[26];
-            grDyneqLow.value = sL[27];
-            grDyneqMid.value = sL[28];
-            grDyneqHigh.value = sL[29];
-          }
+        vizHub.noteFrameAccepted();
+        final frameSilent = frame.silent;
+        if (frameSilent) {
+          _vizSilentSince ??= _vizLastFrameAt;
+        } else {
+          _vizSilentSince = null;
+          _vizDisplayCleared = false;
         }
-        if (raw['stageR'] != null) {
-          stageLevelsR.value = (raw['stageR'] as List)
-              .cast<num>()
-              .map((e) => e.toDouble())
-              .toList();
-        }
-        if (raw['inputInL'] != null) {
-          inputMeterInL.value = (raw['inputInL'] as num).toDouble();
-        }
-        if (raw['inputInR'] != null) {
-          inputMeterInR.value = (raw['inputInR'] as num).toDouble();
-        }
-        if (raw['inputOutL'] != null) {
-          inputMeterOutL.value = (raw['inputOutL'] as num).toDouble();
-        }
-        if (raw['inputOutR'] != null) {
-          inputMeterOutR.value = (raw['inputOutR'] as num).toDouble();
-        }
-        // [Phase B 多声道电平] per-channel 遥测：消息按 chCount 裁剪
-        // （stageCh = 21×chCount），此处规范为定长（chLevels 8、
-        // stageCh 21×8），缺列 -120，UI 侧统一索引。
-        if (raw['chCount'] != null) {
-          final cc = (raw['chCount'] as num).toInt();
-          vizChannelCount.value = cc;
-          final cl = (raw['chLevels'] as List?)
-                  ?.cast<num>()
-                  .map((e) => e.toDouble())
-                  .toList() ??
-              const <double>[];
-          final full =
-              List<double>.filled(kVizChannelMax, -120.0);
-          for (int i = 0; i < cl.length && i < kVizChannelMax; ++i) {
-            full[i] = cl[i];
-          }
-          vizChannelLevels.value = full;
-          final sc = (raw['stageCh'] as List?)
-                  ?.cast<num>()
-                  .map((e) => e.toDouble())
-                  .toList() ??
-              const <double>[];
-          final n = cc <= 0
-              ? 0
-              : (cc > kVizChannelMax ? kVizChannelMax : cc);
-          final grid = List<double>.filled(
-              kVizStageTelemetry * kVizChannelMax, -120.0);
-          if (n > 0 && sc.length >= kVizStageTelemetry * n) {
-            for (int s = 0; s < kVizStageTelemetry; ++s) {
-              for (int c = 0; c < n; ++c) {
-                grid[s * kVizChannelMax + c] = sc[s * n + c];
+        final pcm = raw['pcm'];
+        // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
+        // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
+        // 这种来源，故不按 vizBackend 限死。'source' 仍是本地输入
+        // 原始快照，只允许 local——桥模式没有真实源输入，放行等于
+        // 给 projectM 喂伪造 PCM。
+        final pcmFromEngine = raw['pcmSource'] == 'engine';
+        final pcmFromLocalSource =
+            vizBackend == 'local' && raw['pcmSource'] == 'source';
+        if ((pcmFromEngine || pcmFromLocalSource) && pcm is List) {
+          if (pcm.length <= 1024 && pcm.length.isEven) {
+            final samples = <double>[];
+            var valid = true;
+            // 'engine' snapshots are post-processing PCM tapped
+            // verbatim: a hot chain can legitimately exceed +-1.0,
+            // and discarding the whole snapshot for one hot sample
+            // would keep the projectM session dark forever. Clamp
+            // per sample instead (visualization data; the bridge
+            // contract range is [-1, 1]). 'source' snapshots keep
+            // the strict whole-snapshot validation.
+            final fromEngine = raw['pcmSource'] == 'engine';
+            for (final value in pcm) {
+              if (value is! num) {
+                valid = false;
+                break;
               }
+              var sample = value.toDouble();
+              if (fromEngine) {
+                if (!sample.isFinite) sample = 0.0;
+                if (sample > 1.0) sample = 1.0;
+                if (sample < -1.0) sample = -1.0;
+              } else if (!sample.isFinite ||
+                  sample < -1.0 ||
+                  sample > 1.0) {
+                valid = false;
+                break;
+              }
+              samples.add(sample);
             }
+            projectmPcmSnapshot.value = valid ? samples : <double>[];
+          } else {
+            projectmPcmSnapshot.value = <double>[];
           }
-          vizStageChLevels.value = grid;
+        } else {
+          projectmPcmSnapshot.value = <double>[];
         }
+        // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
+        // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
+        // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
+        var displayCh = vizChannelCount.value;
+        if (raw['chCount'] != null) {
+          final streamAccepted = noteStreamChannelCount(
+            frame.channelCount,
+            eventTimestampMs: raw['ts'] is num
+                ? (raw['ts'] as num).toInt()
+                : null,
+          );
+          if (streamAccepted) {
+            displayCh = clampStreamChForDisplay(frame.channelCount);
+          }
+        }
+        // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
+        // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
+        // 只描述当前最热那条总线的声道。
+        final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
+        vizHub.publish(
+          frame,
+          displayChannelCount: displayCh,
+          mergedChannels: merged,
+        );
         break;
       case 'error':
         final msg = raw['msg'] as String;
@@ -1010,6 +1266,20 @@ extension StateEvents on AppModel {
         final was = vbActive;
         vbActive = (raw['running'] as bool?) ?? false;
         vbInfo = Map<String, dynamic>.from(raw);
+        // 第四十五轮 S3：VB 协商面（系统监听同级事实）——桥
+        // status 的 negNbo 折算每组能力（总线恒 8 宽：有整
+        // 总线即 8；不足一总线按实数）。变化才重算能力并刷
+        // 显示合成（心跳每秒到达，不变即零成本）。
+        final negNbo = (raw['negNbo'] as num?)?.toInt() ?? 0;
+        final negCh = negNbo >= 8 ? 8 : (negNbo > 0 ? negNbo : null);
+        if (negCh != vbNegotiatedCh) {
+          vbNegotiatedCh = negCh;
+          if (audioMode == 'vbcallback') {
+            _displayGen++;
+            _sendChCap();
+            refreshDisplayChannelCount();
+          }
+        }
         // 路开关在途收尾（2026-11-07 异步化）：心跳确认目标达成才解除
         // "加载中/释放中"标注与开关禁点；桥停则直接清空，不让界面等到超时。
         if (vbActive) {
@@ -1032,8 +1302,28 @@ extension StateEvents on AppModel {
         break;
       case 'asiostatus':
         final wasA = asioActive;
+        final prevSink = (asioInfo['dawSinkEndpoint'] as String?) ?? '';
+        final prevDawCh = (asioInfo['dawCh'] as num?)?.toInt() ?? 0;
+        final prevAsioWorkCh = _asioVirtualWorkCh();
         asioActive = (raw['running'] as bool?) ?? false;
         asioInfo = Map<String, dynamic>.from(raw);
+        final dawCh = (raw['dawCh'] as num?)?.toInt() ?? 0;
+        final telemetryVersion = (raw['version'] as num?)?.toInt() ?? 0;
+        final requestSeq = telemetryVersion == 4
+            ? (raw['requestSeq'] as num?)?.toInt()
+            : null;
+        final writerPid = telemetryVersion == 4
+            ? (raw['writerPid'] as num?)?.toInt()
+            : null;
+        _observeAsioVirtualTelemetry(
+          running: asioActive,
+          driverRunning: (raw['driverRunning'] as bool?) ?? asioActive,
+          telemetryVersion: telemetryVersion,
+          requestSeq: requestSeq,
+          writerPid: writerPid,
+          dawCh: dawCh,
+        );
+        final asioWorkCh = _asioVirtualWorkCh();
         // 全面复审 S1（ASIO-3）：起桥失败 note 此前无任何用户可见
         // 面——同 VAIO-5 口径按 note 去重通知一次。
         final asioNote = (raw['note'] as String?) ?? '';
@@ -1063,6 +1353,25 @@ extension StateEvents on AppModel {
           }
         } else {
           asioResetRestartInFlight = false;
+        }
+        // 声道面（真机 2026-11-21）：虚拟形态的引擎宽度由 DAW 协商
+        // 值决定，App 自身镜像不作数。只有有效宽度真变时才刷显示；
+        // 新实例确认或后续协商变化还必须同步能力钳制器。
+        if (dawCh != prevDawCh || asioWorkCh != prevAsioWorkCh) {
+          _displayGen++;
+          if (asioWorkCh != prevAsioWorkCh) _sendChCap();
+          refreshDisplayChannelCount();
+        }
+        // 端点面：汇实际端点 id 变化而本地设备表认不出它 → 主动重扫
+        // 一次设备表（同一 id 只扫一次），让「实际生效端点」立刻显示
+        // 友好名而不是裸 GUID（此前要等 DAW 重开触发系统事件才有名字）。
+        final sinkId = (raw['dawSinkEndpoint'] as String?) ?? '';
+        if (sinkId.isNotEmpty &&
+            sinkId != prevSink &&
+            !_knownEndpointId(sinkId) &&
+            sinkId != asioSinkRefreshedFor) {
+          asioSinkRefreshedFor = sinkId;
+          refreshAudioDevices();
         }
         hbTick.value++;
         if (wasA != asioActive) _notifyUi();
@@ -1101,8 +1410,15 @@ extension StateEvents on AppModel {
         if (!vaioActive && vaioNote.isNotEmpty) {
           if (vaioNote != lastVaioFailNote) {
             lastVaioFailNote = vaioNote;
+            // 端点被占用（0x8889000A）只给一句人话（第四十七
+            // 轮 S4，user 裁定）；桥在 isolate 侧有 5s 自愈重
+            // 试，占用释放后自动恢复，此通知只报一次现状。
+            final shownNote =
+                vaioNote.toUpperCase().contains('0X8889000A')
+                    ? '该设备正在被另一个人使用'
+                    : vaioNote;
             postNotice(
-                wasV ? 'VAIO 桥已停止：$vaioNote' : 'VAIO 桥启动失败：$vaioNote',
+                wasV ? 'VAIO 桥已停止：$shownNote' : 'VAIO 桥启动失败：$shownNote',
                 level: NoticeLevel.error);
           }
         } else if (vaioActive) {
@@ -1132,6 +1448,8 @@ extension StateEvents on AppModel {
           sync: true,
         );
         vaioDetectInfo = Map<String, dynamic>.from(raw);
+        deviceScanInFlight = false; // S4：本轮枚举已回
+        deviceScanDone = true;
         final waiter = vaioDetectWaiter;
         if (waiter != null && !waiter.isCompleted) waiter.complete();
         vaioDetectWaiter = null;
@@ -1228,6 +1546,7 @@ extension StateEvents on AppModel {
           raw['rc'] as int,
           raw['status'],
           (raw['stage'] as num).toInt(),
+          errorMessage: raw['errorMessage'] as String?,
         );
         scheduleAutoSave();
         _notifyUi();
@@ -1491,6 +1810,9 @@ extension StateEvents on AppModel {
     // 会用出厂默认 12ms，与 compute_latency 动态上报脱节。
     final isHaas = compId == 'haas';
     final haasArg = haasDelayMs;
+    final probeChannels = effectiveChannelCount;
+    final probeMode = channelsMode;
+    final probeBinaural = spatialBinaural && spatialOn && effectiveChannelCount >= 4;
 
     try {
       final result = await Isolate.run(() {
@@ -1500,20 +1822,22 @@ extension StateEvents on AppModel {
           final compPtr = name.toNativeUtf8();
           try {
             out.value = 0;
-            int rc;
-            if (name == 'haas' && isHaas) {
-              rc = l.probeComponentCurrent(compPtr, haasArg, rate, out);
-            } else if (res.isEmpty) {
-              rc = l.probeComponent(compPtr, rate, out);
-            } else {
-              final p = res.toNativeUtf8();
-              try {
-                rc = l.probeComponentWithResource(compPtr, p, rate, out);
-              } finally {
-                malloc.free(p);
-              }
+            final p = res.isEmpty ? nullptr : res.toNativeUtf8();
+            try {
+              final rc = l.probeComponentTopology(
+                compPtr,
+                p,
+                isHaas ? haasArg : 0.0,
+                rate,
+                probeChannels,
+                probeMode,
+                probeBinaural ? 1 : 0,
+                out,
+              );
+              return rc == 0 ? out.value.toInt() : -1;
+            } finally {
+              if (p != nullptr) malloc.free(p);
             }
-            return rc == 0 ? out.value.toInt() : -1;
           } finally {
             malloc.free(out);
             malloc.free(compPtr);
@@ -1576,7 +1900,8 @@ extension StateEvents on AppModel {
       await refreshComponentLatency(id);
     }
 
-    // 重新测定反哺全链路总延迟（统一使用全系统唯一口径 fullChainLatencyMs）
-    updateFullChainMeasuredLatency(fullChainLatencyMs);
+    // 测定结果落在各组件的实测延迟表，fullChainLatencyMs 与
+    // 端到端 latencyMs 均为派生值、自动同源（第四十四轮 S3），
+    // 不再回写任何延迟字段。
   }
 }

@@ -257,8 +257,8 @@ extension StateSession on AppModel {
       // [PATCHED-AuraDSP P-032] ViPER 模式（谐波配方宏）必须一并下发：
       // 它在会话快照里被保存，但本方法是手写清单（不遍历 spec）→ 此前
       // 恢复后引擎侧仍是 0，回读把 UI 的模式覆盖成"自然低音"。
-      // 用 setInt 而非 setBassMode：配方（harmonics/blend）另行恢复，
-      // 此处只同步模式状态，避免重写配方。
+      // 用 setInt 而非 setBassMode：引擎 hook 会先应用模式配方，本方法
+      // 随后恢复显式 harmonics/harmonicblend，保存的显式值最终获胜。
       setInt('bass.mode', bassMode);
       // 声场（v1.2）：开关位独立后，直发 bypass _mirror（旧 setFloat 会把
       // UI 的 mix/band 回写冲掉）；关闭时下发 0，UI 值保留。开时与旧行为一致。
@@ -409,6 +409,8 @@ extension StateSession on AppModel {
       }
 
       // 动态压限器
+      setFloat(ParamId.compThreshold, compThreshold);
+      setFloat(ParamId.compRatio, compRatio);
       setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);

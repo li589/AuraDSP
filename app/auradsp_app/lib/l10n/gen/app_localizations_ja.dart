@@ -101,7 +101,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get channelCountHint =>
-      '動作チャンネルトポロジ。自動モードは音源とデバイスに従い、手動で2.0 / 4.0 / 5.1 / 7.1に固定も可能です。';
+      '入力ソースと出力デバイスに自動で追従します。2.0 / 4.0 / 5.1 / 7.1 に手動で固定もできます。';
 
   @override
   String get channelCountAuto => '自動';
@@ -115,7 +115,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get setConnStatus => '接続状態';
 
   @override
-  String get setConnActive => '接続済み（コールバック動作中）';
+  String get setConnActive => '接続済み';
 
   @override
   String get setConnIdle => '未接続（Voicemeeter 起動待ち）';
@@ -232,7 +232,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get setVaioStartAnyway => 'それでも起動';
 
   @override
-  String get setVaioUnknown => 'AuraVAIO ドライバーの状態は未検出です';
+  String get setVaioUnknown => '未検出';
+
+  @override
+  String get vaioStatusNotInstalled => '未インストール';
+
+  @override
+  String get vaioStatusLoadFailed => '読み込み失敗';
+
+  @override
+  String vaioStatusReady(String track) {
+    return '$track ドライバーの準備完了';
+  }
 
   @override
   String get setInstallDriverUac => 'ドライバーをインストール（UAC）';
@@ -452,17 +463,30 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ioVaioEndpointDesc => 'AuraVAIO 仮想入力エンドポイント（Stereo / 7.1 ch）';
 
   @override
+  String ioVaioEndpointDescLayout(String layout) {
+    return 'AuraVAIO 仮想入力エンドポイント ($layout)';
+  }
+
+  @override
+  String get ioWorkFormat => '動作フォーマット';
+
+  @override
+  String ioWorkFormatValue(int bits, String rate) {
+    return '$bits ビット / $rate';
+  }
+
+  @override
   String get ioChannelStatus => 'チャンネル状態';
 
   @override
-  String get ioVaioActive => '転送中（全二重 DMA リングバッファ）';
+  String get ioVaioActive => '転送中';
 
   @override
-  String get ioVaioReady => '準備完了（システム/アプリのストリーム待ち）';
+  String get ioVaioReady => '準備完了';
 
   @override
-  String get ioVaioGuide =>
-      'システムのサウンド設定または再生ソフトで既定の出力を「AuraVAIO」に指定すると、音声が AuraDSP にルーティングされます。';
+  String get ioVaioGuideShort =>
+      'システムのサウンド設定または再生ソフトで、既定の出力を AuraVAIO にしてください。';
 
   @override
   String get ioAsioChannelLabel => '入力チャンネル';
@@ -475,10 +499,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ioAsioGuide =>
-      'DAW（FL Studio / Cubase / Reaper / Ableton）の Audio Device で「AuraDSP Virtual ASIO」を選択すると、プロジェクトの音声がここにルーティングされます。';
+      'DAW（FL Studio / Cubase / Reaper / Ableton）のオーディオデバイスで「AuraDSP Driver」を選択すると、プロジェクトの音声がここにルーティングされます。';
 
   @override
-  String get ioWasapiRenderDesc => 'WASAPI 物理レンダリング（スピーカー/ヘッドホン）';
+  String get ioModeLabel => 'モード';
 
   @override
   String get ioNoOutputDevices => '利用可能な出力デバイスがありません';
@@ -491,21 +515,13 @@ class AppLocalizationsJa extends AppLocalizations {
       'VAIOブリッジチェーンで駆動中です。この入力の選択は無効です。プレーヤーの出力を AuraVAIO エンドポイントに向けてください';
 
   @override
-  String get ioOutputOverriddenByVaio =>
-      'VAIOブリッジチェーンで駆動中です。この出力デバイスの選択は無効です。ブリッジの物理的な出力先は下のパネルで設定してください';
-
-  @override
-  String get ioOutputOverriddenByAsio =>
-      'ASIOブリッジチェーンで駆動中です。この出力の選択は無効です。出力は ASIO ドライバーが決定します';
-
-  @override
   String get ioOnlyVirtualOutputs => '仮想出力エンドポイントのみ（物理サウンドカードなし）';
 
   @override
   String get ioPhysicalOutput => '物理出力';
 
   @override
-  String get ioAutoSelect => '自動選択（非 VAIO スピーカー）';
+  String get ioAutoSelect => '自動選択（非 AuraVAIO）';
 
   @override
   String get ioNoPhysicalOutputs => '利用可能な物理出力デバイスがありません';
@@ -961,6 +977,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get chainFreqRefreshTooltip => '全チェーンの周波数応答と端到端遅延を再測定';
 
   @override
+  String get chainFinalResponseTitle => '最終周波数応答';
+
+  @override
   String chainLatencyMeasuredMsg(String ms) {
     return 'DSPチェーン遅延を $ms ms に更新しました';
   }
@@ -1074,6 +1093,49 @@ class AppLocalizationsJa extends AppLocalizations {
   String get testSrcTitle => 'テスト音源';
 
   @override
+  String get testWaveTitle => '波形生成';
+
+  @override
+  String get testUseSrcTitle => 'ソーステスト';
+
+  @override
+  String get testNoSource => 'テスト音源が選択されていません';
+
+  @override
+  String get testOpenAudio => '音声を開く';
+
+  @override
+  String get wavePlay => '再生';
+
+  @override
+  String get waveSine => '正弦波';
+
+  @override
+  String get waveSquare => '矩形波';
+
+  @override
+  String get waveTriangle => '三角波';
+
+  @override
+  String get waveFreq => '周波数';
+
+  @override
+  String get waveSweep => '自動スイープ';
+
+  @override
+  String get waveSweepDesc => '20 Hz – 20 kHz · 20 秒ループ';
+
+  @override
+  String get testDebugTitle => 'デバッグ';
+
+  @override
+  String get testDebugMode => 'デバッグモード（再起動が必要）';
+
+  @override
+  String get testAsioHint =>
+      '入力または出力のいずれかが ASIO の場合、テスト信号（波形・ファイル）は無効です：ASIO 経路はソフトウェア注入を受け付けません。外部ソースをご利用ください。';
+
+  @override
   String get testSrcHint => '測定用信号；停止すると正式ソースに戻ります';
 
   @override
@@ -1103,10 +1165,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get channelPhaseA =>
-      '入力またはデバイスがマルチチャンネル（4.0 / 5.1 / 7.1）時のDSP方針：ディスクリート＝全チャンネルが独立してDSPを通過、エフェクターごとのマスク設定やアップミックスに対応；マトリックス＝ステレオに畳み込んでDSP処理後に再展開（LFE直通）。バイノーラル仮想サラウンド有効時はそちらが最優先されます。';
+      'マルチチャンネル処理方針：マトリックス＝ステレオに折り畳んで処理し、アップミックスで復元（LFE はスルー）。ディスクリート＝全チャンネルを独立処理。バイノーラル仮想サラウンド有効時はそちらが優先されます。';
 
   @override
-  String get upmixFill => '未使用チャンネルの充填';
+  String get upmixFill => 'チャンネル充填';
 
   @override
   String get upmixFillHint =>
@@ -1118,6 +1180,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String meterBusScopeMerged(String bus, int ch) {
+    return '$bus · $ch ch · 全バス統合';
+  }
+
+  @override
   String get audioMode => 'オーディオモード';
 
   @override
@@ -1125,13 +1192,22 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get audioParadigmHint =>
-      'オーディオ接続形態の選択：アタッチメントモードはインプレース傍受、パイプラインモードはエンドツーエンド転送';
+      'オーディオ接続形態の選択：アタッチメントモードはインプレース傍受、パイプラインモードはエンドツーエンド転送、ASIOモードはプロ向けホストとデバイスに接続';
 
   @override
   String get paradigmAttachment => 'アタッチメントモード';
 
   @override
   String get paradigmPipeline => 'パイプラインモード';
+
+  @override
+  String get paradigmAsio => 'ASIOモード';
+
+  @override
+  String get asioFlavorVirtual => '仮想 ASIO';
+
+  @override
+  String get asioFlavorClient => 'ASIO Client';
 
   @override
   String get modeVoicemeeterApi => 'Voicemeeter API';
@@ -1155,16 +1231,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get inputVaio => 'AuraVAIO 仮想入力';
 
   @override
-  String get inputAsioDriver => 'AuraDSP Virtual ASIO';
-
-  @override
   String get outputWasapi => 'WASAPI 標準出力';
 
   @override
   String get outputVaio => 'AuraVAIO 仮想出力';
-
-  @override
-  String get outputAsioClient => 'AuraDSP ASIO Client';
 
   @override
   String get tooltipInputWasapi =>
@@ -1176,7 +1246,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tooltipInputAsioDriver =>
-      'AuraDSP Virtual ASIO：FL Studio や Cubase などの DAW 向けに仮想 ASIO ドライバを提供します';
+      '仮想 ASIO：この PC に登録された「AuraDSP Driver」仮想ドライバを、FL Studio や Cubase などの DAW がホストして音声を入力します';
 
   @override
   String get tooltipOutputWasapi =>
@@ -1277,13 +1347,55 @@ class AppLocalizationsJa extends AppLocalizations {
   String get asioDriverStatus => 'ドライバー状態';
 
   @override
-  String get asioDriverRegistered => 'システムに登録済み';
+  String get asioDriverRegistered => '登録済み';
 
   @override
   String get asioDriverNotRegistered => '未登録';
 
   @override
   String get asioDriverActionUnregister => 'ドライバー登録を解除';
+
+  @override
+  String get engineEffectiveTitle => 'エンジン実効値';
+
+  @override
+  String get engineEffectiveHint => 'エンジンから読み戻した実際の値です。設定と異なる場合はこちらが正です。';
+
+  @override
+  String get effEngineLocal => 'ローカルエンジン';
+
+  @override
+  String get effEngineBridge => 'ブリッジエンジン';
+
+  @override
+  String get effEngineApo => 'System APO';
+
+  @override
+  String get effModeMatrix => 'マトリクスダウンミックス';
+
+  @override
+  String get effModeDiscrete => 'ディスクリート（チャンネル別）';
+
+  @override
+  String get effFillLabel => 'チャンネル充填';
+
+  @override
+  String get effOn => 'オン';
+
+  @override
+  String get effOff => 'オフ';
+
+  @override
+  String get effNotRunning => '未実行';
+
+  @override
+  String get effNoBridge => 'ブリッジエンジン未実行';
+
+  @override
+  String get effApplied => '適用済みパラメータ';
+
+  @override
+  String get effChannelsUnit => 'ch';
 
   @override
   String get asioDawStatus => 'DAW 接続状態';
@@ -1299,17 +1411,29 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get virtualSinkNotice =>
-      '注：AuraVAIO は仮想シンクです。OBS や録音アプリを開いて出力をモニターしてください。';
+      '処理後の音声は AuraVAIO スピーカーエンドポイントへレンダリングされ、仮想マイクから配信されます（OBS や録音ソフトで AuraVAIO マイクを選択してください）。ローカルモニターをオンにすると、同じ音声が下で選んだ物理デバイスからも再生されます。オフでは本機は無音になりますが、配信は継続します。';
 
   @override
-  String get monitorMirroring => 'ヘッドホンモニターミラーリング';
+  String get virtualSinkNoticeVaioIn =>
+      'AuraVAIO スピーカーエンドポイントへ再生された音声は処理され、そのまま VAIO 仮想マイクへ送られます（OBS や録音ソフトで AuraVAIO マイクを選択してください）。ローカルモニターをオンにすると、同じ音声が下で選んだ物理デバイスからも再生されます。オフでは本機は無音になりますが、配信は継続します。';
 
   @override
-  String get monitorMirroringHint =>
-      '未実装：モニターミラーリング（処理後の音声を物理ヘッドホンへ分岐）は開発中です。このスイッチは現在どの音声経路も変更しません';
+  String get ioMirrorTarget => 'モニターミラー先';
+
+  @override
+  String get monitorMirroring => 'ローカルモニター';
 
   @override
   String get audioDevice => 'デバイス';
+
+  @override
+  String get ioConfigTitle => 'I/O設定';
+
+  @override
+  String get driverCardTitle => 'ドライバ';
+
+  @override
+  String get channelCardTitle => 'チャンネル';
 
   @override
   String get sampleRate => 'サンプルレート';
@@ -1449,6 +1573,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get asioRefresh => '更新';
+
+  @override
+  String get vaioDeviceInUse => 'このデバイスは別のユーザーが使用中です';
 
   @override
   String get asioSwitches => 'コールバック';
@@ -1626,6 +1753,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerDrawerTitle => 'ビジュアライザー設定';
 
   @override
+  String get visualizerScopeGlobal => '全体設定';
+
+  @override
+  String get visualizerScopePreset => '現在のプリセット';
+
+  @override
+  String get visualizerScopePresetInherit =>
+      'このスタイルは全体設定に従っています。ここで調整すると個別に記憶されます。';
+
+  @override
+  String get visualizerScopePresetActive => 'このスタイルは個別設定を使用しています（全体設定とは独立）。';
+
+  @override
+  String get visualizerScopeFollowGlobal => '全体設定に戻す';
+
+  @override
   String get visualizerDrawerCloseTip => '設定を閉じる';
 
   @override
@@ -1746,6 +1889,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerStyleTunnel => 'ネオンタワー';
 
   @override
+  String get visualizerStyleHarmonicWarp => 'ハーモニック・ワープ';
+
+  @override
   String get visualizerStyleMilkdrop => 'MilkDrop';
 
   @override
@@ -1755,7 +1901,40 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerStyleTornado => 'パーティクル竜巻';
 
   @override
-  String get visualizerStyleNebulaFlow => 'ネビュラフロー';
+  String get visualizerStyleNebulaFlow => '星雲';
+
+  @override
+  String get visualizerStyleProjectM => 'MilkDrop (projectM)';
+
+  @override
+  String get visualizerMilkdropSection => 'MilkDrop プリセット (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
+
+  @override
+  String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
+
+  @override
+  String get visualizerCategoryNative => 'ネイティブ';
+
+  @override
+  String get visualizerCategoryMilkdrop => 'MilkDrop プリセット';
+
+  @override
+  String get visualizerEngineNativeActive => 'libprojectM ハードウェアアクセラレーション';
+
+  @override
+  String get visualizerEngineFallbackActive => '内蔵プロシージャルシミュレーション';
+
+  @override
+  String get visualizerDrawerSectionStyle => 'ビジュアライザスタイル＆プリセット';
+
+  @override
+  String get visualizerMilkdropPresetEmpty => '上のボタンから .milk プリセットやフォルダをインポート';
+
+  @override
+  String get visualizerMilkdropPresetBuiltin => '内蔵';
 
   @override
   String get visualizerThemeSystem => 'システムテーマ';
@@ -1967,6 +2146,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get convClear => 'IR をクリア';
 
   @override
+  String get ddcClear => 'DDC をクリア';
+
+  @override
+  String get ddcClearVdc => 'VDC をクリア';
+
+  @override
   String get convNoIr => 'IR 未読込（WAV / FLAC。形式判定・サイズ制限・健全性チェック付き）';
 
   @override
@@ -2140,13 +2325,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get dlgUnload => 'アンロード';
 
   @override
-  String get memTitle => '永続メモリと外部設定';
+  String get memTitle => 'セッションと設定';
 
   @override
-  String get memHint => '全エフェクト設定を自動記録し、次回起動時にシームレスに復元します。';
+  String get memHint => 'セッション状態と設定ファイルはローカルに保存されます。';
 
   @override
-  String get memAutoRestore => '終了時にセッションを自動保存・復元';
+  String get memAutoRestore => '起動時に前回のセッションを復元';
 
   @override
   String memDir(String path) {
@@ -2162,28 +2347,28 @@ class AppLocalizationsJa extends AppLocalizations {
   String get memClear => 'セッションメモリをクリア';
 
   @override
-  String get memCleared => '永続セッションメモリをクリアしました。次回はクリーンデフォルトで起動します';
+  String get memCleared => 'セッションメモリをクリアしました。次回はデフォルトで起動します';
 
   @override
-  String get memReset => '外部設定をデフォルトにリセット';
+  String get memReset => '設定をデフォルトに戻す';
 
   @override
-  String get memResetDone => 'config.json を標準テンプレートにリセットしました';
+  String get memResetDone => '設定をデフォルトに戻しました';
 
   @override
   String get sysTitle => 'システム';
 
   @override
-  String get sysHint => 'トレイ常駐とシステム起動時自動開始';
+  String get sysHint => '変更はすぐに反映されます';
 
   @override
-  String get sysTray => 'トレイに最小化';
+  String get sysTray => '閉じるとトレイに隠す';
 
   @override
-  String get sysTrayHint => 'ウィンドウを閉じるとシステムトレイに隠れ、音声は再生継続。終了はトレイメニューから';
+  String get sysTrayHint => '音声は再生を続けます。終了はトレイメニューから';
 
   @override
-  String get sysTrayHintOff => 'ウィンドウを閉じるとアプリを直接終了します（システムトレイに隠しません）';
+  String get sysTrayHintOff => '閉じるボタンでアプリを終了します';
 
   @override
   String get sysAutostart => 'ログイン時起動';
@@ -2195,7 +2380,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get trayQuit => '終了';
 
   @override
-  String get sysAutostartHint => 'システムログイン時に AuraDSP を自動起動';
+  String get sysAutostartHint => 'ログイン時に自動起動し、トレイに常駐します';
 
   @override
   String get sysAutostartFailed => '自動起動の設定に失敗しました';
@@ -2508,6 +2693,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'ドラッグで処理順を調整（上から下へ）。変更後は「適用」をタップ。各ノードは独立してバイパス/有効化可能。右側にノード別ライブステレオメーター。';
 
   @override
+  String get chainOrderMcHint =>
+      '離散マルチチャンネルモードでは処理順がエンジンで固定されます。ノードのバイパス/有効化とライブメーターは利用できます。';
+
+  @override
   String get chainReset => 'デフォルトに戻す';
 
   @override
@@ -2570,10 +2759,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get channelRight => '右チャンネル (R)';
 
   @override
-  String get inputStageIn => '本段入力';
+  String get inputStageIn => 'DSP入力';
 
   @override
-  String get inputStageOut => '本段出力';
+  String get inputStageOut => 'DSP出力';
 
   @override
   String get chainStagePreDsp => 'DSP 前';
@@ -2960,6 +3149,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compGranularity => '粒度';
 
   @override
+  String get compGranularityVeryLow => '超低';
+
+  @override
+  String get compGranularityLow => '低';
+
+  @override
+  String get compGranularityMedium => '中';
+
+  @override
+  String get compGranularityHigh => '高';
+
+  @override
+  String get compGranularityVeryHigh => '超高';
+
+  @override
   String get compGranularityCoarse => '低負荷';
 
   @override
@@ -2969,7 +3173,25 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compGranularityFine => '高精細 (マルチバンド)';
 
   @override
+  String get compGranularityUltraFine => '超高精細 (狭帯域)';
+
+  @override
+  String get compGranularityMaximum => '最高精度 (最狭帯域)';
+
+  @override
   String get compTfresolution => '時間周波数分解能';
+
+  @override
+  String get compTfresZeroLatencyShort => 'ゼロレイテンシ';
+
+  @override
+  String get compTfresTransientShort => '過渡応答';
+
+  @override
+  String get compTfresBalancedShort => 'バランス';
+
+  @override
+  String get compTfresFineShort => '高周波数分解能';
 
   @override
   String get compTfresTransient => '過渡応答';
@@ -2981,15 +3203,29 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compTfresFine => '高周波';
 
   @override
+  String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
+
+  @override
+  String get compMultibandFineTune => 'マルチバンド微調整';
+
+  @override
+  String get compFreeFrequency => '周波数を自由調整';
+
+  @override
+  String get compResetFrequencies => '周波数をリセット';
+
+  @override
+  String get compTransferIllustrative => 'グローバル伝達曲線の概念図';
+
+  @override
   String get compModePairBadge => 'ペアモード（省電力）';
 
   @override
   String get compModePairHint =>
-      'CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペアの両方を選択する必要があり、片方のみ選択されたペアはバイパスされます。';
+      'CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペア全体は検出器を共有し、片方のみの場合は選択したチャンネルを単独で処理します（隣接チャンネルとは連動しません）。';
 
   @override
-  String get compModeSemiSelectedWarning =>
-      'ペアモードは完全なペア選択が必要です。片方のみのペアはバイパスされます';
+  String get compModeSemiSelectedWarning => '片側のみ選択：選択したチャンネルはペア連動なしで単独圧縮されます';
 
   @override
   String get autoGainCompensation => '自動ゲイン補正';
@@ -3135,6 +3371,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get testAudioMp3Prompt => 'MP3 オーディオファイルのパスを入力または選択してください：';
+
+  @override
+  String get testAudioAnyPrompt => 'テスト音源 (WAV/MP3) のパスを入力または選択してください：';
 
   @override
   String get testAudioLoad => 'オーディオを読み込む';
@@ -3459,4 +3698,46 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ambientHint => 'ホーム背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します';
+
+  @override
+  String get apoEndpointSelectedTag => '選択中';
+
+  @override
+  String apoChannelsActual(String mode, String fill) {
+    return 'エンジン実効：$mode · $fill';
+  }
+
+  @override
+  String get apoChannelsGlobal =>
+      'System APO モードでもこの全体設定がすべての接続先エンドポイントに適用されます';
+
+  @override
+  String get apoFillFill => '填充';
+
+  @override
+  String get apoFillGated => 'ゲート';
+
+  @override
+  String get asioChainDisabledNotice => 'ASIO チェーンは無効です（処理停止中、無音）';
+
+  @override
+  String get asioRenderFollowDefault => 'システム既定に従う';
+
+  @override
+  String get asioSinkActual => '実際に有効な出力先';
+
+  @override
+  String get asioSinkDefaultTag => 'システム既定';
+
+  @override
+  String get milkdropLibraryTitle => 'MilkDrop プリセット';
+
+  @override
+  String get milkdropAddDirectory => 'フォルダーを追加';
+
+  @override
+  String get milkdropClose => '閉じる';
+
+  @override
+  String get milkdropEmptyLibrary => '利用できるプリセットフォルダーがありません';
 }
