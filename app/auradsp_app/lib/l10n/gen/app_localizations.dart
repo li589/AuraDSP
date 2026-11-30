@@ -1393,7 +1393,7 @@ abstract class AppLocalizations {
   /// No description provided for @reverbHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'混响声的双耳立体声扩展度。让回声包围整个头部。'**
+  /// **'立体声宽度作用于混响湿声与干声的差值：1.0 不改变原始宽度，大于 1 时放大 M/S 侧分量加宽，最高 2.0。'**
   String get reverbHintWidth;
 
   /// No description provided for @reverbHintDamp.

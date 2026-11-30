@@ -777,7 +777,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reverbHintWidth =>
-      'Binaural width of the reverb; wraps echoes around the head.';
+      'Stereo width applied to the reverb wet difference: 1.0 keeps the original width; above 1.0 the M/S side component is amplified, up to 2.0.';
 
   @override
   String get reverbHintDamp =>

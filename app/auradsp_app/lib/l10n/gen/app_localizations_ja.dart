@@ -728,7 +728,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get reverbHintDecay => '残響の減衰時間。大きいほど余韻が長く続きます。';
 
   @override
-  String get reverbHintWidth => 'リバーブのバイノーラル広がり。残響を頭の周りに包み込みます。';
+  String get reverbHintWidth =>
+      'リバーブのウェット差分に適用するステレオ幅：1.0 で元の幅のまま、1.0 超では M/S サイド成分を増幅して広げます（最大 2.0）。';
 
   @override
   String get reverbHintDamp => '高域ダンピング。大きいと温かみ、小さいと明るく透通った音色。';

@@ -713,7 +713,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reverbHintDecay => '反射残响消散时间。数值越大，声音余韵回荡持续越久。';
 
   @override
-  String get reverbHintWidth => '混响声的双耳立体声扩展度。让回声包围整个头部。';
+  String get reverbHintWidth =>
+      '立体声宽度作用于混响湿声与干声的差值：1.0 不改变原始宽度，大于 1 时放大 M/S 侧分量加宽，最高 2.0。';
 
   @override
   String get reverbHintDamp => '高频阻尼吸收。越大音色越温暖柔和，越小越明亮通透。';
