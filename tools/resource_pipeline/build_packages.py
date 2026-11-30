@@ -264,6 +264,48 @@ def run_packaging():
     full_zip = DIST_DIR / "auradsp-resource-full.zip"
     build_zip(full_zip, full_rel_paths, RESOURCE_DIR, custom_manifest=full_manifest)
 
+    # 1.25 独立分平台插件包（LSP-3，用户裁定 2026-11-30）：插件除随
+    # core/full 完整携带外，另出独立形态 auradsp-plugins-{平台}-x64.zip
+    # 挂资源版本线单独分发/更新。每包只含本平台二进制 + 随附许可证与
+    # 声明（分发许可证义务不因独立形态豁免），manifest 标
+    # package_type=plugins 与 platform。平台判读与 packkit 的
+    # _is_foreign_platform_clap 同口径：lsp-plugins-clap-{win,linux}.clap
+    # 按文件名标签，.so 恒属 linux。某平台无二进制时跳过该包不出空包。
+    plugin_companions = [rel for rel in (
+        "plugins/clap/COPYING",
+        "plugins/clap/COPYING.LESSER",
+        "plugins/THIRD_PARTY_NOTICES.md",
+        "plugins/clap/README.md",
+    ) if (RESOURCE_DIR / rel).is_file()]
+
+    def _plugin_platform_of(rel: str):
+        name = Path(rel).name.lower()
+        if name.endswith(".so"):
+            return "linux"
+        if name.startswith("lsp-plugins-clap-") and name.endswith(".clap"):
+            return name[len("lsp-plugins-clap-"):-len(".clap")]
+        return None
+
+    for plat in ("win", "linux"):
+        plat_rels = {rel for rel in plugins_rel_paths
+                     if _plugin_platform_of(rel) == plat}
+        if not plat_rels:
+            print(f"  • 独立插件包 {plat}: 无本平台二进制，跳过")
+            continue
+        plat_all = plat_rels | set(plugin_companions)
+        plat_manifest = {
+            "package_type": "plugins",
+            "platform": plat,
+            "description": f"AuraDSP 随包 CLAP 插件独立分发包（{plat}）",
+            "parent_build_date": manifest_data.get("build_date"),
+            "total_files": len(plat_all),
+            "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
+            "items": [it for it in plugin_items
+                      if it["relative_path"] in plat_rels],
+        }
+        build_zip(DIST_DIR / f"auradsp-plugins-{plat}-x64.zip",
+                  plat_all, RESOURCE_DIR, custom_manifest=plat_manifest)
+
     # 1.3 生成独立 Addon 扩展包
     build_zip(DIST_DIR / "auradsp-addon-headphone-ddc.zip", ddc_addon_paths, RESOURCE_DIR)
     build_zip(DIST_DIR / "auradsp-addon-acoustic-spaces.zip", acoustic_addon_paths, RESOURCE_DIR)
