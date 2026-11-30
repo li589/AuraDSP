@@ -267,6 +267,28 @@ void main() {
       expect(preset.schemaVersion, 4);
     });
 
+    test('SES-1: apply isolates a section with bad value types', () {
+      final m = AppModel(testing: true);
+      final preset = AuraPreset(
+        schemaVersion: 4,
+        name: '__ses1__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: <String, dynamic>{
+          'eq': {'gains': ['loud']},
+          'post': {'gain': 1.5},
+          'chainOrder': 'post,eq',
+        },
+      );
+      expect(() => PresetLibrary.apply(m, preset), returnsNormally);
+      // 好节照常生效，坏节被跳过
+      expect(m.postGain, 1.5);
+      // apply 末尾的 chainOrder / 命名 / 指纹必须执行（未被坏节中断）
+      expect(m.graphOrder, 'post,eq');
+      expect(m.activePresetName, '__ses1__');
+      expect(m.presetDirty, isFalse);
+      expect(m.appliedPresetFingerprint, PresetLibrary.fingerprintOf(m));
+    });
+
     test('Factory presets are auto-initialized and available', () {
       final presets = PresetLibrary.listAll();
       final factoryPresets = presets.where((p) => p.isFactory).toList();
@@ -457,6 +479,27 @@ void main() {
       _expectCompressorValues(restored, _seededCompressor);
       expect(restored.appliedPresetFingerprint,
           isNot('stale-null-anchor'));
+      expect(restored.appliedPresetFingerprint,
+          PresetLibrary.fingerprintOf(restored));
+      expect(restored.presetDirty, isFalse);
+      expect(restored.evaluatePresetDirty(), isFalse);
+    });
+
+    test('SES-1: v9 restore with a bad-typed section still re-anchors', () {
+      final restored = AppModel(testing: true);
+      SessionMemory.restoreMemoryImage(restored, {
+        'version': 9,
+        'activePresetName': 'Ses1',
+        'appliedPresetFingerprint': 'saved-anchor',
+        'presetDirty': true,
+        'parameters': {
+          'eq': {'gains': ['loud']},
+          'post': {'gain': 1.25},
+        },
+      });
+      // 好节照常生效
+      expect(restored.postGain, 1.25);
+      // 坏节被跳过 → 不得回放旧锚点，必须按当前状态重锚
       expect(restored.appliedPresetFingerprint,
           PresetLibrary.fingerprintOf(restored));
       expect(restored.presetDirty, isFalse);
