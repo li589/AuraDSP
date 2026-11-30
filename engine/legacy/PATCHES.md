@@ -1644,8 +1644,16 @@ yquist * 0.999，
   一致）。RT 路径零分配、零锁、零 IO（仅多一次原子载入）。
 - **行为影响**：稳态系数与旧实现逐样本一致；并发更新下由「可能
   撕裂」变为「块边界整集切换」。模式在 FIR/IIR 间切换的口径不变。
-- **验收**：`multimodal_eq_concurrency_test race_iir`（新增 ctest
-  `multimodal_eq_iir_race`，Win/Linux 双注册）修复前红、修复后绿；
-  既有 frozen/race、dsp_boundary 与 EQ 系列 smoke 回归全绿。
+- **验收**：源码契约 `smoke_iir_shadow_contract.py` 钉住影子发布
+  结构——修复前源码 11 项 FAIL、修复后全 PASS；原生
+  `multimodal_eq_concurrency_test race_iir`（ctest
+  `multimodal_eq_iir_race`，Win/Linux 双注册）温和设计 soak
+  （±3 dB zigzag + operatingMode 1↔3 交替、界 24、单线程对照
+  `iir_st` 峰值 1.237）修复后绿，终局提交可闻；既有 frozen/
+  race、dsp_boundary 与 EQ 系列 smoke 回归全绿。注记：极端
+  设计（±12 dB zigzag）运行时不可判别撕裂——单线程块边界切换
+  峰值已达 153（4 块翻转）/ 4280（1 块翻转），并发翻转下修复
+  前后输出均达 ~1e5..1e6 且全有限，量级被共享 z 状态泵激瞬态
+  主导，故判别落在源码契约，不设极端运行时界。
 - **上游同步冲突风险**：中（改 `MultimodalEQ` 布局与 IIR 设计/
   处理路径；升级时须同步移植影子集与发布守卫）。
