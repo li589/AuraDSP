@@ -73,6 +73,50 @@ void main() {
     expect(picked?.relPath, 'Ambient/beta.milk');
   });
 
+  testWidgets('VIZ-2: depth-2 folders expand and their presets are pickable',
+      (tester) async {
+    final roots = [
+      folder(
+        path: '/root',
+        label: '根',
+        folders: [
+          folder(path: '/root/A', label: 'A', folders: [
+            folder(path: '/root/A/B', label: 'B', presets: [
+              entry('A/B/x.milk'),
+            ]),
+          ]),
+        ],
+      ),
+    ];
+    MilkdropEntry? picked;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MilkdropCascadeMenu(
+            roots: roots,
+            onPick: (e) => picked = e,
+          ),
+        ),
+      ),
+    );
+
+    // 点 A：下一列应出现文件夹 B（旧实现只渲染 A 的直属预设，
+    // A 无直属预设时只显示「空」，B 与 x 在 UI 上不存在）。
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+    expect(find.text('B'), findsOneWidget);
+
+    // 点 B：再展开一列，x 可见可点。
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    expect(find.text('x'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('milkdrop-pick-A/B/x.milk')));
+    await tester.pumpAndSettle();
+    expect(picked?.relPath, 'A/B/x.milk');
+  });
+
   testWidgets('builtin roots have no remove button, user roots do',
       (tester) async {
     final removed = <String>[];
