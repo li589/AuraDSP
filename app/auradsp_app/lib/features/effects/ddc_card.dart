@@ -37,21 +37,16 @@ class _DdcCard extends StatelessWidget {
         builder: (_, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // [用户裁定 2026-11-30] 文件名与采样率并排（率右对齐、单行），
-            // 清除按钮改「清除 VDC」进动作区、与打开按钮同行——对齐卷积卡片。
-            // 显示判据用 ddcFileName 而非 ddcReady：APO 模式下 ready 回读
-            // 可能不及时/不翻转，用户实测「加载后框里什么都不显示」，
-            // 与旧版第二个 Text 的判据（有文件名即显示）保持一致。
+            // [用户裁定 2026-11-30 再次调整] 加载后行内**只显示文件名**
+            // （不保留「VDC 滤波器」标题、不带「已加载：」前缀、不标主题绿）——
+            // 与脉冲响应卡的信息形态一致；采样率右对齐贴最右按钮。
             _ResourceSlot(
               icon: Icons.filter_alt_outlined,
-              title: l.ddcFilterTitle,
-              detail: model.ddcFileName == null
-                  ? null
-                  : '${l.ddcLoaded}：${model.ddcFileName}',
+              title: model.ddcFileName ?? l.ddcFilterTitle,
               trailingInfo: model.ddcDetails != null
                   ? Text(
                       model.ddcDetails!,
-                      style: captionOf(p),
+                      style: captionOf(p, color: p.textDim),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     )
