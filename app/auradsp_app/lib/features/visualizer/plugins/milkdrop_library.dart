@@ -6,6 +6,7 @@
 //   · 预设按文件夹分类（最多两级，a/b/xxx.milk），内置目录只读、用户目录可删；
 //     UI 的级联菜单只吃这里产出的树，不自己扫盘。
 
+import '../../../core/error_sink.dart';
 import 'milkdrop_preset.dart';
 
 /// 目录项（扫描回调的最小单位，不含 IO 实现）。
@@ -118,7 +119,16 @@ abstract final class MilkdropLibrary {
     String relPrefix = '',
     int depth = 0,
   }) {
-    final items = list(root);
+    // VIZ-5（2026-11-30 增量审查）：lister 抛错（目录不可读/枚举
+    // 中消失）按空目录处理，不得穿透到 UI build——resolveBuiltinDir
+    // 的候选回退也依赖这一点（首候选抛错时继续试下一候选）。
+    List<MilkdropDirItem> items;
+    try {
+      items = list(root);
+    } catch (e, st) {
+      swallow(e, st);
+      items = const [];
+    }
 
     final presets = <MilkdropEntry>[];
     final folderNames = <String>[];

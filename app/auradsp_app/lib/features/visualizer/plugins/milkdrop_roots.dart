@@ -8,27 +8,38 @@
 
 import 'dart:io';
 
+import '../../../core/error_sink.dart';
 import 'milkdrop_library.dart';
 
 /// 真实文件系统的列目录实现（生产用）。
+///
+/// VIZ-5（2026-11-30 增量审查）：本函数承诺「不存在/为空的目录
+/// 返回空表」——existsSync 通过后 listSync 仍可能抛
+/// FileSystemException（无读权限、检查与枚举之间目录被删/被换），
+/// 此前异常直接穿透调用方的 build。此处吞为统一降级：返回空表。
 List<MilkdropDirItem> fileSystemLister(String dirPath) {
-  final dir = Directory(dirPath);
-  if (!dir.existsSync()) return const [];
-  final items = <MilkdropDirItem>[];
-  for (final entity in dir.listSync(followLinks: false)) {
-    final name = entity.uri.pathSegments.lastWhere(
-          (s) => s.isNotEmpty,
-          orElse: () => '',
-        );
-    if (name.isEmpty) continue;
-    items.add(
-      MilkdropDirItem(
-        name: name,
-        isDirectory: entity is Directory,
-      ),
-    );
+  try {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) return const [];
+    final items = <MilkdropDirItem>[];
+    for (final entity in dir.listSync(followLinks: false)) {
+      final name = entity.uri.pathSegments.lastWhere(
+            (s) => s.isNotEmpty,
+            orElse: () => '',
+          );
+      if (name.isEmpty) continue;
+      items.add(
+        MilkdropDirItem(
+          name: name,
+          isDirectory: entity is Directory,
+        ),
+      );
+    }
+    return items;
+  } catch (e, st) {
+    swallow(e, st);
+    return const [];
   }
-  return items;
 }
 
 /// 根目录装载器。
