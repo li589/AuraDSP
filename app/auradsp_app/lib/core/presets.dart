@@ -261,24 +261,37 @@ abstract final class PresetLibrary {
     // 读取出厂预设
     try {
       for (final f in DocumentStore.listJsonFiles(factoryDir)) {
-        final read = DocumentStore.readJson(f.path);
-        if (!read.ok) continue;
-        final preset = AuraPreset.fromJson(read.data!);
-        if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+        try {
+          final read = DocumentStore.readJson(f.path);
+          if (!read.ok) continue;
+          final preset = AuraPreset.fromJson(read.data!);
+          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+        } catch (e, st) {
+          // SES-5：单文件结构畸形只跳过本文件，不中断整目录扫描。
+          swallow(e, st);
+        }
       }
     } catch (e, st) { swallow(e, st); }
 
     // 读取用户预设
     try {
       for (final f in DocumentStore.listJsonFiles(userDir)) {
-        final read = DocumentStore.readJson(f.path);
-        if (read.ok) {
-          final preset = AuraPreset.fromJson(read.data!);
-          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
-        } else {
-          // 损坏的用户预设（2026-11-08 审计·预设低4）：旧实现静默
-          // 跳过，坏文件永久留在目录里、UI 无痕、每次启动重复扫。
-          // 对齐 config.json 的 APP-01 口径：改名隔离留证、不再重扫。
+        try {
+          final read = DocumentStore.readJson(f.path);
+          if (read.ok) {
+            final preset = AuraPreset.fromJson(read.data!);
+            if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+          } else {
+            // 损坏的用户预设（2026-11-08 审计·预设低4）：旧实现静默
+            // 跳过，坏文件永久留在目录里、UI 无痕、每次启动重复扫。
+            // 对齐 config.json 的 APP-01 口径：改名隔离留证、不再重扫。
+            _quarantineCorruptUserPreset(f);
+          }
+        } catch (e, st) {
+          // SES-5：JSON 合法但结构畸形（fromJson 强转失败）与语法
+          // 损坏同口径隔离——此前异常被目录级 catch 吞掉，坏文件
+          // 永久留置、每次启动重复中招且中断其后文件的扫描。
+          swallow(e, st);
           _quarantineCorruptUserPreset(f);
         }
       }
@@ -291,19 +304,25 @@ abstract final class PresetLibrary {
     // 只接受「有 name + parameters/params」的预设形态。
     try {
       for (final f in DocumentStore.listJsonFiles(baseDir)) {
-        final read = DocumentStore.readJson(f.path);
-        if (!read.ok) continue;
-        final json = read.data!;
-        final name = json['name'];
-        final params = json['parameters'] ?? json['params'];
-        if (name is! String ||
-            name.isEmpty ||
-            params is! Map ||
-            params.isEmpty) {
-          continue; // 非预设文件（配置文件/会话/路径记忆等）
+        try {
+          final read = DocumentStore.readJson(f.path);
+          if (!read.ok) continue;
+          final json = read.data!;
+          final name = json['name'];
+          final params = json['parameters'] ?? json['params'];
+          if (name is! String ||
+              name.isEmpty ||
+              params is! Map ||
+              params.isEmpty) {
+            continue; // 非预设文件（配置文件/会话/路径记忆等）
+          }
+          final preset = AuraPreset.fromJson(json);
+          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+        } catch (e, st) {
+          // SES-5：根目录同口径逐文件隔离（根目录混住配置文件，
+          // 只跳过不隔离改名）。
+          swallow(e, st);
         }
-        final preset = AuraPreset.fromJson(json);
-        if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
       }
     } catch (e, st) { swallow(e, st); }
 
