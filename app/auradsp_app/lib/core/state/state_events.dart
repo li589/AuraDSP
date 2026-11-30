@@ -1125,7 +1125,17 @@ extension StateEvents on AppModel {
         if (rawGeneration is! num) break;
         final frameGeneration = rawGeneration.toInt();
         if (frameGeneration != _vizGeneration) {
-          if (frameGeneration < _vizGeneration) _clearVizState();
+          // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
+          // 已发布守卫——显示已清零（_vizDisplayCleared）时不
+          // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
+          // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
+          // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
+          // 并逐帧重复整套清零+通道数刷新。
+          if (frameGeneration < _vizGeneration &&
+              !_vizDisplayCleared &&
+              _vizLastFrameAt == null) {
+            _clearVizState();
+          }
           vizHub.noteFrameRejected();
           dbgLog('viz: dropped generation $frameGeneration '
               '(active $_vizGeneration)');
