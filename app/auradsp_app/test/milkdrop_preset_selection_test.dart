@@ -33,6 +33,37 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
+    'VIZ-3: HUD shows the registered display name for builtin presets',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          VisualizerHud(
+            config: const VisualizerConfig(
+              style: VisualizerStyle.projectM,
+              milkdropPresetPath: 'builtin:cosmic_warp',
+            ),
+            visible: true,
+            onStyleChanged: (_) {},
+            onDisplayModeChanged: (_) {},
+            onToggleLyrics: () {},
+            onOpenDrawer: () {},
+            onResetPeaks: () {},
+            milkdropPresets: const [
+              MilkdropPreset(name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
+            ],
+            onSelectMilkdropPreset: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 显示名必须走 MilkdropLibrary.labelFor 单一真相（登记表声明名），
+      // 旧实现 HUD 自己 split+replaceAll 派生，伪路径会原样上屏。
+      expect(find.text('MilkDrop · Cosmic Warp'), findsOneWidget);
+      expect(find.textContaining('builtin:cosmic_warp'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'preset tap does not overwrite selection with stale style config',
     (tester) async {
       VisualizerStyle? styleWrite;
