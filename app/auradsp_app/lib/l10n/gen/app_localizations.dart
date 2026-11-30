@@ -7065,6 +7065,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未找到可用的预设目录'**
   String get milkdropEmptyLibrary;
+
+  /// No description provided for @milkdropBuiltinRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get milkdropBuiltinRoot;
+
+  /// No description provided for @milkdropFolderColumn.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹'**
+  String get milkdropFolderColumn;
+
+  /// No description provided for @milkdropEmptyColumn.
+  ///
+  /// In zh, this message translates to:
+  /// **'空'**
+  String get milkdropEmptyColumn;
+
+  /// No description provided for @milkdropPresetLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设库'**
+  String get milkdropPresetLibrary;
+
+  /// No description provided for @milkdropAddPresetDirectory.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加 MilkDrop 预设目录'**
+  String get milkdropAddPresetDirectory;
 }
 
 class _AppLocalizationsDelegate

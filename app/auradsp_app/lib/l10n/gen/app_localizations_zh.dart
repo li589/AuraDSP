@@ -3702,4 +3702,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => '未找到可用的预设目录';
+
+  @override
+  String get milkdropBuiltinRoot => '内置';
+
+  @override
+  String get milkdropFolderColumn => '文件夹';
+
+  @override
+  String get milkdropEmptyColumn => '空';
+
+  @override
+  String get milkdropPresetLibrary => '预设库';
+
+  @override
+  String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
 }

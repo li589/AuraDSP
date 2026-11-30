@@ -3740,4 +3740,19 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => '利用できるプリセットフォルダーがありません';
+
+  @override
+  String get milkdropBuiltinRoot => '内蔵';
+
+  @override
+  String get milkdropFolderColumn => 'フォルダ';
+
+  @override
+  String get milkdropEmptyColumn => '空';
+
+  @override
+  String get milkdropPresetLibrary => 'プリセットライブラリ';
+
+  @override
+  String get milkdropAddPresetDirectory => 'MilkDrop プリセットフォルダを追加';
 }

@@ -3897,4 +3897,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => 'No preset folder found';
+
+  @override
+  String get milkdropBuiltinRoot => 'Built-in';
+
+  @override
+  String get milkdropFolderColumn => 'Folders';
+
+  @override
+  String get milkdropEmptyColumn => 'Empty';
+
+  @override
+  String get milkdropPresetLibrary => 'Preset Library';
+
+  @override
+  String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
 }
