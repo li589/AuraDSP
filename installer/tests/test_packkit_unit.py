@@ -404,6 +404,32 @@ def test_release_setup_unsigned_env_guard() -> None:
             check("env 干净 + setup：正常 spawn", run_mock.call_count == 1)
 
 
+def test_release_sign_forwarding() -> None:
+    print("== 发布编排签名参数转发（INS-14-5） ==")
+    from packkit.windows import release_plan as win_plan_mod
+    import release as release_mod
+    plan = win_plan_mod.WindowsPlan()
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = Path(td)
+        with mock.patch.object(win_plan_mod.subprocess, "run") as run_mock, \
+                mock.patch.dict(os.environ, {}, clear=True):
+            plan.run_pack("full", ("setup",), out_dir, what_if=False,
+                          sign=True, cert_thumbprint="ABC123")
+            cmd = run_mock.call_args[0][0]
+            check("run_pack 转发 --sign", "--sign" in cmd)
+            check("run_pack 转发 --cert-thumbprint 值",
+                  "--cert-thumbprint" in cmd and
+                  cmd[cmd.index("--cert-thumbprint") + 1] == "ABC123")
+            run_mock.reset_mock()
+            plan.run_pack("full", ("setup",), out_dir, what_if=False)
+            cmd = run_mock.call_args[0][0]
+            check("未要求签名时不转发",
+                  "--sign" not in cmd and "--cert-thumbprint" not in cmd)
+    ns = release_mod.parse_args(["--sign", "--cert-thumbprint", "ABC123"])
+    check("release CLI 接受 --sign/--cert-thumbprint",
+          ns.sign is True and ns.cert_thumbprint == "ABC123")
+
+
 def test_signer_thumbprint_failures() -> None:
     print("== 发布者指纹解析失败口径（INS-13） ==")
     args = mock.Mock(cert_thumbprint="")
@@ -440,6 +466,7 @@ def main() -> int:
                test_resources_order, test_light_resource_completeness,
                test_setup_image, test_version, test_installer_unsigned_test_mode,
                test_release_setup_unsigned_env_guard,
+               test_release_sign_forwarding,
                test_signer_thumbprint_failures,
                test_driver_signature_gate):
         fn()

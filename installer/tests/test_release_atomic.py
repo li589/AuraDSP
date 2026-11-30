@@ -166,6 +166,60 @@ def test_final_appearing_during_post_check_is_not_replaced():
         check("竞争失败 staging 保留供诊断", len(staging_dirs(out_root, 7)) == 1)
 
 
+def test_failed_publish_names_staging_dir():
+    # INS-14-6：发布任一步失败时，输出必须点名保留的 staging
+    # 路径（随机后缀，不点名等于没法找）；异常仍原样传播。
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as td:
+        out_root = Path(td)
+        plan = FailingPlan()
+        buf = io.StringIO()
+        raised = None
+        with contextlib.redirect_stdout(buf):
+            try:
+                release.publish_delivery(
+                    out_root, 7, [make_item(Path(td))], plan)
+            except RuntimeError as exc:
+                raised = exc
+        check("post_check 失败原样传播", raised is plan.failure)
+        dirs = staging_dirs(out_root, 7)
+        check("post_check 失败输出点名 staging 路径",
+              len(dirs) == 1 and str(dirs[0]) in buf.getvalue(),
+              buf.getvalue()[-200:])
+    with tempfile.TemporaryDirectory() as td:
+        out_root = Path(td)
+        missing = DeliveryItem(Path(td) / "nope.bin", "artifact.bin", "x")
+        buf = io.StringIO()
+        raised = None
+        with contextlib.redirect_stdout(buf):
+            try:
+                release.publish_delivery(
+                    out_root, 7, [missing], RecordingPlan(out_root, 7))
+            except BaseException as exc:  # die() 走 SystemExit，只验传播+点名
+                raised = exc
+        check("materialize 失败原样传播", raised is not None)
+        dirs = staging_dirs(out_root, 7)
+        check("materialize 失败输出点名 staging 路径",
+              len(dirs) == 1 and str(dirs[0]) in buf.getvalue(),
+              buf.getvalue()[-200:])
+
+
+def test_dry_run_opens_no_progress_window():
+    # INS-14-7：--dry-run 不落产物，与 --help/--plan 同口径不开窗。
+    opened: list[str] = []
+    orig_ui = release.open_progress_ui
+    orig_impl = release._main_impl
+    release.open_progress_ui = lambda title: opened.append(title) or None
+    release._main_impl = lambda argv: 0
+    try:
+        rc = release.main(["--dry-run"])
+    finally:
+        release.open_progress_ui = orig_ui
+        release._main_impl = orig_impl
+    check("--dry-run 不开进度窗", rc == 0 and opened == [])
+
+
 def main() -> int:
     tests = (
         test_stage_delivery_creates_only_nonce_staging,
@@ -173,6 +227,8 @@ def main() -> int:
         test_successful_publish_commits_only_after_all_work,
         test_existing_final_is_never_replaced,
         test_final_appearing_during_post_check_is_not_replaced,
+        test_failed_publish_names_staging_dir,
+        test_dry_run_opens_no_progress_window,
     )
     for fn in tests:
         print(f"== {fn.__name__} ==")
