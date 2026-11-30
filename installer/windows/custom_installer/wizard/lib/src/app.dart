@@ -533,7 +533,22 @@ class _SetupShellState extends State<SetupShell> {
           if (stateFile.existsSync()) stateFile.deleteSync();
         } catch (_) {}
       }
-      await _continueAfterElevationDenied(access);
+      // INS-5：拒绝提权后必须先让用户确认（重试/降级继续/返回），
+      // 与卸载路径同口径——此前安装路径直接静默降级，安装版
+      // 对话框文案 elevDeniedBody 是死代码。静默安装无人值守，
+      // 不弹窗、直接降级，降级事实由结果 degradedReasons 上报。
+      if (widget.args.silent) {
+        await _continueAfterElevationDenied(access);
+        return;
+      }
+      final choice = await _elevationDeniedDialog(uninstall: false);
+      if (!mounted) return;
+      if (choice == 'retry') {
+        await _maybeElevateThenInstall();
+      } else if (choice == 'continue') {
+        await _continueAfterElevationDenied(access);
+      }
+      // cancel：停留在选项页，用户改选项后可自行再点开始。
     } catch (e) {
       _showError(e);
     } finally {

@@ -359,6 +359,29 @@ class InstallEngine {
       (relPath == kDriverManualDirRel ||
           relPath.startsWith('$kDriverManualDirRel/'));
 
+  /// 安装降级原因码（纯逻辑，可单测；INS-10）：提权被拒后
+  /// 降级完成时，哪些特权步骤被跳过以稳定码上报，不靠解析
+  /// warnings 文本。顺序固定，便于调用方与测试精确断言。
+  static List<String> installDegradedReasons({
+    required bool skipPrivilegedSteps,
+    required bool vaioSkippedNoElevation,
+    required bool systemRegistrationSkipped,
+  }) => [
+    if (skipPrivilegedSteps) 'privileged-steps-skipped',
+    if (vaioSkippedNoElevation) 'vaio-skipped-no-elevation',
+    if (systemRegistrationSkipped) 'system-registration-skipped',
+  ];
+
+  /// 卸载降级原因码（纯逻辑，可单测；INS-10）：未提权卸载
+  /// 留下 VAIO 待手动清理 / HKLM 可能残留时以稳定码上报。
+  static List<String> uninstallDegradedReasons({
+    required bool vaioManualRemedyPending,
+    required bool hklmLeftoversPossible,
+  }) => [
+    if (vaioManualRemedyPending) 'vaio-manual-remedy-pending',
+    if (hklmLeftoversPossible) 'hklm-leftovers-possible',
+  ];
+
   /// 注册表快照写回时的类型还原：快照来自 reg query（全字符串），
   /// 已知 DWORD 字段还原为 int，避免以 REG_SZ 写回改变类型。
   static Map<String, Object> restoreTypedValues(
@@ -428,6 +451,9 @@ class InstallEngine {
     // 供 catch 回滚按 rollbackPlan 撤销/写回。
     var asioRegistered = false;
     var vaioInstalled = false;
+    // INS-10：降级结构化标记的判定输入（成功/失败返回共用）。
+    var vaioSkippedNoElevation = false;
+    var systemRegistrationSkipped = false;
     var autostartWritten = false;
     var registryWritten = false;
     var manifestWritten = false;
@@ -590,6 +616,7 @@ class InstallEngine {
           'install_vaio.ps1',
         );
         if (!elevated) {
+          vaioSkippedNoElevation = true;
           warnings.add(
             'VAIO 驱动需要管理员权限，已跳过（可事后以管理员运行 '
             '$kDriverManualDirRel\\install_vaio.ps1 -Action install）',
@@ -732,6 +759,7 @@ class InstallEngine {
 
       sink(const ProgressEvent('registry', 'write', 0.97));
       final skipSystemRegistration = skipPrivilegedSteps && o.allUsers;
+      systemRegistrationSkipped = skipSystemRegistration;
       if (skipSystemRegistration) {
         warnings.add('未以管理员运行：已跳过全用户注册表与公共开始菜单更新。');
       } else {
@@ -803,6 +831,11 @@ class InstallEngine {
         ok: true,
         warnings: warnings,
         leftoverPaths: leftovers,
+        degradedReasons: installDegradedReasons(
+          skipPrivilegedSteps: skipPrivilegedSteps,
+          vaioSkippedNoElevation: vaioSkippedNoElevation,
+          systemRegistrationSkipped: systemRegistrationSkipped,
+        ),
       );
     } catch (e) {
       // INS-2/INS-7：先撤销注册类副作用再动文件——ASIO 注销要
@@ -949,6 +982,11 @@ class InstallEngine {
         error: errorText,
         warnings: warnings,
         leftoverPaths: installAsides,
+        degradedReasons: installDegradedReasons(
+          skipPrivilegedSteps: skipPrivilegedSteps,
+          vaioSkippedNoElevation: vaioSkippedNoElevation,
+          systemRegistrationSkipped: systemRegistrationSkipped,
+        ),
       );
     }
   }
@@ -1201,10 +1239,15 @@ $s.Save()
     final keptPaths = <String>[];
     final failed = <String>[];
     final leftovers = <String>[];
+    // INS-10：降级结构化标记的判定输入（声明在 try 外，
+    // 失败返回也要带上已知的降级原因）。
+    var vaioManualRemedyPending = false;
+    var hklmLeftoversPossible = false;
     try {
       sink(const ProgressEvent('guard', 'check', 0.02));
       await closeGuardedProcesses(installDir: manifest.installDir);
       final elevated = isElevated();
+      hklmLeftoversPossible = manifest.allUsers && !elevated;
 
       // 1) APO：先分离 System APO（全端点），否则 audiodg 按 FX
       //    链继续加载并锁定 AuraApo.dll，文件步必留残留且端点
@@ -1245,7 +1288,6 @@ $s.Save()
       //    否则已加载的 .sys 会占用导致删除失败。
       // INS-3：未提权跳过清理时，第 6 步必须保留整个 driver/——
       // 否则下面指引用户去跑的脚本会被本次卸载自己删掉。
-      var vaioManualRemedyPending = false;
       final driverDir = p.join(manifest.installDir, kDriverManualDirRel);
       final script = p.join(driverDir, 'install_vaio.ps1');
       if (await File(script).exists()) {
@@ -1435,6 +1477,10 @@ $s.Save()
         warnings: warnings,
         keptPaths: keptPaths,
         leftoverPaths: leftovers,
+        degradedReasons: uninstallDegradedReasons(
+          vaioManualRemedyPending: vaioManualRemedyPending,
+          hklmLeftoversPossible: hklmLeftoversPossible,
+        ),
       );
     } catch (e) {
       return EngineResult(
@@ -1443,6 +1489,10 @@ $s.Save()
         warnings: warnings,
         keptPaths: keptPaths,
         leftoverPaths: leftovers,
+        degradedReasons: uninstallDegradedReasons(
+          vaioManualRemedyPending: vaioManualRemedyPending,
+          hklmLeftoversPossible: hklmLeftoversPossible,
+        ),
       );
     }
   }

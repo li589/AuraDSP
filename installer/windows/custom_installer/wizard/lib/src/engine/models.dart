@@ -258,10 +258,20 @@ class EngineResult {
     this.warnings = const [],
     this.keptPaths = const [],
     this.leftoverPaths = const [],
+    this.degradedReasons = const [],
   });
   final bool ok;
   final String? error;
   final List<String> warnings;
+
+  /// 降级完成的结构化原因码（INS-10）：提权被拒/未提权导致
+  /// 特权步骤被跳过或留有待手动清理项时非空。静默/自动流没有
+  /// 对话框可看，完成页与调用方据此判定「装/卸了但不完整」，
+  /// 不必解析 warnings 人话文本。码表见 InstallEngine 的
+  /// installDegradedReasons / uninstallDegradedReasons。
+  final List<String> degradedReasons;
+
+  bool get degraded => degradedReasons.isNotEmpty;
 
   /// 卸载时明确保留的用户数据位置（完成页展示，避免「以为数据没了」）。
   final List<String> keptPaths;
