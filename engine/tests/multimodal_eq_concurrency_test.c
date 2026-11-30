@@ -157,7 +157,7 @@ static int RunRefreshRace(void) {
  * committed design must be the one audible afterwards. The iir_st
  * control case proves the same sequence is bounded when updates
  * land between blocks. */
-static float g_iir_bound = 24.0f;
+static float g_iir_bound = 24.0f; /* mild soak bound; see RunIirRace */
 
 static void* IirProcessLoop(void* arg) {
     JamesDSPLib* jdsp = (JamesDSPLib*)arg;
@@ -209,7 +209,7 @@ static double SteadyGainDb(JamesDSPLib* jdsp, double freqHz) {
     return 20.0 * log10(rms / (0.5 / sqrt(2.0)));
 }
 
-static int RunIirRace(int hot) {
+static int RunIirRace(void) {
     JamesDSPGlobalMemoryAllocation();
     JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
     if (!jdsp) return 1;
@@ -221,23 +221,26 @@ static int RunIirRace(int hot) {
     }
     double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
     FillAxis(freq, gainA);
-    /* Mild (race_iir): +/-3 dB zigzags, operatingMode alternates
-     * 1<->3 so nSec/sec — the stride and loop bounds — are in play;
-     * bound 24 is ~19x the single-thread control peak (1.237).
-     * Hot (race_iir_hot): +/-12 dB zigzags at order 6. The composite
-     * is stable but hot single-threaded (measured peak 153 for the
-     * same block-boundary flip sequence), so the bound is 1e6: only
-     * a genuinely unstable torn pole set (exponential growth) or a
-     * NaN can trip it. Pre-fix this mode fails reliably; the mild
-     * mode alone does not convict (torn mixtures of mild designs
-     * stay bounded), which is why both modes exist. */
-    const double amp = hot ? 12.0 : 3.0;
-    g_iir_bound = hot ? 1.0e6f : 24.0f;
+    /* Mild zigzags (+/-3 dB points, +/-6 dB shelves), operatingMode
+     * alternates 1<->3 so nSec/sec — the stride and loop bounds —
+     * are in play; bound 24 is ~19x the single-thread control peak
+     * (1.237). This is a soak, not a tearing discriminator: torn
+     * mixtures of mild designs stay bounded, and with extreme
+     * designs (+/-12 dB zigzags) the output magnitude under rapid
+     * republishing is dominated by state-pumping transients of the
+     * shared z1/z2 state (single-thread peaks 153 @ 4-block flips,
+     * 4280 @ 1-block flips; pre- and post-fix races both reach
+     * ~1e5..1e6, all finite) — no bound separates tearing from
+     * legitimate switching transients there. The tearing guarantee
+     * is therefore pinned by the source contract smoke
+     * (smoke_iir_shadow_contract.py): control writes only the
+     * inactive set, publish is a guarded atomic flip, RT loads the
+     * active set once per block. */
     for (int i = 0; i < NUMPTS; ++i) {
-        gainA[i] = (i & 1) ? -amp : amp;
+        gainA[i] = (i & 1) ? -3.0 : 3.0;
         gainB[i] = -gainA[i];
     }
-    MultimodalEqualizerAxisInterpolation(jdsp, 0, hot ? 2 : 1, freq, gainA);
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainA);
     MultimodalEqualizerEnable(jdsp, 1);
     TestStore(&g_stop, 0);
     TestStore(&g_started, 0);
@@ -257,9 +260,8 @@ static int RunIirRace(int hot) {
 #endif
     }
     for (int i = 0; i < 20000 && !TestLoad(&g_failed); ++i)
-        MultimodalEqualizerAxisInterpolation(
-            jdsp, 0, hot ? 2 : ((i & 1) ? 3 : 1),
-            freq, (i & 1) ? gainB : gainA);
+        MultimodalEqualizerAxisInterpolation(jdsp, 0, (i & 1) ? 3 : 1,
+                                             freq, (i & 1) ? gainB : gainA);
     TestStore(&g_stop, 1);
     pthread_join(thread, NULL);
     const int failed = TestLoad(&g_failed);
@@ -351,8 +353,7 @@ static int RunIirSingleThread(void) {
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
-    if (strcmp(mode, "race_iir") == 0) return RunIirRace(0);
-    if (strcmp(mode, "race_iir_hot") == 0) return RunIirRace(1);
+    if (strcmp(mode, "race_iir") == 0) return RunIirRace();
     if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
     return RunFrozenUpdate();
 }

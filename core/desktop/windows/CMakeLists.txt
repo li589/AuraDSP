@@ -283,11 +283,8 @@ add_test(NAME multimodal_eq_iir_race
     COMMAND multimodal_eq_concurrency_test race_iir)
 add_test(NAME multimodal_eq_iir_control
     COMMAND multimodal_eq_concurrency_test iir_st)
-add_test(NAME multimodal_eq_iir_race_hot
-    COMMAND multimodal_eq_concurrency_test race_iir_hot)
 set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
     multimodal_eq_iir_race multimodal_eq_iir_control
-    multimodal_eq_iir_race_hot
     PROPERTIES TIMEOUT 20)
 
 # Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
