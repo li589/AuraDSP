@@ -242,7 +242,10 @@ class AudioBridgeCore {
       if (n <= 0 || n > 8) return null;
       return List<double>.generate(n, (i) => buf[i].toDouble());
     } catch (e, st) {
-      swallow(e, st);
+      // DIS-3（2026-11-30 增量审查）：本方法按可视化帧率被调用，
+      // 是热路径——与同文件其余出口一致走节流留痕，此前裸
+      // swallow 在 FFI 持续失败时会按帧率刷日志。
+      swallowThrottled(e, st, logTag);
       return null;
     } finally {
       malloc.free(buf);
