@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
