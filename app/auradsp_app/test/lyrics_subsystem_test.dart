@@ -329,6 +329,41 @@ void main() {
       service.dispose();
     });
 
+    test('VIZ-6: resume with small snapshot lag must not count pause time',
+        () async {
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _CountingOnlineLyricsService(),
+        hasSystemMediaSession: true,
+      );
+      MediaTrackMetadata snap({required bool playing, required double sec}) =>
+          MediaTrackMetadata(
+            title: 'Song',
+            artist: 'Artist',
+            isPlaying: playing,
+            position: Duration(milliseconds: (sec * 1000).round()),
+            duration: const Duration(minutes: 3),
+          );
+
+      await service.updateTrack(snap(playing: true, sec: 10));
+      await service.updateTrack(snap(playing: false, sec: 10));
+      // 暂停期快照稀疏：1.2s 内无新快照到达。
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      // 恢复播放，SMTC 快照小幅滞后（9.6 < 单调估计 10.0）。
+      await service.updateTrack(snap(playing: true, sec: 9.6));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // 显示位置应留在单调估计附近（≈10.0），不得把暂停的 1.2s
+      // 整段计入播放进度（≈11.2）。
+      final shown = service.displayPosition;
+      expect(
+        shown,
+        lessThan(const Duration(milliseconds: 10600)),
+        reason: 'pause duration leaked into playback position: $shown',
+      );
+      expect(shown, greaterThan(const Duration(milliseconds: 9400)));
+      service.dispose();
+    });
+
     test('SMTC zero-timeline protection preserves clock progression for NetEase CloudMusic', () async {
       final doc = LrcParser.parse('''
 [00:00.00]Intro
