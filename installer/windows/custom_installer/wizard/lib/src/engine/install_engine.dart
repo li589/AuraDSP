@@ -1388,18 +1388,32 @@ $s.Save()
       }
 
       // 5) 注册表：两个 hive 都清（避免 allUsers 判定漂移），Run 自启两处都删。
+      // INS-14-2：删除返回值必须看——不存在已在 win32 层算成功，
+      // 返回 false 即真失败（多为未提权写不动 HKLM）；此前静默
+      // 吞掉，残留只能靠用户偶然发现。
       sink(const ProgressEvent('registry', 'clean', 0.55));
+      var registryCleanFailed = false;
       for (final hive in const [kHkeyCurrentUser, kHkeyLocalMachine]) {
-        registryDeleteTree(
+        if (!registryDeleteTree(
           hive,
           r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
-        );
-        registryDeleteTree(hive, r'Software\AuraDSP');
-        registryDeleteValue(
+        )) {
+          registryCleanFailed = true;
+        }
+        if (!registryDeleteTree(hive, r'Software\AuraDSP')) {
+          registryCleanFailed = true;
+        }
+        if (!registryDeleteValue(
           hive,
           r'Software\Microsoft\Windows\CurrentVersion\Run',
           'AuraDSP',
-        );
+        )) {
+          registryCleanFailed = true;
+        }
+      }
+      if (registryCleanFailed) {
+        warnings.add('部分注册表项删除失败（可能残留卸载/自启记录），'
+            '建议以管理员重新运行卸载');
       }
       if (manifest.allUsers && !elevated) {
         warnings.add(

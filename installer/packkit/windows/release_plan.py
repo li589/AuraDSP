@@ -141,7 +141,8 @@ class WindowsPlan:
                 "MilkDrop 原生渲染（App 自动回落程序化样式）")
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
-                 what_if: bool) -> None:
+                 what_if: bool, sign: bool = False,
+                 cert_thumbprint: str | None = None) -> None:
         # INS-12（2026-11-30 增量审查）：未签名测试后门不得经发布
         # 编排进入发行 Setup。env 会被 pack 子进程逐层继承，构建机
         # 环境残留时旧行为只警告一行就把引导壳验签编成恒真，且
@@ -159,6 +160,12 @@ class WindowsPlan:
         # 预检已把「安装器构建目录缺失」标成 WARN，真打时再建。
         if "setup" in modes and not what_if:
             cmd.append("--build-installer")
+        # INS-14-5：签名参数显式转发 pack（此前 pin 只靠 env
+        # 隐式传递，编排日志里无迹可循、漏配无提示）。
+        if sign:
+            cmd.append("--sign")
+        if cert_thumbprint:
+            cmd += ["--cert-thumbprint", cert_thumbprint]
         if what_if:
             cmd.append("--what-if")
         log(f"打包[{tier}]: {' '.join(cmd[2:])}")

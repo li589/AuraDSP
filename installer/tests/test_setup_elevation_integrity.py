@@ -796,12 +796,14 @@ def test_dart_integrity() -> None:
 
 
 def main() -> int:
+    # INS-14-3：环境不具备（非 Windows / 缺工具链）是 SKIP 不是
+    # FAIL——旧口径在 Linux CI 上恒红，纯噪音且掩盖真失败。
     if os.name != "nt":
-        print("FAIL: 本测试需要 Windows/MSVC；不执行真实提权或安装。")
-        return 1
+        print("SKIP: 本测试需要 Windows/MSVC；不执行真实提权或安装。")
+        return 0
     if not shutil.which("cmake") or not shutil.which("flutter"):
-        print("FAIL: 需要 cmake 与 flutter。")
-        return 1
+        print("SKIP: 需要 cmake 与 flutter。")
+        return 0
     with tempfile.TemporaryDirectory(prefix="auradsp-elevation-test-") as td:
         work = Path(td)
         try:

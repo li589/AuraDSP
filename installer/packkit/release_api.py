@@ -63,8 +63,13 @@ class PlatformPlan(Protocol):
         """可选的前置构建（--build）。"""
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
-                 what_if: bool) -> None:
-        """调用本平台打包器；out_dir 为该档位专属目录。"""
+                 what_if: bool, sign: bool = False,
+                 cert_thumbprint: str | None = None) -> None:
+        """调用本平台打包器；out_dir 为该档位专属目录。
+
+        sign/cert_thumbprint（INS-14-5）：Setup 签名参数须经
+        编排层显式转发，不再只靠 env 隐式传递 pin。
+        """
 
     def expected_artifacts(self, tier: str, modes: tuple[str, ...],
                            out_dir: Path, ver: dict[str, str]) -> dict[str, Path]:

@@ -53,7 +53,7 @@ from packkit.deliver import (  # noqa: E402
     write_sums,
 )
 from packkit.hashing import sha256_file  # noqa: E402
-from packkit.naming import next_round  # noqa: E402
+from packkit.naming import delivery_dirname, next_round  # noqa: E402
 from packkit.release_api import Gate, PlatformPlan  # noqa: E402
 from packkit.version import resolve_version  # noqa: E402
 
@@ -135,6 +135,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="发布（未接线；本轮只落工具）")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
+    ap.add_argument("--sign", action="store_true",
+                    help="Windows：Setup 构建后签名（转发 pack --sign）")
+    ap.add_argument("--cert-thumbprint", default=None,
+                    help="Windows：签名证书指纹（转发 pack "
+                         "--cert-thumbprint；缺省时 pack 按 env/默认口径）")
     return ap.parse_args(argv)
 
 
@@ -189,10 +194,24 @@ def publish_delivery(out_root: Path, round_no: int, items: list[DeliveryItem],
     任一步失败都保留 staging 供诊断，并原样传播异常；正式目录已存在时
     拒绝覆盖。调用方在真实发布中传入说明卡元数据和平台自检所需版本。
     """
-    result = stage_delivery(out_root, round_no, items)
-    result.note = write_note(result.dir, round_no, note_payload or {})
-    ui_step("封装自检")
-    plan.post_check(result.files, ver if ver is not None else {})
+    # INS-14-6：失败必须点名保留的 staging 路径（目录名含随机
+    # 后缀，不点名无从找起）；异常仍原样传播，不改契约。
+    try:
+        result = stage_delivery(out_root, round_no, items)
+    except BaseException:
+        stagings = sorted(
+            out_root.glob(f".{delivery_dirname(round_no)}.staging-*"),
+            key=lambda p: p.stat().st_mtime if p.exists() else 0)
+        if stagings:
+            log(f"release: 归集失败，staging 保留于 {stagings[-1]} 供诊断")
+        raise
+    try:
+        result.note = write_note(result.dir, round_no, note_payload or {})
+        ui_step("封装自检")
+        plan.post_check(result.files, ver if ver is not None else {})
+    except BaseException:
+        log(f"release: 发布自检失败，staging 保留于 {result.dir} 供诊断")
+        raise
 
     final = commit_staging_dir(result.dir, out_root, round_no)
     staging = result.dir
@@ -212,7 +231,8 @@ def main(argv: list[str]) -> int:
         os.environ["AURADSP_NO_UI"] = "1"
     # 只读调用不开窗（审查 F-5，2026-11-24）：--help/--plan 不落产物，
     # 开窗只会留下一扇误报「失败」的窗（argparse 的 SystemExit(0)）。
-    if any(a in argv for a in ("-h", "--help", "--plan")):
+    # INS-14-7：--dry-run 同为不落产物的探测口径，一并免窗。
+    if any(a in argv for a in ("-h", "--help", "--plan", "--dry-run")):
         return _main_impl(argv)
     ui = open_progress_ui("AuraDSP 发布编排")
     if ui is not None:
@@ -303,7 +323,8 @@ def _main_impl(argv: list[str]) -> int:
         if ui_cancelled():
             raise die("用户从进度窗取消发布")
         ui_step(f"打包档位 {tier}")
-        plan.run_pack(tier, modes, out_dir, what_if=args.dry_run)
+        plan.run_pack(tier, modes, out_dir, what_if=args.dry_run,
+                      sign=args.sign, cert_thumbprint=args.cert_thumbprint)
         # 产物名由各平台命名真相源给：编排层不猜名字
         tier_outputs[tier] = plan.expected_artifacts(tier, modes, out_dir, ver)
 

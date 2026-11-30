@@ -149,7 +149,11 @@ class LinuxPlan:
         build_mod.build_linux()
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
-                 what_if: bool) -> None:
+                 what_if: bool, sign: bool = False,
+                 cert_thumbprint: str | None = None) -> None:
+        if sign or cert_thumbprint:
+            raise die("Linux 打包不支持 --sign/--cert-thumbprint"
+                      "（Windows Setup 签名专用参数）")
         cmd = [sys.executable, str(PACK_PY),
                "--only", ",".join(modes),
                "--resources", tier,
