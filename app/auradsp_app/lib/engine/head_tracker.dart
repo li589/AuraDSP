@@ -17,6 +17,12 @@ class HeadTracker {
   static const int defaultPort = 4242;
   static const int _minIntervalMs = 33; // ~30Hz，引擎侧再做 15ms 平滑
 
+  /// APP-2（2026-11-30 增量审查）：start 世代号。stop() 每次调用都
+  /// 推进世代；在途 bind 落地时若世代已变，本次 start 作废并自关
+  /// socket。此前 bind 完成前 _socket 恒 null，快速「开→关」时
+  /// stop() 是空操作，bind 落地后跟踪器在字段已关时常驻监听。
+  int _generation = 0;
+
   bool get isRunning => _socket != null;
 
   Future<bool> start({
@@ -24,12 +30,18 @@ class HeadTracker {
     required void Function(double yawDeg) onYaw,
   }) async {
     await stop();
+    final gen = ++_generation;
     try {
       final socket = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
         port,
         reuseAddress: true,
       );
+      if (gen != _generation) {
+        // 在途期间已被 stop() 或后发 start() 取代：不接管监听。
+        socket.close();
+        return false;
+      }
       _socket = socket;
       socket.listen((event) {
         if (event != RawSocketEvent.read) return;
@@ -42,12 +54,13 @@ class HeadTracker {
       return true;
     } catch (e, st) {
       swallow(e, st);
-      _socket = null;
+      if (gen == _generation) _socket = null;
       return false;
     }
   }
 
   Future<void> stop() async {
+    _generation++;
     _timer?.cancel();
     _timer = null;
     _pending = null;
