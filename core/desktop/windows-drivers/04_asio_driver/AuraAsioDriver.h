@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 // Steinberg ASIO SDK 头文件引用（外部工具链）
@@ -144,6 +145,10 @@ private:
     std::atomic<bool> m_bypass{false};
     std::atomic<uint64_t> m_dspProcessedFrames{0};
     std::string m_pendingParamString;
+    // ASIO-2：m_pendingParamString 由 control 线程写、
+    // FinishEngineSetup 在 DAW 线程读——std::string 跨线程
+    // 必须加锁（两侧都是控制面线程，不进 RT 泵线程）。
+    std::mutex m_paramStringMutex;
 
     // 实时音频交织与 DSP 处理中间缓冲（createBuffers 时分配，RT 线程零分配）
     // m_proc：处理后交织输出（bufferSize * m_channels）；m_foldL/R：N→立体声下混，

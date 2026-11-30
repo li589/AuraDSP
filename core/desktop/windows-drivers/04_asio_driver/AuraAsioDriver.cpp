@@ -191,16 +191,23 @@ ASIOError AuraAsioDriver::getSampleRate(ASIOSampleRate* sampleRate) {
 
 void AuraAsioDriver::FinishEngineSetup() {
     if (!m_engine) return;
-    if (!m_pendingParamString.empty()) {
-        m_engineLoader.ApplyParamsString(m_engine, m_pendingParamString.c_str());
+    // ASIO-2：先在锁内取快照副本，再无锁使用（control 线程
+    // 并发写 m_pendingParamString，裸读 std::string 是数据竞态）。
+    std::string paramsSnapshot;
+    {
+        std::lock_guard<std::mutex> lock(m_paramStringMutex);
+        paramsSnapshot = m_pendingParamString;
+    }
+    if (!paramsSnapshot.empty()) {
+        m_engineLoader.ApplyParamsString(m_engine, paramsSnapshot.c_str());
     }
     // 参数串中的 count/mode 只决定请求，不在控制侧发布 active 宿主宽度。
     const int fromParams =
-        ParseParamInt(m_pendingParamString, "channels.count", 0);
+        ParseParamInt(paramsSnapshot, "channels.count", 0);
     const int channels = fromParams > 0
                              ? ClampEngineChannels(fromParams)
                              : ClampEngineChannels((int)m_channels);
-    const int mode = ParseParamInt(m_pendingParamString, "channels.mode", 0) != 0
+    const int mode = ParseParamInt(paramsSnapshot, "channels.mode", 0) != 0
                          ? 1
                          : 0;
     (void)RequestEngineGeometry(channels, mode);
@@ -390,7 +397,10 @@ ASIOError AuraAsioDriver::createBuffers(ASIOBufferInfo* bufferInfos, long numCha
 }
 
 ASIOError AuraAsioDriver::disposeBuffers() {
-    stop();
+    // ASIO-1/ASIO-2（2026-11-30 增量审查）：stop 超时失败关闭时
+    // 线程可能仍在触碰引擎与缓冲——必须中止销毁、保留一切供
+    // 重试，绝不在活线程下 DestroyEngine/释放缓冲（UAF）。
+    if (stop() != ASE_OK) return ASE_HWMalfunction;
     m_wasapiSink.Close();
 
     if (m_engine) {
@@ -667,7 +677,10 @@ void AuraAsioDriver::PullParamsFromBlock() {
     const long mute = m_params->mute;
     if (m_params->writeSeq != s1) return;  // 拷贝期间写者又写一轮，下块重试
     m_lastParamSeq = s1;
-    m_pendingParamString = snapshot;
+    {
+        std::lock_guard<std::mutex> lock(m_paramStringMutex);
+        m_pendingParamString = snapshot;
+    }
     // W6：参数串是引擎请求宽度的权威；串里没有时跟流宽。这里只归一化
     // 并请求完整几何，m_engineCh/m_channelMode 仍由 pump 的 active 快照发布。
     const int requestedChannels = ClampEngineChannels(
