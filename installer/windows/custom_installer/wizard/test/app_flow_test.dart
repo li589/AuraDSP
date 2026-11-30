@@ -328,6 +328,85 @@ void main() {
     expect(find.text('Start install'), findsOneWidget);
   });
 
+  testWidgets(
+    'INS-8: denied fresh all-users install in system dir moves to user dir',
+    (tester) async {
+      final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+      final inspector = _FakeTargetInspector();
+      await _pumpShell(
+        tester,
+        installedInfoReader: () async => null,
+        elevationRequester:
+            ({required autoStart, required autoUninstall}) async => false,
+        engineFactory: () => engine,
+        targetInspector: inspector,
+        existingAppChecker: (_) => false,
+        protectedSessionValidator: () {},
+      );
+
+      await _openOptions(tester);
+      // 勾选全用户后目录自动切到 C:\Program Files\AuraDSP（系统目录）；
+      // 假探针报可写，提权被拒后选降级继续。
+      await tester.tap(
+        find.text('Install for all users (requires administrator)'),
+      );
+      await tester.pump();
+      final start = find.text('Start install');
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await _pumpFrames(tester);
+      expect(find.text('Administrator rights not granted'), findsOneWidget);
+      await tester.tap(find.text('Continue anyway'));
+      await _pumpFrames(tester);
+
+      // 范围降为当前用户后，目录必须同步离开系统目录，
+      // 不得用 HKCU 范围装进 Program Files。
+      expect(engine.options, isNotNull);
+      expect(engine.options!.allUsers, isFalse);
+      expect(engine.options!.installDir, defaultInstallDir(false));
+      expect(engine.skipPrivilegedSteps, isTrue);
+    },
+  );
+
+  testWidgets('INS-8: denied existing all-users install flips scope', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-flow-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final target = '${temp.path}\\AuraDSP';
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final inspector = _FakeTargetInspector();
+    await _pumpShell(
+      tester,
+      installedInfoReader: () async => InstalledInfo(
+        fullVersion: '0.1.0.1',
+        installDir: target,
+        allUsers: true,
+      ),
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) async => false,
+      engineFactory: () => engine,
+      targetInspector: inspector,
+      protectedSessionValidator: () {},
+    );
+
+    await _openOptions(tester);
+    final start = find.text('Start install');
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await _pumpFrames(tester);
+    expect(find.text('Administrator rights not granted'), findsOneWidget);
+    await tester.tap(find.text('Continue anyway'));
+    await _pumpFrames(tester);
+
+    // 已有安装目录不动，但范围必须与降级执行一致地翻为
+    // 当前用户，不得以 allUsers=true 调引擎留下不一致清单。
+    expect(engine.options, isNotNull);
+    expect(engine.options!.allUsers, isFalse);
+    expect(engine.options!.installDir, target);
+    expect(engine.skipPrivilegedSteps, isTrue);
+  });
+
   testWidgets('corrupt elevated resume fails closed before auto install', (
     tester,
   ) async {
