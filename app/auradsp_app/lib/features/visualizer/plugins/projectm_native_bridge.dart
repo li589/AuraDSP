@@ -115,6 +115,13 @@ class ProjectMNativeBridge
   int _width = 0;
   int _height = 0;
   MilkdropPreset? _preset;
+
+  /// 最近一次发出的异步加载请求 id（VIZ-10）：迟到完成只许更新
+  /// 返回给调用方的选择结果，不得回写 [_preset]——与控制器一侧
+  /// 的代际裁决对齐（桥此前不认取代关系，A 被 B 取代后迟到成功
+  /// 会把 currentPreset 写回 A，dispatcher 在 B 落地前按 A 构造
+  /// painter、delegate key 多翻一次）。
+  int _latestLoadRequestId = 0;
   bool _disposed = false;
   bool _desiredActive = true;
   Future<bool>? _initializing;
@@ -374,6 +381,7 @@ class ProjectMNativeBridge
         'Native preset request was rejected',
       );
     }
+    _latestLoadRequestId = requestId;
 
     const bufferSize = 32768;
     final current = calloc<Uint8>(bufferSize);
@@ -398,7 +406,10 @@ class ProjectMNativeBridge
               'Native current preset did not match the request',
             );
           }
-          _preset = preset;
+          // VIZ-10：只有仍是最新请求的成功才回写 _preset；被取代
+          // 请求的迟到成功照实返回 ready（原生事实），但不回退
+          // currentPreset。
+          if (requestId == _latestLoadRequestId) _preset = preset;
           return finish(PresetSelectionStatus.ready, currentPath, null);
         }
         if (result != 1) {
