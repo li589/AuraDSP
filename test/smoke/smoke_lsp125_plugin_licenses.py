@@ -35,10 +35,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
 PLUGINS = ROOT / "assets" / "plugins"
 
-# 自 source/lsp-plugins（master@2df6eea0）克隆逐字取回的上游文本
+# 自 source/lsp-plugins（master@2df6eea0）克隆逐字取回的上游文本。
+# 上游原文件为 CRLF；本仓 .gitattributes 统一 LF，故钉的是
+# LF 归一化后的哈希（正文逐字一致，仅换行符不同）。比对前
+# 先把读到的字节归一化，工作区是 CRLF/LF 都不误报。
 UPSTREAM_SHA256 = {
-    "COPYING": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
-    "COPYING.LESSER": "7d3a95e5e06978064ed3f8e2b7c8f845e7fd8a405294727cc708f94cb83b8059",
+    "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "COPYING.LESSER": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
 }
 
 FAIL = []
@@ -52,7 +55,8 @@ def check(name, cond, detail=""):
 
 
 def sha256(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    data = p.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 # ---- 1. 仓库层 ----
