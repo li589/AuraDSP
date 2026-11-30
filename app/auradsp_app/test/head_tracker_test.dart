@@ -65,6 +65,60 @@ void main() {
       expect(tracker.isRunning, isFalse);
     });
 
+    // params 回读处理器对载荷形状有硬要求（多处无条件 cast），
+    // 必须发完整载荷——形状与 param_schema_test 的 fakeParamsMsg 对齐。
+    Map<String, Object> paramsMsg(int headTrack) => {
+          'evt': 'params',
+          'bassEnable': 1,
+          'bassGain': 6.0,
+          'reverbPreset': 2,
+          'stereoMix': 0.5,
+          'eqEnable': 1,
+          'postGain': -2.0,
+          'limiterEnable': 1,
+          'channelsMode': 0,
+          'lpEnable': 1,
+          'lpStatus': 1,
+          'convEnable': 0,
+          'convReady': 0,
+          'convFrames': 0,
+          'convChannels': 0,
+          'convSrcRate': 0,
+          'convPeak': 0.0,
+          'tubeEnable': 1,
+          'xfeedEnable': 1,
+          'stereoBandUsed': 1,
+          'convMix': 1.0,
+          'ddcEnable': 0,
+          'ddcReady': 0,
+          'shelfEnable': 1,
+          'shelfFreq': 120.0,
+          'shelfGain': 3.0,
+          'bassmonoEnable': 1,
+          'bassmonoFreq': 150.0,
+          'haasEnable': 1,
+          'haasDelay': 15.0,
+          'haasMix': 0.8,
+          'haasSide': 1,
+          'inputGain': 2.5,
+          'inputBalanceL': 0.9,
+          'inputBalanceR': 0.85,
+          'tubeGain': 8.0,
+          'stereoEnable': 1,
+          'stereoBands': [0.1, 0.2, 0.3, 0.4, 0.5],
+          'fvRoomSize': 1.5,
+          'fvWidth': 1.8,
+          'eqBandsCount': 10,
+          'eqFilter': 1,
+          'eqInterp': 1,
+          'eqQ': 3.2,
+          'bassMode': 2,
+          'bassIntensity': 0.75,
+          'lpParams': [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+          'chainOrder': 'tube,comp,bass,eq,reverb,post',
+          'spatialHeadTrack': headTrack,
+        };
+
     test('APP-1: engine readback flipping spatialHeadTrack syncs the tracker',
         () async {
       final m = AppModel(testing: true);
@@ -74,12 +128,12 @@ void main() {
 
       // 引擎回读把字段翻成关：跟踪器必须跟随停止（旧实现只写字段，
       // UDP 4242 继续监听并回写方位，UI 显示关、实际在跟踪）。
-      m.handleMessageForTesting({'evt': 'params', 'spatialHeadTrack': 0});
+      m.handleMessageForTesting(paramsMsg(0));
       expect(m.spatialHeadTrack, isFalse);
       expect(m.headTrackerRunningForTesting, isFalse);
 
       // 反向：回读翻成开，跟踪器应启动。
-      m.handleMessageForTesting({'evt': 'params', 'spatialHeadTrack': 1});
+      m.handleMessageForTesting(paramsMsg(1));
       expect(m.spatialHeadTrack, isTrue);
       await _until(() => m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isTrue);
