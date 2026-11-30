@@ -2,7 +2,9 @@
 //
 // 数据由 MilkdropLibrary.scanFolder 产出（≤2 级、空目录已剔除），本组件只负责
 // "怎么展开、怎么选"：
-//   root 列 → 子目录列 → 脚本列，点目录在右侧展开，点脚本回调选中。
+//   root 列 → 子目录列 → 第二级子目录列 → 脚本列，点目录在右侧展开，
+//   点脚本回调选中。（VIZ-2：扫描深度是 2，菜单列数必须跟得上——旧版
+//   只展开到第一级子目录，第二级文件夹与其预设在 UI 上不存在。）
 // 内置根不带删除按钮；用户根带一个 × （只移除登记，不删磁盘文件）。
 
 import 'package:flutter/material.dart';
@@ -24,7 +26,7 @@ class MilkdropCascadeMenu extends StatefulWidget {
   /// 仅对 `builtin == false` 的根生效；为 null 时不显示删除按钮。
   final ValueChanged<MilkdropFolder>? onRemoveRoot;
 
-  /// 单列宽度。三列并排时调用方给容器留够宽度。
+  /// 单列宽度。各列并排时调用方给容器留够宽度。
   final double width;
 
   @override
@@ -34,6 +36,7 @@ class MilkdropCascadeMenu extends StatefulWidget {
 class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
   int _rootIndex = 0;
   int _subIndex = -1;
+  int _subSubIndex = -1;
 
   MilkdropFolder? get _root =>
       (_rootIndex >= 0 && _rootIndex < widget.roots.length)
@@ -48,11 +51,22 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
     return root.folders[_subIndex];
   }
 
+  MilkdropFolder? get _subSub {
+    final sub = _sub;
+    if (sub == null ||
+        _subSubIndex < 0 ||
+        _subSubIndex >= sub.folders.length) {
+      return null;
+    }
+    return sub.folders[_subSubIndex];
+  }
+
   @override
   void didUpdateWidget(covariant MilkdropCascadeMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_rootIndex >= widget.roots.length) _rootIndex = 0;
     _subIndex = -1;
+    _subSubIndex = -1;
   }
 
   @override
@@ -60,6 +74,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
     final theme = Theme.of(context);
     final root = _root;
     final sub = _sub;
+    final subSub = _subSub;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -81,7 +96,15 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
               header: root.label,
               children: [
                 for (var i = 0; i < root.folders.length; i++)
-                  _folderRow(theme, root.folders[i], i),
+                  _folderRow(
+                    theme,
+                    root.folders[i],
+                    selected: i == _subIndex,
+                    onTap: () => setState(() {
+                      _subIndex = i;
+                      _subSubIndex = -1;
+                    }),
+                  ),
                 for (final preset in root.presets)
                   _presetRow(theme, preset),
                 if (root.folders.isEmpty && root.presets.isEmpty)
@@ -95,8 +118,30 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
               theme,
               header: sub.label,
               children: [
-                for (final preset in sub.presets) _presetRow(theme, preset),
-                if (sub.presets.isEmpty) _emptyRow(theme, '空'),
+                for (var i = 0; i < sub.folders.length; i++)
+                  _folderRow(
+                    theme,
+                    sub.folders[i],
+                    selected: i == _subSubIndex,
+                    onTap: () => setState(() => _subSubIndex = i),
+                  ),
+                for (final preset in sub.presets)
+                  _presetRow(theme, preset),
+                if (sub.folders.isEmpty && sub.presets.isEmpty)
+                  _emptyRow(theme, '空'),
+              ],
+            ),
+          ],
+          if (subSub != null) ...[
+            const VerticalDivider(width: 1),
+            _column(
+              theme,
+              header: subSub.label,
+              children: [
+                // 扫描深度到此为止（maxFolderDepth=2）：本列只有预设。
+                for (final preset in subSub.presets)
+                  _presetRow(theme, preset),
+                if (subSub.presets.isEmpty) _emptyRow(theme, '空'),
               ],
             ),
           ],
@@ -140,6 +185,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
       onTap: () => setState(() {
         _rootIndex = index;
         _subIndex = -1;
+        _subSubIndex = -1;
       }),
       child: Container(
         color: selected
@@ -187,10 +233,14 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
     );
   }
 
-  Widget _folderRow(ThemeData theme, MilkdropFolder folder, int index) {
-    final selected = index == _subIndex;
+  Widget _folderRow(
+    ThemeData theme,
+    MilkdropFolder folder, {
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
-      onTap: () => setState(() => _subIndex = index),
+      onTap: onTap,
       child: Container(
         color: selected
             ? theme.colorScheme.primary.withValues(alpha: 0.10)
