@@ -69,12 +69,15 @@ void main() {
   test('VIZ-5: resolveBuiltinDir falls back past an unreadable candidate',
       () {
     List<MilkdropDirItem> flaky(String dir) {
-      if (dir.contains('gone')) {
+      // resolveBuiltinDir 用 Platform.pathSeparator 拼候选路径，
+      // Windows 下是反斜杠——先归一再比对，避免测试被分隔符绊倒。
+      final norm = dir.replaceAll('\\', '/');
+      if (norm.contains('gone')) {
         throw FileSystemException('simulated unreadable', dir);
       }
       return fakeTree({
         '/ok/resources/milkdrop': ['a.milk'],
-      })(dir);
+      })(norm);
     }
 
     // 首候选（manifest）抛错时应继续尝试 exeDir 候选并命中。
