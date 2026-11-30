@@ -269,9 +269,66 @@ static int RunIirRace(void) {
     return 0;
 }
 
+/* Control case for race_iir: identical zigzag designs and signal,
+ * but updates land strictly between blocks on one thread (the
+ * strongest semantics any publish discipline can guarantee). If
+ * this explodes, the designs themselves are unstable and the
+ * hammer bound/design must be softened; if it stays bounded, the
+ * race failure is genuinely tearing. */
+static int RunIirSingleThread(void) {
+    JamesDSPGlobalMemoryAllocation();
+    JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jdsp) return 1;
+    const int rc = JamesDSPInit(jdsp, 256, 48000.0f);
+    if (rc != 1) {
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
+    FillAxis(freq, gainA);
+    for (int i = 0; i < NUMPTS; ++i) {
+        gainA[i] = (i & 1) ? -12.0 : 12.0;
+        gainB[i] = -gainA[i];
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, gainA);
+    MultimodalEqualizerEnable(jdsp, 1);
+    unsigned long ph = 0;
+    int bad = 0;
+    for (int it = 0; it < 4000 && !bad; ++it) {
+        MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq,
+                                             (it & 1) ? gainB : gainA);
+        for (int blk = 0; blk < 4 && !bad; ++blk) {
+            for (int i = 0; i < 256; ++i) {
+                const double t = (double)(ph + (unsigned long)i) / 48000.0;
+                const float v = (float)(0.6 * sin(6.283185307179586 * 997.0 * t) +
+                                        0.3 * sin(6.283185307179586 * 331.0 * t));
+                jdsp->tmpBuffer[0][i] = v;
+                jdsp->tmpBuffer[1][i] = v;
+            }
+            ph += 256;
+            MultimodalEqualizerProcess(jdsp, 256);
+            for (int i = 0; i < 256; ++i) {
+                const float a = jdsp->tmpBuffer[0][i];
+                if (!isfinite(a) || fabsf(a) > 64.0f) bad = 1;
+            }
+        }
+    }
+    JamesDSPFree(jdsp);
+    free(jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    if (bad) {
+        fprintf(stderr, "FAIL: IIR zigzag designs unstable even single-threaded\n");
+        return 1;
+    }
+    puts("multimodal EQ IIR single-thread control: bounded");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
     if (strcmp(mode, "race_iir") == 0) return RunIirRace();
+    if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
     return RunFrozenUpdate();
 }
