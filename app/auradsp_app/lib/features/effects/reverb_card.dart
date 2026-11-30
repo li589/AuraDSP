@@ -238,6 +238,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('decay', v),
           ),
           ValueSlider(
+            key: const ValueKey('reverbWidthSlider'),
             label: l.reverbStereoWidth,
             infoMessage:
                 m.reverbMcPath ? l.reverbHintWidthMc : l.reverbHintWidth,
