@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -520,11 +521,13 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
 }
 
 /// VIZ-9 用：currentFrame 恒为指定静态帧的桥。
+/// （Image 须带 ui 前缀：本文件同时 import material，其 Image
+/// 是 widget 类，与 dart:ui 的 Image 撞名。）
 class _StaticFrameBridge extends MockProjectMBridge {
   _StaticFrameBridge(this._img);
 
-  final Image _img;
+  final ui.Image _img;
 
   @override
-  Image? get currentFrame => _img;
+  ui.Image? get currentFrame => _img;
 }
