@@ -9,13 +9,17 @@
   - 立体声 vendor 路径（Progenitor2，engine_chain.cpp）：vendor 的
     width 域只有 0..1，>1 在主宽度上饱和为 1.0，仅 erefwidth 公式
     部分补偿（0.7 + 0.3*(width-1)，早期反射宽度）。
-立体声路径要全域真加宽须在 vendor 之后加一级 M/S 后处理——那是
-改声底的 DSP 变更，须用户试听裁定（见增量审查 ENG-2 标注），不在
-本契约范围。本 smoke 钉住现状口径，防任一侧静默漂移：
+立体声真加宽已经用户裁定实施（2026-11-30，P-071）：vendor 仍按
+width=1.0 渲染，stage_reverb 对混响差值（湿声贡献）的 M/S 侧分量按
+真实 width 补放大，与 MC 的「只加宽湿声」语义一致；width<=1 不启用。
+本 smoke 钉住双路径口径，防任一侧静默漂移：
   1. 参数表范围 [0.2, 2.0] 不变；
   2. 立体声路径入参钳制 [0.2, 2.0]（旧 0..1 钳制已除）；
-  3. 立体声主宽度饱和映射与 erefwidth 补偿公式在位；
-  4. MC 路径 [0.2, 2.0] 钳制 + side*width 真加宽在位。
+  3. 立体声主宽度饱和映射与 erefwidth 补偿公式在位（vendor 侧不变）；
+  4. P-071 真加宽在位：auraFvWidth 真值字段 + auraWidthSnap 快照 +
+     stage_reverb 差值侧分量放大；apply_reverb 写真值、预设路径复位；
+  5. MC 路径 [0.2, 2.0] 钳制 + side*width 真加宽在位。
+  运行时行为由 smoke_freeverb_width_widen.py 实测钉住。
 """
 import os
 import sys
@@ -52,6 +56,26 @@ check("立体声主宽度饱和映射（vendor 域 0..1）在位",
 check("立体声 erefwidth 补偿公式在位",
       "np.erefwidth = width > 1.0f ? 0.7f + 0.3f * (width - 1.0f) : 0.7f;"
       in chain)
+
+HEADER = os.path.join(ROOT, "engine", "legacy", "jdsp", "jdsp_header.h")
+CTRL = os.path.join(ROOT, "engine", "legacy", "jdsp", "jdspController.c")
+header = open(HEADER, encoding="utf-8").read()
+ctrl = open(CTRL, encoding="utf-8").read()
+
+check("P-071 auraFvWidth 真值字段在位",
+      "float auraFvWidth;" in header)
+
+check("P-071 auraWidthSnap 快照字段在位",
+      "float *auraWidthSnap[2];" in header)
+
+check("P-071 stage_reverb 差值加宽在位（快照 + 侧分量按 w 放大）",
+      "jdsp->auraWidthSnap[0]" in ctrl and "side * w" in ctrl)
+
+check("apply_reverb 自定义路径写 auraFvWidth 真值",
+      "j->auraFvWidth = width;" in chain)
+
+check("apply_reverb 预设路径复位 auraFvWidth=1.0",
+      "j->auraFvWidth = 1.0f;" in chain)
 
 check("MC 路径 fv_width 钳制 [0.2, 2.0]",
       "mc_clampf(h->p.fv_width.load(std::memory_order_relaxed), 0.2f, 2.0f)"
