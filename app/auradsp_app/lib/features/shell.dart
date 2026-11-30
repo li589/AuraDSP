@@ -23,6 +23,7 @@ import '../ui/aura_dialog.dart';
 import 'chain_page.dart';
 import 'effects_page.dart';
 import 'home_page.dart';
+import 'preset_sheet.dart';
 import 'liveprog_page.dart';
 import 'plugins_page.dart';
 import 'settings_page.dart';
@@ -885,6 +886,15 @@ class _TopBar extends StatelessWidget {
                         onRefreshLatency: () =>
                             model.refreshAllComponentLatencies(),
                       ),
+                    const SizedBox(width: AuraSpace.sm),
+                    // [用户裁定 2026-11-30] 预设入口常驻顶栏：随处点开预设
+                    // 面板（原效果器页底部常驻卡片已迁出），不再需要滚到底。
+                    _IconAction(
+                      key: const ValueKey<String>('shell.topAction.presets'),
+                      icon: Icons.bookmarks_outlined,
+                      tooltip: l.presetTitle,
+                      onTap: () => showPresetSheet(context, model),
+                    ),
                     const SizedBox(width: AuraSpace.sm),
                     _IconAction(
                       key: const ValueKey<String>('shell.topAction.theme'),

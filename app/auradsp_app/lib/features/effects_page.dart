@@ -56,7 +56,6 @@ part 'effects/exciter_card.dart';
 part 'effects/loudness_card.dart';
 part 'effects/tube_card.dart';
 part 'effects/post_card.dart';
-part 'effects/preset_card.dart';
 part 'effects/channel_routing_selector.dart';
 part 'effects/pair_route_selector.dart';
 part 'effects/gain_reduction_meter.dart';
@@ -236,7 +235,6 @@ class EffectsPage extends StatelessWidget {
           },
         ),
         const SizedBox(height: AuraSpace.md),
-        _PresetCard(model: model),
       ],
     );
   }
