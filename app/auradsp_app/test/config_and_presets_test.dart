@@ -549,6 +549,42 @@ void main() {
       expect(restored.evaluatePresetDirty(), isFalse);
     });
 
+    test('SES-2: future-version session file is quarantined, not overwritten',
+        () {
+      final prev = ConfigManager.baseDir;
+      final dir = Directory.systemTemp.createTempSync('auradsp_ses2_');
+      ConfigManager.baseDirOverride = dir.path;
+      try {
+        final path = SessionMemory.sessionPath;
+        Directory(File(path).parent.path).createSync(recursive: true);
+        File(path).writeAsStringSync('{"version":10,'
+            '"activePresetName":"Future",'
+            '"parameters":{"post":{"gain":9.9}}}');
+        final loaded = SessionMemory.load();
+        expect(loaded, isNotNull);
+        // 原文件必须在被默认态覆盖前隔离备份（与预设/config 同口径）
+        final quarantined = Directory(File(path).parent.path)
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.contains('session_state.json.corrupt-'))
+            .toList();
+        expect(quarantined.length, 1,
+            reason: '未来版本会话文件应先隔离留证，不得无备份覆盖');
+        expect(quarantined.single.readAsStringSync(),
+            contains('"version":10'));
+        // 启动序列随后保存默认态：新文件为 v9，隔离件仍在
+        final m = AppModel(testing: true);
+        expect(SessionMemory.save(m), isTrue);
+        expect(SessionMemory.load()!['version'], 9);
+        expect(quarantined.single.existsSync(), isTrue);
+      } finally {
+        ConfigManager.baseDirOverride = prev;
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+
     test('SES-4: chainOrder is canonicalized on setGraphOrder and restore',
         () {
       // 'eq,eq,bogus,comp'：重复 eq、未知 bogus、残缺其余 9 级。
