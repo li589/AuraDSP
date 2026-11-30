@@ -29,8 +29,11 @@ class HeadTracker {
     int port = defaultPort,
     required void Function(double yawDeg) onYaw,
   }) async {
-    await stop();
+    // 世代必须在入口先认领：若等内部 stop 之后再捕获，调用方在
+    // 这段让出窗口里发的 stop 推进的世代会被一并「捕获」进去，
+    // 作废判定失效（首版修复实测仍红，教训在此）。
     final gen = ++_generation;
+    await _closeSocket();
     try {
       final socket = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -61,6 +64,12 @@ class HeadTracker {
 
   Future<void> stop() async {
     _generation++;
+    await _closeSocket();
+  }
+
+  /// 关停当前 socket 与节流计时器；不推进世代（世代推进只由
+  /// stop() 与 start() 入口认领负责）。
+  Future<void> _closeSocket() async {
     _timer?.cancel();
     _timer = null;
     _pending = null;
