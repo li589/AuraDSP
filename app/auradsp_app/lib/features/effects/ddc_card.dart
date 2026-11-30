@@ -39,13 +39,16 @@ class _DdcCard extends StatelessWidget {
           children: [
             // [用户裁定 2026-11-30] 文件名与采样率并排（率右对齐、单行），
             // 清除按钮改「清除 VDC」进动作区、与打开按钮同行——对齐卷积卡片。
+            // 显示判据用 ddcFileName 而非 ddcReady：APO 模式下 ready 回读
+            // 可能不及时/不翻转，用户实测「加载后框里什么都不显示」，
+            // 与旧版第二个 Text 的判据（有文件名即显示）保持一致。
             _ResourceSlot(
               icon: Icons.filter_alt_outlined,
               title: l.ddcFilterTitle,
-              detail: model.ddcReady
-                  ? '${l.ddcLoaded}：${model.ddcFileName ?? ''}'
-                  : null,
-              trailingInfo: model.ddcReady && model.ddcDetails != null
+              detail: model.ddcFileName == null
+                  ? null
+                  : '${l.ddcLoaded}：${model.ddcFileName}',
+              trailingInfo: model.ddcDetails != null
                   ? Text(
                       model.ddcDetails!,
                       style: captionOf(p),

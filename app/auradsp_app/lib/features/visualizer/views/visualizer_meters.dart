@@ -27,7 +27,7 @@ class VisualizerMeters extends StatelessWidget {
     final l = l10nOf(context);
 
     return SectionCard(
-      index: '01',
+      // [用户裁定 2026-11-30] 去掉「01」序号：可视化页电平卡不参与编号。
       title: l.levelsTitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
