@@ -396,12 +396,41 @@ class _PresetDropdown extends StatelessWidget {
     ];
   }
 
+  /// [用户裁定 2026-11-30] 组合匹配：当前增益必须逐点等于某内置预设
+  /// 才显示该预设名，否则显示「自定义」。不信任可能陈旧的 eqPresetName
+  /// ——全局预设应用或绕过 setter 的写入都会留下旧名字（用户实测
+  /// "改了曲线仍显示摇滚"）。容差 0.05 dB 吸收浮点/序列化误差。
+  static const List<String> _styleIds = [
+    'flat', 'pop', 'rock', 'jazz', 'classical', 'vocal', 'smile',
+    'bass_boost', 'treble_boost', 'electronic', 'hiphop', 'acoustic',
+    'metal', 'podcast',
+  ];
+
+  String _matchedStyle(AppModel model) {
+    final gains = model.eqGains;
+    if (gains.isEmpty) return 'custom';
+    for (final style in _styleIds) {
+      final recipe = eqPresetCurveFor(style, model.eqFrequencies);
+      if (recipe.length != gains.length) continue;
+      var same = true;
+      for (var i = 0; i < gains.length; i++) {
+        if ((recipe[i] - gains[i]).abs() > 0.05) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return style;
+    }
+    return 'custom';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final presets = _presetsOf(context);
+    final curId = _matchedStyle(model);
     final cur = presets.firstWhere(
-      (e) => e.$1 == model.eqPresetName,
+      (e) => e.$1 == curId,
       orElse: () => ('custom', l10nOf(context).eqPresetCustom),
     );
 
@@ -420,7 +449,7 @@ class _PresetDropdown extends StatelessWidget {
             value: item.$1,
             child: Row(
               children: [
-                if (item.$1 == model.eqPresetName)
+                if (item.$1 == curId)
                   Icon(Icons.check_rounded, size: 14, color: p.accent)
                 else
                   const SizedBox(width: 14),
