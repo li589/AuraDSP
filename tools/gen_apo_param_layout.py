@@ -194,6 +194,22 @@ def parse_numeric_params():
     for pid in COMPRESSOR_LAW_IDS:
         assert declared[pid] == TYPE_CODE['FLOAT'], \
             f'COMPRESSOR_LAW_IDS 必须为 PARAM_FLOAT: {pid}'
+    # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
+    # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
+    # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
+    # 同口径钉死：必须以 PARAM_CUSTOM_SET_STANDARD_GET + kBool
+    # 声明在参数表中。
+    cssg_declared = {
+        m.group(1): m.group(2)
+        for m in re.finditer(
+            r'PARAM_CUSTOM_SET_STANDARD_GET\(\s*"([^"]+)",\s*\w+,\s*'
+            r'ParamType::(kFloat|kInt32|kBool)', body)
+    }
+    for pid in FILE_EFFECT_ENABLE_IDS:
+        assert pid in cssg_declared, \
+            f'FILE_EFFECT_ENABLE_IDS 未在引擎参数表声明: {pid}'
+        assert cssg_declared[pid] == 'kBool', \
+            f'FILE_EFFECT_ENABLE_IDS 必须为 ParamType::kBool: {pid}'
     out = [(pid, typ) for pid, typ in numeric if pid not in COMPRESSOR_LAW_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:

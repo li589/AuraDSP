@@ -7,7 +7,7 @@
 #   J4 abi-linux          ABI 一致性（含 S4 新增的 version script 校验）
 #   J5 build-engine-windows Windows 引擎构建（与 Linux 同等对待）
 #   J6 dart-tests         Dart 测试门禁（run_dart_tests.py 串行+重试）
-#   J6 dart-tests-windows Windows Dart 测试与静态分析（复用 J5 引擎产物）
+#   J6b dart-tests-windows Windows Dart 测试与静态分析（复用 J5 引擎产物）
 #   J7 asset-guard        资源守卫（.irs/.vdc 等不得入库）
 #   J8 build-app-linux    App 本体构建（Linux bundle + 无头启动冒烟；
 #                         补 J1–J7 从不编译 runner/CMake 打包面的盲区）
@@ -57,7 +57,7 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-x64-release
       - name: Geometry atomic test
-        run: ctest --test-dir build/linux/x64 -R '^geometry_atomic_test$' --output-on-failure
+        run: ctest --test-dir build/linux/x64 -R '^geometry_atomic_test$' --output-on-failure --no-tests=error
       - name: Upload engine artifact
         uses: actions/upload-artifact@v4
         with:
@@ -259,9 +259,9 @@ jobs:
       - name: Dart tests (serial + retry gate)
         run: python3 tools/bin/run_dart_tests.py
 
-  # J6 Windows Dart 测试与静态分析 --------------------------------------
+  # J6b Windows Dart 测试与静态分析 -------------------------------------
   dart-tests-windows:
-    name: J6 dart-tests-windows
+    name: J6b dart-tests-windows
     runs-on: windows-latest
     timeout-minutes: 90
     needs: build-engine-windows
