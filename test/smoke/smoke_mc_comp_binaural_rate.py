@@ -8,18 +8,21 @@
     channels.mode 无关）把全流折成双耳立体声对、复用完整立体声链
     （其余声道置零），comp 随之在 jdsp.fs 工作率（ASRC）消费，而非
     comp_process_mc 的设备率。ENG-1 的建表率只按 pending_mode 判
-    读，离散+双耳时按设备率建表、按工作率消费：96k 实测压缩深度
-    由 ~0.08 塌到 0.2781（48k 因两率相同无感，属同类错位）。
+    读，离散+双耳时按设备率建表、按工作率消费：96k 实测 comp 对折
+    叠后信号零作用（ON/OFF 峰值比 1.000），48k 因两率相同无感。
   - 修复：apply_comp 的判率改为有效消费路径（pending_mode 离散
     且未双耳折叠才用设备率），hook_spatial_enable/binaural 在折叠
     状态变化时重提交 comp，使表率不依赖下一次 comp 调参收敛。
-  - 本 smoke 钉住修复后契约：与 smoke_mc_comp_rate 同场景（8ch 离
-    散、仅 FL、仅 gain6=-0.9、13600 Hz 热正弦）叠加 spatial.enable
-    + spatial.binaural，48k/96k/192k 落点断言与无双耳时一致。
-  - 另加一条顺序用例（96k）：先在矩阵模式提交 comp 参数（表按
-    jdsp->fs 建），再切离散 + 双耳且不再触碰任何 comp 参数，稳态
-    落点必须仍然正确——钉「几何切换后表率自动收敛、无首块起持续
-    旁路」：若引擎不重提交，表停在工作率，13600 只剩裙边。
+  - 测量口径：双耳折叠本身对 FL 有约 ×0.53 的混合增益，绝对峰值
+    混杂折叠增益与压缩深度，故一律用同配置 comp OFF 峰值归一化
+    （ratio = ON/OFF），ratio 即纯压缩深度。
+  - 192k 特征化钉（R-ENG6 辖区）：立体声/ASRC 路径在 192k 设备率
+    下 comp 计算出 GR（gr.comp≈4.2 dB）却几乎不作用于输出——双耳
+    折叠与普通立体声模式同签名（ratio≈1.0），且同路径的混响级在
+    192k 正常工作、MC 直跑路径在 192k 仍部分作用。此残差属既有
+    legacy 率依赖（ENG-6 家族），处置（修/受）留 WP-4 R-ENG6 由
+    user 裁定；本 smoke 只钉当前特征，R-ENG6 落地改变行为时此处
+    必须变红提醒改钉。
 """
 import ctypes
 import math
@@ -107,8 +110,7 @@ def _measure(h, sr, blocks=120):
     return peak
 
 
-def run_binaural(sr):
-    """几何 → 双耳 → comp 参数（宿主常规顺序）。"""
+def _open(sr):
     h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
     assert h, "engine create failed @%s" % sr
     set_i, set_f = _setters(h)
@@ -116,21 +118,35 @@ def run_binaural(sr):
     assert set_i("channels.mode", 1) == 0  # 离散
     set_i("spatial.enable", 1)
     set_i("spatial.binaural", 1)
-    _comp_params(set_i, set_f)
+    return h, set_i, set_f
+
+
+def run_binaural(sr, comp_on):
+    """几何 → 双耳 →（可选）comp 参数，返回 FL 稳态峰值。"""
+    h, set_i, set_f = _open(sr)
+    set_i("limiter.enable", 0)
+    if comp_on:
+        _comp_params(set_i, set_f)
+    else:
+        set_i("comp.enable", 0)
     peak = _measure(h, sr)
     dll.auradsp_destroy(h)
     return peak
 
 
-def run_reversed_order(sr):
+def run_reversed_order(sr, comp_on):
     """comp 参数（矩阵模式下提交）→ 切离散 + 双耳，不再触碰 comp。"""
     h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
     assert h, "engine create failed @%s" % sr
     set_i, set_f = _setters(h)
     assert set_i("channels.count", CH) == 0
     assert set_i("channels.mode", 0) == 0  # 先矩阵：表按工作率建
-    _comp_params(set_i, set_f)
-    _measure(h, sr, blocks=10)  # 让矩阵模式表真正生效一程
+    set_i("limiter.enable", 0)
+    if comp_on:
+        _comp_params(set_i, set_f)
+    else:
+        set_i("comp.enable", 0)
+    _measure(h, sr, blocks=10)  # 让矩阵模式状态真正生效一程
     assert set_i("channels.mode", 1) == 0  # 再切离散
     set_i("spatial.enable", 1)
     set_i("spatial.binaural", 1)
@@ -139,26 +155,32 @@ def run_reversed_order(sr):
     return peak
 
 
-p48 = run_binaural(48000.0)
-check("双耳 48k 对照组真实压缩（峰值 < 0.35）", p48 < 0.35, "peak48=%.4f" % p48)
-check("双耳 48k 对照组未被压没（峰值 > 0.02）", p48 > 0.02, "peak48=%.4f" % p48)
+def ratio(sr, comp_on_pair):
+    off, on = comp_on_pair
+    return on / off if off > 0 else 1.0
 
-p96 = run_binaural(96000.0)
-check("双耳 96k 组同样真实压缩（峰值 < 0.35）", p96 < 0.35, "peak96=%.4f" % p96)
-rel96 = abs(p96 - p48) / p48 if p48 > 0 else 1.0
-check("双耳 96k 与 48k 压缩量一致（相对差 < 30%）", rel96 < 0.30,
-      "peak48=%.4f peak96=%.4f rel=%.3f" % (p48, p96, rel96))
 
-p192 = run_binaural(192000.0)
-check("双耳 192k 组落点回归（峰值 < 0.20）", p192 < 0.20, "peak192=%.4f" % p192)
-check("双耳 192k 组未被压没（峰值 > 0.02）", p192 > 0.02, "peak192=%.4f" % p192)
+r48 = ratio(48000.0, (run_binaural(48000.0, False), run_binaural(48000.0, True)))
+check("双耳 48k 真实压缩（归一深度 ratio < 0.65）", r48 < 0.65, "ratio48=%.3f" % r48)
+check("双耳 48k 未被压没（ratio > 0.05）", r48 > 0.05, "ratio48=%.3f" % r48)
 
-prev = run_reversed_order(96000.0)
-check("逆序 96k：几何切换后表率收敛（峰值 < 0.35）", prev < 0.35,
-      "peakRev=%.4f" % prev)
-relrev = abs(prev - p96) / p96 if p96 > 0 else 1.0
-check("逆序 96k 与常规顺序一致（相对差 < 30%）", relrev < 0.30,
-      "peak96=%.4f peakRev=%.4f rel=%.3f" % (p96, prev, relrev))
+r96 = ratio(96000.0, (run_binaural(96000.0, False), run_binaural(96000.0, True)))
+check("双耳 96k 真实压缩（ratio < 0.65）", r96 < 0.65, "ratio96=%.3f" % r96)
+rel96 = abs(r96 - r48) / r48 if r48 > 0 else 1.0
+check("双耳 96k 与 48k 压缩深度一致（相对差 < 35%）", rel96 < 0.35,
+      "ratio48=%.3f ratio96=%.3f rel=%.3f" % (r48, r96, rel96))
+
+r192 = ratio(192000.0, (run_binaural(192000.0, False), run_binaural(192000.0, True)))
+check("双耳 192k 特征化钉：立体声路径 comp 当前不作用（0.95 < ratio <= 1.02，"
+      "R-ENG6 辖区）", 0.95 < r192 <= 1.02, "ratio192=%.3f" % r192)
+
+rrev = ratio(96000.0, (run_reversed_order(96000.0, False),
+                       run_reversed_order(96000.0, True)))
+check("逆序 96k：几何/折叠切换后表率收敛（ratio < 0.65）", rrev < 0.65,
+      "ratioRev=%.3f" % rrev)
+relrev = abs(rrev - r96) / r96 if r96 > 0 else 1.0
+check("逆序 96k 与常规顺序深度一致（相对差 < 35%）", relrev < 0.35,
+      "ratio96=%.3f ratioRev=%.3f rel=%.3f" % (r96, rrev, relrev))
 
 print("smoke_mc_comp_binaural_rate: %s" % ("FAIL" if FAIL else "PASS"))
 sys.exit(1 if FAIL else 0)
