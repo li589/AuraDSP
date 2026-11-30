@@ -147,8 +147,131 @@ static int RunRefreshRace(void) {
     return 0;
 }
 
+/* R-C06: IIR path (operatingMode>0) coefficient tearing hammer.
+ * The control thread republishes two opposite zigzag designs
+ * (per-band shelves of +/-24 dB at order 6) while the process thread
+ * filters a bounded live signal. A torn read mixes two designs'
+ * coefficients/strides mid-block and can form unstable poles:
+ * output must stay finite and bounded at all times, and the final
+ * committed design must be the one audible afterwards. */
+static void* IirProcessLoop(void* arg) {
+    JamesDSPLib* jdsp = (JamesDSPLib*)arg;
+    TestStore(&g_started, 1);
+    unsigned long ph = 0;
+    while (!TestLoad(&g_stop)) {
+        for (int i = 0; i < 256; ++i) {
+            const double t = (double)(ph + (unsigned long)i) / 48000.0;
+            const float v = (float)(0.6 * sin(6.283185307179586 * 997.0 * t) +
+                                    0.3 * sin(6.283185307179586 * 331.0 * t));
+            jdsp->tmpBuffer[0][i] = v;
+            jdsp->tmpBuffer[1][i] = v;
+        }
+        ph += 256;
+        MultimodalEqualizerProcess(jdsp, 256);
+        for (int i = 0; i < 256; ++i) {
+            const float a = jdsp->tmpBuffer[0][i];
+            const float b = jdsp->tmpBuffer[1][i];
+            if (!isfinite(a) || !isfinite(b) || fabsf(a) > 64.0f ||
+                fabsf(b) > 64.0f) {
+                TestStore(&g_stop, 1);
+                TestStore(&g_failed, 1);
+                break;
+            }
+        }
+    }
+    return NULL;
+}
+
+static double SteadyGainDb(JamesDSPLib* jdsp, double freqHz) {
+    double acc = 0.0;
+    long cnt = 0;
+    for (int blk = 0; blk < 60; ++blk) {
+        for (int i = 0; i < 256; ++i) {
+            const double t = (double)(blk * 256 + i) / 48000.0;
+            const float v = (float)(0.5 * sin(6.283185307179586 * freqHz * t));
+            jdsp->tmpBuffer[0][i] = v;
+            jdsp->tmpBuffer[1][i] = v;
+        }
+        MultimodalEqualizerProcess(jdsp, 256);
+        if (blk >= 50) {
+            for (int i = 0; i < 256; ++i) {
+                acc += (double)jdsp->tmpBuffer[0][i] * jdsp->tmpBuffer[0][i];
+                ++cnt;
+            }
+        }
+    }
+    const double rms = sqrt(acc / (double)cnt);
+    return 20.0 * log10(rms / (0.5 / sqrt(2.0)));
+}
+
+static int RunIirRace(void) {
+    JamesDSPGlobalMemoryAllocation();
+    JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jdsp) return 1;
+    const int rc = JamesDSPInit(jdsp, 256, 48000.0f);
+    if (rc != 1) {
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
+    FillAxis(freq, gainA);
+    for (int i = 0; i < NUMPTS; ++i) {
+        gainA[i] = (i & 1) ? -12.0 : 12.0;
+        gainB[i] = -gainA[i];
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, gainA);
+    MultimodalEqualizerEnable(jdsp, 1);
+    TestStore(&g_stop, 0);
+    TestStore(&g_started, 0);
+    TestStore(&g_failed, 0);
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, IirProcessLoop, jdsp) != 0) {
+        JamesDSPFree(jdsp);
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    while (!TestLoad(&g_started)) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
+    }
+    for (int i = 0; i < 4000 && !TestLoad(&g_failed); ++i)
+        MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq,
+                                             (i & 1) ? gainB : gainA);
+    TestStore(&g_stop, 1);
+    pthread_join(thread, NULL);
+    const int failed = TestLoad(&g_failed);
+    /* Final commit must be audible: flat +12 dB then flat -12 dB. */
+    double flat[NUMPTS];
+    for (int i = 0; i < NUMPTS; ++i) flat[i] = 12.0;
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, flat);
+    const double gUp = SteadyGainDb(jdsp, 1000.0);
+    for (int i = 0; i < NUMPTS; ++i) flat[i] = -12.0;
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, flat);
+    const double gDown = SteadyGainDb(jdsp, 1000.0);
+    JamesDSPFree(jdsp);
+    free(jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    if (failed) {
+        fprintf(stderr, "FAIL: IIR coefficient race produced invalid output\n");
+        return 1;
+    }
+    if (gUp < 9.0 || gDown > -9.0) {
+        fprintf(stderr, "FAIL: IIR final commit not audible: +12 -> %.2f dB, "
+                        "-12 -> %.2f dB\n", gUp, gDown);
+        return 1;
+    }
+    puts("multimodal EQ IIR race: completed without invalid output");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
+    if (strcmp(mode, "race_iir") == 0) return RunIirRace();
     return RunFrozenUpdate();
 }
