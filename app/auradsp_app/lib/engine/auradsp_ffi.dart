@@ -565,6 +565,16 @@ final class AuraDspLib {
                       Uint32)>>('auradsp_viz_read')
           .asFunction();
 
+  /// [跨组声道电平] 只读最近一块的逐声道输出峰值（线性幅度）。
+  /// 返回写入的声道数（0=无句柄/无有效块）。
+  late final int Function(Pointer<Void>, Pointer<Float>, int) channelPeaks =
+      dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Float>,
+                      Int32)>>('auradsp_channel_peaks')
+          .asFunction();
+
   /// [PCM tap]（2026-11-23 W2）：最近 frames 帧处理后立体声
   /// PCM（L/R 交织），返回实际帧数；旧引擎无此导出时绑定即抛
   /// （加载侧按在场性降级，见 projectM 喂入路径）。
