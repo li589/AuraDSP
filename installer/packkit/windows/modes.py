@@ -22,6 +22,7 @@ from .driver_payload import stage_driver_files
 from .installer_build import resolve_installer_dir
 from .payload import complete_payload_tree
 from .setup_image import assemble, build_wizard_zip
+from .signing import check_driver_payload_signed
 from .toolchain import find_asio_driver, resolve_apo_assets
 
 
@@ -76,6 +77,22 @@ def mode_portable(args, ver: dict[str, str], out: Path) -> Path:
         n = zip_dir(work, dest, args.zip_level)
     log(f"portable: {dest.name}（{n} 条目，{dest.stat().st_size / 1e6:.1f} MB）")
     return dest
+
+
+def mode_verify(args, ver: dict[str, str], out: Path) -> Path:
+    """只验签不打包：对 staging 的 driver/ 跑非 warn 签名门（INS-4）。
+
+    build_windows.ps1 -Package 的直压路径在 Compress-Archive 前调
+    本模式——此前该路径只有 staging 的 warn-only 检查，等于无门
+    （2026-11-29 未签名包成因）。staging 无 driver/ 时无载荷可验，
+    警告后通过（缺驱动的目录本身由 staging 步骤显式警告）。
+    """
+    driver_dir = args.staging / "driver"
+    if not driver_dir.is_dir():
+        log(f"verify: {driver_dir} 不存在，无随包驱动载荷可验（跳过签名门）")
+        return args.staging
+    check_driver_payload_signed(driver_dir, warn_only=False)
+    return args.staging
 
 
 def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
@@ -143,4 +160,5 @@ MODE_FUNCS = {
     "portable": mode_portable,
     "setup": mode_setup,
     "staging": mode_staging,
+    "verify": mode_verify,
 }

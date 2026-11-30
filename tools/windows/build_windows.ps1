@@ -573,6 +573,18 @@ Send-UiStep "[6/6] 生成独立扩展资源包..."
 
 if ($Package) {
     Write-Host "`n打包绿色便携 zip 归档..." -ForegroundColor Yellow
+    # INS-4（2026-11-30 增量审查）：直压前必须过非 warn 驱动签名门。
+    # 此前本路径只有 Step 5 staging 的 warn-only 检查，等于无门——
+    # 2026-11-29 的未签名包正是这样出的。verify 模式只验签不打包，
+    # 失败即中止，绝不带着未签名驱动出 zip。
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        throw "打包前签名验证需要 python，未找到——拒绝在无签名门的情况下出包"
+    }
+    Write-Host "  打包前驱动签名验证 (pack.py --mode verify)..."
+    python $PackPy --mode verify --staging $DistPortable
+    if ($LASTEXITCODE -ne 0) {
+        throw "驱动签名验证未通过 (exit=$LASTEXITCODE)，拒绝打包——详见上方 pack 输出"
+    }
     $ZipPath = Join-Path $DistRoot "AuraDSP-Windows-x64.zip"
     if (Test-Path $ZipPath) {
         Remove-Item -Path $ZipPath -Force

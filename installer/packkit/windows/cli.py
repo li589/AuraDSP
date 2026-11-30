@@ -41,7 +41,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="AuraDSP Windows 发行打包（driver/portable/setup）")
     ap.add_argument("--mode", default="all",
-                    help="driver,portable,setup,staging 或 all（逗号分隔）")
+                    help="driver,portable,setup,staging,verify 或 all（逗号分隔）")
     ap.add_argument("--resources", default="core", choices=RESOURCE_TIERS)
     ap.add_argument("--rebuild-resource-packs", action="store_true")
     ap.add_argument("--packs-dir", type=Path, default=PACKS_DIR)
