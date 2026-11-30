@@ -282,19 +282,40 @@ class _SetupShellState extends State<SetupShell> {
     });
   }
 
+  /// 目录是否落在系统根下（Program Files / ProgramData）：
+  /// 这类目录与「当前用户」范围不匹配，降级时必须离开。
+  bool _isSystemInstallDir(String dir) {
+    final d = p.normalize(dir).toLowerCase();
+    for (final root in [r'C:\Program Files', env('ProgramData')]) {
+      if (root.isEmpty) continue;
+      final r = p.normalize(root).toLowerCase();
+      if (d == r || p.isWithin(r, d)) return true;
+    }
+    return false;
+  }
+
   Future<bool> _continueAfterElevationDenied(
     InstallTargetAccess initial,
   ) async {
     final existing = _existingInstallContext;
-    if (!existing && _options.allUsers) {
-      if (!initial.ok) {
+    // INS-8：范围切换必须整批一致。此前只有「全新 + 探针失败」
+    // 才动目录、且已有安装根本不翻范围——探针偶然通过时以
+    // HKCU 范围装进 Program Files、已有全用户装以 allUsers=true
+    // 调引擎（清单与执行范围不一致）都会发生。现在：只要原为
+    // 全用户范围就统一翻为当前用户；全新安装再按目录定去留
+    // （探针失败或目录在系统根下 → 当前用户默认目录；用户自选
+    // 的可写目录保持不变，范围只影响注册与快捷方式落点）；
+    // 已有安装目录由定义固定，只翻范围。
+    if (_options.allUsers) {
+      _options.allUsers = false;
+      if (!existing &&
+          (!initial.ok || _isSystemInstallDir(_options.installDir))) {
         _options.installDir = defaultInstallDir(false);
         _plan = UpdatePlan(
           mode: UpdateMode.fresh,
           installDir: _options.installDir,
         );
       }
-      _options.allUsers = false;
     }
     if (mounted) {
       setState(() => _dirController.text = _options.installDir);
