@@ -270,11 +270,58 @@ void main() {
 
       expect(validatedBeforeProbe, isTrue);
       expect(elevationCalls, 1);
+      // INS-5：拒绝提权必须先弹确认对话框（安装版文案此前是
+      // 死代码、拒绝即静默降级）。选「Continue anyway」才降级装。
+      expect(find.text('Administrator rights not granted'), findsOneWidget);
+      expect(engine.options, isNull);
+      await tester.tap(find.text('Continue anyway'));
+      await _pumpFrames(tester);
       expect(engine.options, isNotNull);
       expect(engine.skipPrivilegedSteps, isTrue);
-      expect(find.text('Administrator rights not granted'), findsNothing);
     },
   );
+
+  testWidgets('denied elevation dialog retry re-requests, cancel aborts', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-flow-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final inspector = _FakeTargetInspector();
+    var elevationCalls = 0;
+    await _pumpShell(
+      tester,
+      installedInfoReader: () async => null,
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) async {
+            elevationCalls++;
+            return false;
+          },
+      engineFactory: () => engine,
+      targetInspector: inspector,
+      protectedSessionValidator: () {},
+    );
+
+    await _openOptions(tester);
+    await tester.enterText(find.byType(TextField), temp.path);
+    final start = find.text('Start install');
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await _pumpFrames(tester);
+
+    expect(find.text('Administrator rights not granted'), findsOneWidget);
+    await tester.tap(find.text('Retry elevation'));
+    await _pumpFrames(tester);
+    // 重试再次被拒 → 对话框再次出现，且仍未调用引擎
+    expect(elevationCalls, 2);
+    expect(find.text('Administrator rights not granted'), findsOneWidget);
+    expect(engine.options, isNull);
+    await tester.tap(find.text('Go back'));
+    await _pumpFrames(tester);
+    expect(find.text('Administrator rights not granted'), findsNothing);
+    expect(engine.options, isNull);
+    expect(find.text('Start install'), findsOneWidget);
+  });
 
   testWidgets('corrupt elevated resume fails closed before auto install', (
     tester,

@@ -217,6 +217,63 @@ void main() {
     });
   });
 
+  group('降级结构化标记（INS-10）', () {
+    test('install 降级原因码', () {
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: true,
+          vaioSkippedNoElevation: false,
+          systemRegistrationSkipped: false,
+        ),
+        ['privileged-steps-skipped'],
+      );
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: false,
+          vaioSkippedNoElevation: true,
+          systemRegistrationSkipped: true,
+        ),
+        ['vaio-skipped-no-elevation', 'system-registration-skipped'],
+      );
+      expect(
+        InstallEngine.installDegradedReasons(
+          skipPrivilegedSteps: false,
+          vaioSkippedNoElevation: false,
+          systemRegistrationSkipped: false,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('uninstall 降级原因码', () {
+      expect(
+        InstallEngine.uninstallDegradedReasons(
+          vaioManualRemedyPending: true,
+          hklmLeftoversPossible: true,
+        ),
+        ['vaio-manual-remedy-pending', 'hklm-leftovers-possible'],
+      );
+      expect(
+        InstallEngine.uninstallDegradedReasons(
+          vaioManualRemedyPending: false,
+          hklmLeftoversPossible: false,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('EngineResult.degraded 由原因码派生', () {
+      expect(const EngineResult(ok: true).degraded, isFalse);
+      expect(
+        const EngineResult(
+          ok: true,
+          degradedReasons: ['vaio-manual-remedy-pending'],
+        ).degraded,
+        isTrue,
+      );
+    });
+  });
+
   group('SetupArgs.parse', () {
     test('引导壳标准参数', () {
       final a = SetupArgs.parse([
