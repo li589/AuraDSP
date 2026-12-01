@@ -348,6 +348,13 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setExciterEven(double v) {
+    exciterEven = v.clamp(0.0, 1.0);
+    setFloat(ParamId.exciterEven, exciterEven);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setInputGain(double v) {
     inputGain = v;
     setFloat(ParamId.inputGain, v);

@@ -277,6 +277,7 @@ struct Params {
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
     std::atomic<float>    exciter_hifreq{5000.0f}; /* Hz [3000,10000] */
+    std::atomic<float>    exciter_even{0.0f};    /* [0,1] 偶次谐波比例（R-G04-1；0=旧 tanh 路径逐样本一致） */
     std::atomic<int32_t>  exciter_oversample{1}; /* 0=1x节能 1=2x高精抗混叠过采样 */
     /* 每效果输出增益门（dB [-12,6]）+ 自动增益补偿开关。
      * bass/eq/tube/comp 落地 vendor（P-010 的 fxOutGain/fxAutoGain）；
@@ -943,6 +944,7 @@ struct auradsp_handle_s {
     auradsp::HalfbandOversampler2x tube_os[kMxMaxChannels];
     float exc_dry[kMxMaxChannels][32] = {};
     int   exc_dry_pos[kMxMaxChannels] = {};
+    float exc_even_dc[kMxMaxChannels] = {};  /* R-G04-1：偶次项 v² 的 DC 跟踪（一极点 ~20Hz，去直流后混入） */
     bool  exc_zero_active = false;
     /* A-12：tube_mix<1 时干声延迟线，与 tube_os 的 21 样本群延迟对齐。
      * 只在 oversample 路径使用；容量 32 覆盖 21 样本。 */

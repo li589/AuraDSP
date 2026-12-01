@@ -1507,6 +1507,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("exciter.enable", exciter_enable, nullptr),
     PARAM_FLOAT("exciter.amount", exciter_amount, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("exciter.hifreq", exciter_hifreq, 3000.0f, 10000.0f, nullptr),
+    PARAM_FLOAT("exciter.even", exciter_even, 0.0f, 1.0f, nullptr),
     PARAM_INT("exciter.channels", exciter_channels, 0, 255, nullptr),
     PARAM_INT("exciter.channel_mask", exciter_channels, 0, 255, nullptr),  /* deprecated alias of exciter.channels */
     PARAM_BOOL("exciter.oversample", exciter_oversample, nullptr),

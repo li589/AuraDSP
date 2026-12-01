@@ -926,7 +926,7 @@ class AppModel extends ChangeNotifier {
   String effectsCategory = 'front';
   // 激励器（Haas 后 / reverb 前，最后一道音色工序）
   bool exciterOn = false;
-  double exciterAmount = 0.3, exciterHifreq = 5000;
+  double exciterAmount = 0.3, exciterHifreq = 5000, exciterEven = 0.0;
   bool exciterOversample = ParamDefaults.exciterOversample;
 
   // WP1 混响边界：`reverb.preset` 是唯一开关（-1 关 / -2 自定义 / 0..18 预设）。

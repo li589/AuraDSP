@@ -707,6 +707,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.exciterHifreq,
     setter: (m, v) => m.setExciterHifreq(v),
   );
+  static final exciterEven = ParamSpec<double>(
+    id: 'exciter.even', section: 'exciter', key: 'even',
+    type: ParamType.float, defaultValue: ParamDefaults.exciterEven,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.exciterEven,
+    setter: (m, v) => m.setExciterEven(v),
+  );
   static final exciterOversample = ParamSpec<bool>(
     id: 'exciter.oversample', section: 'exciter', key: 'oversample',
     type: ParamType.boolean, defaultValue: true,  // B-3(A1)：对齐引擎 exciter_oversample=1

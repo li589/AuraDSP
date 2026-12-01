@@ -59,6 +59,14 @@ class _ExciterCard extends StatelessWidget {
             infoMessage: l.exciterAmountInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
+          // 偶次谐波（R-G04-1）
+          ParamSlider(
+            param: ParamRegistry.exciterEven,
+            model: model,
+            customLabel: l.exciterEven,
+            infoMessage: l.exciterEvenInfo,
+          ),
+          const SizedBox(height: AuraSpace.sm),
           // 取频点
           ParamSlider(
             param: ParamRegistry.exciterHifreq,

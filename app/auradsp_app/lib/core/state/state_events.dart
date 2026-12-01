@@ -475,6 +475,9 @@ extension StateEvents on AppModel {
         if (raw['exciterHifreq'] != null) {
           exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
         }
+        if (raw['exciterEven'] != null) {
+          exciterEven = (raw['exciterEven'] as num).toDouble();
+        }
         // P-010：每效果输出增益门 + 自动补偿
         if (raw['bassOutGain'] != null) {
           bassOutputGain = (raw['bassOutGain'] as num).toDouble();

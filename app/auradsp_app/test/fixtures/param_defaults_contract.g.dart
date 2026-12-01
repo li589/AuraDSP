@@ -1,7 +1,7 @@
 // GENERATED FILE — DO NOT EDIT.
 // 由 tools/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
-// 覆盖引擎参数 237 个（含 29 个 set 分支动态 id）。
+// 覆盖引擎参数 238 个（含 29 个 set 分支动态 id）。
 
 class ParamDefaultRow {
   final String engineId;
@@ -165,6 +165,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('exciter.enable', 'exciter_enable', 0),
   ParamDefaultRow('exciter.amount', 'exciter_amount', 0.3),
   ParamDefaultRow('exciter.hifreq', 'exciter_hifreq', 5000.0),
+  ParamDefaultRow('exciter.even', 'exciter_even', 0.0),
   ParamDefaultRow('exciter.channels', 'exciter_channels', 247),
   ParamDefaultRow('exciter.channel_mask', 'exciter_channels', 247),
   ParamDefaultRow('exciter.oversample', 'exciter_oversample', 1),
@@ -410,6 +411,7 @@ const List<ParamRangeRow> kEngineRangeRows = [
   ParamRangeRow('filter.channel_mask', 0.0, 255.0),
   ParamRangeRow('exciter.amount', 0.0, 1.0),
   ParamRangeRow('exciter.hifreq', 3000.0, 10000.0),
+  ParamRangeRow('exciter.even', 0.0, 1.0),
   ParamRangeRow('exciter.channels', 0.0, 255.0),
   ParamRangeRow('exciter.channel_mask', 0.0, 255.0),
   ParamRangeRow('gate.threshold', -60.0, 0.0),
@@ -446,5 +448,5 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1611;internal:1125;create:875';
+const String kContractLineCounts = 'param_table:1612;internal:1127;create:875';
 

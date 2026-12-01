@@ -1412,6 +1412,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'exciterEnable': rdInt(iExE) ?? 0,
                 'exciterAmount': rdFloat(iExA) ?? 0.3,
                 'exciterHifreq': rdFloat(iExF) ?? 5000.0,
+                'exciterEven': rdFloat(idp(ParamId.exciterEven)) ?? 0.0,
                 'exciterChannels': rdInt(iExC) ?? 0xF7,
                 'dyneqChannels': rdInt(iDyC) ?? 0xF7,
                 'bassOutGain': rdFloat(iBoG) ?? 0.0,
