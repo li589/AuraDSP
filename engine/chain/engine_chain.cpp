@@ -370,13 +370,11 @@ void reset_channel_state_rt(auradsp_handle h) {
         h->bm_lp[c] = 0.0f;
     }
     h->bm_reinit.store(0, std::memory_order_relaxed);
-    h->psy_lp_l = 0.0f;
-    h->psy_lp_r = 0.0f;
-    h->psy_sub_l = 0.0f;
-    h->psy_sub_r = 0.0f;
-    h->psycho_os[0].reset();
-    h->psycho_os[1].reset();
-    for (int c = 0; c < 2; ++c) {
+    /* R-G04-2：psycho 状态逐声道化，复位覆盖全部 8 声道。 */
+    for (int c = 0; c < kMxMaxChannels; ++c) {
+        h->psy_lp[c] = 0.0f;
+        h->psy_sub[c] = 0.0f;
+        h->psycho_os[c].reset();
         for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
         h->psycho_dry_pos[c] = 0;
     }
@@ -1749,18 +1747,11 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
      * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
      * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
-     * 不进 ASRC、没有跨声道时差代价。 */
-    if (h->shelf_scratch && h->mx_stereo && h->jdsp.bassBoostEnabled &&
-        h->p.bass_enable.load(std::memory_order_relaxed)) {
-        for (int i = 0; i < frames; ++i) {
-            h->shelf_scratch[i * 2]     = dst[i * ch + 0];
-            h->shelf_scratch[i * 2 + 1] = dst[i * ch + 1];
-        }
-        basspsycho_process(h, h->shelf_scratch, frames);
-        for (int i = 0; i < frames; ++i) {
-            dst[i * ch + 0] = h->shelf_scratch[i * 2];
-            dst[i * ch + 1] = h->shelf_scratch[i * 2 + 1];
-        }
+     * 不进 ASRC、没有跨声道时差代价。
+     * R-G04-2：改走逐声道 MC 版（全部声道独立合成），不再只抽
+     * FL/FR 过立体声版；门控与立体声路径同口径（bass_enable）。 */
+    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
+        basspsycho_process_mc(h, dst, frames, ch);
     }
 
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */

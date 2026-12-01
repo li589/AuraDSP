@@ -875,8 +875,8 @@ struct auradsp_handle_s {
         double dyn_z2[kMxMaxChannels] = {};
     } dyneq_b[3];
     /* 心理声学低音 one-pole 状态（RT 独占；系数值每块现算） */
-    float psy_lp_l = 0.0f, psy_lp_r = 0.0f;   /* cutoff LP */
-    float psy_sub_l = 0.0f, psy_sub_r = 0.0f; /* subfreq LP */
+    float psy_lp[kMxMaxChannels] = {};   /* cutoff LP（R-G04-2 逐声道） */
+    float psy_sub[kMxMaxChannels] = {};  /* subfreq LP（R-G04-2 逐声道） */
     /* 响度补偿状态（RT 独占；支持 8 声道） */
     float loud_lp[kMxMaxChannels] = {};
     float loud_hp[kMxMaxChannels] = {};
@@ -950,9 +950,9 @@ struct auradsp_handle_s {
      * 只在 oversample 路径使用；容量 32 覆盖 21 样本。 */
     float tube_dry[kMxMaxChannels][32] = {};
     int   tube_dry_pos[kMxMaxChannels] = {};
-    auradsp::HalfbandOversampler2x psycho_os[2];
-    float psycho_dry[2][32] = {};
-    int   psycho_dry_pos[2] = {};
+    auradsp::HalfbandOversampler2x psycho_os[kMxMaxChannels];
+    float psycho_dry[kMxMaxChannels][32] = {};
+    int   psycho_dry_pos[kMxMaxChannels] = {};
     bool  psycho_zero_active = false;
 
     float* shelf_scratch = nullptr;   /* max_block*2，vendor 链前置处理用 */
@@ -1040,6 +1040,7 @@ void apply_tube(auradsp_handle h);
 void bassmono_process(auradsp_handle h, float* io, int frames);
 void bassmono_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void basspsycho_process(auradsp_handle h, float* io, int frames);
+void basspsycho_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void compute_latency(auradsp_handle h, double* out_ms);
 void dyneq_process(auradsp_handle h, float* io, int frames);
 void emit_viz(auradsp_handle h);

@@ -890,6 +890,7 @@
   "bassModeTooltip": "Bass acoustic modes:\n• Natural: Pure linear dynamic bass boost with zero harmonic coloration, preserving original transients\n• Pure Bass+: Generates subtle even harmonics to enhance warmth and body contouring\n• Sub-woofer: Deep subharmonic synthesis for profound bass extension on compact drivers",
   "bassCutoff": "Cutoff Scope",
   "bassHarmonics": "Harmonics",
+  "bassHarmonicsInfo": "Psychoacoustic bass: synthesizes harmonics of the low band so small speakers suggest deep bass. In discrete multichannel mode it runs independently on every channel.",
   "bassBlend": "Harmonic Blend",
   "bassSubFloor": "Sub Floor",
   "tubeDrive": "Drive / Saturation",
