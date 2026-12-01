@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const assets = ['home', 'chain', 'plugins', 'eel2'];
+const assets = ['home', 'effects', 'eel2', 'plugins', 'chain', 'visualization', 'settings-light', 'settings-dark'];
 
 function readVp8Dimensions(bytes) {
   assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF');
@@ -37,11 +37,11 @@ function readVp8Dimensions(bytes) {
 }
 
 for (const name of assets) {
-  test(`${name} is a non-empty 1600x1000 WebP asset`, async () => {
+  test(`${name} is a non-empty 1600x900 WebP asset`, async () => {
     const bytes = await readFile(new URL(`../assets/images/${name}.webp`, import.meta.url));
     const { width, height } = readVp8Dimensions(bytes);
     assert.equal(width, 1600, `${name} width must be 1600`);
-    assert.equal(height, 1000, `${name} height must be 1000`);
+    assert.equal(height, 900, `${name} height must be 900`);
     assert.ok(bytes.length > 10_000);
   });
 }

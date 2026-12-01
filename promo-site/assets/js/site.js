@@ -202,6 +202,7 @@ function initShowcase() {
 
   let activeIndex = 0;
   let autoplayTimer = null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const AUTOPLAY_DELAY = 5000;
 
   function selectShowcaseItem(index) {
@@ -229,6 +230,7 @@ function initShowcase() {
 
   function startAutoplay() {
     stopAutoplay();
+    if (reducedMotion.matches || document.hidden) return;
     autoplayTimer = setInterval(nextShowcaseItem, AUTOPLAY_DELAY);
   }
 
@@ -257,14 +259,68 @@ function initShowcase() {
     });
   }
 
-  // 初始启动
+  // 初始启动；减少动态模式下由用户决定截图切换时机。
   selectShowcaseItem(0);
   startAutoplay();
+  reducedMotion.addEventListener('change', startAutoplay);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopAutoplay();
+    else startAutoplay();
+  });
 }
 
 // ==========================================
 // 导航菜单
 // ==========================================
+
+function initCardTilt() {
+  const cards = document.querySelectorAll('.feature-card, .feature-detail, .doc-category, .download-card');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+  if (reducedMotion.matches || !finePointer.matches) return;
+
+  cards.forEach((card) => {
+    let bounds = null;
+    let frame = 0;
+
+    const reset = () => {
+      cancelAnimationFrame(frame);
+      card.style.setProperty('--card-rotate-x', '0deg');
+      card.style.setProperty('--card-rotate-y', '0deg');
+      card.style.setProperty('--card-pointer-x', '50%');
+      card.style.setProperty('--card-pointer-y', '0%');
+    };
+
+    card.addEventListener('pointerenter', () => {
+      bounds = card.getBoundingClientRect();
+    });
+
+    card.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse' || !bounds) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+        const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height));
+        const rotateY = (x - 0.5) * 5;
+        const rotateX = (0.5 - y) * 4;
+        card.style.setProperty('--card-rotate-x', `${rotateX.toFixed(2)}deg`);
+        card.style.setProperty('--card-rotate-y', `${rotateY.toFixed(2)}deg`);
+        card.style.setProperty('--card-pointer-x', `${(x * 100).toFixed(1)}%`);
+        card.style.setProperty('--card-pointer-y', `${(y * 100).toFixed(1)}%`);
+      });
+    });
+
+    card.addEventListener('pointerleave', reset);
+    card.addEventListener('pointercancel', reset);
+    card.addEventListener('focusout', (event) => {
+      if (!card.contains(event.relatedTarget)) reset();
+    });
+    card.addEventListener('pointerdown', () => {
+      bounds = card.getBoundingClientRect();
+    });
+  });
+}
 
 function initNavigation() {
   const header = document.querySelector('[data-header]');
@@ -398,6 +454,7 @@ function initSite() {
     console.warn('Showcase init failed:', e);
   }
   initNavigation();
+  initCardTilt();
   initRevealAnimations();
 }
 
