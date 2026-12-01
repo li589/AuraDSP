@@ -170,8 +170,6 @@ static void cleanup_handle(auradsp_handle h) {
     delete[] h->conv_scratch;
     delete[] h->mx_scratch;
     delete[] h->mx_stereo;
-    delete[] h->quant_in;
-    delete[] h->quant_out;
     delete[] h->haas_ring;
     free(h->lp_code);
     mc_liveprog_destroy(h->mc_lp);
@@ -207,16 +205,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     if (!h) return nullptr;
     h->sample_rate = sample_rate;
     h->max_block = max_block_frames;
-    /* [R-ENG6-A] 内部容量按攒块量子上界放大：量子处理时链会收到
-     * 比宿主块更大的内部块（最高 192k 的 1024 帧），vendor 与链内
-     * scratch 必须按此容量分配；max_block 仍是 ABI 入口钳制口径，
-     * 不变。工作率最坏按 44.1k 估（Q 上界 1115@192k）。 */
-    h->alloc_block = max_block_frames;
-    {
-        const int q_cap = comp_quantum_frames((double)sample_rate, 44100.0);
-        if (q_cap > h->alloc_block) h->alloc_block = q_cap;
-    }
-    if (!auradsp::plugin_chain_prepare(h, sample_rate, (uint32_t)h->alloc_block)) {
+    if (!auradsp::plugin_chain_prepare(h, sample_rate, (uint32_t)max_block_frames)) {
         cleanup_handle(h);
         return nullptr;
     }
@@ -236,36 +225,24 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     h->eq_in_hist = new (std::nothrow) float[kVizFftMax * 2]();
     /* [PCM tap] same non-fatal policy as eq_in_hist (pcm_read stays 0). */
     h->pcm_hist = new (std::nothrow) float[kPcmHistFrames * 2]();
-    h->shelf_scratch = new (std::nothrow) float[(size_t)h->alloc_block * 2]();
+    h->shelf_scratch = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->shelf_scratch) {
         cleanup_handle(h);
         return nullptr;
     }
-    h->conv_scratch = new (std::nothrow) float[(size_t)h->alloc_block * 2]();
+    h->conv_scratch = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->conv_scratch) {
         cleanup_handle(h);
         return nullptr;
     }
-    h->mx_scratch = new (std::nothrow) float[(size_t)h->alloc_block * kMxMaxChannels]();
-    h->mx_stereo = new (std::nothrow) float[(size_t)h->alloc_block * 2]();
+    h->mx_scratch = new (std::nothrow) float[(size_t)max_block_frames * kMxMaxChannels]();
+    h->mx_stereo = new (std::nothrow) float[(size_t)max_block_frames * 2]();
     if (!h->mx_scratch || !h->mx_stereo) {
         cleanup_handle(h);
         return nullptr;
     }
-    /* [R-ENG6-A] 攒块量化缓冲：分配失败不算致命——包装层见空指针
-     * 即回落逐块直通（=量化前行为），与 eq_in_hist 同策。 */
-    {
-        const size_t qcap = (size_t)(2 * h->alloc_block + max_block_frames) * 2;
-        h->quant_in = new (std::nothrow) float[qcap]();
-        h->quant_out = new (std::nothrow) float[qcap]();
-        if (!h->quant_in || !h->quant_out) {
-            delete[] h->quant_in;
-            delete[] h->quant_out;
-            h->quant_in = h->quant_out = nullptr;
-        }
-    }
     /* Haas 延迟环：25ms 上限 + 一块余量，清零（开轮即录制，无陈旧音频 burst） */
-    h->haas_ring_len = (int)(0.025 * sample_rate) + h->alloc_block + 64;
+    h->haas_ring_len = (int)(0.025 * sample_rate) + max_block_frames + 64;
     h->haas_ring = new (std::nothrow) float[(size_t)h->haas_ring_len * 2]();
     if (!h->haas_ring) {
         cleanup_handle(h);
@@ -324,7 +301,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
 
     std::unique_lock<std::mutex> lk(h->ctrl_mutex);
     /* [PATCHED-AuraDSP P-060] Initial ASRC/work storage is mandatory. */
-    if (!JamesDSPInit(&h->jdsp, h->alloc_block, sample_rate)) {
+    if (!JamesDSPInit(&h->jdsp, max_block_frames, sample_rate)) {
         lk.unlock();
         cleanup_handle(h);
         return nullptr;
