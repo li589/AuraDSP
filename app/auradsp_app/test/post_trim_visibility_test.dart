@@ -34,7 +34,6 @@ Future<void> _openTrimSection(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.descendant(of: card, matching: find.text('Advanced')),
     200.0,
-    scrollable: find.byType(ListView).first,
   );
   await tester.tap(find.descendant(of: card, matching: find.text('Advanced')));
   await tester.pumpAndSettle();
