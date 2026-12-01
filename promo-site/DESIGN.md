@@ -9,6 +9,8 @@ Anatomy of Air 模板；产品对象替换为程序化 AuraDSP 信号链，不�
 
 **截图来源与更新（2026-12-01）**：官网展示使用用户提供的八张 AuraDSP 实机界面截图，分别覆盖主页、效果器、EEL2 脚本、插件、处理链、可视化及浅色/深色设置。源图保存在用户附件区并保持只读；站点资源编码为 1600×900 WebP，轮播在桌面和移动端共用 16:9 画幅。旧版 `home/chain/plugins/eel2.webp` 已由用户截图替换。
 
+**第二阶段（2026-12-03）**：四区官网补齐公开内容。首页采用用户指定的 Windows/Linux/Android 文案，平台徽标写作 `Android Root/Rootless`；特性区将 Android 卡片收敛为 Android，并用 SOURCE → PRE → FX → MASTER 分层信号链说明 23 个效果单元。可视化区以 MilkDrop 风格音频响应视觉为主叙事，同时明确 native fallback 与 projectM bridge 按发行构建提供，不把桥接状态写成无条件能力。文档中心包含使用手册、EEL2 开发手册、FAQ 与平台安装说明，条目通过全屏 dialog 打开，支持背景点击、Escape、Tab 焦点循环、焦点恢复和 `prefers-reduced-motion` 降级。站点提供中文、英文、日文 UI；语言切换同时更新普通文案、ARIA/alt、`title` 与 Open Graph 描述。下载区只展示已登记的发行范围与资源版本线，不展示未经发行资料核实的包体积。
+
 ## 1. 设计来源与边界
 
 | 来源 | 借鉴模式 | 不继承内容 |

@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#08090B">
-  <meta name="description" content="AuraDSP — 跨平台系统级音频处理引擎，支持 Windows、Linux 与 Android Root。集成 DSP、VST3/CLAP/VST2 插件、EEL2 实时脚本与丰富可视化。">
-  <meta property="og:title" content="AuraDSP — 系统级音频处理引擎">
-  <meta property="og:description" content="Windows、Linux 与 Android Root。DSP、插件、脚本与系统音频集成，共用一套处理链。">
+  <meta name="description" content="AuraDSP — 面向 Windows、Linux 与 Android Root 研究版的系统级音频处理引擎。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。" data-i18n-meta="description">
+  <meta property="og:title" content="AuraDSP — 系统级音频处理引擎" data-i18n-meta="title">
+  <meta property="og:description" content="Windows、Linux 与 Android Root 研究版。DSP、插件、脚本与系统音频集成，共用一套处理链。" data-i18n-meta="description">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="zh_CN">
-  <title>AuraDSP — 系统级音频处理引擎</title>
+  <title data-i18n-meta="title">AuraDSP — 系统级音频处理引擎</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/fonts.css">
   <link rel="stylesheet" href="assets/css/site-new.css">
@@ -36,7 +36,17 @@
         <a href="#download">下载</a>
       </nav>
 
-      <a class="header-github" href="https://github.com/li589/AuraDSP" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="header-tools">
+        <label class="language-select-label">
+          <span class="visually-hidden" data-i18n="语言">语言</span>
+          <select class="language-select" data-language-select aria-label="语言">
+            <option value="zh-CN">中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+          </select>
+        </label>
+        <a class="header-github" href="https://github.com/li589/AuraDSP" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
 
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-menu-toggle>
         <span class="visually-hidden">打开导航菜单</span>
@@ -63,8 +73,7 @@
           <h1 id="hero-title">AuraDSP</h1>
           <p class="hero-tagline">系统级音频处理引擎</p>
           <p class="hero-description">
-            Windows、Linux 与 Android Root。集成 23 个效果单元、VST3/CLAP/VST2 插件宿主、
-            EEL2 实时可编程脚本，共用一套处理链。
+            支持 Windows、Linux 与 Android。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。
           </p>
           
           <div class="hero-actions">
@@ -79,7 +88,7 @@
           <div class="hero-platforms">
             <span class="platform-badge">Windows 10/11</span>
             <span class="platform-badge">Linux</span>
-            <span class="platform-badge">Android Root</span>
+            <span class="platform-badge">Android Root/Rootless</span>
           </div>
         </div>
 
@@ -145,7 +154,7 @@
         
         <div class="feature-card reveal" data-feature="effects">
           <div class="feature-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3.5 8h5M9.5 15h5M15.5 10h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
           </div>
           <h3>多效果器</h3>
           <p>23 个效果单元，自由组合</p>
@@ -212,36 +221,50 @@
               </div>
               <div class="platform-card-item">
                 <span class="platform-logo">Android</span>
-                <h4>Android Root</h4>
-                <p>KernelSU / Magisk、AIDL HAL 注入</p>
-                <span class="platform-status">端到端打通</span>
+                <h4>Android</h4>
+                <p>KernelSU / Magisk · AIDL HAL 系统级接入</p>
+                <span class="platform-status">Root 版本可用</span>
               </div>
             </div>
           </div>
           <div class="feature-text">
             <span class="feature-num">01</span>
             <h3>跨平台支持</h3>
-            <p>一套代码，三个平台。Windows 提供完整界面与插件工作流；Linux 功能对等；Android Root 通过 AIDL effects HAL 注入系统音频，实现全局处理。</p>
+            <p>AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android Root 版本通过 AIDL effects HAL 接入系统音频。Rootless 会话级引擎仍在开发规划中。</p>
           </div>
         </article>
 
         <!-- 效果器 -->
         <article class="feature-detail reveal" id="feature-effects">
           <div class="feature-visual">
-            <div class="effects-chain-preview">
-              <div class="chain-node" data-stage="input">输入</div>
-              <div class="chain-arrow">→</div>
-              <div class="chain-node" data-stage="gate">门限</div>
-              <div class="chain-arrow">→</div>
-              <div class="chain-node" data-stage="eq">均衡</div>
-              <div class="chain-arrow">→</div>
-              <div class="chain-node" data-stage="comp">压缩</div>
-              <div class="chain-arrow">→</div>
-              <div class="chain-node" data-stage="spatial">空间</div>
-              <div class="chain-arrow">→</div>
-              <div class="chain-node" data-stage="output">输出</div>
+            <div class="effects-chain-preview" role="img" aria-label="音频处理链路：输入、前级与门限、均衡与动态处理、空间与混响，最后输出">
+              <div class="chain-rail chain-rail-input">
+                <span class="chain-kicker">SOURCE</span>
+                <div class="chain-node" data-stage="input"><span class="chain-index">00</span><strong>输入</strong><small>音源接入</small></div>
+              </div>
+              <div class="chain-lane">
+                <span class="chain-lane-label">PRE · 信号整形</span>
+                <div class="chain-lane-nodes">
+                  <div class="chain-node" data-stage="gate"><span class="chain-index">01</span><strong>前级 / 门限</strong><small>增益 · 降噪</small></div>
+                  <span class="chain-arrow" aria-hidden="true">›</span>
+                  <div class="chain-node" data-stage="eq"><span class="chain-index">02</span><strong>均衡</strong><small>滤波 · 动态 EQ</small></div>
+                </div>
+              </div>
+              <div class="chain-lane">
+                <span class="chain-lane-label">FX · 音色与空间</span>
+                <div class="chain-lane-nodes">
+                  <div class="chain-node" data-stage="comp"><span class="chain-index">03</span><strong>动态处理</strong><small>压缩 · 激励</small></div>
+                  <span class="chain-arrow" aria-hidden="true">›</span>
+                  <div class="chain-node" data-stage="spatial"><span class="chain-index">04</span><strong>空间效果</strong><small>卷积 · 环绕</small></div>
+                </div>
+              </div>
+              <div class="chain-rail chain-rail-output">
+                <span class="chain-kicker">MASTER</span>
+                <div class="chain-node" data-stage="output"><span class="chain-index">05</span><strong>输出</strong><small>限幅 · 监听</small></div>
+              </div>
+              <div class="chain-signal-line" aria-hidden="true"><span></span></div>
             </div>
-            <p class="chain-note">支持自定义顺序，拖拽调整</p>
+            <p class="chain-note">按处理顺序组织效果单元 · 可在处理链中调整次序</p>
           </div>
           <div class="feature-text">
             <span class="feature-num">02</span>
@@ -284,7 +307,7 @@
           <div class="feature-text">
             <span class="feature-num">03</span>
             <h3>多格式插件支持</h3>
-            <p>4 槽 × 5 级插入点。64 位进程内加载 VST3、CLAP 与 VST2；32 位自动经位桥隔离。原生编辑器窗口在 Windows 与 Linux（X11）双平台对等开放。</p>
+            <p>Windows 桌面版提供 4 槽 × 5 级插入点，支持 VST3、CLAP 与 VST2，32 位插件可经位桥隔离。Linux 插件宿主支持范围以当前发行版本为准。</p>
             <ul class="feature-list">
               <li>5 级阶段插入：Pre-DSP / Pre-Vendor / Post-Vendor / Post-Reverb / Post-Limiter</li>
               <li>挂载即旁路，解旁路才进链</li>
@@ -321,47 +344,29 @@
 
         <!-- 可视化 -->
         <article class="feature-detail reveal" id="feature-visualization">
-          <div class="feature-visual">
-            <div class="viz-preview">
-              <div class="viz-item">
-                <div class="viz-bar" style="height: 40%"></div>
-                <div class="viz-bar" style="height: 70%"></div>
-                <div class="viz-bar" style="height: 55%"></div>
-                <div class="viz-bar" style="height: 90%"></div>
-                <div class="viz-bar" style="height: 60%"></div>
-                <div class="viz-bar active" style="height: 100%"></div>
-                <div class="viz-bar" style="height: 75%"></div>
-                <div class="viz-bar" style="height: 45%"></div>
-              </div>
-              <span class="viz-label">频谱</span>
+          <div class="feature-visual milkdrop-stage">
+            <div class="milkdrop-window" aria-hidden="true">
+              <div class="milkdrop-orbit orbit-one"></div>
+              <div class="milkdrop-orbit orbit-two"></div>
+              <div class="milkdrop-core"></div>
+              <div class="milkdrop-grid"></div>
+              <span class="milkdrop-caption">MILKDROP / REALTIME VISUALS</span>
             </div>
-            <div class="viz-preview">
-              <svg class="viz-waveform" viewBox="0 0 100 40" preserveAspectRatio="none">
-                <path d="M0,20 Q10,10 20,20 T40,20 T60,20 T80,20 T100,20" stroke="currentColor" fill="none" stroke-width="2"/>
-              </svg>
-              <span class="viz-label">波形</span>
-            </div>
-            <div class="viz-preview">
-              <div class="meter-ladder">
-                <div class="meter-seg on"></div>
-                <div class="meter-seg on"></div>
-                <div class="meter-seg on"></div>
-                <div class="meter-seg on"></div>
-                <div class="meter-seg warn"></div>
-                <div class="meter-seg"></div>
-              </div>
-              <span class="viz-label">电平</span>
+            <div class="viz-metrics" aria-hidden="true">
+              <span><i class="metric-dot"></i> FFT SPECTRUM</span>
+              <span><i class="metric-dot"></i> MULTI-CHANNEL</span>
+              <span><i class="metric-dot"></i> 30 FPS</span>
             </div>
           </div>
           <div class="feature-text">
             <span class="feature-num">05</span>
-            <h3>丰富可视化</h3>
-            <p>30fps 实时推送。频谱、波形、声谱，以及 20+ 级处理链节点电平表。独立 ValueNotifier 局部重绘，禁止根级 notifyListeners。</p>
+            <h3>MilkDrop 实时可视化</h3>
+            <p data-i18n-key="viz-description">让音乐拥有可见的形状。AuraDSP 提供 MilkDrop 风格的音频响应式视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。</p>
             <ul class="feature-list">
-              <li>FFT 频谱分析（输出谱 + EQ 输入谱）</li>
-              <li>专业硬件风格 LED 电平表</li>
-              <li>每级节点真实输出峰值监控</li>
-              <li>多声道电平自适应</li>
+              <li data-i18n-key="viz-feature-milkdrop">MilkDrop 风格音频响应式预设</li>
+              <li>实时频谱与波形视图</li>
+              <li>多声道及处理链节点电平</li>
+              <li data-i18n-key="viz-feature-bridge">原生回退与 projectM 桥接能力按发行构建提供</li>
             </ul>
           </div>
         </article>
@@ -419,12 +424,12 @@
           <div class="doc-content">
             <p>快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。</p>
             <ul class="doc-list">
-              <li><a href="#" class="doc-link">快速入门指南</a></li>
-              <li><a href="#" class="doc-link">界面导览</a></li>
-              <li><a href="#" class="doc-link">效果器详解</a></li>
-              <li><a href="#" class="doc-link">预设与会话</a></li>
-              <li><a href="#" class="doc-link">插件宿主使用</a></li>
-              <li><a href="#" class="doc-link">音频路由配置</a></li>
+              <li><button type="button" class="doc-link" data-doc="quickstart">快速入门指南</button></li>
+              <li><button type="button" class="doc-link" data-doc="interface">界面导览</button></li>
+              <li><button type="button" class="doc-link" data-doc="effects">效果器详解</button></li>
+              <li><button type="button" class="doc-link" data-doc="presets">预设与会话</button></li>
+              <li><button type="button" class="doc-link" data-doc="plugins">插件宿主使用</button></li>
+              <li><button type="button" class="doc-link" data-doc="routing">音频路由配置</button></li>
             </ul>
           </div>
         </article>
@@ -440,12 +445,12 @@
           <div class="doc-content">
             <p>学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。</p>
             <ul class="doc-list">
-              <li><a href="#" class="doc-link">EEL2 语法基础</a></li>
-              <li><a href="#" class="doc-link">@init / @slider / @block / @sample</a></li>
-              <li><a href="#" class="doc-link">内置函数参考</a></li>
-              <li><a href="#" class="doc-link">示例脚本分析</a></li>
-              <li><a href="#" class="doc-link">调试与优化</a></li>
-              <li><a href="#" class="doc-link">JSFX 兼容指南</a></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-basics">EEL2 语法基础</button></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-sections">@init / @slider / @block / @sample</button></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-functions">内置函数与寄存器</button></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-example">示例脚本分析</button></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-debug">调试与优化</button></li>
+              <li><button type="button" class="doc-link" data-doc="eel2-compat">JSFX 兼容指南</button></li>
             </ul>
           </div>
         </article>
@@ -461,28 +466,13 @@
           <div class="doc-content">
             <p>安装、配置、使用中可能遇到的问题及解决方案。</p>
             <div class="faq-list-compact">
-              <details class="faq-item">
-                <summary>支持哪些平台？</summary>
-                <p>Windows 10/11、Linux（Ubuntu / PipeWire）、Android Root（KernelSU / Magisk）。各平台接入方式不同，详见文档。</p>
-              </details>
-              <details class="faq-item">
-                <summary>如何安装插件？</summary>
-                <p>在插件页面添加扫描目录，系统会自动识别 VST3、CLAP、VST2 格式的插件。扫描完成后可在列表中加载。</p>
-              </details>
-              <details class="faq-item">
-                <summary>EEL2 脚本如何调试？</summary>
-                <p>IDE 界面提供实时编译反馈。编译错误会显示行号与错误信息。运行时使用 spl0/spl1 处理双声道，num_ch 获取当前声道数。</p>
-              </details>
-              <details class="faq-item">
-                <summary>Android 必须 Root 吗？</summary>
-                <p>目前 Android 版本需要 Root（KernelSU 或 Magisk）以通过 AIDL HAL 注入系统音频。Rootless 版本正在开发中。</p>
-              </details>
-              <details class="faq-item">
-                <summary>为什么 Linux 没有图形界面？</summary>
-                <p>Linux 版本使用相同的 Flutter 代码库，完整支持图形界面。安装后会自动创建桌面快捷方式。</p>
-              </details>
+              <button type="button" class="doc-link" data-doc="faq-platforms">支持哪些平台？</button>
+              <button type="button" class="doc-link" data-doc="faq-android">Android 必须 Root 吗？</button>
+              <button type="button" class="doc-link" data-doc="faq-plugins">如何安装插件？</button>
+              <button type="button" class="doc-link" data-doc="faq-eel2">EEL2 脚本如何调试？</button>
+              <button type="button" class="doc-link" data-doc="faq-linux">Linux 有图形界面吗？</button>
             </div>
-            <a href="#" class="doc-more">查看全部 FAQ →</a>
+            <button type="button" class="doc-more" data-doc="faq-all">查看全部 FAQ →</button>
           </div>
         </article>
       </div>
@@ -533,15 +523,15 @@
           <div class="download-content">
             <p class="download-desc">支持 Windows 10 / 11（64位）。包含安装向导与便携版。</p>
             <ul class="download-meta">
-              <li>安装包：约 45 MB</li>
-              <li>便携版：约 42 MB</li>
-              <li>含资源包：约 285 MB</li>
+              <li>正式发行范围：Windows + Linux</li>
+              <li>安装包与便携版均从 Releases 获取</li>
+              <li>驱动与资源按发行版本提供</li>
             </ul>
             <div class="download-actions">
               <a href="https://github.com/li589/AuraDSP/releases" class="button button-primary" target="_blank" rel="noopener noreferrer">
                 下载安装包 <span aria-hidden="true">↓</span>
               </a>
-              <a href="#" class="button button-ghost">系统要求</a>
+              <button type="button" class="button button-ghost" data-doc="windows-requirements">系统要求</button>
             </div>
           </div>
         </article>
@@ -560,15 +550,15 @@
           <div class="download-content">
             <p class="download-desc">支持 Ubuntu 20.04+、Fedora、Arch。提供 deb、AppImage 与 tar.gz。</p>
             <ul class="download-meta">
-              <li>deb 包：约 38 MB</li>
-              <li>AppImage：约 40 MB</li>
-              <li>tar.gz：约 35 MB</li>
+              <li>正式发行范围：Linux 桌面版</li>
+              <li>提供 deb、AppImage 与 tar.gz</li>
+              <li>插件格式按当前发行版本说明为准</li>
             </ul>
             <div class="download-actions">
               <a href="https://github.com/li589/AuraDSP/releases" class="button button-primary" target="_blank" rel="noopener noreferrer">
                 选择包格式 <span aria-hidden="true">↓</span>
               </a>
-              <a href="#" class="button button-ghost">安装指南</a>
+              <button type="button" class="button button-ghost" data-doc="linux-install">安装指南</button>
             </div>
           </div>
         </article>
@@ -585,17 +575,17 @@
             </div>
           </div>
           <div class="download-content">
-            <p class="download-desc">需要 Root（KernelSU / Magisk）。提供 KSU 模块与 APK。</p>
+            <p class="download-desc">Android Root 研究版需要 KernelSU / Magisk。Rootless 会话级版本仍在设计中。</p>
             <ul class="download-meta">
-              <li>KSU 模块：约 8 MB</li>
-              <li>APK：约 25 MB</li>
-              <li>支持 Android 12+</li>
+              <li>Root 形态：AIDL effects HAL 系统级接入</li>
+              <li>控制端：APK + KSU / Magisk 模块</li>
+              <li>Rootless：尚未发布</li>
             </ul>
             <div class="download-actions">
               <a href="https://github.com/li589/AuraDSP/releases" class="button button-primary" target="_blank" rel="noopener noreferrer">
                 获取模块 <span aria-hidden="true">↓</span>
               </a>
-              <a href="#" class="button button-ghost">安装说明</a>
+              <button type="button" class="button button-ghost" data-doc="android-install">安装说明</button>
             </div>
           </div>
         </article>
@@ -609,7 +599,7 @@
           <div class="resource-info">
             <span class="resource-name">AuraDSP Resources</span>
             <span class="resource-version">v0.0.1</span>
-            <span class="resource-size">约 242 MB</span>
+            <span class="resource-size">独立资源版本线</span>
           </div>
           <a href="https://github.com/li589/AuraDSP/releases" class="button button-secondary" target="_blank" rel="noopener noreferrer">
             下载资源包 <span aria-hidden="true">↓</span>
@@ -647,6 +637,15 @@
       </div>
     </section>
   </main>
+
+  <div class="doc-overlay" data-doc-overlay aria-hidden="true">
+    <section class="doc-dialog" role="dialog" aria-modal="true" aria-labelledby="doc-dialog-title" tabindex="-1" data-doc-dialog>
+      <button class="doc-dialog-close" type="button" data-doc-close aria-label="关闭文档">×</button>
+      <p class="eyebrow" data-doc-kicker>文档中心</p>
+      <h2 id="doc-dialog-title" data-doc-title></h2>
+      <div class="doc-dialog-content" data-doc-content></div>
+    </section>
+  </div>
 
   <!-- 页脚 -->
   <footer class="site-footer">

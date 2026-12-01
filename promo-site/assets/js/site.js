@@ -334,7 +334,13 @@ function initNavigation() {
     menuToggle.setAttribute('aria-expanded', String(open));
     const label = menuToggle.querySelector('.visually-hidden');
     if (label) {
-      label.textContent = open ? '关闭导航菜单' : '打开导航菜单';
+      const locale = document.documentElement.lang;
+      const labels = locale === 'en'
+        ? ['Open navigation menu', 'Close navigation menu']
+        : locale === 'ja'
+          ? ['ナビゲーションを開く', 'ナビゲーションを閉じる']
+          : ['打开导航菜单', '关闭导航菜单'];
+      label.textContent = labels[Number(open)];
     }
   }
 
@@ -438,6 +444,384 @@ function initRevealAnimations() {
 }
 
 // ==========================================
+// 文档阅读器与站点语言
+// ==========================================
+
+const DOCUMENTS = {
+  quickstart: {
+    title: ['快速入门指南', 'Quick start', 'クイックスタート'],
+    body: [
+      '<p>先从对应平台的 Release 下载 AuraDSP。Windows 选择安装包或便携版；Linux 选择 deb、AppImage 或 tar.gz；Android 当前提供 Root 版本。</p><h3>首次启动</h3><ol><li>安装并启动应用，确认音频后端已连接。</li><li>打开主页检查输入、输出设备与当前处理状态。</li><li>在“效果”页启用需要的处理单元，从较低强度开始试听。</li><li>使用“处理链”调整顺序，确认输出没有削波后保存会话。</li></ol><div class="doc-callout">建议先下载资源包，以启用卷积混响、耳机校准数据与脚本示例。</div>',
+      '<p>Download AuraDSP from Releases for your platform. Windows offers an installer or portable build; Linux offers deb, AppImage, or tar.gz. The current Android build is the Root edition.</p><h3>First launch</h3><ol><li>Install and start the app, then confirm the audio backend is connected.</li><li>Check input, output, and processing status on Home.</li><li>Enable the processors you need and start with conservative settings.</li><li>Adjust order in Processing Chain, check for clipping, then save the session.</li></ol><div class="doc-callout">Download the resource pack to use convolution IRs, headphone calibration data, and script examples.</div>',
+      '<p>各プラットフォーム向けの AuraDSP を Releases からダウンロードします。Windows はインストーラーまたはポータブル版、Linux は deb・AppImage・tar.gz を選択できます。現在の Android 版は Root 版です。</p><h3>初回起動</h3><ol><li>アプリをインストールして起動し、オーディオバックエンドの接続を確認します。</li><li>ホームで入力・出力デバイスと処理状態を確認します。</li><li>「エフェクト」で必要な処理を有効にし、控えめな設定から試聴します。</li><li>「処理チェーン」で順序を調整し、クリッピングがないことを確認してセッションを保存します。</li></ol><div class="doc-callout">コンボリューション IR、ヘッドホン補正データ、スクリプト例を使うにはリソースパックをダウンロードしてください。</div>'
+    ]
+  },
+  interface: {
+    title: ['界面导览', 'Interface tour', '画面の見方'],
+    body: [
+      '<p>主页汇总引擎连接状态、频谱与电平；效果页集中管理 DSP 单元；脚本页用于编辑 EEL2；插件页扫描并管理桌面插件；处理链页查看顺序与节点状态；可视化页提供 MilkDrop 等视觉反馈。</p><h3>常用操作</h3><ul><li>使用页面导航切换工作区，顶部状态区查看引擎状态。</li><li>效果卡片的主开关控制该处理单元是否参与音频链。</li><li>点击参数标签或使用支持的双击手势可恢复默认值。</li><li>处理链中的启用状态、排序与各效果参数共同决定最终声音。</li></ul>',
+      '<p>Home summarizes engine status, spectrum, and meters. Effects manages DSP units; Script is the EEL2 editor; Plugins scans and manages desktop plug-ins; Processing Chain shows order and stage status; Visualization provides MilkDrop and other visual feedback.</p><h3>Common controls</h3><ul><li>Use page navigation to switch workspaces and the top status area to check the engine.</li><li>The main switch on an effect card controls whether that processor is active.</li><li>Parameter labels and supported double-click gestures can restore defaults.</li><li>Chain order, enable states, and effect parameters together shape the output.</li></ul>',
+      '<p>ホームにはエンジン状態、スペクトラム、メーターを表示します。「エフェクト」は DSP、「スクリプト」は EEL2 エディター、「プラグイン」はデスクトップ用プラグインの管理、「処理チェーン」は順序と各段の状態、「可視化」は MilkDrop などの映像表示です。</p><h3>基本操作</h3><ul><li>ページナビゲーションで作業画面を切り替え、上部のステータスでエンジンを確認します。</li><li>エフェクトカードのメインスイッチで処理の有効・無効を切り替えます。</li><li>パラメーターのラベルや対応するダブルクリック操作で既定値に戻せます。</li><li>チェーンの順序、有効状態、各エフェクトの設定が出力音を決めます。</li></ul>'
+    ]
+  },
+  effects: {
+    title: ['效果器详解', 'Effects overview', 'エフェクト概要'],
+    body: [
+      '<p>AuraDSP 将自研效果与经典处理单元组织在统一处理链中。实际可用节点会随平台和后端能力有所不同。</p><h3>建议的调试顺序</h3><ol><li>先校准输入增益，避免信号过载。</li><li>用门限和滤波处理底噪与无关频段。</li><li>再调整均衡、压缩、激励等音色与动态效果。</li><li>最后添加空间、卷积或限幅处理，并留出峰值余量。</li></ol><div class="doc-callout">一次只改少量参数，并通过旁路对比确认变化确实改善了听感。</div>',
+      '<p>AuraDSP places custom and classic processors in one processing chain. Available stages can vary by platform and backend.</p><h3>A practical tuning order</h3><ol><li>Set input gain first and avoid clipping.</li><li>Use gating and filters to address noise and unwanted bands.</li><li>Shape tone and dynamics with EQ, compression, or excitation.</li><li>Add spatial, convolution, or limiting stages last, preserving peak headroom.</li></ol><div class="doc-callout">Change a few parameters at a time and compare with bypass to verify the result.</div>',
+      '<p>AuraDSP は独自エフェクトとクラシックな処理を一つのチェーンにまとめます。利用できる段はプラットフォームやバックエンドによって異なります。</p><h3>調整の基本順序</h3><ol><li>まず入力ゲインを調整し、クリッピングを避けます。</li><li>ゲートやフィルターでノイズや不要な帯域を処理します。</li><li>EQ、コンプレッサー、エキサイターで音色とダイナミクスを整えます。</li><li>最後に空間系、コンボリューション、リミッターを加え、ピーク余裕を確保します。</li></ol><div class="doc-callout">一度に少数のパラメーターを変更し、バイパス比較で効果を確認してください。</div>'
+    ]
+  },
+  presets: {
+    title: ['预设与会话', 'Presets and sessions', 'プリセットとセッション'],
+    body: [
+      '<p>预设适合保存一组效果参数；会话用于记录更完整的工作状态。保存前确认当前引擎已连接，插件或资源路径在目标设备可访问。</p><h3>管理建议</h3><ul><li>用设备、耳机或用途命名预设，避免覆盖出厂项目。</li><li>重要调整另存新版本，便于 A/B 对比和回退。</li><li>迁移会话时同时检查插件、IR 与 VDC 文件是否存在。</li></ul>',
+      '<p>Presets are useful for effect settings; sessions store a broader working state. Before saving, confirm the engine is connected and plug-in or resource paths are available on the target device.</p><h3>Good practices</h3><ul><li>Name presets by device, headphones, or use case and keep factory items intact.</li><li>Save major changes as a new version for A/B comparison and rollback.</li><li>When moving a session, verify plug-ins, IRs, and VDC files are present.</li></ul>',
+      '<p>プリセットはエフェクト設定の保存に、セッションはより広い作業状態の保存に適しています。保存前にエンジン接続と、移行先でプラグインやリソースのパスが利用可能か確認してください。</p><h3>管理のヒント</h3><ul><li>デバイス、ヘッドホン、用途などを名前に含め、初期項目を上書きしないようにします。</li><li>大きな変更は別バージョンとして保存し、A/B 比較や復元に備えます。</li><li>セッション移行時はプラグイン、IR、VDC ファイルも確認します。</li></ul>'
+    ]
+  },
+  plugins: {
+    title: ['插件宿主使用', 'Using the plug-in host', 'プラグインホストの使い方'],
+    body: [
+      '<p>插件宿主支持 VST3、CLAP 与 VST2 桌面插件，并提供多个处理阶段插入点。32 位插件可在支持的平台上通过位桥加载。</p><h3>加载流程</h3><ol><li>在插件页添加包含插件的扫描目录。</li><li>执行扫描，检查格式、位数与兼容状态。</li><li>选择插件并指定处理阶段；初次加载建议保持旁路。</li><li>打开编辑器确认参数，再解除旁路试听。</li></ol><div class="doc-callout">桌面插件格式不适用于 Android；请使用各平台提供的原生处理单元。</div>',
+      '<p>The host supports desktop VST3, CLAP, and VST2 plug-ins with multiple insertion stages. On supported platforms, 32-bit plug-ins can run through the bit bridge.</p><h3>Loading steps</h3><ol><li>Add plug-in folders on the Plugins page.</li><li>Scan and review format, architecture, and compatibility.</li><li>Select a plug-in and stage; keep it bypassed on first load.</li><li>Open its editor, check parameters, then un-bypass to audition.</li></ol><div class="doc-callout">Desktop plug-in formats are not available on Android. Use the native processors provided for each platform.</div>',
+      '<p>ホストはデスクトップ向け VST3、CLAP、VST2 と複数の挿入段に対応します。対応プラットフォームでは 32-bit プラグインをビットブリッジ経由で読み込めます。</p><h3>読み込み手順</h3><ol><li>「プラグイン」でプラグインフォルダーを追加します。</li><li>スキャンし、形式、アーキテクチャ、互換性を確認します。</li><li>プラグインと処理段を選び、初回はバイパス状態にします。</li><li>エディターでパラメーターを確認してからバイパスを解除します。</li></ol><div class="doc-callout">デスクトップ用プラグイン形式は Android では利用できません。各プラットフォームの標準プロセッサーを使用してください。</div>'
+    ]
+  },
+  routing: {
+    title: ['音频路由配置', 'Audio routing', 'オーディオルーティング'],
+    body: [
+      '<p>先在系统或应用中选择正确的播放设备，再在 AuraDSP 检查对应后端与采样格式。Windows 可按设备选择 WASAPI、ASIO 或项目提供的系统级路径；Linux 根据桌面音频服务选择 PipeWire、PulseAudio 或 ALSA 专家模式。</p><h3>无声排查</h3><ul><li>确认应用输出设备与系统当前设备一致。</li><li>检查系统音量、静音状态和 AuraDSP 引擎连接。</li><li>暂时旁路全部效果，排除极端参数或插件导致的静音。</li><li>检查采样率、声道数及设备独占状态。</li></ul>',
+      '<p>Select the correct playback device in the OS or app, then verify the matching backend and audio format in AuraDSP. Windows can use WASAPI, ASIO, or the system-level route provided by the build. Linux routing depends on PipeWire, PulseAudio, or ALSA expert mode.</p><h3>Troubleshooting silence</h3><ul><li>Confirm the app output matches the active system device.</li><li>Check system volume, mute state, and engine connection.</li><li>Bypass all effects temporarily to isolate extreme settings or a plug-in.</li><li>Verify sample rate, channel count, and exclusive device access.</li></ul>',
+      '<p>OS またはアプリで正しい再生デバイスを選び、AuraDSP で対応するバックエンドと音声形式を確認します。Windows はビルドに応じて WASAPI、ASIO、システム経路を利用できます。Linux は PipeWire、PulseAudio、ALSA エキスパートモードから選択します。</p><h3>音が出ない場合</h3><ul><li>アプリの出力先が現在のシステムデバイスと一致するか確認します。</li><li>システム音量、ミュート、エンジン接続を確認します。</li><li>すべてのエフェクトを一時的にバイパスし、極端な設定やプラグインを切り分けます。</li><li>サンプルレート、チャンネル数、デバイスの排他状態を確認します。</li></ul>'
+    ]
+  },
+  'eel2-basics': {
+    title: ['EEL2 语法基础', 'EEL2 language basics', 'EEL2 言語の基礎'],
+    body: [
+      '<p>EEL2 是面向实时音频脚本的表达式语言。脚本由代码段、变量与表达式组成；赋值使用 <code>=</code>，语句以分号结束。建议先从简单增益或混音开始。</p><pre>@init\n  gain = 1;\n\n@sample\n  spl0 *= gain;\n  spl1 *= gain;</pre><p><code>spl0</code> 与 <code>spl1</code> 表示左右声道当前采样。表达式运行于音频线程，避免无界循环和不必要的大量计算。</p>',
+      '<p>EEL2 is an expression language for real-time audio scripts. A script combines sections, variables, and expressions. Assign with <code>=</code> and end statements with semicolons. Start with a simple gain or mix.</p><pre>@init\n  gain = 1;\n\n@sample\n  spl0 *= gain;\n  spl1 *= gain;</pre><p><code>spl0</code> and <code>spl1</code> are the current left and right samples. Code runs on the audio thread, so avoid unbounded loops and excessive work.</p>',
+      '<p>EEL2 はリアルタイム音声スクリプト向けの式言語です。コードセクション、変数、式で構成され、代入には <code>=</code>、文末にはセミコロンを使います。まずは簡単なゲインやミックスから始めます。</p><pre>@init\n  gain = 1;\n\n@sample\n  spl0 *= gain;\n  spl1 *= gain;</pre><p><code>spl0</code> と <code>spl1</code> は左右チャンネルの現在サンプルです。音声スレッド上で実行されるため、無制限ループや過剰な計算を避けてください。</p>'
+    ]
+  },
+  'eel2-sections': {
+    title: ['四段执行区', 'The four execution sections', '4 つの実行セクション'],
+    body: [
+      '<p><code>@init</code> 在脚本初始化时运行；<code>@slider</code> 在界面参数变化时更新派生值；<code>@block</code> 每个音频块运行一次；<code>@sample</code> 对每个采样执行实时处理。</p><h3>实践建议</h3><ul><li>把常量、滤波器状态初始化放在 @init。</li><li>将昂贵但不必逐采样计算的系数更新放在 @slider 或 @block。</li><li>@sample 只保留必要的轻量运算。</li><li>变量需在不同段之间共享时，明确其初始化与更新时机。</li></ul>',
+      '<p><code>@init</code> runs when the script initializes. <code>@slider</code> updates derived values when UI parameters change. <code>@block</code> runs once per audio block. <code>@sample</code> processes each sample in real time.</p><h3>Practical guidance</h3><ul><li>Initialize constants and filter state in @init.</li><li>Move coefficient updates that do not need per-sample work to @slider or @block.</li><li>Keep @sample limited to necessary, lightweight operations.</li><li>Make shared variables’ initialization and update timing explicit.</li></ul>',
+      '<p><code>@init</code> はスクリプト初期化時、<code>@slider</code> は UI パラメーター変更時、<code>@block</code> は音声ブロックごと、<code>@sample</code> は各サンプルのリアルタイム処理で実行されます。</p><h3>実装のヒント</h3><ul><li>定数やフィルター状態は @init で初期化します。</li><li>サンプルごとに不要な係数更新は @slider または @block に移します。</li><li>@sample には必要最小限の軽い演算だけを置きます。</li><li>複数セクションで共有する変数の初期化と更新タイミングを明確にします。</li></ul>'
+    ]
+  },
+  'eel2-functions': {
+    title: ['内置函数与寄存器', 'Built-ins and registers', '組み込み関数とレジスター'],
+    body: [
+      '<p>脚本可使用 EEL2/NSEEL 表达式与音频宿主提供的寄存器。常用音频值包括 <code>spl0</code>、<code>spl1</code> 与 <code>srate</code>。可用函数以编辑器内置手册及当前版本运行环境为准。</p><div class="doc-callout">不要假定其他 JSFX 宿主的扩展变量在 AuraDSP 中完全相同；先用短脚本验证。</div>',
+      '<p>Scripts use EEL2/NSEEL expressions and registers exposed by the audio host. Common audio values include <code>spl0</code>, <code>spl1</code>, and <code>srate</code>. The built-in manual and current runtime are the reference for available functions.</p><div class="doc-callout">Do not assume extensions from another JSFX host behave identically in AuraDSP. Verify with a small script first.</div>',
+      '<p>スクリプトでは EEL2/NSEEL の式と、オーディオホストが公開するレジスターを使用します。代表的な音声値は <code>spl0</code>、<code>spl1</code>、<code>srate</code> です。利用可能な関数は内蔵マニュアルと現在のランタイムを参照してください。</p><div class="doc-callout">他の JSFX ホストの拡張変数が AuraDSP でも同様に動作するとは限りません。小さなスクリプトで確認してください。</div>'
+    ]
+  },
+  'eel2-example': {
+    title: ['示例脚本分析', 'Script example', 'スクリプト例'],
+    body: [
+      '<p>下面的增益示例将 UI 参数或初始化值用于左右声道：</p><pre>@init\n  preamp = 1.5;\n\n@sample\n  spl0 *= preamp;\n  spl1 *= preamp;</pre><p>数值 1.5 约等于 +3.5 dB 的线性增益。实际使用时应提供可调参数，并观察输出峰值，避免过载。</p>',
+      '<p>This gain example applies an initialized value to both channels:</p><pre>@init\n  preamp = 1.5;\n\n@sample\n  spl0 *= preamp;\n  spl1 *= preamp;</pre><p>A linear gain of 1.5 is about +3.5 dB. In practice, expose a control and watch output peaks to avoid overload.</p>',
+      '<p>次のゲイン例では、初期化した値を左右チャンネルに適用します。</p><pre>@init\n  preamp = 1.5;\n\n@sample\n  spl0 *= preamp;\n  spl1 *= preamp;</pre><p>線形ゲイン 1.5 は約 +3.5 dB です。実際には調整可能なパラメーターを用意し、出力ピークを確認して過負荷を防いでください。</p>'
+    ]
+  },
+  'eel2-debug': {
+    title: ['调试与优化', 'Debugging and optimization', 'デバッグと最適化'],
+    body: [
+      '<p>编辑器会反馈编译错误与对应行号。遇到无声、爆音或负载过高时，先缩小问题脚本，再逐步恢复功能。</p><h3>排查清单</h3><ul><li>确认必需代码段名称与语法正确。</li><li>检查变量是否先初始化、除数是否可能为零。</li><li>在旁路状态与低增益下验证输出。</li><li>避免 @sample 中的无界循环、文件操作或重计算。</li></ul>',
+      '<p>The editor reports compilation errors and line numbers. If audio is silent, distorted, or CPU-heavy, reduce the script to a minimal case and add behavior back gradually.</p><h3>Checklist</h3><ul><li>Verify section names and syntax.</li><li>Initialize variables and guard against zero divisors.</li><li>Test with bypass and low gain.</li><li>Avoid unbounded loops, file operations, or heavy work in @sample.</li></ul>',
+      '<p>エディターはコンパイルエラーと行番号を表示します。無音、歪み、CPU 負荷が発生した場合は、スクリプトを最小構成にし、機能を少しずつ戻します。</p><h3>確認項目</h3><ul><li>セクション名と構文を確認します。</li><li>変数を初期化し、ゼロ除算を防ぎます。</li><li>バイパス状態と低ゲインでテストします。</li><li>@sample では無制限ループ、ファイル操作、重い処理を避けます。</li></ul>'
+    ]
+  },
+  'eel2-compat': {
+    title: ['JSFX 兼容指南', 'JSFX compatibility', 'JSFX 互換性'],
+    body: [
+      '<p>AuraDSP 的脚本引擎基于 EEL2/NSEEL，常见表达式与音频段结构相似，但并不保证所有 JSFX API、图形界面或宿主专属变量可直接移植。</p><h3>迁移方法</h3><ol><li>先复制核心 DSP 表达式，移除宿主 UI 与文件访问依赖。</li><li>确认使用的寄存器和内置函数在 AuraDSP 手册中存在。</li><li>逐段编译并用已知输入信号验证输出。</li></ol>',
+      '<p>AuraDSP uses EEL2/NSEEL. Common expressions and audio sections are similar, but not every JSFX API, UI, or host-specific variable is portable.</p><h3>Porting steps</h3><ol><li>Copy the core DSP expressions first; remove host UI and file-access dependencies.</li><li>Verify registers and built-ins against AuraDSP’s manual.</li><li>Compile incrementally and test output with a known signal.</li></ol>',
+      '<p>AuraDSP のスクリプトエンジンは EEL2/NSEEL に基づいています。一般的な式や音声セクションは似ていますが、すべての JSFX API、UI、ホスト固有変数が移植できるわけではありません。</p><h3>移行手順</h3><ol><li>まず DSP の中核式を移し、ホスト UI やファイルアクセス依存を取り除きます。</li><li>レジスターと組み込み関数が AuraDSP のマニュアルにあるか確認します。</li><li>段階的にコンパイルし、既知の信号で出力を検証します。</li></ol>'
+    ]
+  },
+  'windows-requirements': {
+    title: ['Windows 系统要求', 'Windows system requirements', 'Windows のシステム要件'],
+    body: [
+      '<p>Windows 版本面向 Windows 10/11 64 位系统。建议使用支持 WASAPI 的音频设备；使用 ASIO 时请先安装设备厂商提供的驱动。</p><h3>安装前检查</h3><ul><li>确认系统为 64 位 Windows 10 或 11。</li><li>从 GitHub Releases 获取最新安装包或便携版。</li><li>若安装后设备未出现，检查系统隐私设置、音频驱动与输出设备选择。</li></ul>',
+      '<p>The Windows build targets 64-bit Windows 10 and 11. A WASAPI-capable audio device is recommended; install the device vendor’s driver before using ASIO.</p><h3>Before installing</h3><ul><li>Confirm you are running 64-bit Windows 10 or 11.</li><li>Get the latest installer or portable build from GitHub Releases.</li><li>If a device is missing, check privacy settings, audio drivers, and the selected output.</li></ul>',
+      '<p>Windows 版は 64-bit の Windows 10/11 を対象としています。WASAPI 対応デバイスを推奨します。ASIO を使用する場合は、先に機器メーカーのドライバーをインストールしてください。</p><h3>インストール前の確認</h3><ul><li>64-bit Windows 10 または 11 であることを確認します。</li><li>GitHub Releases から最新のインストーラーまたはポータブル版を取得します。</li><li>デバイスが表示されない場合は、プライバシー設定、ドライバー、出力先を確認します。</li></ul>'
+    ]
+  },
+  'linux-install': {
+    title: ['Linux 安装指南', 'Linux installation guide', 'Linux インストールガイド'],
+    body: [
+      '<p>根据发行版选择 deb、AppImage 或 tar.gz 包。安装后确认桌面会话的音频服务正常，再启动 AuraDSP 并选择对应的音频后端。</p><h3>常见步骤</h3><ol><li>从 Releases 下载与发行版匹配的构建包。</li><li>deb 包使用系统软件安装器安装；AppImage 需赋予可执行权限；tar.gz 解压到用户目录。</li><li>PipeWire 或 PulseAudio 用户确认服务已启动；ALSA 专家模式需正确配置设备权限。</li><li>若设备列表为空，检查用户组、设备权限和音频服务日志。</li></ol>',
+      '<p>Choose a deb, AppImage, or tar.gz package for your distribution. Confirm the desktop audio service is running, then start AuraDSP and select the matching backend.</p><h3>Typical steps</h3><ol><li>Download a build for your distribution from Releases.</li><li>Install the deb with the system package installer; grant execute permission to AppImage; or extract tar.gz under your home directory.</li><li>Confirm PipeWire or PulseAudio is running. ALSA expert mode may require correct device permissions.</li><li>If the device list is empty, check group membership, device permissions, and audio service logs.</li></ol>',
+      '<p>ディストリビューションに合わせて deb、AppImage、tar.gz を選択します。デスクトップの音声サービスが動作していることを確認してから AuraDSP を起動し、対応するバックエンドを選びます。</p><h3>基本手順</h3><ol><li>Releases からディストリビューションに合うビルドをダウンロードします。</li><li>deb はシステムのパッケージインストーラーで導入し、AppImage は実行権限を付与します。tar.gz はユーザーディレクトリに展開します。</li><li>PipeWire または PulseAudio が起動していることを確認します。ALSA エキスパートモードではデバイス権限の設定が必要な場合があります。</li><li>デバイス一覧が空の場合は、グループ、権限、音声サービスのログを確認します。</li></ol>'
+    ]
+  },
+  'android-install': {
+    title: ['Android Root 版安装说明', 'Android Root edition installation', 'Android Root 版のインストール'],
+    body: [
+      '<p>当前 Android 系统级版本需要 KernelSU 或 Magisk。Rootless 会话级版本尚未发布。</p><h3>安装步骤</h3><ol><li>确认设备运行 Android 12 或更新版本，并已安装 KernelSU 或 Magisk。</li><li>从 Releases 下载对应模块与 APK。</li><li>在 Root 管理器中安装模块并按提示重启，再安装或更新控制应用。</li><li>首次启动时检查模块状态与音频服务连接；出现问题时查看 Root 管理器日志和项目 Issues。</li></ol><div class="doc-callout">模块会接入系统音频链路。安装前请确认设备和系统镜像可恢复。</div>',
+      '<p>The current Android system-wide build requires KernelSU or Magisk. A Rootless session-based edition has not been released.</p><h3>Installation</h3><ol><li>Confirm the device runs Android 12 or newer and has KernelSU or Magisk installed.</li><li>Download the matching module and APK from Releases.</li><li>Install the module in the Root manager and reboot as prompted, then install or update the control app.</li><li>On first launch, check module status and audio service connection. For issues, review Root manager logs and the project issue tracker.</li></ol><div class="doc-callout">The module integrates with the system audio path. Ensure you can recover the device and system image before installing.</div>',
+      '<p>現在の Android システム全体処理版には KernelSU または Magisk が必要です。Rootless のセッション型バージョンはまだ公開されていません。</p><h3>インストール手順</h3><ol><li>Android 12 以降で、KernelSU または Magisk が導入済みであることを確認します。</li><li>Releases から対応するモジュールと APK をダウンロードします。</li><li>Root 管理アプリでモジュールを導入し、指示に従って再起動してから制御アプリを導入または更新します。</li><li>初回起動時にモジュール状態と音声サービス接続を確認します。問題があれば Root 管理アプリのログと Issues を確認してください。</li></ol><div class="doc-callout">モジュールはシステム音声経路に接続します。導入前に端末とシステムイメージを復元できることを確認してください。</div>'
+    ]
+  }
+};
+
+const FAQ_DOCUMENTS = {
+  'faq-platforms': ['支持哪些平台？', 'Which platforms are supported?', '対応プラットフォームは？'],
+  'faq-android': ['Android 必须 Root 吗？', 'Does Android require Root?', 'Android には Root が必要ですか？'],
+  'faq-plugins': ['如何安装插件？', 'How do I install plug-ins?', 'プラグインをインストールするには？'],
+  'faq-eel2': ['EEL2 脚本如何调试？', 'How do I debug an EEL2 script?', 'EEL2 スクリプトをデバッグするには？'],
+  'faq-linux': ['Linux 有图形界面吗？', 'Does Linux have a GUI?', 'Linux に GUI はありますか？']
+};
+
+const FAQ_ANSWERS = {
+  'faq-platforms': [
+    '桌面端支持 Windows 与 Linux。Android 当前提供 Root 版本（KernelSU / Magisk）；Rootless 会话级引擎仍在开发规划中。',
+    'Desktop builds support Windows and Linux. Android currently offers the Root edition (KernelSU / Magisk); the Rootless session engine remains planned and in development.',
+    'デスクトップ版は Windows と Linux に対応します。Android は現在 Root 版（KernelSU / Magisk）を提供し、Rootless のセッションエンジンは開発計画中です。'
+  ],
+  'faq-android': [
+    '当前 Android 系统级全局处理版本需要 Root（KernelSU 或 Magisk）。Rootless 形态尚未发布。',
+    'The current Android system-wide processing build requires Root (KernelSU or Magisk). The Rootless edition has not been released.',
+    '現在の Android システム全体処理版には Root（KernelSU または Magisk）が必要です。Rootless 版はまだ公開されていません。'
+  ],
+  'faq-plugins': [
+    '在插件页面添加扫描目录并启动扫描。识别到插件后选择插入阶段；首次加载建议保持旁路，确认界面和参数正常后再启用。',
+    'Add scan folders on the Plugins page and start a scan. Choose an insertion stage for a detected plug-in. Keep it bypassed on first load and enable it after checking its editor and parameters.',
+    '「プラグイン」でスキャンフォルダーを追加してスキャンします。検出後に挿入段を選択します。初回はバイパス状態でエディターとパラメーターを確認してから有効にしてください。'
+  ],
+  'faq-eel2': [
+    'EEL2 IDE 会显示编译反馈与错误行号。建议先从最小脚本开始，检查变量初始化和分段名称，并避免 @sample 中的高开销运算。',
+    'The EEL2 IDE shows compilation feedback and error line numbers. Start with a minimal script, check variable initialization and section names, and avoid expensive work in @sample.',
+    'EEL2 IDE はコンパイル結果とエラー行を表示します。最小スクリプトから始め、変数初期化とセクション名を確認し、@sample で重い処理を避けてください。'
+  ],
+  'faq-linux': [
+    '有。Linux 版本使用 Flutter 图形界面，并支持 PipeWire、PulseAudio 与 ALSA 专家模式等音频接入方式。',
+    'Yes. The Linux build has a Flutter GUI and supports audio routes including PipeWire, PulseAudio, and ALSA expert mode.',
+    'はい。Linux 版には Flutter GUI があり、PipeWire、PulseAudio、ALSA エキスパートモードなどの音声経路に対応します。'
+  ]
+};
+
+function initDocumentReader() {
+  const overlay = document.querySelector('[data-doc-overlay]');
+  const dialog = document.querySelector('[data-doc-dialog]');
+  const title = document.querySelector('[data-doc-title]');
+  const content = document.querySelector('[data-doc-content]');
+  const closeButton = document.querySelector('[data-doc-close]');
+  if (!overlay || !dialog || !title || !content || !closeButton) return;
+
+  let trigger = null;
+  let closeTimer = 0;
+  const language = () => document.documentElement.lang === 'en' ? 1 : document.documentElement.lang === 'ja' ? 2 : 0;
+
+  function close() {
+    if (!overlay.classList.contains('is-open')) return;
+    overlay.classList.remove('is-open');
+    overlay.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('has-open-doc');
+    window.clearTimeout(closeTimer);
+    closeTimer = window.setTimeout(() => {
+      overlay.hidden = true;
+      if (trigger?.isConnected) trigger.focus();
+    }, 260);
+  }
+
+  function open(key, element) {
+    const lang = language();
+    trigger = element;
+    const doc = DOCUMENTS[key];
+    if (doc) {
+      title.textContent = doc.title[lang];
+      content.innerHTML = doc.body[lang];
+    } else if (key === 'faq-all') {
+      const keys = Object.keys(FAQ_DOCUMENTS);
+      title.textContent = ['常见问题', 'Frequently asked questions', 'よくある質問'][lang];
+      content.innerHTML = keys.map((faqKey) => `<h3>${FAQ_DOCUMENTS[faqKey][lang]}</h3><p>${FAQ_ANSWERS[faqKey][lang]}</p>`).join('');
+    } else if (FAQ_DOCUMENTS[key]) {
+      title.textContent = FAQ_DOCUMENTS[key][lang];
+      content.innerHTML = `<p>${FAQ_ANSWERS[key][lang]}</p>`;
+    } else {
+      return;
+    }
+    window.clearTimeout(closeTimer);
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('has-open-doc');
+    requestAnimationFrame(() => {
+      overlay.classList.add('is-open');
+      closeButton.focus();
+    });
+  }
+
+  document.querySelectorAll('[data-doc]').forEach((button) => {
+    button.addEventListener('click', () => open(button.dataset.doc, button));
+  });
+  document.addEventListener('site-language-change', () => {
+    if (overlay.classList.contains('is-open') && trigger?.dataset.doc) open(trigger.dataset.doc, trigger);
+  });
+  closeButton.addEventListener('click', close);
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!overlay.classList.contains('is-open')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...dialog.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((item) => !item.disabled);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
+}
+
+const TRANSLATIONS = {
+  en: {
+    '跳到主要内容':'Skip to main content','主导航':'Primary navigation','打开导航菜单':'Open navigation menu','关闭导航菜单':'Close navigation menu',
+    '系统级音频处理引擎':'System-level audio processing engine','AuraDSP — 系统级音频处理引擎':'AuraDSP — System-level audio processing engine','AuraDSP — 面向 Windows、Linux 与 Android Root 研究版的系统级音频处理引擎。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。':'AuraDSP — System-level audio processing for Windows, Linux, and the Android Root research build, with DSP, plug-ins, real-time EEL2 scripting, and MilkDrop-style visualization.','Windows、Linux 与 Android Root。DSP、插件、脚本与系统音频集成，共用一套处理链。':'Windows, Linux, and the Android Root research build. DSP, plug-ins, scripting, and system audio in one processing chain.','支持 Windows、Linux 与 Android。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。':'Audio processing for Windows and Linux, plus an Android Root research build. 23 effect units, VST3/CLAP/VST2 x86/x64 plug-in hosting, and real-time EEL2 scripting in one processing chain.','首页':'Home','特性':'Features','文档':'Docs','下载':'Download','实时音频处理 · 系统级集成':'Real-time audio processing · System integration','中文':'Chinese','日本語':'Japanese','Windows 10/11':'Windows 10/11','Windows、Linux、Android 统一体验':'Consistent experience across Windows, Linux, and Android','23 个效果单元，自由组合':'23 processors, arranged as needed','VST3 / CLAP / VST2 多格式':'VST3 / CLAP / VST2 formats','实时可编程 DSP':'Programmable DSP in real time','频谱、波形、电平实时监控':'Live spectrum, waveform, and meters','丰富的 IR、VDC 音频资源':'IR, VDC, and audio resources','跨平台支持':'Cross-platform support','AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android Root 版本通过 AIDL effects HAL 接入系统音频。Rootless 会话级引擎仍在开发规划中。':'AuraDSP supports Windows and Linux desktop builds, plus an Android Root research build. Windows supports system audio and plug-in workflows; Linux provides a desktop GUI. The Android Root edition connects to system audio through the AIDL effects HAL. The Rootless session engine is still in design.','WASAPI、AuraVAIO、ASIO、系统 APO':'WASAPI, AuraVAIO, ASIO, system APO','PulseAudio、PipeWire、ALSA 专家模式':'PulseAudio, PipeWire, ALSA expert mode','KernelSU / Magisk · AIDL HAL 系统级接入':'KernelSU / Magisk · AIDL HAL system integration','主力形态':'Primary build','功能对等':'Feature parity','Root 版本可用':'Root edition available','SOURCE':'SOURCE','输入':'Input','音源接入':'Audio source','PRE · 信号整形':'PRE · Signal shaping','前级 / 门限':'Preamp / gate','增益 · 降噪':'Gain · noise reduction','均衡':'Equalizer','滤波 · 动态 EQ':'Filtering · dynamic EQ','FX · 音色与空间':'FX · Tone and space','动态处理':'Dynamics','压缩 · 激励':'Compression · excitation','空间效果':'Spatial effects','卷积 · 环绕':'Convolution · surround','MASTER':'MASTER','输出':'Output','限幅 · 监听':'Limiting · monitoring','按处理顺序组织效果单元 · 可在处理链中调整次序':'Organize processors by signal order · Reorder in the chain','Stage 0':'Stage 0','Stage 1':'Stage 1','空':'Empty','/* EEL2 实时脚本示例 */':'/* EEL2 real-time script example */','30 FPS':'30 FPS','IR 脉冲响应':'IR impulse responses','VDC 校准数据':'VDC calibration data','EEL2 脚本':'EEL2 scripts',    'AuraDSP 引擎主页，显示实时频谱、电平与处理状态':'AuraDSP engine home with live spectrum, meters, and processing status','AuraDSP 效果器页面，展示低音增强和多段图形均衡器':'AuraDSP effects page with bass enhancement and multi-band graphic EQ','AuraDSP EEL2 编辑器，显示实时运行的八段频率分割脚本和参数滑块':'AuraDSP EEL2 editor running an eight-band crossover script with parameter sliders','AuraDSP 插件中心，显示已加载的 Element 插件及扫描目录':'AuraDSP plug-in manager showing a loaded Element plug-in and scan folders','AuraDSP 处理链，展示频响曲线和可排序的效果单元':'AuraDSP processing chain with a response curve and reorderable processors','AuraDSP 可视化页面，展示 MilkDrop 频谱响应画面':'AuraDSP visualization page showing an audio-reactive MilkDrop scene','AuraDSP 浅色设置面板，含配色、背景和语言选项':'AuraDSP light settings with color, background, and language options','AuraDSP 深色设置面板，含配色、背景和语言选项':'AuraDSP dark settings with color, background, and language options',
+    '下载 AuraDSP':'Download AuraDSP','打开导航菜单':'Open navigation menu','关闭导航菜单':'Close navigation menu','关闭文档':'Close document','AuraDSP 首页':'AuraDSP home','语言':'Language','查看全部 FAQ →':'View all FAQs →','查看引擎主页':'View engine home','查看效果器':'View effects','查看 EEL2 实时脚本':'View EEL2 live scripting','查看插件宿主':'View plug-in host','查看处理链':'View processing chain','查看实时可视化':'View live visualization','查看浅色主题设置':'View light theme settings','查看深色主题设置':'View dark theme settings',
+    '立即下载':'Download','GitHub 开源':'Open source on GitHub','Android Root/Rootless':'Android Root/Rootless','引擎主页':'Engine home','效果器':'Effects','EEL2 实时脚本':'EEL2 live scripting','插件宿主':'Plug-in host','处理链':'Processing chain','实时可视化':'Live visualization','浅色主题与设置':'Light theme and settings','深色主题与设置':'Dark theme and settings',
+    '查看引擎主页':'View engine home','查看效果器':'View effects','查看 EEL2 实时脚本':'View EEL2 scripting','查看插件宿主':'View plug-in host','查看处理链':'View processing chain','查看实时可视化':'View live visualization','查看浅色主题设置':'View light theme settings','查看深色主题设置':'View dark theme settings',
+    '跨平台':'Cross-platform','Windows、Linux、Android 统一体验':'Consistent experience across Windows, Linux, and Android','多效果器':'23 effect units','23 个效果单元，自由组合':'23 processors, arranged as needed','插件支持':'Plug-in hosting','VST3 / CLAP / VST2 多格式':'VST3 / CLAP / VST2 formats','EEL2 脚本':'EEL2 scripting','实时可编程 DSP':'Programmable DSP in real time','可视化':'Visualization','MilkDrop 视觉效果与实时音频监看':'MilkDrop-style visuals and real-time audio monitoring','资源库':'Resource library','丰富的 IR、VDC 音频资源':'IR, VDC, and audio resources',
+    '核心特性':'Core features','从输入到输出，完整掌控':'Control from input to output','一条信号链，23 个效果单元，多平台统一体验。':'One processing chain, 23 effect units, a consistent multi-platform workflow.','主力形态':'Primary build','功能对等':'Feature parity','Root 版本可用':'Root edition available','Windows':'Windows','Linux':'Linux','Android':'Android','支持自定义顺序，拖拽调整':'Arrange processors in the chain order','按处理顺序组织效果单元 · 可在处理链中调整次序':'Organize processors by signal flow; adjust order in the chain','23 个效果单元':'23 effect units','从门限、滤波到动态均衡、卷积混响，覆盖音频处理全链路。11 个自研 TU + 12 级经典算法链，可按需求自由重排序。':'From gating and filtering to dynamic EQ and convolution reverb, the chain covers a broad range of audio processing. Reorder stages to suit your workflow.','噪声门、齿音消除、动态均衡器':'Noise gate, de-esser, dynamic EQ','卷积混响、DDC 空间校正':'Convolution reverb, DDC correction','哈斯环绕、空间音效、高频激励器':'Haas widening, spatial effects, high-frequency exciter','前瞻限幅器、等响度补偿':'Look-ahead limiter, loudness compensation',
+    '多格式插件支持':'Multi-format plug-in hosting','Windows 桌面版提供 4 槽 × 5 级插入点，支持 VST3、CLAP 与 VST2，32 位插件可经位桥隔离。Linux 插件宿主支持范围以当前发行版本为准。':'The Windows desktop build provides four slots across five insertion stages for VST3, CLAP, and VST2. 32-bit plug-ins can use an isolated bit bridge. Check the current Linux release for plug-in host availability.','5 级阶段插入：Pre-DSP / Pre-Vendor / Post-Vendor / Post-Reverb / Post-Limiter':'Five insertion points: Pre-DSP / Pre-Vendor / Post-Vendor / Post-Reverb / Post-Limiter','挂载即旁路，解旁路才进链':'New plug-ins start bypassed','自动扫描、分类管理、厂商分组':'Automatic scanning, categories, and vendor groups',
+    'EEL2 实时可编程 DSP':'Real-time programmable DSP with EEL2','内置专业 IDE，支持 @init、@slider、@block、@sample 四段独立解析。实时编译，即时生效。兼容官方模板，自带内置手册。':'An integrated IDE supports @init, @slider, @block, and @sample sections. Compile and apply scripts in real time, with templates and an in-app manual.','双栏现代 IDE 界面':'Modern two-pane IDE','参数滑块自动生成':'Automatic parameter sliders','脚本库管理与分类':'Script library and categories','EqualizerAPO 极简转换':'Minimal EqualizerAPO conversion',
+    'MilkDrop 实时可视化':'MilkDrop real-time visualization','viz-description':'Give music a visual form. AuraDSP provides MilkDrop-style audio-reactive visuals alongside spectrum, waveform, and multi-channel meters to make playback and processing status easy to read.','viz-feature-milkdrop':'MilkDrop-style audio-reactive presets','viz-feature-bridge':'Native fallback and projectM bridge support vary by release build','让音乐拥有可见的形状。AuraDSP 集成 MilkDrop 预设视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。':'Give music a visual form. AuraDSP integrates MilkDrop presets alongside spectrum, waveform, and multi-channel meters to make playback and processing status easy to read.','MilkDrop 音频响应式预设画面':'Audio-reactive MilkDrop presets','实时频谱与波形视图':'Live spectrum and waveform','多声道及处理链节点电平':'Multi-channel and per-stage meters','切换预设，呈现不同视觉风格':'Switch presets for different visual styles',
+    '丰富音频资源库':'Audio resource library','卷积混响所需的脉冲响应、耳机校准 VDC 数据、EEL2 示例脚本。统一资源管理，六道门卫校验，防崩溃与内存溢出。':'Impulse responses for convolution reverb, headphone calibration VDC data, and EEL2 examples, managed through a validated resource workflow.','Convolver IR 资源库':'Convolver IR library','VDC 耳机空间校正数据':'VDC headphone correction data','Liveprog 脚本示例库':'Liveprog script examples','资源包独立版本线发行':'Separately versioned resource packs',
+    '文档中心':'Documentation','从入门到精通':'Guides for every stage','使用手册、开发指南与常见问题解答。':'User guides, development notes, and frequently asked questions.','使用手册':'User guide','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'Get started with AuraDSP, its interface, effects, presets, and plug-in host.','快速入门指南':'Quick start','界面导览':'Interface tour','效果器详解':'Effects overview','预设与会话':'Presets and sessions','插件宿主使用':'Using the plug-in host','音频路由配置':'Audio routing','EEL2 代码开发手册':'EEL2 development guide','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'Learn EEL2 scripting and write custom real-time DSP, from syntax basics to practical techniques.','EEL2 语法基础':'EEL2 language basics','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'Built-ins and registers','示例脚本分析':'Script example','调试与优化':'Debugging and optimization','JSFX 兼容指南':'JSFX compatibility','常见问题':'Frequently asked questions','安装、配置、使用中可能遇到的问题及解决方案。':'Answers to common installation, setup, and usage questions.','支持哪些平台？':'Which platforms are supported?','Android 必须 Root 吗？':'Does Android require Root?','如何安装插件？':'How do I install plug-ins?','EEL2 脚本如何调试？':'How do I debug an EEL2 script?','Linux 有图形界面吗？':'Does Linux have a GUI?','查看全部 FAQ →':'View all FAQs →','更多资源':'More resources','完整文档仓库':'Full documentation','更新日志':'Release notes','社区讨论':'Community discussions',
+    '获取 AuraDSP':'Get AuraDSP','下载与安装':'Download and install','选择适合你的平台，开始音频处理之旅。':'Choose your platform and get started.','支持 Windows 10 / 11（64位）。包含安装向导与便携版。':'Windows 10 / 11 (64-bit). Installer and portable builds.','正式发行范围：Windows + Linux':'Formal release scope: Windows + Linux','安装包与便携版均从 Releases 获取':'Get installer and portable builds from Releases','驱动与资源按发行版本提供':'Drivers and resources follow the release build','下载安装包':'Download installer','系统要求':'System requirements','支持 Ubuntu 20.04+、Fedora、Arch。提供 deb、AppImage 与 tar.gz。':'Ubuntu 20.04+, Fedora, and Arch. deb, AppImage, and tar.gz.','正式发行范围：Linux 桌面版':'Formal release scope: Linux desktop','提供 deb、AppImage 与 tar.gz':'Available as deb, AppImage, and tar.gz','插件格式按当前发行版本说明为准':'Check the current release notes for plug-in formats','选择包格式':'Choose a package','安装指南':'Installation guide','Android Root 研究版需要 KernelSU / Magisk。Rootless 会话级版本仍在设计中。':'The Android Root research build requires KernelSU / Magisk. The Rootless session edition is still in design.','Root 形态：AIDL effects HAL 系统级接入':'Root edition: system-wide AIDL effects HAL integration','控制端：APK + KSU / Magisk 模块':'Control app: APK + KSU / Magisk module','Rootless：尚未发布':'Rootless: not released','获取模块':'Get module','安装说明':'Install notes','资源包':'Resource pack','卷积混响 IR、VDC 校准数据、EEL2 脚本示例。首次使用建议下载。':'Convolution IRs, VDC calibration data, and EEL2 examples. Recommended for first-time users.','下载资源包':'Download resources','开源与贡献':'Open source and contributions','AuraDSP 采用 GPL-3.0 许可。源代码、文档与问题反馈均在 GitHub 维护。':'AuraDSP is licensed under GPL-3.0. Source, documentation, and issue tracking are hosted on GitHub.','源代码仓库':'Source repository','提交问题':'Report an issue','所有版本':'All releases','系统级音频处理引擎 · GPL-3.0':'System-level audio processing engine · GPL-3.0','© 2026 AuraDSP Project. 保留所有权利。':'© 2026 AuraDSP Project. All rights reserved.','AuraDSP 首页':'AuraDSP home','关闭文档':'Close document'
+  },
+  ja: {
+    '跳到主要内容':'メインコンテンツへ','主导航':'メインナビゲーション','打开导航菜单':'ナビゲーションを開く','关闭导航菜单':'ナビゲーションを閉じる',
+    'AuraDSP — 系统级音频处理引擎':'AuraDSP — システムレベルのオーディオ処理エンジン','AuraDSP — 面向 Windows、Linux 与 Android Root 研究版的系统级音频处理引擎。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。':'AuraDSP — Windows、Linux、Android Root 研究版向けのシステムレベル音声処理。DSP、プラグイン、EEL2 リアルタイムスクリプト、MilkDrop 風の可視化に対応。','Windows、Linux 与 Android Root。DSP、插件、脚本与系统音频集成，共用一套处理链。':'Windows、Linux、Android Root 研究版。DSP、プラグイン、スクリプト、システム音声を一つの処理チェーンに統合。','支持 Windows、Linux 与 Android。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。':'Windows、Linux に対応し、Android Root 研究版も提供。23 種のエフェクト、VST3/CLAP/VST2 x86/x64 プラグインホスト、EEL2 リアルタイムスクリプトを一つの処理チェーンで利用できます。','AuraDSP — 跨平台系统级音频处理引擎，支持 Windows、Linux 与 Android Root。集成 DSP、VST3/CLAP/VST2 插件、EEL2 实时脚本与丰富可视化。':'AuraDSP — Windows、Linux、Android 向けのシステムレベル音声処理。DSP、プラグイン、EEL2 リアルタイムスクリプト、可視化に対応。','Windows、Linux 与 Android Root。DSP、插件、脚本与系统音频集成，共用一套处理链。':'Windows、Linux、Android に対応。DSP、プラグイン、スクリプト、システム音声を一つの処理チェーンに統合。','首页':'ホーム','特性':'機能','文档':'ドキュメント','下载':'ダウンロード','实时音频处理 · 系统级集成':'リアルタイム音声処理 · システム統合','中文':'中国語','English':'英語','Windows、Linux、Android 统一体验':'Windows、Linux、Android で共通の操作体験','23 个效果单元，自由组合':'23 種のプロセッサーを自由に構成','VST3 / CLAP / VST2 多格式':'VST3 / CLAP / VST2 形式','实时可编程 DSP':'リアルタイム DSP プログラミング','频谱、波形、电平实时监控':'スペクトラム、波形、メーターのリアルタイム表示','丰富的 IR、VDC 音频资源':'IR、VDC などの音声リソース','跨平台支持':'クロスプラットフォーム対応','AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android Root 版本通过 AIDL effects HAL 接入系统音频。Rootless 会话级引擎仍在开发规划中。':'AuraDSP は Windows、Linux、Android に対応します。Windows はシステム音声とプラグインに対応し、Linux はデスクトップ GUI を提供します。Android Root 版は AIDL effects HAL でシステム音声に接続します。Rootless セッションエンジンは開発中です。','WASAPI、AuraVAIO、ASIO、系统 APO':'WASAPI、AuraVAIO、ASIO、システム APO','PulseAudio、PipeWire、ALSA 专家模式':'PulseAudio、PipeWire、ALSA エキスパートモード','KernelSU / Magisk · AIDL HAL 系统级接入':'KernelSU / Magisk · AIDL HAL システム統合','主力形态':'主力ビルド','功能对等':'機能同等','Root 版本可用':'Root 版を提供','SOURCE':'SOURCE','输入':'入力','音源接入':'音源接続','PRE · 信号整形':'PRE · 信号整形','前级 / 门限':'プリアンプ / ゲート','增益 · 降噪':'ゲイン · ノイズ低減','均衡':'イコライザー','滤波 · 动态 EQ':'フィルター · ダイナミック EQ','FX · 音色与空间':'FX · 音色と空間','动态处理':'ダイナミクス','压缩 · 激励':'コンプレッション · 励起','空间效果':'空間エフェクト','卷积 · 环绕':'コンボリューション · サラウンド','MASTER':'MASTER','输出':'出力','限幅 · 监听':'リミッター · モニター','按处理顺序组织效果单元 · 可在处理链中调整次序':'信号順にエフェクトを配置 · チェーンで順序を変更','Stage 0':'ステージ 0','Stage 1':'ステージ 1','空':'空き','/* EEL2 实时脚本示例 */':'/* EEL2 リアルタイムスクリプト例 */','30 FPS':'30 FPS','IR 脉冲响应':'IR インパルス応答','VDC 校准数据':'VDC 補正データ','独立资源版本线':'個別バージョンのリソースパック',
+    '中文':'中国語','English':'英語','Windows 10/11':'Windows 10/11','Windows、Linux、Android 统一体验':'Windows、Linux、Android で共通の操作体験','23 个效果单元，自由组合':'23 種のプロセッサーを自由に構成','VST3 / CLAP / VST2 多格式':'VST3 / CLAP / VST2 形式','实时可编程 DSP':'リアルタイム DSP プログラミング','频谱、波形、电平实时监控':'スペクトラム、波形、メーターのリアルタイム表示','丰富的 IR、VDC 音频资源':'IR、VDC などの音声リソース','跨平台支持':'クロスプラットフォーム対応','AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android Root 版本通过 AIDL effects HAL 接入系统音频。Rootless 会话级引擎仍在开发规划中。':'AuraDSP は Windows、Linux、Android に対応します。Windows はシステム音声とプラグインに対応し、Linux はデスクトップ GUI を提供します。Android Root 版は AIDL effects HAL でシステム音声に接続します。Rootless セッションエンジンは開発中です。',
+    'WASAPI、AuraVAIO、ASIO、系统 APO':'WASAPI、AuraVAIO、ASIO、システム APO','PulseAudio、PipeWire、ALSA 专家模式':'PulseAudio、PipeWire、ALSA エキスパートモード','KernelSU / Magisk · AIDL HAL 系统级接入':'KernelSU / Magisk · AIDL HAL システム統合','主力形态':'主力ビルド','功能对等':'機能同等','Root 版本可用':'Root 版を提供','SOURCE':'SOURCE','输入':'入力','音源接入':'音源接続','PRE · 信号整形':'PRE · 信号整形','前级 / 门限':'プリアンプ / ゲート','增益 · 降噪':'ゲイン · ノイズ低減','均衡':'イコライザー','滤波 · 动态 EQ':'フィルター · ダイナミック EQ','FX · 音色与空间':'FX · 音色と空間','动态处理':'ダイナミクス','压缩 · 激励':'コンプレッション · 励起','空间效果':'空間エフェクト','卷积 · 环绕':'コンボリューション · サラウンド','MASTER':'MASTER','输出':'出力','限幅 · 监听':'リミッター · モニター','按处理顺序组织效果单元 · 可在处理链中调整次序':'信号順にエフェクトを配置 · チェーンで順序を変更','Stage 0':'ステージ 0','Stage 1':'ステージ 1','空':'空き','/* EEL2 实时脚本示例 */':'/* EEL2 リアルタイムスクリプト例 */','30 FPS':'30 FPS','IR 脉冲响应':'IR インパルス応答','VDC 校准数据':'VDC 補正データ','独立资源版本线':'個別バージョンのリソースパック',
+    '系统级音频处理引擎':'システムレベルのオーディオ処理エンジン','支持 Windows、Linux 与 Android。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。':'Windows、Linux、Android に対応。23 種のエフェクト、VST3/CLAP/VST2 x86/x64 プラグインホスト、EEL2 リアルタイムスクリプトを一つの処理チェーンで利用できます。',
+    '立即下载':'ダウンロード','GitHub 开源':'GitHub オープンソース','Android Root/Rootless':'Android Root / Rootless','引擎主页':'エンジンホーム','效果器':'エフェクト','EEL2 实时脚本':'EEL2 ライブスクリプト','插件宿主':'プラグインホスト','处理链':'処理チェーン','实时可视化':'リアルタイム可視化','浅色主题与设置':'ライトテーマと設定','深色主题与设置':'ダークテーマと設定',
+    '查看引擎主页':'エンジンホームを見る','查看效果器':'エフェクトを見る','查看 EEL2 实时脚本':'EEL2 スクリプトを見る','查看插件宿主':'プラグインホストを見る','查看处理链':'処理チェーンを見る','查看实时可视化':'可視化を見る','查看浅色主题设置':'ライトテーマ設定を見る','查看深色主题设置':'ダークテーマ設定を見る',
+    '跨平台':'クロスプラットフォーム','Windows、Linux、Android 统一体验':'Windows、Linux、Android で共通の操作体験','多效果器':'23 種のエフェクト','23 个效果单元，自由组合':'23 種のプロセッサーを自由に構成','插件支持':'プラグインホスト','VST3 / CLAP / VST2 多格式':'VST3 / CLAP / VST2 形式','EEL2 脚本':'EEL2 スクリプト','实时可编程 DSP':'リアルタイム DSP プログラミング','可视化':'可視化','MilkDrop 视觉效果与实时音频监看':'MilkDrop 映像とリアルタイム音声モニター','资源库':'リソースライブラリ','丰富的 IR、VDC 音频资源':'IR、VDC などの音声リソース',
+    '核心特性':'主な機能','从输入到输出，完整掌控':'入力から出力までをコントロール','一条信号链，23 个效果单元，多平台统一体验。':'一つの処理チェーン、23 種のエフェクト、複数プラットフォームで共通の操作。','主力形态':'主力ビルド','功能对等':'機能同等','Root 版本可用':'Root 版を提供','Android Root':'Android','支持自定义顺序，拖拽调整':'チェーン内で順序を調整','按处理顺序组织效果单元 · 可在处理链中调整次序':'信号の流れに沿ってエフェクトを配置し、チェーンで順序を調整','23 个效果单元':'23 種のエフェクト','从门限、滤波到动态均衡、卷积混响，覆盖音频处理全链路。11 个自研 TU + 12 级经典算法链，可按需求自由重排序。':'ゲートやフィルターからダイナミック EQ、コンボリューションリバーブまで、幅広い音声処理をカバーします。用途に応じて順序を変更できます。','噪声门、齿音消除、动态均衡器':'ノイズゲート、ディエッサー、ダイナミック EQ','卷积混响、DDC 空间校正':'コンボリューションリバーブ、DDC 補正','哈斯环绕、空间音效、高频激励器':'ハースワイド、空間効果、高域エキサイター','前瞻限幅器、等响度补偿':'先読みリミッター、ラウドネス補正',
+    '多格式插件支持':'複数形式のプラグイン','Windows 桌面版提供 4 槽 × 5 级插入点，支持 VST3、CLAP 与 VST2，32 位插件可经位桥隔离。Linux 插件宿主支持范围以当前发行版本为准。':'Windows デスクトップ版は 4 スロット × 5 段の挿入位置で VST3、CLAP、VST2 をサポートし、32-bit プラグインは分離ブリッジで動作します。Linux 版のホスト対応状況は各リリースで確認してください。','5 级阶段插入：Pre-DSP / Pre-Vendor / Post-Vendor / Post-Reverb / Post-Limiter':'5 つの挿入位置：Pre-DSP / Pre-Vendor / Post-Vendor / Post-Reverb / Post-Limiter','挂载即旁路，解旁路才进链':'読み込み時はバイパス状態','自动扫描、分类管理、厂商分组':'自動スキャン、分類、メーカー別表示',
+    'EEL2 实时可编程 DSP':'EEL2 リアルタイム DSP','内置专业 IDE，支持 @init、@slider、@block、@sample 四段独立解析。实时编译，即时生效。兼容官方模板，自带内置手册。':'@init、@slider、@block、@sample に対応する IDE を内蔵。リアルタイムでコンパイル・適用でき、テンプレートとマニュアルも利用できます。','双栏现代 IDE 界面':'2 ペイン IDE','参数滑块自动生成':'パラメーターの自動スライダー','脚本库管理与分类':'スクリプトライブラリと分類','EqualizerAPO 极简转换':'EqualizerAPO 変換',
+    'MilkDrop 实时可视化':'MilkDrop リアルタイム可視化','viz-description':'音楽を映像で表現します。MilkDrop 風の音声反応ビジュアルに加え、スペクトラム、波形、マルチチャンネルメーターで再生と処理の状態を確認できます。','viz-feature-milkdrop':'MilkDrop 風の音声反応プリセット','viz-feature-bridge':'ネイティブフォールバックと projectM ブリッジの対応はリリース構成によって異なります','让音乐拥有可见的形状。AuraDSP 集成 MilkDrop 预设视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。':'音楽を映像で表現します。MilkDrop 風の音声反応ビジュアルに加え、スペクトラム、波形、マルチチャンネルメーターで再生と処理の状態を確認できます。','MilkDrop 音频响应式预设画面':'音声に反応する MilkDrop プリセット','实时频谱与波形视图':'リアルタイムスペクトラムと波形','多声道及处理链节点电平':'マルチチャンネルと各段のメーター','切换预设，呈现不同视觉风格':'プリセットを切り替えて映像スタイルを変更',
+    '丰富音频资源库':'オーディオリソースライブラリ','卷积混响所需的脉冲响应、耳机校准 VDC 数据、EEL2 示例脚本。统一资源管理，六道门卫校验，防崩溃与内存溢出。':'コンボリューション用 IR、ヘッドホン補正 VDC、EEL2 サンプルを検証付きのリソース管理で提供します。','Convolver IR 资源库':'Convolver IR ライブラリ','VDC 耳机空间校正数据':'VDC ヘッドホン補正データ','Liveprog 脚本示例库':'Liveprog スクリプト例','资源包独立版本线发行':'個別バージョンのリソースパック',
+    '文档中心':'ドキュメント','从入门到精通':'使い始めから活用まで','使用手册、开发指南与常见问题解答。':'ユーザーガイド、開発ガイド、よくある質問。','使用手册':'ユーザーガイド','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'AuraDSP の画面、エフェクト、プリセット、プラグインホストの基本を紹介します。','快速入门指南':'クイックスタート','界面导览':'画面の見方','效果器详解':'エフェクト概要','预设与会话':'プリセットとセッション','插件宿主使用':'プラグインホストの使い方','音频路由配置':'オーディオルーティング','EEL2 代码开发手册':'EEL2 開発ガイド','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'EEL2 スクリプトでリアルタイム DSP を作成します。基本構文から実践的な使い方まで解説します。','EEL2 语法基础':'EEL2 言語の基礎','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'組み込み関数とレジスター','示例脚本分析':'スクリプト例','调试与优化':'デバッグと最適化','JSFX 兼容指南':'JSFX 互換性','常见问题':'よくある質問','安装、配置、使用中可能遇到的问题及解决方案。':'インストール、設定、使い方に関する質問。','支持哪些平台？':'対応プラットフォームは？','Android 必须 Root 吗？':'Android には Root が必要ですか？','如何安装插件？':'プラグインをインストールするには？','EEL2 脚本如何调试？':'EEL2 スクリプトをデバッグするには？','Linux 有图形界面吗？':'Linux に GUI はありますか？','查看全部 FAQ →':'FAQ をすべて見る →','更多资源':'その他のリソース','完整文档仓库':'ドキュメント一覧','更新日志':'リリースノート','社区讨论':'コミュニティ',
+    '获取 AuraDSP':'AuraDSP を入手','下载与安装':'ダウンロードとインストール','选择适合你的平台，开始音频处理之旅。':'プラットフォームを選択して利用を開始します。','支持 Windows 10 / 11（64位）。包含安装向导与便携版。':'Windows 10 / 11（64-bit）。インストーラーとポータブル版。','下载安装包':'インストーラーをダウンロード','系统要求':'システム要件','支持 Ubuntu 20.04+、Fedora、Arch。提供 deb、AppImage 与 tar.gz。':'Ubuntu 20.04+、Fedora、Arch に対応。deb、AppImage、tar.gz を提供。','选择包格式':'パッケージを選択','安装指南':'インストールガイド','需要 Root（KernelSU / Magisk）。提供 KSU 模块与 APK。':'Root（KernelSU / Magisk）が必要です。KSU モジュールと APK を提供。','支持 Android 12+':'Android 12 以降','获取模块':'モジュールを入手','安装说明':'インストール方法','资源包':'リソースパック','卷积混响 IR、VDC 校准数据、EEL2 脚本示例。首次使用建议下载。':'コンボリューション IR、VDC 補正データ、EEL2 スクリプト例。初回利用時におすすめです。','下载资源包':'リソースをダウンロード','开源与贡献':'オープンソースと貢献','AuraDSP 采用 GPL-3.0 许可。源代码、文档与问题反馈均在 GitHub 维护。':'AuraDSP は GPL-3.0 ライセンスです。ソース、ドキュメント、課題管理は GitHub で公開しています。','源代码仓库':'ソースコード','提交问题':'問題を報告','所有版本':'すべてのリリース','系统级音频处理引擎 · GPL-3.0':'システムレベルのオーディオ処理エンジン · GPL-3.0','© 2026 AuraDSP Project. 保留所有权利。':'© 2026 AuraDSP Project. All rights reserved.','AuraDSP 首页':'AuraDSP ホーム','关闭文档':'ドキュメントを閉じる'
+  }
+};
+
+function initLanguage() {
+  const selector = document.querySelector('[data-language-select]');
+  if (!selector) return;
+  const languageNames = { 'zh-CN': '中文', en: 'English', ja: '日本語' };
+  const saved = localStorage.getItem('auradsp-site-language');
+  const initial = ['zh-CN', 'en', 'ja'].includes(saved) ? saved : 'zh-CN';
+  const originalText = new WeakMap();
+  const originalAttributes = new WeakMap();
+
+  function applyLanguage(locale) {
+    const map = TRANSLATIONS[locale === 'ja' ? 'ja' : 'en'];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    textNodes.forEach((node) => {
+      if (node.parentElement.closest('script, style, .doc-dialog-content, .language-select')) return;
+      if (!originalText.has(node)) originalText.set(node, node.nodeValue);
+      const original = originalText.get(node);
+      const trimmed = original.trim();
+      if (!trimmed) return;
+      const key = node.parentElement?.dataset.i18nKey;
+      const translated = locale === 'zh-CN' ? trimmed : (map[key] || map[trimmed] || trimmed);
+      node.nodeValue = original.replace(trimmed, translated);
+    });
+    document.querySelectorAll('[aria-label], [alt], [title]').forEach((element) => {
+      for (const name of ['aria-label', 'alt', 'title']) {
+        if (!element.hasAttribute(name)) continue;
+        if (!originalAttributes.has(element)) originalAttributes.set(element, {});
+        const stored = originalAttributes.get(element);
+        if (!(name in stored)) stored[name] = element.getAttribute(name);
+        const original = stored[name];
+        const key = element.dataset.i18nKey;
+        element.setAttribute(name, locale === 'zh-CN' ? original : (map[key] || map[original] || original));
+      }
+    });
+    document.querySelectorAll('[data-i18n-key]').forEach((element) => {
+      const key = element.dataset.i18nKey;
+      if (key === 'viz-description' || key === 'viz-feature-milkdrop' || key === 'viz-feature-bridge') {
+        const values = {
+          'viz-description': {
+            'zh-CN': '让音乐拥有可见的形状。AuraDSP 提供 MilkDrop 风格的音频响应式视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。',
+            en: map['viz-description'],
+            ja: '音楽を映像で表現します。MilkDrop 風の音声反応ビジュアルに加え、スペクトラム、波形、マルチチャンネルメーターで再生と処理の状態を確認できます。'
+          },
+          'viz-feature-milkdrop': {
+            'zh-CN': 'MilkDrop 风格音频响应式预设',
+            en: map['viz-feature-milkdrop'],
+            ja: 'MilkDrop 風の音声反応プリセット'
+          },
+          'viz-feature-bridge': {
+            'zh-CN': '原生回退与 projectM 桥接能力按发行构建提供',
+            en: map['viz-feature-bridge'],
+            ja: 'ネイティブフォールバックと projectM ブリッジの対応はリリース構成によって異なります'
+          }
+        };
+        element.textContent = values[key][locale];
+      }
+    });
+    const metaTranslations = {
+      title: {
+        zh: 'AuraDSP — 系统级音频处理引擎',
+        en: 'AuraDSP — System-level audio processing engine',
+        ja: 'AuraDSP — システムレベルのオーディオ処理エンジン'
+      },
+      description: {
+        zh: 'AuraDSP — 面向 Windows、Linux 与 Android Root 研究版的系统级音频处理引擎。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。',
+        en: 'AuraDSP — System-level audio processing for Windows, Linux, and the Android Root research build, with DSP, plug-ins, real-time EEL2 scripting, and MilkDrop-style visualization.',
+        ja: 'AuraDSP — Windows、Linux、Android Root 研究版向けのシステムレベル音声処理。DSP、プラグイン、EEL2 リアルタイムスクリプト、MilkDrop 風の可視化に対応。'
+      }
+    };
+    document.querySelectorAll('[data-i18n-meta]').forEach((element) => {
+      const key = element.dataset.i18nMeta;
+      const values = metaTranslations[key];
+      if (!values) return;
+      element.setAttribute('content', values[locale === 'en' ? 'en' : locale === 'ja' ? 'ja' : 'zh']);
+      if (element.tagName === 'TITLE') element.textContent = values[locale === 'en' ? 'en' : locale === 'ja' ? 'ja' : 'zh'];
+    });
+    document.documentElement.lang = locale;
+    selector.value = locale;
+    selector.setAttribute('aria-label', locale === 'en' ? 'Language' : locale === 'ja' ? '言語' : '语言');
+    document.querySelectorAll('.primary-nav').forEach((nav) => nav.setAttribute('aria-label', locale === 'en' ? 'Primary navigation' : locale === 'ja' ? 'メインナビゲーション' : '主导航'));
+    document.querySelectorAll('[data-menu-toggle] .visually-hidden').forEach((label) => {
+      const isOpen = document.querySelector('[data-menu-toggle]')?.getAttribute('aria-expanded') === 'true';
+      const labels = locale === 'en'
+        ? ['Open navigation menu', 'Close navigation menu']
+        : locale === 'ja'
+          ? ['ナビゲーションを開く', 'ナビゲーションを閉じる']
+          : ['打开导航菜单', '关闭导航菜单'];
+      label.textContent = labels[Number(isOpen)];
+    });
+    document.querySelectorAll('.brand').forEach((brand) => brand.setAttribute('aria-label', locale === 'en' ? 'AuraDSP home' : locale === 'ja' ? 'AuraDSP ホーム' : 'AuraDSP 首页'));
+    const close = document.querySelector('[data-doc-close]');
+    if (close) close.setAttribute('aria-label', locale === 'en' ? 'Close document' : locale === 'ja' ? 'ドキュメントを閉じる' : '关闭文档');
+    const overlay = document.querySelector('[data-doc-overlay]');
+    localStorage.setItem('auradsp-site-language', locale);
+    document.dispatchEvent(new CustomEvent('site-language-change'));
+  }
+
+  selector.addEventListener('change', () => applyLanguage(selector.value));
+  applyLanguage(initial);
+}
+
+// ==========================================
 // 初始化
 // ==========================================
 
@@ -455,6 +839,8 @@ function initSite() {
   }
   initNavigation();
   initCardTilt();
+  initDocumentReader();
+  initLanguage();
   initRevealAnimations();
 }
 
