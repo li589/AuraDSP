@@ -22,6 +22,15 @@ import subprocess
 import sys
 import time
 
+# 状态行含中文：宿主控制台编码不可控（GitHub windows-latest 为
+# cp1252、开发机为 GBK），不钉 UTF-8 时首个重试打印即
+# UnicodeEncodeError 崩掉整个门禁（2026-12-01 J6b 定罪：套件
+# 93/134 全过后因 preset_defaults_contract 首跑抖动触发重试
+# 打印而崩）。启动即把标准流重配为 UTF-8（errors=replace 兜底）。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
 TEST_DIR = os.path.join(APP, "test")
