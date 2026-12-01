@@ -67,7 +67,7 @@ void main() {
     expect(model.stageMeterIndex('spatial'), 20);
   });
 
-  testWidgets('discrete MC chain locks every row and uses fixed-order hint', (tester) async {
+  testWidgets('discrete MC chain locks every row (order hint removed by ruling)', (tester) async {
     tester.view.physicalSize = const Size(1280, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -78,7 +78,10 @@ void main() {
 
     expect(find.byIcon(Icons.lock_outline_rounded), findsWidgets);
     expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
-    expect(find.textContaining('engine fixes the processing order'), findsOneWidget);
+    // [用户裁定 2026-11-30，bb746b1e] 顺序卡下的操作说明小字已
+    // 移除——原断言期待 hint 在场，与裁定相悖，2026-12-01 对齐
+    // 为「不在场」（锁定行为断言不变）。
+    expect(find.textContaining('engine fixes the processing order'), findsNothing);
 
     model.channelsMode = 0;
     model.notifyListeners();

@@ -46,9 +46,14 @@ class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
       List<String>.from(widget.initialUserDirs);
   late List<MilkdropFolder> _roots;
 
+  // _scan 经 l10nOf(context) 读继承部件，禁止在 initState 内调用
+  // （框架断言：dependOnInheritedWidgetOfExactType 在 initState
+  // 完成前被调用——TST-4 用例实证，2026-12-01 修）。首次扫描放
+  // didChangeDependencies：其在 initState 后、build 前执行，
+  // 本地化变化时重扫亦无害（数据同源）。
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _roots = _scan();
   }
 
