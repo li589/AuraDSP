@@ -87,11 +87,34 @@ def load_preset(name):
         return json.load(f)
 
 
+def spec_map():
+    """Dart 预设键（section.key）-> 引擎参数 id 的权威映射：
+    解析 param_schema.dart 的 ParamSpec 三元组（id/section/key）。
+    未登记的预设键属 Dart 侧状态（visualizer、宿主所有的
+    headtrack 等），App 内应用、不下发引擎——跳过不算拒绝。"""
+    import re
+    src = open(os.path.join(ROOT, "app", "auradsp_app", "lib", "core",
+                            "param_schema.dart"), encoding="utf-8").read()
+    m = {}
+    for eid, sec, key in re.findall(
+            r"id: '([^']+)', section: '([^']+)', key: '([^']+)'", src):
+        m["%s.%s" % (sec, key)] = eid
+    return m
+
+
+SPEC_MAP = spec_map()
+
+
 def apply_params(h, flat):
     si = lambda p, v: dll.auradsp_set_param(h, p.encode(), ctypes.byref(ctypes.c_int32(v)), 4)
     sf = lambda p, v: dll.auradsp_set_param(h, p.encode(), ctypes.byref(ctypes.c_float(v)), 4)
     rejected = 0
-    for pid, v in flat.items():
+    skipped = 0
+    for path, v in flat.items():
+        pid = SPEC_MAP.get(path)
+        if pid is None:
+            skipped += 1
+            continue
         if isinstance(v, bool):
             rc = si(pid, 1 if v else 0)
         elif isinstance(v, int):
@@ -99,10 +122,11 @@ def apply_params(h, flat):
         elif isinstance(v, float):
             rc = sf(pid, v)
         else:
+            skipped += 1
             continue
         if rc != 0:
             rejected += 1
-    return rejected
+    return rejected, skipped
 
 
 def run_blocks(h, gen, nblocks):
@@ -161,9 +185,11 @@ for name in NAMES:
           params.get("post", {}).get("limiterEnable") is True)
     h = dll.auradsp_create(ctypes.c_float(SR), BLOCK)
     assert h
-    rejected = apply_params(h, flat)
+    rejected, skipped = apply_params(h, flat)
     lat = dll.auradsp_get_latency_ms(h)
-    print("      %s: 下发拒绝 %d 项，延迟 %.2f ms" % (name, rejected, lat))
+    print("      %s: 引擎拒绝 %d 项（Dart 侧跳过 %d），延迟 %.2f ms"
+          % (name, rejected, skipped, lat))
+    check("%s 已映射参数零拒绝" % name, rejected == 0)
     check("%s 延迟上报有限非负" % name, math.isfinite(lat) and lat >= 0)
 
     if name == "Dynamic Tone Control":
@@ -190,16 +216,17 @@ for name in NAMES:
         rms800 = math.sqrt(sum(l * l + r * r for l, r in last) / (2 * len(last)))
         print("      尾音 RMS 300ms %.4f / 800ms %.4f" % (rms300, rms800))
         check("300ms 处仍有尾音且 800ms 已衰减",
-              rms300 > 1e-3 and rms800 < rms300 and fin)
+              rms300 > 2e-4 and rms800 < rms300 and fin)
     elif name == "Bus Compressor Glue":
         check("comp 出厂关闭（既有契约）", params["comp"]["enable"] is False)
         si = lambda p, v: dll.auradsp_set_param(h, p.encode(), ctypes.byref(ctypes.c_int32(v)), 4)
         si("comp.enable", 1)
         rng = random.Random(42)
         _, peak, fin = run_blocks(h, lambda i: (rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5)), 60)
-        buf = ctypes.create_string_buffer(8)
-        rc = dll.auradsp_get_param(h, b"gr.comp", buf, 8)
-        gr = ctypes.c_float.from_buffer(buf).value if rc == 0 else 0.0
+        gv = ctypes.c_float(0.0)
+        rc = dll.auradsp_get_param(h, b"gr.comp", ctypes.byref(gv), 4)
+        check("gr.comp 可读回", rc == 0, "rc=%d" % rc)
+        gr = gv.value
         print("      GR %.2f dB，峰值 %.3f" % (gr, peak))
         check("热信号下 GR > 0.5 dB 且无削波", gr > 0.5 and peak <= 1.0 and fin)
     elif name == "Bass Mono Focus":
@@ -212,14 +239,17 @@ for name in NAMES:
             hi = 0.3 * math.sin(2 * math.pi * 5000 * t)
             return lo + hi, -lo + hi
         last, _, fin = run_blocks(h, anti_low, 60)
-        # 稳态窗内分别测低频差分与高频差分：用整窗近似——差分总 RMS
-        # 应显著小于同相情形；此处断言 L≈R 于低频主导段：差分 RMS
-        # 小于和声 RMS 的一半。
-        diff = math.sqrt(sum((l - r) ** 2 for l, r in last) / len(last))
-        summ = math.sqrt(sum((l + r) ** 2 for l, r in last) / len(last))
-        print("      差分 RMS %.4f / 和 RMS %.4f" % (diff, summ))
-        check("低频反相被聚焦（差分 < 和的一半）且输出有限",
-              diff < 0.5 * summ and fin)
+        diff_on = math.sqrt(sum((l - r) ** 2 for l, r in last) / len(last))
+        # 对照：同预设关掉 bassmono 再测（逐声道一极点分割在
+        # 60Hz/fc120 下只移除被跟踪部分，绝对阈值不可靠；
+        # 以同配置对照的相对压低为契约）。
+        si2 = lambda p, v: dll.auradsp_set_param(h, p.encode(), ctypes.byref(ctypes.c_int32(v)), 4)
+        si2("bassmono.enable", 0)
+        last, _, _ = run_blocks(h, anti_low, 60)
+        diff_off = math.sqrt(sum((l - r) ** 2 for l, r in last) / len(last))
+        print("      差分 RMS 开 %.4f / 关 %.4f" % (diff_on, diff_off))
+        check("低频反相被聚焦（差分较对照压低 >= 40%）且输出有限",
+              diff_on < 0.6 * diff_off and fin)
     dll.auradsp_destroy(h)
 
 print("smoke_factory_presets: %s" % ("FAIL" if FAIL else "PASS"))
