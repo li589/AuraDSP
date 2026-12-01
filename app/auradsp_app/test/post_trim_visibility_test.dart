@@ -24,8 +24,10 @@ Widget _postApp(AppModel model) {
 }
 
 Future<void> _openTrimSection(WidgetTester tester) async {
+  // 'Post Gain' appears twice in the card (title + master slider
+  // label); both share the same SectionCard ancestor.
   final card = find.ancestor(
-    of: find.text('Post Gain'),
+    of: find.text('Post Gain').first,
     matching: find.byType(SectionCard),
   );
   expect(card, findsOneWidget);
