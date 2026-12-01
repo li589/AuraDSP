@@ -346,7 +346,7 @@ function initNavigation() {
 
   if (menuToggle && nav) {
     menuToggle.addEventListener('click', () => {
-      const isOpen = nav.getAttribute('aria-expanded') !== 'true';
+      const isOpen = menuToggle.getAttribute('aria-expanded') !== 'true';
       setMenu(isOpen);
     });
 
@@ -356,10 +356,20 @@ function initNavigation() {
       }
     });
 
+    document.addEventListener('click', (event) => {
+      if (!menuToggle.contains(event.target) && !nav.contains(event.target)) {
+        setMenu(false);
+      }
+    });
+
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         setMenu(false);
       }
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 1200) setMenu(false);
     });
   }
 
@@ -394,6 +404,31 @@ function initNavigation() {
   window.addEventListener('scroll', updateActiveNav, { passive: true });
   updateHeader();
   updateActiveNav();
+}
+
+function initBackToTop() {
+  const button = document.querySelector('[data-back-to-top]');
+  if (!button) return;
+
+  let frame = 0;
+  function update() {
+    frame = 0;
+    const visible = window.scrollY > Math.min(720, window.innerHeight * 0.8);
+    button.classList.toggle('is-visible', visible);
+    button.tabIndex = visible ? 0 : -1;
+    if (!visible && button === document.activeElement) button.blur();
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+
+  button.addEventListener('click', () => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, left: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+  });
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule, { passive: true });
+  update();
 }
 
 // ==========================================
@@ -1002,6 +1037,12 @@ function initLanguage() {
     document.querySelectorAll('.brand').forEach((brand) => brand.setAttribute('aria-label', locale === 'en' ? 'AuraDSP home' : locale === 'ja' ? 'AuraDSP ホーム' : 'AuraDSP 首页'));
     const close = document.querySelector('[data-doc-close]');
     if (close) close.setAttribute('aria-label', locale === 'en' ? 'Close document' : locale === 'ja' ? 'ドキュメントを閉じる' : '关闭文档');
+    const backToTop = document.querySelector('[data-back-to-top]');
+    if (backToTop) {
+      const backToTopLabel = locale === 'en' ? 'Back to top' : locale === 'ja' ? '先頭に戻る' : '回到开头';
+      backToTop.setAttribute('aria-label', backToTopLabel);
+      backToTop.setAttribute('title', backToTopLabel);
+    }
     localStorage.setItem('auradsp-site-language', locale);
     document.dispatchEvent(new CustomEvent('site-language-change'));
   }
@@ -1068,6 +1109,7 @@ function initSite() {
     console.warn('Showcase init failed:', e);
   }
   initNavigation();
+  initBackToTop();
   initCardTilt();
   if (document.body.dataset.page === 'docs') initDocsPage();
   else initDocumentReader();

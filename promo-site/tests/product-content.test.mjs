@@ -84,3 +84,24 @@ test('keeps both brand marks square', () => {
   assert.equal((html.match(/class="brand-mark"/g) || []).length, 2);
   assert.match(styles, /\.brand-mark\s*\{[^}]*aspect-ratio:\s*1\s*\/\s*1/s);
 });
+
+test('closes the mobile navigation and keeps documentation icons accented', () => {
+  assert.match(script, /menuToggle\.getAttribute\('aria-expanded'\)/);
+  assert.doesNotMatch(script, /nav\.getAttribute\('aria-expanded'\)/);
+  assert.match(script, /if \(!menuToggle\.contains\(event\.target\) && !nav\.contains\(event\.target\)\)/);
+  assert.match(styles, /\.menu-toggle\[aria-expanded="true"\] span:nth-child\(4\)/);
+  assert.match(styles, /\.doc-icon\.code-icon\s*\{[^}]*var\(--site-accent\)/s);
+});
+
+test('provides an auto-hiding back-to-top control on both pages', () => {
+  for (const file of [html, docsHtml]) {
+    assert.match(file, /data-back-to-top/);
+    assert.match(file, /aria-label="回到开头"/);
+  }
+  assert.match(script, /function initBackToTop\(\)/);
+  assert.match(script, /initBackToTop\(\);/);
+  assert.match(script, /button\.classList\.toggle\('is-visible', visible\)/);
+  assert.match(script, /Back to top/);
+  assert.match(styles, /\.back-to-top\.is-visible/);
+  assert.match(styles, /prefers-reduced-motion: reduce[\s\S]*\.back-to-top \{ transition: none/);
+});
