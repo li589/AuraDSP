@@ -452,6 +452,7 @@
   }
 
   .hero-visual-overlay {
+    display: none;
     position: absolute;
     inset-block-start: 28%;
     inset-inline: 0;
@@ -1405,132 +1406,118 @@
 }
 
 /* Responsive Layer */
-@layer responsive {
-  @media (max-width: 1200px) {
-    .hero-features {
-      grid-template-columns: repeat(3, 1fr);
-    }
-
-    .feature-detail {
-      grid-template-columns: 1fr;
-    }
-
-    .feature-detail:nth-child(even) .feature-visual {
-      order: 0;
-    }
-
-    .feature-visual {
-      min-height: auto;
-      padding: var(--space-xl);
-    }
-
-    .docs-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .download-grid {
-      grid-template-columns: 1fr;
-    }
+@media (max-width: 1200px) {
+  .hero-features {
+    grid-template-columns: repeat(3, 1fr);
   }
 
-  @media (max-width: 960px) {
-    .primary-nav {
-      display: none;
-      position: fixed;
-      inset: var(--header-size) 0 auto;
-      flex-direction: column;
-      padding: var(--space-lg);
-      background: var(--site-surface);
-      border-block-end: 1px solid var(--site-border);
-    }
-
-    .primary-nav.is-open {
-      display: flex;
-    }
-
-    .menu-toggle {
-      display: flex;
-    }
-
-    .header-github {
-      display: none;
-    }
-
-    .hero-content {
-      grid-template-columns: 1fr;
-      text-align: center;
-    }
-
-    .hero-copy {
-      margin-inline: auto;
-    }
-
-    .hero-actions {
-      justify-content: center;
-    }
-
-    .hero-platforms {
-      justify-content: center;
-    }
-
-    .hero-features {
-      grid-template-columns: repeat(2, 1fr);
-    }
-
-    .resource-stats {
-      flex-direction: column;
-      gap: var(--space-lg);
-    }
-
-    .extra-links {
-      flex-direction: column;
-    }
-
-    .opensource-links {
-      flex-direction: column;
-    }
+  .feature-detail {
+    grid-template-columns: 1fr;
   }
 
-  @media (max-width: 640px) {
-    :root {
-      --text-hero: 2rem;
-    }
-
-    .hero-features {
-      grid-template-columns: 1fr;
-    }
-
-    .platform-cards {
-      flex-direction: column;
-    }
-
-    .resource-download-card {
-      flex-direction: column;
-      text-align: center;
-    }
-
-    .resource-info {
-      flex-direction: column;
-    }
-
-    .footer-nav {
-      flex-wrap: wrap;
-      justify-content: center;
-    }
+  .feature-detail:nth-child(even) .feature-visual {
+    order: 0;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
+  .feature-visual {
+    min-height: auto;
+    padding: var(--space-xl);
+  }
 
-    .reveal {
-      transition: none;
-    }
+  .docs-grid,
+  .download-grid {
+    grid-template-columns: 1fr;
+  }
+}
 
-    .reveal.is-visible {
-      opacity: 1;
-      transform: none;
-    }
+@media (max-width: 960px) {
+  .primary-nav {
+    display: none;
+    position: fixed;
+    inset: var(--header-size) 0 auto;
+    flex-direction: column;
+    padding: var(--space-lg);
+    background: var(--site-surface);
+    border-block-end: 1px solid var(--site-border);
+  }
+
+  .primary-nav.is-open {
+    display: flex;
+  }
+
+  .menu-toggle {
+    display: flex;
+  }
+
+  .header-github {
+    display: none;
+  }
+
+  .hero-content {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+
+  .hero-copy {
+    margin-inline: auto;
+  }
+
+  .hero-actions,
+  .hero-platforms {
+    justify-content: center;
+  }
+
+  .hero-features {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .resource-stats {
+    flex-direction: column;
+    gap: var(--space-lg);
+  }
+
+  .extra-links,
+  .opensource-links {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --text-hero: 2rem;
+  }
+
+  .hero-features {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-cards,
+  .resource-info {
+    flex-direction: column;
+  }
+
+  .resource-download-card {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .footer-nav {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal {
+    transition: none;
+  }
+
+  .reveal.is-visible {
+    opacity: 1;
+    transform: none;
   }
 }
