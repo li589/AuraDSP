@@ -16,13 +16,12 @@
   - 测量口径：双耳折叠本身对 FL 有约 ×0.53 的混合增益，绝对峰值
     混杂折叠增益与压缩深度，故一律用同配置 comp OFF 峰值归一化
     （ratio = ON/OFF），ratio 即纯压缩深度。
-  - 192k 特征化钉（R-ENG6 辖区）：立体声/ASRC 路径在 192k 设备率
-    下 comp 计算出 GR（gr.comp≈4.2 dB）却几乎不作用于输出——双耳
-    折叠与普通立体声模式同签名（ratio≈1.0），且同路径的混响级在
-    192k 正常工作、MC 直跑路径在 192k 仍部分作用。此残差属既有
-    legacy 率依赖（ENG-6 家族），处置（修/受）留 WP-4 R-ENG6 由
-    user 裁定；本 smoke 只钉当前特征，R-ENG6 落地改变行为时此处
-    必须变红提醒改钉。
+  - 192k（2026-12-01 订正）：初版曾钉「192k 下 comp 不作用
+    （ratio≈1.0）」并移交 R-ENG6——该读数是测量时长伪影：120 块
+    在 192k 只有 15360 个工作样本，CWT 包络尚未收敛（见
+    smoke_comp_workblock_depth 的订正说明）。以 720 块复测，
+    192k 深度 0.420 与 48k 的 0.419 一致，折叠路径在 192k 完整
+    工作；现按与 48k/96k 相同的真实压缩断言钉住。
 """
 import ctypes
 import math
@@ -121,15 +120,16 @@ def _open(sr):
     return h, set_i, set_f
 
 
-def run_binaural(sr, comp_on):
-    """几何 → 双耳 →（可选）comp 参数，返回 FL 稳态峰值。"""
+def run_binaural(sr, comp_on, blocks=120):
+    """几何 → 双耳 →（可选）comp 参数，返回 FL 稳态峰值。
+    blocks 可调：高率下须按工作时长放大块数（收敛伪影，见头注）。"""
     h, set_i, set_f = _open(sr)
     set_i("limiter.enable", 0)
     if comp_on:
         _comp_params(set_i, set_f)
     else:
         set_i("comp.enable", 0)
-    peak = _measure(h, sr)
+    peak = _measure(h, sr, blocks=blocks)
     dll.auradsp_destroy(h)
     return peak
 
@@ -170,9 +170,13 @@ rel96 = abs(r96 - r48) / r48 if r48 > 0 else 1.0
 check("双耳 96k 与 48k 压缩深度一致（相对差 < 35%）", rel96 < 0.35,
       "ratio48=%.3f ratio96=%.3f rel=%.3f" % (r48, r96, rel96))
 
-r192 = ratio(192000.0, (run_binaural(192000.0, False), run_binaural(192000.0, True)))
-check("双耳 192k 特征化钉：立体声路径 comp 当前不作用（0.95 < ratio <= 1.02，"
-      "R-ENG6 辖区）", 0.95 < r192 <= 1.02, "ratio192=%.3f" % r192)
+r192 = ratio(192000.0, (run_binaural(192000.0, False, blocks=720),
+                        run_binaural(192000.0, True, blocks=720)))
+check("双耳 192k 真实压缩（ratio < 0.65，长时协议）", r192 < 0.65,
+      "ratio192=%.3f" % r192)
+rel192 = abs(r192 - r48) / r48 if r48 > 0 else 1.0
+check("双耳 192k 与 48k 压缩深度一致（相对差 < 35%）", rel192 < 0.35,
+      "ratio48=%.3f ratio192=%.3f rel=%.3f" % (r48, r192, rel192))
 
 rrev = ratio(96000.0, (run_reversed_order(96000.0, False),
                        run_reversed_order(96000.0, True)))
