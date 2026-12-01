@@ -3216,7 +3216,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compResetFrequencies => '周波数をリセット';
 
   @override
-  String get compTransferIllustrative => 'グローバル伝達曲線の概念図';
+  String get compTransferIllustrative =>
+      '伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル';
 
   @override
   String get compModePairBadge => 'ペアモード（省電力）';

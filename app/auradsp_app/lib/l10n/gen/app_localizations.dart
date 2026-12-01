@@ -6067,7 +6067,7 @@ abstract class AppLocalizations {
   /// No description provided for @compTransferIllustrative.
   ///
   /// In zh, this message translates to:
-  /// **'全局传输曲线示意'**
+  /// **'传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平'**
   String get compTransferIllustrative;
 
   /// No description provided for @compModePairBadge.

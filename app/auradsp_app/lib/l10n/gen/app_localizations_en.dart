@@ -3357,7 +3357,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compTransferIllustrative =>
-      'Global transfer curve is illustrative';
+      'Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR';
 
   @override
   String get compModePairBadge => 'Pair Mode';

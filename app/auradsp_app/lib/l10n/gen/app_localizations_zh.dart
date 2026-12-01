@@ -3184,7 +3184,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compResetFrequencies => '重置频率';
 
   @override
-  String get compTransferIllustrative => '全局传输曲线示意';
+  String get compTransferIllustrative =>
+      '传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平';
 
   @override
   String get compModePairBadge => '性能模式：逐对';
