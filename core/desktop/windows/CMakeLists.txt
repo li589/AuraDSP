@@ -145,15 +145,6 @@ include("${API}/core_sources.cmake")
 add_library(auradsp_core STATIC
     ${AURADSP_CORE_LEGACY_C}
     ${AURADSP_CORE_CXX_SOURCES}
-    # BUILD-2（2026-12-01）：平台端口实现随核心同行。核心对象
-    # 自 M1 平台端口落地（9acfa7d9）起引用 platform::fopen_utf8/
-    # get_env，而 fs/env/log 实现此前只列在 auradsp_engine
-    # (SHARED) 目标上——只链 auradsp_core 的测试目标
-    # （dsp_boundary_test 等）在干净树链接期缺符号（CI J2/J5
-    # 实证）。实现归核心，引擎经核心传递获得，不再自列。
-    "${API}/platform/windows/fs_win.cpp"
-    "${API}/platform/windows/env_win.cpp"
-    "${API}/platform/windows/log_win.cpp"
 )
 target_include_directories(auradsp_core PUBLIC
     "${API}"
@@ -200,9 +191,15 @@ set_property(TARGET auradsp_wincompat PROPERTY MSVC_RUNTIME_LIBRARY "MultiThread
 # 引擎 DLL：核心 + Windows 平台适配（M1/M2 唯一 OS 落点）+ 插件子系统。
 add_library(auradsp_engine SHARED
     # M1 平台隔离（2026-10-29）：核心只依赖 platform/port 端口声明；
-    # Windows 实现（fs/env/log）已归 auradsp_core（BUILD-2，
-    # 2026-12-01），经核心传递，仍是唯一 OS 落点（含 Win7
-    # CreateFile2 回退，见 auradsp_wincompat）。
+    # M1 平台隔离（2026-10-29）：核心只依赖 platform/port 端口声明；
+    # Windows 实现（fs/env/log）直编入引擎，仍是唯一 OS 落点（含
+    # Win7 CreateFile2 回退，见 auradsp_wincompat）。平台隔离门
+    # （smoke_platform_isolation R6）钉此分层：core 零 platform/
+    # 源、实现归 engine——核心直链的测试目标自带实现副本（见
+    # dsp_boundary_test），不得把实现挪进 core。
+    "${API}/platform/windows/fs_win.cpp"
+    "${API}/platform/windows/env_win.cpp"
+    "${API}/platform/windows/log_win.cpp"
     ${AURADSP_ENGINE_PLUGIN_SOURCES}
     "${API}/auradsp_engine.def"
 )
@@ -311,8 +308,15 @@ add_executable(dsp_boundary_test
     "${API}/dsp/dsp_mc_reverb.cpp"
     "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
     # BUILD-2（2026-12-01）：handle 内嵌插件状态的生命周期桩，
-    # NO_PLUGINS 配置下组件永不构造，见该文件头注。
+    # 桩配置下组件永不构造，见该文件头注。
     "${API}/plugins/integration/plugin_engine_state_stub.cpp"
+    # BUILD-2（2026-12-01）：核心对象引用的平台端口实现——分层
+    # 纪律（平台隔离门 R6）要求实现只归 engine 目标、core 保持
+    # 零 platform/ 源，故核心直链的本目标自带一份实现副本（与
+    # dsp_mc_reverb.cpp 直编同例）。
+    "${API}/platform/windows/fs_win.cpp"
+    "${API}/platform/windows/env_win.cpp"
+    "${API}/platform/windows/log_win.cpp"
 )
 target_include_directories(dsp_boundary_test PRIVATE
     "${API}" "${API}/plugins/api" "${API}/plugins/driver")
@@ -412,11 +416,6 @@ if(AURADSP_BUILD_APO_ENGINE)
     add_library(auradsp_core_apo STATIC
         ${AURADSP_CORE_LEGACY_C}
         ${AURADSP_CORE_CXX_SOURCES}
-        # BUILD-2（2026-12-01）：与 auradsp_core 同口径，平台
-        # 端口实现（fs/env/log）归核心，见 auradsp_core 处注记。
-        "${API}/platform/windows/fs_win.cpp"
-        "${API}/platform/windows/env_win.cpp"
-        "${API}/platform/windows/log_win.cpp"
     )
     target_include_directories(auradsp_core_apo PUBLIC
         "${API}"
@@ -458,7 +457,9 @@ if(AURADSP_BUILD_APO_ENGINE)
             "${API}/plugins/integration/plugin_abi_stub.cpp")
     endif()
     add_library(auradsp_engine_apo SHARED
-        # fs/env/log 已归 auradsp_core_apo（BUILD-2，2026-12-01）。
+        "${API}/platform/windows/fs_win.cpp"
+        "${API}/platform/windows/env_win.cpp"
+        "${API}/platform/windows/log_win.cpp"
         ${APO_PLUGIN_SRCS}
         "${API}/auradsp_engine.def"
     )
