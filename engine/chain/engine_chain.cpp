@@ -61,6 +61,25 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.ddc_ready.load(std::memory_order_relaxed)) {
         ms += LatencyMs(kLatDdc, lat_sr);
     }
+    /* [R-ENG6-A] 攒块量子的有效块长：立体声族（非离散 MC）comp 开启
+     * 且宿主块工作帧 <256 时，链实际按 Q 设备帧处理（见
+     * process_stereo_chain 包装层）——comp 的启动缺额 D 与 arbmag
+     * 的单块延迟按 Q 的工作帧算，另加 Q-宿主块 的设备帧纯延迟。
+     * 整除情形下 D 的减少恰抵纯延迟项，总值与旧口径恒等。 */
+    size_t effDevBlk = 0;   /* 0 = 未量化，沿用 lat_block_frames 口径 */
+    if (!mcIndependent &&
+        h->p.comp_enable.load(std::memory_order_relaxed)) {
+        size_t devBlk0 = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+        if (devBlk0 == 0) devBlk0 = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        if (devBlk0 > 0 && wsr > 0.0 && (double)devBlk0 * wsr < 256.0 * sr) {
+            int q = comp_quantum_frames(sr, wsr);
+            if (q > h->alloc_block) q = h->alloc_block;
+            if (q > (int)devBlk0) {
+                effDevBlk = (size_t)q;
+                ms += FramesToMs((double)(q - (int)devBlk0), sr);
+            }
+        }
+    }
     if (h->p.comp_enable.load(std::memory_order_relaxed)) {
         /* D7 + B1-d：comp 的延迟 = (fftLen - ovpLen) 帧（随 tfresolution 变）+ 启动
          * 缺额 D。D 与「块长是否整除 hop」有关，不是 0/全有 的二值门槛：
@@ -74,8 +93,12 @@ void compute_latency(auradsp_handle h, double* out_ms) {
              * 换算成工作域帧数后才能和 ovpLen 比。首次处理前为 0 时回落
              * 创建时的 max_block（一块的上界）。E-03：读 RT 侧维护的原子
              * 快照，避免直接读 vendor 结构里的非原子字段。 */
-            size_t devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
-            if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+            /* R-ENG6-A：量化生效时按有效块长（Q）算 D。 */
+            size_t devBlk = effDevBlk;
+            if (devBlk == 0) {
+                devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+                if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+            }
             const size_t workBlk = (size_t)((double)devBlk * compBlockRatio + 0.5);
             const unsigned int deficit = CompressorStartupDeficit(
                 (unsigned int)cp.ovpLen, (unsigned int)workBlk);
@@ -88,8 +111,12 @@ void compute_latency(auradsp_handle h, double* out_ms) {
          * 块长加载 IR）。块长存的是设备域帧数，先折到工作域，
          * 再按工作域采样率换算——两者相除即真实时长。为 0（尚未处理过任何
          * 块）时回落引擎创建时给的 max_block，它正是一块的上界。 */
-        size_t devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
-        if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        /* R-ENG6-A：量化生效时 arbmag 实际按 Q 块处理，同口径。 */
+        size_t devBlk = effDevBlk;
+        if (devBlk == 0) {
+            devBlk = (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+            if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        }
         const size_t workBlk = (size_t)((double)devBlk * compBlockRatio + 0.5);
         ms += FramesToMs((double)workBlk, compLatSr);
     }
@@ -407,6 +434,12 @@ void reset_channel_state_rt(auradsp_handle h) {
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->upmix_hold[c] = 0;
     }
+
+    /* 13. [R-ENG6-A] 攒块量化残量（几何切换后不得把旧拓扑的攒块
+     * 音频放进新拓扑的输出）。 */
+    h->quant_in_fill = 0;
+    h->quant_out_head = 0;
+    h->quant_out_fill = 0;
 }
 
 
@@ -1621,8 +1654,8 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
 }
 
 
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
-                          int frames, bool skip_spatial);
+void process_stereo_chain_impl(auradsp_handle h, const float* src, float* dst,
+                               int frames, bool skip_spatial);
 
 
 
@@ -1896,7 +1929,7 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  * 这一不变式，不会出现两套效果逻辑各自漂移。
  * src 为只读输入，dst 为就地处理的工作区与输出。
  */
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+void process_stereo_chain_impl(auradsp_handle h, const float* src, float* dst,
                                  int frames, bool skip_spatial) {
     /* [Phase B] 立体声链只产生 L/R 两列 stage 数据——把有效列数钉回 2，
      * 阻断矩阵/双耳模式下读到上一次 MC 模式的陈旧 stage_peak_ch。 */
@@ -2031,4 +2064,82 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
 
     /* [审查 M1 2026-11-24] 同 MC 链：卫士补到 Stage 4 之后作最后写者。 */
     final_sample_guard(dst, frames * 2);
+}
+
+/* [R-ENG6-A 攒块量化包装层]（user 裁定 2026-12-01，方案 A）
+ *
+ * 机理：多段压缩深度取决于每次 StageSet 调用的工作帧 W =
+ * 块长 × jdsp.fs / 设备率；W<256 时 CWT 帧反演的边界效应吃掉
+ * 增益包络（192k+512 块与 48k+128 块同为 W=128、深度同等退化，
+ * 特征化见 smoke_comp_workblock_depth）。本包装层在 comp 开启
+ * 且 W<256 时把链的调用量化到 Q 设备帧（comp_quantum_frames）：
+ * 输入先进 quant_in 累积，满 Q 才整块过链，输出经 quant_out
+ * 按宿主块长逐块放出——稳态附加延迟恒为 Q-块长 帧（设备域），
+ * compute_latency 以有效块长口径如实上报（启动缺额 D 按 Q 的
+ * 工作帧算、另加 Q-块长 的设备帧项，两项之和与旧口径在整除
+ * 情形下恒等，见 compute_latency 内注）。
+ *
+ * 纪律：RT 线程零分配/零锁（缓冲 create 时预分配，失败回落
+ * 直通）；comp 关或 W>=256 时量子=宿主块长，残量按 FIFO 顺序
+ * 在数块内自然排空、延迟回落为 0，不设冲洗特例；链内各级
+ * （GR 发布、viz 抽头）随量子节拍更新，属预期。离散 MC 链不
+ * 经此层（其 comp 在设备率直跑、无 ASRC 工作帧概念）。 */
+void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+                          int frames, bool skip_spatial) {
+    if (!h->quant_in || !h->quant_out || frames <= 0) {
+        process_stereo_chain_impl(h, src, dst, frames, skip_spatial);
+        return;
+    }
+    const bool comp_on =
+        h->p.comp_enable.load(std::memory_order_relaxed) != 0;
+    const double sr = (double)h->sample_rate;
+    const double wfs = (double)h->jdsp.fs;
+    const bool want = comp_on && wfs > 0.0 &&
+                      (double)frames * wfs < 256.0 * sr;
+    int quantum = want ? comp_quantum_frames(sr, wfs) : frames;
+    /* 量子不得越内部容量（极端低率+极小 max_block 的角落）：钳后
+     * 深度修复打折但内存安全；compute_latency 用同一钳口径。 */
+    if (quantum > h->alloc_block) quantum = h->alloc_block;
+    if (quantum <= frames && h->quant_in_fill == 0 &&
+        h->quant_out_fill == 0) {
+        process_stereo_chain_impl(h, src, dst, frames, skip_spatial);
+        return;
+    }
+    /* 入队：quant_in 头恒在 0（每量子后 memmove 压实）。 */
+    memcpy(h->quant_in + (size_t)h->quant_in_fill * 2, src,
+           (size_t)frames * 2 * sizeof(float));
+    h->quant_in_fill += frames;
+    while (h->quant_in_fill >= quantum) {
+        float* out_tail = h->quant_out +
+            (size_t)(h->quant_out_head + h->quant_out_fill) * 2;
+        process_stereo_chain_impl(h, h->quant_in, out_tail, quantum,
+                                  skip_spatial);
+        h->quant_out_fill += quantum;
+        h->quant_in_fill -= quantum;
+        if (h->quant_in_fill > 0) {
+            memmove(h->quant_in, h->quant_in + (size_t)quantum * 2,
+                    (size_t)h->quant_in_fill * 2 * sizeof(float));
+        }
+    }
+    const int take =
+        frames < h->quant_out_fill ? frames : h->quant_out_fill;
+    if (take > 0) {
+        memcpy(dst, h->quant_out + (size_t)h->quant_out_head * 2,
+               (size_t)take * 2 * sizeof(float));
+        h->quant_out_head += take;
+        h->quant_out_fill -= take;
+        if (h->quant_out_fill == 0) {
+            h->quant_out_head = 0;
+        } else if (h->quant_out_head >= h->alloc_block) {
+            /* 读头漂移压实：可读量 < Q+块长，搬移量有界。 */
+            memmove(h->quant_out, h->quant_out + (size_t)h->quant_out_head * 2,
+                    (size_t)h->quant_out_fill * 2 * sizeof(float));
+            h->quant_out_head = 0;
+        }
+    }
+    if (take < frames) {
+        /* 啜饮期（首个量子未满）或排空尾段：无可放出样本，补零。 */
+        memset(dst + (size_t)take * 2, 0,
+               (size_t)(frames - take) * 2 * sizeof(float));
+    }
 }

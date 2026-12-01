@@ -546,6 +546,17 @@ constexpr CompLatencyProfile kCompLatProfile[4] = {
     {3,    0,   0,    0},   /* Gammatone 时域多带 */
 };
 
+/* [R-ENG6-A] 立体声链攒块量子（设备帧）：多段压缩的深度取决于
+ * 每次 StageSet 调用的工作帧 W=块长×工作率/设备率，W<256 时被
+ * CWT 帧反演的边界效应吃掉（特征化：smoke_comp_workblock_depth）。
+ * 量子 Q 取使 W 恰达 256 的设备帧数：48k→256、96k→512、192k→1024。
+ * create 按最坏工作率（44.1k）算容量上界，运行时按 jdsp.fs 实算。 */
+inline int comp_quantum_frames(double sr, double work_fs) {
+    if (!(sr > 0.0) || !(work_fs > 0.0)) return 256;
+    const int q = (int)(256.0 * sr / work_fs + 0.999999);
+    return q < 1 ? 1 : q;
+}
+
 /* ASRC 附加延迟（D7）。
  *
  * 实测（脉冲响应法 + 三点抛物线亚样本插值）：96k −0.0064ms、192k −0.0278ms、
@@ -975,6 +986,17 @@ struct auradsp_handle_s {
     std::atomic<int32_t> active_mode{0};
     float* mx_scratch = nullptr;         /* max_block*kMxMaxChannels，留存各声道 */
     float* mx_stereo = nullptr;          /* max_block*2，下混后的立体声链输出 */
+    /* [R-ENG6-A 攒块量化] 立体声链输入/输出线性缓冲（create 分配，
+     * RT 独占）：comp 开启且宿主块工作帧 W<256 时，链按 Q 设备帧
+     * 量子处理（见 engine_chain.cpp process_stereo_chain 包装层），
+     * 输出恒延迟 Q-块长 帧，由 compute_latency 如实上报。容量按
+     * 2*alloc_block + max_block 帧（×2 声道）留足环绕余量。 */
+    float* quant_in = nullptr;
+    float* quant_out = nullptr;
+    int quant_in_fill = 0;    /* quant_in 中待处理帧数（头恒在 0） */
+    int quant_out_head = 0;   /* quant_out 读头（帧） */
+    int quant_out_fill = 0;   /* quant_out 中可读帧数 */
+    int alloc_block = 0;      /* 内部缓冲容量帧数 = max(max_block, 量子上界) */
     /* [channels.upmix_fill] 源活动保持窗（帧，RT 独占；0=该声道不填充）。
      * 严格零判定 + ~250ms 保持，避免乐句间隙/静音段来回跳变。 */
     int upmix_hold[kMxMaxChannels] = {};
