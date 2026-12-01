@@ -1,18 +1,19 @@
-// plugin_engine_state_stub.cpp — NO_PLUGINS 配置的插件状态生命周期
-// 桩（BUILD-2，2026-12-01），与 plugin_chain_adapter_stub.cpp /
-// plugin_abi_stub.cpp 同属 CP-02 桩族。
+// plugin_engine_state_stub.cpp — 桩配置（链 adapter 被桩替代）的
+// 插件状态生命周期桩（BUILD-2，2026-12-01），与
+// plugin_chain_adapter_stub.cpp / plugin_abi_stub.cpp 同属 CP-02
+// 桩族。
 //
 // 背景：PluginEngineState 被 engine_internal.h 的 handle 按值内嵌，
 // 凡 auradsp_create 的链接者都需要其 ctor/dtor；其析构又经
 // unique_ptr 需要 PluginChainComponent 的 ctor/dtor。真实实现
 // （plugin_engine_state.cpp + plugin_chain_component.cpp）在插件
-// 源表里，NO_PLUGINS 的核心直链目标（如 dsp_boundary_test）链接
-// 期缺这四个符号（2026-11-28 该测试注册进双平台 CMake 时引入，
-// CI J2/J5 干净树实证）。
+// 源表里，核心直链目标（如 dsp_boundary_test）链接期缺这四个
+// 符号（2026-11-28 该测试注册进双平台 CMake 时引入，CI J2/J5
+// 干净树实证）。
 //
-// 语义：NO_PLUGINS 配置下链组件永不被构造——构造点只在真实的
-// adapter/host 代码里，该配置下全部被桩替代，故 state.chain 恒
-// 为 nullptr，本文件的 defaulted 生命周期与真实实现行为等价。
+// 语义：桩配置下链组件永不被构造——构造点只在真实的 adapter
+// 代码里，该配置下 adapter 已被桩替代，故 state.chain 恒为
+// nullptr，本文件的 defaulted 生命周期与真实实现行为等价。
 // 若将来有人在桩配置下构造组件，prepare/process 等成员符号会
 // 在链接期缺失——按构造失败关闭，不会静默跑偏。
 //

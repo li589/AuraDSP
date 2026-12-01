@@ -340,19 +340,29 @@ add_test(NAME probe_topology_test COMMAND probe_topology_test)
 set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
 
 # Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
-# here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
+# here because the test calls mc_reverb_process_mc directly.
+# BUILD-2 视图对齐（2026-12-01）：本目标的 TU 与 auradsp_core 必须对
+# engine_internal.h 的 handle 布局有一致视图——AURADSP_NO_PLUGINS 只在
+# 插件关闭时与 core 同步定义（与 core 自身的条件同式）。此前无条件
+# 定义：PLUGINS=ON 时测试 TU 看到的 handle 缺 plugin 成员、尺寸偏小，
+# 其隐式 ctor COMDAT 被链接器选中后 create 不构造 plugin 状态，
+# destroy 却按 core 视图析构该成员（读到垃圾指针）——Windows 干净
+# 构建 conv_alloc_fail 在 auradsp_destroy 崩溃（0xC0000005），Linux
+# 因新页清零侥幸无感。桩 TU 本身不依赖该宏。
 add_executable(dsp_boundary_test
     "${API}/tests/dsp_boundary_test.cpp"
     "${API}/dsp/dsp_mc_reverb.cpp"
     "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
     # BUILD-2（2026-12-01）：handle 内嵌插件状态的生命周期桩，
-    # NO_PLUGINS 配置下组件永不构造，见该文件头注。
+    # 桩配置下组件永不构造，见该文件头注。
     "${API}/plugins/integration/plugin_engine_state_stub.cpp"
 )
 target_include_directories(dsp_boundary_test PRIVATE
     "${API}" "${API}/plugins/api" "${API}/plugins/driver")
 target_link_libraries(dsp_boundary_test PRIVATE auradsp_core_static Threads::Threads m)
-target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
+if(NOT AURADSP_ENABLE_PLUGINS)
+    target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
+endif()
 target_compile_options(dsp_boundary_test PRIVATE
     -include "${API}/auradsp_gcc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)

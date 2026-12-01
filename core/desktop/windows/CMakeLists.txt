@@ -318,8 +318,17 @@ target_include_directories(dsp_boundary_test PRIVATE
     "${API}" "${API}/plugins/api" "${API}/plugins/driver")
 target_link_libraries(dsp_boundary_test PRIVATE auradsp_core)
 target_compile_definitions(dsp_boundary_test PRIVATE
-    AURADSP_NO_PLUGINS=1 NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
     WINVER=0x0601 NTDDI_VERSION=0x06010000)
+# BUILD-2 视图对齐（2026-12-01）：handle 布局视图必须与 auradsp_core
+# 一致——AURADSP_NO_PLUGINS 只在插件关闭时与 core 同步定义（与 core
+# 自身的条件同式）。此前无条件定义导致 PLUGINS=ON 时测试 TU 的
+# handle 缺 plugin 成员，其隐式 ctor COMDAT 被选中后 create 不构造
+# plugin 状态、destroy 按 core 视图析构垃圾指针，Windows 干净构建
+# conv_alloc_fail 在 auradsp_destroy 崩溃（0xC0000005）。
+if(NOT AURADSP_ENABLE_PLUGINS)
+    target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
+endif()
 target_compile_options(dsp_boundary_test PRIVATE
     /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
