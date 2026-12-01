@@ -43,6 +43,11 @@ WINDOWS_ONLY = {
     # isWindows 门（非 Windows 恒 null 不钳制）——断言对象是
     # Windows 驱动档位范式本身，与本清单同口径。
     "test/asio_virtual_channels_test.dart",
+    # 跨后端可视化矩阵（2026-12-01 J6 定罪补登记）：文件头
+    # @TestOn('windows') 声明 Windows 专属，但漏登记本清单——
+    # Linux 上被逐文件显式调用时 flutter test 以 rc=79 秒退，
+    # 三次重试皆然，J6 自该文件入库起恒红。
+    "test/viz_backend_matrix_test.dart",
 }
 
 
