@@ -10,16 +10,19 @@ VB 自愈——桥重启使代际重对齐）。收敛靠结构保证，本 smok
 
 背景（宾机复测缺陷①，2026-12-01 定罪）：泵的几何门是 fail-closed
 ——任一组 active != 桥存 requested 即整块静音、零输入推进激活。
-推进只认存量 requested：若某组的 stored requested 被污染成活句柄
-永远到不了的值（既非其 active、亦非其 pending），process_geometry
+推进只认存量 requested：若某组的 stored requested 成为活句柄永远
+到不了的值（既非其 active、亦非其 pending），process_geometry
 恒回 E_STATE，该组永不收敛、全桥永久静音，只有模式循环（全桥
-重建）能救。污染路径：VmRequestGroupGeometry 在请求返回后无条件
-发布 stored——请求在途时该组句柄被生命周期销毁重建的话，发布的是
-已死句柄的代际，而新句柄自己的请求发布会被这笔迟到发布覆盖。
+重建）能救。分歧来源是控制面交错（几何事务 × 组生命周期重建的
+发布顺序），且发布点无法加句柄复验（建组协议先请求后发布句柄），
+故收敛必须靠「防分歧（回滚完整性）+ 分歧自愈（看门狗）」两层。
 
 契约：
-  1. VmRequestGroupGeometry 发布 stored 前必须复验句柄仍是请求时
-     的那个（c->eng[g] != engine 则不发布、报失败走事务回滚）；
+  1. 建组协议「先请求几何、后发布句柄」不得被破坏：CreateGroup-
+     EngineLocked 必须先 MirrorReplayOne（内含 RequestGroupGeometry）
+     后 InterlockedExchangePointer 发布句柄；VmRequestGroupGeometry
+     不得加句柄复验（vm_parallel_test ReplaceGroup 已钉住该顺序，
+     复验曾实测把 geometry 场景打红——2026-12-01 修复轮教训）。
   2. VmApplyWorkGeometry 回滚时，旧声道数非法（0=从未请求过）必须
      回落到创建默认 2 再发回滚请求，不得静默跳过留下新几何；
   3. 桥内有几何看门狗：由 GroupLoadWorker 周期驱动；仅在泵报告
@@ -69,10 +72,14 @@ def func_body(src, signature):
 pump = open(PUMP, encoding="utf-8").read()
 vm = open(VM, encoding="utf-8").read()
 
-# 1. 发布前句柄复验
+# 1. 建组协议顺序：先请求（含于 MirrorReplayOne）后发布句柄
+body = func_body(vm, "static bool CreateGroupEngineLocked(int g, float sr)")
+check("CreateGroupEngineLocked 先回放请求后发布句柄",
+      0 <= body.find("MirrorReplayOne") <
+      body.find("InterlockedExchangePointer"))
 body = func_body(pump, "inline bool VmRequestGroupGeometry(PumpCtx* c, int g,")
-check("VmRequestGroupGeometry 发布前复验句柄",
-      "c->eng[g] != engine" in body)
+check("VmRequestGroupGeometry 无句柄复验（协议不兼容）",
+      "c->eng[g] != engine" not in body)
 
 # 2. 回滚旧声道数回落
 body = func_body(pump, "inline int VmApplyWorkGeometry(PumpCtx* c,")
@@ -81,7 +88,7 @@ check("VmApplyWorkGeometry 回滚旧声道数有合法回落",
 
 # 3. 几何看门狗
 check("看门狗阈值常量在位", "kGeometryWatchdogMs" in vm)
-body = func_body(vm, "static void GeometryWatchdogTick()")
+body = func_body(vm, "GeometryWatchdogTick() {")
 check("GeometryWatchdogTick 定义在位", len(body) > 0)
 check("看门狗以未就绪为门", "curGeometryReady" in body)
 check("看门狗以 ApplyWorkGeometry 自愈", "ApplyWorkGeometry" in body)

@@ -202,6 +202,9 @@ static void InitProtectObs() {
     InterlockedExchange(&g_loadSuspending, 0);
 }
 
+// 几何看门狗（定义在 ApplyWorkGeometry 之后）：几何分歧自愈巡检。
+static void GeometryWatchdogTick();
+
 // 守卫一次轮询（后台补齐线程调用，非 RT）。所有引擎/链操作都在本线程，
 // RT 路径零新增成本。
 static void ProtectTick() {
@@ -576,6 +579,7 @@ static void GroupLoadWorker() {
             if (suspend) EndLoadSuspensionIfIdle();
         }
         ProtectTick();
+        GeometryWatchdogTick();
     }
 }
 
@@ -798,6 +802,79 @@ int ApplyWorkGeometry(int32_t requestedChannels, int32_t requestedMode) {
 
 int ApplyWorkChannels(FnEngSetParam, int32_t requested) {
     return ApplyWorkGeometry(requested, RequestedWorkMode());
+}
+
+// 几何看门狗（2026-12-01 宾机复测缺陷①）：泵的几何门 fail-closed，
+// stored requested 一旦成为活句柄到不了的值（发布竞态见 VmPumpCore
+// 的发布前复验；跨组回滚分歧见 VmApplyWorkGeometry），推进恒回
+// E_STATE、全桥永久静音且无自愈路径——宾机实证只能靠切模式全桥
+// 重建恢复。此处由后台 worker 周期巡检：泵在出帧、几何未就绪、且
+// 分歧（某组 active 与 stored 不符，或各组 stored 彼此不一致）持续
+// 超过阈值时，以当前工作几何重发一笔 ApplyWorkGeometry 事务。引擎
+// 对相同 pending 的重请求返回其当前代际，stored 由此被修正；正常
+// 瞬态收敛在阈值内完成、不被打扰；重发后重新计窗避免连发。
+static const uint64_t kGeometryWatchdogMs = 1500;
+static uint64_t g_geomStuckSince = 0;
+static uint64_t g_geomLastFrames = 0;
+
+static void GeometryWatchdogTick() {
+    if (!InterlockedCompareExchange(&g_b.running, 0, 0) ||
+        !ProcessingAbiReady() || LiveEngineCount() <= 0) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    const uint64_t frames = g_b.ctx.frames;
+    if (frames == g_geomLastFrames) {
+        // 泵没在出帧（Voicemeeter 未启动等）：几何无从收敛也不必收敛。
+        g_geomStuckSince = 0;
+        return;
+    }
+    g_geomLastFrames = frames;
+    if (InterlockedCompareExchange(&g_b.ctx.curGeometryReady, 0, 0) != 0) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    bool diverged = false;
+    int32_t commonCh = -1, commonMode = -1;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        void* e = g_b.ctx.eng[g];
+        if (!e) continue;
+        auradsp_geometry active{0, 0, 0};
+        if (g_b.ctx.getActiveGeometry(e, &active) != AURADSP_OK) {
+            diverged = true;
+            break;
+        }
+        const uint64_t req = (uint64_t)InterlockedCompareExchange64(
+            &g_b.ctx.requestedGeneration[g], 0, 0);
+        const int32_t ch = InterlockedCompareExchange(
+            &g_b.ctx.requestedChannels[g], 0, 0);
+        const int32_t mode = InterlockedCompareExchange(
+            &g_b.ctx.requestedMode[g], 0, 0);
+        if (active.generation != req || active.channels != ch ||
+            active.mode != mode) {
+            diverged = true;
+            break;
+        }
+        if (commonCh < 0) {
+            commonCh = ch;
+            commonMode = mode;
+        } else if (ch != commonCh || mode != commonMode) {
+            diverged = true;
+            break;
+        }
+    }
+    if (!diverged) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    const uint64_t now = GetTickCount64();
+    if (g_geomStuckSince == 0) {
+        g_geomStuckSince = now;
+        return;
+    }
+    if (now - g_geomStuckSince < kGeometryWatchdogMs) return;
+    g_geomStuckSince = now;
+    (void)ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode());
 }
 
 // 重建回放后只发一代组合几何（缺失/非法按 2ch 矩阵），不直接改泵影子。

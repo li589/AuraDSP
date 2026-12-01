@@ -271,6 +271,11 @@ inline bool VmRequestGroupGeometry(PumpCtx* c, int g, void* engine,
     if (c->requestGeometry(engine, channels, mode, &generation) != AURADSP_OK ||
         generation == 0)
         return false;
+    // 注意：此处不得复验 c->eng[g] == engine。生产建引擎协议是「先请求
+    // 几何、后发布句柄」（CreateGroupEngineLocked / 启动建组皆然，
+    // vm_parallel_test 的 ReplaceGroup 钉住该顺序）——请求时句柄尚未
+    // 入 ctx.eng，复验会把合法建组打成失败。stored 与活句柄的竞态
+    // 分歧由桥侧几何看门狗兜底收敛（VmBridge GeometryWatchdogTick）。
     InterlockedExchange(&c->requestedChannels[g], channels);
     InterlockedExchange(&c->requestedMode[g], mode);
     InterlockedExchange64(&c->requestedGeneration[g], (LONGLONG)generation);
@@ -315,8 +320,16 @@ inline int VmApplyWorkGeometry(PumpCtx* c, int32_t requestedChannels,
         int rolledBack = 0;
         for (int g = 0; g < PumpCtx::kMaxGroups && rolledBack < ok; ++g) {
             if (!c->eng[g]) continue;
-            (void)VmRequestGroupGeometry(c, g, c->eng[g], oldChannels[g],
-                                         oldMode[g]);
+            // 旧声道数非法（0 = 该组从未被请求过）时回落到创建默认 2：
+            // 直接拿 0 发请求会被参数校验拒掉、回滚静默落空，该组会
+            // 留在新几何上与其余回滚组跨组分歧（全组各自合拢、泵门
+            // 永不就绪）。回落值与引擎创建默认一致。
+            const int32_t rbCh =
+                (oldChannels[g] == 4 || oldChannels[g] == 6 ||
+                 oldChannels[g] == 8)
+                    ? oldChannels[g]
+                    : 2;
+            (void)VmRequestGroupGeometry(c, g, c->eng[g], rbCh, oldMode[g]);
             ++rolledBack;
         }
         return 0;
