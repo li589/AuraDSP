@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <fstream>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -753,6 +754,183 @@ void test_compressor_commit_retry() {
 }
 }
 
+/* R-E02: convolver allocation-failure injection.
+ * A failed (OOM) IR reload must retain the previous IR and keep the
+ * output bit-identical; the RT process path must never consume the
+ * injection countdown (it performs no convolver-path allocation);
+ * oversized / illegal block lengths are rejected at create and
+ * clamped at process. */
+bool write_float_wav(const char* path, int sample_rate, int frames) {
+    std::ofstream f(path, std::ios::binary);
+    if (!f) return false;
+    const int ch = 2;
+    const int data_bytes = frames * ch * 4;
+    auto w32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
+    auto w16 = [&](uint16_t v) { f.write((const char*)&v, 2); };
+    f.write("RIFF", 4); w32((uint32_t)(36 + data_bytes)); f.write("WAVE", 4);
+    f.write("fmt ", 4); w32(16); w16(3); w16((uint16_t)ch);
+    w32((uint32_t)sample_rate); w32((uint32_t)(sample_rate * ch * 4));
+    w16((uint16_t)(ch * 4)); w16(32);
+    f.write("data", 4); w32((uint32_t)data_bytes);
+    for (int i = 0; i < frames; ++i) {
+        float l = 0.0f, r = 0.0f;
+        if (i == 0) { l = 1.0f; r = 0.8f; }
+        if (i == 10) { l = 0.5f; }
+        f.write((const char*)&l, 4);
+        f.write((const char*)&r, 4);
+    }
+    return f.good();
+}
+
+void test_convolver_alloc_failure() {
+    const char* ir48 = "conv_alloc_ir48.wav";
+    const char* ir44 = "conv_alloc_ir44.wav";
+    Check(write_float_wav(ir48, 48000, 128), "write 48k IR fixture");
+    Check(write_float_wav(ir44, 44100, 128), "write 44.1k IR fixture");
+
+    auto set_i = [](auradsp_handle h, const char* id, int v) {
+        return auradsp_set_param(h, id, &v, 4);
+    };
+    auto set_f = [](auradsp_handle h, const char* id, float v) {
+        return auradsp_set_param(h, id, &v, 4);
+    };
+    auto set_path = [](auradsp_handle h, const char* p) {
+        return auradsp_set_param(h, "convolver.ir.path", p,
+                                 (uint32_t)std::strlen(p));
+    };
+    auto get_i = [](auradsp_handle h, const char* id) {
+        int32_t v = -1;
+        auradsp_get_param(h, id, &v, 4);
+        return v;
+    };
+    const int kBlocks = 6, kBlock = 512;
+    auto run_sequence = [&](auradsp_handle h, std::vector<float>& out) {
+        out.assign((size_t)kBlocks * kBlock * 2, 0.0f);
+        std::vector<float> in((size_t)kBlock * 2, 0.0f);
+        in[0] = 1.0f; in[1] = 1.0f;
+        for (int b = 0; b < kBlocks; ++b) {
+            auradsp_process(h, in.data(),
+                            out.data() + (size_t)b * kBlock * 2, kBlock);
+            std::fill(in.begin(), in.end(), 0.0f);
+        }
+    };
+    auto load_and_enable = [&](const char* path) {
+        auradsp_handle h = auradsp_create(48000.0f, kBlock);
+        if (!h) return h;
+        set_path(h, path);
+        set_i(h, "convolver.enable", 1);
+        set_f(h, "convolver.mix", 1.0f);
+        return h;
+    };
+
+    /* Reference: fresh engine, IR loaded, fixed impulse sequence. */
+    auradsp_handle ref = load_and_enable(ir48);
+    Check(ref != nullptr, "create reference engine");
+    Check(get_i(ref, "convolver.ready") == 1, "reference IR ready");
+    Check(get_i(ref, "convolver.ir.frames") == 128, "reference IR frames");
+    std::vector<float> ref_out;
+    if (ref) run_sequence(ref, ref_out);
+    double tail = 0.0;
+    for (size_t i = 2; i < (size_t)kBlock * 2; ++i)
+        tail += (double)ref_out[i] * ref_out[i];
+    Check(tail > 1e-4, "convolver tail present (IR echo audible)");
+
+    /* RT path consumes no convolver-path allocation. */
+    g_conv_alloc_fail_countdown.store(5);
+    {
+        std::vector<float> scratch;
+        if (ref) run_sequence(ref, scratch);
+    }
+    Check(g_conv_alloc_fail_countdown.load() == 5,
+          "process path must not consume the alloc-failure countdown");
+    g_conv_alloc_fail_countdown.store(0);
+
+    /* Failure at each allocation point retains the old IR exactly. */
+    for (int arm : {1, 2, 3}) {
+        auradsp_handle h = load_and_enable(ir48);
+        Check(h != nullptr, "create victim engine");
+        if (!h) continue;
+        g_conv_alloc_fail_countdown.store(arm);
+        const auradsp_status st = set_path(h, ir48);
+        Check(st == AURADSP_E_IO, "injected OOM reload returns E_IO");
+        Check(g_conv_alloc_fail_countdown.load() == 0,
+              "countdown fully consumed by the failed reload");
+        Check(get_i(h, "convolver.ready") == 1,
+              "old IR retained after injected OOM");
+        Check(get_i(h, "convolver.ir.frames") == 128,
+              "old IR metadata retained after injected OOM");
+        std::vector<float> out;
+        run_sequence(h, out);
+        bool identical = out.size() == ref_out.size();
+        for (size_t i = 0; identical && i < out.size(); ++i)
+            identical = std::fabs(out[i] - ref_out[i]) < 1e-6f;
+        Check(identical, "output bit-identical after failed reload");
+        auradsp_destroy(h);
+    }
+
+    /* Resample-buffer failure (44.1k file on a 48k engine, arm=4:
+     * pbuf / file bytes / decode / resample) also retains. */
+    {
+        auradsp_handle h = load_and_enable(ir48);
+        Check(h != nullptr, "create resample victim engine");
+        if (h) {
+            g_conv_alloc_fail_countdown.store(4);
+            const auradsp_status st = set_path(h, ir44);
+            Check(st == AURADSP_E_IO, "resample OOM returns E_IO");
+            Check(get_i(h, "convolver.ready") == 1,
+                  "old IR retained after resample OOM");
+            Check(get_i(h, "convolver.ir.frames") == 128,
+                  "old IR frames retained after resample OOM");
+            /* Disarmed reload (the refresh path) succeeds afterwards. */
+            Check(set_path(h, ir44) == AURADSP_OK,
+                  "reload succeeds once injection is disarmed");
+            Check(get_i(h, "convolver.ir.frames") == 140,
+                  "resampled IR frames after successful refresh");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* Non-OOM failures keep the existing unload behaviour: only
+     * allocation failure retains the old IR (R-E02 scope). */
+    {
+        auradsp_handle h = load_and_enable(ir48);
+        Check(h != nullptr, "create io victim engine");
+        if (h) {
+            const auradsp_status st = set_path(h, "no_such_ir_file.wav");
+            Check(st == AURADSP_E_IO, "missing file returns E_IO (io)");
+            Check(get_i(h, "convolver.ready") == 0,
+                  "non-OOM load failure still unloads the old IR");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* Oversized / illegal block lengths. */
+    Check(auradsp_create(48000.0f, 0) == nullptr, "block 0 rejected");
+    Check(auradsp_create(48000.0f, -5) == nullptr, "negative block rejected");
+    Check(auradsp_create(48000.0f, 16385) == nullptr,
+          "block above desktop max rejected");
+    Check(auradsp_create(48000.0f, 1 << 20) == nullptr,
+          "1M block rejected");
+    {
+        auradsp_handle h = auradsp_create(48000.0f, kBlock);
+        Check(h != nullptr, "create clamp engine");
+        if (h) {
+            std::vector<float> in((size_t)8192 * 2, 0.25f);
+            std::vector<float> out((size_t)8192 * 2, 0.0f);
+            auradsp_process(h, in.data(), out.data(), 8192);
+            bool finite = true;
+            for (int i = 0; i < kBlock * 2; ++i)
+                finite = finite && std::isfinite(out[i]);
+            Check(finite, "oversized process call clamped, output finite");
+            auradsp_destroy(h);
+        }
+    }
+
+    if (ref) auradsp_destroy(ref);
+    std::remove(ir48);
+    std::remove(ir44);
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "liveprog";
     if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
@@ -765,6 +943,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
     else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
+    else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else failures += RunLiveProgBoundary();

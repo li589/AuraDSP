@@ -6,6 +6,21 @@
 #include "legacy/jdsp/Effects/eel2/dr_flac.h"
 
 
+/* R-E02 故障注入缝：见 engine_internal.h 的声明口径。 */
+std::atomic<int> g_conv_alloc_fail_countdown{0};
+
+void* conv_path_alloc(size_t bytes) {
+    int n = g_conv_alloc_fail_countdown.load(std::memory_order_relaxed);
+    while (n > 0) {
+        if (g_conv_alloc_fail_countdown.compare_exchange_weak(
+                n, n - 1, std::memory_order_relaxed)) {
+            if (n == 1) return nullptr; /* 命中：本次分配模拟失败 */
+            break;
+        }
+    }
+    return malloc(bytes);
+}
+
 /* ---- IR 文件加载 + 统一文件门卫（M4，规划 §5.2）----
  * 防线：L1 magic 嗅探（不信任扩展名）→ L2 尺寸限额 → L3 本函数在控制线程
  * （调用方不持锁，解码失败不连坐音频）→ L4 解码后健全性（NaN/Inf/声道/长度）。
@@ -147,6 +162,7 @@ void rebuild_hann(auradsp_handle h, int n) {
 
 auradsp_status load_ir_file(auradsp_handle h, const char* path) {
     /* L2：路径与文件尺寸限额 */
+    h->ir_load_failed_oom = false;
     if (!path || !path[0]) { set_error(h, "convolver.ir.path: invalid path (empty)"); return AURADSP_E_PARAM; }
     /* 审查修复 R-1：UTF-8 路径经平台端口打开（Windows 内部转 wide）。
      * R2（M6 审查遗留）：UTF-8 非法 → E_PARAM，OOM/打不开 → E_IO。 */
@@ -175,8 +191,8 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
         return AURADSP_E_PARAM;
     }
     rewind(fp);
-    unsigned char* bytes = (unsigned char*)malloc((size_t)fsize);
-    if (!bytes) { fclose(fp); set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
+    unsigned char* bytes = (unsigned char*)conv_path_alloc((size_t)fsize);
+    if (!bytes) { fclose(fp); h->ir_load_failed_oom = true; set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
     const size_t got = fread(bytes, 1, (size_t)fsize, fp);
     fclose(fp);
     if (got != (size_t)fsize) { free(bytes); set_error(h, "convolver.ir: io failed (read failed)"); return AURADSP_E_IO; }
@@ -217,8 +233,8 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
             set_error(h, "convolver.ir: file too large (max 16M frames / 64M samples)");
             return AURADSP_E_PARAM;
         }
-        data = (float*)malloc(frames * ch * sizeof(float));
-        if (!data) { drwav_uninit(&wav); free(bytes); set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
+        data = (float*)conv_path_alloc(frames * ch * sizeof(float));
+        if (!data) { drwav_uninit(&wav); free(bytes); h->ir_load_failed_oom = true; set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
         const drwav_uint64 rd = drwav_read_pcm_frames_f32(&wav, frames, data);
         drwav_uninit(&wav);
         if (rd != frames) { free(data); free(bytes); set_error(h, "convolver.ir: parse failed (WAV truncated)"); return AURADSP_E_PARAM; }
@@ -237,8 +253,8 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
             }
             return AURADSP_E_PARAM;
         }
-        data = (float*)malloc(frames * ch * sizeof(float));
-        if (!data) { drflac_close(flac); free(bytes); set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
+        data = (float*)conv_path_alloc(frames * ch * sizeof(float));
+        if (!data) { drflac_close(flac); free(bytes); h->ir_load_failed_oom = true; set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
         const drflac_uint64 rd = drflac_read_pcm_frames_f32(flac, frames, data);
         drflac_close(flac);
         if (rd != frames) { free(data); free(bytes); set_error(h, "convolver.ir: parse failed (FLAC truncated)"); return AURADSP_E_PARAM; }
@@ -303,8 +319,8 @@ const float maxIrSec = h->gate_max_ir_seconds.load(std::memory_order_relaxed);
             set_error(h, "convolver.ir: file too large (resampled length exceeds max 16M frames / 64M samples)");
             return AURADSP_E_PARAM;
         }
-        float* res = (float*)malloc(out_frames * ch * sizeof(float));
-        if (!res) { free(data); set_error(h, "convolver.ir: out of memory (resample)"); return AURADSP_E_IO; }
+        float* res = (float*)conv_path_alloc(out_frames * ch * sizeof(float));
+        if (!res) { free(data); h->ir_load_failed_oom = true; set_error(h, "convolver.ir: out of memory (resample)"); return AURADSP_E_IO; }
         memset(res, 0, out_frames * ch * sizeof(float));
         JamesDSPOfflineResampling(data, res, frames, out_frames, (int)ch, ratio);
         free(data);
@@ -313,6 +329,16 @@ const float maxIrSec = h->gate_max_ir_seconds.load(std::memory_order_relaxed);
 
     /* 交给 vendor：updateOld=1 → 存入 impulseResponseStorage（fs 变化可重建） */
     const int rc = Convolver1DLoadImpulseResponse(&h->jdsp, proc, ch, out_frames, 1);
+    if (rc == -2) {
+        /* R-E02：P-061 保证 -2 = 校验/存储副本分配在**触碰现有卷积器
+         * 之前**被拒（本路径的入参已过自家门卫，现实成因只剩存储
+         * 副本 OOM）。旧卷积器完好 → 按分配失败口径返回 E_IO，
+         * 元数据保留，由调用方决定不卸载（见 set_convolver_ir_path）。 */
+        free(proc);
+        h->ir_load_failed_oom = true;
+        set_error(h, "convolver.ir: out of memory (vendor storage copy)");
+        return AURADSP_E_IO;
+    }
     if (rc != 1) {
         free(proc);
         /* [审查 M3 2026-11-24] vendor 装载开头已销毁旧卷积器并替换

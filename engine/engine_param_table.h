@@ -447,10 +447,9 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
         set_error(h, "convolver.ir.path: invalid length");
         return AURADSP_E_PARAM;
     }
-    char* pbuf = (char*)malloc((size_t)bytes + 1);
+    char* pbuf = (char*)conv_path_alloc((size_t)bytes + 1);
     if (!pbuf) {
-        clear_convolver_loaded(h);
-        compute_latency(h, &h->latency_ms);
+        /* R-E02：分配失败不卸载旧 IR（见下方失败分支口径）。 */
         set_error(h, "convolver.ir.path: out of memory");
         return AURADSP_E_IO;
     }
@@ -459,8 +458,14 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
     const auradsp_status st = load_ir_file(h, pbuf);
     free(pbuf);
     if (st != AURADSP_OK) {
-        // Early open/parse failures used to leave the previous IR active and
-        // ready. Unload it before returning the original load error.
+        /* 失败处置分口径（R-E02，2026-12-01）：
+         * - 分配失败（load_ir_file 以 ir_load_failed_oom 标明的
+         *   OOM，含 vendor 存储副本的 -2 通道）：旧 IR 未被触碰，
+         *   **保留**——输出连续，用户可重试；
+         * - 其余失败（解析/门卫 E_PARAM、打不开等普通 E_IO、
+         *   vendor 触碰后失败 E_STATE）：沿用既有诚实口径卸载
+         *   （E_STATE 时 load_ir_file 已清零，这里再清无害）。 */
+        if (st == AURADSP_E_IO && h->ir_load_failed_oom) return st;
         clear_convolver_loaded(h);
         compute_latency(h, &h->latency_ms);
         return st;

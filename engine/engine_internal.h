@@ -764,6 +764,11 @@ struct auradsp_handle_s {
     std::atomic<int32_t>  ir_src_rate{0};      /* 文件原始采样率（0=无） */
     std::atomic<float>    ir_peak{0.0f};       /* 线性峰值（归一化提示用） */
     float                 ir_spectrum[8][AURADSP_VIZ_BANDS] = {};
+    /* R-E02：最近一次 load_ir_file 失败是否为分配失败（OOM）。
+     * 控制线程独写独读（入口清零、OOM 分支置位）；set_convolver_
+     * ir_path 据此区分「保留旧 IR」（OOM）与「卸载」（解析/IO 失败，
+     * 沿用既有诚实口径）。 */
+    bool                  ir_load_failed_oom = false;
 
     /* FileGate 资源上限（控制线程下发，来自 config 的安全与资源参数；
      * 此前引擎写死 256MiB / 16M 帧，config 里的同名字段从不生效） */
@@ -1042,6 +1047,13 @@ void filter_recalc(auradsp_handle h);
 void gate_process(auradsp_handle h, float* io, int frames);
 void haas_process(auradsp_handle h, float* io, int frames);
 auradsp_status load_ir_file(auradsp_handle h, const char* path);
+/* R-E02 故障注入缝（仅测试用）：>0 时，卷积 IR 装载路径的分配
+ * 逐次递减、命中归零的那一次返回 nullptr（模拟 OOM）。生产默认
+ * 0 = 永不干预。装载全在控制线程；RT 处理路径不经过
+ * conv_path_alloc、也不读本计数（测试以「处理不消耗计数」钉住）。
+ * 定义在 engine_convolver.cpp。 */
+extern std::atomic<int> g_conv_alloc_fail_countdown;
+void* conv_path_alloc(size_t bytes);
 void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
