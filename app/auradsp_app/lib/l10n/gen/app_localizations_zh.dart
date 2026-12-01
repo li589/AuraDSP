@@ -2538,6 +2538,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exciterHifreq => '取频点';
 
   @override
+  String get exciterEven => '偶次谐波';
+
+  @override
+  String get exciterEvenInfo => '在生成的谐波中混入偶次谐波（2 次、4 次），音色更暖、带电子管味。0 时只有奇次谐波。';
+
+  @override
   String get exciterHifreqInfo => '只取该频率以上成分做谐波。MP3 缺高频时往低调，齿音重时往高调。';
 
   @override

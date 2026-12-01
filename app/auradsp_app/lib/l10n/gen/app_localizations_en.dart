@@ -2685,6 +2685,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exciterHifreq => 'Pickup freq';
 
   @override
+  String get exciterEven => 'Even harmonics';
+
+  @override
+  String get exciterEvenInfo =>
+      'Blends even-order harmonics (2nd, 4th) into the generated harmonics for a warmer, tube-like tone. 0 keeps odd-only harmonics.';
+
+  @override
   String get exciterHifreqInfo =>
       'Harmonics from content above this freq only. Go lower for MP3s lacking highs, higher for harsh sibilance.';
 

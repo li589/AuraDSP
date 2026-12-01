@@ -2565,6 +2565,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get exciterHifreq => '抽出周波数';
 
   @override
+  String get exciterEven => '偶数倍音';
+
+  @override
+  String get exciterEvenInfo =>
+      '生成倍音に偶数倍音（2次・4次）を混ぜ、真空管のような温かみを加えます。0 では奇数倍音のみ。';
+
+  @override
   String get exciterHifreqInfo => 'この周波数以上の成分のみ倍音化。高域不足のMP3は低め、歯擦音は高めに。';
 
   @override

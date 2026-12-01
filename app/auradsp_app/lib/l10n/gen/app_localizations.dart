@@ -4870,6 +4870,18 @@ abstract class AppLocalizations {
   /// **'取频点'**
   String get exciterHifreq;
 
+  /// No description provided for @exciterEven.
+  ///
+  /// In zh, this message translates to:
+  /// **'偶次谐波'**
+  String get exciterEven;
+
+  /// No description provided for @exciterEvenInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'在生成的谐波中混入偶次谐波（2 次、4 次），音色更暖、带电子管味。0 时只有奇次谐波。'**
+  String get exciterEvenInfo;
+
   /// No description provided for @exciterHifreqInfo.
   ///
   /// In zh, this message translates to:
