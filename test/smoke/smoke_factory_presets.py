@@ -88,18 +88,54 @@ def load_preset(name):
 
 
 def spec_map():
-    """Dart 预设键（section.key）-> 引擎参数 id 的权威映射：
-    解析 param_schema.dart 的 ParamSpec 三元组（id/section/key）。
-    未登记的预设键属 Dart 侧状态（visualizer、宿主所有的
-    headtrack 等），App 内应用、不下发引擎——跳过不算拒绝。"""
+    """Dart 预设键 -> 引擎参数 id，按生产路径两跳解析：
+    ParamSpec（section[.subSection].key + setter 方法名） ->
+    state_*.dart 中该 setter 首个 setFloat/setInt 的目标
+    （ParamId 常量或字面量）。setter 无引擎写入的（visualizer
+    等 UI-only、eq 曲线串通道）即 Dart 侧状态，跳过不算拒绝。
+    混响自定义六键经 setReverbCustomParam('<名>') 字符串分发
+    到 freeverb.*（ABI 兼容名），单独成表。"""
+    import glob
     import re
-    src = open(os.path.join(ROOT, "app", "auradsp_app", "lib", "core",
-                            "param_schema.dart"), encoding="utf-8").read()
-    m = {}
-    for eid, sec, key in re.findall(
-            r"id: '([^']+)', section: '([^']+)', key: '([^']+)'", src):
-        m["%s.%s" % (sec, key)] = eid
-    return m
+    app = os.path.join(ROOT, "app", "auradsp_app", "lib")
+    ffi = open(os.path.join(app, "engine", "auradsp_ffi.dart"),
+               encoding="utf-8").read()
+    param_id = dict(re.findall(r"static const (\w+) = '([^']+)';", ffi))
+    setter_target = {}
+    for path in glob.glob(os.path.join(app, "core", "state", "*.dart")):
+        src = open(path, encoding="utf-8").read()
+        for m in re.finditer(r"void (set\w+|apply\w+)\(", src):
+            body = src[m.end():m.end() + 1200]
+            hit = re.search(
+                r"set(?:Float|Int)\((?:ParamId\.(\w+)|'([^']+)')", body)
+            if hit:
+                setter_target[m.group(1)] = \
+                    param_id.get(hit.group(1)) if hit.group(1) else hit.group(2)
+    schema = open(os.path.join(app, "core", "param_schema.dart"),
+                  encoding="utf-8").read()
+    out = {}
+    for chunk in re.finditer(
+            r"static final \w+ = ParamSpec<\w+>\((.*?)
+  \);", schema, re.S):
+        body = chunk.group(1)
+        sec = re.search(r"section: '([^']+)'", body)
+        key = re.search(r"key: '([^']+)'", body)
+        if not sec or not key:
+            continue
+        sub = re.search(r"subSection: '([^']+)'", body)
+        path = sec.group(1) + ("." + sub.group(1) if sub else "") \
+            + "." + key.group(1)
+        fv = re.search(r"setReverbCustomParam\('(\w+)'", body)
+        if fv:
+            out[path] = "freeverb." + fv.group(1).lower()
+            continue
+        st = re.search(r"setter: \(m, v\) => m\.(\w+)\(", body)
+        if st and setter_target.get(st.group(1)):
+            out[path] = setter_target[st.group(1)]
+    # reverb.enable 的 setter 语义是开关 -> reverb.preset（-2 自定义
+    # / -1 关）：本批预设均为自定义参数组合，True 映射 -2。
+    out["reverb.enable"] = "reverb.preset"
+    return out
 
 
 SPEC_MAP = spec_map()
@@ -115,7 +151,9 @@ def apply_params(h, flat):
         if pid is None:
             skipped += 1
             continue
-        if isinstance(v, bool):
+        if pid == "reverb.preset" and path == "reverb.enable":
+            rc = si(pid, -2 if v else -1)
+        elif isinstance(v, bool):
             rc = si(pid, 1 if v else 0)
         elif isinstance(v, int):
             rc = si(pid, v)
