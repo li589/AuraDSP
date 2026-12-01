@@ -1426,6 +1426,12 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   int get debugEventSuppressedCount => _lastEventSuppressed;
 
+  /// 测试探针：当前已下发、等待引擎 paramResult ACK 的参数 id
+  /// 集合（R-H04 用它断言回读镜像不产生回声写入）。
+  @visibleForTesting
+  Set<String> get debugPendingSentIds =>
+      Set.unmodifiable(_pendingSentAt.keys);
+
   /// 参数下发时刻（id → epoch ms），用于测量 点击→引擎确认 回环耗时
   final Map<String, int> _pendingSentAt = {};
 
