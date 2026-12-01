@@ -100,6 +100,39 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
     'tfresolution': 1,
     'gains': [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
   },
+  // R-G04-4：四份创意预设的 comp 段（非压缩预设取中性值）。
+  'Dynamic Tone Control.json': {
+    'threshold': -30.0,
+    'ratio': 1.5,
+    'timeconstant': 0.20,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+  },
+  'Immersive Acoustic Stage.json': {
+    'threshold': -30.0,
+    'ratio': 1.5,
+    'timeconstant': 0.20,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+  },
+  'Bus Compressor Glue.json': {
+    'threshold': -20.0,
+    'ratio': 2.5,
+    'timeconstant': 0.25,
+    'granularity': 2,
+    'tfresolution': 1,
+    'gains': [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
+  },
+  'Bass Mono Focus.json': {
+    'threshold': -30.0,
+    'ratio': 1.5,
+    'timeconstant': 0.20,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+  },
 };
 
 Map<String, dynamic> _readDefaultsParams() {
@@ -150,14 +183,14 @@ void main() {
     });
 
     test(
-      'eight factory assets are schema v4 with exact compressor contracts',
+      'twelve factory assets are schema v4 with exact compressor contracts',
       () {
         final files = Directory(_factoryDir)
             .listSync()
             .whereType<File>()
             .where((f) => f.path.toLowerCase().endsWith('.json'))
             .toList();
-        expect(files.length, 8);
+        expect(files.length, 12);
         expect(
           files.map((f) => f.path.split(RegExp(r'[\\/]')).last).toSet(),
           _factoryCompContracts.keys.toSet(),

@@ -100,6 +100,10 @@ abstract final class PresetLibrary {
     'Studio Flat Monitor.json',
     'Vocal Glue.json',
     'Master Bus Control.json',
+    'Dynamic Tone Control.json',
+    'Immersive Acoustic Stage.json',
+    'Bus Compressor Glue.json',
+    'Bass Mono Focus.json',
   ];
 
   static final Map<String, String> _factoryAssetCache = {};

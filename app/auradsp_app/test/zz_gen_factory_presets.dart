@@ -97,11 +97,16 @@ class _FactoryPreset {
   final String? description;
   final Map<String, dynamic> comp;
 
+  /// R-G04-4：非 comp 段的显式覆盖（深合并，comp 替换之后应用，
+  /// 故也可改 comp 段的个别键）。既有 8 份为空，保持原行为。
+  final Map<String, dynamic> extra;
+
   const _FactoryPreset({
     required this.name,
     required this.comp,
     this.category,
     this.description,
+    this.extra = const {},
   });
 }
 
@@ -198,6 +203,92 @@ final List<_FactoryPreset> _factories = [
       gains: const [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
     ),
   ),
+  // —— R-G04-4（2026-12-01）：四份创意预设，各只展示一个高级模块。
+  // comp 段对非压缩预设取中性值（与 Studio Flat Monitor 同），且
+  // 按既有契约 enable=false；展示段经 extra 显式启用。
+  _FactoryPreset(
+    name: 'Dynamic Tone Control',
+    category: '动态均衡',
+    description: '动态均衡起点：低/中/高三段按电平自动伸缩，听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'dyneq': {
+        'enable': true,
+        'low': {
+          'enable': true, 'freq': 120.0, 'q': 0.707, 'gain': 3.0,
+          'range': 6.0, 'threshold': -30.0, 'attack': 20.0, 'release': 120.0,
+        },
+        'mid': {
+          'enable': true, 'freq': 1000.0, 'q': 1.0, 'gain': -2.0,
+          'range': 5.0, 'threshold': -28.0, 'attack': 10.0, 'release': 100.0,
+        },
+        'high': {
+          'enable': true, 'freq': 6000.0, 'q': 0.707, 'gain': 2.5,
+          'range': 5.0, 'threshold': -30.0, 'attack': 2.0, 'release': 120.0,
+        },
+      },
+    },
+  ),
+  _FactoryPreset(
+    name: 'Immersive Acoustic Stage',
+    category: '空间混响',
+    description: '空间与混响协同的沉浸声场起点（非双耳），听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'spatial': {
+        'enable': true, 'style': 0, 'room': 0.8, 'width': 1.3,
+        'center': 0.8, 'mix': 0.8, 'elevation': 0.1, 'binaural': false,
+      },
+      'reverb': {
+        'enable': true, 'preset': -2, 'decay': 0.65, 'damp': 0.45,
+        'wet': 0.35, 'dry': 1.0, 'roomSize': 1.6, 'stereoWidth': 1.2,
+        'predelay': 20.0,
+      },
+    },
+  ),
+  _FactoryPreset(
+    name: 'Bus Compressor Glue',
+    category: '动态压限器',
+    description: '保守母线胶合起点：低比率慢时间常数；按出厂惯例压缩段默认关闭，加载后手动开启，听感待试听确认',
+    comp: _compOverride(
+      threshold: -20.0,
+      ratio: 2.5,
+      timeconstant: 0.25,
+      granularity: 2,
+      tfresolution: 1,
+      gains: const [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
+    ),
+  ),
+  _FactoryPreset(
+    name: 'Bass Mono Focus',
+    category: '低音管理',
+    description: '低频单声道聚焦起点：120Hz 以下仅 FL/FR 配对合并，听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'bassmono': {'enable': true, 'freq': 120.0, 'pairs': 1, 'merge': 0},
+    },
+  ),
 ];
 
 Map<String, dynamic> _readExistingParams(String name) {
@@ -222,8 +313,8 @@ Map<String, dynamic>? _readExistingMetadata(String name) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('生成 defaults.json 与 8 个出厂预设 JSON', () {
-    expect(_factories.length, 8);
+  test('生成 defaults.json 与 12 个出厂预设 JSON', () {
+    expect(_factories.length, 12);
     expect(
       _factories.map((factory) => '${factory.name}.json').toSet(),
       PresetLibrary.factoryAssetFiles.toSet(),
@@ -258,6 +349,12 @@ void main() {
         debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
       }
       merged['comp'] = factory.comp;
+      if (factory.extra.isNotEmpty) {
+        final withExtra = _deepMerge(merged, factory.extra);
+        merged
+          ..clear()
+          ..addAll(withExtra);
+      }
       File('$outDir/factory/${factory.name}.json').writeAsStringSync(
         enc.convert({
           'name': factory.name,
