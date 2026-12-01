@@ -8,8 +8,10 @@ C/LFE/SL/SR/BL/BR 永远得不到谐波合成（G-04②）。
 
 断言（48k，bass.enable=1、harmonics=1、blend=1、oversample=0，
 60 Hz 正弦 0.8 幅驱动单个声道，其余声道恒 0 输入）：
-  [A] 8ch：驱动 ch5（SR）→ ch5 出现 120 Hz 谐波（相对基波
+  [A] 8ch：驱动 ch5（SR）→ ch5 出现 180 Hz 谐波（相对基波
       > -30 dB）；其余声道输出恒 0（逐样本，无串扰）。
+      注：整形为 tanh（奇函数），谐波列为奇次（180/300Hz…），
+      心理声学正是靠该谐波列的间距暗示基频——测 3 次谐波。
   [B] 8ch：驱动 ch0（FL）→ FL 有谐波；其余声道恒 0。
   [C] 4ch/6ch：驱动最后一声道 → 有谐波；其余恒 0。
   [D] harmonics=0 → 驱动声道输出与输入逐样本一致（直通）。
@@ -107,9 +109,9 @@ def mag_rel(samples, f_num, f_den):
 
 for tag, ch_count, drive in (("A", 8, 5), ("B", 8, 0), ("C4", 4, 3), ("C6", 6, 5)):
     tail, others_zero, _ = run(ch_count, drive)
-    h2 = mag_rel(tail, 2 * F0, F0)
-    check("[%s] %dch 驱动 ch%d 出现 120Hz 谐波（> -30 dB）" % (tag, ch_count, drive),
-          h2 > -30.0, "got %.1f dB" % h2)
+    h3 = mag_rel(tail, 3 * F0, F0)
+    check("[%s] %dch 驱动 ch%d 出现 180Hz 谐波（> -30 dB）" % (tag, ch_count, drive),
+          h3 > -30.0, "got %.1f dB" % h3)
     check("[%s] 其余声道输出恒 0（无串扰）" % tag, others_zero)
 
 _, _, pt = run(8, 5, harmonics=0.0)
