@@ -115,8 +115,7 @@ def spec_map():
                   encoding="utf-8").read()
     out = {}
     for chunk in re.finditer(
-            r"static final \w+ = ParamSpec<\w+>\((.*?)
-  \);", schema, re.S):
+            r"static final \w+ = ParamSpec<\w+>\((.*?)\);", schema, re.S):
         body = chunk.group(1)
         sec = re.search(r"section: '([^']+)'", body)
         key = re.search(r"key: '([^']+)'", body)
@@ -128,6 +127,13 @@ def spec_map():
         fv = re.search(r"setReverbCustomParam\('(\w+)'", body)
         if fv:
             out[path] = "freeverb." + fv.group(1).lower()
+            continue
+        inl = re.search(
+            r"setter: \(m, v\) => m\.set(?:Float|Int)\((?:ParamId\.(\w+)|'([^']+)')",
+            body)
+        if inl:
+            out[path] = param_id.get(inl.group(1)) if inl.group(1) \
+                else inl.group(2)
             continue
         st = re.search(r"setter: \(m, v\) => m\.(\w+)\(", body)
         if st and setter_target.get(st.group(1)):
