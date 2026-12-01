@@ -122,6 +122,28 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.bass_harmonicblend.load(std::memory_order_relaxed) > 0.0f) {
         ms += FramesToMs((double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
     }
+    /* R-M03 同类项（2026-12-01 晚，user 裁定修复）：离散 MC 路径的
+     * tube_process_mc 在 tube.oversample 开时湿声走同一过采样器，
+     * 整级附加延迟 21 样本（设备率域）：mix∈(0,1) 时干声被同长
+     * 延迟对齐、mix=1 时湿声本身滞后 21；mix=0 时干声直通不计。
+     * 门控与分发/处理函数的早退口径一致：仅离散模式（矩阵走立体
+     * 声链 vendor tube、双耳折叠同）、掩码须与当前声道数相交。 */
+    if (mcIndependent &&
+        !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
+          h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+          h->channel_count.load(std::memory_order_relaxed) >= 4) &&
+        h->p.tube_enable.load(std::memory_order_relaxed) &&
+        h->p.tube_oversample.load(std::memory_order_relaxed) &&
+        h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t tmask =
+            (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
+        if (lat_ch > 0 && lat_ch <= 8 &&
+            (tmask & ((1u << lat_ch) - 1u)) != 0) {
+            ms += FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+        }
+    }
     /* D7：ASRC 中转环形缓冲的结构延迟（实测其它部分落在噪声内，见头注释）。
      * 只在 ASRC 真正启用时计入，否则 inFs==fs、该式为 0 也无意义。 */
     if (h->jdsp.enableASRC) {
