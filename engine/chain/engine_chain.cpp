@@ -1199,6 +1199,10 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         }
     }
     CompressorProcessBlockEnd(&h->jdsp);
+    /* R-H02 计量口径：gr.comp = 本块**所选声道的最大 GR**（vendor
+     * jdsp.comp_gr 是块内最大值累加器，逐声道/逐对处理后取 max、
+     * 块首清零），与 FL/FR 无关；UI 输入球是 FL/FR 电平，两者口径
+     * 已在 comp 卡脚注文案中明示。契约：smoke_mc_comp_gr.py。 */
     h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
                      std::memory_order_relaxed);
 }

@@ -1397,7 +1397,7 @@
   "compMultibandFineTune": "Multiband fine-tuning",
   "compFreeFrequency": "Free frequency adjustment",
   "compResetFrequencies": "Reset frequencies",
-  "compTransferIllustrative": "Global transfer curve is illustrative",
+  "compTransferIllustrative": "Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR",
   "compModePairBadge": "Pair Mode",
   "compModePairHint": "Allocates compression slots per channel pair to save CPU and memory: a full pair shares one detector; a half-selected pair processes the chosen channel on its own, without pair linking.",
   "compModeSemiSelectedWarning": "Half-selected pair: the chosen channel compresses on its own, without pair linking",

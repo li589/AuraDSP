@@ -1397,7 +1397,7 @@
   "compMultibandFineTune": "マルチバンド微調整",
   "compFreeFrequency": "周波数を自由調整",
   "compResetFrequencies": "周波数をリセット",
-  "compTransferIllustrative": "グローバル伝達曲線の概念図",
+  "compTransferIllustrative": "伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル",
   "compModePairBadge": "ペアモード（省電力）",
   "compModePairHint": "CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペア全体は検出器を共有し、片方のみの場合は選択したチャンネルを単独で処理します（隣接チャンネルとは連動しません）。",
   "compModeSemiSelectedWarning": "片側のみ選択：選択したチャンネルはペア連動なしで単独圧縮されます",

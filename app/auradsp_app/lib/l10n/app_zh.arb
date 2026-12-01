@@ -1530,7 +1530,7 @@
   "compMultibandFineTune": "多段微调",
   "compFreeFrequency": "频率自由调节",
   "compResetFrequencies": "重置频率",
-  "compTransferIllustrative": "全局传输曲线示意",
+  "compTransferIllustrative": "传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平",
   "compModePairBadge": "性能模式：逐对",
   "compModePairHint": "性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。",
   "compModeSemiSelectedWarning": "半选对：该声道按单声道独立压缩，不与邻声道联动",
