@@ -378,7 +378,8 @@ function initNavigation() {
     navLinks.forEach((link) => {
       const href = link.getAttribute('href');
       const isActive = href === `#${currentId}`;
-      link.setAttribute('aria-current', isActive ? 'page' : 'false');
+      if (isActive) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
     });
   }
 
@@ -447,7 +448,7 @@ function initRevealAnimations() {
 // 文档阅读器与站点语言
 // ==========================================
 
-const DOCUMENTS = {
+export const DOCUMENTS = {
   quickstart: {
     title: ['快速入门指南', 'Quick start', 'クイックスタート'],
     body: [
@@ -544,6 +545,30 @@ const DOCUMENTS = {
       '<p>AuraDSP のスクリプトエンジンは EEL2/NSEEL に基づいています。一般的な式や音声セクションは似ていますが、すべての JSFX API、UI、ホスト固有変数が移植できるわけではありません。</p><h3>移行手順</h3><ol><li>まず DSP の中核式を移し、ホスト UI やファイルアクセス依存を取り除きます。</li><li>レジスターと組み込み関数が AuraDSP のマニュアルにあるか確認します。</li><li>段階的にコンパイルし、既知の信号で出力を検証します。</li></ol>'
     ]
   },
+  'signal-chain': {
+    title: ['处理链与信号流', 'Processing chain and signal flow', '処理チェーンと信号の流れ'],
+    body: [
+      '<p>处理链按音频实际经过的顺序组织：输入 → 前级整形 → 音色与空间 → 主输出。每个效果单元都能单独启用或旁路，修改参数会立即作用于当前音频流。</p><h3>桌面端插入结构</h3><p>Windows 桌面版提供 4 槽 × 5 级插入点：Pre-DSP、Pre-Vendor、Post-Vendor、Post-Reverb、Post-Limiter。新挂载的插件默认旁路，解除旁路后才会进入音频链。</p><h3>排序建议</h3><ol><li>先放输入增益、门限与滤波，清理信号。</li><li>再安排均衡、压缩、激励等音色与动态处理。</li><li>卷积、空间与限幅处理靠后，避免后续级被过载信号驱动。</li><li>用旁路对比确认每一级的贡献，再保存会话。</li></ol><div class="doc-callout">Android 版使用原生处理单元，不提供桌面插件格式。</div>',
+      '<p>The chain follows the order audio actually travels: input → pre-shaping → tone and space → master output. Each processor can be enabled or bypassed independently, and parameter changes apply to the live audio stream.</p><h3>Desktop insertion structure</h3><p>The Windows desktop build offers four slots across five stages: Pre-DSP, Pre-Vendor, Post-Vendor, Post-Reverb, and Post-Limiter. Newly loaded plug-ins start bypassed and only enter the chain once un-bypassed.</p><h3>Ordering guide</h3><ol><li>Place input gain, gating, and filtering first to clean the signal.</li><li>Follow with EQ, compression, and excitation for tone and dynamics.</li><li>Put convolution, spatial, and limiting stages later to avoid driving them with an overloaded signal.</li><li>Compare with bypass to confirm each stage, then save the session.</li></ol><div class="doc-callout">The Android edition uses native processors and does not provide desktop plug-in formats.</div>',
+      '<p>処理チェーンは音声が実際に通る順番に従います：入力 → 前段整形 → 音色と空間 → マスター出力。各プロセッサーは個別に有効・バイパスでき、パラメーター変更は現在の音声ストリームに即時反映されます。</p><h3>デスクトップ版の挿入構造</h3><p>Windows デスクトップ版は 5 段（Pre-DSP、Pre-Vendor、Post-Vendor、Post-Reverb、Post-Limiter）に計 4 スロットを提供します。新しく読み込んだプラグインは既定でバイパスされ、解除すると音声チェーンに入ります。</p><h3>並べ替えのヒント</h3><ol><li>入力ゲイン、ゲート、フィルターを先に置き、信号を整えます。</li><li>次に EQ、コンプレッサー、エキサイターで音色とダイナミクスを整えます。</li><li>コンボリューション、空間系、リミッターは後段に置き、過負荷信号で駆動しないようにします。</li><li>バイパス比較で各段の効果を確認してからセッションを保存します。</li></ol><div class="doc-callout">Android 版は標準プロセッサーを使用し、デスクトップ用プラグイン形式には対応しません。</div>'
+    ]
+  },
+  visualization: {
+    title: ['可视化与 MilkDrop', 'Visualization and MilkDrop', '可視化と MilkDrop'],
+    body: [
+      '<p>可视化页提供频谱、波形与多声道电平监看，并给出 MilkDrop 风格的音频响应式视觉反馈。具体视觉预设与桥接能力取决于发行构建：部分构建使用原生回退，部分构建提供 projectM 桥接。</p><h3>监看要点</h3><ul><li>用频谱确认处理前后频段变化，避免某一段过度提升。</li><li>用波形与电平发现削波、静音或异常峰值。</li><li>多声道电平可定位声道不平衡与路由错误。</li><li>视觉预设适合快速感受音乐动态，不替代客观电平测量。</li></ul><div class="doc-callout">若某项视觉未出现，请检查当前平台的发行说明中是否启用对应能力。</div>',
+      '<p>The visualization page combines spectrum, waveform, and multi-channel meters with MilkDrop-style audio-reactive feedback. Visual presets and bridge support depend on the release build: some builds use a native fallback, while others provide a projectM bridge.</p><h3>What to watch</h3><ul><li>Use the spectrum to compare frequency bands before and after processing and avoid excessive boosts.</li><li>Use the waveform and meters to spot clipping, silence, or abnormal peaks.</li><li>Multi-channel meters reveal imbalance and routing mistakes.</li><li>Visual presets give a quick sense of dynamics but do not replace objective level measurement.</li></ul><div class="doc-callout">If a visual is missing, check whether the current platform release enables that capability.</div>',
+      '<p>可視化ページでは、スペクトラム、波形、マルチチャンネルメーターと、MilkDrop 風の音声反応ビジュアルを確認できます。ビジュアルプリセットとブリッジ対応はリリース構成によって異なり、ネイティブフォールバック版と projectM ブリッジ版があります。</p><h3>確認のポイント</h3><ul><li>スペクトラムで処理前後の帯域を比較し、過度なブーストを避けます。</li><li>波形とメーターでクリッピング、無音、異常ピークを見つけます。</li><li>マルチチャンネルメーターは左右不平衡やルーティングミスの発見に役立ちます。</li><li>ビジュアルは動態を直感的に把握する用途で、客観的なレベル測定の代用にはなりません。</li></ul><div class="doc-callout">ビジュアルが表示されない場合は、利用中のプラットフォーム向けリリースでその機能が有効か確認してください。</div>'
+    ]
+  },
+  resources: {
+    title: ['资源包与 IR / VDC', 'Resource pack, IR and VDC', 'リソースパックと IR / VDC'],
+    body: [
+      '<p>资源包包含卷积混响所需的脉冲响应（IR）、耳机空间校正 VDC 数据以及 EEL2 脚本示例。资源采用独立版本线发行，使用前请确认当前项目说明与版本兼容。</p><h3>安装与验证</h3><ol><li>从 Releases 下载资源包并解压到用户可访问的目录。</li><li>在设置中指定资源目录并触发重新扫描。</li><li>在效果器中选择一个 IR 或 VDC 项目，试听并观察电平。</li><li>迁移设备时同时复制资源目录，否则预设中的资源引用会失效。</li></ol><div class="doc-callout">资源加载失败时，先检查路径、文件完整性与当前构建是否支持对应资源类型。</div>',
+      '<p>The resource pack contains impulse responses for convolution reverb, headphone correction VDC data, and EEL2 script examples. Resources use a separate version line; check compatibility with the current project notes before use.</p><h3>Install and verify</h3><ol><li>Download the pack from Releases and extract it to an accessible folder.</li><li>Set the resource folder in Settings and trigger a rescan.</li><li>Select an IR or VDC item in an effect, audition it, and watch the meters.</li><li>Copy the resource folder when migrating devices, otherwise preset references will break.</li></ol><div class="doc-callout">If a resource fails to load, check the path, file integrity, and whether your build supports that resource type.</div>',
+      '<p>リソースパックにはコンボリューションリバーブ用のインパルスレスポンス（IR）、ヘッドホン補正 VDC データ、EEL2 スクリプト例が含まれます。リソースは独立したバージョン線で配布されるため、利用前に現在のプロジェクト説明との互換性を確認してください。</p><h3>導入と確認</h3><ol><li>Releases からパックをダウンロードし、アクセス可能なフォルダーに展開します。</li><li>設定でリソースフォルダーを指定し、再スキャンを実行します。</li><li>エフェクトで IR または VDC を選び、試聴してメーターを確認します。</li><li>端末を移行する際はリソースフォルダーもコピーしてください。コピーしないとプリセットの参照が切れます。</li></ol><div class="doc-callout">読み込みに失敗した場合は、パス、ファイルの完全性、使用中のビルドがその形式に対応しているかを確認してください。</div>'
+    ]
+  },
   'windows-requirements': {
     title: ['Windows 系统要求', 'Windows system requirements', 'Windows のシステム要件'],
     body: [
@@ -570,7 +595,7 @@ const DOCUMENTS = {
   }
 };
 
-const FAQ_DOCUMENTS = {
+export const FAQ_DOCUMENTS = {
   'faq-platforms': ['支持哪些平台？', 'Which platforms are supported?', '対応プラットフォームは？'],
   'faq-android': ['Android 必须 Root 吗？', 'Does Android require Root?', 'Android には Root が必要ですか？'],
   'faq-plugins': ['如何安装插件？', 'How do I install plug-ins?', 'プラグインをインストールするには？'],
@@ -578,7 +603,7 @@ const FAQ_DOCUMENTS = {
   'faq-linux': ['Linux 有图形界面吗？', 'Does Linux have a GUI?', 'Linux に GUI はありますか？']
 };
 
-const FAQ_ANSWERS = {
+export const FAQ_ANSWERS = {
   'faq-platforms': [
     '桌面端支持 Windows 与 Linux。Android 当前提供 Root 版本（KernelSU / Magisk）；Rootless 会话级引擎仍在开发规划中。',
     'Desktop builds support Windows and Linux. Android currently offers the Root edition (KernelSU / Magisk); the Rootless session engine remains planned and in development.',
@@ -606,13 +631,25 @@ const FAQ_ANSWERS = {
   ]
 };
 
+function initDocLinks() {
+  document.querySelectorAll('[data-doc]').forEach((button) => {
+    button.addEventListener('click', () => {
+      window.location.href = `./docs.html?doc=${encodeURIComponent(button.dataset.doc)}#${encodeURIComponent(button.dataset.doc)}`;
+    });
+  });
+}
+
 function initDocumentReader() {
+  if (document.body.dataset.page === 'docs') return;
   const overlay = document.querySelector('[data-doc-overlay]');
   const dialog = document.querySelector('[data-doc-dialog]');
   const title = document.querySelector('[data-doc-title]');
   const content = document.querySelector('[data-doc-content]');
   const closeButton = document.querySelector('[data-doc-close]');
-  if (!overlay || !dialog || !title || !content || !closeButton) return;
+  if (!overlay || !dialog || !title || !content || !closeButton) {
+    initDocLinks();
+    return;
+  }
 
   let trigger = null;
   let closeTimer = 0;
@@ -658,7 +695,9 @@ function initDocumentReader() {
   }
 
   document.querySelectorAll('[data-doc]').forEach((button) => {
-    button.addEventListener('click', () => open(button.dataset.doc, button));
+    button.addEventListener('click', () => {
+      window.location.href = `./docs.html?doc=${encodeURIComponent(button.dataset.doc)}#${encodeURIComponent(button.dataset.doc)}`;
+    });
   });
   document.addEventListener('site-language-change', () => {
     if (overlay.classList.contains('is-open') && trigger?.dataset.doc) open(trigger.dataset.doc, trigger);
@@ -684,6 +723,148 @@ function initDocumentReader() {
   });
 }
 
+const DOCS_GROUPS = [
+  { label: ['使用手册', 'User guide', 'ユーザーガイド'], items: ['quickstart', 'interface', 'effects', 'presets', 'plugins', 'routing', 'signal-chain'] },
+  { label: ['EEL2 开发手册', 'EEL2 development guide', 'EEL2 開発ガイド'], items: ['eel2-basics', 'eel2-sections', 'eel2-functions', 'eel2-example', 'eel2-debug', 'eel2-compat'] },
+  { label: ['平台指南', 'Platform guides', 'プラットフォームガイド'], items: ['windows-requirements', 'linux-install', 'android-install'] },
+  { label: ['扩展主题', 'Further topics', '関連トピック'], items: ['visualization', 'resources'] },
+  { label: ['常见问题', 'Frequently asked questions', 'よくある質問'], items: ['faq-platforms', 'faq-android', 'faq-plugins', 'faq-eel2', 'faq-linux', 'faq-all'] }
+];
+
+const DOCS_UI = {
+  eyebrow: ['AuraDSP 手册', 'AuraDSP manual', 'AuraDSP マニュアル'],
+  title: ['文档中心', 'Documentation', 'ドキュメント'],
+  search: ['搜索文档…', 'Search documentation…', 'ドキュメントを検索…'],
+  searchLabel: ['搜索文档', 'Search documentation', 'ドキュメントを検索'],
+  toc: ['本页目录', 'On this page', 'このページの目次'],
+  back: ['返回官网', 'Back to site', 'サイトに戻る'],
+  faqAll: ['常见问题汇总', 'All FAQs', 'よくある質問一覧'],
+  prev: ['上一篇', 'Previous', '前へ'],
+  next: ['下一篇', 'Next', '次へ'],
+  noResults: ['没有匹配的文档', 'No matching documents', '一致するドキュメントはありません'],
+  note: ['文档随版本更新，具体能力以当前源码与发行说明为准。', 'Documentation evolves with releases; check current source and release notes for exact capabilities.', 'ドキュメントはリリースとともに更新されます。具体的な対応状況は最新のソースとリリースノートを確認してください。']
+};
+
+function initDocsPage() {
+  const article = document.querySelector('[data-doc-article]');
+  const sidebar = document.querySelector('[data-docs-sidebar]');
+  if (!article || !sidebar) return;
+  const content = article.querySelector('[data-doc-content]');
+  const titleEl = article.querySelector('[data-doc-title]');
+  const ledeEl = article.querySelector('[data-doc-lede]');
+  const breadcrumb = article.querySelector('[data-docs-breadcrumb]');
+  const toc = article.querySelector('[data-docs-toc]');
+  const pager = article.querySelector('[data-docs-pager]');
+  const search = sidebar.querySelector('[data-docs-search]');
+  const nav = sidebar.querySelector('[data-docs-nav]');
+  if (!content || !titleEl || !nav) return;
+
+  const lang = () => document.documentElement.lang === 'en' ? 1 : document.documentElement.lang === 'ja' ? 2 : 0;
+  const ui = (key) => DOCS_UI[key][lang()];
+  const order = DOCS_GROUPS.flatMap((group) => group.items);
+
+  function labelFor(id) {
+    if (id === 'faq-all') return ui('faqAll');
+    if (DOCUMENTS[id]) return DOCUMENTS[id].title[lang()];
+    if (FAQ_DOCUMENTS[id]) return FAQ_DOCUMENTS[id][lang()];
+    return id;
+  }
+
+  function resolve(key) {
+    if (DOCUMENTS[key]) return { title: DOCUMENTS[key].title[lang()], body: DOCUMENTS[key].body[lang()] };
+    if (key === 'faq-all') {
+      const faqKeys = Object.keys(FAQ_DOCUMENTS);
+      return {
+        title: ui('faqAll'),
+        body: faqKeys.map((faqKey) => `<h3>${FAQ_DOCUMENTS[faqKey][lang()]}</h3><p>${FAQ_ANSWERS[faqKey][lang()]}</p>`).join('')
+      };
+    }
+    if (FAQ_DOCUMENTS[key]) return { title: FAQ_DOCUMENTS[key][lang()], body: `<p>${FAQ_ANSWERS[key][lang()]}</p>` };
+    return null;
+  }
+
+  function filterNav() {
+    const query = (search?.value || '').trim().toLowerCase();
+    nav.querySelectorAll('.docs-nav-link').forEach((link) => {
+      link.hidden = Boolean(query) && !link.textContent.toLowerCase().includes(query);
+    });
+    nav.querySelectorAll('.docs-nav-group').forEach((group) => {
+      group.hidden = !group.querySelector('.docs-nav-link:not([hidden])');
+    });
+  }
+
+  function buildNav() {
+    nav.innerHTML = DOCS_GROUPS.map((group) => `
+      <section class="docs-nav-group">
+        <h2>${group.label[lang()]}</h2>
+        ${group.items.map((id) => `<button type="button" class="docs-nav-link" data-doc="${id}">${labelFor(id)}</button>`).join('')}
+      </section>`).join('');
+    nav.querySelectorAll('[data-doc]').forEach((link) => {
+      link.addEventListener('click', () => select(link.dataset.doc, true));
+    });
+    filterNav();
+  }
+
+  function select(key, push = false) {
+    const doc = resolve(key);
+    if (!doc) return;
+    if (push) history.pushState({ doc: key }, '', `./docs.html?doc=${encodeURIComponent(key)}#${encodeURIComponent(key)}`);
+    titleEl.textContent = doc.title;
+    if (ledeEl) ledeEl.textContent = ui('note');
+    content.innerHTML = doc.body;
+    if (breadcrumb) {
+      breadcrumb.innerHTML = `<a href="./index.html">AuraDSP</a><span aria-hidden="true">/</span><span>${ui('title')}</span><span aria-hidden="true">/</span><span>${doc.title}</span>`;
+    }
+    const headings = [...content.querySelectorAll('h3')];
+    headings.forEach((heading, index) => { heading.id = `doc-section-${index + 1}`; });
+    if (toc) {
+      toc.innerHTML = headings.length
+        ? `<p>${ui('toc')}</p>${headings.map((heading) => `<a href="#${heading.id}">${heading.textContent}</a>`).join('')}`
+        : '';
+    }
+    nav.querySelectorAll('[data-doc]').forEach((link) => link.classList.toggle('is-active', link.dataset.doc === key));
+    if (pager) {
+      const index = order.indexOf(key);
+      const previous = index > 0 ? order[index - 1] : null;
+      const next = index >= 0 && index < order.length - 1 ? order[index + 1] : null;
+      pager.innerHTML = [
+        previous ? `<button type="button" data-docs-go="${previous}"><span>${ui('prev')}</span><strong>${labelFor(previous)}</strong></button>` : '<span></span>',
+        next ? `<button type="button" data-docs-go="${next}"><span>${ui('next')}</span><strong>${labelFor(next)}</strong></button>` : '<span></span>'
+      ].join('');
+      pager.querySelectorAll('[data-docs-go]').forEach((button) => {
+        button.addEventListener('click', () => select(button.dataset.docsGo, true));
+      });
+    }
+    document.title = `${doc.title} — AuraDSP ${ui('title')}`;
+    if (push) article.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function keyFromLocation() {
+    const params = new URLSearchParams(window.location.search);
+    const hash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+    return params.get('doc') || hash || 'quickstart';
+  }
+
+  function render() {
+    document.querySelectorAll('[data-docs-label]').forEach((element) => {
+      const key = element.dataset.docsLabel;
+      if (DOCS_UI[key]) element.textContent = ui(key);
+    });
+    if (search) {
+      search.placeholder = ui('search');
+      search.setAttribute('aria-label', ui('searchLabel'));
+    }
+    buildNav();
+    select(keyFromLocation());
+  }
+
+  search?.addEventListener('input', filterNav);
+  window.addEventListener('popstate', () => select(keyFromLocation()));
+  window.addEventListener('hashchange', () => select(keyFromLocation()));
+  document.addEventListener('site-language-change', render);
+  render();
+}
+
 const TRANSLATIONS = {
   en: {
     '跳到主要内容':'Skip to main content','主导航':'Primary navigation','打开导航菜单':'Open navigation menu','关闭导航菜单':'Close navigation menu',
@@ -697,7 +878,7 @@ const TRANSLATIONS = {
     'EEL2 实时可编程 DSP':'Real-time programmable DSP with EEL2','内置专业 IDE，支持 @init、@slider、@block、@sample 四段独立解析。实时编译，即时生效。兼容官方模板，自带内置手册。':'An integrated IDE supports @init, @slider, @block, and @sample sections. Compile and apply scripts in real time, with templates and an in-app manual.','双栏现代 IDE 界面':'Modern two-pane IDE','参数滑块自动生成':'Automatic parameter sliders','脚本库管理与分类':'Script library and categories','EqualizerAPO 极简转换':'Minimal EqualizerAPO conversion',
     'MilkDrop 实时可视化':'MilkDrop real-time visualization','viz-description':'Give music a visual form. AuraDSP provides MilkDrop-style audio-reactive visuals alongside spectrum, waveform, and multi-channel meters to make playback and processing status easy to read.','viz-feature-milkdrop':'MilkDrop-style audio-reactive presets','viz-feature-bridge':'Native fallback and projectM bridge support vary by release build','让音乐拥有可见的形状。AuraDSP 集成 MilkDrop 预设视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。':'Give music a visual form. AuraDSP integrates MilkDrop presets alongside spectrum, waveform, and multi-channel meters to make playback and processing status easy to read.','MilkDrop 音频响应式预设画面':'Audio-reactive MilkDrop presets','实时频谱与波形视图':'Live spectrum and waveform','多声道及处理链节点电平':'Multi-channel and per-stage meters','切换预设，呈现不同视觉风格':'Switch presets for different visual styles',
     '丰富音频资源库':'Audio resource library','卷积混响所需的脉冲响应、耳机校准 VDC 数据、EEL2 示例脚本。统一资源管理，六道门卫校验，防崩溃与内存溢出。':'Impulse responses for convolution reverb, headphone calibration VDC data, and EEL2 examples, managed through a validated resource workflow.','Convolver IR 资源库':'Convolver IR library','VDC 耳机空间校正数据':'VDC headphone correction data','Liveprog 脚本示例库':'Liveprog script examples','资源包独立版本线发行':'Separately versioned resource packs',
-    '文档中心':'Documentation','从入门到精通':'Guides for every stage','使用手册、开发指南与常见问题解答。':'User guides, development notes, and frequently asked questions.','使用手册':'User guide','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'Get started with AuraDSP, its interface, effects, presets, and plug-in host.','快速入门指南':'Quick start','界面导览':'Interface tour','效果器详解':'Effects overview','预设与会话':'Presets and sessions','插件宿主使用':'Using the plug-in host','音频路由配置':'Audio routing','EEL2 代码开发手册':'EEL2 development guide','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'Learn EEL2 scripting and write custom real-time DSP, from syntax basics to practical techniques.','EEL2 语法基础':'EEL2 language basics','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'Built-ins and registers','示例脚本分析':'Script example','调试与优化':'Debugging and optimization','JSFX 兼容指南':'JSFX compatibility','常见问题':'Frequently asked questions','安装、配置、使用中可能遇到的问题及解决方案。':'Answers to common installation, setup, and usage questions.','支持哪些平台？':'Which platforms are supported?','Android 必须 Root 吗？':'Does Android require Root?','如何安装插件？':'How do I install plug-ins?','EEL2 脚本如何调试？':'How do I debug an EEL2 script?','Linux 有图形界面吗？':'Does Linux have a GUI?','查看全部 FAQ →':'View all FAQs →','更多资源':'More resources','完整文档仓库':'Full documentation','更新日志':'Release notes','社区讨论':'Community discussions',
+    'docs-open':'Open the full manual','文档中心':'Documentation','从入门到精通':'Guides for every stage','使用手册、开发指南与常见问题解答。':'User guides, development notes, and frequently asked questions.','使用手册':'User guide','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'Get started with AuraDSP, its interface, effects, presets, and plug-in host.','快速入门指南':'Quick start','界面导览':'Interface tour','效果器详解':'Effects overview','预设与会话':'Presets and sessions','插件宿主使用':'Using the plug-in host','音频路由配置':'Audio routing','EEL2 代码开发手册':'EEL2 development guide','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'Learn EEL2 scripting and write custom real-time DSP, from syntax basics to practical techniques.','EEL2 语法基础':'EEL2 language basics','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'Built-ins and registers','示例脚本分析':'Script example','调试与优化':'Debugging and optimization','JSFX 兼容指南':'JSFX compatibility','常见问题':'Frequently asked questions','安装、配置、使用中可能遇到的问题及解决方案。':'Answers to common installation, setup, and usage questions.','支持哪些平台？':'Which platforms are supported?','Android 必须 Root 吗？':'Does Android require Root?','如何安装插件？':'How do I install plug-ins?','EEL2 脚本如何调试？':'How do I debug an EEL2 script?','Linux 有图形界面吗？':'Does Linux have a GUI?','查看全部 FAQ →':'View all FAQs →','更多资源':'More resources','完整文档仓库':'Full documentation','更新日志':'Release notes','社区讨论':'Community discussions',
     '获取 AuraDSP':'Get AuraDSP','下载与安装':'Download and install','选择适合你的平台，开始音频处理之旅。':'Choose your platform and get started.','支持 Windows 10 / 11（64位）。包含安装向导与便携版。':'Windows 10 / 11 (64-bit). Installer and portable builds.','正式发行范围：Windows + Linux':'Formal release scope: Windows + Linux','安装包与便携版均从 Releases 获取':'Get installer and portable builds from Releases','驱动与资源按发行版本提供':'Drivers and resources follow the release build','下载安装包':'Download installer','系统要求':'System requirements','支持 Ubuntu 20.04+、Fedora、Arch。提供 deb、AppImage 与 tar.gz。':'Ubuntu 20.04+, Fedora, and Arch. deb, AppImage, and tar.gz.','正式发行范围：Linux 桌面版':'Formal release scope: Linux desktop','提供 deb、AppImage 与 tar.gz':'Available as deb, AppImage, and tar.gz','插件格式按当前发行版本说明为准':'Check the current release notes for plug-in formats','选择包格式':'Choose a package','安装指南':'Installation guide','Android Root 研究版需要 KernelSU / Magisk。Rootless 会话级版本仍在设计中。':'The Android Root research build requires KernelSU / Magisk. The Rootless session edition is still in design.','Root 形态：AIDL effects HAL 系统级接入':'Root edition: system-wide AIDL effects HAL integration','控制端：APK + KSU / Magisk 模块':'Control app: APK + KSU / Magisk module','Rootless：尚未发布':'Rootless: not released','获取模块':'Get module','安装说明':'Install notes','资源包':'Resource pack','卷积混响 IR、VDC 校准数据、EEL2 脚本示例。首次使用建议下载。':'Convolution IRs, VDC calibration data, and EEL2 examples. Recommended for first-time users.','下载资源包':'Download resources','开源与贡献':'Open source and contributions','AuraDSP 采用 GPL-3.0 许可。源代码、文档与问题反馈均在 GitHub 维护。':'AuraDSP is licensed under GPL-3.0. Source, documentation, and issue tracking are hosted on GitHub.','源代码仓库':'Source repository','提交问题':'Report an issue','所有版本':'All releases','系统级音频处理引擎 · GPL-3.0':'System-level audio processing engine · GPL-3.0','© 2026 AuraDSP Project. 保留所有权利。':'© 2026 AuraDSP Project. All rights reserved.','AuraDSP 首页':'AuraDSP home','关闭文档':'Close document'
   },
   ja: {
@@ -714,14 +895,18 @@ const TRANSLATIONS = {
     'EEL2 实时可编程 DSP':'EEL2 リアルタイム DSP','内置专业 IDE，支持 @init、@slider、@block、@sample 四段独立解析。实时编译，即时生效。兼容官方模板，自带内置手册。':'@init、@slider、@block、@sample に対応する IDE を内蔵。リアルタイムでコンパイル・適用でき、テンプレートとマニュアルも利用できます。','双栏现代 IDE 界面':'2 ペイン IDE','参数滑块自动生成':'パラメーターの自動スライダー','脚本库管理与分类':'スクリプトライブラリと分類','EqualizerAPO 极简转换':'EqualizerAPO 変換',
     'MilkDrop 实时可视化':'MilkDrop リアルタイム可視化','viz-description':'音楽を映像で表現します。MilkDrop 風の音声反応ビジュアルに加え、スペクトラム、波形、マルチチャンネルメーターで再生と処理の状態を確認できます。','viz-feature-milkdrop':'MilkDrop 風の音声反応プリセット','viz-feature-bridge':'ネイティブフォールバックと projectM ブリッジの対応はリリース構成によって異なります','让音乐拥有可见的形状。AuraDSP 集成 MilkDrop 预设视觉体验，并提供频谱、波形与多声道电平监看，让播放反馈与处理状态一目了然。':'音楽を映像で表現します。MilkDrop 風の音声反応ビジュアルに加え、スペクトラム、波形、マルチチャンネルメーターで再生と処理の状態を確認できます。','MilkDrop 音频响应式预设画面':'音声に反応する MilkDrop プリセット','实时频谱与波形视图':'リアルタイムスペクトラムと波形','多声道及处理链节点电平':'マルチチャンネルと各段のメーター','切换预设，呈现不同视觉风格':'プリセットを切り替えて映像スタイルを変更',
     '丰富音频资源库':'オーディオリソースライブラリ','卷积混响所需的脉冲响应、耳机校准 VDC 数据、EEL2 示例脚本。统一资源管理，六道门卫校验，防崩溃与内存溢出。':'コンボリューション用 IR、ヘッドホン補正 VDC、EEL2 サンプルを検証付きのリソース管理で提供します。','Convolver IR 资源库':'Convolver IR ライブラリ','VDC 耳机空间校正数据':'VDC ヘッドホン補正データ','Liveprog 脚本示例库':'Liveprog スクリプト例','资源包独立版本线发行':'個別バージョンのリソースパック',
-    '文档中心':'ドキュメント','从入门到精通':'使い始めから活用まで','使用手册、开发指南与常见问题解答。':'ユーザーガイド、開発ガイド、よくある質問。','使用手册':'ユーザーガイド','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'AuraDSP の画面、エフェクト、プリセット、プラグインホストの基本を紹介します。','快速入门指南':'クイックスタート','界面导览':'画面の見方','效果器详解':'エフェクト概要','预设与会话':'プリセットとセッション','插件宿主使用':'プラグインホストの使い方','音频路由配置':'オーディオルーティング','EEL2 代码开发手册':'EEL2 開発ガイド','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'EEL2 スクリプトでリアルタイム DSP を作成します。基本構文から実践的な使い方まで解説します。','EEL2 语法基础':'EEL2 言語の基礎','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'組み込み関数とレジスター','示例脚本分析':'スクリプト例','调试与优化':'デバッグと最適化','JSFX 兼容指南':'JSFX 互換性','常见问题':'よくある質問','安装、配置、使用中可能遇到的问题及解决方案。':'インストール、設定、使い方に関する質問。','支持哪些平台？':'対応プラットフォームは？','Android 必须 Root 吗？':'Android には Root が必要ですか？','如何安装插件？':'プラグインをインストールするには？','EEL2 脚本如何调试？':'EEL2 スクリプトをデバッグするには？','Linux 有图形界面吗？':'Linux に GUI はありますか？','查看全部 FAQ →':'FAQ をすべて見る →','更多资源':'その他のリソース','完整文档仓库':'ドキュメント一覧','更新日志':'リリースノート','社区讨论':'コミュニティ',
+    'docs-open':'マニュアルを開く','文档中心':'ドキュメント','从入门到精通':'使い始めから活用まで','使用手册、开发指南与常见问题解答。':'ユーザーガイド、開発ガイド、よくある質問。','使用手册':'ユーザーガイド','快速上手 AuraDSP，了解界面布局、效果器配置、预设管理、插件使用等核心功能。':'AuraDSP の画面、エフェクト、プリセット、プラグインホストの基本を紹介します。','快速入门指南':'クイックスタート','界面导览':'画面の見方','效果器详解':'エフェクト概要','预设与会话':'プリセットとセッション','插件宿主使用':'プラグインホストの使い方','音频路由配置':'オーディオルーティング','EEL2 代码开发手册':'EEL2 開発ガイド','学习 EEL2 脚本语言，编写自定义实时 DSP 处理逻辑。从基础语法到高级技巧。':'EEL2 スクリプトでリアルタイム DSP を作成します。基本構文から実践的な使い方まで解説します。','EEL2 语法基础':'EEL2 言語の基礎','@init / @slider / @block / @sample':'@init / @slider / @block / @sample','内置函数与寄存器':'組み込み関数とレジスター','示例脚本分析':'スクリプト例','调试与优化':'デバッグと最適化','JSFX 兼容指南':'JSFX 互換性','常见问题':'よくある質問','安装、配置、使用中可能遇到的问题及解决方案。':'インストール、設定、使い方に関する質問。','支持哪些平台？':'対応プラットフォームは？','Android 必须 Root 吗？':'Android には Root が必要ですか？','如何安装插件？':'プラグインをインストールするには？','EEL2 脚本如何调试？':'EEL2 スクリプトをデバッグするには？','Linux 有图形界面吗？':'Linux に GUI はありますか？','查看全部 FAQ →':'FAQ をすべて見る →','更多资源':'その他のリソース','完整文档仓库':'ドキュメント一覧','更新日志':'リリースノート','社区讨论':'コミュニティ',
     '获取 AuraDSP':'AuraDSP を入手','下载与安装':'ダウンロードとインストール','选择适合你的平台，开始音频处理之旅。':'プラットフォームを選択して利用を開始します。','支持 Windows 10 / 11（64位）。包含安装向导与便携版。':'Windows 10 / 11（64-bit）。インストーラーとポータブル版。','下载安装包':'インストーラーをダウンロード','系统要求':'システム要件','支持 Ubuntu 20.04+、Fedora、Arch。提供 deb、AppImage 与 tar.gz。':'Ubuntu 20.04+、Fedora、Arch に対応。deb、AppImage、tar.gz を提供。','选择包格式':'パッケージを選択','安装指南':'インストールガイド','需要 Root（KernelSU / Magisk）。提供 KSU 模块与 APK。':'Root（KernelSU / Magisk）が必要です。KSU モジュールと APK を提供。','支持 Android 12+':'Android 12 以降','获取模块':'モジュールを入手','安装说明':'インストール方法','资源包':'リソースパック','卷积混响 IR、VDC 校准数据、EEL2 脚本示例。首次使用建议下载。':'コンボリューション IR、VDC 補正データ、EEL2 スクリプト例。初回利用時におすすめです。','下载资源包':'リソースをダウンロード','开源与贡献':'オープンソースと貢献','AuraDSP 采用 GPL-3.0 许可。源代码、文档与问题反馈均在 GitHub 维护。':'AuraDSP は GPL-3.0 ライセンスです。ソース、ドキュメント、課題管理は GitHub で公開しています。','源代码仓库':'ソースコード','提交问题':'問題を報告','所有版本':'すべてのリリース','系统级音频处理引擎 · GPL-3.0':'システムレベルのオーディオ処理エンジン · GPL-3.0','© 2026 AuraDSP Project. 保留所有权利。':'© 2026 AuraDSP Project. All rights reserved.','AuraDSP 首页':'AuraDSP ホーム','关闭文档':'ドキュメントを閉じる'
   }
 };
 
 function initLanguage() {
-  const selector = document.querySelector('[data-language-select]');
-  if (!selector) return;
+  const switcher = document.querySelector('[data-language-switcher]');
+  if (!switcher) return;
+  const trigger = switcher.querySelector('[data-language-trigger]');
+  const menu = switcher.querySelector('[data-language-menu]');
+  const current = switcher.querySelector('[data-language-current]');
+  const options = [...switcher.querySelectorAll('[data-language-option]')];
   const languageNames = { 'zh-CN': '中文', en: 'English', ja: '日本語' };
   const saved = localStorage.getItem('auradsp-site-language');
   const initial = ['zh-CN', 'en', 'ja'].includes(saved) ? saved : 'zh-CN';
@@ -734,7 +919,7 @@ function initLanguage() {
     const textNodes = [];
     while (walker.nextNode()) textNodes.push(walker.currentNode);
     textNodes.forEach((node) => {
-      if (node.parentElement.closest('script, style, .doc-dialog-content, .language-select')) return;
+      if (node.parentElement.closest('script, style, [data-language-switcher], .doc-dialog-content, .doc-page-content')) return;
       if (!originalText.has(node)) originalText.set(node, node.nodeValue);
       const original = originalText.get(node);
       const trimmed = original.trim();
@@ -797,8 +982,13 @@ function initLanguage() {
       if (element.tagName === 'TITLE') element.textContent = values[locale === 'en' ? 'en' : locale === 'ja' ? 'ja' : 'zh'];
     });
     document.documentElement.lang = locale;
-    selector.value = locale;
-    selector.setAttribute('aria-label', locale === 'en' ? 'Language' : locale === 'ja' ? '言語' : '语言');
+    current.textContent = languageNames[locale];
+    options.forEach((option) => {
+      const selected = option.dataset.languageOption === locale;
+      option.setAttribute('aria-selected', String(selected));
+      option.tabIndex = selected ? 0 : -1;
+    });
+    switcher.querySelector('#language-switcher-label')?.replaceChildren(document.createTextNode(locale === 'en' ? 'Language' : locale === 'ja' ? '言語' : '语言'));
     document.querySelectorAll('.primary-nav').forEach((nav) => nav.setAttribute('aria-label', locale === 'en' ? 'Primary navigation' : locale === 'ja' ? 'メインナビゲーション' : '主导航'));
     document.querySelectorAll('[data-menu-toggle] .visually-hidden').forEach((label) => {
       const isOpen = document.querySelector('[data-menu-toggle]')?.getAttribute('aria-expanded') === 'true';
@@ -812,12 +1002,52 @@ function initLanguage() {
     document.querySelectorAll('.brand').forEach((brand) => brand.setAttribute('aria-label', locale === 'en' ? 'AuraDSP home' : locale === 'ja' ? 'AuraDSP ホーム' : 'AuraDSP 首页'));
     const close = document.querySelector('[data-doc-close]');
     if (close) close.setAttribute('aria-label', locale === 'en' ? 'Close document' : locale === 'ja' ? 'ドキュメントを閉じる' : '关闭文档');
-    const overlay = document.querySelector('[data-doc-overlay]');
     localStorage.setItem('auradsp-site-language', locale);
     document.dispatchEvent(new CustomEvent('site-language-change'));
   }
 
-  selector.addEventListener('change', () => applyLanguage(selector.value));
+  function closeMenu(returnFocus = false) {
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  }
+
+  function openMenu() {
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    const selected = options.find((option) => option.dataset.languageOption === document.documentElement.lang) || options[0];
+    options.forEach((option) => { option.tabIndex = option === selected ? 0 : -1; });
+    selected.focus();
+  }
+
+  trigger.addEventListener('click', () => menu.hidden ? openMenu() : closeMenu());
+  options.forEach((option, index) => {
+    option.addEventListener('click', () => {
+      applyLanguage(option.dataset.languageOption);
+      closeMenu(true);
+    });
+    option.addEventListener('keydown', (event) => {
+      let nextIndex = null;
+      if (event.key === 'ArrowDown') nextIndex = (index + 1) % options.length;
+      if (event.key === 'ArrowUp') nextIndex = (index - 1 + options.length) % options.length;
+      if (event.key === 'Home') nextIndex = 0;
+      if (event.key === 'End') nextIndex = options.length - 1;
+      if (nextIndex !== null) {
+        event.preventDefault();
+        options.forEach((item, i) => { item.tabIndex = i === nextIndex ? 0 : -1; });
+        options[nextIndex].focus();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      }
+    });
+  });
+  document.addEventListener('click', (event) => {
+    if (!switcher.contains(event.target)) closeMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !menu.hidden) closeMenu(true);
+  });
   applyLanguage(initial);
 }
 
@@ -839,7 +1069,8 @@ function initSite() {
   }
   initNavigation();
   initCardTilt();
-  initDocumentReader();
+  if (document.body.dataset.page === 'docs') initDocsPage();
+  else initDocumentReader();
   initLanguage();
   initRevealAnimations();
 }

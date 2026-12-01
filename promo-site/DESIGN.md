@@ -11,6 +11,8 @@ Anatomy of Air 模板；产品对象替换为程序化 AuraDSP 信号链，不�
 
 **第二阶段（2026-12-03）**：四区官网补齐公开内容。首页采用用户指定的 Windows/Linux/Android 文案，平台徽标写作 `Android Root/Rootless`；特性区将 Android 卡片收敛为 Android，并用 SOURCE → PRE → FX → MASTER 分层信号链说明 23 个效果单元。可视化区以 MilkDrop 风格音频响应视觉为主叙事，同时明确 native fallback 与 projectM bridge 按发行构建提供，不把桥接状态写成无条件能力。文档中心包含使用手册、EEL2 开发手册、FAQ 与平台安装说明，条目通过全屏 dialog 打开，支持背景点击、Escape、Tab 焦点循环、焦点恢复和 `prefers-reduced-motion` 降级。站点提供中文、英文、日文 UI；语言切换同时更新普通文案、ARIA/alt、`title` 与 Open Graph 描述。下载区只展示已登记的发行范围与资源版本线，不展示未经发行资料核实的包体积。
 
+**第三阶段（2026-12-03）**：文档从首页弹窗拆为独立 `docs.html`，采用左侧分组目录与搜索、右侧正文、本页目录、上下篇和 `?doc=` 深链；首页 21 个条目改为直接跳转新页面，不再弹出 dialog。正文新增处理链与信号流、可视化与 MilkDrop、资源包与 IR/VDC，FAQ 汇总页一并纳入目录，总计 24 个可导航条目。多效果器图标改为带频段曲线与旋钮的微型控制面板；效果链在窄容器经 CSS 容器查询改为自上而下的纵向流程，避免文字被压缩成竖排。语言控件改为自绘 listbox，支持方向键、Home/End、Escape 与外部点击关闭。提升“更多资源”“开源与贡献”和页脚对比度，Logo 保持正方形。首屏 3D 容器从 `fixed` 改为 `absolute`，消除覆盖全站的暗化渐变；导航当前项改为写入或移除 `aria-current`，避免 `aria-current="false"` 误触发高亮。
+
 ## 1. 设计来源与边界
 
 | 来源 | 借鉴模式 | 不继承内容 |

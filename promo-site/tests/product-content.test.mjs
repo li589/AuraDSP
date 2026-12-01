@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const docsHtml = await readFile(new URL('../docs.html', import.meta.url), 'utf8');
 const script = await readFile(new URL('../assets/js/site.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../assets/css/site-new.css', import.meta.url), 'utf8');
 
@@ -31,24 +32,47 @@ test('states platform and product capability facts', () => {
   assert.match(html, /MilkDrop 实时可视化/);
 });
 
-test('provides localized documentation and an accessible overlay', () => {
+test('links every documentation entry to the standalone manual', () => {
   assert.equal((html.match(/data-doc="/g) || []).length, 21);
-  assert.match(html, /role="dialog" aria-modal="true"/);
+  assert.match(html, /href="\.\/docs\.html"/);
+  assert.doesNotMatch(html, /data-doc-overlay|role="dialog"/);
+  assert.match(script, /\.\/docs\.html\?doc=\$\{encodeURIComponent/);
   for (const id of ['quickstart', 'eel2-basics', 'faq-android', 'windows-requirements', 'linux-install', 'android-install']) {
     assert.match(html, new RegExp(`data-doc="${id}"`));
     assert.ok(script.includes(id), `documentation content is missing: ${id}`);
   }
-  assert.match(script, /event\.key === 'Escape'/);
-  assert.match(script, /event\.target === overlay/);
-  assert.match(script, /event\.key !== 'Tab'/);
+});
+
+test('ships a browsable standalone documentation page', () => {
+  assert.match(docsHtml, /<body data-page="docs">/);
+  assert.match(docsHtml, /data-docs-sidebar/);
+  assert.match(docsHtml, /data-docs-search/);
+  assert.match(docsHtml, /data-docs-nav/);
+  assert.match(docsHtml, /data-doc-article/);
+  assert.match(docsHtml, /data-docs-toc/);
+  assert.match(docsHtml, /data-docs-pager/);
+  assert.match(docsHtml, /data-doc-content/);
+  assert.match(docsHtml, /<script type="module" src="\.\/assets\/js\/site\.js"><\/script>/);
+  assert.match(script, /function initDocsPage\(\)/);
+  assert.match(script, /export const DOCUMENTS/);
+  assert.match(script, /export const FAQ_ANSWERS/);
+  for (const id of ['signal-chain', 'visualization', 'resources', 'faq-all']) {
+    assert.ok(script.includes(id), `standalone manual section is missing: ${id}`);
+  }
+  assert.match(styles, /\.docs-page-shell/);
+  assert.match(styles, /\.doc-page-content/);
 });
 
 test('supports Chinese, English, and Japanese UI and reduced motion', () => {
-  assert.match(html, /<option value="zh-CN">中文<\/option>/);
-  assert.match(html, /<option value="en">English<\/option>/);
-  assert.match(html, /<option value="ja">日本語<\/option>/);
+  for (const file of [html, docsHtml]) {
+    assert.match(file, /data-language-option="zh-CN"/);
+    assert.match(file, /data-language-option="en"/);
+    assert.match(file, /data-language-option="ja"/);
+  }
   assert.match(script, /en:\s*\{/);
   assert.match(script, /ja:\s*\{/);
+  assert.match(script, /ArrowDown/);
+  assert.match(script, /event\.key === 'Escape'/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
 });
 

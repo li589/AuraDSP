@@ -37,14 +37,19 @@
       </nav>
 
       <div class="header-tools">
-        <label class="language-select-label">
-          <span class="visually-hidden" data-i18n="语言">语言</span>
-          <select class="language-select" data-language-select aria-label="语言">
-            <option value="zh-CN">中文</option>
-            <option value="en">English</option>
-            <option value="ja">日本語</option>
-          </select>
-        </label>
+        <div class="language-switcher" data-language-switcher>
+          <span class="visually-hidden" id="language-switcher-label">语言</span>
+          <button class="language-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="language-switcher-label language-current" data-language-trigger>
+            <span class="language-globe" aria-hidden="true">◎</span>
+            <span id="language-current" data-language-current>中文</span>
+            <svg class="language-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
+          </button>
+          <div class="language-menu" role="listbox" aria-labelledby="language-switcher-label" hidden data-language-menu>
+            <button type="button" role="option" aria-selected="true" data-language-option="zh-CN"><span lang="zh-CN">中文</span><span class="language-native">简体中文</span></button>
+            <button type="button" role="option" aria-selected="false" data-language-option="en"><span lang="en">English</span><span class="language-native">English</span></button>
+            <button type="button" role="option" aria-selected="false" data-language-option="ja"><span lang="ja">日本語</span><span class="language-native">日本語</span></button>
+          </div>
+        </div>
         <a class="header-github" href="https://github.com/li589/AuraDSP" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
       </div>
 
@@ -153,8 +158,16 @@
         </div>
         
         <div class="feature-card reveal" data-feature="effects">
-          <div class="feature-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3.5 8h5M9.5 15h5M15.5 10h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+          <div class="feature-icon feature-icon-effects" aria-hidden="true">
+            <svg viewBox="0 0 64 64">
+              <defs><linearGradient id="fx-panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d4ff3f" stop-opacity=".2"/><stop offset="1" stop-color="#101318" stop-opacity=".92"/></linearGradient><linearGradient id="fx-curve" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#30c9b8"/><stop offset=".52" stop-color="#d4ff3f"/><stop offset="1" stop-color="#e4f5b2"/></linearGradient></defs>
+              <rect x="4" y="5" width="56" height="54" rx="11" fill="url(#fx-panel)" stroke="currentColor" stroke-opacity=".5"/>
+              <path d="M12 43h40M15 38V19M23 38V25M31 38V15M39 38V22M47 38V18" stroke="currentColor" stroke-opacity=".26" stroke-width="1"/>
+              <path d="M12 34c5-1 6-8 11-8s5 8 10 6 6-13 11-12 5 7 10 5" fill="none" stroke="url(#fx-curve)" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="17" cy="50" r="3.2" fill="#101318" stroke="#d4ff3f" stroke-width="1.5"/><circle cx="32" cy="50" r="3.2" fill="#101318" stroke="#30c9b8" stroke-width="1.5"/><circle cx="47" cy="50" r="3.2" fill="#101318" stroke="#d4ff3f" stroke-width="1.5"/>
+              <path d="M17 48.5v-2M32 50v-2M47 48.5v-2" stroke="#f6f4ee" stroke-width="1.3" stroke-linecap="round"/>
+            </svg>
+            <span class="fx-icon-label">DSP / 23</span>
           </div>
           <h3>多效果器</h3>
           <p>23 个效果单元，自由组合</p>
@@ -237,34 +250,20 @@
         <!-- 效果器 -->
         <article class="feature-detail reveal" id="feature-effects">
           <div class="feature-visual">
-            <div class="effects-chain-preview" role="img" aria-label="音频处理链路：输入、前级与门限、均衡与动态处理、空间与混响，最后输出">
-              <div class="chain-rail chain-rail-input">
-                <span class="chain-kicker">SOURCE</span>
-                <div class="chain-node" data-stage="input"><span class="chain-index">00</span><strong>输入</strong><small>音源接入</small></div>
+            <div class="effects-chain-preview" role="img" aria-label="音频从输入开始，依次经过前级、均衡、动态和空间处理，最后由主输出限幅">
+              <div class="chain-header"><span>REAL-TIME SIGNAL PATH</span><span class="chain-live"><i></i> AUDIO ENGINE</span></div>
+              <div class="chain-flow">
+                <div class="chain-node chain-source"><span class="chain-index">IN</span><strong>输入</strong><small>音源 / 设备</small><span class="chain-meter"><i></i><i></i><i></i><i></i><i></i></span></div>
+                <span class="chain-connector" aria-hidden="true"><i></i></span>
+                <div class="chain-group"><span class="chain-group-label">PRE <small>信号整形</small></span><div class="chain-node" data-stage="gate"><span class="chain-index">01</span><strong>前级与门限</strong><small>增益 · 降噪</small><span class="chain-mini-curve curve-pre"></span></div><span class="chain-connector" aria-hidden="true"><i></i></span><div class="chain-node" data-stage="eq"><span class="chain-index">02</span><strong>均衡</strong><small>滤波 · 动态 EQ</small><span class="chain-mini-curve curve-eq"></span></div></div>
+                <span class="chain-connector" aria-hidden="true"><i></i></span>
+                <div class="chain-group"><span class="chain-group-label">FX <small>音色与空间</small></span><div class="chain-node" data-stage="comp"><span class="chain-index">03</span><strong>动态处理</strong><small>压缩 · 激励</small><span class="chain-mini-curve curve-comp"></span></div><span class="chain-connector" aria-hidden="true"><i></i></span><div class="chain-node" data-stage="spatial"><span class="chain-index">04</span><strong>空间效果</strong><small>卷积 · 环绕</small><span class="chain-mini-curve curve-space"></span></div></div>
+                <span class="chain-connector" aria-hidden="true"><i></i></span>
+                <div class="chain-node chain-master"><span class="chain-index">OUT</span><strong>主输出</strong><small>限幅 · 监听</small><span class="chain-meter"><i></i><i></i><i></i><i></i><i></i></span></div>
               </div>
-              <div class="chain-lane">
-                <span class="chain-lane-label">PRE · 信号整形</span>
-                <div class="chain-lane-nodes">
-                  <div class="chain-node" data-stage="gate"><span class="chain-index">01</span><strong>前级 / 门限</strong><small>增益 · 降噪</small></div>
-                  <span class="chain-arrow" aria-hidden="true">›</span>
-                  <div class="chain-node" data-stage="eq"><span class="chain-index">02</span><strong>均衡</strong><small>滤波 · 动态 EQ</small></div>
-                </div>
-              </div>
-              <div class="chain-lane">
-                <span class="chain-lane-label">FX · 音色与空间</span>
-                <div class="chain-lane-nodes">
-                  <div class="chain-node" data-stage="comp"><span class="chain-index">03</span><strong>动态处理</strong><small>压缩 · 激励</small></div>
-                  <span class="chain-arrow" aria-hidden="true">›</span>
-                  <div class="chain-node" data-stage="spatial"><span class="chain-index">04</span><strong>空间效果</strong><small>卷积 · 环绕</small></div>
-                </div>
-              </div>
-              <div class="chain-rail chain-rail-output">
-                <span class="chain-kicker">MASTER</span>
-                <div class="chain-node" data-stage="output"><span class="chain-index">05</span><strong>输出</strong><small>限幅 · 监听</small></div>
-              </div>
-              <div class="chain-signal-line" aria-hidden="true"><span></span></div>
+              <div class="chain-footer"><span>48 kHz</span><span>FLOAT · STEREO</span><span>排序可调</span></div>
             </div>
-            <p class="chain-note">按处理顺序组织效果单元 · 可在处理链中调整次序</p>
+            <p class="chain-note">效果按实时音频路径串接，支持在处理链中调整顺序。</p>
           </div>
           <div class="feature-text">
             <span class="feature-num">02</span>
@@ -410,6 +409,7 @@
         <p class="eyebrow">文档中心</p>
         <h2 id="docs-title">从入门到精通</h2>
         <p class="section-lead">使用手册、开发指南与常见问题解答。</p>
+        <a class="button button-secondary docs-open" href="./docs.html" data-i18n-key="docs-open">打开完整手册 <span aria-hidden="true">↗</span></a>
       </div>
 
       <div class="docs-grid">
@@ -637,15 +637,6 @@
       </div>
     </section>
   </main>
-
-  <div class="doc-overlay" data-doc-overlay aria-hidden="true">
-    <section class="doc-dialog" role="dialog" aria-modal="true" aria-labelledby="doc-dialog-title" tabindex="-1" data-doc-dialog>
-      <button class="doc-dialog-close" type="button" data-doc-close aria-label="关闭文档">×</button>
-      <p class="eyebrow" data-doc-kicker>文档中心</p>
-      <h2 id="doc-dialog-title" data-doc-title></h2>
-      <div class="doc-dialog-content" data-doc-content></div>
-    </section>
-  </div>
 
   <!-- 页脚 -->
   <footer class="site-footer">
