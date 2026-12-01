@@ -5,7 +5,9 @@ import 'dart:math' as math;
 /// 算法对齐：karlstav/cava (MIT License)
 /// 核心特性：
 /// 1. 可变对数分频 (16 ~ 128 频段)
-/// 2. ISO 226 感知等响度补偿曲线加权 (pow(f, 0.85))
+/// 2. 频带权重恒平 (输入是引擎已校正频带，不再叠等响加权；
+///    原 pow(f, 0.85) 曲线 2026-12-01 因重复补偿定罪移除，
+///    见 _computeLogBands 注释)
 /// 3. 二次物理重力下坠 + 0.77 积分降噪平滑滤波
 /// 4. 实时动态自适应灵敏度 (Autosens AGC)，防止爆顶或沉寂
 /// 5. 帧渲染零内存分配约定 (预分配原地复用缓冲)
@@ -103,10 +105,16 @@ class CavaFeatureEngine {
       _cutoffs[i] = highCut * math.pow(10.0, coef).toDouble();
     }
 
-    // 计算感知等响加权 (pow(f, 0.85) 补偿人耳高频衰减)
+    // 频带权重恒 1.0（无附加倾斜）。原 CAVA 的 pow(f, 0.85) 等响
+    // 加权面向原始 FFT bin：高频带 bin 多、单 bin 能量低，需要按
+    // 频率抬升补偿。本引擎的输入不是原始 bin，而是引擎侧已按带
+    // 内 bin 数扣过峰值统计偏置的对数频带（bd33a54f）——再叠这条
+    // 曲线即重复补偿：钳位 [0.5, 2.2] 下相对高频抬升最高约
+    // +13 dB，宾机复测（2026-12-01）实证「可视化频谱高音常压
+    // 低频、主页/背景频谱正常」。可视化与主页共用同一份频谱
+    // 真相，此层只做时域整形（重力/平滑/AGC），不改谱形。
     for (var i = 0; i < n; i++) {
-      final f = _cutoffs[i + 1];
-      _eqWeights[i] = (math.pow(f, 0.85) / 1200.0).clamp(0.5, 2.2);
+      _eqWeights[i] = 1.0;
     }
   }
 
@@ -142,7 +150,7 @@ class CavaFeatureEngine {
     final integralMod = math.pow(framerateMod, 0.1);
 
     for (var i = 0; i < _barCount; i++) {
-      // 2. 感知等响度加权
+      // 2. 频带权重（恒 1.0，见 _computeLogBands 注释）与手动灵敏度
       var val = _resampled[i] * _eqWeights[i] * manualSensitivity;
       if (val > 1e-4) silence = false;
 
