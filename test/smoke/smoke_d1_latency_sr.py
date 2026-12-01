@@ -118,8 +118,11 @@ chain = strip_comments(read(CHAIN_CPP))
 check("compute_latency uses LatencyMs()", "LatencyMs(" in chain)
 check("compute_latency no direct .ms accumulation",
       re.search(r"\+=\s*kLat\w+\.ms", chain) is None)
+# E-03 后块长读 RT 侧原子快照 lat_block_frames（原 jdsp.blockSize 直读
+# 已退役，仅剩注释提及，strip 后不可见）——不变式的实质是「arbmag 延迟
+# 由实际块长经 FramesToMs 换算」，按现行字段名钉住。
 check("compute_latency converts arbmag by block length",
-      "blockSize" in chain and "FramesToMs" in chain)
+      "lat_block_frames" in chain and "FramesToMs" in chain)
 
 print("\n=== [B] 行为：结构性帧数按换算基准走（不是写死的毫秒常量） ===")
 b = ctypes.CDLL(DLL)
