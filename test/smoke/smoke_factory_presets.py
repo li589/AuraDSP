@@ -128,16 +128,24 @@ def spec_map():
         if fv:
             out[path] = "freeverb." + fv.group(1).lower()
             continue
+        spec_id = re.search(r"id: '([^']+)'", body)
         inl = re.search(
             r"setter: \(m, v\) => m\.set(?:Float|Int)\((?:ParamId\.(\w+)|'([^']+)')",
             body)
+        target = None
         if inl:
-            out[path] = param_id.get(inl.group(1)) if inl.group(1) \
+            target = param_id.get(inl.group(1)) if inl.group(1) \
                 else inl.group(2)
-            continue
-        st = re.search(r"setter: \(m, v\) => m\.(\w+)\(", body)
-        if st and setter_target.get(st.group(1)):
-            out[path] = setter_target[st.group(1)]
+        else:
+            st = re.search(r"setter: \(m, v\) => m\.(\w+)\(", body)
+            if st:
+                target = setter_target.get(st.group(1))
+        # setter 体内首个写入若是循环模板（如 comp.freq${i + 1}），
+        # 回退到 spec 自身 id（该族 id 与引擎 id 恒等）。
+        if target and "${" in target and spec_id:
+            target = spec_id.group(1)
+        if target:
+            out[path] = target
     # reverb.enable 的 setter 语义是开关 -> reverb.preset（-2 自定义
     # / -1 关）：本批预设均为自定义参数组合，True 映射 -2。
     out["reverb.enable"] = "reverb.preset"
