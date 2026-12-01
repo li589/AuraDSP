@@ -646,7 +646,7 @@ set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "Mul
 target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
 foreach(case_name bypass status hint reuse fallback generation ready interleaved
-        interleaved_unload unload_lock unbypass reactivate_fail)
+        interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
 endforeach()
@@ -656,6 +656,7 @@ set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
 
 # B3 验收（2026-10-24）：RT 异常滞留时卸载必须隔离实例而不是硬清零后销毁。
 # 假实例 process() 阻塞注入"插件死锁在音频线程内"，断言 dtor 未跑、

@@ -420,7 +420,7 @@ if(AURADSP_ENABLE_PLUGINS)
         m
     )
     foreach(case_name bypass status hint reuse fallback generation ready interleaved
-        interleaved_unload unload_lock unbypass reactivate_fail)
+        interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
     endforeach()
@@ -430,6 +430,7 @@ if(AURADSP_ENABLE_PLUGINS)
         plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+    set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
 endif()
 
 if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
