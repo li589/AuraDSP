@@ -88,6 +88,16 @@ list(FILTER AURADSP_CORE_LEGACY_C EXCLUDE REGEX "legacy/jamesdsp\\.c$")
 add_library(auradsp_core OBJECT
     ${AURADSP_CORE_LEGACY_C}
     ${AURADSP_CORE_CXX_SOURCES}
+    # BUILD-2（2026-12-01）：平台端口实现随核心同行。核心对象
+    # （engine_convolver/engine_audiofile 等）自 M1 平台端口落地
+    # （9acfa7d9）起引用 platform::fopen_utf8/get_env，而 fs/env/
+    # log 实现此前只列在 auradsp_engine（SHARED）目标上——只链
+    # auradsp_core_static 的测试目标（dsp_boundary_test 等）在
+    # 干净树链接期缺符号（CI J2 实证）。实现归核心，引擎经核心
+    # 传递获得，不再自列（防重复定义）。
+    "${API}/platform/linux/fs_linux.cpp"
+    "${API}/platform/linux/env_linux.cpp"
+    "${API}/platform/linux/log_linux.cpp"
 )
 target_include_directories(auradsp_core PUBLIC
     "${API}"
@@ -181,9 +191,8 @@ else()
     )
 endif()
 add_library(auradsp_engine SHARED
-    "${API}/platform/linux/fs_linux.cpp"
-    "${API}/platform/linux/env_linux.cpp"
-    "${API}/platform/linux/log_linux.cpp"
+    # fs/env/log 平台实现已归 auradsp_core（BUILD-2，2026-12-01），
+    # 经核心传递；此处仅保留模块加载（插件层用）。
     "${API}/platform/linux/module_linux.cpp"
     ${AURADSP_PLUGIN_SOURCES}
 )
@@ -336,8 +345,12 @@ add_executable(dsp_boundary_test
     "${API}/tests/dsp_boundary_test.cpp"
     "${API}/dsp/dsp_mc_reverb.cpp"
     "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
+    # BUILD-2（2026-12-01）：handle 内嵌插件状态的生命周期桩，
+    # NO_PLUGINS 配置下组件永不构造，见该文件头注。
+    "${API}/plugins/integration/plugin_engine_state_stub.cpp"
 )
-target_include_directories(dsp_boundary_test PRIVATE "${API}")
+target_include_directories(dsp_boundary_test PRIVATE
+    "${API}" "${API}/plugins/api" "${API}/plugins/driver")
 target_link_libraries(dsp_boundary_test PRIVATE auradsp_core_static Threads::Threads m)
 target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
 target_compile_options(dsp_boundary_test PRIVATE
