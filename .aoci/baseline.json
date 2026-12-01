@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-11-30T08:19:28Z",
+  "updated_at": "2026-12-01T03:37:56Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -177,6 +177,12 @@
       "size": 7326,
       "normalized_sha256": "9cbb6c7d03f8a04e84b4e51657c82fea5c4a7b320f03a7c6f89eee226b7db69f"
     },
+    ".ai/memory/2026-11-30.md": {
+      "role": "index",
+      "sha256": "9f8dff95ca63c5c76d59a84601d336882fd287ce20aa7f90377f557b0d9d479a",
+      "size": 3715,
+      "normalized_sha256": "9f8dff95ca63c5c76d59a84601d336882fd287ce20aa7f90377f557b0d9d479a"
+    },
     ".ai/memory/MEMORY.md": {
       "role": "index",
       "sha256": "1eb8e2e20d0d48ae93241a7e1f646ac9861cf9bb0d31efa041250f313827794f",
@@ -275,9 +281,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "8d9ba824f68a5c839ba7fe87524f77ee25e3555758965babef03e76c4622cf9c",
-      "size": 578972,
-      "normalized_sha256": "8d9ba824f68a5c839ba7fe87524f77ee25e3555758965babef03e76c4622cf9c"
+      "sha256": "2f7dccda9644c525fbba210790f7d04414b0e9f7c79cc049fe076eb0eea13c59",
+      "size": 583491,
+      "normalized_sha256": "2f7dccda9644c525fbba210790f7d04414b0e9f7c79cc049fe076eb0eea13c59"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -465,57 +471,81 @@
     },
     "app/auradsp_app/assets/presets/defaults.json": {
       "role": "index",
-      "sha256": "43a6ca891df33b57be4410c0c899ad51ccd25b65dbe1fa8e34cd56dacbfc01c2",
-      "size": 6348,
-      "normalized_sha256": "43a6ca891df33b57be4410c0c899ad51ccd25b65dbe1fa8e34cd56dacbfc01c2"
+      "sha256": "7b8fda40ac2e306994329a9c50c717dcc6dd995676b2a5c30650e832eed06184",
+      "size": 6367,
+      "normalized_sha256": "7b8fda40ac2e306994329a9c50c717dcc6dd995676b2a5c30650e832eed06184"
+    },
+    "app/auradsp_app/assets/presets/factory/Bass Mono Focus.json": {
+      "role": "index",
+      "sha256": "f6f5b7564bf6728ca4d0377dbf6b4a879055505b97c509e4f111bc00a403260f",
+      "size": 6414,
+      "normalized_sha256": "f6f5b7564bf6728ca4d0377dbf6b4a879055505b97c509e4f111bc00a403260f"
+    },
+    "app/auradsp_app/assets/presets/factory/Bus Compressor Glue.json": {
+      "role": "index",
+      "sha256": "6f0c851b4dff778ddc8ff5d7aafccc8789e3ae0e1015f638c6b5aaf94d9583ec",
+      "size": 6470,
+      "normalized_sha256": "6f0c851b4dff778ddc8ff5d7aafccc8789e3ae0e1015f638c6b5aaf94d9583ec"
+    },
+    "app/auradsp_app/assets/presets/factory/Dynamic Tone Control.json": {
+      "role": "index",
+      "sha256": "8e3ea5c7e9ef9097b10563fbb6cb49b717cec505bfe066b4d379dd2e8879eec5",
+      "size": 6412,
+      "normalized_sha256": "8e3ea5c7e9ef9097b10563fbb6cb49b717cec505bfe066b4d379dd2e8879eec5"
+    },
+    "app/auradsp_app/assets/presets/factory/Immersive Acoustic Stage.json": {
+      "role": "index",
+      "sha256": "d0a5d3dbce4c62740fae1787e9b7dd4d1e08d107705455e5e098d56c86baa685",
+      "size": 6418,
+      "normalized_sha256": "d0a5d3dbce4c62740fae1787e9b7dd4d1e08d107705455e5e098d56c86baa685"
     },
     "app/auradsp_app/assets/presets/factory/Master Bus Control.json": {
       "role": "index",
-      "sha256": "e406ec85ee663cfea96c62297165942b34d13e77ae342346bf22ce79b1f25a78",
-      "size": 6402,
-      "normalized_sha256": "e406ec85ee663cfea96c62297165942b34d13e77ae342346bf22ce79b1f25a78"
+      "sha256": "3ebb068a1c307e1331390f132af87e3dff6267270ae2f3fe726b859eb238cc45",
+      "size": 6421,
+      "normalized_sha256": "3ebb068a1c307e1331390f132af87e3dff6267270ae2f3fe726b859eb238cc45"
     },
     "app/auradsp_app/assets/presets/factory/Pop Vocal Clarity.json": {
       "role": "index",
-      "sha256": "23a9183b93cf6832c725662cacd735cfe7c93970a937a7789b2faf92ef548da5",
-      "size": 6398,
-      "normalized_sha256": "23a9183b93cf6832c725662cacd735cfe7c93970a937a7789b2faf92ef548da5"
+      "sha256": "48374b76701a5b82f3bca99ded2610e61305316737adac64e9dd187c617d8800",
+      "size": 6417,
+      "normalized_sha256": "48374b76701a5b82f3bca99ded2610e61305316737adac64e9dd187c617d8800"
     },
     "app/auradsp_app/assets/presets/factory/Rock Bass Impact.json": {
       "role": "index",
-      "sha256": "ae489ea4f29f2717a811e2413f40dfe2e4db0afa6c0c85f6586df6dd61effba9",
-      "size": 6392,
-      "normalized_sha256": "ae489ea4f29f2717a811e2413f40dfe2e4db0afa6c0c85f6586df6dd61effba9"
+      "sha256": "1c031b9459b58016e6f38fb3321d2f59f2f6726c8e1f6e9b04bc5a1469e5f1fa",
+      "size": 6411,
+      "normalized_sha256": "1c031b9459b58016e6f38fb3321d2f59f2f6726c8e1f6e9b04bc5a1469e5f1fa"
     },
     "app/auradsp_app/assets/presets/factory/Studio Flat Monitor.json": {
       "role": "index",
-      "sha256": "3e236d957e3af9cd90fd336d4d90d0936cb9d14624865a1d8124977f6fcef3ec",
-      "size": 6406,
-      "normalized_sha256": "3e236d957e3af9cd90fd336d4d90d0936cb9d14624865a1d8124977f6fcef3ec"
+      "sha256": "118503791e9775f34c032e8c191c81f7948ec54bfdb4584f567e64390940b185",
+      "size": 6425,
+      "normalized_sha256": "118503791e9775f34c032e8c191c81f7948ec54bfdb4584f567e64390940b185"
     },
     "app/auradsp_app/assets/presets/factory/Symphonic Concert Hall.json": {
       "role": "index",
-      "sha256": "21c16d4168f010bea2f5cb1944f899b81efc5c7e84ce52b11840605688081c48",
-      "size": 6439,
-      "normalized_sha256": "21c16d4168f010bea2f5cb1944f899b81efc5c7e84ce52b11840605688081c48"
+      "sha256": "b8a4daff32e2c8d54ef7d3ae49b48a1df3f70e12d6dbbcdf44c4c34c038ac8e8",
+      "size": 6458,
+      "normalized_sha256": "b8a4daff32e2c8d54ef7d3ae49b48a1df3f70e12d6dbbcdf44c4c34c038ac8e8"
     },
     "app/auradsp_app/assets/presets/factory/V-Shape Smile Hi-Fi.json": {
       "role": "index",
-      "sha256": "f412031de267da4a2370df64eeeecb24c4553118c74e287fc2b255cfb64f3eb9",
-      "size": 6385,
-      "normalized_sha256": "f412031de267da4a2370df64eeeecb24c4553118c74e287fc2b255cfb64f3eb9"
+      "sha256": "0011549398e2e2b85a4d3473fc62295cdfe84fd0547395eeb3620f3bf2361fee",
+      "size": 6404,
+      "normalized_sha256": "0011549398e2e2b85a4d3473fc62295cdfe84fd0547395eeb3620f3bf2361fee"
     },
     "app/auradsp_app/assets/presets/factory/Vintage Vinyl Tube.json": {
       "role": "index",
-      "sha256": "fd8d34c710909ecf5cb71038120eb400aeb4dd17adfa289ab4a5d7d2327f78da",
-      "size": 6402,
-      "normalized_sha256": "fd8d34c710909ecf5cb71038120eb400aeb4dd17adfa289ab4a5d7d2327f78da"
+      "sha256": "ecb816d053d1a9d25e5f0217e9eb0857e002f613f18f952225433e615270fafc",
+      "size": 6421,
+      "normalized_sha256": "ecb816d053d1a9d25e5f0217e9eb0857e002f613f18f952225433e615270fafc"
     },
     "app/auradsp_app/assets/presets/factory/Vocal Glue.json": {
       "role": "index",
-      "sha256": "38ee6cb028b82dc6f60f3f108bd31b908c25c81a8772df4c44ee23d394da92f9",
-      "size": 6395,
-      "normalized_sha256": "38ee6cb028b82dc6f60f3f108bd31b908c25c81a8772df4c44ee23d394da92f9"
+      "sha256": "3a5647be897f540bdd610aa27b0c94c94a757df7821b9cc9403a216b128305b0",
+      "size": 6414,
+      "normalized_sha256": "3a5647be897f540bdd610aa27b0c94c94a757df7821b9cc9403a216b128305b0"
     },
     "app/auradsp_app/assets/presets/plugin_tables.json": {
       "role": "index",
@@ -976,9 +1006,9 @@
     },
     "app/auradsp_app/lib/core/param_schema.dart": {
       "role": "index",
-      "sha256": "a0067a2d0efb8d578e8bf532004d46cd36518fbfd58d2a6018ac9ef91a569c0e",
-      "size": 98323,
-      "normalized_sha256": "a0067a2d0efb8d578e8bf532004d46cd36518fbfd58d2a6018ac9ef91a569c0e"
+      "sha256": "02846740162c79cffba4eb2fa3f08fe9feab56318c963cf5d1e7d2efabd08156",
+      "size": 99370,
+      "normalized_sha256": "02846740162c79cffba4eb2fa3f08fe9feab56318c963cf5d1e7d2efabd08156"
     },
     "app/auradsp_app/lib/core/path_memory.dart": {
       "role": "index",
@@ -1048,9 +1078,9 @@
     },
     "app/auradsp_app/lib/core/presets.dart": {
       "role": "index",
-      "sha256": "73267013f856791551e40691cdf652ce8babe81581f7d747f0730fb17abd5f3d",
-      "size": 27513,
-      "normalized_sha256": "73267013f856791551e40691cdf652ce8babe81581f7d747f0730fb17abd5f3d"
+      "sha256": "7cf73c065aeaeb727c0fc57e4e843e532d90e75254e8cc9a93ec79c076af1e97",
+      "size": 27643,
+      "normalized_sha256": "7cf73c065aeaeb727c0fc57e4e843e532d90e75254e8cc9a93ec79c076af1e97"
     },
     "app/auradsp_app/lib/core/selection/resource_picker.dart": {
       "role": "index",
@@ -1066,9 +1096,9 @@
     },
     "app/auradsp_app/lib/core/state.dart": {
       "role": "index",
-      "sha256": "ab3e8f49e9695ed7fd4bad9cd2f88cc4892018aadbe702fa1b1ca5a59579ec89",
-      "size": 91354,
-      "normalized_sha256": "ab3e8f49e9695ed7fd4bad9cd2f88cc4892018aadbe702fa1b1ca5a59579ec89"
+      "sha256": "f8f1c4cfd1ce48cf8b1c364234da1d41f66a3aaaf54dfb68cc982cd51d623cb8",
+      "size": 91635,
+      "normalized_sha256": "f8f1c4cfd1ce48cf8b1c364234da1d41f66a3aaaf54dfb68cc982cd51d623cb8"
     },
     "app/auradsp_app/lib/core/state/state_audio_modes.dart": {
       "role": "index",
@@ -1078,9 +1108,9 @@
     },
     "app/auradsp_app/lib/core/state/state_chain.dart": {
       "role": "index",
-      "sha256": "c2a3d7420ff4f7f2a987641f2f677c39e2cb50b7244860abd869e37661828758",
-      "size": 26284,
-      "normalized_sha256": "c2a3d7420ff4f7f2a987641f2f677c39e2cb50b7244860abd869e37661828758"
+      "sha256": "1b47f9802510437b93c30caf93f30a0e326e3bdb8edd0ffe5127bab9fe0a9162",
+      "size": 26547,
+      "normalized_sha256": "1b47f9802510437b93c30caf93f30a0e326e3bdb8edd0ffe5127bab9fe0a9162"
     },
     "app/auradsp_app/lib/core/state/state_core.dart": {
       "role": "index",
@@ -1090,27 +1120,27 @@
     },
     "app/auradsp_app/lib/core/state/state_effects.dart": {
       "role": "index",
-      "sha256": "a2033848b6006769879af66a9cdc8c46686c4c81f832481d0006d11df33978c2",
-      "size": 33849,
-      "normalized_sha256": "a2033848b6006769879af66a9cdc8c46686c4c81f832481d0006d11df33978c2"
+      "sha256": "cbdd7b866f22b5dd61dec686c745daa6ff7e39f763ef3b490ade1072e12832df",
+      "size": 34014,
+      "normalized_sha256": "cbdd7b866f22b5dd61dec686c745daa6ff7e39f763ef3b490ade1072e12832df"
     },
     "app/auradsp_app/lib/core/state/state_eq.dart": {
       "role": "index",
-      "sha256": "801ba2a670b98090ed6ef50fa89c11c69cd406867ae543e033b8a2ff6fc5861a",
-      "size": 30095,
-      "normalized_sha256": "baf01c625ba4ac225ce0f92f228e767a4de7d7ad8f34a0bb0f5b530a1d917c73"
+      "sha256": "8ac0bd9a53e036279edc6978b3ed821821bd16b57eac5a091d504a852cf5c41f",
+      "size": 29627,
+      "normalized_sha256": "8ac0bd9a53e036279edc6978b3ed821821bd16b57eac5a091d504a852cf5c41f"
     },
     "app/auradsp_app/lib/core/state/state_events.dart": {
       "role": "index",
-      "sha256": "f40a02ad11f16d9dc3b336d29710bb0cbb837f118354e861ba86439a5a31f7e9",
-      "size": 84155,
-      "normalized_sha256": "f40a02ad11f16d9dc3b336d29710bb0cbb837f118354e861ba86439a5a31f7e9"
+      "sha256": "6348b2b2dfca05db261b4a1005e03fdc3e3295596a5ee404c8b1607186a0b884",
+      "size": 84271,
+      "normalized_sha256": "6348b2b2dfca05db261b4a1005e03fdc3e3295596a5ee404c8b1607186a0b884"
     },
     "app/auradsp_app/lib/core/state/state_models.dart": {
       "role": "index",
-      "sha256": "cb8e4634bf69e5e166025b3c15740c3f57d54e3144b0f4efa5d2eed8a2ad947f",
-      "size": 9603,
-      "normalized_sha256": "ff2684e318bef3c8a54bc23a7c6e2310640542e80ecaa74470edf68bfa34707c"
+      "sha256": "4555c259cb94a4e7a37b0c49bcb4849e982bf2e72243affa09da06c1aecd35cf",
+      "size": 9450,
+      "normalized_sha256": "4555c259cb94a4e7a37b0c49bcb4849e982bf2e72243affa09da06c1aecd35cf"
     },
     "app/auradsp_app/lib/core/state/state_session.dart": {
       "role": "index",
@@ -1156,9 +1186,9 @@
     },
     "app/auradsp_app/lib/engine/apo_param_index.dart": {
       "role": "index",
-      "sha256": "c12c304a1e7bfb0cb53a33c99a2afa319496b795ad941089d08680e52bbc85d8",
-      "size": 11957,
-      "normalized_sha256": "c12c304a1e7bfb0cb53a33c99a2afa319496b795ad941089d08680e52bbc85d8"
+      "sha256": "ba6ffce469d2e393fa417a27c6e2d59bb496ae9b9f0af968e262b54cf20c494a",
+      "size": 11983,
+      "normalized_sha256": "ba6ffce469d2e393fa417a27c6e2d59bb496ae9b9f0af968e262b54cf20c494a"
     },
     "app/auradsp_app/lib/engine/apo_plugin_block.dart": {
       "role": "index",
@@ -1186,9 +1216,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate.dart": {
       "role": "index",
-      "sha256": "fb62d048eb9a1908295c15ea016e325e5bd63d21aa3c3babaa4f2aa79c0ecb1b",
-      "size": 154871,
-      "normalized_sha256": "fb62d048eb9a1908295c15ea016e325e5bd63d21aa3c3babaa4f2aa79c0ecb1b"
+      "sha256": "90641b4f7484d53c1c5949773cdc957dd6c06d772a47c14c6a2247ca92cd4946",
+      "size": 154944,
+      "normalized_sha256": "90641b4f7484d53c1c5949773cdc957dd6c06d772a47c14c6a2247ca92cd4946"
     },
     "app/auradsp_app/lib/engine/audio_isolate_apo.dart": {
       "role": "index",
@@ -1312,9 +1342,9 @@
     },
     "app/auradsp_app/lib/engine/auradsp_ffi.dart": {
       "role": "index",
-      "sha256": "7198b13c6bc446bf03f0f141c07c7ef910bb2cd032646f55c99235c5259f9d56",
-      "size": 58546,
-      "normalized_sha256": "7198b13c6bc446bf03f0f141c07c7ef910bb2cd032646f55c99235c5259f9d56"
+      "sha256": "ec50634c8ca3306ba6c228fed2860613594cf9658ba3c3c8009e5bbaa4a9a130",
+      "size": 59030,
+      "normalized_sha256": "ec50634c8ca3306ba6c228fed2860613594cf9658ba3c3c8009e5bbaa4a9a130"
     },
     "app/auradsp_app/lib/engine/backend_switch.dart": {
       "role": "index",
@@ -1372,9 +1402,9 @@
     },
     "app/auradsp_app/lib/features/chain/chain_order_card.dart": {
       "role": "index",
-      "sha256": "488bc021e0796bd9c6d98d7a640f4cdc3d8d09b90461a628aceb281a60a36da5",
-      "size": 24563,
-      "normalized_sha256": "488bc021e0796bd9c6d98d7a640f4cdc3d8d09b90461a628aceb281a60a36da5"
+      "sha256": "0acec2c4fd3d3b77e7b71c603a3e3fded53f065a9437afa335f457f34c3aa23e",
+      "size": 24573,
+      "normalized_sha256": "0acec2c4fd3d3b77e7b71c603a3e3fded53f065a9437afa335f457f34c3aa23e"
     },
     "app/auradsp_app/lib/features/chain/chain_plugin_slots_card.dart": {
       "role": "index",
@@ -1384,15 +1414,15 @@
     },
     "app/auradsp_app/lib/features/chain/chain_scifi_flow_panel.dart": {
       "role": "index",
-      "sha256": "04f899259e9697f640a224a5a55036d103c1b33691adaa03b7716162ae69af9a",
-      "size": 34415,
-      "normalized_sha256": "04f899259e9697f640a224a5a55036d103c1b33691adaa03b7716162ae69af9a"
+      "sha256": "795a2402e1816983cb9d962c88bc64d798cd03fc4d68f619dedd6845dbbe54c5",
+      "size": 34027,
+      "normalized_sha256": "795a2402e1816983cb9d962c88bc64d798cd03fc4d68f619dedd6845dbbe54c5"
     },
     "app/auradsp_app/lib/features/chain/chain_spectrum_analyzer.dart": {
       "role": "index",
-      "sha256": "8088d76c6009b33c53c84f65761c7954cda7d4d0e4f7281a91f0a448e56193ad",
-      "size": 68431,
-      "normalized_sha256": "8088d76c6009b33c53c84f65761c7954cda7d4d0e4f7281a91f0a448e56193ad"
+      "sha256": "15adcef60524ff46aa81b2de5770c56fba16de2a10185bf9a918b4834170ca76",
+      "size": 68698,
+      "normalized_sha256": "15adcef60524ff46aa81b2de5770c56fba16de2a10185bf9a918b4834170ca76"
     },
     "app/auradsp_app/lib/features/chain_page.dart": {
       "role": "index",
@@ -1426,9 +1456,9 @@
     },
     "app/auradsp_app/lib/features/effects/bass_card.dart": {
       "role": "index",
-      "sha256": "d8698106b72e07dfde8341ce0ba0d1eb96be9838a369af4e687ca334be6814f1",
-      "size": 5002,
-      "normalized_sha256": "d8698106b72e07dfde8341ce0ba0d1eb96be9838a369af4e687ca334be6814f1"
+      "sha256": "7f8514cfbfebb8a746b762ed30deab00cf873ddce80ba64f90002af12c71f97d",
+      "size": 5048,
+      "normalized_sha256": "7f8514cfbfebb8a746b762ed30deab00cf873ddce80ba64f90002af12c71f97d"
     },
     "app/auradsp_app/lib/features/effects/bass_shaping_card.dart": {
       "role": "index",
@@ -8127,9 +8157,9 @@
     },
     "engine/plugins/tests/plugin_control_async.cpp": {
       "role": "observe",
-      "sha256": "10ab8ab8325a33a2a5eb6aaf6af178b3948ab8af4f6e8b424413677521ffadf7",
-      "size": 20021,
-      "normalized_sha256": "10ab8ab8325a33a2a5eb6aaf6af178b3948ab8af4f6e8b424413677521ffadf7"
+      "sha256": "192cecd49d8bcf94f8bedcefa0d6edf782677f099eb6304ce63e7bf357fcb113",
+      "size": 28031,
+      "normalized_sha256": "192cecd49d8bcf94f8bedcefa0d6edf782677f099eb6304ce63e7bf357fcb113"
     },
     "engine/plugins/tests/plugin_host_direct.cpp": {
       "role": "observe",
@@ -8169,9 +8199,9 @@
     },
     "engine/tests/dsp_boundary_test.cpp": {
       "role": "observe",
-      "sha256": "cb99c7c64f2acc5f0af18578807fa2e378d7c262225bc7d57770dc081db087de",
-      "size": 37011,
-      "normalized_sha256": "cb99c7c64f2acc5f0af18578807fa2e378d7c262225bc7d57770dc081db087de"
+      "sha256": "5fa042a43ecbf5da1bfec70c9e5654d2a368d2f2fc9ce2494c1c75e4c7e205be",
+      "size": 44644,
+      "normalized_sha256": "5fa042a43ecbf5da1bfec70c9e5654d2a368d2f2fc9ce2494c1c75e4c7e205be"
     },
     "engine/tests/geometry_atomic_test.cpp": {
       "role": "observe",
@@ -8187,9 +8217,9 @@
     },
     "engine/tests/multimodal_eq_concurrency_test.c": {
       "role": "observe",
-      "sha256": "bb7904fc44c3598531f2adbc4f5ca5c98d2d9761cc3352b5b9e27dd4eca5daa6",
-      "size": 4459,
-      "normalized_sha256": "bb7904fc44c3598531f2adbc4f5ca5c98d2d9761cc3352b5b9e27dd4eca5daa6"
+      "sha256": "7cf1fccd942e55607062382e9bdb461ac5da083fb4b821c0811e1bc054b1a482",
+      "size": 12711,
+      "normalized_sha256": "7cf1fccd942e55607062382e9bdb461ac5da083fb4b821c0811e1bc054b1a482"
     },
     "engine/tests/probe_topology_test.cpp": {
       "role": "observe",
@@ -9047,20 +9077,32 @@
       "size": 1971,
       "normalized_sha256": "9894afd3a1944e7280b16008a8ab79150dbea31b5c98775beb456b791aae2ba0"
     },
+    "promo-site/assets/fonts/Inter-LICENSE.txt": {
+      "role": "observe",
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+      "size": 4380,
+      "normalized_sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    },
+    "promo-site/assets/fonts/Noto-OFL.txt": {
+      "role": "observe",
+      "sha256": "23f58eb8f6ee06d29f6516d393cc13001a03499dcc29aebf3b6e5105b8b51abf",
+      "size": 4354,
+      "normalized_sha256": "23f58eb8f6ee06d29f6516d393cc13001a03499dcc29aebf3b6e5105b8b51abf"
+    },
     "promo-site/assets/fonts/aura-sans-400.woff2": {
       "role": "observe",
-      "sha256": "82dfd0930506d4b1fe3f7f63bcc519b04ddc3f8a9849032badd86dc5f3e5dd61",
-      "size": 127840
+      "sha256": "0888c6478d69ad1a264e8179372cda5e7fc341623070bde476036a0a9cd0a978",
+      "size": 92772
     },
     "promo-site/assets/fonts/aura-sans-500.woff2": {
       "role": "observe",
-      "sha256": "1a3d5ff71c303960fa2cd0c8fbe7985ce9d4a99eae598fb619f0dbf88940f1c8",
-      "size": 128560
+      "sha256": "378121da51b9fafec623bedf4b38c08293277ae4a288982be7338400d9cc6de4",
+      "size": 93124
     },
     "promo-site/assets/fonts/aura-sans-700.woff2": {
       "role": "observe",
-      "sha256": "0b878ce8c7519aaf72487a86316d937a28a2caefeb099b009ff025e92c0ddf32",
-      "size": 128280
+      "sha256": "c691560b4a7299be21a3bc146109e7204e8bb675f8dec3cf5050c6d68b78e330",
+      "size": 93608
     },
     "promo-site/assets/fonts/aura-serif-600.woff2": {
       "role": "observe",
@@ -9101,11 +9143,65 @@
       "size": 19644,
       "normalized_sha256": "9aaeca55d8124ffe1653c86641f8b49e334424ce83fe03bf5abac0dd58c2d1a5"
     },
+    "promo-site/assets/vendor/three/three.core.min.js": {
+      "role": "observe",
+      "sha256": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+      "size": 381124,
+      "normalized_sha256": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de"
+    },
+    "promo-site/assets/vendor/three/three.module.min.js": {
+      "role": "observe",
+      "sha256": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+      "size": 338908,
+      "normalized_sha256": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6"
+    },
     "promo-site/index.html": {
       "role": "index",
       "sha256": "be1cd83cece7b8f560d0582aa9af1fc293f915211f94466c315bc10c695852f5",
       "size": 46544,
       "normalized_sha256": "c91a64f42d1c96a7ac76951d9bc7f3390d90f47a60d97e4547a952f827307f81"
+    },
+    "promo-site/tests/app-browser.mjs": {
+      "role": "observe",
+      "sha256": "966af84832a18a462939818f059e0d58c87050616cb749e8610b5732908c44f4",
+      "size": 29104,
+      "normalized_sha256": "966af84832a18a462939818f059e0d58c87050616cb749e8610b5732908c44f4"
+    },
+    "promo-site/tests/chapters.test.mjs": {
+      "role": "observe",
+      "sha256": "3d17da2d5cb76abe64e8420bfd98695ce73f06c4d5a0d73cf776bd96fe4c708e",
+      "size": 7374,
+      "normalized_sha256": "3d17da2d5cb76abe64e8420bfd98695ce73f06c4d5a0d73cf776bd96fe4c708e"
+    },
+    "promo-site/tests/product-assets.test.mjs": {
+      "role": "observe",
+      "sha256": "589c270d5d8784b4c352a53520bb3061271688ac67b662526b94f48d75fecc1b",
+      "size": 1635,
+      "normalized_sha256": "589c270d5d8784b4c352a53520bb3061271688ac67b662526b94f48d75fecc1b"
+    },
+    "promo-site/tests/product-content.test.mjs": {
+      "role": "observe",
+      "sha256": "b589181b1bf2b011e6fcf00766d2cb64b70e00ef0c535c55ef66d8c400fc7099",
+      "size": 1079,
+      "normalized_sha256": "b589181b1bf2b011e6fcf00766d2cb64b70e00ef0c535c55ef66d8c400fc7099"
+    },
+    "promo-site/tests/product-core.test.mjs": {
+      "role": "observe",
+      "sha256": "a4e4d9a9a6f79f0b969e417b191a7bfacf359089c02c2787f13219d5143ccc68",
+      "size": 1163,
+      "normalized_sha256": "a4e4d9a9a6f79f0b969e417b191a7bfacf359089c02c2787f13219d5143ccc68"
+    },
+    "promo-site/tests/renderer.test.mjs": {
+      "role": "observe",
+      "sha256": "ef04b99bb1e556b1eb1e948e7d719aac1687ff136c6c1198c52e81c5e471735f",
+      "size": 9144,
+      "normalized_sha256": "ef04b99bb1e556b1eb1e948e7d719aac1687ff136c6c1198c52e81c5e471735f"
+    },
+    "promo-site/tests/signal-chain.test.mjs": {
+      "role": "observe",
+      "sha256": "7c4ca8b16db179e7b1df19dca3f1d45b0625f3cf11ae5408eeb3c412a4057bb3",
+      "size": 9628,
+      "normalized_sha256": "7c4ca8b16db179e7b1df19dca3f1d45b0625f3cf11ae5408eeb3c412a4057bb3"
     },
     "source/ORIGIN.md": {
       "role": "index",
