@@ -1970,8 +1970,8 @@ abstract final class ParamRegistry {
     // 9. 激励器
     ParamSection(
       name: 'exciter',
-      specs: [exciterAmount, exciterHifreq, exciterOversample, exciterEnable,
-        exciterChannels],
+      specs: [exciterAmount, exciterHifreq, exciterEven, exciterOversample,
+        exciterEnable, exciterChannels],
     ),
     // 9B. 空间音效
     ParamSection(
