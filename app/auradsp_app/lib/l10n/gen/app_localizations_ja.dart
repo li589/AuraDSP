@@ -2287,6 +2287,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get bassHarmonics => '高調波注入量';
 
   @override
+  String get bassHarmonicsInfo =>
+      '心理音響ベース：低域の倍音を合成し、小型スピーカーでも深い低音を感じさせます。ディスクリートマルチチャンネル時は全チャンネル独立に処理します。';
+
+  @override
   String get bassBlend => 'ブレンドバランス';
 
   @override

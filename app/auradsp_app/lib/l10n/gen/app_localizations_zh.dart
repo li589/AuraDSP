@@ -2260,6 +2260,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassHarmonics => '谐波注入量';
 
   @override
+  String get bassHarmonicsInfo =>
+      '心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。';
+
+  @override
   String get bassBlend => '谐波混合比';
 
   @override

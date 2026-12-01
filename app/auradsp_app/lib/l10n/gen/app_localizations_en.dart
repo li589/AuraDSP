@@ -2401,6 +2401,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassHarmonics => 'Harmonics';
 
   @override
+  String get bassHarmonicsInfo =>
+      'Psychoacoustic bass: synthesizes harmonics of the low band so small speakers suggest deep bass. In discrete multichannel mode it runs independently on every channel.';
+
+  @override
   String get bassBlend => 'Harmonic Blend';
 
   @override

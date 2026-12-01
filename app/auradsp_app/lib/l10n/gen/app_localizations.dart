@@ -4330,6 +4330,12 @@ abstract class AppLocalizations {
   /// **'谐波注入量'**
   String get bassHarmonics;
 
+  /// No description provided for @bassHarmonicsInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。'**
+  String get bassHarmonicsInfo;
+
   /// No description provided for @bassBlend.
   ///
   /// In zh, this message translates to:
