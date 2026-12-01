@@ -203,7 +203,12 @@ void main() {
         final encoder = JsonEncoder.withIndent('  ');
         for (final f in files) {
           final name = f.path.split(RegExp(r'[\\/]')).last;
-          final raw = f.readAsStringSync();
+          // 换行是 checkout 产物不是文件内容：.gitattributes 为
+          // text=auto，Windows 默认 autocrlf 的检出是 CRLF，而
+          // 「稳定格式」断言的对象是 JSON 排版本身——先归一化
+          // 再比（2026-12-01 J6b 定罪：GH windows 机恒红、
+          // 开发机因 core.eol=lf 无感）。
+          final raw = f.readAsStringSync().replaceAll('\r\n', '\n');
           final obj = jsonDecode(raw) as Map<String, dynamic>;
           expect(raw, encoder.convert(obj), reason: '$name 必须保持稳定 JSON 格式');
           expect(obj['schemaVersion'], 4, reason: name);
