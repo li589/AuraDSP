@@ -2845,6 +2845,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
   // 最后一帧。超 1.5s 无新帧：补一帧全零让频谱/电平回落（只补一次）。
   int bridgeStaleSince = 0;
+  String _vizTlSig = ''; // 一次性诊断（2026-12-02）：viztl 签名，定罪后删
   bool bridgeStaleSent = false;
   void sendStaleViz(String backend, int now) {
     if (vizSuspended) return;
@@ -2930,6 +2931,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               final frameSynthetic =
                   (((v['seq'] as num?)?.toInt() ?? 0) & 0xF000000000000000) !=
                       0;
+              // [一次性诊断 2026-12-02] 发布热声道集合时间线：帧自带与
+              // 合并后发布的热集（>-45 dB）任一变化才记一行，定罪后删。
+              String hotSetOf(List<dynamic> lv) {
+                const names = ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
+                final out = <String>[];
+                for (var i = 0; i < lv.length && i < 8; i++) {
+                  final x = lv[i];
+                  if (x is num && x > -45.0) out.add(names[i]);
+                }
+                return out.join('+');
+              }
+
+              final vizTlFrameHot =
+                  hotSetOf((v['chLevels'] as List?) ?? const []);
               if (mergedPeaks != null &&
                   mergedPeaks.isNotEmpty &&
                   !frameSynthetic) {
@@ -2958,6 +2973,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   v['pcmSource'] = 'engine';
                   v['pcm'] =
                       List<double>.of(pcmBufEng.asTypedList(got * 2));
+                }
+              }
+              {
+                final pubHot = hotSetOf((v['chLevels'] as List?) ?? const []);
+                final sig = '${frameSynthetic ? 1 : 0}|$vizTlFrameHot|$pubHot';
+                if (sig != _vizTlSig) {
+                  _vizTlSig = sig;
+                  dbgLog('viztl syn=${frameSynthetic ? 1 : 0} '
+                      'frame=[$vizTlFrameHot] pub=[$pubHot]');
                 }
               }
               send({'evt': 'viz', ...v});
