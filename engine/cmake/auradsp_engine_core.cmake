@@ -49,6 +49,9 @@ function(auradsp_apply_posix_core_options target engine_dir)
     set_property(TARGET ${target} PROPERTY POSITION_INDEPENDENT_CODE ON)
     target_compile_options(${target} PRIVATE
         $<$<COMPILE_LANGUAGE:C>:-include stdint.h>
+        # legacy .c（TwoStageFFTConvolver / digitalFilters）含非 static C99
+        # inline；在 Debug (-O0) 下需 GNU89 inline 语义发出外部定义，避免缺符号。
+        $<$<COMPILE_LANGUAGE:C>:-fgnu89-inline>
         $<$<COMPILE_LANGUAGE:CXX>:-include ${engine_dir}/auradsp_gcc_shim.h>
     )
     # 冻结 legacy C 对现代 GCC>=14 与 Android NDK Clang 的严格Cdiag降级回警告。

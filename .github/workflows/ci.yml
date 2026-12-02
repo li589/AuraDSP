@@ -41,6 +41,8 @@ jobs:
         run: python3 test/smoke/smoke_dart_platform_quarantine.py
       - name: Linux source table gate
         run: python3 test/smoke/smoke_linux_source_table.py
+      - name: Android source table gate
+        run: python3 test/smoke/smoke_android_source_table.py
 
   # J2 Linux 引擎构建 -------------------------------------------------
   build-engine-linux:

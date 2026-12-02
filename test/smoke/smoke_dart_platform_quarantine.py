@@ -248,6 +248,32 @@ def m4_structure():
           "engine/audio_guid.dart")
 
 
+def android_quarantine_checks():
+    """Batch 1 B1-T5：Android 存储端口契约与设置页三平台分流守卫。"""
+    storage_port = os.path.join(APP_LIB, "platform", "port", "app_storage.dart")
+    check("AppStoragePort 端口存在: platform/port/app_storage.dart",
+          os.path.isfile(storage_port), storage_port)
+    if os.path.isfile(storage_port):
+        scode = strip_comments(read(storage_port))
+        check("AppStoragePort 声明 abstract interface class",
+              "abstract interface class AppStoragePort" in scode
+              and "get configBaseDir" in scode, "app_storage.dart")
+
+    settings_dir = os.path.join(APP_LIB, "features", "settings")
+    bare_linux = []
+    if os.path.isdir(settings_dir):
+        for dirpath, _dirnames, filenames in os.walk(settings_dir):
+            for fn in sorted(filenames):
+                if not fn.endswith(".dart"):
+                    continue
+                fp = os.path.join(dirpath, fn)
+                code = strip_comments(read(fp))
+                if "PlatformProfile.isLinux" in code and "PlatformProfile.isAndroid" not in code:
+                    bare_linux.append(os.path.relpath(fp, APP_LIB).replace(os.sep, "/"))
+    check("lib/features/settings 零未排除 Android 的裸 PlatformProfile.isLinux 分支",
+          not bare_linux, ", ".join(bare_linux))
+
+
 def negative_self_test():
     bad = "if (Platform.isWindows) {}\nfinal p = defaultTargetPlatform;\n"
     check("自检：扫描器能判红 Platform.is", bool(PLATFORM_API.search(bad)))
@@ -268,6 +294,9 @@ def negative_self_test():
           not _core_platform_allowed("../platform/adapters.dart"))
     check("自检：F11 放行 core→port",
           _core_platform_allowed("../../platform/port/file_dialog.dart"))
+    bad_settings = "if (PlatformProfile.isLinux) _linuxModeCard(context, model) else SectionCard();"
+    check("自检：判红未排除 Android 的裸 isLinux 分支",
+          "PlatformProfile.isLinux" in bad_settings and "PlatformProfile.isAndroid" not in bad_settings)
 
 
 if __name__ == "__main__":
@@ -277,6 +306,7 @@ if __name__ == "__main__":
     core_port_boundary()
     profile_contract()
     m4_structure()
+    android_quarantine_checks()
     negative_self_test()
     if FAIL:
         print(f"\n{len(FAIL)} FAIL: {FAIL}")

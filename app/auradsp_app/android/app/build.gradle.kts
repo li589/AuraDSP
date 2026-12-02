@@ -17,9 +17,8 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.auradsp.auradsp_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Android 8.0 (API 26) 基线，对齐 engine CMake -DANDROID_PLATFORM=android-26。
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -27,6 +26,34 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_static",
+                    "-DAURADSP_ENABLE_PLUGINS=OFF",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                )
+                targets += listOf("auradsp_engine")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../../../../core/android/engine/CMakeLists.txt")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // 不压缩打包 .so 以保持 APK ZIP 内的 16KB 页对齐（Android 15+ 强要求）。
+            useLegacyPackaging = false
+        }
     }
 
     buildTypes {
