@@ -286,6 +286,27 @@ class _VaioInputSubpanel extends StatelessWidget {
     // 共享格式（统一系统监听在格式变更时触发重扫）。未扫到格式时
     // 回退旧静态文案且不显示工作格式行（不编造数值）。
     final ep = model.vaioRenderEndpoint;
+    // 通道状态诚实口径（2026-12-02 真机定罪）：旧实现只看
+    // vaioActive 二态、不在跑就无条件显「就绪」——驱动根本没装
+    // 时同屏驱动卡显「未安装」、桥在报 open-control-dev-failed，
+    // 这里却报就绪。与驱动卡同源 vaioDetectInfo 三态对齐：
+    // 未检测=未检测、loadState failed=加载失败、未发现=未安装，
+    // 装好未跑才显「就绪」，在跑显「活跃传输中」。
+    final det = model.vaioDetectInfo;
+    final detected = det.isNotEmpty;
+    final found = det['found'] == true;
+    final loadState = det['loadState'] is String
+        ? det['loadState'] as String
+        : '';
+    final statusText = active
+        ? l.ioVaioActive
+        : !detected
+            ? l.setVaioUnknown
+            : loadState == 'failed'
+                ? l.vaioStatusLoadFailed
+                : !found
+                    ? l.vaioStatusNotInstalled
+                    : l.ioVaioReady;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -295,7 +316,7 @@ class _VaioInputSubpanel extends StatelessWidget {
             (ep != null && ep.ch > 0)
                 ? l.ioVaioEndpointDescLayout(_layoutLabel(ep.ch))
                 : l.ioVaioEndpointDesc),
-        _InfoRow(l.ioChannelStatus, active ? l.ioVaioActive : l.ioVaioReady),
+        _InfoRow(l.ioChannelStatus, statusText),
         if (ep != null && ep.rate > 0 && ep.bits > 0)
           _InfoRow(l.ioWorkFormat,
               l.ioWorkFormatValue(ep.bits, _rateLabel(ep.rate))),
