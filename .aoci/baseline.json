@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-02T17:03:11Z",
+  "updated_at": "2026-12-02T18:04:04Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -215,9 +215,9 @@
     },
     ".github/workflows/ci.yml": {
       "role": "index",
-      "sha256": "99802d78797d8212f382791ce813a167b382fa0221af06ea3db48ebb16d505ad",
-      "size": 18533,
-      "normalized_sha256": "99802d78797d8212f382791ce813a167b382fa0221af06ea3db48ebb16d505ad"
+      "sha256": "7dabdc1d2957a87a83a86c56f2aaae90b7e2e857a5ec781ecce361cebf247c18",
+      "size": 18635,
+      "normalized_sha256": "7dabdc1d2957a87a83a86c56f2aaae90b7e2e857a5ec781ecce361cebf247c18"
     },
     ".github/workflows/linux-pack.yml": {
       "role": "index",
@@ -233,9 +233,9 @@
     },
     ".gitignore": {
       "role": "index",
-      "sha256": "5864b07b1721f7ffeb7bbd3c5d2f081ca4af950944804f554209b99037c48e58",
-      "size": 4103,
-      "normalized_sha256": "a2ac25ce570aff83788c6229f19a6aee60eda5bf740d1522344177cf8f3fb0f9"
+      "sha256": "d8ca5064ebad72fd16138a94408fed395b680facd16628cd68d7d69a025e5cb1",
+      "size": 4132,
+      "normalized_sha256": "dc02de1bc677b2bfe296750b73d0da16fd5fb7a1469c8e8152035f3387912efe"
     },
     ".superpowers/sdd/全量代码审查修复计划-2026-11-25/task-19-report.md": {
       "role": "index",
@@ -263,15 +263,15 @@
     },
     "CMakeLists.txt": {
       "role": "index",
-      "sha256": "3c94c4bb974e4ccc1cb06c2c03b4de524084aa2998389ecb19e64453f18b444b",
-      "size": 2176,
-      "normalized_sha256": "aa27eea59dd9baa6d11256ca09c59e4535f6be7c34a2f3b8625eb74b9fda1203"
+      "sha256": "7677359597344e46c54bf4624f38784d0302f92875b8da2049c43b8dbf89c542",
+      "size": 2394,
+      "normalized_sha256": "762fda5b5b9c546ec54429c708395d93eb678cba29bf11cf9efd1310623ae366"
     },
     "CMakePresets.json": {
       "role": "index",
-      "sha256": "9f80491b10ddcca51a66cdbf559fa40d40799ba38adabbe78055056a85bcc233",
-      "size": 1784,
-      "normalized_sha256": "5b06489c2e67cbc6e74293f74210213737f110d03e8a7dc4ae3c7441458f06de"
+      "sha256": "688c8844562b2545f3ca17c5f8008758a42dda5bd1d61a77024b1a733f325411",
+      "size": 2833,
+      "normalized_sha256": "688c8844562b2545f3ca17c5f8008758a42dda5bd1d61a77024b1a733f325411"
     },
     "LICENSE": {
       "role": "index",
@@ -287,9 +287,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ae6897c33a66cf2f455df216a411e3a8159ecf05716381d2ad13586290c88340",
-      "size": 616643,
-      "normalized_sha256": "ae6897c33a66cf2f455df216a411e3a8159ecf05716381d2ad13586290c88340"
+      "sha256": "20911064bf58fed0488271627493e3238be57329d5248e3c0861d42934ed6379",
+      "size": 621296,
+      "normalized_sha256": "20911064bf58fed0488271627493e3238be57329d5248e3c0861d42934ed6379"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -341,9 +341,9 @@
     },
     "app/auradsp_app/android/app/build.gradle.kts": {
       "role": "index",
-      "sha256": "600feba54860e7edf53a511f435071547697f09b16d6467529060c7889e655fe",
-      "size": 1821,
-      "normalized_sha256": "926cc0f8ef37dc571ae935c6fbe348d8d0f366c6bb8e1c21e714dc34b687c978"
+      "sha256": "6c5a07a13c1e61f1c3b348a4fcbfba453e56c06cec2dc37d5cde32f8dccfd4c2",
+      "size": 2520,
+      "normalized_sha256": "070a647f47f97e126ebb63d1e51eb2342765fd4e19a736744b313b994b2b2ef1"
     },
     "app/auradsp_app/android/app/src/debug/AndroidManifest.xml": {
       "role": "index",
@@ -359,9 +359,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/auradsp_app/MainActivity.kt": {
       "role": "index",
-      "sha256": "bba35264bdfe57c2139058fad6af3064ec8c730fc7e53552d45690a700079dd2",
-      "size": 130,
-      "normalized_sha256": "276e57c84b0fdee276d9b1d8c0c95409da3638e1622e885cc7e16e03f83d9bb6"
+      "sha256": "8a0d28383cde8e0ce81865d857a3b5ebcfe7e5f14bf614398c5d0427ed9fe9d4",
+      "size": 992,
+      "normalized_sha256": "8080b9fe59f64d599bf83e6a5258548e6c582bb1a1e8c8f41c695bdd7d6746b7"
     },
     "app/auradsp_app/android/app/src/main/res/drawable-v21/launch_background.xml": {
       "role": "index",
@@ -426,9 +426,9 @@
     },
     "app/auradsp_app/android/gradle.properties": {
       "role": "index",
-      "sha256": "7714698de712a7872e371f0dbae626c255fc83ac1c15e52e7cd9fcaa241b5092",
-      "size": 306,
-      "normalized_sha256": "0f82b18017fba6bb5ce3aa4b2d1a00c9382fc8aae7b1d9326e44b18abd66d80b"
+      "sha256": "a60339fc8d1d4f55607f5804239478f5fcd4c0e7347877ab80fcf64060f0d299",
+      "size": 589,
+      "normalized_sha256": "370ac36eca37fee34c919fe3ac1b484342036c543badac116698ad12b3cdc95c"
     },
     "app/auradsp_app/android/gradle/wrapper/gradle-wrapper.properties": {
       "role": "index",
@@ -886,9 +886,9 @@
     },
     "app/auradsp_app/lib/core/audio_modes.dart": {
       "role": "index",
-      "sha256": "92e231e365d12d696b0da9d7ef3558cfbe04ad2c835e73c9c80949819194b45a",
-      "size": 16242,
-      "normalized_sha256": "fc28dc835359e27e5a5f3bcd4dc99c9d9b9968f338cb9a110195d0ffbf8578b9"
+      "sha256": "e8ae2d5c15a661c89e279dd26b18724c053bcccd703e1ba75ca06824a1d964b1",
+      "size": 16688,
+      "normalized_sha256": "5482bf2851f194fb60cefacffa160fd12a77c6bbced7264e93f82edffbd45231"
     },
     "app/auradsp_app/lib/core/channel_layout.dart": {
       "role": "index",
@@ -910,9 +910,9 @@
     },
     "app/auradsp_app/lib/core/defaults/defaults_layer.dart": {
       "role": "index",
-      "sha256": "93125820f5ca1e9d4d09c129efe1ca88d1dfe022f6008f5a02cd1d43726a07cf",
-      "size": 6814,
-      "normalized_sha256": "282fb98341e7c8c768e07ca17cf32a7844aa434142357cf34bf1912b458e4cfe"
+      "sha256": "4f2f491cfe2417f669b7ffd5b4ae720523f4f47cf2df5341308fee4f3260f016",
+      "size": 6949,
+      "normalized_sha256": "64280ef92e0e03a1647755bb57875a1eea5365d94c571315399d73491eda261b"
     },
     "app/auradsp_app/lib/core/design.dart": {
       "role": "index",
@@ -946,9 +946,9 @@
     },
     "app/auradsp_app/lib/core/io/builtin_dirs.dart": {
       "role": "index",
-      "sha256": "584868f3d8aa4a620a8e16a896a121396ab519777f9607bc3ee736f8130223e8",
-      "size": 2093,
-      "normalized_sha256": "584868f3d8aa4a620a8e16a896a121396ab519777f9607bc3ee736f8130223e8"
+      "sha256": "f3182786f0aabb359b70eaa973cbe39514e2717d611bb2f2c95f36277f1f0e82",
+      "size": 2490,
+      "normalized_sha256": "f3182786f0aabb359b70eaa973cbe39514e2717d611bb2f2c95f36277f1f0e82"
     },
     "app/auradsp_app/lib/core/io/document_store.dart": {
       "role": "index",
@@ -964,9 +964,9 @@
     },
     "app/auradsp_app/lib/core/io/resource_locator.dart": {
       "role": "index",
-      "sha256": "0b32fd64ef3fd31bae9faa544f7f4b7477582b818dd9e73afc3b8a4395ba6a7e",
-      "size": 2215,
-      "normalized_sha256": "a0c6a82446daa7eba38fac0757a0325288b1a5a74c9a306cd7c8590564466dfb"
+      "sha256": "037aabcd0d701e52a2dc3ef47abb3e1b3ceed36fc29f3397cda4ab69c25ef754",
+      "size": 2562,
+      "normalized_sha256": "af77f815c95382d2399595d2885dcccfb86e02b80001337465464cf7c8bff6ee"
     },
     "app/auradsp_app/lib/core/liveprog/eel_manual_registry.dart": {
       "role": "index",
@@ -1078,9 +1078,9 @@
     },
     "app/auradsp_app/lib/core/ports/null_ports.dart": {
       "role": "index",
-      "sha256": "e0172195f1b72a4ee4b832594b6c1d3fa0b95b69e7a22c7a0383e2157a53a976",
-      "size": 5964,
-      "normalized_sha256": "99725237de27257a2e6ac31872fb5cf93104c1ea8ba9617692a9870256bd084d"
+      "sha256": "750e1bb87b4ac0a857b8db651cd99e7424c2624c34c2bf7fa7142f001c1e6984",
+      "size": 6310,
+      "normalized_sha256": "bf583a989b46ef63716c0d48a528cb8057eef4986e7fc93bc09c4fa895ca0471"
     },
     "app/auradsp_app/lib/core/presets.dart": {
       "role": "index",
@@ -1102,15 +1102,15 @@
     },
     "app/auradsp_app/lib/core/state.dart": {
       "role": "index",
-      "sha256": "b131326778850420e777b508736e73a52919812abe325f3caf87fa7754a06e4b",
-      "size": 92182,
-      "normalized_sha256": "b131326778850420e777b508736e73a52919812abe325f3caf87fa7754a06e4b"
+      "sha256": "8112873717cf910ac0b39ce8031257bd5e4899ebb77f27c41a8afd1d88782f73",
+      "size": 92653,
+      "normalized_sha256": "8112873717cf910ac0b39ce8031257bd5e4899ebb77f27c41a8afd1d88782f73"
     },
     "app/auradsp_app/lib/core/state/state_audio_modes.dart": {
       "role": "index",
-      "sha256": "8af49b5d3775e093883c77dea23b8a3997e6a72ebfcf2c5700283cb3885c9a73",
-      "size": 116071,
-      "normalized_sha256": "8af49b5d3775e093883c77dea23b8a3997e6a72ebfcf2c5700283cb3885c9a73"
+      "sha256": "24a236a2c5c53d9a98530d3689a003c53a193342560013b4fb73152fd8eaaf7d",
+      "size": 116159,
+      "normalized_sha256": "24a236a2c5c53d9a98530d3689a003c53a193342560013b4fb73152fd8eaaf7d"
     },
     "app/auradsp_app/lib/core/state/state_chain.dart": {
       "role": "index",
@@ -1138,9 +1138,9 @@
     },
     "app/auradsp_app/lib/core/state/state_events.dart": {
       "role": "index",
-      "sha256": "dc2158fd44bf147f32a1af9f35795dcafdc0ca21b35b33553e99cb806c50697b",
-      "size": 84938,
-      "normalized_sha256": "dc2158fd44bf147f32a1af9f35795dcafdc0ca21b35b33553e99cb806c50697b"
+      "sha256": "439e4e91a7c04d14d33bfa70cde8d55f042b692ef1cbe9cfe97d58a3259786d5",
+      "size": 85178,
+      "normalized_sha256": "439e4e91a7c04d14d33bfa70cde8d55f042b692ef1cbe9cfe97d58a3259786d5"
     },
     "app/auradsp_app/lib/core/state/state_models.dart": {
       "role": "index",
@@ -1222,9 +1222,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate.dart": {
       "role": "index",
-      "sha256": "2f72d2497326a296786af1cba4ab3a41bcfd7e2fb77002c773745e61e4e9d735",
-      "size": 156374,
-      "normalized_sha256": "2f72d2497326a296786af1cba4ab3a41bcfd7e2fb77002c773745e61e4e9d735"
+      "sha256": "34779bd62f561b77097210f5d61d95a74bd1a7b0c8c1f2d1376af6aec8355d16",
+      "size": 157033,
+      "normalized_sha256": "34779bd62f561b77097210f5d61d95a74bd1a7b0c8c1f2d1376af6aec8355d16"
     },
     "app/auradsp_app/lib/engine/audio_isolate_apo.dart": {
       "role": "index",
@@ -1276,27 +1276,33 @@
     },
     "app/auradsp_app/lib/engine/audio_out/audio_out.dart": {
       "role": "index",
-      "sha256": "5b3c71c4299f11bf39d42c33705bcec625f1e2501f4220c297a765e81471b2c7",
-      "size": 3561,
-      "normalized_sha256": "52ec76bf332ef50353ca02015d78e0f1d53c8d6d2f1fcebd915eda3e31aaf9b9"
+      "sha256": "292080f85b06728d14495bbd050cbf15b76a40a0ed30eccc9e2d77c182abbaac",
+      "size": 3782,
+      "normalized_sha256": "20fc9d957c498ac4682e247f1bca5ca8726714e548bf6be2bec847dfbd901c97"
     },
     "app/auradsp_app/lib/engine/audio_out/audio_out_alsa.dart": {
       "role": "index",
-      "sha256": "5eb43f073f72fac5ec4670d727a741c66e28e509cb5abe714f4fc955ecc9d210",
-      "size": 8348,
-      "normalized_sha256": "f7edd1338eab492cbe19377a9434915c32feaddf2b0eb6531991ed340c110a48"
+      "sha256": "eafce1a8ac15017f2dbfc1647423eb1d3a9dc8f05611d1df3ba85a4fa6248f52",
+      "size": 8412,
+      "normalized_sha256": "2241ef34e97a84c2a3dda185b9dc7c9336c4c9342d552c935c8f1d14fc7e53d7"
+    },
+    "app/auradsp_app/lib/engine/audio_out/audio_out_factory.dart": {
+      "role": "index",
+      "sha256": "bac3152098af77e0737cc92d9d88f3c076cfcf4dd8b7dea3cfea940fa502dbd3",
+      "size": 1102,
+      "normalized_sha256": "bac3152098af77e0737cc92d9d88f3c076cfcf4dd8b7dea3cfea940fa502dbd3"
     },
     "app/auradsp_app/lib/engine/audio_out/audio_out_linux.dart": {
       "role": "index",
-      "sha256": "639130b7c2c4b1a80a11f8537e90b1e03aef71ab3d8edde1296c31cbc50fd241",
-      "size": 9865,
-      "normalized_sha256": "97f1b57073e54a779fec6b868a4b9f1dfa9900404fedeabd8a59ff9066335a4e"
+      "sha256": "9ce19009e58ede33f5216d49cd2c7073429a495b90723011d3a342ef11c71998",
+      "size": 9929,
+      "normalized_sha256": "7a6b74e0b14bc8f338b1bc38ae4a4bc9a1693a69a2ec2d9709f0d28f21fac7d6"
     },
     "app/auradsp_app/lib/engine/audio_out/audio_out_wasapi.dart": {
       "role": "index",
-      "sha256": "a5cb48fa028e3381fa59fd553a2ee07fe479900999c3ff88b8157728d34a9175",
-      "size": 24439,
-      "normalized_sha256": "a5cb48fa028e3381fa59fd553a2ee07fe479900999c3ff88b8157728d34a9175"
+      "sha256": "2381f9946ba2afded981fae7a8c8f6896a6538c17da7d7647c85739f85377669",
+      "size": 23650,
+      "normalized_sha256": "2381f9946ba2afded981fae7a8c8f6896a6538c17da7d7647c85739f85377669"
     },
     "app/auradsp_app/lib/engine/audio_out/out_recovery.dart": {
       "role": "index",
@@ -1780,15 +1786,15 @@
     },
     "app/auradsp_app/lib/features/settings/panels/sections.dart": {
       "role": "index",
-      "sha256": "0569bf744c874acb1514f058e73639e9426352ae557232724d3af0f95f775e7e",
-      "size": 38457,
-      "normalized_sha256": "74f00e2da5c26385a41bb1918035489dd3d587634f9ae11aba8b7ca2d3acbdaf"
+      "sha256": "dd9f7984bf603c4f22a6fbc128eec5b38113543f99733d58e80eed7a7467cfd9",
+      "size": 40733,
+      "normalized_sha256": "597ebfee7dd6c5d6c7863abccf653b10ae123c65598ebab832ab4f83ab2890e2"
     },
     "app/auradsp_app/lib/features/settings/panels/vb_theme.dart": {
       "role": "index",
-      "sha256": "6cae7e9028ff234bce6fadd2a0764a39302576507be05d8fe715e7323c7c0c20",
-      "size": 23266,
-      "normalized_sha256": "2d646768a49276292265641de26ffe987c301a9d25ce18d09c3f6c22cd8eb8ec"
+      "sha256": "43bed79f403a267f044c92833703d1c4e41f44ded85a66ce801f27f998665935",
+      "size": 23477,
+      "normalized_sha256": "523e86f0120ba33776f82b7ad671a4ddb7bb7ba1a6bbfc1d04f9aa950b1f1d12"
     },
     "app/auradsp_app/lib/features/settings/settings_about_tab.dart": {
       "role": "index",
@@ -1804,15 +1810,15 @@
     },
     "app/auradsp_app/lib/features/settings/settings_audio_tab.dart": {
       "role": "index",
-      "sha256": "38028d7cddd079107c480409c256e6a329b240130db988e762834d20b9e3d6b5",
-      "size": 14019,
-      "normalized_sha256": "38028d7cddd079107c480409c256e6a329b240130db988e762834d20b9e3d6b5"
+      "sha256": "89e25d66cc9c3c618b7c660a3fcf2bc3cb10c0f49db4970d6fd609009cac3078",
+      "size": 15585,
+      "normalized_sha256": "89e25d66cc9c3c618b7c660a3fcf2bc3cb10c0f49db4970d6fd609009cac3078"
     },
     "app/auradsp_app/lib/features/settings/settings_system_tab.dart": {
       "role": "index",
-      "sha256": "12472e1b6eebfd236fac68a102a847c8826d307f6ecef209c932d562f88de768",
-      "size": 4792,
-      "normalized_sha256": "bb72a102f0ccb9529146a65f86c1de710add0c3b3bfadc0474d1dd1fe48fd6c9"
+      "sha256": "069fd6e3384d0801a2b6181d95012881bd43716c18c058ac60fc2a78edef765e",
+      "size": 4846,
+      "normalized_sha256": "2fa17158d31184fea997f3139837845435cbeecbe2e195fe9bde967ef13d78dc"
     },
     "app/auradsp_app/lib/features/settings/settings_test_tab.dart": {
       "role": "index",
@@ -2110,57 +2116,57 @@
     },
     "app/auradsp_app/lib/l10n/app_en.arb": {
       "role": "index",
-      "sha256": "b9be179559148815681417c4549cc35d713bf0d1b02bc3cbebcbc7dd4ce40eed",
-      "size": 76247,
-      "normalized_sha256": "b9be179559148815681417c4549cc35d713bf0d1b02bc3cbebcbc7dd4ce40eed"
+      "sha256": "7af14bb344bf2508c72e7f374175967a5b5565f4b803ca6c7742b48a79031433",
+      "size": 77152,
+      "normalized_sha256": "7af14bb344bf2508c72e7f374175967a5b5565f4b803ca6c7742b48a79031433"
     },
     "app/auradsp_app/lib/l10n/app_ja.arb": {
       "role": "index",
-      "sha256": "bcdde5f49afd29f35701e51a1de114b3832b8911f043ceb885ce4e32c7d724a7",
-      "size": 92088,
-      "normalized_sha256": "bcdde5f49afd29f35701e51a1de114b3832b8911f043ceb885ce4e32c7d724a7"
+      "sha256": "e58388f3dc2df3f433ed773f6eeb359716e7c6cb0231f535186fbcb1f31f5a1d",
+      "size": 93192,
+      "normalized_sha256": "e58388f3dc2df3f433ed773f6eeb359716e7c6cb0231f535186fbcb1f31f5a1d"
     },
     "app/auradsp_app/lib/l10n/app_zh.arb": {
       "role": "index",
-      "sha256": "18cc3bba9d0500909fcea1a62ccd48b65f23ac6f45ebfca1f1721afdd43b717a",
-      "size": 77960,
-      "normalized_sha256": "18cc3bba9d0500909fcea1a62ccd48b65f23ac6f45ebfca1f1721afdd43b717a"
+      "sha256": "66c33cdfcebeca5cdbf8fbf3d2ef18ca21da73afebe0624d6f1d881ad627af26",
+      "size": 78951,
+      "normalized_sha256": "66c33cdfcebeca5cdbf8fbf3d2ef18ca21da73afebe0624d6f1d881ad627af26"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations.dart": {
       "role": "index",
-      "sha256": "90556db1af24eb7477e773923d3654aed139cf2ebc7107e4239e58f1809ec356",
-      "size": 219223,
-      "normalized_sha256": "934a3c6e969c393107acb54bdcea7259098851af7e7aab1800e3fed2d5e0b07d"
+      "sha256": "266c04495e3d84fec73f1b30e14023724b64e77ce193fb37331a9df5d92f4ab0",
+      "size": 221775,
+      "normalized_sha256": "4604f1e93fdb5d1bc66a22bec61a175bc520c79b59b5033e9b4f4ad5c65a8aee"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_en.dart": {
       "role": "index",
-      "sha256": "1fbfec3edce8dde3fdc540b0755ed8ffd04b32010b73235a7ed71fb7b9f535ce",
-      "size": 104222,
-      "normalized_sha256": "bf604cd1c8ff8452c9d189a578ada16bc4d383acc4104c74daef7f1d4cfc8755"
+      "sha256": "f077ebbd5513f589b871f6aeec220ebd0a0153073eca2e7a1f1762fc2700996e",
+      "size": 105472,
+      "normalized_sha256": "06964c24c5c6a3fd4eea9294a3febe89b610915927df336187c7c53ae1016152"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_ja.dart": {
       "role": "index",
-      "sha256": "ec22957e0c75a9d316a6d8c4554291327e250ce52912c93cb160979524bb800d",
-      "size": 118900,
-      "normalized_sha256": "5daa8183444fe406b2f24b523c6cb3a3ac6f90f1fbf06b0ad62c3b11de49d8fc"
+      "sha256": "7781789e796889b923973d8d59286bc10a9543f5d648efa44a1c648cd6d0a90c",
+      "size": 120342,
+      "normalized_sha256": "95a0e03cb12386eba6a5b7ea686de2456e6dc25d75f885a435076258ca9e3a8a"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_zh.dart": {
       "role": "index",
-      "sha256": "d042a91918caea5f55349feaf986e9e2514b8c303fcd3636a0a168f9d6a84f4d",
-      "size": 102496,
-      "normalized_sha256": "0496a163c32f7ff88c60ec14f79d24beb294ab5fb26cc456c63a79f76da4a521"
+      "sha256": "7e641bee805f2b176ad82f364bfdf9cef722f8a09baebe61232ce7401133ac59",
+      "size": 103825,
+      "normalized_sha256": "824b7797d286f7b1fc50f499fc9a361e82e8c58ab193681368d1f852e704ec63"
     },
     "app/auradsp_app/lib/main.dart": {
       "role": "index",
-      "sha256": "07045b0b524f1f28c0940dc3a1941f86cd7a2e5c9f2e6047304c5cd220ba7481",
-      "size": 11504,
-      "normalized_sha256": "9ffa91d96bbdb34cee3fa82101b54e322a9b98a8e651333dcb9ff6423a4d82a0"
+      "sha256": "2d45c4b0ed8c85e3a81d99885802ec2220de1d63a9c9e8053055fb43f4e4ef2a",
+      "size": 11992,
+      "normalized_sha256": "4178a2744b53a1f9a3f891daa7b55c5c935dbdd850fd2c110db76a27386618db"
     },
     "app/auradsp_app/lib/platform/adapters.dart": {
       "role": "index",
-      "sha256": "f6d4bd7b65dff26de72bd7a16a8b423e228b6403af34d43951c783e51e188597",
-      "size": 3996,
-      "normalized_sha256": "cef581bb7a1be0c9b8382f8ce67b1804724f8ec186bfacd0aecb6051d4ad8770"
+      "sha256": "aad940669555dfe97efa5ad4c0311ed32888af64e5b679319902240261a97d63",
+      "size": 4230,
+      "normalized_sha256": "634cb96564df96b664be4e3cdcdafa5c058e3e21f689f11650af52268152b88c"
     },
     "app/auradsp_app/lib/platform/autostart/autostart_linux.dart": {
       "role": "index",
@@ -2200,9 +2206,9 @@
     },
     "app/auradsp_app/lib/platform/platform_profile.dart": {
       "role": "index",
-      "sha256": "16186c0dab20ff0e4c4418c257c4c1b346636772167b36f01710ebfe3aad20ba",
-      "size": 11157,
-      "normalized_sha256": "7d156669a882500aaaf7e9ad360cc3b6a9e95289d8cac3b03f89d9384a6eb400"
+      "sha256": "53b0926ed929822ae03c830ed0fbfa831b96c992640b95e046dd0345752546bd",
+      "size": 12612,
+      "normalized_sha256": "19d0491b3650ba46f53e60abd97df8043d3f869227f7dd46aa251eca05b8e28f"
     },
     "app/auradsp_app/lib/platform/plugins/plugin_dirs_desktop.dart": {
       "role": "index",
@@ -2233,6 +2239,12 @@
       "sha256": "18078da7e94f45602706113c6f1eff1e686b71f3f2ea0b5ecd123d4d509cac4a",
       "size": 503,
       "normalized_sha256": "a531b1520986c77f68929623d010b4f34f94a51a33412430c7dd9505454dc10d"
+    },
+    "app/auradsp_app/lib/platform/port/app_storage.dart": {
+      "role": "index",
+      "sha256": "9278bd8b524e3aa579ec004536508a19d343a1b3a2a4bb03f04884d3640baa47",
+      "size": 982,
+      "normalized_sha256": "9278bd8b524e3aa579ec004536508a19d343a1b3a2a4bb03f04884d3640baa47"
     },
     "app/auradsp_app/lib/platform/port/autostart.dart": {
       "role": "index",
@@ -2305,6 +2317,12 @@
       "sha256": "cfc537c4130377390a134720a1a7542c49c43c8b6ade5ee5fb102a2290233226",
       "size": 1875,
       "normalized_sha256": "307e652ea9d8b85aa15e61aef833fd05db7d6816a5bc78613ce3806e889a37f7"
+    },
+    "app/auradsp_app/lib/platform/storage/app_storage_android.dart": {
+      "role": "index",
+      "sha256": "2055932a068cee09de68c9dacc2bdf6dad0c00ff41146d4badb6b9adec53d769",
+      "size": 1524,
+      "normalized_sha256": "2055932a068cee09de68c9dacc2bdf6dad0c00ff41146d4badb6b9adec53d769"
     },
     "app/auradsp_app/lib/platform/system/linux_system_monitor.dart": {
       "role": "index",
@@ -2518,9 +2536,9 @@
     },
     "app/auradsp_app/test/audio_modes_test.dart": {
       "role": "index",
-      "sha256": "2065907679b47851fcea63c1d970c6a3e59e491673e623ea181a7353832173f4",
-      "size": 14543,
-      "normalized_sha256": "6c50b11f3572b2051f63e0a24dfabc6acf97fddef83cc3138665d2281251608c"
+      "sha256": "70fc7c3e2e6b538bc7a0ee77b498d6fc3fd88ae881f96f71a6e5cb7c3a51b518",
+      "size": 15818,
+      "normalized_sha256": "e35c453926cbdb4e262ebebc1d66a2c9202c660434132ecc606d79fcde8130aa"
     },
     "app/auradsp_app/test/auto_effective_ch_test.dart": {
       "role": "index",
@@ -2930,9 +2948,9 @@
     },
     "app/auradsp_app/test/mirror_audio_out_test.dart": {
       "role": "index",
-      "sha256": "c636f38899a922de440cd6a41a386f35ea15e681d132a6645aeacd249537be53",
-      "size": 3620,
-      "normalized_sha256": "6b0518b4f31754a77d3d272cd0767615608a40bc63c5e2878583af078a2d2a86"
+      "sha256": "d1a7a0bcacbf65feb72c84c9a48fe258db8ebada850dfe0368322817925cf16d",
+      "size": 3684,
+      "normalized_sha256": "d65205918b7738eb99801b8bf6cccd01264671adc7332b2809f3e47eb10571a9"
     },
     "app/auradsp_app/test/mpris_provider_test.dart": {
       "role": "index",
@@ -3005,6 +3023,12 @@
       "sha256": "e03629c75d93a4c7d7e05681ea48096382014c27740a4ba49c295b9c929fa270",
       "size": 1293,
       "normalized_sha256": "706813fa8dbedc796f70c1fa80aa257497bce2fa09ba5e8b7c5e2ca01428cc6b"
+    },
+    "app/auradsp_app/test/platform_profile_test.dart": {
+      "role": "index",
+      "sha256": "d06218934321c434c33957b3adc79bab9646bd252d674ca2bb74dd45152fe479",
+      "size": 4245,
+      "normalized_sha256": "d06218934321c434c33957b3adc79bab9646bd252d674ca2bb74dd45152fe479"
     },
     "app/auradsp_app/test/plugin_editor_actions_test.dart": {
       "role": "index",
@@ -3083,6 +3107,12 @@
       "sha256": "780b8209ec5e2012242df633df84b7f10d82633be2c9b4778602bde2800e929a",
       "size": 5135,
       "normalized_sha256": "d054010637c5ac4cde3a70c1ba0e271fc213d74b4a2db668dda78dbea0de8300"
+    },
+    "app/auradsp_app/test/settings_android_mode_test.dart": {
+      "role": "index",
+      "sha256": "e3e88ffcbae1428d7aa471892e86f79b14b3f9ea41e092ba8802ea9a35fea6fb",
+      "size": 3497,
+      "normalized_sha256": "e3e88ffcbae1428d7aa471892e86f79b14b3f9ea41e092ba8802ea9a35fea6fb"
     },
     "app/auradsp_app/test/settings_asio_test.dart": {
       "role": "index",
@@ -3317,6 +3347,12 @@
       "sha256": "11212f501c178fd0836c65cca57dadb974159b906490fab4b0e4e7ba398eebd9",
       "size": 1733,
       "normalized_sha256": "1e6a0e81e2d68a2da431e27a5fee05818244bf926760e8d22a95feb99c405697"
+    },
+    "app/auradsp_app/tool/probe/ambient_spectrum_preview_test.dart": {
+      "role": "index",
+      "sha256": "49ebab0eb8a6b4d9deeee95ae429ac270ca9dddc4f361cfbeae2f79d9ccdb3d5",
+      "size": 3724,
+      "normalized_sha256": "867a13271695e6f0c22b38247beb84aa6d1a2a6b1123929112c0d10ce8b10b43"
     },
     "app/auradsp_app/tools/probe/ambient_spectrum_preview_test.dart": {
       "role": "index",
@@ -3807,6 +3843,12 @@
       "size": 5954,
       "normalized_sha256": "0012dc73ea23f96a9a0897725700f1a25b365c81f8160d8faf84fd69a4b937ee"
     },
+    "core/android/engine/CMakeLists.txt": {
+      "role": "index",
+      "sha256": "9f1ae37ebf8812ce3d0308d9b2b2ad95919da4fc985466b749b64c6ced30f6b2",
+      "size": 3955,
+      "normalized_sha256": "9f1ae37ebf8812ce3d0308d9b2b2ad95919da4fc985466b749b64c6ced30f6b2"
+    },
     "core/android/registrar/README.md": {
       "role": "index",
       "sha256": "7f710fc8c8747bd335122b11de9eafbac83c50de5caaa007c738f9daa6482e5b",
@@ -4030,9 +4072,9 @@
     },
     "core/desktop/linux/CMakeLists.txt": {
       "role": "index",
-      "sha256": "dcbf65e9be684d3a2dfe124b3d7862574efbf1cc5059db3653843c3279e6ee72",
-      "size": 27620,
-      "normalized_sha256": "dcbf65e9be684d3a2dfe124b3d7862574efbf1cc5059db3653843c3279e6ee72"
+      "sha256": "7d3e92cf4386c64989dbbe0d2fc00a40df8564e13a61b6e99a34b2ba5ee113f0",
+      "size": 25846,
+      "normalized_sha256": "7d3e92cf4386c64989dbbe0d2fc00a40df8564e13a61b6e99a34b2ba5ee113f0"
     },
     "core/desktop/linux/build_engine.sh": {
       "role": "index",
@@ -4809,9 +4851,9 @@
     },
     "core/desktop/windows/CMakeLists.txt": {
       "role": "index",
-      "sha256": "0411a9ffee3de91698093cf39f7ba4b148f92c9b9ef5d354f1fa0daea04592d1",
-      "size": 36457,
-      "normalized_sha256": "0411a9ffee3de91698093cf39f7ba4b148f92c9b9ef5d354f1fa0daea04592d1"
+      "sha256": "36c8d96105e105da205046b4873a5cc0f9eec62b94fffad288cc96538955f046",
+      "size": 36343,
+      "normalized_sha256": "36c8d96105e105da205046b4873a5cc0f9eec62b94fffad288cc96538955f046"
     },
     "core/desktop/windows/build_engine.sh": {
       "role": "index",
@@ -4833,9 +4875,9 @@
     },
     "docs/00-总览/项目架构与开发规范.md": {
       "role": "index",
-      "sha256": "de1a62940567e58653df5c9b76ebc7b704a1706c15d34080297d152744da4009",
-      "size": 46889,
-      "normalized_sha256": "cb5795e14d340a9376cd7bd3a47bc06645c326ff14e7e3b73803b92fbfe763bd"
+      "sha256": "0412dc4e228ffc6be69778cf2a3e8fbcd276f92a5bdcf2feb91d856981c5e41f",
+      "size": 47513,
+      "normalized_sha256": "270b7284168f741dea53cdfc812e4e7013ea9354c5807d28f5d390760437397c"
     },
     "docs/10-架构/APO插件托管与安装借鉴及文件类中转计划书-2026-11-10.md": {
       "role": "index",
@@ -4860,6 +4902,12 @@
       "sha256": "3c1c90be5af51e961bf7a3e82711fdd98c68c72276c3927ca01dc7803e5ea3cf",
       "size": 20336,
       "normalized_sha256": "d24e057458389104a6467eefbf0cc2f03e5fca6b0be452987346f72b53dc1078"
+    },
+    "docs/10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md": {
+      "role": "index",
+      "sha256": "b49ba2567e4c5b9bd1e430fae9e5aadac2342752bdacd11fa33ce0f1b79f37b5",
+      "size": 49811,
+      "normalized_sha256": "b49ba2567e4c5b9bd1e430fae9e5aadac2342752bdacd11fa33ce0f1b79f37b5"
     },
     "docs/10-架构/AuraDSP_UI设计规范与交互标准手册.md": {
       "role": "index",
@@ -6267,9 +6315,9 @@
     },
     "docs/README.md": {
       "role": "index",
-      "sha256": "7fe36bab9024c9b4415155a0c6de70d90ebcc56580c81afbae99b9124df92ee3",
-      "size": 76666,
-      "normalized_sha256": "9f2c806704c1420bb7dbc7921dcb81d65583bb19234eb6885092f43948d1dd16"
+      "sha256": "dff0acdef7f778e6dd444016199a424fa356aa4714dfa9e24020719d9c96cd81",
+      "size": 77165,
+      "normalized_sha256": "d92f79d3e018e3d8c0f5257f6ee0e79c7eb1ddc76fa02510aad75e7c57ca5534"
     },
     "docs/adr/ADR-001-windows-v1-process-level.md": {
       "role": "index",
@@ -6805,6 +6853,12 @@
       "size": 2933,
       "normalized_sha256": "02d0fb76e6df8f79cdd9a0f033d95dd83144fd4d17ce0ed781e3fc1567db0c9f"
     },
+    "engine/cmake/auradsp_engine_core.cmake": {
+      "role": "index",
+      "sha256": "ca780fe5732d86992ed90c716b7b50a8aebc187fc6e199d34966481b733e74d3",
+      "size": 4197,
+      "normalized_sha256": "ca780fe5732d86992ed90c716b7b50a8aebc187fc6e199d34966481b733e74d3"
+    },
     "engine/core_sources.cmake": {
       "role": "index",
       "sha256": "5659523459ad3a1ba8c90d2842bf14135b113fce7bfccf5b8b48cc31a9df954c",
@@ -6933,9 +6987,9 @@
     },
     "engine/legacy/PATCHES.md": {
       "role": "index",
-      "sha256": "3133ce3cd6a68b3094688eae36c8d130ae2048c1ef3aa412126623fa2d3fda32",
-      "size": 130467,
-      "normalized_sha256": "3133ce3cd6a68b3094688eae36c8d130ae2048c1ef3aa412126623fa2d3fda32"
+      "sha256": "29178477101693d3c15d1db21a4c8b68d31810b1418901525f631ba0a8fad813",
+      "size": 131125,
+      "normalized_sha256": "29178477101693d3c15d1db21a4c8b68d31810b1418901525f631ba0a8fad813"
     },
     "engine/legacy/cpthread.c": {
       "role": "index",
@@ -7761,9 +7815,9 @@
     },
     "engine/legacy/jdsp/jdspController.c": {
       "role": "index",
-      "sha256": "2d3db4e45f96a4ce5dfe37bdfd3f9235ae5f037e6b6ecf23f3e96223d9da7493",
-      "size": 77824,
-      "normalized_sha256": "2d3db4e45f96a4ce5dfe37bdfd3f9235ae5f037e6b6ecf23f3e96223d9da7493"
+      "sha256": "a1f509fb498c552bcaca5fb1420853eedad0d55454936fa997476c3477fa8ba5",
+      "size": 77950,
+      "normalized_sha256": "a1f509fb498c552bcaca5fb1420853eedad0d55454936fa997476c3477fa8ba5"
     },
     "engine/legacy/jdsp/jdsp_header.h": {
       "role": "index",
@@ -7776,6 +7830,30 @@
       "sha256": "b3c5dc9d5241f9e1d378dee96862e1186ecc0a1a9c1420ed206f6081aa183fcc",
       "size": 3662,
       "normalized_sha256": "c87630d8d5b7ae6da174db2db6bc7b90708c8ca305ca23d4f97f8cfe087f26d3"
+    },
+    "engine/platform/android/env_android.cpp": {
+      "role": "index",
+      "sha256": "a575c2df93ae700f8fe4bba5ded15a7da34e93c335ff9ced9b14644444ce904a",
+      "size": 961,
+      "normalized_sha256": "a575c2df93ae700f8fe4bba5ded15a7da34e93c335ff9ced9b14644444ce904a"
+    },
+    "engine/platform/android/fs_android.cpp": {
+      "role": "index",
+      "sha256": "4473cca502c8e26c683885dbbf176dc9bdcc758b9fb75c62b1375dd9034576a4",
+      "size": 1102,
+      "normalized_sha256": "4473cca502c8e26c683885dbbf176dc9bdcc758b9fb75c62b1375dd9034576a4"
+    },
+    "engine/platform/android/log_android.cpp": {
+      "role": "index",
+      "sha256": "474af385fe56dc801f1be22e8c747796da89403fdd420d94fcdcc6e0a395574b",
+      "size": 1557,
+      "normalized_sha256": "474af385fe56dc801f1be22e8c747796da89403fdd420d94fcdcc6e0a395574b"
+    },
+    "engine/platform/android/module_android.cpp": {
+      "role": "index",
+      "sha256": "474dd5f27917e289c0b79694efbe0f644e9cf97194bee0c0aa59d0d48e96afc6",
+      "size": 2100,
+      "normalized_sha256": "474dd5f27917e289c0b79694efbe0f644e9cf97194bee0c0aa59d0d48e96afc6"
     },
     "engine/platform/linux/README.md": {
       "role": "index",
@@ -9409,9 +9487,9 @@
     },
     "test/README.md": {
       "role": "index",
-      "sha256": "d42e8a684060a228826d8d9202fa582c335337b349c320297dfb29cce80df827",
-      "size": 3659,
-      "normalized_sha256": "c526f5e5fcb8531480f619a8f3156d78110abf2ee444e36f392ea438059e6116"
+      "sha256": "1677e8530f010f1e3cb344c70c94d21ff8c945a8c6e5d0da98e7585eb1dd8e5d",
+      "size": 3710,
+      "normalized_sha256": "182c0c13d076b827b2c8f389a0ed26f96839c125b92e85bbcc59b19e002aa69e"
     },
     "test/data/ab_gate_voice.wav": {
       "role": "index",
@@ -9785,9 +9863,9 @@
     },
     "test/runner.py": {
       "role": "index",
-      "sha256": "ac682fa149f63ec219b118a1937aaa7e4e10a98102f7a9b0465b4aef6ca73935",
-      "size": 49787,
-      "normalized_sha256": "ac682fa149f63ec219b118a1937aaa7e4e10a98102f7a9b0465b4aef6ca73935"
+      "sha256": "189af3310b84e924418cde8e175f0f21d684f6683f17e812f31624ebbacc92f6",
+      "size": 50052,
+      "normalized_sha256": "189af3310b84e924418cde8e175f0f21d684f6683f17e812f31624ebbacc92f6"
     },
     "test/smoke/_tmpcleanup.py": {
       "role": "index",
@@ -9872,6 +9950,12 @@
       "sha256": "33e04e08b1a3e94087adea45c393f33d898f934442daaba6a9a068599c83afc3",
       "size": 1660,
       "normalized_sha256": "4768d7e1ed04adfc002f12fa7d5712aa3a0d3e31a0b8a1bb89eeb08a59206ff0"
+    },
+    "test/smoke/smoke_android_source_table.py": {
+      "role": "index",
+      "sha256": "76941be216b0b08faa75acf472b6b4a4cd3943bfb610e1c56e567bd5176c5552",
+      "size": 7512,
+      "normalized_sha256": "76941be216b0b08faa75acf472b6b4a4cd3943bfb610e1c56e567bd5176c5552"
     },
     "test/smoke/smoke_apo_config_acl_props.py": {
       "role": "index",
@@ -10241,9 +10325,9 @@
     },
     "test/smoke/smoke_dart_platform_quarantine.py": {
       "role": "index",
-      "sha256": "343c49ae1a9d8e4707c0f156161c052ff4cd4e4562f84e541e9dce1e986f8847",
-      "size": 12352,
-      "normalized_sha256": "2cf2ce31d17dccded8c6170a64ef93cc3cc9c702083b61d4b2dd65d473db1107"
+      "sha256": "fa7f49ffc0646ca1ada0fdd6e12222e696789407c92b552110edb7e8767ae95c",
+      "size": 14501,
+      "normalized_sha256": "80a8d0985c2ba127b01452887da221cbd39b9057ec279dfb5164cac4a6fd8872"
     },
     "test/smoke/smoke_dart_r46_display_list.py": {
       "role": "index",
@@ -10493,9 +10577,9 @@
     },
     "test/smoke/smoke_linux_alsa_backend.py": {
       "role": "index",
-      "sha256": "390e00a27f4e72b7973bab00d71ccc224d7492107cbe7ea5c83f26dbba5fd426",
-      "size": 8659,
-      "normalized_sha256": "3fd37f362a16086bab3b4a9c3cc0027bb20173cdbba6ef7e311758004e0bcd22"
+      "sha256": "e4b1d57e5d5c6a1f0edfc6cd756db9888a86790c8db4612c7e01b33a3d51a4a9",
+      "size": 8663,
+      "normalized_sha256": "451eec7979202f9c981f58f040ba52fb73836eaec472f4804e332782a34c98e1"
     },
     "test/smoke/smoke_linux_bundle_layout.py": {
       "role": "index",
@@ -10541,9 +10625,9 @@
     },
     "test/smoke/smoke_linux_source_table.py": {
       "role": "index",
-      "sha256": "eda8bd98a779125bbef290d1d90aa140f8f0ea7c1a84ebab05efd39eb3f43fa8",
-      "size": 16109,
-      "normalized_sha256": "eda8bd98a779125bbef290d1d90aa140f8f0ea7c1a84ebab05efd39eb3f43fa8"
+      "sha256": "57ab6a85fc77819c91718b551dd40acdd6b740dd85a3ea22f6a2caa4874867e8",
+      "size": 16565,
+      "normalized_sha256": "57ab6a85fc77819c91718b551dd40acdd6b740dd85a3ea22f6a2caa4874867e8"
     },
     "test/smoke/smoke_linux_virtual_sink.py": {
       "role": "index",
