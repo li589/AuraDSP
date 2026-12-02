@@ -77,6 +77,18 @@ check('vb_viz_read synthetic paths go through g_silentViz.Emit (>=2)',
 check('vb_viz_read real path reads the engine frame (vizRead)',
       'g_b.vizRead(' in body)
 
+# 2b. 泵冻结签名必须覆盖进料槽全集（2026-12-02 二段定罪）：旧实现只折
+# 主对 inL/inR，前置对静音的整段（环绕独奏段）样本恒同被误判冻结，
+# peakGrp 清零 + viz 替代静音帧，逐声道显示每段只闪约 0.5s。测试文件
+# 实测：L/R 口径最长 158 块连同，全口径最长仅 3 块。
+pump = read('core/desktop/windows-drivers/02_voicemeeter_client/VmPumpCore.h')
+gi = pump.find('c->sigMark[g]')
+gblock = pump[max(0, gi - 1500):gi]
+check('pump freeze hash folds the full feed-slot set',
+      'base + feedSlots[s]' in gblock)
+check('pump freeze hash no longer folds only inL/inR',
+      'xa.f = inL[i]' not in gblock)
+
 # 3. Dart FFI seq 宽度
 ffi = read('app/auradsp_app/lib/engine/auradsp_ffi.dart')
 m = re.search(r'@Uint64\(\)\s*\n\s*external int seq;', ffi)

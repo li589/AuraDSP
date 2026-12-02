@@ -682,17 +682,26 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
     if (g < 8) {
         // 冻结检测：步进 16 采、最多 64 点做 FNV 式折叠（RT 内纯整数运算）。
         // 同一块内容连续超 0.5s → 本块峰值按 0 计（只清表头）。
+        // 2026-12-02 修正：折叠面由主对扩到引擎进料槽全集（feedSlots，
+        // 与上方 gateInPeak 同口径）。旧实现只折 inL/inR：多声道节目里
+        // 前置对静音的整段（中置/环绕独奏、7.1 测试文件的环绕段）在该
+        // 口径下样本恒同，约 0.5s 即被误判冻结——peakGrp 清零、viz 改发
+        // 替代静音帧，逐声道显示每段只闪开头约 0.5s 后即灭（真机定罪；
+        // 测试文件模拟：L/R 口径最长 158 块连同，全进料口径最长仅 3
+        // 块）。真冻结（VB 停播后回放同一缓冲）全声道同冻，仍可检出；
+        // 离散立体声进料集即主对，折叠序与旧实现一致。
         uint32_t h = 2166136261u;
         const long step = n > 64 ? n / 64 : 1;
         for (long i = 0; i < n; i += step) {
-            union {
-                float f;
-                uint32_t u;
-            } xa, xb;
-            xa.f = inL[i];
-            xb.f = inR[i];
-            h ^= xa.u + 0x9e3779b9u + (h << 6) + (h >> 2);
-            h ^= xb.u + 0x9e3779b9u + (h << 6) + (h >> 2);
+            for (int s = 0; s < feedCnt; ++s) {
+                const float* chp = ab->r[base + feedSlots[s]];
+                union {
+                    float f;
+                    uint32_t u;
+                } xv;
+                xv.f = chp ? chp[i] : 0.0f;
+                h ^= xv.u + 0x9e3779b9u + (h << 6) + (h >> 2);
+            }
         }
         if (h == c->sigMark[g]) {
             if (c->sigSame[g] < 1000000) ++c->sigSame[g];
