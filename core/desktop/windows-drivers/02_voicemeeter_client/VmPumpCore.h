@@ -24,6 +24,7 @@
 #include <windows.h>
 
 #include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
+#include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
 #include "SilenceGate.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
@@ -1434,23 +1435,17 @@ inline std::wstring ToWide(const std::string& s) {
     return w;
 }
 
-// exe 所在目录。
-inline std::wstring ExeDir() {
-    wchar_t p[MAX_PATH] = {0};
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p);
-    const size_t k = s.find_last_of(L"\\/");
-    return (k == std::wstring::npos) ? L"." : s.substr(0, k);
-}
-
+// 引擎装载候选（user 2026-12-02 统一口径，见 common/DllSearch.h）：
+// hint（宿主 App 已装载引擎的路径、同进程真相源）优先；其后依次
+// ① 系统默认安装路径（%ProgramFiles% 推导）→ ② App 同目录（锚点=
+// 本桥模块目录，住 driver\ 时取父级）→ ③ App 同目录下的 driver\。
+// 旧候选的开发树相对路径与写死 C:\ 字面量已废止（硬植入路径）。
 inline HMODULE TryLoadEngine(const std::string& hint, std::wstring& used) {
     std::vector<std::wstring> cands;
     if (!hint.empty()) cands.push_back(ToWide(hint));
-    const std::wstring exe = ExeDir();
-    cands.push_back(exe + L"\\auradsp_engine.dll");
-    // windows-drivers/out/Release → 上三层到 desktop → windows/out/Release
-    cands.push_back(exe + L"\\..\\..\\..\\windows\\out\\Release\\auradsp_engine.dll");
-    cands.push_back(L"C:\\Program Files\\AuraDSP\\auradsp_engine.dll");
+    const auto searched = auradll::LibraryCandidates(
+        auradll::ThisModule(), L"auradsp_engine.dll");
+    cands.insert(cands.end(), searched.begin(), searched.end());
     for (const auto& c : cands) {
         HMODULE h = LoadLibraryW(c.c_str());
         if (h) {
