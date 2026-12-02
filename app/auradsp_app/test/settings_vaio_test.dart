@@ -21,6 +21,39 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('settings_vaio', () {
+    // 诚实口径（2026-12-02 真机定罪）：VAIO 驱动未装时 I/O 面板
+    // 输入「通道状态」曾无条件显「就绪」（只看 vaioActive 二态、
+    // 不查检测结果），与驱动卡「未安装」同屏矛盾。状态必须与
+    // vaioDetectInfo 三态对齐：未检测/未安装/加载失败/就绪。
+    testWidgets('vaio input channel status follows driver detect, not a canned ready',
+        (tester) async {
+      Future<void> pumpWithDetect(Map<String, dynamic> det) async {
+        final model = AppModel(testing: true);
+        addTearDown(model.dispose);
+        model.setAudioMode('vaio');
+        model.setPipelineInput('vaio');
+        model.vaioDetectInfo = det;
+        await tester.pumpWidget(_app(model));
+        await tester.pumpAndSettle();
+        expect(find.text('通道状态'), findsWidgets);
+      }
+
+      // 未装驱动：必须显「未安装」，不得显「就绪」。
+      await pumpWithDetect(<String, dynamic>{'found': false});
+      expect(find.text('未安装'), findsWidgets);
+      expect(find.text('就绪'), findsNothing);
+
+      // 加载失败：必须显「加载失败」。
+      await pumpWithDetect(
+          <String, dynamic>{'found': true, 'loadState': 'failed'});
+      expect(find.text('加载失败'), findsWidgets);
+      expect(find.text('就绪'), findsNothing);
+
+      // 已装未跑：才显「就绪」。
+      await pumpWithDetect(<String, dynamic>{'found': true});
+      expect(find.text('就绪'), findsWidgets);
+    });
+
     testWidgets('non-vaio mode does not render the VAIO panel', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
