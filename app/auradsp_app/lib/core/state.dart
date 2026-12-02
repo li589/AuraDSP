@@ -1307,6 +1307,9 @@ class AppModel extends ChangeNotifier {
   // S3 合成用的流真值登记（viz 声道事件到达时刻与值）。
   DateTime? _lastVizChAt;
   int _streamCh = 0;
+  // 自动档统一生效值上次下发值（2026-12-03）：_sendChCap 据此
+  // 去重，避免每次设备事件重发 channels.count；0 = 未下发。
+  int _autoEffChSent = 0;
   // ASIO 形态失效时刻：切换前生成、切换后才送达的 viz 不得重建旧流 epoch。
   int _asioStreamInvalidatedAtMs = 0;
   // 显示合成代际（S3 收口复验修正）：显示相关状态（声道数/

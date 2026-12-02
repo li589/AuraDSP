@@ -3152,8 +3152,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final binauralOn =
                 (paramMirror[ParamId.spatialEnable]?.value ?? 0) != 0 &&
                     (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
-            if (countMode == 0) {
+            if (countMode == 0 && source is! WindowsCaptureSource) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
+              // （仅本地文件源；捕获源在自动档走状态层下发的统一
+              // 生效值 eff——与手动同路，见下方分支，2026-12-03
+              // user 裁定：泵自选宽与状态层 min/显示脱节）
               final want = rawMulti == null
                   ? 2
                   : localEngineChannels(

@@ -1069,6 +1069,15 @@ extension StateCore on AppModel {
     config.channelsCountMode = m;
     ConfigManager.save(config);
     setInt('channels.countMode', m);
+    // 切档即对齐工作宽（2026-12-03）：自动档期间引擎宽由统
+    // 一生效值 eff 驱动，切回手动必须按存量手动值重派，否则
+    // 引擎停在 eff 而界面显示手动值；切自动由 _sendChCap 按
+    // eff 下发。
+    if (m == 1) {
+      setChannelsCount(channelsCount);
+    } else {
+      _sendChCap();
+    }
   }
 
   /// 设置手动工作声道数（2, 4, 6, 8）

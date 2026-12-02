@@ -218,7 +218,8 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
               Padding(
                 padding: const EdgeInsets.only(top: 2, left: 2),
                 child: Text(
-                  l.channelCountAutoDesc(model.effectiveChannelCount),
+                  l.channelCountAutoDesc(model.autoEffectiveChannelCount ??
+                      model.effectiveChannelCount),
                   style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
                 ),
               ),

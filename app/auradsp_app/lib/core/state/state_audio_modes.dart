@@ -1777,13 +1777,51 @@ extension AudioModesState on AppModel {
     _toIso?.send({'cmd': 'asioRequestSeq', 'requestSeq': request.requestSeq});
   }
 
+  /// 自动档统一生效值（2026-12-03 user 裁定，APO 式）：管线
+  /// capture/vaio 链在自动档下的工作声道 = min{输入实际, 输出
+  /// 实际}（即 _capabilityChForMode 的设备事实 min），由状态
+  /// 层经 _sendChCap 真正下发，选项块文案与显示合同读此值。
+  /// 手动值不参与自动档（上次手动选择不作上限）。其它形态
+  /// 各有真值来源（本地播放跟随文件、sysapo 端点格式、vb/
+  /// asio 协商），返回 null 表示不归本口径。
+  int? get autoEffectiveChannelCount {
+    if (channelsCountMode != 0) return null;
+    if (audioMode == 'vbcallback' || audioMode == 'sysapo') return null;
+    if (modeCategory != AudioModes.categoryPipeline &&
+        modeCategory != AudioModes.categoryAsio) {
+      return null;
+    }
+    final chain = AudioModes.composeChain(
+        input: config.pipelineInput, output: config.pipelineOutput);
+    if (chain != PipelineChain.capture && chain != PipelineChain.vaio) {
+      return null;
+    }
+    final cap = _capabilityChForMode();
+    if (cap == null) return null;
+    return _normCh(cap);
+  }
+
   /// 把分模式能力发给 isolate 钳制器（第四十二轮 S1 立 chcap，
   /// 第四十五轮 S2 泛化到全模式）。触发集 = 模式/选择/扫描/
   /// 协商变化（各 setter、设备刷新、vbstatus、isolate ready）。
   void _sendChCap() {
     final cap = _capabilityChForMode();
-    if (cap == null) return;
-    _toIso?.send({'cmd': 'chcap', 'ch': cap});
+    if (cap != null) {
+      _toIso?.send({'cmd': 'chcap', 'ch': cap});
+    }
+    // 自动档统一生效值下发（2026-12-03）：capture/vaio 链在
+    // 自动档把 eff 作为工作声道真正下发。此前 chcap 只喂钳
+    // 制器、自动档引擎宽由泵自选——状态层 min 不生效、选项
+    // 块文案读无人回写的镜像恒停 2 而实际跑 7.1（真机实报）。
+    // 只经 setInt 派发，不回写 channelsCount：手动镜像保持
+    // 用户上次手动值，切回手动时按它恢复（setChannelsCountMode）。
+    final eff = autoEffectiveChannelCount;
+    if (eff == null) {
+      _autoEffChSent = 0;
+    } else if (eff != _autoEffChSent) {
+      _autoEffChSent = eff;
+      setInt('channels.count', eff);
+    }
   }
 
   // ── 第四十二轮 S3：显示声道数即时合成 ────────────────────
@@ -1866,6 +1904,11 @@ extension AudioModesState on AppModel {
       final devCh = _selectedApoEndpointCh();
       if (devCh != null) return _normCh(devCh);
     }
+    // 自动档管线链：显示读统一生效值（2026-12-03），不再读
+    // channelsCount 镜像——WASAPI 链无人回写该镜像、恒停默
+    // 认 2 而实际跑 7.1，正是真机实报的脱节根源。
+    final aec = autoEffectiveChannelCount;
+    if (aec != null) return aec;
     return effectiveChannelCount;
   }
 
