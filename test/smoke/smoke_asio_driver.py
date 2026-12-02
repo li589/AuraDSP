@@ -141,6 +141,19 @@ for fn in ('DllCanUnloadNow', 'DllGetClassObject', 'DllRegisterServer', 'DllUnre
 # 2. 进程内 COM 握手与能力协商
 dll = ctypes.OleDLL(DLL_PATH)
 
+# 首实例段期望档位 2：先保存环境档位并钉 2（旧实现直接读环境值，
+# 环境为 8 时首检必红——2026-12-02 修正；文末按 _saved_ch 还原，
+# 与 6/8 档位段共用同一份保存）。
+import winreg
+REG_PATH = r'SOFTWARE\AuraDSP\AsioDriver'
+try:
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
+        _saved_ch = winreg.QueryValueEx(_k, 'Channels')[0]
+except OSError:
+    _saved_ch = None
+with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
+    winreg.SetValueEx(_k, 'Channels', 0, winreg.REG_DWORD, 2)
+
 pFactory = ctypes.c_void_p()
 hr = dll.DllGetClassObject(ctypes.byref(CLSID_AuraAsioDriver), ctypes.byref(IID_IClassFactory), ctypes.byref(pFactory))
 check('DllGetClassObject(CLSID_AuraAsioDriver) S_OK', hr == 0, f'hr={hex(hr)}')
@@ -282,8 +295,9 @@ FutureFunc = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_long, c
 # 布局与 AsioDriverShared.h 的 AsioDriverParamsBlock 逐字对齐：
 # magic@0 version@4 seq@8 bypass@12 payloadBytes@16 mute@20，
 # payload@64（NUL 结尾 UTF-8 参数串）。写序与 Dart 发布者一致：
-# 载荷 -> 字节数 -> bypass/mute -> seq 最后递增（驱动以 seq
-# 变化为应用触发）。驱动只 Open 不 Create，本冒烟负责创建。
+# v2 奇偶 seqlock：seq 奇数开窗 -> 写载荷/字节数/bypass/mute ->
+# seq 偶数发布（驱动以稳定偶数 seq 变化为应用触发）。驱动只
+# Open 不 Create，本冒烟负责创建。
 _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 _kernel32.CreateFileMappingW.restype = ctypes.c_void_p
 _kernel32.MapViewOfFile.restype = ctypes.c_void_p
@@ -309,14 +323,21 @@ def params_ensure():
     _params_buf = (ctypes.c_char * 8192).from_address(view)
     if not already:
         ctypes.memset(view, 0, 8192)
-        struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 1)
+        struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 2)
     else:
         _params_seq[0] = struct.unpack_from('<i', _params_buf, 8)[0]
     return True
 
 def params_publish(payload, bypass):
+    # v2 奇偶 seqlock（与生产 App 发布器同协议）：seq 先置奇（写入
+    # 窗）-> 写载荷/字节数/bypass/mute -> seq 置偶（稳定发布）。
+    # 旧 v1 写法（写毕 seq+1、块头 version=1）自参数块 v2 迁移起被
+    # 驱动整体拒绝——2026-12-02 本冒烟按此修正，下方 DSP 段才真正
+    # 行使参数通道（此前 bypass=1 的 PASS 是驱动默认值的假绿）。
     assert params_ensure()
     data = payload.encode('utf-8')
+    _params_seq[0] += 1
+    struct.pack_into('<i', _params_buf, 8, _params_seq[0])
     ctypes.memmove(ctypes.addressof(_params_buf) + 64, data + b'\x00', len(data) + 1)
     struct.pack_into('<I', _params_buf, 16, len(data))
     struct.pack_into('<i', _params_buf, 12, bypass)
@@ -521,13 +542,6 @@ check('IASIO object released cleanly (ref=0)', ref_asio == 0, f'ref={ref_asio}')
 # 测试 F：多声道档位（2 -> 6）经注册表档位（生产口径，替代已
 # 删的 SetChannels 选择子）：写 HKCU Channels=6 后新建实例，
 # init 按档位定宽；引擎实际宽度以遥测块 channels 回读为准。
-import winreg
-REG_PATH = r'SOFTWARE\AuraDSP\AsioDriver'
-try:
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
-        _saved_ch = winreg.QueryValueEx(_k, 'Channels')[0]
-except OSError:
-    _saved_ch = None
 with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
     winreg.SetValueEx(_k, 'Channels', 0, winreg.REG_DWORD, 6)
 
