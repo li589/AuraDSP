@@ -54,6 +54,7 @@
 - [可视化系统重构与projectM接入设计方案-2026-11-22.md](10-架构/可视化系统重构与projectM接入设计方案-2026-11-22.md) — 可视化全链路重构与 libprojectM 接入设计（实施状态以文末 2026-11-22 审查附记为准）
 
 ### 3.2 Android 路线
+- [Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md](10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md) — **现行规划（2026-12-02）**：Android 双形态开发路线（M-A0~M-A6，明确 App 自带全套流程 + Root 连接 Magisk/KSU 破除后台/权限/OEM 限制 + 预留 HiFi-USB DAC 直通）、全仓目录结构重组优化（Dir-P0~Dir-P3）与第一批跨平台兼容改造实施方案（Batch 1：B1-T1~B1-T5）
 - [M0-Android音频政策专项调研.md](10-架构/M0-Android音频政策专项调研.md) — Android 音频政策调研
 - [Spike2-AIDL效果库验证报告.md](30-审查/Spike2-AIDL效果库验证报告.md) — AIDL 效果 HAL 端到端验证（Enforcing 下通过）
 
