@@ -1013,6 +1013,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 当前后端唯一真相源是 BridgeManager.activeId；不另存三份 bool。
   /// D4-a（WASAPI 回升）由各 stop*Bridge 内部承担，不在切换层另写一份。
   void stopOtherBridges(String keep) {
+    // VAIO 启动失败的自愈重试单独清（2026-12-02 真机定罪）：失败
+    // 的桥从未进入 active 记账，下面的 activeId 早退够不着它；
+    // 切到其它模式后重试仍每 5s 触发 startVaioBridge，其首行
+    // detach 反复拆掉正在跑的 WASAPI 捕获链（attach/detach 循环、
+    // 音频与显示全灭）。设计注释本意「含模式切走」清登记，在此
+    // 落地。
+    if (keep != 'vaio' && vaioRetryPending) {
+      vaioRetryPending = false;
+      dbgLog('vaiomode: retry cancelled by mode switch (keep=$keep)');
+    }
     final cur = bridgeManager.activeId;
     if (cur == null || cur == keep) return;
     if (cur == 'vm') {
@@ -2891,11 +2901,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       if (vaioRetryPending &&
           DateTime.now().millisecondsSinceEpoch >= vaioRetryAt) {
         vaioRetryPending = false;
-        dbgLog('vaiomode: retrying start (self-heal after failure)');
-        startVaioBridge(
-            outputEndpointSubstr: vaioRetryEndpoint,
-            monitorMirror: vaioRetryMirror,
-            outputVaio: vaioRetryOutputVaio);
+        // 第二道防线（2026-12-02 真机定罪）：捕获链或其它桥在跑
+        // 说明用户已经不在 VAIO 模式（登记未及清的残余路径）——
+        // 取消重试，绝不触发 startVaioBridge 拆掉现管线。
+        if (windowsCapture.active || bridgeManager.active != null) {
+          dbgLog('vaiomode: retry cancelled - another pipeline is active');
+        } else {
+          dbgLog('vaiomode: retrying start (self-heal after failure)');
+          startVaioBridge(
+              outputEndpointSubstr: vaioRetryEndpoint,
+              monitorMirror: vaioRetryMirror,
+              outputVaio: vaioRetryOutputVaio);
+        }
       }
       final brc = bridgeManager.active;
       if (brc != null) {
