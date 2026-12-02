@@ -23,6 +23,10 @@ const _vaioEp = '{0.0.0.00000000}.{ddddddd4-0000-0000-0000-000000000004}';
 
 AppModel _captureModel({required int inCh, required int outCh}) {
   final m = AppModel(testing: true);
+  // 显式钉自动档：AppModel 构造会读 ConfigManager 的已存配置，
+  // 同文件先行用例 save 过手动档时会把默认值污染成 1。
+  m.channelsCountMode = 0;
+  m.config.channelsCountMode = 0;
   m.audioMode = 'vaio'; // 管线合成模式 id（链由 in/out 决定）
   m.config.audioMode = 'vaio';
   m.config.modeCategory = 'pipeline';
@@ -82,6 +86,8 @@ void main() {
   test('vaio auto: VAIO endpoint format enters the min', () {
     final m = AppModel(testing: true);
     addTearDown(m.dispose);
+    m.channelsCountMode = 0; // 同 _captureModel：防已存配置污染
+    m.config.channelsCountMode = 0;
     m.audioMode = 'vaio';
     m.config.audioMode = 'vaio';
     m.config.modeCategory = 'pipeline';
