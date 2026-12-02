@@ -19,7 +19,8 @@ import 'package:ffi/ffi.dart';
 
 import 'auradsp_ffi.dart';
 import 'audio_out/audio_out.dart';
-import 'audio_out/audio_out_wasapi.dart';
+import 'audio_out/audio_out_factory.dart';
+import 'audio_out/audio_out_wasapi.dart' show WasapiOut;
 import 'audio_out/audio_in_wasapi.dart';
 import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
@@ -3331,7 +3332,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // （不落 PUMP ERROR、不发 error 事件、不计死亡计数）；
         // 超窗则回落下方通用口径。仅 WASAPI 实例适用（Linux
         // 后端错误文案不含 HRESULT，分类天然不命中）。
-        if (audioOut is WasapiOut && isDeviceInvalidatedError(e)) {
+        if ((audioOut?.supportsInvalidationReinit ?? false) &&
+            isDeviceInvalidatedError(e)) {
           final nowMs = DateTime.now().millisecondsSinceEpoch;
           if (outInvalidSince == 0) {
             outInvalidSince = nowMs;

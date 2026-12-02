@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
+import '../../platform/port/app_storage.dart';
 import '../../platform/port/autostart.dart';
 import '../../platform/port/media_session.dart';
 import '../../platform/port/plugin_dirs.dart';
@@ -236,4 +237,20 @@ final class NullMediaSession implements MediaSessionPort {
 
   @override
   MediaSessionProvider create() => NullMediaSessionProvider();
+}
+
+final class NullAppStorage implements AppStoragePort {
+  const NullAppStorage();
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  String? get configBaseDir => null;
+
+  @override
+  String? get dataBaseDir => null;
+
+  @override
+  String? get builtinResourcesDir => null;
 }

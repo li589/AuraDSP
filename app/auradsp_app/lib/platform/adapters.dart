@@ -18,6 +18,7 @@ import 'plugins/plugin_dirs_mobile.dart';
 import 'plugins/plugin_dirs_windows.dart';
 import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
+import 'port/app_storage.dart';
 import 'port/autostart.dart';
 import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
@@ -28,6 +29,7 @@ import 'port/window.dart';
 import 'port/windows_system.dart';
 import 'registry/registry_windows.dart';
 import 'shell/shell_open_desktop.dart';
+import 'storage/app_storage_android.dart';
 import 'system/windows_system_tools.dart';
 import 'tray/tray_service.dart';
 
@@ -42,6 +44,7 @@ final class PlatformAdapters {
     required this.windowsSystem,
     required this.window,
     required this.picker,
+    this.storage = const NullAppStorage(),
   });
 
   final ShellOpenPort shell;
@@ -52,6 +55,7 @@ final class PlatformAdapters {
   final MediaSessionPort mediaSession;
   final WindowsSystemPort windowsSystem;
   final WindowPort window;
+  final AppStoragePort storage;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -107,6 +111,7 @@ final class PlatformAdapters {
           : const NullWindowsSystem(),
       window: window,
       picker: ResourcePicker(dialog: dialog),
+      storage: os == 'android' ? AndroidAppStorage() : const NullAppStorage(),
     );
   }
 }

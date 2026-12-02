@@ -31,6 +31,8 @@ abstract final class DefaultsLayer {
 
   static String get dir {
     final sep = Platform.pathSeparator;
+    final over = PlatformProfile.builtinResourcesDirOverride;
+    if (over != null && over.isNotEmpty) return '$over${sep}defaults';
     return '${PlatformProfile.executableDir}${sep}defaults';
   }
 

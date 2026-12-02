@@ -14,11 +14,8 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/error_sink.dart';
-import '../../platform/platform_profile.dart';
 import '../debug_log.dart';
 import 'audio_out.dart';
-import 'audio_out_alsa.dart';
-import 'audio_out_linux.dart';
 
 /* ---------------- GUID ---------------- */
 
@@ -211,6 +208,9 @@ void _writeToDevice(WavFormatEx mix, Pointer<Float> devOut, int frames,
 
 /// WASAPI 输出（COM vtable 直调，全部显式 Dart 签名）
 final class WasapiOut implements AudioOut {
+  @override
+  bool get supportsInvalidationReinit => true;
+
   final DynamicLibrary ole32 = DynamicLibrary.open('ole32.dll');
 
   late final int Function(Pointer<Guid>, Pointer<Void>, int, Pointer<Guid>,
@@ -595,23 +595,4 @@ final class WasapiOut implements AudioOut {
           '${endpointName.isNotEmpty ? " (endpoint: $endpointName)" : ""}');
     }
   }
-}
-
-/// 当前平台的本地设备输出实现。
-///
-/// M4 只有 WASAPI；S3（ADR-012 D-6）起 Linux 接入 PulseAudio simple API
-/// 实现（Dart 无按 OS 选择的条件导入，由能力位 + 实现文件集中分派，
-/// 避免出现空壳库）。
-AudioOut? createAudioOut({
-  String linuxBackend = 'pulse',
-  String alsaDevice = '',
-}) {
-  if (!PlatformProfile.supportsLocalDevice) return null;
-  if (PlatformProfile.os == 'linux') {
-    // 二期 ALSA 专家模式（D-6 二期）：配置显式选 'alsa' 才走直连，
-    // 其余一律 PulseAudio（默认与回退语义都在这一行）。
-    if (linuxBackend == 'alsa') return AlsaAudioOut(device: alsaDevice);
-    return PulseAudioOut();
-  }
-  return WasapiOut();
 }

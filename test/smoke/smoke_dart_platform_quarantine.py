@@ -75,6 +75,11 @@ CORE_TO_UPPER = re.compile(
 
 PROFILE_MEMBERS = (
     "static String get os",
+    "static bool get isWindows",
+    "static bool get isLinux",
+    "static bool get isAndroid",
+    "static bool get isDesktop",
+    "static bool get isMobile",
     "static bool get supportsBridges",
     "static bool get supportsPlugins",
     "static bool get supportsLocalDevice",
@@ -208,6 +213,7 @@ def profile_contract():
 def m4_structure():
     port_fp = os.path.join(ENGINE_DIR, "audio_out", "audio_out.dart")
     wasapi_fp = os.path.join(ENGINE_DIR, "audio_out", "audio_out_wasapi.dart")
+    factory_fp = os.path.join(ENGINE_DIR, "audio_out", "audio_out_factory.dart")
     isolate_fp = os.path.join(ENGINE_DIR, "audio_isolate.dart")
 
     check("AudioOut 端口存在: audio_out/audio_out.dart", os.path.isfile(port_fp), port_fp)
@@ -222,10 +228,15 @@ def m4_structure():
         code = strip_comments(read(wasapi_fp))
         check("WasapiOut 实现 AudioOut 接口", "class WasapiOut implements AudioOut" in code,
               "audio_out_wasapi.dart")
-        # 工厂签名在二期 A1 扩为带命名参数（linuxBackend/alsaDevice），
-        # 断言放宽到函数名 + 能力位分派本体（分派语义未变）。
-        check("createAudioOut 工厂按能力位分派", "AudioOut? createAudioOut(" in code
-              and "PlatformProfile.supportsLocalDevice" in code, "audio_out_wasapi.dart")
+    check("AudioOut 工厂独立存在: audio_out/audio_out_factory.dart",
+          os.path.isfile(factory_fp), factory_fp)
+    if os.path.isfile(factory_fp):
+        fcode = strip_comments(read(factory_fp))
+        # 工厂已从 audio_out_wasapi.dart 拆至独立文件，避免非 Windows
+        # 平台因调工厂耦合 WASAPI 实现组织（Batch 1 B1-T3）。
+        check("createAudioOut 工厂按能力位分派", "AudioOut? createAudioOut(" in fcode
+              and "PlatformProfile.supportsLocalDevice" in fcode,
+              "audio_out_factory.dart")
 
     check("audio_isolate 不再定义 WasapiOut", not CLASS_WASAPI_OUT.search(strip_comments(read(isolate_fp))),
           "engine/audio_isolate.dart")

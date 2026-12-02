@@ -63,6 +63,35 @@ abstract final class PlatformProfile {
 
   static bool get isWindows => Platform.isWindows;
   static bool get isLinux => Platform.isLinux;
+  static bool get isAndroid => Platform.isAndroid;
+  static bool get isMacOS => Platform.isMacOS;
+  static bool get isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  static bool get isMobile => Platform.isAndroid || Platform.isIOS;
+
+  static String? _overrideConfigDir;
+  static String? _overrideDataDir;
+  static String? _overrideBuiltinResourcesDir;
+
+  /// 启动期注入平台私有存储根目录（如 Android MethodChannel 返回的 filesDir 派生目录）。
+  static void configureStorageDirs({
+    String? configDir,
+    String? dataDir,
+    String? builtinResourcesDir,
+  }) {
+    _overrideConfigDir =
+        (configDir != null && configDir.isNotEmpty) ? configDir : null;
+    _overrideDataDir =
+        (dataDir != null && dataDir.isNotEmpty) ? dataDir : null;
+    _overrideBuiltinResourcesDir =
+        (builtinResourcesDir != null && builtinResourcesDir.isNotEmpty)
+            ? builtinResourcesDir
+            : null;
+  }
+
+  /// Android/移动端内置资产解包根目录覆盖（无 EXE 旁目录的平台使用）。
+  static String? get builtinResourcesDirOverride =>
+      _overrideBuiltinResourcesDir;
 
   /// 默认输入能力（首个指针事件到达前的首帧默认值）：触屏平台按触屏起，
   /// 其余按指针（鼠标）起。
@@ -97,6 +126,8 @@ abstract final class PlatformProfile {
   /// `$HOME` 缺失时回退系统临时目录——旧实现回退 `'.'` 会把配置散落到
   /// 进程工作目录（方案 §S5b 登记的问题），不再复现。
   static String get configDir {
+    final over = _overrideConfigDir;
+    if (over != null && over.isNotEmpty) return over;
     if (Platform.isWindows) {
       final appData = Platform.environment['APPDATA'];
       return appData != null
@@ -137,6 +168,8 @@ abstract final class PlatformProfile {
   /// 其它平台与 [configDir] 相同（Windows 历史布局不变）。拆分前 Linux
   /// 存量数据由 ConfigManager 首次访问时迁移（见 core/config.dart）。
   static String get dataDir {
+    final over = _overrideDataDir;
+    if (over != null && over.isNotEmpty) return over;
     if (!Platform.isLinux) return configDir;
     final sep = Platform.pathSeparator;
     final xdg = Platform.environment['XDG_DATA_HOME'];
@@ -194,6 +227,9 @@ abstract final class PlatformProfile {
         '../../core/desktop/linux/out/Release/libauradsp_engine.so', // 单测 CWD (app/auradsp_app)
         'core/desktop/linux/out/Release/libauradsp_engine.so', // 仓库根目录 CWD
       ];
+    }
+    if (Platform.isAndroid) {
+      return const ['libauradsp_engine.so'];
     }
     if (Platform.isMacOS) {
       return const ['auradsp_engine.dylib', 'engine/auradsp_engine.dylib'];

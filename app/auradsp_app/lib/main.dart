@@ -16,6 +16,7 @@ import 'core/state.dart';
 import 'core/theme.dart';
 import 'core/ui_helpers.dart';
 import 'platform/adapters.dart';
+import 'platform/platform_profile.dart';
 import 'engine/debug_log.dart';
 import 'features/debug/debug_hud.dart';
 import 'features/notice_host.dart';
@@ -89,12 +90,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   }
 
   Future<void> _boot() async {
+    final adapters = PlatformAdapters.instance;
+    // Android 等沙箱平台需在首帧加载 ConfigManager / DefaultsLayer 前注入
+    // 私有存储目录（filesDir），避免 HOME 缺失回落到可被清理的系统缓存目录。
+    await adapters.storage.init();
+    PlatformProfile.configureStorageDirs(
+      configDir: adapters.storage.configBaseDir,
+      dataDir: adapters.storage.dataBaseDir,
+      builtinResourcesDir: adapters.storage.builtinResourcesDir,
+    );
     // 出厂预设/默认基线资产预载：rootBundle 只有异步 API，而 listAll→
     // ensureInitialized 与 apply 全量复写都在同步路径。必须在 AppModel
     // 构造前完成，否则会话恢复/预设读取拿不到资产数据。
     await PresetLibrary.preloadFactoryAssets();
     // 托盘/关窗拦截（非核心路径：失败不阻塞启动，仅不提供托盘）
-    final adapters = PlatformAdapters.instance;
     final startInTray =
         widget.args.contains('--tray') ||
         widget.args.contains('-tray') ||
