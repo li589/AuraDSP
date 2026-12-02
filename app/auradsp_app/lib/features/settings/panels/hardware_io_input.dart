@@ -250,6 +250,14 @@ class _WasapiInputSubpanel extends StatelessWidget {
             ),
           ],
         ),
+        // 输入设备格式行（2026-12-02 user 要求，与输出行同格
+        // 式）：显示所选设备在系统中的实际格式（设备扫描的默
+        // 认格式 rate/ch），让用户知道系统给这个设备的采样率
+        // 与声道数。未选中具体设备或格式未知（rate=0）时不显。
+        if (matched != null && matched.rate > 0) ...[
+          const SizedBox(height: AuraSpace.xs),
+          _InfoRow(l.sampleRate, '${matched.rate} Hz / ${matched.ch} ch'),
+        ],
         // 第三十七轮（业主目检裁定）：末行模式说明文字删除
         // （原「默认内录/环回模式：实时…」与独占说明）——下拉
         // 项上的环回/录音标签已表意。

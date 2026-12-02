@@ -261,11 +261,13 @@ extension AudioModesState on AppModel {
           'monitorMirror': config.monitorMirroring,
           'outputVaio': vaioBridgeOutputVaio,
         });
-        // 崩溃断路器联动：手动进入 VAIO = 知情接管，解除跳过
-        // 并重新布防；离开 VAIO（桥干净停）= 解除布防。
+        // 崩溃断路器联动：手动进入 VAIO = 知情接管，解除跳过；
+        // 离开 VAIO（桥干净停）= 解除布防。布防不在此处——
+        // 2026-12-02 改为桥真跑起来（vaiostatus 上升沿）才布
+        // 防：旧口径在下发启动命令时就布防，驱动未装/启动必
+        // 失败时也落标记，App 再被外力杀掉就凭空跳闸。
         if (isVaio) {
           vaioBootGuardTripped = false;
-          _armVaioGuard();
         } else {
           _disarmVaioGuard();
         }
@@ -724,15 +726,23 @@ extension AudioModesState on AppModel {
   /// 示条件）：已跳过且当前模式/合成链确实要走 VAIO 桥时才
   /// 为真——切到无关模式后横幅自然消失（tripped 本身仍留待
   /// 手动接管或下次构造消费，语义不变）。
+  /// 2026-12-02 user 口径：驱动未装时断路器整体不生效——桥从
+  /// 未真正运行过、没有崩溃循环可防，横幅与跳过都无意义（旧
+  /// 行为在未装驱动的机器上凭空弹「上次会话异常结束」）。故
+  /// 追加 found 门：检测未落地（det 为空）时同样不挡，检测确
+  /// 认已装后横幅自然出现，失败不被隐藏。
   bool get vaioGuardBlocksCurrentMode =>
       vaioBootGuardTripped &&
+      vaioDetectInfo['found'] == true &&
       (audioMode == 'vaio' || pipelineChain == PipelineChain.vaio);
 
   /// 设备页「仍然启动 VAIO」（第二十一轮用户裁定）：断路器
   /// 跳过自动起桥后，用户在设备页知情接管——等同手动重选
-  /// VAIO 模式的接管语义（清跳过态、重新布防），起桥走与
+  /// VAIO 模式的接管语义（清跳过态；布防改为桥真跑起来时
+  /// 经 vaiostatus 上升沿落，见 state_events），起桥走与
   /// ready 恢复相同的直发口径；管线类别下合成链非 vaio 时
   /// 交由对账按当前链收口（门已清除，对账不再被挡）。
+  /// 用户点「仍然启动」与驱动安装成功后的自动自愈共用此口。
   void startVaioDespiteGuard() {
     if (!vaioBootGuardTripped) return;
     vaioBootGuardTripped = false;
@@ -749,7 +759,6 @@ extension AudioModesState on AppModel {
         'monitorMirror': config.monitorMirroring,
         'outputVaio': vaioBridgeOutputVaio,
       });
-      _armVaioGuard();
     } else {
       applyPipelineChain();
     }
@@ -864,7 +873,8 @@ extension AudioModesState on AppModel {
           'monitorMirror': config.monitorMirroring,
           'outputVaio': vaioBridgeOutputVaio,
         });
-        _armVaioGuard();
+        // 布防不在下发处（2026-12-02）：桥真跑起来才布防，
+        // 见 state_events 的 vaiostatus 上升沿。
       } else if (_lastVaioBridgeOutputVaio != vaioBridgeOutputVaio) {
         _lastVaioBridgeOutputVaio = vaioBridgeOutputVaio;
         dbgLog('pipeline.reconcile: outputVaio changed to $vaioBridgeOutputVaio, restarting vaio bridge');
@@ -1465,6 +1475,14 @@ extension AudioModesState on AppModel {
           postNotice('AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效',
               level: NoticeLevel.warning);
         }
+      }
+      // 断路器自愈（2026-12-02 user 口径）：装驱动前被跳过态
+      // 挡住的会话，安装成功后自动接管起桥，不必让用户再点
+      // 「仍然启动」；起桥若再失败，桥 note 与驱动状态照常
+      // 呈现（不隐瞒）。需重启生效（退出码 8）时不试。
+      if (ok && !rebootRequired && vaioBootGuardTripped) {
+        dbgLog('vaio-guard: driver installed; auto-start despite guard');
+        startVaioDespiteGuard();
       }
       _notifyUi();
       return ok;

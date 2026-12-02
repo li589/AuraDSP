@@ -153,11 +153,16 @@ extension StateEvents on AppModel {
         // 崩溃断路器（第六轮用户裁定）：上一会话带着在跑的桥
         // 非正常结束时，本次跳过自动起桥一次并通知，防崩溃
         // 循环把软件锁死；用户手动选 VAIO 即解除（setAudioMode）。
+        // 2026-12-02 口径补齐：跳过只对已装驱动生效——未装时
+        // 桥从未真正运行，照常尝试启动（失败有桥 note 诚实呈
+        // 现）；布防改在 vaiostatus 上升沿（桥真跑起来才落
+        // 标记），此处不再布防。
         if (audioMode == 'vaio' &&
             !_pipelineIoSuppressed &&
             pipelineChain != PipelineChain.capture &&
             pipelineChain != PipelineChain.asio) {
-          if (vaioBootGuardTripped) {
+          if (vaioBootGuardTripped &&
+              vaioDetectInfo['found'] == true) {
             dbgLog('vaio-guard: skip VAIO autostart once (breaker)');
             if (!_vaioGuardNoticeShown) {
               _vaioGuardNoticeShown = true;
@@ -175,7 +180,6 @@ extension StateEvents on AppModel {
               'monitorMirror': config.monitorMirroring,
               'outputVaio': vaioBridgeOutputVaio,
             });
-            _armVaioGuard();
           }
         }
         // 持久化的是 System APO 模式：就绪后开 telemetry 回传
@@ -1437,6 +1441,11 @@ extension StateEvents on AppModel {
           // VAIO 上升沿：清残留帧，基线归零（统一实现另含 GR/
           // 逐声道/输入门控——旧 VAIO 块漏清 GR，本次补齐）。
           _clearVizState();
+          // 崩溃断路器布防点（2026-12-02 移位）：桥真跑起来
+          // 才落标记。此前在四个下发处布防，驱动未装/启动必
+          // 失败时也布防，App 被外力杀掉后下次启动凭空跳闸
+          // 弹横幅（真机实报）；失败的启动从不布防即无此患。
+          _armVaioGuard();
         }
         hbTick.value++;
         if (wasV != vaioActive) _notifyUi();
