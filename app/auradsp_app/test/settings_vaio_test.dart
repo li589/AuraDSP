@@ -137,6 +137,10 @@ void main() {
       await tester.pumpAndSettle();
       model.setAudioMode('vaio');
       model.setPipelineInput('vaio');
+      // 2026-12-02 口径：断路器只对已装驱动的机器生效（未装时
+      // 桥从未真正跑过，布防/横幅都无意义）——横幅用例须先置
+      // 驱动已检测到。
+      model.vaioDetectInfo = <String, dynamic>{'found': true};
       model.vaioBootGuardTripped = true;
       model.notifyListeners();
       await tester.pumpAndSettle();
@@ -151,6 +155,26 @@ void main() {
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(model.vaioBootGuardTripped, isFalse);
+      expect(find.text('仍然启动'), findsNothing);
+    });
+
+    // 2026-12-02 user 口径：驱动未装时断路器不生效——跳过态
+    // 还在也不得挡链、不得出横幅（未装驱动时桥从未真正运行，
+    // 没有崩溃循环可防；旧行为在没装驱动的机器上凭空弹
+    // 「上次会话异常结束」横幅，真机实报）。
+    testWidgets('guard tripped but driver not installed shows no banner',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineInput('vaio');
+      model.vaioDetectInfo = <String, dynamic>{'found': false};
+      model.vaioBootGuardTripped = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(model.vaioGuardBlocksCurrentMode, isFalse);
       expect(find.text('仍然启动'), findsNothing);
     });
 
