@@ -188,7 +188,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   bool bridgeVizNullLogged = false;
   bool bridgeNoCbLogged = false;
   bool bridgeVizOkLogged = false;
-  String lastVizDiagSig = ''; // VB viz 逐声道诊断签名（2026-12-02，定罪后删）
   int bridgeStatusAt = 0; // 桥 start 时刻（t+5s 无回调诊断）
   int bridgeStatusPollAt = 0; // 上次 status 轮询（1s 节流）
   // P4 静音门控：桥上报 gated=1 时泵降到 50ms；gated=0 下一轮即回落 10ms。
@@ -2920,25 +2919,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // dBFS，这里只做长度归一与标记；无该能力的桥返回
               // null，保持原帧语义，绝不补零冒充。
               final mergedPeaks = brc.vizChannelPeaks();
-              // 静音帧（整桥门控/冻结补帧）不合并：此时引擎的
+              // 替代静音帧（整桥门控/冻结补帧）不合并：此时引擎的
               // ch_out_peak 是门控前的旧值，合并会把"已清零"重新点亮。
-              // 判据与 VizFrame.silent 同口径（频谱近零 + L/R 双双低于
-              // -89）；只看 L/R 会误杀"只有 LFE 有声"的总线。
-              final frameSpectrum = (v['spectrum'] as List?)?.cast<num>();
-              final spectrumSilent = frameSpectrum == null ||
-                  frameSpectrum.every((e) => e.toDouble() <= 0.001);
-              final frameSilent = spectrumSilent &&
-                  ((v['l'] as num?)?.toDouble() ?? -120.0) <= -89.0 &&
-                  ((v['r'] as num?)?.toDouble() ?? -120.0) <= -89.0;
-              // [VB viz 诊断 2026-12-02] 合并前的帧自带声道数/电平先留底，
-              // 合并后与 mergedPeaks 对照落盘（签名变化才记，定罪后删）。
-              final diagFrameCh = (v['chCount'] as num?)?.toInt() ?? 0;
-              final diagFrameLevels = ((v['chLevels'] as List?) ?? const [])
-                  .map((e) => (e as num).toDouble())
-                  .toList();
+              // 判据 = 桥的替代帧标记：SilentVizEmitter 合成帧的 seq 带
+              // kSyntheticVizSeqTag 高位（0xF000...）。旧判据只看所选帧
+              // 的频谱+L/R（frameSilent），VB 节目走另一总线组时所选帧
+              // 常年静音、合并数据带真环绕信号也被整段丢弃（2026-12-02
+              // 真机定罪：380 行中 101 行误杀），环绕声道永不点亮——
+              // 甲案改判标记，真实帧哪怕全静音也照常合并。
+              final frameSynthetic =
+                  (((v['seq'] as num?)?.toInt() ?? 0) & 0xF000000000000000) !=
+                      0;
               if (mergedPeaks != null &&
                   mergedPeaks.isNotEmpty &&
-                  !frameSilent) {
+                  !frameSynthetic) {
                 final levels = List<double>.filled(8, -120.0);
                 final rawLevels =
                     (v['chLevels'] as List?)?.cast<num>() ?? const <num>[];
@@ -2953,19 +2947,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 v['chLevels'] = levels;
                 v['chCount'] = width;
                 v['vizMerge'] = 1;
-              }
-              // [VB viz 诊断 2026-12-02] 签名 = 后端|帧声道数|合并宽度|
-              // 静音判定|合并值分桶|帧值分桶；变化才记一行，定罪后删。
-              final diagSig = '$backend|$diagFrameCh|'
-                  '${mergedPeaks?.length ?? -1}|${frameSilent ? 1 : 0}|'
-                  '${mergedPeaks?.map((e) => (e / 10).round()).join(',') ?? ''}|'
-                  '${diagFrameLevels.map((e) => (e / 10).round()).join(',')}';
-              if (diagSig != lastVizDiagSig) {
-                lastVizDiagSig = diagSig;
-                dbgLog('$backend vizdiag: frameCh=$diagFrameCh '
-                    'frameLevels=${diagFrameLevels.map((e) => e.toStringAsFixed(1)).join(',')} '
-                    'merged=${mergedPeaks?.map((e) => e.toStringAsFixed(1)).join(',') ?? 'null'} '
-                    'silent=${frameSilent ? 1 : 0} outCh=${v['chCount']}');
               }
               // [W5 ASIO PCM tap] Client 形态下引擎在 DAW 进程内，桥是
               // 唯一 PCM 来源：按 viz 节奏拉最近 512 帧处理后立体声。
