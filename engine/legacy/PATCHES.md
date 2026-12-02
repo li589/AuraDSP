@@ -1657,3 +1657,11 @@ yquist * 0.999，
   主导，故判别落在源码契约，不设极端运行时界。
 - **上游同步冲突风险**：中（改 `MultimodalEQ` 布局与 IIR 设计/
   处理路径；升级时须同步移植影子集与发布守卫）。
+
+
+## P-073 jdspController.c — POSIX/Android 显式包含 <unistd.h>（2026-12-03，Batch 1 B1-T1）
+
+- **位置**：`engine/legacy/jdsp/jdspController.c` 头文件包含段（`#ifndef _WIN32` 包含 `<unistd.h>`）。
+- **动机**：`convBench` / `jdsp_begin_block_swap` / `jdsp_drain_rt_for_free` 在非 Windows 路径调用 `usleep()`，此前未包含 `<unistd.h>`，Android NDK Clang（无 `-Wno-implicit-function-declaration` 时）按 C11/C99 严格报错。
+- **行为影响**：仅补充 POSIX 函数原型声明，零运行时行为改变，Windows 编译不受影响。
+- **上游同步冲突风险**：极低（单块标准系统头保护）。

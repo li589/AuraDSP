@@ -74,12 +74,12 @@ set(PLUGIN_API "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/plugin-api")
 set(API        "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 set(LEGACY     "${API}/legacy")
 
-# CP-27：可移植核心源表（唯一真相），Windows / Linux 共用同一份清单。
-include("${API}/core_sources.cmake")
+# CP-27 / Dir-P1：可移植核心源表与 POSIX 核心编译配置（Win/Linux/Android 共用模块）。
+include("${API}/cmake/auradsp_engine_core.cmake")
 
 # E4：Linux 源表排除 jamesdsp.c（Android HAL 入口 + GCC constructor 双跑，
 # 见文件头）。eel2/cpthread.c 的排除已在 core_sources.cmake 内完成。
-list(FILTER AURADSP_CORE_LEGACY_C EXCLUDE REGEX "legacy/jamesdsp\\.c$")
+auradsp_collect_core_sources(AURADSP_CORE_LEGACY_C AURADSP_CORE_CXX_SOURCES EXCLUDE_JAMESDSP_C)
 
 # 注意：core 在 Linux 必须用 OBJECT 而非 STATIC——MSVC 靠 .def 的导出清单
 # 强制抽取静态库成员，ELF 的 version script 没有这个作用，STATIC 归档成员
@@ -89,46 +89,10 @@ add_library(auradsp_core OBJECT
     ${AURADSP_CORE_LEGACY_C}
     ${AURADSP_CORE_CXX_SOURCES}
 )
-target_include_directories(auradsp_core PUBLIC
-    "${API}"
-    "${API}/chain"
-    "${API}/plugins/api"
-    "${API}/plugins/driver"
-    "${LEGACY}"
-    "${LEGACY}/jdsp"
-    "${PLUGIN_API}"
-)
-# C：gnu11（保住 legacy 的 GNU 扩展，对齐 Android build_jdsp.sh 实测口径）
-# + -include stdint.h 解 E3。C++：c++20 + gcc shim 前置（见文件头）。
-set_property(TARGET auradsp_core PROPERTY C_STANDARD 11)
-set_property(TARGET auradsp_core PROPERTY C_EXTENSIONS ON)
-set_property(TARGET auradsp_core PROPERTY CXX_STANDARD 20)
-# core 的对象文件最终链入 .so，必须 -fPIC（首测实测：engine_viz.cpp 的
-# thread_local 静态量以非 PIC 重定位链入共享库会被 ld 拒绝）。
-set_property(TARGET auradsp_core PROPERTY POSITION_INDEPENDENT_CODE ON)
-target_compile_options(auradsp_core PRIVATE
-    $<$<COMPILE_LANGUAGE:C>:-include stdint.h>
-    $<$<COMPILE_LANGUAGE:CXX>:-include ${API}/auradsp_gcc_shim.h>
-)
-# GCC 14 起把五条 C 诊断从警告升为默认错误（GCC 14 变更清单：
-# incompatible-pointer-types / implicit-function-declaration /
-# int-conversion / implicit-int / return-mismatch）。legacy C 是冻结
-# 代码（只读，MSVC 与 GCC ≤13 均以警告通过），不改源码、只在 Linux
-# 目标把这五条整组降回警告，与 -include stdint.h 同类的工具链垫片。
-# CI 首跑（ubuntu-latest = GCC 14）先由 crossfeed.c 抓到前三条、
-# 第二跑由 nseel-compiler.c 抓到 implicit-int，故按全集一次到位。
-# 版本守卫必须有：-Wreturn-mismatch 是 GCC 14 新增的诊断名，
-# GCC ≤13 对不认识的 -Wno-error= 选项会直接报错。
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
-   CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 14)
-    target_compile_options(auradsp_core PRIVATE
-        $<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>
-        $<$<COMPILE_LANGUAGE:C>:-Wno-error=implicit-function-declaration>
-        $<$<COMPILE_LANGUAGE:C>:-Wno-error=int-conversion>
-        $<$<COMPILE_LANGUAGE:C>:-Wno-error=implicit-int>
-        $<$<COMPILE_LANGUAGE:C>:-Wno-error=return-mismatch>
-    )
-endif()
+auradsp_add_core_include_dirs(auradsp_core "${API}" PLUGIN_API_DIR "${PLUGIN_API}")
+# C：gnu11（保住 legacy 的 GNU 扩展）+ -include stdint.h 解 E3。
+# C++：c++20 + gcc shim 前置 + -fPIC + 现代 GCC/Clang legacy 诊断降级。
+auradsp_apply_posix_core_options(auradsp_core "${API}")
 set_source_files_properties(${AURADSP_CORE_LEGACY_C} PROPERTIES LANGUAGE C)
 if(NOT AURADSP_ENABLE_PLUGINS)
     # 与 Windows 裁剪构建同义：core 内的 handle 定义必须与引擎使用同一

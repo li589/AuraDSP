@@ -136,9 +136,9 @@ else()
     )
 endif()
 
-# CP-27（2026-11-01）：可移植核心源表抽到 engine/core_sources.cmake（唯一真相），
-# Windows / 未来 Linux 目标共用同一份清单；本文件不再手写 chain/dsp 源。
-include("${API}/core_sources.cmake")
+# CP-27 / Dir-P1：可移植核心源表与头目录公共模块（Win/Linux/Android 共享）。
+include("${API}/cmake/auradsp_engine_core.cmake")
+auradsp_collect_core_sources(AURADSP_CORE_LEGACY_C AURADSP_CORE_CXX_SOURCES)
 
 # M3（2026-10-29）：可移植核心收口为静态库（legacy C + 根 C ABI + chain/dsp）。
 # 插件宿主与测试继续复用 AURADSP_PLUGIN_HOST_SOURCES，不链核心。
@@ -146,15 +146,7 @@ add_library(auradsp_core STATIC
     ${AURADSP_CORE_LEGACY_C}
     ${AURADSP_CORE_CXX_SOURCES}
 )
-target_include_directories(auradsp_core PUBLIC
-    "${API}"
-    "${API}/chain"
-    "${API}/plugins/api"
-    "${API}/plugins/driver"
-    "${LEGACY}"
-    "${LEGACY}/jdsp"
-    "${PLUGIN_API}"
-)
+auradsp_add_core_include_dirs(auradsp_core "${API}" PLUGIN_API_DIR "${PLUGIN_API}")
 target_compile_definitions(auradsp_core PRIVATE
     NDEBUG
     _CRT_SECURE_NO_WARNINGS

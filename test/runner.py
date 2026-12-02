@@ -62,6 +62,8 @@ PLATFORM_ANY = {
     # 2026-11-20 重校：源表改从 CMake 派生（初版按 D-7 裁剪建模，已随
     # 2026-11-02 插件宿主立项过期），真实闭包 134 文件 + 可达头 66 纳入扫描。
     "smoke_linux_source_table.py",
+    # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 NDK 合约门禁。
+    "smoke_android_source_table.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -605,6 +607,8 @@ def run_smoke_tests():
         # 2026-11-20 重校：闭包从 CMake 派生（插件子系统 2026-11-02 立项后
         # 默认 ON），真实源表 + 可达本地头的守卫感知 Win32 扫描。
         "smoke_linux_source_table.py",
+        # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 16KB/符号契约门禁。
+        "smoke_android_source_table.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
