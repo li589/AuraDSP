@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """ASIO 驱动遥测块采样器（在宾机 vm-win10 上运行）。
 
-读取 Global\\AuraDSP_AsioDriverTelemetry（驱动发布、App 消费的 v3 块），
+读取 Local\\AuraDSP_AsioDriverTelemetry（驱动发布、App 消费的 v3 块），
 周期打印 dawCh / running 与逐声道处理前 peakInCh、处理后 peakOutCh，
 用于判别「信号没进驱动 / 引擎没处理 / 显示没跟上」这类问题。
 
@@ -22,7 +22,7 @@ import sys
 import time
 from ctypes import wintypes
 
-BLOCK_NAME = r'Global\AuraDSP_AsioDriverTelemetry'
+BLOCK_NAME = r'Local\AuraDSP_AsioDriverTelemetry'
 FILE_MAP_READ = 0x0004
 # v3 块内偏移（单位：u32 下标）——magic 0 / version 1 / running 3 /
 # sampleRate 5 / dawCh 6 / peakInCh f32[130..137] / peakOutCh f32[138..145]

@@ -4,7 +4,7 @@
 定罪背景（2026-11-20）：DAW 进程内的 AuraDSP Driver 引擎实例
 与 App 互不可见，恒跑默认参数——App 侧调参从未到达声音；App
 还自开一份自家驱动空会话（假会话）显示假状态。S4 接通参数块
-Global\\AuraDSP_AsioDriverParams（App 写、驱动读、seq 触发应
+Local\\AuraDSP_AsioDriverParams（App 写、驱动读、seq 触发应
 用）并删除假会话（虚拟形态 = isolate 控制模式、本地链停摆）。
 
 本冒烟是纯源码契约钉：契约头常量、驱动只读打开 + 奇偶
