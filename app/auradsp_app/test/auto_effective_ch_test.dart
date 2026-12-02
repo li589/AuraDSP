@@ -112,7 +112,11 @@ void main() {
     addTearDown(m.dispose);
     await tester.pumpWidget(_app(m));
     await tester.pumpAndSettle();
-    expect(find.text('自动协商生效中 · 当前工作拓扑：6 声道'), findsWidgets);
+    // 声道卡在音频页签 ListView 下部，懒构建——先滚入视口。
+    final label = find.text('自动协商生效中 · 当前工作拓扑：6 声道');
+    await tester.scrollUntilVisible(label, 200);
+    await tester.pumpAndSettle();
+    expect(label, findsWidgets);
     expect(find.text('自动协商生效中 · 当前工作拓扑：2 声道'), findsNothing);
   });
 }
