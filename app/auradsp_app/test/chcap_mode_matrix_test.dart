@@ -100,6 +100,26 @@ void main() {
       expect(m.displayChannelCount, 8);
     });
 
+    // 2026-12-02 user 口径补齐：VAIO 伴随监听模式的生效声道 =
+    // min{输入（VAIO 端点自身格式）, 输出（监听端点）, 用户设置}。
+    // 此前 VAIO 链只取监听输出一侧，VAIO 端点被系统设成 2 声道
+    // 时能力仍报 8。此用例：监听端点 7.1、VAIO 端点格式 2 声道
+    // → 能力必须钳到 2。
+    test('VAIO 端点自身格式 2 声道：按端点 min 钳到 2', () {
+      final m = _vaioModel(outName: '7.1 Speakers', outCh: 8);
+      m.wasapiDevices = const [
+        AudioDeviceItem(
+            id: _out71, name: '7.1 Speakers', isRender: true, ch: 8),
+        AudioDeviceItem(
+            id: '{0.0.0.00000000}.{ddddddd4-0000-0000-0000-000000000004}',
+            name: 'AuraVAIO Virtual Speaker',
+            isRender: true,
+            ch: 2),
+      ];
+      m.setChannelsCount(8);
+      expect(m.displayChannelCount, 2);
+    });
+
     test('capture 链（WASAPI 入+出）：取两设备 min', () {
       final m = AppModel(testing: true);
       m.audioMode = 'vaio'; // 管线合成模式 id（链由 in/out 决定）
