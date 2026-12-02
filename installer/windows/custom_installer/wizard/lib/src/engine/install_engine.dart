@@ -269,12 +269,16 @@ Future<ProcessResult> runProcessWithTimeout(
   }
 }
 
-/// ASIO 驱动 DLL 在安装目录中的路径。规范名 auraasio_driver.dll
-/// （ADR-008：CMake 目标名即文件名，pack.py 按此名投放）；
-/// AuraAsioDriver.dll 为早期打包口径的别名，兼容识别。
+/// ASIO 驱动 DLL 在安装目录中的路径。规范位置为 `driver/` 子目录
+/// （2026-12-02 布局裁定：driver/ 只放驱动，pack 按此投放）；规范名
+/// auraasio_driver.dll（ADR-008：CMake 目标名即文件名）。
+/// 旧版安装把本体放在安装根目录，识别时兼容回退（存量安装的注册/
+/// 卸载仍要找得到）；AuraAsioDriver.dll 为早期打包口径的别名。
 String asioDllPath(String dir) {
-  final canonical = p.join(dir, 'auraasio_driver.dll');
+  final canonical = p.join(dir, 'driver', 'auraasio_driver.dll');
   if (File(canonical).existsSync()) return canonical;
+  final legacyRoot = p.join(dir, 'auraasio_driver.dll');
+  if (File(legacyRoot).existsSync()) return legacyRoot;
   final alias = p.join(dir, 'AuraAsioDriver.dll');
   if (File(alias).existsSync()) return alias;
   return canonical;

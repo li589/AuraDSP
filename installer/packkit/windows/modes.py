@@ -139,8 +139,9 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
 
     td, work = prepare_staging_copy(args)
     with td:
-        # 载荷增补：ASIO 驱动本体（安装目录根，供 FFI 注册）+ driver/ 子目录
-        # （恒保留，含手动安装脚本、驱动与签名说明）。
+        # 载荷增补：driver/ 子目录（恒保留，含 ASIO 驱动本体、手动安装
+        # 脚本、驱动与签名说明；2026-12-02 起 ASIO 本体只进 driver/，
+        # 向导按 driver/ 路径注册，根目录不再放驱动）。
         complete_payload_tree(work, args)
 
         payload_zip = Path(td.name) / "payload.zip"

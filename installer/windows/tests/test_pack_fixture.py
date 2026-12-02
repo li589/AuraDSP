@@ -182,7 +182,10 @@ def main() -> int:
               not (staging / "auraasio_driver.dll").exists())
         r = run_pack("--mode", "staging", *common)
         check("exit 0", r.returncode == 0, r.stderr.strip()[-200:])
-        for want in ("auraasio_driver.dll", "driver/AuraVaioDriver.sys",
+        # 布局裁定（2026-12-02）：ASIO 本体只进 driver/，根目录不放驱动。
+        check("staging 根无 ASIO（只进 driver/）",
+              not (staging / "auraasio_driver.dll").exists())
+        for want in ("driver/auraasio_driver.dll", "driver/AuraVaioDriver.sys",
                      "driver/install_vaio.ps1", "driver/register_asio.ps1",
                      "driver/apo_config.exe", "driver/AuraApo.dll",
                      "driver/apo_inspect.exe",
@@ -202,8 +205,11 @@ def main() -> int:
         names, contents = read_zip(out / "AuraDSP-Windows-x64-v0.1.0.zip")
         check("含主程序", "auradsp_app.exe" in names)
         check("含核心资源", "resources/liveprog/a.eel" in names)
-        # 便携与安装同布局：driver/ 驱动资产恒随包（2026-11-09 真机报告）
-        for want in ("auraasio_driver.dll", "driver/install_vaio.ps1",
+        # 便携与安装同布局：driver/ 驱动资产恒随包（2026-11-09 真机报告）；
+        # ASIO 本体只进 driver/、根目录不放（2026-12-02 布局裁定）。
+        check("便携根无 ASIO（只进 driver/）",
+              "auraasio_driver.dll" not in names)
+        for want in ("driver/auraasio_driver.dll", "driver/install_vaio.ps1",
                      "driver/apo_config.exe", "driver/AuraApo.dll",
                      "driver/apo_inspect.exe",
                      "driver/auradsp_engine_apo.dll"):
@@ -281,8 +287,8 @@ def main() -> int:
                   for i in wz.infolist()))
         pz2 = zipfile.ZipFile(_io.BytesIO(blob[op:op + lp]))
         payload_names = pz2.namelist()
-        check("ZIP-P 含 payload/auraasio_driver.dll（规范名）",
-              "payload/auraasio_driver.dll" in payload_names)
+        check("ZIP-P 根无 ASIO（只进 driver/，2026-12-02 布局裁定）",
+              "payload/auraasio_driver.dll" not in payload_names)
         # 取消勾选驱动也不能过滤 driver/：手动脚本与驱动必须随包保留。
         for rel in ("install_vaio.ps1", "README.txt", "register_asio.ps1",
                     "auraasio_driver.dll", "AuraVaioDriver.inf",
