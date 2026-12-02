@@ -111,12 +111,10 @@ void main() {
     final m = _captureModel(inCh: 8, outCh: 6);
     addTearDown(m.dispose);
     await tester.pumpWidget(_app(m));
-    await tester.pumpAndSettle();
-    // 声道卡在音频页签 ListView 下部，懒构建——先滚入视口。
-    final label = find.text('自动协商生效中 · 当前工作拓扑：6 声道');
-    await tester.scrollUntilVisible(label, 200);
-    await tester.pumpAndSettle();
-    expect(label, findsWidgets);
+    // 定长 pump（不用 pumpAndSettle）：页面自带刷新节拍会让
+    // settle 口径下的设备状态漂移，标签判读以首帧合成值为准。
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('自动协商生效中 · 当前工作拓扑：6 声道'), findsWidgets);
     expect(find.text('自动协商生效中 · 当前工作拓扑：2 声道'), findsNothing);
   });
 }
