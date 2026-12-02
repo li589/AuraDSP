@@ -11,6 +11,7 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/error_sink.dart';
 import '../../platform/platform_profile.dart';
@@ -136,9 +137,46 @@ final class WavFormatEx {
   }
 }
 
+/// 引擎槽在设备流中的位置——engine/chain/channel_map.h 的
+/// chmap_stream_pos 的 Dart 镜像（数值单一真相在 C++ 侧，此处
+/// 只镜像）：仅引擎 4 声道（Quad）分叉，后置对在 8 宽设备流
+/// 取 +4、6 宽取 +2；其余宽度恒等。
+@visibleForTesting
+int wasapiEngineSlotPos(int srcCh, int devCh, int slot) {
+  if (srcCh == 4 && slot >= 2) {
+    if (devCh == 8) return slot + 4;
+    if (devCh == 6) return slot + 2;
+  }
+  return slot;
+}
+
+/// 设备声道 → 引擎槽的逆映射（-1 = 静音）：_writeToDevice 据此
+/// 把引擎输出按布局散射进设备缓冲（2026-12-02 真机定罪：旧
+/// 实现顺序拷贝/补零，4.0 的 BL/BR 被直写到设备 C/LFE 位置，
+/// 离散/矩阵同症；桥 / APO / ASIO 都走 chmap_scatter_discrete，
+/// 本地 WASAPI 漏了统一——回归测试 wasapi_write_mapping_test
+/// 钉住）。srcCh > devCh 时回落顺序截断：管线/捕获模式下引擎
+/// 声道数已被能力钳（min{设备, 用户}）钳到 ≤ 设备声道，此路
+/// 不可达，仅作防御保留。
+@visibleForTesting
+List<int> wasapiInverseChannelMap(int srcCh, int devCh) {
+  final inv = List<int>.filled(devCh, -1);
+  if (srcCh > devCh) {
+    for (var d = 0; d < devCh; d++) {
+      inv[d] = d;
+    }
+    return inv;
+  }
+  for (var c = 0; c < srcCh; c++) {
+    inv[wasapiEngineSlotPos(srcCh, devCh, c)] = c;
+  }
+  return inv;
+}
+
 /// 把引擎输出（stereo interleaved）按设备混音格式写入 WASAPI 缓冲。
 /// 共享模式通常为 float32，但部分驱动为 int32/int16——按位深正确转换。
-/// Phase 2 直通：src 可为 Nch 交织（srcCh），超出设备声道截断、不足补零。
+/// src 可为 Nch 交织（srcCh），按 wasapiInverseChannelMap 的布局
+/// 散射写入（不再顺序截断/补零，见该函数注释）。
 void _writeToDevice(WavFormatEx mix, Pointer<Float> devOut, int frames,
     int devCh, Float32List src, {int srcCh = 2}) {
   void put(int i, double v) {
@@ -162,9 +200,11 @@ void _writeToDevice(WavFormatEx mix, Pointer<Float> devOut, int frames,
     }
     return;
   }
+  final inv = wasapiInverseChannelMap(srcCh, devCh);
   for (var f = 0; f < frames; f++) {
-    for (var c = 0; c < devCh; c++) {
-      put(f * devCh + c, c < srcCh ? src[f * srcCh + c] : 0.0);
+    for (var d = 0; d < devCh; d++) {
+      final c = inv[d];
+      put(f * devCh + d, c >= 0 ? src[f * srcCh + c] : 0.0);
     }
   }
 }

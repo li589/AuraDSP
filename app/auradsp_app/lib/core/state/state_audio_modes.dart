@@ -1610,9 +1610,17 @@ extension AudioModesState on AppModel {
           if (i != null && o != null) return i < o ? i : o;
           return i ?? o ?? 8;
         case PipelineChain.vaio:
+          // 生效声道 = min{输入（VAIO 端点自身系统格式）, 输出
+          // （监听端点扫描）, 8} 再与用户设置钳（2026-12-02 user
+          // 口径补齐）：此前只取监听输出一侧，VAIO 端点被系统
+          // 设成 2 声道时能力仍报 8、引擎按 8 工作而端点只吃 2。
+          // vaioRenderEndpoint 未扫到（未装驱动）时该项不入 min。
           final o = _scanChOf(config.vaioOutputEndpoint);
-          if (o == null) return 8;
-          return o < 8 ? o : 8;
+          final v = vaioRenderEndpoint?.ch ?? 0;
+          var cap = 8;
+          if (o != null && o < cap) cap = o;
+          if (v > 0 && v < cap) cap = v;
+          return cap;
         case PipelineChain.asio:
           return _asioVirtualWorkCh();
       }

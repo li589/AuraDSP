@@ -5,7 +5,8 @@
 // 背景：r44 把桥 viz 流几何喂进钳制器形成棘轮死锁（VAIO 切
 // 7.1 回 2.0、5.1 后回不去）。r45 能力只认设备事实：
 // sysapo=选中端点 / vb=协商 / capture 链=min{入，出} /
-// vaio 链=min{8, 输出端点} / asio 与 auto 不由状态侧钳。
+// vaio 链=min{8, 输出端点, VAIO 端点自身格式（2026-12-02 补）} /
+// asio 与 auto 不由状态侧钳。
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/core/state.dart';
