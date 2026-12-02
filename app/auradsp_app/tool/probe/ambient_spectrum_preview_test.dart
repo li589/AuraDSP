@@ -3,10 +3,10 @@
 // 用途：把 `_AmbientPainter` 用合成频谱离屏渲染成 PNG，肉眼核对柔化、
 // 台阶、冠部高光与明暗主题下的强度。改氛围层参数后跑一次即可对比。
 //
-// 运行：cd app/auradsp_app && flutter test tools/probe/ambient_spectrum_preview_test.dart
+// 运行：cd app/auradsp_app && flutter test tool/probe/ambient_spectrum_preview_test.dart
 // 产物：build/tmp/ambient_{dark_music,dark_bass,light_music,dark_silent}.png
 //
-// 之所以放在 tools/probe/ 而不是 test/：`flutter test` 只扫 test/，本文件
+// 之所以放在 tool/probe/ 而不是 test/：`flutter test` 只扫 test/，本文件
 // 不会被门禁执行（与 tools/probe/* 的既有定位一致）。
 import 'dart:io';
 import 'dart:math' as math;
