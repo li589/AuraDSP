@@ -874,6 +874,11 @@ extension StateEvents on AppModel {
         wasapiError = (raw['msg'] as String?) ?? 'output unavailable';
         _notifyUi();
         break;
+      case 'localBackendState':
+        // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
+        androidBackendState = (raw['state'] as String?) ?? '';
+        _notifyUi();
+        break;
       case 'state':
         engineState = raw['state'] as int;
         pathLatencyMs = (raw['latencyMs'] as num).toDouble();

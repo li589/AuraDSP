@@ -1781,5 +1781,17 @@
   "milkdropFolderColumn": "文件夹",
   "milkdropEmptyColumn": "空",
   "milkdropPresetLibrary": "预设库",
-  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录"
+  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录",
+  "androidModeRoot": "Root (Magisk/KSU 模块)",
+  "androidModeRootless": "Rootless (应用独立模式)",
+  "androidModeHint": "Rootless：App 自带完整流程，后续经应用内捕获服务生效；Root：连接 Magisk/KSU 系统模块以突破系统保活、应用限制与硬件输出约束（开发中）。",
+  "androidPendingServiceHint": "Android 系统音频捕获与输出服务正在逐步接入（当前版本已完成本地 DSP 引擎与参数核心加载）",
+  "androidCaptureLabel": "捕获与挂载",
+  "androidBackendEngineTitle": "Android 引擎核心",
+  "androidRootModuleTitle": "Root 系统模块（Magisk / KSU）",
+  "androidRootModulePending": "模块接口预留中（M-A2 接入）",
+  "androidUsbDacTitle": "USB DAC 独占直通",
+  "androidUsbDacReserved": "专有输出通道预留（M-A6 规划）",
+  "androidEngineReadyStatus": "本地引擎就绪（仅 DSP 核心与探测可用）",
+  "androidEngineLoadingStatus": "正在初始化本地 DSP 引擎"
 }

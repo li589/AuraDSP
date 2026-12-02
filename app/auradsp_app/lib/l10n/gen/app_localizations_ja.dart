@@ -3768,4 +3768,42 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => 'MilkDrop プリセットフォルダを追加';
+
+  @override
+  String get androidModeRoot => 'Root (Magisk/KSU モジュール)';
+
+  @override
+  String get androidModeRootless => 'Rootless (アプリ単体)';
+
+  @override
+  String get androidModeHint =>
+      'Rootless：アプリ単体で完結する標準モード（キャプチャサービス連携待ち）。Root：Magisk/KSU システムモジュールと連携し、バックグラウンド強制終了やOEM制限を回避します（開発中）。';
+
+  @override
+  String get androidPendingServiceHint =>
+      'Android 音声キャプチャ・出力サービスは順次統合予定です（ローカル DSP コアは起動済みです）';
+
+  @override
+  String get androidCaptureLabel => 'キャプチャと接続';
+
+  @override
+  String get androidBackendEngineTitle => 'Android DSP コア';
+
+  @override
+  String get androidRootModuleTitle => 'Root モジュール (Magisk / KSU)';
+
+  @override
+  String get androidRootModulePending => 'モジュール連携は M-A2 で統合予定';
+
+  @override
+  String get androidUsbDacTitle => 'HiFi USB DAC ダイレクト';
+
+  @override
+  String get androidUsbDacReserved => '専用出力パス予約済み（M-A6 予定）';
+
+  @override
+  String get androidEngineReadyStatus => 'ローカル DSP コア準備完了（プローブモード）';
+
+  @override
+  String get androidEngineLoadingStatus => 'ローカル DSP コアを初期化中';
 }

@@ -184,7 +184,8 @@ extension AudioModesState on AppModel {
       // Linux 不写（细审 R-D L8）：该纯函数是 Windows 管线
       // 口径，Linux 下会把 pipelineOutput 覆写成 'wasapi'
       // 惰性落盘（Linux 无消费者，污染配置无收益）。
-      if (!PlatformProfile.isLinux) {
+      // 只有 Windows 管线模式维护 pipelineOutput；Linux/Android 不改写。
+      if (PlatformProfile.isWindows) {
         config.pipelineOutput =
             AudioModes.pipelineOutputForMode(valid, config.pipelineOutput);
       }

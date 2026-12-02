@@ -3729,4 +3729,42 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
+
+  @override
+  String get androidModeRoot => 'Root (Magisk/KSU 模块)';
+
+  @override
+  String get androidModeRootless => 'Rootless (应用独立模式)';
+
+  @override
+  String get androidModeHint =>
+      'Rootless：App 自带完整流程，后续经应用内捕获服务生效；Root：连接 Magisk/KSU 系统模块以突破系统保活、应用限制与硬件输出约束（开发中）。';
+
+  @override
+  String get androidPendingServiceHint =>
+      'Android 系统音频捕获与输出服务正在逐步接入（当前版本已完成本地 DSP 引擎与参数核心加载）';
+
+  @override
+  String get androidCaptureLabel => '捕获与挂载';
+
+  @override
+  String get androidBackendEngineTitle => 'Android 引擎核心';
+
+  @override
+  String get androidRootModuleTitle => 'Root 系统模块（Magisk / KSU）';
+
+  @override
+  String get androidRootModulePending => '模块接口预留中（M-A2 接入）';
+
+  @override
+  String get androidUsbDacTitle => 'USB DAC 独占直通';
+
+  @override
+  String get androidUsbDacReserved => '专有输出通道预留（M-A6 规划）';
+
+  @override
+  String get androidEngineReadyStatus => '本地引擎就绪（仅 DSP 核心与探测可用）';
+
+  @override
+  String get androidEngineLoadingStatus => '正在初始化本地 DSP 引擎';
 }

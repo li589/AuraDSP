@@ -224,6 +224,40 @@ void main() {
         'system');
   });
 
+  test('Android dual modes (Batch 1 B1-T4): options, category, compose, normalize',
+      () {
+    expect(AudioModes.optionsFor('android'), ['root', 'rootless']);
+    expect(AudioModes.defaultFor('android'), 'rootless');
+    expect(AudioModes.categoryForMode('root'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('rootless'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('system'), AudioModes.categoryPlatform);
+
+    expect(AudioModes.normalize('root', 'android'), 'root');
+    expect(AudioModes.normalize('vaio', 'android'), 'rootless');
+    expect(AudioModes.normalize(null, 'android'), 'rootless');
+
+    for (final id in ['root', 'rootless']) {
+      expect(
+          AudioModes.composeMode(
+              category: AudioModes.categoryPlatform,
+              attachmentMode: id,
+              os: 'android'),
+          id);
+      expect(
+          AudioModes.composeMode(
+              category: AudioModes.categoryPipeline,
+              pipelineOut: id,
+              os: 'android'),
+          id);
+    }
+    expect(
+        AudioModes.composeMode(
+            category: AudioModes.categoryPipeline,
+            pipelineOut: 'vaio',
+            os: 'android'),
+        'rootless');
+  });
+
   test('loopback source selection prefers sink monitor (snd-aloop)', () {
     const mon = 'alsa_output.platform-snd_aloop.0.analog-stereo.monitor';
     const inp = 'alsa_input.platform-snd_aloop.0.analog-stereo';

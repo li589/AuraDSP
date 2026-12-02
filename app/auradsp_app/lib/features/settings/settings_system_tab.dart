@@ -76,10 +76,11 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
       ),
     ),
 
-    // 3. 系统（托盘常驻 + 开机自启；Windows/Linux 系统集成）
+    // 3. 系统（托盘常驻 + 开机自启；仅桌面窗口平台呈现）
     // 第四十四轮 S3（user 裁定）：卡头说明与两个开关下的解释
     // 行全撤——开关标签自明，不再多一行废话。
-    SectionCard(
+    if (PlatformProfile.supportsWindowManagement)
+      SectionCard(
       title: l.sysTitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

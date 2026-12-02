@@ -7113,6 +7113,78 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'添加 MilkDrop 预设目录'**
   String get milkdropAddPresetDirectory;
+
+  /// No description provided for @androidModeRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root (Magisk/KSU 模块)'**
+  String get androidModeRoot;
+
+  /// No description provided for @androidModeRootless.
+  ///
+  /// In zh, this message translates to:
+  /// **'Rootless (应用独立模式)'**
+  String get androidModeRootless;
+
+  /// No description provided for @androidModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Rootless：App 自带完整流程，后续经应用内捕获服务生效；Root：连接 Magisk/KSU 系统模块以突破系统保活、应用限制与硬件输出约束（开发中）。'**
+  String get androidModeHint;
+
+  /// No description provided for @androidPendingServiceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 系统音频捕获与输出服务正在逐步接入（当前版本已完成本地 DSP 引擎与参数核心加载）'**
+  String get androidPendingServiceHint;
+
+  /// No description provided for @androidCaptureLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获与挂载'**
+  String get androidCaptureLabel;
+
+  /// No description provided for @androidBackendEngineTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 引擎核心'**
+  String get androidBackendEngineTitle;
+
+  /// No description provided for @androidRootModuleTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 系统模块（Magisk / KSU）'**
+  String get androidRootModuleTitle;
+
+  /// No description provided for @androidRootModulePending.
+  ///
+  /// In zh, this message translates to:
+  /// **'模块接口预留中（M-A2 接入）'**
+  String get androidRootModulePending;
+
+  /// No description provided for @androidUsbDacTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'USB DAC 独占直通'**
+  String get androidUsbDacTitle;
+
+  /// No description provided for @androidUsbDacReserved.
+  ///
+  /// In zh, this message translates to:
+  /// **'专有输出通道预留（M-A6 规划）'**
+  String get androidUsbDacReserved;
+
+  /// No description provided for @androidEngineReadyStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地引擎就绪（仅 DSP 核心与探测可用）'**
+  String get androidEngineReadyStatus;
+
+  /// No description provided for @androidEngineLoadingStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在初始化本地 DSP 引擎'**
+  String get androidEngineLoadingStatus;
 }
 
 class _AppLocalizationsDelegate

@@ -9,6 +9,13 @@ class _EngineInfo extends StatelessWidget {
   /// 当前模式的短名（与音频页分段控件同口径）：Linux 直选三模式；
   /// Windows 附加范式显形态名，管线范式显范式名。
   String _modeLabel(AppLocalizations l) {
+    if (PlatformProfile.isAndroid) {
+      return switch (model.audioMode) {
+        'root' => l.androidModeRoot,
+        'rootless' => l.androidModeRootless,
+        _ => model.audioMode,
+      };
+    }
     if (PlatformProfile.isLinux) {
       return switch (model.audioMode) {
         'system' => l.linuxModeSystem,

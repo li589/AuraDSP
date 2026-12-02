@@ -15,7 +15,9 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
     // 1. 音频模式。Linux（ADR-012 D-5）无范式分层、直选三模式；其余
     // 平台走三范式（附加模式原地挂载；管线模式端到端流转；ASIO
     // 模式 2026-11-20 重构升为独立范式，子形态二选一）。
-    if (PlatformProfile.isLinux)
+    if (PlatformProfile.isAndroid)
+      _androidModeCard(context, model)
+    else if (PlatformProfile.isLinux)
       _linuxModeCard(context, model)
     else
       SectionCard(
@@ -263,12 +265,14 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
     }),
 
     // 5. 驱动（第四十四轮 S2：自原「设备」卡拆出、置页末；
-    // Linux 为驱动块组，OS 行已移至设置-系统引擎卡）
+    // Linux/Android 分别展示各自后端/引擎状态块）
     SectionCard(
       title: l.driverCardTitle,
-      child: PlatformProfile.isLinux
-          ? _LinuxDriverBlocks(model: model)
-          : _DriverLayer(model: model),
+      child: PlatformProfile.isAndroid
+          ? _AndroidDriverBlocks(model: model)
+          : PlatformProfile.isLinux
+              ? _LinuxDriverBlocks(model: model)
+              : _DriverLayer(model: model),
     ),
   ];
 }
@@ -327,3 +331,45 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
     ),
   );
 }
+
+/// Android 双模式直选卡（Batch 1 B1-T4）：rootless（应用独立）与 root（Magisk/KSU 模块）。
+Widget _androidModeCard(BuildContext context, AppModel model) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  return SectionCard(
+    title: l.audioParadigm,
+    hint: l.androidModeHint,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l.audioMode, style: labelOf(p, size: 12, color: p.textDim)),
+        const SizedBox(height: AuraSpace.xs),
+        AuraSegmented<String>(
+          segments: [
+            AuraSegment('rootless', l.androidModeRootless),
+            AuraSegment('root', l.androidModeRoot),
+          ],
+          selected: model.audioMode == 'root' ? 'root' : 'rootless',
+          onChanged: (v) => model.setAudioMode(v),
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        Text(
+          l.androidPendingServiceHint,
+          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+        ),
+      ],
+    ),
+  );
+}
+
+@visibleForTesting
+Widget buildAndroidModeCardForTest(BuildContext context, AppModel model) =>
+    _androidModeCard(context, model);
+
+@visibleForTesting
+Widget buildAndroidIoPanelForTest(AppModel model) =>
+    _AndroidIoPanel(model: model);
+
+@visibleForTesting
+Widget buildAndroidDriverBlocksForTest(AppModel model) =>
+    _AndroidDriverBlocks(model: model);

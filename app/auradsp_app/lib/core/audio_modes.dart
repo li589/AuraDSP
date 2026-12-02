@@ -30,6 +30,7 @@ abstract final class AudioModes {
   static const String categoryAttachment = 'attachment';
   static const String categoryPipeline = 'pipeline';
   static const String categoryAsio = 'asio';
+  static const String categoryPlatform = 'platform';
 
   // ASIO 范式子形态：virtual = Driver 线（DAW 宿主我们的虚拟
   // 驱动）；client = Client 线（App 宿主第三方 ASIO 驱动）。
@@ -129,6 +130,12 @@ abstract final class AudioModes {
         return categoryAttachment;
       case 'asio':
         return categoryAsio;
+      case 'root':
+      case 'rootless':
+      case 'system':
+      case 'virtual':
+      case 'driver':
+        return categoryPlatform;
       case 'vaio':
       default:
         return categoryPipeline;
@@ -153,6 +160,12 @@ abstract final class AudioModes {
       final opts = optionsFor(os!);
       if (candidate != null && opts.contains(candidate)) return candidate;
       return defaultFor(os);
+    }
+    if (os == 'android') {
+      final candidate = attachmentMode ?? pipelineOut;
+      final opts = optionsFor('android');
+      if (candidate != null && opts.contains(candidate)) return candidate;
+      return defaultFor('android');
     }
     if (category == categoryAttachment) {
       if (attachmentMode == attachVoicemeeterApi || attachmentMode == 'vbcallback') {

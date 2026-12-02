@@ -42,6 +42,7 @@ import 'local_channel_policy.dart';
 
 
 import '../core/error_sink.dart';
+import '../platform/platform_profile.dart';
 part 'audio_wav.dart';
 part 'audio_sources.dart';
 part 'audio_slots.dart';
@@ -2742,20 +2743,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     lib = AuraDspLib.load();
     dbgLog('engine dll loaded');
     String? audioOutError;
-    try {
-      audioOut = createAudioOut(
-        linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
-        alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
-      )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
-    } catch (e) {
-      audioOut = null;
-      audioOutError = e.toString();
-      dbgLog('WASAPI unavailable, degraded ready: $audioOutError');
-    }
-    if (audioOut == null && audioOutError == null) {
-      // 平台不支持本地设备输出（AudioOut 端口返回空）：同样走降级就绪。
-      audioOutError = 'local audio out unavailable on this platform';
-      dbgLog('local audio out unsupported, degraded ready');
+    String? localBackendState;
+    if (PlatformProfile.supportsLocalDevice) {
+      try {
+        audioOut = createAudioOut(
+          linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
+          alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
+        )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
+      } catch (e) {
+        audioOut = null;
+        audioOutError = e.toString();
+        dbgLog('WASAPI unavailable, degraded ready: $audioOutError');
+      }
+      if (audioOut == null && audioOutError == null) {
+        // 桌面端创建本地输出失败但引擎可用：走降级就绪。
+        audioOutError = 'local audio out unavailable on this platform';
+        dbgLog('local audio out unsupported, degraded ready');
+      }
+    } else {
+      // Android Batch 1：本机输出服务尚未接入（M-A2/M-A3），独立以本地
+      // DSP 核心就绪而不报错 `'WASAPI unavailable'`。
+      localBackendState = 'pending-platform-service';
+      dbgLog('local device output skipped on ${PlatformProfile.os} (engine-only ready)');
     }
     // 无输出设备时按请求速率建引擎（有设备则跟设备协商值）。
     // initOut 别名：audioOut 自 W2 起会被控制器回调赋值（闭包
@@ -2811,6 +2820,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
     if (audioOutError != null) {
       send({'evt': 'wasapiError', 'msg': audioOutError});
+    } else if (localBackendState != null) {
+      send({'evt': 'localBackendState', 'state': localBackendState});
     }
     final initialPluginStatus = AuraDspLib.pluginGetStatusJson(lib, handle);
     send({'evt': 'pluginStatus', 'status': initialPluginStatus});

@@ -463,6 +463,9 @@ class AppModel extends ChangeNotifier {
   bool linuxVirtualSink = false;
   bool linuxDriverLoaded = false;
   String linuxModeNote = '';
+  // Batch 1 (B1-T4)：非本地音频设备输出平台（Android）后端状态，避免借用
+  // wasapiError 展示误导性的 WASAPI 报错。
+  String androidBackendState = '';
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
@@ -1554,8 +1557,14 @@ class AppModel extends ChangeNotifier {
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
     // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
     audioMode = AudioModes.normalize(config.audioMode);
-    if (audioMode != config.audioMode) {
+    final normalizedCat = AudioModes.categoryForMode(audioMode);
+    if (audioMode != config.audioMode ||
+        (normalizedCat == AudioModes.categoryPlatform &&
+            config.modeCategory != normalizedCat)) {
       config.audioMode = audioMode;
+      if (normalizedCat == AudioModes.categoryPlatform) {
+        config.modeCategory = normalizedCat;
+      }
       ConfigManager.save(config);
     }
     if (!testing) {

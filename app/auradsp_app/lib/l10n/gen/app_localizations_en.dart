@@ -3923,4 +3923,43 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
+
+  @override
+  String get androidModeRoot => 'Root (Magisk/KSU module)';
+
+  @override
+  String get androidModeRootless => 'Rootless (App standalone)';
+
+  @override
+  String get androidModeHint =>
+      'Rootless: App runs the full standalone flow (capture service pending). Root: connects the Magisk/KSU module to bypass background kills, app caps, and OEM limits (in development).';
+
+  @override
+  String get androidPendingServiceHint =>
+      'Android audio capture and output services are pending integration (local DSP core loaded and ready)';
+
+  @override
+  String get androidCaptureLabel => 'Capture & hook';
+
+  @override
+  String get androidBackendEngineTitle => 'Android DSP Core';
+
+  @override
+  String get androidRootModuleTitle => 'Root Module (Magisk / KSU)';
+
+  @override
+  String get androidRootModulePending => 'Module bridge reserved (M-A2)';
+
+  @override
+  String get androidUsbDacTitle => 'HiFi USB DAC Direct';
+
+  @override
+  String get androidUsbDacReserved => 'Direct output hook reserved (M-A6)';
+
+  @override
+  String get androidEngineReadyStatus =>
+      'Local DSP core ready (offline/probe mode)';
+
+  @override
+  String get androidEngineLoadingStatus => 'Initializing local DSP core';
 }
