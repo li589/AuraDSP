@@ -3785,8 +3785,40 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidModeRootless => 'Rootless';
 
   @override
+  String get androidModePlain => '通常独占';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => 'クラシック';
+
+  @override
+  String get androidModeEnhanced => '拡張';
+
+  @override
+  String get androidModePlainDesc => 'キャプチャして独占出力（Root 不要）';
+
+  @override
+  String get androidModeShizukuDesc => '選択したアプリのみ処理（Shizuku が必要）';
+
+  @override
+  String get androidModeClassicDesc => 'モジュール登録でシステム全体を処理（常駐サービス不要）';
+
+  @override
+  String get androidModeEnhancedPending => 'アプリ別リストで処理（近日公開）';
+
+  @override
+  String get androidModeClassicHint =>
+      'オンの間、システム全体の音声は AuraDSP で処理されます。電源を切ると元の音声に戻ります。';
+
+  @override
+  String get androidRootUnavailableHint =>
+      'Root 権限またはシステムモジュールが見つかりません。AuraDSP Engine（Magisk / KSU）モジュールをインストールし、Root を許可してください。';
+
+  @override
   String get androidModeHint =>
-      'Rootless：アプリだけで他アプリの再生音声をキャプチャして処理できます。初回起動時に録音と画面キャプチャの許可が必要です。Root：Magisk/KSU システムモジュールでシステム全体を処理します。';
+      '2つの接続形態：Rootless は Root なしで他アプリの再生音声をキャプチャして処理します。Root はシステムエフェクトモジュールで全システム音声を処理します。';
 
   @override
   String get androidPendingServiceHint =>
@@ -3835,7 +3867,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidRootPendingHint =>
-      'Root モードはシステムエフェクトモジュールに依存します（M-A1 統合後に開放）。現在は Rootless モードをご利用ください。';
+      'Root モードにはシステムエフェクトモジュールが必要です。先に AuraDSP Engine（Magisk / KSU）モジュールをインストールしてください。';
 
   @override
   String get androidCaptureLabel => 'キャプチャと接続';
@@ -3847,7 +3879,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidRootModuleTitle => 'Root モジュール (Magisk / KSU)';
 
   @override
-  String get androidRootModulePending => 'モジュール連携は M-A2 で統合予定';
+  String get androidRootModulePending => 'AuraDSP Engine モジュールが必要です（設定ガイド参照）';
+
+  @override
+  String get androidRootModuleInstalled =>
+      'インストール済み・登録済み（/vendor/lib64/soundfx）';
 
   @override
   String get androidUsbDacTitle => 'HiFi USB DAC ダイレクト';

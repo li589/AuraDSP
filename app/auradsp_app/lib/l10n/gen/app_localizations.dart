@@ -7144,10 +7144,70 @@ abstract class AppLocalizations {
   /// **'Rootless'**
   String get androidModeRootless;
 
+  /// No description provided for @androidModePlain.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通独占'**
+  String get androidModePlain;
+
+  /// No description provided for @androidModeShizukuShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku'**
+  String get androidModeShizukuShort;
+
+  /// No description provided for @androidModeClassic.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典'**
+  String get androidModeClassic;
+
+  /// No description provided for @androidModeEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强'**
+  String get androidModeEnhanced;
+
+  /// No description provided for @androidModePlainDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获并独占输出，无需 Root'**
+  String get androidModePlainDesc;
+
+  /// No description provided for @androidModeShizukuDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'只处理勾选的应用（需 Shizuku）'**
+  String get androidModeShizukuDesc;
+
+  /// No description provided for @androidModeClassicDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'全系统接管，模块注册后无需后台服务'**
+  String get androidModeClassicDesc;
+
+  /// No description provided for @androidModeEnhancedPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'按应用名单处理（待开放）'**
+  String get androidModeEnhancedPending;
+
+  /// No description provided for @androidModeClassicHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。'**
+  String get androidModeClassicHint;
+
+  /// No description provided for @androidRootUnavailableHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Root 授权或系统模块：请先安装 AuraDSP Engine（Magisk / KSU）模块并允许 Root。'**
+  String get androidRootUnavailableHint;
+
   /// No description provided for @androidModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'Rootless：App 可直接捕获并处理其他应用的播放音频，首次启动需授予录音与系统投射权限；Root：连接 Magisk/KSU 系统模块以获得系统级接管能力。'**
+  /// **'两种接入形态：Rootless 免 Root 捕获处理其他应用的声音；Root 依赖系统效果模块，接管全系统音频。'**
   String get androidModeHint;
 
   /// No description provided for @androidPendingServiceHint.
@@ -7237,7 +7297,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidRootPendingHint.
   ///
   /// In zh, this message translates to:
-  /// **'Root 模式依赖系统效果模块（M-A1 整合后开放），当前请使用 Rootless 模式。'**
+  /// **'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。'**
   String get androidRootPendingHint;
 
   /// No description provided for @androidCaptureLabel.
@@ -7261,8 +7321,14 @@ abstract class AppLocalizations {
   /// No description provided for @androidRootModulePending.
   ///
   /// In zh, this message translates to:
-  /// **'模块接口预留中（M-A2 接入）'**
+  /// **'需安装 AuraDSP Engine 模块（安装指南见设置文档）'**
   String get androidRootModulePending;
+
+  /// No description provided for @androidRootModuleInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已安装并注册（/vendor/lib64/soundfx）'**
+  String get androidRootModuleInstalled;
 
   /// No description provided for @androidUsbDacTitle.
   ///

@@ -125,4 +125,24 @@ void main() {
       expect(r.resolve('vaio').fallbackFrom, isNull);
     });
   });
+
+  group('一级分组（设置页两层选择）', () {
+    test('family：Rootless 两模式归 rootless，Root 两模式归 root', () {
+      expect(AndroidProcessingMode.rootlessExclusive.family,
+          AndroidProcessingMode.familyRootless);
+      expect(AndroidProcessingMode.rootlessShizuku.family,
+          AndroidProcessingMode.familyRootless);
+      expect(AndroidProcessingMode.rootClassic.family,
+          AndroidProcessingMode.familyRoot);
+      expect(AndroidProcessingMode.rootEnhanced.family,
+          AndroidProcessingMode.familyRoot);
+    });
+
+    test('modesOf：分组内两模式且顺序稳定（UI 磁贴顺序）', () {
+      expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRootless),
+          [AndroidProcessingMode.rootlessExclusive, AndroidProcessingMode.rootlessShizuku]);
+      expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRoot),
+          [AndroidProcessingMode.rootClassic, AndroidProcessingMode.rootEnhanced]);
+    });
+  });
 }

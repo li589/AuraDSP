@@ -332,52 +332,189 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
   );
 }
 
-/// Android 四模式直选卡（B5b）：Rootless 独占 / Rootless Shizuku /
-/// Root 经典 / Root 增强。Shizuku 模式附带状态引导与「当前出声应用」
-/// 处理名单；Root 两模式在地基（M-A1 模块整合）就绪前只给提示。
-Widget _androidModeCard(BuildContext context, AppModel model) {
-  final l = l10nOf(context);
-  final p = paletteOf(context);
-  final mode = model.audioMode;
-  final shizukuMode = mode == 'rootless_shizuku';
-  final rootMode = mode == 'root' || mode == 'root_enhanced';
-  return SectionCard(
-    title: l.audioParadigm,
-    hint: l.androidModeHint,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l.audioMode, style: labelOf(p, size: 12, color: p.textDim)),
-        const SizedBox(height: AuraSpace.xs),
-        AuraSegmented<String>(
-          segments: [
-            AuraSegment('rootless', l.androidModeRootless),
-            AuraSegment('rootless_shizuku', l.androidModeShizuku),
-            AuraSegment('root', l.androidModeRoot),
-            AuraSegment('root_enhanced', l.androidModeRootEnhanced),
-          ],
-          selected: mode,
-          onChanged: (v) {
-            model.setAudioMode(v);
-            if (v == 'rootless_shizuku') model.refreshAndroidModeProbe();
-          },
-        ),
-        const SizedBox(height: AuraSpace.sm),
-        if (shizukuMode)
-          _shizukuStatusBlock(context, model)
-        else if (rootMode)
-          Text(
-            l.androidRootPendingHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-          )
-        else
-          Text(
-            l.androidPendingServiceHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+/// Android 模式卡（B5b 首版四段直选 → B5c/M-A4 两层改版）：
+/// 一级 Rootless / Root 选项卡，二级为该分组下两个模式的磁贴
+/// （窄屏 2 列不拥挤，对齐 Windows 范式的两级选择）。
+Widget _androidModeCard(BuildContext context, AppModel model) =>
+    _AndroidModeCard(model: model);
+
+class _AndroidModeCard extends StatefulWidget {
+  const _AndroidModeCard({required this.model});
+
+  final AppModel model;
+
+  @override
+  State<_AndroidModeCard> createState() => _AndroidModeCardState();
+}
+
+class _AndroidModeCardState extends State<_AndroidModeCard> {
+  late String _family;
+
+  AppModel get model => widget.model;
+
+  @override
+  void initState() {
+    super.initState();
+    _family = AndroidProcessingMode.fromId(model.audioMode)?.family ??
+        AndroidProcessingMode.familyRootless;
+  }
+
+  void _pickFamily(String family) {
+    if (family == _family) return;
+    setState(() => _family = family);
+    // 进入 Root 分组时刷新探测：root/模块状态可能刚刚变化（装模块/授权）。
+    if (family == AndroidProcessingMode.familyRoot) {
+      model.refreshAndroidModeProbe();
+    }
+  }
+
+  void _pickMode(AndroidProcessingMode mode) {
+    model.setAudioMode(mode.id);
+    if (mode.requiresShizuku) model.refreshAndroidModeProbe();
+  }
+
+  bool _enabled(AndroidModeResolver resolver, AndroidProcessingMode mode) {
+    // 增强模式 = per-session attach（B5d 未开放）：磁贴保留但不可选，
+    // 不允许用 session 0 冒充按名单处理。
+    if (mode == AndroidProcessingMode.rootEnhanced) return false;
+    return resolver.availability(mode).available;
+  }
+
+  String _title(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
+        AndroidProcessingMode.rootlessExclusive => l.androidModePlain,
+        AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuShort,
+        AndroidProcessingMode.rootClassic => l.androidModeClassic,
+        AndroidProcessingMode.rootEnhanced => l.androidModeEnhanced,
+      };
+
+  String _subtitle(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
+        AndroidProcessingMode.rootlessExclusive => l.androidModePlainDesc,
+        AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuDesc,
+        AndroidProcessingMode.rootClassic => l.androidModeClassicDesc,
+        AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedPending,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final current = AndroidProcessingMode.fromId(model.audioMode);
+    final resolver = AndroidModeResolver(probe: model.androidModeProbe);
+    final modes = AndroidProcessingMode.modesOf(_family);
+    final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+
+    return SectionCard(
+      title: l.audioParadigm,
+      hint: l.androidModeHint,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l.audioMode, style: labelOf(p, size: 12, color: p.textDim)),
+          const SizedBox(height: AuraSpace.xs),
+          // 一级：Rootless / Root 接入形态
+          AuraSegmented<String>(
+            segments: [
+              AuraSegment(
+                  AndroidProcessingMode.familyRootless, l.androidModeRootless),
+              AuraSegment(AndroidProcessingMode.familyRoot, l.androidModeRoot),
+            ],
+            selected: _family,
+            onChanged: _pickFamily,
           ),
-      ],
-    ),
-  );
+          const SizedBox(height: AuraSpace.sm),
+          // 二级：该分组下的两个模式（2 列磁贴，等高）
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < modes.length; i++) ...[
+                  if (i > 0) const SizedBox(width: AuraSpace.xs),
+                  Expanded(
+                    child: _AndroidModeTile(
+                      title: _title(l, modes[i]),
+                      subtitle: _subtitle(l, modes[i]),
+                      selected: current == modes[i],
+                      enabled: _enabled(resolver, modes[i]),
+                      onTap: () => _pickMode(modes[i]),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          if (_family == AndroidProcessingMode.familyRootless)
+            if (model.audioMode == 'rootless_shizuku')
+              _shizukuStatusBlock(context, model)
+            else
+              Text(l.androidPendingServiceHint, style: caption)
+          else if (!resolver
+              .availability(AndroidProcessingMode.rootClassic)
+              .available)
+            Text(l.androidRootUnavailableHint, style: caption)
+          else
+            Text(l.androidModeClassicHint, style: caption),
+        ],
+      ),
+    );
+  }
+}
+
+/// 二级模式磁贴（标题 + 一行说明，选中态高亮边框）。
+class _AndroidModeTile extends StatelessWidget {
+  const _AndroidModeTile({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.sm, vertical: AuraSpace.xs),
+          decoration: BoxDecoration(
+            color: selected ? p.panelRaised : Colors.transparent,
+            borderRadius: BorderRadius.circular(AuraRadius.sm),
+            border: Border.all(
+              color: selected ? p.accent : p.hairline,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: labelOf(p,
+                      size: 12,
+                      color: selected ? p.accent : p.text)),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: captionOf(p, color: p.textDim).copyWith(fontSize: 10.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Shizuku 模式的引导块：未安装 → 未运行 → 未授权 → 就绪（会话名单）。

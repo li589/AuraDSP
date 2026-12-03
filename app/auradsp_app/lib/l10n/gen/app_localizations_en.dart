@@ -3940,8 +3940,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidModeRootless => 'Rootless';
 
   @override
+  String get androidModePlain => 'Exclusive';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => 'Classic';
+
+  @override
+  String get androidModeEnhanced => 'Enhanced';
+
+  @override
+  String get androidModePlainDesc =>
+      'Capture and exclusive output, no root needed';
+
+  @override
+  String get androidModeShizukuDesc =>
+      'Process only the selected apps (needs Shizuku)';
+
+  @override
+  String get androidModeClassicDesc =>
+      'System-wide takeover via the effect module, no background service';
+
+  @override
+  String get androidModeEnhancedPending => 'Per-app allowlist (coming soon)';
+
+  @override
+  String get androidModeClassicHint =>
+      'While on, all system audio is processed by AuraDSP; turn the power off to restore the original sound.';
+
+  @override
+  String get androidRootUnavailableHint =>
+      'Root access or the system module was not detected. Install the AuraDSP Engine (Magisk / KSU) module and allow root first.';
+
+  @override
   String get androidModeHint =>
-      'Rootless: capture and process other apps\' playback directly from the app; the first start needs microphone and screen-capture consent. Root: connects a Magisk/KSU system module for system-level takeover.';
+      'Two access forms: Rootless captures and processes other apps\' playback without root; Root relies on the system effect module to take over all system audio.';
 
   @override
   String get androidPendingServiceHint =>
@@ -3993,7 +4028,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidRootPendingHint =>
-      'Root mode relies on the system effect module (available after M-A1 integration). Use Rootless mode for now.';
+      'Root mode requires the system effect module. Install the AuraDSP Engine (Magisk / KSU) module first.';
 
   @override
   String get androidCaptureLabel => 'Capture & hook';
@@ -4005,7 +4040,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidRootModuleTitle => 'Root Module (Magisk / KSU)';
 
   @override
-  String get androidRootModulePending => 'Module bridge reserved (M-A2)';
+  String get androidRootModulePending =>
+      'Requires the AuraDSP Engine module (see setup guide)';
+
+  @override
+  String get androidRootModuleInstalled =>
+      'Installed and registered (/vendor/lib64/soundfx)';
 
   @override
   String get androidUsbDacTitle => 'HiFi USB DAC Direct';

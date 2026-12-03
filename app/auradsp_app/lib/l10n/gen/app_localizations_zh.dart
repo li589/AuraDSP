@@ -3746,8 +3746,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidModeRootless => 'Rootless';
 
   @override
+  String get androidModePlain => '普通独占';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => '经典';
+
+  @override
+  String get androidModeEnhanced => '增强';
+
+  @override
+  String get androidModePlainDesc => '捕获并独占输出，无需 Root';
+
+  @override
+  String get androidModeShizukuDesc => '只处理勾选的应用（需 Shizuku）';
+
+  @override
+  String get androidModeClassicDesc => '全系统接管，模块注册后无需后台服务';
+
+  @override
+  String get androidModeEnhancedPending => '按应用名单处理（待开放）';
+
+  @override
+  String get androidModeClassicHint => '开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。';
+
+  @override
+  String get androidRootUnavailableHint =>
+      '未检测到 Root 授权或系统模块：请先安装 AuraDSP Engine（Magisk / KSU）模块并允许 Root。';
+
+  @override
   String get androidModeHint =>
-      'Rootless：App 可直接捕获并处理其他应用的播放音频，首次启动需授予录音与系统投射权限；Root：连接 Magisk/KSU 系统模块以获得系统级接管能力。';
+      '两种接入形态：Rootless 免 Root 捕获处理其他应用的声音；Root 依赖系统效果模块，接管全系统音频。';
 
   @override
   String get androidPendingServiceHint =>
@@ -3794,7 +3825,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get androidRootPendingHint =>
-      'Root 模式依赖系统效果模块（M-A1 整合后开放），当前请使用 Rootless 模式。';
+      'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。';
 
   @override
   String get androidCaptureLabel => '捕获与挂载';
@@ -3806,7 +3837,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidRootModuleTitle => 'Root 系统模块（Magisk / KSU）';
 
   @override
-  String get androidRootModulePending => '模块接口预留中（M-A2 接入）';
+  String get androidRootModulePending => '需安装 AuraDSP Engine 模块（安装指南见设置文档）';
+
+  @override
+  String get androidRootModuleInstalled => '已安装并注册（/vendor/lib64/soundfx）';
 
   @override
   String get androidUsbDacTitle => 'USB DAC 独占直通';

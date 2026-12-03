@@ -33,6 +33,19 @@ enum AndroidProcessingMode {
 
   bool get requiresShizuku => this == rootlessShizuku;
 
+  /// 一级分组 id（设置页两层选择：Rootless / Root）。
+  static const familyRootless = 'rootless';
+  static const familyRoot = 'root';
+
+  /// 模式所属一级分组。
+  String get family => requiresRoot ? familyRoot : familyRootless;
+
+  /// 分组下的模式（顺序即 UI 顺序）。
+  static List<AndroidProcessingMode> modesOf(String family) =>
+      family == familyRoot
+          ? const [rootClassic, rootEnhanced]
+          : const [rootlessExclusive, rootlessShizuku];
+
   /// 处理是否在跑的判据（powerOn 语义分流）：
   /// Rootless 两模式看捕获泵；Root 两模式看效果 attach。
   bool processingActive({

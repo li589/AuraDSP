@@ -385,9 +385,12 @@ class _AndroidIoPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final modeText = model.audioMode == 'root'
-        ? l.androidModeRoot
-        : l.androidModeRootless;
+    final modeText = switch (AndroidProcessingMode.fromId(model.audioMode)) {
+      AndroidProcessingMode.rootClassic => l.androidModeRoot,
+      AndroidProcessingMode.rootEnhanced => l.androidModeRootEnhanced,
+      AndroidProcessingMode.rootlessShizuku => l.androidModeShizuku,
+      _ => l.androidModeRootless,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -435,7 +438,14 @@ class _AndroidDriverBlocks extends StatelessWidget {
         const SizedBox(height: AuraSpace.sm),
         _DriverBlock(
           title: l.androidRootModuleTitle,
-          lines: [_DriverStatus(l.androidRootModulePending, p.textDim)],
+          lines: [
+            _DriverStatus(
+              model.androidModeProbe.moduleInstalled
+                  ? l.androidRootModuleInstalled
+                  : l.androidRootModulePending,
+              model.androidModeProbe.moduleInstalled ? p.success : p.textDim,
+            ),
+          ],
         ),
         const SizedBox(height: AuraSpace.sm),
         _DriverBlock(

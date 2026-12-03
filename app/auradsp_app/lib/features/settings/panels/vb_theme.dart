@@ -12,6 +12,8 @@ class _EngineInfo extends StatelessWidget {
     if (PlatformProfile.isAndroid) {
       return switch (model.audioMode) {
         'root' => l.androidModeRoot,
+        'root_enhanced' => l.androidModeRootEnhanced,
+        'rootless_shizuku' => l.androidModeShizuku,
         'rootless' => l.androidModeRootless,
         _ => model.audioMode,
       };
