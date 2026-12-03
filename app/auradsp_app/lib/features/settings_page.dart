@@ -87,7 +87,10 @@ class _SettingsPageState extends State<SettingsPage> {
             tabContent = buildAudioTab(context, model);
         }
 
-        final shown = [...tabContent, const SizedBox(height: 84)];
+        final shown = [
+          ...tabContent,
+          SizedBox(height: 84 + MediaQuery.paddingOf(context).bottom),
+        ];
         final p = paletteOf(context);
         // 切离 APO 全覆盖等待层（第三十五轮，业主裁定）：卸载在途
         // 时整页音频设置（含输入/输出设备区）一律被等待层盖住，

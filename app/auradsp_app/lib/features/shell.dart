@@ -301,7 +301,12 @@ class _AppShellState extends State<AppShell> {
             maxHeight: 640,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AuraRadius.lg),
-              child: SettingsPage(model: widget.model),
+              child: MediaQuery.removePadding(
+                context: ctx,
+                removeTop: true,
+                removeBottom: true,
+                child: SettingsPage(model: widget.model),
+              ),
             ),
           ),
         );

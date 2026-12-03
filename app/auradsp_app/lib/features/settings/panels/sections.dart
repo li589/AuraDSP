@@ -389,10 +389,14 @@ class _AndroidIoPanel extends StatelessWidget {
         ? l.androidModeRoot
         : l.androidModeRootless;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _InfoRow(l.androidCaptureLabel, modeText),
-        _InfoRow(l.androidUsbDacTitle, l.androidUsbDacReserved),
+        _InfoRow(l.androidCaptureLabel, modeText, labelWidth: 118),
+        _InfoRow(
+          l.androidUsbDacTitle,
+          l.androidUsbDacReserved,
+          labelWidth: 118,
+        ),
         const SizedBox(height: AuraSpace.xs),
         Text(
           l.androidPendingServiceHint,
@@ -413,7 +417,7 @@ class _AndroidDriverBlocks extends StatelessWidget {
     final p = paletteOf(context);
     final info = model.info;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _DriverBlock(
           title: l.androidBackendEngineTitle,

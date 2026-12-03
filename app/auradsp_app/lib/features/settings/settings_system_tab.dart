@@ -51,7 +51,9 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
             ),
           ],
           const SizedBox(height: AuraSpace.md),
-          Row(
+          Wrap(
+            spacing: AuraSpace.sm,
+            runSpacing: AuraSpace.sm,
             children: [
               AuraChip(
                 l.memClear,
@@ -61,7 +63,6 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
                   model.postNotice(l.memCleared);
                 },
               ),
-              const SizedBox(width: AuraSpace.sm),
               AuraChip(
                 l.memReset,
                 icon: Icons.restore_rounded,

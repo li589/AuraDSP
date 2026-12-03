@@ -3731,10 +3731,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
 
   @override
-  String get androidModeRoot => 'Root (Magisk/KSU 模块)';
+  String get androidModeRoot => 'Root';
 
   @override
-  String get androidModeRootless => 'Rootless (应用独立模式)';
+  String get androidModeRootless => 'Rootless';
 
   @override
   String get androidModeHint =>

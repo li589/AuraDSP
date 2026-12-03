@@ -3925,10 +3925,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
 
   @override
-  String get androidModeRoot => 'Root (Magisk/KSU module)';
+  String get androidModeRoot => 'Root';
 
   @override
-  String get androidModeRootless => 'Rootless (App standalone)';
+  String get androidModeRootless => 'Rootless';
 
   @override
   String get androidModeHint =>

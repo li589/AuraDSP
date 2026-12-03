@@ -7117,13 +7117,13 @@ abstract class AppLocalizations {
   /// No description provided for @androidModeRoot.
   ///
   /// In zh, this message translates to:
-  /// **'Root (Magisk/KSU 模块)'**
+  /// **'Root'**
   String get androidModeRoot;
 
   /// No description provided for @androidModeRootless.
   ///
   /// In zh, this message translates to:
-  /// **'Rootless (应用独立模式)'**
+  /// **'Rootless'**
   String get androidModeRootless;
 
   /// No description provided for @androidModeHint.

@@ -40,14 +40,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Rootless (应用独立模式)'), findsOneWidget);
-    expect(find.text('Root (Magisk/KSU 模块)'), findsOneWidget);
+    expect(find.text('Rootless'), findsOneWidget);
+    expect(find.text('Root'), findsOneWidget);
     expect(find.textContaining('WASAPI'), findsNothing);
     expect(find.textContaining('ASIO'), findsNothing);
     expect(find.textContaining('Voicemeeter'), findsNothing);
     expect(find.textContaining('System APO'), findsNothing);
 
-    await tester.tap(find.text('Root (Magisk/KSU 模块)'));
+    await tester.tap(find.text('Root'));
     await tester.pumpAndSettle();
     expect(selectedMode, isNotNull);
   });

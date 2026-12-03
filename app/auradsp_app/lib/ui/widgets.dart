@@ -126,7 +126,7 @@ class SectionCard extends StatelessWidget {
       );
 
       final content = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (hint != null) ...[
@@ -141,7 +141,7 @@ class SectionCard extends StatelessWidget {
       body.add(
         ClipRect(
           child: AnimatedAlign(
-            alignment: Alignment.topCenter,
+            alignment: Alignment.topLeft,
             duration: AuraDur.base,
             curve: AuraCurve.standard,
             heightFactor: collapsed ? 0.0 : 1.0,
@@ -302,6 +302,7 @@ class SectionTitle extends StatelessWidget {
                 child: Text(
                   text,
                   style: sectionOf(p),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -312,15 +313,19 @@ class SectionTitle extends StatelessWidget {
             ],
           ),
         ),
-        // 窄屏：动作区另起一行靠右，避免与标题争宽（P3）。
-        if (trailing != null && !context.isCompactWidth) ...[
+        // 编号音效卡头部始终同行右置（避免窄屏卡片内部开关被单独换行留白）；
+        // 其余宽动作条在窄屏时才换行。
+        if (trailing != null &&
+            (!context.isCompactWidth || index != null)) ...[
           const SizedBox(width: AuraSpace.md),
           trailing!,
         ],
       ],
     );
 
-    if (trailing == null || !context.isCompactWidth) return titleRow;
+    if (trailing == null || !context.isCompactWidth || index != null) {
+      return titleRow;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
