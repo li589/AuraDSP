@@ -1674,7 +1674,9 @@ static inline void final_sample_guard(float* dst, int total_samples) {
  * 现在合成一次转换：bass 随尾链落到 EQ/arbmag 之后（与立体声的低音顺序
  * 不再一致——这是本轮明确接受的取舍，换取声道间不再错拍）。
  * 增删任一级都要同步 kMcVendorTailStages 与 kMcVendorTailIds。 */
-static constexpr int kMcVendorTailStages[] = {2, 6, 7, 9, 10, 11};
+/* kAuraStages[] 索引口径：2=bass, 5=convolver, 6=ddc, 7=liveprog,
+ * 8=crossfeed, 9=stereo（10=reverb、11=output 属自研 MC / 链尾门控）。 */
+static constexpr int kMcVendorTailStages[] = {2, 5, 6, 7, 8, 9};
 static constexpr const char* kMcVendorTailIds =
     "bass,convolver,ddc,liveprog,crossfeed,stereo";
 
@@ -1822,7 +1824,7 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
             }
             sample_vendor_tail_grid(h, dst, frames, ch);
         } else {
-            /* 尾链关：这五级全部直通，逐声道网格按直通电平写实，
+            /* 尾链关：这六级全部直通，逐声道网格按直通电平写实，
              * 不再只更新 L/R 而把 8 声道条留在上一块的陈旧值上。 */
             for (const int stage : kMcVendorTailStages) {
                 sample_stage_mc_vendor(h, stage, dst, frames, ch);

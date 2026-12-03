@@ -54,9 +54,11 @@ def main():
     check("monitor tick checks stopped", "_stopped" in tick)
 
     state = source(os.path.join("core", "state.dart"))
+    viz_hub = source(os.path.join("engine", "viz", "viz_hub.dart"))
     events = source(os.path.join("core", "state", "state_events.dart"))
     modes = source(os.path.join("core", "state", "state_audio_modes.dart"))
     dispose = method_body(state, "void dispose()")
+    hub_dispose = method_body(viz_hub, "void dispose()")
     watchdog = method_body(events, "void vizWatchdogTick([DateTime? now])")
     on_event = method_body(modes, "void _onSysMonEvent(SysMonEvent e)")
     on_tick = method_body(modes, "void _onSysMonTick(Map<String, dynamic> scan)")
@@ -72,8 +74,10 @@ def main():
           first_statement_is_disposed_guard(on_event))
     check("system-monitor ticks ignored after dispose",
           first_statement_is_disposed_guard(on_tick))
-    for notifier in ("vizChannelCount", "vizChannelLevels", "vizStageChLevels"):
-        check(notifier + " is disposed", notifier + ".dispose();" in dispose)
+    check("vizHub is disposed in state.dispose", "vizHub.dispose();" in dispose)
+    for notifier in ("channelCount", "channelLevels", "stageChLevels"):
+        check("vizHub." + notifier + " is disposed",
+              notifier + ".dispose();" in hub_dispose)
 
     if FAILURES:
         print("smoke_viz_lifecycle: %d FAIL" % len(FAILURES))

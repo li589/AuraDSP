@@ -1069,12 +1069,26 @@ extension StateCore on AppModel {
     config.channelsCountMode = m;
     ConfigManager.save(config);
     setInt('channels.countMode', m);
-    // 切档即对齐工作宽（2026-12-03）：自动档期间引擎宽由统
-    // 一生效值 eff 驱动，切回手动必须按存量手动值重派，否则
-    // 引擎停在 eff 而界面显示手动值；切自动由 _sendChCap 按
-    // eff 下发。
+    // 切档即对齐工作宽（2026-12-03）：只有管线 capture/vaio 链在
+    // 自动档期间由统一生效值 eff 驱动过 channels.count；切回手动
+    // 时对这类链路按存量手动值重派（否则引擎停在 eff 而界面显示
+    // 手动值）。虚拟 ASIO 等形态由各自真源控制，不得在切档时误派发
+    // channels.count 或覆盖驱动注册表档位。
     if (m == 1) {
-      setChannelsCount(channelsCount);
+      final virtualAsio =
+          audioMode == 'asio' && config.asioFlavor == AudioModes.asioVirtual;
+      final chain = AudioModes.composeChain(
+        input: config.pipelineInput,
+        output: config.pipelineOutput,
+      );
+      final pipelineEff =
+          modeCategory == AudioModes.categoryPipeline &&
+          (chain == PipelineChain.capture || chain == PipelineChain.vaio);
+      if (!virtualAsio && (_autoEffChSent != 0 || pipelineEff)) {
+        setChannelsCount(channelsCount);
+      } else {
+        _sendChCap();
+      }
     } else {
       _sendChCap();
     }

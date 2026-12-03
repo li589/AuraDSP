@@ -36,7 +36,9 @@ check("display clamp function exists",
 check("stream note stores clamped width",
       "_streamCh = clampStreamChForDisplay(cc);" in modes)
 check("viz write clamped at event funnel",
-      "vizChannelCount.value = clampStreamChForDisplay(cc);" in events)
+      "displayCh = clampStreamChForDisplay(frame.channelCount);" in events and
+      "vizHub.publish(" in events and
+      "displayChannelCount: displayCh," in events)
 check("manual clamp uses capability-clamped setting",
       "clampChannelsToCapability(want, cap)" in modes)
 

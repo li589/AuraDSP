@@ -90,7 +90,7 @@ def main():
     expected = parse_def_exports(os.path.join(ROOT, "engine",
                                               "auradsp_engine.def"))
     actual = elf_dynsym_names(lib_path)
-    check(len(expected) == 60, f".def 导出集为 60 符号（实际 {len(expected)}）")
+    check(len(expected) == 64, f".def 导出集为 64 符号（实际 {len(expected)}）")
     missing = sorted(expected - actual)
     leaked = sorted(actual - expected)
     check(not missing, f".so 缺失导出：{missing if missing else '无'}")

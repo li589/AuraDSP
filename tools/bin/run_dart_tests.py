@@ -57,6 +57,10 @@ WINDOWS_ONLY = {
     # Linux 上被逐文件显式调用时 flutter test 以 rc=79 秒退，
     # 三次重试皆然，J6 自该文件入库起恒红。
     "test/viz_backend_matrix_test.dart",
+    # WASAPI 输入设备格式行（2026-12-03 J6 定罪补登记）：验证
+    # SettingsPage 音频页在 PlatformProfile.isWindows 下的 WASAPI
+    # 输入格式展示（Linux 下 render _LinuxIoPanel，无该控件）。
+    "test/settings_input_format_test.dart",
 }
 
 
