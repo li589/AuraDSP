@@ -1,6 +1,11 @@
 package com.auradsp.app
 
+import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -9,6 +14,14 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     // 解包是重 IO，放在单线程池里跑，不占平台主线程（主线程卡住会被 ANR）。
     private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private var captureChannel: MethodChannel? = null
+
+    /** 正在等系统授权框返回的 Dart 调用；同时只允许一个。 */
+    private var pendingCapture: MethodChannel.Result? = null
+    private var pendingHandle = 0L
+    private var pendingFrames = 256
+    private var pendingSampleRate = 48000
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -122,16 +135,162 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 无 Root 捕获（M-A3）：MediaProjection 授权必须由 Activity 发起，
+        // 拿到结果再启动前台服务的捕获态。句柄是 Dart 侧建的引擎地址。
+        val capture = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/capture",
+        )
+        captureChannel = capture
+        capture.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> startCaptureWithConsent(call, result)
+
+                "stop" -> {
+                    try {
+                        AuraForegroundService.stopCapture(applicationContext)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("capture_stop_failed", e.message ?: "stop failed", null)
+                    }
+                }
+
+                // 供启动时对齐状态：进程重启后 Dart 不知道服务是否还在捕获
+                "status" -> result.success(
+                    mapOf(
+                        "capturing" to AuraForegroundService.capturing,
+                        "error" to AuraForegroundService.lastError,
+                    ),
+                )
+
+                else -> result.notImplemented()
+            }
+        }
+        // 服务态变化推回 Dart（不轮询）：捕获起停、被系统撤销、泵内异常都走这里。
+        AuraForegroundService.stateListener = { capturing, error ->
+            capture.invokeMethod(
+                "state",
+                mapOf("capturing" to capturing, "error" to error),
+            )
+        }
+    }
+
+    private fun startCaptureWithConsent(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        val handle = (call.argument<Number>("handle"))?.toLong() ?: 0L
+        if (handle == 0L) {
+            result.error("bad_args", "engine handle is required", null)
+            return
+        }
+        // 连点两下电源开关时，把上一次还在等授权的调用如实收尾
+        pendingCapture?.success(mapOf("started" to false, "error" to "superseded"))
+        pendingCapture = result
+        pendingHandle = handle
+        pendingFrames = (call.argument<Number>("frames"))?.toInt() ?: 256
+        pendingSampleRate = (call.argument<Number>("sampleRate"))?.toInt() ?: 48000
+
+        // 此刻 Activity 在前台，是通知权限唯一能弹出来的时机（M-A2 的教训）
+        requestNotificationPermissionIfNeeded()
+
+        // RECORD_AUDIO 是运行时危险权限，且播放捕获在系统眼里就是录音：
+        // 没有它 AudioRecord 不报错、只回静音。先要权限，拿到再弹投射授权。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+            return
+        }
+        launchProjectionConsent(result)
+    }
+
+    /** 弹系统投射授权框（RECORD_AUDIO 已就位时才会走到这里）。 */
+    private fun launchProjectionConsent(result: MethodChannel.Result) {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(manager.createScreenCaptureIntent(), REQ_PROJECTION)
+        } catch (e: Exception) {
+            pendingCapture = null
+            result.error("consent_failed", e.message ?: "cannot show consent", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val pending = pendingCapture
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (pending != null) launchProjectionConsent(pending)
+            } else {
+                // 录音权限被拒 → 捕获必然抓不到数据，如实回错误码，不装作在跑
+                pendingCapture = null
+                pending?.success(mapOf("started" to false, "error" to "mic_denied"))
+            }
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    /**
+     * Android 13+ 前台服务通知需要 POST_NOTIFICATIONS 才能在通知栏可见。
+     * 拒绝不影响服务运行（系统仍会显示 FGS 的豁免卡片），所以这里 fire-and-forget。
+     */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PROJECTION) {
+            val pending = pendingCapture
+            pendingCapture = null
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                try {
+                    AuraForegroundService.startCapture(
+                        applicationContext,
+                        resultCode,
+                        data,
+                        pendingHandle,
+                        pendingFrames,
+                        pendingSampleRate,
+                    )
+                    pending?.success(mapOf("started" to true, "error" to null))
+                } catch (e: Exception) {
+                    pending?.error("capture_start_failed", e.message ?: "start failed", null)
+                }
+            } else {
+                // 用户拒绝：如实回 false，Dart 侧保持旁路态并给出说明
+                pending?.success(mapOf("started" to false, "error" to "denied"))
+            }
+            return
+        }
         // 先给 SAF 桥判：它只认自己的 requestCode，其余仍走 Flutter 的插件分派
         if (SafBridge.onActivityResult(this, requestCode, resultCode, data)) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onDestroy() {
+        pendingCapture?.success(mapOf("started" to false, "error" to "activity_destroyed"))
+        pendingCapture = null
+        AuraForegroundService.stateListener = null
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val REQ_PROJECTION = 4301
+        const val REQ_NOTIFICATION = 4201
+        const val REQ_RECORD_AUDIO = 4302
     }
 }

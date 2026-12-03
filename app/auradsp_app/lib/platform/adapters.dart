@@ -9,6 +9,7 @@ import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
 import 'autostart/autostart_linux.dart';
 import 'autostart/autostart_windows.dart';
+import 'capture/android_audio_capture.dart';
 import 'dialogs/android_saf_dialog.dart';
 import 'dialogs/file_selector_dialog.dart';
 import 'media/media_session_linux.dart';
@@ -20,6 +21,7 @@ import 'plugins/plugin_dirs_windows.dart';
 import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
 import 'port/app_storage.dart';
+import 'port/audio_capture.dart';
 import 'port/autostart.dart';
 import 'port/foreground_service.dart';
 import 'port/media_session.dart';
@@ -49,6 +51,7 @@ final class PlatformAdapters {
     required this.picker,
     this.storage = const NullAppStorage(),
     this.foregroundService = const NullForegroundService(),
+    this.audioCapture = const NullAudioCapture(),
   });
 
   final ShellOpenPort shell;
@@ -63,6 +66,10 @@ final class PlatformAdapters {
 
   /// 前台服务（离开前台后保活音频处理）；只有 Android 有真实实现。
   final ForegroundServicePort foregroundService;
+
+  /// 无 Root 捕获（MediaProjection → AudioRecord → 引擎 → AudioTrack）；
+  /// 只有 Android 有真实实现，其余平台 [NullAudioCapture]。
+  final AudioCapturePort audioCapture;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -126,6 +133,8 @@ final class PlatformAdapters {
       foregroundService: os == 'android'
           ? AndroidForegroundService()
           : const NullForegroundService(),
+      audioCapture:
+          os == 'android' ? AndroidAudioCapture() : const NullAudioCapture(),
     );
   }
 }

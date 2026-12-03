@@ -759,7 +759,8 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
                 onTapCancel: () => setState(() => _down = false),
                 onTap: () {
                   DebugTrace.instance.tap('power', 'bottomCenter');
-                  widget.model.toggleBypass();
+                  // Android：这一步同时起停无 Root 捕获（授权框在这里弹）
+                  widget.model.togglePower();
                 },
                 child: AnimatedScale(
                   duration: AuraDur.instant,

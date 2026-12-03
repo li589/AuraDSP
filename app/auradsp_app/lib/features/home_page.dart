@@ -290,7 +290,8 @@ class _PowerButtonState extends State<_PowerButton> {
               onTapDown: (_) => setState(() => _down = true),
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
-              onTap: widget.model.toggleBypass,
+              // 与窄屏圆按钮同语义：Android 上起停捕获，桌面切旁路
+              onTap: widget.model.togglePower,
               child: AnimatedScale(
                 duration: AuraDur.instant,
                 scale: _down ? 0.94 : 1.0,

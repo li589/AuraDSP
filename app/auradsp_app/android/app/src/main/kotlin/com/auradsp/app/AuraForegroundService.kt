@@ -1,5 +1,6 @@
 package com.auradsp.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,30 +8,91 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.Process
+import android.util.Log
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
- * 前台服务骨架（M-A2）。
+ * 前台服务（M-A2 保活骨架 → M-A3 承载无 Root 捕获）。
  *
- * 本阶段**只保活空转**：起一个 mediaPlayback 类型的前台服务与常驻通知，
- * 用来把进程优先级抬到不容易被系统回收的档位；不接任何音频通路。
- * M-A3 接入 MediaProjection 捕获后，本服务改为承载 AudioRecord/AudioTrack
- * 与 JNI 泵，通知文案也随真实状态（处理中/空闲/错误）改写。
+ * 两种运行态，同一个服务实例承载（两个 mediaPlayback 类型的 FGS 并存既无意义
+ * 也会让通知栏出现两张卡片）：
  *
- * 状态全在 [State] 里：Dart 侧只关心「有没有在跑」，避免两端各自记状态。
+ *  - **保活**（[ACTION_START]）：App 退到后台时的进程优先级托底，通知文案「空闲」。
+ *  - **捕获**（[ACTION_START_CAPTURE]）：MediaProjection → AudioRecord 抓其它
+ *    应用的播放 → 每块交给引擎 → AudioTrack 放回。通知文案「处理中」。
+ *
+ * 句柄是 Dart 侧建的引擎地址，本服务只借用（[AudioEngineBridge]）。参数、预设、
+ * 可视化仍在 Dart 侧，服务重启不会重建引擎，也就不会出现两套 DSP 状态。
  */
 class AuraForegroundService : Service() {
 
     companion object {
+        private const val TAG = "AuraDSP"
         const val CHANNEL_ID = "auradsp_keepalive"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.auradsp.app.action.KEEPALIVE_START"
         const val ACTION_STOP = "com.auradsp.app.action.KEEPALIVE_STOP"
+        const val ACTION_START_CAPTURE = "com.auradsp.app.action.CAPTURE_START"
+        const val ACTION_STOP_CAPTURE = "com.auradsp.app.action.CAPTURE_STOP"
+
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
+        const val EXTRA_HANDLE = "handle"
+        const val EXTRA_FRAMES = "frames"
+        const val EXTRA_SAMPLE_RATE = "sampleRate"
 
         /** 当前是否有实例在跑（Dart 侧 start 幂等判断用）。 */
         @Volatile
         var running: Boolean = false
             private set
+
+        /** 是否正在捕获+处理。 */
+        @Volatile
+        var capturing: Boolean = false
+            private set
+
+        /**
+         * 捕获「已受理」（含正在建 AudioRecord 的那几百毫秒）。
+         * [stop] 与 [capturing] 之间有空窗：startCapture 走
+         * startForegroundService 是异步投递，Dart 侧紧接着可能因为 App
+         * 回到前台来 stopService——只判 capturing 会在空窗里把服务杀掉。
+         */
+        @Volatile
+        var engaged: Boolean = false
+            private set
+
+        /** 最近一次捕获失败原因（成功启动时清空）；null = 无错误。 */
+        @Volatile
+        var lastError: String? = null
+            private set
+
+        /**
+         * 状态回调（主线程）：MainActivity 装一个转发到 MethodChannel 的 lambda，
+         * 让 Dart 不必轮询。同进程静态引用，不引入 LocalBroadcastManager 依赖。
+         */
+        var stateListener: ((Boolean, String?) -> Unit)? = null
+
+        private fun publishState(isCapturing: Boolean, error: String?) {
+            capturing = isCapturing
+            lastError = error
+            val cb = stateListener ?: return
+            Handler(Looper.getMainLooper()).post { cb(isCapturing, error) }
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, AuraForegroundService::class.java).apply {
@@ -39,10 +101,48 @@ class AuraForegroundService : Service() {
             context.startForegroundService(intent)
         }
 
+        /** 仅停保活；捕获中调用只会降级为保活（不能静默掐掉用户的音频）。 */
         fun stop(context: Context) {
+            // 捕获占用期间不能停服务：音频还在跑，停服务等于掐掉用户的处理。
+            if (capturing || engaged) return
             context.stopService(Intent(context, AuraForegroundService::class.java))
         }
+
+        fun startCapture(
+            context: Context,
+            resultCode: Int,
+            resultData: Intent,
+            handle: Long,
+            frames: Int,
+            sampleRate: Int,
+        ) {
+            val intent = Intent(context, AuraForegroundService::class.java).apply {
+                action = ACTION_START_CAPTURE
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, resultData)
+                putExtra(EXTRA_HANDLE, handle)
+                putExtra(EXTRA_FRAMES, frames)
+                putExtra(EXTRA_SAMPLE_RATE, sampleRate)
+            }
+            context.startForegroundService(intent)
+        }
+
+        fun stopCapture(context: Context) {
+            val intent = Intent(context, AuraForegroundService::class.java).apply {
+                action = ACTION_STOP_CAPTURE
+            }
+            context.startService(intent)
+        }
     }
+
+    private var captureThread: Thread? = null
+    private var projection: MediaProjection? = null
+    private var recorder: AudioRecord? = null
+    private var track: AudioTrack? = null
+
+    /** 每次起停自增；旧线程退出时据此判断自己是否已被新一轮取代。 */
+    @Volatile
+    private var generation = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,19 +152,43 @@ class AuraForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                if (capturing) {
+                    // 捕获中不能整体停服务：降级为保活，音频继续。
+                    promoteForeground(capturingService = false)
+                } else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+
+            ACTION_STOP_CAPTURE -> stopCaptureInternal(error = null)
+
+            ACTION_START_CAPTURE -> startCaptureInternal(intent)
+
+            else -> promoteForeground(capturingService = capturing)
         }
-        startForeground(NOTIFICATION_ID, buildNotification())
         running = true
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        stopCaptureInternal(error = null)
         super.onDestroy()
     }
+
+    /** API 33 起 `getParcelableExtra(String)` 走泛型重载，旧签名仍可用但已废弃。 */
+    @Suppress("DEPRECATION")
+    private fun parcelableIntent(intent: Intent, key: String): Intent? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(key, Intent::class.java)
+        } else {
+            intent.getParcelableExtra(key) as? Intent
+        }
+
+    /* ---------------------------------------------------------------- 通知 */
 
     private fun createChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -72,7 +196,7 @@ class AuraForegroundService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notif_channel_name),
-            // 保活通知不该打扰：LOW = 无声、不弹横幅，只在通知栏挂着
+            // 保活/处理通知不该打扰：LOW = 无声、不弹横幅，只在通知栏挂着
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = getString(R.string.notif_channel_desc)
@@ -81,8 +205,7 @@ class AuraForegroundService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
-        // 点通知回到应用，不带任何数据（单 Activity，launchMode=singleTop）
+    private fun buildNotification(capturingService: Boolean): Notification {
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -94,11 +217,366 @@ class AuraForegroundService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_auradsp)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.notif_keepalive_text))
+            .setContentText(
+                getString(
+                    if (capturingService) R.string.notif_capture_text
+                    else R.string.notif_keepalive_text,
+                ),
+            )
             .setContentIntent(openApp)
             .setOngoing(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
+    }
+
+    /**
+     * 抬到前台并声明服务类型。
+     *
+     * 捕获态必须带上 `mediaProjection`：Android 14+ 在
+     * `MediaProjectionManager.getMediaProjection()` 处强制校验「调用方已有一个
+     * 该类型的前台服务在跑」，顺序反了会直接 SecurityException。
+     */
+    private fun promoteForeground(capturingService: Boolean) {
+        val notification = buildNotification(capturingService)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val types = if (capturingService) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                }
+                startForeground(NOTIFICATION_ID, notification, types)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            // 个别 OEM 会拒 mediaProjection 类型；退回纯保活类型，至少别把服务起崩。
+            // 捕获随后会在 getMediaProjection 处以明确错误失败，不会假装成功。
+            try {
+                startForeground(NOTIFICATION_ID, buildNotification(false))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /* ------------------------------------------------------------ 捕获启动 */
+
+    private fun startCaptureInternal(intent: Intent) {
+        // 先停旧的一轮（用户可能连点），再起新的
+        stopCaptureInternal(error = null)
+        // 从这一刻起服务不许被「回到前台」停掉：授权已给，泵马上就起
+        engaged = true
+
+        val handle = intent.getLongExtra(EXTRA_HANDLE, 0L)
+        val frames = intent.getIntExtra(EXTRA_FRAMES, 256)
+        val sampleRate = intent.getIntExtra(EXTRA_SAMPLE_RATE, 48000)
+        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+        val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
+
+        if (handle == 0L || resultData == null) {
+            fail("bad_args", keepForeground = false)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            fail("unsupported_api", keepForeground = false)
+            return
+        }
+        // 播放捕获在系统眼里就是录音：没有 RECORD_AUDIO 时 AudioRecord 不会抛
+        // 异常，只会一直回静音——必须在这里拦住并如实上报。
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            fail("mic_denied", keepForeground = false)
+            return
+        }
+
+        // 1) 先上前台（mediaProjection 类型），再取投影句柄
+        promoteForeground(capturingService = true)
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val mp = try {
+            manager.getMediaProjection(resultCode, resultData)
+        } catch (e: Exception) {
+            fail("projection_denied: ${e.message}", keepForeground = false)
+            return
+        }
+        if (mp == null) {
+            fail("projection_denied", keepForeground = false)
+            return
+        }
+        projection = mp
+        // 用户从系统 UI 撤销投射时，系统回调这里；必须尽早注册
+        mp.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopCaptureInternal(error = "projection_stopped")
+            }
+        }, Handler(Looper.getMainLooper()))
+
+        // 2) 声道宽度自检：泵按立体声取数，引擎不是 2 声道就必须报错而不是喂错位音频
+        val channels = try {
+            AudioEngineBridge.nativeChannels(handle)
+        } catch (e: Throwable) {
+            0
+        }
+        Log.i(TAG, "capture requested handle=$handle rate=$sampleRate frames=$frames channels=$channels")
+        if (channels != 2) {
+            fail("engine_channels_$channels", keepForeground = false)
+            return
+        }
+
+        // 3) 建 AudioRecord / AudioTrack
+        val record: AudioRecord
+        val out: AudioTrack
+        try {
+            record = buildRecorder(mp, sampleRate, frames)
+            out = buildTrack(sampleRate, frames)
+        } catch (e: Exception) {
+            fail("audio_device: ${e.message}", keepForeground = false)
+            return
+        }
+
+        generation += 1
+        val myGen = generation
+        recorder = record
+        track = out
+        lastError = null
+
+        val bytesPerFrame = 2 * 4 // stereo * float32
+        val blockBytes = frames * bytesPerFrame
+        val thread = Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            val inBuf = ByteBuffer.allocateDirect(blockBytes).order(ByteOrder.nativeOrder())
+            val outBuf = ByteBuffer.allocateDirect(blockBytes).order(ByteOrder.nativeOrder())
+            try {
+                record.startRecording()
+                out.play()
+                Log.i(TAG, "capture pump running")
+                publishState(true, null)
+                var firstBlock = true
+                var silentBlocks = 0
+                var blocks = 0
+                while (generation == myGen && !Thread.currentThread().isInterrupted) {
+                    inBuf.clear()
+                    // 非阻塞读：READ_BLOCKING 在混音面没有生产者时会永久挂住
+                    // （真机实测：授权、服务、投射都正常，read 却再不返回，
+                    // 表现为"电平恒 -∞ 且无任何日志"）。这里空转 + 4ms 让出，
+                    // 既不会卡死，也不会像忙等那样吃满一个核。
+                    val read = record.read(inBuf, blockBytes, AudioRecord.READ_NON_BLOCKING)
+                    if (read < 0) {
+                        // 死对象 = 投射被系统收走，正常退出；其余错误必须报出来，
+                        // 否则就是「一直在跑但永远没声」的静默失败。
+                        if (read != AudioRecord.ERROR_DEAD_OBJECT) {
+                            postError("read_error_$read")
+                        }
+                        break
+                    }
+                    if (read == 0) {
+                        Thread.sleep(4)
+                        continue
+                    }
+                    val gotFrames = read / bytesPerFrame
+                    if (gotFrames <= 0) continue
+                    blocks++
+                    val peak = readPeak(inBuf, gotFrames)
+                    if (firstBlock) {
+                        // 首块留痕：排查「授权成功但抓不到声音」时先看这里——
+                        // peak=0 说明系统压根没给数据（黑名单/无声），
+                        // 非 0 才是引擎侧的问题。
+                        firstBlock = false
+                        Log.i(TAG, "first capture block frames=$gotFrames peak=$peak")
+                    }
+                    // 连续静音 3 秒（≈600 块）留一次痕：DRM / ALLOW_CAPTURE_BY_NONE
+                    // 的应用在系统侧就被挡掉，表现为"授权成功但一直没声"。
+                    if (peak > 0f) silentBlocks = 0 else silentBlocks++
+                    if (silentBlocks == 600) {
+                        Log.w(
+                            TAG,
+                            "capture silent for ~3s; source may be DRM-protected or capture-blocked",
+                        )
+                    }
+                    val outBytes = gotFrames * bytesPerFrame
+                    outBuf.position(0)
+                    outBuf.limit(outBytes)
+                    AudioEngineBridge.nativeProcess(handle, inBuf, outBuf, gotFrames)
+                    // 抓取后 1s / 2s / 10s 各留一次采样，够定位"有没有数据"，
+                    // 又不会在正常运行时刷屏。out 峰值 = 引擎出来的声音，
+                    // 与 in 峰值并列才能区分"没抓到"和"抓到了但引擎没输出"。
+                    if (blocks == 187 || blocks == 375 || blocks == 1875) {
+                        Log.i(
+                            TAG,
+                            "capture sample at block $blocks: in=$peak " +
+                                "out=${readPeak(outBuf, gotFrames)}",
+                        )
+                    }
+                    outBuf.position(0)
+                    outBuf.limit(outBytes)
+                    out.write(outBuf, outBytes, AudioTrack.WRITE_BLOCKING)
+                }
+            } catch (e: Throwable) {
+                if (generation == myGen) {
+                    postError("pump_failed: ${e.message}")
+                }
+            } finally {
+                releaseDevices()
+            }
+        }, "auradsp-capture")
+        captureThread = thread
+        thread.start()
+    }
+
+    private fun buildRecorder(mp: MediaProjection, sampleRate: Int, frames: Int): AudioRecord {
+        val config = AudioPlaybackCaptureConfiguration.Builder(mp)
+            // 抓「用户会听的内容」：媒体与游戏；导航提示这类短音也一并覆盖。
+            // 必须排除本进程：AudioTrack 也使用 USAGE_MEDIA，如果把自己的
+            // 处理后输出再次抓入，输出会被延迟后反复送回引擎，形成回授/回音。
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .excludeUid(Process.myUid())
+            .build()
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+            .build()
+        val minBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_STEREO,
+            AudioFormat.ENCODING_PCM_FLOAT,
+        )
+        val want = (frames * 2 * 4 * 4).coerceAtLeast(if (minBuf > 0) minBuf else 0)
+        val record = AudioRecord.Builder()
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(want)
+            .setAudioPlaybackCaptureConfig(config)
+            .build()
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            throw IllegalStateException("AudioRecord init failed")
+        }
+        return record
+    }
+
+    private fun buildTrack(sampleRate: Int, frames: Int): AudioTrack {
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        val attrsBuilder = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 第二道防线：禁止 AudioPlaybackCapture 把 AuraDSP 自己写回的
+            // 处理音频再录进来（AudioRecord config 也会 excludeUid）。
+            attrsBuilder.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
+        }
+        val attrs = attrsBuilder.build()
+        val want = (frames * 2 * 4 * 4).coerceAtLeast(
+            AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_FLOAT,
+            ).coerceAtLeast(0),
+        )
+        fun build(lowLatency: Boolean): AudioTrack = AudioTrack.Builder()
+            .setAudioAttributes(attrs)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(want)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .apply {
+                if (lowLatency) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            .build()
+
+        val t = try {
+            build(lowLatency = true)
+        } catch (e: Exception) {
+            // 少数 OEM 的 fast 通路不吃 float 流；退回默认性能模式而不是直接失败
+            build(lowLatency = false)
+        }
+        if (t.state != AudioTrack.STATE_INITIALIZED) {
+            t.release()
+            throw IllegalStateException("AudioTrack init failed")
+        }
+        return t
+    }
+
+    /* ------------------------------------------------------------ 捕获停止 */
+
+    private fun stopCaptureInternal(error: String?) {
+        if (capturing || engaged) Log.i(TAG, "capture stopping: ${error ?: "requested"}")
+        engaged = false
+        generation += 1 // 让旧线程看到换代并退出
+        val thread = captureThread
+        captureThread = null
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt()
+            try {
+                thread.join(400)
+            } catch (_: InterruptedException) {
+            }
+        }
+        releaseDevices()
+        val mp = projection
+        projection = null
+        try {
+            mp?.stop()
+        } catch (_: Exception) {
+        }
+        if (error != null) postError(error) else publishState(false, null)
+        // 捕获停止后服务继续以保活态存在（App 可能还在后台），通知同步改回空闲
+        if (running) promoteForeground(capturingService = false)
+    }
+
+    /** 块内最大绝对值（浮点读；仅供诊断，不在 RT 关键路径上做第二遍处理）。 */
+    private fun readPeak(buf: ByteBuffer, frames: Int): Float {
+        var peak = 0f
+        for (i in 0 until frames * 2) {
+            val v = kotlin.math.abs(buf.getFloat(i * 4))
+            if (v > peak) peak = v
+        }
+        return peak
+    }
+
+    private fun releaseDevices() {        val r = recorder
+        recorder = null
+        if (r != null) {
+            try {
+                if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                r.release()
+            } catch (_: Exception) {
+            }
+        }
+        val t = track
+        track = null
+        if (t != null) {
+            try {
+                t.pause()
+                t.flush()
+            } catch (_: Exception) {
+            }
+            try {
+                t.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun postError(msg: String) = publishState(false, msg)
+
+    private fun fail(code: String, keepForeground: Boolean) {
+        engaged = false
+        if (keepForeground) {
+            publishState(false, code)
+        } else {
+            // 起不来就别挂着「处理中」的通知：退回保活态并如实上报
+            postError(code)
+            if (running) promoteForeground(capturingService = false)
+        }
     }
 }

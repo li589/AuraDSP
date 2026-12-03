@@ -32,6 +32,7 @@ import '../engine/auradsp_ffi.dart'
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
+import '../platform/port/audio_capture.dart';
 import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
 import '../platform/port/window.dart';
@@ -106,6 +107,12 @@ class AppModel extends ChangeNotifier {
   final WindowsSystemPort windowsSystem;
   final WindowPort window;
 
+  /// 无 Root 捕获端口（Android M-A3）；其余平台是 NullAudioCapture。
+  final AudioCapturePort audioCapture;
+
+  /// 捕获态订阅（原生侧推回来的起停/异常）。
+  StreamSubscription<CaptureStatus>? _captureSub;
+
   /// 声场展宽的引擎侧安全上限。
   /// libjamesdsp 的展宽在 mix=1.0 时执行 `band - centre`（中置完全剥离），
   /// 单声道内容会直接归零（表现为"拉满几乎没声音"）。UI 0..100% 线性映射到
@@ -128,7 +135,17 @@ class AppModel extends ChangeNotifier {
 
   /// 设备实际采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
   /// 引擎创建后固定不变；info 尚未就绪时回退 48k。
-  int get deviceRate => info?.deviceRate ?? 48000;
+  ///
+  /// Android 没有本地输出设备（上报 0），引擎按捕获率 48k 建——这里必须
+  /// 回同一个值，否则采样率换算（EQ 网格、IR 时长）会按 0 或配置值算错。
+  int get deviceRate {
+    final negotiated = info?.deviceRate ?? 0;
+    if (negotiated > 0) return negotiated;
+    if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
+    // 与历史口径一致：info 未到 → 48000 占位；info 到了但设备率为 0（降级
+    // 就绪）→ 如实回 0，UI 据此展示无设备态。
+    return info == null ? 48000 : 0;
+  }
 
   /// EQ 建模必须使用的采样率：协商后的实际引擎采样率。
   ///
@@ -138,6 +155,8 @@ class AppModel extends ChangeNotifier {
   int get engineRate {
     final negotiated = info?.deviceRate ?? 0;
     if (negotiated > 0) return negotiated;
+    // Android 无本地设备且引擎强制 48k（见 audio_isolate 的建引擎分支）。
+    if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
     return config.sampleRate > 0 ? config.sampleRate : 48000;
   }
 
@@ -172,6 +191,9 @@ class AppModel extends ChangeNotifier {
       vaioActive ||
       linuxCaptureActive ||
       apoEngineActive ||
+      // M-A3：Android 无 Root 捕获在跑 = 音频确实在经引擎流动。漏掉这一路时
+      // 电平表与频谱恒判空闲（viz 轮询被这条闸门挡住），看起来像"抓不到声音"。
+      captureOn ||
       captureActive;
   // 四态显示口径（右上徽标/主页 hero 共用）：engineState==0 混了"用户旁路"与
   // "无源空闲"，以前一刀切标"旁路"，导致开关 OFF 却处处显示旁路。拆开：
@@ -466,6 +488,23 @@ class AppModel extends ChangeNotifier {
   // Batch 1 (B1-T4)：非本地音频设备输出平台（Android）后端状态，避免借用
   // wasapiError 展示误导性的 WASAPI 报错。
   String androidBackendState = '';
+
+  /// 引擎句柄地址（Android 捕获泵借用的那个指针；0 = 引擎尚未就绪）。
+  /// 生命周期仍归 isolate：本字段只读，只用于传给原生泵。
+  int engineHandle = 0;
+
+  /// Android 无 Root 捕获是否在跑（M-A3）。真源在原生侧，这里只是镜像：
+  /// 起停与异常都经 [AudioCapturePort.changes] 回写。
+  bool captureOn = false;
+
+  /// 正在等系统授权框返回（已点开，尚未拿到结果）。
+  bool _captureStarting = false;
+
+  /// 捕获「占用着」服务：已受理或正在受理。生命周期侧据此决定能不能停
+  /// 保活服务——授权返回时 onActivityResult 早于 onResume，若把服务停掉，
+  /// 刚开始的捕获会被一起掐死（真机实测：系统随后回调 onStop →
+  /// projection_stopped）。
+  bool get captureEngaged => captureOn || _captureStarting;
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
@@ -1529,11 +1568,13 @@ class AppModel extends ChangeNotifier {
     RegistryPort? registry,
     WindowsSystemPort? windowsSystem,
     WindowPort? window,
+    AudioCapturePort? audioCapture,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
         windowsSystem = windowsSystem ?? const NullWindowsSystem(),
-        window = window ?? NullWindowPort() {
+        window = window ?? NullWindowPort(),
+        audioCapture = audioCapture ?? const NullAudioCapture() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -1620,6 +1661,11 @@ class AppModel extends ChangeNotifier {
     // 补内置条目、首次播种平台目录并同步参与扫描的目录集。
     ensurePluginScanDirs();
     pluginManager.loadCache();
+
+    // 捕获态镜像（M-A3）：原生侧是唯一真相源，这里只跟着改 UI 与旁路。
+    // 用户撤销投射、泵内异常都从这条流回来，不必轮询。
+    // 注意 `this.` —— 构造参数同名且可空，裸名会解析到参数上。
+    _captureSub = this.audioCapture.changes.listen(_onCaptureStatus);
 
     if (config.autoRestoreSession && !_testing) {
       final session = SessionMemory.load();
@@ -1866,6 +1912,84 @@ class AppModel extends ChangeNotifier {
     send({'cmd': 'bypass', 'value': bypass});
   }
 
+  /// 电源开关（主页方形按钮与窄屏底栏圆按钮共用）。
+  ///
+  /// 桌面 = 纯引擎旁路切换，行为与 [toggleBypass] 完全一致。
+  /// Android = 起停无 Root 捕获：开关语义统一为「是否在接管声音」——
+  /// 捕获起来就把引擎从旁路放出来，停掉捕获就回旁路。否则会出现
+  /// 开关是灭的、声音却还在被处理（或者反过来）的自相矛盾。
+  Future<void> togglePower() async {
+    if (!audioCapture.supported) {
+      toggleBypass();
+      return;
+    }
+    if (captureOn) {
+      await audioCapture.stop();
+      // 原生随后还会推一次 capturing=false；本地先落地，避免开关抖动
+      captureOn = false;
+      _setBypass(true);
+      notifyListeners();
+      return;
+    }
+    if (engineHandle == 0) {
+      postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
+      return;
+    }
+    // 授权框一开 App 就进 paused，生命周期侧会去停保活服务；先置位让那边
+    // 别停，否则授权回来时服务已被销毁，捕获刚起步就被掐掉。
+    _captureStarting = true;
+    final r = await audioCapture.start(
+      engineHandle,
+      frames: kAndroidCaptureFrames,
+      sampleRate: kAndroidCaptureRate,
+    );
+    _captureStarting = false;
+    if (r.started) {
+      // 服务已受理（授权通过）；泵真正跑起来还会推一次 state 确认。
+      // 这里先置位是为了让 UI 立刻有反馈，后续失败由 state 的 error 纠正。
+      captureOn = true;
+      _setBypass(false);
+      postNotice('已开始处理系统音频');
+    } else if (r.error == 'denied') {
+      postNotice('未授予捕获权限，保持旁路', level: NoticeLevel.warning);
+    } else if (r.error == 'superseded') {
+      // 连点电源开关：后一次接管，前一次静默退出，不打扰用户
+    } else {
+      postNotice('无法开始捕获：${r.error}', level: NoticeLevel.warning);
+    }
+    notifyListeners();
+  }
+
+  /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
+  void _onCaptureStatus(CaptureStatus s) {
+    captureOn = s.capturing;
+    if (s.error != null) {
+      postNotice(_captureErrorText(s.error!), level: NoticeLevel.warning);
+      // 捕获被系统掐掉后引擎不该继续挂着"处理中"的假象
+      _setBypass(true);
+    }
+    notifyListeners();
+  }
+
+  String _captureErrorText(String code) {
+    if (code == 'projection_stopped') return '系统已撤销捕获，处理已停止';
+    if (code == 'mic_denied') return '未授予录音权限，无法捕获系统音频';
+    if (code == 'unsupported_api') return '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
+    if (code == 'bad_args') return '捕获参数异常，已中止';
+    if (code.startsWith('engine_channels_')) {
+      return '引擎声道数不是立体声（$code），无法接入捕获';
+    }
+    if (code.startsWith('audio_device')) return '无法打开系统音频设备：$code';
+    if (code.startsWith('pump_failed')) return '音频泵异常，已停止：$code';
+    return '捕获失败：$code';
+  }
+
+  void _setBypass(bool value) {
+    if (bypass == value) return;
+    bypass = value;
+    send({'cmd': 'bypass', 'value': bypass});
+  }
+
   void resetConfig() {
     config = ConfigManager.resetToDefaults();
     // 可视化配置同属 config.json：复位必须同步刷新运行时真相源，
@@ -1884,6 +2008,8 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _captureSub?.cancel();
+    _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效
     hbTick.dispose();
     appearanceTick.dispose();

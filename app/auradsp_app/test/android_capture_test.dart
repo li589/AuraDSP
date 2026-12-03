@@ -1,0 +1,217 @@
+// Android 无 Root 捕获端口与电源开关语义的契约测试（M-A3）。
+//
+// 只测 Dart 侧：原生泵的真实验证在 D2 真机（计划书 §10.4 口径）。
+// 这里钉住三件容易回归的事：
+//   1. 原生回的成功/拒绝/异常必须翻译成准确的三态，不能把拒绝当成功；
+//   2. 引擎句柄为 0 时不许白调原生（否则原生要在 RT 线程上兜底）；
+//   3. 电源开关在 Android 上必须走捕获，而不是只切旁路（否则用户点了
+//      "开"却没有声音，因为根本没有音频进来）。
+import 'dart:async';
+
+import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/platform/capture/android_audio_capture.dart';
+import 'package:auradsp_app/platform/port/audio_capture.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _channel = MethodChannel('com.auradsp/capture');
+
+/// 假端口：记录调用并按预设返回。
+class _FakeCapture implements AudioCapturePort {
+  _FakeCapture({this.supported = true, this.result = const CaptureStartResult.ok()});
+
+  @override
+  final bool supported;
+  CaptureStartResult result;
+  int startCalls = 0;
+  int stopCalls = 0;
+  int lastHandle = -1;
+  int lastFrames = -1;
+  int lastRate = -1;
+  final StreamController<CaptureStatus> _c =
+      StreamController<CaptureStatus>.broadcast();
+
+  @override
+  Stream<CaptureStatus> get changes => _c.stream;
+
+  void push(CaptureStatus s) => _c.add(s);
+
+  @override
+  Future<CaptureStartResult> start(int engineHandle,
+      {int frames = 256, int sampleRate = 48000}) async {
+    startCalls++;
+    lastHandle = engineHandle;
+    lastFrames = frames;
+    lastRate = sampleRate;
+    return result;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+  }
+
+  @override
+  Future<CaptureStatus> status() async => CaptureStatus.idle;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(_channel, null);
+  });
+
+  group('AndroidAudioCapture 通道契约', () {
+    test('原生回 started=true → 成功', () async {
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        expect(call.method, 'start');
+        final args = call.arguments as Map;
+        expect(args['handle'], 1234);
+        expect(args['frames'], 256);
+        expect(args['sampleRate'], 48000);
+        return {'started': true, 'error': null};
+      });
+      final port = AndroidAudioCapture();
+      final r = await port.start(1234);
+      expect(r.started, isTrue);
+      expect(r.error, isNull);
+    });
+
+    test('用户拒绝 → started=false 且保留 denied 短码', () async {
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        return {'started': false, 'error': 'denied'};
+      });
+      final port = AndroidAudioCapture();
+      final r = await port.start(999);
+      expect(r.started, isFalse);
+      expect(r.error, 'denied');
+    });
+
+    test('句柄为 0 时不打通道（原生无需在 RT 线程兜底）', () async {
+      var touched = false;
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        touched = true;
+        return {'started': true};
+      });
+      final port = AndroidAudioCapture();
+      final r = await port.start(0);
+      expect(r.started, isFalse);
+      expect(r.error, 'no_engine');
+      expect(touched, isFalse);
+    });
+
+    test('PlatformException → started=false，错误串透出', () async {
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        throw PlatformException(code: 'capture_start_failed', message: 'boom');
+      });
+      final port = AndroidAudioCapture();
+      final r = await port.start(7);
+      expect(r.started, isFalse);
+      expect(r.error, 'boom');
+    });
+
+    test('原生推 state → changes 流出且捕获态可查', () async {
+      messenger.setMockMethodCallHandler(_channel, (call) async => null);
+      final port = AndroidAudioCapture();
+      final seen = <CaptureStatus>[];
+      final sub = port.changes.listen(seen.add);
+
+      const codec = StandardMethodCodec();
+      Future<void> push(Map<String, Object?> payload) async {
+        await messenger.handlePlatformMessage(
+          'com.auradsp/capture',
+          codec.encodeMethodCall(MethodCall('state', payload)),
+          (_) {},
+        );
+      }
+
+      await push({'capturing': true, 'error': null});
+      await push({'capturing': false, 'error': 'projection_stopped'});
+      await Future<void>.delayed(Duration.zero);
+
+      expect(seen.length, 2);
+      expect(seen[0].capturing, isTrue);
+      expect(seen[1].capturing, isFalse);
+      expect(seen[1].error, 'projection_stopped');
+      await sub.cancel();
+    });
+  });
+
+  group('AppModel.togglePower 语义', () {
+    test('无捕获能力的平台：等价于切旁路', () async {
+      final fake = _FakeCapture(supported: false);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      final before = m.bypass;
+      await m.togglePower();
+      expect(m.bypass, !before);
+      expect(fake.startCalls, 0);
+    });
+
+    test('引擎未就绪（handle=0）不发起捕获，只提示', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      expect(m.engineHandle, 0);
+      await m.togglePower();
+      expect(fake.startCalls, 0);
+      expect(m.captureOn, isFalse);
+    });
+
+    test('捕获成功：解除旁路并靠 48k/256 帧起泵', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.bypass = true;
+      await m.togglePower();
+      expect(fake.startCalls, 1);
+      expect(fake.lastHandle, 0x1234);
+      expect(fake.lastRate, 48000);
+      expect(fake.lastFrames, 256);
+      expect(m.captureOn, isTrue);
+      expect(m.bypass, isFalse, reason: '捕获起来了就必须真的在出声');
+    });
+
+    test('捕获中再点：停捕获并回旁路', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      await m.togglePower();
+      expect(m.captureOn, isTrue);
+      await m.togglePower();
+      expect(fake.stopCalls, 1);
+      expect(m.captureOn, isFalse);
+      expect(m.bypass, isTrue);
+    });
+
+    test('用户拒绝授权：不进入捕获态，旁路保持不变', () async {
+      final fake = _FakeCapture(
+          result: const CaptureStartResult(false, 'denied'));
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.bypass = true;
+      await m.togglePower();
+      expect(m.captureOn, isFalse);
+      expect(m.bypass, isTrue);
+    });
+
+    test('系统撤销投射：捕获态归零且自动回旁路', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      await m.togglePower();
+      expect(m.bypass, isFalse);
+      fake.push(const CaptureStatus(false, 'projection_stopped'));
+      await Future<void>.delayed(Duration.zero);
+      expect(m.captureOn, isFalse);
+      expect(m.bypass, isTrue, reason: '捕获被掐掉后不能还挂着处理中的假象');
+    });
+  });
+}

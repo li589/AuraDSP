@@ -2770,11 +2770,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     // initOut 别名：audioOut 自 W2 起会被控制器回调赋值（闭包
     // 写捕获使字段的类型提升失效），本段判定走别名。
     final initOut = audioOut;
-    final engineRate = initOut != null
-        ? initOut.sampleRate.toDouble()
-        : (requestedRate > 0
-            ? requestedRate.toDouble()
-            : kFallbackSampleRate.toDouble());
+    // Android 的采样率由捕获侧定死 48 kHz（MediaProjection 的系统混音面只有
+    // 这一档靠得住）：引擎必须按同一个率建，否则抓 48k 喂 44.1k/96k 引擎
+    // 会整体变调变速。用户配的 sampleRate 在无本地设备的平台没有意义。
+    final engineRate = PlatformProfile.supportsAppAudioCapture
+        ? kAndroidCaptureRate.toDouble()
+        : (initOut != null
+            ? initOut.sampleRate.toDouble()
+            : (requestedRate > 0
+                ? requestedRate.toDouble()
+                : kFallbackSampleRate.toDouble()));
     engineRateHz = engineRate;
     handle = lib.create(engineRate, maxBlockFrames);
     dbgLog('auradsp_create rate=$engineRate '
@@ -2817,6 +2822,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'deviceCh': audioOut?.channels ?? 0,
       'bufferFrames': audioOut?.bufferFrames ?? 0,
       'latencyMs': lib.getLatencyMs(handle),
+      // Android 捕获用（M-A3）：引擎地址借给 Kotlin 泵，参数/生命周期仍在本侧。
+      // 指针只是整数，跨 isolate 传值不会影响所有权。
+      'handle': handle.address,
+      'engineRate': engineRateHz,
     });
     if (audioOutError != null) {
       send({'evt': 'wasapiError', 'msg': audioOutError});
@@ -2889,9 +2898,53 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   }
   Future<void> pump() async {
     dbgLog('pump loop start');
+    // Android 无 Root 捕获的 viz 拉取（M-A3）。
+    //
+    // 本地渲染循环在 audioOut == null 时会直接 continue（音频由原生捕获泵
+    // 驱动，Dart 侧不得再调 process，否则同一 handle 出现第二个写者），
+    // 但 viz 帧正是引擎在 Kotlin 线程处理时产出的——不在这里拉，界面就
+    // 永远 -∞，用户会以为「授权成功但抓不到声音」。
+    void pumpCaptureViz() {
+      if (vizSuspended) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (lastViz != null && now - lastViz! < vizIntervalMs) return;
+      lastViz = now;
+      final n = lib!.vizRead(handle!, vizBuf, 8);
+      if (n <= 0) return;
+      final fr = (vizBuf + (n - 1)).ref;
+      vizCount++;
+      idleVizSent = false;
+      final sp = fr.spectrumToList();
+      final stageL = fr.stageLevelsLToList();
+      if (vizCount <= 5 || vizCount % 100 == 0) {
+        dbgLog('capture viz#$vizCount seq=${fr.seq} '
+            'l=${fr.levelLDbfs.toStringAsFixed(1)} '
+            'r=${fr.levelRDbfs.toStringAsFixed(1)}');
+      }
+      send({
+        'evt': 'viz',
+        'backend': 'local',
+        'spectrum': sp,
+        'eqIn': fr.eqInSpectrumToList(),
+        'pcm': const <double>[],
+        'pcmSource': null,
+        'l': fr.levelLDbfs,
+        'r': fr.levelRDbfs,
+        'stageL': stageL,
+        'stageR': fr.stageLevelsRToList(),
+        'inputInL': fr.inputLevelInL,
+        'inputInR': fr.inputLevelInR,
+        'inputOutL': fr.inputLevelOutL,
+        'inputOutR': fr.inputLevelOutR,
+        'chCount': fr.channelCount,
+        'chLevels': fr.channelLevelsToList(),
+        'stageCh': fr.stageChLevelsTelemetry(),
+        'ts': fr.timestampMs,
+        'seq': fr.seq,
+      });
+    }
     while (running) {
       /* 自适应轮询间隔（2026-10-29）：
-       *   · WASAPI 播放中 → 5ms：维持低延迟供数；
        *   · 桥模式（VB/ASIO/VAIO）→ 10ms：泵只拉 viz(vizIntervalMs 节流)+状态；
        *     桥上报 gated=1（静音门控生效）→ 50ms：无音频工作，仅保状态；
        *   · 无音源/无设备 → 20ms：不产生音频工作，只等命令与状态。 */
@@ -3100,6 +3153,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         if (w == null) {
           // 无输出设备（降级就绪）：引擎照跑、viz 照发，只是不渲染；
           // 界面由 audioOutError 事件展示原因 + 重试。
+          // Android 例外：音频由原生捕获泵驱动，process 在 Kotlin 线程上跑，
+          // 这里只拉 viz（见 pumpCaptureViz）。
+          if (PlatformProfile.supportsAppAudioCapture) {
+            pumpCaptureViz();
+          }
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }

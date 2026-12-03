@@ -9,6 +9,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+/// Android App 内捕获的固定采样率（M-A3）。
+///
+/// `AudioPlaybackCapture` 的系统混音面按 48 kHz 提供数据，抓 44.1k 会被系统
+/// 隐式重采样一次、抓 96k 又拿不到（AudioRecord 在捕获配置下只保证 48k）。
+/// 因此 Android 上引擎也按 48 kHz 创建，抓取率 == 引擎率，链前零重采样
+/// （计划书 §M-A3 第 6 条：宁可固定，也不自研重采样）。
+const int kAndroidCaptureRate = 48000;
+
+/// 捕获泵每块的帧数：256 帧 @48k ≈ 5.33 ms，兼顾延迟与调度抖动。
+const int kAndroidCaptureFrames = 256;
+
 abstract final class PlatformProfile {
   /// 归一化平台标识：windows / android / linux / macos / other。
   static String get os {
@@ -141,6 +152,11 @@ abstract final class PlatformProfile {
   /// PulseAudio simple API（`audio_out_linux.dart`，S3 / ADR-012 D-6 起），
   /// `createAudioOut()` 工厂按 OS 分派，两边能力位与实现一致。
   static bool get supportsLocalDevice => Platform.isWindows || Platform.isLinux;
+
+  /// App 内**无 Root 捕获**可用（M-A3）：MediaProjection 抓其它应用的播放，
+  /// 处理后经 AudioTrack 放回。Android 是唯一落点——桌面走设备泵，
+  /// iOS 没有等价的播放捕获 API。
+  static bool get supportsAppAudioCapture => Platform.isAndroid;
 
   /// 是否支持系统桌面窗口管理与真全屏切换。
   static bool get supportsWindowManagement =>

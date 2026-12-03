@@ -4,5 +4,6 @@
     <string name="notif_channel_name">后台服务</string>
     <string name="notif_channel_desc">AuraDSP 不在前台时保持进程存活。</string>
     <string name="notif_keepalive_text">空闲 · 音频引擎待命</string>
+    <string name="notif_capture_text">处理中 · 正在捕获系统音频</string>
     <string name="saf_import_failed">无法导入所选文件。</string>
 </resources>

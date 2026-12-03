@@ -60,8 +60,10 @@ def main():
     check("注册 AuraForegroundService", 'android:name=".AuraForegroundService"' in manifest)
     check("服务 exported=false", 'android:exported="false"' in manifest.split("AuraForegroundService")[1][:400])
     check(
-        "服务类型 mediaPlayback",
-        'android:foregroundServiceType="mediaPlayback"' in manifest,
+        # M-A3 起类型是 mediaPlayback|mediaProjection 的并集：保活 + 捕获
+        # 同一个服务实例承载（两个 mediaPlayback FGS 并存会出现两张通知卡）。
+        "服务类型含 mediaPlayback",
+        'android:foregroundServiceType="mediaPlayback' in manifest,
     )
 
     # 3. 应用名单一来源

@@ -39,7 +39,7 @@ android {
                     "-DAURADSP_ENABLE_PLUGINS=OFF",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                 )
-                targets += listOf("auradsp_engine")
+                targets += listOf("auradsp_engine", "auradsp_audio")
             }
         }
     }

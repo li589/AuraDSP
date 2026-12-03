@@ -121,6 +121,9 @@ extension StateEvents on AppModel {
         _sendChCap();
         engineState = 1;
         _fatalRetries = 0; // 活过来了，backoff 计数清零
+        // Android 捕获泵要借引擎地址（M-A3）：地址随 isolate 换代而变，
+        // 每次 ready 都要更新，否则捕获会对着已销毁的旧句柄处理。
+        engineHandle = (raw['handle'] as num?)?.toInt() ?? 0;
         // 输出恢复即清除降级标记（deviceRate>0 = 真有设备）。
         if ((raw['deviceRate'] as num?)?.toInt() != 0) wasapiError = '';
         _notifyUi();

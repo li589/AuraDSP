@@ -77,15 +77,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         PlatformAdapters.instance.window.setVisible(true);
       }
     }
-    // 前台服务骨架（M-A2）：离开前台起、回到前台停，只保活不接音频。
-    // 触发时机在 M-A3 会改成「确实在处理音频」（端口契约不变）。
+    // 前台服务：Android 离开前台时保活；回到前台即可收（真处理音频时例外）。
+    // M-A3 教训：MediaProjection 授权返回时 onActivityResult 早于 onResume，
+    // 若这一支把服务停掉，刚起步的捕获会被一起销毁（系统随后回调 onStop）。
+    // 因此捕获占用期间一律不停——真源在 AppModel.captureEngaged。
     // 非 Android 平台注入的是 NullForegroundService（supported=false），零副作用。
     final keepAlive = PlatformAdapters.instance.foregroundService;
     if (keepAlive.supported) {
       if (state == AppLifecycleState.paused) {
         unawaited(keepAlive.start());
       } else if (state == AppLifecycleState.resumed) {
-        unawaited(keepAlive.stop());
+        final m = _model;
+        if (m == null || !m.captureEngaged) {
+          unawaited(keepAlive.stop());
+        }
       }
     }
   }
@@ -140,6 +145,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         pluginDirs: adapters.pluginDirs,
         registry: adapters.registry,
         windowsSystem: adapters.windowsSystem,
+        audioCapture: adapters.audioCapture,
       ),
     );
   }

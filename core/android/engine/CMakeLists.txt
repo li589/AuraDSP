@@ -89,3 +89,31 @@ target_link_libraries(auradsp_engine PRIVATE
     ${CMAKE_DL_LIBS}
     m
 )
+
+# ---------------------------------------------------------------------------
+# auradsp_audio（M-A3，2026-12-03）：App 内音频泵的 JNI 入口。
+#
+# 为什么是独立 .so 而不是并进 auradsp_engine：后者的导出集被
+# auradsp_engine.map 的 `local: *` 钉死为 Windows .def 的 64 个符号
+# （ADR-012 / Linux 方案 §3.5），Java_* / JNI_OnLoad 会被一并收起；要并进去
+# 就得给 Android 单独放一份导出脚本，破坏「.so 导出集 ≡ .def」这条跨平台
+# 不变量。本库只依赖引擎已导出的 C ABI，因此引擎契约零改动。
+#
+# 依赖关系：AudioRecord/AudioTrack 在 Java 侧（MediaProjection 只能由系统
+# API 发起），泵循环在 Kotlin 线程，每块经本库调一次 auradsp_process。
+# ---------------------------------------------------------------------------
+add_library(auradsp_audio SHARED
+    "${API}/platform/android/audio_pump_android.cpp"
+)
+set_property(TARGET auradsp_audio PROPERTY CXX_STANDARD 20)
+target_include_directories(auradsp_audio PRIVATE
+    "${API}"
+    "${API}/chain"
+)
+target_link_options(auradsp_audio PRIVATE
+    "LINKER:-z,max-page-size=16384"
+)
+target_link_libraries(auradsp_audio PRIVATE
+    auradsp_engine
+    log
+)
