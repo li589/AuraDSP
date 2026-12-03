@@ -81,7 +81,14 @@ abstract final class AudioModes {
     'sysapo',
     'asio',
   ];
-  static const List<String> android = ['root', 'rootless'];
+  // B3（2026-12-03）四模式：Rootless（独占/Shizuku）+ Root（经典/增强）。
+  // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
+  static const List<String> android = [
+    'rootless',
+    'rootless_shizuku',
+    'root',
+    'root_enhanced',
+  ];
   static const List<String> linux = ['system', 'virtual', 'driver'];
   static const List<String> macos = ['system', 'virtual', 'driver'];
   static const List<String> fallback = ['auto'];
@@ -132,6 +139,8 @@ abstract final class AudioModes {
         return categoryAsio;
       case 'root':
       case 'rootless':
+      case 'rootless_shizuku':
+      case 'root_enhanced':
       case 'system':
       case 'virtual':
       case 'driver':

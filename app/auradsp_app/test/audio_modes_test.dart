@@ -9,8 +9,9 @@ void main() {
         ['vaio', 'vbcallback', 'sysapo', 'asio']);
   });
 
-  test('android offers root/rootless', () {
-    expect(AudioModes.optionsFor('android'), ['root', 'rootless']);
+  test('android offers the four modes (B3)', () {
+    expect(AudioModes.optionsFor('android'),
+        ['rootless', 'rootless_shizuku', 'root', 'root_enhanced']);
   });
 
   test('linux/macos offer the tentative trio', () {
@@ -224,19 +225,31 @@ void main() {
         'system');
   });
 
-  test('Android dual modes (Batch 1 B1-T4): options, category, compose, normalize',
-      () {
-    expect(AudioModes.optionsFor('android'), ['root', 'rootless']);
+  test('Android 四模式（B3）：options, category, compose, normalize', () {
+    expect(AudioModes.optionsFor('android'),
+        ['rootless', 'rootless_shizuku', 'root', 'root_enhanced']);
     expect(AudioModes.defaultFor('android'), 'rootless');
     expect(AudioModes.categoryForMode('root'), AudioModes.categoryPlatform);
     expect(AudioModes.categoryForMode('rootless'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('rootless_shizuku'),
+        AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('root_enhanced'),
+        AudioModes.categoryPlatform);
     expect(AudioModes.categoryForMode('system'), AudioModes.categoryPlatform);
 
     expect(AudioModes.normalize('root', 'android'), 'root');
+    expect(AudioModes.normalize('rootless_shizuku', 'android'),
+        'rootless_shizuku');
+    expect(AudioModes.normalize('root_enhanced', 'android'), 'root_enhanced');
     expect(AudioModes.normalize('vaio', 'android'), 'rootless');
     expect(AudioModes.normalize(null, 'android'), 'rootless');
 
-    for (final id in ['root', 'rootless']) {
+    for (final id in [
+      'root',
+      'rootless',
+      'rootless_shizuku',
+      'root_enhanced',
+    ]) {
       expect(
           AudioModes.composeMode(
               category: AudioModes.categoryPlatform,

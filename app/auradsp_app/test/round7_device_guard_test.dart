@@ -64,7 +64,12 @@ void main() {
   });
 
   group('源码契约', () {
-    final modes = _read('app/auradsp_app/lib/core/state/state_audio_modes.dart');
+    // B3（2026-12-03）：Windows 范式块已迁 state_audio_pipeline.dart；
+    // 源码契约面向模式/管线整体，拼读两文件。
+    final modes =
+        _read('app/auradsp_app/lib/core/state/state_audio_modes.dart') +
+            '\n' +
+            _read('app/auradsp_app/lib/core/state/state_audio_pipeline.dart');
     final state = _read('app/auradsp_app/lib/core/state.dart');
     final events = _read('app/auradsp_app/lib/core/state/state_events.dart');
     final panel = _read(

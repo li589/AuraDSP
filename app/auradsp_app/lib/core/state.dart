@@ -61,6 +61,7 @@ part 'state/state_chain.dart';
 part 'state/state_effects.dart';
 part 'state/state_eq.dart';
 part 'state/state_audio_modes.dart';
+part 'state/state_audio_pipeline.dart';
 part 'state/state_audio_linux.dart';
 part 'state/state_audio_android.dart';
 part 'state/state_vb_asio.dart';
