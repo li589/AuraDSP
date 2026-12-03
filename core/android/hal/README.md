@@ -47,15 +47,20 @@ bash build.sh        # 产出 out/libspikeeq.so（依赖 ../aidl-gen、../platfo
 - createEffect → setParameter（标准 EQ/BassBoost/PresetReverb AIDL 参数 → vendor 参数）
   → open（FMQ 建立）→ command(START/STOP/RESET)
 - release → destroyEffect 干净返回
-- FMQ 共享内存三级回退：memfd → /dev/ashmem → /data/vendor/audio 文件
-  （Oplus 收紧 SELinux 后 file-backed 为实际生效路径）
+- FMQ 共享内存三级回退：memfd → /dev/ashmem → /data/vendor/audio 文件。
+  **memfd 为唯一可用路径**：ksu 模块的 SELinux 规则生效时 memfd 直通
+  （`memfd fd=...`）；规则缺失时 memfd 增长 EACCES（ftruncate/fallocate/pwrite
+  全 13），回退的 file-backed fd 会被 audioserver libfmq 判无效
+  （`invalid efGroup`）——此时先确认 `ksud sepolicy apply` 已执行。
 
 ## 已知平台限制
 
-- QTI HAL `queryProcessing` 原生失败 → xml `<postprocess>` 自动挂链不可用。
-- **ACE6T 实测（B4/M-A1）：显式 attach 建链成功但 track 不入链**
-  （session 0 与 per-session 的 chain `Active tracks=0`，FastMixer/join 行为受
-  设备 AudioFlinger 定制影响），数据面 `process` 未被驱动；记录见
+- QTI HAL `queryProcessing` 原生失败 → xml `<postprocess>` 自动挂链不可用
+  （需显式 attach；attach 后数据面正常，见下）。
+- **ACE6T（B4/M-A1，2026-12-04）：数据面已闭环**——显式 attach 后
+  AudioFlinger 正常驱动 `process()`（`dataPlane: in=3840 outW=7680`、
+  `engine 1s: in=0.252 out=0.252` 稳态）。此前「track 不入链」判断已推翻，
+  真因为 SELinux 规则未生效导致的 EventFlag 失败；记录见
   docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md §9。
-- 正式部署（KSU 模块）需固化 sepolicy 规则或依赖 file-backed 分配器——
-  见 `../ksu_module/`。
+- 正式部署（KSU 模块）sepolicy.rule 必须生效（boot 期 ksud 自动应用，
+  安装时 customize.sh 也会 live apply）——见 `../ksu_module/`。

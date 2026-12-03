@@ -21,9 +21,9 @@ su -c 'ls /vendor/lib64/soundfx | grep auradsp'           # 库在位
 logcat -d | grep -E 'nonProxyEffects'                      # 数字比基线 +1（ACE6T: 9 -> 10）
 ```
 
-attach 生命周期验证（app_process 反射，工具见实施记录 S3）：`createEffect` → 引擎 `open: rate=48000 ch=2 block=1920` → `command: 1 (state=2)` → release 干净。
+attach 验证（app_process 反射，工具见实施记录 S3）：`createEffect` → 引擎 `open: rate=48000 ch=2 block=1920` → `dataPlane: in=3840 outW=7680`/`engine 1s: in=0.252 out=0.252` 稳态 → release 干净。
 
-**已知限制（ACE6T / Android 16 实测）**：AudioFlinger 不把普通 track 加入效果链（session 0 与 per-session 均实测 `Active tracks=0`），所以本模块只保证「库注册 + attach 生命周期」；实际音频处理依赖 App 侧 attach 路径或后续 Root 路线重设计（见 docs/20-执行/ 计划 §9 B4 记录）。
+**已知限制与前提（ACE6T / Android 16 实测，2026-12-04 更新）**：数据面已闭环——显式 attach 后 AudioFlinger 正常驱动效果处理。前提是 **sepolicy.rule 必须生效**：boot 期由 ksud 自动应用；模块刚安装未重启时，customize.sh 会 live `ksud sepolicy apply`。规则缺失的症状：HAL 日志 `memfd grow failed ... errno=13` + audioserver `invalid efGroup`（file-backed MQ 不被 libfmq 接受）。记录见 docs/20-执行/ 计划 §9 B4。
 
 ## 打包
 

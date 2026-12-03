@@ -26,5 +26,13 @@ set_perm "$MODPATH/post-fs-data.sh"  0 0 0755
 set_perm "$MODPATH/service.sh"       0 0 0755
 set_perm "$MODPATH/uninstall.sh"     0 0 0755
 
+# Apply SELinux rules immediately so an attach test works without a reboot.
+# (On every boot ksud re-applies sepolicy.rule anyway; this closes the gap.)
+if [ -x /data/adb/ksu/bin/ksud ]; then
+  /data/adb/ksu/bin/ksud sepolicy apply "$MODPATH/sepolicy.rule" \
+    && ui_print "- SELinux rules applied (live)" \
+    || ui_print "! sepolicy apply failed — rules take effect after reboot"
+fi
+
 ui_print "- Installed. Takes effect after reboot."
 ui_print "  (Manual tmpfs deployment, if any, is replaced on reboot.)"

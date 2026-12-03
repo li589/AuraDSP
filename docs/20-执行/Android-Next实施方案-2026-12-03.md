@@ -33,7 +33,13 @@
 
 ### 1.2 关键缺口（决定了后续顺序）
 
-1. **零音频 I/O**：全仓 `grep AudioRecord|AAudio|AudioTrack|AudioPlaybackCapture|MediaProjection|ForegroundService` 在 `lib/` 与 `android/` 下**零命中**。APK 不出声不是缺陷，是尚未接线。
+> **2026-12-04 状态注记**：下列 1/2/3 已随 M-A2/M-A3 首轮与 B4/M-A1 落地而过时——
+> 音频 I/O 已接通（Rootless 捕获链），依赖已按需引入，HAL 双内核已删（`libjamesdsp`
+> 移除、统一 `engine/` 内核，正式产物 `libauradsp_effect.so` 且数据面闭环）。
+> 缺口 4（发版工程）与 5（门禁）仍成立——正是 Next-6/M-A5 的目标。
+> 历史记录保留如下，供回溯。
+
+1. **零音频 I/O**：全仓 `grep AudioRecord|AAudio|AudioTrack|AudioPlaybackCapture|MediaProjection|ForegroundService` 在 `lib/` 与 `android/` 下**零命中**。APK 不出声不是缺陷，是尚未接线。（2026-12-03 起已接通 Rootless 捕获链，见 §10.6）
 2. **依赖缺位**：`pubspec.yaml` 里没有 `permission_handler`、`audio_session`、`media_session`、`flutter_foreground_task` 一类依赖。M-A2/M-A3 必然要引入并复核 Android 侧权限声明。
 3. **HAL 双内核仍在**：`core/android/vendor-src/`（12 MB）含 `libjamesdsp` + AOSP 头文件快照，`core/android/registrar/` 是独立效果库骨架（含 `AidlEffectBase`、FMQ 数据面、状态机）。M-A1 未动。
 4. **发版工程为零**：`installer/android/` 只有 README，没有签名、split-ABI、AAB 流程；当前 APK 是 debug 签名。
@@ -160,16 +166,17 @@
 ```
 Next-1（本轮，已完成）  品牌收口：label / icon / 顶栏左对齐
         │
-Next-2  M-A2 底座 ──────┬──► Next-3  M-A3 Rootless 出声  ──► Next-5  M-A4 双形态
-   （存储/SAF/资源/前台）  │        （MediaProjection + AAudio/AudioTrack）
-                        └──► Next-4  M-A1 HAL 单核（可与 Next-3 并行，前提：有 Root 真机）
+Next-2  M-A2 底座（已完成）──┬──► Next-3  M-A3 Rootless 出声（首轮已完成） ──► Next-5  M-A4 双形态
+   （存储/SAF/资源/前台）     │        （MediaProjection + AudioTrack）
+                          └──► Next-4  M-A1 HAL 单核（已完成，B4 数据面闭环）
                                                     │
                                             Next-6  M-A5 发版工程化
                                                     │
                                                   M-A6 USB DAC
 ```
 
-**建议节奏**：Next-2 → Next-3 串行（M-A3 强依赖 M-A2 的前台服务与资源）；Next-4 若能拿到 Root 真机就与 Next-3 并行，否则延后。
+**实际节奏（2026-12-04 回填）**：M-A2 → M-A3 首轮 → M-A1（B4），当前进入 Next-5
+（B5c attach 基础设施 + M-A4 产品化），之后 Next-6（M-A5 发版工程化）。
 
 **与 Dir-P 目录重组的关系**：Batch 1 已经完成 `core/android/engine` 与 `engine/platform/android` 的收口，剩余目录搬迁（`vendor-src` 清理）并入 Next-4，不单独开一批，避免"为了搬目录而搬目录"。
 
@@ -271,3 +278,42 @@ Next-2  M-A2 底座 ──────┬──► Next-3  M-A3 Rootless 出声 
 - **D2 安装/冷启复核（2026-12-03）**：OnePlus ACE 6T（`3B65CC01SWN00000`）在线；arm64 debug APK 构建、`adb install -r` 和 `monkey` 冷启动成功，`pidof com.auradsp.app` 返回 PID `13678`，最近 2500 条 `AndroidRuntime:E` 无崩溃输出。未启动捕获，也未播放音源，因此不构成 M-A3 音频验收。
 - **未完成的 M-A3 验收**：D1 本轮离线；D2 在线但当前没有已知外部音源正在播放。非零 `in/out` 峰值、锁屏连续性、干声与处理声是否并行导致回声，仍需有声源时真机专项确认。原始播放旁路未静音，不能把当前链路描述成系统级独占处理。
 - **本轮提交**：待提交；AOCI 不在本批范围内。
+
+---
+
+## 十一、M-A1 完成记录（B4 执行）与全案偏差核对（2026-12-04）
+
+### 11.1 M-A1（Next-4）落地状态：已完成
+
+| 计划项 | 实际结果 |
+|---|---|
+| `registrar/src/` 接入 `engine/` C ABI、删 `libjamesdsp` 依赖 | ✅ 目录重组 `registrar/`→`hal/`，`vendor-src/`→`platform-src/`，`libjamesdsp` 已删；正式库单核链接 `engine/` |
+| `vendorExtension` 21 级全参数 | ⏸ 未做——当前 AIDL 参数面为 bassBoost/EQ band0/presetReverb/volume 映射子集；全量 `vendorExtension` 编解码留待 B5c/M-A4 参数通道一并设计 |
+| 输出库改名 `libauradsp_effect.so` | ✅ 唯一产物，version_script 仅 3 导出 |
+| 三路径 xml 探测 | ⏸ 设备实测 `/odm/etc/audio_effects_config.xml` 为唯一生效路径，探测留待多机型适配时再做 |
+| 移除 vendor-src 无用部分 | ✅ 已删 12 MB 旧内核 |
+
+**B4 验收**（ACE6T，2026-12-04）：HAL 注册 10 nonProxyEffects；attach 生命周期全通过；
+**数据面闭环**——`dataPlane: in=3840 outW=7680`、`engine 1s: in=0.252 out=0.252` 稳态、
+STOP/close 干净；重启后（boot 期 ksud 自动 sepolicy + tmpfs/bind 重建）复验通过。
+曾误判「设备不喂 track」，真因是 sepolicy 规则未生效（详见四模式计划 §9）。
+
+### 11.2 与本文原计划的偏差（自证）
+
+1. **顺序**：实际为 M-A2 → M-A3 首轮 → M-A1（B4），与 §八-Q2 的推荐一致（先出声，M-A1 并行/延后）。§五依赖图按此更新。
+2. **包名**：`applicationId` 已于 2026-12 改为 `com.auradsp.app`（§八-Q1 已决），App 名 AuraDSP；本文旧提法 `com.auradsp.auradsp_app` 作废。
+3. **依赖策略**：`permission_handler`/`audio_session` 截至目前仍未引入；捕获链用平台原生通道实现，未阻塞 M-A3 首轮。M-A4/M-A5 如需再评估。
+4. **M-A4 定义收窄**：Root 控制增强与 B5c（root 经典）共用一条 attach 基础设施（su + app_process helper + 参数通道），B5c 先落机制、M-A4 落产品化（探测/降级/切换）。见四模式计划 §2.4–2.7。
+5. **文案矩阵**：`androidModeHint`/`androidPendingServiceHint`/`androidEngineReadyStatus` 已按 M-A3 口径改真；`androidRootModulePending` 待 B5c/M-A4 落地后改；`androidUsbDacReserved` 仍占位（M-A6 未排期）。
+
+### 11.3 剩余批次
+
+- **Next-5 = M-A4 + B5c**：✅ 机制与产品化落地（2026-12-04）——App 进程内 AudioEffect
+  attach（hidden API 豁免 + 反射构造）、`com.auradsp/root_effect` 通道、RootEffectPort、
+  电源开关 attach/detach 语义、模式切换自动释放/停捕获、模块探测改 lib 在位判据、
+  设置页两层模式卡。真机 attach 验收待设备解锁后补（FBE 锁屏阻断 UI/run-as）。
+  详见四模式计划 §10。
+- **Next-6 = M-A5**：✅ 发版工程化（2026-12-04）——release 签名走 `AURADSP_KEYSTORE*`
+  环境变量（缺省回退 debug，发布须带齐四项）；CI J9 Android debug APK 构建 +
+  双库断言；版本单源 pubspec（dist_manifest 同源）；`installer/android/README.md`
+  与实际口径对齐。

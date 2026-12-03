@@ -54,10 +54,13 @@ odm `audio_effects_config.xml`（只注入 `<library>`/`<effect>`，**不注入 
 - hal 核心（AIDL/FMQ 骨架）：[hal/README.md](hal/README.md) —— Spike2 报告
   [Spike2-AIDL效果库验证报告.md](../../docs/30-审查/Spike2-AIDL效果库验证报告.md)。
 - 正式库 `libauradsp_effect.so`（B4/M-A1，2026-12-04，ACE6T）：HAL 注册
-  （`nonProxyEffects` 9→10）、attach 生命周期（createEffect → `open: rate=48000 ch=2
-  block=1920` → FMQ → command START → release 干净）全通过；**数据面待解**——
-  该机 AudioFlinger 不把普通 track 加入效果链（session 0 与 per-session 实测
-  `Active tracks=0`），详见
+  （`nonProxyEffects` 9→10）、attach 生命周期、**数据面已闭环**——memfd 直通
+  （`memfd fd=...`）、`dataPlane: in=3840 outW=7680 / wrote status`、
+  `engine 1s: in=0.252 out=0.252` 稳态、STOP/close 干净；重启后（boot 期 ksud
+  自动应用 sepolicy + 重建 tmpfs/bind）复验通过。曾误判为「设备不喂 track」，
+  真因是模块安装后未重启、SELinux 规则未生效 → memfd 增长 EACCES → file-backed
+  MQ 使客户端 `invalid efGroup`。部署注意：装模块后须重启或确认
+  `ksud sepolicy apply` 已执行（customize.sh 已自动做后者）。详见
   [Android 四模式实施计划 §9 B4 记录](../../docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md)。
 
 ## 5. 已知限制
