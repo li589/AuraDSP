@@ -3786,11 +3786,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      'Rootless：アプリ単体で完結する標準モード（キャプチャサービス連携待ち）。Root：Magisk/KSU システムモジュールと連携し、バックグラウンド強制終了やOEM制限を回避します（開発中）。';
+      'Rootless：アプリだけで他アプリの再生音声をキャプチャして処理できます。初回起動時に録音と画面キャプチャの許可が必要です。Root：Magisk/KSU システムモジュールでシステム全体を処理します。';
 
   @override
   String get androidPendingServiceHint =>
-      'Android 音声キャプチャ・出力サービスは順次統合予定です（ローカル DSP コアは起動済みです）';
+      '下部の電源コントロールをタップし、録音と画面キャプチャの許可を行ってください。許可後、他アプリの再生音声を処理できます。';
 
   @override
   String get androidCaptureLabel => 'キャプチャと接続';
@@ -3811,7 +3811,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidUsbDacReserved => '専用出力パス予約済み（M-A6 予定）';
 
   @override
-  String get androidEngineReadyStatus => 'ローカル DSP コア準備完了（プローブモード）';
+  String get androidEngineReadyStatus => 'ローカルエンジン準備完了（Rootless キャプチャを開始できます）';
 
   @override
   String get androidEngineLoadingStatus => 'ローカル DSP コアを初期化中';

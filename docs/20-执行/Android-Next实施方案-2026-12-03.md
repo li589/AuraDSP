@@ -253,3 +253,12 @@ Next-2  M-A2 底座 ──────┬──► Next-3  M-A3 Rootless 出声 
 1. `MediaProjection` 每次冷启都要用户确认，UI 必须讲清「这不是缺陷」；通知权限申请与它放在同一处。
 2. 捕获固定 48 kHz / float32，引擎按现有 `rebuild for sample rate` 重配，不要自研重采样串在链前。
 3. 黑名单（DRM / `ALLOW_CAPTURE_BY_NONE`）拿不到数据时必须给明确提示，不能表现为「无声」。
+
+### 10.6 M-A3 首轮收口记录（2026-12-03）
+
+- **实现状态**：Rootless 捕获链已接通 `MediaProjection → AudioRecord(48kHz/float32) → Native DSP handle → AudioTrack`；捕获服务以 `mediaPlayback` 前台服务运行，原生排除自身 UID，避免输出回授。
+- **Dart 契约**：`AndroidAudioCapture` 通过 `com.auradsp/capture` 发起/停止/查询和接收原生状态；`AppModel.togglePower()` 在 Android 上以捕获态驱动旁路，授权拒绝、服务异常、投射撤销均回到旁路。
+- **用户文案**：三语 `androidModeHint`、`androidPendingServiceHint`、`androidEngineReadyStatus` 已改为真实 Rootless 可用口径；Root 模块仍明确为后续系统级能力，不向用户谎报已完成。
+- **自动验证**：`test/android_capture_test.dart` 12/12；`test/settings_android_mode_test.dart` 包含 Android 状态文案断言；`flutter analyze` 无问题。
+- **真机证据**：D1 Redmi Note 11T Pro 已完成授权、捕获前台服务、AudioRecord、AudioTrack 泵运行和停止回旁路验证；当时无外部播放源，`in=0.0/out=0.0`，非零峰值与回授专项仍待播放真实音源复测。
+- **本轮提交**：待提交；AOCI 不在本批范围内。

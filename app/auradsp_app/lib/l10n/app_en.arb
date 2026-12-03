@@ -1654,14 +1654,14 @@
   "milkdropAddPresetDirectory": "Add MilkDrop Preset Folder",
   "androidModeRoot": "Root",
   "androidModeRootless": "Rootless",
-  "androidModeHint": "Rootless: App runs the full standalone flow (capture service pending). Root: connects the Magisk/KSU module to bypass background kills, app caps, and OEM limits (in development).",
-  "androidPendingServiceHint": "Android audio capture and output services are pending integration (local DSP core loaded and ready)",
+  "androidModeHint": "Rootless: capture and process other apps' playback directly from the app; the first start needs microphone and screen-capture consent. Root: connects a Magisk/KSU system module for system-level takeover.",
+  "androidPendingServiceHint": "Tap the bottom power control and follow the microphone and screen-capture prompts. After consent, playback from other apps can be processed.",
   "androidCaptureLabel": "Capture & hook",
   "androidBackendEngineTitle": "Android DSP Core",
   "androidRootModuleTitle": "Root Module (Magisk / KSU)",
   "androidRootModulePending": "Module bridge reserved (M-A2)",
   "androidUsbDacTitle": "HiFi USB DAC Direct",
   "androidUsbDacReserved": "Direct output hook reserved (M-A6)",
-  "androidEngineReadyStatus": "Local DSP core ready (offline/probe mode)",
+  "androidEngineReadyStatus": "Local engine ready (Rootless capture can start)",
   "androidEngineLoadingStatus": "Initializing local DSP core"
 }

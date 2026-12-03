@@ -3941,11 +3941,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      'Rootless: App runs the full standalone flow (capture service pending). Root: connects the Magisk/KSU module to bypass background kills, app caps, and OEM limits (in development).';
+      'Rootless: capture and process other apps\' playback directly from the app; the first start needs microphone and screen-capture consent. Root: connects a Magisk/KSU system module for system-level takeover.';
 
   @override
   String get androidPendingServiceHint =>
-      'Android audio capture and output services are pending integration (local DSP core loaded and ready)';
+      'Tap the bottom power control and follow the microphone and screen-capture prompts. After consent, playback from other apps can be processed.';
 
   @override
   String get androidCaptureLabel => 'Capture & hook';
@@ -3967,7 +3967,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidEngineReadyStatus =>
-      'Local DSP core ready (offline/probe mode)';
+      'Local engine ready (Rootless capture can start)';
 
   @override
   String get androidEngineLoadingStatus => 'Initializing local DSP core';

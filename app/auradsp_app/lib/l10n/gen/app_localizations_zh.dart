@@ -3747,11 +3747,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get androidModeHint =>
-      'Rootless：App 自带完整流程，后续经应用内捕获服务生效；Root：连接 Magisk/KSU 系统模块以突破系统保活、应用限制与硬件输出约束（开发中）。';
+      'Rootless：App 可直接捕获并处理其他应用的播放音频，首次启动需授予录音与系统投射权限；Root：连接 Magisk/KSU 系统模块以获得系统级接管能力。';
 
   @override
   String get androidPendingServiceHint =>
-      'Android 系统音频捕获与输出服务正在逐步接入（当前版本已完成本地 DSP 引擎与参数核心加载）';
+      '点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。';
 
   @override
   String get androidCaptureLabel => '捕获与挂载';
@@ -3772,7 +3772,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidUsbDacReserved => '专有输出通道预留（M-A6 规划）';
 
   @override
-  String get androidEngineReadyStatus => '本地引擎就绪（仅 DSP 核心与探测可用）';
+  String get androidEngineReadyStatus => '本地引擎就绪（可启动 Rootless 捕获处理）';
 
   @override
   String get androidEngineLoadingStatus => '正在初始化本地 DSP 引擎';

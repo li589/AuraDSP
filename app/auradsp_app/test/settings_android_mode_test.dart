@@ -80,6 +80,11 @@ void main() {
     expect(find.text('专有输出通道预留（M-A6 规划）'), findsNWidgets(2));
     expect(find.text('Root 系统模块（Magisk / KSU）'), findsOneWidget);
     expect(find.text('模块接口预留中（M-A2 接入）'), findsOneWidget);
+    expect(find.text('本地引擎就绪（可启动 Rootless 捕获处理）'), findsOneWidget);
+    expect(
+      find.textContaining('点击底部电源开关后'),
+      findsOneWidget,
+    );
     expect(find.text('Android 引擎核心'), findsOneWidget);
     expect(find.textContaining('WASAPI'), findsNothing);
     expect(find.textContaining('PulseAudio'), findsNothing);
