@@ -6,6 +6,18 @@
  *   顶栏 = 常驻状态（引擎形态 + 三态徽标 + 延迟 + 配色快切），跨页不消失
  *   内容 = 页面（PageScaffold 统一留白）
  *
+ * 宽/窄两套导航（[用户裁定 2026-12-03]）：
+ *   宽屏（≥600，`context.isMobile == false`）= 左栏页面集 `_widePages`，
+ *     桌面保持六项；插件页仅在平台确有插件宿主时出现（见
+ *     `PlatformProfile.supportedPluginFormats`）。
+ *   窄屏（<600，手机与桌面窄窗）= 底栏四项 + 中心圆形电源开关，
+ *     无主页（主页的电源开关上移到底栏，方形开关只留宽屏主页）；
+ *     插件不占底栏位（手机端用户极少用、Android 本就不支持插件），
+ *     改由顶栏右上角图标进入，且能力表为空时该图标整颗不出现；
+ *     窄屏顶栏不再保留配色快切（设置 → 外观 仍有全套主题）。
+ *   底栏随内容滚动方向自动收放：向下滚收起（多让 64dp 给内容），
+ *     向上滚或回到顶部时滑回。
+ *
  * 页面切换走 IndexedStack（P0-1，2026-10-23：原 AnimatedSwitcher 会销毁
  * 非当前页——切页全量重建 + initState 重跑；保活后切页零重建、状态保留，
  * 离屏代价由 hbTick 级联 + visiblePage 定时器门控 + TickerMode 抵消）。
@@ -18,6 +30,7 @@ import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../platform/platform_profile.dart';
 import '../ui/aura_dialog.dart';
 import 'chain_page.dart';
@@ -32,7 +45,25 @@ import 'visualizer_page.dart';
 import 'widgets.dart';
 
 /// 底栏高度（内容区下留位与底栏自身共用同一常量，避免两处漂移）。
-const double _kBottomNavH = 60.0;
+const double _kBottomNavH = 64.0;
+
+/// 底栏中心圆形电源开关直径（≥48 触控目标；视觉比导航图标更突出）。
+const double _kBottomPowerD = 52.0;
+
+/// 中心开关占位宽（比直径宽 24：与两侧导航项留呼吸，360 下仍不挤）。
+const double _kBottomPowerSlotW = 76.0;
+
+/// 窄屏底栏页序（不含主页与插件页，见文件头）。
+const List<AppPage> _kNarrowPages = <AppPage>[
+  AppPage.effects,
+  AppPage.liveprog,
+  AppPage.chain,
+  AppPage.visualizer,
+];
+
+/// 底栏自动收放的滚动累计阈值（px）：太小会把抖动当方向，太大要滚很久。
+const double _kBarHideDelta = 24.0;
+const double _kBarShowDelta = 12.0;
 
 class AppShell extends StatefulWidget {
   final AppModel model;
@@ -66,42 +97,52 @@ class _PageTransitionChild extends StatelessWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int _index = 0;
+  /// 语义页（不是数组下标）：宽/窄两套导航页集长度不同，用语义页跨断点
+  /// 保位——1200→360 缩放时下标会错位到别的页，语义页不会。
+  AppPage _page = AppPage.home;
+
   bool _railCollapsed = false;
+
+  /// 窄屏底栏是否被滚动收起。
+  bool _barHidden = false;
+
+  /// 期望的底栏状态（滚动判定先写这里，帧后再落到 `_barHidden`）。
+  ///
+  /// 为什么不直接 setState：底栏收起会让内容视口长高 64dp，
+  /// `ScrollPosition.applyContentDimensions` 可能在**布局阶段**夹紧
+  /// pixels 并派发 ScrollUpdateNotification——此时改树必撞
+  /// "setState() called during build/layout"。统一排到帧后，反馈环断开。
+  bool _desiredBarHidden = false;
+  bool _barSyncQueued = false;
+
+  /// 滚动方向累计量（向上为负）。
+  double _scrollAccum = 0;
+
+  /// 断点/能力变化引起的页位纠偏是否已排队（每帧最多一次）。
+  bool _pageSyncQueued = false;
 
   // 页面实例缓存（P0-1）：IndexedStack 保活——切页复用既有 State
   // （保滚动/折叠态、避免 initState 重跑），也避免 build 每帧构造页面对象。
   //
-  // 惰性实例化（2026-10-29）：启动只构建首屏 Home；其余五页在首次访问时
+  // 惰性实例化（2026-10-29）：启动只构建当前页；其余页在首次访问时
   // 才 mount，之后照旧保活。原实现 6 页全量 initState（含 Liveprog 编辑器、
   // 插件表、效果器全量卡片）是启动峰值内存/CPU 的主要来源之一。
-  late final List<Widget?> _pages;
-
-  static const _destinations = <({IconData icon, IconData active})>[
-    (icon: Icons.home_outlined, active: Icons.home),
-    (icon: Icons.tune_outlined, active: Icons.tune),
-    (icon: Icons.code_rounded, active: Icons.code),
-    (icon: Icons.extension, active: Icons.extension),
-    (icon: Icons.swap_vert, active: Icons.swap_vert),
-    (icon: Icons.bar_chart_outlined, active: Icons.bar_chart),
-  ];
+  // 2026-12-03：不再在 initState 抢建 Home——窄屏根本没有主页，Android
+  // 启动不该为它付 initState 成本；首帧由 build 里的 `_pageAt` 同步建。
+  late final List<Widget?> _pages = List<Widget?>.filled(
+    AppPage.values.length,
+    null,
+  );
 
   @override
   void initState() {
     super.initState();
     final m = widget.model;
-    _pages = [
-      HomePage(model: m), // 首屏立即构建
-      null, // Effects
-      null, // Liveprog
-      null, // Plugins
-      null, // Chain
-      null, // Visualizer
-    ];
     if (!m.isTesting &&
         (PlatformProfile.os == 'windows' || PlatformProfile.os == 'linux')) {
-      MediaSyncService.instance
-          .setLyricsSource(m.visualizerConfig.value.lyricsSource);
+      MediaSyncService.instance.setLyricsSource(
+        m.visualizerConfig.value.lyricsSource,
+      );
       MediaSyncService.instance.startAutoSync();
     }
   }
@@ -113,6 +154,46 @@ class _AppShellState extends State<AppShell> {
       MediaSyncService.instance.dispose();
     }
     super.dispose();
+  }
+
+  /// 宽屏左栏页集：插件页只在该平台确有插件宿主时出现
+  /// （Android/iOS/macOS 能力表为空 → 整页不可达，与门禁同源）。
+  List<AppPage> get _widePages => <AppPage>[
+    AppPage.home,
+    AppPage.effects,
+    AppPage.liveprog,
+    if (PlatformProfile.supportsPlugins) AppPage.plugins,
+    AppPage.chain,
+    AppPage.visualizer,
+  ];
+
+  /// 该页在当前断点下是否可达。
+  ///
+  /// 注意与"是否占导航位"区分：插件页在窄屏不占底栏位，但顶栏图标能进，
+  /// 因此可达；窄屏不可达的只有主页（开关已下移到底栏中心）。
+  bool _isReachable(bool narrow, AppPage page) {
+    if (page == AppPage.plugins) return PlatformProfile.supportsPlugins;
+    if (narrow && page == AppPage.home) return false;
+    return true;
+  }
+
+  /// 当前断点下可停留的页：不可达的（窄屏主页、无宿主时的插件页）
+  /// 落到该断点的默认页。
+  AppPage _resolvePage(bool narrow) => _isReachable(narrow, _page)
+      ? _page
+      : (narrow ? AppPage.effects : AppPage.home);
+
+  /// 页位纠偏：不在 build 里改状态（会撞 setState-during-build），
+  /// 排到帧后统一改 `_page` 与 `visiblePage` 门控。
+  void _syncPageAfterFrame(AppPage target) {
+    if (target == _page || _pageSyncQueued) return;
+    _pageSyncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pageSyncQueued = false;
+      if (!mounted) return;
+      setState(() => _page = target);
+      widget.model.visiblePage.value = target;
+    });
   }
 
   /// 取（必要时创建）指定页实例；创建结果写回缓存，后续切页零重建。
@@ -132,20 +213,99 @@ class _AppShellState extends State<AppShell> {
     return created;
   }
 
+  void _selectPage(AppPage page) {
+    DebugTrace.instance.tap('nav', page.name);
+    if (_page == page) {
+      // 重复点击当前页：只把自动收起的底栏叫回来（常见"点一下看看"手势）。
+      if (_barHidden) {
+        setState(() {
+          _barHidden = false;
+          _desiredBarHidden = false;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _page = page;
+      _barHidden = false;
+      _desiredBarHidden = false;
+      _scrollAccum = 0;
+    });
+    // P0-1：定时器可见性门控 + R2 高频消费点门控
+    widget.model.visiblePage.value = page;
+  }
+
+  /// 底栏状态落盘：先写期望值，帧后统一 setState（见 `_desiredBarHidden`）。
+  void _queueBarState(bool hidden) {
+    _desiredBarHidden = hidden;
+    if (_barSyncQueued) return;
+    _barSyncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _barSyncQueued = false;
+      if (!mounted || _barHidden == _desiredBarHidden) return;
+      setState(() => _barHidden = _desiredBarHidden);
+    });
+  }
+
+  /// 底栏自动收放（[用户裁定 2026-12-03]）：只认窄屏、只认页面主滚动
+  /// （depth 0 纵向）。向下滚过阈值收起，向上滚过阈值或回到顶部滑回。
+  bool _onScroll(ScrollNotification n) {
+    if (!context.isMobile) return false;
+    if (n.depth != 0) return false;
+    if (n.metrics.axis != Axis.vertical) return false;
+    if (n.metrics.maxScrollExtent <= 0) return false;
+    if (widget.model.visualizerImmersive.value) return false;
+
+    if (n is ScrollStartNotification) {
+      _scrollAccum = 0;
+      return false;
+    }
+    if (n is ScrollUpdateNotification) {
+      final d = n.scrollDelta ?? 0;
+      if (d > 0) {
+        // 换向先清零：反向的第一段位移不该被上一段的反号抵消
+        _scrollAccum = _scrollAccum < 0 ? d : _scrollAccum + d;
+        if (!_barHidden && _scrollAccum > _kBarHideDelta) {
+          _scrollAccum = 0;
+          _queueBarState(true);
+        }
+      } else if (d < 0) {
+        _scrollAccum = _scrollAccum > 0 ? d : _scrollAccum + d;
+        if (_barHidden && _scrollAccum < -_kBarShowDelta) {
+          _scrollAccum = 0;
+          _queueBarState(false);
+        }
+      }
+    }
+    // 回到顶部一定要把底栏叫回来（否则用户在页首无处可点）。
+    if (_barHidden && n.metrics.extentBefore <= 0) {
+      _scrollAccum = 0;
+      _queueBarState(false);
+    }
+    return false;
+  }
+
+  String _labelOf(AppLocalizations l, AppPage page) => switch (page) {
+    AppPage.home => l.navHome,
+    AppPage.effects => l.navEffects,
+    AppPage.liveprog => l.navLiveprog,
+    AppPage.plugins => l.navPlugins,
+    AppPage.chain => l.navChain,
+    AppPage.visualizer => l.navVisualizer,
+  };
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final m = widget.model;
     final l = l10nOf(context);
-    final labels = [
-      l.navHome,
-      l.navEffects,
-      l.navLiveprog,
-      l.navPlugins,
-      l.navChain,
-      l.navVisualizer,
-    ];
     final isMobile = context.isMobile;
+    final page = _resolvePage(isMobile);
+    _syncPageAfterFrame(page);
+
+    final labels = <AppPage, String>{
+      for (final pg in AppPage.values) pg: _labelOf(l, pg),
+    };
     final railWidth = _railCollapsed ? AuraSize.railMinW : AuraSize.railW;
 
     return Scaffold(
@@ -156,53 +316,71 @@ class _AppShellState extends State<AppShell> {
           valueListenable: m.visualizerImmersive,
           builder: (_, immersive, _) {
             final showRail = !immersive && !isMobile;
-            final showBottomNav = !immersive && isMobile;
+            final showBottomNav = !immersive && isMobile && !_barHidden;
             return Stack(
               children: [
                 // 内容层：左/下留位随断点即时切换，不参与动画。若这里也用
                 // AnimatedPositioned，跨断点过程中内容会被逐帧压窄，
                 // 中途必然触发一次 RenderFlex 溢出（实测）。
+                //
+                // 底栏让位走内层 AnimatedPadding：只动纵向留白，不碰横向，
+                // 因此底栏自动收放时不会复现上面那个压窄溢出。
                 Positioned(
                   left: showRail ? railWidth + 1 : 0,
                   top: 0,
                   right: 0,
-                  bottom: showBottomNav ? _kBottomNavH : 0,
-                  child: Column(
-                    children: [
-                      // 仅视效沉浸档：折叠顶部状态栏
-                      if (!immersive) ...[
-                        _TopBar(
-                          model: m,
-                          onCycleTheme: _cycleTheme,
-                          onOpenSettings: _openSettings,
-                        ),
-                        Container(height: 1, color: p.hairline),
-                      ],
-                      Expanded(
-                        // P0-1（2026-10-23）：AnimatedSwitcher → IndexedStack。
-                        // 原实现切页销毁非当前页（initState 重跑、定时器重启、
-                        // settings 全量重建）；保活后切页零重建、滚动/展开态保留。
-                        // 配套：离屏页仍在树上——1s 心跳改走 hbTick 级联（P0-2），
-                        // 页面定时器按 model.visiblePage 门控，TickerMode 停离屏动画。
-                        child: IndexedStack(
-                          index: _index,
-                          children: [
-                            for (var i = 0; i < _pages.length; i++)
-                              TickerMode(
-                                enabled: i == _index,
-                                // 页面切换过渡动效：保持 IndexedStack 零重建保活优势，
-                                // 叠加 220ms 丝滑渐变与微上浮过渡，彻底消除突变生硬感。
-                                child: _PageTransitionChild(
-                                  active: i == _index,
-                                  child: i == _index || _pages[i] != null
-                                      ? _pageAt(i)
-                                      : const SizedBox.shrink(),
-                                ),
-                              ),
+                  bottom: 0,
+                  child: AnimatedPadding(
+                    duration: AuraDur.base,
+                    curve: AuraCurve.emphasized,
+                    padding: EdgeInsets.only(
+                      bottom: showBottomNav ? _kBottomNavH : 0,
+                    ),
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScroll,
+                      child: Column(
+                        children: [
+                          // 仅视效沉浸档：折叠顶部状态栏
+                          if (!immersive) ...[
+                            _TopBar(
+                              model: m,
+                              selectedPage: page,
+                              onCycleTheme: _cycleTheme,
+                              onOpenSettings: _openSettings,
+                              onOpenPlugins: PlatformProfile.supportsPlugins
+                                  ? () => _selectPage(AppPage.plugins)
+                                  : null,
+                            ),
+                            Container(height: 1, color: p.hairline),
                           ],
-                        ),
+                          Expanded(
+                            // P0-1（2026-10-23）：AnimatedSwitcher → IndexedStack。
+                            // 原实现切页销毁非当前页（initState 重跑、定时器重启、
+                            // settings 全量重建）；保活后切页零重建、滚动/展开态保留。
+                            // 配套：离屏页仍在树上——1s 心跳改走 hbTick 级联（P0-2），
+                            // 页面定时器按 model.visiblePage 门控，TickerMode 停离屏动画。
+                            child: IndexedStack(
+                              index: page.index,
+                              children: [
+                                for (var i = 0; i < _pages.length; i++)
+                                  TickerMode(
+                                    enabled: i == page.index,
+                                    // 页面切换过渡动效：保持 IndexedStack 零重建保活优势，
+                                    // 叠加 220ms 丝滑渐变与微上浮过渡，彻底消除突变生硬感。
+                                    child: _PageTransitionChild(
+                                      active: i == page.index,
+                                      child:
+                                          i == page.index || _pages[i] != null
+                                          ? _pageAt(i)
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 // 左栏：≥600 显示；<600 由底栏接管。隐藏时移出视口而非
@@ -222,20 +400,15 @@ class _AppShellState extends State<AppShell> {
                         children: [
                           _Rail(
                             key: const ValueKey<String>('shell.rail'),
+                            pages: _widePages,
                             labels: labels,
-                            destinations: _destinations,
-                            index: _index,
-                            onSelect: (i) => setState(() {
-                              _index = i;
-                              m.visiblePage.value = AppPage
-                                  .values[i]; // P0-1：定时器可见性门控 + R2 高频消费点门控
-                            }),
+                            current: page,
+                            onSelect: _selectPage,
                             model: m,
                             collapsed: _railCollapsed,
                             onToggle: () => setState(
                               () => _railCollapsed = !_railCollapsed,
                             ),
-                            onOpenSettings: _openSettings,
                           ),
                           Container(width: 1, color: p.hairline),
                         ],
@@ -243,13 +416,16 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ),
                 ),
-                // 底栏：仅 <600，滑入/滑出。6 项等分，360px 下每项 60px。
+                // 底栏：仅 <600。四项 + 中心圆形电源开关；滚动自动收放。
+                // 收起位移比栏高多让 48：开关带 accent 光晕（blur 16 + spread 1），
+                // 只移一个栏高时，光晕上缘会在屏幕底边透出一道极淡的绿边
+                // （真机实测 maxG≈38/255，切旁路后消失）。多推 48 彻底出屏。
                 AnimatedPositioned(
                   duration: AuraDur.base,
                   curve: AuraCurve.emphasized,
                   left: 0,
                   right: 0,
-                  bottom: showBottomNav ? 0 : -_kBottomNavH,
+                  bottom: showBottomNav ? 0 : -(_kBottomNavH + 48),
                   height: _kBottomNavH,
                   child: ExcludeSemantics(
                     excluding: !showBottomNav,
@@ -257,13 +433,11 @@ class _AppShellState extends State<AppShell> {
                       ignoring: !showBottomNav,
                       child: _BottomNav(
                         key: const ValueKey<String>('shell.bottomNav'),
+                        pages: _kNarrowPages,
                         labels: labels,
-                        destinations: _destinations,
-                        index: _index,
-                        onSelect: (i) => setState(() {
-                          _index = i;
-                          m.visiblePage.value = AppPage.values[i];
-                        }),
+                        current: page,
+                        onSelect: _selectPage,
+                        model: m,
                       ),
                     ),
                   ),
@@ -324,25 +498,23 @@ class _AppShellState extends State<AppShell> {
 /* ==================== 左栏 ==================== */
 
 class _Rail extends StatelessWidget {
-  final List<String> labels;
-  final List<({IconData icon, IconData active})> destinations;
-  final int index;
-  final ValueChanged<int> onSelect;
+  final List<AppPage> pages;
+  final Map<AppPage, String> labels;
+  final AppPage current;
+  final ValueChanged<AppPage> onSelect;
   final AppModel model;
   final bool collapsed;
   final VoidCallback onToggle;
-  final VoidCallback onOpenSettings;
 
   const _Rail({
     super.key,
+    required this.pages,
     required this.labels,
-    required this.destinations,
-    required this.index,
+    required this.current,
     required this.onSelect,
     required this.model,
     required this.collapsed,
     required this.onToggle,
-    required this.onOpenSettings,
   });
 
   @override
@@ -406,18 +578,18 @@ class _Rail extends StatelessWidget {
             ),
             child: Column(
               children: [
-                for (var i = 0; i < destinations.length; i++)
+                for (var i = 0; i < pages.length; i++)
                   Padding(
                     padding: EdgeInsets.only(
-                      bottom: i == destinations.length - 1 ? 0 : AuraSpace.xs,
+                      bottom: i == pages.length - 1 ? 0 : AuraSpace.xs,
                     ),
                     child: _NavItem(
-                      key: ValueKey<String>('shell.railNav.$i'),
-                      icon: destinations[i].icon,
-                      activeIcon: destinations[i].active,
-                      label: labels[i],
-                      selected: index == i,
-                      onTap: () => onSelect(i),
+                      key: ValueKey<String>('shell.railNav.${pages[i].name}'),
+                      icon: _navIcon(pages[i]),
+                      activeIcon: _navIcon(pages[i], active: true),
+                      label: labels[pages[i]] ?? '',
+                      selected: current == pages[i],
+                      onTap: () => onSelect(pages[i]),
                       collapsed: collapsed,
                     ),
                   ),
@@ -466,25 +638,59 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// <600 的底部导航：6 页等分，选中态用强调色药丸 + 图标切换。
-/// 触控目标高度 60（≥48dp），标签单行省略，避免窄屏横向溢出。
+/// 导航图标（宽/窄两套导航共用一张表，避免两处图标漂移）。
+({IconData icon, IconData active}) _navGlyphs(AppPage page) => switch (page) {
+  AppPage.home => (icon: Icons.home_outlined, active: Icons.home),
+  AppPage.effects => (icon: Icons.tune_outlined, active: Icons.tune),
+  AppPage.liveprog => (icon: Icons.code_rounded, active: Icons.code),
+  AppPage.plugins => (icon: Icons.extension, active: Icons.extension),
+  AppPage.chain => (icon: Icons.swap_vert, active: Icons.swap_vert),
+  AppPage.visualizer => (
+    icon: Icons.bar_chart_outlined,
+    active: Icons.bar_chart,
+  ),
+};
+
+IconData _navIcon(AppPage page, {bool active = false}) {
+  final g = _navGlyphs(page);
+  return active ? g.active : g.icon;
+}
+
+/// <600 的底部导航：效果 / 脚本 / [圆形电源开关] / 处理链 / 可视化。
+/// 触控目标高度 64（≥48dp），标签单行省略，避免窄屏横向溢出。
+///
+/// [用户裁定 2026-12-03] 窄屏不再有主页：主页的电源开关上移到这里，
+/// 语义与主页方形开关一致（亮 = 处理中、灭 = 旁路），只是改成圆形。
 class _BottomNav extends StatelessWidget {
-  final List<String> labels;
-  final List<({IconData icon, IconData active})> destinations;
-  final int index;
-  final ValueChanged<int> onSelect;
+  final List<AppPage> pages;
+  final Map<AppPage, String> labels;
+  final AppPage current;
+  final ValueChanged<AppPage> onSelect;
+  final AppModel model;
 
   const _BottomNav({
     super.key,
+    required this.pages,
     required this.labels,
-    required this.destinations,
-    required this.index,
+    required this.current,
     required this.onSelect,
+    required this.model,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    Widget item(AppPage page) => Expanded(
+      child: _BottomNavItem(
+        key: ValueKey<String>('shell.nav.${page.name}'),
+        icon: _navIcon(page),
+        activeIcon: _navIcon(page, active: true),
+        label: labels[page] ?? '',
+        selected: current == page,
+        onTap: () => onSelect(page),
+      ),
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: p.bg,
@@ -492,19 +698,109 @@ class _BottomNav extends StatelessWidget {
       ),
       child: Row(
         children: [
-          for (var i = 0; i < destinations.length; i++)
-            Expanded(
-              child: _BottomNavItem(
-                key: ValueKey<String>('shell.nav.$i'),
-                icon: destinations[i].icon,
-                activeIcon: destinations[i].active,
-                label: labels[i],
-                selected: i == index,
-                onTap: () => onSelect(i),
-              ),
-            ),
+          item(pages[0]),
+          item(pages[1]),
+          SizedBox(
+            width: _kBottomPowerSlotW,
+            child: Center(child: _BottomPowerSwitch(model: model)),
+          ),
+          item(pages[2]),
+          item(pages[3]),
         ],
       ),
+    );
+  }
+}
+
+/// 底栏中心大圆形电源开关（JamesDSP/Wavelet 同形态）。
+///
+/// 语义与主页方形开关一致：亮（accent 填充 + 光晕）= 处理中，灭 = 旁路。
+/// 引擎侧 bypass 语义不变，这里只是换了个形装。
+class _BottomPowerSwitch extends StatefulWidget {
+  final AppModel model;
+  const _BottomPowerSwitch({required this.model});
+
+  @override
+  State<_BottomPowerSwitch> createState() => _BottomPowerSwitchState();
+}
+
+class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final l = l10nOf(context);
+    return ListenableBuilder(
+      listenable: widget.model,
+      builder: (_, _) {
+        final processing = !widget.model.bypass;
+        final fg = processing ? p.accentContrast : p.textDim;
+        return Tooltip(
+          message: processing ? l.stateProcessing : l.stateBypass,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _hover = true),
+            onExit: (_) => setState(() {
+              _hover = false;
+              _down = false;
+            }),
+            child: Semantics(
+              button: true,
+              toggled: processing,
+              label: processing ? l.stateProcessing : l.stateBypass,
+              child: GestureDetector(
+                key: const ValueKey<String>('shell.bottomPower'),
+                // opaque：整圆可点，未 hover 的透明边也不能漏命中
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => setState(() => _down = true),
+                onTapUp: (_) => setState(() => _down = false),
+                onTapCancel: () => setState(() => _down = false),
+                onTap: () {
+                  DebugTrace.instance.tap('power', 'bottomCenter');
+                  widget.model.toggleBypass();
+                },
+                child: AnimatedScale(
+                  duration: AuraDur.instant,
+                  scale: _down ? 0.92 : 1.0,
+                  child: AnimatedContainer(
+                    duration: AuraDur.base,
+                    curve: AuraCurve.emphasized,
+                    width: _kBottomPowerD,
+                    height: _kBottomPowerD,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: processing ? p.accent : p.panelRaised,
+                      border: Border.all(
+                        color: processing
+                            ? p.accent
+                            : (_hover
+                                  ? p.textDim.withValues(alpha: 0.5)
+                                  : p.hairline),
+                      ),
+                      // 处理中给一圈柔和光晕：手机上没有延迟读数，
+                      // 这颗开关就是唯一"正在出声"的强信号。
+                      boxShadow: processing
+                          ? [
+                              BoxShadow(
+                                color: p.accent.withValues(
+                                  alpha: _hover ? 0.42 : 0.30,
+                                ),
+                                blurRadius: 16,
+                                spreadRadius: 1,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Icon(Icons.power_settings_new, size: 24, color: fg),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -843,12 +1139,20 @@ class _NavItemState extends State<_NavItem> {
 
 class _TopBar extends StatelessWidget {
   final AppModel model;
+  final AppPage selectedPage;
   final VoidCallback onCycleTheme;
   final VoidCallback onOpenSettings;
+
+  /// 插件页入口（窄屏专用：宽屏走左栏）。null = 本平台没有插件宿主，
+  /// 整颗图标不出现（Android/iOS/macOS 现状）。
+  final VoidCallback? onOpenPlugins;
+
   const _TopBar({
     required this.model,
+    required this.selectedPage,
     required this.onCycleTheme,
     required this.onOpenSettings,
+    this.onOpenPlugins,
   });
 
   @override
@@ -860,6 +1164,21 @@ class _TopBar extends StatelessWidget {
     // [用户裁定 2026-12-03] 窄屏把引擎状态徽标单独左对齐，右侧只留操作图标；
     // 宽屏仍由 Spacer 把「状态控制台 + 操作图标」整组推到右边，布局不变。
     final actions = <Widget>[
+      // 插件页在窄屏没有底栏位，改由这里进入（[用户裁定 2026-12-03]：
+      // 手机端用户极少用插件、Android 本就不支持）。选中态用 accent
+      // 区分「这是一页」而非一次性动作。
+      if (onOpenPlugins != null && compact) ...[
+        _IconAction(
+          key: const ValueKey<String>('shell.topAction.plugins'),
+          icon: selectedPage == AppPage.plugins
+              ? Icons.extension
+              : Icons.extension_outlined,
+          tooltip: l.navPlugins,
+          selected: selectedPage == AppPage.plugins,
+          onTap: onOpenPlugins!,
+        ),
+        const SizedBox(width: AuraSpace.sm),
+      ],
       // [用户裁定 2026-11-30] 预设入口常驻顶栏：随处点开预设
       // 面板（原效果器页底部常驻卡片已迁出），不再需要滚到底。
       _IconAction(
@@ -869,13 +1188,17 @@ class _TopBar extends StatelessWidget {
         onTap: () => showPresetSheet(context, model),
       ),
       const SizedBox(width: AuraSpace.sm),
-      _IconAction(
-        key: const ValueKey<String>('shell.topAction.theme'),
-        icon: Icons.palette_outlined,
-        tooltip: l.themeSwitchTip,
-        onTap: onCycleTheme,
-      ),
-      const SizedBox(width: AuraSpace.sm),
+      // [用户裁定 2026-12-03] 窄屏去掉配色快切：按钮太多，且设置→外观
+      // 有全套主题可选；宽屏不受影响。
+      if (!compact) ...[
+        _IconAction(
+          key: const ValueKey<String>('shell.topAction.theme'),
+          icon: Icons.palette_outlined,
+          tooltip: l.themeSwitchTip,
+          onTap: onCycleTheme,
+        ),
+        const SizedBox(width: AuraSpace.sm),
+      ],
       _IconAction(
         key: const ValueKey<String>('shell.topAction.settings'),
         icon: Icons.settings_outlined,
@@ -915,7 +1238,8 @@ class _TopBar extends StatelessWidget {
                     live: model.liveSpectrum,
                     latencyMs: model.latencyMs,
                     onToggleBypass: () => model.toggleBypass(),
-                    onRefreshLatency: () => model.refreshAllComponentLatencies(),
+                    onRefreshLatency: () =>
+                        model.refreshAllComponentLatencies(),
                   ),
                 ),
                 const SizedBox(width: AuraSpace.sm),
@@ -934,11 +1258,16 @@ class _IconAction extends StatefulWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+
+  /// 选中态（当前停在该页）：图标用 accent，证明它是个页面入口。
+  final bool selected;
+
   const _IconAction({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.selected = false,
   });
 
   @override
@@ -985,15 +1314,19 @@ class _IconActionState extends State<_IconAction> {
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: _hover
-                        ? hoverOn(p, alpha: 0.07)
-                        : Colors.transparent,
+                    color: widget.selected
+                        ? p.accent.withValues(alpha: 0.12)
+                        : (_hover
+                              ? hoverOn(p, alpha: 0.07)
+                              : Colors.transparent),
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
                   ),
                   child: Icon(
                     widget.icon,
                     size: 18,
-                    color: _hover ? p.text : p.textDim,
+                    color: widget.selected
+                        ? p.accent
+                        : (_hover ? p.text : p.textDim),
                   ),
                 ),
               ),

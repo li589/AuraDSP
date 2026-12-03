@@ -46,19 +46,23 @@ void main() {
 
     // 首次访问 Effects：同一帧内实例化（无占位闪烁）。
     // 用导航 key 而非图标定位：<600 底栏与左栏同时保活时图标会重复。
-    await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.1')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('shell.railNav.effects')),
+    );
     await tester.pump();
     expect(model.visiblePage.value, AppPage.effects);
     expect(find.byType(EffectsPage), findsOneWidget);
     expect(find.byType(VisualizerPage), findsNothing);
 
     // 回首页再切回：仍复用同一实例（保活语义不因惰性化而丢失）
-    await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.0')));
+    await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.home')));
     await tester.pump();
     final effectsWidget = tester.widget(
       find.byType(EffectsPage, skipOffstage: false),
     );
-    await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.1')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('shell.railNav.effects')),
+    );
     await tester.pump();
     expect(
       identical(

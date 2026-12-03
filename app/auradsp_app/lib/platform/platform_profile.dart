@@ -79,14 +79,14 @@ abstract final class PlatformProfile {
     String? dataDir,
     String? builtinResourcesDir,
   }) {
-    _overrideConfigDir =
-        (configDir != null && configDir.isNotEmpty) ? configDir : null;
-    _overrideDataDir =
-        (dataDir != null && dataDir.isNotEmpty) ? dataDir : null;
+    _overrideConfigDir = (configDir != null && configDir.isNotEmpty)
+        ? configDir
+        : null;
+    _overrideDataDir = (dataDir != null && dataDir.isNotEmpty) ? dataDir : null;
     _overrideBuiltinResourcesDir =
         (builtinResourcesDir != null && builtinResourcesDir.isNotEmpty)
-            ? builtinResourcesDir
-            : null;
+        ? builtinResourcesDir
+        : null;
   }
 
   /// Android/移动端内置资产解包根目录覆盖（无 EXE 旁目录的平台使用）。
@@ -105,8 +105,36 @@ abstract final class PlatformProfile {
 
   static bool get supportsBridges => Platform.isWindows;
 
-  /// VST3/CLAP 插件宿主管线可用（Windows 先行；其它平台后续独立立项）。
-  static bool get supportsPlugins => Platform.isWindows || Platform.isLinux;
+  /// 本平台插件宿主**实际可用**的格式白名单（能力驱动，不是平台名开关）。
+  ///
+  /// 口径来源：`engine/plugins/driver/plugin_driver_registry.cpp` ——
+  /// CLAP / VST3 恒注册，VST2 仅在 `_WIN32` / `__linux__` 注册；引擎
+  /// `formats/` 目录只有 clap / vst2 / vst3，没有 LV2 / AU。token 与
+  /// `PluginFormat.fromString` 的入参一致（vst3 / clap / vst2）。
+  ///
+  /// 返回空列表 = 本平台没有插件宿主运行时（Android / iOS / macOS 现状）：
+  /// UI 侧一律据此**整页隐藏插件页**（宽屏左栏不出现该项、窄屏顶栏不出现
+  /// 入口图标），不要写成"先显示再提示不支持"。
+  static List<String> get supportedPluginFormats {
+    final override = _pluginFormatsOverride;
+    if (override != null) return override;
+    if (Platform.isWindows || Platform.isLinux) {
+      return const <String>['vst3', 'clap', 'vst2'];
+    }
+    return const <String>[];
+  }
+
+  static List<String>? _pluginFormatsOverride;
+
+  /// 测试注入：模拟"平台无插件宿主"等分支（生产代码不得调用）。
+  @visibleForTesting
+  static void debugOverridePluginFormats(List<String>? formats) {
+    _pluginFormatsOverride = formats;
+  }
+
+  /// 插件页可达性：唯一判据是格式白名单非空。
+  /// VST3/CLAP（+VST2）插件宿主管线可用（Windows/Linux）。
+  static bool get supportsPlugins => supportedPluginFormats.isNotEmpty;
 
   /// 本地设备泵循环（AudioOut）可用。
   /// R4（M6 审查遗留）：与实现保持一致——Windows 走 WASAPI，Linux 走

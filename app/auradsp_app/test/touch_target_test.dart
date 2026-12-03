@@ -3,7 +3,6 @@
 // 规范：孤立图标 48×48（Material）；行内控件 44（Apple HIG）。指针环境保持
 // 设计尺寸不变。覆盖：InfoBadge、顶栏图标、底部导航、chip/分段/开关/下拉。
 import 'package:auradsp_app/core/design.dart';
-import 'package:auradsp_app/core/nav.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
@@ -132,7 +131,7 @@ void main() {
       expect(size.height, closeTo(48, 0.01));
     });
 
-    testWidgets('底栏六项每项命中区 ≥48×48', (tester) async {
+    testWidgets('底栏四项 + 中心圆形开关 命中区 ≥48×48', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -144,13 +143,20 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      for (var i = 0; i < AppPage.values.length; i++) {
+      // 2026-12-03：窄屏底栏去掉了主页与插件页，剩四项 + 中心电源开关
+      for (final name in const ['effects', 'liveprog', 'chain', 'visualizer']) {
         final size = tester.getSize(
-          find.byKey(ValueKey<String>('shell.nav.$i')),
+          find.byKey(ValueKey<String>('shell.nav.$name')),
         );
-        expect(size.width, greaterThanOrEqualTo(48), reason: '底栏第 $i 项过窄');
-        expect(size.height, greaterThanOrEqualTo(48), reason: '底栏第 $i 项过矮');
+        expect(size.width, greaterThanOrEqualTo(48), reason: '底栏 $name 项过窄');
+        expect(size.height, greaterThanOrEqualTo(48), reason: '底栏 $name 项过矮');
       }
+
+      final power = tester.getSize(
+        find.byKey(const ValueKey<String>('shell.bottomPower')),
+      );
+      expect(power.width, greaterThanOrEqualTo(48), reason: '中心开关过窄');
+      expect(power.height, greaterThanOrEqualTo(48), reason: '中心开关过矮');
     });
 
     testWidgets('行内控件：指针保持设计尺寸，触屏抬到 44', (tester) async {
