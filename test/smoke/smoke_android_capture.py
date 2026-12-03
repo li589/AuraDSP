@@ -11,6 +11,10 @@
   6. 引擎在 Android 上按抓取率建（不许沿用用户配置的 44.1k/96k：
      抓 48k 喂 96k 引擎会整体变调）；
   7. 捕获态只认原生推送，Dart 侧不轮询；无捕获能力的平台落 Null 端口。
+  8. 独占模式（B5a）：媒体压零 + 处理音走 STREAM_NOTIFICATION（S1 定稿，
+     无障碍流在本代 Android 别名到音乐流已判死）；前置检查不满足必须回落
+     混音；原音量持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；
+     音量键增量镜像到通知流。
 """
 import os
 import re
@@ -52,8 +56,10 @@ def main():
     capture = read(os.path.join(LIB, "platform", "capture", "android_audio_capture.dart"))
     isolate = read(os.path.join(LIB, "engine", "audio_isolate.dart"))
     state = read(os.path.join(LIB, "core", "state.dart"))
+    state_android = read(os.path.join(LIB, "core", "state", "state_audio_android.dart"))
     adapters = read(os.path.join(LIB, "platform", "adapters.dart"))
     engine_map = read(os.path.join(ENGINE, "auradsp_engine.map"))
+    exclusive = read(os.path.join(KOTLIN, "ExclusiveAudio.kt"))
 
     # 1. 权限与服务类型
     check(
@@ -161,8 +167,65 @@ def main():
         "os == 'android' ? AndroidAudioCapture() : const NullAudioCapture()" in adapters,
     )
     check(
-        "无能力平台 togglePower 退化为旁路",
-        "if (!audioCapture.supported)" in state,
+        "无能力平台 togglePower 退化为旁路（B2 起在 state_audio_android part）",
+        "if (!audioCapture.supported)" in state_android,
+    )
+
+    # 8. 独占模式（B5a，S1 定稿：媒体压零 + 通知流输出）
+    check(
+        "声明 MODIFY_AUDIO_SETTINGS（独占压零/恢复媒体流音量）",
+        "android.permission.MODIFY_AUDIO_SETTINGS" in manifest,
+    )
+    check(
+        "独占前置检查：铃声正常 + 通知未静音 + 通知音量 > 0",
+        "RINGER_MODE_NORMAL" in exclusive
+        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive
+        and "getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0" in exclusive,
+    )
+    check(
+        "独占输出走 USAGE_NOTIFICATION（无障碍流别名到音乐流，不得回退）",
+        "USAGE_NOTIFICATION" in service and "USAGE_ACCESSIBILITY" not in service,
+    )
+    check(
+        "媒体压零先落盘原值与标记（SharedPreferences）",
+        'PREFS = "auradsp_exclusive"' in exclusive and "KEY_ORIG_MUSIC" in exclusive,
+    )
+    check(
+        "恢复路径：停止捕获即回卷（stopCaptureInternal）",
+        "ExclusiveAudio.restore(this)" in service[service.find("private fun stopCaptureInternal"):],
+    )
+    check(
+        "恢复路径：泵异常中止也回卷",
+        "ExclusiveAudio.restore(this)" in service[service.find("catch (e: Throwable)"):],
+    )
+    check(
+        "恢复路径：启动兜底 restoreOnLaunch（进程被杀遗留标记）",
+        "restoreOnLaunch" in exclusive and "restoreOnLaunch" in activity,
+    )
+    check(
+        "音量键镜像：媒体增量转通知流后压回 0",
+        "volume-key mirror" in exclusive
+        and "setStreamVolume(AudioManager.STREAM_NOTIFICATION" in exclusive,
+    )
+    check(
+        "授权框返回后原生复核前置条件（期间铃声可能已变）",
+        "exclusive preconditions not met" in service,
+    )
+    check(
+        "Dart 侧独占参数透传（output/muteMedia）",
+        "'output': output" in capture and "'muteMedia': muteMedia" in capture,
+    )
+    check(
+        "canExclusive 通道两端一致",
+        '"canExclusive"' in activity and "invokeMethod<bool>('canExclusive')" in capture,
+    )
+    check(
+        "独占状态随捕获态推回 Dart（state/status 均带 exclusive）",
+        activity.count('"exclusive" to') >= 2 and "'exclusive'" in capture,
+    )
+    check(
+        "Dart 独占回落混音如实提示",
+        "已改用混音输出" in state_android,
     )
 
     print()

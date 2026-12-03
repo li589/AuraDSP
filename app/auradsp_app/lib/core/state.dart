@@ -503,6 +503,10 @@ class AppModel extends ChangeNotifier {
   /// 起停与异常都经 [AudioCapturePort.changes] 回写。
   bool captureOn = false;
 
+  /// 独占静音是否在生效（媒体压零 + 通知流输出）。原生在铃声切静音/
+  /// 振动时会自行解除并推送 exclusive=false，此处只跟随原生真值。
+  bool captureExclusive = false;
+
   /// 正在等系统授权框返回（已点开，尚未拿到结果）。
   bool _captureStarting = false;
 

@@ -22,6 +22,17 @@ class MainActivity : FlutterActivity() {
     private var pendingHandle = 0L
     private var pendingFrames = 256
     private var pendingSampleRate = 48000
+    private var pendingOutput = "music"
+    private var pendingMuteMedia = false
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 崩溃恢复（S1 设计）：上次独占压在捕获中被杀，媒体音量还停在 0，
+        // 而服务不会自启（START_NOT_STICKY）。捕获仍在跑时不能动音量。
+        if (!AuraForegroundService.capturing) {
+            ExclusiveAudio.restoreOnLaunch(applicationContext)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -156,11 +167,18 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                // 独占前置检查（S1）：铃声正常 + 通知未静音 + 通知音量 > 0。
+                // 查询本身无副作用，可随时问。
+                "canExclusive" -> result.success(
+                    ExclusiveAudio.canExclusive(applicationContext),
+                )
+
                 // 供启动时对齐状态：进程重启后 Dart 不知道服务是否还在捕获
                 "status" -> result.success(
                     mapOf(
                         "capturing" to AuraForegroundService.capturing,
                         "error" to AuraForegroundService.lastError,
+                        "exclusive" to AuraForegroundService.exclusive,
                     ),
                 )
 
@@ -168,10 +186,14 @@ class MainActivity : FlutterActivity() {
             }
         }
         // 服务态变化推回 Dart（不轮询）：捕获起停、被系统撤销、泵内异常都走这里。
-        AuraForegroundService.stateListener = { capturing, error ->
+        AuraForegroundService.stateListener = { capturing, error, exclusive ->
             capture.invokeMethod(
                 "state",
-                mapOf("capturing" to capturing, "error" to error),
+                mapOf(
+                    "capturing" to capturing,
+                    "error" to error,
+                    "exclusive" to exclusive,
+                ),
             )
         }
     }
@@ -188,6 +210,8 @@ class MainActivity : FlutterActivity() {
         pendingHandle = handle
         pendingFrames = (call.argument<Number>("frames"))?.toInt() ?: 256
         pendingSampleRate = (call.argument<Number>("sampleRate"))?.toInt() ?: 48000
+        pendingOutput = call.argument<String>("output") ?: "music"
+        pendingMuteMedia = call.argument<Boolean>("muteMedia") == true
 
         // 此刻 Activity 在前台，是通知权限唯一能弹出来的时机（M-A2 的教训）
         requestNotificationPermissionIfNeeded()
@@ -264,6 +288,8 @@ class MainActivity : FlutterActivity() {
                         pendingHandle,
                         pendingFrames,
                         pendingSampleRate,
+                        pendingOutput,
+                        pendingMuteMedia,
                     )
                     pending?.success(mapOf("started" to true, "error" to null))
                 } catch (e: Exception) {

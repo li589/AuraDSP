@@ -11,6 +11,8 @@
          只会一直回静音（真机实测 peak=0 且无任何异常），是最难查的一类失败。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 独占模式（S1）：压零/回卷媒体流音量、音量键增量镜像到通知流。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:label="@string/app_name"

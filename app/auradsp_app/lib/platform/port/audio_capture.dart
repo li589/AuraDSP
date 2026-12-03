@@ -21,11 +21,16 @@ class CaptureStartResult {
 
 /// 当前捕获态。被系统撤销投射、泵内异常都会经 [AudioCapturePort.changes]
 /// 推到这一层，UI 无需轮询。
+///
+/// [exclusive] = 独占静音正在生效（媒体流被压零、处理音走通知流）。
+/// 铃声切到静音/振动时原生会自行解除静音并把这里置 false —— UI 据此
+/// 提示「已回退混音」，不允许默默改变用户系统的音量状态。
 class CaptureStatus {
   final bool capturing;
   final String? error;
+  final bool exclusive;
 
-  const CaptureStatus(this.capturing, this.error);
+  const CaptureStatus(this.capturing, this.error, {this.exclusive = false});
 
   static const idle = CaptureStatus(false, null);
 }
@@ -34,12 +39,21 @@ abstract class AudioCapturePort {
   /// 该平台是否有 App 内捕获管线（决定 UI 是否把电源开关接到捕获上）。
   bool get supported;
 
+  /// 独占输出当前是否可用（Android：铃声正常 + 通知音量 > 0）。
+  /// 无独占概念的平台返回 false。
+  Future<bool> canExclusive();
+
   /// 发起捕获。[engineHandle] 是 Dart 侧 `auradsp_create` 的地址。
   /// 会弹系统授权框，因此调用方必须处于前台。
+  ///
+  /// [output]：处理音输出流，'music'（默认，混音）或 'notification'
+  /// （独占，静音媒体原声后走通知流）。[muteMedia]：是否把媒体流压零。
   Future<CaptureStartResult> start(
     int engineHandle, {
     int frames = 256,
     int sampleRate = 48000,
+    String output = 'music',
+    bool muteMedia = false,
   });
 
   Future<void> stop();
@@ -59,10 +73,15 @@ class NullAudioCapture implements AudioCapturePort {
   bool get supported => false;
 
   @override
+  Future<bool> canExclusive() async => false;
+
+  @override
   Future<CaptureStartResult> start(
     int engineHandle, {
     int frames = 256,
     int sampleRate = 48000,
+    String output = 'music',
+    bool muteMedia = false,
   }) async =>
       const CaptureStartResult(false, 'unsupported');
 

@@ -13,6 +13,10 @@ extension AudioAndroidState on AppModel {
   /// Android = 起停无 Root 捕获：开关语义统一为「是否在接管声音」——
   /// 捕获起来就把引擎从旁路放出来，停掉捕获就回旁路。否则会出现
   /// 开关是灭的、声音却还在被处理（或者反过来）的自相矛盾。
+  ///
+  /// 独占（`rootless` 模式）：媒体流压零、处理音走通知流（S1 定稿）。
+  /// 前置不满足（铃声静音/振动或通知音量为 0）时不压音量，按混音启动
+  /// 并如实提示——绝不留下「模式写着独占、实际有重叠」的静默假象。
   Future<void> togglePower() async {
     if (!audioCapture.supported) {
       toggleBypass();
@@ -22,6 +26,7 @@ extension AudioAndroidState on AppModel {
       await audioCapture.stop();
       // 原生随后还会推一次 capturing=false；本地先落地，避免开关抖动
       captureOn = false;
+      captureExclusive = false;
       _setBypass(true);
       _notifyUi();
       return;
@@ -30,6 +35,18 @@ extension AudioAndroidState on AppModel {
       postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
       return;
     }
+    // 独占仅 rootless（其余模式：Shizuku 未实装、Root 走效果通道）。
+    var output = 'music';
+    var mute = false;
+    String? exclusiveFallback;
+    if (audioMode == 'rootless') {
+      if (await audioCapture.canExclusive()) {
+        output = 'notification';
+        mute = true;
+      } else {
+        exclusiveFallback = '独占不可用（铃声为静音/振动或通知音量为 0），已按混音模式启动';
+      }
+    }
     // 授权框一开 App 就进 paused，生命周期侧会去停保活服务；先置位让那边
     // 别停，否则授权回来时服务已被销毁，捕获刚起步就被掐掉。
     _captureStarting = true;
@@ -37,14 +54,21 @@ extension AudioAndroidState on AppModel {
       engineHandle,
       frames: kAndroidCaptureFrames,
       sampleRate: kAndroidCaptureRate,
+      output: output,
+      muteMedia: mute,
     );
     _captureStarting = false;
     if (r.started) {
       // 服务已受理（授权通过）；泵真正跑起来还会推一次 state 确认。
       // 这里先置位是为了让 UI 立刻有反馈，后续失败由 state 的 error 纠正。
       captureOn = true;
+      captureExclusive = mute;
       _setBypass(false);
-      postNotice('已开始处理系统音频');
+      postNotice(
+          mute
+              ? '已开始独占处理系统音频'
+              : (exclusiveFallback ?? '已开始处理系统音频'),
+          level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
     } else if (r.error == 'denied') {
       postNotice('未授予捕获权限，保持旁路', level: NoticeLevel.warning);
     } else if (r.error == 'superseded') {
@@ -57,11 +81,18 @@ extension AudioAndroidState on AppModel {
 
   /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
   void _onCaptureStatus(CaptureStatus s) {
+    final wasExclusive = captureExclusive;
     captureOn = s.capturing;
+    captureExclusive = s.exclusive;
     if (s.error != null) {
       postNotice(_captureErrorText(s.error!), level: NoticeLevel.warning);
       // 捕获被系统掐掉后引擎不该继续挂着"处理中"的假象
       _setBypass(true);
+    } else if (wasExclusive && !s.exclusive && s.capturing) {
+      // 独占失效两条来路：启动时原生复核不满足（从未压过音量）、或运行中
+      // 铃声切到静音/振动（原生已还原媒体音量）。统一按「改混音输出」表述。
+      postNotice('独占输出不可用（铃声为静音/振动或通知音量为 0），已改用混音输出',
+          level: NoticeLevel.warning);
     }
     _notifyUi();
   }

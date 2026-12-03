@@ -23,15 +23,17 @@ class AndroidAudioCapture implements AudioCapturePort {
 
   bool _capturing = false;
   String? _error;
+  bool _exclusive = false;
 
   AndroidAudioCapture() {
-    // 原生侧主动推：捕获起停、用户撤销投射、泵内异常。
+    // 原生侧主动推：捕获起停、用户撤销投射、泵内异常、独占解除。
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'state') return null;
       final map = (call.arguments as Map?) ?? const {};
       _capturing = map['capturing'] == true;
       _error = map['error'] as String?;
-      _controller.add(CaptureStatus(_capturing, _error));
+      _exclusive = map['exclusive'] == true;
+      _controller.add(CaptureStatus(_capturing, _error, exclusive: _exclusive));
       return null;
     });
   }
@@ -43,10 +45,24 @@ class AndroidAudioCapture implements AudioCapturePort {
   Stream<CaptureStatus> get changes => _controller.stream;
 
   @override
+  Future<bool> canExclusive() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('canExclusive');
+      return ok == true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
   Future<CaptureStartResult> start(
     int engineHandle, {
     int frames = 256,
     int sampleRate = 48000,
+    String output = 'music',
+    bool muteMedia = false,
   }) async {
     if (engineHandle == 0) {
       return const CaptureStartResult(false, 'no_engine');
@@ -56,11 +72,14 @@ class AndroidAudioCapture implements AudioCapturePort {
         'handle': engineHandle,
         'frames': frames,
         'sampleRate': sampleRate,
+        'output': output,
+        'muteMedia': muteMedia,
       });
       final started = raw?['started'] == true;
       final error = raw?['error'] as String?;
       _capturing = started;
       _error = started ? null : error;
+      _exclusive = started && muteMedia;
       return CaptureStartResult(started, error);
     } on PlatformException catch (e) {
       return CaptureStartResult(false, e.message ?? e.code);
@@ -79,6 +98,7 @@ class AndroidAudioCapture implements AudioCapturePort {
       // 同理
     }
     _capturing = false;
+    _exclusive = false;
   }
 
   @override
@@ -87,11 +107,12 @@ class AndroidAudioCapture implements AudioCapturePort {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>('status');
       _capturing = raw?['capturing'] == true;
       _error = raw?['error'] as String?;
+      _exclusive = raw?['exclusive'] == true;
     } on PlatformException {
       // 拿不到就按未知处理，不谎报
     } on MissingPluginException {
       // 同上
     }
-    return CaptureStatus(_capturing, _error);
+    return CaptureStatus(_capturing, _error, exclusive: _exclusive);
   }
 }

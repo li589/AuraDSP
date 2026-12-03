@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -56,6 +57,12 @@ class AuraForegroundService : Service() {
         const val EXTRA_FRAMES = "frames"
         const val EXTRA_SAMPLE_RATE = "sampleRate"
 
+        /** 处理音输出流：'music'（混音，默认）或 'notification'（独占）。 */
+        const val EXTRA_OUTPUT = "output"
+
+        /** 是否压零媒体音量（独占）。实际生效还要过 [ExclusiveAudio.canExclusive]。 */
+        const val EXTRA_MUTE_MEDIA = "muteMedia"
+
         /** 当前是否有实例在跑（Dart 侧 start 幂等判断用）。 */
         @Volatile
         var running: Boolean = false
@@ -64,6 +71,11 @@ class AuraForegroundService : Service() {
         /** 是否正在捕获+处理。 */
         @Volatile
         var capturing: Boolean = false
+            private set
+
+        /** 独占静音是否在生效（媒体压零 + 通知流输出）。 */
+        @Volatile
+        var exclusive: Boolean = false
             private set
 
         /**
@@ -85,13 +97,14 @@ class AuraForegroundService : Service() {
          * 状态回调（主线程）：MainActivity 装一个转发到 MethodChannel 的 lambda，
          * 让 Dart 不必轮询。同进程静态引用，不引入 LocalBroadcastManager 依赖。
          */
-        var stateListener: ((Boolean, String?) -> Unit)? = null
+        var stateListener: ((Boolean, String?, Boolean) -> Unit)? = null
 
         private fun publishState(isCapturing: Boolean, error: String?) {
             capturing = isCapturing
             lastError = error
+            val ex = exclusive
             val cb = stateListener ?: return
-            Handler(Looper.getMainLooper()).post { cb(isCapturing, error) }
+            Handler(Looper.getMainLooper()).post { cb(isCapturing, error, ex) }
         }
 
         fun start(context: Context) {
@@ -115,6 +128,8 @@ class AuraForegroundService : Service() {
             handle: Long,
             frames: Int,
             sampleRate: Int,
+            output: String,
+            muteMedia: Boolean,
         ) {
             val intent = Intent(context, AuraForegroundService::class.java).apply {
                 action = ACTION_START_CAPTURE
@@ -123,6 +138,8 @@ class AuraForegroundService : Service() {
                 putExtra(EXTRA_HANDLE, handle)
                 putExtra(EXTRA_FRAMES, frames)
                 putExtra(EXTRA_SAMPLE_RATE, sampleRate)
+                putExtra(EXTRA_OUTPUT, output)
+                putExtra(EXTRA_MUTE_MEDIA, muteMedia)
             }
             context.startForegroundService(intent)
         }
@@ -284,6 +301,8 @@ class AuraForegroundService : Service() {
         val sampleRate = intent.getIntExtra(EXTRA_SAMPLE_RATE, 48000)
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
+        val output = intent.getStringExtra(EXTRA_OUTPUT) ?: "music"
+        val muteMedia = intent.getBooleanExtra(EXTRA_MUTE_MEDIA, false)
 
         if (handle == 0L || resultData == null) {
             fail("bad_args", keepForeground = false)
@@ -337,16 +356,33 @@ class AuraForegroundService : Service() {
             return
         }
 
-        // 3) 建 AudioRecord / AudioTrack
+        // 3) 独占决策（S1 定稿）：授权框期间铃声状态可能已变，对前置条件
+        // 再核对一次。不满足就不压媒体音量、输出路也用混音流——绝不制造
+        // 「模式写独占、实际听不见或原声重叠」的静默假象。
+        var exclusiveOutput = muteMedia && output == "notification" &&
+            ExclusiveAudio.canExclusive(this)
+        if (muteMedia && !exclusiveOutput) {
+            Log.w(TAG, "exclusive preconditions not met; falling back to mixing output")
+        }
+
+        // 4) 建 AudioRecord / AudioTrack
         val record: AudioRecord
         val out: AudioTrack
         try {
             record = buildRecorder(mp, sampleRate, frames)
-            out = buildTrack(sampleRate, frames)
+            out = buildTrack(sampleRate, frames, notification = exclusiveOutput)
         } catch (e: Exception) {
             fail("audio_device: ${e.message}", keepForeground = false)
             return
         }
+
+        // 5) 压零媒体流。失败则原声仍在，独占名不副实——如实降级标注，
+        // 处理音继续走通知流（音量 > 0 已确认，仍可闻）。
+        if (exclusiveOutput && !ExclusiveAudio.mute(this)) {
+            Log.w(TAG, "exclusive mute failed after track built; flag cleared")
+            exclusiveOutput = false
+        }
+        exclusive = exclusiveOutput
 
         generation += 1
         val myGen = generation
@@ -368,7 +404,21 @@ class AuraForegroundService : Service() {
                 var firstBlock = true
                 var silentBlocks = 0
                 var blocks = 0
+                var lastGuardMs = 0L
                 while (generation == myGen && !Thread.currentThread().isInterrupted) {
+                    // 独占守护（≈1s 一次，不走 RT 关键路径）：铃声切静音/振动
+                    // → 恢复媒体音量并告知 Dart 改混音；用户按音量键 → 增量
+                    // 镜像到通知流再压回 0（音量键调"处理音"的直觉）。
+                    if (exclusive) {
+                        val nowMs = SystemClock.uptimeMillis()
+                        if (nowMs - lastGuardMs >= 1000) {
+                            lastGuardMs = nowMs
+                            if (!ExclusiveAudio.maintain(this)) {
+                                exclusive = false
+                                publishState(true, null)
+                            }
+                        }
+                    }
                     inBuf.clear()
                     // 非阻塞读：READ_BLOCKING 在混音面没有生产者时会永久挂住
                     // （真机实测：授权、服务、投射都正常，read 却再不返回，
@@ -429,6 +479,9 @@ class AuraForegroundService : Service() {
                 }
             } catch (e: Throwable) {
                 if (generation == myGen) {
+                    // 泵异常中止同样是独占恢复点：媒体音量不允许悬在 0
+                    ExclusiveAudio.restore(this)
+                    exclusive = false
                     postError("pump_failed: ${e.message}")
                 }
             } finally {
@@ -475,15 +528,26 @@ class AuraForegroundService : Service() {
         return record
     }
 
-    private fun buildTrack(sampleRate: Int, frames: Int): AudioTrack {
+    /**
+     * [notification] = 独占输出：走 USAGE_NOTIFICATION（STREAM_NOTIFICATION
+     * 独立音量桶）。S1 实测 ACCESSIBILITY 在本代 Android 别名到音乐流，
+     * 媒体压零后同步静默，故独占只能走通知流。
+     */
+    private fun buildTrack(sampleRate: Int, frames: Int, notification: Boolean): AudioTrack {
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
             .setSampleRate(sampleRate)
             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .build()
-        val attrsBuilder = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        val attrsBuilder = if (notification) {
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        } else {
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // 第二道防线：禁止 AudioPlaybackCapture 把 AuraDSP 自己写回的
             // 处理音频再录进来（AudioRecord config 也会 excludeUid）。
@@ -547,6 +611,10 @@ class AuraForegroundService : Service() {
             mp?.stop()
         } catch (_: Exception) {
         }
+        // 独占静音的停顿回卷点：停止捕获/服务销毁/投射撤销都经这里。
+        // 进程被杀的极端路径由 prefs 标记 + 下次启动 restoreOnLaunch 兜底。
+        ExclusiveAudio.restore(this)
+        exclusive = false
         if (error != null) postError(error) else publishState(false, null)
         // 捕获停止后服务继续以保活态存在（App 可能还在后台），通知同步改回空闲
         if (running) promoteForeground(capturingService = false)

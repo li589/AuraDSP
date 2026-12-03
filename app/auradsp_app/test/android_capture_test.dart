@@ -18,16 +18,24 @@ const _channel = MethodChannel('com.auradsp/capture');
 
 /// 假端口：记录调用并按预设返回。
 class _FakeCapture implements AudioCapturePort {
-  _FakeCapture({this.supported = true, this.result = const CaptureStartResult.ok()});
+  _FakeCapture({
+    this.supported = true,
+    this.result = const CaptureStartResult.ok(),
+    this.exclusiveAvailable = true,
+  });
 
   @override
   final bool supported;
   CaptureStartResult result;
+  bool exclusiveAvailable;
   int startCalls = 0;
   int stopCalls = 0;
+  int canExclusiveCalls = 0;
   int lastHandle = -1;
   int lastFrames = -1;
   int lastRate = -1;
+  String? lastOutput;
+  bool? lastMuteMedia;
   final StreamController<CaptureStatus> _c =
       StreamController<CaptureStatus>.broadcast();
 
@@ -37,12 +45,23 @@ class _FakeCapture implements AudioCapturePort {
   void push(CaptureStatus s) => _c.add(s);
 
   @override
+  Future<bool> canExclusive() async {
+    canExclusiveCalls++;
+    return exclusiveAvailable;
+  }
+
+  @override
   Future<CaptureStartResult> start(int engineHandle,
-      {int frames = 256, int sampleRate = 48000}) async {
+      {int frames = 256,
+      int sampleRate = 48000,
+      String output = 'music',
+      bool muteMedia = false}) async {
     startCalls++;
     lastHandle = engineHandle;
     lastFrames = frames;
     lastRate = sampleRate;
+    lastOutput = output;
+    lastMuteMedia = muteMedia;
     return result;
   }
 
@@ -235,6 +254,85 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(m.captureOn, isFalse);
       expect(m.bypass, isTrue, reason: '捕获被掐掉后不能还挂着处理中的假象');
+    });
+  });
+
+  group('AppModel.togglePower 独占语义（B5a）', () {
+    test('rootless 且前置满足：通知流输出 + 压零媒体 + exclusive 置位', () async {
+      final fake = _FakeCapture(exclusiveAvailable: true);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(fake.canExclusiveCalls, 1);
+      expect(fake.lastOutput, 'notification');
+      expect(fake.lastMuteMedia, isTrue);
+      expect(m.captureExclusive, isTrue);
+    });
+
+    test('rootless 但前置不满足：回落混音且捕获照常', () async {
+      final fake = _FakeCapture(exclusiveAvailable: false);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(fake.lastOutput, 'music');
+      expect(fake.lastMuteMedia, isFalse);
+      expect(m.captureExclusive, isFalse);
+      expect(m.captureOn, isTrue);
+    });
+
+    test('非 rootless 模式不询问独占，一律混音', () async {
+      final fake = _FakeCapture(exclusiveAvailable: true);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless_shizuku';
+      await m.togglePower();
+      expect(fake.canExclusiveCalls, 0);
+      expect(fake.lastOutput, 'music');
+      expect(fake.lastMuteMedia, isFalse);
+    });
+
+    test('停止捕获：exclusive 归零', () async {
+      final fake = _FakeCapture(exclusiveAvailable: true);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(m.captureExclusive, isTrue);
+      await m.togglePower();
+      expect(m.captureExclusive, isFalse);
+    });
+
+    test('运行中独占失效（原生推 exclusive=false）：状态跟随且保持捕获', () async {
+      final fake = _FakeCapture(exclusiveAvailable: true);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(m.captureExclusive, isTrue);
+      fake.push(const CaptureStatus(true, null));
+      await Future<void>.delayed(Duration.zero);
+      expect(m.captureExclusive, isFalse);
+      expect(m.captureOn, isTrue, reason: '独占失效不等于停止捕获');
+    });
+
+    test('原生推 exclusive=true：状态如实跟随', () async {
+      final fake = _FakeCapture(exclusiveAvailable: false);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+      await m.togglePower();
+      expect(m.captureExclusive, isFalse);
+      fake.push(const CaptureStatus(true, null, exclusive: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(m.captureExclusive, isTrue);
     });
   });
 }
