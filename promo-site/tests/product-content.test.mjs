@@ -45,6 +45,22 @@ test('separates released and in-development status on the roadmap', () => {
   }
 });
 
+test('lists all 23 effect units in the feature inventory', () => {
+  assert.equal((html.match(/data-fx-unit/g) || []).length, 23);
+  assert.match(html, /class="fx-inventory"/);
+  assert.match(html, /class="fx-group is-classic"/);
+  assert.doesNotMatch(html, /effects-chain-preview|chain-flow/);
+  for (const name of ['噪声门 / 齿音消除', '心理声学低音', '任意响应 EQ', 'DDC 空间校正', 'EEL2 脚本', '串扰消除', '多声道混响', '等响度补偿']) {
+    assert.ok(html.includes(name), `effect unit is missing: ${name}`);
+  }
+  assert.match(styles, /\.fx-inventory\s*\{/);
+  assert.match(styles, /\.fx-unit-name/);
+  assert.doesNotMatch(styles, /effects-chain-preview|\.chain-flow/);
+  for (const key of ['噪声门 / 齿音消除', '心理声学低音', '输出级 · 增益与限幅', '23 个处理单元']) {
+    assert.ok(script.includes(`'${key}'`), `effect unit translation is missing: ${key}`);
+  }
+});
+
 test('links every documentation entry to the standalone manual', () => {
   assert.equal((html.match(/data-doc="/g) || []).length, 24);
   assert.match(html, /href="\.\/docs\.html"/);

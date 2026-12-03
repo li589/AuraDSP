@@ -257,30 +257,66 @@
         <!-- 效果器 -->
         <article class="feature-detail reveal" id="feature-effects">
           <div class="feature-visual">
-            <div class="effects-chain-preview" role="img" aria-label="音频从输入开始，依次经过前级、均衡、动态和空间处理，最后由主输出限幅">
-              <div class="chain-header"><span>REAL-TIME SIGNAL PATH</span><span class="chain-live"><i></i> AUDIO ENGINE</span></div>
-              <div class="chain-flow">
-                <div class="chain-node chain-source"><span class="chain-index">IN</span><strong>输入</strong><small>音源 / 设备</small><span class="chain-meter"><i></i><i></i><i></i><i></i><i></i></span></div>
-                <span class="chain-connector" aria-hidden="true"><i></i></span>
-                <div class="chain-group"><span class="chain-group-label">PRE <small>信号整形</small></span><div class="chain-node" data-stage="gate"><span class="chain-index">01</span><strong>前级与门限</strong><small>增益 · 降噪</small><span class="chain-mini-curve curve-pre"></span></div><span class="chain-connector" aria-hidden="true"><i></i></span><div class="chain-node" data-stage="eq"><span class="chain-index">02</span><strong>均衡</strong><small>滤波 · 动态 EQ</small><span class="chain-mini-curve curve-eq"></span></div></div>
-                <span class="chain-connector" aria-hidden="true"><i></i></span>
-                <div class="chain-group"><span class="chain-group-label">FX <small>音色与空间</small></span><div class="chain-node" data-stage="comp"><span class="chain-index">03</span><strong>动态处理</strong><small>压缩 · 激励</small><span class="chain-mini-curve curve-comp"></span></div><span class="chain-connector" aria-hidden="true"><i></i></span><div class="chain-node" data-stage="spatial"><span class="chain-index">04</span><strong>空间效果</strong><small>卷积 · 环绕</small><span class="chain-mini-curve curve-space"></span></div></div>
-                <span class="chain-connector" aria-hidden="true"><i></i></span>
-                <div class="chain-node chain-master"><span class="chain-index">OUT</span><strong>主输出</strong><small>限幅 · 监听</small><span class="chain-meter"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="fx-inventory" role="group" aria-label="23 个效果单元清单">
+              <div class="fx-inventory-head">
+                <span class="fx-inventory-title">EFFECT UNITS</span>
+                <span class="fx-inventory-count">23 个处理单元</span>
+                <span class="fx-live"><i></i> AUDIO ENGINE</span>
               </div>
-              <div class="chain-footer"><span>48 kHz</span><span>FLOAT · STEREO</span><span>排序可调</span></div>
+
+              <div class="fx-group">
+                <div class="fx-group-head"><span class="fx-group-tag">PRE</span><span class="fx-group-name">前级整形</span><span class="fx-group-count">6</span></div>
+                <ul class="fx-units">
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">01</span><span class="fx-unit-name">噪声门 / 齿音消除</span><span class="fx-unit-en">Gate · De-esser</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">02</span><span class="fx-unit-name">独立滤波</span><span class="fx-unit-en">HP / LP / BP</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">03</span><span class="fx-unit-name">低音单声道</span><span class="fx-unit-en">Bass mono</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">04</span><span class="fx-unit-name">低频搁架</span><span class="fx-unit-en">Low shelf</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">05</span><span class="fx-unit-name">动态均衡</span><span class="fx-unit-en">Dynamic EQ</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">06</span><span class="fx-unit-name">心理声学低音</span><span class="fx-unit-en">Psycho bass</span></li>
+                </ul>
+              </div>
+
+              <div class="fx-group is-classic">
+                <div class="fx-group-head"><span class="fx-group-tag">CLASSIC</span><span class="fx-group-name">经典算法链</span><span class="fx-group-count">12 · 可重排序</span></div>
+                <ul class="fx-units">
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">07</span><span class="fx-unit-name">电子管模拟</span><span class="fx-unit-en">Tube</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">08</span><span class="fx-unit-name">低音增强</span><span class="fx-unit-en">Bass enhance</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">09</span><span class="fx-unit-name">图形均衡</span><span class="fx-unit-en">Graphic EQ</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">10</span><span class="fx-unit-name">动态压限器</span><span class="fx-unit-en">Compressor</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">11</span><span class="fx-unit-name">任意响应 EQ</span><span class="fx-unit-en">Arbmag EQ</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">12</span><span class="fx-unit-name">卷积</span><span class="fx-unit-en">Convolution</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">13</span><span class="fx-unit-name">DDC 空间校正</span><span class="fx-unit-en">VDC / DDC</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">14</span><span class="fx-unit-name">EEL2 脚本</span><span class="fx-unit-en">Liveprog</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">15</span><span class="fx-unit-name">串扰消除</span><span class="fx-unit-en">Crossfeed</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">16</span><span class="fx-unit-name">立体声展宽</span><span class="fx-unit-en">Stereo width</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">17</span><span class="fx-unit-name">混响</span><span class="fx-unit-en">Reverb</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">18</span><span class="fx-unit-name">输出级 · 增益与限幅</span><span class="fx-unit-en">Post · Limiter</span></li>
+                </ul>
+              </div>
+
+              <div class="fx-group">
+                <div class="fx-group-head"><span class="fx-group-tag">POST</span><span class="fx-group-name">后级与空间</span><span class="fx-group-count">5</span></div>
+                <ul class="fx-units">
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">19</span><span class="fx-unit-name">哈斯环绕</span><span class="fx-unit-en">Haas</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">20</span><span class="fx-unit-name">空间音效</span><span class="fx-unit-en">Spatial</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">21</span><span class="fx-unit-name">激励器</span><span class="fx-unit-en">Exciter</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">22</span><span class="fx-unit-name">多声道混响</span><span class="fx-unit-en">MC reverb</span></li>
+                  <li class="fx-unit" data-fx-unit><span class="fx-unit-index">23</span><span class="fx-unit-name">等响度补偿</span><span class="fx-unit-en">Loudness</span></li>
+                </ul>
+              </div>
+
+              <div class="fx-inventory-foot"><span>48 kHz</span><span>FLOAT · STEREO</span><span>每级独立启停</span></div>
             </div>
-            <p class="chain-note">效果按实时音频路径串接，支持在处理链中调整顺序。</p>
           </div>
           <div class="feature-text">
             <span class="feature-num">02</span>
             <h3>23 个效果单元</h3>
-            <p>从门限、滤波到动态均衡、卷积混响，覆盖音频处理全链路。11 个自研 TU + 12 级经典算法链，可按需求自由重排序。</p>
+            <p>共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级可重排序，后级 5 个自研单元。</p>
             <ul class="feature-list">
-              <li>噪声门、齿音消除、动态均衡器</li>
-              <li>卷积混响、DDC 空间校正</li>
-              <li>哈斯环绕、空间音效、高频激励器</li>
-              <li>前瞻限幅器、等响度补偿</li>
+              <li>11 个自研单元 + 12 级经典算法链</li>
+              <li>经典链 12 级可在处理链中自由重排序</li>
+              <li>每级独立旁路，参数立即生效</li>
+              <li>插件 4 槽 × 5 级插入点另计</li>
             </ul>
           </div>
         </article>
