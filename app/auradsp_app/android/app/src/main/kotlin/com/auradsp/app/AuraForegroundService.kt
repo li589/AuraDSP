@@ -144,6 +144,15 @@ class AuraForegroundService : Service() {
     @Volatile
     private var generation = 0
 
+    /**
+     * 主动收尾标记：我们自己调 MediaProjection.stop() 时系统会回调
+     * onStop——那是「停止的后果」，不是「系统撤销」。此前不做区分，
+     * 用户点电源关闭也会弹「系统已撤销捕获」，把正常操作报成故障
+     * （2026-12-03 ACE6T 真机实报）。start 时复位。
+     */
+    @Volatile
+    private var internalStop = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -268,6 +277,7 @@ class AuraForegroundService : Service() {
         stopCaptureInternal(error = null)
         // 从这一刻起服务不许被「回到前台」停掉：授权已给，泵马上就起
         engaged = true
+        internalStop = false
 
         val handle = intent.getLongExtra(EXTRA_HANDLE, 0L)
         val frames = intent.getIntExtra(EXTRA_FRAMES, 256)
@@ -309,6 +319,8 @@ class AuraForegroundService : Service() {
         // 用户从系统 UI 撤销投射时，系统回调这里；必须尽早注册
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                // 主动 stop() 的回调不再当作「系统撤销」上报（见 internalStop）。
+                if (internalStop) return
                 stopCaptureInternal(error = "projection_stopped")
             }
         }, Handler(Looper.getMainLooper()))
@@ -402,11 +414,13 @@ class AuraForegroundService : Service() {
                     // 抓取后 1s / 2s / 10s 各留一次采样，够定位"有没有数据"，
                     // 又不会在正常运行时刷屏。out 峰值 = 引擎出来的声音，
                     // 与 in 峰值并列才能区分"没抓到"和"抓到了但引擎没输出"。
+                    // underrun 计数用于验证 2 块缓冲在真机上的余量。
                     if (blocks == 187 || blocks == 375 || blocks == 1875) {
                         Log.i(
                             TAG,
                             "capture sample at block $blocks: in=$peak " +
-                                "out=${readPeak(outBuf, gotFrames)}",
+                                "out=${readPeak(outBuf, gotFrames)} " +
+                                "trackUnderrun=${out.underrunCount}",
                         )
                     }
                     outBuf.position(0)
@@ -445,7 +459,10 @@ class AuraForegroundService : Service() {
             AudioFormat.CHANNEL_IN_STEREO,
             AudioFormat.ENCODING_PCM_FLOAT,
         )
-        val want = (frames * 2 * 4 * 4).coerceAtLeast(if (minBuf > 0) minBuf else 0)
+        // 2 块（≈10.7ms @48k）而非 4 块：rootless 的处理声与原声并行，
+        // 捕获+输出缓冲之和直接决定两路的时间差（听觉上是回声/梳状感的
+        // 主要来源）。HAL 最小需求仍由 minBuf 兜底。
+        val want = (frames * 2 * 4 * 2).coerceAtLeast(if (minBuf > 0) minBuf else 0)
         val record = AudioRecord.Builder()
             .setAudioFormat(format)
             .setBufferSizeInBytes(want)
@@ -473,6 +490,8 @@ class AuraForegroundService : Service() {
             attrsBuilder.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
         }
         val attrs = attrsBuilder.build()
+        // 输出侧保留 4 块：2 块实测 10s 内 4 次 underrun（ACE6T），断续
+        // 爆音比重叠感更烦人。延迟收益由录音侧 2 块承担，这里稳定优先。
         val want = (frames * 2 * 4 * 4).coerceAtLeast(
             AudioTrack.getMinBufferSize(
                 sampleRate,
@@ -507,6 +526,9 @@ class AuraForegroundService : Service() {
 
     private fun stopCaptureInternal(error: String?) {
         if (capturing || engaged) Log.i(TAG, "capture stopping: ${error ?: "requested"}")
+        // 进入本函数即表明停止是「已受理的决定」（主动或故障上报），
+        // 随后 mp.stop() 触发的那次 onStop 回调不再二次上报。
+        internalStop = true
         engaged = false
         generation += 1 // 让旧线程看到换代并退出
         val thread = captureThread

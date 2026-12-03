@@ -140,6 +140,29 @@ void main() {
     });
   });
 
+  group('AppModel.powerOn 显示语义', () {
+    test('捕获平台：捕获未跑时即使未旁路也不许显示开启', () {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      expect(m.bypass, isFalse, reason: '默认旁路位是 false');
+      expect(m.captureOn, isFalse);
+      expect(m.powerOn, isFalse,
+          reason: 'MEDIA_PROJECTION 授权不可持久化，冷启动必须显式关闭');
+      m.captureOn = true;
+      expect(m.powerOn, isTrue);
+    });
+
+    test('非捕获平台：仍以引擎旁路位为准', () {
+      final fake = _FakeCapture(supported: false);
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      expect(m.powerOn, isTrue);
+      m.bypass = true;
+      expect(m.powerOn, isFalse);
+    });
+  });
+
   group('AppModel.togglePower 语义', () {
     test('无捕获能力的平台：等价于切旁路', () async {
       final fake = _FakeCapture(supported: false);

@@ -735,7 +735,10 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
     return ListenableBuilder(
       listenable: widget.model,
       builder: (_, _) {
-        final processing = !widget.model.bypass;
+        // 亮 = 处理中。桌面取 !bypass；Android 取真实捕获态（powerOn
+        // 单点定义——进程重启后 MediaProjection 授权不会自动恢复，
+        // 不能用 !bypass 显示成"已开启"）。
+        final processing = widget.model.powerOn;
         final fg = processing ? p.accentContrast : p.textDim;
         return Tooltip(
           message: processing ? l.stateProcessing : l.stateBypass,

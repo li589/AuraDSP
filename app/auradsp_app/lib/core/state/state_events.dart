@@ -1132,7 +1132,17 @@ extension StateEvents on AppModel {
         _notifyUi();
         break;
       case 'viz':
-        if (!window.isVisible) break;
+        if (!window.isVisible) {
+          // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
+          // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
+          // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
+          vizHub.noteFrameRejected();
+          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+            dbgLog('viz: skip (window invisible) '
+                'rejected=${vizHub.rejectedFrames}');
+          }
+          break;
+        }
         // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
         // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
         // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
@@ -1186,9 +1196,20 @@ extension StateEvents on AppModel {
         final frame = VizWire.decode(raw);
         if (frame == null) {
           vizHub.noteFrameRejected();
+          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+            dbgLog('viz: decode-null backend=$vizBackend '
+                'keys=${raw.keys.join(",")} '
+                'rejected=${vizHub.rejectedFrames}');
+          }
           break;
         }
         vizHub.noteFrameAccepted();
+        if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
+          dbgLog('viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
+              'l=${frame.levelL.toStringAsFixed(1)} '
+              'r=${frame.levelR.toStringAsFixed(1)} '
+              'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}');
+        }
         final frameSilent = frame.silent;
         if (frameSilent) {
           _vizSilentSince ??= _vizLastFrameAt;

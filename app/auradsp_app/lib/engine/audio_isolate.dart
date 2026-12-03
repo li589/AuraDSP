@@ -2904,13 +2904,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     // 驱动，Dart 侧不得再调 process，否则同一 handle 出现第二个写者），
     // 但 viz 帧正是引擎在 Kotlin 线程处理时产出的——不在这里拉，界面就
     // 永远 -∞，用户会以为「授权成功但抓不到声音」。
-    void pumpCaptureViz() {
-      if (vizSuspended) return;
+    // 最近一次成功拉到捕获端 viz 帧的墙钟毫秒；0 = 本会话尚未拉到。
+    // 捕获泵的空闲判定必须看这个：pump 每 20ms 一轮而真帧 30fps 才
+    // 来一颗，把"本轮没拉"当"没有音频"会让 idle 补帧在真帧间隙反复
+    // 发出、把显示面刷回地板（2026-12-03 ACE6T 真机实报：电平恒
+    // -∞、效果器/可视化页全黑，而引擎侧 viz 帧一直在流）。
+    var lastCaptureVizOkMs = 0;
+    bool pumpCaptureViz() {
+      if (vizSuspended) return false;
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (lastViz != null && now - lastViz! < vizIntervalMs) return;
+      if (lastViz != null && now - lastViz! < vizIntervalMs) {
+        // 节流窗口：不重复拉，但沿用最近一颗真帧的新鲜度。
+        return now - lastCaptureVizOkMs < 400;
+      }
       lastViz = now;
       final n = lib!.vizRead(handle!, vizBuf, 8);
-      if (n <= 0) return;
+      if (n <= 0) return now - lastCaptureVizOkMs < 400;
+      lastCaptureVizOkMs = now;
       final fr = (vizBuf + (n - 1)).ref;
       vizCount++;
       idleVizSent = false;
@@ -2942,6 +2952,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'ts': fr.timestampMs,
         'seq': fr.seq,
       });
+      return true;
     }
     while (running) {
       /* 自适应轮询间隔（2026-10-29）：
@@ -3154,9 +3165,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 无输出设备（降级就绪）：引擎照跑、viz 照发，只是不渲染；
           // 界面由 audioOutError 事件展示原因 + 重试。
           // Android 例外：音频由原生捕获泵驱动，process 在 Kotlin 线程上跑，
-          // 这里只拉 viz（见 pumpCaptureViz）。
+          // 这里只拉 viz（见 pumpCaptureViz）。空闲判定只看 viz 是否在流：
+          // 拉到帧（或 400ms 内拉到过）即"有音频"，不得每轮都 noteIdle——
+          // 否则 idleSinceMs 永不复位，零帧会在真帧间隙反复发出把显示面
+          // 刷回地板（2026-12-03 ACE6T 真机实报的全黑根因）。
           if (PlatformProfile.supportsAppAudioCapture) {
-            pumpCaptureViz();
+            if (pumpCaptureViz()) {
+              idleSinceMs = 0;
+            } else {
+              noteIdle(DateTime.now().millisecondsSinceEpoch);
+            }
+            continue;
           }
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;

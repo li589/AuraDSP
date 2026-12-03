@@ -505,6 +505,13 @@ class AppModel extends ChangeNotifier {
   /// 刚开始的捕获会被一起掐死（真机实测：系统随后回调 onStop →
   /// projection_stopped）。
   bool get captureEngaged => captureOn || _captureStarting;
+
+  /// 电源开关的显示真值（UI 唯一入口）：桌面 = 引擎非旁路；
+  /// Android = 捕获真实在跑。不能用 !bypass 当 Android 的显示——
+  /// bypass 默认 false，进程每次重启都是"开"，而 MediaProjection
+  /// 授权不可持久化，真实捕获并未恢复，开关会亮着却没有任何处理
+  /// （2026-12-03 ACE6T 真机实报）。
+  bool get powerOn => audioCapture.supported ? captureOn : !bypass;
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';

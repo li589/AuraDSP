@@ -855,6 +855,22 @@ extension StateCore on AppModel {
   }
 
   Future<void> _restartIsolateAsync(int token) async {
+    // Android 捕获泵在 Kotlin 侧持有旧引擎句柄：isolate 换代后新引擎
+    // 不会被喂音频（viz 恒空、效果器/可视化页全黑），旧引擎却仍被
+    // 泵驱动出声——UI 与处理声彻底脱钩（2026-12-03 ACE6T 真机实报：
+    // 引擎重启后节点仍显示"处理中"而无任何可视化）。捕获生命周期与
+    // isolate 绑定：重启即以可解释的停止收尾，用户点电源重新授权即可。
+    if (captureEngaged) {
+      try {
+        await audioCapture.stop();
+      } catch (e, st) {
+        swallow(e, st);
+      }
+      captureOn = false;
+      _setBypass(true);
+      postNotice('引擎已重启，系统音频处理已停止，请重新开启',
+          level: NoticeLevel.warning);
+    }
     final oldIso = _iso;
     final oldPort = _toIso;
     final oldFrom = _fromIso;
