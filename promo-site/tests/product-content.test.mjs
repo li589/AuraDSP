@@ -8,8 +8,8 @@ const docsHtml = await readFile(new URL('../docs.html', import.meta.url), 'utf8'
 const script = await readFile(new URL('../assets/js/site.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../assets/css/site-new.css', import.meta.url), 'utf8');
 
-test('contains the four public site sections', () => {
-  for (const id of ['home', 'features', 'docs', 'download']) {
+test('contains the five public site sections', () => {
+  for (const id of ['home', 'features', 'roadmap', 'docs', 'download']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
 });
@@ -26,14 +26,27 @@ test('contains all eight real product screenshots', () => {
 
 test('states platform and product capability facts', () => {
   assert.match(html, /VST3\/CLAP\/VST2 x86\/x64/);
-  assert.match(html, /Android Root\/Rootless/);
+  assert.match(html, /Android Root/);
+  assert.match(html, /Android Rootless/);
   assert.match(html, /<h4>Android<\/h4>/);
-  assert.match(html, /Rootless 会话级引擎仍在开发规划中/);
+  assert.match(html, /Rootless 会话级引擎开发中，尚未发布/);
   assert.match(html, /MilkDrop 实时可视化/);
 });
 
+test('separates released and in-development status on the roadmap', () => {
+  assert.match(html, /id="roadmap"/);
+  assert.match(html, /class="status-pill is-released">已发布/);
+  assert.match(html, /class="status-pill is-dev">开发中/);
+  assert.match(html, /class="status-pill is-research">研究版/);
+  assert.match(html, /M-A3/);
+  for (const id of ['android-roadmap', 'capability-matrix']) {
+    assert.match(html, new RegExp(`data-doc="${id}"`));
+    assert.ok(script.includes(`'${id}'`), `roadmap documentation is missing: ${id}`);
+  }
+});
+
 test('links every documentation entry to the standalone manual', () => {
-  assert.equal((html.match(/data-doc="/g) || []).length, 21);
+  assert.equal((html.match(/data-doc="/g) || []).length, 24);
   assert.match(html, /href="\.\/docs\.html"/);
   assert.doesNotMatch(html, /data-doc-overlay|role="dialog"/);
   assert.match(script, /\.\/docs\.html\?doc=\$\{encodeURIComponent/);
@@ -56,7 +69,7 @@ test('ships a browsable standalone documentation page', () => {
   assert.match(script, /function initDocsPage\(\)/);
   assert.match(script, /export const DOCUMENTS/);
   assert.match(script, /export const FAQ_ANSWERS/);
-  for (const id of ['signal-chain', 'visualization', 'resources', 'faq-all']) {
+  for (const id of ['signal-chain', 'visualization', 'resources', 'faq-all', 'android-roadmap', 'capability-matrix']) {
     assert.ok(script.includes(id), `standalone manual section is missing: ${id}`);
   }
   assert.match(styles, /\.docs-page-shell/);
