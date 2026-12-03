@@ -17,6 +17,7 @@ import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -26,12 +27,12 @@ import 'package:flutter_test/flutter_test.dart';
 final AppLocalizations _zh = lookupAppLocalizations(const Locale('zh'));
 
 Widget _wrap(Widget child) => MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      theme: withAuraExtension(ThemeData.dark(), auraDark),
-      home: Scaffold(body: child),
-    );
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: const Locale('zh'),
+  theme: withAuraExtension(ThemeData.dark(), auraDark),
+  home: Scaffold(body: child),
+);
 
 void main() {
   group('Liveprog Editor Bugfix Regressions', () {
@@ -99,19 +100,21 @@ spl0 *= gain_l;
       addTearDown(scroll.dispose);
 
       var selected = 0;
-      await tester.pumpWidget(_wrap(
-        LineNumberGutter(
-          editorScrollCtrl: scroll,
-          metrics: EditorLineMetrics(
-            tops: List<double>.generate(5, (i) => i * 20.0),
-            heights: List<double>.filled(5, 20.0),
-            lineAdvance: 20.0,
+      await tester.pumpWidget(
+        _wrap(
+          LineNumberGutter(
+            editorScrollCtrl: scroll,
+            metrics: EditorLineMetrics(
+              tops: List<double>.generate(5, (i) => i * 20.0),
+              heights: List<double>.filled(5, 20.0),
+              lineAdvance: 20.0,
+            ),
+            errorLines: const {3},
+            activeLine: 2,
+            onSelectLine: (ln) => selected = ln,
           ),
-          errorLines: const {3},
-          activeLine: 2,
-          onSelectLine: (ln) => selected = ln,
         ),
-      ));
+      );
 
       // 验证第 3 行包含错误图标与红色
       expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
@@ -339,7 +342,9 @@ spl0 = 0;
       expect(model.lpDraftCode, contains('draft_v2 = 99;'));
     });
 
-    testWidgets('7. LiveprogSlidersPanel 为所有 slider 渲染滑动条且取消无意义按钮', (tester) async {
+    testWidgets('7. LiveprogSlidersPanel 为所有 slider 渲染滑动条且取消无意义按钮', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1000, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -377,10 +382,9 @@ spl0 = 0;
         ),
       };
 
-      await tester.pumpWidget(_wrap(LiveprogSlidersPanel(
-        model: model,
-        activeSliders: activeSliders,
-      )));
+      await tester.pumpWidget(
+        _wrap(LiveprogSlidersPanel(model: model, activeSliders: activeSliders)),
+      );
       await tester.pumpAndSettle();
 
       // 1. 验证 slider1, slider9, slider20 全部渲染了带名称的真实滑动条
@@ -401,10 +405,9 @@ spl0 = 0;
       expect(find.textContaining('Expand all 8 sliders'), findsNothing);
 
       // 3. 验证无滑块时的清爽空状态提示
-      await tester.pumpWidget(_wrap(LiveprogSlidersPanel(
-        model: model,
-        activeSliders: const {},
-      )));
+      await tester.pumpWidget(
+        _wrap(LiveprogSlidersPanel(model: model, activeSliders: const {})),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text(_zh.lpNoScriptSliders), findsOneWidget);
@@ -416,27 +419,37 @@ spl0 = 0;
       addTearDown(scroll.dispose);
 
       int selectedLine = 0;
-      await tester.pumpWidget(_wrap(SizedBox(
-        height: 400,
-        child: LineNumberGutter(
-          editorScrollCtrl: scroll,
-          metrics: EditorLineMetrics(
-            tops: List<double>.generate(100, (i) => i * 19.0),
-            heights: List<double>.filled(100, 19.0),
-            lineAdvance: 19.0,
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            height: 400,
+            child: LineNumberGutter(
+              editorScrollCtrl: scroll,
+              metrics: EditorLineMetrics(
+                tops: List<double>.generate(100, (i) => i * 19.0),
+                heights: List<double>.filled(100, 19.0),
+                lineAdvance: 19.0,
+              ),
+              errorLines: const {3, 10},
+              activeLine: 5,
+              onSelectLine: (ln) => selectedLine = ln,
+              fontSize: 11.5,
+            ),
           ),
-          errorLines: const {3, 10},
-          activeLine: 5,
-          onSelectLine: (ln) => selectedLine = ln,
-          fontSize: 11.5,
         ),
-      )));
+      );
       await tester.pumpAndSettle();
 
       // 验证行号栏没有生成任何 Scrollbar 或 ListView
       expect(find.byType(Scrollbar), findsNothing);
       expect(find.byType(ListView), findsNothing);
-      expect(find.descendant(of: find.byType(LineNumberGutter), matching: find.byType(Scrollable)), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(LineNumberGutter),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
+      );
 
       // 点击第 1 行文字
       await tester.tap(find.text('1'));
@@ -447,6 +460,30 @@ spl0 = 0;
       await tester.tap(find.text('4'));
       await tester.pumpAndSettle();
       expect(selectedLine, 4);
+    });
+
+    testWidgets('窄屏全屏编辑器关闭后不留下滚动控制器异常', (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pump();
+
+      await tester.tap(find.byIcon(Icons.fullscreen_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('9. 编辑器 Ctrl+滚轮缩放与左上角单符号一键复原按钮联动', (tester) async {

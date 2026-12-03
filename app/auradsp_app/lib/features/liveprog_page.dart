@@ -102,6 +102,7 @@ Widget _capsuleBody(
 class _LiveprogPageState extends State<LiveprogPage> {
   final _editorFocus = FocusNode();
   final ScrollController _editorScrollCtrl = ScrollController();
+  final ScrollController _fullscreenEditorScrollCtrl = ScrollController();
   int _cursorLine = 1, _cursorCol = 1;
   List<EelLintIssue> _issues = const [];
 
@@ -306,6 +307,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _compileFallback?.cancel();
     _code.dispose();
     _editorScrollCtrl.dispose();
+    _fullscreenEditorScrollCtrl.dispose();
     _editorFocus.dispose();
     super.dispose();
   }
@@ -883,7 +885,7 @@ dbg = 0;
                     child: TextField(
                       controller: _code,
                       focusNode: _editorFocus,
-                      scrollController: _editorScrollCtrl,
+                      scrollController: _fullscreenEditorScrollCtrl,
                       maxLines: null,
                       expands: true,
                       style: monoOf(p, size: _editorFontSize, color: p.text),

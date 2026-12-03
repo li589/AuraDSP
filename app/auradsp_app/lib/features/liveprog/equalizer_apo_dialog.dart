@@ -30,13 +30,18 @@ class EqualizerApoDialog extends StatefulWidget {
 
   const EqualizerApoDialog({super.key, this.initialText, this.onReadError});
 
-  static Future<String?> show(BuildContext context,
-      {String? initialText, VoidCallback? onReadError}) {
+  static Future<String?> show(
+    BuildContext context, {
+    String? initialText,
+    VoidCallback? onReadError,
+  }) {
     return showDialog<String>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => EqualizerApoDialog(
-          initialText: initialText, onReadError: onReadError),
+        initialText: initialText,
+        onReadError: onReadError,
+      ),
     );
   }
 
@@ -56,7 +61,9 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   @override
   void initState() {
     super.initState();
-    _inputCtrl = TextEditingController(text: widget.initialText ?? _defaultExample);
+    _inputCtrl = TextEditingController(
+      text: widget.initialText ?? _defaultExample,
+    );
     _inputCtrl.addListener(_onInputChanged);
     _recompute();
   }
@@ -130,9 +137,19 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
         borderRadius: BorderRadius.circular(AuraRadius.md),
         side: BorderSide(color: p.hairline),
       ),
-      titlePadding: const EdgeInsets.fromLTRB(AuraSpace.md, AuraSpace.md, AuraSpace.md, AuraSpace.xs),
+      titlePadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.xs,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
-      actionsPadding: const EdgeInsets.fromLTRB(AuraSpace.md, AuraSpace.xs, AuraSpace.md, AuraSpace.md),
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.xs,
+        AuraSpace.md,
+        AuraSpace.md,
+      ),
       title: Row(
         children: [
           Icon(Icons.auto_fix_high_rounded, size: 20, color: p.accent),
@@ -170,7 +187,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: p.panelRaised,
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -183,39 +203,64 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              Icon(Icons.tune_rounded, size: 14, color: p.accent),
+                              Icon(
+                                Icons.tune_rounded,
+                                size: 14,
+                                color: p.accent,
+                              ),
                               const SizedBox(width: 6),
                               Text(
-                                l.lpApoFiltersDetected(_parsedConfig.activeFilters.length),
+                                l.lpApoFiltersDetected(
+                                  _parsedConfig.activeFilters.length,
+                                ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
                               const SizedBox(width: AuraSpace.md),
-                              Icon(Icons.volume_up_rounded, size: 14, color: const Color(0xFF79C0FF)),
+                              Icon(
+                                Icons.volume_up_rounded,
+                                size: 14,
+                                color: const Color(0xFF79C0FF),
+                              ),
                               const SizedBox(width: 6),
                               Text(
-                                l.lpApoPreampDetected(_parsedConfig.globalPreamp.toStringAsFixed(1)),
+                                l.lpApoPreampDetected(
+                                  _parsedConfig.globalPreamp.toStringAsFixed(1),
+                                ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
                               const SizedBox(width: AuraSpace.lg),
                               // 声道互换开关
                               InkWell(
                                 onTap: () {
-                                  setState(() => _swapChannels = !_swapChannels);
+                                  setState(
+                                    () => _swapChannels = !_swapChannels,
+                                  );
                                   _recompute();
                                 },
                                 borderRadius: BorderRadius.circular(4),
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        _swapChannels ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                                        _swapChannels
+                                            ? Icons.check_box_rounded
+                                            : Icons
+                                                  .check_box_outline_blank_rounded,
                                         size: 15,
-                                        color: _swapChannels ? p.accent : p.textDim,
+                                        color: _swapChannels
+                                            ? p.accent
+                                            : p.textDim,
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(l.lpApoSwapChannels, style: captionOf(p)),
+                                      Text(
+                                        l.lpApoSwapChannels,
+                                        style: captionOf(p),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -224,22 +269,35 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                               // 极性反转开关
                               InkWell(
                                 onTap: () {
-                                  setState(() => _invertPolarity = !_invertPolarity);
+                                  setState(
+                                    () => _invertPolarity = !_invertPolarity,
+                                  );
                                   _recompute();
                                 },
                                 borderRadius: BorderRadius.circular(4),
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        _invertPolarity ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                                        _invertPolarity
+                                            ? Icons.check_box_rounded
+                                            : Icons
+                                                  .check_box_outline_blank_rounded,
                                         size: 15,
-                                        color: _invertPolarity ? p.accent : p.textDim,
+                                        color: _invertPolarity
+                                            ? p.accent
+                                            : p.textDim,
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(l.lpApoInvertPolarity, style: captionOf(p)),
+                                      Text(
+                                        l.lpApoInvertPolarity,
+                                        style: captionOf(p),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -254,9 +312,14 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                         label: Text(l.lpApoOpenFile),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: p.accent,
-                          side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                          side: BorderSide(
+                            color: p.accent.withValues(alpha: 0.4),
+                          ),
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                         ),
                         onPressed: _pickFile,
                       ),
@@ -264,68 +327,83 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                   ),
                 ),
 
-                // Two columns: Left (Raw input) and Right (EEL2 Preview)
+                // Narrow viewports stack input and generated preview vertically.
                 Expanded(
-                  child: Row(
-                    children: [
-                      // Left panel: Input text
-                      Expanded(
-                        flex: 4,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: p.panelRaised,
-                            borderRadius: BorderRadius.circular(AuraRadius.sm),
-                            border: Border.all(color: p.hairline),
-                          ),
-                          child: TextField(
-                            controller: _inputCtrl,
-                            maxLines: null,
-                            expands: true,
-                            style: monoOf(p, size: 11.5, color: p.text),
-                            decoration: InputDecoration(
-                              hintText: l.lpApoPasteHint,
-                              hintStyle: captionOf(p).copyWith(color: p.textDim.withValues(alpha: 0.5)),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.all(AuraSpace.sm),
-                            ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final stacked = size.width < 600;
+                      final input = Container(
+                        decoration: BoxDecoration(
+                          color: p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: TextField(
+                          controller: _inputCtrl,
+                          maxLines: null,
+                          expands: true,
+                          style: monoOf(p, size: 11.5, color: p.text),
+                          decoration: InputDecoration(
+                            hintText: l.lpApoPasteHint,
+                            hintStyle: captionOf(
+                              p,
+                            ).copyWith(color: p.textDim.withValues(alpha: 0.5)),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.all(AuraSpace.sm),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: AuraSpace.sm),
-                      // Right panel: Preview code
-                      Expanded(
-                        flex: 5,
-                        child: Container(
-                          padding: const EdgeInsets.all(AuraSpace.sm),
-                          decoration: BoxDecoration(
-                            color: p.panelRaised,
-                            borderRadius: BorderRadius.circular(AuraRadius.sm),
-                            border: Border.all(color: p.hairline),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.code_rounded, size: 13, color: p.textDim),
-                                  const SizedBox(width: 4),
-                                  Text(l.lpApoPreview, style: captionOf(p)),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Expanded(
-                                child: SingleChildScrollView(
-                                  child: SelectableText(
-                                    _generatedCode,
-                                    style: monoOf(p, size: 11, color: p.text),
-                                  ),
+                      );
+                      final preview = Container(
+                        padding: const EdgeInsets.all(AuraSpace.sm),
+                        decoration: BoxDecoration(
+                          color: p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.code_rounded,
+                                  size: 13,
+                                  color: p.textDim,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(l.lpApoPreview, style: captionOf(p)),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                child: SelectableText(
+                                  _generatedCode,
+                                  style: monoOf(p, size: 11, color: p.text),
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
+                      );
+
+                      if (stacked) {
+                        return Column(
+                          children: [
+                            Expanded(child: input),
+                            const SizedBox(height: AuraSpace.sm),
+                            Expanded(flex: 5, child: preview),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(flex: 4, child: input),
+                          const SizedBox(width: AuraSpace.sm),
+                          Expanded(flex: 5, child: preview),
+                        ],
+                      );
+                    },
                   ),
                 ),
 
@@ -334,7 +412,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                 Row(
                   children: [
                     if (_parsedConfig.hasIssues) ...[
-                      Icon(Icons.warning_amber_rounded, size: 14, color: p.warning),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 14,
+                        color: p.warning,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -346,7 +428,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                         ),
                       ),
                     ] else if (_parsedConfig.activeFilters.isEmpty) ...[
-                      Icon(Icons.info_outline_rounded, size: 14, color: p.textDim),
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 14,
+                        color: p.textDim,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -376,9 +462,14 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
             backgroundColor: p.accent,
             foregroundColor: p.accentContrast,
             visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md, vertical: AuraSpace.xs),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.md,
+              vertical: AuraSpace.xs,
+            ),
           ),
-          onPressed: _generatedCode.trim().isEmpty ? null : () => Navigator.of(context).pop(_generatedCode),
+          onPressed: _generatedCode.trim().isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_generatedCode),
           child: Text(l.lpApoApply),
         ),
       ],
