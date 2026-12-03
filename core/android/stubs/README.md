@@ -17,5 +17,5 @@ libcutils / libbase / libutils 可用（Oplus ROM 上连 ashmem/memfd 都被 SEL
 规则：
 - 所有符号 `-fvisibility=hidden`，version script 只导出三个 extern "C" HAL 契约符号，
   与进程内真库**零符号冲突**。
-- 头文件接口与上游保持 API 兼容，供 vendor-src 里的第三方源码（libfmq 等）直接 include。
-- 修改这里必须同步跑 `registrar/build.sh` + 真机 deploy 验证。
+- 头文件接口与上游保持 API 兼容，供 platform-src 里的第三方源码（libfmq 等）直接 include。
+- 修改这里必须同步跑 `hal/build.sh` + 真机 deploy 验证。

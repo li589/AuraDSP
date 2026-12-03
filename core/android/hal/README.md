@@ -1,0 +1,61 @@
+# AuraDSP Effect HAL 核心（core/android/hal）
+
+Android 14+ AIDL 效果库核心，从 Spike2 验证骨架收敛而来（见
+`docs/30-审查/Spike2-AIDL效果库验证报告.md`）。原名 `registrar/`，2026-12-04 起
+正式产物统一为 `hal/effect/` 的 `libauradsp_effect.so`。
+
+## 架构
+
+```
+┌──────────────────────────────────────────────┐
+│ 效果库（libauradsp_effect.so）                 │
+│                                              │
+│  effect/main.cpp ──► RegistrarEntry（3 个 extern "C"）│
+│                  │                           │
+│  AidlEffectBase  ◄── IAudioEngine（你的 DSP） │
+│  · 状态机 INIT/IDLE/PROCESSING/DRAINING      │
+│  · FMQ 数据面（status/in/out）+ EventFlag    │
+│  · 工作线程（kEventFlagDataMqNotEmpty 驱动）  │
+│  · common 参数（session/mode/volume）往返    │
+└──────────────────────────────────────────────┘
+         ▲ dlopen+dlsym
+┌────────┴─────────────────────────────────────┐
+│ effects HAL（AHAL_EffectFactoryQti）          │
+└──────────────────────────────────────────────┘
+```
+
+## 接入一个新效果只需三步
+
+1. 实现 `registrar::IAudioEngine`（open/process/reset/close，实时安全）；
+2. `effect/main.cpp` 同款：构造 `RegistrarEntry`（impl uuid、type uuid、名称、引擎工厂）；
+3. 三个 extern "C" 导出委托给 `RegistrarEntry`——`effect/` 即完整参考实现
+   （引擎接 `engine/` C ABI，见 `effect/AuradspEngine.cpp`）。
+
+## 构建
+
+```bash
+# 正式产物：libauradsp_effect.so（命令见 effect/CMakeLists.txt 头注释）
+# 示例产物：spike_eq（验证管线）
+cd core/android/hal
+bash build.sh        # 产出 out/libspikeeq.so（依赖 ../aidl-gen、../platform-src、
+                     # ../stubs 的统一基础设施）
+```
+
+## 已验证行为（Android 16 / Ace 6T，Enforcing）
+
+- HAL 枚举（nonProxyEffects 9→10）、AudioFlinger 列出效果（AuraDSP Engine）
+- createEffect → setParameter（标准 EQ/BassBoost/PresetReverb AIDL 参数 → vendor 参数）
+  → open（FMQ 建立）→ command(START/STOP/RESET)
+- release → destroyEffect 干净返回
+- FMQ 共享内存三级回退：memfd → /dev/ashmem → /data/vendor/audio 文件
+  （Oplus 收紧 SELinux 后 file-backed 为实际生效路径）
+
+## 已知平台限制
+
+- QTI HAL `queryProcessing` 原生失败 → xml `<postprocess>` 自动挂链不可用。
+- **ACE6T 实测（B4/M-A1）：显式 attach 建链成功但 track 不入链**
+  （session 0 与 per-session 的 chain `Active tracks=0`，FastMixer/join 行为受
+  设备 AudioFlinger 定制影响），数据面 `process` 未被驱动；记录见
+  docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md §9。
+- 正式部署（KSU 模块）需固化 sepolicy 规则或依赖 file-backed 分配器——
+  见 `../ksu_module/`。

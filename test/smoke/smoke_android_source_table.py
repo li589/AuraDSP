@@ -73,8 +73,9 @@ def main():
           bool(re.search(r"set\s*\(\s*AURADSP_ENABLE_PLUGINS\s+OFF\b", cmake_text)))
     check("Android CMake 定义 AURADSP_NO_PLUGINS=1", "AURADSP_NO_PLUGINS=1" in cmake_text)
     check("Android CMake 使用 EXCLUDE_JAMESDSP_C", "EXCLUDE_JAMESDSP_C" in cmake_text)
-    check("Android 端口实现齐全（4 件）",
+    check("Android 端口实现齐全（5 件）",
           android_ports == {
+              "platform/android/audio_pump_android.cpp",
               "platform/android/fs_android.cpp",
               "platform/android/env_android.cpp",
               "platform/android/log_android.cpp",

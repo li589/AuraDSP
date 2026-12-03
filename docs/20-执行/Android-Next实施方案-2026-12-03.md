@@ -5,6 +5,12 @@
 - 产品口径：[产品架构总览](../00-总览/产品架构总览.md)
 - 文档定位：本文是路线文档的**执行层**。路线文档回答"做什么"，本文回答"按什么顺序做、改哪些文件、怎么验收、哪里会翻车"。
 
+> **路径更新（2026-12-04，M-A1 已由四模式 B4 执行）**：`core/android/registrar/` → `hal/`
+> （正式产物 `hal/effect/libauradsp_effect.so`）；`vendor-src/` → `platform-src/`
+> （`libjamesdsp` 已删，引擎统一 `engine/` 内核）；`spike-global-effect/` → `_archive/`；
+> 模块部署 → `core/android/ksu_module/`。下文涉及旧路径处按此换算；
+> 实施结果见 [Android四模式与平台拆分实施方案 §9 B4](Android四模式与平台拆分实施方案-2026-12-03.md)。
+
 ---
 
 ## 一、现状基线（实查，非推定）
