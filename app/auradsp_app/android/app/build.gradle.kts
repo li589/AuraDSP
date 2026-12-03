@@ -4,6 +4,18 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Release 签名（M-A5）：全部走环境变量，keystore 不入库。
+//   AURADSP_KEYSTORE / AURADSP_KEYSTORE_PASSWORD / AURADSP_KEY_ALIAS / AURADSP_KEY_PASSWORD
+// 四者缺一 → 回退 debug 签名（本地 flutter run --release 可用，发布产物必须带齐）。
+val releaseKeystorePath: String? = System.getenv("AURADSP_KEYSTORE")
+val releaseKeystorePassword: String? = System.getenv("AURADSP_KEYSTORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("AURADSP_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("AURADSP_KEY_PASSWORD")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.auradsp.app"
     compileSdk = flutter.compileSdkVersion
@@ -57,11 +69,25 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 发布：环境变量带齐时用正式签名；否则回退 debug（仅本地验证用）。
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
