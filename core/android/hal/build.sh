@@ -2,8 +2,8 @@
 # build.sh — build registrar-core-based effect library (libspikeeq.so)
 #
 # Source layout (all source-integrated, no prebuilt packages):
-#   ../aidl-gen/     AIDL NDK generated stubs (rebuildable from vendor-src .aidl)
-#   ../vendor-src/   third-party sources: libfmq, binder-ndk headers, system_media, hw interfaces
+#   ../aidl-gen/     AIDL NDK generated stubs (rebuildable from platform-src .aidl)
+#   ../platform-src/   third-party sources: libfmq, binder-ndk headers, system_media, hw interfaces
 #   ../stubs/        platform shims (cutils/libbase/libutils replacements)
 set -e
 
@@ -40,11 +40,11 @@ CXXFLAGS="$TARGET -std=c++20 -O2 -fPIC -fvisibility=hidden -frtti -fexceptions \
   -I$(cygpath -m "$REG_W")/include \
   -I$(cygpath -m "$REG_W")/examples/spike_eq \
   -I$(cygpath -m "$CORE_W")/stubs/include \
-  -I$(cygpath -m "$CORE_W")/vendor-src/libfmq/include \
-  -I$(cygpath -m "$CORE_W")/vendor-src/libfmq/base \
-  -I$(cygpath -m "$CORE_W")/vendor-src/frameworks_native/binder-ndk/include_cpp \
-  -I$(cygpath -m "$CORE_W")/vendor-src/frameworks_native/binder-ndk/include_ndk \
-  -I$(cygpath -m "$CORE_W")/vendor-src/frameworks_native/binder-ndk/include_platform \
+  -I$(cygpath -m "$CORE_W")/platform-src/libfmq/include \
+  -I$(cygpath -m "$CORE_W")/platform-src/libfmq/base \
+  -I$(cygpath -m "$CORE_W")/platform-src/frameworks_native/binder-ndk/include_cpp \
+  -I$(cygpath -m "$CORE_W")/platform-src/frameworks_native/binder-ndk/include_ndk \
+  -I$(cygpath -m "$CORE_W")/platform-src/frameworks_native/binder-ndk/include_platform \
   -I$(cygpath -m "$CORE_W")/aidl-gen/include"
 
 OUT_DIR="$REG_W/out"
@@ -76,8 +76,8 @@ if [ "$N_OBJ" -lt 130 ]; then
 fi
 
 echo "=== [2/3] compiling libfmq + shims + registrar core + example ==="
-for f in "$CORE/vendor-src/libfmq/EventFlag.cpp" \
-         "$CORE/vendor-src/libfmq/FmqInternal.cpp" \
+for f in "$CORE/platform-src/libfmq/EventFlag.cpp" \
+         "$CORE/platform-src/libfmq/FmqInternal.cpp" \
          "$CORE/stubs/stub_impl.cpp" \
          "$REG/src/AidlEffectBase.cpp" \
          "$REG/src/Exports.cpp" \
