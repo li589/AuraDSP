@@ -15,6 +15,9 @@
      无障碍流在本代 Android 别名到音乐流已判死）；前置检查不满足必须回落
      混音；原音量持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；
      音量键增量镜像到通知流。
+  9. Shizuku 模式（B5b）：SDK 依赖与 provider 声明；包可见性（queries）与
+     uid→包名 shell 回退；会话表双代格式解析；per-app 白名单经
+     addMatchingUid 下发（且不得与 excludeUid 混用——API 禁止）。
 """
 import os
 import re
@@ -60,6 +63,10 @@ def main():
     adapters = read(os.path.join(LIB, "platform", "adapters.dart"))
     engine_map = read(os.path.join(ENGINE, "auradsp_engine.map"))
     exclusive = read(os.path.join(KOTLIN, "ExclusiveAudio.kt"))
+    shizuku_bridge = read(os.path.join(KOTLIN, "ShizukuBridge.kt"))
+    session_dump = read(os.path.join(KOTLIN, "SessionDump.kt"))
+    shizuku_port = read(os.path.join(LIB, "platform", "port", "shizuku.dart"))
+    shizuku_impl = read(os.path.join(LIB, "platform", "android", "shizuku_port_impl.dart"))
 
     # 1. 权限与服务类型
     check(
@@ -226,6 +233,72 @@ def main():
     check(
         "Dart 独占回落混音如实提示",
         "已改用混音输出" in state_android,
+    )
+
+    # 9. Shizuku 模式（B5b）
+    gradle_deps = read(os.path.join(APP, "android", "app", "build.gradle.kts"))
+    check(
+        "Gradle 引入 Shizuku api + provider",
+        "dev.rikka.shizuku:api" in gradle_deps
+        and "dev.rikka.shizuku:provider" in gradle_deps,
+    )
+    check(
+        "Manifest 声明 ShizukuProvider 与包可见性",
+        "rikka.shizuku.ShizukuProvider" in manifest
+        and 'android:name="moe.shizuku.privileged.api"' in manifest,
+    )
+    check(
+        "探测三态 + root/模块（ShizukuBridge）",
+        "pingBinder" in shizuku_bridge
+        and "checkSelfPermission" in shizuku_bridge
+        and "rootAvailable" in shizuku_bridge,
+    )
+    check(
+        "exec 走反射 newProcess（api 13 私有化后的唯一通道）",
+        'getDeclaredMethod(' in shizuku_bridge and "newProcess" in shizuku_bridge,
+    )
+    check(
+        "自动授权 DUMP + RECORD_AUDIO（pm grant）",
+        "android.permission.DUMP" in shizuku_bridge
+        and "pm grant" in shizuku_bridge,
+    )
+    check(
+        "会话表双代格式解析（API 29 / 33）",
+        "Session Id:" in session_dump and "Session ID:" in session_dump,
+    )
+    check(
+        "会话 uid→包名 shell 回退（包可见性绕过）",
+        "pm list packages -U" in activity,
+    )
+    check(
+        "通道两端一致（com.auradsp/shizuku）",
+        '"com.auradsp/shizuku"' in activity and "'com.auradsp/shizuku'" in shizuku_impl,
+    )
+    check(
+        "授权监听回收（OnRequestPermissionResultListener）",
+        "addRequestPermissionResultListener" in activity,
+    )
+    check(
+        "per-app 白名单：addMatchingUid 且不与 excludeUid 混用",
+        "addMatchingUid" in service
+        and "if (uids.isNotEmpty())" in service
+        and re.search(
+            r"if \(uids\.isNotEmpty\(\)\) \{[\s\S]*?\} else \{[\s\S]*?excludeUid",
+            service,
+        )
+        is not None,
+    )
+    check(
+        "Dart 端口装配：Android 真实现 / 其余 Null",
+        "AndroidShizukuPort()" in adapters and "NullShizukuPort()" in adapters,
+    )
+    check(
+        "togglePower 按白名单透传（rootless_shizuku）",
+        "rootless_shizuku" in state_android and "uids: captureUids" in state_android,
+    )
+    check(
+        "白名单持久化（config.androidCaptureUids）",
+        "androidCaptureUids" in read(os.path.join(LIB, "core", "config.dart")),
     )
 
     print()

@@ -7156,6 +7156,90 @@ abstract class AppLocalizations {
   /// **'点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。'**
   String get androidPendingServiceHint;
 
+  /// No description provided for @androidModeShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'Rootless · Shizuku'**
+  String get androidModeShizuku;
+
+  /// No description provided for @androidModeRootEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root · 增强'**
+  String get androidModeRootEnhanced;
+
+  /// No description provided for @androidShizukuNotInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Shizuku，请先安装 Shizuku App'**
+  String get androidShizukuNotInstalled;
+
+  /// No description provided for @androidShizukuNotRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已安装但未运行，请先启动 Shizuku'**
+  String get androidShizukuNotRunning;
+
+  /// No description provided for @androidShizukuNotGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未授权 AuraDSP 使用 Shizuku'**
+  String get androidShizukuNotGranted;
+
+  /// No description provided for @androidShizukuReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已就绪：可只处理勾选的应用'**
+  String get androidShizukuReady;
+
+  /// No description provided for @androidShizukuRequest.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求授权'**
+  String get androidShizukuRequest;
+
+  /// No description provided for @androidShizukuOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开 Shizuku'**
+  String get androidShizukuOpen;
+
+  /// No description provided for @androidShizukuRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新出声应用'**
+  String get androidShizukuRefresh;
+
+  /// No description provided for @androidSessionsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前出声应用'**
+  String get androidSessionsTitle;
+
+  /// No description provided for @androidSessionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无正在播放的应用'**
+  String get androidSessionsEmpty;
+
+  /// No description provided for @androidSessionsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'不勾选任何应用 = 处理全部；改动在下次开启处理时生效'**
+  String get androidSessionsHint;
+
+  /// No description provided for @androidSessionBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'该应用禁止捕获'**
+  String get androidSessionBlocked;
+
+  /// No description provided for @androidRootPendingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 模式依赖系统效果模块（M-A1 整合后开放），当前请使用 Rootless 模式。'**
+  String get androidRootPendingHint;
+
   /// No description provided for @androidCaptureLabel.
   ///
   /// In zh, this message translates to:

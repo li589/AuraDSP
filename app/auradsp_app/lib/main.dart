@@ -147,6 +147,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         windowsSystem: adapters.windowsSystem,
         audioCapture: adapters.audioCapture,
         audioDevices: adapters.audioDevices,
+        shizuku: adapters.shizuku,
       ),
     );
   }

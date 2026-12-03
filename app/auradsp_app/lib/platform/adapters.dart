@@ -7,6 +7,7 @@
 // 门禁 F11 会拦截 core/ import 本文件。
 import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
+import 'android/shizuku_port_impl.dart';
 import 'autostart/autostart_linux.dart';
 import 'autostart/autostart_windows.dart';
 import 'capture/android_audio_capture.dart';
@@ -29,6 +30,7 @@ import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
 import 'port/registry.dart';
+import 'port/shizuku.dart';
 import 'port/shell_open.dart';
 import 'port/window.dart';
 import 'port/windows_system.dart';
@@ -54,6 +56,7 @@ final class PlatformAdapters {
     this.foregroundService = const NullForegroundService(),
     this.audioCapture = const NullAudioCapture(),
     this.audioDevices = const NullAudioDeviceEnum(),
+    this.shizuku = const NullShizukuPort(),
   });
 
   final ShellOpenPort shell;
@@ -75,6 +78,9 @@ final class PlatformAdapters {
 
   /// 原生音频设备枚举（Linux ALSA PCM 名）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
+
+  /// Shizuku 适配（探测/授权/会话表）；只有 Android 有真实实现。
+  final ShizukuPort shizuku;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -143,6 +149,9 @@ final class PlatformAdapters {
       audioDevices: os == 'linux'
           ? const NativeAudioDeviceEnum()
           : const NullAudioDeviceEnum(),
+      shizuku: os == 'android'
+          ? AndroidShizukuPort()
+          : const NullShizukuPort(),
     );
   }
 }

@@ -72,6 +72,13 @@ kotlin {
     }
 }
 
+dependencies {
+    // Shizuku（B5b）：Rootless Shizuku 模式的权限与 shell 通道。
+    // provider 负责 binder 分发（Manifest 里的 ShizukuProvider），api 提供 ping/授权/newProcess。
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+}
+
 flutter {
     source = "../.."
 }

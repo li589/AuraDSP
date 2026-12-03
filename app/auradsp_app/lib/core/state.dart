@@ -35,8 +35,10 @@ import '../platform/platform_profile.dart';
 import '../platform/port/audio_capture.dart';
 import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
+import '../platform/port/shizuku.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
+import 'android_processing_mode.dart';
 import 'config.dart';
 import 'io/builtin_dirs.dart';
 import 'notice.dart';
@@ -115,6 +117,15 @@ class AppModel extends ChangeNotifier {
 
   /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
+
+  /// Shizuku 端口（B5b）；其余平台空实现。
+  final ShizukuPort shizuku;
+
+  /// 四模式可用性探测快照（B5b）。默认全不可用，探测回来后覆盖。
+  ModeProbeResult androidModeProbe = const ModeProbeResult();
+
+  /// Shizuku 模式「当前出声应用」快照（会话表）。
+  List<ShizukuSession> shizukuSessions = const <ShizukuSession>[];
 
   /// 捕获态订阅（原生侧推回来的起停/异常）。
   StreamSubscription<CaptureStatus>? _captureSub;
@@ -1587,13 +1598,15 @@ class AppModel extends ChangeNotifier {
     WindowPort? window,
     AudioCapturePort? audioCapture,
     AudioDeviceEnumPort? audioDevices,
+    ShizukuPort? shizuku,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
         windowsSystem = windowsSystem ?? const NullWindowsSystem(),
         window = window ?? NullWindowPort(),
         audioCapture = audioCapture ?? const NullAudioCapture(),
-        audioDevices = audioDevices ?? const NullAudioDeviceEnum() {
+        audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
+        shizuku = shizuku ?? const NullShizukuPort() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -1685,6 +1698,12 @@ class AppModel extends ChangeNotifier {
     // 用户撤销投射、泵内异常都从这条流回来，不必轮询。
     // 注意 `this.` —— 构造参数同名且可空，裸名会解析到参数上。
     _captureSub = this.audioCapture.changes.listen(_onCaptureStatus);
+
+    // 四模式探测（B5b）：Android 上异步取一次（root/模块/Shizuku 三态），
+    // 失败保持默认"全不可用"，不阻塞启动。
+    if (this.shizuku is! NullShizukuPort) {
+      refreshAndroidModeProbe();
+    }
 
     if (config.autoRestoreSession && !_testing) {
       final session = SessionMemory.load();

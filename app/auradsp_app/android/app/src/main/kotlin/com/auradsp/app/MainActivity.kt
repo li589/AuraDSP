@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Process
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import rikka.shizuku.Shizuku
 
 class MainActivity : FlutterActivity() {
     // 解包是重 IO，放在单线程池里跑，不占平台主线程（主线程卡住会被 ANR）。
@@ -24,6 +26,11 @@ class MainActivity : FlutterActivity() {
     private var pendingSampleRate = 48000
     private var pendingOutput = "music"
     private var pendingMuteMedia = false
+    private var pendingUids: IntArray = intArrayOf()
+
+    /** Shizuku 授权请求的等待方（对话框结果经 listener 回来）。 */
+    private var pendingShizuku: MethodChannel.Result? = null
+    private var shizukuListenerInstalled = false
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -196,6 +203,121 @@ class MainActivity : FlutterActivity() {
                 ),
             )
         }
+
+        // Shizuku（B5b）：探测 / 授权 / 会话表。所有 shell 交互在原生侧，
+        // Dart 只拿结果；异常一律收敛成"不可用"由 UI 走降级。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/shizuku",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "probe" -> ioExecutor.execute {
+                    val map = mapOf(
+                        "installed" to ShizukuBridge.installed(applicationContext),
+                        "running" to ShizukuBridge.running(),
+                        "granted" to ShizukuBridge.granted(),
+                        "rootAvailable" to ShizukuBridge.rootAvailable(),
+                        "moduleInstalled" to ShizukuBridge.moduleInstalled(),
+                    )
+                    android.util.Log.i("AuraDSP", "shizuku probe: $map")
+                    runOnUiThread { result.success(map) }
+                }
+
+                "requestPermission" -> requestShizukuPermission(result)
+
+                "grant" -> ioExecutor.execute {
+                    val ok = ShizukuBridge.grantSelf(applicationContext)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                // 未运行时引导用户去 Shizuku App 启动服务
+                "openShizuku" -> {
+                    val intent = packageManager.getLaunchIntentForPackage(
+                        ShizukuBridge.SHIZUKU_PKG,
+                    )
+                    if (intent == null) {
+                        result.success(false)
+                    } else {
+                        try {
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+
+                "sessions" -> ioExecutor.execute {
+                    val dump = ShizukuBridge.dumpAudioPolicy()
+                    val pm = applicationContext.packageManager
+                    val selfUid = Process.myUid()
+                    // Android 11+ 包可见性：getPackagesForUid/getNameForUid 对
+                    // 未声明 queries 的应用都返回 null，包名解析必须借 shell
+                    // 通道（pm list packages -U），一次拿全量 uid→包名映射。
+                    val shellMap = HashMap<Int, String>()
+                    ShizukuBridge.exec("pm list packages -U")?.lineSequence()?.forEach { line ->
+                        val pkg = Regex("""package:(\S+)""").find(line)?.groupValues?.get(1)
+                        val uid = Regex("""uid:(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+                        if (pkg != null && uid != null) shellMap[uid] = pkg
+                    }
+                    fun pkgOf(uid: Int): String? =
+                        pm.getPackagesForUid(uid)?.firstOrNull() ?: shellMap[uid]
+                    val list = if (dump == null) {
+                        emptyList()
+                    } else {
+                        SessionDump.parse(dump, selfUid) { uid -> pkgOf(uid) }.map {
+                            mapOf(
+                                "sessionId" to it.sessionId,
+                                "uid" to it.uid,
+                                "packageName" to it.packageName,
+                                "usage" to it.usage,
+                                "captureAllowed" to it.captureAllowed,
+                            )
+                        }
+                    }
+                    runOnUiThread { result.success(list) }
+                    android.util.Log.i(
+                        "AuraDSP",
+                        "shizuku sessions: parsed=${list.size} shellMap=${shellMap.size}",
+                    )
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** 请求 Shizuku 授权（对话框必须由前台 Activity 发起）。 */
+    private fun requestShizukuPermission(result: MethodChannel.Result) {
+        if (!ShizukuBridge.running()) {
+            result.success(false)
+            return
+        }
+        if (ShizukuBridge.granted()) {
+            result.success(true)
+            return
+        }
+        pendingShizuku?.success(false)
+        pendingShizuku = result
+        if (!shizukuListenerInstalled) {
+            shizukuListenerInstalled = true
+            Shizuku.addRequestPermissionResultListener(
+                object : Shizuku.OnRequestPermissionResultListener {
+                    override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
+                        if (requestCode != ShizukuBridge.REQ_SHIZUKU_PERMISSION) return
+                        val pending = pendingShizuku ?: return
+                        pendingShizuku = null
+                        pending.success(grantResult == PackageManager.PERMISSION_GRANTED)
+                    }
+                },
+            )
+        }
+        try {
+            Shizuku.requestPermission(ShizukuBridge.REQ_SHIZUKU_PERMISSION)
+        } catch (e: Exception) {
+            pendingShizuku = null
+            result.error("shizuku_request_failed", e.message ?: "request failed", null)
+        }
     }
 
     private fun startCaptureWithConsent(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
@@ -212,6 +334,10 @@ class MainActivity : FlutterActivity() {
         pendingSampleRate = (call.argument<Number>("sampleRate"))?.toInt() ?: 48000
         pendingOutput = call.argument<String>("output") ?: "music"
         pendingMuteMedia = call.argument<Boolean>("muteMedia") == true
+        pendingUids = (call.argument<List<*>>("uids") ?: emptyList<Any?>())
+            .filterIsInstance<Number>()
+            .map { it.toInt() }
+            .toIntArray()
 
         // 此刻 Activity 在前台，是通知权限唯一能弹出来的时机（M-A2 的教训）
         requestNotificationPermissionIfNeeded()
@@ -290,6 +416,7 @@ class MainActivity : FlutterActivity() {
                         pendingSampleRate,
                         pendingOutput,
                         pendingMuteMedia,
+                        pendingUids,
                     )
                     pending?.success(mapOf("started" to true, "error" to null))
                 } catch (e: Exception) {

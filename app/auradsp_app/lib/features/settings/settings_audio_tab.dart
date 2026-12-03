@@ -332,10 +332,15 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
   );
 }
 
-/// Android 双模式直选卡（Batch 1 B1-T4）：rootless（应用独立）与 root（Magisk/KSU 模块）。
+/// Android 四模式直选卡（B5b）：Rootless 独占 / Rootless Shizuku /
+/// Root 经典 / Root 增强。Shizuku 模式附带状态引导与「当前出声应用」
+/// 处理名单；Root 两模式在地基（M-A1 模块整合）就绪前只给提示。
 Widget _androidModeCard(BuildContext context, AppModel model) {
   final l = l10nOf(context);
   final p = paletteOf(context);
+  final mode = model.audioMode;
+  final shizukuMode = mode == 'rootless_shizuku';
+  final rootMode = mode == 'root' || mode == 'root_enhanced';
   return SectionCard(
     title: l.audioParadigm,
     hint: l.androidModeHint,
@@ -347,19 +352,136 @@ Widget _androidModeCard(BuildContext context, AppModel model) {
         AuraSegmented<String>(
           segments: [
             AuraSegment('rootless', l.androidModeRootless),
+            AuraSegment('rootless_shizuku', l.androidModeShizuku),
             AuraSegment('root', l.androidModeRoot),
+            AuraSegment('root_enhanced', l.androidModeRootEnhanced),
           ],
-          selected: model.audioMode == 'root' ? 'root' : 'rootless',
-          onChanged: (v) => model.setAudioMode(v),
+          selected: mode,
+          onChanged: (v) {
+            model.setAudioMode(v);
+            if (v == 'rootless_shizuku') model.refreshAndroidModeProbe();
+          },
         ),
         const SizedBox(height: AuraSpace.sm),
-        Text(
-          l.androidPendingServiceHint,
-          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-        ),
+        if (shizukuMode)
+          _shizukuStatusBlock(context, model)
+        else if (rootMode)
+          Text(
+            l.androidRootPendingHint,
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+          )
+        else
+          Text(
+            l.androidPendingServiceHint,
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+          ),
       ],
     ),
   );
+}
+
+/// Shizuku 模式的引导块：未安装 → 未运行 → 未授权 → 就绪（会话名单）。
+Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final probe = model.androidModeProbe;
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  final rows = <Widget>[];
+
+  if (!probe.shizukuInstalled) {
+    rows.add(Text(l.androidShizukuNotInstalled, style: caption));
+  } else if (!probe.shizukuRunning) {
+    rows.add(Text(l.androidShizukuNotRunning, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuOpen,
+          icon: Icons.open_in_new,
+          onTap: () async {
+            await model.openShizukuApp();
+            // 用户可能刚在 Shizuku 里启动了服务，稍候刷新一次探测
+            await Future<void>.delayed(const Duration(milliseconds: 800));
+            await model.refreshAndroidModeProbe();
+          },
+        ),
+      ),
+    );
+  } else if (!probe.shizukuGranted) {
+    rows.add(Text(l.androidShizukuNotGranted, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuRequest,
+          icon: Icons.verified_user_outlined,
+          onTap: () => model.requestShizukuPermission(),
+        ),
+      ),
+    );
+  } else {
+    rows.add(Text(l.androidShizukuReady, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuRefresh,
+          icon: Icons.refresh,
+          onTap: () => model.refreshShizukuSessions(),
+        ),
+      ),
+    );
+    final sessions = model.shizukuSessions;
+    if (sessions.isEmpty) {
+      rows.add(const SizedBox(height: AuraSpace.xs));
+      rows.add(Text(l.androidSessionsEmpty, style: caption));
+    } else {
+      rows.add(const SizedBox(height: AuraSpace.sm));
+      rows.add(Text(l.androidSessionsTitle,
+          style: labelOf(p, size: 12, color: p.textDim)));
+      final selected = model.config.androidCaptureUids;
+      for (final s in sessions) {
+        rows.add(
+          InkWell(
+            onTap: s.captureAllowed
+                ? () => model.toggleShizukuUid(s.uid)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: selected.contains(s.uid),
+                    onChanged: s.captureAllowed
+                        ? (_) => model.toggleShizukuUid(s.uid)
+                        : null,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Expanded(
+                    child: Text(
+                      s.captureAllowed
+                          ? s.packageName
+                          : '${s.packageName}（${l.androidSessionBlocked}）',
+                      style: caption.copyWith(
+                        fontSize: 12,
+                        color: s.captureAllowed ? p.text : p.textDim,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      rows.add(Text(l.androidSessionsHint, style: caption));
+    }
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
 }
 
 @visibleForTesting

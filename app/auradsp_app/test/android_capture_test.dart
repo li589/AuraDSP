@@ -8,6 +8,7 @@
 //      "开"却没有声音，因为根本没有音频进来）。
 import 'dart:async';
 
+import 'package:auradsp_app/core/android_processing_mode.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/platform/capture/android_audio_capture.dart';
 import 'package:auradsp_app/platform/port/audio_capture.dart';
@@ -36,6 +37,7 @@ class _FakeCapture implements AudioCapturePort {
   int lastRate = -1;
   String? lastOutput;
   bool? lastMuteMedia;
+  List<int>? lastUids;
   final StreamController<CaptureStatus> _c =
       StreamController<CaptureStatus>.broadcast();
 
@@ -55,13 +57,15 @@ class _FakeCapture implements AudioCapturePort {
       {int frames = 256,
       int sampleRate = 48000,
       String output = 'music',
-      bool muteMedia = false}) async {
+      bool muteMedia = false,
+      List<int> uids = const <int>[]}) async {
     startCalls++;
     lastHandle = engineHandle;
     lastFrames = frames;
     lastRate = sampleRate;
     lastOutput = output;
     lastMuteMedia = muteMedia;
+    lastUids = uids;
     return result;
   }
 
@@ -333,6 +337,47 @@ void main() {
       fake.push(const CaptureStatus(true, null, exclusive: true));
       await Future<void>.delayed(Duration.zero);
       expect(m.captureExclusive, isTrue);
+    });
+  });
+
+  group('AppModel.togglePower Shizuku（B5b）', () {
+    test('就绪 + 白名单：按 uids 启动捕获（混音，不压媒体）', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless_shizuku';
+      m.androidModeProbe =
+          const ModeProbeResult(shizukuRunning: true, shizukuGranted: true);
+      m.config.androidCaptureUids = [10086, 10010];
+      await m.togglePower();
+      expect(fake.startCalls, 1);
+      expect(fake.lastUids, [10086, 10010]);
+      expect(fake.lastOutput, 'music');
+      expect(fake.lastMuteMedia, isFalse);
+    });
+
+    test('未就绪：回退全量 Rootless（空 uids）并如实提示', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless_shizuku';
+      m.config.androidCaptureUids = [10086];
+      await m.togglePower();
+      expect(fake.startCalls, 1);
+      expect(fake.lastUids, isEmpty, reason: '未就绪必须回退全量捕获');
+    });
+
+    test('Root 模式：不发起捕获（走效果 attach，尚未实装）', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'root';
+      await m.togglePower();
+      expect(fake.startCalls, 0);
+      expect(m.captureOn, isFalse);
     });
   });
 }

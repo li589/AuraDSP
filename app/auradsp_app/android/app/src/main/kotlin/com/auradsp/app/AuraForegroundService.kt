@@ -63,6 +63,9 @@ class AuraForegroundService : Service() {
         /** 是否压零媒体音量（独占）。实际生效还要过 [ExclusiveAudio.canExclusive]。 */
         const val EXTRA_MUTE_MEDIA = "muteMedia"
 
+        /** per-app 捕获白名单（Shizuku 模式）；空 = 按 usage 全量捕获。 */
+        const val EXTRA_UIDS = "uids"
+
         /** 当前是否有实例在跑（Dart 侧 start 幂等判断用）。 */
         @Volatile
         var running: Boolean = false
@@ -130,6 +133,7 @@ class AuraForegroundService : Service() {
             sampleRate: Int,
             output: String,
             muteMedia: Boolean,
+            uids: IntArray,
         ) {
             val intent = Intent(context, AuraForegroundService::class.java).apply {
                 action = ACTION_START_CAPTURE
@@ -140,6 +144,7 @@ class AuraForegroundService : Service() {
                 putExtra(EXTRA_SAMPLE_RATE, sampleRate)
                 putExtra(EXTRA_OUTPUT, output)
                 putExtra(EXTRA_MUTE_MEDIA, muteMedia)
+                putExtra(EXTRA_UIDS, uids)
             }
             context.startForegroundService(intent)
         }
@@ -303,6 +308,7 @@ class AuraForegroundService : Service() {
         val resultData = parcelableIntent(intent, EXTRA_RESULT_DATA)
         val output = intent.getStringExtra(EXTRA_OUTPUT) ?: "music"
         val muteMedia = intent.getBooleanExtra(EXTRA_MUTE_MEDIA, false)
+        val uids = intent.getIntArrayExtra(EXTRA_UIDS) ?: intArrayOf()
 
         if (handle == 0L || resultData == null) {
             fail("bad_args", keepForeground = false)
@@ -350,7 +356,11 @@ class AuraForegroundService : Service() {
         } catch (e: Throwable) {
             0
         }
-        Log.i(TAG, "capture requested handle=$handle rate=$sampleRate frames=$frames channels=$channels")
+        Log.i(
+            TAG,
+            "capture requested handle=$handle rate=$sampleRate frames=$frames " +
+                "channels=$channels uids=${uids.joinToString(",") { it.toString() }}",
+        )
         if (channels != 2) {
             fail("engine_channels_$channels", keepForeground = false)
             return
@@ -369,7 +379,7 @@ class AuraForegroundService : Service() {
         val record: AudioRecord
         val out: AudioTrack
         try {
-            record = buildRecorder(mp, sampleRate, frames)
+            record = buildRecorder(mp, sampleRate, frames, uids)
             out = buildTrack(sampleRate, frames, notification = exclusiveOutput)
         } catch (e: Exception) {
             fail("audio_device: ${e.message}", keepForeground = false)
@@ -492,16 +502,29 @@ class AuraForegroundService : Service() {
         thread.start()
     }
 
-    private fun buildRecorder(mp: MediaProjection, sampleRate: Int, frames: Int): AudioRecord {
-        val config = AudioPlaybackCaptureConfiguration.Builder(mp)
+    private fun buildRecorder(
+        mp: MediaProjection,
+        sampleRate: Int,
+        frames: Int,
+        uids: IntArray,
+    ): AudioRecord {
+        val configBuilder = AudioPlaybackCaptureConfiguration.Builder(mp)
+        if (uids.isNotEmpty()) {
+            // per-app 白名单（Shizuku 模式）：按 uid 精确捕获。
+            // 注意 API 禁止「包含规则」与 excludeUid 混用；自身输出已由
+            // AudioTrack 的 ALLOW_CAPTURE_BY_NONE 阻断，无需 excludeUid。
+            uids.forEach { configBuilder.addMatchingUid(it) }
+        } else {
             // 抓「用户会听的内容」：媒体与游戏；导航提示这类短音也一并覆盖。
             // 必须排除本进程：AudioTrack 也使用 USAGE_MEDIA，如果把自己的
             // 处理后输出再次抓入，输出会被延迟后反复送回引擎，形成回授/回音。
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .excludeUid(Process.myUid())
-            .build()
+            configBuilder
+                .excludeUid(Process.myUid())
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+        }
+        val config = configBuilder.build()
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
             .setSampleRate(sampleRate)
@@ -660,6 +683,7 @@ class AuraForegroundService : Service() {
     private fun postError(msg: String) = publishState(false, msg)
 
     private fun fail(code: String, keepForeground: Boolean) {
+        Log.w(TAG, "capture failed: $code")
         engaged = false
         if (keepForeground) {
             publishState(false, code)

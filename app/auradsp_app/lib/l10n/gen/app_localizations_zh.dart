@@ -3754,6 +3754,49 @@ class AppLocalizationsZh extends AppLocalizations {
       '点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。';
 
   @override
+  String get androidModeShizuku => 'Rootless · Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root · 增强';
+
+  @override
+  String get androidShizukuNotInstalled => '未检测到 Shizuku，请先安装 Shizuku App';
+
+  @override
+  String get androidShizukuNotRunning => 'Shizuku 已安装但未运行，请先启动 Shizuku';
+
+  @override
+  String get androidShizukuNotGranted => '尚未授权 AuraDSP 使用 Shizuku';
+
+  @override
+  String get androidShizukuReady => 'Shizuku 已就绪：可只处理勾选的应用';
+
+  @override
+  String get androidShizukuRequest => '请求授权';
+
+  @override
+  String get androidShizukuOpen => '打开 Shizuku';
+
+  @override
+  String get androidShizukuRefresh => '刷新出声应用';
+
+  @override
+  String get androidSessionsTitle => '当前出声应用';
+
+  @override
+  String get androidSessionsEmpty => '暂无正在播放的应用';
+
+  @override
+  String get androidSessionsHint => '不勾选任何应用 = 处理全部；改动在下次开启处理时生效';
+
+  @override
+  String get androidSessionBlocked => '该应用禁止捕获';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root 模式依赖系统效果模块（M-A1 整合后开放），当前请使用 Rootless 模式。';
+
+  @override
   String get androidCaptureLabel => '捕获与挂载';
 
   @override

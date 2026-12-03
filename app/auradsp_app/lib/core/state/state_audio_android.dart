@@ -17,6 +17,10 @@ extension AudioAndroidState on AppModel {
   /// 独占（`rootless` 模式）：媒体流压零、处理音走通知流（S1 定稿）。
   /// 前置不满足（铃声静音/振动或通知音量为 0）时不压音量，按混音启动
   /// 并如实提示——绝不留下「模式写着独占、实际有重叠」的静默假象。
+  ///
+  /// Shizuku（`rootless_shizuku`）：按 config.androidCaptureUids 白名单
+  /// 捕获；Shizuku 未就绪时回退为全量 Rootless 并如实提示。
+  /// Root 两模式（经典/增强）走效果 attach（B5c/B5d），当前不接捕获。
   Future<void> togglePower() async {
     if (!audioCapture.supported) {
       toggleBypass();
@@ -35,16 +39,31 @@ extension AudioAndroidState on AppModel {
       postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
       return;
     }
-    // 独占仅 rootless（其余模式：Shizuku 未实装、Root 走效果通道）。
+    if (audioMode == 'root' || audioMode == 'root_enhanced') {
+      postNotice('Root 模式依赖系统效果模块（尚未开放），请先使用 Rootless 模式',
+          level: NoticeLevel.warning);
+      return;
+    }
+    // 独占仅 rootless；Shizuku 模式按白名单捕获（shell 身份静音不了原声，
+    // 定位「选择性处理」，重叠由低延迟缓解）。
     var output = 'music';
     var mute = false;
     String? exclusiveFallback;
+    var captureUids = const <int>[];
     if (audioMode == 'rootless') {
       if (await audioCapture.canExclusive()) {
         output = 'notification';
         mute = true;
       } else {
         exclusiveFallback = '独占不可用（铃声为静音/振动或通知音量为 0），已按混音模式启动';
+      }
+    } else if (audioMode == 'rootless_shizuku') {
+      final ready =
+          androidModeProbe.shizukuRunning && androidModeProbe.shizukuGranted;
+      if (ready) {
+        captureUids = List<int>.from(config.androidCaptureUids);
+      } else {
+        exclusiveFallback = 'Shizuku 未就绪，已按普通 Rootless 处理全部应用';
       }
     }
     // 授权框一开 App 就进 paused，生命周期侧会去停保活服务；先置位让那边
@@ -56,6 +75,7 @@ extension AudioAndroidState on AppModel {
       sampleRate: kAndroidCaptureRate,
       output: output,
       muteMedia: mute,
+      uids: captureUids,
     );
     _captureStarting = false;
     if (r.started) {
@@ -67,7 +87,8 @@ extension AudioAndroidState on AppModel {
       postNotice(
           mute
               ? '已开始独占处理系统音频'
-              : (exclusiveFallback ?? '已开始处理系统音频'),
+              : (exclusiveFallback ??
+                  (captureUids.isNotEmpty ? '已开始处理选中应用（Shizuku）' : '已开始处理系统音频')),
           level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
     } else if (r.error == 'denied') {
       postNotice('未授予捕获权限，保持旁路', level: NoticeLevel.warning);
@@ -108,5 +129,55 @@ extension AudioAndroidState on AppModel {
     if (code.startsWith('audio_device')) return '无法打开系统音频设备：$code';
     if (code.startsWith('pump_failed')) return '音频泵异常，已停止：$code';
     return '捕获失败：$code';
+  }
+
+  /// 刷新四模式探测（root 可用 / 模块安装 / Shizuku 三态）。
+  /// 失败保持旧值——探测是辅助信息，不该把 UI 打回"全不可用"。
+  Future<void> refreshAndroidModeProbe() async {
+    final p = await shizuku.probe();
+    if (p == null) return;
+    androidModeProbe = ModeProbeResult(
+      rootAvailable: p.rootAvailable,
+      moduleInstalled: p.moduleInstalled,
+      shizukuInstalled: p.installed,
+      shizukuRunning: p.running,
+      shizukuGranted: p.granted,
+    );
+    _notifyUi();
+  }
+
+  /// 跳到 Shizuku App（引导用户启动服务）。
+  Future<bool> openShizukuApp() => shizuku.openShizuku();
+
+  /// 请求 Shizuku 授权；拿到后顺手自动补 DUMP/RECORD_AUDIO（借 shell 身份）。
+  /// 返回是否已授权。
+  Future<bool> requestShizukuPermission() async {
+    final ok = await shizuku.requestPermission();
+    if (ok) {
+      await shizuku.grantSelf();
+    }
+    await refreshAndroidModeProbe();
+    if (ok) {
+      postNotice('Shizuku 已授权', level: NoticeLevel.info);
+    } else {
+      postNotice('Shizuku 授权未通过，Shizuku 模式不可用', level: NoticeLevel.warning);
+    }
+    return ok;
+  }
+
+  /// 拉一次「当前出声应用」会话表（Shizuku 模式设置页用）。
+  Future<void> refreshShizukuSessions() async {
+    shizukuSessions = await shizuku.sessions();
+    _notifyUi();
+  }
+
+  /// 处理名单开关（uid 粒度）。名单为空 = 全部应用；改动在下一次
+  /// 开启处理时生效（重建捕获配置）。
+  void toggleShizukuUid(int uid) {
+    final sel = List<int>.from(config.androidCaptureUids);
+    if (!sel.remove(uid)) sel.add(uid);
+    config.androidCaptureUids = sel;
+    persistRoutingChange();
+    _notifyUi();
   }
 }

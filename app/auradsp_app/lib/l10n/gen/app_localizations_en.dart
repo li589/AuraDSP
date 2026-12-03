@@ -3948,6 +3948,54 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap the bottom power control and follow the microphone and screen-capture prompts. After consent, playback from other apps can be processed.';
 
   @override
+  String get androidModeShizuku => 'Rootless · Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root · Enhanced';
+
+  @override
+  String get androidShizukuNotInstalled =>
+      'Shizuku is not installed. Please install the Shizuku app first.';
+
+  @override
+  String get androidShizukuNotRunning =>
+      'Shizuku is installed but not running. Please start Shizuku first.';
+
+  @override
+  String get androidShizukuNotGranted =>
+      'AuraDSP is not authorized to use Shizuku yet.';
+
+  @override
+  String get androidShizukuReady =>
+      'Shizuku ready: only the checked apps will be processed';
+
+  @override
+  String get androidShizukuRequest => 'Request authorization';
+
+  @override
+  String get androidShizukuOpen => 'Open Shizuku';
+
+  @override
+  String get androidShizukuRefresh => 'Refresh playing apps';
+
+  @override
+  String get androidSessionsTitle => 'Currently playing apps';
+
+  @override
+  String get androidSessionsEmpty => 'No app is playing right now';
+
+  @override
+  String get androidSessionsHint =>
+      'No selection = process everything; changes apply the next time processing starts';
+
+  @override
+  String get androidSessionBlocked => 'This app blocks capture';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root mode relies on the system effect module (available after M-A1 integration). Use Rootless mode for now.';
+
+  @override
   String get androidCaptureLabel => 'Capture & hook';
 
   @override

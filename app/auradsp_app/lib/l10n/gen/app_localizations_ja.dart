@@ -3793,6 +3793,51 @@ class AppLocalizationsJa extends AppLocalizations {
       '下部の電源コントロールをタップし、録音と画面キャプチャの許可を行ってください。許可後、他アプリの再生音声を処理できます。';
 
   @override
+  String get androidModeShizuku => 'Rootless・Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root・拡張';
+
+  @override
+  String get androidShizukuNotInstalled =>
+      'Shizuku が見つかりません。先に Shizuku アプリをインストールしてください。';
+
+  @override
+  String get androidShizukuNotRunning =>
+      'Shizuku はインストールされていますが起動していません。先に Shizuku を起動してください。';
+
+  @override
+  String get androidShizukuNotGranted => 'AuraDSP に Shizuku の使用権限がありません。';
+
+  @override
+  String get androidShizukuReady => 'Shizuku 準備完了：チェックしたアプリのみ処理します';
+
+  @override
+  String get androidShizukuRequest => '権限をリクエスト';
+
+  @override
+  String get androidShizukuOpen => 'Shizuku を開く';
+
+  @override
+  String get androidShizukuRefresh => '再生中アプリを更新';
+
+  @override
+  String get androidSessionsTitle => '現在再生中のアプリ';
+
+  @override
+  String get androidSessionsEmpty => '再生中のアプリはありません';
+
+  @override
+  String get androidSessionsHint => '未選択 = すべて処理；変更は次回の処理開始時に反映されます';
+
+  @override
+  String get androidSessionBlocked => 'このアプリはキャプチャを禁止しています';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root モードはシステムエフェクトモジュールに依存します（M-A1 統合後に開放）。現在は Rootless モードをご利用ください。';
+
+  @override
   String get androidCaptureLabel => 'キャプチャと接続';
 
   @override

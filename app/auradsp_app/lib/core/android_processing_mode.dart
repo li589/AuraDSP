@@ -47,12 +47,14 @@ class ModeProbeResult {
   const ModeProbeResult({
     this.rootAvailable = false,
     this.moduleInstalled = false,
+    this.shizukuInstalled = false,
     this.shizukuRunning = false,
     this.shizukuGranted = false,
   });
 
   final bool rootAvailable;
   final bool moduleInstalled;
+  final bool shizukuInstalled;
   final bool shizukuRunning;
   final bool shizukuGranted;
 
