@@ -157,6 +157,8 @@ void main() {
           'sampleRate': 44100,
           'maxBlockFrames': 512,
           'audioMode': 'asio',
+          // B5b：Shizuku per-app 处理名单（uid 列表）持久化键。
+          'androidCaptureUids': <int>[],
           'linuxAudioBackend': 'alsa',
           'alsaOutputDevice': 'hw:1,0',
           'alsaCaptureDevice': 'hw:2,0',

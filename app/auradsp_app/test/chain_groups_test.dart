@@ -36,9 +36,11 @@ void main() {
     expect(find.text('Stereo'), findsWidgets);
     expect(find.text('Output'), findsWidgets);
 
-    // 'Spatial Effects' 为空间分类徽标，'Spatial' 出现 2 次（效果行标题 + 底部信号流节点）
+    // 'Spatial Effects' 为空间分类徽标；'Spatial' 两处出现：效果行标题
+    // 与底部信号流节点。列表是懒加载视口，视口外的行只在 offstage 缓存
+    // 中——两处都必须存在，计数须包含 offstage（曾因只数可见区而假红）。
     expect(find.text('Spatial Effects'), findsWidgets);
-    expect(find.text('Spatial'), findsNWidgets(2));
+    expect(find.text('Spatial', skipOffstage: false), findsNWidgets(2));
 
     // 第五十六轮 S3：混响徽标与分组解耦——reverb 行内徽标是
     // Spatial Effects 而非 Output（其注册分组仍是 chOut，
