@@ -7,6 +7,7 @@
 // 门禁 F11 会拦截 core/ import 本文件。
 import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
+import 'android/root_effect_port_impl.dart';
 import 'android/shizuku_port_impl.dart';
 import 'autostart/autostart_linux.dart';
 import 'autostart/autostart_windows.dart';
@@ -30,6 +31,7 @@ import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
 import 'port/registry.dart';
+import 'port/root_effect.dart';
 import 'port/shizuku.dart';
 import 'port/shell_open.dart';
 import 'port/window.dart';
@@ -57,6 +59,7 @@ final class PlatformAdapters {
     this.audioCapture = const NullAudioCapture(),
     this.audioDevices = const NullAudioDeviceEnum(),
     this.shizuku = const NullShizukuPort(),
+    this.rootEffect = const NullRootEffectPort(),
   });
 
   final ShellOpenPort shell;
@@ -81,6 +84,9 @@ final class PlatformAdapters {
 
   /// Shizuku 适配（探测/授权/会话表）；只有 Android 有真实实现。
   final ShizukuPort shizuku;
+
+  /// Root 经典模式的效果 attach 通道；只有 Android 有真实实现。
+  final RootEffectPort rootEffect;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -152,6 +158,8 @@ final class PlatformAdapters {
       shizuku: os == 'android'
           ? AndroidShizukuPort()
           : const NullShizukuPort(),
+      rootEffect:
+          os == 'android' ? AndroidRootEffectPort() : const NullRootEffectPort(),
     );
   }
 }

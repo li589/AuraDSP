@@ -35,6 +35,7 @@ import '../platform/platform_profile.dart';
 import '../platform/port/audio_capture.dart';
 import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
+import '../platform/port/root_effect.dart';
 import '../platform/port/shizuku.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
@@ -120,6 +121,9 @@ class AppModel extends ChangeNotifier {
 
   /// Shizuku 端口（B5b）；其余平台空实现。
   final ShizukuPort shizuku;
+
+  /// Root 经典模式效果 attach 端口（B5c）；其余平台空实现。
+  final RootEffectPort rootEffect;
 
   /// 四模式可用性探测快照（B5b）。默认全不可用，探测回来后覆盖。
   ModeProbeResult androidModeProbe = const ModeProbeResult();
@@ -518,6 +522,10 @@ class AppModel extends ChangeNotifier {
   /// 振动时会自行解除并推送 exclusive=false，此处只跟随原生真值。
   bool captureExclusive = false;
 
+  /// Root 经典模式的效果 attach 是否生效（B5c）。效果实例跑在效果
+  /// HAL 进程，这里只是句柄存在性的镜像，供电源开关与 UI 使用。
+  bool rootEffectAttached = false;
+
   /// 正在等系统授权框返回（已点开，尚未拿到结果）。
   bool _captureStarting = false;
 
@@ -528,11 +536,17 @@ class AppModel extends ChangeNotifier {
   bool get captureEngaged => captureOn || _captureStarting;
 
   /// 电源开关的显示真值（UI 唯一入口）：桌面 = 引擎非旁路；
-  /// Android = 捕获真实在跑。不能用 !bypass 当 Android 的显示——
-  /// bypass 默认 false，进程每次重启都是"开"，而 MediaProjection
-  /// 授权不可持久化，真实捕获并未恢复，开关会亮着却没有任何处理
+  /// Android Rootless = 捕获真实在跑；Android Root（B5c）= 效果 attach
+  /// 生效。不能用 !bypass 当 Android 的显示——bypass 默认 false，进程
+  /// 每次重启都是"开"，而 MediaProjection 授权不可持久化/效果句柄随
+  /// 进程消亡，真实处理并未恢复，开关会亮着却没有任何处理
   /// （2026-12-03 ACE6T 真机实报）。
-  bool get powerOn => audioCapture.supported ? captureOn : !bypass;
+  bool get powerOn {
+    final mode = AndroidProcessingMode.fromId(audioMode);
+    if (mode != null && mode.requiresRoot) return rootEffectAttached;
+    if (!audioCapture.supported) return !bypass;
+    return captureOn;
+  }
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
@@ -1599,6 +1613,7 @@ class AppModel extends ChangeNotifier {
     AudioCapturePort? audioCapture,
     AudioDeviceEnumPort? audioDevices,
     ShizukuPort? shizuku,
+    RootEffectPort? rootEffect,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
@@ -1606,7 +1621,8 @@ class AppModel extends ChangeNotifier {
         window = window ?? NullWindowPort(),
         audioCapture = audioCapture ?? const NullAudioCapture(),
         audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
-        shizuku = shizuku ?? const NullShizukuPort() {
+        shizuku = shizuku ?? const NullShizukuPort(),
+        rootEffect = rootEffect ?? const NullRootEffectPort() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。

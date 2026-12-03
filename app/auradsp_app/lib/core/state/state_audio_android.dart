@@ -22,6 +22,13 @@ extension AudioAndroidState on AppModel {
   /// 捕获；Shizuku 未就绪时回退为全量 Rootless 并如实提示。
   /// Root 两模式（经典/增强）走效果 attach（B5c/B5d），当前不接捕获。
   Future<void> togglePower() async {
+    final rootMode = AndroidProcessingMode.fromId(audioMode);
+    if (rootMode != null && rootMode.requiresRoot) {
+      // Root 两模式走效果 attach（B5c 经典；增强 B5d 待开放）：
+      // DSP 在效果 HAL 进程运行，不依赖本地引擎句柄与捕获管线。
+      await _toggleRootEffect(rootMode);
+      return;
+    }
     if (!audioCapture.supported) {
       toggleBypass();
       return;
@@ -37,11 +44,6 @@ extension AudioAndroidState on AppModel {
     }
     if (engineHandle == 0) {
       postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
-      return;
-    }
-    if (audioMode == 'root' || audioMode == 'root_enhanced') {
-      postNotice('Root 模式依赖系统效果模块（尚未开放），请先使用 Rootless 模式',
-          level: NoticeLevel.warning);
       return;
     }
     // 独占仅 rootless；Shizuku 模式按白名单捕获（shell 身份静音不了原声，
@@ -97,6 +99,89 @@ extension AudioAndroidState on AppModel {
     } else {
       postNotice('无法开始捕获：${r.error}', level: NoticeLevel.warning);
     }
+    _notifyUi();
+  }
+
+  /// Root 模式电源语义（B5c）：attach = 开，detach = 关。
+  ///
+  /// 前置（模块在位 + root 可用）不满足时如实提示、保持原声；
+  /// attach 失败按短码翻译，绝不留下「开关亮着但没在处理」的假象。
+  Future<void> _toggleRootEffect(AndroidProcessingMode mode) async {
+    if (rootEffectAttached) {
+      await rootEffect.detach();
+      rootEffectAttached = false;
+      _setBypass(true);
+      postNotice('已停止系统级处理，恢复原声', level: NoticeLevel.info);
+      _notifyUi();
+      return;
+    }
+    if (mode == AndroidProcessingMode.rootEnhanced) {
+      // B5d 待开放：按应用名单的 per-session attach 尚未实现，
+      // 不允许用 session 0 冒充增强模式。
+      postNotice('增强模式（按应用名单处理）尚未开放，请先使用经典模式',
+          level: NoticeLevel.warning);
+      return;
+    }
+    final avail =
+        AndroidModeResolver(probe: androidModeProbe).availability(mode);
+    if (!avail.available) {
+      postNotice(_modeUnavailableText(avail.reason),
+          level: NoticeLevel.warning);
+      return;
+    }
+    final r = await rootEffect.attach(session: 0);
+    if (r.attached) {
+      rootEffectAttached = true;
+      _setBypass(false);
+      postNotice('已接管系统全局音频（Root 经典模式）', level: NoticeLevel.info);
+    } else {
+      postNotice(_rootEffectErrorText(r.error), level: NoticeLevel.warning);
+    }
+    _notifyUi();
+  }
+
+  String _modeUnavailableText(ModeUnavailableReason reason) {
+    switch (reason) {
+      case ModeUnavailableReason.rootMissing:
+        return '未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su';
+      case ModeUnavailableReason.moduleMissing:
+        return '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+      case ModeUnavailableReason.shizukuMissing:
+        return 'Shizuku 未就绪，Shizuku 模式不可用';
+      case ModeUnavailableReason.none:
+        return '';
+    }
+  }
+
+  String _rootEffectErrorText(String? code) {
+    switch (code) {
+      case 'no_module':
+        return '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+      case 'denied':
+        return '系统拒绝了效果挂载请求，保持原声';
+      case 'unsupported':
+        return '当前系统不支持该效果挂载方式，保持原声';
+      default:
+        return '无法挂载系统效果（${code ?? 'unknown'}），保持原声';
+    }
+  }
+
+  /// 静默释放 Root 效果（模式切走时用，不打扰用户）。
+  Future<void> _detachRootEffectQuiet() async {
+    await rootEffect.detach();
+    if (!rootEffectAttached) return;
+    rootEffectAttached = false;
+    _setBypass(true);
+    _notifyUi();
+  }
+
+  /// 静默停捕获（切入 Root 模式时用）。
+  Future<void> _stopCaptureQuiet() async {
+    await audioCapture.stop();
+    if (!captureOn) return;
+    captureOn = false;
+    captureExclusive = false;
+    _setBypass(true);
     _notifyUi();
   }
 

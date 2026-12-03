@@ -18,6 +18,11 @@
   9. Shizuku 模式（B5b）：SDK 依赖与 provider 声明；包可见性（queries）与
      uid→包名 shell 回退；会话表双代格式解析；per-app 白名单经
      addMatchingUid 下发（且不得与 excludeUid 混用——API 禁止）。
+ 10. Root 经典模式（B5c）：RootEffectBridge 以公开构造器创建 AudioEffect
+     （type/impl UUID 与 ksu 模块一致）、单例句柄可释放；通道两端一致；
+     模块探测走 /vendor 部署事实（应用无权读 /data/adb）；Dart 端口装配；
+     电源开关 attach/detach 语义与模式切换的释放/停捕获联动；设置页
+     两层模式卡（一级 Rootless/Root + 二级磁贴）。
 """
 import os
 import re
@@ -299,6 +304,60 @@ def main():
     check(
         "白名单持久化（config.androidCaptureUids）",
         "androidCaptureUids" in read(os.path.join(LIB, "core", "config.dart")),
+    )
+
+    # 10. Root 经典模式（B5c）
+    root_bridge = read(os.path.join(KOTLIN, "RootEffectBridge.kt"))
+    root_port = read(os.path.join(LIB, "platform", "port", "root_effect.dart"))
+    root_impl = read(
+        os.path.join(LIB, "platform", "android", "root_effect_port_impl.dart"))
+    settings_tab = read(
+        os.path.join(LIB, "features", "settings", "settings_audio_tab.dart"))
+    check(
+        "RootEffectBridge 反射构造 AudioEffect（@hide 构造器 + hidden API 豁免，UUID 与模块一致）",
+        "newInstance(TYPE_UUID, IMPL_UUID, priority, sessionId)" in root_bridge
+        and "getDeclaredConstructor" in root_bridge
+        and "setHiddenApiExemptions" in root_bridge
+        and "0bed4300-ddd6-11db-8f34-0002a5d5c51b" in root_bridge
+        and "a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" in root_bridge,
+    )
+    check(
+        "RootEffectBridge 单例句柄 + 释放路径（detach/setEnabled/status 齐全）",
+        all(k in root_bridge for k in ("fun attach", "fun detach", "fun setEnabled", "fun status"))
+        and "releaseLocked" in root_bridge,
+    )
+    check(
+        "通道两端一致（com.auradsp/root_effect）",
+        '"com.auradsp/root_effect"' in activity
+        and "'com.auradsp/root_effect'" in root_impl,
+    )
+    check(
+        "模块探测走 vendor 部署事实（应用无权读 /data/adb）",
+        "/vendor/lib64/soundfx/libauradsp_effect.so"
+        in read(os.path.join(KOTLIN, "ShizukuBridge.kt")),
+    )
+    check(
+        "Dart 端口装配：Android 真实现 / 其余 Null",
+        "AndroidRootEffectPort()" in adapters
+        and "NullRootEffectPort()" in adapters,
+    )
+    check(
+        "电源开关 Root 分支：attach/detach + 前置检查 + 增强未开放拦截",
+        "_toggleRootEffect" in state_android
+        and "rootEffect.attach(session: 0)" in state_android
+        and "rootEffect.detach()" in state_android
+        and "rootEnhanced" in state_android,
+    )
+    check(
+        "模式切走 Root 自动释放 / 切入 Root 停捕获",
+        "_detachRootEffectQuiet" in state_android
+        and "_stopCaptureQuiet" in state_android,
+    )
+    check(
+        "设置页两层模式卡（一级 Rootless/Root + 二级磁贴）",
+        "familyRootless" in settings_tab
+        and "familyRoot" in settings_tab
+        and "_AndroidModeTile" in settings_tab,
     )
 
     print()

@@ -53,10 +53,13 @@ object ShizukuBridge {
         false
     }
 
-    /** 模块安装探测：Magisk / KSU 两条路径任一存在（B4 落地前的目录口径）。 */
+    /**
+     * 模块部署探测：效果库已进 /vendor/lib64/soundfx 即视为模块生效。
+     * 不用 /data/adb/modules：应用进程无权限访问 /data/adb（目录 0700），
+     * File.exists() 必然 false；soundfx 目录全局可读，是真实的部署事实。
+     */
     fun moduleInstalled(): Boolean = try {
-        File("/data/adb/modules/auradsp").exists() ||
-            File("/data/adb/ksu/modules/auradsp").exists()
+        File("/vendor/lib64/soundfx/libauradsp_effect.so").exists()
     } catch (_: Throwable) {
         false
     }

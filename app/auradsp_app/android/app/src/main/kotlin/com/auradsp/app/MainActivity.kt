@@ -285,6 +285,39 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Root 经典模式（B5c）：App 进程内的 AudioEffect attach 桥。
+        // 效果库由 KSU 模块注册；句柄生命周期跟随本进程。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/root_effect",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "attach" -> ioExecutor.execute {
+                    val session = call.argument<Int>("session") ?: 0
+                    val priority = call.argument<Int>("priority") ?: 0
+                    val map = RootEffectBridge.attach(session, priority)
+                    runOnUiThread { result.success(map) }
+                }
+
+                "detach" -> ioExecutor.execute {
+                    RootEffectBridge.detach()
+                    runOnUiThread { result.success(true) }
+                }
+
+                "setEnabled" -> ioExecutor.execute {
+                    val ok = RootEffectBridge.setEnabled(call.argument<Boolean>("enabled") ?: false)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "status" -> ioExecutor.execute {
+                    val map = RootEffectBridge.status()
+                    runOnUiThread { result.success(map) }
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 
     /** 请求 Shizuku 授权（对话框必须由前台 Activity 发起）。 */

@@ -21,6 +21,19 @@ extension AudioModesState on AppModel {
   void setAudioMode(String id) {
     _displayGen++; // S3：模式变更 → 显示合成可覆盖
     final valid = AudioModes.normalize(id);
+    // Android 形态切换（B5c/M-A4）：停当前 → 切目标。
+    // 离开 Root 时释放全局效果；切入 Root 时停掉捕获泵——否则会出现
+    // "模式已切、旧通道仍在处理"的双通道假象。按用户选择的目标 id
+    // （归一前）判意图：非 Android 宿主的归一会在测试/桌面把 id 折回
+    // 平台默认，用归一后的值判会丢掉"切去 Root"的意图。
+    final enteringRoot =
+        AndroidProcessingMode.fromId(id)?.requiresRoot ?? false;
+    if (rootEffectAttached && !enteringRoot) {
+      unawaited(_detachRootEffectQuiet());
+    }
+    if (captureOn && enteringRoot) {
+      unawaited(_stopCaptureQuiet());
+    }
     if (audioMode == 'sysapo' && valid != 'sysapo') {
       if (apoDetachBlocking) return; // 卸载在途：吞掉反复切换
       if (apoAnyAttached || apoInstalledEndpoints.isNotEmpty) {
