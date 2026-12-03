@@ -1178,7 +1178,7 @@ class _TopBar extends StatelessWidget {
           selected: selectedPage == AppPage.plugins,
           onTap: onOpenPlugins!,
         ),
-        const SizedBox(width: AuraSpace.sm),
+        SizedBox(width: compact ? AuraSpace.xs : AuraSpace.sm),
       ],
       // [用户裁定 2026-11-30] 预设入口常驻顶栏：随处点开预设
       // 面板（原效果器页底部常驻卡片已迁出），不再需要滚到底。
@@ -1188,7 +1188,7 @@ class _TopBar extends StatelessWidget {
         tooltip: l.presetTitle,
         onTap: () => showPresetSheet(context, model),
       ),
-      const SizedBox(width: AuraSpace.sm),
+      SizedBox(width: compact ? AuraSpace.xs : AuraSpace.sm),
       // [用户裁定 2026-12-03] 窄屏去掉配色快切：按钮太多，且设置→外观
       // 有全套主题可选；宽屏不受影响。
       if (!compact) ...[
@@ -1207,6 +1207,27 @@ class _TopBar extends StatelessWidget {
         onTap: onOpenSettings,
       ),
     ];
+    final stateBadge = ListenableBuilder(
+      listenable: model,
+      builder: (_, _) => StateBadge(
+        engineState: model.engineState,
+        bypass: model.bypass,
+        live: model.liveSpectrum,
+        onTap: () => model.toggleBypass(),
+      ),
+    );
+    final statusConsole = ListenableBuilder(
+      listenable: model,
+      builder: (_, _) => MasterStatusConsole(
+        engineState: model.engineState,
+        bypass: model.bypass,
+        live: model.liveSpectrum,
+        latencyMs: model.latencyMs,
+        onToggleBypass: () => model.toggleBypass(),
+        onRefreshLatency: () => model.refreshAllComponentLatencies(),
+      ),
+    );
+
     return SizedBox(
       height: AuraSize.topBarH,
       child: Center(
@@ -1218,31 +1239,12 @@ class _TopBar extends StatelessWidget {
           child: Row(
             children: [
               if (compact) ...[
-                ListenableBuilder(
-                  listenable: model,
-                  builder: (_, _) => StateBadge(
-                    engineState: model.engineState,
-                    bypass: model.bypass,
-                    live: model.liveSpectrum,
-                    onTap: () => model.toggleBypass(),
-                  ),
-                ),
+                stateBadge,
                 const Spacer(),
                 ...actions,
               ] else ...[
                 const Spacer(),
-                ListenableBuilder(
-                  listenable: model,
-                  builder: (_, _) => MasterStatusConsole(
-                    engineState: model.engineState,
-                    bypass: model.bypass,
-                    live: model.liveSpectrum,
-                    latencyMs: model.latencyMs,
-                    onToggleBypass: () => model.toggleBypass(),
-                    onRefreshLatency: () =>
-                        model.refreshAllComponentLatencies(),
-                  ),
-                ),
+                statusConsole,
                 const SizedBox(width: AuraSpace.sm),
                 ...actions,
               ],

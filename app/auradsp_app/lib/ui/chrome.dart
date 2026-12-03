@@ -43,6 +43,9 @@ class PageScaffold extends StatefulWidget {
   /// 氛围频谱数据源；为 null 则该页无氛围层
   final ValueListenable<List<double>>? ambient;
 
+  /// 窄屏是否隐藏页面标题区；宽屏始终保留标题区。
+  final bool hideHeaderOnCompact;
+
   /// 内容区最大宽度（null 时按断点自适应：mobile 480 / tablet 720 / desktop 1080）
   final double? maxWidth;
 
@@ -53,6 +56,7 @@ class PageScaffold extends StatefulWidget {
     required this.children,
     this.trailing,
     this.ambient,
+    this.hideHeaderOnCompact = false,
     this.maxWidth,
   });
 
@@ -176,20 +180,23 @@ class _PageScaffoldState extends State<PageScaffold>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (widget.eyebrow != null)
-                          PageHeader(
-                            eyebrow: widget.eyebrow!,
-                            title: widget.title,
-                            trailing: widget.trailing,
-                          )
-                        else
-                          PageHeader(
-                            eyebrow: '',
-                            title: widget.title,
-                            trailing: widget.trailing,
-                            bare: true,
-                          ),
-                        const SizedBox(height: AuraSpace.xl),
+                        if (!(widget.hideHeaderOnCompact &&
+                            context.isCompactWidth)) ...[
+                          if (widget.eyebrow != null)
+                            PageHeader(
+                              eyebrow: widget.eyebrow!,
+                              title: widget.title,
+                              trailing: widget.trailing,
+                            )
+                          else
+                            PageHeader(
+                              eyebrow: '',
+                              title: widget.title,
+                              trailing: widget.trailing,
+                              bare: true,
+                            ),
+                          const SizedBox(height: AuraSpace.xl),
+                        ],
                         ...body,
                       ],
                     ),

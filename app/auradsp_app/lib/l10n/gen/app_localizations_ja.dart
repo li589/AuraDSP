@@ -1917,6 +1917,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
 
   @override
+  String get visualizerOpenPresetAction => '開く';
+
+  @override
+  String get visualizerImportFolderAction => 'インポート';
+
+  @override
   String get visualizerCategoryNative => 'ネイティブ';
 
   @override
@@ -3541,6 +3547,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpMenuFile => 'ファイル';
+
+  @override
+  String get lpMenuMore => 'その他';
 
   @override
   String get lpFileNewBlank => '新規空白スクリプト';

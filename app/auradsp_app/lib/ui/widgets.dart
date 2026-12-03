@@ -65,6 +65,9 @@ class SectionCard extends StatelessWidget {
   /// 标题右侧的帮助气泡提示
   final String? titleTooltip;
 
+  /// 紧凑宽度下仍让 trailing 与标题同行，供窄动作控件使用。
+  final bool keepCompactTrailingInline;
+
   const SectionCard({
     super.key,
     required this.child,
@@ -84,6 +87,7 @@ class SectionCard extends StatelessWidget {
     this.collapsed = false,
     this.titleTooltip,
     this.latencyEnabled = true,
+    this.keepCompactTrailingInline = false,
   });
 
   final LatencyMode? latencyMode;
@@ -122,6 +126,7 @@ class SectionCard extends StatelessWidget {
           index: index,
           trailing: effectiveTrailing,
           titleTooltip: titleTooltip,
+          keepCompactTrailingInline: keepCompactTrailingInline,
         ),
       );
 
@@ -265,12 +270,14 @@ class SectionTitle extends StatelessWidget {
   final String? index;
   final Widget? trailing;
   final String? titleTooltip;
+  final bool keepCompactTrailingInline;
   const SectionTitle(
     this.text, {
     super.key,
     this.index,
     this.trailing,
     this.titleTooltip,
+    this.keepCompactTrailingInline = false,
   });
 
   @override
@@ -316,14 +323,19 @@ class SectionTitle extends StatelessWidget {
         // 编号音效卡头部始终同行右置（避免窄屏卡片内部开关被单独换行留白）；
         // 其余宽动作条在窄屏时才换行。
         if (trailing != null &&
-            (!context.isCompactWidth || index != null)) ...[
+            (!context.isCompactWidth ||
+                index != null ||
+                keepCompactTrailingInline)) ...[
           const SizedBox(width: AuraSpace.md),
           trailing!,
         ],
       ],
     );
 
-    if (trailing == null || !context.isCompactWidth || index != null) {
+    if (trailing == null ||
+        !context.isCompactWidth ||
+        index != null ||
+        keepCompactTrailingInline) {
       return titleRow;
     }
     return Column(
@@ -483,6 +495,7 @@ class StateBadge extends StatelessWidget {
   final int engineState;
   final bool bypass;
   final bool live;
+
   /// [用户裁定 2026-11-30] 窄屏顶栏徽标可点击切换处理/旁路（与宽屏
   /// MasterStatusConsole 同能力）；为 null 时保持纯展示。
   final VoidCallback? onTap;

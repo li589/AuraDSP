@@ -16,7 +16,6 @@ import '../../core/ui_helpers.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../engine/auradsp_ffi.dart' show kVizChannelMax;
-import '../../ui/chrome.dart';
 import '../../ui/widgets.dart';
 import '../../ui/wheel_scroll.dart';
 import '../chain_page.dart';
@@ -123,19 +122,26 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final compactRow = MediaQuery.sizeOf(context).width < 380;
+    final hideRowMeters = MediaQuery.sizeOf(context).width < 340;
 
     return SectionCard(
       title: l.chainOrderTitle, // 「处理顺序」
+      keepCompactTrailingInline: true,
       // [用户裁定 2026-11-30] 移除卡片下的操作说明小字。
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      trailing: Wrap(
+        spacing: AuraSpace.xs,
         children: [
-          // 仅在非默认顺序下才显示「恢复默认」按钮，无需繁琐的「应用」按钮（拖动即刻自动应用）
+          // 仅在非默认顺序下才显示复位图标；拖动即刻自动应用。
           if (_isNonDefaultOrder)
-            AuraChip(
-              l.chainReset,
-              icon: Icons.restart_alt_rounded,
-              onTap: _resetToDefault,
+            IconButton(
+              icon: const Icon(Icons.restart_alt_rounded, size: 17),
+              tooltip: l.chainReset,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              color: p.textDim,
+              onPressed: _resetToDefault,
             ),
         ],
       ),
@@ -202,8 +208,10 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                     final row = Container(
                       key: pinned ? ValueKey(id) : null,
                       margin: const EdgeInsets.symmetric(vertical: 3),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AuraSpace.md + 2,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compactRow
+                            ? AuraSpace.sm
+                            : AuraSpace.md + 2,
                         vertical: AuraSpace.sm + 1,
                       ),
                       decoration: BoxDecoration(
@@ -225,10 +233,17 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                   size: 15,
                                   color: p.textDim,
                                 )
-                              : Icon(
-                                  Icons.drag_indicator_rounded,
-                                  size: 16,
-                                  color: p.textDim,
+                              : SizedBox(
+                                  width: 32,
+                                  height: 40,
+                                  child: ReorderableDragStartListener(
+                                    index: i,
+                                    child: Icon(
+                                      Icons.drag_indicator_rounded,
+                                      size: 16,
+                                      color: p.textDim,
+                                    ),
+                                  ),
                                 ),
                           const SizedBox(width: AuraSpace.sm),
                           Container(
@@ -263,36 +278,42 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: AuraSpace.sm),
-                                // 分类方框标记
-                                Flexible(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: p.accent.withValues(alpha: 0.08),
-                                      borderRadius: BorderRadius.circular(
-                                        AuraRadius.xs,
+                                if (!compactRow) ...[
+                                  const SizedBox(width: AuraSpace.sm),
+                                  // 分类方框标记
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1.5,
                                       ),
-                                      border: Border.all(
-                                        color: p.accent.withValues(alpha: 0.35),
-                                        width: 1.0,
+                                      decoration: BoxDecoration(
+                                        color: p.accent.withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(
+                                          AuraRadius.xs,
+                                        ),
+                                        border: Border.all(
+                                          color: p.accent.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                          width: 1.0,
+                                        ),
                                       ),
-                                    ),
-                                    child: Text(
-                                      stageCategoryLabelOf(ctx, id),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: monoOf(
-                                        p,
-                                        size: 10,
-                                        color: isEnabled ? p.accent : p.textDim,
-                                      ).copyWith(fontWeight: FontWeight.w600),
+                                      child: Text(
+                                        stageCategoryLabelOf(ctx, id),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: monoOf(
+                                          p,
+                                          size: 10,
+                                          color: isEnabled
+                                              ? p.accent
+                                              : p.textDim,
+                                        ).copyWith(fontWeight: FontWeight.w600),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -325,13 +346,15 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             const SizedBox(width: AuraSpace.md),
                           ],
 
-                          // 双声道微型实时电平表
-                          _StageStereoMeter(
-                            meterIndex: widget.model.stageMeterIndex(id),
-                            isEnabled: isEnabled,
-                            model: widget.model,
-                          ),
-                          const SizedBox(width: AuraSpace.sm),
+                          // 极窄屏优先保留名称和旁路命中区，隐藏非交互电平表。
+                          if (!hideRowMeters) ...[
+                            _StageStereoMeter(
+                              meterIndex: widget.model.stageMeterIndex(id),
+                              isEnabled: isEnabled,
+                              model: widget.model,
+                            ),
+                            const SizedBox(width: AuraSpace.sm),
+                          ],
                           InkWell(
                             borderRadius: BorderRadius.circular(AuraRadius.xs),
                             onTap: () => _navigateToStage(id),
@@ -350,12 +373,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                         ],
                       ),
                     );
-                    if (pinned) return row;
-                    return ReorderableDragStartListener(
-                      key: ValueKey(id),
-                      index: i,
-                      child: row,
-                    );
+                    return KeyedSubtree(key: ValueKey(id), child: row);
                   },
                 ),
               ),

@@ -25,12 +25,7 @@ enum LiveprogFileAction {
   saveAs,
 }
 
-enum LiveprogEditAction {
-  findReplace,
-  toggleOutline,
-  format,
-  scrollToTop,
-}
+enum LiveprogEditAction { findReplace, toggleOutline, format, scrollToTop }
 
 class LiveprogIdeToolbar extends StatelessWidget {
   final bool isApplied;
@@ -41,6 +36,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
   final bool isOutlineOpen;
   final bool isFindReplaceOpen;
   final bool isEditorExpanded;
+  final bool compactEditor;
 
   final VoidCallback onToggleApply;
   final VoidCallback onCompile;
@@ -61,6 +57,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
     required this.isOutlineOpen,
     required this.isFindReplaceOpen,
     required this.isEditorExpanded,
+    this.compactEditor = false,
     required this.onToggleApply,
     required this.onCompile,
     required this.onFileAction,
@@ -80,6 +77,10 @@ class LiveprogIdeToolbar extends StatelessWidget {
         ? true
         : (!isCodeDirty && !isCompiling && hasCompiledSuccessfully);
     final canCompile = !isApplied && !isCompiling;
+
+    if (compactEditor) {
+      return _buildCompactToolbar(context, p, l, canApply, canCompile);
+    }
 
     return Wrap(
       spacing: AuraSpace.sm,
@@ -170,11 +171,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
             const PopupMenuDivider(height: 1),
             PopupMenuItem(
               value: LiveprogFileAction.saveAs,
-              child: _buildMenuItem(
-                p,
-                Icons.save_as_outlined,
-                l.lpFileSaveAs,
-              ),
+              child: _buildMenuItem(p, Icons.save_as_outlined, l.lpFileSaveAs),
             ),
           ],
           onSelected: onFileAction,
@@ -259,6 +256,246 @@ class LiveprogIdeToolbar extends StatelessWidget {
     );
   }
 
+  Widget _buildCompactToolbar(
+    BuildContext context,
+    AuraPalette p,
+    AppLocalizations l,
+    bool canApply,
+    bool canCompile,
+  ) {
+    return Wrap(
+      spacing: AuraSpace.xs,
+      runSpacing: AuraSpace.xxs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Tooltip(
+          message: canApply
+              ? ''
+              : (isCompiling ? l.lpCompiling : l.lpTooltipCompileFirst),
+          child: IgnorePointer(
+            ignoring: !canApply,
+            child: Opacity(
+              opacity: canApply ? 1.0 : 0.4,
+              child: AuraChip(
+                isApplied ? l.lpBtnApplied : l.lpBtnUnapplied,
+                icon: isApplied
+                    ? Icons.power_settings_new_rounded
+                    : Icons.play_arrow_rounded,
+                selected: isApplied,
+                onTap: onToggleApply,
+              ),
+            ),
+          ),
+        ),
+        Tooltip(
+          message: isApplied
+              ? l.lpTooltipUnapplyToCompile
+              : (isCompiling ? l.lpCompiling : ''),
+          child: IgnorePointer(
+            ignoring: !canCompile,
+            child: Opacity(
+              opacity: canCompile ? 1.0 : 0.4,
+              child: AuraChip(
+                l.lpBtnCompile,
+                icon: isCompiling
+                    ? Icons.sync_rounded
+                    : Icons.build_circle_outlined,
+                busy: isCompiling,
+                onTap: canCompile ? onCompile : null,
+              ),
+            ),
+          ),
+        ),
+        _compactIcon(
+          context,
+          icon: isEditorExpanded
+              ? Icons.fullscreen_exit_rounded
+              : Icons.fullscreen_rounded,
+          tooltip: isEditorExpanded ? l.lpCollapseEditor : l.lpExpandEditor,
+          onTap: onToggleEditorExpand,
+        ),
+        _compactIcon(
+          context,
+          icon: Icons.terminal_rounded,
+          tooltip: l.lpConsole,
+          selected: isConsoleOpen,
+          onTap: onToggleConsole,
+        ),
+        _compactIcon(
+          context,
+          icon: Icons.menu_rounded,
+          tooltip: l.lpMenuMore,
+          onTap: () => _showCompactMenu(context, p, l),
+        ),
+      ],
+    );
+  }
+
+  Widget _compactIcon(
+    BuildContext context, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool selected = false,
+  }) {
+    final p = paletteOf(context);
+    return IconButton(
+      icon: Icon(icon, size: 19),
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      color: selected ? p.accent : p.textDim,
+      onPressed: onTap,
+    );
+  }
+
+  void _showCompactMenu(
+    BuildContext context,
+    AuraPalette p,
+    AppLocalizations l,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.panelRaised,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            _compactMenuAction(
+              sheetContext,
+              p,
+              Icons.folder_open_rounded,
+              l.lpMenuFile,
+              () {
+                Navigator.pop(sheetContext);
+                _showFileMenu(context, p, l);
+              },
+            ),
+            _compactMenuAction(
+              sheetContext,
+              p,
+              Icons.library_books_rounded,
+              l.lpBtnLibrary,
+              () {
+                Navigator.pop(sheetContext);
+                onOpenLibrary();
+              },
+            ),
+            _compactMenuAction(
+              sheetContext,
+              p,
+              Icons.edit_note_rounded,
+              l.lpMenuEdit,
+              () {
+                Navigator.pop(sheetContext);
+                _showEditMenu(context, p, l);
+              },
+            ),
+            _compactMenuAction(
+              sheetContext,
+              p,
+              Icons.menu_book_rounded,
+              l.lpManual,
+              () {
+                Navigator.pop(sheetContext);
+                onOpenManual();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _compactMenuAction(
+    BuildContext context,
+    AuraPalette p,
+    IconData icon,
+    String title,
+    VoidCallback onTap,
+  ) => ListTile(
+    leading: Icon(icon, color: p.textDim),
+    title: Text(title, style: labelOf(p)),
+    onTap: onTap,
+  );
+
+  void _showFileMenu(BuildContext context, AuraPalette p, AppLocalizations l) {
+    _showActionMenu<LiveprogFileAction>(context, p, l.lpMenuFile, [
+      (LiveprogFileAction.newBlank, l.lpFileNewBlank, Icons.note_add_outlined),
+      (
+        LiveprogFileAction.newFromTemplate,
+        l.lpFileNewFromTemplate,
+        Icons.auto_stories_rounded,
+      ),
+      (
+        LiveprogFileAction.importApo,
+        l.lpFileImportApo,
+        Icons.transform_rounded,
+      ),
+      (
+        LiveprogFileAction.importEel,
+        l.lpFileImportEel,
+        Icons.file_open_outlined,
+      ),
+      (LiveprogFileAction.saveAs, l.lpFileSaveAs, Icons.save_as_outlined),
+    ], onFileAction);
+  }
+
+  void _showEditMenu(BuildContext context, AuraPalette p, AppLocalizations l) {
+    _showActionMenu<LiveprogEditAction>(context, p, l.lpMenuEdit, [
+      (
+        LiveprogEditAction.findReplace,
+        l.lpEditFindReplace,
+        Icons.search_rounded,
+      ),
+      (
+        LiveprogEditAction.toggleOutline,
+        l.lpEditToggleOutline,
+        Icons.account_tree_outlined,
+      ),
+      (
+        LiveprogEditAction.format,
+        l.lpEditFormat,
+        Icons.format_align_left_rounded,
+      ),
+      (
+        LiveprogEditAction.scrollToTop,
+        l.lpEditScrollToTop,
+        Icons.vertical_align_top_rounded,
+      ),
+    ], onEditAction);
+  }
+
+  void _showActionMenu<T>(
+    BuildContext context,
+    AuraPalette p,
+    String title,
+    List<(T, String, IconData)> actions,
+    ValueChanged<T> onSelected,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.panelRaised,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final (value, label, icon) in actions)
+              ListTile(
+                leading: Icon(icon, color: p.textDim),
+                title: Text(label, style: labelOf(p)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  onSelected(value);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildDropdownChip<T>({
     required BuildContext context,
     required String label,
@@ -284,10 +521,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
         offset: const Offset(0, 36),
         itemBuilder: (context) => items,
         onSelected: onSelected,
-        child: AuraChip(
-          label,
-          icon: icon,
-        ),
+        child: AuraChip(label, icon: icon),
       ),
     );
   }
@@ -303,16 +537,13 @@ class LiveprogIdeToolbar extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: p.textDim),
         const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: labelOf(p, size: 12.5),
-          ),
-        ),
+        Expanded(child: Text(text, style: labelOf(p, size: 12.5))),
         if (checked != null) ...[
           const SizedBox(width: 8),
           Icon(
-            checked ? Icons.check_rounded : Icons.check_box_outline_blank_rounded,
+            checked
+                ? Icons.check_rounded
+                : Icons.check_box_outline_blank_rounded,
             size: 14,
             color: checked ? p.accent : p.textDim.withValues(alpha: 0.3),
           ),

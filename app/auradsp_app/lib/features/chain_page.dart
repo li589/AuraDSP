@@ -23,41 +23,41 @@ export '../core/effect_registry.dart'
 
 /// stage id → 展示名（l10n；与效果器卡片名称严格对齐；未知 id 回退原文）。
 String stageLabelOf(AppLocalizations l, String id) => switch (id) {
-      'gate' => l.stGate,
-      'dyneq' => l.dyneqTitle,
-      'filter' => l.stFilter,
-      'bass_shaping' => l.bassShapingTitle,
-      'bassmono' => l.bassMonoModule,
-      'shelf' => l.bassShelfModule,
-      'tube' => l.tubeTitle,
-      'comp' => l.compTitle,
-      'bass' => l.bassBoost,
-      'eq' => l.eqMultiBand,
-      'arbmag' => l.stArbmag,
-      'convolver' => l.convTitle,
-      'ddc' => l.ddcTitle,
-      'liveprog' => l.stScript,
-      'crossfeed' => l.crossfeedTitle,
-      'stereo' => l.stereoWiden,
-      'haas' => l.stHaas,
-      'spatial' => l.spatialTitle,
-      'exciter' => l.stExciter,
-      'loudness' => l.stLoudness,
-      'reverb' => l.spatialReverbTitle,
-      'output' => l.postGain,
-      _ => id,
-    };
+  'gate' => l.stGate,
+  'dyneq' => l.dyneqTitle,
+  'filter' => l.stFilter,
+  'bass_shaping' => l.bassShapingTitle,
+  'bassmono' => l.bassMonoModule,
+  'shelf' => l.bassShelfModule,
+  'tube' => l.tubeTitle,
+  'comp' => l.compTitle,
+  'bass' => l.bassBoost,
+  'eq' => l.eqMultiBand,
+  'arbmag' => l.stArbmag,
+  'convolver' => l.convTitle,
+  'ddc' => l.ddcTitle,
+  'liveprog' => l.stScript,
+  'crossfeed' => l.crossfeedTitle,
+  'stereo' => l.stereoWiden,
+  'haas' => l.stHaas,
+  'spatial' => l.spatialTitle,
+  'exciter' => l.stExciter,
+  'loudness' => l.stLoudness,
+  'reverb' => l.spatialReverbTitle,
+  'output' => l.postGain,
+  _ => id,
+};
 
 /// 链组 id → 展示名（l10n）。
 String chainGroupLabelOf(AppLocalizations l, String g) => switch (g) {
-      'chInput' => l.chainGrpInput,
-      'chTone' => l.chainGrpTone,
-      'chEq' => l.chainGrpEqScript,
-      'chSound' => l.chainGrpSound,
-      'chSpatial' => l.chainGrpSpatial,
-      'chOut' => l.chainGrpOut,
-      _ => g,
-    };
+  'chInput' => l.chainGrpInput,
+  'chTone' => l.chainGrpTone,
+  'chEq' => l.chainGrpEqScript,
+  'chSound' => l.chainGrpSound,
+  'chSpatial' => l.chainGrpSpatial,
+  'chOut' => l.chainGrpOut,
+  _ => g,
+};
 
 /// stage → 组逆查（未知 id 归入上一组，防御未来新增 stage）。
 final Map<String, String> _stageToGroup = {
@@ -69,7 +69,11 @@ final Map<String, String> _stageToGroup = {
 String stageCategoryLabelOf(BuildContext ctx, String id) {
   final l = l10nOf(ctx);
   // 立体声专用卡片（crossfeed, stereo, haas, convolver, ddc）：徽标标签统一改为“立体声”
-  if (id == 'crossfeed' || id == 'stereo' || id == 'haas' || id == 'convolver' || id == 'ddc') {
+  if (id == 'crossfeed' ||
+      id == 'stereo' ||
+      id == 'haas' ||
+      id == 'convolver' ||
+      id == 'ddc') {
     return l.catStereo;
   }
   // 徽标与分组解耦（第五十六轮 S3）：reverb 的注册分组是历史
@@ -102,6 +106,7 @@ class ChainPage extends StatelessWidget {
       listenable: model,
       builder: (context, _) => PageScaffold(
         title: l10nOf(context).chainTitle,
+        hideHeaderOnCompact: true,
         children: [
           // 1. 卡片一：「最终频响」（EqualizerAPO 风格全流程复合频响测量）
           ChainSpectrumAnalyzer(model: model),

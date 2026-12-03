@@ -830,6 +830,96 @@ dbg = 0;
     EelManualDialog.show(context, onInsertSnippet: _insertSnippet);
   }
 
+  Future<void> _showCompactFullscreenEditor() async {
+    await showDialog<void>(
+      context: context,
+      useSafeArea: true,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        var showFindReplace = _showFindReplace;
+        final p = paletteOf(dialogContext);
+        final l = l10nOf(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setDialogState) => Dialog.fullscreen(
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: l.lpCollapseEditor,
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(dialogContext),
+                      ),
+                      Expanded(
+                        child: Text(l.lpTitleEditor, style: sectionOf(p)),
+                      ),
+                      IconButton(
+                        tooltip: l.lpEditFindReplace,
+                        icon: Icon(
+                          showFindReplace
+                              ? Icons.search_off_rounded
+                              : Icons.search_rounded,
+                        ),
+                        onPressed: () {
+                          setDialogState(
+                            () => showFindReplace = !showFindReplace,
+                          );
+                          setState(() => _showFindReplace = showFindReplace);
+                        },
+                      ),
+                    ],
+                  ),
+                  if (showFindReplace)
+                    FindReplaceBar(
+                      codeController: _code,
+                      onTextModified: () => _onCodeChanged(_code.text),
+                      onClose: () {
+                        setDialogState(() => showFindReplace = false);
+                        setState(() => _showFindReplace = false);
+                      },
+                    ),
+                  Expanded(
+                    child: TextField(
+                      controller: _code,
+                      focusNode: _editorFocus,
+                      scrollController: _editorScrollCtrl,
+                      maxLines: null,
+                      expands: true,
+                      style: monoOf(p, size: _editorFontSize, color: p.text),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.all(AuraSpace.md),
+                      ),
+                      onChanged: _onCodeChanged,
+                    ),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Ln $_cursorLine, Col $_cursorCol',
+                          style: captionOf(p),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: l.lpEditFormat,
+                          icon: const Icon(Icons.format_align_left_rounded),
+                          onPressed: _formatCode,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   void _insertSnippet(String snippet) {
     final text = _code.text;
     final sel = _code.selection;
@@ -1200,10 +1290,11 @@ dbg = 0;
     return PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
+      hideHeaderOnCompact: true,
       children: [
         // ---- 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本 ----
         _buildTargetToggle(p, l),
-        const SizedBox(height: AuraSpace.sm),
+        SizedBox(height: context.isMobile ? AuraSpace.xs : AuraSpace.sm),
         // ---- IDE 核心工作区卡片（顶栏 + 编译提示条 + 编辑器 + 状态行 + 控制台紧密组合）----
         Container(
           decoration: BoxDecoration(
@@ -1228,6 +1319,7 @@ dbg = 0;
                   isOutlineOpen: _showOutline,
                   isFindReplaceOpen: _showFindReplace,
                   isEditorExpanded: _expandedEditor,
+                  compactEditor: context.isMobile,
                   onToggleApply: _toggleApply,
                   onCompile: _compile,
                   onFileAction: _handleFileAction,
@@ -1236,8 +1328,13 @@ dbg = 0;
                   onOpenManual: _openManual,
                   onToggleConsole: () =>
                       setState(() => _showConsole = !_showConsole),
-                  onToggleEditorExpand: () =>
-                      setState(() => _expandedEditor = !_expandedEditor),
+                  onToggleEditorExpand: () {
+                    if (context.isMobile) {
+                      _showCompactFullscreenEditor();
+                    } else {
+                      setState(() => _expandedEditor = !_expandedEditor);
+                    }
+                  },
                 ),
               ),
               const SizedBox(height: 6),

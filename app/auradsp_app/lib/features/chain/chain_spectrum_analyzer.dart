@@ -1451,13 +1451,6 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
             ],
           ),
 
-          // 窄屏：量程胶囊独占一行，全部信息保留
-          if (compact)
-            Padding(
-              padding: const EdgeInsets.only(top: AuraSpace.xs),
-              child: Align(alignment: Alignment.centerLeft, child: rangeChip),
-            ),
-
           const SizedBox(height: AuraSpace.sm),
 
           // 声道选择与 Voicemeeter 总线选择行（左）；延迟 chip 同行贴右缘

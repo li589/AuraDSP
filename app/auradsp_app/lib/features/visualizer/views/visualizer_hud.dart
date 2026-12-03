@@ -80,8 +80,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
       // 单一真相（先查登记表声明名、再回退规范文件名派生）。旧实现
       // 在此私自 split+replaceAll 派生：builtin:cosmic_warp 这类伪
       // 路径原样上屏、含 .milk 中段的文件名被截断、.milkdrop 不剥。
-      return MilkdropLibrary.labelFor(
-          path, widget.milkdropPresets ?? const []);
+      return MilkdropLibrary.labelFor(path, widget.milkdropPresets ?? const []);
     }
     if (widget.milkdropPresets != null && widget.milkdropPresets!.isNotEmpty) {
       return widget.milkdropPresets!.first.name;
@@ -525,18 +524,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           isOpen: _menuOpen,
                           onTap: _toggleMenu,
                         ),
-                        if (widget.config.style == VisualizerStyle.projectM &&
-                            widget.onPickMilkdropFile != null) ...[
-                          if (!compact) const SizedBox(width: 4),
-                          VisualizerActionButton(
-                            icon: Icons.folder_open_rounded,
-                            tooltip: l.visualizerPickMilkdropFile,
-                            onTap: () {
-                              _closeMenu();
-                              widget.onPickMilkdropFile!();
-                            },
-                          ),
-                        ],
                         if (!compact) sep,
                         // 歌词显示开关
                         VisualizerActionButton(

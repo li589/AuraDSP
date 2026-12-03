@@ -1951,7 +1951,7 @@ abstract class AppLocalizations {
   /// No description provided for @themeAurora.
   ///
   /// In zh, this message translates to:
-  /// **'Aurora 氛围'**
+  /// **'Aura 极光'**
   String get themeAurora;
 
   /// No description provided for @language.
@@ -3613,14 +3613,26 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerPickMilkdropFile.
   ///
   /// In zh, this message translates to:
-  /// **'打开单个预设 (.milk)'**
+  /// **'打开预设'**
   String get visualizerPickMilkdropFile;
 
   /// No description provided for @visualizerPickMilkdropFolder.
   ///
   /// In zh, this message translates to:
-  /// **'导入预设包文件夹'**
+  /// **'导入文件夹'**
   String get visualizerPickMilkdropFolder;
+
+  /// No description provided for @visualizerOpenPresetAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开'**
+  String get visualizerOpenPresetAction;
+
+  /// No description provided for @visualizerImportFolderAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入'**
+  String get visualizerImportFolderAction;
 
   /// No description provided for @visualizerCategoryNative.
   ///
@@ -6403,7 +6415,7 @@ abstract class AppLocalizations {
   /// No description provided for @pathPickerBrowse.
   ///
   /// In zh, this message translates to:
-  /// **'浏览...'**
+  /// **'浏览'**
   String get pathPickerBrowse;
 
   /// No description provided for @pathPickerClear.
@@ -6682,6 +6694,12 @@ abstract class AppLocalizations {
   /// **'文件'**
   String get lpMenuFile;
 
+  /// No description provided for @lpMenuMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多'**
+  String get lpMenuMore;
+
   /// No description provided for @lpFileNewBlank.
   ///
   /// In zh, this message translates to:
@@ -6811,19 +6829,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpTabScriptSliders.
   ///
   /// In zh, this message translates to:
-  /// **'脚本参数'**
+  /// **'参数'**
   String get lpTabScriptSliders;
 
   /// No description provided for @lpTabInputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输入通道 (8)'**
+  /// **'输入'**
   String get lpTabInputChannels;
 
   /// No description provided for @lpTabOutputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输出通道 (8)'**
+  /// **'输出'**
   String get lpTabOutputChannels;
 
   /// No description provided for @lpInputTrimHint.

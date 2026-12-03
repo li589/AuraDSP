@@ -60,7 +60,10 @@ Future<AppModel> _pumpAt(WidgetTester tester, Size size) async {
 /// 收尾：切回效果页让视效页转入离屏（TickerMode 关停动画）。
 /// 直接卸载整树会更慢且偶发挂起，切页最贴近真实使用路径。
 Future<void> _park(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey<String>('shell.nav.effects')));
+  final key = tester.view.physicalSize.width < 600
+      ? 'shell.nav.effects'
+      : 'shell.railNav.effects';
+  await tester.tap(find.byKey(ValueKey<String>(key)));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 200));
 }
@@ -103,6 +106,36 @@ void main() {
       }
       await _park(tester);
     });
+
+    for (final width in [390.0, 800.0, 1280.0]) {
+      testWidgets('${width.toInt()}x800 脚本与处理链页无布局异常', (tester) async {
+        final model = await _pumpAt(tester, Size(width, 800));
+        final compact = width < 600;
+        // The effects page is initially mounted by IndexedStack. Assert that
+        // the supported width itself is clean before checking the target pages.
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: '${width.toInt()}x800 初始效果页出现布局异常',
+        );
+        for (final page in [AppPage.liveprog, AppPage.chain]) {
+          final key = compact
+              ? 'shell.nav.${page.name}'
+              : 'shell.railNav.${page.name}';
+          await tester.tap(find.byKey(ValueKey<String>(key)));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(model.visiblePage.value, page);
+          final layoutError = tester.takeException();
+          expect(
+            layoutError,
+            isNull,
+            reason: '${width.toInt()}x800 下 ${page.name} 页出现布局异常',
+          );
+        }
+        await _park(tester);
+      });
+    }
 
     // P4：桌面结构回归（非像素基线）。页内降级都按宽度分支，必须验证
     // ≥900 仍走宽布局且不因新分支产生溢出。

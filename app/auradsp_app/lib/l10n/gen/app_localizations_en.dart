@@ -2019,6 +2019,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerPickMilkdropFolder => 'Import Preset Directory';
 
   @override
+  String get visualizerOpenPresetAction => 'Open';
+
+  @override
+  String get visualizerImportFolderAction => 'Import';
+
+  @override
   String get visualizerCategoryNative => 'Native Styles';
 
   @override
@@ -3689,6 +3695,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpMenuFile => 'File';
+
+  @override
+  String get lpMenuMore => 'More';
 
   @override
   String get lpFileNewBlank => 'New Blank Script';

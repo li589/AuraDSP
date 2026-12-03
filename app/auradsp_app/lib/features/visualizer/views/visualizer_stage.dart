@@ -512,93 +512,96 @@ class _VisualizerStageState extends State<VisualizerStage> {
 
     return MouseRegion(
       onHover: (_) => _onUserPointerActivity(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _onUserPointerActivity,
-        onDoubleTap: widget.onToggleStageMode,
-        child: AnimatedContainer(
-          duration: AuraDur.base,
-          curve: AuraCurve.emphasized,
-          decoration: BoxDecoration(
-            color: p.bg,
-            borderRadius: BorderRadius.circular(expanded ? 0 : AuraRadius.md),
-            border: Border.all(
-              color: widget.playing
-                  ? palette.primary.withValues(alpha: 0.28)
-                  : p.hairline,
-              width: 1,
+      child: Listener(
+        onPointerDown: (_) => _onUserPointerActivity(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _onUserPointerActivity,
+          onDoubleTap: widget.onToggleStageMode,
+          child: AnimatedContainer(
+            duration: AuraDur.base,
+            curve: AuraCurve.emphasized,
+            decoration: BoxDecoration(
+              color: p.bg,
+              borderRadius: BorderRadius.circular(expanded ? 0 : AuraRadius.md),
+              border: Border.all(
+                color: widget.playing
+                    ? palette.primary.withValues(alpha: 0.28)
+                    : p.hairline,
+                width: 1,
+              ),
             ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 主画面渲染视口
-              if (widget.playing)
-                VisualizerCanvasViewport(
-                  time: _time,
-                  spectrum: _gatedSpectrum,
-                  levelL: widget.levelL,
-                  levelR: widget.levelR,
-                  projectmPcm: widget.projectmPcm,
-                  projectMBridge: widget.projectMBridge,
-                  config: widget.config,
-                  palette: palette,
-                  backgroundColor: p.bg,
-                  peakEngine: _peakEngine,
-                  waveformSynth: _waveformSynth,
-                )
-              // 歌词层开启时空闲占位让位：歌词层自带曲目/状态呈现，
-              // 两层空态同屏会让占位图标与文案透过半透明歌词层与歌词
-              // 行重叠互扰（2026-11-11 真机实报）。
-              else if (!widget.config.showLyrics)
-                VisualizerIdlePlaceholder(emptyText: widget.emptyText),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 主画面渲染视口
+                if (widget.playing)
+                  VisualizerCanvasViewport(
+                    time: _time,
+                    spectrum: _gatedSpectrum,
+                    levelL: widget.levelL,
+                    levelR: widget.levelR,
+                    projectmPcm: widget.projectmPcm,
+                    projectMBridge: widget.projectMBridge,
+                    config: widget.config,
+                    palette: palette,
+                    backgroundColor: p.bg,
+                    peakEngine: _peakEngine,
+                    waveformSynth: _waveformSynth,
+                  )
+                // 歌词层开启时空闲占位让位：歌词层自带曲目/状态呈现，
+                // 两层空态同屏会让占位图标与文案透过半透明歌词层与歌词
+                // 行重叠互扰（2026-11-11 真机实报）。
+                else if (!widget.config.showLyrics)
+                  VisualizerIdlePlaceholder(emptyText: widget.emptyText),
 
-              // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
-              if (widget.config.showLyrics && widget.mediaSync != null)
-                Positioned.fill(child: _buildLyricsLayer(context, p)),
+                // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
+                if (widget.config.showLyrics && widget.mediaSync != null)
+                  Positioned.fill(child: _buildLyricsLayer(context, p)),
 
-              // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
-              // 不参与画布层的光栅，避免把静态/动态画面拖入重绘。
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
-                  child: RepaintBoundary(
-                    child: VisualizerHud(
-                      config: widget.config,
-                      displayMode: widget.displayMode,
-                      visible: _hudVisible,
-                      onStyleChanged: (style) {
-                        _onUserPointerActivity();
-                        widget.onStyleChanged(style);
-                      },
-                      onDisplayModeChanged: (mode) {
-                        _onUserPointerActivity();
-                        widget.onDisplayModeChanged(mode);
-                      },
-                      onToggleLyrics: () {
-                        _onUserPointerActivity();
-                        widget.onToggleLyrics();
-                      },
-                      onOpenDrawer: () {
-                        _onUserPointerActivity();
-                        widget.onOpenDrawer();
-                      },
-                      onResetPeaks: () {
-                        _onUserPointerActivity();
-                        _resetPeaks();
-                      },
-                      onPickMilkdropFile: widget.onPickMilkdropFile,
-                      onPickMilkdropFolder: widget.onPickMilkdropFolder,
-                      milkdropPresets: widget.milkdropPresets,
-                      onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
-                      isProjectMNativeActive: widget.isProjectMNativeActive,
+                // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
+                // 不参与画布层的光栅，避免把静态/动态画面拖入重绘。
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
+                    child: RepaintBoundary(
+                      child: VisualizerHud(
+                        config: widget.config,
+                        displayMode: widget.displayMode,
+                        visible: _hudVisible,
+                        onStyleChanged: (style) {
+                          _onUserPointerActivity();
+                          widget.onStyleChanged(style);
+                        },
+                        onDisplayModeChanged: (mode) {
+                          _onUserPointerActivity();
+                          widget.onDisplayModeChanged(mode);
+                        },
+                        onToggleLyrics: () {
+                          _onUserPointerActivity();
+                          widget.onToggleLyrics();
+                        },
+                        onOpenDrawer: () {
+                          _onUserPointerActivity();
+                          widget.onOpenDrawer();
+                        },
+                        onResetPeaks: () {
+                          _onUserPointerActivity();
+                          _resetPeaks();
+                        },
+                        onPickMilkdropFile: widget.onPickMilkdropFile,
+                        onPickMilkdropFolder: widget.onPickMilkdropFolder,
+                        milkdropPresets: widget.milkdropPresets,
+                        onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
+                        isProjectMNativeActive: widget.isProjectMNativeActive,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

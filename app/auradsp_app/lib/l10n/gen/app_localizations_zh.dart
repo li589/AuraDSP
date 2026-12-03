@@ -1018,7 +1018,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeAuraLight => 'Aura 亮色';
 
   @override
-  String get themeAurora => 'Aurora 氛围';
+  String get themeAurora => 'Aura 极光';
 
   @override
   String get language => '语言';
@@ -1884,10 +1884,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerMilkdropSection => 'MilkDrop 脚本预设 (.milk)';
 
   @override
-  String get visualizerPickMilkdropFile => '打开单个预设 (.milk)';
+  String get visualizerPickMilkdropFile => '打开预设';
 
   @override
-  String get visualizerPickMilkdropFolder => '导入预设包文件夹';
+  String get visualizerPickMilkdropFolder => '导入文件夹';
+
+  @override
+  String get visualizerOpenPresetAction => '打开';
+
+  @override
+  String get visualizerImportFolderAction => '导入';
 
   @override
   String get visualizerCategoryNative => '原生视效';
@@ -3360,7 +3366,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pathPickerConfirm => '确认';
 
   @override
-  String get pathPickerBrowse => '浏览...';
+  String get pathPickerBrowse => '浏览';
 
   @override
   String get pathPickerClear => '清空';
@@ -3505,6 +3511,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpMenuFile => '文件';
 
   @override
+  String get lpMenuMore => '更多';
+
+  @override
   String get lpFileNewBlank => '新建空白脚本';
 
   @override
@@ -3570,13 +3579,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpSlidersExpand => '展开面板';
 
   @override
-  String get lpTabScriptSliders => '脚本参数';
+  String get lpTabScriptSliders => '参数';
 
   @override
-  String get lpTabInputChannels => '输入通道 (8)';
+  String get lpTabInputChannels => '输入';
 
   @override
-  String get lpTabOutputChannels => '输出通道 (8)';
+  String get lpTabOutputChannels => '输出';
 
   @override
   String get lpInputTrimHint => '8 声道统一架构输入前级平衡与主增益';
