@@ -38,6 +38,8 @@ import 'apo_param_index.dart';
 import 'apo_plugin_block.dart';
 import 'apo_transit.dart';
 import 'debug_log.dart';
+import 'isolate/capture_viz_freshness.dart';
+import 'isolate/idle_viz_gate.dart';
 import 'local_channel_policy.dart';
 
 
@@ -386,22 +388,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   // 欠载（avail<=0）或无音源时引擎不再产出 viz 帧，UI 会把最后一帧电平永久冻住。
   // 持续空闲后补发一帧全零，使电平与频谱回落到 0。
-  //
-  // 关键：WASAPI 下 avail 间歇性 <= 0 是常态，若「每次进入空闲就补发」，
-  // 零帧会与紧随其后的真实帧在 ~200Hz 上交替，表现为频谱/电平疯狂闪烁。
-  // 故必须持续空闲满 400ms 才补发一次。
-  //
-  // 用**时间**而非轮数计时：泵的轮询间隔会随场景在 5/10/20ms 间切换
-  // （见 pump()），按轮数计会在慢泵下把 400ms 拖成 1.6s。
-  const idleVizMs = 400;
-  int idleSinceMs = 0; // 0 = 当前不在空闲期
-  var idleVizSent = false;
+  // 时间口径与「一次空闲只补一帧」的语义见 IdleVizGate（B1 抽取，含契约测试
+  // test/isolate_viz_state_test.dart）。
+  final idleGate = IdleVizGate();
   var lastSpectrumLen = 32;
   var lastStageLen = 32; // 与 kEngineStageCount 对齐
 
   void sendIdleViz() {
-    if (vizSuspended || idleVizSent) return;
-    idleVizSent = true;
+    if (vizSuspended) return;
+    idleGate.markSent();
     send({
       'evt': 'viz',
       'backend': 'local',
@@ -421,10 +416,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
-  /// 记录一次「本轮回无音频可喂」；持续空闲满 idleVizMs 补一帧全零。
+  /// 记录一次「本轮回无音频可喂」；持续空闲满窗口补一帧全零。
   void noteIdle(int now) {
-    if (idleSinceMs == 0) idleSinceMs = now;
-    if (!idleVizSent && now - idleSinceMs >= idleVizMs) sendIdleViz();
+    if (idleGate.shouldSend(now)) sendIdleViz();
   }
 
   /// B2b：把本地 handle 的 `channels.count` 对齐到引擎应处理的工作声道数。
@@ -2904,26 +2898,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     // 驱动，Dart 侧不得再调 process，否则同一 handle 出现第二个写者），
     // 但 viz 帧正是引擎在 Kotlin 线程处理时产出的——不在这里拉，界面就
     // 永远 -∞，用户会以为「授权成功但抓不到声音」。
-    // 最近一次成功拉到捕获端 viz 帧的墙钟毫秒；0 = 本会话尚未拉到。
-    // 捕获泵的空闲判定必须看这个：pump 每 20ms 一轮而真帧 30fps 才
-    // 来一颗，把"本轮没拉"当"没有音频"会让 idle 补帧在真帧间隙反复
-    // 发出、把显示面刷回地板（2026-12-03 ACE6T 真机实报：电平恒
+    // 最近一次成功拉到捕获端 viz 帧的新鲜度；捕获泵每 20ms 一轮而真帧
+    // 30fps 才来一颗，把"本轮没拉"当"没有音频"会让 idle 补帧在真帧间隙
+    // 反复发出、把显示面刷回地板（2026-12-03 ACE6T 真机实报：电平恒
     // -∞、效果器/可视化页全黑，而引擎侧 viz 帧一直在流）。
-    var lastCaptureVizOkMs = 0;
+    final captureVizFresh = CaptureVizFreshness();
     bool pumpCaptureViz() {
       if (vizSuspended) return false;
       final now = DateTime.now().millisecondsSinceEpoch;
       if (lastViz != null && now - lastViz! < vizIntervalMs) {
         // 节流窗口：不重复拉，但沿用最近一颗真帧的新鲜度。
-        return now - lastCaptureVizOkMs < 400;
+        return captureVizFresh.isFresh(now);
       }
       lastViz = now;
       final n = lib!.vizRead(handle!, vizBuf, 8);
-      if (n <= 0) return now - lastCaptureVizOkMs < 400;
-      lastCaptureVizOkMs = now;
+      if (n <= 0) return captureVizFresh.isFresh(now);
+      captureVizFresh.markOk(now);
       final fr = (vizBuf + (n - 1)).ref;
       vizCount++;
-      idleVizSent = false;
+      idleGate.markFrameArrived();
       final sp = fr.spectrumToList();
       final stageL = fr.stageLevelsLToList();
       if (vizCount <= 5 || vizCount % 100 == 0) {
@@ -3167,11 +3160,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // Android 例外：音频由原生捕获泵驱动，process 在 Kotlin 线程上跑，
           // 这里只拉 viz（见 pumpCaptureViz）。空闲判定只看 viz 是否在流：
           // 拉到帧（或 400ms 内拉到过）即"有音频"，不得每轮都 noteIdle——
-          // 否则 idleSinceMs 永不复位，零帧会在真帧间隙反复发出把显示面
+          // 否则空闲计时永不复位，零帧会在真帧间隙反复发出把显示面
           // 刷回地板（2026-12-03 ACE6T 真机实报的全黑根因）。
           if (PlatformProfile.supportsAppAudioCapture) {
             if (pumpCaptureViz()) {
-              idleSinceMs = 0;
+              idleGate.markActive();
             } else {
               noteIdle(DateTime.now().millisecondsSinceEpoch);
             }
@@ -3186,7 +3179,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
-        idleSinceMs = 0;
+        idleGate.markActive();
         final frames = math.min(avail, maxBlock);
         if (pumpRounds <= 30 || pumpRounds % 2000 == 0) {
           dbgLog('pump#$pumpRounds padding=$padding avail=$avail frames=$frames '
@@ -3350,7 +3343,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (n > 0) {
               final fr = (vizBuf + (n - 1)).ref;
               vizCount++;
-              idleVizSent = false;
+              idleGate.markFrameArrived();
               final sp = fr.spectrumToList();
               final eqIn = fr.eqInSpectrumToList();
               final stageL = fr.stageLevelsLToList();
