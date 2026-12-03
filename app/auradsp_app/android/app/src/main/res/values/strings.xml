@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用名（android:label 直接引用，避免清单里写死中英不一致） -->
+    <string name="app_name">AuraDSP</string>
+
+    <!-- 前台保活通知（M-A2 骨架；M-A3 接捕获后按真实运行态改写） -->
+    <string name="notif_channel_name">Background service</string>
+    <string name="notif_channel_desc">Keeps AuraDSP alive while it is not in the foreground.</string>
+    <string name="notif_keepalive_text">Idle — audio engine standing by</string>
+
+    <!-- SAF 导入失败提示（Kotlin 侧直接回给 Dart 的错误码文案不面向用户，这里只留着陆页可用） -->
+    <string name="saf_import_failed">Could not import the selected file.</string>
+</resources>

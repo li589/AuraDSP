@@ -9,6 +9,7 @@ import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
 import 'autostart/autostart_linux.dart';
 import 'autostart/autostart_windows.dart';
+import 'dialogs/android_saf_dialog.dart';
 import 'dialogs/file_selector_dialog.dart';
 import 'media/media_session_linux.dart';
 import 'media/media_session_windows.dart';
@@ -20,6 +21,7 @@ import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
 import 'port/app_storage.dart';
 import 'port/autostart.dart';
+import 'port/foreground_service.dart';
 import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
@@ -28,6 +30,7 @@ import 'port/shell_open.dart';
 import 'port/window.dart';
 import 'port/windows_system.dart';
 import 'registry/registry_windows.dart';
+import 'service/foreground_service_android.dart';
 import 'shell/shell_open_desktop.dart';
 import 'storage/app_storage_android.dart';
 import 'system/windows_system_tools.dart';
@@ -45,6 +48,7 @@ final class PlatformAdapters {
     required this.window,
     required this.picker,
     this.storage = const NullAppStorage(),
+    this.foregroundService = const NullForegroundService(),
   });
 
   final ShellOpenPort shell;
@@ -56,6 +60,9 @@ final class PlatformAdapters {
   final WindowsSystemPort windowsSystem;
   final WindowPort window;
   final AppStoragePort storage;
+
+  /// 前台服务（离开前台后保活音频处理）；只有 Android 有真实实现。
+  final ForegroundServicePort foregroundService;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -76,7 +83,11 @@ final class PlatformAdapters {
 
     final registry =
         isWindows ? const WindowsRegistry() : const NullRegistry();
-    final dialog = const FileSelectorDialog();
+    // Android 必须走 SAF 桥：file_selector 在那侧回的是 content:// URI，
+    // 而引擎与 ResourceGate 只认真实文件路径（见 AndroidSafDialog 头注释）。
+    final dialog = os == 'android'
+        ? AndroidSafDialog()
+        : const FileSelectorDialog();
     final autoStart = isWindows
         ? WindowsAutoStart(registry)
         : os == 'linux'
@@ -112,6 +123,9 @@ final class PlatformAdapters {
       window: window,
       picker: ResourcePicker(dialog: dialog),
       storage: os == 'android' ? AndroidAppStorage() : const NullAppStorage(),
+      foregroundService: os == 'android'
+          ? AndroidForegroundService()
+          : const NullForegroundService(),
     );
   }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：必须是单色白描（系统会按状态栏配色重新着色）。
+     形状沿用品牌「同心环 + 中心点」，与桌面左栏标记同源。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2a10,10 0 1,0 0,20a10,10 0 1,0 0,-20zM12,6a6,6 0 1,1 0,12a6,6 0 1,1 0,-12z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9.4a2.6,2.6 0 1,0 0,5.2a2.6,2.6 0 1,0 0,-5.2z" />
+</vector>

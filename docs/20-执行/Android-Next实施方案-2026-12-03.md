@@ -208,3 +208,48 @@ Next-2  M-A2 底座 ──────┬──► Next-3  M-A3 Rootless 出声 
 - 每个 Next 批次开工前，把对应小节补成"可勾选任务清单"，收尾时回填实际提交号与验收结果。
 - 文案占位矩阵（第三节）是**硬约束**：功能落地而未改文案，视为该批次未完成。
 - 阶段顺序若调整，必须同时更新第五节依赖图与路线文档的阶段表，避免两份文档打架。
+---
+
+## 十、M-A2 实施记录（2026-12-03）
+
+### 10.1 六项清单的落地状态
+
+| # | 清单项 | 状态 | 落点 |
+|---|---|---|---|
+| 1 | Android 存储端口（filesDir 派生 config/data/builtin） | ✅ 本批之前已完成 | `lib/platform/storage/app_storage_android.dart` |
+| 2 | SAF 资源导入（选文件 → 私有目录 → 过 ResourceGate） | ✅ 本批 | `SafBridge.kt` + `lib/platform/dialogs/android_saf_dialog.dart` |
+| 3 | 随包资源释放（版本戳短路） | ✅ 上一批 | `lib/core/io/resource_unpacker.dart` + `ResourceBridge.kt` |
+| 4 | 前台服务骨架（空转保活） | ✅ 本批 | `AuraForegroundService.kt` + `lib/platform/service/foreground_service_android.dart` |
+| 5 | 权限声明 | ✅ 声明齐 / ⏸ 申请时机后移 | `AndroidManifest.xml`（FOREGROUND_SERVICE、FOREGROUND_SERVICE_MEDIA_PLAYBACK、POST_NOTIFICATIONS） |
+| 6 | 依赖引入（permission_handler / audio_session） | ⏸ 本批不引入 | 见 10.3 第 3 条 |
+
+### 10.2 关键设计（与计划书的偏差都要能自证）
+
+- **不用 `file_selector` 的 Android 通道**：它在 Android 上回的是 `content://` URI，而引擎与 `ResourceGate` 只认真实路径。`PlatformAdapters` 在 `os == 'android'` 时改装配 `AndroidSafDialog`，业务侧（`AuraPathPickerDialog` 等）零改动。
+- **先拷进 `cacheDir/imports/` 而不是直接落 `filesDir`**：cache 由系统回收，导入失败或用户放弃不会在正式目录留垃圾；文件名加时间戳前缀防同名覆盖，非法字符替换为 `_`、去前导点，堵住 `../` 穿越。
+- **64 MiB 上限两端同值**（`SafBridge.MAX_BYTES` 与 `AndroidSafDialog.maxImportBytes`），超限时原生先删半截文件再报错——半截文件比没有文件更糟（会被当成坏包）。
+- **目录选择在 Android 明确不支持**：SAF 目录树拿不到可用真实路径（`DocumentFile` 不能当 `File` 用），Dart 侧直接回 `null`，不白调原生、不假装成功。
+- **前台服务只做骨架**：`foregroundServiceType="mediaPlayback"`、`IMPORTANCE_LOW` 常驻通知、`START_NOT_STICKY`；触发时机是 App 离开前台（`paused` 起、`resumed` 停）。M-A3 接捕获后改为「确实在处理音频」才起，端口契约不变。
+
+### 10.3 三处被现实验证推翻的初版写法
+
+1. **POST_NOTIFICATIONS 不能在 `start` 里申请**：`start` 由 `paused` 触发，Activity 已不在前台，权限对话框弹不出来，系统直接按拒绝处理（真机实测 `AppSettings importance=NONE`，通知不可见）。改为只声明权限，申请时机挪到 M-A3 用户点「开始处理」那一步，与 MediaProjection 授权一次讲清。
+2. **`values-zh` 不覆盖 `zh-Hant-TW`**：D2 一加系统语言是 `zh-Hant-TW`，Android 7+ 对带 script 的 locale 按 `b+zh+Hant` 精确匹配，只给 `values-zh` 会落到默认英文。补 `res/values-b+zh+Hant/strings.xml` 后通知变「閒置 · 音訊引擎待命」。
+3. **本批不引入 `permission_handler` / `audio_session`**：`flutter doctor` 报 `maven.google.com` 超时，新增 Gradle 依赖有构建风险；骨架阶段也用不到（权限走系统 API、会话配置 M-A3 再说）。留到 M-A3 一次引入并复核。
+
+### 10.4 验证证据（D2 一加 PLR110 / Android 16）
+
+| 项 | 证据 |
+|---|---|
+| 清单落地 | `aapt2 dump permissions` 出三条权限；`aapt2 dump xmltree` 显示 service `foregroundServiceType=0x2`（mediaPlayback）、`exported=false` |
+| 前台服务 | 退到桌面后 `dumpsys activity services`：`isForeground=true foregroundId=1001 types=0x00000002` |
+| 通知 | 下拉通知栏实拍：标题 AuraDSP、正文「閒置 · 音訊引擎待命」（zh-Hant 资源命中） |
+| SAF 端到端 | 设置→测试→打开音频→浏览 → 系统 DocumentsUI 拉起 → 选 `半世风霜.mp3` → `cache/imports/1796282112209_袁娅维TIA_RAY_-_半世风霜.mp3`（10,513,259 B，名字已净化）→ 路径回填对话框 → 点「加载音频」后引擎开始处理（顶栏徽标由「空闲」变「处理中」并出现进度条） |
+| Dart 契约 | `test/android_runtime_bridge_test.dart` 12/12（成功/取消/异常/超限/空路径/目录不支持/服务 start-stop-status） |
+| 静态门禁 | `test/smoke/smoke_android_runtime_base.py` 全 PASS（权限、服务注册、通道两端一致、64 MiB 两端同值、穿越防护、组合根装配、生命周期接线） |
+
+### 10.5 M-A3 起跑前必须记住的三件事
+
+1. `MediaProjection` 每次冷启都要用户确认，UI 必须讲清「这不是缺陷」；通知权限申请与它放在同一处。
+2. 捕获固定 48 kHz / float32，引擎按现有 `rebuild for sample rate` 重配，不要自研重采样串在链前。
+3. 黑名单（DRM / `ALLOW_CAPTURE_BY_NONE`）拿不到数据时必须给明确提示，不能表现为「无声」。

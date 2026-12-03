@@ -77,6 +77,17 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         PlatformAdapters.instance.window.setVisible(true);
       }
     }
+    // 前台服务骨架（M-A2）：离开前台起、回到前台停，只保活不接音频。
+    // 触发时机在 M-A3 会改成「确实在处理音频」（端口契约不变）。
+    // 非 Android 平台注入的是 NullForegroundService（supported=false），零副作用。
+    final keepAlive = PlatformAdapters.instance.foregroundService;
+    if (keepAlive.supported) {
+      if (state == AppLifecycleState.paused) {
+        unawaited(keepAlive.start());
+      } else if (state == AppLifecycleState.resumed) {
+        unawaited(keepAlive.stop());
+      }
+    }
   }
 
   ThemeData _themeFor(AppModel m) {

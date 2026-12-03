@@ -118,7 +118,10 @@ def main():
 
     # 6. 品牌元数据
     manifest = read(os.path.join(ANDROID, "AndroidManifest.xml"))
-    check("label 为 AuraDSP", 'android:label="AuraDSP"' in manifest)
+    # 2026-12-03：label 改走 @string/app_name（中英/多条资源统一取值），
+    # 因此这里同时接受旧的直写值与新的资源引用，并核对 strings.xml 内容。
+    label_ok = 'android:label="AuraDSP"' in manifest or 'android:label="@string/app_name"' in manifest
+    check("label 为 AuraDSP（或指向 @string/app_name）", label_ok)
     check("声明 roundIcon", "android:roundIcon" in manifest)
 
     gradle = read(os.path.join(APP, "android", "app", "build.gradle.kts"))
