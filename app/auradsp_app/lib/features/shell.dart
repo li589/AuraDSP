@@ -857,6 +857,32 @@ class _TopBar extends StatelessWidget {
     // 窄屏顶栏只保留紧凑状态徽标；完整 MasterStatusConsole 在 360px
     // 会与主题/设置按钮挤爆（2026-11-20 P1 实测溢出 15px）。
     final compact = context.isMobile;
+    // [用户裁定 2026-12-03] 窄屏把引擎状态徽标单独左对齐，右侧只留操作图标；
+    // 宽屏仍由 Spacer 把「状态控制台 + 操作图标」整组推到右边，布局不变。
+    final actions = <Widget>[
+      // [用户裁定 2026-11-30] 预设入口常驻顶栏：随处点开预设
+      // 面板（原效果器页底部常驻卡片已迁出），不再需要滚到底。
+      _IconAction(
+        key: const ValueKey<String>('shell.topAction.presets'),
+        icon: Icons.bookmarks_outlined,
+        tooltip: l.presetTitle,
+        onTap: () => showPresetSheet(context, model),
+      ),
+      const SizedBox(width: AuraSpace.sm),
+      _IconAction(
+        key: const ValueKey<String>('shell.topAction.theme'),
+        icon: Icons.palette_outlined,
+        tooltip: l.themeSwitchTip,
+        onTap: onCycleTheme,
+      ),
+      const SizedBox(width: AuraSpace.sm),
+      _IconAction(
+        key: const ValueKey<String>('shell.topAction.settings'),
+        icon: Icons.settings_outlined,
+        tooltip: l.navSettings,
+        onTap: onOpenSettings,
+      ),
+    ];
     return SizedBox(
       height: AuraSize.topBarH,
       child: Center(
@@ -867,56 +893,34 @@ class _TopBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AuraSpace.rowGap),
           child: Row(
             children: [
-              const Spacer(),
-              // 徽标 / 延迟 / 主题 / 设置（右对齐）。
-              ListenableBuilder(
-                listenable: model,
-                builder: (_, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (compact)
-                      StateBadge(
-                        engineState: model.engineState,
-                        bypass: model.bypass,
-                        live: model.liveSpectrum,
-                        onTap: () => model.toggleBypass(),
-                      )
-                    else
-                      MasterStatusConsole(
-                        engineState: model.engineState,
-                        bypass: model.bypass,
-                        live: model.liveSpectrum,
-                        latencyMs: model.latencyMs,
-                        onToggleBypass: () => model.toggleBypass(),
-                        onRefreshLatency: () =>
-                            model.refreshAllComponentLatencies(),
-                      ),
-                    const SizedBox(width: AuraSpace.sm),
-                    // [用户裁定 2026-11-30] 预设入口常驻顶栏：随处点开预设
-                    // 面板（原效果器页底部常驻卡片已迁出），不再需要滚到底。
-                    _IconAction(
-                      key: const ValueKey<String>('shell.topAction.presets'),
-                      icon: Icons.bookmarks_outlined,
-                      tooltip: l.presetTitle,
-                      onTap: () => showPresetSheet(context, model),
-                    ),
-                    const SizedBox(width: AuraSpace.sm),
-                    _IconAction(
-                      key: const ValueKey<String>('shell.topAction.theme'),
-                      icon: Icons.palette_outlined,
-                      tooltip: l.themeSwitchTip,
-                      onTap: onCycleTheme,
-                    ),
-                    const SizedBox(width: AuraSpace.sm),
-                    _IconAction(
-                      key: const ValueKey<String>('shell.topAction.settings'),
-                      icon: Icons.settings_outlined,
-                      tooltip: l.navSettings,
-                      onTap: onOpenSettings,
-                    ),
-                  ],
+              if (compact) ...[
+                ListenableBuilder(
+                  listenable: model,
+                  builder: (_, _) => StateBadge(
+                    engineState: model.engineState,
+                    bypass: model.bypass,
+                    live: model.liveSpectrum,
+                    onTap: () => model.toggleBypass(),
+                  ),
                 ),
-              ),
+                const Spacer(),
+                ...actions,
+              ] else ...[
+                const Spacer(),
+                ListenableBuilder(
+                  listenable: model,
+                  builder: (_, _) => MasterStatusConsole(
+                    engineState: model.engineState,
+                    bypass: model.bypass,
+                    live: model.liveSpectrum,
+                    latencyMs: model.latencyMs,
+                    onToggleBypass: () => model.toggleBypass(),
+                    onRefreshLatency: () => model.refreshAllComponentLatencies(),
+                  ),
+                ),
+                const SizedBox(width: AuraSpace.sm),
+                ...actions,
+              ],
             ],
           ),
         ),

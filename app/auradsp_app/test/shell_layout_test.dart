@@ -12,6 +12,7 @@ import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/main.dart';
+import 'package:auradsp_app/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -129,6 +130,47 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(Scaffold), findsOneWidget);
+    });
+    testWidgets('360 引擎状态徽标左对齐，操作图标留在右侧', (tester) async {
+      await _pumpAt(tester, 360);
+      expect(tester.takeException(), isNull);
+
+      // [用户裁定 2026-12-03] 窄屏徽标单独左对齐
+      expect(find.byType(StateBadge), findsOneWidget);
+      expect(find.byType(MasterStatusConsole), findsNothing);
+
+      final badge = tester.getRect(find.byType(StateBadge));
+      expect(
+        badge.left,
+        closeTo(AuraSpace.rowGap, 1),
+        reason: '窄屏状态徽标应贴左侧 rowGap，而不是跟操作图标一起右对齐',
+      );
+      expect(badge.left, lessThan(360 / 2), reason: '徽标必须落在左半屏');
+
+      final settings = tester.getRect(
+        find.byKey(const ValueKey<String>('shell.topAction.settings')),
+      );
+      expect(
+        settings.right,
+        closeTo(360 - AuraSpace.rowGap, 1),
+        reason: '最右操作图标应贴右侧 rowGap',
+      );
+    });
+
+    testWidgets('1200 仍由 MasterStatusConsole 右对齐（本次不改宽屏）', (tester) async {
+      await _pumpAt(tester, 1200);
+      expect(tester.takeException(), isNull);
+
+      expect(find.byType(MasterStatusConsole), findsOneWidget);
+      expect(find.byType(StateBadge), findsNothing);
+
+      final console = tester.getRect(find.byType(MasterStatusConsole));
+      expect(
+        console.right,
+        lessThan(1200),
+        reason: '宽屏控制台右侧还要留给操作图标',
+      );
+      expect(console.left, greaterThan(600), reason: '宽屏控制台必须保持右对齐');
     });
   });
 }

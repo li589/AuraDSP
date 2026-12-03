@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import 'core/debug/debug_trace.dart';
 import 'core/design.dart';
+import 'core/io/resource_unpacker.dart';
 import 'core/presets.dart';
 import 'core/state.dart';
 import 'core/theme.dart';
@@ -99,6 +100,13 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       dataDir: adapters.storage.dataBaseDir,
       builtinResourcesDir: adapters.storage.builtinResourcesDir,
     );
+    // Android M-A2：首启把随 APK 的轻量资源包解到私有目录并写 builtin_dirs.json。
+    // 必须在 AppModel 构造前完成——BuiltinDirs 进程内缓存首次读取结果。
+    // 失败不阻塞启动：只是没有内置资源，UI 仍可进入（版本戳已清，下次重试）。
+    final resourceUnpack = await ResourceUnpacker.ensureUnpacked();
+    if (!resourceUnpack.ok) {
+      debugPrint('[resources] unpack failed: $resourceUnpack');
+    }
     // 出厂预设/默认基线资产预载：rootBundle 只有异步 API，而 listAll→
     // ensureInitialized 与 apply 全量复写都在同步路径。必须在 AppModel
     // 构造前完成，否则会话恢复/预设读取拿不到资产数据。

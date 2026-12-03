@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.auradsp.auradsp_app"
+    namespace = "com.auradsp.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +15,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.auradsp.auradsp_app"
+        // 包名 [用户裁定 2026-12-03]：com.auradsp.app（原 com.auradsp.auradsp_app）。
+        // 变更后旧包名不会自动升级，测试机需先卸载旧版。
+        applicationId = "com.auradsp.app"
         // Android 8.0 (API 26) 基线，对齐 engine CMake -DANDROID_PLATFORM=android-26。
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
