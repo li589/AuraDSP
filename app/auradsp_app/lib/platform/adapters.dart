@@ -22,6 +22,7 @@ import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
 import 'port/app_storage.dart';
 import 'port/audio_capture.dart';
+import 'port/audio_devices.dart';
 import 'port/autostart.dart';
 import 'port/foreground_service.dart';
 import 'port/media_session.dart';
@@ -52,6 +53,7 @@ final class PlatformAdapters {
     this.storage = const NullAppStorage(),
     this.foregroundService = const NullForegroundService(),
     this.audioCapture = const NullAudioCapture(),
+    this.audioDevices = const NullAudioDeviceEnum(),
   });
 
   final ShellOpenPort shell;
@@ -70,6 +72,9 @@ final class PlatformAdapters {
   /// 无 Root 捕获（MediaProjection → AudioRecord → 引擎 → AudioTrack）；
   /// 只有 Android 有真实实现，其余平台 [NullAudioCapture]。
   final AudioCapturePort audioCapture;
+
+  /// 原生音频设备枚举（Linux ALSA PCM 名）；其余平台空实现。
+  final AudioDeviceEnumPort audioDevices;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -135,6 +140,9 @@ final class PlatformAdapters {
           : const NullForegroundService(),
       audioCapture:
           os == 'android' ? AndroidAudioCapture() : const NullAudioCapture(),
+      audioDevices: os == 'linux'
+          ? const NativeAudioDeviceEnum()
+          : const NullAudioDeviceEnum(),
     );
   }
 }

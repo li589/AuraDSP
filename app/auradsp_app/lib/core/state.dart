@@ -22,7 +22,7 @@ import '../engine/audio_isolate.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
-import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;
+import '../platform/port/audio_devices.dart';
 import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
@@ -61,6 +61,8 @@ part 'state/state_chain.dart';
 part 'state/state_effects.dart';
 part 'state/state_eq.dart';
 part 'state/state_audio_modes.dart';
+part 'state/state_audio_linux.dart';
+part 'state/state_audio_android.dart';
 part 'state/state_vb_asio.dart';
 
 // ---- 文件地图（2026-10-22 P0-P6 拆分）----------------------------------
@@ -109,6 +111,9 @@ class AppModel extends ChangeNotifier {
 
   /// 无 Root 捕获端口（Android M-A3）；其余平台是 NullAudioCapture。
   final AudioCapturePort audioCapture;
+
+  /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
+  final AudioDeviceEnumPort audioDevices;
 
   /// 捕获态订阅（原生侧推回来的起停/异常）。
   StreamSubscription<CaptureStatus>? _captureSub;
@@ -1576,12 +1581,14 @@ class AppModel extends ChangeNotifier {
     WindowsSystemPort? windowsSystem,
     WindowPort? window,
     AudioCapturePort? audioCapture,
+    AudioDeviceEnumPort? audioDevices,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
         windowsSystem = windowsSystem ?? const NullWindowsSystem(),
         window = window ?? NullWindowPort(),
-        audioCapture = audioCapture ?? const NullAudioCapture() {
+        audioCapture = audioCapture ?? const NullAudioCapture(),
+        audioDevices = audioDevices ?? const NullAudioDeviceEnum() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -1917,78 +1924,6 @@ class AppModel extends ChangeNotifier {
     bypass = !bypass;
     notifyListeners();
     send({'cmd': 'bypass', 'value': bypass});
-  }
-
-  /// 电源开关（主页方形按钮与窄屏底栏圆按钮共用）。
-  ///
-  /// 桌面 = 纯引擎旁路切换，行为与 [toggleBypass] 完全一致。
-  /// Android = 起停无 Root 捕获：开关语义统一为「是否在接管声音」——
-  /// 捕获起来就把引擎从旁路放出来，停掉捕获就回旁路。否则会出现
-  /// 开关是灭的、声音却还在被处理（或者反过来）的自相矛盾。
-  Future<void> togglePower() async {
-    if (!audioCapture.supported) {
-      toggleBypass();
-      return;
-    }
-    if (captureOn) {
-      await audioCapture.stop();
-      // 原生随后还会推一次 capturing=false；本地先落地，避免开关抖动
-      captureOn = false;
-      _setBypass(true);
-      notifyListeners();
-      return;
-    }
-    if (engineHandle == 0) {
-      postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
-      return;
-    }
-    // 授权框一开 App 就进 paused，生命周期侧会去停保活服务；先置位让那边
-    // 别停，否则授权回来时服务已被销毁，捕获刚起步就被掐掉。
-    _captureStarting = true;
-    final r = await audioCapture.start(
-      engineHandle,
-      frames: kAndroidCaptureFrames,
-      sampleRate: kAndroidCaptureRate,
-    );
-    _captureStarting = false;
-    if (r.started) {
-      // 服务已受理（授权通过）；泵真正跑起来还会推一次 state 确认。
-      // 这里先置位是为了让 UI 立刻有反馈，后续失败由 state 的 error 纠正。
-      captureOn = true;
-      _setBypass(false);
-      postNotice('已开始处理系统音频');
-    } else if (r.error == 'denied') {
-      postNotice('未授予捕获权限，保持旁路', level: NoticeLevel.warning);
-    } else if (r.error == 'superseded') {
-      // 连点电源开关：后一次接管，前一次静默退出，不打扰用户
-    } else {
-      postNotice('无法开始捕获：${r.error}', level: NoticeLevel.warning);
-    }
-    notifyListeners();
-  }
-
-  /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
-  void _onCaptureStatus(CaptureStatus s) {
-    captureOn = s.capturing;
-    if (s.error != null) {
-      postNotice(_captureErrorText(s.error!), level: NoticeLevel.warning);
-      // 捕获被系统掐掉后引擎不该继续挂着"处理中"的假象
-      _setBypass(true);
-    }
-    notifyListeners();
-  }
-
-  String _captureErrorText(String code) {
-    if (code == 'projection_stopped') return '系统已撤销捕获，处理已停止';
-    if (code == 'mic_denied') return '未授予录音权限，无法捕获系统音频';
-    if (code == 'unsupported_api') return '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
-    if (code == 'bad_args') return '捕获参数异常，已中止';
-    if (code.startsWith('engine_channels_')) {
-      return '引擎声道数不是立体声（$code），无法接入捕获';
-    }
-    if (code.startsWith('audio_device')) return '无法打开系统音频设备：$code';
-    if (code.startsWith('pump_failed')) return '音频泵异常，已停止：$code';
-    return '捕获失败：$code';
   }
 
   void _setBypass(bool value) {

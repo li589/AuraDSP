@@ -67,6 +67,12 @@ PLATFORM_ENV = re.compile(r"\bPlatform\.(?:environment|resolvedExecutable)\b")
 # F11：core 只能依赖 platform_profile 与 port 契约。
 CORE_PLATFORM_IMPORT = re.compile(
     r"\b(?:import|export)\s+['\"]([^'\"]*platform/[^'\"]*)['\"]")
+# F12（B2，2026-12-03）：audio_out 原生后端 FFI 只许 engine/ 内部直连；
+# 业务层（core/features/ui）一律经 platform/port 端口，否则平台拆分回潮。
+NATIVE_AUDIO_IMPORT = re.compile(
+    r"engine/audio_out/(?:alsa_ffi|pulse_simple_ffi|audio_out_alsa|"
+    r"audio_out_wasapi|audio_in_wasapi|audio_in_alsa|audio_in_linux|"
+    r"pulse_context)\.dart")
 CLASS_WASAPI_OUT = re.compile(r"\bclass\s+WasapiOut\b")
 # F7：core 只能被 features 依赖，不得反向 import UI 层。
 CORE_TO_UPPER = re.compile(
@@ -202,6 +208,20 @@ def core_port_boundary():
           not hits, "; ".join(hits[:8]))
 
 
+def native_backend_isolation():
+    """F12：audio_out 原生后端只许 engine/ 内部引用。"""
+    hits = []
+    for fp in iter_lib_files():
+        rel = os.path.relpath(fp, APP_LIB).replace(os.sep, "/")
+        if rel.startswith("engine/"):
+            continue
+        for n, code in enumerate(strip_comments(read(fp)).splitlines(), 1):
+            if NATIVE_AUDIO_IMPORT.search(code):
+                hits.append(f"{rel}:{n}")
+    check("F12 原生音频后端 FFI 仅 engine/platform 直连",
+          not hits, "; ".join(hits[:8]))
+
+
 def profile_contract():
     src = read(PROFILE_FILE)
     code = strip_comments(src)
@@ -294,6 +314,9 @@ def negative_self_test():
           not _core_platform_allowed("../platform/adapters.dart"))
     check("自检：F11 放行 core→port",
           _core_platform_allowed("../../platform/port/file_dialog.dart"))
+    check("自检：F12 判红 core→alsa_ffi",
+          bool(NATIVE_AUDIO_IMPORT.search(
+              "import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;")))
     bad_settings = "if (PlatformProfile.isLinux) _linuxModeCard(context, model) else SectionCard();"
     check("自检：判红未排除 Android 的裸 isLinux 分支",
           "PlatformProfile.isLinux" in bad_settings and "PlatformProfile.isAndroid" not in bad_settings)
@@ -304,6 +327,7 @@ if __name__ == "__main__":
     dependency_direction()
     platform_implementation_quarantine()
     core_port_boundary()
+    native_backend_isolation()
     profile_contract()
     m4_structure()
     android_quarantine_checks()
