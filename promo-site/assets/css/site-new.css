@@ -948,8 +948,8 @@
   }
 
   .platform-logo svg {
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
     fill: currentColor;
   }
 
@@ -1514,6 +1514,10 @@
     border: 1px solid var(--site-border);
     border-radius: var(--radius-lg);
     background: var(--site-bg);
+  }
+
+  .resource-download-card + .resource-download-card {
+    margin-block-start: var(--space-md);
   }
 
   .resource-info {

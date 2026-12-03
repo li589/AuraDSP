@@ -528,7 +528,10 @@ export const DOC_EXTRA = {
 </ul>
 <h3>版本与迁移</h3>
 <p>资源包按独立版本线发布。升级 AuraDSP 或迁移设备后，先在设置中确认资源目录，再重新扫描；预设只保存资源引用，不包含资源文件本身。</p>
-<div class="doc-callout">加载失败时依次检查：目录是否正确、文件是否完整、当前构建是否支持该资源类型。</div>`,
+<div class="doc-callout">加载失败时依次检查：目录是否正确、文件是否完整、当前构建是否支持该资源类型。</div>
+<h3>AutoEQ 与任意响应 EQ</h3>
+<p>AutoEQ 按耳机型号提供频响校正曲线。需要校正时，从 AutoEQ 在线数据库或项目结果中下载对应型号的 GraphicEQ 文本，再在「任意响应 EQ」中导入；该单元以 8192 点 FIR 卷积应用曲线。曲线与型号绑定，不要套用到差异较大的设备上。</p>
+<div class="doc-callout">AutoEQ 为第三方数据，不由本项目维护。离线环境可先下载曲线文件再导入；官网下载页的资源区提供入口。</div>`,
     `<h3>Resource types</h3>
 <ul>
 <li><strong>IR</strong>: impulse responses used by convolution reverb.</li>
@@ -537,7 +540,10 @@ export const DOC_EXTRA = {
 </ul>
 <h3>Versions and migration</h3>
 <p>Resource packs follow a separate version line. After upgrading AuraDSP or moving to another device, confirm the resource folder in Settings and rescan. Presets store references only; they do not contain the resource files.</p>
-<div class="doc-callout">On load failure, check in order: the folder path, file integrity, and whether the current build supports that resource type.</div>`,
+<div class="doc-callout">On load failure, check in order: the folder path, file integrity, and whether the current build supports that resource type.</div>
+<h3>AutoEQ and arbitrary-response EQ</h3>
+<p>AutoEQ publishes frequency-response correction curves per headphone model. Download the GraphicEQ text for your model from the AutoEQ database or project results, then import it into arbitrary-response EQ, which applies the curve as an 8192-point FIR convolution. Curves are model-specific; do not apply one to a substantially different device.</p>
+<div class="doc-callout">AutoEQ is third-party data and is not maintained by this project. When offline, download the curve file first and import it later; the resource area on the download page provides an entry point.</div>`,
     `<h3>リソースの種類</h3>
 <ul>
 <li><strong>IR</strong>：コンボリューションリバーブが使うインパルスレスポンス。</li>
@@ -546,7 +552,10 @@ export const DOC_EXTRA = {
 </ul>
 <h3>バージョンと移行</h3>
 <p>リソースパックは独立したバージョン線で配布されます。AuraDSP の更新や端末の移行後は、設定でリソースフォルダーを確認して再スキャンします。プリセットは参照だけを保存し、リソースファイル自体は含みません。</p>
-<div class="doc-callout">読み込みに失敗したら、フォルダーのパス、ファイルの完全性、使用中のビルドがその種類に対応しているかを順に確認します。</div>`
+<div class="doc-callout">読み込みに失敗したら、フォルダーのパス、ファイルの完全性、使用中のビルドがその種類に対応しているかを順に確認します。</div>
+<h3>AutoEQ と任意応答 EQ</h3>
+<p>AutoEQ はヘッドホン機種ごとの周波数特性補正カーブを提供します。補正が必要な場合は、AutoEQ のオンラインデータベースまたはプロジェクトの公開結果から該当機種の GraphicEQ テキストをダウンロードし、「任意応答 EQ」に読み込みます。このユニットは 8192 点の FIR コンボリューションとしてカーブを適用します。カーブは機種固有のため、特性が大きく異なる機器へ流用しないでください。</p>
+<div class="doc-callout">AutoEQ は第三者のデータであり、本プロジェクトが保守するものではありません。オフライン時は先にカーブをダウンロードしてから読み込んでください。ダウンロードページのリソース欄に入口があります。</div>`
   ],
   'windows-requirements': [
     `<h3>安装方式</h3>

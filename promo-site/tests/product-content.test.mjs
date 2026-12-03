@@ -88,8 +88,19 @@ test('ships carousel arrows, consistent feature icons, and platform glyphs', () 
   assert.equal((html.match(/class="platform-logo"/g) || []).length, 3);
   assert.doesNotMatch(html, /class="platform-logo">Win</);
   const linuxCard = html.match(/<!-- Linux -->([\s\S]*?)<\/article>/)[1];
-  assert.match(linuxCard, /M12 2\.2c-2\.8 0-4\.8 2\.3-4\.8 5\.2/);
+  assert.match(linuxCard, /M11\.44 11\.2 12\.66/);
   assert.doesNotMatch(linuxCard, /17\.93/);
+});
+
+test('offers the AutoEQ headphone curve entry above the resource pack', () => {
+  assert.match(html, /https:\/\/autoeq\.app/);
+  assert.match(html, /AutoEQ 耳机曲线库/);
+  assert.match(html, /AutoEQ 耳机曲线入口/);
+  assert.ok(html.indexOf('AutoEQ 耳机曲线库') < html.indexOf('AuraDSP Resources'), 'AutoEQ entry should precede the resource pack');
+  for (const key of ['AutoEQ 耳机曲线库', 'GraphicEQ · 任意响应 EQ 导入', '打开 AutoEQ']) {
+    assert.ok(script.includes(`'${key}'`), `missing translation: ${key}`);
+  }
+  assert.match(docsExtra, /8192/);
 });
 
 test('links every documentation entry to the standalone manual', () => {

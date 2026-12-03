@@ -993,7 +993,9 @@ const TRANSLATIONS = {
     '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级（其中 11 级可重排），后级 5 个自研单元。':'23 processing units in total: six in-house pre-stage units, a 12-stage classic chain (11 stages reorderable), and five post-stage units.',
     '11 个自研单元 + 12 级经典算法链':'11 in-house units + 12-stage classic chain','经典链 12 级中 11 级可自由重排，输出级固定收尾':'11 of the 12 classic stages can be reordered freely; the output stage stays fixed at the end',
     '每级独立旁路，参数立即生效':'Each stage bypasses independently with live parameter updates','插件 4 槽 × 5 级插入点另计':'Four plug-in slots across five stages are counted separately',
-    '上一个界面':'Previous screenshot','下一个界面':'Next screenshot'
+    '上一个界面':'Previous screenshot','下一个界面':'Next screenshot',
+    '卷积混响 IR、VDC 校准数据、EEL2 脚本示例与 AutoEQ 耳机曲线入口。首次使用建议下载。':'Convolution IRs, VDC calibration data, EEL2 script examples, and an entry to AutoEQ headphone curves. Recommended for first-time use.',
+    'AutoEQ 耳机曲线库':'AutoEQ headphone curves','第三方':'External','GraphicEQ · 任意响应 EQ 导入':'GraphicEQ · import into arbitrary-response EQ','打开 AutoEQ':'Open AutoEQ'
   },
   ja: {
     '跳到主要内容':'メインコンテンツへ','主导航':'メインナビゲーション','打开导航菜单':'ナビゲーションを開く','关闭导航菜单':'ナビゲーションを閉じる',
@@ -1055,7 +1057,9 @@ const TRANSLATIONS = {
     '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级（其中 11 级可重排），后级 5 个自研单元。':'合計 23 の処理ユニット：前段 6 ユニット、クラシックチェーン 12 段（うち 11 段は並べ替え可能）、後段 5 ユニット。',
     '11 个自研单元 + 12 级经典算法链':'自社開発 11 ユニット + クラシックチェーン 12 段','经典链 12 级中 11 级可自由重排，输出级固定收尾':'クラシックチェーン 12 段のうち 11 段は自由に並べ替え可能で、出力段は末尾に固定',
     '每级独立旁路，参数立即生效':'各段を独立にバイパスでき、パラメーターは即時反映','插件 4 槽 × 5 级插入点另计':'プラグインは 5 段 × 4 スロットで別枠',
-    '上一个界面':'前の画面','下一个界面':'次の画面'
+    '上一个界面':'前の画面','下一个界面':'次の画面',
+    '卷积混响 IR、VDC 校准数据、EEL2 脚本示例与 AutoEQ 耳机曲线入口。首次使用建议下载。':'コンボリューション IR、VDC 補正データ、EEL2 スクリプト例、AutoEQ ヘッドホンカーブへの入口。初回利用時にダウンロードを推奨します。',
+    'AutoEQ 耳机曲线库':'AutoEQ ヘッドホンカーブ','第三方':'外部','GraphicEQ · 任意响应 EQ 导入':'GraphicEQ · 任意応答 EQ へ読み込み','打开 AutoEQ':'AutoEQ を開く'
   }
 };
 
