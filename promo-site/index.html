@@ -104,6 +104,12 @@
         <!-- 软件界面 3D 展示轮播 -->
         <div class="hero-showcase reveal" data-showcase>
           <div class="showcase-frame">
+            <button type="button" class="showcase-arrow is-prev" data-showcase-arrow="prev" aria-label="上一个界面">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12l4.6-4.6Z"/></svg>
+            </button>
+            <button type="button" class="showcase-arrow is-next" data-showcase-arrow="next" aria-label="下一个界面">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.6 16.6 1.4 1.4 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6Z"/></svg>
+            </button>
             <figure class="showcase-figure is-active" data-showcase-item="0">
               <img src="assets/images/home.webp" width="1600" height="900" alt="AuraDSP 引擎主页，显示实时频谱、电平与处理状态" loading="eager">
               <figcaption>引擎主页</figcaption>
@@ -162,16 +168,8 @@
         </div>
         
         <div class="feature-card reveal" data-feature="effects">
-          <div class="feature-icon feature-icon-effects" aria-hidden="true">
-            <svg viewBox="0 0 64 64">
-              <defs><linearGradient id="fx-panel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d4ff3f" stop-opacity=".2"/><stop offset="1" stop-color="#101318" stop-opacity=".92"/></linearGradient><linearGradient id="fx-curve" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#30c9b8"/><stop offset=".52" stop-color="#d4ff3f"/><stop offset="1" stop-color="#e4f5b2"/></linearGradient></defs>
-              <rect x="4" y="5" width="56" height="54" rx="11" fill="url(#fx-panel)" stroke="currentColor" stroke-opacity=".5"/>
-              <path d="M12 43h40M15 38V19M23 38V25M31 38V15M39 38V22M47 38V18" stroke="currentColor" stroke-opacity=".26" stroke-width="1"/>
-              <path d="M12 34c5-1 6-8 11-8s5 8 10 6 6-13 11-12 5 7 10 5" fill="none" stroke="url(#fx-curve)" stroke-width="2.4" stroke-linecap="round"/>
-              <circle cx="17" cy="50" r="3.2" fill="#101318" stroke="#d4ff3f" stroke-width="1.5"/><circle cx="32" cy="50" r="3.2" fill="#101318" stroke="#30c9b8" stroke-width="1.5"/><circle cx="47" cy="50" r="3.2" fill="#101318" stroke="#d4ff3f" stroke-width="1.5"/>
-              <path d="M17 48.5v-2M32 50v-2M47 48.5v-2" stroke="#f6f4ee" stroke-width="1.3" stroke-linecap="round"/>
-            </svg>
-            <span class="fx-icon-label">DSP / 23</span>
+          <div class="feature-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
           </div>
           <h3>多效果器</h3>
           <p>23 个效果单元，自由组合</p>
@@ -225,19 +223,19 @@
           <div class="feature-visual">
             <div class="platform-cards">
               <div class="platform-card-item">
-                <span class="platform-logo">Win</span>
+                <span class="platform-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12V6.75l6-1.32v6.57L3 12zm17-9v8.75l-10 .15V5.21L20 3zM3 13l6 .09v6.67L3 18.75V13zm17 .25V22l-10-1.91V13.1l10 .15z"/></svg></span>
                 <h4>Windows</h4>
                 <p>WASAPI、AuraVAIO、ASIO、系统 APO</p>
                 <span class="platform-status">主力形态</span>
               </div>
               <div class="platform-card-item">
-                <span class="platform-logo">Linux</span>
+                <span class="platform-logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" aria-hidden="true" fill-rule="evenodd" clip-rule="evenodd"><path d="M12 3C10 3 8.4 4.7 8.4 7c0 1.2.4 2.1.4 2.9 0 .7-.5 1.5-1.3 2.8C6.1 14.9 5 16.9 5 18.7c0 1.3.7 2.1 1.7 2.1.6 0 1.1-.3 1.5-.6.7 1.8 2 2.7 3.8 2.7s3.1-.9 3.8-2.7c.4.3.9.6 1.5.6 1 0 1.7-.8 1.7-2.1 0-1.8-1.1-3.8-2.5-6-.8-1.3-1.3-2.1-1.3-2.8 0-.8.4-1.7.4-2.9 0-2.3-1.6-4-3.6-4ZZm-1.6 3.2a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Zm3.2 0a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6ZZm0 4.6-1.4 1.9h2.8L12 7.6ZZm0 8.8c-2.3 0-4 2.3-4 5.1 0 2.4 1.7 4.1 4 4.1s4-1.7 4-4.1c0-2.8-1.7-5.1-4-5.1Z"/><path d="M6.4 12.8c-1.5 1.6-2.6 3.6-2.6 5.2 0 1 .5 1.8 1.4 1.8.5 0 .9-.3 1.2-.7-.6-2.1-.6-4.3 0-6.3ZM17.6 12.8c1.5 1.6 2.6 3.6 2.6 5.2 0 1-.5 1.8-1.4 1.8-.5 0-.9-.3-1.2-.7.6-2.1.6-4.3 0-6.3ZM8.6 22.6c-1.1.1-1.9.6-1.9 1.1 0 .5.8.9 1.8.9s1.8-.4 1.8-.9c0-.5-.7-1-1.7-1.1Zm6.8 0c-1 .1-1.7.6-1.7 1.1 0 .5.8.9 1.8.9s1.8-.4 1.8-.9c0-.5-.8-1-1.9-1.1Z"/></svg></span>
                 <h4>Linux</h4>
                 <p>PulseAudio、PipeWire、ALSA 专家模式</p>
                 <span class="platform-status">功能对等</span>
               </div>
               <div class="platform-card-item">
-                <span class="platform-logo">Android</span>
+                <span class="platform-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48C13.85 1.23 12.95 1 12 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31C6.97 3.26 6 5.01 6 7h12c0-1.99-.97-3.75-2.64-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg></span>
                 <h4>Android</h4>
                 <p>KernelSU / Magisk · AIDL HAL 系统级接入</p>
                 <div class="platform-status-row">
@@ -277,7 +275,7 @@
               </div>
 
               <div class="fx-group is-classic">
-                <div class="fx-group-head"><span class="fx-group-tag">CLASSIC</span><span class="fx-group-name">经典算法链</span><span class="fx-group-count">12 · 可重排序</span></div>
+                <div class="fx-group-head"><span class="fx-group-tag">CLASSIC</span><span class="fx-group-name">经典算法链</span><span class="fx-group-count">12 · 11 级可重排</span></div>
                 <ul class="fx-units">
                   <li class="fx-unit" data-fx-unit><span class="fx-unit-index">07</span><span class="fx-unit-name">电子管模拟</span><span class="fx-unit-en">Tube</span></li>
                   <li class="fx-unit" data-fx-unit><span class="fx-unit-index">08</span><span class="fx-unit-name">低音增强</span><span class="fx-unit-en">Bass enhance</span></li>
@@ -311,10 +309,10 @@
           <div class="feature-text">
             <span class="feature-num">02</span>
             <h3>23 个效果单元</h3>
-            <p>共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级可重排序，后级 5 个自研单元。</p>
+            <p>共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级（其中 11 级可重排），后级 5 个自研单元。</p>
             <ul class="feature-list">
               <li>11 个自研单元 + 12 级经典算法链</li>
-              <li>经典链 12 级可在处理链中自由重排序</li>
+              <li>经典链 12 级中 11 级可自由重排，输出级固定收尾</li>
               <li>每级独立旁路，参数立即生效</li>
               <li>插件 4 槽 × 5 级插入点另计</li>
             </ul>
@@ -690,7 +688,7 @@
         <article class="download-card reveal">
           <div class="download-header">
             <div class="download-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill-rule="evenodd" clip-rule="evenodd"><path d="M12 2.2c-2.8 0-4.8 2.3-4.8 5.2 0 1.4.4 2.5.4 3.4 0 .7-.4 1.5-1 2.5-1.2 1.9-2.4 4-2.4 5.9 0 1.2.6 2 1.5 2 .5 0 .9-.2 1.3-.4.7 1.8 2.7 3 5 3s4.3-1.2 5-3c.4.2.8.4 1.3.4.9 0 1.5-.8 1.5-2 0-1.9-1.2-4-2.4-5.9-.6-1-1-1.8-1-2.5 0-.9.4-2 .4-3.4 0-2.9-2-5.2-4.8-5.2Zm-1.5 4a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Zm3 0a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8Zm-1.5 1.9-1.5 2h3l-1.5-2Zm0 4.2c-2.2 0-3.8 2.2-3.8 4.9 0 2.3 1.6 3.9 3.8 3.9s3.8-1.6 3.8-3.9c0-2.7-1.6-4.9-3.8-4.9Z"/><path d="M8 22.6c-1 .2-1.7.6-1.7 1.1 0 .5.7.8 1.6.8 1 0 1.7-.3 1.7-.8 0-.5-.6-.9-1.6-1.1Zm8 0c-1 .2-1.6.6-1.6 1.1 0 .5.7.8 1.6.8.9 0 1.6-.3 1.6-.8 0-.5-.7-.9-1.6-1.1Z"/></svg>
             </div>
             <div class="download-title-group">
               <h3>Linux</h3>

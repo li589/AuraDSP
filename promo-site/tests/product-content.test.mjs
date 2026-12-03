@@ -7,6 +7,7 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const docsHtml = await readFile(new URL('../docs.html', import.meta.url), 'utf8');
 const script = await readFile(new URL('../assets/js/site.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../assets/css/site-new.css', import.meta.url), 'utf8');
+const docsExtra = await readFile(new URL('../assets/js/docs-extra.js', import.meta.url), 'utf8');
 
 test('contains the five public site sections', () => {
   for (const id of ['home', 'features', 'roadmap', 'docs', 'download']) {
@@ -59,6 +60,36 @@ test('lists all 23 effect units in the feature inventory', () => {
   for (const key of ['噪声门 / 齿音消除', '心理声学低音', '输出级 · 增益与限幅', '23 个处理单元']) {
     assert.ok(script.includes(`'${key}'`), `effect unit translation is missing: ${key}`);
   }
+});
+
+test('enriches every manual chapter with concrete follow-up sections', () => {
+  const ids = ['quickstart', 'interface', 'effects', 'presets', 'plugins', 'routing', 'signal-chain',
+    'eel2-basics', 'eel2-sections', 'eel2-functions', 'eel2-example', 'eel2-debug', 'eel2-compat',
+    'visualization', 'resources', 'windows-requirements', 'linux-install', 'android-install',
+    'capability-matrix', 'android-roadmap'];
+  assert.match(script, /import \{ DOC_EXTRA \} from '\.\/docs-extra\.js'/);
+  assert.match(script, /DOC_EXTRA\[key\]/);
+  assert.match(docsExtra, /export const DOC_EXTRA/);
+  for (const id of ids) {
+    assert.ok(new RegExp(`(^|\\n)  '?${id}'?: \\[`).test(docsExtra), `missing doc extra: ${id}`);
+  }
+  assert.ok((docsExtra.match(/<h3>/g) || []).length >= ids.length * 3, 'each chapter needs headings in three languages');
+  assert.match(docsExtra, /实际执行顺序/);
+  assert.match(docsExtra, /Stage 0/);
+});
+
+test('ships carousel arrows, consistent feature icons, and platform glyphs', () => {
+  assert.match(html, /data-showcase-arrow="prev"/);
+  assert.match(html, /data-showcase-arrow="next"/);
+  assert.match(script, /function prevShowcaseItem\(\)/);
+  assert.match(script, /\[data-showcase-arrow\]/);
+  assert.doesNotMatch(html, /fx-icon-label/);
+  assert.doesNotMatch(styles, /fx-icon-label|feature-icon-effects/);
+  assert.equal((html.match(/class="platform-logo"/g) || []).length, 3);
+  assert.doesNotMatch(html, /class="platform-logo">Win</);
+  const linuxCard = html.match(/<!-- Linux -->([\s\S]*?)<\/article>/)[1];
+  assert.match(linuxCard, /M12 2\.2c-2\.8 0-4\.8 2\.3-4\.8 5\.2/);
+  assert.doesNotMatch(linuxCard, /17\.93/);
 });
 
 test('links every documentation entry to the standalone manual', () => {

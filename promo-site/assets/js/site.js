@@ -3,6 +3,7 @@
    ========================================== */
 
 import * as THREE from '../vendor/three/three.module.min.js';
+import { DOC_EXTRA } from './docs-extra.js';
 
 // ==========================================
 // Three.js 3D 背景
@@ -228,6 +229,11 @@ function initShowcase() {
     selectShowcaseItem(next);
   }
 
+  function prevShowcaseItem() {
+    const prev = (activeIndex - 1 + dots.length) % dots.length;
+    selectShowcaseItem(prev);
+  }
+
   function startAutoplay() {
     stopAutoplay();
     if (reducedMotion.matches || document.hidden) return;
@@ -244,6 +250,14 @@ function initShowcase() {
   dots.forEach((dot, index) => {
     dot.addEventListener('click', () => {
       selectShowcaseItem(index);
+      startAutoplay();
+    });
+  });
+
+  document.querySelectorAll('[data-showcase-arrow]').forEach((arrow) => {
+    arrow.addEventListener('click', () => {
+      if (arrow.dataset.showcaseArrow === 'prev') prevShowcaseItem();
+      else nextShowcaseItem();
       startAutoplay();
     });
   });
@@ -822,7 +836,11 @@ function initDocsPage() {
   }
 
   function resolve(key) {
-    if (DOCUMENTS[key]) return { title: DOCUMENTS[key].title[lang()], body: DOCUMENTS[key].body[lang()] };
+    if (DOCUMENTS[key]) {
+      const extra = DOC_EXTRA[key];
+      const body = DOCUMENTS[key].body[lang()] + (extra ? extra[lang()] : '');
+      return { title: DOCUMENTS[key].title[lang()], body };
+    }
     if (key === 'faq-all') {
       const faqKeys = Object.keys(FAQ_DOCUMENTS);
       return {
@@ -967,14 +985,15 @@ const TRANSLATIONS = {
     '音源 / 设备':'Source / device','信号整形':'Signal shaping','前级与门限':'Preamp / gate','音色与空间':'Tone and space','主输出':'Master output',
     '排序可调':'Reorderable','效果按实时音频路径串接，支持在处理链中调整顺序。':'Processors run along the live audio path and can be reordered in the chain.','独立资源版本线':'Separate resource version line',
     '23 个效果单元清单':'Inventory of 23 effect units','23 个处理单元':'23 processing units','前级整形':'Pre-shaping','经典算法链':'Classic algorithm chain','后级与空间':'Post stage and spatial',
-    '12 · 可重排序':'12 · reorderable','每级独立启停':'Per-stage on/off',
+    '12 · 11 级可重排':'12 · 11 reorderable','每级独立启停':'Per-stage on/off',
     '噪声门 / 齿音消除':'Noise gate / de-esser','独立滤波':'Standalone filter','低音单声道':'Bass mono','低频搁架':'Low shelf','动态均衡':'Dynamic EQ','心理声学低音':'Psychoacoustic bass',
     '电子管模拟':'Tube emulation','低音增强':'Bass enhancement','图形均衡':'Graphic EQ','动态压限器':'Compressor','任意响应 EQ':'Arbitrary-response EQ','卷积':'Convolution',
     'DDC 空间校正':'DDC room correction','EEL2 脚本':'EEL2 scripting','串扰消除':'Crossfeed','立体声展宽':'Stereo widening','混响':'Reverb','输出级 · 增益与限幅':'Output gain + limiter',
     '哈斯环绕':'Haas surround','空间音效':'Spatial effects','激励器':'Exciter','多声道混响':'Multichannel reverb','等响度补偿':'Loudness compensation',
-    '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级可重排序，后级 5 个自研单元。':'23 processing units in total: six in-house pre-stage units, a reorderable 12-stage classic chain, and five post-stage units.',
-    '11 个自研单元 + 12 级经典算法链':'11 in-house units + 12-stage classic chain','经典链 12 级可在处理链中自由重排序':'The 12-stage classic chain can be reordered freely',
-    '每级独立旁路，参数立即生效':'Each stage bypasses independently with live parameter updates','插件 4 槽 × 5 级插入点另计':'Four plug-in slots across five stages are counted separately'
+    '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级（其中 11 级可重排），后级 5 个自研单元。':'23 processing units in total: six in-house pre-stage units, a 12-stage classic chain (11 stages reorderable), and five post-stage units.',
+    '11 个自研单元 + 12 级经典算法链':'11 in-house units + 12-stage classic chain','经典链 12 级中 11 级可自由重排，输出级固定收尾':'11 of the 12 classic stages can be reordered freely; the output stage stays fixed at the end',
+    '每级独立旁路，参数立即生效':'Each stage bypasses independently with live parameter updates','插件 4 槽 × 5 级插入点另计':'Four plug-in slots across five stages are counted separately',
+    '上一个界面':'Previous screenshot','下一个界面':'Next screenshot'
   },
   ja: {
     '跳到主要内容':'メインコンテンツへ','主导航':'メインナビゲーション','打开导航菜单':'ナビゲーションを開く','关闭导航菜单':'ナビゲーションを閉じる',
@@ -1028,14 +1047,15 @@ const TRANSLATIONS = {
     '音源 / 设备':'音源 / デバイス','信号整形':'信号整形','前级与门限':'プリアンプ / ゲート','音色与空间':'音色と空間','主输出':'マスター出力',
     '排序可调':'並べ替え可能','效果按实时音频路径串接，支持在处理链中调整顺序。':'エフェクトはリアルタイムの音声経路に沿って接続され、チェーン内で順序を変更できます。','独立资源版本线':'独立したリソースバージョン線',
     '23 个效果单元清单':'23 個のエフェクトユニット一覧','23 个处理单元':'23 個の処理ユニット','前级整形':'前段整形','经典算法链':'クラシックアルゴリズムチェーン','后级与空间':'後段と空間',
-    '12 · 可重排序':'12 · 並べ替え可能','每级独立启停':'各段を個別にオン・オフ',
+    '12 · 11 级可重排':'12 · 11 段並べ替え可','每级独立启停':'各段を個別にオン・オフ',
     '噪声门 / 齿音消除':'ノイズゲート / ディエッサー','独立滤波':'独立フィルター','低音单声道':'低音モノラル','低频搁架':'低域シェルフ','动态均衡':'ダイナミック EQ','心理声学低音':'心理音響ベース',
     '电子管模拟':'真空管エミュレーション','低音增强':'低音強化','图形均衡':'グラフィック EQ','动态压限器':'コンプレッサー','任意响应 EQ':'任意応答 EQ','卷积':'コンボリューション',
     'DDC 空间校正':'DDC 空間補正','EEL2 脚本':'EEL2 スクリプト','串扰消除':'クロスフィード','立体声展宽':'ステレオワイドニング','混响':'リバーブ','输出级 · 增益与限幅':'出力段 · ゲインとリミッター',
     '哈斯环绕':'ハースサラウンド','空间音效':'空間エフェクト','激励器':'エキサイター','多声道混响':'マルチチャンネルリバーブ','等响度补偿':'ラウドネス補正',
-    '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级可重排序，后级 5 个自研单元。':'合計 23 の処理ユニット：前段 6 ユニット、並べ替え可能なクラシックチェーン 12 段、後段 5 ユニット。',
-    '11 个自研单元 + 12 级经典算法链':'自社開発 11 ユニット + クラシックチェーン 12 段','经典链 12 级可在处理链中自由重排序':'クラシックチェーン 12 段は自由に並べ替え可能',
-    '每级独立旁路，参数立即生效':'各段を独立にバイパスでき、パラメーターは即時反映','插件 4 槽 × 5 级插入点另计':'プラグインは 5 段 × 4 スロットで別枠'
+    '共 23 个处理单元：前级 6 个自研单元，经典算法链 12 级（其中 11 级可重排），后级 5 个自研单元。':'合計 23 の処理ユニット：前段 6 ユニット、クラシックチェーン 12 段（うち 11 段は並べ替え可能）、後段 5 ユニット。',
+    '11 个自研单元 + 12 级经典算法链':'自社開発 11 ユニット + クラシックチェーン 12 段','经典链 12 级中 11 级可自由重排，输出级固定收尾':'クラシックチェーン 12 段のうち 11 段は自由に並べ替え可能で、出力段は末尾に固定',
+    '每级独立旁路，参数立即生效':'各段を独立にバイパスでき、パラメーターは即時反映','插件 4 槽 × 5 级插入点另计':'プラグインは 5 段 × 4 スロットで別枠',
+    '上一个界面':'前の画面','下一个界面':'次の画面'
   }
 };
 
