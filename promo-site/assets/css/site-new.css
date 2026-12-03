@@ -1878,6 +1878,7 @@
   }
 
   .milkdrop-orbit { animation: none; }
+  .showcase-figure { transition: none; }
   .doc-overlay, .doc-dialog { transition: none; filter: none; }
   .back-to-top { transition: none; transform: none; }
   .back-to-top:hover { transform: none; }

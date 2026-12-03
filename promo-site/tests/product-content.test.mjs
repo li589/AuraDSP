@@ -145,6 +145,10 @@ test('supports Chinese, English, and Japanese UI and reduced motion', () => {
   assert.match(script, /ArrowDown/);
   assert.match(script, /event\.key === 'Escape'/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
+  // 自动轮播不受系统"减少动态"开关影响；减少动态只取消滑动过渡。
+  assert.doesNotMatch(script, /reducedMotion\.matches \|\| document\.hidden/);
+  assert.match(script, /if \(document\.hidden\) return;\s*autoplayTimer = setInterval\(nextShowcaseItem/);
+  assert.match(styles, /prefers-reduced-motion: reduce[\s\S]*\.showcase-figure \{ transition: none; \}/);
 });
 
 test('does not leave dead hash links in the site', () => {

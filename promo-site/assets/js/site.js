@@ -236,7 +236,7 @@ function initShowcase() {
 
   function startAutoplay() {
     stopAutoplay();
-    if (reducedMotion.matches || document.hidden) return;
+    if (document.hidden) return;
     autoplayTimer = setInterval(nextShowcaseItem, AUTOPLAY_DELAY);
   }
 
