@@ -56,6 +56,7 @@ void main() {
       (tester) async {
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    model.info = EngineInfo(1, 'test', 48000, 2, 256);
 
     await tester.pumpWidget(
       _wrap(

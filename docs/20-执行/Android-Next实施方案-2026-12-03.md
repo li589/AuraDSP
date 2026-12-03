@@ -261,4 +261,7 @@ Next-2  M-A2 底座 ──────┬──► Next-3  M-A3 Rootless 出声 
 - **用户文案**：三语 `androidModeHint`、`androidPendingServiceHint`、`androidEngineReadyStatus` 已改为真实 Rootless 可用口径；Root 模块仍明确为后续系统级能力，不向用户谎报已完成。
 - **自动验证**：`test/android_capture_test.dart` 12/12；`test/settings_android_mode_test.dart` 包含 Android 状态文案断言；`flutter analyze` 无问题。
 - **真机证据**：D1 Redmi Note 11T Pro 已完成授权、捕获前台服务、AudioRecord、AudioTrack 泵运行和停止回旁路验证；当时无外部播放源，`in=0.0/out=0.0`，非零峰值与回授专项仍待播放真实音源复测。
+- **本轮自动回归（2026-12-03）**：首次运行设置文案测试出现稳定断言失败，原因是测试夹具没有注入 `EngineInfo`，面板按设计显示“引擎加载中”；为夹具补入就绪状态后 `test/settings_android_mode_test.dart` 串行 3/3 通过，`flutter analyze` 无问题。文案本身无需修改。
+- **D2 安装/冷启复核（2026-12-03）**：OnePlus ACE 6T（`3B65CC01SWN00000`）在线；arm64 debug APK 构建、`adb install -r` 和 `monkey` 冷启动成功，`pidof com.auradsp.app` 返回 PID `13678`，最近 2500 条 `AndroidRuntime:E` 无崩溃输出。未启动捕获，也未播放音源，因此不构成 M-A3 音频验收。
+- **未完成的 M-A3 验收**：D1 本轮离线；D2 在线但当前没有已知外部音源正在播放。非零 `in/out` 峰值、锁屏连续性、干声与处理声是否并行导致回声，仍需有声源时真机专项确认。原始播放旁路未静音，不能把当前链路描述成系统级独占处理。
 - **本轮提交**：待提交；AOCI 不在本批范围内。
