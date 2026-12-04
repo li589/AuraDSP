@@ -10,8 +10,9 @@
 算红。真实回归是确定性的，不会被重试掩盖。
 
 用法：
-    python tools/bin/run_dart_tests.py              # 全部 59 个文件
+    python tools/bin/run_dart_tests.py              # 全部 *_test.dart
     python tools/bin/run_dart_tests.py --filter lyrics
+    python tools/bin/run_dart_tests.py --android    # 只跑 Android 相关文件
     python tools/bin/run_dart_tests.py --list
 """
 
@@ -63,6 +64,19 @@ WINDOWS_ONLY = {
     "test/settings_input_format_test.dart",
 }
 
+# Android 相关 Dart 测试（2026-12-04，M-A5）：全部走主机假实现/契约端口，
+# 不依赖 adb 与真机，因此 Windows/Linux CI 都能跑；`--android` 只是把它们
+# 单独拎出来，方便改 Android 壳/端口时做快速自检（与 test/runner.py 的
+# `--android` 静态契约分组同口径，设备冒烟尚未接入）。
+ANDROID_ONLY = {
+    "test/android_capture_test.dart",
+    "test/android_processing_mode_test.dart",
+    "test/android_root_effect_test.dart",
+    "test/android_root_param_route_test.dart",
+    "test/android_runtime_bridge_test.dart",
+    "test/settings_android_mode_test.dart",
+}
+
 
 def discover():
     files = []
@@ -86,6 +100,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--filter", default="",
                     help="只跑路径包含该子串的文件")
+    ap.add_argument("--android", action="store_true",
+                    help="只跑 Android 相关 Dart 测试（主机假实现，非设备测试）")
     ap.add_argument("--list", action="store_true", help="只列出文件")
     ap.add_argument("--timeout", type=int, default=90,
                     help="单用例超时秒数（flutter test --timeout，默认 90）")
@@ -94,6 +110,8 @@ def main():
     files = discover()
     if args.filter:
         files = [f for f in files if args.filter in f]
+    if args.android:
+        files = [f for f in files if f in ANDROID_ONLY]
     if not files:
         print(f"[ERROR] 未找到匹配的 *_test.dart（目录 {TEST_DIR}）")
         return 2

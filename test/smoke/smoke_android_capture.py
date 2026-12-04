@@ -11,10 +11,11 @@
   6. 引擎在 Android 上按抓取率建（不许沿用用户配置的 44.1k/96k：
      抓 48k 喂 96k 引擎会整体变调）；
   7. 捕获态只认原生推送，Dart 侧不轮询；无捕获能力的平台落 Null 端口。
-  8. 独占模式（B5a）：媒体压零 + 处理音走 STREAM_NOTIFICATION（S1 定稿，
-     无障碍流在本代 Android 别名到音乐流已判死）；前置检查不满足必须回落
-     混音；原音量持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；
-     音量键增量镜像到通知流。
+  8. 独占模式（B5a，2026-12-04 重做）：媒体压零 + 处理音优先走
+     STREAM_NOTIFICATION，DND/通知流不可用时走 STREAM_ALARM；前置不满足
+     不得静默回落混音（会双重音频），必须如实提示并拒绝独占；原音量
+     持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；音量键增量镜像
+     到目标流后压回 0。
   9. Shizuku 模式（B5b）：SDK 依赖与 provider 声明；包可见性（queries）与
      uid→包名 shell 回退；会话表双代格式解析；per-app 白名单经
      addMatchingUid 下发（且不得与 excludeUid 混用——API 禁止）。
@@ -194,13 +195,14 @@ def main():
         "android.permission.MODIFY_AUDIO_SETTINGS" in manifest,
     )
     check(
-        "独占前置检查：铃声正常 + 通知未静音 + 通知音量 > 0",
-        "RINGER_MODE_NORMAL" in exclusive
-        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive
-        and "getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0" in exclusive,
+        "独占前置检查：媒体音量 > 0 + 通知/闹钟流可用（DND 走闹钟）",
+        "getStreamVolume(AudioManager.STREAM_MUSIC) > 0" in exclusive
+        and "chooseOutput" in exclusive
+        and "STREAM_ALARM" in exclusive
+        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive,
     )
     check(
-        "独占输出走 USAGE_NOTIFICATION（无障碍流别名到音乐流，不得回退）",
+        "独占输出优先 USAGE_NOTIFICATION（DND/静音时降级闹钟流）",
         "USAGE_NOTIFICATION" in service and "USAGE_ACCESSIBILITY" not in service,
     )
     check(
@@ -220,9 +222,10 @@ def main():
         "restoreOnLaunch" in exclusive and "restoreOnLaunch" in activity,
     )
     check(
-        "音量键镜像：媒体增量转通知流后压回 0",
-        "volume-key mirror" in exclusive
-        and "setStreamVolume(AudioManager.STREAM_NOTIFICATION" in exclusive,
+        "音量键镜像：媒体增量转目标流后压回 0",
+        "exclusive volume-key mirror" in exclusive
+        and "STREAM_NOTIFICATION, targetVol" in exclusive
+        and "STREAM_MUSIC, 0" in exclusive,
     )
     check(
         "授权框返回后原生复核前置条件（期间铃声可能已变）",
@@ -241,8 +244,8 @@ def main():
         activity.count('"exclusive" to') >= 2 and "'exclusive'" in capture,
     )
     check(
-        "Dart 独占回落混音如实提示",
-        "已改用混音输出" in state_android,
+        "Dart 独占不可用如实提示（不静默回落混音）",
+        "独占不可用" in state_android and "exclusive_unavailable" in state_android,
     )
 
     # 9. Shizuku 模式（B5b）

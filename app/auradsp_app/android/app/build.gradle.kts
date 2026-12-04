@@ -40,8 +40,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        // Flutter `--split-per-abi` 自己设置 splits.abi；AGP 不允许它与
+        // defaultConfig.ndk.abiFilters 同时存在（2026-12-04 实跑定罪）。
+        // 非 split 构建（universal/AAB/debug）仍用 abiFilters 锁两个发行 ABI。
+        if (!project.hasProperty("split-per-abi")) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
         }
 
         externalNativeBuild {

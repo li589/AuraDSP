@@ -149,9 +149,9 @@
 
 ### Next-6 = M-A5：发版工程化
 
-**改动清单**：`installer/android/` 补齐签名配置（keystore 走环境变量，不入库）、split-ABI APK、AAB、版本号与 `build-info` 对齐；CI 增加 Android 构建 job（当前 CI 只有源码表检查）。
+**改动清单**：`installer/android/pack.py` + `installer/packkit/android/`（build/signing/artifacts/cli/release_plan）落地 split-ABI APK、universal APK、AAB、可选 KSU 模块；release 签名走 `AURADSP_KEYSTORE*` 四环境变量（缺省回退 debug，不入库）；`release.py --platform android` 单档位；CI J9 构建 release 三形态并跑 `pack.py` 验签/结构校验。
 
-**验收**：CI 产出可安装的 `arm64-v8a` / `universal` APK；签名校验通过；`applicationId` 若变更在此阶段一次性完成并写迁移说明。
+**验收**：CI 产出 `arm64-v8a` / `armeabi-v7a` / `universal` APK 与 AAB；`pack.py` 校验 ABI、三个自家 `.so`、16KB 页对齐、KSU zip 结构与版本；签名损坏即失败，缺密钥只告警；`applicationId` 已在此前阶段一次性改为 `com.auradsp.app`（见 §11.2）。真机安装/播放验收按 2026-12-04 裁定暂不接入 CI。
 
 ---
 
@@ -314,7 +314,10 @@ STOP/close 干净；重启后（boot 期 ksud 自动 sepolicy + tmpfs/bind 重�
   设置页两层模式卡。真机验收已补：ACE6T 上 KSU 预授权 → attach
   （`createEffect → open: sr=48000 → open: OK, effect attached`）→ 断电 detach
   （`close: OK`）→ 切模式自动释放全链路通过；两级模式卡目检不拥挤。详见四模式计划 §10。
-- **Next-6 = M-A5**：✅ 发版工程化（2026-12-04）——release 签名走 `AURADSP_KEYSTORE*`
-  环境变量（缺省回退 debug，发布须带齐四项）；CI J9 Android debug APK 构建 +
-  双库断言；版本单源 pubspec（dist_manifest 同源）；`installer/android/README.md`
-  与实际口径对齐。
+- **Next-6 = M-A5**：✅ 发版工程化（2026-12-04）——`installer/android/pack.py`
+  + `installer/packkit/android/`（split/universal/AAB + 可选 KSU，验签、
+  ABI/`.so`/16KB 页对齐、命名归集、SHA256 清单）；release 签名走
+  `AURADSP_KEYSTORE*` 环境变量（缺省回退 debug，发布须带齐四项，脚本只告警）；
+  `release.py --platform android` 单档位；CI J9 构建 release 三形态并跑
+  `pack.py` 校验后上传 artifacts（`retention-days: 7`）；真机验收按 2026-12-04
+  裁定暂不接入。`installer/android/README.md`、01/04 号规格已同步。

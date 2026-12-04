@@ -383,14 +383,22 @@ jobs:
           test $ok -eq 1
 
   # J9 build-app-android ------------------------------------------------
-  # M-A5：Android debug APK 构建（编译面覆盖 Kotlin + NDK 双库 + manifest 合并）。
-  # 签名走 env（AURADSP_KEYSTORE*），CI 不带密钥 → 回退 debug 签名，
-  # 与本地 `flutter run --release` 同口径；发布产物在带密钥的机器上出。
+  # M-A5（2026-12-04）：Android 发行构建面。此前只编 debug arm64 APK，
+  # 覆盖不到 release 签名回退、split/universal/AAB 三形态、16KB 页对齐
+  # 与 ABI/`.so` 结构门禁。本 job 按发布口径构建三形态，再用
+  # `installer/android/pack.py` 归集 + 验签 + 结构校验：
+  #   - CI 无 AURADSP_KEYSTORE* → Gradle 回退 debug 签名，pack.py 只
+  #     告警并把 `signing: debug` 写进 android-manifest.txt；
+  #   - KSU 模块需要 HAL 效果库（本 job 不构建 HAL），故 --ksu skip；
+  #   - 产物保留 7 天，仅供排障，不是 Release 资产。
   build-app-android:
     name: J9 build-app-android
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Android pack unit tests
+        run: python3 installer/tests/test_android_pack_unit.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -405,11 +413,37 @@ jobs:
       - name: Pub get
         working-directory: app/auradsp_app
         run: flutter pub get
-      - name: Build Android debug APK (arm64)
-        working-directory: app/auradsp_app
-        run: flutter build apk --debug --target-platform android-arm64
-      - name: APK presence gate
+      - name: Build release split APKs (arm64-v8a / armeabi-v7a)
         working-directory: app/auradsp_app
         run: |
-          test -f build/app/outputs/flutter-apk/app-debug.apk
-          unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep -E "libarm64-v8a/(libauradsp_engine|libauradsp_audio)\.so"
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm,android-arm64 \
+            --no-tree-shake-icons
+      - name: Build release universal APK
+        working-directory: app/auradsp_app
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm,android-arm64 \
+            --no-tree-shake-icons
+      - name: Build release AAB
+        working-directory: app/auradsp_app
+        run: |
+          flutter build appbundle --release \
+            --target-platform android-arm,android-arm64 \
+            --no-tree-shake-icons
+      # 归集 + 验签 + ABI/.so/16KB 页对齐/KSU 结构校验。CI 无发布密钥，
+      # debug 签名只 WARN；签名损坏或结构不合格则非零退出。
+      - name: Pack, verify signature and artifact structure
+        run: python3 installer/android/pack.py --out dist/android --ksu skip
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: auradsp-android-release
+          path: |
+            dist/android/*.apk
+            dist/android/*.aab
+            dist/android/SHA256SUMS.txt
+            dist/android/android-manifest.txt
+          if-no-files-found: error
+          # 同 J2：仅同一 run 内排障/复跑取证，7 天后自动清理。
+          retention-days: 7

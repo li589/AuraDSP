@@ -4,13 +4,16 @@
 .github/workflows/ci.yml 是 S4 落地的流水线；本门禁用纯文本
 断言（不依赖 PyYAML，两平台的 Python 都能跑）守住它的骨架，防止
 后续编辑误删 job 或断掉依赖：
-  - 十个 job id 齐全（J1..J8 与方案 §4.1 对应，另 J5b
-    build-apo-windows、J6b dart-tests-windows 为后续增设，
-    2026-11-30 CI-3 补进本清单）
+  - 十一个 job id 齐全（J1..J8 与方案 §4.1 对应，另 J5b
+    build-apo-windows、J6b dart-tests-windows、J9 build-app-android
+    为后续增设，2026-12-04 M-A5 补进本清单）
   - smoke-linux、dart-tests 与 build-app-linux 都 needs
     build-engine-linux（App 的 linux CMake 按仓库相对路径引用引擎
     产物 .so，与 dart-tests 的真探针同理）
     （前者要引擎产物跑功能门禁，后者有真探针断言依赖 .so 在位）
+  - J9 必须真的构建 release split/universal/AAB，并跑
+    installer/android/pack.py 做验签与结构校验后上传（不能退回
+    只编 debug APK 的旧形态）
   - 触发分支含 feature/linux（分支策略：feature/linux 只向 dev 合并，
     其 push 必须被 CI 守住）
 """
@@ -24,7 +27,8 @@ WF = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 JOBS = ["gate-static", "build-engine-linux", "smoke-linux", "abi-linux",
         "build-engine-windows", "build-apo-windows", "dart-tests",
-        "dart-tests-windows", "asset-guard", "build-app-linux"]
+        "dart-tests-windows", "asset-guard", "build-app-linux",
+        "build-app-android"]
 
 FAILS = []
 
@@ -67,6 +71,19 @@ def main():
     labels = re.findall(r"^    name: (J[0-9]+[a-z]?) ", text, re.M)
     check(len(labels) == len(set(labels)),
           f"job name 的 J 编号唯一（实际 {labels}）")
+    # M-A5：J9 不得退回「只编 debug」的旧形态；必须构建三形态并走
+    # pack.py 的验签/结构校验，产物上传保留 7 天。
+    j9 = job_block(text, "build-app-android")
+    check("flutter build apk --release" in j9 and "--split-per-abi" in j9,
+          "J9 构建 release split APK")
+    check(re.search(r"flutter build apk --release(?:\s|$)", j9, re.M) is not None,
+          "J9 构建 release universal APK")
+    check("flutter build appbundle --release" in j9,
+          "J9 构建 release AAB")
+    check("installer/android/pack.py" in j9,
+          "J9 跑 installer/android/pack.py")
+    check("actions/upload-artifact" in j9 and "retention-days: 7" in j9,
+          "J9 上传产物且保留 7 天")
     check("feature/linux" in text, "触发分支含 feature/linux")
     print("smoke_ci_workflow: " + ("FAIL" if FAILS else "PASS"))
     return 1 if FAILS else 0

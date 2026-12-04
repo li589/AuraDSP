@@ -61,6 +61,10 @@ __pycache__/
 # --- 临时与运行时产物 ---
 .tmp/
 dist/
+# Android 发布签名私钥（2026-12-04）：只放本机/CI secrets，严禁入库
+*.keystore
+*.jks
+key.properties
 # tools/ 诊断过程产物归档（P0：csv/截图/wav 一律进 archive，不入库）
 tools/archive/
 # tools/log_clicks.py 的点击日志

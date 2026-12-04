@@ -36,7 +36,7 @@ class Gate:
 
 
 class PlatformPlan(Protocol):
-    """平台发布策略。实现见 `windows/release_plan.py`、`linux/release_plan.py`。"""
+    """平台发布策略。实现见 `windows/`、`linux/`、`android/release_plan.py`。"""
 
     name: str
 
