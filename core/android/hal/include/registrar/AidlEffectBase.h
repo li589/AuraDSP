@@ -32,6 +32,7 @@ using ::aidl::android::hardware::audio::effect::Descriptor;
 using ::aidl::android::hardware::audio::effect::IEffect;
 using ::aidl::android::hardware::audio::effect::Parameter;
 using ::aidl::android::hardware::audio::effect::State;
+using ::aidl::android::hardware::audio::effect::VendorExtension;
 using ::aidl::android::media::audio::common::AudioChannelLayout;
 using ::aidl::android::media::audio::common::AudioUuid;
 using ::aidl::android::hardware::common::fmq::SynchronizedReadWrite;
@@ -76,10 +77,16 @@ private:
     /* Root 经典参数通道（2026-12-04）：legacy effect_param_t 包的收发。
      * framework 的 AidlConversionVendorExtension 把 libaudioclient 的
      * effect_param_t 原样塞进 VendorExtension(DefaultExtension.bytes)，
-     * 这里按同格式解包 → 路由到 IAudioEngine 的 vendor/named 参数面。 */
+     * 这里按同格式解包 → 路由到 IAudioEngine 的 vendor/named 参数面。
+     * 两条来源并存：非 EQ 类型 effect 走 Specific::vendorEffect；EQ 类型
+     * （我们注册的 type UUID）被 audioserver 的 AidlConversionEq 装进
+     * Equalizer::vendor / Equalizer::Id::vendorExtensionTag。 */
     ::ndk::ScopedAStatus applyVendorPacket(const Parameter::Specific& specific);
     ::ndk::ScopedAStatus readVendorPacket(const Parameter::Id& id,
                                           Parameter::Specific* specific);
+    ::ndk::ScopedAStatus applyVendorExt(const VendorExtension& ext);
+    ::ndk::ScopedAStatus readVendorExt(const VendorExtension& ext,
+                                       std::vector<uint8_t>* out);
 
     const Descriptor mDescriptor;
     const std::string mName;

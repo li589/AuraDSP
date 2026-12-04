@@ -376,6 +376,14 @@ def main():
         and "vendorEffectTag" in hal_effect,
     )
     check(
+        "HAL 分包协议：12 字节头 + name 在参数区 + 响应 vendorEffect 变体",
+        "kLegacyParamHeader = 3 * sizeof(uint32_t)" in hal_effect
+        and "applyVendorExt" in hal_effect
+        and "readVendorExt" in hal_effect
+        and "bytes[kLegacyParamHeader + sizeof(uint32_t)]" in hal_effect
+        and "Specific::vendorEffect>(ve)" in hal_effect,
+    )
+    check(
         "Kotlin 参数包与通道方法（setParam/getParam，paramId 0x100）",
         "NAMED_PARAM_ID = 0x100" in root_bridge
         and "fun setParam" in root_bridge

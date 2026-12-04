@@ -27,10 +27,14 @@ static constexpr int64_t kEfWaitTimeoutNs = 100'000'000;   // 100ms
  * still flows, an unbounded writeBlocking would hold mMutex forever and
  * deadlock close(). Bound it and treat failure as best-effort. */
 static constexpr int64_t kStatusWriteTimeoutNs = 50'000'000;  // 50ms
-/* legacy effect_param_t header: psize + vsize (system/audio_effect.h).
- * Declared locally to keep this TU free of the platform headers directory —
- * the layout is frozen ABI (two uint32). */
-static constexpr size_t kLegacyParamHeader = 2 * sizeof(uint32_t);
+/* legacy effect_param_t header: status + psize + vsize (system/audio_effect.h,
+ * data 为零长数组，sizeof = 12)。早前按 8 字节解析会把 status 当 psize——
+ * 真机 v0.5.3 首测即暴露（psize=0/vsize=4 的错位日志）。status 由客户端
+ * 组包时可能未初始化，一律忽略。 */
+static constexpr size_t kLegacyParamStatusOffset = 0;
+static constexpr size_t kLegacyParamPsizeOffset = sizeof(uint32_t);
+static constexpr size_t kLegacyParamVsizeOffset = 2 * sizeof(uint32_t);
+static constexpr size_t kLegacyParamHeader = 3 * sizeof(uint32_t);
 
 namespace jamesdsp::registrar {
 
@@ -268,6 +272,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * the standard equalizer type, so APPs may address us through the
      * stock android.media.audiofx.Equalizer/BassBoost/PresetReverb APIs. */
     using Tag = Parameter::Specific::Tag;
+    ALOGI("%s setParameterSpecific: tag=%d", mName.c_str(),
+          static_cast<int>(specific.getTag()));
     switch (specific.getTag()) {
         case Tag::vendorEffect:
             return applyVendorPacket(specific);
@@ -309,6 +315,12 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         }
         case Tag::equalizer: {
             const auto& eq = specific.get<Tag::equalizer>();
+            /* type UUID 是 EQ 的效果，audioserver 把未知 paramId 的
+             * setParameter 包进 Equalizer::vendor（AidlConversionEq
+             * default 分支）——这正是 App 的 named-param 通道。 */
+            if (eq.getTag() == Equalizer::vendor) {
+                return applyVendorExt(eq.get<Equalizer::vendor>());
+            }
             if (eq.getTag() == Equalizer::bandLevels) {
                 /* First-cut mapping: lowest band (0) drives bass boost; the
                  * remaining bands are accepted but unmapped until the full
@@ -409,6 +421,27 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             specific->set<Parameter::Specific::presetReverb>(pr);
             return ::ndk::ScopedAStatus::ok();
         }
+        case IdTag::equalizerTag: {
+            /* EQ 类型 effect 的 vendor 参数回读：请求 id 在
+             * Equalizer::Id::vendorExtensionTag，响应变体必须是
+             * Parameter::Specific::vendorEffect——AidlConversionEq 的
+             * VENDOR_EXTENSION_GET_AND_RETURN 宏用
+             * aidl2legacy_Parameter_EffectParameterWriter 提取该变体
+             * （真机 v0.5.5 首测：回 Specific::equalizer 被拒 BAD_VALUE）。 */
+            const auto& eqId = id.get<IdTag::equalizerTag>();
+            if (eqId.getTag() != Equalizer::Id::vendorExtensionTag) {
+                return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+            }
+            std::vector<uint8_t> out;
+            auto st = readVendorExt(eqId.get<Equalizer::Id::vendorExtensionTag>(), &out);
+            if (!st.isOk()) return st;
+            DefaultExtension resp;
+            resp.bytes = std::move(out);
+            VendorExtension ve;
+            ve.extension.setParcelable(resp);
+            specific->set<Parameter::Specific::vendorEffect>(ve);
+            return ::ndk::ScopedAStatus::ok();
+        }
         default:
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
@@ -416,66 +449,100 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 
 /* ---- Root 经典参数通道（vendorEffect 包，2026-12-04） ----
  *
- * 包格式与 libaudioclient 的 effect_param_t 完全一致：
- *   [0..3]  psize  uint32  参数区字节数（客户端按 4 对齐给出）
- *   [4..7]  vsize  uint32  值区字节数
- *   [8..]   data   参数区 + 值区
+ * 包格式与 libaudioclient 的 effect_param_t 完全一致（data 为零长数组）：
+ *   [0..3]   status uint32  客户端组包时常为未初始化垃圾，忽略
+ *   [4..7]   psize  uint32  参数区字节数（客户端按 4 对齐给出）
+ *   [8..11]  vsize  uint32  值区字节数
+ *   [12..]   data   参数区 + 值区
  * framework（AidlConversionVendorExtension）把整个包原样放进
  * VendorExtension(DefaultExtension.bytes) 下发；回读反向同构。
- * 我们只使用 psize=4 形态：参数区 = int32 paramId，值区 = 载荷。 */
+ * named 参数（paramId=0x100）：
+ *   参数区 = [int32 0x100][u8 nameLen][name][补零到 4 对齐]
+ *   值区   = value（SET）或回读容量（GET）
+ * name 必须放参数区：GET 方向 audioserver 只把 header+参数区拷进请求
+ * 缓冲（handleGetParameter），值区不随请求下发——放值区则 name 恒空
+ * （真机 v0.5.4 首测即暴露）。 */
 ::ndk::ScopedAStatus AidlEffectBase::applyVendorPacket(const Parameter::Specific& specific) {
-    const auto& ext = specific.get<Parameter::Specific::Tag::vendorEffect>();
+    return applyVendorExt(specific.get<Parameter::Specific::Tag::vendorEffect>());
+}
+
+::ndk::ScopedAStatus AidlEffectBase::applyVendorExt(const VendorExtension& ext) {
     std::optional<DefaultExtension> defaultExt;
     if (ext.extension.getParcelable(&defaultExt) != STATUS_OK || !defaultExt.has_value()) {
         ALOGW("%s setParameter: vendorEffect without DefaultExtension", mName.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     const std::vector<uint8_t>& bytes = defaultExt->bytes;
+    ALOGI("%s vendorEffect packet: %zu bytes", mName.c_str(), bytes.size());
     if (bytes.size() < kLegacyParamHeader + sizeof(uint32_t)) {
         ALOGW("%s setParameter: vendorEffect too short (%zu B)", mName.c_str(), bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     uint32_t psize = 0, vsize = 0;
-    std::memcpy(&psize, bytes.data(), sizeof(psize));
-    std::memcpy(&vsize, bytes.data() + sizeof(psize), sizeof(vsize));
-    if (psize != sizeof(uint32_t) ||
-        bytes.size() < kLegacyParamHeader + psize + vsize) {
+    std::memcpy(&psize, bytes.data() + kLegacyParamPsizeOffset, sizeof(psize));
+    std::memcpy(&vsize, bytes.data() + kLegacyParamVsizeOffset, sizeof(vsize));
+    /* data 区按 4 对齐放置 value（AOSP EffectParamWrapper 同口径）。 */
+    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
+    if (psize < sizeof(uint32_t) ||
+        bytes.size() < kLegacyParamHeader + paddedPsize + vsize) {
         ALOGW("%s setParameter: vendorEffect bad sizes psize=%u vsize=%u len=%zu",
               mName.c_str(), psize, vsize, bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     int32_t paramId = 0;
     std::memcpy(&paramId, bytes.data() + kLegacyParamHeader, sizeof(paramId));
-    const uint8_t* value = bytes.data() + kLegacyParamHeader + psize;
+    const uint8_t* value = bytes.data() + kLegacyParamHeader + paddedPsize;
     if (paramId != VendorParamId::kNamedParam) {
         /* 1..6 的 legacy 枚举面与 standard 映射同义，直通。 */
+        if (psize != sizeof(uint32_t)) {
+            ALOGW("%s setParameter: vendorEffect bad sizes psize=%u vsize=%u len=%zu",
+                  mName.c_str(), psize, vsize, bytes.size());
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
         return mEngine->setVendorParam(paramId, value, vsize)
                        ? ::ndk::ScopedAStatus::ok()
                        : ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    /* kNamedParam 载荷：[u8 nameLen][name UTF-8][value bytes] */
-    if (vsize < 1) {
+    /* kNamedParam 参数区：[int32 0x100][u8 nameLen][name UTF-8][补零到 4 对齐]。
+     * name 放参数区而非值区：GET 方向 framework 只回传参数区，值区不随
+     * 请求下发（真机 v0.5.4 首测：值区读到的 nameLen 恒为 0）。 */
+    if (psize < sizeof(uint32_t) + 1) {
+        ALOGW("%s setParameter: named param area too short psize=%u", mName.c_str(), psize);
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const uint8_t nameLen = value[0];
-    if (vsize < 1u + nameLen) {
+    const uint8_t nameLen = bytes[kLegacyParamHeader + sizeof(uint32_t)];
+    if (psize < sizeof(uint32_t) + 1u + nameLen) {
+        ALOGW("%s setParameter: named param nameLen=%u > psize=%u", mName.c_str(), nameLen,
+              psize);
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const std::string name(reinterpret_cast<const char*>(value + 1), nameLen);
-    const uint8_t* payload = value + 1 + nameLen;
-    const size_t payloadLen = vsize - 1u - nameLen;
-    if (!mEngine->setNamedParam(name.c_str(), payload, payloadLen)) {
-        ALOGW("%s setParameter: named param '%s' rejected (%zu B)", mName.c_str(),
-              name.c_str(), payloadLen);
+    const std::string name(reinterpret_cast<const char*>(bytes.data() + kLegacyParamHeader +
+                                                         sizeof(uint32_t) + 1),
+                           nameLen);
+    if (!mEngine->setNamedParam(name.c_str(), value, vsize)) {
+        ALOGW("%s setParameter: named param '%s' rejected (%u B)", mName.c_str(),
+              name.c_str(), vsize);
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    ALOGI("%s setParameter: named %s (%zu B)", mName.c_str(), name.c_str(), payloadLen);
+    ALOGI("%s setParameter: named %s (%u B)", mName.c_str(), name.c_str(), vsize);
     return ::ndk::ScopedAStatus::ok();
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::readVendorPacket(const Parameter::Id& id,
                                                       Parameter::Specific* specific) {
-    const auto& ext = id.get<Parameter::Id::Tag::vendorEffectTag>();
+    std::vector<uint8_t> out;
+    auto st = readVendorExt(id.get<Parameter::Id::Tag::vendorEffectTag>(), &out);
+    if (!st.isOk()) return st;
+    DefaultExtension resp;
+    resp.bytes = std::move(out);
+    VendorExtension ve;
+    ve.extension.setParcelable(resp);
+    specific->set<Parameter::Specific::Tag::vendorEffect>(ve);
+    return ::ndk::ScopedAStatus::ok();
+}
+
+::ndk::ScopedAStatus AidlEffectBase::readVendorExt(const VendorExtension& ext,
+                                                   std::vector<uint8_t>* out) {
     std::optional<DefaultExtension> defaultExt;
     if (ext.extension.getParcelable(&defaultExt) != STATUS_OK || !defaultExt.has_value()) {
         ALOGW("%s getParameter: vendorEffect without DefaultExtension", mName.c_str());
@@ -486,36 +553,37 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     uint32_t psize = 0, vsize = 0;
-    std::memcpy(&psize, req.data(), sizeof(psize));
-    std::memcpy(&vsize, req.data() + sizeof(psize), sizeof(vsize));
-    if (psize != sizeof(uint32_t) ||
-        req.size() < kLegacyParamHeader + psize + vsize) {
+    std::memcpy(&psize, req.data() + kLegacyParamPsizeOffset, sizeof(psize));
+    std::memcpy(&vsize, req.data() + kLegacyParamVsizeOffset, sizeof(vsize));
+    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
+    if (psize < sizeof(uint32_t) ||
+        req.size() < kLegacyParamHeader + paddedPsize + vsize) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     int32_t paramId = 0;
     std::memcpy(&paramId, req.data() + kLegacyParamHeader, sizeof(paramId));
-    if (paramId != VendorParamId::kNamedParam || vsize < 1) {
+    if (paramId != VendorParamId::kNamedParam ||
+        psize < sizeof(uint32_t) + 1) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const uint8_t* payload = req.data() + kLegacyParamHeader + psize;
-    const uint8_t nameLen = payload[0];
-    if (vsize < 1u + nameLen) {
+    /* 参数区：[int32 0x100][u8 nameLen][name]。GET 请求只带参数区
+     * （audioserver handleGetParameter 只复制 header+param 区），值区
+     * 由本层按 header.vsize 填充。 */
+    const uint8_t nameLen = req[kLegacyParamHeader + sizeof(uint32_t)];
+    if (psize < sizeof(uint32_t) + 1u + nameLen) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const std::string name(reinterpret_cast<const char*>(payload + 1), nameLen);
-    const size_t valueCap = vsize - 1u - nameLen;
-    /* 回读值写回请求原包的值区（容量由调用方给）。 */
-    std::vector<uint8_t> out = req;
-    uint8_t* outValue = out.data() + kLegacyParamHeader + psize + 1 + nameLen;
+    const std::string name(reinterpret_cast<const char*>(req.data() + kLegacyParamHeader +
+                                                         sizeof(uint32_t) + 1),
+                           nameLen);
+    const size_t valueCap = vsize;
+    /* 回读值写回请求原包的值区（容量由调用方给），整包交回调用方组变体。 */
+    *out = req;
+    uint8_t* outValue = out->data() + kLegacyParamHeader + paddedPsize;
     if (valueCap > 0 && !mEngine->getNamedParam(name.c_str(), outValue, valueCap)) {
         ALOGW("%s getParameter: named %s read failed", mName.c_str(), name.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    DefaultExtension resp;
-    resp.bytes = std::move(out);
-    VendorExtension ve;
-    ve.extension.setParcelable(resp);
-    specific->set<Parameter::Specific::Tag::vendorEffect>(ve);
     return ::ndk::ScopedAStatus::ok();
 }
 
