@@ -1859,8 +1859,13 @@ extension StateEvents on AppModel {
     // haas 是纯延迟线，其"算法延迟"= 用户当前设定值。把 live 值传给引擎
     // 的 auradsp_probe_component_current，测出的才是当前口径——否则引擎
     // 会用出厂默认 12ms，与 compute_latency 动态上报脱节。
+    // Limiter/post 同理：lookahead=1 才有 1.5ms 延迟线，探针必须按当前
+    // 开关设置（2026-12-04：否则刷新实测恒 0.0ms，与标称 1.5ms 打架）。
     final isHaas = compId == 'haas';
-    final haasArg = haasDelayMs;
+    final isLimiter = compId == 'limiter' || compId == 'post';
+    final probeArg = isHaas
+        ? haasDelayMs
+        : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
     final probeBinaural = spatialBinaural && spatialOn && effectiveChannelCount >= 4;
@@ -1878,7 +1883,7 @@ extension StateEvents on AppModel {
               final rc = l.probeComponentTopology(
                 compPtr,
                 p,
-                isHaas ? haasArg : 0.0,
+                probeArg,
                 rate,
                 probeChannels,
                 probeMode,

@@ -115,49 +115,25 @@ class BassShapingCard extends StatelessWidget {
             ? rawVal
             : (rawVal is double ? rawVal.toInt() : ChannelRoutingSelector.fullMaskFor(chCount));
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l.channelSelection,
-                  style: labelOf(p, size: 12).copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: model.shelfOn ? p.text : p.textDim,
-                  ),
-                ),
-                const SizedBox(width: AuraSpace.xs),
-                InfoBadge(message: l.bassShelfRoutingHint),
-              ],
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < channels.length; i++) ...[
-                        if (i > 0) const SizedBox(width: AuraSpace.xxs),
-                        _buildShelfChannelChip(
-                          p,
-                          channels[i].bit,
-                          channels[i].code,
-                          (currentMask & (1 << channels[i].bit)) != 0,
-                          model.shelfOn,
-                          currentMask,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+        return LabeledChoiceRow(
+          label: l.channelSelection,
+          infoMessage: l.bassShelfRoutingHint,
+          enabled: model.shelfOn,
+          labelStyle: labelOf(p, size: 12).copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+          optionLabels: [for (final c in channels) c.code],
+          optionExtra: 28,
+          options: [
+            for (var i = 0; i < channels.length; i++)
+              _buildShelfChannelChip(
+                p,
+                channels[i].bit,
+                channels[i].code,
+                (currentMask & (1 << channels[i].bit)) != 0,
+                model.shelfOn,
+                currentMask,
               ),
-            ),
           ],
         );
       },

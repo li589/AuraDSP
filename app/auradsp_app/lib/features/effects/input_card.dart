@@ -816,44 +816,12 @@ class _InputBalanceAdvanced extends StatelessWidget {
           }
         }
 
-        bool isCustom = false;
-        for (var i = 0; i < channels.length; i++) {
-          if ((getChBalance(i) - 1.0).abs() > 0.001) {
-            isCustom = true;
-            break;
-          }
-        }
-
+        // 顶部统一重置已移除（用户裁定 2026-12-04）：每声道行内有重置。
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (isCustom)
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: AuraSpace.xs),
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.refresh_rounded, size: 13),
-                    label: Text(
-                      l.inputReset100,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    onPressed: () {
-                      for (var i = 0; i < channels.length; i++) {
-                        setChBalance(i, 1.0);
-                      }
-                    },
-                  ),
-                ),
-              ),
+            // 统一「重置全部」已移除（用户裁定 2026-12-04）：每个声道
+            // 行内自带重置按钮，顶部再放一颗既重复又占高度。
             for (var i = 0; i < channels.length; i++) ...[
               if (i > 0) const SizedBox(height: AuraSpace.sm),
               _ChannelBalanceBar(
@@ -901,16 +869,16 @@ class _ChannelBalanceBar extends StatelessWidget {
     final percent = (value * 100).round();
     final isCustom = (value - 1.0).abs() > 0.001;
 
-    // 计算最终合成音量: 总控 (dB) * 单控 (线性比例)
+    // 计算最终合成音量: 总控 (dB) * 单控 (线性比例)。
+    // 用户裁定 2026-12-04：这一条只显示合成后的 dB，不再带「最终：」
+    // 前缀与百分比（百分比已在左侧每声道徽标显示）。
     final String finalDesc;
     if (value <= 0.0001) {
-      finalDesc = '-∞ dB (0%)';
+      finalDesc = '-∞ dB';
     } else {
       final finalDb = masterGainDb + (20.0 * math.log(value) / math.ln10);
-      final finalPct = ((math.pow(10.0, masterGainDb / 20.0) * value) * 100)
-          .round();
       final sign = finalDb >= 0 ? '+' : '';
-      finalDesc = '$sign${finalDb.toStringAsFixed(1)} dB ($finalPct%)';
+      finalDesc = '$sign${finalDb.toStringAsFixed(1)} dB';
     }
 
     return Container(
@@ -969,9 +937,9 @@ class _ChannelBalanceBar extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              // 最终音量合成显示
+              // 合成音量（仅 dB）
               Text(
-                l.inputFinal(finalDesc),
+                finalDesc,
                 style: monoOf(
                   p,
                   size: 10.5,

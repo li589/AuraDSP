@@ -151,7 +151,10 @@ void main() {
 
     test('全链路总延迟与 PDC 槽位延迟严格对齐；端到端 latencyMs = 路径 + 链路（r44 S3 定源）', () {
       final model = AppModel(testing: true);
-      model.limiterOn = true; // 核心 1.5ms lookahead
+      model.limiterOn = true;
+      // 1.5ms 只在开启前瞻时存在；默认 lookahead=0 是 0ms 实时模式
+      //（2026-12-04：标称与实测统一口径）。
+      model.limiterLookahead = true;
       // 模拟第三方插件槽位 0 有 96 samples @ 48kHz (2.0ms)
       model.pluginManager.onPluginSlotStatus(0, {
         'hasActive': true,

@@ -40,22 +40,16 @@ class _BassCard extends StatelessWidget {
             infoMessage: l.bassHintIntensity,
           ),
           const SizedBox(height: AuraSpace.md),
-          // 低音增强模式 — 标签与选项同行，选项右对齐
-          Row(
-            children: [
-              Text(l.bassMode, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.bassModeTooltip),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.bassMode,
-                model: model,
-                labels: [
-                  l.bassModeDynamic,
-                  l.bassModeShelf,
-                  l.bassModeHarmonic,
-                ],
-              ),
+          // 低音增强模式 — 自适应标签/选项行（窄屏自动换行+横滑）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.bassMode,
+            model: model,
+            label: l.bassMode,
+            infoMessage: l.bassModeTooltip,
+            labels: [
+              l.bassModeDynamic,
+              l.bassModeShelf,
+              l.bassModeHarmonic,
             ],
           ),
           const SizedBox(height: AuraSpace.md),

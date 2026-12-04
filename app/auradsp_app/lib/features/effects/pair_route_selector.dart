@@ -78,42 +78,19 @@ class _PairRouteSelectorState extends State<PairRouteSelector> {
     final visiblePairs =
         _pairs.where((e) => _isAvailable(e.bit)).toList();
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              l.bassMonoPairs,
-              // 「声道选择」标签不加粗（第五十轮 S1，user 口径）。
-              style: labelOf(p, size: 12).copyWith(
-                color: widget.enabled ? p.text : p.textDim,
-              ),
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            InfoBadge(message: l.bassMonoPairsTooltip),
-          ],
-        ),
-        const SizedBox(width: AuraSpace.xs),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < visiblePairs.length; i++) ...[
-                    if (i > 0) const SizedBox(width: AuraSpace.xs),
-                    _buildPairChip(context, p, l, visiblePairs[i], mask),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
+    return LabeledChoiceRow(
+      label: l.bassMonoPairs,
+      infoMessage: l.bassMonoPairsTooltip,
+      enabled: widget.enabled,
+      labelStyle: labelOf(p, size: 12),
+      optionLabels: [
+        for (final pair in visiblePairs)
+          '${pair.a}/${pair.b} ${_pairName(l, pair.nameKey)}',
+      ],
+      optionExtra: 46,
+      options: [
+        for (var i = 0; i < visiblePairs.length; i++)
+          _buildPairChip(context, p, l, visiblePairs[i], mask),
       ],
     );
   }

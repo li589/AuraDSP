@@ -56,7 +56,10 @@ double compYToGain(double y, double height) {
 Rect compPlotRect(Size size) {
   if (!size.isFinite || size.isEmpty) return Rect.zero;
   final left = math.min(_kPlotLeft, size.width / 3);
-  final right = math.min(_kPlotRight, size.width / 3);
+  // 窄屏（用户裁定 2026-12-04）：纵轴标签已收成一位小数，右侧留白
+  // 无需 56px——收到 46（标签最宽 + 安全余量），避免图示右侧空一大块。
+  final rightBase = size.width < 480 ? 46.0 : _kPlotRight;
+  final right = math.min(rightBase, size.width / 3);
   final top = math.min(_kPlotTop, size.height / 3);
   final bottom = math.min(_kPlotBottom, size.height / 3);
   return Rect.fromLTRB(
@@ -353,7 +356,8 @@ List<Widget> _axisLabels(AuraPalette palette, Size size, Rect plotRect) {
             child: IgnorePointer(child: Text(ticks[i].$2, style: style)),
           ),
         ),
-    for (final entry in const [(1.2, '+1.20'), (0.0, '0.00'), (-1.2, '-1.20')])
+    // 纵轴系数标签：宽/窄屏统一一位小数（用户裁定 2026-12-04）。
+    for (final entry in const [(1.2, '+1.2'), (0.0, '0.0'), (-1.2, '-1.2')])
       Positioned(
         left: plotRect.right + _kAxisLabelGap,
         top:

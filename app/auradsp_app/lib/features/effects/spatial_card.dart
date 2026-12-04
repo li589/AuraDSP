@@ -39,23 +39,17 @@ class _SpatialCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 风格预设选择
-          Row(
-            children: [
-              Text(l.spatialStyle, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialStyleInfo),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.spatialStyle,
-                model: model,
-                labels: [
-                  l.spatialStyleCinema,
-                  l.spatialStyleImaging,
-                  l.spatialStyleNeutral,
-                  l.spatialStyleCustom,
-                ],
-              ),
+          // 风格预设选择（自适应行）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.spatialStyle,
+            model: model,
+            label: l.spatialStyle,
+            infoMessage: l.spatialStyleInfo,
+            labels: [
+              l.spatialStyleCinema,
+              l.spatialStyleImaging,
+              l.spatialStyleNeutral,
+              l.spatialStyleCustom,
             ],
           ),
           const SizedBox(height: AuraSpace.sm),

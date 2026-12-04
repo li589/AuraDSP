@@ -472,7 +472,6 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    final l = l10nOf(context);
     final model = widget.model;
 
     return Container(
@@ -507,13 +506,6 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
                   grDb: _smoothGr,
                 ),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Text(l.compTransferIllustrative, style: captionOf(p)),
             ),
           ),
         ],

@@ -2,8 +2,8 @@
 // engine-measured GR. With a hot input level but engine GR = 0 the
 // shown GR stays 0 (an earlier client-side estimate fabricated a
 // reading from the input level); when the engine reports GR, the
-// scope follows it. The caption states the metering semantics:
-// GR = max over the comp-selected channels, input ball = FL/FR.
+// scope follows it. 2026-12-04 用户裁定：图示下方说明文字已删除，
+// 本测试只钉 GR 语义，不再断言 caption。
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
@@ -70,12 +70,5 @@ void main() {
     v = _scopeValues(tester);
     expect(v.grDb, greaterThan(5.0),
         reason: 'scope must follow the engine-measured GR');
-
-    // Caption documents the metering semantics.
-    expect(
-      find.text('Transfer curve illustrative · GR: engine-measured '
-          '(max of selected channels) · Input ball: FL/FR'),
-      findsOneWidget,
-    );
   });
 }

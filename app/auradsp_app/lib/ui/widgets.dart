@@ -97,7 +97,10 @@ class SectionCard extends StatelessWidget {
     final p = paletteOf(context);
     final body = <Widget>[];
     if (title != null) {
-      final effectiveTrailing = (latencyMs != null)
+      // 窄屏（<600）：效果器开关左侧的延迟徽标一律不显示（用户裁定
+      // 2026-12-04）——窄屏每像素都紧张，延迟仍可在宽屏查看；宽屏不变。
+      final showLatency = latencyMs != null && !context.isMobile;
+      final effectiveTrailing = showLatency
           ? Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,

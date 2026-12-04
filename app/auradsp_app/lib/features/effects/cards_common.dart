@@ -153,6 +153,163 @@ class ParamChoiceChips extends StatelessWidget {
   }
 }
 
+/// 「标签 + 选项组」自适应行（用户裁定 2026-12-04）。
+///
+/// 正常宽度：标签（含 InfoBadge）在左、选项组右对齐，同一行。
+/// 宽度不足：标签整体占一行，选项组整体换到下一行并右对齐；若选项组
+/// 仍超宽则变为可横向拖动（鼠标/触摸）的滚动条，且始终不显示滚动条。
+///
+/// 复用点：低音增强模式、滤波器类型、低频搁架/单声道声道路由、
+/// 串扰模式、差分延迟侧、空间风格、激励器模式、电子管音色等。
+class LabeledChoiceRow extends StatelessWidget {
+  final String label;
+  final String? infoMessage;
+  final List<String> optionLabels;
+  final List<Widget> options;
+  final bool enabled;
+  final TextStyle? labelStyle;
+
+  /// 单个选项的额外宽度（内边距/边框/图标）；用于判断能否单行。
+  final double optionExtra;
+
+  const LabeledChoiceRow({
+    super.key,
+    required this.label,
+    required this.infoMessage,
+    required this.optionLabels,
+    required this.options,
+    this.enabled = true,
+    this.labelStyle,
+    this.optionExtra = 26,
+  }) : assert(optionLabels.length == options.length);
+
+  static double _measure(String text, TextStyle style) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    return tp.width;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final style =
+        labelStyle ?? labelOf(p, color: enabled ? p.text : p.textDim);
+    final labelWidth =
+        _measure(label, style) + (infoMessage != null ? 4 + 20 : 0);
+    final optionStyle = monoOf(p, size: 11);
+    var optionsWidth = 0.0;
+    for (var i = 0; i < optionLabels.length; i++) {
+      if (i > 0) optionsWidth += AuraSpace.sm;
+      optionsWidth += _measure(optionLabels[i], optionStyle) + optionExtra;
+    }
+
+    final labelUnit = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: style),
+        if (infoMessage != null) ...[
+          const SizedBox(width: 4),
+          InfoBadge(message: infoMessage!),
+        ],
+      ],
+    );
+    final optionUnit = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0) const SizedBox(width: AuraSpace.sm),
+          options[i],
+        ],
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        if (labelWidth + AuraSpace.sm + optionsWidth <= maxWidth) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              labelUnit,
+              const Spacer(),
+              optionUnit,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            labelUnit,
+            const SizedBox(height: AuraSpace.xs),
+            if (optionsWidth <= maxWidth)
+              Align(alignment: Alignment.centerRight, child: optionUnit)
+            else
+              ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  scrollbars: false,
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: optionUnit,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// `LabeledChoiceRow` 的 ParamSpec 版本：选项为单选 chips，语义与
+/// [ParamChoiceChips] 完全一致（enabled 跟随 section、下发走 setParam）。
+class ParamLabeledChoiceRow extends StatelessWidget {
+  final ParamSpec<int> param;
+  final AppModel model;
+  final String label;
+  final String? infoMessage;
+  final List<String> labels;
+  final bool? enabled;
+
+  const ParamLabeledChoiceRow({
+    super.key,
+    required this.param,
+    required this.model,
+    required this.label,
+    required this.labels,
+    this.infoMessage,
+    this.enabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cur = model.getParam(param);
+    final isEn = enabled ?? model.isSectionEnabled(param.section);
+    return LabeledChoiceRow(
+      label: label,
+      infoMessage: infoMessage,
+      optionLabels: labels,
+      options: [
+        for (var i = 0; i < labels.length; i++)
+          AuraChoiceChip(
+            label: labels[i],
+            selected: cur == i,
+            onTap: isEn
+                ? () {
+                    DebugTrace.instance.uiControl(param.id, i,
+                        widget: 'choice', section: param.section);
+                    model.setParam(param, i);
+                  }
+                : null,
+          ),
+      ],
+    );
+  }
+}
+
 /// 自绑定自动增益补偿行：连接 `ParamSpec<bool>` 与 _AutoGainRow
 class ParamAutoGainRow extends StatelessWidget {
   final ParamSpec<bool> param;

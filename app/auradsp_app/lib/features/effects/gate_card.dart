@@ -36,9 +36,8 @@ class _GateCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (context.isMobile) ...[
-            // 窄屏：竖版 GR 表无横向空间，横置到参数下方（不画刻度线）
-            _buildSliders(l),
-            const SizedBox(height: AuraSpace.md),
+            // 窄屏（用户裁定 2026-12-04）：GR 图示挪到卡片最前，
+            // 参数在后——先看动态衰减再看设置，界面更清爽。
             GainReductionMeter(
               grListenable: model.grGate,
               label: 'GATE',
@@ -46,6 +45,8 @@ class _GateCard extends StatelessWidget {
               height: 46.0,
               maxDb: 60.0,
             ),
+            const SizedBox(height: AuraSpace.md),
+            _buildSliders(l),
           ] else
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,

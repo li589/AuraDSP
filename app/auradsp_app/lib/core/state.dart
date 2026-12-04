@@ -1940,7 +1940,16 @@ class AppModel extends ChangeNotifier {
 
 
     if ((compId == 'post' || compId == 'limiter') && limiterOn) {
-      return (ms: 1.5, measured: false, estimated: true, mode: LatencyMode.estimated);
+      // Limiter 只有开前瞻时才有 1.5ms 延迟线；默认 lookahead=0 是
+      // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
+      // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
+      final ms = limiterLookahead ? 1.5 : 0.0;
+      return (
+        ms: ms,
+        measured: false,
+        estimated: true,
+        mode: limiterLookahead ? LatencyMode.estimated : LatencyMode.zero,
+      );
     }
 
 

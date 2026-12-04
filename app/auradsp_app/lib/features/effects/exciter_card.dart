@@ -34,19 +34,17 @@ class _ExciterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 激励器模式（当前仅 tanh 一种算法：纯文本展示，不用芯片——芯片意味着
-          // 可点，单个永选中的死选项是假交互）
-          Row(
-            children: [
-              Text(l.exciterMode, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.exciterModeTooltip),
-              const Spacer(),
+          // 激励器模式（当前仅 tanh：不是可点选项，作为选项组展示；
+          // 自适应行保证窄屏不溢出，未来加算法时直接扩组）
+          LabeledChoiceRow(
+            label: l.exciterMode,
+            infoMessage: l.exciterModeTooltip,
+            optionLabels: const ['HQ', 'tanh'],
+            options: [
               HqOversampleBadge(
                 active: model.exciterOversample,
                 onChanged: model.setExciterOversample,
               ),
-              const SizedBox(width: AuraSpace.sm),
               Text('tanh', style: monoOf(p, size: 12, color: p.textDim)),
             ],
           ),

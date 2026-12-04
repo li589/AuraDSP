@@ -44,17 +44,12 @@ class _TubeCard extends StatelessWidget {
             infoMessage: l.tubeHintColor,
           ),
           const SizedBox(height: AuraSpace.md),
-          // 电子管音色风格 — 标签与选项同行，选项右对齐
-          Row(
-            children: [
-              Text(l.tubeStyle, style: labelOf(p, color: p.text)),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.tubeStyle,
-                model: model,
-                labels: [l.tubeStyleTriode, l.tubeStylePentode, l.tubeStyleTape],
-              ),
-            ],
+          // 电子管音色风格 — 自适应标签/选项行
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.tubeStyle,
+            model: model,
+            label: l.tubeStyle,
+            labels: [l.tubeStyleTriode, l.tubeStylePentode, l.tubeStyleTape],
           ),
           const SizedBox(height: AuraSpace.md),
           // 过采样开关已移除：立体声走 vendor 六频带电子管，是否过采样由
