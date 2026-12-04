@@ -200,7 +200,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       prompt: l.visualizerPickMilkdropFile,
       allowedExtensions: const ['milk'],
       memorySlot: PathMemory.slotMilkdropPreset,
-      confirmLabel: l.visualizerPickMilkdropFile,
+      confirmLabel: l.visualizerOpenPresetAction,
     );
     if (path == null || path.isEmpty) return;
 
@@ -228,7 +228,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       prompt: l.visualizerPickMilkdropFolder,
       mode: ResourcePickMode.directory,
       memorySlot: PathMemory.slotMilkdropDir,
-      confirmLabel: l.visualizerPickMilkdropFolder,
+      confirmLabel: l.visualizerImportFolderAction,
     );
     if (path == null || path.isEmpty) return;
 
@@ -388,43 +388,23 @@ class _VisualizerPageState extends State<VisualizerPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 顶栏标头（非还原档折叠为 0 高）
-                          AnimatedSwitcher(
-                            duration: AuraDur.base,
-                            switchInCurve: AuraCurve.emphasized,
-                            switchOutCurve: AuraCurve.emphasized,
-                            transitionBuilder: (child, animation) =>
-                                SizeTransition(
-                                  sizeFactor: animation,
-                                  alignment: Alignment.topCenter,
-                                  child: FadeTransition(
-                                    opacity: animation,
-                                    child: child,
+                          // 顶栏标头：宽屏还原档显示；窄屏按需求隐藏标题与峰值。
+                          if (!context.isCompactWidth && !expanded)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                PageHeader(
+                                  eyebrow: l.pageVisualizerEyebrow,
+                                  title: l.pageVisualizerTitle,
+                                  trailing: VisualizerPeakReadout(
+                                    spectrum: widget.model.spectrum,
+                                    label: l.peakLabel,
+                                    active: active,
                                   ),
                                 ),
-                            child: expanded
-                                ? const SizedBox(
-                                    key: ValueKey('visualizer-header-hidden'),
-                                    width: double.infinity,
-                                  )
-                                : Column(
-                                    key: const ValueKey('visualizer-header'),
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      PageHeader(
-                                        eyebrow: l.pageVisualizerEyebrow,
-                                        title: l.pageVisualizerTitle,
-                                        trailing: VisualizerPeakReadout(
-                                          spectrum: widget.model.spectrum,
-                                          label: l.peakLabel,
-                                          active: active,
-                                        ),
-                                      ),
-                                      const SizedBox(height: AuraSpace.xl),
-                                    ],
-                                  ),
-                          ),
+                                const SizedBox(height: AuraSpace.xl),
+                              ],
+                            ),
 
                           // 核心视效舞台（三档共用同一实例，状态与动画不重建）
                           Expanded(

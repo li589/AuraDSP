@@ -707,6 +707,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.exciterHifreq,
     setter: (m, v) => m.setExciterHifreq(v),
   );
+  static final exciterEven = ParamSpec<double>(
+    id: 'exciter.even', section: 'exciter', key: 'even',
+    type: ParamType.float, defaultValue: ParamDefaults.exciterEven,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.exciterEven,
+    setter: (m, v) => m.setExciterEven(v),
+  );
   static final exciterOversample = ParamSpec<bool>(
     id: 'exciter.oversample', section: 'exciter', key: 'oversample',
     type: ParamType.boolean, defaultValue: true,  // B-3(A1)：对齐引擎 exciter_oversample=1
@@ -806,6 +814,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialHeadAzim,
     setter: (m, v) => m.setSpatialHeadAzim(v),
   );
+  // 宿主 OpenTrack 镜像契约（R-H04）：本参数是 hostOwned——跟踪器
+  // 生命周期（UDP 4242 监听）由宿主（AppModel._headTracker）拥有，
+  // 引擎侧参数仅是镜像，供回读/远程状态对齐。三条通路必须一致地
+  // 经本 spec 的 setter（setSpatialHeadTrack → 字段 + 镜像写 +
+  // 跟踪器同步）：UI 开关、预设快照/应用、会话恢复。引擎回读翻转
+  // 时只同步跟踪器、**不回发 setInt**（回读是实况镜像，不是用户
+  // 指令；回声写入会与对账打架）。回归钉：head_tracker_test.dart
+  // 的 R-H04 组（快速开关、预设应用、无回声断言）。
   static final spatialHeadTrack = ParamSpec<bool>(
     id: 'spatial.headtrack', section: 'spatial', key: 'headTrack',
     type: ParamType.boolean, defaultValue: ParamDefaults.spatialHeadTrack,
@@ -1239,7 +1255,7 @@ abstract final class ParamRegistry {
   static final compRatio = ParamSpec<double>(
     id: 'comp.ratio', section: 'comp', key: 'ratio',
     type: ParamType.float, defaultValue: 4.0,
-    min: 1.0, max: 20.0, step: 0.1, unit: ':1',
+    min: 1.0, max: 20.0, step: 0.1, unit: '',
     formatter: (v) => v.toStringAsFixed(1),
     getter: (m) => m.compRatio,
     setter: (m, v) => m.setCompRatio(v),
@@ -1954,8 +1970,8 @@ abstract final class ParamRegistry {
     // 9. 激励器
     ParamSection(
       name: 'exciter',
-      specs: [exciterAmount, exciterHifreq, exciterOversample, exciterEnable,
-        exciterChannels],
+      specs: [exciterAmount, exciterHifreq, exciterEven, exciterOversample,
+        exciterEnable, exciterChannels],
     ),
     // 9B. 空间音效
     ParamSection(

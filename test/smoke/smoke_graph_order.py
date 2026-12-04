@@ -199,6 +199,12 @@ check('graph.effects stereo vendor reorderable flags',
       next(e for e in reg if e['id'] == 'gate').get('reorderable') is False,
       str(reg))
 set_i('channels.mode', 1)
+# graph.effects 按 RT 实际生效拓扑回答（非 pending）：切模式后必须先
+# 处理至少一块，active 拓扑才翻到离散 MC，否则读到的仍是立体声注册表。
+for _ in range(4):
+    _buf = (ctypes.c_float * (BLOCK * 2))()
+    _out = (ctypes.c_float * (BLOCK * 2))()
+    dll.auradsp_process(h, _buf, _out, BLOCK)
 reg_mc = graph_effects()
 check('graph.effects discrete MC marks every stage fixed',
       reg_mc is not None and

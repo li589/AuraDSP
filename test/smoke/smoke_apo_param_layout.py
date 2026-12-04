@@ -200,8 +200,8 @@ def main():
     # 只许追加在既有 340 槽之后，旧索引及全部字符串绝对偏移规则由
     # 生成器统一维护；v5/v6 版本全等门继续让异版宿主安全拒绝。
     # Task 1 v7：threshold/ratio 再追加到 342/343，既有 0..341 序号不动。
-    check('#define APO_NUM_PARAM_COUNT 344' in c_h, 'C 表数值参数计数 344')
-    check('const int kApoNumParamCount = 344;' in dart, 'Dart 表数值参数计数 344')
+    check('#define APO_NUM_PARAM_COUNT 345' in c_h, 'C 表数值参数计数 345')
+    check('const int kApoNumParamCount = 345;' in dart, 'Dart 表数值参数计数 345')
     check("'convolver.enable': 340" in dart and "'ddc.enable': 341" in dart
           and '"convolver.enable"' in c_h and '"ddc.enable"' in c_h,
           'Task18 文件效果 enable 追加槽（convolver@340 / ddc@341）')
@@ -216,16 +216,19 @@ def main():
           and "'channels.mode': 336" in dart
           and "'viz.fftSize': 339" in dart,
           'S3 追加段入块（channels.count@335 … viz.fftSize@339）')
-    check('APO_PARAM_BLOCK_VERSION 7' in c_h
-          and 'const int kApoParamBlockVersion = 7;' in dart
-          and '#define APO_PARAMS_VERSION 7u' in shared,
-          '参数块版本 v7 三方全等')
+    check('APO_PARAM_BLOCK_VERSION 8' in c_h
+          and 'const int kApoParamBlockVersion = 8;' in dart
+          and '#define APO_PARAMS_VERSION 8u' in shared,
+          '参数块版本 v8 三方全等')
+    # R-G04-1 v8：exciter.even 追加为数值槽 344，存量 0..343 不动。
+    check("'exciter.even': 344" in dart and '"exciter.even"' in c_h,
+          'R-G04-1 激励器偶次谐波追加槽（exciter.even@344）')
     # 第四十一轮：尾段分端点覆写表常量双侧一致。Task 1 v7 在数值
     # 尾段追加两个 float 槽，字符串区与覆写表各后移 8B；旧槽序号不变。
-    check('APO_EP_OVERRIDE_OFFSET 29152' in c_h
-          and 'const int kApoEpOverrideOffset = 29152;' in dart
-          and 'APO_BLOCK_USED_BYTES 29344' in c_h
-          and 'const int kApoBlockUsedBytes = 29344;' in dart,
+    check('APO_EP_OVERRIDE_OFFSET 29156' in c_h
+          and 'const int kApoEpOverrideOffset = 29156;' in dart
+          and 'APO_BLOCK_USED_BYTES 29348' in c_h
+          and 'const int kApoBlockUsedBytes = 29348;' in dart,
           '覆写表尾段常量双侧一致')
     sha_c = re.search(r'sha256\[:16\]=(\w+)', c_h)
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "plugin_host.h"
 
@@ -483,6 +485,195 @@ int RunReactivateFailure() {
     return 0;
 }
 
+/* R-C07（2026-12-01）：控制工排队延迟量化。场景：槽 0 的插件
+ * setBypass 在 Gate 上阻塞 2 s（模拟 VST3 GUI 泵 / 跨进程 RPC
+ * 卡顿），期间对槽 1 连续发布 bypass 切换与 channel hint，
+ * 测三组分布：①发布调用耗时（调用线程，C-07 的非阻塞性）、
+ * ②实例侧生效延迟（基线 vs 阻塞期——单控制工的排队代价）、
+ * ③RT 侧原子读代理（isBypassedSlot/getLatencySlot 每块必走）
+ * 的单次耗时。断言：阻塞期发布 P99 < 50 ms（旧设计为 10 s 量
+ * 级）；基线生效 P95 < 100 ms；阻塞期最终生效 > 1 s（排队被
+ * 实测到而非假定）且 < 4 s；RT 代理单次 < 5 ms。 */
+class TimingInstance : public IPluginInstance {
+public:
+    explicit TimingInstance(Gate* firstBypassGate = nullptr)
+        : m_gate(firstBypassGate) {}
+    bool load(const std::string&, const std::string&, const PluginMetadata*) override { return true; }
+    void unload() override {}
+    bool activate(double, uint32_t) override { return true; }
+    void deactivate() override {}
+    void process(float* const*, float* const*, uint32_t) override {}
+    bool isLoaded() const override { return true; }
+    bool isBypassed() const override { return false; }
+    void setBypass(bool v) override {
+        const int call = m_calls.fetch_add(1, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lock(m_mu);
+            m_entries.push_back({std::chrono::steady_clock::now(), v});
+        }
+        if (call == 0 && m_gate) m_gate->EnterAndWait();
+    }
+    uint32_t getLatency() const override { return 0; }
+    const PluginMetadata& getMetadata() const override { return m_meta; }
+    void setChannelHint(int) override {}
+    bool showEditor(const std::string&) override { return false; }
+    void closeEditor() override {}
+    bool isEditorOpen() const override { return false; }
+    bool savePreset(const std::string&) override { return false; }
+    bool loadPreset(const std::string&) override { return false; }
+
+    size_t entryCount() {
+        std::lock_guard<std::mutex> lock(m_mu);
+        return m_entries.size();
+    }
+    bool lastEntry(std::chrono::steady_clock::time_point* t, bool* v) {
+        std::lock_guard<std::mutex> lock(m_mu);
+        if (m_entries.empty()) return false;
+        *t = m_entries.back().first;
+        *v = m_entries.back().second;
+        return true;
+    }
+
+private:
+    Gate* m_gate;
+    std::atomic<int> m_calls{0};
+    std::mutex m_mu;
+    std::vector<std::pair<std::chrono::steady_clock::time_point, bool>> m_entries;
+    PluginMetadata m_meta;
+};
+
+double PercentileMs(std::vector<double> xs, double p) {
+    std::sort(xs.begin(), xs.end());
+    if (xs.empty()) return 0.0;
+    size_t idx = (size_t)std::ceil(p / 100.0 * (double)xs.size());
+    if (idx == 0) idx = 1;
+    if (idx > xs.size()) idx = xs.size();
+    return xs[idx - 1];
+}
+
+int RunQueueStats() {
+    using namespace std::chrono;
+    Gate gate;
+    PluginHostManager manager;
+    auto* slot0 = new TimingInstance(&gate);
+    auto* slot1 = new TimingInstance();
+    manager.m_slots[0].instance.reset(slot0);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.m_slots[1].instance.reset(slot1);
+    manager.m_slots[1].hasActive.store(true, std::memory_order_release);
+
+    auto ms = [](steady_clock::duration d) {
+        return duration_cast<duration<double, std::milli>>(d).count();
+    };
+
+    /* 基线：worker 空闲时槽 1 的发布/生效分布。 */
+    std::vector<double> basePub, baseApply;
+    for (int i = 0; i < 60; ++i) {
+        const bool v = (i % 2) == 0;
+        const size_t before = slot1->entryCount();
+        const auto t0 = steady_clock::now();
+        manager.setBypassSlot(1, v);
+        basePub.push_back(ms(steady_clock::now() - t0));
+        const auto deadline = t0 + seconds(2);
+        bool landed = false;
+        while (steady_clock::now() < deadline) {
+            if (slot1->entryCount() > before) {
+                steady_clock::time_point et; bool ev;
+                if (slot1->lastEntry(&et, &ev) && ev == v) {
+                    baseApply.push_back(ms(et - t0));
+                    landed = true;
+                }
+                break;
+            }
+            std::this_thread::yield();
+        }
+        if (!landed) {
+            std::fprintf(stderr, "FAIL: baseline bypass sync did not land\n");
+            return 1;
+        }
+        std::this_thread::sleep_for(milliseconds(3));
+    }
+
+    /* 阻塞期：槽 0 的实例调用卡住控制工 2 s。 */
+    manager.setBypassSlot(0, true);
+    if (!gate.WaitEntered()) {
+        std::fprintf(stderr, "FAIL: blocking instance never entered\n");
+        return 1;
+    }
+    std::thread releaser([&] {
+        std::this_thread::sleep_for(milliseconds(2000));
+        gate.Release();
+    });
+    std::vector<double> blkPub, blkHintPub, rtProxy;
+    steady_clock::time_point tLastToggle;
+    bool lastVal = false;
+    for (int i = 0; i < 40; ++i) {
+        const bool v = (i % 2) == 0;
+        const auto t0 = steady_clock::now();
+        manager.setBypassSlot(1, v);
+        blkPub.push_back(ms(steady_clock::now() - t0));
+        tLastToggle = t0;
+        lastVal = v;
+        if (i % 2 == 0) {
+            const auto h0 = steady_clock::now();
+            manager.setChannelHint((i % 4 == 0) ? 2 : 8);
+            blkHintPub.push_back(ms(steady_clock::now() - h0));
+        }
+        for (int k = 0; k < 75; ++k) {
+            const auto r0 = steady_clock::now();
+            (void)manager.isBypassedSlot(1);
+            (void)manager.getLatencySlot(1);
+            rtProxy.push_back(ms(steady_clock::now() - r0));
+        }
+        std::this_thread::sleep_for(milliseconds(10));
+    }
+    /* 等最终状态在实例侧生效（排队在 Gate 释放后才轮到槽 1）。 */
+    double finalApply = -1.0;
+    {
+        const auto deadline = steady_clock::now() + seconds(6);
+        while (steady_clock::now() < deadline) {
+            steady_clock::time_point et; bool ev;
+            if (slot1->lastEntry(&et, &ev) && ev == lastVal &&
+                et > tLastToggle) {
+                finalApply = ms(et - tLastToggle);
+                break;
+            }
+            std::this_thread::sleep_for(milliseconds(1));
+        }
+    }
+    releaser.join();
+
+    std::printf("queue_stats baseline publish  P50 %.3f P95 %.3f P99 %.3f ms\n",
+                PercentileMs(basePub, 50), PercentileMs(basePub, 95),
+                PercentileMs(basePub, 99));
+    std::printf("queue_stats baseline apply    P50 %.3f P95 %.3f P99 %.3f ms\n",
+                PercentileMs(baseApply, 50), PercentileMs(baseApply, 95),
+                PercentileMs(baseApply, 99));
+    std::printf("queue_stats blocked publish   P50 %.3f P95 %.3f P99 %.3f ms\n",
+                PercentileMs(blkPub, 50), PercentileMs(blkPub, 95),
+                PercentileMs(blkPub, 99));
+    std::printf("queue_stats blocked hint pub  P50 %.3f P95 %.3f P99 %.3f ms\n",
+                PercentileMs(blkHintPub, 50), PercentileMs(blkHintPub, 95),
+                PercentileMs(blkHintPub, 99));
+    std::printf("queue_stats rt proxy          P99 %.4f max %.4f ms\n",
+                PercentileMs(rtProxy, 99),
+                *std::max_element(rtProxy.begin(), rtProxy.end()));
+    std::printf("queue_stats blocked final apply %.1f ms\n", finalApply);
+
+    bool ok = true;
+    if (PercentileMs(blkPub, 99) >= 50.0) ok = false;
+    if (PercentileMs(blkHintPub, 99) >= 50.0) ok = false;
+    if (PercentileMs(baseApply, 95) >= 100.0) ok = false;
+    if (finalApply < 1000.0 || finalApply >= 4000.0) ok = false;
+    if (*std::max_element(rtProxy.begin(), rtProxy.end()) >= 5.0) ok = false;
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: queue_stats thresholds missed\n");
+        return 1;
+    }
+    puts("plugin control queue stats: within thresholds");
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -498,5 +689,6 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "unload_lock") == 0) return RunUnloadWithoutHostLock();
     if (strcmp(mode, "unbypass") == 0) return RunUnbypassNonblocking();
     if (strcmp(mode, "reactivate_fail") == 0) return RunReactivateFailure();
+    if (strcmp(mode, "queue_stats") == 0) return RunQueueStats();
     return RunBypass();
 }

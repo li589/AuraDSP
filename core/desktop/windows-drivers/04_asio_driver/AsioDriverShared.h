@@ -7,16 +7,25 @@
 //     - RenderEndpoint REG_SZ     后端 WASAPI 汇的渲染端点 id
 //                                 （S3 新增：App 写、驱动汇 Open 读；
 //                                 空/缺失/失效 → 回落系统默认端点）
-//   遥测面：Global\AuraDSP_AsioDriverTelemetry（S3 新增，
+//   遥测面：Local\AuraDSP_AsioDriverTelemetry（S3 新增，
 //     v2 于 S4 扩频谱；v3 于 r65 尾加逐声道峰值；v4 尾加请求代号）
 //     驱动泵写 → ASIO 桥在 asiostatus 中转读 → App 展示。解决
 //     「DAW 侧真实例与 App 侧实例互不可见」：DAW 在场、已处理帧、
 //     峰值与汇实际生效端点/格式自此有真数据源。
-//   参数面：Global\AuraDSP_AsioDriverParams（S4 新增）
+//   参数面：Local\AuraDSP_AsioDriverParams（S4 新增）
 //     App 写 → 驱动泵读：seq 变化即把参数串应用到 DAW 进程内
 //     的引擎实例（此前该引擎恒跑默认参数）；bypass 同块下发。
 //     App 在虚拟形态下不再自开驱动会话（去假会话），本块与
 //     遥测块即虚拟形态的全部跨进程通道。
+//
+// 命名空间口径（2026-12-02 定罪修正）：两块原用 Global\ 前缀，但
+// Global 对象的创建只许服务/管理员令牌——参数块由 App（普通用户
+// 进程）创建、遥测块由 DAW 内的驱动（同为 UAC 过滤令牌）创建，
+// 两处 CreateFileMapping 在真实用户会话里恒失败（开发机日志连环
+// 实证：asio publisher: cannot create param block），参数永不下
+// 发、遥测永不存在。App 与 DAW 恒同处一个交互会话，改用 Local\
+// 即足；只有 APO 因 audiodg 在 session 0 才必须 Global\，不在
+// 此列。块布局/版本不变，纯命名空间迁移。
 #pragma once
 
 #include <cstddef>
@@ -26,7 +35,7 @@
 #define ASIO_DRIVER_REG_CHANNELS L"Channels"
 #define ASIO_DRIVER_REG_RENDER_ENDPOINT L"RenderEndpoint"
 
-#define ASIO_DRIVER_TELEMETRY_NAME L"Global\\AuraDSP_AsioDriverTelemetry"
+#define ASIO_DRIVER_TELEMETRY_NAME L"Local\\AuraDSP_AsioDriverTelemetry"
 #define ASIO_DRIVER_TELEMETRY_MAGIC 0x54444141u  // 'AADT'
 #define ASIO_DRIVER_TELEMETRY_VERSION 4u
 #define ASIO_DRIVER_TELEMETRY_BYTES 4096u
@@ -47,7 +56,7 @@
 // 与 bypass 分工（bypass 是处理直通，mute 是无声）。字符串型参数
 // v1 只携带 graph.order，其余（脚本代码、文件路径类）不经本块——
 // 分隔格式承载不了任意文本，属已知约束（见方案附记）。
-#define ASIO_DRIVER_PARAMS_NAME L"Global\\AuraDSP_AsioDriverParams"
+#define ASIO_DRIVER_PARAMS_NAME L"Local\\AuraDSP_AsioDriverParams"
 #define ASIO_DRIVER_PARAMS_MAGIC 0x50444141u  // 'AADP'
 #define ASIO_DRIVER_PARAMS_VERSION 2u
 #define ASIO_DRIVER_PARAMS_BYTES 8192u

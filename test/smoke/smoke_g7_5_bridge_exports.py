@@ -18,9 +18,9 @@
     auto_protect）。
 
 本测试五层：
-  [A] 解析单元：三座桥头文件声明数精确（28/27/40）、Dart 必需/可选符号集合
-      精确（15 必需 / 6 可选，_g 系列全在可选侧）、typedef 元数映射
-  [B] 全仓门禁：CLI --bridges-only 退出码 0 + 95 个导出 1:1
+  [A] 解析单元：三座桥头文件声明数精确（16/16/30）、Dart 必需/可选符号集合
+      精确（15 必需 / 7 可选，_g 系列全在可选侧）、typedef 元数映射
+  [B] 全仓门禁：CLI --bridges-only 退出码 0 + 导出总数 1:1（由 N_DEF 派生）
   [C] 活体：三座桥真相源 DLL 真的导出了 Dart 硬绑定的全部符号
       （.def 改了但没重新编译，门禁照样绿——只有这一层能抓到）
   [D] 反向判红（全部改临时副本，不碰真相源）：
@@ -70,7 +70,11 @@ def read(p):
 # ------------------------------------------------------------------ [A] 解析单元
 print("== [A] 解析单元 ==")
 
-N_HEADER = {"asio": 16, "vaio": 16, "vb": 29}      # 旧前缀公共面已于 2026-10-30 下线
+# 头文件声明数钉死桥的公开契约面（增删须显式改这里）。
+# 2026-12-04（review-83caf966 finding-10）：vb 29→30——ab 公共面扩到
+# 15 项（ab_pcm_read 2026-11-24 入列）后，vb 头随 ab_pcm_read 一并新增
+# 声明；此前只改 AB_EXPORTS 漏改 vb 基数，导致 kAba 计数假红。
+N_HEADER = {"asio": 16, "vaio": 16, "vb": 30}      # 旧前缀公共面已于 2026-10-30 下线
 # 统一契约 ab_*（common/aurabridge.h）15 项：声明只出现在 AB_COMMON_H，
 # 由 abi_consistency.py 参与 B1 双向比对。ab_pcm_read 于 2026-11-24
 # 加入公共面（ASIO 真读桥内引擎 PCM；VM/VAIO 诚实返回 0）。
@@ -115,7 +119,7 @@ check("[B1] CLI --bridges-only 退出码 0", r.returncode == 0,
 check("[B2] 报告 %d 个导出 1:1" % sum(N_DEF.values()),
       ("%d 个导出" % sum(N_DEF.values())) in r.stdout, r.stdout.strip()[-120:])
 check("[B3] 有且仅有一套公共面（ab_*），无旧前缀重复导出",
-      "106 个导出" in r.stdout, "见 [B1] 输出")
+      ("%d 个导出" % sum(N_DEF.values())) in r.stdout, "见 [B1] 输出")
 
 # ------------------------------------------------------------------ [C] 活体
 print("== [C] 活体：真相源 DLL 真的导出 Dart 硬绑定符号 ==")

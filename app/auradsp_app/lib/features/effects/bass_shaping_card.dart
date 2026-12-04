@@ -27,9 +27,16 @@ class BassShapingCard extends StatelessWidget {
           ? () => model.refreshComponentLatency('bass_shaping')
           : null,
       latencyTick: model.getComponentLatencyTick('bass_shaping'),
-      trailing: AuraSwitch(
-        value: model.bassShapingOn,
-        onChanged: (v) => model.setBassShapingEnabled(v),
+      trailing: Opacity(
+        opacity: model.systemFxCardBlocked('bass_shaping') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: model.systemFxCardBlocked('bass_shaping')
+              ? false
+              : model.bassShapingOn,
+          onChanged: model.systemFxCardBlocked('bass_shaping')
+              ? null
+              : (v) => model.setBassShapingEnabled(v),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,49 +122,25 @@ class BassShapingCard extends StatelessWidget {
             ? rawVal
             : (rawVal is double ? rawVal.toInt() : ChannelRoutingSelector.fullMaskFor(chCount));
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l.channelSelection,
-                  style: labelOf(p, size: 12).copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: model.shelfOn ? p.text : p.textDim,
-                  ),
-                ),
-                const SizedBox(width: AuraSpace.xs),
-                InfoBadge(message: l.bassShelfRoutingHint),
-              ],
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < channels.length; i++) ...[
-                        if (i > 0) const SizedBox(width: AuraSpace.xxs),
-                        _buildShelfChannelChip(
-                          p,
-                          channels[i].bit,
-                          channels[i].code,
-                          (currentMask & (1 << channels[i].bit)) != 0,
-                          model.shelfOn,
-                          currentMask,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+        return LabeledChoiceRow(
+          label: l.channelSelection,
+          infoMessage: l.bassShelfRoutingHint,
+          enabled: model.shelfOn,
+          labelStyle: labelOf(p, size: 12).copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+          optionLabels: [for (final c in channels) c.code],
+          optionExtra: 28,
+          options: [
+            for (var i = 0; i < channels.length; i++)
+              _buildShelfChannelChip(
+                p,
+                channels[i].bit,
+                channels[i].code,
+                (currentMask & (1 << channels[i].bit)) != 0,
+                model.shelfOn,
+                currentMask,
               ),
-            ),
           ],
         );
       },
@@ -299,7 +282,8 @@ class BassShapingCard extends StatelessWidget {
             // 合并方式始终显示（第五十轮 S1，user 口径）：
             // 不再随立体声路径出现/消失；可选对不足两对时
             // 仅禁用（canMerge 门不变）。两按钮紧凑定宽、
-            // 右对齐，不再整行拉伸留空。
+            // 右对齐，不再整行拉伸留空。窄屏用 dense 分段
+            // 控件（高 30 / 字号 11），避免触屏 44 高显得笨重。
             const SizedBox(height: AuraSpace.sm),
             Row(
               children: [
@@ -315,8 +299,9 @@ class BassShapingCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 SizedBox(
-                  width: 196,
+                  width: context.isMobile ? 150 : 196,
                   child: AuraSegmented<int>(
+                    dense: context.isMobile,
                     segments: [
                       AuraSegment(0, l.bassMonoMergePerPair),
                       AuraSegment(1, l.bassMonoMergeGlobal),

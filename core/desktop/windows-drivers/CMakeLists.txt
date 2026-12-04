@@ -202,7 +202,10 @@ add_library(apo_probe_gain MODULE
 )
 target_include_directories(apo_probe_gain PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/plugin-api")
-target_compile_options(apo_probe_gain PRIVATE /std:c11)
+# /utf-8 必备（BUILD-1）：探针源码含 UTF-8 中文注释且无 BOM，缺此旗标时
+# MSVC 按系统码页（GBK）误读，LF 检出下会吞掉 #include 行致 CLAP 类型全灭；
+# 本文件其余目标均带 /utf-8，此前仅探针遗漏，CRLF 工作副本偶然掩盖。
+target_compile_options(apo_probe_gain PRIVATE /std:c11 /utf-8)
 set_target_properties(apo_probe_gain PROPERTIES
     OUTPUT_NAME "probe_gain" SUFFIX ".clap" PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out"
@@ -214,7 +217,7 @@ add_library(apo_probe_crash MODULE
 )
 target_include_directories(apo_probe_crash PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/plugin-api")
-target_compile_options(apo_probe_crash PRIVATE /std:c11)
+target_compile_options(apo_probe_crash PRIVATE /std:c11 /utf-8)
 set_target_properties(apo_probe_crash PROPERTIES
     OUTPUT_NAME "probe_crash" SUFFIX ".clap" PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out"

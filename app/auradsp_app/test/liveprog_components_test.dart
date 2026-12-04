@@ -7,6 +7,7 @@ import 'package:auradsp_app/core/eel_slider_parser.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/liveprog/code_outline_panel.dart';
+import 'package:auradsp_app/features/liveprog/console/liveprog_console_panel.dart';
 import 'package:auradsp_app/features/liveprog/eel_manual_panel.dart';
 import 'package:auradsp_app/features/liveprog/equalizer_apo_dialog.dart';
 import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
@@ -18,12 +19,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _wrap(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      locale: locale,
-      theme: withAuraExtension(ThemeData.dark(), auraDark),
-      home: Scaffold(body: child),
-    );
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  locale: locale,
+  theme: withAuraExtension(ThemeData.dark(), auraDark),
+  home: Scaffold(body: child),
+);
 
 void main() {
   group('Liveprog IDE Components UI Tests', () {
@@ -33,13 +34,19 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      final ctrl = TextEditingController(text: 'gain = 1.0; spl0 *= gain; spl1 *= gain;');
+      final ctrl = TextEditingController(
+        text: 'gain = 1.0; spl0 *= gain; spl1 *= gain;',
+      );
       var modifiedCount = 0;
 
-      await tester.pumpWidget(_wrap(FindReplaceBar(
-        codeController: ctrl,
-        onTextModified: () => modifiedCount++,
-      )));
+      await tester.pumpWidget(
+        _wrap(
+          FindReplaceBar(
+            codeController: ctrl,
+            onTextModified: () => modifiedCount++,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // 输入查找关键字 'gain'
@@ -135,11 +142,15 @@ srate = 48000;
 spl0 = spl0;
 ''';
 
-      await tester.pumpWidget(_wrap(CodeOutlinePanel(
-        code: code,
-        activeLine: 3,
-        onSelectLine: (ln) => jumpedLine = ln,
-      )));
+      await tester.pumpWidget(
+        _wrap(
+          CodeOutlinePanel(
+            code: code,
+            activeLine: 3,
+            onSelectLine: (ln) => jumpedLine = ln,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('@init'), findsOneWidget);
@@ -148,6 +159,51 @@ spl0 = spl0;
       await tester.tap(find.text('@init'));
       await tester.pumpAndSettle();
       expect(jumpedLine, 1);
+    });
+
+    testWidgets('控制台在 360px 下头部收缩且不产生横向溢出', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          LiveprogConsolePanel(
+            model: model,
+            isCompiling: false,
+            activeSliders: const {},
+            issues: const [],
+            onGotoLine: (_) {},
+            onClose: () {},
+          ),
+          locale: const Locale('zh'),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(LiveprogConsolePanel)).width, 360);
+    });
+
+    testWidgets('EqualizerApoDialog 在 360px 下上下堆叠输入与预览', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        _wrap(const EqualizerApoDialog(), locale: const Locale('zh')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final input = tester.getRect(find.byType(TextField).first);
+      final preview = tester.getRect(find.byType(SelectableText).first);
+      expect(input.width, greaterThan(250));
+      expect(input.top, lessThan(preview.top));
     });
 
     testWidgets('EqualizerApoDialog 预设解析与即时双栏预览', (tester) async {
@@ -169,7 +225,10 @@ spl0 = spl0;
       expect(find.text('Invert Polarity (Phase 180°)'), findsOneWidget);
 
       // 勾选极性反转
-      await tester.tap(find.text('Invert Polarity (Phase 180°)'), warnIfMissed: false);
+      await tester.tap(
+        find.text('Invert Polarity (Phase 180°)'),
+        warnIfMissed: false,
+      );
       await tester.pumpAndSettle();
 
       // 预览区域渲染了 EEL2 脚本
@@ -202,13 +261,17 @@ spl0 = spl0;
       addTearDown(tester.view.resetDevicePixelRatio);
 
       String? insertedSnippet;
-      await tester.pumpWidget(_wrap(SizedBox(
-        width: 900,
-        height: 700,
-        child: EelManualPanel(
-          onInsertSnippet: (snippet) => insertedSnippet = snippet,
+      await tester.pumpWidget(
+        _wrap(
+          SizedBox(
+            width: 900,
+            height: 700,
+            child: EelManualPanel(
+              onInsertSnippet: (snippet) => insertedSnippet = snippet,
+            ),
+          ),
         ),
-      )));
+      );
       await tester.pumpAndSettle();
 
       // 检查手册总数
@@ -254,7 +317,10 @@ spl0 = spl0;
       await tester.pumpAndSettle();
 
       // 预览包含 M/S 编码代码
-      expect(find.textContaining('mid = (spl0 + spl1) * INV_SQRT2'), findsOneWidget);
+      expect(
+        find.textContaining('mid = (spl0 + spl1) * INV_SQRT2'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('LiveprogIdeToolbar 7大按钮渲染与编译互锁验证', (tester) async {
@@ -269,23 +335,27 @@ spl0 = spl0;
       LiveprogEditAction? editAction;
 
       // 1. 测试 isCodeDirty 为 true 时，应用按钮置灰禁用
-      await tester.pumpWidget(_wrap(LiveprogIdeToolbar(
-        isApplied: false,
-        isCompiling: false,
-        isCodeDirty: true,
-        isConsoleOpen: false,
-        isOutlineOpen: false,
-        isFindReplaceOpen: false,
-        isEditorExpanded: false,
-        onToggleApply: () => toggleApplyCalled = true,
-        onCompile: () => compileCalled = true,
-        onFileAction: (act) => fileAction = act,
-        onOpenLibrary: () {},
-        onEditAction: (act) => editAction = act,
-        onOpenManual: () {},
-        onToggleConsole: () {},
-        onToggleEditorExpand: () {},
-      )));
+      await tester.pumpWidget(
+        _wrap(
+          LiveprogIdeToolbar(
+            isApplied: false,
+            isCompiling: false,
+            isCodeDirty: true,
+            isConsoleOpen: false,
+            isOutlineOpen: false,
+            isFindReplaceOpen: false,
+            isEditorExpanded: false,
+            onToggleApply: () => toggleApplyCalled = true,
+            onCompile: () => compileCalled = true,
+            onFileAction: (act) => fileAction = act,
+            onOpenLibrary: () {},
+            onEditAction: (act) => editAction = act,
+            onOpenManual: () {},
+            onToggleConsole: () {},
+            onToggleEditorExpand: () {},
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Unapplied'), findsOneWidget);
@@ -308,24 +378,28 @@ spl0 = spl0;
 
       // 2. 测试 isApplied 为 true 时：允许点击 unapply，但禁止点击编译
       var compileCalledWhenApplied = false;
-      await tester.pumpWidget(_wrap(LiveprogIdeToolbar(
-        isApplied: true,
-        isCompiling: false,
-        isCodeDirty: false,
-        hasCompiledSuccessfully: true,
-        isConsoleOpen: false,
-        isOutlineOpen: false,
-        isFindReplaceOpen: false,
-        isEditorExpanded: false,
-        onToggleApply: () => toggleApplyCalled = true,
-        onCompile: () => compileCalledWhenApplied = true,
-        onFileAction: (act) => fileAction = act,
-        onOpenLibrary: () {},
-        onEditAction: (act) => editAction = act,
-        onOpenManual: () {},
-        onToggleConsole: () {},
-        onToggleEditorExpand: () {},
-      )));
+      await tester.pumpWidget(
+        _wrap(
+          LiveprogIdeToolbar(
+            isApplied: true,
+            isCompiling: false,
+            isCodeDirty: false,
+            hasCompiledSuccessfully: true,
+            isConsoleOpen: false,
+            isOutlineOpen: false,
+            isFindReplaceOpen: false,
+            isEditorExpanded: false,
+            onToggleApply: () => toggleApplyCalled = true,
+            onCompile: () => compileCalledWhenApplied = true,
+            onFileAction: (act) => fileAction = act,
+            onOpenLibrary: () {},
+            onEditAction: (act) => editAction = act,
+            onOpenManual: () {},
+            onToggleConsole: () {},
+            onToggleEditorExpand: () {},
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Applied'), findsOneWidget);
@@ -367,7 +441,9 @@ spl0 = spl0;
       expect(editAction, equals(LiveprogEditAction.scrollToTop));
     });
 
-    testWidgets('LiveprogSlidersPanel 三类切换（脚本参数/输入通道/输出通道）与变量展示验证', (tester) async {
+    testWidgets('LiveprogSlidersPanel 三类切换（脚本参数/输入通道/输出通道）与变量展示验证', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1000, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -398,10 +474,9 @@ spl0 = spl0;
         ),
       };
 
-      await tester.pumpWidget(_wrap(LiveprogSlidersPanel(
-        model: model,
-        activeSliders: activeSliders,
-      )));
+      await tester.pumpWidget(
+        _wrap(LiveprogSlidersPanel(model: model, activeSliders: activeSliders)),
+      );
       await tester.pumpAndSettle();
 
       // 1. 验证 Tab 0: 脚本参数
@@ -460,4 +535,3 @@ spl0 = spl0;
     });
   });
 }
-

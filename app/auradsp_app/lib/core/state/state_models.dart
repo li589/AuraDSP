@@ -133,6 +133,7 @@ abstract class ParamDefaults {
 
   // 激励器
   static const double exciterAmount = 0.3; // [0,1]
+  static const double exciterEven = 0.0; // [0,1] 偶次谐波比例（R-G04-1）
   static const double exciterHifreq = 5000.0; // 5 kHz [3000,10000]
 
   // 声场分带

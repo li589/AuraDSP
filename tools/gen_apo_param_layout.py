@@ -125,7 +125,9 @@ def sha16(path):
 # 到达真实 APO；字符串先应用、enable 后应用才能保证冷启动与恢复可听。
 # v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
 # 342/343；参数虽声明在 comp 分组，APO 仍须追加末尾以保持全部旧序号。
-PARAMS_VERSION = 7
+# v8（R-G04-1）：exciter.even 追加为数值槽 344；消费端版本全等
+# 校验使旧 DLL 对 v8 块整体拒绝（安全降级）。
+PARAMS_VERSION = 8
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -152,6 +154,10 @@ FILE_EFFECT_ENABLE_IDS = ('convolver.enable', 'ddc.enable')
 
 # Task 1 v7：真实压缩阈值/比率只许追加在既有 342 槽之后。
 COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
+
+# R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
+# 既有 344 槽之后（345 槽起），存量序号永不移位。
+EXCITER_EVEN_IDS = ('exciter.even',)
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。
@@ -194,6 +200,12 @@ def parse_numeric_params():
     for pid in COMPRESSOR_LAW_IDS:
         assert declared[pid] == TYPE_CODE['FLOAT'], \
             f'COMPRESSOR_LAW_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(EXCITER_EVEN_IDS) - declared.keys()
+    assert not missing, \
+        f'EXCITER_EVEN_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in EXCITER_EVEN_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'EXCITER_EVEN_IDS 必须为 PARAM_FLOAT: {pid}'
     # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
     # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
     # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
@@ -210,7 +222,8 @@ def parse_numeric_params():
             f'FILE_EFFECT_ENABLE_IDS 未在引擎参数表声明: {pid}'
         assert cssg_declared[pid] == 'kBool', \
             f'FILE_EFFECT_ENABLE_IDS 必须为 ParamType::kBool: {pid}'
-    out = [(pid, typ) for pid, typ in numeric if pid not in COMPRESSOR_LAW_IDS]
+    out = [(pid, typ) for pid, typ in numeric
+           if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
@@ -235,6 +248,7 @@ def parse_numeric_params():
     out.extend(extra)
     out.extend((pid, TYPE_CODE['BOOL']) for pid in FILE_EFFECT_ENABLE_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_LAW_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in EXCITER_EVEN_IDS)
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

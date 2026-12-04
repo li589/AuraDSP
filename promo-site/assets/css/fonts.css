@@ -1,6 +1,6 @@
 /* ============================================================
    自托管字体（子集化 WOFF2，按本站语料裁剪，零外部请求）
-   - Aura Serif：Noto Serif SC 子集，标题 / 名词 / 数字
+   - Aura Serif：Noto Serif SC 子集，字标 AuraDSP（拉丁）
    - Aura Sans ：Noto Sans SC 子集，正文中文
    - Inter     ：可变字体子集，拉丁字母 / 数字优先于 Aura Sans
    缺字时按各栈回退到系统字体，不影响可读性。

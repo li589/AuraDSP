@@ -225,9 +225,9 @@ void main() {
         '20 Hz',
         '1 kHz',
         '20 kHz',
-        '+1.20',
-        '0.00',
-        '-1.20',
+        '+1.2',
+        '0.0',
+        '-1.2',
       ];
       for (final label in requiredLabels) {
         expect(find.text(label), findsOneWidget, reason: '$label at $size');

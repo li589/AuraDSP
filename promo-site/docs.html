@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#08090B">
+  <meta name="description" content="AuraDSP 使用手册、EEL2 开发指南、平台安装说明与常见问题解答。">
+  <meta property="og:title" content="AuraDSP 文档中心" data-i18n-meta="title">
+  <meta property="og:description" content="AuraDSP 使用手册、EEL2 开发指南与常见问题解答。">
+  <meta property="og:type" content="website">
+  <title data-i18n-meta="title">AuraDSP — 系统级音频处理引擎</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/css/fonts.css">
+  <link rel="stylesheet" href="./assets/css/site-new.css">
+</head>
+<body data-page="docs">
+  <a class="skip-link" href="#main" data-i18n-key="skip-to-main">跳到主要内容</a>
+
+  <header class="site-header" data-header>
+    <div class="header-inner">
+      <a class="brand" href="./index.html" aria-label="AuraDSP 首页">
+        <svg class="brand-mark" viewBox="0 0 38 38" aria-hidden="true" focusable="false">
+          <ellipse cx="19" cy="19" rx="7" ry="16" transform="rotate(-35 19 19)"/>
+          <ellipse cx="19" cy="19" rx="7" ry="16" transform="rotate(35 19 19)"/>
+          <circle cx="19" cy="19" r="2.2" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="wordmark">AuraDSP</span>
+      </a>
+
+      <nav id="primary-nav" class="primary-nav" aria-label="主导航" data-nav>
+        <a href="./index.html#home">首页</a>
+        <a href="./index.html#features">特性</a>
+        <a href="./index.html#roadmap">进度</a>
+        <a href="./docs.html" aria-current="page">文档</a>
+        <a href="./index.html#download">下载</a>
+      </nav>
+
+      <div class="header-tools">
+        <div class="language-switcher" data-language-switcher>
+          <span class="visually-hidden" id="language-switcher-label">语言</span>
+          <button class="language-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="language-switcher-label language-current" data-language-trigger>
+            <span class="language-globe" aria-hidden="true">◎</span>
+            <span id="language-current" data-language-current>中文</span>
+            <svg class="language-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
+          </button>
+          <div class="language-menu" role="listbox" aria-labelledby="language-switcher-label" hidden data-language-menu>
+            <button type="button" role="option" aria-selected="true" data-language-option="zh-CN"><span lang="zh-CN">中文</span><span class="language-native">简体中文</span></button>
+            <button type="button" role="option" aria-selected="false" data-language-option="en"><span lang="en">English</span><span class="language-native">English</span></button>
+            <button type="button" role="option" aria-selected="false" data-language-option="ja"><span lang="ja">日本語</span><span class="language-native">日本語</span></button>
+          </div>
+        </div>
+        <a class="header-github" href="https://github.com/li589/AuraDSP" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-menu-toggle>
+        <span class="visually-hidden">打开导航菜单</span>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="docs-page">
+    <div class="docs-page-shell">
+      <aside class="docs-sidebar" data-docs-sidebar aria-label="文档目录">
+        <div class="docs-sidebar-head">
+          <p class="eyebrow" data-docs-label="eyebrow">AuraDSP 手册</p>
+          <h1 data-docs-label="title">文档中心</h1>
+          <label class="docs-search">
+            <span aria-hidden="true">⌕</span>
+            <input type="search" data-docs-search aria-label="搜索文档" autocomplete="off">
+          </label>
+        </div>
+        <nav class="docs-sidebar-nav" data-docs-nav aria-label="文档章节"></nav>
+        <a class="docs-sidebar-back" href="./index.html" data-docs-label="back">返回官网</a>
+      </aside>
+
+      <article class="docs-article" data-doc-article>
+        <nav class="docs-breadcrumb" data-docs-breadcrumb aria-label="当前位置"></nav>
+        <header class="docs-article-header">
+          <p class="eyebrow" data-docs-label="eyebrow">AuraDSP 手册</p>
+          <h2 data-doc-title>快速入门指南</h2>
+          <p class="docs-article-lede" data-doc-lede></p>
+        </header>
+        <nav class="docs-toc" data-docs-toc aria-label="本页目录"></nav>
+        <div class="doc-page-content" data-doc-content></div>
+        <nav class="docs-pager" data-docs-pager aria-label="相邻文档"></nav>
+        <footer class="docs-article-footer">
+          <a href="https://github.com/li589/AuraDSP/tree/main/docs" target="_blank" rel="noopener noreferrer">完整文档仓库 <span aria-hidden="true">↗</span></a>
+        </footer>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="./index.html" aria-label="AuraDSP 首页">
+          <svg class="brand-mark" viewBox="0 0 38 38" aria-hidden="true" focusable="false">
+            <ellipse cx="19" cy="19" rx="7" ry="16" transform="rotate(-35 19 19)"/>
+            <ellipse cx="19" cy="19" rx="7" ry="16" transform="rotate(35 19 19)"/>
+            <circle cx="19" cy="19" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="wordmark">AuraDSP</span>
+        </a>
+        <p>系统级音频处理引擎 · GPL-3.0</p>
+      </div>
+
+      <nav class="footer-nav" aria-label="页脚导航">
+        <a href="./index.html#home">首页</a>
+        <a href="./index.html#features">特性</a>
+        <a href="./index.html#roadmap">进度</a>
+        <a href="./docs.html">文档</a>
+        <a href="./index.html#download">下载</a>
+        <a href="https://github.com/li589/AuraDSP" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <p class="footer-copy">© 2026 AuraDSP Project. 保留所有权利。</p>
+    </div>
+  </footer>
+
+  <button class="back-to-top" type="button" aria-label="回到开头" title="回到开头" data-back-to-top>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6m0 0-5.5 5.5M12 6l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+
+  <script type="module" src="./assets/js/site.js"></script>
+</body>
+</html>

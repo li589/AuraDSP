@@ -14,6 +14,10 @@ class GainReductionMeter extends StatefulWidget {
   final double width;
   final double maxDb;
 
+  /// true = 水平条（右端 0 dBFS，向左生长，不绘制刻度线），
+  /// 用于窄屏下替掉竖版仪表；false 保持原垂直下坠式。
+  final bool horizontal;
+
   const GainReductionMeter({
     super.key,
     required this.grListenable,
@@ -21,6 +25,7 @@ class GainReductionMeter extends StatefulWidget {
     this.height = 140.0,
     this.width = 32.0,
     this.maxDb = 24.0,
+    this.horizontal = false,
   });
 
   @override
@@ -94,16 +99,62 @@ class _GainReductionMeterState extends State<GainReductionMeter>
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final isDormant = _currentGr <= 0.05 && _peakGr <= 0.05;
+    final valueText = _currentGr <= 0.05 ? '0.0' : '-${_currentGr.toStringAsFixed(1)}';
+    final valueColor = isDormant
+        ? p.textDim.withValues(alpha: 0.5)
+        : const Color(0xFFFF9500);
+    final decoration = BoxDecoration(
+      color: p.panel.withValues(alpha: 0.6),
+      borderRadius: BorderRadius.circular(AuraRadius.sm),
+      border: Border.all(color: p.hairline.withValues(alpha: 0.3)),
+    );
+
+    if (widget.horizontal) {
+      return Container(
+        width: double.infinity,
+        height: widget.height,
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+        decoration: decoration,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  widget.label,
+                  style: monoOf(p, size: 9, color: p.textDim)
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                Text(
+                  valueText,
+                  style: monoOf(p, size: 8.5, color: valueColor)
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: CustomPaint(
+                size: Size.infinite,
+                painter: _GainReductionMeterPainter(
+                  currentGr: _currentGr,
+                  peakGr: _peakGr,
+                  maxDb: widget.maxDb,
+                  palette: p,
+                  horizontal: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       width: widget.width,
       height: widget.height,
       padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-      decoration: BoxDecoration(
-        color: p.panel.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: p.hairline.withValues(alpha: 0.3)),
-      ),
+      decoration: decoration,
       child: Column(
         children: [
           // 顶部标签与数值
@@ -113,11 +164,11 @@ class _GainReductionMeterState extends State<GainReductionMeter>
           ),
           const SizedBox(height: 2),
           Text(
-            _currentGr <= 0.05 ? '0.0' : '-${_currentGr.toStringAsFixed(1)}',
+            valueText,
             style: monoOf(
               p,
               size: 8,
-              color: isDormant ? p.textDim.withValues(alpha: 0.5) : const Color(0xFFFF9500),
+              color: valueColor,
             ).copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
@@ -130,6 +181,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
                 peakGr: _peakGr,
                 maxDb: widget.maxDb,
                 palette: p,
+                horizontal: false,
               ),
             ),
           ),
@@ -144,16 +196,22 @@ class _GainReductionMeterPainter extends CustomPainter {
   final double peakGr;
   final double maxDb;
   final AuraPalette palette;
+  final bool horizontal;
 
   _GainReductionMeterPainter({
     required this.currentGr,
     required this.peakGr,
     required this.maxDb,
     required this.palette,
+    this.horizontal = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (horizontal) {
+      _paintHorizontal(canvas, size);
+      return;
+    }
     final trackRect = Rect.fromLTWH(size.width * 0.45, 0, size.width * 0.45, size.height);
     final bgPaint = Paint()..color = palette.hairline.withValues(alpha: 0.15);
     canvas.drawRRect(
@@ -230,11 +288,55 @@ class _GainReductionMeterPainter extends CustomPainter {
     }
   }
 
+  /// 水平版：右端 = 0 dBFS，自右向左生长；按用户裁定不绘制刻度线/刻度数字。
+  void _paintHorizontal(Canvas canvas, Size size) {
+    final barHeight = math.min(12.0, size.height);
+    final top = (size.height - barHeight) / 2;
+    final trackRect = Rect.fromLTWH(0, top, size.width, barHeight);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(trackRect, const Radius.circular(2)),
+      Paint()..color = palette.hairline.withValues(alpha: 0.15),
+    );
+
+    if (currentGr > 0.05) {
+      final grRatio = (currentGr / maxDb).clamp(0.0, 1.0);
+      final fillWidth = size.width * grRatio;
+      final fillRect = Rect.fromLTWH(size.width - fillWidth, top, fillWidth, barHeight);
+      final gradient = LinearGradient(
+        begin: Alignment.centerRight,
+        end: Alignment.centerLeft,
+        colors: const [
+          Color(0xFFF5A623),
+          Color(0xFFFF8A00),
+          Color(0xFFFF3B30),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(fillRect, const Radius.circular(2)),
+        Paint()..shader = gradient.createShader(trackRect),
+      );
+    }
+
+    if (peakGr > 0.1) {
+      final peakRatio = (peakGr / maxDb).clamp(0.0, 1.0);
+      final peakX = (size.width - size.width * peakRatio).clamp(1.0, size.width - 1.0);
+      canvas.drawLine(
+        Offset(peakX, 0),
+        Offset(peakX, size.height),
+        Paint()
+          ..color = const Color(0xFFFFFFFF)
+          ..strokeWidth = 1.2,
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(covariant _GainReductionMeterPainter oldDelegate) {
     return oldDelegate.currentGr != currentGr ||
         oldDelegate.peakGr != peakGr ||
-        oldDelegate.palette != palette;
+        oldDelegate.palette != palette ||
+        oldDelegate.horizontal != horizontal;
   }
 }
 

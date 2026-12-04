@@ -16,6 +16,7 @@
 //    idle 后纯 memcpy；输入重现 1 块内回神。初版的“1e-5 峰值 + 2s”已按此推翻。
 // ③ CHANGE 用 PostThreadMessage 式重启——v1 只计数不断链（changes 上报），后续 slice 接。
 #include "VmAudioCallback.h"
+#include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
 
 #include <windows.h>
 
@@ -212,23 +213,16 @@ std::wstring ToWide(const std::string& s) {
     return w;
 }
 
-// exe 所在目录。
-std::wstring ExeDir() {
-    wchar_t p[MAX_PATH] = {0};
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p);
-    const size_t k = s.find_last_of(L"\\/");
-    return (k == std::wstring::npos) ? L"." : s.substr(0, k);
-}
-
+// 引擎装载候选与 vmcore::TryLoadEngine 同口径（user 2026-12-02 统一
+// 口径，见 common/DllSearch.h）：hint 优先，其后 ① 系统默认安装路径
+// → ② App 同目录 → ③ App 同目录下的 driver\。开发树相对路径与写死
+// C:\ 字面量已废止（硬植入路径）。
 HMODULE TryLoadEngine(const std::string& hint, std::wstring& used) {
     std::vector<std::wstring> cands;
     if (!hint.empty()) cands.push_back(ToWide(hint));
-    const std::wstring exe = ExeDir();
-    cands.push_back(exe + L"\\auradsp_engine.dll");
-    // windows-drivers/out/Release → 上三层到 desktop → windows/out/Release
-    cands.push_back(exe + L"\\..\\..\\..\\windows\\out\\Release\\auradsp_engine.dll");
-    cands.push_back(L"C:\\Program Files\\AuraDSP\\auradsp_engine.dll");
+    const auto searched = auradll::LibraryCandidates(
+        auradll::ThisModule(), L"auradsp_engine.dll");
+    cands.insert(cands.end(), searched.begin(), searched.end());
     for (const auto& c : cands) {
         HMODULE h = LoadLibraryW(c.c_str());
         if (h) {

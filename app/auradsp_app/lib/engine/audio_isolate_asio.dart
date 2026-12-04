@@ -4,12 +4,12 @@ part of 'audio_isolate.dart';
 //
 // 契约单一真相：core/desktop/windows-drivers/04_asio_driver/
 // AsioDriverShared.h。
-//   参数块 Global\AuraDSP_AsioDriverParams：本 isolate 是唯一写
+//   参数块 Local\AuraDSP_AsioDriverParams：本 isolate 是唯一写
 //   者——虚拟形态（asioFlavor=virtual）下把 paramMirror 序列化为
 //   引擎 ApplyParamsString 同格式的参数串写入，驱动泵按 seq 变
 //   化应用到 DAW 进程内的引擎实例（此前该引擎恒跑默认参数）。
 //   App 不再自开自家驱动会话（去假会话，方案 D1）。
-//   遥测块 Global\AuraDSP_AsioDriverTelemetry：驱动写、本
+//   遥测块 Local\AuraDSP_AsioDriverTelemetry：驱动写、本
 //   isolate 读——100ms 轮询，把 DAW 在场/已处理帧/汇状态转成
 //   asiostatus 事件、把峰值/频谱合成与本地引擎同形状的 viz
 //   事件（UI 消费管线零改动，镜像 APO 通道先例）。
@@ -18,8 +18,14 @@ part of 'audio_isolate.dart';
 // Windows 时 kernel32 加载失败即永久静默；任何 FFI 失败都吞掉
 // 并只记一条日志，绝不波及音频路径。
 
-const String _asioParamsName = r'Global\AuraDSP_AsioDriverParams';
-const String _asioTelemetryName = r'Global\AuraDSP_AsioDriverTelemetry';
+const String _asioParamsName = r'Local\AuraDSP_AsioDriverParams';
+// 命名空间（2026-12-02 定罪修正）：两块原用 Global\ 前缀，但 Global
+// 对象只许服务/管理员令牌创建——参数块由本 App 创建、遥测块由 DAW
+// 内的驱动创建，两边都是普通用户令牌，真实会话里恒失败（日志连环
+// 实证 cannot create param block）。App 与 DAW 同处交互会话，
+// Local\ 即足；APO 因 audiodg 在 session 0 才必须 Global\，不迁。
+// 契约真相仍以 AsioDriverShared.h 为准，本处名字必须逐字一致。
+const String _asioTelemetryName = r'Local\AuraDSP_AsioDriverTelemetry';
 const int _asioParamsMagic = 0x50444141; // 'AADP'
 // v2：参数块改奇偶 seqlock（与 APO 同协议）。旧 App 的 v1 块被驱动
 // 按版本全等整体拒绝，安全降级为默认参数。
@@ -82,6 +88,8 @@ class AsioParamPublisher {
   Pointer<Uint32>? _u32;
   Pointer<Int32>? _i32;
   bool _permFail = false;
+  int _failCount = 0;
+  int _retryAfterMs = 0;
   int _seq = 0;
   int _requestSeq = 0;
   int? _effectiveChannels;
@@ -125,9 +133,21 @@ class AsioParamPublisher {
     }
   }
 
+  /// 创建/映射失败记账（2026-12-02）：旧实现首败即置 _permFail 永久
+  /// 放弃——Global\ 时代每次进模式首败即终身静默，是「连不上 DAW」
+  /// 的放大器。改为退避重试（1s 起、5s 封顶），只记首败日志防刷屏；
+  /// _permFail 只留给 FFI/平台不可用（下方 catch 分支，非 Windows 等）。
+  void _noteCreateFailure(String message) {
+    _failCount++;
+    final delay = _failCount >= 5 ? 5000 : _failCount * 1000;
+    _retryAfterMs = DateTime.now().millisecondsSinceEpoch + delay;
+    if (_failCount == 1) dbgLog(message);
+  }
+
   bool _ensure() {
     if (_view != null) return true;
     if (_permFail) return false;
+    if (DateTime.now().millisecondsSinceEpoch < _retryAfterMs) return false;
     try {
       final w = _apoWin32();
       final name = _asioParamsName.toNativeUtf16();
@@ -139,17 +159,17 @@ class AsioParamPublisher {
         calloc.free(name);
       }
       if (handle.address == 0) {
-        _permFail = true;
-        dbgLog('asio publisher: cannot create param block');
+        _noteCreateFailure('asio publisher: cannot create param block');
         return false;
       }
       final view = w.mapViewOfFile(
           handle, _apoFileMapAllAccess, 0, 0, _asioParamsBytes);
       if (view.address == 0) {
-        _permFail = true;
-        dbgLog('asio publisher: map view failed');
+        _noteCreateFailure('asio publisher: map view failed');
         return false;
       }
+      _failCount = 0;
+      _retryAfterMs = 0;
       _mapping = handle;
       _view = view.cast();
       _u32 = view.cast();

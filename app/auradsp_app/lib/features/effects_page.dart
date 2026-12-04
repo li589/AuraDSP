@@ -21,7 +21,6 @@ import '../core/nav.dart';
 import '../core/param_schema.dart';
 import '../core/io/resource_gate.dart';
 import '../core/path_memory.dart';
-import '../core/presets.dart';
 import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
@@ -295,121 +294,138 @@ class _ValueSliderState extends State<ValueSlider> {
     final fmt = widget.format ?? (v) => v.toStringAsFixed(1);
     final isCustom = (widget.value - widget.defaultValue).abs() > 1e-4;
 
+    final raw = fmt(displayed).trim();
+    final u = widget.unit.trim();
+    final bool alreadyHasUnit = u.isEmpty ||
+        raw.endsWith(u) ||
+        raw.endsWith('dB') ||
+        raw.endsWith('Hz') ||
+        raw.endsWith('kHz') ||
+        raw.endsWith('%') ||
+        raw.endsWith('ms') ||
+        raw.endsWith('s') ||
+        raw.endsWith(':1');
+    final readoutText = alreadyHasUnit ? raw : '$raw $u';
+
+    final labelRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelOf(p, color: widget.enabled ? p.text : p.textDim),
+          ),
+        ),
+        if (widget.infoMessage != null) ...[
+          const SizedBox(width: AuraSpace.xxs),
+          InfoBadge(message: widget.infoMessage!),
+        ],
+      ],
+    );
+
+    final readoutWidget = Text(
+      readoutText,
+      maxLines: 1,
+      textAlign: TextAlign.right,
+      style: monoOf(p, size: 12, color: widget.enabled ? p.text : p.textDim),
+    );
+
+    final resetButton = widget.onResetToDefault == null
+        ? null
+        : Tooltip(
+            message: l10nOf(context).sliderResetTip,
+            child: InkWell(
+              onTap: widget.onResetToDefault,
+              borderRadius: BorderRadius.circular(AuraRadius.xs),
+              child: Padding(
+                padding: const EdgeInsets.all(6.0),
+                child: Icon(
+                  Icons.refresh_rounded,
+                  size: 14,
+                  color: isCustom ? p.accent : p.textDim.withValues(alpha: 0.3),
+                ),
+              ),
+            ),
+          );
+
+    final sliderWidget = Slider(
+      value: displayed.clamp(widget.min, widget.max),
+      min: widget.min,
+      max: widget.max,
+      divisions: widget.divisions,
+      onChanged: widget.enabled
+          ? (v) {
+              setState(() => _dragging = v);
+              DebugTrace.instance.uiControl(
+                widget.label,
+                v,
+                widget: 'slider',
+              );
+              widget.onChanged(v);
+            }
+          : null,
+      onChangeEnd: widget.enabled
+          ? (v) {
+              setState(() => _dragging = null);
+              widget.onChangedEnd?.call(v);
+            }
+          : null,
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AuraSpace.xxs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 窄屏卡片内部（约 290-335dp）：两行布局，保留完整滑块滑动行程与可读标签。
+          final compact = constraints.maxWidth < 380;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 140,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              if (compact) ...[
+                Row(
                   children: [
-                    Flexible(
-                      child: Text(
-                        widget.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelOf(p,
-                            color: widget.enabled ? p.text : p.textDim),
-                      ),
-                    ),
-                    if (widget.infoMessage != null) ...[
+                    Expanded(child: labelRow),
+                    const SizedBox(width: AuraSpace.sm),
+                    readoutWidget,
+                    if (resetButton != null) ...[
                       const SizedBox(width: AuraSpace.xxs),
-                      InfoBadge(message: widget.infoMessage!),
+                      resetButton,
                     ],
                   ],
                 ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: displayed.clamp(widget.min, widget.max),
-                  min: widget.min,
-                  max: widget.max,
-                  divisions: widget.divisions,
-                  onChanged: widget.enabled
-                      ? (v) {
-                          setState(() => _dragging = v);
-                          DebugTrace.instance.uiControl(
-                            widget.label,
-                            v,
-                            widget: 'slider',
-                          );
-                          widget.onChanged(v);
-                        }
-                      : null,
-                  onChangeEnd: widget.enabled
-                      ? (v) {
-                          setState(() => _dragging = null);
-                          widget.onChangedEnd?.call(v);
-                        }
-                      : null,
-                ),
-              ),
-              SizedBox(
-                width: 60,
-                child: Builder(
-                  builder: (context) {
-                    final raw = fmt(displayed).trim();
-                    final u = widget.unit.trim();
-                    final bool alreadyHasUnit = u.isEmpty ||
-                        raw.endsWith(u) ||
-                        raw.endsWith('dB') ||
-                        raw.endsWith('Hz') ||
-                        raw.endsWith('kHz') ||
-                        raw.endsWith('%') ||
-                        raw.endsWith('ms') ||
-                        raw.endsWith('s') ||
-                        raw.endsWith(':1');
-                    final text = alreadyHasUnit ? raw : '$raw $u';
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        text,
-                        maxLines: 1,
-                        textAlign: TextAlign.right,
-                        style: monoOf(
-                          p,
-                          size: 12,
-                          color: widget.enabled ? p.text : p.textDim,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              if (widget.onResetToDefault != null) ...[
-                const SizedBox(width: AuraSpace.xs),
-                Tooltip(
-                  message: l10nOf(context).sliderResetTip,
-                  child: InkWell(
-                    onTap: widget.onResetToDefault,
-                    borderRadius: BorderRadius.circular(AuraRadius.xs),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4.0),
-                      child: Icon(
-                        Icons.refresh_rounded,
-                        size: 14,
-                        color: isCustom ? p.accent : p.textDim.withValues(alpha: 0.3),
+                sliderWidget,
+              ] else
+                Row(
+                  children: [
+                    SizedBox(width: 140, child: labelRow),
+                    Expanded(child: sliderWidget),
+                    SizedBox(
+                      width: 60,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: readoutWidget,
                       ),
                     ),
+                    if (resetButton != null) ...[
+                      const SizedBox(width: AuraSpace.xs),
+                      resetButton,
+                    ],
+                  ],
+                ),
+              if (widget.overridden && widget.overriddenNote != null)
+                Padding(
+                  padding: EdgeInsets.only(left: compact ? 0 : 140),
+                  child: Text(
+                    widget.overriddenNote!,
+                    style: captionOf(p, color: p.warning),
                   ),
                 ),
-              ],
             ],
-          ),
-          if (widget.overridden && widget.overriddenNote != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 140),
-              child: Text(
-                widget.overriddenNote!,
-                style: captionOf(p, color: p.warning),
-              ),
-            ),
-        ],
+          );
+        },
       ),
     );
   }

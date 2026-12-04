@@ -123,24 +123,34 @@ int ashmem_create_region(const char* name, size_t size) {
                                 "ashmem_create_region(%s,%zu): memfd fd=%d", n, size, fd);
             return fd;
         }
-        /* Oplus policy denies ftruncate on memfd (errno=13). Grow the memfd via
-         * lseek+write instead — write() carries no ftruncate permission. */
-        if (lseek(fd, static_cast<off_t>(size - 1), SEEK_SET) ==
-                static_cast<off_t>(size - 1)) {
-            char zero = 0;
-            ssize_t wr = write(fd, &zero, 1);
-            if (wr == 1) {
-                __android_log_print(ANDROID_LOG_INFO, "spike_stubs",
-                                    "ashmem_create_region(%s,%zu): memfd(lseek+write) fd=%d",
-                                    n, size, fd);
-                return fd;
-            }
-            __android_log_print(ANDROID_LOG_WARN, "spike_stubs",
-                                "memfd lseek+write failed ret=%zd errno=%d", wr, errno);
-        } else {
-            __android_log_print(ANDROID_LOG_WARN, "spike_stubs", "memfd lseek failed errno=%d",
-                                errno);
+        int err_tf = errno;
+        /* 2026-12-04: all memfd growth ops (ftruncate/fallocate/pwrite) return
+         * EACCES in hal_audio_default when the module's SELinux allow rules
+         * are not loaded (kernfs dontaudit hides the AVC). The file-backed
+         * fallback below then yields a regular-file fd that audioserver's
+         * libfmq rejects: getEventFlagWord() is null -> "invalid efGroup".
+         * Keep the alternate growth paths as a hedge, and log every errno so
+         * this state is diagnosable from logcat alone. */
+        if (fallocate(fd, 0, 0, static_cast<off_t>(size)) == 0) {
+            __android_log_print(ANDROID_LOG_INFO, "spike_stubs",
+                                "ashmem_create_region(%s,%zu): memfd(fallocate) fd=%d "
+                                "(ftruncate errno=%d)",
+                                n, size, fd, err_tf);
+            return fd;
         }
+        int err_fa = errno;
+        char zero = 0;
+        ssize_t wr = pwrite(fd, &zero, 1, static_cast<off_t>(size - 1));
+        if (wr == 1) {
+            __android_log_print(ANDROID_LOG_INFO, "spike_stubs",
+                                "ashmem_create_region(%s,%zu): memfd(pwrite) fd=%d "
+                                "(ftruncate errno=%d fallocate errno=%d)",
+                                n, size, fd, err_tf, err_fa);
+            return fd;
+        }
+        __android_log_print(ANDROID_LOG_WARN, "spike_stubs",
+                            "memfd grow failed (ftruncate=%d fallocate=%d pwrite ret=%zd errno=%d)",
+                            err_tf, err_fa, wr, errno);
         close(fd);
         fd = -1;
     }

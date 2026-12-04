@@ -51,9 +51,10 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
     final scriptSliders = widget.activeSliders.values.toList()
       ..sort((a, b) => a.index.compareTo(b.index));
 
+    final compact = context.isCompactWidth;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AuraSpace.sm),
+      padding: EdgeInsets.all(compact ? AuraSpace.xs : AuraSpace.sm),
       decoration: BoxDecoration(
         color: p.panelRaised,
         borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -178,9 +179,9 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
           ),
 
           if (_expanded) ...[
-            const SizedBox(height: AuraSpace.xs),
+            SizedBox(height: compact ? 4 : AuraSpace.xs),
             Divider(color: p.hairline, height: 1),
-            const SizedBox(height: AuraSpace.sm),
+            SizedBox(height: compact ? AuraSpace.xs : AuraSpace.sm),
             ListenableBuilder(
               listenable: m,
               builder: (context, _) {
@@ -744,55 +745,47 @@ class _LpSliderRow extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AuraSpace.xs + 2),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 150,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: p.accent,
-                  ),
-                ),
-                Text(rawName, style: monoOf(p, size: 9.5, color: p.textDim)),
-              ],
-            ),
-          ),
-          const SizedBox(width: AuraSpace.sm),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 6.5,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = context.isCompactWidth;
+          final label = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: p.accent,
                 ),
               ),
-              child: Slider(
-                value: currentVal,
-                min: minVal,
-                max: maxVal,
-                divisions: divisions,
-                onChanged: (raw) {
-                  double snapped = raw;
-                  if (meta.step > 0) {
-                    snapped = (raw / meta.step).round() * meta.step;
-                    snapped = snapped.clamp(minVal, maxVal);
-                  }
-                  onChanged(snapped);
-                },
-              ),
+              Text(rawName, style: monoOf(p, size: 9.5, color: p.textDim)),
+            ],
+          );
+          final slider = SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
             ),
-          ),
-          const SizedBox(width: AuraSpace.sm),
-          SizedBox(
+            child: Slider(
+              value: currentVal,
+              min: minVal,
+              max: maxVal,
+              divisions: divisions,
+              onChanged: (raw) {
+                double snapped = raw;
+                if (meta.step > 0) {
+                  snapped = (raw / meta.step).round() * meta.step;
+                  snapped = snapped.clamp(minVal, maxVal);
+                }
+                onChanged(snapped);
+              },
+            ),
+          );
+          final value = SizedBox(
             width: 70,
             child: Text(
               valueDisplay,
@@ -801,8 +794,31 @@ class _LpSliderRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: monoOf(p, size: 11, color: p.text),
             ),
-          ),
-        ],
+          );
+          if (compact) {
+            return Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: label),
+                    value,
+                  ],
+                ),
+                SizedBox(height: constraints.maxWidth < 360 ? 0 : 2),
+                slider,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              SizedBox(width: 150, child: label),
+              const SizedBox(width: AuraSpace.sm),
+              Expanded(child: slider),
+              const SizedBox(width: AuraSpace.sm),
+              value,
+            ],
+          );
+        },
       ),
     );
   }

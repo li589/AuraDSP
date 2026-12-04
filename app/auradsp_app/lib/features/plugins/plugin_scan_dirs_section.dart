@@ -17,9 +17,10 @@ import '../../core/plugins/plugin_scan_dirs.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
 import '../../platform/adapters.dart';
+import '../../ui/wheel_scroll.dart';
 import '../widgets.dart';
 
-class PluginScanDirsSection extends StatelessWidget {
+class PluginScanDirsSection extends StatefulWidget {
   final AppModel model;
   final VoidCallback onAddDir;
   final VoidCallback onRescan;
@@ -30,6 +31,23 @@ class PluginScanDirsSection extends StatelessWidget {
     required this.onAddDir,
     required this.onRescan,
   });
+
+  @override
+  State<PluginScanDirsSection> createState() => _PluginScanDirsSectionState();
+}
+
+class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  AppModel get model => widget.model;
+  VoidCallback get onAddDir => widget.onAddDir;
+  VoidCallback get onRescan => widget.onRescan;
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,33 +143,42 @@ class PluginScanDirsSection extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AuraRadius.sm),
                 border: Border.all(color: p.hairline),
               ),
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                itemCount: entries.length,
-                separatorBuilder: (_, _) => Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: p.hairline.withValues(alpha: 0.6),
-                ),
-                itemBuilder: (context, index) {
-                  final e = entries[index];
-                  return _ScanDirRow(
-                    entry: e,
-                    onToggle: (v) {
-                      model.setPluginScanDirEnabled(e.path, v);
-                      onRescan();
+              // 内嵌列表：滚轮只在列表内滚（到边不带动整页），
+              // 滚动条按系统原控件行为——滚动时出现、停手延时淡出。
+              child: ScrollTrap(
+                child: Scrollbar(
+                  controller: _scrollCtrl,
+                  child: ListView.separated(
+                    controller: _scrollCtrl,
+                    physics: const AuraListScrollPhysics(),
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    itemCount: entries.length,
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: p.hairline.withValues(alpha: 0.6),
+                    ),
+                    itemBuilder: (context, index) {
+                      final e = entries[index];
+                      return _ScanDirRow(
+                        entry: e,
+                        onToggle: (v) {
+                          model.setPluginScanDirEnabled(e.path, v);
+                          onRescan();
+                        },
+                        onOpen: () =>
+                            PlatformAdapters.instance.shell.openPath(e.path),
+                        onRemove: e.builtin
+                            ? null
+                            : () {
+                                model.removePluginScanDir(e.path);
+                                onRescan();
+                              },
+                      );
                     },
-                    onOpen: () =>
-                        PlatformAdapters.instance.shell.openPath(e.path),
-                    onRemove: e.builtin
-                        ? null
-                        : () {
-                            model.removePluginScanDir(e.path);
-                            onRescan();
-                          },
-                  );
-                },
+                  ),
+                ),
               ),
             ),
         ],

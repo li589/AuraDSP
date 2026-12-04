@@ -17,8 +17,10 @@
 真实驱动回环（smoke_vaio_bridge.py）与人工试听保证。
 """
 import ctypes
+import json
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CANDS = [
@@ -147,6 +149,62 @@ check("set channels.mode=1 via float", set_float(b"channels.mode", 1.0) == 0)
 check("status chanMode == 1 after float write", status_chan_mode() == 1,
       f"got={status_chan_mode()}")
 check("restore channels.mode=0", set_int(b"channels.mode", 0) == 0)
+
+# 6. 停止态 → start 回放 → RT 激活连续性（review-83caf966 finding-3）：
+#    手动档位在停止态可回读还不够——启动后必须真的落到引擎 active，
+#    否则"停止态配置"只是假象。活体段依赖驱动与引擎 DLL，缺失时自 SKIP。
+ENG_CANDS = [
+    os.path.join(ROOT, "test", "auradsp_engine.dll"),
+    os.path.join(ROOT, "windows", "out", "Release", "auradsp_engine.dll"),
+    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
+                 "auradsp_engine.dll"),
+]
+eng_path = next((p for p in ENG_CANDS if os.path.exists(p)), "")
+
+try:
+    from bridge_compat import start_vaio  # noqa: E402
+    b.vaio_start = start_vaio(b)
+    b.vaio_detect.restype = ctypes.c_int
+    b.vaio_detect.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    b.vaio_stop.restype = ctypes.c_int
+    det_buf = ctypes.create_string_buffer(8192)
+    rc_det = b.vaio_detect(det_buf, 8192)
+    det = json.loads(det_buf.value.decode("utf-8")) if rc_det > 0 else {}
+except Exception:
+    det = {}
+
+if not det.get("found") or not eng_path:
+    print("SKIP  停止态→start 连续性（驱动未安装或引擎 DLL 缺失）")
+else:
+    import time
+    check("活体前置：countMode=1 / count=6",
+          set_int(b"channels.countMode", 1) == 0 and
+          set_int(b"channels.count", 6) == 0)
+    rc_live = b.vaio_start(eng_path.encode("utf-8"), b"", b"")
+    check("活体 vaio_start rc==0", rc_live == 0, f"rc={rc_live}")
+    if rc_live == 0:
+        deadline = time.time() + 4.0
+        got_live = None
+        while time.time() < deadline:
+            rc_g, got_live = get_int(b"channels.count")
+            if rc_g == 0 and got_live == 6:
+                break
+            time.sleep(0.1)
+        check("启动后手动 6.0 落到引擎 active（不被环宽吞掉）",
+              got_live == 6, f"got={got_live}")
+        check("运行中 set channels.mode=1",
+              set_int(b"channels.mode", 1) == 0)
+        deadline = time.time() + 3.0
+        mode_live = None
+        while time.time() < deadline:
+            mode_live = status_chan_mode()
+            if mode_live == 1:
+                break
+            time.sleep(0.1)
+        check("运行中 status chanMode 跟随为 1", mode_live == 1,
+              f"got={mode_live}")
+        set_int(b"channels.mode", 0)
+        check("活体收尾 vaio_stop rc==0", b.vaio_stop() == 0)
 
 if fails:
     print(f"\nFAILED {len(fails)} checks: {fails}")

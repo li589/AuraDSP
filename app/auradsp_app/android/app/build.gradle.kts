@@ -4,8 +4,20 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Release 签名（M-A5）：全部走环境变量，keystore 不入库。
+//   AURADSP_KEYSTORE / AURADSP_KEYSTORE_PASSWORD / AURADSP_KEY_ALIAS / AURADSP_KEY_PASSWORD
+// 四者缺一 → 回退 debug 签名（本地 flutter run --release 可用，发布产物必须带齐）。
+val releaseKeystorePath: String? = System.getenv("AURADSP_KEYSTORE")
+val releaseKeystorePassword: String? = System.getenv("AURADSP_KEYSTORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("AURADSP_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("AURADSP_KEY_PASSWORD")
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
-    namespace = "com.auradsp.auradsp_app"
+    namespace = "com.auradsp.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,11 +27,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.auradsp.auradsp_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // 包名 [用户裁定 2026-12-03]：com.auradsp.app（原 com.auradsp.auradsp_app）。
+        // 变更后旧包名不会自动升级，测试机需先卸载旧版。
+        applicationId = "com.auradsp.app"
+        // Android 8.0 (API 26) 基线，对齐 engine CMake -DANDROID_PLATFORM=android-26。
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -27,13 +39,60 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_static",
+                    "-DAURADSP_ENABLE_PLUGINS=OFF",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+                )
+                targets += listOf(
+                    "auradsp_engine",
+                    "auradsp_audio",
+                    // MilkDrop 视效桥（2026-12-04）：静态链接 vendor/libprojectm。
+                    "auradsp_projectm_bridge",
+                )
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../../../../core/android/engine/CMakeLists.txt")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // 不压缩打包 .so 以保持 APK ZIP 内的 16KB 页对齐（Android 15+ 强要求）。
+            useLegacyPackaging = false
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // 发布：环境变量带齐时用正式签名；否则回退 debug（仅本地验证用）。
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
@@ -42,6 +101,13 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // Shizuku（B5b）：Rootless Shizuku 模式的权限与 shell 通道。
+    // provider 负责 binder 分发（Manifest 里的 ShizukuProvider），api 提供 ping/授权/newProcess。
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }
 
 flutter {

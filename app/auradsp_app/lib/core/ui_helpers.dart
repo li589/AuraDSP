@@ -319,7 +319,8 @@ class _InfoBadgeState extends State<InfoBadge> {
 
   // 定位中间量：首帧用估算值，插入后按真实渲染尺寸回正。
   late Offset _origin;
-  late double _badgeH;
+  late double _badgeTop;
+  late double _badgeBottom;
   late double _centerX;
   late Size _screen;
   late double _maxW;
@@ -368,8 +369,14 @@ class _InfoBadgeState extends State<InfoBadge> {
     if (Overlay.maybeOf(context) == null) return;
     final p = paletteOf(context);
     _origin = box.localToGlobal(Offset.zero);
-    _badgeH = box.size.height;
-    _centerX = _origin.dx + box.size.width / 2;
+    // 触屏命中盒 48×48、视觉圆点靠左居中：气泡锚点必须按圆点算，
+    // 不能按整盒中心/底边算，否则箭头会偏到圆点右侧、气泡离得更远。
+    final touch = context.usesTouchInput;
+    _centerX = _origin.dx +
+        (touch ? widget.size / 2 : box.size.width / 2);
+    _badgeTop = _origin.dy +
+        (touch ? (box.size.height - widget.size) / 2 : 0);
+    _badgeBottom = _badgeTop + widget.size;
     _screen = MediaQuery.sizeOf(context);
     _maxW = math.min(widget.maxWidth, _screen.width - _margin * 2).toDouble();
 
@@ -400,10 +407,10 @@ class _InfoBadgeState extends State<InfoBadge> {
   /// 按给定气泡高度计算朝向与坐标（换算到 follower 坐标系：原点=徽标左上角）。
   void _place(double bubbleH) {
     _placedH = bubbleH;
-    final bottomEdge = _origin.dy + _badgeH;
+    final bottomEdge = _badgeBottom;
     final fitsBelow =
         bottomEdge + _gap + _arrowH + bubbleH + 8 <= _screen.height;
-    final fitsAbove = _origin.dy - _gap - _arrowH - bubbleH - 8 >= 0;
+    final fitsAbove = _badgeTop - _gap - _arrowH - bubbleH - 8 >= 0;
     _below = widget.preferBelow ? (fitsBelow || !fitsAbove) : !fitsAbove;
     _left =
         (_centerX - _bubbleW / 2)
@@ -414,7 +421,7 @@ class _InfoBadgeState extends State<InfoBadge> {
             .toDouble() -
         _origin.dx;
     _top =
-        (_below ? bottomEdge + _gap : _origin.dy - _gap - _arrowH - bubbleH) -
+        (_below ? bottomEdge + _gap : _badgeTop - _gap - _arrowH - bubbleH) -
         _origin.dy;
     _arrowX = (_centerX - _origin.dx - _left)
         .clamp(_arrowW, math.max(_arrowW, _bubbleW - _arrowW))
@@ -546,10 +553,15 @@ class _InfoBadgeState extends State<InfoBadge> {
                 // 命中区：指针 23（15 视觉 + 4×2 透明外衬）；触屏 48（R7 触控目标）。
                 // 触屏必须让布局盒本身达到 48——RenderBox 只在自己尺寸内命中，
                 // 溢出绘制出去的部分收不到点击，无法"只看不占位"。
+                // 视觉圆点在触屏盒内靠左：48 盒若居中，文字与问号之间会多出
+                // (48-15)/2 ≈ 16.5px 的空档，窄屏实报"问号离文字太远"。
                 child: SizedBox(
                   width: hit,
                   height: hit,
-                  child: Center(
+                  child: Align(
+                    alignment: context.usesTouchInput
+                        ? Alignment.centerLeft
+                        : Alignment.center,
                     child: Container(
                       width: widget.size,
                       height: widget.size,

@@ -45,6 +45,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ENGINE = os.path.join(ROOT, "engine")
 LINUX_CMAKE = os.path.join(ROOT, "core", "desktop", "linux", "CMakeLists.txt")
 CORE_SOURCES = os.path.join(ENGINE, "core_sources.cmake")
+CORE_CMAKE = os.path.join(ENGINE, "cmake", "auradsp_engine_core.cmake")
 
 sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
 import gen_engine_map  # noqa: E402  复用其 .def 解析 / .map 渲染（单一真源）
@@ -219,10 +220,13 @@ def reachable_headers(tu_rel):
 def main():
     cmake_text = read(LINUX_CMAKE) if os.path.exists(LINUX_CMAKE) else ""
     core_text = read(CORE_SOURCES) if os.path.exists(CORE_SOURCES) else ""
+    core_cmake_text = read(CORE_CMAKE) if os.path.exists(CORE_CMAKE) else ""
+    merged_cmake_text = cmake_text + "\n" + core_cmake_text
 
     check("Linux CMake 存在且可解析", bool(cmake_text))
     check("core_sources.cmake 存在且可解析", bool(core_text))
-    if not (cmake_text and core_text):
+    check("auradsp_engine_core.cmake 存在且可解析", bool(core_cmake_text))
+    if not (cmake_text and core_text and core_cmake_text):
         print("----")
         print("FAIL  smoke_linux_source_table: 源表文件缺失")
         return 1
@@ -233,9 +237,9 @@ def main():
     cmake_all = parsed["all"]
     core_cxx = parse_core_cmake(core_text)
 
-    # legacy 排除规则从两份 CMake 的 FILTER 行派生（CMake 的 "..." 内 \\ 转义还原）。
+    # legacy 排除规则从核心/公共/平台 CMake 的 FILTER 行派生。
     exclude_patterns = []
-    for text in (core_text, cmake_text):
+    for text in (core_text, core_cmake_text, cmake_text):
         for raw in re.findall(r'FILTER\s+\w+\s+EXCLUDE\s+REGEX\s+"([^"]+)"', text):
             exclude_patterns.append(raw.replace("\\\\", "\\"))
     legacy = legacy_sources(exclude_patterns)
@@ -279,7 +283,8 @@ def main():
     check("闭包不含 jamesdsp.c（E4）",
           not any(p.endswith("legacy/jamesdsp.c") for p in closure))
     check("Linux CMake 含 jamesdsp.c 排除（E4）",
-          "jamesdsp" in cmake_text and "EXCLUDE" in cmake_text)
+          ("jamesdsp" in merged_cmake_text and "EXCLUDE" in merged_cmake_text)
+          and ("EXCLUDE_JAMESDSP_C" in cmake_text or "EXCLUDE" in cmake_text))
 
     # A8：eel2/cpthread.c 排除。
     check("闭包不含 eel2/cpthread.c",
@@ -338,10 +343,10 @@ def main():
     check("反向自检：#ifndef _WIN32 内的 windows.h 判红",
           bool(unguarded_win_includes("#ifndef _WIN32\n#include <windows.h>\n#endif\n")))
 
-    # ---- C. 构建口径（沿用初版）----
-    check("Linux CMake 含 -include stdint.h（E3）", "-include stdint.h" in cmake_text)
+    # ---- C. 构建口径（沿用初版，支持公共 auradsp_engine_core.cmake）----
+    check("Linux CMake 含 -include stdint.h（E3）", "-include stdint.h" in merged_cmake_text)
     check("Linux CMake 含 gcc shim 前置注入",
-          "auradsp_gcc_shim.h" in cmake_text and "-include" in cmake_text)
+          "auradsp_gcc_shim.h" in merged_cmake_text and "-include" in merged_cmake_text)
     check("Linux CMake 含 --version-script=auradsp_engine.map（E2）",
           "--version-script=" in cmake_text and "auradsp_engine.map" in cmake_text)
 

@@ -732,7 +732,7 @@ int asio_stop() {
 
 // ---------------------------------------------------------------------------
 // S3 最小遥测转读：虚拟 ASIO 驱动（DAW 进程内实例）发布的
-// Global\AuraDSP_AsioDriverTelemetry 块 → asiostatus 的 daw* 字段。
+// Local\AuraDSP_AsioDriverTelemetry 块 → asiostatus 的 daw* 字段。
 // 活跃判定：块有效且 running=1，且 heartbeat 在最近数次 status
 // 轮询内推进过（status 约 1Hz；容忍 3 次未推进防抖）。块缺失/
 // 无效时 dawSeen=0，App 回落旧口径。

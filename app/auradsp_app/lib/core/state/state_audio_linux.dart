@@ -1,0 +1,87 @@
+// part of '../state.dart' —— B2 平台分层：Linux 状态（ALSA 后端/设备/监听）。
+//
+// 纯搬移，零行为变更：方法体逐字保留自 state_audio_modes.dart 的
+// AudioModesState extension（2026-12-03，B2）。
+part of '../state.dart';
+
+/// Linux 音频后端与设备状态。
+extension AudioLinuxState on AppModel {
+  /// Linux 设备面板「刷新」：请求 isolate 重新探测 PA 设备并回推
+  /// linuxstatus（不改管线，只刷新状态）。
+  void refreshLinuxStatus() {
+    if (!PlatformProfile.isLinux) return;
+    _toIso?.send({'cmd': 'linuxstatus'});
+  }
+
+  /// Linux 音频后端切换（D-6 二期）：'pulse' | 'alsa'。后端在
+  /// isolate 生成时由工厂按配置选定，切换须重启 isolate 生效
+  /// （与「重试」同路径）；落盘 + 重启 + 通知。
+  void setLinuxAudioBackend(String backend) {
+    if (!PlatformProfile.isLinux) return;
+    final v = backend == 'alsa' ? 'alsa' : 'pulse';
+    if (config.linuxAudioBackend == v) return;
+    config.linuxAudioBackend = v;
+    persistRoutingChange();
+    _restartIsolate();
+    _notifyUi();
+  }
+
+  /// ALSA PCM 设备枚举（设置页设备编辑的下拉数据源）：经端口直查
+  /// libasound 的 device_name_hint；无库/失败返回空表（可手填）。
+  List<String> listAlsaDevices({bool capture = false}) {
+    if (!PlatformProfile.isLinux) return const [];
+    return audioDevices.listAlsaPcmNames(capture: capture);
+  }
+
+  /// ALSA 输出设备名（专家模式）：落盘 + 重启 isolate 生效。
+  void setAlsaOutputDevice(String device) {
+    if (!PlatformProfile.isLinux) return;
+    final v = device.trim();
+    if (config.alsaOutputDevice == v) return;
+    config.alsaOutputDevice = v;
+    persistRoutingChange();
+    if (config.linuxAudioBackend == 'alsa') _restartIsolate();
+    _notifyUi();
+  }
+
+  /// ALSA 采集设备名（专家模式 driver 路径）：落盘 + 重启
+  /// isolate 生效（采集设备在 isolate 构造时定死，同输出侧口径）。
+  /// 打磨三期补齐：此前该字段只有配置与 isolate 消费、无设置入口，
+  /// 非默认回环卡的用户只能手改配置文件。
+  void setAlsaCaptureDevice(String device) {
+    if (!PlatformProfile.isLinux) return;
+    final v = device.trim();
+    if (config.alsaCaptureDevice == v) return;
+    config.alsaCaptureDevice = v;
+    persistRoutingChange();
+    if (config.linuxAudioBackend == 'alsa') _restartIsolate();
+    _notifyUi();
+  }
+
+  /// Linux 统一系统监听启动（ready 恢复点调用；幂等）。与
+  /// Windows 侧同词汇：探针为状态层 Linux 字段快照，节拍回
+  /// 调催 isolate 回推 linuxstatus 新真值，事件只做日志与刷
+  /// 新催促（字段真值由 linuxstatus 事件回填并同步基线）。
+  void startLinuxSystemMonitor() {
+    if (_testing || !PlatformProfile.isLinux) return;
+    if (_linuxSysMonitor != null) return;
+    _linuxSysMonitor = createLinuxSystemMonitor(
+      probe: () => LinuxAudioSnapshot(
+        defaultSink: linuxDefaultSink,
+        captureSource: linuxCaptureSource,
+        virtualSinkPresent: linuxVirtualSink,
+        captureActive: linuxCaptureActive,
+        driverLoaded: linuxDriverLoaded,
+      ),
+      onEvent: _onLinuxSysMonEvent,
+      onTick: () => _toIso?.send({'cmd': 'linuxstatus'}),
+    )..start();
+    dbgLog('linux sysmon: started');
+  }
+
+  void _onLinuxSysMonEvent(SysMonEvent e) {
+    dbgLog('linux sysmon: ${e.kind.name} ${e.detail}');
+    _toIso?.send({'cmd': 'linuxstatus'});
+    _notifyUi();
+  }
+}

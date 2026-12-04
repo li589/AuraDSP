@@ -102,6 +102,7 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
       builder: (context, _) {
         final p = paletteOf(context);
         final l = l10nOf(context);
+        final compact = context.isMobile;
         final ch = widget.model.effectiveChannelCount;
         final isStereo = widget.model.isStereoPath;
         final mask = _mask;
@@ -226,6 +227,7 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                       ],
 
                       // 同行显示：左侧为当前布局存在的声道 Chips，右侧并排右对齐小字快捷按钮（不显示“快速选择”字样）
+                      // 窄屏（用户裁定 2026-12-04）：快捷按钮整组隐藏，声道按钮只留 FL/FR/C 等英文缩写。
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -239,35 +241,37 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Wrap(
-                            alignment: WrapAlignment.end,
-                            spacing: 4,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _buildPresetChip(
-                                  p, l.routingPresetAll, channelFullMask(ch), mask),
-                              if (ch == 4) ...[
+                          if (!compact) ...[
+                            const SizedBox(width: 8),
+                            Wrap(
+                              alignment: WrapAlignment.end,
+                              spacing: 4,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
                                 _buildPresetChip(
-                                    p, l.routingPresetFront, 0x03, mask),
-                                _buildPresetChip(
-                                    p, l.routingPresetBack, 0x0C, mask),
-                              ] else ...[
-                                _buildPresetChip(
-                                    p, l.routingPresetStereo, 0x03, mask),
-                                if (ch >= 6)
-                                  _buildPresetChip(p, l.routingPresetNoLfe,
-                                      channelFullMask(ch) & ~0x08, mask),
-                                if (ch == 6)
+                                    p, l.routingPresetAll, channelFullMask(ch), mask),
+                                if (ch == 4) ...[
                                   _buildPresetChip(
-                                      p, l.routingPresetSurround, 0x30, mask),
-                                if (ch >= 8)
+                                      p, l.routingPresetFront, 0x03, mask),
                                   _buildPresetChip(
-                                      p, l.routingPresetSurround, 0xF0, mask),
+                                      p, l.routingPresetBack, 0x0C, mask),
+                                ] else ...[
+                                  _buildPresetChip(
+                                      p, l.routingPresetStereo, 0x03, mask),
+                                  if (ch >= 6)
+                                    _buildPresetChip(p, l.routingPresetNoLfe,
+                                        channelFullMask(ch) & ~0x08, mask),
+                                  if (ch == 6)
+                                    _buildPresetChip(
+                                        p, l.routingPresetSurround, 0x30, mask),
+                                  if (ch >= 8)
+                                    _buildPresetChip(
+                                        p, l.routingPresetSurround, 0xF0, mask),
+                                ],
                               ],
-                            ],
-                          ),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -295,6 +299,8 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
   ) {
     final isSelected = (mask & (1 << ch.bit)) != 0;
     final name = _channelName(l10nOf(context), ch.code);
+    // 窄屏只显示 FL/FR/C 等英文缩写（用户裁定 2026-12-04），宽屏保留中文名。
+    final compact = context.isMobile;
 
     return Material(
       color: Colors.transparent,
@@ -332,12 +338,13 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                 ),
               ),
               const SizedBox(width: 3),
-              Text(
-                name,
-                style: captionOf(p, color: isSelected ? p.text : p.textDim).copyWith(
-                  fontSize: 10,
+              if (!compact)
+                Text(
+                  name,
+                  style: captionOf(p, color: isSelected ? p.text : p.textDim).copyWith(
+                    fontSize: 10,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

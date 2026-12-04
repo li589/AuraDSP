@@ -30,6 +30,7 @@ abstract final class AudioModes {
   static const String categoryAttachment = 'attachment';
   static const String categoryPipeline = 'pipeline';
   static const String categoryAsio = 'asio';
+  static const String categoryPlatform = 'platform';
 
   // ASIO 范式子形态：virtual = Driver 线（DAW 宿主我们的虚拟
   // 驱动）；client = Client 线（App 宿主第三方 ASIO 驱动）。
@@ -80,7 +81,16 @@ abstract final class AudioModes {
     'sysapo',
     'asio',
   ];
-  static const List<String> android = ['root', 'rootless'];
+  // B3（2026-12-03）四模式：Rootless（独占/Shizuku）+ Root（经典/增强）。
+  // 2026-12-04 增补 system_fx：session 0 内置 DynamicsProcessing 全局效果。
+  // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
+  static const List<String> android = [
+    'rootless',
+    'rootless_shizuku',
+    'system_fx',
+    'root',
+    'root_enhanced',
+  ];
   static const List<String> linux = ['system', 'virtual', 'driver'];
   static const List<String> macos = ['system', 'virtual', 'driver'];
   static const List<String> fallback = ['auto'];
@@ -129,6 +139,15 @@ abstract final class AudioModes {
         return categoryAttachment;
       case 'asio':
         return categoryAsio;
+      case 'root':
+      case 'rootless':
+      case 'rootless_shizuku':
+      case 'system_fx':
+      case 'root_enhanced':
+      case 'system':
+      case 'virtual':
+      case 'driver':
+        return categoryPlatform;
       case 'vaio':
       default:
         return categoryPipeline;
@@ -153,6 +172,12 @@ abstract final class AudioModes {
       final opts = optionsFor(os!);
       if (candidate != null && opts.contains(candidate)) return candidate;
       return defaultFor(os);
+    }
+    if (os == 'android') {
+      final candidate = attachmentMode ?? pipelineOut;
+      final opts = optionsFor('android');
+      if (candidate != null && opts.contains(candidate)) return candidate;
+      return defaultFor('android');
     }
     if (category == categoryAttachment) {
       if (attachmentMode == attachVoicemeeterApi || attachmentMode == 'vbcallback') {

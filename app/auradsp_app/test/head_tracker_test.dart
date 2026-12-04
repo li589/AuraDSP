@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/engine/head_tracker.dart';
 
@@ -137,6 +138,141 @@ void main() {
       expect(m.spatialHeadTrack, isTrue);
       await _until(() => m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isTrue);
+
+      m.setSpatialHeadTrack(false);
+      await _until(() => !m.headTrackerRunningForTesting);
+    });
+  });
+
+  group('R-H04 契约钉死（快速开关 / 预设应用 / 回读无回声）', () {
+    // 与 APP-1 组同形状的完整回读载荷（处理器多处无条件 cast）。
+    Map<String, Object> paramsMsg(int headTrack) => {
+          'evt': 'params',
+          'bassEnable': 1,
+          'bassGain': 6.0,
+          'reverbPreset': 2,
+          'stereoMix': 0.5,
+          'eqEnable': 1,
+          'postGain': -2.0,
+          'limiterEnable': 1,
+          'channelsMode': 0,
+          'lpEnable': 1,
+          'lpStatus': 1,
+          'convEnable': 0,
+          'convReady': 0,
+          'convFrames': 0,
+          'convChannels': 0,
+          'convSrcRate': 0,
+          'convPeak': 0.0,
+          'tubeEnable': 1,
+          'xfeedEnable': 1,
+          'stereoBandUsed': 1,
+          'convMix': 1.0,
+          'ddcEnable': 0,
+          'ddcReady': 0,
+          'shelfEnable': 1,
+          'shelfFreq': 120.0,
+          'shelfGain': 3.0,
+          'bassmonoEnable': 1,
+          'bassmonoFreq': 150.0,
+          'haasEnable': 1,
+          'haasDelay': 15.0,
+          'haasMix': 0.8,
+          'haasSide': 1,
+          'inputGain': 2.5,
+          'inputBalanceL': 0.9,
+          'inputBalanceR': 0.85,
+          'tubeGain': 8.0,
+          'stereoEnable': 1,
+          'stereoBands': [0.1, 0.2, 0.3, 0.4, 0.5],
+          'fvRoomSize': 1.5,
+          'fvWidth': 1.8,
+          'eqBandsCount': 10,
+          'eqFilter': 1,
+          'eqInterp': 1,
+          'eqQ': 3.2,
+          'bassMode': 2,
+          'bassIntensity': 0.75,
+          'lpParams': [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+          'chainOrder': 'tube,comp,bass,eq,reverb,post',
+          'spatialHeadTrack': headTrack,
+        };
+
+    test('快速开→关连打后状态收敛且无孤儿监听（关后可再开）', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      // 8 次快速翻转、以关收尾：bind 在途的 start 必须被后续
+      // stop 压掉，最终字段与监听状态都为关。
+      for (var i = 0; i < 8; i++) {
+        m.setSpatialHeadTrack(i.isEven);
+      }
+      await _until(() => !m.headTrackerRunningForTesting);
+      // 给在途 bind 一个落定的机会，再断言没有迟到复活的监听。
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(m.spatialHeadTrack, isFalse);
+      expect(m.headTrackerRunningForTesting, isFalse,
+          reason: '快速关后不得有孤儿 UDP 监听残留');
+
+      // 再开能成功 bind = 上一个 socket 已确实释放（无孤儿占位）。
+      m.setSpatialHeadTrack(true);
+      await _until(() => m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isTrue);
+      m.setSpatialHeadTrack(false);
+      await _until(() => !m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isFalse);
+    });
+
+    test('预设快照/应用带动跟踪器启停（hostOwned 经 spec setter）', () async {
+      final src = AppModel(testing: true);
+      addTearDown(src.dispose);
+      src.setSpatialHeadTrack(true);
+      await _until(() => src.headTrackerRunningForTesting);
+      final snapOn = PresetLibrary.snapshot(src, name: 'h04-on');
+      src.setSpatialHeadTrack(false);
+      await _until(() => !src.headTrackerRunningForTesting);
+      final snapOff = PresetLibrary.snapshot(src, name: 'h04-off');
+
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      expect(m.spatialHeadTrack, isFalse);
+      PresetLibrary.apply(m, snapOn);
+      expect(m.spatialHeadTrack, isTrue);
+      await _until(() => m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isTrue,
+          reason: '应用含 headTrack=1 的预设必须启动跟踪器');
+
+      PresetLibrary.apply(m, snapOff);
+      expect(m.spatialHeadTrack, isFalse);
+      await _until(() => !m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isFalse,
+          reason: '应用 headTrack=0 的预设必须停止跟踪器');
+    });
+
+    test('回读翻转只同步跟踪器、不回发 DSP 写入（无回声）', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setSpatialHeadTrack(true);
+      await _until(() => m.headTrackerRunningForTesting);
+      expect(m.debugPendingSentIds, contains('spatial.headtrack'),
+          reason: '用户开启应产生一次真实下发（oracle 自检）');
+      // 引擎 ACK 消费待确认项。
+      m.handleMessageForTesting(
+          {'evt': 'paramResult', 'rc': 0, 'id': 'spatial.headtrack'});
+      expect(m.debugPendingSentIds, isNot(contains('spatial.headtrack')));
+
+      // 回读翻成关：字段与跟踪器跟随，但不得回发 setInt。
+      m.handleMessageForTesting(paramsMsg(0));
+      expect(m.spatialHeadTrack, isFalse);
+      await _until(() => !m.headTrackerRunningForTesting);
+      expect(m.debugPendingSentIds, isNot(contains('spatial.headtrack')),
+          reason: '回读镜像不得回声写入引擎');
+
+      // 回读翻成开：同理。
+      m.handleMessageForTesting(paramsMsg(1));
+      expect(m.spatialHeadTrack, isTrue);
+      await _until(() => m.headTrackerRunningForTesting);
+      expect(m.debugPendingSentIds, isNot(contains('spatial.headtrack')),
+          reason: '回读镜像不得回声写入引擎');
 
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);

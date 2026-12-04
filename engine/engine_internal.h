@@ -277,6 +277,7 @@ struct Params {
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
     std::atomic<float>    exciter_hifreq{5000.0f}; /* Hz [3000,10000] */
+    std::atomic<float>    exciter_even{0.0f};    /* [0,1] 偶次谐波比例（R-G04-1；0=旧 tanh 路径逐样本一致） */
     std::atomic<int32_t>  exciter_oversample{1}; /* 0=1x节能 1=2x高精抗混叠过采样 */
     /* 每效果输出增益门（dB [-12,6]）+ 自动增益补偿开关。
      * bass/eq/tube/comp 落地 vendor（P-010 的 fxOutGain/fxAutoGain）；
@@ -764,6 +765,11 @@ struct auradsp_handle_s {
     std::atomic<int32_t>  ir_src_rate{0};      /* 文件原始采样率（0=无） */
     std::atomic<float>    ir_peak{0.0f};       /* 线性峰值（归一化提示用） */
     float                 ir_spectrum[8][AURADSP_VIZ_BANDS] = {};
+    /* R-E02：最近一次 load_ir_file 失败是否为分配失败（OOM）。
+     * 控制线程独写独读（入口清零、OOM 分支置位）；set_convolver_
+     * ir_path 据此区分「保留旧 IR」（OOM）与「卸载」（解析/IO 失败，
+     * 沿用既有诚实口径）。 */
+    bool                  ir_load_failed_oom = false;
 
     /* FileGate 资源上限（控制线程下发，来自 config 的安全与资源参数；
      * 此前引擎写死 256MiB / 16M 帧，config 里的同名字段从不生效） */
@@ -869,8 +875,8 @@ struct auradsp_handle_s {
         double dyn_z2[kMxMaxChannels] = {};
     } dyneq_b[3];
     /* 心理声学低音 one-pole 状态（RT 独占；系数值每块现算） */
-    float psy_lp_l = 0.0f, psy_lp_r = 0.0f;   /* cutoff LP */
-    float psy_sub_l = 0.0f, psy_sub_r = 0.0f; /* subfreq LP */
+    float psy_lp[kMxMaxChannels] = {};   /* cutoff LP（R-G04-2 逐声道） */
+    float psy_sub[kMxMaxChannels] = {};  /* subfreq LP（R-G04-2 逐声道） */
     /* 响度补偿状态（RT 独占；支持 8 声道） */
     float loud_lp[kMxMaxChannels] = {};
     float loud_hp[kMxMaxChannels] = {};
@@ -938,14 +944,15 @@ struct auradsp_handle_s {
     auradsp::HalfbandOversampler2x tube_os[kMxMaxChannels];
     float exc_dry[kMxMaxChannels][32] = {};
     int   exc_dry_pos[kMxMaxChannels] = {};
+    float exc_even_dc[kMxMaxChannels] = {};  /* R-G04-1：偶次项 v² 的 DC 跟踪（一极点 ~20Hz，去直流后混入） */
     bool  exc_zero_active = false;
     /* A-12：tube_mix<1 时干声延迟线，与 tube_os 的 21 样本群延迟对齐。
      * 只在 oversample 路径使用；容量 32 覆盖 21 样本。 */
     float tube_dry[kMxMaxChannels][32] = {};
     int   tube_dry_pos[kMxMaxChannels] = {};
-    auradsp::HalfbandOversampler2x psycho_os[2];
-    float psycho_dry[2][32] = {};
-    int   psycho_dry_pos[2] = {};
+    auradsp::HalfbandOversampler2x psycho_os[kMxMaxChannels];
+    float psycho_dry[kMxMaxChannels][32] = {};
+    int   psycho_dry_pos[kMxMaxChannels] = {};
     bool  psycho_zero_active = false;
 
     float* shelf_scratch = nullptr;   /* max_block*2，vendor 链前置处理用 */
@@ -1033,6 +1040,7 @@ void apply_tube(auradsp_handle h);
 void bassmono_process(auradsp_handle h, float* io, int frames);
 void bassmono_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void basspsycho_process(auradsp_handle h, float* io, int frames);
+void basspsycho_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void compute_latency(auradsp_handle h, double* out_ms);
 void dyneq_process(auradsp_handle h, float* io, int frames);
 void emit_viz(auradsp_handle h);
@@ -1042,6 +1050,13 @@ void filter_recalc(auradsp_handle h);
 void gate_process(auradsp_handle h, float* io, int frames);
 void haas_process(auradsp_handle h, float* io, int frames);
 auradsp_status load_ir_file(auradsp_handle h, const char* path);
+/* R-E02 故障注入缝（仅测试用）：>0 时，卷积 IR 装载路径的分配
+ * 逐次递减、命中归零的那一次返回 nullptr（模拟 OOM）。生产默认
+ * 0 = 永不干预。装载全在控制线程；RT 处理路径不经过
+ * conv_path_alloc、也不读本计数（测试以「处理不消耗计数」钉住）。
+ * 定义在 engine_convolver.cpp。 */
+extern std::atomic<int> g_conv_alloc_fail_countdown;
+void* conv_path_alloc(size_t bytes);
 void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);

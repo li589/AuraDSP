@@ -97,11 +97,16 @@ class _FactoryPreset {
   final String? description;
   final Map<String, dynamic> comp;
 
+  /// R-G04-4：非 comp 段的显式覆盖（深合并，comp 替换之后应用，
+  /// 故也可改 comp 段的个别键）。既有 8 份为空，保持原行为。
+  final Map<String, dynamic> extra;
+
   const _FactoryPreset({
     required this.name,
     required this.comp,
     this.category,
     this.description,
+    this.extra = const {},
   });
 }
 
@@ -198,6 +203,283 @@ final List<_FactoryPreset> _factories = [
       gains: const [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
     ),
   ),
+  // —— R-G04-4（2026-12-01）：四份创意预设，各只展示一个高级模块。
+  // comp 段对非压缩预设取中性值（与 Studio Flat Monitor 同），且
+  // 按既有契约 enable=false；展示段经 extra 显式启用。
+  _FactoryPreset(
+    name: 'Dynamic Tone Control',
+    category: '动态均衡',
+    description: '动态均衡起点：低/中/高三段按电平自动伸缩，听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'dyneq': {
+        'enable': true,
+        'low': {
+          'enable': true, 'freq': 120.0, 'q': 0.707, 'gain': 3.0,
+          'range': 6.0, 'threshold': -30.0, 'attack': 20.0, 'release': 120.0,
+        },
+        'mid': {
+          'enable': true, 'freq': 1000.0, 'q': 1.0, 'gain': -2.0,
+          'range': 5.0, 'threshold': -28.0, 'attack': 10.0, 'release': 100.0,
+        },
+        'high': {
+          'enable': true, 'freq': 6000.0, 'q': 0.707, 'gain': 2.5,
+          'range': 5.0, 'threshold': -30.0, 'attack': 2.0, 'release': 120.0,
+        },
+      },
+    },
+  ),
+  _FactoryPreset(
+    name: 'Immersive Acoustic Stage',
+    category: '空间混响',
+    description: '空间与混响协同的沉浸声场起点（非双耳），听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'spatial': {
+        'enable': true, 'style': 0, 'room': 0.8, 'width': 1.3,
+        'center': 0.8, 'mix': 0.8, 'elevation': 0.1, 'binaural': false,
+      },
+      'reverb': {
+        'enable': true, 'preset': -2, 'decay': 0.65, 'damp': 0.45,
+        'wet': 0.35, 'dry': 1.0, 'roomSize': 1.6, 'stereoWidth': 1.2,
+        'predelay': 20.0,
+      },
+    },
+  ),
+  _FactoryPreset(
+    name: 'Bus Compressor Glue',
+    category: '动态压限器',
+    description: '保守母线胶合起点：低比率慢时间常数；按出厂惯例压缩段默认关闭，加载后手动开启，听感待试听确认',
+    comp: _compOverride(
+      threshold: -20.0,
+      ratio: 2.5,
+      timeconstant: 0.25,
+      granularity: 2,
+      tfresolution: 1,
+      gains: const [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
+    ),
+  ),
+  _FactoryPreset(
+    name: 'Bass Mono Focus',
+    category: '低音管理',
+    description: '低频单声道聚焦起点：120Hz 以下仅 FL/FR 配对合并，听感待试听确认',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.5,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
+    ),
+    extra: const {
+      'bassmono': {'enable': true, 'freq': 120.0, 'pairs': 1, 'merge': 0},
+    },
+  ),
+  // 全局归零（2026-12-04，用户请求）：一切效果器数值回中性并关闭，
+  // 含后级限幅器——纯直通与重新调音的起点。visualizer 出厂节不参与应用。
+  _FactoryPreset(
+    name: 'All Effects Off',
+    category: '工具',
+    description: '全局归零：全部效果器参数回中性并关闭（含后级限幅），纯直通与重新调音的起点',
+    comp: _compOverride(
+      threshold: -30.0,
+      ratio: 1.0,
+      timeconstant: 0.20,
+      granularity: 1,
+      tfresolution: 1,
+      gains: const [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ),
+    extra: const {
+      'input': {'gain': 0.0, 'balanceL': 1.0, 'balanceR': 1.0},
+      'bass': {
+        'intensity': 0.0,
+        'mode': 0,
+        'cutoff': 120.0,
+        'harmonics': 0.0,
+        'harmonicBlend': 0.5,
+        'subFloor': 25.0,
+        'gain': 0.0,
+        'autoGain': false,
+        'outputGain': 0.0,
+        'enable': false,
+      },
+      'reverb': {
+        'preset': -1,
+        'decay': 0.5,
+        'damp': 0.5,
+        'wet': 0.0,
+        'dry': 1.0,
+        'roomSize': 1.0,
+        'stereoWidth': 1.0,
+        'predelay': 0.0,
+        'lfe': false,
+        'autoGain': false,
+        'outputGain': 0.0,
+        'enable': false,
+      },
+      'tube': {
+        'gain': 0.0,
+        'style': 0,
+        'compensation': 0.0,
+        'mix': 1.0,
+        'autoGain': false,
+        'outputGain': 0.0,
+        'oversample': true,
+        'enable': false,
+        'channels': 255,
+      },
+      'eq': {
+        'presetName': 'flat',
+        'bypass': false,
+        'autoGain': false,
+        'outputGain': 0.0,
+        'enable': false,
+        'channels': 255,
+        'gains': [
+          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ],
+      },
+      'stereo': {
+        'mix': 0.0,
+        'bandUsed': false,
+        'on': false,
+        'band0': 0.5,
+        'band1': 0.5,
+        'band2': 0.5,
+        'band3': 0.5,
+        'band4': 0.5,
+        'bands': [0.5, 0.5, 0.5, 0.5, 0.5],
+      },
+      'shelf': {'freq': 100.0, 'gain': 0.0, 'enable': false, 'channels': 255},
+      'bassmono': {'freq': 120.0, 'enable': false, 'pairs': 1, 'merge': 0},
+      'haas': {'delay': 12.0, 'mix': 0.0, 'side': 0, 'enable': false},
+      'exciter': {
+        'amount': 0.0,
+        'hifreq': 5000.0,
+        'even': 0.0,
+        'oversample': true,
+        'enable': false,
+        'channels': 247,
+      },
+      'spatial': {
+        'style': 0,
+        'room': 0.7,
+        'width': 1.0,
+        'center': 0.8,
+        'outgain': 0.0,
+        'autoGain': false,
+        'mix': 0.0,
+        'elevation': 0.0,
+        'binaural': false,
+        'headAzim': 0.0,
+        'headTrack': false,
+        'enable': false,
+      },
+      'gate': {
+        'threshold': -40.0,
+        'attack': 10.0,
+        'release': 100.0,
+        'hysteresis': 3.0,
+        'range': -60.0,
+        'hold': 10.0,
+        'autoGain': false,
+        'enable': false,
+        'channels': 255,
+      },
+      'deesser': {'freq': 6000.0, 'amount': 0.0, 'enable': false},
+      'dyneq': {
+        'attack': 2.0,
+        'release': 120.0,
+        'low': {
+          'attack': 20.0,
+          'release': 120.0,
+          'enable': false,
+          'freq': 120.0,
+          'q': 0.707,
+          'gain': 0.0,
+          'range': 6.0,
+          'threshold': -30.0,
+        },
+        'mid': {
+          'attack': 10.0,
+          'release': 100.0,
+          'enable': false,
+          'freq': 1000.0,
+          'q': 1.0,
+          'gain': 0.0,
+          'range': 6.0,
+          'threshold': -30.0,
+        },
+        'high': {
+          'attack': 2.0,
+          'release': 120.0,
+          'enable': false,
+          'freq': 6000.0,
+          'q': 0.707,
+          'gain': 0.0,
+          'range': 6.0,
+          'threshold': -30.0,
+        },
+        'enable': false,
+        'channels': 247,
+      },
+      'loudness': {'amount': 0.0, 'enable': false, 'channels': 255},
+      'filter': {
+        'type': 0,
+        'freq': 80.0,
+        'q': 0.707,
+        'enable': false,
+        'channels': 255,
+      },
+      'convolver': {'mix': 0.0, 'enable': false},
+      'ddc': {'enable': false},
+      'arbmag': {
+        'string': '',
+        'autoGain': false,
+        'outputGain': 0.0,
+        'enable': false,
+        'channels': 255,
+      },
+      // crossfeed：feed 的 schema 下限是 1.0 dB，且 mode 0（默认）会把
+      // feed/fcut 归一为 4.5/700；「归零」在这里等于回到这组默认值 + 关闭。
+      'crossfeed': {'fcut': 700.0, 'feed': 4.5, 'mode': 0, 'enable': false},
+      'liveprog': {
+        'enabled': false,
+        'codeHash': '',
+        'params': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      },
+      'liveprogmc': {
+        'enabled': false,
+        'codeHash': '',
+        'params': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      },
+      'post': {
+        'gain': 0.0,
+        'limiterEnable': false,
+        'release': 100.0,
+        'threshold': -0.1,
+        'link': true,
+        'lookahead': false,
+        'channels': 255,
+        'channelTrims': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      },
+    },
+  ),
 ];
 
 Map<String, dynamic> _readExistingParams(String name) {
@@ -222,8 +504,8 @@ Map<String, dynamic>? _readExistingMetadata(String name) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('生成 defaults.json 与 8 个出厂预设 JSON', () {
-    expect(_factories.length, 8);
+  test('生成 defaults.json 与 13 个出厂预设 JSON', () {
+    expect(_factories.length, 13);
     expect(
       _factories.map((factory) => '${factory.name}.json').toSet(),
       PresetLibrary.factoryAssetFiles.toSet(),
@@ -258,6 +540,12 @@ void main() {
         debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
       }
       merged['comp'] = factory.comp;
+      if (factory.extra.isNotEmpty) {
+        final withExtra = _deepMerge(merged, factory.extra);
+        merged
+          ..clear()
+          ..addAll(withExtra);
+      }
       File('$outDir/factory/${factory.name}.json').writeAsStringSync(
         enc.convert({
           'name': factory.name,

@@ -9,8 +9,14 @@ void main() {
         ['vaio', 'vbcallback', 'sysapo', 'asio']);
   });
 
-  test('android offers root/rootless', () {
-    expect(AudioModes.optionsFor('android'), ['root', 'rootless']);
+  test('android offers five modes (B3 + 2026-12-04 system_fx)', () {
+    expect(AudioModes.optionsFor('android'), [
+      'rootless',
+      'rootless_shizuku',
+      'system_fx',
+      'root',
+      'root_enhanced',
+    ]);
   });
 
   test('linux/macos offer the tentative trio', () {
@@ -222,6 +228,61 @@ void main() {
             pipelineOut: 'vaio',
             os: 'linux'),
         'system');
+  });
+
+  test('Android 模式（B3 + system_fx）：options, category, compose, normalize', () {
+    expect(AudioModes.optionsFor('android'), [
+      'rootless',
+      'rootless_shizuku',
+      'system_fx',
+      'root',
+      'root_enhanced',
+    ]);
+    expect(AudioModes.defaultFor('android'), 'rootless');
+    expect(AudioModes.categoryForMode('root'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('rootless'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('rootless_shizuku'),
+        AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('root_enhanced'),
+        AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('system_fx'),
+        AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('system'), AudioModes.categoryPlatform);
+
+    expect(AudioModes.normalize('root', 'android'), 'root');
+    expect(AudioModes.normalize('rootless_shizuku', 'android'),
+        'rootless_shizuku');
+    expect(AudioModes.normalize('system_fx', 'android'), 'system_fx');
+    expect(AudioModes.normalize('root_enhanced', 'android'), 'root_enhanced');
+    expect(AudioModes.normalize('vaio', 'android'), 'rootless');
+    expect(AudioModes.normalize(null, 'android'), 'rootless');
+
+    for (final id in [
+      'root',
+      'rootless',
+      'rootless_shizuku',
+      'system_fx',
+      'root_enhanced',
+    ]) {
+      expect(
+          AudioModes.composeMode(
+              category: AudioModes.categoryPlatform,
+              attachmentMode: id,
+              os: 'android'),
+          id);
+      expect(
+          AudioModes.composeMode(
+              category: AudioModes.categoryPipeline,
+              pipelineOut: id,
+              os: 'android'),
+          id);
+    }
+    expect(
+        AudioModes.composeMode(
+            category: AudioModes.categoryPipeline,
+            pipelineOut: 'vaio',
+            os: 'android'),
+        'rootless');
   });
 
   test('loopback source selection prefers sink monitor (snd-aloop)', () {

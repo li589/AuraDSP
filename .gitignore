@@ -27,6 +27,8 @@ venv/
 # CP-02（2026-11-01）：AURADSP_ENABLE_PLUGINS=OFF 的独立产物目录
 **/out-noplugins/
 **/build/
+**/build-*/
+**/CMakeFiles/
 # AuraVAIO 内核驱动 MSBuild 产物：两条轨各自的 x64/ 输出与其中的包目录
 # （AuraVaioDriver/、AuraVaioDriverLegacy/）。不用裸 **/x64/，避免误伤
 # 仓库里合法的 x64 资源目录。
@@ -82,9 +84,13 @@ engine/_scan_cache.json
 # 素材源 test/data/ab_gate_voice.wav / ab_limiter_drums.wav 正常入库）
 test/data/*.A.wav
 test/data/*.B.wav
-# 本地多声道测试素材（5.1/7.1/立体声 24 位测试文件，单件 12–15MB，
-# 2026-11-12 生成供本机实测，文件保留在开发机 test/data 下，不入库）
-test/data/*测试文件.wav
+# 本地多声道测试素材 WAV（5.1/7.1/立体声 24 位测试文件）纳入版本库；
+# REAPER 工程、备份与波形峰值缓存排除提交
+test/data/*.rpp
+test/data/*.rpp-bak
+test/data/Backups/
+test/data/peaks/
+*.reapeaks
 
 # --- 取证原始日志 / tombstone / logcat：一次性运行产物，体积大，不进版本控制 ---
 # 2026-10-31 清理：docs/forensics/2026-10-08_crash1/ 整目录（5 文件 / 36.05MB）

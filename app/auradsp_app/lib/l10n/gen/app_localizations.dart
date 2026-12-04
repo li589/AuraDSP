@@ -733,7 +733,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'超过阈值部分的衰减陡峭程度。数值越高压制越强（如 10:1 几乎成为限幅），数值越低声音动态越温和通透。'**
+  /// **'压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。'**
   String get compHintRatio;
 
   /// No description provided for @compHintRelease.
@@ -1393,7 +1393,7 @@ abstract class AppLocalizations {
   /// No description provided for @reverbHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'混响声的双耳立体声扩展度。让回声包围整个头部。'**
+  /// **'立体声宽度作用于混响湿声与干声的差值：1.0 不改变原始宽度，大于 1 时放大 M/S 侧分量加宽，最高 2.0。'**
   String get reverbHintWidth;
 
   /// No description provided for @reverbHintDamp.
@@ -1951,7 +1951,7 @@ abstract class AppLocalizations {
   /// No description provided for @themeAurora.
   ///
   /// In zh, this message translates to:
-  /// **'Aurora 氛围'**
+  /// **'Aura 极光'**
   String get themeAurora;
 
   /// No description provided for @language.
@@ -2151,6 +2151,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'测量用信号；停止后回到正式源'**
   String get testSrcHint;
+
+  /// No description provided for @testAndroidDirectHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。'**
+  String get testAndroidDirectHint;
 
   /// No description provided for @srcMp3.
   ///
@@ -3055,8 +3061,116 @@ abstract class AppLocalizations {
   /// No description provided for @aboutRefs.
   ///
   /// In zh, this message translates to:
-  /// **'参考核心项目'**
+  /// **'参考项目'**
   String get aboutRefs;
+
+  /// No description provided for @aboutDonateTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'赞助 / 打赏'**
+  String get aboutDonateTitle;
+
+  /// No description provided for @aboutDonatePlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'打赏链接与二维码尚未配置，后续将在此处展示。'**
+  String get aboutDonatePlaceholder;
+
+  /// No description provided for @aboutUsageCoreDsp.
+  ///
+  /// In zh, this message translates to:
+  /// **'核心算法'**
+  String get aboutUsageCoreDsp;
+
+  /// No description provided for @aboutUsageLinux.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 后端'**
+  String get aboutUsageLinux;
+
+  /// No description provided for @aboutUsageAndroid.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 方案'**
+  String get aboutUsageAndroid;
+
+  /// No description provided for @aboutUsageRewrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'现代重写'**
+  String get aboutUsageRewrite;
+
+  /// No description provided for @aboutUsagePluginHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件宿主'**
+  String get aboutUsagePluginHost;
+
+  /// No description provided for @aboutUsagePluginStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件标准'**
+  String get aboutUsagePluginStandard;
+
+  /// No description provided for @aboutUsagePluginCompat.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件兼容'**
+  String get aboutUsagePluginCompat;
+
+  /// No description provided for @aboutUsageApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统 APO'**
+  String get aboutUsageApo;
+
+  /// No description provided for @aboutUsageDspAlgo.
+  ///
+  /// In zh, this message translates to:
+  /// **'效果算法'**
+  String get aboutUsageDspAlgo;
+
+  /// No description provided for @aboutUsageChain.
+  ///
+  /// In zh, this message translates to:
+  /// **'效果链'**
+  String get aboutUsageChain;
+
+  /// No description provided for @aboutUsageSpatial.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间声场'**
+  String get aboutUsageSpatial;
+
+  /// No description provided for @aboutUsageVirtualDriver.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟驱动'**
+  String get aboutUsageVirtualDriver;
+
+  /// No description provided for @aboutUsageAsioSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 同步'**
+  String get aboutUsageAsioSync;
+
+  /// No description provided for @aboutUsageVisualizer.
+  ///
+  /// In zh, this message translates to:
+  /// **'可视化'**
+  String get aboutUsageVisualizer;
+
+  /// No description provided for @aboutUsageMilkdrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'MilkDrop 引擎'**
+  String get aboutUsageMilkdrop;
+
+  /// No description provided for @aboutUsageAppRef.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用参考'**
+  String get aboutUsageAppRef;
 
   /// No description provided for @aboutOpenFailed.
   ///
@@ -3219,6 +3333,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'仍可在右上角选择本地 LRC 文件手动加载歌词'**
   String get visualizerLyricsUnsupportedHint;
+
+  /// No description provided for @visualizerLyricsGrantAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'授予通知使用权'**
+  String get visualizerLyricsGrantAccess;
+
+  /// No description provided for @visualizerLyricsPermissionHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 需要「通知使用权」才能读取正在播放的歌曲信息'**
+  String get visualizerLyricsPermissionHint;
 
   /// No description provided for @visualizerLyricsSource.
   ///
@@ -3613,14 +3739,26 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerPickMilkdropFile.
   ///
   /// In zh, this message translates to:
-  /// **'打开单个预设 (.milk)'**
+  /// **'打开预设'**
   String get visualizerPickMilkdropFile;
 
   /// No description provided for @visualizerPickMilkdropFolder.
   ///
   /// In zh, this message translates to:
-  /// **'导入预设包文件夹'**
+  /// **'导入文件夹'**
   String get visualizerPickMilkdropFolder;
+
+  /// No description provided for @visualizerOpenPresetAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开'**
+  String get visualizerOpenPresetAction;
+
+  /// No description provided for @visualizerImportFolderAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入'**
+  String get visualizerImportFolderAction;
 
   /// No description provided for @visualizerCategoryNative.
   ///
@@ -3853,7 +3991,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpCompiledIdle.
   ///
   /// In zh, this message translates to:
-  /// **'已编译 · 点击顶栏应用生效'**
+  /// **'点击顶栏应用生效'**
   String get lpCompiledIdle;
 
   /// No description provided for @lpLibraryEmpty.
@@ -4329,6 +4467,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'谐波注入量'**
   String get bassHarmonics;
+
+  /// No description provided for @bassHarmonicsInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。'**
+  String get bassHarmonicsInfo;
 
   /// No description provided for @bassBlend.
   ///
@@ -4870,6 +5014,18 @@ abstract class AppLocalizations {
   /// **'取频点'**
   String get exciterHifreq;
 
+  /// No description provided for @exciterEven.
+  ///
+  /// In zh, this message translates to:
+  /// **'偶次谐波'**
+  String get exciterEven;
+
+  /// No description provided for @exciterEvenInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'在生成的谐波中混入偶次谐波（2 次、4 次），音色更暖、带电子管味。0 时只有奇次谐波。'**
+  String get exciterEvenInfo;
+
   /// No description provided for @exciterHifreqInfo.
   ///
   /// In zh, this message translates to:
@@ -5253,6 +5409,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'DSP输出'**
   String get inputStageOut;
+
+  /// No description provided for @inputMeterIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入'**
+  String get inputMeterIn;
+
+  /// No description provided for @inputMeterOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出'**
+  String get inputMeterOut;
 
   /// No description provided for @chainStagePreDsp.
   ///
@@ -6067,7 +6235,7 @@ abstract class AppLocalizations {
   /// No description provided for @compTransferIllustrative.
   ///
   /// In zh, this message translates to:
-  /// **'全局传输曲线示意'**
+  /// **'传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平'**
   String get compTransferIllustrative;
 
   /// No description provided for @compModePairBadge.
@@ -6121,31 +6289,31 @@ abstract class AppLocalizations {
   /// No description provided for @arbmagPresetFlat.
   ///
   /// In zh, this message translates to:
-  /// **'平直 (Flat)'**
+  /// **'平直'**
   String get arbmagPresetFlat;
 
   /// No description provided for @arbmagPresetHarman.
   ///
   /// In zh, this message translates to:
-  /// **'Harman 目标曲线'**
+  /// **'Harman曲线'**
   String get arbmagPresetHarman;
 
   /// No description provided for @arbmagPresetDiffuse.
   ///
   /// In zh, this message translates to:
-  /// **'扩散场 (Diffuse-Field)'**
+  /// **'扩散场'**
   String get arbmagPresetDiffuse;
 
   /// No description provided for @arbmagImport.
   ///
   /// In zh, this message translates to:
-  /// **'导入文件'**
+  /// **'导入'**
   String get arbmagImport;
 
   /// No description provided for @arbmagPaste.
   ///
   /// In zh, this message translates to:
-  /// **'剪贴板粘贴'**
+  /// **'粘贴'**
   String get arbmagPaste;
 
   /// No description provided for @arbmagClear.
@@ -6169,7 +6337,7 @@ abstract class AppLocalizations {
   /// No description provided for @arbmagApply.
   ///
   /// In zh, this message translates to:
-  /// **'应用代码'**
+  /// **'应用'**
   String get arbmagApply;
 
   /// No description provided for @crossfeedTitle.
@@ -6385,7 +6553,7 @@ abstract class AppLocalizations {
   /// No description provided for @pathPickerBrowse.
   ///
   /// In zh, this message translates to:
-  /// **'浏览...'**
+  /// **'浏览'**
   String get pathPickerBrowse;
 
   /// No description provided for @pathPickerClear.
@@ -6664,6 +6832,12 @@ abstract class AppLocalizations {
   /// **'文件'**
   String get lpMenuFile;
 
+  /// No description provided for @lpMenuMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多'**
+  String get lpMenuMore;
+
   /// No description provided for @lpFileNewBlank.
   ///
   /// In zh, this message translates to:
@@ -6793,19 +6967,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpTabScriptSliders.
   ///
   /// In zh, this message translates to:
-  /// **'脚本参数'**
+  /// **'参数'**
   String get lpTabScriptSliders;
 
   /// No description provided for @lpTabInputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输入通道 (8)'**
+  /// **'输入'**
   String get lpTabInputChannels;
 
   /// No description provided for @lpTabOutputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输出通道 (8)'**
+  /// **'输出'**
   String get lpTabOutputChannels;
 
   /// No description provided for @lpInputTrimHint.
@@ -7065,6 +7239,324 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未找到可用的预设目录'**
   String get milkdropEmptyLibrary;
+
+  /// No description provided for @milkdropBuiltinRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get milkdropBuiltinRoot;
+
+  /// No description provided for @milkdropFolderColumn.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹'**
+  String get milkdropFolderColumn;
+
+  /// No description provided for @milkdropEmptyColumn.
+  ///
+  /// In zh, this message translates to:
+  /// **'空'**
+  String get milkdropEmptyColumn;
+
+  /// No description provided for @milkdropPresetLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设库'**
+  String get milkdropPresetLibrary;
+
+  /// No description provided for @milkdropAddPresetDirectory.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加 MilkDrop 预设目录'**
+  String get milkdropAddPresetDirectory;
+
+  /// No description provided for @androidModeRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root'**
+  String get androidModeRoot;
+
+  /// No description provided for @androidModeRootless.
+  ///
+  /// In zh, this message translates to:
+  /// **'Rootless'**
+  String get androidModeRootless;
+
+  /// No description provided for @androidModePlain.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通独占'**
+  String get androidModePlain;
+
+  /// No description provided for @androidModeShizukuShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku'**
+  String get androidModeShizukuShort;
+
+  /// No description provided for @androidModeClassic.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典'**
+  String get androidModeClassic;
+
+  /// No description provided for @androidModeEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强'**
+  String get androidModeEnhanced;
+
+  /// No description provided for @androidModeSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局'**
+  String get androidModeSystemFx;
+
+  /// No description provided for @androidModeSystemFxDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'免捕获·无重叠·系统内置效果'**
+  String get androidModeSystemFxDesc;
+
+  /// No description provided for @androidModeSystemFxHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。'**
+  String get androidModeSystemFxHint;
+
+  /// No description provided for @androidModePlainDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获并独占输出，无需 Root'**
+  String get androidModePlainDesc;
+
+  /// No description provided for @exclusiveNoticeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通独占模式说明'**
+  String get exclusiveNoticeTitle;
+
+  /// No description provided for @exclusiveNoticeMediaTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'媒体'**
+  String get exclusiveNoticeMediaTag;
+
+  /// No description provided for @exclusiveNoticeAlarmTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'闹钟'**
+  String get exclusiveNoticeAlarmTag;
+
+  /// No description provided for @exclusiveNoticeMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'媒体音频输入：捕获媒体应用正在播放的声音进行处理。'**
+  String get exclusiveNoticeMedia;
+
+  /// No description provided for @exclusiveNoticeAlarm.
+  ///
+  /// In zh, this message translates to:
+  /// **'闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。'**
+  String get exclusiveNoticeAlarm;
+
+  /// No description provided for @exclusiveNoticeMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。'**
+  String get exclusiveNoticeMuted;
+
+  /// No description provided for @exclusiveNoticeConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已了解'**
+  String get exclusiveNoticeConfirm;
+
+  /// No description provided for @exclusiveNoticeWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'{seconds} 秒后可确认'**
+  String exclusiveNoticeWait(int seconds);
+
+  /// No description provided for @androidModeShizukuDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'只处理勾选的应用（需 Shizuku）'**
+  String get androidModeShizukuDesc;
+
+  /// No description provided for @androidModeClassicDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'全系统接管，模块注册后无需后台服务'**
+  String get androidModeClassicDesc;
+
+  /// No description provided for @androidModeEnhancedPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'按应用名单处理（待开放）'**
+  String get androidModeEnhancedPending;
+
+  /// No description provided for @androidModeClassicHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。'**
+  String get androidModeClassicHint;
+
+  /// No description provided for @androidRootUnavailableHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Root 授权或系统模块：请先安装 AuraDSP Engine（Magisk / KSU）模块并允许 Root。'**
+  String get androidRootUnavailableHint;
+
+  /// No description provided for @androidModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'两种接入形态：Rootless 免 Root 捕获处理其他应用的声音；Root 依赖系统效果模块，接管全系统音频。'**
+  String get androidModeHint;
+
+  /// No description provided for @androidPendingServiceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。'**
+  String get androidPendingServiceHint;
+
+  /// No description provided for @androidModeShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'Rootless · Shizuku'**
+  String get androidModeShizuku;
+
+  /// No description provided for @androidModeRootEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root · 增强'**
+  String get androidModeRootEnhanced;
+
+  /// No description provided for @androidShizukuNotInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Shizuku，请先安装 Shizuku App'**
+  String get androidShizukuNotInstalled;
+
+  /// No description provided for @androidShizukuNotRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已安装但未运行，请先启动 Shizuku'**
+  String get androidShizukuNotRunning;
+
+  /// No description provided for @androidShizukuNotGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未授权 AuraDSP 使用 Shizuku'**
+  String get androidShizukuNotGranted;
+
+  /// No description provided for @androidShizukuReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已就绪：可只处理勾选的应用'**
+  String get androidShizukuReady;
+
+  /// No description provided for @androidShizukuRequest.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求授权'**
+  String get androidShizukuRequest;
+
+  /// No description provided for @androidShizukuOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开 Shizuku'**
+  String get androidShizukuOpen;
+
+  /// No description provided for @androidShizukuRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新出声应用'**
+  String get androidShizukuRefresh;
+
+  /// No description provided for @androidSessionsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前出声应用'**
+  String get androidSessionsTitle;
+
+  /// No description provided for @androidSessionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无正在播放的应用'**
+  String get androidSessionsEmpty;
+
+  /// No description provided for @androidSessionsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'不勾选任何应用 = 处理全部；改动在下次开启处理时生效'**
+  String get androidSessionsHint;
+
+  /// No description provided for @androidSessionBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'该应用禁止捕获'**
+  String get androidSessionBlocked;
+
+  /// No description provided for @androidRootPendingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。'**
+  String get androidRootPendingHint;
+
+  /// No description provided for @androidCaptureLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获与挂载'**
+  String get androidCaptureLabel;
+
+  /// No description provided for @androidBackendEngineTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 引擎核心'**
+  String get androidBackendEngineTitle;
+
+  /// No description provided for @androidRootModuleTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 系统模块（Magisk / KSU）'**
+  String get androidRootModuleTitle;
+
+  /// No description provided for @androidRootModulePending.
+  ///
+  /// In zh, this message translates to:
+  /// **'需安装 AuraDSP Engine 模块（安装指南见设置文档）'**
+  String get androidRootModulePending;
+
+  /// No description provided for @androidRootModuleInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已安装并注册（/vendor/lib64/soundfx）'**
+  String get androidRootModuleInstalled;
+
+  /// No description provided for @androidUsbDacTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'USB DAC 独占直通'**
+  String get androidUsbDacTitle;
+
+  /// No description provided for @androidUsbDacReserved.
+  ///
+  /// In zh, this message translates to:
+  /// **'专有输出通道预留（M-A6 规划）'**
+  String get androidUsbDacReserved;
+
+  /// No description provided for @androidEngineReadyStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地引擎就绪（可启动 Rootless 捕获处理）'**
+  String get androidEngineReadyStatus;
+
+  /// No description provided for @androidEngineLoadingStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在初始化本地 DSP 引擎'**
+  String get androidEngineLoadingStatus;
 }
 
 class _AppLocalizationsDelegate

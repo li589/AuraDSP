@@ -157,6 +157,10 @@ void main() {
           'sampleRate': 44100,
           'maxBlockFrames': 512,
           'audioMode': 'asio',
+          // B5b：Shizuku per-app 处理名单（uid 列表）持久化键。
+          'androidCaptureUids': <int>[],
+          // 普通独占说明确认标记（首次 3 秒阅读，确认后落盘）。
+          'rootlessExclusiveNoticeSeen': false,
           'linuxAudioBackend': 'alsa',
           'alsaOutputDevice': 'hw:1,0',
           'alsaCaptureDevice': 'hw:2,0',
@@ -296,7 +300,7 @@ void main() {
       final presets = PresetLibrary.listAll();
       final factoryPresets = presets.where((p) => p.isFactory).toList();
 
-      expect(factoryPresets.length, 8);
+      expect(factoryPresets.length, 13);
       final names = factoryPresets.map((p) => p.name).toSet();
       expect(names, {
         'Pop Vocal Clarity',
@@ -307,6 +311,11 @@ void main() {
         'Studio Flat Monitor',
         'Vocal Glue',
         'Master Bus Control',
+        'Dynamic Tone Control',
+        'Immersive Acoustic Stage',
+        'Bus Compressor Glue',
+        'Bass Mono Focus',
+        'All Effects Off',
       });
     });
 
@@ -1085,9 +1094,12 @@ void main() {
       for (final sig in setters) {
         final i = lib.indexOf(sig);
         expect(i, greaterThan(-1), reason: '找不到 setter: $sig');
-        // 窗口末端夹紧：state_vb_asio 位于聚合源码尾部，setter
-        // 距文件尾不足 3000 字符时 substring 会越界（S6 自审发现）。
-        final end = i + 3000 > lib.length ? lib.length : i + 3000;
+        // 窗口 = 该 setter 的函数体（到下一个类方法声明为止）。原先固定
+        // 3000 字符在 setAudioMode 加入 systemFx 效果策略后已不够（真实
+        // persistRoutingChange 就在函数体内，却被窗口截掉误报）。窗口
+        // 止于下一个方法，避免把后一个 setter 的落盘误当成本 setter 的。
+        final nextMethod = lib.indexOf('\n  void ', i + sig.length);
+        final end = nextMethod < 0 ? lib.length : nextMethod;
         final window = lib.substring(i, end);
         expect(window.contains('persistRoutingChange()'), isTrue,
             reason: '$sig 必须经 persistRoutingChange 落盘（第五轮 S1）');

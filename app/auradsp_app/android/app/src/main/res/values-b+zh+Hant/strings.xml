@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 繁体（zh-Hant）资源：Android 7+ 对带 script 的 locale（zh-Hant-TW）
+     按 b+zh+Hant 精确匹配，仅给 values-zh 会在这一档落到默认英文
+     （D2 一加 zh-Hant-TW 实测：通知文案显示英文）。 -->
+<resources>
+    <string name="app_name">AuraDSP</string>
+    <string name="notif_channel_name">後台服務</string>
+    <string name="notif_channel_desc">AuraDSP 不在前景時保持程序存活。</string>
+    <string name="notif_keepalive_text">閒置 · 音訊引擎待命</string>
+    <string name="notif_capture_text">處理中 · 正在擷取系統音訊</string>
+    <string name="saf_import_failed">無法匯入所選檔案。</string>
+</resources>

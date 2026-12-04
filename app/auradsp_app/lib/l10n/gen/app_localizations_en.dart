@@ -380,7 +380,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Steepness of gain reduction above threshold. Higher = stronger (10:1 approaches limiting); lower = gentler, more open dynamics.';
+      'Ratio 4.0 means: for every 4 dB above the threshold, the output only rises 1 dB. Higher values compress harder (10 approaches limiting); lower values keep more dynamics.';
 
   @override
   String get compHintRelease =>
@@ -777,7 +777,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reverbHintWidth =>
-      'Binaural width of the reverb; wraps echoes around the head.';
+      'Stereo width applied to the reverb wet difference: 1.0 keeps the original width; above 1.0 the M/S side component is amplified, up to 2.0.';
 
   @override
   String get reverbHintDamp =>
@@ -1210,6 +1210,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get testSrcHint =>
       'Signals for measurement; stopping returns to the formal source';
+
+  @override
+  String get testAndroidDirectHint =>
+      'Android direct monitoring: plays through the system player, bypassing the local effect chain. Root classic / System-wide modes still process it via system effects; Plain exclusive mutes media volume (silence is expected).';
 
   @override
   String get srcMp3 => 'Open MP3 File';
@@ -1706,7 +1710,62 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutLicense => 'License';
 
   @override
-  String get aboutRefs => 'Built on';
+  String get aboutRefs => 'Reference projects';
+
+  @override
+  String get aboutDonateTitle => 'Support / Donate';
+
+  @override
+  String get aboutDonatePlaceholder =>
+      'Donation link and QR code are not configured yet; they will appear here.';
+
+  @override
+  String get aboutUsageCoreDsp => 'Core DSP';
+
+  @override
+  String get aboutUsageLinux => 'Linux backend';
+
+  @override
+  String get aboutUsageAndroid => 'Android approach';
+
+  @override
+  String get aboutUsageRewrite => 'Modern rewrite';
+
+  @override
+  String get aboutUsagePluginHost => 'Plugin host';
+
+  @override
+  String get aboutUsagePluginStandard => 'Plugin standard';
+
+  @override
+  String get aboutUsagePluginCompat => 'Plugin compatibility';
+
+  @override
+  String get aboutUsageApo => 'System APO';
+
+  @override
+  String get aboutUsageDspAlgo => 'DSP algorithms';
+
+  @override
+  String get aboutUsageChain => 'Effect chain';
+
+  @override
+  String get aboutUsageSpatial => 'Spatial audio';
+
+  @override
+  String get aboutUsageVirtualDriver => 'Virtual driver';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO sync';
+
+  @override
+  String get aboutUsageVisualizer => 'Visualizer';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDrop engine';
+
+  @override
+  String get aboutUsageAppRef => 'App reference';
 
   @override
   String get aboutOpenFailed =>
@@ -1795,6 +1854,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get visualizerLyricsUnsupportedHint =>
       'You can still pick a local LRC file from the top-right action';
+
+  @override
+  String get visualizerLyricsGrantAccess => 'Grant notification access';
+
+  @override
+  String get visualizerLyricsPermissionHint =>
+      'Android needs notification access to read the playing track info';
 
   @override
   String get visualizerLyricsSource => 'Lyrics source';
@@ -2019,6 +2085,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerPickMilkdropFolder => 'Import Preset Directory';
 
   @override
+  String get visualizerOpenPresetAction => 'Open';
+
+  @override
+  String get visualizerImportFolderAction => 'Import';
+
+  @override
   String get visualizerCategoryNative => 'Native Styles';
 
   @override
@@ -2141,7 +2213,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpRenameTitle => 'Rename script';
 
   @override
-  String get lpCompiledIdle => 'Compiled · Click Apply in toolbar to run';
+  String get lpCompiledIdle => 'Click Apply in toolbar to run';
 
   @override
   String get lpLibraryEmpty =>
@@ -2399,6 +2471,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bassHarmonics => 'Harmonics';
+
+  @override
+  String get bassHarmonicsInfo =>
+      'Psychoacoustic bass: synthesizes harmonics of the low band so small speakers suggest deep bass. In discrete multichannel mode it runs independently on every channel.';
 
   @override
   String get bassBlend => 'Harmonic Blend';
@@ -2685,6 +2761,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exciterHifreq => 'Pickup freq';
 
   @override
+  String get exciterEven => 'Even harmonics';
+
+  @override
+  String get exciterEvenInfo =>
+      'Blends even-order harmonics (2nd, 4th) into the generated harmonics for a warmer, tube-like tone. 0 keeps odd-only harmonics.';
+
+  @override
   String get exciterHifreqInfo =>
       'Harmonics from content above this freq only. Go lower for MP3s lacking highs, higher for harsh sibilance.';
 
@@ -2891,6 +2974,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP Output';
+
+  @override
+  String get inputMeterIn => 'Input';
+
+  @override
+  String get inputMeterOut => 'Output';
 
   @override
   String get chainStagePreDsp => 'Pre-DSP';
@@ -3357,7 +3446,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compTransferIllustrative =>
-      'Global transfer curve is illustrative';
+      'Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR';
 
   @override
   String get compModePairBadge => 'Pair Mode';
@@ -3392,13 +3481,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get arbmagPresetFlat => 'Flat';
 
   @override
-  String get arbmagPresetHarman => 'Harman Target';
+  String get arbmagPresetHarman => 'Harman Curve';
 
   @override
-  String get arbmagPresetDiffuse => 'Diffuse-Field';
+  String get arbmagPresetDiffuse => 'Diffuse Field';
 
   @override
-  String get arbmagImport => 'Import File';
+  String get arbmagImport => 'Import';
 
   @override
   String get arbmagPaste => 'Paste';
@@ -3414,7 +3503,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ Code Editor';
 
   @override
-  String get arbmagApply => 'Apply Code';
+  String get arbmagApply => 'Apply';
 
   @override
   String get crossfeedTitle => 'Crossfeed';
@@ -3680,6 +3769,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpMenuFile => 'File';
 
   @override
+  String get lpMenuMore => 'More';
+
+  @override
   String get lpFileNewBlank => 'New Blank Script';
 
   @override
@@ -3897,4 +3989,186 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => 'No preset folder found';
+
+  @override
+  String get milkdropBuiltinRoot => 'Built-in';
+
+  @override
+  String get milkdropFolderColumn => 'Folders';
+
+  @override
+  String get milkdropEmptyColumn => 'Empty';
+
+  @override
+  String get milkdropPresetLibrary => 'Preset Library';
+
+  @override
+  String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
+
+  @override
+  String get androidModeRoot => 'Root';
+
+  @override
+  String get androidModeRootless => 'Rootless';
+
+  @override
+  String get androidModePlain => 'Exclusive';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => 'Classic';
+
+  @override
+  String get androidModeEnhanced => 'Enhanced';
+
+  @override
+  String get androidModeSystemFx => 'System Global';
+
+  @override
+  String get androidModeSystemFxDesc =>
+      'No capture · no overlap · built-in effects';
+
+  @override
+  String get androidModeSystemFxHint =>
+      'Processes the global output in place via the system DynamicsProcessing effect: only EQ/bass/compressor/limiter approximations apply; other effects are excluded. Conflicts with Poweramp EQ, Wavelet and similar global-effect apps.';
+
+  @override
+  String get androidModePlainDesc =>
+      'Capture and exclusive output, no root needed';
+
+  @override
+  String get exclusiveNoticeTitle => 'About Plain Exclusive Mode';
+
+  @override
+  String get exclusiveNoticeMediaTag => 'Media';
+
+  @override
+  String get exclusiveNoticeAlarmTag => 'Alarm';
+
+  @override
+  String get exclusiveNoticeMedia =>
+      'Media audio input: captures and processes the audio playing from media apps.';
+
+  @override
+  String get exclusiveNoticeAlarm =>
+      'Alarm audio output: processed sound is played through the ALARM stream, unaffected by silent mode or Do Not Disturb.';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      'While exclusive mode is active, media volume is forced to 0 and restored when processing stops. It cannot start if both notification and alarm streams are unavailable.';
+
+  @override
+  String get exclusiveNoticeConfirm => 'Got it';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return 'Confirm in ${seconds}s';
+  }
+
+  @override
+  String get androidModeShizukuDesc =>
+      'Process only the selected apps (needs Shizuku)';
+
+  @override
+  String get androidModeClassicDesc =>
+      'System-wide takeover via the effect module, no background service';
+
+  @override
+  String get androidModeEnhancedPending => 'Per-app allowlist (coming soon)';
+
+  @override
+  String get androidModeClassicHint =>
+      'While on, all system audio is processed by AuraDSP; turn the power off to restore the original sound.';
+
+  @override
+  String get androidRootUnavailableHint =>
+      'Root access or the system module was not detected. Install the AuraDSP Engine (Magisk / KSU) module and allow root first.';
+
+  @override
+  String get androidModeHint =>
+      'Two access forms: Rootless captures and processes other apps\' playback without root; Root relies on the system effect module to take over all system audio.';
+
+  @override
+  String get androidPendingServiceHint =>
+      'Tap the bottom power control and follow the microphone and screen-capture prompts. After consent, playback from other apps can be processed.';
+
+  @override
+  String get androidModeShizuku => 'Rootless · Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root · Enhanced';
+
+  @override
+  String get androidShizukuNotInstalled =>
+      'Shizuku is not installed. Please install the Shizuku app first.';
+
+  @override
+  String get androidShizukuNotRunning =>
+      'Shizuku is installed but not running. Please start Shizuku first.';
+
+  @override
+  String get androidShizukuNotGranted =>
+      'AuraDSP is not authorized to use Shizuku yet.';
+
+  @override
+  String get androidShizukuReady =>
+      'Shizuku ready: only the checked apps will be processed';
+
+  @override
+  String get androidShizukuRequest => 'Request authorization';
+
+  @override
+  String get androidShizukuOpen => 'Open Shizuku';
+
+  @override
+  String get androidShizukuRefresh => 'Refresh playing apps';
+
+  @override
+  String get androidSessionsTitle => 'Currently playing apps';
+
+  @override
+  String get androidSessionsEmpty => 'No app is playing right now';
+
+  @override
+  String get androidSessionsHint =>
+      'No selection = process everything; changes apply the next time processing starts';
+
+  @override
+  String get androidSessionBlocked => 'This app blocks capture';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root mode requires the system effect module. Install the AuraDSP Engine (Magisk / KSU) module first.';
+
+  @override
+  String get androidCaptureLabel => 'Capture & hook';
+
+  @override
+  String get androidBackendEngineTitle => 'Android DSP Core';
+
+  @override
+  String get androidRootModuleTitle => 'Root Module (Magisk / KSU)';
+
+  @override
+  String get androidRootModulePending =>
+      'Requires the AuraDSP Engine module (see setup guide)';
+
+  @override
+  String get androidRootModuleInstalled =>
+      'Installed and registered (/vendor/lib64/soundfx)';
+
+  @override
+  String get androidUsbDacTitle => 'HiFi USB DAC Direct';
+
+  @override
+  String get androidUsbDacReserved => 'Direct output hook reserved (M-A6)';
+
+  @override
+  String get androidEngineReadyStatus =>
+      'Local engine ready (Rootless capture can start)';
+
+  @override
+  String get androidEngineLoadingStatus => 'Initializing local DSP core';
 }

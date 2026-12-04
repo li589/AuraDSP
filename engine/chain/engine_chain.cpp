@@ -105,6 +105,45 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (h->p.spatial_enable.load(std::memory_order_relaxed)) {
         ms += LatencyMs(kLatSpatial, lat_sr);
     }
+    /* R-M03：自研过采样级（激励器 / 心理声学低音）的半带 FIR 群延迟
+     * kLatencySamples=21 样本——过采样湿声滞后 21 样本、干声被同长度
+     * 延迟对齐，故整级附加延迟恰为 21 样本。两级都在 ASRC 之外处理
+     * **设备率**样本（P-029），按设备采样率 sr 换算，不用工作率。
+     * 门控与处理函数的零量早退口径一致：量为 0 时恒等直通、无延迟，
+     * 不得计费；过采样关时同样不计。 */
+    if (h->p.exciter_enable.load(std::memory_order_relaxed) &&
+        h->p.exciter_oversample.load(std::memory_order_relaxed) &&
+        h->p.exciter_amount.load(std::memory_order_relaxed) > 0.0f) {
+        ms += FramesToMs((double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+    }
+    if (h->p.bass_enable.load(std::memory_order_relaxed) &&
+        h->p.bass_oversample.load(std::memory_order_relaxed) &&
+        h->p.bass_harmonics.load(std::memory_order_relaxed) > 0.0f &&
+        h->p.bass_harmonicblend.load(std::memory_order_relaxed) > 0.0f) {
+        ms += FramesToMs((double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+    }
+    /* R-M03 同类项（2026-12-01 晚，user 裁定修复）：离散 MC 路径的
+     * tube_process_mc 在 tube.oversample 开时湿声走同一过采样器，
+     * 整级附加延迟 21 样本（设备率域）：mix∈(0,1) 时干声被同长
+     * 延迟对齐、mix=1 时湿声本身滞后 21；mix=0 时干声直通不计。
+     * 门控与分发/处理函数的早退口径一致：仅离散模式（矩阵走立体
+     * 声链 vendor tube、双耳折叠同）、掩码须与当前声道数相交。 */
+    if (mcIndependent &&
+        !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
+          h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+          h->channel_count.load(std::memory_order_relaxed) >= 4) &&
+        h->p.tube_enable.load(std::memory_order_relaxed) &&
+        h->p.tube_oversample.load(std::memory_order_relaxed) &&
+        h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t tmask =
+            (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
+        if (lat_ch > 0 && lat_ch <= 8 &&
+            (tmask & ((1u << lat_ch) - 1u)) != 0) {
+            ms += FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, sr);
+        }
+    }
     /* D7：ASRC 中转环形缓冲的结构延迟（实测其它部分落在噪声内，见头注释）。
      * 只在 ASRC 真正启用时计入，否则 inFs==fs、该式为 0 也无意义。 */
     if (h->jdsp.enableASRC) {
@@ -353,13 +392,11 @@ void reset_channel_state_rt(auradsp_handle h) {
         h->bm_lp[c] = 0.0f;
     }
     h->bm_reinit.store(0, std::memory_order_relaxed);
-    h->psy_lp_l = 0.0f;
-    h->psy_lp_r = 0.0f;
-    h->psy_sub_l = 0.0f;
-    h->psy_sub_r = 0.0f;
-    h->psycho_os[0].reset();
-    h->psycho_os[1].reset();
-    for (int c = 0; c < 2; ++c) {
+    /* R-G04-2：psycho 状态逐声道化，复位覆盖全部 8 声道。 */
+    for (int c = 0; c < kMxMaxChannels; ++c) {
+        h->psy_lp[c] = 0.0f;
+        h->psy_sub[c] = 0.0f;
+        h->psycho_os[c].reset();
         for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
         h->psycho_dry_pos[c] = 0;
     }
@@ -684,9 +721,23 @@ void apply_comp(auradsp_handle h) {
          * 几何后才更新——按 active 判读则「先设几何、再设 comp 参数」
          * 的宿主序列永远在旧模式下建表，且此后无任何重提交触发点。
          * pending 是宿主已提交的拓扑意图，RT 首块即收敛到它；过渡的
-         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。 */
+         * 几个块沿用旧表，与模式切换本身的通道状态复位同量级。
+         * R-C04-A（2026-12-01）补漏：双耳折叠是第三条消费路径——
+         * auradsp_process 的派发在 spatial.binaural && spatial.enable
+         * && 声道数>=4 时（与 channels.mode 无关）把全流折成双耳立体
+         * 声对并复用完整立体声链，comp 随之在 jdsp.fs 工作率消费，
+         * 而非 comp_process_mc 的设备率。旧判读只看 pending_mode，
+         * 离散+双耳时按设备率建表、按工作率消费，96k 实测压缩深度
+         * 由 ~0.08 塌到 0.28（smoke_mc_comp_binaural_rate 钉住）。
+         * 折叠判读与 RT 派发同式，声道数取 pending（同上纪律）；
+         * 双耳/空间开关变化时由 hook_spatial_* 重提交使表率收敛。 */
+        const bool binaural_fold =
+            h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+            h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            h->pending_channels.load(std::memory_order_relaxed) >= 4;
         const bool discrete_mc =
-            h->pending_mode.load(std::memory_order_relaxed) != 0;
+            h->pending_mode.load(std::memory_order_relaxed) != 0 &&
+            !binaural_fold;
         const float table_fs = discrete_mc
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
@@ -1168,6 +1219,10 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         }
     }
     CompressorProcessBlockEnd(&h->jdsp);
+    /* R-H02 计量口径：gr.comp = 本块**所选声道的最大 GR**（vendor
+     * jdsp.comp_gr 是块内最大值累加器，逐声道/逐对处理后取 max、
+     * 块首清零），与 FL/FR 无关；UI 输入球是 FL/FR 电平，两者口径
+     * 已在 comp 卡脚注文案中明示。契约：smoke_mc_comp_gr.py。 */
     h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
                      std::memory_order_relaxed);
 }
@@ -1619,7 +1674,9 @@ static inline void final_sample_guard(float* dst, int total_samples) {
  * 现在合成一次转换：bass 随尾链落到 EQ/arbmag 之后（与立体声的低音顺序
  * 不再一致——这是本轮明确接受的取舍，换取声道间不再错拍）。
  * 增删任一级都要同步 kMcVendorTailStages 与 kMcVendorTailIds。 */
-static constexpr int kMcVendorTailStages[] = {2, 6, 7, 9, 10, 11};
+/* kAuraStages[] 索引口径：2=bass, 5=convolver, 6=ddc, 7=liveprog,
+ * 8=crossfeed, 9=stereo（10=reverb、11=output 属自研 MC / 链尾门控）。 */
+static constexpr int kMcVendorTailStages[] = {2, 5, 6, 7, 8, 9};
 static constexpr const char* kMcVendorTailIds =
     "bass,convolver,ddc,liveprog,crossfeed,stereo";
 
@@ -1714,18 +1771,11 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
      * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
      * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
-     * 不进 ASRC、没有跨声道时差代价。 */
-    if (h->shelf_scratch && h->mx_stereo && h->jdsp.bassBoostEnabled &&
-        h->p.bass_enable.load(std::memory_order_relaxed)) {
-        for (int i = 0; i < frames; ++i) {
-            h->shelf_scratch[i * 2]     = dst[i * ch + 0];
-            h->shelf_scratch[i * 2 + 1] = dst[i * ch + 1];
-        }
-        basspsycho_process(h, h->shelf_scratch, frames);
-        for (int i = 0; i < frames; ++i) {
-            dst[i * ch + 0] = h->shelf_scratch[i * 2];
-            dst[i * ch + 1] = h->shelf_scratch[i * 2 + 1];
-        }
+     * 不进 ASRC、没有跨声道时差代价。
+     * R-G04-2：改走逐声道 MC 版（全部声道独立合成），不再只抽
+     * FL/FR 过立体声版；门控与立体声路径同口径（bass_enable）。 */
+    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
+        basspsycho_process_mc(h, dst, frames, ch);
     }
 
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
@@ -1774,7 +1824,7 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
             }
             sample_vendor_tail_grid(h, dst, frames, ch);
         } else {
-            /* 尾链关：这五级全部直通，逐声道网格按直通电平写实，
+            /* 尾链关：这六级全部直通，逐声道网格按直通电平写实，
              * 不再只更新 L/R 而把 8 声道条留在上一块的陈旧值上。 */
             for (const int stage : kMcVendorTailStages) {
                 sample_stage_mc_vendor(h, stage, dst, frames, ch);

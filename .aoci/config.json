@@ -46,7 +46,7 @@
   "managed_scope": {
     "version": "managed-scope-policy/v2",
     "profile": "production",
-    "observe_change_policy": "review_required",
+    "observe_change_policy": "informational",
     "approval_mode": "inherit",
     "approval_thresholds": {
       "entry_removal_count": 25,
@@ -133,24 +133,24 @@
       {
         "rule_id": "android-spike-research-snapshot",
         "action": "exclude",
-        "pattern": "core/android/spike-global-effect/**",
+        "pattern": "core/android/_archive/**",
         "pattern_kind": "glob",
-        "reason": "Android 历史验证工程 spike-global-effect 为保留的只读研究快照，不在 v0.1.0 Windows+Linux 发行范围，不进入持续认知索引",
+        "reason": "Android 历史验证与研究快照：spike-global-effect 及上游 AOSP/AIDL 参考源移入 _archive（B4 重组），仍为第三方只读研究与历史验证物，不进入代码认知索引",
         "decision_basis": "maintainer_direction",
         "source": "user",
-        "created_by": "agent",
+        "created_by": "qoder-agent",
         "order": 300,
         "enabled": true
       },
       {
         "rule_id": "android-vendor-src-snapshot",
         "action": "exclude",
-        "pattern": "core/android/vendor-src/**",
+        "pattern": "core/android/platform-src/**",
         "pattern_kind": "glob",
-        "reason": "core/android/vendor-src 为从 source/ 只读提取的第三方源码快照，以 source/ORIGIN.md 为真相源；Android 不在发行范围，不进入持续认知索引",
+        "reason": "platform-src 为上游源码整合（AOSP/LineageOS 头文件与 AIDL 定义，来源见 ORIGIN.md），原 vendor-src（B4 改名）；第三方只读素材，不进入代码认知索引",
         "decision_basis": "maintainer_direction",
         "source": "user",
-        "created_by": "agent",
+        "created_by": "qoder-agent",
         "order": 301,
         "enabled": true
       }

@@ -25,7 +25,11 @@ String _read(String relPath) {
 }
 
 void main() {
-  final state = _read('app/auradsp_app/lib/core/state/state_audio_modes.dart');
+  // B3（2026-12-03）：Windows 范式块已迁 state_audio_pipeline.dart；
+  // 契约面向「模式/管线源码」整体，拼读两文件，不再绑单文件路径。
+  final state =
+      '${_read('app/auradsp_app/lib/core/state/state_audio_modes.dart')}\n'
+      '${_read('app/auradsp_app/lib/core/state/state_audio_pipeline.dart')}';
   final tools =
       _read('app/auradsp_app/lib/platform/system/windows_system_tools.dart');
   final port = _read('app/auradsp_app/lib/platform/port/windows_system.dart');

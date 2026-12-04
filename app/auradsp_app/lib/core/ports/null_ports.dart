@@ -8,12 +8,14 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
+import '../../platform/port/app_storage.dart';
 import '../../platform/port/autostart.dart';
 import '../../platform/port/media_session.dart';
 import '../../platform/port/plugin_dirs.dart';
 import '../../platform/port/plugin_host.dart';
 import '../../platform/port/registry.dart';
 import '../../platform/port/shell_open.dart';
+import '../../platform/port/test_source.dart';
 import '../../platform/port/window.dart';
 import '../../platform/port/windows_system.dart';
 import '../media_track.dart';
@@ -236,4 +238,59 @@ final class NullMediaSession implements MediaSessionPort {
 
   @override
   MediaSessionProvider create() => NullMediaSessionProvider();
+}
+
+/// 测试源直通播放的空实现（桌面端走 isolate 本地渲染）。
+final class NullTestSource implements TestSourcePort {
+  const NullTestSource();
+
+  @override
+  bool get supported => false;
+
+  @override
+  Future<String?> startTone({
+    required String shape,
+    required double freq,
+    required bool sweep,
+  }) async =>
+      'unsupported';
+
+  @override
+  Future<String?> updateTone({
+    required String shape,
+    required double freq,
+    required bool sweep,
+  }) async =>
+      'unsupported';
+
+  @override
+  Future<String?> startFile(String path) async => 'unsupported';
+
+  @override
+  Future<void> setPaused(bool paused) async {}
+
+  @override
+  Future<void> seek(double ratio) async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<TestSourcePlaybackStatus?> status() async => null;
+}
+
+final class NullAppStorage implements AppStoragePort {
+  const NullAppStorage();
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  String? get configBaseDir => null;
+
+  @override
+  String? get dataBaseDir => null;
+
+  @override
+  String? get builtinResourcesDir => null;
 }

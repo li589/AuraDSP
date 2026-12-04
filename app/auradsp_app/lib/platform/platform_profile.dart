@@ -9,6 +9,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+/// Android App 内捕获的固定采样率（M-A3）。
+///
+/// `AudioPlaybackCapture` 的系统混音面按 48 kHz 提供数据，抓 44.1k 会被系统
+/// 隐式重采样一次、抓 96k 又拿不到（AudioRecord 在捕获配置下只保证 48k）。
+/// 因此 Android 上引擎也按 48 kHz 创建，抓取率 == 引擎率，链前零重采样
+/// （计划书 §M-A3 第 6 条：宁可固定，也不自研重采样）。
+const int kAndroidCaptureRate = 48000;
+
+/// 捕获泵每块的帧数：256 帧 @48k ≈ 5.33 ms，兼顾延迟与调度抖动。
+const int kAndroidCaptureFrames = 256;
+
 abstract final class PlatformProfile {
   /// 归一化平台标识：windows / android / linux / macos / other。
   static String get os {
@@ -31,12 +42,30 @@ abstract final class PlatformProfile {
   static String get osDisplay => cleanOsVersion(
     Platform.operatingSystemVersion,
     isWindows: Platform.isWindows,
+    isAndroid: Platform.isAndroid,
   );
 
   /// 纯函数（可单测）：去掉 Windows 产品名外层的引号，其余
   /// 平台仅作兜底去引号。
-  static String cleanOsVersion(String raw, {required bool isWindows}) {
+  ///
+  /// Android（2026-12-04 user 裁定）：Dart 原串可能是
+  /// `16 (BP2A...)` 或 OEM 显示串 `PLR110_16.0.10.500(CN01)`，
+  /// 直接上屏会把机型/定制版本号当成系统版本。这里只提取
+  /// Android 主版本，统一输出 `Android 16`。
+  static String cleanOsVersion(
+    String raw, {
+    required bool isWindows,
+    bool isAndroid = false,
+  }) {
     final s = raw.trim();
+    if (isAndroid) {
+      final m = RegExp(r'Android\s+(\d{1,2})', caseSensitive: false)
+              .firstMatch(s) ??
+          RegExp(r'_(\d{1,2})(?:\.\d+)+').firstMatch(s) ??
+          RegExp(r'^(\d{1,2})(?:\.|\s|$)').firstMatch(s);
+      if (m != null) return 'Android ${m.group(1)}';
+      return s.replaceAll('"', '');
+    }
     if (isWindows) {
       final m = RegExp(r'^"([^"]+)"\s*(.*)$').firstMatch(s);
       if (m != null) {
@@ -63,6 +92,35 @@ abstract final class PlatformProfile {
 
   static bool get isWindows => Platform.isWindows;
   static bool get isLinux => Platform.isLinux;
+  static bool get isAndroid => Platform.isAndroid;
+  static bool get isMacOS => Platform.isMacOS;
+  static bool get isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  static bool get isMobile => Platform.isAndroid || Platform.isIOS;
+
+  static String? _overrideConfigDir;
+  static String? _overrideDataDir;
+  static String? _overrideBuiltinResourcesDir;
+
+  /// 启动期注入平台私有存储根目录（如 Android MethodChannel 返回的 filesDir 派生目录）。
+  static void configureStorageDirs({
+    String? configDir,
+    String? dataDir,
+    String? builtinResourcesDir,
+  }) {
+    _overrideConfigDir = (configDir != null && configDir.isNotEmpty)
+        ? configDir
+        : null;
+    _overrideDataDir = (dataDir != null && dataDir.isNotEmpty) ? dataDir : null;
+    _overrideBuiltinResourcesDir =
+        (builtinResourcesDir != null && builtinResourcesDir.isNotEmpty)
+        ? builtinResourcesDir
+        : null;
+  }
+
+  /// Android/移动端内置资产解包根目录覆盖（无 EXE 旁目录的平台使用）。
+  static String? get builtinResourcesDirOverride =>
+      _overrideBuiltinResourcesDir;
 
   /// 默认输入能力（首个指针事件到达前的首帧默认值）：触屏平台按触屏起，
   /// 其余按指针（鼠标）起。
@@ -76,14 +134,47 @@ abstract final class PlatformProfile {
 
   static bool get supportsBridges => Platform.isWindows;
 
-  /// VST3/CLAP 插件宿主管线可用（Windows 先行；其它平台后续独立立项）。
-  static bool get supportsPlugins => Platform.isWindows || Platform.isLinux;
+  /// 本平台插件宿主**实际可用**的格式白名单（能力驱动，不是平台名开关）。
+  ///
+  /// 口径来源：`engine/plugins/driver/plugin_driver_registry.cpp` ——
+  /// CLAP / VST3 恒注册，VST2 仅在 `_WIN32` / `__linux__` 注册；引擎
+  /// `formats/` 目录只有 clap / vst2 / vst3，没有 LV2 / AU。token 与
+  /// `PluginFormat.fromString` 的入参一致（vst3 / clap / vst2）。
+  ///
+  /// 返回空列表 = 本平台没有插件宿主运行时（Android / iOS / macOS 现状）：
+  /// UI 侧一律据此**整页隐藏插件页**（宽屏左栏不出现该项、窄屏顶栏不出现
+  /// 入口图标），不要写成"先显示再提示不支持"。
+  static List<String> get supportedPluginFormats {
+    final override = _pluginFormatsOverride;
+    if (override != null) return override;
+    if (Platform.isWindows || Platform.isLinux) {
+      return const <String>['vst3', 'clap', 'vst2'];
+    }
+    return const <String>[];
+  }
+
+  static List<String>? _pluginFormatsOverride;
+
+  /// 测试注入：模拟"平台无插件宿主"等分支（生产代码不得调用）。
+  @visibleForTesting
+  static void debugOverridePluginFormats(List<String>? formats) {
+    _pluginFormatsOverride = formats;
+  }
+
+  /// 插件页可达性：唯一判据是格式白名单非空。
+  /// VST3/CLAP（+VST2）插件宿主管线可用（Windows/Linux）。
+  static bool get supportsPlugins => supportedPluginFormats.isNotEmpty;
 
   /// 本地设备泵循环（AudioOut）可用。
   /// R4（M6 审查遗留）：与实现保持一致——Windows 走 WASAPI，Linux 走
   /// PulseAudio simple API（`audio_out_linux.dart`，S3 / ADR-012 D-6 起），
   /// `createAudioOut()` 工厂按 OS 分派，两边能力位与实现一致。
   static bool get supportsLocalDevice => Platform.isWindows || Platform.isLinux;
+
+  /// App 内**无 Root 捕获**可用（M-A3）：MediaProjection 抓其它应用的播放，
+  /// 处理后经 AudioTrack 放回。Android 是唯一落点——桌面走设备泵，
+  /// iOS 没有等价的播放捕获 API。
+  static bool get supportsAppAudioCapture => Platform.isAndroid;
 
   /// 是否支持系统桌面窗口管理与真全屏切换。
   static bool get supportsWindowManagement =>
@@ -97,6 +188,8 @@ abstract final class PlatformProfile {
   /// `$HOME` 缺失时回退系统临时目录——旧实现回退 `'.'` 会把配置散落到
   /// 进程工作目录（方案 §S5b 登记的问题），不再复现。
   static String get configDir {
+    final over = _overrideConfigDir;
+    if (over != null && over.isNotEmpty) return over;
     if (Platform.isWindows) {
       final appData = Platform.environment['APPDATA'];
       return appData != null
@@ -137,6 +230,8 @@ abstract final class PlatformProfile {
   /// 其它平台与 [configDir] 相同（Windows 历史布局不变）。拆分前 Linux
   /// 存量数据由 ConfigManager 首次访问时迁移（见 core/config.dart）。
   static String get dataDir {
+    final over = _overrideDataDir;
+    if (over != null && over.isNotEmpty) return over;
     if (!Platform.isLinux) return configDir;
     final sep = Platform.pathSeparator;
     final xdg = Platform.environment['XDG_DATA_HOME'];
@@ -195,6 +290,9 @@ abstract final class PlatformProfile {
         'core/desktop/linux/out/Release/libauradsp_engine.so', // 仓库根目录 CWD
       ];
     }
+    if (Platform.isAndroid) {
+      return const ['libauradsp_engine.so'];
+    }
     if (Platform.isMacOS) {
       return const ['auradsp_engine.dylib', 'engine/auradsp_engine.dylib'];
     }
@@ -237,6 +335,15 @@ abstract final class PlatformProfile {
   /// Optional libprojectM bridge library candidates. The bridge is only
   /// enabled when the native build explicitly links an external projectM SDK.
   static List<String> get projectMBridgeLibraryCandidates {
+    if (Platform.isAndroid) {
+      // APK nativeLibraryDir 在动态链接器默认搜索路径上：
+      // Gradle externalNativeBuild 产出 libauradsp_projectm_bridge.so
+      // （静态链接 vendor/libprojectm，EGL/GLES3 离屏渲染）。
+      return const [
+        'libauradsp_projectm_bridge.so',
+        'auradsp_projectm_bridge.so',
+      ];
+    }
     if (Platform.isWindows) {
       return const [
         'auradsp_projectm_bridge.dll',

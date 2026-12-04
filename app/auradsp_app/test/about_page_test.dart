@@ -22,7 +22,8 @@ void main() {
   group('关于页（2026-11-09）', () {
     test('kAppVersion 与 pubspec version 一致', () {
       final pubspec = _read('app/auradsp_app/pubspec.yaml');
-      final m = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+', multiLine: true)
+      final m = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+.*)?$',
+              multiLine: true)
           .firstMatch(pubspec);
       expect(m, isNotNull);
       expect(m!.group(1), kAppVersion);

@@ -273,8 +273,9 @@ class _PowerButtonState extends State<_PowerButton> {
       listenable: widget.model,
       builder: (_, _) {
         // [用户裁定 2026-11-30] 由「旁路」按钮改为无文字电源开关，语义取反：
-        // 亮 = 处理中（!bypass），灭 = 旁路。引擎侧 bypass 语义不变。
-        final processing = !widget.model.bypass;
+        // 亮 = 处理中。桌面取 !bypass；Android 取真实捕获态（powerOn 单点
+        // 定义，防进程重启后 !bypass 默认亮而捕获未恢复的假开启）。
+        final processing = widget.model.powerOn;
         final bg = processing ? p.accent : p.panelRaised;
         final fg = processing ? p.accentContrast : p.textDim;
         return MouseRegion(
@@ -290,7 +291,8 @@ class _PowerButtonState extends State<_PowerButton> {
               onTapDown: (_) => setState(() => _down = true),
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
-              onTap: widget.model.toggleBypass,
+              // 与窄屏圆按钮同语义：Android 上起停捕获，桌面切旁路
+              onTap: widget.model.togglePower,
               child: AnimatedScale(
                 duration: AuraDur.instant,
                 scale: _down ? 0.94 : 1.0,

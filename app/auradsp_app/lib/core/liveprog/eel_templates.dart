@@ -187,7 +187,7 @@ slider3:0<-12,12,0.5>High Gain (dB)
 
 @init
 sp_mem = 0;
-IIRBandSplitterInit(sp_mem, 250, 3500);
+IIRBandSplitterInit(sp_mem, srate, 250, 3500);
 
 @slider
 g_low = 10 ^ (slider1 / 20);
@@ -195,13 +195,10 @@ g_mid = 10 ^ (slider2 / 20);
 g_hi  = 10 ^ (slider3 / 20);
 
 @sample
-// 单声道或立体声送入分频器处理 (示例处理左声道)
-IIRBandSplitterProcess(sp_mem, spl0);
-low = sp_mem[0];
-mid = sp_mem[1];
-hi  = sp_mem[2];
+// 处理后由内建函数写回三个频段（低 / 中 / 高）
+IIRBandSplitterProcess(sp_mem, spl0, low, mid, high);
 
-spl0 = low * g_low + mid * g_mid + hi * g_hi;
+spl0 = low * g_low + mid * g_mid + high * g_hi;
 spl1 = spl0; // 立体声镜像
 ''',
     ),

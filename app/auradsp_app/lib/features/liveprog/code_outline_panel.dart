@@ -207,7 +207,7 @@ class _CodeOutlinePanelState extends State<CodeOutlinePanel> {
                 : ScrollTrap(
                     child: Scrollbar(
                     controller: _outlineScrollCtrl,
-                    thumbVisibility: true,
+                    // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
                     child: ListView.builder(
                     controller: _outlineScrollCtrl,
                     physics: const AuraListScrollPhysics(),

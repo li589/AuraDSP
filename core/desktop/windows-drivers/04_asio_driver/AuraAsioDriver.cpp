@@ -544,10 +544,10 @@ ASIOError AuraAsioDriver::outputReady() {
 }
 
 // ---------------------------------------------------------------------------
-// S3 最小遥测：Global\AuraDSP_AsioDriverTelemetry 发布（契约见
-// AsioDriverShared.h）。SDDL 口径：交互用户全权（DAW 与 App 桥
-// 均为同一交互用户进程，无 audiodg/LocalService 参与，不照搬
-// APO 的 LS/LPAC 段）。
+// S3 最小遥测：Local\AuraDSP_AsioDriverTelemetry 发布（契约见
+// AsioDriverShared.h；2026-12-02 自 Global\ 迁移，理由见彼处）。
+// SDDL 口径：交互用户全权（DAW 与 App 桥均为同一交互用户进程，
+// 无 audiodg/LocalService 参与，不照搬 APO 的 LS/LPAC 段）。
 // ---------------------------------------------------------------------------
 void AuraAsioDriver::OpenTelemetry() {
     CloseTelemetry();

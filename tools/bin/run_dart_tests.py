@@ -22,6 +22,15 @@ import subprocess
 import sys
 import time
 
+# 状态行含中文：宿主控制台编码不可控（GitHub windows-latest 为
+# cp1252、开发机为 GBK），不钉 UTF-8 时首个重试打印即
+# UnicodeEncodeError 崩掉整个门禁（2026-12-01 J6b 定罪：套件
+# 93/134 全过后因 preset_defaults_contract 首跑抖动触发重试
+# 打印而崩）。启动即把标准流重配为 UTF-8（errors=replace 兜底）。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
 TEST_DIR = os.path.join(APP, "test")
@@ -43,6 +52,15 @@ WINDOWS_ONLY = {
     # isWindows 门（非 Windows 恒 null 不钳制）——断言对象是
     # Windows 驱动档位范式本身，与本清单同口径。
     "test/asio_virtual_channels_test.dart",
+    # 跨后端可视化矩阵（2026-12-01 J6 定罪补登记）：文件头
+    # @TestOn('windows') 声明 Windows 专属，但漏登记本清单——
+    # Linux 上被逐文件显式调用时 flutter test 以 rc=79 秒退，
+    # 三次重试皆然，J6 自该文件入库起恒红。
+    "test/viz_backend_matrix_test.dart",
+    # WASAPI 输入设备格式行（2026-12-03 J6 定罪补登记）：验证
+    # SettingsPage 音频页在 PlatformProfile.isWindows 下的 WASAPI
+    # 输入格式展示（Linux 下 render _LinuxIoPanel，无该控件）。
+    "test/settings_input_format_test.dart",
 }
 
 

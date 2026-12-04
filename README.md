@@ -10,12 +10,12 @@
 **跨平台全局音频效果系统** —— 一套 Flutter 界面 + 一族自研引擎，把系统级音频链路接管下来做实时 DSP。
 UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不感知引擎形态，也不感知引擎在哪个进程。
 
-> **项目状态**：Windows 成品级（主力形态）· Linux 功能对等已交付 · Android Root 端到端打通 · 首个正式版 **v0.1.0**（Windows + Linux，只从 `main` 构建）筹备中。
+> **项目状态**：Windows 成品级（主力形态）· Linux 功能对等已交付 · Android Rootless / Root 双形态可用（v0.1.0，Rootless 含普通独占 / Shizuku / 系统全局，Root 模块含反向上行）· 首个正式版 **v0.1.0**（Windows + Linux，只从 `main` 构建）筹备中。
 
 **核心亮点**
 
 - **一套界面，三种形态**：Windows 桌面（WASAPI / AuraVAIO 虚拟声卡 / Voicemeeter / ASIO）、
-  Linux 桌面（PulseAudio 三模式 + ALSA 专家模式）、Android Root（AIDL effects HAL 系统级注入）。
+  Linux 桌面（PulseAudio 三模式 + ALSA 专家模式）、Android Rootless（普通独占 / Shizuku / 系统全局）与 Root（AIDL effects HAL 系统级注入）。
 - **自研 DSP 链**：11 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
   参数与预设全数据驱动，引擎参数表单一真源、双端对账门禁看守。
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
@@ -37,8 +37,8 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 |---|---|---|---|
 | **Desktop** | Windows 10 / 11 | WASAPI 泵 + `auradsp_engine.dll` 进程内 FFI | ● 主力，全功能 |
 | **Linux** | Ubuntu（PulseAudio / PipeWire） | 同一 C ABI 的 `libauradsp_engine.so` + PA simple API（ALSA 直连为专家模式） | ● 已交付，与 Windows 功能对等 |
-| **Root** | Android（KSU / Magisk） | AIDL effects HAL 注入，系统级全局 | ● 端到端打通 + 重启持久化 |
-| **Rootless** | Android APK | 会话级 AudioEffect 前台服务 | ○ 蓝本 `source/RootlessJamesDSP` |
+| **Root** | Android（KSU / Magisk） | AIDL effects HAL 注入，系统级全局 | ● 模块 v0.1.0 可用（参数通道 + 反向上行） |
+| **Rootless** | Android APK | 播放捕获 + 原生 DSP（普通独占 / Shizuku / 系统全局） | ● v0.1.0 可用，无需 Root |
 
 Windows 主卡三范式（ADR-014，`audio_modes.dart`）：**附加模式**（`sysapo` 系统 APO，默认）·
 **普通管线模式**（端点含 `vaio` AuraVAIO 虚拟声卡与 `vbcallback` Voicemeeter 回调；管线内输入/输出各自独立二选一 WASAPI / VAIO、四格自由组合，VAIO 输出时可把处理后音频镜像监听到所选 WASAPI 设备）·

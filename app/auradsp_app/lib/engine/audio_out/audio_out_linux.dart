@@ -94,6 +94,9 @@ class PulseAudioOut implements AudioOut {
   @override
   bool started = false;
 
+  @override
+  bool get supportsInvalidationReinit => false;
+
   int _sampleRate = 0;
   @override
   int get sampleRate => _sampleRate;

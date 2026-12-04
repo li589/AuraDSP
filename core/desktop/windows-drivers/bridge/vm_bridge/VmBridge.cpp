@@ -202,6 +202,9 @@ static void InitProtectObs() {
     InterlockedExchange(&g_loadSuspending, 0);
 }
 
+// 几何看门狗（定义在 ApplyWorkGeometry 之后）：几何分歧自愈巡检。
+static void GeometryWatchdogTick();
+
 // 守卫一次轮询（后台补齐线程调用，非 RT）。所有引擎/链操作都在本线程，
 // RT 路径零新增成本。
 static void ProtectTick() {
@@ -290,6 +293,57 @@ static std::mutex g_engineMut;
 // 每组已加载槽位位图（bit slot）：判定该组是否就绪（决定预设即时应用还是
 // 挂起）；由同步加载、后台补齐、卸载共同维护。
 static std::atomic<uint32_t> g_grpLoaded[PumpCtx::kMaxGroups];
+
+// 逐 (组,槽) 装载身份账（2026-12-01 宾机复测缺陷③）：位图只记「槽里
+// 有插件」、不记是哪个——替换加载时同步路之外的组因位已置被补挂调度
+// 跳过，旧插件在那些路上永久留守并继续处理，而槽位状态只读代表路，
+// 于是显示新插件、实载旧插件且零提示（完全卸载再挂因清位而正常）。
+// 此后「已装跳过」判定必须身份与期望 (path,id) 一致才成立；身份只由
+// 控制面（同步加载/后台补挂/回放/卸载/销毁）维护，RT 从不读取。
+static std::mutex g_grpIdentMutex;
+static std::string g_grpIdentPath[PumpCtx::kMaxGroups][auraplugin::kSlots];
+static std::string g_grpIdentId[PumpCtx::kMaxGroups][auraplugin::kSlots];
+
+static void NoteGroupPlugin(int g, int s, const char* path, const char* id) {
+    if (g < 0 || g >= PumpCtx::kMaxGroups || s < 0 ||
+        s >= auraplugin::kSlots)
+        return;
+    std::lock_guard<std::mutex> lk(g_grpIdentMutex);
+    g_grpIdentPath[g][s] = path ? path : "";
+    g_grpIdentId[g][s] = id ? id : "";
+}
+
+static void ClearGroupPlugin(int g, int s) {
+    if (g < 0 || g >= PumpCtx::kMaxGroups || s < 0 ||
+        s >= auraplugin::kSlots)
+        return;
+    std::lock_guard<std::mutex> lk(g_grpIdentMutex);
+    g_grpIdentPath[g][s].clear();
+    g_grpIdentId[g][s].clear();
+}
+
+static void ClearGroupPlugins(int g) {
+    if (g < 0 || g >= PumpCtx::kMaxGroups) return;
+    std::lock_guard<std::mutex> lk(g_grpIdentMutex);
+    for (int s = 0; s < auraplugin::kSlots; ++s) {
+        g_grpIdentPath[g][s].clear();
+        g_grpIdentId[g][s].clear();
+    }
+}
+
+// 该组槽位现装插件是否正是期望的 (path,id)：位未置或身份不符均为
+// false（= 需要补挂/替换）。path/id 为空串按未装处理。
+static bool GroupPluginMatches(int g, int s, const char* path,
+                               const char* id) {
+    if (g < 0 || g >= PumpCtx::kMaxGroups || s < 0 ||
+        s >= auraplugin::kSlots || !path || !*path)
+        return false;
+    if (!(g_grpLoaded[g].load(std::memory_order_acquire) & (1u << s)))
+        return false;
+    std::lock_guard<std::mutex> lk(g_grpIdentMutex);
+    return g_grpIdentPath[g][s] == path &&
+           g_grpIdentId[g][s] == (id ? id : "");
+}
 
 // 加载终态兜底（2026-11-07 真机反馈：路行永久停在"加载中"、永不收敛）。
 // 旧判据只有"已加载位图"，任何一次装载失败/漏调度都会让该组永远凑不齐：
@@ -436,6 +490,9 @@ static bool LoadGroupForSlot(int g, int slot, const char* path, const char* id) 
         // 失败必须记成终态：否则该组永远"未集齐"——routeState 恒为 1，
         // UI 永久停在加载态，链也永不开启（2026-11-07 真机根因之一）。
         g_grpFailed[g].fetch_or(1u << slot, std::memory_order_acq_rel);
+        // 引擎同步加载先毁旧实例再装新：失败后槽为空，身份必须清掉，
+        // 否则身份账还记着旧插件，后续补挂会误判「已是目标」而跳过。
+        ClearGroupPlugin(g, slot);
         return false;
     }
     g_pluginMirror.GetSlot(slot, &stage, &wantBypass, &wantCh);
@@ -453,6 +510,7 @@ static bool LoadGroupForSlot(int g, int slot, const char* path, const char* id) 
     if (!preset.empty()) g_pluginFns.loadPreset(e, slot, preset.c_str());
     g_grpFailed[g].fetch_and(~(1u << slot), std::memory_order_acq_rel);
     g_grpLoaded[g].fetch_or(1u << slot);
+    NoteGroupPlugin(g, slot, path, id);
     // 该组集齐后才允许开链（加载期间保持旁路，避免半套插件出声）。
     if (PluginsReadyForGroup(g)) ApplyPluginGroupMask();
     return true;
@@ -492,10 +550,11 @@ static void GroupLoadWorker() {
                         break;
                     if (!GroupWantsPluginChain(g)) continue;  // 关掉/不吃链的路不加载
                     // 同步加载可能已落在非 0 组（A1 关路时 syncG = 首个在用路）；
-                    // 已加载的组别重复挂载（重复实例化浪费 2-4s 且白占内存）。
+                    // 已装的正是目标插件才跳过（身份比对）——只看位图会把
+                    // 「槽里还是旧插件」的替换场景也跳过（缺陷③定罪点）。
                     if (job.slot >= 0 &&
-                        (g_grpLoaded[g].load(std::memory_order_acquire) &
-                         (1u << job.slot)))
+                        GroupPluginMatches(g, job.slot, job.path.c_str(),
+                                           job.id.c_str()))
                         continue;
                     BeginBgActive(g, job.slot);
                     LoadGroupForSlot(g, job.slot, job.path.c_str(),
@@ -504,11 +563,12 @@ static void GroupLoadWorker() {
                 }
             }
             // 单组任务（开一路/重建后按路补挂）：只碰目标组。
+            // 前置条件同样按身份判：槽里是旧插件时必须执行替换。
             if (job.group >= 0 &&
                 g_bgGen.load(std::memory_order_acquire) == job.gen &&
                 GroupWantsPluginChain(job.group) && job.slot >= 0 &&
-                !(g_grpLoaded[job.group].load(std::memory_order_acquire) &
-                  (1u << job.slot))) {
+                !GroupPluginMatches(job.group, job.slot, job.path.c_str(),
+                                    job.id.c_str())) {
                 BeginBgActive(job.group, job.slot);
                 LoadGroupForSlot(job.group, job.slot, job.path.c_str(),
                                  job.id.c_str());
@@ -519,6 +579,7 @@ static void GroupLoadWorker() {
             if (suspend) EndLoadSuspensionIfIdle();
         }
         ProtectTick();
+        GeometryWatchdogTick();
     }
 }
 
@@ -559,7 +620,6 @@ static void BackfillGroupsForMask(int added) {
             !GroupWantsPluginChain(g))
             continue;
         for (int s = 0; s < auraplugin::kSlots; ++s) {
-            if (g_grpLoaded[g].load() & (1u << s)) continue;
             if (BgJobInFlight(g, s)) continue;
             char p[512] = {0};
             char id[128] = {0};
@@ -569,6 +629,8 @@ static void BackfillGroupsForMask(int added) {
                 p[0] == '\0') {
                 continue;
             }
+            // 身份一致才算已装：槽里是旧插件（替换未扇出到本组）必须排队。
+            if (GroupPluginMatches(g, s, p, id)) continue;
             jobs.push_back(PendingGroupLoad{g_bgGen.load(), s, p, id, g});
         }
     }
@@ -615,7 +677,6 @@ static bool EnqueueGroupLoads(int g) {
     std::vector<PendingGroupLoad> jobs;
     const uint32_t gen = g_bgGen.load(std::memory_order_acquire);
     for (int s = 0; s < auraplugin::kSlots; ++s) {
-        if (g_grpLoaded[g].load() & (1u << s)) continue;
         // 已在队列/正在装：不要再排（否则开关重复点击会二次实例化）。
         if (BgJobInFlight(g, s)) continue;
         char p[512] = {0};
@@ -626,6 +687,9 @@ static bool EnqueueGroupLoads(int g) {
             p[0] == '\0') {
             continue;
         }
+        // 身份一致才算已装（缺陷③）：位图置位但装的是旧插件时必须
+        // 排替换 job，否则旧插件在本组永久留守。
+        if (GroupPluginMatches(g, s, p, id)) continue;
         PendingGroupLoad job;
         job.gen = gen;
         job.slot = s;
@@ -738,6 +802,79 @@ int ApplyWorkGeometry(int32_t requestedChannels, int32_t requestedMode) {
 
 int ApplyWorkChannels(FnEngSetParam, int32_t requested) {
     return ApplyWorkGeometry(requested, RequestedWorkMode());
+}
+
+// 几何看门狗（2026-12-01 宾机复测缺陷①）：泵的几何门 fail-closed，
+// stored requested 一旦成为活句柄到不了的值（发布竞态见 VmPumpCore
+// 的发布前复验；跨组回滚分歧见 VmApplyWorkGeometry），推进恒回
+// E_STATE、全桥永久静音且无自愈路径——宾机实证只能靠切模式全桥
+// 重建恢复。此处由后台 worker 周期巡检：泵在出帧、几何未就绪、且
+// 分歧（某组 active 与 stored 不符，或各组 stored 彼此不一致）持续
+// 超过阈值时，以当前工作几何重发一笔 ApplyWorkGeometry 事务。引擎
+// 对相同 pending 的重请求返回其当前代际，stored 由此被修正；正常
+// 瞬态收敛在阈值内完成、不被打扰；重发后重新计窗避免连发。
+static const uint64_t kGeometryWatchdogMs = 1500;
+static uint64_t g_geomStuckSince = 0;
+static uint64_t g_geomLastFrames = 0;
+
+static void GeometryWatchdogTick() {
+    if (!InterlockedCompareExchange(&g_b.running, 0, 0) ||
+        !ProcessingAbiReady() || LiveEngineCount() <= 0) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    const uint64_t frames = g_b.ctx.frames;
+    if (frames == g_geomLastFrames) {
+        // 泵没在出帧（Voicemeeter 未启动等）：几何无从收敛也不必收敛。
+        g_geomStuckSince = 0;
+        return;
+    }
+    g_geomLastFrames = frames;
+    if (InterlockedCompareExchange(&g_b.ctx.curGeometryReady, 0, 0) != 0) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    bool diverged = false;
+    int32_t commonCh = -1, commonMode = -1;
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+        void* e = g_b.ctx.eng[g];
+        if (!e) continue;
+        auradsp_geometry active{0, 0, 0};
+        if (g_b.ctx.getActiveGeometry(e, &active) != AURADSP_OK) {
+            diverged = true;
+            break;
+        }
+        const uint64_t req = (uint64_t)InterlockedCompareExchange64(
+            &g_b.ctx.requestedGeneration[g], 0, 0);
+        const int32_t ch = InterlockedCompareExchange(
+            &g_b.ctx.requestedChannels[g], 0, 0);
+        const int32_t mode = InterlockedCompareExchange(
+            &g_b.ctx.requestedMode[g], 0, 0);
+        if (active.generation != req || active.channels != ch ||
+            active.mode != mode) {
+            diverged = true;
+            break;
+        }
+        if (commonCh < 0) {
+            commonCh = ch;
+            commonMode = mode;
+        } else if (ch != commonCh || mode != commonMode) {
+            diverged = true;
+            break;
+        }
+    }
+    if (!diverged) {
+        g_geomStuckSince = 0;
+        return;
+    }
+    const uint64_t now = GetTickCount64();
+    if (g_geomStuckSince == 0) {
+        g_geomStuckSince = now;
+        return;
+    }
+    if (now - g_geomStuckSince < kGeometryWatchdogMs) return;
+    g_geomStuckSince = now;
+    (void)ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode());
 }
 
 // 重建回放后只发一代组合几何（缺失/非法按 2ch 矩阵），不直接改泵影子。
@@ -881,6 +1018,7 @@ void DestroyEngines() {
         if (g_b.ctx.eng[g] && g_b.ctx.destroy) g_b.ctx.destroy(g_b.ctx.eng[g]);
         g_b.ctx.eng[g] = nullptr;
         g_grpLoaded[g].store(0);
+        ClearGroupPlugins(g);
         ClearGroupLoadFlags(g);
         // P3：句柄销毁后门控状态一并作废（避免下次 start 沿用旧 gated）。
         g_b.ctx.gate[g].Reset();
@@ -927,6 +1065,14 @@ void ReplayPluginsForEnabledGroups() {
             if (ok) {
                 g_grpLoaded[g].fetch_or(1u << s, std::memory_order_acq_rel);
                 g_grpFailed[g].fetch_and(~(1u << s), std::memory_order_acq_rel);
+                // 回放装的正是镜像内容：按镜像记身份，供替换扇出判定。
+                char rp[512] = {0};
+                char rid[128] = {0};
+                int rstage = 3, rbypass = 1, rch = 0xFF;
+                if (g_pluginMirror.GetSlot(s, &rstage, &rbypass, &rch, rp,
+                                           sizeof(rp), rid, sizeof(rid))) {
+                    NoteGroupPlugin(g, s, rp, rid);
+                }
             } else {
                 // 回放失败也是确定终态：记失败位，UI 显示"失败·直通"，不转圈。
                 g_grpFailed[g].fetch_or(1u << s, std::memory_order_acq_rel);
@@ -1055,6 +1201,7 @@ static void DestroyGroupEngineLocked(int g) {
     void* e = InterlockedExchangePointer((PVOID volatile*)&g_b.ctx.eng[g],
                                          nullptr);
     g_grpLoaded[g].store(0);
+    ClearGroupPlugins(g);
     ClearGroupLoadFlags(g);
     g_b.ctx.gate[g].Reset();
     g_b.ctx.gate[g].enabled = false;
@@ -2206,11 +2353,14 @@ int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
     if (rc0 != 1) {   // 首个在用组失败 = 整体失败（镜像未被改写）
         // 同步组失败记成终态：否则该路永远"未集齐"，routeState 恒为 1。
         g_grpFailed[syncG].fetch_or(1u << slot, std::memory_order_acq_rel);
+        // 同步加载同样先毁旧再装新：失败后该槽为空，清身份防误判已装。
+        ClearGroupPlugin(syncG, slot);
         if (suspendSync) EndLoadSuspensionIfIdle();
         return 0;
     }
     g_grpFailed[syncG].fetch_and(~(1u << slot), std::memory_order_acq_rel);
     g_grpLoaded[syncG].fetch_or(1u << slot);
+    NoteGroupPlugin(syncG, slot, path, plugin_id);
     g_grpWaitAt[syncG].store(GetTickCount64(), std::memory_order_release);
     // 新加载：该槽的挂起预设作废（旧请求属于上一次挂载）。
     {
@@ -2267,6 +2417,7 @@ int vb_plugin_slot_unload(int slot) {
         g_grpLoaded[g].fetch_and(~(1u << slot));
         // 该槽已卸载：其失败/超时记录一并清掉（不再计入该路的终态判定）。
         g_grpFailed[g].fetch_and(~(1u << slot), std::memory_order_acq_rel);
+        ClearGroupPlugin(g, slot);
     }
     {
         std::lock_guard<std::mutex> lk(g_pendMutex);
@@ -2414,9 +2565,17 @@ int vb_plugin_slot_load_preset_g(int slot, int group, const char* path) {
     if (!e || !g_pluginFns.Ready()) return 0;
     // 加速（2026-10-23）：该组尚未补齐（后台在加载）时先挂起——补齐后由
     // 工作线程应用一次。返回 1 = 已受理（Dart 侧不必重试）。
+    // 补齐判定按身份（缺陷③）：槽里还是旧插件时同样挂起，否则插件
+    // 专属的状态 blob 会灌进旧实例、新实例落地后反而没有预设。
+    char mp[512] = {0};
+    char mid[128] = {0};
+    int mstage = 3, mbypass = 1, mch = 0xFF;
+    const bool mirrorHas = slot >= 0 && slot < auraplugin::kSlots &&
+        g_pluginMirror.GetSlot(slot, &mstage, &mbypass, &mch, mp,
+                               sizeof(mp), mid, sizeof(mid));
     if (group >= 0 && group < PumpCtx::kMaxGroups && slot >= 0 &&
         slot < auraplugin::kSlots &&
-        (g_grpLoaded[group].load() & (1u << slot)) == 0) {
+        (!mirrorHas || !GroupPluginMatches(group, slot, mp, mid))) {
         std::lock_guard<std::mutex> lk(g_pendMutex);
         g_pendPreset[group][slot] = path ? path : "";
         g_pendHasPreset[group][slot] = true;

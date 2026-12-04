@@ -2,6 +2,7 @@
 //
 // 这里只测"用户看到并点到的东西"，不测配色与像素。
 import 'package:flutter/material.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_library.dart';
@@ -49,6 +50,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
         home: Scaffold(
           body: MilkdropCascadeMenu(
             roots: roots,
@@ -92,6 +96,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
         home: Scaffold(
           body: MilkdropCascadeMenu(
             roots: roots,
@@ -127,6 +134,9 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
         home: Scaffold(
           body: MilkdropCascadeMenu(
             roots: roots,

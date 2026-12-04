@@ -64,10 +64,14 @@ apply_geometry = pump.split("inline int VmApplyWorkGeometry(", 1)[1].split(
     "// 选取一个没有未完成 claimant", 1)[0]
 bridge_apply = bridge.split("int ApplyWorkGeometry(", 1)[1].split(
     "int ApplyWorkChannels(", 1)[0]
+# 契约修订（2026-12-01，缺陷①修复轮）：回滚请求改传 rbCh——旧声道
+# 非法（0=从未请求过）时回落创建默认 2，否则旧组静默留新几何成
+# 跨组分歧（见 smoke_vb_geometry_convergence）。rbCh 在旧声道合法
+# 时恒等于 oldChannels[g]，回滚语义不变。
 check("vmcore::VmApplyWorkGeometry" in bridge_apply
       and "oldChannels[PumpCtx::kMaxGroups]" in apply_geometry
       and "oldMode[PumpCtx::kMaxGroups]" in apply_geometry
-      and "VmRequestGroupGeometry(c, g, c->eng[g], oldChannels[g],"
+      and "VmRequestGroupGeometry(c, g, c->eng[g], rbCh,"
           in apply_geometry,
       "partial geometry requests roll back prior groups to their old geometry")
 

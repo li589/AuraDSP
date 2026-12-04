@@ -131,7 +131,7 @@ class _PresetSheetState extends State<PresetSheet> {
           Flexible(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(
-                  AuraSpace.xl, 0, AuraSpace.xl, AuraSpace.sm),
+                  AuraSpace.xl, 0, AuraSpace.xl, AuraSpace.md),
               shrinkWrap: true,
               children: [
                 _groupHeader(p, l.presetFactoryTitle,
@@ -150,10 +150,23 @@ class _PresetSheetState extends State<PresetSheet> {
                 else
                   for (final item in user)
                     _presetRow(context, m, l, p, item, deletable: true),
-                const SizedBox(height: AuraSpace.md),
-                _saveRow(context, m, l, p),
               ],
             ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: p.hairline)),
+              color: p.panel,
+            ),
+            padding: EdgeInsets.fromLTRB(
+              AuraSpace.xl,
+              AuraSpace.sm,
+              AuraSpace.xl,
+              AuraSpace.md +
+                  MediaQuery.paddingOf(context).bottom +
+                  MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: _saveRow(context, m, l, p),
           ),
         ],
       ),
@@ -217,23 +230,49 @@ class _PresetSheetState extends State<PresetSheet> {
                   color: selected ? p.accent : p.textDim,
                 ),
                 const SizedBox(width: AuraSpace.sm),
-                Expanded(
-                  child: Text(
-                    item.name,
-                    style: labelOf(p),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (item.description.isNotEmpty)
-                  Flexible(
+                if (context.isCompactWidth)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          item.name,
+                          style: labelOf(p),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (item.description.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            item.description,
+                            style: captionOf(p, color: p.textDim),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
+                    ),
+                  )
+                else ...[
+                  Expanded(
                     child: Text(
-                      item.description,
-                      style: captionOf(p, color: p.textDim),
+                      item.name,
+                      style: labelOf(p),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (item.description.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        item.description,
+                        style: captionOf(p, color: p.textDim),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
                 if (deletable) ...[
                   const SizedBox(width: AuraSpace.sm),
                   InkWell(

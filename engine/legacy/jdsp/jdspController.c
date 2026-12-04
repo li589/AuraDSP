@@ -8,6 +8,10 @@
 #include <time.h>
 #include <float.h>
 #include <limits.h>
+/* [PATCHED-AuraDSP P-073] POSIX/Android usleep() declaration for NDK Clang/C11. */
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include "Effects/eel2/dr_flac.h"
 #include "Effects/eel2/ns-eel.h"
 #include "jdsp_header.h"

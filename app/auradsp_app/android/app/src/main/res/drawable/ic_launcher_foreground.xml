@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AuraDSP 应用图标前景（自适应图标层）。
+  来源：app/auradsp_app/design/logo/auradsp-app-icon.svg（A 字形 + 光环 + 声波）
+  坐标与渐变与源 SVG 一致；外层 0.92 缩放把图形收进自适应图标 66dp 安全区。
+  渐变坐标使用源 SVG 的 userSpaceOnUse 值（52,44 → 204,212）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+
+    <group
+        android:pivotX="128"
+        android:pivotY="128"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <group
+            android:translateX="12.8"
+            android:translateY="12.8"
+            android:scaleX="0.9"
+            android:scaleY="0.9">
+
+            <!-- 外环 r=104，描边 3，透明度 0.14 -->
+            <path
+                android:pathData="M24,128 a104,104 0 1,0 208,0 a104,104 0 1,0 -208,0"
+                android:strokeWidth="3"
+                android:strokeAlpha="0.14"
+                android:fillColor="#00000000">
+                <aapt:attr name="android:strokeColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="52"
+                        android:startY="44"
+                        android:endX="204"
+                        android:endY="212">
+                        <item android:offset="0" android:color="#FFD4FF3F" />
+                        <item android:offset="0.55" android:color="#FF9BF873" />
+                        <item android:offset="1" android:color="#FF64F0DC" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- 内环 r=94，描边 6，透明度 0.32 -->
+            <path
+                android:pathData="M34,128 a94,94 0 1,0 188,0 a94,94 0 1,0 -188,0"
+                android:strokeWidth="6"
+                android:strokeAlpha="0.32"
+                android:fillColor="#00000000">
+                <aapt:attr name="android:strokeColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="52"
+                        android:startY="44"
+                        android:endX="204"
+                        android:endY="212">
+                        <item android:offset="0" android:color="#FFD4FF3F" />
+                        <item android:offset="0.55" android:color="#FF9BF873" />
+                        <item android:offset="1" android:color="#FF64F0DC" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- A 字形主笔画 -->
+            <path
+                android:pathData="M58,198 L128,52 L198,198"
+                android:strokeWidth="23"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:fillColor="#00000000">
+                <aapt:attr name="android:strokeColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="52"
+                        android:startY="44"
+                        android:endX="204"
+                        android:endY="212">
+                        <item android:offset="0" android:color="#FFD4FF3F" />
+                        <item android:offset="0.55" android:color="#FF9BF873" />
+                        <item android:offset="1" android:color="#FF64F0DC" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- A 字中间的声波 -->
+            <path
+                android:pathData="M94,150 H104 C109,150 112,140 116,140 C120,140 124,145 128,150 C132,155 136,160 140,160 C144,160 148,150 152,150 H162"
+                android:strokeWidth="11"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:fillColor="#00000000">
+                <aapt:attr name="android:strokeColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="52"
+                        android:startY="44"
+                        android:endX="204"
+                        android:endY="212">
+                        <item android:offset="0" android:color="#FFD4FF3F" />
+                        <item android:offset="0.55" android:color="#FF9BF873" />
+                        <item android:offset="1" android:color="#FF64F0DC" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+    </group>
+</vector>

@@ -141,6 +141,19 @@ for fn in ('DllCanUnloadNow', 'DllGetClassObject', 'DllRegisterServer', 'DllUnre
 # 2. 进程内 COM 握手与能力协商
 dll = ctypes.OleDLL(DLL_PATH)
 
+# 首实例段期望档位 2：先保存环境档位并钉 2（旧实现直接读环境值，
+# 环境为 8 时首检必红——2026-12-02 修正；文末按 _saved_ch 还原，
+# 与 6/8 档位段共用同一份保存）。
+import winreg
+REG_PATH = r'SOFTWARE\AuraDSP\AsioDriver'
+try:
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
+        _saved_ch = winreg.QueryValueEx(_k, 'Channels')[0]
+except OSError:
+    _saved_ch = None
+with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
+    winreg.SetValueEx(_k, 'Channels', 0, winreg.REG_DWORD, 2)
+
 pFactory = ctypes.c_void_p()
 hr = dll.DllGetClassObject(ctypes.byref(CLSID_AuraAsioDriver), ctypes.byref(IID_IClassFactory), ctypes.byref(pFactory))
 check('DllGetClassObject(CLSID_AuraAsioDriver) S_OK', hr == 0, f'hr={hex(hr)}')
@@ -282,8 +295,9 @@ FutureFunc = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_long, c
 # 布局与 AsioDriverShared.h 的 AsioDriverParamsBlock 逐字对齐：
 # magic@0 version@4 seq@8 bypass@12 payloadBytes@16 mute@20，
 # payload@64（NUL 结尾 UTF-8 参数串）。写序与 Dart 发布者一致：
-# 载荷 -> 字节数 -> bypass/mute -> seq 最后递增（驱动以 seq
-# 变化为应用触发）。驱动只 Open 不 Create，本冒烟负责创建。
+# v2 奇偶 seqlock：seq 奇数开窗 -> 写载荷/字节数/bypass/mute ->
+# seq 偶数发布（驱动以稳定偶数 seq 变化为应用触发）。驱动只
+# Open 不 Create，本冒烟负责创建。
 _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 _kernel32.CreateFileMappingW.restype = ctypes.c_void_p
 _kernel32.MapViewOfFile.restype = ctypes.c_void_p
@@ -298,7 +312,7 @@ def params_ensure():
     if _params_buf is not None:
         return True
     h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 8192,
-                                     'Global\\AuraDSP_AsioDriverParams')
+                                     'Local\\AuraDSP_AsioDriverParams')
     if not h:
         _params_err[0] = ctypes.get_last_error()
         return False
@@ -309,14 +323,21 @@ def params_ensure():
     _params_buf = (ctypes.c_char * 8192).from_address(view)
     if not already:
         ctypes.memset(view, 0, 8192)
-        struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 1)
+        struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 2)
     else:
         _params_seq[0] = struct.unpack_from('<i', _params_buf, 8)[0]
     return True
 
 def params_publish(payload, bypass):
+    # v2 奇偶 seqlock（与生产 App 发布器同协议）：seq 先置奇（写入
+    # 窗）-> 写载荷/字节数/bypass/mute -> seq 置偶（稳定发布）。
+    # 旧 v1 写法（写毕 seq+1、块头 version=1）自参数块 v2 迁移起被
+    # 驱动整体拒绝——2026-12-02 本冒烟按此修正，下方 DSP 段才真正
+    # 行使参数通道（此前 bypass=1 的 PASS 是驱动默认值的假绿）。
     assert params_ensure()
     data = payload.encode('utf-8')
+    _params_seq[0] += 1
+    struct.pack_into('<i', _params_buf, 8, _params_seq[0])
     ctypes.memmove(ctypes.addressof(_params_buf) + 64, data + b'\x00', len(data) + 1)
     struct.pack_into('<I', _params_buf, 16, len(data))
     struct.pack_into('<i', _params_buf, 12, bypass)
@@ -325,7 +346,7 @@ def params_publish(payload, bypass):
     struct.pack_into('<i', _params_buf, 8, _params_seq[0])
 
 def telemetry_u32(offset):
-    h = _kernel32.OpenFileMappingW(0x0004, False, 'Global\\AuraDSP_AsioDriverTelemetry')
+    h = _kernel32.OpenFileMappingW(0x0004, False, 'Local\\AuraDSP_AsioDriverTelemetry')
     if not h:
         return None
     view = _kernel32.MapViewOfFile(h, 0x0004, 0, 0, 4096)
@@ -338,7 +359,7 @@ def telemetry_u32(offset):
     return struct.unpack_from('<I', buf, offset)[0]
 
 def telemetry_f32(offset):
-    h = _kernel32.OpenFileMappingW(0x0004, False, 'Global\\AuraDSP_AsioDriverTelemetry')
+    h = _kernel32.OpenFileMappingW(0x0004, False, 'Local\\AuraDSP_AsioDriverTelemetry')
     if not h:
         return None
     view = _kernel32.MapViewOfFile(h, 0x0004, 0, 0, 4096)
@@ -404,13 +425,13 @@ _block_ok = params_ensure()
 if _block_ok:
     check('params block writer ready (smoke acts as App writer)', True)
 elif _params_err[0] == 5:  # ERROR_ACCESS_DENIED
-    # 非交互令牌（如计划任务）无 SeCreateGlobalPrivilege：
-    # Global\ 命名空间连打开既有对象都拒绝（已探针实证），
-    # 驱动同进程同令牌亦然——本环境无法行使参数块通道，
-    # 相关段落按 NOTE 跳过（与文末非管理员跳过注册往返同例）；
-    # 交互会话（宾机验收/本地手跑）下全段照常执行。
-    print('NOTE params block unavailable: Global namespace access denied '
-          '(non-interactive token); params-block sections skipped here')
+    # 2026-12-02 起参数块在 Local\ 命名空间（App/DAW 同会话用户
+    # 进程创建，Global\ 只许服务/管理员令牌——定罪见
+    # AsioDriverShared.h），本冒烟同进程创建应恒成功；仍被拒
+    # （err 5）属环境异常，相关段落按 NOTE 跳过（与文末非管理员
+    # 跳过注册往返同例）。
+    print('NOTE params block unavailable: Local namespace access denied '
+          '(abnormal environment); params-block sections skipped here')
 else:
     check('params block writer ready (smoke acts as App writer)', False,
           f'CreateFileMappingW err={_params_err[0]}')
@@ -521,13 +542,6 @@ check('IASIO object released cleanly (ref=0)', ref_asio == 0, f'ref={ref_asio}')
 # 测试 F：多声道档位（2 -> 6）经注册表档位（生产口径，替代已
 # 删的 SetChannels 选择子）：写 HKCU Channels=6 后新建实例，
 # init 按档位定宽；引擎实际宽度以遥测块 channels 回读为准。
-import winreg
-REG_PATH = r'SOFTWARE\AuraDSP\AsioDriver'
-try:
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
-        _saved_ch = winreg.QueryValueEx(_k, 'Channels')[0]
-except OSError:
-    _saved_ch = None
 with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH) as _k:
     winreg.SetValueEx(_k, 'Channels', 0, winreg.REG_DWORD, 6)
 
@@ -585,8 +599,8 @@ check(f'6ch pump active: {mch_switches[0]} switches (expected ~22)',
 # 引擎宽度回读：遥测块 channels（dawCh）应为档位 6
 daw_ch = telemetry_u32(24)
 if daw_ch is None and not _block_ok:
-    print('NOTE telemetry dawCh check skipped: Global namespace '
-          'inaccessible in this environment')
+    print('NOTE telemetry dawCh check skipped: telemetry block '
+          'unavailable in this environment')
 else:
     check('telemetry dawCh == 6 (driver tier authoritative)', daw_ch == 6, f'dawCh={daw_ch}')
 
@@ -595,8 +609,8 @@ else:
 # 与引擎无关）；peakOutCh[4] 须显著压过其余声道（折叠前逐声道）。
 tele_ver = telemetry_u32(4)
 if tele_ver is None and not _block_ok:
-    print('NOTE telemetry v3 per-channel check skipped: Global '
-          'namespace inaccessible in this environment')
+    print('NOTE telemetry v3 per-channel check skipped: telemetry '
+          'block unavailable in this environment')
 else:
     check('telemetry version == 4', tele_ver == 4, f'ver={tele_ver}')
     mch_mode[0] = 'ch4'

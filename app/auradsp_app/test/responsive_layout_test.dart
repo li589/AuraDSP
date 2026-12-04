@@ -61,7 +61,7 @@ Future<void> _pumpAt(WidgetTester tester, double width) async {
 
 void main() {
   group('Responsive layout (no horizontal overflow)', () {
-    for (final w in const [400.0, 700.0, 1200.0]) {
+    for (final w in const [360.0, 400.0, 700.0, 1200.0]) {
       testWidgets('宽度 $w 无溢出异常', (tester) async {
         await _pumpAt(tester, w);
         expect(tester.takeException(), isNull);

@@ -19,7 +19,8 @@ import 'package:ffi/ffi.dart';
 
 import 'auradsp_ffi.dart';
 import 'audio_out/audio_out.dart';
-import 'audio_out/audio_out_wasapi.dart';
+import 'audio_out/audio_out_factory.dart';
+import 'audio_out/audio_out_wasapi.dart' show WasapiOut;
 import 'audio_out/audio_in_wasapi.dart';
 import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
@@ -37,10 +38,13 @@ import 'apo_param_index.dart';
 import 'apo_plugin_block.dart';
 import 'apo_transit.dart';
 import 'debug_log.dart';
+import 'isolate/capture_viz_freshness.dart';
+import 'isolate/idle_viz_gate.dart';
 import 'local_channel_policy.dart';
 
 
 import '../core/error_sink.dart';
+import '../platform/platform_profile.dart';
 part 'audio_wav.dart';
 part 'audio_sources.dart';
 part 'audio_slots.dart';
@@ -384,22 +388,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   // 欠载（avail<=0）或无音源时引擎不再产出 viz 帧，UI 会把最后一帧电平永久冻住。
   // 持续空闲后补发一帧全零，使电平与频谱回落到 0。
-  //
-  // 关键：WASAPI 下 avail 间歇性 <= 0 是常态，若「每次进入空闲就补发」，
-  // 零帧会与紧随其后的真实帧在 ~200Hz 上交替，表现为频谱/电平疯狂闪烁。
-  // 故必须持续空闲满 400ms 才补发一次。
-  //
-  // 用**时间**而非轮数计时：泵的轮询间隔会随场景在 5/10/20ms 间切换
-  // （见 pump()），按轮数计会在慢泵下把 400ms 拖成 1.6s。
-  const idleVizMs = 400;
-  int idleSinceMs = 0; // 0 = 当前不在空闲期
-  var idleVizSent = false;
+  // 时间口径与「一次空闲只补一帧」的语义见 IdleVizGate（B1 抽取，含契约测试
+  // test/isolate_viz_state_test.dart）。
+  final idleGate = IdleVizGate();
   var lastSpectrumLen = 32;
   var lastStageLen = 32; // 与 kEngineStageCount 对齐
 
   void sendIdleViz() {
-    if (vizSuspended || idleVizSent) return;
-    idleVizSent = true;
+    if (vizSuspended) return;
+    idleGate.markSent();
     send({
       'evt': 'viz',
       'backend': 'local',
@@ -419,10 +416,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
-  /// 记录一次「本轮回无音频可喂」；持续空闲满 idleVizMs 补一帧全零。
+  /// 记录一次「本轮回无音频可喂」；持续空闲满窗口补一帧全零。
   void noteIdle(int now) {
-    if (idleSinceMs == 0) idleSinceMs = now;
-    if (!idleVizSent && now - idleSinceMs >= idleVizMs) sendIdleViz();
+    if (idleGate.shouldSend(now)) sendIdleViz();
   }
 
   /// B2b：把本地 handle 的 `channels.count` 对齐到引擎应处理的工作声道数。
@@ -1013,6 +1009,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 当前后端唯一真相源是 BridgeManager.activeId；不另存三份 bool。
   /// D4-a（WASAPI 回升）由各 stop*Bridge 内部承担，不在切换层另写一份。
   void stopOtherBridges(String keep) {
+    // VAIO 启动失败的自愈重试单独清（2026-12-02 真机定罪）：失败
+    // 的桥从未进入 active 记账，下面的 activeId 早退够不着它；
+    // 切到其它模式后重试仍每 5s 触发 startVaioBridge，其首行
+    // detach 反复拆掉正在跑的 WASAPI 捕获链（attach/detach 循环、
+    // 音频与显示全灭）。设计注释本意「含模式切走」清登记，在此
+    // 落地。
+    if (keep != 'vaio' && vaioRetryPending) {
+      vaioRetryPending = false;
+      dbgLog('vaiomode: retry cancelled by mode switch (keep=$keep)');
+    }
     final cur = bridgeManager.activeId;
     if (cur == null || cur == keep) return;
     if (cur == 'vm') {
@@ -1412,6 +1418,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'exciterEnable': rdInt(iExE) ?? 0,
                 'exciterAmount': rdFloat(iExA) ?? 0.3,
                 'exciterHifreq': rdFloat(iExF) ?? 5000.0,
+                'exciterEven': rdFloat(idp(ParamId.exciterEven)) ?? 0.0,
                 'exciterChannels': rdInt(iExC) ?? 0xF7,
                 'dyneqChannels': rdInt(iDyC) ?? 0xF7,
                 'bassOutGain': rdFloat(iBoG) ?? 0.0,
@@ -2730,30 +2737,43 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     lib = AuraDspLib.load();
     dbgLog('engine dll loaded');
     String? audioOutError;
-    try {
-      audioOut = createAudioOut(
-        linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
-        alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
-      )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
-    } catch (e) {
-      audioOut = null;
-      audioOutError = e.toString();
-      dbgLog('WASAPI unavailable, degraded ready: $audioOutError');
-    }
-    if (audioOut == null && audioOutError == null) {
-      // 平台不支持本地设备输出（AudioOut 端口返回空）：同样走降级就绪。
-      audioOutError = 'local audio out unavailable on this platform';
-      dbgLog('local audio out unsupported, degraded ready');
+    String? localBackendState;
+    if (PlatformProfile.supportsLocalDevice) {
+      try {
+        audioOut = createAudioOut(
+          linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
+          alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
+        )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
+      } catch (e) {
+        audioOut = null;
+        audioOutError = e.toString();
+        dbgLog('WASAPI unavailable, degraded ready: $audioOutError');
+      }
+      if (audioOut == null && audioOutError == null) {
+        // 桌面端创建本地输出失败但引擎可用：走降级就绪。
+        audioOutError = 'local audio out unavailable on this platform';
+        dbgLog('local audio out unsupported, degraded ready');
+      }
+    } else {
+      // Android Batch 1：本机输出服务尚未接入（M-A2/M-A3），独立以本地
+      // DSP 核心就绪而不报错 `'WASAPI unavailable'`。
+      localBackendState = 'pending-platform-service';
+      dbgLog('local device output skipped on ${PlatformProfile.os} (engine-only ready)');
     }
     // 无输出设备时按请求速率建引擎（有设备则跟设备协商值）。
     // initOut 别名：audioOut 自 W2 起会被控制器回调赋值（闭包
     // 写捕获使字段的类型提升失效），本段判定走别名。
     final initOut = audioOut;
-    final engineRate = initOut != null
-        ? initOut.sampleRate.toDouble()
-        : (requestedRate > 0
-            ? requestedRate.toDouble()
-            : kFallbackSampleRate.toDouble());
+    // Android 的采样率由捕获侧定死 48 kHz（MediaProjection 的系统混音面只有
+    // 这一档靠得住）：引擎必须按同一个率建，否则抓 48k 喂 44.1k/96k 引擎
+    // 会整体变调变速。用户配的 sampleRate 在无本地设备的平台没有意义。
+    final engineRate = PlatformProfile.supportsAppAudioCapture
+        ? kAndroidCaptureRate.toDouble()
+        : (initOut != null
+            ? initOut.sampleRate.toDouble()
+            : (requestedRate > 0
+                ? requestedRate.toDouble()
+                : kFallbackSampleRate.toDouble()));
     engineRateHz = engineRate;
     handle = lib.create(engineRate, maxBlockFrames);
     dbgLog('auradsp_create rate=$engineRate '
@@ -2796,9 +2816,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'deviceCh': audioOut?.channels ?? 0,
       'bufferFrames': audioOut?.bufferFrames ?? 0,
       'latencyMs': lib.getLatencyMs(handle),
+      // Android 捕获用（M-A3）：引擎地址借给 Kotlin 泵，参数/生命周期仍在本侧。
+      // 指针只是整数，跨 isolate 传值不会影响所有权。
+      'handle': handle.address,
+      'engineRate': engineRateHz,
     });
     if (audioOutError != null) {
       send({'evt': 'wasapiError', 'msg': audioOutError});
+    } else if (localBackendState != null) {
+      send({'evt': 'localBackendState', 'state': localBackendState});
     }
     final initialPluginStatus = AuraDspLib.pluginGetStatusJson(lib, handle);
     send({'evt': 'pluginStatus', 'status': initialPluginStatus});
@@ -2866,9 +2892,63 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   }
   Future<void> pump() async {
     dbgLog('pump loop start');
+    // Android 无 Root 捕获的 viz 拉取（M-A3）。
+    //
+    // 本地渲染循环在 audioOut == null 时会直接 continue（音频由原生捕获泵
+    // 驱动，Dart 侧不得再调 process，否则同一 handle 出现第二个写者），
+    // 但 viz 帧正是引擎在 Kotlin 线程处理时产出的——不在这里拉，界面就
+    // 永远 -∞，用户会以为「授权成功但抓不到声音」。
+    // 最近一次成功拉到捕获端 viz 帧的新鲜度；捕获泵每 20ms 一轮而真帧
+    // 30fps 才来一颗，把"本轮没拉"当"没有音频"会让 idle 补帧在真帧间隙
+    // 反复发出、把显示面刷回地板（2026-12-03 ACE6T 真机实报：电平恒
+    // -∞、效果器/可视化页全黑，而引擎侧 viz 帧一直在流）。
+    final captureVizFresh = CaptureVizFreshness();
+    bool pumpCaptureViz() {
+      if (vizSuspended) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (lastViz != null && now - lastViz! < vizIntervalMs) {
+        // 节流窗口：不重复拉，但沿用最近一颗真帧的新鲜度。
+        return captureVizFresh.isFresh(now);
+      }
+      lastViz = now;
+      final n = lib!.vizRead(handle!, vizBuf, 8);
+      if (n <= 0) return captureVizFresh.isFresh(now);
+      captureVizFresh.markOk(now);
+      final fr = (vizBuf + (n - 1)).ref;
+      vizCount++;
+      idleGate.markFrameArrived();
+      final sp = fr.spectrumToList();
+      final stageL = fr.stageLevelsLToList();
+      if (vizCount <= 5 || vizCount % 100 == 0) {
+        dbgLog('capture viz#$vizCount seq=${fr.seq} '
+            'l=${fr.levelLDbfs.toStringAsFixed(1)} '
+            'r=${fr.levelRDbfs.toStringAsFixed(1)}');
+      }
+      send({
+        'evt': 'viz',
+        'backend': 'local',
+        'spectrum': sp,
+        'eqIn': fr.eqInSpectrumToList(),
+        'pcm': const <double>[],
+        'pcmSource': null,
+        'l': fr.levelLDbfs,
+        'r': fr.levelRDbfs,
+        'stageL': stageL,
+        'stageR': fr.stageLevelsRToList(),
+        'inputInL': fr.inputLevelInL,
+        'inputInR': fr.inputLevelInR,
+        'inputOutL': fr.inputLevelOutL,
+        'inputOutR': fr.inputLevelOutR,
+        'chCount': fr.channelCount,
+        'chLevels': fr.channelLevelsToList(),
+        'stageCh': fr.stageChLevelsTelemetry(),
+        'ts': fr.timestampMs,
+        'seq': fr.seq,
+      });
+      return true;
+    }
     while (running) {
       /* 自适应轮询间隔（2026-10-29）：
-       *   · WASAPI 播放中 → 5ms：维持低延迟供数；
        *   · 桥模式（VB/ASIO/VAIO）→ 10ms：泵只拉 viz(vizIntervalMs 节流)+状态；
        *     桥上报 gated=1（静音门控生效）→ 50ms：无音频工作，仅保状态；
        *   · 无音源/无设备 → 20ms：不产生音频工作，只等命令与状态。 */
@@ -2890,11 +2970,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       if (vaioRetryPending &&
           DateTime.now().millisecondsSinceEpoch >= vaioRetryAt) {
         vaioRetryPending = false;
-        dbgLog('vaiomode: retrying start (self-heal after failure)');
-        startVaioBridge(
-            outputEndpointSubstr: vaioRetryEndpoint,
-            monitorMirror: vaioRetryMirror,
-            outputVaio: vaioRetryOutputVaio);
+        // 第二道防线（2026-12-02 真机定罪）：捕获链或其它桥在跑
+        // 说明用户已经不在 VAIO 模式（登记未及清的残余路径）——
+        // 取消重试，绝不触发 startVaioBridge 拆掉现管线。
+        if (windowsCapture.active || bridgeManager.active != null) {
+          dbgLog('vaiomode: retry cancelled - another pipeline is active');
+        } else {
+          dbgLog('vaiomode: retrying start (self-heal after failure)');
+          startVaioBridge(
+              outputEndpointSubstr: vaioRetryEndpoint,
+              monitorMirror: vaioRetryMirror,
+              outputVaio: vaioRetryOutputVaio);
+        }
       }
       final brc = bridgeManager.active;
       if (brc != null) {
@@ -2918,19 +3005,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // dBFS，这里只做长度归一与标记；无该能力的桥返回
               // null，保持原帧语义，绝不补零冒充。
               final mergedPeaks = brc.vizChannelPeaks();
-              // 静音帧（整桥门控/冻结补帧）不合并：此时引擎的
+              // 替代静音帧（整桥门控/冻结补帧）不合并：此时引擎的
               // ch_out_peak 是门控前的旧值，合并会把"已清零"重新点亮。
-              // 判据与 VizFrame.silent 同口径（频谱近零 + L/R 双双低于
-              // -89）；只看 L/R 会误杀"只有 LFE 有声"的总线。
-              final frameSpectrum = (v['spectrum'] as List?)?.cast<num>();
-              final spectrumSilent = frameSpectrum == null ||
-                  frameSpectrum.every((e) => e.toDouble() <= 0.001);
-              final frameSilent = spectrumSilent &&
-                  ((v['l'] as num?)?.toDouble() ?? -120.0) <= -89.0 &&
-                  ((v['r'] as num?)?.toDouble() ?? -120.0) <= -89.0;
+              // 判据 = 桥的替代帧标记：SilentVizEmitter 合成帧的 seq 带
+              // kSyntheticVizSeqTag 高位（0xF000...）。旧判据只看所选帧
+              // 的频谱+L/R（frameSilent），VB 节目走另一总线组时所选帧
+              // 常年静音、合并数据带真环绕信号也被整段丢弃（2026-12-02
+              // 真机定罪：380 行中 101 行误杀），环绕声道永不点亮——
+              // 甲案改判标记，真实帧哪怕全静音也照常合并。
+              final frameSynthetic =
+                  (((v['seq'] as num?)?.toInt() ?? 0) & 0xF000000000000000) !=
+                      0;
               if (mergedPeaks != null &&
                   mergedPeaks.isNotEmpty &&
-                  !frameSilent) {
+                  !frameSynthetic) {
                 final levels = List<double>.filled(8, -120.0);
                 final rawLevels =
                     (v['chLevels'] as List?)?.cast<num>() ?? const <num>[];
@@ -3069,6 +3157,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         if (w == null) {
           // 无输出设备（降级就绪）：引擎照跑、viz 照发，只是不渲染；
           // 界面由 audioOutError 事件展示原因 + 重试。
+          // Android 例外：音频由原生捕获泵驱动，process 在 Kotlin 线程上跑，
+          // 这里只拉 viz（见 pumpCaptureViz）。空闲判定只看 viz 是否在流：
+          // 拉到帧（或 400ms 内拉到过）即"有音频"，不得每轮都 noteIdle——
+          // 否则空闲计时永不复位，零帧会在真帧间隙反复发出把显示面
+          // 刷回地板（2026-12-03 ACE6T 真机实报的全黑根因）。
+          if (PlatformProfile.supportsAppAudioCapture) {
+            if (pumpCaptureViz()) {
+              idleGate.markActive();
+            } else {
+              noteIdle(DateTime.now().millisecondsSinceEpoch);
+            }
+            continue;
+          }
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
@@ -3078,7 +3179,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
-        idleSinceMs = 0;
+        idleGate.markActive();
         final frames = math.min(avail, maxBlock);
         if (pumpRounds <= 30 || pumpRounds % 2000 == 0) {
           dbgLog('pump#$pumpRounds padding=$padding avail=$avail frames=$frames '
@@ -3133,8 +3234,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final binauralOn =
                 (paramMirror[ParamId.spatialEnable]?.value ?? 0) != 0 &&
                     (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
-            if (countMode == 0) {
+            if (countMode == 0 && source is! WindowsCaptureSource) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
+              // （仅本地文件源；捕获源在自动档走状态层下发的统一
+              // 生效值 eff——与手动同路，见下方分支，2026-12-03
+              // user 裁定：泵自选宽与状态层 min/显示脱节）
               final want = rawMulti == null
                   ? 2
                   : localEngineChannels(
@@ -3239,7 +3343,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (n > 0) {
               final fr = (vizBuf + (n - 1)).ref;
               vizCount++;
-              idleVizSent = false;
+              idleGate.markFrameArrived();
               final sp = fr.spectrumToList();
               final eqIn = fr.eqInSpectrumToList();
               final stageL = fr.stageLevelsLToList();
@@ -3309,7 +3413,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // （不落 PUMP ERROR、不发 error 事件、不计死亡计数）；
         // 超窗则回落下方通用口径。仅 WASAPI 实例适用（Linux
         // 后端错误文案不含 HRESULT，分类天然不命中）。
-        if (audioOut is WasapiOut && isDeviceInvalidatedError(e)) {
+        if ((audioOut?.supportsInvalidationReinit ?? false) &&
+            isDeviceInvalidatedError(e)) {
           final nowMs = DateTime.now().millisecondsSinceEpoch;
           if (outInvalidSince == 0) {
             outInvalidSince = nowMs;

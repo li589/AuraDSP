@@ -15,9 +15,9 @@ stagePeakL/R，而 MC 模式下这些效果走自研 *_process_mc、
   2. 行为（DLL 在场时）：8 声道离散、全声道异频正弦直通，
      上述六级 + 既有自研级的 stage_levels L/R 与
      stage_ch_levels 全 8 列均应有信号（> -30 dBFS）；
-  3. 诚实口径：立体声本性级（2 bass / 5..9 vendor 对）的
-     网格 2..7 列恒 -120（不借位假装多声道），其 L/R 由
-     vendor 对采样保持鲜活（> -30）。
+  3. B2-R2 写实口径（2026-12）：立体声本性级（2 bass / 5..9
+     kMcVendorTailStages 六级）在旁路直通时经 sample_stage_mc_vendor
+     更新 L/R 与全部 8 列直通峰值（不再保留上一块的陈旧或虚假静音值）。
 """
 import ctypes
 import math
@@ -115,13 +115,13 @@ else:
               f"dark columns: {bad}")
 
     for s in [2, 5, 6, 7, 8, 9]:
-        check(f"stage {s} pair L/R live (vendor tap)",
+        check(f"stage {s} pair L/R live (passthrough tap)",
               last.stage_levels_l[s] > -30.0 and last.stage_levels_r[s] > -30.0,
               f"L={last.stage_levels_l[s]:.1f} R={last.stage_levels_r[s]:.1f}")
-        lit = [c for c in range(2, CH)
-               if last.stage_ch_levels[s * 8 + c] > -119.0]
-        check(f"stage {s} grid honest-dark beyond FL/FR", not lit,
-              f"lit columns: {lit}")
+        dark = [c for c in range(CH)
+                if last.stage_ch_levels[s * 8 + c] <= -30.0]
+        check(f"stage {s} grid all 8ch passthrough live", not dark,
+              f"dark columns: {dark}")
 
     dll.auradsp_destroy(h)
 

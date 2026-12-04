@@ -10,7 +10,6 @@ class _CrossfeedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
-    final p = paletteOf(context);
     final m = model;
     final isEnabled = m.xfeedOn;
 
@@ -36,24 +35,17 @@ class _CrossfeedCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 模式切换行：模式标签 + 问号帮助气泡 + AuraChoiceChip 芯片组
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(l.crossfeedMode, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.xfHintPreset),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.crossfeedMode,
-                model: m,
-                labels: [
-                  l.crossfeedModeDefault,
-                  l.crossfeedModeChuMoy,
-                  l.crossfeedModeJanMeier,
-                  l.crossfeedModeCustom,
-                ],
-              ),
+          // 模式切换行：自适应标签/选项（窄屏换行+横滑）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.crossfeedMode,
+            model: m,
+            label: l.crossfeedMode,
+            infoMessage: l.xfHintPreset,
+            labels: [
+              l.crossfeedModeDefault,
+              l.crossfeedModeChuMoy,
+              l.crossfeedModeJanMeier,
+              l.crossfeedModeCustom,
             ],
           ),
           const SizedBox(height: AuraSpace.md),

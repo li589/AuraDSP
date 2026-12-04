@@ -1624,3 +1624,69 @@ yquist * 0.999，
 - **上游同步冲突风险**：中（改 `JamesDSPLib` 布局、块存储切分与
   stage_reverb；升级时须同步移植快照分区与差值加宽，且核对
   jdsp_create/install_block_storage 的全部调用点）。
+
+## P-072 multimodalEQ.c + jdsp_header.h — IIR 系数影子双缓冲（2026-12-01，R-C06）
+
+- **问题**：`operatingMode>0` 的 IIR 路径无发布纪律——控制线程
+  `MultimodalEqualizerAxisInterpolation` 直接改写 `mEQ.c1/c2/d0/d1/
+  sec/nSec/overallGain`，RT `MultimodalEqualizerProcess` 逐样本读
+  同一组数组：改写中途 nSec（步长）与 sec（段数）已变而系数未齐，
+  撕裂的极点组合可瞬时不稳定。原生 hammer（race_iir：双 zigzag
+  ±24 dB/段设计以 order 6 对刷 + 有界信号处理线程）在修复前实测
+  输出非有限/越界（rc=1）。
+- **修法**：与 P-064 FIR 双缓冲同范式。`MultimodalEQ` 新增 B 集
+  （`c1S/c2S/d0S/d1S/secS/nSecS/overallGainS`），A 集即原生字段；
+  控制线程只写非活动集，写满置 `iirPending`，由 `eq_publish_iir`
+  在 P-064 同款守卫（RT 在途且自上次发布未跑满 1 块则延后）下
+  原子翻转 `iirActive` 发布，延后者由下一次 AxisInterpolation /
+  Enable 重试。RT 在块首一次性载入活动集指针/步长/段数/总增益，
+  块内只读；z1/z2 状态两集共享（换代不清状态，与既有更新语义
+  一致）。RT 路径零分配、零锁、零 IO（仅多一次原子载入）。
+- **行为影响**：稳态系数与旧实现逐样本一致；并发更新下由「可能
+  撕裂」变为「块边界整集切换」。模式在 FIR/IIR 间切换的口径不变。
+- **验收**：源码契约 `smoke_iir_shadow_contract.py` 钉住影子发布
+  结构——修复前源码 11 项 FAIL、修复后全 PASS；原生
+  `multimodal_eq_concurrency_test race_iir`（ctest
+  `multimodal_eq_iir_race`，Win/Linux 双注册）温和设计 soak
+  （±3 dB zigzag + operatingMode 1↔3 交替、界 24、单线程对照
+  `iir_st` 峰值 1.237）修复后绿，终局提交可闻；既有 frozen/
+  race、dsp_boundary 与 EQ 系列 smoke 回归全绿。注记：极端
+  设计（±12 dB zigzag）运行时不可判别撕裂——单线程块边界切换
+  峰值已达 153（4 块翻转）/ 4280（1 块翻转），并发翻转下修复
+  前后输出均达 ~1e5..1e6 且全有限，量级被共享 z 状态泵激瞬态
+  主导，故判别落在源码契约，不设极端运行时界。
+- **上游同步冲突风险**：中（改 `MultimodalEQ` 布局与 IIR 设计/
+  处理路径；升级时须同步移植影子集与发布守卫）。
+
+
+## P-073 jdspController.c — POSIX/Android 显式包含 <unistd.h>（2026-12-03，Batch 1 B1-T1）
+
+- **位置**：`engine/legacy/jdsp/jdspController.c` 头文件包含段（`#ifndef _WIN32` 包含 `<unistd.h>`）。
+- **动机**：`convBench` / `jdsp_begin_block_swap` / `jdsp_drain_rt_for_free` 在非 Windows 路径调用 `usleep()`，此前未包含 `<unistd.h>`，Android NDK Clang（无 `-Wno-implicit-function-declaration` 时）按 C11/C99 严格报错。
+- **行为影响**：仅补充 POSIX 函数原型声明，零运行时行为改变，Windows 编译不受影响。
+- **上游同步冲突风险**：极低（单块标准系统头保护）。
+
+## P-074 jdsp/Effects/eel2/nseel-compiler.c — IIRBandSplitter varparm 参数门卫（2026-12-04）
+
+- **位置**：`_eel_iirBandSplitterInit` / `_eel_iirBandSplitterProcess` 入口。
+- **症状**：脚本页用「三频段 Linkwitz-Riley 分频」模板新建并启用后整机卡死闪退；
+  Windows 事件日志 `auradsp_app.exe` 0xC0000005，出错模块 `auradsp_engine.dll`。
+  ctypes 复现：`liveprog.code` 载入该模板 + `liveprog.enable=1` 后首个
+  `auradsp_process` 即 access violation（读 `0xFFFFFFFFFFFFFFFF`）。
+- **根因**：两个内建都是 `BIF_TAKES_VARPARM`。`Process` 按频段数向
+  `parms[2..N+1]` 写回输出，模板只传 `(mem, in)` 两个参数时写的是调用方
+  parms 数组之外的野指针；`Init` 在参数不足 3 个时先解引用 `parms[1]`
+  （模板把 250 当 srate、3500 当分频点，实际应为 `(mem, srate, f1, f2)`）。
+- **改动**：`Init` 参数 <3 或 >9 直接 `return -1` 并拒绝非正/NaN 采样率；
+  `Process` 参数 <4、频段数不在 2..8、或参数不足 `bands+2` 时 `return 0`
+  （不写任何输出）。
+- **行为影响**：合法调用（参考 `tests/eel` 与修正后的模板）逐字节不变；
+  非法调用不再崩溃，退化为返回错误值/不写输出。
+- **上游同步冲突风险**：低（两个函数入口各一块守卫，函数体未改）。
+
+## 关联的 UI 模板修正（非 engine/legacy 变更）
+
+- `app/auradsp_app/lib/core/liveprog/eel_templates.dart` 的 `splitter` 模板改为
+  正确用法：`IIRBandSplitterInit(sp_mem, srate, 250, 3500)`（4 参数 = 三频段）
+  与 `IIRBandSplitterProcess(sp_mem, spl0, low, mid, high)`（5 参数）。
+

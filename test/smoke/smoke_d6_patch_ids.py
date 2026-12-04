@@ -133,7 +133,11 @@ EXPECT = {
     "P-017": 9,   # B1-b
     "P-018": 7,   # B1-c
     "P-019": 1,   # B1-d
-    "P-020": 7,   # B4
+    # 2026-12-04（review-83caf966 finding-10）：7 → 6。第 7 处在
+    # engine_chain.cpp 的第二个 AuraStageGates 块，已由 8d2287cc
+    # （MC FL/FR vendor stage 合并单次 ASRC）并入唯一门控块——门控机制
+    # 本身仍在（jdspController/jdsp_header 六处标记 + 调用级 gates 参数）。
+    "P-020": 6,   # B4
     "P-021": 2,   # B5
     "P-022": 3,   # D7
     "P-023": 3,   # M3.5-c
