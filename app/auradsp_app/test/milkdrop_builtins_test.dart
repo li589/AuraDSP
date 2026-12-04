@@ -98,7 +98,7 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().trim(), '1');
+        expect(stamp.readAsStringSync().trim(), '2');
         // 哨兵：戳有效时二次落盘不得重写任何文件。
         final target = File('$dirPath${sep}cosmic_warp.milk');
         await target.writeAsString('sentinel');

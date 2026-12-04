@@ -105,6 +105,7 @@ abstract final class ParamId {
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';
   static const exciterHifreq = 'exciter.hifreq';
+  static const exciterEven = 'exciter.even';
   // 每效果输出增益门 + 自动增益补偿（P-010）
   static const bassOutGain = 'bass.outgain';
   static const bassAutoGain = 'bass.autogain';

@@ -28,6 +28,22 @@ extension StateCore on AppModel {
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];
+    // Root 经典参数通道（v1，2026-12-04）：效果 attach 期间参数/旁路改投
+    // HAL 内引擎（AudioEffect），不再进本地 isolate——本地引擎在 Root
+    // 模式不接线，发过去只会制造"已下发"的假象。attach 成功时的
+    // replaySessionToEngine 走同一路由，全量快照由此补齐。
+    if (rootEffectAttached &&
+        (cmd == 'setParam' || cmd == 'setParamStr' || cmd == 'bypass')) {
+      if (cmd == 'bypass') {
+        final enabled = m['value'] != true;
+        DebugTrace.instance
+            .event('command', 'root.bypass', data: {'enabled': enabled});
+        unawaited(rootEffect.setEnabled(enabled));
+      } else {
+        _routeParamToRootEffect(m);
+      }
+      return;
+    }
     final port = _toIso;
     if (port == null) {
       // 音频 isolate 尚未连接：命令实际被丢弃，不能记成“已下发”而制造
@@ -59,6 +75,37 @@ extension StateCore on AppModel {
       DebugTrace.instance.command(cmd, m);
     }
     port.send(m);
+  }
+
+  /// Root 经典参数通道的编码：数值参数 4 字节 LE（int/float），字符串
+  /// UTF-8 原文。失败不打断 UI——model 仍是真相源，下一条参数或
+  /// 下次 attach 的会话回放会覆盖。
+  void _routeParamToRootEffect(Map<String, dynamic> m) {
+    final id = m['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    final List<int> value;
+    if (m['cmd'] == 'setParamStr') {
+      value = utf8.encode((m['text'] as String?) ?? '');
+    } else {
+      final bd = ByteData(4);
+      if (m['isFloat'] == true) {
+        bd.setFloat32(0, (m['value'] as num?)?.toDouble() ?? 0, Endian.little);
+      } else {
+        bd.setInt32(0, (m['value'] as num?)?.toInt() ?? 0, Endian.little);
+      }
+      value = bd.buffer.asUint8List();
+    }
+    DebugTrace.instance.event('param', 'root.route',
+        data: {'id': id, 'cmd': m['cmd']});
+    unawaited(rootEffect.setParam(id, value));
+    // LiveProg 编译结果在 HAL 进程内产生：编/删脚本后回读 status，
+    // 否则 UI 永远停在「编译中/未应用」（本地引擎不编译 Root 脚本）。
+    if (id == 'liveprog.code' ||
+        id == 'liveprogmc.code' ||
+        id == 'liveprog.enable' ||
+        id == 'liveprogmc.enable') {
+      _scheduleRootLiveprogStatusProbe(mc: id.startsWith('liveprogmc.'));
+    }
   }
 
   // ---- 命令下发 ----
@@ -855,6 +902,22 @@ extension StateCore on AppModel {
   }
 
   Future<void> _restartIsolateAsync(int token) async {
+    // Android 捕获泵在 Kotlin 侧持有旧引擎句柄：isolate 换代后新引擎
+    // 不会被喂音频（viz 恒空、效果器/可视化页全黑），旧引擎却仍被
+    // 泵驱动出声——UI 与处理声彻底脱钩（2026-12-03 ACE6T 真机实报：
+    // 引擎重启后节点仍显示"处理中"而无任何可视化）。捕获生命周期与
+    // isolate 绑定：重启即以可解释的停止收尾，用户点电源重新授权即可。
+    if (captureEngaged) {
+      try {
+        await audioCapture.stop();
+      } catch (e, st) {
+        swallow(e, st);
+      }
+      captureOn = false;
+      _setBypass(true);
+      postNotice('引擎已重启，系统音频处理已停止，请重新开启',
+          level: NoticeLevel.warning);
+    }
     final oldIso = _iso;
     final oldPort = _toIso;
     final oldFrom = _fromIso;
@@ -947,6 +1010,12 @@ extension StateCore on AppModel {
           level: NoticeLevel.warning);
       return;
     }
+    // Android 本地引擎没有输出设备：测试源走系统播放器直通试听
+    // （2026-12-04 user 裁定）。桌面端仍走 isolate 本地渲染。
+    if (_androidTestActive) {
+      _setAndroidTestSource(kind, path);
+      return;
+    }
     // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
     // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
     sourceKind = kind == 'stop' ? '' : kind;
@@ -975,6 +1044,120 @@ extension StateCore on AppModel {
     }, advance: true);
   }
 
+  /// Android 直通试听是否可用（其余平台 false → 走原 isolate 路径）。
+  bool get _androidTestActive =>
+      PlatformProfile.isAndroid && testSource.supported;
+
+  /// Android 直通测试源的状态落地 + 原生起播（桌面 isolate 路径的等价物）。
+  void _setAndroidTestSource(String kind, String? path) {
+    _testSourceGen++;
+    final gen = _testSourceGen;
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = null;
+    if (kind == 'stop') {
+      unawaited(testSource.stop());
+      sourceKind = '';
+      playing = false;
+      sourcePaused = false;
+      sourcePosRatio = 0;
+      _notifyUi();
+      return;
+    }
+    if (kind == 'file') {
+      final p = path ?? '';
+      if (p.isEmpty) return;
+      sourcePath = p;
+      sourceExt = '';
+      final dot = p.lastIndexOf('.');
+      if (dot >= 0 && dot < p.length - 1) {
+        sourceExt = p.substring(dot + 1).toLowerCase();
+      }
+      sourceKind = 'file';
+      playing = true;
+      sourcePaused = false;
+      sourcePosRatio = 0;
+      _notifyUi();
+      unawaited(_startAndroidTestFile(p, gen));
+      return;
+    }
+    sourceKind = kind;
+    playing = true;
+    sourcePaused = false;
+    sourcePosRatio = 0;
+    _notifyUi();
+    unawaited(_startAndroidTestTone(gen));
+  }
+
+  Future<void> _startAndroidTestTone(int gen) async {
+    final err = await testSource.startTone(
+      shape: sourceKind == 'pink' ? 'pink' : waveShape,
+      freq: waveFreq,
+      sweep: waveSweep,
+    );
+    if (_disposed || gen != _testSourceGen) return;
+    if (err != null) {
+      sourceKind = '';
+      playing = false;
+      _notifyUi();
+      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+    }
+  }
+
+  Future<void> _startAndroidTestFile(String path, int gen) async {
+    final err = await testSource.startFile(path);
+    if (_disposed || gen != _testSourceGen) return;
+    if (err != null) {
+      sourceKind = '';
+      playing = false;
+      _notifyUi();
+      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      return;
+    }
+    _startAndroidTestPoll();
+  }
+
+  /// 文件直通进度轮询（250ms）：只在数值变化时通知 UI，避免空转重建。
+  void _startAndroidTestPoll() {
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => unawaited(_pollAndroidTestSource()),
+    );
+  }
+
+  Future<void> _pollAndroidTestSource() async {
+    final st = await testSource.status();
+    if (_disposed || st == null || sourceKind != 'file') return;
+    var changed = false;
+    if ((st.ratio - sourcePosRatio).abs() > 0.001) {
+      sourcePosRatio = st.ratio;
+      changed = true;
+    }
+    final paused = !st.playing;
+    if (sourcePaused != paused) {
+      sourcePaused = paused;
+      changed = true;
+    }
+    if (paused && st.ratio >= 0.999) {
+      // 播放到结尾：回到起点等待用户再次播放。
+      sourcePosRatio = 0;
+      _testSourcePollTimer?.cancel();
+      _testSourcePollTimer = null;
+      changed = true;
+    }
+    if (changed) _notifyUi();
+  }
+
+  /// Android 波形参数热改（与 isolate sourceparam 等价）。
+  Future<void> _updateAndroidTone() async {
+    if (!waveActive) return;
+    await testSource.updateTone(
+      shape: sourceKind == 'pink' ? 'pink' : waveShape,
+      freq: waveFreq,
+      sweep: waveSweep,
+    );
+  }
+
   /// 波形源是否在播（波形卡播放/停止键口径）。
   bool get waveActive => sourceKind == 'tone' || sourceKind == 'pink';
 
@@ -990,7 +1173,11 @@ extension StateCore on AppModel {
         setSource(isPink ? 'pink' : 'tone');
         return;
       }
-      if (!isPink) send({'cmd': 'sourceparam', 'wave': shape});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else if (!isPink) {
+        send({'cmd': 'sourceparam', 'wave': shape});
+      }
     }
     _notifyUi();
   }
@@ -1010,7 +1197,11 @@ extension StateCore on AppModel {
   void setWaveFreq(double hz) {
     waveFreq = hz.clamp(20, 20000).toDouble();
     if (sourceKind == 'tone') {
-      send({'cmd': 'sourceparam', 'freq': waveFreq});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else {
+        send({'cmd': 'sourceparam', 'freq': waveFreq});
+      }
     }
     _notifyUi();
   }
@@ -1019,7 +1210,11 @@ extension StateCore on AppModel {
   void setWaveSweep(bool on) {
     waveSweep = on;
     if (sourceKind == 'tone') {
-      send({'cmd': 'sourceparam', 'sweep': on});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else {
+        send({'cmd': 'sourceparam', 'sweep': on});
+      }
     }
     _notifyUi();
   }
@@ -1031,12 +1226,25 @@ extension StateCore on AppModel {
       if (sourcePath.isNotEmpty) setSource('file', path: sourcePath);
       return;
     }
+    if (_androidTestActive) {
+      final next = !sourcePaused;
+      sourcePaused = next;
+      _notifyUi();
+      unawaited(testSource.setPaused(next));
+      if (!next) _startAndroidTestPoll();
+      return;
+    }
     setSourcePaused(!sourcePaused);
   }
 
   void setSourcePaused(bool paused) {
     sourcePaused = paused;
-    send({'cmd': 'sourcepause', 'paused': paused});
+    if (_androidTestActive) {
+      unawaited(testSource.setPaused(paused));
+      if (!paused) _startAndroidTestPoll();
+    } else {
+      send({'cmd': 'sourcepause', 'paused': paused});
+    }
     _notifyUi();
   }
 
@@ -1044,6 +1252,10 @@ extension StateCore on AppModel {
   /// （桥侧每次定位都重注入，不逐帧打扰）。
   void seekSource(double ratio) {
     sourcePosRatio = ratio.clamp(0.0, 1.0).toDouble();
+    if (_androidTestActive) {
+      unawaited(testSource.seek(sourcePosRatio));
+      return;
+    }
     send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
     _notifyUi();
   }
@@ -1069,6 +1281,29 @@ extension StateCore on AppModel {
     config.channelsCountMode = m;
     ConfigManager.save(config);
     setInt('channels.countMode', m);
+    // 切档即对齐工作宽（2026-12-03）：只有管线 capture/vaio 链在
+    // 自动档期间由统一生效值 eff 驱动过 channels.count；切回手动
+    // 时对这类链路按存量手动值重派（否则引擎停在 eff 而界面显示
+    // 手动值）。虚拟 ASIO 等形态由各自真源控制，不得在切档时误派发
+    // channels.count 或覆盖驱动注册表档位。
+    if (m == 1) {
+      final virtualAsio =
+          audioMode == 'asio' && config.asioFlavor == AudioModes.asioVirtual;
+      final chain = AudioModes.composeChain(
+        input: config.pipelineInput,
+        output: config.pipelineOutput,
+      );
+      final pipelineEff =
+          modeCategory == AudioModes.categoryPipeline &&
+          (chain == PipelineChain.capture || chain == PipelineChain.vaio);
+      if (!virtualAsio && (_autoEffChSent != 0 || pipelineEff)) {
+        setChannelsCount(channelsCount);
+      } else {
+        _sendChCap();
+      }
+    } else {
+      _sendChCap();
+    }
   }
 
   /// 设置手动工作声道数（2, 4, 6, 8）

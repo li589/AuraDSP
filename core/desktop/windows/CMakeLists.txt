@@ -136,9 +136,9 @@ else()
     )
 endif()
 
-# CP-27（2026-11-01）：可移植核心源表抽到 engine/core_sources.cmake（唯一真相），
-# Windows / 未来 Linux 目标共用同一份清单；本文件不再手写 chain/dsp 源。
-include("${API}/core_sources.cmake")
+# CP-27 / Dir-P1：可移植核心源表与头目录公共模块（Win/Linux/Android 共享）。
+include("${API}/cmake/auradsp_engine_core.cmake")
+auradsp_collect_core_sources(AURADSP_CORE_LEGACY_C AURADSP_CORE_CXX_SOURCES)
 
 # M3（2026-10-29）：可移植核心收口为静态库（legacy C + 根 C ABI + chain/dsp）。
 # 插件宿主与测试继续复用 AURADSP_PLUGIN_HOST_SOURCES，不链核心。
@@ -146,15 +146,7 @@ add_library(auradsp_core STATIC
     ${AURADSP_CORE_LEGACY_C}
     ${AURADSP_CORE_CXX_SOURCES}
 )
-target_include_directories(auradsp_core PUBLIC
-    "${API}"
-    "${API}/chain"
-    "${API}/plugins/api"
-    "${API}/plugins/driver"
-    "${LEGACY}"
-    "${LEGACY}/jdsp"
-    "${PLUGIN_API}"
-)
+auradsp_add_core_include_dirs(auradsp_core "${API}" PLUGIN_API_DIR "${PLUGIN_API}")
 target_compile_definitions(auradsp_core PRIVATE
     NDEBUG
     _CRT_SECURE_NO_WARNINGS
@@ -190,8 +182,13 @@ set_property(TARGET auradsp_wincompat PROPERTY MSVC_RUNTIME_LIBRARY "MultiThread
 
 # 引擎 DLL：核心 + Windows 平台适配（M1/M2 唯一 OS 落点）+ 插件子系统。
 add_library(auradsp_engine SHARED
-    # M1 平台隔离（2026-10-29）：核心只依赖 platform/port 端口声明，
-    # 以下 Windows 实现是唯一 OS 落点（含 Win7 CreateFile2 回退，见 auradsp_wincompat）。
+    # M1 平台隔离（2026-10-29）：核心只依赖 platform/port 端口声明；
+    # M1 平台隔离（2026-10-29）：核心只依赖 platform/port 端口声明；
+    # Windows 实现（fs/env/log）直编入引擎，仍是唯一 OS 落点（含
+    # Win7 CreateFile2 回退，见 auradsp_wincompat）。平台隔离门
+    # （smoke_platform_isolation R6）钉此分层：core 零 platform/
+    # 源、实现归 engine——核心直链的测试目标自带实现副本（见
+    # dsp_boundary_test），不得把实现挪进 core。
     "${API}/platform/windows/fs_win.cpp"
     "${API}/platform/windows/env_win.cpp"
     "${API}/platform/windows/log_win.cpp"
@@ -279,7 +276,12 @@ add_test(NAME multimodal_eq_frozen_update
     COMMAND multimodal_eq_concurrency_test frozen)
 add_test(NAME multimodal_eq_refresh_race
     COMMAND multimodal_eq_concurrency_test race)
+add_test(NAME multimodal_eq_iir_race
+    COMMAND multimodal_eq_concurrency_test race_iir)
+add_test(NAME multimodal_eq_iir_control
+    COMMAND multimodal_eq_concurrency_test iir_st)
 set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
+    multimodal_eq_iir_race multimodal_eq_iir_control
     PROPERTIES TIMEOUT 20)
 
 # Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
@@ -297,16 +299,36 @@ add_executable(dsp_boundary_test
     "${API}/tests/dsp_boundary_test.cpp"
     "${API}/dsp/dsp_mc_reverb.cpp"
     "${API}/plugins/integration/plugin_chain_adapter_stub.cpp"
+    # BUILD-2（2026-12-01）：handle 内嵌插件状态的生命周期桩，
+    # 桩配置下组件永不构造，见该文件头注。
+    "${API}/plugins/integration/plugin_engine_state_stub.cpp"
+    # BUILD-2（2026-12-01）：核心对象引用的平台端口实现——分层
+    # 纪律（平台隔离门 R6）要求实现只归 engine 目标、core 保持
+    # 零 platform/ 源，故核心直链的本目标自带一份实现副本（与
+    # dsp_mc_reverb.cpp 直编同例）。
+    "${API}/platform/windows/fs_win.cpp"
+    "${API}/platform/windows/env_win.cpp"
+    "${API}/platform/windows/log_win.cpp"
 )
-target_include_directories(dsp_boundary_test PRIVATE "${API}")
+target_include_directories(dsp_boundary_test PRIVATE
+    "${API}" "${API}/plugins/api" "${API}/plugins/driver")
 target_link_libraries(dsp_boundary_test PRIVATE auradsp_core)
 target_compile_definitions(dsp_boundary_test PRIVATE
-    AURADSP_NO_PLUGINS=1 NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
+    NDEBUG _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601
     WINVER=0x0601 NTDDI_VERSION=0x06010000)
+# BUILD-2 视图对齐（2026-12-01）：handle 布局视图必须与 auradsp_core
+# 一致——AURADSP_NO_PLUGINS 只在插件关闭时与 core 同步定义（与 core
+# 自身的条件同式）。此前无条件定义导致 PLUGINS=ON 时测试 TU 的
+# handle 缺 plugin 成员，其隐式 ctor COMDAT 被选中后 create 不构造
+# plugin 状态、destroy 按 core 视图析构垃圾指针，Windows 干净构建
+# conv_alloc_fail 在 auradsp_destroy 崩溃（0xC0000005）。
+if(NOT AURADSP_ENABLE_PLUGINS)
+    target_compile_definitions(dsp_boundary_test PRIVATE AURADSP_NO_PLUGINS=1)
+endif()
 target_compile_options(dsp_boundary_test PRIVATE
     /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
-foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
     add_test(NAME dsp_boundary_${case_name}
         COMMAND dsp_boundary_test ${case_name})
 endforeach()
@@ -316,7 +338,8 @@ set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
     dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
     dsp_boundary_loudness_state dsp_boundary_spatial_geometry
     dsp_boundary_reverb_state dsp_boundary_compressor
-    dsp_boundary_compressor_commit_retry PROPERTIES TIMEOUT 10)
+    dsp_boundary_compressor_commit_retry
+    dsp_boundary_conv_alloc_fail PROPERTIES TIMEOUT 10)
 
 target_include_directories(auradsp_engine PRIVATE
     "${API}"
@@ -640,7 +663,7 @@ set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "Mul
 target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
 foreach(case_name bypass status hint reuse fallback generation ready interleaved
-        interleaved_unload unload_lock unbypass reactivate_fail)
+        interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
 endforeach()
@@ -650,6 +673,7 @@ set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
 
 # B3 验收（2026-10-24）：RT 异常滞留时卸载必须隔离实例而不是硬清零后销毁。
 # 假实例 process() 阻塞注入"插件死锁在音频线程内"，断言 dtor 未跑、

@@ -39,6 +39,8 @@ class _PostCard extends StatelessWidget {
           const SizedBox(height: AuraSpace.md),
           SectionTitle(
             l.limiter,
+            // 窄屏：标题与开关同一行（用户裁定 2026-12-04）
+            keepCompactTrailingInline: true,
             trailing: ParamSwitch(
               param: ParamRegistry.postLimiterEnable,
               model: model,
@@ -46,74 +48,34 @@ class _PostCard extends StatelessWidget {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 核心限幅区：左侧控制参数，右侧下坠式 GR 仪表
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 阈值 (Threshold)
-                    ParamSlider(
-                      param: ParamRegistry.limiterThreshold,
-                      model: model,
-                      customLabel: l.postCeiling,
-                      infoMessage: l.postHintCeiling,
-                      enabled: model.limiterOn,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 释放时间 (Release)
-                    ParamSlider(
-                      param: ParamRegistry.limiterRelease,
-                      model: model,
-                      customLabel: l.postRelease,
-                      infoMessage: l.postHintRelease,
-                      enabled: model.limiterOn,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 开关行：1.5ms 前瞻 + 立体声联动
-                    Row(
-                      children: [
-                        Text(l.postLookahead, style: labelOf(p, color: p.text)),
-                        const SizedBox(width: 4),
-                        InfoBadge(message: l.postHintLookahead),
-                        const Spacer(),
-                        ParamSwitch(
-                          param: ParamRegistry.limiterLookahead,
-                          model: model,
-                          enabled: model.limiterOn,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AuraSpace.xs),
-                    Row(
-                      children: [
-                        Text(l.postStereoLink, style: labelOf(p, color: p.text)),
-                        const SizedBox(width: 4),
-                        InfoBadge(message: l.postHintStereoLink),
-                        const Spacer(),
-                        ParamSwitch(
-                          param: ParamRegistry.limiterLink,
-                          model: model,
-                          enabled: model.limiterOn,
-                        ),
-                      ],
-                    ),
-                  ],
+          // 核心限幅区：宽屏 = 左侧参数 + 右侧下坠 GR 表；
+          // 窄屏 = LIMIT 横置打头，参数在后（用户裁定 2026-12-04）。
+          if (context.isMobile) ...[
+            GainReductionMeter(
+              grListenable: model.grLimiter,
+              label: 'LIMIT',
+              horizontal: true,
+              height: 46.0,
+              maxDb: 24.0,
+            ),
+            const SizedBox(height: AuraSpace.md),
+            _buildLimiterControls(l, p),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildLimiterControls(l, p)),
+                const SizedBox(width: AuraSpace.md),
+                // 垂直下坠式 GR 仪表
+                GainReductionMeter(
+                  grListenable: model.grLimiter,
+                  label: 'LIMIT',
+                  height: 156.0,
+                  width: 36.0,
+                  maxDb: 24.0,
                 ),
-              ),
-              const SizedBox(width: AuraSpace.md),
-              // 垂直下坠式 GR 仪表
-              GainReductionMeter(
-                grListenable: model.grLimiter,
-                label: 'LIMIT',
-                height: 156.0,
-                width: 36.0,
-                maxDb: 24.0,
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: AuraSpace.sm),
           ChannelRoutingSelector(
             model: model,
@@ -121,6 +83,60 @@ class _PostCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLimiterControls(AppLocalizations l, AuraPalette p) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 阈值 (Threshold)
+        ParamSlider(
+          param: ParamRegistry.limiterThreshold,
+          model: model,
+          customLabel: l.postCeiling,
+          infoMessage: l.postHintCeiling,
+          enabled: model.limiterOn,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 释放时间 (Release)
+        ParamSlider(
+          param: ParamRegistry.limiterRelease,
+          model: model,
+          customLabel: l.postRelease,
+          infoMessage: l.postHintRelease,
+          enabled: model.limiterOn,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 开关行：1.5ms 前瞻 + 立体声联动
+        Row(
+          children: [
+            Text(l.postLookahead, style: labelOf(p, color: p.text)),
+            const SizedBox(width: 4),
+            InfoBadge(message: l.postHintLookahead),
+            const Spacer(),
+            ParamSwitch(
+              param: ParamRegistry.limiterLookahead,
+              model: model,
+              enabled: model.limiterOn,
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.xs),
+        Row(
+          children: [
+            Text(l.postStereoLink, style: labelOf(p, color: p.text)),
+            const SizedBox(width: 4),
+            InfoBadge(message: l.postHintStereoLink),
+            const Spacer(),
+            ParamSwitch(
+              param: ParamRegistry.limiterLink,
+              model: model,
+              enabled: model.limiterOn,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

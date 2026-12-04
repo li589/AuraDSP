@@ -78,6 +78,11 @@ void probe_isolate(auradsp_handle p, const char* comp, float probe_arg = 0.0f) {
     } else if (!strcmp(comp, "limiter") || !strcmp(comp, "post")) {
         const int32_t one = 1;
         auradsp_set_param(p, "limiter.enable", &one, 4);
+        /* probe_arg：当前 UI 的前瞻开关（1.5=开 / 0=关）。0ms 实时模式
+         * 与 1.5ms 前瞻模式的真实延迟不同，探针必须按用户当前设置测，
+         * 否则刷新实测恒 0.0，与开启前瞻时的标称值打架。 */
+        const int32_t la = probe_arg > 0.0f ? 1 : 0;
+        auradsp_set_param(p, "limiter.lookahead", &la, 4);
     } else if (!strcmp(comp, "shelf")) {
         const int32_t one = 1; const float g = 6.0f;
         auradsp_set_param(p, "shelf.enable", &one, 4);

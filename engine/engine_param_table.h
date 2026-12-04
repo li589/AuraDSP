@@ -205,12 +205,22 @@ static void hook_spatial_enable(auradsp_handle h) {
     /* WP6：统一全模块重置逐通道状态并重算延迟 */
     reset_channel_state(h);
     compute_latency(h, &h->latency_ms);
+    /* R-C04-A：空间开关参与双耳折叠判读，折叠状态变化即 comp 消费
+     * 路径变化，须重提交使频段表率收敛（同 hook_comp_update 守卫）。 */
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
 }
 
 static void hook_spatial_binaural(auradsp_handle h) {
     /* WP6：双耳切换改变输入布局与混响引擎归属，统一全模块重置并重算延迟 */
     reset_channel_state(h);
     compute_latency(h, &h->latency_ms);
+    /* R-C04-A：双耳折叠开关直接切换 comp 消费路径（设备率 <-> 工作率），
+     * 重提交使频段表率随折叠状态收敛，不等下一次 comp 调参。 */
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
 }
 
 static void hook_spatial_custom_param(auradsp_handle h) {
@@ -437,10 +447,9 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
         set_error(h, "convolver.ir.path: invalid length");
         return AURADSP_E_PARAM;
     }
-    char* pbuf = (char*)malloc((size_t)bytes + 1);
+    char* pbuf = (char*)conv_path_alloc((size_t)bytes + 1);
     if (!pbuf) {
-        clear_convolver_loaded(h);
-        compute_latency(h, &h->latency_ms);
+        /* R-E02：分配失败不卸载旧 IR（见下方失败分支口径）。 */
         set_error(h, "convolver.ir.path: out of memory");
         return AURADSP_E_IO;
     }
@@ -449,8 +458,14 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
     const auradsp_status st = load_ir_file(h, pbuf);
     free(pbuf);
     if (st != AURADSP_OK) {
-        // Early open/parse failures used to leave the previous IR active and
-        // ready. Unload it before returning the original load error.
+        /* 失败处置分口径（R-E02，2026-12-01）：
+         * - 分配失败（load_ir_file 以 ir_load_failed_oom 标明的
+         *   OOM，含 vendor 存储副本的 -2 通道）：旧 IR 未被触碰，
+         *   **保留**——输出连续，用户可重试；
+         * - 其余失败（解析/门卫 E_PARAM、打不开等普通 E_IO、
+         *   vendor 触碰后失败 E_STATE）：沿用既有诚实口径卸载
+         *   （E_STATE 时 load_ir_file 已清零，这里再清无害）。 */
+        if (st == AURADSP_E_IO && h->ir_load_failed_oom) return st;
         clear_convolver_loaded(h);
         compute_latency(h, &h->latency_ms);
         return st;
@@ -1492,6 +1507,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("exciter.enable", exciter_enable, nullptr),
     PARAM_FLOAT("exciter.amount", exciter_amount, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("exciter.hifreq", exciter_hifreq, 3000.0f, 10000.0f, nullptr),
+    PARAM_FLOAT("exciter.even", exciter_even, 0.0f, 1.0f, nullptr),
     PARAM_INT("exciter.channels", exciter_channels, 0, 255, nullptr),
     PARAM_INT("exciter.channel_mask", exciter_channels, 0, 255, nullptr),  /* deprecated alias of exciter.channels */
     PARAM_BOOL("exciter.oversample", exciter_oversample, nullptr),

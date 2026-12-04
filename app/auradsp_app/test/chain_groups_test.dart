@@ -36,9 +36,11 @@ void main() {
     expect(find.text('Stereo'), findsWidgets);
     expect(find.text('Output'), findsWidgets);
 
-    // 'Spatial Effects' 为空间分类徽标，'Spatial' 出现 2 次（效果行标题 + 底部信号流节点）
+    // 'Spatial Effects' 为空间分类徽标；'Spatial' 两处出现：效果行标题
+    // 与底部信号流节点。列表是懒加载视口，视口外的行只在 offstage 缓存
+    // 中——两处都必须存在，计数须包含 offstage（曾因只数可见区而假红）。
     expect(find.text('Spatial Effects'), findsWidgets);
-    expect(find.text('Spatial'), findsNWidgets(2));
+    expect(find.text('Spatial', skipOffstage: false), findsNWidgets(2));
 
     // 第五十六轮 S3：混响徽标与分组解耦——reverb 行内徽标是
     // Spatial Effects 而非 Output（其注册分组仍是 chOut，
@@ -67,7 +69,7 @@ void main() {
     expect(model.stageMeterIndex('spatial'), 20);
   });
 
-  testWidgets('discrete MC chain locks every row and uses fixed-order hint', (tester) async {
+  testWidgets('discrete MC chain locks every row (order hint removed by ruling)', (tester) async {
     tester.view.physicalSize = const Size(1280, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -78,7 +80,10 @@ void main() {
 
     expect(find.byIcon(Icons.lock_outline_rounded), findsWidgets);
     expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
-    expect(find.textContaining('engine fixes the processing order'), findsOneWidget);
+    // [用户裁定 2026-11-30，bb746b1e] 顺序卡下的操作说明小字已
+    // 移除——原断言期待 hint 在场，与裁定相悖，2026-12-01 对齐
+    // 为「不在场」（锁定行为断言不变）。
+    expect(find.textContaining('engine fixes the processing order'), findsNothing);
 
     model.channelsMode = 0;
     model.notifyListeners();

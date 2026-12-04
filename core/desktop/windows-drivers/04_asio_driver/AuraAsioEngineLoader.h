@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AsioDriverShared.h"  // ASIO_DRIVER_PARAMS_PAYLOAD_CAP (ApplyParamsString buffer)
+#include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -44,34 +45,17 @@ public:
             m_pfnGetActiveGeometry)
             return true;
 
-        // 加载纪律（2026-11-22 审查 N4 裁定，与 APO 侧 A2 对齐）：
-        // 候选只许两处——① 本驱动 DLL 同目录；② 安装目录
-        // （Program Files\AuraDSP）。旧版的环境变量覆盖、开发树
-        // 相对路径、宿主 EXE 目录与裸名回落已全部删除：本 DLL 跑在
-        // DAW 进程内，上述任一路径都等于让宿主目录/环境决定加载
-        // 哪份引擎，属于 DLL 劫持面。两处皆缺 → 装载失败、驱动
-        // 直通（fail-closed），不做任何全局搜索。
-        std::vector<std::wstring> candidates;
-
-        // 1. 本驱动 DLL 所在目录
-        HMODULE hThisMod = nullptr;
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&AuraAsioEngineLoader::GetThisModuleAddress),
-            &hThisMod);
-        if (hThisMod) {
-            wchar_t modPath[MAX_PATH] = {0};
-            if (GetModuleFileNameW(hThisMod, modPath, MAX_PATH) > 0) {
-                std::wstring s(modPath);
-                size_t k = s.find_last_of(L"\\/");
-                std::wstring dir = (k == std::wstring::npos) ? L"." : s.substr(0, k);
-                candidates.push_back(dir + L"\\auradsp_engine.dll");
-            }
-        }
-
-        // 2. 标准安装目录（至多到此为止）
-        candidates.push_back(L"C:\\Program Files\\AuraDSP\\auradsp_engine.dll");
-        candidates.push_back(L"C:\\Program Files\\AuraDSP\\bin\\auradsp_engine.dll");
+        // 加载纪律沿 2026-11-22 审查 N4 的反劫持本意（候选只许在产品
+        // 自己的目录树与系统默认安装根内；无环境变量覆盖、无宿主 EXE
+        // 目录、无裸名回落；全落空 → 装载失败、驱动直通 fail-closed），
+        // 候选口径按 user 2026-12-02 裁定统一到 auradll::LibraryCandidates
+        // （common/DllSearch.h）：① 系统默认安装路径（%ProgramFiles%
+        // 推导，不再写死 C:\ 字面量）→ ② App 同目录（本驱动住 driver\
+        // 时锚点取父级）→ ③ App 同目录下的 driver\。
+        // 旧两候选（驱动同目录 + 写死 Program Files\bin）在便携解压版
+        // 布局下全落空、驱动无引擎直通，已于 2026-12-02 定罪废止。
+        const std::vector<std::wstring> candidates = auradll::LibraryCandidates(
+            auradll::ThisModule(), L"auradsp_engine.dll");
 
         for (const auto& path : candidates) {
             HMODULE h = LoadLibraryW(path.c_str());
@@ -228,8 +212,6 @@ public:
     }
 
 private:
-    static void GetThisModuleAddress() {}
-
     HMODULE m_hModule = nullptr;
     std::wstring m_loadedPath;
     FnEngCreate m_pfnCreate = nullptr;

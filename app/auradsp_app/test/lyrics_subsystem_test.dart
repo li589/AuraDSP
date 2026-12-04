@@ -319,7 +319,7 @@ void main() {
       mockProvider.emitTrack(const MediaTrackMetadata(
         title: 'Loop Song',
         artist: 'Artist',
-        position: const Duration(seconds: 1),
+        position: Duration(seconds: 1),
         isPlaying: true,
       ));
       // 行指针由 50ms ticker 刷新，等待需覆盖至少两个 tick 相位

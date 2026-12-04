@@ -5,7 +5,8 @@
 // 背景：r44 把桥 viz 流几何喂进钳制器形成棘轮死锁（VAIO 切
 // 7.1 回 2.0、5.1 后回不去）。r45 能力只认设备事实：
 // sysapo=选中端点 / vb=协商 / capture 链=min{入，出} /
-// vaio 链=min{8, 输出端点} / asio 与 auto 不由状态侧钳。
+// vaio 链=min{8, 输出端点, VAIO 端点自身格式（2026-12-02 补）} /
+// asio 与 auto 不由状态侧钳。
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/core/state.dart';
@@ -98,6 +99,26 @@ void main() {
       expect(m.displayChannelCount, 6);
       m.setChannelsCount(8);
       expect(m.displayChannelCount, 8);
+    });
+
+    // 2026-12-02 user 口径补齐：VAIO 伴随监听模式的生效声道 =
+    // min{输入（VAIO 端点自身格式）, 输出（监听端点）, 用户设置}。
+    // 此前 VAIO 链只取监听输出一侧，VAIO 端点被系统设成 2 声道
+    // 时能力仍报 8。此用例：监听端点 7.1、VAIO 端点格式 2 声道
+    // → 能力必须钳到 2。
+    test('VAIO 端点自身格式 2 声道：按端点 min 钳到 2', () {
+      final m = _vaioModel(outName: '7.1 Speakers', outCh: 8);
+      m.wasapiDevices = const [
+        AudioDeviceItem(
+            id: _out71, name: '7.1 Speakers', isRender: true, ch: 8),
+        AudioDeviceItem(
+            id: '{0.0.0.00000000}.{ddddddd4-0000-0000-0000-000000000004}',
+            name: 'AuraVAIO Virtual Speaker',
+            isRender: true,
+            ch: 2),
+      ];
+      m.setChannelsCount(8);
+      expect(m.displayChannelCount, 2);
     });
 
     test('capture 链（WASAPI 入+出）：取两设备 min', () {

@@ -1,0 +1,463 @@
+"""smoke_android_capture.py — Android 无 Root 捕获门禁（M-A3）。
+
+契约（源码层可证伪，真机行为另见计划书 §10.4 / §11.4）：
+  1. 清单声明 FOREGROUND_SERVICE_MEDIA_PROJECTION，服务类型含 mediaProjection
+     —— Android 14+ 少了这条，getMediaProjection() 直接 SecurityException；
+  2. 顺序不倒：startForeground(mediaProjection) 必须早于 getMediaProjection；
+  3. JNI 泵单独成库（libauradsp_audio），且引擎导出脚本不得出现 Java_* ——
+     auradsp_engine.map 的 `local: *` 是跨平台不变量（.so 导出集 ≡ .def）；
+  4. Kotlin 类名/包名与 JNI 符号一一对应，Dart 通道名两端一致；
+  5. 采样率与块长两端同值（48 kHz / 256 帧），且抓取格式为 float32 立体声；
+  6. 引擎在 Android 上按抓取率建（不许沿用用户配置的 44.1k/96k：
+     抓 48k 喂 96k 引擎会整体变调）；
+  7. 捕获态只认原生推送，Dart 侧不轮询；无捕获能力的平台落 Null 端口。
+  8. 独占模式（B5a）：媒体压零 + 处理音走 STREAM_NOTIFICATION（S1 定稿，
+     无障碍流在本代 Android 别名到音乐流已判死）；前置检查不满足必须回落
+     混音；原音量持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；
+     音量键增量镜像到通知流。
+  9. Shizuku 模式（B5b）：SDK 依赖与 provider 声明；包可见性（queries）与
+     uid→包名 shell 回退；会话表双代格式解析；per-app 白名单经
+     addMatchingUid 下发（且不得与 excludeUid 混用——API 禁止）。
+ 10. Root 经典模式（B5c）：RootEffectBridge 以公开构造器创建 AudioEffect
+     （type/impl UUID 与 ksu 模块一致）、单例句柄可释放；通道两端一致；
+     模块探测走 /vendor 部署事实（应用无权读 /data/adb）；Dart 端口装配；
+     电源开关 attach/detach 语义与模式切换的释放/停捕获联动；设置页
+     两层模式卡（一级 Rootless/Root + 二级磁贴）。
+ 11. Root 经典参数通道（v1）：HAL 收/回 vendorEffect 包；App setParam 与
+     viz 反向上行（getParam）同通道。
+ 12. Root 反向上行（2026-12-04）：HAL getNamedParam 暴露 viz.frame（引擎
+     auradsp_viz_read）；App 轮询解码并投进 viz 事件；attach 期间屏蔽本地
+     引擎 getParams 回读（否则效果器/脚本 0.5s 后自动关闭）。
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+APP = os.path.join(ROOT, "app", "auradsp_app")
+ANDROID = os.path.join(APP, "android", "app", "src", "main")
+KOTLIN = os.path.join(ANDROID, "kotlin", "com", "auradsp", "app")
+LIB = os.path.join(APP, "lib")
+ENGINE = os.path.join(ROOT, "engine")
+
+FAIL = []
+
+
+def check(name, cond, detail=""):
+    print(("PASS  " if cond else "FAIL  ") + name + (("  " + detail) if detail and not cond else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def main():
+    manifest = read(os.path.join(ANDROID, "AndroidManifest.xml"))
+    service = read(os.path.join(KOTLIN, "AuraForegroundService.kt"))
+    activity = read(os.path.join(KOTLIN, "MainActivity.kt"))
+    bridge = read(os.path.join(KOTLIN, "AudioEngineBridge.kt"))
+    pump = read(os.path.join(ENGINE, "platform", "android", "audio_pump_android.cpp"))
+    cmake = read(os.path.join(ROOT, "core", "android", "engine", "CMakeLists.txt"))
+    gradle = read(os.path.join(APP, "android", "app", "build.gradle.kts"))
+    profile = read(os.path.join(LIB, "platform", "platform_profile.dart"))
+    capture = read(os.path.join(LIB, "platform", "capture", "android_audio_capture.dart"))
+    isolate = read(os.path.join(LIB, "engine", "audio_isolate.dart"))
+    state = read(os.path.join(LIB, "core", "state.dart"))
+    state_android = read(os.path.join(LIB, "core", "state", "state_audio_android.dart"))
+    adapters = read(os.path.join(LIB, "platform", "adapters.dart"))
+    engine_map = read(os.path.join(ENGINE, "auradsp_engine.map"))
+    exclusive = read(os.path.join(KOTLIN, "ExclusiveAudio.kt"))
+    shizuku_bridge = read(os.path.join(KOTLIN, "ShizukuBridge.kt"))
+    session_dump = read(os.path.join(KOTLIN, "SessionDump.kt"))
+    shizuku_port = read(os.path.join(LIB, "platform", "port", "shizuku.dart"))
+    shizuku_impl = read(os.path.join(LIB, "platform", "android", "shizuku_port_impl.dart"))
+
+    # 1. 权限与服务类型
+    check(
+        "声明 FOREGROUND_SERVICE_MEDIA_PROJECTION",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" in manifest,
+    )
+    check(
+        "服务类型含 mediaProjection",
+        re.search(r'foregroundServiceType="[^"]*mediaProjection', manifest) is not None,
+    )
+    # 播放捕获在系统眼里是录音：缺 RECORD_AUDIO 时 AudioRecord 不报错、只回静音
+    # （真机实测 peak=0 且零异常，最容易被误判成"引擎没出声"）。
+    check("声明 RECORD_AUDIO", "android.permission.RECORD_AUDIO" in manifest)
+    check(
+        "运行时申请录音权限（未授权就如实报 mic_denied）",
+        "Manifest.permission.RECORD_AUDIO" in activity
+        and "REQ_RECORD_AUDIO" in activity
+        and "mic_denied" in service,
+    )
+
+    # 2. 顺序：先抬前台（带 mediaProjection 类型）再取投影句柄
+    #    （只看 startCaptureInternal 函数体，注释里的同名串不算数）
+    body = service[service.find("private fun startCaptureInternal"):]
+    i_fg = body.find("promoteForeground(capturingService = true)")
+    i_proj = body.find("manager.getMediaProjection(")
+    check(
+        "startForeground 早于 getMediaProjection",
+        0 <= i_fg < i_proj,
+        f"fg={i_fg} proj={i_proj}",
+    )
+
+    # 3. JNI 泵独立成库，引擎导出集不被污染
+    check("CMake 产出 auradsp_audio 目标", "add_library(auradsp_audio SHARED" in cmake)
+    check(
+        "CMake 泵源文件指向 engine/platform/android",
+        "platform/android/audio_pump_android.cpp" in cmake,
+    )
+    check("Gradle 构建 auradsp_audio", '"auradsp_audio"' in gradle)
+    check(
+        "引擎导出脚本不含 Java_*（导出集仍 ≡ .def）",
+        "Java_" not in engine_map,
+    )
+
+    # 4. 符号/通道两端一致
+    check(
+        "JNI 符号与 Kotlin 类名一致",
+        "Java_com_auradsp_app_AudioEngineBridge_nativeProcess" in pump
+        and "object AudioEngineBridge" in bridge
+        and "external fun nativeProcess" in bridge,
+    )
+    check(
+        "Dart/Kotlin 通道名一致",
+        '"com.auradsp/capture"' in activity and "'com.auradsp/capture'" in capture,
+    )
+    check(
+        "服务态经通道推回 Dart（非轮询）",
+        '"state"' in activity and "invokeMethod(" in activity and "setMethodCallHandler" in capture,
+    )
+
+    # 5. 采样率/块长/格式
+    dart_rate = re.search(r"kAndroidCaptureRate\s*=\s*(\d+)", profile)
+    check("Dart 抓取率 48000", dart_rate is not None and dart_rate.group(1) == "48000")
+    check(
+        "Kotlin 默认采样率 48000 且块长 256",
+        'EXTRA_SAMPLE_RATE, 48000' in service and 'EXTRA_FRAMES, 256' in service,
+    )
+    check(
+        "抓取用 float32 + 立体声",
+        "ENCODING_PCM_FLOAT" in service and "CHANNEL_IN_STEREO" in service,
+    )
+    check(
+        "捕获排除自身 UID，避免 AudioTrack 输出回授",
+        ".excludeUid(Process.myUid())" in service,
+    )
+    check(
+        "AudioTrack 禁止被播放捕获，双重阻断自回授",
+        "setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)" in service,
+    )
+    check(
+        "输出为 float32 立体声（低延迟优先）",
+        "CHANNEL_OUT_STEREO" in service and "PERFORMANCE_MODE_LOW_LATENCY" in service,
+    )
+
+    # 6. Android 引擎按抓取率建
+    check(
+        "isolate 在 Android 上强制 48k 建引擎",
+        "supportsAppAudioCapture" in isolate and "kAndroidCaptureRate" in isolate,
+    )
+    check(
+        "AppModel 采样率换算认 Android 的 48k",
+        "supportsAppAudioCapture ? kAndroidCaptureRate" in state.replace("\n", " ")
+        or "if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;" in state,
+    )
+
+    # 7. 能力位与装配
+    check(
+        "捕获能力位只给 Android",
+        re.search(
+            r"supportsAppAudioCapture\s*=>\s*Platform\.isAndroid;", profile
+        )
+        is not None,
+    )
+    check(
+        "组合根限 Android 装配真实端口",
+        "os == 'android' ? AndroidAudioCapture() : const NullAudioCapture()" in adapters,
+    )
+    check(
+        "无能力平台 togglePower 退化为旁路（B2 起在 state_audio_android part）",
+        "if (!audioCapture.supported)" in state_android,
+    )
+
+    # 8. 独占模式（B5a，S1 定稿：媒体压零 + 通知流输出）
+    check(
+        "声明 MODIFY_AUDIO_SETTINGS（独占压零/恢复媒体流音量）",
+        "android.permission.MODIFY_AUDIO_SETTINGS" in manifest,
+    )
+    check(
+        "独占前置检查：铃声正常 + 通知未静音 + 通知音量 > 0",
+        "RINGER_MODE_NORMAL" in exclusive
+        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive
+        and "getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0" in exclusive,
+    )
+    check(
+        "独占输出走 USAGE_NOTIFICATION（无障碍流别名到音乐流，不得回退）",
+        "USAGE_NOTIFICATION" in service and "USAGE_ACCESSIBILITY" not in service,
+    )
+    check(
+        "媒体压零先落盘原值与标记（SharedPreferences）",
+        'PREFS = "auradsp_exclusive"' in exclusive and "KEY_ORIG_MUSIC" in exclusive,
+    )
+    check(
+        "恢复路径：停止捕获即回卷（stopCaptureInternal）",
+        "ExclusiveAudio.restore(this)" in service[service.find("private fun stopCaptureInternal"):],
+    )
+    check(
+        "恢复路径：泵异常中止也回卷",
+        "ExclusiveAudio.restore(this)" in service[service.find("catch (e: Throwable)"):],
+    )
+    check(
+        "恢复路径：启动兜底 restoreOnLaunch（进程被杀遗留标记）",
+        "restoreOnLaunch" in exclusive and "restoreOnLaunch" in activity,
+    )
+    check(
+        "音量键镜像：媒体增量转通知流后压回 0",
+        "volume-key mirror" in exclusive
+        and "setStreamVolume(AudioManager.STREAM_NOTIFICATION" in exclusive,
+    )
+    check(
+        "授权框返回后原生复核前置条件（期间铃声可能已变）",
+        "exclusive preconditions not met" in service,
+    )
+    check(
+        "Dart 侧独占参数透传（output/muteMedia）",
+        "'output': output" in capture and "'muteMedia': muteMedia" in capture,
+    )
+    check(
+        "canExclusive 通道两端一致",
+        '"canExclusive"' in activity and "invokeMethod<bool>('canExclusive')" in capture,
+    )
+    check(
+        "独占状态随捕获态推回 Dart（state/status 均带 exclusive）",
+        activity.count('"exclusive" to') >= 2 and "'exclusive'" in capture,
+    )
+    check(
+        "Dart 独占回落混音如实提示",
+        "已改用混音输出" in state_android,
+    )
+
+    # 9. Shizuku 模式（B5b）
+    gradle_deps = read(os.path.join(APP, "android", "app", "build.gradle.kts"))
+    check(
+        "Gradle 引入 Shizuku api + provider",
+        "dev.rikka.shizuku:api" in gradle_deps
+        and "dev.rikka.shizuku:provider" in gradle_deps,
+    )
+    check(
+        "Manifest 声明 ShizukuProvider 与包可见性",
+        "rikka.shizuku.ShizukuProvider" in manifest
+        and 'android:name="moe.shizuku.privileged.api"' in manifest,
+    )
+    check(
+        "探测三态 + root/模块（ShizukuBridge）",
+        "pingBinder" in shizuku_bridge
+        and "checkSelfPermission" in shizuku_bridge
+        and "rootAvailable" in shizuku_bridge,
+    )
+    check(
+        "exec 走反射 newProcess（api 13 私有化后的唯一通道）",
+        'getDeclaredMethod(' in shizuku_bridge and "newProcess" in shizuku_bridge,
+    )
+    check(
+        "自动授权 DUMP + RECORD_AUDIO（pm grant）",
+        "android.permission.DUMP" in shizuku_bridge
+        and "pm grant" in shizuku_bridge,
+    )
+    check(
+        "会话表双代格式解析（API 29 / 33）",
+        "Session Id:" in session_dump and "Session ID:" in session_dump,
+    )
+    check(
+        "会话 uid→包名 shell 回退（包可见性绕过）",
+        "pm list packages -U" in activity,
+    )
+    check(
+        "通道两端一致（com.auradsp/shizuku）",
+        '"com.auradsp/shizuku"' in activity and "'com.auradsp/shizuku'" in shizuku_impl,
+    )
+    check(
+        "授权监听回收（OnRequestPermissionResultListener）",
+        "addRequestPermissionResultListener" in activity,
+    )
+    check(
+        "per-app 白名单：addMatchingUid 且不与 excludeUid 混用",
+        "addMatchingUid" in service
+        and "if (uids.isNotEmpty())" in service
+        and re.search(
+            r"if \(uids\.isNotEmpty\(\)\) \{[\s\S]*?\} else \{[\s\S]*?excludeUid",
+            service,
+        )
+        is not None,
+    )
+    check(
+        "Dart 端口装配：Android 真实现 / 其余 Null",
+        "AndroidShizukuPort()" in adapters and "NullShizukuPort()" in adapters,
+    )
+    check(
+        "togglePower 按白名单透传（rootless_shizuku）",
+        "rootless_shizuku" in state_android and "uids: captureUids" in state_android,
+    )
+    check(
+        "白名单持久化（config.androidCaptureUids）",
+        "androidCaptureUids" in read(os.path.join(LIB, "core", "config.dart")),
+    )
+
+    # 10. Root 经典模式（B5c）
+    root_bridge = read(os.path.join(KOTLIN, "RootEffectBridge.kt"))
+    root_port = read(os.path.join(LIB, "platform", "port", "root_effect.dart"))
+    root_impl = read(
+        os.path.join(LIB, "platform", "android", "root_effect_port_impl.dart"))
+    settings_tab = read(
+        os.path.join(LIB, "features", "settings", "settings_audio_tab.dart"))
+    check(
+        "RootEffectBridge 反射构造 AudioEffect（@hide 构造器 + hidden API 豁免，UUID 与模块一致）",
+        "newInstance(TYPE_UUID, IMPL_UUID, priority, sessionId)" in root_bridge
+        and "getDeclaredConstructor" in root_bridge
+        and "setHiddenApiExemptions" in root_bridge
+        and "0bed4300-ddd6-11db-8f34-0002a5d5c51b" in root_bridge
+        and "a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" in root_bridge,
+    )
+    check(
+        "RootEffectBridge 单例句柄 + 释放路径（detach/setEnabled/status 齐全）",
+        all(k in root_bridge for k in ("fun attach", "fun detach", "fun setEnabled", "fun status"))
+        and "releaseLocked" in root_bridge,
+    )
+    check(
+        "通道两端一致（com.auradsp/root_effect）",
+        '"com.auradsp/root_effect"' in activity
+        and "'com.auradsp/root_effect'" in root_impl,
+    )
+    check(
+        "模块探测走 vendor 部署事实（应用无权读 /data/adb）",
+        "/vendor/lib64/soundfx/libauradsp_effect.so"
+        in read(os.path.join(KOTLIN, "ShizukuBridge.kt")),
+    )
+    check(
+        "Dart 端口装配：Android 真实现 / 其余 Null",
+        "AndroidRootEffectPort()" in adapters
+        and "NullRootEffectPort()" in adapters,
+    )
+    check(
+        "电源开关 Root 分支：attach/detach + 前置检查 + 增强未开放拦截",
+        "_toggleRootEffect" in state_android
+        and "rootEffect.attach(session: 0)" in state_android
+        and "rootEffect.detach()" in state_android
+        and "rootEnhanced" in state_android,
+    )
+    check(
+        "模式切走 Root 自动释放 / 切入 Root 停捕获",
+        "_detachRootEffectQuiet" in state_android
+        and "_stopCaptureQuiet" in state_android,
+    )
+    check(
+        "设置页两层模式卡（一级 Rootless/Root + 二级磁贴）",
+        "familyRootless" in settings_tab
+        and "familyRoot" in settings_tab
+        and "_AndroidModeTile" in settings_tab,
+    )
+
+    # 11. Root 经典参数通道（v1）
+    hal_engine = read(
+        os.path.join(ROOT, "core", "android", "hal", "include", "registrar", "Engine.h"))
+    hal_effect = read(
+        os.path.join(ROOT, "core", "android", "hal", "src", "AidlEffectBase.cpp"))
+    state_core = read(os.path.join(LIB, "core", "state", "state_core.dart"))
+    check(
+        "HAL 收 vendorEffect 包（legacy effect_param_t → named 参数）",
+        "kNamedParam" in hal_engine
+        and "setNamedParam" in hal_engine
+        and "applyVendorPacket" in hal_effect
+        and "readVendorPacket" in hal_effect
+        and "Tag::vendorEffect" in hal_effect
+        and "vendorEffectTag" in hal_effect,
+    )
+    check(
+        "HAL 分包协议：12 字节头 + name 在参数区 + 响应 vendorEffect 变体",
+        "kLegacyParamHeader = 3 * sizeof(uint32_t)" in hal_effect
+        and "applyVendorExt" in hal_effect
+        and "readVendorExt" in hal_effect
+        and "bytes[kLegacyParamHeader + sizeof(uint32_t)]" in hal_effect
+        and "Specific::vendorEffect>(ve)" in hal_effect,
+    )
+    check(
+        "Kotlin 参数包与通道方法（setParam/getParam，paramId 0x100）",
+        "NAMED_PARAM_ID = 0x100" in root_bridge
+        and "fun setParam" in root_bridge
+        and "fun getParam" in root_bridge
+        and '"setParam"' in activity
+        and '"getParam"' in activity,
+    )
+    check(
+        "Dart 漏斗路由：attach 期间 setParam/setParamStr/bypass 改投 root 通道",
+        "rootEffectAttached" in state_core
+        and "'root.route'" in state_core
+        and "rootEffect.setEnabled" in state_core
+        and "rootEffect.setParam" in state_core,
+    )
+    check(
+        "attach 成功后全量会话回放（Root 效果从缺省链起步）",
+        "replaySessionToEngine()" in state_android
+        and "_toggleRootEffect" in state_android,
+    )
+
+    # 12. Root 反向上行：viz 帧回读 + 本地回读屏蔽（2026-12-04）
+    hal_engine_cpp = read(
+        os.path.join(ROOT, "core", "android", "hal", "effect", "AuradspEngine.cpp"))
+    state_session = read(os.path.join(LIB, "core", "state", "state_session.dart"))
+    state_events = read(os.path.join(LIB, "core", "state", "state_events.dart"))
+    viz_hub = read(os.path.join(LIB, "engine", "viz", "viz_hub.dart"))
+    check(
+        "HAL 暴露 viz.frame 反向上行（auradsp_viz_read，SPSC 读侧）",
+        '"viz.frame"' in hal_engine_cpp
+        and "auradsp_viz_read" in hal_engine_cpp,
+    )
+    check(
+        "App 轮询 viz.frame 并解码（40ms，attach 期间）",
+        "getParam('viz.frame', 1600)" in state_android
+        and "_startRootVizPolling" in state_android
+        and "_stopRootVizPolling" in state_android
+        and "rootFrameToWire" in viz_hub,
+    )
+    check(
+        "Root attach 期间屏蔽本地 getParams 回读（效果器/脚本不自动关闭）",
+        "if (rootEffectAttached) return;" in state_session
+        and "if (rootEffectAttached) break;" in state_events,
+    )
+    check(
+        "Root 端口 getParam 两端一致（Dart 抽象 + Android 实现 + Kotlin 通道）",
+        "Future<Uint8List?> getParam" in root_port
+        and "'getParam'" in root_impl
+        and '"getParam"' in activity,
+    )
+    check(
+        "Root LiveProg 编译结果回读（liveprog.status / liveprogmc.status）",
+        "liveprog.status" in state_android
+        and "liveprogmc.status" in state_android
+        and "_scheduleRootLiveprogStatusProbe" in state_core,
+    )
+    state_dart = read(os.path.join(LIB, "core", "state.dart"))
+    check(
+        "Root 活体信号并入 liveSpectrum（频谱/可视化不判空闲）",
+        "rootEffectAttached;" in state_dart
+        and "engineState == 0 && !rootEffectAttached" in state_dart,
+    )
+
+    print()
+    if FAIL:
+        print(f"FAILED {len(FAIL)}: " + ", ".join(FAIL))
+        return 1
+    print("ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

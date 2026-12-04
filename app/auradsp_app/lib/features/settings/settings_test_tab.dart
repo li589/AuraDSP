@@ -16,12 +16,18 @@ List<Widget> buildTestTab(BuildContext context, AppModel model) {
     // 1. 波形生成
     SectionCard(
       title: l.testWaveTitle,
-      hint: l.testSrcHint,
+      hint: PlatformProfile.isAndroid
+          ? l.testAndroidDirectHint
+          : l.testSrcHint,
+      // 播放/停止为符号按钮，随标题同行右对齐（用户 2026-12-04 裁定）。
+      keepCompactTrailingInline: true,
+      trailing: _WaveGenPlayAction(model: model),
       child: _WaveGenPanel(model: model),
     ),
     // 2. 使用源测试
     SectionCard(
       title: l.testUseSrcTitle,
+      hint: PlatformProfile.isAndroid ? l.testAndroidDirectHint : null,
       child: _FileSourcePanel(model: model),
     ),
     // 3. 调试（先占位：仅调试模式开关，接既有 DebugTrace 设施）
@@ -51,63 +57,65 @@ class _TestSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final v = value.clamp(0.0, 1.0).toDouble();
-    return LayoutBuilder(builder: (context, c) {
-      double ratioAt(double dx) =>
-          (dx / c.maxWidth).clamp(0.0, 1.0).toDouble();
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled && onChanged != null
-            ? (d) {
-                final r = ratioAt(d.localPosition.dx);
-                onChanged!(r);
-                onChangeEnd?.call(r);
-              }
-            : null,
-        onHorizontalDragUpdate: enabled && onChanged != null
-            ? (d) => onChanged!(ratioAt(d.localPosition.dx))
-            : null,
-        onHorizontalDragEnd: enabled && onChangeEnd != null
-            ? (_) => onChangeEnd!(v)
-            : null,
-        child: SizedBox(
-          height: 28,
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              Container(
-                height: 4,
-                decoration: BoxDecoration(
-                  color: p.hairline,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              FractionallySizedBox(
-                widthFactor: v,
-                child: Container(
+    return LayoutBuilder(
+      builder: (context, c) {
+        double ratioAt(double dx) =>
+            (dx / c.maxWidth).clamp(0.0, 1.0).toDouble();
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: enabled && onChanged != null
+              ? (d) {
+                  final r = ratioAt(d.localPosition.dx);
+                  onChanged!(r);
+                  onChangeEnd?.call(r);
+                }
+              : null,
+          onHorizontalDragUpdate: enabled && onChanged != null
+              ? (d) => onChanged!(ratioAt(d.localPosition.dx))
+              : null,
+          onHorizontalDragEnd: enabled && onChangeEnd != null
+              ? (_) => onChangeEnd!(v)
+              : null,
+          child: SizedBox(
+            height: 28,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                Container(
                   height: 4,
                   decoration: BoxDecoration(
-                    color: enabled ? p.accent : p.textDim,
+                    color: p.hairline,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-              ),
-              Align(
-                alignment: Alignment(-1 + 2 * v, 0),
-                child: Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: enabled ? p.accent : p.textDim,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: p.panel, width: 2),
+                FractionallySizedBox(
+                  widthFactor: v,
+                  child: Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: enabled ? p.accent : p.textDim,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                Align(
+                  alignment: Alignment(-1 + 2 * v, 0),
+                  child: Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: enabled ? p.accent : p.textDim,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.panel, width: 2),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -137,6 +145,63 @@ class _AsioBadge extends StatelessWidget {
   }
 }
 
+/// 波形生成卡标题行右侧动作：ASIO 标记 + 播放/停止符号按钮。
+/// 2026-12-04（用户裁定）：不再占卡片底部整行，也不带「播放」文字。
+class _WaveGenPlayAction extends StatelessWidget {
+  final AppModel model;
+  const _WaveGenPlayAction({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    return ListenableBuilder(
+      listenable: model,
+      builder: (_, _) {
+        final active = model.waveActive;
+        // ASIO 链路下起播无效：起播禁用，停止永远可用（与状态层同口径）。
+        final disabled = model.asioInChain && !active;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (model.asioInChain) ...[
+              _AsioBadge(model: model),
+              const SizedBox(width: AuraSpace.sm),
+            ],
+            Tooltip(
+              message: active ? l.srcStop : l.wavePlay,
+              child: InkWell(
+                onTap: disabled ? null : () => model.toggleWave(),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active
+                        ? p.error.withValues(alpha: 0.12)
+                        : p.panelRaised,
+                    border: Border.all(
+                      color: active
+                          ? p.error.withValues(alpha: 0.6)
+                          : p.hairline,
+                    ),
+                  ),
+                  child: Icon(
+                    active ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                    size: 18,
+                    color: disabled ? p.textDim : (active ? p.error : p.accent),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// 波形生成卡：波形四选一 + 对数调频 + 扫频开关 + 播放/停止。
 class _WaveGenPanel extends StatelessWidget {
   final AppModel model;
@@ -144,8 +209,7 @@ class _WaveGenPanel extends StatelessWidget {
 
   static double _freqToRatio(double hz) =>
       (math.log(hz) - math.log(20)) / (math.log(20000) - math.log(20));
-  static double _ratioToFreq(double r) =>
-      (20 * math.pow(1000, r)).toDouble();
+  static double _ratioToFreq(double r) => (20 * math.pow(1000, r)).toDouble();
 
   @override
   Widget build(BuildContext context) {
@@ -166,8 +230,7 @@ class _WaveGenPanel extends StatelessWidget {
                 AuraSegment('triangle', l.waveTriangle),
                 AuraSegment('pink', l.srcPink),
               ],
-              selected:
-                  model.sourceKind == 'pink' ? 'pink' : model.waveShape,
+              selected: model.sourceKind == 'pink' ? 'pink' : model.waveShape,
               onChanged: (v) => model.setWaveShape(v),
             ),
             const SizedBox(height: AuraSpace.md),
@@ -177,7 +240,11 @@ class _WaveGenPanel extends StatelessWidget {
                 const Spacer(),
                 Text(
                   '${model.waveFreq.round()} Hz',
-                  style: monoOf(p, size: 12, color: freqEnabled ? p.text : p.textDim),
+                  style: monoOf(
+                    p,
+                    size: 12,
+                    color: freqEnabled ? p.text : p.textDim,
+                  ),
                 ),
               ],
             ),
@@ -193,12 +260,16 @@ class _WaveGenPanel extends StatelessWidget {
                   children: [
                     // 粉噪无频率概念：扫频开关与频率条同口径
                     // 禁用（第四十八轮 S4，user 宾机反馈）。
-                    Text(l.waveSweep,
-                        style: captionOf(p,
-                            color: isPink ? p.textDim : p.text)),
+                    Text(
+                      l.waveSweep,
+                      style: captionOf(p, color: isPink ? p.textDim : p.text),
+                    ),
                     Text(
                       l.waveSweepDesc,
-                      style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+                      style: captionOf(
+                        p,
+                        color: p.textDim,
+                      ).copyWith(fontSize: 11),
                     ),
                   ],
                 ),
@@ -207,24 +278,6 @@ class _WaveGenPanel extends StatelessWidget {
                   value: model.waveSweep,
                   onChanged: isPink ? null : (on) => model.setWaveSweep(on),
                 ),
-              ],
-            ),
-            const SizedBox(height: AuraSpace.md),
-            Row(
-              children: [
-                AuraChip(
-                  model.waveActive ? l.srcStop : l.wavePlay,
-                  icon: model.waveActive ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                  danger: model.waveActive,
-                  selected: model.waveActive,
-                  // ASIO 链路下测试无效（S3 改判）：起播禁用，
-                  // 停止永远可用（状态层 setSource 另有总闸）。
-                  onTap: (model.asioInChain && !model.waveActive)
-                      ? null
-                      : () => model.toggleWave(),
-                ),
-                const Spacer(),
-                _AsioBadge(model: model),
               ],
             ),
           ],
@@ -271,9 +324,14 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
       listenable: model,
       builder: (_, _) {
         final hasFile = model.sourcePath.isNotEmpty;
-        final filePlaying =
-            model.sourceKind == 'file' && !model.sourcePaused;
+        final filePlaying = model.sourceKind == 'file' && !model.sourcePaused;
         final asioBlocked = model.asioInChain;
+        final compact = context.isCompactWidth;
+        final openAudioButton = AuraChip(
+          l.testOpenAudio,
+          icon: Icons.folder_open_outlined,
+          onTap: asioBlocked ? null : () => _openAudio(context),
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -339,11 +397,7 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
                   ),
                   const SizedBox(width: AuraSpace.sm),
                 ],
-                AuraChip(
-                  l.testOpenAudio,
-                  icon: Icons.folder_open_outlined,
-                  onTap: asioBlocked ? null : () => _openAudio(context),
-                ),
+                if (!compact) openAudioButton,
                 // ASIO 标记与播放钮同行右对齐（S3 改判）：本行
                 // 末位即视觉右端。
                 if (asioBlocked) ...[
@@ -352,6 +406,10 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
                 ],
               ],
             ),
+            if (compact) ...[
+              const SizedBox(height: AuraSpace.xs),
+              Align(alignment: Alignment.centerRight, child: openAudioButton),
+            ],
             if (model.sourceKind == 'file' && model.fileChannels > 2) ...[
               const SizedBox(height: AuraSpace.sm),
               Wrap(

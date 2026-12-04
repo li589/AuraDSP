@@ -211,6 +211,12 @@ extension StateSession on AppModel {
   /// （autoSaveDebounceMs）只花一次往返，不在 setter 热路径上。
   void scheduleReadback() {
     if (_testing || _isReplayingSession) return;
+    // Root 经典模式（2026-12-04 真机实报「打开效果器/脚本约 0.5s 后自动
+    // 关闭」）：参数全部改投效果 HAL 进程的引擎，本地 isolate 引擎从未
+    // 收到这些参数——照常 getParams 会拿回一份缺省快照，'params' 采纳
+    // 把 UI 开关/脚本全部冲刷回关闭。attach 期间模型即真相源，不做本地
+    // 引擎回读；detach 后自然恢复。
+    if (rootEffectAttached) return;
     _readbackPending = true;
     _readbackRequestedAt = DateTime.now().millisecondsSinceEpoch;
     _toIso?.send({'cmd': 'getParams'});

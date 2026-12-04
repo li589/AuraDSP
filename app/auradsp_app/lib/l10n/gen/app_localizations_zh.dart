@@ -353,7 +353,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '超过阈值部分的衰减陡峭程度。数值越高压制越强（如 10:1 几乎成为限幅），数值越低声音动态越温和通透。';
+      '压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。';
 
   @override
   String get compHintRelease => '控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。';
@@ -713,7 +713,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reverbHintDecay => '反射残响消散时间。数值越大，声音余韵回荡持续越久。';
 
   @override
-  String get reverbHintWidth => '混响声的双耳立体声扩展度。让回声包围整个头部。';
+  String get reverbHintWidth =>
+      '立体声宽度作用于混响湿声与干声的差值：1.0 不改变原始宽度，大于 1 时放大 M/S 侧分量加宽，最高 2.0。';
 
   @override
   String get reverbHintDamp => '高频阻尼吸收。越大音色越温暖柔和，越小越明亮通透。';
@@ -1017,7 +1018,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeAuraLight => 'Aura 亮色';
 
   @override
-  String get themeAurora => 'Aurora 氛围';
+  String get themeAurora => 'Aura 极光';
 
   @override
   String get language => '语言';
@@ -1119,6 +1120,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get testSrcHint => '测量用信号；停止后回到正式源';
+
+  @override
+  String get testAndroidDirectHint =>
+      'Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。';
 
   @override
   String get srcMp3 => '打开 MP3 文件';
@@ -1603,7 +1608,61 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutLicense => '开源协议';
 
   @override
-  String get aboutRefs => '参考核心项目';
+  String get aboutRefs => '参考项目';
+
+  @override
+  String get aboutDonateTitle => '赞助 / 打赏';
+
+  @override
+  String get aboutDonatePlaceholder => '打赏链接与二维码尚未配置，后续将在此处展示。';
+
+  @override
+  String get aboutUsageCoreDsp => '核心算法';
+
+  @override
+  String get aboutUsageLinux => 'Linux 后端';
+
+  @override
+  String get aboutUsageAndroid => 'Android 方案';
+
+  @override
+  String get aboutUsageRewrite => '现代重写';
+
+  @override
+  String get aboutUsagePluginHost => '插件宿主';
+
+  @override
+  String get aboutUsagePluginStandard => '插件标准';
+
+  @override
+  String get aboutUsagePluginCompat => '插件兼容';
+
+  @override
+  String get aboutUsageApo => '系统 APO';
+
+  @override
+  String get aboutUsageDspAlgo => '效果算法';
+
+  @override
+  String get aboutUsageChain => '效果链';
+
+  @override
+  String get aboutUsageSpatial => '空间声场';
+
+  @override
+  String get aboutUsageVirtualDriver => '虚拟驱动';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO 同步';
+
+  @override
+  String get aboutUsageVisualizer => '可视化';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDrop 引擎';
+
+  @override
+  String get aboutUsageAppRef => '应用参考';
 
   @override
   String get aboutOpenFailed => '链接打开失败，请手动访问';
@@ -1685,6 +1744,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerLyricsUnsupportedHint => '仍可在右上角选择本地 LRC 文件手动加载歌词';
+
+  @override
+  String get visualizerLyricsGrantAccess => '授予通知使用权';
+
+  @override
+  String get visualizerLyricsPermissionHint => 'Android 需要「通知使用权」才能读取正在播放的歌曲信息';
 
   @override
   String get visualizerLyricsSource => '歌词来源';
@@ -1883,10 +1948,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerMilkdropSection => 'MilkDrop 脚本预设 (.milk)';
 
   @override
-  String get visualizerPickMilkdropFile => '打开单个预设 (.milk)';
+  String get visualizerPickMilkdropFile => '打开预设';
 
   @override
-  String get visualizerPickMilkdropFolder => '导入预设包文件夹';
+  String get visualizerPickMilkdropFolder => '导入文件夹';
+
+  @override
+  String get visualizerOpenPresetAction => '打开';
+
+  @override
+  String get visualizerImportFolderAction => '导入';
 
   @override
   String get visualizerCategoryNative => '原生视效';
@@ -2007,7 +2078,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpRenameTitle => '重命名脚本';
 
   @override
-  String get lpCompiledIdle => '已编译 · 点击顶栏应用生效';
+  String get lpCompiledIdle => '点击顶栏应用生效';
 
   @override
   String get lpLibraryEmpty => '库为空 — 用下方名称框保存当前代码';
@@ -2257,6 +2328,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bassHarmonics => '谐波注入量';
+
+  @override
+  String get bassHarmonicsInfo =>
+      '心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。';
 
   @override
   String get bassBlend => '谐波混合比';
@@ -2537,6 +2612,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exciterHifreq => '取频点';
 
   @override
+  String get exciterEven => '偶次谐波';
+
+  @override
+  String get exciterEvenInfo => '在生成的谐波中混入偶次谐波（2 次、4 次），音色更暖、带电子管味。0 时只有奇次谐波。';
+
+  @override
   String get exciterHifreqInfo => '只取该频率以上成分做谐波。MP3 缺高频时往低调，齿音重时往高调。';
 
   @override
@@ -2734,6 +2815,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP输出';
+
+  @override
+  String get inputMeterIn => '输入';
+
+  @override
+  String get inputMeterOut => '输出';
 
   @override
   String get chainStagePreDsp => 'DSP 前置';
@@ -3183,7 +3270,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compResetFrequencies => '重置频率';
 
   @override
-  String get compTransferIllustrative => '全局传输曲线示意';
+  String get compTransferIllustrative =>
+      '传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平';
 
   @override
   String get compModePairBadge => '性能模式：逐对';
@@ -3212,19 +3300,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '基于 8192 点因果最小相位 FIR 卷积引擎，支持导入 AutoEq GraphicEQ 曲线或自定义任意频响响应，高精度校正耳机与扬声器频响缺陷。';
 
   @override
-  String get arbmagPresetFlat => '平直 (Flat)';
+  String get arbmagPresetFlat => '平直';
 
   @override
-  String get arbmagPresetHarman => 'Harman 目标曲线';
+  String get arbmagPresetHarman => 'Harman曲线';
 
   @override
-  String get arbmagPresetDiffuse => '扩散场 (Diffuse-Field)';
+  String get arbmagPresetDiffuse => '扩散场';
 
   @override
-  String get arbmagImport => '导入文件';
+  String get arbmagImport => '导入';
 
   @override
-  String get arbmagPaste => '剪贴板粘贴';
+  String get arbmagPaste => '粘贴';
 
   @override
   String get arbmagClear => '清空曲线';
@@ -3236,7 +3324,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ 代码编辑器';
 
   @override
-  String get arbmagApply => '应用代码';
+  String get arbmagApply => '应用';
 
   @override
   String get crossfeedTitle => '串扰消除';
@@ -3348,7 +3436,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pathPickerConfirm => '确认';
 
   @override
-  String get pathPickerBrowse => '浏览...';
+  String get pathPickerBrowse => '浏览';
 
   @override
   String get pathPickerClear => '清空';
@@ -3493,6 +3581,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpMenuFile => '文件';
 
   @override
+  String get lpMenuMore => '更多';
+
+  @override
   String get lpFileNewBlank => '新建空白脚本';
 
   @override
@@ -3558,13 +3649,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpSlidersExpand => '展开面板';
 
   @override
-  String get lpTabScriptSliders => '脚本参数';
+  String get lpTabScriptSliders => '参数';
 
   @override
-  String get lpTabInputChannels => '输入通道 (8)';
+  String get lpTabInputChannels => '输入';
 
   @override
-  String get lpTabOutputChannels => '输出通道 (8)';
+  String get lpTabOutputChannels => '输出';
 
   @override
   String get lpInputTrimHint => '8 声道统一架构输入前级平衡与主增益';
@@ -3702,4 +3793,171 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => '未找到可用的预设目录';
+
+  @override
+  String get milkdropBuiltinRoot => '内置';
+
+  @override
+  String get milkdropFolderColumn => '文件夹';
+
+  @override
+  String get milkdropEmptyColumn => '空';
+
+  @override
+  String get milkdropPresetLibrary => '预设库';
+
+  @override
+  String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
+
+  @override
+  String get androidModeRoot => 'Root';
+
+  @override
+  String get androidModeRootless => 'Rootless';
+
+  @override
+  String get androidModePlain => '普通独占';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => '经典';
+
+  @override
+  String get androidModeEnhanced => '增强';
+
+  @override
+  String get androidModeSystemFx => '系统全局';
+
+  @override
+  String get androidModeSystemFxDesc => '免捕获·无重叠·系统内置效果';
+
+  @override
+  String get androidModeSystemFxHint =>
+      '通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。';
+
+  @override
+  String get androidModePlainDesc => '捕获并独占输出，无需 Root';
+
+  @override
+  String get exclusiveNoticeTitle => '普通独占模式说明';
+
+  @override
+  String get exclusiveNoticeMediaTag => '媒体';
+
+  @override
+  String get exclusiveNoticeAlarmTag => '闹钟';
+
+  @override
+  String get exclusiveNoticeMedia => '媒体音频输入：捕获媒体应用正在播放的声音进行处理。';
+
+  @override
+  String get exclusiveNoticeAlarm => '闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      '独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。';
+
+  @override
+  String get exclusiveNoticeConfirm => '我已了解';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return '$seconds 秒后可确认';
+  }
+
+  @override
+  String get androidModeShizukuDesc => '只处理勾选的应用（需 Shizuku）';
+
+  @override
+  String get androidModeClassicDesc => '全系统接管，模块注册后无需后台服务';
+
+  @override
+  String get androidModeEnhancedPending => '按应用名单处理（待开放）';
+
+  @override
+  String get androidModeClassicHint => '开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。';
+
+  @override
+  String get androidRootUnavailableHint =>
+      '未检测到 Root 授权或系统模块：请先安装 AuraDSP Engine（Magisk / KSU）模块并允许 Root。';
+
+  @override
+  String get androidModeHint =>
+      '两种接入形态：Rootless 免 Root 捕获处理其他应用的声音；Root 依赖系统效果模块，接管全系统音频。';
+
+  @override
+  String get androidPendingServiceHint =>
+      '点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。';
+
+  @override
+  String get androidModeShizuku => 'Rootless · Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root · 增强';
+
+  @override
+  String get androidShizukuNotInstalled => '未检测到 Shizuku，请先安装 Shizuku App';
+
+  @override
+  String get androidShizukuNotRunning => 'Shizuku 已安装但未运行，请先启动 Shizuku';
+
+  @override
+  String get androidShizukuNotGranted => '尚未授权 AuraDSP 使用 Shizuku';
+
+  @override
+  String get androidShizukuReady => 'Shizuku 已就绪：可只处理勾选的应用';
+
+  @override
+  String get androidShizukuRequest => '请求授权';
+
+  @override
+  String get androidShizukuOpen => '打开 Shizuku';
+
+  @override
+  String get androidShizukuRefresh => '刷新出声应用';
+
+  @override
+  String get androidSessionsTitle => '当前出声应用';
+
+  @override
+  String get androidSessionsEmpty => '暂无正在播放的应用';
+
+  @override
+  String get androidSessionsHint => '不勾选任何应用 = 处理全部；改动在下次开启处理时生效';
+
+  @override
+  String get androidSessionBlocked => '该应用禁止捕获';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。';
+
+  @override
+  String get androidCaptureLabel => '捕获与挂载';
+
+  @override
+  String get androidBackendEngineTitle => 'Android 引擎核心';
+
+  @override
+  String get androidRootModuleTitle => 'Root 系统模块（Magisk / KSU）';
+
+  @override
+  String get androidRootModulePending => '需安装 AuraDSP Engine 模块（安装指南见设置文档）';
+
+  @override
+  String get androidRootModuleInstalled => '已安装并注册（/vendor/lib64/soundfx）';
+
+  @override
+  String get androidUsbDacTitle => 'USB DAC 独占直通';
+
+  @override
+  String get androidUsbDacReserved => '专有输出通道预留（M-A6 规划）';
+
+  @override
+  String get androidEngineReadyStatus => '本地引擎就绪（可启动 Rootless 捕获处理）';
+
+  @override
+  String get androidEngineLoadingStatus => '正在初始化本地 DSP 引擎';
 }

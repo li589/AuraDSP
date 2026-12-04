@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """smoke_asio_telemetry_contract.py — ASIO 遥测块跨进程契约（r61 S3/S4/S5）。
 
-背景：遥测块 Global\\AuraDSP_AsioDriverTelemetry 是虚拟 ASIO
+背景：遥测块 Local\\AuraDSP_AsioDriverTelemetry 是虚拟 ASIO
 形态下 DAW 侧真实例的唯一回传通道（S3 最小集：心跳/已处理
 帧/峰值/汇状态；S4 升 v2 追加输出/EQ 入口频谱各 32 段；r65
 升 v3 尾加逐声道峰值 peakInCh/peakOutCh 各 8）。四

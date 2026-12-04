@@ -29,14 +29,14 @@ typedef _FeedDart = int Function(Pointer<Void>, Pointer<Float>, int, int);
 typedef _LoadC = Int32 Function(Pointer<Void>, Pointer<Utf8>);
 typedef _LoadDart = int Function(Pointer<Void>, Pointer<Utf8>);
 typedef _RequestLoadC = Uint64 Function(Pointer<Void>, Pointer<Utf8>);
-typedef _RequestLoadDart = int Function(Pointer<Void>, Pointer<Utf8>);
+typedef RequestLoadDart = int Function(Pointer<Void>, Pointer<Utf8>);
 typedef _ReadLoadC = Int32 Function(
   Pointer<Void>,
   Uint64,
   Pointer<Utf8>,
   IntPtr,
 );
-typedef _ReadLoadDart = int Function(Pointer<Void>, int, Pointer<Utf8>, int);
+typedef ReadLoadDart = int Function(Pointer<Void>, int, Pointer<Utf8>, int);
 typedef _RenderC = Int32 Function(Pointer<Void>, Pointer<Uint8>);
 typedef _RenderDart = int Function(Pointer<Void>, Pointer<Uint8>);
 
@@ -133,8 +133,8 @@ class ProjectMNativeBridge
   late _SetActiveDart _setActive;
   late _FeedDart _feed;
   late _LoadDart _load;
-  late _RequestLoadDart _requestLoad;
-  late _ReadLoadDart _readLoad;
+  late RequestLoadDart _requestLoad;
+  late ReadLoadDart _readLoad;
   late _RenderDart _render;
   late _HasContextDart _hasCurrentGlContext;
 
@@ -147,8 +147,8 @@ class ProjectMNativeBridge
   /// （测试环境无原生桥库）。句柄为占位地址，假函数不得解引用。
   @visibleForTesting
   void debugInstallFakeLoadFfi({
-    required _RequestLoadDart requestLoad,
-    required _ReadLoadDart readLoad,
+    required RequestLoadDart requestLoad,
+    required ReadLoadDart readLoad,
   }) {
     _requestLoad = requestLoad;
     _readLoad = readLoad;
@@ -240,10 +240,10 @@ class ProjectMNativeBridge
         _load = library.lookupFunction<_LoadC, _LoadDart>(
           'auradsp_projectm_load_preset',
         );
-        _requestLoad = library.lookupFunction<_RequestLoadC, _RequestLoadDart>(
+        _requestLoad = library.lookupFunction<_RequestLoadC, RequestLoadDart>(
           'auradsp_projectm_request_preset_load',
         );
-        _readLoad = library.lookupFunction<_ReadLoadC, _ReadLoadDart>(
+        _readLoad = library.lookupFunction<_ReadLoadC, ReadLoadDart>(
           'auradsp_projectm_read_preset_load',
         );
         _render = library.lookupFunction<_RenderC, _RenderDart>(

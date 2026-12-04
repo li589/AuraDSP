@@ -68,36 +68,77 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(Icons.terminal_rounded, size: 14, color: statusColor),
-              const SizedBox(width: AuraSpace.xs),
-              Text(
-                l.lpConsole,
-                style: monoOf(p, size: 11, color: statusColor),
-              ),
-              const Spacer(),
-              Text(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 420;
+              final actions = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.cleaning_services_rounded, size: 13),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: l.lpConsoleClear,
+                    onPressed: () => setState(() => _cleared = true),
+                  ),
+                  const SizedBox(width: AuraSpace.xs),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 13),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: l.dlgClose,
+                    onPressed: widget.onClose,
+                  ),
+                ],
+              );
+              final metrics = Text(
                 'VM: EEL2/NSEEL · ${m.engineRate}Hz · ${m.lpCompileMs >= 0 ? '${m.lpCompileMs}ms' : '0ms'}',
                 style: monoOf(p, size: 10, color: p.textDim),
-              ),
-              const SizedBox(width: AuraSpace.xs),
-              IconButton(
-                icon: const Icon(Icons.cleaning_services_rounded, size: 13),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: l.lpConsoleClear,
-                onPressed: () => setState(() => _cleared = true),
-              ),
-              const SizedBox(width: AuraSpace.xs),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 13),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: l.dlgClose,
-                onPressed: widget.onClose,
-              ),
-            ],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              );
+
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.terminal_rounded,
+                          size: 14,
+                          color: statusColor,
+                        ),
+                        const SizedBox(width: AuraSpace.xs),
+                        Expanded(
+                          child: Text(
+                            l.lpConsole,
+                            style: monoOf(p, size: 11, color: statusColor),
+                          ),
+                        ),
+                        actions,
+                      ],
+                    ),
+                    metrics,
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Icon(Icons.terminal_rounded, size: 14, color: statusColor),
+                  const SizedBox(width: AuraSpace.xs),
+                  Text(
+                    l.lpConsole,
+                    style: monoOf(p, size: 11, color: statusColor),
+                  ),
+                  const Spacer(),
+                  Flexible(child: metrics),
+                  const SizedBox(width: AuraSpace.xs),
+                  actions,
+                ],
+              );
+            },
           ),
           const SizedBox(height: AuraSpace.xs),
           Divider(color: p.hairline, height: 1),
@@ -118,10 +159,7 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
               style: monoOf(p, size: 11, color: p.error),
             ),
             const SizedBox(height: 2),
-            SelectableText(
-              err,
-              style: monoOf(p, size: 11, color: p.error),
-            ),
+            SelectableText(err, style: monoOf(p, size: 11, color: p.error)),
           ] else ...[
             Text(
               '> [OK] Script compiled successfully. Real-time audio stream ready.',
@@ -137,12 +175,18 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
             const SizedBox(height: AuraSpace.xs),
             for (final issue in widget.issues)
               InkWell(
-                onTap: issue.line > 0 ? () => widget.onGotoLine(issue.line) : null,
+                onTap: issue.line > 0
+                    ? () => widget.onGotoLine(issue.line)
+                    : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 1),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, size: 11, color: p.warning),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 11,
+                        color: p.warning,
+                      ),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(

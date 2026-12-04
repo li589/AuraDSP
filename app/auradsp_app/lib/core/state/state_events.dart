@@ -121,6 +121,9 @@ extension StateEvents on AppModel {
         _sendChCap();
         engineState = 1;
         _fatalRetries = 0; // 活过来了，backoff 计数清零
+        // Android 捕获泵要借引擎地址（M-A3）：地址随 isolate 换代而变，
+        // 每次 ready 都要更新，否则捕获会对着已销毁的旧句柄处理。
+        engineHandle = (raw['handle'] as num?)?.toInt() ?? 0;
         // 输出恢复即清除降级标记（deviceRate>0 = 真有设备）。
         if ((raw['deviceRate'] as num?)?.toInt() != 0) wasapiError = '';
         _notifyUi();
@@ -153,11 +156,16 @@ extension StateEvents on AppModel {
         // 崩溃断路器（第六轮用户裁定）：上一会话带着在跑的桥
         // 非正常结束时，本次跳过自动起桥一次并通知，防崩溃
         // 循环把软件锁死；用户手动选 VAIO 即解除（setAudioMode）。
+        // 2026-12-02 口径补齐：跳过只对已装驱动生效——未装时
+        // 桥从未真正运行，照常尝试启动（失败有桥 note 诚实呈
+        // 现）；布防改在 vaiostatus 上升沿（桥真跑起来才落
+        // 标记），此处不再布防。
         if (audioMode == 'vaio' &&
             !_pipelineIoSuppressed &&
             pipelineChain != PipelineChain.capture &&
             pipelineChain != PipelineChain.asio) {
-          if (vaioBootGuardTripped) {
+          if (vaioBootGuardTripped &&
+              vaioDetectInfo['found'] == true) {
             dbgLog('vaio-guard: skip VAIO autostart once (breaker)');
             if (!_vaioGuardNoticeShown) {
               _vaioGuardNoticeShown = true;
@@ -175,7 +183,6 @@ extension StateEvents on AppModel {
               'monitorMirror': config.monitorMirroring,
               'outputVaio': vaioBridgeOutputVaio,
             });
-            _armVaioGuard();
           }
         }
         // 持久化的是 System APO 模式：就绪后开 telemetry 回传
@@ -226,11 +233,16 @@ extension StateEvents on AppModel {
         if (config.autoRestoreSession) {
           replaySessionToEngine();
         }
+        // 全局旁路必须无条件重放：新 isolate 的局部 bypass 从缺省 false 起，
+        // 只有采样率切换才置 _pendingRestartPush——Linux 后端/ALSA 设备、
+        // WASAPI retry/fatal 等普通重启若走 pending 门控，UI 显示旁路而
+        // 新 isolate 照常处理，听觉与显示相反。模型值是真相源，显式 false
+        // 也发（幂等）；桥/APO 发布者由 isolate 在同一命令内同步。
+        send({'cmd': 'bypass', 'value': bypass});
         // isolate 重启（采样率切换）：标准 session 回放只管参数，不管音源选择
-        // 与 bypass 开关——这里补推（model 级状态是真相源）。
+        // ——这里补推（model 级状态是真相源）。
         if (_pendingRestartPush) {
           _pendingRestartPush = false;
-          if (bypass) send({'cmd': 'bypass', 'value': true});
           send({'cmd': 'source51', 'value': source51Mode});
           if (sourceKind.isNotEmpty) {
             _sendVizProducerCommand({
@@ -249,6 +261,11 @@ extension StateEvents on AppModel {
         }
         break;
       case 'params':
+        // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
+        // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
+        // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
+        // 连同 attach 前在途的 getParams 回包一并丢弃。
+        if (rootEffectAttached) break;
         // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
         // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
         // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
@@ -474,6 +491,9 @@ extension StateEvents on AppModel {
         }
         if (raw['exciterHifreq'] != null) {
           exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
+        }
+        if (raw['exciterEven'] != null) {
+          exciterEven = (raw['exciterEven'] as num).toDouble();
         }
         // P-010：每效果输出增益门 + 自动补偿
         if (raw['bassOutGain'] != null) {
@@ -867,6 +887,11 @@ extension StateEvents on AppModel {
         wasapiError = (raw['msg'] as String?) ?? 'output unavailable';
         _notifyUi();
         break;
+      case 'localBackendState':
+        // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
+        androidBackendState = (raw['state'] as String?) ?? '';
+        _notifyUi();
+        break;
       case 'state':
         engineState = raw['state'] as int;
         pathLatencyMs = (raw['latencyMs'] as num).toDouble();
@@ -1117,7 +1142,17 @@ extension StateEvents on AppModel {
         _notifyUi();
         break;
       case 'viz':
-        if (!window.isVisible) break;
+        if (!window.isVisible) {
+          // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
+          // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
+          // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
+          vizHub.noteFrameRejected();
+          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+            dbgLog('viz: skip (window invisible) '
+                'rejected=${vizHub.rejectedFrames}');
+          }
+          break;
+        }
         // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
         // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
         // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
@@ -1171,9 +1206,20 @@ extension StateEvents on AppModel {
         final frame = VizWire.decode(raw);
         if (frame == null) {
           vizHub.noteFrameRejected();
+          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+            dbgLog('viz: decode-null backend=$vizBackend '
+                'keys=${raw.keys.join(",")} '
+                'rejected=${vizHub.rejectedFrames}');
+          }
           break;
         }
         vizHub.noteFrameAccepted();
+        if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
+          dbgLog('viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
+              'l=${frame.levelL.toStringAsFixed(1)} '
+              'r=${frame.levelR.toStringAsFixed(1)} '
+              'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}');
+        }
         final frameSilent = frame.silent;
         if (frameSilent) {
           _vizSilentSince ??= _vizLastFrameAt;
@@ -1434,6 +1480,11 @@ extension StateEvents on AppModel {
           // VAIO 上升沿：清残留帧，基线归零（统一实现另含 GR/
           // 逐声道/输入门控——旧 VAIO 块漏清 GR，本次补齐）。
           _clearVizState();
+          // 崩溃断路器布防点（2026-12-02 移位）：桥真跑起来
+          // 才落标记。此前在四个下发处布防，驱动未装/启动必
+          // 失败时也布防，App 被外力杀掉后下次启动凭空跳闸
+          // 弹横幅（真机实报）；失败的启动从不布防即无此患。
+          _armVaioGuard();
         }
         hbTick.value++;
         if (wasV != vaioActive) _notifyUi();
@@ -1808,8 +1859,13 @@ extension StateEvents on AppModel {
     // haas 是纯延迟线，其"算法延迟"= 用户当前设定值。把 live 值传给引擎
     // 的 auradsp_probe_component_current，测出的才是当前口径——否则引擎
     // 会用出厂默认 12ms，与 compute_latency 动态上报脱节。
+    // Limiter/post 同理：lookahead=1 才有 1.5ms 延迟线，探针必须按当前
+    // 开关设置（2026-12-04：否则刷新实测恒 0.0ms，与标称 1.5ms 打架）。
     final isHaas = compId == 'haas';
-    final haasArg = haasDelayMs;
+    final isLimiter = compId == 'limiter' || compId == 'post';
+    final probeArg = isHaas
+        ? haasDelayMs
+        : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
     final probeBinaural = spatialBinaural && spatialOn && effectiveChannelCount >= 4;
@@ -1827,7 +1883,7 @@ extension StateEvents on AppModel {
               final rc = l.probeComponentTopology(
                 compPtr,
                 p,
-                isHaas ? haasArg : 0.0,
+                probeArg,
                 rate,
                 probeChannels,
                 probeMode,

@@ -1,0 +1,69 @@
+package com.auradsp.app
+
+import android.content.Context
+
+/**
+ * 会话表解析（B5b）：`dumpsys media.audio_policy` 的 Players 段。
+ *
+ * 兼容两代格式（与 RootlessJamesDSP 同源，API 29/33 回归风险由冒烟单测覆盖）：
+ *  - API 29+：`Session Id: N UID: M ... Content type: X Usage: Y`
+ *  - API 33+：`Session ID: N; uid M; ... Content type: X Usage: Y`
+ *
+ * 另解析 `allowPlaybackCapture=..., packageName=...` 日志段：被应用自己
+ * 声明禁止捕获（ALLOW_CAPTURE_BY_NONE）的包在 UI 里要如实标注。
+ */
+object SessionDump {
+    data class Entry(
+        val sessionId: Int,
+        val uid: Int,
+        val packageName: String,
+        val usage: String,
+        val contentType: String,
+        val captureAllowed: Boolean,
+    )
+
+    private val sessionRegex = Regex(
+        """Session Id:\s*(\d+)\s+UID:\s*(\d+)[\S\s]*?Attributes:[\S\s]*?Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
+    )
+    private val sessionRegex33 = Regex(
+        """Session ID:\s*(\d+);\s*uid\s*(\d+);[\S\s]*?Attributes:[\S\s]*?Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
+    )
+    private val captureAllowedRegex = Regex(
+        """allowPlaybackCapture=(\S+)(?:\s*,).+packageName=(\S+)""",
+    )
+
+    /**
+     * [pkgOfUid] 把 uid 解析成包名（PackageManager 查询）；查不到回退 uid 串。
+     * 自身 uid 的会话被过滤（我们的处理音输出不该出现在"当前出声应用"里）。
+     */
+    fun parse(dump: String, selfUid: Int, pkgOfUid: (Int) -> String?): List<Entry> {
+        val allowedByPkg = HashMap<String, Boolean>()
+        captureAllowedRegex.findAll(dump).forEach { m ->
+            val allowed = m.groupValues[1].trim().lowercase() == "true"
+            val pkg = m.groupValues[2].removePrefix("shared:")
+            allowedByPkg[pkg] = allowed
+        }
+
+        var matches = sessionRegex.findAll(dump).toList()
+        if (matches.isEmpty()) matches = sessionRegex33.findAll(dump).toList()
+
+        val bySession = LinkedHashMap<Int, Entry>()
+        for (m in matches) {
+            val sid = m.groupValues[1].toIntOrNull() ?: continue
+            val uid = m.groupValues[2].toIntOrNull() ?: continue
+            if (uid == selfUid) continue
+            val contentType = m.groupValues[3]
+            val usage = m.groupValues[4]
+            val pkg = pkgOfUid(uid) ?: uid.toString()
+            bySession[sid] = Entry(
+                sessionId = sid,
+                uid = uid,
+                packageName = pkg,
+                usage = usage,
+                contentType = contentType,
+                captureAllowed = allowedByPkg[pkg] ?: true,
+            )
+        }
+        return bySession.values.toList()
+    }
+}

@@ -25,11 +25,15 @@ class MilkdropPreset {
   });
 
   /// Built-in fallback presets shipped with AuraDSP
+  ///
+  /// 三只预设的 .milk 资产为本项目自研的简化拓扑（见 assets/milkdrop/），
+  /// 不是 MilkDrop 社区作者的原始作品；作者统一记为 Aura Project，
+  /// 避免把真实社区作者（Ryan Geiss / Rovastar / Unchained）错误署名。
   static const List<MilkdropPreset> builtInPresets = [
     MilkdropPreset(
       name: 'Cosmic Warp',
       filePath: 'builtin:cosmic_warp',
-      author: 'Ryan Geiss',
+      author: 'Aura Project',
       decay: 0.97,
       zoom: 1.05,
       waveMode: 2,
@@ -38,7 +42,7 @@ class MilkdropPreset {
     MilkdropPreset(
       name: 'Bio Pulsar',
       filePath: 'builtin:bio_pulsar',
-      author: 'Rovastar',
+      author: 'Aura Project',
       decay: 0.95,
       zoom: 1.02,
       waveMode: 0,
@@ -47,7 +51,7 @@ class MilkdropPreset {
     MilkdropPreset(
       name: 'Neon Vortex',
       filePath: 'builtin:neon_vortex',
-      author: 'Unchained',
+      author: 'Aura Project',
       decay: 0.98,
       zoom: 1.08,
       waveMode: 1,

@@ -34,19 +34,13 @@ class _HaasCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 延迟侧切换（差分环绕的声道偏好）
-          Row(
-            children: [
-              Text(l.haasSide, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.haasSideTooltip),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.haasSide,
-                model: model,
-                labels: [l.haasSideRight, l.haasSideLeft],
-              ),
-            ],
+          // 延迟侧切换（自适应行）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.haasSide,
+            model: model,
+            label: l.haasSide,
+            infoMessage: l.haasSideTooltip,
+            labels: [l.haasSideRight, l.haasSideLeft],
           ),
           const SizedBox(height: AuraSpace.sm),
           // 延迟量

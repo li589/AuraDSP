@@ -26,10 +26,11 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    final title = (selectedStyle == VisualizerStyle.projectM &&
+    final title =
+        (selectedStyle == VisualizerStyle.projectM &&
             activeMilkdropPresetName != null &&
             activeMilkdropPresetName!.isNotEmpty)
-        ? 'MilkDrop · $activeMilkdropPresetName'
+        ? activeMilkdropPresetName!
         : selectedStyle.labelOf(l);
 
     return InkWell(
@@ -271,8 +272,9 @@ class MilkdropPresetMenuItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.normal,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
                       color: isSelected ? p.accent : p.text,
                     ),
                   ),
@@ -292,100 +294,6 @@ class MilkdropPresetMenuItem extends StatelessWidget {
             if (isSelected)
               Icon(Icons.check_rounded, size: 15, color: p.accent),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 三档全屏分段控件：还原 / 软件全屏 / 仅视效沉浸
-class VisualizerDisplayModeSwitcher extends StatelessWidget {
-  final VisualizerDisplayMode mode;
-  final ValueChanged<VisualizerDisplayMode> onChanged;
-
-  const VisualizerDisplayModeSwitcher({
-    super.key,
-    required this.mode,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = paletteOf(context);
-    final l = l10nOf(context);
-
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: p.panelRaised.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: p.hairline.withValues(alpha: 0.7), width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _DisplayModeSegment(
-            icon: VisualizerDisplayMode.restore.icon,
-            tooltip: l.visualizerDisplayRestoreTip,
-            selected: mode == VisualizerDisplayMode.restore,
-            onTap: () => onChanged(VisualizerDisplayMode.restore),
-          ),
-          _DisplayModeSegment(
-            icon: VisualizerDisplayMode.stage.icon,
-            tooltip: l.visualizerDisplayStageTip,
-            selected: mode == VisualizerDisplayMode.stage,
-            onTap: () => onChanged(VisualizerDisplayMode.stage),
-          ),
-          _DisplayModeSegment(
-            icon: VisualizerDisplayMode.immersive.icon,
-            tooltip: l.visualizerDisplayImmersiveTip,
-            selected: mode == VisualizerDisplayMode.immersive,
-            onTap: () => onChanged(VisualizerDisplayMode.immersive),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DisplayModeSegment extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _DisplayModeSegment({
-    required this.icon,
-    required this.tooltip,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = paletteOf(context);
-
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AuraRadius.xs),
-        mouseCursor: SystemMouseCursors.click,
-        child: AnimatedContainer(
-          duration: AuraDur.fast,
-          curve: AuraCurve.standard,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? p.accent.withValues(alpha: 0.22)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AuraRadius.xs),
-            border: Border.all(
-              color: selected ? p.accent : Colors.transparent,
-              width: 1,
-            ),
-          ),
-          child: Icon(icon, size: 16, color: selected ? p.accent : p.textDim),
         ),
       ),
     );
@@ -430,8 +338,8 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
     final border = widget.active
         ? Border.all(color: p.accent.withValues(alpha: 0.45), width: 1)
         : (_hovered
-            ? Border.all(color: p.accent.withValues(alpha: 0.22), width: 1)
-            : Border.all(color: Colors.transparent, width: 1));
+              ? Border.all(color: p.accent.withValues(alpha: 0.22), width: 1)
+              : Border.all(color: Colors.transparent, width: 1));
 
     return Tooltip(
       message: widget.tooltip,

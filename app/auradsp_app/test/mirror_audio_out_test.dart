@@ -17,6 +17,9 @@ class FakeAudioOut implements AudioOut {
   @override
   bool started = false;
 
+  @override
+  bool get supportsInvalidationReinit => false;
+
   final List<int> writes = [];
   int stopCalls = 0;
 

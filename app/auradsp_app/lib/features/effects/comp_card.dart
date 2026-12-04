@@ -80,7 +80,7 @@ class _CompressorCardState extends State<_CompressorCard> {
           const SizedBox(height: AuraSpace.sm),
 
           AdvancedSection(
-            summary: '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · AGC: ${model.compAutoGain ? "ON" : "OFF"} · ${(model.compOutputGain >= 0 ? "+" : "")}${model.compOutputGain.toStringAsFixed(1)} dB',
+            summary: '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)} · AGC: ${model.compAutoGain ? "ON" : "OFF"} · ${(model.compOutputGain >= 0 ? "+" : "")}${model.compOutputGain.toStringAsFixed(1)} dB',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -345,6 +345,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     _ticker = createTicker(_onTick);
     widget.model.levelL.addListener(_updateTarget);
     widget.model.levelR.addListener(_updateTarget);
+    widget.model.stageLevelsL.addListener(_updateTarget);
+    widget.model.stageLevelsR.addListener(_updateTarget);
     widget.model.grComp.addListener(_updateTarget);
     widget.model.addListener(_onModelChanged);
     PlatformAdapters.instance.window.visibleListenable.addListener(
@@ -370,6 +372,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     _ticker.dispose();
     widget.model.levelL.removeListener(_updateTarget);
     widget.model.levelR.removeListener(_updateTarget);
+    widget.model.stageLevelsL.removeListener(_updateTarget);
+    widget.model.stageLevelsR.removeListener(_updateTarget);
     widget.model.grComp.removeListener(_updateTarget);
     widget.model.removeListener(_onModelChanged);
     super.dispose();
@@ -392,11 +396,26 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
       return;
     }
 
-    final inDb = math.max(model.levelL.value, model.levelR.value);
+    // 压限器输入电平取 vendor 链第 0 级（tube）输出，而非整链输出：
+    // 旧实现用 levelL/R（最终输出）当输入，输出增益/限幅等后级变化会让
+    // 小球与阈值线、GR 读数失配（用户实测：未过阈值仍有 GR 数值）。
+    final stageL = model.stageLevelsL.value;
+    final stageR = model.stageLevelsR.value;
+    final tapL = stageL.isNotEmpty ? stageL[0] : -120.0;
+    final tapR = stageR.isNotEmpty ? stageR[0] : -120.0;
+    final hasStageTap = tapL > -119.0 || tapR > -119.0;
+    final inDb = hasStageTap
+        ? math.max(tapL, tapR)
+        : math.max(model.levelL.value, model.levelR.value);
     _targetInDb = inDb.clamp(-48.0, 0.0);
 
     // 只消费 C++ 引擎的真实 GR；0 dB 保持 0 dB，不在客户端编造压限读数。
-    final engineGr = model.grComp.value.abs().clamp(0.0, 24.0);
+    // 小球未越过阈值（输入电平低于阈值）时不显示 GR：引擎内部是分频带
+    // 检测器，某些频带可能在宽带电平未过阈值时就触发压缩，直接呈现会与
+    // 图示传递曲线自相矛盾。
+    final overThreshold = inDb > model.compThreshold;
+    final engineGr =
+        overThreshold ? model.grComp.value.abs().clamp(0.0, 24.0) : 0.0;
     _targetGr = engineGr;
 
     // 瞬态响应 (Attack)
@@ -472,7 +491,6 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    final l = l10nOf(context);
     final model = widget.model;
 
     return Container(
@@ -507,13 +525,6 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
                   grDb: _smoothGr,
                 ),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Text(l.compTransferIllustrative, style: captionOf(p)),
             ),
           ),
         ],

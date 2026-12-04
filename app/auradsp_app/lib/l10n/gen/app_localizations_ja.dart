@@ -361,7 +361,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'しきい値超過分の圧縮の急峻さ。高いほど強く（10:1 はほぼリミッター）、低いほど穏やかで抜けの良い音になります。';
+      'レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。';
 
   @override
   String get compHintRelease =>
@@ -728,7 +728,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get reverbHintDecay => '残響の減衰時間。大きいほど余韻が長く続きます。';
 
   @override
-  String get reverbHintWidth => 'リバーブのバイノーラル広がり。残響を頭の周りに包み込みます。';
+  String get reverbHintWidth =>
+      'リバーブのウェット差分に適用するステレオ幅：1.0 で元の幅のまま、1.0 超では M/S サイド成分を増幅して広げます（最大 2.0）。';
 
   @override
   String get reverbHintDamp => '高域ダンピング。大きいと温かみ、小さいと明るく透通った音色。';
@@ -1137,6 +1138,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get testSrcHint => '測定用信号；停止すると正式ソースに戻ります';
+
+  @override
+  String get testAndroidDirectHint =>
+      'Android 直通試聴：システムプレーヤーで再生し、ローカル効果チェーンは通りません。Root クラシック/システム全域モードではシステム効果で処理され、通常独占ではメディア音量が 0 になります（無音は正常です）。';
 
   @override
   String get srcMp3 => 'MP3 を開く';
@@ -1630,6 +1635,60 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aboutRefs => '参照プロジェクト';
 
   @override
+  String get aboutDonateTitle => 'サポート / 投げ銭';
+
+  @override
+  String get aboutDonatePlaceholder => '投げ銭リンクとQRコードは未設定です。後日ここに表示されます。';
+
+  @override
+  String get aboutUsageCoreDsp => 'コアDSP';
+
+  @override
+  String get aboutUsageLinux => 'Linuxバックエンド';
+
+  @override
+  String get aboutUsageAndroid => 'Android実装';
+
+  @override
+  String get aboutUsageRewrite => 'モダン書き換え';
+
+  @override
+  String get aboutUsagePluginHost => 'プラグイン宿主';
+
+  @override
+  String get aboutUsagePluginStandard => 'プラグイン規格';
+
+  @override
+  String get aboutUsagePluginCompat => 'プラグイン互換';
+
+  @override
+  String get aboutUsageApo => 'システムAPO';
+
+  @override
+  String get aboutUsageDspAlgo => 'DSPアルゴリズム';
+
+  @override
+  String get aboutUsageChain => 'エフェクトチェーン';
+
+  @override
+  String get aboutUsageSpatial => '空間オーディオ';
+
+  @override
+  String get aboutUsageVirtualDriver => '仮想ドライバ';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO同期';
+
+  @override
+  String get aboutUsageVisualizer => 'ビジュアライザ';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDropエンジン';
+
+  @override
+  String get aboutUsageAppRef => 'アプリ参考';
+
+  @override
   String get aboutOpenFailed => 'リンクを開けませんでした。手動でアクセスしてください';
 
   @override
@@ -1710,6 +1769,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get visualizerLyricsUnsupportedHint => '右上の操作からローカル LRC ファイルを選択できます';
+
+  @override
+  String get visualizerLyricsGrantAccess => '通知へのアクセスを許可';
+
+  @override
+  String get visualizerLyricsPermissionHint =>
+      'Android で再生中の曲情報を読むには通知へのアクセスが必要です';
 
   @override
   String get visualizerLyricsSource => '歌詞ソース';
@@ -1916,6 +1982,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
 
   @override
+  String get visualizerOpenPresetAction => '開く';
+
+  @override
+  String get visualizerImportFolderAction => 'インポート';
+
+  @override
   String get visualizerCategoryNative => 'ネイティブ';
 
   @override
@@ -2034,7 +2106,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpRenameTitle => 'スクリプト名変更';
 
   @override
-  String get lpCompiledIdle => 'コンパイル完了 · 適用をクリック';
+  String get lpCompiledIdle => '適用をクリック';
 
   @override
   String get lpLibraryEmpty => 'ライブラリは空です — 下の名前欄から保存できます';
@@ -2284,6 +2356,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get bassHarmonics => '高調波注入量';
+
+  @override
+  String get bassHarmonicsInfo =>
+      '心理音響ベース：低域の倍音を合成し、小型スピーカーでも深い低音を感じさせます。ディスクリートマルチチャンネル時は全チャンネル独立に処理します。';
 
   @override
   String get bassBlend => 'ブレンドバランス';
@@ -2564,6 +2640,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get exciterHifreq => '抽出周波数';
 
   @override
+  String get exciterEven => '偶数倍音';
+
+  @override
+  String get exciterEvenInfo =>
+      '生成倍音に偶数倍音（2次・4次）を混ぜ、真空管のような温かみを加えます。0 では奇数倍音のみ。';
+
+  @override
   String get exciterHifreqInfo => 'この周波数以上の成分のみ倍音化。高域不足のMP3は低め、歯擦音は高めに。';
 
   @override
@@ -2763,6 +2846,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP出力';
+
+  @override
+  String get inputMeterIn => '入力';
+
+  @override
+  String get inputMeterOut => '出力';
 
   @override
   String get chainStagePreDsp => 'DSP 前';
@@ -3215,7 +3304,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compResetFrequencies => '周波数をリセット';
 
   @override
-  String get compTransferIllustrative => 'グローバル伝達曲線の概念図';
+  String get compTransferIllustrative =>
+      '伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル';
 
   @override
   String get compModePairBadge => 'ペアモード（省電力）';
@@ -3245,16 +3335,16 @@ class AppLocalizationsJa extends AppLocalizations {
       '8192点因果的最小位相FIR畳み込みエンジンに基づき、AutoEq GraphicEQ曲線や任意の周波数応答曲線を適用して音響特性を高精度に補正します。';
 
   @override
-  String get arbmagPresetFlat => 'フラット (Flat)';
+  String get arbmagPresetFlat => 'フラット';
 
   @override
-  String get arbmagPresetHarman => 'Harman ターゲット';
+  String get arbmagPresetHarman => 'Harman カーブ';
 
   @override
-  String get arbmagPresetDiffuse => '拡散音場 (Diffuse-Field)';
+  String get arbmagPresetDiffuse => '拡散音場';
 
   @override
-  String get arbmagImport => 'ファイルをインポート';
+  String get arbmagImport => 'インポート';
 
   @override
   String get arbmagPaste => '貼り付け';
@@ -3270,7 +3360,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ コードエディタ';
 
   @override
-  String get arbmagApply => 'コードを適用';
+  String get arbmagApply => '適用';
 
   @override
   String get crossfeedTitle => 'クロスフィード';
@@ -3530,6 +3620,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpMenuFile => 'ファイル';
 
   @override
+  String get lpMenuMore => 'その他';
+
+  @override
   String get lpFileNewBlank => '新規空白スクリプト';
 
   @override
@@ -3740,4 +3833,176 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get milkdropEmptyLibrary => '利用できるプリセットフォルダーがありません';
+
+  @override
+  String get milkdropBuiltinRoot => '内蔵';
+
+  @override
+  String get milkdropFolderColumn => 'フォルダ';
+
+  @override
+  String get milkdropEmptyColumn => '空';
+
+  @override
+  String get milkdropPresetLibrary => 'プリセットライブラリ';
+
+  @override
+  String get milkdropAddPresetDirectory => 'MilkDrop プリセットフォルダを追加';
+
+  @override
+  String get androidModeRoot => 'Root';
+
+  @override
+  String get androidModeRootless => 'Rootless';
+
+  @override
+  String get androidModePlain => '通常独占';
+
+  @override
+  String get androidModeShizukuShort => 'Shizuku';
+
+  @override
+  String get androidModeClassic => 'クラシック';
+
+  @override
+  String get androidModeEnhanced => '拡張';
+
+  @override
+  String get androidModeSystemFx => 'システム全域';
+
+  @override
+  String get androidModeSystemFxDesc => 'キャプチャなし・重複なし・内蔵エフェクト';
+
+  @override
+  String get androidModeSystemFxHint =>
+      'システムの DynamicsProcessing でグローバル出力をその場で処理します。EQ/低音/コンプ/リミッターの近似のみ有効で、他のエフェクトは適用されません。Poweramp EQ や Wavelet など同じ方式のアプリとは併用できません。';
+
+  @override
+  String get androidModePlainDesc => 'キャプチャして独占出力（Root 不要）';
+
+  @override
+  String get exclusiveNoticeTitle => '通常独占モードの説明';
+
+  @override
+  String get exclusiveNoticeMediaTag => 'メディア';
+
+  @override
+  String get exclusiveNoticeAlarmTag => 'アラーム';
+
+  @override
+  String get exclusiveNoticeMedia => 'メディア音声入力：メディアアプリで再生中の音声をキャプチャして処理します。';
+
+  @override
+  String get exclusiveNoticeAlarm =>
+      'アラーム音声出力：処理後の音声は「アラーム」音声ストリームで再生され、サイレント/集中モードの影響を受けません。';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      '独占中はメディア音量が 0 に設定され、停止すると自動で復元されます。通知ストリームとアラームストリームの両方が使用できない場合は開始できません。';
+
+  @override
+  String get exclusiveNoticeConfirm => '了解しました';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return '$seconds 秒後に確認できます';
+  }
+
+  @override
+  String get androidModeShizukuDesc => '選択したアプリのみ処理（Shizuku が必要）';
+
+  @override
+  String get androidModeClassicDesc => 'モジュール登録でシステム全体を処理（常駐サービス不要）';
+
+  @override
+  String get androidModeEnhancedPending => 'アプリ別リストで処理（近日公開）';
+
+  @override
+  String get androidModeClassicHint =>
+      'オンの間、システム全体の音声は AuraDSP で処理されます。電源を切ると元の音声に戻ります。';
+
+  @override
+  String get androidRootUnavailableHint =>
+      'Root 権限またはシステムモジュールが見つかりません。AuraDSP Engine（Magisk / KSU）モジュールをインストールし、Root を許可してください。';
+
+  @override
+  String get androidModeHint =>
+      '2つの接続形態：Rootless は Root なしで他アプリの再生音声をキャプチャして処理します。Root はシステムエフェクトモジュールで全システム音声を処理します。';
+
+  @override
+  String get androidPendingServiceHint =>
+      '下部の電源コントロールをタップし、録音と画面キャプチャの許可を行ってください。許可後、他アプリの再生音声を処理できます。';
+
+  @override
+  String get androidModeShizuku => 'Rootless・Shizuku';
+
+  @override
+  String get androidModeRootEnhanced => 'Root・拡張';
+
+  @override
+  String get androidShizukuNotInstalled =>
+      'Shizuku が見つかりません。先に Shizuku アプリをインストールしてください。';
+
+  @override
+  String get androidShizukuNotRunning =>
+      'Shizuku はインストールされていますが起動していません。先に Shizuku を起動してください。';
+
+  @override
+  String get androidShizukuNotGranted => 'AuraDSP に Shizuku の使用権限がありません。';
+
+  @override
+  String get androidShizukuReady => 'Shizuku 準備完了：チェックしたアプリのみ処理します';
+
+  @override
+  String get androidShizukuRequest => '権限をリクエスト';
+
+  @override
+  String get androidShizukuOpen => 'Shizuku を開く';
+
+  @override
+  String get androidShizukuRefresh => '再生中アプリを更新';
+
+  @override
+  String get androidSessionsTitle => '現在再生中のアプリ';
+
+  @override
+  String get androidSessionsEmpty => '再生中のアプリはありません';
+
+  @override
+  String get androidSessionsHint => '未選択 = すべて処理；変更は次回の処理開始時に反映されます';
+
+  @override
+  String get androidSessionBlocked => 'このアプリはキャプチャを禁止しています';
+
+  @override
+  String get androidRootPendingHint =>
+      'Root モードにはシステムエフェクトモジュールが必要です。先に AuraDSP Engine（Magisk / KSU）モジュールをインストールしてください。';
+
+  @override
+  String get androidCaptureLabel => 'キャプチャと接続';
+
+  @override
+  String get androidBackendEngineTitle => 'Android DSP コア';
+
+  @override
+  String get androidRootModuleTitle => 'Root モジュール (Magisk / KSU)';
+
+  @override
+  String get androidRootModulePending => 'AuraDSP Engine モジュールが必要です（設定ガイド参照）';
+
+  @override
+  String get androidRootModuleInstalled =>
+      'インストール済み・登録済み（/vendor/lib64/soundfx）';
+
+  @override
+  String get androidUsbDacTitle => 'HiFi USB DAC ダイレクト';
+
+  @override
+  String get androidUsbDacReserved => '専用出力パス予約済み（M-A6 予定）';
+
+  @override
+  String get androidEngineReadyStatus => 'ローカルエンジン準備完了（Rootless キャプチャを開始できます）';
+
+  @override
+  String get androidEngineLoadingStatus => 'ローカル DSP コアを初期化中';
 }

@@ -10,7 +10,6 @@ class _FilterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
-    final p = paletteOf(context);
 
     return SectionCard(
       index: kEffectCardIndex['filter'],
@@ -33,19 +32,13 @@ class _FilterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 类型三选一
-          Row(
-            children: [
-              Text(l.filterType, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.filterHint),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.filterType,
-                model: model,
-                labels: [l.filterHP, l.filterLP, l.filterBP],
-              ),
-            ],
+          // 类型三选一（自适应行：窄屏换行/横滑）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.filterType,
+            model: model,
+            label: l.filterType,
+            infoMessage: l.filterHint,
+            labels: [l.filterHP, l.filterLP, l.filterBP],
           ),
           const SizedBox(height: AuraSpace.sm),
           // 频率

@@ -29,30 +29,39 @@ class BuiltinDirs {
 
   static BuiltinDirs load() => _cache ??= _load();
 
+  static void resetCacheForTesting() => _cache = null;
+
   static BuiltinDirs _load() {
     try {
       final sep = Platform.pathSeparator;
+      final resOverride = PlatformProfile.builtinResourcesDirOverride;
       final exeDir = PlatformProfile.executableDir;
-      final f = File('$exeDir${sep}resources${sep}builtin_dirs.json');
-      if (!f.existsSync()) return BuiltinDirs._(const {});
-      final decoded = jsonDecode(f.readAsStringSync());
-      if (decoded is! Map || decoded['version'] != 1) {
-        return BuiltinDirs._(const {});
-      }
-      final out = <String, String>{};
-      final dirs = decoded['dirs'];
-      if (dirs is List) {
-        for (final d in dirs) {
-          if (d is Map) {
-            final kind = d['kind'];
-            final rel = d['rel'];
-            if (kind is String && rel is String && kinds.contains(kind)) {
-              out[kind] = '$exeDir$sep${rel.replaceAll('/', sep)}';
+      final roots = <String>[
+        if (resOverride != null && resOverride.isNotEmpty) resOverride,
+        if (exeDir.isNotEmpty) '$exeDir${sep}resources',
+      ];
+      for (final resRoot in roots) {
+        final f = File('$resRoot${sep}builtin_dirs.json');
+        if (!f.existsSync()) continue;
+        final decoded = jsonDecode(f.readAsStringSync());
+        if (decoded is! Map || decoded['version'] != 1) continue;
+        final out = <String, String>{};
+        final dirs = decoded['dirs'];
+        final baseRoot = Directory(resRoot).parent.path;
+        if (dirs is List) {
+          for (final d in dirs) {
+            if (d is Map) {
+              final kind = d['kind'];
+              final rel = d['rel'];
+              if (kind is String && rel is String && kinds.contains(kind)) {
+                out[kind] = '$baseRoot$sep${rel.replaceAll('/', sep)}';
+              }
             }
           }
         }
+        return BuiltinDirs._(out);
       }
-      return BuiltinDirs._(out);
+      return BuiltinDirs._(const {});
     } catch (e, st) {
       swallow(e, st);
       return BuiltinDirs._(const {});

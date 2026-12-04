@@ -189,6 +189,70 @@ abstract final class VizWire {
       value is num ? value.toDouble() : null;
 
   static int? _int(Object? value) => value is num ? value.toInt() : null;
+
+  // ---- Root 经典模式反向上行（2026-12-04） ----
+  //
+  // Root 模式 DSP 跑在效果 HAL 进程，App 本地 isolate 没有音频；频谱/电平
+  // 由 HAL 的 `viz.frame` 参数回读（engine/auradsp_engine.h 的
+  // auradsp_viz_frame，1600B；此处按 64 位宿主布局逐字段解析）。
+  // 解析结果与 isolate 的 viz 事件同构，走同一条 [_onMessage] 采纳路径，
+  // 显示/看门狗/声道宽逻辑零分叉。
+
+  /// Root 反向上行帧的最小字节数（1596 = 1600 - 尾填充）。
+  static const int rootFrameMinBytes = 1596;
+
+  static const int _rfSpectrum = 16; // 32 × f32
+  static const int _rfEqIn = 144; // 32 × f32
+  static const int _rfLevelL = 272;
+  static const int _rfLevelR = 276;
+  static const int _rfStageL = 280; // 32 × f32
+  static const int _rfStageR = 408; // 32 × f32
+  static const int _rfChannelCount = 536; // u32
+  static const int _rfChannelLevels = 540; // 8 × f32
+  static const int _rfStageCh = 572; // [32][8] × f32（stage-major）
+
+  /// `auradsp_viz_frame` 原始字节 → viz 事件同构 Map（不含 evt/generation，
+  /// 由调用方补齐）。长度不足或字段非法返回 null。
+  static Map<String, dynamic>? rootFrameToWire(Uint8List bytes) {
+    if (bytes.length < rootFrameMinBytes) return null;
+    final bd = ByteData.sublistView(bytes);
+    double f(int off) => bd.getFloat32(off, Endian.little);
+    final spectrum = <double>[for (var i = 0; i < kVizBands; i++) f(_rfSpectrum + i * 4)];
+    final eqIn = <double>[for (var i = 0; i < kVizBands; i++) f(_rfEqIn + i * 4)];
+    final stageL = <double>[
+      for (var i = 0; i < kEngineStageCount; i++) f(_rfStageL + i * 4)
+    ];
+    final stageR = <double>[
+      for (var i = 0; i < kEngineStageCount; i++) f(_rfStageR + i * 4)
+    ];
+    final chCount = bd.getUint32(_rfChannelCount, Endian.little).clamp(0, kVizChannelMax);
+    final chLevels = <double>[
+      for (var i = 0; i < chCount; i++) f(_rfChannelLevels + i * 4)
+    ];
+    final stageCh = <double>[];
+    for (var s = 0; s < kVizStageTelemetry; s++) {
+      for (var c = 0; c < chCount; c++) {
+        stageCh.add(f(_rfStageCh + (s * kVizChannelMax + c) * 4));
+      }
+    }
+    return <String, dynamic>{
+      'spectrum': spectrum,
+      'eqIn': eqIn,
+      'l': f(_rfLevelL),
+      'r': f(_rfLevelR),
+      'stageL': stageL,
+      'stageR': stageR,
+      'inputInL': stageL[12],
+      'inputInR': stageR[12],
+      'inputOutL': stageL[13],
+      'inputOutR': stageR[13],
+      'chCount': chCount,
+      'chLevels': chLevels,
+      'stageCh': stageCh,
+      'ts': bd.getFloat64(8, Endian.little),
+      'seq': bd.getUint64(0, Endian.little),
+    };
+  }
 }
 
 /// 声道视图：主页/效果器卡的声道条只从这里取 count/labels/levels。

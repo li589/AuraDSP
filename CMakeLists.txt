@@ -41,8 +41,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(AURADSP_BUILD_PROJECTM_BRIDGE)
         add_subdirectory(core/desktop/visualizer/projectm_bridge)
     endif()
+elseif(ANDROID)
+    # B1-T2（2026-12-03）：Android App 内置 C ABI 引擎（libauradsp_engine.so），
+    # 强制关闭桌面插件宿主与桌面驱动桥。
+    add_subdirectory(core/android/engine)
 else()
     message(FATAL_ERROR
-        "AuraDSP 根构建当前支持 Windows 与 Linux；Android 接入见 "
-        "docs/10-架构/跨平台基础框架与平台依赖剥离方案-2026-10-29.md（M6）。")
+        "AuraDSP 根构建当前支持 Windows、Linux 与 Android；"
+        "参考 docs/10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md。")
 endif()

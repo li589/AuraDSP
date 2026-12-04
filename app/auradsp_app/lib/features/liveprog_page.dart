@@ -31,6 +31,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../ui/wheel_scroll.dart';
 import 'chrome.dart';
 import 'liveprog/code_outline_panel.dart';
 import 'liveprog/console/liveprog_console_panel.dart';
@@ -102,6 +103,7 @@ Widget _capsuleBody(
 class _LiveprogPageState extends State<LiveprogPage> {
   final _editorFocus = FocusNode();
   final ScrollController _editorScrollCtrl = ScrollController();
+  final ScrollController _fullscreenEditorScrollCtrl = ScrollController();
   int _cursorLine = 1, _cursorCol = 1;
   List<EelLintIssue> _issues = const [];
 
@@ -306,6 +308,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _compileFallback?.cancel();
     _code.dispose();
     _editorScrollCtrl.dispose();
+    _fullscreenEditorScrollCtrl.dispose();
     _editorFocus.dispose();
     super.dispose();
   }
@@ -830,6 +833,96 @@ dbg = 0;
     EelManualDialog.show(context, onInsertSnippet: _insertSnippet);
   }
 
+  Future<void> _showCompactFullscreenEditor() async {
+    await showDialog<void>(
+      context: context,
+      useSafeArea: true,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        var showFindReplace = _showFindReplace;
+        final p = paletteOf(dialogContext);
+        final l = l10nOf(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setDialogState) => Dialog.fullscreen(
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: l.lpCollapseEditor,
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(dialogContext),
+                      ),
+                      Expanded(
+                        child: Text(l.lpTitleEditor, style: sectionOf(p)),
+                      ),
+                      IconButton(
+                        tooltip: l.lpEditFindReplace,
+                        icon: Icon(
+                          showFindReplace
+                              ? Icons.search_off_rounded
+                              : Icons.search_rounded,
+                        ),
+                        onPressed: () {
+                          setDialogState(
+                            () => showFindReplace = !showFindReplace,
+                          );
+                          setState(() => _showFindReplace = showFindReplace);
+                        },
+                      ),
+                    ],
+                  ),
+                  if (showFindReplace)
+                    FindReplaceBar(
+                      codeController: _code,
+                      onTextModified: () => _onCodeChanged(_code.text),
+                      onClose: () {
+                        setDialogState(() => showFindReplace = false);
+                        setState(() => _showFindReplace = false);
+                      },
+                    ),
+                  Expanded(
+                    child: TextField(
+                      controller: _code,
+                      focusNode: _editorFocus,
+                      scrollController: _fullscreenEditorScrollCtrl,
+                      maxLines: null,
+                      expands: true,
+                      style: monoOf(p, size: _editorFontSize, color: p.text),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.all(AuraSpace.md),
+                      ),
+                      onChanged: _onCodeChanged,
+                    ),
+                  ),
+                  SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Ln $_cursorLine, Col $_cursorCol',
+                          style: captionOf(p),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: l.lpEditFormat,
+                          icon: const Icon(Icons.format_align_left_rounded),
+                          onPressed: _formatCode,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   void _insertSnippet(String snippet) {
     final text = _code.text;
     final sel = _code.selection;
@@ -1200,11 +1293,12 @@ dbg = 0;
     return PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
+      hideHeaderOnCompact: true,
       children: [
-        // ---- 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本 ----
-        _buildTargetToggle(p, l),
-        const SizedBox(height: AuraSpace.sm),
-        // ---- IDE 核心工作区卡片（顶栏 + 编译提示条 + 编辑器 + 状态行 + 控制台紧密组合）----
+        // ---- IDE 核心工作区卡片（目标切换 + 顶栏 + 编译提示条 + 编辑器
+        //      + 状态行 + 控制台紧密组合）----
+        // 2026-12-04（用户裁定）：立体声/多声道切换不再作为页面独立子项，
+        // 收进编辑器卡内，消除 PageScaffold 卡片间距叠加造成的过大空隙。
         Container(
           decoration: BoxDecoration(
             color: p.panel,
@@ -1215,6 +1309,9 @@ dbg = 0;
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 0. 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本
+              _buildTargetToggle(p, l),
+              const SizedBox(height: 6),
               // 1. 顶栏工具行
               ListenableBuilder(
                 listenable: m,
@@ -1228,6 +1325,7 @@ dbg = 0;
                   isOutlineOpen: _showOutline,
                   isFindReplaceOpen: _showFindReplace,
                   isEditorExpanded: _expandedEditor,
+                  compactEditor: context.isMobile,
                   onToggleApply: _toggleApply,
                   onCompile: _compile,
                   onFileAction: _handleFileAction,
@@ -1236,8 +1334,13 @@ dbg = 0;
                   onOpenManual: _openManual,
                   onToggleConsole: () =>
                       setState(() => _showConsole = !_showConsole),
-                  onToggleEditorExpand: () =>
-                      setState(() => _expandedEditor = !_expandedEditor),
+                  onToggleEditorExpand: () {
+                    if (context.isMobile) {
+                      _showCompactFullscreenEditor();
+                    } else {
+                      setState(() => _expandedEditor = !_expandedEditor);
+                    }
+                  },
                 ),
               ),
               const SizedBox(height: 6),
@@ -1280,7 +1383,10 @@ dbg = 0;
                 onPointerSignal: _onEditorPointerSignal,
                 child: Stack(
                   children: [
-                    Container(
+                    // 内嵌编辑区：滚轮在编辑器内滚动，到边不带动整页
+                    //（2026-12-04 用户裁定，与插件/扫描目录同口径）。
+                    ScrollTrap(
+                      child: Container(
                       height: _expandedEditor ? 620 : 420,
                       decoration: BoxDecoration(
                         color: p.panelRaised,
@@ -1396,6 +1502,7 @@ dbg = 0;
                           );
                         },
                       ),
+                    ),
                     ),
                     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.01)
                       Positioned(

@@ -27,6 +27,9 @@ abstract class AudioOut {
 
   void stop();
 
+  /// 是否支持 WASAPI 端点失效（0x88890004）原地重建策略。
+  bool get supportsInvalidationReinit => false;
+
   /// 拉取一块设备缓冲并写入 [frames] 帧、每帧 [srcCh] 声道。
   /// 内部完成设备位深/声道格式转换与 ReleaseBuffer（等价于原
   /// GetBuffer → writeToDevice → ReleaseBuffer 三步）。
@@ -50,6 +53,9 @@ final class MirrorAudioOut implements AudioOut {
 
   @override
   bool get started => primary.started;
+
+  @override
+  bool get supportsInvalidationReinit => primary.supportsInvalidationReinit;
 
   @override
   int get sampleRate => primary.sampleRate;

@@ -34,6 +34,9 @@ import 'audio_out.dart';
 class AlsaAudioOut implements AudioOut {
   AlsaAudioOut({required String device}) : _device = resolveAlsaDevice(device);
 
+  @override
+  bool get supportsInvalidationReinit => false;
+
   /// 目标 period 帧数：256 @48k ≈ 5.3ms。buffer 取 4 period。
   static const int targetPeriodFrames = 256;
 

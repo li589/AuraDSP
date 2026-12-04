@@ -22,19 +22,28 @@ abstract final class ResourceLocator {
     if (subFolder.isEmpty) return const [];
     final sep = Platform.pathSeparator;
     final exeDir = PlatformProfile.executableDir;
+    final builtinOverride = PlatformProfile.builtinResourcesDirOverride;
     final resources = ['resources', subFolder].join(sep);
     final assets = ['assets', subFolder].join(sep);
     final registered = BuiltinDirs.load()[subFolder];
     return [
       ?registered,
-      '$exeDir$sep$resources',
-      '$exeDir$sep$assets',
+      if (builtinOverride != null && builtinOverride.isNotEmpty) ...[
+        '$builtinOverride$sep$subFolder',
+        '$builtinOverride$sep$resources',
+      ],
+      if (exeDir.isNotEmpty) ...[
+        '$exeDir$sep$resources',
+        '$exeDir$sep$assets',
+      ],
       ConfigManager.path(resources),
       ConfigManager.path(subFolder),
       ConfigManager.dataPath(resources),
       ConfigManager.dataPath(subFolder),
-      assets,
-      ['..', '..', 'assets', subFolder].join(sep),
+      if (!PlatformProfile.isMobile) ...[
+        assets,
+        ['..', '..', 'assets', subFolder].join(sep),
+      ],
     ];
   }
 

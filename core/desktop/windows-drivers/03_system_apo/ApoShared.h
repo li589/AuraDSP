@@ -65,7 +65,7 @@
 // 340/341，存量序号不移位。
 // v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
 // 342/343；版本全等门继续让异版 App/APO 整体拒绝。
-#define APO_PARAMS_VERSION 7u
+#define APO_PARAMS_VERSION 8u
 
 struct ApoParamBlockHeader {
     uint32_t magic;        // APO_PARAMS_MAGIC

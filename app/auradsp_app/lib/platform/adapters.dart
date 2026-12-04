@@ -7,9 +7,14 @@
 // 门禁 F11 会拦截 core/ import 本文件。
 import '../core/ports/null_ports.dart';
 import '../core/selection/resource_picker.dart';
+import 'android/root_effect_port_impl.dart';
+import 'android/shizuku_port_impl.dart';
 import 'autostart/autostart_linux.dart';
 import 'autostart/autostart_windows.dart';
+import 'capture/android_audio_capture.dart';
+import 'dialogs/android_saf_dialog.dart';
 import 'dialogs/file_selector_dialog.dart';
+import 'media/media_session_android.dart';
 import 'media/media_session_linux.dart';
 import 'media/media_session_windows.dart';
 import 'platform_profile.dart';
@@ -18,17 +23,29 @@ import 'plugins/plugin_dirs_mobile.dart';
 import 'plugins/plugin_dirs_windows.dart';
 import 'plugins/plugin_host_linux.dart';
 import 'plugins/plugin_host_windows.dart';
+import 'port/app_storage.dart';
+import 'port/audio_capture.dart';
+import 'port/audio_devices.dart';
 import 'port/autostart.dart';
+import 'port/foreground_service.dart';
 import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
 import 'port/registry.dart';
+import 'port/root_effect.dart';
+import 'port/system_fx.dart';
+import 'systemfx/android_system_fx.dart';
+import 'port/shizuku.dart';
 import 'port/shell_open.dart';
+import 'port/test_source.dart';
 import 'port/window.dart';
 import 'port/windows_system.dart';
 import 'registry/registry_windows.dart';
+import 'service/foreground_service_android.dart';
 import 'shell/shell_open_desktop.dart';
+import 'storage/app_storage_android.dart';
 import 'system/windows_system_tools.dart';
+import 'test_source/android_test_source.dart';
 import 'tray/tray_service.dart';
 
 final class PlatformAdapters {
@@ -42,6 +59,14 @@ final class PlatformAdapters {
     required this.windowsSystem,
     required this.window,
     required this.picker,
+    this.storage = const NullAppStorage(),
+    this.foregroundService = const NullForegroundService(),
+    this.audioCapture = const NullAudioCapture(),
+    this.audioDevices = const NullAudioDeviceEnum(),
+    this.shizuku = const NullShizukuPort(),
+    this.rootEffect = const NullRootEffectPort(),
+    this.systemFx = const NullSystemFxPort(),
+    this.testSource = const NullTestSource(),
   });
 
   final ShellOpenPort shell;
@@ -52,6 +77,29 @@ final class PlatformAdapters {
   final MediaSessionPort mediaSession;
   final WindowsSystemPort windowsSystem;
   final WindowPort window;
+  final AppStoragePort storage;
+
+  /// 前台服务（离开前台后保活音频处理）；只有 Android 有真实实现。
+  final ForegroundServicePort foregroundService;
+
+  /// 无 Root 捕获（MediaProjection → AudioRecord → 引擎 → AudioTrack）；
+  /// 只有 Android 有真实实现，其余平台 [NullAudioCapture]。
+  final AudioCapturePort audioCapture;
+
+  /// 系统全局效果（session 0 内置 DynamicsProcessing）；只有 Android 有真实实现。
+  final SystemFxPort systemFx;
+
+  /// 原生音频设备枚举（Linux ALSA PCM 名）；其余平台空实现。
+  final AudioDeviceEnumPort audioDevices;
+
+  /// Shizuku 适配（探测/授权/会话表）；只有 Android 有真实实现。
+  final ShizukuPort shizuku;
+
+  /// Root 经典模式的效果 attach 通道；只有 Android 有真实实现。
+  final RootEffectPort rootEffect;
+
+  /// 测试源直通播放（波形/文件）；只有 Android 有真实实现（本地引擎无输出）。
+  final TestSourcePort testSource;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -72,7 +120,11 @@ final class PlatformAdapters {
 
     final registry =
         isWindows ? const WindowsRegistry() : const NullRegistry();
-    final dialog = const FileSelectorDialog();
+    // Android 必须走 SAF 桥：file_selector 在那侧回的是 content:// URI，
+    // 而引擎与 ResourceGate 只认真实文件路径（见 AndroidSafDialog 头注释）。
+    final dialog = os == 'android'
+        ? AndroidSafDialog()
+        : const FileSelectorDialog();
     final autoStart = isWindows
         ? WindowsAutoStart(registry)
         : os == 'linux'
@@ -101,12 +153,32 @@ final class PlatformAdapters {
           ? const WindowsMediaSession()
           : os == 'linux'
               ? const LinuxMediaSession()
-              : const NullMediaSession(),
+              : os == 'android'
+                  ? const AndroidMediaSession()
+                  : const NullMediaSession(),
       windowsSystem: isWindows
           ? const WindowsSystemTools()
           : const NullWindowsSystem(),
       window: window,
       picker: ResourcePicker(dialog: dialog),
+      storage: os == 'android' ? AndroidAppStorage() : const NullAppStorage(),
+      foregroundService: os == 'android'
+          ? AndroidForegroundService()
+          : const NullForegroundService(),
+      audioCapture:
+          os == 'android' ? AndroidAudioCapture() : const NullAudioCapture(),
+      audioDevices: os == 'linux'
+          ? const NativeAudioDeviceEnum()
+          : const NullAudioDeviceEnum(),
+      shizuku: os == 'android'
+          ? AndroidShizukuPort()
+          : const NullShizukuPort(),
+      rootEffect:
+          os == 'android' ? AndroidRootEffectPort() : const NullRootEffectPort(),
+      systemFx:
+          os == 'android' ? AndroidSystemFx() : const NullSystemFxPort(),
+      testSource:
+          os == 'android' ? AndroidTestSource() : const NullTestSource(),
     );
   }
 }

@@ -185,7 +185,7 @@ class _PluginListViewState extends State<_PluginListView> {
       child: ScrollTrap(
         child: Scrollbar(
         controller: _scrollCtrl,
-        thumbVisibility: true,
+        // 系统原控件行为：滚动时出现，停手后延时自动淡出。
         child: ListView.builder(
             controller: _scrollCtrl,
             physics: const AuraListScrollPhysics(),

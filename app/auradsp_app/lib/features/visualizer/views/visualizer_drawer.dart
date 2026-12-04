@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/path_memory.dart';
+import '../../../core/selection/resource_picker.dart';
 import '../../../platform/platform_profile.dart';
 import '../../../core/ui_helpers.dart';
-import '../../../platform/dialogs/file_selector_dialog.dart';
+import '../../../platform/adapters.dart';
 import '../../effects_page.dart' show ValueSlider;
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
@@ -547,8 +548,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     OutlinedButton.icon(
                       key: const ValueKey('milkdrop-open-library'),
                       icon: const Icon(Icons.account_tree_outlined, size: 14),
-                      label: const Text(
-                        '预设库',
+                      label: Text(
+                        l.milkdropPresetLibrary,
                         style: TextStyle(fontSize: 11),
                       ),
                       style: OutlinedButton.styleFrom(
@@ -574,8 +575,11 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             initialUserDirs: PathMemory.milkdropDirs(),
                             onPick: (_) {},
                             pickDirectory: () =>
-                                const FileSelectorDialog().selectDirectory(
-                              title: '添加 MilkDrop 预设目录',
+                                PlatformAdapters.instance.picker.browse(
+                              ResourcePickRequest(
+                                title: l.milkdropAddPresetDirectory,
+                                mode: ResourcePickMode.directory,
+                              ),
                             ),
                             onUserDirsChanged: PathMemory.setMilkdropDirs,
                           ),

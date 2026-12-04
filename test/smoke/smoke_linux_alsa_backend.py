@@ -40,7 +40,7 @@ def source_invariants():
     ffi = read("lib/engine/audio_out/alsa_ffi.dart")
     out = read("lib/engine/audio_out/audio_out_alsa.dart")
     inp = read("lib/engine/audio_out/audio_in_alsa.dart")
-    wasapi = read("lib/engine/audio_out/audio_out_wasapi.dart")
+    factory = read("lib/engine/audio_out/audio_out_factory.dart")
     config = read("lib/core/config.dart")
     core = read("lib/core/state/state_core.dart")
     linux_iso = read("lib/engine/audio_isolate_linux.dart")
@@ -49,7 +49,7 @@ def source_invariants():
     check("class AlsaAudioOut implements AudioOut" in out,
           "audio_out_alsa.dart 实现 AudioOut 端口")
     check("class AlsaAudioIn" in inp, "audio_in_alsa.dart 在位")
-    check("linuxBackend == 'alsa'" in wasapi and "AlsaAudioOut(" in wasapi,
+    check("linuxBackend == 'alsa'" in factory and "AlsaAudioOut(" in factory,
           "工厂按 linuxAudioBackend 分派 ALSA 实现")
     check(all(k in config for k in
               ("linuxAudioBackend", "alsaOutputDevice", "alsaCaptureDevice")),

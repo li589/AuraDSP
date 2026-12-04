@@ -209,7 +209,9 @@ extension StateChain on AppModel {
       case 'arbmag':
         setArbmagEnabled(!arbmagOn);
       case 'convolver':
-        setInt(ParamId.convEnable, convEnabled ? 0 : 1);
+        // 走专用 setter 而非裸 setInt：convEnabled 本地镜像随开关即时更新
+        // （否则要等一次引擎回读，systemFx 快照/恢复会在回读前读到旧值）。
+        setConvolverEnabled(!convEnabled);
       case 'ddc':
         setDdcEnabled(!ddcOn);
       case 'liveprog':

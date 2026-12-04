@@ -35,5 +35,35 @@ void main() {
         'Linux 6.8.0-45-generic',
       );
     });
+
+    test('Android 只显示主版本（忽略机型/OEM 定制串）', () {
+      expect(
+        PlatformProfile.cleanOsVersion('16 (BP2A.250605.015)',
+            isWindows: false, isAndroid: true),
+        'Android 16',
+      );
+      expect(
+        PlatformProfile.cleanOsVersion('PLR110_16.0.10.500(CN01)',
+            isWindows: false, isAndroid: true),
+        'Android 16',
+      );
+      expect(
+        PlatformProfile.cleanOsVersion('Android 14',
+            isWindows: false, isAndroid: true),
+        'Android 14',
+      );
+      // 13 (TP1A...) 这类 Dart 原串
+      expect(
+        PlatformProfile.cleanOsVersion('13 (TP1A.220624.014)',
+            isWindows: false, isAndroid: true),
+        'Android 13',
+      );
+      // 无法解析时退回去引号原串，不丢信息
+      expect(
+        PlatformProfile.cleanOsVersion('"some rom"',
+            isWindows: false, isAndroid: true),
+        'some rom',
+      );
+    });
   });
 }

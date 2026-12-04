@@ -131,8 +131,15 @@ def check_comp_gr():
     e.set_i("comp.enable", 1)
     e.set_i("comp.mode", 0)
     e.set_i("comp.channels", 0x0C)
-    for block in range(10):
-        e.process(noise(2000 + block, e.block * e.ch))
+    # 夹具口径：默认阈值 -18dB 下，±0.2 噪声的逐带电平够不到门限，
+    # GR 恒为 0 是生产语义而非缺陷——把阈值压到 -40dB 并加大驱动
+    # 电平，让多带压缩真实触发后读回真实 gr.comp（断言不变）。
+    e.set_f("comp.threshold", -40.0)
+    e.set_f("comp.ratio", 4.0)
+    rng = random.Random(2000)
+    loud = [rng.uniform(-0.9, 0.9) for _ in range(e.block * e.ch)]
+    for block in range(30):
+        e.process(loud)
     rc, gr = e.get_f("gr.comp")
     e.close()
     assert rc == 0 and gr > 0.05, f"MC compressor GR must be real: rc={rc} gr={gr:.6f}"

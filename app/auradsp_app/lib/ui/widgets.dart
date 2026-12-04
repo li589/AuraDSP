@@ -65,6 +65,9 @@ class SectionCard extends StatelessWidget {
   /// 标题右侧的帮助气泡提示
   final String? titleTooltip;
 
+  /// 紧凑宽度下仍让 trailing 与标题同行，供窄动作控件使用。
+  final bool keepCompactTrailingInline;
+
   const SectionCard({
     super.key,
     required this.child,
@@ -84,6 +87,7 @@ class SectionCard extends StatelessWidget {
     this.collapsed = false,
     this.titleTooltip,
     this.latencyEnabled = true,
+    this.keepCompactTrailingInline = false,
   });
 
   final LatencyMode? latencyMode;
@@ -93,7 +97,10 @@ class SectionCard extends StatelessWidget {
     final p = paletteOf(context);
     final body = <Widget>[];
     if (title != null) {
-      final effectiveTrailing = (latencyMs != null)
+      // 窄屏（<600）：效果器开关左侧的延迟徽标一律不显示（用户裁定
+      // 2026-12-04）——窄屏每像素都紧张，延迟仍可在宽屏查看；宽屏不变。
+      final showLatency = latencyMs != null && !context.isMobile;
+      final effectiveTrailing = showLatency
           ? Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -122,11 +129,12 @@ class SectionCard extends StatelessWidget {
           index: index,
           trailing: effectiveTrailing,
           titleTooltip: titleTooltip,
+          keepCompactTrailingInline: keepCompactTrailingInline,
         ),
       );
 
       final content = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (hint != null) ...[
@@ -141,7 +149,7 @@ class SectionCard extends StatelessWidget {
       body.add(
         ClipRect(
           child: AnimatedAlign(
-            alignment: Alignment.topCenter,
+            alignment: Alignment.topLeft,
             duration: AuraDur.base,
             curve: AuraCurve.standard,
             heightFactor: collapsed ? 0.0 : 1.0,
@@ -265,12 +273,14 @@ class SectionTitle extends StatelessWidget {
   final String? index;
   final Widget? trailing;
   final String? titleTooltip;
+  final bool keepCompactTrailingInline;
   const SectionTitle(
     this.text, {
     super.key,
     this.index,
     this.trailing,
     this.titleTooltip,
+    this.keepCompactTrailingInline = false,
   });
 
   @override
@@ -302,6 +312,7 @@ class SectionTitle extends StatelessWidget {
                 child: Text(
                   text,
                   style: sectionOf(p),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -312,15 +323,24 @@ class SectionTitle extends StatelessWidget {
             ],
           ),
         ),
-        // 窄屏：动作区另起一行靠右，避免与标题争宽（P3）。
-        if (trailing != null && !context.isCompactWidth) ...[
+        // 编号音效卡头部始终同行右置（避免窄屏卡片内部开关被单独换行留白）；
+        // 其余宽动作条在窄屏时才换行。
+        if (trailing != null &&
+            (!context.isCompactWidth ||
+                index != null ||
+                keepCompactTrailingInline)) ...[
           const SizedBox(width: AuraSpace.md),
           trailing!,
         ],
       ],
     );
 
-    if (trailing == null || !context.isCompactWidth) return titleRow;
+    if (trailing == null ||
+        !context.isCompactWidth ||
+        index != null ||
+        keepCompactTrailingInline) {
+      return titleRow;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -478,15 +498,14 @@ class StateBadge extends StatelessWidget {
   final int engineState;
   final bool bypass;
   final bool live;
-  /// [用户裁定 2026-11-30] 窄屏顶栏徽标可点击切换处理/旁路（与宽屏
-  /// MasterStatusConsole 同能力）；为 null 时保持纯展示。
-  final VoidCallback? onTap;
+
+  /// [用户裁定 2026-12-04] 窄屏顶栏徽标改为纯状态展示：窄屏底栏已有主开关，
+  /// 顶栏不再重复提供旁路切换；宽屏由 MasterStatusConsole 承担交互。
   const StateBadge({
     super.key,
     required this.engineState,
     required this.bypass,
     required this.live,
-    this.onTap,
   });
 
   @override
@@ -496,10 +515,12 @@ class StateBadge extends StatelessWidget {
     final (text, color) = switch (engineState) {
       2 => (l.stateError, p.error),
       _ when bypass => (l.stateBypass, p.textDim),
-      0 => (l.stateIdle, p.textDim),
-      _ => live ? (l.stateProcessing, p.success) : (l.stateIdle, p.textDim),
+      // 活体信号（捕获/系统全局/Root attach）优先于 engineState==0 的空闲判定：
+      // 系统全局模式下本地引擎不接线，但系统输出确实在被处理。
+      _ when live => (l.stateProcessing, p.success),
+      _ => (l.stateIdle, p.textDim),
     };
-    final badge = Container(
+    return Container(
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -528,14 +549,6 @@ class StateBadge extends StatelessWidget {
             ).copyWith(fontWeight: FontWeight.w600),
           ),
         ],
-      ),
-    );
-    if (onTap == null) return badge;
-    return Tooltip(
-      message: bypass ? l.stateProcessing : l.stateBypass,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(onTap: onTap, child: badge),
       ),
     );
   }
@@ -642,16 +655,20 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   const SizedBox(width: 6),
                   InfoBadge(message: widget.helpTooltip!),
                 ],
-                const SizedBox(width: AuraSpace.sm),
-                Expanded(
-                  child: Text(
-                    widget.summary,
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: monoOf(p, size: 10, color: p.textDim),
+                // 窄屏不显示右侧摘要（如「120 Hz · AGC: OFF · +0.0 dB」）：
+                // 空间不足且信息重复，展开后可见完整参数。
+                if (!context.isMobile) ...[
+                  const SizedBox(width: AuraSpace.sm),
+                  Expanded(
+                    child: Text(
+                      widget.summary,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: monoOf(p, size: 10, color: p.textDim),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

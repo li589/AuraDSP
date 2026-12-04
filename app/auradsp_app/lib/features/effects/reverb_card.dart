@@ -43,6 +43,8 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
     return SectionCard(
       index: kEffectCardIndex['reverb'],
       title: l.spatialReverbTitle,
+      // 与空间音效卡同口径：窄屏下开关与标题同行，避免整行下移留白。
+      keepCompactTrailingInline: true,
       collapsed: !isEnabled,
       latencyMs: m.componentLatency('reverb').ms,
       latencyEnabled: m.isSectionEnabled('reverb'),
@@ -54,9 +56,14 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
           ? () => m.refreshComponentLatency('reverb')
           : null,
       latencyTick: m.getComponentLatencyTick('reverb'),
-      trailing: AuraSwitch(
-        value: isEnabled,
-        onChanged: (v) => m.setSpatialReverbEnabled(v),
+      trailing: Opacity(
+        opacity: m.systemFxCardBlocked('reverb') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: m.systemFxCardBlocked('reverb') ? false : isEnabled,
+          onChanged: m.systemFxCardBlocked('reverb')
+              ? null
+              : (v) => m.setSpatialReverbEnabled(v),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,7 +191,9 @@ class _SpatialReverbAdvanced extends StatelessWidget {
         '${(m.reverbOutputGain >= 0 ? "+" : "")}${m.reverbOutputGain.toStringAsFixed(1)} dB';
     final roomStr =
         '${(m.fvRoomSize).toStringAsFixed(1)}x · ${(m.fvDecay * 100).toStringAsFixed(0)}%';
-    final maxWidth = m.reverbMcPath ? 2.0 : 1.0;
+    // R-H06：两条路径共用 ParamSpec 语义域 [0.2, 2.0]——立体声路径自
+    // ENG-2（P-071）起 width>1 已真加宽，滑块不再钳 1.0。
+    const maxWidth = 2.0;
 
     return AdvancedSection(
       summary: '$roomStr · $agcStr · $trimStr',
@@ -238,6 +247,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('decay', v),
           ),
           ValueSlider(
+            key: const ValueKey('reverbWidthSlider'),
             label: l.reverbStereoWidth,
             infoMessage:
                 m.reverbMcPath ? l.reverbHintWidthMc : l.reverbHintWidth,

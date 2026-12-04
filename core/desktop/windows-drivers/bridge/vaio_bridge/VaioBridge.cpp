@@ -567,6 +567,18 @@ bool SetEngineGeometryLocked(int32_t count, int32_t mode) {
     return g_vaio.requestedGeometry.Publish({generation, count, mode});
 }
 
+// 停止态（无引擎/无几何请求函数）判定：此时没有 active 几何，可安全把
+// 请求值直接写进可读影子；start 会以引擎 active 重新发布并覆盖，不会把
+// 停止态值带进运行态。
+bool EngineGeometryPathStopped() {
+    return !InterlockedCompareExchange(&g_vaio.running, 0, 0) ||
+           !g_vaio.pEngine || !g_vaio.fnRequestGeometry;
+}
+
+int32_t StoppedAutoTier() {
+    return g_vaio.ringChannels > 0 ? (int32_t)g_vaio.ringChannels : 2;
+}
+
 bool SetEngineGeometry(int32_t count, int32_t mode) {
     std::lock_guard<std::mutex> lock(g_geometryMutex);
     return SetEngineGeometryLocked(count, mode);
@@ -2347,6 +2359,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     g_vaio.engineChannels = initialActive.channels;
     g_vaio.chanMode = initialActive.mode;
+    // 手动档位由 §7.1 依 countMode 决议（此处不再重复请求）。
     const int32_t initCh = (int32_t)(g_vaio.ringChannels > 0 ? g_vaio.ringChannels : 2);
     SetEngineChannels(initCh);
 
@@ -2418,6 +2431,17 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 首次启动（镜像空）则没有这段。移到决议之后：声道先定型，
     // 镜像再应用；回放顺序与首启的差异面收敛到最窄。
     ReplayMirroredParams();
+
+    // 7.3 镜像回放可能把 countMode / manualChannels 恢复成用户上次的
+    // 手动选择（start 复位 §"复位状态" 为 auto/2）。7.1 的决议发生在
+    // 回放之前，此处必须按回放后的真值重新落地，否则引擎停在环宽：
+    // channels.count 回读 ≠ 用户选择，"停止态配置"只在回读里成立而
+    // 从未进入 active（review-83caf966 finding-3 活体段定罪）。
+    if (g_vaio.countMode.load(std::memory_order_acquire) == 1) {
+        const int32_t manCh = (g_vaio.manualChannels == 4 || g_vaio.manualChannels == 6 || g_vaio.manualChannels == 8)
+                                  ? g_vaio.manualChannels : 2;
+        SetEngineChannels(manCh);
+    }
 
     // 8. 启动 RT 音频泵线程
     // P3：采样率已定稿，配置静音门控（AURADSP_GATE=0 时禁用）。
@@ -2653,9 +2677,12 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
     if (strcmp(id, "channels.mode") == 0) {
         const int32_t mode = ((isFloat ? (int32_t)*(const float*)v4
                                        : *(const int32_t*)v4) != 0) ? 1 : 0;
-        if (!InterlockedCompareExchange(&g_vaio.running, 0, 0) ||
-            !g_vaio.pEngine || !g_vaio.fnRequestGeometry) {
-            return 0;  // mirror-only success while stopped
+        if (EngineGeometryPathStopped()) {
+            // 停止态没有 active 几何：泵影子直接跟随请求值，否则
+            // status.chanMode 停在旧值（App 与冒烟均读这个影子），
+            // 运行中切离散的第五十三轮缺陷会在停止态重演。
+            InterlockedExchange((volatile LONG*)&g_vaio.chanMode, mode);
+            return 0;
         }
         return SetEngineMode(mode) ? 0 : -1;
     }
@@ -2663,14 +2690,16 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
     if (strcmp(id, "channels.countMode") == 0) {
         const int32_t mode = (isFloat ? (int)*(const float*)v4 : *(const int32_t*)v4) ? 1 : 0;
         g_vaio.countMode.store(mode, std::memory_order_release);
-        if (mode == 0) {
-            const int32_t ringCh = (g_vaio.ringChannels > 0 ? (int32_t)g_vaio.ringChannels : 2);
-            SetEngineChannels(ringCh);
-        } else {
-            const int32_t manCh = (g_vaio.manualChannels == 4 || g_vaio.manualChannels == 6 || g_vaio.manualChannels == 8)
-                                      ? g_vaio.manualChannels : 2;
-            SetEngineChannels(manCh);
+        const int32_t manCh = (g_vaio.manualChannels == 4 || g_vaio.manualChannels == 6 || g_vaio.manualChannels == 8)
+                                  ? g_vaio.manualChannels : 2;
+        if (EngineGeometryPathStopped()) {
+            // 停止态：有效档位影子落成"待生效值"——手动=手动手影、
+            // 自动=驱动环宽。start 时引擎 active 会重新发布覆盖。
+            InterlockedExchange((volatile LONG*)&g_vaio.engineChannels,
+                                mode == 0 ? StoppedAutoTier() : manCh);
+            return 0;
         }
+        SetEngineChannels(mode == 0 ? StoppedAutoTier() : manCh);
         return 0;
     }
 
@@ -2679,8 +2708,14 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
         if (cnt == 2 || cnt == 4 || cnt == 6 || cnt == 8) {
             g_vaio.manualChannels = cnt;
             if (g_vaio.countMode.load(std::memory_order_acquire) == 1) {
-                SetEngineChannels(cnt);
+                if (EngineGeometryPathStopped()) {
+                    InterlockedExchange((volatile LONG*)&g_vaio.engineChannels,
+                                        cnt);
+                } else {
+                    SetEngineChannels(cnt);
+                }
             }
+            // 自动档：有效档位保持驱动环宽，手动写只更新手动手影。
             return 0;
         }
         return -1;

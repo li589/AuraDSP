@@ -47,10 +47,17 @@ class _ConvolverCard extends StatelessWidget {
       latencyTick: model.getComponentLatencyTick('convolver'),
       trailing: ListenableBuilder(
         listenable: model,
-        builder: (_, _) => AuraSwitch(
-          value: model.convEnabled,
-          onChanged: (v) => model.setConvolverEnabled(v),
-        ),
+        builder: (_, _) {
+          final blocked = model.systemFxCardBlocked('convolver');
+          return Opacity(
+            opacity: blocked ? 0.35 : 1.0,
+            child: AuraSwitch(
+              value: blocked ? false : model.convEnabled,
+              onChanged:
+                  blocked ? null : (v) => model.setConvolverEnabled(v),
+            ),
+          );
+        },
       ),
       child: ListenableBuilder(
         listenable: model,

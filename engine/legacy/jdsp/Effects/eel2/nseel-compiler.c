@@ -3293,13 +3293,27 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisStereo(void *opaque, IN
 #include "numericSys/FilterDesign/fdesign.h"
 static float NSEEL_CGEN_CALL _eel_iirBandSplitterInit(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-074] 用户脚本是外部输入：varparm 内建必须按参数个数
+	   门卫后再解引用 parms[]，否则 IIRBandSplitterInit(mem, 250, 3500) 这类
+	   漏传 srate 的写法会在 parms[1]/parms[2] 之外读栈垃圾（实测崩溃）。 */
+	if (num_param < 3 || num_param > 9)
+		return -1;
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
 	uint32_t offs1 = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
 	float fs = *parms[1];
-	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	if (num_param > 9)
+	/* 非正/NaN 采样率会让 tan(fpi/fs) 退化，系数发散成 Inf/NaN。 */
+	if (!(fs > 0.0f))
 		return -1;
+	/* 分频点必须在 (0, fs/2) 内：fc>=fs/2 时 tan(pi*fc/fs) 翻转，
+	   系数会变成无意义的直流增益（实测漏传 srate 时输出恒 0.5 DC）。 */
+	for (INT_PTR i = 2; i < num_param; i++)
+	{
+		float fc = *parms[i];
+		if (!(fc > 0.0f) || !(fc < fs * 0.5f))
+			return -1;
+	}
+	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	size_t requireMemSize;
 	void *ptr;
 	if (num_param == 3)
@@ -3395,9 +3409,16 @@ static float NSEEL_CGEN_CALL _eel_iirBandSplitterClearState(float *blocks, float
 }
 static float NSEEL_CGEN_CALL _eel_iirBandSplitterProcess(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-074] 本内建把 N 个频段写回 parms[2..N+1]；参数不够时
+	   写的是调用方 parms 数组之外的野指针（实测 IIRBandSplitterProcess(mem, in)
+	   直接 0xC0000005 崩溃）。最少需要 mem/in/out 共 4 个参数。 */
+	if (num_param < 4)
+		return 0;
 	compileContext *c = (compileContext*)opaque;
 	float *tdsbStruct = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR));
 	int32_t bands = (int32_t)(tdsbStruct[0] + NSEEL_CLOSEFACTOR);
+	if (bands < 2 || bands > 8 || num_param < bands + 2)
+		return 0;
 	double out[8];
 	switch (bands)
 	{

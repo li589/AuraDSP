@@ -15,7 +15,9 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
     // 1. 音频模式。Linux（ADR-012 D-5）无范式分层、直选三模式；其余
     // 平台走三范式（附加模式原地挂载；管线模式端到端流转；ASIO
     // 模式 2026-11-20 重构升为独立范式，子形态二选一）。
-    if (PlatformProfile.isLinux)
+    if (PlatformProfile.isAndroid)
+      _androidModeCard(context, model)
+    else if (PlatformProfile.isLinux)
       _linuxModeCard(context, model)
     else
       SectionCard(
@@ -147,10 +149,11 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AuraSegmented<int>(
-            segments: const [
-              AuraSegment(44100, '44100'),
-              AuraSegment(48000, '48000'),
-              AuraSegment(96000, '96000'),
+            segments: [
+              // 窄屏收紧标签（用户裁定 2026-12-04）：44.1K / 48K / 96K。
+              AuraSegment(44100, context.isCompactWidth ? '44.1K' : '44100'),
+              AuraSegment(48000, context.isCompactWidth ? '48K' : '48000'),
+              AuraSegment(96000, context.isCompactWidth ? '96K' : '96000'),
             ],
             selected: model.config.sampleRate,
             onChanged: (v) => model.setSampleRate(v),
@@ -218,7 +221,8 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
               Padding(
                 padding: const EdgeInsets.only(top: 2, left: 2),
                 child: Text(
-                  l.channelCountAutoDesc(model.effectiveChannelCount),
+                  l.channelCountAutoDesc(model.autoEffectiveChannelCount ??
+                      model.effectiveChannelCount),
                   style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
                 ),
               ),
@@ -262,12 +266,14 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
     }),
 
     // 5. 驱动（第四十四轮 S2：自原「设备」卡拆出、置页末；
-    // Linux 为驱动块组，OS 行已移至设置-系统引擎卡）
+    // Linux/Android 分别展示各自后端/引擎状态块）
     SectionCard(
       title: l.driverCardTitle,
-      child: PlatformProfile.isLinux
-          ? _LinuxDriverBlocks(model: model)
-          : _DriverLayer(model: model),
+      child: PlatformProfile.isAndroid
+          ? _AndroidDriverBlocks(model: model)
+          : PlatformProfile.isLinux
+              ? _LinuxDriverBlocks(model: model)
+              : _DriverLayer(model: model),
     ),
   ];
 }
@@ -326,3 +332,578 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
     ),
   );
 }
+
+/// Android 模式卡（B5b 首版四段直选 → B5c/M-A4 两层改版）：
+/// 一级 Rootless / Root 选项卡，二级为该分组下两个模式的磁贴
+/// （窄屏 2 列不拥挤，对齐 Windows 范式的两级选择）。
+Widget _androidModeCard(BuildContext context, AppModel model) =>
+    _AndroidModeCard(model: model);
+
+class _AndroidModeCard extends StatefulWidget {
+  const _AndroidModeCard({required this.model});
+
+  final AppModel model;
+
+  @override
+  State<_AndroidModeCard> createState() => _AndroidModeCardState();
+}
+
+class _AndroidModeCardState extends State<_AndroidModeCard> {
+  late String _family;
+
+  AppModel get model => widget.model;
+
+  @override
+  void initState() {
+    super.initState();
+    _family = AndroidProcessingMode.fromId(model.audioMode)?.family ??
+        AndroidProcessingMode.familyRootless;
+  }
+
+  void _pickFamily(String family) {
+    if (family == _family) return;
+    setState(() => _family = family);
+    // 进入 Root 分组时刷新探测：root/模块状态可能刚刚变化（装模块/授权）。
+    if (family == AndroidProcessingMode.familyRoot) {
+      model.refreshAndroidModeProbe();
+    }
+  }
+
+  Future<void> _pickMode(AndroidProcessingMode mode) async {
+    // 普通独占：媒体输入 + 闹钟输出、媒体音量压零，行为对用户不直观。
+    // 每次点击该磁贴都弹出说明（文字 + 循环图示）——即使当前已是该模式
+    // （rootless 是 Android 默认模式，首次可能从未「切换」过）；首次必须
+    // 读满 3 秒才能确认，确认过一次后只弹框、不再限时（2026-12-04 user 裁定）。
+    if (mode == AndroidProcessingMode.rootlessExclusive) {
+      final firstTime = !model.config.rootlessExclusiveNoticeSeen;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: Colors.black.withValues(alpha: 0.6),
+        builder: (_) => _RootlessExclusiveNoticeDialog(firstTime: firstTime),
+      );
+      if (!mounted || ok != true) return;
+      if (firstTime) {
+        model.config.rootlessExclusiveNoticeSeen = true;
+        model.persistRoutingChange();
+      }
+    }
+    if (!mounted) return;
+    model.setAudioMode(mode.id);
+    if (mode.requiresShizuku) model.refreshAndroidModeProbe();
+  }
+
+  bool _enabled(AndroidModeResolver resolver, AndroidProcessingMode mode) {
+    // 增强模式 = per-session attach（B5d 未开放）：磁贴保留但不可选，
+    // 不允许用 session 0 冒充按名单处理。
+    if (mode == AndroidProcessingMode.rootEnhanced) return false;
+    return resolver.availability(mode).available;
+  }
+
+  String _title(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
+        AndroidProcessingMode.rootlessExclusive => l.androidModePlain,
+        AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuShort,
+        AndroidProcessingMode.rootClassic => l.androidModeClassic,
+        AndroidProcessingMode.rootEnhanced => l.androidModeEnhanced,
+        AndroidProcessingMode.systemFx => l.androidModeSystemFx,
+      };
+
+  String _subtitle(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
+        AndroidProcessingMode.rootlessExclusive => l.androidModePlainDesc,
+        AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuDesc,
+        AndroidProcessingMode.rootClassic => l.androidModeClassicDesc,
+        AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedPending,
+        AndroidProcessingMode.systemFx => l.androidModeSystemFxDesc,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final current = AndroidProcessingMode.fromId(model.audioMode);
+    final resolver = AndroidModeResolver(probe: model.androidModeProbe);
+    final modes = AndroidProcessingMode.modesOf(_family);
+    final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+
+    return SectionCard(
+      title: l.audioParadigm,
+      hint: l.androidModeHint,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l.audioMode, style: labelOf(p, size: 12, color: p.textDim)),
+          const SizedBox(height: AuraSpace.xs),
+          // 一级：Rootless / Root 接入形态
+          AuraSegmented<String>(
+            segments: [
+              AuraSegment(
+                  AndroidProcessingMode.familyRootless, l.androidModeRootless),
+              AuraSegment(AndroidProcessingMode.familyRoot, l.androidModeRoot),
+            ],
+            selected: _family,
+            onChanged: _pickFamily,
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          // 二级：该分组下的模式（Rootless 3 个 / Root 2 个）。
+          // 用 Wrap 两列排布：窄屏不挤，第三枚自动换到下一行。
+          LayoutBuilder(
+            builder: (ctx, box) {
+              final tileW = (box.maxWidth - AuraSpace.xs) / 2;
+              return Wrap(
+                spacing: AuraSpace.xs,
+                runSpacing: AuraSpace.xs,
+                children: [
+                  for (final mode in modes)
+                    SizedBox(
+                      width: tileW,
+                      child: _AndroidModeTile(
+                        title: _title(l, mode),
+                        subtitle: _subtitle(l, mode),
+                        selected: current == mode,
+                        enabled: _enabled(resolver, mode),
+                        onTap: () => _pickMode(mode),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          if (_family == AndroidProcessingMode.familyRootless)
+            if (model.audioMode == 'rootless_shizuku')
+              _shizukuStatusBlock(context, model)
+            else if (model.audioMode == AndroidProcessingMode.systemFx.id)
+              Text(l.androidModeSystemFxHint, style: caption)
+            else
+              Text(l.androidPendingServiceHint, style: caption)
+          else if (!resolver
+              .availability(AndroidProcessingMode.rootClassic)
+              .available)
+            Text(l.androidRootUnavailableHint, style: caption)
+          else
+            Text(l.androidModeClassicHint, style: caption),
+        ],
+      ),
+    );
+  }
+}
+
+/// 二级模式磁贴（标题 + 一行说明，选中态高亮边框）。
+class _AndroidModeTile extends StatelessWidget {
+  const _AndroidModeTile({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.sm, vertical: AuraSpace.xs),
+          decoration: BoxDecoration(
+            color: selected ? p.panelRaised : Colors.transparent,
+            borderRadius: BorderRadius.circular(AuraRadius.sm),
+            border: Border.all(
+              color: selected ? p.accent : p.hairline,
+              width: selected ? 1.4 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: labelOf(p,
+                      size: 12,
+                      color: selected ? p.accent : p.text)),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: captionOf(p, color: p.textDim).copyWith(fontSize: 10.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shizuku 模式的引导块：未安装 → 未运行 → 未授权 → 就绪（会话名单）。
+Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final probe = model.androidModeProbe;
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  final rows = <Widget>[];
+
+  if (!probe.shizukuInstalled) {
+    rows.add(Text(l.androidShizukuNotInstalled, style: caption));
+  } else if (!probe.shizukuRunning) {
+    rows.add(Text(l.androidShizukuNotRunning, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuOpen,
+          icon: Icons.open_in_new,
+          onTap: () async {
+            await model.openShizukuApp();
+            // 用户可能刚在 Shizuku 里启动了服务，稍候刷新一次探测
+            await Future<void>.delayed(const Duration(milliseconds: 800));
+            await model.refreshAndroidModeProbe();
+          },
+        ),
+      ),
+    );
+  } else if (!probe.shizukuGranted) {
+    rows.add(Text(l.androidShizukuNotGranted, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuRequest,
+          icon: Icons.verified_user_outlined,
+          onTap: () => model.requestShizukuPermission(),
+        ),
+      ),
+    );
+  } else {
+    rows.add(Text(l.androidShizukuReady, style: caption));
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(
+      Align(
+        alignment: Alignment.centerLeft,
+        child: AuraChip(
+          l.androidShizukuRefresh,
+          icon: Icons.refresh,
+          onTap: () => model.refreshShizukuSessions(),
+        ),
+      ),
+    );
+    final sessions = model.shizukuSessions;
+    if (sessions.isEmpty) {
+      rows.add(const SizedBox(height: AuraSpace.xs));
+      rows.add(Text(l.androidSessionsEmpty, style: caption));
+    } else {
+      rows.add(const SizedBox(height: AuraSpace.sm));
+      rows.add(Text(l.androidSessionsTitle,
+          style: labelOf(p, size: 12, color: p.textDim)));
+      final selected = model.config.androidCaptureUids;
+      for (final s in sessions) {
+        rows.add(
+          InkWell(
+            onTap: s.captureAllowed
+                ? () => model.toggleShizukuUid(s.uid)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: selected.contains(s.uid),
+                    onChanged: s.captureAllowed
+                        ? (_) => model.toggleShizukuUid(s.uid)
+                        : null,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Expanded(
+                    child: Text(
+                      s.captureAllowed
+                          ? s.packageName
+                          : '${s.packageName}（${l.androidSessionBlocked}）',
+                      style: caption.copyWith(
+                        fontSize: 12,
+                        color: s.captureAllowed ? p.text : p.textDim,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+      rows.add(Text(l.androidSessionsHint, style: caption));
+    }
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+}
+
+@visibleForTesting
+Widget buildAndroidModeCardForTest(BuildContext context, AppModel model) =>
+    _androidModeCard(context, model);
+
+@visibleForTesting
+Widget buildAndroidIoPanelForTest(AppModel model) =>
+    _AndroidIoPanel(model: model);
+
+@visibleForTesting
+Widget buildAndroidDriverBlocksForTest(AppModel model) =>
+    _AndroidDriverBlocks(model: model);
+
+/* ---- 普通独占模式说明框（2026-12-04）：文字 + 循环图示 + 首次 3 秒 ---- */
+
+class _RootlessExclusiveNoticeDialog extends StatefulWidget {
+  const _RootlessExclusiveNoticeDialog({required this.firstTime});
+
+  /// 首次进入：确认按钮锁定 3 秒（倒计时），迫使阅读；之后只弹框不限时。
+  final bool firstTime;
+
+  @override
+  State<_RootlessExclusiveNoticeDialog> createState() =>
+      _RootlessExclusiveNoticeDialogState();
+}
+
+class _RootlessExclusiveNoticeDialogState
+    extends State<_RootlessExclusiveNoticeDialog>
+    with SingleTickerProviderStateMixin {
+  static const int _waitSeconds = 3;
+
+  late final AnimationController _loop;
+  Timer? _ticker;
+  int _remaining = _waitSeconds;
+
+  @override
+  void initState() {
+    super.initState();
+    // 循环动画：媒体 → AuraDSP → 闹钟的流向示意（2.4s 一圈）。
+    _loop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat();
+    if (widget.firstTime) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) return;
+        setState(() => _remaining--);
+        if (_remaining <= 0) {
+          t.cancel();
+          _ticker = null;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _loop.dispose();
+    super.dispose();
+  }
+
+  bool get _locked => widget.firstTime && _remaining > 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final l = l10nOf(context);
+    // AlertDialog 默认左右各 40 内缩：内容宽度必须再留出这部分，否则窄屏
+    // （360dp）会超出对话框内容区 8px。
+    final width = math.min(380.0, MediaQuery.sizeOf(context).width - 96);
+    return AlertDialog(
+      backgroundColor: p.panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        side: BorderSide(color: p.hairline),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+      title: Row(
+        children: [
+          Icon(Icons.headphones_rounded, size: 18, color: p.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l.exclusiveNoticeTitle,
+              style: sectionOf(p).copyWith(fontSize: 15),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: width,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _diagram(l, p),
+              const SizedBox(height: AuraSpace.md),
+              _line(p, Icons.music_note_rounded, l.exclusiveNoticeMedia),
+              const SizedBox(height: AuraSpace.sm),
+              _line(p, Icons.alarm_rounded, l.exclusiveNoticeAlarm),
+              const SizedBox(height: AuraSpace.sm),
+              _line(
+                p,
+                Icons.volume_off_rounded,
+                l.exclusiveNoticeMuted,
+                color: p.warning,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l.dlgCancel),
+        ),
+        FilledButton(
+          onPressed: _locked ? null : () => Navigator.of(context).pop(true),
+          child: Text(
+            _locked
+                ? l.exclusiveNoticeWait(_remaining)
+                : l.exclusiveNoticeConfirm,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _diagram(AppLocalizations l, AuraPalette p) {
+    return Container(
+      height: 96,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.panelRaised,
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        border: Border.all(color: p.hairline),
+      ),
+      child: AnimatedBuilder(
+        animation: _loop,
+        builder: (context, _) {
+          final t = _loop.value;
+          return Row(
+            children: [
+              _node(p, Icons.music_note_rounded, l.exclusiveNoticeMediaTag),
+              Expanded(child: _link(t, p)),
+              Transform.scale(
+                scale: 1 + 0.04 * math.sin(t * 2 * math.pi),
+                child: _node(p, Icons.graphic_eq_rounded, 'AuraDSP',
+                    highlight: true),
+              ),
+              Expanded(child: _link((t + 0.5) % 1.0, p)),
+              _node(p, Icons.alarm_rounded, l.exclusiveNoticeAlarmTag),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _node(AuraPalette p, IconData icon, String label,
+      {bool highlight = false}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: (highlight ? p.accent : p.textDim).withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+            border: Border.all(color: highlight ? p.accent : p.hairline),
+          ),
+          child: Icon(icon, size: 18, color: highlight ? p.accent : p.text),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: captionOf(p, color: p.textDim)
+              .copyWith(fontSize: 10, fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+  }
+
+  Widget _link(double t, AuraPalette p) {
+    return SizedBox(
+      height: 34,
+      child: CustomPaint(
+        painter: _FlowLinkPainter(progress: t, color: p.accent),
+      ),
+    );
+  }
+
+  Widget _line(AuraPalette p, IconData icon, String text, {Color? color}) {
+    final c = color ?? p.accent;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 15, color: c),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: captionOf(p, color: color ?? p.text).copyWith(fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 流向连线：底轨 + 沿轨循环移动的光点（带短拖尾）。
+class _FlowLinkPainter extends CustomPainter {
+  _FlowLinkPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 6 || size.height <= 0) return;
+    final y = size.height / 2;
+    canvas.drawLine(
+      Offset(2, y),
+      Offset(size.width - 2, y),
+      Paint()
+        ..color = color.withValues(alpha: 0.25)
+        ..strokeWidth = 1,
+    );
+    final x = 2 + (size.width - 4) * progress.clamp(0.0, 1.0);
+    for (var i = 2; i >= 0; i--) {
+      final tx = x - i * 7.0;
+      if (tx < 2 || tx > size.width - 2) continue;
+      final alpha = i == 0 ? 1.0 : (0.35 / i);
+      canvas.drawCircle(
+        Offset(tx, y),
+        i == 0 ? 3.0 : 1.8,
+        Paint()
+          ..color = color.withValues(alpha: alpha)
+          ..maskFilter = i == 0
+              ? const MaskFilter.blur(BlurStyle.normal, 3)
+              : null,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlowLinkPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+

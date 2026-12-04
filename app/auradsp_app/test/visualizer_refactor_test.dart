@@ -544,7 +544,6 @@ void main() {
                         },
                         onToggleLyrics: () {},
                         onOpenDrawer: () {},
-                        onResetPeaks: () {},
                       ),
                     ),
                   ],
@@ -579,12 +578,15 @@ void main() {
       // Menu automatically closes after selection
       expect(find.byType(VisualizerMenuItem), findsNothing);
 
-      // 三档全屏分段控件（还原 / 软件全屏 / 仅视效沉浸）
-      expect(find.byType(VisualizerDisplayModeSwitcher), findsOneWidget);
-      await tester.tap(find.byIcon(VisualizerDisplayMode.immersive.icon));
+      // 视图档位单按钮三态循环（还原 → 软件全屏 → 仅视效）：图标随档位变化
+      expect(find.byIcon(VisualizerDisplayMode.restore.icon), findsOneWidget);
+      await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+      await tester.pumpAndSettle();
+      expect(currentMode, VisualizerDisplayMode.stage);
+      await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
       await tester.pumpAndSettle();
       expect(currentMode, VisualizerDisplayMode.immersive);
-      await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+      await tester.tap(find.byIcon(VisualizerDisplayMode.immersive.icon));
       await tester.pumpAndSettle();
       expect(currentMode, VisualizerDisplayMode.restore);
 

@@ -24,6 +24,7 @@
 #include <windows.h>
 
 #include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
+#include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
 #include "SilenceGate.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
@@ -271,6 +272,11 @@ inline bool VmRequestGroupGeometry(PumpCtx* c, int g, void* engine,
     if (c->requestGeometry(engine, channels, mode, &generation) != AURADSP_OK ||
         generation == 0)
         return false;
+    // 注意：此处不得复验 c->eng[g] == engine。生产建引擎协议是「先请求
+    // 几何、后发布句柄」（CreateGroupEngineLocked / 启动建组皆然，
+    // vm_parallel_test 的 ReplaceGroup 钉住该顺序）——请求时句柄尚未
+    // 入 ctx.eng，复验会把合法建组打成失败。stored 与活句柄的竞态
+    // 分歧由桥侧几何看门狗兜底收敛（VmBridge GeometryWatchdogTick）。
     InterlockedExchange(&c->requestedChannels[g], channels);
     InterlockedExchange(&c->requestedMode[g], mode);
     InterlockedExchange64(&c->requestedGeneration[g], (LONGLONG)generation);
@@ -315,8 +321,16 @@ inline int VmApplyWorkGeometry(PumpCtx* c, int32_t requestedChannels,
         int rolledBack = 0;
         for (int g = 0; g < PumpCtx::kMaxGroups && rolledBack < ok; ++g) {
             if (!c->eng[g]) continue;
-            (void)VmRequestGroupGeometry(c, g, c->eng[g], oldChannels[g],
-                                         oldMode[g]);
+            // 旧声道数非法（0 = 该组从未被请求过）时回落到创建默认 2：
+            // 直接拿 0 发请求会被参数校验拒掉、回滚静默落空，该组会
+            // 留在新几何上与其余回滚组跨组分歧（全组各自合拢、泵门
+            // 永不就绪）。回落值与引擎创建默认一致。
+            const int32_t rbCh =
+                (oldChannels[g] == 4 || oldChannels[g] == 6 ||
+                 oldChannels[g] == 8)
+                    ? oldChannels[g]
+                    : 2;
+            (void)VmRequestGroupGeometry(c, g, c->eng[g], rbCh, oldMode[g]);
             ++rolledBack;
         }
         return 0;
@@ -668,17 +682,26 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
     if (g < 8) {
         // 冻结检测：步进 16 采、最多 64 点做 FNV 式折叠（RT 内纯整数运算）。
         // 同一块内容连续超 0.5s → 本块峰值按 0 计（只清表头）。
+        // 2026-12-02 修正：折叠面由主对扩到引擎进料槽全集（feedSlots，
+        // 与上方 gateInPeak 同口径）。旧实现只折 inL/inR：多声道节目里
+        // 前置对静音的整段（中置/环绕独奏、7.1 测试文件的环绕段）在该
+        // 口径下样本恒同，约 0.5s 即被误判冻结——peakGrp 清零、viz 改发
+        // 替代静音帧，逐声道显示每段只闪开头约 0.5s 后即灭（真机定罪；
+        // 测试文件模拟：L/R 口径最长 158 块连同，全进料口径最长仅 3
+        // 块）。真冻结（VB 停播后回放同一缓冲）全声道同冻，仍可检出；
+        // 离散立体声进料集即主对，折叠序与旧实现一致。
         uint32_t h = 2166136261u;
         const long step = n > 64 ? n / 64 : 1;
         for (long i = 0; i < n; i += step) {
-            union {
-                float f;
-                uint32_t u;
-            } xa, xb;
-            xa.f = inL[i];
-            xb.f = inR[i];
-            h ^= xa.u + 0x9e3779b9u + (h << 6) + (h >> 2);
-            h ^= xb.u + 0x9e3779b9u + (h << 6) + (h >> 2);
+            for (int s = 0; s < feedCnt; ++s) {
+                const float* chp = ab->r[base + feedSlots[s]];
+                union {
+                    float f;
+                    uint32_t u;
+                } xv;
+                xv.f = chp ? chp[i] : 0.0f;
+                h ^= xv.u + 0x9e3779b9u + (h << 6) + (h >> 2);
+            }
         }
         if (h == c->sigMark[g]) {
             if (c->sigSame[g] < 1000000) ++c->sigSame[g];
@@ -1421,23 +1444,17 @@ inline std::wstring ToWide(const std::string& s) {
     return w;
 }
 
-// exe 所在目录。
-inline std::wstring ExeDir() {
-    wchar_t p[MAX_PATH] = {0};
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p);
-    const size_t k = s.find_last_of(L"\\/");
-    return (k == std::wstring::npos) ? L"." : s.substr(0, k);
-}
-
+// 引擎装载候选（user 2026-12-02 统一口径，见 common/DllSearch.h）：
+// hint（宿主 App 已装载引擎的路径、同进程真相源）优先；其后依次
+// ① 系统默认安装路径（%ProgramFiles% 推导）→ ② App 同目录（锚点=
+// 本桥模块目录，住 driver\ 时取父级）→ ③ App 同目录下的 driver\。
+// 旧候选的开发树相对路径与写死 C:\ 字面量已废止（硬植入路径）。
 inline HMODULE TryLoadEngine(const std::string& hint, std::wstring& used) {
     std::vector<std::wstring> cands;
     if (!hint.empty()) cands.push_back(ToWide(hint));
-    const std::wstring exe = ExeDir();
-    cands.push_back(exe + L"\\auradsp_engine.dll");
-    // windows-drivers/out/Release → 上三层到 desktop → windows/out/Release
-    cands.push_back(exe + L"\\..\\..\\..\\windows\\out\\Release\\auradsp_engine.dll");
-    cands.push_back(L"C:\\Program Files\\AuraDSP\\auradsp_engine.dll");
+    const auto searched = auradll::LibraryCandidates(
+        auradll::ThisModule(), L"auradsp_engine.dll");
+    cands.insert(cands.end(), searched.begin(), searched.end());
     for (const auto& c : cands) {
         HMODULE h = LoadLibraryW(c.c_str());
         if (h) {

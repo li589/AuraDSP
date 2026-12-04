@@ -5,7 +5,7 @@
  * 可观察状态；viz 高频数据走独立 ValueNotifier（30fps），避免整页重建。
  */
 import 'dart:async';
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:ffi';
 import 'dart:isolate';
@@ -22,7 +22,7 @@ import '../engine/audio_isolate.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
-import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;
+import '../platform/port/audio_devices.dart';
 import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
@@ -32,10 +32,16 @@ import '../engine/auradsp_ffi.dart'
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
+import '../platform/port/audio_capture.dart';
 import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
+import '../platform/port/root_effect.dart';
+import '../platform/port/shizuku.dart';
+import '../platform/port/system_fx.dart';
+import '../platform/port/test_source.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
+import 'android_processing_mode.dart';
 import 'config.dart';
 import 'io/builtin_dirs.dart';
 import 'notice.dart';
@@ -60,6 +66,9 @@ part 'state/state_chain.dart';
 part 'state/state_effects.dart';
 part 'state/state_eq.dart';
 part 'state/state_audio_modes.dart';
+part 'state/state_audio_pipeline.dart';
+part 'state/state_audio_linux.dart';
+part 'state/state_audio_android.dart';
 part 'state/state_vb_asio.dart';
 
 // ---- 文件地图（2026-10-22 P0-P6 拆分）----------------------------------
@@ -106,6 +115,34 @@ class AppModel extends ChangeNotifier {
   final WindowsSystemPort windowsSystem;
   final WindowPort window;
 
+  /// 无 Root 捕获端口（Android M-A3）；其余平台是 NullAudioCapture。
+  final AudioCapturePort audioCapture;
+
+  /// 系统全局效果端口（session 0 DynamicsProcessing）；其余平台空实现。
+  final SystemFxPort systemFx;
+
+  /// 测试源直通播放端口（Android：本地引擎无输出）；其余平台空实现
+  /// （桌面端仍走 isolate 本地渲染）。
+  final TestSourcePort testSource;
+
+  /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
+  final AudioDeviceEnumPort audioDevices;
+
+  /// Shizuku 端口（B5b）；其余平台空实现。
+  final ShizukuPort shizuku;
+
+  /// Root 经典模式效果 attach 端口（B5c）；其余平台空实现。
+  final RootEffectPort rootEffect;
+
+  /// 四模式可用性探测快照（B5b）。默认全不可用，探测回来后覆盖。
+  ModeProbeResult androidModeProbe = const ModeProbeResult();
+
+  /// Shizuku 模式「当前出声应用」快照（会话表）。
+  List<ShizukuSession> shizukuSessions = const <ShizukuSession>[];
+
+  /// 捕获态订阅（原生侧推回来的起停/异常）。
+  StreamSubscription<CaptureStatus>? _captureSub;
+
   /// 声场展宽的引擎侧安全上限。
   /// libjamesdsp 的展宽在 mix=1.0 时执行 `band - centre`（中置完全剥离），
   /// 单声道内容会直接归零（表现为"拉满几乎没声音"）。UI 0..100% 线性映射到
@@ -128,7 +165,17 @@ class AppModel extends ChangeNotifier {
 
   /// 设备实际采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
   /// 引擎创建后固定不变；info 尚未就绪时回退 48k。
-  int get deviceRate => info?.deviceRate ?? 48000;
+  ///
+  /// Android 没有本地输出设备（上报 0），引擎按捕获率 48k 建——这里必须
+  /// 回同一个值，否则采样率换算（EQ 网格、IR 时长）会按 0 或配置值算错。
+  int get deviceRate {
+    final negotiated = info?.deviceRate ?? 0;
+    if (negotiated > 0) return negotiated;
+    if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
+    // 与历史口径一致：info 未到 → 48000 占位；info 到了但设备率为 0（降级
+    // 就绪）→ 如实回 0，UI 据此展示无设备态。
+    return info == null ? 48000 : 0;
+  }
 
   /// EQ 建模必须使用的采样率：协商后的实际引擎采样率。
   ///
@@ -138,6 +185,8 @@ class AppModel extends ChangeNotifier {
   int get engineRate {
     final negotiated = info?.deviceRate ?? 0;
     if (negotiated > 0) return negotiated;
+    // Android 无本地设备且引擎强制 48k（见 audio_isolate 的建引擎分支）。
+    if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
     return config.sampleRate > 0 ? config.sampleRate : 48000;
   }
 
@@ -162,19 +211,34 @@ class AppModel extends ChangeNotifier {
   // sysapo 同理：音频在 audiodg 内流经、本地管线不跑，活体信号是
   // telemetry 座位（apoEngineActive）；漏掉这一路主页频谱与可视化舞台
   // 在 APO 真处理时恒判空闲（2026-11-11 真机验收实报，与 11-02 同型）。
+  // Windows 捕获链（WASAPI 入×WASAPI 出）同理：音频走本地引擎、
+  // 活体信号是 capturestatus 回推的 captureActive；漏掉这一路时
+  // 电平在跳、viz 频谱在流，频谱卡与舞台仍恒判空闲（2026-12-02
+  // 真机实报，同型第三例；回归测试 live_spectrum_gate_test 钉住）。
   bool get liveSpectrum => playing ||
       vbActive ||
       asioActive ||
       vaioActive ||
       linuxCaptureActive ||
-      apoEngineActive;
+      apoEngineActive ||
+      // M-A3：Android 无 Root 捕获在跑 = 音频确实在经引擎流动。漏掉这一路时
+      // 电平表与频谱恒判空闲（viz 轮询被这条闸门挡住），看起来像"抓不到声音"。
+      captureOn ||
+      captureActive ||
+      // Root 经典模式（B5c）：DSP 在效果 HAL 进程，本地 isolate 没有音频；
+      // viz 由 HAL 反向上行（viz.frame）。漏掉这一路时电平在跳、频谱却在
+      // 流数据到达后仍判空闲（2026-12-04 真机实报）。
+      rootEffectAttached;
   // 四态显示口径（右上徽标/主页 hero 共用）：engineState==0 混了"用户旁路"与
   // "无源空闲"，以前一刀切标"旁路"，导致开关 OFF 却处处显示旁路。拆开：
   // 开关开→旁路；开关没开但引擎报 0→空闲；引擎 1→看有没有活数据。
   EngineDisplay get engineDisplay {
     if (engineState == 2) return EngineDisplay.error;
+    if (systemFxAttached) return EngineDisplay.processing;
     if (bypass) return EngineDisplay.bypass;
-    if (engineState == 0) return EngineDisplay.idle;
+    // Root 经典模式本地引擎不接线（engineState 恒 0），显示口径以效果
+    // attach + HAL viz 活体为准，不能把真实处理标成空闲。
+    if (engineState == 0 && !rootEffectAttached) return EngineDisplay.idle;
     return liveSpectrum ? EngineDisplay.processing : EngineDisplay.idle;
   }
 
@@ -194,6 +258,11 @@ class AppModel extends ChangeNotifier {
   // 非空即降级态（引擎照跑，VB/ASIO 不受影响），进程内试音等重试恢复。
   String wasapiError = '';
   String sourceExt = ''; // 文件源扩展名（小写无点，如 'mp3'/'wav'；非文件源为空）
+
+  /// Android 直通测试源：文件进度轮询与起播代际（防止旧起播结果
+  /// 覆盖新状态）。桌面端不使用。
+  Timer? _testSourcePollTimer;
+  int _testSourceGen = 0;
 
   // P3: 全链路数据驱动参数体系：强类型 Spec 动态存储与访问器
   final Map<String, dynamic> _paramValues = {};
@@ -458,6 +527,83 @@ class AppModel extends ChangeNotifier {
   bool linuxVirtualSink = false;
   bool linuxDriverLoaded = false;
   String linuxModeNote = '';
+  // Batch 1 (B1-T4)：非本地音频设备输出平台（Android）后端状态，避免借用
+  // wasapiError 展示误导性的 WASAPI 报错。
+  String androidBackendState = '';
+
+  /// 引擎句柄地址（Android 捕获泵借用的那个指针；0 = 引擎尚未就绪）。
+  /// 生命周期仍归 isolate：本字段只读，只用于传给原生泵。
+  int engineHandle = 0;
+
+  /// Android 无 Root 捕获是否在跑（M-A3）。真源在原生侧，这里只是镜像：
+  /// 起停与异常都经 [AudioCapturePort.changes] 回写。
+  bool captureOn = false;
+
+  /// 独占静音是否在生效（媒体压零 + 通知流输出）。原生在铃声切静音/
+  /// 振动时会自行解除并推送 exclusive=false，此处只跟随原生真值。
+  bool captureExclusive = false;
+
+  /// Root 经典模式的效果 attach 是否生效（B5c）。效果实例跑在效果
+  /// HAL 进程，这里只是句柄存在性的镜像，供电源开关与 UI 使用。
+  bool rootEffectAttached = false;
+
+  /// 系统全局效果（session 0 DynamicsProcessing）是否已 attach
+  /// （2026-12-04）。DSP 在 audioserver 就地处理，本进程无音频流。
+  bool systemFxAttached = false;
+
+  /// 系统全局模式的参数同步定时器/签名（只在 attach 期间跑）。
+  Timer? systemFxSyncTimer;
+  String? _systemFxSignature;
+
+  /// 进入系统全局模式时被自动关闭的效果启用快照（stage id → 进入前
+  /// 是否启用）。该模式只映射 均衡/低音/压限/限制器，其余效果卡的开关
+  /// 置灰；这里把它们真正关掉，离开该模式时按快照恢复（2026-12-04
+  /// user 实报：开关置灰后底层仍开着，没有自动关闭）。
+  Map<String, bool>? _systemFxEffectSnapshot;
+
+  /// 系统全局模式（session 0 DynamicsProcessing）可映射的卡片 id。
+  /// 其余卡片在该模式下开关置灰；进入该模式时会真正关闭这些效果
+  /// （_systemFxEffectSnapshot 记录进入前状态，离开时恢复）。
+  static const Set<String> systemFxSupportedCards = {
+    'input', // 输入增益 → DP input gain（预放大）
+    'bass', // 低音增强 → EQ 低频段近似
+    'comp', // 压限器 → 3 段 MBC 近似
+    'eq', // 图形均衡 → 20 段 preEq
+    'post', // 限制器/输出增益 → Limiter + preamp
+  };
+
+  /// Root 经典模式 viz 反向上行轮询器（2026-12-04）：DSP 在效果 HAL 进程，
+  /// 本地 isolate 没有音频——attach 期间电平/频谱从 HAL 的 `viz.frame`
+  /// 参数回读并投进同一条 viz 采纳路径；detach 即停。
+  Timer? _rootVizPollTimer;
+  bool _rootVizPollInFlight = false;
+
+  /// Root 模式下 LiveProg 编译结果回读（HAL `liveprog.status`）：本地
+  /// 引擎不编译脚本，不回读则 UI 永远停在「未应用/编译中」。
+  Timer? _rootLpStatusTimer;
+
+  /// 正在等系统授权框返回（已点开，尚未拿到结果）。
+  bool _captureStarting = false;
+
+  /// 捕获「占用着」服务：已受理或正在受理。生命周期侧据此决定能不能停
+  /// 保活服务——授权返回时 onActivityResult 早于 onResume，若把服务停掉，
+  /// 刚开始的捕获会被一起掐死（真机实测：系统随后回调 onStop →
+  /// projection_stopped）。
+  bool get captureEngaged => captureOn || _captureStarting;
+
+  /// 电源开关的显示真值（UI 唯一入口）：桌面 = 引擎非旁路；
+  /// Android Rootless = 捕获真实在跑；Android Root（B5c）= 效果 attach
+  /// 生效。不能用 !bypass 当 Android 的显示——bypass 默认 false，进程
+  /// 每次重启都是"开"，而 MediaProjection 授权不可持久化/效果句柄随
+  /// 进程消亡，真实处理并未恢复，开关会亮着却没有任何处理
+  /// （2026-12-03 ACE6T 真机实报）。
+  bool get powerOn {
+    final mode = AndroidProcessingMode.fromId(audioMode);
+    if (mode == AndroidProcessingMode.systemFx) return systemFxAttached;
+    if (mode != null && mode.requiresRoot) return rootEffectAttached;
+    if (!audioCapture.supported) return !bypass;
+    return captureOn;
+  }
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
@@ -926,7 +1072,7 @@ class AppModel extends ChangeNotifier {
   String effectsCategory = 'front';
   // 激励器（Haas 后 / reverb 前，最后一道音色工序）
   bool exciterOn = false;
-  double exciterAmount = 0.3, exciterHifreq = 5000;
+  double exciterAmount = 0.3, exciterHifreq = 5000, exciterEven = 0.0;
   bool exciterOversample = ParamDefaults.exciterOversample;
 
   // WP1 混响边界：`reverb.preset` 是唯一开关（-1 关 / -2 自定义 / 0..18 预设）。
@@ -1302,6 +1448,9 @@ class AppModel extends ChangeNotifier {
   // S3 合成用的流真值登记（viz 声道事件到达时刻与值）。
   DateTime? _lastVizChAt;
   int _streamCh = 0;
+  // 自动档统一生效值上次下发值（2026-12-03）：_sendChCap 据此
+  // 去重，避免每次设备事件重发 channels.count；0 = 未下发。
+  int _autoEffChSent = 0;
   // ASIO 形态失效时刻：切换前生成、切换后才送达的 viz 不得重建旧流 epoch。
   int _asioStreamInvalidatedAtMs = 0;
   // 显示合成代际（S3 收口复验修正）：显示相关状态（声道数/
@@ -1426,6 +1575,12 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   int get debugEventSuppressedCount => _lastEventSuppressed;
 
+  /// 测试探针：当前已下发、等待引擎 paramResult ACK 的参数 id
+  /// 集合（R-H04 用它断言回读镜像不产生回声写入）。
+  @visibleForTesting
+  Set<String> get debugPendingSentIds =>
+      Set.unmodifiable(_pendingSentAt.keys);
+
   /// 参数下发时刻（id → epoch ms），用于测量 点击→引擎确认 回环耗时
   final Map<String, int> _pendingSentAt = {};
 
@@ -1512,11 +1667,23 @@ class AppModel extends ChangeNotifier {
     RegistryPort? registry,
     WindowsSystemPort? windowsSystem,
     WindowPort? window,
+    AudioCapturePort? audioCapture,
+    AudioDeviceEnumPort? audioDevices,
+    ShizukuPort? shizuku,
+    RootEffectPort? rootEffect,
+    SystemFxPort? systemFx,
+    TestSourcePort? testSource,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
         windowsSystem = windowsSystem ?? const NullWindowsSystem(),
-        window = window ?? NullWindowPort() {
+        window = window ?? NullWindowPort(),
+        audioCapture = audioCapture ?? const NullAudioCapture(),
+        audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
+        shizuku = shizuku ?? const NullShizukuPort(),
+        rootEffect = rootEffect ?? const NullRootEffectPort(),
+        systemFx = systemFx ?? const NullSystemFxPort(),
+        testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -1540,8 +1707,14 @@ class AppModel extends ChangeNotifier {
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
     // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
     audioMode = AudioModes.normalize(config.audioMode);
-    if (audioMode != config.audioMode) {
+    final normalizedCat = AudioModes.categoryForMode(audioMode);
+    if (audioMode != config.audioMode ||
+        (normalizedCat == AudioModes.categoryPlatform &&
+            config.modeCategory != normalizedCat)) {
       config.audioMode = audioMode;
+      if (normalizedCat == AudioModes.categoryPlatform) {
+        config.modeCategory = normalizedCat;
+      }
       ConfigManager.save(config);
     }
     if (!testing) {
@@ -1597,6 +1770,17 @@ class AppModel extends ChangeNotifier {
     // 补内置条目、首次播种平台目录并同步参与扫描的目录集。
     ensurePluginScanDirs();
     pluginManager.loadCache();
+
+    // 捕获态镜像（M-A3）：原生侧是唯一真相源，这里只跟着改 UI 与旁路。
+    // 用户撤销投射、泵内异常都从这条流回来，不必轮询。
+    // 注意 `this.` —— 构造参数同名且可空，裸名会解析到参数上。
+    _captureSub = this.audioCapture.changes.listen(_onCaptureStatus);
+
+    // 四模式探测（B5b）：Android 上异步取一次（root/模块/Shizuku 三态），
+    // 失败保持默认"全不可用"，不阻塞启动。
+    if (this.shizuku is! NullShizukuPort) {
+      refreshAndroidModeProbe();
+    }
 
     if (config.autoRestoreSession && !_testing) {
       final session = SessionMemory.load();
@@ -1801,7 +1985,16 @@ class AppModel extends ChangeNotifier {
 
 
     if ((compId == 'post' || compId == 'limiter') && limiterOn) {
-      return (ms: 1.5, measured: false, estimated: true, mode: LatencyMode.estimated);
+      // Limiter 只有开前瞻时才有 1.5ms 延迟线；默认 lookahead=0 是
+      // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
+      // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
+      final ms = limiterLookahead ? 1.5 : 0.0;
+      return (
+        ms: ms,
+        measured: false,
+        estimated: true,
+        mode: limiterLookahead ? LatencyMode.estimated : LatencyMode.zero,
+      );
     }
 
 
@@ -1843,6 +2036,12 @@ class AppModel extends ChangeNotifier {
     send({'cmd': 'bypass', 'value': bypass});
   }
 
+  void _setBypass(bool value) {
+    if (bypass == value) return;
+    bypass = value;
+    send({'cmd': 'bypass', 'value': bypass});
+  }
+
   void resetConfig() {
     config = ConfigManager.resetToDefaults();
     // 可视化配置同属 config.json：复位必须同步刷新运行时真相源，
@@ -1861,6 +2060,14 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopRootVizPolling();
+    systemFxSyncTimer?.cancel();
+    systemFxSyncTimer = null;
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = null;
+    unawaited(testSource.stop());
+    _captureSub?.cancel();
+    _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效
     hbTick.dispose();
     appearanceTick.dispose();

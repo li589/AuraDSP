@@ -21,6 +21,39 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('settings_vaio', () {
+    // 诚实口径（2026-12-02 真机定罪）：VAIO 驱动未装时 I/O 面板
+    // 输入「通道状态」曾无条件显「就绪」（只看 vaioActive 二态、
+    // 不查检测结果），与驱动卡「未安装」同屏矛盾。状态必须与
+    // vaioDetectInfo 三态对齐：未检测/未安装/加载失败/就绪。
+    testWidgets('vaio input channel status follows driver detect, not a canned ready',
+        (tester) async {
+      Future<void> pumpWithDetect(Map<String, dynamic> det) async {
+        final model = AppModel(testing: true);
+        addTearDown(model.dispose);
+        model.setAudioMode('vaio');
+        model.setPipelineInput('vaio');
+        model.vaioDetectInfo = det;
+        await tester.pumpWidget(_app(model));
+        await tester.pumpAndSettle();
+        expect(find.text('通道状态'), findsWidgets);
+      }
+
+      // 未装驱动：必须显「未安装」，不得显「就绪」。
+      await pumpWithDetect(<String, dynamic>{'found': false});
+      expect(find.text('未安装'), findsWidgets);
+      expect(find.text('就绪'), findsNothing);
+
+      // 加载失败：必须显「加载失败」。
+      await pumpWithDetect(
+          <String, dynamic>{'found': true, 'loadState': 'failed'});
+      expect(find.text('加载失败'), findsWidgets);
+      expect(find.text('就绪'), findsNothing);
+
+      // 已装未跑：才显「就绪」。
+      await pumpWithDetect(<String, dynamic>{'found': true});
+      expect(find.text('就绪'), findsWidgets);
+    });
+
     testWidgets('non-vaio mode does not render the VAIO panel', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
@@ -104,6 +137,10 @@ void main() {
       await tester.pumpAndSettle();
       model.setAudioMode('vaio');
       model.setPipelineInput('vaio');
+      // 2026-12-02 口径：断路器只对已装驱动的机器生效（未装时
+      // 桥从未真正跑过，布防/横幅都无意义）——横幅用例须先置
+      // 驱动已检测到。
+      model.vaioDetectInfo = <String, dynamic>{'found': true};
       model.vaioBootGuardTripped = true;
       model.notifyListeners();
       await tester.pumpAndSettle();
@@ -118,6 +155,26 @@ void main() {
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(model.vaioBootGuardTripped, isFalse);
+      expect(find.text('仍然启动'), findsNothing);
+    });
+
+    // 2026-12-02 user 口径：驱动未装时断路器不生效——跳过态
+    // 还在也不得挡链、不得出横幅（未装驱动时桥从未真正运行，
+    // 没有崩溃循环可防；旧行为在没装驱动的机器上凭空弹
+    // 「上次会话异常结束」横幅，真机实报）。
+    testWidgets('guard tripped but driver not installed shows no banner',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineInput('vaio');
+      model.vaioDetectInfo = <String, dynamic>{'found': false};
+      model.vaioBootGuardTripped = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(model.vaioGuardBlocksCurrentMode, isFalse);
       expect(find.text('仍然启动'), findsNothing);
     });
 

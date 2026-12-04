@@ -18,6 +18,9 @@ class _SpatialCard extends StatelessWidget {
       index: kEffectCardIndex['spatial'],
       title: l.spatialTitle,
       titleTooltip: l.spatialHint,
+      // 2026-12-04（用户裁定）：空间卡无编号，窄屏下开关仍与标题同行；
+      // 只有真正放不下时才由标题文字省略，不再整行下移留白。
+      keepCompactTrailingInline: true,
       collapsed: !model.spatialOn,
       latencyMs: model.componentLatency('spatial').ms,
       latencyEnabled: model.isSectionEnabled('spatial'),
@@ -36,23 +39,17 @@ class _SpatialCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 风格预设选择
-          Row(
-            children: [
-              Text(l.spatialStyle, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialStyleInfo),
-              const Spacer(),
-              ParamChoiceChips(
-                param: ParamRegistry.spatialStyle,
-                model: model,
-                labels: [
-                  l.spatialStyleCinema,
-                  l.spatialStyleImaging,
-                  l.spatialStyleNeutral,
-                  l.spatialStyleCustom,
-                ],
-              ),
+          // 风格预设选择（自适应行）
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.spatialStyle,
+            model: model,
+            label: l.spatialStyle,
+            infoMessage: l.spatialStyleInfo,
+            labels: [
+              l.spatialStyleCinema,
+              l.spatialStyleImaging,
+              l.spatialStyleNeutral,
+              l.spatialStyleCustom,
             ],
           ),
           const SizedBox(height: AuraSpace.sm),
@@ -240,8 +237,12 @@ class _SpatialStagePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
 
     final cx = w / 2;
-    final cy = h * 0.52;
-    final soundstageR = math.min(w * 0.38, h * 0.42);
+    // 顶部 HUD 文本预留带：窄屏下声场圆环/中央扬声器标签会上移撞进
+    // 顶部标题行（用户实测重叠），整场下移并把半径按剩余高度收敛。
+    final topReserve = w < 480 ? 22.0 : 0.0;
+    final availH = h - topReserve;
+    final cy = topReserve + availH * 0.52;
+    final soundstageR = math.min(w * 0.38, availH * 0.42);
 
     // ── 1. Corner Labels ──
     final titleTp = TextPainter(
@@ -264,7 +265,12 @@ class _SpatialStagePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    metricTp.paint(canvas, Offset(w - 12.0 - metricTp.width, 10.0));
+    // 顶部两段文字在窄屏会互相压叠：放不下时右侧指标让位于左侧标题
+    //（下方滑块已完整展示 WIDTH/ROOM，不丢信息）。
+    final metricX = w - 12.0 - metricTp.width;
+    if (metricX > 12.0 + titleTp.width + 8.0) {
+      metricTp.paint(canvas, Offset(metricX, 10.0));
+    }
 
     // ── 2. Subtle Acoustic Wavefield Rings ──
     final ringPaint = Paint()

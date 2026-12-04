@@ -17,7 +17,10 @@ import 'milkdrop_preset.dart';
 /// 此后所有文件用途统一经 MilkdropPreset.resolveFilePath 解析。
 /// 内容版本戳 bump 时整表重写；单文件缺失时单独补齐。
 abstract final class MilkdropBuiltinStaging {
-  static const int _contentVersion = 1;
+  /// 2026-12-04：v2 —— Neon Vortex 方程改为平滑旋臂（旧版 5*ang
+  /// 逐像素扭转让原生 projectM 呈现链条状碎曲线）。版本戳 bump
+  /// 后旧落盘文件会在下次启动整表重写。
+  static const int _contentVersion = 2;
   static bool _done = false;
   static bool _inFlight = false;
 

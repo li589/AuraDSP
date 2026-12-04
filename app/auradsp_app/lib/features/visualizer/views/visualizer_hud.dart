@@ -19,7 +19,6 @@ class VisualizerHud extends StatefulWidget {
   final ValueChanged<VisualizerDisplayMode> onDisplayModeChanged;
   final VoidCallback onToggleLyrics;
   final VoidCallback onOpenDrawer;
-  final VoidCallback onResetPeaks;
   final VoidCallback? onPickMilkdropFile;
   final VoidCallback? onPickMilkdropFolder;
   final List<MilkdropPreset>? milkdropPresets;
@@ -35,7 +34,6 @@ class VisualizerHud extends StatefulWidget {
     required this.onDisplayModeChanged,
     required this.onToggleLyrics,
     required this.onOpenDrawer,
-    required this.onResetPeaks,
     this.onPickMilkdropFile,
     this.onPickMilkdropFolder,
     this.milkdropPresets,
@@ -80,8 +78,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
       // 单一真相（先查登记表声明名、再回退规范文件名派生）。旧实现
       // 在此私自 split+replaceAll 派生：builtin:cosmic_warp 这类伪
       // 路径原样上屏、含 .milk 中段的文件名被截断、.milkdrop 不剥。
-      return MilkdropLibrary.labelFor(
-          path, widget.milkdropPresets ?? const []);
+      return MilkdropLibrary.labelFor(path, widget.milkdropPresets ?? const []);
     }
     if (widget.milkdropPresets != null && widget.milkdropPresets!.isNotEmpty) {
       return widget.milkdropPresets!.first.name;
@@ -235,81 +232,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                       : Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            // 诚实状态指示徽章 (Honesty badge)
-                                            Container(
-                                              margin: const EdgeInsets.fromLTRB(
-                                                8,
-                                                6,
-                                                8,
-                                                4,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 4,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    (widget.isProjectMNativeActive
-                                                            ? p.accent
-                                                            : p.textDim)
-                                                        .withValues(
-                                                          alpha: 0.12,
-                                                        ),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                      AuraRadius.xs,
-                                                    ),
-                                                border: Border.all(
-                                                  color:
-                                                      (widget.isProjectMNativeActive
-                                                              ? p.accent
-                                                              : p.hairline)
-                                                          .withValues(
-                                                            alpha: 0.4,
-                                                          ),
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    widget.isProjectMNativeActive
-                                                        ? Icons.bolt_rounded
-                                                        : Icons
-                                                              .info_outline_rounded,
-                                                    size: 13,
-                                                    color:
-                                                        widget
-                                                            .isProjectMNativeActive
-                                                        ? p.accent
-                                                        : p.textDim,
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Expanded(
-                                                    child: Text(
-                                                      widget.isProjectMNativeActive
-                                                          ? l.visualizerEngineNativeActive
-                                                          : l.visualizerEngineFallbackActive,
-                                                      style: TextStyle(
-                                                        fontSize: 10.5,
-                                                        color:
-                                                            widget
-                                                                .isProjectMNativeActive
-                                                            ? p.accent
-                                                            : p.textDim,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                      ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-
                                             // 预设列表
                                             Flexible(
                                               child: SingleChildScrollView(
@@ -525,18 +447,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           isOpen: _menuOpen,
                           onTap: _toggleMenu,
                         ),
-                        if (widget.config.style == VisualizerStyle.projectM &&
-                            widget.onPickMilkdropFile != null) ...[
-                          if (!compact) const SizedBox(width: 4),
-                          VisualizerActionButton(
-                            icon: Icons.folder_open_rounded,
-                            tooltip: l.visualizerPickMilkdropFile,
-                            onTap: () {
-                              _closeMenu();
-                              widget.onPickMilkdropFile!();
-                            },
-                          ),
-                        ],
                         if (!compact) sep,
                         // 歌词显示开关
                         VisualizerActionButton(
@@ -551,16 +461,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           },
                         ),
                         if (!compact) const SizedBox(width: 4),
-                        // 复位峰值
-                        VisualizerActionButton(
-                          icon: Icons.refresh_rounded,
-                          tooltip: l.visualizerResetPeakTip,
-                          onTap: () {
-                            _closeMenu();
-                            widget.onResetPeaks();
-                          },
-                        ),
-                        if (!compact) const SizedBox(width: 4),
                         // 展开参数抽屉
                         VisualizerActionButton(
                           icon: Icons.tune_rounded,
@@ -571,12 +471,29 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           },
                         ),
                         if (!compact) sep,
-                        // 三档全屏：还原 / 软件全屏 / 仅视效沉浸
-                        VisualizerDisplayModeSwitcher(
-                          mode: widget.displayMode,
-                          onChanged: (mode) {
+                        // 视图档位单按钮三态循环（还原 → 软件全屏 → 仅视效）：
+                        // 不点选中色，只用图标表达当前档位（2026-12-04 user 裁定）。
+                        VisualizerActionButton(
+                          icon: widget.displayMode.icon,
+                          tooltip: switch (widget.displayMode) {
+                            VisualizerDisplayMode.restore =>
+                              l.visualizerDisplayRestoreTip,
+                            VisualizerDisplayMode.stage =>
+                              l.visualizerDisplayStageTip,
+                            VisualizerDisplayMode.immersive =>
+                              l.visualizerDisplayImmersiveTip,
+                          },
+                          onTap: () {
                             _closeMenu();
-                            widget.onDisplayModeChanged(mode);
+                            widget.onDisplayModeChanged(switch (
+                                widget.displayMode) {
+                              VisualizerDisplayMode.restore =>
+                                VisualizerDisplayMode.stage,
+                              VisualizerDisplayMode.stage =>
+                                VisualizerDisplayMode.immersive,
+                              VisualizerDisplayMode.immersive =>
+                                VisualizerDisplayMode.restore,
+                            });
                           },
                         ),
                       ];

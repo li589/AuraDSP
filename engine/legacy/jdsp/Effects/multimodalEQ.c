@@ -47,6 +47,40 @@ static void eq_active_store(JamesDSPLib *jdsp, FFTConvolver2x2 *next)
 	__atomic_store_n(&jdsp->mEQ.activeConv, next, __ATOMIC_RELEASE);
 #endif
 }
+/* [PATCHED-AuraDSP P-072] IIR 活动集索引的原子读写（与 P-064 同惯例）。 */
+static long eq_iir_active_load(JamesDSPLib *jdsp)
+{
+#ifdef _WIN32
+	return _InterlockedCompareExchange(&jdsp->mEQ.iirActive, 0, 0);
+#else
+	return __atomic_load_n(&jdsp->mEQ.iirActive, __ATOMIC_ACQUIRE);
+#endif
+}
+static void eq_iir_active_store(JamesDSPLib *jdsp, long idx)
+{
+#ifdef _WIN32
+	_InterlockedExchange(&jdsp->mEQ.iirActive, idx);
+#else
+	__atomic_store_n(&jdsp->mEQ.iirActive, idx, __ATOMIC_RELEASE);
+#endif
+}
+/* [PATCHED-AuraDSP P-072] 发布已写满的影子集：守卫与 eq_refresh_fir
+ * 相同——RT 在途且自上次发布以来未跑满 1 块时延后（iirPending 保持
+ * 置位），由下一次 AxisInterpolation 或 Enable 重试，绝不改写 RT
+ * 可能仍在读的退役集。 */
+static int eq_publish_iir(JamesDSPLib *jdsp)
+{
+	if (!jdsp->mEQ.iirPending)
+		return 1;
+	const long inFlight = eq_counter_load(&jdsp->mEQ.convInFlight);
+	const long procCount = eq_counter_load(&jdsp->mEQ.convProcCount);
+	if (inFlight != 0 && procCount - jdsp->mEQ.iirSwapProc < 1)
+		return 0;
+	eq_iir_active_store(jdsp, 1 - eq_iir_active_load(jdsp));
+	jdsp->mEQ.iirSwapProc = procCount;
+	jdsp->mEQ.iirPending = 0;
+	return 1;
+}
 static int eq_refresh_fir(JamesDSPLib *jdsp, float *eqFil)
 {
 	FFTConvolver2x2 *active = eq_active_load(jdsp);
@@ -86,6 +120,18 @@ void MultimodalEqualizerConstructor(JamesDSPLib *jdsp)
 	jdsp->mEQ.convProcCount = 0;
 	jdsp->mEQ.convSwapProc = -2;
 	jdsp->mEQ.convInFlight = 0;
+	/* [PATCHED-AuraDSP P-072] IIR 影子集初始状态：A 集为活动集，
+	 * B 集镜像 A 集的初始标量，系数全零（sec 全零 = 无滤波）。 */
+	memset(jdsp->mEQ.c1S, 0, sizeof(jdsp->mEQ.c1S));
+	memset(jdsp->mEQ.c2S, 0, sizeof(jdsp->mEQ.c2S));
+	memset(jdsp->mEQ.d0S, 0, sizeof(jdsp->mEQ.d0S));
+	memset(jdsp->mEQ.d1S, 0, sizeof(jdsp->mEQ.d1S));
+	memset(jdsp->mEQ.secS, 0, sizeof(jdsp->mEQ.secS));
+	jdsp->mEQ.overallGainS = jdsp->mEQ.overallGain;
+	jdsp->mEQ.nSecS = jdsp->mEQ.nSec;
+	jdsp->mEQ.iirActive = 0;
+	jdsp->mEQ.iirSwapProc = -2;
+	jdsp->mEQ.iirPending = 0;
 	float *kDelta = (float*)malloc(jdsp->mEQ.instance.filterLen * sizeof(float));
 	if (kDelta)
 	{
@@ -234,6 +280,8 @@ void MultimodalEqualizerAxisInterpolation(JamesDSPLib *jdsp, int interpolationMo
 	/* [PATCHED-AuraDSP P-007] 同上，按实际采样率的 Nyquist 而非硬编码 24k。 */
 	jdsp->mEQ.freq[NUMPTS + 1] = (double)jdsp->fs * 0.5;
 	jdsp->mEQ.gain[NUMPTS + 1] = jdsp->mEQ.gain[NUMPTS];
+	/* [PATCHED-AuraDSP P-072] 先重试上次延后的 IIR 发布。 */
+	eq_publish_iir(jdsp);
 	if (!operatingMode)
 	{
 		float *eqFil;
@@ -255,22 +303,39 @@ void MultimodalEqualizerAxisInterpolation(JamesDSPLib *jdsp, int interpolationMo
 	{
 		double *freq = jdsp->mEQ.freq + 1;
 		double *gains = jdsp->mEQ.gain + 1;
+		int order;
 		if (operatingMode == 1)
-			jdsp->mEQ.order = 4;
+			order = 4;
 		else if (operatingMode == 2)
-			jdsp->mEQ.order = 6;
+			order = 6;
 		else if (operatingMode == 3)
-			jdsp->mEQ.order = 8;
+			order = 8;
 		else if (operatingMode == 4)
-			jdsp->mEQ.order = 10;
-		else if (operatingMode == 5)
-			jdsp->mEQ.order = 12;
-		jdsp->mEQ.nSec = jdsp->mEQ.order >> 1;
-		if (jdsp->mEQ.nSec > MAXSECTIONS)
+			order = 10;
+		else
+			order = 12;
+		int nSec = order >> 1;
+		if (nSec > MAXSECTIONS)
 		{
-			jdsp->mEQ.order = MAXORDER;
-			jdsp->mEQ.nSec = MAXSECTIONS;
+			order = MAXORDER;
+			nSec = MAXSECTIONS;
 		}
+		jdsp->mEQ.order = order;
+		/* [PATCHED-AuraDSP P-072] 只写非活动影子集（A/B 由 iirActive
+		 * 决定），写满后置 iirPending 并尝试原子发布；RT 块内只读
+		 * 活动集，控制线程的逐系数改写不再与 RT 逐样本读取相撞。 */
+		const long target = 1 - eq_iir_active_load(jdsp);
+		float *tc1 = target ? jdsp->mEQ.c1S : jdsp->mEQ.c1;
+		float *tc2 = target ? jdsp->mEQ.c2S : jdsp->mEQ.c2;
+		float *td0 = target ? jdsp->mEQ.d0S : jdsp->mEQ.d0;
+		float *td1 = target ? jdsp->mEQ.d1S : jdsp->mEQ.d1;
+		char *tsec = target ? jdsp->mEQ.secS : jdsp->mEQ.sec;
+		float *tOverall = target ? &jdsp->mEQ.overallGainS
+					 : &jdsp->mEQ.overallGain;
+		if (target)
+			jdsp->mEQ.nSecS = nSec;
+		else
+			jdsp->mEQ.nSec = nSec;
 		/*double fs = 48000;
 		double MIN_FREQ = 21;
 		double MAX_FREQ = 20000;
@@ -294,22 +359,26 @@ void MultimodalEqualizerAxisInterpolation(JamesDSPLib *jdsp, int interpolationMo
 			else
 				designFreq = freq[i];
 			double overallGain = i == 0 ? gains[i] : 0.0;
-			//HSHOResponse(jdsp->fs, designFreq, jdsp->mEQ.order, dB, overallGain, nPts, dispFreq, cplxRe, cplxIm);
+			//HSHOResponse(jdsp->fs, designFreq, order, dB, overallGain, nPts, dispFreq, cplxRe, cplxIm);
 			if (i == 0)
-				jdsp->mEQ.sec[i] = HSHOSVF(jdsp->fs, designFreq, jdsp->mEQ.order, dB, overallGain, jdsp->mEQ.c1 + i * jdsp->mEQ.nSec, jdsp->mEQ.c2 + i * jdsp->mEQ.nSec, jdsp->mEQ.d0 + i * jdsp->mEQ.nSec, jdsp->mEQ.d1 + i * jdsp->mEQ.nSec, &jdsp->mEQ.overallGain);
+				tsec[i] = (char)HSHOSVF(jdsp->fs, designFreq, order, dB, overallGain, tc1 + i * nSec, tc2 + i * nSec, td0 + i * nSec, td1 + i * nSec, tOverall);
 			else
 			{
 				float dummy;
-				jdsp->mEQ.sec[i] = HSHOSVF(jdsp->fs, designFreq, jdsp->mEQ.order, dB, overallGain, jdsp->mEQ.c1 + i * jdsp->mEQ.nSec, jdsp->mEQ.c2 + i * jdsp->mEQ.nSec, jdsp->mEQ.d0 + i * jdsp->mEQ.nSec, jdsp->mEQ.d1 + i * jdsp->mEQ.nSec, &dummy);
+				tsec[i] = (char)HSHOSVF(jdsp->fs, designFreq, order, dB, overallGain, tc1 + i * nSec, tc2 + i * nSec, td0 + i * nSec, td1 + i * nSec, &dummy);
 			}
-			//printf("nSec: %d\n", jdsp->mEQ.sec[i]);
+			//printf("nSec: %d\n", tsec[i]);
 		}
+		jdsp->mEQ.iirPending = 1;
+		eq_publish_iir(jdsp);
 	}
 	jdsp->mEQ.operatingMode = operatingMode;
 	jdsp->mEQ.currentInterpolationMode = interpolationMode;
 }
 void MultimodalEqualizerEnable(JamesDSPLib *jdsp, char enable)
 {
+	/* [PATCHED-AuraDSP P-072] 延后的 IIR 发布在此重试（同 forceRefresh 口径）。 */
+	eq_publish_iir(jdsp);
 	if (jdsp->equalizerForceRefresh)
 	{
 		float *eqFil;
@@ -344,26 +413,39 @@ void MultimodalEqualizerProcess(JamesDSPLib *jdsp, size_t n)
 	}
 	else
 	{
+		/* [PATCHED-AuraDSP P-072] 块首一次性载入活动集（系数指针、
+		 * 步长、段数、总增益），块内只读该集；控制线程并发改写只落
+		 * 在非活动影子集，发布经 iirActive 原子翻转在本块首生效。
+		 * z1/z2 状态两集共享、按活动集步长索引（换代不清状态）。 */
+		const long setB = eq_iir_active_load(jdsp);
+		const float *c1 = setB ? jdsp->mEQ.c1S : jdsp->mEQ.c1;
+		const float *c2 = setB ? jdsp->mEQ.c2S : jdsp->mEQ.c2;
+		const float *d0 = setB ? jdsp->mEQ.d0S : jdsp->mEQ.d0;
+		const float *d1 = setB ? jdsp->mEQ.d1S : jdsp->mEQ.d1;
+		const char *sec = setB ? jdsp->mEQ.secS : jdsp->mEQ.sec;
+		const int nSec = setB ? jdsp->mEQ.nSecS : jdsp->mEQ.nSec;
+		const float overallGain = setB ? jdsp->mEQ.overallGainS
+					       : jdsp->mEQ.overallGain;
 		for (size_t smp = 0; smp < n; smp++)
 		{
 			float x1 = jdsp->tmpBuffer[0][smp];
 			float x2 = jdsp->tmpBuffer[1][smp];
 			for (int i = 0; i < NUMPTS - 1; i++)
 			{
-				for (char j = 0; j < jdsp->mEQ.sec[i]; j++)
+				for (char j = 0; j < sec[i]; j++)
 				{
-					float y1 = x1 - jdsp->mEQ.z1_AL[i * jdsp->mEQ.nSec + j] - jdsp->mEQ.z2_AL[i * jdsp->mEQ.nSec + j];
-					x1 = jdsp->mEQ.d0[i * jdsp->mEQ.nSec + j] * y1 + jdsp->mEQ.d1[i * jdsp->mEQ.nSec + j] * jdsp->mEQ.z1_AL[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.z2_AL[i * jdsp->mEQ.nSec + j];
-					jdsp->mEQ.z2_AL[i * jdsp->mEQ.nSec + j] = jdsp->mEQ.z2_AL[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.c2[i * jdsp->mEQ.nSec + j] * jdsp->mEQ.z1_AL[i * jdsp->mEQ.nSec + j];
-					jdsp->mEQ.z1_AL[i * jdsp->mEQ.nSec + j] = jdsp->mEQ.z1_AL[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.c1[i * jdsp->mEQ.nSec + j] * y1;
-					float y2 = x2 - jdsp->mEQ.z1_AR[i * jdsp->mEQ.nSec + j] - jdsp->mEQ.z2_AR[i * jdsp->mEQ.nSec + j];
-					x2 = jdsp->mEQ.d0[i * jdsp->mEQ.nSec + j] * y2 + jdsp->mEQ.d1[i * jdsp->mEQ.nSec + j] * jdsp->mEQ.z1_AR[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.z2_AR[i * jdsp->mEQ.nSec + j];
-					jdsp->mEQ.z2_AR[i * jdsp->mEQ.nSec + j] = jdsp->mEQ.z2_AR[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.c2[i * jdsp->mEQ.nSec + j] * jdsp->mEQ.z1_AR[i * jdsp->mEQ.nSec + j];
-					jdsp->mEQ.z1_AR[i * jdsp->mEQ.nSec + j] = jdsp->mEQ.z1_AR[i * jdsp->mEQ.nSec + j] + jdsp->mEQ.c1[i * jdsp->mEQ.nSec + j] * y2;
+					float y1 = x1 - jdsp->mEQ.z1_AL[i * nSec + j] - jdsp->mEQ.z2_AL[i * nSec + j];
+					x1 = d0[i * nSec + j] * y1 + d1[i * nSec + j] * jdsp->mEQ.z1_AL[i * nSec + j] + jdsp->mEQ.z2_AL[i * nSec + j];
+					jdsp->mEQ.z2_AL[i * nSec + j] = jdsp->mEQ.z2_AL[i * nSec + j] + c2[i * nSec + j] * jdsp->mEQ.z1_AL[i * nSec + j];
+					jdsp->mEQ.z1_AL[i * nSec + j] = jdsp->mEQ.z1_AL[i * nSec + j] + c1[i * nSec + j] * y1;
+					float y2 = x2 - jdsp->mEQ.z1_AR[i * nSec + j] - jdsp->mEQ.z2_AR[i * nSec + j];
+					x2 = d0[i * nSec + j] * y2 + d1[i * nSec + j] * jdsp->mEQ.z1_AR[i * nSec + j] + jdsp->mEQ.z2_AR[i * nSec + j];
+					jdsp->mEQ.z2_AR[i * nSec + j] = jdsp->mEQ.z2_AR[i * nSec + j] + c2[i * nSec + j] * jdsp->mEQ.z1_AR[i * nSec + j];
+					jdsp->mEQ.z1_AR[i * nSec + j] = jdsp->mEQ.z1_AR[i * nSec + j] + c1[i * nSec + j] * y2;
 				}
 			}
-jdsp->tmpBuffer[0][smp] = x1 * jdsp->mEQ.overallGain;
-		jdsp->tmpBuffer[1][smp] = x2 * jdsp->mEQ.overallGain;
+jdsp->tmpBuffer[0][smp] = x1 * overallGain;
+		jdsp->tmpBuffer[1][smp] = x2 * overallGain;
 		}
 	}
 	eq_inflight_inc(&jdsp->mEQ.convProcCount);

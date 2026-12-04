@@ -1,8 +1,12 @@
-"""完整载荷布局：ASIO 本体进根 + `driver/` 恒保留。
+"""完整载荷布局：驱动只进 `driver/`（含 ASIO 本体），根目录不放驱动。
 
 portable / setup 的临时副本与 staging 绿色目录本体共用这一份组装，保证
 三处布局逐字一致。缺资产一律 die——「三模式同口径」是细审 R-C L-6 的整改
 结论，不允许某条路径悄悄少件。
+
+布局口径（user 裁定 2026-12-02）：driver/ 只放驱动、桥与引擎放 App 同
+目录。ASIO 驱动旧版同时投放根目录（供向导按根路径注册）与 driver/，
+解压版出现两份 ASIO 驱动；向导规范路径已同步改到 driver/，根副本废止。
 """
 
 from __future__ import annotations
@@ -12,8 +16,8 @@ from pathlib import Path
 from ..common import die
 from ..paths import INSTALL_DRIVER_PS1
 from .driver import find_driver_dir
-from .driver_payload import copy2_overwrite, stage_driver_files
-from .toolchain import ASIO_DLL_NAME, find_asio_driver, resolve_apo_assets
+from .driver_payload import stage_driver_files
+from .toolchain import find_asio_driver, resolve_apo_assets
 
 
 def complete_payload_tree(work: Path, args, *, sign_warn_only: bool = False) -> None:
@@ -31,7 +35,6 @@ def complete_payload_tree(work: Path, args, *, sign_warn_only: bool = False) -> 
         raise die("找不到 VAIO 驱动产物目录（含 .sys 的目录）；"
                   "先在 Windows 构建驱动，或用 --driver-dir 指定")
 
-    copy2_overwrite(asio, work / ASIO_DLL_NAME)
     stage_driver_files(
         work / "driver", driver_dir, asio, INSTALL_DRIVER_PS1, apo,
         include_asio_dll=True,

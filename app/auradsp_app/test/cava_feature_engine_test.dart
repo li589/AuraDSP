@@ -14,15 +14,26 @@ void main() {
       expect(out64.length, 64);
     });
 
-    test('Perceptual equal loudness weighting boosts higher frequencies', () {
+    test('Uniform input stays spectrally flat (no HF tilt)', () {
+      // 2026-12-01 宾机复测缺陷②定罪后改钉：输入频带是引擎侧已按
+      // bin 数扣过峰值统计偏置的对数频带（bd33a54f），可视化层不得
+      // 再叠 CAVA 原始的 pow(f,0.85) 等响加权——那条曲线面向原始
+      // FFT bin，在已校正频带上构成重复补偿，实测高频相对抬升
+      // 最高约 +13 dB（主页/背景频谱不经此层故正常）。契约改为：
+      // 均匀输入 → 输出近似平坦，高低带比值不超 ±2 dB 量级。
       final engine = CavaFeatureEngine(barCount: 32, autosens: false);
-      // Uniform input across all frequencies
       final uniformInput = List.filled(32, 0.3);
-      final out = engine.process(uniformInput);
+      var out = engine.process(uniformInput);
+      // 再喂几帧让积分平滑收敛到稳态（各带同参数，比值不受影响）。
+      for (var i = 0; i < 10; i++) {
+        out = engine.process(uniformInput);
+      }
 
       expect(out.length, 32);
-      // Higher frequencies receive greater perceptual weighting than lower
-      expect(out[28], greaterThan(out[2]));
+      final ratioHigh = out[28] / out[2];
+      final ratioTop = out[31] / out[0];
+      expect(ratioHigh, inInclusiveRange(0.75, 1.33));
+      expect(ratioTop, inInclusiveRange(0.75, 1.33));
     });
 
     test('Gravity falloff and integral smoothing create continuous decay', () {

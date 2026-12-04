@@ -164,11 +164,11 @@ def assert_passthrough_row(f, stage, amps, tol=TOL, label=""):
     check(ok, f"{label}stage_ch[{stage}] 逐声道 == 输入幅值 ±{tol}dB")
 
 
-# 第四十九轮 S1 分工：vendor 索引级中走自研 MC 处理的六级已补接
-# 逐声道 tap（sample_stage_mc_vendor），全关直通态下 [2..7] 应为
-# 输入幅值实测；其余六级为立体声对本性（vendor 核心只处理
-# FL/FR 对），[2..7] 恒 -120 诚实暗列。两组 [0]/[1] 均须与
-# stage_levels_l/r 逐位一致（tap 镜像同源）。
+# 第四十九轮 S1 + Batch 2 B2-R2 分工：vendor 索引级中走自研 MC 处理的
+# 六级已补接逐声道 tap（sample_stage_mc_vendor）；立体声对本性六级
+# （kMcVendorTailStages = {2, 5, 6, 7, 8, 9}）在全关直通与非 FL/FR
+# 环绕声道同样按直通电平写实（B2-R2），全 8 路不再保留上一块的陈旧值
+# 或虚假静音。两组 [0]/[1] 均须与 stage_levels_l/r 逐位一致。
 TAPPED_VENDOR = (0, 1, 3, 4, 10, 11)
 PAIR_VENDOR = (2, 5, 6, 7, 8, 9)
 
@@ -180,21 +180,16 @@ def assert_vendor_rows(f, amps):
                 ch_level(f, i, 1) != f.stage_levels_r[i]:
             ok = False
             print(f"      vendor[{i}] [0]/[1] 与 L/R 列不一致")
-        if i in TAPPED_VENDOR:
+        if i in TAPPED_VENDOR or i in PAIR_VENDOR:
             for c in range(2, len(amps)):
                 got = ch_level(f, i, c)
                 if abs(got - db(amps[c])) > TOL:
                     ok = False
+                    kind = "补接级" if i in TAPPED_VENDOR else "直通写实级"
                     print(f"      vendor[{i}] ch{c}: got {got:.2f} "
-                          f"want {db(amps[c]):.2f}（补接级应逐声道实测）")
-        else:
-            for c in range(2, 8):
-                if ch_level(f, i, c) != -120.0:
-                    ok = False
-                    print(f"      vendor[{i}] ch{c}: got {ch_level(f, i, c):.2f} "
-                          f"want -120（对级诚实暗列）")
-    check(ok, "vendor 段 r49 分工：补接级 [2..7] 逐声道实测 + "
-              "对级恒 -120；[0]/[1] 逐位一致")
+                          f"want {db(amps[c]):.2f}（{kind}应逐声道实测）")
+    check(ok, "vendor 段 r49/B2-R2 口径：12 级 [2..7] 全声道写实实测；"
+              "[0]/[1] 与 L/R 逐位一致")
 
 
 # ---------------------------------------------------------------- [0] ABI 门禁
@@ -232,7 +227,7 @@ if f:
         check(abs(ch_level(f, st, 0) - f.stage_levels_l[st]) < 1e-6 and
               abs(ch_level(f, st, 1) - f.stage_levels_r[st]) < 1e-6,
               f"stage_ch[{st}][0]/[1] == stage_levels_l/r[{st}]")
-    # vendor 段：r49 分工口径（补接级逐声道实测 / 对级诚实暗列）
+    # vendor 段：r49 / B2-R2 分工口径（全 12 级均逐声道写实实测）
     assert_vendor_rows(f, amps8)
     # GR 槽：全 -120
     okg = all(ch_level(f, i, c) == -120.0 for i in range(24, 30) for c in range(8))

@@ -143,9 +143,13 @@ class _ArbmagCardState extends State<_ArbmagCard> {
           ? () => m.refreshComponentLatency('arbmag')
           : null,
       latencyTick: m.getComponentLatencyTick('arbmag'),
-      trailing: AuraSwitch(
-        value: m.arbmagOn,
-        onChanged: m.setArbmagEnabled,
+      trailing: Opacity(
+        opacity: m.systemFxCardBlocked('arbmag') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: m.systemFxCardBlocked('arbmag') ? false : m.arbmagOn,
+          onChanged:
+              m.systemFxCardBlocked('arbmag') ? null : m.setArbmagEnabled,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -158,35 +162,59 @@ class _ArbmagCardState extends State<_ArbmagCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 2. 经典目标预设芯片栏
-          Wrap(
-            spacing: AuraSpace.sm,
-            runSpacing: AuraSpace.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          // 2. 预设下拉（左「预设」+ 右下拉）：选中项由 arbmagString 派生，
+          //    导入/粘贴/代码应用/全局预设覆盖后自动切换；与三预设不一致
+          //    时显示「自定义」，杜绝多段编辑器曾出现的选中态与曲线脱节。
+          Row(
             children: [
-              AuraChoiceChip(
-                label: l.arbmagPresetFlat,
-                selected: m.arbmagString == _kPresetFlat || m.arbmagString.isEmpty,
-                onTap: () {
-                  m.setArbmagString(_kPresetFlat);
-                  _codeCtrl.text = _kPresetFlat;
-                },
-              ),
-              AuraChoiceChip(
-                label: l.arbmagPresetHarman,
-                selected: m.arbmagString == _kPresetHarman,
-                onTap: () {
-                  m.setArbmagString(_kPresetHarman);
-                  _codeCtrl.text = _kPresetHarman;
-                },
-              ),
-              AuraChoiceChip(
-                label: l.arbmagPresetDiffuse,
-                selected: m.arbmagString == _kPresetDiffuse,
-                onTap: () {
-                  m.setArbmagString(_kPresetDiffuse);
-                  _codeCtrl.text = _kPresetDiffuse;
-                },
+              Text(l.reverbPreset, style: labelOf(p, color: p.text)),
+              const Spacer(),
+              SizedBox(
+                width: context.isMobile ? 148 : 180,
+                child: AuraDropdown<String>(
+                  value: m.arbmagString == _kPresetHarman
+                      ? 'harman'
+                      : m.arbmagString == _kPresetDiffuse
+                          ? 'diffuse'
+                          : (m.arbmagString == _kPresetFlat ||
+                                  m.arbmagString.isEmpty)
+                              ? 'flat'
+                              : 'custom',
+                  items: [
+                    DropdownMenuItem(
+                      value: 'flat',
+                      child: Text(l.arbmagPresetFlat),
+                    ),
+                    DropdownMenuItem(
+                      value: 'harman',
+                      child: Text(l.arbmagPresetHarman),
+                    ),
+                    DropdownMenuItem(
+                      value: 'diffuse',
+                      child: Text(l.arbmagPresetDiffuse),
+                    ),
+                    DropdownMenuItem(
+                      value: 'custom',
+                      child: Text(l.reverbCustom),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    switch (v) {
+                      case 'flat':
+                        m.setArbmagString(_kPresetFlat);
+                        _codeCtrl.text = _kPresetFlat;
+                      case 'harman':
+                        m.setArbmagString(_kPresetHarman);
+                        _codeCtrl.text = _kPresetHarman;
+                      case 'diffuse':
+                        m.setArbmagString(_kPresetDiffuse);
+                        _codeCtrl.text = _kPresetDiffuse;
+                      default:
+                        // 「自定义」是曲线状态的呈现，不是可应用的预设。
+                        break;
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -503,64 +531,75 @@ class _ArbmagAdvanced extends StatelessWidget {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 2. 工具栏：[应用代码] [导入文件] [从剪贴板粘贴] [清空]
+          // 2. 工具栏：[清空曲线] …右对齐 [应用] [导入] [粘贴]
+          //    三枚动作按钮统一 30 高 / 12 号字 / 同内边距，文案精简；
+          //    窄屏放不下时整组按 Wrap 规则换行，仍保持右对齐。
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: codeCtrl,
             builder: (context, value, _) {
               final canApply = _hasValidCode;
-              return Row(
+              const btnSize = Size(0, 30);
+              const btnPad = EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+              const btnText = TextStyle(fontSize: 12);
+              return Wrap(
+                spacing: AuraSpace.sm,
+                runSpacing: AuraSpace.xs,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  // 主动作保留 accent 实底（应用侧对话框主按钮惯例），
-                  // 但几何尺寸与其余 OutlinedButton.icon 兄弟统一：
-                  // 同 padding(10,8)、同字号 12 常规字重、不设 minimumSize
-                  // 覆盖（统一默认 36 高）、配 14px 图标。
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: canApply ? p.accent : p.panelRaised,
-                      foregroundColor: canApply ? p.accentContrast : p.textDim,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    icon: const Icon(Icons.check_rounded, size: 14),
-                    label: Text(l.arbmagApply),
-                    onPressed: canApply ? () => onApplyCode(codeCtrl.text) : null,
-                  ),
-                  const SizedBox(width: AuraSpace.sm),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.text,
-                      side: BorderSide(color: p.hairline),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    icon: const Icon(Icons.file_upload_outlined, size: 14),
-                    label: Text(l.arbmagImport),
-                    onPressed: onImportFile,
-                  ),
-                  const SizedBox(width: AuraSpace.sm),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.text,
-                      side: BorderSide(color: p.hairline),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    icon: const Icon(Icons.content_paste_rounded, size: 14),
-                    label: Text(l.arbmagPaste),
-                    onPressed: onPasteClipboard,
-                  ),
-                  const Spacer(),
                   if (m.arbmagString.isNotEmpty || codeCtrl.text.isNotEmpty)
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         foregroundColor: p.textDim,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        textStyle: const TextStyle(fontSize: 12),
+                        minimumSize: btnSize,
+                        padding: btnPad,
+                        textStyle: btnText,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       icon: const Icon(Icons.clear_all_rounded, size: 14),
                       label: Text(l.arbmagClear),
                       onPressed: onClear,
                     ),
+                  // 主动作保留 accent 实底（应用侧对话框主按钮惯例）。
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: canApply ? p.accent : p.panelRaised,
+                      foregroundColor: canApply ? p.accentContrast : p.textDim,
+                      minimumSize: btnSize,
+                      padding: btnPad,
+                      textStyle: btnText,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.check_rounded, size: 14),
+                    label: Text(l.arbmagApply),
+                    onPressed: canApply ? () => onApplyCode(codeCtrl.text) : null,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.text,
+                      side: BorderSide(color: p.hairline),
+                      minimumSize: btnSize,
+                      padding: btnPad,
+                      textStyle: btnText,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.file_upload_outlined, size: 14),
+                    label: Text(l.arbmagImport),
+                    onPressed: onImportFile,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.text,
+                      side: BorderSide(color: p.hairline),
+                      minimumSize: btnSize,
+                      padding: btnPad,
+                      textStyle: btnText,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.content_paste_rounded, size: 14),
+                    label: Text(l.arbmagPaste),
+                    onPressed: onPasteClipboard,
+                  ),
                 ],
               );
             },

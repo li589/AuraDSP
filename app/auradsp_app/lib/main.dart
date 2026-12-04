@@ -11,11 +11,13 @@ import 'package:flutter/material.dart';
 
 import 'core/debug/debug_trace.dart';
 import 'core/design.dart';
+import 'core/io/resource_unpacker.dart';
 import 'core/presets.dart';
 import 'core/state.dart';
 import 'core/theme.dart';
 import 'core/ui_helpers.dart';
 import 'platform/adapters.dart';
+import 'platform/platform_profile.dart';
 import 'engine/debug_log.dart';
 import 'features/debug/debug_hud.dart';
 import 'features/notice_host.dart';
@@ -75,6 +77,22 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         PlatformAdapters.instance.window.setVisible(true);
       }
     }
+    // 前台服务：Android 离开前台时保活；回到前台即可收（真处理音频时例外）。
+    // M-A3 教训：MediaProjection 授权返回时 onActivityResult 早于 onResume，
+    // 若这一支把服务停掉，刚起步的捕获会被一起销毁（系统随后回调 onStop）。
+    // 因此捕获占用期间一律不停——真源在 AppModel.captureEngaged。
+    // 非 Android 平台注入的是 NullForegroundService（supported=false），零副作用。
+    final keepAlive = PlatformAdapters.instance.foregroundService;
+    if (keepAlive.supported) {
+      if (state == AppLifecycleState.paused) {
+        unawaited(keepAlive.start());
+      } else if (state == AppLifecycleState.resumed) {
+        final m = _model;
+        if (m == null || !m.captureEngaged) {
+          unawaited(keepAlive.stop());
+        }
+      }
+    }
   }
 
   ThemeData _themeFor(AppModel m) {
@@ -89,12 +107,29 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   }
 
   Future<void> _boot() async {
+    final adapters = PlatformAdapters.instance;
+    // Android 等沙箱平台需在首帧加载 ConfigManager / DefaultsLayer 前注入
+    // 私有存储目录（filesDir），避免 HOME 缺失回落到可被清理的系统缓存目录。
+    await adapters.storage.init();
+    PlatformProfile.configureStorageDirs(
+      configDir: adapters.storage.configBaseDir,
+      dataDir: adapters.storage.dataBaseDir,
+      builtinResourcesDir: adapters.storage.builtinResourcesDir,
+    );
+    // Android M-A2：首启把随 APK 的轻量资源包解到私有目录并写 builtin_dirs.json。
+    // 必须在 AppModel 构造前完成——BuiltinDirs 进程内缓存首次读取结果。
+    // 失败不阻塞启动：只是没有内置资源，UI 仍可进入（版本戳已清，下次重试）。
+    final resourceUnpack = await ResourceUnpacker.ensureUnpacked();
+    if (!resourceUnpack.ok) {
+      // 统一调试出口（smoke_debug_policy：禁止直接 print/debugPrint）。
+      dbgLog('[resources] unpack failed: $resourceUnpack');
+      DebugTrace.instance.log('error', 'RESOURCES: unpack failed');
+    }
     // 出厂预设/默认基线资产预载：rootBundle 只有异步 API，而 listAll→
     // ensureInitialized 与 apply 全量复写都在同步路径。必须在 AppModel
     // 构造前完成，否则会话恢复/预设读取拿不到资产数据。
     await PresetLibrary.preloadFactoryAssets();
     // 托盘/关窗拦截（非核心路径：失败不阻塞启动，仅不提供托盘）
-    final adapters = PlatformAdapters.instance;
     final startInTray =
         widget.args.contains('--tray') ||
         widget.args.contains('-tray') ||
@@ -112,6 +147,11 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         pluginDirs: adapters.pluginDirs,
         registry: adapters.registry,
         windowsSystem: adapters.windowsSystem,
+        audioCapture: adapters.audioCapture,
+        audioDevices: adapters.audioDevices,
+        shizuku: adapters.shizuku,
+        rootEffect: adapters.rootEffect,
+        systemFx: adapters.systemFx,
       ),
     );
   }

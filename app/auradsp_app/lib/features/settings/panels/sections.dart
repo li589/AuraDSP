@@ -96,6 +96,10 @@ class _IoConfigPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Android（Batch 1 B1-T4）：独立 DSP 核心态 + Root/Rootless/USB DAC 预留说明。
+    if (PlatformProfile.isAndroid) {
+      return _AndroidIoPanel(model: model);
+    }
     // Linux（ADR-012 D-5/D-6）：设备面只有 PulseAudio sink/source，
     // 提前返回 Linux 形态（理由同原 _DynamicAudioPanel 注释）。
     if (PlatformProfile.isLinux) {
@@ -365,6 +369,88 @@ class _LinuxDriverBlocks extends StatelessWidget {
               model.linuxDriverLoaded ? p.success : p.textDim,
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/* ---- Android I/O 与驱动状态块（Batch 1 B1-T4） ---- */
+
+class _AndroidIoPanel extends StatelessWidget {
+  final AppModel model;
+  const _AndroidIoPanel({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final modeText = switch (AndroidProcessingMode.fromId(model.audioMode)) {
+      AndroidProcessingMode.rootClassic => l.androidModeRoot,
+      AndroidProcessingMode.rootEnhanced => l.androidModeRootEnhanced,
+      AndroidProcessingMode.rootlessShizuku => l.androidModeShizuku,
+      _ => l.androidModeRootless,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _InfoRow(l.androidCaptureLabel, modeText, labelWidth: 118),
+        _InfoRow(
+          l.androidUsbDacTitle,
+          l.androidUsbDacReserved,
+          labelWidth: 118,
+        ),
+        const SizedBox(height: AuraSpace.xs),
+        Text(
+          l.androidPendingServiceHint,
+          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+        ),
+      ],
+    );
+  }
+}
+
+class _AndroidDriverBlocks extends StatelessWidget {
+  final AppModel model;
+  const _AndroidDriverBlocks({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final info = model.info;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DriverBlock(
+          title: l.androidBackendEngineTitle,
+          lines: [
+            _DriverStatus(
+              info != null
+                  ? l.androidEngineReadyStatus
+                  : l.androidEngineLoadingStatus,
+              info != null ? p.success : p.textDim,
+            ),
+            if (info != null)
+              _DriverDetail('ABI v${info.abi} · ${info.version}'),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        _DriverBlock(
+          title: l.androidRootModuleTitle,
+          lines: [
+            _DriverStatus(
+              model.androidModeProbe.moduleInstalled
+                  ? l.androidRootModuleInstalled
+                  : l.androidRootModulePending,
+              model.androidModeProbe.moduleInstalled ? p.success : p.textDim,
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        _DriverBlock(
+          title: l.androidUsbDacTitle,
+          lines: [_DriverStatus(l.androidUsbDacReserved, p.textDim)],
         ),
       ],
     );
@@ -833,7 +919,7 @@ class _ApoEndpointListState extends State<_ApoEndpointList> {
           child: ScrollTrap(
             child: Scrollbar(
             controller: _ctrl,
-            thumbVisibility: widget.endpoints.length > 5,
+            // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
             child: SingleChildScrollView(
               controller: _ctrl,
               // 滚轮门控（第五十六轮 S2）：列表可滚时滚轮只滚

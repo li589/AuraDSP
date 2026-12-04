@@ -62,6 +62,13 @@ PLATFORM_ANY = {
     # 2026-11-20 重校：源表改从 CMake 派生（初版按 D-7 裁剪建模，已随
     # 2026-11-02 插件宿主立项过期），真实闭包 134 文件 + 可达头 66 纳入扫描。
     "smoke_linux_source_table.py",
+    # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 NDK 合约门禁。
+    "smoke_android_source_table.py",
+    # M-A2/M-A3/B5 补登（2026-12-04，review finding-5）：三个 Android 契约
+    # 门禁此前只在磁盘、未入执行清单——纯源码/资源扫描，任意平台可跑。
+    "smoke_android_capture.py",
+    "smoke_android_resource_pack.py",
+    "smoke_android_runtime_base.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -158,6 +165,8 @@ PLATFORM_WINDOWS = {
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
     "smoke_eel_matrix_safety.py",
+    # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
+    "smoke_liveprog_iir_guard.py",
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
@@ -225,8 +234,24 @@ PLATFORM_WINDOWS = {
     "smoke_spatial.py",
     "smoke_spatial_binaural.py",
     "smoke_exciter.py",
+    "smoke_exciter_even.py",
     "smoke_fx_gain.py",
     "smoke_arbmag.py",
+    "smoke_arbmag_freqpoints.py",
+    "smoke_iir_shadow_contract.py",
+    "smoke_vb_replace_backfill.py",
+    "smoke_vb_geometry_convergence.py",
+    "smoke_vb_viz_merge_gate.py",
+    "smoke_vaio_retry_cancel.py",
+    "smoke_capture_auto_channels.py",
+    "smoke_dll_search_order.py",
+    "smoke_oversample_latency.py",
+    "smoke_psycho_mc.py",
+    "smoke_factory_presets.py",
+    "smoke_reverb_rate_consistency.py",
+    "smoke_comp_workblock_depth.py",
+    "smoke_mc_comp_gr.py",
+    "smoke_post_trim_scope.py",
     "smoke_string_readback.py",
     "smoke_gate_deesser.py",
     "smoke_dyneq.py",
@@ -282,6 +307,7 @@ PLATFORM_WINDOWS = {
     "smoke_spatial_fdn_removed.py",
     "smoke_mc_comp_persch.py",
     "smoke_mc_comp_rate.py",
+    "smoke_mc_comp_binaural_rate.py",
     "smoke_bass_mode_resend.py",
     "smoke_apo_mode_retry.py",
     "smoke_apo_loadengine_clear.py",
@@ -372,6 +398,8 @@ def run_smoke_tests():
         "smoke_liveprog_gmem.py",
         # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
         "smoke_eel_matrix_safety.py",
+        # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
+        "smoke_liveprog_iir_guard.py",
         "smoke_viz_lowfreq.py",
         "smoke_viz_multichannel.py",
         # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
@@ -588,6 +616,13 @@ def run_smoke_tests():
         # 2026-11-20 重校：闭包从 CMake 派生（插件子系统 2026-11-02 立项后
         # 默认 ON），真实源表 + 可达本地头的守卫感知 Win32 扫描。
         "smoke_linux_source_table.py",
+        # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 16KB/符号契约门禁。
+        "smoke_android_source_table.py",
+        # 补登（2026-12-04，review finding-5）：捕获独占/Shizuku、资源包、
+        # SAF/前台服务组合根三条 Android 契约门禁，纯源码/资源扫描。
+        "smoke_android_capture.py",
+        "smoke_android_resource_pack.py",
+        "smoke_android_runtime_base.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
@@ -633,8 +668,24 @@ def run_smoke_tests():
     "smoke_spatial.py",
     "smoke_spatial_binaural.py",
     "smoke_exciter.py",
+    "smoke_exciter_even.py",
     "smoke_fx_gain.py",
     "smoke_arbmag.py",
+    "smoke_arbmag_freqpoints.py",
+    "smoke_iir_shadow_contract.py",
+    "smoke_vb_replace_backfill.py",
+    "smoke_vb_geometry_convergence.py",
+    "smoke_vb_viz_merge_gate.py",
+    "smoke_vaio_retry_cancel.py",
+    "smoke_capture_auto_channels.py",
+    "smoke_dll_search_order.py",
+    "smoke_oversample_latency.py",
+    "smoke_psycho_mc.py",
+    "smoke_factory_presets.py",
+    "smoke_reverb_rate_consistency.py",
+    "smoke_comp_workblock_depth.py",
+    "smoke_mc_comp_gr.py",
+    "smoke_post_trim_scope.py",
     "smoke_string_readback.py",
     "smoke_gate_deesser.py",
     "smoke_dyneq.py",
@@ -740,6 +791,7 @@ def run_smoke_tests():
     "smoke_spatial_fdn_removed.py",
     "smoke_mc_comp_persch.py",
     "smoke_mc_comp_rate.py",
+    "smoke_mc_comp_binaural_rate.py",
     "smoke_bass_mode_resend.py",
     "smoke_apo_mode_retry.py",
     "smoke_apo_loadengine_clear.py",

@@ -23,10 +23,31 @@
     },
     {
       "name": "android-arm64",
-      "displayName": "Android arm64-v8a (占位)",
-      "description": "占位：NDK 工具链未接入根 CMake，core/android/*/build*.sh 仍独立走 NDK clang；本轮不构建。",
+      "displayName": "Android arm64-v8a (NDK / Ninja)",
+      "description": "B1-T2 接入（2026-12-03）：需设置 ANDROID_NDK_HOME（或 ANDROID_NDK），构建纯 C ABI 引擎 libauradsp_engine.so（16KB 页对齐）。",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/android/arm64-v8a"
+      "binaryDir": "${sourceDir}/build/android/arm64-v8a",
+      "toolchainFile": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-26",
+        "ANDROID_STL": "c++_static",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "android-armeabi-v7a",
+      "displayName": "Android armeabi-v7a (NDK / Ninja)",
+      "description": "B1-T2 接入（2026-12-03）：需设置 ANDROID_NDK_HOME，构建 32 位 ARM Android 引擎。",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android/armeabi-v7a",
+      "toolchainFile": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "ANDROID_ABI": "armeabi-v7a",
+        "ANDROID_PLATFORM": "android-26",
+        "ANDROID_STL": "c++_static",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -49,6 +70,14 @@
       "name": "linux-x64-debug",
       "configurePreset": "linux-x64",
       "configuration": "Debug"
+    },
+    {
+      "name": "android-arm64-release",
+      "configurePreset": "android-arm64"
+    },
+    {
+      "name": "android-armeabi-v7a-release",
+      "configurePreset": "android-armeabi-v7a"
     }
   ]
 }

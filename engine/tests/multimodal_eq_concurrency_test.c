@@ -147,8 +147,213 @@ static int RunRefreshRace(void) {
     return 0;
 }
 
+/* R-C06: IIR path (operatingMode>0) coefficient tearing hammer.
+ * The control thread republishes two opposite mild zigzag designs
+ * while alternating operatingMode 1<->3 (so the section stride and
+ * counts change too), while the process thread filters a bounded
+ * live signal. A torn read mixes two designs' coefficients, strides
+ * or section counts mid-block and can form unstable poles: output
+ * must stay finite and bounded at all times, and the final
+ * committed design must be the one audible afterwards. The iir_st
+ * control case proves the same sequence is bounded when updates
+ * land between blocks. */
+static float g_iir_bound = 24.0f; /* mild soak bound; see RunIirRace */
+
+static void* IirProcessLoop(void* arg) {
+    JamesDSPLib* jdsp = (JamesDSPLib*)arg;
+    TestStore(&g_started, 1);
+    unsigned long ph = 0;
+    while (!TestLoad(&g_stop)) {
+        for (int i = 0; i < 256; ++i) {
+            const double t = (double)(ph + (unsigned long)i) / 48000.0;
+            const float v = (float)(0.6 * sin(6.283185307179586 * 997.0 * t) +
+                                    0.3 * sin(6.283185307179586 * 331.0 * t));
+            jdsp->tmpBuffer[0][i] = v;
+            jdsp->tmpBuffer[1][i] = v;
+        }
+        ph += 256;
+        MultimodalEqualizerProcess(jdsp, 256);
+        for (int i = 0; i < 256; ++i) {
+            const float a = jdsp->tmpBuffer[0][i];
+            const float b = jdsp->tmpBuffer[1][i];
+            if (!isfinite(a) || !isfinite(b) || fabsf(a) > g_iir_bound ||
+                fabsf(b) > g_iir_bound) {
+                TestStore(&g_stop, 1);
+                TestStore(&g_failed, 1);
+                break;
+            }
+        }
+    }
+    return NULL;
+}
+
+static double SteadyGainDb(JamesDSPLib* jdsp, double freqHz) {
+    double acc = 0.0;
+    long cnt = 0;
+    for (int blk = 0; blk < 60; ++blk) {
+        for (int i = 0; i < 256; ++i) {
+            const double t = (double)(blk * 256 + i) / 48000.0;
+            const float v = (float)(0.5 * sin(6.283185307179586 * freqHz * t));
+            jdsp->tmpBuffer[0][i] = v;
+            jdsp->tmpBuffer[1][i] = v;
+        }
+        MultimodalEqualizerProcess(jdsp, 256);
+        if (blk >= 50) {
+            for (int i = 0; i < 256; ++i) {
+                acc += (double)jdsp->tmpBuffer[0][i] * jdsp->tmpBuffer[0][i];
+                ++cnt;
+            }
+        }
+    }
+    const double rms = sqrt(acc / (double)cnt);
+    return 20.0 * log10(rms / (0.5 / sqrt(2.0)));
+}
+
+static int RunIirRace(void) {
+    JamesDSPGlobalMemoryAllocation();
+    JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jdsp) return 1;
+    const int rc = JamesDSPInit(jdsp, 256, 48000.0f);
+    if (rc != 1) {
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
+    FillAxis(freq, gainA);
+    /* Mild zigzags (+/-3 dB points, +/-6 dB shelves), operatingMode
+     * alternates 1<->3 so nSec/sec — the stride and loop bounds —
+     * are in play; bound 24 is ~19x the single-thread control peak
+     * (1.237). This is a soak, not a tearing discriminator: torn
+     * mixtures of mild designs stay bounded, and with extreme
+     * designs (+/-12 dB zigzags) the output magnitude under rapid
+     * republishing is dominated by state-pumping transients of the
+     * shared z1/z2 state (single-thread peaks 153 @ 4-block flips,
+     * 4280 @ 1-block flips; pre- and post-fix races both reach
+     * ~1e5..1e6, all finite) — no bound separates tearing from
+     * legitimate switching transients there. The tearing guarantee
+     * is therefore pinned by the source contract smoke
+     * (smoke_iir_shadow_contract.py): control writes only the
+     * inactive set, publish is a guarded atomic flip, RT loads the
+     * active set once per block. */
+    for (int i = 0; i < NUMPTS; ++i) {
+        gainA[i] = (i & 1) ? -3.0 : 3.0;
+        gainB[i] = -gainA[i];
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainA);
+    MultimodalEqualizerEnable(jdsp, 1);
+    TestStore(&g_stop, 0);
+    TestStore(&g_started, 0);
+    TestStore(&g_failed, 0);
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, IirProcessLoop, jdsp) != 0) {
+        JamesDSPFree(jdsp);
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    while (!TestLoad(&g_started)) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
+    }
+    for (int i = 0; i < 20000 && !TestLoad(&g_failed); ++i)
+        MultimodalEqualizerAxisInterpolation(jdsp, 0, (i & 1) ? 3 : 1,
+                                             freq, (i & 1) ? gainB : gainA);
+    TestStore(&g_stop, 1);
+    pthread_join(thread, NULL);
+    const int failed = TestLoad(&g_failed);
+    /* Final commit must be audible: flat +12 dB then flat -12 dB. */
+    double flat[NUMPTS];
+    for (int i = 0; i < NUMPTS; ++i) flat[i] = 12.0;
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, flat);
+    const double gUp = SteadyGainDb(jdsp, 1000.0);
+    for (int i = 0; i < NUMPTS; ++i) flat[i] = -12.0;
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 2, freq, flat);
+    const double gDown = SteadyGainDb(jdsp, 1000.0);
+    JamesDSPFree(jdsp);
+    free(jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    if (failed) {
+        fprintf(stderr, "FAIL: IIR coefficient race produced invalid output\n");
+        return 1;
+    }
+    if (gUp < 9.0 || gDown > -9.0) {
+        fprintf(stderr, "FAIL: IIR final commit not audible: +12 -> %.2f dB, "
+                        "-12 -> %.2f dB\n", gUp, gDown);
+        return 1;
+    }
+    puts("multimodal EQ IIR race: completed without invalid output");
+    return 0;
+}
+
+/* Control case for race_iir: identical zigzag designs and signal,
+ * but updates land strictly between blocks on one thread (the
+ * strongest semantics any publish discipline can guarantee). If
+ * this explodes, the designs themselves are unstable and the
+ * hammer bound/design must be softened; if it stays bounded, the
+ * race failure is genuinely tearing. */
+static int RunIirSingleThread(void) {
+    JamesDSPGlobalMemoryAllocation();
+    JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jdsp) return 1;
+    const int rc = JamesDSPInit(jdsp, 256, 48000.0f);
+    if (rc != 1) {
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS];
+    FillAxis(freq, gainA);
+    for (int i = 0; i < NUMPTS; ++i) {
+        gainA[i] = (i & 1) ? -3.0 : 3.0;
+        gainB[i] = -gainA[i];
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainA);
+    MultimodalEqualizerEnable(jdsp, 1);
+    unsigned long ph = 0;
+    int bad = 0;
+    float peak = 0.0f;
+    for (int it = 0; it < 4000 && !bad; ++it) {
+        MultimodalEqualizerAxisInterpolation(jdsp, 0, (it & 1) ? 3 : 1,
+                                             freq, (it & 1) ? gainB : gainA);
+        for (int blk = 0; blk < 4 && !bad; ++blk) {
+            for (int i = 0; i < 256; ++i) {
+                const double t = (double)(ph + (unsigned long)i) / 48000.0;
+                const float v = (float)(0.6 * sin(6.283185307179586 * 997.0 * t) +
+                                        0.3 * sin(6.283185307179586 * 331.0 * t));
+                jdsp->tmpBuffer[0][i] = v;
+                jdsp->tmpBuffer[1][i] = v;
+            }
+            ph += 256;
+            MultimodalEqualizerProcess(jdsp, 256);
+            for (int i = 0; i < 256; ++i) {
+                const float a = jdsp->tmpBuffer[0][i];
+                if (!isfinite(a)) bad = 1;
+                else if (fabsf(a) > peak) peak = fabsf(a);
+                if (peak > 24.0f) bad = 1;
+            }
+        }
+    }
+    JamesDSPFree(jdsp);
+    free(jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    if (bad) {
+        fprintf(stderr, "FAIL: IIR zigzag designs unstable even "
+                        "single-threaded (peak %.3f)\n", (double)peak);
+        return 1;
+    }
+    printf("multimodal EQ IIR single-thread control: bounded "
+           "(peak %.3f)\n", (double)peak);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
+    if (strcmp(mode, "race_iir") == 0) return RunIirRace();
+    if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
     return RunFrozenUpdate();
 }

@@ -140,6 +140,23 @@ class MediaSyncService {
   /// 平台媒体会话是否可用（UI 状态文案据此区分 unsupported 与 noMedia）。
   bool get hasSystemMediaSession => _hasSystemMediaSession;
 
+  /// 需要用户额外授权的平台能力（Android 通知使用权）。
+  MediaSessionPermission? get _permission {
+    final Object p = _provider;
+    return p is MediaSessionPermission ? p : null;
+  }
+
+  bool get needsSessionPermission => _permission?.needsPermission ?? false;
+
+  /// 授权状态（仅 Android 非空）；UI 监听它以隐藏授权按钮。
+  ValueListenable<bool>? get sessionPermission =>
+      _permission?.permissionGranted;
+
+  /// 打开系统授权页（Android 通知使用权）。
+  Future<void> openSessionPermissionSettings() async {
+    await _permission?.openPermissionSettings();
+  }
+
   /// 启动系统媒体传输控制 (SMTC / MPRIS) 监听，自动绑定歌词
   void startAutoSync() {
     if (_sessionSub == null) {
