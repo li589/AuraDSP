@@ -515,8 +515,10 @@ class StateBadge extends StatelessWidget {
     final (text, color) = switch (engineState) {
       2 => (l.stateError, p.error),
       _ when bypass => (l.stateBypass, p.textDim),
-      0 => (l.stateIdle, p.textDim),
-      _ => live ? (l.stateProcessing, p.success) : (l.stateIdle, p.textDim),
+      // 活体信号（捕获/系统全局/Root attach）优先于 engineState==0 的空闲判定：
+      // 系统全局模式下本地引擎不接线，但系统输出确实在被处理。
+      _ when live => (l.stateProcessing, p.success),
+      _ => (l.stateIdle, p.textDim),
     };
     return Container(
       height: 28,
