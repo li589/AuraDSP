@@ -108,6 +108,7 @@ extension AudioAndroidState on AppModel {
   /// attach 失败按短码翻译，绝不留下「开关亮着但没在处理」的假象。
   Future<void> _toggleRootEffect(AndroidProcessingMode mode) async {
     if (rootEffectAttached) {
+      _stopRootVizPolling();
       await rootEffect.detach();
       rootEffectAttached = false;
       _setBypass(true);
@@ -137,8 +138,10 @@ extension AudioAndroidState on AppModel {
       // 从引擎缺省链起步，不回放就等于「接了效果但全是默认值」。
       // 回放走的 setParam 会经 send() 路由到本效果实例。
       unawaited(replaySessionToEngine());
+      _startRootVizPolling();
       postNotice('已接管系统全局音频（Root 经典模式）', level: NoticeLevel.info);
     } else {
+      _stopRootVizPolling();
       postNotice(_rootEffectErrorText(r.error), level: NoticeLevel.warning);
     }
     _notifyUi();
@@ -172,6 +175,7 @@ extension AudioAndroidState on AppModel {
 
   /// 静默释放 Root 效果（模式切走时用，不打扰用户）。
   Future<void> _detachRootEffectQuiet() async {
+    _stopRootVizPolling();
     await rootEffect.detach();
     if (!rootEffectAttached) return;
     rootEffectAttached = false;
@@ -187,6 +191,86 @@ extension AudioAndroidState on AppModel {
     captureExclusive = false;
     _setBypass(true);
     _notifyUi();
+  }
+
+  // ---- Root 经典模式 viz 反向上行（2026-12-04） ----
+  //
+  // Root 模式 DSP 在效果 HAL 进程运行，本地 isolate 不处理系统音频，
+  // 拿不到 viz 帧（表现为电平恒 -∞、频谱/可视化全黑）。attach 期间按
+  // 40ms 轮询 HAL 的 `viz.frame`（engine auradsp_viz_frame），投进与
+  // isolate 完全相同的 viz 事件路径——显示、看门狗、声道宽零分叉。
+
+  static const int _rootVizPollMs = 40;
+
+  void _startRootVizPolling() {
+    _rootVizPollTimer?.cancel();
+    _rootVizPollTimer = Timer.periodic(
+      const Duration(milliseconds: _rootVizPollMs),
+      (_) => unawaited(_pollRootViz()),
+    );
+  }
+
+  void _stopRootVizPolling() {
+    _rootVizPollTimer?.cancel();
+    _rootVizPollTimer = null;
+    _rootVizPollInFlight = false;
+    _rootLpStatusTimer?.cancel();
+    _rootLpStatusTimer = null;
+  }
+
+  /// LiveProg 编译结果回读（HAL `liveprog.status`）：0=无代码 1=编译成功
+  /// <0=语法错误码。两段式（350ms/950ms）——大脚本编译需要一点时间，
+  /// 一次读太早会仍拿到 0。
+  void _scheduleRootLiveprogStatusProbe({bool mc = false}) {
+    _rootLpStatusTimer?.cancel();
+    var attempt = 0;
+    void tick() {
+      if (!rootEffectAttached) return;
+      unawaited(_readRootLiveprogStatus(mc: mc));
+      attempt++;
+      if (attempt < 2) {
+        _rootLpStatusTimer = Timer(const Duration(milliseconds: 600), tick);
+      }
+    }
+
+    _rootLpStatusTimer = Timer(const Duration(milliseconds: 350), tick);
+  }
+
+  Future<void> _readRootLiveprogStatus({required bool mc}) async {
+    if (!rootEffectAttached) return;
+    final bytes = await rootEffect.getParam(
+        mc ? 'liveprogmc.status' : 'liveprog.status', 4);
+    if (!rootEffectAttached || bytes == null || bytes.length < 4) return;
+    final status = ByteData.sublistView(bytes).getInt32(0, Endian.little);
+    if (mc) {
+      lpMcStatus = status;
+      if (status == 1) lpMcError = null;
+    } else {
+      lpStatus = status;
+      if (status == 1) lpError = null;
+    }
+    _notifyUi();
+  }
+
+  Future<void> _pollRootViz() async {
+    if (!rootEffectAttached || _rootVizPollInFlight || !window.isVisible) {
+      return;
+    }
+    _rootVizPollInFlight = true;
+    try {
+      // HAL getNamedParam 读 SPSC 最新帧；未处理/静音时返回 null，
+      // 沿用上一帧（与本地泵"无新帧不清屏"口径一致）。
+      final bytes = await rootEffect.getParam('viz.frame', 1600);
+      if (!rootEffectAttached || bytes == null) return;
+      final wire = VizWire.rootFrameToWire(bytes);
+      if (wire == null) return;
+      wire['evt'] = 'viz';
+      wire['backend'] = 'local';
+      wire['generation'] = _vizGeneration;
+      _onMessage(wire);
+    } finally {
+      _rootVizPollInFlight = false;
+    }
   }
 
   /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。

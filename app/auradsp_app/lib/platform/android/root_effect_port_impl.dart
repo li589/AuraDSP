@@ -73,6 +73,21 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
+  Future<Uint8List?> getParam(String id, int capacity) async {
+    if (capacity <= 0) return null;
+    try {
+      return await _channel.invokeMethod<Uint8List>(
+        'getParam',
+        <String, Object?>{'name': id, 'capacity': capacity},
+      );
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
   Future<RootEffectStatus> status() async {
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>('status');

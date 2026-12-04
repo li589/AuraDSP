@@ -261,6 +261,11 @@ extension StateEvents on AppModel {
         }
         break;
       case 'params':
+        // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
+        // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
+        // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
+        // 连同 attach 前在途的 getParams 回包一并丢弃。
+        if (rootEffectAttached) break;
         // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
         // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
         // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。

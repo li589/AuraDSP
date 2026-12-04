@@ -55,6 +55,13 @@ private:
     std::atomic<uint64_t> mFramesSinceLog{0};
     std::atomic<float> mPeakIn{0.0f};
     std::atomic<float> mPeakOut{0.0f};
+
+    /* Root 反向上行（2026-12-04）：`viz.frame` 每 40ms 被 App 轮询。无新帧
+     * （静音/未处理）时返回最近一帧或出厂静音帧，避免 GET 失败把框架/App
+     * 打成错误日志风暴。mMutex 保护（控制线程）。 */
+    mutable auradsp_viz_frame mLastViz{};
+    mutable bool mHasViz = false;
+    auradsp_viz_frame mIdleViz{};
 };
 
 }  // namespace jamesdsp::registrar

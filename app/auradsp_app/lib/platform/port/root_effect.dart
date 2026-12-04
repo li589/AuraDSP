@@ -9,6 +9,8 @@
 /// 由调用方翻译成用户文案——与 AudioCapturePort 同一约定。
 library;
 
+import 'dart:typed_data';
+
 /// attach 结果。[attached] 为 false 时 [error] 是原生短码。
 class RootEffectAttachResult {
   final bool attached;
@@ -46,6 +48,11 @@ abstract class RootEffectPort {
   /// 引擎的同名参数。数值参数 4 字节 LE（int/float），字符串为 UTF-8。
   Future<bool> setParam(String id, List<int> value);
 
+  /// 参数回读（Root 经典参数通道 v1）：最多 [capacity] 字节，失败/无此
+  /// 参数返回 null。viz 帧（`viz.frame`）也走这条通道——DSP 在效果 HAL
+  /// 进程，App 本地引擎没有音频，电平/频谱只能反向上行。
+  Future<Uint8List?> getParam(String id, int capacity);
+
   /// 拉一次 attach 真值（App 重启后与原生对齐用）。
   Future<RootEffectStatus> status();
 }
@@ -69,6 +76,9 @@ class NullRootEffectPort implements RootEffectPort {
 
   @override
   Future<bool> setParam(String id, List<int> value) async => false;
+
+  @override
+  Future<Uint8List?> getParam(String id, int capacity) async => null;
 
   @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;

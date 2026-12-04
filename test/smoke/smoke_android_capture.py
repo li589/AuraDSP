@@ -23,6 +23,11 @@
      模块探测走 /vendor 部署事实（应用无权读 /data/adb）；Dart 端口装配；
      电源开关 attach/detach 语义与模式切换的释放/停捕获联动；设置页
      两层模式卡（一级 Rootless/Root + 二级磁贴）。
+ 11. Root 经典参数通道（v1）：HAL 收/回 vendorEffect 包；App setParam 与
+     viz 反向上行（getParam）同通道。
+ 12. Root 反向上行（2026-12-04）：HAL getNamedParam 暴露 viz.frame（引擎
+     auradsp_viz_read）；App 轮询解码并投进 viz 事件；attach 期间屏蔽本地
+     引擎 getParams 回读（否则效果器/脚本 0.5s 后自动关闭）。
 """
 import os
 import re
@@ -402,6 +407,48 @@ def main():
         "attach 成功后全量会话回放（Root 效果从缺省链起步）",
         "replaySessionToEngine()" in state_android
         and "_toggleRootEffect" in state_android,
+    )
+
+    # 12. Root 反向上行：viz 帧回读 + 本地回读屏蔽（2026-12-04）
+    hal_engine_cpp = read(
+        os.path.join(ROOT, "core", "android", "hal", "effect", "AuradspEngine.cpp"))
+    state_session = read(os.path.join(LIB, "core", "state", "state_session.dart"))
+    state_events = read(os.path.join(LIB, "core", "state", "state_events.dart"))
+    viz_hub = read(os.path.join(LIB, "engine", "viz", "viz_hub.dart"))
+    check(
+        "HAL 暴露 viz.frame 反向上行（auradsp_viz_read，SPSC 读侧）",
+        '"viz.frame"' in hal_engine_cpp
+        and "auradsp_viz_read" in hal_engine_cpp,
+    )
+    check(
+        "App 轮询 viz.frame 并解码（40ms，attach 期间）",
+        "getParam('viz.frame', 1600)" in state_android
+        and "_startRootVizPolling" in state_android
+        and "_stopRootVizPolling" in state_android
+        and "rootFrameToWire" in viz_hub,
+    )
+    check(
+        "Root attach 期间屏蔽本地 getParams 回读（效果器/脚本不自动关闭）",
+        "if (rootEffectAttached) return;" in state_session
+        and "if (rootEffectAttached) break;" in state_events,
+    )
+    check(
+        "Root 端口 getParam 两端一致（Dart 抽象 + Android 实现 + Kotlin 通道）",
+        "Future<Uint8List?> getParam" in root_port
+        and "'getParam'" in root_impl
+        and '"getParam"' in activity,
+    )
+    check(
+        "Root LiveProg 编译结果回读（liveprog.status / liveprogmc.status）",
+        "liveprog.status" in state_android
+        and "liveprogmc.status" in state_android
+        and "_scheduleRootLiveprogStatusProbe" in state_core,
+    )
+    state_dart = read(os.path.join(LIB, "core", "state.dart"))
+    check(
+        "Root 活体信号并入 liveSpectrum（频谱/可视化不判空闲）",
+        "rootEffectAttached;" in state_dart
+        and "engineState == 0 && !rootEffectAttached" in state_dart,
     )
 
     print()

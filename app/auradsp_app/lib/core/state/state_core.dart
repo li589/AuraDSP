@@ -98,6 +98,14 @@ extension StateCore on AppModel {
     DebugTrace.instance.event('param', 'root.route',
         data: {'id': id, 'cmd': m['cmd']});
     unawaited(rootEffect.setParam(id, value));
+    // LiveProg 编译结果在 HAL 进程内产生：编/删脚本后回读 status，
+    // 否则 UI 永远停在「编译中/未应用」（本地引擎不编译 Root 脚本）。
+    if (id == 'liveprog.code' ||
+        id == 'liveprogmc.code' ||
+        id == 'liveprog.enable' ||
+        id == 'liveprogmc.enable') {
+      _scheduleRootLiveprogStatusProbe(mc: id.startsWith('liveprogmc.'));
+    }
   }
 
   // ---- 命令下发 ----

@@ -28,6 +28,25 @@ constexpr const char* kIdReverbPreset = "reverb.preset";
 constexpr const char* kIdSpatialEnable = "spatial.enable";
 constexpr const char* kIdSpatialMix = "spatial.mix";
 
+/* 静音帧：attach 后尚未处理到音频时 App 的 40ms 轮询也应拿到合法帧，
+ * 否则每次 GET 都会把框架/App 打成错误日志风暴（viz.frame 是 get-only
+ * 遥测，不是失败路径）。电平/频谱/声道全部给诚实地板值。 */
+void fill_idle_viz(auradsp_viz_frame& f) {
+    std::memset(&f, 0, sizeof(f));
+    constexpr float kFloor = -120.0f;
+    f.level_l_dbfs = kFloor;
+    f.level_r_dbfs = kFloor;
+    for (int i = 0; i < AURADSP_STAGE_MAX; ++i) {
+        f.stage_levels_l[i] = kFloor;
+        f.stage_levels_r[i] = kFloor;
+    }
+    for (int c = 0; c < AURADSP_CH_MAX; ++c) f.channel_levels[c] = kFloor;
+    for (int s = 0; s < AURADSP_STAGE_MAX; ++s) {
+        for (int c = 0; c < AURADSP_CH_MAX; ++c) f.stage_ch_levels[s][c] = kFloor;
+    }
+    f.channel_count = 0;
+}
+
 }  // namespace
 
 AuradspEngine::~AuradspEngine() { close(); }
@@ -50,6 +69,8 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
     mChannels = channels;
     mBlock = framesPerBuffer;
     mFramesSinceLog.store(0);
+    fill_idle_viz(mIdleViz);
+    mHasViz = false;
     /* 接入即"处理中"：引擎默认链为直通，宿主参数到达前不改变声音。
      * 如需听感基线，B5c 会在 attach 后经 vendor 参数下发完整会话参数。 */
     ALOGI("open: rate=%d ch=%d block=%zu handle=%p", mRate, mChannels, mBlock,
@@ -194,6 +215,22 @@ bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t byte
 bool AuradspEngine::getNamedParam(const char* id, void* out, size_t bytes) const {
     std::lock_guard<std::mutex> lk(mMutex);
     if (!id || !out || bytes == 0) return false;
+    /* Root 经典模式反向上行（2026-12-04）：DSP 跑在效果 HAL 进程，App 侧
+     * 本地 isolate 没有音频——频谱/电平/GR 只能从 HAL 回读。这里把引擎
+     * RT 侧已发布的 auradsp_viz_frame 原样交给 App（SPSC 读侧，不加锁、
+     * 不分配）。无新帧（静音/未处理）时回最近一帧或静音帧：get-only 遥测
+     * 的"暂无数据"不是错误，否则 App 40ms 轮询会把框架/两侧日志打爆。 */
+    if (std::strcmp(id, "viz.frame") == 0) {
+        if (bytes < sizeof(auradsp_viz_frame)) return false;
+        auto* frame = static_cast<auradsp_viz_frame*>(out);
+        if (mHandle && auradsp_viz_read(mHandle, frame, 1) > 0) {
+            mLastViz = *frame;
+            mHasViz = true;
+            return true;
+        }
+        *frame = mHasViz ? mLastViz : mIdleViz;
+        return true;
+    }
     return getEngineParam(id, out, static_cast<uint32_t>(bytes));
 }
 

@@ -43,6 +43,9 @@ class _FakeRootEffect implements RootEffectPort {
   }
 
   @override
+  Future<Uint8List?> getParam(String id, int capacity) async => null;
+
+  @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;
 }
 

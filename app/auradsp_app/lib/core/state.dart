@@ -215,14 +215,20 @@ class AppModel extends ChangeNotifier {
       // M-A3：Android 无 Root 捕获在跑 = 音频确实在经引擎流动。漏掉这一路时
       // 电平表与频谱恒判空闲（viz 轮询被这条闸门挡住），看起来像"抓不到声音"。
       captureOn ||
-      captureActive;
+      captureActive ||
+      // Root 经典模式（B5c）：DSP 在效果 HAL 进程，本地 isolate 没有音频；
+      // viz 由 HAL 反向上行（viz.frame）。漏掉这一路时电平在跳、频谱却在
+      // 流数据到达后仍判空闲（2026-12-04 真机实报）。
+      rootEffectAttached;
   // 四态显示口径（右上徽标/主页 hero 共用）：engineState==0 混了"用户旁路"与
   // "无源空闲"，以前一刀切标"旁路"，导致开关 OFF 却处处显示旁路。拆开：
   // 开关开→旁路；开关没开但引擎报 0→空闲；引擎 1→看有没有活数据。
   EngineDisplay get engineDisplay {
     if (engineState == 2) return EngineDisplay.error;
     if (bypass) return EngineDisplay.bypass;
-    if (engineState == 0) return EngineDisplay.idle;
+    // Root 经典模式本地引擎不接线（engineState 恒 0），显示口径以效果
+    // attach + HAL viz 活体为准，不能把真实处理标成空闲。
+    if (engineState == 0 && !rootEffectAttached) return EngineDisplay.idle;
     return liveSpectrum ? EngineDisplay.processing : EngineDisplay.idle;
   }
 
@@ -525,6 +531,16 @@ class AppModel extends ChangeNotifier {
   /// Root 经典模式的效果 attach 是否生效（B5c）。效果实例跑在效果
   /// HAL 进程，这里只是句柄存在性的镜像，供电源开关与 UI 使用。
   bool rootEffectAttached = false;
+
+  /// Root 经典模式 viz 反向上行轮询器（2026-12-04）：DSP 在效果 HAL 进程，
+  /// 本地 isolate 没有音频——attach 期间电平/频谱从 HAL 的 `viz.frame`
+  /// 参数回读并投进同一条 viz 采纳路径；detach 即停。
+  Timer? _rootVizPollTimer;
+  bool _rootVizPollInFlight = false;
+
+  /// Root 模式下 LiveProg 编译结果回读（HAL `liveprog.status`）：本地
+  /// 引擎不编译脚本，不回读则 UI 永远停在「未应用/编译中」。
+  Timer? _rootLpStatusTimer;
 
   /// 正在等系统授权框返回（已点开，尚未拿到结果）。
   bool _captureStarting = false;
@@ -1990,6 +2006,7 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stopRootVizPolling();
     _captureSub?.cancel();
     _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效

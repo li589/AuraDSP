@@ -6,8 +6,11 @@
 //   2. attach 成功 → powerOn 亮、旁路放开；关闭 → detach + 旁路收回；
 //   3. attach 失败按短码提示，不留"开关亮着却没处理"的假象；
 //   4. 模式切走 Root → 自动释放效果（不留系统级处理悬挂）。
+import 'dart:typed_data';
+
 import 'package:auradsp_app/core/android_processing_mode.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/viz/viz_hub.dart';
 import 'package:auradsp_app/platform/port/root_effect.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -47,6 +50,9 @@ class _FakeRootEffect implements RootEffectPort {
     paramCalls.add(MapEntry(id, value));
     return true;
   }
+
+  @override
+  Future<Uint8List?> getParam(String id, int capacity) async => null;
 
   @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;
@@ -149,5 +155,44 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(root.detachCalls, 1);
     expect(model.rootEffectAttached, isFalse);
+  });
+
+  test('Root viz 反向帧：按引擎 ABI 布局解码电平/频谱/GR/声道', () {
+    final b = ByteData(1600);
+    b.setUint64(0, 42, Endian.little);
+    b.setFloat64(8, 1234.5, Endian.little);
+    for (var i = 0; i < 32; i++) {
+      b.setFloat32(16 + i * 4, i / 32.0, Endian.little); // spectrum
+      b.setFloat32(144 + i * 4, i / 64.0, Endian.little); // eqIn
+      b.setFloat32(280 + i * 4, -90.0, Endian.little); // stageL
+      b.setFloat32(408 + i * 4, -91.0, Endian.little); // stageR
+    }
+    b.setFloat32(272, -12.5, Endian.little); // level L
+    b.setFloat32(276, -13.5, Endian.little); // level R
+    b.setFloat32(280 + 25 * 4, 3.5, Endian.little); // comp GR 槽
+    b.setUint32(536, 2, Endian.little); // channelCount
+    b.setFloat32(540, -1.0, Endian.little);
+    b.setFloat32(544, -2.0, Endian.little);
+    b.setFloat32(572, -5.0, Endian.little); // stage0 ch0
+    b.setFloat32(572 + (20 * 8 + 1) * 4, -6.0, Endian.little); // stage20 ch1
+
+    final wire = VizWire.rootFrameToWire(b.buffer.asUint8List());
+    expect(wire, isNotNull);
+    expect(wire!['l'], closeTo(-12.5, 1e-6));
+    expect(wire['r'], closeTo(-13.5, 1e-6));
+    expect((wire['spectrum'] as List).length, 32);
+    expect((wire['spectrum'] as List)[8], closeTo(0.25, 1e-6));
+    expect((wire['stageL'] as List)[25], closeTo(3.5, 1e-6));
+    expect(wire['inputInL'], closeTo(-90.0, 1e-6)); // stageL[12]
+    expect(wire['chCount'], 2);
+    expect((wire['chLevels'] as List).length, 2);
+    expect((wire['stageCh'] as List).length, 21 * 2);
+    expect((wire['stageCh'] as List)[20 * 2 + 1], closeTo(-6.0, 1e-6)); // stage20 ch1
+    expect(wire['seq'], 42);
+    expect(wire['ts'], closeTo(1234.5, 1e-6));
+  });
+
+  test('Root viz 短帧 → 拒绝（不污染显示面）', () {
+    expect(VizWire.rootFrameToWire(Uint8List(512)), isNull);
   });
 }
