@@ -1,5 +1,9 @@
 // promo-site/tests/product-content.test.mjs
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
@@ -132,6 +136,17 @@ test('ships a browsable standalone documentation page', () => {
   }
   assert.match(styles, /\.docs-page-shell/);
   assert.match(styles, /\.doc-page-content/);
+});
+
+test('site script parses as an ES module', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'auradsp-site-'));
+  try {
+    const target = join(dir, 'site.mjs');
+    await copyFile(new URL('../assets/js/site.js', import.meta.url), target);
+    execFileSync(process.execPath, ['--check', target], { stdio: 'pipe' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('supports Chinese, English, and Japanese UI and reduced motion', () => {
