@@ -64,6 +64,11 @@ PLATFORM_ANY = {
     "smoke_linux_source_table.py",
     # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 NDK 合约门禁。
     "smoke_android_source_table.py",
+    # M-A2/M-A3/B5 补登（2026-12-04，review finding-5）：三个 Android 契约
+    # 门禁此前只在磁盘、未入执行清单——纯源码/资源扫描，任意平台可跑。
+    "smoke_android_capture.py",
+    "smoke_android_resource_pack.py",
+    "smoke_android_runtime_base.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -609,6 +614,11 @@ def run_smoke_tests():
         "smoke_linux_source_table.py",
         # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 16KB/符号契约门禁。
         "smoke_android_source_table.py",
+        # 补登（2026-12-04，review finding-5）：捕获独占/Shizuku、资源包、
+        # SAF/前台服务组合根三条 Android 契约门禁，纯源码/资源扫描。
+        "smoke_android_capture.py",
+        "smoke_android_resource_pack.py",
+        "smoke_android_runtime_base.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉

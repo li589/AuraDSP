@@ -133,6 +133,10 @@ extension AudioAndroidState on AppModel {
     if (r.attached) {
       rootEffectAttached = true;
       _setBypass(false);
+      // attach 后立刻回放全量会话参数（Root 经典参数通道）：新效果实例
+      // 从引擎缺省链起步，不回放就等于「接了效果但全是默认值」。
+      // 回放走的 setParam 会经 send() 路由到本效果实例。
+      unawaited(replaySessionToEngine());
       postNotice('已接管系统全局音频（Root 经典模式）', level: NoticeLevel.info);
     } else {
       postNotice(_rootEffectErrorText(r.error), level: NoticeLevel.warning);

@@ -29,7 +29,9 @@ object ResourceBridge {
 
     /**
      * 解包 [assetPaths]（APK 内相对 assets 根的路径，如
-     * `flutter_assets/assets/resources/x.zip`）到 [destRoot]。
+     * `resources/auradsp-resource-core.zip`；zip 位于
+     * `app/src/main/assets/resources/`，由 AGP 打包，不经 Flutter 资产）
+     * 到 [destRoot]。
      *
      * @return 实际写出的文件条目数（不含目录条目）。
      */

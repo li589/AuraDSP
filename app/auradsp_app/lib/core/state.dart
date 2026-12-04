@@ -5,10 +5,11 @@
  * 可观察状态；viz 高频数据走独立 ValueNotifier（30fps），避免整页重建。
  */
 import 'dart:async';
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:ffi';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 

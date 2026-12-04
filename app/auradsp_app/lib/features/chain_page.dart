@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/effect_registry.dart';
+import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -98,7 +99,11 @@ String stageCategoryLabelOf(BuildContext ctx, String id) {
 /// 处理链主页面
 class ChainPage extends StatelessWidget {
   final AppModel model;
-  const ChainPage({super.key, required this.model});
+
+  /// 由 AppShell 注入：把效果行箭头的目标页真正切过去（IndexedStack）。
+  final void Function(AppPage page)? onOpenPage;
+
+  const ChainPage({super.key, required this.model, this.onOpenPage});
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +117,7 @@ class ChainPage extends StatelessWidget {
           ChainSpectrumAnalyzer(model: model),
 
           // 2. 卡片二：「处理顺序」（拖拽自动应用、智能重置、全 19 级电平、内嵌科幻流全景）
-          ChainOrderCard(model: model),
+          ChainOrderCard(model: model, onOpenPage: onOpenPage),
 
           // 3. 卡片三：「第三方插件挂载顺序」（4 槽位管理、灵活阶段插入、PDC）
           ChainPluginSlotsCard(model: model),

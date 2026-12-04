@@ -344,17 +344,26 @@ List<String> listAlsaPcmDeviceNames({bool capture = false}) {
     try {
       var p = hints.value;
       while (p.value != nullptr) {
+        // ALSA 契约：snd_device_name_get_hint 每次返回调用方负责释放的
+        // 字符串（deviceNameFreeHint 只释放 hint 数组本身）。逐轮 finally
+        // 释放，异常/提前 continue 也不漏。
         final n = lib.deviceNameGetHint(p.value, key);
-        if (n != nullptr) {
-          final s = n.toDartString();
-          // 按方向过滤：采集字段只列可采集的设备（IOID=Input），
-          // 输出字段只列可播放的（IOID=Output），未标注不误伤。
-          final io = lib.deviceNameGetHint(p.value, ioKey);
-          final ioid = io == nullptr ? null : io.toDartString();
-          if (s.isNotEmpty &&
-              alsaHintMatchesDirection(ioid, capture: capture)) {
-            names.add(s);
+        Pointer<Utf8> io = nullptr;
+        try {
+          if (n != nullptr) {
+            final s = n.toDartString();
+            // 按方向过滤：采集字段只列可采集的设备（IOID=Input），
+            // 输出字段只列可播放的（IOID=Output），未标注不误伤。
+            io = lib.deviceNameGetHint(p.value, ioKey);
+            final ioid = io == nullptr ? null : io.toDartString();
+            if (s.isNotEmpty &&
+                alsaHintMatchesDirection(ioid, capture: capture)) {
+              names.add(s);
+            }
           }
+        } finally {
+          if (n != nullptr) malloc.free(n);
+          if (io != nullptr) malloc.free(io);
         }
         p++;
       }

@@ -19,6 +19,7 @@ class _FakeRootEffect implements RootEffectPort {
   int detachCalls = 0;
   int lastSession = -1;
   final List<bool> enabledCalls = [];
+  final List<MapEntry<String, List<int>>> paramCalls = [];
 
   @override
   bool get supported => true;
@@ -38,6 +39,12 @@ class _FakeRootEffect implements RootEffectPort {
   @override
   Future<bool> setEnabled(bool enabled) async {
     enabledCalls.add(enabled);
+    return true;
+  }
+
+  @override
+  Future<bool> setParam(String id, List<int> value) async {
+    paramCalls.add(MapEntry(id, value));
     return true;
   }
 

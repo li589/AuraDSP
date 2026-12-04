@@ -60,7 +60,12 @@ def func_body(src, signature):
     return ""
 
 
-modes = (ROOT / "app/auradsp_app/lib/core/state/state_audio_modes.dart").read_text(encoding="utf-8")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from state_source import state_library_source  # noqa: E402
+
+# B3 把自动声道与管线方法拆到 state_audio_pipeline part：按 state.dart 的
+# part 指令合并读取（review-83caf966 finding-6），不要求代码留在旧文件。
+modes = state_library_source(ROOT / "app/auradsp_app/lib")
 tab = (ROOT / "app/auradsp_app/lib/features/settings/settings_audio_tab.dart").read_text(encoding="utf-8")
 iso = (ROOT / "app/auradsp_app/lib/engine/audio_isolate.dart").read_text(encoding="utf-8")
 

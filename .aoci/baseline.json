@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-03T19:17:16Z",
+  "updated_at": "2026-12-04T03:01:36Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -287,9 +287,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "c59a78c68e80b7aadbbcb847fbe71d746dd0bb633a2a88a77a79583d646da057",
-      "size": 651926,
-      "normalized_sha256": "c59a78c68e80b7aadbbcb847fbe71d746dd0bb633a2a88a77a79583d646da057"
+      "sha256": "1ff83bed69d7010ffcd984632c46e75a3f98b493636f9a45f968d9ccf88207c5",
+      "size": 652882,
+      "normalized_sha256": "1ff83bed69d7010ffcd984632c46e75a3f98b493636f9a45f968d9ccf88207c5"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -5318,15 +5318,15 @@
     },
     "docs/20-执行/Android-Next实施方案-2026-12-03.md": {
       "role": "index",
-      "sha256": "7821f0cdb1527fd6dd62232d150f6393d0e1917a84771f515a8e30e8582ed297",
-      "size": 26206,
-      "normalized_sha256": "7821f0cdb1527fd6dd62232d150f6393d0e1917a84771f515a8e30e8582ed297"
+      "sha256": "ff50b6d3664858050e8724173d74df74763dfd69bdeadc73abc57a69e1002701",
+      "size": 26382,
+      "normalized_sha256": "ff50b6d3664858050e8724173d74df74763dfd69bdeadc73abc57a69e1002701"
     },
     "docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md": {
       "role": "index",
-      "sha256": "d54ca42dc7624172f0ff339c234d2567dec7fddcbf2bc1338c1f2dea16d6cc61",
-      "size": 47871,
-      "normalized_sha256": "d54ca42dc7624172f0ff339c234d2567dec7fddcbf2bc1338c1f2dea16d6cc61"
+      "sha256": "1abb2d3944dbae3280fd47e5952f6d23f7bcb0ac712ab9231091802781e19062",
+      "size": 48668,
+      "normalized_sha256": "1abb2d3944dbae3280fd47e5952f6d23f7bcb0ac712ab9231091802781e19062"
     },
     "docs/20-执行/Android测试设备登记-2026-12-03.md": {
       "role": "index",
@@ -11388,6 +11388,12 @@
       "sha256": "86256d0c93774370ebfd90592b5ec4fde9a6c92247e25e527b367684d7ae0bbe",
       "size": 7160,
       "normalized_sha256": "86256d0c93774370ebfd90592b5ec4fde9a6c92247e25e527b367684d7ae0bbe"
+    },
+    "test/date/2026-12-04/android-root-attach/README.md": {
+      "role": "index",
+      "sha256": "a73ed190d29e0094016e49d13c5124782a6d507f0b5a6a8f2cc66d55129161fe",
+      "size": 1468,
+      "normalized_sha256": "a73ed190d29e0094016e49d13c5124782a6d507f0b5a6a8f2cc66d55129161fe"
     },
     "test/engine_artifact.py": {
       "role": "index",

@@ -56,7 +56,11 @@ def main():
     state = source(os.path.join("core", "state.dart"))
     viz_hub = source(os.path.join("engine", "viz", "viz_hub.dart"))
     events = source(os.path.join("core", "state", "state_events.dart"))
-    modes = source(os.path.join("core", "state", "state_audio_modes.dart"))
+    # B3 拆分后监视器回调在 state_audio_pipeline part：按 state.dart 的
+    # part 指令合并读取（review-83caf966 finding-6），不把代码搬回旧文件。
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from state_source import state_library_source  # noqa: E402
+    modes = state_library_source(APP)
     dispose = method_body(state, "void dispose()")
     hub_dispose = method_body(viz_hub, "void dispose()")
     watchdog = method_body(events, "void vizWatchdogTick([DateTime? now])")

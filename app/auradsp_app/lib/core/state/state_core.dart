@@ -28,6 +28,22 @@ extension StateCore on AppModel {
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];
+    // Root 经典参数通道（v1，2026-12-04）：效果 attach 期间参数/旁路改投
+    // HAL 内引擎（AudioEffect），不再进本地 isolate——本地引擎在 Root
+    // 模式不接线，发过去只会制造"已下发"的假象。attach 成功时的
+    // replaySessionToEngine 走同一路由，全量快照由此补齐。
+    if (rootEffectAttached &&
+        (cmd == 'setParam' || cmd == 'setParamStr' || cmd == 'bypass')) {
+      if (cmd == 'bypass') {
+        final enabled = m['value'] != true;
+        DebugTrace.instance
+            .event('command', 'root.bypass', data: {'enabled': enabled});
+        unawaited(rootEffect.setEnabled(enabled));
+      } else {
+        _routeParamToRootEffect(m);
+      }
+      return;
+    }
     final port = _toIso;
     if (port == null) {
       // 音频 isolate 尚未连接：命令实际被丢弃，不能记成“已下发”而制造
@@ -59,6 +75,29 @@ extension StateCore on AppModel {
       DebugTrace.instance.command(cmd, m);
     }
     port.send(m);
+  }
+
+  /// Root 经典参数通道的编码：数值参数 4 字节 LE（int/float），字符串
+  /// UTF-8 原文。失败不打断 UI——model 仍是真相源，下一条参数或
+  /// 下次 attach 的会话回放会覆盖。
+  void _routeParamToRootEffect(Map<String, dynamic> m) {
+    final id = m['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    final List<int> value;
+    if (m['cmd'] == 'setParamStr') {
+      value = utf8.encode((m['text'] as String?) ?? '');
+    } else {
+      final bd = ByteData(4);
+      if (m['isFloat'] == true) {
+        bd.setFloat32(0, (m['value'] as num?)?.toDouble() ?? 0, Endian.little);
+      } else {
+        bd.setInt32(0, (m['value'] as num?)?.toInt() ?? 0, Endian.little);
+      }
+      value = bd.buffer.asUint8List();
+    }
+    DebugTrace.instance.event('param', 'root.route',
+        data: {'id': id, 'cmd': m['cmd']});
+    unawaited(rootEffect.setParam(id, value));
   }
 
   // ---- 命令下发 ----

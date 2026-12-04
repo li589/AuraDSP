@@ -25,7 +25,13 @@ import 'chain_scifi_flow_panel.dart';
 /// 处理顺序管理卡片
 class ChainOrderCard extends StatefulWidget {
   final AppModel model;
-  const ChainOrderCard({super.key, required this.model});
+
+  /// 行右侧箭头 → 实际切页。IndexedStack 由 AppShell 的 `_page` 驱动，
+  /// 只改 `model.visiblePage` 不会换页；独立使用（测试/嵌入）时为空，
+  /// 届时退化为只同步语义页。
+  final void Function(AppPage page)? onOpenPage;
+
+  const ChainOrderCard({super.key, required this.model, this.onOpenPage});
 
   @override
   State<ChainOrderCard> createState() => _ChainOrderCardState();
@@ -105,9 +111,21 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     for (final entry in kEffectCategories.entries) {
       if (entry.value.contains(mappedId)) {
         widget.model.setEffectsCategory(entry.key);
-        widget.model.visiblePage.value = AppPage.effects;
-        break;
+        _openPage(AppPage.effects);
+        return;
       }
+    }
+    // liveprog 不挂效果卡（编辑器是独立页），没有分类可切，直达脚本页。
+    if (mappedId == 'liveprog') _openPage(AppPage.liveprog);
+  }
+
+  /// 有外壳回调时真正切页；否则至少同步语义页（独立嵌入场景）。
+  void _openPage(AppPage page) {
+    final open = widget.onOpenPage;
+    if (open != null) {
+      open(page);
+    } else {
+      widget.model.visiblePage.value = page;
     }
   }
 
@@ -356,6 +374,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             const SizedBox(width: AuraSpace.sm),
                           ],
                           InkWell(
+                            key: ValueKey<String>('chain.open.$id'),
                             borderRadius: BorderRadius.circular(AuraRadius.xs),
                             onTap: () => _navigateToStage(id),
                             child: Padding(

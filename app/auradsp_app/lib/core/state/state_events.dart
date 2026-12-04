@@ -233,11 +233,16 @@ extension StateEvents on AppModel {
         if (config.autoRestoreSession) {
           replaySessionToEngine();
         }
+        // 全局旁路必须无条件重放：新 isolate 的局部 bypass 从缺省 false 起，
+        // 只有采样率切换才置 _pendingRestartPush——Linux 后端/ALSA 设备、
+        // WASAPI retry/fatal 等普通重启若走 pending 门控，UI 显示旁路而
+        // 新 isolate 照常处理，听觉与显示相反。模型值是真相源，显式 false
+        // 也发（幂等）；桥/APO 发布者由 isolate 在同一命令内同步。
+        send({'cmd': 'bypass', 'value': bypass});
         // isolate 重启（采样率切换）：标准 session 回放只管参数，不管音源选择
-        // 与 bypass 开关——这里补推（model 级状态是真相源）。
+        // ——这里补推（model 级状态是真相源）。
         if (_pendingRestartPush) {
           _pendingRestartPush = false;
-          if (bypass) send({'cmd': 'bypass', 'value': true});
           send({'cmd': 'source51', 'value': source51Mode});
           if (sourceKind.isNotEmpty) {
             _sendVizProducerCommand({

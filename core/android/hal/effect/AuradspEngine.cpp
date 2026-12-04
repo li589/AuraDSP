@@ -185,4 +185,16 @@ bool AuradspEngine::getVendorParam(int32_t id, void* out, size_t bytes) const {
     }
 }
 
+bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!id || !value || bytes == 0) return false;
+    return setEngineParam(id, value, static_cast<uint32_t>(bytes));
+}
+
+bool AuradspEngine::getNamedParam(const char* id, void* out, size_t bytes) const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!id || !out || bytes == 0) return false;
+    return getEngineParam(id, out, static_cast<uint32_t>(bytes));
+}
+
 }  // namespace jamesdsp::registrar

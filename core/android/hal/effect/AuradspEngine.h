@@ -37,6 +37,8 @@ public:
 
     bool setVendorParam(int32_t id, const void* data, size_t bytes) override;
     bool getVendorParam(int32_t id, void* out, size_t bytes) const override;
+    bool setNamedParam(const char* id, const void* value, size_t bytes) override;
+    bool getNamedParam(const char* id, void* out, size_t bytes) const override;
 
 private:
     bool setEngineParam(const char* id, const void* value, uint32_t bytes);

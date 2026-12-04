@@ -121,7 +121,9 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     // 失败不阻塞启动：只是没有内置资源，UI 仍可进入（版本戳已清，下次重试）。
     final resourceUnpack = await ResourceUnpacker.ensureUnpacked();
     if (!resourceUnpack.ok) {
-      debugPrint('[resources] unpack failed: $resourceUnpack');
+      // 统一调试出口（smoke_debug_policy：禁止直接 print/debugPrint）。
+      dbgLog('[resources] unpack failed: $resourceUnpack');
+      DebugTrace.instance.log('error', 'RESOURCES: unpack failed');
     }
     // 出厂预设/默认基线资产预载：rootBundle 只有异步 API，而 listAll→
     // ensureInitialized 与 apply 全量复写都在同步路径。必须在 AppModel

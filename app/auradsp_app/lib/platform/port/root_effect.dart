@@ -42,6 +42,10 @@ abstract class RootEffectPort {
 
   Future<bool> setEnabled(bool enabled);
 
+  /// 参数下发（Root 经典参数通道 v1）：[value] 原样转发到效果 HAL 内
+  /// 引擎的同名参数。数值参数 4 字节 LE（int/float），字符串为 UTF-8。
+  Future<bool> setParam(String id, List<int> value);
+
   /// 拉一次 attach 真值（App 重启后与原生对齐用）。
   Future<RootEffectStatus> status();
 }
@@ -62,6 +66,9 @@ class NullRootEffectPort implements RootEffectPort {
 
   @override
   Future<bool> setEnabled(bool enabled) async => false;
+
+  @override
+  Future<bool> setParam(String id, List<int> value) async => false;
 
   @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;

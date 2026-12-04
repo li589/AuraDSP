@@ -2,6 +2,8 @@ package com.auradsp.app
 
 import android.media.audiofx.AudioEffect
 import android.util.Log
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.UUID
 
 /**
@@ -23,6 +25,9 @@ object RootEffectBridge {
 
     /** AuraDSP 实现 UUID（hal/effect/Exports.cpp 的 impl UUID）。 */
     private val IMPL_UUID: UUID = UUID.fromString("a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10")
+
+    /** Named-parameter funnel id（hal Engine.h VendorParamId::kNamedParam）。 */
+    private const val NAMED_PARAM_ID = 0x100
 
     private var effect: AudioEffect? = null
     private var session = -1
@@ -133,6 +138,62 @@ object RootEffectBridge {
             Log.w(TAG, "root effect setEnabled failed: ${t.message}")
             false
         }
+    }
+
+    /**
+     * 参数下发（Root 经典参数通道 v1）：value 原样转发到效果 HAL 内引擎的
+     * 同名参数（hal setNamedParam）。包格式 = libaudioclient 的
+     * effect_param_t：[psize=4][vsize][0x100][u8 nameLen][name][value]。
+     * framework 会把整包塞进 AIDL VendorExtension 透传，无需隐藏 API。
+     */
+    @Suppress("DEPRECATION")
+    @Synchronized
+    fun setParam(name: String, value: ByteArray?): Boolean {
+        val e = effect ?: return false
+        return try {
+            e.setParameter(buildParamPacket(name, value ?: ByteArray(0), 0)) ==
+                AudioEffect.SUCCESS
+        } catch (t: Throwable) {
+            Log.w(TAG, "root effect setParam($name) failed: ${t.message}")
+            false
+        }
+    }
+
+    /** 参数回读：返回 value 区的 capacity 字节；失败返回 null。 */
+    @Suppress("DEPRECATION")
+    @Synchronized
+    fun getParam(name: String, capacity: Int): ByteArray? {
+        val e = effect ?: return null
+        if (capacity <= 0) return null
+        return try {
+            val packet = buildParamPacket(name, ByteArray(0), capacity)
+            if (e.getParameter(packet) != AudioEffect.SUCCESS) return null
+            val nameLen = name.toByteArray(Charsets.UTF_8).size
+            val valueStart = 8 + 4 + 1 + nameLen
+            packet.copyOfRange(valueStart, valueStart + capacity)
+        } catch (t: Throwable) {
+            Log.w(TAG, "root effect getParam($name) failed: ${t.message}")
+            null
+        }
+    }
+
+    /** [psize=4][vsize][paramId][u8 nameLen][name][value 区]；回读时 value 区预填 0。 */
+    private fun buildParamPacket(
+        name: String,
+        value: ByteArray,
+        valueCapacity: Int,
+    ): ByteArray {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        require(nameBytes.size in 1..255) { "param name length out of range" }
+        val vsize = 1 + nameBytes.size + value.size + valueCapacity
+        val buf = ByteBuffer.allocate(8 + 4 + vsize).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putInt(4)
+        buf.putInt(vsize)
+        buf.putInt(NAMED_PARAM_ID)
+        buf.put(nameBytes.size.toByte())
+        buf.put(nameBytes)
+        buf.put(value)
+        return buf.array()
     }
 
     @Synchronized

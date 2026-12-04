@@ -310,6 +310,20 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { result.success(ok) }
                 }
 
+                "setParam" -> ioExecutor.execute {
+                    val name = call.argument<String>("name") ?: ""
+                    val value = call.argument<ByteArray>("value")
+                    val ok = RootEffectBridge.setParam(name, value)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "getParam" -> ioExecutor.execute {
+                    val name = call.argument<String>("name") ?: ""
+                    val capacity = call.argument<Int>("capacity") ?: 4
+                    val bytes = RootEffectBridge.getParam(name, capacity)
+                    runOnUiThread { result.success(bytes) }
+                }
+
                 "status" -> ioExecutor.execute {
                     val map = RootEffectBridge.status()
                     runOnUiThread { result.success(map) }

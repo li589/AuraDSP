@@ -1,10 +1,12 @@
 """smoke_android_resource_pack.py — Android 内置轻量资源包与品牌元数据门禁（M-A2 第一步）。
 
 契约：
-  1. App 资产内随包两份轻量资源 zip（core + headphone-ddc）存在且非空；
+  1. Android Gradle assets 内随包两份轻量资源 zip（core + headphone-ddc）
+     存在且非空（`android/app/src/main/assets/resources/`，由 AGP 打进 APK）；
   2. zip 内条目安全：无绝对路径、无 `..` 穿越；必备顶层类别齐全
      （convolver / ddc / liveprog / plugins / milkdrop）；
-  3. `pubspec.yaml` 注册 `assets/resources/`，否则运行时 rootBundle/AssetManager 拿不到；
+  3. 这两份 zip 不得再注册为 Flutter 全平台资产（否则 Windows/Linux
+     发行包白背约 11.7MB，review-83caf966 finding-9）；
   4. 启动链在 AppModel 构造前调用 `ResourceUnpacker.ensureUnpacked()`，
      且其在无资源根时必然跳过（桌面端不吃这份逻辑）；
   5. 原生 `ResourceBridge` 具备三重防护（条目数上限 / `..` 拒绝 / tmp 后整体替换）；
@@ -18,7 +20,8 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
 ANDROID = os.path.join(APP, "android", "app", "src", "main")
-ASSET_RES = os.path.join(APP, "assets", "resources")
+# 2026-12-04（finding-9）：zip 迁到 Android Gradle assets，桌面 bundle 不再携带。
+ASSET_RES = os.path.join(ANDROID, "assets", "resources")
 PACKS = ["auradsp-resource-core.zip", "auradsp-addon-headphone-ddc.zip"]
 REQUIRED_TOPS = {"convolver", "ddc", "liveprog", "plugins", "milkdrop"}
 
@@ -79,9 +82,18 @@ def main():
                 check("core 包 manifest 可解析", m.get("total_files", 0) > 0,
                       str(m.get("package_type")))
 
-    # 3. pubspec 注册
+    # 3. 打包边界：只走 AGP assets，不得回到 Flutter 全平台资产
     pubspec = read(os.path.join(APP, "pubspec.yaml"))
-    check("pubspec 注册 assets/resources/", "assets/resources/" in pubspec)
+    asset_entries = [
+        line.strip() for line in pubspec.splitlines()
+        if line.lstrip().startswith("- ")
+    ]
+    check("pubspec 不再注册 assets/resources/（桌面包不背 Android 资源）",
+          not any(e.startswith("- assets/resources") for e in asset_entries))
+    unpacker_assets = read(os.path.join(APP, "lib", "core", "io", "resource_unpacker.dart"))
+    check("解包器按 APK assets 根路径（resources/...）取包",
+          "'resources/auradsp-resource-core.zip'" in unpacker_assets
+          and "flutter_assets/" not in unpacker_assets)
 
     # 4. 启动链接线
     main_dart = read(os.path.join(APP, "lib", "main.dart"))

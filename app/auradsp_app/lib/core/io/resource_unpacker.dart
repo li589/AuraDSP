@@ -25,10 +25,13 @@ import '../error_sink.dart';
 /// 资源包内容版本：随包资源发生变化时必须 +1，否则老设备不会重新解包。
 const int kResourceBundleVersion = 1;
 
-/// APK 内资源包路径（Flutter 资产根为 `flutter_assets/`，原生侧直读）。
+/// APK 内资源包路径。zip 放 `android/app/src/main/assets/resources/`（AGP
+/// 直接打进 APK assets，不做 Flutter 全平台资产——否则桌面发行包白背
+/// 11.7MB，review-83caf966 finding-9）。`context.assets.open` 的路径相对
+/// APK assets 根，故不带 `assets/` 前缀。
 const List<String> kResourcePackAssets = <String>[
-  'flutter_assets/assets/resources/auradsp-resource-core.zip',
-  'flutter_assets/assets/resources/auradsp-addon-headphone-ddc.zip',
+  'resources/auradsp-resource-core.zip',
+  'resources/auradsp-addon-headphone-ddc.zip',
 ];
 
 /// 解包后必须存在的资源类别（与 `BuiltinDirs.kinds` 对齐，拿 core 包的实际结构定）。

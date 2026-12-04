@@ -31,6 +31,12 @@ constexpr int32_t kReverbPreset    = 3;  /* int32: -1 disabled, else sf_reverb_p
 constexpr int32_t kStereoMix       = 4;  /* float: 0..1 */
 constexpr int32_t kEqEnable        = 5;  /* int32: 0/1 */
 constexpr int32_t kPostGainDb      = 6;  /* float: dB [-15,15] engine output gain */
+/* Named-parameter funnel (Root 经典参数通道 v1, 2026-12-04):
+ * value layout = [u8 nameLen][name UTF-8][value bytes]. The name is the
+ * engine's canonical param id ("bass.gain", "eq.curve", ...); the trailing
+ * bytes are forwarded verbatim to auradsp_set_param. One packet per call —
+ * batching is the caller's concern (libaudioclient already packs one id). */
+constexpr int32_t kNamedParam      = 0x100;
 }  // namespace VendorParamId
 
 class IAudioEngine {
@@ -60,6 +66,19 @@ public:
         return false;
     }
     virtual bool getVendorParam(int32_t id, void* out, size_t bytes) const {
+        (void)id; (void)out; (void)bytes;
+        return false;
+    }
+
+    /* Named-parameter plumbing (Root 经典参数通道): id is the engine's
+     * canonical string param name; value semantics follow the id (4-byte
+     * int/float, UTF-8 string, ...). Binder-thread only, same contract as
+     * setVendorParam. Default implementation reports unsupported. */
+    virtual bool setNamedParam(const char* id, const void* value, size_t bytes) {
+        (void)id; (void)value; (void)bytes;
+        return false;
+    }
+    virtual bool getNamedParam(const char* id, void* out, size_t bytes) const {
         (void)id; (void)out; (void)bytes;
         return false;
     }

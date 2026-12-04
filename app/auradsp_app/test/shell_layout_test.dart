@@ -13,6 +13,8 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/nav.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/features/chain/chain_order_card.dart';
+import 'package:auradsp_app/features/chain_page.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/features/home_page.dart';
 import 'package:auradsp_app/features/plugins_page.dart';
@@ -175,6 +177,68 @@ void main() {
         find.byKey(const ValueKey<String>('shell.bottomNav')),
       );
       expect(navRect.top, closeTo(736, 1), reason: '跨断点后底栏应滑入');
+    });
+
+    testWidgets('1200 链页效果行箭头真正切到效果页', (tester) async {
+      final model = await _pumpAt(tester, 1200);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('shell.railNav.chain')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(ChainPage), findsOneWidget);
+
+      // 切分类 + 真正换页（IndexedStack 非当前页 offstage，
+      // 默认 skipOffstage 的 findsOneWidget 即“当前可见”）。
+      final gateArrow =
+          find.byKey(const ValueKey<String>('chain.open.gate'));
+      await tester.scrollUntilVisible(
+        gateArrow,
+        120,
+        scrollable: find.descendant(
+          of: find.byType(ReorderableListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(gateArrow);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(model.visiblePage.value, AppPage.effects);
+      expect(find.byType(EffectsPage), findsOneWidget,
+          reason: '点箭头后必须真的切到效果页');
+    });
+
+    testWidgets('链行箭头：liveprog 走独立回调而非无响应', (tester) async {
+      // 高视口让 19 行全部落在卡片内，避免嵌套滚动干扰命中。
+      tester.view.physicalSize = const Size(1280, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      final opened = <AppPage>[];
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChainOrderCard(model: model, onOpenPage: opened.add),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final arrow = find.byKey(const ValueKey<String>('chain.open.liveprog'));
+      await tester.ensureVisible(arrow);
+      await tester.pump();
+      await tester.tap(arrow);
+      await tester.pump();
+
+      // liveprog 不挂效果卡：没有分类可切，必须直达脚本页。
+      expect(opened, [AppPage.liveprog]);
     });
 
     testWidgets('1200 停主页 → 缩到 360 自动落到效果页', (tester) async {

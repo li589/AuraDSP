@@ -206,7 +206,7 @@ class _AppShellState extends State<AppShell> {
       1 => EffectsPage(model: m),
       2 => LiveprogPage(model: m),
       3 => PluginsPage(model: m),
-      4 => ChainPage(model: m),
+      4 => ChainPage(model: m, onOpenPage: _selectPage),
       _ => VisualizerPage(model: m),
     };
     _pages[i] = created;

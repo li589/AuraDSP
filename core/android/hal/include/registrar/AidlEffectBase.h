@@ -73,6 +73,14 @@ private:
     void processOnce();
     int channelCount(const AudioChannelLayout& layout);
 
+    /* Root 经典参数通道（2026-12-04）：legacy effect_param_t 包的收发。
+     * framework 的 AidlConversionVendorExtension 把 libaudioclient 的
+     * effect_param_t 原样塞进 VendorExtension(DefaultExtension.bytes)，
+     * 这里按同格式解包 → 路由到 IAudioEngine 的 vendor/named 参数面。 */
+    ::ndk::ScopedAStatus applyVendorPacket(const Parameter::Specific& specific);
+    ::ndk::ScopedAStatus readVendorPacket(const Parameter::Id& id,
+                                          Parameter::Specific* specific);
+
     const Descriptor mDescriptor;
     const std::string mName;
     std::shared_ptr<IAudioEngine> mEngine;

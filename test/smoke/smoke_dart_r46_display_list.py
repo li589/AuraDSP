@@ -29,7 +29,12 @@ def read(path):
         return f.read()
 
 
-modes = read(os.path.join(APP, "core", "state", "state_audio_modes.dart"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from state_source import state_library_source  # noqa: E402
+
+# B2/B3 拆分后 APO 三态调和服务在 state_audio_pipeline part：合并读取
+# （review-83caf966 finding-6），不要求代码留在 state_audio_modes。
+modes = state_library_source(APP)
 events = read(os.path.join(APP, "core", "state", "state_events.dart"))
 check("display clamp function exists",
       "int clampStreamChForDisplay(int cc)" in modes)

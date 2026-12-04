@@ -227,9 +227,23 @@ def main():
           bool(opt) and opt.group(1) == "ON",
           "实际=%s" % (opt.group(1) if opt else "未找到 option"))
 
-    sup = re.search(r"static bool get supportsPlugins\s*=>\s*([^;]+);", profile_code)
-    check("PlatformProfile.supportsPlugins 含 Linux",
-          bool(sup) and "Platform.isLinux" in sup.group(1),
+    # 能力合同现行口径（2026-12-04，review finding-7）：平台判断下沉到
+    # supportedPluginFormats 白名单，supportsPlugins 只判非空——
+    # 不能再要求 getter 字面含 Platform.isLinux。
+    formats = re.search(
+        r"static List<String> get supportedPluginFormats\s*\{(.*?)\n  \}",
+        profile_code, re.S)
+    formats_body = formats.group(1) if formats else ""
+    check("supportedPluginFormats 含 Linux 分支与三格式",
+          "Platform.isWindows || Platform.isLinux" in formats_body
+          and "'vst3'" in formats_body
+          and "'clap'" in formats_body
+          and "'vst2'" in formats_body,
+          formats_body.strip()[:160] if not formats else "")
+    sup = re.search(r"static bool get supportsPlugins\s*=>\s*([^;]+);",
+                    profile_code)
+    check("supportsPlugins 由格式白名单非空导出",
+          bool(sup) and "supportedPluginFormats.isNotEmpty" in sup.group(1),
           sup.group(1) if sup else "未找到 supportsPlugins")
 
     # ---------------- B. 目录区可见性由能力把关 ----------------
