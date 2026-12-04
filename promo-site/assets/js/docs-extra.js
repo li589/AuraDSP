@@ -690,27 +690,27 @@ chmod +x AuraDSP-*.AppImage
     `<h3>发行与包格式</h3>
 <ul>
 <li>桌面正式版 v0.1.0：Windows 安装包与便携版；Linux deb、AppImage 与 tar.gz。</li>
-<li>Android Root 研究组件 v0.4.0：Root 管理器模块与控制端 APK。</li>
-<li>Android Rootless 尚未发布，不提供安装包。</li>
+<li>Android 组件 v0.1.0：Rootless APK（普通独占 / Shizuku / 系统全局）与 Root 模块。</li>
+<li>Android Rootless 与 Root 模块均随 v0.1.0 提供。</li>
 </ul>
 <h3>口径说明</h3>
-<p>“已发布”指当前可从 Releases 获取并附发行说明；“研究版”表示可用但不承诺设备兼容范围；“开发中”表示代码推进中，能力与接口都可能变化。</p>`,
+<p>“已发布”指当前可从 Releases 获取并附发行说明；“可用”表示功能已可用，但设备兼容范围随系统环境变化；“开发中”表示代码推进中，能力与接口都可能变化。</p>`,
     `<h3>Releases and package formats</h3>
 <ul>
 <li>Desktop release v0.1.0: Windows installer and portable build; Linux deb, AppImage, and tar.gz.</li>
-<li>Android Root research components v0.4.0: Root manager module and control APK.</li>
-<li>Android Rootless is not released; no package is provided.</li>
+<li>Android components v0.1.0: Rootless APK (Plain exclusive / Shizuku / System-wide) and Root module.</li>
+<li>Both Android Rootless and the Root module ship with v0.1.0.</li>
 </ul>
 <h3>How to read the labels</h3>
-<p>"Released" means available from Releases with release notes today. "Research" means usable but without a guaranteed device compatibility range. "In development" means the code is moving and both capabilities and interfaces can change.</p>`,
+<p>"Released" means available from Releases with release notes today. "Available" means the feature works, though device compatibility varies by system environment. "In development" means the code is moving and both capabilities and interfaces can change.</p>`,
     `<h3>リリースとパッケージ形式</h3>
 <ul>
 <li>デスクトップ正式版 v0.1.0：Windows インストーラーとポータブル版、Linux deb・AppImage・tar.gz。</li>
-<li>Android Root 研究コンポーネント v0.4.0：Root 管理モジュールと制御 APK。</li>
-<li>Android Rootless は未リリースで、パッケージは提供していません。</li>
+<li>Android コンポーネント v0.1.0：Rootless APK（通常独占 / Shizuku / システム全域）と Root モジュール。</li>
+<li>Android Rootless と Root モジュールは v0.1.0 で提供されます。</li>
 </ul>
 <h3>表記の意味</h3>
-<p>「リリース済み」は現在 Releases から取得でき、リリースノートがある状態を指します。「研究版」は利用可能だが端末互換範囲を保証しない状態、「開発中」はコードが進行中で機能とインターフェースの双方が変わり得る状態です。</p>`
+<p>「リリース済み」は現在 Releases から取得でき、リリースノートがある状態を指します。「利用可能」は機能が利用できる状態で、端末互換範囲はシステム環境により変わります。「開発中」はコードが進行中で機能とインターフェースの双方が変わり得る状態です。</p>`
   ],
   'android-roadmap': [
     `<h3>阶段验收</h3>

@@ -202,3 +202,11 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 - Linux 企鹅图标改为从仓库内 Tux 位图（`test/plugins/.../presets_stock/Tux.tga`）自动描摹的单色路径：按透明度与饱和度分离主体，白色腹部与眼白作为 evenodd 镂空，OpenCV 轮廓简化后写入 24 视口；平台卡与下载卡共用同一字形，平台卡图标为 30px。
 - 下载页资源区上方新增「AutoEQ 耳机曲线库」外部入口（autoeq.app），标注为第三方；说明 GraphicEQ 曲线可在「任意响应 EQ」导入。资源区说明与文档 `resources` 章节同步补充 8192 点 FIR、按机型匹配与离线导入流程。
 - 资源区两张卡片之间增加间距；移动端按既有规则纵向堆叠。
+
+## 15. 第九阶段：Android 全模式可用（2026-12-04）
+
+- 发布状态口径：Android Rootless 由「开发中」改为「可用」，Android Root 由「研究版」改为「模块可用」；Hero 徽标、平台卡、路线卡与下载卡同步，版本行改为「Android 全模式可用」。
+- 路线：M-A3 播放捕获标记完成（普通独占 / Shizuku / 系统全局）；M-A4 增强模式与双形态无感切换列为进行中；Root 模块 v0.1.0（参数通道 + 电平/频谱反向上行）。
+- 下载卡版本 v0.4.0 → v0.1.0；Android 说明补充 Rootless 三模式、Root 模块与歌词同步需通知使用权。
+- 文档：`android-install` / `capability-matrix` / `android-roadmap` 与 FAQ 更新为 v0.1.0 双形态口径；`docs-extra.js` 发行状态同步。
+

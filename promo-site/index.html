@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#08090B">
-  <meta name="description" content="AuraDSP — 系统级音频处理引擎。Windows 与 Linux 正式发行，Android Root 研究版可用，Rootless 开发中。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。" data-i18n-meta="description">
+  <meta name="description" content="AuraDSP — 系统级音频处理引擎。Windows 与 Linux 正式发行，Android Rootless / Root 全模式可用。提供 DSP、插件、EEL2 实时脚本与 MilkDrop 风格可视化。" data-i18n-meta="description">
   <meta property="og:title" content="AuraDSP — 系统级音频处理引擎" data-i18n-meta="title">
-  <meta property="og:description" content="Windows 与 Linux 正式发行；Android Root 研究版，Rootless 开发中。DSP、插件、脚本与系统音频集成，共用一套处理链。" data-i18n-meta="description">
+  <meta property="og:description" content="Windows 与 Linux 正式发行；Android 免 Root 与 Root 双形态全模式可用。DSP、插件、脚本与系统音频集成，共用一套处理链。" data-i18n-meta="description">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="zh_CN">
   <title data-i18n-meta="title">AuraDSP — 系统级音频处理引擎</title>
@@ -79,7 +79,7 @@
           <h1 id="hero-title">AuraDSP</h1>
           <p class="hero-tagline">系统级音频处理引擎</p>
           <p class="hero-description">
-            Windows 与 Linux 正式发行，Android Root 研究版可用，Rootless 开发中。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。
+            Windows 与 Linux 正式发行，Android Rootless / Root 全模式可用。集成 23 个效果单元、VST3/CLAP/VST2 x86/x64 插件宿主、EEL2 实时可编程脚本，使用统一处理链。
           </p>
           
           <div class="hero-actions">
@@ -91,13 +91,13 @@
             </a>
           </div>
           
-          <p class="hero-version"><span class="hero-version-tag">v0.1.0</span>Windows + Linux 正式发行 · Android Rootless 开发中</p>
+          <p class="hero-version"><span class="hero-version-tag">v0.1.0</span>Windows + Linux 正式发行 · Android 全模式可用</p>
 
           <div class="hero-platforms">
             <span class="platform-badge is-released"><i class="status-dot" aria-hidden="true"></i>Windows 10/11<span class="platform-phase">已发布</span></span>
             <span class="platform-badge is-released"><i class="status-dot" aria-hidden="true"></i>Linux<span class="platform-phase">已发布</span></span>
-            <span class="platform-badge is-research"><i class="status-dot" aria-hidden="true"></i>Android Root<span class="platform-phase">研究版</span></span>
-            <span class="platform-badge is-dev"><i class="status-dot" aria-hidden="true"></i>Android Rootless<span class="platform-phase">开发中</span></span>
+            <span class="platform-badge is-research"><i class="status-dot" aria-hidden="true"></i>Android Root<span class="platform-phase">模块可用</span></span>
+            <span class="platform-badge is-released"><i class="status-dot" aria-hidden="true"></i>Android Rootless<span class="platform-phase">可用</span></span>
           </div>
         </div>
 
@@ -237,10 +237,10 @@
               <div class="platform-card-item">
                 <span class="platform-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48C13.85 1.23 12.95 1 12 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31C6.97 3.26 6 5.01 6 7h12c0-1.99-.97-3.75-2.64-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg></span>
                 <h4>Android</h4>
-                <p>KernelSU / Magisk · AIDL HAL 系统级接入</p>
+                <p>Rootless 免 Root 捕获 · Root AIDL HAL 接入</p>
                 <div class="platform-status-row">
-                  <span class="platform-status is-research">研究版</span>
-                  <span class="platform-status is-dev">Rootless 开发中</span>
+                  <span class="platform-status is-research">模块可用</span>
+                  <span class="platform-status">Rootless 可用</span>
                 </div>
               </div>
             </div>
@@ -248,7 +248,7 @@
           <div class="feature-text">
             <span class="feature-num">01</span>
             <h3>跨平台支持</h3>
-            <p>AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android Root 研究版通过 AIDL effects HAL 接入系统音频，Rootless 会话级引擎开发中，尚未发布。</p>
+            <p>AuraDSP 覆盖 Windows、Linux 与 Android。Windows 支持系统音频和插件工作流，Linux 提供桌面图形界面；Android 提供 Rootless（普通独占 / Shizuku / 系统全局）与 Root 两种形态，均已可用，并接入歌词同步与播放检测。</p>
           </div>
         </article>
 
@@ -471,11 +471,11 @@
           <span class="roadmap-step-name">运行时底座</span>
           <span class="roadmap-step-state">已完成</span>
         </div>
-        <div class="roadmap-step is-current">
+        <div class="roadmap-step is-done">
           <span class="roadmap-step-node" aria-hidden="true"></span>
           <span class="roadmap-step-code">M-A3</span>
           <span class="roadmap-step-name">播放捕获</span>
-          <span class="roadmap-step-state">进行中</span>
+          <span class="roadmap-step-state">已完成</span>
         </div>
         <div class="roadmap-step is-planned">
           <span class="roadmap-step-node" aria-hidden="true"></span>
@@ -503,28 +503,28 @@
         <article class="roadmap-card reveal">
           <div class="roadmap-card-head">
             <span class="roadmap-card-code">ANDROID · ROOT</span>
-            <span class="status-pill is-research">研究版</span>
+            <span class="status-pill is-research">模块可用</span>
           </div>
-          <h3>Android Root 研究版</h3>
-          <p>通过 AIDL effects HAL 接入系统音频，端到端流程已验证，不在正式发行范围。</p>
+          <h3>Android Root 模块版</h3>
+          <p>通过 AIDL effects HAL 接入系统音频，模块 v0.1.0 可用；参数通道与反向上行已打通。</p>
           <ul class="roadmap-list">
             <li>KernelSU / Magisk 模块与控制 APK</li>
             <li>系统级全局处理，重启后保持</li>
-            <li>完整参数通道列入 M-A1</li>
+            <li>电平 / 频谱反向上行与参数同步</li>
           </ul>
         </article>
 
         <article class="roadmap-card reveal">
           <div class="roadmap-card-head">
             <span class="roadmap-card-code">ANDROID · ROOTLESS</span>
-            <span class="status-pill is-dev">开发中</span>
+            <span class="status-pill is-released">已可用</span>
           </div>
           <h3>Android Rootless</h3>
-          <p>应用内会话级处理，无需 Root。应用底座已收尾，播放捕获音频环路开发中。</p>
+          <p>应用内会话级处理，无需 Root：普通独占、Shizuku 按应用、系统全局 DynamicsProcessing 三种模式均已可用。</p>
           <ul class="roadmap-list">
-            <li>M-A0 壳层与 M-A2 资源、前台服务已完成</li>
-            <li>M-A3 播放捕获 → 原生处理 → 输出进行中</li>
-            <li>尚未发布，不提供安装包</li>
+            <li>普通独占：媒体压零 + 通知/闹钟流输出</li>
+            <li>Shizuku 按应用名单处理</li>
+            <li>系统全局模式与歌词同步已接入</li>
           </ul>
         </article>
 
@@ -719,19 +719,19 @@
             </div>
             <div class="download-title-group">
               <h3>Android</h3>
-              <span class="version">v0.4.0</span>
+              <span class="version">v0.1.0</span>
             </div>
           </div>
           <div class="download-content">
-            <p class="download-desc">Android Root 研究版需要 KernelSU / Magisk；Rootless 开发中，尚未发布。</p>
+            <p class="download-desc">Android 提供免 Root（普通独占 / Shizuku / 系统全局）与 Root 模块双形态；v0.1.0 与桌面版同步。</p>
             <ul class="download-meta">
+              <li>Rootless：普通独占 / Shizuku / 系统全局</li>
               <li>Root 形态：AIDL effects HAL 系统级接入</li>
-              <li>控制端：APK + KSU / Magisk 模块</li>
-              <li>Rootless：开发中（M-A3 播放捕获环路）</li>
+              <li>控制端：APK + KSU / Magisk 模块；歌词同步需通知使用权</li>
             </ul>
             <div class="download-actions">
               <a href="https://github.com/li589/AuraDSP/releases" class="button button-primary" target="_blank" rel="noopener noreferrer">
-                获取模块 <span aria-hidden="true">↓</span>
+                获取 APK / 模块 <span aria-hidden="true">↓</span>
               </a>
               <button type="button" class="button button-ghost" data-doc="android-install">安装说明</button>
             </div>

@@ -30,15 +30,15 @@ test('states platform and product capability facts', () => {
   assert.match(html, /Android Root/);
   assert.match(html, /Android Rootless/);
   assert.match(html, /<h4>Android<\/h4>/);
-  assert.match(html, /Rootless 会话级引擎开发中，尚未发布/);
+  assert.match(html, /Android 提供 Rootless（普通独占 \/ Shizuku \/ 系统全局）与 Root 两种形态/);
   assert.match(html, /MilkDrop 实时可视化/);
 });
 
 test('separates released and in-development status on the roadmap', () => {
   assert.match(html, /id="roadmap"/);
   assert.match(html, /class="status-pill is-released">已发布/);
-  assert.match(html, /class="status-pill is-dev">开发中/);
-  assert.match(html, /class="status-pill is-research">研究版/);
+  assert.match(html, /class="status-pill is-released">已可用/);
+  assert.match(html, /class="status-pill is-research">模块可用/);
   assert.match(html, /M-A3/);
   for (const id of ['android-roadmap', 'capability-matrix']) {
     assert.match(html, new RegExp(`data-doc="${id}"`));
