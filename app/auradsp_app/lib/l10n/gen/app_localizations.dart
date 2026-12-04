@@ -2152,6 +2152,12 @@ abstract class AppLocalizations {
   /// **'测量用信号；停止后回到正式源'**
   String get testSrcHint;
 
+  /// No description provided for @testAndroidDirectHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。'**
+  String get testAndroidDirectHint;
+
   /// No description provided for @srcMp3.
   ///
   /// In zh, this message translates to:
@@ -3327,6 +3333,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'仍可在右上角选择本地 LRC 文件手动加载歌词'**
   String get visualizerLyricsUnsupportedHint;
+
+  /// No description provided for @visualizerLyricsGrantAccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'授予通知使用权'**
+  String get visualizerLyricsGrantAccess;
+
+  /// No description provided for @visualizerLyricsPermissionHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 需要「通知使用权」才能读取正在播放的歌曲信息'**
+  String get visualizerLyricsPermissionHint;
 
   /// No description provided for @visualizerLyricsSource.
   ///
@@ -7311,6 +7329,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'捕获并独占输出，无需 Root'**
   String get androidModePlainDesc;
+
+  /// No description provided for @exclusiveNoticeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通独占模式说明'**
+  String get exclusiveNoticeTitle;
+
+  /// No description provided for @exclusiveNoticeMediaTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'媒体'**
+  String get exclusiveNoticeMediaTag;
+
+  /// No description provided for @exclusiveNoticeAlarmTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'闹钟'**
+  String get exclusiveNoticeAlarmTag;
+
+  /// No description provided for @exclusiveNoticeMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'媒体音频输入：捕获媒体应用正在播放的声音进行处理。'**
+  String get exclusiveNoticeMedia;
+
+  /// No description provided for @exclusiveNoticeAlarm.
+  ///
+  /// In zh, this message translates to:
+  /// **'闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。'**
+  String get exclusiveNoticeAlarm;
+
+  /// No description provided for @exclusiveNoticeMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。'**
+  String get exclusiveNoticeMuted;
+
+  /// No description provided for @exclusiveNoticeConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已了解'**
+  String get exclusiveNoticeConfirm;
+
+  /// No description provided for @exclusiveNoticeWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'{seconds} 秒后可确认'**
+  String exclusiveNoticeWait(int seconds);
 
   /// No description provided for @androidModeShizukuDesc.
   ///

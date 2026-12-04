@@ -16,7 +16,9 @@ List<Widget> buildTestTab(BuildContext context, AppModel model) {
     // 1. 波形生成
     SectionCard(
       title: l.testWaveTitle,
-      hint: l.testSrcHint,
+      hint: PlatformProfile.isAndroid
+          ? l.testAndroidDirectHint
+          : l.testSrcHint,
       // 播放/停止为符号按钮，随标题同行右对齐（用户 2026-12-04 裁定）。
       keepCompactTrailingInline: true,
       trailing: _WaveGenPlayAction(model: model),
@@ -25,6 +27,7 @@ List<Widget> buildTestTab(BuildContext context, AppModel model) {
     // 2. 使用源测试
     SectionCard(
       title: l.testUseSrcTitle,
+      hint: PlatformProfile.isAndroid ? l.testAndroidDirectHint : null,
       child: _FileSourcePanel(model: model),
     ),
     // 3. 调试（先占位：仅调试模式开关，接既有 DebugTrace 设施）

@@ -462,6 +462,7 @@
   "testDebugMode": "Debug Mode (restart required)",
   "testAsioHint": "Test signals (waveform and file) are unavailable whenever ASIO is in the chain on either side: ASIO paths do not accept software injection. Use an external source instead.",
   "testSrcHint": "Signals for measurement; stopping returns to the formal source",
+  "testAndroidDirectHint": "Android direct monitoring: plays through the system player, bypassing the local effect chain. Root classic / System-wide modes still process it via system effects; Plain exclusive mutes media volume (silence is expected).",
   "srcMp3": "Open MP3 File",
   "bypassOn": "Bypass ON (A/B)",
   "bypassOff": "Bypass OFF",
@@ -685,6 +686,8 @@
   "visualizerLyricsPickLocalPrompt": "Enter or paste the full path of the .lrc file:",
   "visualizerLyricsUnsupported": "System media session is unavailable on this platform",
   "visualizerLyricsUnsupportedHint": "You can still pick a local LRC file from the top-right action",
+  "visualizerLyricsGrantAccess": "Grant notification access",
+  "visualizerLyricsPermissionHint": "Android needs notification access to read the playing track info",
   "visualizerLyricsSource": "Lyrics source",
   "visualizerLyricsSourceInfo": "Auto tries each online lyrics library in order; or pin a single source",
   "visualizerLyricsSourceAuto": "Auto (fallback chain)",
@@ -1682,6 +1685,21 @@
   "androidModeSystemFxDesc": "No capture · no overlap · built-in effects",
   "androidModeSystemFxHint": "Processes the global output in place via the system DynamicsProcessing effect: only EQ/bass/compressor/limiter approximations apply; other effects are excluded. Conflicts with Poweramp EQ, Wavelet and similar global-effect apps.",
   "androidModePlainDesc": "Capture and exclusive output, no root needed",
+  "exclusiveNoticeTitle": "About Plain Exclusive Mode",
+  "exclusiveNoticeMediaTag": "Media",
+  "exclusiveNoticeAlarmTag": "Alarm",
+  "exclusiveNoticeMedia": "Media audio input: captures and processes the audio playing from media apps.",
+  "exclusiveNoticeAlarm": "Alarm audio output: processed sound is played through the ALARM stream, unaffected by silent mode or Do Not Disturb.",
+  "exclusiveNoticeMuted": "While exclusive mode is active, media volume is forced to 0 and restored when processing stops. It cannot start if both notification and alarm streams are unavailable.",
+  "exclusiveNoticeConfirm": "Got it",
+  "exclusiveNoticeWait": "Confirm in {seconds}s",
+  "@exclusiveNoticeWait": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "androidModeShizukuDesc": "Process only the selected apps (needs Shizuku)",
   "androidModeClassicDesc": "System-wide takeover via the effect module, no background service",
   "androidModeEnhancedPending": "Per-app allowlist (coming soon)",

@@ -331,6 +331,53 @@ extension AudioAndroidState on AppModel {
   bool systemFxCardBlocked(String cardId) =>
       systemFxMode && !AppModel.systemFxSupportedCards.contains(cardId);
 
+  /// 系统全局模式不支持的效果 stage（与 [AppModel.systemFxSupportedCards]
+  /// 对应：只保留 输入/低音/压限/均衡/限制器）。低音塑形卡拆成
+  /// shelf/bassmono 两个底层开关分别快照与恢复。
+  static const List<String> _systemFxBlockedStages = [
+    'gate',
+    'filter',
+    'shelf',
+    'bassmono',
+    'dyneq',
+    'loudness',
+    'arbmag',
+    'stereo',
+    'crossfeed',
+    'haas',
+    'convolver',
+    'ddc',
+    'spatial',
+    'reverb',
+    'exciter',
+    'tube',
+  ];
+
+  /// 进入系统全局模式：快照并真正关闭全部不可映射效果。
+  /// 此前只把开关置灰（显示为关）而底层仍开着（2026-12-04 user 实报）。
+  void _suspendEffectsForSystemFx() {
+    if (_systemFxEffectSnapshot != null) return;
+    final snap = <String, bool>{
+      for (final id in _systemFxBlockedStages) id: isStageEnabled(id),
+    };
+    _systemFxEffectSnapshot = snap;
+    for (final id in _systemFxBlockedStages) {
+      if (snap[id] == true) toggleStage(id);
+    }
+    _notifyUi();
+  }
+
+  /// 离开系统全局模式：恢复进入前已启用的效果（其余保持关闭）。
+  void _resumeEffectsAfterSystemFx() {
+    final snap = _systemFxEffectSnapshot;
+    _systemFxEffectSnapshot = null;
+    if (snap == null) return;
+    for (final entry in snap.entries) {
+      if (entry.value && !isStageEnabled(entry.key)) toggleStage(entry.key);
+    }
+    _notifyUi();
+  }
+
   /// 电源开关：attach / detach 系统内置 DynamicsProcessing（就地处理）。
   Future<void> _toggleSystemFx() async {
     if (systemFxAttached) {

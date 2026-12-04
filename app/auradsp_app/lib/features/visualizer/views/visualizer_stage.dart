@@ -296,8 +296,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
 
   void _startHudTimer() {
     _hudHideTimer?.cancel();
-    // 静音/暂停时保持 HUD 常驻，用户随时可再次操作；仅播放中自动隐退。
-    if (!widget.playing) return;
+    // 不论是否在播放都自动隐退（2026-12-04 user 裁定）：旧实现在暂停/
+    // 未开引擎时直接 return，HUD 永远留在画面上（窄屏实报"回不去"）。
     _hudHideTimer = Timer(const Duration(seconds: 3), () {
       if (mounted && _hudVisible) {
         setState(() => _hudVisible = false);
@@ -306,16 +306,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
   }
 
   void _syncHudWithPlayback() {
-    _hudHideTimer?.cancel();
-    if (!widget.playing) {
-      if (!_hudVisible) setState(() => _hudVisible = true);
-      return;
-    }
+    // 播放状态翻转只重置自动隐藏计时，不再强制常驻。
     _startHudTimer();
-  }
-
-  void _resetPeaks() {
-    _peakEngine.reset();
   }
 
   /// 手动重试：有曲目则重新检索歌词，无曲目则重启媒体会话监听。
@@ -333,6 +325,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
   Widget _buildLyricsLayer(BuildContext context, AuraPalette p) {
     final sync = widget.mediaSync!;
     final l = l10nOf(context);
+    final permission = sync.sessionPermission;
 
     return AnimatedBuilder(
       animation: Listenable.merge([
@@ -340,11 +333,15 @@ class _VisualizerStageState extends State<VisualizerStage> {
         sync.currentTrack,
         sync.activeLineIndex,
         sync.lyricsState,
+        ?permission,
       ]),
       builder: (context, _) {
         final doc = sync.currentLyrics.value;
         final track = sync.currentTrack.value;
         final state = sync.lyricsState.value;
+        // Android 未授予「通知使用权」：把空态文案换成授权指引，并给出按钮。
+        final needsPermission =
+            sync.needsSessionPermission && permission?.value == false;
 
         final statusTitle = switch (state) {
           LyricsSyncState.idle ||
@@ -354,17 +351,20 @@ class _VisualizerStageState extends State<VisualizerStage> {
           LyricsSyncState.notFound => l.visualizerLyricsNotFound,
           LyricsSyncState.unsupported => l.visualizerLyricsUnsupported,
         };
-        final statusHint = switch (state) {
-          LyricsSyncState.idle ||
-          LyricsSyncState.noMedia => l.visualizerLyricsNoMediaHint,
-          LyricsSyncState.searching => l.visualizerLyricsSearchingHint,
-          LyricsSyncState.ready =>
-            doc.artist?.isNotEmpty == true
-                ? doc.artist!
-                : l.visualizerLyricsReady,
-          LyricsSyncState.notFound => l.visualizerLyricsNotFoundHint,
-          LyricsSyncState.unsupported => l.visualizerLyricsUnsupportedHint,
-        };
+        final statusHint = needsPermission
+            ? l.visualizerLyricsPermissionHint
+            : switch (state) {
+                LyricsSyncState.idle ||
+                LyricsSyncState.noMedia => l.visualizerLyricsNoMediaHint,
+                LyricsSyncState.searching => l.visualizerLyricsSearchingHint,
+                LyricsSyncState.ready =>
+                  doc.artist?.isNotEmpty == true
+                      ? doc.artist!
+                      : l.visualizerLyricsReady,
+                LyricsSyncState.notFound => l.visualizerLyricsNotFoundHint,
+                LyricsSyncState.unsupported =>
+                  l.visualizerLyricsUnsupportedHint,
+              };
 
         final docTitle = doc.title?.trim() ?? '';
         final docArtist = doc.artist?.trim() ?? '';
@@ -489,6 +489,18 @@ class _VisualizerStageState extends State<VisualizerStage> {
                         },
                         title: statusTitle,
                         hint: statusHint,
+                        action: needsPermission
+                            ? OutlinedButton.icon(
+                                icon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(l.visualizerLyricsGrantAccess),
+                                onPressed: () => unawaited(
+                                  sync.openSessionPermissionSettings(),
+                                ),
+                              )
+                            : null,
                       )
                     : LyricView(
                         document: doc,
@@ -587,10 +599,6 @@ class _VisualizerStageState extends State<VisualizerStage> {
                           _onUserPointerActivity();
                           widget.onOpenDrawer();
                         },
-                        onResetPeaks: () {
-                          _onUserPointerActivity();
-                          _resetPeaks();
-                        },
                         onPickMilkdropFile: widget.onPickMilkdropFile,
                         onPickMilkdropFolder: widget.onPickMilkdropFolder,
                         milkdropPresets: widget.milkdropPresets,
@@ -649,11 +657,15 @@ class _LyricsEmptyState extends StatelessWidget {
   final String title;
   final String hint;
 
+  /// 额外动作（Android 通知使用权授权按钮等）。
+  final Widget? action;
+
   const _LyricsEmptyState({
     required this.icon,
     required this.busy,
     required this.title,
     required this.hint,
+    this.action,
   });
 
   @override
@@ -707,6 +719,10 @@ class _LyricsEmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.45, color: p.textDim),
             ),
+            if (action != null) ...[
+              const SizedBox(height: AuraSpace.md),
+              action!,
+            ],
           ],
         ),
       ),

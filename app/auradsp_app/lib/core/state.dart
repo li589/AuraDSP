@@ -38,6 +38,7 @@ import '../platform/port/registry.dart';
 import '../platform/port/root_effect.dart';
 import '../platform/port/shizuku.dart';
 import '../platform/port/system_fx.dart';
+import '../platform/port/test_source.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
 import 'android_processing_mode.dart';
@@ -119,6 +120,10 @@ class AppModel extends ChangeNotifier {
 
   /// 系统全局效果端口（session 0 DynamicsProcessing）；其余平台空实现。
   final SystemFxPort systemFx;
+
+  /// 测试源直通播放端口（Android：本地引擎无输出）；其余平台空实现
+  /// （桌面端仍走 isolate 本地渲染）。
+  final TestSourcePort testSource;
 
   /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
@@ -253,6 +258,11 @@ class AppModel extends ChangeNotifier {
   // 非空即降级态（引擎照跑，VB/ASIO 不受影响），进程内试音等重试恢复。
   String wasapiError = '';
   String sourceExt = ''; // 文件源扩展名（小写无点，如 'mp3'/'wav'；非文件源为空）
+
+  /// Android 直通测试源：文件进度轮询与起播代际（防止旧起播结果
+  /// 覆盖新状态）。桌面端不使用。
+  Timer? _testSourcePollTimer;
+  int _testSourceGen = 0;
 
   // P3: 全链路数据驱动参数体系：强类型 Spec 动态存储与访问器
   final Map<String, dynamic> _paramValues = {};
@@ -545,8 +555,15 @@ class AppModel extends ChangeNotifier {
   Timer? systemFxSyncTimer;
   String? _systemFxSignature;
 
+  /// 进入系统全局模式时被自动关闭的效果启用快照（stage id → 进入前
+  /// 是否启用）。该模式只映射 均衡/低音/压限/限制器，其余效果卡的开关
+  /// 置灰；这里把它们真正关掉，离开该模式时按快照恢复（2026-12-04
+  /// user 实报：开关置灰后底层仍开着，没有自动关闭）。
+  Map<String, bool>? _systemFxEffectSnapshot;
+
   /// 系统全局模式（session 0 DynamicsProcessing）可映射的卡片 id。
-  /// 其余卡片在该模式下开关置灰（值显示为关，但保留底层状态供其他模式使用）。
+  /// 其余卡片在该模式下开关置灰；进入该模式时会真正关闭这些效果
+  /// （_systemFxEffectSnapshot 记录进入前状态，离开时恢复）。
   static const Set<String> systemFxSupportedCards = {
     'input', // 输入增益 → DP input gain（预放大）
     'bass', // 低音增强 → EQ 低频段近似
@@ -1655,6 +1672,7 @@ class AppModel extends ChangeNotifier {
     ShizukuPort? shizuku,
     RootEffectPort? rootEffect,
     SystemFxPort? systemFx,
+    TestSourcePort? testSource,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
@@ -1664,7 +1682,8 @@ class AppModel extends ChangeNotifier {
         audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
         shizuku = shizuku ?? const NullShizukuPort(),
         rootEffect = rootEffect ?? const NullRootEffectPort(),
-        systemFx = systemFx ?? const NullSystemFxPort() {
+        systemFx = systemFx ?? const NullSystemFxPort(),
+        testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -2044,6 +2063,9 @@ class AppModel extends ChangeNotifier {
     _stopRootVizPolling();
     systemFxSyncTimer?.cancel();
     systemFxSyncTimer = null;
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = null;
+    unawaited(testSource.stop());
     _captureSub?.cancel();
     _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效

@@ -149,10 +149,11 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AuraSegmented<int>(
-            segments: const [
-              AuraSegment(44100, '44100'),
-              AuraSegment(48000, '48000'),
-              AuraSegment(96000, '96000'),
+            segments: [
+              // 窄屏收紧标签（用户裁定 2026-12-04）：44.1K / 48K / 96K。
+              AuraSegment(44100, context.isCompactWidth ? '44.1K' : '44100'),
+              AuraSegment(48000, context.isCompactWidth ? '48K' : '48000'),
+              AuraSegment(96000, context.isCompactWidth ? '96K' : '96000'),
             ],
             selected: model.config.sampleRate,
             onChanged: (v) => model.setSampleRate(v),
@@ -368,7 +369,26 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
     }
   }
 
-  void _pickMode(AndroidProcessingMode mode) {
+  Future<void> _pickMode(AndroidProcessingMode mode) async {
+    // 普通独占：媒体输入 + 闹钟输出、媒体音量压零，行为对用户不直观。
+    // 每次点击该磁贴都弹出说明（文字 + 循环图示）——即使当前已是该模式
+    // （rootless 是 Android 默认模式，首次可能从未「切换」过）；首次必须
+    // 读满 3 秒才能确认，确认过一次后只弹框、不再限时（2026-12-04 user 裁定）。
+    if (mode == AndroidProcessingMode.rootlessExclusive) {
+      final firstTime = !model.config.rootlessExclusiveNoticeSeen;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: Colors.black.withValues(alpha: 0.6),
+        builder: (_) => _RootlessExclusiveNoticeDialog(firstTime: firstTime),
+      );
+      if (!mounted || ok != true) return;
+      if (firstTime) {
+        model.config.rootlessExclusiveNoticeSeen = true;
+        model.persistRoutingChange();
+      }
+    }
+    if (!mounted) return;
     model.setAudioMode(mode.id);
     if (mode.requiresShizuku) model.refreshAndroidModeProbe();
   }
@@ -640,3 +660,250 @@ Widget buildAndroidIoPanelForTest(AppModel model) =>
 @visibleForTesting
 Widget buildAndroidDriverBlocksForTest(AppModel model) =>
     _AndroidDriverBlocks(model: model);
+
+/* ---- 普通独占模式说明框（2026-12-04）：文字 + 循环图示 + 首次 3 秒 ---- */
+
+class _RootlessExclusiveNoticeDialog extends StatefulWidget {
+  const _RootlessExclusiveNoticeDialog({required this.firstTime});
+
+  /// 首次进入：确认按钮锁定 3 秒（倒计时），迫使阅读；之后只弹框不限时。
+  final bool firstTime;
+
+  @override
+  State<_RootlessExclusiveNoticeDialog> createState() =>
+      _RootlessExclusiveNoticeDialogState();
+}
+
+class _RootlessExclusiveNoticeDialogState
+    extends State<_RootlessExclusiveNoticeDialog>
+    with SingleTickerProviderStateMixin {
+  static const int _waitSeconds = 3;
+
+  late final AnimationController _loop;
+  Timer? _ticker;
+  int _remaining = _waitSeconds;
+
+  @override
+  void initState() {
+    super.initState();
+    // 循环动画：媒体 → AuraDSP → 闹钟的流向示意（2.4s 一圈）。
+    _loop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat();
+    if (widget.firstTime) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) return;
+        setState(() => _remaining--);
+        if (_remaining <= 0) {
+          t.cancel();
+          _ticker = null;
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _loop.dispose();
+    super.dispose();
+  }
+
+  bool get _locked => widget.firstTime && _remaining > 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final l = l10nOf(context);
+    // AlertDialog 默认左右各 40 内缩：内容宽度必须再留出这部分，否则窄屏
+    // （360dp）会超出对话框内容区 8px。
+    final width = math.min(380.0, MediaQuery.sizeOf(context).width - 96);
+    return AlertDialog(
+      backgroundColor: p.panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        side: BorderSide(color: p.hairline),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+      title: Row(
+        children: [
+          Icon(Icons.headphones_rounded, size: 18, color: p.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l.exclusiveNoticeTitle,
+              style: sectionOf(p).copyWith(fontSize: 15),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: width,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _diagram(l, p),
+              const SizedBox(height: AuraSpace.md),
+              _line(p, Icons.music_note_rounded, l.exclusiveNoticeMedia),
+              const SizedBox(height: AuraSpace.sm),
+              _line(p, Icons.alarm_rounded, l.exclusiveNoticeAlarm),
+              const SizedBox(height: AuraSpace.sm),
+              _line(
+                p,
+                Icons.volume_off_rounded,
+                l.exclusiveNoticeMuted,
+                color: p.warning,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l.dlgCancel),
+        ),
+        FilledButton(
+          onPressed: _locked ? null : () => Navigator.of(context).pop(true),
+          child: Text(
+            _locked
+                ? l.exclusiveNoticeWait(_remaining)
+                : l.exclusiveNoticeConfirm,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _diagram(AppLocalizations l, AuraPalette p) {
+    return Container(
+      height: 96,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.panelRaised,
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        border: Border.all(color: p.hairline),
+      ),
+      child: AnimatedBuilder(
+        animation: _loop,
+        builder: (context, _) {
+          final t = _loop.value;
+          return Row(
+            children: [
+              _node(p, Icons.music_note_rounded, l.exclusiveNoticeMediaTag),
+              Expanded(child: _link(t, p)),
+              Transform.scale(
+                scale: 1 + 0.04 * math.sin(t * 2 * math.pi),
+                child: _node(p, Icons.graphic_eq_rounded, 'AuraDSP',
+                    highlight: true),
+              ),
+              Expanded(child: _link((t + 0.5) % 1.0, p)),
+              _node(p, Icons.alarm_rounded, l.exclusiveNoticeAlarmTag),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _node(AuraPalette p, IconData icon, String label,
+      {bool highlight = false}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: (highlight ? p.accent : p.textDim).withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+            border: Border.all(color: highlight ? p.accent : p.hairline),
+          ),
+          child: Icon(icon, size: 18, color: highlight ? p.accent : p.text),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: captionOf(p, color: p.textDim)
+              .copyWith(fontSize: 10, fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+  }
+
+  Widget _link(double t, AuraPalette p) {
+    return SizedBox(
+      height: 34,
+      child: CustomPaint(
+        painter: _FlowLinkPainter(progress: t, color: p.accent),
+      ),
+    );
+  }
+
+  Widget _line(AuraPalette p, IconData icon, String text, {Color? color}) {
+    final c = color ?? p.accent;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 15, color: c),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: captionOf(p, color: color ?? p.text).copyWith(fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 流向连线：底轨 + 沿轨循环移动的光点（带短拖尾）。
+class _FlowLinkPainter extends CustomPainter {
+  _FlowLinkPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 6 || size.height <= 0) return;
+    final y = size.height / 2;
+    canvas.drawLine(
+      Offset(2, y),
+      Offset(size.width - 2, y),
+      Paint()
+        ..color = color.withValues(alpha: 0.25)
+        ..strokeWidth = 1,
+    );
+    final x = 2 + (size.width - 4) * progress.clamp(0.0, 1.0);
+    for (var i = 2; i >= 0; i--) {
+      final tx = x - i * 7.0;
+      if (tx < 2 || tx > size.width - 2) continue;
+      final alpha = i == 0 ? 1.0 : (0.35 / i);
+      canvas.drawCircle(
+        Offset(tx, y),
+        i == 0 ? 3.0 : 1.8,
+        Paint()
+          ..color = color.withValues(alpha: alpha)
+          ..maskFilter = i == 0
+              ? const MaskFilter.blur(BlurStyle.normal, 3)
+              : null,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlowLinkPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+

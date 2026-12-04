@@ -1212,6 +1212,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Signals for measurement; stopping returns to the formal source';
 
   @override
+  String get testAndroidDirectHint =>
+      'Android direct monitoring: plays through the system player, bypassing the local effect chain. Root classic / System-wide modes still process it via system effects; Plain exclusive mutes media volume (silence is expected).';
+
+  @override
   String get srcMp3 => 'Open MP3 File';
 
   @override
@@ -1850,6 +1854,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get visualizerLyricsUnsupportedHint =>
       'You can still pick a local LRC file from the top-right action';
+
+  @override
+  String get visualizerLyricsGrantAccess => 'Grant notification access';
+
+  @override
+  String get visualizerLyricsPermissionHint =>
+      'Android needs notification access to read the playing track info';
 
   @override
   String get visualizerLyricsSource => 'Lyrics source';
@@ -4026,6 +4037,35 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get androidModePlainDesc =>
       'Capture and exclusive output, no root needed';
+
+  @override
+  String get exclusiveNoticeTitle => 'About Plain Exclusive Mode';
+
+  @override
+  String get exclusiveNoticeMediaTag => 'Media';
+
+  @override
+  String get exclusiveNoticeAlarmTag => 'Alarm';
+
+  @override
+  String get exclusiveNoticeMedia =>
+      'Media audio input: captures and processes the audio playing from media apps.';
+
+  @override
+  String get exclusiveNoticeAlarm =>
+      'Alarm audio output: processed sound is played through the ALARM stream, unaffected by silent mode or Do Not Disturb.';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      'While exclusive mode is active, media volume is forced to 0 and restored when processing stops. It cannot start if both notification and alarm streams are unavailable.';
+
+  @override
+  String get exclusiveNoticeConfirm => 'Got it';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return 'Confirm in ${seconds}s';
+  }
 
   @override
   String get androidModeShizukuDesc =>

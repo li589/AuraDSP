@@ -465,7 +465,6 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
                     onDisplayModeChanged: (_) {},
                     onToggleLyrics: () {},
                     onOpenDrawer: () {},
-                    onResetPeaks: () {},
                     milkdropPresets: MilkdropPreset.builtInPresets,
                     onSelectMilkdropPreset: (p) => selectedPreset = p,
                     isProjectMNativeActive: false,

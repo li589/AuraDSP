@@ -1010,6 +1010,12 @@ extension StateCore on AppModel {
           level: NoticeLevel.warning);
       return;
     }
+    // Android 本地引擎没有输出设备：测试源走系统播放器直通试听
+    // （2026-12-04 user 裁定）。桌面端仍走 isolate 本地渲染。
+    if (_androidTestActive) {
+      _setAndroidTestSource(kind, path);
+      return;
+    }
     // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
     // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
     sourceKind = kind == 'stop' ? '' : kind;
@@ -1038,6 +1044,120 @@ extension StateCore on AppModel {
     }, advance: true);
   }
 
+  /// Android 直通试听是否可用（其余平台 false → 走原 isolate 路径）。
+  bool get _androidTestActive =>
+      PlatformProfile.isAndroid && testSource.supported;
+
+  /// Android 直通测试源的状态落地 + 原生起播（桌面 isolate 路径的等价物）。
+  void _setAndroidTestSource(String kind, String? path) {
+    _testSourceGen++;
+    final gen = _testSourceGen;
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = null;
+    if (kind == 'stop') {
+      unawaited(testSource.stop());
+      sourceKind = '';
+      playing = false;
+      sourcePaused = false;
+      sourcePosRatio = 0;
+      _notifyUi();
+      return;
+    }
+    if (kind == 'file') {
+      final p = path ?? '';
+      if (p.isEmpty) return;
+      sourcePath = p;
+      sourceExt = '';
+      final dot = p.lastIndexOf('.');
+      if (dot >= 0 && dot < p.length - 1) {
+        sourceExt = p.substring(dot + 1).toLowerCase();
+      }
+      sourceKind = 'file';
+      playing = true;
+      sourcePaused = false;
+      sourcePosRatio = 0;
+      _notifyUi();
+      unawaited(_startAndroidTestFile(p, gen));
+      return;
+    }
+    sourceKind = kind;
+    playing = true;
+    sourcePaused = false;
+    sourcePosRatio = 0;
+    _notifyUi();
+    unawaited(_startAndroidTestTone(gen));
+  }
+
+  Future<void> _startAndroidTestTone(int gen) async {
+    final err = await testSource.startTone(
+      shape: sourceKind == 'pink' ? 'pink' : waveShape,
+      freq: waveFreq,
+      sweep: waveSweep,
+    );
+    if (_disposed || gen != _testSourceGen) return;
+    if (err != null) {
+      sourceKind = '';
+      playing = false;
+      _notifyUi();
+      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+    }
+  }
+
+  Future<void> _startAndroidTestFile(String path, int gen) async {
+    final err = await testSource.startFile(path);
+    if (_disposed || gen != _testSourceGen) return;
+    if (err != null) {
+      sourceKind = '';
+      playing = false;
+      _notifyUi();
+      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      return;
+    }
+    _startAndroidTestPoll();
+  }
+
+  /// 文件直通进度轮询（250ms）：只在数值变化时通知 UI，避免空转重建。
+  void _startAndroidTestPoll() {
+    _testSourcePollTimer?.cancel();
+    _testSourcePollTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => unawaited(_pollAndroidTestSource()),
+    );
+  }
+
+  Future<void> _pollAndroidTestSource() async {
+    final st = await testSource.status();
+    if (_disposed || st == null || sourceKind != 'file') return;
+    var changed = false;
+    if ((st.ratio - sourcePosRatio).abs() > 0.001) {
+      sourcePosRatio = st.ratio;
+      changed = true;
+    }
+    final paused = !st.playing;
+    if (sourcePaused != paused) {
+      sourcePaused = paused;
+      changed = true;
+    }
+    if (paused && st.ratio >= 0.999) {
+      // 播放到结尾：回到起点等待用户再次播放。
+      sourcePosRatio = 0;
+      _testSourcePollTimer?.cancel();
+      _testSourcePollTimer = null;
+      changed = true;
+    }
+    if (changed) _notifyUi();
+  }
+
+  /// Android 波形参数热改（与 isolate sourceparam 等价）。
+  Future<void> _updateAndroidTone() async {
+    if (!waveActive) return;
+    await testSource.updateTone(
+      shape: sourceKind == 'pink' ? 'pink' : waveShape,
+      freq: waveFreq,
+      sweep: waveSweep,
+    );
+  }
+
   /// 波形源是否在播（波形卡播放/停止键口径）。
   bool get waveActive => sourceKind == 'tone' || sourceKind == 'pink';
 
@@ -1053,7 +1173,11 @@ extension StateCore on AppModel {
         setSource(isPink ? 'pink' : 'tone');
         return;
       }
-      if (!isPink) send({'cmd': 'sourceparam', 'wave': shape});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else if (!isPink) {
+        send({'cmd': 'sourceparam', 'wave': shape});
+      }
     }
     _notifyUi();
   }
@@ -1073,7 +1197,11 @@ extension StateCore on AppModel {
   void setWaveFreq(double hz) {
     waveFreq = hz.clamp(20, 20000).toDouble();
     if (sourceKind == 'tone') {
-      send({'cmd': 'sourceparam', 'freq': waveFreq});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else {
+        send({'cmd': 'sourceparam', 'freq': waveFreq});
+      }
     }
     _notifyUi();
   }
@@ -1082,7 +1210,11 @@ extension StateCore on AppModel {
   void setWaveSweep(bool on) {
     waveSweep = on;
     if (sourceKind == 'tone') {
-      send({'cmd': 'sourceparam', 'sweep': on});
+      if (_androidTestActive) {
+        unawaited(_updateAndroidTone());
+      } else {
+        send({'cmd': 'sourceparam', 'sweep': on});
+      }
     }
     _notifyUi();
   }
@@ -1094,12 +1226,25 @@ extension StateCore on AppModel {
       if (sourcePath.isNotEmpty) setSource('file', path: sourcePath);
       return;
     }
+    if (_androidTestActive) {
+      final next = !sourcePaused;
+      sourcePaused = next;
+      _notifyUi();
+      unawaited(testSource.setPaused(next));
+      if (!next) _startAndroidTestPoll();
+      return;
+    }
     setSourcePaused(!sourcePaused);
   }
 
   void setSourcePaused(bool paused) {
     sourcePaused = paused;
-    send({'cmd': 'sourcepause', 'paused': paused});
+    if (_androidTestActive) {
+      unawaited(testSource.setPaused(paused));
+      if (!paused) _startAndroidTestPoll();
+    } else {
+      send({'cmd': 'sourcepause', 'paused': paused});
+    }
     _notifyUi();
   }
 
@@ -1107,6 +1252,10 @@ extension StateCore on AppModel {
   /// （桥侧每次定位都重注入，不逐帧打扰）。
   void seekSource(double ratio) {
     sourcePosRatio = ratio.clamp(0.0, 1.0).toDouble();
+    if (_androidTestActive) {
+      unawaited(testSource.seek(sourcePosRatio));
+      return;
+    }
     send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
     _notifyUi();
   }

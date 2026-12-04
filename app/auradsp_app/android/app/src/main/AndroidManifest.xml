@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 独占模式（S1）：压零/回卷媒体流音量、音量键增量镜像到通知流。 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 在线歌词检索（2026-12-04）：release 构建不会自动带 INTERNET，
+         缺少时 HttpClient 直接抛 SocketException，歌词恒 notFound。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:label="@string/app_name"
@@ -46,6 +49,17 @@
             android:name=".AuraForegroundService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|mediaProjection" />
+        <!-- 歌词同步（2026-12-04）：读取当前媒体会话需要「通知使用权」；
+             本服务不处理通知，仅作为授权载体。 -->
+        <service
+            android:name=".AuraNotificationListenerService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- Shizuku（B5b）：binder 分发入口；权限声明是 Shizuku 官方要求 -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

@@ -134,11 +134,12 @@ class _TubeScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = l10nOf(context);
-    final styleLabel = switch (model.tubeStyle) {
-      0 => l.tubeTriode,
-      1 => l.tubePentode,
-      _ => l.tubeTape,
+    // 左图标题只保留 TRANSFER: TRIODE/PENTODE/TAPE——不带
+    //「（偶次/奇次谐波）」括号说明（用户裁定 2026-12-04）。
+    final styleStem = switch (model.tubeStyle) {
+      0 => 'TRIODE',
+      1 => 'PENTODE',
+      _ => 'TAPE',
     };
     return Container(
       width: double.infinity,
@@ -157,8 +158,10 @@ class _TubeScope extends StatelessWidget {
               active: model.tubeOn,
               driveDb: model.tubeGain,
               style: model.tubeStyle,
-              styleLabel: styleLabel,
+              styleLabel: styleStem,
               palette: palette,
+              // 窄屏（<600）：两图合成一张——主曲线 + 右下小型谐波占比条。
+              compact: context.isCompactWidth,
             ),
           ),
         ),
@@ -171,8 +174,9 @@ class _TubeScopePainter extends CustomPainter {
   final bool active;
   final double driveDb;
   final int style; // 0: 三极管, 1: 五极管, 2: 磁带温润
-  final String styleLabel; // 由卡片层按 l10n 组装
+  final String styleLabel; // TRANSFER 标题的样式名（不带谐波括注）
   final AuraPalette palette;
+  final bool compact;
 
   _TubeScopePainter({
     required this.active,
@@ -180,6 +184,7 @@ class _TubeScopePainter extends CustomPainter {
     required this.style,
     required this.styleLabel,
     required this.palette,
+    required this.compact,
   });
 
   @override
@@ -189,6 +194,10 @@ class _TubeScopePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
 
     final normDrive = ((driveDb - (-3.0)) / (12.0 - (-3.0))).clamp(0.0, 1.0);
+    if (compact) {
+      _paintCompact(canvas, size, normDrive);
+      return;
+    }
     final leftW = w * 0.52;
 
     // ── 1. Left Section: 非线性软削波/饱和传递曲线 ──
@@ -378,10 +387,183 @@ class _TubeScopePainter extends CustomPainter {
     }
   }
 
+  /// 窄屏合成图：主曲线占左侧，右下角 4 根小型谐波占比条；
+  /// 不显示 HARMONIC SPECTRUM 标题（用户裁定 2026-12-04）。
+  void _paintCompact(Canvas canvas, Size size, double normDrive) {
+    final w = size.width;
+    final h = size.height;
+    const leftPad = 12.0;
+    const topPad = 16.0;
+    const bottomPad = 12.0;
+    const barsAreaW = 62.0;
+    final plotW = math.max(40.0, w - leftPad - barsAreaW - 8.0);
+    final plotH = h - topPad - bottomPad;
+    final cx = leftPad + plotW / 2.0;
+    final cy = topPad + plotH / 2.0;
+    final halfW = plotW / 2.0;
+    final halfH = plotH / 2.0;
+
+    final titleTp = TextPainter(
+      text: TextSpan(
+        text: 'TRANSFER: $styleLabel',
+        style: monoOf(
+          palette,
+          size: 7.0,
+          color: palette.textDim.withValues(alpha: 0.7),
+        ).copyWith(fontWeight: FontWeight.w600),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    titleTp.paint(canvas, const Offset(leftPad, 4.0));
+
+    final axisPaint = Paint()
+      ..color = palette.hairline.withValues(alpha: 0.22)
+      ..strokeWidth = 0.8;
+    canvas.drawLine(
+        Offset(leftPad, cy), Offset(leftPad + plotW, cy), axisPaint);
+    canvas.drawLine(
+        Offset(cx, topPad), Offset(cx, topPad + plotH), axisPaint);
+    final refPaint = Paint()
+      ..color = palette.hairline.withValues(alpha: 0.3)
+      ..strokeWidth = 0.8;
+    canvas.drawLine(Offset(leftPad, topPad + plotH),
+        Offset(leftPad + plotW, topPad), refPaint);
+
+    final pts = _transferPoints(normDrive, cx, cy, halfW, halfH);
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (final pt in pts) {
+      path.lineTo(pt.dx, pt.dy);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = active ? palette.accent : palette.textDim
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    final levels = _harmonicLevels(normDrive);
+    final barColors = [
+      palette.textDim,
+      palette.warning,
+      palette.accent2,
+      palette.accent,
+    ];
+    const barW = 9.0;
+    const gap = 5.0;
+    const trackH = 38.0;
+    final totalW = barW * 4 + gap * 3;
+    final x0 = w - 10.0 - totalW;
+    final baseY = h - 12.0;
+    canvas.drawLine(
+      Offset(x0 - 3.0, baseY),
+      Offset(w - 7.0, baseY),
+      Paint()
+        ..color = palette.hairline.withValues(alpha: 0.3)
+        ..strokeWidth = 0.8,
+    );
+    for (var b = 0; b < 4; b++) {
+      final bx = x0 + b * (barW + gap);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(bx, baseY - trackH, barW, trackH),
+          const Radius.circular(2.0),
+        ),
+        Paint()..color = palette.panelRaised.withValues(alpha: 0.6),
+      );
+      final fillH = trackH * levels[b];
+      final color = active ? barColors[b] : palette.textDim;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(bx, baseY - fillH, barW, fillH),
+          const Radius.circular(2.0),
+        ),
+        Paint()
+          ..color = (b == 0
+              ? color.withValues(alpha: active ? 0.35 : 0.15)
+              : color.withValues(alpha: active ? 0.75 : 0.25)),
+      );
+      if (active && b > 0) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(bx, baseY - fillH, barW, 2.0),
+            const Radius.circular(1.0),
+          ),
+          Paint()..color = color,
+        );
+      }
+    }
+  }
+
+  /// 传递曲线采样点（与宽屏左图同构）。
+  List<Offset> _transferPoints(
+    double normDrive,
+    double cx,
+    double cy,
+    double halfW,
+    double halfH,
+  ) {
+    const steps = 60;
+    final out = <Offset>[];
+    for (var i = 0; i <= steps; i++) {
+      final t = (i / steps.toDouble()) * 2.0 - 1.0;
+      final px = cx + t * halfW;
+      double yOut = t;
+
+      if (style == 0) {
+        if (t >= 0) {
+          final k = 1.0 + 1.8 * normDrive;
+          yOut = (math.exp(k * t) - math.exp(-k * t)) /
+              (math.exp(k * t) + math.exp(-k * t));
+          final normK =
+              (math.exp(k) - math.exp(-k)) / (math.exp(k) + math.exp(-k));
+          yOut /= normK;
+        } else {
+          yOut = t * (1.0 - 0.15 * normDrive);
+        }
+      } else if (style == 1) {
+        final k = 1.2 + 2.5 * normDrive;
+        yOut = (math.exp(k * t) - math.exp(-k * t)) /
+            (math.exp(k * t) + math.exp(-k * t));
+        final normK =
+            (math.exp(k) - math.exp(-k)) / (math.exp(k) + math.exp(-k));
+        yOut /= normK;
+      } else {
+        final k = 0.8 * normDrive;
+        yOut = (t * (1.0 + k)) / (1.0 + t.abs() * k);
+      }
+
+      final py = cy - yOut.clamp(-1.0, 1.0) * halfH;
+      out.add(Offset(px, py));
+    }
+    return out;
+  }
+
+  List<double> _harmonicLevels(double normDrive) {
+    final levels = <double>[1.0];
+    if (style == 0) {
+      levels.add((0.18 + 0.68 * normDrive).clamp(0.05, 1.0));
+      levels.add((0.04 + 0.22 * normDrive).clamp(0.02, 1.0));
+      levels.add((0.02 + 0.12 * normDrive).clamp(0.01, 1.0));
+    } else if (style == 1) {
+      levels.add((0.08 + 0.25 * normDrive).clamp(0.04, 1.0));
+      levels.add((0.20 + 0.72 * normDrive).clamp(0.08, 1.0));
+      levels.add((0.06 + 0.30 * normDrive).clamp(0.03, 1.0));
+    } else {
+      levels.add((0.14 + 0.42 * normDrive).clamp(0.05, 1.0));
+      levels.add((0.15 + 0.48 * normDrive).clamp(0.06, 1.0));
+      levels.add((0.03 + 0.16 * normDrive).clamp(0.02, 1.0));
+    }
+    return levels;
+  }
+
   @override
   bool shouldRepaint(_TubeScopePainter old) =>
       old.active != active ||
       old.driveDb != driveDb ||
       old.style != style ||
-      old.palette != palette;
+      old.palette != palette ||
+      old.compact != compact;
 }

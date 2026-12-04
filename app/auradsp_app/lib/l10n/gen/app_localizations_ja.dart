@@ -1140,6 +1140,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get testSrcHint => '測定用信号；停止すると正式ソースに戻ります';
 
   @override
+  String get testAndroidDirectHint =>
+      'Android 直通試聴：システムプレーヤーで再生し、ローカル効果チェーンは通りません。Root クラシック/システム全域モードではシステム効果で処理され、通常独占ではメディア音量が 0 になります（無音は正常です）。';
+
+  @override
   String get srcMp3 => 'MP3 を開く';
 
   @override
@@ -1765,6 +1769,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get visualizerLyricsUnsupportedHint => '右上の操作からローカル LRC ファイルを選択できます';
+
+  @override
+  String get visualizerLyricsGrantAccess => '通知へのアクセスを許可';
+
+  @override
+  String get visualizerLyricsPermissionHint =>
+      'Android で再生中の曲情報を読むには通知へのアクセスが必要です';
 
   @override
   String get visualizerLyricsSource => '歌詞ソース';
@@ -3868,6 +3879,34 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidModePlainDesc => 'キャプチャして独占出力（Root 不要）';
+
+  @override
+  String get exclusiveNoticeTitle => '通常独占モードの説明';
+
+  @override
+  String get exclusiveNoticeMediaTag => 'メディア';
+
+  @override
+  String get exclusiveNoticeAlarmTag => 'アラーム';
+
+  @override
+  String get exclusiveNoticeMedia => 'メディア音声入力：メディアアプリで再生中の音声をキャプチャして処理します。';
+
+  @override
+  String get exclusiveNoticeAlarm =>
+      'アラーム音声出力：処理後の音声は「アラーム」音声ストリームで再生され、サイレント/集中モードの影響を受けません。';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      '独占中はメディア音量が 0 に設定され、停止すると自動で復元されます。通知ストリームとアラームストリームの両方が使用できない場合は開始できません。';
+
+  @override
+  String get exclusiveNoticeConfirm => '了解しました';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return '$seconds 秒後に確認できます';
+  }
 
   @override
   String get androidModeShizukuDesc => '選択したアプリのみ処理（Shizuku が必要）';

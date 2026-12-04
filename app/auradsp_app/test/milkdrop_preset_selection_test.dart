@@ -48,7 +48,6 @@ void main() {
             onDisplayModeChanged: (_) {},
             onToggleLyrics: () {},
             onOpenDrawer: () {},
-            onResetPeaks: () {},
             milkdropPresets: const [
               MilkdropPreset(name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
             ],
@@ -155,7 +154,6 @@ void main() {
             onDisplayModeChanged: (_) {},
             onToggleLyrics: () {},
             onOpenDrawer: () {},
-            onResetPeaks: () {},
             milkdropPresets: const [
               MilkdropPreset(name: 'A', filePath: _a),
               MilkdropPreset(name: 'B', filePath: _b),

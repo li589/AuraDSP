@@ -19,7 +19,6 @@ class VisualizerHud extends StatefulWidget {
   final ValueChanged<VisualizerDisplayMode> onDisplayModeChanged;
   final VoidCallback onToggleLyrics;
   final VoidCallback onOpenDrawer;
-  final VoidCallback onResetPeaks;
   final VoidCallback? onPickMilkdropFile;
   final VoidCallback? onPickMilkdropFolder;
   final List<MilkdropPreset>? milkdropPresets;
@@ -35,7 +34,6 @@ class VisualizerHud extends StatefulWidget {
     required this.onDisplayModeChanged,
     required this.onToggleLyrics,
     required this.onOpenDrawer,
-    required this.onResetPeaks,
     this.onPickMilkdropFile,
     this.onPickMilkdropFolder,
     this.milkdropPresets,
@@ -463,16 +461,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           },
                         ),
                         if (!compact) const SizedBox(width: 4),
-                        // 复位峰值
-                        VisualizerActionButton(
-                          icon: Icons.refresh_rounded,
-                          tooltip: l.visualizerResetPeakTip,
-                          onTap: () {
-                            _closeMenu();
-                            widget.onResetPeaks();
-                          },
-                        ),
-                        if (!compact) const SizedBox(width: 4),
                         // 展开参数抽屉
                         VisualizerActionButton(
                           icon: Icons.tune_rounded,
@@ -483,12 +471,29 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           },
                         ),
                         if (!compact) sep,
-                        // 三档全屏：还原 / 软件全屏 / 仅视效沉浸
-                        VisualizerDisplayModeSwitcher(
-                          mode: widget.displayMode,
-                          onChanged: (mode) {
+                        // 视图档位单按钮三态循环（还原 → 软件全屏 → 仅视效）：
+                        // 不点选中色，只用图标表达当前档位（2026-12-04 user 裁定）。
+                        VisualizerActionButton(
+                          icon: widget.displayMode.icon,
+                          tooltip: switch (widget.displayMode) {
+                            VisualizerDisplayMode.restore =>
+                              l.visualizerDisplayRestoreTip,
+                            VisualizerDisplayMode.stage =>
+                              l.visualizerDisplayStageTip,
+                            VisualizerDisplayMode.immersive =>
+                              l.visualizerDisplayImmersiveTip,
+                          },
+                          onTap: () {
                             _closeMenu();
-                            widget.onDisplayModeChanged(mode);
+                            widget.onDisplayModeChanged(switch (
+                                widget.displayMode) {
+                              VisualizerDisplayMode.restore =>
+                                VisualizerDisplayMode.stage,
+                              VisualizerDisplayMode.stage =>
+                                VisualizerDisplayMode.immersive,
+                              VisualizerDisplayMode.immersive =>
+                                VisualizerDisplayMode.restore,
+                            });
                           },
                         ),
                       ];

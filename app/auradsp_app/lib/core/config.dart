@@ -35,6 +35,10 @@ class AppConfig {
   /// addMatchingUid）。仅 Android rootless_shizuku 模式消费。
   List<int> androidCaptureUids;
 
+  /// 普通独占模式说明是否已确认过（2026-12-04）。首次选择该模式时必须
+  /// 阅读 3 秒才能确认；确认一次后仅持久化本标记，后续不再限时。
+  bool rootlessExclusiveNoticeSeen;
+
   /// Linux 音频后端（二期 ALSA 专家模式，ADR-012 D-6 二期）：
   /// 'pulse'（默认，PulseAudio simple API）| 'alsa'（ALSA 直连）。
   /// 仅 Linux 生效；Windows 忽略本字段。
@@ -130,6 +134,7 @@ class AppConfig {
     this.maxBlockFrames = 1024,
     this.audioMode = 'auto',
     this.androidCaptureUids = const <int>[],
+    this.rootlessExclusiveNoticeSeen = false,
     this.linuxAudioBackend = 'pulse',
     this.alsaOutputDevice = '',
     this.alsaCaptureDevice = '',
@@ -223,6 +228,8 @@ class AppConfig {
       androidCaptureUids:
           (audio['androidCaptureUids'] as List?)?.whereType<num>().map((e) => e.toInt()).toList() ??
               const <int>[],
+      rootlessExclusiveNoticeSeen:
+          (audio['rootlessExclusiveNoticeSeen'] as bool?) ?? false,
       linuxAudioBackend: (audio['linuxAudioBackend'] as String?) ?? 'pulse',
       alsaOutputDevice: (audio['alsaOutputDevice'] as String?) ?? '',
       alsaCaptureDevice: (audio['alsaCaptureDevice'] as String?) ?? '',
@@ -335,6 +342,7 @@ class AppConfig {
           'maxBlockFrames': maxBlockFrames,
           'audioMode': audioMode,
           'androidCaptureUids': androidCaptureUids,
+          'rootlessExclusiveNoticeSeen': rootlessExclusiveNoticeSeen,
           'linuxAudioBackend': linuxAudioBackend,
           'alsaOutputDevice': alsaOutputDevice,
           'alsaCaptureDevice': alsaCaptureDevice,

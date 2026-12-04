@@ -462,6 +462,7 @@
   "testDebugMode": "デバッグモード（再起動が必要）",
   "testAsioHint": "入力または出力のいずれかが ASIO の場合、テスト信号（波形・ファイル）は無効です：ASIO 経路はソフトウェア注入を受け付けません。外部ソースをご利用ください。",
   "testSrcHint": "測定用信号；停止すると正式ソースに戻ります",
+  "testAndroidDirectHint": "Android 直通試聴：システムプレーヤーで再生し、ローカル効果チェーンは通りません。Root クラシック/システム全域モードではシステム効果で処理され、通常独占ではメディア音量が 0 になります（無音は正常です）。",
   "srcMp3": "MP3 を開く",
   "bypassOn": "バイパス ON（A/B）",
   "bypassOff": "バイパス OFF",
@@ -685,6 +686,8 @@
   "visualizerLyricsPickLocalPrompt": ".lrc ファイルのフルパスを入力または貼り付け：",
   "visualizerLyricsUnsupported": "このプラットフォームではシステムメディアセッションを利用できません",
   "visualizerLyricsUnsupportedHint": "右上の操作からローカル LRC ファイルを選択できます",
+  "visualizerLyricsGrantAccess": "通知へのアクセスを許可",
+  "visualizerLyricsPermissionHint": "Android で再生中の曲情報を読むには通知へのアクセスが必要です",
   "visualizerLyricsSource": "歌詞ソース",
   "visualizerLyricsSourceInfo": "自動では各オンライン歌詞ライブラリを順に試します。単一ソースに固定することもできます",
   "visualizerLyricsSourceAuto": "自動（順次フォールバック）",
@@ -1682,6 +1685,21 @@
   "androidModeSystemFxDesc": "キャプチャなし・重複なし・内蔵エフェクト",
   "androidModeSystemFxHint": "システムの DynamicsProcessing でグローバル出力をその場で処理します。EQ/低音/コンプ/リミッターの近似のみ有効で、他のエフェクトは適用されません。Poweramp EQ や Wavelet など同じ方式のアプリとは併用できません。",
   "androidModePlainDesc": "キャプチャして独占出力（Root 不要）",
+  "exclusiveNoticeTitle": "通常独占モードの説明",
+  "exclusiveNoticeMediaTag": "メディア",
+  "exclusiveNoticeAlarmTag": "アラーム",
+  "exclusiveNoticeMedia": "メディア音声入力：メディアアプリで再生中の音声をキャプチャして処理します。",
+  "exclusiveNoticeAlarm": "アラーム音声出力：処理後の音声は「アラーム」音声ストリームで再生され、サイレント/集中モードの影響を受けません。",
+  "exclusiveNoticeMuted": "独占中はメディア音量が 0 に設定され、停止すると自動で復元されます。通知ストリームとアラームストリームの両方が使用できない場合は開始できません。",
+  "exclusiveNoticeConfirm": "了解しました",
+  "exclusiveNoticeWait": "{seconds} 秒後に確認できます",
+  "@exclusiveNoticeWait": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "androidModeShizukuDesc": "選択したアプリのみ処理（Shizuku が必要）",
   "androidModeClassicDesc": "モジュール登録でシステム全体を処理（常駐サービス不要）",
   "androidModeEnhancedPending": "アプリ別リストで処理（近日公開）",

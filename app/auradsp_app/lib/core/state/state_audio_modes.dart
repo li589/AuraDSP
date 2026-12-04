@@ -30,6 +30,10 @@ extension AudioModesState on AppModel {
         AndroidProcessingMode.fromId(id)?.requiresRoot ?? false;
     final enteringSystemFx =
         AndroidProcessingMode.fromId(id) == AndroidProcessingMode.systemFx;
+    // 系统全局模式的效果白名单（2026-12-04）：进入时把不可映射的效果真正
+    // 关掉（UI 里它们的开关已置灰），离开时按快照恢复。快照只在进入时
+    // 建立，重复点选同一模式不会重复关闭/恢复。
+    final wasSystemFx = audioMode == AndroidProcessingMode.systemFx.id;
     if (rootEffectAttached && !enteringRoot) {
       unawaited(_detachRootEffectQuiet());
     }
@@ -97,6 +101,17 @@ extension AudioModesState on AppModel {
     pluginManager.setApoShadow(
         AudioModes.capsFor(valid).pluginProcessing == PluginProcessing.apo);
     persistRoutingChange();
+    // 系统全局模式的效果白名单（2026-12-04）：模式落定后，进入时快照并
+    // 真正关闭不可映射效果（UI 里它们的开关已置灰），离开时按快照恢复。
+    // 放在 persistRoutingChange 之后：保持「模式类 setter 必须经它落盘」
+    // 的源码不变量窗口不变。
+    if (PlatformProfile.isAndroid && enteringSystemFx && !wasSystemFx) {
+      _suspendEffectsForSystemFx();
+    } else if (PlatformProfile.isAndroid &&
+        !enteringSystemFx &&
+        wasSystemFx) {
+      _resumeEffectsAfterSystemFx();
+    }
     if (wasVb != isVb) {
       // 进桥先推掩码（isolate 记 session 变量，start 时同步进桥；桥未起时仅记录）。
       if (isVb) {

@@ -1122,6 +1122,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get testSrcHint => '测量用信号；停止后回到正式源';
 
   @override
+  String get testAndroidDirectHint =>
+      'Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。';
+
+  @override
   String get srcMp3 => '打开 MP3 文件';
 
   @override
@@ -1740,6 +1744,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerLyricsUnsupportedHint => '仍可在右上角选择本地 LRC 文件手动加载歌词';
+
+  @override
+  String get visualizerLyricsGrantAccess => '授予通知使用权';
+
+  @override
+  String get visualizerLyricsPermissionHint => 'Android 需要「通知使用权」才能读取正在播放的歌曲信息';
 
   @override
   String get visualizerLyricsSource => '歌词来源';
@@ -3829,6 +3839,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get androidModePlainDesc => '捕获并独占输出，无需 Root';
+
+  @override
+  String get exclusiveNoticeTitle => '普通独占模式说明';
+
+  @override
+  String get exclusiveNoticeMediaTag => '媒体';
+
+  @override
+  String get exclusiveNoticeAlarmTag => '闹钟';
+
+  @override
+  String get exclusiveNoticeMedia => '媒体音频输入：捕获媒体应用正在播放的声音进行处理。';
+
+  @override
+  String get exclusiveNoticeAlarm => '闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。';
+
+  @override
+  String get exclusiveNoticeMuted =>
+      '独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。';
+
+  @override
+  String get exclusiveNoticeConfirm => '我已了解';
+
+  @override
+  String exclusiveNoticeWait(int seconds) {
+    return '$seconds 秒后可确认';
+  }
 
   @override
   String get androidModeShizukuDesc => '只处理勾选的应用（需 Shizuku）';

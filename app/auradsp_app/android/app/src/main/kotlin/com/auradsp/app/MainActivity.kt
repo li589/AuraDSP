@@ -359,6 +359,84 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // 测试源直通播放（2026-12-04）：Android 本地引擎没有输出设备，
+        // 波形/文件走 AudioTrack/MediaPlayer 直通试听（不经过本地 DSP）。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/testsource",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startTone", "updateTone" -> {
+                    val shape = call.argument<String>("shape") ?: "sine"
+                    val freq = call.argument<Double>("freq") ?: 440.0
+                    val sweep = call.argument<Boolean>("sweep") ?: false
+                    val map = if (call.method == "startTone") {
+                        TestSourcePlayer.startTone(shape, freq, sweep)
+                    } else {
+                        TestSourcePlayer.updateTone(shape, freq, sweep)
+                    }
+                    result.success(map)
+                }
+
+                "startFile" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    if (path.isEmpty()) {
+                        result.success(mapOf("error" to "bad_args"))
+                        return@setMethodCallHandler
+                    }
+                    ioExecutor.execute {
+                        val map = TestSourcePlayer.startFile(path)
+                        runOnUiThread { result.success(map) }
+                    }
+                }
+
+                "pause" -> {
+                    TestSourcePlayer.pause()
+                    result.success(true)
+                }
+
+                "resume" -> {
+                    TestSourcePlayer.resume()
+                    result.success(true)
+                }
+
+                "seek" -> {
+                    TestSourcePlayer.seek(call.argument<Double>("ratio") ?: 0.0)
+                    result.success(true)
+                }
+
+                "stop" -> {
+                    TestSourcePlayer.stop()
+                    result.success(true)
+                }
+
+                "status" -> result.success(TestSourcePlayer.status())
+
+                else -> result.notImplemented()
+            }
+        }
+
+        // 媒体会话（2026-12-04）：歌词同步读取当前播放曲目。
+        // 需要用户授予「通知使用权」（AuraNotificationListenerService）。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/mediasession",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> ioExecutor.execute {
+                    val map = MediaSessionBridge.status(applicationContext)
+                    runOnUiThread { result.success(map) }
+                }
+
+                "openSettings" -> {
+                    MediaSessionBridge.openSettings(applicationContext)
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 
     /** 请求 Shizuku 授权（对话框必须由前台 Activity 发起）。 */

@@ -572,6 +572,7 @@
   "testDebugMode": "调试模式（需重启）",
   "testAsioHint": "输入或输出任一端为 ASIO 时，测试信号（波形与文件）无效：ASIO 链路不接受软件注入，请改用外部信号源。",
   "testSrcHint": "测量用信号；停止后回到正式源",
+  "testAndroidDirectHint": "Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。",
   "srcMp3": "打开 MP3 文件",
   "bypassOn": "旁路 ON（A/B）",
   "bypassOff": "旁路 OFF",
@@ -815,6 +816,8 @@
   "visualizerLyricsPickLocalPrompt": "请输入或粘贴 .lrc 歌词文件的完整路径：",
   "visualizerLyricsUnsupported": "当前平台暂不支持系统媒体会话",
   "visualizerLyricsUnsupportedHint": "仍可在右上角选择本地 LRC 文件手动加载歌词",
+  "visualizerLyricsGrantAccess": "授予通知使用权",
+  "visualizerLyricsPermissionHint": "Android 需要「通知使用权」才能读取正在播放的歌曲信息",
   "visualizerLyricsSource": "歌词来源",
   "visualizerLyricsSourceInfo": "自动按顺序尝试各在线歌词库；也可固定使用某一个来源",
   "visualizerLyricsSourceAuto": "自动（依次回退）",
@@ -1815,6 +1818,21 @@
   "androidModeSystemFxDesc": "免捕获·无重叠·系统内置效果",
   "androidModeSystemFxHint": "通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。",
   "androidModePlainDesc": "捕获并独占输出，无需 Root",
+  "exclusiveNoticeTitle": "普通独占模式说明",
+  "exclusiveNoticeMediaTag": "媒体",
+  "exclusiveNoticeAlarmTag": "闹钟",
+  "exclusiveNoticeMedia": "媒体音频输入：捕获媒体应用正在播放的声音进行处理。",
+  "exclusiveNoticeAlarm": "闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。",
+  "exclusiveNoticeMuted": "独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。",
+  "exclusiveNoticeConfirm": "我已了解",
+  "exclusiveNoticeWait": "{seconds} 秒后可确认",
+  "@exclusiveNoticeWait": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "androidModeShizukuDesc": "只处理勾选的应用（需 Shizuku）",
   "androidModeClassicDesc": "全系统接管，模块注册后无需后台服务",
   "androidModeEnhancedPending": "按应用名单处理（待开放）",

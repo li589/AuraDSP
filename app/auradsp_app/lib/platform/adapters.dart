@@ -14,6 +14,7 @@ import 'autostart/autostart_windows.dart';
 import 'capture/android_audio_capture.dart';
 import 'dialogs/android_saf_dialog.dart';
 import 'dialogs/file_selector_dialog.dart';
+import 'media/media_session_android.dart';
 import 'media/media_session_linux.dart';
 import 'media/media_session_windows.dart';
 import 'platform_profile.dart';
@@ -36,6 +37,7 @@ import 'port/system_fx.dart';
 import 'systemfx/android_system_fx.dart';
 import 'port/shizuku.dart';
 import 'port/shell_open.dart';
+import 'port/test_source.dart';
 import 'port/window.dart';
 import 'port/windows_system.dart';
 import 'registry/registry_windows.dart';
@@ -43,6 +45,7 @@ import 'service/foreground_service_android.dart';
 import 'shell/shell_open_desktop.dart';
 import 'storage/app_storage_android.dart';
 import 'system/windows_system_tools.dart';
+import 'test_source/android_test_source.dart';
 import 'tray/tray_service.dart';
 
 final class PlatformAdapters {
@@ -63,6 +66,7 @@ final class PlatformAdapters {
     this.shizuku = const NullShizukuPort(),
     this.rootEffect = const NullRootEffectPort(),
     this.systemFx = const NullSystemFxPort(),
+    this.testSource = const NullTestSource(),
   });
 
   final ShellOpenPort shell;
@@ -93,6 +97,9 @@ final class PlatformAdapters {
 
   /// Root 经典模式的效果 attach 通道；只有 Android 有真实实现。
   final RootEffectPort rootEffect;
+
+  /// 测试源直通播放（波形/文件）；只有 Android 有真实实现（本地引擎无输出）。
+  final TestSourcePort testSource;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -146,7 +153,9 @@ final class PlatformAdapters {
           ? const WindowsMediaSession()
           : os == 'linux'
               ? const LinuxMediaSession()
-              : const NullMediaSession(),
+              : os == 'android'
+                  ? const AndroidMediaSession()
+                  : const NullMediaSession(),
       windowsSystem: isWindows
           ? const WindowsSystemTools()
           : const NullWindowsSystem(),
@@ -168,6 +177,8 @@ final class PlatformAdapters {
           os == 'android' ? AndroidRootEffectPort() : const NullRootEffectPort(),
       systemFx:
           os == 'android' ? AndroidSystemFx() : const NullSystemFxPort(),
+      testSource:
+          os == 'android' ? AndroidTestSource() : const NullTestSource(),
     );
   }
 }

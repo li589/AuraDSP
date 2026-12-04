@@ -42,12 +42,30 @@ abstract final class PlatformProfile {
   static String get osDisplay => cleanOsVersion(
     Platform.operatingSystemVersion,
     isWindows: Platform.isWindows,
+    isAndroid: Platform.isAndroid,
   );
 
   /// 纯函数（可单测）：去掉 Windows 产品名外层的引号，其余
   /// 平台仅作兜底去引号。
-  static String cleanOsVersion(String raw, {required bool isWindows}) {
+  ///
+  /// Android（2026-12-04 user 裁定）：Dart 原串可能是
+  /// `16 (BP2A...)` 或 OEM 显示串 `PLR110_16.0.10.500(CN01)`，
+  /// 直接上屏会把机型/定制版本号当成系统版本。这里只提取
+  /// Android 主版本，统一输出 `Android 16`。
+  static String cleanOsVersion(
+    String raw, {
+    required bool isWindows,
+    bool isAndroid = false,
+  }) {
     final s = raw.trim();
+    if (isAndroid) {
+      final m = RegExp(r'Android\s+(\d{1,2})', caseSensitive: false)
+              .firstMatch(s) ??
+          RegExp(r'_(\d{1,2})(?:\.\d+)+').firstMatch(s) ??
+          RegExp(r'^(\d{1,2})(?:\.|\s|$)').firstMatch(s);
+      if (m != null) return 'Android ${m.group(1)}';
+      return s.replaceAll('"', '');
+    }
     if (isWindows) {
       final m = RegExp(r'^"([^"]+)"\s*(.*)$').firstMatch(s);
       if (m != null) {
