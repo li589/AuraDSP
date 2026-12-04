@@ -93,18 +93,28 @@ class ParamSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final val = model.getParam(param);
-    final isEn = enabled ?? (param.key == 'enable' || param.key == 'on' ? true : model.isSectionEnabled(param.section));
+    // 系统全局模式（session 0 DP）：不可映射的卡片开关置灰并显示为关，
+    // 底层状态不丢（切回其他模式即恢复原值）。
+    final sfxBlocked = model.systemFxMode &&
+        !AppModel.systemFxSupportedCards.contains(param.section);
+    final isEn = enabled ??
+        (param.key == 'enable' || param.key == 'on'
+            ? true
+            : model.isSectionEnabled(param.section));
     DebugTrace.instance.registerControl(param.id, kind: 'switch');
-    return AuraSwitch(
-      value: val,
-      onChanged: isEn
-          ? (v) {
-              DebugTrace.instance.uiControl(param.id, v,
-                  widget: 'switch', section: param.section);
-              model.setParam(param, v);
-              onChanged?.call(v);
-            }
-          : null,
+    return Opacity(
+      opacity: sfxBlocked ? 0.35 : 1.0,
+      child: AuraSwitch(
+        value: sfxBlocked ? false : val,
+        onChanged: (sfxBlocked || !isEn)
+            ? null
+            : (v) {
+                DebugTrace.instance.uiControl(param.id, v,
+                    widget: 'switch', section: param.section);
+                model.setParam(param, v);
+                onChanged?.call(v);
+              },
+      ),
     );
   }
 }

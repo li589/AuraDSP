@@ -39,9 +39,13 @@ abstract class AudioCapturePort {
   /// 该平台是否有 App 内捕获管线（决定 UI 是否把电源开关接到捕获上）。
   bool get supported;
 
-  /// 独占输出当前是否可用（Android：铃声正常 + 通知音量 > 0）。
+  /// 独占输出当前是否可用（存在 notification/alarm 任一可用流）。
   /// 无独占概念的平台返回 false。
   Future<bool> canExclusive();
+
+  /// 独占输出流选择（2026-12-04）：'notification' / 'alarm' / null。
+  /// DND 压制通知类播放时原生自动改走闹钟流；null = 拒绝独占。
+  Future<String?> exclusiveOutput();
 
   /// 发起捕获。[engineHandle] 是 Dart 侧 `auradsp_create` 的地址。
   /// 会弹系统授权框，因此调用方必须处于前台。
@@ -76,6 +80,9 @@ class NullAudioCapture implements AudioCapturePort {
 
   @override
   Future<bool> canExclusive() async => false;
+
+  @override
+  Future<String?> exclusiveOutput() async => null;
 
   @override
   Future<CaptureStartResult> start(

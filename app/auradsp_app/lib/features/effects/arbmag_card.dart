@@ -143,9 +143,13 @@ class _ArbmagCardState extends State<_ArbmagCard> {
           ? () => m.refreshComponentLatency('arbmag')
           : null,
       latencyTick: m.getComponentLatencyTick('arbmag'),
-      trailing: AuraSwitch(
-        value: m.arbmagOn,
-        onChanged: m.setArbmagEnabled,
+      trailing: Opacity(
+        opacity: m.systemFxCardBlocked('arbmag') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: m.systemFxCardBlocked('arbmag') ? false : m.arbmagOn,
+          onChanged:
+              m.systemFxCardBlocked('arbmag') ? null : m.setArbmagEnabled,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

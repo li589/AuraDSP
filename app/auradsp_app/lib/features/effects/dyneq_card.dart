@@ -29,9 +29,13 @@ class _DyneCard extends StatelessWidget {
           ? () => m.refreshComponentLatency('dyneq')
           : null,
       latencyTick: m.getComponentLatencyTick('dyneq'),
-      trailing: AuraSwitch(
-        value: m.dyneqOn,
-        onChanged: m.setDyneqEnabled,
+      trailing: Opacity(
+        opacity: m.systemFxCardBlocked('dyneq') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: m.systemFxCardBlocked('dyneq') ? false : m.dyneqOn,
+          onChanged:
+              m.systemFxCardBlocked('dyneq') ? null : m.setDyneqEnabled,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -57,6 +57,17 @@ class AndroidAudioCapture implements AudioCapturePort {
   }
 
   @override
+  Future<String?> exclusiveOutput() async {
+    try {
+      return await _channel.invokeMethod<String>('exclusiveOutput');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
   Future<CaptureStartResult> start(
     int engineHandle, {
     int frames = 256,

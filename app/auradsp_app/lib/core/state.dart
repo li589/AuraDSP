@@ -545,6 +545,16 @@ class AppModel extends ChangeNotifier {
   Timer? systemFxSyncTimer;
   String? _systemFxSignature;
 
+  /// 系统全局模式（session 0 DynamicsProcessing）可映射的卡片 id。
+  /// 其余卡片在该模式下开关置灰（值显示为关，但保留底层状态供其他模式使用）。
+  static const Set<String> systemFxSupportedCards = {
+    'input', // 输入增益 → DP input gain（预放大）
+    'bass', // 低音增强 → EQ 低频段近似
+    'comp', // 压限器 → 3 段 MBC 近似
+    'eq', // 图形均衡 → 20 段 preEq
+    'post', // 限制器/输出增益 → Limiter + preamp
+  };
+
   /// Root 经典模式 viz 反向上行轮询器（2026-12-04）：DSP 在效果 HAL 进程，
   /// 本地 isolate 没有音频——attach 期间电平/频谱从 HAL 的 `viz.frame`
   /// 参数回读并投进同一条 viz 采纳路径；detach 即停。

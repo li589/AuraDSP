@@ -174,8 +174,11 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
-                // 独占前置检查（S1）：铃声正常 + 通知未静音 + 通知音量 > 0。
-                // 查询本身无副作用，可随时问。
+                // 独占前置检查：返回可选输出流（notification → alarm → null）。
+                // Dart 侧据此决定 output 参数；null = 拒绝独占（避免双重音频/无声）。
+                "exclusiveOutput" -> result.success(
+                    ExclusiveAudio.chooseOutput(applicationContext),
+                )
                 "canExclusive" -> result.success(
                     ExclusiveAudio.canExclusive(applicationContext),
                 )

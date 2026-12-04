@@ -53,6 +53,12 @@ class _FakeCapture implements AudioCapturePort {
   }
 
   @override
+  Future<String?> exclusiveOutput() async {
+    canExclusiveCalls++;
+    return exclusiveAvailable ? 'notification' : null;
+  }
+
+  @override
   Future<CaptureStartResult> start(int engineHandle,
       {int frames = 256,
       int sampleRate = 48000,

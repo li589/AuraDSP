@@ -27,9 +27,16 @@ class BassShapingCard extends StatelessWidget {
           ? () => model.refreshComponentLatency('bass_shaping')
           : null,
       latencyTick: model.getComponentLatencyTick('bass_shaping'),
-      trailing: AuraSwitch(
-        value: model.bassShapingOn,
-        onChanged: (v) => model.setBassShapingEnabled(v),
+      trailing: Opacity(
+        opacity: model.systemFxCardBlocked('bass_shaping') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: model.systemFxCardBlocked('bass_shaping')
+              ? false
+              : model.bassShapingOn,
+          onChanged: model.systemFxCardBlocked('bass_shaping')
+              ? null
+              : (v) => model.setBassShapingEnabled(v),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

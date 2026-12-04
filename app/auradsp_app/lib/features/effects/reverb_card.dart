@@ -56,9 +56,14 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
           ? () => m.refreshComponentLatency('reverb')
           : null,
       latencyTick: m.getComponentLatencyTick('reverb'),
-      trailing: AuraSwitch(
-        value: isEnabled,
-        onChanged: (v) => m.setSpatialReverbEnabled(v),
+      trailing: Opacity(
+        opacity: m.systemFxCardBlocked('reverb') ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: m.systemFxCardBlocked('reverb') ? false : isEnabled,
+          onChanged: m.systemFxCardBlocked('reverb')
+              ? null
+              : (v) => m.setSpatialReverbEnabled(v),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

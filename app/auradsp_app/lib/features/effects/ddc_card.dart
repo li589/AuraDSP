@@ -27,10 +27,16 @@ class _DdcCard extends StatelessWidget {
       latencyTick: model.getComponentLatencyTick('ddc'),
       trailing: ListenableBuilder(
         listenable: model,
-        builder: (_, _) => AuraSwitch(
-          value: model.ddcOn,
-          onChanged: (v) => model.setDdcEnabled(v),
-        ),
+        builder: (_, _) {
+          final blocked = model.systemFxCardBlocked('ddc');
+          return Opacity(
+            opacity: blocked ? 0.35 : 1.0,
+            child: AuraSwitch(
+              value: blocked ? false : model.ddcOn,
+              onChanged: blocked ? null : (v) => model.setDdcEnabled(v),
+            ),
+          );
+        },
       ),
       child: ListenableBuilder(
         listenable: model,

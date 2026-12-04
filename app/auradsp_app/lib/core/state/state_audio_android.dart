@@ -57,16 +57,17 @@ extension AudioAndroidState on AppModel {
     String? exclusiveFallback;
     var captureUids = const <int>[];
     if (audioMode == 'rootless') {
-      if (await audioCapture.canExclusive()) {
-        output = 'notification';
+      final out = await audioCapture.exclusiveOutput();
+      if (out != null) {
+        output = out;
         mute = true;
       } else {
-        // 2026-12-04：独占不可用（通知流被系统静音 / 媒体音量为 0）时
+        // 2026-12-04：独占不可用（媒体音量为 0、通知流与闹钟流都不可用）时
         // 不再静默回退混音——那等于原声+处理声重叠（双重音频）。
         // 明确阻止启动并给出可执行的修复指引。
         postNotice(
-          '独占不可用：通知流被系统静音或媒体音量为 0。'
-          '请关闭静音/振动、确认媒体音量>0 后重试',
+          '独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。'
+          '请确认媒体音量>0、关闭静音/振动后重试',
           level: NoticeLevel.warning,
         );
         return;
@@ -100,7 +101,9 @@ extension AudioAndroidState on AppModel {
       _setBypass(false);
       postNotice(
           mute
-              ? '已开始独占处理系统音频'
+              ? (output == 'alarm'
+                  ? '已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）'
+                  : '已开始独占处理系统音频')
               : (exclusiveFallback ??
                   (captureUids.isNotEmpty ? '已开始处理选中应用（Shizuku）' : '已开始处理系统音频')),
           level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
@@ -305,8 +308,11 @@ extension AudioAndroidState on AppModel {
     if (code == 'exclusive_mute_failed') {
       return '独占失败：无法压零媒体音量，已停止（避免双重音频）';
     }
+    if (code == 'exclusive_unavailable') {
+      return '独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频';
+    }
     if (code == 'exclusive_lost') {
-      return '独占已失效（通知流被静音），已停止处理并恢复原声（避免双重音频）';
+      return '独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）';
     }
     if (code.startsWith('engine_channels_')) {
       return '引擎声道数不是立体声（$code），无法接入捕获';
@@ -320,6 +326,10 @@ extension AudioAndroidState on AppModel {
 
   bool get systemFxMode =>
       audioMode == AndroidProcessingMode.systemFx.id;
+
+  /// 卡片在系统全局模式下是否被禁用（开关置灰、值显示为关）。
+  bool systemFxCardBlocked(String cardId) =>
+      systemFxMode && !AppModel.systemFxSupportedCards.contains(cardId);
 
   /// 电源开关：attach / detach 系统内置 DynamicsProcessing（就地处理）。
   Future<void> _toggleSystemFx() async {

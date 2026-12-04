@@ -366,13 +366,16 @@ class AuraForegroundService : Service() {
             return
         }
 
-        // 3) 独占决策（S1 定稿）：授权框期间铃声状态可能已变，对前置条件
-        // 再核对一次。不满足就不压媒体音量、输出路也用混音流——绝不制造
-        // 「模式写独占、实际听不见或原声重叠」的静默假象。
-        var exclusiveOutput = muteMedia && output == "notification" &&
-            ExclusiveAudio.canExclusive(this)
-        if (muteMedia && !exclusiveOutput) {
-            Log.w(TAG, "exclusive preconditions not met; falling back to mixing output")
+        // 3) 独占决策（2026-12-04 二修）：输出流由 Dart 侧按
+        // notification → alarm 的优先级选好；授权期间环境可能变化，
+        // 这里再核对一次。不满足就拒绝启动，绝不回退混音。
+        val exclusiveRequested = muteMedia &&
+            (output == "notification" || output == "alarm")
+        var exclusiveOutput = exclusiveRequested && ExclusiveAudio.canExclusive(this)
+        if (exclusiveRequested && !exclusiveOutput) {
+            Log.w(TAG, "exclusive preconditions not met; refusing to start")
+            fail("exclusive_unavailable", keepForeground = false)
+            return
         }
 
         // 4) 建 AudioRecord / AudioTrack
@@ -380,16 +383,20 @@ class AuraForegroundService : Service() {
         val out: AudioTrack
         try {
             record = buildRecorder(mp, sampleRate, frames, uids)
-            out = buildTrack(sampleRate, frames, notification = exclusiveOutput)
+            out = buildTrack(
+                sampleRate,
+                frames,
+                notification = exclusiveOutput && output == "notification",
+                alarm = exclusiveOutput && output == "alarm",
+            )
         } catch (e: Exception) {
             fail("audio_device: ${e.message}", keepForeground = false)
             return
         }
 
-        // 5) 压零媒体流并把通知音量镜像到可闻格位（2026-12-04：通知音量为 0
-        // 不再是回退条件，进入独占会自动抬到媒体音量比例）。失败则拒绝启动
+        // 5) 压零媒体流（通知流路径同时镜像通知音量）。失败则拒绝启动
         // ——回退混音意味着原声+处理声重叠（双重音频），必须如实报错。
-        if (exclusiveOutput && !ExclusiveAudio.mute(this)) {
+        if (exclusiveOutput && !ExclusiveAudio.mute(this, output)) {
             Log.w(TAG, "exclusive mute failed; refusing mixing fallback")
             fail("exclusive_mute_failed", keepForeground = false)
             return
@@ -426,7 +433,7 @@ class AuraForegroundService : Service() {
                         val nowMs = SystemClock.uptimeMillis()
                         if (nowMs - lastGuardMs >= 1000) {
                             lastGuardMs = nowMs
-                            if (!ExclusiveAudio.maintain(this)) {
+                            if (!ExclusiveAudio.maintain(this, output)) {
                                 exclusive = false
                                 publishState(false, "exclusive_lost")
                                 stopCaptureInternal(error = "exclusive_lost")
@@ -557,22 +564,28 @@ class AuraForegroundService : Service() {
     }
 
     /**
-     * [notification] = 独占输出：走 USAGE_NOTIFICATION（STREAM_NOTIFICATION
-     * 独立音量桶）。S1 实测 ACCESSIBILITY 在本代 Android 别名到音乐流，
-     * 媒体压零后同步静默，故独占只能走通知流。
+     * [notification]/[alarm] = 独占输出：分别走通知流与闹钟流
+     * （2026-12-04：DND 压制通知类播放时改用闹钟流，保证可闻）。
      */
-    private fun buildTrack(sampleRate: Int, frames: Int, notification: Boolean): AudioTrack {
+    private fun buildTrack(
+        sampleRate: Int,
+        frames: Int,
+        notification: Boolean,
+        alarm: Boolean,
+    ): AudioTrack {
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
             .setSampleRate(sampleRate)
             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
             .build()
-        val attrsBuilder = if (notification) {
-            AudioAttributes.Builder()
+        val attrsBuilder = when {
+            alarm -> AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            notification -> AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        } else {
-            AudioAttributes.Builder()
+            else -> AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         }
@@ -581,6 +594,9 @@ class AuraForegroundService : Service() {
             // 处理音频再录进来（AudioRecord config 也会 excludeUid）。
             attrsBuilder.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
         }
+        // DND 下通知类播放可能被压制：选择输出流时已在 Dart/Kotlin 侧
+        // 改走闹钟流（闹钟流本身豁免 DND），这里不再设置隐藏的 BYPASS 标志
+        // （AudioAttributes.FLAG_BYPASS_INTERRUPTION_POLICY 非公开 API）。
         val attrs = attrsBuilder.build()
         // 输出侧保留 4 块：2 块实测 10s 内 4 次 underrun（ACE6T），断续
         // 爆音比重叠感更烦人。延迟收益由录音侧 2 块承担，这里稳定优先。
