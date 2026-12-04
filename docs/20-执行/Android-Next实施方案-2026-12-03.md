@@ -308,11 +308,12 @@ STOP/close 干净；重启后（boot 期 ksud 自动 sepolicy + tmpfs/bind 重�
 
 ### 11.3 剩余批次
 
-- **Next-5 = M-A4 + B5c**：✅ 机制与产品化落地（2026-12-04）——App 进程内 AudioEffect
+- **Next-5 = M-A4 + B5c**：✅ 机制、产品化与真机验收落地（2026-12-04）——App 进程内 AudioEffect
   attach（hidden API 豁免 + 反射构造）、`com.auradsp/root_effect` 通道、RootEffectPort、
   电源开关 attach/detach 语义、模式切换自动释放/停捕获、模块探测改 lib 在位判据、
-  设置页两层模式卡。真机 attach 验收待设备解锁后补（FBE 锁屏阻断 UI/run-as）。
-  详见四模式计划 §10。
+  设置页两层模式卡。真机验收已补：ACE6T 上 KSU 预授权 → attach
+  （`createEffect → open: sr=48000 → open: OK, effect attached`）→ 断电 detach
+  （`close: OK`）→ 切模式自动释放全链路通过；两级模式卡目检不拥挤。详见四模式计划 §10。
 - **Next-6 = M-A5**：✅ 发版工程化（2026-12-04）——release 签名走 `AURADSP_KEYSTORE*`
   环境变量（缺省回退 debug，发布须带齐四项）；CI J9 Android debug APK 构建 +
   双库断言；版本单源 pubspec（dist_manifest 同源）；`installer/android/README.md`
