@@ -4013,6 +4013,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidModeEnhanced => 'Enhanced';
 
   @override
+  String get androidModeSystemFx => 'System Global';
+
+  @override
+  String get androidModeSystemFxDesc =>
+      'No capture · no overlap · built-in effects';
+
+  @override
+  String get androidModeSystemFxHint =>
+      'Processes the global output in place via the system DynamicsProcessing effect: only EQ/bass/compressor/limiter approximations apply; other effects are excluded. Conflicts with Poweramp EQ, Wavelet and similar global-effect apps.';
+
+  @override
   String get androidModePlainDesc =>
       'Capture and exclusive output, no root needed';
 

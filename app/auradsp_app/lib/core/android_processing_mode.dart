@@ -16,7 +16,11 @@ enum AndroidProcessingMode {
   rootClassic('root'),
 
   /// Root 增强：per-session attach，按名单直通/处理。
-  rootEnhanced('root_enhanced');
+  rootEnhanced('root_enhanced'),
+
+  /// 系统全局效果（2026-12-04）：session 0 的内置 DynamicsProcessing 就地处理。
+  /// 免捕获、免 Root/Shizuku、无双重音频；能力限于 EQ/低音/压限/限制器近似。
+  systemFx('system_fx');
 
   const AndroidProcessingMode(this.id);
 
@@ -44,15 +48,18 @@ enum AndroidProcessingMode {
   static List<AndroidProcessingMode> modesOf(String family) =>
       family == familyRoot
           ? const [rootClassic, rootEnhanced]
-          : const [rootlessExclusive, rootlessShizuku];
+          : const [rootlessExclusive, rootlessShizuku, systemFx];
 
   /// 处理是否在跑的判据（powerOn 语义分流）：
-  /// Rootless 两模式看捕获泵；Root 两模式看效果 attach。
+  /// Rootless 捕获两模式看捕获泵；系统全局看 DP attach；Root 两模式看效果 attach。
   bool processingActive({
     required bool captureOn,
     required bool effectAttached,
+    bool systemFxAttached = false,
   }) =>
-      requiresRoot ? effectAttached : captureOn;
+      this == systemFx
+          ? systemFxAttached
+          : (requiresRoot ? effectAttached : captureOn);
 }
 
 /// 能力探测结果（B5 原生侧填充；测试可自由构造）。
@@ -118,6 +125,10 @@ class AndroidModeResolver {
         if (!probe.moduleInstalled) {
           return ModeAvailability(mode, ModeUnavailableReason.moduleMissing);
         }
+        return ModeAvailability(mode, ModeUnavailableReason.none);
+      case AndroidProcessingMode.systemFx:
+        // 无前置依赖；个别机型 session 0 attach 会被系统拒绝，
+        // 由运行时 attach 结果如实上报。
         return ModeAvailability(mode, ModeUnavailableReason.none);
     }
   }

@@ -3857,6 +3857,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidModeEnhanced => '拡張';
 
   @override
+  String get androidModeSystemFx => 'システム全域';
+
+  @override
+  String get androidModeSystemFxDesc => 'キャプチャなし・重複なし・内蔵エフェクト';
+
+  @override
+  String get androidModeSystemFxHint =>
+      'システムの DynamicsProcessing でグローバル出力をその場で処理します。EQ/低音/コンプ/リミッターの近似のみ有効で、他のエフェクトは適用されません。Poweramp EQ や Wavelet など同じ方式のアプリとは併用できません。';
+
+  @override
   String get androidModePlainDesc => 'キャプチャして独占出力（Root 不要）';
 
   @override

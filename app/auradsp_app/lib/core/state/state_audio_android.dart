@@ -22,6 +22,10 @@ extension AudioAndroidState on AppModel {
   /// 捕获；Shizuku 未就绪时回退为全量 Rootless 并如实提示。
   /// Root 两模式（经典/增强）走效果 attach（B5c/B5d），当前不接捕获。
   Future<void> togglePower() async {
+    if (audioMode == AndroidProcessingMode.systemFx.id) {
+      await _toggleSystemFx();
+      return;
+    }
     final rootMode = AndroidProcessingMode.fromId(audioMode);
     if (rootMode != null && rootMode.requiresRoot) {
       // Root 两模式走效果 attach（B5c 经典；增强 B5d 待开放）：
@@ -57,7 +61,15 @@ extension AudioAndroidState on AppModel {
         output = 'notification';
         mute = true;
       } else {
-        exclusiveFallback = '独占不可用（铃声为静音/振动或通知音量为 0），已按混音模式启动';
+        // 2026-12-04：独占不可用（通知流被系统静音 / 媒体音量为 0）时
+        // 不再静默回退混音——那等于原声+处理声重叠（双重音频）。
+        // 明确阻止启动并给出可执行的修复指引。
+        postNotice(
+          '独占不可用：通知流被系统静音或媒体音量为 0。'
+          '请关闭静音/振动、确认媒体音量>0 后重试',
+          level: NoticeLevel.warning,
+        );
+        return;
       }
     } else if (audioMode == 'rootless_shizuku') {
       final ready =
@@ -275,18 +287,12 @@ extension AudioAndroidState on AppModel {
 
   /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
   void _onCaptureStatus(CaptureStatus s) {
-    final wasExclusive = captureExclusive;
     captureOn = s.capturing;
     captureExclusive = s.exclusive;
     if (s.error != null) {
       postNotice(_captureErrorText(s.error!), level: NoticeLevel.warning);
       // 捕获被系统掐掉后引擎不该继续挂着"处理中"的假象
       _setBypass(true);
-    } else if (wasExclusive && !s.exclusive && s.capturing) {
-      // 独占失效两条来路：启动时原生复核不满足（从未压过音量）、或运行中
-      // 铃声切到静音/振动（原生已还原媒体音量）。统一按「改混音输出」表述。
-      postNotice('独占输出不可用（铃声为静音/振动或通知音量为 0），已改用混音输出',
-          level: NoticeLevel.warning);
     }
     _notifyUi();
   }
@@ -296,12 +302,141 @@ extension AudioAndroidState on AppModel {
     if (code == 'mic_denied') return '未授予录音权限，无法捕获系统音频';
     if (code == 'unsupported_api') return '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
     if (code == 'bad_args') return '捕获参数异常，已中止';
+    if (code == 'exclusive_mute_failed') {
+      return '独占失败：无法压零媒体音量，已停止（避免双重音频）';
+    }
+    if (code == 'exclusive_lost') {
+      return '独占已失效（通知流被静音），已停止处理并恢复原声（避免双重音频）';
+    }
     if (code.startsWith('engine_channels_')) {
       return '引擎声道数不是立体声（$code），无法接入捕获';
     }
     if (code.startsWith('audio_device')) return '无法打开系统音频设备：$code';
     if (code.startsWith('pump_failed')) return '音频泵异常，已停止：$code';
     return '捕获失败：$code';
+  }
+
+  // ---- 系统全局效果（session 0 DynamicsProcessing，2026-12-04） ----
+
+  bool get systemFxMode =>
+      audioMode == AndroidProcessingMode.systemFx.id;
+
+  /// 电源开关：attach / detach 系统内置 DynamicsProcessing（就地处理）。
+  Future<void> _toggleSystemFx() async {
+    if (systemFxAttached) {
+      _stopSystemFxSync();
+      final r = await systemFx.detach();
+      systemFxAttached = false;
+      // 本地引擎在该模式从不接线；回到纯旁路显示，避免 detach 后仍标"处理中"。
+      _setBypass(true);
+      _notifyUi();
+      postNotice(
+        r.ok ? '已停止系统全局效果，恢复原声' : '已停止系统全局效果（释放异常已忽略）',
+        level: NoticeLevel.info,
+      );
+      return;
+    }
+    if (!await systemFx.available()) {
+      postNotice('系统全局模式不可用：需要 Android 9（API 28）及以上',
+          level: NoticeLevel.warning);
+      return;
+    }
+    final r = await systemFx.attach(_systemFxParams());
+    if (r.ok) {
+      systemFxAttached = true;
+      _systemFxSignature = _systemFxSignatureOf();
+      _startSystemFxSync();
+      _notifyUi();
+      postNotice(
+        '已启用系统全局效果（就地处理，无双重音频）。'
+        '仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥',
+        level: NoticeLevel.info,
+      );
+    } else {
+      postNotice('无法挂载系统全局效果：${_systemFxErrorText(r.error)}',
+          level: NoticeLevel.warning);
+    }
+  }
+
+  String _systemFxErrorText(String? code) {
+    if (code == null || code.isEmpty) return '未知错误';
+    if (code == 'unsupported_api') return '系统版本过低（需 Android 9+）';
+    if (code == 'no_control') return '系统未授予效果控制权（可能被其他效果应用占用）';
+    if (code.startsWith('config_invalid')) return '参数配置被系统拒绝：$code';
+    if (code.contains('PERMISSION')) return '系统拒绝挂载（该机型不允许普通应用挂全局效果）';
+    return code;
+  }
+
+  /// 系统全局模式的可映射参数快照（DP 只消费这个子集）。
+  Map<String, Object?> _systemFxParams() {
+    final gains = eqOn
+        ? List<double>.of(eqGains)
+        : List<double>.filled(eqGains.length, 0.0);
+    return <String, Object?>{
+      'freqs': List<double>.of(eqFrequencies),
+      'gains': gains,
+      'preampDb': inputGain + postGain,
+      'bassOn': bassOn,
+      'bassGain': bassGain,
+      'bassCutoff': bassCutoff,
+      'compOn': compOn,
+      'compThreshold': compThreshold,
+      'compRatio': compRatio,
+      'compTimeconstant': compTimeconstant,
+      'limiterOn': limiterOn,
+      'limiterThreshold': limiterThreshold,
+      'limiterReleaseMs': limiterReleaseMs,
+    };
+  }
+
+  String _systemFxSignatureOf() {
+    final p = _systemFxParams();
+    final gains = (p['gains'] as List<double>)
+        .map((g) => g.toStringAsFixed(2))
+        .join(',');
+    return '$gains|${p['preampDb']}|${p['bassOn']}|${p['bassGain']}|'
+        '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
+        '${p['compTimeconstant']}|${p['limiterOn']}|${p['limiterThreshold']}|'
+        '${p['limiterReleaseMs']}';
+  }
+
+  void _startSystemFxSync() {
+    systemFxSyncTimer?.cancel();
+    systemFxSyncTimer = Timer.periodic(
+      const Duration(milliseconds: 700),
+      (_) => unawaited(_syncSystemFx()),
+    );
+  }
+
+  void _stopSystemFxSync() {
+    systemFxSyncTimer?.cancel();
+    systemFxSyncTimer = null;
+    _systemFxSignature = null;
+  }
+
+  /// 参数变化（EQ 拖动/低音/压限/限制器）后增量重建 DP Config。
+  Future<void> _syncSystemFx() async {
+    if (!systemFxAttached) return;
+    final sig = _systemFxSignatureOf();
+    if (sig == _systemFxSignature) return;
+    _systemFxSignature = sig;
+    final r = await systemFx.update(_systemFxParams());
+    if (!r.ok) {
+      _stopSystemFxSync();
+      systemFxAttached = false;
+      _notifyUi();
+      postNotice('系统全局效果已失效：${_systemFxErrorText(r.error)}',
+          level: NoticeLevel.warning);
+    }
+  }
+
+  /// 静默释放（切换模式时用，不打扰用户）。
+  Future<void> _detachSystemFxQuiet() async {
+    _stopSystemFxSync();
+    await systemFx.detach();
+    if (!systemFxAttached) return;
+    systemFxAttached = false;
+    _notifyUi();
   }
 
   /// 刷新四模式探测（root 可用 / 模块安装 / Shizuku 三态）。

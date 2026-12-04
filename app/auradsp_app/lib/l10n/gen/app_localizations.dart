@@ -7288,6 +7288,24 @@ abstract class AppLocalizations {
   /// **'增强'**
   String get androidModeEnhanced;
 
+  /// No description provided for @androidModeSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局'**
+  String get androidModeSystemFx;
+
+  /// No description provided for @androidModeSystemFxDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'免捕获·无重叠·系统内置效果'**
+  String get androidModeSystemFxDesc;
+
+  /// No description provided for @androidModeSystemFxHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。'**
+  String get androidModeSystemFxHint;
+
   /// No description provided for @androidModePlainDesc.
   ///
   /// In zh, this message translates to:

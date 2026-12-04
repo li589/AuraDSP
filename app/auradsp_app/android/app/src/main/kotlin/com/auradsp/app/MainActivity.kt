@@ -204,6 +204,30 @@ class MainActivity : FlutterActivity() {
             )
         }
 
+        // 系统全局效果（2026-12-04）：session 0 的内置 DynamicsProcessing。
+        // 免捕获/免 Root，无双重音频；能力限于 EQ/低音/压限/限制器近似。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.auradsp/systemfx",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "available" -> result.success(SystemFxBridge.isSupported())
+                "status" -> result.success(SystemFxBridge.status())
+                "attach", "update" -> {
+                    val raw = (call.arguments as? Map<*, *>) ?: emptyMap<Any?, Any?>()
+                    val params = HashMap<String, Any?>()
+                    raw.forEach { (k, v) -> if (k is String) params[k] = v }
+                    SystemFxBridge.run(
+                        { SystemFxBridge.attachOrUpdate(params) },
+                    ) { result.success(it) }
+                }
+                "detach" -> SystemFxBridge.run(
+                    { SystemFxBridge.detach() },
+                ) { result.success(it) }
+                else -> result.notImplemented()
+            }
+        }
+
         // Shizuku（B5b）：探测 / 授权 / 会话表。所有 shell 交互在原生侧，
         // Dart 只拿结果；异常一律收敛成"不可用"由 UI 走降级。
         MethodChannel(

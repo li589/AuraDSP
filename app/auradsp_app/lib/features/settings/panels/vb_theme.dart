@@ -15,6 +15,7 @@ class _EngineInfo extends StatelessWidget {
         'root_enhanced' => l.androidModeRootEnhanced,
         'rootless_shizuku' => l.androidModeShizuku,
         'rootless' => l.androidModeRootless,
+        'system_fx' => l.androidModeSystemFx,
         _ => model.audioMode,
       };
     }

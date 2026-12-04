@@ -386,11 +386,13 @@ class AuraForegroundService : Service() {
             return
         }
 
-        // 5) 压零媒体流。失败则原声仍在，独占名不副实——如实降级标注，
-        // 处理音继续走通知流（音量 > 0 已确认，仍可闻）。
+        // 5) 压零媒体流并把通知音量镜像到可闻格位（2026-12-04：通知音量为 0
+        // 不再是回退条件，进入独占会自动抬到媒体音量比例）。失败则拒绝启动
+        // ——回退混音意味着原声+处理声重叠（双重音频），必须如实报错。
         if (exclusiveOutput && !ExclusiveAudio.mute(this)) {
-            Log.w(TAG, "exclusive mute failed after track built; flag cleared")
-            exclusiveOutput = false
+            Log.w(TAG, "exclusive mute failed; refusing mixing fallback")
+            fail("exclusive_mute_failed", keepForeground = false)
+            return
         }
         exclusive = exclusiveOutput
 
@@ -416,16 +418,19 @@ class AuraForegroundService : Service() {
                 var blocks = 0
                 var lastGuardMs = 0L
                 while (generation == myGen && !Thread.currentThread().isInterrupted) {
-                    // 独占守护（≈1s 一次，不走 RT 关键路径）：铃声切静音/振动
-                    // → 恢复媒体音量并告知 Dart 改混音；用户按音量键 → 增量
-                    // 镜像到通知流再压回 0（音量键调"处理音"的直觉）。
+                    // 独占守护（≈1s 一次，不走 RT 关键路径）：通知流被系统
+                    // 静音 / 音量不可写 → 恢复原音量并停止捕获（继续跑就是
+                    // 原声与处理声重叠）；用户按音量键 → 增量镜像到通知流
+                    // 再压回 0（音量键调"处理音"的直觉）。
                     if (exclusive) {
                         val nowMs = SystemClock.uptimeMillis()
                         if (nowMs - lastGuardMs >= 1000) {
                             lastGuardMs = nowMs
                             if (!ExclusiveAudio.maintain(this)) {
                                 exclusive = false
-                                publishState(true, null)
+                                publishState(false, "exclusive_lost")
+                                stopCaptureInternal(error = "exclusive_lost")
+                                return@Thread
                             }
                         }
                     }

@@ -275,17 +275,18 @@ void main() {
       expect(m.captureExclusive, isTrue);
     });
 
-    test('rootless 但前置不满足：回落混音且捕获照常', () async {
+    test('rootless 但前置不满足：阻止启动（不再回落混音造成双重音频）', () async {
       final fake = _FakeCapture(exclusiveAvailable: false);
       final m = AppModel(testing: true, audioCapture: fake);
       addTearDown(m.dispose);
       m.engineHandle = 0x1234;
       m.audioMode = 'rootless';
       await m.togglePower();
-      expect(fake.lastOutput, 'music');
-      expect(fake.lastMuteMedia, isFalse);
+      // 2026-12-04 用户裁定：独占不可用时必须明确阻止，不允许静默混音。
+      expect(fake.lastOutput, isNull, reason: '不应发起任何捕获');
+      expect(fake.lastMuteMedia, isNull, reason: '未启动就不存在 mute 参数');
       expect(m.captureExclusive, isFalse);
-      expect(m.captureOn, isTrue);
+      expect(m.captureOn, isFalse);
     });
 
     test('非 rootless 模式不询问独占，一律混音', () async {

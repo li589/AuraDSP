@@ -138,9 +138,13 @@ void main() {
           AndroidProcessingMode.familyRoot);
     });
 
-    test('modesOf：分组内两模式且顺序稳定（UI 磁贴顺序）', () {
+    test('modesOf：分组内模式且顺序稳定（UI 磁贴顺序）', () {
       expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRootless),
-          [AndroidProcessingMode.rootlessExclusive, AndroidProcessingMode.rootlessShizuku]);
+          [
+            AndroidProcessingMode.rootlessExclusive,
+            AndroidProcessingMode.rootlessShizuku,
+            AndroidProcessingMode.systemFx,
+          ]);
       expect(AndroidProcessingMode.modesOf(AndroidProcessingMode.familyRoot),
           [AndroidProcessingMode.rootClassic, AndroidProcessingMode.rootEnhanced]);
     });

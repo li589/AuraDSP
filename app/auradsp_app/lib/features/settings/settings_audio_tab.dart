@@ -385,6 +385,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
         AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuShort,
         AndroidProcessingMode.rootClassic => l.androidModeClassic,
         AndroidProcessingMode.rootEnhanced => l.androidModeEnhanced,
+        AndroidProcessingMode.systemFx => l.androidModeSystemFx,
       };
 
   String _subtitle(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
@@ -392,6 +393,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
         AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuDesc,
         AndroidProcessingMode.rootClassic => l.androidModeClassicDesc,
         AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedPending,
+        AndroidProcessingMode.systemFx => l.androidModeSystemFxDesc,
       };
 
   @override
@@ -422,30 +424,36 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
             onChanged: _pickFamily,
           ),
           const SizedBox(height: AuraSpace.sm),
-          // 二级：该分组下的两个模式（2 列磁贴，等高）
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < modes.length; i++) ...[
-                  if (i > 0) const SizedBox(width: AuraSpace.xs),
-                  Expanded(
-                    child: _AndroidModeTile(
-                      title: _title(l, modes[i]),
-                      subtitle: _subtitle(l, modes[i]),
-                      selected: current == modes[i],
-                      enabled: _enabled(resolver, modes[i]),
-                      onTap: () => _pickMode(modes[i]),
+          // 二级：该分组下的模式（Rootless 3 个 / Root 2 个）。
+          // 用 Wrap 两列排布：窄屏不挤，第三枚自动换到下一行。
+          LayoutBuilder(
+            builder: (ctx, box) {
+              final tileW = (box.maxWidth - AuraSpace.xs) / 2;
+              return Wrap(
+                spacing: AuraSpace.xs,
+                runSpacing: AuraSpace.xs,
+                children: [
+                  for (final mode in modes)
+                    SizedBox(
+                      width: tileW,
+                      child: _AndroidModeTile(
+                        title: _title(l, mode),
+                        subtitle: _subtitle(l, mode),
+                        selected: current == mode,
+                        enabled: _enabled(resolver, mode),
+                        onTap: () => _pickMode(mode),
+                      ),
                     ),
-                  ),
                 ],
-              ],
-            ),
+              );
+            },
           ),
           const SizedBox(height: AuraSpace.sm),
           if (_family == AndroidProcessingMode.familyRootless)
             if (model.audioMode == 'rootless_shizuku')
               _shizukuStatusBlock(context, model)
+            else if (model.audioMode == AndroidProcessingMode.systemFx.id)
+              Text(l.androidModeSystemFxHint, style: caption)
             else
               Text(l.androidPendingServiceHint, style: caption)
           else if (!resolver

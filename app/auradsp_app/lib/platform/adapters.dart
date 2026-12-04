@@ -32,6 +32,8 @@ import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
 import 'port/registry.dart';
 import 'port/root_effect.dart';
+import 'port/system_fx.dart';
+import 'systemfx/android_system_fx.dart';
 import 'port/shizuku.dart';
 import 'port/shell_open.dart';
 import 'port/window.dart';
@@ -60,6 +62,7 @@ final class PlatformAdapters {
     this.audioDevices = const NullAudioDeviceEnum(),
     this.shizuku = const NullShizukuPort(),
     this.rootEffect = const NullRootEffectPort(),
+    this.systemFx = const NullSystemFxPort(),
   });
 
   final ShellOpenPort shell;
@@ -78,6 +81,9 @@ final class PlatformAdapters {
   /// 无 Root 捕获（MediaProjection → AudioRecord → 引擎 → AudioTrack）；
   /// 只有 Android 有真实实现，其余平台 [NullAudioCapture]。
   final AudioCapturePort audioCapture;
+
+  /// 系统全局效果（session 0 内置 DynamicsProcessing）；只有 Android 有真实实现。
+  final SystemFxPort systemFx;
 
   /// 原生音频设备枚举（Linux ALSA PCM 名）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
@@ -160,6 +166,8 @@ final class PlatformAdapters {
           : const NullShizukuPort(),
       rootEffect:
           os == 'android' ? AndroidRootEffectPort() : const NullRootEffectPort(),
+      systemFx:
+          os == 'android' ? AndroidSystemFx() : const NullSystemFxPort(),
     );
   }
 }

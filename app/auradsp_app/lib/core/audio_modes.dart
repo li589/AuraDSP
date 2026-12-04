@@ -82,10 +82,12 @@ abstract final class AudioModes {
     'asio',
   ];
   // B3（2026-12-03）四模式：Rootless（独占/Shizuku）+ Root（经典/增强）。
+  // 2026-12-04 增补 system_fx：session 0 内置 DynamicsProcessing 全局效果。
   // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
   static const List<String> android = [
     'rootless',
     'rootless_shizuku',
+    'system_fx',
     'root',
     'root_enhanced',
   ];
@@ -140,6 +142,7 @@ abstract final class AudioModes {
       case 'root':
       case 'rootless':
       case 'rootless_shizuku':
+      case 'system_fx':
       case 'root_enhanced':
       case 'system':
       case 'virtual':

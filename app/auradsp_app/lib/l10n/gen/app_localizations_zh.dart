@@ -3818,6 +3818,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidModeEnhanced => '增强';
 
   @override
+  String get androidModeSystemFx => '系统全局';
+
+  @override
+  String get androidModeSystemFxDesc => '免捕获·无重叠·系统内置效果';
+
+  @override
+  String get androidModeSystemFxHint =>
+      '通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。';
+
+  @override
   String get androidModePlainDesc => '捕获并独占输出，无需 Root';
 
   @override

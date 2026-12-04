@@ -37,6 +37,7 @@ import '../platform/port/plugin_dirs.dart';
 import '../platform/port/registry.dart';
 import '../platform/port/root_effect.dart';
 import '../platform/port/shizuku.dart';
+import '../platform/port/system_fx.dart';
 import '../platform/port/window.dart';
 import '../platform/port/windows_system.dart';
 import 'android_processing_mode.dart';
@@ -115,6 +116,9 @@ class AppModel extends ChangeNotifier {
 
   /// 无 Root 捕获端口（Android M-A3）；其余平台是 NullAudioCapture。
   final AudioCapturePort audioCapture;
+
+  /// 系统全局效果端口（session 0 DynamicsProcessing）；其余平台空实现。
+  final SystemFxPort systemFx;
 
   /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
@@ -225,6 +229,7 @@ class AppModel extends ChangeNotifier {
   // 开关开→旁路；开关没开但引擎报 0→空闲；引擎 1→看有没有活数据。
   EngineDisplay get engineDisplay {
     if (engineState == 2) return EngineDisplay.error;
+    if (systemFxAttached) return EngineDisplay.processing;
     if (bypass) return EngineDisplay.bypass;
     // Root 经典模式本地引擎不接线（engineState 恒 0），显示口径以效果
     // attach + HAL viz 活体为准，不能把真实处理标成空闲。
@@ -532,6 +537,14 @@ class AppModel extends ChangeNotifier {
   /// HAL 进程，这里只是句柄存在性的镜像，供电源开关与 UI 使用。
   bool rootEffectAttached = false;
 
+  /// 系统全局效果（session 0 DynamicsProcessing）是否已 attach
+  /// （2026-12-04）。DSP 在 audioserver 就地处理，本进程无音频流。
+  bool systemFxAttached = false;
+
+  /// 系统全局模式的参数同步定时器/签名（只在 attach 期间跑）。
+  Timer? systemFxSyncTimer;
+  String? _systemFxSignature;
+
   /// Root 经典模式 viz 反向上行轮询器（2026-12-04）：DSP 在效果 HAL 进程，
   /// 本地 isolate 没有音频——attach 期间电平/频谱从 HAL 的 `viz.frame`
   /// 参数回读并投进同一条 viz 采纳路径；detach 即停。
@@ -559,6 +572,7 @@ class AppModel extends ChangeNotifier {
   /// （2026-12-03 ACE6T 真机实报）。
   bool get powerOn {
     final mode = AndroidProcessingMode.fromId(audioMode);
+    if (mode == AndroidProcessingMode.systemFx) return systemFxAttached;
     if (mode != null && mode.requiresRoot) return rootEffectAttached;
     if (!audioCapture.supported) return !bypass;
     return captureOn;
@@ -1630,6 +1644,7 @@ class AppModel extends ChangeNotifier {
     AudioDeviceEnumPort? audioDevices,
     ShizukuPort? shizuku,
     RootEffectPort? rootEffect,
+    SystemFxPort? systemFx,
   })  : _testing = testing,
         pluginDirs = pluginDirs ?? const NullPluginDirs(),
         registry = registry ?? const NullRegistry(),
@@ -1638,7 +1653,8 @@ class AppModel extends ChangeNotifier {
         audioCapture = audioCapture ?? const NullAudioCapture(),
         audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
         shizuku = shizuku ?? const NullShizukuPort(),
-        rootEffect = rootEffect ?? const NullRootEffectPort() {
+        rootEffect = rootEffect ?? const NullRootEffectPort(),
+        systemFx = systemFx ?? const NullSystemFxPort() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -2016,6 +2032,8 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopRootVizPolling();
+    systemFxSyncTimer?.cancel();
+    systemFxSyncTimer = null;
     _captureSub?.cancel();
     _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效

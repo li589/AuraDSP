@@ -28,10 +28,15 @@ extension AudioModesState on AppModel {
     // 平台默认，用归一后的值判会丢掉"切去 Root"的意图。
     final enteringRoot =
         AndroidProcessingMode.fromId(id)?.requiresRoot ?? false;
+    final enteringSystemFx =
+        AndroidProcessingMode.fromId(id) == AndroidProcessingMode.systemFx;
     if (rootEffectAttached && !enteringRoot) {
       unawaited(_detachRootEffectQuiet());
     }
-    if (captureOn && enteringRoot) {
+    if (systemFxAttached && !enteringSystemFx) {
+      unawaited(_detachSystemFxQuiet());
+    }
+    if (captureOn && (enteringRoot || enteringSystemFx)) {
       unawaited(_stopCaptureQuiet());
     }
     if (audioMode == 'sysapo' && valid != 'sysapo') {
