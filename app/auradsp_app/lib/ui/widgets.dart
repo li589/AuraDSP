@@ -653,16 +653,20 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   const SizedBox(width: 6),
                   InfoBadge(message: widget.helpTooltip!),
                 ],
-                const SizedBox(width: AuraSpace.sm),
-                Expanded(
-                  child: Text(
-                    widget.summary,
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: monoOf(p, size: 10, color: p.textDim),
+                // 窄屏不显示右侧摘要（如「120 Hz · AGC: OFF · +0.0 dB」）：
+                // 空间不足且信息重复，展开后可见完整参数。
+                if (!context.isMobile) ...[
+                  const SizedBox(width: AuraSpace.sm),
+                  Expanded(
+                    child: Text(
+                      widget.summary,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: monoOf(p, size: 10, color: p.textDim),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

@@ -1247,15 +1247,25 @@ class _Freeverb3DPainter extends CustomPainter {
     final hudText = active
         ? 'RT60 ~${estRt60.toStringAsFixed(2)}s · DIFF $diffusionPct% · DAMP $dampPct%'
         : 'RT60 -- · ROOM ${roomSize.toStringAsFixed(1)}x';
-    final hudTp = TextPainter(
+    final hudCompactText = active
+        ? 'RT60 ~${estRt60.toStringAsFixed(2)}s · DAMP $dampPct%'
+        : 'ROOM ${roomSize.toStringAsFixed(1)}x';
+    TextPainter buildHud(String text) => TextPainter(
       text: TextSpan(
-        text: hudText,
+        text: text,
         style: monoOf(palette, size: 8, color: active ? palette.accent : palette.textDim.withValues(alpha: 0.5))
             .copyWith(fontWeight: FontWeight.w700),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    hudTp.paint(canvas, Offset(w - 12.0 - hudTp.width, 9.0));
+    // 窄屏顶部两段 HUD 会左右压叠：按剩余宽度降级（完整 → 精简 → 省略），
+    // 左侧模型标识优先保留。
+    final hudAvail = w - 12.0 - (12.0 + titleTp.width) - 10.0;
+    var hudTp = buildHud(hudText);
+    if (hudTp.width > hudAvail) hudTp = buildHud(hudCompactText);
+    if (hudTp.width <= hudAvail) {
+      hudTp.paint(canvas, Offset(w - 12.0 - hudTp.width, 9.0));
+    }
 
     // 7.3 左下角微标尺：等效声学容积感知
     final approxVolM3 = (math.pow(roomSize * 10.0, 3) * 0.85).round().clamp(60, 18500);

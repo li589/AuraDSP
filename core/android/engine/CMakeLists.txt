@@ -117,3 +117,14 @@ target_link_libraries(auradsp_audio PRIVATE
     auradsp_engine
     log
 )
+
+# ---------------------------------------------------------------------------
+# auradsp_projectm_bridge（2026-12-04）：MilkDrop 视效引擎桥。
+# 独立 .so：静态链接 vendor/libprojectm/source（LGPL-2.1-or-later），
+# 自带 EGL/GLES3 离屏上下文，导出与桌面相同的 projectM C ABI。
+# 不并入 auradsp_engine，保持引擎导出集（.map/.def）不变。
+# ---------------------------------------------------------------------------
+add_subdirectory(
+    "${CMAKE_CURRENT_SOURCE_DIR}/../visualizer/projectm_bridge"
+    "${CMAKE_CURRENT_BINARY_DIR}/projectm_bridge"
+)

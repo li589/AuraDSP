@@ -1255,7 +1255,7 @@ abstract final class ParamRegistry {
   static final compRatio = ParamSpec<double>(
     id: 'comp.ratio', section: 'comp', key: 'ratio',
     type: ParamType.float, defaultValue: 4.0,
-    min: 1.0, max: 20.0, step: 0.1, unit: ':1',
+    min: 1.0, max: 20.0, step: 0.1, unit: '',
     formatter: (v) => v.toStringAsFixed(1),
     getter: (m) => m.compRatio,
     setter: (m, v) => m.setCompRatio(v),

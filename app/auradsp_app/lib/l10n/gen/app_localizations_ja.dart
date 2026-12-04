@@ -361,7 +361,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'しきい値超過分の圧縮の急峻さ。高いほど強く（10:1 はほぼリミッター）、低いほど穏やかで抜けの良い音になります。';
+      'レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。';
 
   @override
   String get compHintRelease =>
@@ -3324,16 +3324,16 @@ class AppLocalizationsJa extends AppLocalizations {
       '8192点因果的最小位相FIR畳み込みエンジンに基づき、AutoEq GraphicEQ曲線や任意の周波数応答曲線を適用して音響特性を高精度に補正します。';
 
   @override
-  String get arbmagPresetFlat => 'フラット (Flat)';
+  String get arbmagPresetFlat => 'フラット';
 
   @override
-  String get arbmagPresetHarman => 'Harman ターゲット';
+  String get arbmagPresetHarman => 'Harman カーブ';
 
   @override
-  String get arbmagPresetDiffuse => '拡散音場 (Diffuse-Field)';
+  String get arbmagPresetDiffuse => '拡散音場';
 
   @override
-  String get arbmagImport => 'ファイルをインポート';
+  String get arbmagImport => 'インポート';
 
   @override
   String get arbmagPaste => '貼り付け';
@@ -3349,7 +3349,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ コードエディタ';
 
   @override
-  String get arbmagApply => 'コードを適用';
+  String get arbmagApply => '適用';
 
   @override
   String get crossfeedTitle => 'クロスフィード';

@@ -733,7 +733,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'超过阈值部分的衰减陡峭程度。数值越高压制越强（如 10:1 几乎成为限幅），数值越低声音动态越温和通透。'**
+  /// **'压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。'**
   String get compHintRatio;
 
   /// No description provided for @compHintRelease.
@@ -6271,31 +6271,31 @@ abstract class AppLocalizations {
   /// No description provided for @arbmagPresetFlat.
   ///
   /// In zh, this message translates to:
-  /// **'平直 (Flat)'**
+  /// **'平直'**
   String get arbmagPresetFlat;
 
   /// No description provided for @arbmagPresetHarman.
   ///
   /// In zh, this message translates to:
-  /// **'Harman 目标曲线'**
+  /// **'Harman曲线'**
   String get arbmagPresetHarman;
 
   /// No description provided for @arbmagPresetDiffuse.
   ///
   /// In zh, this message translates to:
-  /// **'扩散场 (Diffuse-Field)'**
+  /// **'扩散场'**
   String get arbmagPresetDiffuse;
 
   /// No description provided for @arbmagImport.
   ///
   /// In zh, this message translates to:
-  /// **'导入文件'**
+  /// **'导入'**
   String get arbmagImport;
 
   /// No description provided for @arbmagPaste.
   ///
   /// In zh, this message translates to:
-  /// **'剪贴板粘贴'**
+  /// **'粘贴'**
   String get arbmagPaste;
 
   /// No description provided for @arbmagClear.
@@ -6319,7 +6319,7 @@ abstract class AppLocalizations {
   /// No description provided for @arbmagApply.
   ///
   /// In zh, this message translates to:
-  /// **'应用代码'**
+  /// **'应用'**
   String get arbmagApply;
 
   /// No description provided for @crossfeedTitle.

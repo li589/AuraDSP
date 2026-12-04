@@ -1037,11 +1037,17 @@ class AuraSegmented<T> extends StatelessWidget {
   final List<AuraSegment<T>> segments;
   final T selected;
   final ValueChanged<T>? onChanged;
+
+  /// 紧凑模式：高 30 / 字号 11 / mono 字体，与选项 chip 视觉一致。
+  /// 窄屏（触屏触发的 44 高整条）不再撑大，宽屏默认样式不变。
+  final bool dense;
+
   const AuraSegmented({
     super.key,
     required this.segments,
     required this.selected,
     this.onChanged,
+    this.dense = false,
   });
 
   @override
@@ -1051,7 +1057,8 @@ class AuraSegmented<T> extends StatelessWidget {
     final n = segments.length;
     final i = segments.indexWhere((s) => s.value == selected);
     // R7-b：触屏整条抬到 44，滑块与文字同步放大（分段控件是输入件，不是装饰）。
-    final h = context.touchTargetAtLeast(_h);
+    // dense 模式为卡片内密集排布而设，维持 30 高、不随触屏放大。
+    final h = dense ? 30.0 : context.touchTargetAtLeast(_h);
 
     return Container(
       height: h,
@@ -1103,15 +1110,29 @@ class AuraSegmented<T> extends StatelessWidget {
                             child: Center(
                               child: AnimatedDefaultTextStyle(
                                 duration: AuraDur.fast,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: k == i
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: k == i
-                                      ? (enabled ? p.accentContrast : p.textDim)
-                                      : p.textDim,
-                                ),
+                                style: dense
+                                    ? monoOf(
+                                        p,
+                                        size: 11,
+                                        color: k == i
+                                            ? (enabled
+                                                ? p.accentContrast
+                                                : p.textDim)
+                                            : p.textDim,
+                                      ).copyWith(
+                                        fontWeight: k == i
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      )
+                                    : TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: k == i
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: k == i
+                                            ? (enabled ? p.accentContrast : p.textDim)
+                                            : p.textDim,
+                                      ),
                                 child: Text(
                                   segments[k].label,
                                   maxLines: 1,

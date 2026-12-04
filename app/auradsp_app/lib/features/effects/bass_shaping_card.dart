@@ -275,7 +275,8 @@ class BassShapingCard extends StatelessWidget {
             // 合并方式始终显示（第五十轮 S1，user 口径）：
             // 不再随立体声路径出现/消失；可选对不足两对时
             // 仅禁用（canMerge 门不变）。两按钮紧凑定宽、
-            // 右对齐，不再整行拉伸留空。
+            // 右对齐，不再整行拉伸留空。窄屏用 dense 分段
+            // 控件（高 30 / 字号 11），避免触屏 44 高显得笨重。
             const SizedBox(height: AuraSpace.sm),
             Row(
               children: [
@@ -291,8 +292,9 @@ class BassShapingCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 SizedBox(
-                  width: 196,
+                  width: context.isMobile ? 150 : 196,
                   child: AuraSegmented<int>(
+                    dense: context.isMobile,
                     segments: [
                       AuraSegment(0, l.bassMonoMergePerPair),
                       AuraSegment(1, l.bassMonoMergeGlobal),

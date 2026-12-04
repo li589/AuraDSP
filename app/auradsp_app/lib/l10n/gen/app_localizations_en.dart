@@ -380,7 +380,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Steepness of gain reduction above threshold. Higher = stronger (10:1 approaches limiting); lower = gentler, more open dynamics.';
+      'Ratio 4.0 means: for every 4 dB above the threshold, the output only rises 1 dB. Higher values compress harder (10 approaches limiting); lower values keep more dynamics.';
 
   @override
   String get compHintRelease =>
@@ -3470,13 +3470,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get arbmagPresetFlat => 'Flat';
 
   @override
-  String get arbmagPresetHarman => 'Harman Target';
+  String get arbmagPresetHarman => 'Harman Curve';
 
   @override
-  String get arbmagPresetDiffuse => 'Diffuse-Field';
+  String get arbmagPresetDiffuse => 'Diffuse Field';
 
   @override
-  String get arbmagImport => 'Import File';
+  String get arbmagImport => 'Import';
 
   @override
   String get arbmagPaste => 'Paste';
@@ -3492,7 +3492,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ Code Editor';
 
   @override
-  String get arbmagApply => 'Apply Code';
+  String get arbmagApply => 'Apply';
 
   @override
   String get crossfeedTitle => 'Crossfeed';

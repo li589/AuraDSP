@@ -10,7 +10,9 @@
  * fps) and returns -3 while no frame exists yet. Pixel readback is
  * RGBA8; the first row is the TOP row (the bridge flips the GL
  * bottom-up readback before delivering frames).
- * Non-Windows platforms report the core unavailable for now.
+ * Platform support: Windows (WGL) and Android (EGL/GLES3, static
+ * libprojectM from vendor/libprojectm/source). Other platforms report
+ * the core unavailable.
  */
 #pragma once
 

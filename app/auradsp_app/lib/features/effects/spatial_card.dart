@@ -237,8 +237,12 @@ class _SpatialStagePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
 
     final cx = w / 2;
-    final cy = h * 0.52;
-    final soundstageR = math.min(w * 0.38, h * 0.42);
+    // 顶部 HUD 文本预留带：窄屏下声场圆环/中央扬声器标签会上移撞进
+    // 顶部标题行（用户实测重叠），整场下移并把半径按剩余高度收敛。
+    final topReserve = w < 480 ? 22.0 : 0.0;
+    final availH = h - topReserve;
+    final cy = topReserve + availH * 0.52;
+    final soundstageR = math.min(w * 0.38, availH * 0.42);
 
     // ── 1. Corner Labels ──
     final titleTp = TextPainter(
@@ -261,7 +265,12 @@ class _SpatialStagePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    metricTp.paint(canvas, Offset(w - 12.0 - metricTp.width, 10.0));
+    // 顶部两段文字在窄屏会互相压叠：放不下时右侧指标让位于左侧标题
+    //（下方滑块已完整展示 WIDTH/ROOM，不丢信息）。
+    final metricX = w - 12.0 - metricTp.width;
+    if (metricX > 12.0 + titleTp.width + 8.0) {
+      metricTp.paint(canvas, Offset(metricX, 10.0));
+    }
 
     // ── 2. Subtle Acoustic Wavefield Rings ──
     final ringPaint = Paint()

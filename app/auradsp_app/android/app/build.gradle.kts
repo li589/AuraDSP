@@ -51,7 +51,12 @@ android {
                     "-DAURADSP_ENABLE_PLUGINS=OFF",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                 )
-                targets += listOf("auradsp_engine", "auradsp_audio")
+                targets += listOf(
+                    "auradsp_engine",
+                    "auradsp_audio",
+                    // MilkDrop 视效桥（2026-12-04）：静态链接 vendor/libprojectm。
+                    "auradsp_projectm_bridge",
+                )
             }
         }
     }

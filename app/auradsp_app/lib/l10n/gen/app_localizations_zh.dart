@@ -353,7 +353,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '超过阈值部分的衰减陡峭程度。数值越高压制越强（如 10:1 几乎成为限幅），数值越低声音动态越温和通透。';
+      '压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。';
 
   @override
   String get compHintRelease => '控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。';
@@ -3290,19 +3290,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '基于 8192 点因果最小相位 FIR 卷积引擎，支持导入 AutoEq GraphicEQ 曲线或自定义任意频响响应，高精度校正耳机与扬声器频响缺陷。';
 
   @override
-  String get arbmagPresetFlat => '平直 (Flat)';
+  String get arbmagPresetFlat => '平直';
 
   @override
-  String get arbmagPresetHarman => 'Harman 目标曲线';
+  String get arbmagPresetHarman => 'Harman曲线';
 
   @override
-  String get arbmagPresetDiffuse => '扩散场 (Diffuse-Field)';
+  String get arbmagPresetDiffuse => '扩散场';
 
   @override
-  String get arbmagImport => '导入文件';
+  String get arbmagImport => '导入';
 
   @override
-  String get arbmagPaste => '剪贴板粘贴';
+  String get arbmagPaste => '粘贴';
 
   @override
   String get arbmagClear => '清空曲线';
@@ -3314,7 +3314,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get arbmagEditor => 'GraphicEQ 代码编辑器';
 
   @override
-  String get arbmagApply => '应用代码';
+  String get arbmagApply => '应用';
 
   @override
   String get crossfeedTitle => '串扰消除';

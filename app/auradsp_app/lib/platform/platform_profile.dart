@@ -317,6 +317,15 @@ abstract final class PlatformProfile {
   /// Optional libprojectM bridge library candidates. The bridge is only
   /// enabled when the native build explicitly links an external projectM SDK.
   static List<String> get projectMBridgeLibraryCandidates {
+    if (Platform.isAndroid) {
+      // APK nativeLibraryDir 在动态链接器默认搜索路径上：
+      // Gradle externalNativeBuild 产出 libauradsp_projectm_bridge.so
+      // （静态链接 vendor/libprojectm，EGL/GLES3 离屏渲染）。
+      return const [
+        'libauradsp_projectm_bridge.so',
+        'auradsp_projectm_bridge.so',
+      ];
+    }
     if (Platform.isWindows) {
       return const [
         'auradsp_projectm_bridge.dll',

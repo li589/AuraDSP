@@ -18,8 +18,10 @@
  *       double buffer; never blocks on GL. Returns -3 while no frame
  *       has been produced yet.
  *
- * Non-Windows platforms currently report the core unavailable
- * (-2 / nullptr); the GL platform layer is Windows/WGL only for now.
+ * Non-Windows platforms: Android is supported since 2026-12-04 by an
+ * EGL/GLES3 platform layer (same file, __ANDROID__ branch) and is built
+ * with vendor/libprojectm/source as a static library. Other platforms
+ * still report the core unavailable (-2 / nullptr).
  */
 #include "projectm_bridge_api.h"
 
@@ -32,6 +34,9 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <GL/gl.h>
+#elif defined(__ANDROID__)
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
 #endif
 
 #include <algorithm>
@@ -48,6 +53,13 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+/* GL platform layer availability: WGL on Windows, EGL/GLES3 on Android. */
+#if defined(_WIN32) || defined(__ANDROID__)
+#define AURADSP_PM_HAS_GL_PLATFORM 1
+#else
+#define AURADSP_PM_HAS_GL_PLATFORM 0
+#endif
 
 namespace {
 
@@ -183,7 +195,123 @@ private:
     bool bound_;
 };
 
-#endif  // _WIN32
+#elif defined(__ANDROID__)
+
+// ---------------------------------------------------------------------------
+// EGL/GLES3 offscreen context, owned by the render thread. A 16x16 pbuffer
+// keeps the context current-capable; projectM renders into its own FBO, so
+// the surface is never presented.
+// ---------------------------------------------------------------------------
+struct EglContext {
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLContext context = EGL_NO_CONTEXT;
+    EGLSurface surface = EGL_NO_SURFACE;
+    EGLConfig config = nullptr;
+
+    bool init(int /*width*/, int /*height*/) {
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if (display == EGL_NO_DISPLAY) return false;
+        if (!eglInitialize(display, nullptr, nullptr)) {
+            destroy();
+            return false;
+        }
+        const EGLint cfg_attribs[] = {
+            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, 24,
+            EGL_NONE};
+        EGLint num_configs = 0;
+        if (!eglChooseConfig(display, cfg_attribs, &config, 1, &num_configs) ||
+            num_configs < 1) {
+            destroy();
+            return false;
+        }
+        const EGLint ctx_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3,
+                                      EGL_NONE};
+        context = eglCreateContext(display, config, EGL_NO_CONTEXT,
+                                   ctx_attribs);
+        if (context == EGL_NO_CONTEXT) {
+            destroy();
+            return false;
+        }
+        const EGLint pb_attribs[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16,
+                                     EGL_NONE};
+        surface = eglCreatePbufferSurface(display, config, pb_attribs);
+        if (surface == EGL_NO_SURFACE) {
+            destroy();
+            return false;
+        }
+        if (!eglMakeCurrent(display, surface, surface, context)) {
+            destroy();
+            return false;
+        }
+        return true;
+    }
+
+    // Offscreen rendering: the FBO owns the frame size.
+    void resize_window(int /*width*/, int /*height*/) {}
+
+    void destroy() {
+        if (display != EGL_NO_DISPLAY) {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                           EGL_NO_CONTEXT);
+            if (surface != EGL_NO_SURFACE) {
+                eglDestroySurface(display, surface);
+            }
+            if (context != EGL_NO_CONTEXT) {
+                eglDestroyContext(display, context);
+            }
+            eglTerminate(display);
+        }
+        display = EGL_NO_DISPLAY;
+        context = EGL_NO_CONTEXT;
+        surface = EGL_NO_SURFACE;
+        config = nullptr;
+    }
+};
+
+class EglContextScope {
+public:
+    explicit EglContextScope(const EglContext& ctx)
+        : display_(ctx.display),
+          bound_(ctx.display != EGL_NO_DISPLAY &&
+                 eglMakeCurrent(ctx.display, ctx.surface, ctx.surface,
+                                ctx.context) != EGL_FALSE) {}
+
+    ~EglContextScope() {
+        if (bound_) {
+            eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                           EGL_NO_CONTEXT);
+        }
+    }
+
+    explicit operator bool() const { return bound_; }
+
+    EglContextScope(const EglContextScope&) = delete;
+    EglContextScope& operator=(const EglContextScope&) = delete;
+    EglContextScope(EglContextScope&&) = delete;
+    EglContextScope& operator=(EglContextScope&&) = delete;
+
+private:
+    EGLDisplay display_;
+    bool bound_;
+};
+
+#endif  // _WIN32 / __ANDROID__
+
+#if AURADSP_PM_HAS_GL_PLATFORM
+#if defined(_WIN32)
+using PlatformGlContext = WglContext;
+using PlatformGlContextScope = WglContextScope;
+#else
+using PlatformGlContext = EglContext;
+using PlatformGlContextScope = EglContextScope;
+#endif
+#endif
 
 // ---------------------------------------------------------------------------
 // FBO entry points: <GL/gl.h> on Windows is GL 1.1 only, so the
@@ -231,6 +359,19 @@ struct FboGl {
 
     bool load() {
         if (ready) return true;
+#if defined(__ANDROID__)
+        // GLES3 exposes the FBO entry points directly; they are linked.
+        gen_fbo = glGenFramebuffers;
+        bind_fbo = glBindFramebuffer;
+        fbo_texture = glFramebufferTexture2D;
+        del_fbo = glDeleteFramebuffers;
+        gen_rb = glGenRenderbuffers;
+        bind_rb = glBindRenderbuffer;
+        rb_storage = glRenderbufferStorage;
+        fbo_rb = glFramebufferRenderbuffer;
+        del_rb = glDeleteRenderbuffers;
+        check_fbo = glCheckFramebufferStatus;
+#else
         gen_fbo = reinterpret_cast<GlGenFramebuffersFn>(wglGetProcAddress("glGenFramebuffers"));
         bind_fbo = reinterpret_cast<GlBindFramebufferFn>(wglGetProcAddress("glBindFramebuffer"));
         fbo_texture = reinterpret_cast<GlFramebufferTexture2DFn>(wglGetProcAddress("glFramebufferTexture2D"));
@@ -241,6 +382,7 @@ struct FboGl {
         fbo_rb = reinterpret_cast<GlFramebufferRenderbufferFn>(wglGetProcAddress("glFramebufferRenderbuffer"));
         del_rb = reinterpret_cast<GlDeleteRenderbuffersFn>(wglGetProcAddress("glDeleteRenderbuffers"));
         check_fbo = reinterpret_cast<GlCheckFramebufferStatusFn>(wglGetProcAddress("glCheckFramebufferStatus"));
+#endif
         ready = gen_fbo && bind_fbo && fbo_texture && del_fbo && gen_rb &&
                 bind_rb && rb_storage && fbo_rb && del_rb && check_fbo;
         return ready;
@@ -354,8 +496,8 @@ struct auradsp_projectm_context {
     std::deque<PcmChunk> pcm_queue;
     FrameStore frames;
 
-#if defined(_WIN32)
-    WglContext gl;  // render-thread owned
+#if AURADSP_PM_HAS_GL_PLATFORM
+    PlatformGlContext gl;  // render-thread owned
     RenderTarget target;
 #endif
     std::chrono::steady_clock::time_point next_frame_due{};
@@ -469,12 +611,12 @@ private:
 
     // Render-thread only.
     void render_one(auradsp_projectm_context* ctx) {
-#if defined(_WIN32)
+#if AURADSP_PM_HAS_GL_PLATFORM
         {
             std::lock_guard<std::mutex> lock(ctx->preset_mtx);
             if (ctx->preset_render_blocked) return;
         }
-        WglContextScope gl_scope(ctx->gl);
+        PlatformGlContextScope gl_scope(ctx->gl);
         if (!gl_scope) return;
         uint64_t render_generation = 0;
         {
@@ -515,7 +657,11 @@ private:
             glGetIntegerv(GL_PACK_ALIGNMENT, &old_alignment);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             fbo_gl().bind_fbo(GL_FRAMEBUFFER, ctx->target.fbo);
+#if defined(_WIN32)
+            // Desktop GL names the FBO color attachment explicitly; GLES3's
+            // default read buffer for a bound FBO is already attachment 0.
             glReadBuffer(GL_COLOR_ATTACHMENT0);
+#endif
             glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
                          pixels.data());
             glPixelStorei(GL_PACK_ALIGNMENT, old_alignment);
@@ -574,7 +720,7 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     if (width <= 0) width = 1280;
     if (height <= 0) height = 720;
     if (fps <= 0.0f) fps = 60.0f;
-#if !defined(_WIN32)
+#if !AURADSP_PM_HAS_GL_PLATFORM
     (void)width; (void)height; (void)fps; (void)active;
     return nullptr;  // GL platform layer is Windows/WGL only for now.
 #else
@@ -628,7 +774,7 @@ AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_destroy(auradsp_projectm_t handle) {
     if (handle == nullptr) return 0;
     auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-#if !defined(_WIN32)
+#if !AURADSP_PM_HAS_GL_PLATFORM
     delete ctx;
     return 0;
 #else
@@ -663,7 +809,7 @@ AURADSP_PROJECTM_EXPORT int
                             int height) {
     if (handle == nullptr || width <= 0 || height <= 0) return -1;
     auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-#if !defined(_WIN32)
+#if !AURADSP_PM_HAS_GL_PLATFORM
     (void)ctx;
     return -2;
 #else
@@ -691,7 +837,7 @@ AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_set_active(auradsp_projectm_t handle, int active) {
     if (handle == nullptr || (active != 0 && active != 1)) return -1;
     auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-#if !defined(_WIN32)
+#if !AURADSP_PM_HAS_GL_PLATFORM
     (void)ctx;
     return -2;
 #else
@@ -782,7 +928,7 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
         return 0;
     }
     auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-#if !defined(_WIN32)
+#if !AURADSP_PM_HAS_GL_PLATFORM
     (void)ctx;
     return 0;
 #else
@@ -800,7 +946,7 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
     // Only request bookkeeping runs on the caller thread. The potentially
     // expensive parse and projectM load execute on the existing render queue.
     RenderThread::instance().post([ctx, path, request_id] {
-        WglContextScope gl_scope(ctx->gl);
+        PlatformGlContextScope gl_scope(ctx->gl);
         if (!gl_scope) {
             std::string restore_path;
             {
@@ -953,9 +1099,9 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_load_preset(
 
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_has_current_gl_context(void) {
     // Amended semantics (W3): the bridge owns the context now; this
-    // reports that the WGL platform layer is compiled in. Per-instance
-    // readiness is observable through create() succeeding.
-#if !defined(_WIN32)
+    // reports that a built-in GL platform layer (WGL / EGL) exists.
+    // Per-instance readiness is observable through create() succeeding.
+#if !AURADSP_PM_HAS_GL_PLATFORM
     return 0;
 #else
     return 1;
