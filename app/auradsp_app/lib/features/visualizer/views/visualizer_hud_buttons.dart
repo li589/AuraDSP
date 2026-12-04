@@ -26,10 +26,11 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    final title = (selectedStyle == VisualizerStyle.projectM &&
+    final title =
+        (selectedStyle == VisualizerStyle.projectM &&
             activeMilkdropPresetName != null &&
             activeMilkdropPresetName!.isNotEmpty)
-        ? 'MilkDrop · $activeMilkdropPresetName'
+        ? activeMilkdropPresetName!
         : selectedStyle.labelOf(l);
 
     return InkWell(
@@ -271,8 +272,9 @@ class MilkdropPresetMenuItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.normal,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
                       color: isSelected ? p.accent : p.text,
                     ),
                   ),
@@ -430,8 +432,8 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
     final border = widget.active
         ? Border.all(color: p.accent.withValues(alpha: 0.45), width: 1)
         : (_hovered
-            ? Border.all(color: p.accent.withValues(alpha: 0.22), width: 1)
-            : Border.all(color: Colors.transparent, width: 1));
+              ? Border.all(color: p.accent.withValues(alpha: 0.22), width: 1)
+              : Border.all(color: Colors.transparent, width: 1));
 
     return Tooltip(
       message: widget.tooltip,

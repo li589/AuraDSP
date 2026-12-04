@@ -1631,6 +1631,60 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aboutRefs => '参照プロジェクト';
 
   @override
+  String get aboutDonateTitle => 'サポート / 投げ銭';
+
+  @override
+  String get aboutDonatePlaceholder => '投げ銭リンクとQRコードは未設定です。後日ここに表示されます。';
+
+  @override
+  String get aboutUsageCoreDsp => 'コアDSP';
+
+  @override
+  String get aboutUsageLinux => 'Linuxバックエンド';
+
+  @override
+  String get aboutUsageAndroid => 'Android実装';
+
+  @override
+  String get aboutUsageRewrite => 'モダン書き換え';
+
+  @override
+  String get aboutUsagePluginHost => 'プラグイン宿主';
+
+  @override
+  String get aboutUsagePluginStandard => 'プラグイン規格';
+
+  @override
+  String get aboutUsagePluginCompat => 'プラグイン互換';
+
+  @override
+  String get aboutUsageApo => 'システムAPO';
+
+  @override
+  String get aboutUsageDspAlgo => 'DSPアルゴリズム';
+
+  @override
+  String get aboutUsageChain => 'エフェクトチェーン';
+
+  @override
+  String get aboutUsageSpatial => '空間オーディオ';
+
+  @override
+  String get aboutUsageVirtualDriver => '仮想ドライバ';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO同期';
+
+  @override
+  String get aboutUsageVisualizer => 'ビジュアライザ';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDropエンジン';
+
+  @override
+  String get aboutUsageAppRef => 'アプリ参考';
+
+  @override
   String get aboutOpenFailed => 'リンクを開けませんでした。手動でアクセスしてください';
 
   @override
@@ -2781,6 +2835,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP出力';
+
+  @override
+  String get inputMeterIn => '入力';
+
+  @override
+  String get inputMeterOut => '出力';
 
   @override
   String get chainStagePreDsp => 'DSP 前';

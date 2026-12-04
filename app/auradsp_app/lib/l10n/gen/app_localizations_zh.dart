@@ -1604,7 +1604,61 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutLicense => '开源协议';
 
   @override
-  String get aboutRefs => '参考核心项目';
+  String get aboutRefs => '参考项目';
+
+  @override
+  String get aboutDonateTitle => '赞助 / 打赏';
+
+  @override
+  String get aboutDonatePlaceholder => '打赏链接与二维码尚未配置，后续将在此处展示。';
+
+  @override
+  String get aboutUsageCoreDsp => '核心算法';
+
+  @override
+  String get aboutUsageLinux => 'Linux 后端';
+
+  @override
+  String get aboutUsageAndroid => 'Android 方案';
+
+  @override
+  String get aboutUsageRewrite => '现代重写';
+
+  @override
+  String get aboutUsagePluginHost => '插件宿主';
+
+  @override
+  String get aboutUsagePluginStandard => '插件标准';
+
+  @override
+  String get aboutUsagePluginCompat => '插件兼容';
+
+  @override
+  String get aboutUsageApo => '系统 APO';
+
+  @override
+  String get aboutUsageDspAlgo => '效果算法';
+
+  @override
+  String get aboutUsageChain => '效果链';
+
+  @override
+  String get aboutUsageSpatial => '空间声场';
+
+  @override
+  String get aboutUsageVirtualDriver => '虚拟驱动';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO 同步';
+
+  @override
+  String get aboutUsageVisualizer => '可视化';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDrop 引擎';
+
+  @override
+  String get aboutUsageAppRef => '应用参考';
 
   @override
   String get aboutOpenFailed => '链接打开失败，请手动访问';
@@ -2751,6 +2805,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP输出';
+
+  @override
+  String get inputMeterIn => '输入';
+
+  @override
+  String get inputMeterOut => '输出';
 
   @override
   String get chainStagePreDsp => 'DSP 前置';

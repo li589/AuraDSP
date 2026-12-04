@@ -3055,8 +3055,116 @@ abstract class AppLocalizations {
   /// No description provided for @aboutRefs.
   ///
   /// In zh, this message translates to:
-  /// **'参考核心项目'**
+  /// **'参考项目'**
   String get aboutRefs;
+
+  /// No description provided for @aboutDonateTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'赞助 / 打赏'**
+  String get aboutDonateTitle;
+
+  /// No description provided for @aboutDonatePlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'打赏链接与二维码尚未配置，后续将在此处展示。'**
+  String get aboutDonatePlaceholder;
+
+  /// No description provided for @aboutUsageCoreDsp.
+  ///
+  /// In zh, this message translates to:
+  /// **'核心算法'**
+  String get aboutUsageCoreDsp;
+
+  /// No description provided for @aboutUsageLinux.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 后端'**
+  String get aboutUsageLinux;
+
+  /// No description provided for @aboutUsageAndroid.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 方案'**
+  String get aboutUsageAndroid;
+
+  /// No description provided for @aboutUsageRewrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'现代重写'**
+  String get aboutUsageRewrite;
+
+  /// No description provided for @aboutUsagePluginHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件宿主'**
+  String get aboutUsagePluginHost;
+
+  /// No description provided for @aboutUsagePluginStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件标准'**
+  String get aboutUsagePluginStandard;
+
+  /// No description provided for @aboutUsagePluginCompat.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件兼容'**
+  String get aboutUsagePluginCompat;
+
+  /// No description provided for @aboutUsageApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统 APO'**
+  String get aboutUsageApo;
+
+  /// No description provided for @aboutUsageDspAlgo.
+  ///
+  /// In zh, this message translates to:
+  /// **'效果算法'**
+  String get aboutUsageDspAlgo;
+
+  /// No description provided for @aboutUsageChain.
+  ///
+  /// In zh, this message translates to:
+  /// **'效果链'**
+  String get aboutUsageChain;
+
+  /// No description provided for @aboutUsageSpatial.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间声场'**
+  String get aboutUsageSpatial;
+
+  /// No description provided for @aboutUsageVirtualDriver.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟驱动'**
+  String get aboutUsageVirtualDriver;
+
+  /// No description provided for @aboutUsageAsioSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 同步'**
+  String get aboutUsageAsioSync;
+
+  /// No description provided for @aboutUsageVisualizer.
+  ///
+  /// In zh, this message translates to:
+  /// **'可视化'**
+  String get aboutUsageVisualizer;
+
+  /// No description provided for @aboutUsageMilkdrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'MilkDrop 引擎'**
+  String get aboutUsageMilkdrop;
+
+  /// No description provided for @aboutUsageAppRef.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用参考'**
+  String get aboutUsageAppRef;
 
   /// No description provided for @aboutOpenFailed.
   ///
@@ -5283,6 +5391,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'DSP输出'**
   String get inputStageOut;
+
+  /// No description provided for @inputMeterIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入'**
+  String get inputMeterIn;
+
+  /// No description provided for @inputMeterOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出'**
+  String get inputMeterOut;
 
   /// No description provided for @chainStagePreDsp.
   ///

@@ -1,6 +1,7 @@
 // part of effects_page.dart —— P1 按卡拆分，纯搬运零改行。
 // 共享 import 与 EffectsPage/ValueSlider 见父文件。
 part of '../effects_page.dart';
+
 class _InputCard extends StatelessWidget {
   final AppModel model;
   const _InputCard({required this.model});
@@ -34,26 +35,27 @@ class _InputCard extends StatelessWidget {
               );
 
               if (isCompact) {
-                return Column(
-                  children: [
-                    Center(child: knobWidget),
-                    const SizedBox(height: AuraSpace.md),
-                    meterWidget,
-                  ],
+                // 窄屏（2026-12-04 用户裁定）：旋钮夹在输入/输出两侧
+                // 电平正中间，单行呈现；省略 dB 刻度、声道标签与数值，
+                // 只保留「输入 / 输出」两枚小标题。
+                return _InputCompactStage(
+                  model: model,
+                  palette: p,
+                  l10n: l,
+                  knob: knobWidget,
                 );
               }
 
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  SizedBox(
-                    width: 140,
-                    child: Center(child: knobWidget),
-                  ),
+                  SizedBox(width: 140, child: Center(child: knobWidget)),
                   Container(
                     width: 1,
                     height: 100,
-                    margin: const EdgeInsets.symmetric(horizontal: AuraSpace.sm),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AuraSpace.sm,
+                    ),
                     color: p.hairline.withValues(alpha: 0.5),
                   ),
                   Expanded(child: meterWidget),
@@ -74,26 +76,27 @@ class _InputCard extends StatelessWidget {
 
               String summary;
               if (chCount == 2) {
-                summary = 'L: ${(model.inputBalanceL * 100).round()}% · R: ${(model.inputBalanceR * 100).round()}%';
+                summary =
+                    'L: ${(model.inputBalanceL * 100).round()}% · R: ${(model.inputBalanceR * 100).round()}%';
               } else {
                 var customCount = 0;
                 for (var i = 0; i < chCount; i++) {
                   final val = i == 0
                       ? model.inputBalanceL
-                      : (i == 1 ? model.inputBalanceR : model.mirrorFloat('input.balance.${i + 1}', 1.0));
+                      : (i == 1
+                            ? model.inputBalanceR
+                            : model.mirrorFloat('input.balance.${i + 1}', 1.0));
                   if ((val - 1.0).abs() > 0.001) customCount++;
                 }
-                summary = '${l.inputChannelsCount(chCount)} · ${customCount > 0 ? l.inputBalanceTuned(customCount) : l.inputBalanceDefault}';
+                summary =
+                    '${l.inputChannelsCount(chCount)} · ${customCount > 0 ? l.inputBalanceTuned(customCount) : l.inputBalanceDefault}';
               }
 
               return AdvancedSection(
                 summary: summary,
                 helpTooltip: l.channelBalanceHint,
-                builder: (ctx) => _InputBalanceAdvanced(
-                  model: model,
-                  palette: p,
-                  l10n: l,
-                ),
+                builder: (ctx) =>
+                    _InputBalanceAdvanced(model: model, palette: p, l10n: l),
               );
             },
           ),
@@ -130,7 +133,8 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final l = l10nOf(context);
-    final gainText = (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
+    final gainText =
+        (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
 
     return GestureDetector(
       onDoubleTap: widget.onReset,
@@ -170,19 +174,21 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
                 children: [
                   Text(
                     gainText,
-                    style: monoOf(p, size: 13, color: p.accent).copyWith(fontWeight: FontWeight.bold),
+                    style: monoOf(
+                      p,
+                      size: 13,
+                      color: p.accent,
+                    ).copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(width: 2),
-                  Text(
-                    'dB',
-                    style: monoOf(p, size: 9.5, color: p.textDim),
-                  ),
+                  Text('dB', style: monoOf(p, size: 9.5, color: p.textDim)),
                 ],
               ),
               const SizedBox(height: 2),
               Text(
                 widget.label,
-                style: captionOf(p).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
+                style: captionOf(p)
+                    .copyWith(fontSize: 10, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -279,6 +285,171 @@ class _GainKnobPainter extends CustomPainter {
       oldDelegate.gain != gain || oldDelegate.palette != palette;
 }
 
+/// 输入门控显示用声道数：2/4/6/8（按需显示，不额外补零）。
+int _meterChannelCount(AppModel model) {
+  var ch = model.vizChannelCount.value;
+  if (ch <= 0) ch = model.effectiveChannelCount;
+  if (ch > 8) ch = 8;
+  if (ch % 2 != 0) ch += 1;
+  if (ch < 2) ch = 2;
+  return ch;
+}
+
+double _inputMeterDb(AppModel model, int ch, int i) {
+  if (ch == 2) {
+    return i == 0 ? model.inputMeterInL.value : model.inputMeterInR.value;
+  }
+  final grid = model.vizStageChLevels.value;
+  if (grid.length >= 14 * kVizChannelMax && i < kVizChannelMax) {
+    final v = grid[12 * kVizChannelMax + i];
+    if (v > -119.0) return v;
+  }
+  return i == 0
+      ? model.inputMeterInL.value
+      : (i == 1 ? model.inputMeterInR.value : -120.0);
+}
+
+double _outputMeterDb(AppModel model, int i) {
+  // DSP 输出（第四十八轮 S1，user 裁定甲）：最终输出逐声道电平
+  // （填充后、与主页同源的一个数据源，不另造计量）。IN 行仍取
+  // stage 12 = DSP 入口原始流（DSP 输入）。
+  if (i < kVizChannelMax) {
+    return model.vizChannelLevels.value[i];
+  }
+  return -120.0;
+}
+
+/// 窄屏单行电平区：输入组 | 增益旋钮 | 输出组。
+/// 组内只画合成器风格的 LED 柱（几个声道画几列），不显示
+/// dB 刻度、声道名或数值；组标题只有「输入 / 输出」。
+class _InputCompactStage extends StatelessWidget {
+  final AppModel model;
+  final AuraPalette palette;
+  final AppLocalizations l10n;
+  final Widget knob;
+
+  const _InputCompactStage({
+    required this.model,
+    required this.palette,
+    required this.l10n,
+    required this.knob,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppPage>(
+      valueListenable: model.visiblePage,
+      builder: (context, page, _) {
+        if (page != AppPage.effects) return const SizedBox.shrink();
+        return ListenableBuilder(
+          listenable: Listenable.merge([
+            model.vizChannelCount,
+            model.vizStageChLevels,
+            model.vizChannelLevels,
+            model.inputMeterInL,
+            model.inputMeterInR,
+          ]),
+          builder: (context, _) {
+            final ch = _meterChannelCount(model);
+            final dbsIn = [
+              for (var i = 0; i < ch; i++) _inputMeterDb(model, ch, i),
+            ];
+            final dbsOut = [
+              for (var i = 0; i < ch; i++) _outputMeterDb(model, i),
+            ];
+            return Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AuraSpace.sm,
+                vertical: AuraSpace.xs + 2,
+              ),
+              decoration: BoxDecoration(
+                color: palette.panelRaised.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(AuraRadius.sm),
+                border: Border.all(
+                  color: palette.hairline.withValues(alpha: 0.7),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: _CompactMeterGroup(
+                      label: l10n.inputMeterIn,
+                      dbs: dbsIn,
+                      palette: palette,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: knob,
+                  ),
+                  Expanded(
+                    child: _CompactMeterGroup(
+                      label: l10n.inputMeterOut,
+                      dbs: dbsOut,
+                      palette: palette,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _CompactMeterGroup extends StatelessWidget {
+  final String label;
+  final List<double> dbs;
+  final AuraPalette palette;
+
+  const _CompactMeterGroup({
+    required this.label,
+    required this.dbs,
+    required this.palette,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: palette.textDim,
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 36,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < dbs.length; i++) ...[
+                if (i > 0) const SizedBox(width: 2),
+                SizedBox(
+                  width: 5,
+                  height: 36,
+                  child: CustomPaint(
+                    painter: _ChannelLedPainter(db: dbs[i], palette: palette),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _InputStageMeterMatrix extends StatelessWidget {
   final AppModel model;
   final AuraPalette palette;
@@ -309,109 +480,90 @@ class _InputStageMeterMatrix extends StatelessWidget {
             model.inputMeterOutR,
           ]),
           builder: (context, _) {
-            var ch = model.vizChannelCount.value;
-            if (ch <= 0) ch = model.effectiveChannelCount;
-            if (ch > 8) ch = 8;
-            if (ch % 2 != 0) ch += 1;
-            if (ch < 2) ch = 2;
-
+            final ch = _meterChannelCount(model);
             final channels = ChannelRoutingSelector.channelsFor(ch);
-            final grid = model.vizStageChLevels.value;
-
-            double getInDb(int i) {
-              if (ch == 2) {
-                return i == 0 ? model.inputMeterInL.value : model.inputMeterInR.value;
-              }
-              if (grid.length >= 14 * kVizChannelMax && i < kVizChannelMax) {
-                final v = grid[12 * kVizChannelMax + i];
-                if (v > -119.0) return v;
-              }
-              return i == 0 ? model.inputMeterInL.value : (i == 1 ? model.inputMeterInR.value : -120.0);
-            }
-
-            double getOutDb(int i) {
-              // DSP 输出（第四十八轮 S1，user 裁定甲）：最终
-              // 输出逐声道电平（填充后、与主页同源的一个数
-              // 据源，不另造计量）。旧口径取门控本级输出
-              // （stage 13）——采样点在下混/填充之前，被填充
-              // 声道结构上不可见（宾机 A5/C3 实证）。IN 行
-              // 仍取 stage 12 = DSP 入口原始流（DSP 输入）。
-              if (i < kVizChannelMax) {
-                return model.vizChannelLevels.value[i];
-              }
-              return -120.0;
-            }
 
             return Container(
               padding: const EdgeInsets.symmetric(
-                  horizontal: AuraSpace.sm, vertical: AuraSpace.xs + 2),
-          decoration: BoxDecoration(
-            color: palette.panelRaised.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(AuraRadius.sm),
-            border: Border.all(color: palette.hairline.withValues(alpha: 0.7)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 顶栏：DSP 输入 (IN) 与 DSP 输出 (OUT) 胶囊标签
-              // （第四十八轮 S1 改名：IN=入口原始流、OUT=最终
-              // 输出填充后，皆为全链口径，不再称本级）
-              Row(
+                horizontal: AuraSpace.sm,
+                vertical: AuraSpace.xs + 2,
+              ),
+              decoration: BoxDecoration(
+                color: palette.panelRaised.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(AuraRadius.sm),
+                border: Border.all(
+                  color: palette.hairline.withValues(alpha: 0.7),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _StageBadge(
-                    label: l10n.inputStageIn,
-                    color: palette.textDim,
-                    icon: Icons.input_rounded,
+                  // 顶栏：DSP 输入 (IN) 与 DSP 输出 (OUT) 胶囊标签
+                  // （第四十八轮 S1 改名：IN=入口原始流、OUT=最终
+                  // 输出填充后，皆为全链口径，不再称本级）
+                  Row(
+                    children: [
+                      _StageBadge(
+                        label: l10n.inputStageIn,
+                        color: palette.textDim,
+                        icon: Icons.input_rounded,
+                      ),
+                      const Spacer(),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 12,
+                        color: palette.textDim.withValues(alpha: 0.5),
+                      ),
+                      const Spacer(),
+                      _StageBadge(
+                        label: l10n.inputStageOut,
+                        color: palette.accent,
+                        icon: Icons.output_rounded,
+                      ),
+                    ],
                   ),
-                  const Spacer(),
-                  Icon(Icons.arrow_forward_rounded,
-                      size: 12, color: palette.textDim.withValues(alpha: 0.5)),
-                  const Spacer(),
-                  _StageBadge(
-                    label: l10n.inputStageOut,
-                    color: palette.accent,
-                    icon: Icons.output_rounded,
+                  const SizedBox(height: AuraSpace.xs + 2),
+                  // 电平柱阵列
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // IN Channels
+                        for (var i = 0; i < channels.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 2),
+                          _MeterChannelBar(
+                            label: ch == 2
+                                ? (i == 0 ? 'L' : 'R')
+                                : channels[i].code,
+                            db: _inputMeterDb(model, ch, i),
+                            palette: palette,
+                          ),
+                        ],
+                        const SizedBox(width: 4),
+                        // 分贝刻度尺
+                        _MeterScaleRuler(palette: palette),
+                        const SizedBox(width: 4),
+                        // OUT Channels
+                        for (var i = 0; i < channels.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 2),
+                          _MeterChannelBar(
+                            label: ch == 2
+                                ? (i == 0 ? 'L' : 'R')
+                                : channels[i].code,
+                            db: _outputMeterDb(model, i),
+                            palette: palette,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: AuraSpace.xs + 2),
-              // 电平柱阵列
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // IN Channels
-                    for (var i = 0; i < channels.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 2),
-                      _MeterChannelBar(
-                        label: ch == 2 ? (i == 0 ? 'L' : 'R') : channels[i].code,
-                        db: getInDb(i),
-                        palette: palette,
-                      ),
-                    ],
-                    const SizedBox(width: 4),
-                    // 分贝刻度尺
-                    _MeterScaleRuler(palette: palette),
-                    const SizedBox(width: 4),
-                    // OUT Channels
-                    for (var i = 0; i < channels.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 2),
-                      _MeterChannelBar(
-                        label: ch == 2 ? (i == 0 ? 'L' : 'R') : channels[i].code,
-                        db: getOutDb(i),
-                        palette: palette,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
-      },
-    );
       },
     );
   }
@@ -471,7 +623,11 @@ class _MeterScaleRuler extends StatelessWidget {
           for (final t in ticks) ...[
             Text(
               t,
-              style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.7)),
+              style: monoOf(
+                palette,
+                size: 7.5,
+                color: palette.textDim.withValues(alpha: 0.7),
+              ),
             ),
           ],
           const SizedBox(height: 14), // 对齐下方声道标签行高
@@ -511,7 +667,9 @@ class _MeterChannelBar extends StatelessWidget {
             height: 3,
             margin: const EdgeInsets.only(bottom: 2),
             decoration: BoxDecoration(
-              color: isClip ? const Color(0xFFEF4444) : const Color(0xFFEF4444).withValues(alpha: 0.15),
+              color: isClip
+                  ? const Color(0xFFEF4444)
+                  : const Color(0xFFEF4444).withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(1),
             ),
           ),
@@ -527,7 +685,11 @@ class _MeterChannelBar extends StatelessWidget {
               label,
               textAlign: TextAlign.center,
               maxLines: 1,
-              style: monoOf(palette, size: 9, color: palette.text).copyWith(fontWeight: FontWeight.bold),
+              style: monoOf(
+                palette,
+                size: 9,
+                color: palette.text,
+              ).copyWith(fontWeight: FontWeight.bold),
             ),
           ),
           SizedBox(
@@ -537,7 +699,11 @@ class _MeterChannelBar extends StatelessWidget {
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.clip,
-              style: monoOf(palette, size: 7.5, color: isClip ? const Color(0xFFEF4444) : palette.textDim),
+              style: monoOf(
+                palette,
+                size: 7.5,
+                color: isClip ? const Color(0xFFEF4444) : palette.textDim,
+              ),
             ),
           ),
         ],
@@ -668,12 +834,18 @@ class _InputBalanceAdvanced extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: AuraSpace.xs),
                   child: TextButton.icon(
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     icon: const Icon(Icons.refresh_rounded, size: 13),
-                    label: Text(l.inputReset100, style: const TextStyle(fontSize: 11)),
+                    label: Text(
+                      l.inputReset100,
+                      style: const TextStyle(fontSize: 11),
+                    ),
                     onPressed: () {
                       for (var i = 0; i < channels.length; i++) {
                         setChBalance(i, 1.0);
@@ -735,13 +907,17 @@ class _ChannelBalanceBar extends StatelessWidget {
       finalDesc = '-∞ dB (0%)';
     } else {
       final finalDb = masterGainDb + (20.0 * math.log(value) / math.ln10);
-      final finalPct = ((math.pow(10.0, masterGainDb / 20.0) * value) * 100).round();
+      final finalPct = ((math.pow(10.0, masterGainDb / 20.0) * value) * 100)
+          .round();
       final sign = finalDb >= 0 ? '+' : '';
       finalDesc = '$sign${finalDb.toStringAsFixed(1)} dB ($finalPct%)';
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AuraSpace.sm, vertical: AuraSpace.xs),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AuraSpace.sm,
+        vertical: AuraSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: p.panel,
         borderRadius: BorderRadius.circular(AuraRadius.xs),
@@ -754,31 +930,53 @@ class _ChannelBalanceBar extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: labelOf(p, size: 12).copyWith(fontWeight: FontWeight.bold),
+                style: labelOf(
+                  p,
+                  size: 12,
+                ).copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(width: AuraSpace.sm),
               // 单控百分比徽标
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 1.5,
+                ),
                 decoration: BoxDecoration(
-                  color: isCustom ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
+                  color: isCustom
+                      ? p.accent.withValues(alpha: 0.15)
+                      : p.panelRaised,
                   borderRadius: BorderRadius.circular(AuraRadius.xs),
                   border: Border.all(
-                    color: isCustom ? p.accent.withValues(alpha: 0.4) : p.hairline,
+                    color: isCustom
+                        ? p.accent.withValues(alpha: 0.4)
+                        : p.hairline,
                     width: 0.8,
                   ),
                 ),
                 child: Text(
                   '$percent%',
-                  style: monoOf(p, size: 10, color: isCustom ? p.accent : p.textDim)
-                      .copyWith(fontWeight: isCustom ? FontWeight.bold : FontWeight.normal),
+                  style:
+                      monoOf(
+                        p,
+                        size: 10,
+                        color: isCustom ? p.accent : p.textDim,
+                      ).copyWith(
+                        fontWeight: isCustom
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
                 ),
               ),
               const Spacer(),
               // 最终音量合成显示
               Text(
                 l.inputFinal(finalDesc),
-                style: monoOf(p, size: 10.5, color: isCustom ? p.accent : p.textDim),
+                style: monoOf(
+                  p,
+                  size: 10.5,
+                  color: isCustom ? p.accent : p.textDim,
+                ),
               ),
               if (isCustom) ...[
                 const SizedBox(width: AuraSpace.xs),
@@ -789,7 +987,11 @@ class _ChannelBalanceBar extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AuraRadius.xs),
                     child: Padding(
                       padding: const EdgeInsets.all(2),
-                      child: Icon(Icons.refresh_rounded, size: 13, color: p.accent),
+                      child: Icon(
+                        Icons.refresh_rounded,
+                        size: 13,
+                        color: p.accent,
+                      ),
                     ),
                   ),
                 ),

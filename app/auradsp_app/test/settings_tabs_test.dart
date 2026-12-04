@@ -87,7 +87,8 @@ void main() {
     expect(find.text('v0.1.0'), findsOneWidget);
     expect(find.text('AuraDSP Project'), findsOneWidget);
     expect(find.text('开源协议'), findsOneWidget);
-    expect(find.text('JamesDSP (libjamesdsp)'), findsOneWidget);
+    // 2026-12-04：参考项目首行改为「用途: 项目名」。
+    expect(find.text('核心算法: JamesDSP (libjamesdsp)'), findsOneWidget);
     expect(find.text('波形生成'), findsNothing);
   });
 }

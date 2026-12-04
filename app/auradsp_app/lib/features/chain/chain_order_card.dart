@@ -174,7 +174,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
             child: ScrollTrap(
               child: Scrollbar(
                 controller: _chainScrollCtrl,
-                thumbVisibility: true,
+                // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
                 child: ReorderableListView.builder(
                   scrollController: _chainScrollCtrl,
                   physics: const AuraListScrollPhysics(),

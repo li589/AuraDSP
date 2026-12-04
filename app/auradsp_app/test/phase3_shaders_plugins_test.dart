@@ -497,8 +497,9 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
         await tester.tap(milkdropTab);
         await tester.pumpAndSettle();
 
-        // Honesty badge: indicates procedural simulation because isProjectMNativeActive is false
-        expect(find.text('内置着色器拓扑模拟'), findsOneWidget);
+        // 2026-12-04（用户裁定）：MilkDrop 预设区不再显示引擎状态徽标
+        // （「内置着色器拓扑模拟」），预设列表直接呈现。
+        expect(find.text('内置着色器拓扑模拟'), findsNothing);
 
         // Presets are listed
         expect(find.byType(MilkdropPresetMenuItem), findsWidgets);

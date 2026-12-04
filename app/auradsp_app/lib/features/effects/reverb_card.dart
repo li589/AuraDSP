@@ -43,6 +43,8 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
     return SectionCard(
       index: kEffectCardIndex['reverb'],
       title: l.spatialReverbTitle,
+      // 与空间音效卡同口径：窄屏下开关与标题同行，避免整行下移留白。
+      keepCompactTrailingInline: true,
       collapsed: !isEnabled,
       latencyMs: m.componentLatency('reverb').ms,
       latencyEnabled: m.isSectionEnabled('reverb'),

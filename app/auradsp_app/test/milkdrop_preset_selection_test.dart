@@ -59,7 +59,8 @@ void main() {
       await tester.pumpAndSettle();
       // 显示名必须走 MilkdropLibrary.labelFor 单一真相（登记表声明名），
       // 旧实现 HUD 自己 split+replaceAll 派生，伪路径会原样上屏。
-      expect(find.text('MilkDrop · Cosmic Warp'), findsOneWidget);
+      // 2026-12-04：下拉直接显示预设名，不再带「MilkDrop ·」前缀。
+      expect(find.text('Cosmic Warp'), findsOneWidget);
       expect(find.textContaining('builtin:cosmic_warp'), findsNothing);
     },
   );

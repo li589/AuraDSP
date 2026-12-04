@@ -111,7 +111,14 @@ void main() {
     });
 
     testWidgets('360px 底栏随滚动收起、向上滚回来', (tester) async {
-      await _pumpAt(tester, 360);
+      final model = await _pumpAt(tester, 360);
+      // 2026-12-04：紧凑输入卡让默认分类在全折叠时接近一屏；底栏只在
+      // 收起后仍有滚动余量时隐藏（见 shell._onScroll 保护），这里先展开
+      // 一个效果器，保证页面确实可长滚。
+      model.setGateEnabled(true);
+      await tester.pump();
+      // 等折叠卡展开动画完成，让滚动区间先稳定下来。
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(EffectsPage), findsOneWidget);
 
       final navFinder = find.byKey(const ValueKey<String>('shell.bottomNav'));

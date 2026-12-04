@@ -31,6 +31,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../ui/wheel_scroll.dart';
 import 'chrome.dart';
 import 'liveprog/code_outline_panel.dart';
 import 'liveprog/console/liveprog_console_panel.dart';
@@ -1294,10 +1295,10 @@ dbg = 0;
       title: l.lpTitleEditor,
       hideHeaderOnCompact: true,
       children: [
-        // ---- 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本 ----
-        _buildTargetToggle(p, l),
-        SizedBox(height: context.isMobile ? AuraSpace.xs : AuraSpace.sm),
-        // ---- IDE 核心工作区卡片（顶栏 + 编译提示条 + 编辑器 + 状态行 + 控制台紧密组合）----
+        // ---- IDE 核心工作区卡片（目标切换 + 顶栏 + 编译提示条 + 编辑器
+        //      + 状态行 + 控制台紧密组合）----
+        // 2026-12-04（用户裁定）：立体声/多声道切换不再作为页面独立子项，
+        // 收进编辑器卡内，消除 PageScaffold 卡片间距叠加造成的过大空隙。
         Container(
           decoration: BoxDecoration(
             color: p.panel,
@@ -1308,6 +1309,9 @@ dbg = 0;
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 0. 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本
+              _buildTargetToggle(p, l),
+              const SizedBox(height: 6),
               // 1. 顶栏工具行
               ListenableBuilder(
                 listenable: m,
@@ -1379,7 +1383,10 @@ dbg = 0;
                 onPointerSignal: _onEditorPointerSignal,
                 child: Stack(
                   children: [
-                    Container(
+                    // 内嵌编辑区：滚轮在编辑器内滚动，到边不带动整页
+                    //（2026-12-04 用户裁定，与插件/扫描目录同口径）。
+                    ScrollTrap(
+                      child: Container(
                       height: _expandedEditor ? 620 : 420,
                       decoration: BoxDecoration(
                         color: p.panelRaised,
@@ -1495,6 +1502,7 @@ dbg = 0;
                           );
                         },
                       ),
+                    ),
                     ),
                     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.01)
                       Positioned(

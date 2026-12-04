@@ -18,6 +18,9 @@ class _SpatialCard extends StatelessWidget {
       index: kEffectCardIndex['spatial'],
       title: l.spatialTitle,
       titleTooltip: l.spatialHint,
+      // 2026-12-04（用户裁定）：空间卡无编号，窄屏下开关仍与标题同行；
+      // 只有真正放不下时才由标题文字省略，不再整行下移留白。
+      keepCompactTrailingInline: true,
       collapsed: !model.spatialOn,
       latencyMs: model.componentLatency('spatial').ms,
       latencyEnabled: model.isSectionEnabled('spatial'),

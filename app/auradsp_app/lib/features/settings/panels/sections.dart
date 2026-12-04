@@ -919,7 +919,7 @@ class _ApoEndpointListState extends State<_ApoEndpointList> {
           child: ScrollTrap(
             child: Scrollbar(
             controller: _ctrl,
-            thumbVisibility: widget.endpoints.length > 5,
+            // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
             child: SingleChildScrollView(
               controller: _ctrl,
               // 滚轮门控（第五十六轮 S2）：列表可滚时滚轮只滚

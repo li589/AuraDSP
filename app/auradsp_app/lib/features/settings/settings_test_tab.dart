@@ -17,6 +17,9 @@ List<Widget> buildTestTab(BuildContext context, AppModel model) {
     SectionCard(
       title: l.testWaveTitle,
       hint: l.testSrcHint,
+      // 播放/停止为符号按钮，随标题同行右对齐（用户 2026-12-04 裁定）。
+      keepCompactTrailingInline: true,
+      trailing: _WaveGenPlayAction(model: model),
       child: _WaveGenPanel(model: model),
     ),
     // 2. 使用源测试
@@ -139,6 +142,63 @@ class _AsioBadge extends StatelessWidget {
   }
 }
 
+/// 波形生成卡标题行右侧动作：ASIO 标记 + 播放/停止符号按钮。
+/// 2026-12-04（用户裁定）：不再占卡片底部整行，也不带「播放」文字。
+class _WaveGenPlayAction extends StatelessWidget {
+  final AppModel model;
+  const _WaveGenPlayAction({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    return ListenableBuilder(
+      listenable: model,
+      builder: (_, _) {
+        final active = model.waveActive;
+        // ASIO 链路下起播无效：起播禁用，停止永远可用（与状态层同口径）。
+        final disabled = model.asioInChain && !active;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (model.asioInChain) ...[
+              _AsioBadge(model: model),
+              const SizedBox(width: AuraSpace.sm),
+            ],
+            Tooltip(
+              message: active ? l.srcStop : l.wavePlay,
+              child: InkWell(
+                onTap: disabled ? null : () => model.toggleWave(),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active
+                        ? p.error.withValues(alpha: 0.12)
+                        : p.panelRaised,
+                    border: Border.all(
+                      color: active
+                          ? p.error.withValues(alpha: 0.6)
+                          : p.hairline,
+                    ),
+                  ),
+                  child: Icon(
+                    active ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                    size: 18,
+                    color: disabled ? p.textDim : (active ? p.error : p.accent),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// 波形生成卡：波形四选一 + 对数调频 + 扫频开关 + 播放/停止。
 class _WaveGenPanel extends StatelessWidget {
   final AppModel model;
@@ -215,26 +275,6 @@ class _WaveGenPanel extends StatelessWidget {
                   value: model.waveSweep,
                   onChanged: isPink ? null : (on) => model.setWaveSweep(on),
                 ),
-              ],
-            ),
-            const SizedBox(height: AuraSpace.md),
-            Row(
-              children: [
-                AuraChip(
-                  model.waveActive ? l.srcStop : l.wavePlay,
-                  icon: model.waveActive
-                      ? Icons.stop_rounded
-                      : Icons.play_arrow_rounded,
-                  danger: model.waveActive,
-                  selected: model.waveActive,
-                  // ASIO 链路下测试无效（S3 改判）：起播禁用，
-                  // 停止永远可用（状态层 setSource 另有总闸）。
-                  onTap: (model.asioInChain && !model.waveActive)
-                      ? null
-                      : () => model.toggleWave(),
-                ),
-                const Spacer(),
-                _AsioBadge(model: model),
               ],
             ),
           ],

@@ -1706,7 +1706,62 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutLicense => 'License';
 
   @override
-  String get aboutRefs => 'Built on';
+  String get aboutRefs => 'Reference projects';
+
+  @override
+  String get aboutDonateTitle => 'Support / Donate';
+
+  @override
+  String get aboutDonatePlaceholder =>
+      'Donation link and QR code are not configured yet; they will appear here.';
+
+  @override
+  String get aboutUsageCoreDsp => 'Core DSP';
+
+  @override
+  String get aboutUsageLinux => 'Linux backend';
+
+  @override
+  String get aboutUsageAndroid => 'Android approach';
+
+  @override
+  String get aboutUsageRewrite => 'Modern rewrite';
+
+  @override
+  String get aboutUsagePluginHost => 'Plugin host';
+
+  @override
+  String get aboutUsagePluginStandard => 'Plugin standard';
+
+  @override
+  String get aboutUsagePluginCompat => 'Plugin compatibility';
+
+  @override
+  String get aboutUsageApo => 'System APO';
+
+  @override
+  String get aboutUsageDspAlgo => 'DSP algorithms';
+
+  @override
+  String get aboutUsageChain => 'Effect chain';
+
+  @override
+  String get aboutUsageSpatial => 'Spatial audio';
+
+  @override
+  String get aboutUsageVirtualDriver => 'Virtual driver';
+
+  @override
+  String get aboutUsageAsioSync => 'ASIO sync';
+
+  @override
+  String get aboutUsageVisualizer => 'Visualizer';
+
+  @override
+  String get aboutUsageMilkdrop => 'MilkDrop engine';
+
+  @override
+  String get aboutUsageAppRef => 'App reference';
 
   @override
   String get aboutOpenFailed =>
@@ -2908,6 +2963,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inputStageOut => 'DSP Output';
+
+  @override
+  String get inputMeterIn => 'Input';
+
+  @override
+  String get inputMeterOut => 'Output';
 
   @override
   String get chainStagePreDsp => 'Pre-DSP';

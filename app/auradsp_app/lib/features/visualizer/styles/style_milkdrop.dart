@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/visualizer_themes.dart';
@@ -24,11 +24,7 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
   final double sensitivity;
   final double lineWidth;
 
-  static const int _spiralPoints = 96;
   static const int _ringSamples = 56;
-
-  /// 螺旋路径采样坐标（x,y 交错存放），跨帧复用，避免每帧分配 List
-  static final Float32List _spiralXY = Float32List((_spiralPoints + 1) * 2);
 
   final Path _strokePath = Path();
   final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
@@ -72,20 +68,22 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     required this.time,
     required this.sensitivity,
     this.lineWidth = 1.5,
-  })  : _ringColors = List.generate(8, (i) {
-          final frac = (i + 1) / 8.0;
-          final base = Color.lerp(palette.primary, palette.secondary, frac)!;
-          return List<Color>.generate(_energyLevels, (l) {
-            final mid = l / (_energyLevels - 1) * 2.0;
-            final alpha =
-                (0.16 + (1.0 - frac) * 0.5 * (0.5 + mid * 0.5)).clamp(0.0, 0.8);
-            return base.withValues(alpha: alpha);
-          });
-        }),
-        _rayFadeCache = List.generate(
-          _rotSteps * 72,
-          (_) => List<Color?>.filled(_energyLevels, null),
-        );
+  }) : _ringColors = List.generate(8, (i) {
+         final frac = (i + 1) / 8.0;
+         final base = Color.lerp(palette.primary, palette.secondary, frac)!;
+         return List<Color>.generate(_energyLevels, (l) {
+           final mid = l / (_energyLevels - 1) * 2.0;
+           final alpha = (0.16 + (1.0 - frac) * 0.5 * (0.5 + mid * 0.5)).clamp(
+             0.0,
+             0.8,
+           );
+           return base.withValues(alpha: alpha);
+         });
+       }),
+       _rayFadeCache = List.generate(
+         _rotSteps * 72,
+         (_) => List<Color?>.filled(_energyLevels, null),
+       );
 
   @override
   void setVisualizerTime(double t) => time = t;
@@ -119,13 +117,18 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     if (bands.length >= 16) {
       bass = ((bands[0] + bands[1] + bands[2] + bands[3]) / 4.0 * sensitivity)
           .clamp(0.0, 2.0);
-      mid = ((bands[8] + bands[10] + bands[12]) / 3.0 * sensitivity)
-          .clamp(0.0, 2.0);
-      treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity)
-          .clamp(0.0, 2.0);
+      mid = ((bands[8] + bands[10] + bands[12]) / 3.0 * sensitivity).clamp(
+        0.0,
+        2.0,
+      );
+      treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity).clamp(
+        0.0,
+        2.0,
+      );
     }
 
-    final dt = (!time.isFinite || !_lastPaintTime.isFinite || time < _lastPaintTime)
+    final dt =
+        (!time.isFinite || !_lastPaintTime.isFinite || time < _lastPaintTime)
         ? 1.0 / 30.0
         : (time - _lastPaintTime).clamp(0.001, 0.1);
     _lastPaintTime = time;
@@ -158,7 +161,10 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     }
     final fullRect = _fullRect!;
 
-    final bgStep = (_smoothedBass / 2.0 * (_haloSteps - 1)).round().clamp(0, _haloSteps - 1);
+    final bgStep = (_smoothedBass / 2.0 * (_haloSteps - 1)).round().clamp(
+      0,
+      _haloSteps - 1,
+    );
     _bgPaint.shader = _bgShaders![bgStep];
     canvas.drawRect(fullRect, _bgPaint);
 
@@ -166,35 +172,63 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     final diag = math.sqrt(size.width * size.width + size.height * size.height);
     if (_shimmerShader == null || _shimmerShaderSize != size) {
       _shimmerShaderSize = size;
-      _shimmerShader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          palette.primary.withValues(alpha: 0.055),
-          const Color(0x00000000),
-          palette.secondary.withValues(alpha: 0.045),
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(Rect.fromCenter(center: Offset.zero, width: diag, height: diag));
+      _shimmerShader =
+          LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              palette.primary.withValues(alpha: 0.055),
+              const Color(0x00000000),
+              palette.secondary.withValues(alpha: 0.045),
+            ],
+            stops: const [0.0, 0.5, 1.0],
+          ).createShader(
+            Rect.fromCenter(center: Offset.zero, width: diag, height: diag),
+          );
       _shimmerPaint.shader = _shimmerShader;
     }
     canvas.save();
     canvas.translate(cx, cy);
     canvas.rotate(rot); // 浮点连续无级旋转，彻底根除 22.5 度顿挫突跳
-    canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: diag, height: diag), _shimmerPaint);
+    canvas.drawRect(
+      Rect.fromCenter(center: Offset.zero, width: diag, height: diag),
+      _shimmerPaint,
+    );
     canvas.restore();
 
     // 2. 根据 Preset WaveMode 呈现不同 MilkDrop 经典拓扑
     switch (preset.waveMode % 3) {
       case 0:
-        _paintConcentricVortex(canvas, cx, cy, baseRadius, _smoothedBass, _smoothedMid);
+        _paintConcentricVortex(
+          canvas,
+          cx,
+          cy,
+          baseRadius,
+          _smoothedBass,
+          _smoothedMid,
+        );
         break;
       case 1:
-        _paintPolarSpiral(canvas, cx, cy, baseRadius, _smoothedBass, _smoothedMid, treble);
+        _paintPolarSpiral(
+          canvas,
+          cx,
+          cy,
+          baseRadius,
+          _smoothedBass,
+          _smoothedMid,
+          treble,
+        );
         break;
       case 2:
       default:
-        _paintStarburstWarp(canvas, cx, cy, baseRadius, _smoothedBass, _smoothedMid);
+        _paintStarburstWarp(
+          canvas,
+          cx,
+          cy,
+          baseRadius,
+          _smoothedBass,
+          _smoothedMid,
+        );
         break;
     }
   }
@@ -222,9 +256,9 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
         final normPos = (s / _ringSamples) % 1.0;
         final theta = normPos * 2.0 * math.pi + rot * (0.6 + 0.08 * i);
         final energy = sampleMirroredEnergy(bands, normPos) * sensitivity;
-        final radius = baseR +
-            wobble *
-                math.sin(theta * lobes + phase + rot * 0.8) +
+        final radius =
+            baseR +
+            wobble * math.sin(theta * lobes + phase + rot * 0.8) +
             energy * 10.0 * frac;
         final x = cx + math.cos(theta) * radius;
         final y = cy + math.sin(theta) * radius;
@@ -236,8 +270,10 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
       }
       _strokePath.close();
 
-      final midLevel =
-          (mid * (_energyLevels - 1) / 2.0).round().clamp(0, _energyLevels - 1);
+      final midLevel = (mid * (_energyLevels - 1) / 2.0).round().clamp(
+        0,
+        _energyLevels - 1,
+      );
       _strokePaint
         ..strokeWidth = lineWidth + bass * 2.0
         ..color = _ringColors[i][midLevel];
@@ -245,7 +281,12 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     }
   }
 
-  /// 极坐标螺旋：缓慢旋转 + 轻微角向调制，首尾用镜像能量保证闭合平滑
+  /// 螺旋涡流：三条平滑旋臂 + 外发光。
+  ///
+  /// 旧实现把单条 96 点路径用「控制点=前一点、终点=中点」的二次贝塞尔
+  /// 串起来，实际输出的是一串抖动的小弧（用户反馈像链条转圈）。
+  /// 现改为足量采样的直线段 + 圆角连接，再叠一层低透明度粗描边做辉光，
+  /// 观感是连续旋臂而不是碎曲线。
   void _paintPolarSpiral(
     Canvas canvas,
     double cx,
@@ -255,35 +296,50 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     double mid,
     double treble,
   ) {
-    final rot = _rotation * 1.3;
-    for (var i = 0; i <= _spiralPoints; i++) {
-      final normPos = (i / _spiralPoints) % 1.0;
-      final theta = normPos * 2.0 * math.pi + rot;
-      final energy = sampleMirroredEnergy(bands, normPos) * sensitivity;
-      final dist = (0.35 + normPos * 0.45) * r +
-          energy * 26.0 * (1.0 + bass) +
-          r * 0.025 * math.sin(normPos * 2.0 * math.pi * 3.0 + rot * 1.1);
-      _spiralXY[i * 2] = cx + dist * math.cos(theta);
-      _spiralXY[i * 2 + 1] = cy + dist * math.sin(theta);
-    }
-
-    _strokePath.reset();
-    _strokePath.moveTo(_spiralXY[0], _spiralXY[1]);
-    for (var i = 1; i <= _spiralPoints; i++) {
-      final midX = (_spiralXY[(i - 1) * 2] + _spiralXY[i * 2]) / 2.0;
-      final midY = (_spiralXY[(i - 1) * 2 + 1] + _spiralXY[i * 2 + 1]) / 2.0;
-      _strokePath.quadraticBezierTo(
-        _spiralXY[(i - 1) * 2],
-        _spiralXY[(i - 1) * 2 + 1],
-        midX,
-        midY,
-      );
-    }
+    const arms = 3;
+    const samples = 72;
+    final rot = _rotation * 1.1;
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = palette.primary.withValues(alpha: 0.12)
+      ..strokeWidth = lineWidth * 3.6 + bass * 3.0;
 
     _strokePaint
-      ..strokeWidth = lineWidth * 1.1 + treble * 1.8
-      ..color = palette.primary.withValues(alpha: 0.85);
-    canvas.drawPath(_strokePath, _strokePaint);
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (var arm = 0; arm < arms; arm++) {
+      final phase = arm * 2.0 * math.pi / arms;
+      _strokePath.reset();
+      for (var i = 0; i <= samples; i++) {
+        final t = i / samples;
+        final energy = sampleMirroredEnergy(bands, t) * sensitivity;
+        final theta = phase + t * (1.9 * math.pi) + rot;
+        final radius =
+            r *
+                (0.16 + 0.62 * t) *
+                (1.0 + 0.06 * math.sin(t * math.pi * 2.0 + rot * 0.8)) +
+            energy * 10.0 * t;
+        final x = cx + math.cos(theta) * radius;
+        final y = cy + math.sin(theta) * radius;
+        if (i == 0) {
+          _strokePath.moveTo(x, y);
+        } else {
+          _strokePath.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(_strokePath, glow);
+      _strokePaint
+        ..strokeWidth = lineWidth * 1.1 + treble * 1.6
+        ..color = Color.lerp(
+          palette.primary,
+          palette.secondary,
+          arm / arms,
+        )!.withValues(alpha: 0.85);
+      canvas.drawPath(_strokePath, _strokePaint);
+    }
   }
 
   /// 缓慢旋转的星芒：非对称角向调制让旋转方向可辨（镜像对称会看起来像抖动）。
@@ -316,7 +372,10 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     }
 
     // 中心柔光（32 阶自然微调渐变，平滑呼吸）
-    final glowStep = (bass / 2.0 * (_haloSteps - 1)).round().clamp(0, _haloSteps - 1);
+    final glowStep = (bass / 2.0 * (_haloSteps - 1)).round().clamp(
+      0,
+      _haloSteps - 1,
+    );
     canvas.save();
     canvas.translate(cx, cy);
     _glowPaint.shader = _glowShaders![glowStep];
@@ -329,27 +388,44 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
       final angle = theta + rot;
       final amp = sampleMirroredEnergy(bands, normPos) * sensitivity;
       // 三阶 + 七阶角向调制：破除左右对称，人眼能清楚看到“在转”
-      final asym = 1.0 +
+      final asym =
+          1.0 +
           0.26 * math.sin(theta * 3.0 + rot * 1.2) +
           0.10 * math.sin(theta * 7.0 - rot * 0.9);
-      _drawRay(canvas, cx, cy, angle, amp, asym, r,
-          innerFactor: 0.22,
-          outerFactor: 0.34,
-          alphaScale: 1.0,
-          bass: bass,
-          mid: mid,
-          cacheSlot: rotStep * 72 + i * 2);
+      _drawRay(
+        canvas,
+        cx,
+        cy,
+        angle,
+        amp,
+        asym,
+        r,
+        innerFactor: 0.22,
+        outerFactor: 0.34,
+        alphaScale: 1.0,
+        bass: bass,
+        mid: mid,
+        cacheSlot: rotStep * 72 + i * 2,
+      );
 
       // 短内芒：错开半格相位，速度略快，制造层次
       if (i.isEven) {
         final innerAngle = (i / rays) * 2.0 * math.pi + rot * 1.18 + 0.09;
-        _drawRay(canvas, cx, cy, innerAngle, amp * 0.8, asym, r,
-            innerFactor: 0.10,
-            outerFactor: 0.22,
-            alphaScale: 0.5,
-            bass: bass,
-            mid: mid,
-            cacheSlot: rotStep * 72 + i * 2 + 1);
+        _drawRay(
+          canvas,
+          cx,
+          cy,
+          innerAngle,
+          amp * 0.8,
+          asym,
+          r,
+          innerFactor: 0.10,
+          outerFactor: 0.22,
+          alphaScale: 0.5,
+          bass: bass,
+          mid: mid,
+          cacheSlot: rotStep * 72 + i * 2 + 1,
+        );
       }
     }
   }
@@ -382,8 +458,11 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     var fade = bucket[level];
     if (fade == null) {
       final frac = (angle / (2.0 * math.pi)) % 1.0;
-      fade = Color.lerp(palette.primary, palette.secondary, frac)!
-          .withValues(alpha: level / (_energyLevels - 1));
+      fade = Color.lerp(
+        palette.primary,
+        palette.secondary,
+        frac,
+      )!.withValues(alpha: level / (_energyLevels - 1));
       bucket[level] = fade;
     }
     _strokePaint

@@ -265,7 +265,15 @@ class _AppShellState extends State<AppShell> {
       if (d > 0) {
         // 换向先清零：反向的第一段位移不该被上一段的反号抵消
         _scrollAccum = _scrollAccum < 0 ? d : _scrollAccum + d;
-        if (!_barHidden && _scrollAccum > _kBarHideDelta) {
+        // 收起底栏会让内容视口增高 _kBottomNavH。若收起后剩余滚动量
+        // 不足以触发「向上滑回」，底栏会永久卡在隐藏态（2026-12-04
+        // 紧凑输入卡使默认分类内容几乎一屏放得下，实测复现）。这里
+        // 只允许在收起后仍能滑回的页面上隐藏。
+        final remainsScrollable =
+            n.metrics.maxScrollExtent > _kBottomNavH + _kBarShowDelta;
+        if (!_barHidden &&
+            remainsScrollable &&
+            _scrollAccum > _kBarHideDelta) {
           _scrollAccum = 0;
           _queueBarState(true);
         }

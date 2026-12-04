@@ -12,6 +12,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../core/design.dart';
@@ -148,6 +149,53 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
         // manager 通知（builder 会随 selectSlot 重建），缺的只是新鲜读取。
         final manager = widget.model.pluginManager;
         final currentSlot = manager.selectedSlot;
+        final l = l10nOf(context);
+        // 2026-12-04（用户裁定，窄屏）：深度遍历 / 扫描 / 搜索归入同一
+        // 控制层，分类药丸独立一层；只有极窄时才逐项换行。
+        final deepRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(
+              value: _deepScan,
+              onChanged: manager.isScanning
+                  ? null
+                  : (v) => setState(() => _deepScan = v ?? false),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            Flexible(
+              child: Text(
+                l.plugDeepScan,
+                style: captionOf(p),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 6),
+            InfoBadge(message: l.plugScanNoVerify),
+          ],
+        );
+        final scanBtn = ElevatedButton.icon(
+          onPressed: manager.isScanning
+              ? null
+              : () => manager.scan(deep: _deepScan),
+          icon: manager.isScanning
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded, size: 16),
+          label: Text(manager.isScanning ? l.plugScanning : l.plugScan),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: p.accent,
+            foregroundColor: p.accentContrast,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.md,
+              vertical: AuraSpace.xs,
+            ),
+            visualDensity: VisualDensity.compact,
+          ),
+        );
         return PageScaffold(
           title: l10nOf(context).plugTitle,
           children: [
@@ -177,74 +225,18 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
             // 3. 插件库与扫描控制中心
             SectionCard(
               title: l10nOf(context).plugLibTitle,
-              // P3：窄屏动作区竖排（勾选行 + 扫描按钮），避免图标按钮被挤出边界。
-              trailing: Builder(
-                builder: (ctx) {
-                  final deepRow = Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: _deepScan,
-                        onChanged: manager.isScanning
-                            ? null
-                            : (v) => setState(() => _deepScan = v ?? false),
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      Flexible(
-                        child: Text(
-                          l10nOf(ctx).plugDeepScan,
-                          style: captionOf(p),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      InfoBadge(message: l10nOf(ctx).plugScanNoVerify),
-                    ],
-                  );
-                  final scanBtn = ElevatedButton.icon(
-                    onPressed: manager.isScanning
-                        ? null
-                        : () => manager.scan(deep: _deepScan),
-                    icon: manager.isScanning
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded, size: 16),
-                    label: Text(
-                      manager.isScanning
-                          ? l10nOf(ctx).plugScanning
-                          : l10nOf(ctx).plugScan,
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: p.accent,
-                      foregroundColor: p.accentContrast,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AuraSpace.md,
-                        vertical: AuraSpace.xs,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  );
-                  if (!ctx.isCompactWidth) {
-                    return Row(
+              // 宽屏：动作区留在标题行；窄屏动作区移入内容区，
+              // 与搜索框组成同一控制层（2026-12-04 用户裁定）。
+              trailing: context.isCompactWidth
+                  ? null
+                  : Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         deepRow,
                         const SizedBox(width: AuraSpace.sm),
                         scanBtn,
                       ],
-                    );
-                  }
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [deepRow, const SizedBox(height: 6), scanBtn],
-                  );
-                },
-              ),
+                    ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -268,64 +260,63 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                     const SizedBox(height: AuraSpace.sm),
                   ],
                   // 搜索栏与分类药丸
-                  Row(
-                    children: [
-                      // 搜索输入框
-                      Expanded(
-                        child: Container(
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: p.panelRaised,
-                            borderRadius: BorderRadius.circular(AuraRadius.sm),
-                            border: Border.all(color: p.hairline),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.search_rounded,
-                                size: 18,
-                                color: p.textDim,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: _searchCtrl,
-                                  style: labelOf(p),
-                                  decoration: InputDecoration(
-                                    hintText: l10nOf(context).plugSearchHint,
-                                    hintStyle: captionOf(p),
-                                    border: InputBorder.none,
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                  ),
-                                  onChanged: (val) =>
-                                      manager.setSearchQuery(val),
-                                ),
-                              ),
-                              if (_searchCtrl.text.isNotEmpty)
-                                GestureDetector(
-                                  onTap: () {
-                                    _searchCtrl.clear();
-                                    manager.setSearchQuery('');
-                                  },
-                                  child: Icon(
-                                    Icons.clear_rounded,
-                                    size: 16,
-                                    color: p.textDim,
-                                  ),
-                                ),
-                            ],
-                          ),
+                  Builder(
+                    builder: (ctx) {
+                      final searchBox = Container(
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
                         ),
-                      ),
-                      const SizedBox(width: AuraSpace.md),
-                      // 格式药丸 Filter —— 紧凑自适应宽度贴齐右边界，窄窗口下受限并可横向滚动
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(context).width > 700
-                              ? MediaQuery.sizeOf(context).width * 0.7
-                              : MediaQuery.sizeOf(context).width * 0.6,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: p.textDim,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchCtrl,
+                                style: labelOf(p),
+                                decoration: InputDecoration(
+                                  hintText: l.plugSearchHint,
+                                  hintStyle: captionOf(p),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                                onChanged: (val) => manager.setSearchQuery(val),
+                              ),
+                            ),
+                            if (_searchCtrl.text.isNotEmpty)
+                              GestureDetector(
+                                onTap: () {
+                                  _searchCtrl.clear();
+                                  manager.setSearchQuery('');
+                                },
+                                child: Icon(
+                                  Icons.clear_rounded,
+                                  size: 16,
+                                  color: p.textDim,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                      // 分类药丸：单行横向滚动；桌面也允许鼠标拖动，
+                      // 与标签页的拖动切换手感一致。
+                      final pills = ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(ctx).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.stylus,
+                          },
                         ),
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
@@ -340,8 +331,82 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                             onSelect: (fmt) => manager.setFilterFormat(fmt),
                           ),
                         ),
-                      ),
-                    ],
+                      );
+                      if (!context.isCompactWidth) {
+                        return Row(
+                          children: [
+                            Expanded(child: searchBox),
+                            const SizedBox(width: AuraSpace.md),
+                            // 宽屏维持原布局：药丸贴右并可横向滚动。
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: MediaQuery.sizeOf(context).width > 700
+                                    ? MediaQuery.sizeOf(context).width * 0.7
+                                    : MediaQuery.sizeOf(context).width * 0.6,
+                              ),
+                              child: pills,
+                            ),
+                          ],
+                        );
+                      }
+                      // 窄屏：搜索 - 扫描 - 深度遍历同层；分类药丸独立一层。
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LayoutBuilder(
+                            builder: (_, c) {
+                              if (c.maxWidth >= 430) {
+                                return Row(
+                                  children: [
+                                    Expanded(child: searchBox),
+                                    const SizedBox(width: AuraSpace.sm),
+                                    scanBtn,
+                                    const SizedBox(width: AuraSpace.sm),
+                                    deepRow,
+                                  ],
+                                );
+                              }
+                              if (c.maxWidth >= 330) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    searchBox,
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        scanBtn,
+                                        const Spacer(),
+                                        deepRow,
+                                      ],
+                                    ),
+                                  ],
+                                );
+                              }
+                              // 极窄：三项各自单成一行。
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  searchBox,
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: scanBtn,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: deepRow,
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          pills,
+                        ],
+                      );
+                    },
                   ),
 
                   if (manager.lastError != null) ...[
