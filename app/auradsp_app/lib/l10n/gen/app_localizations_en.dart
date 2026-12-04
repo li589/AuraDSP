@@ -2202,7 +2202,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpRenameTitle => 'Rename script';
 
   @override
-  String get lpCompiledIdle => 'Compiled · Click Apply in toolbar to run';
+  String get lpCompiledIdle => 'Click Apply in toolbar to run';
 
   @override
   String get lpLibraryEmpty =>

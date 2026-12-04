@@ -165,6 +165,8 @@ PLATFORM_WINDOWS = {
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
     "smoke_eel_matrix_safety.py",
+    # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
+    "smoke_liveprog_iir_guard.py",
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
@@ -396,6 +398,8 @@ def run_smoke_tests():
         "smoke_liveprog_gmem.py",
         # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
         "smoke_eel_matrix_safety.py",
+        # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
+        "smoke_liveprog_iir_guard.py",
         "smoke_viz_lowfreq.py",
         "smoke_viz_multichannel.py",
         # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。

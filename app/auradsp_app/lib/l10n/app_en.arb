@@ -806,7 +806,7 @@
   "lpDeleteBody": "Delete this script file? This cannot be undone.",
   "lpDeleteAction": "Delete",
   "lpRenameTitle": "Rename script",
-  "lpCompiledIdle": "Compiled · Click Apply in toolbar to run",
+  "lpCompiledIdle": "Click Apply in toolbar to run",
   "lpLibraryEmpty": "Library is empty — save current code with the name field below",
   "lpSave": "Save to library",
   "lpApoDialogTitle": "Import EqualizerAPO Preset (.txt)",

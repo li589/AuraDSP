@@ -2095,7 +2095,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpRenameTitle => 'スクリプト名変更';
 
   @override
-  String get lpCompiledIdle => 'コンパイル完了 · 適用をクリック';
+  String get lpCompiledIdle => '適用をクリック';
 
   @override
   String get lpLibraryEmpty => 'ライブラリは空です — 下の名前欄から保存できます';

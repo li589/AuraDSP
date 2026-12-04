@@ -3973,7 +3973,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpCompiledIdle.
   ///
   /// In zh, this message translates to:
-  /// **'已编译 · 点击顶栏应用生效'**
+  /// **'点击顶栏应用生效'**
   String get lpCompiledIdle;
 
   /// No description provided for @lpLibraryEmpty.

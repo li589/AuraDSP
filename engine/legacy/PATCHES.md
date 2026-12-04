@@ -1665,3 +1665,28 @@ yquist * 0.999，
 - **动机**：`convBench` / `jdsp_begin_block_swap` / `jdsp_drain_rt_for_free` 在非 Windows 路径调用 `usleep()`，此前未包含 `<unistd.h>`，Android NDK Clang（无 `-Wno-implicit-function-declaration` 时）按 C11/C99 严格报错。
 - **行为影响**：仅补充 POSIX 函数原型声明，零运行时行为改变，Windows 编译不受影响。
 - **上游同步冲突风险**：极低（单块标准系统头保护）。
+
+## P-074 jdsp/Effects/eel2/nseel-compiler.c — IIRBandSplitter varparm 参数门卫（2026-12-04）
+
+- **位置**：`_eel_iirBandSplitterInit` / `_eel_iirBandSplitterProcess` 入口。
+- **症状**：脚本页用「三频段 Linkwitz-Riley 分频」模板新建并启用后整机卡死闪退；
+  Windows 事件日志 `auradsp_app.exe` 0xC0000005，出错模块 `auradsp_engine.dll`。
+  ctypes 复现：`liveprog.code` 载入该模板 + `liveprog.enable=1` 后首个
+  `auradsp_process` 即 access violation（读 `0xFFFFFFFFFFFFFFFF`）。
+- **根因**：两个内建都是 `BIF_TAKES_VARPARM`。`Process` 按频段数向
+  `parms[2..N+1]` 写回输出，模板只传 `(mem, in)` 两个参数时写的是调用方
+  parms 数组之外的野指针；`Init` 在参数不足 3 个时先解引用 `parms[1]`
+  （模板把 250 当 srate、3500 当分频点，实际应为 `(mem, srate, f1, f2)`）。
+- **改动**：`Init` 参数 <3 或 >9 直接 `return -1` 并拒绝非正/NaN 采样率；
+  `Process` 参数 <4、频段数不在 2..8、或参数不足 `bands+2` 时 `return 0`
+  （不写任何输出）。
+- **行为影响**：合法调用（参考 `tests/eel` 与修正后的模板）逐字节不变；
+  非法调用不再崩溃，退化为返回错误值/不写输出。
+- **上游同步冲突风险**：低（两个函数入口各一块守卫，函数体未改）。
+
+## 关联的 UI 模板修正（非 engine/legacy 变更）
+
+- `app/auradsp_app/lib/core/liveprog/eel_templates.dart` 的 `splitter` 模板改为
+  正确用法：`IIRBandSplitterInit(sp_mem, srate, 250, 3500)`（4 参数 = 三频段）
+  与 `IIRBandSplitterProcess(sp_mem, spl0, low, mid, high)`（5 参数）。
+

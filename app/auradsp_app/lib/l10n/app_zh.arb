@@ -936,7 +936,7 @@
   "lpDeleteBody": "确定删除该脚本文件吗？不可撤销。",
   "lpDeleteAction": "删除",
   "lpRenameTitle": "重命名脚本",
-  "lpCompiledIdle": "已编译 · 点击顶栏应用生效",
+  "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
   "lpSave": "保存到库",
   "lpApoDialogTitle": "导入 EqualizerAPO 预设 (.txt)",

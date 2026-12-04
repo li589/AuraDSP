@@ -806,7 +806,7 @@
   "lpDeleteBody": "このファイルを削除しますか？元に戻せません。",
   "lpDeleteAction": "削除",
   "lpRenameTitle": "スクリプト名変更",
-  "lpCompiledIdle": "コンパイル完了 · 適用をクリック",
+  "lpCompiledIdle": "適用をクリック",
   "lpLibraryEmpty": "ライブラリは空です — 下の名前欄から保存できます",
   "lpSave": "ライブラリに保存",
   "lpApoDialogTitle": "EqualizerAPO プリセットをインポート (.txt)",

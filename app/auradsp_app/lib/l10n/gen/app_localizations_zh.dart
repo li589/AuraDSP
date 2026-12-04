@@ -2068,7 +2068,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpRenameTitle => '重命名脚本';
 
   @override
-  String get lpCompiledIdle => '已编译 · 点击顶栏应用生效';
+  String get lpCompiledIdle => '点击顶栏应用生效';
 
   @override
   String get lpLibraryEmpty => '库为空 — 用下方名称框保存当前代码';
