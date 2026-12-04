@@ -388,6 +388,41 @@ void main() {
       expect(console.right, lessThan(1200), reason: '宽屏控制台右侧还要留给操作图标');
       expect(console.left, greaterThan(600), reason: '宽屏控制台必须保持右对齐');
     });
+
+    testWidgets('1200 极限高度：左栏导航可纵向滚动且始终无滚动条', (tester) async {
+      tester.view.physicalSize = const Size(1200, 360);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+
+      final scroll = find.byKey(
+        const ValueKey<String>('shell.railNavScroll'),
+      );
+      expect(scroll, findsOneWidget);
+      // ScrollBehavior 自动挂的 Scrollbar 是 ScrollView 的祖先；关掉后必无。
+      expect(
+        find.ancestor(of: scroll, matching: find.byType(Scrollbar)),
+        findsNothing,
+        reason: '左栏滚动条必须始终不显示',
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: scroll, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(position.maxScrollExtent, greaterThan(0),
+          reason: '360 高下六项导航应超出视口、可滚动');
+      await tester.drag(scroll, const Offset(0, -120));
+      await tester.pump();
+      expect(position.pixels, greaterThan(0));
+      expect(find.byType(Scrollbar), findsNothing);
+    });
   });
 
   group('插件页按平台能力隐藏（Android 口径）', () {

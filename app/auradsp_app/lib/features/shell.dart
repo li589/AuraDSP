@@ -579,32 +579,41 @@ class _Rail extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: AuraSpace.xl),
-          // 导航
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: collapsed ? AuraSpace.sm : AuraSpace.lg,
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < pages.length; i++)
-                  Padding(
-                    padding: EdgeInsets.only(
-                      bottom: i == pages.length - 1 ? 0 : AuraSpace.xs,
-                    ),
-                    child: _NavItem(
-                      key: ValueKey<String>('shell.railNav.${pages[i].name}'),
-                      icon: _navIcon(pages[i]),
-                      activeIcon: _navIcon(pages[i], active: true),
-                      label: labels[pages[i]] ?? '',
-                      selected: current == pages[i],
-                      onTap: () => onSelect(pages[i]),
-                      collapsed: collapsed,
-                    ),
-                  ),
-              ],
+          // 导航：极限高度/大字号下可纵向滚动（始终不显示滚动条——
+          // ScrollConfiguration 关掉桌面端 ScrollView 自动挂的 Scrollbar）
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                scrollbars: false,
+              ),
+              child: SingleChildScrollView(
+                key: const ValueKey<String>('shell.railNavScroll'),
+                physics: const ClampingScrollPhysics(),
+                padding: EdgeInsets.symmetric(
+                  horizontal: collapsed ? AuraSpace.sm : AuraSpace.lg,
+                ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < pages.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: i == pages.length - 1 ? 0 : AuraSpace.xs,
+                        ),
+                        child: _NavItem(
+                          key: ValueKey<String>('shell.railNav.${pages[i].name}'),
+                          icon: _navIcon(pages[i]),
+                          activeIcon: _navIcon(pages[i], active: true),
+                          label: labels[pages[i]] ?? '',
+                          selected: current == pages[i],
+                          onTap: () => onSelect(pages[i]),
+                          collapsed: collapsed,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
-          const Spacer(),
           // 底部装置信息（收起时隐藏）；设置入口已移至顶栏右上角齿轮
           if (!collapsed)
             Padding(
