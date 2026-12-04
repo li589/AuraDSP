@@ -298,7 +298,7 @@ void main() {
       final presets = PresetLibrary.listAll();
       final factoryPresets = presets.where((p) => p.isFactory).toList();
 
-      expect(factoryPresets.length, 12);
+      expect(factoryPresets.length, 13);
       final names = factoryPresets.map((p) => p.name).toSet();
       expect(names, {
         'Pop Vocal Clarity',
@@ -313,6 +313,7 @@ void main() {
         'Immersive Acoustic Stage',
         'Bus Compressor Glue',
         'Bass Mono Focus',
+        'All Effects Off',
       });
     });
 

@@ -133,6 +133,15 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
     'tfresolution': 1,
     'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
   },
+  // 全局归零：comp 取完全中性（比例 1.0 = 不压缩，七段增益 0）。
+  'All Effects Off.json': {
+    'threshold': -30.0,
+    'ratio': 1.0,
+    'timeconstant': 0.20,
+    'granularity': 1,
+    'tfresolution': 1,
+    'gains': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  },
 };
 
 Map<String, dynamic> _readDefaultsParams() {
@@ -183,14 +192,14 @@ void main() {
     });
 
     test(
-      'twelve factory assets are schema v4 with exact compressor contracts',
+      'thirteen factory assets are schema v4 with exact compressor contracts',
       () {
         final files = Directory(_factoryDir)
             .listSync()
             .whereType<File>()
             .where((f) => f.path.toLowerCase().endsWith('.json'))
             .toList();
-        expect(files.length, 12);
+        expect(files.length, 13);
         expect(
           files.map((f) => f.path.split(RegExp(r'[\\/]')).last).toSet(),
           _factoryCompContracts.keys.toSet(),
@@ -505,6 +514,75 @@ void main() {
       });
       expect(m2.appliedPresetFingerprint, 'anchor-v9');
       expect(m2.presetDirty, isTrue);
+    });
+  });
+
+  group('全局归零出厂预设：All Effects Off', () {
+    test('载入后一切效果关闭、参数归中性（含后级限幅）', () {
+      // 先制造「多效果开启 + 参数偏置」的现场，证明该预设是真复写，
+      // 而不是碰巧与全新模型默认值一致。
+      final m = AppModel(testing: true)
+        ..bassOn = true
+        ..eqOn = true
+        ..compOn = true
+        ..stereoOn = true
+        ..tubeOn = true
+        ..xfeedOn = true
+        ..gateOn = true
+        ..limiterOn = true
+        ..bassIntensity = 0.9
+        ..tubeGain = 9.0
+        ..stereoMix = 1.0
+        ..postGain = 3.0;
+
+      final preset = PresetLibrary.listAll()
+          .firstWhere((p) => p.name == 'All Effects Off');
+      expect(PresetLibrary.apply(m, preset), 0, reason: '不应有节被跳过');
+
+      // 全部效果开关关闭。
+      expect(m.bassOn, isFalse);
+      expect(m.eqOn, isFalse);
+      expect(m.compOn, isFalse);
+      expect(m.stereoOn, isFalse);
+      expect(m.stereoBandUsed, isFalse);
+      expect(m.shelfOn, isFalse);
+      expect(m.bassmonoOn, isFalse);
+      expect(m.haasOn, isFalse);
+      expect(m.spatialOn, isFalse);
+      expect(m.exciterOn, isFalse);
+      expect(m.gateOn, isFalse);
+      expect(m.deesserOn, isFalse);
+      expect(m.dyneqOn, isFalse);
+      expect(m.loudnessOn, isFalse);
+      expect(m.filterOn, isFalse);
+      expect(m.tubeOn, isFalse);
+      expect(m.xfeedOn, isFalse);
+      expect(m.convEnabled, isFalse);
+      expect(m.ddcOn, isFalse);
+      expect(m.arbmagOn, isFalse);
+      expect(m.lpEnabled, isFalse);
+      expect(m.lpMcEnabled, isFalse);
+      expect(m.fvOn, isFalse, reason: 'reverbPreset == -1');
+      expect(m.limiterOn, isFalse, reason: '后级限幅同样归零关闭');
+
+      // 关键参数归中性（0 增益 / 0 混合 / 不压缩）。
+      expect(m.inputGain, 0.0);
+      expect(m.bassIntensity, 0.0);
+      expect(m.bassGain, 0.0);
+      expect(m.tubeGain, 0.0);
+      expect(m.stereoMix, 0.0);
+      expect(m.haasMix, 0.0);
+      expect(m.spatialMix, 0.0);
+      expect(m.convMix, 0.0);
+      expect(m.exciterAmount, 0.0);
+      expect(m.deesserAmount, 0.0);
+      expect(m.loudnessAmount, 0.0);
+      expect(m.xfeedMode, 0, reason: '交叉馈送回到默认模式');
+      expect(m.xfeedFeed, 4.5, reason: 'feed 下限 1.0 dB，mode 0 归一为 4.5');
+      expect(m.postGain, 0.0);
+      expect(m.fvWet, 0.0);
+      expect(m.compRatio, 1.0, reason: '比例 1.0 = 不压缩');
+      expect(m.compGains, everyElement(0.0));
     });
   });
 }

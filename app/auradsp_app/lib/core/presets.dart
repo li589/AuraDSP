@@ -104,6 +104,8 @@ abstract final class PresetLibrary {
     'Immersive Acoustic Stage.json',
     'Bus Compressor Glue.json',
     'Bass Mono Focus.json',
+    // 2026-12-04：全局归零（全效果关闭 + 参数回中性），纯直通起点。
+    'All Effects Off.json',
   ];
 
   static final Map<String, String> _factoryAssetCache = {};
