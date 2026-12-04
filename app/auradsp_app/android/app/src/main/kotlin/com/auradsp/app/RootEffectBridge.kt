@@ -2,8 +2,7 @@ package com.auradsp.app
 
 import android.media.audiofx.AudioEffect
 import android.util.Log
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import java.lang.reflect.Method
 import java.util.UUID
 
 /**
@@ -142,16 +141,17 @@ object RootEffectBridge {
 
     /**
      * 参数下发（Root 经典参数通道 v1）：value 原样转发到效果 HAL 内引擎的
-     * 同名参数（hal setNamedParam）。包格式 = libaudioclient 的
-     * effect_param_t：[psize=4][vsize][0x100][u8 nameLen][name][value]。
-     * framework 会把整包塞进 AIDL VendorExtension 透传，无需隐藏 API。
+     * 同名参数（hal setNamedParam）。载荷 = [u8 nameLen][name][value]，
+     * 走 AudioEffect 的 @hide setParameter(int, byte[])——framework 会把它
+     * 包成 legacy effect_param_t 塞进 AIDL VendorExtension 透传。
+     * SDK 36 stub 已不含该方法，须反射；hidden API 豁免见 createEffect()。
      */
-    @Suppress("DEPRECATION")
     @Synchronized
     fun setParam(name: String, value: ByteArray?): Boolean {
         val e = effect ?: return false
         return try {
-            e.setParameter(buildParamPacket(name, value ?: ByteArray(0), 0)) ==
+            setParamMethod.invoke(
+                e, NAMED_PARAM_ID, buildValuePayload(name, value ?: ByteArray(0), 0)) as Int ==
                 AudioEffect.SUCCESS
         } catch (t: Throwable) {
             Log.w(TAG, "root effect setParam($name) failed: ${t.message}")
@@ -160,40 +160,46 @@ object RootEffectBridge {
     }
 
     /** 参数回读：返回 value 区的 capacity 字节；失败返回 null。 */
-    @Suppress("DEPRECATION")
     @Synchronized
     fun getParam(name: String, capacity: Int): ByteArray? {
         val e = effect ?: return null
         if (capacity <= 0) return null
         return try {
-            val packet = buildParamPacket(name, ByteArray(0), capacity)
-            if (e.getParameter(packet) != AudioEffect.SUCCESS) return null
-            val nameLen = name.toByteArray(Charsets.UTF_8).size
-            val valueStart = 8 + 4 + 1 + nameLen
-            packet.copyOfRange(valueStart, valueStart + capacity)
+            val payload = buildValuePayload(name, ByteArray(0), capacity)
+            if (getParamMethod.invoke(e, NAMED_PARAM_ID, payload) as Int != AudioEffect.SUCCESS) {
+                return null
+            }
+            val valueStart = 1 + name.toByteArray(Charsets.UTF_8).size
+            payload.copyOfRange(valueStart, valueStart + capacity)
         } catch (t: Throwable) {
             Log.w(TAG, "root effect getParam($name) failed: ${t.message}")
             null
         }
     }
 
-    /** [psize=4][vsize][paramId][u8 nameLen][name][value 区]；回读时 value 区预填 0。 */
-    private fun buildParamPacket(
+    /** [u8 nameLen][name UTF-8][value 区]；回读时 value 区预填 0。 */
+    private fun buildValuePayload(
         name: String,
         value: ByteArray,
         valueCapacity: Int,
     ): ByteArray {
         val nameBytes = name.toByteArray(Charsets.UTF_8)
         require(nameBytes.size in 1..255) { "param name length out of range" }
-        val vsize = 1 + nameBytes.size + value.size + valueCapacity
-        val buf = ByteBuffer.allocate(8 + 4 + vsize).order(ByteOrder.LITTLE_ENDIAN)
-        buf.putInt(4)
-        buf.putInt(vsize)
-        buf.putInt(NAMED_PARAM_ID)
-        buf.put(nameBytes.size.toByte())
-        buf.put(nameBytes)
-        buf.put(value)
-        return buf.array()
+        val out = ByteArray(1 + nameBytes.size + value.size + valueCapacity)
+        out[0] = nameBytes.size.toByte()
+        System.arraycopy(nameBytes, 0, out, 1, nameBytes.size)
+        System.arraycopy(value, 0, out, 1 + nameBytes.size, value.size)
+        return out
+    }
+
+    private val setParamMethod: Method by lazy {
+        AudioEffect::class.java.getMethod(
+            "setParameter", Int::class.javaPrimitiveType, ByteArray::class.java)
+    }
+
+    private val getParamMethod: Method by lazy {
+        AudioEffect::class.java.getMethod(
+            "getParameter", Int::class.javaPrimitiveType, ByteArray::class.java)
     }
 
     @Synchronized
