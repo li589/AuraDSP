@@ -910,6 +910,8 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    // 同 _NavItem：透明黑 → 不透明浅色的插值会闪灰，改为同 RGB 只动 alpha。
+    final hoverBg = hoverOn(p, alpha: 0.08);
     return Center(
       child: Tooltip(
         message: widget.tip,
@@ -925,7 +927,7 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: _hover ? hoverOn(p, alpha: 0.08) : Colors.transparent,
+                color: _hover ? hoverBg : hoverBg.withValues(alpha: 0),
                 borderRadius: BorderRadius.circular(AuraRadius.sm),
                 border: Border.all(
                   color: _hover
@@ -1069,6 +1071,9 @@ class _NavItemState extends State<_NavItem> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final fg = widget.selected ? p.accent : (_hover ? p.text : p.textDim);
+    // 悬停底色与面板同 RGB、只动 alpha：避免 Colors.transparent（透明黑）插值到
+    // 不透明浅色时，中途合成出一层灰（浅色主题「先灰后白」）。
+    final hoverBg = hoverOn(p, alpha: 0.045);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1086,7 +1091,7 @@ class _NavItemState extends State<_NavItem> {
           decoration: BoxDecoration(
             color: widget.selected
                 ? p.accent.withValues(alpha: 0.10)
-                : (_hover ? hoverOn(p, alpha: 0.045) : Colors.transparent),
+                : (_hover ? hoverBg : hoverBg.withValues(alpha: 0)),
             borderRadius: BorderRadius.circular(AuraRadius.sm),
           ),
           child: widget.collapsed
@@ -1224,7 +1229,6 @@ class _TopBar extends StatelessWidget {
         engineState: model.engineState,
         bypass: model.bypass,
         live: model.liveSpectrum,
-        onTap: () => model.toggleBypass(),
       ),
     );
     final statusConsole = ListenableBuilder(
@@ -1297,6 +1301,8 @@ class _IconActionState extends State<_IconAction> {
     final p = paletteOf(context);
     // R7：触屏命中区 48（视觉药丸仍 32）；指针保持 32 紧凑排布。
     final hit = context.usesTouchInput ? 48.0 : 32.0;
+    // 同 _NavItem：避免透明黑 → 不透明浅色插值在浅色主题闪灰。
+    final hoverBg = hoverOn(p, alpha: 0.07);
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
@@ -1330,9 +1336,7 @@ class _IconActionState extends State<_IconAction> {
                   decoration: BoxDecoration(
                     color: widget.selected
                         ? p.accent.withValues(alpha: 0.12)
-                        : (_hover
-                              ? hoverOn(p, alpha: 0.07)
-                              : Colors.transparent),
+                        : (_hover ? hoverBg : hoverBg.withValues(alpha: 0)),
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
                   ),
                   child: Icon(

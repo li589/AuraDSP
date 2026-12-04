@@ -35,74 +35,33 @@ class _GateCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 阈值 (Threshold)
-                    ParamSlider(
-                      param: ParamRegistry.gateThreshold,
-                      model: model,
-                      customLabel: l.gateThreshold,
-                      infoMessage: l.gateHintThreshold,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 迟滞防抖 (Hysteresis)
-                    ParamSlider(
-                      param: ParamRegistry.gateHysteresis,
-                      model: model,
-                      customLabel: l.gateHysteresis,
-                      infoMessage: l.gateHintHysteresis,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 衰减底线 (Range)
-                    ParamSlider(
-                      param: ParamRegistry.gateRange,
-                      model: model,
-                      customLabel: l.gateRange,
-                      infoMessage: l.gateHintRange,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 保持时间 (Hold)
-                    ParamSlider(
-                      param: ParamRegistry.gateHoldMs,
-                      model: model,
-                      customLabel: l.gateHold,
-                      infoMessage: l.gateHintHold,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 开启时间 (Attack)
-                    ParamSlider(
-                      param: ParamRegistry.gateAttack,
-                      model: model,
-                      customLabel: l.gateAttack,
-                      infoMessage: l.gateHintAttack,
-                    ),
-                    const SizedBox(height: AuraSpace.sm),
-                    // 释放时间 (Release)
-                    ParamSlider(
-                      param: ParamRegistry.gateRelease,
-                      model: model,
-                      customLabel: l.gateRelease,
-                      infoMessage: l.gateHintRelease,
-                    ),
-                  ],
+          if (context.isMobile) ...[
+            // 窄屏：竖版 GR 表无横向空间，横置到参数下方（不画刻度线）
+            _buildSliders(l),
+            const SizedBox(height: AuraSpace.md),
+            GainReductionMeter(
+              grListenable: model.grGate,
+              label: 'GATE',
+              horizontal: true,
+              height: 46.0,
+              maxDb: 60.0,
+            ),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildSliders(l)),
+                const SizedBox(width: AuraSpace.md),
+                // 垂直下坠式 Gate GR 衰减仪表
+                GainReductionMeter(
+                  grListenable: model.grGate,
+                  label: 'GATE',
+                  height: 250.0,
+                  width: 36.0,
+                  maxDb: 60.0,
                 ),
-              ),
-              const SizedBox(width: AuraSpace.md),
-              // 垂直下坠式 Gate GR 衰减仪表
-              GainReductionMeter(
-                grListenable: model.grGate,
-                label: 'GATE',
-                height: 250.0,
-                width: 36.0,
-                maxDb: 60.0,
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: AuraSpace.md),
           // 高级区：Deesser（齿音消除）与输出级自动增益补偿
           AdvancedSection(
@@ -160,6 +119,61 @@ class _GateCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSliders(AppLocalizations l) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // 阈值 (Threshold)
+        ParamSlider(
+          param: ParamRegistry.gateThreshold,
+          model: model,
+          customLabel: l.gateThreshold,
+          infoMessage: l.gateHintThreshold,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 迟滞防抖 (Hysteresis)
+        ParamSlider(
+          param: ParamRegistry.gateHysteresis,
+          model: model,
+          customLabel: l.gateHysteresis,
+          infoMessage: l.gateHintHysteresis,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 衰减底线 (Range)
+        ParamSlider(
+          param: ParamRegistry.gateRange,
+          model: model,
+          customLabel: l.gateRange,
+          infoMessage: l.gateHintRange,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 保持时间 (Hold)
+        ParamSlider(
+          param: ParamRegistry.gateHoldMs,
+          model: model,
+          customLabel: l.gateHold,
+          infoMessage: l.gateHintHold,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 开启时间 (Attack)
+        ParamSlider(
+          param: ParamRegistry.gateAttack,
+          model: model,
+          customLabel: l.gateAttack,
+          infoMessage: l.gateHintAttack,
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        // 释放时间 (Release)
+        ParamSlider(
+          param: ParamRegistry.gateRelease,
+          model: model,
+          customLabel: l.gateRelease,
+          infoMessage: l.gateHintRelease,
+        ),
+      ],
     );
   }
 }
