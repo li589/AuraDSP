@@ -371,21 +371,38 @@ def main() -> int:
     check(d_ba > 1.0,
           "切回后帧内容再次变化（B/A2 采样平均差 %.3f）" % d_ba)
 
-    # 内置预设真文件判别（r65）：随包三只 .milk 必须各自可加载
-    # 且渲染互异——r64 时三只内置是 'builtin:' 伪路径，桥恒拒
-    # 绝、UI 恒显示同一默认画面（宾机报「只能开第一个」）。
+    # 内置预设真文件判别（r65；分类库扩展）：随包全部 .milk 必须
+    # 可加载；三只历史内置另外渲染并验证画面互异。r64 时它们是
+    # 'builtin:' 伪路径，桥恒拒绝、UI 恒显示同一默认画面。
     repo_root = os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__))))
     builtin_dir = os.path.join(
         repo_root, "app", "auradsp_app", "assets", "milkdrop")
+    builtin_files = []
+    for root, _dirs, files in os.walk(builtin_dir):
+        for filename in files:
+            if filename.lower().endswith((".milk", ".milkdrop")):
+                builtin_files.append(os.path.join(root, filename))
+    check(len(builtin_files) >= 87,
+          "内置分类库至少 87 个脚本（实得 %d）" % len(builtin_files))
+    for p in sorted(builtin_files):
+        rel = os.path.relpath(p, builtin_dir)
+        rc = dll.auradsp_projectm_load_preset(h, p.encode("utf-8"))
+        check(rc == 0, "内置预设 %s 加载返回 0（实得 %d）" % (rel, rc))
+
     builtin_frames = {}
-    for name in ("cosmic_warp", "bio_pulsar", "neon_vortex"):
-        p = os.path.join(builtin_dir, name + ".milk")
-        check(os.path.isfile(p), "内置预设文件在仓：%s" % name)
+    legacy = {
+        "cosmic_warp": os.path.join("01_cosmic", "cosmic_warp.milk"),
+        "bio_pulsar": os.path.join("02_beat", "bio_pulsar.milk"),
+        "neon_vortex": os.path.join("03_neon", "neon_vortex.milk"),
+    }
+    for name, rel in legacy.items():
+        p = os.path.join(builtin_dir, rel)
+        check(os.path.isfile(p), "历史内置预设文件在仓：%s" % rel)
         if not os.path.isfile(p):
             continue
         rc = dll.auradsp_projectm_load_preset(h, p.encode("utf-8"))
-        check(rc == 0, "内置预设 %s 加载返回 0（实得 %d）" % (name, rc))
+        check(rc == 0, "历史内置预设 %s 加载返回 0（实得 %d）" % (name, rc))
         builtin_frames[name] = grab(1.5)
     names = sorted(builtin_frames)
     for i in range(len(names)):

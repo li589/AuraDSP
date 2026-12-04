@@ -1,0 +1,80 @@
+[preset00]
+// AuraDSP original procedural preset: Aurora / Sky / variation 6: Solar Wind
+// No community preset code; generated for AuraDSP.
+author=Aura Project
+fRating=3.000
+fGammaAdj=1.000
+fDecay=0.9800
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.0000
+nVideoEchoOrientation=0
+nWaveMode=3
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=1
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.8300
+fWaveScale=1.4000
+fWaveSmoothing=0.5500
+fWaveParam=0.000
+fModWaveAlphaStart=0.700
+fModWaveAlphaEnd=0.960
+fWarpAnimSpeed=1.2500
+fWarpScale=1.9000
+fZoomExponent=1.0200
+fShader=0.000
+zoom=1.0220
+rot=0.0080
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.0350
+sx=1.000
+sy=1.000
+wave_r=0.3658
+wave_g=1.0000
+wave_b=0.6442
+wave_a=1.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.006
+ob_r=0.0915
+ob_g=0.2500
+ob_b=0.1610
+ob_a=0.000
+ib_size=0.008
+ib_r=0.1280
+ib_g=0.3500
+ib_b=0.2255
+ib_a=0.000
+nMotionVectorsX=12
+nMotionVectorsY=9
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.900
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+fCentDist=0.000
+per_frame_1=q1 = sin(time * 0.545 + 4.580);
+per_frame_2=q2 = cos(time * 0.545 * 1.37 + 4.580);
+per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.545 * 0.73 + 4.580);
+per_frame_4=zoom = 1.0210 + 0.010 * q1 + 0.010 * mid_att;
+per_frame_5=rot = 0.0040 + 0.006 * q2;
+per_frame_6=sy = 1.0 + 0.025 * q3; dy = -0.004 * q1;
+per_frame_7=warp = 0.0270 + 0.010 * treb_att;
+per_frame_8=wave_r = 0.3658 + 0.10 * bass_att * q1;
+per_frame_9=wave_g = 1.0000 + 0.10 * mid_att * q2;
+per_frame_10=wave_b = 0.6442 + 0.10 * treb_att * q3;
+per_pixel_1=dy = dy + 0.0150 * sin(x * 13 + time * 0.545) * (0.3 + y);
+per_pixel_2=warp = warp + 0.008 * cos(x * 12 - time * 0.545 * 0.5) * sin(y * 6 + 4.580);

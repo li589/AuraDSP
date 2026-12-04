@@ -26,9 +26,10 @@ class MilkdropPreset {
 
   /// Built-in fallback presets shipped with AuraDSP
   ///
-  /// 三只预设的 .milk 资产为本项目自研的简化拓扑（见 assets/milkdrop/），
-  /// 不是 MilkDrop 社区作者的原始作品；作者统一记为 Aura Project，
-  /// 避免把真实社区作者（Ryan Geiss / Rovastar / Unchained）错误署名。
+  /// 三只历史内置预设的声明参数（见 assets/milkdrop/01_cosmic 等分类）。
+  /// 全部 .milk 均为本项目自研的程序化拓扑，不是社区作者原作；
+  /// 作者统一记为 Aura Project，避免错误署名。分类库中的其余预设
+  /// 由扫描器直接读取文件，不在此维护冗长的声明表。
   static const List<MilkdropPreset> builtInPresets = [
     MilkdropPreset(
       name: 'Cosmic Warp',
@@ -67,6 +68,13 @@ class MilkdropPreset {
   static String? builtinDir;
   static final Map<String, MilkdropPreset> _metadataCache = {};
 
+  /// 三只历史内置 id 在分类库中的相对位置（不含扩展名）。
+  static const Map<String, String> _legacyBuiltinRelPaths = {
+    'cosmic_warp': '01_cosmic/cosmic_warp',
+    'bio_pulsar': '02_beat/bio_pulsar',
+    'neon_vortex': '03_neon/neon_vortex',
+  };
+
   static void remember(MilkdropPreset preset) {
     _metadataCache[preset.filePath] = preset;
     final resolved = resolveFilePath(preset.filePath);
@@ -98,7 +106,28 @@ class MilkdropPreset {
     final dir = builtinDir;
     if (dir == null) return path;
     final id = path.substring('builtin:'.length);
-    return '$dir${Platform.pathSeparator}$id.milk';
+    // 旧版本把三只预设放在内置根的平铺位置；分类化后实际文件位于
+    // 子目录。先查平铺路径，再按文件名在分类目录中定位，使旧会话
+    // 恢复的 builtin:cosmic_warp 仍能解析到迁移后的真文件。
+    final flat = '$dir${Platform.pathSeparator}$id.milk';
+    if (File(flat).existsSync()) return flat;
+    final legacyRel = _legacyBuiltinRelPaths[id];
+    if (legacyRel != null) {
+      final migrated =
+          '$dir${Platform.pathSeparator}${legacyRel.replaceAll('/', Platform.pathSeparator)}.milk';
+      if (File(migrated).existsSync()) return migrated;
+    }
+    if (Directory(dir).existsSync()) {
+      for (final entity in Directory(dir).listSync(recursive: true)) {
+        if (entity is! File) continue;
+        final stem = entity.uri.pathSegments.last.replaceAll(
+          RegExp(r'\.(milk|milkdrop)$', caseSensitive: false),
+          '',
+        );
+        if (stem == id) return entity.path;
+      }
+    }
+    return flat;
   }
 
   /// Parse a MilkDrop .milk file

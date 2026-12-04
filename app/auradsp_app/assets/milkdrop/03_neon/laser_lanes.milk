@@ -1,0 +1,80 @@
+[preset00]
+// AuraDSP original procedural preset: Neon / Electronic / variation 5: Laser Lanes
+// No community preset code; generated for AuraDSP.
+author=Aura Project
+fRating=3.000
+fGammaAdj=1.000
+fDecay=0.9650
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.0000
+nVideoEchoOrientation=0
+nWaveMode=1
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=1
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.7800
+fWaveScale=1.3300
+fWaveSmoothing=0.7100
+fWaveParam=0.000
+fModWaveAlphaStart=0.700
+fModWaveAlphaEnd=0.960
+fWarpAnimSpeed=1.1300
+fWarpScale=1.7200
+fZoomExponent=1.0000
+fShader=0.000
+zoom=1.0550
+rot=0.0040
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.0320
+sx=1.000
+sy=1.000
+wave_r=0.9482
+wave_g=0.1787
+wave_b=0.8718
+wave_a=1.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.006
+ob_r=0.2370
+ob_g=0.0447
+ob_b=0.2180
+ob_a=0.000
+ib_size=0.008
+ib_r=0.3319
+ib_g=0.0625
+ib_b=0.3051
+ib_a=0.000
+nMotionVectorsX=12
+nMotionVectorsY=9
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.900
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+fCentDist=0.000
+per_frame_1=q1 = sin(time * 0.498 + 3.630);
+per_frame_2=q2 = cos(time * 0.498 * 1.37 + 3.630);
+per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.498 * 0.73 + 3.630);
+per_frame_4=zoom = 1.0540 + 0.018 * mid_att;
+per_frame_5=rot = 0.0120 + 0.014 * q1;
+per_frame_6=warp = 0.0400 + 0.020 * treb_att;
+per_frame_7=sx = 1.0 + 0.012 * q2; sy = 1.0 - 0.010 * q2;
+per_frame_8=wave_r = 0.9482 + 0.10 * treb_att * q1;
+per_frame_9=wave_g = 0.1787 + 0.10 * mid_att * q2;
+per_frame_10=wave_b = 0.8718 + 0.10 * treb_att * q3;
+per_pixel_1=warp = warp + 0.0200 * sin(x * 36 + time * 0.498) * sin(y * 26 - time * 0.498);
+per_pixel_2=rot = rot + 0.010 * sin(y * 16 + time * 0.498) * cos(x * 12 - time * 0.498);

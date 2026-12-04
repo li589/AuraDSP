@@ -1,0 +1,80 @@
+[preset00]
+// AuraDSP original procedural preset: Aurora / Sky / variation 8: Starfall
+// No community preset code; generated for AuraDSP.
+author=Aura Project
+fRating=3.000
+fGammaAdj=1.000
+fDecay=0.9780
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.0000
+nVideoEchoOrientation=0
+nWaveMode=3
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=1
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.9300
+fWaveScale=1.5400
+fWaveSmoothing=0.6300
+fWaveParam=0.000
+fModWaveAlphaStart=0.700
+fModWaveAlphaEnd=0.960
+fWarpAnimSpeed=1.4900
+fWarpScale=2.2600
+fZoomExponent=1.0000
+fShader=0.000
+zoom=1.0300
+rot=0.0160
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.0410
+sx=1.000
+sy=1.000
+wave_r=0.3651
+wave_g=0.9868
+wave_b=0.6449
+wave_a=1.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.006
+ob_r=0.0913
+ob_g=0.2467
+ob_b=0.1612
+ob_a=0.000
+ib_size=0.008
+ib_r=0.1278
+ib_g=0.3454
+ib_b=0.2257
+ib_a=0.000
+nMotionVectorsX=12
+nMotionVectorsY=9
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.900
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+fCentDist=0.000
+per_frame_1=q1 = sin(time * 0.639 + 5.800);
+per_frame_2=q2 = cos(time * 0.639 * 1.37 + 5.800);
+per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.639 * 0.73 + 5.800);
+per_frame_4=zoom = 1.0270 + 0.010 * q1 + 0.010 * mid_att;
+per_frame_5=rot = 0.0080 + 0.006 * q2;
+per_frame_6=sy = 1.0 + 0.025 * q3; dy = -0.004 * q1;
+per_frame_7=warp = 0.0330 + 0.010 * treb_att;
+per_frame_8=wave_r = 0.3651 + 0.10 * bass_att * q1;
+per_frame_9=wave_g = 0.9868 + 0.10 * mid_att * q2;
+per_frame_10=wave_b = 0.6449 + 0.10 * treb_att * q3;
+per_pixel_1=dy = dy + 0.0170 * sin(x * 15 + time * 0.639) * (0.3 + y);
+per_pixel_2=warp = warp + 0.008 * cos(x * 12 - time * 0.639 * 0.5) * sin(y * 6 + 5.800);

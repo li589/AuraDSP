@@ -1,0 +1,81 @@
+[preset00]
+// AuraDSP original procedural preset: Dream / Psychedelic / variation 6: Floating City
+// No community preset code; generated for AuraDSP.
+author=Aura Project
+fRating=3.000
+fGammaAdj=1.000
+fDecay=0.9860
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.0000
+nVideoEchoOrientation=0
+nWaveMode=3
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=1
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.8300
+fWaveScale=1.4000
+fWaveSmoothing=0.5500
+fWaveParam=0.000
+fModWaveAlphaStart=0.700
+fModWaveAlphaEnd=0.960
+fWarpAnimSpeed=1.2500
+fWarpScale=1.9000
+fZoomExponent=1.0200
+fShader=0.000
+zoom=1.0260
+rot=0.0080
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.0350
+sx=1.000
+sy=1.000
+wave_r=0.9558
+wave_g=0.5163
+wave_b=0.8442
+wave_a=1.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.006
+ob_r=0.2390
+ob_g=0.1291
+ob_b=0.2110
+ob_a=0.000
+ib_size=0.008
+ib_r=0.3345
+ib_g=0.1807
+ib_b=0.2955
+ib_a=0.000
+nMotionVectorsX=12
+nMotionVectorsY=9
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.900
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+fCentDist=0.000
+per_frame_1=q1 = sin(time * 0.545 + 4.410);
+per_frame_2=q2 = cos(time * 0.545 * 1.37 + 4.410);
+per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.545 * 0.73 + 4.410);
+per_frame_4=zoom = 1.0300 + 0.018 * q1 + 0.010 * bass_att;
+per_frame_5=rot = 0.0064 + 0.012 * q2;
+per_frame_6=warp = 0.0460 + 0.016 * mid_att;
+per_frame_7=dx = 0.004 * sin(time * 0.545 * 0.4); dy = 0.004 * cos(time * 0.545 * 0.45);
+per_frame_8=wave_r = 0.9558 + 0.10 * bass_att * q1;
+per_frame_9=wave_g = 0.5163 + 0.10 * mid_att * q2;
+per_frame_10=wave_b = 0.8442 + 0.10 * treb_att * q3;
+per_pixel_1=rot = rot + 0.0260 * sin(8 * ang + rad * 8 + time * 0.545);
+per_pixel_2=warp = warp + 0.014 * cos(x * 10 + y * 8 - time * 0.545 * 0.6);
+per_pixel_3=zoom = zoom + 0.010 * sin(rad * 12 - time * 0.545) * rad;

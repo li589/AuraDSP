@@ -1,0 +1,80 @@
+[preset00]
+// AuraDSP original procedural preset: Cosmic / Space / variation 3: Asteroid Belt
+// No community preset code; generated for AuraDSP.
+author=Aura Project
+fRating=3.000
+fGammaAdj=1.000
+fDecay=0.9770
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.0000
+nVideoEchoOrientation=0
+nWaveMode=2
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=1
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0.8800
+fWaveScale=1.1900
+fWaveSmoothing=0.6300
+fWaveParam=0.000
+fModWaveAlphaStart=0.700
+fModWaveAlphaEnd=0.960
+fWarpAnimSpeed=0.8900
+fWarpScale=1.3600
+fZoomExponent=1.0200
+fShader=0.000
+zoom=1.0430
+rot=-0.0040
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+warp=0.0260
+sx=1.000
+sy=1.000
+wave_r=0.4499
+wave_g=0.5522
+wave_b=0.9701
+wave_a=1.000
+wave_x=0.500
+wave_y=0.500
+ob_size=0.006
+ob_r=0.1125
+ob_g=0.1380
+ob_b=0.2425
+ob_a=0.000
+ib_size=0.008
+ib_r=0.1575
+ib_g=0.1933
+ib_b=0.3395
+ib_a=0.000
+nMotionVectorsX=12
+nMotionVectorsY=9
+mv_dx=0.000
+mv_dy=0.000
+mv_l=0.900
+mv_r=1.000
+mv_g=1.000
+mv_b=1.000
+mv_a=0.000
+fCentDist=0.000
+per_frame_1=q1 = sin(time * 0.404 + 2.750);
+per_frame_2=q2 = cos(time * 0.404 * 1.37 + 2.750);
+per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.404 * 0.73 + 2.750);
+per_frame_4=zoom = 1.0300 + 0.020 * bass_att + 0.012 * q1;
+per_frame_5=rot = -0.0040 + 0.012 * q2 + 0.006 * mid_att;
+per_frame_6=warp = 0.0260 + 0.014 * sin(time * 0.404 * 0.8);
+per_frame_7=dx = 0.003 * q2; dy = 0.003 * q1;
+per_frame_8=wave_r = 0.4499 + 0.10 * bass_att * q1;
+per_frame_9=wave_g = 0.5522 + 0.10 * mid_att * q2;
+per_frame_10=wave_b = 0.9701 + 0.10 * treb_att * q3;
+per_pixel_1=zoom = zoom + 0.0140 * sin(5 * ang + time * 0.404) * rad;
+per_pixel_2=rot = rot + 0.018 * (rad - 0.45) * cos(4 * ang - time * 0.404 * 0.7);
