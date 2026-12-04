@@ -176,6 +176,8 @@ def main():
               "installer/android/pack.py" in j9)
         check("J9 跑 Android 平台层单测",
               "installer/tests/test_android_pack_unit.py" in j9)
+        check("J9 不依赖已损坏的 setup-android action",
+              not re.search(r"uses:\s*android-actions/setup-android", j9))
         check("J9 上传产物且保留期 7 天",
               "actions/upload-artifact" in j9
               and "retention-days: 7" in j9)

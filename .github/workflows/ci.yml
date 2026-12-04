@@ -403,9 +403,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      # 不用 android-actions/setup-android：该 action 内部会跑
+      # `sdkmanager tools`，而 `tools` 包已从 Google 仓库移除，导致 job 在
+      # 构建前就失败（2026-12-04 实跑定罪）。ubuntu-latest 自带 Android SDK
+      # 与 cmdline-tools，这里只补许可证接受，让 Gradle 能自动下载 NDK。
       - name: Accept Android SDK licenses (NDK auto-download 需要)
-        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+        run: |
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
