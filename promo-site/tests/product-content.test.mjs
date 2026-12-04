@@ -44,6 +44,7 @@ test('separates released and in-development status on the roadmap', () => {
   assert.match(html, /class="status-pill is-released">已可用/);
   assert.match(html, /class="status-pill is-research">模块可用/);
   assert.match(html, /M-A3/);
+  assert.match(html, /M-A1<\/span>[\s\S]{0,200}?已完成<\/span>/);
   for (const id of ['android-roadmap', 'capability-matrix']) {
     assert.match(html, new RegExp(`data-doc="${id}"`));
     assert.ok(script.includes(`'${id}'`), `roadmap documentation is missing: ${id}`);

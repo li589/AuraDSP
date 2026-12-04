@@ -715,6 +715,7 @@ chmod +x AuraDSP-*.AppImage
   'android-roadmap': [
     `<h3>阶段验收</h3>
 <ul>
+<li>M-A1 HAL 单核统一：HAL 与 App 内置引擎共用 engine/ 唯一内核与参数通道（2026-12-04 已完成）。</li>
 <li>M-A2 的验收标准是应用可安装、资源可解包、文件可导入、前台服务可启动。</li>
 <li>M-A3 的验收标准是播放捕获、原生 DSP 与输出环路连通，且无需 Root。</li>
 <li>M-A4 的验收标准是 Root 与 Rootless 两种形态切换时参数与资源不丢失。</li>
@@ -723,19 +724,21 @@ chmod +x AuraDSP-*.AppImage
 <p>Root 版通过 AIDL effects HAL 接入系统音频，覆盖面广但依赖设备环境；Rootless 版在应用会话内处理，部署门槛低，但受播放捕获能力约束。两条线共享同一引擎内核，M-A1 负责统一参数通道。</p>`,
     `<h3>Stage acceptance</h3>
 <ul>
+<li>M-A1 HAL single-core unification: the HAL and in-app engine share the engine/ core and parameter channel (completed 2026-12-04).</li>
 <li>M-A2 is accepted when the app installs, resources unpack, files import, and the foreground service starts.</li>
 <li>M-A3 is accepted when playback capture, native DSP, and the output loop connect without Root.</li>
 <li>M-A4 is accepted when switching between Root and Rootless keeps parameters and resources intact.</li>
 </ul>
 <h3>Why two lines</h3>
-<p>The Root edition attaches to system audio through the AIDL effects HAL: broad coverage, but dependent on the device environment. The Rootless edition processes inside the app session: a lower deployment barrier, but constrained by playback-capture capabilities. Both share one engine core, with M-A1 unifying the parameter channel.</p>`,
+<p>The Root edition attaches to system audio through the AIDL effects HAL: broad coverage, but dependent on the device environment. The Rootless edition processes inside the app session: a lower deployment barrier, but constrained by playback-capture capabilities. Both share one engine core; M-A1 has unified the parameter channel.</p>`,
     `<h3>段階ごとの受け入れ条件</h3>
 <ul>
+<li>M-A1 HAL 単一コア統合：HAL とアプリ内エンジンが engine/ のコアとパラメーターチャネルを共有（2026-12-04 完了）。</li>
 <li>M-A2 は、アプリのインストール、リソース展開、ファイル取り込み、フォアグラウンドサービスの起動ができた時点で受け入れます。</li>
 <li>M-A3 は、再生キャプチャ、ネイティブ DSP、出力ループが Root なしで接続できた時点で受け入れます。</li>
 <li>M-A4 は、Root 版と Rootless 版の切り替えでパラメーターとリソースが失われない時点で受け入れます。</li>
 </ul>
 <h3>2 つのラインに分ける理由</h3>
-<p>Root 版は AIDL effects HAL 経由でシステム音声に接続し、適用範囲は広いものの端末環境に依存します。Rootless 版はアプリのセッション内で処理し、導入の敷居は低いものの再生キャプチャの能力に制約されます。両者は同じエンジンコアを共有し、M-A1 がパラメーターチャネルを統合します。</p>`
+<p>Root 版は AIDL effects HAL 経由でシステム音声に接続し、適用範囲は広いものの端末環境に依存します。Rootless 版はアプリのセッション内で処理し、導入の敷居は低いものの再生キャプチャの能力に制約されます。両者は同じエンジンコアを共有し、M-A1 でパラメーターチャネルを統合済みです。</p>`
   ]
 };

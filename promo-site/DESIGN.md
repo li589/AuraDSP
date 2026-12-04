@@ -207,6 +207,7 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 
 - 发布状态口径：Android Rootless 由「开发中」改为「可用」，Android Root 由「研究版」改为「模块可用」；Hero 徽标、平台卡、路线卡与下载卡同步，版本行改为「Android 全模式可用」。
 - 路线：M-A3 播放捕获标记完成（普通独占 / Shizuku / 系统全局）；M-A4 增强模式与双形态无感切换列为进行中；Root 模块 v0.1.0（参数通道 + 电平/频谱反向上行）。
+- 路线修正：M-A1 HAL 单核统一标记完成——HAL 与 App 内置引擎共用 `engine/` 唯一内核与参数通道（B4 已于 2026-12-04 落地）。
 - 下载卡版本 v0.4.0 → v0.1.0；Android 说明补充 Rootless 三模式、Root 模块与歌词同步需通知使用权。
 - 文档：`android-install` / `capability-matrix` / `android-roadmap` 与 FAQ 更新为 v0.1.0 双形态口径；`docs-extra.js` 发行状态同步。
 
