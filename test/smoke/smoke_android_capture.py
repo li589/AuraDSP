@@ -360,6 +360,42 @@ def main():
         and "_AndroidModeTile" in settings_tab,
     )
 
+    # 11. Root 经典参数通道（v1）
+    hal_engine = read(
+        os.path.join(ROOT, "core", "android", "hal", "include", "registrar", "Engine.h"))
+    hal_effect = read(
+        os.path.join(ROOT, "core", "android", "hal", "src", "AidlEffectBase.cpp"))
+    state_core = read(os.path.join(LIB, "core", "state", "state_core.dart"))
+    check(
+        "HAL 收 vendorEffect 包（legacy effect_param_t → named 参数）",
+        "kNamedParam" in hal_engine
+        and "setNamedParam" in hal_engine
+        and "applyVendorPacket" in hal_effect
+        and "readVendorPacket" in hal_effect
+        and "Tag::vendorEffect" in hal_effect
+        and "vendorEffectTag" in hal_effect,
+    )
+    check(
+        "Kotlin 参数包与通道方法（setParam/getParam，paramId 0x100）",
+        "NAMED_PARAM_ID = 0x100" in root_bridge
+        and "fun setParam" in root_bridge
+        and "fun getParam" in root_bridge
+        and '"setParam"' in activity
+        and '"getParam"' in activity,
+    )
+    check(
+        "Dart 漏斗路由：attach 期间 setParam/setParamStr/bypass 改投 root 通道",
+        "rootEffectAttached" in state_core
+        and "'root.route'" in state_core
+        and "rootEffect.setEnabled" in state_core
+        and "rootEffect.setParam" in state_core,
+    )
+    check(
+        "attach 成功后全量会话回放（Root 效果从缺省链起步）",
+        "replaySessionToEngine()" in state_android
+        and "_toggleRootEffect" in state_android,
+    )
+
     print()
     if FAIL:
         print(f"FAILED {len(FAIL)}: " + ", ".join(FAIL))

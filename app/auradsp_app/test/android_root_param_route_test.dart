@@ -8,6 +8,7 @@
 //   3. 旁路开关在 attach 期间映射为 setEnabled；detach 后恢复走 isolate。
 import 'dart:typed_data';
 
+import 'package:auradsp_app/core/android_processing_mode.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/platform/port/root_effect.dart';
 import 'package:flutter_test/flutter_test.dart';

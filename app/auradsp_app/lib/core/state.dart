@@ -9,7 +9,6 @@ import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:ffi';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
