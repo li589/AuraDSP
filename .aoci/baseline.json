@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-04T06:32:52Z",
+  "updated_at": "2026-12-04T22:02:11Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -215,9 +215,9 @@
     },
     ".github/workflows/ci.yml": {
       "role": "index",
-      "sha256": "6b8d786471ae2ff59d5454a33d73383042e647faa2e53a1c9eda6b17da8b94ac",
-      "size": 20055,
-      "normalized_sha256": "6b8d786471ae2ff59d5454a33d73383042e647faa2e53a1c9eda6b17da8b94ac"
+      "sha256": "dfae32b2b58e18ce72d803e48a78945ece29740ada71ea32a5862a6b18f68d86",
+      "size": 22100,
+      "normalized_sha256": "dfae32b2b58e18ce72d803e48a78945ece29740ada71ea32a5862a6b18f68d86"
     },
     ".github/workflows/linux-pack.yml": {
       "role": "index",
@@ -239,9 +239,9 @@
     },
     ".gitignore": {
       "role": "index",
-      "sha256": "58a40a9c6a27f7b000054aea67c78f5230f26682279ff06f554ff2b1bc9b4074",
-      "size": 4161,
-      "normalized_sha256": "bd4becc0823464b911bbbc0f6d9dc08063461d5b71e2bd1ab539d30c3e92e235"
+      "sha256": "b9dcfe78a25ef7a3d02011913d83b66c770ce46bfd57a83ad34b099b73b48392",
+      "size": 4283,
+      "normalized_sha256": "379e6090260960dd24a1345992ac7b02470be0e502671890e6faea5a0fa51ab1"
     },
     "AGENT.md": {
       "role": "index",
@@ -281,15 +281,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "c3e3c58647177a1a7d76fc8ef53ce73c727fb5412ba3aca4cca980e48157ebed",
-      "size": 9724,
-      "normalized_sha256": "b9bb70a404118d9786a97ba9bca68ae11c664209820fa4b8b1322d103f802186"
+      "sha256": "e4c4c3f2705edf4bba25fdfe5e794c82be5261763ec283c724236e4362523c07",
+      "size": 9931,
+      "normalized_sha256": "fb586dd56d8b175e88c16719a3ce7304a046b07cfd938d2582ce82e75f707894"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "82c9f1e4c260b3b1c97752662d66e9e42e045e0582b5ade81c0ccb0190f3e334",
-      "size": 666023,
-      "normalized_sha256": "82c9f1e4c260b3b1c97752662d66e9e42e045e0582b5ade81c0ccb0190f3e334"
+      "sha256": "c578fc00ae51997cf11a114dd6d86a938c4377eb9b07d3dd10ba3eca8ea850dd",
+      "size": 780808,
+      "normalized_sha256": "c578fc00ae51997cf11a114dd6d86a938c4377eb9b07d3dd10ba3eca8ea850dd"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -341,9 +341,9 @@
     },
     "app/auradsp_app/android/app/build.gradle.kts": {
       "role": "index",
-      "sha256": "501ccd79c95ae202b84bb886357bc62eca2d8bdf8229b3d1953aab06a44173b6",
-      "size": 4090,
-      "normalized_sha256": "c01259aa232fdd1799ab6c615e36713f318e904c1198cfff4c71f252d5c92114"
+      "sha256": "5e848640a2f43b5659c76465ba0e5f42ba9a6b0c1eab03211217b9acd987e297",
+      "size": 4632,
+      "normalized_sha256": "76f5233a8c4436c0de3fd1364d10c74cc18c2d23efc78ea6113207159a9c2681"
     },
     "app/auradsp_app/android/app/src/debug/AndroidManifest.xml": {
       "role": "index",
@@ -353,9 +353,9 @@
     },
     "app/auradsp_app/android/app/src/main/AndroidManifest.xml": {
       "role": "index",
-      "sha256": "939803db6a0b96cfdcbc526d19303bc5ed21e55e163fd9d2acde2e2d4238566a",
-      "size": 4417,
-      "normalized_sha256": "60123776e0903a08858ce1c392ab1e09d2e5f2cea15cfd5926d88b6941b3819f"
+      "sha256": "eb4a03df2506934de19a44a0415957c4a7e600e65546140c60cfbc26e193f199",
+      "size": 5259,
+      "normalized_sha256": "4081d1c9b64264befcd7a1e0bb2a8e5d0fe7dc1db570ffd10567a302a16fc9a5"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AudioEngineBridge.kt": {
       "role": "index",
@@ -365,21 +365,33 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AuraForegroundService.kt": {
       "role": "index",
-      "sha256": "f8bbd539ec9bd362c06490d7688c2aa0753dddadd93b6163ad3a84db0bbf95e6",
-      "size": 29806,
-      "normalized_sha256": "f8bbd539ec9bd362c06490d7688c2aa0753dddadd93b6163ad3a84db0bbf95e6"
+      "sha256": "430acf3905de561e4850dd57bf215f51208ce8ce87e1358b9ec8274b0bcb4469",
+      "size": 30793,
+      "normalized_sha256": "430acf3905de561e4850dd57bf215f51208ce8ce87e1358b9ec8274b0bcb4469"
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AuraNotificationListenerService.kt": {
+      "role": "index",
+      "sha256": "b742a9b8929f5cd66371f350ecf60929624edb7d0890d30dab5a53dc11e1da58",
+      "size": 500,
+      "normalized_sha256": "b742a9b8929f5cd66371f350ecf60929624edb7d0890d30dab5a53dc11e1da58"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/ExclusiveAudio.kt": {
       "role": "index",
-      "sha256": "e9d2d4b00863ea0e49d40ba079f7934529dadc9fa1c0b79de64eb86d4e68422e",
-      "size": 5301,
-      "normalized_sha256": "e9d2d4b00863ea0e49d40ba079f7934529dadc9fa1c0b79de64eb86d4e68422e"
+      "sha256": "f9bcabb77798b8dd8cb2eea72930ef6038f870480ab5b866b43093cdb85c9be9",
+      "size": 10836,
+      "normalized_sha256": "f9bcabb77798b8dd8cb2eea72930ef6038f870480ab5b866b43093cdb85c9be9"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MainActivity.kt": {
       "role": "index",
-      "sha256": "713a41a01afcfb3b7510023f8049be2842f0d965700b1a9747a19d2821b0a1c1",
-      "size": 21708,
-      "normalized_sha256": "713a41a01afcfb3b7510023f8049be2842f0d965700b1a9747a19d2821b0a1c1"
+      "sha256": "627c8d4385efa1f451d80e43d11deecd31fcd2d7a691e8c34207b5c3fdac81b7",
+      "size": 26061,
+      "normalized_sha256": "627c8d4385efa1f451d80e43d11deecd31fcd2d7a691e8c34207b5c3fdac81b7"
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MediaSessionBridge.kt": {
+      "role": "index",
+      "sha256": "08db06344e1fa656d359570976a39f37c1e3f80c0c8ec70d88832a69187535b0",
+      "size": 4247,
+      "normalized_sha256": "08db06344e1fa656d359570976a39f37c1e3f80c0c8ec70d88832a69187535b0"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/ResourceBridge.kt": {
       "role": "index",
@@ -410,6 +422,18 @@
       "sha256": "369eeed3996b7f84147805af6188ab07099c10e2cc99362f4f3cf35684aaa46d",
       "size": 4107,
       "normalized_sha256": "369eeed3996b7f84147805af6188ab07099c10e2cc99362f4f3cf35684aaa46d"
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SystemFxBridge.kt": {
+      "role": "index",
+      "sha256": "d3b43a6bfb6be8e5de144ec2c74dbc39ce308937efb5d0562b71e0acdd61a7f1",
+      "size": 9991,
+      "normalized_sha256": "d3b43a6bfb6be8e5de144ec2c74dbc39ce308937efb5d0562b71e0acdd61a7f1"
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/TestSourcePlayer.kt": {
+      "role": "index",
+      "sha256": "5fc3459daa95c18a31657715774b2f87da6ae339b8713c1772aa8f15e8dc570b",
+      "size": 8554,
+      "normalized_sha256": "5fc3459daa95c18a31657715774b2f87da6ae339b8713c1772aa8f15e8dc570b"
     },
     "app/auradsp_app/android/app/src/main/res/drawable-v21/launch_background.xml": {
       "role": "index",
@@ -527,6 +551,528 @@
       "role": "observe",
       "sha256": "b447d7e781f08bc95c4c9f23ba71ed2b8ebb639aa7184485c71c4ca5afcd25c4",
       "size": 2629764
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/andromeda_drift.milk": {
+      "role": "index",
+      "sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216",
+      "size": 1780,
+      "normalized_sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/asteroid_belt.milk": {
+      "role": "index",
+      "sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962",
+      "size": 1778,
+      "normalized_sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/cosmic_warp.milk": {
+      "role": "index",
+      "sha256": "0c917ede0fd81e320b6ba720c6eb91f99e954b39f15e6b0a11fbc6bb12b78a0c",
+      "size": 1281,
+      "normalized_sha256": "9e1c08a99527e03eb5b3a3767b9ecb5d0cf577e343e91ceebc54984db345e163"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/nebula_ring.milk": {
+      "role": "index",
+      "sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5",
+      "size": 1775,
+      "normalized_sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/pulsar_orbit.milk": {
+      "role": "index",
+      "sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e",
+      "size": 1775,
+      "normalized_sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/quasar_jet.milk": {
+      "role": "index",
+      "sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a",
+      "size": 1773,
+      "normalized_sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/stellar_tide.milk": {
+      "role": "index",
+      "sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d",
+      "size": 1775,
+      "normalized_sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d"
+    },
+    "app/auradsp_app/assets/milkdrop/01_cosmic/supernova_bloom.milk": {
+      "role": "index",
+      "sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7",
+      "size": 1779,
+      "normalized_sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/bass_heartbeat.milk": {
+      "role": "index",
+      "sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1",
+      "size": 1742,
+      "normalized_sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/bio_pulsar.milk": {
+      "role": "index",
+      "sha256": "b3aa03ba7dd291eb38fbe5693bc8bbcb54f0c844e3595a91558febfafceea1f1",
+      "size": 1237,
+      "normalized_sha256": "ac0b5bcff9e3bc42fb04484face1a38a945aecaccdb690e6d1878f5ffaceef85"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/drop_vortex.milk": {
+      "role": "index",
+      "sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee",
+      "size": 1739,
+      "normalized_sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/kick_rings.milk": {
+      "role": "index",
+      "sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c",
+      "size": 1740,
+      "normalized_sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/snare_fracture.milk": {
+      "role": "index",
+      "sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9",
+      "size": 1743,
+      "normalized_sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/spectrum_ladder.milk": {
+      "role": "index",
+      "sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209",
+      "size": 1745,
+      "normalized_sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/tempo_pulses.milk": {
+      "role": "index",
+      "sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb",
+      "size": 1740,
+      "normalized_sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb"
+    },
+    "app/auradsp_app/assets/milkdrop/02_beat/treble_sparks.milk": {
+      "role": "index",
+      "sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176",
+      "size": 1741,
+      "normalized_sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/chrome_pulse.milk": {
+      "role": "index",
+      "sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7",
+      "size": 1773,
+      "normalized_sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/electric_bloom.milk": {
+      "role": "index",
+      "sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90",
+      "size": 1775,
+      "normalized_sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/laser_lanes.milk": {
+      "role": "index",
+      "sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb",
+      "size": 1771,
+      "normalized_sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/midnight_signs.milk": {
+      "role": "index",
+      "sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc",
+      "size": 1775,
+      "normalized_sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/neon_grid.milk": {
+      "role": "index",
+      "sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443",
+      "size": 1771,
+      "normalized_sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/neon_vortex.milk": {
+      "role": "index",
+      "sha256": "5dd360fdfc86237f976c54f5ec367b4411b316313f6bc0ccb15cdefe83c56ea8",
+      "size": 1229,
+      "normalized_sha256": "77af2fe70e8050f6a3cc808a07a0ebab56f7b63c6ff1ce5c5d5f9edf40d6cf98"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/synthwave_sun.milk": {
+      "role": "index",
+      "sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d",
+      "size": 1774,
+      "normalized_sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d"
+    },
+    "app/auradsp_app/assets/milkdrop/03_neon/voltage_arcs.milk": {
+      "role": "index",
+      "sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d",
+      "size": 1772,
+      "normalized_sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/crystal_lattice.milk": {
+      "role": "index",
+      "sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7",
+      "size": 1737,
+      "normalized_sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/kaleidoscope.milk": {
+      "role": "index",
+      "sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee",
+      "size": 1734,
+      "normalized_sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/orbital_polygons.milk": {
+      "role": "index",
+      "sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f",
+      "size": 1740,
+      "normalized_sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/radial_mandala.milk": {
+      "role": "index",
+      "sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079",
+      "size": 1736,
+      "normalized_sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/sacred_hex.milk": {
+      "role": "index",
+      "sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8",
+      "size": 1733,
+      "normalized_sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/spiral_grid.milk": {
+      "role": "index",
+      "sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c",
+      "size": 1733,
+      "normalized_sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c"
+    },
+    "app/auradsp_app/assets/milkdrop/04_geometry/tessellation.milk": {
+      "role": "index",
+      "sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2",
+      "size": 1735,
+      "normalized_sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/deep_currents.milk": {
+      "role": "index",
+      "sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5",
+      "size": 1880,
+      "normalized_sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/ink_current.milk": {
+      "role": "index",
+      "sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe",
+      "size": 1879,
+      "normalized_sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/liquid_chrome.milk": {
+      "role": "index",
+      "sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc",
+      "size": 1881,
+      "normalized_sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/plasma_eddy.milk": {
+      "role": "index",
+      "sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca",
+      "size": 1879,
+      "normalized_sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/silk_waves.milk": {
+      "role": "index",
+      "sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58",
+      "size": 1878,
+      "normalized_sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/smoke_ribbon.milk": {
+      "role": "index",
+      "sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454",
+      "size": 1879,
+      "normalized_sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454"
+    },
+    "app/auradsp_app/assets/milkdrop/05_fluid/tidal_flow.milk": {
+      "role": "index",
+      "sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0",
+      "size": 1878,
+      "normalized_sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/aurora_curtain.milk": {
+      "role": "index",
+      "sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c",
+      "size": 1757,
+      "normalized_sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/ion_storm.milk": {
+      "role": "index",
+      "sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de",
+      "size": 1751,
+      "normalized_sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/moonlight_tide.milk": {
+      "role": "index",
+      "sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3",
+      "size": 1756,
+      "normalized_sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/polar_dawn.milk": {
+      "role": "index",
+      "sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf",
+      "size": 1754,
+      "normalized_sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/solar_wind.milk": {
+      "role": "index",
+      "sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54",
+      "size": 1752,
+      "normalized_sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/starfall.milk": {
+      "role": "index",
+      "sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464",
+      "size": 1750,
+      "normalized_sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464"
+    },
+    "app/auradsp_app/assets/milkdrop/06_aurora/twilight_veil.milk": {
+      "role": "index",
+      "sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88",
+      "size": 1755,
+      "normalized_sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/dragon_spiral.milk": {
+      "role": "index",
+      "sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d",
+      "size": 1832,
+      "normalized_sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/fractal_lace.milk": {
+      "role": "index",
+      "sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad",
+      "size": 1832,
+      "normalized_sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/hyperbolic_web.milk": {
+      "role": "index",
+      "sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8",
+      "size": 1834,
+      "normalized_sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/infinite_corridor.milk": {
+      "role": "index",
+      "sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea",
+      "size": 1837,
+      "normalized_sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/julia_echo.milk": {
+      "role": "index",
+      "sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac",
+      "size": 1830,
+      "normalized_sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/mandelbrot_dream.milk": {
+      "role": "index",
+      "sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97",
+      "size": 1837,
+      "normalized_sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97"
+    },
+    "app/auradsp_app/assets/milkdrop/07_fractal/recursive_bloom.milk": {
+      "role": "index",
+      "sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41",
+      "size": 1834,
+      "normalized_sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/horizon.milk": {
+      "role": "index",
+      "sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34",
+      "size": 1629,
+      "normalized_sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/monochrome_line.milk": {
+      "role": "index",
+      "sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b",
+      "size": 1638,
+      "normalized_sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/negative_space.milk": {
+      "role": "index",
+      "sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7",
+      "size": 1636,
+      "normalized_sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/quiet_grid.milk": {
+      "role": "index",
+      "sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da",
+      "size": 1634,
+      "normalized_sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/single_arc.milk": {
+      "role": "index",
+      "sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8",
+      "size": 1634,
+      "normalized_sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/soft_circle.milk": {
+      "role": "index",
+      "sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887",
+      "size": 1633,
+      "normalized_sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887"
+    },
+    "app/auradsp_app/assets/milkdrop/08_minimal/two_points.milk": {
+      "role": "index",
+      "sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5",
+      "size": 1632,
+      "normalized_sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/confetti_burst.milk": {
+      "role": "index",
+      "sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4",
+      "size": 1801,
+      "normalized_sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/cosmic_rays.milk": {
+      "role": "index",
+      "sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b",
+      "size": 1799,
+      "normalized_sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/ember_field.milk": {
+      "role": "index",
+      "sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8",
+      "size": 1799,
+      "normalized_sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/firefly_dance.milk": {
+      "role": "index",
+      "sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93",
+      "size": 1800,
+      "normalized_sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/rain_of_light.milk": {
+      "role": "index",
+      "sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4",
+      "size": 1800,
+      "normalized_sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/sand_storm.milk": {
+      "role": "index",
+      "sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8",
+      "size": 1798,
+      "normalized_sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8"
+    },
+    "app/auradsp_app/assets/milkdrop/09_particles/star_dust.milk": {
+      "role": "index",
+      "sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e",
+      "size": 1797,
+      "normalized_sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/analog_sunset.milk": {
+      "role": "index",
+      "sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4",
+      "size": 1739,
+      "normalized_sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/crt_dreams.milk": {
+      "role": "index",
+      "sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2",
+      "size": 1738,
+      "normalized_sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/oscilloscope_76.milk": {
+      "role": "index",
+      "sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d",
+      "size": 1743,
+      "normalized_sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/phosphor_green.milk": {
+      "role": "index",
+      "sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9",
+      "size": 1740,
+      "normalized_sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/pixel_dance.milk": {
+      "role": "index",
+      "sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1",
+      "size": 1737,
+      "normalized_sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/tape_delay.milk": {
+      "role": "index",
+      "sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b",
+      "size": 1736,
+      "normalized_sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b"
+    },
+    "app/auradsp_app/assets/milkdrop/10_retro/vector_scope.milk": {
+      "role": "index",
+      "sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3",
+      "size": 1738,
+      "normalized_sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/floating_city.milk": {
+      "role": "index",
+      "sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0",
+      "size": 1856,
+      "normalized_sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/hypnos.milk": {
+      "role": "index",
+      "sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6",
+      "size": 1850,
+      "normalized_sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/liquid_dream.milk": {
+      "role": "index",
+      "sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7",
+      "size": 1856,
+      "normalized_sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/lucid_tunnel.milk": {
+      "role": "index",
+      "sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595",
+      "size": 1857,
+      "normalized_sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/melting_clock.milk": {
+      "role": "index",
+      "sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0",
+      "size": 1858,
+      "normalized_sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/surreal_garden.milk": {
+      "role": "index",
+      "sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de",
+      "size": 1857,
+      "normalized_sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de"
+    },
+    "app/auradsp_app/assets/milkdrop/11_dream/velvet_haze.milk": {
+      "role": "index",
+      "sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594",
+      "size": 1855,
+      "normalized_sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/chalk_dust.milk": {
+      "role": "index",
+      "sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd",
+      "size": 1668,
+      "normalized_sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/graphite.milk": {
+      "role": "index",
+      "sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e",
+      "size": 1666,
+      "normalized_sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/lunar_eclipse.milk": {
+      "role": "index",
+      "sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584",
+      "size": 1671,
+      "normalized_sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/mono_ink.milk": {
+      "role": "index",
+      "sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529",
+      "size": 1668,
+      "normalized_sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/shadow_play.milk": {
+      "role": "index",
+      "sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce",
+      "size": 1670,
+      "normalized_sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/silver_halide.milk": {
+      "role": "index",
+      "sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe",
+      "size": 1673,
+      "normalized_sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe"
+    },
+    "app/auradsp_app/assets/milkdrop/12_mono/steel_waves.milk": {
+      "role": "index",
+      "sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a",
+      "size": 1670,
+      "normalized_sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a"
     },
     "app/auradsp_app/assets/milkdrop/bio_pulsar.milk": {
       "role": "index",
@@ -967,9 +1513,9 @@
     },
     "app/auradsp_app/lib/core/android_processing_mode.dart": {
       "role": "index",
-      "sha256": "b1cbbcbf80174532297034e0c8c881634731a02a08472198dfe7071165cd425f",
-      "size": 4556,
-      "normalized_sha256": "b1cbbcbf80174532297034e0c8c881634731a02a08472198dfe7071165cd425f"
+      "sha256": "af8102a95a96f5dec4e6d735b939eac983f6958011ef142286e5525c6e36fd9e",
+      "size": 5167,
+      "normalized_sha256": "af8102a95a96f5dec4e6d735b939eac983f6958011ef142286e5525c6e36fd9e"
     },
     "app/auradsp_app/lib/core/app_info.dart": {
       "role": "index",
@@ -979,9 +1525,9 @@
     },
     "app/auradsp_app/lib/core/audio_modes.dart": {
       "role": "index",
-      "sha256": "cbc28087dad2479ae03f03e49077a38c1c91526a0b51cc2a381cb568f6a0b963",
-      "size": 17000,
-      "normalized_sha256": "2b6cb1427eedd563ac3a792e46b47c7847e1feb8f031da6c42dd279e0d520e78"
+      "sha256": "5e74c07d7103a053ecffe300aeeb1c17e27243fc64307f1c3a1abed20618defe",
+      "size": 17131,
+      "normalized_sha256": "258c6138d0b0efb2117fa8ef80ff93d68c923f671845e403dab8470d00d37cf3"
     },
     "app/auradsp_app/lib/core/channel_layout.dart": {
       "role": "index",
@@ -991,9 +1537,9 @@
     },
     "app/auradsp_app/lib/core/config.dart": {
       "role": "index",
-      "sha256": "b6e38fa36569a6cbf79530ed75d3cec3ae80246088cf345e0f648dea9a999508",
-      "size": 27646,
-      "normalized_sha256": "ed62a4a9dd1f4917fc656f51d942189586aaa4b6bf049f0bbd4d26a083966669"
+      "sha256": "8c2b2c9291816909ce938c3e81ca14a502e1cbc95fd738a5dbbc9300092c855f",
+      "size": 28102,
+      "normalized_sha256": "8e6385ead530102752059c7724ce3073f8f27fa124abd4af43e727bbf0ff0358"
     },
     "app/auradsp_app/lib/core/debug/debug_trace.dart": {
       "role": "index",
@@ -1075,9 +1621,9 @@
     },
     "app/auradsp_app/lib/core/liveprog/eel_templates.dart": {
       "role": "index",
-      "sha256": "90a06ffe57c6991ec4fd437535bc175d853895cdfddf2f01cf0deedd96be5feb",
-      "size": 5698,
-      "normalized_sha256": "ff0127cc7783ea549c2d35344ba781e8a11843e6c78850884a7e085de0543f4f"
+      "sha256": "fc108694314553b9e600328d66a6bee477d85d3b16422f55edbbb1565565af02",
+      "size": 5666,
+      "normalized_sha256": "d60ef90c19a9859db1f5a093a8edc9eca706601708634c18ffe0515ef192af6e"
     },
     "app/auradsp_app/lib/core/liveprog/equalizer_apo_parser.dart": {
       "role": "index",
@@ -1111,9 +1657,9 @@
     },
     "app/auradsp_app/lib/core/param_schema.dart": {
       "role": "index",
-      "sha256": "02846740162c79cffba4eb2fa3f08fe9feab56318c963cf5d1e7d2efabd08156",
-      "size": 99370,
-      "normalized_sha256": "02846740162c79cffba4eb2fa3f08fe9feab56318c963cf5d1e7d2efabd08156"
+      "sha256": "4e087636d3d3c3b4114f9b0e53f2c66a7f891def4b160696f1a77a1567a47e27",
+      "size": 99368,
+      "normalized_sha256": "4e087636d3d3c3b4114f9b0e53f2c66a7f891def4b160696f1a77a1567a47e27"
     },
     "app/auradsp_app/lib/core/path_memory.dart": {
       "role": "index",
@@ -1177,9 +1723,9 @@
     },
     "app/auradsp_app/lib/core/ports/null_ports.dart": {
       "role": "index",
-      "sha256": "750e1bb87b4ac0a857b8db651cd99e7424c2624c34c2bf7fa7142f001c1e6984",
-      "size": 6310,
-      "normalized_sha256": "bf583a989b46ef63716c0d48a528cb8057eef4986e7fc93bc09c4fa895ca0471"
+      "sha256": "45db36af38249a5482b9e457b87f7e8dcc4137c67878827db813ced2d6a1e6bd",
+      "size": 7229,
+      "normalized_sha256": "1674ae4a132d5248d4401b56600dba7fed8a74331e6b15acbcd23bd3fea121ba"
     },
     "app/auradsp_app/lib/core/presets.dart": {
       "role": "index",
@@ -1201,15 +1747,15 @@
     },
     "app/auradsp_app/lib/core/state.dart": {
       "role": "index",
-      "sha256": "bc1b5fe37b15a42e47e7be499c6ee36becb7d033aa1e8acbb2ca145295d6b521",
-      "size": 97924,
-      "normalized_sha256": "bc1b5fe37b15a42e47e7be499c6ee36becb7d033aa1e8acbb2ca145295d6b521"
+      "sha256": "239917985d027b8d0d077d3140188821c6d69dfe83f2698846ed65acdc981104",
+      "size": 101742,
+      "normalized_sha256": "239917985d027b8d0d077d3140188821c6d69dfe83f2698846ed65acdc981104"
     },
     "app/auradsp_app/lib/core/state/state_audio_android.dart": {
       "role": "index",
-      "sha256": "a6f7172752e4bf6cafc334973ac22cb081b2ff9def34c00e4ae93a8865f744bf",
-      "size": 11522,
-      "normalized_sha256": "a6f7172752e4bf6cafc334973ac22cb081b2ff9def34c00e4ae93a8865f744bf"
+      "sha256": "753a975c4da9402f00a2bc01f4efda5cecf0ff7e85f3377037236522ddf63b2a",
+      "size": 21116,
+      "normalized_sha256": "753a975c4da9402f00a2bc01f4efda5cecf0ff7e85f3377037236522ddf63b2a"
     },
     "app/auradsp_app/lib/core/state/state_audio_linux.dart": {
       "role": "index",
@@ -1219,9 +1765,9 @@
     },
     "app/auradsp_app/lib/core/state/state_audio_modes.dart": {
       "role": "index",
-      "sha256": "180dac17ca41e86db10edf63eed89cebe130baa475255a17b1b66817ea31da27",
-      "size": 21212,
-      "normalized_sha256": "180dac17ca41e86db10edf63eed89cebe130baa475255a17b1b66817ea31da27"
+      "sha256": "21a5b2f248979c53a718d344f73f95f467d3bf480976e7aae2f73fe01f2e0923",
+      "size": 22363,
+      "normalized_sha256": "21a5b2f248979c53a718d344f73f95f467d3bf480976e7aae2f73fe01f2e0923"
     },
     "app/auradsp_app/lib/core/state/state_audio_pipeline.dart": {
       "role": "index",
@@ -1231,15 +1777,15 @@
     },
     "app/auradsp_app/lib/core/state/state_chain.dart": {
       "role": "index",
-      "sha256": "1b47f9802510437b93c30caf93f30a0e326e3bdb8edd0ffe5127bab9fe0a9162",
-      "size": 26547,
-      "normalized_sha256": "1b47f9802510437b93c30caf93f30a0e326e3bdb8edd0ffe5127bab9fe0a9162"
+      "sha256": "b6c2997a96f04bc77e5fdc0b1423bd71170215c94650954caf9f056e0968636c",
+      "size": 26729,
+      "normalized_sha256": "b6c2997a96f04bc77e5fdc0b1423bd71170215c94650954caf9f056e0968636c"
     },
     "app/auradsp_app/lib/core/state/state_core.dart": {
       "role": "index",
-      "sha256": "2f15eb02f2cc300f4149a11dbd5b3c93805aa5172d33ef511bfa89ddae4e7abd",
-      "size": 38950,
-      "normalized_sha256": "2f15eb02f2cc300f4149a11dbd5b3c93805aa5172d33ef511bfa89ddae4e7abd"
+      "sha256": "5ba9be09cdeb4084612830bc3e4bed76e039b479abbe16a96201bc3e385d9c01",
+      "size": 43778,
+      "normalized_sha256": "5ba9be09cdeb4084612830bc3e4bed76e039b479abbe16a96201bc3e385d9c01"
     },
     "app/auradsp_app/lib/core/state/state_effects.dart": {
       "role": "index",
@@ -1255,9 +1801,9 @@
     },
     "app/auradsp_app/lib/core/state/state_events.dart": {
       "role": "index",
-      "sha256": "f4a27690c97cb7f2665cce393ae897f8e5a7fb485b14e3a2ae1d341f44762485",
-      "size": 86992,
-      "normalized_sha256": "f4a27690c97cb7f2665cce393ae897f8e5a7fb485b14e3a2ae1d341f44762485"
+      "sha256": "dfe326a3195a3bdbe74a75d95159b3163e27db4949518c111fb0da5658af35d3",
+      "size": 87692,
+      "normalized_sha256": "dfe326a3195a3bdbe74a75d95159b3163e27db4949518c111fb0da5658af35d3"
     },
     "app/auradsp_app/lib/core/state/state_models.dart": {
       "role": "index",
@@ -1267,9 +1813,9 @@
     },
     "app/auradsp_app/lib/core/state/state_session.dart": {
       "role": "index",
-      "sha256": "bff0023f53df80cc0401cfa2e789f65b9bcbf5dd1d18fc37e313abe501080c3d",
-      "size": 26679,
-      "normalized_sha256": "154ff201f46426ab3cfd8b0307bf289df1247bc84262cb3edb369db8e319acb5"
+      "sha256": "18df84c58c8ca950d267ecd4f239f54d0410e47c54390aec204620ef689344e1",
+      "size": 27152,
+      "normalized_sha256": "a5176fa6108d7bbbc66cfd7af17a27656fb7f58df234ab610ea17ed2f11988bc"
     },
     "app/auradsp_app/lib/core/state/state_vb_asio.dart": {
       "role": "index",
@@ -1291,9 +1837,9 @@
     },
     "app/auradsp_app/lib/core/ui_helpers.dart": {
       "role": "index",
-      "sha256": "9bf864146188611f59d02cc1818a2d2b03fd4f17f6371f84977131d707179025",
-      "size": 24165,
-      "normalized_sha256": "9a8e61d9a5b27c6840454e9b7b7cf41d1139b44108ed18d847ec34c190c9074c"
+      "sha256": "e67a0e512ae47f3d8d1d018853897e4590ba53dc400b9a02fb59ce430777ff44",
+      "size": 24907,
+      "normalized_sha256": "0e7de4ffdfd81857f861665d8444400cb1fa4635317e2444dbc6977b3136f3d0"
     },
     "app/auradsp_app/lib/core/vaio_boot_guard.dart": {
       "role": "index",
@@ -1537,9 +2083,9 @@
     },
     "app/auradsp_app/lib/engine/viz/viz_hub.dart": {
       "role": "index",
-      "sha256": "8936f47d8c8f1f032ed7fcb9d45c3b2d739e690937df9997efe9b4f2a8d18478",
-      "size": 16443,
-      "normalized_sha256": "8936f47d8c8f1f032ed7fcb9d45c3b2d739e690937df9997efe9b4f2a8d18478"
+      "sha256": "8b1fe16a350301fbd1a8431008f5d8211be9f1bb3998888c0b2cf2be9bdd149c",
+      "size": 19130,
+      "normalized_sha256": "8b1fe16a350301fbd1a8431008f5d8211be9f1bb3998888c0b2cf2be9bdd149c"
     },
     "app/auradsp_app/lib/features/chain/chain_order_card.dart": {
       "role": "index",
@@ -1591,45 +2137,45 @@
     },
     "app/auradsp_app/lib/features/effects/arbmag_card.dart": {
       "role": "index",
-      "sha256": "9d9ee81c0fc6bc57f1506fd5306fdd0e37f837422b38dc04bbc4081acfb7f92d",
-      "size": 21773,
-      "normalized_sha256": "44d7f8271d867e7999923e0a7161f06882f99343c4d931365facf119c2a56a9b"
+      "sha256": "e7b57fc8b3dd82572a9ad8c06903539bf7e1919e14baa597b4e0c67809c7d624",
+      "size": 23584,
+      "normalized_sha256": "276f96cf2cbd0479d227dae07e5df3adfed92d3fc3452ca81cf6eb6108357ef6"
     },
     "app/auradsp_app/lib/features/effects/bass_card.dart": {
       "role": "index",
-      "sha256": "7f8514cfbfebb8a746b762ed30deab00cf873ddce80ba64f90002af12c71f97d",
-      "size": 5048,
-      "normalized_sha256": "7f8514cfbfebb8a746b762ed30deab00cf873ddce80ba64f90002af12c71f97d"
+      "sha256": "494039a8ad57d35b9ba29a4427537eb2809c4b7580c90560ab97183aad83ea26",
+      "size": 4853,
+      "normalized_sha256": "494039a8ad57d35b9ba29a4427537eb2809c4b7580c90560ab97183aad83ea26"
     },
     "app/auradsp_app/lib/features/effects/bass_shaping_card.dart": {
       "role": "index",
-      "sha256": "7bd4b8533832ad5274af4b8eccb0e6528df7d3a93e35a864c99db79e0b03dfbf",
-      "size": 15003,
-      "normalized_sha256": "cae3b5a6143efe121c847cc9c5894ca51c59e1768f821a8eb89fc9926ded3975"
+      "sha256": "10ac5dd0b7f43a97c8d89dcb018453aabca248ea835792b2d5ba05200fef9e04",
+      "size": 14517,
+      "normalized_sha256": "b224ac9d667b4ee04dc0206941beb2695c59b80504f14e9640534d767b8aa1e9"
     },
     "app/auradsp_app/lib/features/effects/cards_common.dart": {
       "role": "index",
-      "sha256": "7613c3302ce5f551f5f78828a0abd38e2a86eb3726269c471a2b474ab13a7e0a",
-      "size": 39417,
-      "normalized_sha256": "6cbaebb22706082dc9b8b6e97dacf652fcd23fe591b2666c3be408bdb8c444dd"
+      "sha256": "5297f7c744d40463e09aba1a51e81f4680c38fa48b149a037f31f32e58363087",
+      "size": 44137,
+      "normalized_sha256": "5297f7c744d40463e09aba1a51e81f4680c38fa48b149a037f31f32e58363087"
     },
     "app/auradsp_app/lib/features/effects/channel_routing_selector.dart": {
       "role": "index",
-      "sha256": "46dabab535729f61a25bf20c041d7a35a2577f7b24d448a79bfeba1eee282239",
-      "size": 14650,
-      "normalized_sha256": "dfef245af5395f4f8054d1e5c165b5a8478732f9a8f3c8e337be8a2dba1f75a3"
+      "sha256": "55da29251077819c2346d6a1c6a96b1a6afd7cf3af7b676aad0e3d20fbbf7c19",
+      "size": 15148,
+      "normalized_sha256": "c8795ec977aacb10f2becf375c58648564f095fd7ec253361af7466e81ec59e2"
     },
     "app/auradsp_app/lib/features/effects/comp_band_editor.dart": {
       "role": "index",
-      "sha256": "6695522805fac0fbfdeda24268a57b69e0e3ed0ee546b408c37d28efd4b1de85",
-      "size": 18859,
-      "normalized_sha256": "6695522805fac0fbfdeda24268a57b69e0e3ed0ee546b408c37d28efd4b1de85"
+      "sha256": "b505ee29156d344c6f8227d168f0695849aa427eccd8a1e475828c0654fad9d7",
+      "size": 19195,
+      "normalized_sha256": "b505ee29156d344c6f8227d168f0695849aa427eccd8a1e475828c0654fad9d7"
     },
     "app/auradsp_app/lib/features/effects/comp_card.dart": {
       "role": "index",
-      "sha256": "3efc5c91f7d8c92d97b10c73b0de5f8608f14b30f67ecfb9487bde8175c5201e",
-      "size": 28083,
-      "normalized_sha256": "3efc5c91f7d8c92d97b10c73b0de5f8608f14b30f67ecfb9487bde8175c5201e"
+      "sha256": "9d02a8e3eeca4b5233a4933a3efd32eca0accc54e169fc0d9c2dc028768691b8",
+      "size": 28961,
+      "normalized_sha256": "9d02a8e3eeca4b5233a4933a3efd32eca0accc54e169fc0d9c2dc028768691b8"
     },
     "app/auradsp_app/lib/features/effects/compressor_ui_contract.dart": {
       "role": "index",
@@ -1639,27 +2185,27 @@
     },
     "app/auradsp_app/lib/features/effects/convolver_card.dart": {
       "role": "index",
-      "sha256": "8aa1472799a2e951f2ae276b5df283670d8358f58533a1472507b19c93aacd40",
-      "size": 8241,
-      "normalized_sha256": "afc86fdf04fcb7ad806518894cbd6006a7e7233eb2c0d4a70c92ee5ac4eb4334"
+      "sha256": "942a6d499a9e776885c449bba27f830ce112b3f91cb8b2edbcc04759042a2835",
+      "size": 8490,
+      "normalized_sha256": "21527f37ed53bd2da55ace5b3f41d01f67d09ab7a17ea1bc8540befb36512667"
     },
     "app/auradsp_app/lib/features/effects/crossfeed_card.dart": {
       "role": "index",
-      "sha256": "4ff042dc63965d744c21c214711d1406ae8cc33f860deb612cdc906853843539",
-      "size": 3642,
-      "normalized_sha256": "f4c03ee501ff2370d1ab95708e8c95f17f93a2754ab8770b2214b928794333c2"
+      "sha256": "3186e0af1f51aedec596856d2f5bd4f15be37e4b3ed07836c4710d3b9888289b",
+      "size": 3312,
+      "normalized_sha256": "8f02aee8a435758cd5886f9d9e4f84bb97bfbecd528ab8b92993bab8720fc214"
     },
     "app/auradsp_app/lib/features/effects/ddc_card.dart": {
       "role": "index",
-      "sha256": "f9ba17b0df6a2ee46af69634b855adc3c327c4a54dcdd6047a5c283c9f339832",
-      "size": 3334,
-      "normalized_sha256": "7103aeafebdc3d0f81757fad624c8646b3aea14b1377771aa630dc71fc1c9a91"
+      "sha256": "5463836fd3c4330e21d7686764509376702fcc3a91bfd7f3b153ef5ce365a8b7",
+      "size": 3558,
+      "normalized_sha256": "2415b0cdcffdcde94363b12b56e982ea510e246ec8b41194896972f8a63985be"
     },
     "app/auradsp_app/lib/features/effects/dyneq_card.dart": {
       "role": "index",
-      "sha256": "7762c7822020cb6e11fc96c62969171646b3e03e7f6c9dc5681427d06570983e",
-      "size": 24648,
-      "normalized_sha256": "5324248d621454fbb26f4310ff1fe820940c62f0d48f2e769cf50fd808b8c8f7"
+      "sha256": "a18ea03fab86a58f918ab9dbe7d2f0c1ef4552b6cd4541726c0f593519728f4e",
+      "size": 24848,
+      "normalized_sha256": "608e10fffce727898ed7b9fda8c4f25257d6e4a31a62bcac2db1acb10abbb54b"
     },
     "app/auradsp_app/lib/features/effects/eq_card.dart": {
       "role": "index",
@@ -1669,39 +2215,39 @@
     },
     "app/auradsp_app/lib/features/effects/exciter_card.dart": {
       "role": "index",
-      "sha256": "04465afcf79f76683f7fe8d9768d51681091d8a117371a5098e5da456c85b3d5",
-      "size": 3272,
-      "normalized_sha256": "04465afcf79f76683f7fe8d9768d51681091d8a117371a5098e5da456c85b3d5"
+      "sha256": "48875b176c0dd5963cb882e5953d3d32bb15d5dfe69bef9e95bb01a41482547d",
+      "size": 3166,
+      "normalized_sha256": "48875b176c0dd5963cb882e5953d3d32bb15d5dfe69bef9e95bb01a41482547d"
     },
     "app/auradsp_app/lib/features/effects/filter_card.dart": {
       "role": "index",
-      "sha256": "2a25597cf125a21f81cc1dfac076c5a0c93e49401fcd30f6f7fe09fa25def43e",
-      "size": 2796,
-      "normalized_sha256": "be19aa714388b89c0f562f6aa64d3d4cec74624e0d67ce6267f1c70ad23b2be4"
+      "sha256": "8fc0ff19c9dbef1cf63d611d05ae339e80ee19a984de88276834fc680891bd21",
+      "size": 2599,
+      "normalized_sha256": "95910b2d912177043cebffa12a34fe9b6dfc6011f66dca11a45cb31d0ea2aa24"
     },
     "app/auradsp_app/lib/features/effects/gain_reduction_meter.dart": {
       "role": "index",
-      "sha256": "b26992b34832dd7cd32cbc8bd75aa66d4dda6b66dc82fd59afa2ff3ad1d5dc18",
-      "size": 15012,
-      "normalized_sha256": "1259f4cb783c71de0f8690371c18230eae256e3a09e1b2f57ac01cebc83da41f"
+      "sha256": "5d1d4061993ad758d9662f8dbdf51913536c445f3db94b93b946d40254c09ba4",
+      "size": 17847,
+      "normalized_sha256": "5d1d4061993ad758d9662f8dbdf51913536c445f3db94b93b946d40254c09ba4"
     },
     "app/auradsp_app/lib/features/effects/gate_card.dart": {
       "role": "index",
-      "sha256": "6efa2aa3fe64c75da5986da6be834a9263e2a0ce68aa7612987f8f725818eb78",
-      "size": 6717,
-      "normalized_sha256": "74a34528e3242628a48f9dff3357e12e0ecb1143112e96b90d44358c2e2a794b"
+      "sha256": "215519ace0c19a8f22799043a2ca67f0597a71501b13f6f6eaf45eb3a5dae056",
+      "size": 6524,
+      "normalized_sha256": "215519ace0c19a8f22799043a2ca67f0597a71501b13f6f6eaf45eb3a5dae056"
     },
     "app/auradsp_app/lib/features/effects/haas_card.dart": {
       "role": "index",
-      "sha256": "7cfdaadc943f402cd117352fe29ba7b585e41282362336352afe9a0545648890",
-      "size": 3097,
-      "normalized_sha256": "0857bcdd7c77a39505d4b935333cae98bde1ca5f870117fea7a4e72d6b5f90b8"
+      "sha256": "6f7b190e1ca5a11b9fa2f955f273881478bae6792c0586379bdd8a651247d25b",
+      "size": 2880,
+      "normalized_sha256": "2d005560eabfdffde5209d42ce04a5286656656b19519de99ac08b496cf1df85"
     },
     "app/auradsp_app/lib/features/effects/input_card.dart": {
       "role": "index",
-      "sha256": "b10a5a5815ac09e27fed9746517747764d384c294cff1d2634bb455ea3c205b0",
-      "size": 34121,
-      "normalized_sha256": "0e041ddee6d986d90b22790ea28a5af78007d462f160dbffc1da90d23df86f48"
+      "sha256": "10626255e09f9c3b2065c9a6265e02707cf0715f3c88d5ab1be0be70b1ed798e",
+      "size": 33131,
+      "normalized_sha256": "f510339964279b8bae1128ad70d095ed9d7412be6c4e79995414a8987bf35167"
     },
     "app/auradsp_app/lib/features/effects/loudness_card.dart": {
       "role": "index",
@@ -1711,27 +2257,27 @@
     },
     "app/auradsp_app/lib/features/effects/pair_route_selector.dart": {
       "role": "index",
-      "sha256": "41a43495a37f14de3c9f2d79f4d4eb0dfc546154709c7e1f6b93c86c14947a96",
-      "size": 7931,
-      "normalized_sha256": "29f66ae53872217edca2779ecf3fda4398444ead20ae14067f2640ec6c87ca08"
+      "sha256": "20b7c2f59cdde23151e889da5f5f59329c1c46275bfbb21f22c8fd6a9e185724",
+      "size": 7138,
+      "normalized_sha256": "547442cc2d3c41f3aff5b0a40661026178bacce9d3c8e381200b6fb784b80b54"
     },
     "app/auradsp_app/lib/features/effects/post_card.dart": {
       "role": "index",
-      "sha256": "c5a6b899c018e252f34e97381995b1bf1f680551500a516ff88393b6b2b8de38",
-      "size": 8541,
-      "normalized_sha256": "c5a6b899c018e252f34e97381995b1bf1f680551500a516ff88393b6b2b8de38"
+      "sha256": "041c1652c502a8a7fc8243079e3b43103853ecda35e68fb49f25439da3ec9037",
+      "size": 8616,
+      "normalized_sha256": "041c1652c502a8a7fc8243079e3b43103853ecda35e68fb49f25439da3ec9037"
     },
     "app/auradsp_app/lib/features/effects/reverb_card.dart": {
       "role": "index",
-      "sha256": "43efc02965bd760c517d1e17dd855e66699dfe7154ff412ef4f28e6928ae89f6",
-      "size": 12237,
-      "normalized_sha256": "43efc02965bd760c517d1e17dd855e66699dfe7154ff412ef4f28e6928ae89f6"
+      "sha256": "a71fbcfeff8872e9b3393c4ca2820ae4efefdff98f23a7d4e35f691e21d0b3d4",
+      "size": 12450,
+      "normalized_sha256": "a71fbcfeff8872e9b3393c4ca2820ae4efefdff98f23a7d4e35f691e21d0b3d4"
     },
     "app/auradsp_app/lib/features/effects/spatial_card.dart": {
       "role": "index",
-      "sha256": "8c914f146ca73927e725cfbe9a1671aadf8973c24b5214616fa850382936c0ab",
-      "size": 16635,
-      "normalized_sha256": "8c914f146ca73927e725cfbe9a1671aadf8973c24b5214616fa850382936c0ab"
+      "sha256": "23d8546d44fa56582e5bf254f28d2c513aaf7bf9a2a7d28219bcc8aa618fc240",
+      "size": 16985,
+      "normalized_sha256": "23d8546d44fa56582e5bf254f28d2c513aaf7bf9a2a7d28219bcc8aa618fc240"
     },
     "app/auradsp_app/lib/features/effects/stereo_card.dart": {
       "role": "index",
@@ -1741,9 +2287,9 @@
     },
     "app/auradsp_app/lib/features/effects/tube_card.dart": {
       "role": "index",
-      "sha256": "464175a680efc6097abf76118575dfe81878993b6d57ea5abd26d32b7640b52d",
-      "size": 14022,
-      "normalized_sha256": "6ccabf5a14d7de26d69d6d649ec9c576b1888948eb323fa9f4721facc11c0d79"
+      "sha256": "e4de4d13337046238b4cb3bac16102f6dc5d069001bfcc6c832703fc355139fb",
+      "size": 20052,
+      "normalized_sha256": "f421fc0f285d5ce83b0c318afe6643c7a5f0c13588e195de924998ea88b33e20"
     },
     "app/auradsp_app/lib/features/effects_page.dart": {
       "role": "index",
@@ -1915,9 +2461,9 @@
     },
     "app/auradsp_app/lib/features/settings/panels/vb_theme.dart": {
       "role": "index",
-      "sha256": "daf3564a06555816d6772de3458189120c5c5fa45987a108cc4b19c52c20955d",
-      "size": 23585,
-      "normalized_sha256": "99375fd7da97f73eff6e1ba9f5e4411d20b4cc8b5dccf93e6faf9906d7f1338d"
+      "sha256": "cc924fe25ccc269e31b6dfdebfd2887eeffef3ae11673f5bbe2fd032b292107b",
+      "size": 23632,
+      "normalized_sha256": "b65a61ab75292ad80fbb09e3976f9e052db1e3923a8de85144284b066b4de7ae"
     },
     "app/auradsp_app/lib/features/settings/settings_about_tab.dart": {
       "role": "index",
@@ -1933,9 +2479,9 @@
     },
     "app/auradsp_app/lib/features/settings/settings_audio_tab.dart": {
       "role": "index",
-      "sha256": "3dc0ec52c0f46397efe2dda0e19a14b89d53e98b82d02416df38e19971469daa",
-      "size": 24852,
-      "normalized_sha256": "3dc0ec52c0f46397efe2dda0e19a14b89d53e98b82d02416df38e19971469daa"
+      "sha256": "97ee26bf4d7311383ecbb0bd7890fd509478e945c6f54272ea3bc07fcd8f8d6a",
+      "size": 33976,
+      "normalized_sha256": "97ee26bf4d7311383ecbb0bd7890fd509478e945c6f54272ea3bc07fcd8f8d6a"
     },
     "app/auradsp_app/lib/features/settings/settings_system_tab.dart": {
       "role": "index",
@@ -1945,9 +2491,9 @@
     },
     "app/auradsp_app/lib/features/settings/settings_test_tab.dart": {
       "role": "index",
-      "sha256": "bf2e7c663f61ed006bc3b7372f6d768b79a353864efaf73e824877b9d3488666",
-      "size": 16951,
-      "normalized_sha256": "7e978c6a138f6d6e759a6ea120c221d0c258f91338023e7b8d437f42ce19a8be"
+      "sha256": "0caedc5c35628575aa54ec3784fa8c4058ea5a186b7ac94a2f7e846301c2d747",
+      "size": 17100,
+      "normalized_sha256": "1ca00f45d6e2c31620d2ebf7613a214fd8ce28925fb745b0c51acc2a357f61d3"
     },
     "app/auradsp_app/lib/features/settings_page.dart": {
       "role": "index",
@@ -1957,9 +2503,9 @@
     },
     "app/auradsp_app/lib/features/shell.dart": {
       "role": "index",
-      "sha256": "b7ae0fd6db2e4c3c98a7020abadf79110d318da035f76f0217704b6eb8448401",
-      "size": 49499,
-      "normalized_sha256": "b7ae0fd6db2e4c3c98a7020abadf79110d318da035f76f0217704b6eb8448401"
+      "sha256": "c46ad5e1eb81aaec14afa775c55998a11382f2c5c2c63929e2fb0d8a0abcb827",
+      "size": 50696,
+      "normalized_sha256": "c46ad5e1eb81aaec14afa775c55998a11382f2c5c2c63929e2fb0d8a0abcb827"
     },
     "app/auradsp_app/lib/features/visualizer/controllers/cava_feature_engine.dart": {
       "role": "index",
@@ -1993,9 +2539,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/lyrics/services/media_sync_service.dart": {
       "role": "index",
-      "sha256": "3df5a687b84dc1975968d7c0acc63710233d556a0deffea8631fbf6d9c87f17d",
-      "size": 18109,
-      "normalized_sha256": "3df5a687b84dc1975968d7c0acc63710233d556a0deffea8631fbf6d9c87f17d"
+      "sha256": "4b5a5cd20cc86e418636d5c75526f0fa470a06ca1da70db9cebd4faa90846af9",
+      "size": 18736,
+      "normalized_sha256": "4b5a5cd20cc86e418636d5c75526f0fa470a06ca1da70db9cebd4faa90846af9"
     },
     "app/auradsp_app/lib/features/visualizer/lyrics/services/online_lyrics_service.dart": {
       "role": "index",
@@ -2023,9 +2569,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_builtins.dart": {
       "role": "index",
-      "sha256": "a46d9e3f71080ff967d28c5bc0fbddf91fbe79e6703790466f8fc91d8502e19a",
-      "size": 3773,
-      "normalized_sha256": "a46d9e3f71080ff967d28c5bc0fbddf91fbe79e6703790466f8fc91d8502e19a"
+      "sha256": "590e2465dceb9908667c652b3a7ec8fec3e5a0542cf66c5651091e0819578820",
+      "size": 4827,
+      "normalized_sha256": "590e2465dceb9908667c652b3a7ec8fec3e5a0542cf66c5651091e0819578820"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart": {
       "role": "index",
@@ -2035,9 +2581,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_preset.dart": {
       "role": "index",
-      "sha256": "3e252c9b3041ee341381be232e02594e00d7449cd27dd0b53580a4076e7706ad",
-      "size": 7513,
-      "normalized_sha256": "dc75fdabaa490e38477667ba1df83ddbac56a2d16a88a817dd4c622c66c351d2"
+      "sha256": "14a137e6c2fa333d293bf01de0e936b8b5da704829a3c3d3cb5d3f7bd69f9c49",
+      "size": 8852,
+      "normalized_sha256": "51c1e697c0d9134e9d6626584de71dd301342de73913b5d40d38bf5b9e39490e"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_roots.dart": {
       "role": "index",
@@ -2197,15 +2743,15 @@
     },
     "app/auradsp_app/lib/features/visualizer/views/visualizer_hud.dart": {
       "role": "index",
-      "sha256": "41b7d267bb6d11ced147a2c6e50fd175d7a7b826519e7af662e5e245eda47b52",
-      "size": 27436,
-      "normalized_sha256": "41b7d267bb6d11ced147a2c6e50fd175d7a7b826519e7af662e5e245eda47b52"
+      "sha256": "9c104cf3fadd07dee47595910473e43a0cd876e79ce502d4817d36c559722e0a",
+      "size": 27962,
+      "normalized_sha256": "9c104cf3fadd07dee47595910473e43a0cd876e79ce502d4817d36c559722e0a"
     },
     "app/auradsp_app/lib/features/visualizer/views/visualizer_hud_buttons.dart": {
       "role": "index",
-      "sha256": "6306d6b20ad3c51f1985f1ef100c0972fc535d7b6126f5393606742df5c66f0a",
-      "size": 14641,
-      "normalized_sha256": "19d38b9dc60935b0031b42e5a06165ba0b8d138fae67e78b4806e03b77dd02bc"
+      "sha256": "4ef3afd8036685bf10b37ebb8ec133d39bd4eeaa11f62c4961b0498b081a2f42",
+      "size": 11615,
+      "normalized_sha256": "d0920539539856a08c22be3a1707b577ee992d332b6802955921d11cdb0d0d40"
     },
     "app/auradsp_app/lib/features/visualizer/views/visualizer_meters.dart": {
       "role": "index",
@@ -2215,9 +2761,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/views/visualizer_stage.dart": {
       "role": "index",
-      "sha256": "bd6b30759f8627e5439d0c4a4c55c6db1d01e6a635327063eb605306289661cd",
-      "size": 26831,
-      "normalized_sha256": "1a982d519092afb1037eb6f8da19ec827f175d564207cae64e08e1a7715d4c76"
+      "sha256": "43f2eb0c8135afbf41c356afd9b487685642af60b5a9fb757bc808af677f8bd1",
+      "size": 27906,
+      "normalized_sha256": "ef3f082ea2dc98a1e42e952c9c02f2259af5e2d51770d7e6dd9d2f3eb992e459"
     },
     "app/auradsp_app/lib/features/visualizer/views/visualizer_viewport.dart": {
       "role": "index",
@@ -2239,63 +2785,63 @@
     },
     "app/auradsp_app/lib/l10n/app_en.arb": {
       "role": "index",
-      "sha256": "8667505cb59b6ad8ad1d686847db8f846f3be56692078db4a502a27b00da3787",
-      "size": 79978,
-      "normalized_sha256": "8667505cb59b6ad8ad1d686847db8f846f3be56692078db4a502a27b00da3787"
+      "sha256": "497a9ca4e9b066dedaac7c173e6404d7df1c07a0a2e69ac88e58fe1d5fc783f0",
+      "size": 81574,
+      "normalized_sha256": "497a9ca4e9b066dedaac7c173e6404d7df1c07a0a2e69ac88e58fe1d5fc783f0"
     },
     "app/auradsp_app/lib/l10n/app_ja.arb": {
       "role": "index",
-      "sha256": "52174e55c5a64d8dfd9d2fb3549c44ebb172ab48f57ef2cdf1011ea233233941",
-      "size": 96581,
-      "normalized_sha256": "52174e55c5a64d8dfd9d2fb3549c44ebb172ab48f57ef2cdf1011ea233233941"
+      "sha256": "498c100ca89104345e8715194e63390f6cfa278bf942e84d9f673272de56ffd5",
+      "size": 98522,
+      "normalized_sha256": "498c100ca89104345e8715194e63390f6cfa278bf942e84d9f673272de56ffd5"
     },
     "app/auradsp_app/lib/l10n/app_zh.arb": {
       "role": "index",
-      "sha256": "fff53c77678a7015043197c4c522c372a40d453da947b76467bdac3cae2e99fd",
-      "size": 81488,
-      "normalized_sha256": "fff53c77678a7015043197c4c522c372a40d453da947b76467bdac3cae2e99fd"
+      "sha256": "61b704cf967ad2b26e085bbfa78ba6d5d45e065656b3360f3454d4d781e363ae",
+      "size": 82913,
+      "normalized_sha256": "61b704cf967ad2b26e085bbfa78ba6d5d45e065656b3360f3454d4d781e363ae"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations.dart": {
       "role": "index",
-      "sha256": "c1a2d67be8b0ceabb993b80d4e01eb76feb808dbe4ba1fe8a2e86ab43e518136",
-      "size": 230496,
-      "normalized_sha256": "034305eabbe7ebdfcc13be0e8b281e9261cea644eded4ec80f311baf8a1eafef"
+      "sha256": "d6a96c02b423d536291fa3f5510bffaec2eec0c0a531034c2195be1079625b80",
+      "size": 233656,
+      "normalized_sha256": "02add45cbc612a47ab0a3e55fc6357c930b5976c73db8f7770ca9e7b1d600763"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_en.dart": {
       "role": "index",
-      "sha256": "7e9f8090344c23de5f0736d8955055e31130c6d7e846481c1de9ba0440c83054",
-      "size": 109693,
-      "normalized_sha256": "3205de5b5e560d3a9e54751089ee90ef9fb46d0880a842b0165261a549174619"
+      "sha256": "1742cb544bdf55d22c9106fffa54c4797d8731afe0bb7e839d70c9863ea4af04",
+      "size": 111632,
+      "normalized_sha256": "d79b9bd5e3c5a40663157ac21ee0a11e91f0db30b0a1e2ac4c6dec62beee804b"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_ja.dart": {
       "role": "index",
-      "sha256": "646d261e7881c268cbb12864adbcc2adb1d9972a0974c737474720db6b02baf8",
-      "size": 125069,
-      "normalized_sha256": "07ae715149e50f89ac25aefd244a7e9e3ff52025cb1a080b7a25955f18b745e2"
+      "sha256": "1919130a805362c60d9f8f683509572a0b49bcb0e7256a6d6d7556770529cf55",
+      "size": 127337,
+      "normalized_sha256": "18fcc5ec6eb3f79976aa8cd8f4760c724057d1a6c3b1fa27172cd4d25540da78"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_zh.dart": {
       "role": "index",
-      "sha256": "e9c248fc324638f631c6c07cf51d2e8441611a30f962edf2a77e7efad883c07d",
-      "size": 107672,
-      "normalized_sha256": "dc392f77f471c1210bcfa6664f90470eb38412f5e1d613cee581bb9faf757163"
+      "sha256": "02b92e455fd8c58fd0ae54b17d7d835a1c03604c8a495d5177976e1410f826cc",
+      "size": 109410,
+      "normalized_sha256": "ef9b7224e90c8ce20d9b698c95875d71b0363a504dc67f986dadadf534b77581"
     },
     "app/auradsp_app/lib/main.dart": {
       "role": "index",
-      "sha256": "80a7e8dd330e292f3a71561df6c5cedb0604799b970154fcfd46a3b7b2f6a702",
-      "size": 13724,
-      "normalized_sha256": "86d2d1cd9d6650566758d07b262212b2e3e22d9f117d6921e2d3713d7904f2c1"
+      "sha256": "04a318c77e3007935a3f5e814e987f7b9e45d3fa9b6d0be3008a45b4a124d573",
+      "size": 13762,
+      "normalized_sha256": "cb5dc8412c73aa35ef36fc764f43a4463fbb17b67728c0fcc9b8b21a40fafee9"
     },
     "app/auradsp_app/lib/platform/adapters.dart": {
       "role": "index",
-      "sha256": "22d3d0b7f5b6c24dd5cc73349549a1b0854e3499eff4cd0c94b0d79b772276d6",
-      "size": 6243,
-      "normalized_sha256": "22d3d0b7f5b6c24dd5cc73349549a1b0854e3499eff4cd0c94b0d79b772276d6"
+      "sha256": "cb16532974839ade7132cde898991814157ae9a3ead9f08b36535032b12d766a",
+      "size": 7075,
+      "normalized_sha256": "cb16532974839ade7132cde898991814157ae9a3ead9f08b36535032b12d766a"
     },
     "app/auradsp_app/lib/platform/android/root_effect_port_impl.dart": {
       "role": "index",
-      "sha256": "628d51bc913a7da5241a88247cedfadca62231886f382da9ca8a09bcdc4a5d17",
-      "size": 2797,
-      "normalized_sha256": "628d51bc913a7da5241a88247cedfadca62231886f382da9ca8a09bcdc4a5d17"
+      "sha256": "e181b91e881f39fce8c5ea0490eded1d4870e2d49cfeaa13942828c486442f4b",
+      "size": 3173,
+      "normalized_sha256": "e181b91e881f39fce8c5ea0490eded1d4870e2d49cfeaa13942828c486442f4b"
     },
     "app/auradsp_app/lib/platform/android/shizuku_port_impl.dart": {
       "role": "index",
@@ -2317,9 +2863,9 @@
     },
     "app/auradsp_app/lib/platform/capture/android_audio_capture.dart": {
       "role": "index",
-      "sha256": "d0d05144f3972dd250eb6e833da1c20acf205fc4e0cc974d635ca82f0f9aad0a",
-      "size": 3698,
-      "normalized_sha256": "d0d05144f3972dd250eb6e833da1c20acf205fc4e0cc974d635ca82f0f9aad0a"
+      "sha256": "8db195bee5617fba398db0fef453c23ee210612ec623330b64e3914a3f84ec2c",
+      "size": 3945,
+      "normalized_sha256": "8db195bee5617fba398db0fef453c23ee210612ec623330b64e3914a3f84ec2c"
     },
     "app/auradsp_app/lib/platform/dialogs/android_saf_dialog.dart": {
       "role": "index",
@@ -2332,6 +2878,12 @@
       "sha256": "c458f44f2a52a1b528030adb46c87eb9f09c61c5d959609e79d3bcb04fa59047",
       "size": 1460,
       "normalized_sha256": "7ebdf466e2d80121317fe79dcd76e98470b2562fdf4e60f6c9e5953be7dfe027"
+    },
+    "app/auradsp_app/lib/platform/media/media_session_android.dart": {
+      "role": "index",
+      "sha256": "9eb2e4119c421cfc7bd0e8556c443890923ba463c624769be089429f4db82ecf",
+      "size": 3642,
+      "normalized_sha256": "9eb2e4119c421cfc7bd0e8556c443890923ba463c624769be089429f4db82ecf"
     },
     "app/auradsp_app/lib/platform/media/media_session_linux.dart": {
       "role": "index",
@@ -2353,9 +2905,9 @@
     },
     "app/auradsp_app/lib/platform/platform_profile.dart": {
       "role": "index",
-      "sha256": "792af92d9200d60c1932a789abbf225445a16ecf9d9200f5fcf588ad3ef02204",
-      "size": 14495,
-      "normalized_sha256": "792af92d9200d60c1932a789abbf225445a16ecf9d9200f5fcf588ad3ef02204"
+      "sha256": "dc180f0cb4be2eb63f6c18247f1f53909667fa94108a1b51d9b4789b7dcb484f",
+      "size": 15550,
+      "normalized_sha256": "dc180f0cb4be2eb63f6c18247f1f53909667fa94108a1b51d9b4789b7dcb484f"
     },
     "app/auradsp_app/lib/platform/plugins/plugin_dirs_desktop.dart": {
       "role": "index",
@@ -2395,9 +2947,9 @@
     },
     "app/auradsp_app/lib/platform/port/audio_capture.dart": {
       "role": "index",
-      "sha256": "9108de8a7663594d09a15c1f19665fd861a907f733cb8e1068181a3c98a95185",
-      "size": 3447,
-      "normalized_sha256": "9108de8a7663594d09a15c1f19665fd861a907f733cb8e1068181a3c98a95185"
+      "sha256": "ad47a11d4b8c51ede14b987a960aedd3763edba9d8e5e4184da6b31192bb3698",
+      "size": 3717,
+      "normalized_sha256": "ad47a11d4b8c51ede14b987a960aedd3763edba9d8e5e4184da6b31192bb3698"
     },
     "app/auradsp_app/lib/platform/port/audio_devices.dart": {
       "role": "index",
@@ -2431,9 +2983,9 @@
     },
     "app/auradsp_app/lib/platform/port/media_session.dart": {
       "role": "index",
-      "sha256": "85e8022c40bc8e6cb8595fe1d873e1bed36f4aada810021309b5d8eb5f89631e",
-      "size": 879,
-      "normalized_sha256": "f18b8c9a4076a7bd93d4329d3a24056689cbdaa734135b03d6cd5e5c17dfd696"
+      "sha256": "acfe9645e3c8f2cbaa3059b2b3995c793209b075362b1f1e548fe818acd97a70",
+      "size": 1528,
+      "normalized_sha256": "39b4c73f3c9d908b7d63b0f801ae7286ae741729048bd780c07dcc33de69a9a6"
     },
     "app/auradsp_app/lib/platform/port/plugin_dirs.dart": {
       "role": "index",
@@ -2455,9 +3007,9 @@
     },
     "app/auradsp_app/lib/platform/port/root_effect.dart": {
       "role": "index",
-      "sha256": "47ef357d6b0c5a7069b8ffe8f9162a7d35617bd2321b5caf7a1bb2a91b4f8525",
-      "size": 2434,
-      "normalized_sha256": "47ef357d6b0c5a7069b8ffe8f9162a7d35617bd2321b5caf7a1bb2a91b4f8525"
+      "sha256": "ab8ac33bfaec79193ec76b238acc9e0be6d027c87bac76042ff46af64250ef90",
+      "size": 2868,
+      "normalized_sha256": "ab8ac33bfaec79193ec76b238acc9e0be6d027c87bac76042ff46af64250ef90"
     },
     "app/auradsp_app/lib/platform/port/shell_open.dart": {
       "role": "index",
@@ -2471,11 +3023,23 @@
       "size": 2635,
       "normalized_sha256": "a5318b29fbe800db6d12b84c3b14a4b76206cf12bc90d3f2b769563865646c3f"
     },
+    "app/auradsp_app/lib/platform/port/system_fx.dart": {
+      "role": "index",
+      "sha256": "2c0b27a521ae62bcd52932673a1ae9cc787eba5b75d593e6cc5c4ddfe25a5669",
+      "size": 1720,
+      "normalized_sha256": "2c0b27a521ae62bcd52932673a1ae9cc787eba5b75d593e6cc5c4ddfe25a5669"
+    },
     "app/auradsp_app/lib/platform/port/system_monitor.dart": {
       "role": "index",
       "sha256": "df5653db48c4613d4ed710410418cb9f57ebe74423c86324b8940127ce3a6ed3",
       "size": 5322,
       "normalized_sha256": "998d666e38e5ca8291640e6ec0c5bb7621b5b3d7d5cc8061129d36fe34a47232"
+    },
+    "app/auradsp_app/lib/platform/port/test_source.dart": {
+      "role": "index",
+      "sha256": "79396b9e9ef3ce47012bda6e2076ecf35fbad285a2216a36af7cfb1365eb7a78",
+      "size": 1580,
+      "normalized_sha256": "79396b9e9ef3ce47012bda6e2076ecf35fbad285a2216a36af7cfb1365eb7a78"
     },
     "app/auradsp_app/lib/platform/port/window.dart": {
       "role": "index",
@@ -2537,6 +3101,18 @@
       "size": 12924,
       "normalized_sha256": "0beb4379a4afa8113103e544923f79b15e70ce95a4df26939f7bcc2f416ec04a"
     },
+    "app/auradsp_app/lib/platform/systemfx/android_system_fx.dart": {
+      "role": "index",
+      "sha256": "eadf44c3b70863c6957af82535ae7b6f9abe9959c8548aaf023769506804f1a8",
+      "size": 1743,
+      "normalized_sha256": "eadf44c3b70863c6957af82535ae7b6f9abe9959c8548aaf023769506804f1a8"
+    },
+    "app/auradsp_app/lib/platform/test_source/android_test_source.dart": {
+      "role": "index",
+      "sha256": "aa650eedf03f28d31eb24336f62524edd7a8f265db2dace2baea74a45b90322e",
+      "size": 2466,
+      "normalized_sha256": "aa650eedf03f28d31eb24336f62524edd7a8f265db2dace2baea74a45b90322e"
+    },
     "app/auradsp_app/lib/platform/tray/tray_service.dart": {
       "role": "index",
       "sha256": "1fb3deee6333360faf4663fb27537d01af4359d4d43cb9bac762ffff901a0f49",
@@ -2551,9 +3127,9 @@
     },
     "app/auradsp_app/lib/ui/chrome.dart": {
       "role": "index",
-      "sha256": "da2891c116b56819ff320802867c6d1961d5889e05546482517790509a8c751a",
-      "size": 54501,
-      "normalized_sha256": "d13ce291578b5ba9c66e068b7044e4b664d07196f2896c4186c76988c8a5f35d"
+      "sha256": "f9430da79f8c2933f2e0dfd89953209518dbcfa2a917914b88aad4019956aab7",
+      "size": 55648,
+      "normalized_sha256": "ee6cd1eb78480c1d6ee1251af0bca920cd8bcf81dab36ea5b1ea42c269adccb6"
     },
     "app/auradsp_app/lib/ui/path_picker_dialog.dart": {
       "role": "index",
@@ -2569,9 +3145,9 @@
     },
     "app/auradsp_app/lib/ui/widgets.dart": {
       "role": "index",
-      "sha256": "c9c60831f5e24532ab5a8c2abe871515f83fe894f889b124c50be9cf17f3293a",
-      "size": 45665,
-      "normalized_sha256": "1846b06abd7bc5585efb6ecce28bde0aa89fd4e02fb700e3b851483c9365d63a"
+      "sha256": "b765fab20fe276155b853c6161e954674f90fb538c358301a75c788f13a695a5",
+      "size": 44686,
+      "normalized_sha256": "b765fab20fe276155b853c6161e954674f90fb538c358301a75c788f13a695a5"
     },
     "app/auradsp_app/linux/.gitignore": {
       "role": "index",
@@ -2641,9 +3217,9 @@
     },
     "app/auradsp_app/pubspec.yaml": {
       "role": "index",
-      "sha256": "e73ee42b1ca184ba499b064917bd1a74771e7b49035d24034bcef3c117bf3b0e",
-      "size": 1921,
-      "normalized_sha256": "1077b6901a7510694c17a1ec61fc4767c14f139b845a8a3f99797c3d95cb095e"
+      "sha256": "64ff26a562ea6a59f36ae17941f9a15e83f362e2ecaf70432a9c391c21080ba2",
+      "size": 2388,
+      "normalized_sha256": "57ba7c66304881afd80296fc9cad3251eba6424e6a76ee8236f1de520a990493"
     },
     "app/auradsp_app/shaders/aurora_wave.frag": {
       "role": "index",
@@ -2689,27 +3265,27 @@
     },
     "app/auradsp_app/test/android_capture_test.dart": {
       "role": "index",
-      "sha256": "b89eeb8e8f2703692e5da12f74f85d767a9b6a366c5aadf5ac83874fcde71675",
-      "size": 13611,
-      "normalized_sha256": "b89eeb8e8f2703692e5da12f74f85d767a9b6a366c5aadf5ac83874fcde71675"
+      "sha256": "7b2ef4e4c9bddb6f28fd554c7e21aa218996acba71b26acc66e465834e939614",
+      "size": 13958,
+      "normalized_sha256": "7b2ef4e4c9bddb6f28fd554c7e21aa218996acba71b26acc66e465834e939614"
     },
     "app/auradsp_app/test/android_processing_mode_test.dart": {
       "role": "index",
-      "sha256": "8f36407c676069bac0525fdf64b5fc14e53c39959adcdfbd4c80748eb86326d5",
-      "size": 6205,
-      "normalized_sha256": "8f36407c676069bac0525fdf64b5fc14e53c39959adcdfbd4c80748eb86326d5"
+      "sha256": "4e002b0ff8a723281a02d6838a2f41532d2098a44a089c6289a9acd820ea66b7",
+      "size": 6283,
+      "normalized_sha256": "4e002b0ff8a723281a02d6838a2f41532d2098a44a089c6289a9acd820ea66b7"
     },
     "app/auradsp_app/test/android_root_effect_test.dart": {
       "role": "index",
-      "sha256": "1137fd2a73fc237993862666b8aeeb268029e57e6c59aa36fc705e9265308d65",
-      "size": 4971,
-      "normalized_sha256": "1137fd2a73fc237993862666b8aeeb268029e57e6c59aa36fc705e9265308d65"
+      "sha256": "b26b07ac89d4efc76ee24a1426025d240422fdfbb19ad324a761a05b500aeec4",
+      "size": 6969,
+      "normalized_sha256": "b26b07ac89d4efc76ee24a1426025d240422fdfbb19ad324a761a05b500aeec4"
     },
     "app/auradsp_app/test/android_root_param_route_test.dart": {
       "role": "index",
-      "sha256": "fbb1d48eb0c1a03591550ed2e87b610adb9ec68571c01593897e47e0e22ce91e",
-      "size": 4604,
-      "normalized_sha256": "fbb1d48eb0c1a03591550ed2e87b610adb9ec68571c01593897e47e0e22ce91e"
+      "sha256": "dc8db570c72fa1010b586185d88ef3c615485d8aacd14c048968359645749ec7",
+      "size": 4687,
+      "normalized_sha256": "dc8db570c72fa1010b586185d88ef3c615485d8aacd14c048968359645749ec7"
     },
     "app/auradsp_app/test/android_runtime_bridge_test.dart": {
       "role": "index",
@@ -2755,9 +3331,9 @@
     },
     "app/auradsp_app/test/audio_modes_test.dart": {
       "role": "index",
-      "sha256": "da551f690183e1dcf8f92f716ecbfd642102410a3f04f2ca1319a6789e98a3d5",
-      "size": 16344,
-      "normalized_sha256": "ee0fe48c8bd6fdbcea4bd1326ec4adaffbae1ad9eb7c3f822dd74a49685ebb1e"
+      "sha256": "1400b8409836d4009220c01803371337d4546c6320a54783506c01322d261b8a",
+      "size": 16650,
+      "normalized_sha256": "adc996ba318b5e6e9f1df5c58e31221adc2019234192260bd27cc1d01486a7af"
     },
     "app/auradsp_app/test/auto_effective_ch_test.dart": {
       "role": "index",
@@ -2815,9 +3391,9 @@
     },
     "app/auradsp_app/test/chain_spectrum_analyzer_test.dart": {
       "role": "index",
-      "sha256": "d179de58fb99afae8a31c923fc716861ee0de73ae201d73e6a1ccc55629b7e84",
-      "size": 18234,
-      "normalized_sha256": "d179de58fb99afae8a31c923fc716861ee0de73ae201d73e6a1ccc55629b7e84"
+      "sha256": "7303de6520dca7139ebe3e141cb40687c34ccabd5d2791eca9cda52a38ffb186",
+      "size": 18388,
+      "normalized_sha256": "7303de6520dca7139ebe3e141cb40687c34ccabd5d2791eca9cda52a38ffb186"
     },
     "app/auradsp_app/test/chain_true_order_test.dart": {
       "role": "index",
@@ -2851,9 +3427,9 @@
     },
     "app/auradsp_app/test/comp_band_editor_test.dart": {
       "role": "index",
-      "sha256": "75242a271019ebb3711f577aacd48d8be0a0c27f95ce11524721cd9b77ccbfd9",
-      "size": 13862,
-      "normalized_sha256": "75242a271019ebb3711f577aacd48d8be0a0c27f95ce11524721cd9b77ccbfd9"
+      "sha256": "3ec14ceca65d8f848ef4f0142a69cd6453c22cadd422ba84f09c7eec7b65e20a",
+      "size": 13859,
+      "normalized_sha256": "3ec14ceca65d8f848ef4f0142a69cd6453c22cadd422ba84f09c7eec7b65e20a"
     },
     "app/auradsp_app/test/comp_card_test.dart": {
       "role": "index",
@@ -2863,9 +3439,9 @@
     },
     "app/auradsp_app/test/comp_gr_display_test.dart": {
       "role": "index",
-      "sha256": "4471b378356fc3fd84496dd13dbdc7703dd78ee7b24cac721c283b441de643cf",
-      "size": 3194,
-      "normalized_sha256": "4471b378356fc3fd84496dd13dbdc7703dd78ee7b24cac721c283b441de643cf"
+      "sha256": "2846457cc5b5e34a93c2133582e1a754ef3f088894b7a9700b00ae735a2e8380",
+      "size": 2981,
+      "normalized_sha256": "2846457cc5b5e34a93c2133582e1a754ef3f088894b7a9700b00ae735a2e8380"
     },
     "app/auradsp_app/test/compressor_ui_contract_test.dart": {
       "role": "index",
@@ -2875,9 +3451,9 @@
     },
     "app/auradsp_app/test/config_and_presets_test.dart": {
       "role": "index",
-      "sha256": "03de08890219eb99a34ab2026997bf94c10e244246f9b4d9126975c236bd77b7",
-      "size": 107673,
-      "normalized_sha256": "03de08890219eb99a34ab2026997bf94c10e244246f9b4d9126975c236bd77b7"
+      "sha256": "6cb3201c84c10301e794c353dec3ae008a3542e9f3c0ce4d8ea3a3d122f80fcf",
+      "size": 108079,
+      "normalized_sha256": "6cb3201c84c10301e794c353dec3ae008a3542e9f3c0ce4d8ea3a3d122f80fcf"
     },
     "app/auradsp_app/test/config_sparse_save_test.dart": {
       "role": "index",
@@ -3144,9 +3720,9 @@
     },
     "app/auradsp_app/test/milkdrop_builtins_test.dart": {
       "role": "index",
-      "sha256": "3feeff637d3d3b68a909c8c6c98e6d546ff0a72580e2f206d4852408823a6c2e",
-      "size": 5063,
-      "normalized_sha256": "3feeff637d3d3b68a909c8c6c98e6d546ff0a72580e2f206d4852408823a6c2e"
+      "sha256": "6816a6b38d1c7a4984c6555c65fc9a0fb29c2fedaa3ab81f436096fc887c9122",
+      "size": 7579,
+      "normalized_sha256": "6816a6b38d1c7a4984c6555c65fc9a0fb29c2fedaa3ab81f436096fc887c9122"
     },
     "app/auradsp_app/test/milkdrop_cascade_menu_test.dart": {
       "role": "index",
@@ -3168,9 +3744,9 @@
     },
     "app/auradsp_app/test/milkdrop_preset_selection_test.dart": {
       "role": "index",
-      "sha256": "a782e21f6d754760b6ed5db7769977983e78a29285c847c85ee6e1a78c233da5",
-      "size": 33987,
-      "normalized_sha256": "a782e21f6d754760b6ed5db7769977983e78a29285c847c85ee6e1a78c233da5"
+      "sha256": "f9bc58abfd1d4adf1cb499ef5ac8cf737daa8a777fc78393b5555aef8ce91233",
+      "size": 33921,
+      "normalized_sha256": "f9bc58abfd1d4adf1cb499ef5ac8cf737daa8a777fc78393b5555aef8ce91233"
     },
     "app/auradsp_app/test/milkdrop_roots_test.dart": {
       "role": "index",
@@ -3228,9 +3804,9 @@
     },
     "app/auradsp_app/test/phase3_shaders_plugins_test.dart": {
       "role": "index",
-      "sha256": "f7cfc737c6a6686b1000078336646803354882543dfba7bd3147903c48283956",
-      "size": 19652,
-      "normalized_sha256": "f7cfc737c6a6686b1000078336646803354882543dfba7bd3147903c48283956"
+      "sha256": "9e47f731add66d17e26e33d8363ef40addb08345b313084add69fdc0c678c97c",
+      "size": 19611,
+      "normalized_sha256": "9e47f731add66d17e26e33d8363ef40addb08345b313084add69fdc0c678c97c"
     },
     "app/auradsp_app/test/pipeline_chain_test.dart": {
       "role": "index",
@@ -3252,9 +3828,9 @@
     },
     "app/auradsp_app/test/platform_profile_os_test.dart": {
       "role": "index",
-      "sha256": "e03629c75d93a4c7d7e05681ea48096382014c27740a4ba49c295b9c929fa270",
-      "size": 1293,
-      "normalized_sha256": "706813fa8dbedc796f70c1fa80aa257497bce2fa09ba5e8b7c5e2ca01428cc6b"
+      "sha256": "d5889616ce27e2383e984803a354be00ef8fd054e3577fd04c5f76234bba1e58",
+      "size": 2272,
+      "normalized_sha256": "e0714551b8f59e8eb9b2bd5dd0f6929338684c5820094f52ee7b2466c724431b"
     },
     "app/auradsp_app/test/platform_profile_test.dart": {
       "role": "index",
@@ -3384,9 +3960,9 @@
     },
     "app/auradsp_app/test/shell_layout_test.dart": {
       "role": "index",
-      "sha256": "9349a87fda2cf7266e8cf16ceda6d01c7171e9660fa737c61193fd71198ff208",
-      "size": 17374,
-      "normalized_sha256": "9349a87fda2cf7266e8cf16ceda6d01c7171e9660fa737c61193fd71198ff208"
+      "sha256": "98cdaf5b377dac681c7e4b098a4176f3b7630408be03a27a946d50ca3d6c0a9e",
+      "size": 18828,
+      "normalized_sha256": "98cdaf5b377dac681c7e4b098a4176f3b7630408be03a27a946d50ca3d6c0a9e"
     },
     "app/auradsp_app/test/shell_lazy_pages_test.dart": {
       "role": "index",
@@ -3510,9 +4086,9 @@
     },
     "app/auradsp_app/test/visualizer_refactor_test.dart": {
       "role": "index",
-      "sha256": "090d11729de36e7fc740b445e76921785df169ff0d25d7b5b0fee607ca8e9275",
-      "size": 23288,
-      "normalized_sha256": "1ee3bdaf4c85126e93747f09edec86700fb8af4b7c8e196e7a7a12ef0c8872a8"
+      "sha256": "31546db419362d3abf346b842c7b0670a9b64faf8ab803342990c9fb502036a5",
+      "size": 23444,
+      "normalized_sha256": "c11c2eb79a09ce89a4bf1276e0c651c9a75fc361fcadfb62a132e83d3b42c236"
     },
     "app/auradsp_app/test/viz_backend_matrix_test.dart": {
       "role": "index",
@@ -4005,6 +4581,528 @@
       "size": 1073381,
       "normalized_sha256": "8ac72309b612294bc77845225a3a203152eb1a8dda353edc78d32e8f9f181331"
     },
+    "assets/milkdrop/01_cosmic/andromeda_drift.milk": {
+      "role": "index",
+      "sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216",
+      "size": 1780,
+      "normalized_sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216"
+    },
+    "assets/milkdrop/01_cosmic/asteroid_belt.milk": {
+      "role": "index",
+      "sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962",
+      "size": 1778,
+      "normalized_sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962"
+    },
+    "assets/milkdrop/01_cosmic/cosmic_warp.milk": {
+      "role": "index",
+      "sha256": "0c917ede0fd81e320b6ba720c6eb91f99e954b39f15e6b0a11fbc6bb12b78a0c",
+      "size": 1281,
+      "normalized_sha256": "9e1c08a99527e03eb5b3a3767b9ecb5d0cf577e343e91ceebc54984db345e163"
+    },
+    "assets/milkdrop/01_cosmic/nebula_ring.milk": {
+      "role": "index",
+      "sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5",
+      "size": 1775,
+      "normalized_sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5"
+    },
+    "assets/milkdrop/01_cosmic/pulsar_orbit.milk": {
+      "role": "index",
+      "sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e",
+      "size": 1775,
+      "normalized_sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e"
+    },
+    "assets/milkdrop/01_cosmic/quasar_jet.milk": {
+      "role": "index",
+      "sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a",
+      "size": 1773,
+      "normalized_sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a"
+    },
+    "assets/milkdrop/01_cosmic/stellar_tide.milk": {
+      "role": "index",
+      "sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d",
+      "size": 1775,
+      "normalized_sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d"
+    },
+    "assets/milkdrop/01_cosmic/supernova_bloom.milk": {
+      "role": "index",
+      "sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7",
+      "size": 1779,
+      "normalized_sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7"
+    },
+    "assets/milkdrop/02_beat/bass_heartbeat.milk": {
+      "role": "index",
+      "sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1",
+      "size": 1742,
+      "normalized_sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1"
+    },
+    "assets/milkdrop/02_beat/bio_pulsar.milk": {
+      "role": "index",
+      "sha256": "b3aa03ba7dd291eb38fbe5693bc8bbcb54f0c844e3595a91558febfafceea1f1",
+      "size": 1237,
+      "normalized_sha256": "ac0b5bcff9e3bc42fb04484face1a38a945aecaccdb690e6d1878f5ffaceef85"
+    },
+    "assets/milkdrop/02_beat/drop_vortex.milk": {
+      "role": "index",
+      "sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee",
+      "size": 1739,
+      "normalized_sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee"
+    },
+    "assets/milkdrop/02_beat/kick_rings.milk": {
+      "role": "index",
+      "sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c",
+      "size": 1740,
+      "normalized_sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c"
+    },
+    "assets/milkdrop/02_beat/snare_fracture.milk": {
+      "role": "index",
+      "sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9",
+      "size": 1743,
+      "normalized_sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9"
+    },
+    "assets/milkdrop/02_beat/spectrum_ladder.milk": {
+      "role": "index",
+      "sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209",
+      "size": 1745,
+      "normalized_sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209"
+    },
+    "assets/milkdrop/02_beat/tempo_pulses.milk": {
+      "role": "index",
+      "sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb",
+      "size": 1740,
+      "normalized_sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb"
+    },
+    "assets/milkdrop/02_beat/treble_sparks.milk": {
+      "role": "index",
+      "sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176",
+      "size": 1741,
+      "normalized_sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176"
+    },
+    "assets/milkdrop/03_neon/chrome_pulse.milk": {
+      "role": "index",
+      "sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7",
+      "size": 1773,
+      "normalized_sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7"
+    },
+    "assets/milkdrop/03_neon/electric_bloom.milk": {
+      "role": "index",
+      "sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90",
+      "size": 1775,
+      "normalized_sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90"
+    },
+    "assets/milkdrop/03_neon/laser_lanes.milk": {
+      "role": "index",
+      "sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb",
+      "size": 1771,
+      "normalized_sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb"
+    },
+    "assets/milkdrop/03_neon/midnight_signs.milk": {
+      "role": "index",
+      "sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc",
+      "size": 1775,
+      "normalized_sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc"
+    },
+    "assets/milkdrop/03_neon/neon_grid.milk": {
+      "role": "index",
+      "sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443",
+      "size": 1771,
+      "normalized_sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443"
+    },
+    "assets/milkdrop/03_neon/neon_vortex.milk": {
+      "role": "index",
+      "sha256": "5dd360fdfc86237f976c54f5ec367b4411b316313f6bc0ccb15cdefe83c56ea8",
+      "size": 1229,
+      "normalized_sha256": "77af2fe70e8050f6a3cc808a07a0ebab56f7b63c6ff1ce5c5d5f9edf40d6cf98"
+    },
+    "assets/milkdrop/03_neon/synthwave_sun.milk": {
+      "role": "index",
+      "sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d",
+      "size": 1774,
+      "normalized_sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d"
+    },
+    "assets/milkdrop/03_neon/voltage_arcs.milk": {
+      "role": "index",
+      "sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d",
+      "size": 1772,
+      "normalized_sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d"
+    },
+    "assets/milkdrop/04_geometry/crystal_lattice.milk": {
+      "role": "index",
+      "sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7",
+      "size": 1737,
+      "normalized_sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7"
+    },
+    "assets/milkdrop/04_geometry/kaleidoscope.milk": {
+      "role": "index",
+      "sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee",
+      "size": 1734,
+      "normalized_sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee"
+    },
+    "assets/milkdrop/04_geometry/orbital_polygons.milk": {
+      "role": "index",
+      "sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f",
+      "size": 1740,
+      "normalized_sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f"
+    },
+    "assets/milkdrop/04_geometry/radial_mandala.milk": {
+      "role": "index",
+      "sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079",
+      "size": 1736,
+      "normalized_sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079"
+    },
+    "assets/milkdrop/04_geometry/sacred_hex.milk": {
+      "role": "index",
+      "sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8",
+      "size": 1733,
+      "normalized_sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8"
+    },
+    "assets/milkdrop/04_geometry/spiral_grid.milk": {
+      "role": "index",
+      "sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c",
+      "size": 1733,
+      "normalized_sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c"
+    },
+    "assets/milkdrop/04_geometry/tessellation.milk": {
+      "role": "index",
+      "sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2",
+      "size": 1735,
+      "normalized_sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2"
+    },
+    "assets/milkdrop/05_fluid/deep_currents.milk": {
+      "role": "index",
+      "sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5",
+      "size": 1880,
+      "normalized_sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5"
+    },
+    "assets/milkdrop/05_fluid/ink_current.milk": {
+      "role": "index",
+      "sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe",
+      "size": 1879,
+      "normalized_sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe"
+    },
+    "assets/milkdrop/05_fluid/liquid_chrome.milk": {
+      "role": "index",
+      "sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc",
+      "size": 1881,
+      "normalized_sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc"
+    },
+    "assets/milkdrop/05_fluid/plasma_eddy.milk": {
+      "role": "index",
+      "sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca",
+      "size": 1879,
+      "normalized_sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca"
+    },
+    "assets/milkdrop/05_fluid/silk_waves.milk": {
+      "role": "index",
+      "sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58",
+      "size": 1878,
+      "normalized_sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58"
+    },
+    "assets/milkdrop/05_fluid/smoke_ribbon.milk": {
+      "role": "index",
+      "sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454",
+      "size": 1879,
+      "normalized_sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454"
+    },
+    "assets/milkdrop/05_fluid/tidal_flow.milk": {
+      "role": "index",
+      "sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0",
+      "size": 1878,
+      "normalized_sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0"
+    },
+    "assets/milkdrop/06_aurora/aurora_curtain.milk": {
+      "role": "index",
+      "sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c",
+      "size": 1757,
+      "normalized_sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c"
+    },
+    "assets/milkdrop/06_aurora/ion_storm.milk": {
+      "role": "index",
+      "sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de",
+      "size": 1751,
+      "normalized_sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de"
+    },
+    "assets/milkdrop/06_aurora/moonlight_tide.milk": {
+      "role": "index",
+      "sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3",
+      "size": 1756,
+      "normalized_sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3"
+    },
+    "assets/milkdrop/06_aurora/polar_dawn.milk": {
+      "role": "index",
+      "sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf",
+      "size": 1754,
+      "normalized_sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf"
+    },
+    "assets/milkdrop/06_aurora/solar_wind.milk": {
+      "role": "index",
+      "sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54",
+      "size": 1752,
+      "normalized_sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54"
+    },
+    "assets/milkdrop/06_aurora/starfall.milk": {
+      "role": "index",
+      "sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464",
+      "size": 1750,
+      "normalized_sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464"
+    },
+    "assets/milkdrop/06_aurora/twilight_veil.milk": {
+      "role": "index",
+      "sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88",
+      "size": 1755,
+      "normalized_sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88"
+    },
+    "assets/milkdrop/07_fractal/dragon_spiral.milk": {
+      "role": "index",
+      "sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d",
+      "size": 1832,
+      "normalized_sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d"
+    },
+    "assets/milkdrop/07_fractal/fractal_lace.milk": {
+      "role": "index",
+      "sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad",
+      "size": 1832,
+      "normalized_sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad"
+    },
+    "assets/milkdrop/07_fractal/hyperbolic_web.milk": {
+      "role": "index",
+      "sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8",
+      "size": 1834,
+      "normalized_sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8"
+    },
+    "assets/milkdrop/07_fractal/infinite_corridor.milk": {
+      "role": "index",
+      "sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea",
+      "size": 1837,
+      "normalized_sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea"
+    },
+    "assets/milkdrop/07_fractal/julia_echo.milk": {
+      "role": "index",
+      "sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac",
+      "size": 1830,
+      "normalized_sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac"
+    },
+    "assets/milkdrop/07_fractal/mandelbrot_dream.milk": {
+      "role": "index",
+      "sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97",
+      "size": 1837,
+      "normalized_sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97"
+    },
+    "assets/milkdrop/07_fractal/recursive_bloom.milk": {
+      "role": "index",
+      "sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41",
+      "size": 1834,
+      "normalized_sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41"
+    },
+    "assets/milkdrop/08_minimal/horizon.milk": {
+      "role": "index",
+      "sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34",
+      "size": 1629,
+      "normalized_sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34"
+    },
+    "assets/milkdrop/08_minimal/monochrome_line.milk": {
+      "role": "index",
+      "sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b",
+      "size": 1638,
+      "normalized_sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b"
+    },
+    "assets/milkdrop/08_minimal/negative_space.milk": {
+      "role": "index",
+      "sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7",
+      "size": 1636,
+      "normalized_sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7"
+    },
+    "assets/milkdrop/08_minimal/quiet_grid.milk": {
+      "role": "index",
+      "sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da",
+      "size": 1634,
+      "normalized_sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da"
+    },
+    "assets/milkdrop/08_minimal/single_arc.milk": {
+      "role": "index",
+      "sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8",
+      "size": 1634,
+      "normalized_sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8"
+    },
+    "assets/milkdrop/08_minimal/soft_circle.milk": {
+      "role": "index",
+      "sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887",
+      "size": 1633,
+      "normalized_sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887"
+    },
+    "assets/milkdrop/08_minimal/two_points.milk": {
+      "role": "index",
+      "sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5",
+      "size": 1632,
+      "normalized_sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5"
+    },
+    "assets/milkdrop/09_particles/confetti_burst.milk": {
+      "role": "index",
+      "sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4",
+      "size": 1801,
+      "normalized_sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4"
+    },
+    "assets/milkdrop/09_particles/cosmic_rays.milk": {
+      "role": "index",
+      "sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b",
+      "size": 1799,
+      "normalized_sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b"
+    },
+    "assets/milkdrop/09_particles/ember_field.milk": {
+      "role": "index",
+      "sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8",
+      "size": 1799,
+      "normalized_sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8"
+    },
+    "assets/milkdrop/09_particles/firefly_dance.milk": {
+      "role": "index",
+      "sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93",
+      "size": 1800,
+      "normalized_sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93"
+    },
+    "assets/milkdrop/09_particles/rain_of_light.milk": {
+      "role": "index",
+      "sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4",
+      "size": 1800,
+      "normalized_sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4"
+    },
+    "assets/milkdrop/09_particles/sand_storm.milk": {
+      "role": "index",
+      "sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8",
+      "size": 1798,
+      "normalized_sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8"
+    },
+    "assets/milkdrop/09_particles/star_dust.milk": {
+      "role": "index",
+      "sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e",
+      "size": 1797,
+      "normalized_sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e"
+    },
+    "assets/milkdrop/10_retro/analog_sunset.milk": {
+      "role": "index",
+      "sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4",
+      "size": 1739,
+      "normalized_sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4"
+    },
+    "assets/milkdrop/10_retro/crt_dreams.milk": {
+      "role": "index",
+      "sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2",
+      "size": 1738,
+      "normalized_sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2"
+    },
+    "assets/milkdrop/10_retro/oscilloscope_76.milk": {
+      "role": "index",
+      "sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d",
+      "size": 1743,
+      "normalized_sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d"
+    },
+    "assets/milkdrop/10_retro/phosphor_green.milk": {
+      "role": "index",
+      "sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9",
+      "size": 1740,
+      "normalized_sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9"
+    },
+    "assets/milkdrop/10_retro/pixel_dance.milk": {
+      "role": "index",
+      "sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1",
+      "size": 1737,
+      "normalized_sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1"
+    },
+    "assets/milkdrop/10_retro/tape_delay.milk": {
+      "role": "index",
+      "sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b",
+      "size": 1736,
+      "normalized_sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b"
+    },
+    "assets/milkdrop/10_retro/vector_scope.milk": {
+      "role": "index",
+      "sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3",
+      "size": 1738,
+      "normalized_sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3"
+    },
+    "assets/milkdrop/11_dream/floating_city.milk": {
+      "role": "index",
+      "sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0",
+      "size": 1856,
+      "normalized_sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0"
+    },
+    "assets/milkdrop/11_dream/hypnos.milk": {
+      "role": "index",
+      "sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6",
+      "size": 1850,
+      "normalized_sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6"
+    },
+    "assets/milkdrop/11_dream/liquid_dream.milk": {
+      "role": "index",
+      "sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7",
+      "size": 1856,
+      "normalized_sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7"
+    },
+    "assets/milkdrop/11_dream/lucid_tunnel.milk": {
+      "role": "index",
+      "sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595",
+      "size": 1857,
+      "normalized_sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595"
+    },
+    "assets/milkdrop/11_dream/melting_clock.milk": {
+      "role": "index",
+      "sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0",
+      "size": 1858,
+      "normalized_sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0"
+    },
+    "assets/milkdrop/11_dream/surreal_garden.milk": {
+      "role": "index",
+      "sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de",
+      "size": 1857,
+      "normalized_sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de"
+    },
+    "assets/milkdrop/11_dream/velvet_haze.milk": {
+      "role": "index",
+      "sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594",
+      "size": 1855,
+      "normalized_sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594"
+    },
+    "assets/milkdrop/12_mono/chalk_dust.milk": {
+      "role": "index",
+      "sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd",
+      "size": 1668,
+      "normalized_sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd"
+    },
+    "assets/milkdrop/12_mono/graphite.milk": {
+      "role": "index",
+      "sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e",
+      "size": 1666,
+      "normalized_sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e"
+    },
+    "assets/milkdrop/12_mono/lunar_eclipse.milk": {
+      "role": "index",
+      "sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584",
+      "size": 1671,
+      "normalized_sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584"
+    },
+    "assets/milkdrop/12_mono/mono_ink.milk": {
+      "role": "index",
+      "sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529",
+      "size": 1668,
+      "normalized_sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529"
+    },
+    "assets/milkdrop/12_mono/shadow_play.milk": {
+      "role": "index",
+      "sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce",
+      "size": 1670,
+      "normalized_sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce"
+    },
+    "assets/milkdrop/12_mono/silver_halide.milk": {
+      "role": "index",
+      "sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe",
+      "size": 1673,
+      "normalized_sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe"
+    },
+    "assets/milkdrop/12_mono/steel_waves.milk": {
+      "role": "index",
+      "sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a",
+      "size": 1670,
+      "normalized_sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a"
+    },
     "assets/milkdrop/bio_pulsar.milk": {
       "role": "index",
       "sha256": "b3aa03ba7dd291eb38fbe5693bc8bbcb54f0c844e3595a91558febfafceea1f1",
@@ -4083,9 +5181,9 @@
     },
     "core/android/engine/CMakeLists.txt": {
       "role": "index",
-      "sha256": "e6410b722256c1e03aeb67874674cb21e52688e8a59f92c9b466917e3f932e05",
-      "size": 5189,
-      "normalized_sha256": "e6410b722256c1e03aeb67874674cb21e52688e8a59f92c9b466917e3f932e05"
+      "sha256": "fbbc1678d30dfe8d5df9ad14bb6b6c52820669f2dd013673122e52c09eacd7ff",
+      "size": 5787,
+      "normalized_sha256": "fbbc1678d30dfe8d5df9ad14bb6b6c52820669f2dd013673122e52c09eacd7ff"
     },
     "core/android/hal/README.md": {
       "role": "index",
@@ -4101,15 +5199,15 @@
     },
     "core/android/hal/effect/AuradspEngine.cpp": {
       "role": "index",
-      "sha256": "1d9df4cdbc6557b4f26df099dcfe8ffa856ac1eeb66a5aa868298e210c976653",
-      "size": 7560,
-      "normalized_sha256": "1d9df4cdbc6557b4f26df099dcfe8ffa856ac1eeb66a5aa868298e210c976653"
+      "sha256": "c4c0876ef157039befa53076bedae8e1816c22590de48abd8ec3e40c580cfc8b",
+      "size": 9310,
+      "normalized_sha256": "c4c0876ef157039befa53076bedae8e1816c22590de48abd8ec3e40c580cfc8b"
     },
     "core/android/hal/effect/AuradspEngine.h": {
       "role": "index",
-      "sha256": "196f5e70f6ebf9f7a2f82b21902629e586818eef8c0a114629ae883768a25ed4",
-      "size": 2160,
-      "normalized_sha256": "196f5e70f6ebf9f7a2f82b21902629e586818eef8c0a114629ae883768a25ed4"
+      "sha256": "fe9e15119aabe7785895839944755b2d13705dc472b6b57a65f672659ec55b18",
+      "size": 2536,
+      "normalized_sha256": "fe9e15119aabe7785895839944755b2d13705dc472b6b57a65f672659ec55b18"
     },
     "core/android/hal/effect/CMakeLists.txt": {
       "role": "index",
@@ -4185,9 +5283,9 @@
     },
     "core/android/ksu_module/build_module.py": {
       "role": "index",
-      "sha256": "978af6298079e075c83a39934817572c3a84de6b1a35e5c3d89b3040aa5e4de0",
-      "size": 2521,
-      "normalized_sha256": "978af6298079e075c83a39934817572c3a84de6b1a35e5c3d89b3040aa5e4de0"
+      "sha256": "028b6d5a8e9e54787c627a0bf706c833e2735ed1af6d6c1da2263fa01a84e48d",
+      "size": 4295,
+      "normalized_sha256": "028b6d5a8e9e54787c627a0bf706c833e2735ed1af6d6c1da2263fa01a84e48d"
     },
     "core/android/ksu_module/customize.sh": {
       "role": "index",
@@ -4197,9 +5295,9 @@
     },
     "core/android/ksu_module/module.prop": {
       "role": "index",
-      "sha256": "82b73b5772edc2f19c2b12a45770c8a02cfeb57e89c2f253c6473adddf64b977",
-      "size": 575,
-      "normalized_sha256": "82b73b5772edc2f19c2b12a45770c8a02cfeb57e89c2f253c6473adddf64b977"
+      "sha256": "4cab3f491b79f5a435931131c6354f54608d95417bdc245b31ac5cf0312b0ddd",
+      "size": 788,
+      "normalized_sha256": "4cab3f491b79f5a435931131c6354f54608d95417bdc245b31ac5cf0312b0ddd"
     },
     "core/android/ksu_module/post-fs-data.sh": {
       "role": "index",
@@ -4279,6 +5377,12 @@
       "size": 7977,
       "normalized_sha256": "18a3d06bd859658ecd7049cb23e8ea2c341bdd3e874ed4535f58299569fd60a5"
     },
+    "core/android/visualizer/projectm_bridge/CMakeLists.txt": {
+      "role": "index",
+      "sha256": "ad021f606b01b975b35e7eabc636d7fe2afccc8a7d7d41c00a6b4e7bfd83a769",
+      "size": 3004,
+      "normalized_sha256": "ad021f606b01b975b35e7eabc636d7fe2afccc8a7d7d41c00a6b4e7bfd83a769"
+    },
     "core/desktop/linux/CMakeLists.txt": {
       "role": "index",
       "sha256": "7d3e92cf4386c64989dbbe0d2fc00a40df8564e13a61b6e99a34b2ba5ee113f0",
@@ -4299,15 +5403,15 @@
     },
     "core/desktop/visualizer/projectm_bridge/projectm_bridge.cpp": {
       "role": "index",
-      "sha256": "1bda2fa20bbc61e9ae69da52cc9df79445d78d53b1d9ddeaa22339ac19840f36",
-      "size": 39016,
-      "normalized_sha256": "acd7a8cc1bed661917f3bca68e4dd19a552379d2c972f8481350d91787b94490"
+      "sha256": "84b60268891f83d7eeca0fc49412fc2a3e3b575dd6f8c836bc5951acb187b676",
+      "size": 44269,
+      "normalized_sha256": "18fc5430e73c3d7e281bc4f856ca51ef75fdaf93cc2338aabcd1098c440745ca"
     },
     "core/desktop/visualizer/projectm_bridge/projectm_bridge_api.h": {
       "role": "index",
-      "sha256": "437c0fd56d18afc0f76fd9e97abd6bd298af7c53ec33994636794939e3c808f4",
-      "size": 5348,
-      "normalized_sha256": "7c60b410af557a5691d779fbcfeb761428d05f89c7320671c10cf2a42b36a984"
+      "sha256": "cb6fc74fdff055f7dcc867aa85f9d66341d928cd484079c103b3db480b941b6f",
+      "size": 5450,
+      "normalized_sha256": "fa7468dff1665929963c875f6d84559f3384745572fbd32a5ff2bb2349c2e2b4"
     },
     "core/desktop/windows-drivers/01_vaio_driver/AuraDSP_TestSign.cer": {
       "role": "index",
@@ -5336,21 +6440,21 @@
     },
     "docs/20-执行/Android-Next实施方案-2026-12-03.md": {
       "role": "index",
-      "sha256": "ff50b6d3664858050e8724173d74df74763dfd69bdeadc73abc57a69e1002701",
-      "size": 26382,
-      "normalized_sha256": "ff50b6d3664858050e8724173d74df74763dfd69bdeadc73abc57a69e1002701"
+      "sha256": "3e8005f3f8ff7b56130671c8782417080f6d2acb2d7e918921b9818213e14a98",
+      "size": 27039,
+      "normalized_sha256": "3e8005f3f8ff7b56130671c8782417080f6d2acb2d7e918921b9818213e14a98"
     },
     "docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md": {
       "role": "index",
-      "sha256": "1abb2d3944dbae3280fd47e5952f6d23f7bcb0ac712ab9231091802781e19062",
-      "size": 48668,
-      "normalized_sha256": "1abb2d3944dbae3280fd47e5952f6d23f7bcb0ac712ab9231091802781e19062"
+      "sha256": "fd6c64b939003e6ca3e9ed28ac32e6f205743f75fb3c6eed0151a66f05d2b48e",
+      "size": 59651,
+      "normalized_sha256": "417a6b41a5fcc198107223570980721fd0eb660f20b9e4b2fde42c3c26f29250"
     },
     "docs/20-执行/Android测试设备登记-2026-12-03.md": {
       "role": "index",
-      "sha256": "f89a285e7a148f3db64e52bee25d61ce34143cd3d7b239c68a2640529a160ab3",
-      "size": 8974,
-      "normalized_sha256": "f89a285e7a148f3db64e52bee25d61ce34143cd3d7b239c68a2640529a160ab3"
+      "sha256": "7e9b1b5a057c9595a818a981107af35d4ec8ec60d71c12cab3828274688967b2",
+      "size": 11006,
+      "normalized_sha256": "7e9b1b5a057c9595a818a981107af35d4ec8ec60d71c12cab3828274688967b2"
     },
     "docs/20-执行/Liveprog脚本IDE视角重塑与功能升级计划-2026-10-26.md": {
       "role": "index",
@@ -5465,6 +6569,12 @@
       "sha256": "4208ce8ca589cbc348e1f72f0986b53aad20adc06b070db008f5a7d4bea21bb2",
       "size": 13679,
       "normalized_sha256": "d27600515c3cf53e2fadfe092e98e6d7baa32732ac29cf06626422a507a0b56d"
+    },
+    "docs/20-执行/效果器卡片窄屏UI规范-2026-12-04.md": {
+      "role": "index",
+      "sha256": "df6e39d11bdc48419044f41bc065736a2b8e9f0b819a7277dbbbdcfab32e163a",
+      "size": 7882,
+      "normalized_sha256": "df6e39d11bdc48419044f41bc065736a2b8e9f0b819a7277dbbbdcfab32e163a"
     },
     "docs/20-执行/构建与产物规范化-2026-11-05.md": {
       "role": "index",
@@ -7076,9 +8186,9 @@
     },
     "engine/chain/engine_probe.cpp": {
       "role": "index",
-      "sha256": "890e6e452115650bcc5353a5286b5bffc82b2cc733f2c48d2eab207b7f162bb9",
-      "size": 42009,
-      "normalized_sha256": "1322f7b8675690998bdc721a8ac24b1b6d8ae7979b605b743b99b4c93dbf629e"
+      "sha256": "28e8f6e735eed5d90a1bd1930a6768ecedd52c3413e61b004381248206ecf4a5",
+      "size": 42394,
+      "normalized_sha256": "94ba61e00abe798836e30d9c9c20414dc8a512ce683bbeee1a3f98a48d903dcb"
     },
     "engine/chain/engine_viz.cpp": {
       "role": "index",
@@ -7226,9 +8336,9 @@
     },
     "engine/legacy/PATCHES.md": {
       "role": "index",
-      "sha256": "29178477101693d3c15d1db21a4c8b68d31810b1418901525f631ba0a8fad813",
-      "size": 131125,
-      "normalized_sha256": "29178477101693d3c15d1db21a4c8b68d31810b1418901525f631ba0a8fad813"
+      "sha256": "ef98e34d142f5392db4a7e3706e47dbcafc322e13366c747943648493acad371",
+      "size": 132816,
+      "normalized_sha256": "ef98e34d142f5392db4a7e3706e47dbcafc322e13366c747943648493acad371"
     },
     "engine/legacy/cpthread.c": {
       "role": "index",
@@ -7382,9 +8492,9 @@
     },
     "engine/legacy/jdsp/Effects/eel2/nseel-compiler.c": {
       "role": "index",
-      "sha256": "30f06fef618178f7d4b6025fde3ff05ca061cee3dad7cc3f01a0c239bf43995f",
-      "size": 328181,
-      "normalized_sha256": "dd06705a937e98531f01822eaaca1f99d31bf52ff957890b4395b0b55fe637ed"
+      "sha256": "6503af36eb045375a2e9cc25ae90ea8bfb555244b1651955c92956ca9cf29b36",
+      "size": 329267,
+      "normalized_sha256": "14c2ae88a8b9259b421dbafd3a52af3e0fa26678dc86b365a3034f75134dbfb9"
     },
     "engine/legacy/jdsp/Effects/eel2/nseel-ram.c": {
       "role": "index",
@@ -8672,21 +9782,33 @@
     },
     "installer/README.md": {
       "role": "index",
-      "sha256": "ff6f32043f13498e124215b29a3bf2115fd75f8e5062529b6d463dfbb36cb8a1",
-      "size": 10410,
-      "normalized_sha256": "67222d1c51160c6f794782081ce45b9a8eca6d3210ec9254640fcbc291473e10"
+      "sha256": "06f41ca715319cd9c38b14e6d716fdc986d272c032d3b30cd8ce8bbbc2bd058c",
+      "size": 11714,
+      "normalized_sha256": "b0d188db2dd2de39889850407344b806210d9ed5752d0c6a2f2df962ef81d77d"
     },
     "installer/android/README.md": {
       "role": "index",
-      "sha256": "08410923feda05b7375da7e07b2945f362d5a20166c47a390b37b3150a2f2750",
-      "size": 1941,
-      "normalized_sha256": "fc417226000350fa910e60933ec8878e72345259ddbb4c2c9d9fe433ac3efc78"
+      "sha256": "f86a93c882ad8741efb1da978dc54a3988adf31cb849916e81eb96314f64917d",
+      "size": 6189,
+      "normalized_sha256": "f86a93c882ad8741efb1da978dc54a3988adf31cb849916e81eb96314f64917d"
+    },
+    "installer/android/pack.py": {
+      "role": "index",
+      "sha256": "56c5f03f94307937fef2252782043ec382e904d224259b76fcc3db100ff4b165",
+      "size": 1342,
+      "normalized_sha256": "56c5f03f94307937fef2252782043ec382e904d224259b76fcc3db100ff4b165"
+    },
+    "installer/android/pack.sh": {
+      "role": "index",
+      "sha256": "2369b5b2c630ad393baef876be76f141b1cc59f87ba1ea10af86457a98d94a8d",
+      "size": 370,
+      "normalized_sha256": "2369b5b2c630ad393baef876be76f141b1cc59f87ba1ea10af86457a98d94a8d"
     },
     "installer/docs/01_distribution_architecture.md": {
       "role": "index",
-      "sha256": "0b636de2f4ee0d58807fe456ab46b2d5bf28b537b8f8a2911c0dd84d3165c49a",
-      "size": 15492,
-      "normalized_sha256": "1dad4768b0da2982bcb12771b3e052a7b426ee7cd707b1c5b71f5a68e7f00538"
+      "sha256": "3e7ea07eb046956282173a1547c0d0b21d15ca6f52c855c54731be073c0e980e",
+      "size": 16310,
+      "normalized_sha256": "a5d3919014937bf8661907f55e2dbab6a5728b38ea6f3599f0e973cb914fdb76"
     },
     "installer/docs/02_windows_installer_design.md": {
       "role": "index",
@@ -8702,9 +9824,9 @@
     },
     "installer/docs/04_mobile_macos_spec.md": {
       "role": "index",
-      "sha256": "71d2b5a7bd19824318ab8237cc43c6727b610ea5aa877bd71576ce9ff7d2b677",
-      "size": 3870,
-      "normalized_sha256": "d81711c0a971585f4745bf21a60002603861cf48d3fe738e18e76b5597d77090"
+      "sha256": "7765e3dba48b1994d3423f5d6635d01a19a6a7e991209024a0ac48032c70e62d",
+      "size": 4913,
+      "normalized_sha256": "4cbd037a5ae93e35f5ae42a6e3f71a09ffb2fe17aef473698ade0eb1f2bb69a0"
     },
     "installer/docs/05_installer设计与实施规划-2026-11-06.md": {
       "role": "index",
@@ -8720,9 +9842,9 @@
     },
     "installer/docs/07_打包工具链分层与发布编排-2026-11-20.md": {
       "role": "index",
-      "sha256": "05c8d89d29707f56820818e913d65494cb93b3d796ea8ed19c53022e72d90825",
-      "size": 19244,
-      "normalized_sha256": "05c8d89d29707f56820818e913d65494cb93b3d796ea8ed19c53022e72d90825"
+      "sha256": "b6a6fd05e272b1586386ad94d37d8dba0248fa170138980f7a4f997aca5875d0",
+      "size": 21473,
+      "normalized_sha256": "b6a6fd05e272b1586386ad94d37d8dba0248fa170138980f7a4f997aca5875d0"
     },
     "installer/linux/README.md": {
       "role": "index",
@@ -8862,6 +9984,42 @@
       "size": 1736,
       "normalized_sha256": "26dcbe626d0cbcb830b664ea669dbc0bafc7e7a0c9905afadfe2a5b4de5a2d98"
     },
+    "installer/packkit/android/__init__.py": {
+      "role": "index",
+      "sha256": "057c9b7ebf2e8e073c45af6b1b48c43893fc386a15deba58ede4131def57ec25",
+      "size": 671,
+      "normalized_sha256": "057c9b7ebf2e8e073c45af6b1b48c43893fc386a15deba58ede4131def57ec25"
+    },
+    "installer/packkit/android/artifacts.py": {
+      "role": "index",
+      "sha256": "93cb2fd042a92f79497305caee4a8884681c8b5bf0ae69d7cd4a333c9da7fa3e",
+      "size": 12974,
+      "normalized_sha256": "93cb2fd042a92f79497305caee4a8884681c8b5bf0ae69d7cd4a333c9da7fa3e"
+    },
+    "installer/packkit/android/build.py": {
+      "role": "index",
+      "sha256": "043892d2fc61c8ecfdc7b18b592257662670b938a41a3b82b3c5c05aca65af26",
+      "size": 2881,
+      "normalized_sha256": "043892d2fc61c8ecfdc7b18b592257662670b938a41a3b82b3c5c05aca65af26"
+    },
+    "installer/packkit/android/cli.py": {
+      "role": "index",
+      "sha256": "138e9207b9ef807d0f6d7209161a05034481bdb42b5d7ac2eb6a4a9cfac317e9",
+      "size": 8751,
+      "normalized_sha256": "138e9207b9ef807d0f6d7209161a05034481bdb42b5d7ac2eb6a4a9cfac317e9"
+    },
+    "installer/packkit/android/release_plan.py": {
+      "role": "index",
+      "sha256": "0ea7261943af166addabb20d03a479805051678f80e9c662113f4ebdfd03b91e",
+      "size": 8304,
+      "normalized_sha256": "0ea7261943af166addabb20d03a479805051678f80e9c662113f4ebdfd03b91e"
+    },
+    "installer/packkit/android/signing.py": {
+      "role": "index",
+      "sha256": "567993dc0a8c30fd1bdd7e6b936ebb86b7c88bcf19d8038982db650c483db9e0",
+      "size": 7417,
+      "normalized_sha256": "567993dc0a8c30fd1bdd7e6b936ebb86b7c88bcf19d8038982db650c483db9e0"
+    },
     "installer/packkit/archives.py": {
       "role": "index",
       "sha256": "8e22dcfedad85f06d7dff6a558416666c2d84cd110d8cdd022f8c6bba97ef8ce",
@@ -8972,21 +10130,21 @@
     },
     "installer/packkit/naming.py": {
       "role": "index",
-      "sha256": "b3601305186cf066d032cd0437fae10e8cae878628619659253683099ddf9e7b",
-      "size": 5666,
-      "normalized_sha256": "b3601305186cf066d032cd0437fae10e8cae878628619659253683099ddf9e7b"
+      "sha256": "1c3a79fe1671cd0c4e0ff74b5b03363f53775f4f931c2a8a9e871b231fd1b24f",
+      "size": 7254,
+      "normalized_sha256": "1c3a79fe1671cd0c4e0ff74b5b03363f53775f4f931c2a8a9e871b231fd1b24f"
     },
     "installer/packkit/paths.py": {
       "role": "index",
-      "sha256": "d4f051d811e9f69e3ea2e3e255649ce09b991f45ccdf00bbc906cd49cf49c286",
-      "size": 2681,
-      "normalized_sha256": "d4f051d811e9f69e3ea2e3e255649ce09b991f45ccdf00bbc906cd49cf49c286"
+      "sha256": "0084e41bd56911737f143f9e86573257fe35adb6a18b7d91e6076dd6670cea3a",
+      "size": 3358,
+      "normalized_sha256": "0084e41bd56911737f143f9e86573257fe35adb6a18b7d91e6076dd6670cea3a"
     },
     "installer/packkit/release_api.py": {
       "role": "index",
-      "sha256": "3b50ccec2181ec20a15d83e378cfe28c7a8efb31311d9a66dd65b431df5dbc32",
-      "size": 3311,
-      "normalized_sha256": "3b50ccec2181ec20a15d83e378cfe28c7a8efb31311d9a66dd65b431df5dbc32"
+      "sha256": "4920d9c315b0c93f256f9e91b00fa9529663e98a8635f11ef998c4d97649f86b",
+      "size": 3309,
+      "normalized_sha256": "4920d9c315b0c93f256f9e91b00fa9529663e98a8635f11ef998c4d97649f86b"
     },
     "installer/packkit/resources.py": {
       "role": "index",
@@ -9074,9 +10232,9 @@
     },
     "installer/release.py": {
       "role": "index",
-      "sha256": "f733fcdb1c033db4d0af201eeb9953ec830db6a67d6507125d9a35ca9744d737",
-      "size": 15282,
-      "normalized_sha256": "f733fcdb1c033db4d0af201eeb9953ec830db6a67d6507125d9a35ca9744d737"
+      "sha256": "c0b72988cc6d346548ec581cfee27e0bf2dbf0c94f3961106c6aad7ad2d99566",
+      "size": 16077,
+      "normalized_sha256": "c0b72988cc6d346548ec581cfee27e0bf2dbf0c94f3961106c6aad7ad2d99566"
     },
     "installer/shared/README.md": {
       "role": "index",
@@ -9498,9 +10656,9 @@
     },
     "promo-site/DESIGN.md": {
       "role": "index",
-      "sha256": "792053cc3a784a1c10b269b23d39d63eb4677f244934d762021d0fe5634de1b6",
-      "size": 17219,
-      "normalized_sha256": "792053cc3a784a1c10b269b23d39d63eb4677f244934d762021d0fe5634de1b6"
+      "sha256": "dec245c16a13cb40d54379e998e2d6b4ce8b2309cbfc11d76e4f3842a6e970d7",
+      "size": 18179,
+      "normalized_sha256": "dec245c16a13cb40d54379e998e2d6b4ce8b2309cbfc11d76e4f3842a6e970d7"
     },
     "promo-site/assets/css/base.css": {
       "role": "index",
@@ -9640,9 +10798,9 @@
     },
     "promo-site/assets/js/docs-extra.js": {
       "role": "index",
-      "sha256": "fe63d70f1524344c041ad0f384c601288fb4090e85eba72023f11f1dce7c8c02",
-      "size": 57538,
-      "normalized_sha256": "fe63d70f1524344c041ad0f384c601288fb4090e85eba72023f11f1dce7c8c02"
+      "sha256": "e72c794b631f69a0a3154a6c27bf2dd953b05cc38099496b671eb6c45c101f5d",
+      "size": 58120,
+      "normalized_sha256": "e72c794b631f69a0a3154a6c27bf2dd953b05cc38099496b671eb6c45c101f5d"
     },
     "promo-site/assets/js/product.js": {
       "role": "index",
@@ -9664,9 +10822,9 @@
     },
     "promo-site/assets/js/site.js": {
       "role": "index",
-      "sha256": "dc8945f95d22dcc4fe07361871d5110fdb67e3494a53bd04ca3f6b7a67aa98d7",
-      "size": 136308,
-      "normalized_sha256": "dc8945f95d22dcc4fe07361871d5110fdb67e3494a53bd04ca3f6b7a67aa98d7"
+      "sha256": "73a1652ba4e255602a35ab433313bda490ad9d251f91190f9a9afa560d3b3498",
+      "size": 137741,
+      "normalized_sha256": "73a1652ba4e255602a35ab433313bda490ad9d251f91190f9a9afa560d3b3498"
     },
     "promo-site/assets/vendor/three/LICENSE": {
       "role": "index",
@@ -9694,9 +10852,9 @@
     },
     "promo-site/index.html": {
       "role": "index",
-      "sha256": "1f7b130d5569e33d68f357b1b8260e66abab47c52fbac32595c3284ee2291f9a",
-      "size": 53642,
-      "normalized_sha256": "af93ee8532cd9babe29bf46e02bc35f447d716fbad3b4dbcc61dde863edbcff3"
+      "sha256": "ab0f7244645dc5b726e4f6b29a48719cf5efde447d4f5fd6a1fc5a9d143e2ae6",
+      "size": 53758,
+      "normalized_sha256": "582beac8e1a90e554aa23d3ea1d218493b775d43051905585081acb5aa170394"
     },
     "promo-site/promo-site-old.tar.gz": {
       "role": "index",
@@ -11513,9 +12671,9 @@
     },
     "test/runner.py": {
       "role": "index",
-      "sha256": "082b8a755d3e83bcc95dd060c834097f8f086ab5850d4bb378eda00dde8f2e6e",
-      "size": 50648,
-      "normalized_sha256": "082b8a755d3e83bcc95dd060c834097f8f086ab5850d4bb378eda00dde8f2e6e"
+      "sha256": "19f45f6367011adf43e7013deb5ecee6330db2434964f0d7304ea694c3df0ab0",
+      "size": 52368,
+      "normalized_sha256": "19f45f6367011adf43e7013deb5ecee6330db2434964f0d7304ea694c3df0ab0"
     },
     "test/smoke/_tmpcleanup.py": {
       "role": "index",
@@ -11603,9 +12761,15 @@
     },
     "test/smoke/smoke_android_capture.py": {
       "role": "index",
-      "sha256": "57fb3ab007a4b5fa44a4c62e0f42f37030a5f5d89155a554f532d5f6bb601f7e",
-      "size": 17736,
-      "normalized_sha256": "57fb3ab007a4b5fa44a4c62e0f42f37030a5f5d89155a554f532d5f6bb601f7e"
+      "sha256": "713ec75bc0b01facac74db5f8f88d571018157e4b6c072103261698bc3f9446e",
+      "size": 20225,
+      "normalized_sha256": "713ec75bc0b01facac74db5f8f88d571018157e4b6c072103261698bc3f9446e"
+    },
+    "test/smoke/smoke_android_installer_contract.py": {
+      "role": "index",
+      "sha256": "79015ab2e6042aaedc4d23282d87f7d8d3579f138f03a6155a92c98eaef3b9e9",
+      "size": 8089,
+      "normalized_sha256": "79015ab2e6042aaedc4d23282d87f7d8d3579f138f03a6155a92c98eaef3b9e9"
     },
     "test/smoke/smoke_android_resource_pack.py": {
       "role": "index",
@@ -11885,9 +13049,9 @@
     },
     "test/smoke/smoke_ci_workflow.py": {
       "role": "index",
-      "sha256": "b73cf1fea4db06e46840631ca10411df425c4f50cd4bd138047f377b3c8a63eb",
-      "size": 3267,
-      "normalized_sha256": "b73cf1fea4db06e46840631ca10411df425c4f50cd4bd138047f377b3c8a63eb"
+      "sha256": "3e5f09afbaf963edd3a991733eec7702775fa4553641fdf53c0a4ea5dca99744",
+      "size": 4242,
+      "normalized_sha256": "3e5f09afbaf963edd3a991733eec7702775fa4553641fdf53c0a4ea5dca99744"
     },
     "test/smoke/smoke_comp.py": {
       "role": "index",
@@ -12315,6 +13479,12 @@
       "size": 10292,
       "normalized_sha256": "e12720cc3aabeb64ac9261ffe72fac7f9acbf97ba3d8bc28013c7be48a81db0c"
     },
+    "test/smoke/smoke_liveprog_iir_guard.py": {
+      "role": "index",
+      "sha256": "5b7aec0b9c315ed944f1dcfefaa37108059d0dfbfd151d8051d7630578b6dfce",
+      "size": 8628,
+      "normalized_sha256": "5b7aec0b9c315ed944f1dcfefaa37108059d0dfbfd151d8051d7630578b6dfce"
+    },
     "test/smoke/smoke_liveprog_mc.py": {
       "role": "index",
       "sha256": "8feb817b85749c4d4cd7490aedacaa0e8bb3039d29cdcb907d6162e6b880e432",
@@ -12617,9 +13787,9 @@
     },
     "test/smoke/smoke_projectm_bridge_runtime.py": {
       "role": "index",
-      "sha256": "9b7471997578454d31fb59e8ef561bd45ac7c589cf697c8402b1bffeb151fe2e",
-      "size": 31385,
-      "normalized_sha256": "6f7d0788b28b19f0b7b4d4b2a1ab07b550c8c7fbddc7815bafc9a00fcafaa855"
+      "sha256": "03f558a3f648009085c29cfb70e534881f825ddc7c7f5d83cae547cf15ee8934",
+      "size": 32198,
+      "normalized_sha256": "f6f71d4cfc671219f8181c1b2102b7e937012970ec47554f8d2979fb52daebe6"
     },
     "test/smoke/smoke_ps1_bom.py": {
       "role": "index",
@@ -12731,9 +13901,9 @@
     },
     "test/smoke/smoke_runner_registry.py": {
       "role": "index",
-      "sha256": "927348613884b406e794568360e1a3512ea610385b0430b9e279eecb1f87c908",
-      "size": 3328,
-      "normalized_sha256": "837fdf023d6a870bddb7bc01a7f3f3ca064e24be653ec414463aeb1c9574deb3"
+      "sha256": "4b95773c73ce8a6fa9e993218459dc60e62dae38e879a4c56773d67086ca61f5",
+      "size": 3966,
+      "normalized_sha256": "123775e6b23e0191339c343e09300333ed1a41671a4ef0dd3b8513ae04c56ffb"
     },
     "test/smoke/smoke_shelf.py": {
       "role": "index",
@@ -13187,9 +14357,9 @@
     },
     "tools/bin/run_dart_tests.py": {
       "role": "index",
-      "sha256": "bb616a4003fa812fdb8f86e52adfd89f0fc08ca7fac77bf596a10d5d1f0f30d8",
-      "size": 6840,
-      "normalized_sha256": "bb616a4003fa812fdb8f86e52adfd89f0fc08ca7fac77bf596a10d5d1f0f30d8"
+      "sha256": "aa557a25b4d6a32450914ad629ea9dc0864072a407b1cc4ef5964735c7d55820",
+      "size": 7789,
+      "normalized_sha256": "aa557a25b4d6a32450914ad629ea9dc0864072a407b1cc4ef5964735c7d55820"
     },
     "tools/bin/run_tests.py": {
       "role": "index",
