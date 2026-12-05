@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-05T14:06:56Z",
+  "updated_at": "2026-12-05T14:40:33Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -191,9 +191,9 @@
     },
     ".ai/memory/2026-12-05.md": {
       "role": "index",
-      "sha256": "4b8e1c8a305f3c59fdde62f2f4a454833a75132767ad9177dec2b9bc3b98cd5d",
-      "size": 6878,
-      "normalized_sha256": "4b8e1c8a305f3c59fdde62f2f4a454833a75132767ad9177dec2b9bc3b98cd5d"
+      "sha256": "548e1b64b80c19125ea668cb125afb49379e37deb8b1f786ffbafd1cc5f2d265",
+      "size": 9098,
+      "normalized_sha256": "548e1b64b80c19125ea668cb125afb49379e37deb8b1f786ffbafd1cc5f2d265"
     },
     ".ai/memory/MEMORY.md": {
       "role": "index",
@@ -293,9 +293,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f4166a4c0a17064a81c4d92cb85002678234b76c606df3a9cf96fb7e7923fcf8",
-      "size": 790408,
-      "normalized_sha256": "f4166a4c0a17064a81c4d92cb85002678234b76c606df3a9cf96fb7e7923fcf8"
+      "sha256": "f81b7e326173c988cba6d8433ede06effffbf8ae5db4b171b7a2063ea114dc6d",
+      "size": 791834,
+      "normalized_sha256": "f81b7e326173c988cba6d8433ede06effffbf8ae5db4b171b7a2063ea114dc6d"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -6470,9 +6470,9 @@
     },
     "docs/20-执行/Android测试设备登记-2026-12-03.md": {
       "role": "index",
-      "sha256": "7e9b1b5a057c9595a818a981107af35d4ec8ec60d71c12cab3828274688967b2",
-      "size": 11006,
-      "normalized_sha256": "7e9b1b5a057c9595a818a981107af35d4ec8ec60d71c12cab3828274688967b2"
+      "sha256": "b8651ddd3cf5095e46011119617e1b71ff32b5e45bab42759df8ab0b9b6eee92",
+      "size": 13211,
+      "normalized_sha256": "b8651ddd3cf5095e46011119617e1b71ff32b5e45bab42759df8ab0b9b6eee92"
     },
     "docs/20-执行/Liveprog脚本IDE视角重塑与功能升级计划-2026-10-26.md": {
       "role": "index",
@@ -6554,9 +6554,9 @@
     },
     "docs/20-执行/五域审查复核与修复计划-2026-12-05.md": {
       "role": "index",
-      "sha256": "9b8069655959af204f325abd4ec67ad396db02445e08864df1ca45288b6b275b",
-      "size": 47898,
-      "normalized_sha256": "9b8069655959af204f325abd4ec67ad396db02445e08864df1ca45288b6b275b"
+      "sha256": "fb0eea3a9b4ccfe165d936e3b908e32658ace31780f9d79ce0cc6e29e7bd943d",
+      "size": 49803,
+      "normalized_sha256": "fb0eea3a9b4ccfe165d936e3b908e32658ace31780f9d79ce0cc6e29e7bd943d"
     },
     "docs/20-执行/代码审查与整改Spec-2026-10-13.md": {
       "role": "index",
@@ -12612,6 +12612,12 @@
       "sha256": "11067c6c54e7bcb1cbfb02a2253d01902d3ab2ff46c468513661a6278fb3b1ac",
       "size": 7252,
       "normalized_sha256": "11067c6c54e7bcb1cbfb02a2253d01902d3ab2ff46c468513661a6278fb3b1ac"
+    },
+    "test/date/2026-12-05/hal-lock-model-accept/README.md": {
+      "role": "index",
+      "sha256": "3afbc292fe35b114ec03f6004266095a1b4150f449d85cddb2cf2bcf71d081a2",
+      "size": 8032,
+      "normalized_sha256": "3afbc292fe35b114ec03f6004266095a1b4150f449d85cddb2cf2bcf71d081a2"
     },
     "test/engine_artifact.py": {
       "role": "index",
