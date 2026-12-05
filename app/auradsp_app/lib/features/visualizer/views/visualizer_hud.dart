@@ -90,6 +90,61 @@ class _VisualizerHudState extends State<VisualizerHud> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    // 预设按分类分组：分类标题作为二级菜单分组行，预设仍可点选。
+    final milkdropGroups = <String, List<MilkdropPreset>>{};
+    for (final preset in widget.milkdropPresets ?? const <MilkdropPreset>[]) {
+      milkdropGroups
+          .putIfAbsent(preset.category.trim(), () => <MilkdropPreset>[])
+          .add(preset);
+    }
+    final milkdropItems = <Widget>[];
+    if (milkdropGroups.isEmpty) {
+      milkdropItems.add(
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            l.visualizerMilkdropPresetEmpty,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: p.textDim),
+          ),
+        ),
+      );
+    } else {
+      for (final group in milkdropGroups.entries) {
+        if (group.key.isNotEmpty) {
+          milkdropItems.add(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 2),
+              child: Text(
+                MilkdropLibrary.prettyFolderLabel(group.key),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                  color: p.textDim,
+                ),
+              ),
+            ),
+          );
+        }
+        for (final preset in group.value) {
+          milkdropItems.add(
+            MilkdropPresetMenuItem(
+              preset: preset,
+              isSelected:
+                  widget.config.style == VisualizerStyle.projectM &&
+                  ((widget.config.milkdropPresetPath == preset.filePath) ||
+                      (widget.config.milkdropPresetPath == null &&
+                          preset == widget.milkdropPresets!.first)),
+              onTap: () {
+                widget.onSelectMilkdropPreset?.call(preset);
+                _closeMenu();
+              },
+            ),
+          );
+        }
+      }
+    }
 
     return AnimatedSlide(
       offset: widget.visible ? Offset.zero : const Offset(0, 0.18),
@@ -186,7 +241,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                           title: l.visualizerCategoryMilkdrop,
                                           count:
                                               widget.milkdropPresets?.length ??
-                                              3,
+                                              0,
                                           selected: _categoryTab == 1,
                                           onTap: () =>
                                               setState(() => _categoryTab = 1),
@@ -238,58 +293,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                                 child: Column(
                                                   mainAxisSize:
                                                       MainAxisSize.min,
-                                                  children: [
-                                                    if (widget.milkdropPresets !=
-                                                            null &&
-                                                        widget
-                                                            .milkdropPresets!
-                                                            .isNotEmpty)
-                                                      for (final preset
-                                                          in widget
-                                                              .milkdropPresets!)
-                                                        MilkdropPresetMenuItem(
-                                                          preset: preset,
-                                                          isSelected:
-                                                              widget
-                                                                      .config
-                                                                      .style ==
-                                                                  VisualizerStyle
-                                                                      .projectM &&
-                                                              ((widget
-                                                                          .config
-                                                                          .milkdropPresetPath ==
-                                                                      preset
-                                                                          .filePath) ||
-                                                                  (widget.config.milkdropPresetPath ==
-                                                                          null &&
-                                                                      preset ==
-                                                                          widget
-                                                                              .milkdropPresets!
-                                                                              .first)),
-                                                          onTap: () {
-                                                            widget
-                                                                .onSelectMilkdropPreset
-                                                                ?.call(preset);
-                                                            _closeMenu();
-                                                          },
-                                                        )
-                                                    else
-                                                      Padding(
-                                                        padding:
-                                                            const EdgeInsets.all(
-                                                              12,
-                                                            ),
-                                                        child: Text(
-                                                          l.visualizerMilkdropPresetEmpty,
-                                                          textAlign:
-                                                              TextAlign.center,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            color: p.textDim,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                  ],
+                                                  children: [...milkdropItems],
                                                 ),
                                               ),
                                             ),
@@ -485,15 +489,16 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           },
                           onTap: () {
                             _closeMenu();
-                            widget.onDisplayModeChanged(switch (
-                                widget.displayMode) {
-                              VisualizerDisplayMode.restore =>
-                                VisualizerDisplayMode.stage,
-                              VisualizerDisplayMode.stage =>
-                                VisualizerDisplayMode.immersive,
-                              VisualizerDisplayMode.immersive =>
-                                VisualizerDisplayMode.restore,
-                            });
+                            widget.onDisplayModeChanged(
+                              switch (widget.displayMode) {
+                                VisualizerDisplayMode.restore =>
+                                  VisualizerDisplayMode.stage,
+                                VisualizerDisplayMode.stage =>
+                                  VisualizerDisplayMode.immersive,
+                                VisualizerDisplayMode.immersive =>
+                                  VisualizerDisplayMode.restore,
+                              },
+                            );
                           },
                         ),
                       ];

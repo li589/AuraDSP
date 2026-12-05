@@ -42,8 +42,7 @@ class MilkdropLibraryDialog extends StatefulWidget {
 }
 
 class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
-  late final List<String> _userDirs =
-      List<String>.from(widget.initialUserDirs);
+  late final List<String> _userDirs = List<String>.from(widget.initialUserDirs);
   late List<MilkdropFolder> _roots;
 
   // _scan 经 l10nOf(context) 读继承部件，禁止在 initState 内调用
@@ -58,11 +57,11 @@ class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
   }
 
   List<MilkdropFolder> _scan() => MilkdropRoots.build(
-        builtinDir: widget.builtinDir,
-        userDirs: _userDirs,
-        lister: widget.lister,
-        builtinRootLabel: l10nOf(context).milkdropBuiltinRoot,
-      );
+    builtinDir: widget.builtinDir,
+    userDirs: _userDirs,
+    lister: widget.lister,
+    builtinRootLabel: l10nOf(context).milkdropBuiltinRoot,
+  );
 
   void _mutateDirs(void Function(List<String> dirs) change) {
     setState(() {
@@ -85,12 +84,20 @@ class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l = l10nOf(context);
+    // 弹窗尺寸随窗口自适应：宽屏放得下根列 + 两级目录 + 预设列，
+    // 窄屏收缩；高度受限时由级联菜单各列内部滚动，操作栏不再
+    // 压在列表最后几行上（截图中的 12_mono 被裁切问题）。
+    final media = MediaQuery.sizeOf(context);
+    final dialogWidth = (media.width - 96).clamp(240.0, 840.0);
+    final dialogHeight = (media.height - 220).clamp(180.0, 620.0);
     return AlertDialog(
       title: Text(l.milkdropLibraryTitle),
-      contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       content: SizedBox(
-        width: 560,
-        height: 360,
+        width: dialogWidth,
+        height: dialogHeight,
         child: _roots.isEmpty
             ? Center(child: Text(l.milkdropEmptyLibrary))
             : MilkdropCascadeMenu(
@@ -99,9 +106,8 @@ class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
                   Navigator.of(context).pop(entry);
                   widget.onPick(entry);
                 },
-                onRemoveRoot: (folder) => _mutateDirs(
-                  (dirs) => dirs.remove(folder.path),
-                ),
+                onRemoveRoot: (folder) =>
+                    _mutateDirs((dirs) => dirs.remove(folder.path)),
               ),
       ),
       actions: [
@@ -114,10 +120,7 @@ class _MilkdropLibraryDialogState extends State<MilkdropLibraryDialog> {
           ),
         TextButton(
           onPressed: () => Navigator.of(context).maybePop(),
-          child: Text(
-            l.milkdropClose,
-            style: theme.textTheme.labelLarge,
-          ),
+          child: Text(l.milkdropClose, style: theme.textTheme.labelLarge),
         ),
       ],
     );

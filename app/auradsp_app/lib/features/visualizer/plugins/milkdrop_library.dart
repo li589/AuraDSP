@@ -105,7 +105,41 @@ abstract final class MilkdropLibrary {
     for (final preset in presets) {
       if (preset.filePath == path) return preset.name;
     }
+    // 旧会话恢复的 builtin:id 不在扫描表内（表里是真实文件路径），
+    // 但仍要显示声明名，而不是把伪路径原样上屏。
+    if (MilkdropPreset.isBuiltinPath(path)) {
+      for (final legacy in MilkdropPreset.builtInPresets) {
+        if (legacy.filePath == path) return legacy.name;
+      }
+    }
     return displayName(path);
+  }
+
+  /// 文件夹显示名：去掉 `01_` 这类排序前缀、下划线/连字符转空格并
+  /// 首字母大写。只影响显示，路径与持久化仍用原始目录名。
+  static String prettyFolderLabel(String raw) {
+    final parts = raw
+        .split(RegExp(r'[\\/]'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty);
+    final labels = <String>[];
+    for (final part in parts) {
+      var s = part.replaceFirst(RegExp(r'^\d+[_\-\s]+'), '');
+      if (s.isEmpty) s = part;
+      s = s.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+      if (s.isEmpty) {
+        labels.add(part);
+        continue;
+      }
+      labels.add(
+        s
+            .split(' ')
+            .where((w) => w.isNotEmpty)
+            .map((w) => w[0].toUpperCase() + w.substring(1))
+            .join(' '),
+      );
+    }
+    return labels.isEmpty ? raw : labels.join(' / ');
   }
 
   /// 扫描一棵目录树。[depth] 从 0 起，达到 [maxFolderDepth] 后不再进入子目录。

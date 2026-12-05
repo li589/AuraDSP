@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
+import '../../../core/io/builtin_dirs.dart';
 import '../../../core/path_memory.dart';
 import '../../../core/selection/resource_picker.dart';
 import '../../../platform/platform_profile.dart';
@@ -69,8 +70,9 @@ class VisualizerConfigDrawer extends StatelessWidget {
     // 一个置顶项（名字走 labelFor 单一真相），不变量在抽屉本地
     // 闭合，不依赖各生产方维护该表。
     final rawPresetPath = config.milkdropPresetPath;
-    final dropdownPath =
-        (rawPresetPath == null || rawPresetPath.isEmpty) ? null : rawPresetPath;
+    final dropdownPath = (rawPresetPath == null || rawPresetPath.isEmpty)
+        ? null
+        : rawPresetPath;
     final dropdownPresets = <MilkdropPreset>[
       if (dropdownPath != null &&
           milkdropPresets != null &&
@@ -81,6 +83,14 @@ class VisualizerConfigDrawer extends StatelessWidget {
         ),
       ...?milkdropPresets,
     ];
+    // 二级菜单分组：分类标题作为不可选的分隔项，预设仍按分类顺序
+    // 排列。导入的嵌套目录脚本带 category，扁平目录/历史合成项为空。
+    final groupedMilkdrop = <String, List<MilkdropPreset>>{};
+    for (final pr in dropdownPresets) {
+      groupedMilkdrop
+          .putIfAbsent(pr.category.trim(), () => <MilkdropPreset>[])
+          .add(pr);
+    }
     // 桌面保持 320 逻辑像素；窄屏按 90% 宽度收缩，避免手机端溢出
     final drawerWidth = math.min(320.0, MediaQuery.sizeOf(context).width * 0.9);
 
@@ -166,8 +176,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           selected: {scopePreset},
                           style: const ButtonStyle(
                             visualDensity: VisualDensity.compact,
-                            tapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           onSelectionChanged: (val) =>
                               onScopeChanged?.call(val.first),
@@ -386,9 +395,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                   // R6（2026-10-31）：在线歌词来源可选（默认自动依次回退）
                   VisualizerLyricsSourcePicker(
                     value: config.lyricsSource,
-                    onChanged: (source) => onConfigChanged(
-                      config.copyWith(lyricsSource: source),
-                    ),
+                    onChanged: (source) =>
+                        onConfigChanged(config.copyWith(lyricsSource: source)),
                   ),
 
                   // 5. MilkDrop 预设 (projectM)
@@ -401,12 +409,18 @@ class VisualizerConfigDrawer extends StatelessWidget {
                     const SizedBox(height: 8),
                     // MilkDrop 硬件加速/内置模拟诚实状态徽标
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
-                        color: (isProjectMNativeActive ? p.accent : p.textDim).withValues(alpha: 0.12),
+                        color: (isProjectMNativeActive ? p.accent : p.textDim)
+                            .withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(AuraRadius.xs),
                         border: Border.all(
-                          color: (isProjectMNativeActive ? p.accent : p.hairline).withValues(alpha: 0.4),
+                          color:
+                              (isProjectMNativeActive ? p.accent : p.hairline)
+                                  .withValues(alpha: 0.4),
                           width: 0.8,
                         ),
                       ),
@@ -418,9 +432,13 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           Row(
                             children: [
                               Icon(
-                                isProjectMNativeActive ? Icons.bolt_rounded : Icons.info_outline_rounded,
+                                isProjectMNativeActive
+                                    ? Icons.bolt_rounded
+                                    : Icons.info_outline_rounded,
                                 size: 14,
-                                color: isProjectMNativeActive ? p.accent : p.textDim,
+                                color: isProjectMNativeActive
+                                    ? p.accent
+                                    : p.textDim,
                               ),
                               const SizedBox(width: 6),
                               Expanded(
@@ -430,7 +448,9 @@ class VisualizerConfigDrawer extends StatelessWidget {
                                       : l.visualizerEngineFallbackActive,
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: isProjectMNativeActive ? p.accent : p.textDim,
+                                    color: isProjectMNativeActive
+                                        ? p.accent
+                                        : p.textDim,
                                     fontWeight: FontWeight.w500,
                                   ),
                                   maxLines: 1,
@@ -484,7 +504,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                                       config.milkdropPresetPath!.isNotEmpty)
                                   ? MilkdropLibrary.labelFor(
                                       config.milkdropPresetPath,
-                                      milkdropPresets ?? const <MilkdropPreset>[],
+                                      milkdropPresets ??
+                                          const <MilkdropPreset>[],
                                     )
                                   : 'Cosmic Warp (${l.visualizerThemeSystem})',
                               style: TextStyle(
@@ -524,7 +545,10 @@ class VisualizerConfigDrawer extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: OutlinedButton.icon(
-                            icon: const Icon(Icons.folder_open_rounded, size: 14),
+                            icon: const Icon(
+                              Icons.folder_open_rounded,
+                              size: 14,
+                            ),
                             label: Text(
                               l.visualizerPickMilkdropFolder,
                               style: const TextStyle(fontSize: 11),
@@ -569,6 +593,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             // 清单（builtin_dirs.json）目前不保证存在，先按运行目录约定找，
                             // 再退回内置脚本落盘处；两者都空时菜单不显示内置根。
                             builtinDir: MilkdropRoots.resolveBuiltinDir(
+                              manifestDir: BuiltinDirs.load()['milkdrop'],
                               exeDir: PlatformProfile.executableDir,
                               fallback: MilkdropPreset.builtinDir,
                             ),
@@ -576,11 +601,11 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             onPick: (_) {},
                             pickDirectory: () =>
                                 PlatformAdapters.instance.picker.browse(
-                              ResourcePickRequest(
-                                title: l.milkdropAddPresetDirectory,
-                                mode: ResourcePickMode.directory,
-                              ),
-                            ),
+                                  ResourcePickRequest(
+                                    title: l.milkdropAddPresetDirectory,
+                                    mode: ResourcePickMode.directory,
+                                  ),
+                                ),
                             onUserDirsChanged: PathMemory.setMilkdropDirs,
                           ),
                         );
@@ -593,7 +618,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                         );
                       },
                     ),
-                    if (milkdropPresets != null && milkdropPresets!.isNotEmpty) ...[
+                    if (milkdropPresets != null &&
+                        milkdropPresets!.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -616,16 +642,40 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             ),
                             dropdownColor: p.panelRaised,
                             items: [
-                              for (final pr in dropdownPresets)
-                                DropdownMenuItem<String>(
-                                  value: pr.filePath,
-                                  child: Text(
-                                    pr.name,
-                                    style: TextStyle(fontSize: 12, color: p.text),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                              for (final group in groupedMilkdrop.entries) ...[
+                                if (group.key.isNotEmpty)
+                                  DropdownMenuItem<String>(
+                                    value: '\u0001milkdrop-cat:${group.key}',
+                                    enabled: false,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        MilkdropLibrary.prettyFolderLabel(
+                                          group.key,
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.textDim,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                for (final pr in group.value)
+                                  DropdownMenuItem<String>(
+                                    value: pr.filePath,
+                                    child: Text(
+                                      pr.name,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: p.text,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
                             ],
                             onChanged: (path) {
                               if (path != null) {
@@ -645,10 +695,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
 
             // 抽屉底栏：出厂复位（水平居中）
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: p.hairline, width: 1)),
               ),
@@ -660,9 +707,11 @@ class VisualizerConfigDrawer extends StatelessWidget {
                       : l.visualizerResetDefaultsTip,
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.restore_rounded, size: 16),
-                    label: Text(scopePreset
-                        ? l.visualizerScopeFollowGlobal
-                        : l.visualizerResetDefaults),
+                    label: Text(
+                      scopePreset
+                          ? l.visualizerScopeFollowGlobal
+                          : l.visualizerResetDefaults,
+                    ),
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(

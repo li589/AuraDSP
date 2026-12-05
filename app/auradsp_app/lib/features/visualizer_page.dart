@@ -16,14 +16,17 @@
  *   - views/       : VisualizerStage, VisualizerHud, VisualizerDrawer, VisualizerMeters, VisualizerDbScale
  */
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../platform/adapters.dart';
 
+import '../core/config.dart';
 import '../core/design.dart';
 import '../core/error_sink.dart';
+import '../core/io/builtin_dirs.dart';
 import '../core/io/resource_gate.dart';
 import '../core/nav.dart';
 import '../core/path_memory.dart';
@@ -37,6 +40,7 @@ import 'visualizer/lyrics/parsers/lrc_parser.dart';
 import 'visualizer/lyrics/services/media_sync_service.dart';
 import 'visualizer/plugins/milkdrop_builtins.dart';
 import 'visualizer/plugins/milkdrop_preset.dart';
+import 'visualizer/plugins/milkdrop_roots.dart';
 import 'visualizer/plugins/projectm_native_bridge.dart';
 import 'visualizer/views/visualizer_drawer_widgets.dart';
 import 'visualizer/views/visualizer_meters.dart';
@@ -77,8 +81,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
   /// 造成 UI 不跟手与大量短命对象。此处只在“是否在播放”翻转时触发重建。
   final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
 
-  /// 扫描或载入的 MilkDrop 预设列表（默认含内置回退拓扑预设）
-  List<MilkdropPreset> _milkdropPresets = MilkdropPreset.builtInPresets;
+  /// 扫描或载入的 MilkDrop 预设列表。首帧为空，随后从安装目录/
+  /// 用户数据目录的 milkdrop 分类库全量载入；不再写死三只内置项。
+  List<MilkdropPreset> _milkdropPresets = const [];
   int _milkdropPickGeneration = 0;
 
   /// OS 全屏请求串行化：快速连点时保证「最后一次意图」最终生效。
@@ -98,9 +103,10 @@ class _VisualizerPageState extends State<VisualizerPage> {
     widget.model.visualizerConfig.addListener(_onVisualizerConfigChanged);
     // 确保媒体监听已启动（启动时常驻开启，此处保证状态）
     _mediaSync.startAutoSync();
-    // 内置 MilkDrop 预设资产落盘（原生桥只吃真实路径，见
+    // 内置 MilkDrop 预设落盘后，从安装目录/用户数据目录的
+    // milkdrop 分类库全量载入（原生桥只吃真实路径，见
     // MilkdropBuiltinStaging）；失败已在内部留痕，不阻断页面。
-    unawaited(MilkdropBuiltinStaging.ensureStaged());
+    unawaited(_loadMilkdropLibrary());
   }
 
   @override
@@ -190,6 +196,61 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
+  /// 载入随包/用户数据目录的 MilkDrop 分类库。
+  ///
+  /// 顺序：先确保 Flutter 资产已落盘（桌面端安装目录已有
+  /// resources/milkdrop 时 resolveBuiltinDir 会优先用它），再递归扫描
+  /// ≤2 级目录，把全部脚本放进下拉/HUD 列表。三只历史声明项只在
+  /// 扫描失败时兜底，不再作为默认展示库。
+  Future<void> _loadMilkdropLibrary() async {
+    await MilkdropBuiltinStaging.ensureStaged();
+    if (!mounted) return;
+    final builtin = MilkdropRoots.resolveBuiltinDir(
+      manifestDir: BuiltinDirs.load()['milkdrop'],
+      exeDir: PlatformProfile.executableDir,
+      fallback: MilkdropPreset.builtinDir,
+    );
+    // 安装目录/内置落盘目录 + 用户数据目录 milkdrop/ + 已登记的
+    // 用户目录，全部按 ≤2 级分类扫描后合并；不再只展示三只内置项。
+    final roots = <String>{
+      ?builtin,
+      ConfigManager.path('milkdrop'),
+      ...PathMemory.milkdropDirs(),
+    }.where((d) => d.isNotEmpty).toList(growable: false);
+    List<MilkdropPreset> presets;
+    try {
+      presets = await Isolate.run(() {
+        final merged = <String, MilkdropPreset>{};
+        for (final root in roots) {
+          for (final preset in MilkdropPresetScanner.scanDirectory(root)) {
+            merged.putIfAbsent(preset.filePath, () => preset);
+          }
+        }
+        return merged.values.toList(growable: false);
+      });
+    } catch (e, st) {
+      swallow(e, st);
+      return;
+    }
+    if (!mounted) return;
+    if (presets.isEmpty) {
+      // 分类库确实为空（资产落盘完全失败）时才回退三只声明项，
+      // 保证 MilkDrop 入口仍可见；正常工作路径不会走到这里。
+      if (_milkdropPresets.isEmpty) {
+        setState(() => _milkdropPresets = MilkdropPreset.builtInPresets);
+      }
+      return;
+    }
+    presets.sort((a, b) {
+      final byCategory = a.category.toLowerCase().compareTo(
+        b.category.toLowerCase(),
+      );
+      if (byCategory != 0) return byCategory;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    setState(() => _milkdropPresets = presets);
+  }
+
   /// 打开单个 Winamp MilkDrop 预设文件 (.milk)
   Future<void> _pickMilkdropPreset() async {
     final generation = ++_milkdropPickGeneration;
@@ -237,18 +298,31 @@ class _VisualizerPageState extends State<VisualizerPage> {
     for (final preset in presets) {
       MilkdropPreset.remember(preset);
     }
-    if (presets.isNotEmpty) {
-      final cfg = widget.model.visualizerConfig.value;
-      setState(() {
-        _milkdropPresets = presets;
-      });
-      widget.model.applyVisualizerEdit(
-        cfg.copyWith(
-          style: VisualizerStyle.projectM,
-          milkdropPresetPath: presets.first.filePath,
-        ),
-      );
+    if (presets.isEmpty) return;
+
+    // 导入目录同时登记为用户库根：预设库级联菜单按分类重新展示它，
+    // 会话重启后仍可浏览（只登记，不复制磁盘文件）。
+    final dirs = List<String>.from(PathMemory.milkdropDirs());
+    if (!dirs.contains(path)) {
+      dirs.insert(0, path);
+      PathMemory.setMilkdropDirs(dirs);
     }
+
+    // 合并而非整体替换：导入分类包不应把内置库从列表里挤掉。
+    final merged = <String, MilkdropPreset>{};
+    for (final preset in [...presets, ..._milkdropPresets]) {
+      merged.putIfAbsent(preset.filePath, () => preset);
+    }
+    final cfg = widget.model.visualizerConfig.value;
+    setState(() {
+      _milkdropPresets = merged.values.toList(growable: false);
+    });
+    widget.model.applyVisualizerEdit(
+      cfg.copyWith(
+        style: VisualizerStyle.projectM,
+        milkdropPresetPath: presets.first.filePath,
+      ),
+    );
   }
 
   /// 应用显示档位：页面布局 + shell 沉浸标志 + OS 窗口全屏三者同步。

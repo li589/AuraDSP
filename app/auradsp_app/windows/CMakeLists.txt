@@ -118,15 +118,16 @@ if(EXISTS "${AURAVAIO_BRIDGE_DLL}")
     COMPONENT Runtime)
 endif()
 
-# 声学资源包（卷积脉冲、VDC 校准、Liveprog 脚本、随包插件占位、清单）：
-# 安装到 resources/。资源计划 P1（2026-11-12）：全量存在性安装——
+# 声学资源包（卷积脉冲、VDC 校准、Liveprog 脚本、随包插件占位、
+# MilkDrop 预设分类库、清单）：安装到 resources/。资源计划 P1
+# （2026-11-12）：全量存在性安装——
 # assets 下有什么装什么，不再写死 convolver 3/8 分类子集（旧口径下
 # 其余 5 类永不经 CMake 进包）；内容完整性由打包期资源合并
 # （pack.py --resources）与发行档位（标准 full / 轻量 light）负责，
 # CMake 层不裁剪。
 set(AURADSP_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets")
 if(EXISTS "${AURADSP_ASSETS_DIR}/manifest.json")
-  foreach(_auradsp_res_dir convolver ddc liveprog plugins)
+  foreach(_auradsp_res_dir convolver ddc liveprog plugins milkdrop)
     if(EXISTS "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}")
       install(DIRECTORY "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}"
         DESTINATION "${CMAKE_INSTALL_PREFIX}/resources"

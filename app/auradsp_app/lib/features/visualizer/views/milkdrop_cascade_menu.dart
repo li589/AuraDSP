@@ -18,7 +18,7 @@ class MilkdropCascadeMenu extends StatefulWidget {
     required this.roots,
     required this.onPick,
     this.onRemoveRoot,
-    this.width = 168,
+    this.width = 190,
   });
 
   final List<MilkdropFolder> roots;
@@ -41,8 +41,8 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
 
   MilkdropFolder? get _root =>
       (_rootIndex >= 0 && _rootIndex < widget.roots.length)
-          ? widget.roots[_rootIndex]
-          : null;
+      ? widget.roots[_rootIndex]
+      : null;
 
   MilkdropFolder? get _sub {
     final root = _root;
@@ -54,9 +54,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
 
   MilkdropFolder? get _subSub {
     final sub = _sub;
-    if (sub == null ||
-        _subSubIndex < 0 ||
-        _subSubIndex >= sub.folders.length) {
+    if (sub == null || _subSubIndex < 0 || _subSubIndex >= sub.folders.length) {
       return null;
     }
     return sub.folders[_subSubIndex];
@@ -80,7 +78,8 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        // 各列等高，列内列表独立滚动；高度由对话框内容区约束。
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _column(
             theme,
@@ -95,6 +94,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
             _column(
               theme,
               header: root.label,
+              trailing: '${_totalPresets(root)}',
               children: [
                 for (var i = 0; i < root.folders.length; i++)
                   _folderRow(
@@ -106,8 +106,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
                       _subSubIndex = -1;
                     }),
                   ),
-                for (final preset in root.presets)
-                  _presetRow(theme, preset),
+                for (final preset in root.presets) _presetRow(theme, preset),
                 if (root.folders.isEmpty && root.presets.isEmpty)
                   _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
@@ -117,7 +116,8 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
             const VerticalDivider(width: 1),
             _column(
               theme,
-              header: sub.label,
+              header: MilkdropLibrary.prettyFolderLabel(sub.label),
+              trailing: '${_totalPresets(sub)}',
               children: [
                 for (var i = 0; i < sub.folders.length; i++)
                   _folderRow(
@@ -126,8 +126,7 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
                     selected: i == _subSubIndex,
                     onTap: () => setState(() => _subSubIndex = i),
                   ),
-                for (final preset in sub.presets)
-                  _presetRow(theme, preset),
+                for (final preset in sub.presets) _presetRow(theme, preset),
                 if (sub.folders.isEmpty && sub.presets.isEmpty)
                   _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
@@ -137,12 +136,13 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
             const VerticalDivider(width: 1),
             _column(
               theme,
-              header: subSub.label,
+              header: MilkdropLibrary.prettyFolderLabel(subSub.label),
+              trailing: '${_totalPresets(subSub)}',
               children: [
                 // 扫描深度到此为止（maxFolderDepth=2）：本列只有预设。
-                for (final preset in subSub.presets)
-                  _presetRow(theme, preset),
-                if (subSub.presets.isEmpty) _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
+                for (final preset in subSub.presets) _presetRow(theme, preset),
+                if (subSub.presets.isEmpty)
+                  _emptyRow(theme, l10nOf(context).milkdropEmptyColumn),
               ],
             ),
           ],
@@ -151,32 +151,79 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
     );
   }
 
-  Widget _column(ThemeData theme, {
+  /// 单列：固定列头 + 内部可滚动列表。
+  ///
+  /// 旧实现把所有行直接堆进 Column，12 个分类时整列高于对话框，
+  /// 末尾分类被裁切、操作按钮压在内容上。现在高度由外层约束，
+  /// 列表独立滚动，任意数量分类/预设都不会溢出。
+  Widget _column(
+    ThemeData theme, {
     required String header,
+    String? trailing,
     required List<Widget> children,
   }) {
     return SizedBox(
       width: widget.width,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 8, 4),
-            child: Text(
-              header,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
+          Container(
+            height: 36,
+            padding: const EdgeInsets.fromLTRB(10, 0, 8, 0),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: theme.dividerColor.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    header,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (trailing != null)
+                  Text(
+                    trailing,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.7,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              primary: false,
+              padding: const EdgeInsets.only(top: 4, bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
               ),
             ),
           ),
-          ...children,
         ],
       ),
     );
+  }
+
+  /// 分类下（含子分类）的脚本总数：列头右侧的轻量计数。
+  int _totalPresets(MilkdropFolder folder) {
+    var total = folder.presets.length;
+    for (final child in folder.folders) {
+      total += _totalPresets(child);
+    }
+    return total;
   }
 
   Widget _rootRow(ThemeData theme, MilkdropFolder folder, int index) {
@@ -259,17 +306,25 @@ class _MilkdropCascadeMenuState extends State<MilkdropCascadeMenu> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                folder.label,
+                MilkdropLibrary.prettyFolderLabel(folder.label),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall,
               ),
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 14,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            if (folder.folders.isNotEmpty)
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 14,
+                color: theme.colorScheme.onSurfaceVariant,
+              )
+            else
+              Text(
+                '${folder.presets.length}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
           ],
         ),
       ),

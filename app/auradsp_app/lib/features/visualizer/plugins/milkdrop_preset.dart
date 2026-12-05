@@ -14,6 +14,10 @@ class MilkdropPreset {
   final int waveMode;
   final bool hasCustomEquations;
 
+  /// 所属分类（相对根目录的子目录路径，`01_cosmic` / `A/B`）。
+  /// 扁平目录或内置声明项为空串；菜单按它分组，显示名不含分类前缀。
+  final String category;
+
   const MilkdropPreset({
     required this.name,
     required this.filePath,
@@ -22,6 +26,7 @@ class MilkdropPreset {
     this.zoom = 1.0,
     this.waveMode = 0,
     this.hasCustomEquations = false,
+    this.category = '',
   });
 
   /// Built-in fallback presets shipped with AuraDSP
@@ -90,12 +95,35 @@ class MilkdropPreset {
         if (declared.filePath == path) return declared;
       }
     }
-    final segments = File(path).uri.pathSegments;
-    final name = segments.isNotEmpty
-        ? segments.last.replaceAll('.milk', '')
-        : 'Unknown Preset';
-    return MilkdropPreset(name: name, filePath: resolved);
+    return MilkdropPreset(name: presetStem(path), filePath: resolved);
   }
+
+  /// 文件名去扩展名（`.milk` / `.milkdrop`，大小写不敏感）。
+  static String presetStem(String path) {
+    final segments = File(path).uri.pathSegments;
+    if (segments.isEmpty) return 'Unknown Preset';
+    final name = segments.last.trim();
+    final lower = name.toLowerCase();
+    for (final ext in const ['.milkdrop', '.milk']) {
+      if (lower.endsWith(ext)) {
+        final stem = name.substring(0, name.length - ext.length).trim();
+        return stem.isEmpty ? 'Unknown Preset' : stem;
+      }
+    }
+    return name.isEmpty ? 'Unknown Preset' : name;
+  }
+
+  /// 附加分类标签（扫描器为嵌套目录中的脚本补齐分类用）。
+  MilkdropPreset withCategory(String category) => MilkdropPreset(
+    name: name,
+    filePath: filePath,
+    author: author,
+    decay: decay,
+    zoom: zoom,
+    waveMode: waveMode,
+    hasCustomEquations: hasCustomEquations,
+    category: category,
+  );
 
   static bool isBuiltinPath(String path) => path.startsWith('builtin:');
 
@@ -158,9 +186,7 @@ class MilkdropPreset {
       return MilkdropPreset(name: 'Unknown Preset', filePath: path);
     }
     final file = File(path);
-    final name = file.uri.pathSegments.isNotEmpty
-        ? file.uri.pathSegments.last.replaceAll('.milk', '')
-        : 'Unknown Preset';
+    final name = presetStem(path);
 
     if (!file.existsSync()) {
       return MilkdropPreset(name: name, filePath: path);
@@ -229,27 +255,71 @@ class MilkdropPreset {
   }
 }
 
-/// Helper scanner for discovering .milk presets in a folder
+/// Helper scanner for discovering .milk presets in a folder.
+///
+/// 支持三种导入布局：
+///   · `根目录/分类子目录/xxx.milk`（≤2 级，按分类标记）
+///   · `根目录/xxx.milk`（扁平）
+///   · 直接给单个 `xxx.milk` 文件路径
 abstract final class MilkdropPresetScanner {
   static Future<List<MilkdropPreset>> scanDirectoryAsync(String dirPath) =>
       Isolate.run(() => scanDirectory(dirPath));
 
-  static List<MilkdropPreset> scanDirectory(String dirPath) {
-    final dir = Directory(dirPath);
-    if (!dir.existsSync()) return const [];
+  static List<MilkdropPreset> scanDirectory(
+    String dirPath, {
+    int maxDepth = 2,
+  }) {
+    // 单文件入口：路径选择器返回文件时直接解析，避免误判为空目录。
+    if (!Directory(dirPath).existsSync()) {
+      final file = File(dirPath);
+      if (file.existsSync() && _isPresetFile(file.path)) {
+        return [MilkdropPreset.parseFile(file.path)];
+      }
+      return const [];
+    }
 
     final list = <MilkdropPreset>[];
-    try {
-      final entities = dir.listSync(recursive: false);
-      for (final e in entities) {
-        if (e is File && e.path.toLowerCase().endsWith('.milk')) {
-          list.add(MilkdropPreset.parseFile(e.path));
+    void walk(Directory dir, int depth, List<String> relParts) {
+      List<FileSystemEntity> entities;
+      try {
+        entities = dir.listSync(followLinks: false);
+      } catch (e, st) {
+        // 单个子目录不可读不应中断整次导入。
+        swallow(e, st);
+        return;
+      }
+      for (final entity in entities) {
+        final name = entity.uri.pathSegments.lastWhere(
+          (s) => s.isNotEmpty,
+          orElse: () => '',
+        );
+        if (name.isEmpty) continue;
+        if (entity is Directory) {
+          if (depth < maxDepth) {
+            walk(entity, depth + 1, [...relParts, name]);
+          }
+        } else if (entity is File && _isPresetFile(name)) {
+          final parsed = MilkdropPreset.parseFile(entity.path);
+          list.add(
+            relParts.isEmpty ? parsed : parsed.withCategory(relParts.join('/')),
+          );
         }
       }
-    } catch (e, st) {
-      // 目录枚举失败：留痕并返回已扫描到的部分结果
-      swallow(e, st);
     }
+
+    walk(Directory(dirPath), 0, const []);
+    list.sort((a, b) {
+      final byCategory = a.category.toLowerCase().compareTo(
+        b.category.toLowerCase(),
+      );
+      if (byCategory != 0) return byCategory;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
     return list;
+  }
+
+  static bool _isPresetFile(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.milk') || lower.endsWith('.milkdrop');
   }
 }
