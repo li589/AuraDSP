@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import rikka.shizuku.Shizuku
 
 /**
@@ -44,13 +45,32 @@ object ShizukuBridge {
     }
 
     /** root 可用性（su -c id）。经典/增强模式的入口判据。 */
-    fun rootAvailable(): Boolean = try {
-        val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor(2, TimeUnit.SECONDS)
-        out.contains("uid=0")
-    } catch (_: Throwable) {
-        false
+    fun rootAvailable(): Boolean {
+        var process: Process? = null
+        return try {
+            process = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            val outRef = AtomicReference("")
+            // Drain stdout on a daemon thread so waitFor enforces a real 2s wall-clock timeout.
+            val reader = Thread {
+                outRef.set(
+                    runCatching { process.inputStream.bufferedReader().readText() }
+                        .getOrDefault(""),
+                )
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                reader.join(200)
+                return false
+            }
+            reader.join(200)
+            process.exitValue() == 0 && outRef.get().contains("uid=0")
+        } catch (_: Throwable) {
+            runCatching { process?.destroyForcibly() }
+            false
+        }
     }
 
     /**

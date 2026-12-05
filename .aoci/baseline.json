@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-05T07:06:55Z",
+  "updated_at": "2026-12-05T12:05:07Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -191,15 +191,15 @@
     },
     ".ai/memory/2026-12-05.md": {
       "role": "index",
-      "sha256": "3407e0bd10c7b3e5c2ca6c94546abb5d324198523032b1e60728e5b6a53f99e1",
-      "size": 4634,
-      "normalized_sha256": "3407e0bd10c7b3e5c2ca6c94546abb5d324198523032b1e60728e5b6a53f99e1"
+      "sha256": "4b8e1c8a305f3c59fdde62f2f4a454833a75132767ad9177dec2b9bc3b98cd5d",
+      "size": 6878,
+      "normalized_sha256": "4b8e1c8a305f3c59fdde62f2f4a454833a75132767ad9177dec2b9bc3b98cd5d"
     },
     ".ai/memory/MEMORY.md": {
       "role": "index",
-      "sha256": "6e8ccc88397dd48d2f6aa0fa421cf5185ab1db0e3c9c955bedcc0d1c0a67f77e",
-      "size": 68602,
-      "normalized_sha256": "9223e1ba186f87b14c223dffd136273ada875721aef4e48c0e1a19b6c9cd49c7"
+      "sha256": "84a62424912985bc733f1de21ca43a60988cc2f9727606037ec7add432ffef2b",
+      "size": 70770,
+      "normalized_sha256": "d99d6bb0315211793aec23f12b5f1f1d934a738bf82b3b6e7dcff66c893dee6d"
     },
     ".ai/rules/code_cognition_read_scope.md": {
       "role": "index",
@@ -293,9 +293,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "b694866e95e1d30b27b91551025f88020e9d6b8ed6b4ebc91783d657c3ae3876",
-      "size": 788678,
-      "normalized_sha256": "b694866e95e1d30b27b91551025f88020e9d6b8ed6b4ebc91783d657c3ae3876"
+      "sha256": "ceeac59dab6d818590ace740449d5c24fe99b9e5693166677ef48a6871bc7e6f",
+      "size": 790039,
+      "normalized_sha256": "ceeac59dab6d818590ace740449d5c24fe99b9e5693166677ef48a6871bc7e6f"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -371,9 +371,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AuraForegroundService.kt": {
       "role": "index",
-      "sha256": "430acf3905de561e4850dd57bf215f51208ce8ce87e1358b9ec8274b0bcb4469",
-      "size": 30793,
-      "normalized_sha256": "430acf3905de561e4850dd57bf215f51208ce8ce87e1358b9ec8274b0bcb4469"
+      "sha256": "6fd60ce7d2fbf000a510cf97f53da1ec99d1c1742cf70939cb64d6b4e0483232",
+      "size": 34671,
+      "normalized_sha256": "6fd60ce7d2fbf000a510cf97f53da1ec99d1c1742cf70939cb64d6b4e0483232"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/AuraNotificationListenerService.kt": {
       "role": "index",
@@ -389,9 +389,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MainActivity.kt": {
       "role": "index",
-      "sha256": "627c8d4385efa1f451d80e43d11deecd31fcd2d7a691e8c34207b5c3fdac81b7",
-      "size": 26061,
-      "normalized_sha256": "627c8d4385efa1f451d80e43d11deecd31fcd2d7a691e8c34207b5c3fdac81b7"
+      "sha256": "d4eb6acde15d881eea88bc283f5b9be81e53dae454ed5f695846c73ea932c068",
+      "size": 27143,
+      "normalized_sha256": "d4eb6acde15d881eea88bc283f5b9be81e53dae454ed5f695846c73ea932c068"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MediaSessionBridge.kt": {
       "role": "index",
@@ -407,9 +407,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/RootEffectBridge.kt": {
       "role": "index",
-      "sha256": "b0ab55d2ac029800a34796b83270baeaa173a76996470c7cb2e8aac2c2805375",
-      "size": 8502,
-      "normalized_sha256": "b0ab55d2ac029800a34796b83270baeaa173a76996470c7cb2e8aac2c2805375"
+      "sha256": "a66661ee44c505f9794be013ccaa11489390e63df42b8c81de6a514d8e55c1a8",
+      "size": 9495,
+      "normalized_sha256": "a66661ee44c505f9794be013ccaa11489390e63df42b8c81de6a514d8e55c1a8"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SafBridge.kt": {
       "role": "index",
@@ -425,15 +425,15 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/ShizukuBridge.kt": {
       "role": "index",
-      "sha256": "369eeed3996b7f84147805af6188ab07099c10e2cc99362f4f3cf35684aaa46d",
-      "size": 4107,
-      "normalized_sha256": "369eeed3996b7f84147805af6188ab07099c10e2cc99362f4f3cf35684aaa46d"
+      "sha256": "61aeb93582edf700898e160e72a5202ab5e0e4de4ff2dda7e6b1898ff98625ae",
+      "size": 4876,
+      "normalized_sha256": "61aeb93582edf700898e160e72a5202ab5e0e4de4ff2dda7e6b1898ff98625ae"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SystemFxBridge.kt": {
       "role": "index",
-      "sha256": "d3b43a6bfb6be8e5de144ec2c74dbc39ce308937efb5d0562b71e0acdd61a7f1",
-      "size": 9991,
-      "normalized_sha256": "d3b43a6bfb6be8e5de144ec2c74dbc39ce308937efb5d0562b71e0acdd61a7f1"
+      "sha256": "62391058fe6e8fc2693cf65d2f54ea4cde769a1b402f2909a651e4d614b81b3a",
+      "size": 10125,
+      "normalized_sha256": "62391058fe6e8fc2693cf65d2f54ea4cde769a1b402f2909a651e4d614b81b3a"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/TestSourcePlayer.kt": {
       "role": "index",
@@ -1753,9 +1753,9 @@
     },
     "app/auradsp_app/lib/core/state.dart": {
       "role": "index",
-      "sha256": "239917985d027b8d0d077d3140188821c6d69dfe83f2698846ed65acdc981104",
-      "size": 101742,
-      "normalized_sha256": "239917985d027b8d0d077d3140188821c6d69dfe83f2698846ed65acdc981104"
+      "sha256": "01954d004e7dd19a748ecc1afd9e93b5362b38cc5a81e71bdd7e45676e4b0650",
+      "size": 101754,
+      "normalized_sha256": "01954d004e7dd19a748ecc1afd9e93b5362b38cc5a81e71bdd7e45676e4b0650"
     },
     "app/auradsp_app/lib/core/state/state_audio_android.dart": {
       "role": "index",
@@ -1843,9 +1843,9 @@
     },
     "app/auradsp_app/lib/core/ui_helpers.dart": {
       "role": "index",
-      "sha256": "e67a0e512ae47f3d8d1d018853897e4590ba53dc400b9a02fb59ce430777ff44",
-      "size": 24907,
-      "normalized_sha256": "0e7de4ffdfd81857f861665d8444400cb1fa4635317e2444dbc6977b3136f3d0"
+      "sha256": "cfdd7ab1967be5e1c551842ddca89a86e99fca98f7e8b719ea858401a76b4b0f",
+      "size": 24996,
+      "normalized_sha256": "4384c2e58ec930f30f1a76ffd1c1e1f26707ff0d9ade920bc5b1dbce5a9af5b8"
     },
     "app/auradsp_app/lib/core/vaio_boot_guard.dart": {
       "role": "index",
@@ -3708,9 +3708,9 @@
     },
     "app/auradsp_app/test/master_status_console_test.dart": {
       "role": "index",
-      "sha256": "98ae9c51a4408ff4ce1d36bdb260cb8eb801b38fbda2ebcf427330cec76f4735",
-      "size": 5096,
-      "normalized_sha256": "4e28e0d0ea207f0bfdc09127ccd599347608b949d45df54ec042943bb7255ddb"
+      "sha256": "e82967202c80b06134d9686334664ce7b24e9d4546d6ee6b50624fab92892fdc",
+      "size": 5364,
+      "normalized_sha256": "a9ff5bfd74ed3442de26797d3a61ea808544da266fde91aeeffce6c392e5620c"
     },
     "app/auradsp_app/test/mc_channel_levels_test.dart": {
       "role": "index",
@@ -5247,9 +5247,9 @@
     },
     "core/android/hal/include/registrar/AidlEffectBase.h": {
       "role": "index",
-      "sha256": "009130b6c7c1e9e0fced215783da26b16f7daf16d9e10bc817eecb7de2a95a57",
-      "size": 5354,
-      "normalized_sha256": "d29d9f4c01575b45650014b6c4594230ebc33123954a1a3e55a2e2c473635972"
+      "sha256": "339727cdebb0581cabddccf3eb4bf7c5c0cfe432a0e64f11f40092777c050137",
+      "size": 7059,
+      "normalized_sha256": "4203c09100223c25526046e965be07ba6198e868b8fd64e0e9cc003af9f4dfcc"
     },
     "core/android/hal/include/registrar/DataPlaneLimits.h": {
       "role": "index",
@@ -5259,9 +5259,9 @@
     },
     "core/android/hal/include/registrar/Engine.h": {
       "role": "index",
-      "sha256": "627805e2f48a326c420c1acd4cd36a810e1a844b31911b5357b485e1cc8e9e7e",
-      "size": 3842,
-      "normalized_sha256": "51bfb41e26cc3e2cb26dfe74c7b353eeaf1e759b3cb3e0191f740b623ef0d72e"
+      "sha256": "eeb1cdd2f26ba868efbfe7fd87975c6ab04e23b05b829bfc7feb7072caa22b89",
+      "size": 4243,
+      "normalized_sha256": "d6e9229e66fa277e947453b7410fdf9dbd730b65e7a4c9684d1b0254940064d3"
     },
     "core/android/hal/include/registrar/Exports.h": {
       "role": "index",
@@ -5271,9 +5271,9 @@
     },
     "core/android/hal/src/AidlEffectBase.cpp": {
       "role": "index",
-      "sha256": "fb02880e25b10d59011ad6e12d5318633a3c1a9dbbc892d7343e1bab15ebcb64",
-      "size": 39496,
-      "normalized_sha256": "fe75a7f2778c7b5dd5cf09050823c0feeea4ba5ef7532c491dc7fd9a2ca4fd26"
+      "sha256": "7763f2f1ddc73c3d4147615e90596469905df8cd9c762d8ba018f411fd1538bc",
+      "size": 43166,
+      "normalized_sha256": "bb3a2621ad17a42a0ee0eea3e641c4035e28e250cd5fd2d39a76f00c0076f278"
     },
     "core/android/hal/src/Exports.cpp": {
       "role": "index",
@@ -5306,6 +5306,12 @@
       "normalized_sha256": "c7885304eb7c638d40f9f630b3d7cb6c53077a58e8ad01a89d691c25a9c32188"
     },
     "core/android/ksu_module/module.prop": {
+      "role": "index",
+      "sha256": "7ec9d2e8a406bb4b32355a83e24978035c34a2e47b2ea189fd9449514ed9f519",
+      "size": 798,
+      "normalized_sha256": "7ec9d2e8a406bb4b32355a83e24978035c34a2e47b2ea189fd9449514ed9f519"
+    },
+    "core/android/ksu_module/module.prop.bak-t5": {
       "role": "index",
       "sha256": "4cab3f491b79f5a435931131c6354f54608d95417bdc245b31ac5cf0312b0ddd",
       "size": 788,
@@ -5415,9 +5421,9 @@
     },
     "core/desktop/visualizer/projectm_bridge/projectm_bridge.cpp": {
       "role": "index",
-      "sha256": "84b60268891f83d7eeca0fc49412fc2a3e3b575dd6f8c836bc5951acb187b676",
-      "size": 44269,
-      "normalized_sha256": "18fc5430e73c3d7e281bc4f856ca51ef75fdaf93cc2338aabcd1098c440745ca"
+      "sha256": "6ea9631dbfd706ace0fec2622eb807c0cc4f0c3dd40d4030ba92e72e6dc1cc12",
+      "size": 50940,
+      "normalized_sha256": "6bd37a33ec4fb84df1021dc9f632adfd47b6bdcf85f0b79d3642a15d3cc3bd52"
     },
     "core/desktop/visualizer/projectm_bridge/projectm_bridge_api.h": {
       "role": "index",
@@ -6548,9 +6554,9 @@
     },
     "docs/20-执行/五域审查复核与修复计划-2026-12-05.md": {
       "role": "index",
-      "sha256": "82c14fd7402ae1497a534d4caf395c23041ec6b0419f194ee86d25f65c17e539",
-      "size": 38978,
-      "normalized_sha256": "82c14fd7402ae1497a534d4caf395c23041ec6b0419f194ee86d25f65c17e539"
+      "sha256": "9b8069655959af204f325abd4ec67ad396db02445e08864df1ca45288b6b275b",
+      "size": 47898,
+      "normalized_sha256": "9b8069655959af204f325abd4ec67ad396db02445e08864df1ca45288b6b275b"
     },
     "docs/20-执行/代码审查与整改Spec-2026-10-13.md": {
       "role": "index",
@@ -6743,6 +6749,12 @@
       "sha256": "5014e6d5c8ccdb3afdfed6bd6b8ac212476b1a185bc9dbb6b0c3b5acd27d04ee",
       "size": 28428,
       "normalized_sha256": "a7bd9653664b74ce8ce3e6a9a653575921cccad74600430c84b2790bb2fd0f92"
+    },
+    "docs/30-审查/code_review_2026_12_05.md": {
+      "role": "index",
+      "sha256": "e208eeb0c2931ee4910289c1076c5edad13bd8240eb272d2cc0ffae25bbf31bb",
+      "size": 41136,
+      "normalized_sha256": "e208eeb0c2931ee4910289c1076c5edad13bd8240eb272d2cc0ffae25bbf31bb"
     },
     "docs/30-审查/multichannel_and_driver_report.md": {
       "role": "index",
@@ -12689,9 +12701,9 @@
     },
     "test/runner.py": {
       "role": "index",
-      "sha256": "b09b5dddf037dc5196ec73108aedce48b4246504b0e80ece099734fa63349b78",
-      "size": 54198,
-      "normalized_sha256": "b09b5dddf037dc5196ec73108aedce48b4246504b0e80ece099734fa63349b78"
+      "sha256": "a1bd42ae9e44dd264cd84436798c60e3f00b3c0566bf6af40e62511710af0201",
+      "size": 55087,
+      "normalized_sha256": "a1bd42ae9e44dd264cd84436798c60e3f00b3c0566bf6af40e62511710af0201"
     },
     "test/smoke/_tmpcleanup.py": {
       "role": "index",
@@ -12785,15 +12797,21 @@
     },
     "test/smoke/smoke_android_hal_contract.py": {
       "role": "index",
-      "sha256": "df462d3ecb960c215923f65dd5ab1b55c3c10de801bb4ee0cd0ce7e01d10778a",
-      "size": 19544,
-      "normalized_sha256": "df462d3ecb960c215923f65dd5ab1b55c3c10de801bb4ee0cd0ce7e01d10778a"
+      "sha256": "cd98a509e488085a6399c54eff7d28c3cefcad1037f4e59d00e9d04f26b30b91",
+      "size": 31242,
+      "normalized_sha256": "cd98a509e488085a6399c54eff7d28c3cefcad1037f4e59d00e9d04f26b30b91"
     },
     "test/smoke/smoke_android_hal_engine_host.py": {
       "role": "index",
       "sha256": "0d86b9fcffc360574c4e6be2f61e37b1508e66475571ab601b9a444c0037c1db",
       "size": 18185,
       "normalized_sha256": "0d86b9fcffc360574c4e6be2f61e37b1508e66475571ab601b9a444c0037c1db"
+    },
+    "test/smoke/smoke_android_hal_lock_model.py": {
+      "role": "index",
+      "sha256": "85c1d32a72b5aef00cb6f772fd1d61408d426cf5ac2949e769396faf74fe3edd",
+      "size": 91603,
+      "normalized_sha256": "85c1d32a72b5aef00cb6f772fd1d61408d426cf5ac2949e769396faf74fe3edd"
     },
     "test/smoke/smoke_android_installer_contract.py": {
       "role": "index",

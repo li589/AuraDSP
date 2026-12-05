@@ -14,8 +14,10 @@ import java.util.concurrent.Executors
 import rikka.shizuku.Shizuku
 
 class MainActivity : FlutterActivity() {
-    // 解包是重 IO，放在单线程池里跑，不占平台主线程（主线程卡住会被 ANR）。
+    // 解包与文件 IO 用独立单线程池；root_effect 与慢 shell 探测分道，避免 head-of-line 阻塞。
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val probeExecutor = Executors.newSingleThreadExecutor()
+    private val rootExecutor = Executors.newSingleThreadExecutor()
 
     private var captureChannel: MethodChannel? = null
 
@@ -238,7 +240,7 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/shizuku",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "probe" -> ioExecutor.execute {
+                "probe" -> probeExecutor.execute {
                     val map = mapOf(
                         "installed" to ShizukuBridge.installed(applicationContext),
                         "running" to ShizukuBridge.running(),
@@ -252,7 +254,7 @@ class MainActivity : FlutterActivity() {
 
                 "requestPermission" -> requestShizukuPermission(result)
 
-                "grant" -> ioExecutor.execute {
+                "grant" -> probeExecutor.execute {
                     val ok = ShizukuBridge.grantSelf(applicationContext)
                     runOnUiThread { result.success(ok) }
                 }
@@ -274,7 +276,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
-                "sessions" -> ioExecutor.execute {
+                "sessions" -> probeExecutor.execute {
                     val dump = ShizukuBridge.dumpAudioPolicy()
                     val pm = applicationContext.packageManager
                     val selfUid = Process.myUid()
@@ -320,38 +322,38 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/root_effect",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "attach" -> ioExecutor.execute {
+                "attach" -> rootExecutor.execute {
                     val session = call.argument<Int>("session") ?: 0
                     val priority = call.argument<Int>("priority") ?: 0
                     val map = RootEffectBridge.attach(session, priority)
                     runOnUiThread { result.success(map) }
                 }
 
-                "detach" -> ioExecutor.execute {
+                "detach" -> rootExecutor.execute {
                     RootEffectBridge.detach()
                     runOnUiThread { result.success(true) }
                 }
 
-                "setEnabled" -> ioExecutor.execute {
+                "setEnabled" -> rootExecutor.execute {
                     val ok = RootEffectBridge.setEnabled(call.argument<Boolean>("enabled") ?: false)
                     runOnUiThread { result.success(ok) }
                 }
 
-                "setParam" -> ioExecutor.execute {
+                "setParam" -> rootExecutor.execute {
                     val name = call.argument<String>("name") ?: ""
                     val value = call.argument<ByteArray>("value")
                     val ok = RootEffectBridge.setParam(name, value)
                     runOnUiThread { result.success(ok) }
                 }
 
-                "getParam" -> ioExecutor.execute {
+                "getParam" -> rootExecutor.execute {
                     val name = call.argument<String>("name") ?: ""
                     val capacity = call.argument<Int>("capacity") ?: 4
                     val bytes = RootEffectBridge.getParam(name, capacity)
                     runOnUiThread { result.success(bytes) }
                 }
 
-                "status" -> ioExecutor.execute {
+                "status" -> rootExecutor.execute {
                     val map = RootEffectBridge.status()
                     runOnUiThread { result.success(map) }
                 }
@@ -424,7 +426,7 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/mediasession",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "status" -> ioExecutor.execute {
+                "status" -> probeExecutor.execute {
                     val map = MediaSessionBridge.status(applicationContext)
                     runOnUiThread { result.success(map) }
                 }
@@ -491,16 +493,25 @@ class MainActivity : FlutterActivity() {
             .map { it.toInt() }
             .toIntArray()
 
-        // 此刻 Activity 在前台，是通知权限唯一能弹出来的时机（M-A2 的教训）
-        requestNotificationPermissionIfNeeded()
-
-        // RECORD_AUDIO 是运行时危险权限，且播放捕获在系统眼里就是录音：
-        // 没有它 AudioRecord 不报错、只回静音。先要权限，拿到再弹投射授权。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+        // Android 13+ 不允许同一轮连续两次 requestPermissions()：需要 RECORD_AUDIO 时
+        // 把 POST_NOTIFICATIONS 合并进同一次请求；已持有 RECORD_AUDIO 且仅缺通知权限时，
+        // 先完成通知权限回调再弹投射授权，避免并发弹窗丢失。
+        val needRecordAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+        val needNotification = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needRecordAudio) {
+            val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+            if (needNotification) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            requestPermissions(perms.toTypedArray(), REQ_RECORD_AUDIO)
+            return
+        }
+        if (needNotification) {
+            requestNotificationPermissionIfNeeded()
             return
         }
         launchProjectionConsent(result)
@@ -523,10 +534,18 @@ class MainActivity : FlutterActivity() {
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
+        if (requestCode == REQ_NOTIFICATION) {
+            pendingCapture?.let { launchProjectionConsent(it) }
+            return
+        }
         if (requestCode == REQ_RECORD_AUDIO) {
             val pending = pendingCapture
-            val granted = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val idx = permissions.indexOf(Manifest.permission.RECORD_AUDIO)
+            val granted = if (idx >= 0 && idx < grantResults.size) {
+                grantResults[idx] == PackageManager.PERMISSION_GRANTED
+            } else {
+                grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            }
             if (granted) {
                 if (pending != null) launchProjectionConsent(pending)
             } else {
@@ -590,6 +609,8 @@ class MainActivity : FlutterActivity() {
         pendingCapture = null
         AuraForegroundService.stateListener = null
         ioExecutor.shutdownNow()
+        probeExecutor.shutdownNow()
+        rootExecutor.shutdownNow()
         super.onDestroy()
     }
 

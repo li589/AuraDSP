@@ -1992,7 +1992,7 @@ class AppModel extends ChangeNotifier {
       return (
         ms: ms,
         measured: false,
-        estimated: true,
+        estimated: limiterLookahead,
         mode: limiterLookahead ? LatencyMode.estimated : LatencyMode.zero,
       );
     }

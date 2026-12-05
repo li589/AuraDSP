@@ -30,6 +30,8 @@ object RootEffectBridge {
 
     private var effect: AudioEffect? = null
     private var session = -1
+    @Volatile
+    private var hiddenApiExempted = false
 
     /**
      * 模块部署探测：效果库是否已进 /vendor/lib64/soundfx。
@@ -70,16 +72,38 @@ object RootEffectBridge {
      * 与 MiniAttach 在 app_process 里验证过的路径同源，只是对象落在
      * App 进程（效果句柄生命周期跟随本进程）。
      */
-    private fun createEffect(sessionId: Int, priority: Int): AudioEffect {
+    private fun exemptHiddenApi() {
+        if (hiddenApiExempted) return
         try {
-            val vmRuntime = Class.forName("dalvik.system.VMRuntime")
-            val runtime = vmRuntime.getDeclaredMethod("getRuntime").invoke(null)
-            vmRuntime
-                .getDeclaredMethod("setHiddenApiExemptions", Array<String>::class.java)
-                .invoke(runtime, arrayOf("Landroid/media/audiofx/AudioEffect;"))
+            // Double-reflection (meta-reflection) executes via boot-classloader Class methods
+            // so Android 9+ hidden-API enforcement does not block VMRuntime.setHiddenApiExemptions.
+            val forName = Class::class.java.getDeclaredMethod("forName", String::class.java)
+            val getDeclaredMethod = Class::class.java.getDeclaredMethod(
+                "getDeclaredMethod",
+                String::class.java,
+                emptyArray<Class<*>>().javaClass,
+            )
+            val vmRuntime = forName.invoke(null, "dalvik.system.VMRuntime") as Class<*>
+            val getRuntime = getDeclaredMethod.invoke(
+                vmRuntime,
+                "getRuntime",
+                emptyArray<Class<*>>(),
+            ) as Method
+            val setHiddenApiExemptions = getDeclaredMethod.invoke(
+                vmRuntime,
+                "setHiddenApiExemptions",
+                arrayOf<Class<*>>(Array<String>::class.java),
+            ) as Method
+            val runtime = getRuntime.invoke(null)
+            setHiddenApiExemptions.invoke(runtime, arrayOf("Landroid/media/audiofx/AudioEffect;"))
+            hiddenApiExempted = true
         } catch (t: Throwable) {
             Log.w(TAG, "hidden api exemption failed (will still try reflection): ${t.message}")
         }
+    }
+
+    private fun createEffect(sessionId: Int, priority: Int): AudioEffect {
+        exemptHiddenApi()
         val ctor = AudioEffect::class.java.getDeclaredConstructor(
             UUID::class.java,
             UUID::class.java,
