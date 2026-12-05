@@ -15,6 +15,10 @@
      A6 open() 持锁时不再调用 close()（自锁），几何只接受 2/4/6/8；
      A7 AidlEffectBase::open 先让引擎校验配置再分配资源，引擎打开后的三个
         失败出口统一回收（此前失败后不关引擎、不清 FMQ / EventFlag）。
+     A8 锁模型（审查 T5）：mState 是原子量；工作线程的引擎处理与状态回写不在
+        控制面 mMutex 内，引擎处理在数据面 mDataMutex 的块内；RESET 的引擎重建
+        持 mDataMutex 且不持 mMutex；参数面转发引擎的调用在 mMutex 外；close()
+        不持 mMutex join，join 先于资源回收（2026-10-08 回归面）。
   B. 主机夹具（有 C++ 编译器时；缺失则内部 SKIP）：直接编译
      DataPlaneLimits.h，断言容量与分块规则，含「漏拍后可读量 2x」场景。
   C. 反向自检：把修复前的源码形态喂给同一组检查，必须逐条报出。
@@ -35,6 +39,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HAL = os.path.join(ROOT, "core", "android", "hal")
 EFFECT_BASE = os.path.join(HAL, "src", "AidlEffectBase.cpp")
+EFFECT_BASE_H = os.path.join(HAL, "include", "registrar", "AidlEffectBase.h")
 ENGINE = os.path.join(HAL, "effect", "AuradspEngine.cpp")
 LIMITS_H = os.path.join(HAL, "include", "registrar", "DataPlaneLimits.h")
 
@@ -57,6 +62,13 @@ VIOLATION_TEXT = {
     "A6.open_calls_close": "open() 持锁调用 close()（非递归锁自锁）",
     "A6.open_channel_range": "open() 未把几何限制在 2/4/6/8",
     "A7.open_failure_cleanup": "AidlEffectBase::open 在引擎打开后的失败路径未回收资源，或引擎未先于资源打开",
+    "A8.state_atomic": "mState 不是 std::atomic<State>（控制面写、工作线程无锁读）",
+    "A8.worker_lock_spans_process": "processOnce 持 mMutex 期间调用引擎处理（慢参数调用会卡住音频）",
+    "A8.worker_lock_spans_status_write": "processOnce 持 mMutex 期间写状态队列（最长 50ms，卡住全部 binder 调用）",
+    "A8.process_outside_data_mutex": "引擎处理不在 mDataMutex 的「读-处理-写」块内（与 RESET 的引擎重建失去互斥）",
+    "A8.reset_not_data_excluded": "command(RESET) 的引擎重建不在 mDataMutex 内，或仍持 mMutex",
+    "A8.param_forward_under_control_mutex": "setParameter/getParameter 持 mMutex 转发引擎调用",
+    "A8.close_join_order": "close() 持 mMutex 时 join 工作线程，或 join 之前就回收资源（2026-10-08 死锁回归面）",
 }
 
 
@@ -92,7 +104,74 @@ def function_body(text, signature):
     return None
 
 
-def violations(effect_base_cpp, engine_cpp, limits_h):
+def blank_comments(text):
+    """把 // 与 /* */ 注释替换成等长空白：下标不变，注释里的括弧与调用不再干扰
+    花括号配对与调用点检索。字符串字面量原样跳过。"""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"' or ch == "'":
+            quote = ch
+            i += 1
+            while i < n and text[i] != quote:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = end
+        else:
+            i += 1
+    return "".join(out)
+
+
+def lock_scopes(body, mutex_name):
+    """body 内每一段持有 mutex_name 的区间 [起点, 终点)：从 lock_guard /
+    unique_lock 语句起，到它所在花括号块的右括号（在函数体直接加锁则到函数末尾）。
+    模板参数可省略（CTAD：std::lock_guard lg(mMutex);）。"""
+    scopes = []
+    pattern = (r"(?:lock_guard|unique_lock)(?:\s*<[^>]*>)?\s+\w+\s*\(\s*%s\s*\)"
+               % re.escape(mutex_name))
+    for m in re.finditer(pattern, body):
+        depth, opener, i = 0, -1, m.start() - 1
+        while i >= 0:
+            if body[i] == "}":
+                depth += 1
+            elif body[i] == "{":
+                if depth == 0:
+                    opener = i
+                    break
+                depth -= 1
+            i -= 1
+        if opener < 0:
+            scopes.append((m.start(), len(body)))
+            continue
+        depth, end = 0, len(body)
+        for j in range(opener, len(body)):
+            if body[j] == "{":
+                depth += 1
+            elif body[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        scopes.append((m.start(), end))
+    return scopes
+
+
+def held(at, scopes):
+    return any(start <= at < end for start, end in scopes)
+
+
+def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
     v = []
 
@@ -156,18 +235,58 @@ def violations(effect_base_cpp, engine_cpp, limits_h):
             first_alloc_at < 0 or engine_open_at > first_alloc_at):
         v.append("A7.open_failure_cleanup")
 
+    # A8：锁模型（审查 T5）。控制面 mMutex 与数据面 mDataMutex 分工：
+    #   - 工作线程的音频路径（引擎处理、状态回写）不得在 mMutex 内；
+    #   - 引擎处理必须在 mDataMutex 的块内，RESET 的引擎重建同样且不持 mMutex；
+    #   - 参数面转发引擎的调用在 mMutex 外；
+    #   - close() 不持 mMutex join，且 join 先于资源回收（2026-10-08 回归面）。
+    if not re.search(r"std::atomic\s*<\s*State\s*>\s+mState", effect_base_h):
+        v.append("A8.state_atomic")
+    process_once = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
+    control_in_worker = lock_scopes(process_once, "mMutex")
+    data_in_worker = lock_scopes(process_once, "mDataMutex")
+    process_calls = [m.start() for m in re.finditer(r"mEngine\s*->\s*process\s*\(", process_once)]
+    if not process_calls or any(held(at, control_in_worker) for at in process_calls):
+        v.append("A8.worker_lock_spans_process")
+    status_writes = [m.start() for m in re.finditer(r"->\s*writeBlocking\s*\(", process_once)]
+    if not status_writes or any(held(at, control_in_worker) for at in status_writes):
+        v.append("A8.worker_lock_spans_status_write")
+    if not process_calls or any(not held(at, data_in_worker) for at in process_calls):
+        v.append("A8.process_outside_data_mutex")
+    command_body = blank_comments(
+        function_body(effect_base_cpp, "AidlEffectBase::command(CommandId in_commandId)") or "")
+    resets = [m.start() for m in re.finditer(r"mEngine\s*->\s*reset\s*\(", command_body)]
+    if (not resets or any(not held(at, lock_scopes(command_body, "mDataMutex"))
+                          for at in resets)
+            or any(held(at, lock_scopes(command_body, "mMutex")) for at in resets)):
+        v.append("A8.reset_not_data_excluded")
+    for signature, forward in (
+            ("AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
+            ("AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
+        body = blank_comments(function_body(effect_base_cpp, signature) or "")
+        calls = [m.start() for m in re.finditer(forward, body)]
+        if not calls or any(held(at, lock_scopes(body, "mMutex")) for at in calls):
+            v.append("A8.param_forward_under_control_mutex")
+    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    joins = [m.start() for m in re.finditer(r"mThread\s*\.\s*join\s*\(", close_body)]
+    releases = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(|deleteEventFlag\s*\(", close_body)]
+    if (not joins or any(held(at, lock_scopes(close_body, "mMutex")) for at in joins)
+            or any(rel < max(joins) for rel in releases)):
+        v.append("A8.close_join_order")
+
     # 去重并保持声明顺序
     seen = set(v)
     return [code for code in VIOLATION_TEXT if code in seen]
 
 
 def source_contract():
-    for path in (EFFECT_BASE, ENGINE, LIMITS_H):
+    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, LIMITS_H):
         check("源码存在 %s" % os.path.relpath(path, ROOT).replace(os.sep, "/"),
               os.path.isfile(path), path)
     if FAIL:
         return
-    found = violations(read(EFFECT_BASE), read(ENGINE), read(LIMITS_H))
+    found = violations(read(EFFECT_BASE), read(ENGINE), read(LIMITS_H), read(EFFECT_BASE_H))
     for code in VIOLATION_TEXT:
         check("HAL 源码契约 %s" % code, code not in found,
               VIOLATION_TEXT[code])
@@ -198,6 +317,49 @@ void AidlEffectBase::open(const Parameter::Common& common) {
     if (!mEngine->open(48000, 2, 1024)) return ::ndk::ScopedAStatus::ok();
     mWorkBuffer.resize(std::max(inFloats, outFloats));
 }
+::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,
+                                                  Parameter* _aidl_return) {
+    std::lock_guard lg(mMutex);
+    auto st = getParameterSpecific(in_paramId, &specific);
+}
+void AidlEffectBase::processOnce() {
+    uint32_t efState = 0;
+    if (!mEfGroup || ::android::OK != mEfGroup->wait(kEventFlagDataMqNotEmpty, &efState,
+                                                     kEfWaitTimeoutNs, true)) {
+        return;
+    }
+    std::lock_guard lg(mMutex);
+    if (mState != State::PROCESSING && mState != State::DRAINING) return;
+    while (mState == State::PROCESSING || mState == State::DRAINING) {
+        if (!mInputMQ->read(mWorkBuffer.data(), chunk)) break;
+        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), chunk / safeCh, safeCh);
+        if (!mOutputMQ->write(mWorkBuffer.data(), chunk)) break;
+    }
+    /* Bounded: must never hold mMutex forever. */
+    mStatusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs);
+}
+::ndk::ScopedAStatus AidlEffectBase::close() {
+    {
+        std::lock_guard lg(mMutex);
+        if (mState == State::INIT) {
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+        }
+        mState = State::INIT;
+    }
+    if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);
+    if (mThread.joinable()) mThread.join();
+    std::lock_guard lg(mMutex);
+    if (mEfGroup) {
+        EventFlag::deleteEventFlag(&mEfGroup);
+        mEfGroup = nullptr;
+    }
+    return ::ndk::ScopedAStatus::ok();
+}
+'''
+# 修复前的成员声明（244ae184 的 AidlEffectBase.h）：一把锁、非原子的状态。
+PRE_FIX_EFFECT_BASE_H = r'''
+    std::mutex mMutex;
+    State mState = State::INIT;
 '''
 PRE_FIX_ENGINE = r'''
 bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
@@ -235,6 +397,13 @@ EXPECTED_REVERSE = [
     "A6.open_calls_close",
     "A6.open_channel_range",
     "A7.open_failure_cleanup",
+    # A8.close_join_order 不在其中：244ae184 的 close() 顺序本来就对，它是防回归项。
+    "A8.state_atomic",
+    "A8.worker_lock_spans_process",
+    "A8.worker_lock_spans_status_write",
+    "A8.process_outside_data_mutex",
+    "A8.reset_not_data_excluded",
+    "A8.param_forward_under_control_mutex",
 ]
 
 
@@ -257,6 +426,75 @@ FIXED_EFFECT_BASE = (
     '    size_t workFloats, engineBlockFloats;\n'
     '    dataPlaneWorkFloats(1024, 1024, 2, 2, &workFloats, &engineBlockFloats);\n'
     '    dataPlaneChunkFloats(inAvailNow, outRoomNow, mWorkBuffer.size(), mEngineBlockFloats, 2);\n'
+    '}\n'
+    # A8：修复后的锁模型形态。
+    '::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,\n'
+    '                                                  Parameter* _aidl_return) {\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        _aidl_return->set<Parameter::common>(mCommon);\n'
+    '    }\n'
+    '    auto st = getParameterSpecific(in_paramId, &specific);\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n'
+    'void AidlEffectBase::processOnce() {\n'
+    '    {\n'
+    '        /* 持 mMutex 只为拷贝句柄 {随即释放}。 */\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        inputMQ = mInputMQ;\n'
+    '        outputMQ = mOutputMQ;\n'
+    '        statusMQ = mStatusMQ;\n'
+    '    }\n'
+    '    while (mState == State::PROCESSING || mState == State::DRAINING) {\n'
+    '        std::lock_guard data(mDataMutex);\n'
+    '        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), chunk / safeCh, 2);\n'
+    '        if (!outputMQ->write(mWorkBuffer.data(), chunk)) break;\n'
+    '    }\n'
+    '    if (!statusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs)) return;\n'
+    '}\n'
+    '::ndk::ScopedAStatus AidlEffectBase::command(CommandId in_commandId) {\n'
+    '    case CommandId::RESET: {\n'
+    '        std::shared_ptr<DataMQ> inputMQ;\n'
+    '        {\n'
+    '            std::lock_guard lg(mMutex);\n'
+    '            inputMQ = mInputMQ;\n'
+    '        }\n'
+    '        {\n'
+    '            std::lock_guard data(mDataMutex);\n'
+    '            mEngine->reset();\n'
+    '            drainInputQueue(inputMQ.get());\n'
+    '        }\n'
+    '        break;\n'
+    '    }\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n'
+    '::ndk::ScopedAStatus AidlEffectBase::close() {\n'
+    '    EventFlag* efGroup = nullptr;\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        mState = State::INIT;\n'
+    '        efGroup = mEfGroup;\n'
+    '    }\n'
+    '    if (efGroup) efGroup->wake(kEventFlagDataMqNotEmpty);\n'
+    '    if (mThread.joinable()) mThread.join();\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        releaseResourcesLocked();\n'
+    '    }\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n')
+FIXED_EFFECT_BASE_H = (
+    '    std::mutex mMutex;\n'
+    '    std::mutex mDataMutex;\n'
+    '    std::atomic<State> mState{State::INIT};\n')
+# 2026-10-08 那次死锁的形态：持 mMutex join。A8.close_join_order 必须抓住它。
+DEADLOCK_CLOSE = (
+    '::ndk::ScopedAStatus AidlEffectBase::close() {\n'
+    '    std::lock_guard lg(mMutex);\n'
+    '    mState = State::INIT;\n'
+    '    if (mThread.joinable()) mThread.join();\n'
+    '    releaseResourcesLocked();\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
     '}\n')
 FIXED_ENGINE = (
     'bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {\n'
@@ -284,12 +522,16 @@ FIXED_ENGINE = (
 
 def reverse_self_check():
     """门禁对修复前形态必须逐条报出，否则说明检查是空转。"""
-    found = violations(PRE_FIX_EFFECT_BASE, PRE_FIX_ENGINE, "")
+    found = violations(PRE_FIX_EFFECT_BASE, PRE_FIX_ENGINE, "", PRE_FIX_EFFECT_BASE_H)
     check("反向自检：修复前形态命中全部违反项", found == EXPECTED_REVERSE,
           "got=%s" % found)
     fixed = violations(FIXED_EFFECT_BASE, FIXED_ENGINE,
-                       "dataPlaneWorkFloats( dataPlaneChunkFloats(")
+                       "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
     check("反向自检：修复后形态零违反", fixed == [], "got=%s" % fixed)
+    deadlock = violations(DEADLOCK_CLOSE + FIXED_EFFECT_BASE, FIXED_ENGINE,
+                          "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
+    check("反向自检：持 mMutex join 的 close 被抓住", "A8.close_join_order" in deadlock,
+          "got=%s" % deadlock)
 
 
 NATIVE = r'''

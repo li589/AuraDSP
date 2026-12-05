@@ -299,6 +299,17 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **包装层增益会掩盖宽度断言**（2026-12-05 踩）：HAL 包装层把 post gain 乘到整段
   `frames × channels`，引擎只处理前一半时后一半也被改成「已变化」。判断引擎是否
   按全宽处理，测试里增益必须是 1，或改用「有无外来请求逐位相同」的差分断言。
+- **并发夹具的观察窗要用「探针 + 闸门」，不能靠睡眠**（2026-12-05 T5 踩）：Windows
+  定时器粒度约 15.6 ms，`sleep_for(4ms)` 实测 15 ms；被测线程是否真在忙碌点上，
+  睡多久都保证不了。做法：假引擎/假 MQ 提供把被测线程按住的闸门，主线程确认探针
+  为真后再发调用，检查完放行；放行带超时兜底，修复前源码才不会把进程拖死。
+  「等某事发生」一律自旋探针，不用 `sleep(n)` 估（S6 曾用 `sleep(20)` 假定 close
+  线程已翻状态，线程启动慢了就撞上「已打开」分支，测不到目标路径）。
+- **计数窗要由被测路径自己取数**（2026-12-05 踩）：量「慢调用期间处理了多少块」时，
+  主线程在调用前后各读一次计数是错的——修复前工作线程连等事件都握着锁，参数线程
+  排在它后面很多块才拿得到锁；调用返回后、主线程从 join 醒来前还在走块。两头都会
+  把窗外的块算进来，对修复前源码给出过 43 块的假通过。让假引擎在慢调用的入口和
+  出口自己记计数。
 
 ### 契约门禁坑
 - Part H reason-token：set_error 字面量须匹配 `<subject>: <token>[ (detail)]`，
@@ -342,11 +353,22 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   "cd /mnt/d/<仓库> && …"`，内有 g++ 14.2 / Python 3.13。Git Bash 调用前设
   `MSYS_NO_PATHCONV=1`，否则 `/mnt/d/...` 被改写成 Git 安装目录下的路径。
   Linux 引擎产物在 `core/desktop/linux/out/Release/libauradsp_engine.so`。
+  **WSL2 上跑 ThreadSanitizer 要 `setarch <架构> -R`**（2026-12-05 实测）：高熵 ASLR
+  与 TSan 不兼容，直接跑报 `FATAL: ThreadSanitizer: unexpected memory mapping`、
+  退出码 66。libtsan 已随 g++ 14 装好。`smoke_android_hal_lock_model.py` 在 Linux 上
+  默认追加一轮 TSan 并自动识别重试。
 - **主机编译 HAL 薄包装层**（2026-12-05）：`AuradspEngine.cpp` 只依赖标准库、
   引擎 C 头和 `<android/log.h>`，垫片日志头即可用 g++ 编译并直连引擎产物
   （MinGW 的 `-lauradsp_engine` 解析到导入库；垫片的 format 属性要写
   `gnu_printf`，`printf` 方言不认 `%zu`）。运行时把引擎目录放进 PATH。
   常驻门禁见 `test/smoke/smoke_android_hal_engine_host.py`。
+- **registrar（`AidlEffectBase.cpp`）也能在主机上编译运行**（2026-12-05）：它只依赖
+  AIDL 生成头、libfmq、ndk binder，三样都能用垫片头替掉——`test/smoke/
+  smoke_android_hal_lock_model.py` 内嵌 23 个垫片头与驱动，真实源码一字不改，
+  反向对照在运行时用 `git show 8088d9ca:…` 取修复前源码编第二份。写垫片要照真实
+  源码的语义，不能凭印象：`EventFlag::wait` 一进入就清掉等待位
+  （`atomic_fetch_and(~mask)`），我先按「不清位」写了一版，核对 vendored
+  `EventFlag.cpp` 才改对。AOSP 框架侧的同步流程见计划 §8 T5 小节的事实 2。
 
 - **插件扫描目录（P-042 定论）**：目录单源 = `config.pluginScanDirs`
   （path/enabled/builtin）+ `pluginScanDirsSeeded` 一次性播种平台目录

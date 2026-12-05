@@ -71,10 +71,16 @@ private:
     using EventFlag = ::android::hardware::EventFlag;
 
     void threadLoop();
+    /* 工作线程的一次数据面周期：持 mMutex 拷贝句柄即释放 → 无锁等事件 →
+     * 每个「读-处理-写」块持 mDataMutex → 无锁回写状态。音频路径不碰慢速引擎
+     * 调用，也不被它们卡住（2026-12-05 审查 T5）。 */
     void processOnce();
     int channelCount(const AudioChannelLayout& layout);
     /* open() 失败路径与 close() 共用的资源回收（调用方持 mMutex）。 */
     void releaseResourcesLocked();
+    /* 排空输入队列。前提：没有「读-处理-写」块在进行（RESET 已置 IDLE 并持
+     * mDataMutex）。用调用线程自己的暂存区按块读，不碰数据面的工作缓冲。 */
+    static void drainInputQueue(DataMQ* inputMQ);
 
     /* Root 经典参数通道（2026-12-04）：legacy effect_param_t 包的收发。
      * framework 的 AidlConversionVendorExtension 把 libaudioclient 的
@@ -94,8 +100,24 @@ private:
     const std::string mName;
     std::shared_ptr<IAudioEngine> mEngine;
 
+    /* 锁模型（2026-12-05 审查 T5）。两把锁一律不嵌套，唯一例外是 START 在
+     * mMutex 内短暂取 mThreadMutex——mThreadMutex 从不在持有它时去取 mMutex，
+     * 所以不成环。
+     *
+     * mMutex 控制面：状态迁移、回读字段（mCommon 等）、数据面句柄（三条 MQ、
+     *   EventFlag、工作缓冲）的生命周期。工作线程每次被唤醒只在里面拷贝句柄就
+     *   释放；持它期间不调引擎、不 join 工作线程。
+     * mDataMutex 数据面：把一个「读-处理-写」块与 command(RESET) 的引擎重建、
+     *   输入排空互斥。工作线程按块持有（RESET 至多等一个块），事件等待与状态
+     *   回写都在它之外；RESET 持它时不持 mMutex。
+     * 引擎的参数面调用（setNamedParam 等，可能很慢）在任何锁之外转发，并发与
+     * 串行化由 IAudioEngine 实现自己负责。 */
     std::mutex mMutex;
-    State mState = State::INIT;
+    std::mutex mDataMutex;
+    std::atomic<State> mState{State::INIT};
+    /* close() 已把状态翻回 INIT、资源尚未回收的窗口；open() 见到它即拒绝。
+     * 受 mMutex 保护。 */
+    bool mClosing = false;
 
     Parameter::Common mCommon;
     int32_t mAudioMode = 0;

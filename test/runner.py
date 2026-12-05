@@ -81,6 +81,12 @@ PLATFORM_ANY = {
     # 夹具——现场把真实包装层源码接到真实引擎产物上跑，验证几何钉死与重开
     # 不自锁；缺引擎产物或 C++ 编译器时 SKIP，不依赖 NDK/adb。
     "smoke_android_hal_engine_host.py",
+    # 五域审查 T5（2026-12-05）：效果库 registrar（AidlEffectBase）锁模型的主机
+    # 并发夹具——现场把真实 registrar 源码接到垫片 AIDL/fmq 上跑 9 个场景（控制
+    # 面不被数据面挡住、慢参数不卡音频、RESET 与 process 互斥、close 不死锁、
+    # close 期间 open 被拒），带反向对照（修复前源码必须变红）；Linux 上追加
+    # ThreadSanitizer。缺 C++ 编译器时 SKIP，不依赖 NDK/adb。
+    "smoke_android_hal_lock_model.py",
     # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽——
     # 效果库 HAL 几何钉死所依赖的引擎语义。ctypes 引擎产物活体，Windows 与
     # Linux 均已实测，故登记为跨平台（双登记 WINDOWS/LINUX 会被判成 Windows
@@ -167,6 +173,7 @@ ANDROID_SMOKES = {
     "smoke_android_installer_contract.py",
     "smoke_android_hal_contract.py",
     "smoke_android_hal_engine_host.py",
+    "smoke_android_hal_lock_model.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -666,6 +673,10 @@ def run_smoke_tests(only=None):
         # 五域审查 P0（2026-12-05）：AuradspEngine 包装层主机行为夹具（真实
         # 源码 + 真实引擎产物），几何钉死 / reset 重钉 / 重开不自锁。
         "smoke_android_hal_engine_host.py",
+        # 五域审查 T5（2026-12-05）：AidlEffectBase 锁模型主机并发夹具（真实
+        # registrar 源码 + 垫片 AIDL/fmq），控制面不被数据面挡住 / RESET 与
+        # process 互斥 / close 不死锁；含反向对照与 Linux 上的 ThreadSanitizer。
+        "smoke_android_hal_lock_model.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
