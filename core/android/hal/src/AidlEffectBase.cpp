@@ -4,12 +4,14 @@
  */
 #define LOG_TAG "JDSP_Registrar"
 #include <registrar/AidlEffectBase.h>
+#include <registrar/DataPlaneLimits.h>
 
 #include <aidl/android/hardware/audio/effect/DefaultExtension.h>
 #include <aidl/android/media/audio/common/AudioConfig.h>
 #include <aidl/android/media/audio/common/PcmType.h>
 #include <utils/Log.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -107,6 +109,32 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     ALOGI("%s open: sr=%d inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
           common.input.base.sampleRate, inFrames, inCh, outFrames, outCh);
 
+    /* 数据面是同址处理（读写同一块缓冲、按输入声道数整帧），不支持输入/输出
+     * 异宽：此前异宽配置会以输入宽度等长写回输出队列，产出字节数与框架预期
+     * 不符（2026-12-05 审查 N-4）。单声道同样拒绝——引擎没有 1 声道几何。 */
+    if (inCh != outCh) {
+        ALOGE("%s open: asymmetric channels in=%d out=%d not supported", mName.c_str(), inCh,
+              outCh);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    /* 工作缓冲与引擎单块上限在此定死（规则单源见 DataPlaneLimits.h）：
+     * 与两条 FMQ 的 2x 容量一致，可读/可写永不出界。 */
+    size_t workFloats = 0;
+    size_t engineBlockFloats = 0;
+    if (!dataPlaneWorkFloats(static_cast<int32_t>(inFrames), static_cast<int32_t>(outFrames),
+                             inCh, outCh, &workFloats, &engineBlockFloats)) {
+        ALOGE("%s open: geometry out of range inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
+              inFrames, inCh, outFrames, outCh);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    /* 引擎先于资源打开：它是最可能的拒绝点（采样率、几何——例如单声道没有
+     * 引擎几何档），放在这里失败时尚无可回收的资源。 */
+    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
+        ALOGE("%s open: engine rejected config", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
     /* 2x slack on both data MQs: room for a full buffer even when one cycle
      * is missed, so a transient stall self-heals on the next wake instead of
      * wedging (real root cause of the 2026-10-09 stall was the libfmq
@@ -117,24 +145,28 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     if (!mStatusMQ->isValid() || !mInputMQ->isValid() || !mOutputMQ->isValid()) {
         ALOGE("%s open: invalid FMQ status=%d in=%d out=%d", mName.c_str(),
               mStatusMQ->isValid(), mInputMQ->isValid(), mOutputMQ->isValid());
+        releaseResourcesLocked();
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
     if (EventFlag::createEventFlag(mStatusMQ->getEventFlagWord(), &mEfGroup) != ::android::OK ||
         !mEfGroup) {
         ALOGE("%s open: EventFlag creation failed", mName.c_str());
+        releaseResourcesLocked();
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
 
-    mWorkBuffer.resize(std::max(inFloats, outFloats));
-
-    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
-        ALOGE("%s open: engine rejected config", mName.c_str());
-        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    }
+    mWorkBuffer.resize(workFloats);
+    mEngineBlockFloats = engineBlockFloats;
 
     if (specific.has_value()) {
         auto st = setParameterSpecific(specific.value());
-        if (!st.isOk()) return st;
+        /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
+         * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
+         * 的引擎上再开一次。 */
+        if (!st.isOk()) {
+            releaseResourcesLocked();
+            return st;
+        }
     }
 
     ret->statusMQ = mStatusMQ->dupeDesc();
@@ -176,16 +208,25 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     mCv.notify_all();
     if (mThread.joinable()) mThread.join();
     std::lock_guard lg(mMutex);
+    releaseResourcesLocked();
+    ALOGI("%s close: OK", mName.c_str());
+    return ::ndk::ScopedAStatus::ok();
+}
+
+/* 调用方持 mMutex，且工作线程不得正在 processOnce 内：open() 的失败路径
+ * 此时还没有工作线程，close() 已先行 join。 */
+void AidlEffectBase::releaseResourcesLocked() {
     if (mEfGroup) {
         EventFlag::deleteEventFlag(&mEfGroup);
         mEfGroup = nullptr;
     }
-    mEngine->close();
     mStatusMQ.reset();
     mInputMQ.reset();
     mOutputMQ.reset();
-    ALOGI("%s close: OK", mName.c_str());
-    return ::ndk::ScopedAStatus::ok();
+    mWorkBuffer.clear();
+    mWorkBuffer.shrink_to_fit();
+    mEngineBlockFloats = 0;
+    mEngine->close();
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::getDescriptor(Descriptor* _aidl_return) {
@@ -219,8 +260,20 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         case CommandId::RESET:
             if (mState != State::INIT) {
                 mEngine->reset();
-                if (mInputMQ) mInputMQ->read(mWorkBuffer.data(), mInputMQ->availableToRead());
-                if (mOutputMQ) mOutputMQ->read(mWorkBuffer.data(), mOutputMQ->availableToRead());
+                /* 只排空输入队列——本进程是它的唯一消费者。按工作缓冲分块读，
+                 * 单次读取量有界：此前 availableToRead() 在漏拍后可达 2 个块，
+                 * 一次性读进工作缓冲即堆溢出。
+                 * 输出队列不读：本进程是它的生产者，其中未读走的数据都已按
+                 * status.fmqProduced 报给 AudioFlinger，由生产者读走等于单生产者
+                 * 单消费者队列多出一个消费者，并让框架等待的产出消失。 */
+                if (mInputMQ && !mWorkBuffer.empty()) {
+                    for (;;) {
+                        const size_t avail =
+                                std::min(mInputMQ->availableToRead(), mWorkBuffer.size());
+                        if (avail == 0) break;
+                        if (!mInputMQ->read(mWorkBuffer.data(), avail)) break;
+                    }
+                }
                 if (mState == State::PROCESSING) mState = State::IDLE;
                 if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);
             }
@@ -260,8 +313,23 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         }
         case Parameter::deviceDescription:
             break;  // accepted, ignored
-        default:
+        /* 框架会下发、本库不消费的 tag 必须显式接住。NDK 生成的
+         * Parameter::get<T>() 在 tag 不符时走 __assert2 直接中止进程——
+         * 原先它们全部落进 default 去取 specific，hal_audio_default 随之崩掉
+         * （2026-12-05 审查 G3-1）。AOSP audio/aidl/default 的 EffectImpl
+         * 同样是「显式 case specific + 其余 tag 不碰 get<>」。 */
+        case Parameter::offload:
+        case Parameter::sinkMetadata:
+        case Parameter::sourceMetadata:
+            ALOGI("%s setParameter: tag=%d accepted, ignored", mName.c_str(),
+                  static_cast<int>(in_param.getTag()));
+            break;
+        case Parameter::specific:
             return setParameterSpecific(in_param.get<Parameter::specific>());
+        default:
+            ALOGE("%s setParameter: unsupported tag=%d", mName.c_str(),
+                  static_cast<int>(in_param.getTag()));
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     return ::ndk::ScopedAStatus::ok();
 }
@@ -659,10 +727,22 @@ void AidlEffectBase::processOnce() {
         if (inAvailNow == 0) break;
         const size_t outRoomNow = mOutputMQ->availableToWrite();
         if (outRoomNow == 0) break;
-        size_t chunk = std::min(inAvailNow, outRoomNow);
-        /* whole frames only: engine processes chunk/ch frames in place */
-        chunk -= chunk % static_cast<size_t>(safeCh);
+        /* 单次读取量 = 整帧、不超过工作缓冲、不超过引擎单块上限（规则见
+         * DataPlaneLimits.h）。漏拍时输入队列可积压 2 个块：循环按块分次
+         * 「读-处理-写」，既不会把 2x 的可读量读进缓冲，也不会触发引擎对
+         * 超长块只处理前段、尾部清零的行为。 */
+        const size_t chunk = dataPlaneChunkFloats(
+                inAvailNow, outRoomNow, mWorkBuffer.size(),
+                mEngineBlockFloats ? mEngineBlockFloats : mWorkBuffer.size(),
+                static_cast<size_t>(safeCh));
         if (chunk == 0) break;
+        if (inAvailNow > mEngineBlockFloats) {
+            /* 积压证据：修复前这里 min(可读, 可写) 可达 2x，直接读进 1x 缓冲。 */
+            static std::atomic<int> backlogMiss{0};
+            if (++backlogMiss % 20 == 1)
+                ALOGW("%s dataPlane: backlog in=%zu outW=%zu (draining in block-sized steps)",
+                      mName.c_str(), inAvailNow, outRoomNow);
+        }
         if (!mInputMQ->read(mWorkBuffer.data(), chunk)) break;
         if (dbg)
             for (size_t i = 0; i < chunk; i++) {

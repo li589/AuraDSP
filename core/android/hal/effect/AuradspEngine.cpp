@@ -4,6 +4,11 @@
  * 线程契约（registrar/Engine.h）：process() 只在 registrar 工作线程，
  * RT-safe。auradsp_set_param 在控制线程（AIDL binder → setVendorParam，
  * 有 mutex，与 RT 无共享路径——引擎内部参数用原子快照）。
+ *
+ * 几何钉死（2026-12-05 审查 T3）：registrar 按 open() 的声道数备数据面缓冲，
+ * 所以引擎的处理宽度必须恒等于它。open()/reset() 用 auradsp_request_geometry
+ * 请求并记下 {代号, 声道, 模式}（mPinned），process() 只走带期望几何的
+ * auradsp_process_geometry：首块激活该几何，此后别的几何请求不会被激活。
  */
 #include "AuradspEngine.h"
 
@@ -27,6 +32,13 @@ constexpr const char* kIdEqEnable = "eq.enable";
 constexpr const char* kIdReverbPreset = "reverb.preset";
 constexpr const char* kIdSpatialEnable = "spatial.enable";
 constexpr const char* kIdSpatialMix = "spatial.mix";
+
+/* 几何 id 不经参数面放行：宽度由 open() 钉死（见文件头）。会话回放会把
+ * channels.mode / channels.count 原样转发过来——放行即让引擎为永不激活的
+ * 宽度做一轮模块重配（reset_req 绑定目标代），没有任何收益。 */
+bool isPinnedGeometryId(const char* id) {
+    return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
+}
 
 /* 静音帧：attach 后尚未处理到音频时 App 的 40ms 轮询也应拿到合法帧，
  * 否则每次 GET 都会把框架/App 打成错误日志风暴（viz.frame 是 get-only
@@ -54,15 +66,25 @@ AuradspEngine::~AuradspEngine() { close(); }
 bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
     std::lock_guard<std::mutex> lk(mMutex);
     if (sampleRate <= 0 || framesPerBuffer == 0) return false;
-    if (channels < 1 || channels > AURADSP_CH_MAX) {
-        ALOGE("open: unsupported channels=%d", channels);
+    /* 引擎几何只有 2/4/6/8 四档，没有 1 声道。此前 1..8 都被接受而句柄恒按
+     * 2 声道创建：单声道时引擎向只备了 frames 个采样的缓冲写 2*frames 个
+     * （2026-12-05 审查 G3-3）。registrar 以同一帧数备缓冲，引擎的处理宽度
+     * 必须恒等于 open() 的声道数——钉死见文件头。 */
+    if (channels != 2 && channels != 4 && channels != 6 && channels != 8) {
+        ALOGE("open: unsupported channels=%d (engine geometry is 2/4/6/8)", channels);
         return false;
     }
-    if (mHandle) close();
+    closeLocked();
     mHandle = auradsp_create(static_cast<float>(sampleRate),
                              static_cast<int>(framesPerBuffer));
     if (!mHandle) {
         ALOGE("open: auradsp_create failed (%s)", auradsp_last_error(nullptr));
+        return false;
+    }
+    if (!pinGeometryLocked(channels)) {
+        ALOGE("open: cannot pin %dch geometry", channels);
+        auradsp_destroy(mHandle);
+        mHandle = nullptr;
         return false;
     }
     mRate = sampleRate;
@@ -85,7 +107,7 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
         }
         return;
     }
-    /* 引擎按创建期的立体声几何解释交织缓冲；声道不符时直通（不喂错位音频）。 */
+    /* 调用方契约：声道数必须是 open() 的宽度（registrar 以它备缓冲）。 */
     if (channels != mChannels) {
         if (out != in) {
             std::memcpy(out, in, frames * static_cast<size_t>(channels) * sizeof(float));
@@ -93,8 +115,18 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
         return;
     }
     /* in/out 可能同址（registrar 工作线程传入同一缓冲）；auradsp_process
-     * 承诺 in==out 安全。 */
-    auradsp_process(mHandle, in, out, static_cast<int>(frames));
+     * 承诺 in==out 安全。带期望几何的入口：首块激活钉死几何（打开宽度非
+     * 默认 2 声道时），此后别的几何请求都不会被激活——即使有 channels.count
+     * 漏进参数面，RT 宽度也不会变成超出缓冲的值。几何不符时引擎在触碰样本
+     * 前返回错误，这里保持缓冲原样（同址即直通，异址则拷贝）。 */
+    const auradsp_status geometryStatus = auradsp_process_geometry(
+            mHandle, in, out, static_cast<int>(frames), &mPinned);
+    if (geometryStatus != AURADSP_OK) {
+        if (out != in) {
+            std::memcpy(out, in, frames * static_cast<size_t>(channels) * sizeof(float));
+        }
+        return;
+    }
 
     const float g = mPostGain.load(std::memory_order_relaxed);
     if (g != 1.0f) {
@@ -125,25 +157,55 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
 void AuradspEngine::reset() {
     std::lock_guard<std::mutex> lk(mMutex);
     if (!mHandle) return;
-    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。 */
+    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。新句柄回到默认
+     * 2 声道，必须按打开宽度重新钉死，否则 process 的期望几何永不匹配、
+     * 数据面会一直直通。
+     * 已知未决（修复计划 T6）：重建会把全部参数抹回出厂态，违反 Engine.h
+     * 的「配置保留」契约，参数影子重放留待 T6。 */
     auradsp_handle fresh =
-        auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
-    if (fresh) {
-        auradsp_destroy(mHandle);
-        mHandle = fresh;
-        ALOGI("reset: engine recreated");
-    } else {
+            auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
+    if (!fresh) {
         ALOGW("reset: recreate failed; keeping previous instance");
+        return;
     }
+    auradsp_handle previous = mHandle;
+    mHandle = fresh;
+    if (!pinGeometryLocked(mChannels)) {
+        ALOGE("reset: cannot re-pin %dch geometry; keeping previous instance", mChannels);
+        mHandle = previous;
+        auradsp_destroy(fresh);
+        return;
+    }
+    auradsp_destroy(previous);
+    ALOGI("reset: engine recreated");
 }
 
 void AuradspEngine::close() {
     std::lock_guard<std::mutex> lk(mMutex);
+    closeLocked();
+}
+
+void AuradspEngine::closeLocked() {
     if (mHandle) {
         auradsp_destroy(mHandle);
         mHandle = nullptr;
         ALOGI("close");
     }
+}
+
+bool AuradspEngine::pinGeometryLocked(int channels) {
+    if (!mHandle) return false;
+    /* 模式固定 0（引擎默认的矩阵模式）：数据面不区分模式，钉死值必须确定。 */
+    uint64_t generation = 0;
+    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), 0, &generation) !=
+                AURADSP_OK ||
+        generation == 0) {
+        return false;
+    }
+    mPinned.generation = generation;
+    mPinned.channels = channels;
+    mPinned.mode = 0;
+    return true;
 }
 
 bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t bytes) {
@@ -209,6 +271,10 @@ bool AuradspEngine::getVendorParam(int32_t id, void* out, size_t bytes) const {
 bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {
     std::lock_guard<std::mutex> lk(mMutex);
     if (!id || !value || bytes == 0) return false;
+    if (isPinnedGeometryId(id)) {
+        ALOGW("setNamedParam '%s' rejected: geometry pinned to %dch by open()", id, mChannels);
+        return false;
+    }
     return setEngineParam(id, value, static_cast<uint32_t>(bytes));
 }
 

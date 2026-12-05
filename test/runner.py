@@ -73,6 +73,19 @@ PLATFORM_ANY = {
     # M-A5 发版工程化（2026-12-04）：installer/android 套件、CI J9、签名
     # 口径与 runner 注册的静态契约；纯源码/文本扫描，任意平台可跑。
     "smoke_android_installer_contract.py",
+    # 五域审查 P0（2026-12-05）：效果库 HAL 契约——setParameter 的 tag 路由、
+    # 数据面容量/分块规则、引擎几何钉死；静态契约 + 主机夹具（无 C++ 编译器
+    # 时该段自 SKIP），不依赖 NDK/adb。
+    "smoke_android_hal_contract.py",
+    # 五域审查 P0（2026-12-05）：效果库引擎包装层（AuradspEngine）的主机行为
+    # 夹具——现场把真实包装层源码接到真实引擎产物上跑，验证几何钉死与重开
+    # 不自锁；缺引擎产物或 C++ 编译器时 SKIP，不依赖 NDK/adb。
+    "smoke_android_hal_engine_host.py",
+    # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽——
+    # 效果库 HAL 几何钉死所依赖的引擎语义。ctypes 引擎产物活体，Windows 与
+    # Linux 均已实测，故登记为跨平台（双登记 WINDOWS/LINUX 会被判成 Windows
+    # 专属而在 Linux 上静默 SKIP）；引擎产物缺失时自 SKIP，含内置反向自检。
+    "smoke_geometry_pin.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -152,6 +165,8 @@ ANDROID_SMOKES = {
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
     "smoke_android_installer_contract.py",
+    "smoke_android_hal_contract.py",
+    "smoke_android_hal_engine_host.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -416,6 +431,9 @@ def run_smoke_tests(only=None):
         "smoke_eel_matrix_safety.py",
         # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
         "smoke_liveprog_iir_guard.py",
+        # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽，
+        # 效果库 HAL 几何钉死所依赖的引擎语义；引擎产物活体 + 内置反向自检。
+        "smoke_geometry_pin.py",
         "smoke_viz_lowfreq.py",
         "smoke_viz_multichannel.py",
         # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
@@ -642,6 +660,12 @@ def run_smoke_tests(only=None):
         # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
         # 平台注册的静态契约，防止打包套件回退成空头。
         "smoke_android_installer_contract.py",
+        # 五域审查 P0（2026-12-05）：效果库 HAL 契约门禁（tag 路由 / 数据面
+        # 容量与分块 / 几何钉死），静态契约 + 主机夹具，不依赖 NDK/adb。
+        "smoke_android_hal_contract.py",
+        # 五域审查 P0（2026-12-05）：AuradspEngine 包装层主机行为夹具（真实
+        # 源码 + 真实引擎产物），几何钉死 / reset 重钉 / 重开不自锁。
+        "smoke_android_hal_engine_host.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉

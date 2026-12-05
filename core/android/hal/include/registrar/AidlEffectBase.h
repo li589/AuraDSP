@@ -73,6 +73,8 @@ private:
     void threadLoop();
     void processOnce();
     int channelCount(const AudioChannelLayout& layout);
+    /* open() 失败路径与 close() 共用的资源回收（调用方持 mMutex）。 */
+    void releaseResourcesLocked();
 
     /* Root 经典参数通道（2026-12-04）：legacy effect_param_t 包的收发。
      * framework 的 AidlConversionVendorExtension 把 libaudioclient 的
@@ -104,7 +106,10 @@ private:
     std::shared_ptr<DataMQ> mInputMQ;
     std::shared_ptr<DataMQ> mOutputMQ;
     EventFlag* mEfGroup = nullptr;
+    /* 工作缓冲 = max(输入, 输出) 的 2 倍，与两条 FMQ 容量一致（规则见
+     * DataPlaneLimits.h）；mEngineBlockFloats 是单次引擎调用的 float 数上限。 */
     std::vector<float> mWorkBuffer;
+    size_t mEngineBlockFloats = 0;
 
     std::thread mThread;
     std::mutex mThreadMutex;
