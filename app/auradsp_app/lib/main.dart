@@ -152,6 +152,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         shizuku: adapters.shizuku,
         rootEffect: adapters.rootEffect,
         systemFx: adapters.systemFx,
+        testSource: adapters.testSource,
       ),
     );
   }

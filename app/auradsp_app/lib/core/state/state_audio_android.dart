@@ -38,26 +38,31 @@ extension AudioAndroidState on AppModel {
       return;
     }
     if (captureOn) {
-      await audioCapture.stop();
+      final op = ++_captureOpGen;
       // 原生随后还会推一次 capturing=false；本地先落地，避免开关抖动
       captureOn = false;
       captureExclusive = false;
       _setBypass(true);
       _notifyUi();
+      await audioCapture.stop();
+      if (_disposed || op != _captureOpGen) return;
       return;
     }
     if (engineHandle == 0) {
       postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
       return;
     }
+    final op = ++_captureOpGen;
+    final targetMode = audioMode;
     // 独占仅 rootless；Shizuku 模式按白名单捕获（shell 身份静音不了原声，
     // 定位「选择性处理」，重叠由低延迟缓解）。
     var output = 'music';
     var mute = false;
     String? exclusiveFallback;
     var captureUids = const <int>[];
-    if (audioMode == 'rootless') {
+    if (targetMode == 'rootless') {
       final out = await audioCapture.exclusiveOutput();
+      if (_disposed || op != _captureOpGen || audioMode != targetMode) return;
       if (out != null) {
         output = out;
         mute = true;
@@ -72,7 +77,7 @@ extension AudioAndroidState on AppModel {
         );
         return;
       }
-    } else if (audioMode == 'rootless_shizuku') {
+    } else if (targetMode == 'rootless_shizuku') {
       final ready =
           androidModeProbe.shizukuRunning && androidModeProbe.shizukuGranted;
       if (ready) {
@@ -92,6 +97,13 @@ extension AudioAndroidState on AppModel {
       muteMedia: mute,
       uids: captureUids,
     );
+    if (_disposed || op != _captureOpGen || audioMode != targetMode) {
+      if (op == _captureOpGen) _captureStarting = false;
+      if (r.started && (_disposed || audioMode != targetMode)) {
+        unawaited(audioCapture.stop());
+      }
+      return;
+    }
     _captureStarting = false;
     if (r.started) {
       // 服务已受理（授权通过）；泵真正跑起来还会推一次 state 确认。
@@ -123,12 +135,14 @@ extension AudioAndroidState on AppModel {
   /// attach 失败按短码翻译，绝不留下「开关亮着但没在处理」的假象。
   Future<void> _toggleRootEffect(AndroidProcessingMode mode) async {
     if (rootEffectAttached) {
+      final op = ++_rootEffectOpGen;
       _stopRootVizPolling();
-      await rootEffect.detach();
       rootEffectAttached = false;
       _setBypass(true);
-      postNotice('已停止系统级处理，恢复原声', level: NoticeLevel.info);
       _notifyUi();
+      await rootEffect.detach();
+      if (_disposed || op != _rootEffectOpGen) return;
+      postNotice('已停止系统级处理，恢复原声', level: NoticeLevel.info);
       return;
     }
     if (mode == AndroidProcessingMode.rootEnhanced) {
@@ -145,7 +159,15 @@ extension AudioAndroidState on AppModel {
           level: NoticeLevel.warning);
       return;
     }
+    final op = ++_rootEffectOpGen;
+    final targetModeId = mode.id;
     final r = await rootEffect.attach(session: 0);
+    if (_disposed || op != _rootEffectOpGen || audioMode != targetModeId) {
+      if (r.attached && (_disposed || audioMode != targetModeId)) {
+        unawaited(rootEffect.detach());
+      }
+      return;
+    }
     if (r.attached) {
       rootEffectAttached = true;
       _setBypass(false);
@@ -190,22 +212,29 @@ extension AudioAndroidState on AppModel {
 
   /// 静默释放 Root 效果（模式切走时用，不打扰用户）。
   Future<void> _detachRootEffectQuiet() async {
+    final op = ++_rootEffectOpGen;
     _stopRootVizPolling();
+    if (rootEffectAttached) {
+      rootEffectAttached = false;
+      _setBypass(true);
+      _notifyUi();
+    }
     await rootEffect.detach();
-    if (!rootEffectAttached) return;
-    rootEffectAttached = false;
-    _setBypass(true);
-    _notifyUi();
+    if (_disposed || op != _rootEffectOpGen) return;
   }
 
-  /// 静默停捕获（切入 Root 模式时用）。
+  /// 静默停捕获（切入 Root / 系统全局模式时用）。
   Future<void> _stopCaptureQuiet() async {
+    final op = ++_captureOpGen;
+    _captureStarting = false;
+    if (captureOn) {
+      captureOn = false;
+      captureExclusive = false;
+      _setBypass(true);
+      _notifyUi();
+    }
     await audioCapture.stop();
-    if (!captureOn) return;
-    captureOn = false;
-    captureExclusive = false;
-    _setBypass(true);
-    _notifyUi();
+    if (_disposed || op != _captureOpGen) return;
   }
 
   // ---- Root 经典模式 viz 反向上行（2026-12-04） ----
@@ -290,12 +319,15 @@ extension AudioAndroidState on AppModel {
 
   /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
   void _onCaptureStatus(CaptureStatus s) {
+    if (_disposed) return;
     captureOn = s.capturing;
     captureExclusive = s.exclusive;
+    if (!s.capturing) {
+      // 捕获停止（通知栏关闭或系统异常撤销）后引擎回到旁路，避免 bypass=false 残留
+      _setBypass(true);
+    }
     if (s.error != null) {
       postNotice(_captureErrorText(s.error!), level: NoticeLevel.warning);
-      // 捕获被系统掐掉后引擎不该继续挂着"处理中"的假象
-      _setBypass(true);
     }
     _notifyUi();
   }
@@ -381,26 +413,43 @@ extension AudioAndroidState on AppModel {
   /// 电源开关：attach / detach 系统内置 DynamicsProcessing（就地处理）。
   Future<void> _toggleSystemFx() async {
     if (systemFxAttached) {
+      final op = ++_systemFxOpGen;
       _stopSystemFxSync();
-      final r = await systemFx.detach();
       systemFxAttached = false;
       // 本地引擎在该模式从不接线；回到纯旁路显示，避免 detach 后仍标"处理中"。
       _setBypass(true);
       _notifyUi();
+      final r = await systemFx.detach();
+      if (_disposed || op != _systemFxOpGen) return;
       postNotice(
         r.ok ? '已停止系统全局效果，恢复原声' : '已停止系统全局效果（释放异常已忽略）',
         level: NoticeLevel.info,
       );
       return;
     }
+    final op = ++_systemFxOpGen;
+    final targetModeId = AndroidProcessingMode.systemFx.id;
     if (!await systemFx.available()) {
+      if (_disposed || op != _systemFxOpGen || audioMode != targetModeId) {
+        return;
+      }
       postNotice('系统全局模式不可用：需要 Android 9（API 28）及以上',
           level: NoticeLevel.warning);
       return;
     }
+    if (_disposed || op != _systemFxOpGen || audioMode != targetModeId) {
+      return;
+    }
     final r = await systemFx.attach(_systemFxParams());
+    if (_disposed || op != _systemFxOpGen || audioMode != targetModeId) {
+      if (r.ok && (_disposed || audioMode != targetModeId)) {
+        unawaited(systemFx.detach());
+      }
+      return;
+    }
     if (r.ok) {
       systemFxAttached = true;
+      _setBypass(false);
       _systemFxSignature = _systemFxSignatureOf();
       _startSystemFxSync();
       _notifyUi();
@@ -473,14 +522,17 @@ extension AudioAndroidState on AppModel {
 
   /// 参数变化（EQ 拖动/低音/压限/限制器）后增量重建 DP Config。
   Future<void> _syncSystemFx() async {
-    if (!systemFxAttached) return;
+    if (_disposed || !systemFxAttached) return;
     final sig = _systemFxSignatureOf();
     if (sig == _systemFxSignature) return;
+    final op = _systemFxOpGen;
     _systemFxSignature = sig;
     final r = await systemFx.update(_systemFxParams());
+    if (_disposed || !systemFxAttached || op != _systemFxOpGen) return;
     if (!r.ok) {
       _stopSystemFxSync();
       systemFxAttached = false;
+      _setBypass(true);
       _notifyUi();
       postNotice('系统全局效果已失效：${_systemFxErrorText(r.error)}',
           level: NoticeLevel.warning);
@@ -489,18 +541,22 @@ extension AudioAndroidState on AppModel {
 
   /// 静默释放（切换模式时用，不打扰用户）。
   Future<void> _detachSystemFxQuiet() async {
+    final op = ++_systemFxOpGen;
     _stopSystemFxSync();
+    if (systemFxAttached) {
+      systemFxAttached = false;
+      _setBypass(true);
+      _notifyUi();
+    }
     await systemFx.detach();
-    if (!systemFxAttached) return;
-    systemFxAttached = false;
-    _notifyUi();
+    if (_disposed || op != _systemFxOpGen) return;
   }
 
   /// 刷新四模式探测（root 可用 / 模块安装 / Shizuku 三态）。
   /// 失败保持旧值——探测是辅助信息，不该把 UI 打回"全不可用"。
   Future<void> refreshAndroidModeProbe() async {
     final p = await shizuku.probe();
-    if (p == null) return;
+    if (_disposed || p == null) return;
     androidModeProbe = ModeProbeResult(
       rootAvailable: p.rootAvailable,
       moduleInstalled: p.moduleInstalled,
@@ -518,10 +574,13 @@ extension AudioAndroidState on AppModel {
   /// 返回是否已授权。
   Future<bool> requestShizukuPermission() async {
     final ok = await shizuku.requestPermission();
+    if (_disposed) return false;
     if (ok) {
       await shizuku.grantSelf();
+      if (_disposed) return false;
     }
     await refreshAndroidModeProbe();
+    if (_disposed) return false;
     if (ok) {
       postNotice('Shizuku 已授权', level: NoticeLevel.info);
     } else {
@@ -532,7 +591,9 @@ extension AudioAndroidState on AppModel {
 
   /// 拉一次「当前出声应用」会话表（Shizuku 模式设置页用）。
   Future<void> refreshShizukuSessions() async {
-    shizukuSessions = await shizuku.sessions();
+    final list = await shizuku.sessions();
+    if (_disposed) return;
+    shizukuSessions = list;
     _notifyUi();
   }
 

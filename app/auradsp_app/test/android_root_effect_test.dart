@@ -6,6 +6,7 @@
 //   2. attach 成功 → powerOn 亮、旁路放开；关闭 → detach + 旁路收回；
 //   3. attach 失败按短码提示，不留"开关亮着却没处理"的假象；
 //   4. 模式切走 Root → 自动释放效果（不留系统级处理悬挂）。
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:auradsp_app/core/android_processing_mode.dart';
@@ -195,4 +196,86 @@ void main() {
   test('Root viz 短帧 → 拒绝（不污染显示面）', () {
     expect(VizWire.rootFrameToWire(Uint8List(512)), isNull);
   });
+
+  test('异步 attach 期间切走模式：过期回调不得恢复挂载态且补调 detach', () async {
+    final gate = Completer<void>();
+    final slowRoot = _DelayedAttachRootEffect(gate.future);
+    final model = AppModel(
+      testing: true,
+      rootEffect: slowRoot,
+    )..audioMode = AndroidProcessingMode.rootClassic.id;
+    addTearDown(model.dispose);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+
+    final toggling = model.togglePower();
+    await Future<void>.delayed(Duration.zero);
+    // attach 还在等待时用户切走模式
+    model.setAudioMode('rootless');
+    gate.complete();
+    await toggling;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(model.rootEffectAttached, isFalse);
+    expect(slowRoot.detachCalls, greaterThanOrEqualTo(1));
+  });
+
+  test('切出再切回并重新 attach：过期 detach 不得误关新会话', () async {
+    final detachGate = Completer<void>();
+    final slowDetachRoot = _DelayedDetachRootEffect(detachGate.future);
+    final model = _model(slowDetachRoot);
+    addTearDown(model.dispose);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    // 切走发起异步 detach，随即切回 Root 并再次 attach
+    model.setAudioMode('rootless');
+    model.audioMode = AndroidProcessingMode.rootClassic.id;
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    // 较早的 detach 此时才完成，不得把新会话置成未挂载
+    detachGate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(model.rootEffectAttached, isTrue);
+  });
+
+  test('AppModel.dispose() 自动 detach 仍在运行的 Root 效果', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    model.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(root.detachCalls, 1);
+  });
+}
+
+class _DelayedAttachRootEffect extends _FakeRootEffect {
+  _DelayedAttachRootEffect(this.delay);
+  final Future<void> delay;
+
+  @override
+  Future<RootEffectAttachResult> attach({int session = 0, int priority = 0}) async {
+    attachCalls++;
+    await delay;
+    return result;
+  }
+}
+
+class _DelayedDetachRootEffect extends _FakeRootEffect {
+  _DelayedDetachRootEffect(this.delay);
+  final Future<void> delay;
+
+  @override
+  Future<void> detach() async {
+    detachCalls++;
+    await delay;
+  }
 }

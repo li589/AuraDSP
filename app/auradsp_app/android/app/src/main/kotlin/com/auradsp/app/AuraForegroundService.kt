@@ -400,12 +400,17 @@ class AuraForegroundService : Service() {
             return
         }
 
-        // 3) 独占决策（2026-12-04 二修）：输出流由 Dart 侧按
-        // notification → alarm 的优先级选好；授权期间环境可能变化，
-        // 这里再核对一次。不满足就拒绝启动，绝不回退混音。
+        // 3) 独占决策（2026-12-04 二修 + 竞态重判）：输出流可能在投射弹窗期间因 DND
+        // 切换而失效，这里先校验 canExclusive 再实时重新选取可用流（如 notification→alarm）。
         val exclusiveRequested = muteMedia &&
             (output == "notification" || output == "alarm")
-        var exclusiveOutput = exclusiveRequested && ExclusiveAudio.canExclusive(this)
+        val resolvedOutput = if (exclusiveRequested && ExclusiveAudio.canExclusive(this)) {
+            ExclusiveAudio.chooseOutput(this)
+        } else {
+            null
+        }
+        val exclusiveOutput = exclusiveRequested && resolvedOutput != null
+        val activeOutput = resolvedOutput ?: output
         if (exclusiveRequested && !exclusiveOutput) {
             Log.w(TAG, "exclusive preconditions not met; refusing to start")
             releaseSetupResources(mp, null, null)
@@ -421,8 +426,8 @@ class AuraForegroundService : Service() {
             out = buildTrack(
                 sampleRate,
                 frames,
-                notification = exclusiveOutput && output == "notification",
-                alarm = exclusiveOutput && output == "alarm",
+                notification = exclusiveOutput && activeOutput == "notification",
+                alarm = exclusiveOutput && activeOutput == "alarm",
             )
         } catch (e: Exception) {
             releaseSetupResources(mp, record, out)
@@ -432,7 +437,7 @@ class AuraForegroundService : Service() {
 
         // 5) 压零媒体流（通知流路径同时镜像通知音量）。失败则拒绝启动
         // ——回退混音意味着原声+处理声重叠（双重音频），必须如实报错。
-        if (exclusiveOutput && !ExclusiveAudio.mute(this, output)) {
+        if (exclusiveOutput && !ExclusiveAudio.mute(this, activeOutput)) {
             Log.w(TAG, "exclusive mute failed; refusing mixing fallback")
             releaseSetupResources(mp, record, out)
             fail("exclusive_mute_failed", keepForeground = false, stopWhenIdle = stopWhenIdle)
@@ -462,15 +467,12 @@ class AuraForegroundService : Service() {
                 var blocks = 0
                 var lastGuardMs = 0L
                 while (generation == myGen && !Thread.currentThread().isInterrupted) {
-                    // 独占守护（≈1s 一次，不走 RT 关键路径）：通知流被系统
-                    // 静音 / 音量不可写 → 恢复原音量并停止捕获（继续跑就是
-                    // 原声与处理声重叠）；用户按音量键 → 增量镜像到通知流
-                    // 再压回 0（音量键调"处理音"的直觉）。
+                    // 独占守护（200ms 周期）：及时收敛 DND/音量滑到 0 及背景按键引起的双音频窗。
                     if (exclusive) {
                         val nowMs = SystemClock.uptimeMillis()
-                        if (nowMs - lastGuardMs >= 1000) {
+                        if (nowMs - lastGuardMs >= 200) {
                             lastGuardMs = nowMs
-                            if (!ExclusiveAudio.maintain(this, output)) {
+                            if (!ExclusiveAudio.maintain(this, activeOutput)) {
                                 stopCaptureInternal(error = "exclusive_lost")
                                 return@Thread
                             }

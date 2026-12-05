@@ -585,6 +585,11 @@ class AppModel extends ChangeNotifier {
   /// 正在等系统授权框返回（已点开，尚未拿到结果）。
   bool _captureStarting = false;
 
+  /// Android 起停/模式切换异步操作代际：切换模式或销毁时自增，过期回调不得写回状态。
+  int _rootEffectOpGen = 0;
+  int _systemFxOpGen = 0;
+  int _captureOpGen = 0;
+
   /// 捕获「占用着」服务：已受理或正在受理。生命周期侧据此决定能不能停
   /// 保活服务——授权返回时 onActivityResult 早于 onResume，若把服务停掉，
   /// 刚开始的捕获会被一起掐死（真机实测：系统随后回调 onStop →
@@ -2060,12 +2065,28 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rootEffectOpGen++;
+    _systemFxOpGen++;
+    _captureOpGen++;
     _stopRootVizPolling();
     systemFxSyncTimer?.cancel();
     systemFxSyncTimer = null;
     _testSourcePollTimer?.cancel();
     _testSourcePollTimer = null;
     unawaited(testSource.stop());
+    if (systemFxAttached) {
+      systemFxAttached = false;
+      unawaited(systemFx.detach());
+    }
+    if (rootEffectAttached) {
+      rootEffectAttached = false;
+      unawaited(rootEffect.detach());
+    }
+    if (captureOn || _captureStarting) {
+      captureOn = false;
+      _captureStarting = false;
+      unawaited(audioCapture.stop());
+    }
     _captureSub?.cancel();
     _captureSub = null;
     _vizGeneration++; // 销毁后的迟到 viz 一律失效

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Process
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -602,6 +603,21 @@ class MainActivity : FlutterActivity() {
         // 先给 SAF 桥判：它只认自己的 requestCode，其余仍走 Flutter 的插件分派
         if (SafBridge.onActivityResult(this, requestCode, resultCode, data)) return
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            AuraForegroundService.capturing && AuraForegroundService.exclusive
+        ) {
+            if (ExclusiveAudio.adjustVolume(
+                    applicationContext,
+                    raise = keyCode == KeyEvent.KEYCODE_VOLUME_UP,
+                )
+            ) {
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
