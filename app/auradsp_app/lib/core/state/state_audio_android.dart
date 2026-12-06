@@ -515,6 +515,10 @@ extension AudioAndroidState on AppModel {
     'reverb',
     'exciter',
     'tube',
+    // 2026-12-06 细审 #13：LiveProg 同样不可映射到 DynamicsProcessing，
+    // 此前漏列会让进入 system_fx 时脚本继续运行。
+    'liveprog',
+    'liveprogmc',
   ];
 
   /// 进入系统全局模式：快照并真正关闭全部不可映射效果。

@@ -532,6 +532,14 @@ abstract final class PresetLibrary {
     var skippedSections = 0;
     for (final section in ParamRegistry.sections) {
       if (_isSessionOnlySection(section)) continue;
+      // system_fx：未映射的效果节不得被预设重新开启（细审 #13）。
+      // visualizer/routing 不在效果链内，仍按原口径应用。
+      if (m.systemFxMode &&
+          section.name != 'visualizer' &&
+          section.name != 'routing' &&
+          !AppModel.systemFxSupportedCards.contains(section.name)) {
+        continue;
+      }
       // 可视化偏好节（2026-10-31）：只在**用户预设显式携带**时应用。
       // 出厂预设 / 旧版预设的 visualizer 段是生成基线时补进去的出厂值，
       // 让它们覆盖用户已定制的风格/配色/歌词源会导致「载入音效预设 =

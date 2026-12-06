@@ -14,7 +14,8 @@ class _DdcCard extends StatelessWidget {
     return SectionCard(
       index: kEffectCardIndex['ddc'],
       title: l.ddcTitle,
-      collapsed: !model.ddcOn, // 同上：常规语义 + state 层 auto-bypass
+      // 同上：常规语义 + state 层 auto-bypass；system_fx 置灰时强制收起（细审 #13）。
+      collapsed: model.systemFxCardBlocked('ddc') || !model.ddcOn,
       latencyMs: model.componentLatency('ddc').ms,
       latencyEnabled: model.isSectionEnabled('ddc'),
               latencyMeasured: model.componentLatency('ddc').measured,
