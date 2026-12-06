@@ -299,6 +299,11 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **包装层增益会掩盖宽度断言**（2026-12-05 踩）：HAL 包装层把 post gain 乘到整段
   `frames × channels`，引擎只处理前一半时后一半也被改成「已变化」。判断引擎是否
   按全宽处理，测试里增益必须是 1，或改用「有无外来请求逐位相同」的差分断言。
+- **Android App UI 自动化的三个坑**（2026-12-06 实踩）：①每次 `input tap` 前先确认
+  `dumpsys window | grep mCurrentFocus` 是目标包（曾被 SaltPlayer 前台误导，点击全落错应用，
+  还把「点了没反应」误判成功能故障）；②底部电源开关短按会被 Flutter 手势吞掉，需
+  `input swipe x y x y 150` 长按；③Rootless「普通独占」切换会弹 3 秒阅读解锁的说明框，
+  BACK 等于取消，必须等 3 秒后点「确认」。
 - **并发夹具的观察窗要用「探针 + 闸门」，不能靠睡眠**（2026-12-05 T5 踩）：Windows
   定时器粒度约 15.6 ms，`sleep_for(4ms)` 实测 15 ms；被测线程是否真在忙碌点上，
   睡多久都保证不了。做法：假引擎/假 MQ 提供把被测线程按住的闸门，主线程确认探针
@@ -369,6 +374,14 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   源码的语义，不能凭印象：`EventFlag::wait` 一进入就清掉等待位
   （`atomic_fetch_and(~mask)`），我先按「不清位」写了一版，核对 vendored
   `EventFlag.cpp` 才改对。AOSP 框架侧的同步流程见计划 §8 T5 小节的事实 2。
+- **在 Android 16 上用 root `app_process` 跑探针**（2026-12-06 实测）：正确形式是
+  `CLASSPATH=<dex> app_process /system/bin <Class> <args>`（dex 用 d8 `--min-api 26` 生成）；
+  写成 `app_process -cp …` 会在 `AndroidRuntime::startReg` 的 `FindClass` 待处理异常处
+  abort（tombstone 里是 `ClassNotFoundException: <Class>`，别误判成 SELinux/ART 限制）。
+  探针可反射 hidden `AudioEffect(UUID,UUID,priority,session)`：对同一 type/impl/session
+  建**第二个句柄**会共享同一效果模块，`setEnabled(false)` 能让框架走
+  `disable→STOPPED→EFFECT_CMD_RESET`——这是真机验证「reset 后重放参数」的可复用触发法
+  （HAL 侧应出现 `command: 2` 与 `reset: engine recreated, replayed N/N params`）。
 
 - **插件扫描目录（P-042 定论）**：目录单源 = `config.pluginScanDirs`
   （path/enabled/builtin）+ `pluginScanDirsSeeded` 一次性播种平台目录
