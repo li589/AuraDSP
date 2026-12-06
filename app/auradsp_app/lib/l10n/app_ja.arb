@@ -377,6 +377,23 @@
   "sampleRateFollowBridge": "ブリッジモードではVB/ASIOデバイスに追従。本選択は優先度として保存されるのみ（プロセス内モードへ戻すか次回起動時に適用）",
   "sampleRateFollowApo": "System APO モードではサンプルレートはエンドポイントのストリーム形式に従います（これはローカルチェーンの要求値です）",
   "channelsFollowApo": "System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません",
+  "sampleRatePinnedBySystem": "システムセッション実測：{rate} Hz · システムセッションが決定（現在は変更不可）",
+  "@sampleRatePinnedBySystem": {
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "channelWidthPinnedBySystem": "幅はシステムセッションが決定します（現在 {count} チャンネル）",
+  "@channelWidthPinnedBySystem": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelModePendingHal": "システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます",
   "latencyLabel": "遅延",
   "latencyMs": "遅延 {n}ms",
   "latencyTip": "アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms",

@@ -941,6 +941,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelsFollowApo => 'System APO 模式下声道由端点流格式决定，本设置不作用于 APO 处理';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return '系统会话实际：$rate Hz · 由系统会话决定，暂不可调';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return '宽度由系统会话决定（当前 $count 声道）';
+  }
+
+  @override
+  String get channelModePendingHal => '系统级多声道支持落地后，声道模式才可调整';
+
+  @override
   String get latencyLabel => '延迟';
 
   @override

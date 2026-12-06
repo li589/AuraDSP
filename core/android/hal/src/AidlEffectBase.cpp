@@ -5,6 +5,7 @@
 #define LOG_TAG "JDSP_Registrar"
 #include <registrar/AidlEffectBase.h>
 #include <registrar/DataPlaneLimits.h>
+#include <registrar/GeometryIntent.h>
 
 #include <aidl/android/hardware/audio/effect/DefaultExtension.h>
 #include <aidl/android/media/audio/common/AudioConfig.h>
@@ -43,6 +44,11 @@ static constexpr size_t kLegacyParamHeader = 3 * sizeof(uint32_t);
  * 32 位 psize 的 `((psize-1)/4+1)*4` 在接近 0xFFFFFFFF 时回绕的安全隐患
  * 因此被排除；paddedPsize 一律用 64 位中间量计算。 */
 static constexpr uint32_t kLegacyParamMaxPsize = 1u << 20;
+
+/* 引擎可用的采样率区间（auradsp_create 的门槛，engine/auradsp_engine.cpp:190-193）。
+ * 越界不是拒绝会话的理由，而是直通的理由（2026-12-06 计划书 §4.2）。 */
+static constexpr int32_t kEngineMinRate = 8000;
+static constexpr int32_t kEngineMaxRate = 192000;
 
 namespace jamesdsp::registrar {
 
@@ -111,10 +117,28 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     }
 
     mCommon = common;
-    const size_t inFrames =
-            static_cast<size_t>(common.input.frameCount > 0 ? common.input.frameCount : 1024);
-    const size_t outFrames =
-            static_cast<size_t>(common.output.frameCount > 0 ? common.output.frameCount : 1024);
+    /* 帧数越界一律硬拒（计划书 §4.2）：工作缓冲与两条 FMQ 的容量都由它定，
+     * 0/负数与超单块上限都没有可解释的数据面，也谈不上直通。 */
+    if (common.input.frameCount <= 0 || common.output.frameCount <= 0) {
+        /* AOSP 的 EffectContext 对 frameCount 不做校验，0 会一路走成 0 容量的
+         * DataMQ（读写出界，框架侧异常值而不是合法请求）。硬拒比悄悄按
+         * 默认 1024 帧顶替诚实：这条日志就是那种会话的唯一证据。 */
+        ALOGW("%s open: frameCount must be >0, got in=%lld out=%lld (AOSP EffectContext does "
+              "not validate this; 0 would yield a 0-capacity FMQ) -> reject",
+              mName.c_str(), static_cast<long long>(common.input.frameCount),
+              static_cast<long long>(common.output.frameCount));
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (common.input.frameCount > kDataPlaneMaxFrames ||
+        common.output.frameCount > kDataPlaneMaxFrames) {
+        ALOGE("%s open: frameCount out of range in=%lld out=%lld (1..%d)",
+              mName.c_str(), static_cast<long long>(common.input.frameCount),
+              static_cast<long long>(common.output.frameCount),
+              static_cast<int>(kDataPlaneMaxFrames));
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t inFrames = static_cast<size_t>(common.input.frameCount);
+    const size_t outFrames = static_cast<size_t>(common.output.frameCount);
     const int inCh = channelCount(common.input.base.channelMask);
     const int outCh = channelCount(common.output.base.channelMask);
     const size_t inFloats = inFrames * static_cast<size_t>(inCh);
@@ -122,9 +146,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     ALOGI("%s open: sr=%d inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
           common.input.base.sampleRate, inFrames, inCh, outFrames, outCh);
 
-    /* 数据面是同址处理（读写同一块缓冲、按输入声道数整帧），不支持输入/输出
-     * 异宽：此前异宽配置会以输入宽度等长写回输出队列，产出字节数与框架预期
-     * 不符（2026-12-05 审查 N-4）。单声道同样拒绝——引擎没有 1 声道几何。 */
+    /* 异宽硬拒（计划书 §4.2）：连直通都解释不了——输入/输出两条 FMQ 的元素数
+     * 不同，原样回写会破坏框架的 consumed/produced 记账（2026-12-05 审查 N-4）。 */
     if (inCh != outCh) {
         ALOGE("%s open: asymmetric channels in=%d out=%d not supported", mName.c_str(), inCh,
               outCh);
@@ -141,11 +164,33 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
-    /* 引擎先于资源打开：它是最可能的拒绝点（采样率、几何——例如单声道没有
-     * 引擎几何档），放在这里失败时尚无可回收的资源。 */
-    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
-        ALOGE("%s open: engine rejected config", mName.c_str());
-        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    /* 会话分流（计划书 §4.2 / §4.7）：只有「同宽 ∈{2,4,6,8} 且 rate∈[8k,192k]」
+     * 建引擎；其余一律 PASS_THROUGH——open 仍返回 ok、MQ 与工作缓冲照常按
+     * open 宽度建、每块原声回写。框架摘链（无效果且无提示）比"挂上但直通"
+     * 严重得多，所以除"数据面物理不可解释"外一律 fail-open。 */
+    mPassThrough = true;
+    mSessionState = SessionStateCode::kPassThrough;
+    mSessionReason = SessionReasonCode::kNone;
+    const int32_t rate = common.input.base.sampleRate;
+    if (inCh != 2 && inCh != 4 && inCh != 6 && inCh != 8) {
+        /* 引擎几何只有 2/4/6/8。同宽意味着可以安全原样回写。 */
+        mSessionReason = SessionReasonCode::kUnsupportedWidth;
+        ALOGW("%s open: %dch has no engine geometry -> PASS_THROUGH session", mName.c_str(),
+              inCh);
+    } else if (rate < kEngineMinRate || rate > kEngineMaxRate) {
+        mSessionReason = SessionReasonCode::kRateOutOfRange;
+        ALOGW("%s open: rate %d outside [%d,%d] -> PASS_THROUGH session", mName.c_str(), rate,
+              kEngineMinRate, kEngineMaxRate);
+    } else if (!mEngine->open(rate, inCh, inFrames)) {
+        /* 引擎失败（含 OOM / pin 失败）不回退 open，也**不回收 MQ**：会话仍要
+         * 能原声直通（计划书 §4.7 "degraded / oom"）。 */
+        mSessionState = SessionStateCode::kDegraded;
+        mSessionReason = SessionReasonCode::kEngineReject;
+        ALOGE("%s open: engine rejected %dch/%dHz -> degraded PASS_THROUGH session",
+              mName.c_str(), inCh, rate);
+    } else {
+        mPassThrough = false;
+        mSessionState = SessionStateCode::kProcessing;
     }
 
     /* 2x slack on both data MQs: room for a full buffer even when one cycle
@@ -173,8 +218,14 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     /* 数据面宽度在此定死（T7）：之后的 processOnce 与 setParameter(common)
      * 都以它为准，不再每块从 mCommon 的 channelMask 现算。 */
     mChannels = inCh;
+    mOpenedRate = rate;
+    /* 新会话从矩阵模式开始（与桌面默认一致，计划书 §4.2）；用户偏好由后续
+     * channels.mode 请求重钉。 */
+    mModeIntent = 0;
 
-    if (specific.has_value()) {
+    /* 初始 specific 只在处理会话里下发：PASS_THROUGH 会话没有引擎句柄，强发
+     * 必然失败并把 open 打成错误——fail-open 就白做了。 */
+    if (specific.has_value() && !mPassThrough) {
         auto st = setParameterSpecific(specific.value());
         /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
          * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
@@ -183,6 +234,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             releaseResourcesLocked();
             return st;
         }
+    } else if (specific.has_value()) {
+        ALOGI("%s open: PASS_THROUGH session, initial specific params skipped", mName.c_str());
     }
 
     ret->statusMQ = mStatusMQ->dupeDesc();
@@ -196,7 +249,9 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     mStop = true;
     mThread = std::thread(&AidlEffectBase::threadLoop, this);
 
-    ALOGI("%s open: OK, effect attached", mName.c_str());
+    ALOGI("%s open: OK, effect attached (session=%s reason=%d %dch/%dHz)", mName.c_str(),
+          mPassThrough ? "pass_through" : "processing", static_cast<int>(mSessionReason), inCh,
+          rate);
     return ::ndk::ScopedAStatus::ok();
 }
 
@@ -269,6 +324,12 @@ void AidlEffectBase::releaseResourcesLocked() {
     mWorkBuffer.shrink_to_fit();
     mEngineBlockFloats = 0;
     mChannels = 0;
+    /* 会话结束：遥测回出厂态（getState 已是 INIT，字段只作"无会话"占位）。 */
+    mPassThrough = false;
+    mSessionState = SessionStateCode::kProcessing;
+    mSessionReason = SessionReasonCode::kNone;
+    mOpenedRate = 0;
+    mModeIntent = 0;
     mEngine->close();
 }
 
@@ -664,6 +725,12 @@ void AidlEffectBase::releaseResourcesLocked() {
     const std::string name(reinterpret_cast<const char*>(bytes.data() + kLegacyParamHeader +
                                                          sizeof(uint32_t) + 1),
                            nameLen);
+    /* 几何命名参数在 HAL 侧拦截（计划书 §4.6）：宽度由 open() 钉死，只有
+     * channels.mode 0/1 能在会话内重钉，且走块边界几何代——绝不转发给引擎的
+     * 普通参数面，也绝不 self-call close()/open()。 */
+    if (geometryParamKind(name.c_str()) != GeometryParamKind::kOther) {
+        return applyGeometryNamedParam(name, value, vsize);
+    }
     if (!mEngine->setNamedParam(name.c_str(), value, vsize)) {
         ALOGW("%s setParameter: named param '%s' rejected (%u B)", mName.c_str(),
               name.c_str(), vsize);
@@ -671,6 +738,105 @@ void AidlEffectBase::releaseResourcesLocked() {
     }
     ALOGI("%s setParameter: named %s (%u B)", mName.c_str(), name.c_str(), vsize);
     return ::ndk::ScopedAStatus::ok();
+}
+
+/* 几何命名参数（计划书 §4.6 / §4.5）。两条硬约束：
+ *   - 宽度不可原地改：FMQ 容量在 open() 按它分配。channels.count 与 open 宽度
+ *     相同 -> no-op + ok（会话回放的常规路径）；不同 -> 拒，只能等框架
+ *     close/open；
+ *   - 模式切换只发布 pending 几何代，不重建引擎，因此只需在块边界重钉，
+ *     拿 mDataMutex（至多等一个块）即可，binder 线程不会被慢调用卡住。 */
+::ndk::ScopedAStatus AidlEffectBase::applyGeometryNamedParam(const std::string& name,
+                                                             const uint8_t* value,
+                                                             size_t bytes) {
+    if (!value || !geometryPayloadOk(bytes)) {
+        ALOGW("%s setParameter: '%s' payload must be one int32 (%zu B)", mName.c_str(),
+              name.c_str(), bytes);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    int32_t requested = 0;
+    std::memcpy(&requested, value, sizeof(requested));
+
+    const bool isMode = geometryParamKind(name.c_str()) == GeometryParamKind::kMode;
+    int openedChannels = 0;
+    bool passThrough = true;
+    {
+        std::lock_guard lg(mMutex);
+        openedChannels = mChannels;
+        passThrough = mPassThrough;
+        /* 只有"真的不一样"才算 mismatch：会话回放会带一条与 open 宽度相同的
+         * channels.count，那不是降级，不能把健康的处理会话标成 geometry_mismatch
+         * （session.state 必须诚实）。直通会话的 reason 是 open 的分流结论，
+         * 也不许被一次被拒的几何请求覆盖。 */
+        const bool realMismatch = !isMode && requested != openedChannels;
+        if (realMismatch && !mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+    }
+    if (!isMode) {
+        if (requested == openedChannels && openedChannels > 0) {
+            /* 计划书 §4.6 口径："同宽 no-op + ok"。App 每次会话回放都会带一条
+             * 与 open 宽度相同的 channels.count，一律报错只会产生无意义的失败
+             * 记录。宽度没变 -> 不碰几何代、不记 mismatch，只留一条日志。 */
+            ALOGI("%s setParameter: count re-request %d == open width, no-op", mName.c_str(),
+                  requested);
+            return ::ndk::ScopedAStatus::ok();
+        }
+        ALOGW("%s setParameter: channels.count=%d rejected (width pinned to %dch at open; "
+              "reopen_required)", mName.c_str(), requested, openedChannels);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (!geometryModeAllowed(requested, openedChannels)) {
+        ALOGW("%s setParameter: channels.mode=%d rejected (allowed 0/1, session width %dch)",
+              mName.c_str(), requested, openedChannels);
+        std::lock_guard lg(mMutex);
+        if (!mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    bool applied = false;
+    {
+        /* 块级锁：至多等一个「读-处理-写」块；引擎只改 pending 几何代，
+         * 下一块天然激活（P2 的换率重建走另一条路，与本函数无关）。 */
+        std::lock_guard data(mDataMutex);
+        if (!passThrough) applied = mEngine->setGeometryMode(requested);
+    }
+    {
+        std::lock_guard lg(mMutex);
+        if (applied) {
+            mModeIntent = requested;
+        } else if (!mPassThrough) {
+            mSessionReason = SessionReasonCode::kGeometryMismatch;
+        }
+    }
+    if (!applied) {
+        ALOGW("%s setParameter: channels.mode=%d not applied (no engine slot for this session)",
+              mName.c_str(), requested);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    ALOGI("%s setParameter: channels.mode=%d pinned for next block (no rebuild)", mName.c_str(),
+          requested);
+    return ::ndk::ScopedAStatus::ok();
+}
+
+/* 会话遥测帧（计划书 §4.8）。字段全部来自 HAL 侧状态，只有几何代号问引擎要；
+ * 引擎的快照读是定长、无分配、微秒级，不是慢调用。 */
+void AidlEffectBase::fillSessionStateLocked(SessionStateFrame* out) const {
+    std::memset(out, 0, sizeof(*out));
+    out->state = mSessionState;
+    out->reason = mSessionReason;
+    out->rate = mOpenedRate;
+    out->channels = mChannels;
+    out->mode = mModeIntent;
+    uint64_t generation = 0;
+    int ch = 0;
+    int mode = 0;
+    if (mEngine->getPinnedGeometry(&generation, &ch, &mode)) {
+        out->pinnedGeneration = generation;
+        if (ch > 0) out->channels = ch;
+        out->mode = mode;
+    }
+    /* P2 才填：被新率钳制的参数条数与重放失败条数。 */
+    out->clampedParamCount = 0;
+    out->replayFailed = 0;
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::readVendorPacket(const Parameter::Id& id,
@@ -728,6 +894,20 @@ void AidlEffectBase::releaseResourcesLocked() {
     /* 回读值写回请求原包的值区（容量由调用方给），整包交回调用方组变体。 */
     *out = req;
     uint8_t* outValue = out->data() + kLegacyParamHeader + paddedPsize;
+    if (std::strcmp(name.c_str(), kSessionStateParam) == 0) {
+        /* 会话遥测（计划书 §4.8）由 HAL 自己回答：引擎不知道自己被挂上却
+         * 直通。容量不足就拒绝——App 拿到半截字段比拿不到更糟。 */
+        std::lock_guard lg(mMutex);
+        if (valueCap < sizeof(SessionStateFrame)) {
+            ALOGW("%s getParameter: %s needs %zu B, got %zu", mName.c_str(), kSessionStateParam,
+                  sizeof(SessionStateFrame), valueCap);
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        SessionStateFrame frame{};
+        fillSessionStateLocked(&frame);
+        std::memcpy(outValue, &frame, sizeof(frame));
+        return ::ndk::ScopedAStatus::ok();
+    }
     if (valueCap > 0 && !mEngine->getNamedParam(name.c_str(), outValue, valueCap)) {
         ALOGW("%s getParameter: named %s read failed", mName.c_str(), name.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -767,6 +947,7 @@ void AidlEffectBase::processOnce() {
     std::shared_ptr<DataMQ> outputMQ;
     EventFlag* efGroup = nullptr;
     size_t safeCh = 2;
+    bool passThrough = false;
     {
         std::lock_guard lg(mMutex);
         if (mState != State::PROCESSING && mState != State::DRAINING) return;
@@ -782,6 +963,9 @@ void AidlEffectBase::processOnce() {
          * open 后被 Parameter::common 改过通道掩码，但数据面缓冲按打开宽度
          * 备料，宽度只能以它为准。 */
         safeCh = static_cast<size_t>(mChannels > 0 ? mChannels : 1);
+        /* 直通会话与句柄同一次快照读取：会话内不会翻转（open/close 都要先
+         * 停线程），所以音频路径拿到的就是本会话的真实身份，不必每块再查。 */
+        passThrough = mPassThrough;
     }
 
     /* 2) 等事件（无锁）。Bounded wait (AOSP uses no-timeout + explicit wake; we add
@@ -851,8 +1035,13 @@ void AidlEffectBase::processOnce() {
                 const float v = mWorkBuffer.data()[i];
                 inSq += static_cast<double>(v) * v;
             }
-        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(),
-                         chunk / safeCh, static_cast<int>(safeCh));
+        if (!passThrough) {
+            mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(),
+                             chunk / safeCh, static_cast<int>(safeCh));
+        }
+        /* PASS_THROUGH 会话到此就"处理完了"：读写同址，工作缓冲里已经是原声，
+         * 不调引擎即天然直通（不要额外 memcpy，那只会多一次整块搬运）。
+         * consumed == produced == chunk，框架的记账与处理会话完全一致。 */
         if (dbg)
             for (size_t i = 0; i < chunk; i++) {
                 const float v = mWorkBuffer.data()[i];

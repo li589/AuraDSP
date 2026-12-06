@@ -377,6 +377,23 @@
   "sampleRateFollowBridge": "Bridge modes follow the VB/ASIO device; this choice is only saved as a preference (it applies after switching back to in-process mode or on the next launch)",
   "sampleRateFollowApo": "In System APO mode the sample rate follows the endpoint stream format; this is only the local-chain request value",
   "channelsFollowApo": "In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing",
+  "sampleRatePinnedBySystem": "System session: {rate} Hz · set by the system session, not adjustable yet",
+  "@sampleRatePinnedBySystem": {
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "channelWidthPinnedBySystem": "Width is set by the system session (currently {count} ch)",
+  "@channelWidthPinnedBySystem": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelModePendingHal": "Channel mode opens up once system-level multichannel support lands",
   "latencyLabel": "Latency",
   "latencyMs": "Latency {n}ms",
   "latencyTip": "Added algorithmic latency: only latency-introducing effects count (e.g. reverb +30ms); low-latency effects add 0ms",

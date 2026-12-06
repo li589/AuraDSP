@@ -25,14 +25,19 @@ AidlEffectBase.cpp 只依赖 AIDL 生成头、libfmq 与 ndk binder，所以可�
   S6 open_during_close           [L] close() 还在 join 工作线程时，并发的 open() 被拒
   S7 status_stall_control_free   [L] 状态队列满、工作线程卡在回写上时，控制面不被挡
   S8 mixed_stress                压力回归：泵 + 读写参数 + 命令风暴并发 1 s
-  S9 open_failure_cleanup        保持（P0 G3-7）：open 失败整段回收
+  S9 open_failure_cleanup        [P1]（计划书 §4.2）：引擎拒绝 → 直通会话（不再拒绝
+                                 open）；处理会话的 specific 被拒仍整段回收
+  S10 fail_open_contract         [P1]（计划书 §4.2/§4.6/§4.8）：1ch 与越界率直通、
+                                 引擎失败降级、channels.mode 块内重钉一次、
+                                 channels.count 同宽 no-op+ok / 异宽拒、
+                                 session.state 字段与容量守卫
   [L]/[D] 是判别项：对修复前的源码必须变红。其余是保持性质，两版都应成立。
   [L] 的观察窗由夹具把工作线程按在忙碌点撑开（夹具放行才结束，带超时兜底），
   不靠定时器精度；[D] 的计数窗由假引擎在慢调用的入口/出口自己取数。
 
 反向对照：门禁用 `git show PRE_FIX_COMMIT:...` 取出修复前的 registrar 源码，编出第二
-份夹具跑同一套场景。S2/S3/S6/S7 必须失败（断言失败、崩溃、被看门狗杀掉都算），
-S1/S4/S5/S8/S9 必须通过——证明判别信号是活的、保持性质不是空转。
+份夹具跑同一套场景。S2/S3/S6/S7/S9/S10 必须失败（断言失败、崩溃、被看门狗杀掉都算），
+S1/S4/S5/S8 必须通过——证明判别信号是活的、保持性质不是空转。
 
 ThreadSanitizer：Linux 上默认追加一轮 `-fsanitize=thread`（需要 libtsan；WSL2 这类
 高熵 ASLR 的内核上再用 setarch -R 关掉 ASLR）。任何 ThreadSanitizer 告警都判 FAIL。
@@ -74,7 +79,8 @@ SCENARIOS = (
     ("open_during_close", "S6", "[L] close 期间的 open 被拒", True),
     ("status_stall_control_free", "S7", "[L] 状态回写卡住时控制面不被挡", True),
     ("mixed_stress", "S8", "压力回归", False),
-    ("open_failure_cleanup", "S9", "保持：open 失败整段回收", False),
+    ("open_failure_cleanup", "S9", "[P1] 引擎拒绝 → 直通会话；specific 被拒仍整段回收", True),
+    ("fail_open_contract", "S10", "[P1] open fail-open / 模式重钉 / session.state", True),
 )
 SANITIZER_TOKENS = ("WARNING: ThreadSanitizer", "ERROR: ThreadSanitizer",
                     "FATAL: ThreadSanitizer", "ERROR: AddressSanitizer", "runtime error:")
@@ -1195,6 +1201,10 @@ using ::android::AidlMessageQueue;
 using ::android::hardware::EventFlag;
 using jamesdsp::registrar::AidlEffectBase;
 using jamesdsp::registrar::IAudioEngine;
+using jamesdsp::registrar::kSessionStateParam;
+using jamesdsp::registrar::SessionStateFrame;
+namespace SessionStateCode = jamesdsp::registrar::SessionStateCode;
+namespace SessionReasonCode = jamesdsp::registrar::SessionReasonCode;
 using namespace jamesdsp::registrar::VendorParamId;
 
 namespace hal_test_types = ::aidl::android::hardware::audio::effect;
@@ -1258,11 +1268,21 @@ public:
     std::atomic<long> processCalls{0};
     std::atomic<long> resetCalls{0};
     std::atomic<long> closeCalls{0};
+    /* P1（2026-12-06 计划书 §4.6/§4.8）观察点：几何重钉与遥测快照。 */
+    std::atomic<long> openCalls{0};
+    std::atomic<int> openChannels{0};
+    std::atomic<int> openRate{0};
+    std::atomic<long> geometryModeCalls{0};
+    std::atomic<int> pinnedMode{0};
 
-    bool open(int, int, size_t) override {
+    bool open(int rate, int channels, size_t) override {
         std::lock_guard<std::mutex> lk(ctl);
+        openCalls.fetch_add(1);
         if (rejectOpen.load()) return false;
         isOpen = true;
+        openChannels = channels;
+        openRate = rate;
+        pinnedMode = 0;
         gain = 1.0f;
         return true;
     }
@@ -1344,6 +1364,27 @@ public:
         if (!isOpen.load() || !out || bytes < 4) return false;
         if (std::strcmp(id, "viz.frame") != 0) return false;
         std::memset(out, 0, 4);
+        return true;
+    }
+
+    /* P1 §4.6：模式重钉是几何代，不重建。只记调用次数与生效值。 */
+    bool setGeometryMode(int mode) override {
+        std::lock_guard<std::mutex> lk(ctl);
+        geometryModeCalls.fetch_add(1);
+        if (!isOpen.load()) return false;
+        if (mode != 0 && mode != 1) return false;
+        pinnedMode = mode;
+        return true;
+    }
+
+    /* P1 §4.8：session.state 的几何字段由引擎提供（控制线程、定长、无分配）。 */
+    bool getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const override {
+        if (!isOpen.load()) return false;
+        if (generation) {
+            *generation = 0x9E3779B900000000ull + static_cast<uint64_t>(pinnedMode.load());
+        }
+        if (channels) *channels = openChannels.load();
+        if (mode) *mode = pinnedMode.load();
         return true;
     }
 
@@ -1465,6 +1506,30 @@ static ::ndk::ScopedAStatus openFx(AidlEffectBase& fx, IEffect::OpenEffectReturn
     return fx.open(makeCommon(), std::nullopt, ret);
 }
 
+/* 掩码的 popcount 就是声道数（与 AidlEffectBase::channelCount 同口径）。 */
+static uint32_t maskFor(int channels) {
+    switch (channels) {
+        case 1: return 0x1;
+        case 2: return 0x3;
+        case 3: return 0x7;
+        case 4: return 0x33;
+        case 6: return 0x3F;
+        case 8: return 0x63F;
+        default: return 0x3;
+    }
+}
+
+/* 指定声道数/采样率的 common（帧数默认 kFrames）。 */
+static Parameter::Common makeCommonEx(int channels, int rate = kSampleRate,
+                                      int frames = kFrames) {
+    Parameter::Common c = makeCommon(frames);
+    for (AudioConfig* cfg : {&c.input, &c.output}) {
+        cfg->base.channelMask.set<AudioChannelLayout::layoutMask>(maskFor(channels));
+        cfg->base.sampleRate = rate;
+    }
+    return c;
+}
+
 static State stateOf(AidlEffectBase& fx) {
     State s = State::INIT;
     fx.getState(&s);
@@ -1579,6 +1644,31 @@ static Parameter::Id idNamedGet(const char* name, uint32_t valueCap) {
     Parameter::Id id;
     id.set<Parameter::Id::vendorEffectTag>(ve);
     return id;
+}
+
+/* 读 HAL 自有的 session.state（P1 §4.8）：变体不符或值区短于结构体即失败。 */
+static bool readSessionState(AidlEffectBase& fx, SessionStateFrame* out) {
+    Parameter p;
+    const uint32_t cap = static_cast<uint32_t>(sizeof(SessionStateFrame));
+    if (!fx.getParameter(idNamedGet(kSessionStateParam, cap), &p).isOk()) return false;
+    if (p.getTag() != Parameter::specific) return false;
+    const auto& spec = p.get<Parameter::specific>();
+    if (spec.getTag() != Parameter::Specific::Tag::vendorEffect) return false;
+    std::optional<DefaultExtension> de;
+    if (spec.get<Parameter::Specific::Tag::vendorEffect>().extension.getParcelable(&de) !=
+            STATUS_OK ||
+        !de.has_value()) {
+        return false;
+    }
+    const std::vector<uint8_t>& b = de->bytes;
+    if (b.size() < 12) return false;
+    uint32_t psize = 0, vsize = 0;
+    std::memcpy(&psize, b.data() + 4, sizeof(psize));
+    std::memcpy(&vsize, b.data() + 8, sizeof(vsize));
+    const size_t padded = (static_cast<size_t>(psize) + 3u) & ~size_t{3};
+    if (vsize < sizeof(SessionStateFrame) || b.size() < 12 + padded + vsize) return false;
+    std::memcpy(out, b.data() + 12 + padded, sizeof(SessionStateFrame));
+    return true;
 }
 
 /* ---------------------------------------------------------------- 夹具 */
@@ -2066,20 +2156,32 @@ static int s8() {
     return g_fail;
 }
 
-/* S9 保持性质（P0 G3-7）：open 失败路径整段回收，之后还能正常打开。 */
+/* S9（P1 §4.2 契约变更）：引擎拒绝不再是 open 的失败理由——会话降级为
+ * PASS_THROUGH 并原声直通；整段回收只对"数据面物理不可解释"与资源分配失败
+ * 负责（处理会话里初始 specific 被拒仍然失败并回收，G3-7 保持）。 */
 static int s9() {
     Fixture f;
     f.engine->rejectOpen = true;
-    check(isExc(f.fx.open(makeCommon(), std::nullopt, &f.ret), EX_ILLEGAL_ARGUMENT),
-          "S9 engine rejecting the config fails the open");
-    check(stateOf(f.fx) == State::INIT, "S9 state INIT after the rejected open");
-    check(EventFlag::liveCount() == 0, "S9 no EventFlag left by the rejected open");
+    check(openFx(f.fx, &f.ret).isOk(), "S9 engine reject -> open still succeeds (fail-open)");
+    check(stateOf(f.fx) == State::IDLE, "S9 state IDLE after the degraded open");
+    check(!f.engine->isOpen.load(), "S9 engine left closed by the degraded session");
+    check(EventFlag::liveCount() == 1, "S9 degraded session keeps its EventFlag");
+    check(f.fx.command(CommandId::START).isOk(), "S9 degraded session starts");
+    {
+        const long before = f.engine->processCalls.load();
+        check(pumpsOnce(f, 0.5f), "S9 degraded session passes audio through unchanged");
+        check(f.engine->processCalls.load() == before,
+              "S9 engine process() never called for a pass-through block");
+    }
+    check(f.fx.close().isOk(), "S9 close after the degraded session");
+    check(EventFlag::liveCount() == 0, "S9 no EventFlag left after close");
 
+    /* 处理会话（引擎可用）里初始 specific 被拒 → 仍然失败且整段回收。 */
     f.engine->rejectOpen = false;
     Parameter::Specific unsupported;
     unsupported.set<Parameter::Specific::visualizer>(hal_test_types::Unused<14>{});
     check(isExc(f.fx.open(makeCommon(), unsupported, &f.ret), EX_ILLEGAL_ARGUMENT),
-          "S9 open with an unsupported default param fails");
+          "S9 unsupported initial param still fails a processing session");
     check(stateOf(f.fx) == State::INIT, "S9 state INIT after the failed open");
     check(EventFlag::liveCount() == 0, "S9 resources released after the failed open");
     check(!f.engine->isOpen.load(), "S9 engine closed by the failed open");
@@ -2088,6 +2190,148 @@ static int s9() {
     check(pumpsOnce(f, 0.5f), "S9 data plane works on the reopened effect");
     check(f.fx.close().isOk(), "S9 final close");
     check(EventFlag::liveCount() == 0, "S9 no EventFlag left alive after close");
+    return g_fail;
+}
+
+/* S10（P1 §4.2/§4.6/§4.8）：open 分流、直通数据面、模式重钉、session.state。
+ *   ① 1ch 同宽（引擎无该几何）→ PASS_THROUGH，open 成功且整块原声回写
+ *   ② 采样率越界 → PASS_THROUGH，不交给引擎
+ *   ③ 引擎 open 失败 → degraded + 直通，MQ 不回收
+ *   ④ 处理会话：channels.mode 块内重钉一次、channels.count 同宽 no-op+ok /
+ *      异宽拒并记 mismatch、session.state 字段与容量守卫 */
+static int s10() {
+    SessionStateFrame st{};
+
+    /* ① 1ch：数据面同宽可直通，引擎没有 1 声道几何。 */
+    {
+        Fixture f;
+        IEffect::OpenEffectReturn ret;
+        const long engineOpens = f.engine->openCalls.load();
+        check(f.fx.open(makeCommonEx(1), std::nullopt, &ret).isOk(),
+              "S10 [1] 1ch open succeeds as a PASS_THROUGH session");
+        check(f.engine->openCalls.load() == engineOpens, "S10 [1] engine open() never called");
+        check(f.fx.command(CommandId::START).isOk(), "S10 [1] pass-through session starts");
+        {
+            Framework fw(ret);
+            std::vector<float> in(64, 0.375f), out;
+            check(fw.valid() && fw.pump(in, &out) && out[0] == 0.375f && out[63] == 0.375f,
+                  "S10 [1] block written back unchanged (consumed==produced==64)");
+        }
+        check(readSessionState(f.fx, &st), "S10 [1] session.state readable");
+        check(st.state == SessionStateCode::kPassThrough &&
+                  st.reason == SessionReasonCode::kUnsupportedWidth && st.rate == kSampleRate &&
+                  st.channels == 1 && st.pinnedGeneration == 0,
+              "S10 [1] telemetry: pass_through / unsupported_width / 1ch / no generation");
+        check(f.fx.close().isOk() && EventFlag::liveCount() == 0, "S10 [1] closes cleanly");
+    }
+
+    /* ② 采样率越界：同样直通，不建引擎也不拒绝会话。 */
+    {
+        Fixture f;
+        IEffect::OpenEffectReturn ret;
+        const long engineOpens = f.engine->openCalls.load();
+        check(f.fx.open(makeCommonEx(2, 4000), std::nullopt, &ret).isOk(),
+              "S10 [2] rate 4000 open succeeds as a PASS_THROUGH session");
+        check(f.engine->openCalls.load() == engineOpens, "S10 [2] engine open() never called");
+        check(readSessionState(f.fx, &st) && st.state == SessionStateCode::kPassThrough &&
+                  st.reason == SessionReasonCode::kRateOutOfRange && st.rate == 4000,
+              "S10 [2] telemetry: pass_through / rate_out_of_range / rate 4000");
+        check(f.fx.close().isOk(), "S10 [2] closes cleanly");
+    }
+
+    /* ③ 引擎失败（含 OOM）：degraded，MQ/EventFlag 照常可用。 */
+    {
+        Fixture f;
+        IEffect::OpenEffectReturn ret;
+        f.engine->rejectOpen = true;
+        check(f.fx.open(makeCommonEx(6), std::nullopt, &ret).isOk(),
+              "S10 [3] engine reject open succeeds (degraded session)");
+        f.engine->rejectOpen = false;
+        check(readSessionState(f.fx, &st) && st.state == SessionStateCode::kDegraded &&
+                  st.reason == SessionReasonCode::kEngineReject && st.channels == 6,
+              "S10 [3] telemetry: degraded / engine_reject / 6ch");
+        check(f.fx.command(CommandId::START).isOk(), "S10 [3] degraded session starts");
+        {
+            Framework fw(ret);
+            const long calls = f.engine->processCalls.load();
+            std::vector<float> in(6 * 32, 0.5f), out;
+            check(fw.valid() && fw.pump(in, &out) && out[0] == 0.5f && out[6 * 32 - 1] == 0.5f,
+                  "S10 [3] 6ch block passes through unchanged");
+            check(f.engine->processCalls.load() == calls,
+                  "S10 [3] engine process() never called in the degraded session");
+        }
+        check(f.fx.close().isOk() && EventFlag::liveCount() == 0, "S10 [3] closes cleanly");
+    }
+
+    /* ④ 6ch 处理会话：模式重钉 / 宽度恒拒 / 遥测。 */
+    {
+        Fixture g;
+        IEffect::OpenEffectReturn ret;
+        check(g.fx.open(makeCommonEx(6), std::nullopt, &ret).isOk(), "S10 [4] 6ch open accepted");
+        check(g.engine->isOpen.load() && g.engine->openChannels.load() == 6 &&
+                  g.engine->openRate.load() == kSampleRate,
+              "S10 [4] engine opened at 6ch/48k");
+        check(readSessionState(g.fx, &st) && st.state == SessionStateCode::kProcessing &&
+                  st.reason == SessionReasonCode::kNone && st.channels == 6 && st.mode == 0 &&
+                  st.pinnedGeneration != 0,
+              "S10 [4] telemetry: processing / 6ch / mode 0 / generation set");
+
+        int32_t mode1 = 1, mode2 = 2, count8 = 8;
+        check(g.fx.setParameter(pNamedSet("channels.mode", &mode1, 4)).isOk(),
+              "S10 [4] channels.mode=1 accepted in-session");
+        check(g.engine->geometryModeCalls.load() == 1 && g.engine->pinnedMode.load() == 1,
+              "S10 [4] engine geometry re-pinned exactly once");
+        check(g.engine->resetCalls.load() == 0, "S10 [4] mode switch does not rebuild the engine");
+        check(readSessionState(g.fx, &st) && st.mode == 1 &&
+                  st.state == SessionStateCode::kProcessing,
+              "S10 [4] telemetry follows the mode");
+        {
+            /* 会话回放会带一条与 open 宽度相同的 channels.count：计划书 §4.6 口径是
+             * 「同宽 no-op + ok」。它不是降级：遥测保持 none，也不得惊动几何代
+             * （引擎的 pin 调用与 pinnedGeneration 都不许动）。 */
+            int32_t sameWidth = 6;
+            const auto genBefore = st.pinnedGeneration;
+            const long modeCallsBefore = g.engine->geometryModeCalls.load();
+            check(g.fx.setParameter(pNamedSet("channels.count", &sameWidth, 4)).isOk(),
+                  "S10 [4] same-width channels.count accepted as a no-op");
+            check(readSessionState(g.fx, &st) && st.reason == SessionReasonCode::kNone &&
+                      st.state == SessionStateCode::kProcessing,
+                  "S10 [4] same-width no-op keeps the reason clean (none)");
+            check(st.pinnedGeneration == genBefore &&
+                      g.engine->geometryModeCalls.load() == modeCallsBefore,
+                  "S10 [4] same-width no-op publishes no new geometry generation");
+        }
+        check(isExc(g.fx.setParameter(pNamedSet("channels.count", &count8, 4)), EX_ILLEGAL_ARGUMENT),
+              "S10 [4] channels.count=8 rejected (width pinned by open)");
+        check(readSessionState(g.fx, &st) && st.reason == SessionReasonCode::kGeometryMismatch &&
+                  st.state == SessionStateCode::kProcessing,
+              "S10 [4] count rejection records geometry_mismatch, session stays processing");
+        check(isExc(g.fx.setParameter(pNamedSet("channels.mode", &mode2, 4)), EX_ILLEGAL_ARGUMENT),
+              "S10 [4] channels.mode=2 rejected");
+        check(g.engine->pinnedMode.load() == 1, "S10 [4] rejected mode keeps the applied one");
+        {
+            int16_t shortPayload = 1;
+            check(isExc(g.fx.setParameter(pNamedSet("channels.mode", &shortPayload, 2)),
+                        EX_ILLEGAL_ARGUMENT),
+                  "S10 [4] non-int32 geometry payload rejected");
+        }
+        {
+            Parameter p;
+            check(!g.fx.getParameter(idNamedGet(kSessionStateParam, 39), &p).isOk(),
+                  "S10 [4] session.state refuses a buffer shorter than the ABI");
+        }
+        check(g.fx.command(CommandId::START).isOk(), "S10 [4] 6ch session starts");
+        {
+            Framework fw(ret);
+            const long calls = g.engine->processCalls.load();
+            std::vector<float> in(6 * 32, 0.25f), out;
+            check(fw.valid() && fw.pump(in, &out),
+                  "S10 [4] 6ch processing still pumps after the rejected geometry requests");
+            check(g.engine->processCalls.load() > calls,
+                  "S10 [4] rejected geometry did not turn processing off");
+        }
+        check(g.fx.close().isOk() && EventFlag::liveCount() == 0, "S10 [4] closes cleanly");
+    }
     return g_fail;
 }
 
@@ -2107,6 +2351,7 @@ int main(int argc, char** argv) {
             {"status_stall_control_free", s7},
             {"mixed_stress", s8},
             {"open_failure_cleanup", s9},
+            {"fail_open_contract", s10},
     };
     for (const auto& entry : table) {
         if (name != entry.name) continue;
@@ -2335,8 +2580,11 @@ def main():
         for item in failures:
             print("FAIL  " + item)
         return 1
-    print("ALL PASS：AidlEffectBase 锁模型（当前源码 %d 场景全绿；反向对照 4 个判别场景变红、"
-          "5 个保持场景通过；ThreadSanitizer %s）" % (len(SCENARIOS), tsan_summary))
+    nudging = sum(1 for s in SCENARIOS if s[3])
+    keeping = len(SCENARIOS) - nudging
+    print("ALL PASS：AidlEffectBase 锁模型（当前源码 %d 场景全绿；反向对照 %d 个判别场景变红、"
+          "%d 个保持场景通过；ThreadSanitizer %s）" % (len(SCENARIOS), nudging, keeping,
+                                                  tsan_summary))
     return 0
 
 

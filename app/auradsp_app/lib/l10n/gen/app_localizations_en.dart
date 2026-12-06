@@ -1028,6 +1028,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return 'System session: $rate Hz · set by the system session, not adjustable yet';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return 'Width is set by the system session (currently $count ch)';
+  }
+
+  @override
+  String get channelModePendingHal =>
+      'Channel mode opens up once system-level multichannel support lands';
+
+  @override
   String get latencyLabel => 'Latency';
 
   @override

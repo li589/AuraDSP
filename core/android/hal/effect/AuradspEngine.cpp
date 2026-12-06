@@ -9,6 +9,8 @@
  * 所以引擎的处理宽度必须恒等于它。open()/reset() 用 auradsp_request_geometry
  * 请求并记下 {代号, 声道, 模式}（mPinned），process() 只走带期望几何的
  * auradsp_process_geometry：首块激活该几何，此后别的几何请求不会被激活。
+ * setMode()（2026-12-06 计划书 §4.6）只换模式不换宽度、不重建引擎，
+ * 也走同一个几何代号发布路径。
  */
 #include "AuradspEngine.h"
 
@@ -38,9 +40,10 @@ constexpr const char* kIdSpatialMix = "spatial.mix";
  * 超长载荷，又不会让 reset 重放变成内存/时延黑洞。 */
 constexpr size_t kParamShadowMaxBytes = 1u << 20;
 
-/* 几何 id 不经参数面放行：宽度由 open() 钉死（见文件头）。会话回放会把
- * channels.mode / channels.count 原样转发过来——放行即让引擎为永不激活的
- * 宽度做一轮模块重配（reset_req 绑定目标代），没有任何收益。 */
+/* 几何 id 不经引擎的普通参数面放行：宽度由 open() 钉死（见文件头）。
+ * channels.mode 由 HAL 侧拦截后走 setMode()（几何代，不重建）；直接落到这里
+ * 的仍是会话回放的原始包——放行即让引擎为永不激活的宽度做一轮模块重配
+ * （reset_req 绑定目标代），没有任何收益。 */
 bool isPinnedGeometryId(const char* id) {
     return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
 }
@@ -91,7 +94,7 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
         ALOGE("open: auradsp_create failed (%s)", auradsp_last_error(nullptr));
         return false;
     }
-    if (!pinGeometryLocked(channels)) {
+    if (!pinGeometryLocked(channels, 0)) {
         ALOGE("open: cannot pin %dch geometry", channels);
         auradsp_destroy(mHandle);
         mHandle = nullptr;
@@ -183,8 +186,11 @@ void AuradspEngine::reset() {
     }
     auradsp_handle previous = mHandle;
     mHandle = fresh;
-    if (!pinGeometryLocked(mChannels)) {
-        ALOGE("reset: cannot re-pin %dch geometry; keeping previous instance", mChannels);
+    /* 保留用户选定的模式（channels.mode 不进参数影子，只活在 mPinned 里）：
+     * reset 后若一律回到 mode=0，用户的离散/矩阵偏好会静默丢失。 */
+    if (!pinGeometryLocked(mChannels, mPinned.mode)) {
+        ALOGE("reset: cannot re-pin %dch/%dmode geometry; keeping previous instance", mChannels,
+              mPinned.mode);
         mHandle = previous;
         auradsp_destroy(fresh);
         return;
@@ -213,18 +219,47 @@ void AuradspEngine::closeLocked() {
     mParamShadowBytes = 0;
 }
 
-bool AuradspEngine::pinGeometryLocked(int channels) {
+bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
     if (!mHandle) return false;
-    /* 模式固定 0（引擎默认的矩阵模式）：数据面不区分模式，钉死值必须确定。 */
     uint64_t generation = 0;
-    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), 0, &generation) !=
-                AURADSP_OK ||
+    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), static_cast<int32_t>(mode),
+                                 &generation) != AURADSP_OK ||
         generation == 0) {
         return false;
     }
     mPinned.generation = generation;
     mPinned.channels = channels;
-    mPinned.mode = 0;
+    mPinned.mode = mode;
+    return true;
+}
+
+/* 模式重钉：只发布几何代号，不重建引擎、不碰样本（计划书 §4.6）。
+ * 前置条件：调用方已持数据面块锁（见头文件）。 */
+bool AuradspEngine::setMode(int mode) {
+    if (!mHandle) return false;
+    if (mode != 0 && mode != 1) return false;
+    /* 宽度必须仍是 open() 钉死的那一档，否则新几何与数据面缓冲不符。 */
+    if (mChannels != 2 && mChannels != 4 && mChannels != 6 && mChannels != 8) return false;
+    uint64_t generation = 0;
+    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(mChannels),
+                                 static_cast<int32_t>(mode), &generation) != AURADSP_OK ||
+        generation == 0) {
+        return false;
+    }
+    mPinned.generation = generation;
+    mPinned.channels = mChannels;
+    mPinned.mode = mode;
+    return true;
+}
+
+bool AuradspEngine::setGeometryMode(int mode) { return setMode(mode); }
+
+bool AuradspEngine::getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!mHandle) return false;
+    if (generation) *generation = mPinned.generation;
+    if (channels) *channels = mPinned.channels;
+    if (mode) *mode = mPinned.mode;
     return true;
 }
 

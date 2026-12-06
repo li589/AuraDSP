@@ -45,6 +45,42 @@ constexpr int32_t kPostGainDb      = 6;  /* float: dB [-15,15] engine output gai
 constexpr int32_t kNamedParam      = 0x100;
 }  // namespace VendorParamId
 
+/* ---- 会话遥测（2026-12-06 计划书 §4.8） ----
+ * getNamedParam("session.state") 的 ABI。定长、无指针：App 按 sizeof 整块回读，
+ * UI 只许照抄，不许自行推断「在处理/在直通」。改字段必须同时改 App 侧解析与
+ * 下面的 static_assert，否则 ABI 静默漂移。 */
+constexpr const char* kSessionStateParam = "session.state";
+
+namespace SessionStateCode {
+constexpr int32_t kProcessing  = 0;  /* 引擎按 open 宽度处理 */
+constexpr int32_t kPassThrough = 1;  /* 挂上了但原声直通（不支持的几何/越界率） */
+constexpr int32_t kDegraded    = 2;  /* 引擎没建成（create/pin 失败，含 OOM） */
+constexpr int32_t kRebuilding  = 3;  /* 换率重建窗口（P2 才会出现） */
+}  // namespace SessionStateCode
+
+namespace SessionReasonCode {
+constexpr int32_t kNone             = 0;
+constexpr int32_t kUnsupportedWidth = 1;  /* 1/3/5/7ch：引擎无该几何 */
+constexpr int32_t kRateOutOfRange    = 2;  /* rate ∉ [8000,192000] */
+constexpr int32_t kEngineReject      = 3;  /* 引擎 open 失败（含 OOM） */
+constexpr int32_t kGeometryMismatch  = 4;  /* 宽度不可原地改 / 模式重钉失败 */
+}  // namespace SessionReasonCode
+
+struct SessionStateFrame {
+    int32_t state;              /* SessionStateCode */
+    int32_t reason;             /* SessionReasonCode */
+    int32_t rate;               /* 处理采样率（open 值，不是回读值） */
+    int32_t channels;           /* 数据面宽度（open 钉死） */
+    int32_t mode;               /* 几何代号里的 0=矩阵 / 1=离散 */
+    uint64_t pinnedGeneration;  /* 引擎钉死的几何代号；直通会话为 0 */
+    int32_t clampedParamCount;  /* P2 填；本轮 0 */
+    int32_t replayFailed;       /* P2 填；本轮 0 */
+};
+static_assert(sizeof(SessionStateFrame) == 40,
+              "session.state ABI：尺寸变了必须同步 App 侧结构");
+static_assert(offsetof(SessionStateFrame, pinnedGeneration) == 24,
+              "session.state ABI：pinned_generation 偏移（两侧必须逐字节一致）");
+
 class IAudioEngine {
 public:
     virtual ~IAudioEngine() = default;
@@ -86,6 +122,22 @@ public:
     }
     virtual bool getNamedParam(const char* id, void* out, size_t bytes) const {
         (void)id; (void)out; (void)bytes;
+        return false;
+    }
+
+    /* 会话内模式重钉（几何代，不重建；计划书 §4.6）：mode 0=矩阵 / 1=离散，
+     * 宽度恒等于 open 宽度。**前置条件**：调用方已持数据面块锁（与 process()
+     * 互斥），实现内部不再加锁也不调 auradsp_create/destroy。
+     * 默认实现报告不支持（不支持几何切换的引擎即 PASS_THROUGH 场景）。 */
+    virtual bool setGeometryMode(int mode) {
+        (void)mode;
+        return false;
+    }
+
+    /* 遥测：当前钉死几何快照（session.state 用）。无引擎句柄返回 false。
+     * 控制线程、近似读，不参与 RT 决策。默认无。 */
+    virtual bool getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const {
+        (void)generation; (void)channels; (void)mode;
         return false;
     }
 };

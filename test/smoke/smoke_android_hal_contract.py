@@ -19,8 +19,12 @@
         控制面 mMutex 内，引擎处理在数据面 mDataMutex 的块内；RESET 的引擎重建
         持 mDataMutex 且不持 mMutex；参数面转发引擎的调用在 mMutex 外；close()
         不持 mMutex join，join 先于资源回收（2026-10-08 回归面）。
+     A11 P1（docs/20-执行/Android-HAL多声道与多采样率计划书-2026-12-06.md
+        §4.2/§4.6/§4.8）：open 全面 fail-open（只有"数据面物理不可解释"才硬拒）、
+        PASS_THROUGH 会话不调引擎、模式重钉在块锁内且不 self-call close/open、
+        channels.mode/count 在 HAL 侧拦截、session.state 定长遥测。
   B. 主机夹具（有 C++ 编译器时；缺失则内部 SKIP）：直接编译
-     DataPlaneLimits.h，断言容量与分块规则，含「漏拍后可读量 2x」场景。
+     DataPlaneLimits.h + GeometryIntent.h，断言容量/分块/1ch 直通与几何参数规则。
   C. 反向自检：把修复前的源码形态喂给同一组检查，必须逐条报出。
 
 本门禁只做静态契约与纯计算夹具。活体行为分两层另设：引擎语义见
@@ -41,7 +45,9 @@ HAL = os.path.join(ROOT, "core", "android", "hal")
 EFFECT_BASE = os.path.join(HAL, "src", "AidlEffectBase.cpp")
 EFFECT_BASE_H = os.path.join(HAL, "include", "registrar", "AidlEffectBase.h")
 ENGINE = os.path.join(HAL, "effect", "AuradspEngine.cpp")
+ENGINE_H = os.path.join(HAL, "include", "registrar", "Engine.h")
 LIMITS_H = os.path.join(HAL, "include", "registrar", "DataPlaneLimits.h")
+GEOMETRY_H = os.path.join(HAL, "include", "registrar", "GeometryIntent.h")
 STUB_IMPL = os.path.join(ROOT, "core", "android", "stubs", "stub_impl.cpp")
 EFFECT_CMAKE = os.path.join(HAL, "effect", "CMakeLists.txt")
 
@@ -75,6 +81,22 @@ VIOLATION_TEXT = {
     "A9.file_fallback_guarded": "效果库构建仍可能回退到普通文件后备（框架 libfmq 会静默成 invalid efGroup）",
     "A9.cmake_define": "effect/CMakeLists.txt 未给正式效果库定义 AURADSP_EFFECT_LIB",
     "A10.width_not_single_sourced": "数据面宽度仍每块从 mCommon 现算，或 setParameter(common) 未告警宽度不符",
+}
+
+# A11（P1）：顺序即输出顺序。
+A11_TEXT = {
+    "A11.open_not_fail_open": "open() 仍按几何/采样率拒绝会话（计划书 §4.2：只有非 float32、帧数越界、异宽才硬拒）",
+    "A11.engine_reject_not_fail_open": "引擎 open 失败后不降级直通（回收 MQ / 直接把 open 打成错误）",
+    "A11.asym_width_not_rejected": "open() 不再硬拒输入/输出异宽（无法安全直通的唯一物理场景）",
+    "A11.frame_count_not_rejected": "open() 不再硬拒 frameCount≤0 或 >16384",
+    "A11.passthrough_not_in_data_plane": "processOnce 的 PASS_THROUGH 会话仍调用引擎（或未把直通身份取进块内）",
+    "A11.mode_switch_not_block_locked": "channels.mode 重钉不在 mDataMutex 块内（或未走 setGeometryMode）",
+    "A11.geometry_param_self_reopen": "几何参数路径 self-call 引擎 close()/open()（计划书 §6.2 硬约束）",
+    "A11.geometry_param_not_intercepted": "几何命名参数未在 HAL 侧拦截，直接转发给引擎参数面",
+    "A11.session_state_unserved": "getNamedParam(\"session.state\") 未由 HAL 侧回答",
+    "A11.session_state_capacity_guard": "session.state 未按 sizeof 校验调用方容量（会写出半截 ABI）",
+    "A11.session_state_layout_unpinned": "Engine.h 未定义 SessionStateFrame 定长结构或缺少尺寸 static_assert",
+    "A11.engine_setmode_missing": "AuradspEngine 未提供 setMode（几何代重钉，不重建）",
 }
 
 
@@ -207,6 +229,72 @@ def a10_violations(effect_base_cpp, effect_base_h):
     return v
 
 
+def a11_violations(effect_base_cpp, engine_cpp, engine_h):
+    """P1（2026-12-06 计划书 §4.2/§4.6/§4.8）：open fail-open、直通数据面、
+    模式重钉、session.state 遥测。"""
+    v = []
+    base_open = blank_comments(
+        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+    # 1) 1/3/5/7ch、越界率、引擎失败都必须是"挂上但直通"，不再是 open 的拒绝理由。
+    if ("mPassThrough = true" not in base_open or
+            not all(tok in base_open for tok in ("kUnsupportedWidth", "kRateOutOfRange",
+                                                 "kEngineReject"))):
+        v.append("A11.open_not_fail_open")
+    # 2) 引擎 open 失败到 MQ 分配之间不得出现拒绝出口，且必须记 degraded。
+    engine_open = base_open.find("mEngine->open(")
+    mq_alloc = base_open.find("make_shared<StatusMQ>")
+    end = mq_alloc if (engine_open >= 0 and mq_alloc > engine_open) else len(base_open)
+    between = base_open[engine_open:end] if engine_open >= 0 else ""
+    if (engine_open < 0 or "kDegraded" not in between or
+            "fromExceptionCode" in between or "releaseResourcesLocked" in between):
+        v.append("A11.engine_reject_not_fail_open")
+    # 3) 保留硬拒的只有物理不可解释的两类（这里是异宽；帧数上限见下一项）。
+    if "inCh != outCh" not in base_open:
+        v.append("A11.asym_width_not_rejected")
+    if "kDataPlaneMaxFrames" not in base_open:
+        v.append("A11.frame_count_not_rejected")
+
+    # 4) 直通会话的数据面：块内不调引擎，状态回写照常。
+    process = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
+    engine_call = process.find("mEngine->process(")
+    guard = process.find("!passThrough")
+    if "mPassThrough" not in process or engine_call < 0 or guard < 0 or guard > engine_call:
+        v.append("A11.passthrough_not_in_data_plane")
+
+    # 5) 几何命名参数在 HAL 侧拦截；mode 重钉在块锁内，且绝不 self-call close/open。
+    apply_ext = blank_comments(
+        function_body(effect_base_cpp, "AidlEffectBase::applyVendorExt(") or "")
+    if ("applyGeometryNamedParam(" not in apply_ext or
+            "geometryParamKind(" not in apply_ext):
+        v.append("A11.geometry_param_not_intercepted")
+    apply_geom = blank_comments(
+        function_body(effect_base_cpp, "AidlEffectBase::applyGeometryNamedParam(") or "")
+    mode_calls = [m.start() for m in re.finditer(r"setGeometryMode\s*\(", apply_geom)]
+    if (not mode_calls or
+            any(not held(at, lock_scopes(apply_geom, "mDataMutex")) for at in mode_calls)):
+        v.append("A11.mode_switch_not_block_locked")
+    if re.search(r"mEngine\s*->\s*(?:close|open)\s*\(", apply_geom):
+        v.append("A11.geometry_param_self_reopen")
+
+    # 6) session.state：HAL 侧回答 + 容量守卫 + 定长 ABI（结构在 Engine.h）。
+    read_ext = function_body(effect_base_cpp, "AidlEffectBase::readVendorExt(") or ""
+    if "kSessionStateParam" not in read_ext or "SessionStateFrame" not in read_ext:
+        v.append("A11.session_state_unserved")
+    if "sizeof(SessionStateFrame)" not in read_ext:
+        v.append("A11.session_state_capacity_guard")
+    if ("struct SessionStateFrame" not in engine_h or
+            "static_assert(sizeof(SessionStateFrame)" not in engine_h):
+        v.append("A11.session_state_layout_unpinned")
+
+    # 7) 引擎侧的模式重钉入口：只发布几何代号，不重建。
+    set_mode = function_body(engine_cpp, "bool AuradspEngine::setMode(") or ""
+    if not set_mode or "auradsp_request_geometry(" not in set_mode:
+        v.append("A11.engine_setmode_missing")
+
+    return v
+
+
 def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
     v = []
@@ -317,7 +405,8 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
 
 
 def source_contract():
-    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, LIMITS_H, STUB_IMPL, EFFECT_CMAKE):
+    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, ENGINE_H, LIMITS_H, GEOMETRY_H, STUB_IMPL,
+                 EFFECT_CMAKE):
         check("源码存在 %s" % os.path.relpath(path, ROOT).replace(os.sep, "/"),
               os.path.isfile(path), path)
     if FAIL:
@@ -328,6 +417,9 @@ def source_contract():
     for code in VIOLATION_TEXT:
         check("HAL 源码契约 %s" % code, code not in found,
               VIOLATION_TEXT[code])
+    found11 = a11_violations(read(EFFECT_BASE), read(ENGINE), read(ENGINE_H))
+    for code in A11_TEXT:
+        check("HAL 源码契约 %s" % code, code not in found11, A11_TEXT[code])
 
 
 # T10 修复前的 stub 形态（244ae184：无 size 守卫、文件后备无宏守卫）与 CMake。
@@ -436,8 +528,37 @@ bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t byte
     return setEngineParam(id, value, static_cast<uint32_t>(bytes));
 }
 '''
-EXPECTED_REVERSE = [
-    "A1.no_specific_case",
+# P1 之前的 HAL 形态（2026-12-06 计划书开工前）：1/3/5/7ch、越界率与引擎失败
+# 一律拒绝 open；直通会话不存在；几何参数被引擎参数面挡掉；没有 session.state。
+PRE_P1_EFFECT_BASE = r'''
+::ndk::ScopedAStatus AidlEffectBase::open(const Parameter::Common& common,
+                                          const std::optional<Parameter::Specific>& specific,
+                                          OpenEffectReturn* ret) {
+    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
+        ALOGE("%s open: engine rejected config", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+}
+void AidlEffectBase::processOnce() {
+    std::lock_guard data(mDataMutex);
+    mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), 1, 2);
+}
+::ndk::ScopedAStatus AidlEffectBase::applyGeometryNamedParam(const std::string& name,
+                                                             const uint8_t* value,
+                                                             size_t bytes) {
+    mEngine->close();
+    return ::ndk::ScopedAStatus::ok();
+}
+::ndk::ScopedAStatus AidlEffectBase::applyVendorExt(const VendorExtension& ext) {
+    return ::ndk::ScopedAStatus::ok();
+}
+::ndk::ScopedAStatus AidlEffectBase::readVendorExt(const VendorExtension& ext,
+                                                   std::vector<uint8_t>* out) {
+    return ::ndk::ScopedAStatus::ok();
+}
+'''
+
+EXPECTED_REVERSE = [    "A1.no_specific_case",
     "A1.ignored_tag",
     "A1.default_gets_specific",
     "A2.output_mq_read",
@@ -554,19 +675,19 @@ FIXED_ENGINE = (
     'bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {\n'
     '    if (channels != 2 && channels != 4 && channels != 6 && channels != 8) return false;\n'
     '    closeLocked();\n'
-    '    if (!pinGeometryLocked(channels)) return false;\n'
+    '    if (!pinGeometryLocked(channels, 0)) return false;\n'
     '}\n'
     'void AuradspEngine::process(const float* in, float* out, size_t frames, int channels) {\n'
     '    auradsp_process_geometry(mHandle, in, out, static_cast<int>(frames), &mPinned);\n'
     '}\n'
     'void AuradspEngine::reset() {\n'
-    '    if (!pinGeometryLocked(mChannels)) return;\n'
+    '    if (!pinGeometryLocked(mChannels, mPinned.mode)) return;\n'
     '}\n'
     'bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {\n'
     '    if (isPinnedGeometryId(id)) return false;\n'
     '    return true;\n'
     '}\n'
-    'bool pinGeometryLocked(int channels) {\n'
+    'bool pinGeometryLocked(int channels, int mode) {\n'
     '    auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), 0, &generation);\n'
     '}\n'
     'bool isPinnedGeometryId(const char* id) {\n'
@@ -593,12 +714,18 @@ def reverse_self_check():
     pre10 = a10_violations(PRE_FIX_EFFECT_BASE, PRE_FIX_EFFECT_BASE_H)
     check("反向自检：修复前宽度现算命中 A10", "A10.width_not_single_sourced" in pre10,
           "got=%s" % pre10)
+    pre11 = a11_violations(PRE_P1_EFFECT_BASE, "", "")
+    check("反向自检：P1 前的 HAL 形态命中 A11 全部",
+          sorted(pre11) == sorted(A11_TEXT.keys()), "got=%s" % pre11)
 
 
 NATIVE = r'''
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include "registrar/DataPlaneLimits.h"
+#include "registrar/Engine.h"
+#include "registrar/GeometryIntent.h"
 
 using namespace jamesdsp::registrar;
 
@@ -664,6 +791,46 @@ int main() {
     size_t wmax = 0, bmax = 0;
     check("sizing accepts the 16384-frame ceiling",
           dataPlaneWorkFloats(16384, 16384, 8, 8, &wmax, &bmax) && wmax == 262144 && bmax == 131072);
+
+    // P1（2026-12-06）：1ch 同宽是合法的数据面——引擎没有该几何，走 PASS_THROUGH。
+    size_t w1 = 0, b1 = 0;
+    check("sizing 1024fx1 ok (1ch is a legal pass-through data plane)",
+          dataPlaneWorkFloats(1024, 1024, 1, 1, &w1, &b1));
+    check("sizing 1024fx1 values", w1 == 2048 && b1 == 1024);
+    check("1ch chunk floors to whole frames", dataPlaneChunkFloats(1024, 4096, w1, b1, 1) == 1024);
+    check("3ch / 5ch / 7ch sizing is legal too (only the engine lacks them)",
+          dataPlaneWorkFloats(1024, 1024, 3, 3, &w1, &b1) && w1 == 6144 && b1 == 3072 &&
+          dataPlaneWorkFloats(1024, 1024, 7, 7, &w1, &b1) && w1 == 14336 && b1 == 7168);
+    // 异宽在数据面上仍然无解：两条 FMQ 元素数不同，不可原样回写（open 硬拒）。
+    check("asymmetric 2ch/6ch sizing computes but is rejected by open()",
+          dataPlaneWorkFloats(1024, 1024, 2, 6, &w1, &b1) && w1 == 12288 && b1 == 2048);
+
+    // 几何命名参数规则（P1 §4.6）：只有 mode 0/1 能在原宽度上重钉。
+    check("geometry kind channels.mode", geometryParamKind("channels.mode") == GeometryParamKind::kMode);
+    check("geometry kind channels.count", geometryParamKind("channels.count") == GeometryParamKind::kCount);
+    check("geometry kind other", geometryParamKind("bass.gain") == GeometryParamKind::kOther);
+    check("geometry kind null", geometryParamKind(nullptr) == GeometryParamKind::kOther);
+    check("geometry payload must be exactly one int32",
+          geometryPayloadOk(4) && !geometryPayloadOk(2) && !geometryPayloadOk(8) &&
+          !geometryPayloadOk(0));
+    check("mode 0/1 allowed on an open session",
+          geometryModeAllowed(0, 6) && geometryModeAllowed(1, 6));
+    check("mode outside 0/1 rejected", !geometryModeAllowed(2, 6) && !geometryModeAllowed(-1, 6));
+    check("geometry rejected before open", !geometryModeAllowed(0, 0) && !geometryModeAllowed(1, 0));
+
+    // session.state 遥测 ABI（P1 §4.8）：定长、无指针，App 按 sizeof 整块回读。
+    check("session.state frame is a fixed 40 B", sizeof(SessionStateFrame) == 40);
+    check("session.state pinned_generation at offset 24",
+          offsetof(SessionStateFrame, pinnedGeneration) == 24);
+    check("session.state trailing counters pinned",
+          offsetof(SessionStateFrame, clampedParamCount) == 32 &&
+          offsetof(SessionStateFrame, replayFailed) == 36);
+    check("session.state enum values",
+          SessionStateCode::kProcessing == 0 && SessionStateCode::kPassThrough == 1 &&
+          SessionStateCode::kDegraded == 2 && SessionStateCode::kRebuilding == 3 &&
+          SessionReasonCode::kNone == 0 && SessionReasonCode::kUnsupportedWidth == 1 &&
+          SessionReasonCode::kRateOutOfRange == 2 && SessionReasonCode::kEngineReject == 3 &&
+          SessionReasonCode::kGeometryMismatch == 4);
 
     // 越界拒绝，且不写出参
     size_t sentinel = 12345;

@@ -959,6 +959,19 @@ class AppLocalizationsJa extends AppLocalizations {
       'System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return 'システムセッション実測：$rate Hz · システムセッションが決定（現在は変更不可）';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return '幅はシステムセッションが決定します（現在 $count チャンネル）';
+  }
+
+  @override
+  String get channelModePendingHal => 'システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます';
+
+  @override
   String get latencyLabel => '遅延';
 
   @override

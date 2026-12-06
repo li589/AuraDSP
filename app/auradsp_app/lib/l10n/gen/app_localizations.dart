@@ -1810,6 +1810,24 @@ abstract class AppLocalizations {
   /// **'System APO 模式下声道由端点流格式决定，本设置不作用于 APO 处理'**
   String get channelsFollowApo;
 
+  /// Android 等平台采样率钉死态的卡内说明行；rate = 引擎/系统会话实际采样率（Hz）。仅在平台钉死时显示（替代「设备实际」行）。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统会话实际：{rate} Hz · 由系统会话决定，暂不可调'**
+  String sampleRatePinnedBySystem(int rate);
+
+  /// Android 等平台声道数量置灰时的说明行；count = 当前实际工作声道数（displayChannelCount）。
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度由系统会话决定（当前 {count} 声道）'**
+  String channelWidthPinnedBySystem(int count);
+
+  /// Android 等平台声道模式置灰时的说明行：等系统级多声道（HAL）支持落地后开放。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统级多声道支持落地后，声道模式才可调整'**
+  String get channelModePendingHal;
+
   /// No description provided for @latencyLabel.
   ///
   /// In zh, this message translates to:

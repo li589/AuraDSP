@@ -136,134 +136,15 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
     ),
 
     // 3. 采样率（移入音频页；VB/ASIO 等桥模式跟随驱动，此处作为软件请求值与内部回退基准）
-    SectionCard(
-      title: l.sampleRate,
-      // 全面复审 S2（UI-4）：sysapo 下采样率由端点流格式决定，
-      // 与桥模式同型补跟随说明（此前无置灰无说明、可操作不生效）。
-      hint: model.audioMode == 'sysapo'
-          ? l.sampleRateFollowApo
-          : (model.audioMode == 'vbcallback' || model.audioMode == 'asio')
-              ? l.sampleRateFollowBridge
-              : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AuraSegmented<int>(
-            segments: [
-              // 窄屏收紧标签（用户裁定 2026-12-04）：44.1K / 48K / 96K。
-              AuraSegment(44100, context.isCompactWidth ? '44.1K' : '44100'),
-              AuraSegment(48000, context.isCompactWidth ? '48K' : '48000'),
-              AuraSegment(96000, context.isCompactWidth ? '96K' : '96000'),
-            ],
-            selected: model.config.sampleRate,
-            onChanged: (v) => model.setSampleRate(v),
-          ),
-          // 诚实标注实际协商率
-          if (model.engineRate > 0 &&
-              model.engineRate != model.config.sampleRate) ...[
-            const SizedBox(height: AuraSpace.sm),
-            Text(
-              l.sampleRateDeviceActual(model.engineRate),
-              style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-            ),
-          ],
-        ],
-      ),
-    ),
+    // owner 2026-12-06 裁定：采样率真正可调之前，Android 一律钉死
+    // （Linux/Windows 不受影响）——三档置灰、样式不动，卡内如实给出系统会话实际值。
+    _sampleRateCard(context, model, pinned: PlatformProfile.isAndroid),
 
     // 4. 声道（第四十四轮 S2 合并：数量 + 模式 + 填充同卡；
     // 第四十二轮 S2 的全局唯一口径沿用——所有模式都编辑全局
     // 值，引擎侧覆写表休眠；实际生效值看页末驱动卡的引擎
     // 生效值，本卡不再另行「引擎实际生效」行）
-    Builder(builder: (context) {
-      final shownMode = model.channelsMode;
-      final shownFill = model.channelsUpmixFill;
-      return SectionCard(
-        title: l.channelCardTitle,
-        // 全面复审 S2（UI-4）：sysapo 下补归属说明（声道由端点
-        // 流格式决定 / 全局设置对所有已附加端点一致）。虚拟 ASIO
-        // 下声道数量与驱动档位同源，补一句写注册表、DAW 重连生效
-        // （真机 2026-11-21：用户改 7.1 后不知为何仍是 2.0）。
-        hint: model.audioMode == 'sysapo'
-            ? '${l.channelCountHint}\n${l.channelsFollowApo}\n'
-                '${l.channelPhaseA}\n${l.apoChannelsGlobal}'
-            : (model.audioMode == 'asio' &&
-                    model.asioFlavor == AudioModes.asioVirtual)
-                ? '${l.channelCountHint}\n${l.channelPhaseA}\n'
-                    '${l.asioDriverChannelsHint}'
-                : '${l.channelCountHint}\n${l.channelPhaseA}',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l.channelCount,
-                style: labelOf(p, size: 12, color: p.textDim)),
-            const SizedBox(height: AuraSpace.xs),
-            AuraSegmented<int>(
-              segments: [
-                AuraSegment(0, l.channelCountAuto),
-                const AuraSegment(2, '2.0'),
-                const AuraSegment(4, '4.0'),
-                const AuraSegment(6, '5.1'),
-                const AuraSegment(8, '7.1'),
-              ],
-              selected: model.channelsCountMode == 0 ? 0 : model.channelsCount,
-              onChanged: (v) {
-                if (v == 0) {
-                  model.setChannelsCountMode(0);
-                } else {
-                  model.setChannelsCountMode(1);
-                  model.setChannelsCount(v);
-                }
-              },
-            ),
-            if (model.channelsCountMode == 0) ...[
-              const SizedBox(height: AuraSpace.xs),
-              Padding(
-                padding: const EdgeInsets.only(top: 2, left: 2),
-                child: Text(
-                  l.channelCountAutoDesc(model.autoEffectiveChannelCount ??
-                      model.effectiveChannelCount),
-                  style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-                ),
-              ),
-            ],
-            const SizedBox(height: AuraSpace.md),
-            Text(l.channelMode,
-                style: labelOf(p, size: 12, color: p.textDim)),
-            const SizedBox(height: AuraSpace.xs),
-            AuraSegmented<int>(
-              segments: [
-                AuraSegment(0, l.channelsMatrix),
-                AuraSegment(1, l.channelsDiscrete),
-              ],
-              selected: shownMode.clamp(0, 1),
-              onChanged: (v) => model.setInt('channels.mode', v),
-            ),
-            // [channels.upmix_fill] 仅矩阵模式相关：关闭后立体声源不铺满
-            // 未使用声道；环绕源（5.1/7.1 有源声道）与 LFE 直通不受影响。
-            if (shownMode == 0) ...[
-              const SizedBox(height: AuraSpace.sm),
-              Row(
-                children: [
-                  Text(l.upmixFill, style: captionOf(p, color: p.text)),
-                  const Spacer(),
-                  AuraSwitch(
-                    value: shownFill != 0,
-                    onChanged: (on) =>
-                        model.setInt('channels.upmix_fill', on ? 1 : 0),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AuraSpace.xs),
-              Text(
-                l.upmixFillHint,
-                style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
-              ),
-            ],
-          ],
-        ),
-      );
-    }),
+    _channelCard(context, model, pinned: PlatformProfile.isAndroid),
 
     // 5. 驱动（第四十四轮 S2：自原「设备」卡拆出、置页末；
     // Linux/Android 分别展示各自后端/引擎状态块）
@@ -276,6 +157,179 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
               : _DriverLayer(model: model),
     ),
   ];
+}
+
+/// 采样率卡。`pinned` = 本平台把采样率交给系统会话（Android：捕获侧恒
+/// 48 kHz、引擎按同一率建，`config.sampleRate` 只是从未被采用的请求值）。
+///
+/// 钉死态（owner 2026-12-06 裁定 4「UI 钉死但样式不动，其余诚实」）：
+/// - 三档照旧排布、字号标签卡片结构一律不动，只把 `onChanged` 置空
+///   （AuraSegmented 自带禁用视觉：选中块转 hairline、文字转 textDim）；
+/// - 选中位跟随系统实际值，避免高亮一个不生效的配置值；
+/// - 卡内**始终**给出实际值说明行（非钉死平台仍维持「仅协商值不等于
+///   配置值时才显示」的既有逻辑，零变更）。
+Widget _sampleRateCard(BuildContext context, AppModel model,
+    {required bool pinned}) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  return SectionCard(
+    title: l.sampleRate,
+    // 全面复审 S2（UI-4）：sysapo 下采样率由端点流格式决定，
+    // 与桥模式同型补跟随说明（此前无置灰无说明、可操作不生效）。
+    // 钉死态的实际值交代改由卡内说明行承担，此处逻辑不变。
+    hint: model.audioMode == 'sysapo'
+        ? l.sampleRateFollowApo
+        : (model.audioMode == 'vbcallback' || model.audioMode == 'asio')
+            ? l.sampleRateFollowBridge
+            : null,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AuraSegmented<int>(
+          segments: [
+            // 窄屏收紧标签（用户裁定 2026-12-04）：44.1K / 48K / 96K。
+            AuraSegment(44100, context.isCompactWidth ? '44.1K' : '44100'),
+            AuraSegment(48000, context.isCompactWidth ? '48K' : '48000'),
+            AuraSegment(96000, context.isCompactWidth ? '96K' : '96000'),
+          ],
+          selected: pinned ? kAndroidCaptureRate : model.config.sampleRate,
+          onChanged: pinned ? null : (v) => model.setSampleRate(v),
+        ),
+        if (pinned) ...[
+          // 钉死态：系统会话实际采样率（恒显，不再看配置值差异）。
+          const SizedBox(height: AuraSpace.sm),
+          Text(l.sampleRatePinnedBySystem(model.engineRate), style: caption),
+        ] else if (model.engineRate > 0 &&
+            model.engineRate != model.config.sampleRate) ...[
+          // 诚实标注实际协商率
+          const SizedBox(height: AuraSpace.sm),
+          Text(l.sampleRateDeviceActual(model.engineRate), style: caption),
+        ],
+      ],
+    ),
+  );
+}
+
+/// 声道卡（数量 + 模式 + 填充）。
+///
+/// `pinned` = 本平台把声道宽度交给系统会话（Android：捕获面只有立体声，
+/// 引擎按 2 声道建）。钉死态的最小诚实化（owner 2026-12-06 裁定 4）：
+/// - 数量档、模式档置灰（`onChanged: null`），排布/字号/层级不动；
+/// - 数量下补一行「宽度由系统会话决定（当前 n 声道）」，n 取显示唯一
+///   口径 `displayChannelCount`（流活跃时为流真值），替代原「自动协商
+///   生效中」行（Android 上没有协商）；
+/// - 模式下补一行「系统级多声道支持落地后开放」；
+/// - hint 去掉「也可手动锁定 …」（不可点，那句已不成立），保留多声道
+///   处理策略说明；填充开关仍可用（只影响矩阵上混，不改声道数）。
+Widget _channelCard(BuildContext context, AppModel model,
+    {required bool pinned}) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final shownMode = model.channelsMode;
+  final shownFill = model.channelsUpmixFill;
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  // 全面复审 S2（UI-4）：sysapo 下补归属说明（声道由端点
+  // 流格式决定 / 全局设置对所有已附加端点一致）。虚拟 ASIO
+  // 下声道数量与驱动档位同源，补一句写注册表、DAW 重连生效
+  // （真机 2026-11-21：用户改 7.1 后不知为何仍是 2.0）。
+  final String hint;
+  if (pinned) {
+    hint = l.channelPhaseA;
+  } else if (model.audioMode == 'sysapo') {
+    hint = '${l.channelCountHint}\n${l.channelsFollowApo}\n'
+        '${l.channelPhaseA}\n${l.apoChannelsGlobal}';
+  } else if (model.audioMode == 'asio' &&
+      model.asioFlavor == AudioModes.asioVirtual) {
+    hint = '${l.channelCountHint}\n${l.channelPhaseA}\n'
+        '${l.asioDriverChannelsHint}';
+  } else {
+    hint = '${l.channelCountHint}\n${l.channelPhaseA}';
+  }
+  return SectionCard(
+    title: l.channelCardTitle,
+    hint: hint,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l.channelCount, style: labelOf(p, size: 12, color: p.textDim)),
+        const SizedBox(height: AuraSpace.xs),
+        AuraSegmented<int>(
+          segments: [
+            AuraSegment(0, l.channelCountAuto),
+            const AuraSegment(2, '2.0'),
+            const AuraSegment(4, '4.0'),
+            const AuraSegment(6, '5.1'),
+            const AuraSegment(8, '7.1'),
+          ],
+          selected: model.channelsCountMode == 0 ? 0 : model.channelsCount,
+          onChanged: pinned
+              ? null
+              : (v) {
+                  if (v == 0) {
+                    model.setChannelsCountMode(0);
+                  } else {
+                    model.setChannelsCountMode(1);
+                    model.setChannelsCount(v);
+                  }
+                },
+        ),
+        if (pinned) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 2),
+            child: Text(
+              l.channelWidthPinnedBySystem(model.displayChannelCount),
+              style: caption,
+            ),
+          ),
+        ] else if (model.channelsCountMode == 0) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 2),
+            child: Text(
+              l.channelCountAutoDesc(model.autoEffectiveChannelCount ??
+                  model.effectiveChannelCount),
+              style: caption,
+            ),
+          ),
+        ],
+        const SizedBox(height: AuraSpace.md),
+        Text(l.channelMode, style: labelOf(p, size: 12, color: p.textDim)),
+        const SizedBox(height: AuraSpace.xs),
+        AuraSegmented<int>(
+          segments: [
+            AuraSegment(0, l.channelsMatrix),
+            AuraSegment(1, l.channelsDiscrete),
+          ],
+          selected: shownMode.clamp(0, 1),
+          onChanged: pinned ? null : (v) => model.setInt('channels.mode', v),
+        ),
+        if (pinned) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Text(l.channelModePendingHal, style: caption),
+        ],
+        // [channels.upmix_fill] 仅矩阵模式相关：关闭后立体声源不铺满
+        // 未使用声道；环绕源（5.1/7.1 有源声道）与 LFE 直通不受影响。
+        if (shownMode == 0) ...[
+          const SizedBox(height: AuraSpace.sm),
+          Row(
+            children: [
+              Text(l.upmixFill, style: captionOf(p, color: p.text)),
+              const Spacer(),
+              AuraSwitch(
+                value: shownFill != 0,
+                onChanged: (on) =>
+                    model.setInt('channels.upmix_fill', on ? 1 : 0),
+              ),
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          Text(l.upmixFillHint, style: caption),
+        ],
+      ],
+    ),
+  );
 }
 
 /// Linux 三模式直选卡（ADR-012 D-5）：system / virtual / driver。
@@ -729,6 +783,20 @@ Widget buildAndroidIoPanelForTest(AppModel model) =>
 @visibleForTesting
 Widget buildAndroidDriverBlocksForTest(AppModel model) =>
     _AndroidDriverBlocks(model: model);
+
+/// 采样率卡测试入口。`pinned` 对应生产侧的 `PlatformProfile.isAndroid`：
+/// host 单测（Windows）无法改平台事实，故把判据作为入参暴露，钉死态与
+/// 非钉死态两条路径都可断言（见 test/settings_android_mode_test.dart）。
+@visibleForTesting
+Widget buildSampleRateCardForTest(BuildContext context, AppModel model,
+        {bool pinned = false}) =>
+    _sampleRateCard(context, model, pinned: pinned);
+
+/// 声道卡测试入口（同上：`pinned` = 生产侧的 `PlatformProfile.isAndroid`）。
+@visibleForTesting
+Widget buildChannelCardForTest(BuildContext context, AppModel model,
+        {bool pinned = false}) =>
+    _channelCard(context, model, pinned: pinned);
 
 /* ---- 普通独占模式说明框（2026-12-04）：文字 + 循环图示 + 首次 3 秒 ---- */
 

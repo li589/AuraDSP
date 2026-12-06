@@ -43,6 +43,15 @@ public:
     bool getVendorParam(int32_t id, void* out, size_t bytes) const override;
     bool setNamedParam(const char* id, const void* value, size_t bytes) override;
     bool getNamedParam(const char* id, void* out, size_t bytes) const override;
+    bool setGeometryMode(int mode) override;
+    bool getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const override;
+
+    /* 模式重钉（几何代，不重建；2026-12-06 计划书 §4.6）：按 open 宽度请求
+     * {channels, mode} → 更新 mPinned，下一块由 auradsp_process_geometry 激活。
+     * **前置条件**：调用方（AidlEffectBase）已持数据面块锁，与 process() 互斥；
+     * 因此这里不加锁——mPinned 的唯一 RT 读者是 process()，两者由那块锁串行化。
+     * 也绝不在这里调 auradsp_create/destroy。 */
+    bool setMode(int mode);
 
 private:
     bool setEngineParam(const char* id, const void* value, uint32_t bytes);
@@ -50,9 +59,9 @@ private:
     /* 持锁清理：open()/close()/reset() 共用。mMutex 非递归，open() 不得调用
      * close()（2026-12-05 审查 G3-4：open 失败后框架重试即在 binder 线程自锁）。 */
     void closeLocked();
-    /* 请求 channels 声道（模式 0）并钉死：成功后 mPinned = {代号, 声道, 模式}。
+    /* 请求 channels 声道 + mode 模式并钉死：成功后 mPinned = {代号, 声道, 模式}。
      * 调用方持 mMutex，mHandle 必须有效。 */
-    bool pinGeometryLocked(int channels);
+    bool pinGeometryLocked(int channels, int mode);
     /* 参数影子（T6，2026-12-05 审查 G3-6）：每次成功的引擎参数写入按 id 去重、
      * 保留首次出现顺序记一份最新值；reset() 销毁重建后按同一顺序重放，
      * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
@@ -64,7 +73,7 @@ private:
     auradsp_handle mHandle = nullptr;
     /* 钉死几何（2026-12-05 审查 T3）：registrar 只按打开宽度备缓冲，process 经
      * auradsp_process_geometry 只处理这一代；经参数面到达的其它几何请求不会
-     * 被激活。open() 与 reset()（销毁重建）之后都必须重新钉。 */
+     * 被激活。open()、reset() 与 setMode() 之后都必须重新钉。 */
     auradsp_geometry mPinned{};
     int mRate = 0;
     int mChannels = 0;
