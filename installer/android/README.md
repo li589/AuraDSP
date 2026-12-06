@@ -18,6 +18,10 @@ installer/android/
 > `AURADSP_ANDROID_ALLOWED_SERIALS`。真机播放验收仍不接入 CI
 > （2026-12-04 裁定不变），设备登记见
 > `docs/20-执行/Android测试设备登记-2026-12-03.md`。
+>
+> **日常命令见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](../../docs/20-执行/Android构建部署速查-2026-12-06.md)**：
+> 构建 HAL/APK、打包 KSU、刷入/回滚、模块覆盖安装的正确顺序、Enforcing 与
+> versionCode 等已知坑，都在那一页，不要每次现拼 adb。
 
 ---
 
