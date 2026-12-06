@@ -401,75 +401,89 @@ class _VisualizerStageState extends State<VisualizerStage> {
           ),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AuraSpace.lg,
-                  AuraSpace.md,
-                  AuraSpace.sm,
-                  AuraSpace.sm,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: searching
-                          ? const CircularProgressIndicator(strokeWidth: 2)
-                          : Icon(
-                              Icons.lyrics_rounded,
-                              size: 18,
-                              color: state == LyricsSyncState.ready
-                                  ? p.accent
-                                  : p.textDim,
+              // 全屏（软件全屏/沉浸）下歌词头部（曲目标题与操作）随 HUD
+              // 一起自动隐退，指针活动后恢复；还原档始终显示（2026-12-06）。
+              AnimatedSize(
+                duration: AuraDur.base,
+                curve: AuraCurve.emphasized,
+                alignment: Alignment.topCenter,
+                child: (widget.displayMode.isExpanded && !_hudVisible)
+                    ? const SizedBox(width: double.infinity, height: 0)
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AuraSpace.lg,
+                          AuraSpace.md,
+                          AuraSpace.sm,
+                          AuraSpace.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: searching
+                                  ? const CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    )
+                                  : Icon(
+                                      Icons.lyrics_rounded,
+                                      size: 18,
+                                      color: state == LyricsSyncState.ready
+                                          ? p.accent
+                                          : p.textDim,
+                                    ),
                             ),
-                    ),
-                    const SizedBox(width: AuraSpace.sm),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            headerTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: p.text,
+                            const SizedBox(width: AuraSpace.sm),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    headerTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.text,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    headerSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: p.textDim,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            headerSubtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11.5, color: p.textDim),
-                          ),
-                        ],
+                            _LyricsActionIcon(
+                              icon: Icons.refresh_rounded,
+                              tooltip: l.visualizerLyricsRetry,
+                              color: p.textDim,
+                              onPressed: searching ? null : _retryLyrics,
+                            ),
+                            if (widget.onOpenLocalLrc != null)
+                              _LyricsActionIcon(
+                                icon: Icons.folder_open_rounded,
+                                tooltip: l.visualizerLyricsPickLocal,
+                                color: p.textDim,
+                                onPressed: widget.onOpenLocalLrc,
+                              ),
+                            _LyricsActionIcon(
+                              icon: Icons.close_rounded,
+                              tooltip: l.visualizerHideLyricsTip,
+                              color: p.textDim,
+                              onPressed: widget.onToggleLyrics,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    _LyricsActionIcon(
-                      icon: Icons.refresh_rounded,
-                      tooltip: l.visualizerLyricsRetry,
-                      color: p.textDim,
-                      onPressed: searching ? null : _retryLyrics,
-                    ),
-                    if (widget.onOpenLocalLrc != null)
-                      _LyricsActionIcon(
-                        icon: Icons.folder_open_rounded,
-                        tooltip: l.visualizerLyricsPickLocal,
-                        color: p.textDim,
-                        onPressed: widget.onOpenLocalLrc,
-                      ),
-                    _LyricsActionIcon(
-                      icon: Icons.close_rounded,
-                      tooltip: l.visualizerHideLyricsTip,
-                      color: p.textDim,
-                      onPressed: widget.onToggleLyrics,
-                    ),
-                  ],
-                ),
               ),
               Expanded(
                 child: doc.isEmpty

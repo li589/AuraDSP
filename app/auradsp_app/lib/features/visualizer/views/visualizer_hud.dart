@@ -242,253 +242,261 @@ class _VisualizerHudState extends State<VisualizerHud> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // 模式选择浮动菜单（直接居中锚定在底栏上方，随底栏自动收放）
-              AnimatedSwitcher(
-                duration: AuraDur.fast,
-                switchInCurve: AuraCurve.emphasized,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) => SizeTransition(
-                  sizeFactor: animation,
-                  alignment: Alignment.topCenter,
-                  child: FadeTransition(opacity: animation, child: child),
-                ),
-                child: _menuOpen
-                    ? Padding(
-                        key: const ValueKey('visualizer-style-menu'),
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: _GlassSurface(
-                          borderRadius: BorderRadius.circular(AuraRadius.md),
-                          child: Container(
-                            width: math.min(
-                              270.0,
-                              MediaQuery.sizeOf(context).width * 0.92,
+              // 模式选择浮动菜单（直接居中锚定在底栏上方，随底栏自动收放）。
+              // Flexible：菜单高度以舞台可用空间为上限收缩——窄屏竖排下
+              // 固定按屏幕 44% 取高会把外层 Column 撑破（真机 BOTTOM
+              // OVERFLOWED 77px，2026-12-06）。
+              Flexible(
+                child: AnimatedSwitcher(
+                  duration: AuraDur.fast,
+                  switchInCurve: AuraCurve.emphasized,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => SizeTransition(
+                    sizeFactor: animation,
+                    alignment: Alignment.topCenter,
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: _menuOpen
+                      ? Padding(
+                          key: const ValueKey('visualizer-style-menu'),
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight:
+                                  MediaQuery.sizeOf(context).height * 0.44,
                             ),
-                            decoration: BoxDecoration(
-                              color: p.panel.withValues(alpha: 0.96),
+                            child: _GlassSurface(
                               borderRadius: BorderRadius.circular(
                                 AuraRadius.md,
                               ),
-                              border: Border.all(
-                                color: p.hairline.withValues(alpha: 0.85),
-                                width: 1,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.5),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8),
+                              child: Container(
+                                width: math.min(
+                                  270.0,
+                                  MediaQuery.sizeOf(context).width * 0.92,
                                 ),
-                              ],
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // 分类选择器选项卡 (Native vs MilkDrop)
-                                Container(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    8,
-                                    8,
-                                    6,
+                                decoration: BoxDecoration(
+                                  color: p.panel.withValues(alpha: 0.96),
+                                  borderRadius: BorderRadius.circular(
+                                    AuraRadius.md,
                                   ),
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: p.hairline.withValues(
-                                          alpha: 0.6,
+                                  border: Border.all(
+                                    color: p.hairline.withValues(alpha: 0.85),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                      blurRadius: 20,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // 分类选择器选项卡 (Native vs MilkDrop)
+                                    Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        8,
+                                        8,
+                                        6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: p.hairline.withValues(
+                                              alpha: 0.6,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: CategoryTabButton(
+                                              title: l.visualizerCategoryNative,
+                                              count: VisualizerStyle.values
+                                                  .where(
+                                                    (s) =>
+                                                        s !=
+                                                        VisualizerStyle
+                                                            .projectM,
+                                                  )
+                                                  .length,
+                                              selected: _categoryTab == 0,
+                                              onTap: () => setState(
+                                                () => _categoryTab = 0,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: CategoryTabButton(
+                                              title:
+                                                  l.visualizerCategoryMilkdrop,
+                                              count:
+                                                  widget
+                                                      .milkdropPresets
+                                                      ?.length ??
+                                                  0,
+                                              selected: _categoryTab == 1,
+                                              onTap: () => setState(() {
+                                                _categoryTab = 1;
+                                                _milkdropGroupKey = null;
+                                              }),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+
+                                    // 列表内容：纵向可滚动且不显示滚动条；
+                                    // 高度由菜单上限约束，窄屏不再溢出。
+                                    Flexible(
+                                      child: ScrollConfiguration(
+                                        behavior: ScrollConfiguration.of(
+                                          context,
+                                        ).copyWith(scrollbars: false),
+                                        child: SingleChildScrollView(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: _categoryTab == 0
+                                                // Tab 0: 原生视效
+                                                ? <Widget>[
+                                                    for (final style
+                                                        in VisualizerStyle
+                                                            .values)
+                                                      if (style !=
+                                                          VisualizerStyle
+                                                              .projectM)
+                                                        VisualizerMenuItem(
+                                                          style: style,
+                                                          isSelected:
+                                                              widget
+                                                                  .config
+                                                                  .style ==
+                                                              style,
+                                                          onTap: () {
+                                                            widget
+                                                                .onStyleChanged(
+                                                                  style,
+                                                                );
+                                                            _closeMenu();
+                                                          },
+                                                        ),
+                                                  ]
+                                                // Tab 1: MilkDrop 预设
+                                                : milkdropRows,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: CategoryTabButton(
-                                          title: l.visualizerCategoryNative,
-                                          count: VisualizerStyle.values
-                                              .where(
-                                                (s) =>
-                                                    s !=
-                                                    VisualizerStyle.projectM,
-                                              )
-                                              .length,
-                                          selected: _categoryTab == 0,
-                                          onTap: () =>
-                                              setState(() => _categoryTab = 0),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: CategoryTabButton(
-                                          title: l.visualizerCategoryMilkdrop,
-                                          count:
-                                              widget.milkdropPresets?.length ??
-                                              0,
-                                          selected: _categoryTab == 1,
-                                          onTap: () => setState(() {
-                                            _categoryTab = 1;
-                                            _milkdropGroupKey = null;
-                                          }),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
 
-                                // 列表内容
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxHeight:
-                                        MediaQuery.sizeOf(context).height *
-                                        0.44,
-                                  ),
-                                  child: _categoryTab == 0
-                                      // Tab 0: 原生视效
-                                      ? SingleChildScrollView(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              for (final style
-                                                  in VisualizerStyle.values)
-                                                if (style !=
-                                                    VisualizerStyle.projectM)
-                                                  VisualizerMenuItem(
-                                                    style: style,
-                                                    isSelected:
-                                                        widget.config.style ==
-                                                        style,
-                                                    onTap: () {
-                                                      widget.onStyleChanged(
-                                                        style,
-                                                      );
-                                                      _closeMenu();
-                                                    },
-                                                  ),
-                                            ],
-                                          ),
-                                        )
-                                      // Tab 1: MilkDrop 预设
-                                      : Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            // 预设列表
-                                            Flexible(
-                                              child: SingleChildScrollView(
-                                                child: Column(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [...milkdropRows],
-                                                ),
+                                    // 底部快速操作栏：打开预设 / 导入目录
+                                    if (_categoryTab == 1)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            top: BorderSide(
+                                              color: p.hairline.withValues(
+                                                alpha: 0.6,
                                               ),
                                             ),
-
-                                            // 底部快速操作栏：打开预设 / 导入目录
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 6,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.file_open_rounded,
+                                                  size: 13,
+                                                ),
+                                                label: Text(
+                                                  l.visualizerPickMilkdropFile,
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
                                                   ),
-                                              decoration: BoxDecoration(
-                                                border: Border(
-                                                  top: BorderSide(
-                                                    color: p.hairline
-                                                        .withValues(alpha: 0.6),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                style: OutlinedButton.styleFrom(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 6,
+                                                      ),
+                                                  foregroundColor: p.text,
+                                                  side: BorderSide(
+                                                    color: p.hairline,
                                                   ),
                                                 ),
+                                                onPressed: () {
+                                                  _closeMenu();
+                                                  widget.onPickMilkdropFile
+                                                      ?.call();
+                                                },
                                               ),
-                                              child: Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: OutlinedButton.icon(
-                                                      icon: const Icon(
-                                                        Icons.file_open_rounded,
-                                                        size: 13,
-                                                      ),
-                                                      label: Text(
-                                                        l.visualizerPickMilkdropFile,
-                                                        style: const TextStyle(
-                                                          fontSize: 10.5,
-                                                        ),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                      style: OutlinedButton.styleFrom(
-                                                        visualDensity:
-                                                            VisualDensity
-                                                                .compact,
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 4,
-                                                              vertical: 6,
-                                                            ),
-                                                        foregroundColor: p.text,
-                                                        side: BorderSide(
-                                                          color: p.hairline,
-                                                        ),
-                                                      ),
-                                                      onPressed: () {
-                                                        _closeMenu();
-                                                        widget
-                                                            .onPickMilkdropFile
-                                                            ?.call();
-                                                      },
-                                                    ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                icon: const Icon(
+                                                  Icons.folder_open_rounded,
+                                                  size: 13,
+                                                ),
+                                                label: Text(
+                                                  l.visualizerPickMilkdropFolder,
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
                                                   ),
-                                                  const SizedBox(width: 6),
-                                                  Expanded(
-                                                    child: OutlinedButton.icon(
-                                                      icon: const Icon(
-                                                        Icons
-                                                            .folder_open_rounded,
-                                                        size: 13,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                style: OutlinedButton.styleFrom(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 6,
                                                       ),
-                                                      label: Text(
-                                                        l.visualizerPickMilkdropFolder,
-                                                        style: const TextStyle(
-                                                          fontSize: 10.5,
-                                                        ),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                      style: OutlinedButton.styleFrom(
-                                                        visualDensity:
-                                                            VisualDensity
-                                                                .compact,
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 4,
-                                                              vertical: 6,
-                                                            ),
-                                                        foregroundColor: p.text,
-                                                        side: BorderSide(
-                                                          color: p.hairline,
-                                                        ),
-                                                      ),
-                                                      onPressed: () {
-                                                        _closeMenu();
-                                                        widget
-                                                            .onPickMilkdropFolder
-                                                            ?.call();
-                                                      },
-                                                    ),
+                                                  foregroundColor: p.text,
+                                                  side: BorderSide(
+                                                    color: p.hairline,
                                                   ),
-                                                ],
+                                                ),
+                                                onPressed: () {
+                                                  _closeMenu();
+                                                  widget.onPickMilkdropFolder
+                                                      ?.call();
+                                                },
                                               ),
                                             ),
                                           ],
                                         ),
+                                      ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('visualizer-style-menu-closed'),
                         ),
-                      )
-                    : const SizedBox.shrink(
-                        key: ValueKey('visualizer-style-menu-closed'),
-                      ),
+                ),
               ),
 
               // 主底栏容器（毛玻璃悬浮效果）
@@ -613,11 +621,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
 
 /// 底栏 MilkDrop 页的一个分类组（一级列表项）。
 class _MilkdropGroup {
-  _MilkdropGroup({
-    required this.key,
-    required this.label,
-    required this.loose,
-  });
+  _MilkdropGroup({required this.key, required this.label, required this.loose});
 
   /// 分组键：`file:` 前缀 = 直接导入的单文件 Common，`dir:` = 文件夹分类。
   final String key;

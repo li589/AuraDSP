@@ -6319,7 +6319,7 @@ abstract class AppLocalizations {
   /// No description provided for @arbmagClear.
   ///
   /// In zh, this message translates to:
-  /// **'清空曲线'**
+  /// **'清空'**
   String get arbmagClear;
 
   /// No description provided for @arbmagEmptyHint.

@@ -3315,7 +3315,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get arbmagPaste => '粘贴';
 
   @override
-  String get arbmagClear => '清空曲线';
+  String get arbmagClear => '清空';
 
   @override
   String get arbmagEmptyHint => '尚未加载曲线。可点击上方预设、导入 AutoEq GraphicEQ 文件或粘贴代码。';

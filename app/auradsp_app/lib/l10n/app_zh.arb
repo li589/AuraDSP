@@ -1572,7 +1572,7 @@
   "arbmagPresetDiffuse": "扩散场",
   "arbmagImport": "导入",
   "arbmagPaste": "粘贴",
-  "arbmagClear": "清空曲线",
+  "arbmagClear": "清空",
   "arbmagEmptyHint": "尚未加载曲线。可点击上方预设、导入 AutoEq GraphicEQ 文件或粘贴代码。",
   "arbmagEditor": "GraphicEQ 代码编辑器",
   "arbmagApply": "应用",

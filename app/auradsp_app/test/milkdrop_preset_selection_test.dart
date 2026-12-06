@@ -48,7 +48,10 @@ void main() {
             onToggleLyrics: () {},
             onOpenDrawer: () {},
             milkdropPresets: const [
-              MilkdropPreset(name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
+              MilkdropPreset(
+                name: 'Cosmic Warp',
+                filePath: 'builtin:cosmic_warp',
+              ),
             ],
             onSelectMilkdropPreset: (_) {},
           ),
@@ -63,65 +66,56 @@ void main() {
     },
   );
 
-  testWidgets(
-    'MilkDrop tab drills from category list into presets',
-    (tester) async {
-      MilkdropPreset? selected;
-      await tester.pumpWidget(
-        _app(
-          VisualizerHud(
-            config: const VisualizerConfig(style: VisualizerStyle.projectM),
-            visible: true,
-            onStyleChanged: (_) {},
-            onDisplayModeChanged: (_) {},
-            onToggleLyrics: () {},
-            onOpenDrawer: () {},
-            milkdropPresets: const [
-              MilkdropPreset(
-                name: 'A',
-                filePath: _a,
-                category: '01_cosmic',
-              ),
-              MilkdropPreset(
-                name: 'B',
-                filePath: _b,
-                category: '01_cosmic',
-              ),
-              MilkdropPreset(name: 'C', filePath: _c, category: '02_beat'),
-            ],
-            onSelectMilkdropPreset: (preset) => selected = preset,
-          ),
+  testWidgets('MilkDrop tab drills from category list into presets', (
+    tester,
+  ) async {
+    MilkdropPreset? selected;
+    await tester.pumpWidget(
+      _app(
+        VisualizerHud(
+          config: const VisualizerConfig(style: VisualizerStyle.projectM),
+          visible: true,
+          onStyleChanged: (_) {},
+          onDisplayModeChanged: (_) {},
+          onToggleLyrics: () {},
+          onOpenDrawer: () {},
+          milkdropPresets: const [
+            MilkdropPreset(name: 'A', filePath: _a, category: '01_cosmic'),
+            MilkdropPreset(name: 'B', filePath: _b, category: '01_cosmic'),
+            MilkdropPreset(name: 'C', filePath: _c, category: '02_beat'),
+          ],
+          onSelectMilkdropPreset: (preset) => selected = preset,
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(VisualizerStyleDropdownButton));
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(VisualizerStyleDropdownButton));
+    await tester.pumpAndSettle();
 
-      // 一级：只有分类，不直接铺预设。
-      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
-      expect(find.byType(MilkdropPresetMenuItem), findsNothing);
-      expect(find.text('Cosmic'), findsOneWidget);
+    // 一级：只有分类，不直接铺预设。
+    expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
+    expect(find.byType(MilkdropPresetMenuItem), findsNothing);
+    expect(find.text('Cosmic'), findsOneWidget);
 
-      // 进入分类才看到该分类的预设（二级）。
-      await tester.tap(find.text('Cosmic'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(2));
-      expect(find.byType(MilkdropCategoryMenuItem), findsNothing);
+    // 进入分类才看到该分类的预设（二级）。
+    await tester.tap(find.text('Cosmic'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(2));
+    expect(find.byType(MilkdropCategoryMenuItem), findsNothing);
 
-      await tester.tap(find.byType(MilkdropPresetMenuItem).last);
-      await tester.pumpAndSettle();
-      expect(selected?.filePath, _b);
+    await tester.tap(find.byType(MilkdropPresetMenuItem).last);
+    await tester.pumpAndSettle();
+    expect(selected?.filePath, _b);
 
-      // 返回一级列表的入口存在且可点。
-      await tester.tap(find.byType(VisualizerStyleDropdownButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cosmic'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('milkdrop-back-to-categories')));
-      await tester.pumpAndSettle();
-      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
-    },
-  );
+    // 返回一级列表的入口存在且可点。
+    await tester.tap(find.byType(VisualizerStyleDropdownButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cosmic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('milkdrop-back-to-categories')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
+  });
 
   testWidgets(
     'loose file Common is colored differently from a real Common folder',
@@ -142,11 +136,7 @@ void main() {
                 category: 'Common',
                 isLooseFile: true,
               ),
-              MilkdropPreset(
-                name: 'Folder',
-                filePath: _b,
-                category: 'Common',
-              ),
+              MilkdropPreset(name: 'Folder', filePath: _b, category: 'Common'),
             ],
             onSelectMilkdropPreset: (_) {},
           ),
@@ -171,39 +161,38 @@ void main() {
     },
   );
 
-  testWidgets(
-    'legacy declared presets group under Builtin, never Common',
-    (tester) async {
-      await tester.pumpWidget(
-        _app(
-          VisualizerHud(
-            config: const VisualizerConfig(style: VisualizerStyle.projectM),
-            visible: true,
-            onStyleChanged: (_) {},
-            onDisplayModeChanged: (_) {},
-            onToggleLyrics: () {},
-            onOpenDrawer: () {},
-            milkdropPresets: MilkdropPreset.builtInPresets,
-            onSelectMilkdropPreset: (_) {},
-          ),
+  testWidgets('legacy declared presets group under Builtin, never Common', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        VisualizerHud(
+          config: const VisualizerConfig(style: VisualizerStyle.projectM),
+          visible: true,
+          onStyleChanged: (_) {},
+          onDisplayModeChanged: (_) {},
+          onToggleLyrics: () {},
+          onOpenDrawer: () {},
+          milkdropPresets: MilkdropPreset.builtInPresets,
+          onSelectMilkdropPreset: (_) {},
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(VisualizerStyleDropdownButton));
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(VisualizerStyleDropdownButton));
+    await tester.pumpAndSettle();
 
-      // 2026-12-06 用户报告：库扫描失败的兜底声明项（空分类）曾被
-      // 显示成 Common，看起来像三个来源不明的假预设。空分类属于
-      // 内置兜底，必须以 Builtin 呈现。
-      expect(find.byType(MilkdropCategoryMenuItem), findsOneWidget);
-      expect(find.text('Builtin'), findsOneWidget);
-      expect(find.text('Common'), findsNothing);
+    // 2026-12-06 用户报告：库扫描失败的兜底声明项（空分类）曾被
+    // 显示成 Common，看起来像三个来源不明的假预设。空分类属于
+    // 内置兜底，必须以 Builtin 呈现。
+    expect(find.byType(MilkdropCategoryMenuItem), findsOneWidget);
+    expect(find.text('Builtin'), findsOneWidget);
+    expect(find.text('Common'), findsNothing);
 
-      await tester.tap(find.text('Builtin'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(3));
-    },
-  );
+    await tester.tap(find.text('Builtin'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(3));
+  });
 
   testWidgets(
     'the bundled 87-preset library renders 12 category rows instead of a blank page',
@@ -236,6 +225,53 @@ void main() {
       await tester.tap(find.byType(MilkdropCategoryMenuItem).first);
       await tester.pumpAndSettle();
       expect(find.byType(MilkdropPresetMenuItem), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'short stage: the preset menu scrolls without a scrollbar instead of overflowing',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _app(
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              height: 300,
+              child: VisualizerHud(
+                config: const VisualizerConfig(style: VisualizerStyle.projectM),
+                visible: true,
+                onStyleChanged: (_) {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                milkdropPresets: MilkdropPreset.builtInPresets,
+                onSelectMilkdropPreset: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+
+      // 修复前：菜单固定取屏高 44%（约 281px）+ 底栏，超出 300px 舞台，
+      // RenderFlex 溢出（真机 BOTTOM OVERFLOWED 77px）。修复后菜单以
+      // 可用高度收缩，列表纵向滚动且不显示滚动条。
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Scrollable), findsWidgets);
+      expect(find.byType(Scrollbar), findsNothing);
+
+      // MilkDrop 预设页同样可滚动、无滚动条。
+      await tester.tap(find.byType(CategoryTabButton).last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Scrollable), findsWidgets);
+      expect(find.byType(Scrollbar), findsNothing);
     },
   );
 
