@@ -15,6 +15,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../../../core/error_sink.dart';
 import '../../../../core/visualizer_types.dart';
 import '../models/lyric_models.dart';
@@ -41,11 +43,14 @@ class OnlineLyricsService {
   final Map<String, DateTime> _missCache = {};
   static const Duration _missTtl = Duration(minutes: 3);
 
-  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 3s。
-  static const Duration _sourceBudget = Duration(seconds: 3);
+  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 5s。
+  /// 网易云/QQ/酷狗均为「检索 → 歌词」两次顺序请求，旧 3s 预算会在慢网
+  /// 把本来能成功的源整套掐死（用户实测「经常加载不出来」）。
+  static const Duration _sourceBudget = Duration(seconds: 5);
 
   /// auto 模式的总预算：并发竞速的最终兜底，防止异常源绕开单源预算。
-  static const Duration _totalBudget = Duration(seconds: 6);
+  /// 须小于 MediaSyncService 的 8s 检索预算，给解析/回传留余量。
+  static const Duration _totalBudget = Duration(seconds: 7);
 
   /// 切换来源后清空结果/负命中缓存，避免旧源的结论掩盖新源的真实检索。
   void clearCache() {
@@ -131,6 +136,32 @@ class OnlineLyricsService {
       };
 
   /* ---------------- 通用请求 ---------------- */
+
+  /// 酷狗 song_search_v2 响应解析：取首条候选的 FileHash 与 Duration。
+  @visibleForTesting
+  static ({String hash, String? duration})? parseKugouSearch(
+    Map<String, dynamic>? json,
+  ) {
+    final lists = json?['data']?['lists'];
+    if (lists is! List || lists.isEmpty) return null;
+    final first = lists.first;
+    if (first is! Map) return null;
+    final hash = first['FileHash'];
+    if (hash is! String || hash.isEmpty) return null;
+    final duration = first['Duration'];
+    return (hash: hash, duration: duration?.toString());
+  }
+
+  /// QQ 音乐 smartbox 联想检索响应解析：取首条歌曲的 mid。
+  @visibleForTesting
+  static String? parseQqSmartboxMid(Map<String, dynamic>? json) {
+    final items = json?['data']?['song']?['itemlist'];
+    if (items is! List || items.isEmpty) return null;
+    final first = items.first;
+    if (first is! Map) return null;
+    final mid = first['mid'];
+    return (mid is String && mid.isNotEmpty) ? mid : null;
+  }
 
   Future<Map<String, dynamic>?> _getJson(
     Uri uri, {
@@ -295,21 +326,17 @@ class OnlineLyricsService {
       'referer': 'https://y.qq.com',
     };
 
+    // 2026-12 实测：旧接口 /soso/fcgi-bin/client_search_cp 恒返 500，
+    // smartbox 联想检索仍可用（返回 song.itemlist[].mid）。
     final search = await _getJson(
-      Uri.https('c.y.qq.com', '/soso/fcgi-bin/client_search_cp', {
-        'p': '1',
-        'n': '1',
-        'w': keyword,
+      Uri.https('c.y.qq.com', '/splcloud/fcgi-bin/smartbox_new.fcg', {
+        'key': keyword,
         'format': 'json',
       }),
       headers: headers,
     );
-    final songList = search?['data']?['song']?['list'] as List<dynamic>?;
-    if (songList == null || songList.isEmpty) return null;
-    final first = songList.first;
-    if (first is! Map) return null;
-    final songMid = first['songmid'] as String?;
-    if (songMid == null || songMid.isEmpty) return null;
+    final songMid = parseQqSmartboxMid(search);
+    if (songMid == null) return null;
 
     final lyric = await _getJson(
       Uri.https('c.y.qq.com', '/lyric/fcgi-bin/fcg_query_lyric_new.fcg', {
@@ -341,24 +368,28 @@ class OnlineLyricsService {
       'referer': 'https://www.kugou.com/',
     };
 
-    // 1. 歌曲检索 → hash / 时长
+    // 1. 歌曲检索 → hash / 时长。
+    // 2026-12 实测：旧 mobilecdn.kugou.com 的 TLS 证书主机名不匹配
+    //（HandshakeException CERTIFICATE_VERIFY_FAILED），歌名义无反斜杠；
+    // songsearch.kugou.com/song_search_v2 证书正常且返回同构结果。
     final search = await _getJson(
-      Uri.https('mobilecdn.kugou.com', '/api/v3/search/song', {
-        'format': 'json',
+      Uri.https('songsearch.kugou.com', '/song_search_v2', {
         'keyword': keyword,
         'page': '1',
         'pagesize': '3',
-        'showtype': '1',
+        'platform': 'WebFilter',
+        'userid': '-1',
+        'clientver': '2000',
+        'iscorrection': '1',
+        'privilege_filter': '0',
       }),
       headers: headers,
     );
-    final info = search?['data']?['info'] as List<dynamic>?;
-    if (info == null || info.isEmpty) return null;
-    final first = info.first;
-    if (first is! Map) return null;
-    final hash = first['hash'] as String?;
-    if (hash == null || hash.isEmpty) return null;
-    final duration = first['duration'];
+    final parsed = parseKugouSearch(search);
+    if (parsed == null) return null;
+    final hash = parsed.hash;
+    final duration = parsed.duration;
+    if (hash.isEmpty) return null;
 
     // 2. 歌词候选（返回 id + accesskey）
     final candidate = await _getJson(
@@ -367,7 +398,7 @@ class OnlineLyricsService {
         'man': 'yes',
         'client': 'mobi',
         'keyword': keyword,
-        if (duration != null) 'duration': '$duration',
+        'duration': ?duration,
         'hash': hash,
       }),
       headers: headers,

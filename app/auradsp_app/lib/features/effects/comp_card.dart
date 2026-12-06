@@ -17,6 +17,24 @@ class _CompressorCardState extends State<_CompressorCard> {
 
   AppModel get model => widget.model;
 
+  /// 引擎压缩量 = overDb × (1−1/ratio) × DREmult，DREmult 即 7 段频带权重
+  /// 插值。全段为 0 时压限器不产生任何衰减——这是合法但极易误解的状态
+  ///（如应用「All Effects Off」后单独开启压限），UI 须显式说明。
+  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
+
+  /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重。
+  double get _bandWeight => model.compGains.isEmpty
+      ? 0.0
+      : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
+
+  void _restoreDefaultBands() {
+    for (var i = 0;
+        i < model.compGains.length && i < kCompDefaultGains.length;
+        i++) {
+      model.setCompGain(i, kCompDefaultGains[i]);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
@@ -45,7 +63,35 @@ class _CompressorCardState extends State<_CompressorCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 商业级动态响应传输曲线与 GR 衰减条（Ticker 驱动平滑回弹）
-          _CompressorTransferScope(model: model),
+          _CompressorTransferScope(model: model, bandWeight: _bandWeight),
+          if (model.compOn && _bandsFlat) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    l.compBandsFlatWarning,
+                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('compBandsRestoreButton'),
+                  onPressed: _restoreDefaultBands,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 24),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    l.compBandsRestoreDefault,
+                    style: captionOf(p, color: p.accent).copyWith(fontSize: 10),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: AuraSpace.sm),
 
           // 核心滑块 1：压缩阈值 (Threshold)
@@ -324,7 +370,14 @@ class _CompressorCardState extends State<_CompressorCard> {
 /// 动态压限特性传输曲线与实时 Gain Reduction 衰减表（物理 Ticker 驱动，告别停滞）
 class _CompressorTransferScope extends StatefulWidget {
   final AppModel model;
-  const _CompressorTransferScope({required this.model});
+
+  /// 7 段频带权重的宽带平均（DREmult），决定传输曲线实际斜率。
+  final double bandWeight;
+
+  const _CompressorTransferScope({
+    required this.model,
+    required this.bandWeight,
+  });
 
   @override
   State<_CompressorTransferScope> createState() => _CompressorTransferScopeState();
@@ -521,6 +574,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
                   threshold: model.compThreshold,
                   ratio: model.compRatio,
                   makeup: model.compOutputGain,
+                  bandWeight: widget.bandWeight,
                   inDb: _smoothInDb,
                   grDb: _smoothGr,
                 ),
@@ -539,6 +593,7 @@ class _CompressorPainter extends CustomPainter {
   final double threshold;
   final double ratio;
   final double makeup;
+  final double bandWeight;
   final double inDb;
   final double grDb;
 
@@ -548,12 +603,18 @@ class _CompressorPainter extends CustomPainter {
     required this.threshold,
     required this.ratio,
     required this.makeup,
+    required this.bandWeight,
     required this.inDb,
     required this.grDb,
   });
 
+  /// 传输曲线按引擎真实增益律绘制：过阈值后斜率
+  /// = 1 + (1−1/ratio) × DREmult（频带权重带符号）。
+  /// 权重为 0 时曲线退化为 1:1 直线——与引擎“不衰减”的行为一致，
+  /// 不再画出并不存在的压缩。
   double _computeOutput(double x) {
-    final y = x <= threshold ? x : threshold + (x - threshold) / ratio;
+    final slope = 1.0 + (1.0 - 1.0 / ratio) * bandWeight;
+    final y = x <= threshold ? x : threshold + (x - threshold) * slope;
     return (y + makeup).clamp(-48.0, 6.0);
   }
 

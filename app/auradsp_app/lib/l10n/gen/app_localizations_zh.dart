@@ -371,6 +371,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintBands => '可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。';
 
   @override
+  String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';
+
+  @override
+  String get compBandsRestoreDefault => '恢复默认频带';
+
+  @override
   String get bandSub => '极低频';
 
   @override
@@ -3766,7 +3772,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ambientLabel => '频谱光晕';
 
   @override
-  String get ambientHint => '主页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU';
+  String get ambientHint => '主页与可视化页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU';
 
   @override
   String get apoEndpointSelectedTag => '选中';

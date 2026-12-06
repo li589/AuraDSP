@@ -165,6 +165,8 @@
   "compHintTiming": "Filter time-constant strategy. Transient keeps micro-dynamics; Balanced is general purpose; Zero-latency adds no buffering delay.",
   "compBandsTitle": "Per-band dynamics trim (7 bands)",
   "compHintBands": "Customize center frequency and compression/expansion per band (negative = compress, positive = expand).",
+  "compBandsFlatWarning": "All band weights are 0 — the compressor produces no gain reduction.",
+  "compBandsRestoreDefault": "Restore default bands",
   "bandSub": "Sub",
   "bandLow": "Low",
   "bandLowMid": "Low-mid",
@@ -1646,7 +1648,7 @@
   "plug32BitHint": "32-bit plugin (supported)",
   "ambient": "Ambient background",
   "ambientLabel": "Spectrum glow",
-  "ambientHint": "Glow behind the home page that follows the music. Turn it off to stop drawing entirely and save GPU.",
+  "ambientHint": "Glow behind the home and visualizer pages that follows the music. Turn it off to stop drawing entirely and save GPU.",
   "apoEndpointSelectedTag": "Selected",
   "apoChannelsActual": "Engine in effect: {mode} · {fill}",
   "@apoChannelsActual": {
