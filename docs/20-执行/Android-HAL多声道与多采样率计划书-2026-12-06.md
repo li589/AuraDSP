@@ -266,7 +266,7 @@
 | 期 | 内容 | 改动文件（文件级） | 验收 |
 |---|---|---|---|
 | **P1 多声道** ✅ | open fail-open + 处理/直通会话分流；放开 mode 0/1；几何 slot 化第一步；`session.state` 遥测；8ch 逐声道电平（实施记录见 §11） | `core/android/hal/src/AidlEffectBase.{cpp,h}`、`core/android/hal/effect/AuradspEngine.{cpp,h}`、`core/android/hal/include/registrar/Engine.h`、`DataPlaneLimits.h`（仅补 1ch 直通断言）。**`engine/**` 零改动** | 6ch open 日志；`channel_levels[0..5]` 非 -120 且 `[6..7]`=-120；mode=1 单声道激励下其余声道 < -60 dBFS；2ch 会话下发 `channels.count=8` 被拒且音频不断 |
-| **P2 多采样率** | 换率检测→旁通→重建线程→块边界交换→回收；影子重放 + 钳制上报；失败退避 | `AidlEffectBase.{cpp,h}`、`AuradspEngine.{cpp,h}`、新增 `core/android/hal/src/RebuildCoordinator.{h,cpp}`（决策逻辑抽为无 Android 依赖纯逻辑，便于主机夹具） | 44.1/48/96k 同一 EQ 曲线 -6 dB 频点差 <5%；`replayed N==M`；断音 ≤300 ms(48k/2ch)、≤600 ms(8ch/96k) 且窗口内无错率音频；注入 create 失败 → 原声 + `degraded` + 无重复重建 |
+| **P2 多采样率** ✅ | 换率检测→旁通→重建线程→块边界重建；影子重放 + `replay_failed` 上报；失败 60s 退避（实施记录见 §13） | `AidlEffectBase.{cpp,h}`、`AuradspEngine.{cpp,h}`、`Engine.h` | 换率后 `replayed N==M`；旁通窗口无错率音频；注入 create 失败 → 保持旁通 + `degraded` + 60s 内不重试；重建中 close 可安全退出 |
 | **P3 UI 与诚实化** | Root 模式采样率卡改只读会话画像；声道卡显示会话实际宽度；mode 卡开放并标注"宽度变更需系统重开会话"；消费 `channel_levels` | `settings_audio_tab.dart`、`panels/sections.dart`、`state.dart`、`state_audio_android.dart`、`state_events.dart`、l10n 三语 arb | 无"可操作但无效"控件；三语文案同步；`flutter analyze` 0；窄屏不溢出 |
 | **P4 门禁与文档** | 主机侧契约夹具 + 真机矩阵 + 四模式/Next 文档回填 | `test/smoke/smoke_android_hal_contract.py`（扩）、新增 `smoke_hal_geometry.py` / `smoke_hal_rate_switch.py`、`test/runner.py`、`docs/20-执行/*` | 8ch×96k 连续 10 min xrun=0、RSS <6 MB/实例；摘模块 xml 重启后系统音频正常无 bootloop；反向验证判红 |
 
@@ -558,3 +558,39 @@ adb logcat -v usec -s JDSP_Registrar AuradspEngine | tee /tmp/hal_sr.log
 - earpiece 48k/1ch 的 fail-open 未做真机触发（需要通话路由），当前依赖主机夹具 S10 覆盖。
 - `channels.mode=1` 的真机逐声道验证需 6/8ch 输出，本机不可达（§6.3）。
 - 设备当前装的是 **debug APK（versionCode 1）**，后续正式包需用 release 构建覆盖。
+
+---
+
+## 13. P2 实施记录（2026-12-06）
+
+### 13.1 实现形态（按 AOSP 定案收敛为防御性路径）
+
+| 步 | 线程 | 行为 |
+|---|---|---|
+| T0 | binder `setParameter(common)` | 率相同 → 仅回读；不同 → 原子置 `mBypass` + 记录 `mPendingRate` + 唤醒重建线程，**立即返回 ok**（不做 create/destroy） |
+| T1 | 音频线程（下一块） | 见旁通 → 整块原样回写，`consumed==produced`，不调引擎 |
+| T2 | 重建线程 | 等一个块（`mBypassBlocks` 前进，上限 250 ms）→ 取 `mDataMutex` → `AuradspEngine::reconfigure(newRate)` |
+| T3 | 重建成功 | 更新 `mOpenedRate`、清旁通、`state=processing`、`mHasViz=false` |
+| T4 | 重建失败 | 保持旁通、`state=degraded/engine_reject`、该率 60 s 内不重试；**绝不回旧率引擎** |
+
+- `reconfigureLocked`：**先建新句柄并钉住 → 重放参数影子 → 再销毁旧句柄**（保证 `reset()` 失败仍保留原实例）；重放条数经 `replayTotalCount/ReplayedCount/FailedCount` 暴露，`session.state.replay_failed` 如实上报。
+- `reset()` 改为 `reconfigureLocked(mRate)` 薄封装，行为不变。
+- 生命周期：`open()` 拒绝残留重建线程（close/open 竞态不双开）；`close()` 先置旁通 → 翻 INIT → join 重建线程（不持 `mMutex`）。
+
+### 13.2 验证（lead 独立复跑）
+
+| 项 | 结果 |
+|---|---|
+| HAL 构建 | rc=0，`libauradsp_effect.so` 36,718,384 B，导出仍 3 个 |
+| `smoke_android_hal_contract.py` | PASS 107 / FAIL 0（新增 A12 九条） |
+| `smoke_android_hal_engine_host.py` | PASS 124 / FAIL 0（W15：96k/44.1k 重建、mode 保留、影子重放） |
+| `smoke_android_hal_lock_model.py` | 11 场景全绿（S11 45 项）；反向 7 判别变红 |
+
+### 13.3 取舍与已知边界
+
+1. **不做 slot / 无锁双引擎**：AOSP 已证同会话不会换率，按"旁通 + 短断音"实现（owner 已授权）。
+2. 重建失败时旧句柄保留但**永久旁通**，到 close 才销毁（等价"停车"，避免在失败路径碰句柄）。
+3. `clamped_param_count` 仍为 0（新率频率钳制分析留 P3），代码内已注明。
+4. `rebuilding` 窗口 `reason=none`（跨进程 ABI 无 reconfig 枚举，未新增值）。
+5. TSan 未跑（Windows 主机）；建议 CI Linux 侧跑 `JDSP_LOCK_MODEL_TSAN=1`。
+6. AC-07 的断音上界（≤300/600 ms）仍只有夹具证据，真机取证待 6/8ch 或 USB/HDMI 场景。

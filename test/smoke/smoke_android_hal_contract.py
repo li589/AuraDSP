@@ -23,6 +23,12 @@
         §4.2/§4.6/§4.8）：open 全面 fail-open（只有"数据面物理不可解释"才硬拒）、
         PASS_THROUGH 会话不调引擎、模式重钉在块锁内且不 self-call close/open、
         channels.mode/count 在 HAL 侧拦截、session.state 定长遥测。
+     A12 P2（同文档 §4.4/§4.8）：setParameter(common) 换率只做"旁通 + 排队"，
+        绝不在 binder 线程上 create/destroy；数据面每块读 mBypass 并整块原样回写；
+        重建线程按需创建、只在 close/open 生命周期内 join、引擎调用只包在
+        mDataMutex 的临界段里；失败保持旁通 + 60 s 退避；session.state 的
+        rebuilding 可达且 replay_failed 真实接线；引擎侧 reconfigure 存在且
+        reset() 是它的薄封装。
   B. 主机夹具（有 C++ 编译器时；缺失则内部 SKIP）：直接编译
      DataPlaneLimits.h + GeometryIntent.h，断言容量/分块/1ch 直通与几何参数规则。
   C. 反向自检：把修复前的源码形态喂给同一组检查，必须逐条报出。
@@ -97,6 +103,19 @@ A11_TEXT = {
     "A11.session_state_capacity_guard": "session.state 未按 sizeof 校验调用方容量（会写出半截 ABI）",
     "A11.session_state_layout_unpinned": "Engine.h 未定义 SessionStateFrame 定长结构或缺少尺寸 static_assert",
     "A11.engine_setmode_missing": "AuradspEngine 未提供 setMode（几何代重钉，不重建）",
+}
+
+# A12（P2）：顺序即输出顺序。
+A12_TEXT = {
+    "A12.rate_change_no_rebuild": "setParameter(common) 换率既不置旁通也不排重建（会继续用旧率实例处理新率样本＝变调）",
+    "A12.setparam_rebuilds_inline": "setParameter 在 binder 线程上直接调引擎 reconfigure/open/close（慢调用会卡死 audioserver）",
+    "A12.bypass_not_in_data_plane": "processOnce 未在块内读 mBypass（旁通窗口仍把样本交给引擎）",
+    "A12.rebuild_thread_lifecycle": "重建线程不是「按需创建 + close 前 join」或 join 在 mMutex 内/资源回收之后",
+    "A12.reconfigure_not_block_locked": "重建线程调引擎 reconfigure 不在 mDataMutex 临界段内（与 process 失去互斥）",
+    "A12.open_no_double_session_guard": "open() 未检查残留的重建线程（close/open 竞态会双开）",
+    "A12.engine_reconfigure_missing": "AuradspEngine 未提供 reconfigure（换率重建）或 reset() 未委托给它",
+    "A12.rebuilding_unreachable": "session.state 的 rebuilding 不可达 / replay_failed 仍写死 0",
+    "A12.backoff_missing": "重建失败没有 60 s 退避记录（会反复重建、反复断音）",
 }
 
 
@@ -295,6 +314,78 @@ def a11_violations(effect_base_cpp, engine_cpp, engine_h):
     return v
 
 
+def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
+    """P2（2026-12-06 计划书 §4.4/§4.8）：换率只做"旁通 + 后台重建"。
+    红线：① binder 线程绝不做 create/destroy；② 检测到换率的那一块起输出必须是
+    原声直通；③ 重建失败保持旁通、绝不回旧率引擎；④ 重建线程只在 open/close 的
+    生命周期内存在；⑤ 慢调用只包在 mDataMutex 的临界段里。"""
+    v = []
+    set_param = blank_comments(
+        function_body(effect_base_cpp,
+                      "AidlEffectBase::setParameter(const Parameter& in_param)") or "")
+    # ① 换率检测必须是"置旁通 + 排队"，不能什么都不做。
+    if "mBypass" not in set_param or "requestRebuildLocked(" not in set_param:
+        v.append("A12.rate_change_no_rebuild")
+    # ② 慢活不在 binder 线程上。
+    if re.search(r"mEngine\s*->\s*(?:reconfigure|open|close)\s*\(", set_param):
+        v.append("A12.setparam_rebuilds_inline")
+
+    # ③ 数据面每块读旁通标志（relaxed 原子读），为真时不调引擎。
+    process = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
+    if "mBypass.load(" not in process:
+        v.append("A12.bypass_not_in_data_plane")
+
+    # ④ 重建线程的生命周期：按需创建（只在请求路径里 spawn）、close 前 join、
+    #    join 不持 mMutex 且在资源回收之前、open 里拒绝残留线程（不双开）。
+    request_body = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::requestRebuildLocked(") or "")
+    stop_body = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::stopRebuildThread()") or "")
+    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    open_body = blank_comments(
+        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+    join_at = stop_body.find("mRebuildThread.join()")
+    stop_at = close_body.find("stopRebuildThread(")
+    release_at = close_body.find("releaseResourcesLocked(")
+    if ("mRebuildThread = std::thread" not in request_body or join_at < 0 or
+            stop_at < 0 or release_at < 0 or stop_at > release_at or
+            held(join_at, lock_scopes(stop_body, "mMutex"))):
+        v.append("A12.rebuild_thread_lifecycle")
+    if "mRebuildThread.joinable()" not in open_body:
+        v.append("A12.open_no_double_session_guard")
+
+    # ⑤ 重建线程的引擎调用只在 mDataMutex 临界段内（与「读-处理-写」块互斥）。
+    loop_body = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::rebuildLoop()") or "")
+    reconfigure_calls = [m.start() for m in re.finditer(r"mEngine\s*->\s*reconfigure\s*\(",
+                                                        loop_body)]
+    if (not reconfigure_calls or
+            any(not held(at, lock_scopes(loop_body, "mDataMutex")) for at in reconfigure_calls)):
+        v.append("A12.reconfigure_not_block_locked")
+
+    # ⑥ 引擎侧重入口：reconfigure 真的重建并重钉 + 重放；reset 委托给它。
+    engine_reconf = function_body(engine_cpp, "bool AuradspEngine::reconfigureLocked(") or ""
+    engine_reset = function_body(engine_cpp, "void AuradspEngine::reset()") or ""
+    if (not engine_reconf or "auradsp_create(" not in engine_reconf or
+            "pinGeometryLocked(" not in engine_reconf or
+            "replayParamsLocked(" not in engine_reconf or
+            "reconfigureLocked(mRate)" not in engine_reset):
+        v.append("A12.engine_reconfigure_missing")
+
+    # ⑦ 遥测：rebuilding 可达、replay_failed 真实接线（不是写死 0）。
+    fill = function_body(effect_base_cpp, "AidlEffectBase::fillSessionStateLocked(") or ""
+    if ("kRebuilding" not in effect_base_cpp or "out->replayFailed = mReplayFailed" not in fill):
+        v.append("A12.rebuilding_unreachable")
+
+    # ⑧ 失败退避：请求路径与重建线程都用同一份 60 s 退避记录。
+    if not ("mRateFailUntil" in set_param and "mRateFailUntil" in loop_body and
+            "kRateRebuildBackoff" in effect_base_cpp):
+        v.append("A12.backoff_missing")
+
+    return v
+
+
 def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
     v = []
@@ -330,8 +421,18 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     if "auradsp_request_geometry(" not in engine_cpp:
         v.append("A4.no_geometry_request")
     process_body = function_body(engine_cpp, "void AuradspEngine::process(") or ""
+    # 换率重建（P2）之后 reset() 是 reconfigure(mRate) 的薄封装，重钉发生在
+    # reconfigureLocked 里——所以"重新钉几何"的判据跟着下沉一层。
+    reconfigure_body = function_body(engine_cpp, "bool AuradspEngine::reconfigureLocked(") or ""
+
+    def repins(signature):
+        body = function_body(engine_cpp, signature) or ""
+        if "pinGeometryLocked(" in body:
+            return True
+        return "reconfigureLocked(" in body and "pinGeometryLocked(" in reconfigure_body
+
     pinned_everywhere = all(
-        "pinGeometryLocked(" in (function_body(engine_cpp, sig) or "")
+        repins(sig)
         for sig in ("bool AuradspEngine::open(", "void AuradspEngine::reset()"))
     if ("auradsp_process_geometry(" not in process_body or
             "mPinned" not in process_body or not pinned_everywhere):
@@ -420,6 +521,9 @@ def source_contract():
     found11 = a11_violations(read(EFFECT_BASE), read(ENGINE), read(ENGINE_H))
     for code in A11_TEXT:
         check("HAL 源码契约 %s" % code, code not in found11, A11_TEXT[code])
+    found12 = a12_violations(read(EFFECT_BASE), read(EFFECT_BASE_H), read(ENGINE), read(ENGINE_H))
+    for code in A12_TEXT:
+        check("HAL 源码契约 %s" % code, code not in found12, A12_TEXT[code])
 
 
 # T10 修复前的 stub 形态（244ae184：无 size 守卫、文件后备无宏守卫）与 CMake。
@@ -555,6 +659,51 @@ void AidlEffectBase::processOnce() {
 ::ndk::ScopedAStatus AidlEffectBase::readVendorExt(const VendorExtension& ext,
                                                    std::vector<uint8_t>* out) {
     return ::ndk::ScopedAStatus::ok();
+}
+'''
+
+# P2 之前的形态（P1 收尾时）：setParameter(common) 只更新回读、数据面没有旁通、
+# reset() 自己用旧 mRate 重建、session.state 的 replay_failed 写死 0。
+PRE_P2_EFFECT_BASE = r'''
+::ndk::ScopedAStatus AidlEffectBase::setParameter(const Parameter& in_param) {
+    switch (in_param.getTag()) {
+        case Parameter::common: {
+            std::lock_guard lg(mMutex);
+            mCommon = in_param.get<Parameter::common>();
+            ALOGI("%s setParameter: common sr=%d", mName.c_str(),
+                  mCommon.input.base.sampleRate);
+            /* 修复前的"就地重建"形态：慢调用直接在 binder 线程上。 */
+            mEngine->reconfigure(mCommon.input.base.sampleRate);
+            break;
+        }
+        case Parameter::specific:
+            return setParameterSpecific(in_param.get<Parameter::specific>());
+    }
+    return ::ndk::ScopedAStatus::ok();
+}
+void AidlEffectBase::processOnce() {
+    {
+        std::lock_guard data(mDataMutex);
+        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), 1, 2);
+    }
+}
+::ndk::ScopedAStatus AidlEffectBase::close() {
+    if (mThread.joinable()) mThread.join();
+    {
+        std::lock_guard lg(mMutex);
+        releaseResourcesLocked();
+    }
+    return ::ndk::ScopedAStatus::ok();
+}
+void AidlEffectBase::fillSessionStateLocked(SessionStateFrame* out) const {
+    out->clampedParamCount = 0;
+    out->replayFailed = 0;
+}
+'''
+PRE_P2_ENGINE = r'''
+void AuradspEngine::reset() {
+    auradsp_handle fresh = auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
+    if (!fresh) return;
 }
 '''
 
@@ -717,6 +866,9 @@ def reverse_self_check():
     pre11 = a11_violations(PRE_P1_EFFECT_BASE, "", "")
     check("反向自检：P1 前的 HAL 形态命中 A11 全部",
           sorted(pre11) == sorted(A11_TEXT.keys()), "got=%s" % pre11)
+    pre12 = a12_violations(PRE_P2_EFFECT_BASE, "", PRE_P2_ENGINE, "")
+    check("反向自检：P2 前的 HAL 形态命中 A12 全部",
+          sorted(pre12) == sorted(A12_TEXT.keys()), "got=%s" % pre12)
 
 
 NATIVE = r'''

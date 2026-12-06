@@ -174,32 +174,86 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
 void AuradspEngine::reset() {
     std::lock_guard<std::mutex> lk(mMutex);
     if (!mHandle) return;
-    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。新句柄回到默认
-     * 2 声道，必须按打开宽度重新钉死，否则 process 的期望几何永不匹配、
-     * 数据面会一直直通。T6：重建会把参数抹回出厂态，这里按参数影子
-     * （首次出现顺序 + 最新值）重放，保住「reset 保留配置」契约。 */
-    auradsp_handle fresh =
-            auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
-    if (!fresh) {
+    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。reset() 就是
+     * reconfigure(当前率) 的薄封装——同一段实现，行为不变（T6：重建会把参数
+     * 抹回出厂态，按参数影子重放，保住「reset 保留配置」契约）。 */
+    if (!reconfigureLocked(mRate)) {
         ALOGW("reset: recreate failed; keeping previous instance");
         return;
     }
+    ALOGI("reset: engine recreated, replayed %d/%d params (failed %d)", mLastReplayReplayed,
+          mLastReplayTotal, mLastReplayFailed);
+}
+
+bool AuradspEngine::reconfigure(int sampleRate) {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!mHandle) {
+        ALOGW("reconfigure: no engine handle (session closed or never opened)");
+        return false;
+    }
+    return reconfigureLocked(sampleRate);
+}
+
+/* 换率重建（计划书 §4.4）。顺序：新句柄建好并钉住几何 → 重放影子 → 销毁旧句柄。
+ * 与计划书字面的"先销毁旧句柄"有一处刻意差别：失败时必须保住旧实例，否则
+ * reset()（＝reconfigure(mRate)）的既有语义（重建失败保留原实例）会被破坏。
+ * "绝不回旧率引擎"不靠句柄状态保证，而由 HAL 的旁通闸门保证：reconfigure 返回
+ * false 时 HAL 常开旁通，旧实例永不参与处理。 */
+bool AuradspEngine::reconfigureLocked(int sampleRate) {
+    if (sampleRate < 8000 || sampleRate > 192000) {
+        ALOGW("reconfigure: rate %d outside [8000,192000]", sampleRate);
+        return false;
+    }
+    if (mChannels != 2 && mChannels != 4 && mChannels != 6 && mChannels != 8) {
+        ALOGW("reconfigure: %dch has no engine geometry", mChannels);
+        return false;
+    }
+    auradsp_handle fresh =
+            auradsp_create(static_cast<float>(sampleRate), static_cast<int>(mBlock));
+    if (!fresh) {
+        ALOGW("reconfigure: auradsp_create(%d, %zu) failed (%s); keeping previous instance",
+              sampleRate, mBlock, auradsp_last_error(nullptr));
+        return false;
+    }
+    /* pinGeometryLocked 只认 mHandle，所以临时换上新句柄再钉；失败则换回来并把
+     * 新句柄丢掉——旧实例（旧率）保持可用，HAL 侧仍会旁通。 */
     auradsp_handle previous = mHandle;
     mHandle = fresh;
-    /* 保留用户选定的模式（channels.mode 不进参数影子，只活在 mPinned 里）：
-     * reset 后若一律回到 mode=0，用户的离散/矩阵偏好会静默丢失。 */
     if (!pinGeometryLocked(mChannels, mPinned.mode)) {
-        ALOGE("reset: cannot re-pin %dch/%dmode geometry; keeping previous instance", mChannels,
-              mPinned.mode);
         mHandle = previous;
         auradsp_destroy(fresh);
-        return;
+        ALOGW("reconfigure: cannot pin %dch/%dmode at %d Hz; keeping previous instance",
+              mChannels, mPinned.mode, sampleRate);
+        return false;
     }
-    auradsp_destroy(previous);
-    /* 重建的实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
+    mRate = sampleRate;
+    /* 新实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
     mHasViz = false;
+    mFramesSinceLog.store(0);
     const int replayed = replayParamsLocked();
-    ALOGI("reset: engine recreated, replayed %d/%zu params", replayed, mParamShadow.size());
+    mLastReplayTotal = static_cast<int>(mParamShadow.size());
+    mLastReplayReplayed = replayed;
+    mLastReplayFailed = mLastReplayTotal - replayed;
+    auradsp_destroy(previous);
+    ALOGI("reconfigure: rate=%d ch=%d mode=%d block=%zu handle=%p replayed %d/%d (failed %d)",
+          mRate, mPinned.channels, mPinned.mode, mBlock, static_cast<void*>(mHandle),
+          mLastReplayReplayed, mLastReplayTotal, mLastReplayFailed);
+    return true;
+}
+
+int AuradspEngine::replayTotalCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayTotal;
+}
+
+int AuradspEngine::replayReplayedCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayReplayed;
+}
+
+int AuradspEngine::replayFailedCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayFailed;
 }
 
 void AuradspEngine::close() {
@@ -217,6 +271,9 @@ void AuradspEngine::closeLocked() {
     mHasViz = false;
     mParamShadow.clear();
     mParamShadowBytes = 0;
+    mLastReplayTotal = 0;
+    mLastReplayReplayed = 0;
+    mLastReplayFailed = 0;
 }
 
 bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
@@ -303,7 +360,7 @@ int AuradspEngine::replayParamsLocked() {
                 mHandle, rec.id.c_str(), rec.bytes.data(), static_cast<uint32_t>(rec.bytes.size()));
         if (st != AURADSP_OK) {
             ++failed;
-            ALOGW("reset: replay '%s' failed: %d", rec.id.c_str(), static_cast<int>(st));
+            ALOGW("replay '%s' failed: %d", rec.id.c_str(), static_cast<int>(st));
         }
     }
     return static_cast<int>(mParamShadow.size()) - failed;

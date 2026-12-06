@@ -31,13 +31,18 @@ AidlEffectBase.cpp 只依赖 AIDL 生成头、libfmq 与 ndk binder，所以可�
                                  引擎失败降级、channels.mode 块内重钉一次、
                                  channels.count 同宽 no-op+ok / 异宽拒、
                                  session.state 字段与容量守卫
+  S11 rate_change_rebuild        [P2]（计划书 §4.4）：common 换率立即返回 ok 并进入
+                                 旁通 + rebuilding；重建完成后处理率变新、旁通清除、
+                                 重放条数如实上报；注入 create 失败 → 保持旁通 +
+                                 degraded + 60s 内不重试；重建窗口内 close → join、
+                                 无崩溃/泄漏
   [L]/[D] 是判别项：对修复前的源码必须变红。其余是保持性质，两版都应成立。
   [L] 的观察窗由夹具把工作线程按在忙碌点撑开（夹具放行才结束，带超时兜底），
   不靠定时器精度；[D] 的计数窗由假引擎在慢调用的入口/出口自己取数。
 
 反向对照：门禁用 `git show PRE_FIX_COMMIT:...` 取出修复前的 registrar 源码，编出第二
-份夹具跑同一套场景。S2/S3/S6/S7/S9/S10 必须失败（断言失败、崩溃、被看门狗杀掉都算），
-S1/S4/S5/S8 必须通过——证明判别信号是活的、保持性质不是空转。
+份夹具跑同一套场景。S2/S3/S6/S7/S9/S10/S11 必须失败（断言失败、崩溃、被看门狗杀掉
+都算），S1/S4/S5/S8 必须通过——证明判别信号是活的、保持性质不是空转。
 
 ThreadSanitizer：Linux 上默认追加一轮 `-fsanitize=thread`（需要 libtsan；WSL2 这类
 高熵 ASLR 的内核上再用 setarch -R 关掉 ASLR）。任何 ThreadSanitizer 告警都判 FAIL。
@@ -81,6 +86,7 @@ SCENARIOS = (
     ("mixed_stress", "S8", "压力回归", False),
     ("open_failure_cleanup", "S9", "[P1] 引擎拒绝 → 直通会话；specific 被拒仍整段回收", True),
     ("fail_open_contract", "S10", "[P1] open fail-open / 模式重钉 / session.state", True),
+    ("rate_change_rebuild", "S11", "[P2] 换率 → 旁通 → 后台重建 / 失败退避 / close join", True),
 )
 SANITIZER_TOKENS = ("WARNING: ThreadSanitizer", "ERROR: ThreadSanitizer",
                     "FATAL: ThreadSanitizer", "ERROR: AddressSanitizer", "runtime error:")
@@ -1274,6 +1280,13 @@ public:
     std::atomic<int> openRate{0};
     std::atomic<long> geometryModeCalls{0};
     std::atomic<int> pinnedMode{0};
+    /* P2（§4.4）观察点：换率重建。reconfigureDelayMs 把重建窗口撑开，供夹具在
+     * 窗口内下发控制面调用 / close();rejectReconfigure 注入 create 失败。 */
+    std::atomic<int> reconfigureDelayMs{0};
+    std::atomic<bool> rejectReconfigure{false};
+    std::atomic<int> replayFailed{0};
+    std::atomic<long> reconfigureCalls{0};
+    std::atomic<bool> inReconfigure{false};
 
     bool open(int rate, int channels, size_t) override {
         std::lock_guard<std::mutex> lk(ctl);
@@ -1387,6 +1400,25 @@ public:
         if (mode) *mode = pinnedMode.load();
         return true;
     }
+
+    /* P2 §4.4：换率重建。真引擎会销毁重建句柄（慢），这里用延迟模拟；失败注入
+     * 用 rejectReconfigure。调用方（重建线程）已持数据面块锁，所以这里只取 ctl。 */
+    bool reconfigure(int rate) override {
+        std::lock_guard<std::mutex> lk(ctl);
+        reconfigureCalls.fetch_add(1);
+        if (!isOpen.load()) return false;
+        inReconfigure = true;
+        const int delayMs = reconfigureDelayMs.load();
+        if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+        inReconfigure = false;
+        if (rejectReconfigure.load()) return false;
+        openRate = rate;
+        return true;
+    }
+
+    int replayTotalCount() const override { return 2; }
+    int replayReplayedCount() const override { return 2 - replayFailed.load(); }
+    int replayFailedCount() const override { return replayFailed.load(); }
 
 private:
     mutable std::mutex ctl; /* 控制面锁（对应 AuradspEngine::mMutex） */
@@ -1697,9 +1729,20 @@ static bool pumpsOnce(Fixture& f, float sample) {
     return fw.pump(in, &out) && out[0] == sample && out[kFloats - 1] == sample;
 }
 
+/* 打一块并核对整块的期望值（用于区分「引擎处理过」与「原样旁通」）。 */
+static bool pumpsExpect(Fixture& f, float sample, float expect) {
+    Framework fw(f.ret);
+    if (!fw.valid()) return false;
+    const std::vector<float> in(kFloats, sample);
+    std::vector<float> out;
+    if (!fw.pump(in, &out)) return false;
+    for (size_t k = 0; k < kFloats; ++k)
+        if (std::fabs(out[k] - expect) > 1e-6f) return false;
+    return true;
+}
+
 /* 把下一块按在引擎的 process() 里（夹具放行或闸门超时才结束）。工作线程此刻
- * 必须不在 process 里：调用点都在上一块的状态被读走之后。 */
-static void armGate(Fixture& f, int timeoutMs) {
+ * 必须不在 process 里：调用点都在上一块的状态被读走之后。 */static void armGate(Fixture& f, int timeoutMs) {
     f.engine->gateTimeoutMs = timeoutMs;
     f.engine->gateOpen = false;
     f.engine->holdBlocks = true;
@@ -2335,6 +2378,133 @@ static int s10() {
     return g_fail;
 }
 
+/* S11（P2 §4.4）：换率必须"立刻旁通 + 后台重建"，绝不在 binder 线程上 create/
+ * destroy，也绝不用旧率实例继续处理新率样本（错率＝变调）。
+ *   ① common 换率 → 立即返回 ok、进入旁通、session.state=rebuilding
+ *   ② 重建完成后：处理率变新、旁通清除、影子重放条数如实上报
+ *   ③ 注入 create 失败 → 保持旁通 + degraded + 60 s 内不重试
+ *   ④ close 落在重建窗口里 → 线程 join、无崩溃/泄漏 */
+static int s11() {
+    SessionStateFrame st{};
+
+    /* ① + ②：检测 → 旁通 → 重建 → 恢复处理。 */
+    {
+        Fixture f;
+        check(openFx(f.fx, &f.ret).isOk(), "S11 [1] open(2ch/48k) ok");
+        check(f.engine->openCalls.load() == 1 && f.engine->openRate.load() == kSampleRate,
+              "S11 [1] engine opened at 48k");
+        /* 假引擎把 strengthPm 映射成线性增益（S1 口径）：200 -> 0.75。
+         * 用增益差异区分"引擎处理过"与"整块原样旁通"。 */
+        check(f.fx.setParameter(pBassBoost(200)).isOk(), "S11 [1] engine gain armed (0.75)");
+        f.fx.command(CommandId::START);
+        check(pumpsExpect(f, 0.25f, 0.1875f), "S11 [1] first block processed by the engine");
+
+        /* 换率请求：必须立即返回（重建不在 binder 线程），并立刻旁通。 */
+        f.engine->replayFailed = 1; /* 让 replay_failed 的接线可见（W15 用真引擎验 N==M） */
+        const auto t0 = Clock::now();
+        const auto rateSt = f.fx.setParameter(pCommon(makeCommonEx(2, 96000)));
+        const long took = msSince(t0);
+        check(rateSt.isOk(), "S11 [1] setParameter(common sr=96000) returns ok");
+        check(took < 100, "S11 [1] the call returns immediately (rebuild is deferred)");
+        check(readSessionState(f.fx, &st) && st.state == SessionStateCode::kRebuilding,
+              "S11 [1] telemetry: session.state = rebuilding");
+        check(st.rate == kSampleRate,
+              "S11 [1] telemetry still reports the processing rate (48k), not the requested one");
+        {
+            /* 重建线程先"等一个块"让音频进入旁通，再拿块锁重建。这一块必须原样
+             * 回写且不碰引擎——这就是"不许用旧率引擎处理新率样本"的数据面证据。 */
+            const long calls = f.engine->processCalls.load();
+            check(pumpsExpect(f, 0.25f, 0.25f), "S11 [1] block bypassed: output == input");
+            check(f.engine->processCalls.load() == calls,
+                  "S11 [1] engine process() not called during the bypass");
+        }
+        check(spinUntil([&] { return f.engine->reconfigureCalls.load() == 1; }, 3000),
+              "S11 [2] the rebuild thread ran reconfigure() once");
+        SessionStateFrame done{};
+        check(spinUntil([&] { return readSessionState(f.fx, &done) &&
+                                      done.state == SessionStateCode::kProcessing; }, 3000),
+              "S11 [2] rebuild completes and the session is processing again");
+        check(done.rate == 96000, "S11 [2] telemetry reports the new processing rate");
+        check(done.reason == SessionReasonCode::kNone, "S11 [2] reason cleared after the rebuild");
+        check(f.engine->openRate.load() == 96000, "S11 [2] the engine was rebuilt at 96k");
+        check(done.replayFailed == 1 && f.engine->replayReplayedCount() == 1 &&
+                  f.engine->replayTotalCount() == 2,
+              "S11 [2] replay_failed is plumbed from the engine (1 of 2 failed)");
+        check(f.engine->reconfigureCalls.load() == 1, "S11 [2] exactly one rebuild, no storm");
+        {
+            const long calls = f.engine->processCalls.load();
+            check(pumpsExpect(f, 0.25f, 0.1875f),
+                  "S11 [2] processing resumes on the new rate instance");
+            check(f.engine->processCalls.load() == calls + 1, "S11 [2] engine used again");
+        }
+        check(f.fx.close().isOk(), "S11 [2] close after the rebuild");
+        check(EventFlag::liveCount() == 0, "S11 [2] no EventFlag left alive after close");
+    }
+
+    /* ③ 重建失败：保持旁通 + degraded，60 s 内不重试（绝不回旧率引擎）。 */
+    {
+        Fixture f;
+        check(openFx(f.fx, &f.ret).isOk(), "S11 [3] open");
+        f.fx.command(CommandId::START);
+        check(f.fx.setParameter(pBassBoost(200)).isOk(), "S11 [3] engine gain armed");
+        f.engine->rejectReconfigure = true;
+        check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+              "S11 [3] the rate change is still accepted (fail-open)");
+        SessionStateFrame d{};
+        check(spinUntil([&] { return readSessionState(f.fx, &d) &&
+                                      d.state == SessionStateCode::kDegraded; }, 3000),
+              "S11 [3] failed rebuild reports degraded");
+        check(d.reason == SessionReasonCode::kEngineReject && d.rate == kSampleRate,
+              "S11 [3] degraded / engine_reject, processing rate still 48k");
+        {
+            const long calls = f.engine->processCalls.load();
+            check(pumpsExpect(f, 0.25f, 0.25f),
+                  "S11 [3] audio stays bypassed (unchanged), never on the old-rate engine");
+            check(f.engine->processCalls.load() == calls,
+                  "S11 [3] old-rate instance never processes the new-rate samples");
+        }
+        {
+            const long rebuilds = f.engine->reconfigureCalls.load();
+            check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+                  "S11 [3] the same rate is re-sent (framework retry)");
+            sleepMs(150);
+            check(f.engine->reconfigureCalls.load() == rebuilds,
+                  "S11 [3] no retry inside the 60 s back-off window");
+            check(readSessionState(f.fx, &d) && d.state == SessionStateCode::kDegraded,
+                  "S11 [3] still degraded after the resent request");
+        }
+        check(f.fx.close().isOk(), "S11 [3] closes cleanly");
+        check(EventFlag::liveCount() == 0, "S11 [3] no EventFlag left alive after close");
+    }
+
+    /* ④ close 落在重建窗口里：必须先 join 重建线程，再回收资源。 */
+    {
+        Fixture f;
+        check(openFx(f.fx, &f.ret).isOk(), "S11 [4] open");
+        f.fx.command(CommandId::START);
+        f.engine->reconfigureDelayMs = 300;
+        check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+              "S11 [4] rate change accepted");
+        check(spinUntil([&] { return f.engine->inReconfigure.load(); }, 3000),
+              "S11 [4] the rebuild thread is inside reconfigure()");
+        const auto t0 = Clock::now();
+        const auto closeSt = f.fx.close();
+        const long took = msSince(t0);
+        std::printf("INFO  S11 close during a rebuild returned in %ld ms\n", took);
+        check(closeSt.isOk(), "S11 [4] close() returns ok while a rebuild is in flight");
+        check(took < 3000, "S11 [4] close() waited for the rebuild thread instead of racing it");
+        check(stateOf(f.fx) == State::INIT, "S11 [4] state INIT after close");
+        check(EventFlag::liveCount() == 0, "S11 [4] no EventFlag left alive after close");
+        check(!f.engine->isOpen.load(), "S11 [4] engine closed together with the effect");
+        check(openFx(f.fx, &f.ret).isOk(), "S11 [4] reopen after a rebuild-interrupted close");
+        f.fx.command(CommandId::START);
+        check(pumpsOnce(f, 0.5f), "S11 [4] data plane works on the reopened effect");
+        check(f.fx.close().isOk(), "S11 [4] final close");
+        check(EventFlag::liveCount() == 0, "S11 [4] no EventFlag left alive after the final close");
+    }
+    return g_fail;
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string name = argc > 1 ? argv[1] : "";
@@ -2352,6 +2522,7 @@ int main(int argc, char** argv) {
             {"mixed_stress", s8},
             {"open_failure_cleanup", s9},
             {"fail_open_contract", s10},
+            {"rate_change_rebuild", s11},
     };
     for (const auto& entry : table) {
         if (name != entry.name) continue;

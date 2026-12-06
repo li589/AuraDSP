@@ -140,6 +140,23 @@ public:
         (void)generation; (void)channels; (void)mode;
         return false;
     }
+
+    /* 换率重建（P2 计划书 §4.4）：按新采样率销毁重建引擎句柄，按 open() 的宽度与
+     * 当前几何模式重新钉死，并重放参数影子。**前置条件**：调用方已持数据面块锁
+     * （与 process() 互斥，重建期间不会有块进引擎）——这正是"换率只能旁通重建、
+     * 不能原地热改"的落地形态。返回 false 表示重建失败；调用方必须保持旁通、
+     * **绝不能用旧率实例继续处理新率样本**（错率＝变调，比断音更难察觉）。
+     * 默认实现报告不支持（不支持重建的引擎即"重建失败"分支）。 */
+    virtual bool reconfigure(int sampleRate) {
+        (void)sampleRate;
+        return false;
+    }
+
+    /* 最近一次重建（reconfigure/reset）的参数影子重放结果，供 session.state 的
+     * replay_failed 字段使用（P2 §4.8）。控制线程、定长、无分配。默认全 0。 */
+    virtual int replayTotalCount() const { return 0; }
+    virtual int replayReplayedCount() const { return 0; }
+    virtual int replayFailedCount() const { return 0; }
 };
 
 }  // namespace jamesdsp::registrar
