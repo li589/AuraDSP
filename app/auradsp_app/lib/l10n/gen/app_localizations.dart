@@ -7390,11 +7390,23 @@ abstract class AppLocalizations {
   /// **'全系统接管，模块注册后无需后台服务'**
   String get androidModeClassicDesc;
 
-  /// No description provided for @androidModeEnhancedPending.
+  /// No description provided for @androidModeEnhancedDesc.
   ///
   /// In zh, this message translates to:
-  /// **'按应用名单处理（待开放）'**
-  String get androidModeEnhancedPending;
+  /// **'按应用名单逐个接入，名单外直通'**
+  String get androidModeEnhancedDesc;
+
+  /// No description provided for @androidEnhancedAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已接入 {count} 个应用会话'**
+  String androidEnhancedAttached(int count);
+
+  /// No description provided for @androidEnhancedAllHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'未选择任何应用 = 处理全部应用'**
+  String get androidEnhancedAllHint;
 
   /// No description provided for @androidModeClassicHint.
   ///

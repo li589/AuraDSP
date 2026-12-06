@@ -1,0 +1,325 @@
+package com.auradsp.watch;
+
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.util.Base64;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * AuraDSP Root 守望守护进程（B5d 后台修正，2026-12-06）。
+ *
+ * 为什么需要独立进程：真机实证（ACE6T / ColorOS）App 退后台约 5s 后整个
+ * UID 的 cgroup 被冻结（/sys/fs/cgroup/apps/uid_<n>/cgroup.freeze=1，
+ * 内核栈 do_freezer_trap），FGS、Doze 白名单、悬浮窗权限都不豁免——
+ * 任何跑在 App 进程里的轮询（Dart 或 Java）都会停。root 进程不在
+ * apps/uid_* 组，不受该冻结影响，且 AudioEffect 附着能力已在 spike
+ * （root app_process session 129 探针）验证。
+ *
+ * 形态：`app_process /system/bin com.auradsp.watch.WatchDaemon`，
+ * 本地抽象 socket（"auradsp-watch"）收行分隔 JSON 命令；每 2s 枚举
+ * 会话并按名单 attach/detach；参数经 socket 下发并缓存最近值回放。
+ * 退出：收到 stop 命令（先 detach 全部）或包被卸载（60s 巡检）。
+ */
+public final class WatchDaemon {
+    private static final String TAG = "AuraDSP";
+    private static final String SOCKET_NAME = "auradsp-watch";
+    private static final String PKG = "com.auradsp.app";
+    private static final long WATCH_INTERVAL_MS = 2000L;
+
+    private final EffectCore core = new EffectCore();
+
+    private volatile Thread watcherThread = null;
+    private volatile int watcherGen = 0;
+    private volatile Set<Integer> allowedUids = new LinkedHashSet<>();
+    private volatile List<SessionParser.Entry> watcherSessions = new ArrayList<>();
+    private volatile String watcherError = null;
+    private volatile boolean stopping = false;
+
+    public static void main(String[] args) {
+        Log.i(TAG, "watch daemon start uid=" + android.os.Process.myUid()
+            + " pid=" + android.os.Process.myPid());
+        try {
+            new WatchDaemon().run();
+        } catch (Throwable t) {
+            Log.w(TAG, "watch daemon fatal: " + t);
+            System.exit(1);
+        }
+    }
+
+    private void run() throws Exception {
+        LocalServerSocket server = new LocalServerSocket(SOCKET_NAME);
+        Log.i(TAG, "watch daemon socket ready: " + SOCKET_NAME);
+        Thread pkgWatch = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                packageWatchdog();
+            }
+        }, "auradsp-pkg-watch");
+        pkgWatch.setDaemon(true);
+        pkgWatch.start();
+        while (!stopping) {
+            LocalSocket client = server.accept();
+            final LocalSocket c = client;
+            Thread handler = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    serve(c);
+                }
+            }, "auradsp-watch-client");
+            handler.setDaemon(true);
+            handler.start();
+        }
+        server.close();
+    }
+
+    /** 包卸载巡检：App 不在了就别再挂效果（每 60s 一次 pm path）。 */
+    private void packageWatchdog() {
+        while (!stopping) {
+            try {
+                Thread.sleep(60_000L);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (stopping) return;
+            Process p = null;
+            try {
+                p = new ProcessBuilder("sh", "-c", "/system/bin/pm path " + PKG)
+                    .redirectErrorStream(true).start();
+                BufferedReader br = new BufferedReader(
+                    new InputStreamReader(p.getInputStream()));
+                String line = br.readLine();
+                p.waitFor();
+                if (line == null || !line.startsWith("package:")) {
+                    Log.i(TAG, "watch daemon: package gone, exiting");
+                    stopAllAndExit(200);
+                    return;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "package watchdog check failed: " + t);
+            } finally {
+                if (p != null) p.destroy();
+            }
+        }
+    }
+
+    /* ------------------------------------------------------------ 客户端 */
+
+    private void serve(LocalSocket client) {
+        try {
+            BufferedReader in = new BufferedReader(new InputStreamReader(
+                client.getInputStream(), Charset.forName("UTF-8")));
+            OutputStream out = client.getOutputStream();
+            String line;
+            while ((line = in.readLine()) != null) {
+                String reply;
+                try {
+                    reply = dispatch(new JSONObject(line)).toString();
+                } catch (Throwable t) {
+                    Log.w(TAG, "watch daemon bad command: " + t);
+                    JSONObject err = new JSONObject();
+                    err.put("ok", false);
+                    err.put("error", "bad_command");
+                    reply = err.toString();
+                }
+                out.write((reply + "\n").getBytes(Charset.forName("UTF-8")));
+                out.flush();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "watch daemon client ended: " + t.getMessage());
+        } finally {
+            try {
+                client.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private JSONObject dispatch(JSONObject cmd) throws Exception {
+        String op = cmd.optString("cmd", "");
+        JSONObject reply = new JSONObject();
+        switch (op) {
+            case "ping":
+                reply.put("ok", true);
+                reply.put("pid", android.os.Process.myPid());
+                break;
+            case "start": {
+                if (!core.effectLibPresent()) {
+                    reply.put("ok", false);
+                    reply.put("error", "no_module");
+                    break;
+                }
+                updateUids(cmd);
+                startWatcher();
+                reply.put("ok", true);
+                break;
+            }
+            case "uids":
+                updateUids(cmd);
+                reply.put("ok", true);
+                break;
+            case "stop":
+                stopWatcherAndDetach();
+                reply.put("ok", true);
+                stopAllAndExit(300);
+                break;
+            case "status":
+                reply.put("ok", true);
+                reply.put("watching", watcherThread != null);
+                if (watcherError != null) reply.put("error", watcherError);
+                JSONArray attached = new JSONArray();
+                for (Integer sid : core.attachedSessions()) attached.put(sid.intValue());
+                reply.put("attached", attached);
+                JSONArray sessions = new JSONArray();
+                for (SessionParser.Entry e : watcherSessions) {
+                    JSONObject row = new JSONObject();
+                    row.put("sessionId", e.sessionId);
+                    row.put("uid", e.uid);
+                    row.put("packageName", e.packageName);
+                    row.put("usage", e.usage);
+                    row.put("captureAllowed", e.captureAllowed);
+                    sessions.put(row);
+                }
+                reply.put("sessions", sessions);
+                break;
+            case "param": {
+                String name = cmd.optString("name", "");
+                String b64 = cmd.optString("value", "");
+                byte[] value = b64.isEmpty()
+                    ? new byte[0] : Base64.decode(b64, Base64.NO_WRAP);
+                reply.put("ok", core.setParam(name, value));
+                break;
+            }
+            case "getparam": {
+                String name = cmd.optString("name", "");
+                int capacity = cmd.optInt("capacity", 4);
+                byte[] value = core.getParam(name, capacity);
+                reply.put("ok", value != null);
+                if (value != null) {
+                    reply.put("value", Base64.encodeToString(value, Base64.NO_WRAP));
+                }
+                break;
+            }
+            default:
+                reply.put("ok", false);
+                reply.put("error", "unknown_cmd");
+        }
+        return reply;
+    }
+
+    private void updateUids(JSONObject cmd) {
+        Set<Integer> uids = new LinkedHashSet<>();
+        JSONArray arr = cmd.optJSONArray("uids");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                uids.add(arr.optInt(i, -1));
+            }
+        }
+        allowedUids = uids;
+        Log.i(TAG, "watch daemon uids=" + uids);
+    }
+
+    /* ------------------------------------------------------------ 守望 */
+
+    private synchronized void startWatcher() {
+        if (watcherThread != null) return;
+        watcherGen += 1;
+        final int gen = watcherGen;
+        watcherError = null;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Log.i(TAG, "watch daemon watcher started");
+                while (watcherGen == gen) {
+                    long started = android.os.SystemClock.elapsedRealtime();
+                    try {
+                        tick(gen);
+                    } catch (Throwable th) {
+                        Log.w(TAG, "watch daemon tick failed: " + th);
+                    }
+                    long remaining = WATCH_INTERVAL_MS
+                        - (android.os.SystemClock.elapsedRealtime() - started);
+                    while (remaining > 0 && watcherGen == gen) {
+                        try {
+                            Thread.sleep(Math.min(remaining, 250L));
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        remaining -= 250;
+                    }
+                }
+                Log.i(TAG, "watch daemon watcher stopped");
+            }
+        }, "auradsp-watch-core");
+        watcherThread = t;
+        t.start();
+    }
+
+    private synchronized void stopWatcherAndDetach() {
+        watcherGen += 1;
+        watcherThread = null;
+        watcherSessions = new ArrayList<>();
+        watcherError = null;
+        core.detachAll();
+    }
+
+    private void tick(int gen) {
+        List<SessionParser.Entry> parsed = core.sessionList();
+        if (parsed == null) {
+            watcherError = "poll_failed";
+            Log.w(TAG, "watch daemon: sessions unavailable");
+            return;
+        }
+        watcherError = null;
+        watcherSessions = parsed;
+        Set<Integer> allowed = allowedUids;
+        LinkedHashSet<Integer> eligible = new LinkedHashSet<>();
+        for (SessionParser.Entry e : parsed) {
+            if (e.sessionId <= 0) continue;
+            if (!allowed.isEmpty() && !allowed.contains(e.uid)) continue;
+            eligible.add(e.sessionId);
+        }
+        if (watcherGen != gen) return;
+        for (Integer sid : core.attachedSessions()) {
+            if (watcherGen != gen) return;
+            if (!eligible.contains(sid)) {
+                core.detachSession(sid);
+            }
+        }
+        for (Integer sid : eligible) {
+            if (watcherGen != gen) return;
+            if (!core.attachedSessions().contains(sid)) {
+                core.attach(sid, 0);
+            }
+        }
+    }
+
+    private void stopAllAndExit(long delayMs) {
+        stopping = true;
+        final long delay = delayMs;
+        Thread exit = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException ignored) {
+                }
+                Log.i(TAG, "watch daemon exiting");
+                System.exit(0);
+            }
+        }, "auradsp-watch-exit");
+        exit.setDaemon(false);
+        exit.start();
+    }
+}

@@ -20,6 +20,24 @@ class MainActivity : FlutterActivity() {
     private val probeExecutor = Executors.newSingleThreadExecutor()
     private val rootExecutor = Executors.newSingleThreadExecutor()
 
+    /** org.json → Flutter StandardMessageCodec 可承载的 Map/List/标量。 */
+    private fun jsonToWireMap(json: org.json.JSONObject): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            out[k] = jsonToWireValue(json.opt(k))
+        }
+        return out
+    }
+
+    private fun jsonToWireValue(value: Any?): Any? = when (value) {
+        is org.json.JSONObject -> jsonToWireMap(value)
+        is org.json.JSONArray -> (0 until value.length()).map { jsonToWireValue(value.opt(it)) }
+        org.json.JSONObject.NULL, null -> null
+        else -> value
+    }
+
     private var captureChannel: MethodChannel? = null
 
     /** 正在等系统授权框返回的 Dart 调用；同时只允许一个。 */
@@ -357,6 +375,57 @@ class MainActivity : FlutterActivity() {
                 "status" -> rootExecutor.execute {
                     val map = RootEffectBridge.status()
                     runOnUiThread { result.success(map) }
+                }
+
+                // B5d 增强模式：su 会话表（当前出声应用）与按会话释放。
+                "sessions" -> rootExecutor.execute {
+                    val list = RootEffectBridge.sessions()
+                    runOnUiThread { result.success(list) }
+                }
+
+                "detachSession" -> rootExecutor.execute {
+                    val session = call.argument<Int>("session") ?: -1
+                    val ok = RootEffectBridge.detachSession(session)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                // B5d 后台守望（2026-12-06）：会话轮询与 attach/detach 在
+                // 独立 root 守护进程里跑（App 退后台整个 UID cgroup 被 OEM
+                // 冻结，进程内轮询——Dart 或 Java——都会停）。
+                "watchStart" -> rootExecutor.execute {
+                    val uids = call.argument<List<Int>>("uids")?.toIntArray() ?: intArrayOf()
+                    val ok = WatchDaemonClient.ensureAndStart(this, uids)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "watchUids" -> rootExecutor.execute {
+                    val uids = call.argument<List<Int>>("uids")?.toIntArray() ?: intArrayOf()
+                    val ok = WatchDaemonClient.updateUids(uids)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "watchStop" -> rootExecutor.execute {
+                    val ok = WatchDaemonClient.stop()
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "watchStatus" -> rootExecutor.execute {
+                    val map = WatchDaemonClient.status()?.let { jsonToWireMap(it) }
+                    runOnUiThread { result.success(map) }
+                }
+
+                "watchSetParam" -> rootExecutor.execute {
+                    val name = call.argument<String>("name") ?: ""
+                    val value = call.argument<ByteArray>("value")
+                    val ok = WatchDaemonClient.setParam(name, value)
+                    runOnUiThread { result.success(ok) }
+                }
+
+                "watchGetParam" -> rootExecutor.execute {
+                    val name = call.argument<String>("name") ?: ""
+                    val capacity = call.argument<Int>("capacity") ?: 4
+                    val bytes = WatchDaemonClient.getParam(name, capacity)
+                    runOnUiThread { result.success(bytes) }
                 }
 
                 else -> result.notImplemented()

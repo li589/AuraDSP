@@ -4,16 +4,27 @@ import android.media.audiofx.AudioEffect
 import android.util.Log
 import java.lang.reflect.Method
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
- * Root 经典模式的效果 attach 桥（B5c / M-A4）。
+ * Root 模式的效果 attach 桥（B5c 经典 / B5d 增强）。
  *
  * 进程模型：AudioEffect 句柄由 App 进程创建，经 binder 让 AudioFlinger
  * 把效果实例挂到目标会话上；DSP 实际运行在 audioserver/效果 HAL 进程
  * （libauradsp_effect.so）。App 进程死亡 => 效果自动释放、恢复原声，
  * 不需要守护进程。
  *
- * session 0 = 全局后混音（经典模式）；>0 = 单会话（增强模式，B5d 用）。
+ * 句柄模型（B5d）：
+ *  - 经典模式 attach 到 session 0（全局后混音）；
+ *  - 增强模式按会话表逐个 attach 到名单内 app 的活跃 session（>0），
+ *    名单外会话不 attach = 直通。
+ *  - 多个句柄并存；参数下发广播到全部句柄（新实例需要全量回放），
+ *    getParam 从主句柄（首个 attach 且仍在）读 viz/LiveProg 遥测。
+ *  - AOSP AudioFlinger::createEffect 对非 0 session 不校验归属，但禁止
+ *    AUXILIARY 类型；我们的描述符是 INSERT（Exports.cpp），满足条件。
+ *
  * 所有调用都可能阻塞（binder + 效果 HAL open），调用方放 IO 线程。
  */
 object RootEffectBridge {
@@ -28,8 +39,25 @@ object RootEffectBridge {
     /** Named-parameter funnel id（hal Engine.h VendorParamId::kNamedParam）。 */
     private const val NAMED_PARAM_ID = 0x100
 
-    private var effect: AudioEffect? = null
-    private var session = -1
+    /** session → 效果句柄（插入序保留；首个即 viz/LiveProg 遥测主句柄）。 */
+    private val effects = LinkedHashMap<Int, AudioEffect>()
+    private var primarySession = -1
+
+    /**
+     * HAL 侧的 release（销毁效果实例）必须离开控制线程执行：
+     * 真机实测（2026-12-05，force-stop 出声应用后）release 曾在
+     * AudioFlinger/HAL 侧卡住数十秒，而 root_effect 通道是单线程
+     * 执行器——同步 release 会把后续会话轮询和参数回读全部堵死。
+     * 句柄表与 enabled=false 仍同步完成（立即停止出声），release 交给这里。
+     */
+    private val releaseExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "auradsp-effect-reaper").apply { isDaemon = true }
+        }
+
+    /** 最近一次 SET 的参数值（name → 值区字节）：新句柄创建后按序回放。 */
+    private val lastSetParams = LinkedHashMap<String, ByteArray>()
+
     @Volatile
     private var hiddenApiExempted = false
 
@@ -44,18 +72,26 @@ object RootEffectBridge {
         false
     }
 
-    private fun releaseLocked() {
-        val e = effect ?: return
-        effect = null
-        session = -1
+    private fun releaseHandleLocked(sessionId: Int, e: AudioEffect) {
+        effects.remove(sessionId)
+        if (primarySession == sessionId) primarySession = -1
+        pickPrimaryLocked()
         try {
             e.enabled = false
         } catch (_: Throwable) {
         }
-        try {
-            e.release()
-        } catch (t: Throwable) {
-            Log.w(TAG, "root effect release failed: ${t.message}")
+        releaseExecutor.execute {
+            try {
+                e.release()
+            } catch (t: Throwable) {
+                Log.w(TAG, "root effect release failed (session=$sessionId): ${t.message}")
+            }
+        }
+    }
+
+    private fun pickPrimaryLocked() {
+        if (primarySession == -1 || !effects.containsKey(primarySession)) {
+            primarySession = effects.keys.firstOrNull() ?: -1
         }
     }
 
@@ -114,79 +150,140 @@ object RootEffectBridge {
         return ctor.newInstance(TYPE_UUID, IMPL_UUID, priority, sessionId) as AudioEffect
     }
 
-    /** 挂载效果并启用。同会话重复调用幂等（重新 enable）。 */
+    /**
+     * 挂载效果并启用。同会话重复调用幂等（重新 enable）。
+     * 增强模式会对多个 session 各调一次；经典模式仍是 session 0 单句柄。
+     */
     @Synchronized
     fun attach(sessionId: Int, priority: Int): Map<String, Any?> {
         if (!effectLibPresent()) {
             return mapOf("attached" to false, "error" to "no_module")
         }
-        effect?.let { e ->
-            if (session == sessionId) {
-                return try {
-                    e.enabled = true
-                    mapOf("attached" to true, "enabled" to true, "session" to sessionId)
-                } catch (t: Throwable) {
-                    releaseLocked()
-                    mapOf("attached" to false, "error" to classify(t))
-                }
+        effects[sessionId]?.let { e ->
+            return try {
+                e.enabled = true
+                mapOf("attached" to true, "enabled" to true, "session" to sessionId)
+            } catch (_: Throwable) {
+                // 句柄已随会话释放/失效：清掉后按新挂载处理。
+                releaseHandleLocked(sessionId, e)
+                createAndEnableLocked(sessionId, priority)
             }
-            releaseLocked()
         }
+        return createAndEnableLocked(sessionId, priority)
+    }
+
+    private fun createAndEnableLocked(sessionId: Int, priority: Int): Map<String, Any?> {
         return try {
             val e = createEffect(sessionId, priority)
             e.enabled = true
-            effect = e
-            session = sessionId
-            Log.i(TAG, "root effect attached: session=$sessionId enabled=${e.enabled}")
+            effects[sessionId] = e
+            pickPrimaryLocked()
+            // 新实例从引擎缺省链起步：立刻回放最近一次的全量参数。
+            replayParamsLocked(e, sessionId)
+            Log.i(
+                TAG,
+                "root effect attached: session=$sessionId enabled=${e.enabled} " +
+                    "active=${effects.size}",
+            )
             mapOf("attached" to true, "enabled" to e.enabled, "session" to sessionId)
         } catch (t: Throwable) {
-            Log.w(TAG, "root effect attach failed: $t")
+            Log.w(TAG, "root effect attach failed (session=$sessionId): $t")
             mapOf("attached" to false, "error" to classify(t))
         }
     }
 
+    /** 把 [lastSetParams] 全部应用到单个句柄（新 attach 用；幂等）。 */
+    private fun replayParamsLocked(e: AudioEffect, sessionId: Int) {
+        if (lastSetParams.isEmpty()) return
+        val area = HashMap<String, ByteArray>(lastSetParams.size)
+        var applied = 0
+        for ((name, value) in lastSetParams) {
+            try {
+                val bytesArea = area.getOrPut(name) { buildParamArea(name) }
+                if (setParamBytesMethod.invoke(e, bytesArea, value) as Int ==
+                    AudioEffect.SUCCESS
+                ) applied++
+            } catch (t: Throwable) {
+                Log.w(TAG, "root effect replay($name) failed (session=$sessionId): ${t.message}")
+            }
+        }
+        Log.i(TAG, "root effect replay: session=$sessionId params=$applied/${lastSetParams.size}")
+    }
+
+    /** 释放指定会话的句柄（增强模式会话结束/移出名单）。 */
+    @Synchronized
+    fun detachSession(sessionId: Int): Boolean {
+        val e = effects[sessionId] ?: return false
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        releaseHandleLocked(sessionId, e)
+        pickPrimaryLocked()
+        Log.i(
+            TAG,
+            "root effect detached: session=$sessionId active=${effects.size} " +
+                "ms=${android.os.SystemClock.elapsedRealtime() - t0}",
+        )
+        return true
+    }
+
     @Synchronized
     fun detach() {
-        releaseLocked()
-        Log.i(TAG, "root effect detached")
+        val snapshot = effects.entries.toList()
+        for ((sid, e) in snapshot) releaseHandleLocked(sid, e)
+        primarySession = -1
+        Log.i(TAG, "root effect detached (all)")
     }
 
     @Synchronized
     fun setEnabled(enabled: Boolean): Boolean {
-        val e = effect ?: return false
-        return try {
-            e.enabled = enabled
-            true
-        } catch (t: Throwable) {
-            Log.w(TAG, "root effect setEnabled failed: ${t.message}")
-            false
+        if (effects.isEmpty()) return false
+        var ok = true
+        for ((sid, e) in effects) {
+            try {
+                e.enabled = enabled
+            } catch (t: Throwable) {
+                ok = false
+                Log.w(TAG, "root effect setEnabled failed (session=$sid): ${t.message}")
+            }
         }
+        return ok
     }
 
     /**
-     * 参数下发（Root 经典参数通道 v1）：value 原样转发到效果 HAL 内引擎的
-     * 同名参数（hal setNamedParam）。name 放参数区、值区只放 value：
+     * 参数下发（Root 参数通道 v1）：广播到全部句柄。新 attach 的会话实例
+     * 从引擎缺省链起步，全量回放必须覆盖到它；对已有实例重复下发是幂等的。
+     * name 放参数区、值区只放 value：
      * 参数区 = [int32 0x100][u8 nameLen][name][补零到 4 对齐]。
      * 走 AudioEffect 的 @hide setParameter(byte[], byte[])——framework 会
      * 把它包成 legacy effect_param_t 塞进 AIDL VendorExtension 透传。
-     * SDK 36 stub 已不含该方法，须反射；hidden API 豁免见 createEffect()。
      */
     @Synchronized
     fun setParam(name: String, value: ByteArray?): Boolean {
-        val e = effect ?: return false
-        return try {
-            setParamBytesMethod.invoke(e, buildParamArea(name), value ?: ByteArray(0)) as Int ==
-                AudioEffect.SUCCESS
-        } catch (t: Throwable) {
-            Log.w(TAG, "root effect setParam($name) failed: ${t.message}")
-            false
+        if (name.isEmpty()) return false
+        // 缓存最近一次 SET（含尚无句柄时的待命期写入）：守望线程新 attach
+        // 的会话实例据此回放，不依赖 Dart 侧再次全量推送。
+        lastSetParams[name] = (value ?: ByteArray(0)).copyOf()
+        if (effects.isEmpty()) return false
+        val area = buildParamArea(name)
+        var ok = false
+        for ((sid, e) in effects) {
+            try {
+                if (setParamBytesMethod.invoke(e, area, value ?: ByteArray(0)) as Int ==
+                    AudioEffect.SUCCESS
+                ) ok = true
+            } catch (t: Throwable) {
+                Log.w(TAG, "root effect setParam($name) failed (session=$sid): ${t.message}")
+            }
         }
+        return ok
     }
 
-    /** 参数回读：返回 value 区的 capacity 字节；失败返回 null。 */
+    /**
+     * 参数回读：从主句柄（首个 attach 且仍在）读，返回 value 区的 capacity
+     * 字节；失败返回 null。viz.frame / liveprog.status 走这条通道。
+     */
     @Synchronized
     fun getParam(name: String, capacity: Int): ByteArray? {
-        val e = effect ?: return null
+        val e = effects[primarySession] ?: effects.values.firstOrNull() ?: return null
         if (capacity <= 0) return null
         return try {
             val value = ByteArray(capacity)
@@ -230,21 +327,111 @@ object RootEffectBridge {
             "getParameter", ByteArray::class.java, ByteArray::class.java)
     }
 
+    /**
+     * 增强模式会话表：su 身份跑 `dumpsys media.audio_policy`，复用
+     * [SessionDump] 解析（root 不需要 DUMP 授权）。包名映射经
+     * `pm list packages -U` 一次取全量并缓存 60s，避免每 2s 轮询都跑两条
+     * shell 命令。
+     *
+     * 返回值区分两种「没有会话」：null = su/dumpsys 失败（未知，调用方
+     * 必须保持现有 attach 不动，不能按「无会话」全部释放）；空列表 =
+     * 查询成功且当前确实没有活跃会话。
+     */
+    fun sessions(): List<Map<String, Any?>>? {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val dump = rootExec("dumpsys media.audio_policy") ?: return null
+        val pkgMap = packageMap()
+        val selfUid = android.os.Process.myUid()
+        val parsed = SessionDump.parse(dump, selfUid) { uid -> pkgMap[uid] }
+        Log.i(
+            TAG,
+            "root sessions: n=${parsed.size} " +
+                "ms=${android.os.SystemClock.elapsedRealtime() - started}",
+        )
+        return parsed.map {
+            mapOf(
+                "sessionId" to it.sessionId,
+                "uid" to it.uid,
+                "packageName" to it.packageName,
+                "usage" to it.usage,
+                "captureAllowed" to it.captureAllowed,
+            )
+        }
+    }
+
+    private var pkgMapCache: HashMap<Int, String>? = null
+    private var pkgMapAtMs = 0L
+
+    @Synchronized
+    private fun packageMap(): HashMap<Int, String> {
+        val now = System.currentTimeMillis()
+        pkgMapCache?.let { cached ->
+            if (now - pkgMapAtMs < 60_000L) return cached
+        }
+        val map = HashMap<Int, String>()
+        rootExec("pm list packages -U")?.lineSequence()?.forEach { line ->
+            val pkg = Regex("""package:(\S+)""").find(line)?.groupValues?.get(1)
+            val uid = Regex("""uid:(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()
+            if (pkg != null && uid != null) map[uid] = pkg
+        }
+        if (map.isNotEmpty()) {
+            pkgMapCache = map
+            pkgMapAtMs = now
+        }
+        return map
+    }
+
+    /** su 执行并取 stdout（4s 墙钟超时；读线程防 waitFor 被管道卡死）。 */
+    private fun rootExec(cmd: String): String? {
+        var process: Process? = null
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        return try {
+            process = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    process.inputStream.bufferedReader().forEachLine { out.appendLine(it) }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            if (!process.waitFor(4, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                reader.join(200)
+                Log.w(
+                    TAG,
+                    "root exec timeout (${android.os.SystemClock.elapsedRealtime() - t0}ms): $cmd",
+                )
+                null
+            } else {
+                reader.join(300)
+                val ms = android.os.SystemClock.elapsedRealtime() - t0
+                if (ms > 800) Log.i(TAG, "root exec slow: ${ms}ms $cmd")
+                out.toString()
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "root exec failed: $cmd: ${t.message}")
+            null
+        } finally {
+            runCatching { process?.destroy() }
+        }
+    }
+
     @Synchronized
     fun status(): Map<String, Any?> {
-        val e = effect
-        var enabled = false
-        if (e != null) {
-            enabled = try {
-                e.enabled
+        val enabled = effects.values.any {
+            try {
+                it.enabled
             } catch (_: Throwable) {
                 false
             }
         }
         return mapOf(
-            "attached" to (e != null),
+            "attached" to effects.isNotEmpty(),
             "enabled" to enabled,
-            "session" to session,
+            "session" to primarySession,
+            "sessions" to effects.keys.toList(),
         )
     }
 }

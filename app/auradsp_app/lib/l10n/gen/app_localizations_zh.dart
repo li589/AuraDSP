@@ -3874,7 +3874,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidModeClassicDesc => '全系统接管，模块注册后无需后台服务';
 
   @override
-  String get androidModeEnhancedPending => '按应用名单处理（待开放）';
+  String get androidModeEnhancedDesc => '按应用名单逐个接入，名单外直通';
+
+  @override
+  String androidEnhancedAttached(int count) {
+    return '已接入 $count 个应用会话';
+  }
+
+  @override
+  String get androidEnhancedAllHint => '未选择任何应用 = 处理全部应用';
 
   @override
   String get androidModeClassicHint => '开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。';

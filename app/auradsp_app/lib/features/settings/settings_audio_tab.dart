@@ -393,12 +393,8 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
     if (mode.requiresShizuku) model.refreshAndroidModeProbe();
   }
 
-  bool _enabled(AndroidModeResolver resolver, AndroidProcessingMode mode) {
-    // 增强模式 = per-session attach（B5d 未开放）：磁贴保留但不可选，
-    // 不允许用 session 0 冒充按名单处理。
-    if (mode == AndroidProcessingMode.rootEnhanced) return false;
-    return resolver.availability(mode).available;
-  }
+  bool _enabled(AndroidModeResolver resolver, AndroidProcessingMode mode) =>
+      resolver.availability(mode).available;
 
   String _title(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
         AndroidProcessingMode.rootlessExclusive => l.androidModePlain,
@@ -412,7 +408,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
         AndroidProcessingMode.rootlessExclusive => l.androidModePlainDesc,
         AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuDesc,
         AndroidProcessingMode.rootClassic => l.androidModeClassicDesc,
-        AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedPending,
+        AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedDesc,
         AndroidProcessingMode.systemFx => l.androidModeSystemFxDesc,
       };
 
@@ -476,6 +472,12 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
               Text(l.androidModeSystemFxHint, style: caption)
             else
               Text(l.androidPendingServiceHint, style: caption)
+          else if (model.audioMode == AndroidProcessingMode.rootEnhanced.id)
+            resolver
+                    .availability(AndroidProcessingMode.rootEnhanced)
+                    .available
+                ? _rootEnhancedListBlock(context, model)
+                : Text(l.androidRootUnavailableHint, style: caption)
           else if (!resolver
               .availability(AndroidProcessingMode.rootClassic)
               .available)
@@ -646,6 +648,73 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
       rows.add(Text(l.androidSessionsHint, style: caption));
     }
   }
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+}
+
+/// Root 增强模式的名单块：已接入计数 + 刷新 + 当前出声应用勾选。
+/// 与 Shizuku 共用同一份 uid 名单（config.androidCaptureUids）：
+/// 不勾选任何应用 = 处理全部；改动在下一轮 2s 轮询即生效。
+Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  final rows = <Widget>[];
+
+  rows.add(Text(
+    model.rootEnhancedSessionCount > 0
+        ? l.androidEnhancedAttached(model.rootEnhancedSessionCount)
+        : l.androidModeEnhancedDesc,
+    style: caption,
+  ));
+  rows.add(const SizedBox(height: AuraSpace.xs));
+  rows.add(
+    Align(
+      alignment: Alignment.centerLeft,
+      child: AuraChip(
+        l.androidShizukuRefresh,
+        icon: Icons.refresh,
+        onTap: () => model.refreshRootSessions(),
+      ),
+    ),
+  );
+  final sessions = model.rootSessions;
+  if (sessions.isEmpty) {
+    rows.add(const SizedBox(height: AuraSpace.xs));
+    rows.add(Text(l.androidSessionsEmpty, style: caption));
+  } else {
+    rows.add(const SizedBox(height: AuraSpace.sm));
+    rows.add(Text(l.androidSessionsTitle,
+        style: labelOf(p, size: 12, color: p.textDim)));
+    final selected = model.config.androidCaptureUids;
+    for (final s in sessions) {
+      rows.add(
+        InkWell(
+          onTap: () => model.toggleProcessingUid(s.uid),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Checkbox(
+                  value: selected.contains(s.uid),
+                  onChanged: (_) => model.toggleProcessingUid(s.uid),
+                  visualDensity: VisualDensity.compact,
+                ),
+                Expanded(
+                  child: Text(
+                    s.packageName,
+                    style: caption.copyWith(fontSize: 12, color: p.text),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+  }
+  rows.add(const SizedBox(height: AuraSpace.xs));
+  rows.add(Text(l.androidEnhancedAllHint, style: caption));
   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
 }
 

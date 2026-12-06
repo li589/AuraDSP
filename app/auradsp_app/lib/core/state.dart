@@ -582,6 +582,17 @@ class AppModel extends ChangeNotifier {
   /// 引擎不编译脚本，不回读则 UI 永远停在「未应用/编译中」。
   Timer? _rootLpStatusTimer;
 
+  /// 增强模式（B5d）UI 状态刷新定时器：对账本身在 Kotlin 守望线程里跑
+  /// （后台安全），这里只在前台 2s 读一次原生缓存刷新显示；电源关/切模式即停。
+  Timer? _rootEnhancedPollTimer;
+  final Set<int> _rootEnhancedSessions = <int>{};
+
+  /// 「当前出声应用」会话表（Root 增强，设置页名单 UI 用）。
+  List<RootSessionInfo> rootSessions = const <RootSessionInfo>[];
+
+  /// 增强模式当前已接入的会话数（UI 显示「已接入 N 个应用」）。
+  int get rootEnhancedSessionCount => _rootEnhancedSessions.length;
+
   /// 正在等系统授权框返回（已点开，尚未拿到结果）。
   bool _captureStarting = false;
 
@@ -1723,6 +1734,13 @@ class AppModel extends ChangeNotifier {
       ConfigManager.save(config);
     }
     if (!testing) {
+      // 守护进程（增强模式）可能在 App 退出期间仍在守望：启动后延迟
+      // 对齐一次（等引擎 isolate 建好再开回放/viz 轮询）。
+      if (PlatformProfile.isAndroid) {
+        Timer(const Duration(milliseconds: 1500), () {
+          unawaited(adoptWatchDaemonIfRunning());
+        });
+      }
       // 可视化清屏看门狗（第四十九轮 S4）：1 秒一拍，断流或
       // 持续静默超 3 秒即统一清屏（见 state_events 的
       // vizWatchdogTick）。句柄随模型释放。
@@ -2069,6 +2087,7 @@ class AppModel extends ChangeNotifier {
     _systemFxOpGen++;
     _captureOpGen++;
     _stopRootVizPolling();
+    _stopRootEnhancedWatcher();
     systemFxSyncTimer?.cancel();
     systemFxSyncTimer = null;
     _testSourcePollTimer?.cancel();

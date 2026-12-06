@@ -137,6 +137,7 @@ extension AudioAndroidState on AppModel {
     if (rootEffectAttached) {
       final op = ++_rootEffectOpGen;
       _stopRootVizPolling();
+      _stopRootEnhancedWatcher();
       rootEffectAttached = false;
       _setBypass(true);
       _notifyUi();
@@ -146,10 +147,7 @@ extension AudioAndroidState on AppModel {
       return;
     }
     if (mode == AndroidProcessingMode.rootEnhanced) {
-      // B5d 待开放：按应用名单的 per-session attach 尚未实现，
-      // 不允许用 session 0 冒充增强模式。
-      postNotice('增强模式（按应用名单处理）尚未开放，请先使用经典模式',
-          level: NoticeLevel.warning);
+      await _startRootEnhanced();
       return;
     }
     final avail =
@@ -184,6 +182,139 @@ extension AudioAndroidState on AppModel {
     _notifyUi();
   }
 
+  // ---- 增强模式（B5d）：按名单 per-session attach ----
+  //
+  // 策略（方案 §2.5）：枚举当前活跃会话（跳过 session 0），对名单内 app 的
+  // 每个会话各 attach 一个效果实例；名单外会话不 attach = 直通。
+  // 名单为空 = 处理全部应用（与 Shizuku 模式同一口径，复用同一份 uid 名单）。
+  //
+  // 对账在独立 root 守护进程里做（app_process + watch_daemon.dex）：
+  // 真机实证 App 退后台约 5s 后整个 UID 的 cgroup 被 OEM 冻结（FGS 在跑、
+  // Doze 白名单与悬浮窗权限均不豁免），进程内轮询——Dart 或 Java——都会停；
+  // root 进程不在 apps/uid_* 组，不受影响。Dart 这里只负责电源起停、
+  // 名单同步，以及前台 2s 读一次守护缓存刷新 UI。
+
+  static const int _rootEnhancedUiRefreshMs = 2000;
+
+  /// 电源开启：启动原生守望（待命态电源亮）。名单内应用出声后自动接入；
+  /// 暂无活跃会话时保持待命，不报错。
+  Future<void> _startRootEnhanced() async {
+    final mode = AndroidProcessingMode.rootEnhanced;
+    final avail =
+        AndroidModeResolver(probe: androidModeProbe).availability(mode);
+    if (!avail.available) {
+      postNotice(_modeUnavailableText(avail.reason),
+          level: NoticeLevel.warning);
+      return;
+    }
+    final op = ++_rootEffectOpGen;
+    final ok = await rootEffect.startWatcher(config.androidCaptureUids);
+    if (_disposed || op != _rootEffectOpGen || audioMode != mode.id) {
+      unawaited(rootEffect.stopWatcher());
+      return;
+    }
+    if (!ok) {
+      postNotice(_rootEffectErrorText('no_module'), level: NoticeLevel.warning);
+      return;
+    }
+    rootEffectAttached = true; // 已启用（待命也算，电源亮）
+    _rootEnhancedSessions.clear();
+    _setBypass(true);
+    // 全量参数先注入一次：原生守望会缓存最近 SET 值并回放到之后才
+    // attach 的会话实例（Dart 后台停转时参数链路唯一依靠）。
+    unawaited(replaySessionToEngine());
+    _startRootEnhancedUiRefresh();
+    _startRootVizPolling();
+    _notifyUi();
+    postNotice(
+      config.androidCaptureUids.isEmpty
+          ? '增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内'
+          : '增强模式已开启：等待名单内应用播放',
+      level: NoticeLevel.info,
+    );
+  }
+
+  void _startRootEnhancedUiRefresh() {
+    _rootEnhancedPollTimer?.cancel();
+    _rootEnhancedPollTimer = Timer.periodic(
+      const Duration(milliseconds: _rootEnhancedUiRefreshMs),
+      (_) => unawaited(_rootEnhancedUiTick()),
+    );
+    unawaited(_rootEnhancedUiTick());
+  }
+
+  /// App 重启后与守护进程对齐：上次电源未关就退出/被杀时，守护进程
+  /// 仍在守望并挂着效果——恢复「电源亮 + 已接入计数」，避免界面说
+  /// 已停止、声音却还在被处理的自相矛盾。
+  Future<void> adoptWatchDaemonIfRunning() async {
+    if (_disposed || rootEffectAttached) return;
+    if (audioMode != AndroidProcessingMode.rootEnhanced.id) return;
+    final st = await rootEffect
+        .watcherStatus()
+        .timeout(const Duration(seconds: 3), onTimeout: () => null);
+    if (_disposed || st == null || !st.watching) return;
+    rootEffectAttached = true;
+    _rootEnhancedSessions
+      ..clear()
+      ..addAll(st.attached);
+    rootSessions = st.sessions;
+    _setBypass(_rootEnhancedSessions.isEmpty);
+    _startRootEnhancedUiRefresh();
+    _startRootVizPolling();
+    postNotice('增强模式仍在运行（守护进程）', level: NoticeLevel.info);
+    _notifyUi();
+  }
+
+  void _stopRootEnhancedWatcher() {
+    _rootEnhancedPollTimer?.cancel();
+    _rootEnhancedPollTimer = null;
+    _rootEnhancedSessions.clear();
+    rootSessions = const <RootSessionInfo>[];
+    unawaited(rootEffect.stopWatcher());
+  }
+
+  /// 前台状态刷新：读守护进程缓存（attach 真值 + 会话表），不触发 su。
+  /// 后台期间本定时器同样会停——不影响对账（在守护进程里），回前台追平。
+  Future<void> _rootEnhancedUiTick() async {
+    if (_disposed ||
+        !rootEffectAttached ||
+        audioMode != AndroidProcessingMode.rootEnhanced.id) {
+      return;
+    }
+    final st = await rootEffect
+        .watcherStatus()
+        .timeout(const Duration(seconds: 8), onTimeout: () => null);
+    if (_disposed ||
+        !rootEffectAttached ||
+        audioMode != AndroidProcessingMode.rootEnhanced.id) {
+      return;
+    }
+    if (st == null) return; // 通道故障：保持上一次显示
+    final hadNone = _rootEnhancedSessions.isEmpty;
+    _rootEnhancedSessions
+      ..clear()
+      ..addAll(st.attached);
+    rootSessions = st.sessions;
+    _setBypass(_rootEnhancedSessions.isEmpty);
+    if (hadNone && _rootEnhancedSessions.isNotEmpty) {
+      postNotice('增强模式：已接入 ${_rootEnhancedSessions.length} 个应用会话',
+          level: NoticeLevel.info);
+    }
+    _notifyUi();
+  }
+
+  /// 拉一次会话表（Root 增强设置页名单用；su 身份，不依赖 Shizuku）。
+  Future<void> refreshRootSessions() async {
+    final list = await rootEffect.sessions();
+    if (_disposed) return;
+    if (list == null) {
+      postNotice('获取会话列表失败（su 无响应）', level: NoticeLevel.warning);
+      return;
+    }
+    rootSessions = list;
+    _notifyUi();
+  }
+
   String _modeUnavailableText(ModeUnavailableReason reason) {
     switch (reason) {
       case ModeUnavailableReason.rootMissing:
@@ -214,6 +345,7 @@ extension AudioAndroidState on AppModel {
   Future<void> _detachRootEffectQuiet() async {
     final op = ++_rootEffectOpGen;
     _stopRootVizPolling();
+    _stopRootEnhancedWatcher();
     if (rootEffectAttached) {
       rootEffectAttached = false;
       _setBypass(true);
@@ -597,13 +729,20 @@ extension AudioAndroidState on AppModel {
     _notifyUi();
   }
 
-  /// 处理名单开关（uid 粒度）。名单为空 = 全部应用；改动在下一次
-  /// 开启处理时生效（重建捕获配置）。
-  void toggleShizukuUid(int uid) {
+  /// 处理名单开关（uid 粒度）。Shizuku 捕获与 Root 增强共用同一份名单：
+  /// 名单为空 = 全部应用；Shizuku 改动在下一次开启捕获时生效（重建捕获
+  /// 配置），Root 增强守望在跑时即时生效（推给守护进程）。
+  void toggleProcessingUid(int uid) {
     final sel = List<int>.from(config.androidCaptureUids);
     if (!sel.remove(uid)) sel.add(uid);
     config.androidCaptureUids = sel;
     persistRoutingChange();
+    if (rootEffectAttached &&
+        audioMode == AndroidProcessingMode.rootEnhanced.id) {
+      unawaited(rootEffect.updateWatcherUids(sel));
+    }
     _notifyUi();
   }
+
+  void toggleShizukuUid(int uid) => toggleProcessingUid(uid);
 }
