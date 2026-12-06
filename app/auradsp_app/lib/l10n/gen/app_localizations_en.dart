@@ -2439,6 +2439,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqBypass => 'Bypass';
 
   @override
+  String get eqResetShort => 'Reset';
+
+  @override
+  String get eqBypassShort => 'Bypass';
+
+  @override
+  String get eqPresetLabel => 'Preset';
+
+  @override
+  String get eqTapEditHint => 'Tap spectrum to edit';
+
+  @override
+  String get eqEditDone => 'Done';
+
+  @override
   String get eqQFactor => 'Q-Factor';
 
   @override

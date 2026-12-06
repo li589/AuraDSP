@@ -4402,6 +4402,36 @@ abstract class AppLocalizations {
   /// **'旁路对比'**
   String get eqBypass;
 
+  /// No description provided for @eqResetShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'复位'**
+  String get eqResetShort;
+
+  /// No description provided for @eqBypassShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'旁路'**
+  String get eqBypassShort;
+
+  /// No description provided for @eqPresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设'**
+  String get eqPresetLabel;
+
+  /// No description provided for @eqTapEditHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击频谱调整'**
+  String get eqTapEditHint;
+
+  /// No description provided for @eqEditDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get eqEditDone;
+
   /// No description provided for @eqQFactor.
   ///
   /// In zh, this message translates to:

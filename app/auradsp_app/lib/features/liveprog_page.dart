@@ -883,18 +883,32 @@ dbg = 0;
                       },
                     ),
                   Expanded(
-                    child: TextField(
-                      controller: _code,
-                      focusNode: _editorFocus,
-                      scrollController: _fullscreenEditorScrollCtrl,
-                      maxLines: null,
-                      expands: true,
-                      style: monoOf(p, size: _editorFontSize, color: p.text),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.all(AuraSpace.md),
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        textSelectionTheme: TextSelectionThemeData(
+                          cursorColor: p.accent,
+                          selectionColor:
+                              p.accent.withValues(alpha: 0.28),
+                          selectionHandleColor: p.accent,
+                        ),
                       ),
-                      onChanged: _onCodeChanged,
+                      child: TextField(
+                        controller: _code,
+                        focusNode: _editorFocus,
+                        scrollController: _fullscreenEditorScrollCtrl,
+                        maxLines: null,
+                        expands: true,
+                        style: monoOf(p, size: _editorFontSize, color: p.text),
+                        cursorColor: p.accent,
+                        cursorWidth: 2.5,
+                        cursorRadius: const Radius.circular(2),
+                        cursorOpacityAnimates: false,
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.all(AuraSpace.md),
+                        ),
+                        onChanged: _onCodeChanged,
+                      ),
                     ),
                   ),
                   SafeArea(
@@ -1477,22 +1491,38 @@ dbg = 0;
                                               shift: true,
                                             ),
                                           },
-                                      child: TextField(
-                                        controller: _code,
-                                        focusNode: _editorFocus,
-                                        scrollController: _editorScrollCtrl,
-                                        maxLines: null,
-                                        expands: true,
-                                        style: codeStyle,
-                                        strutStyle: codeStrut,
-                                        decoration: const InputDecoration(
-                                          isDense: true,
-                                          border: InputBorder.none,
-                                          contentPadding: EdgeInsets.all(
-                                            AuraSpace.md,
-                                          ),
+                                      child: Theme(
+                                        data: Theme.of(context).copyWith(
+                                          textSelectionTheme:
+                                              TextSelectionThemeData(
+                                                cursorColor: p.accent,
+                                                selectionColor: p.accent
+                                                    .withValues(alpha: 0.28),
+                                                selectionHandleColor: p.accent,
+                                              ),
                                         ),
-                                        onChanged: _onCodeChanged,
+                                        child: TextField(
+                                          controller: _code,
+                                          focusNode: _editorFocus,
+                                          scrollController: _editorScrollCtrl,
+                                          maxLines: null,
+                                          expands: true,
+                                          style: codeStyle,
+                                          strutStyle: codeStrut,
+                                          cursorColor: p.accent,
+                                          cursorWidth: 2.5,
+                                          cursorRadius:
+                                              const Radius.circular(2),
+                                          cursorOpacityAnimates: false,
+                                          decoration: const InputDecoration(
+                                            isDense: true,
+                                            border: InputBorder.none,
+                                            contentPadding: EdgeInsets.all(
+                                              AuraSpace.md,
+                                            ),
+                                          ),
+                                          onChanged: _onCodeChanged,
+                                        ),
                                       ),
                                     ),
                                   ),

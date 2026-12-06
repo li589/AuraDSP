@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import '../../core/design.dart';
 import '../../core/theme.dart';
 import '../../core/ui_helpers.dart';
+import 'eel_editor_support.dart';
 
 class FindReplaceBar extends StatefulWidget {
   final TextEditingController codeController;
@@ -44,6 +45,10 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   List<(int, int)> _matches = const [];
   int _currentIndex = -1;
 
+  /// 搜索会回写高亮并改选区，两者都会触发 codeController 监听；
+  /// 重入守卫切断“回写→外部变更→再搜索”的同步环。
+  bool _searching = false;
+
   @override
   void initState() {
     super.initState();
@@ -58,6 +63,10 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   void dispose() {
     _findCtrl.removeListener(_performSearch);
     widget.codeController.removeListener(_onCodeChangedExternally);
+    final code = widget.codeController;
+    if (code is EelSyntaxTextEditingController) {
+      code.clearSearchHighlights();
+    }
     _findFocus.dispose();
     _replaceFocus.dispose();
     _findCtrl.dispose();
@@ -72,49 +81,64 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   }
 
   void _performSearch() {
-    final query = _findCtrl.text;
-    final text = widget.codeController.text;
-    if (query.isEmpty || text.isEmpty) {
-      setState(() {
-        _matches = const [];
-        _currentIndex = -1;
-      });
-      return;
-    }
+    if (_searching) return;
+    _searching = true;
+    try {
+      final query = _findCtrl.text;
+      final text = widget.codeController.text;
+      if (query.isEmpty || text.isEmpty) {
+        setState(() {
+          _matches = const [];
+          _currentIndex = -1;
+        });
+        _syncHighlights();
+        return;
+      }
 
-    final newMatches = <(int, int)>[];
-    var start = 0;
-    while (start < text.length) {
-      final idx = _matchCase
-          ? text.indexOf(query, start)
-          : text.toLowerCase().indexOf(query.toLowerCase(), start);
-      if (idx < 0) break;
-      newMatches.add((idx, idx + query.length));
-      start = idx + query.length;
-    }
+      final newMatches = <(int, int)>[];
+      var start = 0;
+      while (start < text.length) {
+        final idx = _matchCase
+            ? text.indexOf(query, start)
+            : text.toLowerCase().indexOf(query.toLowerCase(), start);
+        if (idx < 0) break;
+        newMatches.add((idx, idx + query.length));
+        start = idx + query.length;
+      }
 
-    // Determine current index based on current selection
-    final sel = widget.codeController.selection;
-    var foundIdx = -1;
-    if (newMatches.isNotEmpty) {
-      if (sel.isValid) {
-        for (var i = 0; i < newMatches.length; i++) {
-          if (newMatches[i].$1 >= sel.start) {
-            foundIdx = i;
-            break;
+      // Determine current index based on current selection
+      final sel = widget.codeController.selection;
+      var foundIdx = -1;
+      if (newMatches.isNotEmpty) {
+        if (sel.isValid) {
+          for (var i = 0; i < newMatches.length; i++) {
+            if (newMatches[i].$1 >= sel.start) {
+              foundIdx = i;
+              break;
+            }
           }
         }
+        if (foundIdx < 0) foundIdx = 0;
       }
-      if (foundIdx < 0) foundIdx = 0;
+
+      setState(() {
+        _matches = newMatches;
+        _currentIndex = foundIdx;
+      });
+      _syncHighlights();
+
+      if (foundIdx >= 0 && foundIdx < newMatches.length) {
+        _highlightMatch(foundIdx);
+      }
+    } finally {
+      _searching = false;
     }
+  }
 
-    setState(() {
-      _matches = newMatches;
-      _currentIndex = foundIdx;
-    });
-
-    if (foundIdx >= 0 && foundIdx < newMatches.length) {
-      _highlightMatch(foundIdx);
+  void _syncHighlights() {
+    final code = widget.codeController;
+    if (code is EelSyntaxTextEditingController) {
+      code.setSearchHighlights(_matches, _currentIndex);
     }
   }
 
@@ -129,16 +153,30 @@ class FindReplaceBarState extends State<FindReplaceBar> {
 
   void nextMatch() {
     if (_matches.isEmpty) return;
-    final next = (_currentIndex + 1) % _matches.length;
-    setState(() => _currentIndex = next);
-    _highlightMatch(next);
+    // 高亮回写会通知 codeController，外部变更监听会尝试重搜索；
+    // 守卫把索引推进作为一个原子动作，避免被重入覆盖成旧索引。
+    _searching = true;
+    try {
+      final next = (_currentIndex + 1) % _matches.length;
+      setState(() => _currentIndex = next);
+      _syncHighlights();
+      _highlightMatch(next);
+    } finally {
+      _searching = false;
+    }
   }
 
   void previousMatch() {
     if (_matches.isEmpty) return;
-    final prev = (_currentIndex - 1 + _matches.length) % _matches.length;
-    setState(() => _currentIndex = prev);
-    _highlightMatch(prev);
+    _searching = true;
+    try {
+      final prev = (_currentIndex - 1 + _matches.length) % _matches.length;
+      setState(() => _currentIndex = prev);
+      _syncHighlights();
+      _highlightMatch(prev);
+    } finally {
+      _searching = false;
+    }
   }
 
   void replaceCurrent() {
@@ -187,8 +225,40 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    // 窄屏（<480）工具条：按钮收成 28×30 紧凑命中盒，关闭键保持
+    // 36 宽易点；行内不再带搜索图标，把宽度留给输入框。
+    final compact = context.isCompactWidth;
+    final counter = _findCtrl.text.isEmpty
+        ? ''
+        : (_matches.isEmpty
+              ? (compact ? '0/0' : l.lpNoMatches)
+              : (compact
+                    ? '${_currentIndex + 1}/${_matches.length}'
+                    : l.lpMatchCount(_currentIndex + 1, _matches.length)));
 
-    return CallbackShortcuts(
+    Widget iconBtn({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+      Color? color,
+      double? width,
+      Widget? iconWidget,
+    }) {
+      return IconButton(
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        iconSize: compact ? 15 : 16,
+        color: color,
+        padding: compact ? EdgeInsets.zero : null,
+        constraints: compact
+            ? BoxConstraints.tightFor(width: width ?? 28, height: 30)
+            : null,
+        icon: iconWidget ?? Icon(icon),
+        onPressed: onPressed,
+      );
+    }
+
+    final content = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.escape): () => widget.onClose?.call(),
       },
@@ -213,15 +283,19 @@ class FindReplaceBarState extends State<FindReplaceBar> {
             // Row 1: Find row
             Row(
               children: [
-                Icon(Icons.search_rounded, size: 16, color: p.textDim),
-                const SizedBox(width: AuraSpace.xs),
+                if (!compact) ...[
+                  Icon(Icons.search_rounded, size: 16, color: p.textDim),
+                  const SizedBox(width: AuraSpace.xs),
+                ],
                 Expanded(
                   child: SizedBox(
-                    height: 28,
+                    height: compact ? 30 : 28,
                     child: TextField(
                       controller: _findCtrl,
                       focusNode: _findFocus,
                       style: monoOf(p, size: 12),
+                      cursorWidth: 2,
+                      cursorOpacityAnimates: false,
                       decoration: InputDecoration(
                         hintText: l.lpFind,
                         hintStyle: monoOf(p, size: 12, color: p.textDim),
@@ -240,64 +314,70 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                     ),
                   ),
                 ),
-                // Match counter
+                // Match counter：窄屏压成 1/1 原地显示，不再撑出行。
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 2 : 6,
+                    vertical: 2,
+                  ),
                   child: Text(
-                    _findCtrl.text.isEmpty
-                        ? ''
-                        : (_matches.isEmpty
-                            ? l.lpNoMatches
-                            : l.lpMatchCount(_currentIndex + 1, _matches.length)),
-                    style: monoOf(p, size: 11, color: _matches.isEmpty ? p.error : p.textDim),
+                    counter,
+                    style: monoOf(
+                      p,
+                      size: 11,
+                      color: _matches.isEmpty ? p.error : p.textDim,
+                    ),
                   ),
                 ),
-                // Match case toggle
-                IconButton(
+                iconBtn(
                   tooltip: l.lpMatchCase,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
+                  icon: Icons.text_fields_rounded,
                   color: _matchCase ? p.accent : p.textDim,
-                  icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  iconWidget: Text(
+                    'Aa',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: compact ? 11 : 12,
+                      color: _matchCase ? p.accent : p.textDim,
+                    ),
+                  ),
                   onPressed: () {
                     setState(() => _matchCase = !_matchCase);
                     _performSearch();
                   },
                 ),
-                // Prev button
-                IconButton(
+                iconBtn(
                   tooltip: l.lpFindPrev,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 16,
-                  color: _matches.isEmpty ? p.textDim.withValues(alpha: 0.3) : p.text,
-                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  icon: Icons.keyboard_arrow_up_rounded,
+                  color: _matches.isEmpty
+                      ? p.textDim.withValues(alpha: 0.3)
+                      : p.text,
                   onPressed: _matches.isEmpty ? null : previousMatch,
                 ),
-                // Next button
-                IconButton(
+                iconBtn(
                   tooltip: l.lpFindNext,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 16,
-                  color: _matches.isEmpty ? p.textDim.withValues(alpha: 0.3) : p.text,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  icon: Icons.keyboard_arrow_down_rounded,
+                  color: _matches.isEmpty
+                      ? p.textDim.withValues(alpha: 0.3)
+                      : p.text,
                   onPressed: _matches.isEmpty ? null : nextMatch,
                 ),
-                // Toggle replace row button
-                IconButton(
+                iconBtn(
                   tooltip: l.lpReplace,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
+                  icon: Icons.find_replace_rounded,
                   color: _showReplace ? p.accent : p.textDim,
-                  icon: const Icon(Icons.find_replace_rounded),
                   onPressed: () => setState(() => _showReplace = !_showReplace),
                 ),
-                // Close button
-                IconButton(
+                iconBtn(
                   tooltip: l.dlgClose,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
-                  color: p.textDim,
-                  icon: const Icon(Icons.close_rounded),
+                  icon: Icons.close_rounded,
+                  color: p.text,
+                  width: compact ? 40 : null,
+                  iconWidget: Icon(
+                    Icons.close_rounded,
+                    size: compact ? 18 : 16,
+                    color: p.text,
+                  ),
                   onPressed: widget.onClose,
                 ),
               ],
@@ -310,52 +390,87 @@ class FindReplaceBarState extends State<FindReplaceBar> {
               const SizedBox(height: 2),
               Row(
                 children: [
-                  Icon(Icons.edit_note_rounded, size: 16, color: p.textDim),
-                  const SizedBox(width: AuraSpace.xs),
+                  if (!compact) ...[
+                    Icon(Icons.edit_note_rounded, size: 16, color: p.textDim),
+                    const SizedBox(width: AuraSpace.xs),
+                  ],
                   Expanded(
                     child: SizedBox(
-                      height: 28,
+                      height: compact ? 30 : 28,
                       child: TextField(
                         controller: _replaceCtrl,
                         focusNode: _replaceFocus,
                         style: monoOf(p, size: 12),
+                        cursorWidth: 2,
+                        cursorOpacityAnimates: false,
                         decoration: InputDecoration(
                           hintText: l.lpReplace,
                           hintStyle: monoOf(p, size: 12, color: p.textDim),
                           isDense: true,
                           border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 6),
                         ),
                         onSubmitted: (_) => replaceCurrent(),
                       ),
                     ),
                   ),
-                  // Replace button
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      foregroundColor: p.text,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                  if (compact) ...[
+                    iconBtn(
+                      tooltip: l.lpReplace,
+                      icon: Icons.swap_horiz_rounded,
+                      color: p.text,
+                      onPressed: _matches.isEmpty ? null : replaceCurrent,
                     ),
-                    onPressed: _matches.isEmpty ? null : replaceCurrent,
-                    child: Text(l.lpReplace, style: captionOf(p)),
-                  ),
-                  // Replace All button
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      foregroundColor: p.accent,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    iconBtn(
+                      tooltip: l.lpReplaceAll,
+                      icon: Icons.done_all_rounded,
+                      color: p.accent,
+                      onPressed: _matches.isEmpty ? null : replaceAll,
                     ),
-                    onPressed: _matches.isEmpty ? null : replaceAll,
-                    child: Text(l.lpReplaceAll, style: captionOf(p, color: p.accent)),
-                  ),
+                  ] else ...[
+                    // Replace button
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: p.text,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _matches.isEmpty ? null : replaceCurrent,
+                      child: Text(l.lpReplace, style: captionOf(p)),
+                    ),
+                    // Replace All button
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: p.accent,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _matches.isEmpty ? null : replaceAll,
+                      child: Text(
+                        l.lpReplaceAll,
+                        style: captionOf(p, color: p.accent),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
           ],
         ),
       ),
+    );
+
+    final base = Theme.of(context);
+    return Theme(
+      data: base.copyWith(
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: p.accent,
+          selectionColor: p.accent.withValues(alpha: 0.28),
+          selectionHandleColor: p.accent,
+        ),
+      ),
+      child: content,
     );
   }
 }

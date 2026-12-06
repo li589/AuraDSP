@@ -529,6 +529,26 @@ extension EqState on AppModel {
     _pushEqCurve();
   }
 
+  /// 弹窗取消回滚：整表恢复增益、Q 与预设名，只重推一次曲线。
+  /// 与逐频点 setter 不同，这里不把预设名改成 custom——取消就是取消，
+  /// 用户看到的预设标签必须回到打开前的状态。
+  void restoreEqBands(
+    List<double> gains,
+    List<double> qs,
+    String presetName,
+  ) {
+    for (var i = 0; i < gains.length && i < eqGains.length; i++) {
+      eqGains[i] = gains[i].clamp(-18.0, 18.0);
+    }
+    final aligned = List<double>.filled(eqFrequencies.length, eqQ);
+    for (var i = 0; i < qs.length && i < aligned.length; i++) {
+      aligned[i] = qs[i].clamp(0.3, 10.0);
+    }
+    eqQs = aligned;
+    eqPresetName = presetName;
+    _pushEqCurve();
+  }
+
   void setEqInterp(int interp) {
     // 同 setEqFilter：插值算法在前缀里，必须重推 eq.curve 才生效。
     eqInterp = interp;

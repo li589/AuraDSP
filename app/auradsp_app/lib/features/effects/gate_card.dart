@@ -63,7 +63,10 @@ class _GateCard extends StatelessWidget {
                 ),
               ],
             ),
-          const SizedBox(height: AuraSpace.md),
+          // 窄屏高级区上方留白收一档（用户 2026-12-06 反馈空行过大）。
+          SizedBox(
+            height: context.isMobile ? AuraSpace.sm : AuraSpace.md,
+          ),
           // 高级区：Deesser（齿音消除）与输出级自动增益补偿
           AdvancedSection(
             summary: '${l.deesserTitle}: ${model.deesserOn ? "ON" : "OFF"} · AGC: ${model.gateAutoGain ? "ON" : "OFF"}',

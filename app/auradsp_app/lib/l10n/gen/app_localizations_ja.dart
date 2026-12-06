@@ -2324,6 +2324,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get eqBypass => 'バイパス';
 
   @override
+  String get eqResetShort => 'リセット';
+
+  @override
+  String get eqBypassShort => 'バイパス';
+
+  @override
+  String get eqPresetLabel => 'プリセット';
+
+  @override
+  String get eqTapEditHint => 'スペクトルをタップして編集';
+
+  @override
+  String get eqEditDone => '完了';
+
+  @override
   String get eqQFactor => 'Q値';
 
   @override

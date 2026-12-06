@@ -2296,6 +2296,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get eqBypass => '旁路对比';
 
   @override
+  String get eqResetShort => '复位';
+
+  @override
+  String get eqBypassShort => '旁路';
+
+  @override
+  String get eqPresetLabel => '预设';
+
+  @override
+  String get eqTapEditHint => '点击频谱调整';
+
+  @override
+  String get eqEditDone => '完成';
+
+  @override
   String get eqQFactor => 'Q值锐度';
 
   @override
