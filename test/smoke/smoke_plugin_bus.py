@@ -14,6 +14,7 @@ import json
 import math
 import os
 import sys
+import time
 
 DLL_PATH = os.path.join(
     "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"
@@ -33,6 +34,8 @@ def load_dll():
     dll.auradsp_plugin_load.restype = ctypes.c_int
     dll.auradsp_plugin_set_bypass.argtypes = [ctypes.c_void_p, ctypes.c_int]
     dll.auradsp_plugin_set_bypass.restype = ctypes.c_int
+    dll.auradsp_plugin_get_bypass.argtypes = [ctypes.c_void_p]
+    dll.auradsp_plugin_get_bypass.restype = ctypes.c_int
     dll.auradsp_plugin_unload.argtypes = [ctypes.c_void_p]
     dll.auradsp_plugin_unload.restype = ctypes.c_int
     dll.auradsp_plugin_get_status.argtypes = [
@@ -53,6 +56,18 @@ def get_status(dll, handle):
         return {}
 
 
+def wait_bypass_settled(dll, handle, expected, timeout=2.0):
+    """set_bypass 异步发布（df92e8be/b950f62b）：解旁路要等控制线程把
+    bypassReady 置回，isBypassedSlot 才会报 false。立即读延迟/跑处理块会
+    把槽当成仍在旁路——门禁必须显式等就绪。"""
+    deadline = time.time() + timeout
+    while dll.auradsp_plugin_get_bypass(handle) != expected:
+        if time.time() >= deadline:
+            raise AssertionError(
+                "bypass state did not settle to %d within %.1fs" % (expected, timeout))
+        time.sleep(0.002)
+
+
 def process_blocks(dll, handle, frames=256, blocks=16):
     n = frames * 2
     tone = [0.25 * math.sin(2.0 * math.pi * 440.0 * i / 48000.0)
@@ -69,6 +84,7 @@ def check_vst3(dll, handle):
         "BC PatchWork load failed"
     # P-041 挂载即旁路：显式解旁路（旁路槽不进路径，bus 处理测不到）。
     assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
+    wait_bypass_settled(dll, handle, 0)
     status = get_status(dll, handle)
     bus = status.get("busInfo") or {}
     print(f"  VST3 busInfo: {bus}")
@@ -94,6 +110,7 @@ def check_clap(dll, handle):
         "KV-Element-FX load failed"
     # P-041 挂载即旁路：显式解旁路。
     assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
+    wait_bypass_settled(dll, handle, 0)
     status = get_status(dll, handle)
     bus = status.get("busInfo") or {}
     print(f"  CLAP busInfo: {bus}")

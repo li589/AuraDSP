@@ -13,6 +13,7 @@ import ctypes
 import json
 import os
 import sys
+import time
 
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
@@ -57,6 +58,16 @@ dll.auradsp_plugin_get_latency.argtypes = [ctypes.c_void_p]
 
 dll.auradsp_plugin_get_status.restype = ctypes.c_int
 dll.auradsp_plugin_get_status.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+
+def wait_bypass_settled(handle, expected, timeout=2.0):
+    """set_bypass 异步发布（df92e8be/b950f62b）：解旁路的 bypassReady 由
+    控制线程异步置回；立即处理音频会把槽当成仍在旁路。门禁显式等就绪。"""
+    deadline = time.time() + timeout
+    while dll.auradsp_plugin_get_bypass(handle) != expected:
+        if time.time() >= deadline:
+            raise AssertionError(
+                "bypass state did not settle to %d within %.1fs" % (expected, timeout))
+        time.sleep(0.002)
 
 print("=== [1] 创建引擎实例 ===")
 h = dll.auradsp_create(48000.0, 1024)
@@ -111,6 +122,7 @@ print(f"Load result: rc = {load_rc}")
 assert load_rc == 1, f"Failed to load plugin {target_plugin['name']}"
 # P-041 挂载即旁路（2026-10-28）：显式解旁路恢复本测试「加载即激活」前提。
 assert dll.auradsp_plugin_set_bypass(h, 0) == 1, "un-bypass after load failed"
+wait_bypass_settled(h, 0)
 
 dll.auradsp_plugin_get_status(h, status_buf, 4096)
 status_loaded = json.loads(status_buf.value.decode('utf-8'))
@@ -149,6 +161,7 @@ else:
 
 # Bypass：必须位精确直通
 dll.auradsp_plugin_set_bypass(h, 1)
+wait_bypass_settled(h, 1)
 assert dll.auradsp_plugin_get_bypass(h) == 1
 dll.auradsp_process(h, in_arr, out_arr, frames)
 print(f"Bypassed 256 frames, sample 0: out={out_arr[0]:.4f}")
@@ -157,6 +170,7 @@ assert out_arr[0] == in_arr[0] and out_arr[200] == in_arr[200], \
 
 # Unbypass
 dll.auradsp_plugin_set_bypass(h, 0)
+wait_bypass_settled(h, 0)
 assert dll.auradsp_plugin_get_bypass(h) == 0
 
 print("=== [6] 插件卸载与销毁 ===")

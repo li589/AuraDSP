@@ -2,10 +2,12 @@
 #include "plugins/driver/plugin_chain_component.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -13,6 +15,17 @@ namespace {
 constexpr double kSampleRate = 48000.0;
 constexpr uint32_t kBlock = 256;
 constexpr uint32_t kBlocks = 8;
+
+/* set_bypass 异步发布（df92e8be/b950f62b）：解旁路的 bypassReady 由控制线程
+ * 异步置回；isBypassedSlot 在就绪前报 true，延迟聚合与处理路径会把槽当成
+ * 仍在旁路。凡「解旁路后立即断言延迟/处理」的同步用法，先等就绪。 */
+bool WaitBypassSettled(auradsp::PluginHostManager& host, size_t slot) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (host.isBypassedSlot(slot) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return !host.isBypassedSlot(slot);
+}
 
 } // namespace
 
@@ -39,6 +52,8 @@ int main() {
 
     direct.setBypassSlot(0, false);
     chained.setBypass(0, false);
+    check(WaitBypassSettled(direct, 0), "direct slot 0 bypass settled");
+    check(WaitBypassSettled(chained.host(), 0), "chain slot 0 bypass settled");
 
     check(direct.hasActivePluginSlot(0) && chained.hasActive(0), "slot active");
     check(direct.getLatencySlot(0) == chained.latency(0), "slot latency match");
@@ -121,6 +136,8 @@ int main() {
     chained.host().setInsertStageSlot(1, 2);
     direct.setBypassSlot(1, false);
     chained.setBypass(1, false);
+    check(WaitBypassSettled(direct, 1), "direct slot 1 bypass settled");
+    check(WaitBypassSettled(chained.host(), 1), "chain slot 1 bypass settled");
     check(chained.stageLatency(2) == chained.latency(0) + chained.latency(1),
           "two-slot stage latency sum");
 
@@ -174,6 +191,8 @@ int main() {
 
     direct.setBypassSlot(0, false);
     chained.setBypass(0, false);
+    check(WaitBypassSettled(direct, 0), "direct slot 0 final bypass settled");
+    check(WaitBypassSettled(chained.host(), 0), "chain slot 0 final bypass settled");
     direct.unloadPluginSlot(0);
     chained.reset();
 
