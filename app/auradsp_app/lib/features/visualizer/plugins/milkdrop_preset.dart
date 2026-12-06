@@ -417,3 +417,66 @@ abstract final class MilkdropPresetScanner {
   static Future<List<MilkdropPreset>> scanUserDirectoryAsync(String dirPath) =>
       Isolate.run(() => scanUserDirectory(dirPath));
 }
+
+/// MilkDrop 库合并扫描结果。
+class MilkdropLibraryScan {
+  const MilkdropLibraryScan({required this.presets, required this.aliveFiles});
+
+  final List<MilkdropPreset> presets;
+
+  /// 仍存在于磁盘的单文件登记；调用方据此清理已消失的记忆项。
+  final List<String> aliveFiles;
+}
+
+/// 合并扫描 MilkDrop 库：内置根 + 用户导入根 + 单文件登记。
+///
+/// 必须是**顶层函数**（2026-12-06 事故）：此前该逻辑写在
+/// `_VisualizerPageState._loadMilkdropLibrary` 的 `Isolate.run` 闭包里，
+/// Release AOT 下闭包捕获了 State 实例（含 Future 字段）→
+/// "Illegal argument in isolate message: object is unsendable" →
+/// 整库扫描抛错回落三只声明项，UI 的 Common 分类里出现三个假预设。
+/// 顶层函数没有 `this` 可捕获，[scanMilkdropLibraryAsync] 可安全跨 isolate。
+MilkdropLibraryScan scanMilkdropLibrary({
+  String? builtin,
+  List<String> userDirs = const [],
+  List<String> looseFiles = const [],
+}) {
+  final merged = <String, MilkdropPreset>{};
+  if (builtin != null) {
+    for (final preset in MilkdropPresetScanner.scanDirectory(builtin)) {
+      merged.putIfAbsent(preset.filePath, () => preset);
+    }
+  }
+  for (final root in userDirs) {
+    for (final preset in MilkdropPresetScanner.scanUserDirectory(root)) {
+      merged.putIfAbsent(preset.filePath, () => preset);
+    }
+  }
+  final alive = <String>[];
+  for (final path in looseFiles) {
+    if (!File(path).existsSync()) continue;
+    alive.add(path);
+    final preset = MilkdropPreset.parseFile(path).withCategory(
+      MilkdropPreset.looseCategory,
+      isLooseFile: true,
+    );
+    merged.putIfAbsent(preset.filePath, () => preset);
+  }
+  return MilkdropLibraryScan(
+    presets: merged.values.toList(growable: false),
+    aliveFiles: List<String>.unmodifiable(alive),
+  );
+}
+
+/// [scanMilkdropLibrary] 的 isolate 包装（参数经形参显式传递）。
+Future<MilkdropLibraryScan> scanMilkdropLibraryAsync({
+  String? builtin,
+  List<String> userDirs = const [],
+  List<String> looseFiles = const [],
+}) => Isolate.run(
+  () => scanMilkdropLibrary(
+    builtin: builtin,
+    userDirs: userDirs,
+    looseFiles: looseFiles,
+  ),
+);

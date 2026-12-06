@@ -172,6 +172,40 @@ void main() {
   );
 
   testWidgets(
+    'legacy declared presets group under Builtin, never Common',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          VisualizerHud(
+            config: const VisualizerConfig(style: VisualizerStyle.projectM),
+            visible: true,
+            onStyleChanged: (_) {},
+            onDisplayModeChanged: (_) {},
+            onToggleLyrics: () {},
+            onOpenDrawer: () {},
+            milkdropPresets: MilkdropPreset.builtInPresets,
+            onSelectMilkdropPreset: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+
+      // 2026-12-06 用户报告：库扫描失败的兜底声明项（空分类）曾被
+      // 显示成 Common，看起来像三个来源不明的假预设。空分类属于
+      // 内置兜底，必须以 Builtin 呈现。
+      expect(find.byType(MilkdropCategoryMenuItem), findsOneWidget);
+      expect(find.text('Builtin'), findsOneWidget);
+      expect(find.text('Common'), findsNothing);
+
+      await tester.tap(find.text('Builtin'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(3));
+    },
+  );
+
+  testWidgets(
     'the bundled 87-preset library renders 12 category rows instead of a blank page',
     (tester) async {
       final presets = MilkdropPresetScanner.scanDirectory('assets/milkdrop');

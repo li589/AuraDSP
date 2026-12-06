@@ -147,6 +147,66 @@ void main() {
     });
   });
 
+  group('scanMilkdropLibrary', () {
+    test('merges builtin, user dirs and live loose files; drops vanished files',
+        () {
+      final sep = Platform.pathSeparator;
+      final builtin = Directory.systemTemp.createTempSync('auradsp_lib_b_');
+      final user = Directory.systemTemp.createTempSync('auradsp_lib_u_');
+      final looseDir = Directory.systemTemp.createTempSync('auradsp_lib_f_');
+      addTearDown(() {
+        builtin.deleteSync(recursive: true);
+        user.deleteSync(recursive: true);
+        looseDir.deleteSync(recursive: true);
+      });
+
+      File('${builtin.path}${sep}alpha.milk')
+          .writeAsStringSync('author=Aura Project');
+      final cat = Directory('${builtin.path}${sep}01_cosmic')..createSync();
+      File('${cat.path}${sep}beta.milk')
+          .writeAsStringSync('author=Aura Project');
+      File('${user.path}${sep}gamma.milk').writeAsStringSync('author=User');
+      final live = File('${looseDir.path}${sep}delta.milk')
+        ..writeAsStringSync('author=Mine');
+      final gone = '${looseDir.path}${sep}gone.milk';
+
+      final scan = scanMilkdropLibrary(
+        builtin: builtin.path,
+        userDirs: [user.path],
+        looseFiles: [live.path, gone],
+      );
+
+      expect(
+        scan.presets.map((p) => p.name),
+        containsAll(['alpha', 'beta', 'gamma', 'delta']),
+      );
+      expect(
+        scan.presets.firstWhere((p) => p.name == 'beta').category,
+        '01_cosmic',
+      );
+      final userRootName =
+          user.path.split(sep).where((s) => s.isNotEmpty).last;
+      expect(
+        scan.presets.firstWhere((p) => p.name == 'gamma').category,
+        userRootName,
+      );
+      final loose = scan.presets.firstWhere((p) => p.name == 'delta');
+      expect(loose.category, MilkdropPreset.looseCategory);
+      expect(loose.isLooseFile, isTrue);
+      // 已消失的单文件不进入库，登记表由调用方据此清理。
+      expect(scan.aliveFiles, [live.path]);
+    });
+
+    test('is sendable across an isolate boundary', () async {
+      // 2026-12-06 事故回归：合并扫描如果改回在实例方法里用闭包调用
+      // Isolate.run，Release AOT 会因捕获 State（含 Future 字段）而
+      // 报 "object is unsendable"，整库扫描失败后退回三只声明项。
+      final scan = await scanMilkdropLibraryAsync();
+      expect(scan.presets, isEmpty);
+      expect(scan.aliveFiles, isEmpty);
+    });
+  });
+
   group('MilkdropLibrary.scan', () {
     /// 用内存目录树代替真实 IO：扫描逻辑是纯函数，不该为了测试去建文件。
     MilkdropLister tree(Map<String, List<String>> layout) {

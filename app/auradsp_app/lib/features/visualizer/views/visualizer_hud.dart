@@ -8,6 +8,7 @@ import '../../../core/ui_helpers.dart';
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
+import '../plugins/milkdrop_roots.dart';
 import 'visualizer_hud_buttons.dart';
 
 /// 视效舞台悬浮控制岛 (Floating HUD Dock)
@@ -107,8 +108,10 @@ class _VisualizerHudState extends State<VisualizerHud> {
         key,
         () => _MilkdropGroup(
           key: key,
+          // 空分类只属于内置声明项兜底：不得伪装成 Common（Common 仅
+          // 表示「直接导入的单文件」，2026-12-06 用户裁定）。
           label: category.isEmpty
-              ? MilkdropPreset.looseCategory
+              ? MilkdropRoots.builtinLabel
               : (preset.isLooseFile
                     ? category
                     : MilkdropLibrary.prettyFolderLabel(category)),

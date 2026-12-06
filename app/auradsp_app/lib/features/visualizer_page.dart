@@ -16,8 +16,6 @@
  *   - views/       : VisualizerStage, VisualizerHud, VisualizerDrawer, VisualizerMeters, VisualizerDbScale
  */
 import 'dart:async';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +32,7 @@ import '../core/path_memory.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
 import '../core/visualizer_types.dart';
+import '../engine/debug_log.dart';
 import '../platform/platform_profile.dart';
 import '../ui/path_picker_dialog.dart';
 import 'chrome.dart';
@@ -224,43 +223,27 @@ class _VisualizerPageState extends State<VisualizerPage> {
       List<MilkdropPreset> presets;
       List<String> aliveFiles;
       try {
-        final scanned = await Isolate.run(() {
-          final merged = <String, MilkdropPreset>{};
-          if (builtin != null) {
-            for (final preset in MilkdropPresetScanner.scanDirectory(builtin)) {
-              merged.putIfAbsent(preset.filePath, () => preset);
-            }
-          }
-          for (final root in userDirs) {
-            for (final preset in MilkdropPresetScanner.scanUserDirectory(
-              root,
-            )) {
-              merged.putIfAbsent(preset.filePath, () => preset);
-            }
-          }
-          final alive = <String>[];
-          for (final path in looseFiles) {
-            if (!File(path).existsSync()) continue;
-            alive.add(path);
-            final preset = MilkdropPreset.parseFile(path).withCategory(
-              MilkdropPreset.looseCategory,
-              isLooseFile: true,
-            );
-            merged.putIfAbsent(preset.filePath, () => preset);
-          }
-          return (
-            presets: merged.values.toList(growable: false),
-            files: alive,
-          );
-        });
+        // 顶层函数 + 显式形参：不得改回实例内闭包，否则 Release AOT
+        // 会把 State（含 Future 字段）捕获进 isolate 消息而整体失败。
+        final scanned = await scanMilkdropLibraryAsync(
+          builtin: builtin,
+          userDirs: userDirs,
+          looseFiles: looseFiles,
+        );
         presets = scanned.presets;
-        aliveFiles = scanned.files;
+        aliveFiles = scanned.aliveFiles;
       } catch (e, st) {
         swallow(e, st);
         presets = const [];
         aliveFiles = looseFiles;
       }
       if (!mounted) return;
+      // 启动诊断：库数量与内置根落点，便于排查「分类列表空白/回落兜底」。
+      dbgLog(
+        'milkdrop: loaded ${presets.length} presets '
+        '(builtin=${builtin ?? '-'}, userDirs=${userDirs.length}, '
+        'loose=${aliveFiles.length})',
+      );
       // 顺带清掉已消失的单文件登记（低频、只在启动扫描后写一次）。
       if (aliveFiles.length != looseFiles.length) {
         PathMemory.setMilkdropFiles(aliveFiles);
