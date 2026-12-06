@@ -533,3 +533,28 @@ adb logcat -v usec -s JDSP_Registrar AuradspEngine | tee /tmp/hal_sr.log
 1. **D2 已不是 Permissive**：任何模块脚本改动必须在 `getenforce=Enforcing` 下验证，Permissive 通过不等于可用。
 2. 部署前先确认 `/data/adb/modules/auradsp_jdsp/remove` 与 soundfx 挂载状态；覆盖安装不可行。
 3. 任何"挂载后所有库都失败"的现象，先 `umount` 恢复原厂，再查 avc/`fstatfs`，不要在挂载态反复重启 HAL。
+
+### 12.4 解锁后真机验收（2026-12-06 21:47）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 模块版本 | v0.2.1-p1 (code 15) | `/data/adb/modules/auradsp_jdsp/module.prop` |
+| 效果挂载 | 成功，经典模式 session 0 | `open: sr=48000 inF=1920(ch2) outF=1920(ch2)`；`open: OK, effect attached (session=processing reason=0 2ch/48000Hz)`（P1 新日志格式） |
+| 参数回放 | 正常，逐条 `setParameter: named …` | logcat `JDSP_Registrar` |
+| 数据面 | `dataPlane: in=3840 outW=7680`；`engine 1s: in=0.196 out=0.196` | 3840 = 1920×2，符合 2ch/1920 帧 |
+| underrun | 活跃线程 `underruns=0`（overruns=3 为静音期常态） | `dumpsys media.audio_flinger` |
+| 崩溃 | 无 tombstone、无 FATAL | logcat |
+
+**结论**：P1 在 2ch/48k 基线路径上无回归，`session.state` 新日志与几何一致。
+
+**UI 真机目检（重新构建并安装 debug APK 后，2026-12-06 21:51）**：
+
+- 设备原装 APK 是改动前构建（versionCode 2001），直接装 debug 包报 `INSTALL_FAILED_VERSION_DOWNGRADE`，用 `adb install -r -d` 覆盖（保留数据）。
+- 采样率卡：44.1K/48K/96K **三档全部置灰**（选中 48K 为暗色高亮），说明行「系统会话实际：48000 Hz · 由系统会话决定，暂不可调」；布局、字号、标签与改动前一致。
+- 声道卡：数量（自动/2.0/4.0/5.1/7.1）与模式（矩阵下混/离散逐声道）**全部置灰**，说明行「宽度由系统会话决定（当前 2 声道）」「系统级多声道支持落地后，声道模式才可调整」；填充开关保留可用。
+- 顶栏状态「处理中」，与 HAL attach 状态一致（无"显示处理中实则直通"）。
+
+**未完成**：
+- earpiece 48k/1ch 的 fail-open 未做真机触发（需要通话路由），当前依赖主机夹具 S10 覆盖。
+- `channels.mode=1` 的真机逐声道验证需 6/8ch 输出，本机不可达（§6.3）。
+- 设备当前装的是 **debug APK（versionCode 1）**，后续正式包需用 release 构建覆盖。
