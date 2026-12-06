@@ -168,11 +168,16 @@ List<Widget> buildAudioTab(BuildContext context, AppModel model) {
 /// - 选中位跟随系统实际值，避免高亮一个不生效的配置值；
 /// - 卡内**始终**给出实际值说明行（非钉死平台仍维持「仅协商值不等于
 ///   配置值时才显示」的既有逻辑，零变更）。
+///
+/// P3（2026-12-06）：说明行不再只报一个数字——HAL `session.state` 里有
+/// 会话的真实状态（处理中 / 重建中 / 旁通 / 降级 + 成因）。状态未知
+/// （非 Root、首帧未到）时文案与行为与从前完全一致。
 Widget _sampleRateCard(BuildContext context, AppModel model,
     {required bool pinned}) {
   final l = l10nOf(context);
   final p = paletteOf(context);
   final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  final replayFailed = model.sessionReplayFailed ?? 0;
   return SectionCard(
     title: l.sampleRate,
     // 全面复审 S2（UI-4）：sysapo 下采样率由端点流格式决定，
@@ -193,13 +198,34 @@ Widget _sampleRateCard(BuildContext context, AppModel model,
             AuraSegment(48000, context.isCompactWidth ? '48K' : '48000'),
             AuraSegment(96000, context.isCompactWidth ? '96K' : '96000'),
           ],
-          selected: pinned ? kAndroidCaptureRate : model.config.sampleRate,
+          // 选中位跟随**系统实际值**：P3 起 engineRate 在有会话遥测时是
+          // 会话真实处理率（可能被系统换到 44.1k/96k），不再恒 48k。
+          // 只有落在三档之一时才能高亮（如 88200 无对应档位 → 回落
+          // 48k 档，卡内说明行仍报真实值，不让高亮说谎也不让档位失踪）。
+          selected: pinned
+              ? (_pinnedRateSegments.contains(model.engineRate)
+                  ? model.engineRate
+                  : kAndroidCaptureRate)
+              : model.config.sampleRate,
           onChanged: pinned ? null : (v) => model.setSampleRate(v),
         ),
         if (pinned) ...[
-          // 钉死态：系统会话实际采样率（恒显，不再看配置值差异）。
+          // 钉死态：系统会话实际采样率 + 会话状态（恒显，不再看配置值差异）。
           const SizedBox(height: AuraSpace.sm),
-          Text(l.sampleRatePinnedBySystem(model.engineRate), style: caption),
+          Text(
+            sessionRatePinnedText(
+              l,
+              state: model.sessionState,
+              reason: model.sessionReason,
+              rate: model.engineRate,
+            ),
+            style: caption,
+          ),
+          if (replayFailed > 0) ...[
+            // 回放漏了参数 → 必须说，否则用户只看到「已接管」却听不见某效果。
+            const SizedBox(height: AuraSpace.xs),
+            Text(l.sessionReplayFailedHint(replayFailed), style: caption),
+          ],
         ] else if (model.engineRate > 0 &&
             model.engineRate != model.config.sampleRate) ...[
           // 诚实标注实际协商率
@@ -209,6 +235,64 @@ Widget _sampleRateCard(BuildContext context, AppModel model,
       ],
     ),
   );
+}
+
+/// 采样率卡钉死态可高亮的三档（与 AuraSegmented 的档位一一对应）。
+const List<int> _pinnedRateSegments = <int>[44100, 48000, 96000];
+
+/// HAL 会话状态码 → 采样率卡钉死态说明行（纯函数，测试可直调）。
+///
+/// - processing / 未知 → 沿用原句「系统会话实际：{rate} Hz · …暂不可调」
+///   （行为与 P3 之前完全一致）；
+/// - rebuilding → 交代「正在按新采样率重建」（此时旧率已拆、新率未定，
+///   只报一个数字会让人以为卡住了）；
+/// - pass_through / degraded → 交代旁通 + 成因（用户必须知道这不是在
+///   处理，否则会以为 DSP 坏了）。
+String sessionRatePinnedText(
+  AppLocalizations l, {
+  required int? state,
+  required int? reason,
+  required int rate,
+}) {
+  if (state == AndroidSessionState.stateRebuilding) {
+    return l.sampleRatePinnedRebuilding(rate);
+  }
+  if (state == AndroidSessionState.statePassThrough ||
+      state == AndroidSessionState.stateDegraded) {
+    return l.sampleRatePinnedBypassed(sessionReasonText(l, reason), rate);
+  }
+  return l.sampleRatePinnedBySystem(rate);
+}
+
+/// HAL 会话原因码 → 已本地化文案（纯函数，四种状态 × 主要原因共用）。
+String sessionReasonText(AppLocalizations l, int? reason) {
+  switch (reason) {
+    case AndroidSessionState.reasonUnsupportedWidth:
+      return l.sessionReasonUnsupportedWidth;
+    case AndroidSessionState.reasonRateOutOfRange:
+      return l.sessionReasonRateOutOfRange;
+    case AndroidSessionState.reasonEngineReject:
+      return l.sessionReasonEngineReject;
+    case AndroidSessionState.reasonGeometryMismatch:
+      return l.sessionReasonGeometryMismatch;
+    default:
+      // none / 未上报 / 未知码：如实说「未上报」，不编造成因。
+      return l.sessionReasonUnspecified;
+  }
+}
+
+/// 声道卡钉死态在旁通/降级时的原因行；处理中 / 重建中 / 未知 → null
+/// （此时不该多出一行，宽度说明本身已足够）。
+String? sessionChannelReasonText(
+  AppLocalizations l, {
+  required int? state,
+  required int? reason,
+}) {
+  if (state != AndroidSessionState.statePassThrough &&
+      state != AndroidSessionState.stateDegraded) {
+    return null;
+  }
+  return l.channelWidthNotApplied(sessionReasonText(l, reason));
 }
 
 /// 声道卡（数量 + 模式 + 填充）。
@@ -229,6 +313,11 @@ Widget _channelCard(BuildContext context, AppModel model,
   final shownMode = model.channelsMode;
   final shownFill = model.channelsUpmixFill;
   final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  // P3：HAL 会话旁通/降级时的成因（否则 null —— 不多出一行）。
+  final String? widthReason = pinned
+      ? sessionChannelReasonText(l,
+          state: model.sessionState, reason: model.sessionReason)
+      : null;
   // 全面复审 S2（UI-4）：sysapo 下补归属说明（声道由端点
   // 流格式决定 / 全局设置对所有已附加端点一致）。虚拟 ASIO
   // 下声道数量与驱动档位同源，补一句写注册表、DAW 重连生效
@@ -278,9 +367,22 @@ Widget _channelCard(BuildContext context, AppModel model,
           const SizedBox(height: AuraSpace.xs),
           Padding(
             padding: const EdgeInsets.only(top: 2, left: 2),
-            child: Text(
-              l.channelWidthPinnedBySystem(model.displayChannelCount),
-              style: caption,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  // P3：宽度取真实数据面宽度（Root 下 = HAL 会话上报值），
+                  // Rootless / 桌面维持原合成口径。
+                  l.channelWidthPinnedBySystem(model.displayChannelCount),
+                  style: caption,
+                ),
+                if (widthReason != null) ...[
+                  // 旁通/降级时多交代一行成因：宽度没生效必须说清为什么，
+                  // 否则「当前 2 声道」会被读成「系统只给 2 声道」。
+                  const SizedBox(height: AuraSpace.xs),
+                  Text(widthReason, style: caption),
+                ],
+              ],
             ),
           ),
         ] else if (model.channelsCountMode == 0) ...[

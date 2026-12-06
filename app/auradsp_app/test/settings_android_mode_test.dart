@@ -294,4 +294,157 @@ void main() {
       expect(PlatformProfile.isAndroid, isFalse);
     });
   });
+
+  /* ---- P3（2026-12-06）：HAL `session.state` 遥测接进钉死态卡片 ----
+   *
+   * 真机路径：Root 模式 attach 期间每 ≈480ms 读一次 `session.state`，
+   * 解析后写进 model 的只读字段（详见 test/android_session_state_test.dart）。
+   * 这里只验「卡片是不是照着这些真实值说话」，因此直接注入遥测
+   * （applyRootSessionStateForTesting），不启动轮询。
+   */
+  group('P3 会话遥测：钉死态卡片的真实值呈现', () {
+    Directory? tempDir;
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('android_session_');
+      ConfigManager.baseDirOverride = tempDir!.path;
+    });
+    tearDown(() {
+      ConfigManager.baseDirOverride = null;
+      try {
+        tempDir?.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    AppModel rootModel() {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      // Root 经典模式：遥测只有在 requiresRoot 模式下才被采信。
+      model.audioMode = 'root';
+      return model;
+    }
+
+    testWidgets('采样率卡：pass_through 显示旁通原因 + 会话真实率，回放失败有提示',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.statePassThrough,
+        reason: AndroidSessionState.reasonUnsupportedWidth,
+        rate: 44100,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 7,
+        clampedParamCount: 0,
+        replayFailed: 2,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildSampleRateCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final seg =
+          tester.widget<AuraSegmented<int>>(find.byType(AuraSegmented<int>));
+      // 三档仍禁用、结构不变；高亮跟随会话真实率（44100 有对应档位）。
+      expect(seg.onChanged, isNull);
+      expect(seg.segments.length, 3);
+      expect(seg.selected, 44100, reason: '选中位跟随会话真值，不谎报 48k');
+
+      // 旁通态必须交代：既不说「暂不可调」（听着像在正常处理），
+      // 也不隐瞒原因。
+      expect(find.textContaining('已旁通'), findsOneWidget);
+      expect(find.textContaining('该输出格式暂不支持'), findsOneWidget);
+      expect(find.textContaining('44100 Hz'), findsOneWidget);
+      expect(find.textContaining('系统会话实际'), findsNothing);
+      // 回放漏了 2 项参数 → 必须单独提示。
+      expect(find.textContaining('2 项参数未回放成功'), findsOneWidget);
+    });
+
+    testWidgets('采样率卡：rebuilding 交代按新率重建', (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateRebuilding,
+        reason: AndroidSessionState.reasonNone,
+        rate: 96000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 8,
+        clampedParamCount: 0,
+        replayFailed: 0,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildSampleRateCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('重建'), findsOneWidget);
+      expect(find.textContaining('96000 Hz'), findsOneWidget);
+      expect(find.textContaining('已旁通'), findsNothing);
+      // replayFailed = 0 → 不出现回放提示行。
+      expect(find.textContaining('未回放成功'), findsNothing);
+    });
+
+    testWidgets('声道卡：degraded 时宽度说明附原因；processing 时不多一行',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonGeometryMismatch,
+        rate: 48000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 9,
+        clampedParamCount: 0,
+        replayFailed: 0,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildChannelCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 宽度取会话真值（2 声道），并交代「为什么没生效」。
+      expect(find.textContaining('宽度由系统会话决定'), findsOneWidget);
+      expect(find.textContaining('当前 2 声道'), findsOneWidget);
+      expect(find.textContaining('宽度未生效'), findsOneWidget);
+      expect(find.textContaining('声道宽度不可原地修改'), findsOneWidget);
+
+      // 会话报 processing（正常处理）→ 不该冒出一行「宽度未生效」。
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateProcessing,
+        reason: AndroidSessionState.reasonNone,
+        rate: 48000,
+        channels: 6,
+        mode: 1,
+        pinnedGeneration: 10,
+        clampedParamCount: 0,
+        replayFailed: 0,
+      ));
+      // 卡片是无状态构建函数（production 由设置页整体 listen 重建），
+      // 测试里重 pump 才能反映新遥测。
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildChannelCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('宽度未生效'), findsNothing);
+      // 宽度跟着会话变（6 声道），不是配置里的旧值。
+      expect(find.textContaining('当前 6 声道'), findsOneWidget);
+    });
+  });
 }

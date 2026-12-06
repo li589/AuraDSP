@@ -22,6 +22,7 @@ extension StateEvents on AppModel {
   void _clearVizState() {
     // 数据面清零统一由 VizHub 完成（与旧逐字段实现等价）；声道数
     // 回填仍走显示合成，保证布局在清屏瞬间不闪空。
+    _vizClearCount++;
     projectmPcmSnapshot.value = <double>[];
     vizHub.clear();
     _vizDisplayCleared = true;

@@ -1042,6 +1042,44 @@ class AppLocalizationsEn extends AppLocalizations {
       'Channel mode opens up once system-level multichannel support lands';
 
   @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return 'Rebuilding the system session at the new rate… ($rate Hz)';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return 'Bypassed ($reason) · session $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth =>
+      'this output format is not supported yet';
+
+  @override
+  String get sessionReasonRateOutOfRange =>
+      'the sample rate is outside the engine range';
+
+  @override
+  String get sessionReasonEngineReject => 'the engine is not ready';
+
+  @override
+  String get sessionReasonGeometryMismatch =>
+      'the channel width cannot be changed in place';
+
+  @override
+  String get sessionReasonUnspecified => 'no specific reason reported';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return 'Width not applied: $reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n parameters were not replayed successfully';
+  }
+
+  @override
   String get latencyLabel => 'Latency';
 
   @override

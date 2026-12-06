@@ -509,6 +509,65 @@
   "@channelModePendingHal": {
     "description": "Android 等平台声道模式置灰时的说明行：等系统级多声道（HAL）支持落地后开放。"
   },
+  "sampleRatePinnedRebuilding": "正在按新采样率重建系统会话…（{rate} Hz）",
+  "@sampleRatePinnedRebuilding": {
+    "description": "HAL 会话状态为 rebuilding（按新采样率重建会话）时，采样率钉死态的卡内说明行；rate = 会话上报的处理采样率（Hz）。",
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "sampleRatePinnedBypassed": "已旁通（{reason}）· 会话 {rate} Hz",
+  "@sampleRatePinnedBypassed": {
+    "description": "HAL 会话状态为 pass_through / degraded（旁通或降级）时，采样率钉死态的卡内说明行；reason = 已本地化的原因，rate = 会话上报的处理采样率（Hz）。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "sessionReasonUnsupportedWidth": "该输出格式暂不支持",
+  "@sessionReasonUnsupportedWidth": {
+    "description": "HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。"
+  },
+  "sessionReasonRateOutOfRange": "采样率超出引擎范围",
+  "@sessionReasonRateOutOfRange": {
+    "description": "HAL 会话原因码 rate_out_of_range：系统会话的采样率超出引擎可处理范围。"
+  },
+  "sessionReasonEngineReject": "引擎未就绪",
+  "@sessionReasonEngineReject": {
+    "description": "HAL 会话原因码 engine_reject：引擎初始化被拒绝或尚未就绪。"
+  },
+  "sessionReasonGeometryMismatch": "声道宽度不可原地修改",
+  "@sessionReasonGeometryMismatch": {
+    "description": "HAL 会话原因码 geometry_mismatch：声道宽度（数据面几何）无法在原地重建，需重建会话。"
+  },
+  "sessionReasonUnspecified": "未上报具体原因",
+  "@sessionReasonUnspecified": {
+    "description": "HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。"
+  },
+  "channelWidthNotApplied": "宽度未生效：{reason}",
+  "@channelWidthNotApplied": {
+    "description": "HAL 会话处于旁通/降级态时，声道卡钉死态追加的原因行；reason = 已本地化的原因。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionReplayFailedHint": "{n} 项参数未回放成功",
+  "@sessionReplayFailedHint": {
+    "description": "HAL 回放失败的参数条数提示（n > 0 时显示在采样率卡下方）；n = 失败条数。",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "latencyLabel": "延迟",
   "latencyMs": "延迟 {n}ms",
   "latencyTip": "算法附加延迟：仅统计引入延迟的效果（如混响 +30ms）；低延迟效果计 0ms",

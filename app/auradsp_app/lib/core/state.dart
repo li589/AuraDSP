@@ -185,6 +185,12 @@ class AppModel extends ChangeNotifier {
   int get engineRate {
     final negotiated = info?.deviceRate ?? 0;
     if (negotiated > 0) return negotiated;
+    // P3（2026-12-06）：Root 模式下 DSP 跑在效果 HAL 进程，引擎实际按
+    // 系统会话的率在处理（可能被系统换到 44.1k/96k）。会话遥测是唯一
+    // 真值，必须先于平台常量判定——否则「已按 96k 处理」时界面仍报 48k。
+    // 遥测只可能在 Android Root attach 期间存在，其它平台恒 null。
+    final session = sessionRate;
+    if (session != null) return session;
     // Android 无本地设备且引擎强制 48k（见 audio_isolate 的建引擎分支）。
     if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
     return config.sampleRate > 0 ? config.sampleRate : 48000;
@@ -546,6 +552,70 @@ class AppModel extends ChangeNotifier {
   /// Root 经典模式的效果 attach 是否生效（B5c）。效果实例跑在效果
   /// HAL 进程，这里只是句柄存在性的镜像，供电源开关与 UI 使用。
   bool rootEffectAttached = false;
+
+  // ---- HAL 会话状态遥测（P3，2026-12-06） -------------------------------
+  //
+  // HAL 在命名参数 `session.state` 里以 40 字节定长小端上报「系统会话
+  // 到底按什么在跑」（状态 / 原因 / 处理采样率 / 数据面宽度 / 声道模式 /
+  // 参数回放结果，见 core/android/hal/include/registrar/Engine.h）。
+  // 此前 App 侧只能靠常量猜：engineRate 恒 48k、displayChannelCount 恒
+  // 2 声道——系统换采样率或旁通会话时，设置页在说谎。
+  // 这里只存「最近一次**成功解析**值」的镜像；读取路径、节流与解析都在
+  // state_audio_android.dart（轮询），非 Root 平台永不写入。
+
+  /// 最近一次成功解析的会话遥测；null = 未知（非 Root / 尚未读到 /
+  /// 已 detach）。解析失败时调用方保持旧值，不清零。
+  AndroidSessionState? _sessionTelemetry;
+
+  /// 遥测轮询节流计数器（每 N 个 viz tick 读一次，见
+  /// state_audio_android.dart 的 `_rootSessionPollEveryTicks`）。
+  int _rootSessionPollTick = 0;
+
+  /// 遥测读取在途闸门：HAL 参数通道是跨进程调用，不允许请求堆叠。
+  bool _rootSessionPollInFlight = false;
+
+  /// 遥测是否可当「真实值」采用：Root 两模式（经典/增强）且已读到。
+  /// 其余情况（Rootless / 系统全局 / 桌面 / 未 attach）恒 false——
+  /// 非 Android 平台与 Rootless 行为因此零变化。
+  bool get _rootSessionTrusted =>
+      _sessionTelemetry != null &&
+      (AndroidProcessingMode.fromId(audioMode)?.requiresRoot ?? false);
+
+  /// HAL 会话处理状态：0=processing 1=pass_through 2=degraded
+  /// 3=rebuilding；null = 未知（非 Root / 未读到）。
+  int? get sessionState => _rootSessionTrusted ? _sessionTelemetry!.state : null;
+
+  /// 上一状态的成因码：0=none 1=unsupported_width 2=rate_out_of_range
+  /// 3=engine_reject 4=geometry_mismatch；null = 未知。
+  int? get sessionReason =>
+      _rootSessionTrusted ? _sessionTelemetry!.reason : null;
+
+  /// 系统会话**处理**采样率（Hz，HAL open 值）。0（未上报）= 未知 → null。
+  int? get sessionRate {
+    if (!_rootSessionTrusted) return null;
+    final r = _sessionTelemetry!.rate;
+    return r > 0 ? r : null;
+  }
+
+  /// 系统会话数据面宽度（声道数）。0（未上报）= 未知 → null。
+  int? get sessionChannels {
+    if (!_rootSessionTrusted) return null;
+    final c = _sessionTelemetry!.channels;
+    return c > 0 ? c : null;
+  }
+
+  /// 系统会话声道模式：0=矩阵 1=离散；null = 未知。
+  int? get sessionMode => _rootSessionTrusted ? _sessionTelemetry!.mode : null;
+
+  /// HAL 回放失败的参数条数（0 = 全部回放成功）；null = 未知。
+  int? get sessionReplayFailed =>
+      _rootSessionTrusted ? _sessionTelemetry!.replayFailed : null;
+
+  /// 会话数据面宽度按显示口径归桶（2/4/6/8）后的值；null = 无真实值。
+  int? get _rootSessionDisplayChannels {
+    final c = sessionChannels;
+    return c == null ? null : AndroidSessionState.normChannels(c);
+  }
 
   /// 系统全局效果（session 0 DynamicsProcessing）是否已 attach
   /// （2026-12-04）。DSP 在 audioserver 就地处理，本进程无音频流。
@@ -1110,7 +1180,14 @@ class AppModel extends ChangeNotifier {
   /// 实际工作声道数（UI 呈现与掩码渲染的唯一真相）：
   /// 手动模式下为 channelsCount；
   /// 自动模式下优先取 channelsCount（来自引擎/isolate 回读，默认 2）。
+  ///
+  /// P3（2026-12-06）：Root 模式下本进程不处理音频，`channels.count` 只是
+  /// 「请求值」，真实数据面宽度在 HAL 的 `session.state` 里。有会话真值
+  /// 就按它算（否则 7.1 被系统降成 2.0 时界面仍显示 7.1）；无真值完全
+  /// 走原逻辑，Rootless / 桌面行为零变化。
   int get effectiveChannelCount {
+    final session = _rootSessionDisplayChannels;
+    if (session != null) return session;
     if (channelsCountMode == 1) {
       return (channelsCount == 4 || channelsCount == 6 || channelsCount == 8) ? channelsCount : 2;
     }
@@ -1504,6 +1581,11 @@ class AppModel extends ChangeNotifier {
   DateTime? _vizLastFrameAt;
   DateTime? _vizSilentSince;
   bool _vizDisplayCleared = true;
+
+  /// 累计清屏次数（P3 收尾测试探针）。[_clearVizState] 每执行一次 +1，
+  /// 供「边沿清屏只发生一次」这类断言使用——只看电平地板无法区分
+  /// 「没清」与「清完又被新帧重新涂上」，也数不出重复清屏。
+  int _vizClearCount = 0;
   // 看门狗句柄由模型持有，dispose 时取消，避免退出后继续写可视化状态。
   Timer? _vizWatchdogTimer;
 
@@ -1596,6 +1678,11 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   Set<String> get debugPendingSentIds =>
       Set.unmodifiable(_pendingSentAt.keys);
+
+  /// 测试探针：进程内累计可视化清屏次数（看门狗/切换/会话边沿/
+  /// 关电源共用同一实现，一次调用计一次）。
+  @visibleForTesting
+  int get debugVizClearCount => _vizClearCount;
 
   /// 参数下发时刻（id → epoch ms），用于测量 点击→引擎确认 回环耗时
   final Map<String, int> _pendingSentAt = {};

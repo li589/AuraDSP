@@ -267,7 +267,7 @@
 |---|---|---|---|
 | **P1 多声道** ✅ | open fail-open + 处理/直通会话分流；放开 mode 0/1；几何 slot 化第一步；`session.state` 遥测；8ch 逐声道电平（实施记录见 §11） | `core/android/hal/src/AidlEffectBase.{cpp,h}`、`core/android/hal/effect/AuradspEngine.{cpp,h}`、`core/android/hal/include/registrar/Engine.h`、`DataPlaneLimits.h`（仅补 1ch 直通断言）。**`engine/**` 零改动** | 6ch open 日志；`channel_levels[0..5]` 非 -120 且 `[6..7]`=-120；mode=1 单声道激励下其余声道 < -60 dBFS；2ch 会话下发 `channels.count=8` 被拒且音频不断 |
 | **P2 多采样率** ✅ | 换率检测→旁通→重建线程→块边界重建；影子重放 + `replay_failed` 上报；失败 60s 退避（实施记录见 §13） | `AidlEffectBase.{cpp,h}`、`AuradspEngine.{cpp,h}`、`Engine.h` | 换率后 `replayed N==M`；旁通窗口无错率音频；注入 create 失败 → 保持旁通 + `degraded` + 60s 内不重试；重建中 close 可安全退出 |
-| **P3 UI 与诚实化** | Root 模式采样率卡改只读会话画像；声道卡显示会话实际宽度；mode 卡开放并标注"宽度变更需系统重开会话"；消费 `channel_levels` | `settings_audio_tab.dart`、`panels/sections.dart`、`state.dart`、`state_audio_android.dart`、`state_events.dart`、l10n 三语 arb | 无"可操作但无效"控件；三语文案同步；`flutter analyze` 0；窄屏不溢出 |
+| **P3 UI 与诚实化** ✅ | Root 模式采样率卡改只读会话画像；声道卡显示会话实际宽度；`session.state` 接入（真实率/宽度/旁通原因/回放失败）；关电源·切模式·换率·静默四场景可视化归零（实施记录见 §14） | `settings_audio_tab.dart`、`panels/sections.dart`、`state.dart`、`state_audio_android.dart`、`state_events.dart`、l10n 三语 arb | 无"可操作但无效"控件；三语文案同步；`flutter analyze` 0；窄屏不溢出 |
 | **P4 门禁与文档** | 主机侧契约夹具 + 真机矩阵 + 四模式/Next 文档回填 | `test/smoke/smoke_android_hal_contract.py`（扩）、新增 `smoke_hal_geometry.py` / `smoke_hal_rate_switch.py`、`test/runner.py`、`docs/20-执行/*` | 8ch×96k 连续 10 min xrun=0、RSS <6 MB/实例；摘模块 xml 重启后系统音频正常无 bootloop；反向验证判红 |
 
 依赖：P2 依赖 P1（slot/几何快照改造）；P3 依赖 P1/P2 的 `session.state` 与 `channel_levels`；P4 随各期增量。**不建议在 P1 前动 `engine/**`**：几何代、`reset_channel_state`、延迟重算、8ch 电平都已具备，任何引擎侧改动都在扩大回归面。
@@ -594,3 +594,51 @@ adb logcat -v usec -s JDSP_Registrar AuradspEngine | tee /tmp/hal_sr.log
 4. `rebuilding` 窗口 `reason=none`（跨进程 ABI 无 reconfig 枚举，未新增值）。
 5. TSan 未跑（Windows 主机）；建议 CI Linux 侧跑 `JDSP_LOCK_MODEL_TSAN=1`。
 6. AC-07 的断音上界（≤300/600 ms）仍只有夹具证据，真机取证待 6/8ch 或 USB/HDMI 场景。
+
+---
+
+## 14. P3 实施记录（2026-12-06）
+
+### 14.1 会话遥测接入（`session.state`）
+
+- **通道**：复用既有通用命名参数读取（`rootEffect.getParam('session.state', 40)`），**不改 Kotlin、不新增 MethodChannel 协议**。
+- **解析**：`state_audio_android.dart` 内 `AndroidSessionState.parse`，40 字节小端，字段与 HAL `SessionStateFrame` 逐字节对齐；坏帧/短帧保持上一次值（不清空）。
+- **节流**：搭在 40 ms 的 viz 轮询上，每 12 tick（≈480 ms）读一次；只有显示相关字段变化才 `_notifyUi()`。
+- **真值优先**：`engineRate` / `displayChannelCount` 在 Root 且会话值 >0 时用会话值，否则回落常量；Rootless 行为不变。
+
+### 14.2 UI 诚实化
+
+| 场景 | 文案/表现 |
+|---|---|
+| processing | 系统会话实际：{rate} Hz · 由系统会话决定，暂不可调 |
+| rebuilding | 正在按新采样率重建会话…（{rate} Hz） |
+| pass_through / degraded | 已旁通（原因）· 会话 {rate} Hz；原因映射：宽度不支持 / 采样率超范围 / 引擎未就绪 / 宽度不可原地改 |
+| replayFailed > 0 | 采样率卡下增一行「{n} 项参数未回放成功」 |
+
+### 14.3 可视化归零（owner 2026-12-06 追加）
+
+统一走 `_clearVizState()`（`vizHub.clear()`，电平回地板、频谱全零），不另造实现、不改 3 s 静默阈值：
+
+| 触发 | 实现 |
+|---|---|
+| 关电源 / 停用 | `_stopRootEnhancedWatcher()`、`_detachSystemFxQuiet()`、`_startRootEnhanced` 作废分支各清一次（`_detachRootEffectQuiet` 经前者覆盖，不重复清） |
+| 切模式 | 既有 `_syncVizSourceOnSwitch()` |
+| 换率 / 换宽 | `_applyRootSessionTelemetry` 边沿：`rate`/`channels` 变化清一次 |
+| 进入非处理态 | 同上：`processing → pass_through/degraded/rebuilding` 清一次；同态持续与首帧不清 |
+| 长时间无声 | 既有 3 s 看门狗；已确认 HAL 帧走 `_onMessage` 更新 `_vizLastFrameAt`/`_vizSilentSince` |
+
+### 14.4 验证
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze` | 0 issue |
+| `android_session_state_test.dart` | 25 项全过（含 4 项边沿清屏用例） |
+| `settings_android_mode_test.dart` | 12 项全过 |
+| 真机（D2，P3 APK） | 播放中电平有值、状态「处理中」；关电源后状态「旁路」、电平条全空；可视化页显示「空闲 — 无音频流经引擎」，L/R = **-INF dBFS** |
+| 全量冒烟（提交前） | PASS 234 / SKIP 8 / FAIL 0 |
+
+### 14.5 未覆盖
+
+1. `_detachSystemFxQuiet()` 的清屏无单测（夹具只注入了 RootEffectPort，注入 SystemFx 端口要改 AppModel 构造签名，超出本轮范围）。
+2. `_startRootEnhanced` 作废分支的清屏无单测（fake 端口 `startWatcher` 即时返回，纯 Dart 卡不住该竞态）。
+3. `clamped_param_count` 仍恒 0，频率钳制分析未做。

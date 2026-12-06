@@ -441,6 +441,12 @@ extension AudioModesState on AppModel {
 
   /// 显示用工作声道数（合成口径见上）。
   int get displayChannelCount {
+    // P3（2026-12-06）：Root 模式下音频不在本进程跑，`_streamChLive` 永不
+    // 为真、手动档也只是「请求值」——HAL 的 `session.state` 报的数据面
+    // 宽度才是唯一真值。有真值先于一切合成分支；无真值（Rootless /
+    // 桌面 / 未读到）完全走原逻辑。
+    final session = _rootSessionDisplayChannels;
+    if (session != null) return session;
     final pending = _pendingAsioVirtualRequestCh;
     if (pending != null) return _normCh(pending);
     if (_streamChLive) return _streamCh;

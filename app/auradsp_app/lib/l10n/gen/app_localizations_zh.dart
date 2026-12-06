@@ -954,6 +954,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelModePendingHal => '系统级多声道支持落地后，声道模式才可调整';
 
   @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return '正在按新采样率重建系统会话…（$rate Hz）';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return '已旁通（$reason）· 会话 $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth => '该输出格式暂不支持';
+
+  @override
+  String get sessionReasonRateOutOfRange => '采样率超出引擎范围';
+
+  @override
+  String get sessionReasonEngineReject => '引擎未就绪';
+
+  @override
+  String get sessionReasonGeometryMismatch => '声道宽度不可原地修改';
+
+  @override
+  String get sessionReasonUnspecified => '未上报具体原因';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return '宽度未生效：$reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n 项参数未回放成功';
+  }
+
+  @override
   String get latencyLabel => '延迟';
 
   @override

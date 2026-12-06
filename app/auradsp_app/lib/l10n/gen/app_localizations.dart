@@ -1828,6 +1828,60 @@ abstract class AppLocalizations {
   /// **'系统级多声道支持落地后，声道模式才可调整'**
   String get channelModePendingHal;
 
+  /// HAL 会话状态为 rebuilding（按新采样率重建会话）时，采样率钉死态的卡内说明行；rate = 会话上报的处理采样率（Hz）。
+  ///
+  /// In zh, this message translates to:
+  /// **'正在按新采样率重建系统会话…（{rate} Hz）'**
+  String sampleRatePinnedRebuilding(int rate);
+
+  /// HAL 会话状态为 pass_through / degraded（旁通或降级）时，采样率钉死态的卡内说明行；reason = 已本地化的原因，rate = 会话上报的处理采样率（Hz）。
+  ///
+  /// In zh, this message translates to:
+  /// **'已旁通（{reason}）· 会话 {rate} Hz'**
+  String sampleRatePinnedBypassed(String reason, int rate);
+
+  /// HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。
+  ///
+  /// In zh, this message translates to:
+  /// **'该输出格式暂不支持'**
+  String get sessionReasonUnsupportedWidth;
+
+  /// HAL 会话原因码 rate_out_of_range：系统会话的采样率超出引擎可处理范围。
+  ///
+  /// In zh, this message translates to:
+  /// **'采样率超出引擎范围'**
+  String get sessionReasonRateOutOfRange;
+
+  /// HAL 会话原因码 engine_reject：引擎初始化被拒绝或尚未就绪。
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎未就绪'**
+  String get sessionReasonEngineReject;
+
+  /// HAL 会话原因码 geometry_mismatch：声道宽度（数据面几何）无法在原地重建，需重建会话。
+  ///
+  /// In zh, this message translates to:
+  /// **'声道宽度不可原地修改'**
+  String get sessionReasonGeometryMismatch;
+
+  /// HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。
+  ///
+  /// In zh, this message translates to:
+  /// **'未上报具体原因'**
+  String get sessionReasonUnspecified;
+
+  /// HAL 会话处于旁通/降级态时，声道卡钉死态追加的原因行；reason = 已本地化的原因。
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度未生效：{reason}'**
+  String channelWidthNotApplied(String reason);
+
+  /// HAL 回放失败的参数条数提示（n > 0 时显示在采样率卡下方）；n = 失败条数。
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 项参数未回放成功'**
+  String sessionReplayFailedHint(int n);
+
   /// No description provided for @latencyLabel.
   ///
   /// In zh, this message translates to:
