@@ -13,20 +13,30 @@ class _ArbmagCard extends StatefulWidget {
 
 class _ArbmagCardState extends State<_ArbmagCard> {
   final TextEditingController _codeCtrl = TextEditingController();
-  bool _codeSynced = false;
+  // 上次已同步的模型值。oldWidget.model 与 widget.model 是同一实例，
+  // 直接对比恒假（细审 #18）；以值为锚才能感知预设/复位/全局预设的变化，
+  // 又不会覆盖用户尚未应用的编辑内容。
+  String _lastModelArbmag = '';
 
   @override
   void initState() {
     super.initState();
-    _codeCtrl.text = widget.model.arbmagString;
+    _lastModelArbmag = widget.model.arbmagString;
+    _codeCtrl.text = _lastModelArbmag;
   }
 
   @override
   void didUpdateWidget(covariant _ArbmagCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_codeSynced || oldWidget.model.arbmagString != widget.model.arbmagString) {
-      _codeCtrl.text = widget.model.arbmagString;
-      _codeSynced = true;
+    if (!identical(oldWidget.model, widget.model)) {
+      _lastModelArbmag = widget.model.arbmagString;
+      _codeCtrl.text = _lastModelArbmag;
+      return;
+    }
+    final current = widget.model.arbmagString;
+    if (current != _lastModelArbmag) {
+      _lastModelArbmag = current;
+      _codeCtrl.text = current;
     }
   }
 
