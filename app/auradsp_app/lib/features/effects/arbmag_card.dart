@@ -531,9 +531,9 @@ class _ArbmagAdvanced extends StatelessWidget {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 2. 工具栏：[清空曲线] …右对齐 [应用] [导入] [粘贴]
+          // 2. 工具栏：[清空] [应用] [导入] [粘贴] 左对齐自动换行
           //    三枚动作按钮统一 30 高 / 12 号字 / 同内边距，文案精简；
-          //    窄屏放不下时整组按 Wrap 规则换行，仍保持右对齐。
+          //    窄屏放不下时按 Wrap 规则换行，按钮可整体流到第二行。
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: codeCtrl,
             builder: (context, value, _) {
@@ -544,7 +544,7 @@ class _ArbmagAdvanced extends StatelessWidget {
               return Wrap(
                 spacing: AuraSpace.sm,
                 runSpacing: AuraSpace.xs,
-                alignment: WrapAlignment.end,
+                alignment: WrapAlignment.start,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (m.arbmagString.isNotEmpty || codeCtrl.text.isNotEmpty)

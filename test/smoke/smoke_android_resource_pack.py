@@ -82,6 +82,24 @@ def main():
                 check("core 包 manifest 可解析", m.get("total_files", 0) > 0,
                       str(m.get("package_type")))
 
+    # 2b. MilkDrop 分类库必须与开发源同步：旧 core 包只含 3 个历史预设，
+    # Android 首启解包后会注册到 builtin_dirs，覆盖 Flutter 资产里的 87 个。
+    src_milk = os.path.join(ROOT, "assets", "milkdrop")
+    src_milk_count = sum(
+        1 for _r, _d, fs in os.walk(src_milk) for f in fs
+        if f.lower().endswith((".milk", ".milkdrop")))
+    if os.path.isfile(core) and src_milk_count:
+        with zipfile.ZipFile(core) as z:
+            zip_milk_count = sum(
+                1 for n in z.namelist()
+                if n.startswith("milkdrop/")
+                and n.lower().endswith((".milk", ".milkdrop")))
+        check(
+            "core 包 MilkDrop 预设与开发源同步",
+            zip_milk_count == src_milk_count,
+            f"zip={zip_milk_count} source={src_milk_count}",
+        )
+
     # 3. 打包边界：只走 AGP assets，不得回到 Flutter 全平台资产
     pubspec = read(os.path.join(APP, "pubspec.yaml"))
     asset_entries = [

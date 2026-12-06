@@ -1,0 +1,215 @@
+"""Android 签名状态与产物验签。
+
+设计口径（用户 2026-12-04 裁定）：
+
+- **缺签名环境变量时维持 Gradle 的静默回退**（release 构建落 debug 签名）。
+  本模块只负责如实报告，不把「缺密钥」升级成打包失败——本地验证需要它。
+- **但已签名产物的签名必须可验证**：apksigner/jarsigner 报告签名损坏时
+  打包失败；debug 证书只告警，并在清单里记明 `signing: debug`，避免
+  把调试包误当发布包。
+
+工具定位顺序：
+
+  APK  apksigner.jar（build-tools/<ver>/lib/apksigner.jar，java -jar 调用）
+       → PATH 上的 apksigner 可执行文件
+  AAB  jarsigner（JAVA_HOME/bin 或 PATH）
+
+找不到工具时返回 `available=False`，调用方按 WARN 处理；这与「密钥缺失
+静默回退」同属不阻塞口径，但会在日志/清单中留下明确证据。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from .. import paths
+
+SIGNING_ENV_VARS = (
+    "AURADSP_KEYSTORE",
+    "AURADSP_KEYSTORE_PASSWORD",
+    "AURADSP_KEY_ALIAS",
+    "AURADSP_KEY_PASSWORD",
+)
+
+DEBUG_DN_MARKER = "CN=Android Debug"
+
+
+@dataclass(frozen=True)
+class SignatureInfo:
+    """一次验签结论。`available=False` 表示工具缺失，不是签名无效。"""
+
+    available: bool
+    ok: bool
+    debug: bool = False
+    dn: str = ""
+    sha256: str = ""
+    detail: str = ""
+
+
+def signing_env_status(env: dict[str, str] | None = None) -> tuple[bool, list[str]]:
+    """返回 (四变量是否齐备, 缺失变量名列表)。"""
+    source = os.environ if env is None else env
+    missing = [name for name in SIGNING_ENV_VARS
+               if not (source.get(name) or "").strip()]
+    return (not missing, missing)
+
+
+def signing_env_detail(env: dict[str, str] | None = None) -> str:
+    complete, missing = signing_env_status(env)
+    if complete:
+        return "四变量齐备（release 使用正式签名）"
+    return ("缺 " + ", ".join(missing)
+            + "；Gradle 将回退 debug 签名（仅本地验证，发布产物必须带齐）")
+
+
+def find_android_sdk() -> Path | None:
+    """按 env → local.properties 的顺序定位 Android SDK。"""
+    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_SDK"):
+        raw = os.environ.get(name)
+        if raw:
+            p = Path(raw).expanduser()
+            if p.is_dir():
+                return p
+
+    local = paths.ANDROID_LOCAL_PROPERTIES
+    if local.is_file():
+        try:
+            text = local.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("sdk.dir="):
+                p = Path(line.split("=", 1)[1].strip()).expanduser()
+                if p.is_dir():
+                    return p
+    return None
+
+
+def _version_key(name: str) -> tuple[int, ...]:
+    return tuple(int(part) if part.isdigit() else 0
+                 for part in re.split(r"[.\-]", name))
+
+
+def _build_tools_dirs(sdk: Path | None = None) -> list[Path]:
+    sdk = sdk or find_android_sdk()
+    if sdk is None:
+        return []
+    root = sdk / "build-tools"
+    if not root.is_dir():
+        return []
+    return sorted((p for p in root.iterdir() if p.is_dir()),
+                  key=lambda p: _version_key(p.name), reverse=True)
+
+
+def find_java() -> str | None:
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        exe = Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java")
+        if exe.is_file():
+            return str(exe)
+    return shutil.which("java") or shutil.which("java.exe")
+
+
+def find_apksigner() -> list[str] | None:
+    """返回可直接拼到子进程前的命令前缀（java -jar … 或可执行文件）。"""
+    override = os.environ.get("AURADSP_APKSIGNER_JAR")
+    jar: Path | None = Path(override).expanduser() if override else None
+    if jar is not None and not jar.is_file():
+        jar = None
+    if jar is None:
+        for bt in _build_tools_dirs():
+            candidate = bt / "lib" / "apksigner.jar"
+            if candidate.is_file():
+                jar = candidate
+                break
+    if jar is not None:
+        java = find_java()
+        if java:
+            return [java, "-jar", str(jar)]
+        return None
+
+    exe = shutil.which("apksigner") or shutil.which("apksigner.bat")
+    return [exe] if exe else None
+
+
+def find_jarsigner() -> str | None:
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        exe = Path(java_home) / "bin" / ("jarsigner.exe" if os.name == "nt"
+                                         else "jarsigner")
+        if exe.is_file():
+            return str(exe)
+    return shutil.which("jarsigner") or shutil.which("jarsigner.exe")
+
+
+def _first_match(pattern: str, text: str) -> str:
+    m = re.search(pattern, text)
+    return m.group(1).strip() if m else ""
+
+
+def verify_apk(path: Path, tool: list[str] | None = None) -> SignatureInfo:
+    """调用 apksigner 验签 APK；工具缺失时 available=False。"""
+    tool = tool or find_apksigner()
+    if not tool:
+        return SignatureInfo(False, False, detail="apksigner 不可用（找不到 build-tools 或 java）")
+    r = subprocess.run([*tool, "verify", "--print-certs", str(path)],
+                       capture_output=True, text=True, errors="replace")
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode != 0:
+        return SignatureInfo(True, False, detail=out.strip()[:400])
+    dn = _first_match(r"Signer #1 certificate DN:\s*(.+)", out)
+    digest = _first_match(
+        r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
+    return SignatureInfo(
+        available=True,
+        ok=True,
+        debug=DEBUG_DN_MARKER in dn or DEBUG_DN_MARKER in out,
+        dn=dn,
+        sha256=digest.replace(":", "").lower(),
+    )
+
+
+def verify_aab(path: Path, tool: str | None = None) -> SignatureInfo:
+    """用 jarsigner 验签 AAB（AAB 是 JAR 签名，不是 APK v2/v3）。"""
+    tool = tool or find_jarsigner()
+    if not tool:
+        return SignatureInfo(False, False, detail="jarsigner 不可用（找不到 JDK）")
+    r = subprocess.run([tool, "-verify", "-verbose", "-certs", str(path)],
+                       capture_output=True, text=True, errors="replace")
+    out = (r.stdout or "") + (r.stderr or "")
+    unsigned = "jar is unsigned" in out.lower()
+    if r.returncode != 0 or unsigned:
+        detail = "jar is unsigned" if unsigned else out.strip()[:400]
+        return SignatureInfo(True, False, detail=detail)
+    dn = _first_match(r"X\.509,\s*(.+)", out)
+    return SignatureInfo(
+        available=True,
+        ok=True,
+        debug=DEBUG_DN_MARKER in out,
+        dn=dn,
+    )
+
+
+def verify_artifact(path: Path) -> SignatureInfo:
+    if path.suffix.lower() == ".aab":
+        return verify_aab(path)
+    return verify_apk(path)
+
+
+def describe(info: SignatureInfo) -> str:
+    if not info.available:
+        return f"未验签（{info.detail}）"
+    if not info.ok:
+        return f"验签失败（{info.detail}）"
+    if info.debug:
+        return "debug 签名（不可用于发布）"
+    who = info.dn or "正式证书"
+    if info.sha256:
+        return f"正式签名 {who}（SHA-256 {info.sha256[:16]}…）"
+    return f"正式签名 {who}"

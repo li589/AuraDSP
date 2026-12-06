@@ -1,9 +1,10 @@
-// MilkDrop 根目录装载：把"内置目录 + 用户目录"变成级联菜单能吃的树。
+// MilkDrop 内置根定位：找出安装后真正含脚本的 milkdrop/ 目录。
 //
 // 约定：
-//   · 内置根只读（`builtin == true`），来源是安装后的 milkdrop/ 目录；
-//   · 用户根可删（`builtin == false`），来源是记忆里的目录列表；
-//   · 不存在/为空的目录直接跳过——菜单里不出现点进去什么都没有的项。
+//   · 只读探测：清单声明 → 运行目录约定 → 内置脚本落盘处；
+//   · 不存在/为空的候选直接跳过，不把空目录交给扫描器；
+//   · 内置库的浏览与导入分类由底栏二级列表消费
+//     MilkdropPresetScanner.scanDirectory / scanUserDirectory 的结果。
 // 文件系统访问集中在这里，扫描规则仍在 MilkdropLibrary（纯函数、可单测）。
 
 import 'dart:io';
@@ -73,48 +74,5 @@ abstract final class MilkdropRoots {
       if (!root.isEmpty) return dir;
     }
     return null;
-  }
-
-  /// 组装根列表。[userDirs] 里重复/空白的项会被忽略。
-  static List<MilkdropFolder> build({
-    required String? builtinDir,
-    required Iterable<String> userDirs,
-    MilkdropLister lister = fileSystemLister,
-    String builtinRootLabel = builtinLabel,
-  }) {
-    final roots = <MilkdropFolder>[];
-
-    if (builtinDir != null && builtinDir.isNotEmpty) {
-      final root = MilkdropLibrary.scanFolder(
-        root: builtinDir,
-        label: builtinRootLabel,
-        builtin: true,
-        list: lister,
-      );
-      if (!root.isEmpty) roots.add(root);
-    }
-
-    final seen = <String>{};
-    for (final raw in userDirs) {
-      final dir = raw.trim();
-      if (dir.isEmpty || !seen.add(dir)) continue;
-      final root = MilkdropLibrary.scanFolder(
-        root: dir,
-        label: _labelOf(dir),
-        builtin: false,
-        list: lister,
-      );
-      if (!root.isEmpty) roots.add(root);
-    }
-    return roots;
-  }
-
-  /// 用户根的标签取目录名，取不到时退回全路径（至少能分辨）。
-  static String _labelOf(String dir) {
-    final parts = dir
-        .split(RegExp(r'[\\/]'))
-        .where((s) => s.isNotEmpty)
-        .toList();
-    return parts.isEmpty ? dir : parts.last;
   }
 }

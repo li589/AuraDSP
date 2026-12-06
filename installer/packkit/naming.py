@@ -116,6 +116,47 @@ class LinuxArtifactNames:
         return self.build(mode)
 
 
+# Android 产物模式（2026-12-04）：split APK / universal APK / AAB / KSU 模块。
+# 产物名与 installer/android/README.md、installer/docs/04 保持一致；
+# `ksu` 的版本来自 module.prop（模块独立版本线），不是 pubspec。
+ANDROID_MODES = ("arm64-v8a", "armeabi-v7a", "universal", "aab", "ksu")
+
+
+@dataclass(frozen=True)
+class AndroidArtifactNames:
+    """Android 产物命名。`tag` 形如 `v0.1.0`；KSU 版本来自 module.prop。
+
+    交付名 = 构建名：Android 产物直接面向侧载/商店，不存在 Windows 那种
+    「构建名带批次、交付名去批次」的改名需求。
+    """
+
+    version: str
+    tag: str
+    module_version: str = ""
+    module_code: str = ""
+
+    def build(self, mode: str) -> str:
+        if mode == "arm64-v8a":
+            return f"{PRODUCT}-{self.tag}-android-arm64-v8a.apk"
+        if mode == "armeabi-v7a":
+            return f"{PRODUCT}-{self.tag}-android-armeabi-v7a.apk"
+        if mode == "universal":
+            return f"{PRODUCT}-{self.tag}-android-universal.apk"
+        if mode == "aab":
+            return f"{PRODUCT}-{self.tag}.aab"
+        if mode == "ksu":
+            ver = self.module_version or self.tag
+            if not ver.startswith("v"):
+                ver = f"v{ver}"
+            code = self.module_code or "1"
+            return f"{PRODUCT}-KSU-{ver}-code{code}.zip"
+        raise ValueError(f"未知 Android 打包模式: {mode}")
+
+    def delivery(self, mode: str) -> str:
+        """Android 交付名 = 构建名（见类 docstring）。"""
+        return self.build(mode)
+
+
 def delivery_dirname(round_no: int) -> str:
     return f"deliver-r{round_no}"
 

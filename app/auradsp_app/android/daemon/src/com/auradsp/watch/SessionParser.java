@@ -1,0 +1,104 @@
+package com.auradsp.watch;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * `dumpsys media.audio_policy` Players 段解析（守护进程版）。
+ *
+ * 与 App 侧 SessionDump.kt 规则一致（两代格式），保持同步：
+ *  - API 29+：`Session Id: N UID: M ... Content type: X Usage: Y`
+ *  - API 33+：`Session ID: N; uid M; ... Content type: X Usage: Y`
+ * 另解析 allowPlaybackCapture/packageName 日志段，供 UI 标注。
+ */
+public final class SessionParser {
+
+    public static final class Entry {
+        public final int sessionId;
+        public final int uid;
+        public final String packageName;
+        public final String usage;
+        public final String contentType;
+        public final boolean captureAllowed;
+
+        Entry(int sessionId, int uid, String packageName, String usage,
+              String contentType, boolean captureAllowed) {
+            this.sessionId = sessionId;
+            this.uid = uid;
+            this.packageName = packageName;
+            this.usage = usage;
+            this.contentType = contentType;
+            this.captureAllowed = captureAllowed;
+        }
+    }
+
+    private static final Pattern SESSION =
+        Pattern.compile("Session Id:\\s*(\\d+)\\s+UID:\\s*(\\d+)[\\S\\s]*?Attributes:[\\S\\s]*?Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+    private static final Pattern SESSION_33 =
+        Pattern.compile("Session ID:\\s*(\\d+);\\s*uid\\s*(\\d+);[\\S\\s]*?Attributes:[\\S\\s]*?Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+    private static final Pattern CAPTURE_ALLOWED =
+        Pattern.compile("allowPlaybackCapture=(\\S+)(?:\\s*,).+packageName=(\\S+)");
+
+    private SessionParser() {
+    }
+
+    public static List<Entry> parse(String dump, int selfUid, Map<Integer, String> pkgOfUid) {
+        HashMap<String, Boolean> allowedByPkg = new HashMap<>();
+        Matcher am = CAPTURE_ALLOWED.matcher(dump);
+        while (am.find()) {
+            boolean allowed = am.group(1).trim().toLowerCase().equals("true");
+            String pkg = am.group(2).replaceFirst("^shared:", "");
+            allowedByPkg.put(pkg, allowed);
+        }
+
+        List<MatchResult> matches = new ArrayList<>();
+        Matcher m = SESSION.matcher(dump);
+        while (m.find()) matches.add(new MatchResult(m.group(1), m.group(2), m.group(3), m.group(4)));
+        if (matches.isEmpty()) {
+            m = SESSION_33.matcher(dump);
+            while (m.find()) matches.add(new MatchResult(m.group(1), m.group(2), m.group(3), m.group(4)));
+        }
+
+        LinkedHashMap<Integer, Entry> bySession = new LinkedHashMap<>();
+        for (MatchResult r : matches) {
+            Integer sid = parseInt(r.sid);
+            Integer uid = parseInt(r.uid);
+            if (sid == null || uid == null) continue;
+            if (uid == selfUid) continue;
+            String pkg = pkgOfUid.get(uid);
+            if (pkg == null) pkg = String.valueOf(uid);
+            Boolean allowed = allowedByPkg.get(pkg);
+            bySession.put(sid, new Entry(
+                sid, uid, pkg, r.usage, r.contentType,
+                allowed == null ? true : allowed));
+        }
+        return new ArrayList<>(bySession.values());
+    }
+
+    private static Integer parseInt(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static final class MatchResult {
+        final String sid;
+        final String uid;
+        final String contentType;
+        final String usage;
+
+        MatchResult(String sid, String uid, String contentType, String usage) {
+            this.sid = sid;
+            this.uid = uid;
+            this.contentType = contentType;
+            this.usage = usage;
+        }
+    }
+}

@@ -1,0 +1,733 @@
+# -*- coding: utf-8 -*-
+"""Android 效果库（libauradsp_effect.so）HAL 契约门禁（2026-12-05，审查 P0）。
+
+钉住 docs/20-执行/五域审查复核与修复计划-2026-12-05.md 的 T1/T2/T3：
+
+  A. 源码契约（任意平台，不依赖 NDK / adb）
+     A1 setParameter 显式接住 Parameter::specific 与 offload / sinkMetadata /
+        sourceMetadata，default 分支不再对非活动 tag 取 specific
+        （原先落进 __assert2，直接中止 hal_audio_default）；
+     A2 任何路径都不再从输出 FMQ 读取（本进程是它的生产者）；
+     A3 工作缓冲容量与单次读取量只由 registrar/DataPlaneLimits.h 决定；
+     A4 引擎包装只走带期望几何的 auradsp_process_geometry，open()/reset() 都
+        重新钉死打开宽度；
+     A5 channels.count / channels.mode 不经 named 参数面放行；
+     A6 open() 持锁时不再调用 close()（自锁），几何只接受 2/4/6/8；
+     A7 AidlEffectBase::open 先让引擎校验配置再分配资源，引擎打开后的三个
+        失败出口统一回收（此前失败后不关引擎、不清 FMQ / EventFlag）。
+     A8 锁模型（审查 T5）：mState 是原子量；工作线程的引擎处理与状态回写不在
+        控制面 mMutex 内，引擎处理在数据面 mDataMutex 的块内；RESET 的引擎重建
+        持 mDataMutex 且不持 mMutex；参数面转发引擎的调用在 mMutex 外；close()
+        不持 mMutex join，join 先于资源回收（2026-10-08 回归面）。
+  B. 主机夹具（有 C++ 编译器时；缺失则内部 SKIP）：直接编译
+     DataPlaneLimits.h，断言容量与分块规则，含「漏拍后可读量 2x」场景。
+  C. 反向自检：把修复前的源码形态喂给同一组检查，必须逐条报出。
+
+本门禁只做静态契约与纯计算夹具。活体行为分两层另设：引擎语义见
+smoke_geometry_pin.py，包装层（真实 AuradspEngine.cpp 接真实引擎产物）见
+smoke_android_hal_engine_host.py。
+
+用法：python test/smoke/smoke_android_hal_contract.py（退出码 0 = 全绿）
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HAL = os.path.join(ROOT, "core", "android", "hal")
+EFFECT_BASE = os.path.join(HAL, "src", "AidlEffectBase.cpp")
+EFFECT_BASE_H = os.path.join(HAL, "include", "registrar", "AidlEffectBase.h")
+ENGINE = os.path.join(HAL, "effect", "AuradspEngine.cpp")
+LIMITS_H = os.path.join(HAL, "include", "registrar", "DataPlaneLimits.h")
+STUB_IMPL = os.path.join(ROOT, "core", "android", "stubs", "stub_impl.cpp")
+EFFECT_CMAKE = os.path.join(HAL, "effect", "CMakeLists.txt")
+
+FAIL = []
+
+# 违反项代码 → 人读说明。顺序即输出顺序。
+VIOLATION_TEXT = {
+    "A1.no_specific_case": "setParameter 缺 case Parameter::specific",
+    "A1.ignored_tag": "setParameter 未显式接住 offload/sinkMetadata/sourceMetadata",
+    "A1.default_gets_specific": "setParameter default 分支对非活动 tag 取 specific（__assert2 中止进程）",
+    "A1.specific_not_forwarded": "setParameter 不再把 specific 转给 setParameterSpecific",
+    "A2.output_mq_read": "从输出 FMQ 读取（本进程是它的生产者，框架等待的产出会被丢弃）",
+    "A3.sizing_not_single_sourced": "工作缓冲容量未经 DataPlaneLimits.h 规则计算",
+    "A3.chunk_not_single_sourced": "单次读取量未经 DataPlaneLimits.h 规则计算",
+    "A3.unbounded_input_read": "输入 FMQ 仍按 availableToRead() 整量读进工作缓冲",
+    "A4.plain_process": "引擎包装仍调用无期望几何的 auradsp_process",
+    "A4.no_geometry_request": "open/reset 未请求并钉死引擎几何",
+    "A4.process_not_pinned": "process 未走带期望几何的 auradsp_process_geometry",
+    "A5.named_geometry_not_rejected": "channels.count/channels.mode 仍可经 named 参数面改写引擎几何",
+    "A6.open_calls_close": "open() 持锁调用 close()（非递归锁自锁）",
+    "A6.open_channel_range": "open() 未把几何限制在 2/4/6/8",
+    "A7.open_failure_cleanup": "AidlEffectBase::open 在引擎打开后的失败路径未回收资源，或引擎未先于资源打开",
+    "A8.state_atomic": "mState 不是 std::atomic<State>（控制面写、工作线程无锁读）",
+    "A8.worker_lock_spans_process": "processOnce 持 mMutex 期间调用引擎处理（慢参数调用会卡住音频）",
+    "A8.worker_lock_spans_status_write": "processOnce 持 mMutex 期间写状态队列（最长 50ms，卡住全部 binder 调用）",
+    "A8.process_outside_data_mutex": "引擎处理不在 mDataMutex 的「读-处理-写」块内（与 RESET 的引擎重建失去互斥）",
+    "A8.reset_not_data_excluded": "command(RESET) 的引擎重建不在 mDataMutex 内，或仍持 mMutex",
+    "A8.param_forward_under_control_mutex": "setParameter/getParameter 持 mMutex 转发引擎调用",
+    "A8.close_join_order": "close() 持 mMutex 时 join 工作线程，或 join 之前就回收资源（2026-10-08 死锁回归面）",
+    "A9.size_zero_guard": "ashmem_create_region 未提前拒绝 size==0（pwrite 偏移 size-1 回绕）",
+    "A9.file_fallback_guarded": "效果库构建仍可能回退到普通文件后备（框架 libfmq 会静默成 invalid efGroup）",
+    "A9.cmake_define": "effect/CMakeLists.txt 未给正式效果库定义 AURADSP_EFFECT_LIB",
+    "A10.width_not_single_sourced": "数据面宽度仍每块从 mCommon 现算，或 setParameter(common) 未告警宽度不符",
+}
+
+
+def check(name, cond, detail=""):
+    print(("PASS  " if cond else "FAIL  ") + name +
+          (("  " + detail) if detail and not cond else ""))
+    if not cond:
+        FAIL.append(name)
+
+
+def read(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def function_body(text, signature):
+    """返回以 signature 起始的函数定义（签名行到配对的右花括号）；找不到返回 None。"""
+    start = text.find(signature)
+    if start < 0:
+        return None
+    brace = text.find("{", start)
+    if brace < 0:
+        return None
+    depth = 0
+    for i in range(brace, len(text)):
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
+
+
+def blank_comments(text):
+    """把 // 与 /* */ 注释替换成等长空白：下标不变，注释里的括弧与调用不再干扰
+    花括号配对与调用点检索。字符串字面量原样跳过。"""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"' or ch == "'":
+            quote = ch
+            i += 1
+            while i < n and text[i] != quote:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = end
+        else:
+            i += 1
+    return "".join(out)
+
+
+def lock_scopes(body, mutex_name):
+    """body 内每一段持有 mutex_name 的区间 [起点, 终点)：从 lock_guard /
+    unique_lock 语句起，到它所在花括号块的右括号（在函数体直接加锁则到函数末尾）。
+    模板参数可省略（CTAD：std::lock_guard lg(mMutex);）。"""
+    scopes = []
+    pattern = (r"(?:lock_guard|unique_lock)(?:\s*<[^>]*>)?\s+\w+\s*\(\s*%s\s*\)"
+               % re.escape(mutex_name))
+    for m in re.finditer(pattern, body):
+        depth, opener, i = 0, -1, m.start() - 1
+        while i >= 0:
+            if body[i] == "}":
+                depth += 1
+            elif body[i] == "{":
+                if depth == 0:
+                    opener = i
+                    break
+                depth -= 1
+            i -= 1
+        if opener < 0:
+            scopes.append((m.start(), len(body)))
+            continue
+        depth, end = 0, len(body)
+        for j in range(opener, len(body)):
+            if body[j] == "{":
+                depth += 1
+            elif body[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        scopes.append((m.start(), end))
+    return scopes
+
+
+def held(at, scopes):
+    return any(start <= at < end for start, end in scopes)
+
+
+def a9_violations(stub_impl, effect_cmake):
+    """T10：stub 的 FMQ 后备必须失败关闭。"""
+    v = []
+    if not re.search(r"if\s*\(\s*size\s*==\s*0\s*\)\s*\{", stub_impl):
+        v.append("A9.size_zero_guard")
+    call_idx = stub_impl.find("file_backed_region(n, size);")
+    guard_open = stub_impl.rfind("#ifndef AURADSP_EFFECT_LIB", 0, call_idx) if call_idx >= 0 else -1
+    guard_close = stub_impl.find("#endif", call_idx) if call_idx >= 0 else -1
+    if call_idx < 0 or guard_open < 0 or guard_close < 0:
+        v.append("A9.file_fallback_guarded")
+    if "AURADSP_EFFECT_LIB=1" not in effect_cmake:
+        v.append("A9.cmake_define")
+    return v
+
+
+def a10_violations(effect_base_cpp, effect_base_h):
+    """T7 第二子项：数据面宽度以 open() 捕获的 mChannels 为单源。"""
+    v = []
+    process = function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or ""
+    if "mChannels" not in process:
+        v.append("A10.width_not_single_sourced")
+    if "mChannels" not in effect_base_h:
+        v.append("A10.width_not_single_sourced")
+    set_param = function_body(effect_base_cpp,
+                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    if not re.search(r"channelsNow\s*!=\s*mChannels", set_param):
+        v.append("A10.width_not_single_sourced")
+    return v
+
+
+def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
+    """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
+    v = []
+
+    set_param = function_body(effect_base_cpp,
+                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    if not re.search(r"case\s+Parameter::specific\s*:", set_param):
+        v.append("A1.no_specific_case")
+    if not all(re.search(r"case\s+Parameter::%s\s*:" % tag, set_param)
+               for tag in ("offload", "sinkMetadata", "sourceMetadata")):
+        v.append("A1.ignored_tag")
+    tail = re.search(r"default\s*:(.*)$", set_param, re.S)
+    if tail and "get<Parameter::specific>" in tail.group(1):
+        v.append("A1.default_gets_specific")
+    if "setParameterSpecific(in_param.get<Parameter::specific>())" not in set_param:
+        v.append("A1.specific_not_forwarded")
+
+    if re.search(r"mOutputMQ\s*->\s*read\s*\(", effect_base_cpp):
+        v.append("A2.output_mq_read")
+
+    if "dataPlaneWorkFloats(" not in effect_base_cpp or (
+            limits_h and "dataPlaneWorkFloats(" not in limits_h):
+        v.append("A3.sizing_not_single_sourced")
+    if "dataPlaneChunkFloats(" not in effect_base_cpp or (
+            limits_h and "dataPlaneChunkFloats(" not in limits_h):
+        v.append("A3.chunk_not_single_sourced")
+    if re.search(r"mInputMQ\s*->\s*read\s*\(\s*mWorkBuffer\.data\(\)\s*,\s*"
+                 r"mInputMQ\s*->\s*availableToRead\s*\(\s*\)\s*\)", effect_base_cpp):
+        v.append("A3.unbounded_input_read")
+
+    if re.search(r"\bauradsp_process\s*\(", engine_cpp):
+        v.append("A4.plain_process")
+    if "auradsp_request_geometry(" not in engine_cpp:
+        v.append("A4.no_geometry_request")
+    process_body = function_body(engine_cpp, "void AuradspEngine::process(") or ""
+    pinned_everywhere = all(
+        "pinGeometryLocked(" in (function_body(engine_cpp, sig) or "")
+        for sig in ("bool AuradspEngine::open(", "void AuradspEngine::reset()"))
+    if ("auradsp_process_geometry(" not in process_body or
+            "mPinned" not in process_body or not pinned_everywhere):
+        v.append("A4.process_not_pinned")
+
+    set_named = function_body(engine_cpp, "bool AuradspEngine::setNamedParam(") or ""
+    if ("isPinnedGeometryId(" not in set_named or
+            not all('"%s"' % pid in engine_cpp
+                   for pid in ("channels.count", "channels.mode"))):
+        v.append("A5.named_geometry_not_rejected")
+
+    open_body = function_body(engine_cpp, "bool AuradspEngine::open(") or ""
+    if re.search(r"(?<![A-Za-z_])close\s*\(\s*\)\s*;", open_body):
+        v.append("A6.open_calls_close")
+    if not all(tok in open_body for tok in ("channels != 2", "channels != 4",
+                                            "channels != 6", "channels != 8")):
+        v.append("A6.open_channel_range")
+
+    # A7：AidlEffectBase::open 在引擎打开之后的三个失败出口（FMQ 无效、EventFlag
+    # 创建失败、初始 specific 被拒）都必须回收资源；引擎打开挪到分配之前。
+    base_open = function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or ""
+    engine_open_at = base_open.find("mEngine->open(")
+    first_alloc_at = base_open.find("make_shared<StatusMQ>")
+    if (base_open.count("releaseResourcesLocked();") < 3 or engine_open_at < 0 or
+            first_alloc_at < 0 or engine_open_at > first_alloc_at):
+        v.append("A7.open_failure_cleanup")
+
+    # A8：锁模型（审查 T5）。控制面 mMutex 与数据面 mDataMutex 分工：
+    #   - 工作线程的音频路径（引擎处理、状态回写）不得在 mMutex 内；
+    #   - 引擎处理必须在 mDataMutex 的块内，RESET 的引擎重建同样且不持 mMutex；
+    #   - 参数面转发引擎的调用在 mMutex 外；
+    #   - close() 不持 mMutex join，且 join 先于资源回收（2026-10-08 回归面）。
+    if not re.search(r"std::atomic\s*<\s*State\s*>\s+mState", effect_base_h):
+        v.append("A8.state_atomic")
+    process_once = blank_comments(
+        function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
+    control_in_worker = lock_scopes(process_once, "mMutex")
+    data_in_worker = lock_scopes(process_once, "mDataMutex")
+    process_calls = [m.start() for m in re.finditer(r"mEngine\s*->\s*process\s*\(", process_once)]
+    if not process_calls or any(held(at, control_in_worker) for at in process_calls):
+        v.append("A8.worker_lock_spans_process")
+    status_writes = [m.start() for m in re.finditer(r"->\s*writeBlocking\s*\(", process_once)]
+    if not status_writes or any(held(at, control_in_worker) for at in status_writes):
+        v.append("A8.worker_lock_spans_status_write")
+    if not process_calls or any(not held(at, data_in_worker) for at in process_calls):
+        v.append("A8.process_outside_data_mutex")
+    command_body = blank_comments(
+        function_body(effect_base_cpp, "AidlEffectBase::command(CommandId in_commandId)") or "")
+    resets = [m.start() for m in re.finditer(r"mEngine\s*->\s*reset\s*\(", command_body)]
+    if (not resets or any(not held(at, lock_scopes(command_body, "mDataMutex"))
+                          for at in resets)
+            or any(held(at, lock_scopes(command_body, "mMutex")) for at in resets)):
+        v.append("A8.reset_not_data_excluded")
+    for signature, forward in (
+            ("AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
+            ("AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
+        body = blank_comments(function_body(effect_base_cpp, signature) or "")
+        calls = [m.start() for m in re.finditer(forward, body)]
+        if not calls or any(held(at, lock_scopes(body, "mMutex")) for at in calls):
+            v.append("A8.param_forward_under_control_mutex")
+    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    joins = [m.start() for m in re.finditer(r"mThread\s*\.\s*join\s*\(", close_body)]
+    releases = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(|deleteEventFlag\s*\(", close_body)]
+    if (not joins or any(held(at, lock_scopes(close_body, "mMutex")) for at in joins)
+            or any(rel < max(joins) for rel in releases)):
+        v.append("A8.close_join_order")
+
+    # 去重并保持声明顺序
+    seen = set(v)
+    return [code for code in VIOLATION_TEXT if code in seen]
+
+
+def source_contract():
+    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, LIMITS_H, STUB_IMPL, EFFECT_CMAKE):
+        check("源码存在 %s" % os.path.relpath(path, ROOT).replace(os.sep, "/"),
+              os.path.isfile(path), path)
+    if FAIL:
+        return
+    found = violations(read(EFFECT_BASE), read(ENGINE), read(LIMITS_H), read(EFFECT_BASE_H))
+    found += a9_violations(read(STUB_IMPL), read(EFFECT_CMAKE))
+    found += a10_violations(read(EFFECT_BASE), read(EFFECT_BASE_H))
+    for code in VIOLATION_TEXT:
+        check("HAL 源码契约 %s" % code, code not in found,
+              VIOLATION_TEXT[code])
+
+
+# T10 修复前的 stub 形态（244ae184：无 size 守卫、文件后备无宏守卫）与 CMake。
+PRE_FIX_STUB = r'''
+int ashmem_create_region(const char* name, size_t size) {
+    const char* n = name ? name : "spike_ashmem";
+    int fd = memfd_create(n, MFD_CLOEXEC);
+    char zero = 0;
+    pwrite(fd, &zero, 1, static_cast<off_t>(size - 1));
+    fd = file_backed_region(n, size);
+    if (fd >= 0) return fd;
+    return -1;
+}
+'''
+PRE_FIX_CMAKE = r'''
+add_library(auradsp_effect SHARED ${AIDL_GEN_SOURCES})
+'''
+
+# 修复前的源码形态（节选自 244ae184，去掉与本检查无关的行）。
+PRE_FIX_EFFECT_BASE = r'''
+::ndk::ScopedAStatus AidlEffectBase::setParameter(const Parameter& in_param) {
+    std::lock_guard lg(mMutex);
+    switch (in_param.getTag()) {
+        case Parameter::deviceDescription:
+            break;  // accepted, ignored
+        default:
+            return setParameterSpecific(in_param.get<Parameter::specific>());
+    }
+    return ::ndk::ScopedAStatus::ok();
+}
+::ndk::ScopedAStatus AidlEffectBase::command(CommandId in_commandId) {
+        case CommandId::RESET:
+            if (mState != State::INIT) {
+                mEngine->reset();
+                if (mInputMQ) mInputMQ->read(mWorkBuffer.data(), mInputMQ->availableToRead());
+                if (mOutputMQ) mOutputMQ->read(mWorkBuffer.data(), mOutputMQ->availableToRead());
+            }
+}
+void AidlEffectBase::open(const Parameter::Common& common) {
+    mStatusMQ = std::make_shared<StatusMQ>(1, true);
+    if (!mEngine->open(48000, 2, 1024)) return ::ndk::ScopedAStatus::ok();
+    mWorkBuffer.resize(std::max(inFloats, outFloats));
+}
+::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,
+                                                  Parameter* _aidl_return) {
+    std::lock_guard lg(mMutex);
+    auto st = getParameterSpecific(in_paramId, &specific);
+}
+void AidlEffectBase::processOnce() {
+    uint32_t efState = 0;
+    if (!mEfGroup || ::android::OK != mEfGroup->wait(kEventFlagDataMqNotEmpty, &efState,
+                                                     kEfWaitTimeoutNs, true)) {
+        return;
+    }
+    std::lock_guard lg(mMutex);
+    if (mState != State::PROCESSING && mState != State::DRAINING) return;
+    while (mState == State::PROCESSING || mState == State::DRAINING) {
+        if (!mInputMQ->read(mWorkBuffer.data(), chunk)) break;
+        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), chunk / safeCh, safeCh);
+        if (!mOutputMQ->write(mWorkBuffer.data(), chunk)) break;
+    }
+    /* Bounded: must never hold mMutex forever. */
+    mStatusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs);
+}
+::ndk::ScopedAStatus AidlEffectBase::close() {
+    {
+        std::lock_guard lg(mMutex);
+        if (mState == State::INIT) {
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+        }
+        mState = State::INIT;
+    }
+    if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);
+    if (mThread.joinable()) mThread.join();
+    std::lock_guard lg(mMutex);
+    if (mEfGroup) {
+        EventFlag::deleteEventFlag(&mEfGroup);
+        mEfGroup = nullptr;
+    }
+    return ::ndk::ScopedAStatus::ok();
+}
+'''
+# 修复前的成员声明（244ae184 的 AidlEffectBase.h）：一把锁、非原子的状态。
+PRE_FIX_EFFECT_BASE_H = r'''
+    std::mutex mMutex;
+    State mState = State::INIT;
+'''
+PRE_FIX_ENGINE = r'''
+bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
+    if (channels < 1 || channels > AURADSP_CH_MAX) {
+        return false;
+    }
+    if (mHandle) close();
+    return true;
+}
+void AuradspEngine::process(const float* in, float* out, size_t frames, int channels) {
+    auradsp_process(mHandle, in, out, static_cast<int>(frames));
+}
+void AuradspEngine::reset() {
+    if (fresh) {
+        auradsp_destroy(mHandle);
+        mHandle = fresh;
+    }
+}
+bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {
+    return setEngineParam(id, value, static_cast<uint32_t>(bytes));
+}
+'''
+EXPECTED_REVERSE = [
+    "A1.no_specific_case",
+    "A1.ignored_tag",
+    "A1.default_gets_specific",
+    "A2.output_mq_read",
+    "A3.sizing_not_single_sourced",
+    "A3.chunk_not_single_sourced",
+    "A3.unbounded_input_read",
+    "A4.plain_process",
+    "A4.no_geometry_request",
+    "A4.process_not_pinned",
+    "A5.named_geometry_not_rejected",
+    "A6.open_calls_close",
+    "A6.open_channel_range",
+    "A7.open_failure_cleanup",
+    # A8.close_join_order 不在其中：244ae184 的 close() 顺序本来就对，它是防回归项。
+    "A8.state_atomic",
+    "A8.worker_lock_spans_process",
+    "A8.worker_lock_spans_status_write",
+    "A8.process_outside_data_mutex",
+    "A8.reset_not_data_excluded",
+    "A8.param_forward_under_control_mutex",
+]
+
+
+FIXED_EFFECT_BASE = (
+    '::ndk::ScopedAStatus AidlEffectBase::setParameter(const Parameter& in_param) {\n'
+    '        case Parameter::offload:\n'
+    '        case Parameter::sinkMetadata:\n'
+    '        case Parameter::sourceMetadata:\n'
+    '        case Parameter::specific:\n'
+    '            return setParameterSpecific(in_param.get<Parameter::specific>());\n'
+    '        default:\n'
+    '            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);\n'
+    '}\n'
+    '::ndk::ScopedAStatus AidlEffectBase::open(const Parameter::Common& common) {\n'
+    '    if (!mEngine->open(48000, 2, 1024)) return ::ndk::ScopedAStatus::ok();\n'
+    '    mStatusMQ = std::make_shared<StatusMQ>(1, true);\n'
+    '    if (!mStatusMQ->isValid()) { releaseResourcesLocked(); return st; }\n'
+    '    if (!mEfGroup) { releaseResourcesLocked(); return st; }\n'
+    '    if (!st.isOk()) { releaseResourcesLocked(); return st; }\n'
+    '    size_t workFloats, engineBlockFloats;\n'
+    '    dataPlaneWorkFloats(1024, 1024, 2, 2, &workFloats, &engineBlockFloats);\n'
+    '    dataPlaneChunkFloats(inAvailNow, outRoomNow, mWorkBuffer.size(), mEngineBlockFloats, 2);\n'
+    '}\n'
+    # A8：修复后的锁模型形态。
+    '::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,\n'
+    '                                                  Parameter* _aidl_return) {\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        _aidl_return->set<Parameter::common>(mCommon);\n'
+    '    }\n'
+    '    auto st = getParameterSpecific(in_paramId, &specific);\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n'
+    'void AidlEffectBase::processOnce() {\n'
+    '    {\n'
+    '        /* 持 mMutex 只为拷贝句柄 {随即释放}。 */\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        inputMQ = mInputMQ;\n'
+    '        outputMQ = mOutputMQ;\n'
+    '        statusMQ = mStatusMQ;\n'
+    '    }\n'
+    '    while (mState == State::PROCESSING || mState == State::DRAINING) {\n'
+    '        std::lock_guard data(mDataMutex);\n'
+    '        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(), chunk / safeCh, 2);\n'
+    '        if (!outputMQ->write(mWorkBuffer.data(), chunk)) break;\n'
+    '    }\n'
+    '    if (!statusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs)) return;\n'
+    '}\n'
+    '::ndk::ScopedAStatus AidlEffectBase::command(CommandId in_commandId) {\n'
+    '    case CommandId::RESET: {\n'
+    '        std::shared_ptr<DataMQ> inputMQ;\n'
+    '        {\n'
+    '            std::lock_guard lg(mMutex);\n'
+    '            inputMQ = mInputMQ;\n'
+    '        }\n'
+    '        {\n'
+    '            std::lock_guard data(mDataMutex);\n'
+    '            mEngine->reset();\n'
+    '            drainInputQueue(inputMQ.get());\n'
+    '        }\n'
+    '        break;\n'
+    '    }\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n'
+    '::ndk::ScopedAStatus AidlEffectBase::close() {\n'
+    '    EventFlag* efGroup = nullptr;\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        mState = State::INIT;\n'
+    '        efGroup = mEfGroup;\n'
+    '    }\n'
+    '    if (efGroup) efGroup->wake(kEventFlagDataMqNotEmpty);\n'
+    '    if (mThread.joinable()) mThread.join();\n'
+    '    {\n'
+    '        std::lock_guard lg(mMutex);\n'
+    '        releaseResourcesLocked();\n'
+    '    }\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n')
+FIXED_EFFECT_BASE_H = (
+    '    std::mutex mMutex;\n'
+    '    std::mutex mDataMutex;\n'
+    '    std::atomic<State> mState{State::INIT};\n')
+# 2026-10-08 那次死锁的形态：持 mMutex join。A8.close_join_order 必须抓住它。
+DEADLOCK_CLOSE = (
+    '::ndk::ScopedAStatus AidlEffectBase::close() {\n'
+    '    std::lock_guard lg(mMutex);\n'
+    '    mState = State::INIT;\n'
+    '    if (mThread.joinable()) mThread.join();\n'
+    '    releaseResourcesLocked();\n'
+    '    return ::ndk::ScopedAStatus::ok();\n'
+    '}\n')
+FIXED_ENGINE = (
+    'bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {\n'
+    '    if (channels != 2 && channels != 4 && channels != 6 && channels != 8) return false;\n'
+    '    closeLocked();\n'
+    '    if (!pinGeometryLocked(channels)) return false;\n'
+    '}\n'
+    'void AuradspEngine::process(const float* in, float* out, size_t frames, int channels) {\n'
+    '    auradsp_process_geometry(mHandle, in, out, static_cast<int>(frames), &mPinned);\n'
+    '}\n'
+    'void AuradspEngine::reset() {\n'
+    '    if (!pinGeometryLocked(mChannels)) return;\n'
+    '}\n'
+    'bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {\n'
+    '    if (isPinnedGeometryId(id)) return false;\n'
+    '    return true;\n'
+    '}\n'
+    'bool pinGeometryLocked(int channels) {\n'
+    '    auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), 0, &generation);\n'
+    '}\n'
+    'bool isPinnedGeometryId(const char* id) {\n'
+    '    return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;\n'
+    '}\n')
+
+
+def reverse_self_check():
+    """门禁对修复前形态必须逐条报出，否则说明检查是空转。"""
+    found = violations(PRE_FIX_EFFECT_BASE, PRE_FIX_ENGINE, "", PRE_FIX_EFFECT_BASE_H)
+    check("反向自检：修复前形态命中全部违反项", found == EXPECTED_REVERSE,
+          "got=%s" % found)
+    fixed = violations(FIXED_EFFECT_BASE, FIXED_ENGINE,
+                       "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
+    check("反向自检：修复后形态零违反", fixed == [], "got=%s" % fixed)
+    deadlock = violations(DEADLOCK_CLOSE + FIXED_EFFECT_BASE, FIXED_ENGINE,
+                          "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
+    check("反向自检：持 mMutex join 的 close 被抓住", "A8.close_join_order" in deadlock,
+          "got=%s" % deadlock)
+    pre9 = a9_violations(PRE_FIX_STUB, PRE_FIX_CMAKE)
+    check("反向自检：修复前 stub/CMake 命中 A9 全部",
+          sorted(pre9) == sorted(["A9.size_zero_guard", "A9.file_fallback_guarded",
+                                  "A9.cmake_define"]), "got=%s" % pre9)
+    pre10 = a10_violations(PRE_FIX_EFFECT_BASE, PRE_FIX_EFFECT_BASE_H)
+    check("反向自检：修复前宽度现算命中 A10", "A10.width_not_single_sourced" in pre10,
+          "got=%s" % pre10)
+
+
+NATIVE = r'''
+#include <algorithm>
+#include <cstdio>
+#include "registrar/DataPlaneLimits.h"
+
+using namespace jamesdsp::registrar;
+
+static int failures = 0;
+static void check(const char* name, bool ok) {
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", name);
+    if (!ok) ++failures;
+}
+
+int main() {
+    // 立体声、输入输出同为 1024 帧：两条 FMQ 各 2048 float 的 2 倍。
+    size_t work = 0, block = 0;
+    check("sizing 1024fx2 ok", dataPlaneWorkFloats(1024, 1024, 2, 2, &work, &block));
+    check("work buffer = 2x max(in,out)", work == 4096);
+    check("engine block = inFrames*inCh", block == 2048);
+
+    // 修复前的规则：chunk = min(可读, 可写)，缓冲只有 1x。漏拍后可读 2x 即越界。
+    check("pre-fix rule overflows the 1x buffer in a backlog",
+          std::min<size_t>(4096, 4096) > 2048);
+
+    // 漏拍：可读 2x、可写 2x -> 单次只取一个引擎块，由外层循环分两次消化。
+    check("backlog capped to one engine block",
+          dataPlaneChunkFloats(4096, 4096, work, block, 2) == 2048);
+    check("normal one-block read", dataPlaneChunkFloats(2048, 4096, work, block, 2) == 2048);
+    check("out-room limited", dataPlaneChunkFloats(4096, 1000, work, block, 2) == 1000);
+    check("odd availability floors to whole frames",
+          dataPlaneChunkFloats(1501, 4096, work, block, 2) == 1500);
+    check("sub-frame availability yields 0 (loop exits, no spin)",
+          dataPlaneChunkFloats(1, 4096, work, block, 2) == 0);
+    check("empty input yields 0", dataPlaneChunkFloats(0, 4096, work, block, 2) == 0);
+    check("zero channels yields 0 (no division)", dataPlaneChunkFloats(4096, 4096, work, block, 0) == 0);
+
+    // 不变量：任意可读/可写下，读取量整帧、不超过较小者、不超过 min(缓冲, 引擎块)。
+    bool inv = true;
+    for (size_t a = 0; a <= 3 * block; a += 7)
+        for (size_t r = 0; r <= 3 * block; r += 11)
+            for (size_t ch : {2u, 4u, 6u, 8u}) {
+                const size_t c = dataPlaneChunkFloats(a, r, work, block, ch);
+                inv = inv && c % ch == 0 && c <= a && c <= r && c <= work && c <= block;
+            }
+    check("invariants over an availability grid", inv);
+
+    // RESET 排空模型：按缓冲分块读，有界且必然终止。
+    size_t avail = 2 * block, reads = 0, largest = 0;
+    while (avail) {
+        const size_t n = std::min(avail, work);
+        largest = std::max(largest, n);
+        avail -= n;
+        ++reads;
+    }
+    check("reset drain bounded by the work buffer", largest <= work);
+    check("reset drain terminates", reads >= 1 && reads <= 2);
+
+    // 其它几何
+    size_t w6 = 0, b6 = 0;
+    check("sizing 512fx6 ok", dataPlaneWorkFloats(512, 512, 6, 6, &w6, &b6));
+    check("sizing 512fx6 values", w6 == 6144 && b6 == 3072);
+    check("6ch backlog capped", dataPlaneChunkFloats(6144, 6144, w6, b6, 6) == 3072);
+    size_t wa = 0, ba = 0;
+    check("sizing 512f in / 1024f out ok", dataPlaneWorkFloats(512, 1024, 2, 2, &wa, &ba));
+    check("asymmetric frames: work follows the larger side, block follows input",
+          wa == 4096 && ba == 1024);
+    size_t wmax = 0, bmax = 0;
+    check("sizing accepts the 16384-frame ceiling",
+          dataPlaneWorkFloats(16384, 16384, 8, 8, &wmax, &bmax) && wmax == 262144 && bmax == 131072);
+
+    // 越界拒绝，且不写出参
+    size_t sentinel = 12345;
+    check("rejects frames above the engine ceiling",
+          !dataPlaneWorkFloats(16385, 1024, 2, 2, &sentinel, &sentinel) && sentinel == 12345);
+    check("rejects zero frames",
+          !dataPlaneWorkFloats(0, 1024, 2, 2, &sentinel, &sentinel) && sentinel == 12345);
+    check("rejects negative frames",
+          !dataPlaneWorkFloats(1024, -1, 2, 2, &sentinel, &sentinel) && sentinel == 12345);
+    check("rejects 9 channels",
+          !dataPlaneWorkFloats(1024, 1024, 9, 2, &sentinel, &sentinel) && sentinel == 12345);
+    check("rejects 0 channels",
+          !dataPlaneWorkFloats(1024, 1024, 2, 0, &sentinel, &sentinel) && sentinel == 12345);
+    check("rejects null out-params", !dataPlaneWorkFloats(1024, 1024, 2, 2, nullptr, &sentinel));
+
+    std::printf(failures ? "NATIVE DATA PLANE FAILURES: %d\n" : "NATIVE DATA PLANE ALL PASS\n",
+                failures);
+    return failures ? 1 : 0;
+}
+'''
+
+
+def native_fixture():
+    cxx = shutil.which("g++") or shutil.which("clang++") or shutil.which("c++")
+    if not cxx:
+        print("SKIP  主机 C++ 编译器不可用，DataPlaneLimits 夹具未编译")
+        return
+    with tempfile.TemporaryDirectory(prefix="auradsp_hal_contract_") as td:
+        src = os.path.join(td, "data_plane_limits.cpp")
+        exe = os.path.join(td, "data_plane_limits.exe")
+        with open(src, "w", encoding="utf-8", newline="\n") as f:
+            f.write(NATIVE)
+        build = subprocess.run(
+            [cxx, "-std=c++17", "-Wall", "-Werror", "-I", os.path.join(HAL, "include"),
+             src, "-o", exe], capture_output=True, text=True, timeout=120)
+        if build.stdout:
+            sys.stdout.write(build.stdout)
+        if build.stderr:
+            sys.stderr.write(build.stderr)
+        check("DataPlaneLimits 夹具可编译", build.returncode == 0,
+              "rc=%d" % build.returncode)
+        if build.returncode != 0:
+            return
+        run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+        sys.stdout.write(run.stdout)
+        if run.stderr:
+            sys.stderr.write(run.stderr)
+        check("DataPlaneLimits 夹具 rc=0", run.returncode == 0,
+              "rc=%d" % run.returncode)
+
+
+def main():
+    source_contract()
+    reverse_self_check()
+    native_fixture()
+    print("----")
+    if FAIL:
+        print("FAIL  smoke_android_hal_contract: %d 项未通过" % len(FAIL))
+        for name in FAIL:
+            print("      - " + name)
+        return 1
+    print("smoke_android_hal_contract: all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

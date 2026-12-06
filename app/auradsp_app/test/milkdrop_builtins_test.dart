@@ -5,25 +5,28 @@
 //  1. 声明表三只参数互异（回落渲染口径）；
 //  2. parseFile 对 builtin id 返回声明参数（不再塌默认）；
 //  3. resolveFilePath 单一解析口：非内置直通、内置拼落盘路径；
-//  4. ensureStaged 把三份真 .milk 资产落盘，且落盘文件按标准键
-//     （fDecay / nWaveMode）解析出的参数与声明表一致。
+//  4. ensureStaged 把整个分类库的真 .milk 资产递归落盘，三只历史
+//     内置预设按标准键解析出的参数仍与声明表一致。
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_builtins.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
+import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('内置 MilkDrop 预设（r65）', () {
-    test('声明表三只参数互异', () {
+    test('声明表保留三个历史 id 且统一 Aura 署名', () {
       final ps = MilkdropPreset.builtInPresets;
       expect(ps.length, 3);
       expect(ps.map((p) => p.filePath).toSet().length, 3);
-      expect(ps.map((p) => p.decay).toSet().length, 3);
-      expect(ps.map((p) => p.waveMode).toSet().length, 3);
+      expect(ps.every((p) => p.author == 'Aura Project'), isTrue);
+      // 重做后三者都是 comp shader 场景，标称参数相同但文件构图不同。
+      expect(ps.map((p) => p.decay).toSet().length, 1);
+      expect(ps.map((p) => p.waveMode).toSet().length, 1);
       for (final p in ps) {
         expect(MilkdropPreset.isBuiltinPath(p.filePath), isTrue);
       }
@@ -51,20 +54,86 @@ void main() {
         MilkdropPreset.resolveFilePath(r'C:\presets\x.milk'),
         r'C:\presets\x.milk',
       );
-      MilkdropPreset.builtinDir = 'D:${Platform.pathSeparator}stage';
-      expect(
-        MilkdropPreset.resolveFilePath('builtin:bio_pulsar'),
-        'D:${Platform.pathSeparator}stage${Platform.pathSeparator}'
-        'bio_pulsar.milk',
-      );
-      MilkdropPreset.builtinDir = null;
+      final stage = Directory.systemTemp.createTempSync('auradsp_resolve_');
+      try {
+        MilkdropPreset.builtinDir = stage.path;
+        expect(
+          MilkdropPreset.resolveFilePath('builtin:bio_pulsar'),
+          '${stage.path}${Platform.pathSeparator}bio_pulsar.milk',
+          reason: '平铺旧布局存在时优先命中',
+        );
+        final category = Directory(
+          '${stage.path}${Platform.pathSeparator}02_beat',
+        )..createSync();
+        final migrated = File(
+          '${category.path}${Platform.pathSeparator}bio_pulsar.milk',
+        )..writeAsStringSync('[preset00]\n');
+        expect(
+          MilkdropPreset.resolveFilePath('builtin:bio_pulsar'),
+          migrated.path,
+          reason: '分类化后按文件名递归定位旧 builtin id',
+        );
+      } finally {
+        MilkdropPreset.builtinDir = null;
+        if (stage.existsSync()) stage.deleteSync(recursive: true);
+      }
     });
 
-    test('ensureStaged 落盘三份真 .milk 且参数与声明一致', () async {
+    test('ensureStaged 递归落盘整个分类库且历史参数一致', () async {
       await MilkdropBuiltinStaging.ensureStaged();
       final dir = MilkdropPreset.builtinDir;
       expect(dir, isNotNull);
       expect(dir, ConfigManager.path('milkdrop_builtins'));
+
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final assets = manifest
+          .listAssets()
+          .where((p) => p.startsWith('assets/milkdrop/'))
+          .where((p) => p.toLowerCase().endsWith('.milk'))
+          .toList();
+      expect(assets.length, greaterThanOrEqualTo(87));
+      final staged = Directory(dir!)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.milk'))
+          .length;
+      expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
+      expect(
+        Directory('$dir${Platform.pathSeparator}01_cosmic').existsSync(),
+        isTrue,
+      );
+      expect(
+        Directory('$dir${Platform.pathSeparator}12_mono').existsSync(),
+        isTrue,
+      );
+
+      final contents = <String>{};
+      for (final asset in assets) {
+        final rel = asset.substring('assets/milkdrop/'.length);
+        final file = File(
+          '$dir${Platform.pathSeparator}${rel.replaceAll('/', Platform.pathSeparator)}',
+        );
+        expect(file.existsSync(), isTrue, reason: rel);
+        final text = file.readAsStringSync();
+        expect(text, contains('[preset00]'), reason: rel);
+        expect(text, contains('author=Aura Project'), reason: rel);
+        expect(text, contains('per_frame_1='), reason: rel);
+        expect(contents.add(text), isTrue, reason: '预设内容不得重复：$rel');
+        expect(
+          MilkdropPreset.parseFile(file.path).hasCustomEquations,
+          isTrue,
+          reason: rel,
+        );
+      }
+
+      // 分类目录落盘后，扫描器应恢复 12 个分类与全部脚本。
+      final scanned = MilkdropPresetScanner.scanDirectory(dir);
+      expect(scanned, hasLength(assets.length));
+      expect(
+        scanned.map((p) => p.category.split('/').first).toSet(),
+        hasLength(12),
+      );
+
       for (final declared in MilkdropPreset.builtInPresets) {
         final resolved = MilkdropPreset.resolveFilePath(declared.filePath);
         final file = File(resolved);
@@ -98,9 +167,9 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().trim(), '2');
+        expect(stamp.readAsStringSync().trim(), '4');
         // 哨兵：戳有效时二次落盘不得重写任何文件。
-        final target = File('$dirPath${sep}cosmic_warp.milk');
+        final target = File('$dirPath${sep}01_cosmic${sep}cosmic_warp.milk');
         await target.writeAsString('sentinel');
         MilkdropBuiltinStaging.debugResetLatch();
         await MilkdropBuiltinStaging.ensureStaged();

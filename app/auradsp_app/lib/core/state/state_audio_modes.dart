@@ -34,14 +34,27 @@ extension AudioModesState on AppModel {
     // 关掉（UI 里它们的开关已置灰），离开时按快照恢复。快照只在进入时
     // 建立，重复点选同一模式不会重复关闭/恢复。
     final wasSystemFx = audioMode == AndroidProcessingMode.systemFx.id;
-    if (rootEffectAttached && !enteringRoot) {
-      unawaited(_detachRootEffectQuiet());
+    if (!enteringRoot) {
+      if (rootEffectAttached) {
+        unawaited(_detachRootEffectQuiet());
+      } else {
+        // 作废尚未完成的 attach 请求，避免切出后异步完成又改写状态
+        _rootEffectOpGen++;
+      }
     }
-    if (systemFxAttached && !enteringSystemFx) {
-      unawaited(_detachSystemFxQuiet());
+    if (!enteringSystemFx) {
+      if (systemFxAttached) {
+        unawaited(_detachSystemFxQuiet());
+      } else {
+        _systemFxOpGen++;
+      }
     }
-    if (captureOn && (enteringRoot || enteringSystemFx)) {
-      unawaited(_stopCaptureQuiet());
+    if (enteringRoot || enteringSystemFx) {
+      if (captureOn || _captureStarting) {
+        unawaited(_stopCaptureQuiet());
+      } else {
+        _captureOpGen++;
+      }
     }
     if (audioMode == 'sysapo' && valid != 'sysapo') {
       if (apoDetachBlocking) return; // 卸载在途：吞掉反复切换

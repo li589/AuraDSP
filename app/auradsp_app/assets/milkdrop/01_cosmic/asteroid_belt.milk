@@ -1,0 +1,49 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9590 + 2.4000)*0.37); q6=0.5+0.5*cos((time * 0.9590 + 2.4000)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 g = float2(12.0, 6.8);
+comp_4=`float2 id = floor(uv * g);
+comp_5=`float2 gv = frac(uv * g) - 0.5;
+comp_6=`float h = frac(sin(dot(id, float2(41.7, 289.1))) * 43758.5453);
+comp_7=`float fall = frac((time * 0.9590 + 2.4000) * (0.10 + h * 0.16) + h * 7.0);
+comp_8=`gv.y += 0.45 - fall * 0.9;
+comp_9=`float a = h * 6.2831853 + (time * 0.9590 + 2.4000) * (0.8 + h);
+comp_10=`float cs = cos(a);
+comp_11=`float sn = sin(a);
+comp_12=`gv = float2(gv.x * cs - gv.y * sn, gv.x * sn + gv.y * cs);
+comp_13=`float2 box = abs(gv) - float2(0.025 + h * 0.025, 0.055 + h * 0.045);
+comp_14=`float piece = step(max(box.x, box.y), 0.0);
+comp_15=`float3 c1 = float3(1.0000, 0.5500, 0.2500);
+comp_16=`float3 c2 = float3(0.9500, 0.2500, 0.5500);
+comp_17=`ret = float3(0.003, 0.005, 0.009) + lerp(c1, c2, h) * piece * (0.55 + q1 * 0.45);
+comp_18=`}

@@ -131,14 +131,14 @@ if(EXISTS "${AURADSP_PLUGIN_HOST_X86}")
     COMPONENT Runtime)
 endif()
 
-# 声学资源包（与 Windows 侧同一清单）：安装到 bundle 根 resources/
-# （ResourceLocator 按 exe 旁 resources/ 探测）。资源计划 P1
+# 声学资源包（与 Windows 侧同一清单，含 MilkDrop 分类库）：安装到
+# bundle 根 resources/（ResourceLocator 按 exe 旁 resources/ 探测）。资源计划 P1
 # （2026-11-12）：与 Windows 同口径全量存在性安装，不再写死
 # convolver 3/8 分类子集；完整性由打包期资源合并（pack.sh
 # --resources）与发行档位（标准 full / 轻量 light）负责。
 set(AURADSP_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets")
 if(EXISTS "${AURADSP_ASSETS_DIR}/manifest.json")
-  foreach(_auradsp_res_dir convolver ddc liveprog plugins)
+  foreach(_auradsp_res_dir convolver ddc liveprog plugins milkdrop)
     if(EXISTS "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}")
       install(DIRECTORY "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}"
         DESTINATION "${CMAKE_INSTALL_PREFIX}/resources"

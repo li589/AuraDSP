@@ -374,8 +374,8 @@ class _InfoBadgeState extends State<InfoBadge> {
     final touch = context.usesTouchInput;
     _centerX = _origin.dx +
         (touch ? widget.size / 2 : box.size.width / 2);
-    _badgeTop = _origin.dy +
-        (touch ? (box.size.height - widget.size) / 2 : 0);
+    // 非触屏下圆点也垂直居中于容器；仅按 0 算顶部会让垂直气泡上下距离差 8px。
+    _badgeTop = _origin.dy + (box.size.height - widget.size) / 2;
     _badgeBottom = _badgeTop + widget.size;
     _screen = MediaQuery.sizeOf(context);
     _maxW = math.min(widget.maxWidth, _screen.width - _margin * 2).toDouble();

@@ -11,10 +11,11 @@
   6. 引擎在 Android 上按抓取率建（不许沿用用户配置的 44.1k/96k：
      抓 48k 喂 96k 引擎会整体变调）；
   7. 捕获态只认原生推送，Dart 侧不轮询；无捕获能力的平台落 Null 端口。
-  8. 独占模式（B5a）：媒体压零 + 处理音走 STREAM_NOTIFICATION（S1 定稿，
-     无障碍流在本代 Android 别名到音乐流已判死）；前置检查不满足必须回落
-     混音；原音量持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；
-     音量键增量镜像到通知流。
+  8. 独占模式（B5a，2026-12-04 重做）：媒体压零 + 处理音优先走
+     STREAM_NOTIFICATION，DND/通知流不可用时走 STREAM_ALARM；前置不满足
+     不得静默回落混音（会双重音频），必须如实提示并拒绝独占；原音量
+     持久化 + 四条恢复路径（停止/销毁/泵异常/下次启动）；音量键增量镜像
+     到目标流后压回 0。
   9. Shizuku 模式（B5b）：SDK 依赖与 provider 声明；包可见性（queries）与
      uid→包名 shell 回退；会话表双代格式解析；per-app 白名单经
      addMatchingUid 下发（且不得与 excludeUid 混用——API 禁止）。
@@ -194,13 +195,14 @@ def main():
         "android.permission.MODIFY_AUDIO_SETTINGS" in manifest,
     )
     check(
-        "独占前置检查：铃声正常 + 通知未静音 + 通知音量 > 0",
-        "RINGER_MODE_NORMAL" in exclusive
-        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive
-        and "getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0" in exclusive,
+        "独占前置检查：媒体音量 > 0 + 通知/闹钟流可用（DND 走闹钟）",
+        "getStreamVolume(AudioManager.STREAM_MUSIC) > 0" in exclusive
+        and "chooseOutput" in exclusive
+        and "STREAM_ALARM" in exclusive
+        and "isStreamMute(AudioManager.STREAM_NOTIFICATION)" in exclusive,
     )
     check(
-        "独占输出走 USAGE_NOTIFICATION（无障碍流别名到音乐流，不得回退）",
+        "独占输出优先 USAGE_NOTIFICATION（DND/静音时降级闹钟流）",
         "USAGE_NOTIFICATION" in service and "USAGE_ACCESSIBILITY" not in service,
     )
     check(
@@ -220,9 +222,10 @@ def main():
         "restoreOnLaunch" in exclusive and "restoreOnLaunch" in activity,
     )
     check(
-        "音量键镜像：媒体增量转通知流后压回 0",
-        "volume-key mirror" in exclusive
-        and "setStreamVolume(AudioManager.STREAM_NOTIFICATION" in exclusive,
+        "音量键镜像：媒体增量转目标流后压回 0",
+        "exclusive volume-key mirror" in exclusive
+        and "STREAM_NOTIFICATION, targetVol" in exclusive
+        and "STREAM_MUSIC, 0" in exclusive,
     )
     check(
         "授权框返回后原生复核前置条件（期间铃声可能已变）",
@@ -241,8 +244,8 @@ def main():
         activity.count('"exclusive" to') >= 2 and "'exclusive'" in capture,
     )
     check(
-        "Dart 独占回落混音如实提示",
-        "已改用混音输出" in state_android,
+        "Dart 独占不可用如实提示（不静默回落混音）",
+        "独占不可用" in state_android and "exclusive_unavailable" in state_android,
     )
 
     # 9. Shizuku 模式（B5b）
@@ -327,9 +330,10 @@ def main():
         and "a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" in root_bridge,
     )
     check(
-        "RootEffectBridge 单例句柄 + 释放路径（detach/setEnabled/status 齐全）",
-        all(k in root_bridge for k in ("fun attach", "fun detach", "fun setEnabled", "fun status"))
-        and "releaseLocked" in root_bridge,
+        "RootEffectBridge 多句柄 + 释放路径（detach/detachSession/setEnabled/status 齐全）",
+        all(k in root_bridge for k in ("fun attach", "fun detach", "fun detachSession", "fun setEnabled", "fun status"))
+        and "releaseHandleLocked" in root_bridge
+        and "LinkedHashMap<Int, AudioEffect>" in root_bridge,
     )
     check(
         "通道两端一致（com.auradsp/root_effect）",
@@ -449,6 +453,89 @@ def main():
         "Root 活体信号并入 liveSpectrum（频谱/可视化不判空闲）",
         "rootEffectAttached;" in state_dart
         and "engineState == 0 && !rootEffectAttached" in state_dart,
+    )
+
+    # 13. Root 增强模式（B5d）：per-session attach + 名单直通（2026-12-05）
+    # 2026-12-06 后台修正：App 退后台 UID cgroup 被 OEM 冻结（do_freezer_trap），
+    # 进程内轮询不成立；会话对账与效果句柄下沉到独立 root 守护进程
+    # （app_process + assets/watch_daemon.dex），App 仅经抽象 socket 交互。
+    settings_ui = read(
+        os.path.join(LIB, "features", "settings", "settings_audio_tab.dart"))
+    l10n_zh = read(os.path.join(LIB, "l10n", "app_zh.arb"))
+    daemon_src = os.path.join(APP, "android", "daemon", "src", "com", "auradsp", "watch")
+    daemon_core = read(os.path.join(daemon_src, "EffectCore.java"))
+    daemon_main = read(os.path.join(daemon_src, "WatchDaemon.java"))
+    watch_client = read(os.path.join(KOTLIN, "WatchDaemonClient.kt"))
+    watch_dex = os.path.join(ANDROID, "assets", "watch_daemon.dex")
+    check(
+        "Kotlin 多句柄会话桥：句柄表 + detachSession + su 会话枚举",
+        "LinkedHashMap<Int, AudioEffect>" in root_bridge
+        and "fun detachSession" in root_bridge
+        and "fun sessions(" in root_bridge
+        and "dumpsys media.audio_policy" in root_bridge,
+    )
+    check(
+        "Root 守护进程源码：守望循环 + 参数缓存回放 + 名单规则",
+        "auradsp-watch" in daemon_main
+        and "WATCH_INTERVAL_MS = 2000L" in daemon_main
+        and "if (e.sessionId <= 0) continue" in daemon_main
+        and "!allowed.contains(e.uid)" in daemon_main
+        and "core.attach(sid, 0)" in daemon_main
+        and "lastSetParams" in daemon_core
+        and "replayParamsLocked" in daemon_core
+        and "do_freezer_trap" in daemon_main,  # 背景动机留痕（防误删注释）
+    )
+    check(
+        "守护进程 dex 资产在位（app_process CLASSPATH 可加载）",
+        os.path.exists(watch_dex)
+        and open(watch_dex, "rb").read(4) == b"dex\n",
+    )
+    check(
+        "dex 构建脚本在位（android/daemon 源码 → assets）",
+        os.path.exists(os.path.join(ROOT, "tools", "bin", "build_watch_dex.py")),
+    )
+    check(
+        "通道两侧一致：sessions / detachSession / 守护六通道",
+        '"sessions"' in activity
+        and '"detachSession"' in activity
+        and '"watchStart"' in activity
+        and '"watchStop"' in activity
+        and '"watchUids"' in activity
+        and '"watchStatus"' in activity
+        and '"watchSetParam"' in activity
+        and '"watchGetParam"' in activity
+        and "ensureAndStart" in watch_client
+        and "app_process /system/bin" in watch_client
+        and "sessions" not in watch_client
+        and "Future<List<RootSessionInfo>?> sessions" in root_port
+        and "Future<bool> detachSession" in root_port
+        and "Future<bool> startWatcher" in root_port
+        and "Future<RootEnhancedStatus?> watcherStatus" in root_port
+        and "'watchStart'" in root_impl
+        and "'watchStatus'" in root_impl
+        and "'watchSetParam'" in root_impl
+        and "_enhanced ? 'watchSetParam' : 'setParam'" in root_impl,
+    )
+    check(
+        "电源语义：守护 start/stop + 前台 2s 读缓存刷新 + 重启对齐",
+        "_rootEnhancedUiRefreshMs = 2000" in state_android
+        and "startWatcher(config.androidCaptureUids)" in state_android
+        and ".watcherStatus()" in state_android
+        and "stopWatcher()" in state_android
+        and "updateWatcherUids(sel)" in state_android
+        and "adoptWatchDaemonIfRunning" in state_android,
+    )
+    check(
+        "UI 磁贴可选 + 增强名单块（共用 androidCaptureUids）",
+        "androidModeEnhancedDesc" in settings_ui
+        and "_rootEnhancedListBlock" in settings_ui
+        and "toggleProcessingUid" in settings_ui
+        and "rootEnhanced) return false" not in settings_ui,
+    )
+    check(
+        "增强模式副标题已开放语义（非待开放）",
+        "androidModeEnhancedDesc" in l10n_zh
+        and "待开放" not in l10n_zh.split("androidModeEnhancedDesc")[1][:80],
     )
 
     print()

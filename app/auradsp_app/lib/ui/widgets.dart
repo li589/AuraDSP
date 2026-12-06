@@ -385,8 +385,9 @@ class MasterStatusConsole extends StatelessWidget {
     final (statusText, ledColor) = switch (engineState) {
       2 => ('DSP FAULT', p.error),
       _ when bypass => ('DSP BYPASS', p.warning),
-      0 => ('DSP STANDBY', p.textDim),
-      _ => live ? ('DSP ACTIVE', p.success) : ('DSP STANDBY', p.textDim),
+      // 活体信号优先于 engineState==0（Android system_fx / root_classic 本地引擎不接线）。
+      _ when live => ('DSP ACTIVE', p.success),
+      _ => ('DSP STANDBY', p.textDim),
     };
 
     final latColor = LatencyPresenter.color(latencyMs, p);

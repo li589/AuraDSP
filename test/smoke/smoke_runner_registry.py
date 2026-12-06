@@ -8,8 +8,11 @@ PLATFORM_ANY 里逐字重复登记了两遍。本门禁钉死：
 
 1. test/smoke/ 下每个 smoke_*.py 都必须出现在 smoke_files 里；
 2. smoke_files 里每个 smoke_*.py 条目都必须在磁盘上存在；
-3. PLATFORM_ANY / PLATFORM_WINDOWS 的成员必须全部在 smoke_files 里；
-4. smoke_files 无重复条目；PLATFORM_ANY 字面量无重复登记。
+3. PLATFORM_ANY / PLATFORM_WINDOWS / ANDROID_SMOKES 的成员必须全部在
+   smoke_files 里；
+4. smoke_files 无重复条目；PLATFORM_ANY 字面量无重复登记；
+5. ANDROID_SMOKES 必须是 PLATFORM_ANY 的子集（它们是主机可跑的静态门禁，
+   不能借 Android 分组把 Linux CI 的覆盖偷偷跳过）。
 
 纯源码/文件系统检查，任意平台可跑。
 """
@@ -48,12 +51,14 @@ def main():
         name = getattr(node.targets[0], "id", "")
         if name == "smoke_files" and isinstance(node.value, ast.List):
             smoke_files = _str_elts(node.value)
-        elif name in ("PLATFORM_ANY", "PLATFORM_WINDOWS") \
+        elif name in ("PLATFORM_ANY", "PLATFORM_WINDOWS", "ANDROID_SMOKES") \
                 and isinstance(node.value, ast.Set):
             platform_sets[name] = _str_elts(node.value)
 
-    check("runner 可解析且三份清单齐全",
-          smoke_files is not None and len(platform_sets) == 2)
+    check("runner 可解析且四份清单齐全",
+          smoke_files is not None
+          and {"PLATFORM_ANY", "PLATFORM_WINDOWS", "ANDROID_SMOKES"}
+          <= set(platform_sets))
     if smoke_files is None:
         return 1
     listed = set(smoke_files)
@@ -74,6 +79,11 @@ def main():
               f"dup={[m for m in set(members) if members.count(m) > 1]}")
     check("smoke_files 无重复条目", len(smoke_files) == len(listed),
           f"dup={[m for m in listed if smoke_files.count(m) > 1]}")
+    if "ANDROID_SMOKES" in platform_sets and "PLATFORM_ANY" in platform_sets:
+        outside_any = sorted(set(platform_sets["ANDROID_SMOKES"])
+                             - set(platform_sets["PLATFORM_ANY"]))
+        check("ANDROID_SMOKES 均为 PLATFORM_ANY（不得借分组跳过 Linux CI）",
+              not outside_any, f"outside={outside_any}")
 
     if failures:
         print(f"smoke_runner_registry: {len(failures)} FAIL")

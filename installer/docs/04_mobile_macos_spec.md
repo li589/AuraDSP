@@ -2,7 +2,7 @@
 
 本文档涵盖移动端（Android）与苹果桌面端（macOS）的标准打包、代码签名、分包与产物输出规格。
 
-> **状态：预留规格（不在当前发行范围）**。正式发行范围为 Windows + Linux（2026-11-06 owner 裁定，见 [01_distribution_architecture.md](01_distribution_architecture.md) 发布总则）；Android 为研究验证线、macOS 未实现。本文保留作未来立项时的规格参考，文内产物与流程不代表已交付能力。
+> **状态（2026-12-04）**：Android 发版工具链已落地（`installer/android/pack.py` + `installer/packkit/android/`，`release.py --platform android`，CI J9），真机安装/播放验收待做；macOS 仍为预留规格、未实现。正式发行平台见 [01_distribution_architecture.md](01_distribution_architecture.md) 发布总则。
 
 ---
 
@@ -17,29 +17,41 @@ Android 平台的构建依托 Flutter 与 Gradle 体系。所有生成的安装�
 | `dist/AuraDSP-v<ver>-android-armeabi-v7a.apk` | 单架构 APK | 老旧 32 位设备与老款车载系统 |
 | `dist/AuraDSP-v<ver>-android-universal.apk` | 通用胖 APK | GitHub Releases 供用户直接侧载（Sideloading），包含所有架构 |
 | `dist/AuraDSP-v<ver>.aab` | Android App Bundle | Google Play 官方分发包（应用商店自动按设备拆分下发） |
+| `dist/AuraDSP-KSU-v<module_ver>-code<code>.zip` | KSU 模块 | Root 模式效果库注册（可选；版本线取自 `core/android/ksu_module/module.prop`） |
 
 ### 1.2 签名与密钥管理 (Signing & Keystore)
-1. **构建配置文件**：`app/auradsp_app/android/key.properties`。
-2. **密钥环境变量**（严禁将私钥凭证硬编码入 Git 仓库）：
-   ```properties
-   storePassword=${ANDROID_KEYSTORE_PASSWORD}
-   keyPassword=${ANDROID_KEY_PASSWORD}
-   keyAlias=${ANDROID_KEY_ALIAS}
-   storeFile=certs/android/release.keystore
-   ```
-3. **ProGuard / R8 混淆规则**：
+1. **不读 `key.properties`**：release 签名由 Gradle 直接读四个环境变量
+   （`app/auradsp_app/android/app/build.gradle.kts`）：
+   `AURADSP_KEYSTORE`、`AURADSP_KEYSTORE_PASSWORD`、`AURADSP_KEY_ALIAS`、
+   `AURADSP_KEY_PASSWORD`。
+2. **缺一即回退 debug 签名**（用户 2026-12-04 裁定）：本地验证可用，
+   `pack.py` 只告警并在 `android-manifest.txt` 标注 `signing: debug`；
+   发布产物必须带齐四项。签名损坏（`apksigner` / `jarsigner` 非零）仍失败。
+3. **私钥不入库**：`.gitignore` 忽略 `*.keystore`、`*.jks`、
+   `key.properties`；CI 只做 debug 签名，不接触发布密钥。
+4. **ProGuard / R8 混淆规则**：
    - 保持 C++ JNI / FFI 导出符号不被混淆。
    - 保持音频核心数据类序列化字段不被擦除。
 
 ### 1.3 命令行触发规格 (Pack Commands)
 ```bash
-# 生成 Universal APK 与 AAB 并自动移动到 dist/
-cd app/auradsp_app
-flutter build apk --release --split-per-abi
-flutter build apk --release # 通用包
-flutter build appbundle --release
-# 后续由 installer/android/pack.py 将 build/app/outputs/... 归集到 dist/
+# 构建 + 归集（split/universal/AAB + 可选 KSU）
+python installer/android/pack.py --build
+python installer/android/pack.py --build --ksu require
+
+# 只归集现有构建产物 / 只推演
+python installer/android/pack.py
+python installer/android/pack.py --what-if
+
+# 统一发布编排（单档位 release，归集到 deliver-rNN）
+python installer/release.py --platform android --round 1 --build
 ```
+
+`pack.py` 默认输出 `dist/android/`，并生成 `SHA256SUMS.txt`（小写/LF）与
+`android-manifest.txt`。归集前校验：ABI 与文件名一致、三个自家 `.so` 齐全、
+`PT_LOAD` 对齐 ≥ 0x4000（Android 15+ 16KB 页）、KSU zip 结构/版本一致。
+CI J9（`build-app-android`）按同一口径构建三形态、跑 `pack.py` 验签与结构
+校验，并上传 artifacts（`retention-days: 7`）。
 
 ---
 

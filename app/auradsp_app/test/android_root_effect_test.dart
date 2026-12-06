@@ -6,6 +6,7 @@
 //   2. attach 成功 → powerOn 亮、旁路放开；关闭 → detach + 旁路收回；
 //   3. attach 失败按短码提示，不留"开关亮着却没处理"的假象；
 //   4. 模式切走 Root → 自动释放效果（不留系统级处理悬挂）。
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:auradsp_app/core/android_processing_mode.dart';
@@ -21,6 +22,9 @@ class _FakeRootEffect implements RootEffectPort {
   int attachCalls = 0;
   int detachCalls = 0;
   int lastSession = -1;
+  final List<int> attachSessions = [];
+  final List<int> detachedSessions = [];
+  List<RootSessionInfo> sessionList = const [];
   final List<bool> enabledCalls = [];
   final List<MapEntry<String, List<int>>> paramCalls = [];
 
@@ -31,6 +35,7 @@ class _FakeRootEffect implements RootEffectPort {
   Future<RootEffectAttachResult> attach({int session = 0, int priority = 0}) async {
     attachCalls++;
     lastSession = session;
+    attachSessions.add(session);
     return result;
   }
 
@@ -38,6 +43,15 @@ class _FakeRootEffect implements RootEffectPort {
   Future<void> detach() async {
     detachCalls++;
   }
+
+  @override
+  Future<bool> detachSession(int session) async {
+    detachedSessions.add(session);
+    return true;
+  }
+
+  @override
+  Future<List<RootSessionInfo>?> sessions() async => sessionList;
 
   @override
   Future<bool> setEnabled(bool enabled) async {
@@ -56,6 +70,35 @@ class _FakeRootEffect implements RootEffectPort {
 
   @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;
+
+  bool watcherStartOk = true;
+  bool watcherStarted = false;
+  List<int> watcherUids = const [];
+  int stopWatcherCalls = 0;
+  int updateUidsCalls = 0;
+  RootEnhancedStatus? enhancedStatus;
+
+  @override
+  Future<bool> startWatcher(List<int> uids) async {
+    watcherStarted = watcherStartOk;
+    if (watcherStartOk) watcherUids = List.of(uids);
+    return watcherStartOk;
+  }
+
+  @override
+  Future<void> updateWatcherUids(List<int> uids) async {
+    updateUidsCalls++;
+    watcherUids = List.of(uids);
+  }
+
+  @override
+  Future<void> stopWatcher() async {
+    stopWatcherCalls++;
+    watcherStarted = false;
+  }
+
+  @override
+  Future<RootEnhancedStatus?> watcherStatus() async => enhancedStatus;
 }
 
 AppModel _model(_FakeRootEffect root) {
@@ -128,7 +171,7 @@ void main() {
     expect(model.takeNotice(), isNotNull);
   });
 
-  test('增强模式未开放 → 不调 attach', () async {
+  test('增强模式无活跃会话 → 待命（不 attach session 0），电源亮', () async {
     final root = _FakeRootEffect();
     final model = _model(root);
     addTearDown(model.dispose);
@@ -137,8 +180,68 @@ void main() {
         rootAvailable: true, moduleInstalled: true);
 
     await model.togglePower();
-    expect(root.attachCalls, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(root.watcherStarted, isTrue);
+    expect(root.attachSessions, isEmpty);
+    expect(model.rootEffectAttached, isTrue);
+    expect(model.powerOn, isTrue);
+
+    await model.togglePower();
+    expect(root.stopWatcherCalls, greaterThanOrEqualTo(1));
+    expect(root.detachCalls, 1);
     expect(model.rootEffectAttached, isFalse);
+  });
+
+  test('增强模式：守望名单 + 状态刷新（已接入计数来自原生缓存）', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    addTearDown(model.dispose);
+    model.audioMode = 'root_enhanced';
+    model.androidModeProbe = const ModeProbeResult(
+        rootAvailable: true, moduleInstalled: true);
+    model.config.androidCaptureUids = [401];
+    root.enhancedStatus = const RootEnhancedStatus(
+      watching: true,
+      attached: [71],
+      sessions: [
+        RootSessionInfo(
+            sessionId: 71,
+            uid: 401,
+            packageName: 'app.a',
+            usage: 'MEDIA',
+            captureAllowed: true),
+      ],
+    );
+
+    await model.togglePower();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(root.watcherUids, [401]);
+    expect(model.rootEnhancedSessionCount, 1);
+    expect(model.rootSessions, hasLength(1));
+    expect(model.powerOn, isTrue);
+
+    // 名单变更即时推送守望（无需等下一轮）
+    model.toggleProcessingUid(402);
+    expect(root.updateUidsCalls, 1);
+    expect(root.watcherUids, [401, 402]);
+
+    await model.togglePower();
+    expect(root.stopWatcherCalls, greaterThanOrEqualTo(1));
+    expect(root.detachCalls, 1);
+  });
+
+  test('增强模式守望启动失败（模块缺失）→ 不亮电源、如实提示', () async {
+    final root = _FakeRootEffect()..watcherStartOk = false;
+    final model = _model(root);
+    addTearDown(model.dispose);
+    model.audioMode = 'root_enhanced';
+    model.androidModeProbe = const ModeProbeResult(
+        rootAvailable: true, moduleInstalled: true);
+
+    await model.togglePower();
+    expect(model.rootEffectAttached, isFalse);
+    expect(model.powerOn, isFalse);
+    expect(model.takeNotice(), isNotNull);
   });
 
   test('模式切走 Root → 自动 detach', () async {
@@ -195,4 +298,86 @@ void main() {
   test('Root viz 短帧 → 拒绝（不污染显示面）', () {
     expect(VizWire.rootFrameToWire(Uint8List(512)), isNull);
   });
+
+  test('异步 attach 期间切走模式：过期回调不得恢复挂载态且补调 detach', () async {
+    final gate = Completer<void>();
+    final slowRoot = _DelayedAttachRootEffect(gate.future);
+    final model = AppModel(
+      testing: true,
+      rootEffect: slowRoot,
+    )..audioMode = AndroidProcessingMode.rootClassic.id;
+    addTearDown(model.dispose);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+
+    final toggling = model.togglePower();
+    await Future<void>.delayed(Duration.zero);
+    // attach 还在等待时用户切走模式
+    model.setAudioMode('rootless');
+    gate.complete();
+    await toggling;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(model.rootEffectAttached, isFalse);
+    expect(slowRoot.detachCalls, greaterThanOrEqualTo(1));
+  });
+
+  test('切出再切回并重新 attach：过期 detach 不得误关新会话', () async {
+    final detachGate = Completer<void>();
+    final slowDetachRoot = _DelayedDetachRootEffect(detachGate.future);
+    final model = _model(slowDetachRoot);
+    addTearDown(model.dispose);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    // 切走发起异步 detach，随即切回 Root 并再次 attach
+    model.setAudioMode('rootless');
+    model.audioMode = AndroidProcessingMode.rootClassic.id;
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    // 较早的 detach 此时才完成，不得把新会话置成未挂载
+    detachGate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(model.rootEffectAttached, isTrue);
+  });
+
+  test('AppModel.dispose() 自动 detach 仍在运行的 Root 效果', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    model.androidModeProbe =
+        const ModeProbeResult(rootAvailable: true, moduleInstalled: true);
+    await model.togglePower();
+    expect(model.rootEffectAttached, isTrue);
+
+    model.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(root.detachCalls, 1);
+  });
+}
+
+class _DelayedAttachRootEffect extends _FakeRootEffect {
+  _DelayedAttachRootEffect(this.delay);
+  final Future<void> delay;
+
+  @override
+  Future<RootEffectAttachResult> attach({int session = 0, int priority = 0}) async {
+    attachCalls++;
+    await delay;
+    return result;
+  }
+}
+
+class _DelayedDetachRootEffect extends _FakeRootEffect {
+  _DelayedDetachRootEffect(this.delay);
+  final Future<void> delay;
+
+  @override
+  Future<void> detach() async {
+    detachCalls++;
+    await delay;
+  }
 }

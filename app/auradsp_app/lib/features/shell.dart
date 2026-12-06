@@ -1236,9 +1236,8 @@ class _TopBar extends StatelessWidget {
       listenable: model,
       builder: (_, _) => StateBadge(
         engineState: model.engineState,
-        // 系统全局模式：本地引擎不接线，用 systemFxAttached 作为活体信号，
-        // 避免顶栏显示「旁路」而实际在处理。
-        bypass: model.bypass && !model.systemFxAttached,
+        // 与主电源（model.powerOn）严格相反：主电源灭则顶栏显旁路，主电源亮则显处理中/空闲。
+        bypass: !model.powerOn,
         live: model.liveSpectrum || model.systemFxAttached,
       ),
     );
@@ -1246,10 +1245,10 @@ class _TopBar extends StatelessWidget {
       listenable: model,
       builder: (_, _) => MasterStatusConsole(
         engineState: model.engineState,
-        bypass: model.bypass,
-        live: model.liveSpectrum,
+        bypass: !model.powerOn,
+        live: model.liveSpectrum || model.systemFxAttached,
         latencyMs: model.latencyMs,
-        onToggleBypass: () => model.toggleBypass(),
+        onToggleBypass: () => model.togglePower(),
         onRefreshLatency: () => model.refreshAllComponentLatencies(),
       ),
     );

@@ -386,5 +386,34 @@ void main() {
       expect(fake.startCalls, 0);
       expect(m.captureOn, isFalse);
     });
+
+    test('正常从通知栏停捕获（error=null）：captureOn 归零且回置 bypass=true', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      await m.togglePower();
+      expect(m.captureOn, isTrue);
+      expect(m.bypass, isFalse);
+
+      fake.push(const CaptureStatus(false, null, exclusive: false));
+      await Future<void>.delayed(Duration.zero);
+      expect(m.captureOn, isFalse);
+      expect(m.bypass, isTrue);
+    });
+
+    test('AppModel.dispose() 释放仍在运行的捕获', () async {
+      final fake = _FakeCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      m.engineHandle = 0x1234;
+      await m.togglePower();
+      expect(m.captureOn, isTrue);
+      final beforeStop = fake.stopCalls;
+
+      m.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(m.captureOn, isFalse);
+      expect(fake.stopCalls, greaterThan(beforeStop));
+    });
   });
 }

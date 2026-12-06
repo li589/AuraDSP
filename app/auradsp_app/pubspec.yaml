@@ -35,7 +35,19 @@ flutter:
   assets:
     - assets/presets/defaults.json
     - assets/presets/factory/
-    - assets/milkdrop/
+    # Flutter 的目录声明不递归：12 个分类子目录必须逐项列出。
+    - assets/milkdrop/01_cosmic/
+    - assets/milkdrop/02_beat/
+    - assets/milkdrop/03_neon/
+    - assets/milkdrop/04_geometry/
+    - assets/milkdrop/05_fluid/
+    - assets/milkdrop/06_aurora/
+    - assets/milkdrop/07_fractal/
+    - assets/milkdrop/08_minimal/
+    - assets/milkdrop/09_particles/
+    - assets/milkdrop/10_retro/
+    - assets/milkdrop/11_dream/
+    - assets/milkdrop/12_mono/
     - assets/presets/plugin_tables.json
     - assets/tray_icon.ico
     - assets/tray_icon.png

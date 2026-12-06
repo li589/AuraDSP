@@ -467,7 +467,6 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
                     onOpenDrawer: () {},
                     milkdropPresets: MilkdropPreset.builtInPresets,
                     onSelectMilkdropPreset: (p) => selectedPreset = p,
-                    isProjectMNativeActive: false,
                   ),
                 ],
               ),
@@ -500,7 +499,10 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
         // （「内置着色器拓扑模拟」），预设列表直接呈现。
         expect(find.text('内置着色器拓扑模拟'), findsNothing);
 
-        // Presets are listed
+        // 2026-12-06：MilkDrop 页改为二级列表——先列分类，点进去才见预设。
+        expect(find.byType(MilkdropCategoryMenuItem), findsWidgets);
+        await tester.tap(find.byType(MilkdropCategoryMenuItem).first);
+        await tester.pumpAndSettle();
         expect(find.byType(MilkdropPresetMenuItem), findsWidgets);
 
         // Select preset

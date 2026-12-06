@@ -5,7 +5,8 @@
 1. 全量引擎 smoke 测试: python test/runner.py --smoke
 2. UI 自动化验证测试: python test/runner.py --ui [test_name]
 3. Windows 性能回归（人工前台会话，四场景）: python test/runner.py --perf
-4. 默认全量验证 (smoke): python test/runner.py
+4. Android 静态契约门禁（主机可跑，不连设备）: python test/runner.py --android
+5. 默认全量验证 (smoke): python test/runner.py
 """
 
 import argparse
@@ -69,6 +70,33 @@ PLATFORM_ANY = {
     "smoke_android_capture.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # M-A5 发版工程化（2026-12-04）：installer/android 套件、CI J9、签名
+    # 口径与 runner 注册的静态契约；纯源码/文本扫描，任意平台可跑。
+    "smoke_android_installer_contract.py",
+    # 五域审查 P0（2026-12-05）：效果库 HAL 契约——setParameter 的 tag 路由、
+    # 数据面容量/分块规则、引擎几何钉死；静态契约 + 主机夹具（无 C++ 编译器
+    # 时该段自 SKIP），不依赖 NDK/adb。
+    "smoke_android_hal_contract.py",
+    # 五域审查 P0（2026-12-05）：效果库引擎包装层（AuradspEngine）的主机行为
+    # 夹具——现场把真实包装层源码接到真实引擎产物上跑，验证几何钉死与重开
+    # 不自锁；缺引擎产物或 C++ 编译器时 SKIP，不依赖 NDK/adb。
+    "smoke_android_hal_engine_host.py",
+    # 五域审查 T5（2026-12-05）：效果库 registrar（AidlEffectBase）锁模型的主机
+    # 并发夹具——现场把真实 registrar 源码接到垫片 AIDL/fmq 上跑 9 个场景（控制
+    # 面不被数据面挡住、慢参数不卡音频、RESET 与 process 互斥、close 不死锁、
+    # close 期间 open 被拒），带反向对照（修复前源码必须变红）；Linux 上追加
+    # ThreadSanitizer。缺 C++ 编译器时 SKIP，不依赖 NDK/adb。
+    "smoke_android_hal_lock_model.py",
+    # 五域审查 T9（2026-12-05）：Android JNI 泵几何钉死主机夹具——现场把真实
+    # 泵源码接到真实引擎产物上跑，验证 channels.count 的 pending 不被泵激活、
+    # 泵固定按立体声处理或直通，含对 a883f077 的反向对照；缺引擎产物或
+    # C++ 编译器时 SKIP，不依赖 NDK/adb。
+    "smoke_android_jni_geometry.py",
+    # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽——
+    # 效果库 HAL 几何钉死所依赖的引擎语义。ctypes 引擎产物活体，Windows 与
+    # Linux 均已实测，故登记为跨平台（双登记 WINDOWS/LINUX 会被判成 Windows
+    # 专属而在 Linux 上静默 SKIP）；引擎产物缺失时自 SKIP，含内置反向自检。
+    "smoke_geometry_pin.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -136,6 +164,22 @@ PLATFORM_ANY = {
     # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
     # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
     "smoke_ddc_parser_guard.py",
+}
+
+# Android 静态契约门禁（2026-12-04，M-A5 发版工程化）：这些门禁扫描源码/
+# 工作流/打包脚本，不依赖 adb、不连真机，因此仍登记在 PLATFORM_ANY，随
+# 全量 --smoke 在任意主机执行；`--android` 只是把它们单独拎出来跑，方便
+# Android 改动做快速自检。设备冒烟尚未接入（2026-12-04 裁定：暂不做）。
+ANDROID_SMOKES = {
+    "smoke_android_source_table.py",
+    "smoke_android_capture.py",
+    "smoke_android_resource_pack.py",
+    "smoke_android_runtime_base.py",
+    "smoke_android_installer_contract.py",
+    "smoke_android_hal_contract.py",
+    "smoke_android_hal_engine_host.py",
+    "smoke_android_hal_lock_model.py",
+    "smoke_android_jni_geometry.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -384,7 +428,7 @@ def _progress_ui(title, total=None):
         return None
 
 
-def run_smoke_tests():
+def run_smoke_tests(only=None):
     print("========================================")
     print("  Running AuraDSP Engine Smoke Tests   ")
     print("========================================")
@@ -400,6 +444,9 @@ def run_smoke_tests():
         "smoke_eel_matrix_safety.py",
         # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
         "smoke_liveprog_iir_guard.py",
+        # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽，
+        # 效果库 HAL 几何钉死所依赖的引擎语义；引擎产物活体 + 内置反向自检。
+        "smoke_geometry_pin.py",
         "smoke_viz_lowfreq.py",
         "smoke_viz_multichannel.py",
         # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
@@ -623,6 +670,22 @@ def run_smoke_tests():
         "smoke_android_capture.py",
         "smoke_android_resource_pack.py",
         "smoke_android_runtime_base.py",
+        # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
+        # 平台注册的静态契约，防止打包套件回退成空头。
+        "smoke_android_installer_contract.py",
+        # 五域审查 P0（2026-12-05）：效果库 HAL 契约门禁（tag 路由 / 数据面
+        # 容量与分块 / 几何钉死），静态契约 + 主机夹具，不依赖 NDK/adb。
+        "smoke_android_hal_contract.py",
+        # 五域审查 P0（2026-12-05）：AuradspEngine 包装层主机行为夹具（真实
+        # 源码 + 真实引擎产物），几何钉死 / reset 重钉 / 重开不自锁。
+        "smoke_android_hal_engine_host.py",
+        # 五域审查 T5（2026-12-05）：AidlEffectBase 锁模型主机并发夹具（真实
+        # registrar 源码 + 垫片 AIDL/fmq），控制面不被数据面挡住 / RESET 与
+        # process 互斥 / close 不死锁；含反向对照与 Linux 上的 ThreadSanitizer。
+        "smoke_android_hal_lock_model.py",
+        # 五域审查 T9（2026-12-05）：Android JNI 泵几何钉死主机夹具（真实泵
+        # 源码 + 真实引擎产物），pending 不被激活 / 非 2 声道直通；含反向对照。
+        "smoke_android_jni_geometry.py",
         # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
         # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
         # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
@@ -832,6 +895,8 @@ def run_smoke_tests():
         # C4：编辑器容器与子窗口尺寸一致 + 拉伸跟随（无插件环境自动 SKIP）
         "test_editor_size_c4.py",
     ]
+    if only is not None:
+        smoke_files = [sf for sf in smoke_files if sf in only]
     all_pass = True
     passed = skipped = failed = 0
     skipped_files = []
@@ -987,6 +1052,8 @@ def run_perf_regression(scenario="all", mode="sysapo", strict=False):
 def main():
     parser = argparse.ArgumentParser(description="AuraDSP Test Runner")
     parser.add_argument("--smoke", action="store_true", help="Run C++ engine smoke tests")
+    parser.add_argument("--android", action="store_true",
+                        help="Run Android static contract gates (host-only, no device)")
     parser.add_argument("--ui", nargs="?", const="all", help="Run UI automation tests (or specify test name)")
     parser.add_argument("--perf", nargs="?", const="all",
                         choices=["all", "startup", "viz", "play", "minimized"],
@@ -1004,6 +1071,8 @@ def main():
 
     if args.perf:
         return run_perf_regression(args.perf, args.perf_mode, args.perf_strict)
+    if args.android:
+        return run_smoke_tests(only=ANDROID_SMOKES)
     if args.ui:
         target = None if args.ui == "all" else args.ui
         return run_ui_tests(target)
