@@ -31,26 +31,27 @@ class MilkdropPreset {
 
   /// Built-in fallback presets shipped with AuraDSP
   ///
-  /// 三只历史内置预设的声明参数（见 assets/milkdrop/01_cosmic 等分类）。
-  /// 全部 .milk 均为本项目自研的程序化拓扑，不是社区作者原作；
-  /// 作者统一记为 Aura Project，避免错误署名。分类库中的其余预设
-  /// 由扫描器直接读取文件，不在此维护冗长的声明表。
+  /// 三只历史内置 id 的声明参数（见 assets/milkdrop/01_cosmic 等分类）。
+  /// 2026-12-17 全库按视觉族重做后，三者均为 comp shader 场景，
+  /// fDecay/zoom/waveMode 与新脚本保持一致。全部 .milk 均为本项目
+  /// 自研的程序化构图，不是社区作者原作；作者统一记为 Aura Project。
+  /// 分类库中的其余预设由扫描器直接读取文件，不在此维护冗长声明表。
   static const List<MilkdropPreset> builtInPresets = [
     MilkdropPreset(
       name: 'Cosmic Warp',
       filePath: 'builtin:cosmic_warp',
       author: 'Aura Project',
-      decay: 0.97,
-      zoom: 1.05,
-      waveMode: 2,
+      decay: 0.0,
+      zoom: 1.0,
+      waveMode: 0,
       hasCustomEquations: true,
     ),
     MilkdropPreset(
       name: 'Bio Pulsar',
       filePath: 'builtin:bio_pulsar',
       author: 'Aura Project',
-      decay: 0.95,
-      zoom: 1.02,
+      decay: 0.0,
+      zoom: 1.0,
       waveMode: 0,
       hasCustomEquations: true,
     ),
@@ -58,9 +59,9 @@ class MilkdropPreset {
       name: 'Neon Vortex',
       filePath: 'builtin:neon_vortex',
       author: 'Aura Project',
-      decay: 0.98,
-      zoom: 1.08,
-      waveMode: 1,
+      decay: 0.0,
+      zoom: 1.0,
+      waveMode: 0,
       hasCustomEquations: true,
     ),
   ];

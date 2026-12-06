@@ -1,80 +1,49 @@
 [preset00]
-// AuraDSP original procedural preset: Aurora / Sky / variation 2: Aurora Curtain
-// No community preset code; generated for AuraDSP.
+// AuraDSP original procedural preset; no community preset code.
 author=Aura Project
-fRating=3.000
-fGammaAdj=1.000
-fDecay=0.9780
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.0000
-nVideoEchoOrientation=0
-nWaveMode=3
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
 bAdditiveWaves=1
-bWaveDots=0
-bWaveThick=1
-bModWaveAlphaByVolume=1
-bMaximizeWaveColor=1
-bTexWrap=1
-bDarkenCenter=0
-bRedBlueStereo=0
-bBrighten=0
-bDarken=0
-bSolarize=0
-bInvert=0
-fWaveAlpha=0.8300
-fWaveScale=1.1200
-fWaveSmoothing=0.5900
-fWaveParam=0.000
-fModWaveAlphaStart=0.700
-fModWaveAlphaEnd=0.960
-fWarpAnimSpeed=0.7700
-fWarpScale=1.1800
-fZoomExponent=1.0000
-fShader=0.000
-zoom=1.0220
-rot=-0.0080
-cx=0.500
-cy=0.500
-dx=0.000
-dy=0.000
-warp=0.0230
-sx=1.000
-sy=1.000
-wave_r=0.4080
-wave_g=1.0000
-wave_b=0.6020
-wave_a=1.000
-wave_x=0.500
-wave_y=0.500
-ob_size=0.006
-ob_r=0.1020
-ob_g=0.2500
-ob_b=0.1505
-ob_a=0.000
-ib_size=0.008
-ib_r=0.1428
-ib_g=0.3500
-ib_b=0.2107
-ib_a=0.000
-nMotionVectorsX=12
-nMotionVectorsY=9
-mv_dx=0.000
-mv_dy=0.000
-mv_l=0.900
-mv_r=1.000
-mv_g=1.000
-mv_b=1.000
-mv_a=0.000
-fCentDist=0.000
-per_frame_1=q1 = sin(time * 0.357 + 2.140);
-per_frame_2=q2 = cos(time * 0.357 * 1.37 + 2.140);
-per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.357 * 0.73 + 2.140);
-per_frame_4=zoom = 1.0090 + 0.010 * q1 + 0.010 * mid_att;
-per_frame_5=rot = -0.0040 + 0.006 * q2;
-per_frame_6=sy = 1.0 + 0.025 * q3; dy = -0.004 * q1;
-per_frame_7=warp = 0.0150 + 0.010 * treb_att;
-per_frame_8=wave_r = 0.4080 + 0.10 * bass_att * q1;
-per_frame_9=wave_g = 1.0000 + 0.10 * mid_att * q2;
-per_frame_10=wave_b = 0.6020 + 0.10 * treb_att * q3;
-per_pixel_1=dy = dy + 0.0110 * sin(x * 9 + time * 0.357) * (0.3 + y);
-per_pixel_2=warp = warp + 0.008 * cos(x * 12 - time * 0.357 * 0.5) * sin(y * 6 + 2.140);
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9970 + 3.2340)*0.37); q6=0.5+0.5*cos((time * 0.9970 + 3.2340)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float wave1 = sin(uv.x * 5.2 + (time * 0.9970 + 3.2340) * 0.24) * 0.10;
+comp_4=`wave1 += sin(uv.x * 13.1 - (time * 0.9970 + 3.2340) * 0.17) * 0.045;
+comp_5=`float wave2 = sin(uv.x * 3.7 - (time * 0.9970 + 3.2340) * 0.19 + 2.0) * 0.13;
+comp_6=`float center1 = 0.56 + wave1;
+comp_7=`float center2 = 0.40 + wave2;
+comp_8=`float d1 = abs(uv.y - center1);
+comp_9=`float d2 = abs(uv.y - center2);
+comp_10=`float curtain1 = 1.0 - smoothstep(0.0, 0.24, d1);
+comp_11=`float curtain2 = 1.0 - smoothstep(0.0, 0.18, d2);
+comp_12=`float rays = 0.55 + 0.45 * sin(uv.x * 70.0 + (time * 0.9970 + 3.2340) * 0.7 + sin(uv.x * 11.0) * 3.0);
+comp_13=`float3 c1 = float3(0.2000, 1.0000, 0.6200);
+comp_14=`float3 c2 = float3(0.3500, 0.4500, 1.0000);
+comp_15=`float3 sky = float3(0.004, 0.008, 0.018) + float3(0.015, 0.025, 0.050) * (1.0 - uv.y);
+comp_16=`ret = sky + c1 * curtain1 * (0.20 + rays * 0.34) * (0.7 + q2 * 0.5);
+comp_17=`ret += c2 * curtain2 * 0.24 * rays;
+comp_18=`}

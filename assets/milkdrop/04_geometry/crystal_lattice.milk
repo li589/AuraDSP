@@ -1,80 +1,48 @@
 [preset00]
-// AuraDSP original procedural preset: Geometry / Symmetry / variation 7: Crystal Lattice
-// No community preset code; generated for AuraDSP.
+// AuraDSP original procedural preset; no community preset code.
 author=Aura Project
-fRating=3.000
-fGammaAdj=1.000
-fDecay=0.9580
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.0000
-nVideoEchoOrientation=0
-nWaveMode=3
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
 bAdditiveWaves=1
-bWaveDots=0
-bWaveThick=1
-bModWaveAlphaByVolume=1
-bMaximizeWaveColor=1
-bTexWrap=1
-bDarkenCenter=0
-bRedBlueStereo=0
-bBrighten=0
-bDarken=0
-bSolarize=0
-bInvert=0
-fWaveAlpha=0.8800
-fWaveScale=1.4700
-fWaveSmoothing=0.5900
-fWaveParam=0.000
-fModWaveAlphaStart=0.700
-fModWaveAlphaEnd=0.960
-fWarpAnimSpeed=1.3700
-fWarpScale=2.0800
-fZoomExponent=0.9800
-fShader=0.000
-zoom=1.0330
-rot=0.0120
-cx=0.500
-cy=0.500
-dx=0.000
-dy=0.000
-warp=0.0380
-sx=1.000
-sy=1.000
-wave_r=0.3600
-wave_g=0.8496
-wave_b=0.9400
-wave_a=1.000
-wave_x=0.500
-wave_y=0.500
-ob_size=0.006
-ob_r=0.0900
-ob_g=0.2124
-ob_b=0.2350
-ob_a=0.000
-ib_size=0.008
-ib_r=0.1260
-ib_g=0.2974
-ib_b=0.3290
-ib_a=0.000
-nMotionVectorsX=12
-nMotionVectorsY=9
-mv_dx=0.000
-mv_dy=0.000
-mv_l=0.900
-mv_r=1.000
-mv_g=1.000
-mv_b=1.000
-mv_a=0.000
-fCentDist=0.000
-per_frame_1=q1 = sin(time * 0.592 + 5.530);
-per_frame_2=q2 = cos(time * 0.592 * 1.37 + 5.530);
-per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.592 * 0.73 + 5.530);
-per_frame_4=zoom = 1.0360 + 0.014 * bass_att;
-per_frame_5=rot = 0.0180 + 0.008 * q1;
-per_frame_6=warp = 0.0200 + 0.008 * q2;
-per_frame_7=cx = 0.5 + 0.006 * q1; cy = 0.5 + 0.006 * q2;
-per_frame_8=wave_r = 0.3600 + 0.10 * bass_att * q1;
-per_frame_9=wave_g = 0.8496 + 0.10 * mid_att * q2;
-per_frame_10=wave_b = 0.9400 + 0.10 * treb_att * q3;
-per_pixel_1=warp = warp + 0.0300 * cos(9 * ang + time * 0.592 * 0.6) * rad;
-per_pixel_2=zoom = zoom + 0.010 * cos(18 * ang - time * 0.592) * rad;
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9970 + 1.0504)*0.37); q6=0.5+0.5*cos((time * 0.9970 + 1.0504)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = uv - 0.5;
+comp_4=`float cs = cos((time * 0.9970 + 1.0504) * 0.12);
+comp_5=`float sn = sin((time * 0.9970 + 1.0504) * 0.12);
+comp_6=`p = float2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+comp_7=`float2 g = floor((p + 0.5) * 8.0);
+comp_8=`float checker = frac((g.x + g.y) * 0.5);
+comp_9=`float r = length(p);
+comp_10=`float pulse = 0.55 + 0.45 * sin(r * 18.0 - (time * 0.9970 + 1.0504) * 2.0 - q1 * 2.0);
+comp_11=`float3 c1 = float3(0.1800, 0.8500, 0.9500);
+comp_12=`float3 c2 = float3(0.9500, 0.2800, 0.6200);
+comp_13=`float3 col = lerp(c1 * 0.55, c2 * 0.62, checker);
+comp_14=`float vignette = smoothstep(0.72, 0.18, r);
+comp_15=`ret = col * (0.28 + pulse * 0.22) * vignette;
+comp_16=`ret += lerp(c1, c2, checker) * (1.0 - smoothstep(0.0, 0.012, abs(r - 0.28))) * 0.7;
+comp_17=`}

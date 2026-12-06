@@ -1,80 +1,44 @@
 [preset00]
-// AuraDSP original procedural preset: Cosmic / Space / variation 5: Pulsar Orbit
-// No community preset code; generated for AuraDSP.
+// AuraDSP original procedural preset; no community preset code.
 author=Aura Project
-fRating=3.000
-fGammaAdj=1.000
-fDecay=0.9750
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.0000
-nVideoEchoOrientation=0
-nWaveMode=2
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
 bAdditiveWaves=1
-bWaveDots=0
-bWaveThick=1
-bModWaveAlphaByVolume=1
-bMaximizeWaveColor=1
-bTexWrap=1
-bDarkenCenter=0
-bRedBlueStereo=0
-bBrighten=0
-bDarken=0
-bSolarize=0
-bInvert=0
-fWaveAlpha=0.7800
-fWaveScale=1.3300
-fWaveSmoothing=0.7100
-fWaveParam=0.000
-fModWaveAlphaStart=0.700
-fModWaveAlphaEnd=0.960
-fWarpAnimSpeed=1.1300
-fWarpScale=1.7200
-fZoomExponent=1.0000
-fShader=0.000
-zoom=1.0350
-rot=0.0040
-cx=0.500
-cy=0.500
-dx=0.000
-dy=0.000
-warp=0.0320
-sx=1.000
-sy=1.000
-wave_r=0.3682
-wave_g=0.5787
-wave_b=1.0000
-wave_a=1.000
-wave_x=0.500
-wave_y=0.500
-ob_size=0.006
-ob_r=0.0920
-ob_g=0.1447
-ob_b=0.2500
-ob_a=0.000
-ib_size=0.008
-ib_r=0.1289
-ib_g=0.2025
-ib_b=0.3500
-ib_a=0.000
-nMotionVectorsX=12
-nMotionVectorsY=9
-mv_dx=0.000
-mv_dy=0.000
-mv_l=0.900
-mv_r=1.000
-mv_g=1.000
-mv_b=1.000
-mv_a=0.000
-fCentDist=0.000
-per_frame_1=q1 = sin(time * 0.498 + 3.970);
-per_frame_2=q2 = cos(time * 0.498 * 1.37 + 3.970);
-per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.498 * 0.73 + 3.970);
-per_frame_4=zoom = 1.0420 + 0.020 * bass_att + 0.012 * q1;
-per_frame_5=rot = 0.0020 + 0.012 * q2 + 0.006 * mid_att;
-per_frame_6=warp = 0.0340 + 0.014 * sin(time * 0.498 * 0.8);
-per_frame_7=dx = 0.003 * q2; dy = 0.003 * q1;
-per_frame_8=wave_r = 0.3682 + 0.10 * bass_att * q1;
-per_frame_9=wave_g = 0.5787 + 0.10 * mid_att * q2;
-per_frame_10=wave_b = 1.0000 + 0.10 * treb_att * q3;
-per_pixel_1=zoom = zoom + 0.0180 * sin(7 * ang + time * 0.498) * rad;
-per_pixel_2=rot = rot + 0.018 * (rad - 0.45) * cos(2 * ang - time * 0.498 * 0.7);
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 1.0160 + 3.3167)*0.37); q6=0.5+0.5*cos((time * 1.0160 + 3.3167)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float r = length(p);
+comp_5=`float disc = 1.0 - smoothstep(0.190, 0.196, r);
+comp_6=`float corona = 1.0 - smoothstep(0.190, 0.390, r);
+comp_7=`float ring = 1.0 - smoothstep(0.0, 0.012, abs(r - 0.198));
+comp_8=`float3 tint = float3(0.5500, 0.8200, 1.0000);
+comp_9=`float3 bg = float3(0.0200, 0.0300, 0.0600);
+comp_10=`float rays = 0.55 + 0.45 * sin(atan2(p.y, p.x) * 18.0 + (time * 1.0160 + 3.3167) * 0.25);
+comp_11=`ret = bg + tint * (corona * corona * 0.32 * rays + ring * 1.2) * (0.8 + q1 * 0.35);
+comp_12=`ret = ret * (1.0 - disc) + float3(0.002, 0.003, 0.006) * disc;
+comp_13=`}

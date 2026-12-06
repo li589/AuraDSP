@@ -20,12 +20,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('内置 MilkDrop 预设（r65）', () {
-    test('声明表三只参数互异', () {
+    test('声明表保留三个历史 id 且统一 Aura 署名', () {
       final ps = MilkdropPreset.builtInPresets;
       expect(ps.length, 3);
       expect(ps.map((p) => p.filePath).toSet().length, 3);
-      expect(ps.map((p) => p.decay).toSet().length, 3);
-      expect(ps.map((p) => p.waveMode).toSet().length, 3);
+      expect(ps.every((p) => p.author == 'Aura Project'), isTrue);
+      // 重做后三者都是 comp shader 场景，标称参数相同但文件构图不同。
+      expect(ps.map((p) => p.decay).toSet().length, 1);
+      expect(ps.map((p) => p.waveMode).toSet().length, 1);
       for (final p in ps) {
         expect(MilkdropPreset.isBuiltinPath(p.filePath), isTrue);
       }
@@ -106,6 +108,7 @@ void main() {
         isTrue,
       );
 
+      final contents = <String>{};
       for (final asset in assets) {
         final rel = asset.substring('assets/milkdrop/'.length);
         final file = File(
@@ -114,7 +117,9 @@ void main() {
         expect(file.existsSync(), isTrue, reason: rel);
         final text = file.readAsStringSync();
         expect(text, contains('[preset00]'), reason: rel);
+        expect(text, contains('author=Aura Project'), reason: rel);
         expect(text, contains('per_frame_1='), reason: rel);
+        expect(contents.add(text), isTrue, reason: '预设内容不得重复：$rel');
         expect(
           MilkdropPreset.parseFile(file.path).hasCustomEquations,
           isTrue,
@@ -165,7 +170,7 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().trim(), '3');
+        expect(stamp.readAsStringSync().trim(), '4');
         // 哨兵：戳有效时二次落盘不得重写任何文件。
         final target = File('$dirPath${sep}01_cosmic${sep}cosmic_warp.milk');
         await target.writeAsString('sentinel');

@@ -17,10 +17,10 @@ import 'milkdrop_preset.dart';
 /// [MilkdropPreset.builtinDir]。内容版本戳 bump 时整表重写；
 /// 单文件缺失时单独补齐，不再只处理三只历史预设。
 abstract final class MilkdropBuiltinStaging {
-  /// 2026-12-13：v3 —— 12 类 87 个原创预设；落盘从三只平铺文件
-  /// 扩展为递归分类树。版本戳 bump 后旧落盘文件会在下次启动重写，
-  /// 旧的平铺副本同时清理，避免级联菜单出现重复项。
-  static const int _contentVersion = 3;
+  /// 2026-12-17：v4 —— 87 个预设按 28 种构图全部重做，统一署名
+  /// Aura Project；旧落盘内容必须整表重写。v3 曾把落盘扩展为递归
+  /// 分类树，版本戳 bump 后旧平铺副本仍会清理，避免菜单重复。
+  static const int _contentVersion = 4;
 
   /// Flutter 资产清单中的内置脚本前缀。
   static const String _assetPrefix = 'assets/milkdrop/';

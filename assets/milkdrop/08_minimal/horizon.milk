@@ -1,79 +1,41 @@
 [preset00]
-// AuraDSP original procedural preset: Minimal / Line / variation 7: Horizon
-// No community preset code; generated for AuraDSP.
+// AuraDSP original procedural preset; no community preset code.
 author=Aura Project
-fRating=3.000
-fGammaAdj=1.000
-fDecay=0.9230
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.0000
-nVideoEchoOrientation=0
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
 nWaveMode=0
-bAdditiveWaves=0
-bWaveDots=0
+bAdditiveWaves=1
 bWaveThick=0
-bModWaveAlphaByVolume=1
-bMaximizeWaveColor=1
-bTexWrap=1
-bDarkenCenter=0
-bRedBlueStereo=0
-bBrighten=0
-bDarken=0
-bSolarize=0
-bInvert=0
-fWaveAlpha=0.8800
-fWaveScale=1.4700
-fWaveSmoothing=0.5900
-fWaveParam=0.000
-fModWaveAlphaStart=0.700
-fModWaveAlphaEnd=0.960
-fWarpAnimSpeed=1.3700
-fWarpScale=2.0800
-fZoomExponent=0.9800
-fShader=0.000
-zoom=1.0080
-rot=0.0120
-cx=0.500
-cy=0.500
-dx=0.000
-dy=0.000
-warp=0.0300
-sx=1.000
-sy=1.000
-wave_r=0.8400
-wave_g=0.8896
-wave_b=0.8600
-wave_a=1.000
-wave_x=0.500
-wave_y=0.500
-ob_size=0.006
-ob_r=0.2100
-ob_g=0.2224
-ob_b=0.2150
-ob_a=0.000
-ib_size=0.008
-ib_r=0.2940
-ib_g=0.3114
-ib_b=0.3010
-ib_a=0.000
-nMotionVectorsX=12
-nMotionVectorsY=9
-mv_dx=0.000
-mv_dy=0.000
-mv_l=0.900
-mv_r=1.000
-mv_g=1.000
-mv_b=1.000
-mv_a=0.000
-fCentDist=0.000
-per_frame_1=q1 = sin(time * 0.592 + 5.360);
-per_frame_2=q2 = cos(time * 0.592 * 1.37 + 5.360);
-per_frame_3=q3 = 0.5 + 0.5 * sin(time * 0.592 * 0.73 + 5.360);
-per_frame_4=zoom = 1.0120 + 0.006 * bass_att;
-per_frame_5=rot = 0.0020 + 0.003 * q1;
-per_frame_6=warp = 0.002;
-per_frame_7=dx = 0.0015 * q1; dy = 0.0015 * q2;
-per_frame_8=wave_r = 0.8400 + 0.10 * bass_att * q1;
-per_frame_9=wave_g = 0.8896 + 0.10 * mid_att * q2;
-per_frame_10=wave_b = 0.8600 + 0.10 * treb_att * q3;
-per_pixel_1=zoom = zoom + 0.003 * sin(8 * ang + time * 0.592 * 0.4) * rad;
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9970 + 5.4176)*0.37); q6=0.5+0.5*cos((time * 0.9970 + 5.4176)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float r = length(p);
+comp_5=`float shape = 1.0 - smoothstep(0.0, 0.010, abs(p.y - 0.10 * sin(p.x * 4.0 + (time * 0.9970 + 5.4176) * 0.4)));
+comp_6=`float fill = 0.0;
+comp_7=`float3 tint = float3(0.9500, 0.7200, 0.4200);
+comp_8=`float3 bg = float3(0.0240, 0.0160, 0.0100) + 0.010 * float3(uv.y, uv.x, 1.0 - uv.y);
+comp_9=`ret = bg + tint * shape * (0.65 + q1 * 0.25) + tint * fill;
+comp_10=`}

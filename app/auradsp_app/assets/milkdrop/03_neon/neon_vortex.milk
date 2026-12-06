@@ -1,70 +1,45 @@
 [preset00]
-fRating=3.000
-fGammaAdj=1.000
-fDecay=0.980
-fVideoEchoZoom=1.000
-fVideoEchoAlpha=0.000
-nVideoEchoOrientation=0
-nWaveMode=1
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
 bAdditiveWaves=1
-bWaveDots=0
-bWaveThick=1
-bModWaveAlphaByVolume=1
-bMaximizeWaveColor=1
-bTexWrap=1
-bDarkenCenter=0
-bRedBlueStereo=0
-bBrighten=0
-bDarken=0
-bSolarize=0
-bInvert=0
-fWaveAlpha=0.950
-fWaveScale=1.100
-fWaveSmoothing=0.750
-fWaveParam=0.000
-fModWaveAlphaStart=0.750
-fModWaveAlphaEnd=0.950
-fWarpAnimSpeed=1.600
-fWarpScale=1.500
-fZoomExponent=1.080
-fShader=0.000
-zoom=1.080
-rot=0.020
-cx=0.500
-cy=0.500
-dx=0.000
-dy=0.000
-warp=0.030
-sx=1.000
-sy=1.000
-wave_r=1.000
-wave_g=0.150
-wave_b=0.850
-wave_a=1.000
-wave_x=0.500
-wave_y=0.500
-ob_size=0.010
-ob_r=0.000
-ob_g=0.000
-ob_b=0.000
-ob_a=0.000
-ib_size=0.010
-ib_r=0.250
-ib_g=0.250
-ib_b=0.250
-ib_a=0.000
-nMotionVectorsX=12
-nMotionVectorsY=9
-mv_dx=0.000
-mv_dy=0.000
-mv_l=0.900
-mv_r=1.000
-mv_g=1.000
-mv_b=1.000
-mv_a=0.000
-fCentDist=0.000
-per_frame_1=zoom = 1.08 + 0.03 * mid_att;
-per_frame_2=rot = 0.025 + 0.020 * treb_att;
-per_frame_3=wave_g = 0.10 + 0.30 * bass_att;
-per_pixel_1=rot = rot + 0.12 * (0.5 - rad) * sin(time * 0.8);
-per_pixel_2=warp = 0.03 + 0.03 * cos(5 * ang - time);
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9400 + 0.1337)*0.37); q6=0.5+0.5*cos((time * 0.9400 + 0.1337)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float sun = 1.0 - smoothstep(0.23, 0.245, length(p - float2(0.0, 0.10)));
+comp_5=`float cut = step(0.42, frac(uv.y * 18.0 - (time * 0.9400 + 0.1337) * 0.08));
+comp_6=`float horizon = 1.0 - smoothstep(0.0, 0.012, abs(uv.y - 0.34));
+comp_7=`float reflection = (1.0 - smoothstep(0.0, 0.32, abs(p.x))) * smoothstep(0.34, 0.05, uv.y);
+comp_8=`reflection *= step(0.55, frac(uv.y * 36.0 + (time * 0.9400 + 0.1337) * 0.4));
+comp_9=`float3 sunCol = float3(1.0000, 0.4200, 0.2200);
+comp_10=`float3 skyCol = float3(0.4500, 0.1600, 0.7200);
+comp_11=`float3 sky = lerp(float3(0.015, 0.008, 0.030), skyCol * 0.36, smoothstep(0.0, 0.9, uv.y));
+comp_12=`ret = sky + sunCol * sun * cut * 0.95;
+comp_13=`ret += sunCol * horizon * 0.45 + sunCol * reflection * 0.22 * (0.6 + q1);
+comp_14=`}
