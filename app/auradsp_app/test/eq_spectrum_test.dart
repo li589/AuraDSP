@@ -332,6 +332,22 @@ void main() {
   });
 
   group('段数切换与旁路对比', () {
+    test('restoreEqBands 回滚增益/Q/预设名（窄屏弹窗取消）', () {
+      _withIsolatedModel((m) {
+        m.applyEqPreset('pop');
+        final gains = List<double>.of(m.eqGains);
+        final qs = List<double>.of(m.eqQs);
+        m.setEqBandGain(0, -9.0);
+        m.setEqBandQ(0, 6.0);
+        expect(m.eqPresetName, 'custom');
+
+        m.restoreEqBands(gains, qs, 'pop');
+        expect(m.eqGains[0], closeTo(gains[0], 1e-9));
+        expect(m.eqQs[0], closeTo(qs[0], 1e-9));
+        expect(m.eqPresetName, 'pop');
+      });
+    });
+
     test('预设状态下 15→31→15 按预设重建，曲线回到原样', () {
       _withIsolatedModel((m) {
         expect(m.eqBandsCount, 15);

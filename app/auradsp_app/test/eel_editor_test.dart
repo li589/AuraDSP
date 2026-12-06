@@ -303,5 +303,52 @@ spl0 = spl0;
       expect(ctrl.errorLines.contains(2), isTrue);
       expect(ctrl.errorLines.contains(1), isFalse);
     });
+
+    testWidgets('搜索命中应用背景高亮，当前项与非当前项可区分', (tester) async {
+      final ctrl = EelSyntaxTextEditingController(
+        text: '@init\nx = 1;\n@sample\n',
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: TextField(controller: ctrl),
+        ),
+      ));
+      final ctx = tester.element(find.byType(TextField));
+
+      ctrl.setSearchHighlights(const [(0, 5), (13, 20)], 0);
+      final span = ctrl.buildTextSpan(
+        context: ctx,
+        style: const TextStyle(color: Colors.white),
+        withComposing: false,
+      );
+
+      final backgrounds = <int, Color?>{};
+      var offset = 0;
+      void walk(InlineSpan s) {
+        if (s is! TextSpan) return;
+        final text = s.text;
+        if (text != null) {
+          for (var i = 0; i < text.length; i++) {
+            backgrounds[offset + i] = s.style?.backgroundColor;
+          }
+          offset += text.length;
+        }
+        for (final child in s.children ?? const <InlineSpan>[]) {
+          walk(child);
+        }
+      }
+
+      walk(span);
+
+      // 当前命中（@init）与普通命中（@sample）都必须有背景色，且不同。
+      expect(backgrounds[0], isNotNull);
+      expect(backgrounds[13], isNotNull);
+      expect(backgrounds[0], isNot(equals(backgrounds[13])));
+      // 未命中位置保持无背景。
+      expect(backgrounds[6], isNull);
+
+      ctrl.clearSearchHighlights();
+      expect(ctrl.searchMatches, isEmpty);
+    });
   });
 }

@@ -766,6 +766,18 @@ abstract class AppLocalizations {
   /// **'可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。'**
   String get compHintBands;
 
+  /// No description provided for @compBandsFlatWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'频带压限权重全为 0：压限器不会产生任何增益衰减。'**
+  String get compBandsFlatWarning;
+
+  /// No description provided for @compBandsRestoreDefault.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认频带'**
+  String get compBandsRestoreDefault;
+
   /// No description provided for @bandSub.
   ///
   /// In zh, this message translates to:
@@ -4402,6 +4414,36 @@ abstract class AppLocalizations {
   /// **'旁路对比'**
   String get eqBypass;
 
+  /// No description provided for @eqResetShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'复位'**
+  String get eqResetShort;
+
+  /// No description provided for @eqBypassShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'旁路'**
+  String get eqBypassShort;
+
+  /// No description provided for @eqPresetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设'**
+  String get eqPresetLabel;
+
+  /// No description provided for @eqTapEditHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击频谱调整'**
+  String get eqTapEditHint;
+
+  /// No description provided for @eqEditDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get eqEditDone;
+
   /// No description provided for @eqQFactor.
   ///
   /// In zh, this message translates to:
@@ -7159,7 +7201,7 @@ abstract class AppLocalizations {
   /// No description provided for @ambientHint.
   ///
   /// In zh, this message translates to:
-  /// **'主页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU'**
+  /// **'主页与可视化页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU'**
   String get ambientHint;
 
   /// No description provided for @apoEndpointSelectedTag.

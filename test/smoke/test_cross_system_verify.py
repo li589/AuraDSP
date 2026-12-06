@@ -57,6 +57,16 @@ lib.auradsp_plugin_get_latency.restype = ctypes.c_uint32
 lib.auradsp_plugin_get_status.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
 lib.auradsp_plugin_get_status.restype = ctypes.c_int
 
+def wait_bypass_settled(handle, expected, timeout=2.0):
+    """set_bypass 异步发布（df92e8be/b950f62b）：解旁路的 bypassReady 由
+    控制线程异步置回；set 后立即读状态/处理会把槽当成仍在旁路。"""
+    deadline = time.time() + timeout
+    while lib.auradsp_plugin_get_bypass(handle) != expected:
+        if time.time() >= deadline:
+            raise AssertionError(
+                "bypass state did not settle to %d within %.1fs" % (expected, timeout))
+        time.sleep(0.002)
+
 TARGET_VST3 = r"C:\Program Files\Common Files\VST3\ConvologyXT_64.vst3"
 has_target = os.path.exists(TARGET_VST3)
 
@@ -97,12 +107,14 @@ def test_cross_bypass_divergence():
 
         # 1. Processing (non-bypassed)
         lib.auradsp_plugin_set_bypass(handle, 0)
+        wait_bypass_settled(handle, 0)
         assert lib.auradsp_plugin_get_bypass(handle) == 0
         lib.auradsp_process(handle, in_buf, out_buf, frames)
         rms_proc = math.sqrt(sum(out_buf[i] ** 2 for i in range(frames * 2)) / (frames * 2))
 
         # 2. Bypassed
         lib.auradsp_plugin_set_bypass(handle, 1)
+        wait_bypass_settled(handle, 1)
         assert lib.auradsp_plugin_get_bypass(handle) == 1
         lib.auradsp_process(handle, in_buf, out_buf, frames)
         rms_bypass = math.sqrt(sum(out_buf[i] ** 2 for i in range(frames * 2)) / (frames * 2))

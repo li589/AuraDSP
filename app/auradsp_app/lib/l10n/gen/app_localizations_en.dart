@@ -402,6 +402,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Customize center frequency and compression/expansion per band (negative = compress, positive = expand).';
 
   @override
+  String get compBandsFlatWarning =>
+      'All band weights are 0 — the compressor produces no gain reduction.';
+
+  @override
+  String get compBandsRestoreDefault => 'Restore default bands';
+
+  @override
   String get bandSub => 'Sub';
 
   @override
@@ -2439,6 +2446,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get eqBypass => 'Bypass';
 
   @override
+  String get eqResetShort => 'Reset';
+
+  @override
+  String get eqBypassShort => 'Bypass';
+
+  @override
+  String get eqPresetLabel => 'Preset';
+
+  @override
+  String get eqTapEditHint => 'Tap spectrum to edit';
+
+  @override
+  String get eqEditDone => 'Done';
+
+  @override
   String get eqQFactor => 'Q-Factor';
 
   @override
@@ -3945,7 +3967,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ambientHint =>
-      'Glow behind the home page that follows the music. Turn it off to stop drawing entirely and save GPU.';
+      'Glow behind the home and visualizer pages that follows the music. Turn it off to stop drawing entirely and save GPU.';
 
   @override
   String get apoEndpointSelectedTag => 'Selected';

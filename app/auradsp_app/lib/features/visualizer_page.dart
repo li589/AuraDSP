@@ -474,8 +474,18 @@ class _VisualizerPageState extends State<VisualizerPage> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 背景微动微晕
-              AmbientSpectrum(spectrum: widget.model.spectrum, palette: p),
+              // 背景微动微晕 —— 尊重设置里的「频谱光晕」开关。设置页是
+              // 模态覆盖层且本页被外壳保活，只听 model.notifyListeners
+              // 不会重建，必须订阅 ambientEnabled 专用通知器。
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.model.ambientEnabled,
+                builder: (_, ambientOn, _) => ambientOn
+                    ? AmbientSpectrum(
+                        spectrum: widget.model.spectrum,
+                        palette: p,
+                      )
+                    : const SizedBox.shrink(),
+              ),
               if (p.isDark) const GrainOverlay(),
 
               // 主内容层：标准工作区 ↔ 铺满；页头与电平表随档位平滑折叠

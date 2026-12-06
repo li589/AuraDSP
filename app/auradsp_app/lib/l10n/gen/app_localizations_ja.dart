@@ -382,6 +382,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintBands => '7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。';
 
   @override
+  String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
+
+  @override
+  String get compBandsRestoreDefault => '既定のバンドに戻す';
+
+  @override
   String get bandSub => '超低域';
 
   @override
@@ -2324,6 +2330,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get eqBypass => 'バイパス';
 
   @override
+  String get eqResetShort => 'リセット';
+
+  @override
+  String get eqBypassShort => 'バイパス';
+
+  @override
+  String get eqPresetLabel => 'プリセット';
+
+  @override
+  String get eqTapEditHint => 'スペクトルをタップして編集';
+
+  @override
+  String get eqEditDone => '完了';
+
+  @override
   String get eqQFactor => 'Q値';
 
   @override
@@ -3790,7 +3811,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ambientLabel => 'スペクトルのグロー';
 
   @override
-  String get ambientHint => 'ホーム背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します';
+  String get ambientHint =>
+      'ホームとビジュアライザー背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します';
 
   @override
   String get apoEndpointSelectedTag => '選択中';

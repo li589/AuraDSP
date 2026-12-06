@@ -1218,6 +1218,7 @@ extension StateEvents on AppModel {
           dbgLog('viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
               'l=${frame.levelL.toStringAsFixed(1)} '
               'r=${frame.levelR.toStringAsFixed(1)} '
+              'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
               'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}');
         }
         final frameSilent = frame.silent;

@@ -114,4 +114,55 @@ void main() {
     expect(tfSlider.format!(2), 'Balanced');
     expect(tfSlider.format!(3), 'Fine');
   });
+
+  testWidgets('flat band weights show honest warning and can be restored', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    // 复现「All Effects Off 后单独开压限」的遗留会话：权重全 0。
+    for (var i = 0; i < 7; i++) {
+      model.setCompGain(i, 0.0);
+    }
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('band weights are 0'),
+      findsOneWidget,
+      reason: '权重全 0 时必须显式提示压限不产生衰减',
+    );
+
+    _CompressorPainterHandle painter() {
+      for (final e in find.byType(CustomPaint).evaluate()) {
+        final w = e.widget as CustomPaint;
+        final p = w.painter;
+        if (p != null &&
+            p.runtimeType.toString().contains('CompressorPainter')) {
+          return _CompressorPainterHandle(p);
+        }
+      }
+      fail('compressor scope painter not found');
+    }
+
+    expect(painter().bandWeight, closeTo(0.0, 1e-9),
+        reason: '传输曲线必须按频带权重退化为 1:1 直线');
+
+    await tester.tap(find.byKey(const ValueKey('compBandsRestoreButton')));
+    await tester.pumpAndSettle();
+    expect(model.compGains, everyElement(-0.35));
+    expect(find.textContaining('band weights are 0'), findsNothing);
+    expect(painter().bandWeight, closeTo(-0.35, 1e-9));
+  });
+}
+
+/// 只读访问私有 painter 的公开字段（测试内 dynamic 桥）。
+class _CompressorPainterHandle {
+  final dynamic painter;
+  _CompressorPainterHandle(this.painter);
+  double get bandWeight => (painter.bandWeight as num).toDouble();
 }

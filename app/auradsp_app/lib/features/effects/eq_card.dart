@@ -49,6 +49,7 @@ class _EqualizerAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final p = paletteOf(context);
     final m = model;
+    final compact = context.isMobile;
     final filterStr = m.eqFilter == 0
         ? (m.eqInterp == 1 ? 'FIR · Makima' : 'FIR · PCHIP')
         : (m.eqFilter == 1 ? 'IIR6' : 'IIR12');
@@ -61,7 +62,7 @@ class _EqualizerAdvanced extends StatelessWidget {
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. 滤波器架构
+          // 1. 滤波器架构（窄屏下拉，宽屏 chip）
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -70,35 +71,70 @@ class _EqualizerAdvanced extends StatelessWidget {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: Wrap(
-                    spacing: AuraSpace.sm,
-                    runSpacing: AuraSpace.xs,
-                    alignment: WrapAlignment.end,
-                    children: [
-                      AuraChoiceChip(
-                        label: l.eqFilterMinphase,
-                        selected: m.eqFilter == 0,
-                        onTap: () => m.setEqFilter(0),
-                      ),
-                      AuraChoiceChip(
-                        label: l.eqFilterIir6,
-                        selected: m.eqFilter == 1,
-                        onTap: () => m.setEqFilter(1),
-                      ),
-                      AuraChoiceChip(
-                        label: l.eqFilterIir12,
-                        selected: m.eqFilter == 2,
-                        onTap: () => m.setEqFilter(2),
-                      ),
-                    ],
-                  ),
+                  child: compact
+                      ? SizedBox(
+                          width: 150,
+                          child: AuraDropdown<int>(
+                            value: m.eqFilter,
+                            height: 30,
+                            items: [
+                              DropdownMenuItem(
+                                value: 0,
+                                child: Text(
+                                  l.eqFilterMinphase,
+                                  style: monoOf(p, size: 11),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: 1,
+                                child: Text(
+                                  l.eqFilterIir6,
+                                  style: monoOf(p, size: 11),
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: 2,
+                                child: Text(
+                                  l.eqFilterIir12,
+                                  style: monoOf(p, size: 11),
+                                ),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) m.setEqFilter(v);
+                            },
+                          ),
+                        )
+                      : Wrap(
+                          spacing: AuraSpace.sm,
+                          runSpacing: AuraSpace.xs,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            AuraChoiceChip(
+                              label: l.eqFilterMinphase,
+                              selected: m.eqFilter == 0,
+                              onTap: () => m.setEqFilter(0),
+                            ),
+                            AuraChoiceChip(
+                              label: l.eqFilterIir6,
+                              selected: m.eqFilter == 1,
+                              onTap: () => m.setEqFilter(1),
+                            ),
+                            AuraChoiceChip(
+                              label: l.eqFilterIir12,
+                              selected: m.eqFilter == 2,
+                              onTap: () => m.setEqFilter(2),
+                            ),
+                          ],
+                        ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 2. 插值算法（FIR 模式下生效）
+          // 2. 插值算法（FIR 模式下生效；窄屏下拉，宽屏 chip）
           Opacity(
             opacity: m.eqFilter == 0 ? 1.0 : 0.45,
             child: Row(
@@ -109,23 +145,56 @@ class _EqualizerAdvanced extends StatelessWidget {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: Wrap(
-                      spacing: AuraSpace.sm,
-                      runSpacing: AuraSpace.xs,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        AuraChoiceChip(
-                          label: l.eqInterpMakima,
-                          selected: m.eqInterp == 1,
-                          onTap: m.eqFilter == 0 ? () => m.setEqInterp(1) : null,
-                        ),
-                        AuraChoiceChip(
-                          label: l.eqInterpPchip,
-                          selected: m.eqInterp == 0,
-                          onTap: m.eqFilter == 0 ? () => m.setEqInterp(0) : null,
-                        ),
-                      ],
-                    ),
+                    child: compact
+                        ? SizedBox(
+                            width: 150,
+                            child: AuraDropdown<int>(
+                              value: m.eqInterp,
+                              height: 30,
+                              items: [
+                                DropdownMenuItem(
+                                  value: 1,
+                                  child: Text(
+                                    l.eqInterpMakima,
+                                    style: monoOf(p, size: 11),
+                                  ),
+                                ),
+                                DropdownMenuItem(
+                                  value: 0,
+                                  child: Text(
+                                    l.eqInterpPchip,
+                                    style: monoOf(p, size: 11),
+                                  ),
+                                ),
+                              ],
+                              onChanged: m.eqFilter == 0
+                                  ? (v) {
+                                      if (v != null) m.setEqInterp(v);
+                                    }
+                                  : null,
+                            ),
+                          )
+                        : Wrap(
+                            spacing: AuraSpace.sm,
+                            runSpacing: AuraSpace.xs,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              AuraChoiceChip(
+                                label: l.eqInterpMakima,
+                                selected: m.eqInterp == 1,
+                                onTap: m.eqFilter == 0
+                                    ? () => m.setEqInterp(1)
+                                    : null,
+                              ),
+                              AuraChoiceChip(
+                                label: l.eqInterpPchip,
+                                selected: m.eqInterp == 0,
+                                onTap: m.eqFilter == 0
+                                    ? () => m.setEqInterp(0)
+                                    : null,
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ],

@@ -194,6 +194,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   bool bridgeVizOkLogged = false;
   int bridgeStatusAt = 0; // 桥 start 时刻（t+5s 无回调诊断）
   int bridgeStatusPollAt = 0; // 上次 status 轮询（1s 节流）
+  int compDbgAt = 0; // 桥内压限器状态回读（5s 节流，诊断）
   // P4 静音门控：桥上报 gated=1 时泵降到 50ms；gated=0 下一轮即回落 10ms。
   bool bridgeGated = false;
   // 桥非计划死亡自动重启闸门（2026-11-15 无声事件）：轮询发现桥
@@ -1152,6 +1153,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // 桥 handle 为空（如 CHANGE 重建间隙）会返回 0：记一笔备查。
             if (brc == 0 || (bridgeId == 'vaio' && brc != 0)) {
               dbgLog('$bridgeId: setParam ${m['id']} rc=$brc');
+            }
+            if (m['id'] == 'comp.enable') {
+              dbgLog('$bridgeId: comp.enable=${m['value']} engines=$brc');
             }
           }
           final tookMs = DateTime.now().difference(t0).inMilliseconds;
@@ -3079,6 +3083,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 即回落 10ms（P4）。
           if (bridgeGated || now - bridgeStatusPollAt >= 1000) {
             bridgeStatusPollAt = now;
+            // 压限器桥内真值回读（诊断）：comp.enable 为 int；gr.comp 是
+            // float，getIntParam 返回其位型，这里按 float32 还原。
+            if (now - compDbgAt >= 5000) {
+              compDbgAt = now;
+              final en = brc.getIntParam('comp.enable');
+              final grBits = brc.getIntParam('gr.comp');
+              double? gr;
+              if (grBits != null) {
+                gr = Float32List.view(
+                    Int32List.fromList(<int>[grBits]).buffer)[0];
+              }
+              dbgLog('$backend: comp.enable=$en gr=${gr?.toStringAsFixed(2)}');
+            }
             final st = brc.status();
             if (st != null) {
               final evt = backend == 'vm'
