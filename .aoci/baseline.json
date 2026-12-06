@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-05T14:40:33Z",
+  "updated_at": "2026-12-05T22:57:22Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -293,9 +293,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f81b7e326173c988cba6d8433ede06effffbf8ae5db4b171b7a2063ea114dc6d",
-      "size": 791834,
-      "normalized_sha256": "f81b7e326173c988cba6d8433ede06effffbf8ae5db4b171b7a2063ea114dc6d"
+      "sha256": "6b7cd328d2af0585c05d94e4a97acc15ee89166bb0605cce5aa25f088864dde3",
+      "size": 792925,
+      "normalized_sha256": "6b7cd328d2af0585c05d94e4a97acc15ee89166bb0605cce5aa25f088864dde3"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -389,9 +389,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MainActivity.kt": {
       "role": "index",
-      "sha256": "c2c8bf48b1cd700d46538b1ef4c50c7a147286459fdc1a1d8ee809294aaf7581",
-      "size": 27723,
-      "normalized_sha256": "c2c8bf48b1cd700d46538b1ef4c50c7a147286459fdc1a1d8ee809294aaf7581"
+      "sha256": "da713f88656c713e5756e75458f1c8d25c37075ef2c4c79b647460bc26fa3398",
+      "size": 30908,
+      "normalized_sha256": "da713f88656c713e5756e75458f1c8d25c37075ef2c4c79b647460bc26fa3398"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/MediaSessionBridge.kt": {
       "role": "index",
@@ -407,9 +407,9 @@
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/RootEffectBridge.kt": {
       "role": "index",
-      "sha256": "a66661ee44c505f9794be013ccaa11489390e63df42b8c81de6a514d8e55c1a8",
-      "size": 9495,
-      "normalized_sha256": "a66661ee44c505f9794be013ccaa11489390e63df42b8c81de6a514d8e55c1a8"
+      "sha256": "f1fb188bea9641b5844f466f8009d4ee3bc05def094feedd968f8e7a2ccdb592",
+      "size": 17730,
+      "normalized_sha256": "f1fb188bea9641b5844f466f8009d4ee3bc05def094feedd968f8e7a2ccdb592"
     },
     "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/SafBridge.kt": {
       "role": "index",
@@ -440,6 +440,12 @@
       "sha256": "5fc3459daa95c18a31657715774b2f87da6ae339b8713c1772aa8f15e8dc570b",
       "size": 8554,
       "normalized_sha256": "5fc3459daa95c18a31657715774b2f87da6ae339b8713c1772aa8f15e8dc570b"
+    },
+    "app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/WatchDaemonClient.kt": {
+      "role": "index",
+      "sha256": "87558cae34f0e75635d07218906e3fee6655d959e8e436dbdc30040fd9397d87",
+      "size": 6787,
+      "normalized_sha256": "87558cae34f0e75635d07218906e3fee6655d959e8e436dbdc30040fd9397d87"
     },
     "app/auradsp_app/android/app/src/main/res/drawable-v21/launch_background.xml": {
       "role": "index",
@@ -525,6 +531,24 @@
       "size": 561,
       "normalized_sha256": "6a26dba2cb8dfba1e74f540b0d17a89d96c1301d3c3bfda14348bed257fddcba"
     },
+    "app/auradsp_app/android/daemon/src/com/auradsp/watch/EffectCore.java": {
+      "role": "index",
+      "sha256": "63bc169d9cb8b662bb44798aede63dce0c909ff4c97fef4ddfe6d0f25cf76411",
+      "size": 15319,
+      "normalized_sha256": "63bc169d9cb8b662bb44798aede63dce0c909ff4c97fef4ddfe6d0f25cf76411"
+    },
+    "app/auradsp_app/android/daemon/src/com/auradsp/watch/SessionParser.java": {
+      "role": "index",
+      "sha256": "594d9eaa394cac72abc799c9898268495ad80be12ca2d8c92063337b179ddf60",
+      "size": 3924,
+      "normalized_sha256": "594d9eaa394cac72abc799c9898268495ad80be12ca2d8c92063337b179ddf60"
+    },
+    "app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java": {
+      "role": "index",
+      "sha256": "3ca6a396f26e24ed0944a0ae3b838d6faa6eadbcbc7b278cae442ba0d0c7e1d1",
+      "size": 12114,
+      "normalized_sha256": "3ca6a396f26e24ed0944a0ae3b838d6faa6eadbcbc7b278cae442ba0d0c7e1d1"
+    },
     "app/auradsp_app/android/gradle.properties": {
       "role": "index",
       "sha256": "a60339fc8d1d4f55607f5804239478f5fcd4c0e7347877ab80fcf64060f0d299",
@@ -560,525 +584,525 @@
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/andromeda_drift.milk": {
       "role": "index",
-      "sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216",
-      "size": 1780,
-      "normalized_sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216"
+      "sha256": "25fb10b1b6a34e1074e276fb6ccc826961c7b18d0ec87e8a5e72212f0a28e87f",
+      "size": 1383,
+      "normalized_sha256": "25fb10b1b6a34e1074e276fb6ccc826961c7b18d0ec87e8a5e72212f0a28e87f"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/asteroid_belt.milk": {
       "role": "index",
-      "sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962",
-      "size": 1778,
-      "normalized_sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962"
+      "sha256": "b2fef4ff4e88612cff46e8a21acd758dc03434f3d7523fc1ce561aa9e79c0575",
+      "size": 1437,
+      "normalized_sha256": "b2fef4ff4e88612cff46e8a21acd758dc03434f3d7523fc1ce561aa9e79c0575"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/cosmic_warp.milk": {
       "role": "index",
-      "sha256": "0c917ede0fd81e320b6ba720c6eb91f99e954b39f15e6b0a11fbc6bb12b78a0c",
-      "size": 1281,
-      "normalized_sha256": "9e1c08a99527e03eb5b3a3767b9ecb5d0cf577e343e91ceebc54984db345e163"
+      "sha256": "adf75d685b6bb8ffba004f643a3ca08365608bf336b7f2552699fdddecc13559",
+      "size": 1461,
+      "normalized_sha256": "adf75d685b6bb8ffba004f643a3ca08365608bf336b7f2552699fdddecc13559"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/nebula_ring.milk": {
       "role": "index",
-      "sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5",
-      "size": 1775,
-      "normalized_sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5"
+      "sha256": "99425e8be728264dc1f4ef1021e762f4166d23088f676548ce7bf55e8b68f5f2",
+      "size": 1688,
+      "normalized_sha256": "99425e8be728264dc1f4ef1021e762f4166d23088f676548ce7bf55e8b68f5f2"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/pulsar_orbit.milk": {
       "role": "index",
-      "sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e",
-      "size": 1775,
-      "normalized_sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e"
+      "sha256": "a39f1ec21d55c303a569b55f0cc2057003ca330bb5a804364e5c165b8bd2b137",
+      "size": 1258,
+      "normalized_sha256": "a39f1ec21d55c303a569b55f0cc2057003ca330bb5a804364e5c165b8bd2b137"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/quasar_jet.milk": {
       "role": "index",
-      "sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a",
-      "size": 1773,
-      "normalized_sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a"
+      "sha256": "6ec50186dc238ad5abbd297bc3726d3a9a0527ad8190ae940c95f4aceeb84c46",
+      "size": 1564,
+      "normalized_sha256": "6ec50186dc238ad5abbd297bc3726d3a9a0527ad8190ae940c95f4aceeb84c46"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/stellar_tide.milk": {
       "role": "index",
-      "sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d",
-      "size": 1775,
-      "normalized_sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d"
+      "sha256": "0f220b07910835d26c8cd8ef03a8173debf3b2cdb97e66a5608ae3c3bb053fa0",
+      "size": 1825,
+      "normalized_sha256": "0f220b07910835d26c8cd8ef03a8173debf3b2cdb97e66a5608ae3c3bb053fa0"
     },
     "app/auradsp_app/assets/milkdrop/01_cosmic/supernova_bloom.milk": {
       "role": "index",
-      "sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7",
-      "size": 1779,
-      "normalized_sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7"
+      "sha256": "7866b153980f45b564f35c46ad8dbc004fe5df3f059d3f80cd18f5c8af7b2675",
+      "size": 1420,
+      "normalized_sha256": "7866b153980f45b564f35c46ad8dbc004fe5df3f059d3f80cd18f5c8af7b2675"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/bass_heartbeat.milk": {
       "role": "index",
-      "sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1",
-      "size": 1742,
-      "normalized_sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1"
+      "sha256": "936f8668b4098730f33ace58d7913204b8e506615b037eacafc6d34ca5367293",
+      "size": 1233,
+      "normalized_sha256": "936f8668b4098730f33ace58d7913204b8e506615b037eacafc6d34ca5367293"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/bio_pulsar.milk": {
       "role": "index",
-      "sha256": "b3aa03ba7dd291eb38fbe5693bc8bbcb54f0c844e3595a91558febfafceea1f1",
-      "size": 1237,
-      "normalized_sha256": "ac0b5bcff9e3bc42fb04484face1a38a945aecaccdb690e6d1878f5ffaceef85"
+      "sha256": "0dfe5232a73d03dc2623284fd9ed499ac2bf8801fd5cfceb086f18e15dc02b3e",
+      "size": 1504,
+      "normalized_sha256": "0dfe5232a73d03dc2623284fd9ed499ac2bf8801fd5cfceb086f18e15dc02b3e"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/drop_vortex.milk": {
       "role": "index",
-      "sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee",
-      "size": 1739,
-      "normalized_sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee"
+      "sha256": "8ae6d60ec892c2f70fcca0c43e25819f010885b814f22f6c9a5d3282f2638282",
+      "size": 1420,
+      "normalized_sha256": "8ae6d60ec892c2f70fcca0c43e25819f010885b814f22f6c9a5d3282f2638282"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/kick_rings.milk": {
       "role": "index",
-      "sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c",
-      "size": 1740,
-      "normalized_sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c"
+      "sha256": "a22dc5a429beee81942756e1d948288a3aa4c0cdf173a2ecb189fc0df01e70da",
+      "size": 1461,
+      "normalized_sha256": "a22dc5a429beee81942756e1d948288a3aa4c0cdf173a2ecb189fc0df01e70da"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/snare_fracture.milk": {
       "role": "index",
-      "sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9",
-      "size": 1743,
-      "normalized_sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9"
+      "sha256": "753b134acbca92caa5b926464804a7b1de165e3d432c3cd604f7528e1d03c1eb",
+      "size": 1556,
+      "normalized_sha256": "753b134acbca92caa5b926464804a7b1de165e3d432c3cd604f7528e1d03c1eb"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/spectrum_ladder.milk": {
       "role": "index",
-      "sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209",
-      "size": 1745,
-      "normalized_sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209"
+      "sha256": "8a631407193c833250f658f25c1ffc1ceb5b8a086d615b994d29cb4840809bf4",
+      "size": 1367,
+      "normalized_sha256": "8a631407193c833250f658f25c1ffc1ceb5b8a086d615b994d29cb4840809bf4"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/tempo_pulses.milk": {
       "role": "index",
-      "sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb",
-      "size": 1740,
-      "normalized_sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb"
+      "sha256": "8a4ab971f9e6cfdeeafe0f88b6018ef76aef4dbfb60e75269b5b38c4c2ca58b0",
+      "size": 1544,
+      "normalized_sha256": "8a4ab971f9e6cfdeeafe0f88b6018ef76aef4dbfb60e75269b5b38c4c2ca58b0"
     },
     "app/auradsp_app/assets/milkdrop/02_beat/treble_sparks.milk": {
       "role": "index",
-      "sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176",
-      "size": 1741,
-      "normalized_sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176"
+      "sha256": "e5e9b6f8cd3abae3bbbdaf965941762ae103e46843907b29b290dcc63d94d3a4",
+      "size": 1383,
+      "normalized_sha256": "e5e9b6f8cd3abae3bbbdaf965941762ae103e46843907b29b290dcc63d94d3a4"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/chrome_pulse.milk": {
       "role": "index",
-      "sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7",
-      "size": 1773,
-      "normalized_sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7"
+      "sha256": "b3efc16e2bc766a2e6fa0865756baef6d6bdc8bce95e5c2e36ae4446b594ac29",
+      "size": 1504,
+      "normalized_sha256": "b3efc16e2bc766a2e6fa0865756baef6d6bdc8bce95e5c2e36ae4446b594ac29"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/electric_bloom.milk": {
       "role": "index",
-      "sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90",
-      "size": 1775,
-      "normalized_sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90"
+      "sha256": "209ed64c32f18a9719d7ce2c53e736d82da9e9acbde03ef83e110615516ca884",
+      "size": 1322,
+      "normalized_sha256": "209ed64c32f18a9719d7ce2c53e736d82da9e9acbde03ef83e110615516ca884"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/laser_lanes.milk": {
       "role": "index",
-      "sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb",
-      "size": 1771,
-      "normalized_sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb"
+      "sha256": "d652ba40d10956821daef3c3d94a8a110e23e7483f909433d9d7dce2509a6e83",
+      "size": 1576,
+      "normalized_sha256": "d652ba40d10956821daef3c3d94a8a110e23e7483f909433d9d7dce2509a6e83"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/midnight_signs.milk": {
       "role": "index",
-      "sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc",
-      "size": 1775,
-      "normalized_sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc"
+      "sha256": "93d05742c30e135d4c9d9ed8f55641954241a30e9630c99530d117cb79aeb236",
+      "size": 1461,
+      "normalized_sha256": "93d05742c30e135d4c9d9ed8f55641954241a30e9630c99530d117cb79aeb236"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/neon_grid.milk": {
       "role": "index",
-      "sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443",
-      "size": 1771,
-      "normalized_sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443"
+      "sha256": "f972ade8d9348aecab7232d5607b0da75d048c676fa385f7990ae589b6dcfa7f",
+      "size": 1482,
+      "normalized_sha256": "f972ade8d9348aecab7232d5607b0da75d048c676fa385f7990ae589b6dcfa7f"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/neon_vortex.milk": {
       "role": "index",
-      "sha256": "5dd360fdfc86237f976c54f5ec367b4411b316313f6bc0ccb15cdefe83c56ea8",
-      "size": 1229,
-      "normalized_sha256": "77af2fe70e8050f6a3cc808a07a0ebab56f7b63c6ff1ce5c5d5f9edf40d6cf98"
+      "sha256": "9b0df78fb1c94be8b3b1f5ff8ad747e2d02b668fb7ecff3770fea0ce96580eec",
+      "size": 1446,
+      "normalized_sha256": "9b0df78fb1c94be8b3b1f5ff8ad747e2d02b668fb7ecff3770fea0ce96580eec"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/synthwave_sun.milk": {
       "role": "index",
-      "sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d",
-      "size": 1774,
-      "normalized_sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d"
+      "sha256": "68670dcbfe5ac98c899e381b3f782d867f0502063c6f343e9c14450fd6a0454d",
+      "size": 1576,
+      "normalized_sha256": "68670dcbfe5ac98c899e381b3f782d867f0502063c6f343e9c14450fd6a0454d"
     },
     "app/auradsp_app/assets/milkdrop/03_neon/voltage_arcs.milk": {
       "role": "index",
-      "sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d",
-      "size": 1772,
-      "normalized_sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d"
+      "sha256": "f014cfc5377366bcc766dc6d1474378ded5ca89b7044ac8f105c658c46bfa05c",
+      "size": 1310,
+      "normalized_sha256": "f014cfc5377366bcc766dc6d1474378ded5ca89b7044ac8f105c658c46bfa05c"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/crystal_lattice.milk": {
       "role": "index",
-      "sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7",
-      "size": 1737,
-      "normalized_sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7"
+      "sha256": "f725670c576b356b7fca2dadf935a41f9c0b372c8b686ec5a69644a80cd270ec",
+      "size": 1398,
+      "normalized_sha256": "f725670c576b356b7fca2dadf935a41f9c0b372c8b686ec5a69644a80cd270ec"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/kaleidoscope.milk": {
       "role": "index",
-      "sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee",
-      "size": 1734,
-      "normalized_sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee"
+      "sha256": "eb31144179481451e06781508b7bce92e2a705e3f00cbb31dfedae97e213cf20",
+      "size": 1461,
+      "normalized_sha256": "eb31144179481451e06781508b7bce92e2a705e3f00cbb31dfedae97e213cf20"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/orbital_polygons.milk": {
       "role": "index",
-      "sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f",
-      "size": 1740,
-      "normalized_sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f"
+      "sha256": "4c5a2e383c5f6766a770279dbebb8848208711279138748666bb471491725035",
+      "size": 1688,
+      "normalized_sha256": "4c5a2e383c5f6766a770279dbebb8848208711279138748666bb471491725035"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/radial_mandala.milk": {
       "role": "index",
-      "sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079",
-      "size": 1736,
-      "normalized_sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079"
+      "sha256": "53bb481e08e29300470d19bcb3d7534822cae9e9a32f1c61df15b9e0c4f901bd",
+      "size": 1322,
+      "normalized_sha256": "53bb481e08e29300470d19bcb3d7534822cae9e9a32f1c61df15b9e0c4f901bd"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/sacred_hex.milk": {
       "role": "index",
-      "sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8",
-      "size": 1733,
-      "normalized_sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8"
+      "sha256": "065e2db8d7090e1cd5cdf79c774ca93a756422ee15f29355bc2dd542c2a1ccc8",
+      "size": 1399,
+      "normalized_sha256": "065e2db8d7090e1cd5cdf79c774ca93a756422ee15f29355bc2dd542c2a1ccc8"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/spiral_grid.milk": {
       "role": "index",
-      "sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c",
-      "size": 1733,
-      "normalized_sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c"
+      "sha256": "260099d9bf73c81d4570a8d21a278102f6cdfc8aed6bb736fd682fe5d37c87bc",
+      "size": 1383,
+      "normalized_sha256": "260099d9bf73c81d4570a8d21a278102f6cdfc8aed6bb736fd682fe5d37c87bc"
     },
     "app/auradsp_app/assets/milkdrop/04_geometry/tessellation.milk": {
       "role": "index",
-      "sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2",
-      "size": 1735,
-      "normalized_sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2"
+      "sha256": "c219360bc48257d6b227333d796f40cf4788b965cb779d04375bf8f132acd542",
+      "size": 1402,
+      "normalized_sha256": "c219360bc48257d6b227333d796f40cf4788b965cb779d04375bf8f132acd542"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/deep_currents.milk": {
       "role": "index",
-      "sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5",
-      "size": 1880,
-      "normalized_sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5"
+      "sha256": "093eca4c8814c8921c28d30c08fdc3eea9053ed65ed4accbdb0977acf3917601",
+      "size": 1825,
+      "normalized_sha256": "093eca4c8814c8921c28d30c08fdc3eea9053ed65ed4accbdb0977acf3917601"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/ink_current.milk": {
       "role": "index",
-      "sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe",
-      "size": 1879,
-      "normalized_sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe"
+      "sha256": "fe8c74be4dce5ce817f8a95d9659865d89c24ad40c730bc7f6d8c1f7a1c36d0b",
+      "size": 1825,
+      "normalized_sha256": "fe8c74be4dce5ce817f8a95d9659865d89c24ad40c730bc7f6d8c1f7a1c36d0b"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/liquid_chrome.milk": {
       "role": "index",
-      "sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc",
-      "size": 1881,
-      "normalized_sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc"
+      "sha256": "4fb5cdc562990143daa22cbe13ac7ca0540bf4600859b898cc728ac329571160",
+      "size": 1504,
+      "normalized_sha256": "4fb5cdc562990143daa22cbe13ac7ca0540bf4600859b898cc728ac329571160"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/plasma_eddy.milk": {
       "role": "index",
-      "sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca",
-      "size": 1879,
-      "normalized_sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca"
+      "sha256": "04aa2d83f7cd092a72a55e42b5aafc50555813cdd36251ddae8cf13913317d84",
+      "size": 1504,
+      "normalized_sha256": "04aa2d83f7cd092a72a55e42b5aafc50555813cdd36251ddae8cf13913317d84"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/silk_waves.milk": {
       "role": "index",
-      "sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58",
-      "size": 1878,
-      "normalized_sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58"
+      "sha256": "3221d02a859f1ae1551799e4f9b711bc307d2a10c1f478bfcfc18a64baa03638",
+      "size": 1564,
+      "normalized_sha256": "3221d02a859f1ae1551799e4f9b711bc307d2a10c1f478bfcfc18a64baa03638"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/smoke_ribbon.milk": {
       "role": "index",
-      "sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454",
-      "size": 1879,
-      "normalized_sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454"
+      "sha256": "a8bf8977a669913698ee5cb9d0cef651aed64463d857181948fbc4b813d350fa",
+      "size": 1825,
+      "normalized_sha256": "a8bf8977a669913698ee5cb9d0cef651aed64463d857181948fbc4b813d350fa"
     },
     "app/auradsp_app/assets/milkdrop/05_fluid/tidal_flow.milk": {
       "role": "index",
-      "sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0",
-      "size": 1878,
-      "normalized_sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0"
+      "sha256": "21d860c44b27547d0c9e08706c44d882a0cac79cb26a71e80ebeac7535c82300",
+      "size": 1504,
+      "normalized_sha256": "21d860c44b27547d0c9e08706c44d882a0cac79cb26a71e80ebeac7535c82300"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/aurora_curtain.milk": {
       "role": "index",
-      "sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c",
-      "size": 1757,
-      "normalized_sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c"
+      "sha256": "c5872876e5053fcbd94537a55fb9a0a3a80c141e5897f703e09952fa439ce6be",
+      "size": 1564,
+      "normalized_sha256": "c5872876e5053fcbd94537a55fb9a0a3a80c141e5897f703e09952fa439ce6be"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/ion_storm.milk": {
       "role": "index",
-      "sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de",
-      "size": 1751,
-      "normalized_sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de"
+      "sha256": "185a3775c3ec9ab894bb99ee6c9c6eea460d818f1390e551efce8c9b13cf91ee",
+      "size": 1545,
+      "normalized_sha256": "185a3775c3ec9ab894bb99ee6c9c6eea460d818f1390e551efce8c9b13cf91ee"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/moonlight_tide.milk": {
       "role": "index",
-      "sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3",
-      "size": 1756,
-      "normalized_sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3"
+      "sha256": "f648159e570c43ebb8d73a3953d89bbbad73f442f566501bd84ebc26a2c56a7d",
+      "size": 1825,
+      "normalized_sha256": "f648159e570c43ebb8d73a3953d89bbbad73f442f566501bd84ebc26a2c56a7d"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/polar_dawn.milk": {
       "role": "index",
-      "sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf",
-      "size": 1754,
-      "normalized_sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf"
+      "sha256": "75372312e5ea3c97087090f22894868490a7a59e4f3b6e851656f97241598fe6",
+      "size": 1564,
+      "normalized_sha256": "75372312e5ea3c97087090f22894868490a7a59e4f3b6e851656f97241598fe6"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/solar_wind.milk": {
       "role": "index",
-      "sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54",
-      "size": 1752,
-      "normalized_sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54"
+      "sha256": "5736754e8b1c748652c548c0216531ad0cda99e38d035c197efabdf1f1e1cf68",
+      "size": 1564,
+      "normalized_sha256": "5736754e8b1c748652c548c0216531ad0cda99e38d035c197efabdf1f1e1cf68"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/starfall.milk": {
       "role": "index",
-      "sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464",
-      "size": 1750,
-      "normalized_sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464"
+      "sha256": "e93897353c06199f6e599aff3c1e574a157026313d5e1363bc0a4fe0d228b38a",
+      "size": 1461,
+      "normalized_sha256": "e93897353c06199f6e599aff3c1e574a157026313d5e1363bc0a4fe0d228b38a"
     },
     "app/auradsp_app/assets/milkdrop/06_aurora/twilight_veil.milk": {
       "role": "index",
-      "sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88",
-      "size": 1755,
-      "normalized_sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88"
+      "sha256": "d4f8f4b8eae19dd9cc3aa3b207565e68ced6d44a5a2ba192ba9154a68d8305a7",
+      "size": 1258,
+      "normalized_sha256": "d4f8f4b8eae19dd9cc3aa3b207565e68ced6d44a5a2ba192ba9154a68d8305a7"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/dragon_spiral.milk": {
       "role": "index",
-      "sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d",
-      "size": 1832,
-      "normalized_sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d"
+      "sha256": "c06c264c866398953bd278f8f4e8fbb755c45b0fd8fae5dea5ffdac9b822c1e3",
+      "size": 1383,
+      "normalized_sha256": "c06c264c866398953bd278f8f4e8fbb755c45b0fd8fae5dea5ffdac9b822c1e3"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/fractal_lace.milk": {
       "role": "index",
-      "sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad",
-      "size": 1832,
-      "normalized_sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad"
+      "sha256": "02d1a21a0f2f40b3254695e542507584da769e57e64050e804883be82c2d3939",
+      "size": 1645,
+      "normalized_sha256": "02d1a21a0f2f40b3254695e542507584da769e57e64050e804883be82c2d3939"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/hyperbolic_web.milk": {
       "role": "index",
-      "sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8",
-      "size": 1834,
-      "normalized_sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8"
+      "sha256": "05be07e24b2f0c5022b73e2e8b736c21ad1c7b6fdb4064cb6312b5a4830dbaf0",
+      "size": 1402,
+      "normalized_sha256": "05be07e24b2f0c5022b73e2e8b736c21ad1c7b6fdb4064cb6312b5a4830dbaf0"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/infinite_corridor.milk": {
       "role": "index",
-      "sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea",
-      "size": 1837,
-      "normalized_sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea"
+      "sha256": "3a8e97c0558a210338832b97d1d73b12aea79fe40e1ea320c886bf99b799a302",
+      "size": 1321,
+      "normalized_sha256": "3a8e97c0558a210338832b97d1d73b12aea79fe40e1ea320c886bf99b799a302"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/julia_echo.milk": {
       "role": "index",
-      "sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac",
-      "size": 1830,
-      "normalized_sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac"
+      "sha256": "6d0816afa1fcb2bb82e25c9544dfa279b333b2c451303392d2d38185d0a40b0e",
+      "size": 1645,
+      "normalized_sha256": "6d0816afa1fcb2bb82e25c9544dfa279b333b2c451303392d2d38185d0a40b0e"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/mandelbrot_dream.milk": {
       "role": "index",
-      "sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97",
-      "size": 1837,
-      "normalized_sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97"
+      "sha256": "bc30511cc476c0353beb3f5edde17b40496e4fc8422934414ba243bfca12f993",
+      "size": 1402,
+      "normalized_sha256": "bc30511cc476c0353beb3f5edde17b40496e4fc8422934414ba243bfca12f993"
     },
     "app/auradsp_app/assets/milkdrop/07_fractal/recursive_bloom.milk": {
       "role": "index",
-      "sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41",
-      "size": 1834,
-      "normalized_sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41"
+      "sha256": "65a335894ee2fdebe0ca12cc0c0d13bc9db42c9a423130c530b814f3ea327b2b",
+      "size": 1645,
+      "normalized_sha256": "65a335894ee2fdebe0ca12cc0c0d13bc9db42c9a423130c530b814f3ea327b2b"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/horizon.milk": {
       "role": "index",
-      "sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34",
-      "size": 1629,
-      "normalized_sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34"
+      "sha256": "38b3e089c9e5e653d4dda64b4fa8743c63615e1bf5e6501cfebcc773c95d880f",
+      "size": 1067,
+      "normalized_sha256": "38b3e089c9e5e653d4dda64b4fa8743c63615e1bf5e6501cfebcc773c95d880f"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/monochrome_line.milk": {
       "role": "index",
-      "sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b",
-      "size": 1638,
-      "normalized_sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b"
+      "sha256": "ee20a9afa040d233525a720363a499a59703f36270adddacc845e021ee304bd0",
+      "size": 1252,
+      "normalized_sha256": "ee20a9afa040d233525a720363a499a59703f36270adddacc845e021ee304bd0"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/negative_space.milk": {
       "role": "index",
-      "sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7",
-      "size": 1636,
-      "normalized_sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7"
+      "sha256": "0381c2a468d61092f997ec5ad33a88964c48dc406bb2b61f866d30436e722269",
+      "size": 1053,
+      "normalized_sha256": "0381c2a468d61092f997ec5ad33a88964c48dc406bb2b61f866d30436e722269"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/quiet_grid.milk": {
       "role": "index",
-      "sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da",
-      "size": 1634,
-      "normalized_sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da"
+      "sha256": "018f8fcd2c246e7e707de2eb75f2f1d3ed86eb30ad7188674f9a802484382fc6",
+      "size": 1258,
+      "normalized_sha256": "018f8fcd2c246e7e707de2eb75f2f1d3ed86eb30ad7188674f9a802484382fc6"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/single_arc.milk": {
       "role": "index",
-      "sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8",
-      "size": 1634,
-      "normalized_sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8"
+      "sha256": "1685679bddd053c7afe4776e1a9c1f05c3e8c4232b844c2581d92b0d80300601",
+      "size": 1420,
+      "normalized_sha256": "1685679bddd053c7afe4776e1a9c1f05c3e8c4232b844c2581d92b0d80300601"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/soft_circle.milk": {
       "role": "index",
-      "sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887",
-      "size": 1633,
-      "normalized_sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887"
+      "sha256": "b9c1ec4b8f4485109044b23079451bda99a0ab3f4cdde3916b4e5e77277bc681",
+      "size": 1248,
+      "normalized_sha256": "b9c1ec4b8f4485109044b23079451bda99a0ab3f4cdde3916b4e5e77277bc681"
     },
     "app/auradsp_app/assets/milkdrop/08_minimal/two_points.milk": {
       "role": "index",
-      "sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5",
-      "size": 1632,
-      "normalized_sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5"
+      "sha256": "b3ed52a0b9b379719ef40a5df3ad3f5d49e774e0c87756c98fd13c7d51d78a4c",
+      "size": 1230,
+      "normalized_sha256": "b3ed52a0b9b379719ef40a5df3ad3f5d49e774e0c87756c98fd13c7d51d78a4c"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/confetti_burst.milk": {
       "role": "index",
-      "sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4",
-      "size": 1801,
-      "normalized_sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4"
+      "sha256": "769187d77163d3ad8eebd7518570a7b9ef979aebc542d7922c8943dc696cb641",
+      "size": 1544,
+      "normalized_sha256": "769187d77163d3ad8eebd7518570a7b9ef979aebc542d7922c8943dc696cb641"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/cosmic_rays.milk": {
       "role": "index",
-      "sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b",
-      "size": 1799,
-      "normalized_sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b"
+      "sha256": "bcd7d6188afe5d58327ef48fe87fd3690357c8cb0bdbfd54cfe223551044ba7d",
+      "size": 1305,
+      "normalized_sha256": "bcd7d6188afe5d58327ef48fe87fd3690357c8cb0bdbfd54cfe223551044ba7d"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/ember_field.milk": {
       "role": "index",
-      "sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8",
-      "size": 1799,
-      "normalized_sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8"
+      "sha256": "db1db0340d5eefd8087110b792a4e4dcf2a40086d136faa6f116c01d407fe969",
+      "size": 1544,
+      "normalized_sha256": "db1db0340d5eefd8087110b792a4e4dcf2a40086d136faa6f116c01d407fe969"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/firefly_dance.milk": {
       "role": "index",
-      "sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93",
-      "size": 1800,
-      "normalized_sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93"
+      "sha256": "f7e09d309911a3a40fe6d109b283ca99377dcd32b90dba22c52b6610efc17f40",
+      "size": 1545,
+      "normalized_sha256": "f7e09d309911a3a40fe6d109b283ca99377dcd32b90dba22c52b6610efc17f40"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/rain_of_light.milk": {
       "role": "index",
-      "sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4",
-      "size": 1800,
-      "normalized_sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4"
+      "sha256": "a70b6600645ab21b5db55c519b7660afc5bee1910f7da59ca498e3ecb5941cb4",
+      "size": 1305,
+      "normalized_sha256": "a70b6600645ab21b5db55c519b7660afc5bee1910f7da59ca498e3ecb5941cb4"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/sand_storm.milk": {
       "role": "index",
-      "sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8",
-      "size": 1798,
-      "normalized_sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8"
+      "sha256": "3d5830f2e209b96e7f36bfb6705d785724242e3b988e70a9004afcafa583193c",
+      "size": 1461,
+      "normalized_sha256": "3d5830f2e209b96e7f36bfb6705d785724242e3b988e70a9004afcafa583193c"
     },
     "app/auradsp_app/assets/milkdrop/09_particles/star_dust.milk": {
       "role": "index",
-      "sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e",
-      "size": 1797,
-      "normalized_sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e"
+      "sha256": "105afbecd87aa5a494f3bda94c38d6abe945edae63aefbfb3b2d282c37bc60f1",
+      "size": 1461,
+      "normalized_sha256": "105afbecd87aa5a494f3bda94c38d6abe945edae63aefbfb3b2d282c37bc60f1"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/analog_sunset.milk": {
       "role": "index",
-      "sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4",
-      "size": 1739,
-      "normalized_sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4"
+      "sha256": "9b4136057bbafc3cb8051ef38980112320384f9e1c03d3f2a06c3f67c5f7b485",
+      "size": 1446,
+      "normalized_sha256": "9b4136057bbafc3cb8051ef38980112320384f9e1c03d3f2a06c3f67c5f7b485"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/crt_dreams.milk": {
       "role": "index",
-      "sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2",
-      "size": 1738,
-      "normalized_sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2"
+      "sha256": "4398168eed76b9ec83f46a14b8cd5648a2944daf87d0b5aef9d1bf5e1a264087",
+      "size": 1310,
+      "normalized_sha256": "4398168eed76b9ec83f46a14b8cd5648a2944daf87d0b5aef9d1bf5e1a264087"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/oscilloscope_76.milk": {
       "role": "index",
-      "sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d",
-      "size": 1743,
-      "normalized_sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d"
+      "sha256": "91fbd076a79e3ce233f88f89aa3c70e241a24fb06a7a5fcd2af4328f56cf8139",
+      "size": 1576,
+      "normalized_sha256": "91fbd076a79e3ce233f88f89aa3c70e241a24fb06a7a5fcd2af4328f56cf8139"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/phosphor_green.milk": {
       "role": "index",
-      "sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9",
-      "size": 1740,
-      "normalized_sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9"
+      "sha256": "054c7bc467ac77db068765ea99d417fb0d7442372db008dfe747fe15d2e78c7f",
+      "size": 1469,
+      "normalized_sha256": "054c7bc467ac77db068765ea99d417fb0d7442372db008dfe747fe15d2e78c7f"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/pixel_dance.milk": {
       "role": "index",
-      "sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1",
-      "size": 1737,
-      "normalized_sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1"
+      "sha256": "712bbb69a2b543bdbe64dc22faffa090752922d9bc14a6a7963a22be91bb42ca",
+      "size": 1212,
+      "normalized_sha256": "712bbb69a2b543bdbe64dc22faffa090752922d9bc14a6a7963a22be91bb42ca"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/tape_delay.milk": {
       "role": "index",
-      "sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b",
-      "size": 1736,
-      "normalized_sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b"
+      "sha256": "bda6719a1477d1731055b7d04b75d68bde2372688aae47b63f2760b9b357e638",
+      "size": 1469,
+      "normalized_sha256": "bda6719a1477d1731055b7d04b75d68bde2372688aae47b63f2760b9b357e638"
     },
     "app/auradsp_app/assets/milkdrop/10_retro/vector_scope.milk": {
       "role": "index",
-      "sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3",
-      "size": 1738,
-      "normalized_sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3"
+      "sha256": "6e390d504f12352f6d3aa990e8e5c2a4a96d3847e6cfe6e390491d5a2c7bec4f",
+      "size": 1576,
+      "normalized_sha256": "6e390d504f12352f6d3aa990e8e5c2a4a96d3847e6cfe6e390491d5a2c7bec4f"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/floating_city.milk": {
       "role": "index",
-      "sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0",
-      "size": 1856,
-      "normalized_sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0"
+      "sha256": "0c91a59e41e6772d45f76bf1cb5561f5dcf63ed1626a297ce3d32d46fed8981c",
+      "size": 1321,
+      "normalized_sha256": "0c91a59e41e6772d45f76bf1cb5561f5dcf63ed1626a297ce3d32d46fed8981c"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/hypnos.milk": {
       "role": "index",
-      "sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6",
-      "size": 1850,
-      "normalized_sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6"
+      "sha256": "d11be26782f21d3d126140986426c1e18cb82957f1e9ffe0d92f5eab15194989",
+      "size": 1564,
+      "normalized_sha256": "d11be26782f21d3d126140986426c1e18cb82957f1e9ffe0d92f5eab15194989"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/liquid_dream.milk": {
       "role": "index",
-      "sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7",
-      "size": 1856,
-      "normalized_sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7"
+      "sha256": "b320e2b248879fb2d4eed9fdc28fa238db20c32a03d214d615a559790f7e255d",
+      "size": 1825,
+      "normalized_sha256": "b320e2b248879fb2d4eed9fdc28fa238db20c32a03d214d615a559790f7e255d"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/lucid_tunnel.milk": {
       "role": "index",
-      "sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595",
-      "size": 1857,
-      "normalized_sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595"
+      "sha256": "c6ea4d4ca2f964eae8872780c2a51f825c66a1214c0f3327ede85e93eea08f49",
+      "size": 1383,
+      "normalized_sha256": "c6ea4d4ca2f964eae8872780c2a51f825c66a1214c0f3327ede85e93eea08f49"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/melting_clock.milk": {
       "role": "index",
-      "sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0",
-      "size": 1858,
-      "normalized_sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0"
+      "sha256": "3c4a65dda0440a1941bc249d86f5b0649af1bc78ea155898a9e5c78664f5b6ff",
+      "size": 1504,
+      "normalized_sha256": "3c4a65dda0440a1941bc249d86f5b0649af1bc78ea155898a9e5c78664f5b6ff"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/surreal_garden.milk": {
       "role": "index",
-      "sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de",
-      "size": 1857,
-      "normalized_sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de"
+      "sha256": "52ed0cd94bcf7f9b4d1619ce6a126212e0c8c9d1f0a8e91440b6411dc905093f",
+      "size": 1322,
+      "normalized_sha256": "52ed0cd94bcf7f9b4d1619ce6a126212e0c8c9d1f0a8e91440b6411dc905093f"
     },
     "app/auradsp_app/assets/milkdrop/11_dream/velvet_haze.milk": {
       "role": "index",
-      "sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594",
-      "size": 1855,
-      "normalized_sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594"
+      "sha256": "3cb6ef55bb358e841df53b0ebf5a23d573c3886bbeae9a6ccb2b65aab5268098",
+      "size": 1564,
+      "normalized_sha256": "3cb6ef55bb358e841df53b0ebf5a23d573c3886bbeae9a6ccb2b65aab5268098"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/chalk_dust.milk": {
       "role": "index",
-      "sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd",
-      "size": 1668,
-      "normalized_sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd"
+      "sha256": "7618e2dcaea5ba3400b3fcf18ca57a50a94dd83959c08f547d113c790af43180",
+      "size": 1252,
+      "normalized_sha256": "7618e2dcaea5ba3400b3fcf18ca57a50a94dd83959c08f547d113c790af43180"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/graphite.milk": {
       "role": "index",
-      "sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e",
-      "size": 1666,
-      "normalized_sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e"
+      "sha256": "bfe3512efc57bf29533e249a9fdbf76921f2f97939baa0af35da10ca57b0f61c",
+      "size": 1825,
+      "normalized_sha256": "bfe3512efc57bf29533e249a9fdbf76921f2f97939baa0af35da10ca57b0f61c"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/lunar_eclipse.milk": {
       "role": "index",
-      "sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584",
-      "size": 1671,
-      "normalized_sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584"
+      "sha256": "99ddeb9a14dfc569ab84e08ed3ce9cde7fc9a72df62d328f649fb6e880713280",
+      "size": 1258,
+      "normalized_sha256": "99ddeb9a14dfc569ab84e08ed3ce9cde7fc9a72df62d328f649fb6e880713280"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/mono_ink.milk": {
       "role": "index",
-      "sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529",
-      "size": 1668,
-      "normalized_sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529"
+      "sha256": "d3446df4a4f963453edad0afa190cdd6623aa3724cf3193c0ec39a9786f5d571",
+      "size": 1383,
+      "normalized_sha256": "d3446df4a4f963453edad0afa190cdd6623aa3724cf3193c0ec39a9786f5d571"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/shadow_play.milk": {
       "role": "index",
-      "sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce",
-      "size": 1670,
-      "normalized_sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce"
+      "sha256": "eea90b870963dbb8e4834b132233fda66cda4fc36ccda8a46fc04f5d44dc2de1",
+      "size": 1134,
+      "normalized_sha256": "eea90b870963dbb8e4834b132233fda66cda4fc36ccda8a46fc04f5d44dc2de1"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/silver_halide.milk": {
       "role": "index",
-      "sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe",
-      "size": 1673,
-      "normalized_sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe"
+      "sha256": "3aa78cdb9f50f8250bdd88c9abd4528058086bdce3f641e609751eff98ad1060",
+      "size": 1469,
+      "normalized_sha256": "3aa78cdb9f50f8250bdd88c9abd4528058086bdce3f641e609751eff98ad1060"
     },
     "app/auradsp_app/assets/milkdrop/12_mono/steel_waves.milk": {
       "role": "index",
-      "sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a",
-      "size": 1670,
-      "normalized_sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a"
+      "sha256": "ac2aa5a4ab3e10490dd1b9ec7a2955934639f0ac8f164206b3b2f3fc70748753",
+      "size": 1688,
+      "normalized_sha256": "ac2aa5a4ab3e10490dd1b9ec7a2955934639f0ac8f164206b3b2f3fc70748753"
     },
     "app/auradsp_app/assets/milkdrop/bio_pulsar.milk": {
       "role": "index",
@@ -1753,15 +1777,15 @@
     },
     "app/auradsp_app/lib/core/state.dart": {
       "role": "index",
-      "sha256": "b269a357b928224a2103524a5c8a7ed6ca2eb7d7ac424661f66d53edb2b135c4",
-      "size": 102374,
-      "normalized_sha256": "b269a357b928224a2103524a5c8a7ed6ca2eb7d7ac424661f66d53edb2b135c4"
+      "sha256": "87c4bfeaf018b9e70f1d88962ad5d03fe5e2a3e7ff89b4fc6da895ed4782b83b",
+      "size": 103350,
+      "normalized_sha256": "87c4bfeaf018b9e70f1d88962ad5d03fe5e2a3e7ff89b4fc6da895ed4782b83b"
     },
     "app/auradsp_app/lib/core/state/state_audio_android.dart": {
       "role": "index",
-      "sha256": "c63092deff85fdce7271e287a2f9e7c729f6c4d94b64b4be723123ac25b03208",
-      "size": 23319,
-      "normalized_sha256": "c63092deff85fdce7271e287a2f9e7c729f6c4d94b64b4be723123ac25b03208"
+      "sha256": "1a531e6c67d4100aab8d0035f86c5f81fda70f89532544ea434361f0a1b85921",
+      "size": 28925,
+      "normalized_sha256": "1a531e6c67d4100aab8d0035f86c5f81fda70f89532544ea434361f0a1b85921"
     },
     "app/auradsp_app/lib/core/state/state_audio_linux.dart": {
       "role": "index",
@@ -2485,9 +2509,9 @@
     },
     "app/auradsp_app/lib/features/settings/settings_audio_tab.dart": {
       "role": "index",
-      "sha256": "97ee26bf4d7311383ecbb0bd7890fd509478e945c6f54272ea3bc07fcd8f8d6a",
-      "size": 33976,
-      "normalized_sha256": "97ee26bf4d7311383ecbb0bd7890fd509478e945c6f54272ea3bc07fcd8f8d6a"
+      "sha256": "ea72d26e10b3ac3dd3d429fb4adbe552b87aa8c0717eef0ad44dde85009475c9",
+      "size": 36419,
+      "normalized_sha256": "ea72d26e10b3ac3dd3d429fb4adbe552b87aa8c0717eef0ad44dde85009475c9"
     },
     "app/auradsp_app/lib/features/settings/settings_system_tab.dart": {
       "role": "index",
@@ -2575,9 +2599,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_builtins.dart": {
       "role": "index",
-      "sha256": "590e2465dceb9908667c652b3a7ec8fec3e5a0542cf66c5651091e0819578820",
-      "size": 4827,
-      "normalized_sha256": "590e2465dceb9908667c652b3a7ec8fec3e5a0542cf66c5651091e0819578820"
+      "sha256": "df3c3b9ce7f23f52563c2e09659c5a222ae6dcc1f196d913dd2398e9c92b588e",
+      "size": 4833,
+      "normalized_sha256": "df3c3b9ce7f23f52563c2e09659c5a222ae6dcc1f196d913dd2398e9c92b588e"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart": {
       "role": "index",
@@ -2587,9 +2611,9 @@
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_preset.dart": {
       "role": "index",
-      "sha256": "779daee548e29ecf6baf5414ee1bfa6a1322ab6425566bfa7b7b2654d8d207ee",
-      "size": 11303,
-      "normalized_sha256": "868f600a62d56545de6102ba556ecd190372ca04363f3bd5034acc1662201349"
+      "sha256": "1f176a5fdf32e5d4f675bd61d1991d7db7399720fcf3d69ef855617910679289",
+      "size": 11402,
+      "normalized_sha256": "96dc95860696f58c9598d66988eeb7de1c8ce0d205d37e2b88da7bc57730781a"
     },
     "app/auradsp_app/lib/features/visualizer/plugins/milkdrop_roots.dart": {
       "role": "index",
@@ -2791,45 +2815,45 @@
     },
     "app/auradsp_app/lib/l10n/app_en.arb": {
       "role": "index",
-      "sha256": "497a9ca4e9b066dedaac7c173e6404d7df1c07a0a2e69ac88e58fe1d5fc783f0",
-      "size": 81574,
-      "normalized_sha256": "497a9ca4e9b066dedaac7c173e6404d7df1c07a0a2e69ac88e58fe1d5fc783f0"
+      "sha256": "e577d626333740b4e6a8d5425af266f475f8b8e60d71e50a14423cafb62d9df3",
+      "size": 83535,
+      "normalized_sha256": "3dbbbe0ef3575f67199b5bb6ea62d29d27aa231202edb6408cf6949b1e8bb753"
     },
     "app/auradsp_app/lib/l10n/app_ja.arb": {
       "role": "index",
-      "sha256": "498c100ca89104345e8715194e63390f6cfa278bf942e84d9f673272de56ffd5",
-      "size": 98522,
-      "normalized_sha256": "498c100ca89104345e8715194e63390f6cfa278bf942e84d9f673272de56ffd5"
+      "sha256": "769e79f91d5813907df8f776047cf6d13ce91b3fde988aad06416b9615eca05c",
+      "size": 100502,
+      "normalized_sha256": "26562bb8e36864ad85ff64d257c56f0ea40d283bb633fb53c89ea69d057bc29b"
     },
     "app/auradsp_app/lib/l10n/app_zh.arb": {
       "role": "index",
-      "sha256": "61b704cf967ad2b26e085bbfa78ba6d5d45e065656b3360f3454d4d781e363ae",
-      "size": 82913,
-      "normalized_sha256": "61b704cf967ad2b26e085bbfa78ba6d5d45e065656b3360f3454d4d781e363ae"
+      "sha256": "e46a903d667fee929414edd5d7633d882a2853d486c154bd33c346a9926035f6",
+      "size": 85003,
+      "normalized_sha256": "c78cffda7defc4a19433b2f09190c805beb45e5b18658c71c850034d2b56f26b"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations.dart": {
       "role": "index",
-      "sha256": "d6a96c02b423d536291fa3f5510bffaec2eec0c0a531034c2195be1079625b80",
-      "size": 233656,
-      "normalized_sha256": "02add45cbc612a47ab0a3e55fc6357c930b5976c73db8f7770ca9e7b1d600763"
+      "sha256": "8d4b623fb8ea6416381aec3e1f4b2ba29642eba1dcffa396d3f8f3d3476db219",
+      "size": 234069,
+      "normalized_sha256": "61c8b8c223a7b210fb1baa996275ab7bdb836f17c80b2477b2f054e26c0d7a52"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_en.dart": {
       "role": "index",
-      "sha256": "1742cb544bdf55d22c9106fffa54c4797d8731afe0bb7e839d70c9863ea4af04",
-      "size": 111632,
-      "normalized_sha256": "d79b9bd5e3c5a40663157ac21ee0a11e91f0db30b0a1e2ac4c6dec62beee804b"
+      "sha256": "5896524e44abcfc00eb9b3efc57abfe37d80d6f3c999bb1ac8d98429b29a4e13",
+      "size": 111865,
+      "normalized_sha256": "08b1a2b1d6af2874e958094156d09c951ad716d652cc47160cb6777538a88203"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_ja.dart": {
       "role": "index",
-      "sha256": "1919130a805362c60d9f8f683509572a0b49bcb0e7256a6d6d7556770529cf55",
-      "size": 127337,
-      "normalized_sha256": "18fcc5ec6eb3f79976aa8cd8f4760c724057d1a6c3b1fa27172cd4d25540da78"
+      "sha256": "766d96452c12c2fdd41ae170d26463ef3e1c923f799c9185199f881d3f211064",
+      "size": 127582,
+      "normalized_sha256": "d1a51a047f05f5a8411c7a77c819d289ccb6d8aae7c9ab34f13848a4b07eed94"
     },
     "app/auradsp_app/lib/l10n/gen/app_localizations_zh.dart": {
       "role": "index",
-      "sha256": "02b92e455fd8c58fd0ae54b17d7d835a1c03604c8a495d5177976e1410f826cc",
-      "size": 109410,
-      "normalized_sha256": "ef9b7224e90c8ce20d9b698c95875d71b0363a504dc67f986dadadf534b77581"
+      "sha256": "1cecdb13ecea655c73e5412ba49784f20f3b67d1c8e80574b13da89027f5690a",
+      "size": 109632,
+      "normalized_sha256": "8413fc5f0750078fc4e9bf2cb41c5eb478de4feb55ebbf33d865ca45320dbf0c"
     },
     "app/auradsp_app/lib/main.dart": {
       "role": "index",
@@ -2845,9 +2869,9 @@
     },
     "app/auradsp_app/lib/platform/android/root_effect_port_impl.dart": {
       "role": "index",
-      "sha256": "e181b91e881f39fce8c5ea0490eded1d4870e2d49cfeaa13942828c486442f4b",
-      "size": 3173,
-      "normalized_sha256": "e181b91e881f39fce8c5ea0490eded1d4870e2d49cfeaa13942828c486442f4b"
+      "sha256": "d87ba6b9d27f1b5162a92efd9094c0249091924d0d7e8aa6d87a237195220f22",
+      "size": 6629,
+      "normalized_sha256": "d87ba6b9d27f1b5162a92efd9094c0249091924d0d7e8aa6d87a237195220f22"
     },
     "app/auradsp_app/lib/platform/android/shizuku_port_impl.dart": {
       "role": "index",
@@ -3013,9 +3037,9 @@
     },
     "app/auradsp_app/lib/platform/port/root_effect.dart": {
       "role": "index",
-      "sha256": "ab8ac33bfaec79193ec76b238acc9e0be6d027c87bac76042ff46af64250ef90",
-      "size": 2868,
-      "normalized_sha256": "ab8ac33bfaec79193ec76b238acc9e0be6d027c87bac76042ff46af64250ef90"
+      "sha256": "542ca7e4239cabb246bd15e9a0dfe2f308e62e095384cdf30e2122c5023818fc",
+      "size": 5548,
+      "normalized_sha256": "542ca7e4239cabb246bd15e9a0dfe2f308e62e095384cdf30e2122c5023818fc"
     },
     "app/auradsp_app/lib/platform/port/shell_open.dart": {
       "role": "index",
@@ -3283,15 +3307,15 @@
     },
     "app/auradsp_app/test/android_root_effect_test.dart": {
       "role": "index",
-      "sha256": "5eea45ba53ef4beb408d1383641628c651c31aec934a60118a0b4bd5a87ac96e",
-      "size": 9685,
-      "normalized_sha256": "5eea45ba53ef4beb408d1383641628c651c31aec934a60118a0b4bd5a87ac96e"
+      "sha256": "1d7a4e029f2357c98cc66d57e5d904f98b3848d07d63ff4216dab6ebb250c319",
+      "size": 12900,
+      "normalized_sha256": "1d7a4e029f2357c98cc66d57e5d904f98b3848d07d63ff4216dab6ebb250c319"
     },
     "app/auradsp_app/test/android_root_param_route_test.dart": {
       "role": "index",
-      "sha256": "dc8db570c72fa1010b586185d88ef3c615485d8aacd14c048968359645749ec7",
-      "size": 4687,
-      "normalized_sha256": "dc8db570c72fa1010b586185d88ef3c615485d8aacd14c048968359645749ec7"
+      "sha256": "6b9c778fafa2991f97a30a9dd206bdf3fd2523b5fa1c1ffa94fa05812019c2d6",
+      "size": 5143,
+      "normalized_sha256": "6b9c778fafa2991f97a30a9dd206bdf3fd2523b5fa1c1ffa94fa05812019c2d6"
     },
     "app/auradsp_app/test/android_runtime_bridge_test.dart": {
       "role": "index",
@@ -3726,9 +3750,9 @@
     },
     "app/auradsp_app/test/milkdrop_builtins_test.dart": {
       "role": "index",
-      "sha256": "6816a6b38d1c7a4984c6555c65fc9a0fb29c2fedaa3ab81f436096fc887c9122",
-      "size": 7579,
-      "normalized_sha256": "6816a6b38d1c7a4984c6555c65fc9a0fb29c2fedaa3ab81f436096fc887c9122"
+      "sha256": "c5c685ecea37087095f563dd853b5da8bbf09ed1572565cbfba3c636848fa19e",
+      "size": 7956,
+      "normalized_sha256": "c5c685ecea37087095f563dd853b5da8bbf09ed1572565cbfba3c636848fa19e"
     },
     "app/auradsp_app/test/milkdrop_cascade_menu_test.dart": {
       "role": "index",
@@ -4589,525 +4613,525 @@
     },
     "assets/milkdrop/01_cosmic/andromeda_drift.milk": {
       "role": "index",
-      "sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216",
-      "size": 1780,
-      "normalized_sha256": "431c207c4e87e47e8ae222f0a3ea449f729e8bbfc980a113bfa00a4ba8e6b216"
+      "sha256": "25fb10b1b6a34e1074e276fb6ccc826961c7b18d0ec87e8a5e72212f0a28e87f",
+      "size": 1383,
+      "normalized_sha256": "25fb10b1b6a34e1074e276fb6ccc826961c7b18d0ec87e8a5e72212f0a28e87f"
     },
     "assets/milkdrop/01_cosmic/asteroid_belt.milk": {
       "role": "index",
-      "sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962",
-      "size": 1778,
-      "normalized_sha256": "73373370c18b9cde24d662ae2e05261ccf263249c9e11a8d38233a0bff417962"
+      "sha256": "b2fef4ff4e88612cff46e8a21acd758dc03434f3d7523fc1ce561aa9e79c0575",
+      "size": 1437,
+      "normalized_sha256": "b2fef4ff4e88612cff46e8a21acd758dc03434f3d7523fc1ce561aa9e79c0575"
     },
     "assets/milkdrop/01_cosmic/cosmic_warp.milk": {
       "role": "index",
-      "sha256": "0c917ede0fd81e320b6ba720c6eb91f99e954b39f15e6b0a11fbc6bb12b78a0c",
-      "size": 1281,
-      "normalized_sha256": "9e1c08a99527e03eb5b3a3767b9ecb5d0cf577e343e91ceebc54984db345e163"
+      "sha256": "adf75d685b6bb8ffba004f643a3ca08365608bf336b7f2552699fdddecc13559",
+      "size": 1461,
+      "normalized_sha256": "adf75d685b6bb8ffba004f643a3ca08365608bf336b7f2552699fdddecc13559"
     },
     "assets/milkdrop/01_cosmic/nebula_ring.milk": {
       "role": "index",
-      "sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5",
-      "size": 1775,
-      "normalized_sha256": "81a915138ffa0c1bbd90bd8823e8e0f4ab280204c25709f6aec9f9f5154c0fb5"
+      "sha256": "99425e8be728264dc1f4ef1021e762f4166d23088f676548ce7bf55e8b68f5f2",
+      "size": 1688,
+      "normalized_sha256": "99425e8be728264dc1f4ef1021e762f4166d23088f676548ce7bf55e8b68f5f2"
     },
     "assets/milkdrop/01_cosmic/pulsar_orbit.milk": {
       "role": "index",
-      "sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e",
-      "size": 1775,
-      "normalized_sha256": "17d17043e6d9cd2e5f01ed8d0b92750983b50739ae5af07e226f1c3aed864e5e"
+      "sha256": "a39f1ec21d55c303a569b55f0cc2057003ca330bb5a804364e5c165b8bd2b137",
+      "size": 1258,
+      "normalized_sha256": "a39f1ec21d55c303a569b55f0cc2057003ca330bb5a804364e5c165b8bd2b137"
     },
     "assets/milkdrop/01_cosmic/quasar_jet.milk": {
       "role": "index",
-      "sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a",
-      "size": 1773,
-      "normalized_sha256": "7dd1c16cbf3353e8ceb87e72f92f93cca0ca0f8dc785ae9c0e84d9ee51514a5a"
+      "sha256": "6ec50186dc238ad5abbd297bc3726d3a9a0527ad8190ae940c95f4aceeb84c46",
+      "size": 1564,
+      "normalized_sha256": "6ec50186dc238ad5abbd297bc3726d3a9a0527ad8190ae940c95f4aceeb84c46"
     },
     "assets/milkdrop/01_cosmic/stellar_tide.milk": {
       "role": "index",
-      "sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d",
-      "size": 1775,
-      "normalized_sha256": "635abecd2033e661c7b4f6cfb8fe9d37d60e5d40a3d4e8b594361cb0d619890d"
+      "sha256": "0f220b07910835d26c8cd8ef03a8173debf3b2cdb97e66a5608ae3c3bb053fa0",
+      "size": 1825,
+      "normalized_sha256": "0f220b07910835d26c8cd8ef03a8173debf3b2cdb97e66a5608ae3c3bb053fa0"
     },
     "assets/milkdrop/01_cosmic/supernova_bloom.milk": {
       "role": "index",
-      "sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7",
-      "size": 1779,
-      "normalized_sha256": "c99872fe97f814f05234bd1490a07757dcf74cc01e201cf0331145b8788f47a7"
+      "sha256": "7866b153980f45b564f35c46ad8dbc004fe5df3f059d3f80cd18f5c8af7b2675",
+      "size": 1420,
+      "normalized_sha256": "7866b153980f45b564f35c46ad8dbc004fe5df3f059d3f80cd18f5c8af7b2675"
     },
     "assets/milkdrop/02_beat/bass_heartbeat.milk": {
       "role": "index",
-      "sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1",
-      "size": 1742,
-      "normalized_sha256": "d273b28b182e273c8fb8c70bb30e11b478ab13ed3f6a802de6b420b70413c9a1"
+      "sha256": "936f8668b4098730f33ace58d7913204b8e506615b037eacafc6d34ca5367293",
+      "size": 1233,
+      "normalized_sha256": "936f8668b4098730f33ace58d7913204b8e506615b037eacafc6d34ca5367293"
     },
     "assets/milkdrop/02_beat/bio_pulsar.milk": {
       "role": "index",
-      "sha256": "b3aa03ba7dd291eb38fbe5693bc8bbcb54f0c844e3595a91558febfafceea1f1",
-      "size": 1237,
-      "normalized_sha256": "ac0b5bcff9e3bc42fb04484face1a38a945aecaccdb690e6d1878f5ffaceef85"
+      "sha256": "0dfe5232a73d03dc2623284fd9ed499ac2bf8801fd5cfceb086f18e15dc02b3e",
+      "size": 1504,
+      "normalized_sha256": "0dfe5232a73d03dc2623284fd9ed499ac2bf8801fd5cfceb086f18e15dc02b3e"
     },
     "assets/milkdrop/02_beat/drop_vortex.milk": {
       "role": "index",
-      "sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee",
-      "size": 1739,
-      "normalized_sha256": "f11069885bd2b7b5924fe9f4a4c56802bc873784cc101c38160aa6dab03108ee"
+      "sha256": "8ae6d60ec892c2f70fcca0c43e25819f010885b814f22f6c9a5d3282f2638282",
+      "size": 1420,
+      "normalized_sha256": "8ae6d60ec892c2f70fcca0c43e25819f010885b814f22f6c9a5d3282f2638282"
     },
     "assets/milkdrop/02_beat/kick_rings.milk": {
       "role": "index",
-      "sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c",
-      "size": 1740,
-      "normalized_sha256": "134a151ee0876c987d406e062829843fae68fab5e3c764b332f6c7f98822c63c"
+      "sha256": "a22dc5a429beee81942756e1d948288a3aa4c0cdf173a2ecb189fc0df01e70da",
+      "size": 1461,
+      "normalized_sha256": "a22dc5a429beee81942756e1d948288a3aa4c0cdf173a2ecb189fc0df01e70da"
     },
     "assets/milkdrop/02_beat/snare_fracture.milk": {
       "role": "index",
-      "sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9",
-      "size": 1743,
-      "normalized_sha256": "91511172c4e4eda18a8611f16e230429cd54cfb450a97fbd78625fc01b74b4b9"
+      "sha256": "753b134acbca92caa5b926464804a7b1de165e3d432c3cd604f7528e1d03c1eb",
+      "size": 1556,
+      "normalized_sha256": "753b134acbca92caa5b926464804a7b1de165e3d432c3cd604f7528e1d03c1eb"
     },
     "assets/milkdrop/02_beat/spectrum_ladder.milk": {
       "role": "index",
-      "sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209",
-      "size": 1745,
-      "normalized_sha256": "f047de231ba1cea2c50c7f42e67a3e191ecc24774a53c24a167b4a6c1ac0e209"
+      "sha256": "8a631407193c833250f658f25c1ffc1ceb5b8a086d615b994d29cb4840809bf4",
+      "size": 1367,
+      "normalized_sha256": "8a631407193c833250f658f25c1ffc1ceb5b8a086d615b994d29cb4840809bf4"
     },
     "assets/milkdrop/02_beat/tempo_pulses.milk": {
       "role": "index",
-      "sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb",
-      "size": 1740,
-      "normalized_sha256": "25dc3ec4def7143835c010faf59e578b92f98eac8c4caa7a10c2fdb482a8c4cb"
+      "sha256": "8a4ab971f9e6cfdeeafe0f88b6018ef76aef4dbfb60e75269b5b38c4c2ca58b0",
+      "size": 1544,
+      "normalized_sha256": "8a4ab971f9e6cfdeeafe0f88b6018ef76aef4dbfb60e75269b5b38c4c2ca58b0"
     },
     "assets/milkdrop/02_beat/treble_sparks.milk": {
       "role": "index",
-      "sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176",
-      "size": 1741,
-      "normalized_sha256": "887b85e2b394f490c37a75ad06260509a0fc84d33b9812eb25347f91ad407176"
+      "sha256": "e5e9b6f8cd3abae3bbbdaf965941762ae103e46843907b29b290dcc63d94d3a4",
+      "size": 1383,
+      "normalized_sha256": "e5e9b6f8cd3abae3bbbdaf965941762ae103e46843907b29b290dcc63d94d3a4"
     },
     "assets/milkdrop/03_neon/chrome_pulse.milk": {
       "role": "index",
-      "sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7",
-      "size": 1773,
-      "normalized_sha256": "149422ab108f42b4e28e43d9e64b0992ed5f4a66fd505052aa36cfd8e785a9e7"
+      "sha256": "b3efc16e2bc766a2e6fa0865756baef6d6bdc8bce95e5c2e36ae4446b594ac29",
+      "size": 1504,
+      "normalized_sha256": "b3efc16e2bc766a2e6fa0865756baef6d6bdc8bce95e5c2e36ae4446b594ac29"
     },
     "assets/milkdrop/03_neon/electric_bloom.milk": {
       "role": "index",
-      "sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90",
-      "size": 1775,
-      "normalized_sha256": "44d74a461bf62cc6602fdd48b9a03f58c5513f87abf42770a40d526ae6c75f90"
+      "sha256": "209ed64c32f18a9719d7ce2c53e736d82da9e9acbde03ef83e110615516ca884",
+      "size": 1322,
+      "normalized_sha256": "209ed64c32f18a9719d7ce2c53e736d82da9e9acbde03ef83e110615516ca884"
     },
     "assets/milkdrop/03_neon/laser_lanes.milk": {
       "role": "index",
-      "sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb",
-      "size": 1771,
-      "normalized_sha256": "2a6859c3ee853c9432bfbc945fa4cf058cb4a1083631d10489a415683af559fb"
+      "sha256": "d652ba40d10956821daef3c3d94a8a110e23e7483f909433d9d7dce2509a6e83",
+      "size": 1576,
+      "normalized_sha256": "d652ba40d10956821daef3c3d94a8a110e23e7483f909433d9d7dce2509a6e83"
     },
     "assets/milkdrop/03_neon/midnight_signs.milk": {
       "role": "index",
-      "sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc",
-      "size": 1775,
-      "normalized_sha256": "5d73c428b33dfd86ecae1c1971c68bef6a10b12bd7a5d450d422767f8da272dc"
+      "sha256": "93d05742c30e135d4c9d9ed8f55641954241a30e9630c99530d117cb79aeb236",
+      "size": 1461,
+      "normalized_sha256": "93d05742c30e135d4c9d9ed8f55641954241a30e9630c99530d117cb79aeb236"
     },
     "assets/milkdrop/03_neon/neon_grid.milk": {
       "role": "index",
-      "sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443",
-      "size": 1771,
-      "normalized_sha256": "26303feed536adbd9d4b5d900392be12e8539d6925c9bea787794a759d7af443"
+      "sha256": "f972ade8d9348aecab7232d5607b0da75d048c676fa385f7990ae589b6dcfa7f",
+      "size": 1482,
+      "normalized_sha256": "f972ade8d9348aecab7232d5607b0da75d048c676fa385f7990ae589b6dcfa7f"
     },
     "assets/milkdrop/03_neon/neon_vortex.milk": {
       "role": "index",
-      "sha256": "5dd360fdfc86237f976c54f5ec367b4411b316313f6bc0ccb15cdefe83c56ea8",
-      "size": 1229,
-      "normalized_sha256": "77af2fe70e8050f6a3cc808a07a0ebab56f7b63c6ff1ce5c5d5f9edf40d6cf98"
+      "sha256": "9b0df78fb1c94be8b3b1f5ff8ad747e2d02b668fb7ecff3770fea0ce96580eec",
+      "size": 1446,
+      "normalized_sha256": "9b0df78fb1c94be8b3b1f5ff8ad747e2d02b668fb7ecff3770fea0ce96580eec"
     },
     "assets/milkdrop/03_neon/synthwave_sun.milk": {
       "role": "index",
-      "sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d",
-      "size": 1774,
-      "normalized_sha256": "40e61427a2679a5ad891a90519199cdf1a781ae885134bd16cdfb5470ba9480d"
+      "sha256": "68670dcbfe5ac98c899e381b3f782d867f0502063c6f343e9c14450fd6a0454d",
+      "size": 1576,
+      "normalized_sha256": "68670dcbfe5ac98c899e381b3f782d867f0502063c6f343e9c14450fd6a0454d"
     },
     "assets/milkdrop/03_neon/voltage_arcs.milk": {
       "role": "index",
-      "sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d",
-      "size": 1772,
-      "normalized_sha256": "ffd26039f3254d66075b58bbbc9e626ec4b0648241425c542d146a95a58e9e5d"
+      "sha256": "f014cfc5377366bcc766dc6d1474378ded5ca89b7044ac8f105c658c46bfa05c",
+      "size": 1310,
+      "normalized_sha256": "f014cfc5377366bcc766dc6d1474378ded5ca89b7044ac8f105c658c46bfa05c"
     },
     "assets/milkdrop/04_geometry/crystal_lattice.milk": {
       "role": "index",
-      "sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7",
-      "size": 1737,
-      "normalized_sha256": "3bdedbb6d4ef69b26258e14efadd2e85e763798496ab38a342e6d857c1fe15e7"
+      "sha256": "f725670c576b356b7fca2dadf935a41f9c0b372c8b686ec5a69644a80cd270ec",
+      "size": 1398,
+      "normalized_sha256": "f725670c576b356b7fca2dadf935a41f9c0b372c8b686ec5a69644a80cd270ec"
     },
     "assets/milkdrop/04_geometry/kaleidoscope.milk": {
       "role": "index",
-      "sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee",
-      "size": 1734,
-      "normalized_sha256": "12e9a1c300f3c08f12871d447103099df2aed8826cafe8e71689204a3086daee"
+      "sha256": "eb31144179481451e06781508b7bce92e2a705e3f00cbb31dfedae97e213cf20",
+      "size": 1461,
+      "normalized_sha256": "eb31144179481451e06781508b7bce92e2a705e3f00cbb31dfedae97e213cf20"
     },
     "assets/milkdrop/04_geometry/orbital_polygons.milk": {
       "role": "index",
-      "sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f",
-      "size": 1740,
-      "normalized_sha256": "6b5747142d9564af0358157de17947622552fae0d715eadb405df09a7250346f"
+      "sha256": "4c5a2e383c5f6766a770279dbebb8848208711279138748666bb471491725035",
+      "size": 1688,
+      "normalized_sha256": "4c5a2e383c5f6766a770279dbebb8848208711279138748666bb471491725035"
     },
     "assets/milkdrop/04_geometry/radial_mandala.milk": {
       "role": "index",
-      "sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079",
-      "size": 1736,
-      "normalized_sha256": "fae19c4b50a899efa702799acb31ad9045cae40e7a2165cd4050beade0897079"
+      "sha256": "53bb481e08e29300470d19bcb3d7534822cae9e9a32f1c61df15b9e0c4f901bd",
+      "size": 1322,
+      "normalized_sha256": "53bb481e08e29300470d19bcb3d7534822cae9e9a32f1c61df15b9e0c4f901bd"
     },
     "assets/milkdrop/04_geometry/sacred_hex.milk": {
       "role": "index",
-      "sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8",
-      "size": 1733,
-      "normalized_sha256": "89ace1c9bdc55c8181eaef55b1d5da615d3c425aa7469a8dc2290f5cd545a1b8"
+      "sha256": "065e2db8d7090e1cd5cdf79c774ca93a756422ee15f29355bc2dd542c2a1ccc8",
+      "size": 1399,
+      "normalized_sha256": "065e2db8d7090e1cd5cdf79c774ca93a756422ee15f29355bc2dd542c2a1ccc8"
     },
     "assets/milkdrop/04_geometry/spiral_grid.milk": {
       "role": "index",
-      "sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c",
-      "size": 1733,
-      "normalized_sha256": "fbc374b8c699ed77f7a2ef7b7a03be084cfbacb0840c207ccd71dac1f909233c"
+      "sha256": "260099d9bf73c81d4570a8d21a278102f6cdfc8aed6bb736fd682fe5d37c87bc",
+      "size": 1383,
+      "normalized_sha256": "260099d9bf73c81d4570a8d21a278102f6cdfc8aed6bb736fd682fe5d37c87bc"
     },
     "assets/milkdrop/04_geometry/tessellation.milk": {
       "role": "index",
-      "sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2",
-      "size": 1735,
-      "normalized_sha256": "4830f952b09af2ea99a1e07f2c00061195953917d8d720fbf89003fd1ba3b1b2"
+      "sha256": "c219360bc48257d6b227333d796f40cf4788b965cb779d04375bf8f132acd542",
+      "size": 1402,
+      "normalized_sha256": "c219360bc48257d6b227333d796f40cf4788b965cb779d04375bf8f132acd542"
     },
     "assets/milkdrop/05_fluid/deep_currents.milk": {
       "role": "index",
-      "sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5",
-      "size": 1880,
-      "normalized_sha256": "d66b6171c3fa56c77a74c487a73a1513e29ba9768005e7204640f40c062451c5"
+      "sha256": "093eca4c8814c8921c28d30c08fdc3eea9053ed65ed4accbdb0977acf3917601",
+      "size": 1825,
+      "normalized_sha256": "093eca4c8814c8921c28d30c08fdc3eea9053ed65ed4accbdb0977acf3917601"
     },
     "assets/milkdrop/05_fluid/ink_current.milk": {
       "role": "index",
-      "sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe",
-      "size": 1879,
-      "normalized_sha256": "08ddb8873ead6d8bb557b59ab44d03e4982e351e92a9628b2814710d9dd23efe"
+      "sha256": "fe8c74be4dce5ce817f8a95d9659865d89c24ad40c730bc7f6d8c1f7a1c36d0b",
+      "size": 1825,
+      "normalized_sha256": "fe8c74be4dce5ce817f8a95d9659865d89c24ad40c730bc7f6d8c1f7a1c36d0b"
     },
     "assets/milkdrop/05_fluid/liquid_chrome.milk": {
       "role": "index",
-      "sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc",
-      "size": 1881,
-      "normalized_sha256": "63622b669075c699b522b7882bc2feeefecb24d503deddb7e50fc8a3ee74dafc"
+      "sha256": "4fb5cdc562990143daa22cbe13ac7ca0540bf4600859b898cc728ac329571160",
+      "size": 1504,
+      "normalized_sha256": "4fb5cdc562990143daa22cbe13ac7ca0540bf4600859b898cc728ac329571160"
     },
     "assets/milkdrop/05_fluid/plasma_eddy.milk": {
       "role": "index",
-      "sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca",
-      "size": 1879,
-      "normalized_sha256": "08a21b73f1297afc001011f4a0467744201f91969e077a773064e0a29d931bca"
+      "sha256": "04aa2d83f7cd092a72a55e42b5aafc50555813cdd36251ddae8cf13913317d84",
+      "size": 1504,
+      "normalized_sha256": "04aa2d83f7cd092a72a55e42b5aafc50555813cdd36251ddae8cf13913317d84"
     },
     "assets/milkdrop/05_fluid/silk_waves.milk": {
       "role": "index",
-      "sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58",
-      "size": 1878,
-      "normalized_sha256": "f63c1df843b8a433ae01ddc674c70281c1d90527d10c75eebd542f723d299e58"
+      "sha256": "3221d02a859f1ae1551799e4f9b711bc307d2a10c1f478bfcfc18a64baa03638",
+      "size": 1564,
+      "normalized_sha256": "3221d02a859f1ae1551799e4f9b711bc307d2a10c1f478bfcfc18a64baa03638"
     },
     "assets/milkdrop/05_fluid/smoke_ribbon.milk": {
       "role": "index",
-      "sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454",
-      "size": 1879,
-      "normalized_sha256": "22df0521fe6faba71397849fec089c274f83c0c5ffe5676da28407c169130454"
+      "sha256": "a8bf8977a669913698ee5cb9d0cef651aed64463d857181948fbc4b813d350fa",
+      "size": 1825,
+      "normalized_sha256": "a8bf8977a669913698ee5cb9d0cef651aed64463d857181948fbc4b813d350fa"
     },
     "assets/milkdrop/05_fluid/tidal_flow.milk": {
       "role": "index",
-      "sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0",
-      "size": 1878,
-      "normalized_sha256": "edb26868d992803f14765747563644c58e6323489c0e22436882f8bf6dc85ee0"
+      "sha256": "21d860c44b27547d0c9e08706c44d882a0cac79cb26a71e80ebeac7535c82300",
+      "size": 1504,
+      "normalized_sha256": "21d860c44b27547d0c9e08706c44d882a0cac79cb26a71e80ebeac7535c82300"
     },
     "assets/milkdrop/06_aurora/aurora_curtain.milk": {
       "role": "index",
-      "sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c",
-      "size": 1757,
-      "normalized_sha256": "261b87b07c4f22a5790b9a076b6f428707611714bd2bbe2e9553969c26e4077c"
+      "sha256": "c5872876e5053fcbd94537a55fb9a0a3a80c141e5897f703e09952fa439ce6be",
+      "size": 1564,
+      "normalized_sha256": "c5872876e5053fcbd94537a55fb9a0a3a80c141e5897f703e09952fa439ce6be"
     },
     "assets/milkdrop/06_aurora/ion_storm.milk": {
       "role": "index",
-      "sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de",
-      "size": 1751,
-      "normalized_sha256": "ab52927dd7e0f37c9b0fdce66ef9ecc51b517cb3e9c0bfdebbb0958fa17217de"
+      "sha256": "185a3775c3ec9ab894bb99ee6c9c6eea460d818f1390e551efce8c9b13cf91ee",
+      "size": 1545,
+      "normalized_sha256": "185a3775c3ec9ab894bb99ee6c9c6eea460d818f1390e551efce8c9b13cf91ee"
     },
     "assets/milkdrop/06_aurora/moonlight_tide.milk": {
       "role": "index",
-      "sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3",
-      "size": 1756,
-      "normalized_sha256": "6a80a97204f61f581910d9c2ba7aa0f186ef365918c75b5094037835fe8449c3"
+      "sha256": "f648159e570c43ebb8d73a3953d89bbbad73f442f566501bd84ebc26a2c56a7d",
+      "size": 1825,
+      "normalized_sha256": "f648159e570c43ebb8d73a3953d89bbbad73f442f566501bd84ebc26a2c56a7d"
     },
     "assets/milkdrop/06_aurora/polar_dawn.milk": {
       "role": "index",
-      "sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf",
-      "size": 1754,
-      "normalized_sha256": "0f7e46d3eb45d0ec0e17cdaa03eda387a4d1834a1c0451d0a7e2fd1c17abdebf"
+      "sha256": "75372312e5ea3c97087090f22894868490a7a59e4f3b6e851656f97241598fe6",
+      "size": 1564,
+      "normalized_sha256": "75372312e5ea3c97087090f22894868490a7a59e4f3b6e851656f97241598fe6"
     },
     "assets/milkdrop/06_aurora/solar_wind.milk": {
       "role": "index",
-      "sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54",
-      "size": 1752,
-      "normalized_sha256": "babaedb990d671ef500a050078c6ea61bff7e6e51ac04071d49ac3b6702f2f54"
+      "sha256": "5736754e8b1c748652c548c0216531ad0cda99e38d035c197efabdf1f1e1cf68",
+      "size": 1564,
+      "normalized_sha256": "5736754e8b1c748652c548c0216531ad0cda99e38d035c197efabdf1f1e1cf68"
     },
     "assets/milkdrop/06_aurora/starfall.milk": {
       "role": "index",
-      "sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464",
-      "size": 1750,
-      "normalized_sha256": "cd3f42eee357a24d187aa7583cf57b1291d5e603c992494ff3e983828224d464"
+      "sha256": "e93897353c06199f6e599aff3c1e574a157026313d5e1363bc0a4fe0d228b38a",
+      "size": 1461,
+      "normalized_sha256": "e93897353c06199f6e599aff3c1e574a157026313d5e1363bc0a4fe0d228b38a"
     },
     "assets/milkdrop/06_aurora/twilight_veil.milk": {
       "role": "index",
-      "sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88",
-      "size": 1755,
-      "normalized_sha256": "f3910b336decc0b7e89e187977bc5654e616c4b861b99d07e6fa0b57526ded88"
+      "sha256": "d4f8f4b8eae19dd9cc3aa3b207565e68ced6d44a5a2ba192ba9154a68d8305a7",
+      "size": 1258,
+      "normalized_sha256": "d4f8f4b8eae19dd9cc3aa3b207565e68ced6d44a5a2ba192ba9154a68d8305a7"
     },
     "assets/milkdrop/07_fractal/dragon_spiral.milk": {
       "role": "index",
-      "sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d",
-      "size": 1832,
-      "normalized_sha256": "7c4e8c13e62d737d72a48b3313d3f5bb8aaaa1d3828d64dbbc59b777a52c592d"
+      "sha256": "c06c264c866398953bd278f8f4e8fbb755c45b0fd8fae5dea5ffdac9b822c1e3",
+      "size": 1383,
+      "normalized_sha256": "c06c264c866398953bd278f8f4e8fbb755c45b0fd8fae5dea5ffdac9b822c1e3"
     },
     "assets/milkdrop/07_fractal/fractal_lace.milk": {
       "role": "index",
-      "sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad",
-      "size": 1832,
-      "normalized_sha256": "3c943f2dea0063b332d17733b923fde28d93d2f6269ac2e2146d9af42e1095ad"
+      "sha256": "02d1a21a0f2f40b3254695e542507584da769e57e64050e804883be82c2d3939",
+      "size": 1645,
+      "normalized_sha256": "02d1a21a0f2f40b3254695e542507584da769e57e64050e804883be82c2d3939"
     },
     "assets/milkdrop/07_fractal/hyperbolic_web.milk": {
       "role": "index",
-      "sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8",
-      "size": 1834,
-      "normalized_sha256": "33772e67d3341685d2784684a61188de73d91a59ca23f50907829e16ae12b0e8"
+      "sha256": "05be07e24b2f0c5022b73e2e8b736c21ad1c7b6fdb4064cb6312b5a4830dbaf0",
+      "size": 1402,
+      "normalized_sha256": "05be07e24b2f0c5022b73e2e8b736c21ad1c7b6fdb4064cb6312b5a4830dbaf0"
     },
     "assets/milkdrop/07_fractal/infinite_corridor.milk": {
       "role": "index",
-      "sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea",
-      "size": 1837,
-      "normalized_sha256": "63023aca7aa59763de3a1d956d7a0709b3e4ecb8b1253356c4bc5849b17fdbea"
+      "sha256": "3a8e97c0558a210338832b97d1d73b12aea79fe40e1ea320c886bf99b799a302",
+      "size": 1321,
+      "normalized_sha256": "3a8e97c0558a210338832b97d1d73b12aea79fe40e1ea320c886bf99b799a302"
     },
     "assets/milkdrop/07_fractal/julia_echo.milk": {
       "role": "index",
-      "sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac",
-      "size": 1830,
-      "normalized_sha256": "e5eb57d8679674b9b32d4537d4281db9c43a259e8b89ce10f1a8445756fb03ac"
+      "sha256": "6d0816afa1fcb2bb82e25c9544dfa279b333b2c451303392d2d38185d0a40b0e",
+      "size": 1645,
+      "normalized_sha256": "6d0816afa1fcb2bb82e25c9544dfa279b333b2c451303392d2d38185d0a40b0e"
     },
     "assets/milkdrop/07_fractal/mandelbrot_dream.milk": {
       "role": "index",
-      "sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97",
-      "size": 1837,
-      "normalized_sha256": "e7bcff62056e20a6ee1b69b546793b26b966dd720a770633e6cb9b132e0b3d97"
+      "sha256": "bc30511cc476c0353beb3f5edde17b40496e4fc8422934414ba243bfca12f993",
+      "size": 1402,
+      "normalized_sha256": "bc30511cc476c0353beb3f5edde17b40496e4fc8422934414ba243bfca12f993"
     },
     "assets/milkdrop/07_fractal/recursive_bloom.milk": {
       "role": "index",
-      "sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41",
-      "size": 1834,
-      "normalized_sha256": "0e10fdf3892d42aee811a1249af412d052fa8a305c7fcb1222f153c49d2b5a41"
+      "sha256": "65a335894ee2fdebe0ca12cc0c0d13bc9db42c9a423130c530b814f3ea327b2b",
+      "size": 1645,
+      "normalized_sha256": "65a335894ee2fdebe0ca12cc0c0d13bc9db42c9a423130c530b814f3ea327b2b"
     },
     "assets/milkdrop/08_minimal/horizon.milk": {
       "role": "index",
-      "sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34",
-      "size": 1629,
-      "normalized_sha256": "98b219522ee9232b8bef41103d1d432f194b04409780d78dee3dcd743a0edc34"
+      "sha256": "38b3e089c9e5e653d4dda64b4fa8743c63615e1bf5e6501cfebcc773c95d880f",
+      "size": 1067,
+      "normalized_sha256": "38b3e089c9e5e653d4dda64b4fa8743c63615e1bf5e6501cfebcc773c95d880f"
     },
     "assets/milkdrop/08_minimal/monochrome_line.milk": {
       "role": "index",
-      "sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b",
-      "size": 1638,
-      "normalized_sha256": "21661f88ba7496ec7d78da9f9afe0936e039fc80a473b88864ab16feb01b690b"
+      "sha256": "ee20a9afa040d233525a720363a499a59703f36270adddacc845e021ee304bd0",
+      "size": 1252,
+      "normalized_sha256": "ee20a9afa040d233525a720363a499a59703f36270adddacc845e021ee304bd0"
     },
     "assets/milkdrop/08_minimal/negative_space.milk": {
       "role": "index",
-      "sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7",
-      "size": 1636,
-      "normalized_sha256": "528114f37bc539e5148e1bf9047e70362245461d160c1c3671a1ad4be4e94fd7"
+      "sha256": "0381c2a468d61092f997ec5ad33a88964c48dc406bb2b61f866d30436e722269",
+      "size": 1053,
+      "normalized_sha256": "0381c2a468d61092f997ec5ad33a88964c48dc406bb2b61f866d30436e722269"
     },
     "assets/milkdrop/08_minimal/quiet_grid.milk": {
       "role": "index",
-      "sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da",
-      "size": 1634,
-      "normalized_sha256": "b281ab490e3c457688c42228c4cb877e9a68ba95de104fdce992be5a993624da"
+      "sha256": "018f8fcd2c246e7e707de2eb75f2f1d3ed86eb30ad7188674f9a802484382fc6",
+      "size": 1258,
+      "normalized_sha256": "018f8fcd2c246e7e707de2eb75f2f1d3ed86eb30ad7188674f9a802484382fc6"
     },
     "assets/milkdrop/08_minimal/single_arc.milk": {
       "role": "index",
-      "sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8",
-      "size": 1634,
-      "normalized_sha256": "2ef2e8169e90c447d1175d05a182b01ced6de61a896ed4f4d736c5e5a1cc74f8"
+      "sha256": "1685679bddd053c7afe4776e1a9c1f05c3e8c4232b844c2581d92b0d80300601",
+      "size": 1420,
+      "normalized_sha256": "1685679bddd053c7afe4776e1a9c1f05c3e8c4232b844c2581d92b0d80300601"
     },
     "assets/milkdrop/08_minimal/soft_circle.milk": {
       "role": "index",
-      "sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887",
-      "size": 1633,
-      "normalized_sha256": "08f2be6c7b80ae85cf37c60ead0b8ba9636b33075c450ab1c42f21928a48d887"
+      "sha256": "b9c1ec4b8f4485109044b23079451bda99a0ab3f4cdde3916b4e5e77277bc681",
+      "size": 1248,
+      "normalized_sha256": "b9c1ec4b8f4485109044b23079451bda99a0ab3f4cdde3916b4e5e77277bc681"
     },
     "assets/milkdrop/08_minimal/two_points.milk": {
       "role": "index",
-      "sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5",
-      "size": 1632,
-      "normalized_sha256": "232b4f0cb9e532be5f526916853792b477d564363711d82c1a0bb0c4bc8820d5"
+      "sha256": "b3ed52a0b9b379719ef40a5df3ad3f5d49e774e0c87756c98fd13c7d51d78a4c",
+      "size": 1230,
+      "normalized_sha256": "b3ed52a0b9b379719ef40a5df3ad3f5d49e774e0c87756c98fd13c7d51d78a4c"
     },
     "assets/milkdrop/09_particles/confetti_burst.milk": {
       "role": "index",
-      "sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4",
-      "size": 1801,
-      "normalized_sha256": "371baf32c134bce1673a2b1c8546ccbc64f46c26acd6fe8344272f962464f6e4"
+      "sha256": "769187d77163d3ad8eebd7518570a7b9ef979aebc542d7922c8943dc696cb641",
+      "size": 1544,
+      "normalized_sha256": "769187d77163d3ad8eebd7518570a7b9ef979aebc542d7922c8943dc696cb641"
     },
     "assets/milkdrop/09_particles/cosmic_rays.milk": {
       "role": "index",
-      "sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b",
-      "size": 1799,
-      "normalized_sha256": "08312f1750a22b9bbc5593e0d8f6ea689ae29a45be71600cd171b34409fdac9b"
+      "sha256": "bcd7d6188afe5d58327ef48fe87fd3690357c8cb0bdbfd54cfe223551044ba7d",
+      "size": 1305,
+      "normalized_sha256": "bcd7d6188afe5d58327ef48fe87fd3690357c8cb0bdbfd54cfe223551044ba7d"
     },
     "assets/milkdrop/09_particles/ember_field.milk": {
       "role": "index",
-      "sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8",
-      "size": 1799,
-      "normalized_sha256": "9826667c9a63b8680977b11c41b918bd4858ab669a9958f00b5a0f24137ca9d8"
+      "sha256": "db1db0340d5eefd8087110b792a4e4dcf2a40086d136faa6f116c01d407fe969",
+      "size": 1544,
+      "normalized_sha256": "db1db0340d5eefd8087110b792a4e4dcf2a40086d136faa6f116c01d407fe969"
     },
     "assets/milkdrop/09_particles/firefly_dance.milk": {
       "role": "index",
-      "sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93",
-      "size": 1800,
-      "normalized_sha256": "9c0cea10ba782e77d985c1ef4836bd00c643dddf94060a3e43200163ca4fac93"
+      "sha256": "f7e09d309911a3a40fe6d109b283ca99377dcd32b90dba22c52b6610efc17f40",
+      "size": 1545,
+      "normalized_sha256": "f7e09d309911a3a40fe6d109b283ca99377dcd32b90dba22c52b6610efc17f40"
     },
     "assets/milkdrop/09_particles/rain_of_light.milk": {
       "role": "index",
-      "sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4",
-      "size": 1800,
-      "normalized_sha256": "d94de1ded77047bc14bbdf6bf7afd0138bd4261ac947cde49644b7aebc523ba4"
+      "sha256": "a70b6600645ab21b5db55c519b7660afc5bee1910f7da59ca498e3ecb5941cb4",
+      "size": 1305,
+      "normalized_sha256": "a70b6600645ab21b5db55c519b7660afc5bee1910f7da59ca498e3ecb5941cb4"
     },
     "assets/milkdrop/09_particles/sand_storm.milk": {
       "role": "index",
-      "sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8",
-      "size": 1798,
-      "normalized_sha256": "3022a71e0e1c90e0ac1c0d726e16339eb28b3bb241108c0902018a105d0592b8"
+      "sha256": "3d5830f2e209b96e7f36bfb6705d785724242e3b988e70a9004afcafa583193c",
+      "size": 1461,
+      "normalized_sha256": "3d5830f2e209b96e7f36bfb6705d785724242e3b988e70a9004afcafa583193c"
     },
     "assets/milkdrop/09_particles/star_dust.milk": {
       "role": "index",
-      "sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e",
-      "size": 1797,
-      "normalized_sha256": "902b69f2dcb00d5b8b2770667ae9be46fd5943ad88d8ac73f032f8b78b10ed4e"
+      "sha256": "105afbecd87aa5a494f3bda94c38d6abe945edae63aefbfb3b2d282c37bc60f1",
+      "size": 1461,
+      "normalized_sha256": "105afbecd87aa5a494f3bda94c38d6abe945edae63aefbfb3b2d282c37bc60f1"
     },
     "assets/milkdrop/10_retro/analog_sunset.milk": {
       "role": "index",
-      "sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4",
-      "size": 1739,
-      "normalized_sha256": "1b8e7cc012906a77e790ff3223c1ea4965ade25c2e4610c8282625484552b4a4"
+      "sha256": "9b4136057bbafc3cb8051ef38980112320384f9e1c03d3f2a06c3f67c5f7b485",
+      "size": 1446,
+      "normalized_sha256": "9b4136057bbafc3cb8051ef38980112320384f9e1c03d3f2a06c3f67c5f7b485"
     },
     "assets/milkdrop/10_retro/crt_dreams.milk": {
       "role": "index",
-      "sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2",
-      "size": 1738,
-      "normalized_sha256": "d12ddb878edeaa1716de586bac1c51f0b97448662d2b6ee30002e5253ab51fc2"
+      "sha256": "4398168eed76b9ec83f46a14b8cd5648a2944daf87d0b5aef9d1bf5e1a264087",
+      "size": 1310,
+      "normalized_sha256": "4398168eed76b9ec83f46a14b8cd5648a2944daf87d0b5aef9d1bf5e1a264087"
     },
     "assets/milkdrop/10_retro/oscilloscope_76.milk": {
       "role": "index",
-      "sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d",
-      "size": 1743,
-      "normalized_sha256": "3798599f5399e165f66ec410029d3543254602e0f364e1030e4c944b6c38569d"
+      "sha256": "91fbd076a79e3ce233f88f89aa3c70e241a24fb06a7a5fcd2af4328f56cf8139",
+      "size": 1576,
+      "normalized_sha256": "91fbd076a79e3ce233f88f89aa3c70e241a24fb06a7a5fcd2af4328f56cf8139"
     },
     "assets/milkdrop/10_retro/phosphor_green.milk": {
       "role": "index",
-      "sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9",
-      "size": 1740,
-      "normalized_sha256": "f208b4642b48628c744f61d535899d2fe07b4c023ba42c2f6c503acc944e9bf9"
+      "sha256": "054c7bc467ac77db068765ea99d417fb0d7442372db008dfe747fe15d2e78c7f",
+      "size": 1469,
+      "normalized_sha256": "054c7bc467ac77db068765ea99d417fb0d7442372db008dfe747fe15d2e78c7f"
     },
     "assets/milkdrop/10_retro/pixel_dance.milk": {
       "role": "index",
-      "sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1",
-      "size": 1737,
-      "normalized_sha256": "93b9f8dd3c47ad873eb55207bc58925fefe549c219cc0ac3e035e1eb71303db1"
+      "sha256": "712bbb69a2b543bdbe64dc22faffa090752922d9bc14a6a7963a22be91bb42ca",
+      "size": 1212,
+      "normalized_sha256": "712bbb69a2b543bdbe64dc22faffa090752922d9bc14a6a7963a22be91bb42ca"
     },
     "assets/milkdrop/10_retro/tape_delay.milk": {
       "role": "index",
-      "sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b",
-      "size": 1736,
-      "normalized_sha256": "9b0a4de0cad087f0b5a1d412e09a6967cf9764580ee393d5dd8e5c903da5791b"
+      "sha256": "bda6719a1477d1731055b7d04b75d68bde2372688aae47b63f2760b9b357e638",
+      "size": 1469,
+      "normalized_sha256": "bda6719a1477d1731055b7d04b75d68bde2372688aae47b63f2760b9b357e638"
     },
     "assets/milkdrop/10_retro/vector_scope.milk": {
       "role": "index",
-      "sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3",
-      "size": 1738,
-      "normalized_sha256": "c6e6d7fb30b9532725dab81e07b3b5afe15d9bcef1281ad55ac78fe7934ad4e3"
+      "sha256": "6e390d504f12352f6d3aa990e8e5c2a4a96d3847e6cfe6e390491d5a2c7bec4f",
+      "size": 1576,
+      "normalized_sha256": "6e390d504f12352f6d3aa990e8e5c2a4a96d3847e6cfe6e390491d5a2c7bec4f"
     },
     "assets/milkdrop/11_dream/floating_city.milk": {
       "role": "index",
-      "sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0",
-      "size": 1856,
-      "normalized_sha256": "e2cb7c531f93dc3eaed1380b36cc23844b4e35ddfc031b65ad990541ba925ef0"
+      "sha256": "0c91a59e41e6772d45f76bf1cb5561f5dcf63ed1626a297ce3d32d46fed8981c",
+      "size": 1321,
+      "normalized_sha256": "0c91a59e41e6772d45f76bf1cb5561f5dcf63ed1626a297ce3d32d46fed8981c"
     },
     "assets/milkdrop/11_dream/hypnos.milk": {
       "role": "index",
-      "sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6",
-      "size": 1850,
-      "normalized_sha256": "33ecc5b8d75c9cb7671ad0e74ae0aec968a891df8eb616ac88326af311cca5a6"
+      "sha256": "d11be26782f21d3d126140986426c1e18cb82957f1e9ffe0d92f5eab15194989",
+      "size": 1564,
+      "normalized_sha256": "d11be26782f21d3d126140986426c1e18cb82957f1e9ffe0d92f5eab15194989"
     },
     "assets/milkdrop/11_dream/liquid_dream.milk": {
       "role": "index",
-      "sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7",
-      "size": 1856,
-      "normalized_sha256": "e13d28fbd851c7dba0646bded2fd60e70c4b7808fee0d25b8f0508cf4d121fb7"
+      "sha256": "b320e2b248879fb2d4eed9fdc28fa238db20c32a03d214d615a559790f7e255d",
+      "size": 1825,
+      "normalized_sha256": "b320e2b248879fb2d4eed9fdc28fa238db20c32a03d214d615a559790f7e255d"
     },
     "assets/milkdrop/11_dream/lucid_tunnel.milk": {
       "role": "index",
-      "sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595",
-      "size": 1857,
-      "normalized_sha256": "bb00301f3f04c8ba4b1554ac9e86991f16bffbb0c71db74125ba98e0d33a9595"
+      "sha256": "c6ea4d4ca2f964eae8872780c2a51f825c66a1214c0f3327ede85e93eea08f49",
+      "size": 1383,
+      "normalized_sha256": "c6ea4d4ca2f964eae8872780c2a51f825c66a1214c0f3327ede85e93eea08f49"
     },
     "assets/milkdrop/11_dream/melting_clock.milk": {
       "role": "index",
-      "sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0",
-      "size": 1858,
-      "normalized_sha256": "d5643867690fdf93c3f4375710d5fc19a31e535156b5f23bc85995fbdc4bcbc0"
+      "sha256": "3c4a65dda0440a1941bc249d86f5b0649af1bc78ea155898a9e5c78664f5b6ff",
+      "size": 1504,
+      "normalized_sha256": "3c4a65dda0440a1941bc249d86f5b0649af1bc78ea155898a9e5c78664f5b6ff"
     },
     "assets/milkdrop/11_dream/surreal_garden.milk": {
       "role": "index",
-      "sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de",
-      "size": 1857,
-      "normalized_sha256": "b1d4b6b43e69dd5c1a2b5a5c5775fd568797cff33085f50de3fd3a1c504671de"
+      "sha256": "52ed0cd94bcf7f9b4d1619ce6a126212e0c8c9d1f0a8e91440b6411dc905093f",
+      "size": 1322,
+      "normalized_sha256": "52ed0cd94bcf7f9b4d1619ce6a126212e0c8c9d1f0a8e91440b6411dc905093f"
     },
     "assets/milkdrop/11_dream/velvet_haze.milk": {
       "role": "index",
-      "sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594",
-      "size": 1855,
-      "normalized_sha256": "45b01b3c59fe924efabd22fc9a6806aac855c3b1e2990581b57a7a0704460594"
+      "sha256": "3cb6ef55bb358e841df53b0ebf5a23d573c3886bbeae9a6ccb2b65aab5268098",
+      "size": 1564,
+      "normalized_sha256": "3cb6ef55bb358e841df53b0ebf5a23d573c3886bbeae9a6ccb2b65aab5268098"
     },
     "assets/milkdrop/12_mono/chalk_dust.milk": {
       "role": "index",
-      "sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd",
-      "size": 1668,
-      "normalized_sha256": "0ad34e92d7bb982c38b3cfbbcd6c12b6c83994f1b8131fb8487a73bb847085dd"
+      "sha256": "7618e2dcaea5ba3400b3fcf18ca57a50a94dd83959c08f547d113c790af43180",
+      "size": 1252,
+      "normalized_sha256": "7618e2dcaea5ba3400b3fcf18ca57a50a94dd83959c08f547d113c790af43180"
     },
     "assets/milkdrop/12_mono/graphite.milk": {
       "role": "index",
-      "sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e",
-      "size": 1666,
-      "normalized_sha256": "2f9f3ba20702e72852ea9aedb783d58d0856dd53a76be44dd39e495412ae8d5e"
+      "sha256": "bfe3512efc57bf29533e249a9fdbf76921f2f97939baa0af35da10ca57b0f61c",
+      "size": 1825,
+      "normalized_sha256": "bfe3512efc57bf29533e249a9fdbf76921f2f97939baa0af35da10ca57b0f61c"
     },
     "assets/milkdrop/12_mono/lunar_eclipse.milk": {
       "role": "index",
-      "sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584",
-      "size": 1671,
-      "normalized_sha256": "f1887c50f494e86431995d13c976c42e7f6c1f8390d9048d9b772f6eef39d584"
+      "sha256": "99ddeb9a14dfc569ab84e08ed3ce9cde7fc9a72df62d328f649fb6e880713280",
+      "size": 1258,
+      "normalized_sha256": "99ddeb9a14dfc569ab84e08ed3ce9cde7fc9a72df62d328f649fb6e880713280"
     },
     "assets/milkdrop/12_mono/mono_ink.milk": {
       "role": "index",
-      "sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529",
-      "size": 1668,
-      "normalized_sha256": "6800e80c922e6adc853c6aedd5573de7140056e12b94e152877f27d23c492529"
+      "sha256": "d3446df4a4f963453edad0afa190cdd6623aa3724cf3193c0ec39a9786f5d571",
+      "size": 1383,
+      "normalized_sha256": "d3446df4a4f963453edad0afa190cdd6623aa3724cf3193c0ec39a9786f5d571"
     },
     "assets/milkdrop/12_mono/shadow_play.milk": {
       "role": "index",
-      "sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce",
-      "size": 1670,
-      "normalized_sha256": "679f9054472845aa587961c69839fc762a9eeabf35e33406f4db411424d4d0ce"
+      "sha256": "eea90b870963dbb8e4834b132233fda66cda4fc36ccda8a46fc04f5d44dc2de1",
+      "size": 1134,
+      "normalized_sha256": "eea90b870963dbb8e4834b132233fda66cda4fc36ccda8a46fc04f5d44dc2de1"
     },
     "assets/milkdrop/12_mono/silver_halide.milk": {
       "role": "index",
-      "sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe",
-      "size": 1673,
-      "normalized_sha256": "4494c29b80d56bfaab3f1deaf5e026fe122811f893963ba39f3f13d7931d57fe"
+      "sha256": "3aa78cdb9f50f8250bdd88c9abd4528058086bdce3f641e609751eff98ad1060",
+      "size": 1469,
+      "normalized_sha256": "3aa78cdb9f50f8250bdd88c9abd4528058086bdce3f641e609751eff98ad1060"
     },
     "assets/milkdrop/12_mono/steel_waves.milk": {
       "role": "index",
-      "sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a",
-      "size": 1670,
-      "normalized_sha256": "5231deff23014b3aa4d7522db4d1961f40549a660dc408f2f74541c4bb0cbf9a"
+      "sha256": "ac2aa5a4ab3e10490dd1b9ec7a2955934639f0ac8f164206b3b2f3fc70748753",
+      "size": 1688,
+      "normalized_sha256": "ac2aa5a4ab3e10490dd1b9ec7a2955934639f0ac8f164206b3b2f3fc70748753"
     },
     "assets/milkdrop/bio_pulsar.milk": {
       "role": "index",
@@ -5205,21 +5229,21 @@
     },
     "core/android/hal/effect/AuradspEngine.cpp": {
       "role": "index",
-      "sha256": "a9832bee694044dd77276abc5c84359e881cca193bb2e024da42810c7c1c0088",
-      "size": 12639,
-      "normalized_sha256": "a9832bee694044dd77276abc5c84359e881cca193bb2e024da42810c7c1c0088"
+      "sha256": "4edf49261b185725d9a9cb44767a46541857c14a6e963dbd328b3a9b086d6c68",
+      "size": 15984,
+      "normalized_sha256": "4edf49261b185725d9a9cb44767a46541857c14a6e963dbd328b3a9b086d6c68"
     },
     "core/android/hal/effect/AuradspEngine.h": {
       "role": "index",
-      "sha256": "27378c379d4d7f2db8ef24cb2ab3756dadfe0ce1ea81c1c7d5b493e918066f44",
-      "size": 3429,
-      "normalized_sha256": "27378c379d4d7f2db8ef24cb2ab3756dadfe0ce1ea81c1c7d5b493e918066f44"
+      "sha256": "3940718fe5835ad3340b87149c8d6ed2e6733b243f2a4ed359a50b46799982e2",
+      "size": 4113,
+      "normalized_sha256": "3940718fe5835ad3340b87149c8d6ed2e6733b243f2a4ed359a50b46799982e2"
     },
     "core/android/hal/effect/CMakeLists.txt": {
       "role": "index",
-      "sha256": "3d8938af501069f6217c18504c35e2bec0f25c999287c0e9370e8c0a813a9d38",
-      "size": 4966,
-      "normalized_sha256": "3d8938af501069f6217c18504c35e2bec0f25c999287c0e9370e8c0a813a9d38"
+      "sha256": "e6bb904677d24793b1470185d81cfc0314867fbea073f825873d89e8cd29da31",
+      "size": 5344,
+      "normalized_sha256": "e6bb904677d24793b1470185d81cfc0314867fbea073f825873d89e8cd29da31"
     },
     "core/android/hal/effect/main.cpp": {
       "role": "index",
@@ -5247,9 +5271,9 @@
     },
     "core/android/hal/include/registrar/AidlEffectBase.h": {
       "role": "index",
-      "sha256": "339727cdebb0581cabddccf3eb4bf7c5c0cfe432a0e64f11f40092777c050137",
-      "size": 7059,
-      "normalized_sha256": "4203c09100223c25526046e965be07ba6198e868b8fd64e0e9cc003af9f4dfcc"
+      "sha256": "09456de294fcf5043ce6a8b22f55181574da2c7461725f53f475bdd223fd463b",
+      "size": 7349,
+      "normalized_sha256": "ecb4aebb763dfb313bbf18b0271acc6ba498193387e61d3be4ba518a54e8a7f7"
     },
     "core/android/hal/include/registrar/DataPlaneLimits.h": {
       "role": "index",
@@ -5271,9 +5295,9 @@
     },
     "core/android/hal/src/AidlEffectBase.cpp": {
       "role": "index",
-      "sha256": "7763f2f1ddc73c3d4147615e90596469905df8cd9c762d8ba018f411fd1538bc",
-      "size": 43166,
-      "normalized_sha256": "bb3a2621ad17a42a0ee0eea3e641c4035e28e250cd5fd2d39a76f00c0076f278"
+      "sha256": "d4c589a998cb92e5e5b173c57878d9976a5b2afc2bb4a72b0bf8a4c710f56411",
+      "size": 44184,
+      "normalized_sha256": "44cb882016853cd53b7db7ec46b925e66a4a78cc6d8767eb45cb81022e6e1c3c"
     },
     "core/android/hal/src/Exports.cpp": {
       "role": "index",
@@ -5307,9 +5331,9 @@
     },
     "core/android/ksu_module/module.prop": {
       "role": "index",
-      "sha256": "7ec9d2e8a406bb4b32355a83e24978035c34a2e47b2ea189fd9449514ed9f519",
-      "size": 798,
-      "normalized_sha256": "7ec9d2e8a406bb4b32355a83e24978035c34a2e47b2ea189fd9449514ed9f519"
+      "sha256": "8ced744f888ec4891f29ac939a820f232db6385e660f03cd636753e1dbbdd691",
+      "size": 804,
+      "normalized_sha256": "8f0017506ef6f6170f67d001aa685b6c6d5514e4c3c0074bd9ed6646503c5939"
     },
     "core/android/ksu_module/module.prop.bak-t5": {
       "role": "index",
@@ -5391,9 +5415,9 @@
     },
     "core/android/stubs/stub_impl.cpp": {
       "role": "index",
-      "sha256": "87e81e864a361aed8774dc27e2faa570220cd3d1e0f567e18855ac048cd5ad82",
-      "size": 7977,
-      "normalized_sha256": "18a3d06bd859658ecd7049cb23e8ea2c341bdd3e874ed4535f58299569fd60a5"
+      "sha256": "703930f899ec323b665e8eb34e55b4ed79cfa91205c392fbcf906f632b00d877",
+      "size": 8789,
+      "normalized_sha256": "f20bb6715cc1f34ffbd646e4cb2dcc80e6799e20d89e52348cc890afb6ee373f"
     },
     "core/android/visualizer/projectm_bridge/CMakeLists.txt": {
       "role": "index",
@@ -6464,9 +6488,9 @@
     },
     "docs/20-执行/Android四模式与平台拆分实施方案-2026-12-03.md": {
       "role": "index",
-      "sha256": "fd6c64b939003e6ca3e9ed28ac32e6f205743f75fb3c6eed0151a66f05d2b48e",
-      "size": 59651,
-      "normalized_sha256": "417a6b41a5fcc198107223570980721fd0eb660f20b9e4b2fde42c3c26f29250"
+      "sha256": "bbd45506ff2482f5182bd36b0331953c2d22cfa694a3d4fa0852eb25a8a8ea4a",
+      "size": 63159,
+      "normalized_sha256": "83be570fa68e89df493b72dd12d3c4465dd406e9e999f454f88bd25338688347"
     },
     "docs/20-执行/Android测试设备登记-2026-12-03.md": {
       "role": "index",
@@ -9212,9 +9236,9 @@
     },
     "engine/platform/android/audio_pump_android.cpp": {
       "role": "index",
-      "sha256": "3c456f4f94d1e00a43821ac242304053928e05fe862b3d8f1c64133fce9b7bc0",
-      "size": 3528,
-      "normalized_sha256": "3c456f4f94d1e00a43821ac242304053928e05fe862b3d8f1c64133fce9b7bc0"
+      "sha256": "5143b0b4defaca733643a752e999322635133a570de1ae4a0be23c7a33c1e835",
+      "size": 4810,
+      "normalized_sha256": "5143b0b4defaca733643a752e999322635133a570de1ae4a0be23c7a33c1e835"
     },
     "engine/platform/android/env_android.cpp": {
       "role": "index",
@@ -12797,21 +12821,21 @@
     },
     "test/smoke/smoke_android_capture.py": {
       "role": "index",
-      "sha256": "713ec75bc0b01facac74db5f8f88d571018157e4b6c072103261698bc3f9446e",
-      "size": 20225,
-      "normalized_sha256": "713ec75bc0b01facac74db5f8f88d571018157e4b6c072103261698bc3f9446e"
+      "sha256": "6e5a4cd743086803a17947899466e87fee68bd0b08a2a924befe41cfa1f9a9ce",
+      "size": 24352,
+      "normalized_sha256": "6e5a4cd743086803a17947899466e87fee68bd0b08a2a924befe41cfa1f9a9ce"
     },
     "test/smoke/smoke_android_hal_contract.py": {
       "role": "index",
-      "sha256": "cd98a509e488085a6399c54eff7d28c3cefcad1037f4e59d00e9d04f26b30b91",
-      "size": 31242,
-      "normalized_sha256": "cd98a509e488085a6399c54eff7d28c3cefcad1037f4e59d00e9d04f26b30b91"
+      "sha256": "c66378076c4a4eb9b3f6eb5856fa404fa0fe1711e59086b6cdc42a911547b207",
+      "size": 34349,
+      "normalized_sha256": "c66378076c4a4eb9b3f6eb5856fa404fa0fe1711e59086b6cdc42a911547b207"
     },
     "test/smoke/smoke_android_hal_engine_host.py": {
       "role": "index",
-      "sha256": "0d86b9fcffc360574c4e6be2f61e37b1508e66475571ab601b9a444c0037c1db",
-      "size": 18185,
-      "normalized_sha256": "0d86b9fcffc360574c4e6be2f61e37b1508e66475571ab601b9a444c0037c1db"
+      "sha256": "1027ee27640968e2ac711c21c3a6f8b676a75abbaf8b664fe42887ec97b1bd62",
+      "size": 22109,
+      "normalized_sha256": "1027ee27640968e2ac711c21c3a6f8b676a75abbaf8b664fe42887ec97b1bd62"
     },
     "test/smoke/smoke_android_hal_lock_model.py": {
       "role": "index",
@@ -12824,6 +12848,12 @@
       "sha256": "79015ab2e6042aaedc4d23282d87f7d8d3579f138f03a6155a92c98eaef3b9e9",
       "size": 8089,
       "normalized_sha256": "79015ab2e6042aaedc4d23282d87f7d8d3579f138f03a6155a92c98eaef3b9e9"
+    },
+    "test/smoke/smoke_android_jni_geometry.py": {
+      "role": "index",
+      "sha256": "e9d4ce6813dcedcc1478dc99c9b48acb59fa68f351effa631ee2035480bd33a0",
+      "size": 12582,
+      "normalized_sha256": "e9d4ce6813dcedcc1478dc99c9b48acb59fa68f351effa631ee2035480bd33a0"
     },
     "test/smoke/smoke_android_resource_pack.py": {
       "role": "index",
@@ -14336,6 +14366,12 @@
       "sha256": "171e1db1ff846276b1741268b97c09afed3987722249bd96ebbbc6ba83b62ba1",
       "size": 5520,
       "normalized_sha256": "171e1db1ff846276b1741268b97c09afed3987722249bd96ebbbc6ba83b62ba1"
+    },
+    "tools/bin/build_watch_dex.py": {
+      "role": "index",
+      "sha256": "8281fb7e935a1d8a0e11917d59f4b7e6e628af8f9561e83081fce1d2aede0518",
+      "size": 3672,
+      "normalized_sha256": "8281fb7e935a1d8a0e11917d59f4b7e6e628af8f9561e83081fce1d2aede0518"
     },
     "tools/bin/check_doc_links.py": {
       "role": "index",
