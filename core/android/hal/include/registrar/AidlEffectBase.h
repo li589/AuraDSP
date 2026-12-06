@@ -120,6 +120,10 @@ private:
     bool mClosing = false;
 
     Parameter::Common mCommon;
+    /* 数据面处理宽度 = open() 时验证通过的输入声道数（T7 第二子项，
+     * 2026-12-05 审查 G3-7）：open 后到达的 Parameter::common 只更新回读值，
+     * 不再改变数据面宽度。0 = 未打开。受 mMutex 保护。 */
+    int mChannels = 0;
     int32_t mAudioMode = 0;
     int32_t mAudioSource = 0;
     Parameter::VolumeStereo mVolumeStereo;

@@ -165,6 +165,9 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 
     mWorkBuffer.resize(workFloats);
     mEngineBlockFloats = engineBlockFloats;
+    /* 数据面宽度在此定死（T7）：之后的 processOnce 与 setParameter(common)
+     * 都以它为准，不再每块从 mCommon 的 channelMask 现算。 */
+    mChannels = inCh;
 
     if (specific.has_value()) {
         auto st = setParameterSpecific(specific.value());
@@ -260,6 +263,7 @@ void AidlEffectBase::releaseResourcesLocked() {
     mWorkBuffer.clear();
     mWorkBuffer.shrink_to_fit();
     mEngineBlockFloats = 0;
+    mChannels = 0;
     mEngine->close();
 }
 
@@ -338,6 +342,14 @@ void AidlEffectBase::releaseResourcesLocked() {
             ALOGI("%s setParameter: common sr=%d frameCount=%lld", mName.c_str(),
                   mCommon.input.base.sampleRate,
                   static_cast<long long>(mCommon.input.frameCount));
+            /* 只更新回读值（T7 第二子项）：数据面宽度是 open() 定死的，换掩码
+             * 不会改变处理宽度；与打开值不一致时告警，便于排查框架侧误用。 */
+            const int channelsNow = channelCount(mCommon.input.base.channelMask);
+            if (mChannels > 0 && channelsNow != mChannels) {
+                ALOGW("%s setParameter: common channelMask now %dch (open width %dch) "
+                      "accepted for readback only; data plane stays %dch",
+                      mName.c_str(), channelsNow, mChannels, mChannels);
+            }
             break;
         }
         case Parameter::mode: {
@@ -752,8 +764,10 @@ void AidlEffectBase::processOnce() {
          * （open 的失败路径尚未起线程；close 先 join 再回收），快照里的裸指针
          * 在本函数内有效。 */
         efGroup = mEfGroup;
-        const int ch = channelCount(mCommon.input.base.channelMask);
-        safeCh = static_cast<size_t>(ch > 0 ? ch : 1);
+        /* 处理宽度用 open() 时验证过的值（T7 第二子项）：mCommon 可能在
+         * open 后被 Parameter::common 改过通道掩码，但数据面缓冲按打开宽度
+         * 备料，宽度只能以它为准。 */
+        safeCh = static_cast<size_t>(mChannels > 0 ? mChannels : 1);
     }
 
     /* 2) 等事件（无锁）。Bounded wait (AOSP uses no-timeout + explicit wake; we add

@@ -72,7 +72,8 @@ int native_handle_close(const native_handle_t* h) {
 
 extern "C" int memfd_create(const char* name, unsigned int flags);
 
-/* Path 3: regular file inside the audio HAL's own writable directory.
+#ifndef AURADSP_EFFECT_LIB
+/* Path 3（仅 spike 构建）：audio HAL 可写目录里的普通文件。
  * A MAP_SHARED mmap of a regular file is shared across processes when the
  * fd travels over binder, so it is a fully valid FMQ backing store.
  *
@@ -107,9 +108,17 @@ static int file_backed_region(const char* n, size_t size) {
                         "ashmem_create_region(%s,%zu): file-backed fd=%d", n, size, fd);
     return fd;
 }
+#endif  /* !AURADSP_EFFECT_LIB */
 
 int ashmem_create_region(const char* name, size_t size) {
     const char* n = name ? name : "spike_ashmem";
+    /* size==0 没有可用的 FMQ 后备：旧代码会在 pwrite 路径算 size-1 回绕成
+     * SIZE_MAX（T10，2026-12-05 审查 G3-10）。直接失败，让 open 可见。 */
+    if (size == 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "spike_stubs",
+                            "ashmem_create_region(%s,0): invalid size", n);
+        return -1;
+    }
 
     /* 1st choice: memfd_create. This is the backing store the framework's own
      * libfmq expects (memfd fds travel over binder and are mmap'ed by
@@ -172,12 +181,17 @@ int ashmem_create_region(const char* name, size_t size) {
         dev = -1;
     }
 
-    /* 3rd choice: file-backed region in the audio vendor dir */
+#ifndef AURADSP_EFFECT_LIB
+    /* 3rd choice（仅 spike 构建）: file-backed region in the audio vendor dir */
     fd = file_backed_region(n, size);
     if (fd >= 0) return fd;
+#endif
 
+    /* 正式效果库（AURADSP_EFFECT_LIB）：memfd/ashmem 都失败时直接失败关闭
+     * （T10）。普通文件 fd 过不了框架 libfmq 的校验，只会把失败伪装成
+     * "invalid efGroup" 静音——让 open() 返回可见的 EX_UNSUPPORTED_OPERATION。 */
     __android_log_print(ANDROID_LOG_ERROR, "spike_stubs",
-                        "ashmem_create_region(%s): all paths failed", n);
+                        "ashmem_create_region(%s): all backing paths failed (effect build)", n);
     return -1;
 }
 

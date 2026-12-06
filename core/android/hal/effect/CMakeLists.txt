@@ -89,6 +89,10 @@ set_property(TARGET auradsp_effect PROPERTY CXX_STANDARD 20)
 target_compile_options(auradsp_effect PRIVATE
     -O2 -fPIC -fvisibility=hidden -frtti -fexceptions
 )
+# T10（2026-12-05 审查 G3-10）：正式效果库的 FMQ 后备必须失败关闭——memfd/ashmem
+# 都拿不到时直接让 ashmem_create_region 返回 -1，不再回退普通文件（框架 libfmq
+# 会把它静音成 "invalid efGroup"）。spike 示例构建不定义该宏，保留文件后备。
+target_compile_definitions(auradsp_effect PRIVATE AURADSP_EFFECT_LIB=1)
 target_include_directories(auradsp_effect PRIVATE
     "${HAL_DIR}/include"
     "${STUBS_DIR}/include"

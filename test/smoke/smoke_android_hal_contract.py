@@ -42,6 +42,8 @@ EFFECT_BASE = os.path.join(HAL, "src", "AidlEffectBase.cpp")
 EFFECT_BASE_H = os.path.join(HAL, "include", "registrar", "AidlEffectBase.h")
 ENGINE = os.path.join(HAL, "effect", "AuradspEngine.cpp")
 LIMITS_H = os.path.join(HAL, "include", "registrar", "DataPlaneLimits.h")
+STUB_IMPL = os.path.join(ROOT, "core", "android", "stubs", "stub_impl.cpp")
+EFFECT_CMAKE = os.path.join(HAL, "effect", "CMakeLists.txt")
 
 FAIL = []
 
@@ -69,6 +71,10 @@ VIOLATION_TEXT = {
     "A8.reset_not_data_excluded": "command(RESET) 的引擎重建不在 mDataMutex 内，或仍持 mMutex",
     "A8.param_forward_under_control_mutex": "setParameter/getParameter 持 mMutex 转发引擎调用",
     "A8.close_join_order": "close() 持 mMutex 时 join 工作线程，或 join 之前就回收资源（2026-10-08 死锁回归面）",
+    "A9.size_zero_guard": "ashmem_create_region 未提前拒绝 size==0（pwrite 偏移 size-1 回绕）",
+    "A9.file_fallback_guarded": "效果库构建仍可能回退到普通文件后备（框架 libfmq 会静默成 invalid efGroup）",
+    "A9.cmake_define": "effect/CMakeLists.txt 未给正式效果库定义 AURADSP_EFFECT_LIB",
+    "A10.width_not_single_sourced": "数据面宽度仍每块从 mCommon 现算，或 setParameter(common) 未告警宽度不符",
 }
 
 
@@ -169,6 +175,36 @@ def lock_scopes(body, mutex_name):
 
 def held(at, scopes):
     return any(start <= at < end for start, end in scopes)
+
+
+def a9_violations(stub_impl, effect_cmake):
+    """T10：stub 的 FMQ 后备必须失败关闭。"""
+    v = []
+    if not re.search(r"if\s*\(\s*size\s*==\s*0\s*\)\s*\{", stub_impl):
+        v.append("A9.size_zero_guard")
+    call_idx = stub_impl.find("file_backed_region(n, size);")
+    guard_open = stub_impl.rfind("#ifndef AURADSP_EFFECT_LIB", 0, call_idx) if call_idx >= 0 else -1
+    guard_close = stub_impl.find("#endif", call_idx) if call_idx >= 0 else -1
+    if call_idx < 0 or guard_open < 0 or guard_close < 0:
+        v.append("A9.file_fallback_guarded")
+    if "AURADSP_EFFECT_LIB=1" not in effect_cmake:
+        v.append("A9.cmake_define")
+    return v
+
+
+def a10_violations(effect_base_cpp, effect_base_h):
+    """T7 第二子项：数据面宽度以 open() 捕获的 mChannels 为单源。"""
+    v = []
+    process = function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or ""
+    if "mChannels" not in process:
+        v.append("A10.width_not_single_sourced")
+    if "mChannels" not in effect_base_h:
+        v.append("A10.width_not_single_sourced")
+    set_param = function_body(effect_base_cpp,
+                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    if not re.search(r"channelsNow\s*!=\s*mChannels", set_param):
+        v.append("A10.width_not_single_sourced")
+    return v
 
 
 def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
@@ -281,16 +317,34 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
 
 
 def source_contract():
-    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, LIMITS_H):
+    for path in (EFFECT_BASE, EFFECT_BASE_H, ENGINE, LIMITS_H, STUB_IMPL, EFFECT_CMAKE):
         check("源码存在 %s" % os.path.relpath(path, ROOT).replace(os.sep, "/"),
               os.path.isfile(path), path)
     if FAIL:
         return
     found = violations(read(EFFECT_BASE), read(ENGINE), read(LIMITS_H), read(EFFECT_BASE_H))
+    found += a9_violations(read(STUB_IMPL), read(EFFECT_CMAKE))
+    found += a10_violations(read(EFFECT_BASE), read(EFFECT_BASE_H))
     for code in VIOLATION_TEXT:
         check("HAL 源码契约 %s" % code, code not in found,
               VIOLATION_TEXT[code])
 
+
+# T10 修复前的 stub 形态（244ae184：无 size 守卫、文件后备无宏守卫）与 CMake。
+PRE_FIX_STUB = r'''
+int ashmem_create_region(const char* name, size_t size) {
+    const char* n = name ? name : "spike_ashmem";
+    int fd = memfd_create(n, MFD_CLOEXEC);
+    char zero = 0;
+    pwrite(fd, &zero, 1, static_cast<off_t>(size - 1));
+    fd = file_backed_region(n, size);
+    if (fd >= 0) return fd;
+    return -1;
+}
+'''
+PRE_FIX_CMAKE = r'''
+add_library(auradsp_effect SHARED ${AIDL_GEN_SOURCES})
+'''
 
 # 修复前的源码形态（节选自 244ae184，去掉与本检查无关的行）。
 PRE_FIX_EFFECT_BASE = r'''
@@ -532,6 +586,13 @@ def reverse_self_check():
                           "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
     check("反向自检：持 mMutex join 的 close 被抓住", "A8.close_join_order" in deadlock,
           "got=%s" % deadlock)
+    pre9 = a9_violations(PRE_FIX_STUB, PRE_FIX_CMAKE)
+    check("反向自检：修复前 stub/CMake 命中 A9 全部",
+          sorted(pre9) == sorted(["A9.size_zero_guard", "A9.file_fallback_guarded",
+                                  "A9.cmake_define"]), "got=%s" % pre9)
+    pre10 = a10_violations(PRE_FIX_EFFECT_BASE, PRE_FIX_EFFECT_BASE_H)
+    check("反向自检：修复前宽度现算命中 A10", "A10.width_not_single_sourced" in pre10,
+          "got=%s" % pre10)
 
 
 NATIVE = r'''
