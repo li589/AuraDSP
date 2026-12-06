@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-05T22:57:22Z",
+  "updated_at": "2026-12-06T02:28:31Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -293,9 +293,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "6b7cd328d2af0585c05d94e4a97acc15ee89166bb0605cce5aa25f088864dde3",
-      "size": 792925,
-      "normalized_sha256": "6b7cd328d2af0585c05d94e4a97acc15ee89166bb0605cce5aa25f088864dde3"
+      "sha256": "ffa355dee79207651140865181b1adcf6ea97105a128391f74692627cbcc4156",
+      "size": 793210,
+      "normalized_sha256": "ffa355dee79207651140865181b1adcf6ea97105a128391f74692627cbcc4156"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -6578,9 +6578,9 @@
     },
     "docs/20-执行/五域审查复核与修复计划-2026-12-05.md": {
       "role": "index",
-      "sha256": "fb0eea3a9b4ccfe165d936e3b908e32658ace31780f9d79ce0cc6e29e7bd943d",
-      "size": 49803,
-      "normalized_sha256": "fb0eea3a9b4ccfe165d936e3b908e32658ace31780f9d79ce0cc6e29e7bd943d"
+      "sha256": "a0d551fd795b5b8ece883a64f45dbe1e4378c904ae6291c5085469ab3ffdccfa",
+      "size": 53841,
+      "normalized_sha256": "a0d551fd795b5b8ece883a64f45dbe1e4378c904ae6291c5085469ab3ffdccfa"
     },
     "docs/20-执行/代码审查与整改Spec-2026-10-13.md": {
       "role": "index",
@@ -12731,9 +12731,9 @@
     },
     "test/runner.py": {
       "role": "index",
-      "sha256": "a1bd42ae9e44dd264cd84436798c60e3f00b3c0566bf6af40e62511710af0201",
-      "size": 55087,
-      "normalized_sha256": "a1bd42ae9e44dd264cd84436798c60e3f00b3c0566bf6af40e62511710af0201"
+      "sha256": "3a449d0ef8a55cc02a4de0f2a419bd8922b9bbe97ee6e2d825ae6cdb974e5c06",
+      "size": 55755,
+      "normalized_sha256": "3a449d0ef8a55cc02a4de0f2a419bd8922b9bbe97ee6e2d825ae6cdb974e5c06"
     },
     "test/smoke/_tmpcleanup.py": {
       "role": "index",
