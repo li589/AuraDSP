@@ -1,5 +1,20 @@
 #!/bin/bash
-# build.sh — build registrar-core-based effect library (libspikeeq.so)
+# ############################################################################
+# ##  ⚠⚠⚠  遗留 spike 构建入口 —— 不产出正式 HAL 效果库  ⚠⚠⚠           ##
+# ############################################################################
+#
+# 本脚本只用于构建 examples/spike_eq 的最小验证库（产物 out/libspikeeq.so），
+# **不是**本项目的正式效果库：
+#   · 正式产物：libauradsp_effect.so
+#     入口：core/android/hal/effect/CMakeLists.txt
+#           （App Gradle externalNativeBuild 或该目录独立 CMake 构建）
+#   · 本脚本产物不得部署到设备，也不得作为效果 attach / 验收依据
+#
+# 保留原因：spike 示例作为「最小 EQ 接入」参考源码（examples/spike_eq/）。
+# 2026-12-06 业主裁定：示例源码保留，构建缓存与产物清理，入口改名并降级。
+# 原文件名：build.sh（旧文档里的 `bash hal/build.sh` 均指本脚本）。
+#
+# build_spike_legacy.sh — build legacy spike library (libspikeeq.so)
 #
 # Source layout (all source-integrated, no prebuilt packages):
 #   ../aidl-gen/     AIDL NDK generated stubs (rebuildable from platform-src .aidl)

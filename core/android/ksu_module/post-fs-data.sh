@@ -28,7 +28,9 @@ mkdir -p "$LOGDIR"
 
   # ---- 1. tmpfs overlay on soundfx ----
   if ! grep -q " $SFX tmpfs" /proc/mounts; then
-    if ! mount -t tmpfs -o size=64m,mode=755 tmpfs "$SFX"; then
+    # 挂载点目录自身也要带 vendor_file 标签：只标 $SFX/* 文件时，
+    # 部分机型对目录 inode 的访问会被 SELinux 拒绝（五域 G4-4）。
+    if ! mount -t tmpfs -o size=64m,mode=755,context=u:object_r:vendor_file:s0 tmpfs "$SFX"; then
       echo "FATAL: tmpfs mount on $SFX failed" >&2
       exit 1
     fi
@@ -39,32 +41,52 @@ mkdir -p "$LOGDIR"
 
   # Restore stock soundfx + libauradsp_effect (idempotent)
   rm -f "$SFX"/*
-  cp "$MODDIR/soundfx_orig/"* "$SFX/" || { echo "FATAL: soundfx restore failed"; exit 1; }
-  cp "$MODDIR/files/libauradsp_effect.so" "$SFX/" || { echo "FATAL: libauradsp_effect copy failed"; exit 1; }
+  # 恢复失败必须卸载 tmpfs 再退出，否则留下半空的 soundfx 目录
+  # （service.sh 见 tmpfs 已挂载不会自愈，五域 G4-2）。
+  if ! cp "$MODDIR/soundfx_orig/"* "$SFX/"; then
+    echo "FATAL: soundfx restore failed" >&2
+    umount "$SFX" 2>/dev/null
+    exit 1
+  fi
+  if ! cp "$MODDIR/files/libauradsp_effect.so" "$SFX/"; then
+    echo "FATAL: libauradsp_effect copy failed" >&2
+    umount "$SFX" 2>/dev/null
+    exit 1
+  fi
   chmod 644 "$SFX"/*
   chcon u:object_r:vendor_file:s0 "$SFX"/* 2>/dev/null
+  chcon u:object_r:vendor_file:s0 "$SFX" 2>/dev/null
   echo "soundfx restored: $(ls "$SFX" | wc -l) files"
 
   # ---- 2. patch stock odm xml (library + effect entries only) ----
-  cp "$XML_DST" "$XML_PATCHED" || { echo "FATAL: cannot read $XML_DST"; exit 1; }
-  if ! grep -q auradsp "$XML_PATCHED"; then
-    sed -i 's#</libraries>#<library name="auradsp" path="libauradsp_effect.so"/></libraries>#' "$XML_PATCHED"
-    sed -i 's#</effects>#<effect name="auradsp" library="auradsp" uuid="a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" type="0bed4300-ddd6-11db-8f34-0002a5d5c51b"/></effects>#' "$XML_PATCHED"
-    echo "xml patched (auradsp entries injected)"
+  # 已挂载时 $XML_PATCHED 与 $XML_DST 是同一 inode（service.sh 会重跑本脚本）：
+  # 再 cp 源到目标会截断整机效果配置（toybox cp 同 inode 行为依赖版本，
+  # 五域 G4-1）。已挂载即跳过拷贝/补丁/重复 bind。
+  if grep -q " $XML_DST " /proc/mounts; then
+    echo "xml already bind-mounted"
   else
-    echo "xml already contains auradsp"
-  fi
+    cp "$XML_DST" "$XML_PATCHED" || { echo "FATAL: cannot read $XML_DST" >&2; exit 1; }
+    if ! grep -q auradsp "$XML_PATCHED"; then
+      sed -i 's#</libraries>#<library name="auradsp" path="libauradsp_effect.so"/></libraries>#' "$XML_PATCHED"
+      sed -i 's#</effects>#<effect name="auradsp" library="auradsp" uuid="a1c9d2e4-7f3b-4b8e-9d21-6e5a4c3b2f10" type="0bed4300-ddd6-11db-8f34-0002a5d5c51b"/></effects>#' "$XML_PATCHED"
+      # 注入必须校验：sed 未命中（非标准 XML 布局）时不得假装成功并 bind。
+      if ! grep -q 'name="auradsp"' "$XML_PATCHED"; then
+        echo "WARN: xml patch did not apply (unexpected layout) — skip bind-mount"
+        echo "=== post-fs-data done ==="
+        exit 0
+      fi
+      echo "xml patched (auradsp entries injected)"
+    else
+      echo "xml already contains auradsp"
+    fi
 
-  # ---- 3. bind-mount patched xml ----
-  if ! grep -q " $XML_DST " /proc/mounts; then
+    # ---- 3. bind-mount patched xml ----
     chcon u:object_r:vendor_configs_file:s0 "$XML_PATCHED" 2>/dev/null
     if mount --bind "$XML_PATCHED" "$XML_DST"; then
       echo "xml bind-mounted: $XML_PATCHED -> $XML_DST"
     else
       echo "WARN: xml bind-mount failed (rc=$?) — continuing"
     fi
-  else
-    echo "xml already bind-mounted"
   fi
 
   echo "=== post-fs-data done ==="

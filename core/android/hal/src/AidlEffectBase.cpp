@@ -38,6 +38,11 @@ static constexpr size_t kLegacyParamStatusOffset = 0;
 static constexpr size_t kLegacyParamPsizeOffset = sizeof(uint32_t);
 static constexpr size_t kLegacyParamVsizeOffset = 2 * sizeof(uint32_t);
 static constexpr size_t kLegacyParamHeader = 3 * sizeof(uint32_t);
+/* T19（2026-12-06 五域审查）：psize/vsize 来自对端字节，先做上下限校验再参与
+ * 任何长度运算。参数区上限 1 MiB 远高于任何合法命名参数（名字 ≤255 B），
+ * 32 位 psize 的 `((psize-1)/4+1)*4` 在接近 0xFFFFFFFF 时回绕的安全隐患
+ * 因此被排除；paddedPsize 一律用 64 位中间量计算。 */
+static constexpr uint32_t kLegacyParamMaxPsize = 1u << 20;
 
 namespace jamesdsp::registrar {
 
@@ -615,10 +620,16 @@ void AidlEffectBase::releaseResourcesLocked() {
     uint32_t psize = 0, vsize = 0;
     std::memcpy(&psize, bytes.data() + kLegacyParamPsizeOffset, sizeof(psize));
     std::memcpy(&vsize, bytes.data() + kLegacyParamVsizeOffset, sizeof(vsize));
-    /* data 区按 4 对齐放置 value（AOSP EffectParamWrapper 同口径）。 */
-    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
-    if (psize < sizeof(uint32_t) ||
-        bytes.size() < kLegacyParamHeader + paddedPsize + vsize) {
+    /* data 区按 4 对齐放置 value（AOSP EffectParamWrapper 同口径）。
+     * 先校验上下限，再用 64 位中间量算 paddedPsize（T19）。 */
+    if (psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize) {
+        ALOGW("%s setParameter: vendorEffect bad psize=%u len=%zu", mName.c_str(), psize,
+              bytes.size());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t paddedPsize =
+        static_cast<size_t>((static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3});
+    if (bytes.size() - kLegacyParamHeader < paddedPsize + vsize) {
         ALOGW("%s setParameter: vendorEffect bad sizes psize=%u vsize=%u len=%zu",
               mName.c_str(), psize, vsize, bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -689,9 +700,12 @@ void AidlEffectBase::releaseResourcesLocked() {
     uint32_t psize = 0, vsize = 0;
     std::memcpy(&psize, req.data() + kLegacyParamPsizeOffset, sizeof(psize));
     std::memcpy(&vsize, req.data() + kLegacyParamVsizeOffset, sizeof(vsize));
-    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
-    if (psize < sizeof(uint32_t) ||
-        req.size() < kLegacyParamHeader + paddedPsize + vsize) {
+    if (psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize) {
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t paddedPsize =
+        static_cast<size_t>((static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3});
+    if (req.size() - kLegacyParamHeader < paddedPsize + vsize) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     int32_t paramId = 0;

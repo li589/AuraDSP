@@ -282,14 +282,19 @@ const bool is_ddc = !strcmp(component, "ddc");
     probe_apply_topology(probe, channels, mode, binaural);
     /* ADR-006：延迟档已移除，探针无需再预设档位（原先下发 mode.latency=2）。 */
 
-    /* 基线：全关，量出链自身的零点偏移与能量 */
+    /* 基线：全关，量出链自身的零点偏移与能量。
+     * T14（2026-12-06 五域审查）：基线必须保持 spatial 关闭。修复前在
+     * probe_isolate 之后又调了一次 probe_apply_topology，把 spatial.enable
+     * 重新打开，基线趟与空间音效目标趟配置相同、能量相等，spatial 探针恒返 -3。
+     * 拓扑参数（声道/模式/binaural）已在上面下发过，这里只做全关。 */
     double base_energy = 0.0;
     probe_isolate(probe, "");
-    probe_apply_topology(probe, channels, mode, binaural);
     const long baseline = probe_first_nonzero(probe, 1e-7f, &base_energy);
 
-    probe_isolate(probe, supported ? component : "", probe_arg);
+    /* 目标趟：先下发拓扑（binaural 时把 spatial.binaural 配好），再 isolate
+     * 只开被测组件——顺序反了会把 spatial 重新打开，污染所有非 spatial 的测量。 */
     probe_apply_topology(probe, channels, mode, binaural);
+    probe_isolate(probe, supported ? component : "", probe_arg);
     if (!supported) {
         /* 带资源探测：先让资源就绪，再打开组件，
          * 否则 probe_isolate 已将它关掉且无资源时开启会被引擎拒绝。 */

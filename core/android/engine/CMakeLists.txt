@@ -110,8 +110,14 @@ target_include_directories(auradsp_audio PRIVATE
     "${API}"
     "${API}/chain"
 )
+target_compile_options(auradsp_audio PRIVATE
+    # [五域 T18] 隐藏除显式导出外的一切符号：JNIEXPORT 自带 default
+    # 可见性，配合版本脚本只放 Java_*/JNI_OnLoad。
+    -fvisibility=hidden
+)
 target_link_options(auradsp_audio PRIVATE
     "LINKER:-z,max-page-size=16384"
+    "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/audio_jni.map"
 )
 target_link_libraries(auradsp_audio PRIVATE
     auradsp_engine

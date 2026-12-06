@@ -24,6 +24,23 @@ SO_SRC = os.path.join(ANDROID_DIR, "hal", "effect", "build", "libauradsp_effect.
 OUT = os.path.join(HERE, "out")
 
 
+def _unescape_properties(value):
+    """properties 文件的转义反转义（五域 G4-5）：`\\:` / `\\\\` / `\\ ` 还原。
+    Windows 的 local.properties 常写成 `sdk.dir=D\\:\\\\Android\\\\Sdk`，
+    不还原会得到带反斜杠的假路径。"""
+    out = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value) and value[i + 1] in ":\\ ":
+            out.append(value[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _sdk_roots():
     roots = []
     for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_SDK"):
@@ -35,7 +52,7 @@ def _sdk_roots():
         for line in local.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
             if line.startswith(("sdk.dir=", "ndk.dir=")):
-                roots.append(Path(line.split("=", 1)[1].strip()))
+                roots.append(Path(_unescape_properties(line.split("=", 1)[1].strip())))
     return [p for p in roots if p.is_dir()]
 
 

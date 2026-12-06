@@ -11,7 +11,7 @@
 | `aidl-gen/` | AIDL NDK 生成桩（`include/` + `gen-src/`）；**构建时生成物，`.gitignore` 排除** | 见 §2 再生成命令 |
 | `platform-src/` | 上游平台源码整合：libfmq、binder NDK 头、system_media、AIDL 接口（原 `vendor-src/`，libjamesdsp 已删） | `platform-src/ORIGIN.md` |
 | `stubs/` | vendor 进程缺失的 libcutils/libbase/libutils 最小替代（隐藏可见性） | [stubs/README.md](stubs/README.md) |
-| `hal/` | 效果库核心（原 `registrar/`）：`registrar::IAudioEngine` + FMQ 数据面 + 三导出 | [hal/README.md](hal/README.md)；`bash hal/build.sh`（spike_eq 示例） |
+| `hal/` | 效果库核心（原 `registrar/`）：`registrar::IAudioEngine` + FMQ 数据面 + 三导出 | [hal/README.md](hal/README.md)；`bash hal/build_spike_legacy.sh`（遗留 spike，非正式产物） |
 | `hal/effect/` | **正式产物** `libauradsp_effect.so`：hal 核心 + `engine/` 唯一内核（CMake 构建） | `hal/effect/CMakeLists.txt`（用法见文件头注释） |
 | `hal/examples/spike_eq/` | 最小 EQ 接入示例（构建管线验证用） | — |
 | `ksu_module/` | KSU 模块：boot 时注册效果库（tmpfs overlay + 现场 patch xml + bind），运行时可逆 | [ksu_module/README.md](ksu_module/README.md)；`python ksu_module/build_module.py` |
@@ -35,7 +35,7 @@
 | 目的 | 命令 |
 |---|---|
 | 构建正式效果库 | `hal/effect/CMakeLists.txt` 头注释中的 CMake 命令（→ `hal/effect/build/libauradsp_effect.so`） |
-| 构建 hal 示例（spike_eq） | `cd core/android/hal && bash build.sh`（NDK r30 clang / `aarch64-linux-android34`） |
+| 构建 hal 示例（spike_eq，⚠ 非正式产物） | `cd core/android/hal && bash build_spike_legacy.sh`（NDK r30 clang / `aarch64-linux-android34`） |
 | 打包 KSU 模块 | `python core/android/ksu_module/build_module.py`（.so 打包时 strip，36MB → ~2MB） |
 | 构建 App 内引擎 | 由 Flutter 侧 Gradle/CMake 驱动（`core/android/engine/CMakeLists.txt`） |
 
@@ -71,4 +71,4 @@ odm `audio_effects_config.xml`（只注入 `<library>`/`<effect>`，**不注入 
 - FMQ 共享内存三级回退：memfd → `/dev/ashmem` → `/data/vendor/audio` 文件
   （Oplus 收紧 SELinux 后 file-backed 为实际生效路径）。
 - 效果库部署依赖 sepolicy 规则（ksu_module/sepolicy.rule）；临时挂载仅用于验证。
-- 本目录不进入根 CMake / Windows 构建；改 `stubs/` 必须重跑 `hal/build.sh` + 真机验证。
+- 本目录不进入根 CMake / Windows 构建；改 `stubs/` 必须重跑 `hal/build_spike_legacy.sh` + 真机验证。

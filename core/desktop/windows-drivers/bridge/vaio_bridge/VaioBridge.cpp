@@ -172,7 +172,9 @@ struct VaioBridgeCtl {
     volatile PAURA_VAIO_SHARED_HEADER pRingHeader = nullptr;
     BYTE* pRingPayload = nullptr;
     ULONG ringDataSize = 0;
-    ULONG ringChannels = 2;
+    /* [五域 T16] 环宽在泵线程写、控制面/状态读：改原子消除跨线程非原子读
+       （x86 上不会撕裂，属形式修正；与 chanMode 同批）。 */
+    std::atomic<ULONG> ringChannels{2};
     ULONG ringSampleRate = 48000;
     ULONG ringBlockAlign = 8;
     ULONG ringBits = 32;
@@ -316,7 +318,7 @@ struct VaioBridgeCtl {
     int32_t engineChannels = 2;   // 引擎当前实际运行声道数 (2, 4, 6, 8)
     std::atomic<int32_t> countMode{0};  // 0=自动跟随环，1=手动锁定
     int32_t manualChannels = 2;   // 手动模式下用户指定的声道数 (2, 4, 6, 8)
-    int32_t chanMode = 0;         // active 块几何模式；RT 只在代匹配后发布
+    std::atomic<int32_t> chanMode{0};   // active 块几何模式；RT 只在代匹配后发布
     aurahost::GeometryState requestedGeometry;
     aurahost::GeometryIntentQueue geometryIntents;
 
@@ -325,6 +327,9 @@ struct VaioBridgeCtl {
     HANDLE hGeometryThread = nullptr;
     HANDLE hGeometryStop = nullptr;
     volatile LONG running = 0;
+    /* [五域 T16] 启动窗口占位：running=1 之前并发的第二次 start / 参数
+       下发都要能看见「正在启动」，不能按停止态处理。 */
+    volatile LONG starting = 0;
     volatile LONG stopEvent = 0;
     volatile LONG userBypass = 0;
 
@@ -567,16 +572,23 @@ bool SetEngineGeometryLocked(int32_t count, int32_t mode) {
     return g_vaio.requestedGeometry.Publish({generation, count, mode});
 }
 
+// [五域 T16] running 或 starting 任一为真即视为「活跃」：启动窗口内
+// 参数必须转发/记录到引擎，不能因 running 尚未置 1 就当作停止态。
+bool EngineRunningOrStarting() {
+    return InterlockedCompareExchange(&g_vaio.running, 0, 0) != 0 ||
+           InterlockedCompareExchange(&g_vaio.starting, 0, 0) != 0;
+}
+
 // 停止态（无引擎/无几何请求函数）判定：此时没有 active 几何，可安全把
 // 请求值直接写进可读影子；start 会以引擎 active 重新发布并覆盖，不会把
 // 停止态值带进运行态。
 bool EngineGeometryPathStopped() {
-    return !InterlockedCompareExchange(&g_vaio.running, 0, 0) ||
+    return !EngineRunningOrStarting() ||
            !g_vaio.pEngine || !g_vaio.fnRequestGeometry;
 }
 
 int32_t StoppedAutoTier() {
-    return g_vaio.ringChannels > 0 ? (int32_t)g_vaio.ringChannels : 2;
+    return g_vaio.ringChannels.load() > 0 ? (int32_t)g_vaio.ringChannels.load() : 2;
 }
 
 bool SetEngineGeometry(int32_t count, int32_t mode) {
@@ -864,7 +876,7 @@ static void WriteProcessedRingBlock(UINT32 framesToProcess, int safeEngineCh,
         g_vaio.procDataSize == 0 || effBlockAlign == 0) {
         return;
     }
-    const int ringCh = (int)(g_vaio.ringChannels ? g_vaio.ringChannels : 2);
+    const int ringCh = (int)(g_vaio.ringChannels.load() ? g_vaio.ringChannels.load() : 2);
     // 1) 速率适配（引擎宽）：ratio = 源率/目标率，与环读侧同式。
     const double ratio = (double)outRate / (double)ringRate;
     int dstFrames = (int)(((double)framesToProcess - g_vaio.procPhase) / ratio);
@@ -928,7 +940,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     volatile PAURA_VAIO_SHARED_HEADER pHeader = g_vaio.pRingHeader;
     const ULONG dataSize = g_vaio.ringDataSize;
     ULONG blockAlign = g_vaio.ringBlockAlign > 0 ? g_vaio.ringBlockAlign : 8;
-    ULONG ringChannels = g_vaio.ringChannels > 0 ? g_vaio.ringChannels : 2;
+    ULONG ringChannels = g_vaio.ringChannels.load() > 0 ? g_vaio.ringChannels.load() : 2;
     const ULONG wasapiChannels = g_vaio.wasapiChannels > 0 ? g_vaio.wasapiChannels : 2;
     BYTE* const pPayload = g_vaio.pRingPayload;
 
@@ -1428,8 +1440,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             expectedGeometry = activeGeometry;
             InterlockedExchange((volatile LONG*)&g_vaio.engineChannels,
                                 activeGeometry.channels);
-            InterlockedExchange((volatile LONG*)&g_vaio.chanMode,
-                                activeGeometry.mode);
+            g_vaio.chanMode.store(activeGeometry.mode, std::memory_order_release);
         }
         const int engineCh = (int)InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
         const int safeEngineCh = (engineCh == 4 || engineCh == 6 || engineCh == 8) ? engineCh : 2;
@@ -1859,6 +1870,12 @@ int vaio_detect(char* out, int cap) {
 
 int vaio_start(const char* engine_dll, const char* params_json, const char* output_endpoint_substr,
                int monitor_mirror, int output_vaio) {
+    /* [五域 T16] 启动占位用 CAS：原实现两次并发 start 都能通过 running==0。
+       占位后任何失败出口由 RAII 守卫释放；成功路径 running=1 后再清。 */
+    if (InterlockedCompareExchange(&g_vaio.starting, 1, 0) != 0) return -2;
+    struct StartingRelease {
+        ~StartingRelease() { InterlockedExchange(&g_vaio.starting, 0); }
+    } startingRelease;
     if (InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;  // 幂等成功
 
     // 复位状态
@@ -1876,9 +1893,9 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.note[0] = '\0';
     g_vaio.paramsApplied = 0;
     g_vaio.paramsFailed = 0;
-    g_vaio.countMode.store(0, std::memory_order_release);
-    g_vaio.manualChannels = 2;
-    g_vaio.engineChannels = 2;
+    /* [五域 T17] countMode/manualChannels/engineChannels 的复位已移到
+       ApplyParamsString 之前（见 §7 处）：在校验失败的出口不再改动
+       可回读状态，失败重试时所见即上次稳定值。 */
     g_vaio.geometryIntents.Clear();
     // S4 取证复位（泵线程启动后重新采集本会话的首块证据）。
     InterlockedExchange(&g_vaio.fxDone, 0);
@@ -2307,7 +2324,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         // 泵环时钟自驱、处理后环即主路（见泵无客户端分支）。
         g_vaio.wasapiSampleRate =
             g_vaio.ringSampleRate ? g_vaio.ringSampleRate : 48000;
-        g_vaio.wasapiChannels = g_vaio.ringChannels ? g_vaio.ringChannels : 2;
+        g_vaio.wasapiChannels = g_vaio.ringChannels.load() ? g_vaio.ringChannels.load() : 2;
         g_vaio.wasapiBufferFrames = 512;
         // 泵的无数据等待走 WaitAudioPeriod（D3：泵内零 Sleep）——
         // 无 WASAPI 周期信号可等，建一个永不置位的事件仅作带上界
@@ -2360,7 +2377,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.engineChannels = initialActive.channels;
     g_vaio.chanMode = initialActive.mode;
     // 手动档位由 §7.1 依 countMode 决议（此处不再重复请求）。
-    const int32_t initCh = (int32_t)(g_vaio.ringChannels > 0 ? g_vaio.ringChannels : 2);
+    const int32_t initCh = (int32_t)(g_vaio.ringChannels.load() > 0 ? g_vaio.ringChannels.load() : 2);
     SetEngineChannels(initCh);
 
     // 6. 预分配 RT 临时缓冲 (4096 帧 * 8 声道 float32)
@@ -2413,6 +2430,12 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
 
     // 7. 应用初始参数
+    /* [五域 T17] 声道协商的三项状态在此复位：此前放在 start 入口，
+       任何校验失败都会把用户上次的选择抹成 auto/2。移到所有校验之后、
+       ApplyParamsString 之前——初始参数仍从干净状态开始应用。 */
+    g_vaio.countMode.store(0, std::memory_order_release);
+    g_vaio.manualChannels = 2;
+    g_vaio.engineChannels = 2;
     ApplyParamsString(params_json);
 
     // 7.1 声道模式决议与同步：根据 countMode 决定实际生效的工作声道数
@@ -2421,7 +2444,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                                   ? g_vaio.manualChannels : 2;
         SetEngineChannels(manCh);
     } else {
-        const int32_t ringCh = (g_vaio.ringChannels > 0 ? (int32_t)g_vaio.ringChannels : 2);
+        const int32_t ringCh = (g_vaio.ringChannels.load() > 0 ? (int32_t)g_vaio.ringChannels.load() : 2);
         SetEngineChannels(ringCh);
     }
 
@@ -2533,7 +2556,7 @@ int vaio_status(char* out, int cap) {
 
     const bool isRunning = (InterlockedCompareExchange(&g_vaio.running, 0, 0) == 1);
     const LONG effEngCh = InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
-    const ULONG reportedCh = (effEngCh > 0 ? (ULONG)effEngCh : g_vaio.ringChannels);
+    const ULONG reportedCh = (effEngCh > 0 ? (ULONG)effEngCh : (ULONG)g_vaio.ringChannels.load());
 
     const int n = _snprintf_s(
         out, (size_t)cap, _TRUNCATE,
@@ -2548,7 +2571,7 @@ int vaio_status(char* out, int cap) {
         reportedCh,
         g_vaio.ringBits,
         g_vaio.ringSampleRate,
-        g_vaio.ringChannels,
+        (unsigned long)g_vaio.ringChannels.load(),
         g_vaio.hdrSampleRate,
         g_vaio.hdrChannels,
         g_vaio.hdrBits,
@@ -2568,7 +2591,7 @@ int vaio_status(char* out, int cap) {
         InterlockedCompareExchange(&g_vaio.tc.testKind, 0, 0),
         (isRunning && g_vaio.gate.enabled && g_vaio.gate.gated) ? 1 : 0,
         g_vaio.gate.IdleMs(),
-        (long)g_vaio.chanMode
+        (long)g_vaio.chanMode.load()
     );
 
     if (n < 0 || n >= cap) return -1;
@@ -2681,7 +2704,7 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
             // 停止态没有 active 几何：泵影子直接跟随请求值，否则
             // status.chanMode 停在旧值（App 与冒烟均读这个影子），
             // 运行中切离散的第五十三轮缺陷会在停止态重演。
-            InterlockedExchange((volatile LONG*)&g_vaio.chanMode, mode);
+            g_vaio.chanMode.store(mode, std::memory_order_release);
             return 0;
         }
         return SetEngineMode(mode) ? 0 : -1;
@@ -2699,7 +2722,9 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
                                 mode == 0 ? StoppedAutoTier() : manCh);
             return 0;
         }
-        SetEngineChannels(mode == 0 ? StoppedAutoTier() : manCh);
+        /* [五域 T17] 几何请求失败必须让调用方看见（同函数 channels.mode
+           分支与 SetEngineMode 的既有口径）。 */
+        if (!SetEngineChannels(mode == 0 ? StoppedAutoTier() : manCh)) return -2;
         return 0;
     }
 
@@ -2712,7 +2737,8 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
                     InterlockedExchange((volatile LONG*)&g_vaio.engineChannels,
                                         cnt);
                 } else {
-                    SetEngineChannels(cnt);
+                    /* [五域 T17] 失败回执不再被吞。 */
+                    if (!SetEngineChannels(cnt)) return -2;
                 }
             }
             // 自动档：有效档位保持驱动环宽，手动写只更新手动手影。
@@ -2721,7 +2747,9 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
         return -1;
     }
 
-    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0) || !g_vaio.pEngine || !g_vaio.fnSetParam) {
+    /* [五域 T16] 启动窗口（starting=1）内的参数不按停止态丢弃：
+     EngineRunningOrStarting 为真即尝试转发，失败只回镜像成功。 */
+    if (!EngineRunningOrStarting() || !g_vaio.pEngine || !g_vaio.fnSetParam) {
         return 0; // 记录镜像成功，待启动时回放
     }
     return (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) == 0) ? 0 : -2;
@@ -2730,7 +2758,7 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
 int vaio_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!id || !utf8 || bytes < 0) return -1;
     MirrorSetStr(id, utf8, bytes);
-    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0) || !g_vaio.pEngine || !g_vaio.fnSetParam) {
+    if (!EngineRunningOrStarting() || !g_vaio.pEngine || !g_vaio.fnSetParam) {
         return 0;
     }
     return (g_vaio.fnSetParam(g_vaio.pEngine, id, utf8, (unsigned int)bytes) == 0) ? 0 : -2;
@@ -2745,7 +2773,18 @@ int vaio_get_param(const char* id, int isFloat, void* out4) {
         return 0;
     }
     if (strcmp(id, "channels.count") == 0) {
-        const int32_t c = (int32_t)InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
+        int32_t c = (int32_t)InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
+        /* [五域 T17] VAIO 输出且关镜像时，音频到来前环内无数据、引擎尚未
+           跑过一块，engineChannels 会回显 start 初值的 2。读数侧优先报告
+           已请求几何，避免 App 显示与用户选择不一致。 */
+        if (g_vaio.outputVaio && !g_vaio.pAudioClient) {
+            aurahost::GeometrySnapshot snap{};
+            if (g_vaio.requestedGeometry.Load(&snap) &&
+                (snap.channels == 2 || snap.channels == 4 || snap.channels == 6 ||
+                 snap.channels == 8)) {
+                c = snap.channels;
+            }
+        }
         if (isFloat) *(float*)out4 = (float)c;
         else *(int32_t*)out4 = c;
         return 0;
@@ -2784,7 +2823,8 @@ int vaio_viz_read(void* out1600, int count) {
     if (InterlockedCompareExchange(&g_vaio.userBypass, 0, 0)) return 0;
     if (InterlockedCompareExchange(&g_vaio.tc.testKind, 0, 0) != 0) return 0;
     const int effCh = (int)InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
-    return g_silentViz.Emit(out1600, 0, effCh > 0 ? effCh : (int)g_vaio.ringChannels);
+    return g_silentViz.Emit(out1600, 0,
+                            effCh > 0 ? effCh : (int)g_vaio.ringChannels.load());
 }
 
 // §7-2（P-028）桥 ABI 协商：返回桥编译所依据的引擎 ABI 版本（viz 帧布局代际）。
