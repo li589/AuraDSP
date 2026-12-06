@@ -2086,6 +2086,8 @@ class AppModel extends ChangeNotifier {
     _rootEffectOpGen++;
     _systemFxOpGen++;
     _captureOpGen++;
+    // 让任何在途的 isolate 重启/重试在下一个检查点自行退出（细审 #15）。
+    _restartToken++;
     _stopRootVizPolling();
     _stopRootEnhancedWatcher();
     systemFxSyncTimer?.cancel();

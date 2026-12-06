@@ -193,11 +193,17 @@ class LabeledChoiceRow extends StatelessWidget {
     this.optionExtra = 26,
   }) : assert(optionLabels.length == options.length);
 
-  static double _measure(String text, TextStyle style) {
+  static double _measure(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
     final tp = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
       maxLines: 1,
+      // 与真实渲染同口径（细审 #19：漏掉系统字号缩放会把单行判断算小）。
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     return tp.width;
   }
@@ -207,13 +213,14 @@ class LabeledChoiceRow extends StatelessWidget {
     final p = paletteOf(context);
     final style =
         labelStyle ?? labelOf(p, color: enabled ? p.text : p.textDim);
-    final labelWidth =
-        _measure(label, style) + (infoMessage != null ? 4 + 20 : 0);
+    final labelWidth = _measure(context, label, style) +
+        (infoMessage != null ? 4 + InfoBadge.hitWidth(context) : 0);
     final optionStyle = monoOf(p, size: 11);
     var optionsWidth = 0.0;
     for (var i = 0; i < optionLabels.length; i++) {
       if (i > 0) optionsWidth += AuraSpace.sm;
-      optionsWidth += _measure(optionLabels[i], optionStyle) + optionExtra;
+      optionsWidth +=
+          _measure(context, optionLabels[i], optionStyle) + optionExtra;
     }
 
     final labelUnit = Row(

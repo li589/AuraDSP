@@ -17,5 +17,5 @@ Android 侧统一编入 `engine/` 唯一内核（C ABI）。
 
 `aidl-gen/`（include + gen-src）由以上 `.aidl` 源经
 `aidl --lang=ndk --structured --stability=vintf --version {3|4|2|1|4} --min_sdk_version=34`
-生成，产物可直接重建（见 hal/build.sh）。包→版本映射：
+生成，产物可直接重建（见 hal/build_spike_legacy.sh）。包→版本映射：
 effect=V3, audio.common=V4, hardware.common=V2, common.fmq=V1, media.audio.common=V4。

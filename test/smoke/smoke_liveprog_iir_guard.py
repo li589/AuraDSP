@@ -108,6 +108,56 @@ spl0 = low + mid + high;
 spl1 = spl0;
 """
 
+# ---- P-075（五域 T11/T12/T13）新增：跨度/索引/伪造 bands 守卫 ----
+# 偏移靠近 2^24 池尾，结构体整段跨出池外 → Init 必须在写 gmem 前拒绝。
+INIT_OFFSET_NEAR_POOL_END = """@init
+sp_mem = 16777200;
+IIRBandSplitterInit(sp_mem, srate, 250, 3500);
+@sample
+IIRBandSplitterProcess(sp_mem, spl0, low, mid, high);
+spl0 = low + mid + high;
+spl1 = spl0;
+"""
+
+# 偏移非有限（脚本可算出 Inf/NaN）：转换前必须拒绝。
+INIT_OFFSET_NOT_FINITE = """@init
+sp_mem = 1e30;
+IIRBandSplitterInit(sp_mem, srate, 250, 3500);
+@sample
+IIRBandSplitterProcess(sp_mem, spl0, low, mid, high);
+spl0 = low + mid + high;
+spl1 = spl0;
+"""
+
+# 脚本伪造 gmem[0]（bands 数值由 gmem 决定）：2 频段结构体按 8 频段解引用
+# 且基址靠近池尾 → Process/ClearState 必须拒绝而不是越界读写。
+FORGED_BANDS_NEAR_POOL_END = """@init
+sp_mem = 16777100;
+IIRBandSplitterInit(sp_mem, srate, 250);
+sp_mem[0] = 8;
+@sample
+IIRBandSplitterProcess(sp_mem, spl0, low, mid, high);
+spl0 = low + mid + high;
+spl1 = spl0;
+"""
+
+# FFTConv1d：IR 指针靠近池尾且 irLen 超出剩余跨度 → Init 拒绝。
+FFTCONV_IR_NEAR_POOL_END = """@init
+c = Conv1DInit(0, 4096, 16776000);
+@sample
+spl1 = spl0;
+"""
+
+# FFTConv1d：Process 的 idx 越界（region 表外）→ 拒绝，不得把野指针
+# 当卷积器对象使用。
+FFTCONV_PROCESS_BAD_IDX = """@init
+x_mem = 0;
+c = Conv1DInit(0, 64, 64);
+@sample
+Conv1DProcess(999999, x_mem);
+spl1 = spl0;
+"""
+
 CASES = [
     {"name": "broken_template_no_crash", "script": BROKEN_TEMPLATE,
      "expect_silence": True},
@@ -119,6 +169,16 @@ CASES = [
      "expect_silence": True},
     {"name": "init_crossover_over_nyquist", "script": BAD_CROSSOVER,
      "expect_silence": True},
+    {"name": "init_offset_near_pool_end", "script": INIT_OFFSET_NEAR_POOL_END,
+     "expect_silence": True},
+    {"name": "init_offset_not_finite", "script": INIT_OFFSET_NOT_FINITE,
+     "expect_silence": True},
+    {"name": "forged_bands_near_pool_end", "script": FORGED_BANDS_NEAR_POOL_END,
+     "expect_silence": True},
+    {"name": "fftconv_ir_near_pool_end", "script": FFTCONV_IR_NEAR_POOL_END,
+     "expect_peak": 0.5},
+    {"name": "fftconv_process_bad_idx", "script": FFTCONV_PROCESS_BAD_IDX,
+     "expect_peak": 0.5},
 ]
 
 

@@ -849,6 +849,7 @@ extension StateCore on AppModel {
   // ---- isolate 生命周期 ----
 
   void _spawn() {
+    if (_disposed) return;
     setConn(EngineConn.connecting);
     isolateSpawnSampleRate = config.sampleRate; // ENG-2：生成率锚点
     _notifyUi();
@@ -868,6 +869,11 @@ extension StateCore on AppModel {
       'alsaOutputDevice': config.alsaOutputDevice,
       'alsaCaptureDevice': config.alsaCaptureDevice,
     }).then((iso) {
+      // dispose 后才跑完的 spawn：立即杀掉，不留僵尸 isolate。
+      if (_disposed) {
+        iso.kill(priority: Isolate.immediate);
+        return;
+      }
       _iso = iso;
     });
     port.listen(_onMessage);
@@ -902,6 +908,7 @@ extension StateCore on AppModel {
   }
 
   Future<void> _restartIsolateAsync(int token) async {
+    if (_disposed || token != _restartToken) return;
     // Android 捕获泵在 Kotlin 侧持有旧引擎句柄：isolate 换代后新引擎
     // 不会被喂音频（viz 恒空、效果器/可视化页全黑），旧引擎却仍被
     // 泵驱动出声——UI 与处理声彻底脱钩（2026-12-03 ACE6T 真机实报：
@@ -913,6 +920,7 @@ extension StateCore on AppModel {
       } catch (e, st) {
         swallow(e, st);
       }
+      if (_disposed || token != _restartToken) return;
       captureOn = false;
       _setBypass(true);
       postNotice('引擎已重启，系统音频处理已停止，请重新开启',
@@ -940,7 +948,7 @@ extension StateCore on AppModel {
     if (oldIso != null) {
       await _stopAudioIsolate(oldIso, oldPort);
     }
-    if (token != _restartToken) return;
+    if (_disposed || token != _restartToken) return;
     setConn(EngineConn.connecting);
     playing = false; // 就绪前不画频谱；重推音源后由 setSource 恢复
     _spawn();
@@ -979,6 +987,7 @@ extension StateCore on AppModel {
     if (_fatalRetries >= 5) return;
     _fatalRetries++;
     Future.delayed(const Duration(seconds: 2), () {
+      if (_disposed) return;
       if (conn != EngineConn.ready &&
           audioMode != 'vbcallback' &&
           audioMode != 'asio') {

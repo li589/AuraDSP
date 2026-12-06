@@ -171,6 +171,16 @@ def check_probe_topology():
     print(f"PASS MC topology probe comp samples={out.value}")
 
 
+def check_probe_spatial_binaural():
+    """[五域 T14] 4 声道 + 双耳 + spatial：修复前基线趟被 topology 重新打开
+    spatial，基线与目标能量相等，探针恒返 -3。修复后 rc==0。"""
+    out = ctypes.c_uint32(0)
+    rc = dll.auradsp_probe_component_topology(
+        b"spatial", None, 0.0, 48000.0, 4, 0, 1, ctypes.byref(out))
+    assert rc == 0, f"spatial binaural probe failed: rc={rc}"
+    print(f"PASS spatial binaural probe samples={out.value}")
+
+
 def _custom_reverb(sr, ch, room, width):
     e = Engine(sr, 512, ch)
     e.isolate()
@@ -279,6 +289,8 @@ def run_mode(mode):
         check_reverb_range("width")
     elif mode == "probe_topology":
         check_probe_topology()
+    elif mode == "probe_spatial_binaural":
+        check_probe_spatial_binaural()
     elif mode == "latency_rate":
         check_latency_rate()
     else:
@@ -288,7 +300,8 @@ def run_mode(mode):
 def main():
     modes = sys.argv[1:] or [
         "noop_asrc", "flfr_merge", "limiter_mask", "comp_gr", "reverb_room",
-        "reverb_width", "probe_topology", "latency_rate",
+        "reverb_width", "probe_topology", "probe_spatial_binaural",
+        "latency_rate",
     ]
     for mode in modes:
         run_mode(mode)

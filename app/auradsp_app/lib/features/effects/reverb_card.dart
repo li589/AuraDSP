@@ -45,7 +45,7 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
       title: l.spatialReverbTitle,
       // 与空间音效卡同口径：窄屏下开关与标题同行，避免整行下移留白。
       keepCompactTrailingInline: true,
-      collapsed: !isEnabled,
+      collapsed: m.systemFxCardBlocked('reverb') || !isEnabled,
       latencyMs: m.componentLatency('reverb').ms,
       latencyEnabled: m.isSectionEnabled('reverb'),
               latencyMeasured: m.componentLatency('reverb').measured,
