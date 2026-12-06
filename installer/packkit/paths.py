@@ -18,6 +18,9 @@ ANDROID_DIR = INSTALLER_DIR / "android"
 PACKKIT_DIR = INSTALLER_DIR / "packkit"
 DOCS_DIR = INSTALLER_DIR / "docs"
 
+# 设备侧部署（packkit/android/deploy.py 的输入）
+KSU_MODULE_DIR = ROOT / "core" / "android" / "ksu_module"
+
 DIST_DIR = ROOT / "dist"
 STAGING_DIR = DIST_DIR / "AuraDSP-Windows-x64"
 PACKS_DIR = DIST_DIR / "resources"

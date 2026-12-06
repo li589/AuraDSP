@@ -55,8 +55,9 @@ installer/
 │   └── snap/                      # Snapcraft (Snap 商店预留)
 │       └── README.md
 ├── android/                       # Android 发行套件 (APK / AAB / KSU)
-│   ├── README.md                  # 移动端签名、分包与产物输出规格
+│   ├── README.md                  # 移动端签名、分包与产物输出规格、真机部署口径
 │   ├── pack.py                    # Android 打包 CLI 薄壳（实现见 packkit/android）
+│   ├── deploy.py                  # 真机部署 CLI 薄壳（安装/卸载 APK、刷入/卸载 KSU 模块、重启、状态）
 │   └── pack.sh                    # 转发壳：bash pack.sh 命令行与 pack.py 一致
 └── macos/                         # macOS 发行套件 (.app / DMG)
     └── README.md                  # 桌面端公证、代码签名与 DMG 制作规范

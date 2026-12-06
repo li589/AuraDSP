@@ -79,9 +79,18 @@ def main():
     check("installer/android/pack.py 存在", os.path.isfile(PACK_PY))
     check("installer/android/pack.sh 存在", os.path.isfile(PACK_SH))
     for name in ("__init__.py", "build.py", "signing.py", "artifacts.py",
-                 "cli.py", "release_plan.py"):
+                 "cli.py", "release_plan.py", "deploy.py"):
         path = os.path.join(PACKKIT_ANDROID, name)
         check(f"packkit/android/{name} 存在", os.path.isfile(path))
+
+    deploy_py = os.path.join(INSTALLER, "android", "deploy.py")
+    check("installer/android/deploy.py 存在（真机部署薄壳）",
+          os.path.isfile(deploy_py))
+    if os.path.isfile(deploy_py):
+        deploy_text = read(deploy_py)
+        check("deploy.py 是薄入口（导入 packkit.android.deploy.main）",
+              "from packkit.android.deploy import main" in deploy_text
+              and "raise SystemExit(main(" in deploy_text)
 
     if os.path.isfile(PACK_PY):
         pack_text = read(PACK_PY)
