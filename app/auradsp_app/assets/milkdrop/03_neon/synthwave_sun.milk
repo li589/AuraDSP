@@ -1,0 +1,64 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.7200
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att;
+wavecode_0_enabled=1
+wavecode_0_bSpectrum=0
+wavecode_0_bUseDots=0
+wavecode_0_bDrawThick=1
+wavecode_0_bAdditive=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.0
+wavecode_0_smoothing=0.35
+wavecode_0_r=1.0000
+wavecode_0_g=0.7200
+wavecode_0_b=0.2500
+wavecode_0_a=1.0
+wave_0_per_point1=ang = 2 * $PI * sample * 3 + (time * 0.9590 + 2.5337) * 0.55;
+wave_0_per_point2=ang2 = 2 * $PI * sample * 4 - (time * 0.9590 + 2.5337) * 0.37;
+wave_0_per_point3=x = 0.5 + 0.35 * sin(ang) * (0.82 + 0.18 * bass_att);
+wave_0_per_point4=y = 0.5 + 0.31 * sin(ang2) * (0.82 + 0.18 * mid_att);
+wave_0_per_point5=r = 1.000 + 0.25 * sample;
+wave_0_per_point6=g = 0.720;
+wave_0_per_point7=b = 0.250 - 0.15 * sample;
+wavecode_1_enabled=1
+wavecode_1_bSpectrum=0
+wavecode_1_bUseDots=0
+wavecode_1_bDrawThick=0
+wavecode_1_bAdditive=1
+wavecode_1_samples=160
+wavecode_1_scaling=0.8
+wavecode_1_smoothing=0.4
+wavecode_1_r=0.8
+wavecode_1_g=0.9
+wavecode_1_b=1.0
+wavecode_1_a=0.55
+wave_1_per_point1=x = 0.5 + 0.39 * cos(2 * $PI * sample);
+wave_1_per_point2=y = 0.5 + 0.39 * sin(2 * $PI * sample);
+wave_1_per_point3=r = 0.28 + 0.35 * bass_att; g = 0.42; b = 0.62;

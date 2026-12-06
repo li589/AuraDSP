@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 INSTALLER_DIR = ROOT / "installer"
 WINDOWS_DIR = INSTALLER_DIR / "windows"
 LINUX_DIR = INSTALLER_DIR / "linux"
+ANDROID_DIR = INSTALLER_DIR / "android"
 PACKKIT_DIR = INSTALLER_DIR / "packkit"
 DOCS_DIR = INSTALLER_DIR / "docs"
 
@@ -70,3 +71,15 @@ LINUX_BUNDLE_REQUIRED = (
 
 # App 源码
 APP_DIR = ROOT / "app" / "auradsp_app"
+
+# ---- Android 平台（packkit/android 的输入） ----
+ANDROID_APP_DIR = APP_DIR
+ANDROID_DIST_DIR = DIST_DIR / "android"
+ANDROID_APK_DIR = APP_DIR / "build" / "app" / "outputs" / "flutter-apk"
+ANDROID_BUNDLE_DIR = APP_DIR / "build" / "app" / "outputs" / "bundle" / "release"
+ANDROID_LOCAL_PROPERTIES = APP_DIR / "android" / "local.properties"
+ANDROID_KSU_DIR = ROOT / "core" / "android" / "ksu_module"
+ANDROID_KSU_OUT = ANDROID_KSU_DIR / "out"
+ANDROID_KSU_MODULE_PROP = ANDROID_KSU_DIR / "module.prop"
+ANDROID_HAL_EFFECT_SO = (ROOT / "core" / "android" / "hal" / "effect"
+                         / "build" / "libauradsp_effect.so")

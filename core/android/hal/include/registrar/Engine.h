@@ -13,6 +13,12 @@
  *    (no allocations, no locks except engine-internal RT-safe ones).
  *  - close() is called once; after close() no process() calls occur.
  *  - reset() may be called in any state to clear internal DSP state.
+ *  - reset() never overlaps process() — the registrar serializes them
+ *    (2026-12-05 T5) — but it may overlap parameter calls on other binder
+ *    threads.
+ *  - Parameter calls (vendor and named) arrive on binder threads, possibly
+ *    several at once and while the worker is processing. The registrar does
+ *    not serialize them: implementations keep their own control-plane lock.
  */
 #pragma once
 

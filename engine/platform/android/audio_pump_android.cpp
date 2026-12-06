@@ -17,11 +17,19 @@
  * 把 JNI 塞进引擎库就得动这份跨平台契约；独立 libauradsp_audio.so 只消费
  * 引擎已导出的 C ABI，契约零改动。
  *
- * RT 约束：nativeProcess 只调 auradsp_process（引擎侧保证零分配/零锁/零 IO），
- * 本文件自身也不分配、不加锁、不打日志。
+ * RT 约束：nativeProcess 只调 get_active_geometry / process_geometry（引擎侧
+ * 保证定常时间、零分配、零锁、零 IO），本文件自身也不分配、不加锁、不打日志。
+ *
+ * 几何钉死（T9，2026-12-05 审查 G2-1）：泵固定按 48 kHz / 立体声取数与建缓冲，
+ * 而 App 的 Dart 参数面会下发 channels.count / channels.mode（`state_core.dart`）。
+ * 引擎的 pending 几何会在下一次**无期望几何**的 process 里被激活——按 6 声道
+ * 写进只备了 frames*2 个采样的缓冲即越界。所以每个块先读 active 几何：
+ * 读失败、不是 2 声道、或带期望几何的处理失败，一律按 2 声道直通。
  */
 
 #include <jni.h>
+
+#include <cstring>
 
 #include "auradsp_engine.h"
 
@@ -55,7 +63,19 @@ Java_com_auradsp_app_AudioEngineBridge_nativeProcess(JNIEnv* env, jobject /*thiz
     float* in = directFloats(env, input);
     float* out = directFloats(env, output);
     if (in == nullptr || out == nullptr) return;
-    auradsp_process(reinterpret_cast<auradsp_handle>(handle), in, out, frames);
+    const auradsp_handle h = reinterpret_cast<auradsp_handle>(handle);
+    /* 只有 active 几何恰好是 2 声道时才带期望几何处理：expected 与 active
+     * 相等会保留该代（即使期间有 channels.count 发布的 pending），pending
+     * 因此永远不会被本泵激活。任何不确定（读失败/宽度不符/处理失败）都按
+     * 2 声道直通，绝不按更宽几何写越界（G2-1）。 */
+    auradsp_geometry active{};
+    bool processed = false;
+    if (auradsp_get_active_geometry(h, &active) == AURADSP_OK && active.channels == 2) {
+        processed = auradsp_process_geometry(h, in, out, frames, &active) == AURADSP_OK;
+    }
+    if (!processed && out != in) {
+        std::memcpy(out, in, sizeof(float) * 2 * static_cast<size_t>(frames));
+    }
 }
 
 /*

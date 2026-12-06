@@ -1,0 +1,45 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9780 + 4.9337)*0.37); q6=0.5+0.5*cos((time * 0.9780 + 4.9337)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = uv - 0.5;
+comp_4=`float curve = dot(p, p) * 0.10;
+comp_5=`float2 uv2 = uv + p * curve;
+comp_6=`float scan = 0.78 + 0.22 * sin(uv2.y * 520.0);
+comp_7=`float mask = 0.90 + 0.10 * sin(uv2.x * 720.0);
+comp_8=`float rolling = 1.0 - smoothstep(0.0, 0.10, abs(frac(uv2.y - (time * 0.9780 + 4.9337) * 0.12) - 0.5));
+comp_9=`float vignette = smoothstep(0.82, 0.22, length(p));
+comp_10=`float3 tint = float3(0.4500, 0.8000, 1.0000);
+comp_11=`float3 bg = float3(0.0300, 0.0600, 0.1200);
+comp_12=`float phosphor = 0.35 + 0.30 * sin(uv2.y * 8.0 + (time * 0.9780 + 4.9337) * 1.4 + sin(uv2.x * 5.0));
+comp_13=`ret = (bg + tint * phosphor * 0.20 + tint * rolling * 0.08) * scan * mask * vignette;
+comp_14=`}

@@ -1,0 +1,468 @@
+# -*- coding: utf-8 -*-
+"""效果库引擎包装层的主机行为夹具（2026-12-05 五域审查 T3/T4）。
+
+libauradsp_effect.so 跑在 hal_audio_default 进程内，没有真机就无法直接验证。
+AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以可以在主机上
+把**真实的包装层源码**接到**真实的引擎产物**上跑：本门禁现场编译并执行它。
+
+  W1 非几何档宽度（1/3/5/7/0/9/负数）、非法采样率/帧数被 open 拒绝，且不留句柄
+  W2 立体声打开即钉死 {代号, 2, 0}，块被处理、立体声之外不碰
+  W3 channels.count / channels.mode 经命名参数面被拒，其它命名参数照常；端到端：
+     经参数面下发 channels.count=6 后继续处理，宽度不变（审查 G3-3 的原始场景）
+  W4 句柄上出现外来 pending：宽度不变、守卫区不碰、外来请求不被激活
+  W5 不 close 直接重开能返回（T4：修复前在 binder 线程自锁）
+  D  差分：两个配置相同的引擎走同一块序列，只给其中一个发布外来 pending，
+     逐块输出必须逐位相同——钉死路径对外来 pending 透明（立体声与 4 声道）
+  W6 4 声道按全宽处理，外来 2 声道 pending 不把它收窄
+  W7 reset() 销毁重建后重新钉死（否则新句柄回到 2 声道，只处理前半）
+  W8 close 之后直通；W9 声道参数与打开宽度不符时直通；W10 异址 in/out
+  W11 reset 销毁重建后按参数影子重放（BassBoost 增益与 eq.enable 回读不变；
+      影子按 id 去重、保留首次出现顺序、只记成功写入；T6）
+  W12 未 open / close 后返回 -120 dBFS 静音帧，reset 清掉旧 viz 缓存（T8）
+  R  反向对照：修复前的调用形态（无期望几何的入口）在 W4 的同一场景下改写守卫区；
+     修复前的 4 声道打开方式（不请求几何）留下后半段不处理。证明两组信号是活的。
+     （完整的修复前源码对照已人工做过一次：黑盒 5 场景对 244ae184 全红，含重开挂死）
+
+白盒说明：夹具用 `#define private public` 直接在引擎句柄上发布外来几何请求——
+包装层已经把参数面堵死，没有别的入口能造出这个场景。
+
+用法：python test/smoke/smoke_android_hal_engine_host.py
+      （退出码 0 = 全绿；缺引擎产物或编译器时 SKIP）
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import current_platform, find_engine_lib  # noqa: E402
+
+HAL_INCLUDE = os.path.join(ROOT, "core", "android", "hal", "include")
+HAL_EFFECT_DIR = os.path.join(ROOT, "core", "android", "hal", "effect")
+ENGINE_INCLUDE = os.path.join(ROOT, "engine")
+WRAPPER_SOURCE = os.path.join(HAL_EFFECT_DIR, "AuradspEngine.cpp")
+
+COMPILE_SECONDS = 180
+RUN_SECONDS = 120
+SANITIZER_TOKENS = ("addresssanitizer", "undefinedbehaviorsanitizer", "asan:", "ubsan:",
+                    "runtime error:")
+
+# <android/log.h> 垫片：日志落到 stderr。format 用 gnu_printf 方言，%zu 才能过
+# -Werror=format（bionic 的 printf 同样支持）。
+LOG_SHIM = r'''#pragma once
+#include <cstdarg>
+#include <cstdio>
+inline int hal_test_log(int prio, const char* tag, const char* fmt, ...)
+        __attribute__((format(gnu_printf, 3, 4)));
+inline int hal_test_log(int prio, const char* tag, const char* fmt, ...) {
+    const char* level = prio >= 6 ? "E" : prio == 5 ? "W" : "I";
+    std::fprintf(stderr, "[%s %s] ", level, tag);
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    std::fputc('\n', stderr);
+    return n;
+}
+#define __android_log_print(prio, tag, fmt, ...) hal_test_log(prio, tag, fmt, ##__VA_ARGS__)
+#define ANDROID_LOG_INFO 4
+#define ANDROID_LOG_WARN 5
+#define ANDROID_LOG_ERROR 6
+'''
+
+FIXTURE = r'''#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+/* 白盒：夹具需要直接在引擎句柄上发布外来几何请求（参数面已把它堵死）。 */
+#define private public
+#include "AuradspEngine.h"
+#undef private
+
+using jamesdsp::registrar::AuradspEngine;
+using namespace jamesdsp::registrar;
+
+static int g_fail = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) ++g_fail;
+}
+
+static constexpr size_t kN = 256;
+static constexpr float kInput = 0.25f, kGuard = 7.0f;
+
+static std::vector<float> make_buffer(size_t live, size_t total) {
+    std::vector<float> b(total, kGuard);
+    for (size_t i = 0; i < live; ++i) b[i] = kInput;
+    return b;
+}
+static bool changed(float v) { return std::fabs(v - kInput) > 1e-6f; }
+static bool guard_touched(const std::vector<float>& b, size_t start) {
+    for (size_t i = start; i < b.size(); ++i)
+        if (std::fabs(b[i] - kGuard) > 1e-6f) return true;
+    return false;
+}
+static size_t changed_count(const std::vector<float>& b, size_t n) {
+    size_t c = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (changed(b[i])) ++c;
+    return c;
+}
+/* +6dB 约为 2 倍。默认链对恒定输入有约 0.24% 的稳态偏差，容差取 2%。 */
+static bool gained(float v) {
+    return std::fabs(v - 2.0f * kInput) <= 0.04f * kInput;
+}
+static bool set_gain(AuradspEngine& e) {
+    const float db = 6.0f;
+    return e.setVendorParam(VendorParamId::kPostGainDb, &db, 4);
+}
+static bool inject_foreign(AuradspEngine& e, int channels) {
+    uint64_t gen = 0;
+    return auradsp_request_geometry(e.mHandle, channels, 0, &gen) == AURADSP_OK;
+}
+static int active_channels(AuradspEngine& e) {
+    auradsp_geometry g{};
+    if (auradsp_get_active_geometry(e.mHandle, &g) != AURADSP_OK) return -1;
+    return g.channels;
+}
+
+/* 修复前的调用形态（244ae184 的 AuradspEngine::process 去掉增益与诊断）：
+ * 无期望几何的入口，任何 pending 都会在下一块被激活。 */
+static void pre_fix_process(AuradspEngine& e, float* buf, size_t frames, int channels) {
+    if (!e.mHandle || channels != e.mChannels) return;
+    auradsp_process(e.mHandle, buf, buf, static_cast<int>(frames));
+}
+
+/* 两个配置相同的引擎走同一块序列，只给 b 在第 2 块前发布外来 pending。
+ * 钉死路径对外来 pending 必须透明：逐块输出逐位相同，守卫区不碰。
+ * post gain 只用于立体声：默认立体声链是直通，要靠增益才看得出「处理了」。
+ * 4 声道场景绝不设增益——包装层把增益乘到整段 frames*channels，引擎哪怕只
+ * 处理了前一半，后一半也会被改成「已变化」，掩盖宽度问题。 */
+static bool differential(int channels, int foreign) {
+    AuradspEngine a, b;
+    if (!a.open(48000, channels, kN) || !b.open(48000, channels, kN)) return false;
+    if (channels == 2 && (!set_gain(a) || !set_gain(b))) return false;
+    for (int block = 0; block < 4; ++block) {
+        if (block == 1 && !inject_foreign(b, foreign)) return false;
+        auto x = make_buffer(kN * channels, kN * 8);
+        auto y = make_buffer(kN * channels, kN * 8);
+        a.process(x.data(), x.data(), kN, channels);
+        b.process(y.data(), y.data(), kN, channels);
+        if (std::memcmp(x.data(), y.data(), x.size() * sizeof(float)) != 0) return false;
+        if (guard_touched(x, kN * channels) || guard_touched(y, kN * channels)) return false;
+    }
+    return active_channels(a) == channels && active_channels(b) == channels;
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    AuradspEngine e;
+
+    /* W1：非几何档宽度被拒，失败后不留句柄。 */
+    const int bad[] = {1, 3, 5, 7, 0, 9, -2};
+    for (int ch : bad) {
+        const bool ok = e.open(48000, ch, kN);
+        std::printf("%s  W1 open(%dch) rejected, no handle left\n",
+                    (!ok && !e.mHandle) ? "PASS" : "FAIL", ch);
+        if (ok || e.mHandle) ++g_fail;
+    }
+    check(!e.open(0, 2, kN) && !e.mHandle, "W1 open(rate=0) rejected, no handle left");
+    check(!e.open(48000, 2, 0) && !e.mHandle, "W1 open(frames=0) rejected, no handle left");
+
+    /* W2：立体声打开即钉死。 */
+    check(e.open(48000, 2, kN), "W2 open(2ch) ok");
+    check(e.mPinned.channels == 2 && e.mPinned.mode == 0 && e.mPinned.generation != 0,
+          "W2 pinned to {generation != 0, 2, 0}");
+    check(set_gain(e), "W2 post gain +6dB");
+    auto buf = make_buffer(kN * 2, kN * 8);
+    e.process(buf.data(), buf.data(), kN, 2);
+    check(gained(buf[0]), "W2 stereo block processed (0.25 -> ~0.5)");
+    check(!guard_touched(buf, kN * 2), "W2 guard beyond stereo untouched");
+
+    /* W3：几何 id 经命名参数面被拒，其它命名参数照常。 */
+    int32_t six = 6, zero = 0, one = 1;
+    check(!e.setNamedParam("channels.count", &six, 4), "W3 channels.count rejected");
+    check(!e.setNamedParam("channels.mode", &one, 4), "W3 channels.mode rejected");
+    check(e.setNamedParam("bass.enable", &zero, 4), "W3 other named params still accepted");
+    /* 审查 G3-3 的端到端场景：会话回放经参数面下发 channels.count=6 后继续处理。 */
+    buf = make_buffer(kN * 2, kN * 8);
+    e.process(buf.data(), buf.data(), kN, 2);
+    check(gained(buf[0]) && !guard_touched(buf, kN * 2),
+          "W3 processing width unchanged after channels.count=6 via param surface");
+
+    /* W4：句柄上出现外来 pending，处理宽度不变。 */
+    check(inject_foreign(e, 6), "W4 foreign 6ch pending published on handle");
+    buf = make_buffer(kN * 2, kN * 8);
+    e.process(buf.data(), buf.data(), kN, 2);
+    check(gained(buf[0]), "W4 stereo still processed under foreign pending");
+    check(!guard_touched(buf, kN * 2), "W4 guard untouched under foreign pending");
+    check(active_channels(e) == 2, "W4 foreign pending not activated");
+
+    /* W5：不 close 直接重开能返回（T4）。 */
+    check(e.open(48000, 2, kN), "W5 re-open without close returns");
+    e.close();
+
+    /* D：差分——外来 pending 对钉死路径透明。 */
+    check(differential(2, 6), "D stereo output bit-identical with/without foreign 6ch pending");
+    check(differential(4, 2), "D quad output bit-identical with/without foreign 2ch pending");
+
+    /* W6：4 声道（不设增益，理由见 differential）。矩阵模式会改动全部 4 个
+     * 声道槽；若引擎仍按 2 声道处理，后半段逐位保持输入。用新实例：e 上
+     * W2 设过的增益是包装层自己的状态，close/open 不会清掉。 */
+    AuradspEngine q;
+    check(q.open(48000, 4, kN), "W6 open(4ch) ok");
+    check(q.mPinned.channels == 4, "W6 pinned to 4ch");
+    buf = make_buffer(kN * 4, kN * 8);
+    q.process(buf.data(), buf.data(), kN, 4);
+    check(changed_count(buf, kN * 4) == kN * 4, "W6 quad processed at full width");
+    check(!guard_touched(buf, kN * 4), "W6 guard beyond quad untouched");
+    check(inject_foreign(q, 2), "W6 foreign 2ch pending published on handle");
+    buf = make_buffer(kN * 4, kN * 8);
+    q.process(buf.data(), buf.data(), kN, 4);
+    check(changed(buf[kN * 4 - 1]), "W6 last quad sample processed under foreign pending");
+    check(active_channels(q) == 4, "W6 foreign pending not activated");
+    check(!guard_touched(buf, kN * 4), "W6 guard untouched under foreign pending");
+
+    /* W7：reset 重建后重钉。不重钉的话新句柄回到 2 声道，后半段不处理。 */
+    check(inject_foreign(q, 6), "W7 foreign 6ch pending published before reset");
+    q.reset();
+    check(q.mPinned.channels == 4 && q.mPinned.generation != 0, "W7 re-pinned to 4ch after reset");
+    buf = make_buffer(kN * 4, kN * 8);
+    q.process(buf.data(), buf.data(), kN, 4);
+    check(changed_count(buf, kN * 4) == kN * 4, "W7 quad processed at full width after reset");
+    check(!guard_touched(buf, kN * 4), "W7 guard untouched after reset");
+    check(active_channels(q) == 4, "W7 active geometry is 4ch after reset");
+
+    /* W8：close 之后直通。 */
+    q.close();
+    check(!q.mHandle, "W8 close clears handle");
+    buf = make_buffer(kN * 2, kN * 8);
+    q.process(buf.data(), buf.data(), kN, 2);
+    check(!changed(buf[0]) && !guard_touched(buf, kN * 2), "W8 closed engine passes through");
+
+    /* W9：声道参数与打开宽度不符 → 直通。 */
+    check(e.open(48000, 2, kN) && set_gain(e), "W9 reopen stereo");
+    buf = make_buffer(kN * 4, kN * 8);
+    e.process(buf.data(), buf.data(), kN, 4);
+    check(changed_count(buf, kN * 4) == 0, "W9 channel mismatch passes through");
+
+    /* W10：异址 in/out。调用方契约：缓冲按 frames*channels 个浮点准备。 */
+    const auto in = make_buffer(kN * 2, kN * 2);
+    auto out = std::vector<float>(kN * 2, kGuard);
+    e.process(in.data(), out.data(), kN, 2);
+    check(gained(out[0]) && !changed(in[0]), "W10 out-of-line processed, input const");
+    const auto in4 = make_buffer(kN * 4, kN * 4);
+    auto out4 = std::vector<float>(kN * 4, kGuard);
+    e.process(in4.data(), out4.data(), kN, 4);
+    bool copied = true;
+    for (size_t i = 0; i < kN * 4; ++i) copied = copied && !changed(out4[i]);
+    check(copied, "W10 out-of-line channel mismatch copies input");
+    e.close();
+
+    /* R：反向对照——修复前的调用形态在同一场景下改写守卫区。 */
+    check(e.open(48000, 2, kN) && inject_foreign(e, 6), "R setup: stereo, foreign 6ch pending");
+    buf = make_buffer(kN * 2, kN * 8);
+    pre_fix_process(e, buf.data(), kN, 2);
+    check(guard_touched(buf, kN * 2), "R pre-fix call shape writes beyond stereo (hazard)");
+    check(active_channels(e) == 6, "R pre-fix call shape activates the foreign pending");
+    e.close();
+
+    /* R2：修复前 open(4ch) 只记宽度、不请求几何，引擎停在 2 声道——4 声道
+     * 缓冲的后半段不被处理。证明 W6/W7 的「全宽处理」信号是活的。 */
+    check(e.open(48000, 2, kN), "R2 setup: engine left at default stereo geometry");
+    e.mChannels = 4;
+    buf = make_buffer(kN * 4, kN * 8);
+    pre_fix_process(e, buf.data(), kN, 4);
+    check(changed_count(buf, kN * 4) != kN * 4,
+          "R2 pre-fix call shape leaves the second half of a quad buffer unprocessed");
+    e.close();
+
+    /* W11（T6）：reset 销毁重建后按参数影子重放。用可回读的引擎参数做证据：
+     * 新实例的 bass.gain 默认 0、eq.enable 默认 0；set 后 reset 仍保留。
+     * 影子按 id 去重、就地更新、保留首次出现顺序；失败写入不进影子。 */
+    AuradspEngine r;
+    check(r.open(48000, 2, kN), "W11 open(2ch) ok");
+    {
+        float g0 = -1.0f;
+        check(r.getVendorParam(VendorParamId::kBassBoostGainDb, &g0, 4) && g0 == 0.0f,
+              "W11 bass.gain default 0 before set");
+    }
+    const float db9 = 9.0f;
+    check(r.setVendorParam(VendorParamId::kBassBoostGainDb, &db9, 4), "W11 set bass.gain=9");
+    int32_t eqOn = 1;
+    check(r.setNamedParam("eq.enable", &eqOn, 4), "W11 set eq.enable=1");
+    const float db3 = 3.0f;
+    check(r.setVendorParam(VendorParamId::kBassBoostGainDb, &db3, 4),
+          "W11 update bass.gain=3 (same id)");
+    check(r.mParamShadow.size() == 2 && r.mParamShadow[0].id == "bass.gain" &&
+              r.mParamShadow[1].id == "eq.enable",
+          "W11 shadow dedupes by id, keeps first-appearance order");
+    check(r.mParamShadowBytes == 8, "W11 shadow byte accounting");
+    r.reset();
+    {
+        float g = 0.0f;
+        int32_t eq = 0;
+        check(r.getVendorParam(VendorParamId::kBassBoostGainDb, &g, 4) && g == db3,
+              "W11 bass.gain replayed after reset");
+        check(r.getNamedParam("eq.enable", &eq, 4) && eq == 1,
+              "W11 eq.enable replayed after reset");
+        check(r.mParamShadow.size() == 2, "W11 shadow survives reset");
+    }
+    check(!r.setNamedParam("no.such.param", &eqOn, 4), "W11 engine rejects unknown param");
+    check(r.mParamShadow.size() == 2, "W11 failed param not recorded");
+    r.close();
+
+    /* W12（T8）：未 open / close 后返回 -120 dBFS 静音帧；reset 清旧 viz。 */
+    AuradspEngine v;
+    auradsp_viz_frame idle{};
+    check(v.getNamedParam("viz.frame", &idle, sizeof(idle)) && idle.level_l_dbfs == -120.0f &&
+              idle.channel_count == 0,
+          "W12 constructor fills the floor viz frame before open");
+    check(v.mHasViz == false, "W12 no cached viz before open");
+    check(v.open(48000, 2, kN), "W12 open(2ch) ok");
+    v.mLastViz = idle;
+    v.mHasViz = true;
+    v.reset();
+    check(v.mHasViz == false, "W12 reset clears the cached viz flag");
+    v.close();
+    check(v.getNamedParam("viz.frame", &idle, sizeof(idle)) && idle.level_l_dbfs == -120.0f,
+          "W12 close returns the floor viz frame again");
+
+    /* R3（T6 反向）：没有影子重放时 reset 把参数抹回出厂态——证明 W11 的
+     * 回读信号不是空转（对应修复前销毁重建的行为）。 */
+    AuradspEngine p;
+    check(p.open(48000, 2, kN), "R3 setup open");
+    const float db12 = 12.0f;
+    check(p.setVendorParam(VendorParamId::kBassBoostGainDb, &db12, 4), "R3 set bass.gain=12");
+    p.mParamShadow.clear();
+    p.mParamShadowBytes = 0;
+    p.reset();
+    {
+        float g = 0.0f;
+        check(p.getVendorParam(VendorParamId::kBassBoostGainDb, &g, 4) && g == 0.0f,
+              "R3 pre-fix behavior: reset loses parameters (signal is live)");
+    }
+    p.close();
+
+    /* R4（T8 反向）：mIdleViz 全 0 时 viz.frame 回 0 dBFS（App 显示"满电平"），
+     * 这是修复前的状态；-120 dBFS 地板帧不是空转。 */
+    AuradspEngine z;
+    z.mIdleViz = {};
+    z.mHasViz = false;
+    auradsp_viz_frame zeroFrame{};
+    check(z.getNamedParam("viz.frame", &zeroFrame, sizeof(zeroFrame)) &&
+              zeroFrame.level_l_dbfs == 0.0f,
+          "R4 pre-fix behavior: zeroed idle frame reads 0 dBFS (signal is live)");
+
+    std::printf("==== %s (fail=%d)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);
+    return g_fail ? 1 : 0;
+}
+'''
+
+
+def find_compiler():
+    names = ("g++",) if current_platform() == "windows" else ("g++", "clang++", "c++")
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
+def compile_fixture(compiler, engine_lib, workdir):
+    platform = current_platform()
+    exe = os.path.join(workdir, "hal_engine_host_fixture" + (".exe" if platform == "windows" else ""))
+    cmd = [compiler, "-std=c++17", "-O1", "-Wall", "-Werror",
+           "-I", os.path.join(workdir, "shim"), "-I", HAL_INCLUDE, "-I", ENGINE_INCLUDE,
+           "-I", HAL_EFFECT_DIR,
+           os.path.join(workdir, "fixture.cpp"), WRAPPER_SOURCE,
+           "-L", os.path.dirname(engine_lib), "-lauradsp_engine"]
+    if platform == "linux":
+        cmd.append("-Wl,-rpath," + os.path.dirname(engine_lib))
+    cmd += ["-o", exe]
+    result = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True,
+                            timeout=COMPILE_SECONDS, check=False)
+    return exe, result
+
+
+def run_fixture(exe, engine_lib):
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    if current_platform() == "windows":
+        # 隐式导入的 DLL 按「exe 目录 → 系统目录 → PATH」查找。
+        env["PATH"] = os.path.dirname(engine_lib) + os.pathsep + env.get("PATH", "")
+    try:
+        result = subprocess.run([exe], cwd=os.path.dirname(exe), env=env,
+                                capture_output=True, text=True, timeout=RUN_SECONDS,
+                                check=False)
+    except subprocess.TimeoutExpired:
+        return None, "timeout after %ds（疑似自锁，见 W5）" % RUN_SECONDS
+    return result.returncode, (result.stdout or "") + (result.stderr or "")
+
+
+def main():
+    platform = current_platform()
+    if platform not in ("windows", "linux"):
+        print("SKIP（主机夹具只验证过 Windows 与 Linux，当前 %s）" % platform)
+        return 0
+    engine_lib = os.environ.get("AURADSP_ENGINE_DLL") or find_engine_lib(platform=platform)
+    if not os.path.isfile(engine_lib):
+        print("SKIP（引擎产物不存在：%s）" % engine_lib)
+        return 0
+    compiler = find_compiler()
+    if not compiler:
+        print("SKIP（找不到 C++ 编译器）")
+        return 0
+    if not os.path.isfile(WRAPPER_SOURCE):
+        print("FAIL  被测源码不存在：%s" % WRAPPER_SOURCE)
+        return 1
+
+    workdir = tempfile.mkdtemp(prefix="hal_engine_host_")
+    try:
+        os.makedirs(os.path.join(workdir, "shim", "android"))
+        with open(os.path.join(workdir, "shim", "android", "log.h"), "w", encoding="utf-8",
+                  newline="\n") as handle:
+            handle.write(LOG_SHIM)
+        with open(os.path.join(workdir, "fixture.cpp"), "w", encoding="utf-8",
+                  newline="\n") as handle:
+            handle.write(FIXTURE)
+        try:
+            exe, build = compile_fixture(compiler, engine_lib, workdir)
+        except subprocess.TimeoutExpired:
+            print("FAIL  编译超时（%ds）" % COMPILE_SECONDS)
+            return 1
+        if build.returncode != 0:
+            print("FAIL  编译失败（rc=%d）：" % build.returncode)
+            print((build.stdout or "") + (build.stderr or ""))
+            return 1
+        rc, output = run_fixture(exe, engine_lib)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    print("引擎产物：%s" % engine_lib)
+    for line in output.splitlines():
+        if line.startswith(("PASS", "FAIL", "====")):
+            print(line)
+    lowered = output.lower()
+    if rc is None:
+        print("FAIL  夹具%s" % output)
+        return 1
+    if rc != 0 or "FAIL  " in output or "ALL PASS" not in output:
+        print("FAIL  夹具 rc=%d" % rc)
+        return 1
+    if any(token in lowered for token in SANITIZER_TOKENS):
+        print("FAIL  夹具输出了消毒器报告")
+        return 1
+    print("ALL PASS：AuradspEngine 包装层（真实源码 + 真实引擎产物）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

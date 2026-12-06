@@ -49,6 +49,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -145,6 +146,8 @@ struct WglContext {
             destroy();
             return false;
         }
+        // Leave no GL context sticky on the render thread; callers bind via WglContextScope.
+        wglMakeCurrent(nullptr, nullptr);
         return true;
     }
 
@@ -176,7 +179,8 @@ public:
     explicit WglContextScope(const WglContext& ctx)
         : prev_dc_(wglGetCurrentDC()),
           prev_rc_(wglGetCurrentContext()),
-          bound_(wglMakeCurrent(ctx.hdc, ctx.rc) != FALSE) {}
+          bound_(ctx.hdc != nullptr && ctx.rc != nullptr &&
+                 wglMakeCurrent(ctx.hdc, ctx.rc) != FALSE) {}
 
     ~WglContextScope() {
         if (bound_) wglMakeCurrent(prev_dc_, prev_rc_);
@@ -207,6 +211,7 @@ struct EglContext {
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface surface = EGL_NO_SURFACE;
     EGLConfig config = nullptr;
+    bool initialized = false;
 
     bool init(int /*width*/, int /*height*/) {
         display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -215,6 +220,7 @@ struct EglContext {
             destroy();
             return false;
         }
+        initialized = true;
         const EGLint cfg_attribs[] = {
             EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
@@ -249,6 +255,8 @@ struct EglContext {
             destroy();
             return false;
         }
+        // Leave no GL context sticky on the render thread; callers bind via EglContextScope.
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         return true;
     }
 
@@ -256,7 +264,7 @@ struct EglContext {
     void resize_window(int /*width*/, int /*height*/) {}
 
     void destroy() {
-        if (display != EGL_NO_DISPLAY) {
+        if (display != EGL_NO_DISPLAY && initialized) {
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE,
                            EGL_NO_CONTEXT);
             if (surface != EGL_NO_SURFACE) {
@@ -267,6 +275,7 @@ struct EglContext {
             }
             eglTerminate(display);
         }
+        initialized = false;
         display = EGL_NO_DISPLAY;
         context = EGL_NO_CONTEXT;
         surface = EGL_NO_SURFACE;
@@ -278,7 +287,9 @@ class EglContextScope {
 public:
     explicit EglContextScope(const EglContext& ctx)
         : display_(ctx.display),
-          bound_(ctx.display != EGL_NO_DISPLAY &&
+          bound_(ctx.display != EGL_NO_DISPLAY && ctx.initialized &&
+                 ctx.surface != EGL_NO_SURFACE &&
+                 ctx.context != EGL_NO_CONTEXT &&
                  eglMakeCurrent(ctx.display, ctx.surface, ctx.surface,
                                 ctx.context) != EGL_FALSE) {}
 
@@ -503,6 +514,9 @@ struct auradsp_projectm_context {
     std::chrono::steady_clock::time_point next_frame_due{};
     std::atomic<bool> gl_ready{false};
     std::atomic<bool> active{true};
+    std::atomic<bool> render_blocked{false};
+    std::atomic<bool> teardown_requested{false};
+    std::atomic<bool> teardown_in_progress{false};
     std::mutex render_state_mtx;
     uint64_t render_generation = 0;
 };
@@ -550,19 +564,68 @@ public:
         cv_.notify_one();
     }
 
-    void register_ctx(auradsp_projectm_context* ctx) {
-        std::lock_guard<std::mutex> lock(mtx_);
-        contexts_.push_back(ctx);
+    void wake() {
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            wakeup_requested_ = true;
+        }
+        cv_.notify_one();
     }
 
-    void unregister_ctx(auradsp_projectm_context* ctx) {
+    void register_ctx(const std::shared_ptr<auradsp_projectm_context>& ctx) {
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            contexts_.push_back(ctx);
+            wakeup_requested_ = true;
+        }
+        cv_.notify_one();
+    }
+
+    void unregister_ctx(const std::shared_ptr<auradsp_projectm_context>& ctx) {
         std::lock_guard<std::mutex> lock(mtx_);
         contexts_.erase(std::remove(contexts_.begin(), contexts_.end(), ctx),
                         contexts_.end());
     }
 
+    std::shared_ptr<auradsp_projectm_context> acquire(
+        auradsp_projectm_t handle, bool require_ready) {
+        if (handle == nullptr) return nullptr;
+        std::lock_guard<std::mutex> lock(mtx_);
+        for (const auto& ctx : contexts_) {
+            if (ctx.get() != handle) continue;
+            if (ctx->teardown_requested.load(std::memory_order_acquire)) {
+                return nullptr;
+            }
+            if (require_ready &&
+                !ctx->gl_ready.load(std::memory_order_acquire)) {
+                return nullptr;
+            }
+            return ctx;
+        }
+        return nullptr;
+    }
+
+    std::shared_ptr<auradsp_projectm_context> find_registered(
+        auradsp_projectm_t handle) {
+        if (handle == nullptr) return nullptr;
+        std::lock_guard<std::mutex> lock(mtx_);
+        for (const auto& ctx : contexts_) {
+            if (ctx.get() == handle) return ctx;
+        }
+        return nullptr;
+    }
+
 private:
     RenderThread() = default;
+
+    static bool is_runnable(
+        const std::shared_ptr<auradsp_projectm_context>& ctx) {
+        return ctx &&
+               !ctx->teardown_requested.load(std::memory_order_acquire) &&
+               ctx->gl_ready.load(std::memory_order_acquire) &&
+               ctx->active.load(std::memory_order_acquire) &&
+               !ctx->render_blocked.load(std::memory_order_acquire);
+    }
 
     void ensure_started() {
         std::call_once(start_once_, [this] {
@@ -574,37 +637,55 @@ private:
     void loop() {
         for (;;) {
             std::deque<std::function<void()>> tasks;
-            std::vector<auradsp_projectm_context*> ctxs;
+            std::vector<std::shared_ptr<auradsp_projectm_context>> ctxs;
             {
                 std::unique_lock<std::mutex> lock(mtx_);
-                cv_.wait_for(lock, std::chrono::milliseconds(2),
-                             [this] { return !queue_.empty(); });
+                while (queue_.empty() && !wakeup_requested_) {
+                    bool has_runnable = false;
+                    auto earliest =
+                        (std::chrono::steady_clock::time_point::max)();
+                    for (const auto& ctx : contexts_) {
+                        if (!is_runnable(ctx)) continue;
+                        has_runnable = true;
+                        if (ctx->next_frame_due < earliest) {
+                            earliest = ctx->next_frame_due;
+                        }
+                    }
+                    if (!has_runnable) {
+                        cv_.wait(lock, [this] {
+                            return !queue_.empty() || wakeup_requested_;
+                        });
+                    } else {
+                        const auto now = std::chrono::steady_clock::now();
+                        if (now >= earliest) break;
+                        if (cv_.wait_until(lock, earliest, [this] {
+                                return !queue_.empty() || wakeup_requested_;
+                            }) ||
+                            std::chrono::steady_clock::now() >= earliest) {
+                            break;
+                        }
+                    }
+                }
+                wakeup_requested_ = false;
                 tasks.swap(queue_);
                 ctxs = contexts_;
             }
             for (auto& t : tasks) t();
-            const auto now = std::chrono::steady_clock::now();
-            for (auto* ctx : ctxs) {
-                /* [审查 M9 2026-11-24] 快照在任务执行前取得：本轮任务里
-                 * 可能刚完成某 ctx 的销毁注销，快照中的指针随即失效。
-                 * 解引用前逐个复核仍在注册表中，不依赖「注销—销毁—
-                 * delete」的跨线程时序假设。 */
-                {
-                    std::lock_guard<std::mutex> lock(mtx_);
-                    if (std::find(contexts_.begin(), contexts_.end(), ctx) ==
-                        contexts_.end())
-                        continue;
-                }
-                if (ctx->active.load(std::memory_order_acquire) &&
-                    ctx->gl_ready.load(std::memory_order_acquire) &&
-                    now >= ctx->next_frame_due) {
-                    render_one(ctx);
-                    const double fps = ctx->fps > 0.0f ? ctx->fps : 60.0f;
-                    ctx->next_frame_due =
-                        now + std::chrono::duration_cast<
-                                  std::chrono::steady_clock::duration>(
-                                  std::chrono::duration<double>(1.0 / fps));
-                }
+            tasks.clear();
+            for (const auto& ctx : ctxs) {
+                if (!is_runnable(ctx)) continue;
+                const auto frame_start = std::chrono::steady_clock::now();
+                if (frame_start < ctx->next_frame_due) continue;
+                render_one(ctx.get());
+                const double fps =
+                    (std::isfinite(ctx->fps) && ctx->fps > 0.0f) ? ctx->fps
+                                                                 : 60.0;
+                const auto period = std::chrono::duration_cast<
+                    std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(1.0 / fps));
+                const auto frame_end = std::chrono::steady_clock::now();
+                ctx->next_frame_due =
+                    (std::max)(frame_end, frame_start + period);
             }
         }
     }
@@ -640,7 +721,9 @@ private:
                     ctx->pm, chunk.samples.data(),
                     static_cast<unsigned int>(chunk.frames_per_channel), ch);
             }
-            while (glGetError() != GL_NO_ERROR) {
+            // Bounded drain: prevents an infinite hang on driver/context loss.
+            for (int err_drain = 0; err_drain < 16 && glGetError() != GL_NO_ERROR;
+                 ++err_drain) {
             }
             // Snapshot the size once per frame: resize() writes
             // width/height from the caller thread, and sizing the
@@ -695,6 +778,8 @@ private:
             // instance simply stops producing frames and the host
             // falls back via its availability checks.
         }
+#else
+        (void)ctx;
 #endif
     }
 
@@ -703,7 +788,8 @@ private:
     std::mutex mtx_;
     std::condition_variable cv_;
     std::deque<std::function<void()>> queue_;
-    std::vector<auradsp_projectm_context*> contexts_;
+    std::vector<std::shared_ptr<auradsp_projectm_context>> contexts_;
+    bool wakeup_requested_ = false;
 };
 
 }  // namespace
@@ -719,13 +805,13 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     if (active != 0 && active != 1) return nullptr;
     if (width <= 0) width = 1280;
     if (height <= 0) height = 720;
-    if (fps <= 0.0f) fps = 60.0f;
+    if (!std::isfinite(fps) || fps <= 0.0f) fps = 60.0f;
 #if !AURADSP_PM_HAS_GL_PLATFORM
     (void)width; (void)height; (void)fps; (void)active;
-    return nullptr;  // GL platform layer is Windows/WGL only for now.
+    return nullptr;  // GL platform layer is Windows/WGL or Android/EGL only.
 #else
-    auto* ctx = new (std::nothrow) auradsp_projectm_context();
-    if (ctx == nullptr) return nullptr;
+    auto ctx = std::make_shared<auradsp_projectm_context>();
+    if (!ctx) return nullptr;
     ctx->width = width;
     ctx->height = height;
     ctx->fps = fps;
@@ -734,72 +820,94 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     const bool ok = RenderThread::instance().run_sync<bool>([ctx] {
         try {
             if (!ctx->gl.init(ctx->width, ctx->height)) return false;
+            PlatformGlContextScope gl_scope(ctx->gl);
+            if (!gl_scope) return false;
             ctx->pm = projectm_create();
             if (ctx->pm == nullptr) return false;
             projectm_set_window_size(ctx->pm,
                                      static_cast<size_t>(ctx->width),
                                      static_cast<size_t>(ctx->height));
-            projectm_set_fps(ctx->pm,
-                             static_cast<int32_t>(std::lround(ctx->fps)));
+            const float clamped_fps = (std::min)(ctx->fps, 1000.0f);
+            projectm_set_fps(
+                ctx->pm, static_cast<int32_t>(std::lround(clamped_fps)));
             projectm_set_preset_switch_failed_event_callback(
-                ctx->pm, on_preset_load_failed, ctx);
-            ctx->gl_ready.store(true, std::memory_order_release);
+                ctx->pm, on_preset_load_failed, ctx.get());
             ctx->next_frame_due = std::chrono::steady_clock::now();
+            ctx->gl_ready.store(true, std::memory_order_release);
             return true;
         } catch (...) {
             return false;
         }
     });
     if (!ok) {
+        RenderThread::instance().unregister_ctx(ctx);
+        ctx->teardown_requested.store(true, std::memory_order_release);
+        ctx->active.store(false, std::memory_order_release);
+        ctx->gl_ready.store(false, std::memory_order_release);
         RenderThread::instance().run_sync<bool>([ctx] {
-            if (ctx->pm != nullptr) {
-                try {
-                    projectm_destroy(ctx->pm);
-                } catch (...) {
+            if (ctx->pm != nullptr || ctx->target.fbo != 0) {
+                PlatformGlContextScope gl_scope(ctx->gl);
+                if (ctx->pm != nullptr) {
+                    try {
+                        projectm_set_preset_switch_failed_event_callback(
+                            ctx->pm, nullptr, nullptr);
+                        projectm_destroy(ctx->pm);
+                    } catch (...) {
+                    }
+                    ctx->pm = nullptr;
                 }
-                ctx->pm = nullptr;
+                ctx->target.destroy();
             }
             ctx->gl.destroy();
             return true;
         });
-        RenderThread::instance().unregister_ctx(ctx);
-        delete ctx;
         return nullptr;
     }
-    return static_cast<auradsp_projectm_t>(ctx);
+    return static_cast<auradsp_projectm_t>(ctx.get());
 #endif
 }
 
 AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_destroy(auradsp_projectm_t handle) {
     if (handle == nullptr) return 0;
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
 #if !AURADSP_PM_HAS_GL_PLATFORM
-    delete ctx;
     return 0;
 #else
-    RenderThread::instance().unregister_ctx(ctx);
+    auto ctx = RenderThread::instance().find_registered(handle);
+    if (!ctx) return 0;
+    {
+        std::lock_guard<std::mutex> lock(ctx->render_state_mtx);
+        ctx->teardown_requested.store(true, std::memory_order_release);
+        ctx->gl_ready.store(false, std::memory_order_release);
+        ctx->active.store(false, std::memory_order_release);
+        ++ctx->render_generation;
+    }
+    if (ctx->teardown_in_progress.exchange(true, std::memory_order_acq_rel)) {
+        return -3;
+    }
     const bool ok = RenderThread::instance().run_sync<bool>([ctx] {
         try {
-            if (ctx->pm != nullptr) {
-                projectm_set_preset_switch_failed_event_callback(
-                    ctx->pm, nullptr, nullptr);
-                projectm_destroy(ctx->pm);
-                ctx->pm = nullptr;
+            if (ctx->pm != nullptr || ctx->target.fbo != 0) {
+                PlatformGlContextScope gl_scope(ctx->gl);
+                if (ctx->pm != nullptr) {
+                    projectm_set_preset_switch_failed_event_callback(
+                        ctx->pm, nullptr, nullptr);
+                    projectm_destroy(ctx->pm);
+                    ctx->pm = nullptr;
+                }
+                ctx->target.destroy();
             }
-            ctx->target.destroy();
-            ctx->gl_ready.store(false, std::memory_order_release);
             ctx->gl.destroy();
         } catch (...) {
-            return false;  // keep the handle so cleanup can be retried
+            return false;  // keep registered (with gl_ready=false) for retry
         }
         return true;
     });
+    ctx->teardown_in_progress.store(false, std::memory_order_release);
     if (!ok) {
-        RenderThread::instance().register_ctx(ctx);
         return -3;
     }
-    delete ctx;
+    RenderThread::instance().unregister_ctx(ctx);
     return 0;
 #endif
 }
@@ -808,12 +916,11 @@ AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_resize(auradsp_projectm_t handle, int width,
                             int height) {
     if (handle == nullptr || width <= 0 || height <= 0) return -1;
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
 #if !AURADSP_PM_HAS_GL_PLATFORM
-    (void)ctx;
     return -2;
 #else
-    if (!ctx->gl_ready.load(std::memory_order_acquire)) return -2;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return -2;
     ctx->width = width;
     ctx->height = height;
     {
@@ -821,10 +928,19 @@ AURADSP_PROJECTM_EXPORT int
         ctx->frames.has_frame = false;  // size changed; drop stale frame
         ctx->frames.front.clear();
     }
-    RenderThread::instance().post([ctx, width, height] {
+    const std::weak_ptr<auradsp_projectm_context> weak_ctx = ctx;
+    RenderThread::instance().post([weak_ctx, width, height] {
+        auto c = weak_ctx.lock();
+        if (!c || c->teardown_requested.load(std::memory_order_acquire) ||
+            !c->gl_ready.load(std::memory_order_acquire) ||
+            c->pm == nullptr) {
+            return;
+        }
+        PlatformGlContextScope gl_scope(c->gl);
+        if (!gl_scope) return;
         try {
-            ctx->gl.resize_window(width, height);
-            projectm_set_window_size(ctx->pm, static_cast<size_t>(width),
+            c->gl.resize_window(width, height);
+            projectm_set_window_size(c->pm, static_cast<size_t>(width),
                                      static_cast<size_t>(height));
         } catch (...) {
         }
@@ -836,16 +952,21 @@ AURADSP_PROJECTM_EXPORT int
 AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_set_active(auradsp_projectm_t handle, int active) {
     if (handle == nullptr || (active != 0 && active != 1)) return -1;
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
 #if !AURADSP_PM_HAS_GL_PLATFORM
-    (void)ctx;
     return -2;
 #else
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return -2;
     {
         std::lock_guard<std::mutex> lock(ctx->render_state_mtx);
+        if (ctx->teardown_requested.load(std::memory_order_acquire) ||
+            !ctx->gl_ready.load(std::memory_order_acquire)) {
+            return -2;
+        }
         ctx->active.store(active != 0, std::memory_order_release);
         if (!active) ++ctx->render_generation;
     }
+    if (active != 0) RenderThread::instance().wake();
     return 0;
 #endif
 }
@@ -853,13 +974,15 @@ AURADSP_PROJECTM_EXPORT int
 AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_get_width(auradsp_projectm_t handle) {
     if (handle == nullptr) return 0;
-    return static_cast<auradsp_projectm_context*>(handle)->width;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/false);
+    return ctx ? ctx->width.load(std::memory_order_acquire) : 0;
 }
 
 AURADSP_PROJECTM_EXPORT int
     auradsp_projectm_get_height(auradsp_projectm_t handle) {
     if (handle == nullptr) return 0;
-    return static_cast<auradsp_projectm_context*>(handle)->height;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/false);
+    return ctx ? ctx->height.load(std::memory_order_acquire) : 0;
 }
 
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_feed_pcm(
@@ -877,8 +1000,8 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_feed_pcm(
             return -1;
         }
     }
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-    if (!ctx->gl_ready.load(std::memory_order_acquire)) return -2;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return -2;
     PcmChunk chunk;
     chunk.samples.assign(pcm, pcm + sample_count);
     chunk.frames_per_channel = frames_per_channel;
@@ -911,15 +1034,146 @@ static void record_completion(auradsp_projectm_context* ctx, uint64_t id,
     ctx->completion_cursor = (ctx->completion_cursor + 1) % 4;
 }
 
-static void post_restoration(auradsp_projectm_context* ctx,
-                             const std::string& restore_path) {
-    const uint64_t id = auradsp_projectm_request_preset_load(
-        static_cast<auradsp_projectm_t>(ctx), restore_path.c_str());
-    if (id != 0) {
-        std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-        ctx->restoration_request_id = id;
+#if AURADSP_PM_HAS_GL_PLATFORM
+static uint64_t enqueue_preset_load(
+    const std::shared_ptr<auradsp_projectm_context>& ctx,
+    const std::string& path, bool is_restoration);
+
+static void post_restoration(
+    const std::weak_ptr<auradsp_projectm_context>& weak_ctx,
+    const std::string& restore_path) {
+    auto ctx = weak_ctx.lock();
+    if (!ctx || ctx->teardown_requested.load(std::memory_order_acquire) ||
+        !ctx->gl_ready.load(std::memory_order_acquire)) {
+        return;
     }
+    (void)enqueue_preset_load(ctx, restore_path, /*is_restoration=*/true);
 }
+
+static uint64_t enqueue_preset_load(
+    const std::shared_ptr<auradsp_projectm_context>& ctx,
+    const std::string& path, bool is_restoration) {
+    uint64_t request_id = 0;
+    {
+        std::lock_guard<std::mutex> lock(ctx->preset_mtx);
+        if (ctx->teardown_requested.load(std::memory_order_acquire) ||
+            !ctx->gl_ready.load(std::memory_order_acquire)) {
+            return 0;
+        }
+        request_id = ++ctx->next_preset_request;
+        if (request_id == 0) request_id = ++ctx->next_preset_request;
+        ctx->latest_preset_request = request_id;
+        ctx->latest_preset_status = 1;
+        ctx->preset_render_blocked = true;
+        ctx->render_blocked.store(true, std::memory_order_release);
+        if (is_restoration) {
+            ctx->restoration_request_id = request_id;
+        }
+    }
+    // Only request bookkeeping runs on the caller thread. The potentially
+    // expensive parse and projectM load execute on the existing render queue.
+    const std::weak_ptr<auradsp_projectm_context> weak_ctx = ctx;
+    RenderThread::instance().post([weak_ctx, path, request_id] {
+        auto c = weak_ctx.lock();
+        if (!c || c->teardown_requested.load(std::memory_order_acquire) ||
+            !c->gl_ready.load(std::memory_order_acquire) ||
+            c->pm == nullptr) {
+            return;
+        }
+        PlatformGlContextScope gl_scope(c->gl);
+        if (!gl_scope) {
+            std::string restore_path;
+            {
+                std::lock_guard<std::mutex> lock(c->preset_mtx);
+                if (c->latest_preset_request == request_id) {
+                    record_completion(c.get(), request_id, -2);
+                    if (request_id == c->restoration_request_id) {
+                        /* PM-1: the restoration attempt itself failed.
+                         * Give up restoring and unblock rather than
+                         * freezing forever on a stale frame. */
+                        c->restoration_request_id = 0;
+                        c->preset_restoration_required = false;
+                        c->preset_render_blocked = false;
+                    } else {
+                        c->preset_render_blocked =
+                            c->preset_restoration_required;
+                        if (c->preset_restoration_required &&
+                            !c->current_preset_path.empty()) {
+                            restore_path = c->current_preset_path;
+                        }
+                    }
+                    c->render_blocked.store(c->preset_render_blocked,
+                                            std::memory_order_release);
+                }
+            }
+            if (!restore_path.empty()) {
+                post_restoration(weak_ctx, restore_path);
+            }
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(c->preset_mtx);
+            if (c->latest_preset_request != request_id) return;
+        }
+        bool ok = false;
+        try {
+            c->preset_load_failed.store(false, std::memory_order_release);
+            projectm_load_preset_file(c->pm, path.c_str(), true);
+            ok = !c->preset_load_failed.load(std::memory_order_acquire);
+        } catch (...) {
+            ok = false;
+        }
+        std::string restore_path;
+        {
+            std::lock_guard<std::mutex> lock(c->preset_mtx);
+            if (c->latest_preset_request == request_id) {
+                record_completion(c.get(), request_id, ok ? 0 : -3);
+                if (ok) {
+                    c->current_preset_path = path;
+                    c->preset_restoration_required = false;
+                    c->preset_render_blocked = false;
+                    c->restoration_request_id = 0;
+                } else if (request_id == c->restoration_request_id) {
+                    /* PM-1: the restoration attempt itself failed. Give up
+                     * restoring and unblock (render whatever projectM
+                     * currently holds) rather than freezing forever. */
+                    c->restoration_request_id = 0;
+                    c->preset_restoration_required = false;
+                    c->preset_render_blocked = false;
+                } else {
+                    // projectM leaves its current preset unchanged on an
+                    // ordinary failure. Resume only if no superseded success
+                    // contaminated it; if one did, restore the committed
+                    // preset (posted below, outside the lock).
+                    c->preset_render_blocked =
+                        c->preset_restoration_required;
+                    if (c->preset_restoration_required &&
+                        !c->current_preset_path.empty()) {
+                        restore_path = c->current_preset_path;
+                    }
+                }
+            } else {
+                if (request_id == c->restoration_request_id) {
+                    c->restoration_request_id = 0;
+                }
+                if (ok) {
+                    // The uncancellable load succeeded after being superseded. Keep the
+                    // committed path and last completed frame; only a later successful
+                    // latest request may publish a path and resume rendering.
+                    c->preset_restoration_required = true;
+                    c->preset_render_blocked = true;
+                }
+            }
+            c->render_blocked.store(c->preset_render_blocked,
+                                    std::memory_order_release);
+        }
+        if (!restore_path.empty()) {
+            post_restoration(weak_ctx, restore_path);
+        }
+    });
+    return request_id;
+}
+#endif
 
 AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
     auradsp_projectm_t handle, const char* preset_path) {
@@ -927,113 +1181,13 @@ AURADSP_PROJECTM_EXPORT uint64_t auradsp_projectm_request_preset_load(
         preset_path[0] == '\0') {
         return 0;
     }
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
 #if !AURADSP_PM_HAS_GL_PLATFORM
-    (void)ctx;
     return 0;
 #else
-    if (!ctx->gl_ready.load(std::memory_order_acquire)) return 0;
-    const std::string path(preset_path);
-    uint64_t request_id = 0;
-    {
-        std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-        request_id = ++ctx->next_preset_request;
-        if (request_id == 0) request_id = ++ctx->next_preset_request;
-        ctx->latest_preset_request = request_id;
-        ctx->latest_preset_status = 1;
-        ctx->preset_render_blocked = true;
-    }
-    // Only request bookkeeping runs on the caller thread. The potentially
-    // expensive parse and projectM load execute on the existing render queue.
-    RenderThread::instance().post([ctx, path, request_id] {
-        PlatformGlContextScope gl_scope(ctx->gl);
-        if (!gl_scope) {
-            std::string restore_path;
-            {
-                std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-                if (ctx->latest_preset_request == request_id) {
-                    record_completion(ctx, request_id, -2);
-                    if (request_id == ctx->restoration_request_id) {
-                        /* PM-1: the restoration attempt itself failed.
-                         * Give up restoring and unblock rather than
-                         * freezing forever on a stale frame. */
-                        ctx->restoration_request_id = 0;
-                        ctx->preset_restoration_required = false;
-                        ctx->preset_render_blocked = false;
-                    } else {
-                        ctx->preset_render_blocked =
-                            ctx->preset_restoration_required;
-                        if (ctx->preset_restoration_required &&
-                            !ctx->current_preset_path.empty()) {
-                            restore_path = ctx->current_preset_path;
-                        }
-                    }
-                }
-            }
-            if (!restore_path.empty()) {
-                post_restoration(ctx, restore_path);
-            }
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-            if (ctx->latest_preset_request != request_id) return;
-        }
-        bool ok = false;
-        try {
-            ctx->preset_load_failed.store(false, std::memory_order_release);
-            projectm_load_preset_file(ctx->pm, path.c_str(), true);
-            ok = !ctx->preset_load_failed.load(std::memory_order_acquire);
-        } catch (...) {
-            ok = false;
-        }
-        std::string restore_path;
-        {
-            std::lock_guard<std::mutex> lock(ctx->preset_mtx);
-            if (ctx->latest_preset_request == request_id) {
-                record_completion(ctx, request_id, ok ? 0 : -3);
-                if (ok) {
-                    ctx->current_preset_path = path;
-                    ctx->preset_restoration_required = false;
-                    ctx->preset_render_blocked = false;
-                    ctx->restoration_request_id = 0;
-                } else if (request_id == ctx->restoration_request_id) {
-                    /* PM-1: the restoration attempt itself failed. Give up
-                     * restoring and unblock (render whatever projectM
-                     * currently holds) rather than freezing forever. */
-                    ctx->restoration_request_id = 0;
-                    ctx->preset_restoration_required = false;
-                    ctx->preset_render_blocked = false;
-                } else {
-                    // projectM leaves its current preset unchanged on an
-                    // ordinary failure. Resume only if no superseded success
-                    // contaminated it; if one did, restore the committed
-                    // preset (posted below, outside the lock).
-                    ctx->preset_render_blocked =
-                        ctx->preset_restoration_required;
-                    if (ctx->preset_restoration_required &&
-                        !ctx->current_preset_path.empty()) {
-                        restore_path = ctx->current_preset_path;
-                    }
-                }
-            } else {
-                if (request_id == ctx->restoration_request_id) {
-                    ctx->restoration_request_id = 0;
-                }
-                if (ok) {
-                    // The uncancellable load succeeded after being superseded. Keep the
-                    // committed path and last completed frame; only a later successful
-                    // latest request may publish a path and resume rendering.
-                    ctx->preset_restoration_required = true;
-                    ctx->preset_render_blocked = true;
-                }
-            }
-        }
-        if (!restore_path.empty()) {
-            post_restoration(ctx, restore_path);
-        }
-    });
-    return request_id;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return 0;
+    return enqueue_preset_load(ctx, std::string(preset_path),
+                               /*is_restoration=*/false);
 #endif
 }
 
@@ -1044,8 +1198,8 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_read_preset_load(
         (current_path == nullptr && current_path_size != 0)) {
         return -1;
     }
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-    if (!ctx->gl_ready.load(std::memory_order_acquire)) return -2;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return -2;
     std::lock_guard<std::mutex> lock(ctx->preset_mtx);
     if (current_path != nullptr) {
         const size_t needed = ctx->current_preset_path.size() + 1;
@@ -1111,8 +1265,8 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_has_current_gl_context(void) {
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_render_pixels(
     auradsp_projectm_t handle, uint8_t* out_rgba_pixels) {
     if (handle == nullptr || out_rgba_pixels == nullptr) return -1;
-    auto* ctx = static_cast<auradsp_projectm_context*>(handle);
-    if (!ctx->gl_ready.load(std::memory_order_acquire)) return -2;
+    auto ctx = RenderThread::instance().acquire(handle, /*require_ready=*/true);
+    if (!ctx) return -2;
     std::lock_guard<std::mutex> lock(ctx->frames.mtx);
     if (!ctx->frames.has_frame) return -3;  // no frame produced yet
     const size_t need =

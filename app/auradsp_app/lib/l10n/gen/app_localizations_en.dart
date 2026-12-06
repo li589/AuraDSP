@@ -4076,7 +4076,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'System-wide takeover via the effect module, no background service';
 
   @override
-  String get androidModeEnhancedPending => 'Per-app allowlist (coming soon)';
+  String get androidModeEnhancedDesc =>
+      'Per-app attach from the allowlist; others pass through';
+
+  @override
+  String androidEnhancedAttached(int count) {
+    return '$count app session(s) attached';
+  }
+
+  @override
+  String get androidEnhancedAllHint => 'No app selected = process all apps';
 
   @override
   String get androidModeClassicHint =>

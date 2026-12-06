@@ -3915,7 +3915,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get androidModeClassicDesc => 'モジュール登録でシステム全体を処理（常駐サービス不要）';
 
   @override
-  String get androidModeEnhancedPending => 'アプリ別リストで処理（近日公開）';
+  String get androidModeEnhancedDesc => 'アプリ別リストで個別接続、リスト外は素通し';
+
+  @override
+  String androidEnhancedAttached(int count) {
+    return '$count 個のアプリセッションに接続中';
+  }
+
+  @override
+  String get androidEnhancedAllHint => '未選択 = すべてのアプリを処理';
 
   @override
   String get androidModeClassicHint =>

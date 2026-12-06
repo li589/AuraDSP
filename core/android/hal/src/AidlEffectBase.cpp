@@ -4,12 +4,14 @@
  */
 #define LOG_TAG "JDSP_Registrar"
 #include <registrar/AidlEffectBase.h>
+#include <registrar/DataPlaneLimits.h>
 
 #include <aidl/android/hardware/audio/effect/DefaultExtension.h>
 #include <aidl/android/media/audio/common/AudioConfig.h>
 #include <aidl/android/media/audio/common/PcmType.h>
 #include <utils/Log.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -24,8 +26,9 @@ static constexpr uint32_t kEventFlagDataMqNotEmpty = 0x1 << 11;
  * blocked in no-timeout wait -> audioserver TimeCheck timeout -> reboot). */
 static constexpr int64_t kEfWaitTimeoutNs = 100'000'000;   // 100ms
 /* Status MQ depth is 1; if the framework stops consuming status while audio
- * still flows, an unbounded writeBlocking would hold mMutex forever and
- * deadlock close(). Bound it and treat failure as best-effort. */
+ * still flows, an unbounded writeBlocking would stall the worker thread forever
+ * (and, before the T5 lock split, hold mMutex and deadlock close()). Bound it
+ * and treat failure as best-effort. */
 static constexpr int64_t kStatusWriteTimeoutNs = 50'000'000;  // 50ms
 /* legacy effect_param_t header: status + psize + vsize (system/audio_effect.h,
  * data 为零长数组，sizeof = 12)。早前按 8 字节解析会把 status 当 psize——
@@ -85,8 +88,15 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
                                           OpenEffectReturn* ret) {
     std::lock_guard lg(mMutex);
     if (mState != State::INIT) {
-        ALOGW("%s open: already open, state=%d", mName.c_str(), static_cast<int>(mState));
+        ALOGW("%s open: already open, state=%d", mName.c_str(), static_cast<int>(mState.load()));
         return ::ndk::ScopedAStatus::ok();
+    }
+    /* close() 翻回 INIT 之后、回收资源之前有个窗口（它必须放开 mMutex 才能
+     * join 工作线程）。此时重开的话，close 的回收会把新会话刚建好的 MQ、
+     * EventFlag 和引擎一并拆掉。让框架稍后重试。 */
+    if (mClosing) {
+        ALOGW("%s open: close still in progress", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
     using ::aidl::android::media::audio::common::PcmType;
     if (common.input.base.format.pcm != PcmType::FLOAT_32_BIT ||
@@ -107,6 +117,32 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     ALOGI("%s open: sr=%d inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
           common.input.base.sampleRate, inFrames, inCh, outFrames, outCh);
 
+    /* 数据面是同址处理（读写同一块缓冲、按输入声道数整帧），不支持输入/输出
+     * 异宽：此前异宽配置会以输入宽度等长写回输出队列，产出字节数与框架预期
+     * 不符（2026-12-05 审查 N-4）。单声道同样拒绝——引擎没有 1 声道几何。 */
+    if (inCh != outCh) {
+        ALOGE("%s open: asymmetric channels in=%d out=%d not supported", mName.c_str(), inCh,
+              outCh);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    /* 工作缓冲与引擎单块上限在此定死（规则单源见 DataPlaneLimits.h）：
+     * 与两条 FMQ 的 2x 容量一致，可读/可写永不出界。 */
+    size_t workFloats = 0;
+    size_t engineBlockFloats = 0;
+    if (!dataPlaneWorkFloats(static_cast<int32_t>(inFrames), static_cast<int32_t>(outFrames),
+                             inCh, outCh, &workFloats, &engineBlockFloats)) {
+        ALOGE("%s open: geometry out of range inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
+              inFrames, inCh, outFrames, outCh);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    /* 引擎先于资源打开：它是最可能的拒绝点（采样率、几何——例如单声道没有
+     * 引擎几何档），放在这里失败时尚无可回收的资源。 */
+    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
+        ALOGE("%s open: engine rejected config", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
     /* 2x slack on both data MQs: room for a full buffer even when one cycle
      * is missed, so a transient stall self-heals on the next wake instead of
      * wedging (real root cause of the 2026-10-09 stall was the libfmq
@@ -117,24 +153,31 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     if (!mStatusMQ->isValid() || !mInputMQ->isValid() || !mOutputMQ->isValid()) {
         ALOGE("%s open: invalid FMQ status=%d in=%d out=%d", mName.c_str(),
               mStatusMQ->isValid(), mInputMQ->isValid(), mOutputMQ->isValid());
+        releaseResourcesLocked();
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
     if (EventFlag::createEventFlag(mStatusMQ->getEventFlagWord(), &mEfGroup) != ::android::OK ||
         !mEfGroup) {
         ALOGE("%s open: EventFlag creation failed", mName.c_str());
+        releaseResourcesLocked();
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
     }
 
-    mWorkBuffer.resize(std::max(inFloats, outFloats));
-
-    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
-        ALOGE("%s open: engine rejected config", mName.c_str());
-        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
-    }
+    mWorkBuffer.resize(workFloats);
+    mEngineBlockFloats = engineBlockFloats;
+    /* 数据面宽度在此定死（T7）：之后的 processOnce 与 setParameter(common)
+     * 都以它为准，不再每块从 mCommon 的 channelMask 现算。 */
+    mChannels = inCh;
 
     if (specific.has_value()) {
         auto st = setParameterSpecific(specific.value());
-        if (!st.isOk()) return st;
+        /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
+         * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
+         * 的引擎上再开一次。 */
+        if (!st.isOk()) {
+            releaseResourcesLocked();
+            return st;
+        }
     }
 
     ret->statusMQ = mStatusMQ->dupeDesc();
@@ -159,15 +202,21 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * 3. set stop/exit + join WITHOUT holding mMutex (the worker takes
      *    mMutex inside processOnce — holding it here deadlocks, which is
      *    exactly the audioserver TimeCheck-reboot crash of 2026-10-08);
-     * 4. retake mutex to release resources. */
+     * 4. retake mutex to release resources.
+     * 步骤 1~4 的顺序与「join 不持 mMutex」不得改动。mClosing 覆盖第 1 步放开
+     * 锁到第 4 步之间的窗口：并发的 open() 会被拒绝，而不是建好新资源又被第
+     * 4 步回收。 */
+    EventFlag* efGroup = nullptr;
     {
         std::lock_guard lg(mMutex);
         if (mState == State::INIT) {
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
         }
         mState = State::INIT;
+        mClosing = true;
+        efGroup = mEfGroup;
     }
-    if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);
+    if (efGroup) efGroup->wake(kEventFlagDataMqNotEmpty);
     {
         std::lock_guard tl(mThreadMutex);
         mStop = true;
@@ -175,17 +224,47 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     }
     mCv.notify_all();
     if (mThread.joinable()) mThread.join();
-    std::lock_guard lg(mMutex);
+    {
+        std::lock_guard lg(mMutex);
+        releaseResourcesLocked();
+        mClosing = false;
+    }
+    ALOGI("%s close: OK", mName.c_str());
+    return ::ndk::ScopedAStatus::ok();
+}
+
+/* 排空输入队列——本进程是它的唯一消费者，按块读、单次读取量有界。
+ * 输出队列不读：本进程是它的生产者，其中未读走的数据都已按
+ * status.fmqProduced 报给 AudioFlinger，由生产者读走等于单生产者单消费者
+ * 队列多出一个消费者，并让框架等待的产出消失。
+ * 暂存区是调用线程栈上的 4 KiB：不碰数据面的 mWorkBuffer，也就不必为了
+ * 排空去拿 mDataMutex 之外的数据面状态。 */
+void AidlEffectBase::drainInputQueue(DataMQ* inputMQ) {
+    if (!inputMQ) return;
+    float scratch[1024];
+    for (;;) {
+        const size_t avail =
+                std::min(inputMQ->availableToRead(), sizeof(scratch) / sizeof(scratch[0]));
+        if (avail == 0) break;
+        if (!inputMQ->read(scratch, avail)) break;
+    }
+}
+
+/* 调用方持 mMutex，且工作线程不得正在 processOnce 内：open() 的失败路径
+ * 此时还没有工作线程，close() 已先行 join。 */
+void AidlEffectBase::releaseResourcesLocked() {
     if (mEfGroup) {
         EventFlag::deleteEventFlag(&mEfGroup);
         mEfGroup = nullptr;
     }
-    mEngine->close();
     mStatusMQ.reset();
     mInputMQ.reset();
     mOutputMQ.reset();
-    ALOGI("%s close: OK", mName.c_str());
-    return ::ndk::ScopedAStatus::ok();
+    mWorkBuffer.clear();
+    mWorkBuffer.shrink_to_fit();
+    mEngineBlockFloats = 0;
+    mChannels = 0;
+    mEngine->close();
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::getDescriptor(Descriptor* _aidl_return) {
@@ -194,37 +273,54 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::command(CommandId in_commandId) {
-    std::lock_guard lg(mMutex);
     ALOGI("%s command: %d (state=%d)", mName.c_str(), static_cast<int>(in_commandId),
-          static_cast<int>(mState));
+          static_cast<int>(mState.load()));
     switch (in_commandId) {
-        case CommandId::START:
+        case CommandId::START: {
+            /* 只在状态迁移时持 mMutex；先落状态再唤醒，工作线程从事件等待里
+             * 醒来即可见 PROCESSING。 */
+            std::lock_guard lg(mMutex);
             if (mState == State::IDLE || mState == State::DRAINING) {
                 {
                     std::lock_guard tl(mThreadMutex);
                     mStop = false;
                 }
+                mState = State::PROCESSING;
                 mCv.notify_all();
                 if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);  // AOSP: notifyEventFlag
-                mState = State::PROCESSING;
             }
             break;
-        case CommandId::STOP:
+        }
+        case CommandId::STOP: {
+            std::lock_guard lg(mMutex);
             if (mState == State::PROCESSING || mState == State::DRAINING) {
                 mStop = true;
                 mState = State::IDLE;
                 if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);  // unstick wait()
             }
             break;
-        case CommandId::RESET:
-            if (mState != State::INIT) {
-                mEngine->reset();
-                if (mInputMQ) mInputMQ->read(mWorkBuffer.data(), mInputMQ->availableToRead());
-                if (mOutputMQ) mOutputMQ->read(mWorkBuffer.data(), mOutputMQ->availableToRead());
+        }
+        case CommandId::RESET: {
+            std::shared_ptr<DataMQ> inputMQ;
+            {
+                std::lock_guard lg(mMutex);
+                if (mState == State::INIT) break;
+                /* 先置 IDLE：工作线程不再进入新的块；在途的那一个块由下面的
+                 * mDataMutex 等完。事件唤醒放在放开 mMutex 之前——EventFlag 的
+                 * 增删受 mMutex 保护，不拿着裸指针出锁。 */
                 if (mState == State::PROCESSING) mState = State::IDLE;
-                if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);
+                if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);  // unstick wait()
+                inputMQ = mInputMQ;
+            }
+            {
+                /* 引擎重建（销毁 + 新建，慢）与工作线程的 process() 互斥，且不
+                 * 持 mMutex：期间的 setParameter/getParameter 不被卡住。 */
+                std::lock_guard data(mDataMutex);
+                mEngine->reset();
+                drainInputQueue(inputMQ.get());
             }
             break;
+        }
         default:
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
@@ -232,27 +328,42 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::getState(State* _aidl_return) {
-    std::lock_guard lg(mMutex);
-    *_aidl_return = mState;
+    *_aidl_return = mState.load();
     return ::ndk::ScopedAStatus::ok();
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::setParameter(const Parameter& in_param) {
-    std::lock_guard lg(mMutex);
+    /* 回读字段只在更新时短暂持 mMutex；转发给引擎的调用（可能很慢，例如 EEL
+     * 编译）一律在锁外（2026-12-05 审查 T5）。 */
     switch (in_param.getTag()) {
-        case Parameter::common:
+        case Parameter::common: {
+            std::lock_guard lg(mMutex);
             mCommon = in_param.get<Parameter::common>();
             ALOGI("%s setParameter: common sr=%d frameCount=%lld", mName.c_str(),
                   mCommon.input.base.sampleRate,
                   static_cast<long long>(mCommon.input.frameCount));
+            /* 只更新回读值（T7 第二子项）：数据面宽度是 open() 定死的，换掩码
+             * 不会改变处理宽度；与打开值不一致时告警，便于排查框架侧误用。 */
+            const int channelsNow = channelCount(mCommon.input.base.channelMask);
+            if (mChannels > 0 && channelsNow != mChannels) {
+                ALOGW("%s setParameter: common channelMask now %dch (open width %dch) "
+                      "accepted for readback only; data plane stays %dch",
+                      mName.c_str(), channelsNow, mChannels, mChannels);
+            }
             break;
-        case Parameter::mode:
+        }
+        case Parameter::mode: {
+            std::lock_guard lg(mMutex);
             mAudioMode = static_cast<int32_t>(in_param.get<Parameter::mode>());
             break;
-        case Parameter::source:
+        }
+        case Parameter::source: {
+            std::lock_guard lg(mMutex);
             mAudioSource = static_cast<int32_t>(in_param.get<Parameter::source>());
             break;
+        }
         case Parameter::volumeStereo: {
+            std::lock_guard lg(mMutex);
             mVolumeStereo = in_param.get<Parameter::volumeStereo>();
             ALOGI("%s setParameter: volumeStereo L=%.3f R=%.3f (accepted, not routed)",
                   mName.c_str(), mVolumeStereo.left, mVolumeStereo.right);
@@ -260,8 +371,23 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         }
         case Parameter::deviceDescription:
             break;  // accepted, ignored
-        default:
+        /* 框架会下发、本库不消费的 tag 必须显式接住。NDK 生成的
+         * Parameter::get<T>() 在 tag 不符时走 __assert2 直接中止进程——
+         * 原先它们全部落进 default 去取 specific，hal_audio_default 随之崩掉
+         * （2026-12-05 审查 G3-1）。AOSP audio/aidl/default 的 EffectImpl
+         * 同样是「显式 case specific + 其余 tag 不碰 get<>」。 */
+        case Parameter::offload:
+        case Parameter::sinkMetadata:
+        case Parameter::sourceMetadata:
+            ALOGI("%s setParameter: tag=%d accepted, ignored", mName.c_str(),
+                  static_cast<int>(in_param.getTag()));
+            break;
+        case Parameter::specific:
             return setParameterSpecific(in_param.get<Parameter::specific>());
+        default:
+            ALOGE("%s setParameter: unsupported tag=%d", mName.c_str(),
+                  static_cast<int>(in_param.getTag()));
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
     return ::ndk::ScopedAStatus::ok();
 }
@@ -352,26 +478,34 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 
 ::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,
                                                   Parameter* _aidl_return) {
-    std::lock_guard lg(mMutex);
+    /* 回读字段只在读取时短暂持 mMutex；转发给引擎的调用在锁外（同 setParameter）。 */
     switch (in_paramId.getTag()) {
         case Parameter::Id::commonTag: {
             switch (in_paramId.get<Parameter::Id::commonTag>()) {
-                case Parameter::common:
+                case Parameter::common: {
+                    std::lock_guard lg(mMutex);
                     _aidl_return->set<Parameter::common>(mCommon);
                     break;
-                case Parameter::mode:
+                }
+                case Parameter::mode: {
+                    std::lock_guard lg(mMutex);
                     _aidl_return->set<Parameter::mode>(
                             static_cast<::aidl::android::media::audio::common::AudioMode>(
                                     mAudioMode));
                     break;
-                case Parameter::source:
+                }
+                case Parameter::source: {
+                    std::lock_guard lg(mMutex);
                     _aidl_return->set<Parameter::source>(
                             static_cast<::aidl::android::media::audio::common::AudioSource>(
                                     mAudioSource));
                     break;
-                case Parameter::volumeStereo:
+                }
+                case Parameter::volumeStereo: {
+                    std::lock_guard lg(mMutex);
                     _aidl_return->set<Parameter::volumeStereo>(mVolumeStereo);
                     break;
+                }
                 default:
                     return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
             }
@@ -611,32 +745,52 @@ void AidlEffectBase::threadLoop() {
 }
 
 void AidlEffectBase::processOnce() {
+    /* 1) 控制面快照：持 mMutex 拷贝数据面句柄与打开几何，随即释放。此后的音频
+     *    路径不再碰 mMutex——setParameter/getParameter、慢速引擎调用与 close 的
+     *    状态翻转都不再卡住音频（2026-12-05 审查 G3-5）。 */
+    std::shared_ptr<StatusMQ> statusMQ;
+    std::shared_ptr<DataMQ> inputMQ;
+    std::shared_ptr<DataMQ> outputMQ;
+    EventFlag* efGroup = nullptr;
+    size_t safeCh = 2;
+    {
+        std::lock_guard lg(mMutex);
+        if (mState != State::PROCESSING && mState != State::DRAINING) return;
+        if (!mStatusMQ || !mInputMQ || !mOutputMQ || !mEfGroup) return;
+        statusMQ = mStatusMQ;
+        inputMQ = mInputMQ;
+        outputMQ = mOutputMQ;
+        /* EventFlag 只在 open()/close() 里增删，两者都保证此刻没有工作线程在跑
+         * （open 的失败路径尚未起线程；close 先 join 再回收），快照里的裸指针
+         * 在本函数内有效。 */
+        efGroup = mEfGroup;
+        /* 处理宽度用 open() 时验证过的值（T7 第二子项）：mCommon 可能在
+         * open 后被 Parameter::common 改过通道掩码，但数据面缓冲按打开宽度
+         * 备料，宽度只能以它为准。 */
+        safeCh = static_cast<size_t>(mChannels > 0 ? mChannels : 1);
+    }
+
+    /* 2) 等事件（无锁）。Bounded wait (AOSP uses no-timeout + explicit wake; we add
+     * a timeout so mExit is always observed within one cycle regardless of wake
+     * ordering). */
     uint32_t efState = 0;
-    /* Bounded wait (AOSP uses no-timeout + explicit wake; we add a timeout so
-     * mExit is always observed within one cycle regardless of wake ordering). */
-    if (!mEfGroup || ::android::OK != mEfGroup->wait(kEventFlagDataMqNotEmpty, &efState,
-                                                     kEfWaitTimeoutNs, true /* retry */) ||
+    if (::android::OK != efGroup->wait(kEventFlagDataMqNotEmpty, &efState,
+                                       kEfWaitTimeoutNs, true /* retry */) ||
         !(efState & kEventFlagDataMqNotEmpty)) {
         static std::atomic<int> waitMiss{0};
         if (mState == State::PROCESSING && ++waitMiss % 100 == 1) {
             ALOGW("%s dataPlane: wait miss (flag not set) state=%d", mName.c_str(),
-                  static_cast<int>(mState));
+                  static_cast<int>(mState.load()));
         }
         return;
     }
     if (mExit) return;
 
-    std::lock_guard lg(mMutex);
-    if (mState != State::PROCESSING && mState != State::DRAINING) return;
-    if (!mInputMQ || !mOutputMQ || !mStatusMQ) return;
-
-    const int ch = channelCount(mCommon.input.base.channelMask);
-    const int safeCh = ch > 0 ? ch : 1;
     static std::atomic<int> dbgCount{0};
     const bool dbg = (dbgCount++ % 100 == 0);  // periodic data-plane trace
     if (dbg) {
         ALOGW("%s dataPlane: in=%zu outW=%zu", mName.c_str(),
-              mInputMQ->availableToRead(), mOutputMQ->availableToWrite());
+              inputMQ->availableToRead(), outputMQ->availableToWrite());
     }
 
     /* Drain loop: consume everything currently queued in the input MQ so the
@@ -655,40 +809,55 @@ void AidlEffectBase::processOnce() {
     size_t producedTotal = 0;
     double inSq = 0.0, outSq = 0.0;  /* RMS diagnostic on dbg cycles */
     while (mState == State::PROCESSING || mState == State::DRAINING) {
-        const size_t inAvailNow = mInputMQ->availableToRead();
+        /* 3) 一个「读-处理-写」块：mDataMutex 只在这里持有，command(RESET) 至多
+         *    等这一个块；上面的事件等待与下面的状态回写都在它之外。 */
+        std::lock_guard data(mDataMutex);
+        const size_t inAvailNow = inputMQ->availableToRead();
         if (inAvailNow == 0) break;
-        const size_t outRoomNow = mOutputMQ->availableToWrite();
+        const size_t outRoomNow = outputMQ->availableToWrite();
         if (outRoomNow == 0) break;
-        size_t chunk = std::min(inAvailNow, outRoomNow);
-        /* whole frames only: engine processes chunk/ch frames in place */
-        chunk -= chunk % static_cast<size_t>(safeCh);
+        /* 单次读取量 = 整帧、不超过工作缓冲、不超过引擎单块上限（规则见
+         * DataPlaneLimits.h）。漏拍时输入队列可积压 2 个块：循环按块分次
+         * 「读-处理-写」，既不会把 2x 的可读量读进缓冲，也不会触发引擎对
+         * 超长块只处理前段、尾部清零的行为。 */
+        const size_t chunk = dataPlaneChunkFloats(
+                inAvailNow, outRoomNow, mWorkBuffer.size(),
+                mEngineBlockFloats ? mEngineBlockFloats : mWorkBuffer.size(), safeCh);
         if (chunk == 0) break;
-        if (!mInputMQ->read(mWorkBuffer.data(), chunk)) break;
+        if (inAvailNow > mEngineBlockFloats) {
+            /* 积压证据：修复前这里 min(可读, 可写) 可达 2x，直接读进 1x 缓冲。 */
+            static std::atomic<int> backlogMiss{0};
+            if (++backlogMiss % 20 == 1)
+                ALOGW("%s dataPlane: backlog in=%zu outW=%zu (draining in block-sized steps)",
+                      mName.c_str(), inAvailNow, outRoomNow);
+        }
+        if (!inputMQ->read(mWorkBuffer.data(), chunk)) break;
         if (dbg)
             for (size_t i = 0; i < chunk; i++) {
                 const float v = mWorkBuffer.data()[i];
                 inSq += static_cast<double>(v) * v;
             }
         mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(),
-                         chunk / static_cast<size_t>(safeCh), safeCh);
+                         chunk / safeCh, static_cast<int>(safeCh));
         if (dbg)
             for (size_t i = 0; i < chunk; i++) {
                 const float v = mWorkBuffer.data()[i];
                 outSq += static_cast<double>(v) * v;
             }
-        if (!mOutputMQ->write(mWorkBuffer.data(), chunk)) break;
+        if (!outputMQ->write(mWorkBuffer.data(), chunk)) break;
         consumedTotal += chunk;
         producedTotal += chunk;
     }
     if (consumedTotal == 0) return;
 
+    /* 4) 状态回写（无锁）。Bounded: a full status MQ (framework stopped consuming)
+     * must never block the worker forever — 修复前这段写与整个音频路径都在
+     * mMutex 里，超时就等于卡死所有 binder 调用并 deadlock close()。 */
     IEffect::Status status{};
     status.status = 0;  // STATUS_OK
     status.fmqConsumed = static_cast<int32_t>(consumedTotal);
     status.fmqProduced = static_cast<int32_t>(producedTotal);
-    /* Bounded: a full status MQ (framework stopped consuming) must never hold
-     * mMutex forever — that was the close()-deadlock that rebooted the phone. */
-    if (!mStatusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs)) {
+    if (!statusMQ->writeBlocking(&status, 1, kStatusWriteTimeoutNs)) {
         static std::atomic<int> stDrop{0};
         if (++stDrop % 20 == 1)
             ALOGW("%s dataPlane: status write TIMEOUT (framework not consuming)",

@@ -31,6 +31,11 @@ object ExclusiveAudio {
     var active: Boolean = false
         private set
 
+    @Volatile
+    private var activeOutput: String? = null
+
+    private val lock = Any()
+
     private fun audioManager(ctx: Context): AudioManager =
         ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -46,25 +51,27 @@ object ExclusiveAudio {
      *  - 否则 → alarm（闹钟流独立、DND 豁免、音量下限 1，用户实测未被静音）；
      *  - 两者都不可用 → null（拒绝独占，避免"有电平没声音"）。
      */
-    fun chooseOutput(ctx: Context): String? = try {
-        val am = audioManager(ctx)
-        if (am.isVolumeFixed) {
-            null
-        } else {
-            val dnd = dndBlocksNotification(ctx)
-            val notifOk = !dnd && !am.isStreamMute(AudioManager.STREAM_NOTIFICATION)
-            if (notifOk) {
-                "notification"
-            } else if (!am.isStreamMute(AudioManager.STREAM_ALARM) &&
-                am.getStreamVolume(AudioManager.STREAM_ALARM) > 0
-            ) {
-                "alarm"
-            } else {
+    fun chooseOutput(ctx: Context): String? = synchronized(lock) {
+        try {
+            val am = audioManager(ctx)
+            if (am.isVolumeFixed) {
                 null
+            } else {
+                val dnd = dndBlocksNotification(ctx)
+                val notifOk = !dnd && !am.isStreamMute(AudioManager.STREAM_NOTIFICATION)
+                if (notifOk) {
+                    "notification"
+                } else if (!am.isStreamMute(AudioManager.STREAM_ALARM) &&
+                    am.getStreamVolume(AudioManager.STREAM_ALARM) > 0
+                ) {
+                    "alarm"
+                } else {
+                    null
+                }
             }
+        } catch (_: Exception) {
+            null
         }
-    } catch (_: Exception) {
-        null
     }
 
     private fun dndBlocksNotification(ctx: Context): Boolean = try {
@@ -80,12 +87,14 @@ object ExclusiveAudio {
      * 独占前置检查（兼容旧调用）：存在可用输出流即可。
      * 注意「媒体音量 > 0」仍必须——否则压零后本来就没有声音。
      */
-    fun canExclusive(ctx: Context): Boolean = try {
-        val am = audioManager(ctx)
-        am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0 &&
-            chooseOutput(ctx) != null
-    } catch (_: Exception) {
-        false
+    fun canExclusive(ctx: Context): Boolean = synchronized(lock) {
+        try {
+            val am = audioManager(ctx)
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0 &&
+                chooseOutput(ctx) != null
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -94,27 +103,35 @@ object ExclusiveAudio {
      * 闹钟流：不修改用户闹钟音量（避免影响真实闹钟），只校验可闻。
      * 两条路径都把媒体压零并读回校验；失败恢复原值。
      */
-    fun mute(ctx: Context, output: String): Boolean {
-        if (active) return true
-        return try {
+    fun mute(ctx: Context, output: String): Boolean = synchronized(lock) {
+        if (active) return@synchronized true
+        var origNotif = -1
+        var origMusic = -1
+        var notifChanged = false
+        var musicChanged = false
+        return@synchronized try {
             val am = audioManager(ctx)
-            if (am.isVolumeFixed) return false
+            if (am.isVolumeFixed) return@synchronized false
             val music = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             if (music <= 0) {
                 Log.w(TAG, "exclusive rejected: media volume is 0")
-                return false
+                return@synchronized false
             }
+            origMusic = music
             val targetStream = if (output == "alarm") {
                 AudioManager.STREAM_ALARM
             } else {
+                if (dndBlocksNotification(ctx)) {
+                    Log.w(TAG, "exclusive rejected: DND blocks notification")
+                    return@synchronized false
+                }
                 AudioManager.STREAM_NOTIFICATION
             }
             if (am.isStreamMute(targetStream)) {
                 Log.w(TAG, "exclusive rejected: target stream muted")
-                return false
+                return@synchronized false
             }
-            val origNotif = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
-            var notifChanged = false
+            origNotif = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
             if (targetStream == AudioManager.STREAM_NOTIFICATION) {
                 val maxMusic = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     .coerceAtLeast(1)
@@ -124,40 +141,45 @@ object ExclusiveAudio {
                 val targetNotif = ((music.toFloat() / maxMusic) * maxNotif)
                     .roundToInt()
                     .coerceIn(1, maxNotif)
-                notifChanged = targetNotif != origNotif
-                if (notifChanged) {
+                if (targetNotif != origNotif) {
                     am.setStreamVolume(
                         AudioManager.STREAM_NOTIFICATION, targetNotif, 0,
                     )
+                    notifChanged = true
                 }
             }
             val targetVolume = am.getStreamVolume(targetStream)
             if (targetVolume <= 0) {
                 Log.w(TAG, "exclusive rejected: $output volume is 0")
-                if (notifChanged) {
-                    am.setStreamVolume(
-                        AudioManager.STREAM_NOTIFICATION, origNotif, 0,
-                    )
+                if (notifChanged && origNotif >= 0) {
+                    runCatching {
+                        am.setStreamVolume(
+                            AudioManager.STREAM_NOTIFICATION, origNotif, 0,
+                        )
+                    }
                 }
-                return false
+                return@synchronized false
             }
 
+            // 同步落盘后再压零媒体流，确保即便在压零后立刻被杀也能由 restoreOnLaunch 还原
             prefs(ctx).edit()
                 .putInt(KEY_ORIG_MUSIC, music)
                 .putInt(KEY_ORIG_NOTIF, origNotif)
                 .putBoolean(KEY_NOTIF_CHANGED, notifChanged)
                 .putString(KEY_OUTPUT, output)
                 .putBoolean(KEY_MUTED, true)
-                .apply()
+                .commit()
             am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            musicChanged = true
 
             val musicNow = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             if (musicNow != 0) {
                 Log.w(TAG, "exclusive verify failed: media=$musicNow")
                 restore(ctx)
-                return false
+                return@synchronized false
             }
             active = true
+            activeOutput = output
             Log.i(
                 TAG,
                 "exclusive mute[$output]: media $music -> 0, " +
@@ -165,50 +187,65 @@ object ExclusiveAudio {
             )
             true
         } catch (e: Exception) {
-            prefs(ctx).edit().putBoolean(KEY_MUTED, false).apply()
+            // 任何一步异常都回滚已改过的通知与媒体音量，避免半套残留
+            runCatching {
+                val am = audioManager(ctx)
+                if (musicChanged && origMusic >= 0) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, origMusic, 0)
+                }
+                if (notifChanged && origNotif >= 0) {
+                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, origNotif, 0)
+                }
+            }
+            prefs(ctx).edit()
+                .putBoolean(KEY_MUTED, false)
+                .putBoolean(KEY_NOTIF_CHANGED, false)
+                .commit()
+            active = false
+            activeOutput = null
             Log.w(TAG, "exclusive mute failed: ${e.message}")
             false
         }
     }
 
     /** 恢复媒体/通知原始音量（幂等：无标记时什么都不做）。 */
-    fun restore(ctx: Context) {
+    fun restore(ctx: Context) = synchronized(lock) {
         val p = prefs(ctx)
         if (!p.getBoolean(KEY_MUTED, false)) {
             active = false
-            return
+            activeOutput = null
+            return@synchronized
         }
+        val origMusic = p.getInt(KEY_ORIG_MUSIC, -1)
+        val notifChanged = p.getBoolean(KEY_NOTIF_CHANGED, false)
+        val origNotif = p.getInt(KEY_ORIG_NOTIF, -1)
         try {
             val am = audioManager(ctx)
-            val origMusic = p.getInt(KEY_ORIG_MUSIC, -1)
             if (origMusic >= 0) {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, origMusic, 0)
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, origMusic, 0) }
             }
-            if (p.getBoolean(KEY_NOTIF_CHANGED, false)) {
-                val origNotif = p.getInt(KEY_ORIG_NOTIF, -1)
-                if (origNotif >= 0) {
-                    am.setStreamVolume(
-                        AudioManager.STREAM_NOTIFICATION, origNotif, 0,
-                    )
+            if (notifChanged && origNotif >= 0) {
+                runCatching {
+                    am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, origNotif, 0)
                 }
             }
             Log.i(
                 TAG,
-                "exclusive restore: media -> $origMusic, notif restored=" +
-                    p.getBoolean(KEY_NOTIF_CHANGED, false),
+                "exclusive restore: media -> $origMusic, notif restored=$notifChanged",
             )
         } catch (_: Exception) {
         } finally {
             p.edit()
                 .putBoolean(KEY_MUTED, false)
                 .putBoolean(KEY_NOTIF_CHANGED, false)
-                .apply()
+                .commit()
             active = false
+            activeOutput = null
         }
     }
 
     /** 启动兜底：上次进程死在独占捕获中，标记还在 → 先还原音量再继续。 */
-    fun restoreOnLaunch(ctx: Context) {
+    fun restoreOnLaunch(ctx: Context) = synchronized(lock) {
         if (prefs(ctx).getBoolean(KEY_MUTED, false)) {
             Log.w(TAG, "exclusive marker left by previous run; restoring volume")
             restore(ctx)
@@ -216,21 +253,43 @@ object ExclusiveAudio {
     }
 
     /**
-     * 泵线程周期性调用（≈1s 一次），返回 false = 独占已失效且已恢复音量
+     * App 前台硬件音量键直调目标输出流（解决 STREAM_MUSIC 归零后按音量减无效的痛点）。
+     */
+    fun adjustVolume(ctx: Context, raise: Boolean): Boolean = synchronized(lock) {
+        if (!active) return@synchronized false
+        val out = activeOutput ?: return@synchronized false
+        return@synchronized try {
+            val am = audioManager(ctx)
+            val stream = if (out == "alarm") {
+                AudioManager.STREAM_ALARM
+            } else {
+                AudioManager.STREAM_NOTIFICATION
+            }
+            val cur = am.getStreamVolume(stream)
+            val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
+            val next = if (raise) (cur + 1).coerceAtMost(max) else (cur - 1).coerceAtLeast(1)
+            am.setStreamVolume(stream, next, AudioManager.FLAG_SHOW_UI)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 泵线程周期性调用，返回 false = 独占已失效且已恢复音量
      * （调用方必须停止捕获——继续混音就是双重音频）：
      *
-     *  - 通知流路径：DND 开启 / 通知流被系统静音 → 恢复并失效；
-     *  - 闹钟流路径：闹钟流被静音 → 恢复并失效；
-     *  - 媒体音量被调离 0（用户按了音量键）→ 通知流路径增量镜像，
-     *    两条路径都重新压回 0。
+     *  - 通知流路径：DND 开启 / 通知流被静音或音量归零 → 恢复并失效；
+     *  - 闹钟流路径：闹钟流被静音或音量归零 → 恢复并失效；
+     *  - 媒体音量被调离 0（用户按了音量键）→ 通知流路径镜像并压回 0。
      */
-    fun maintain(ctx: Context, output: String): Boolean {
-        if (!active) return false
-        return try {
+    fun maintain(ctx: Context, output: String): Boolean = synchronized(lock) {
+        if (!active) return@synchronized false
+        return@synchronized try {
             val am = audioManager(ctx)
             if (am.isVolumeFixed) {
                 restore(ctx)
-                return false
+                return@synchronized false
             }
             val target = if (output == "alarm") {
                 AudioManager.STREAM_ALARM
@@ -238,20 +297,29 @@ object ExclusiveAudio {
                 AudioManager.STREAM_NOTIFICATION
             }
             if (am.isStreamMute(target) ||
+                am.getStreamVolume(target) <= 0 ||
                 (output != "alarm" && dndBlocksNotification(ctx))
             ) {
                 Log.i(TAG, "exclusive target unavailable; dropping output")
                 restore(ctx)
-                return false
+                return@synchronized false
             }
             val media = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             if (media > 0) {
                 if (output != "alarm") {
-                    val maxNotif =
-                        am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION)
-                    val targetVol =
-                        (am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) + media)
-                            .coerceAtMost(maxNotif)
+                    val maxMusic = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        .coerceAtLeast(1)
+                    val maxNotif = am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION)
+                        .coerceAtLeast(1)
+                    val curNotif = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+                    // 仅小幅按键（1..2 格）按步增量；系统/蓝牙整段跳变则按比例同步，防止单向顶格
+                    val targetVol = if (media <= 2) {
+                        (curNotif + media).coerceIn(1, maxNotif)
+                    } else {
+                        ((media.toFloat() / maxMusic) * maxNotif)
+                            .roundToInt()
+                            .coerceIn(1, maxNotif)
+                    }
                     am.setStreamVolume(
                         AudioManager.STREAM_NOTIFICATION, targetVol, 0,
                     )

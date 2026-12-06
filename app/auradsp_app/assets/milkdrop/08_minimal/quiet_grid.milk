@@ -1,0 +1,44 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 1.0540 + 0.0511)*0.37); q6=0.5+0.5*cos((time * 1.0540 + 0.0511)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float r = length(p);
+comp_5=`float disc = 1.0 - smoothstep(0.190, 0.196, r);
+comp_6=`float corona = 1.0 - smoothstep(0.190, 0.390, r);
+comp_7=`float ring = 1.0 - smoothstep(0.0, 0.012, abs(r - 0.198));
+comp_8=`float3 tint = float3(0.8500, 0.8800, 0.9200);
+comp_9=`float3 bg = float3(0.0120, 0.0140, 0.0180);
+comp_10=`float rays = 0.55 + 0.45 * sin(atan2(p.y, p.x) * 18.0 + (time * 1.0540 + 0.0511) * 0.25);
+comp_11=`ret = bg + tint * (corona * corona * 0.32 * rays + ring * 1.2) * (0.8 + q1 * 0.35);
+comp_12=`ret = ret * (1.0 - disc) + float3(0.002, 0.003, 0.006) * disc;
+comp_13=`}

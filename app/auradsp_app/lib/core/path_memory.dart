@@ -47,6 +47,8 @@ abstract final class PathMemory {
   static const String slotMilkdropDir = 'milkdropDir';
   /// 用户添加的 MilkDrop 目录列表（JSON 数组）。无旧用户，直接多值槽。
   static const String slotMilkdropDirs = 'milkdropDirs';
+  /// 用户单独添加的 .milk 脚本列表（JSON 数组，归入 Common 分类）。
+  static const String slotMilkdropFiles = 'milkdropFiles';
   // 文本输入式「添加目录」对话框的上次输入（播种 TextField）
   static const String slotLastScriptDir = 'lastScriptDir';
   static const String slotLastPluginDir = 'lastPluginDir';
@@ -114,8 +116,20 @@ abstract final class PathMemory {
   }
 
   /// 用户添加的 MilkDrop 目录列表；损坏/缺失一律当空表。
-  static List<String> milkdropDirs() {
-    final raw = rawDirFor(slotMilkdropDirs);
+  static List<String> milkdropDirs() => _readListSlot(slotMilkdropDirs);
+
+  /// 写回列表。空表写入 "[]" 而不是清空槽位（setDir 拒绝空串）。
+  static bool setMilkdropDirs(List<String> dirs) =>
+      setDir(slotMilkdropDirs, jsonEncode(dirs));
+
+  /// 用户单独添加的 .milk 脚本列表；损坏/缺失一律当空表。
+  static List<String> milkdropFiles() => _readListSlot(slotMilkdropFiles);
+
+  static bool setMilkdropFiles(List<String> files) =>
+      setDir(slotMilkdropFiles, jsonEncode(files));
+
+  static List<String> _readListSlot(String slot) {
+    final raw = rawDirFor(slot);
     if (raw == null) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -126,10 +140,6 @@ abstract final class PathMemory {
       return const [];
     }
   }
-
-  /// 写回列表。空表写入 "[]" 而不是清空槽位（setDir 拒绝空串）。
-  static bool setMilkdropDirs(List<String> dirs) =>
-      setDir(slotMilkdropDirs, jsonEncode(dirs));
 
   /// slot 的兜底初始目录（无记忆时）：统一由 ResourceLocator 探测
   /// 安装包/运行目录资源库、配置中心与工程 assets。

@@ -1,0 +1,47 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 1.0540 + 2.2346)*0.37); q6=0.5+0.5*cos((time * 1.0540 + 2.2346)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float r = length(p);
+comp_5=`float a = atan2(p.y, p.x);
+comp_6=`float grooves = 0.5 + 0.5 * sin(r * 260.0 + (time * 1.0540 + 2.2346) * 0.4);
+comp_7=`float disc = 1.0 - smoothstep(0.43, 0.44, r);
+comp_8=`float shine = pow(max(0.0, cos(a - 0.6)), 10.0) * smoothstep(0.12, 0.40, r);
+comp_9=`float labelMask = 1.0 - smoothstep(0.105, 0.112, r);
+comp_10=`float spindle = 1.0 - smoothstep(0.012, 0.018, r);
+comp_11=`float3 tint = float3(0.7200, 0.8200, 0.9200);
+comp_12=`float3 label = float3(0.9500, 0.3500, 0.6200);
+comp_13=`float3 base = float3(0.040, 0.044, 0.052) + tint * grooves * 0.10 + tint * shine * 0.30;
+comp_14=`ret = base * disc + label * labelMask * 0.78 + float3(0.002, 0.003, 0.004) * spindle;
+comp_15=`ret += label * (1.0 - smoothstep(0.0, 0.006, abs(r - 0.30))) * 0.18;
+comp_16=`}

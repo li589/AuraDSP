@@ -14,8 +14,8 @@
 平台差异全部在 `packkit/<platform>/release_plan.py` 里，本文件不含任何
 `if platform == ...` 分支——加 macOS 只需再写一份策略。
 
-Windows 的「先 light 后 full」与 Linux 的「单档位」都是各自的硬约束，
-分别由两个策略模块保证（见各自 docstring）。
+Windows 的「先 light 后 full」、Linux 的「单档位」与 Android 的
+「单档位 release」都是各自的硬约束，分别由策略模块保证（见各自 docstring）。
 
 发布（上传 Release / 投放）**未接线**：`--publish` 会明确失败，避免有人
 以为它已经把包传出去了。
@@ -58,7 +58,8 @@ from packkit.release_api import Gate, PlatformPlan  # noqa: E402
 from packkit.version import resolve_version  # noqa: E402
 
 
-def _plan_for(platform: str, bundle: Path | None) -> PlatformPlan:
+def _plan_for(platform: str, bundle: Path | None,
+              android_ksu: str = "auto") -> PlatformPlan:
     """按 --platform 取策略对象（延迟导入：只加载用到的平台层）。"""
     if platform == "windows":
         from packkit.windows.release_plan import WindowsPlan
@@ -68,7 +69,11 @@ def _plan_for(platform: str, bundle: Path | None) -> PlatformPlan:
         from packkit.linux.release_plan import LinuxPlan
 
         return LinuxPlan(bundle)
-    raise die(f"未知平台: {platform}（可选 windows / linux）")
+    if platform == "android":
+        from packkit.android.release_plan import AndroidPlan
+
+        return AndroidPlan(ksu=android_ksu)
+    raise die(f"未知平台: {platform}（可选 windows / linux / android）")
 
 
 def _git(*argv: str) -> str:
@@ -114,19 +119,27 @@ def print_gates(gates: list[Gate]) -> None:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="AuraDSP 统一发布编排（预检 → 打包 → 归集 → 清单）")
-    ap.add_argument("--platform", default="windows", choices=("windows", "linux"),
-                    help="目标平台（默认 windows；linux 需在 Linux/WSL 执行）")
+    ap.add_argument("--platform", default="windows",
+                    choices=("windows", "linux", "android"),
+                    help="目标平台（默认 windows；linux 需在 Linux/WSL 执行；"
+                         "android 需 Flutter + Android SDK）")
     ap.add_argument("--round", type=int, help="交付轮次（默认按已有 deliver-rN 自增）")
     ap.add_argument("--out-root", type=Path, default=paths.DIST_DIR,
                     help="交付根目录（默认 dist/；交付落在 <out-root>/deliver-rNN）")
     ap.add_argument("--work-dir", type=Path,
                     help="打包中间目录（默认 <out-root>/.release-rNN）")
     ap.add_argument("--resources-tiers", default=None,
-                    help="资源档位，逗号分隔（Windows 默认 full,light；Linux 只能一个）")
+                    help="资源档位，逗号分隔（Windows 默认 full,light；Linux 只能一个；"
+                         "Android 只有 release）")
     ap.add_argument("--bundle", type=Path, default=None,
                     help="Linux：Flutter bundle 目录（默认 build/linux/.../bundle）")
+    ap.add_argument("--android-ksu", choices=("auto", "require", "skip"),
+                    default="auto",
+                    help="Android：KSU 模块处理（auto=有 HAL .so 就打包，"
+                         "require=缺则失败，skip=跳过）")
     ap.add_argument("--build", action="store_true",
-                    help="先跑平台全栈构建（Windows: build_windows.ps1；Linux: cmake+flutter+sync）")
+                    help="先跑平台全栈构建（Windows: build_windows.ps1；"
+                         "Linux: cmake+flutter+sync；Android: Flutter APK/AAB+KSU）")
     ap.add_argument("--plan", action="store_true", help="只打印计划与门禁，不执行")
     ap.add_argument("--dry-run", action="store_true", help="用 --what-if 跑资产探测，不落产物")
     ap.add_argument("--strict", action="store_true", help="--plan 遇 FAIL 也以非零退出")
@@ -136,7 +149,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     ap.add_argument("--sign", action="store_true",
-                    help="Windows：Setup 构建后签名（转发 pack --sign）")
+                    help="Windows：Setup 构建后签名（转发 pack --sign）；"
+                         "Android 签名走 AURADSP_KEYSTORE*，传此项会被拒绝")
     ap.add_argument("--cert-thumbprint", default=None,
                     help="Windows：签名证书指纹（转发 pack "
                          "--cert-thumbprint；缺省时 pack 按 env/默认口径）")
@@ -265,7 +279,7 @@ def _main_impl(argv: list[str]) -> int:
                   "产物已归集，投放/上传请手工执行并复核哈希。")
 
     ver = resolve_version()
-    plan = _plan_for(args.platform, args.bundle)
+    plan = _plan_for(args.platform, args.bundle, args.android_ksu)
 
     requested = _split_tiers(args.resources_tiers)
     tiers = plan.normalize_tiers(

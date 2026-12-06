@@ -225,6 +225,71 @@ class CategoryTabButton extends StatelessWidget {
   }
 }
 
+/// MilkDrop 预设分类项（底栏二级列表的第一级）。
+///
+/// [loose] = 由「直接导入单个 .milk」形成的 Common 分类：文字/图标用
+/// 强调色，与真实名为 Common 的文件夹分类区分（user 裁定 2026-12-06）。
+class MilkdropCategoryMenuItem extends StatelessWidget {
+  final String label;
+  final int count;
+  final bool loose;
+  final VoidCallback onTap;
+
+  const MilkdropCategoryMenuItem({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.loose,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final color = loose ? p.accent : p.text;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AuraRadius.sm),
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          children: [
+            Icon(
+              loose ? Icons.insert_drive_file_rounded : Icons.folder_rounded,
+              size: 15,
+              color: loose ? p.accent : p.textDim,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ),
+            Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 10,
+                color: loose ? p.accent.withValues(alpha: 0.8) : p.textDim,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right_rounded, size: 15, color: p.textDim),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// MilkDrop 脚本预设项
 class MilkdropPresetMenuItem extends StatelessWidget {
   final MilkdropPreset preset;

@@ -1,0 +1,45 @@
+[preset00]
+// AuraDSP original procedural preset; no community preset code.
+author=Aura Project
+MILKDROP_PRESET_VERSION=200
+PSVERSION=2
+fRating=4.000
+fDecay=0.0000
+nWaveMode=0
+bAdditiveWaves=1
+bWaveThick=0
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=0
+fWaveAlpha=0.0
+wave_a=0.0
+wave_r=1.0
+wave_g=1.0
+wave_b=1.0
+zoom=1.0
+rot=0.0
+cx=0.5
+cy=0.5
+dx=0.0
+dy=0.0
+warp=0.0
+sx=1.0
+sy=1.0
+ob_a=0.0
+ib_a=0.0
+mv_a=0.0
+per_frame_1=q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;
+per_frame_2=q5=0.5+0.5*sin((time * 0.9590 + 0.3501)*0.37); q6=0.5+0.5*cos((time * 0.9590 + 0.3501)*0.23);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_4=`float r = length(p);
+comp_5=`float f = frac(r * 7.0 - (time * 0.9590 + 0.3501) * 0.45 - q1 * 0.35);
+comp_6=`float d = abs(f - 0.5);
+comp_7=`float line = 1.0 - smoothstep(0.015, 0.055, d);
+comp_8=`float center = 1.0 - smoothstep(0.0, 0.10, r);
+comp_9=`float3 c1 = float3(0.2500, 0.8500, 1.0000);
+comp_10=`float3 c2 = float3(0.9500, 0.4500, 0.8000);
+comp_11=`float3 col = lerp(c1, c2, f);
+comp_12=`ret = float3(0.003, 0.005, 0.010) + col * line * (0.55 + q1 * 0.75);
+comp_13=`ret += c2 * center * (0.20 + q1 * 0.55) + c1 * 0.025 / (0.25 + r * 4.0);
+comp_14=`}

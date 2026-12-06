@@ -26,8 +26,7 @@ class _FakeOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
-  }) async =>
-      document;
+  }) async => document;
 }
 
 /// 可手动控制完成时机的歌词源：用于验证慢速检索不会被同曲轮询作废
@@ -111,12 +110,18 @@ void main() {
 
       expect(doc.lines[0].startTime, const Duration(seconds: 2));
       expect(doc.lines[0].text, 'First intro melody begins');
-      expect(doc.lines[1].startTime, const Duration(seconds: 5, milliseconds: 500));
+      expect(
+        doc.lines[1].startTime,
+        const Duration(seconds: 5, milliseconds: 500),
+      );
       expect(doc.lines[2].startTime, const Duration(seconds: 10));
     });
 
     test('Merges bilingual translation lines accurately', () {
-      final doc = LrcParser.parse(sampleLrc, translationContent: sampleTranslation);
+      final doc = LrcParser.parse(
+        sampleLrc,
+        translationContent: sampleTranslation,
+      );
 
       expect(doc.lines[0].translation, '第一段前奏旋律响起');
       expect(doc.lines[1].translation, '第二段主歌在立体声中回荡');
@@ -169,10 +174,9 @@ void main() {
       expect(online.calls, 1);
 
       // 同一首歌：大小写/首尾空白抖动不得触发第二次检索
-      await service.updateTrack(track.copyWith(
-        title: '  SONG  ',
-        artist: ' artist ',
-      ));
+      await service.updateTrack(
+        track.copyWith(title: '  SONG  ', artist: ' artist '),
+      );
       expect(online.calls, 1);
 
       // 播放器短暂返回 empty：宽限期内保留当前曲目与歌词
@@ -245,124 +249,145 @@ void main() {
       service.dispose();
     });
 
-    test('AutoSync with MockMediaSessionProvider emits track and updates lyrics', () async {
-      final doc = LrcParser.parse('''
+    test(
+      'AutoSync with MockMediaSessionProvider emits track and updates lyrics',
+      () async {
+        final doc = LrcParser.parse('''
 [00:00.00]First line
 [00:03.00]Second line
 ''');
-      final mockProvider = MockMediaSessionProvider();
-      final service = MediaSyncService(
-        provider: mockProvider,
-        onlineService: _FakeOnlineLyricsService(doc),
-      );
-      service.startAutoSync();
+        final mockProvider = MockMediaSessionProvider();
+        final service = MediaSyncService(
+          provider: mockProvider,
+          onlineService: _FakeOnlineLyricsService(doc),
+        );
+        service.startAutoSync();
 
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'Song',
-        artist: 'Artist',
-        position: Duration(seconds: 4),
-        isPlaying: true,
-      ));
+        mockProvider.emitTrack(
+          const MediaTrackMetadata(
+            title: 'Song',
+            artist: 'Artist',
+            position: Duration(seconds: 4),
+            isPlaying: true,
+          ),
+        );
 
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(service.currentTrack.value.title, 'Song');
-      expect(service.currentLyrics.value.lines.length, 2);
-      expect(service.activeLineIndex.value, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(service.currentTrack.value.title, 'Song');
+        expect(service.currentLyrics.value.lines.length, 2);
+        expect(service.activeLineIndex.value, 1);
 
-      service.dispose();
-    });
+        service.dispose();
+      },
+    );
 
-    test('Single-track loop rewind re-anchors instead of being swallowed', () async {
-      final doc = LrcParser.parse('''
+    test(
+      'Single-track loop rewind re-anchors instead of being swallowed',
+      () async {
+        final doc = LrcParser.parse('''
 [00:00.00]Intro
 [00:01.00]Verse 1
 [00:02.00]Verse 2
 ''');
-      final mockProvider = MockMediaSessionProvider();
-      final service = MediaSyncService(
-        provider: mockProvider,
-        onlineService: _FakeOnlineLyricsService(doc),
-      );
-      service.startAutoSync();
+        final mockProvider = MockMediaSessionProvider();
+        final service = MediaSyncService(
+          provider: mockProvider,
+          onlineService: _FakeOnlineLyricsService(doc),
+        );
+        service.startAutoSync();
 
-      // 曲末：最后一行亮起
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'Loop Song',
-        artist: 'Artist',
-        position: Duration(seconds: 3),
-        isPlaying: true,
-      ));
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(service.activeLineIndex.value, 2);
-
-      // 部分播放器在循环切换瞬间短暂上报 paused
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'Loop Song',
-        artist: 'Artist',
-        position: Duration(seconds: 3),
-        isPlaying: false,
-      ));
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-
-      // 回绕：position 跳回曲首。旧实现恢复分支取 max(position, estimated)
-      // 会把回绕吞掉，单调时钟停在曲末，歌词钉在最后一行。
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'Loop Song',
-        artist: 'Artist',
-        position: Duration.zero,
-        isPlaying: true,
-      ));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(service.activeLineIndex.value, 0,
-          reason: 'loop rewind to 0 must re-anchor the clock');
-
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'Loop Song',
-        artist: 'Artist',
-        position: Duration(seconds: 1),
-        isPlaying: true,
-      ));
-      // 行指针由 50ms ticker 刷新，等待需覆盖至少两个 tick 相位
-      await Future<void>.delayed(const Duration(milliseconds: 160));
-      expect(service.activeLineIndex.value, 1);
-
-      service.dispose();
-    });
-
-    test('VIZ-6: resume with small snapshot lag must not count pause time',
-        () async {
-      final service = MediaSyncService(
-        provider: MockMediaSessionProvider(),
-        onlineService: _CountingOnlineLyricsService(),
-        hasSystemMediaSession: true,
-      );
-      MediaTrackMetadata snap({required bool playing, required double sec}) =>
-          MediaTrackMetadata(
-            title: 'Song',
+        // 曲末：最后一行亮起
+        mockProvider.emitTrack(
+          const MediaTrackMetadata(
+            title: 'Loop Song',
             artist: 'Artist',
-            isPlaying: playing,
-            position: Duration(milliseconds: (sec * 1000).round()),
-            duration: const Duration(minutes: 3),
-          );
+            position: Duration(seconds: 3),
+            isPlaying: true,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(service.activeLineIndex.value, 2);
 
-      await service.updateTrack(snap(playing: true, sec: 10));
-      await service.updateTrack(snap(playing: false, sec: 10));
-      // 暂停期快照稀疏：1.2s 内无新快照到达。
-      await Future<void>.delayed(const Duration(milliseconds: 1200));
-      // 恢复播放，SMTC 快照小幅滞后（9.6 < 单调估计 10.0）。
-      await service.updateTrack(snap(playing: true, sec: 9.6));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      // 显示位置应留在单调估计附近（≈10.0），不得把暂停的 1.2s
-      // 整段计入播放进度（≈11.2）。
-      final shown = service.displayPosition;
-      expect(
-        shown,
-        lessThan(const Duration(milliseconds: 10600)),
-        reason: 'pause duration leaked into playback position: $shown',
-      );
-      expect(shown, greaterThan(const Duration(milliseconds: 9400)));
-      service.dispose();
-    });
+        // 部分播放器在循环切换瞬间短暂上报 paused
+        mockProvider.emitTrack(
+          const MediaTrackMetadata(
+            title: 'Loop Song',
+            artist: 'Artist',
+            position: Duration(seconds: 3),
+            isPlaying: false,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        // 回绕：position 跳回曲首。旧实现恢复分支取 max(position, estimated)
+        // 会把回绕吞掉，单调时钟停在曲末，歌词钉在最后一行。
+        mockProvider.emitTrack(
+          const MediaTrackMetadata(
+            title: 'Loop Song',
+            artist: 'Artist',
+            position: Duration.zero,
+            isPlaying: true,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(
+          service.activeLineIndex.value,
+          0,
+          reason: 'loop rewind to 0 must re-anchor the clock',
+        );
+
+        mockProvider.emitTrack(
+          const MediaTrackMetadata(
+            title: 'Loop Song',
+            artist: 'Artist',
+            position: Duration(seconds: 1),
+            isPlaying: true,
+          ),
+        );
+        // 行指针由 50ms ticker 刷新，等待需覆盖至少两个 tick 相位
+        await Future<void>.delayed(const Duration(milliseconds: 160));
+        expect(service.activeLineIndex.value, 1);
+
+        service.dispose();
+      },
+    );
+
+    test(
+      'VIZ-6: resume with small snapshot lag must not count pause time',
+      () async {
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _CountingOnlineLyricsService(),
+          hasSystemMediaSession: true,
+        );
+        MediaTrackMetadata snap({required bool playing, required double sec}) =>
+            MediaTrackMetadata(
+              title: 'Song',
+              artist: 'Artist',
+              isPlaying: playing,
+              position: Duration(milliseconds: (sec * 1000).round()),
+              duration: const Duration(minutes: 3),
+            );
+
+        await service.updateTrack(snap(playing: true, sec: 10));
+        await service.updateTrack(snap(playing: false, sec: 10));
+        // 暂停期快照稀疏：1.2s 内无新快照到达。
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        // 恢复播放，SMTC 快照小幅滞后（9.6 < 单调估计 10.0）。
+        await service.updateTrack(snap(playing: true, sec: 9.6));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // 显示位置应留在单调估计附近（≈10.0），不得把暂停的 1.2s
+        // 整段计入播放进度（≈11.2）。
+        final shown = service.displayPosition;
+        expect(
+          shown,
+          lessThan(const Duration(milliseconds: 10600)),
+          reason: 'pause duration leaked into playback position: $shown',
+        );
+        expect(shown, greaterThan(const Duration(milliseconds: 9400)));
+        service.dispose();
+      },
+    );
 
     test('SMTC zero-timeline protection preserves clock progression for NetEase CloudMusic', () async {
       final doc = LrcParser.parse('''
@@ -378,12 +403,14 @@ void main() {
       service.startAutoSync();
 
       // 1. Initial track arrival with position 0
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'NetEase Song',
-        artist: 'Artist',
-        position: Duration.zero,
-        isPlaying: true,
-      ));
+      mockProvider.emitTrack(
+        const MediaTrackMetadata(
+          title: 'NetEase Song',
+          artist: 'Artist',
+          position: Duration.zero,
+          isPlaying: true,
+        ),
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(service.activeLineIndex.value, 0);
@@ -391,12 +418,14 @@ void main() {
       // 2. Simulate subsequent NetEase SMTC poll still reporting position 0 while song is playing.
       // Clock must continue to advance, not get reset to zero!
       await Future<void>.delayed(const Duration(milliseconds: 1100));
-      mockProvider.emitTrack(const MediaTrackMetadata(
-        title: 'NetEase Song',
-        artist: 'Artist',
-        position: Duration.zero,
-        isPlaying: true,
-      ));
+      mockProvider.emitTrack(
+        const MediaTrackMetadata(
+          title: 'NetEase Song',
+          artist: 'Artist',
+          position: Duration.zero,
+          isPlaying: true,
+        ),
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 60));
       // After ~1.1s elapsed, it should have advanced to Verse 1 (>= 1.0s)
@@ -405,64 +434,74 @@ void main() {
       service.dispose();
     });
 
-    test('Same-track polling does not discard slow online lyric results', () async {
-      final provider = MockMediaSessionProvider();
-      final online = _DeferredOnlineLyricsService();
-      final service = MediaSyncService(
-        provider: provider,
-        onlineService: online,
-      );
+    test(
+      'Same-track polling does not discard slow online lyric results',
+      () async {
+        final provider = MockMediaSessionProvider();
+        final online = _DeferredOnlineLyricsService();
+        final service = MediaSyncService(
+          provider: provider,
+          onlineService: online,
+        );
 
-      const track = MediaTrackMetadata(
-        title: 'Slow Song',
-        artist: 'Artist',
-        position: Duration(seconds: 5),
-        isPlaying: true,
-      );
+        const track = MediaTrackMetadata(
+          title: 'Slow Song',
+          artist: 'Artist',
+          position: Duration(seconds: 5),
+          isPlaying: true,
+        );
 
-      final first = service.updateTrack(track);
-      // 模拟 SMTC 每秒轮询再次上报同一曲目（真实场景下会导致慢速检索被作废）
-      final second = service.updateTrack(
-        track.copyWith(position: const Duration(seconds: 6)),
-      );
-      expect(service.lyricsState.value, LyricsSyncState.searching);
-      expect(online.calls, 1);
+        final first = service.updateTrack(track);
+        // 模拟 SMTC 每秒轮询再次上报同一曲目（真实场景下会导致慢速检索被作废）
+        final second = service.updateTrack(
+          track.copyWith(position: const Duration(seconds: 6)),
+        );
+        expect(service.lyricsState.value, LyricsSyncState.searching);
+        expect(online.calls, 1);
 
-      online.completer.complete(LrcParser.parse('''
+        online.completer.complete(
+          LrcParser.parse('''
 [00:00.00]First line
 [00:05.00]Second line
-'''));
-      await first;
-      await second;
+'''),
+        );
+        await first;
+        await second;
 
-      expect(service.currentLyrics.value.lines.length, 2);
-      expect(service.lyricsState.value, LyricsSyncState.ready);
-      expect(service.activeLineIndex.value, greaterThanOrEqualTo(0));
+        expect(service.currentLyrics.value.lines.length, 2);
+        expect(service.lyricsState.value, LyricsSyncState.ready);
+        expect(service.activeLineIndex.value, greaterThanOrEqualTo(0));
 
-      service.dispose();
-    });
+        service.dispose();
+      },
+    );
 
-    test('Exposes no-media and not-found states for visible UI feedback', () async {
-      final service = MediaSyncService(
-        provider: MockMediaSessionProvider(),
-        onlineService: _FakeOnlineLyricsService(),
-      );
+    test(
+      'Exposes no-media and not-found states for visible UI feedback',
+      () async {
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _FakeOnlineLyricsService(),
+        );
 
-      expect(service.lyricsState.value, LyricsSyncState.idle);
+        expect(service.lyricsState.value, LyricsSyncState.idle);
 
-      await service.updateTrack(MediaTrackMetadata.empty);
-      expect(service.lyricsState.value, LyricsSyncState.noMedia);
+        await service.updateTrack(MediaTrackMetadata.empty);
+        expect(service.lyricsState.value, LyricsSyncState.noMedia);
 
-      await service.updateTrack(const MediaTrackMetadata(
-        title: 'Unknown Track',
-        artist: 'Nobody',
-        isPlaying: true,
-      ));
-      expect(service.lyricsState.value, LyricsSyncState.notFound);
-      expect(service.currentLyrics.value.isEmpty, isTrue);
+        await service.updateTrack(
+          const MediaTrackMetadata(
+            title: 'Unknown Track',
+            artist: 'Nobody',
+            isPlaying: true,
+          ),
+        );
+        expect(service.lyricsState.value, LyricsSyncState.notFound);
+        expect(service.currentLyrics.value.isEmpty, isTrue);
 
-      service.dispose();
-    });
+        service.dispose();
+      },
+    );
 
     test('Stale SMTC snapshot never rewinds the active lyric line', () async {
       final doc = LrcParser.parse('''
@@ -488,9 +527,9 @@ void main() {
       expect(service.activeLineIndex.value, greaterThanOrEqualTo(1));
 
       // 同曲轮询上报一个明显滞后的位置（快照滞后约 1s），不得让行指针回退
-      provider.emitTrack(track.copyWith(
-        position: const Duration(milliseconds: 200),
-      ));
+      provider.emitTrack(
+        track.copyWith(position: const Duration(milliseconds: 200)),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(service.activeLineIndex.value, greaterThanOrEqualTo(1));
 
@@ -538,10 +577,7 @@ void main() {
         MaterialApp(
           theme: withAuraExtension(ThemeData.dark(), auraDark),
           home: const Scaffold(
-            body: LyricView(
-              document: LyricDocument.empty,
-              activeIndex: -1,
-            ),
+            body: LyricView(document: LyricDocument.empty, activeIndex: -1),
           ),
         ),
       );
@@ -554,8 +590,9 @@ void main() {
     // 该查找恒为 null、恒回退 auraDark，浅色主题下歌词恒为近白
     // 文字压浅色遮罩。本用例钉死：浅色主题下当前行必须用浅色
     // palette 的正文色、非当前行用其 0.88 透明度。
-    testWidgets('Lyric colors follow the LIGHT palette (no dark fallback)',
-        (tester) async {
+    testWidgets('Lyric colors follow the LIGHT palette (no dark fallback)', (
+      tester,
+    ) async {
       final doc = LrcParser.parse('''
 [00:01.00]Hello world
 [00:05.00]Welcome to AuraDSP
@@ -564,23 +601,25 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: withAuraExtension(ThemeData.light(), auraLight),
-          home: Scaffold(
-            body: LyricView(document: doc, activeIndex: 1),
-          ),
+          home: Scaffold(body: LyricView(document: doc, activeIndex: 1)),
         ),
       );
 
       TextStyle styleOf(String text) => tester
-          .widgetList<AnimatedDefaultTextStyle>(find.ancestor(
-            of: find.text(text),
-            matching: find.byType(AnimatedDefaultTextStyle),
-          ))
+          .widgetList<AnimatedDefaultTextStyle>(
+            find.ancestor(
+              of: find.text(text),
+              matching: find.byType(AnimatedDefaultTextStyle),
+            ),
+          )
           .first
           .style;
 
       expect(styleOf('Welcome to AuraDSP').color, auraLight.text);
-      expect(styleOf('Hello world').color,
-          auraLight.text.withValues(alpha: 0.88));
+      expect(
+        styleOf('Hello world').color,
+        auraLight.text.withValues(alpha: 0.88),
+      );
     });
 
     testWidgets('Renders lines and highlights active line', (tester) async {
@@ -592,12 +631,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: withAuraExtension(ThemeData.dark(), auraDark),
-          home: Scaffold(
-            body: LyricView(
-              document: doc,
-              activeIndex: 1,
-            ),
-          ),
+          home: Scaffold(body: LyricView(document: doc, activeIndex: 1)),
         ),
       );
 
@@ -605,8 +639,9 @@ void main() {
       expect(find.text('Welcome to AuraDSP'), findsOneWidget);
     });
 
-    testWidgets('Hover reveals calibrate action and taps the hovered line',
-        (tester) async {
+    testWidgets('Hover reveals calibrate action and taps the hovered line', (
+      tester,
+    ) async {
       final doc = LrcParser.parse('''
 [00:01.00]Hello world
 [00:05.00]Welcome to AuraDSP
@@ -651,8 +686,7 @@ void main() {
     testWidgets('当前行离开可视区后自动归位（R2）', (tester) async {
       final buffer = StringBuffer();
       for (var i = 0; i < 40; i++) {
-        buffer.writeln(
-            '[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
       }
       final doc = LrcParser.parse(buffer.toString());
 
@@ -675,10 +709,14 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -900));
       await tester.pump();
 
-      final scrollable =
-          tester.state<ScrollableState>(find.byType(Scrollable).first);
-      expect(scrollable.position.pixels, greaterThan(150),
-          reason: '前置条件：手动滚动应已远离起始位置');
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      expect(
+        scrollable.position.pixels,
+        greaterThan(150),
+        reason: '前置条件：手动滚动应已远离起始位置',
+      );
 
       // 松手 900ms 后应自动归位到当前行
       await tester.pump(const Duration(milliseconds: 1200));
@@ -687,14 +725,18 @@ void main() {
       final viewRect = tester.getRect(find.byType(LyricView));
       final lineRect = tester.getRect(find.text('Line 5'));
       expect(lineRect.top, greaterThanOrEqualTo(viewRect.top - 1));
-      expect(lineRect.bottom, lessThanOrEqualTo(viewRect.bottom + 1),
-          reason: '当前行必须回到可视区内');
+      expect(
+        lineRect.bottom,
+        lessThanOrEqualTo(viewRect.bottom + 1),
+        reason: '当前行必须回到可视区内',
+      );
     });
   });
 
   group('VisualizerStage Lyrics Overlay', () {
-    testWidgets('Shows visible status and actions when enabled without media',
-        (tester) async {
+    testWidgets('Shows visible status and actions when enabled without media', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(900, 560);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -705,8 +747,9 @@ void main() {
       );
       addTearDown(service.dispose);
 
-      final spectrum =
-          ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final spectrum = ValueNotifier<List<double>>(
+        List<double>.filled(32, 0.0),
+      );
       final level = ValueNotifier<double>(-60.0);
       addTearDown(spectrum.dispose);
       addTearDown(level.dispose);
@@ -747,29 +790,27 @@ void main() {
       expect(find.text('Local LRC'), findsNothing);
     });
 
-    testWidgets('Shows clean unsupported notice when platform lacks media session',
-        (tester) async {
-      tester.view.physicalSize = const Size(900, 560);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      'fullscreen hides the lyrics header after idle, restore keeps it',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 560);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      final service = MediaSyncService(
-        provider: MockMediaSessionProvider(),
-        onlineService: _FakeOnlineLyricsService(),
-        hasSystemMediaSession: false,
-      );
-      addTearDown(service.dispose);
-      service.startAutoSync();
-      addTearDown(service.stopAutoSync);
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _FakeOnlineLyricsService(),
+        );
+        addTearDown(service.dispose);
 
-      final spectrum =
-          ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
-      final level = ValueNotifier<double>(-60.0);
-      addTearDown(spectrum.dispose);
-      addTearDown(level.dispose);
+        final spectrum = ValueNotifier<List<double>>(
+          List<double>.filled(32, 0.0),
+        );
+        final level = ValueNotifier<double>(-60.0);
+        addTearDown(spectrum.dispose);
+        addTearDown(level.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(
+        Widget stage(VisualizerDisplayMode mode) => MaterialApp(
           locale: const Locale('en'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -781,6 +822,7 @@ void main() {
               levelL: level,
               levelR: level,
               config: const VisualizerConfig(showLyrics: true),
+              displayMode: mode,
               onStyleChanged: (_) {},
               onToggleStageMode: () {},
               onDisplayModeChanged: (_) {},
@@ -792,16 +834,84 @@ void main() {
               active: false,
             ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
+        );
 
-      expect(service.lyricsState.value, LyricsSyncState.unsupported);
-      expect(
-        find.text('System media session is unavailable on this platform'),
-        findsWidgets,
-      );
-    });
+        // 全屏档：静止超过 HUD 自动隐退时长后，歌词头部（重试/本地 LRC/
+        // 关闭三个操作入口所在的标题行）随之收起（2026-12-06 user 裁定）。
+        await tester.pumpWidget(stage(VisualizerDisplayMode.stage));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byTooltip('Retry'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('Retry'), findsNothing);
+
+        // 还原档：头部不随 HUD 隐退，始终可见。
+        await tester.pumpWidget(stage(VisualizerDisplayMode.restore));
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('Retry'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Shows clean unsupported notice when platform lacks media session',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 560);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _FakeOnlineLyricsService(),
+          hasSystemMediaSession: false,
+        );
+        addTearDown(service.dispose);
+        service.startAutoSync();
+        addTearDown(service.stopAutoSync);
+
+        final spectrum = ValueNotifier<List<double>>(
+          List<double>.filled(32, 0.0),
+        );
+        final level = ValueNotifier<double>(-60.0);
+        addTearDown(spectrum.dispose);
+        addTearDown(level.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            home: Scaffold(
+              body: VisualizerStage(
+                playing: false,
+                spectrum: spectrum,
+                levelL: level,
+                levelR: level,
+                config: const VisualizerConfig(showLyrics: true),
+                onStyleChanged: (_) {},
+                onToggleStageMode: () {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                onOpenLocalLrc: () {},
+                mediaSync: service,
+                emptyText: 'No audio',
+                active: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(service.lyricsState.value, LyricsSyncState.unsupported);
+        expect(
+          find.text('System media session is unavailable on this platform'),
+          findsWidgets,
+        );
+      },
+    );
   });
 
   group('LyricsSource (R6)', () {
@@ -858,11 +968,13 @@ void main() {
         onlineService: online,
       );
 
-      await service.updateTrack(const MediaTrackMetadata(
-        title: 'Song',
-        artist: 'Artist',
-        isPlaying: true,
-      ));
+      await service.updateTrack(
+        const MediaTrackMetadata(
+          title: 'Song',
+          artist: 'Artist',
+          isPlaying: true,
+        ),
+      );
       expect(online.calls, 1);
 
       service.setLyricsSource(LyricsSource.qq);

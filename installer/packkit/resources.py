@@ -34,6 +34,7 @@ BUILTIN_DIRS_JSON = {
         {"kind": "ddc", "rel": "resources/ddc"},
         {"kind": "liveprog", "rel": "resources/liveprog"},
         {"kind": "plugins", "rel": "resources/plugins"},
+        {"kind": "milkdrop", "rel": "resources/milkdrop"},
     ],
 }
 
@@ -107,7 +108,7 @@ def finalize_resources(res_dir: Path, what_if: bool) -> None:
 def _clear_tier_content(res_dir: Path) -> None:
     # LSP-6：plugins 同在清底之列——不清时 staging 残留的旧/异
     # 平台 .clap 会原样进交付包（与 2026-11-12 底料事故同型）。
-    for sub in ("convolver", "ddc", "liveprog", "plugins"):
+    for sub in ("convolver", "ddc", "liveprog", "plugins", "milkdrop"):
         d = res_dir / sub
         if d.exists():
             shutil.rmtree(d)

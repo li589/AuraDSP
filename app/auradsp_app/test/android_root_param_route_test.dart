@@ -31,6 +31,12 @@ class _FakeRootEffect implements RootEffectPort {
   }
 
   @override
+  Future<bool> detachSession(int session) async => true;
+
+  @override
+  Future<List<RootSessionInfo>?> sessions() async => const [];
+
+  @override
   Future<bool> setEnabled(bool enabled) async {
     enabledCalls.add(enabled);
     return true;
@@ -47,6 +53,19 @@ class _FakeRootEffect implements RootEffectPort {
 
   @override
   Future<RootEffectStatus> status() async => RootEffectStatus.idle;
+
+  @override
+  Future<bool> startWatcher(List<int> uids) async => true;
+
+  @override
+  Future<void> updateWatcherUids(List<int> uids) async {}
+
+  @override
+  Future<void> stopWatcher() async {}
+
+  @override
+  Future<RootEnhancedStatus?> watcherStatus() async =>
+      const RootEnhancedStatus(watching: true);
 }
 
 AppModel _rootModel(_FakeRootEffect root) {

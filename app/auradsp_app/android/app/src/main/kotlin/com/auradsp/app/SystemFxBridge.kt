@@ -2,6 +2,8 @@ package com.auradsp.app
 
 import android.media.audiofx.DynamicsProcessing
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.util.concurrent.Executors
 
@@ -30,6 +32,7 @@ object SystemFxBridge {
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "auradsp-systemfx").apply { isDaemon = true }
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var effect: DynamicsProcessing? = null
@@ -45,7 +48,7 @@ object SystemFxBridge {
                 Log.w(TAG, "systemfx task failed: ${t.message}")
                 mapOf("ok" to false, "error" to (t.message ?: t.javaClass.simpleName))
             }
-            done(result)
+            mainHandler.post { done(result) }
         }
     }
 

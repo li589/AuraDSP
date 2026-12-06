@@ -5,7 +5,7 @@
 - source/ 为第三方只读克隆区不入库；vendor-src 子目录禁止携带嵌套 .git（已清除 8 个，含 spike/aidl-src 5 个）。
 - .gitattributes 已统一 LF。构建产物 out/、venv/、.codegraph/ 均在 .gitignore。
 - 写代码时优先用 codegraph 检索代码结构（项目根 .codegraph/ 索引）。
-- 架构唯一真相源：docs/项目架构与开发规范.md（命名/Git 规范/铁律都在里面）。
+- 架构唯一真相源：docs/00-总览/项目架构与开发规范.md（命名/Git 规范/铁律都在里面）。
 - **vendored libfmq 坑**：`read(T*,size_t)`/`write(const T*,size_t)` 返回 **bool** 不是元素数（MessageQueueBase.h:153/208）。永远 `if (!mq->read(...))`，禁止 `size_t n = mq->read(...)`（bool→1 静默错误，曾造成两天"read status failed"假根因，2026-10-09 才定位）。
 - **build_jdsp.sh 增量缓存**：已改为 `[ ! -f out ] || [ src -nt out ]`；旧版只查存在性导致改源码不出现在产物里。鉴别手法：改过的行为在设备上没生效时，先用可观测的编译期常量（如新 MQ 容量 7680 vs 旧 3840）判定设备跑的是不是新二进制。
 - **ksud sepolicy 语法**：magiskpolicy 式 `allow s t class perm`（无冒号）。9 条规则集 = Enforcing 下 FMQ memfd 跨域共享最小集（详见 .workbuddy/memory/2026-10-09.md）。
@@ -43,7 +43,7 @@
 - **脚本页三件套 + 卡死修复（6f1b462 已推送）**：Tab 捕获（Shortcuts/Actions 覆盖焦点遍历）/EEL 格式化（printDepth 与 nextDepth 分离）/语法检查（问题列表+点击跳行）。**重大教训：同一 FocusNode 同时挂外层 Focus 与 TextField = release-only 死循环**（无 assert，双核满转 8s/4s；外层拦截层必须用自建节点）。验证：GetProcessTimes 双采样 CPU（沙箱吞 keybd_event，键盘 UI 行为不可自动化，纯 Dart 逻辑走 flutter test）。
 - **M3.5-c 处理链电平与旁路已交付（fe8e31e 已推送）**：P-004 链表注入 stageIdx，Process 循环常数时间 $O(1)$ 峰值采样无额外 FFT；280 字节定长 VizFrame 包含 16 声道 dBFS 电平并推 SPSC 无锁环；Dart 30fps 隔离订阅 + 节点独立旁路胶囊。验证：smoke_chain_meter PASS（直通 -10.46dBFS，Liveprog 放大 -4.44dBFS）。
 - **测试基建彻底根治与目录分流（2026-10-10）**：①**血泪教训**：卡片主开关（AuraSwitch）未开启时，Flutter Slider 处于 `enabled: false`，任何拖拽和双击被框架无视！必须先 `ensure_switch_on` 激活卡片；②**像素级 Thumb 定位**：严禁盲写假坐标，通过实测 1400x900 窗口下 Thumb 圆心 `(583, 529)`、低频搁架 Thumb `(866, 715)` 真实拖拽；③**全流程差分断言**：前后截图区域像素比对，差异 < 限额坚决报错；④**目录职责明确**：全量测试入 `test/`（smoke/ui/data），开发小组件入 `tools/`；记忆入 `.ai/`，根目录建立 `AGENT.md`/`CLAUDE.md`。
-- **文档导航入口 docs/README.md（2026-10-10 建）**：全文档索引。真相源仍是 `docs/项目架构与开发规范.md`（已升 v1.2）+ `docs/产品架构总览.md`；决策在 `docs/adr/`（ADR-001~004 已冻结，回退须新增编号不得原地改写）。
+- **文档导航入口 docs/README.md（2026-10-10 建）**：全文档索引。真相源仍是 `docs/00-总览/项目架构与开发规范.md`（已升 v1.2）+ `docs/产品架构总览.md`；决策在 `docs/adr/`（ADR-001~004 已冻结，回退须新增编号不得原地改写）。
 - **ADR-004 插件宿主形态（2026-10-10 定案）**：v1 **进程内双插槽 + 五级阶段插入**，取代扩展规划 v0.1 的"桥进程首选"。`kMaxPluginSlots=2` 编译期常量；`insertStage` 0=Pre-DSP/1=Pre-Vendor/2=Post-Vendor/3=Post-Reverb(默认)/4=Post-Limiter；ABI 新增 13 个 `auradsp_plugin_slot_*`，**旧单插槽符号全部保留**转发 slot 0（向后兼容无破坏）。**接受的代价：插件崩溃带崩宿主**——桥进程化是 ADR-005，前置条件是"先有插件崩溃采集口径"，无数据无法论证隔离收益。
 - **新测试必须挂 test/runner.py（2026-10-10 教训）**：`smoke_multislot_and_stages.py` 与 `ui_verify_vst_and_eel.py` 写完后忘了登记，`--smoke/--ui` 跑不到——**未挂载的测试等于废测**。已补登，现为 10 项 smoke 全绿。
 - **插件预设落盘分工**：引擎只做 VST3 `getState/setState` 或 CLAP `extension_data` 流序列化；路径与命名全归 Dart（`%APPDATA%/AuraDSP/plugin_presets/<插件名>/*.aurapreset`）。引擎侧不解析路径、不碰外部文件 IO。
@@ -291,6 +291,30 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   「事件唤醒 < 基线 − 5ms」，结论不依赖机器定时器分辨率（D3 踩）。
 - 门禁四件套：runner.py --smoke 100% / flutter test --concurrency=1 全绿 /
   flutter analyze 零 / build_engine.sh 重建同步。
+- **不重建产物的反向验证**（2026-12-05 P0 用法）：被测物是可独立编译的薄包装层
+  （如 `core/android/hal/effect/AuradspEngine.cpp`）时，用 `git show <修复前提交>:<源码>`
+  取出旧源码，让同一份黑盒夹具分别对新旧源码编译运行，旧的须变红。比在仓库里
+  临时还原行为干净；挂死类场景按场景分进程、靠超时判定。当场查出两处「修复前也
+  通过」的无效断言。
+- **包装层增益会掩盖宽度断言**（2026-12-05 踩）：HAL 包装层把 post gain 乘到整段
+  `frames × channels`，引擎只处理前一半时后一半也被改成「已变化」。判断引擎是否
+  按全宽处理，测试里增益必须是 1，或改用「有无外来请求逐位相同」的差分断言。
+- **Android App UI 自动化的三个坑**（2026-12-06 实踩）：①每次 `input tap` 前先确认
+  `dumpsys window | grep mCurrentFocus` 是目标包（曾被 SaltPlayer 前台误导，点击全落错应用，
+  还把「点了没反应」误判成功能故障）；②底部电源开关短按会被 Flutter 手势吞掉，需
+  `input swipe x y x y 150` 长按；③Rootless「普通独占」切换会弹 3 秒阅读解锁的说明框，
+  BACK 等于取消，必须等 3 秒后点「确认」。
+- **并发夹具的观察窗要用「探针 + 闸门」，不能靠睡眠**（2026-12-05 T5 踩）：Windows
+  定时器粒度约 15.6 ms，`sleep_for(4ms)` 实测 15 ms；被测线程是否真在忙碌点上，
+  睡多久都保证不了。做法：假引擎/假 MQ 提供把被测线程按住的闸门，主线程确认探针
+  为真后再发调用，检查完放行；放行带超时兜底，修复前源码才不会把进程拖死。
+  「等某事发生」一律自旋探针，不用 `sleep(n)` 估（S6 曾用 `sleep(20)` 假定 close
+  线程已翻状态，线程启动慢了就撞上「已打开」分支，测不到目标路径）。
+- **计数窗要由被测路径自己取数**（2026-12-05 踩）：量「慢调用期间处理了多少块」时，
+  主线程在调用前后各读一次计数是错的——修复前工作线程连等事件都握着锁，参数线程
+  排在它后面很多块才拿得到锁；调用返回后、主线程从 join 醒来前还在走块。两头都会
+  把窗外的块算进来，对修复前源码给出过 43 块的假通过。让假引擎在慢调用的入口和
+  出口自己记计数。
 
 ### 契约门禁坑
 - Part H reason-token：set_error 字面量须匹配 `<subject>: <token>[ (detail)]`，
@@ -315,6 +339,9 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   另注意语义：输入侧**允许环回**，`isRender=true` 的端点本就该出现在输入列表里。
 - **路径兜底禁写死盘符**（F1 反模式）：Program Files 系列一律由 `SystemDrive`
   派生（→ `SystemRoot` → null 不猜）。宁可少一个候选目录，不去猜别人的路径。
+- **runner 平台判定顺序 ANY → WINDOWS → LINUX**（`required_platform`，2026-12-05
+  实测）：冒烟同时登记在 WINDOWS 与 LINUX 会被判成 Windows 专属，在 Linux 上
+  静默 SKIP，`smoke_runner_registry.py` 也查不出。跨平台冒烟必须进 `PLATFORM_ANY`。
 
 ### 环境
 - 沙箱拦 git stash/npm install/rm（部分场景），bash 工具 cd 前缀可能被剥
@@ -327,6 +354,34 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   校验三件套：`git diff HEAD --numstat`（不是 `git diff --numstat`，后者比暂存区）
   + `grep -cE '^\|( *\|)+ *$'` 须为 0 + 标题集合 diff 无漂移。
 - `dart.exe language-server`（VS Code LSP）不可杀；只清非 language-server 的残留。
+- **WSL Debian 可做 Linux 侧验证**（2026-12-05 实测）：`wsl.exe -d Debian -- bash -lc
+  "cd /mnt/d/<仓库> && …"`，内有 g++ 14.2 / Python 3.13。Git Bash 调用前设
+  `MSYS_NO_PATHCONV=1`，否则 `/mnt/d/...` 被改写成 Git 安装目录下的路径。
+  Linux 引擎产物在 `core/desktop/linux/out/Release/libauradsp_engine.so`。
+  **WSL2 上跑 ThreadSanitizer 要 `setarch <架构> -R`**（2026-12-05 实测）：高熵 ASLR
+  与 TSan 不兼容，直接跑报 `FATAL: ThreadSanitizer: unexpected memory mapping`、
+  退出码 66。libtsan 已随 g++ 14 装好。`smoke_android_hal_lock_model.py` 在 Linux 上
+  默认追加一轮 TSan 并自动识别重试。
+- **主机编译 HAL 薄包装层**（2026-12-05）：`AuradspEngine.cpp` 只依赖标准库、
+  引擎 C 头和 `<android/log.h>`，垫片日志头即可用 g++ 编译并直连引擎产物
+  （MinGW 的 `-lauradsp_engine` 解析到导入库；垫片的 format 属性要写
+  `gnu_printf`，`printf` 方言不认 `%zu`）。运行时把引擎目录放进 PATH。
+  常驻门禁见 `test/smoke/smoke_android_hal_engine_host.py`。
+- **registrar（`AidlEffectBase.cpp`）也能在主机上编译运行**（2026-12-05）：它只依赖
+  AIDL 生成头、libfmq、ndk binder，三样都能用垫片头替掉——`test/smoke/
+  smoke_android_hal_lock_model.py` 内嵌 23 个垫片头与驱动，真实源码一字不改，
+  反向对照在运行时用 `git show 8088d9ca:…` 取修复前源码编第二份。写垫片要照真实
+  源码的语义，不能凭印象：`EventFlag::wait` 一进入就清掉等待位
+  （`atomic_fetch_and(~mask)`），我先按「不清位」写了一版，核对 vendored
+  `EventFlag.cpp` 才改对。AOSP 框架侧的同步流程见计划 §8 T5 小节的事实 2。
+- **在 Android 16 上用 root `app_process` 跑探针**（2026-12-06 实测）：正确形式是
+  `CLASSPATH=<dex> app_process /system/bin <Class> <args>`（dex 用 d8 `--min-api 26` 生成）；
+  写成 `app_process -cp …` 会在 `AndroidRuntime::startReg` 的 `FindClass` 待处理异常处
+  abort（tombstone 里是 `ClassNotFoundException: <Class>`，别误判成 SELinux/ART 限制）。
+  探针可反射 hidden `AudioEffect(UUID,UUID,priority,session)`：对同一 type/impl/session
+  建**第二个句柄**会共享同一效果模块，`setEnabled(false)` 能让框架走
+  `disable→STOPPED→EFFECT_CMD_RESET`——这是真机验证「reset 后重放参数」的可复用触发法
+  （HAL 侧应出现 `command: 2` 与 `reset: engine recreated, replayed N/N params`）。
 
 - **插件扫描目录（P-042 定论）**：目录单源 = `config.pluginScanDirs`
   （path/enabled/builtin）+ `pluginScanDirsSeeded` 一次性播种平台目录

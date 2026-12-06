@@ -125,12 +125,18 @@ void main() {
       expect(convLat.estimated, isTrue);
       expect(convLat.mode, LatencyMode.estimated);
 
-      // Limiter 开启时，实时推算 1.5ms 前瞻
+      // Limiter 开启且未开前瞻时为 0.0ms 实时模式；开前瞻后推算 1.5ms
       model.limiterOn = true;
-      final limitLat = model.componentLatency('limiter');
-      expect(limitLat.ms, 1.5);
-      expect(limitLat.estimated, isTrue);
-      expect(limitLat.mode, LatencyMode.estimated);
+      final limitZero = model.componentLatency('limiter');
+      expect(limitZero.ms, 0.0);
+      expect(limitZero.estimated, isFalse);
+      expect(limitZero.mode, LatencyMode.zero);
+
+      model.limiterLookahead = true;
+      final limitLook = model.componentLatency('limiter');
+      expect(limitLook.ms, 1.5);
+      expect(limitLook.estimated, isTrue);
+      expect(limitLook.mode, LatencyMode.estimated);
 
       // Spatial 开启时，诚实零算法延迟（近耳直达实时输出）
       model.spatialOn = true;

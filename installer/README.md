@@ -4,7 +4,7 @@
 
 本项目目录汇总了 AuraDSP 面向所有支持平台的安装包制作、打包脚本、元数据管理，以及**自主研发的 Windows 安装向导子项目**。所有发行产物均遵循统一的工程标准，最终成果集中输出至根目录下的 `dist/` 目录。
 
-> **当前状态（2026-11-20）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、仅 Win+Linux、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**双侧均已落地到「拉取即可构建发行包」**：Linux 入口 `linux/pack.sh --build`（一键：引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 打包入口 `windows/pack.py`（CLI 契约不变，实现见 `packkit/windows/`）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→Setup 自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。未决外部项：Windows 驱动正式签名（Attestation/EV，现为测试签名，见 05 号规划风险项）。
+> **当前状态（2026-12-04）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**三侧均已落地到「拉取即可构建发行包」**：Linux 入口 `linux/pack.sh --build`（一键：引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 打包入口 `windows/pack.py`（CLI 契约不变，实现见 `packkit/windows/`）；Android 入口 `android/pack.py`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。未决外部项：Windows 驱动正式签名（Attestation/EV，现为测试签名，见 05 号规划风险项）；Android 真机安装/播放验收暂未接入 CI（2026-12-04 裁定）。
 
 ---
 
@@ -14,8 +14,8 @@
 installer/
 ├── README.md                      # 本文档：发行与安装工程总纲
 ├── release.py                     # 统一发布编排（预检→构建→分档打包→交付归集；本轮不发布）
-├── packkit/                       # 打包工具链内核（平台无关内核 + windows/ + linux/ 平台层，见 docs/07）
-├── tests/                         # packkit 内核单测（windows 与 linux 两层，CI 同跑）
+├── packkit/                       # 打包工具链内核（平台无关内核 + windows/ + linux/ + android/ 平台层，见 docs/07）
+├── tests/                         # packkit 内核单测（windows/linux/android 三层，CI 同跑）
 ├── docs/                          # 详细架构与技术设计文档
 │   ├── 01_distribution_architecture.md   # 发行架构总纲与跨平台分发规范
 │   ├── 02_windows_installer_design.md     # 自研 Windows 安装程序设计方案
@@ -54,8 +54,10 @@ installer/
 │   │   └── README.md
 │   └── snap/                      # Snapcraft (Snap 商店预留)
 │       └── README.md
-├── android/                       # Android 发行套件 (APK / AAB)
-│   └── README.md                  # 移动端签名、分包与产物输出规格
+├── android/                       # Android 发行套件 (APK / AAB / KSU)
+│   ├── README.md                  # 移动端签名、分包与产物输出规格
+│   ├── pack.py                    # Android 打包 CLI 薄壳（实现见 packkit/android）
+│   └── pack.sh                    # 转发壳：bash pack.sh 命令行与 pack.py 一致
 └── macos/                         # macOS 发行套件 (.app / DMG)
     └── README.md                  # 桌面端公证、代码签名与 DMG 制作规范
 ```
@@ -74,8 +76,10 @@ installer/
 | **Linux x64** | **AppImage** | `dist/AuraDSP-v<ver>-x86_64.AppImage` | 通用独立单文件运行包，针对 PipeWire/PulseAudio 解耦优化，跨主流发行版免安装 |
 | **Linux x64** | *Flatpak (预留)* | `dist/org.auradsp.AuraDSP.flatpak` | 沙盒化现代应用分发，Flathub 官方上架标准 |
 | **Linux x64** | *Snap (预留)* | `dist/auradsp_<ver>_amd64.snap` | Canonical Ubuntu 软件商店集成分发 |
-| **Android** | **Release APK** | `dist/AuraDSP-v<ver>-android-universal.apk` | 手机与车载系统侧载安装包 (也可按 ABI 切分 arm64-v8a) |
+| **Android** | **Release APK（split）** | `dist/AuraDSP-v<ver>-android-arm64-v8a.apk` / `-armeabi-v7a.apk` | 按 ABI 切分的侧载包，主流真机与老设备各取所需 |
+| **Android** | **Release APK（universal）** | `dist/AuraDSP-v<ver>-android-universal.apk` | 手机与车载系统通用侧载安装包 |
 | **Android** | **App Bundle** | `dist/AuraDSP-v<ver>.aab` | Google Play 官方分发包 |
+| **Android** | **KSU 模块** | `dist/AuraDSP-KSU-v<module_ver>-code<code>.zip` | Root 模式效果库注册（可选件，版本线取自 `core/android/ksu_module/module.prop`） |
 | **macOS** | **DMG 镜像** | `dist/AuraDSP-v<ver>-macOS.dmg` | 包含已签名公证的 `AuraDSP.app` 与 `/Applications` 软链接 |
 
 ---
@@ -97,13 +101,18 @@ installer/
 ### 发布入口（2026-11-20 收敛）
 
 - **单平台打包**：`python installer/windows/pack.py ...` / `python installer/linux/pack.py ...`
-  （或历史入口 `bash installer/linux/pack.sh ...`），命令行契约不变。
-- **一轮完整交付**：`python installer/release.py [--platform windows|linux] --round <NN>`
+  / `python installer/android/pack.py ...`
+  （或历史入口 `bash installer/linux/pack.sh ...`、`bash installer/android/pack.sh ...`），命令行契约不变。
+- **一轮完整交付**：`python installer/release.py [--platform windows|linux|android] --round <NN>`
   —— 预检门禁 → 分档打包 → 归集 `deliver-r<NN>/` → 大写哈希清单 + 说明卡 →
   平台自检。`--plan` 只读，`--dry-run` 只做资产探测。
   - Windows：**light 先、full 后**，四件（Setup/Full/Light/Driver）；
   - Linux：四件（deb / 驱动 deb / AppImage / tar.gz），**单档位**——
-    产物名不含档位后缀，两档会互相覆盖（`release.py` 直接拒绝）。
+    产物名不含档位后缀，两档会互相覆盖（`release.py` 直接拒绝）；
+  - Android：**单档位 `release`**，一次出 split APK（arm64-v8a / armeabi-v7a）
+    + universal APK + AAB + 可选 KSU 模块；`--android-ksu auto|require|skip`
+    控制 KSU（默认有 HAL 效果库就打包）；签名走 `AURADSP_KEYSTORE*` 四环境变量，
+    缺一即回退 debug 并只告警，`--sign` 在 Android 上会被明确拒绝。
 - **发布未接线**：`--publish` 会明确失败。本轮（2026-11-20）只落工具，不产出、不上传、不投放。
 - **进度小窗**：`release.py` 与单平台 pack、测试 runner 默认打开进度小窗（`tools/bin/progress_ui.py`），`--no-progress-ui` 或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`）不开窗。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。

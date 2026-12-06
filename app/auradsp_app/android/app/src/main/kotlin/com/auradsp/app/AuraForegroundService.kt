@@ -150,15 +150,21 @@ class AuraForegroundService : Service() {
         }
 
         fun stopCapture(context: Context) {
+            if (!running && !capturing && !engaged) return
             val intent = Intent(context, AuraForegroundService::class.java).apply {
                 action = ACTION_STOP_CAPTURE
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (_: IllegalStateException) {
+                // Service not active while app is backgrounded.
+            }
         }
     }
 
     private var captureThread: Thread? = null
     private var projection: MediaProjection? = null
+    private val releaseLock = Any()
     private var recorder: AudioRecord? = null
     private var track: AudioTrack? = null
 
@@ -183,30 +189,45 @@ class AuraForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val wasRunning = running
+        // Mark active and satisfy startForeground() on every path before returning.
+        running = true
         when (intent?.action) {
             ACTION_STOP -> {
-                if (capturing) {
-                    // 捕获中不能整体停服务：降级为保活，音频继续。
+                if (capturing || engaged) {
+                    // 捕获/启动占用中不能整体停服务：降级为保活，音频继续。
                     promoteForeground(capturingService = false)
                 } else {
+                    if (!wasRunning) promoteForeground(capturingService = false)
+                    running = false
                     stopSelf()
                     return START_NOT_STICKY
                 }
             }
 
-            ACTION_STOP_CAPTURE -> stopCaptureInternal(error = null)
+            ACTION_STOP_CAPTURE -> {
+                if (!wasRunning) promoteForeground(capturingService = false)
+                stopCaptureInternal(error = null)
+            }
 
-            ACTION_START_CAPTURE -> startCaptureInternal(intent)
+            ACTION_START_CAPTURE -> startCaptureInternal(intent, wasRunning = wasRunning)
 
             else -> promoteForeground(capturingService = capturing)
         }
-        running = true
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         running = false
-        stopCaptureInternal(error = null)
+        if (capturing || engaged || projection != null || captureThread != null ||
+            recorder != null || track != null
+        ) {
+            stopCaptureInternal(error = null)
+        } else {
+            releaseDevices()
+            ExclusiveAudio.restore(this)
+            exclusive = false
+        }
         super.onDestroy()
     }
 
@@ -286,7 +307,16 @@ class AuraForegroundService : Service() {
             // 个别 OEM 会拒 mediaProjection 类型；退回纯保活类型，至少别把服务起崩。
             // 捕获随后会在 getMediaProjection 处以明确错误失败，不会假装成功。
             try {
-                startForeground(NOTIFICATION_ID, buildNotification(false))
+                val fallback = buildNotification(false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        fallback,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, fallback)
+                }
             } catch (_: Exception) {
             }
         }
@@ -294,12 +324,15 @@ class AuraForegroundService : Service() {
 
     /* ------------------------------------------------------------ 捕获启动 */
 
-    private fun startCaptureInternal(intent: Intent) {
+    private fun startCaptureInternal(intent: Intent, wasRunning: Boolean) {
         // 先停旧的一轮（用户可能连点），再起新的
         stopCaptureInternal(error = null)
+        // startForegroundService 启动本服务时先入前台保活态，确保后续早退也不会触发超时崩溃。
+        if (!wasRunning) promoteForeground(capturingService = false)
         // 从这一刻起服务不许被「回到前台」停掉：授权已给，泵马上就起
         engaged = true
         internalStop = false
+        val stopWhenIdle = !wasRunning
 
         val handle = intent.getLongExtra(EXTRA_HANDLE, 0L)
         val frames = intent.getIntExtra(EXTRA_FRAMES, 256)
@@ -311,11 +344,11 @@ class AuraForegroundService : Service() {
         val uids = intent.getIntArrayExtra(EXTRA_UIDS) ?: intArrayOf()
 
         if (handle == 0L || resultData == null) {
-            fail("bad_args", keepForeground = false)
+            fail("bad_args", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            fail("unsupported_api", keepForeground = false)
+            fail("unsupported_api", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
         // 播放捕获在系统眼里就是录音：没有 RECORD_AUDIO 时 AudioRecord 不会抛
@@ -323,7 +356,7 @@ class AuraForegroundService : Service() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            fail("mic_denied", keepForeground = false)
+            fail("mic_denied", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
 
@@ -333,19 +366,19 @@ class AuraForegroundService : Service() {
         val mp = try {
             manager.getMediaProjection(resultCode, resultData)
         } catch (e: Exception) {
-            fail("projection_denied: ${e.message}", keepForeground = false)
+            fail("projection_denied: ${e.message}", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
         if (mp == null) {
-            fail("projection_denied", keepForeground = false)
+            fail("projection_denied", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
         projection = mp
         // 用户从系统 UI 撤销投射时，系统回调这里；必须尽早注册
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                // 主动 stop() 的回调不再当作「系统撤销」上报（见 internalStop）。
-                if (internalStop) return
+                // 忽略主动停止或已被新一轮取代的旧 projection 回调。
+                if (internalStop || projection !== mp) return
                 stopCaptureInternal(error = "projection_stopped")
             }
         }, Handler(Looper.getMainLooper()))
@@ -362,43 +395,52 @@ class AuraForegroundService : Service() {
                 "channels=$channels uids=${uids.joinToString(",") { it.toString() }}",
         )
         if (channels != 2) {
-            fail("engine_channels_$channels", keepForeground = false)
+            releaseSetupResources(mp, null, null)
+            fail("engine_channels_$channels", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
 
-        // 3) 独占决策（2026-12-04 二修）：输出流由 Dart 侧按
-        // notification → alarm 的优先级选好；授权期间环境可能变化，
-        // 这里再核对一次。不满足就拒绝启动，绝不回退混音。
+        // 3) 独占决策（2026-12-04 二修 + 竞态重判）：输出流可能在投射弹窗期间因 DND
+        // 切换而失效，这里先校验 canExclusive 再实时重新选取可用流（如 notification→alarm）。
         val exclusiveRequested = muteMedia &&
             (output == "notification" || output == "alarm")
-        var exclusiveOutput = exclusiveRequested && ExclusiveAudio.canExclusive(this)
+        val resolvedOutput = if (exclusiveRequested && ExclusiveAudio.canExclusive(this)) {
+            ExclusiveAudio.chooseOutput(this)
+        } else {
+            null
+        }
+        val exclusiveOutput = exclusiveRequested && resolvedOutput != null
+        val activeOutput = resolvedOutput ?: output
         if (exclusiveRequested && !exclusiveOutput) {
             Log.w(TAG, "exclusive preconditions not met; refusing to start")
-            fail("exclusive_unavailable", keepForeground = false)
+            releaseSetupResources(mp, null, null)
+            fail("exclusive_unavailable", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
 
         // 4) 建 AudioRecord / AudioTrack
-        val record: AudioRecord
-        val out: AudioTrack
+        var record: AudioRecord? = null
+        var out: AudioTrack? = null
         try {
             record = buildRecorder(mp, sampleRate, frames, uids)
             out = buildTrack(
                 sampleRate,
                 frames,
-                notification = exclusiveOutput && output == "notification",
-                alarm = exclusiveOutput && output == "alarm",
+                notification = exclusiveOutput && activeOutput == "notification",
+                alarm = exclusiveOutput && activeOutput == "alarm",
             )
         } catch (e: Exception) {
-            fail("audio_device: ${e.message}", keepForeground = false)
+            releaseSetupResources(mp, record, out)
+            fail("audio_device: ${e.message}", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
 
         // 5) 压零媒体流（通知流路径同时镜像通知音量）。失败则拒绝启动
         // ——回退混音意味着原声+处理声重叠（双重音频），必须如实报错。
-        if (exclusiveOutput && !ExclusiveAudio.mute(this, output)) {
+        if (exclusiveOutput && !ExclusiveAudio.mute(this, activeOutput)) {
             Log.w(TAG, "exclusive mute failed; refusing mixing fallback")
-            fail("exclusive_mute_failed", keepForeground = false)
+            releaseSetupResources(mp, record, out)
+            fail("exclusive_mute_failed", keepForeground = false, stopWhenIdle = stopWhenIdle)
             return
         }
         exclusive = exclusiveOutput
@@ -425,17 +467,12 @@ class AuraForegroundService : Service() {
                 var blocks = 0
                 var lastGuardMs = 0L
                 while (generation == myGen && !Thread.currentThread().isInterrupted) {
-                    // 独占守护（≈1s 一次，不走 RT 关键路径）：通知流被系统
-                    // 静音 / 音量不可写 → 恢复原音量并停止捕获（继续跑就是
-                    // 原声与处理声重叠）；用户按音量键 → 增量镜像到通知流
-                    // 再压回 0（音量键调"处理音"的直觉）。
+                    // 独占守护（200ms 周期）：及时收敛 DND/音量滑到 0 及背景按键引起的双音频窗。
                     if (exclusive) {
                         val nowMs = SystemClock.uptimeMillis()
-                        if (nowMs - lastGuardMs >= 1000) {
+                        if (nowMs - lastGuardMs >= 200) {
                             lastGuardMs = nowMs
-                            if (!ExclusiveAudio.maintain(this, output)) {
-                                exclusive = false
-                                publishState(false, "exclusive_lost")
+                            if (!ExclusiveAudio.maintain(this, activeOutput)) {
                                 stopCaptureInternal(error = "exclusive_lost")
                                 return@Thread
                             }
@@ -497,7 +534,18 @@ class AuraForegroundService : Service() {
                     }
                     outBuf.position(0)
                     outBuf.limit(outBytes)
-                    out.write(outBuf, outBytes, AudioTrack.WRITE_BLOCKING)
+                    val written = out.write(outBuf, outBytes, AudioTrack.WRITE_BLOCKING)
+                    if (written < 0) {
+                        if (generation == myGen) {
+                            val err = if (written == AudioTrack.ERROR_DEAD_OBJECT) {
+                                "track_dead"
+                            } else {
+                                "write_error_$written"
+                            }
+                            stopCaptureInternal(error = err)
+                        }
+                        break
+                    }
                 }
             } catch (e: Throwable) {
                 if (generation == myGen) {
@@ -639,6 +687,8 @@ class AuraForegroundService : Service() {
         internalStop = true
         engaged = false
         generation += 1 // 让旧线程看到换代并退出
+        // 先 stop/flush 解除 read/write 阻塞，再 join 泵线程，最后释放 native 句柄
+        stopDevices()
         val thread = captureThread
         captureThread = null
         if (thread != null && thread != Thread.currentThread()) {
@@ -674,44 +724,97 @@ class AuraForegroundService : Service() {
         return peak
     }
 
-    private fun releaseDevices() {        val r = recorder
-        recorder = null
-        if (r != null) {
-            try {
-                if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
-            } catch (_: Exception) {
+    private fun releaseSetupResources(
+        mp: MediaProjection?,
+        record: AudioRecord?,
+        out: AudioTrack?,
+    ) {
+        internalStop = true
+        if (projection === mp) projection = null
+        try {
+            record?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            out?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            mp?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopDevices() {
+        synchronized(releaseLock) {
+            val r = recorder
+            if (r != null) {
+                try {
+                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
+                } catch (_: Exception) {
+                }
             }
-            try {
-                r.release()
-            } catch (_: Exception) {
+            val t = track
+            if (t != null) {
+                try {
+                    t.pause()
+                    t.flush()
+                } catch (_: Exception) {
+                }
             }
         }
-        val t = track
-        track = null
-        if (t != null) {
-            try {
-                t.pause()
-                t.flush()
-            } catch (_: Exception) {
+    }
+
+    private fun releaseDevices() {
+        synchronized(releaseLock) {
+            val r = recorder
+            recorder = null
+            if (r != null) {
+                try {
+                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    r.release()
+                } catch (_: Exception) {
+                }
             }
-            try {
-                t.release()
-            } catch (_: Exception) {
+            val t = track
+            track = null
+            if (t != null) {
+                try {
+                    t.pause()
+                    t.flush()
+                } catch (_: Exception) {
+                }
+                try {
+                    t.release()
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
     private fun postError(msg: String) = publishState(false, msg)
 
-    private fun fail(code: String, keepForeground: Boolean) {
+    private fun fail(
+        code: String,
+        keepForeground: Boolean,
+        stopWhenIdle: Boolean = false,
+    ) {
         Log.w(TAG, "capture failed: $code")
         engaged = false
         if (keepForeground) {
             publishState(false, code)
         } else {
-            // 起不来就别挂着「处理中」的通知：退回保活态并如实上报
+            // 起不来就别挂着「处理中」的通知：退回保活态（或停止自清）并如实上报
             postError(code)
-            if (running) promoteForeground(capturingService = false)
+            if (stopWhenIdle) {
+                running = false
+                stopSelf()
+            } else if (running) {
+                promoteForeground(capturingService = false)
+            }
         }
     }
 }

@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Android 发版工程化静态契约门禁（M-A5，2026-12-04）。
+
+只扫源码/工作流/忽略规则，不构建、不连设备、不需要 Android SDK：
+
+1. `installer/android/pack.py` / `pack.sh` 是薄入口，实现收在
+   `installer/packkit/android/`（与 Windows/Linux 同分层）；
+2. 命名真相源给出五类产物名，KSU 版本取自 module.prop；
+3. 16KB 页对齐 / 必需 `.so` / KSU zip 结构校验仍是硬门禁；
+4. 签名四环境变量口径固定，缺密钥只告警（用户 2026-12-04 裁定）；
+5. `release.py --platform android` 与 `test/runner.py --android` 已接线；
+6. CI J9 真的构建 split/universal/AAB 并归集上传，而不是只编 debug；
+7. `.gitignore` 挡住 keystore/jks/key.properties。
+
+任意平台可跑。
+"""
+
+import os
+import re
+import struct
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+INSTALLER = os.path.join(ROOT, "installer")
+if INSTALLER not in sys.path:
+    sys.path.insert(0, INSTALLER)
+
+from packkit import naming  # noqa: E402
+from packkit.android import artifacts, signing  # noqa: E402
+
+PACK_PY = os.path.join(INSTALLER, "android", "pack.py")
+PACK_SH = os.path.join(INSTALLER, "android", "pack.sh")
+PACKKIT_ANDROID = os.path.join(INSTALLER, "packkit", "android")
+CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
+RUNNER = os.path.join(ROOT, "test", "runner.py")
+GITIGNORE = os.path.join(ROOT, ".gitignore")
+
+FAILURES = []
+
+
+def check(label, ok, detail=""):
+    if ok:
+        print(f"  PASS {label}")
+    else:
+        FAILURES.append(label)
+        print(f"  FAIL {label} {detail}")
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def job_block(text, job):
+    m = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  [a-z]|\Z)",
+                  text, re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def make_elf64(p_align):
+    """最小可解析 ELF64：一个 PT_LOAD，p_align 由参数指定。"""
+    ehdr = bytearray(64)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4] = 2          # ELFCLASS64
+    ehdr[5] = 1          # little endian
+    struct.pack_into("<Q", ehdr, 0x20, 64)   # e_phoff
+    struct.pack_into("<H", ehdr, 0x36, 56)   # e_phentsize
+    struct.pack_into("<H", ehdr, 0x38, 1)    # e_phnum
+    phdr = bytearray(56)
+    struct.pack_into("<I", phdr, 0, 1)       # PT_LOAD
+    struct.pack_into("<Q", phdr, 48, p_align)
+    return bytes(ehdr + phdr)
+
+
+def main():
+    # ---- 入口与分层 ----
+    print("== 入口与分层 ==")
+    check("installer/android/pack.py 存在", os.path.isfile(PACK_PY))
+    check("installer/android/pack.sh 存在", os.path.isfile(PACK_SH))
+    for name in ("__init__.py", "build.py", "signing.py", "artifacts.py",
+                 "cli.py", "release_plan.py"):
+        path = os.path.join(PACKKIT_ANDROID, name)
+        check(f"packkit/android/{name} 存在", os.path.isfile(path))
+
+    if os.path.isfile(PACK_PY):
+        pack_text = read(PACK_PY)
+        check("pack.py 是薄入口（导入 packkit.android.cli.main）",
+              "from packkit.android.cli import main" in pack_text
+              and "raise SystemExit(main(" in pack_text)
+    if os.path.isfile(PACK_SH):
+        sh_text = read(PACK_SH)
+        check("pack.sh 转发到 pack.py",
+              "exec" in sh_text and "pack.py" in sh_text)
+
+    # ---- 命名真相源 ----
+    print("== 命名真相源 ==")
+    check("ANDROID_MODES 覆盖五类产物",
+          naming.ANDROID_MODES == ("arm64-v8a", "armeabi-v7a", "universal",
+                                   "aab", "ksu"),
+          f"actual={naming.ANDROID_MODES}")
+    names = naming.AndroidArtifactNames(
+        version="0.1.0", tag="v0.1.0", module_version="v0.5.8",
+        module_code="13")
+    expected = {
+        "arm64-v8a": "AuraDSP-v0.1.0-android-arm64-v8a.apk",
+        "armeabi-v7a": "AuraDSP-v0.1.0-android-armeabi-v7a.apk",
+        "universal": "AuraDSP-v0.1.0-android-universal.apk",
+        "aab": "AuraDSP-v0.1.0.aab",
+        "ksu": "AuraDSP-KSU-v0.5.8-code13.zip",
+    }
+    for mode, want in expected.items():
+        check(f"产物名 {mode}", names.build(mode) == want,
+              f"actual={names.build(mode)}")
+        check(f"交付名 {mode} = 构建名", names.delivery(mode) == want)
+
+    # ---- 结构校验口径 ----
+    print("== 结构校验口径 ==")
+    check("16KB 页对齐下限", artifacts.MIN_PAGE_ALIGN == 0x4000)
+    for lib in ("libauradsp_engine.so", "libauradsp_audio.so",
+                "libauradsp_projectm_bridge.so"):
+        check(f"必需库 {lib}", lib in artifacts.REQUIRED_LIBS)
+    check("KSU zip 必含 files/libauradsp_effect.so",
+          "files/libauradsp_effect.so" in artifacts.KSU_REQUIRED_ENTRIES)
+
+    ok_elf = make_elf64(0x4000)
+    check("ELF 16KB 对齐可解析",
+          artifacts.elf_load_alignments(ok_elf) == [0x4000])
+    bad_elf = make_elf64(0x1000)
+    check("ELF 4KB 对齐被识别为不合格",
+          min(artifacts.elf_load_alignments(bad_elf)) < artifacts.MIN_PAGE_ALIGN)
+
+    # ---- 签名口径 ----
+    print("== 签名口径 ==")
+    check("签名四环境变量固定",
+          signing.SIGNING_ENV_VARS == (
+              "AURADSP_KEYSTORE", "AURADSP_KEYSTORE_PASSWORD",
+              "AURADSP_KEY_ALIAS", "AURADSP_KEY_PASSWORD"))
+    complete, missing = signing.signing_env_status({})
+    check("空环境判定为缺密钥（回退 debug，不阻塞）",
+          not complete and missing == list(signing.SIGNING_ENV_VARS))
+    complete, missing = signing.signing_env_status({
+        "AURADSP_KEYSTORE": "x", "AURADSP_KEYSTORE_PASSWORD": "x",
+        "AURADSP_KEY_ALIAS": "x", "AURADSP_KEY_PASSWORD": "x"})
+    check("四变量齐备判定为正式签名", complete and not missing)
+
+    # ---- 发布编排与 runner 接线 ----
+    print("== 发布编排与 runner 接线 ==")
+    release_text = read(os.path.join(INSTALLER, "release.py"))
+    check("release.py 接受 --platform android",
+          re.search(r'"android"', release_text) is not None
+          and "packkit.android.release_plan" in release_text)
+    runner_text = read(RUNNER)
+    check("runner 提供 --android 静态契约分组",
+          '"--android"' in runner_text and "ANDROID_SMOKES" in runner_text)
+    check("runner 的 ANDROID_SMOKES 包含本门禁",
+          "smoke_android_installer_contract.py" in runner_text)
+
+    # ---- CI J9 ----
+    print("== CI J9 ==")
+    ci_text = read(CI)
+    j9 = job_block(ci_text, "build-app-android")
+    check("J9 build-app-android 存在", bool(j9))
+    if j9:
+        check("J9 构建 split APK",
+              "flutter build apk --release" in j9
+              and "--split-per-abi" in j9)
+        check("J9 构建 universal APK",
+              re.search(r"flutter build apk --release(?:\s|$)", j9, re.M)
+              is not None)
+        check("J9 构建 AAB",
+              "flutter build appbundle --release" in j9)
+        check("J9 带 --no-tree-shake-icons",
+              j9.count("--no-tree-shake-icons") >= 3)
+        check("J9 跑 Android 打包/结构/验签入口",
+              "installer/android/pack.py" in j9)
+        check("J9 跑 Android 平台层单测",
+              "installer/tests/test_android_pack_unit.py" in j9)
+        check("J9 不依赖已损坏的 setup-android action",
+              not re.search(r"uses:\s*android-actions/setup-android", j9))
+        check("J9 上传产物且保留期 7 天",
+              "actions/upload-artifact" in j9
+              and "retention-days: 7" in j9)
+
+    # ---- 私钥忽略 ----
+    print("== 私钥忽略 ==")
+    gitignore = read(GITIGNORE)
+    for pattern in ("*.keystore", "*.jks", "key.properties"):
+        check(f".gitignore 忽略 {pattern}",
+              any(line.strip() == pattern
+                  for line in gitignore.splitlines()))
+
+    if FAILURES:
+        print(f"\nsmoke_android_installer_contract: {len(FAILURES)} FAIL")
+        return 1
+    print("\nsmoke_android_installer_contract: all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

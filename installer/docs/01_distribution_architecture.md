@@ -4,9 +4,9 @@
 
 > **发布规范总则（2026-11-06 owner 裁定，本文件为其落点）**
 > - **版本号**：格式 `vXX.XX.X`——主版本、次版本各最多两位数，修订号一位起；**首个正式版本为 v0.1.0**（此前 0.5.0 为开发期内部版本，不再沿用）。
-> - **平台范围**：当前发行仅含 **Windows + Linux** 桌面；Android / macOS 为后续阶段（规格预留，不阻塞当前发行）。
+> - **平台范围**：发行平台为 **Windows + Linux + Android**；Android 发版工具链已于 2026-12-04 落地（真机验收待做），macOS 仍为规格预留（不阻塞当前发行）。
 > - **发行分支**：正式发行**只能从 `main` 分支构建**（开发走 `feature/* → dev → main` 单向合并，见 AGENT.md 分支策略）。
-> - **发行门禁**：构建发行前，CI 八 job、双平台冒烟与 Dart 单测必须全绿；任一红灯不得发行。
+> - **发行门禁**：构建发行前，CI 十一个 job、各平台冒烟与 Dart 单测必须全绿；任一红灯不得发行。
 > - **完整发行**：每个平台必须同时具备三件——**驱动包、便携包、正式安装包**（构成见 §2.3），缺一不算完整发行。
 > - **前置条件**：`installer/` 子项目（打包工具链与各平台安装包实现）完善后方可首发；Linux 部分已于 2026-11-06 落地（见 `installer/linux/pack.sh` 与 05 号设计规划），Windows 部分按 02 号设计推进。
 > - **资源包独立发行（2026-11-06 owner 裁定）**：资源包与软件本体**分开发行、独立版本线**——资源包版本从 `0.0.1` 起、tag 为 `resources-v{版本}`（与本体 `v{版本}` 严格区分，见 §2.4）；本体发版**不重复附带**资源包，仅当资源内容真有变更时才发新的资源包版本。
@@ -84,9 +84,11 @@ auradsp_{VERSION}_{BUILD}_amd64.deb         # Linux Debian/Ubuntu APT 包
 AuraDSP-v{VERSION}-x86_64.AppImage          # Linux 64位通用 AppImage
 org.auradsp.AuraDSP-{VERSION}.flatpak       # Linux Flatpak 商店包（预留）
 auradsp_{VERSION}_amd64.snap                # Linux Snap 商店包（预留）
-AuraDSP-v{VERSION}-android-arm64-v8a.apk    # Android 64位真机包
+AuraDSP-v{VERSION}-android-arm64-v8a.apk    # Android 64位真机包（split）
+AuraDSP-v{VERSION}-android-armeabi-v7a.apk  # Android 32位兼容包（split）
 AuraDSP-v{VERSION}-android-universal.apk    # Android 全架构通用包
 AuraDSP-v{VERSION}.aab                      # Android Google Play 商店包
+AuraDSP-KSU-v{MODULE_VERSION}-code{CODE}.zip # Android KSU 模块（独立版本线）
 AuraDSP-v{VERSION}-macOS-Universal.dmg      # macOS 通用架构 DMG 安装镜像
 AuraDSP-Driver-x64-v{VERSION}.zip           # Windows 驱动包（AuraVAIO 驱动 + install_driver.ps1）
 auradsp-driver-loopback_{VERSION}_all.deb   # Linux 驱动包（snd-aloop 自启配置，见 03 §6）
@@ -99,6 +101,11 @@ AuraDSP-Linux-x64-v{VERSION}.tar.gz         # Linux 便携包（AppImage 的等�
 | :--- | :--- | :--- | :--- |
 | Windows | `AuraDSP-Driver-x64-v{VERSION}.zip`（AuraVAIO 驱动 + `install_driver.ps1`，含 DRV 规约残留清理） | `AuraDSP-Windows-x64-v{VERSION}.zip`（绿色包） | `AuraDSP-Setup-x64-v{VERSION}.exe`（自研安装向导，见 02） |
 | Linux | `auradsp-driver-loopback_{VERSION}_all.deb`（snd-aloop 模块自启 + 参数配置，见 03 §6） | `AuraDSP-v{VERSION}-x86_64.AppImage` + `AuraDSP-Linux-x64-v{VERSION}.tar.gz` | `auradsp_{VERSION}_amd64.deb`（见 03 §2） |
+
+Android 不套用桌面「驱动包 + 便携包 + 安装包」三件式：一次 `release` 档位
+产出 split APK（arm64-v8a / armeabi-v7a）+ universal APK + AAB，KSU 模块
+（`AuraDSP-KSU-v{MODULE_VERSION}-code{CODE}.zip`）按 HAL 效果库是否在位可选
+附带。KSU 版本线取自 `core/android/ksu_module/module.prop`，与本体版本独立。
 
 资源包（§2.4 / §4）独立发行，不随本体 Release 重复附带，不计入三件构成；本体 Release 说明中必须写明配套资源包的版本、下载地址与校验值（引用契约见 §4）。
 
@@ -156,15 +163,15 @@ AuraDSP 包含较为庞大的声学核心资源库（DDC 耳机校准曲线、IR
 | :--- | :--- | :--- | :--- |
 | **package-windows** | `windows-latest` | `python installer/windows/pack.py` | `dist/AuraDSP-Windows-*.zip`, `dist/AuraDSP-Setup-*.exe` |
 | **package-linux** | `ubuntu-22.04` | `bash installer/linux/pack.sh` | `dist/*.deb`, `dist/*.AppImage` |
-| **package-android** | `ubuntu-latest` | `bash installer/android/pack.sh` | `dist/*.apk`, `dist/*.aab` |
+| **package-android** | `ubuntu-latest` | `python3 installer/android/pack.py`（J9 `build-app-android`） | `dist/android/*.apk`, `dist/android/*.aab`, `dist/android/SHA256SUMS.txt`, `dist/android/android-manifest.txt` |
 | **package-macos** | `macos-latest` | `bash installer/macos/pack.sh` | `dist/*.dmg` |
 | **release-publish** | `ubuntu-latest` | 汇集全部 Artifacts 并生成 `SHA256SUMS.txt` | 自动发布到 GitHub Release |
 
 **发行门禁（与发布总则一致，CI 流水线必须强制）**：
 
 1. 发行构建只接受 `main` 分支上、且标签为 `vXX.XX.X` 格式的提交；标签版本必须与 `pubspec.yaml` 一致（由 version_resolver 校验，不一致即中止）。
-2. 触发发行前，该提交的 CI 八 job 必须全绿（success），且双平台冒烟（Windows 全量 / Linux 口径）与 Dart 单测无 FAIL。
-3. 每平台三件产物（§2.3）齐备且通过 `dist_manifest.py --check` 与 SHA256 清单校验后，才允许 publish 到 GitHub Release。
+2. 触发发行前，该提交的 CI 十一个 job 必须全绿（success），且各平台冒烟（Windows 全量 / Linux 口径 / Android 静态契约）与 Dart 单测无 FAIL。
+3. 每平台产物齐备且通过 `dist_manifest.py --check` 与 SHA256 清单校验后，才允许 publish 到 GitHub Release；Android 的完整交付为 split APK ×2 + universal APK + AAB（KSU 模块可选）。
 
 **存储与配额注记（勿混淆）**：GitHub Release 资产与 Actions artifacts 是两套独立存储，互不占用——
 - **Release 资产**：单个文件 <2 GiB、单个 Release 最多 1000 个资产，**总容量与下载带宽官方明确不限**。资源包按 §2.4 独立发 Release，不受 artifacts 配额影响，本体发版不重复附带它纯粹是为省带宽与用户下载量，不是空间不够。
