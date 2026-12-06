@@ -16,6 +16,9 @@ AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以�
   W6 4 声道按全宽处理，外来 2 声道 pending 不把它收窄
   W7 reset() 销毁重建后重新钉死（否则新句柄回到 2 声道，只处理前半）
   W8 close 之后直通；W9 声道参数与打开宽度不符时直通；W10 异址 in/out
+  W11 reset 销毁重建后按参数影子重放（BassBoost 增益与 eq.enable 回读不变；
+      影子按 id 去重、保留首次出现顺序、只记成功写入；T6）
+  W12 未 open / close 后返回 -120 dBFS 静音帧，reset 清掉旧 viz 缓存（T8）
   R  反向对照：修复前的调用形态（无期望几何的入口）在 W4 的同一场景下改写守卫区；
      修复前的 4 声道打开方式（不请求几何）留下后半段不处理。证明两组信号是活的。
      （完整的修复前源码对照已人工做过一次：黑盒 5 场景对 244ae184 全红，含重开挂死）
@@ -280,6 +283,83 @@ int main() {
     check(changed_count(buf, kN * 4) != kN * 4,
           "R2 pre-fix call shape leaves the second half of a quad buffer unprocessed");
     e.close();
+
+    /* W11（T6）：reset 销毁重建后按参数影子重放。用可回读的引擎参数做证据：
+     * 新实例的 bass.gain 默认 0、eq.enable 默认 0；set 后 reset 仍保留。
+     * 影子按 id 去重、就地更新、保留首次出现顺序；失败写入不进影子。 */
+    AuradspEngine r;
+    check(r.open(48000, 2, kN), "W11 open(2ch) ok");
+    {
+        float g0 = -1.0f;
+        check(r.getVendorParam(VendorParamId::kBassBoostGainDb, &g0, 4) && g0 == 0.0f,
+              "W11 bass.gain default 0 before set");
+    }
+    const float db9 = 9.0f;
+    check(r.setVendorParam(VendorParamId::kBassBoostGainDb, &db9, 4), "W11 set bass.gain=9");
+    int32_t eqOn = 1;
+    check(r.setNamedParam("eq.enable", &eqOn, 4), "W11 set eq.enable=1");
+    const float db3 = 3.0f;
+    check(r.setVendorParam(VendorParamId::kBassBoostGainDb, &db3, 4),
+          "W11 update bass.gain=3 (same id)");
+    check(r.mParamShadow.size() == 2 && r.mParamShadow[0].id == "bass.gain" &&
+              r.mParamShadow[1].id == "eq.enable",
+          "W11 shadow dedupes by id, keeps first-appearance order");
+    check(r.mParamShadowBytes == 8, "W11 shadow byte accounting");
+    r.reset();
+    {
+        float g = 0.0f;
+        int32_t eq = 0;
+        check(r.getVendorParam(VendorParamId::kBassBoostGainDb, &g, 4) && g == db3,
+              "W11 bass.gain replayed after reset");
+        check(r.getNamedParam("eq.enable", &eq, 4) && eq == 1,
+              "W11 eq.enable replayed after reset");
+        check(r.mParamShadow.size() == 2, "W11 shadow survives reset");
+    }
+    check(!r.setNamedParam("no.such.param", &eqOn, 4), "W11 engine rejects unknown param");
+    check(r.mParamShadow.size() == 2, "W11 failed param not recorded");
+    r.close();
+
+    /* W12（T8）：未 open / close 后返回 -120 dBFS 静音帧；reset 清旧 viz。 */
+    AuradspEngine v;
+    auradsp_viz_frame idle{};
+    check(v.getNamedParam("viz.frame", &idle, sizeof(idle)) && idle.level_l_dbfs == -120.0f &&
+              idle.channel_count == 0,
+          "W12 constructor fills the floor viz frame before open");
+    check(v.mHasViz == false, "W12 no cached viz before open");
+    check(v.open(48000, 2, kN), "W12 open(2ch) ok");
+    v.mLastViz = idle;
+    v.mHasViz = true;
+    v.reset();
+    check(v.mHasViz == false, "W12 reset clears the cached viz flag");
+    v.close();
+    check(v.getNamedParam("viz.frame", &idle, sizeof(idle)) && idle.level_l_dbfs == -120.0f,
+          "W12 close returns the floor viz frame again");
+
+    /* R3（T6 反向）：没有影子重放时 reset 把参数抹回出厂态——证明 W11 的
+     * 回读信号不是空转（对应修复前销毁重建的行为）。 */
+    AuradspEngine p;
+    check(p.open(48000, 2, kN), "R3 setup open");
+    const float db12 = 12.0f;
+    check(p.setVendorParam(VendorParamId::kBassBoostGainDb, &db12, 4), "R3 set bass.gain=12");
+    p.mParamShadow.clear();
+    p.mParamShadowBytes = 0;
+    p.reset();
+    {
+        float g = 0.0f;
+        check(p.getVendorParam(VendorParamId::kBassBoostGainDb, &g, 4) && g == 0.0f,
+              "R3 pre-fix behavior: reset loses parameters (signal is live)");
+    }
+    p.close();
+
+    /* R4（T8 反向）：mIdleViz 全 0 时 viz.frame 回 0 dBFS（App 显示"满电平"），
+     * 这是修复前的状态；-120 dBFS 地板帧不是空转。 */
+    AuradspEngine z;
+    z.mIdleViz = {};
+    z.mHasViz = false;
+    auradsp_viz_frame zeroFrame{};
+    check(z.getNamedParam("viz.frame", &zeroFrame, sizeof(zeroFrame)) &&
+              zeroFrame.level_l_dbfs == 0.0f,
+          "R4 pre-fix behavior: zeroed idle frame reads 0 dBFS (signal is live)");
 
     std::printf("==== %s (fail=%d)\n", g_fail ? "FAILED" : "ALL PASS", g_fail);
     return g_fail ? 1 : 0;

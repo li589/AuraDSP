@@ -18,6 +18,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <string>
+#include <vector>
 
 extern "C" {
 #include "auradsp_engine.h"
@@ -27,7 +29,7 @@ namespace jamesdsp::registrar {
 
 class AuradspEngine final : public IAudioEngine {
 public:
-    AuradspEngine() = default;
+    AuradspEngine();
     ~AuradspEngine() override;
 
     /* IAudioEngine */
@@ -51,6 +53,12 @@ private:
     /* 请求 channels 声道（模式 0）并钉死：成功后 mPinned = {代号, 声道, 模式}。
      * 调用方持 mMutex，mHandle 必须有效。 */
     bool pinGeometryLocked(int channels);
+    /* 参数影子（T6，2026-12-05 审查 G3-6）：每次成功的引擎参数写入按 id 去重、
+     * 保留首次出现顺序记一份最新值；reset() 销毁重建后按同一顺序重放，
+     * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
+     * 调用方持 mMutex。 */
+    void recordParamLocked(const char* id, const void* value, uint32_t bytes);
+    int replayParamsLocked();
 
     mutable std::mutex mMutex;            /* 控制面参数桥（非 RT 路径） */
     auradsp_handle mHandle = nullptr;
@@ -62,6 +70,13 @@ private:
     int mChannels = 0;
     size_t mBlock = 0;
     std::atomic<float> mPostGain{1.0f};
+
+    struct ParamRecord {
+        std::string id;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<ParamRecord> mParamShadow;  /* 首次出现顺序，同 id 就地更新 */
+    size_t mParamShadowBytes = 0;
 
     /* 诊断（RT 侧只写原子计数器/峰值） */
     std::atomic<uint64_t> mFramesSinceLog{0};

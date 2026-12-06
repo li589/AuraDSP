@@ -33,6 +33,11 @@ constexpr const char* kIdReverbPreset = "reverb.preset";
 constexpr const char* kIdSpatialEnable = "spatial.enable";
 constexpr const char* kIdSpatialMix = "spatial.mix";
 
+/* 参数影子总字节上限（T6）：正常会话参数集合不到 10 KB（最大的
+ * liveprog.code / eq.curve 也只有数百字节到数 KB）；1 MiB 足够覆盖异常
+ * 超长载荷，又不会让 reset 重放变成内存/时延黑洞。 */
+constexpr size_t kParamShadowMaxBytes = 1u << 20;
+
 /* 几何 id 不经参数面放行：宽度由 open() 钉死（见文件头）。会话回放会把
  * channels.mode / channels.count 原样转发过来——放行即让引擎为永不激活的
  * 宽度做一轮模块重配（reset_req 绑定目标代），没有任何收益。 */
@@ -60,6 +65,11 @@ void fill_idle_viz(auradsp_viz_frame& f) {
 }
 
 }  // namespace
+
+/* T8（2026-12-05 审查 G3-8）：构造函数就填好静音帧。attach 之前 App 的
+ * 40ms viz 轮询也要拿到 -120 dBFS 的地板帧，而不是全 0（0 dBFS 会显示成
+ * "满电平"）。 */
+AuradspEngine::AuradspEngine() { fill_idle_viz(mIdleViz); }
 
 AuradspEngine::~AuradspEngine() { close(); }
 
@@ -93,6 +103,10 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
     mFramesSinceLog.store(0);
     fill_idle_viz(mIdleViz);
     mHasViz = false;
+    /* 新会话从出厂态开始：影子随 closeLocked() 已清空，这里再明确一次，
+     * 之后到达的参数按首次出现顺序重新积累。 */
+    mParamShadow.clear();
+    mParamShadowBytes = 0;
     /* 接入即"处理中"：引擎默认链为直通，宿主参数到达前不改变声音。
      * 如需听感基线，B5c 会在 attach 后经 vendor 参数下发完整会话参数。 */
     ALOGI("open: rate=%d ch=%d block=%zu handle=%p", mRate, mChannels, mBlock,
@@ -159,9 +173,8 @@ void AuradspEngine::reset() {
     if (!mHandle) return;
     /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。新句柄回到默认
      * 2 声道，必须按打开宽度重新钉死，否则 process 的期望几何永不匹配、
-     * 数据面会一直直通。
-     * 已知未决（修复计划 T6）：重建会把全部参数抹回出厂态，违反 Engine.h
-     * 的「配置保留」契约，参数影子重放留待 T6。 */
+     * 数据面会一直直通。T6：重建会把参数抹回出厂态，这里按参数影子
+     * （首次出现顺序 + 最新值）重放，保住「reset 保留配置」契约。 */
     auradsp_handle fresh =
             auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
     if (!fresh) {
@@ -177,7 +190,10 @@ void AuradspEngine::reset() {
         return;
     }
     auradsp_destroy(previous);
-    ALOGI("reset: engine recreated");
+    /* 重建的实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
+    mHasViz = false;
+    const int replayed = replayParamsLocked();
+    ALOGI("reset: engine recreated, replayed %d/%zu params", replayed, mParamShadow.size());
 }
 
 void AuradspEngine::close() {
@@ -191,6 +207,10 @@ void AuradspEngine::closeLocked() {
         mHandle = nullptr;
         ALOGI("close");
     }
+    /* 会话结束：缓存帧属于已销毁的句柄（T8），参数影子也不该跨会话复活。 */
+    mHasViz = false;
+    mParamShadow.clear();
+    mParamShadowBytes = 0;
 }
 
 bool AuradspEngine::pinGeometryLocked(int channels) {
@@ -208,6 +228,52 @@ bool AuradspEngine::pinGeometryLocked(int channels) {
     return true;
 }
 
+/* T6：参数影子。按 id 去重、保留首次出现顺序；更新就地覆盖并调整字节账。
+ * 超上限的写入不记录（引擎仍已收到该值；reset 后这一条会回出厂态并告警）。 */
+void AuradspEngine::recordParamLocked(const char* id, const void* value, uint32_t bytes) {
+    if (!id || !value || bytes == 0) return;
+    if (isPinnedGeometryId(id)) return; /* 防御：几何 id 不允许进入影子 */
+    for (auto& rec : mParamShadow) {
+        if (rec.id != id) continue;
+        const size_t oldBytes = rec.bytes.size();
+        const size_t delta = bytes > oldBytes ? static_cast<size_t>(bytes) - oldBytes : 0;
+        if (mParamShadowBytes + delta > kParamShadowMaxBytes) {
+            ALOGW("param shadow full (%zu B), dropping update of '%s' (%u B)",
+                  mParamShadowBytes, id, bytes);
+            return;
+        }
+        rec.bytes.assign(static_cast<const uint8_t*>(value),
+                         static_cast<const uint8_t*>(value) + bytes);
+        mParamShadowBytes = mParamShadowBytes - oldBytes + bytes;
+        return;
+    }
+    if (mParamShadowBytes + bytes > kParamShadowMaxBytes) {
+        ALOGW("param shadow full (%zu B), dropping new '%s' (%u B)", mParamShadowBytes, id,
+              bytes);
+        return;
+    }
+    ParamRecord rec;
+    rec.id = id;
+    rec.bytes.assign(static_cast<const uint8_t*>(value),
+                     static_cast<const uint8_t*>(value) + bytes);
+    mParamShadow.push_back(std::move(rec));
+    mParamShadowBytes += bytes;
+}
+
+int AuradspEngine::replayParamsLocked() {
+    if (!mHandle) return 0;
+    int failed = 0;
+    for (const auto& rec : mParamShadow) {
+        const auradsp_status st = auradsp_set_param(
+                mHandle, rec.id.c_str(), rec.bytes.data(), static_cast<uint32_t>(rec.bytes.size()));
+        if (st != AURADSP_OK) {
+            ++failed;
+            ALOGW("reset: replay '%s' failed: %d", rec.id.c_str(), static_cast<int>(st));
+        }
+    }
+    return static_cast<int>(mParamShadow.size()) - failed;
+}
+
 bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t bytes) {
     if (!mHandle) return false;
     const auradsp_status st = auradsp_set_param(mHandle, id, value, bytes);
@@ -215,6 +281,8 @@ bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t b
         ALOGW("setParam %s failed: %d", id, static_cast<int>(st));
         return false;
     }
+    /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）。 */
+    recordParamLocked(id, value, bytes);
     return true;
 }
 
