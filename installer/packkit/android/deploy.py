@@ -9,6 +9,16 @@
   --uninstall-module  ksud module uninstall <id>（重启后完成移除）
   --reboot            重启设备，可 --wait 轮询到 sys.boot_completed
   --list-devices      列出 adb 设备（不要求 --serial）
+  --unlock            锁屏解锁（PIN / 密码 / 图案，可与上面动作组合）
+
+解锁口径（`installer/packkit/android/unlock.py` 只放纯逻辑）：
+
+- 凭据只从环境变量或指定文件读，**只读不打印、不落盘、不进仓库**；
+  日志里只出现 `PIN(4)` / `password(8)` / `pattern(5 点)` 这种打码形态。
+- 重启后设备停在锁屏时 adb 仍可用（密钥已授权），但 `am start` 会报
+  `Activity class does not exist`；`--unlock` 用 `input` 注入解锁。
+- 已知不可用场景：adb 未授权（`unauthorized`/`offline`）、FBE 要求开机
+  输入 PIN（解锁前 adb 根本不可达）、部分 OEM 拦截注入输入。
 
 安全口径（用户 2026-12-06 裁定）：
 - 必须显式指定设备：`--serial` 或环境变量 `AURADSP_ANDROID_SERIAL`；
@@ -29,6 +39,7 @@ adb 发现顺序：`--adb` → 环境 `AURADSP_ADB` → PATH → `ANDROID_HOME` 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +49,7 @@ from pathlib import Path
 
 from .. import paths
 from ..common import die, log, reconfigure_streams, warn
+from . import unlock
 
 APP_PACKAGE = "com.auradsp.app"
 KSUD_CANDIDATES = (
@@ -259,6 +271,99 @@ def build_status(probe: dict[str, str]) -> list[tuple[str, bool, str]]:
 
 
 # ---------------------------------------------------------------------------
+# 解锁相关纯函数（凭据一律「只读不打印」，日志只出现打码形态）
+# ---------------------------------------------------------------------------
+
+def parse_wm_size(text: str) -> tuple[int, int]:
+    """`adb shell wm size` → (W, H)；有 `Override size:` 时优先它。"""
+    physical: tuple[int, int] | None = None
+    override: tuple[int, int] | None = None
+    for line in (text or "").splitlines():
+        s = line.strip()
+        m = re.search(r"(\d+)\s*x\s*(\d+)", s)
+        if m is None:
+            continue
+        size = (int(m.group(1)), int(m.group(2)))
+        if s.startswith("Override"):
+            override = size
+        elif s.startswith("Physical") and physical is None:
+            physical = size
+    if override is not None:
+        return override
+    if physical is not None:
+        return physical
+    raise die(f"无法从 `wm size` 输出解析屏幕尺寸: {text.strip() or '(空)'}")
+
+
+def _read_first_line(path: str, read_text=None) -> str:
+    """读凭据文件首个非空行；错误信息只含路径，绝不含内容。"""
+    p = Path(path).expanduser()
+    try:
+        if read_text is not None:
+            text = read_text(str(p))
+        else:
+            text = p.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise die(f"凭据文件不可读: {path} — {exc.strerror or type(exc).__name__}")
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()
+    raise die(f"凭据文件为空（需要首行放凭据）: {path}")
+
+
+def resolve_unlock_secret(mode: str, env: dict[str, str] | None = None,
+                          read_text=None) -> str:
+    """按模式取凭据：环境变量优先，其次 `*_FILE` 首行。
+
+    `password` 允许回落到 `AURADSP_UNLOCK_PIN`/`_PIN_FILE`（多数场景
+    锁屏只有一个凭据）。`pattern` 的形态是 `1-2-3-6-9` 这类节点序列。
+    """
+    env = os.environ if env is None else env
+    if mode == "pattern":
+        pairs = [("AURADSP_UNLOCK_PATTERN", "AURADSP_UNLOCK_PATTERN_FILE")]
+    elif mode == "password":
+        pairs = [("AURADSP_UNLOCK_PASSWORD", "AURADSP_UNLOCK_PASSWORD_FILE"),
+                 ("AURADSP_UNLOCK_PIN", "AURADSP_UNLOCK_PIN_FILE")]
+    elif mode == "pin":
+        pairs = [("AURADSP_UNLOCK_PIN", "AURADSP_UNLOCK_PIN_FILE")]
+    else:
+        raise die(f"未知解锁模式: {mode}（可选 {'/'.join(unlock.UNLOCK_MODES)}）")
+
+    for value_var, file_var in pairs:
+        value = (env.get(value_var) or "").strip()
+        if value:
+            return value
+        path = (env.get(file_var) or "").strip()
+        if path:
+            return _read_first_line(path, read_text)
+    hint = " 或 ".join(v for pair in pairs for v in pair if v)
+    raise die(f"未提供 {mode} 凭据：请设置 {hint}（不要写进仓库/命令日志）")
+
+
+def resolve_pattern_rect(
+        size: tuple[int, int],
+        env: dict[str, str] | None = None) -> tuple[int, int, int, int]:
+    """图案面板矩形：`AURADSP_UNLOCK_PATTERN_RECT="x,y,w,h"` 缺省按屏幕推算。"""
+    env = os.environ if env is None else env
+    raw = (env.get("AURADSP_UNLOCK_PATTERN_RECT") or "").strip()
+    if not raw:
+        return unlock.default_pattern_rect(size)
+    try:
+        return unlock.parse_rect(raw)
+    except ValueError as exc:
+        raise die(f"AURADSP_UNLOCK_PATTERN_RECT 需为 \"x,y,w,h\": {exc}")
+
+
+def lock_state_label(state: str) -> tuple[bool, str]:
+    """锁屏状态 → (是否通过, 说明)，供 `--status` 行渲染。"""
+    if state == "unlocked":
+        return (True, "已解锁")
+    if state == "locked":
+        return (False, "锁屏中（--unlock 可自动解锁）")
+    return (False, "无法判定（--unlock 仍会尝试注入后轮询）")
+
+
+# ---------------------------------------------------------------------------
 # 设备操作区（subprocess；单测不覆盖，验证走真机步骤）
 # ---------------------------------------------------------------------------
 
@@ -293,6 +398,38 @@ class Adb:
         abi = self.shell("getprop ro.product.cpu.abi", check=False).strip()
         return abi or None
 
+    # -- 解锁相关（2026-12-06）------------------------------------------
+
+    def lock_dumps(self) -> tuple[str, str]:
+        """(window 判据行, user 判据行)：交给 `unlock.parse_lock_state`。"""
+        window = self.shell(
+            "dumpsys window 2>/dev/null | "
+            "grep -E 'isKeyguardShowing=|mDreamingLockscreen=|mScreenLocked=' "
+            "| head -40", check=False)
+        user = self.shell(
+            "dumpsys user 2>/dev/null | grep -E 'Started users state' "
+            "| head -4", check=False)
+        return window, user
+
+    def screen_size(self) -> tuple[int, int]:
+        return parse_wm_size(self.shell("wm size", check=False))
+
+    def inject(self, argv: list[str]) -> None:
+        """执行一条 `input …` 注入。
+
+        **刻意不走 `run()`**：`run()` 的错误信息会回显 argv，而注入的
+        argv 里可能带凭据。这里失败只报退出码/异常类型，内容一律隐藏。
+        """
+        full = adb_argv(self.adb, self.serial, "shell", " ".join(argv))
+        try:
+            proc = subprocess.run(full, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace",
+                                  timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise die(f"注入命令执行失败（内容已隐藏）: {type(exc).__name__}")
+        if proc.returncode != 0:
+            warn(f"注入命令返回 {proc.returncode}（内容已隐藏）")
+
     def wait_boot(self, timeout_s: int) -> bool:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
@@ -315,9 +452,6 @@ def _probe_status(d: Adb, module_id: str) -> dict[str, str]:
         "grep -E 'versionCode|versionName' | head -2", check=False)
     probes["app_disabled"] = d.shell(
         f"pm list packages -d 2>/dev/null | grep {APP_PACKAGE}", check=False)
-    probes["keyguard"] = d.shell(
-        "dumpsys window 2>/dev/null | grep -m1 isKeyguardShowing=true",
-        check=False)
     probes["root_id"] = d.shell("id", root=True, check=False)
     probes["module_present"] = d.shell(
         f"test -d /data/adb/modules/{module_id} && echo present || echo absent",
@@ -338,6 +472,37 @@ def _probe_status(d: Adb, module_id: str) -> dict[str, str]:
     return probes
 
 
+def cmd_unlock(d: Adb, mode: str, secret: str, timeout_s: int) -> int:
+    """锁屏解锁：判状态 → 注入 → 轮询。0=已解锁，3=仍未解锁。"""
+    window, user = d.lock_dumps()
+    state = unlock.parse_lock_state(window, user)
+    masked = unlock.mask_secret(mode, secret)
+    if state == "unlocked":
+        log("设备已解锁，无需注入")
+        return 0
+    size = d.screen_size()
+    rect = resolve_pattern_rect(size) if mode == "pattern" else None
+    try:
+        plan = unlock.build_unlock_plan(mode, secret, size, rect)
+    except ValueError as exc:
+        raise die(f"解锁计划构造失败: {exc}")
+    log(f"锁屏状态 {state}；注入 {masked}（{len(plan)} 条 input，"
+        f"屏幕 {size[0]}x{size[1]}，超时 {timeout_s}s）")
+    for i, argv in enumerate(plan):
+        if i:
+            time.sleep(0.2)  # 给锁屏 UI 时间响应上一条注入
+        d.inject(argv)
+    deadline = time.time() + max(1, timeout_s)
+    while time.time() < deadline:
+        window, user = d.lock_dumps()
+        if unlock.parse_lock_state(window, user) == "unlocked":
+            log("已解锁")
+            return 0
+        time.sleep(0.5)
+    log("解锁失败（仍未解锁）")
+    return 3
+
+
 def cmd_status(d: Adb, module_id: str) -> int:
     model = d.shell("getprop ro.product.model", check=False).strip()
     release = d.shell("getprop ro.build.version.release", check=False).strip()
@@ -349,10 +514,14 @@ def cmd_status(d: Adb, module_id: str) -> int:
         icon = "OK" if passed else "!!"
         log(f"  [{icon}] {name}: {detail}")
         ok = ok and passed
-    locked = "isKeyguardShowing=true" in probes.get("keyguard", "")
-    if locked:
-        log("  提示: 设备处于锁屏。重启后首次解锁前，App 进程/Activity "
-            "不可用（am start 会报 Activity does not exist），解锁后重试即可")
+    window, user = d.lock_dumps()
+    lock_state = unlock.parse_lock_state(window, user)
+    lock_ok, lock_detail = lock_state_label(lock_state)
+    # 锁屏只作信息行，不参与 ok：保持 --status 既有退出码语义
+    log(f"  [{'OK' if lock_ok else '!!'}] 锁屏: {lock_detail}")
+    if lock_state == "locked":
+        log("  提示: 锁屏状态下 App 进程/Activity 不可用（am start 会报 "
+            "Activity does not exist）；--unlock 可自动解锁后重试")
     if not ok:
         log("状态未全部通过（模块未安装/未生效时先 --flash-module 并重启）")
         return 1
@@ -470,6 +639,13 @@ def parse_args(argv: list[str]):
     ap.add_argument("--wait", action="store_true", help="重启后等待启动完成")
     ap.add_argument("--wait-timeout", type=int, default=180,
                     help="--wait 的超时秒数（默认 180）")
+    ap.add_argument("--unlock", action="store_true",
+                    help="锁屏解锁（可与 --install-app/--flash-module 组合；"
+                         "凭据见 AURADSP_UNLOCK_*）")
+    ap.add_argument("--unlock-mode", choices=unlock.UNLOCK_MODES,
+                    default="pin", help="锁屏凭据类型（默认 pin）")
+    ap.add_argument("--unlock-timeout", type=int, default=20,
+                    help="注入后等待「已解锁」的超时秒数（默认 20）")
     return ap.parse_args(argv)
 
 
@@ -490,8 +666,12 @@ def main(argv: list[str]) -> int:
     d = Adb(adb, serial)
     state = d.get_state()
     if state != "device":
-        raise die(f"设备 {serial} 当前状态为 {state}（需要 device；"
-                  "检查连接/授权，可先 --list-devices）")
+        hint = ("设备重启后未授权 ADB（或尚未开机完成），无法自动解锁："
+                "请先手工解锁并在弹窗里勾选「始终允许」"
+                if args.unlock else "检查连接/授权")
+        raise die(f"设备 {serial} 当前状态为 {state}（需要 device；{hint}，"
+                  "可先 --list-devices）。若设备刚重启且开机就要输入 PIN"
+                  "（FBE），解锁前 adb 不可达，只能手工解锁")
 
     module_id = None
     prop = paths.KSU_MODULE_DIR / "module.prop"
@@ -499,6 +679,18 @@ def main(argv: list[str]) -> int:
         module_id = parse_module_id(prop.read_text(encoding="utf-8",
                                                    errors="replace"))
     module_id = module_id or "auradsp_jdsp"
+
+    acts = (args.install_app or args.uninstall_app or args.flash_module
+            or args.uninstall_module or args.reboot or args.status)
+    unlock_rc = 0
+    if args.unlock:
+        secret = resolve_unlock_secret(args.unlock_mode)
+        unlock_rc = cmd_unlock(d, args.unlock_mode, secret,
+                               args.unlock_timeout)
+        if unlock_rc != 0:
+            if not acts:
+                return unlock_rc
+            warn("解锁未成功，继续执行后续动作（安装/刷入不依赖解锁态）")
 
     if args.install_app:
         return cmd_install_app(d, args.dist, args.apk)
@@ -510,4 +702,6 @@ def main(argv: list[str]) -> int:
         return cmd_uninstall_module(d, args.dist)
     if args.reboot:
         return cmd_reboot(d, args.wait, args.wait_timeout)
-    return cmd_status(d, module_id)
+    if acts:
+        return cmd_status(d, module_id)
+    return unlock_rc
