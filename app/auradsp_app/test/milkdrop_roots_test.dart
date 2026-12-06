@@ -1,4 +1,4 @@
-// 根目录装载的契约：内置只读在前、用户目录可删在后、空目录不出现。
+// 内置根发现的行为契约：只认真正含脚本的候选目录。
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,48 +14,14 @@ MilkdropLister fakeTree(Map<String, List<String>> layout) {
 }
 
 void main() {
-  test('builtin root comes first and stays read-only', () {
-    final roots = MilkdropRoots.build(
-      builtinDir: '/app/milkdrop',
-      userDirs: const [],
-      lister: fakeTree({
-        '/app/milkdrop': ['a.milk'],
-      }),
-    );
-    expect(roots.single.label, MilkdropRoots.builtinLabel);
-    expect(roots.single.builtin, isTrue);
-    expect(roots.single.presets.single.displayName, 'a');
-  });
-
-  test('user roots are removable and labelled by folder name', () {
-    final roots = MilkdropRoots.build(
-      builtinDir: null,
-      userDirs: const ['/home/me/my visuals'],
-      lister: fakeTree({
-        '/home/me/my visuals': ['b.milkdrop'],
-      }),
-    );
-    expect(roots.single.builtin, isFalse);
-    expect(roots.single.label, 'my visuals');
-    expect(roots.single.presets.single.displayName, 'b');
-  });
-
   test('VIZ-5: a throwing lister degrades to empty instead of escaping', () {
     // 目录在 exists 检查后被删/被换、或无读权限时，真实 lister 的
     // listSync 会抛 FileSystemException。此前异常直接穿透
-    // build/resolveBuiltinDir，对话框与抽屉打开即崩；且首个候选
-    // 抛错会短路 resolveBuiltinDir 的后续候选回退。
+    // resolveBuiltinDir，页面加载即崩；且首个候选抛错会短路后续
+    // 候选回退。
     List<MilkdropDirItem> throwing(String dir) =>
         throw FileSystemException('simulated unreadable', dir);
 
-    expect(
-      MilkdropRoots.build(
-        builtinDir: '/gone',
-        userDirs: const ['/alsogone'],
-        lister: throwing,
-      ),
-      isEmpty,
-    );
     expect(
       MilkdropRoots.resolveBuiltinDir(
         exeDir: '/gone',
@@ -91,17 +57,5 @@ void main() {
       resolved,
       ['/ok', 'resources', 'milkdrop'].join(Platform.pathSeparator),
     );
-  });
-
-  test('empty or duplicate directories are dropped', () {
-    final roots = MilkdropRoots.build(
-      builtinDir: '/empty',
-      userDirs: const ['  ', '/empty', '/empty', '/ok'],
-      lister: fakeTree({
-        '/empty': <String>[],
-        '/ok': ['c.milk'],
-      }),
-    );
-    expect(roots.map((r) => r.path), ['/ok']);
   });
 }

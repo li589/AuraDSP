@@ -23,7 +23,6 @@ class VisualizerHud extends StatefulWidget {
   final VoidCallback? onPickMilkdropFolder;
   final List<MilkdropPreset>? milkdropPresets;
   final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
-  final bool isProjectMNativeActive;
 
   const VisualizerHud({
     super.key,
@@ -38,7 +37,6 @@ class VisualizerHud extends StatefulWidget {
     this.onPickMilkdropFolder,
     this.milkdropPresets,
     this.onSelectMilkdropPreset,
-    this.isProjectMNativeActive = false,
   });
 
   @override
@@ -49,12 +47,23 @@ class _VisualizerHudState extends State<VisualizerHud> {
   bool _menuOpen = false;
   int _categoryTab = 0;
 
+  /// MilkDrop 二级列表当前进入的分类键；null = 显示分类列表。
+  /// 键由「来源 + 分类名」组成，避免直接导入的 Common 文件分类与
+  /// 真实名为 Common 的文件夹分类被合并到同一组。
+  String? _milkdropGroupKey;
+
   @override
   void didUpdateWidget(VisualizerHud oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 当底栏自动隐退时，模式菜单同步自动收起
     if (!widget.visible && _menuOpen) {
       _menuOpen = false;
+    }
+    // 预设库变化后当前分类可能已消失（换了导入目录/清了单文件），
+    // 回到分类列表而不是停在空白二级页。
+    if (_milkdropGroupKey != null &&
+        !_milkdropGroups().any((g) => g.key == _milkdropGroupKey)) {
+      _milkdropGroupKey = null;
     }
   }
 
@@ -63,6 +72,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
       _menuOpen = !_menuOpen;
       if (_menuOpen) {
         _categoryTab = widget.config.style == VisualizerStyle.projectM ? 1 : 0;
+        _milkdropGroupKey = null;
       }
     });
   }
@@ -86,65 +96,134 @@ class _VisualizerHudState extends State<VisualizerHud> {
     return null;
   }
 
+  /// 按分类聚合预设。分类键区分「文件夹分类」与「单文件导入的
+  /// Common」——同名但来源不同必须能分别显示（后者用强调色）。
+  List<_MilkdropGroup> _milkdropGroups() {
+    final map = <String, _MilkdropGroup>{};
+    for (final preset in widget.milkdropPresets ?? const <MilkdropPreset>[]) {
+      final category = preset.category.trim();
+      final key = '${preset.isLooseFile ? 'file' : 'dir'}:$category';
+      final group = map.putIfAbsent(
+        key,
+        () => _MilkdropGroup(
+          key: key,
+          label: category.isEmpty
+              ? MilkdropPreset.looseCategory
+              : (preset.isLooseFile
+                    ? category
+                    : MilkdropLibrary.prettyFolderLabel(category)),
+          loose: preset.isLooseFile,
+        ),
+      );
+      group.presets.add(preset);
+    }
+    final groups = map.values.toList();
+    for (final group in groups) {
+      group.presets.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+    groups.sort((a, b) {
+      // 直接导入的单文件（Common）排最前，方便快速找回。
+      if (a.loose != b.loose) return a.loose ? -1 : 1;
+      return a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    });
+    return groups;
+  }
+
+  /// MilkDrop 页的一级/二级行：一级列出分类，二级列出该分类的预设。
+  List<Widget> _milkdropRows() {
+    final groups = _milkdropGroups();
+    if (groups.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            l10nOf(context).visualizerMilkdropPresetEmpty,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: paletteOf(context).textDim),
+          ),
+        ),
+      ];
+    }
+
+    _MilkdropGroup? active;
+    for (final group in groups) {
+      if (group.key == _milkdropGroupKey) {
+        active = group;
+        break;
+      }
+    }
+    if (active == null) {
+      return [
+        for (final group in groups)
+          MilkdropCategoryMenuItem(
+            label: group.label,
+            count: group.presets.length,
+            loose: group.loose,
+            onTap: () => setState(() => _milkdropGroupKey = group.key),
+          ),
+      ];
+    }
+
+    final p = paletteOf(context);
+    final presets = widget.milkdropPresets ?? const <MilkdropPreset>[];
+    final first = presets.isEmpty ? null : presets.first;
+    return [
+      // 二级页头：返回分类列表，并标出当前分类与数量。
+      InkWell(
+        key: const ValueKey('milkdrop-back-to-categories'),
+        onTap: () => setState(() => _milkdropGroupKey = null),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              Icon(Icons.arrow_back_rounded, size: 15, color: p.textDim),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  active.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: active.loose ? p.accent : p.text,
+                  ),
+                ),
+              ),
+              Text(
+                '${active.presets.length}',
+                style: TextStyle(fontSize: 10, color: p.textDim),
+              ),
+            ],
+          ),
+        ),
+      ),
+      for (final preset in active.presets)
+        MilkdropPresetMenuItem(
+          preset: preset,
+          isSelected:
+              widget.config.style == VisualizerStyle.projectM &&
+              ((widget.config.milkdropPresetPath == preset.filePath) ||
+                  (widget.config.milkdropPresetPath == null &&
+                      first != null &&
+                      preset == first)),
+          onTap: () {
+            widget.onSelectMilkdropPreset?.call(preset);
+            _closeMenu();
+          },
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
-    // 预设按分类分组：分类标题作为二级菜单分组行，预设仍可点选。
-    final milkdropGroups = <String, List<MilkdropPreset>>{};
-    for (final preset in widget.milkdropPresets ?? const <MilkdropPreset>[]) {
-      milkdropGroups
-          .putIfAbsent(preset.category.trim(), () => <MilkdropPreset>[])
-          .add(preset);
-    }
-    final milkdropItems = <Widget>[];
-    if (milkdropGroups.isEmpty) {
-      milkdropItems.add(
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(
-            l.visualizerMilkdropPresetEmpty,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: p.textDim),
-          ),
-        ),
-      );
-    } else {
-      for (final group in milkdropGroups.entries) {
-        if (group.key.isNotEmpty) {
-          milkdropItems.add(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 2),
-              child: Text(
-                MilkdropLibrary.prettyFolderLabel(group.key),
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
-                  color: p.textDim,
-                ),
-              ),
-            ),
-          );
-        }
-        for (final preset in group.value) {
-          milkdropItems.add(
-            MilkdropPresetMenuItem(
-              preset: preset,
-              isSelected:
-                  widget.config.style == VisualizerStyle.projectM &&
-                  ((widget.config.milkdropPresetPath == preset.filePath) ||
-                      (widget.config.milkdropPresetPath == null &&
-                          preset == widget.milkdropPresets!.first)),
-              onTap: () {
-                widget.onSelectMilkdropPreset?.call(preset);
-                _closeMenu();
-              },
-            ),
-          );
-        }
-      }
-    }
+    final milkdropRows = _milkdropRows();
 
     return AnimatedSlide(
       offset: widget.visible ? Offset.zero : const Offset(0, 0.18),
@@ -243,8 +322,10 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                               widget.milkdropPresets?.length ??
                                               0,
                                           selected: _categoryTab == 1,
-                                          onTap: () =>
-                                              setState(() => _categoryTab = 1),
+                                          onTap: () => setState(() {
+                                            _categoryTab = 1;
+                                            _milkdropGroupKey = null;
+                                          }),
                                         ),
                                       ),
                                     ],
@@ -293,7 +374,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                                 child: Column(
                                                   mainAxisSize:
                                                       MainAxisSize.min,
-                                                  children: [...milkdropItems],
+                                                  children: [...milkdropRows],
                                                 ),
                                               ),
                                             ),
@@ -525,6 +606,21 @@ class _VisualizerHudState extends State<VisualizerHud> {
       ),
     );
   }
+}
+
+/// 底栏 MilkDrop 页的一个分类组（一级列表项）。
+class _MilkdropGroup {
+  _MilkdropGroup({
+    required this.key,
+    required this.label,
+    required this.loose,
+  });
+
+  /// 分组键：`file:` 前缀 = 直接导入的单文件 Common，`dir:` = 文件夹分类。
+  final String key;
+  final String label;
+  final bool loose;
+  final List<MilkdropPreset> presets = <MilkdropPreset>[];
 }
 
 /// 平台自适应磨砂面板容器。

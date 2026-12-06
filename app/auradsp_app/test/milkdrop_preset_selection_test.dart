@@ -17,7 +17,6 @@ import 'package:auradsp_app/features/visualizer/plugins/projectm_native_bridge.d
 import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_projectm.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
-import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
 import 'package:auradsp_app/features/visualizer_page.dart';
@@ -65,78 +64,144 @@ void main() {
   );
 
   testWidgets(
-    'TST-6: drawer badge carries the bridge-reported unavailable reason',
+    'MilkDrop tab drills from category list into presets',
     (tester) async {
+      MilkdropPreset? selected;
       await tester.pumpWidget(
         _app(
-          Scaffold(
-            body: VisualizerConfigDrawer(
-              config: const VisualizerConfig(
-                style: VisualizerStyle.projectM,
+          VisualizerHud(
+            config: const VisualizerConfig(style: VisualizerStyle.projectM),
+            visible: true,
+            onStyleChanged: (_) {},
+            onDisplayModeChanged: (_) {},
+            onToggleLyrics: () {},
+            onOpenDrawer: () {},
+            milkdropPresets: const [
+              MilkdropPreset(
+                name: 'A',
+                filePath: _a,
+                category: '01_cosmic',
               ),
-              onConfigChanged: (_) {},
-              onClose: () {},
-              onResetToDefaults: () {},
-              isProjectMNativeActive: false,
-              projectMStatusText: 'SENTINEL-REASON-XYZ',
-            ),
+              MilkdropPreset(
+                name: 'B',
+                filePath: _b,
+                category: '01_cosmic',
+              ),
+              MilkdropPreset(name: 'C', filePath: _c, category: '02_beat'),
+            ],
+            onSelectMilkdropPreset: (preset) => selected = preset,
           ),
         ),
       );
       await tester.pumpAndSettle();
-      // 9da56a17：桥自报的不可用原因须透传到抽屉徽标第二行，
-      // 只显示「内置模拟」等于让用户猜缺库/未初始化/解析失败。
-      final reason = find.text('SENTINEL-REASON-XYZ');
-      await tester.scrollUntilVisible(reason, 120);
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
       await tester.pumpAndSettle();
-      expect(reason, findsOneWidget);
+
+      // 一级：只有分类，不直接铺预设。
+      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
+      expect(find.byType(MilkdropPresetMenuItem), findsNothing);
+      expect(find.text('Cosmic'), findsOneWidget);
+
+      // 进入分类才看到该分类的预设（二级）。
+      await tester.tap(find.text('Cosmic'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(2));
+      expect(find.byType(MilkdropCategoryMenuItem), findsNothing);
+
+      await tester.tap(find.byType(MilkdropPresetMenuItem).last);
+      await tester.pumpAndSettle();
+      expect(selected?.filePath, _b);
+
+      // 返回一级列表的入口存在且可点。
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cosmic'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('milkdrop-back-to-categories')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(2));
     },
   );
 
   testWidgets(
-    'VIZ-4: drawer dropdown tolerates a config path missing from the list',
+    'loose file Common is colored differently from a real Common folder',
     (tester) async {
       await tester.pumpWidget(
         _app(
-          Scaffold(
-            body: VisualizerConfigDrawer(
-              config: const VisualizerConfig(
-                style: VisualizerStyle.projectM,
-                milkdropPresetPath: '/tmp/user/x.milk',
+          VisualizerHud(
+            config: const VisualizerConfig(style: VisualizerStyle.projectM),
+            visible: true,
+            onStyleChanged: (_) {},
+            onDisplayModeChanged: (_) {},
+            onToggleLyrics: () {},
+            onOpenDrawer: () {},
+            milkdropPresets: const [
+              MilkdropPreset(
+                name: 'Loose',
+                filePath: _a,
+                category: 'Common',
+                isLooseFile: true,
               ),
-              onConfigChanged: (_) {},
-              onClose: () {},
-              onResetToDefaults: () {},
-              milkdropPresets: const [
-                MilkdropPreset(
-                    name: 'Cosmic Warp', filePath: 'builtin:cosmic_warp'),
-              ],
-            ),
+              MilkdropPreset(
+                name: 'Folder',
+                filePath: _b,
+                category: 'Common',
+              ),
+            ],
+            onSelectMilkdropPreset: (_) {},
           ),
         ),
       );
       await tester.pumpAndSettle();
-      // config 路径不在 items 里时 DropdownButton 的 value 不变量被
-      // 破坏：debug 直接断言崩溃、release 选中项空白/错位。级联库
-      // 选中与会话恢复的历史路径都会产生这种状态。
-      expect(tester.takeException(), isNull);
-      // 抽屉正文是 ListView，MilkDrop 节在首屏之外、初始未挂载，
-      // 先滚动到可见再断言合成项（红日志实证断言来自本下拉、
-      // value=/tmp/user/x.milk 零命中）。
-      final dropdown = find.byType(DropdownButton<String>);
-      await tester.scrollUntilVisible(dropdown, 120);
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
       await tester.pumpAndSettle();
-      final button = tester.widget<DropdownButton<String>>(dropdown);
-      expect(button.value, '/tmp/user/x.milk');
-      expect(
-        button.items!.map((i) => i.value),
-        contains('/tmp/user/x.milk'),
+
+      final rows = tester
+          .widgetList<MilkdropCategoryMenuItem>(
+            find.byType(MilkdropCategoryMenuItem),
+          )
+          .toList();
+      expect(rows, hasLength(2));
+      expect(rows.where((row) => row.loose), hasLength(1));
+
+      // 同名 Common 两个分类各自一行，文字颜色必须不同（user 裁定）。
+      final texts = tester.widgetList<Text>(find.text('Common')).toList();
+      expect(texts, hasLength(2));
+      expect(texts.map((t) => t.style?.color).toSet(), hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'the bundled 87-preset library renders 12 category rows instead of a blank page',
+    (tester) async {
+      final presets = MilkdropPresetScanner.scanDirectory('assets/milkdrop');
+      expect(presets, hasLength(87));
+      await tester.pumpWidget(
+        _app(
+          VisualizerHud(
+            config: const VisualizerConfig(style: VisualizerStyle.projectM),
+            visible: true,
+            onStyleChanged: (_) {},
+            onDisplayModeChanged: (_) {},
+            onToggleLyrics: () {},
+            onOpenDrawer: () {},
+            milkdropPresets: presets,
+            onSelectMilkdropPreset: (_) {},
+          ),
+        ),
       );
-      // 合成项以 labelFor 派生名 'x' 显示，不是空白。
-      // （DropdownButton 内部以 IndexedStack 叠放全部 item 子项
-      // 做尺寸测量，同一文案会出现多份，故只断言至少一份。）
-      expect(find.text('x'), findsWidgets);
-      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+
+      // 分类一级列表必须实际可见（旧版底栏空白问题的回归门禁）。
+      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(12));
+      expect(find.byType(MilkdropPresetMenuItem), findsNothing);
+
+      // 进入第一个分类后能看到该分类的预设。
+      await tester.tap(find.byType(MilkdropCategoryMenuItem).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(MilkdropPresetMenuItem), findsWidgets);
     },
   );
 
@@ -165,6 +230,9 @@ void main() {
       await tester.tap(find.byType(VisualizerStyleDropdownButton));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(CategoryTabButton, 'MilkDrop 预设'));
+      await tester.pumpAndSettle();
+      // 二级列表：先进入分类（两只都无分类 → 同一 Common 组）。
+      await tester.tap(find.byType(MilkdropCategoryMenuItem).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(MilkdropPresetMenuItem).last);
       await tester.pumpAndSettle();

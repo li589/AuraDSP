@@ -12,7 +12,6 @@ import 'dart:io';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_builtins.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
-import 'package:auradsp_app/features/visualizer/plugins/milkdrop_roots.dart';
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -127,14 +126,12 @@ void main() {
         );
       }
 
-      final tree = MilkdropRoots.build(
-        builtinDir: dir,
-        userDirs: const [],
-      ).single;
-      expect(tree.folders.length, 12);
+      // 分类目录落盘后，扫描器应恢复 12 个分类与全部脚本。
+      final scanned = MilkdropPresetScanner.scanDirectory(dir);
+      expect(scanned, hasLength(assets.length));
       expect(
-        tree.folders.fold<int>(0, (sum, folder) => sum + folder.presets.length),
-        assets.length,
+        scanned.map((p) => p.category.split('/').first).toSet(),
+        hasLength(12),
       );
 
       for (final declared in MilkdropPreset.builtInPresets) {

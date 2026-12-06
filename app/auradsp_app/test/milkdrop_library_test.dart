@@ -110,6 +110,41 @@ void main() {
       expect(single.single.name, 'nested');
       expect(single.single.decay, closeTo(0.95, 1e-9));
     });
+
+    test('user import uses subfolder names, else the selected folder name',
+        () {
+      final root = Directory.systemTemp.createTempSync('auradsp_milk_user_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final sep = Platform.pathSeparator;
+      final chill = Directory('${root.path}${sep}Chill')..createSync();
+      File('${chill.path}${sep}soft.milk')
+          .writeAsStringSync('[preset00]\nfDecay=0.9\n');
+      File('${root.path}${sep}flat.milk')
+          .writeAsStringSync('[preset00]\nfDecay=0.9\n');
+
+      final presets = MilkdropPresetScanner.scanUserDirectory(root.path);
+      final rootName = root.path.split(sep).where((s) => s.isNotEmpty).last;
+      // 子文件夹脚本用子文件夹名；根下扁平脚本用选中的文件夹名。
+      expect(presets.firstWhere((p) => p.name == 'soft').category, 'Chill');
+      expect(
+        presets.firstWhere((p) => p.name == 'flat').category,
+        rootName,
+      );
+      expect(presets.every((p) => !p.isLooseFile), isTrue);
+    });
+
+    test('a directly imported .milk is tagged as the loose Common category',
+        () {
+      final root = Directory.systemTemp.createTempSync('auradsp_milk_file_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final file = File('${root.path}${Platform.pathSeparator}single.milk')
+        ..writeAsStringSync('[preset00]\nfDecay=0.9\n');
+
+      final presets = MilkdropPresetScanner.scanUserDirectory(file.path);
+      expect(presets, hasLength(1));
+      expect(presets.single.category, MilkdropPreset.looseCategory);
+      expect(presets.single.isLooseFile, isTrue);
+    });
   });
 
   group('MilkdropLibrary.scan', () {

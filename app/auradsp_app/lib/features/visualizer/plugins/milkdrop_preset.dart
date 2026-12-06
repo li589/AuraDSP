@@ -18,6 +18,13 @@ class MilkdropPreset {
   /// 扁平目录或内置声明项为空串；菜单按它分组，显示名不含分类前缀。
   final String category;
 
+  /// 是否为「直接导入单个 .milk」产生的 Common 分类。
+  /// UI 用不同文字颜色区分它和真实名为 Common 的文件夹分类。
+  final bool isLooseFile;
+
+  /// 直接导入单个脚本时的分类名（user 裁定 2026-12-06）。
+  static const String looseCategory = 'Common';
+
   const MilkdropPreset({
     required this.name,
     required this.filePath,
@@ -27,6 +34,7 @@ class MilkdropPreset {
     this.waveMode = 0,
     this.hasCustomEquations = false,
     this.category = '',
+    this.isLooseFile = false,
   });
 
   /// Built-in fallback presets shipped with AuraDSP
@@ -115,16 +123,18 @@ class MilkdropPreset {
   }
 
   /// 附加分类标签（扫描器为嵌套目录中的脚本补齐分类用）。
-  MilkdropPreset withCategory(String category) => MilkdropPreset(
-    name: name,
-    filePath: filePath,
-    author: author,
-    decay: decay,
-    zoom: zoom,
-    waveMode: waveMode,
-    hasCustomEquations: hasCustomEquations,
-    category: category,
-  );
+  MilkdropPreset withCategory(String category, {bool isLooseFile = false}) =>
+      MilkdropPreset(
+        name: name,
+        filePath: filePath,
+        author: author,
+        decay: decay,
+        zoom: zoom,
+        waveMode: waveMode,
+        hasCustomEquations: hasCustomEquations,
+        category: category,
+        isLooseFile: isLooseFile,
+      );
 
   static bool isBuiltinPath(String path) => path.startsWith('builtin:');
 
@@ -323,4 +333,87 @@ abstract final class MilkdropPresetScanner {
     final lower = name.toLowerCase();
     return lower.endsWith('.milk') || lower.endsWith('.milkdrop');
   }
+
+  /// 用户导入目录的分类规则（user 裁定 2026-12-06）。
+  ///
+  ///   · `{选中文件夹}/{子文件夹}/*.milk` → 子文件夹名作为分类；
+  ///   · `{选中文件夹}/*.milk`            → 选中文件夹名作为分类；
+  ///   · 直接给单个 `.milk` 文件          → [MilkdropPreset.looseCategory]，
+  ///     并带 `isLooseFile` 标记供 UI 用不同颜色区分真实同名文件夹。
+  ///
+  /// 两种布局并存时各自归类，不互相吞并；深度上限同 [scanDirectory]。
+  static List<MilkdropPreset> scanUserDirectory(
+    String dirPath, {
+    int maxDepth = 2,
+  }) {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) {
+      final file = File(dirPath);
+      if (file.existsSync() && _isPresetFile(file.path)) {
+        return [
+          MilkdropPreset.parseFile(file.path).withCategory(
+            MilkdropPreset.looseCategory,
+            isLooseFile: true,
+          ),
+        ];
+      }
+      return const [];
+    }
+
+    final rootLabel = _baseName(dirPath);
+    final list = <MilkdropPreset>[];
+    void walk(Directory current, int depth, List<String> relParts) {
+      List<FileSystemEntity> entities;
+      try {
+        entities = current.listSync(followLinks: false);
+      } catch (e, st) {
+        // 单个子目录不可读不应中断整次导入。
+        swallow(e, st);
+        return;
+      }
+      for (final entity in entities) {
+        final name = entity.uri.pathSegments.lastWhere(
+          (s) => s.isNotEmpty,
+          orElse: () => '',
+        );
+        if (name.isEmpty) continue;
+        if (entity is Directory) {
+          if (depth < maxDepth) {
+            walk(entity, depth + 1, [...relParts, name]);
+          }
+        } else if (entity is File && _isPresetFile(name)) {
+          final parsed = MilkdropPreset.parseFile(entity.path);
+          // 根下扁平脚本属于「选中文件夹」本身；子目录脚本属于子文件夹。
+          list.add(
+            parsed.withCategory(
+              relParts.isEmpty ? rootLabel : relParts.join('/'),
+            ),
+          );
+        }
+      }
+    }
+
+    walk(dir, 0, const []);
+    list.sort((a, b) {
+      final byCategory = a.category.toLowerCase().compareTo(
+        b.category.toLowerCase(),
+      );
+      if (byCategory != 0) return byCategory;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
+
+  /// 路径最后一段目录名（同时接受 Windows 反斜杠与 POSIX 斜杠）。
+  static String _baseName(String path) {
+    final parts = path
+        .split(RegExp(r'[\\/]'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? path : parts.last;
+  }
+
+  static Future<List<MilkdropPreset>> scanUserDirectoryAsync(String dirPath) =>
+      Isolate.run(() => scanUserDirectory(dirPath));
 }

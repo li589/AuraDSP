@@ -16,6 +16,7 @@
  *   - views/       : VisualizerStage, VisualizerHud, VisualizerDrawer, VisualizerMeters, VisualizerDbScale
  */
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/material.dart';
@@ -196,59 +197,97 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
-  /// 载入随包/用户数据目录的 MilkDrop 分类库。
+  /// 载入随包/用户目录的 MilkDrop 分类库。
   ///
   /// 顺序：先确保 Flutter 资产已落盘（桌面端安装目录已有
   /// resources/milkdrop 时 resolveBuiltinDir 会优先用它），再递归扫描
-  /// ≤2 级目录，把全部脚本放进下拉/HUD 列表。三只历史声明项只在
-  /// 扫描失败时兜底，不再作为默认展示库。
+  /// ≤2 级目录，把全部脚本放进底栏二级列表。分类规则（user 裁定
+  /// 2026-12-06）：内置根按子目录名分类；用户导入根下若有子文件夹
+  /// 脚本则用子文件夹名，根下扁平脚本用选中的文件夹名；单独添加的
+  /// .milk 归入 Common（isLooseFile，UI 特殊配色）。
   Future<void> _loadMilkdropLibrary() async {
-    await MilkdropBuiltinStaging.ensureStaged();
-    if (!mounted) return;
-    final builtin = MilkdropRoots.resolveBuiltinDir(
-      manifestDir: BuiltinDirs.load()['milkdrop'],
-      exeDir: PlatformProfile.executableDir,
-      fallback: MilkdropPreset.builtinDir,
-    );
-    // 安装目录/内置落盘目录 + 用户数据目录 milkdrop/ + 已登记的
-    // 用户目录，全部按 ≤2 级分类扫描后合并；不再只展示三只内置项。
-    final roots = <String>{
-      ?builtin,
-      ConfigManager.path('milkdrop'),
-      ...PathMemory.milkdropDirs(),
-    }.where((d) => d.isNotEmpty).toList(growable: false);
-    List<MilkdropPreset> presets;
     try {
-      presets = await Isolate.run(() {
-        final merged = <String, MilkdropPreset>{};
-        for (final root in roots) {
-          for (final preset in MilkdropPresetScanner.scanDirectory(root)) {
+      await MilkdropBuiltinStaging.ensureStaged();
+      if (!mounted) return;
+      final builtin = MilkdropRoots.resolveBuiltinDir(
+        manifestDir: BuiltinDirs.load()['milkdrop'],
+        exeDir: PlatformProfile.executableDir,
+        fallback: MilkdropPreset.builtinDir,
+      );
+      // 用户数据目录 milkdrop/ 与已登记的导入根，全部按导入规则扫描。
+      final userDirs = <String>{
+        ConfigManager.path('milkdrop'),
+        ...PathMemory.milkdropDirs(),
+      }.where((d) => d.isNotEmpty).toList(growable: false);
+      final looseFiles = PathMemory.milkdropFiles();
+
+      List<MilkdropPreset> presets;
+      List<String> aliveFiles;
+      try {
+        final scanned = await Isolate.run(() {
+          final merged = <String, MilkdropPreset>{};
+          if (builtin != null) {
+            for (final preset in MilkdropPresetScanner.scanDirectory(builtin)) {
+              merged.putIfAbsent(preset.filePath, () => preset);
+            }
+          }
+          for (final root in userDirs) {
+            for (final preset in MilkdropPresetScanner.scanUserDirectory(
+              root,
+            )) {
+              merged.putIfAbsent(preset.filePath, () => preset);
+            }
+          }
+          final alive = <String>[];
+          for (final path in looseFiles) {
+            if (!File(path).existsSync()) continue;
+            alive.add(path);
+            final preset = MilkdropPreset.parseFile(path).withCategory(
+              MilkdropPreset.looseCategory,
+              isLooseFile: true,
+            );
             merged.putIfAbsent(preset.filePath, () => preset);
           }
+          return (
+            presets: merged.values.toList(growable: false),
+            files: alive,
+          );
+        });
+        presets = scanned.presets;
+        aliveFiles = scanned.files;
+      } catch (e, st) {
+        swallow(e, st);
+        presets = const [];
+        aliveFiles = looseFiles;
+      }
+      if (!mounted) return;
+      // 顺带清掉已消失的单文件登记（低频、只在启动扫描后写一次）。
+      if (aliveFiles.length != looseFiles.length) {
+        PathMemory.setMilkdropFiles(aliveFiles);
+      }
+      if (presets.isEmpty) {
+        // 分类库确实为空（资产落盘完全失败）时才回退三只声明项，
+        // 保证 MilkDrop 入口仍可见；正常工作路径不会走到这里。
+        if (_milkdropPresets.isEmpty) {
+          setState(() => _milkdropPresets = MilkdropPreset.builtInPresets);
         }
-        return merged.values.toList(growable: false);
+        return;
+      }
+      presets.sort((a, b) {
+        final byCategory = a.category.toLowerCase().compareTo(
+          b.category.toLowerCase(),
+        );
+        if (byCategory != 0) return byCategory;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+      setState(() => _milkdropPresets = presets);
     } catch (e, st) {
+      // 落盘/路径解析失败不得吞掉 MilkDrop 入口：回退声明项。
       swallow(e, st);
-      return;
-    }
-    if (!mounted) return;
-    if (presets.isEmpty) {
-      // 分类库确实为空（资产落盘完全失败）时才回退三只声明项，
-      // 保证 MilkDrop 入口仍可见；正常工作路径不会走到这里。
-      if (_milkdropPresets.isEmpty) {
+      if (mounted && _milkdropPresets.isEmpty) {
         setState(() => _milkdropPresets = MilkdropPreset.builtInPresets);
       }
-      return;
     }
-    presets.sort((a, b) {
-      final byCategory = a.category.toLowerCase().compareTo(
-        b.category.toLowerCase(),
-      );
-      if (byCategory != 0) return byCategory;
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
-    setState(() => _milkdropPresets = presets);
   }
 
   /// 打开单个 Winamp MilkDrop 预设文件 (.milk)
@@ -265,14 +304,29 @@ class _VisualizerPageState extends State<VisualizerPage> {
     );
     if (path == null || path.isEmpty) return;
 
-    final preset = await MilkdropPreset.parseFileAsync(path);
+    // 直接添加的单文件统一归入 Common 分类（isLooseFile 让 UI 用不同
+    // 文字颜色区分真实名为 Common 的文件夹分类）。
+    final preset = (await MilkdropPreset.parseFileAsync(path)).withCategory(
+      MilkdropPreset.looseCategory,
+      isLooseFile: true,
+    );
     if (!mounted || generation != _milkdropPickGeneration) return;
     MilkdropPreset.remember(preset);
+    // 登记到单文件列表，重启后仍在库中（只记路径，不复制文件）。
+    final files = List<String>.from(PathMemory.milkdropFiles())
+      ..remove(path)
+      ..insert(0, path);
+    PathMemory.setMilkdropFiles(files);
     final cfg = widget.model.visualizerConfig.value;
     setState(() {
-      if (!_milkdropPresets.any((p) => p.filePath == path)) {
-        _milkdropPresets = [preset, ..._milkdropPresets];
+      final next = List<MilkdropPreset>.from(_milkdropPresets);
+      final index = next.indexWhere((p) => p.filePath == path);
+      if (index >= 0) {
+        next[index] = preset;
+      } else {
+        next.insert(0, preset);
       }
+      _milkdropPresets = next;
     });
     widget.model.applyVisualizerEdit(
       cfg.copyWith(style: VisualizerStyle.projectM, milkdropPresetPath: path),
@@ -293,7 +347,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
     );
     if (path == null || path.isEmpty) return;
 
-    final presets = await MilkdropPresetScanner.scanDirectoryAsync(path);
+    // 目录导入按 user 裁定规则分类：有子文件夹脚本用子文件夹名，
+    // 根下扁平脚本用选中的文件夹名（见 scanUserDirectory）。
+    final presets = await MilkdropPresetScanner.scanUserDirectoryAsync(path);
     if (!mounted || generation != _milkdropPickGeneration) return;
     for (final preset in presets) {
       MilkdropPreset.remember(preset);
@@ -517,8 +573,6 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                     ),
                                   );
                                 },
-                                isProjectMNativeActive:
-                                    projectMBridge.isAvailable,
                                 mediaSync: _mediaSync,
                                 emptyText: l.noAudio,
                                 active: active,
@@ -595,22 +649,6 @@ class _VisualizerPageState extends State<VisualizerPage> {
                 scopePreset: _vizScopePreset,
                 onScopeChanged: (v) => setState(() => _vizScopePreset = v),
                 hasStyleOverride: widget.model.visualizerHasStyleOverride,
-                onPickMilkdropFile: _pickMilkdropPreset,
-                onPickMilkdropFolder: _pickMilkdropDirectory,
-                milkdropPresets: _milkdropPresets,
-                onSelectMilkdropPreset: (preset) {
-                  _milkdropPickGeneration++;
-                  MilkdropPreset.remember(preset);
-                  final cfg = widget.model.visualizerConfig.value;
-                  widget.model.applyVisualizerEdit(
-                    cfg.copyWith(
-                      style: VisualizerStyle.projectM,
-                      milkdropPresetPath: preset.filePath,
-                    ),
-                  );
-                },
-                isProjectMNativeActive: projectMBridge.isAvailable,
-                projectMStatusText: projectMBridge.statusDescription,
               ),
             ],
           ),
