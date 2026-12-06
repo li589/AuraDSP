@@ -98,9 +98,11 @@ def test_unlock_logic():
     win_unlocked = ("  mDreamingLockscreen=false\n"
                     "  isKeyguardShowing=false\n"
                     "  mScreenLocked=false\n")
-    check("parse_lock_state: RUNNING_UNLOCKED → unlocked",
-          unlock.parse_lock_state(win_locked, user_unlocked) == "unlocked")
-    check("parse_lock_state: RUNNING_LOCKED → locked（用户态优先于 window）",
+    check("parse_lock_state: keyguard=true 优先于 RUNNING_UNLOCKED → locked（FBE 息屏只重锁 Keyguard）",
+          unlock.parse_lock_state(win_locked, user_unlocked) == "locked")
+    check("parse_lock_state: RUNNING_UNLOCKED（keyguard=false）→ unlocked",
+          unlock.parse_lock_state(win_unlocked, user_unlocked) == "unlocked")
+    check("parse_lock_state: RUNNING_LOCKED → locked",
           unlock.parse_lock_state(win_unlocked, user_locked) == "locked")
     check("parse_lock_state: 无 user 输出时用 isKeyguardShowing=true → locked",
           unlock.parse_lock_state(win_locked, "") == "locked")

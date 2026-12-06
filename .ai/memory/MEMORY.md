@@ -601,3 +601,14 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **逐声道峰值 vs 折叠单值**：主页 2.0 两柱取 `chLevels[0]/[1]`（v3 遥测），不能用折叠单值 `peakOut`——矩阵 2.0 下 L/R 物理独立，单值会恒同亮。v2 旧块才回落单值。
 - **端点热切换**：参数块 `reserved1[0]` 作 endpointSeq，App 切端点递增、驱动泵块边界 Close/Open 汇并刷新遥测，免重开 DAW。
 - **set_channels_count 幂等**：仅宽度真变化时 `reset_channel_state`；参数块每轮重放整镜像，无条件重置会周期性清零全模块状态（爆音）。
+
+## Android Root HAL 多声道/多采样率（2026-12-06 范式，勿回退）
+
+- **open fail-open 契约**：硬拒仅三项——非 float32、帧数 ≤0 或 >16384、输入输出异宽（两条 FMQ 元素数不同，直通破坏 consumed/produced 记账）；1/3/5/7ch（同宽）、率越界、引擎拒绝一律 PASS_THROUGH 会话（open 成功、MQ 照建、整块原样回写）。`frameCount<=0` 硬拒依据：AOSP `EffectContext::updateIOFrameSize` 对 frameCount 不做校验，0 容量 MQ 属框架异常。
+- **`session.state` ABI（跨进程，40 字节小端，勿改）**：`state(0)/reason(4)/rate(8)/channels(12)/mode(16)/pinnedGeneration(24)/clampedParamCount(32)/replayFailed(36)`；state=processing0/pass_through1/degraded2/rebuilding3。两侧 `static_assert` 尺寸 40 与偏移 24 钉死。
+- **换率（P2）**：`setParameter(common)` 率变化 → 原子旁通 + 重建线程（等一个块 → 持块锁 → **先建新句柄重放影子再销毁旧句柄**），失败保持旁通 + 60s 退避；绝不回旧率引擎。依据：AOSP android16-release 中线程采样率不可变（`Threads.cpp:3202`）、track 率不一致走重采样（:2650-2691）、每次 `openOutput_l` 新建线程（`AudioFlinger.cpp:3063-3138`）——同会话换率在框架层不存在，此路径是防御性的。
+- **多声道真正前置**：HAL 接受 6/8ch 之外，还须挂到正确输出——session 0 的 io 由 `getOutputForEffect()` 决定（主输出）；HDMI/USB 阶段应走设备级效果（`AUDIO_SESSION_DEVICE` → `DeviceEffectManager`）或按 io 重新 attach。
+- **Enforcing tmpfs（D2 实测，P0 级）**：`mount -t tmpfs -o context=vendor_file` 会让 HAL 对 soundfx **所有**库 `fstatfs` EACCES（连高通原厂库一起），工厂 10→3。修复：默认 tmpfs 挂载 + 拷完逐文件/目录 `chcon u:object_r:vendor_file:s0`，`sepolicy.rule` 加 `allow hal_audio_default tmpfs filesystem getattr`。D2 已不是 Permissive，任何模块脚本改动必须在 Enforcing 下验证。
+- **模块覆盖安装顺序**：卸载 → 重启回 stock → 安装 → 重启（`ksud module install` 要求包内含 stock 快照）。设备侧操作一律走 `installer/android/deploy.py`（`--status/--install-app/--flash-module/--uninstall-module/--reboot/--unlock`），命令速查见 `docs/20-执行/Android构建部署速查-2026-12-06.md`。
+- **解锁**：`isKeyguardShowing=true` 是"能不能 am start"的权威——FBE 息屏只重锁 Keyguard，用户态可仍 `RUNNING_UNLOCKED`。图案注入在 D2（ColorOS）未生效（事件未达图案盘），指纹无法注入；换数字 PIN 可验证注入链路。凭据只走 `AURADSP_UNLOCK_*` 环境变量/仓库外文件，图案序列不入库。
+- **真机音频路径**：`test/data/` 有 5.1/7.1/96k/冒烟源（清单见速查 §10）；本机无 6/8ch 物理出口与 96k mixer，6/8ch 与 AC-05/AC-07 靠主机夹具 + 引擎直喂。

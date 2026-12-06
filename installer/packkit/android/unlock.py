@@ -56,15 +56,20 @@ def _dump_bool(dump: str, name: str) -> bool | None:
 def parse_lock_state(window_dump: str, user_dump: str) -> str:
     """返回 `"unlocked"` / `"locked"` / `"unknown"`。
 
-    优先级（D2 实测字段）：
+    优先级（2026-12-06 D2 实测修正）：
 
-    1. `dumpsys user` 的 `Started users state: [0=RUNNING_UNLOCKED]`：
-       用户态最贴近「能不能 am start」，有就信它；
-    2. 其次 `dumpsys window` 的 `isKeyguardShowing=`（true 即锁屏）；
-    3. 再次 `mDreamingLockscreen=`（息屏 dream 态锁屏）与
-       `mScreenLocked=`（false 才能判已解锁）；
+    1. `dumpsys window` 的 `isKeyguardShowing=true` → 直接判锁定。
+       **Keyguard 优先于用户态**：FBE 设备息屏只重锁 Keyguard，用户态
+       可能仍是 `RUNNING_UNLOCKED`（2026-12-06 实测：锁屏界面 +
+       `RUNNING_UNLOCKED` 并存，此时 `am start` 依然被 Keyguard 挡住）。
+    2. 其次 `dumpsys user` 的 `RUNNING_LOCKED/UNLOCKED`；
+    3. 再次 `mDreamingLockscreen=` / `mScreenLocked=`；
     4. 都没有 → `"unknown"`（调用方仍会尝试注入，再按轮询结果判定）。
     """
+    keyguard = _dump_bool(window_dump, "isKeyguardShowing")
+    if keyguard:
+        return "locked"
+
     user_text = user_dump or ""
     m = re.search(r"0=(RUNNING_UNLOCKED|RUNNING_LOCKED)", user_text)
     if m is None:
@@ -72,9 +77,6 @@ def parse_lock_state(window_dump: str, user_dump: str) -> str:
     if m is not None:
         return "unlocked" if m.group(1) == "RUNNING_UNLOCKED" else "locked"
 
-    keyguard = _dump_bool(window_dump, "isKeyguardShowing")
-    if keyguard:
-        return "locked"
     if _dump_bool(window_dump, "mDreamingLockscreen"):
         return "locked"
     if keyguard is False and not _dump_bool(window_dump, "mScreenLocked"):
