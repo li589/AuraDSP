@@ -10,6 +10,8 @@
 #include "auradsp_engine.h"
 #include "plugins/plugin_limits.h"
 
+#include <cstring>
+
 namespace {
 // 槽位数/声道掩码与插件宿主同源（plugins/plugin_limits.h），不另抄字面量。
 constexpr int kStubPluginSlots = static_cast<int>(auradsp::limits::kMaxSlots);
@@ -64,6 +66,21 @@ int auradsp_plugin_get_all(auradsp_handle h, char* out_json, int max_len) {
 int auradsp_plugin_get_num_slots(auradsp_handle h) {
     (void)h;
     return kStubPluginSlots;
+}
+
+int auradsp_plugin_probe(auradsp_handle h, const char* path,
+                         char* out_json, int out_cap,
+                         char* err_out, int err_cap) {
+    (void)h; (void)path;
+    if (out_json && out_cap > 0) out_json[0] = '\0';
+    if (err_out && err_cap > 0) {
+        static constexpr char kErr[] = "host-unavailable";
+        const size_t avail = static_cast<size_t>(err_cap - 1);
+        const size_t n = (sizeof(kErr) - 1) < avail ? (sizeof(kErr) - 1) : avail;
+        std::memcpy(err_out, kErr, n);
+        err_out[n] = '\0';
+    }
+    return 0; // 裁剪构建无插件宿主
 }
 
 int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path,

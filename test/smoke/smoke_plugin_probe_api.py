@@ -18,6 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PUBLIC = os.path.join(ROOT, "engine", "auradsp_engine.h")
 ABI = os.path.join(ROOT, "engine", "plugins", "integration", "plugin_abi.cpp")
+STUB = os.path.join(ROOT, "engine", "plugins", "integration", "plugin_abi_stub.cpp")
 HOST_H = os.path.join(ROOT, "engine", "plugins", "api", "plugin_host.h")
 SCANNER = os.path.join(ROOT, "engine", "plugins", "driver", "plugin_scanner.cpp")
 
@@ -109,6 +110,17 @@ def main():
     check("裁剪分支返回前不调用 queryMetadata",
           "queryMetadata" not in tail,
           "裁剪分支仍在尝试进程内查询")
+
+    print("裁剪桩：AURADSP_ENABLE_PLUGINS=OFF 的独立编译单元同接口")
+    # 2026-12-07：Android NDK 裁剪构建实踩——正式实现加了 probe 而
+    # plugin_abi_stub.cpp 漏桩，链接缺符号。桩与正式实现必须同步增减接口。
+    stub = read(STUB)
+    stub_probe = body_of(stub, "int auradsp_plugin_probe")
+    check("plugin_abi_stub.cpp 实现 auradsp_plugin_probe",
+          bool(stub_probe),
+          "裁剪构建漏桩：链接时缺 auradsp_plugin_probe")
+    check("桩显式返回 host-unavailable（不伪装可用）",
+          "host-unavailable" in stub_probe)
 
     print("Dart 侧接线（isolate 调用 + 事件回传 + 状态层处理）")
     dart_root = os.path.join(ROOT, "app", "auradsp_app", "lib")
