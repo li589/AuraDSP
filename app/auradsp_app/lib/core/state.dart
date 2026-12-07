@@ -27,8 +27,7 @@ import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
 import 'nav.dart';
-import '../engine/auradsp_ffi.dart'
-    show ParamId, AuraDspLib, VizBands;
+import '../engine/auradsp_ffi.dart' show ParamId, AuraDspLib, VizBands;
 import '../engine/debug_log.dart';
 import '../engine/head_tracker.dart';
 import '../platform/platform_profile.dart';
@@ -221,7 +220,8 @@ class AppModel extends ChangeNotifier {
   // 活体信号是 capturestatus 回推的 captureActive；漏掉这一路时
   // 电平在跳、viz 频谱在流，频谱卡与舞台仍恒判空闲（2026-12-02
   // 真机实报，同型第三例；回归测试 live_spectrum_gate_test 钉住）。
-  bool get liveSpectrum => playing ||
+  bool get liveSpectrum =>
+      playing ||
       vbActive ||
       asioActive ||
       vaioActive ||
@@ -304,6 +304,7 @@ class AppModel extends ChangeNotifier {
   /// 协商/桥未运行。属系统监听的事实面：变化经 vbstatus 事件
   /// 到达，与设备 formatChanged 同级触发声道能力重算。
   int? vbNegotiatedCh;
+
   /// 当前可见页（shell 维护；P0-1 IndexedStack 保活后，页面定时器与高频
   /// 可视化消费点据此门控）。R2（2026-10-23）：改为 ValueNotifier——离屏页
   /// 30fps 高频消费点（频谱/电平/各级电平表）订阅它，仅在对应页可见时
@@ -344,13 +345,15 @@ class AppModel extends ChangeNotifier {
   /// 不再连带跳回 bars。各风格覆盖不动（按档复位不变）。
   void resetVisualizerTuningToDefaults() {
     final cur = config.visualizerConfig;
-    setVisualizerConfig(VisualizerConfig(
-      style: cur.style,
-      showLyrics: cur.showLyrics,
-      showTranslation: cur.showTranslation,
-      lyricsSource: cur.lyricsSource,
-      milkdropPresetPath: cur.milkdropPresetPath,
-    ));
+    setVisualizerConfig(
+      VisualizerConfig(
+        style: cur.style,
+        showLyrics: cur.showLyrics,
+        showTranslation: cur.showTranslation,
+        lyricsSource: cur.lyricsSource,
+        milkdropPresetPath: cur.milkdropPresetPath,
+      ),
+    );
   }
 
   void _persistVisualizerConfig(bool persistConfig) {
@@ -462,8 +465,7 @@ class AppModel extends ChangeNotifier {
         clearMilkdropPresetPath: tuned.milkdropPresetPath == null,
       );
     }
-    visualizerConfig.value =
-        effectiveVisualizerConfig(config.visualizerConfig);
+    visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
     _persistVisualizerConfig(true);
     _notifyUi();
     scheduleAutoSave();
@@ -475,12 +477,12 @@ class AppModel extends ChangeNotifier {
         null) {
       return;
     }
-    visualizerConfig.value =
-        effectiveVisualizerConfig(config.visualizerConfig);
+    visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
     _persistVisualizerConfig(true);
     _notifyUi();
     scheduleAutoSave();
   }
+
   // VB 总线掩码（bit g=第 g 条总线进 DSP；落盘，进桥时下发；CHANGE 重建不丢）。
   // 出厂只开 A1/A2：未开的路不建引擎句柄（按需开路再建）。
   int vbBusMask = 0x03;
@@ -504,6 +506,7 @@ class AppModel extends ChangeNotifier {
   // ASIO 常驻桥状态（04 桥；isolate 回推，与 VB 桥互斥——一次只跑一个后端）。
   bool asioActive = false;
   Map<String, dynamic> asioInfo = {};
+
   /// 已为哪个汇端点 id 触发过一次设备表重扫（虚拟 ASIO 端点名解析
   /// 用；同一 id 只扫一次，避免遥测心跳把扫描打成循环）。
   String asioSinkRefreshedFor = '';
@@ -583,7 +586,8 @@ class AppModel extends ChangeNotifier {
 
   /// HAL 会话处理状态：0=processing 1=pass_through 2=degraded
   /// 3=rebuilding；null = 未知（非 Root / 未读到）。
-  int? get sessionState => _rootSessionTrusted ? _sessionTelemetry!.state : null;
+  int? get sessionState =>
+      _rootSessionTrusted ? _sessionTelemetry!.state : null;
 
   /// 上一状态的成因码：0=none 1=unsupported_width 2=rate_out_of_range
   /// 3=engine_reject 4=geometry_mismatch；null = 未知。
@@ -694,6 +698,7 @@ class AppModel extends ChangeNotifier {
     if (!audioCapture.supported) return !bypass;
     return captureOn;
   }
+
   bool linuxDefaultIsVirtual = false;
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
@@ -733,6 +738,7 @@ class AppModel extends ChangeNotifier {
   String get pipelineOutputDevice => config.pipelineOutputDevice;
   String get apoTargetEndpoint => config.apoTargetEndpoint;
   bool get monitorMirroring => config.monitorMirroring;
+
   /// 主页氛围背景开关（配置代理；关闭后页面不构造 AmbientSpectrum）。
   bool get ambientOn => config.ambientSpectrum;
 
@@ -779,11 +785,13 @@ class AppModel extends ChangeNotifier {
   static bool isAuraVirtualDevice(String name, [String id = '']) {
     final n = name.toLowerCase();
     final idLower = id.toLowerCase();
-    final isAuraVaio = n.contains('auravaio') ||
+    final isAuraVaio =
+        n.contains('auravaio') ||
         (n.contains('aura') && n.contains('vaio')) ||
         idLower.contains('auravaio') ||
         (idLower.contains('aura') && idLower.contains('vaio'));
-    final isAuraAsio = n.contains('auradsp virtual asio') ||
+    final isAuraAsio =
+        n.contains('auradsp virtual asio') ||
         n.contains('auradsp asio') ||
         idLower.contains('auradsp virtual asio') ||
         idLower.contains('auradsp asio');
@@ -1193,7 +1201,9 @@ class AppModel extends ChangeNotifier {
     final session = _rootSessionDisplayChannels;
     if (session != null) return session;
     if (channelsCountMode == 1) {
-      return (channelsCount == 4 || channelsCount == 6 || channelsCount == 8) ? channelsCount : 2;
+      return (channelsCount == 4 || channelsCount == 6 || channelsCount == 8)
+          ? channelsCount
+          : 2;
     }
     if (channelsCount == 4 || channelsCount == 6 || channelsCount == 8) {
       return channelsCount;
@@ -1435,7 +1445,12 @@ class AppModel extends ChangeNotifier {
       var codeChanged = false;
       for (final varName in EelSliderParser.candidateVarNames(m)) {
         if (EelSliderParser.hasVariableAssignment(code, varName)) {
-          final newCode = EelSliderParser.replaceVariableValue(code, varName, v, step: m.step);
+          final newCode = EelSliderParser.replaceVariableValue(
+            code,
+            varName,
+            v,
+            step: m.step,
+          );
           if (newCode != code) {
             code = newCode;
             codeChanged = true;
@@ -1472,13 +1487,17 @@ class AppModel extends ChangeNotifier {
       _sendLiveprogCodeNow(code);
     } else {
       _lpCodeReloadTimer?.cancel();
-      _lpCodeReloadTimer = Timer(Duration(milliseconds: throttleMs - elapsed), () {
-        if (lpCode != null) {
-          _sendLiveprogCodeNow(lpCode!);
-        }
-      });
+      _lpCodeReloadTimer = Timer(
+        Duration(milliseconds: throttleMs - elapsed),
+        () {
+          if (lpCode != null) {
+            _sendLiveprogCodeNow(lpCode!);
+          }
+        },
+      );
     }
   }
+
   Timer? _debounceSaveTimer;
   bool _isReplayingSession = false;
 
@@ -1508,6 +1527,7 @@ class AppModel extends ChangeNotifier {
     conn = next;
     connTick.value++;
   }
+
   /// 可视化反馈统一层（VizHub）：唯一持有 viz ValueNotifier 的地方。
   ///
   /// 四套后端（进程内泵 / ASIO / APO / VB 桥）的帧统一经
@@ -1555,8 +1575,10 @@ class AppModel extends ChangeNotifier {
   // 据此判断合成值是否有资格覆盖 vizChannelCount 的现值。
   int _displayGen = 0;
   int _displayGenConsumed = 0;
+
   /// 定长 kChannelMax；未用声道 -120。
   ValueNotifier<List<double>> get vizChannelLevels => vizHub.channelLevels;
+
   /// 扁平 [stage * kChannelMax + ch]，stage 0..kVizStageTelemetry-1 有效；
   /// 21..31（预留/GR）恒 -120。GR 单值仍读 stageLevelsL 的 L 列。
   ValueNotifier<List<double>> get vizStageChLevels => vizHub.stageChLevels;
@@ -1640,7 +1662,8 @@ class AppModel extends ChangeNotifier {
     if (text.isEmpty) return;
     final now = debugNowOverride ?? DateTime.now().millisecondsSinceEpoch;
     final key = '${level.name}|$text';
-    if (key == _lastNoticeKey && now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
+    if (key == _lastNoticeKey &&
+        now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
       return;
     }
     _lastNoticeKey = key;
@@ -1680,8 +1703,7 @@ class AppModel extends ChangeNotifier {
   /// 测试探针：当前已下发、等待引擎 paramResult ACK 的参数 id
   /// 集合（R-H04 用它断言回读镜像不产生回声写入）。
   @visibleForTesting
-  Set<String> get debugPendingSentIds =>
-      Set.unmodifiable(_pendingSentAt.keys);
+  Set<String> get debugPendingSentIds => Set.unmodifiable(_pendingSentAt.keys);
 
   /// 测试探针：进程内累计可视化清屏次数（看门狗/切换/会话边沿/
   /// 关电源共用同一实现，一次调用计一次）。
@@ -1690,6 +1712,22 @@ class AppModel extends ChangeNotifier {
 
   /// 参数下发时刻（id → epoch ms），用于测量 点击→引擎确认 回环耗时
   final Map<String, int> _pendingSentAt = {};
+
+  /// isolate 未就绪期间的参数暂存（2026-12-07）。
+  ///
+  /// 实测（3208 条录制）：启动后 223ms 内 UI 把手写清单里 179 个参数全发了
+  /// 出去，此时 `_toIso` 还是 null，全部落进 send.dropped。等 isolate 就绪
+  /// 再回放时，[replaySessionToEngine] 只覆盖它自己清单里的项，bass.enable /
+  /// convolver.enable / ddc.enable 等 23 个参数从头到尾没有任何 ack——
+  /// 用户重启前调过的设置静默丢失。
+  ///
+  /// 这里按 id 去重暂存最后一条值：同一参数在就绪前被改多次，只有最终值
+  /// 有意义。就绪后立即补发并清空。
+  final Map<String, Map<String, dynamic>> _preReadyParamQueue = {};
+
+  /// 就绪前是否已发生丢包（测试探针）。
+  @visibleForTesting
+  int get debugPreReadyParamCount => _preReadyParamQueue.length;
 
   /// 回读对账（2026-10-16 决策 #4）：
   /// 防抖回读已发出、'params' 事件未归时置位；_readbackRequestedAt 为发出
@@ -1780,17 +1818,17 @@ class AppModel extends ChangeNotifier {
     RootEffectPort? rootEffect,
     SystemFxPort? systemFx,
     TestSourcePort? testSource,
-  })  : _testing = testing,
-        pluginDirs = pluginDirs ?? const NullPluginDirs(),
-        registry = registry ?? const NullRegistry(),
-        windowsSystem = windowsSystem ?? const NullWindowsSystem(),
-        window = window ?? NullWindowPort(),
-        audioCapture = audioCapture ?? const NullAudioCapture(),
-        audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
-        shizuku = shizuku ?? const NullShizukuPort(),
-        rootEffect = rootEffect ?? const NullRootEffectPort(),
-        systemFx = systemFx ?? const NullSystemFxPort(),
-        testSource = testSource ?? const NullTestSource() {
+  }) : _testing = testing,
+       pluginDirs = pluginDirs ?? const NullPluginDirs(),
+       registry = registry ?? const NullRegistry(),
+       windowsSystem = windowsSystem ?? const NullWindowsSystem(),
+       window = window ?? NullWindowPort(),
+       audioCapture = audioCapture ?? const NullAudioCapture(),
+       audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
+       shizuku = shizuku ?? const NullShizukuPort(),
+       rootEffect = rootEffect ?? const NullRootEffectPort(),
+       systemFx = systemFx ?? const NullSystemFxPort(),
+       testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
@@ -1808,7 +1846,8 @@ class AppModel extends ChangeNotifier {
     // 可视化配置：config.json 是跨重启持久化副本，这里建立运行时真相源。
     // 随后 SessionMemory.restoreMemoryImage 会再用会话快照覆盖（若存在）。
     visualizerConfig = ValueNotifier<VisualizerConfig>(
-        effectiveVisualizerConfig(config.visualizerConfig));
+      effectiveVisualizerConfig(config.visualizerConfig),
+    );
     channelsCountMode = config.channelsCountMode.clamp(0, 1);
     final cc = config.channelsCount;
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
@@ -1847,8 +1886,10 @@ class AppModel extends ChangeNotifier {
       if (PlatformProfile.supportsBridges &&
           VaioBootGuard.consume(ConfigManager.dataDir)) {
         vaioBootGuardTripped = true;
-        dbgLog('vaio-guard: previous session ended uncleanly with the '
-            'VAIO bridge running; autostart will be skipped once');
+        dbgLog(
+          'vaio-guard: previous session ended uncleanly with the '
+          'VAIO bridge running; autostart will be skipped once',
+        );
       }
     }
     // VB 总线掩码：0 现在是合法状态（用户显式全关），不再回填全开；
@@ -1874,8 +1915,9 @@ class AppModel extends ChangeNotifier {
     // F-3：启动即同步 VB 多总线标志（配置里已是 vbcallback 时，-1 路
     // 从一开始就不是合法路——不能等首次模式切换才生效）。
     pluginManager.setVbMultiBus(audioMode == 'vbcallback');
-    pluginManager
-        .setApoShadow(modeCaps.pluginProcessing == PluginProcessing.apo);
+    pluginManager.setApoShadow(
+      modeCaps.pluginProcessing == PluginProcessing.apo,
+    );
     pluginManager.addListener(notifyListeners);
     // 资源计划 P2：先做内置目录启动检查/创建，再归一插件扫描
     // 目录（其两级内置条目依赖登记与状态）。
@@ -1984,12 +2026,15 @@ class AppModel extends ChangeNotifier {
   /// 下改采样率只落盘，isolate 仍按此旧率运行；切回进程内模式
   /// 时与 config.sampleRate 比对、不符则重启 isolate 生效。
   int isolateSpawnSampleRate = 0;
+
   /// isolate 重启（采样率等 spawn 期配置变更用）：关旧端口、杀旧实例、重起。
   /// 就绪后标准回放 + _pendingRestartPush 重推音源/bypass。
   int _restartToken = 0;
+
   /// spawn 代际（2026-12-06 全库审查 R8）：每次 `_spawn()` 单调递增，spawn
   /// 回调只认自己这一代——迟到实例立即 kill 且不得写 `_iso`。
   int _spawnSeq = 0;
+
   /// 当前 spawn 的落定 future（成功/失败都算落定）。restart 先等它再决定
   /// 停谁：首实例尚未 spawn 完成时 `_iso` 还是 null，不等就再 spawn 会让
   /// 两个音频 isolate（各持一份引擎与音频泵）并行存活。
@@ -2024,7 +2069,8 @@ class AppModel extends ChangeNotifier {
   /* ---- Liveprog 频率响应实测缓存（C++ 隔离宿主，立体声 + MC 分账） ---- */
   static const int lpResponsePoints = 129;
   final Map<String, ({double fMax, List<double> gainsDb})> lpResponseCache = {};
-  final Map<String, ({double fMax, List<double> gainsDb})> lpMcResponseCache = {};
+  final Map<String, ({double fMax, List<double> gainsDb})> lpMcResponseCache =
+      {};
   final Set<String> _lpProbeInFlight = {};
   final Set<String> _lpProbeFailedKeys = {};
   Timer? _lpResponseTimer;
@@ -2082,16 +2128,27 @@ class AppModel extends ChangeNotifier {
   }
 
   /// 该组件当前可显示的延迟，带来源与模式（实测 / 实时推算 / 零延迟 / 未测定）。
-  ({double ms, bool measured, bool estimated, LatencyMode mode}) componentLatency(String compId) {
+  ({double ms, bool measured, bool estimated, LatencyMode mode})
+  componentLatency(String compId) {
     // 1. 实测优先：若已真实完成脉冲探测，返回实测数据
     final m = _measuredLatencyMs[compId];
     if (m != null) {
-      return (ms: m, measured: true, estimated: false, mode: LatencyMode.measured);
+      return (
+        ms: m,
+        measured: true,
+        estimated: false,
+        mode: LatencyMode.measured,
+      );
     }
 
     // 2. 探测中
     if (_probing.contains(compId)) {
-      return (ms: 0.0, measured: false, estimated: false, mode: LatencyMode.probing);
+      return (
+        ms: 0.0,
+        measured: false,
+        estimated: false,
+        mode: LatencyMode.probing,
+      );
     }
 
     // 3. 算法与参数实时精确推算（非硬编码常数，基于当前滑块/资源/模型计算）
@@ -2101,9 +2158,13 @@ class AppModel extends ChangeNotifier {
         convFrames > 0 &&
         deviceRate > 0) {
       final ms = samplesToMs(convFrames, deviceRate);
-      return (ms: ms, measured: false, estimated: true, mode: LatencyMode.estimated);
+      return (
+        ms: ms,
+        measured: false,
+        estimated: true,
+        mode: LatencyMode.estimated,
+      );
     }
-
 
     if ((compId == 'post' || compId == 'limiter') && limiterOn) {
       // Limiter 只有开前瞻时才有 1.5ms 延迟线；默认 lookahead=0 是
@@ -2118,14 +2179,22 @@ class AppModel extends ChangeNotifier {
       );
     }
 
-
-
     // 4. 零延迟判断：若该组件已启用但属于零延迟（如纯增益或常规直通），返回 0.0 ms
     if (isStageEnabled(compId)) {
-      return (ms: 0.0, measured: false, estimated: false, mode: LatencyMode.zero);
+      return (
+        ms: 0.0,
+        measured: false,
+        estimated: false,
+        mode: LatencyMode.zero,
+      );
     }
 
-    return (ms: 0.0, measured: false, estimated: false, mode: LatencyMode.unmeasured);
+    return (
+      ms: 0.0,
+      measured: false,
+      estimated: false,
+      mode: LatencyMode.unmeasured,
+    );
   }
 
   /// 该组件是否支持实测。
@@ -2217,9 +2286,7 @@ class AppModel extends ChangeNotifier {
     visualizerImmersive.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
-    window.visibleListenable.removeListener(
-      _onWindowVisibilityChanged,
-    );
+    window.visibleListenable.removeListener(_onWindowVisibilityChanged);
     _trayVisibilitySubscribed = false;
     _debounceSaveTimer?.cancel();
     _lpCodeReloadTimer?.cancel();
@@ -2269,10 +2336,10 @@ String dbfsText(double db) {
 /// 延迟徽标配色档位：四阶声学色彩动力学（直通/零开销为弱灰，录音监听级为绿，影视游戏级为金，缓冲级为红）
 /// 全链路效果器延迟计算与显示状态模式
 enum LatencyMode {
-  measured,   // 真实脉冲响应实测（实测值，实线高保真绿）
-  estimated,  // 算法/参数实时精准推算（动态推算值，带 ≈ 前缀）
-  probing,    // 正在测定中（高频脉冲）
-  zero,       // 零延迟或直通（沉稳次级灰）
+  measured, // 真实脉冲响应实测（实测值，实线高保真绿）
+  estimated, // 算法/参数实时精准推算（动态推算值，带 ≈ 前缀）
+  probing, // 正在测定中（高频脉冲）
+  zero, // 零延迟或直通（沉稳次级灰）
   unmeasured, // 未测定（微弱灰）
 }
 
@@ -2304,16 +2371,16 @@ abstract final class LatencyPresenter {
       case LatencyMode.probing:
         return p.accent;
       case LatencyMode.measured:
-        if (ms <= 5.0) return p.success;   // < 5ms: 录音监听级高保真绿
-        if (ms <= 15.0) return p.accent;   // 5~15ms: 极佳低延迟青
-        if (ms <= 30.0) return p.warning;  // 15~30ms: 暖琥珀
-        return p.accent2;                  // > 30ms: 缓冲级警示橙红
+        if (ms <= 5.0) return p.success; // < 5ms: 录音监听级高保真绿
+        if (ms <= 15.0) return p.accent; // 5~15ms: 极佳低延迟青
+        if (ms <= 30.0) return p.warning; // 15~30ms: 暖琥珀
+        return p.accent2; // > 30ms: 缓冲级警示橙红
       case LatencyMode.estimated:
         if (ms <= 15.0) return p.accent;
         if (ms <= 30.0) return p.warning;
         return p.accent2;
       case LatencyMode.zero:
-        return p.success;   // 0.0ms 零算法延迟（实时样本级），统一为高保真绿！
+        return p.success; // 0.0ms 零算法延迟（实时样本级），统一为高保真绿！
       case LatencyMode.unmeasured:
         return p.textDim;
     }

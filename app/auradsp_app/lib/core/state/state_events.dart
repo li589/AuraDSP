@@ -86,6 +86,10 @@ extension StateEvents on AppModel {
           // 采集侧在 isolate 启动时不存在，必须由模式面补建）。
           _sendVizProducerCommand({'cmd': 'linuxmode', 'mode': audioMode});
         }
+        // 就绪前被丢的参数在这里补发（2026-12-07）：端口已通，命令能进
+        // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
+        // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
+        _flushPreReadyParams();
         break;
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
@@ -237,6 +241,14 @@ extension StateEvents on AppModel {
         if (config.autoRestoreSession) {
           replaySessionToEngine();
         }
+        // 补发就绪前被丢的参数（2026-12-07）：见 _preReadyParamQueue 注释。
+        //
+        // 位置很重要：必须排在 asio 请求重放与 session 回放之后。
+        //  - 排在最前会插进 asio 请求与 asiomode 之间，破坏「请求先于
+        //    asiomode」的顺序约定（asio_virtual_channels_test 已锁死）。
+        //  - 排在回放之后，用户就绪前的改动才是最后写下的值——回放清单
+        //    是出厂顺序，用户改动理应覆盖它。
+        _flushPreReadyParams();
         // 全局旁路必须无条件重放：新 isolate 的局部 bypass 从缺省 false 起，
         // 只有采样率切换才置 _pendingRestartPush——Linux 后端/ALSA 设备、
         // WASAPI retry/fatal 等普通重启若走 pending 门控，UI 显示旁路而
