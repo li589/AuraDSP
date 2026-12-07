@@ -144,18 +144,45 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             if data.get('label'):
                 step['label'] = data['label']
             step['rel'] = rel
+            # 起始值：拖动判据要比对 value 是否变化，点击则用不上。
+            if data.get('value') is not None:
+                step['valueFrom'] = data['value']
             if anchor:
                 step['anchor'] = anchor
             step['dpr'] = geo.get('dpr')
             if geo.get('screen'):
                 step['screen'] = geo['screen']
 
-            # 同一控件连续点击合并成一次：录制时拖动滑块会产生几十条同 id
-            # 事件，全部生成会得到一份跑不动的脚本。
+            # 连续同 id 事件的归类（2026-12-07 修正）：
+            #
+            # 此前一律合并成「点击 N 次」，但实测录制里 gate.threshold 的
+            # 88 次命中 localPoint.x 全为 495、value 持续变化——那是**拖动**，
+            # 不是点击。把它写成连点 88 次，回放语义就反了。
+            #
+            # 判据：同 id、同 localPoint、value 单调变化 → drag；
+            #        同 id、同 localPoint、value 不变 → repeat tap。
             if cid == last_id and steps and steps[-1].get('id') == cid:
-                steps[-1]['repeat'] = steps[-1].get('repeat', 1) + 1
-                stats['merged_repeats'] += 1
-                continue
+                prev = steps[-1]
+                same_point = (prev.get('anchor') == anchor)
+                # 只有连续型控件（slider）才可能拖动。开关点一次就变值，
+                # 把它写成 drag 会让生成器产出拖拽手势——实测踩到过：
+                # gate.enable 被误判成 drag，samples=3。
+                is_continuous = (prev.get('widget') == 'slider')
+                if is_continuous and same_point and \
+                        data.get('value') != prev.get('lastValue'):
+                    # 值变了：这是拖动的中间帧。记录起止值与采样数，
+                    # 生成器据此产出 drag 而非 tap。
+                    prev['kind'] = 'drag'
+                    prev['dragSamples'] = prev.get('dragSamples', 1) + 1
+                    prev['valueTo'] = data.get('value')
+                    prev['lastValue'] = data.get('value')
+                    stats['merged_drags'] += 1
+                    continue
+                if same_point:
+                    prev['repeat'] = prev.get('repeat', 1) + 1
+                    stats['merged_repeats'] += 1
+                    continue
+            step['lastValue'] = data.get('value')
             steps.append(step)
             last_id = cid
 
@@ -198,6 +225,7 @@ def main(argv: list[str]) -> int:
         'skipped_no_geo': 0,
         'skipped_bad_rect': 0,
         'merged_repeats': 0,
+        'merged_drags': 0,
         'has_header': False,
     }
     steps = build_steps(session_rows, stats)

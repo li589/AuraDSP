@@ -45,27 +45,75 @@ FOOTER = '''}
 '''
 
 CASE_TPL = '''
-  testWidgets('{scenario} / {w}x{h} / {id}', (tester) async {{
+  testWidgets('{scenario} / {w}x{h} / step{n}', (tester) async {{
     await pumpAuraApp(
       tester,
       size: const Size({w}, {h}),
       dpr: {dpr},
       page: AuraTestPage.{page},
+      effectsCategory: {category},
     );
 {body}    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
   }});
 '''
 
 
-def page_of(step: dict) -> str:
-    """录制时的 section 决定回放加载哪一页。
+CARD_CATEGORY = {
+    'arbmag': 'core',
+    'bass': 'core',
+    'bass_shaping': 'front',
+    'comp': 'core',
+    'convolver': 'stereo_only',
+    'crossfeed': 'stereo_only',
+    'ddc': 'stereo_only',
+    'dyneq': 'core',
+    'eq': 'core',
+    'exciter': 'late',
+    'filter': 'front',
+    'gate': 'front',
+    'haas': 'stereo_only',
+    'input': 'front',
+    'loudness': 'core',
+    'post': 'late',
+    'reverb': 'spatial',
+    'spatial': 'spatial',
+    'stereo': 'stereo_only',
+    'tube': 'late',
+}
 
-    未记录 section 时落到插件页：它是当前 UI 测试的主战场，且空态不会崩。
+def dart_str(v):
+    """Python 值 → Dart 字面量。None 必须写成 null，repr 会给 'None'。"""
+    return 'null' if v is None else "'" + str(v) + "'"
+
+
+def category_of(step: dict) -> str | None:
+    """section 即卡片 id；查表得到它属于哪一类。查不到就返回 None（不设分类）。
+
+    效果器页是**单选分类过滤**，一次只渲染一类。录制跨 gate(core) 与
+    exciter(late) 时，若不按类分别加载，后者的控件根本不渲染。
     """
     sec = (step.get('section') or '').lower()
-    if 'effect' in sec:
+    return CARD_CATEGORY.get(sec)
+
+
+def page_of(step: dict) -> str:
+    """判断回放要加载哪一页。
+
+    坑（2026-12-07 实测）：录制的 section 是 **DSP 分节名**（gate/shelf/
+    stereo/comp…），不是页面名。按 section 里有没有 'effect' 来判断，会让
+    所有参数控件都落到插件页，然后 find.byKey 全部找不到。
+
+    正确判据是控件类型：参数类（slider/switch/autogain/choice）都在
+    效果器页；只有显式标了 plugins/settings/liveprog/chain 的才换页。
+    """
+    sec = (step.get('section') or '').lower()
+    widget = (step.get('widget') or '').lower()
+    for name in ('plugins', 'settings', 'liveprog', 'chain'):
+        if name in sec:
+            return name if name != 'plugins' else 'plugins'
+    if widget in ('slider', 'switch', 'autogain', 'choice', 'labeledchoice'):
         return 'effects'
-    return 'plugins'
+    return 'effects'
 
 
 def rel_literal(rel: dict) -> str:
@@ -90,11 +138,21 @@ def build_body(step: dict, idx: int, strict: bool) -> str:
     lines = []
     label = step.get('label', key)
     widget = step.get('widget', 'param')
+    # 定位 key 与录制 id 可能不同源（2026-12-07）：
+    # 录制早于 key 统一的版本里，参数控件的 id 是裸 'gate.enable'，而控件
+    # 实际挂在 'param.gate.enable' 上（KeyedSubtree 包一层）。这里做兼容
+    # 映射，让旧录制不因改 key 而作废；新录制的 id 已与 key 同源，映射是
+    # 恒等。映射规则必须显式，不做"猜前缀"——猜错就是静默找不到控件。
+    find_key = key
+    if widget in ('slider', 'switch', 'autogain') and not key.startswith('param.'):
+        find_key = f'param.{key}'
     lines.append(f'    // 步骤 {idx + 1}: {label}（{widget}）\n')
-    lines.append(f"    final finder{idx} = find.byKey(const ValueKey('{key}'));\n")
+    lines.append(
+        f"    final finder{idx} = find.byKey(const ValueKey('{find_key}'));\n"
+    )
     lines.append(
         f"    expect(finder{idx}, findsOneWidget, "
-        f"reason: '控件未出现：{key}');\n"
+        f"reason: '控件未出现：{find_key}');\n"
     )
     # 位置断言：相对视口的矩形必须落在录制位置附近。
     lines.append(
@@ -107,7 +165,29 @@ def build_body(step: dict, idx: int, strict: bool) -> str:
         f"      reason: '{key} 位置偏离录制位置',\n"
         f'    );\n'
     )
-    # 交互步骤：按录制时的控件内锚点点击（滑块起点在左还是在右行为不同）。
+    # 交互步骤。拖动与点击必须分开生成（2026-12-07）：
+    # 录制里 slider 的 88 条同点命中是**一次拖动的中间帧**，按点击回放
+    # 会变成"在同一点连点 88 次"，语义完全相反。
+    kind = step.get('kind', 'tap')
+    if kind == 'drag':
+        samples = step.get('dragSamples', 1)
+        lines.append(
+            f'    // 录制为一次拖动（{samples} 个采样帧），'
+            f'回放拖到同一终点。\n'
+        )
+        # 竖排形式：横排会超过 80 列，dart format 会重排，生成物就与
+        # format 结果不一致（门禁要求两者相同）。
+        lines.append(
+            f'    await dragControl(\n'
+            f'      tester,\n'
+            f'      finder{idx},\n'
+            f'      anchor: {anchor if anchor != "null" else "const Offset(0.5, 0.5)"},\n'
+            f'      valueFrom: {step.get("valueFrom")},\n'
+            f'      valueTo: {step.get("valueTo")},\n'
+            f'    );\n'
+        )
+        return ''.join(lines)
+
     repeat = step.get('repeat', 1)
     if repeat > 1:
         lines.append(f'    // 录制里该控件连续点击 {repeat} 次，合并为一次操作。\n')
@@ -166,7 +246,9 @@ def main(argv: list[str]) -> int:
     for i, step in enumerate(steps):
         out.append(CASE_TPL.format(
             scenario=scenario, w=vw, h=vh, dpr=dpr, id=step['id'],
+            n=i + 1,
             page=page_of(step),
+            category=dart_str(category_of(step)),
             body=build_body(step, i, args.strict),
         ))
     out.append(FOOTER)

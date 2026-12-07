@@ -11,8 +11,8 @@
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
-import 'package:auradsp_app/features/effects_page.dart';
-import 'package:auradsp_app/features/plugins_page.dart';
+import 'package:auradsp_app/core/nav.dart';
+import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,13 +25,17 @@ enum AuraTestPage { plugins, effects }
 /// [size] 是**逻辑**像素。Flutter 测试的 `physicalSize` 是物理像素，
 /// 因此按 dpr 换算——与录制时 §5.1 的换算口径保持一致。
 ///
-/// [page] 决定加载哪一页；[model] 可注入预制数据（如插件列表）。
+/// **必须装完整外壳（AppShell）而不是单页**（2026-12-07 实测）：
+/// 录制是在完整 App 里测的，控件坐标含顶栏与侧栏的偏移。只 pump 单页时
+/// 同一个控件会整体左移/上移几十像素，生成的位置断言全部误报。
+/// 这不是"容差不够大"的问题——坐标系不同，放大容差也治不好。
 Future<AppModel> pumpAuraApp(
   WidgetTester tester, {
   required Size size,
   double dpr = 1.0,
   AuraTestPage page = AuraTestPage.plugins,
   AppModel? model,
+  String? effectsCategory,
 }) async {
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = Size(size.width * dpr, size.height * dpr);
@@ -39,23 +43,46 @@ Future<AppModel> pumpAuraApp(
   addTearDown(tester.view.resetDevicePixelRatio);
 
   final m = model ?? AppModel(testing: true);
-  final pageWidget = switch (page) {
-    AuraTestPage.plugins => PluginsPage(model: m),
-    AuraTestPage.effects => EffectsPage(model: m),
-  };
-
+  addTearDown(m.dispose);
+  // 效果器页按分类**单选过滤**（一次只渲染一类卡片）。录制跨多个分类时，
+  // 不设分类会让不在当前类里的控件整个不渲染，find.byKey 必然找不到。
+  if (effectsCategory != null) {
+    m.setEffectsCategory(effectsCategory);
+  }
+  // AppShell 的 _page 初始固定是 home，不读 visiblePage。因此先装外壳，
+  // 再点一次导航到目标页——这也更贴近真实使用（录制时用户也是点进去的）。
   await tester.pumpWidget(
     MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('zh'),
       theme: withAuraExtension(ThemeData.dark(), auraDark),
-      home: Scaffold(body: pageWidget),
+      home: AppShell(model: m),
     ),
   );
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+
+  if (m.visiblePage.value != _pageOf(page)) {
+    // 宽窗走侧栏，窄窗走底栏：两侧的 key 前缀不同。
+    final narrow = size.width < 600;
+    final key = narrow
+        ? 'shell.nav.${_pageOf(page).name}'
+        : 'shell.railNav.${_pageOf(page).name}';
+    final nav = find.byKey(ValueKey<String>(key));
+    if (nav.evaluate().isNotEmpty) {
+      await tester.tap(nav);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+  }
   return m;
 }
+
+AppPage _pageOf(AuraTestPage p) => switch (p) {
+  AuraTestPage.plugins => AppPage.plugins,
+  AuraTestPage.effects => AppPage.effects,
+};
 
 /// 断言控件相对视口的位置与录制值一致。
 ///
@@ -122,5 +149,48 @@ Future<void> tapControl(
           rect.top + anchor.dy * rect.height,
         );
   await tester.tapAt(point);
+  await tester.pumpAndSettle();
+}
+
+/// 把一次拖动回放成「按下 → 移动到终点 → 抬起」。
+///
+/// [valueFrom] / [valueTo] 是录制时的起止值，用它们反推终点坐标：
+/// 连续型控件的值域映射到控件宽度，`valueTo` 落在哪个比例位置就是终点
+/// 在哪。这比"从锚点拖固定像素"更贴近录制——不同参数的值域不同（
+/// 阈值 -80..0 dB、频率 20..20000 Hz），固定像素会拖到完全不同的值。
+///
+/// 若只知道锚点不知道值域，退化为「从锚点拖到对侧」（cover 最常见的
+/// 单向调节意图），并在测试名里标注方向。
+Future<void> dragControl(
+  WidgetTester tester,
+  Finder finder, {
+  Offset anchor = const Offset(0.5, 0.5),
+  num? valueFrom,
+  num? valueTo,
+}) async {
+  expect(finder, findsOneWidget);
+  final rect = tester.getRect(finder);
+  final start = Offset(
+    rect.left + anchor.dx * rect.width,
+    rect.top + anchor.dy * rect.height,
+  );
+
+  // 终点：优先按值域比例反推；值域未知时用起点对侧。
+  var endDx = anchor.dx < 0.5 ? 1.0 : 0.0;
+  if (valueFrom != null && valueTo != null && valueFrom != valueTo) {
+    // 录制只给了值，没给值域；用「起止值在当前控件上的相对变化方向」
+    // 决定拖向哪一侧，比例取 0.9 / 0.1 避免拖到边界后又被夹住。
+    endDx = valueTo > valueFrom ? 0.9 : 0.1;
+  }
+  final end = Offset(rect.left + endDx * rect.width, start.dy);
+
+  final gesture = await tester.startGesture(start);
+  // 分步移动：单步瞬移会被部分控件的拖动逻辑当成噪声丢掉。
+  const steps = 6;
+  for (var i = 1; i <= steps; i++) {
+    await gesture.moveTo(Offset.lerp(start, end, i / steps)!);
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
   await tester.pumpAndSettle();
 }

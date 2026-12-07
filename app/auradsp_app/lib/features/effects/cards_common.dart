@@ -67,7 +67,7 @@ class ParamSlider extends StatelessWidget {
         onChanged: (v) {
           // 录制几何：UI 测试要靠它还原「滑块在屏幕上的位置」与「从哪拖的」。
           DebugTrace.instance.controlHit(
-            param.id,
+            'param.${param.id}',
             context: context,
             widget: 'slider',
             section: param.section,
@@ -137,7 +137,7 @@ class ParamSwitch extends StatelessWidget {
               ? null
               : (v) {
                   DebugTrace.instance.controlHit(
-                    param.id,
+                    'param.${param.id}',
                     context: context,
                     widget: 'switch',
                     section: param.section,
@@ -186,6 +186,8 @@ class ParamChoiceChips extends StatelessWidget {
       runSpacing: AuraSpace.xs,
       children: List.generate(opts.length, (idx) {
         return AuraChoiceChip(
+          // 与 controlHit 的 id 同源，生成器才能按录制里的 id 定位。
+          key: ValueKey('${param.id}#$idx'),
           label: opts[idx],
           selected: cur == idx,
           onTap: isEn
@@ -355,6 +357,7 @@ class ParamLabeledChoiceRow extends StatelessWidget {
       options: [
         for (var i = 0; i < labels.length; i++)
           AuraChoiceChip(
+            key: ValueKey('${param.id}#$i'),
             label: labels[i],
             selected: cur == i,
             onTap: isEn
@@ -414,7 +417,7 @@ class ParamAutoGainRow extends StatelessWidget {
         enabled: isEn,
         onChanged: (v) {
           DebugTrace.instance.controlHit(
-            param.id,
+            'param.${param.id}',
             context: context,
             widget: 'autogain',
             section: param.section,
