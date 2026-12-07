@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-06T16:52:44Z",
+  "updated_at": "2026-12-07T04:19:01Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -203,9 +203,9 @@
     },
     ".ai/memory/2026-12-07.md": {
       "role": "index",
-      "sha256": "8c6c89d17d18da80f6021688b3356c855ef7ce2fa38432592fb29862728f9c87",
-      "size": 6580,
-      "normalized_sha256": "8c6c89d17d18da80f6021688b3356c855ef7ce2fa38432592fb29862728f9c87"
+      "sha256": "d959d7bb1fad285e3c279a96589b90df4152ed015a346ae97765958901b5c675",
+      "size": 9122,
+      "normalized_sha256": "d959d7bb1fad285e3c279a96589b90df4152ed015a346ae97765958901b5c675"
     },
     ".ai/memory/MEMORY.md": {
       "role": "index",
@@ -305,9 +305,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "71caacb469320034cf33b83eb4fadf3f5ec7da7f0f1d050017a4cc1c2935150b",
-      "size": 805705,
-      "normalized_sha256": "71caacb469320034cf33b83eb4fadf3f5ec7da7f0f1d050017a4cc1c2935150b"
+      "sha256": "ddb7dd4b2db78c628c886602addae476f4d95b8a0ccbe42b99b07e3c61a77d70",
+      "size": 808389,
+      "normalized_sha256": "ddb7dd4b2db78c628c886602addae476f4d95b8a0ccbe42b99b07e3c61a77d70"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -5271,9 +5271,9 @@
     },
     "core/android/hal/effect/AuradspEngine.cpp": {
       "role": "index",
-      "sha256": "b014ede7eda73d89b347b36441fb7d7eb2c927abc2252ed2a28592c8f5c89816",
-      "size": 19906,
-      "normalized_sha256": "b014ede7eda73d89b347b36441fb7d7eb2c927abc2252ed2a28592c8f5c89816"
+      "sha256": "d7ebfc6cb70a3616533e2cd72e2658216b89251fc071843a1eb004b461a97529",
+      "size": 19950,
+      "normalized_sha256": "d7ebfc6cb70a3616533e2cd72e2658216b89251fc071843a1eb004b461a97529"
     },
     "core/android/hal/effect/AuradspEngine.h": {
       "role": "index",
@@ -5313,9 +5313,9 @@
     },
     "core/android/hal/include/registrar/AidlEffectBase.h": {
       "role": "index",
-      "sha256": "6489debef48210b4bcf2ea7b2b3feddfcf6a50fe53ded466950892ffc0c3ee46",
-      "size": 11993,
-      "normalized_sha256": "9736d11e7c28927dba2832a7f6c4cfebefa3b58ffc123d7297c35554dcde4cc4"
+      "sha256": "621c65e9d04c6c7dae1a0c9dcba46452e0ccc08751469f6afd8ab9919216cc21",
+      "size": 12572,
+      "normalized_sha256": "6c9dd143ff5c53f2b8b62ece8315a60017a6d4aec56daae2184d1fdac030785a"
     },
     "core/android/hal/include/registrar/DataPlaneLimits.h": {
       "role": "index",
@@ -5343,9 +5343,9 @@
     },
     "core/android/hal/src/AidlEffectBase.cpp": {
       "role": "index",
-      "sha256": "c17c540f258a3b6e71f4b3a3f96d5323c922064cae62ac6220627016bdabafec",
-      "size": 67685,
-      "normalized_sha256": "54cdb0fc418508c6d02dbf4a83490a69986d83cb05f9b0c046d15fef36cdb1c5"
+      "sha256": "d89e41b9d8e67a720833d343d8989b4dd1dabeb435dff3f822b7045df175b9f2",
+      "size": 71028,
+      "normalized_sha256": "79e3a06de26c255ca4dd9388a04324d17cc59d6b9ba76f8351a3b276f53002de"
     },
     "core/android/hal/src/Exports.cpp": {
       "role": "index",
@@ -6647,6 +6647,24 @@
       "sha256": "43e41ac44187091c47bb46805a7aa9391dda8d99c4839a948d1c0e62ffadca02",
       "size": 9505,
       "normalized_sha256": "10e6014dbac500fd9402e59bd429afe7ba1fb07158aea0c1e33f3da2ce78eb1a"
+    },
+    "docs/20-执行/全库代码审查修复执行计划-2026-12-07.md": {
+      "role": "index",
+      "sha256": "b7f674f2a0ab842f295cb6285e791324f059ebd6d60026f8a1c2f31c75089482",
+      "size": 6244,
+      "normalized_sha256": "b7f674f2a0ab842f295cb6285e791324f059ebd6d60026f8a1c2f31c75089482"
+    },
+    "docs/20-执行/全库代码审查报告-2026-12-06.md": {
+      "role": "index",
+      "sha256": "f324aeb35326607275594dc897a230e957406389142a4fa5bbd454d8fb97bef4",
+      "size": 28556,
+      "normalized_sha256": "f324aeb35326607275594dc897a230e957406389142a4fa5bbd454d8fb97bef4"
+    },
+    "docs/20-执行/全库代码审查报告复核结论-2026-12-07.md": {
+      "role": "index",
+      "sha256": "d375ade4e35b542a2e6131b4dd334e79dbda198c83e8a36579e72bb22bd57c33",
+      "size": 20472,
+      "normalized_sha256": "d375ade4e35b542a2e6131b4dd334e79dbda198c83e8a36579e72bb22bd57c33"
     },
     "docs/20-执行/全量代码审查修复计划-2026-11-25.md": {
       "role": "index",
@@ -10130,9 +10148,9 @@
     },
     "installer/packkit/android/deploy.py": {
       "role": "index",
-      "sha256": "73b7865d265a4c47d2754301353652fc38c21413dc1592f0ae971761edc08303",
-      "size": 30131,
-      "normalized_sha256": "73b7865d265a4c47d2754301353652fc38c21413dc1592f0ae971761edc08303"
+      "sha256": "cad75e40db10cc1cb8df7d43665ca68dc89ea69e7a7e11af6c93a14a638f005f",
+      "size": 31253,
+      "normalized_sha256": "cad75e40db10cc1cb8df7d43665ca68dc89ea69e7a7e11af6c93a14a638f005f"
     },
     "installer/packkit/android/release_plan.py": {
       "role": "index",
@@ -12929,9 +12947,9 @@
     },
     "test/smoke/smoke_android_hal_lock_model.py": {
       "role": "index",
-      "sha256": "a7bfce872f062fc6049573d8ea497e97765ec410e47b2c3eae855366451862c1",
-      "size": 115073,
-      "normalized_sha256": "a7bfce872f062fc6049573d8ea497e97765ec410e47b2c3eae855366451862c1"
+      "sha256": "37ca63e1dc99af4e5a41df595175f6bf29c3029b441ab24e72294c9ffb29a203",
+      "size": 124904,
+      "normalized_sha256": "37ca63e1dc99af4e5a41df595175f6bf29c3029b441ab24e72294c9ffb29a203"
     },
     "test/smoke/smoke_android_installer_contract.py": {
       "role": "index",
