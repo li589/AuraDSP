@@ -75,7 +75,16 @@ def parse_lock_state(window_dump: str, user_dump: str) -> str:
     if m is None:
         m = re.search(r"(RUNNING_UNLOCKED|RUNNING_LOCKED)", user_text)
     if m is not None:
-        return "unlocked" if m.group(1) == "RUNNING_UNLOCKED" else "locked"
+        if m.group(1) == "RUNNING_LOCKED":
+            return "locked"
+        # R13（2026-12-06 审查）：RUNNING_UNLOCKED 不能单独作为放行依据。
+        # FBE 设备息屏只重锁 Keyguard，用户态可能不翻转；窗口侧若同时报
+        # mDreamingLockscreen / mScreenLocked，两者冲突时返回 unknown，让
+        # 调用方继续注入并按轮询复验，而不是跳过注入后误报成功。
+        if (_dump_bool(window_dump, "mDreamingLockscreen")
+                or _dump_bool(window_dump, "mScreenLocked")):
+            return "unknown"
+        return "unlocked"
 
     if _dump_bool(window_dump, "mDreamingLockscreen"):
         return "locked"
@@ -106,7 +115,9 @@ def _pattern_indices(seq: str) -> list[int]:
     if not text:
         raise ValueError("图案序列为空")
     if _STRICT_SEQ_RE.fullmatch(text) is None:
-        raise ValueError(f"图案序列写法非法: {seq!r}"
+        # R11（2026-12-06 审查）：不回显原值。图案节点序列本身就是凭据，
+        # 非法输入同样会整段进终端、CI 与部署日志——只报格式非法与期望写法。
+        raise ValueError("图案序列写法非法"
                          "（应为 1..9 之间用 - / , / 空格分隔，如 1-2-3-6-9）")
     return [int(one) for one in _POINT_RE.findall(text)]
 

@@ -430,12 +430,30 @@ class Adb:
     def screen_size(self) -> tuple[int, int]:
         return parse_wm_size(self.shell("wm size", check=False))
 
-    def inject(self, argv: list[str]) -> None:
+    def inject(self, argv: list[str], *, stdin_text: str | None = None) -> None:
         """执行一条 `input …` 注入。
 
         **刻意不走 `run()`**：`run()` 的错误信息会回显 argv，而注入的
         argv 里可能带凭据。这里失败只报退出码/异常类型，内容一律隐藏。
+
+        R12（2026-12-06 审查）：凭据优先走 **stdin**。设备侧 `read -r s`
+        取一行再交给 `input text "$s"`，本机 argv 里只剩这条固定脚本——
+        要看明文得读 /proc/<pid>/fd，而不是一次 `ps` 就够。
+        调用方在解锁轮询失败时回退到 argv 通道（既有可工作路径）。
         """
+        if stdin_text is not None:
+            remote = 'read -r s; input text "$s"'
+            full = adb_argv(self.adb, self.serial, "shell", remote)
+            try:
+                proc = subprocess.run(full, input=stdin_text + "\n",
+                                      capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace",
+                                      timeout=60)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise die(f"注入命令执行失败（内容已隐藏）: {type(exc).__name__}")
+            if proc.returncode != 0:
+                warn(f"stdin 注入返回 {proc.returncode}（内容已隐藏）")
+            return
         full = adb_argv(self.adb, self.serial, "shell", " ".join(argv))
         try:
             proc = subprocess.run(full, capture_output=True, text=True,
@@ -446,16 +464,49 @@ class Adb:
         if proc.returncode != 0:
             warn(f"注入命令返回 {proc.returncode}（内容已隐藏）")
 
-    def wait_boot(self, timeout_s: int) -> bool:
+    def read_boot_id(self) -> str:
+        """当前启动周期标识（R14）。取不到返回空串。
+
+        两个来源依次尝试：Android 的 ro.boot.boot_id，以及内核的
+        /proc/sys/kernel/random/boot_id（每次启动都不同）。第一条非空行即结果。
+        """
+        out = self.shell(
+            "getprop ro.boot.boot_id 2>/dev/null; "
+            "cat /proc/sys/kernel/random/boot_id 2>/dev/null", check=False)
+        for line in out.splitlines():
+            if line.strip():
+                return line.strip()
+        return ""
+
+    def wait_boot(self, timeout_s: int, previous_boot_id: str = "") -> bool:
+        """等待设备进入**新的**启动周期并完成开机。
+
+        R14（2026-12-06 审查）：原实现只反复读 `sys.boot_completed`。
+        `adb reboot` 返回后、设备真正重启前的短窗口里 adb 仍可用、旧周期的
+        该属性仍是 1，首次轮询就返回成功——部署脚本可能在模块尚未激活时
+        继续检查并报成功。现在要求 boot id 与重启前不同，再等 boot_completed。
+        读不到 boot id 时降级为原行为（连续约 10s 读不到即放弃等待，记警告）。
+        """
         deadline = time.time() + timeout_s
+        changed = not previous_boot_id
+        unknown_ticks = 0
         while time.time() < deadline:
             try:
+                cur = self.read_boot_id()
                 out = self.run(adb_argv(self.adb, self.serial, "shell",
                                         "getprop sys.boot_completed"),
                                check=False).strip()
             except SystemExit:
-                out = ""
-            if out == "1":
+                cur, out = "", ""
+            if not changed:
+                if cur and cur != previous_boot_id:
+                    changed = True
+                elif not cur:
+                    unknown_ticks += 1
+                    if unknown_ticks >= 5:
+                        warn("重启后读不到 boot id，降级为只等 boot_completed")
+                        changed = True
+            if changed and out == "1":
                 return True
             time.sleep(2)
         return False
@@ -506,17 +557,44 @@ def cmd_unlock(d: Adb, mode: str, secret: str, timeout_s: int) -> int:
         raise die(f"解锁计划构造失败: {exc}")
     log(f"锁屏状态 {state}；注入 {masked}（{len(plan)} 条 input，"
         f"屏幕 {size[0]}x{size[1]}，超时 {timeout_s}s）")
-    for i, argv in enumerate(plan):
-        if i:
-            time.sleep(0.2)  # 给锁屏 UI 时间响应上一条注入
-        d.inject(argv)
-    deadline = time.time() + max(1, timeout_s)
-    while time.time() < deadline:
-        window, user = d.lock_dumps()
-        if unlock.parse_lock_state(window, user) == "unlocked":
-            log("已解锁")
+
+    def _is_text_step(argv: list[str]) -> bool:
+        return len(argv) >= 2 and argv[0] == "input" and argv[1] == "text"
+
+    def _run_plan(use_stdin: bool) -> None:
+        for i, argv in enumerate(plan):
+            if i:
+                time.sleep(0.2)  # 给锁屏 UI 时间响应上一条注入
+            if use_stdin and _is_text_step(argv):
+                # R12：凭据走 stdin，不进本机 argv。
+                d.inject(argv, stdin_text=secret)
+            else:
+                d.inject(argv)
+
+    def _wait_unlocked(seconds: int) -> bool:
+        deadline = time.time() + max(1, seconds)
+        while time.time() < deadline:
+            window, user = d.lock_dumps()
+            if unlock.parse_lock_state(window, user) == "unlocked":
+                return True
+            time.sleep(0.5)
+        return False
+
+    text_mode = mode in ("pin", "password")
+    _run_plan(use_stdin=text_mode)
+    if _wait_unlocked(timeout_s):
+        log("已解锁")
+        return 0
+    if text_mode:
+        # R12（2026-12-06 审查）：部分 adb/设备组合无法把 stdin 透传给
+        # `read`（pty 行缓冲、老 adb 行为差异），静默失败时解锁会失效。
+        # 回退到既有可工作路径再试一次——此时凭据会进本机 argv，明确告警。
+        warn("stdin 注入未解锁，回退为命令行传参重试"
+             "（凭据将在本机进程列表短暂可见，勿在共享环境使用真实凭据）")
+        _run_plan(use_stdin=False)
+        if _wait_unlocked(timeout_s):
+            log("已解锁（回退通道）")
             return 0
-        time.sleep(0.5)
     log("解锁失败（仍未解锁）")
     return 3
 
@@ -601,12 +679,15 @@ def cmd_uninstall_module(d: Adb, dist_dir: Path) -> int:
 
 def cmd_reboot(d: Adb, wait: bool, timeout_s: int) -> int:
     log(f"重启 {d.serial} …")
+    # R14：先记下当前启动周期，wait_boot 靠它确认设备真的重启过（而不是
+    # 在 reboot 命令返回后、设备掉线前的窗口里读到旧周期的 boot_completed=1）。
+    prev_boot_id = d.read_boot_id() if wait else ""
     d.run(reboot_argv(d.adb, d.serial))
     if not wait:
         log("已发送重启指令（未等待）")
         return 0
     log(f"等待系统启动完成（上限 {timeout_s}s）…")
-    if d.wait_boot(timeout_s):
+    if d.wait_boot(timeout_s, previous_boot_id=prev_boot_id):
         log("系统已启动完成")
         return 0
     raise die(f"等待启动超时（{timeout_s}s）；设备可能仍在启动，稍后手动 --status")
