@@ -206,14 +206,18 @@ class _PluginListViewState extends State<_PluginListView> {
                 );
               }
               final plugin = row.plugin!;
+          // 一包多插件（2026-12-07 B1）：同 bundle 的条目共享 path，只有 id
+          // （VST3 class cid / CLAP descriptor id）不同。只比 path 会让挂载
+          // 其中一个时整包条目全部显示已挂载、卸载时全卸；这里改用
+          // PluginMetadata 自带的相等性（path + id，plugin_models.dart:128）。
           final isLoadedInThisSlot = manager.isSlotActive(slot) &&
-              manager.getSlotPlugin(slot)?.path == plugin.path;
+              manager.getSlotPlugin(slot) == plugin;
 
           int? loadedInOtherSlot;
           for (var s = 0; s < PluginManager.kMaxSlots; s++) {
             if (s != slot &&
                 manager.isSlotActive(s) &&
-                manager.getSlotPlugin(s)?.path == plugin.path) {
+                manager.getSlotPlugin(s) == plugin) {
               loadedInOtherSlot = s;
               break;
             }

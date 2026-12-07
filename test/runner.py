@@ -116,6 +116,10 @@ PLATFORM_ANY = {
     # （模块 id 白名单、图案脱敏、凭据 stdin 通道、锁屏冲突、boot id、
     # customize.sh 覆盖安装分支）。不需要设备与 adb，两平台可跑。
     "smoke_android_deploy_hygiene.py",
+    # 2026-12-07 B2：插件位数判定必须区分「未知」——扫描器曾把读不出的
+    # 二进制判成 32 位并直接 return，插件因此"显示 32 位且永远挂不上"。
+    # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
+    "smoke_plugin_bitness_truth.py",
     "smoke_ci_workflow.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",

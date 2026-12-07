@@ -294,7 +294,14 @@ bool PluginScanner::queryMetadata(const std::string& filePath, PluginFormat form
     // D2：32 位插件不进入 LoadLibrary —— x64 进程加载 32 位 DLL 必然
     // ERROR_BAD_EXE_FORMAT(193)，旧实现把它当"打开失败"，扫描结果里直接
     // 消失。这里提前识别，产出"可发现但不可加载"条目（isCompatible=false）。
-    if (pluginBinaryBitness(wpath) != 64) {
+    //
+    // B2（2026-12-07 审查）：pluginBinaryBitness 是**三态**——64 / 32 / 0。
+    // 0 表示读不出头部（不是有效 PE/ELF、被加密壳包装、权限不足、路径指向
+    // 了非文件）。旧写法 `!= 64` 把"未知"也判成 32 位并直接 return，
+    // queryMetadata 永不执行：插件表现为「显示 32 位 + 永远挂不上」。
+    // 未知不再下判断，交给驱动尝试；真打不开时走既有错误面。
+    const int bits = pluginBinaryBitness(wpath);
+    if (bits == 32) {
         PluginMetadata meta;
         fill32BitIncompatible(meta, filePath, format, wpath);
         outPlugins.push_back(meta);

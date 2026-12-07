@@ -131,7 +131,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                     PluginMetadata meta;
                     meta.path = bundlePath;
                     const int binBitness = pluginBinaryBitness(wpath);
-                    meta.is64Bit = (binBitness == 64);
+                    meta.is64Bit = (binBitness != 32);  // B2：0=读不出，按 64 位处理（同 VST2 口径）
                     meta.isCompatible = true;
                     applyClapDescriptor(meta, d, wpath, bundlePath);
                     outPlugins.push_back(meta);
