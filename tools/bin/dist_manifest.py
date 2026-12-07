@@ -15,6 +15,10 @@
   · git 提交 / 分支 / 工作区是否脏
   · 生成时间（本地 + UTC）
   · 顶层二进制清单（SHA256 + 字节数）：exe / dll / so / plugin_host_*
+    （2026-12-06 审查 R15 起改为**递归**：Linux bundle 的引擎与插件宿主
+    在 `lib/` 下——那才是 App 的实际搜索路径。清单记录目录相对路径，
+    否则"顶层哈希正确、lib 内陈旧/被替换"不会被发现。旧顶层格式清单
+    `--check` 会判不一致，重新运行本工具重建即可。）
 
 用法
 ----
@@ -89,11 +93,15 @@ def is_artifact(name: str) -> bool:
 
 
 def collect(dist_dir: Path):
-    files = sorted(p for p in dist_dir.iterdir()
-                   if p.is_file() and is_artifact(p.name))
+    """递归收集发行目录内的受管产物，记录相对 dist 根的正斜杠路径（R15）。"""
+    files = sorted(
+        (p for p in dist_dir.rglob("*")
+         if p.is_file() and is_artifact(p.name)),
+        key=lambda p: p.relative_to(dist_dir).as_posix())
     rows = []
     for p in files:
-        rows.append((p.name, p.stat().st_size, sha256(p)))
+        rows.append((p.relative_to(dist_dir).as_posix(), p.stat().st_size,
+                     sha256(p)))
     return rows
 
 
@@ -163,6 +171,8 @@ def main() -> int:
                 print("  stale/missing file:", item[0])
             for item in sorted(current - recorded_set):
                 print("  changed/extra file:", item[0])
+            print("提示：清单为旧顶层格式或产物已变更——重新运行本工具重建 "
+                  f"{MANIFEST_NAME}")
             return 2
         print(f"OK: manifest matches {len(rows)} artifacts ({manifest})")
         return 0

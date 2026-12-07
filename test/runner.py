@@ -108,6 +108,10 @@ PLATFORM_ANY = {
     "smoke_linux_engine_process.py",
     # S4 补强（2026-11-01）：同步工具与 CI 骨架门禁，两平台可跑。
     "smoke_sync_artifacts_tool.py",
+    # 全库审查 R15（2026-12-07）：发布清单必须递归覆盖 bundle 的 lib/——
+    # Linux 引擎/插件宿主在那里才是 App 的实际搜索路径。临时目录自造
+    # 产物，两平台可跑。
+    "smoke_dist_manifest_recursive.py",
     "smoke_ci_workflow.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",

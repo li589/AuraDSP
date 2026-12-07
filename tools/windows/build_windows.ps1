@@ -559,7 +559,9 @@ else {
 }
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
-# 工作区状态 / 顶层二进制 SHA256），使绿色包可追溯。
+# 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起
+# 递归覆盖子目录（data/ 等），不再只记顶层——只记顶层时子目录里被替换的
+# 受管产物不会被发现。
 Write-Host "  写入发行产物清单 (build-info.txt)..."
 $ManifestPy = Join-Path $ProjectRoot "tools\bin\dist_manifest.py"
 if (Get-Command python -ErrorAction SilentlyContinue) {
