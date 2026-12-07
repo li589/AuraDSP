@@ -76,6 +76,8 @@ def main():
     exclusive = read(os.path.join(KOTLIN, "ExclusiveAudio.kt"))
     shizuku_bridge = read(os.path.join(KOTLIN, "ShizukuBridge.kt"))
     session_dump = read(os.path.join(KOTLIN, "SessionDump.kt"))
+    session_parser = read(os.path.join(
+        APP, "android", "daemon", "src", "com", "auradsp", "watch", "SessionParser.java"))
     shizuku_port = read(os.path.join(LIB, "platform", "port", "shizuku.dart"))
     shizuku_impl = read(os.path.join(LIB, "platform", "android", "shizuku_port_impl.dart"))
 
@@ -276,8 +278,15 @@ def main():
         and "pm grant" in shizuku_bridge,
     )
     check(
-        "会话表双代格式解析（API 29 / 33）",
-        "Session Id:" in session_dump and "Session ID:" in session_dump,
+        "会话表双代格式解析（API 29 / 33，两代合并 + 块边界隔离）",
+        "Session Id:" in session_dump and "Session ID:" in session_dump
+        and "sessionRegex.findAll(dump)" in session_dump
+        and "sessionRegex33.findAll(dump)" in session_dump
+        and "if (matches.isEmpty())" not in session_dump
+        and "BLOCK_BODY" in session_dump
+        and "SESSION_33.matcher(dump)" in session_parser
+        and "if (matches.isEmpty())" not in session_parser
+        and "BLOCK_BODY" in session_parser,
     )
     check(
         "会话 uid→包名 shell 回退（包可见性绕过）",

@@ -22,11 +22,19 @@ object SessionDump {
         val captureAllowed: Boolean,
     )
 
+    /**
+     * 跨行扫描段必须以「下一个会话块头」为界。原实现用裸 `[\S\s]*?`
+     * 跨过玩家边界，会把下一玩家的 Content type/Usage 配到当前玩家
+     * 的 session/uid 上。
+     */
+    private const val BLOCK_BODY =
+        """(?:(?!\r?\n\s*Session I[Dd]:)[\S\s])*?"""
+
     private val sessionRegex = Regex(
-        """Session Id:\s*(\d+)\s+UID:\s*(\d+)[\S\s]*?Attributes:[\S\s]*?Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
+        """Session Id:\s*(\d+)\s+UID:\s*(\d+)$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val sessionRegex33 = Regex(
-        """Session ID:\s*(\d+);\s*uid\s*(\d+);[\S\s]*?Attributes:[\S\s]*?Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
+        """Session ID:\s*(\d+);\s*uid\s*(\d+);$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val captureAllowedRegex = Regex(
         """allowPlaybackCapture=(\S+)(?:\s*,).+packageName=(\S+)""",
@@ -44,8 +52,11 @@ object SessionDump {
             allowedByPkg[pkg] = allowed
         }
 
-        var matches = sessionRegex.findAll(dump).toList()
-        if (matches.isEmpty()) matches = sessionRegex33.findAll(dump).toList()
+        // 两代格式各自匹配后合并：同一份 dump 可能同时含两代块（系统升级
+        // 后的日志/混合输出），不能因为 29 式先命中就丢掉全部 33 式条目。
+        // 同 session id 由 bySession 覆盖去重。
+        val matches = sessionRegex.findAll(dump).toList() +
+            sessionRegex33.findAll(dump).toList()
 
         val bySession = LinkedHashMap<Int, Entry>()
         for (m in matches) {

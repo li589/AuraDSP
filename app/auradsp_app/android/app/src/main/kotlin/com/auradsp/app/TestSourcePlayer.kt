@@ -12,6 +12,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import java.util.Random
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.pow
@@ -20,19 +21,24 @@ import kotlin.math.sin
 object TestSourcePlayer {
     private const val SAMPLE_RATE = 48000
     private const val BLOCK_FRAMES = 256
+    private const val STOP_JOIN_TIMEOUT_MS = 250L
+
+    /** 只保护状态切换；AudioTrack/MediaPlayer 的阻塞调用一律在锁外做。 */
+    private val lock = Any()
 
     private var audioTrack: AudioTrack? = null
     private var toneThread: Thread? = null
+    /** 每次 startTone 独立的运行令牌，防止旧线程看到新会话的 running 复活。 */
+    private var toneSession: AtomicBoolean? = null
     @Volatile private var toneRunning = false
     @Volatile private var shape = "sine"
     @Volatile private var freq = 440.0
     @Volatile private var sweep = false
 
-    private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var mediaPlayer: MediaPlayer? = null
 
-    @Synchronized
     fun startTone(shape: String, freq: Double, sweep: Boolean): Map<String, Any?> {
-        stopLocked()
+        stop()
         this.shape = normalizeShape(shape)
         this.freq = freq.coerceIn(20.0, 20000.0)
         this.sweep = sweep
@@ -71,18 +77,22 @@ object TestSourcePlayer {
             return mapOf("error" to (e.message ?: "audio_track_failed"))
         }
 
-        audioTrack = track
-        toneRunning = true
-        val th = Thread({ toneLoop(track) }, "AuraDSP-TestTone")
-        th.isDaemon = true
-        th.start()
-        toneThread = th
+        val out = track
+        synchronized(lock) {
+            val active = AtomicBoolean(true)
+            toneSession = active
+            audioTrack = out
+            toneRunning = true
+            val th = Thread({ toneLoop(out, active) }, "AuraDSP-TestTone")
+            th.isDaemon = true
+            th.start()
+            toneThread = th
+        }
         return mapOf("ok" to true)
     }
 
-    @Synchronized
     fun updateTone(shape: String, freq: Double, sweep: Boolean): Map<String, Any?> {
-        if (!toneRunning || audioTrack == null) {
+        if (!toneRunning) {
             return mapOf("error" to "not_tone")
         }
         this.shape = normalizeShape(shape)
@@ -91,11 +101,11 @@ object TestSourcePlayer {
         return mapOf("ok" to true)
     }
 
-    @Synchronized
     fun startFile(path: String): Map<String, Any?> {
-        stopLocked()
+        val mp = MediaPlayer()
         return try {
-            val mp = MediaPlayer()
+            // prepare() 是阻塞 I/O：全程不持锁，避免主线程 status()/pause()
+            // 被一次文件探测拖住（旧实现整个方法 @Synchronized）。
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -104,45 +114,47 @@ object TestSourcePlayer {
             )
             mp.setDataSource(path)
             mp.prepare()
+            stop()
+            synchronized(lock) {
+                mediaPlayer = mp
+            }
             mp.start()
-            mediaPlayer = mp
             mapOf("ok" to true)
         } catch (e: Exception) {
+            synchronized(lock) {
+                if (mediaPlayer === mp) mediaPlayer = null
+            }
             try {
-                mediaPlayer?.release()
+                mp.release()
             } catch (_: Exception) {
             }
-            mediaPlayer = null
             mapOf("error" to (e.message ?: "media_player_failed"))
         }
     }
 
-    @Synchronized
     fun pause() {
+        val mp = mediaPlayer ?: return
         try {
-            mediaPlayer?.takeIf { it.isPlaying }?.pause()
+            if (mp.isPlaying) mp.pause()
         } catch (_: Exception) {
         }
     }
 
-    @Synchronized
     fun resume() {
+        val mp = mediaPlayer ?: return
         try {
-            mediaPlayer?.let { mp ->
-                if (!mp.isPlaying) {
-                    // PlaybackCompleted 状态下从头重播。
-                    val duration = mp.duration
-                    if (duration > 0 && mp.currentPosition >= duration - 50) {
-                        mp.seekTo(0)
-                    }
-                    mp.start()
+            if (!mp.isPlaying) {
+                // PlaybackCompleted 状态下从头重播。
+                val duration = mp.duration
+                if (duration > 0 && mp.currentPosition >= duration - 50) {
+                    mp.seekTo(0)
                 }
+                mp.start()
             }
         } catch (_: Exception) {
         }
     }
 
-    @Synchronized
     fun seek(ratio: Double) {
         val mp = mediaPlayer ?: return
         try {
@@ -154,58 +166,73 @@ object TestSourcePlayer {
         }
     }
 
-    @Synchronized
     fun stop() {
-        stopLocked()
+        val track: AudioTrack?
+        val thread: Thread?
+        val player: MediaPlayer?
+        synchronized(lock) {
+            toneRunning = false
+            toneSession?.set(false)
+            toneSession = null
+            track = audioTrack
+            audioTrack = null
+            thread = toneThread
+            toneThread = null
+            player = mediaPlayer
+            mediaPlayer = null
+        }
+        // stop()（而非 pause+flush）会唤醒阻塞在 AudioTrack.write 的合成线程。
+        try {
+            track?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            track?.flush()
+        } catch (_: Exception) {
+        }
+        if (thread != null && thread !== Thread.currentThread()) {
+            thread.interrupt()
+            try {
+                thread.join(STOP_JOIN_TIMEOUT_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        // 波形线程在 finally 里 stop/release 自己的 track；join 超时也不在这里
+        // 二次释放，避免与仍在写的线程竞争（daemon 线程会随写超时退出）。
+        try {
+            player?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            player?.release()
+        } catch (_: Exception) {
+        }
     }
 
-    @Synchronized
     fun status(): Map<String, Any?> {
         val mp = mediaPlayer
         if (mp != null) {
-            return try {
-                mapOf(
+            try {
+                return mapOf(
                     "playing" to mp.isPlaying,
                     "duration" to mp.duration.toLong(),
                     "position" to mp.currentPosition.toLong(),
                 )
             } catch (_: Exception) {
-                mapOf("playing" to false)
             }
         }
         return mapOf("playing" to toneRunning)
     }
 
-    private fun stopLocked() {
-        toneRunning = false
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-        } catch (_: Exception) {
-        }
-        audioTrack = null
-        toneThread?.interrupt()
-        toneThread = null
-
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {
-        }
-        mediaPlayer = null
-    }
-
-    private fun toneLoop(track: AudioTrack) {
+    private fun toneLoop(track: AudioTrack, active: AtomicBoolean) {
         val buf = ShortArray(BLOCK_FRAMES * 2)
         var phase = 0.0
         var sweepPos = 0.0 // 0..20s 指数扫频（20Hz → 20kHz）
         val pink = FloatArray(7)
         val rnd = Random()
         try {
-            while (toneRunning) {
+            while (active.get()) {
                 val curShape = shape
                 val curFreq = freq
                 val curSweep = sweep
