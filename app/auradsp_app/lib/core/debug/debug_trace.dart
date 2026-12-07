@@ -510,7 +510,8 @@ class DebugTrace {
       }
       if (w <= 0 || h <= 0) return null;
       return (w.round(), h.round());
-    } catch (_) {
+    } catch (e) {
+      // swallow: 显示器探测失败不影响主流程（仅供 HUD 定位）。
       return null;
     }
   }
