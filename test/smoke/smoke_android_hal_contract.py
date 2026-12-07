@@ -1034,9 +1034,57 @@ def native_fixture():
               "rc=%d" % run.returncode)
 
 
+MASK32 = 0xFFFFFFFF
+LEGACY_HDR = 12
+LEGACY_MAX_P = 1 << 20
+LEGACY_MAX_V = 4 << 20
+
+
+def _legacy_accepts_32bit(psize, vsize, buflen):
+    """修复前口径：32 位 size_t 上 paddedPsize + vsize 会回绕。"""
+    padded = ((psize + 3) & ~3) & MASK32
+    return ((buflen - LEGACY_HDR) & MASK32) >= ((padded + vsize) & MASK32)
+
+
+def _legacy_accepts_current(psize, vsize, buflen):
+    """修复后口径：vsize 上限 + 64 位比较。"""
+    if not 4 <= psize <= LEGACY_MAX_P or vsize > LEGACY_MAX_V:
+        return False
+    padded = (psize + 3) & ~3
+    return buflen - LEGACY_HDR >= padded + vsize
+
+
+def legacy_param_bounds():
+    """R4（2026-12-06 审查）：经典参数包的 32 位长度回绕。
+
+    当前 HAL 只构建 aarch64（so 实测 ARM aarch64、customize.sh 硬编码
+    /vendor/lib64），现网不可触发；但 App 的 abiFilters 含 armeabi-v7a、
+    未来也可能出 32 位 HAL。这里锁两件事：源码保留 vsize 上限与 64 位长度
+    运算，且报告描述的回绕构造在现行算法下必须被拒。
+    """
+    src = read(os.path.join(HAL, "src", "AidlEffectBase.cpp"))
+    n_vsize = src.count("vsize > kLegacyParamMaxVsize")
+    check("R4 SET/GET 两处都有 vsize 上限", n_vsize == 2, "实际 %d 处" % n_vsize)
+    check("R4 长度运算走 64 位中间量", src.count("paddedPsize64") >= 4,
+          "实际 %d 次" % src.count("paddedPsize64"))
+    check("R4 GET 写回前核对实际缓冲",
+          "out->size() < kLegacyParamHeader + paddedPsize" in src)
+    check("R4 常量上限存在", "kLegacyParamMaxVsize = 4u << 20" in src)
+
+    psize, vsize, buflen = 12, (1 << 32) - 12, 60
+    check("R4 回绕构造在旧算法下确实绕过（对照）",
+          _legacy_accepts_32bit(psize, vsize, buflen))
+    check("R4 回绕构造在现行算法下被拒",
+          not _legacy_accepts_current(psize, vsize, buflen))
+    check("R4 正常/大而合法的值区不被误杀",
+          _legacy_accepts_current(12, 48, 72)
+          and _legacy_accepts_current(16, 262144, 262172))
+
+
 def main():
     source_contract()
     reverse_self_check()
+    legacy_param_bounds()
     native_fixture()
     print("----")
     if FAIL:

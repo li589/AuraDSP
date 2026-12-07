@@ -46,6 +46,16 @@ static constexpr size_t kLegacyParamHeader = 3 * sizeof(uint32_t);
  * 因此被排除；paddedPsize 一律用 64 位中间量计算。 */
 static constexpr uint32_t kLegacyParamMaxPsize = 1u << 20;
 
+/* R4（2026-12-06 审查）：vsize 同样来自对端字节，必须设上限。缺上限时
+ * 32 位 size_t 上 `paddedPsize + vsize` 会按 32 位回绕（vsize = 2^32 -
+ * paddedPsize 使和为 0），整段剩余长度检查被绕过：GET 可在 vector 尾后写
+ * 整个 SessionStateFrame，SET 可把近 4 GiB 的值区长度交给引擎。
+ * 上限取 4 MiB —— 远高于任何已知参数（liveprog.code / arbmag.string
+ * 各 256 KiB、eq.curve 4 KiB、viz.frame 1600 B），又远小于回绕所需量级。
+ * 注意：这只解决"值区多大算合法"，长度运算本身也一律用 uint64_t 做
+ * （见两处 paddedPsize64），两层都要有。 */
+static constexpr uint32_t kLegacyParamMaxVsize = 4u << 20;
+
 /* 引擎可用的采样率区间（auradsp_create 的门槛，engine/auradsp_engine.cpp:190-193）。
  * 越界不是拒绝会话的理由，而是直通的理由（2026-12-06 计划书 §4.2）。 */
 static constexpr int32_t kEngineMinRate = 8000;
@@ -953,13 +963,21 @@ void AidlEffectBase::rebuildLoop() {
               bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const size_t paddedPsize =
-        static_cast<size_t>((static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3});
-    if (bytes.size() - kLegacyParamHeader < paddedPsize + vsize) {
+    if (vsize > kLegacyParamMaxVsize) {
+        ALOGW("%s setParameter: vendorEffect vsize=%u out of range (max %u)", mName.c_str(),
+              vsize, kLegacyParamMaxVsize);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    /* R4：长度运算整段走 uint64_t。32 位 size_t 下 `paddedPsize + vsize`
+     * 会回绕，回绕后的和能骗过剩余长度检查。 */
+    const uint64_t paddedPsize64 = (static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3};
+    const uint64_t avail = static_cast<uint64_t>(bytes.size()) - kLegacyParamHeader;
+    if (avail < paddedPsize64 + vsize) {
         ALOGW("%s setParameter: vendorEffect bad sizes psize=%u vsize=%u len=%zu",
               mName.c_str(), psize, vsize, bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+    const size_t paddedPsize = static_cast<size_t>(paddedPsize64);
     int32_t paramId = 0;
     std::memcpy(&paramId, bytes.data() + kLegacyParamHeader, sizeof(paramId));
     const uint8_t* value = bytes.data() + kLegacyParamHeader + paddedPsize;
@@ -1137,11 +1155,18 @@ void AidlEffectBase::fillSessionStateLocked(SessionStateFrame* out) const {
     if (psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    const size_t paddedPsize =
-        static_cast<size_t>((static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3});
-    if (req.size() - kLegacyParamHeader < paddedPsize + vsize) {
+    /* R4：同 SET 侧——vsize 上限 + 全 64 位长度运算，32 位 size_t 不回绕。 */
+    if (vsize > kLegacyParamMaxVsize) {
+        ALOGW("%s getParameter: vendorEffect vsize=%u out of range (max %u)", mName.c_str(),
+              vsize, kLegacyParamMaxVsize);
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+    const uint64_t paddedPsize64 = (static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3};
+    const uint64_t avail = static_cast<uint64_t>(req.size()) - kLegacyParamHeader;
+    if (avail < paddedPsize64 + vsize) {
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t paddedPsize = static_cast<size_t>(paddedPsize64);
     int32_t paramId = 0;
     std::memcpy(&paramId, req.data() + kLegacyParamHeader, sizeof(paramId));
     if (paramId != VendorParamId::kNamedParam ||
@@ -1166,9 +1191,13 @@ void AidlEffectBase::fillSessionStateLocked(SessionStateFrame* out) const {
         /* 会话遥测（计划书 §4.8）由 HAL 自己回答：引擎不知道自己被挂上却
          * 直通。容量不足就拒绝——App 拿到半截字段比拿不到更糟。 */
         std::lock_guard lg(mMutex);
-        if (valueCap < sizeof(SessionStateFrame)) {
-            ALOGW("%s getParameter: %s needs %zu B, got %zu", mName.c_str(), kSessionStateParam,
-                  sizeof(SessionStateFrame), valueCap);
+        /* R4：valueCap 来自对端 header，长度检查通过只证明请求"声明"了这么大。
+         * 写回前再按 out（req 的副本）的实际大小核一次——即便 32 位长度回绕
+         * 发生，也不会写到 vector 尾后。 */
+        if (valueCap < sizeof(SessionStateFrame) ||
+            out->size() < kLegacyParamHeader + paddedPsize + sizeof(SessionStateFrame)) {
+            ALOGW("%s getParameter: %s needs %zu B, got %zu (buffer %zu)", mName.c_str(),
+                  kSessionStateParam, sizeof(SessionStateFrame), valueCap, out->size());
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
         }
         SessionStateFrame frame{};
