@@ -20,8 +20,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../engine/debug_log.dart';
 
@@ -67,6 +68,11 @@ class DebugTrace {
   bool enabled = false;
   bool console = false;
   String logPath = '';
+
+  /// 屏幕物理像素（宽, 高）。由 main 侧注入——core 层不直接依赖
+  /// window_manager，保持调试总线可在纯逻辑测试里独立使用。
+  /// null 表示未知（测试环境 / 无窗口管理器）：此时不写 screen 字段。
+  (int, int)? screenPhysical;
 
   final List<DebugEvent> _last = <DebugEvent>[];
   final Set<String> _controls = <String>{};
@@ -123,13 +129,15 @@ class DebugTrace {
       }
       _bytesWritten = 0;
       _file = f.openSync(mode: FileMode.append);
-      _flushTimer = Timer.periodic(const Duration(milliseconds: 200), (_) => flush());
-      event('debug', 'session.start', data: {
-        'session': _session,
-        'pid': pid,
-        'args': args,
-        'log': logPath,
-      });
+      _flushTimer = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (_) => flush(),
+      );
+      event(
+        'debug',
+        'session.start',
+        data: {'session': _session, 'pid': pid, 'args': args, 'log': logPath},
+      );
       debugPrint('[DebugTrace] enabled -> $logPath');
     } catch (e) {
       enabled = false;
@@ -159,14 +167,20 @@ class DebugTrace {
         }
         _bytesWritten = 0;
         _file = f.openSync(mode: FileMode.append);
-        _flushTimer =
-            Timer.periodic(const Duration(milliseconds: 200), (_) => flush());
-        event('debug', 'session.start', data: {
-          'session': _session,
-          'pid': pid,
-          'args': const ['<runtime-toggle>'],
-          'log': logPath,
-        });
+        _flushTimer = Timer.periodic(
+          const Duration(milliseconds: 200),
+          (_) => flush(),
+        );
+        event(
+          'debug',
+          'session.start',
+          data: {
+            'session': _session,
+            'pid': pid,
+            'args': const ['<runtime-toggle>'],
+            'log': logPath,
+          },
+        );
         debugPrint('[DebugTrace] enabled (runtime) -> $logPath');
       } catch (e) {
         enabled = false;
@@ -188,6 +202,24 @@ class DebugTrace {
       enabled = false;
       debugPrint('[DebugTrace] disabled (runtime)');
     }
+  }
+
+  /// 测试用：只打开文件与内存态，**不启动 200ms 周期落盘定时器**。
+  ///
+  /// 为什么需要单独入口：`initFromArgs` 会装一个 periodic Timer，而 widget
+  /// 测试跑在 fake_async 里，测试结束时该定时器仍「pending」，框架直接判
+  /// 失败（pending timers 断言）。几何/字段契约的测试不需要定时器——它们
+  /// 显式调 flush 收尾。
+  @visibleForTesting
+  void openForTesting(String path) {
+    resetForTesting();
+    enabled = true;
+    logPath = path;
+    _session = DateTime.now().toIso8601String();
+    final f = File(path);
+    f.parent.createSync(recursive: true);
+    _file = f.openSync(mode: FileMode.append);
+    _bytesWritten = 0;
   }
 
   /// 测试用：重置单例状态，避免多个用例互相污染。
@@ -236,7 +268,9 @@ class DebugTrace {
       if (console) stdout.writeln(line);
     } catch (err) {
       // 事件序列化失败不能反过来影响业务；只记一条最小行。
-      _pending.write('{"ts":"$ts","seq":${e.seq},"cat":"debug","action":"encode_error","data":"$err"}\n');
+      _pending.write(
+        '{"ts":"$ts","seq":${e.seq},"cat":"debug","action":"encode_error","data":"$err"}\n',
+      );
     }
   }
 
@@ -248,15 +282,19 @@ class DebugTrace {
   }
 
   /// 用户实际操作：滑块拖动、开关切换、chip 点击等。
-  void uiControl(String id, Object? value, {String widget = 'param', String? section}) {
+  void uiControl(
+    String id,
+    Object? value, {
+    String widget = 'param',
+    String? section,
+  }) {
     if (!enabled) return;
     registerControl(id, kind: widget);
-    event('ui', 'control', data: {
-      'id': id,
-      'widget': widget,
-      'value': value,
-      'section': ?section,
-    });
+    event(
+      'ui',
+      'control',
+      data: {'id': id, 'widget': widget, 'value': value, 'section': ?section},
+    );
   }
 
   void tap(String widget, String label) {
@@ -264,13 +302,235 @@ class DebugTrace {
     event('ui', 'tap', data: {'widget': widget, 'label': label});
   }
 
+  /// 用户实际操作控件时的**完整事实**（2026-12-07，UI 测试自动化基础）。
+  ///
+  /// 与 [uiControl] 的区别：那个只记「id + 值」，本方法额外记录**几何**，
+  /// 让离线工具能把一次真实点击换算成不依赖分辨率的相对坐标。
+  ///
+  /// 实现要点：
+  /// - 用 `context.findRenderObject()` 取 RenderBox。控件没挂载（dispose
+  ///   竞态、或首次 build 尚未 layout）时安静返回，调试总线绝不反过来抛错。
+  /// - 坐标一律**逻辑像素**（Flutter 内部口径）；物理像素与系统缩放另记，
+  ///   供回放时还原 DPI 环境（§5 坐标模型）。
+  /// - 只记录控件矩形与点击点，**不记录任何用户输入内容**（隐私边界）。
+  void controlHit(
+    String id, {
+    required BuildContext context,
+    String widget = 'param',
+    String? section,
+    String? label,
+    Object? value,
+    Offset? globalPoint,
+  }) {
+    if (!enabled || id.isEmpty) return;
+    registerControl(id, kind: widget);
+
+    // 非 final：try 与 catch 两个分支各自赋值（Dart 不允许 final 局部变量
+    // 在 try/catch 中重复赋值）。默认值即「未取到」的诚实表示。
+    Map<String, Object?> geo = const {'geometry': 'unknown'};
+    try {
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) {
+        event(
+          'ui',
+          'control.hit',
+          data: {
+            'id': id,
+            'widget': widget,
+            'section': ?section,
+            'label': ?label,
+            'value': ?value,
+            'geometry': 'unavailable',
+          },
+        );
+        return;
+      }
+      final topLeft = box.localToGlobal(Offset.zero);
+      final size = box.size;
+      final vp = _viewportOf(context);
+      final dpr = _dprOf(context);
+      final screen = _screenSize();
+      final gp = globalPoint ?? topLeft + size.center(Offset.zero);
+      geo = {
+        'rect': {
+          'x': _r(topLeft.dx),
+          'y': _r(topLeft.dy),
+          'w': _r(size.width),
+          'h': _r(size.height),
+        },
+        // 点击点相对控件左上角：滑块拖拽的起点位置决定行为，必须记下来。
+        'localPoint': {
+          'x': _r(gp.dx - topLeft.dx),
+          'y': _r(gp.dy - topLeft.dy),
+        },
+        'viewport': {'w': _r(vp.width), 'h': _r(vp.height)},
+        'dpr': dpr,
+        if (screen != null) 'screen': {'w': screen.$1, 'h': screen.$2},
+      };
+    } catch (e) {
+      // 取几何失败（控件在首帧布局中、或被裁剪树挡住）不得影响交互本身。
+      geo = {'geometry': 'error: $e'};
+    }
+
+    event(
+      'ui',
+      'control.hit',
+      data: {
+        'id': id,
+        'widget': widget,
+        'section': ?section,
+        'label': ?label,
+        'value': ?value,
+        'geo': geo,
+      },
+    );
+
+    /* 交互延迟（2026-12-07）：从「指针按下」到「控件发出本次改动」的耗时。
+     *
+     * 只消费一次：一次按下对应的第一个 controlHit 就是用户真正意图的那次；
+     * 滑块拖动会连续触发 onChanged，后续的都算拖拽过程，不是新交互。
+     * 超过 2 秒视为无关（用户可能只是移开鼠标后又点了一次），不复用。 */
+    final clock = _pointerClock;
+    if (clock != null) {
+      _pointerClock = null;
+      final ms = clock.elapsedMicroseconds / 1000.0;
+      if (ms <= 2000) {
+        interactionLatency(id: id, pointerToCommitMs: ms);
+      }
+    }
+  }
+
+  /// 会话头：每次启动写一条，记录环境（测试回放须对齐同一组值）。
+  void sessionHeader({
+    required double dpr,
+    required Size logicalSize,
+    required Size viewport,
+    String locale = '',
+    String themeId = '',
+    String buildType = '',
+    String osDisplay = '',
+  }) {
+    if (!enabled) return;
+    final screen = _screenSize();
+    event(
+      'lifecycle',
+      'session.header',
+      data: {
+        'session': _session,
+        'dpr': dpr,
+        'logicalSize': {
+          'w': _r(logicalSize.width),
+          'h': _r(logicalSize.height),
+        },
+        'viewport': {'w': _r(viewport.width), 'h': _r(viewport.height)},
+        'physicalSize': {
+          'w': (logicalSize.width * dpr).round(),
+          'h': (logicalSize.height * dpr).round(),
+        },
+        if (screen != null) 'screen': {'w': screen.$1, 'h': screen.$2},
+        'locale': locale,
+        'themeId': themeId,
+        'buildType': buildType,
+        'os': osDisplay,
+      },
+    );
+  }
+
+  /// 性能采样（2026-12-07）：由 main 侧的 FrameTiming 聚合后调用。
+  void frameSample({
+    required double fps,
+    required double buildMs,
+    required double rasterMs,
+    required int jankFrames,
+    required int windowMs,
+    String route = '',
+  }) {
+    if (!enabled) return;
+    event(
+      'perf',
+      'frame.sample',
+      data: {
+        'fps': _r(fps),
+        'buildMs': _r(buildMs),
+        'rasterMs': _r(rasterMs),
+        'jankFrames': jankFrames,
+        'windowMs': windowMs,
+        'route': route,
+      },
+    );
+  }
+
+  /// 交互延迟：指针按下 → 该控件发出参数命令（→ 引擎回执）的耗时。
+  void interactionLatency({
+    required String id,
+    required double pointerToCommitMs,
+    double? pointerToAckMs,
+    int frameCount = 0,
+  }) {
+    if (!enabled) return;
+    event(
+      'perf',
+      'interaction.latency',
+      data: {
+        'id': id,
+        'pointerToCommitMs': _r(pointerToCommitMs),
+        if (pointerToAckMs != null) 'pointerToAckMs': _r(pointerToAckMs),
+        'frameCount': frameCount,
+      },
+    );
+  }
+
+  /// 保留一位小数：坐标精度足够，又避免 JSONL 里出现长浮点串。
+  static double _r(double v) => double.parse(v.toStringAsFixed(1));
+
+  Size _viewportOf(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    return mq.size;
+  }
+
+  double _dprOf(BuildContext context) =>
+      MediaQuery.of(context).devicePixelRatio;
+
+  /// 屏幕物理像素：由 main 注入（core 层不得直接依赖 window_manager）。
+  /// 未注入时回落到 `PlatformDispatcher.displays`（Flutter 3.13+ 自带，
+  /// 桌面端可用），仍取不到则返回 null——宁可缺字段，也不错报。
+  (int, int)? _screenSize() {
+    final injected = screenPhysical;
+    if (injected != null) return injected;
+    try {
+      final d = PlatformDispatcher.instance.displays;
+      if (d.isEmpty) return null;
+      // 取最大的那块（主屏在多数配置下就是最大或第一块）。
+      var w = 0.0, h = 0.0;
+      for (final disp in d) {
+        if (disp.size.width * disp.size.height > w * h) {
+          w = disp.size.width;
+          h = disp.size.height;
+        }
+      }
+      if (w <= 0 || h <= 0) return null;
+      return (w.round(), h.round());
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 根级指针兜底：即使某个自定义控件没有语义标签，也能看到“点了哪里”。
+  /// 最近一次指针按下的时刻与位置（交互延迟的起点）。
+  ///
+  /// 为什么在 pointer() 里记：它是根级 Listener，任何点击都先经过它。
+  /// 控件层拿不到「用户按下」这个时刻（onChanged 是拖动过程中反复触发的），
+  /// 只能靠这里留一个起点。
+  Stopwatch? _pointerClock;
+
   void pointer(double x, double y) {
     if (!enabled) return;
-    event('ui', 'pointer', data: {
-      'x': x.toStringAsFixed(1),
-      'y': y.toStringAsFixed(1),
-    });
+    _pointerClock = Stopwatch()..start();
+    event(
+      'ui',
+      'pointer',
+      data: {'x': x.toStringAsFixed(1), 'y': y.toStringAsFixed(1)},
+    );
   }
 
   void command(String cmd, Map<String, dynamic> payload) {
@@ -291,13 +551,17 @@ class DebugTrace {
   void paramAck(String id, int rc, int tookMs, {Object? value, String? msg}) {
     if (!enabled) return;
     if (rc == 0) _acked.add(id);
-    event('engine', 'ack', data: {
-      'id': id,
-      'value': ?value,
-      'rc': rc,
-      'tookMs': tookMs,
-      if (msg != null && msg.isNotEmpty) 'msg': msg,
-    });
+    event(
+      'engine',
+      'ack',
+      data: {
+        'id': id,
+        'value': ?value,
+        'rc': rc,
+        'tookMs': tookMs,
+        if (msg != null && msg.isNotEmpty) 'msg': msg,
+      },
+    );
   }
 
   void log(String cat, String message) {

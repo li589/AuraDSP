@@ -5,8 +5,9 @@
  * AppModel 创建音频 isolate；UI 仅消费状态与发命令，不触 RT 路径。
  */
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
+import 'dart:ui' show PlatformDispatcher, FrameTiming;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 
 import 'core/debug/debug_trace.dart';
@@ -63,11 +64,75 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   AuraThemeId? _cachedThemeId;
   ThemeData? _cachedTheme;
 
+  /// 性能采样累加器（仅调试模式；见 DebugTrace.frameSample）。
+  /// FrameTiming 由系统埋点提供，无需自采样，开销可忽略。
+  final List<FrameTiming> _frameTimings = <FrameTiming>[];
+  Timer? _frameFlushTimer;
+
+  /// 当前页面标签（性能采样用）：由 ShellGate 切换页面时写入。
+  /// 只作分组标记，不参与逻辑判定。
+  // ignore: prefer_final_fields  // 页面切换会更新，非一次性赋值
+  String _perfRoute = '';
+  bool _sessionHeaderWritten = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _initPerfSampling();
     _boot();
+  }
+
+  /// 性能采样接线（2026-12-07 UI 测试体系 S1）。
+  ///
+  /// 只在调试模式生效：`enabled=false` 时连回调都不注册，发行构建零开销。
+  /// 采样窗口 500ms：足够平滑掉单帧抖动，又能让一次交互有 1-2 个采样点。
+  void _initPerfSampling() {
+    if (!DebugTrace.instance.enabled) return;
+    WidgetsBinding.instance.addTimingsCallback((timings) {
+      _frameTimings.addAll(timings);
+    });
+    _frameFlushTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      final batch = List<FrameTiming>.from(_frameTimings);
+      _frameTimings.clear();
+      if (batch.isEmpty) return;
+      var buildUs = 0.0;
+      var rasterUs = 0.0;
+      var jank = 0;
+      for (final t in batch) {
+        buildUs += t.buildDuration.inMicroseconds.toDouble();
+        rasterUs += t.rasterDuration.inMicroseconds.toDouble();
+        // 16.7ms ≈ 60Hz 一帧；超过即视为掉帧。
+        if (t.totalSpan.inMicroseconds > 16700) jank++;
+      }
+      final n = batch.length.toDouble();
+      DebugTrace.instance.frameSample(
+        fps: n / 0.5,
+        buildMs: buildUs / n / 1000.0,
+        rasterMs: rasterUs / n / 1000.0,
+        jankFrames: jank,
+        windowMs: 500,
+        route: _perfRoute,
+      );
+    });
+  }
+
+  /// 首帧后补写会话头：此时 MediaQuery 与窗口尺寸才真实可用。
+  void _reportSessionHeader(BuildContext ctx) {
+    if (!DebugTrace.instance.enabled) return;
+    final mq = MediaQuery.of(ctx);
+    final m = _model;
+    DebugTrace.instance.sessionHeader(
+      dpr: mq.devicePixelRatio,
+      logicalSize: mq.size,
+      viewport: mq.size,
+      locale: m == null
+          ? Localizations.localeOf(ctx).toString()
+          : m.locale.toString(),
+      themeId: m == null ? '' : m.themeId.name,
+      buildType: kReleaseMode ? 'release' : 'debug',
+      osDisplay: PlatformProfile.osDisplay,
+    );
   }
 
   @override
@@ -169,6 +234,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _frameFlushTimer?.cancel();
+    _frameFlushTimer = null;
     PlatformAdapters.instance.window.visibleListenable.removeListener(
       _onWindowVisibility,
     );
@@ -202,6 +269,13 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           theme: _themeFor(model),
           home: ShellGate(model: model),
           builder: (ctx, child) {
+            // 会话头只写一次：首帧后 MediaQuery/窗口尺寸才真实可用。
+            if (!_sessionHeaderWritten) {
+              _sessionHeaderWritten = true;
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => _reportSessionHeader(ctx),
+              );
+            }
             final l = l10nOf(ctx);
             PlatformAdapters.instance.window.applyLocale(
               Localizations.localeOf(ctx).toString(),

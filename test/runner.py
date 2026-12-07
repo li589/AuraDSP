@@ -125,6 +125,10 @@ PLATFORM_ANY = {
     # 不得出现 32 位字样，Dart 侧须按 binaryPlatform 分类而非匹配错误文本。
     # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
     "smoke_plugin_platform_truth.py",
+    # 2026-12-07 UI 测试体系：录制 → 场景脚本 → 生成测试的离线链路契约。
+    # 这条链路一旦失守会静默失效（坐标全偏或跑不起来），不报错的坏比报错
+    # 的更危险。含端到端实跑（采集器 → 生成器），无设备、无编译器可跑。
+    "smoke_ui_trace_contract.py",
     # 2026-12-07 P1：挂载前预检（auradsp_plugin_probe）的接线与隔离语义——
     # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
     "smoke_plugin_probe_api.py",

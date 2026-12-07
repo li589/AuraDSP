@@ -431,11 +431,17 @@ class _BundleBlock extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _BundleHeader(
-              name: name,
-              count: count,
-              collapsed: collapsed,
-              onTap: onToggle,
+            // ValueKey 供生成式 UI 测试定位（见 docs/20-执行/UI交互录制
+            // 与坐标化UI测试体系-设计-2026-12-07.md §6.4）。文案会变，
+            // 这个 key 不变。
+            KeyedSubtree(
+              key: const ValueKey('plug.bundle.header'),
+              child: _BundleHeader(
+                name: name,
+                count: count,
+                collapsed: collapsed,
+                onTap: onToggle,
+              ),
             ),
             if (!collapsed)
               for (var i = 0; i < plugins.length; i++)
@@ -912,6 +918,8 @@ class _PluginListItem extends StatelessWidget {
                 ? l.plugUnloadFromSlot
                 : l.plugLoadToSlot(slot + 1),
             child: _CompactActionButton(
+              // 每个包内条目一个唯一 key，供 UI 测试按插件 id 定位那一行。
+              key: ValueKey('plug.item.${plugin.id}'),
               icon: isLoadedInThisSlot
                   ? Icons.eject_rounded
                   : Icons.arrow_upward_rounded,
@@ -1021,6 +1029,7 @@ class _CompactActionButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _CompactActionButton({
+    super.key,
     required this.icon,
     required this.color,
     required this.busy,
