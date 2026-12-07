@@ -515,6 +515,7 @@ extension AudioAndroidState on AppModel {
     _rootVizPollTimer?.cancel();
     _rootVizPollTimer = null;
     _rootVizPollInFlight = false;
+    _rootVizLastSeq = -1; // R5：新一轮 attach 从头计 seq，不沿用上一会话的序号
     _rootSessionPollInFlight = false;
     _rootSessionPollTick = 0;
     // detach / 切模式 / 销毁：会话遥测作废（回到「未知」），否则上一次
@@ -576,6 +577,14 @@ extension AudioAndroidState on AppModel {
       if (!rootEffectAttached || bytes == null) return;
       final wire = VizWire.rootFrameToWire(bytes);
       if (wire == null) return;
+      // R5（2026-12-06 审查）：HAL 在旁通/重建失败/降级时回静音帧（seq=0），
+      // 且不会主动清屏。同一 seq 不重复采纳——否则会话边沿清屏之后，40ms
+      // 轮询会把同一帧重新发布，表现为旧频谱/电平"复活"。
+      final seq = wire['seq'];
+      if (seq is int) {
+        if (seq == _rootVizLastSeq) return;
+        _rootVizLastSeq = seq;
+      }
       wire['evt'] = 'viz';
       wire['backend'] = 'local';
       wire['generation'] = _vizGeneration;

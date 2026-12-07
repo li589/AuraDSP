@@ -523,19 +523,24 @@ final class WasapiOut implements AudioOut {
   @override
   int currentPadding() {
     final p = malloc<Uint32>();
-    _hr('GetCurrentPadding', getCurrentPadding(client, p));
-    final v = p.value;
-    malloc.free(p);
-    return v;
+    // R9（2026-12-06 审查）：_hr 失败会 throw，原实现把 free 放在其后，
+    // 设备失效导致反复失败时每次泄漏一个小指针。try/finally 才能保证释放。
+    try {
+      _hr('GetCurrentPadding', getCurrentPadding(client, p));
+      return p.value;
+    } finally {
+      malloc.free(p);
+    }
   }
 
   Pointer<Float> _getBuffer(int frames) {
     final p = malloc<Pointer<Uint8>>();
-    // 注意：IAudioRenderClient 的方法必须用 renderClient 作 this
-    _hr('GetBuffer', getBufferFn(renderClient, frames, p));
-    final data = p.value.cast<Float>();
-    malloc.free(p);
-    return data;
+    try {
+      _hr('GetBuffer', getBufferFn(renderClient, frames, p));
+      return p.value.cast<Float>();
+    } finally {
+      malloc.free(p);
+    }
   }
 
   void _releaseBuffer(int frames) {
@@ -544,9 +549,16 @@ final class WasapiOut implements AudioOut {
 
   @override
   void write(Float32List src, {required int frames, int srcCh = 2}) {
+    // R9：GetBuffer 成功后必须无条件交还缓冲——原实现只看正常路径，
+    // _writeToDevice 抛错就不 release，端点缓冲被占住，后续 GetBuffer
+    // 报 AUDCLNT_E_OUT_OF_ORDER，直到输出实例重建。GetBuffer 自身失败
+    // 时没有可还的缓冲，异常直接从 _getBuffer 冒出，不会 double-release。
     final devOut = _getBuffer(frames);
-    _writeToDevice(mix, devOut, frames, mix.channels, src, srcCh: srcCh);
-    _releaseBuffer(frames);
+    try {
+      _writeToDevice(mix, devOut, frames, mix.channels, src, srcCh: srcCh);
+    } finally {
+      _releaseBuffer(frames);
+    }
   }
 
   /// `IAudioClient::Stop` 返回 AUDCLNT_E_DEVICE_INVALIDATED（0x88890004）时

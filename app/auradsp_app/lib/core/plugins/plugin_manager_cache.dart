@@ -84,7 +84,29 @@ extension PluginManagerCache on PluginManager {
   }
 
   /// 保存磁盘缓存（信封格式 + 落盘自检）。
-  Future<void> saveCache() async {
+  ///
+  /// R17（2026-12-06 审查）：两处调用（loadCache 清理回写、扫描完成回调）
+  /// 互不等待，可同时通过目录检查并写同一路径——后写者覆盖较新快照，极端
+  /// 交错还会让读者看到半写 JSON。这里串行化：同一时刻只有一次落盘，排队
+  /// 期间的重复调用合并（快照取自当前 _plugins，落下的必然是最新状态）。
+  ///
+  /// 串行化状态用 static：PluginManager 共用同一个缓存文件，即便多实例也
+  /// 应互斥；extension 不能声明实例字段。
+  static Future<void>? _saveChain;
+  static bool _saveQueued = false;
+
+  Future<void> saveCache() {
+    if (_saveQueued) return _saveChain!;
+    _saveQueued = true;
+    final next = (_saveChain ?? Future<void>.value()).then((_) async {
+      _saveQueued = false;
+      await _saveCacheNow();
+    });
+    _saveChain = next;
+    return next;
+  }
+
+  Future<void> _saveCacheNow() async {
     try {
       // 自检：非空快照却拿不到任何厂商名，是伪造/损坏缓层的签名，
       // 拒绝写回，避免把坏数据固化成"官方缓存"。
@@ -114,7 +136,12 @@ extension PluginManagerCache on PluginManager {
         'deep': _lastScanDeep,
         'plugins': list,
       };
-      await file.writeAsString(jsonEncode(envelope), flush: true);
+      // 原子写（R17）：先写同目录临时文件再 rename。同目录保证 rename 不跨
+      // 文件系统；Dart 的 File.rename 在目标存在时覆盖，读者要么看到旧完整
+      // 文件、要么看到新完整文件，不会读到半截 JSON。
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(envelope), flush: true);
+      await tmp.rename(file.path);
     } catch (e) {
       dbgLog('[PluginManager] saveCache error: $e');
     }

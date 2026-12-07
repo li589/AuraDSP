@@ -648,6 +648,10 @@ class AppModel extends ChangeNotifier {
   Timer? _rootVizPollTimer;
   bool _rootVizPollInFlight = false;
 
+  /// R5（2026-12-06 审查）：上一帧 viz 的 seq。HAL 在旁通/重建失败时回静音帧
+  /// （seq=0）且不主动清屏，同 seq 重复采纳会让旧频谱在清屏后复活。
+  int _rootVizLastSeq = -1;
+
   /// Root 模式下 LiveProg 编译结果回读（HAL `liveprog.status`）：本地
   /// 引擎不编译脚本，不回读则 UI 永远停在「未应用/编译中」。
   Timer? _rootLpStatusTimer;

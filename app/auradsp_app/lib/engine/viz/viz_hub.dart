@@ -250,6 +250,9 @@ abstract final class VizWire {
       'chLevels': chLevels,
       'stageCh': stageCh,
       'ts': bd.getFloat64(8, Endian.little),
+      // R5（2026-12-06 审查）：帧序号（auradsp_viz_frame.seq，offset 0，u64）。
+      // HAL 在旁通/重建失败时回 mIdleViz（seq=0），调用方按本字段去重即可
+      // 避免旧帧在会话边沿清屏后被轮询重新发布。
       'seq': bd.getUint64(0, Endian.little),
     };
   }
