@@ -73,6 +73,19 @@ def main():
         REQUIRED_TOPS.issubset(union_tops),
         f"missing={sorted(REQUIRED_TOPS - union_tops)}",
     )
+    # 2026-12-07（code_review_2026_12_05 Medium）：Android 插件宿主整体
+    # 裁剪，桌面 .clap/.so 二进制永远不可加载，不得打进 APK（白背 ~9.7MB）。
+    # 由 tools/resource_pipeline/build_android_assets.py 派生保证。
+    core_z = os.path.join(ASSET_RES, PACKS[0])
+    if os.path.isfile(core_z):
+        with zipfile.ZipFile(core_z) as z:
+            names = z.namelist()
+        desktop_bins = [n for n in names
+                        if n.lower().endswith((".clap", ".so"))]
+        check("core 包不含桌面插件二进制（.clap/.so）",
+              not desktop_bins, ", ".join(desktop_bins[:4]))
+        check("plugins/ 类别仍非空（许可证/README，结构契约需要）",
+              any(n.startswith("plugins/") for n in names))
     # core 包的 manifest 可作为版本基线
     core = os.path.join(ASSET_RES, PACKS[0])
     if os.path.isfile(core):
