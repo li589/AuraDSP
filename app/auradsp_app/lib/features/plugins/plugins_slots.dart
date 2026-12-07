@@ -16,6 +16,9 @@ class _SlotSelectorBar extends StatelessWidget {
           for (var i = 0; i < PluginManager.kMaxSlots; i++) ...[
             Expanded(
               child: _SlotTab(
+                // 插槽 tab 的语义 key（S2）：生成式 UI 测试按它定位，
+                // 与显示文案解耦。
+                key: ValueKey('plug.slot.${i + 1}'),
                 slotIdx: i,
                 isSelected: manager.selectedSlot == i,
                 isActive: manager.isSlotActive(i),
@@ -47,6 +50,7 @@ class _SlotTab extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SlotTab({
+    super.key,
     required this.slotIdx,
     required this.isSelected,
     required this.isActive,
@@ -67,7 +71,18 @@ class _SlotTab extends StatelessWidget {
         // 的紧凑形态（用户定案：圈 1 / 圈 2 那种序号标记）。
         final compact = constraints.maxWidth < 150;
         return InkWell(
-          onTap: onTap,
+          // 几何上报用 builder 内层的 context（S2）：外层那个属于
+          // LayoutBuilder，findRenderObject 会拿到布局代理而非插槽本身。
+          onTap: () {
+            DebugTrace.instance.controlHit(
+              'plug.slot.${slotIdx + 1}',
+              context: context,
+              widget: 'slotTab',
+              section: 'plugins',
+              label: plugin?.name ?? '${slotIdx + 1}',
+            );
+            onTap();
+          },
           borderRadius: BorderRadius.circular(AuraRadius.md),
           child: Stack(
             clipBehavior: Clip.none,

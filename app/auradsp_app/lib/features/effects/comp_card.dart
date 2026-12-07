@@ -1,6 +1,7 @@
 // part of effects_page.dart —— P1 按卡拆分，纯搬运零改行。
 // 共享 import 与 EffectsPage/ValueSlider 见父文件。
 part of '../effects_page.dart';
+
 /* ---- 01 Compressor (动态压限器) ---- */
 
 /// GR 表满量程（dB）。平滑目标钳制与右侧刻度绘制共用同一口径
@@ -32,9 +33,11 @@ class _CompressorCardState extends State<_CompressorCard> {
       : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
 
   void _restoreDefaultBands() {
-    for (var i = 0;
-        i < model.compGains.length && i < kCompDefaultGains.length;
-        i++) {
+    for (
+      var i = 0;
+      i < model.compGains.length && i < kCompDefaultGains.length;
+      i++
+    ) {
       model.setCompGain(i, kCompDefaultGains[i]);
     }
   }
@@ -45,6 +48,8 @@ class _CompressorCardState extends State<_CompressorCard> {
     final p = paletteOf(context);
 
     return SectionCard(
+      // 语义 key（S2）：测试按 key 定位卡片，文案随 l10n 变化不影响。
+      key: const ValueKey('effect.card.comp'),
       index: kEffectCardIndex['comp'],
       title: l.compTitle,
       titleTooltip: l.compHint,
@@ -59,10 +64,7 @@ class _CompressorCardState extends State<_CompressorCard> {
           ? () => model.refreshComponentLatency('comp')
           : null,
       latencyTick: model.getComponentLatencyTick('comp'),
-      trailing: ParamSwitch(
-        param: ParamRegistry.compEnable,
-        model: model,
-      ),
+      trailing: ParamSwitch(param: ParamRegistry.compEnable, model: model),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -77,7 +79,10 @@ class _CompressorCardState extends State<_CompressorCard> {
                 Expanded(
                   child: Text(
                     l.compBandsFlatWarning,
-                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
+                    style: captionOf(
+                      p,
+                      color: p.warning,
+                    ).copyWith(fontSize: 10),
                   ),
                 ),
                 TextButton(
@@ -130,7 +135,10 @@ class _CompressorCardState extends State<_CompressorCard> {
           const SizedBox(height: AuraSpace.sm),
 
           AdvancedSection(
-            summary: '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)} · AGC: ${model.compAutoGain ? "ON" : "OFF"} · ${(model.compOutputGain >= 0 ? "+" : "")}${model.compOutputGain.toStringAsFixed(1)} dB',
+            // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
+            key: const ValueKey('effect.comp.advanced'),
+            summary:
+                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)} · AGC: ${model.compAutoGain ? "ON" : "OFF"} · ${(model.compOutputGain >= 0 ? "+" : "")}${model.compOutputGain.toStringAsFixed(1)} dB',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -289,10 +297,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ),
                 const SizedBox(height: AuraSpace.sm),
-                ChannelRoutingSelector(
-                  model: model,
-                  paramKey: 'comp.channels',
-                ),
+                ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
                 if (model.compMode == 1) ...[
                   const SizedBox(height: AuraSpace.xs),
                   Builder(
@@ -320,39 +325,58 @@ class _CompressorCardState extends State<_CompressorCard> {
                           Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: p.accent2.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: p.accent2.withValues(alpha: 0.4), width: 0.5),
+                                  border: Border.all(
+                                    color: p.accent2.withValues(alpha: 0.4),
+                                    width: 0.5,
+                                  ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.speed_rounded, size: 12, color: p.accent2),
+                                    Icon(
+                                      Icons.speed_rounded,
+                                      size: 12,
+                                      color: p.accent2,
+                                    ),
                                     const SizedBox(width: 4),
                                     Text(
                                       l.compModePairBadge,
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: p.accent2),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.accent2,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              InfoBadge(
-                                message: l.compModePairHint,
-                              ),
+                              InfoBadge(message: l.compModePairHint),
                             ],
                           ),
                           if (hasSemi) ...[
                             const SizedBox(height: 4),
                             Row(
                               children: [
-                                Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
+                                Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 12,
+                                  color: p.warning,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   l.compModeSemiSelectedWarning,
-                                  style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
+                                  style: captionOf(
+                                    p,
+                                    color: p.warning,
+                                  ).copyWith(fontSize: 10),
                                 ),
                               ],
                             ),
@@ -384,7 +408,8 @@ class _CompressorTransferScope extends StatefulWidget {
   });
 
   @override
-  State<_CompressorTransferScope> createState() => _CompressorTransferScopeState();
+  State<_CompressorTransferScope> createState() =>
+      _CompressorTransferScopeState();
 }
 
 class _CompressorTransferScopeState extends State<_CompressorTransferScope>
@@ -407,7 +432,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     widget.model.grComp.addListener(_updateTarget);
     widget.model.addListener(_onModelChanged);
     PlatformAdapters.instance.window.visibleListenable.addListener(
-        _onVisibilityChanged);
+      _onVisibilityChanged,
+    );
     _updateTarget();
   }
 
@@ -425,7 +451,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   @override
   void dispose() {
     PlatformAdapters.instance.window.visibleListenable.removeListener(
-        _onVisibilityChanged);
+      _onVisibilityChanged,
+    );
     _ticker.dispose();
     widget.model.levelL.removeListener(_updateTarget);
     widget.model.levelR.removeListener(_updateTarget);
@@ -438,7 +465,9 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
 
   void _onModelChanged() {
     _updateTarget();
-    if (mounted && widget.model.compOn && PlatformAdapters.instance.window.isVisible) {
+    if (mounted &&
+        widget.model.compOn &&
+        PlatformAdapters.instance.window.isVisible) {
       setState(() {});
     }
   }
@@ -510,7 +539,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
 
     // 若有电平流动或衰减需求且物理时钟未开，启动 Ticker
-    final needsAnimation = _smoothInDb > -46.0 ||
+    final needsAnimation =
+        _smoothInDb > -46.0 ||
         _targetInDb > -46.0 ||
         _smoothGr > 0.01 ||
         _targetGr > 0.01;
@@ -555,7 +585,8 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
       _smoothGr = _smoothGr * grDecay + _targetGr * (1.0 - grDecay);
     }
 
-    final isQuiet = _smoothInDb <= -47.0 &&
+    final isQuiet =
+        _smoothInDb <= -47.0 &&
         _targetInDb <= -47.0 &&
         _smoothGr <= 0.02 &&
         _targetGr <= 0.01;
@@ -685,7 +716,11 @@ class _CompressorPainter extends CustomPainter {
       final tpY = TextPainter(
         text: TextSpan(
           text: '${db.toInt()}',
-          style: monoOf(palette, size: 8, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(
+            palette,
+            size: 8,
+            color: palette.textDim.withValues(alpha: 0.6),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -695,7 +730,11 @@ class _CompressorPainter extends CustomPainter {
       final tpX = TextPainter(
         text: TextSpan(
           text: '${db.toInt()}',
-          style: monoOf(palette, size: 8, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(
+            palette,
+            size: 8,
+            color: palette.textDim.withValues(alpha: 0.6),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -727,7 +766,9 @@ class _CompressorPainter extends CustomPainter {
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        active ? palette.accent.withValues(alpha: 0.22) : palette.textDim.withValues(alpha: 0.08),
+        active
+            ? palette.accent.withValues(alpha: 0.22)
+            : palette.textDim.withValues(alpha: 0.08),
         active ? palette.accent.withValues(alpha: 0.02) : Colors.transparent,
       ],
     ).createShader(Rect.fromLTWH(leftPad, topPad, pw, ph));
@@ -747,7 +788,9 @@ class _CompressorPainter extends CustomPainter {
     }
 
     final curvePaint = Paint()
-      ..color = active ? palette.accent : palette.textDim.withValues(alpha: 0.45)
+      ..color = active
+          ? palette.accent
+          : palette.textDim.withValues(alpha: 0.45)
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -758,7 +801,9 @@ class _CompressorPainter extends CustomPainter {
     final tx = xToPx(threshold);
     if (tx >= leftPad && tx <= leftPad + pw) {
       final threshPaint = Paint()
-        ..color = (active ? palette.accent : palette.textDim).withValues(alpha: 0.35)
+        ..color = (active ? palette.accent : palette.textDim).withValues(
+          alpha: 0.35,
+        )
         ..strokeWidth = 1.0;
       canvas.drawLine(Offset(tx, topPad), Offset(tx, topPad + ph), threshPaint);
     }
@@ -802,11 +847,18 @@ class _CompressorPainter extends CustomPainter {
     final grTitleTp = TextPainter(
       text: TextSpan(
         text: 'GR',
-        style: monoOf(palette, size: 8, color: palette.textDim).copyWith(fontWeight: FontWeight.w600),
+        style: monoOf(
+          palette,
+          size: 8,
+          color: palette.textDim,
+        ).copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    grTitleTp.paint(canvas, Offset(meterX + (trackW - grTitleTp.width) / 2, topPad - 2));
+    grTitleTp.paint(
+      canvas,
+      Offset(meterX + (trackW - grTitleTp.width) / 2, topPad - 2),
+    );
 
     // Track background
     final trackRRect = RRect.fromRectAndRadius(
@@ -826,10 +878,7 @@ class _CompressorPainter extends CustomPainter {
       final grShader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          palette.warning,
-          palette.accent2,
-        ],
+        colors: [palette.warning, palette.accent2],
       ).createShader(Rect.fromLTWH(meterX, trackY, trackW, trackH));
       final grBarPaint = Paint()
         ..shader = grShader
@@ -847,22 +896,35 @@ class _CompressorPainter extends CustomPainter {
       final tickPaint = Paint()
         ..color = palette.hairline.withValues(alpha: 0.4)
         ..strokeWidth = 0.8;
-      canvas.drawLine(Offset(meterX + trackW + 1, ty), Offset(meterX + trackW + 4, ty), tickPaint);
+      canvas.drawLine(
+        Offset(meterX + trackW + 1, ty),
+        Offset(meterX + trackW + 4, ty),
+        tickPaint,
+      );
 
       if (tick > 0) {
         final tickTp = TextPainter(
           text: TextSpan(
             text: '-${tick.toInt()}',
-            style: monoOf(palette, size: 7, color: palette.textDim.withValues(alpha: 0.6)),
+            style: monoOf(
+              palette,
+              size: 7,
+              color: palette.textDim.withValues(alpha: 0.6),
+            ),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        tickTp.paint(canvas, Offset(meterX + trackW + 5, ty - tickTp.height / 2));
+        tickTp.paint(
+          canvas,
+          Offset(meterX + trackW + 5, ty - tickTp.height / 2),
+        );
       }
     }
 
     // Numerical readout at the bottom of GR meter
-    final readText = (active && grDb > 0.1) ? '-${grDb.toStringAsFixed(1)}' : '0.0';
+    final readText = (active && grDb > 0.1)
+        ? '-${grDb.toStringAsFixed(1)}'
+        : '0.0';
     final readTp = TextPainter(
       text: TextSpan(
         text: readText,
@@ -874,7 +936,10 @@ class _CompressorPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    readTp.paint(canvas, Offset(meterX + (trackW - readTp.width) / 2, trackY + trackH + 3));
+    readTp.paint(
+      canvas,
+      Offset(meterX + (trackW - readTp.width) / 2, trackY + trackH + 3),
+    );
   }
 
   @override

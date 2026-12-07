@@ -27,6 +27,9 @@ COLLECT = os.path.join(ROOT, "tools", "uitest", "ui_trace_collect.py")
 GEN = os.path.join(ROOT, "tools", "uitest", "ui_case_gen.py")
 WINDOW_PORT = os.path.join(DART_ROOT, "lib", "platform", "port", "window.dart")
 LIST_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_list.dart")
+SLOT_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_slots.dart")
+SHELL_UI = os.path.join(DART_ROOT, "lib", "features", "shell.dart")
+CARDS_UI = os.path.join(DART_ROOT, "lib", "features", "effects", "cards_common.dart")
 
 FAIL = []
 
@@ -121,9 +124,27 @@ def main():
           "anchor.dx * rect.width" in probe,
           "只点中心：滑块类控件的值会与录制不一致")
 
-    print("控件已具备语义 key（生成测试的定位前提）")
+    print("S2 覆盖：可点击面均已接入几何上报与语义 key")
     check("包裹头有 ValueKey", "ValueKey('plug.bundle.header')" in listing)
     check("包内子项有按 id 的 ValueKey", "ValueKey('plug.item.${plugin.id}')" in listing)
+    shell = read(SHELL_UI)
+    check("侧栏导航上报几何", "widget: 'navRail'" in shell)
+    check("底部导航上报几何", "widget: 'navBottom'" in shell)
+    check("顶栏图标动作上报几何（一处覆盖四个入口）",
+          "widget: 'iconAction'" in shell,
+          "顶栏入口未接；四个按钮各写一遍会漏")
+    slots = read(SLOT_UI)
+    check("插槽 tab 有语义 key", "ValueKey('plug.slot." in slots)
+    check("插槽 tab 上报几何（用 LayoutBuilder 内层 context）",
+          "widget: 'slotTab'" in slots,
+          "用了外层 context 会拿到 LayoutBuilder 的 box 而非插槽本身")
+    cards = read(CARDS_UI)
+    check("EffectSwitchCard / LabeledChoice 上报几何",
+          "widget: 'labeledChoice'" in cards and "widget: 'autogain'" in cards)
+    check("cards_common 里交互点均有几何（拖动终态事件除外）",
+          cards.count("controlHit(") >= cards.count("uiControl(") - 1,
+          "仍有无几何的交互点；唯一的正当例外是 slider.end——拖动过程已由 "
+          "onChanged 上报几何，终态只需记值")
 
     print("端到端实跑：样例录制 → 场景脚本 → 生成测试")
     sample = {

@@ -3,7 +3,6 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects/comp_band_editor.dart';
 import 'package:auradsp_app/features/effects_page.dart';
-import 'package:auradsp_app/features/widgets.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -21,6 +20,12 @@ Widget _compApp(AppModel model) {
   );
 }
 
+/// 英文环境下的 l10n 取值器：断言用 l10n 实际输出的文本，而不是抄一份
+/// 字面量——抄的字面量在 locale 或文案调整后就与页面脱节（2026-12-07）。
+AppLocalizations _en(WidgetTester tester) => AppLocalizations.of(
+  tester.element(find.byKey(const ValueKey('effect.card.comp'))),
+)!;
+
 void main() {
   testWidgets('advanced panel exposes sliders and gates seven-band editor', (
     tester,
@@ -33,13 +38,12 @@ void main() {
     addTearDown(model.dispose);
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
-    final compCard = find.ancestor(
-      of: find.text('Dynamic Compressor'),
-      matching: find.byType(SectionCard),
-    );
-    await tester.tap(
-      find.descendant(of: compCard, matching: find.text('Advanced')),
-    );
+    // 用卡片语义 key 定位（2026-12-07）：此前靠 find.text('Dynamic Compressor')
+    // 与 find.text('Advanced')，卡片文案改走 l10n 后必失效——测试耦合文案
+    // 而非行为，是这类"测试没红但已无意义"的根源。
+    final compCard = find.byKey(const ValueKey('effect.card.comp'));
+    expect(compCard, findsOneWidget, reason: '压限卡片必须存在');
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compGranularitySlider')), findsOneWidget);
     expect(
@@ -87,7 +91,7 @@ void main() {
       tester.getSize(readoutSlot).height,
       lessThanOrEqualTo(paragraph.preferredLineHeight + 0.01),
     );
-    expect(find.text('Multiband fine-tuning'), findsOneWidget);
+    expect(find.text(_en(tester).compMultibandFineTune), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compResetFrequenciesButton')),
       findsNothing,
@@ -99,7 +103,7 @@ void main() {
     final resetButton = find.byKey(
       const ValueKey('compResetFrequenciesButton'),
     );
-    final freeFrequencyLabel = find.text('Free frequency adjustment');
+    final freeFrequencyLabel = find.text(_en(tester).compFreeFrequency);
     final freeFrequencySwitch = find.byKey(
       const ValueKey('compFreeFrequencySwitch'),
     );
@@ -149,8 +153,11 @@ void main() {
       fail('compressor scope painter not found');
     }
 
-    expect(painter().bandWeight, closeTo(0.0, 1e-9),
-        reason: '传输曲线必须按频带权重退化为 1:1 直线');
+    expect(
+      painter().bandWeight,
+      closeTo(0.0, 1e-9),
+      reason: '传输曲线必须按频带权重退化为 1:1 直线',
+    );
 
     await tester.tap(find.byKey(const ValueKey('compBandsRestoreButton')));
     await tester.pumpAndSettle();

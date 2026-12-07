@@ -359,6 +359,14 @@ class ParamLabeledChoiceRow extends StatelessWidget {
             selected: cur == i,
             onTap: isEn
                 ? () {
+                    DebugTrace.instance.controlHit(
+                      '${param.id}#$i',
+                      context: context,
+                      widget: 'labeledChoice',
+                      section: param.section,
+                      label: labels[i],
+                      value: i,
+                    );
                     DebugTrace.instance.uiControl(
                       param.id,
                       i,
@@ -397,21 +405,32 @@ class ParamAutoGainRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isEn = enabled ?? model.isSectionEnabled(param.section);
     DebugTrace.instance.registerControl(param.id, kind: 'autogain');
-    return _AutoGainRow(
-      label: label,
-      tooltip: tooltip,
-      value: model.getParam(param),
-      enabled: isEn,
-      onChanged: (v) {
-        DebugTrace.instance.uiControl(
-          param.id,
-          v,
-          widget: 'autogain',
-          section: param.section,
-        );
-        model.setParam(param, v);
-        onChanged?.call(v);
-      },
+    return KeyedSubtree(
+      key: ValueKey('param.${param.id}'),
+      child: _AutoGainRow(
+        label: label,
+        tooltip: tooltip,
+        value: model.getParam(param),
+        enabled: isEn,
+        onChanged: (v) {
+          DebugTrace.instance.controlHit(
+            param.id,
+            context: context,
+            widget: 'autogain',
+            section: param.section,
+            label: label,
+            value: v,
+          );
+          DebugTrace.instance.uiControl(
+            param.id,
+            v,
+            widget: 'autogain',
+            section: param.section,
+          );
+          model.setParam(param, v);
+          onChanged?.call(v);
+        },
+      ),
     );
   }
 }
