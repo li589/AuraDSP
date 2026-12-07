@@ -918,6 +918,15 @@ def run_smoke_tests(only=None):
         "bench_load_async_c3.py",
         # C4：编辑器容器与子窗口尺寸一致 + 拉伸跟随（无插件环境自动 SKIP）
         "test_editor_size_c4.py",
+        # 2026-12-07 登记补齐：以下文件已在 PLATFORM_ANY 且两平台可跑，
+        # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
+        # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
+        "smoke_dist_manifest_recursive.py",
+        "smoke_android_deploy_hygiene.py",
+        "smoke_plugin_bitness_truth.py",
+        "smoke_plugin_platform_truth.py",
+        "smoke_ui_trace_contract.py",
+        "smoke_plugin_probe_api.py",
     ]
     if only is not None:
         smoke_files = [sf for sf in smoke_files if sf in only]
