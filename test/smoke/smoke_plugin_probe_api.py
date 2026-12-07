@@ -133,6 +133,25 @@ def main():
     check("崩溃登记进既有 _loadQuarantine（不新造名单）",
           "onPluginProbeCrashed" in tables and "_loadQuarantine.add(lp)" in tables)
 
+    print("P2 包裹（一包多插件在列表中的呈现）")
+    list_ui = read(os.path.join(dart_root, "features", "plugins",
+                                "plugins_list.dart"))
+    check("行模型有包裹类型",
+          "bundleHeader" in list_ui and "_PluginRow.bundle(" in list_ui)
+    check("按 path 聚合、要求 id 互不相同",
+          "byPath" in list_ui and "distinctIds" in list_ui)
+    check("包裹折叠独立记账（不与厂商分组共用）",
+          "_collapsedBundles" in list_ui)
+    check("包裹内子项缩进", "nested ? 26 : 12" in list_ui)
+    check("预检结果替换旧条目（快扫的就地变包裹）",
+          "_plugins.removeWhere" in tables)
+    # 业主 2026-12-07 明确要求：包裹头右侧没有挂载按钮。
+    bundle_hdr = body_of(list_ui, "class _BundleHeader")
+    check("包裹头存在", bool(bundle_hdr))
+    check("包裹头无挂载入口",
+          "onLoad" not in bundle_hdr and "onPressed" not in bundle_hdr,
+          "头行出现了挂载入口，违背「挂载是子项粒度」")
+
     print("smoke_plugin_probe_api: " + ("FAIL" if FAIL else "PASS"))
     return 1 if FAIL else 0
 

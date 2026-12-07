@@ -126,6 +126,10 @@ class _PluginListViewState extends State<_PluginListView> {
   /// 折叠的厂商分组（键 = PluginManager.pluginGroups 的键，空串 = 未知厂商）。
   final Set<String> _collapsed = <String>{};
 
+  /// 折叠的包裹（键 = bundle path）。与厂商分组分开记账：两者层级不同，
+  /// 共用一份会让折叠状态互相污染。
+  final Set<String> _collapsedBundles = <String>{};
+
   @override
   void dispose() {
     _scrollCtrl.dispose();
@@ -172,12 +176,35 @@ class _PluginListViewState extends State<_PluginListView> {
       );
     }
 
-    // 打平为「厂商头 + 插件行」序列，保持 ListView 懒构建；折叠组只留头。
+    // 打平为「厂商头 + 包裹头 + 插件行」序列，保持 ListView 懒构建。
+    // 一包多插件（P2，2026-12-07）：同一 path 且 id 互不相同的多条聚成一个
+    // 包裹，**嵌在所属厂商组内**——厂商分组是顶层语义，包裹是组内语义，
+    // 两者视觉与操作都不同（包裹头没有挂载按钮）。
     final rows = <_PluginRow>[];
     groups.forEach((vendor, plugins) {
       final collapsed = _collapsed.contains(vendor);
       rows.add(_PluginRow.header(vendor, plugins.length));
-      if (!collapsed) rows.addAll(plugins.map(_PluginRow.item));
+      if (collapsed) return;
+
+      final byPath = <String, List<PluginMetadata>>{};
+      for (final pl in plugins) {
+        byPath.putIfAbsent(pl.path, () => <PluginMetadata>[]).add(pl);
+      }
+      for (final entry in byPath.entries) {
+        final list = entry.value;
+        // 判据是 id 互不相同：同 path 同 id 的重复条目属扫描去重没吸干净的
+        // 脏数据，不该显示成"包里有两个插件"。
+        final distinctIds = list.map((e) => e.id).toSet().length;
+        if (list.length <= 1 || distinctIds <= 1) {
+          rows.add(_PluginRow.item(list.first));
+          continue;
+        }
+        final key = entry.key;
+        rows.add(_PluginRow.bundle(key, _bundleDisplayName(list), list.length));
+        if (!_collapsedBundles.contains(key)) {
+          rows.addAll(list.map((e) => _PluginRow.item(e, nested: true)));
+        }
+      }
     });
 
     return Container(
@@ -201,6 +228,18 @@ class _PluginListViewState extends State<_PluginListView> {
                   onTap: () => setState(() {
                     if (!_collapsed.remove(row.vendor)) {
                       _collapsed.add(row.vendor);
+                    }
+                  }),
+                );
+              }
+              if (row.bundleHeader) {
+                return _BundleHeader(
+                  name: row.bundleName,
+                  count: row.bundleCount,
+                  collapsed: _collapsedBundles.contains(row.bundleKey),
+                  onTap: () => setState(() {
+                    if (!_collapsedBundles.remove(row.bundleKey)) {
+                      _collapsedBundles.add(row.bundleKey);
                     }
                   }),
                 );
@@ -241,6 +280,7 @@ class _PluginListViewState extends State<_PluginListView> {
             onLoad: () => onLoad(plugin),
             onUnload: onUnload,
             busy: manager.isSlotBusy(slot),
+            nested: row.nested,
           );
             },
           ),
@@ -253,22 +293,132 @@ class _PluginListViewState extends State<_PluginListView> {
 /// 列表行（厂商头 / 插件项）的中性载体。
 class _PluginRow {
   final bool header;
+
+  /// 包裹头（一包多插件，P2 2026-12-07）：**嵌在厂商分组内**，头行只表明
+  /// "这是一个包，含 N 个插件"，右侧没有挂载按钮——挂载是子项的粒度。
+  final bool bundleHeader;
   final String vendor;
   final int vendorCount;
   final PluginMetadata? plugin;
 
+  /// 包裹键（= bundle 的 path）与展示名，仅 bundleHeader 行使用。
+  final String bundleKey;
+  final String bundleName;
+  final int bundleCount;
+
+  /// 包裹内的子项：渲染时左缩进，与厂商分组的"整段列表"层级区分开。
+  final bool nested;
+
   const _PluginRow._({
-    required this.header,
+    this.header = false,
+    this.bundleHeader = false,
     this.vendor = '',
     this.vendorCount = 0,
     this.plugin,
+    this.bundleKey = '',
+    this.bundleName = '',
+    this.bundleCount = 0,
+    this.nested = false,
   });
 
   factory _PluginRow.header(String vendor, int count) =>
       _PluginRow._(header: true, vendor: vendor, vendorCount: count);
 
-  factory _PluginRow.item(PluginMetadata p) =>
-      _PluginRow._(header: false, plugin: p);
+  factory _PluginRow.bundle(String key, String name, int count) => _PluginRow._(
+        bundleHeader: true,
+        bundleKey: key,
+        bundleName: name,
+        bundleCount: count,
+      );
+
+  factory _PluginRow.item(PluginMetadata p, {bool nested = false}) =>
+      _PluginRow._(header: false, plugin: p, nested: nested);
+}
+
+/// 包裹的展示名：优先插件自报名（`bundleName`，CLAP descriptor 的自报名 /
+/// VST3 的 bundle 名），为空时回退到文件名去扩展名。
+String _bundleDisplayName(List<PluginMetadata> group) {
+  for (final p in group) {
+    final n = p.bundleName.trim();
+    if (n.isNotEmpty) return n;
+  }
+  if (group.isEmpty) return '';
+  final base = group.first.path.split(RegExp(r'[\\/]')).last;
+  final dot = base.lastIndexOf('.');
+  return dot > 0 ? base.substring(0, dot) : base;
+}
+
+/// 包裹头（一包多插件，P2 2026-12-07）。
+///
+/// 与厂商分组头的区别（业主 2026-12-07 要求"形式、设计和含义区别于厂商分组"）：
+///   - 嵌在厂商组内、左缩进对齐子项，不是顶层分组；
+///   - 名称是插件自报名或文件名，不是厂商；
+///   - **右侧没有挂载按钮**——挂载是子项的粒度，头行只负责折叠与展示条数；
+///   - 容器带浅底 + 左侧竖线，与厂商头的"纯标题"样式区分。
+class _BundleHeader extends StatelessWidget {
+  final String name;
+  final int count;
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  const _BundleHeader({
+    required this.name,
+    required this.count,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 22, right: 4, top: 2, bottom: 2),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+          decoration: BoxDecoration(
+            color: p.panelRaised.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(AuraRadius.sm),
+            border: Border(
+              left: BorderSide(
+                color: p.accent.withValues(alpha: 0.45),
+                width: 2,
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                collapsed
+                    ? Icons.chevron_right_rounded
+                    : Icons.expand_more_rounded,
+                size: 15,
+                color: p.textDim,
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.inventory_2_outlined, size: 13, color: p.textDim),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
+                ),
+              ),
+              Text('$count', style: monoOf(p, size: 10, color: p.textDim)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 厂商分组头：字典序由 PluginManager.pluginGroups 保证；空厂商显示
@@ -413,6 +563,9 @@ class _PluginListItem extends StatelessWidget {
   /// C3：该槽挂载/卸载任务进行中（异步）。两个操作按钮据此禁用。
   final bool busy;
 
+  /// 包裹内的子项（P2，2026-12-07）：左侧加缩进，与顶层条目区分。
+  final bool nested;
+
   const _PluginListItem({
     required this.plugin,
     required this.slot,
@@ -422,6 +575,7 @@ class _PluginListItem extends StatelessWidget {
     required this.onLoad,
     required this.onUnload,
     this.busy = false,
+    this.nested = false,
   });
 
   @override
@@ -441,7 +595,12 @@ class _PluginListItem extends StatelessWidget {
     return Opacity(
       opacity: isUnsupported ? 0.55 : 1.0,
       child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: EdgeInsets.only(
+        left: nested ? 26 : 12,
+        right: 12,
+        top: 10,
+        bottom: 10,
+      ),
       decoration: BoxDecoration(
         color: isLoadedInThisSlot
             ? p.accent.withValues(alpha: 0.08)

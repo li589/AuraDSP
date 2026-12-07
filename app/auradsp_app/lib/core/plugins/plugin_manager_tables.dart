@@ -175,9 +175,21 @@ extension PluginManagerTables on PluginManager {
   /// 一包多插件在快扫下只有一条，预检当场拿到全部条目。P2 会把列表就地换成
   /// 包裹；本轮先给出可感知反馈（多插件时提示已按第一个加载）。
   void onPluginProbeExpanded(String path, dynamic plugins) {
-    final n = plugins is List ? plugins.length : 0;
-    if (n > 1) {
-      _lastNotice = '该插件包包含 $n 个插件，已按第一个加载。';
+    if (path.isEmpty || plugins is! List) return;
+    final metas = <PluginMetadata>[];
+    for (final p in plugins) {
+      if (p is! Map) continue;
+      try {
+        metas.add(PluginMetadata.fromJson(Map<String, dynamic>.from(p)));
+      } catch (e, st) { swallow(e, st); }
+    }
+    if (metas.isEmpty) return;
+    // 用预检结果替换该 bundle 的旧条目：快扫只产出本体一条，替换后列表
+    // 就地展开成包裹（P2，2026-12-07）。其它条目原样保留。
+    _plugins.removeWhere((p) => p.path == path);
+    _plugins.addAll(metas);
+    if (metas.length > 1) {
+      _lastNotice = '该插件包包含 ${metas.length} 个插件，已按第一个加载。';
     }
     _notify();
   }
