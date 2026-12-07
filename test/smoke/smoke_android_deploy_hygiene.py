@@ -1,0 +1,101 @@
+# -*- coding: utf-8 -*-
+"""smoke_android_deploy_hygiene — 部署/解锁工具卫生门禁（2026-12-06 审查 R10–R16）。
+
+这些不变量都是纯逻辑或纯文本，不需要设备、不需要 adb：
+
+  R10 模块 id 白名单拒绝 shell 元字符（id 会拼进 root shell）
+  R11 非法图案序列的异常不回显原值（图案节点序列本身是凭据）
+  R12 凭据注入支持 stdin 通道（不把秘密放进本机 argv）
+  R13 用户态 RUNNING_UNLOCKED 与窗口锁屏标志冲突时返回 unknown
+  R14 wait_boot 要求 boot id 变化（否则会把旧周期的 boot_completed 当成功）
+  R16 customize.sh 不再声称复用旧快照（该分支只可能 abort）
+
+R15（发布清单递归）另有 smoke_dist_manifest_recursive。
+"""
+import sys
+from pathlib import Path
+
+TEST_DIR = Path(__file__).resolve().parents[1]
+ROOT = TEST_DIR.parent
+sys.path.insert(0, str(ROOT / "installer"))
+
+from packkit.android import deploy, unlock  # noqa: E402
+
+FAILS = []
+
+
+def check(cond, msg):
+    print(("  PASS " if cond else "  FAIL ") + msg)
+    if not cond:
+        FAILS.append(msg)
+
+
+def main():
+    print("R10 模块 id 白名单")
+    for bad in ("evil; rm -rf /", "a$(id)", "x`id`", "a b", "a'b", ""):
+        check(not deploy.is_valid_module_id(bad),
+              "拒绝危险 id %r" % bad)
+    for good in ("auradsp", "auradsp-root", "auradsp_v2.1"):
+        check(deploy.is_valid_module_id(good), "接受合法 id %r" % good)
+    # 远端路径必须固定，不能掺入 zip 文件名
+    src = (ROOT / "installer/packkit/android/deploy.py").read_text(
+        encoding="utf-8")
+    check("REMOTE_KSU_ZIP" in src, "远端路径使用固定常量 REMOTE_KSU_ZIP")
+    # 旧实现是 f"{REMOTE_TMP}/{zip_path.name}"——文件名直接进 root shell 命令。
+    # 日志/错误文案里出现 zip_path.name 无害（纯本地输出），只禁止它参与路径拼接。
+    check("}/{zip_path.name}" not in src,
+          "远端路径不再拼接 zip_path.name（文件名不进 root shell）")
+
+    print("R11 图案序列脱敏")
+    try:
+        unlock._pattern_indices("12-99-very-secret")
+        check(False, "非法序列应抛 ValueError")
+    except ValueError as exc:
+        msg = str(exc)
+        check("12-99-very-secret" not in msg, "异常不回显原始序列")
+        check("very-secret" not in msg, "异常不回显序列片段")
+        check("1..9" in msg or "1-2-3-6-9" in msg, "异常仍给出期望格式")
+
+    print("R12 凭据不走 argv")
+    check("stdin_text" in src, "inject() 支持 stdin 通道")
+    check("read -r s" in src, "设备侧从 stdin 读凭据")
+    check("回退为命令行传参" in src, "stdin 失败有回退且明确告警")
+
+    print("R13 锁屏状态冲突")
+    user_unlocked = "Started users state: {0=RUNNING_UNLOCKED}"
+    conflict = "isKeyguardShowing=false\nmDreamingLockscreen=true\n"
+    check(unlock.parse_lock_state(conflict, user_unlocked) == "unknown",
+          "用户态 unlocked + 窗口锁屏 → unknown（继续注入复验）")
+    clean = ("isKeyguardShowing=false\nmDreamingLockscreen=false\n"
+             "mScreenLocked=false\n")
+    check(unlock.parse_lock_state(clean, user_unlocked) == "unlocked",
+          "无冲突时仍判 unlocked")
+    check(unlock.parse_lock_state("isKeyguardShowing=true\n",
+                                  user_unlocked) == "locked",
+          "keyguard 优先判 locked")
+    check(unlock.parse_lock_state(
+        clean, "Started users state: {0=RUNNING_LOCKED}") == "locked",
+        "用户态 RUNNING_LOCKED 判 locked")
+
+    print("R14 重启周期校验")
+    check("previous_boot_id" in src, "wait_boot 接受重启前 boot id")
+    check("read_boot_id" in src, "提供 boot id 读取（属性 + 内核双来源）")
+    check("changed and out == \"1\"" in src,
+          "只有 boot id 变化后才接受 boot_completed")
+
+    print("R16 customize.sh 覆盖安装分支")
+    cust = (ROOT / "core/android/ksu_module/customize.sh").read_text(
+        encoding="utf-8")
+    check("reusing previous snapshot" not in cust,
+          "不再声称复用旧快照")
+    check("uninstall the old module" in cust,
+          "tmpfs 已挂载时给出可执行的卸载指引")
+    check("$MODPATH/soundfx_orig" in cust,
+          "仍以 MODPATH 作为新模块的快照落点（非旧模块目录）")
+
+    print("smoke_android_deploy_hygiene: " + ("FAIL" if FAILS else "PASS"))
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

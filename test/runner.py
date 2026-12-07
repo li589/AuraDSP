@@ -112,6 +112,10 @@ PLATFORM_ANY = {
     # Linux 引擎/插件宿主在那里才是 App 的实际搜索路径。临时目录自造
     # 产物，两平台可跑。
     "smoke_dist_manifest_recursive.py",
+    # 全库审查 R10–R16（2026-12-07）：部署/解锁工具的纯逻辑与纯文本不变量
+    # （模块 id 白名单、图案脱敏、凭据 stdin 通道、锁屏冲突、boot id、
+    # customize.sh 覆盖安装分支）。不需要设备与 adb，两平台可跑。
+    "smoke_android_deploy_hygiene.py",
     "smoke_ci_workflow.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
