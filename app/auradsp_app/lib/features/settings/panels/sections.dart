@@ -1,6 +1,6 @@
 part of '../../settings_page.dart';
-// part of '../settings_page.dart' —— P1-1（2026-10-23）机械拆分，零逻辑改动。
 
+// part of '../settings_page.dart' —— P1-1（2026-10-23）机械拆分，零逻辑改动。
 
 /* ---- 底部分类选卡（固定悬浮；点选切换设置分组） ---- */
 
@@ -31,18 +31,33 @@ class _CatBar extends StatelessWidget {
         border: Border(top: BorderSide(color: p.hairline)),
       ),
       padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).padding.bottom + AuraSpace.xs,
-          top: AuraSpace.xs),
+        bottom: MediaQuery.of(context).padding.bottom + AuraSpace.xs,
+        top: AuraSpace.xs,
+      ),
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++)
             Expanded(
               child: GestureDetector(
+                // 分类 tab（S2 补）：设置页 5 个分类的入口，录制里最常点。
+                // key 用序号而非文案——文案随 locale 变。
+                key: ValueKey('settings.cat.$i'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => onChanged(i),
+                onTap: () {
+                  DebugTrace.instance.controlHit(
+                    'settings.cat.$i',
+                    context: context,
+                    widget: 'catTab',
+                    section: 'settings',
+                    label: labels[i],
+                    value: i,
+                  );
+                  onChanged(i);
+                },
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: AuraSpace.xs + 2),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AuraSpace.xs + 2,
+                  ),
                   decoration: BoxDecoration(
                     border: Border(
                       top: BorderSide(
@@ -54,9 +69,11 @@ class _CatBar extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(_icons[i],
-                          size: 19,
-                          color: i == selected ? p.accent : p.textDim),
+                      Icon(
+                        _icons[i],
+                        size: 19,
+                        color: i == selected ? p.accent : p.textDim,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         labels[i],
@@ -80,8 +97,6 @@ class _CatBar extends StatelessWidget {
     );
   }
 }
-
-
 
 /* ---- 04 I/O 配置面板（ADR-009；第四十四轮 S2 拆分） ----
  * 第四十四轮 S2（user 裁定）：原「设备」卡拆为 I/O配置 与驱动
@@ -113,8 +128,9 @@ class _IoConfigPanel extends StatelessWidget {
         if (model.modeCategory == AudioModes.categoryAttachment)
           if (model.attachmentMode == AudioModes.attachVoicemeeterApi)
             HbBuilder(
-                tick: model.hbTick,
-                builder: (_) => _VoicemeeterPanel(model: model))
+              tick: model.hbTick,
+              builder: (_) => _VoicemeeterPanel(model: model),
+            )
           else
             _SystemApoPanel(model: model)
         // ASIO 模式重构 S2：ASIO 范式下 I/O 配置整卡换成 ASIO
@@ -156,81 +172,103 @@ class _LinuxIoPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          SizedBox(
+        Row(
+          children: [
+            SizedBox(
               width: 104,
-              child: Text(l.linuxBackendLabel,
-                  style: labelOf(p, size: 12, color: p.textDim))),
-          Expanded(
-            child: AuraDropdown<String>(
-              value: alsa ? 'alsa' : 'pulse',
-              items: [
-                DropdownMenuItem<String>(
-                  value: 'pulse',
-                  child: Text(l.linuxBackendPulse,
-                      style: const TextStyle(fontSize: 12)),
-                ),
-                DropdownMenuItem<String>(
-                  value: 'alsa',
-                  child: Text(l.linuxBackendAlsa,
-                      style: const TextStyle(fontSize: 12)),
-                ),
-              ],
-              hint: '—',
-              onChanged: (v) {
-                if (v != null) model.setLinuxAudioBackend(v);
-              },
+              child: Text(
+                l.linuxBackendLabel,
+                style: labelOf(p, size: 12, color: p.textDim),
+              ),
             ),
-          ),
-        ]),
+            Expanded(
+              child: AuraDropdown<String>(
+                value: alsa ? 'alsa' : 'pulse',
+                items: [
+                  DropdownMenuItem<String>(
+                    value: 'pulse',
+                    child: Text(
+                      l.linuxBackendPulse,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  DropdownMenuItem<String>(
+                    value: 'alsa',
+                    child: Text(
+                      l.linuxBackendAlsa,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+                hint: '—',
+                onChanged: (v) {
+                  if (v != null) model.setLinuxAudioBackend(v);
+                },
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: AuraSpace.xs),
         if (!alsa)
-          _InfoRow(l.linuxOutputSink,
-              sink.isEmpty ? l.linuxOutputSinkDefault : sink)
+          _InfoRow(
+            l.linuxOutputSink,
+            sink.isEmpty ? l.linuxOutputSinkDefault : sink,
+          )
         else
-          Row(children: [
-            Expanded(
-              child: _InfoRow(l.linuxAlsaOutDevice,
-                  alsaDevice.isEmpty ? l.linuxAlsaDeviceUnset : alsaDevice),
-            ),
-            AuraChip(
-              l.linuxAlsaDeviceEdit,
-              icon: Icons.edit_rounded,
-              onTap: () => _editAlsaDevice(context),
-            ),
-          ]),
+          Row(
+            children: [
+              Expanded(
+                child: _InfoRow(
+                  l.linuxAlsaOutDevice,
+                  alsaDevice.isEmpty ? l.linuxAlsaDeviceUnset : alsaDevice,
+                ),
+              ),
+              AuraChip(
+                l.linuxAlsaDeviceEdit,
+                icon: Icons.edit_rounded,
+                onTap: () => _editAlsaDevice(context),
+              ),
+            ],
+          ),
         if (alsa)
-          Row(children: [
-            Expanded(
-              child: _InfoRow(l.linuxAlsaCapDevice,
-                  capDevice.isEmpty ? l.linuxAlsaDeviceUnset : capDevice),
-            ),
-            AuraChip(
-              l.linuxAlsaDeviceEdit,
-              icon: Icons.edit_rounded,
-              onTap: () => _editAlsaCaptureDevice(context),
-            ),
-          ]),
+          Row(
+            children: [
+              Expanded(
+                child: _InfoRow(
+                  l.linuxAlsaCapDevice,
+                  capDevice.isEmpty ? l.linuxAlsaDeviceUnset : capDevice,
+                ),
+              ),
+              AuraChip(
+                l.linuxAlsaDeviceEdit,
+                icon: Icons.edit_rounded,
+                onTap: () => _editAlsaCaptureDevice(context),
+              ),
+            ],
+          ),
         _InfoRow(
-            l.linuxCaptureSource,
-            captureOn
-                ? (capSource.isEmpty ? '—' : capSource)
-                : l.linuxCaptureNone),
+          l.linuxCaptureSource,
+          captureOn
+              ? (capSource.isEmpty ? '—' : capSource)
+              : l.linuxCaptureNone,
+        ),
         const SizedBox(height: AuraSpace.xs),
-        Text(alsa ? l.linuxAlsaExpertHint : l.linuxDeviceHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11)),
+        Text(
+          alsa ? l.linuxAlsaExpertHint : l.linuxDeviceHint,
+          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+        ),
       ],
     );
   }
 
   Future<void> _editAlsaDevice(BuildContext context) => _editAlsaDeviceDialog(
-        context,
-        title: l10nOf(context).linuxAlsaOutDevice,
-        initial: model.config.alsaOutputDevice,
-        capture: false,
-        hintText: 'hw:0,0 / plughw:1,0 / default',
-        onSave: model.setAlsaOutputDevice,
-      );
+    context,
+    title: l10nOf(context).linuxAlsaOutDevice,
+    initial: model.config.alsaOutputDevice,
+    capture: false,
+    hintText: 'hw:0,0 / plughw:1,0 / default',
+    onSave: model.setAlsaOutputDevice,
+  );
 
   Future<void> _editAlsaCaptureDevice(BuildContext context) =>
       _editAlsaDeviceDialog(
@@ -271,8 +309,10 @@ class _LinuxIoPanel extends StatelessWidget {
                   value: enumerated.contains(controller.text)
                       ? controller.text
                       : null,
-                  hint: Text(l.linuxAlsaDeviceUnset,
-                      style: const TextStyle(fontSize: 12)),
+                  hint: Text(
+                    l.linuxAlsaDeviceUnset,
+                    style: const TextStyle(fontSize: 12),
+                  ),
                   items: [
                     for (final n in enumerated)
                       DropdownMenuItem<String>(
@@ -307,8 +347,7 @@ class _LinuxIoPanel extends StatelessWidget {
         ],
       ),
     );
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => controller.dispose());
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
     if (result != null) onSave(result);
   }
 }
@@ -333,10 +372,13 @@ class _LinuxDriverBlocks extends StatelessWidget {
         _DriverBlock(
           title: alsa ? 'ALSA (Linux)' : 'PulseAudio (Linux)',
           lines: [
-            if (info != null) _DriverDetail('ABI v${info.abi} · ${info.version}'),
             if (info != null)
-              _DriverDetail('${info.deviceRate} Hz · ${info.deviceCh} ch · '
-                  '${info.bufferFrames} frames'),
+              _DriverDetail('ABI v${info.abi} · ${info.version}'),
+            if (info != null)
+              _DriverDetail(
+                '${info.deviceRate} Hz · ${info.deviceCh} ch · '
+                '${info.bufferFrames} frames',
+              ),
           ],
           actions: [
             AuraChip(
@@ -396,8 +438,7 @@ class _AndroidIoPanel extends StatelessWidget {
     final modeHint = switch (mode) {
       AndroidProcessingMode.systemFx => l.androidModeSystemFxHint,
       AndroidProcessingMode.rootClassic ||
-      AndroidProcessingMode.rootEnhanced =>
-        l.androidModeClassicHint,
+      AndroidProcessingMode.rootEnhanced => l.androidModeClassicHint,
       _ => l.androidPendingServiceHint,
     };
     return Column(
@@ -492,19 +533,31 @@ class _VoicemeeterPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _InfoRow(l.audioParadigm, '${l.paradigmAttachment} · ${l.modeVoicemeeterApi}'),
-        _InfoRow(l.setConnStatus, model.vbActive ? l.setConnActive : _vbNoteText(l, note)),
+        _InfoRow(
+          l.audioParadigm,
+          '${l.paradigmAttachment} · ${l.modeVoicemeeterApi}',
+        ),
+        _InfoRow(
+          l.setConnStatus,
+          model.vbActive ? l.setConnActive : _vbNoteText(l, note),
+        ),
         if (sr is num) _InfoRow(l.sampleRate, '${sr.toInt()} Hz'),
         if (model.vbActive)
-          HbBuilder(tick: model.hbTick, builder: (_) => _VbBuses(model: model)),
+          HbBuilder(
+            tick: model.hbTick,
+            builder: (_) => _VbBuses(model: model),
+          ),
       ],
     );
   }
 }
 
 /// 格式化离线/已断开设备的展示名称，避免给用户展示裸 GUID 或 Map.toString() 乱码
-String _formatOfflineDeviceName(AppLocalizations l, String idOrName,
-    [List<AudioDeviceItem>? known]) {
+String _formatOfflineDeviceName(
+  AppLocalizations l,
+  String idOrName, [
+  List<AudioDeviceItem>? known,
+]) {
   var s = idOrName.trim();
   if (s.isEmpty) return l.setDeviceDisconnected;
   // 防御 Map.toString() 残留（如 `{name: 扬声器, id: ...}`）
@@ -522,7 +575,9 @@ String _formatOfflineDeviceName(AppLocalizations l, String idOrName,
   }
   // 若是裸 GUID，截取简短端点代号
   if (s.startsWith('{0.0.') && s.length > 30) {
-    final shortId = s.length >= 8 ? s.substring(s.length - 8, s.length - 1) : l.setEndpointShort;
+    final shortId = s.length >= 8
+        ? s.substring(s.length - 8, s.length - 1)
+        : l.setEndpointShort;
     return l.setEndpointWithId(shortId);
   }
   return s;
@@ -535,12 +590,14 @@ IconData _getAudioDeviceIcon(String name, {required bool isRender}) {
   if (lower.contains('headphone') ||
       lower.contains('headset') ||
       lower.contains('耳机') || // l10n-ignore: 设备名匹配关键词
-      lower.contains('耳麦')) { // l10n-ignore: 设备名匹配关键词
+      lower.contains('耳麦')) {
+    // l10n-ignore: 设备名匹配关键词
     return Icons.headphones_outlined;
   }
   if (lower.contains('speaker') ||
       lower.contains('扬声器') || // l10n-ignore: 设备名匹配关键词
-      lower.contains('喇叭')) { // l10n-ignore: 设备名匹配关键词
+      lower.contains('喇叭')) {
+    // l10n-ignore: 设备名匹配关键词
     return Icons.speaker_outlined;
   }
   return Icons.volume_up_outlined;
@@ -557,8 +614,9 @@ class _SystemApoPanel extends StatelessWidget {
     final endpoints = model.vaioPhysicalEndpoints;
     final selEndpoint = model.apoTargetEndpoint;
     final matched = endpoints.cast<AudioDeviceItem?>().firstWhere(
-        (e) => e?.name == selEndpoint || e?.id == selEndpoint,
-        orElse: () => null);
+      (e) => e?.name == selEndpoint || e?.id == selEndpoint,
+      orElse: () => null,
+    );
     // 目标值用端点 ID（全局唯一）：用名称子串匹配时，同一
     // 物理设备的扬声器/麦克风端点、VAIO 与物理的同名扬声器
     // 都会造成「匹配到多个端点」（真机报告 2026-11-10）；
@@ -576,16 +634,16 @@ class _SystemApoPanel extends StatelessWidget {
     final apoNoteText = model.apoEngineFault
         ? l.apoEngineNoteFault
         : apoLoadFailed
-            ? '${l.apoEngineNoteLoadFailed} '
-                '[stage=${model.apoLoadStage} err=${model.apoLoadErr}]'
-            : model.apoEngineActive
-                ? l.apoEngineNoteActive
-                : l.apoEngineNoteWaiting;
+        ? '${l.apoEngineNoteLoadFailed} '
+              '[stage=${model.apoLoadStage} err=${model.apoLoadErr}]'
+        : model.apoEngineActive
+        ? l.apoEngineNoteActive
+        : l.apoEngineNoteWaiting;
     final apoNoteColor = model.apoEngineFault || apoLoadFailed
         ? p.warning
         : model.apoEngineActive
-            ? p.accent
-            : p.textDim;
+        ? p.accent
+        : p.textDim;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,12 +654,17 @@ class _SystemApoPanel extends StatelessWidget {
           children: [
             Expanded(
               child: _InfoRow(
-                  l.audioParadigm, '${l.paradigmAttachment} · System APO'),
+                l.audioParadigm,
+                '${l.paradigmAttachment} · System APO',
+              ),
             ),
             Tooltip(
               message: l.apoModeHint,
-              child: Icon(Icons.help_outline_rounded,
-                  size: 14, color: p.textDim),
+              child: Icon(
+                Icons.help_outline_rounded,
+                size: 14,
+                color: p.textDim,
+              ),
             ),
           ],
         ),
@@ -615,23 +678,31 @@ class _SystemApoPanel extends StatelessWidget {
         // 理是常态、不需要一行常驻文案；故障/加载失败/等待仍显。
         if (model.audioMode == 'sysapo' &&
             model.apoAnyAttached &&
-            !(model.apoEngineActive &&
-                !model.apoEngineFault &&
-                !apoLoadFailed))
+            !(model.apoEngineActive && !model.apoEngineFault && !apoLoadFailed))
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 2),
             child: model.apoEngineRate > 0
                 ? Tooltip(
-                    message: l.apoEngineDetail('${model.apoEngineRate}',
-                        '${model.apoEngineChannels}',
-                        '${model.apoParamsApplied}'),
-                    child: Text(apoNoteText,
-                        style: captionOf(p, color: apoNoteColor)
-                            .copyWith(fontSize: 11)),
+                    message: l.apoEngineDetail(
+                      '${model.apoEngineRate}',
+                      '${model.apoEngineChannels}',
+                      '${model.apoParamsApplied}',
+                    ),
+                    child: Text(
+                      apoNoteText,
+                      style: captionOf(
+                        p,
+                        color: apoNoteColor,
+                      ).copyWith(fontSize: 11),
+                    ),
                   )
-                : Text(apoNoteText,
-                    style: captionOf(p, color: apoNoteColor)
-                        .copyWith(fontSize: 11)),
+                : Text(
+                    apoNoteText,
+                    style: captionOf(
+                      p,
+                      color: apoNoteColor,
+                    ).copyWith(fontSize: 11),
+                  ),
           ),
         const SizedBox(height: AuraSpace.xs),
         // 端点列表（第四十一轮 v2 立、第四十六轮 S3 改版）：
@@ -643,18 +714,22 @@ class _SystemApoPanel extends StatelessWidget {
           children: [
             SizedBox(
               width: 104,
-              child: Text(l.apoTargetEndpoint,
-                  style: labelOf(p, size: 12, color: p.textDim)),
+              child: Text(
+                l.apoTargetEndpoint,
+                style: labelOf(p, size: 12, color: p.textDim),
+              ),
             ),
             const Spacer(),
-            AuraChip(l.asioRefresh,
-                icon: Icons.refresh_rounded,
-                // V-03：端点列表（经 detect 回 vaioPhysicalEndpoints）
-                // 与 APO 挂载状态一并刷新。
-                onTap: () {
-                  model.refreshVaioDetect();
-                  model.checkApoStatus();
-                }),
+            AuraChip(
+              l.asioRefresh,
+              icon: Icons.refresh_rounded,
+              // V-03：端点列表（经 detect 回 vaioPhysicalEndpoints）
+              // 与 APO 挂载状态一并刷新。
+              onTap: () {
+                model.refreshVaioDetect();
+                model.checkApoStatus();
+              },
+            ),
           ],
         ),
         const SizedBox(height: AuraSpace.xs),
@@ -671,17 +746,22 @@ class _SystemApoPanel extends StatelessWidget {
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: p.accent),
+                    strokeWidth: 2,
+                    color: p.accent,
+                  ),
                 ),
                 const SizedBox(width: 8),
-                Text(l.plugLoading,
-                    style: captionOf(p, color: p.textDim)
-                        .copyWith(fontSize: 12)),
+                Text(
+                  l.plugLoading,
+                  style: captionOf(p, color: p.textDim).copyWith(fontSize: 12),
+                ),
               ],
             )
           else
-            Text(l.setNoEndpoint,
-                style: captionOf(p, color: p.textDim).copyWith(fontSize: 12))
+            Text(
+              l.setNoEndpoint,
+              style: captionOf(p, color: p.textDim).copyWith(fontSize: 12),
+            )
         else
           _ApoEndpointList(
             model: model,
@@ -700,7 +780,8 @@ class _SystemApoPanel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     l.setOfflineSuffix(
-                        _formatOfflineDeviceName(l, selEndpoint, endpoints)),
+                      _formatOfflineDeviceName(l, selEndpoint, endpoints),
+                    ),
                     style: TextStyle(
                       fontSize: 12,
                       color: p.warning,
@@ -717,7 +798,10 @@ class _SystemApoPanel extends StatelessWidget {
           children: [
             SizedBox(
               width: 104,
-              child: Text(l.apoStatus, style: labelOf(p, size: 12, color: p.textDim)),
+              child: Text(
+                l.apoStatus,
+                style: labelOf(p, size: 12, color: p.textDim),
+              ),
             ),
             Expanded(
               child: Wrap(
@@ -732,8 +816,8 @@ class _SystemApoPanel extends StatelessWidget {
                     model.apoAttached
                         ? l.apoAttached
                         : (model.apoAnyAttached
-                            ? l.apoAttachedOn(model.apoAttachedName)
-                            : l.apoNotAttached),
+                              ? l.apoAttachedOn(model.apoAttachedName)
+                              : l.apoNotAttached),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -742,41 +826,68 @@ class _SystemApoPanel extends StatelessWidget {
                   ),
                   if (model.apoHeartbeatAlive)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.green.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.green.withValues(alpha: 0.5)),
+                        border: Border.all(
+                          color: Colors.green.withValues(alpha: 0.5),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.graphic_eq_rounded, size: 12, color: Colors.green),
+                          const Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 12,
+                            color: Colors.green,
+                          ),
                           const SizedBox(width: 4),
                           Text(
-                            l.setApoHeartbeat(model.apoHeartbeatSr,
-                                model.apoHeartbeatFrames),
-                            style: const TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.bold),
+                            l.setApoHeartbeat(
+                              model.apoHeartbeatSr,
+                              model.apoHeartbeatFrames,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
                     )
                   else if (model.apoAnyAttached)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.orange.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+                        border: Border.all(
+                          color: Colors.orange.withValues(alpha: 0.5),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.hourglass_top_rounded, size: 12, color: Colors.orange),
+                          const Icon(
+                            Icons.hourglass_top_rounded,
+                            size: 12,
+                            color: Colors.orange,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             l.setApoAttached,
-                            style: const TextStyle(fontSize: 10, color: Colors.orange),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.orange,
+                            ),
                           ),
                         ],
                       ),
@@ -857,8 +968,7 @@ class _SystemApoPanel extends StatelessWidget {
                 selected: model.apoCompositeMode,
                 onTap: model.isApoOperating
                     ? null
-                    : () =>
-                        model.setApoCompositeMode(!model.apoCompositeMode),
+                    : () => model.setApoCompositeMode(!model.apoCompositeMode),
               ),
             ),
             AuraChip(
@@ -872,8 +982,7 @@ class _SystemApoPanel extends StatelessWidget {
               message: l.setApoSafetyNote,
               child: Padding(
                 padding: const EdgeInsets.only(top: 7),
-                child: Icon(Icons.shield_outlined,
-                    size: 15, color: p.textDim),
+                child: Icon(Icons.shield_outlined, size: 15, color: p.textDim),
               ),
             ),
           ],
@@ -882,7 +991,6 @@ class _SystemApoPanel extends StatelessWidget {
     );
   }
 }
-
 
 /// APO 端点行（第四十一轮 v2 立、第四十六轮 S3 改版）：
 /// 三态复选件（左）+ 名称（点行主体=选中）。选中态只以整
@@ -927,31 +1035,31 @@ class _ApoEndpointListState extends State<_ApoEndpointList> {
           constraints: const BoxConstraints(maxHeight: 164),
           child: ScrollTrap(
             child: Scrollbar(
-            controller: _ctrl,
-            // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
-            child: SingleChildScrollView(
               controller: _ctrl,
-              // 滚轮门控（第五十六轮 S2）：列表可滚时滚轮只滚
-              // 列表、到顶到底不带动整页；不可滚时放行页面。
-              physics: const AuraListScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final ep in widget.endpoints)
-                    _ApoEndpointRow(
-                      model: widget.model,
-                      ep: ep,
-                      selected: ep.id == widget.selectedId,
-                      attached: widget.model.apoEndpointAttached(ep.id),
-                      checked:
-                          widget.model.apoCheckedEndpoints.contains(ep.id),
-                      locked:
-                          widget.model.apoLockedEndpoints.contains(ep.id),
-                    ),
-                ],
+              // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
+              child: SingleChildScrollView(
+                controller: _ctrl,
+                // 滚轮门控（第五十六轮 S2）：列表可滚时滚轮只滚
+                // 列表、到顶到底不带动整页；不可滚时放行页面。
+                physics: const AuraListScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final ep in widget.endpoints)
+                      _ApoEndpointRow(
+                        model: widget.model,
+                        ep: ep,
+                        selected: ep.id == widget.selectedId,
+                        attached: widget.model.apoEndpointAttached(ep.id),
+                        checked: widget.model.apoCheckedEndpoints.contains(
+                          ep.id,
+                        ),
+                        locked: widget.model.apoLockedEndpoints.contains(ep.id),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
           ),
         ),
       ),
@@ -1033,7 +1141,8 @@ class _ApoEndpointRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     // 同名端点消歧：友好名相同者后缀 id 尾段（GUID 末 6 位）。
-    final dup = model.vaioPhysicalEndpoints
+    final dup =
+        model.vaioPhysicalEndpoints
             .where((e) => e.friendlyName == ep.friendlyName)
             .length >
         1;
@@ -1062,8 +1171,11 @@ class _ApoEndpointRow extends StatelessWidget {
             children: [
               _ApoTriBox(state: triState, onTap: triTap),
               const SizedBox(width: AuraSpace.xs),
-              Icon(_getAudioDeviceIcon(ep.name, isRender: true),
-                  size: 14, color: p.textDim),
+              Icon(
+                _getAudioDeviceIcon(ep.name, isRender: true),
+                size: 14,
+                color: p.textDim,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1072,8 +1184,7 @@ class _ApoEndpointRow extends StatelessWidget {
                     fontSize: 12,
                     // 已附加 = 亮文字（提亮 + 半粗）；其余正常。
                     color: p.text,
-                    fontWeight:
-                        attached ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight: attached ? FontWeight.w600 : FontWeight.normal,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),

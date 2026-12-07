@@ -102,8 +102,15 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       for (final t in batch) {
         buildUs += t.buildDuration.inMicroseconds.toDouble();
         rasterUs += t.rasterDuration.inMicroseconds.toDouble();
-        // 16.7ms ≈ 60Hz 一帧；超过即视为掉帧。
-        if (t.totalSpan.inMicroseconds > 16700) jank++;
+        // 卡顿判定用「build + raster」，**不含 vsync 等待**（2026-12-07 实测修正）。
+        //
+        // totalSpan 从 vsync 信号开始算，空闲等下一帧的时间全算进去了：
+        // 144Hz 屏上 500ms 窗口录到 48 帧（fps=96）却报 39 帧 jank，
+        // 数学上不可能——那不是卡，是屏刷新率高于 60Hz 时的正常等待。
+        // 真实卡顿是「这一帧的工作量超过了它的预算」。
+        final workUs =
+            t.buildDuration.inMicroseconds + t.rasterDuration.inMicroseconds;
+        if (workUs > 16700) jank++;
       }
       final n = batch.length.toDouble();
       DebugTrace.instance.frameSample(
@@ -118,10 +125,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   }
 
   /// 首帧后补写会话头：此时 MediaQuery 与窗口尺寸才真实可用。
+  ///
+  /// 同时订阅 visiblePage：性能采样的 route 才有真实值。此前 _perfRoute
+  /// 声明了却从未赋值，241 条 frame.sample 的 route 全是空串——按页面对比
+  /// 性能就等于没有维度可切。
   void _reportSessionHeader(BuildContext ctx) {
     if (!DebugTrace.instance.enabled) return;
     final mq = MediaQuery.of(ctx);
     final m = _model;
+    if (m != null) {
+      _perfRoute = m.visiblePage.value.name;
+      m.visiblePage.addListener(() {
+        _perfRoute = m.visiblePage.value.name;
+      });
+    }
     DebugTrace.instance.sessionHeader(
       dpr: mq.devicePixelRatio,
       logicalSize: mq.size,
