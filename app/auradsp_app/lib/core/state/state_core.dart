@@ -855,9 +855,13 @@ extension StateCore on AppModel {
     _notifyUi();
     final port = ReceivePort();
     _fromIso = port;
+    // R8（2026-12-06 审查）：spawn 是异步的，回调必须核对代际。旧实现只查
+    // _disposed，重启窗口里迟到的实例会直接覆盖 _iso——旧实例仍持有引擎与
+    // 音频泵继续跑，后续 stop/消息却指向新实例。
     // 把 config 里真正被引擎消费的字段随 isolate 一起传下去。
     // 此前这些字段只被序列化到 config.json，生产代码从不读取（改配置零效果）。
-    Isolate.spawn(audioIsolateMain, {
+    final token = ++_spawnSeq;
+    final spawned = Isolate.spawn(audioIsolateMain, {
       'toMain': port.sendPort,
       'maxBlockFrames': config.maxBlockFrames,
       'vizFps': config.vizFps,
@@ -868,13 +872,18 @@ extension StateCore on AppModel {
       'linuxAudioBackend': config.linuxAudioBackend,
       'alsaOutputDevice': config.alsaOutputDevice,
       'alsaCaptureDevice': config.alsaCaptureDevice,
-    }).then((iso) {
-      // dispose 后才跑完的 spawn：立即杀掉，不留僵尸 isolate。
-      if (_disposed) {
+    });
+    _spawnSettled = spawned.then((iso) {
+      // dispose 之后、或已有更新一代 spawn：立即杀掉，绝不写 _iso。
+      // 每个实例有自己的 ReceivePort，旧端口的消息不会串到新会话。
+      if (_disposed || token != _spawnSeq) {
         iso.kill(priority: Isolate.immediate);
         return;
       }
       _iso = iso;
+    }).catchError((Object e, StackTrace st) {
+      // spawn 失败不得变成未处理异步错误；连接态由既有的超时/重试面处理。
+      swallow(e, st);
     });
     port.listen(_onMessage);
     if (!_trayVisibilitySubscribed) {
@@ -925,6 +934,14 @@ extension StateCore on AppModel {
       _setBypass(true);
       postNotice('引擎已重启，系统音频处理已停止，请重新开启',
           level: NoticeLevel.warning);
+    }
+    // R8：spawn 可能尚在途（首启或连接期重启）。先等它落定再决定停谁——
+    // 旧实现此时读到 _iso==null 就直接再 spawn，迟到的首实例从此无人回收，
+    // 两个 isolate 各持一份引擎与音频泵并行存活。
+    final pending = _spawnSettled;
+    if (pending != null) {
+      await pending;
+      if (_disposed || token != _restartToken) return;
     }
     final oldIso = _iso;
     final oldPort = _toIso;

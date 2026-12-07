@@ -1455,3 +1455,40 @@ late final int Function(
     return lib.pluginChainGetEnabled(handle) != 0;
   }
 }
+
+/// 原生参数 ID 的所有权容器（2026-12-06 全库审查 R7）。
+///
+/// [AuraDspLib.idBytes] 每次都是一次原生小分配；全量回读一次要建上百个 ID。
+/// 此前靠 `finally` 里手工维护的"白名单式释放"回收，参数一增长必然漏项
+/// （getParams 实测 146 次分配只释放了 85 个指针）。所有 ID 一律经本容器
+/// 分配：分配即登记，[dispose] 统一释放，保证恰好一次、数组也不例外。
+///
+/// `free` 可注入，供单测记账；重复 [dispose] 无副作用。
+class NativeIdArena {
+  NativeIdArena({void Function(Pointer<Uint8>)? free})
+      : _free = free ?? ((p) => malloc.free(p));
+
+  final void Function(Pointer<Uint8>) _free;
+  final List<Pointer<Uint8>> _allocated = <Pointer<Uint8>>[];
+  bool _disposed = false;
+
+  /// 分配并登记一个 NUL 结尾的参数 ID 缓冲区。
+  Pointer<Uint8> id(String value) {
+    final p = AuraDspLib.idBytes(value);
+    _allocated.add(p);
+    return p;
+  }
+
+  /// 已登记（尚未释放）的缓冲区数量；诊断与测试用。
+  int get length => _allocated.length;
+
+  /// 释放全部登记的缓冲区（每个恰好一次）。
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final p in _allocated) {
+      _free(p);
+    }
+    _allocated.clear();
+  }
+}

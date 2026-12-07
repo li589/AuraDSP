@@ -1202,7 +1202,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
 
-            Pointer<Uint8> idp(String s) => AuraDspLib.idBytes(s);
+            /* R7（2026-12-06 审查）：每个 idp() 都是一次原生小分配，全量回读
+             * 上百个。此前 finally 里手工维护释放白名单，参数一多必然漏项
+             * （实测 146 次分配只释放 85 个）。所有权容器在分配处登记，
+             * finally 统一释放，保证恰好一次；数组 ID 同样纳管。 */
+            final idArena = NativeIdArena();
+            Pointer<Uint8> idp(String s) => idArena.id(s);
             final iBass = idp('bass.enable'), iBassG = idp('bass.gain');
             final iRev = idp('reverb.preset'), iMix = idp('stereo.mix');
             final iRevEng = idp(ParamId.reverbEngine);
@@ -1290,10 +1295,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iArbN = idp(ParamId.arbmagNodeCount);
             /* 字符串回读三 id（调研 §1.2）：cap 按 id——liveprog/arbmag 256 KiB、
              * eq.curve 4 KiB（引擎 set 侧上限即 4096）。只随防抖回读窗口跑，
-             * setter 热路径零开销。 */
-            final iLpCode = idp('liveprog.code');
-            final iArbStr = idp('arbmag.string');
-            final iEqCurve = idp('eq.curve');
+             * setter 热路径零开销。三者走 AuraDspLib.getString（内部自建 ID
+             * 缓冲区），不需要在这里预分配 id。 */
             List<List<double>>? readIrSpectrum(int ch) {
               if (ch <= 0 || ch > 8) return null;
               final count = ch * 32;
@@ -1532,9 +1535,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'eqCurve': eqCurveRb,
               });
             } finally {
-              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iCpTh, iCpRa, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
-                malloc.free(q);
-              }
+              idArena.dispose();
             }
             break;
           }

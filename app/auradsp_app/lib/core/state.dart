@@ -1983,6 +1983,13 @@ class AppModel extends ChangeNotifier {
   /// isolate 重启（采样率等 spawn 期配置变更用）：关旧端口、杀旧实例、重起。
   /// 就绪后标准回放 + _pendingRestartPush 重推音源/bypass。
   int _restartToken = 0;
+  /// spawn 代际（2026-12-06 全库审查 R8）：每次 `_spawn()` 单调递增，spawn
+  /// 回调只认自己这一代——迟到实例立即 kill 且不得写 `_iso`。
+  int _spawnSeq = 0;
+  /// 当前 spawn 的落定 future（成功/失败都算落定）。restart 先等它再决定
+  /// 停谁：首实例尚未 spawn 完成时 `_iso` 还是 null，不等就再 spawn 会让
+  /// 两个音频 isolate（各持一份引擎与音频泵）并行存活。
+  Future<void>? _spawnSettled;
 
   /// 托盘可见性监听是否已订阅：_spawn() 每次（含重启）都会调用，
   /// 旧实现每次都 addListener → 重启一次叠一个监听（重复下发
