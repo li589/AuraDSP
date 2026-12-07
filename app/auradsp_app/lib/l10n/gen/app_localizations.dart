@@ -3001,7 +3001,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxAlsaExpertHint.
   ///
   /// In zh, this message translates to:
-  /// **'专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。'**
+  /// **'专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。输出设备留空时用的是 ALSA 的 default——若系统装有 alsa-plugins-pulse，default 会经 PulseAudio 转发，低延迟不生效，填 hw:N 才是真直连。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。'**
   String get linuxAlsaExpertHint;
 
   /// No description provided for @asioDriver.

@@ -18,8 +18,18 @@ mkdir -p "$PKG/etc/modules-load.d" "$PKG/etc/modprobe.d" \
 echo "snd-aloop" > "$PKG/etc/modules-load.d/auradsp-loopback.conf"
 cat > "$PKG/etc/modprobe.d/auradsp-loopback.conf" <<'EOF'
 # AuraDSP driver mode (snd-aloop loopback sound card, hw:Loopback).
-# enable=1 keeps the module loadable on demand; the card appears as "Loopback".
-options snd-aloop enable=1
+#
+# index=2 pins the card number. Without it the kernel takes the first free
+# slot, so the card can land on 0/1/3 depending on the machine — any user
+# who filled in "hw:2" from the in-app hint would then miss the device.
+# The app's hint and all three l10n strings say "index=2 enable=1"; this
+# file must say the same or the boot-time load diverges from what the user
+# gets when they modprobe by hand (2026-11-02 r76e8c145 ruling, missed
+# here when this package was added four days later).
+#
+# enable=1 creates exactly one card. enable=1,1 would create two (an
+# auto-indexed card plus card 2), and PulseAudio would enumerate both.
+options snd-aloop index=2 enable=1
 EOF
 
 cat > "$PKG/usr/lib/auradsp-driver-loopback/auradsp-loopback-check" <<'EOF'
@@ -35,6 +45,14 @@ else
 fi
 if [ -d /proc/asound/Loopback ]; then
     echo "OK   Loopback card is present (/proc/asound/Loopback)"
+    # 卡号应与 modprobe.d 的 index=2 一致。不一致只告警不判失败：
+    # hw:Loopback 按卡名解析，功能仍可用；但用户若照提示填 hw:2 就会
+    # 打开失败，所以这条必须让安装者看见（2026-12-07 诊断）。
+    if grep -qE '^[[:space:]]*2[[:space:]]+\[Loopback' /proc/asound/cards; then
+        echo "OK   Loopback card index is 2 (matches index=2)"
+    else
+        echo "WARN Loopback card index is not 2 — use hw:Loopback by name, or set index=2"
+    fi
 else
     echo "MISS Loopback card not found in /proc/asound"
     fail=1

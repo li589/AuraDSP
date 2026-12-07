@@ -1610,7 +1610,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
+      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
 
   @override
   String get asioDriver => 'ASIO ドライバー';

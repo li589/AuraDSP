@@ -1692,7 +1692,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
+      'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. With the output device left blank it uses ALSA\'s default — if alsa-plugins-pulse is installed, default is routed through PulseAudio and the low latency is lost, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
 
   @override
   String get asioDriver => 'ASIO Driver';
