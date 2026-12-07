@@ -1607,6 +1607,23 @@ extension StateEvents on AppModel {
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
         break;
+      case 'pluginProbeCrashed':
+        // P1（2026-12-07）：挂载前预检期间宿主崩溃。本次加载已被隔离区拦下，
+        // 这里登记名单并给出可读原因（下次挂载前直接拦住，不再撞同一个崩溃）。
+        pluginManager.onPluginProbeCrashed(
+          raw['path'] as String? ?? '',
+          raw['err'] as String? ?? 'host-crashed',
+        );
+        _notifyUi();
+        break;
+      case 'pluginProbeExpanded':
+        // P1：预检展开出一包多插件的全部条目（P2 据此替换成包裹）。
+        pluginManager.onPluginProbeExpanded(
+          raw['path'] as String? ?? '',
+          raw['plugins'],
+        );
+        _notifyUi();
+        break;
       case 'pluginSlotUnloaded':
         pluginManager.onPluginSlotUnloaded(
           raw['slot'] as int,

@@ -457,6 +457,47 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
 }
 #endif
 
+bool PluginHostManager::probePluginViaHost(const std::string& path,
+                                           std::vector<PluginMetadata>& out,
+                                           std::string& err) {
+    out.clear();
+    err.clear();
+    if (path.empty()) {
+        err = "invalid-arg";
+        return false;
+    }
+#ifndef AURADSP_HOST_INPROC
+    auto client = remoteScanClientFor(path);
+    if (!client) {
+        /* 位数未知或宿主不在位（裁剪构建 / 仅扫描实例未启用）。预检不是
+         * 加载的必要条件：调用方据此降级为「不预检、直接走原加载」。 */
+        err = "host-unavailable";
+        return false;
+    }
+    std::vector<ipc::RemotePluginInfo> infos;
+    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs)) {
+        /* 区分「宿主死了」与「插件拒绝/超时」：前者必须进加载隔离名单，
+         * 后者只是这一条元数据读不到，不该影响后续挂载。alive() 是进程
+         * 存活检测（WaitForSingleObject / kill(0) 同义）。 */
+        err = client->alive() ? "probe-failed" : "host-crashed";
+        return false;
+    }
+    if (infos.empty()) {
+        err = "empty-result";
+        return false;
+    }
+    out.reserve(infos.size());
+    for (const auto& info : infos) out.push_back(fromRemoteInfo(info, path));
+    return !out.empty();
+#else
+    /* 进程内裁剪构建没有宿主可借。绝不退回进程内加载来"凑"一次预检——
+     * 那正是本函数要避免的崩溃面（插件在模块初始化里崩会把引擎带走）。 */
+    (void)path;
+    err = "host-unavailable";
+    return false;
+#endif
+}
+
 PluginHostManager::~PluginHostManager() {
     // 先停止控制线程（在 m_controlMutex 下设退出状态并唤醒，避免丢通知死锁）
     m_controlRunning.store(false, std::memory_order_release);

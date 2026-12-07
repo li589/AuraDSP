@@ -90,6 +90,43 @@ String _cfgStr(Map<String, dynamic> cfg, String key, String fallback) {
 /// 属已知 MVP 限制。类定义在 bridge_manager.dart（P1 收敛）。
 const int _kPluginSlots = 4;
 
+/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
+///
+/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
+/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
+/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
+/// 这一点（一崩全崩，什么信息都留不下）。
+///
+/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
+/// 调用方应降级为「不预检、直接加载」。
+({bool ok, List<dynamic> plugins, String err}) probePluginPath(
+    AuraDspLib l, Pointer<Void> h, String path) {
+  const outCap = 64 * 1024; // 32 条量级；单条元数据约 1-2 KiB
+  const errCap = 256;
+  final pPath = path.toNativeUtf8();
+  final pOut = malloc<Uint8>(outCap);
+  final pErr = malloc<Uint8>(errCap);
+  try {
+    final rc = l.pluginProbe(h, pPath, pOut, outCap, pErr, errCap);
+    final err = pErr.cast<Utf8>().toDartString();
+    if (rc != 1) {
+      return (ok: false, plugins: const <dynamic>[], err: err);
+    }
+    final decoded = jsonDecode(pOut.cast<Utf8>().toDartString());
+    return (
+      ok: true,
+      plugins: decoded is List ? decoded : const <dynamic>[],
+      err: '',
+    );
+  } catch (e) {
+    return (ok: false, plugins: const <dynamic>[], err: 'probe-exception: $e');
+  } finally {
+    malloc.free(pPath);
+    malloc.free(pOut);
+    malloc.free(pErr);
+  }
+}
+
 void audioIsolateMain(Map<String, dynamic> cfg) {
   // 日志按 isolate 分文件（debug_log.dart 文件头 2026-11-10 更正）：
   // 本 isolate 的 dbgLog 写 auradsp_debug_iso.log，与 UI isolate
@@ -2331,12 +2368,49 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     return;
                   }
                 }
-                final rc = await _slotLoadAsync(l, h, slot, path, id, send);
+                // P1（2026-12-07）：挂载前预检——强制经外部宿主确认插件身份
+                // 与数量。宿主崩了只有宿主进程死，这里能拿到原因并阻止本次
+                // 加载（登记隔离名单由状态层负责）；宿主不可用（裁剪构建）或
+                // 插件只是拒绝时按原样继续，不让预检变成新的失败源。
+                var loadId = id;
+                final probe = probePluginPath(l, h, path);
+                if (!probe.ok) {
+                  if (probe.err == 'host-crashed') {
+                    pluginMirror[slot] = PluginSlotCfg();
+                    slotLoadInFlight.remove(slot);
+                    send({
+                      'evt': 'pluginProbeCrashed',
+                      'slot': slot,
+                      'path': path,
+                      'err': probe.err,
+                    });
+                    send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+                    return;
+                  }
+                  dbgLog('probe: ${probe.err} -> continue original load');
+                } else if (probe.plugins.isNotEmpty) {
+                  // 一包多插件：请求带 id 就按 id 精确加载；id 为空（快扫只
+                  // 产出本体一条）时取第一条——与"点一下就能出声"的既有预期
+                  // 一致，同时把展开结果推给 UI 换成包裹（P2）。
+                  if (loadId.isEmpty) {
+                    final first = probe.plugins.first;
+                    if (first is Map) {
+                      loadId = (first['id'] as String?) ?? '';
+                    }
+                  }
+                  send({
+                    'evt': 'pluginProbeExpanded',
+                    'slot': slot,
+                    'path': path,
+                    'plugins': probe.plugins,
+                  });
+                }
+                final rc = await _slotLoadAsync(l, h, slot, path, loadId, send);
                 if (rc == 1) {
                   pluginMirror[slot]
                     ..loaded = true
                     ..path = path
-                    ..id = id
+                    ..id = loadId
                     ..bypass = AuraDspLib.pluginSlotGetBypassWrap(l, h, slot)
                     ..stage =
                         AuraDspLib.pluginSlotGetInsertStageWrap(l, h, slot);

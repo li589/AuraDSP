@@ -149,6 +149,39 @@ extension PluginManagerTables on PluginManager {
     } catch (e, st) { swallow(e, st); }
   }
 
+  /// 挂载前预检发现宿主崩溃（P1，2026-12-07）。
+  ///
+  /// 与崩溃日记的区别：日记要等下次启动才知道"上次崩了"，这里当场就能归因。
+  /// 登记进**同一份** `_loadQuarantine`——挂载前拦截、可在设置里清空，语义与
+  /// 既有隔离完全一致（不新造一套名单）。
+  void onPluginProbeCrashed(String path, String err) {
+    final lp = path.toLowerCase();
+    if (lp.isEmpty) return;
+    if (!_loadQuarantine.any((e) => e.toLowerCase() == lp)) {
+      _loadQuarantine.add(lp);
+      _saveQuarantineLists(
+        close: _closeQuarantine,
+        open: _openQuarantine,
+        load: _loadQuarantine,
+      );
+    }
+    _lastError = '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
+        '如需重新尝试，请在设置中清空隔离名单。';
+    _notify();
+  }
+
+  /// 挂载前预检展开出的条目（P1，2026-12-07）。
+  ///
+  /// 一包多插件在快扫下只有一条，预检当场拿到全部条目。P2 会把列表就地换成
+  /// 包裹；本轮先给出可感知反馈（多插件时提示已按第一个加载）。
+  void onPluginProbeExpanded(String path, dynamic plugins) {
+    final n = plugins is List ? plugins.length : 0;
+    if (n > 1) {
+      _lastNotice = '该插件包包含 $n 个插件，已按第一个加载。';
+    }
+    _notify();
+  }
+
   /// 挂载完成（成功或返回错误码）：清除在途挂载日志
   void _journalPluginLoaded(String path) {
     try {

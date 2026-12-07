@@ -723,6 +723,18 @@ final class AuraDspLib {
           'auradsp_plugin_get_num_slots')
       .asFunction();
 
+  /// P1（2026-12-07）：挂载前预检。强制经外部宿主解析目标元数据，不建实例、
+  /// 不占槽、不在本进程加载——插件崩在模块初始化时只有宿主进程死，本进程仍
+  /// 能拿到 `host-crashed` 并登记隔离名单。
+  /// 返回 1 = 成功（outJson 收到 JSON 数组），0 = 失败（errOut 收到原因）。
+  late final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int,
+      Pointer<Uint8>, int) pluginProbe = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, Int32,
+                  Pointer<Uint8>, Int32)>>('auradsp_plugin_probe')
+      .asFunction();
+
   late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>) pluginSlotLoad =
       dylib
           .lookup<

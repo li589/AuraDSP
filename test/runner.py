@@ -120,6 +120,9 @@ PLATFORM_ANY = {
     # 二进制判成 32 位并直接 return，插件因此"显示 32 位且永远挂不上"。
     # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
     "smoke_plugin_bitness_truth.py",
+    # 2026-12-07 P1：挂载前预检（auradsp_plugin_probe）的接线与隔离语义——
+    # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
+    "smoke_plugin_probe_api.py",
     "smoke_ci_workflow.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
