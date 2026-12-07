@@ -132,6 +132,37 @@ def main():
           "'pluginProbeCrashed'" in events and "'pluginProbeExpanded'" in events)
     check("崩溃登记进既有 _loadQuarantine（不新造名单）",
           "onPluginProbeCrashed" in tables and "_loadQuarantine.add(" in tables)
+    # 2026-12-07 业主实测：LSP 的 .clap 有 198 个插件（JSON ≈122 KiB），
+    # 固定 64 KiB 缓冲会回 buffer-too-small，调用方按"继续原加载"降级，
+    # 展开事件根本不发——表现就是"挂载后也只有一个插件，必须深扫才出包裹"。
+    check("预检缓冲按需扩容（不得固定 64 KiB）",
+          "buffer-too-small" in iso and "outCap *= 4" in iso,
+          "缓冲不会扩容：一包上百条时静默降级为单插件加载")
+    check("扩容有上限且如实放弃",
+          "maxCap" in iso, "无上限扩容会在大包上吃满内存")
+    check("展开按归一化路径替换（大小写/斜杠/bundle 层级）",
+          "_samePluginSource" in tables,
+          "精确比较会让快扫的文件级条目残留成第二条")
+    check("展开事件幂等（每次挂载都会预检一次）",
+          "existingExpanded" in tables and "metaIds.contains(e.id)" in tables,
+          "重复展开会把同一批条目追加两次")
+    json_cpp = read(os.path.join(ROOT, "engine", "plugins", "driver",
+                                 "plugin_json.cpp"))
+    check("快扫标记进 JSON（UI 才能标「包」）",
+          "fromQuickScan" in json_cpp)
+    # 2026-12-07 第三轮：缓存唯一键必须含 id。一包多插件共享 path，旧键
+    # `<path>\0<format>` 会把整包压成一条，展开后下一次 saveCache 又折叠，
+    # 表现为"加载后依然不显示包裹"（LSP .clap 198 个插件实测）。
+    cache = read(os.path.join(dart_root, "core", "plugins",
+                              "plugin_manager_cache.dart"))
+    check("缓存唯一键是独立函数（落盘/读盘共用）",
+          "String pluginCacheKey(" in cache)
+    check("唯一键含 id",
+          "'\u0000${p.id}" in cache or "${p.id}" in cache,
+          "缓存键不含 id：同包条目会被 path 去重压成一条")
+    check("落盘与读盘都走 pluginCacheKey",
+          cache.count("pluginCacheKey(p)") >= 2,
+          "仍有一处按 path+format 去重")
 
     print("P2 包裹（一包多插件在列表中的呈现）")
     list_ui = read(os.path.join(dart_root, "features", "plugins",

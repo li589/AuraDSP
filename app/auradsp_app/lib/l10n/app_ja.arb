@@ -1391,6 +1391,35 @@
   "plugNoMatch": "検索・フィルター条件に合うプラグインがありません",
   "plugIncompatibleBadge": "32ビット非対応",
   "plugIncompatibleHint": "このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。",
+  "plugPlatformIncompatibleBadge": "{platform}版は非対応",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "このプラグインは{platform}用のバイナリです。現在の{host}版では読み込めません。",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "読み込み不可",
+  "plugUnreadableHint": "バイナリ形式を認識できないか、ファイルが破損しています。",
+  "plugBundleContains": "{count}個",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "スロット{n}動作中",
   "plugSlotBypassed": "スロット {n} バイパス",
   "@plugSlotBypassed": {

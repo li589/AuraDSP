@@ -6088,6 +6088,36 @@ abstract class AppLocalizations {
   /// **'该插件为 32 位版本，AuraDSP 是 64 位宿主，无法加载；请安装对应的 64 位版本。'**
   String get plugIncompatibleHint;
 
+  /// No description provided for @plugPlatformIncompatibleBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{platform} 平台不兼容'**
+  String plugPlatformIncompatibleBadge(String platform);
+
+  /// No description provided for @plugPlatformIncompatibleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件是 {platform} 平台的二进制，当前 {host} 版本无法加载；请安装对应平台的版本。'**
+  String plugPlatformIncompatibleHint(String platform, String host);
+
+  /// No description provided for @plugUnreadableBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法加载'**
+  String get plugUnreadableBadge;
+
+  /// No description provided for @plugUnreadableHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法识别的二进制格式或文件已损坏。'**
+  String get plugUnreadableHint;
+
+  /// No description provided for @plugBundleContains.
+  ///
+  /// In zh, this message translates to:
+  /// **'含 {count} 个'**
+  String plugBundleContains(int count);
+
   /// No description provided for @plugSlotActive.
   ///
   /// In zh, this message translates to:

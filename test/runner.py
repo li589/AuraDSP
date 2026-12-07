@@ -120,6 +120,11 @@ PLATFORM_ANY = {
     # 二进制判成 32 位并直接 return，插件因此"显示 32 位且永远挂不上"。
     # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
     "smoke_plugin_bitness_truth.py",
+    # 2026-12-07（业主实测）：Windows 上扫到 Linux 插件被判成「32 位不兼容」。
+    # 三态 0（读不出）里必须分出「外来平台」与「文件损坏」；外来平台文案
+    # 不得出现 32 位字样，Dart 侧须按 binaryPlatform 分类而非匹配错误文本。
+    # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
+    "smoke_plugin_platform_truth.py",
     # 2026-12-07 P1：挂载前预检（auradsp_plugin_probe）的接线与隔离语义——
     # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
     "smoke_plugin_probe_api.py",

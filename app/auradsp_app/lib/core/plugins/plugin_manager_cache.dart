@@ -15,19 +15,26 @@ extension PluginManagerCache on PluginManager {
   ///      不呈现陈旧数据，由下一次扫描重建；
   ///   3. 落盘前自检：非空快照若 vendor 全为 Unknown/空则拒绝写回
   ///      （伪造/损坏缓存的签名）；
-  ///   4. 条目唯一键 = path + format。
+  ///   4. 条目唯一键 = path + id + format（2026-12-07 修正）。
+  ///      旧键只到 path + format，对一包多插件是致命的：同包 N 条共享同一个
+  ///      path，落盘与读盘都会被压成 1 条——LSP 的 .clap 有 198 个插件，
+  ///      扫描/展开后在磁盘缓存里只剩 `A/B Tester x2 Mono` 一条，重启或
+  ///      任何一次 saveCache 都会把包裹打回单条，表现为"加载后依然不显示包裹"。
   static const int kCacheSchemaVersion = 2;
 
   static File _getCacheFile() => File(
     ConfigManager.dataPath('plugins${Platform.pathSeparator}plugin_cache.json'),
   );
 
-  /// 剔除磁盘路径已不存在的条目，并按 path+format 去重，返回被剔除的数量。
+  /// 剔除磁盘路径已不存在的条目，并按 path+id+format 去重，返回被剔除的数量。
   ///
   /// A3/A4：缓存可能被手工改写，或插件在扫描后被卸载/移动。曾出现缓存只剩
   /// 3 条伪造路径（C:\VST3\...，丢失 Program Files\Common Files）而真实扫描
   /// 有 76 个，用户因此看到 3 个永远加载不了的插件。启动路径不在音频线程，
-  /// 此处的同步 IO 是安全的。
+  /// 此处同步 IO 是安全的。
+  ///
+  /// 一包多插件（2026-12-07）：唯一键必须含 `id`。同包条目共享 path，
+  /// 只按 path 去重会把 198 条压成 1 条，包裹连同缓存一起消失。
   int _dropMissingPaths() {
     if (_plugins.isEmpty) return 0;
     final before = _plugins.length;
@@ -37,7 +44,7 @@ extension PluginManagerCache on PluginManager {
           (p) =>
               p.path.isNotEmpty &&
               File(p.path).existsSync() &&
-              seen.add('${p.path}\u0000${p.format.label}'),
+              seen.add(pluginCacheKey(p)),
         )
         .toList();
     return before - _plugins.length;
@@ -127,7 +134,7 @@ extension PluginManagerCache on PluginManager {
       }
       final seen = <String>{};
       final list = _plugins
-          .where((p) => seen.add('${p.path}\u0000${p.format.label}'))
+          .where((p) => seen.add(pluginCacheKey(p)))
           .map((p) => p.toJson())
           .toList();
       final envelope = <String, dynamic>{
@@ -147,3 +154,12 @@ extension PluginManagerCache on PluginManager {
     }
   }
 }
+
+/// 插件缓存条目的唯一键（2026-12-07）。
+///
+/// 必须含 `id`：一包多插件的条目共享同一个 path，只有 id（VST3 class cid /
+/// CLAP descriptor id）不同。旧键 `<path>\0<format>` 会把整包压成一条，
+/// 缓存一落盘包裹就消失。快扫的文件级条目 id 为空，与其展开后的包内条目
+/// 自然分属不同键——展开时由 `_samePluginSource` 负责替换，不靠本键。
+String pluginCacheKey(PluginMetadata p) =>
+    '${p.path}\u0000${p.id}\u0000${p.format.label}';

@@ -1391,6 +1391,35 @@
   "plugNoMatch": "No plugins match the current search/filter",
   "plugIncompatibleBadge": "32-bit incompatible",
   "plugIncompatibleHint": "This is a 32-bit plugin. AuraDSP is a 64-bit host and cannot load it; please install the 64-bit version.",
+  "plugPlatformIncompatibleBadge": "{platform} plugin — incompatible",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "This plugin is a {platform} binary. The current {host} build cannot load it; install the build for that platform.",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "Unsupported",
+  "plugUnreadableHint": "Unrecognized binary format or the file is corrupted.",
+  "plugBundleContains": "{count} plugins",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "Slot {n} active",
   "plugSlotBypassed": "Slot {n} bypassed",
   "@plugSlotBypassed": {

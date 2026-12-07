@@ -59,6 +59,11 @@ struct PluginMetadata {
     uint32_t latency = 0;
     bool isCompatible = true;
     std::string errorMessage;
+    /* 二进制目标平台（2026-12-07）："windows" / "linux" / "macos"；空 = 未探测
+     * （例如经 IPC 深扫返回的条目——能加载的条目必然与本机同平台）。
+     * UI 据此把「外来平台」与「32 位」「文件损坏」显示成三种不同原因，
+     * 而不是一律说成 32 位不兼容。 */
+    std::string binaryPlatform;
     bool hasEditor = true;
     /* 2026-11-04：该条目元数据是否来自快扫（纯文件头启发式：文件名/目录/PE
      * 版本资源）。快扫值是猜测值，加载路不得让它压过格式原生真值——

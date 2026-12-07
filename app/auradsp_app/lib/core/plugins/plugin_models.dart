@@ -69,6 +69,21 @@ class PluginMetadata {
   final bool isCompatible;
   final bool is64Bit;
   final String errorMessage;
+
+  /// 二进制目标平台（2026-12-07）：`windows` / `linux` / `macos`；
+  /// 空串 = 未探测（例如经 IPC 深扫返回的条目——能加载的必然同平台）。
+  /// 与 [is64Bit] 正交：别的平台的 64 位插件一样不可加载。
+  final String binaryPlatform;
+
+  /// 该条目是否来自快扫（纯文件头启发式，未加载模块）。
+  ///
+  /// 保留为数据事实：加载路据此跳过「快扫种子压过描述符真值」。
+  /// **不再用于 UI 角标**——2026-12-07 业主实测：VST2 的深扫也统一走
+  /// 文件头快扫（VST2 只能在宿主里 LoadLibrary，引擎进程内不碰），
+  /// 于是「快扫 + id 为空」对所有 VST2 都成立，角标在列表里泛滥成灾。
+  /// 一包多插件到底有几个，扫描期本就不可知，不该在扫描期给结论。
+  final bool fromQuickScan;
+
   final bool hasEditor;
 
   const PluginMetadata({
@@ -84,6 +99,8 @@ class PluginMetadata {
     this.isCompatible = true,
     this.is64Bit = true,
     this.errorMessage = '',
+    this.binaryPlatform = '',
+    this.fromQuickScan = false,
     this.hasEditor = true,
   });
 
@@ -99,9 +116,14 @@ class PluginMetadata {
       format: PluginFormat.fromString(json['format'] as String? ?? ''),
       path: json['path'] as String? ?? '',
       isCompatible: json['isCompatible'] as bool? ?? true,
-      is64Bit: json['is64Bit'] as bool? ??
-          (json['errorMessage']?.toString().contains('32') == true ? false : true),
+      is64Bit:
+          json['is64Bit'] as bool? ??
+          (json['errorMessage']?.toString().contains('32') == true
+              ? false
+              : true),
       errorMessage: json['errorMessage'] as String? ?? '',
+      binaryPlatform: json['binaryPlatform'] as String? ?? '',
+      fromQuickScan: json['fromQuickScan'] as bool? ?? false,
       hasEditor: json['hasEditor'] as bool? ?? true,
     );
   }
@@ -119,6 +141,8 @@ class PluginMetadata {
     'isCompatible': isCompatible,
     'is64Bit': is64Bit,
     'errorMessage': errorMessage,
+    'binaryPlatform': binaryPlatform,
+    'fromQuickScan': fromQuickScan,
     'hasEditor': hasEditor,
   };
 
@@ -133,18 +157,40 @@ class PluginMetadata {
   @override
   int get hashCode => path.hashCode ^ id.hashCode;
 
+  /// 该条目是否为「其它平台的二进制」（2026-12-07）。
+  ///
+  /// 扫描期会探测文件头目标平台；在 Windows 上扫到 Linux/macOS 插件时
+  /// `is64Bit` 仍是 true（位数本身没错），不可加载的唯一原因是平台不同。
+  /// Android 按 `linux` 口径比较：Android 插件同样是 ELF。
+  bool get isForeignPlatform {
+    if (binaryPlatform.isEmpty) return false;
+    final host = PlatformProfile.os == 'android' ? 'linux' : PlatformProfile.os;
+    if (host == 'other') return false;
+    return binaryPlatform != host;
+  }
+
+  /// 不可加载的具体原因（UI 据此显示不同角标与提示）。
+  PluginCompatIssue get compatIssue {
+    if (isSupported) return PluginCompatIssue.none;
+    if (isForeignPlatform) return PluginCompatIssue.foreignPlatform;
+    if (!is64Bit) return PluginCompatIssue.bit32;
+    return PluginCompatIssue.unreadable;
+  }
+
   /// 当前平台下是否支持加载与运行该插件。
   /// Windows 与 Linux 均已具备 32 位进程宿主桥（plugin_host_x86，
   /// 支持 32 位 VST2/VST3/CLAP 经隔离宿主加载），故两平台下 32 位插件
   /// 与 64 位同等对待（列表不灰显、显示「32 位」角标、可正常挂载）；
-  /// 其它平台当前仅支持 64 位插件。注意：位桥只要宿主二进制在位即自适应
-  /// 启用，与 AURA_PLUGIN_HOST_MODE 无关（2026-11-04 修正——旧注释误写
-  /// 「桥加载要求进程外模式」，实测进程内模式下 32 位加载同样走桥）。
-  bool get isSupported =>
-      isCompatible ||
-      (!is64Bit &&
-          (PlatformProfile.isWindows || PlatformProfile.isLinux) &&
-          !errorMessage.contains('非当前系统可执行'));
+  /// 其它平台当前仅支持 64 位插件。
+  ///
+  /// 2026-12-07：不再靠 errorMessage 文本判定。旧实现用 errorMessage 的
+  /// 子串匹配排除「外来平台」，而引擎文案一改就会静默失效——现在以
+  /// [binaryPlatform] 这一离散事实为准，与文案解耦。
+  bool get isSupported {
+    if (isCompatible) return true;
+    if (isForeignPlatform) return false;
+    return !is64Bit && (PlatformProfile.isWindows || PlatformProfile.isLinux);
+  }
 
   /// 复制并覆盖部分字段（厂商表填充 vendor 用）。
   PluginMetadata copyWith({
@@ -152,6 +198,7 @@ class PluginMetadata {
     bool? isCompatible,
     bool? is64Bit,
     String? errorMessage,
+    String? binaryPlatform,
   }) => PluginMetadata(
     id: id,
     name: name,
@@ -165,7 +212,27 @@ class PluginMetadata {
     isCompatible: isCompatible ?? this.isCompatible,
     is64Bit: is64Bit ?? this.is64Bit,
     errorMessage: errorMessage ?? this.errorMessage,
+    binaryPlatform: binaryPlatform ?? this.binaryPlatform,
+    fromQuickScan: fromQuickScan,
   );
+}
+
+/// 插件不可加载的原因分类（2026-12-07）。
+///
+/// 这三类在引擎侧都可能表现为「位数读不出」，但用户看到的原因必须不同：
+/// 装错平台的包、装了 32 位包、文件真的坏了是三件不同的事。
+enum PluginCompatIssue {
+  /// 可加载。
+  none,
+
+  /// 二进制属于其它平台（如 Windows 上扫到 Linux 的 .clap）。
+  foreignPlatform,
+
+  /// 本平台但只有 32 位，且位桥不可用。
+  bit32,
+
+  /// 格式无法识别或文件损坏。
+  unreadable,
 }
 
 /// 宿主当前激活状态

@@ -3204,6 +3204,27 @@ class AppLocalizationsZh extends AppLocalizations {
       '该插件为 32 位版本，AuraDSP 是 64 位宿主，无法加载；请安装对应的 64 位版本。';
 
   @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform 平台不兼容';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return '该插件是 $platform 平台的二进制，当前 $host 版本无法加载；请安装对应平台的版本。';
+  }
+
+  @override
+  String get plugUnreadableBadge => '无法加载';
+
+  @override
+  String get plugUnreadableHint => '无法识别的二进制格式或文件已损坏。';
+
+  @override
+  String plugBundleContains(int count) {
+    return '含 $count 个';
+  }
+
+  @override
   String plugSlotActive(int n) {
     return '插槽 $n 活跃中';
   }

@@ -3380,6 +3380,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'This is a 32-bit plugin. AuraDSP is a 64-bit host and cannot load it; please install the 64-bit version.';
 
   @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform plugin — incompatible';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return 'This plugin is a $platform binary. The current $host build cannot load it; install the build for that platform.';
+  }
+
+  @override
+  String get plugUnreadableBadge => 'Unsupported';
+
+  @override
+  String get plugUnreadableHint =>
+      'Unrecognized binary format or the file is corrupted.';
+
+  @override
+  String plugBundleContains(int count) {
+    return '$count plugins';
+  }
+
+  @override
   String plugSlotActive(int n) {
     return 'Slot $n active';
   }

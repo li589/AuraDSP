@@ -3237,6 +3237,27 @@ class AppLocalizationsJa extends AppLocalizations {
       'このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。';
 
   @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform版は非対応';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return 'このプラグインは$platform用のバイナリです。現在の$host版では読み込めません。';
+  }
+
+  @override
+  String get plugUnreadableBadge => '読み込み不可';
+
+  @override
+  String get plugUnreadableHint => 'バイナリ形式を認識できないか、ファイルが破損しています。';
+
+  @override
+  String plugBundleContains(int count) {
+    return '$count個';
+  }
+
+  @override
   String plugSlotActive(int n) {
     return 'スロット$n動作中';
   }

@@ -91,6 +91,22 @@ std::string extractVendorFromPath(const std::string& filePath);
 // peIs64Bit 对未知格式回退 true 不适合路由决策，故另设本函数
 // 以 ELF class 给出三态。
 int pluginBinaryBitness(const std::wstring& binaryPath);
+
+/* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
+ * 与 Win32 版同语义：区分「跨平台插件」「32 位插件」「文件损坏」——
+ * 三者在 pluginBinaryBitness() 上都表现为 0。只读 magic，零代码执行。 */
+enum class PluginBinaryPlatform {
+    Unknown = 0,
+    Windows,
+    Linux,
+    MacOS,
+};
+PluginBinaryPlatform pluginBinaryPlatform(const std::wstring& binaryPath);
+/// 规范小写名："windows" / "linux" / "macos"；Unknown 返回空串。
+const char* pluginBinaryPlatformName(PluginBinaryPlatform platform);
+/// 当前编译目标平台名（"windows" / "linux" / "macos"）。
+const char* hostBinaryPlatformName();
+
 bool peIs64Bit(const std::wstring& binaryPath);
 // VST2 入口判定（PE 版解析导出表；POSIX 版解析 ELF 动态符号表，
 // 同口径：只读文件、零代码执行）。查 VSTPluginMain / main。

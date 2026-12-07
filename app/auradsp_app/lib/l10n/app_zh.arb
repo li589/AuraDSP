@@ -1579,6 +1579,35 @@
   "plugNoMatch": "未找到符合当前搜索和过滤条件的插件",
   "plugIncompatibleBadge": "32 位不兼容",
   "plugIncompatibleHint": "该插件为 32 位版本，AuraDSP 是 64 位宿主，无法加载；请安装对应的 64 位版本。",
+  "plugPlatformIncompatibleBadge": "{platform} 平台不兼容",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "该插件是 {platform} 平台的二进制，当前 {host} 版本无法加载；请安装对应平台的版本。",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "无法加载",
+  "plugUnreadableHint": "无法识别的二进制格式或文件已损坏。",
+  "plugBundleContains": "含 {count} 个",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "插槽 {n} 活跃中",
   "plugSlotBypassed": "插槽 {n} 旁路",
   "@plugSlotBypassed": {

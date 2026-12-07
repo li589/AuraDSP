@@ -64,15 +64,15 @@ class LoadQuarantineEntry {
   }
 
   Map<String, dynamic> toJson() => {
-        if (pattern.isNotEmpty) 'pattern': pattern,
-        if (path.isNotEmpty) 'path': path,
-        if (id.isNotEmpty) 'id': id,
-        'reason': reason,
-        'exitCode': exitCode,
-        'count': count,
-        if (lastSeen.isNotEmpty) 'lastSeen': lastSeen,
-        if (tuning.isNotEmpty) 'tuning': tuning,
-      };
+    if (pattern.isNotEmpty) 'pattern': pattern,
+    if (path.isNotEmpty) 'path': path,
+    if (id.isNotEmpty) 'id': id,
+    'reason': reason,
+    'exitCode': exitCode,
+    'count': count,
+    if (lastSeen.isNotEmpty) 'lastSeen': lastSeen,
+    if (tuning.isNotEmpty) 'tuning': tuning,
+  };
 
   factory LoadQuarantineEntry.fromJson(dynamic json) {
     if (json is String) {
@@ -139,9 +139,11 @@ extension PluginManagerTables on PluginManager {
     // P3：旧字符串条目归一化成子串条目，新对象条目按 path+id 读入。
     _loadQuarantine
       ..clear()
-      ..addAll((cfg['load'] ?? const [])
-          .map(LoadQuarantineEntry.fromJson)
-          .where((e) => !e.isEmpty));
+      ..addAll(
+        (cfg['load'] ?? const [])
+            .map(LoadQuarantineEntry.fromJson)
+            .where((e) => !e.isEmpty),
+      );
     _autoRegisterFromCrashJournal();
     _sendQuarantineToEngine();
     // 启动时若存在遗留的未清扫条目，才开启周期清扫；若本来就无日志，保持静默避免多余后台轮询
@@ -226,19 +228,16 @@ extension PluginManagerTables on PluginManager {
     List<LoadQuarantineEntry>? load,
   }) {
     try {
-      ConfigManager.writeJsonFile(
-        PluginManager._quarantineConfigFile().path,
-        {
-          'close': close.where((p) => p.isNotEmpty).toSet().toList(),
-          'open': open.where((p) => p.isNotEmpty).toSet().toList(),
-          // P3：load 段统一写条目对象；旧字符串条目由 fromJson 归一化后
-          // 在这里自然升级为新格式（读旧写新，不丢数据）。
-          'load': (load ?? _loadQuarantine)
-              .where((e) => !e.isEmpty)
-              .map((e) => e.toJson())
-              .toList(),
-        },
-      );
+      ConfigManager.writeJsonFile(PluginManager._quarantineConfigFile().path, {
+        'close': close.where((p) => p.isNotEmpty).toSet().toList(),
+        'open': open.where((p) => p.isNotEmpty).toSet().toList(),
+        // P3：load 段统一写条目对象；旧字符串条目由 fromJson 归一化后
+        // 在这里自然升级为新格式（读旧写新，不丢数据）。
+        'load': (load ?? _loadQuarantine)
+            .where((e) => !e.isEmpty)
+            .map((e) => e.toJson())
+            .toList(),
+      });
     } catch (e) {
       dbgLog('[PluginManager] quarantine config save failed: $e');
     }
@@ -256,7 +255,9 @@ extension PluginManagerTables on PluginManager {
         'loadedAt': DateTime.now().millisecondsSinceEpoch,
       };
       DocumentStore.writeJson(path, [entry]);
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 挂载前预检发现宿主崩溃（P1/P3，2026-12-07）。
@@ -284,21 +285,24 @@ extension PluginManagerTables on PluginManager {
         tuning: old.tuning,
       );
     } else {
-      _loadQuarantine.add(LoadQuarantineEntry(
-        path: path,
-        id: id,
-        reason: 'probe-crash',
-        exitCode: exitCode,
-        count: 1,
-        lastSeen: nowIso,
-      ));
+      _loadQuarantine.add(
+        LoadQuarantineEntry(
+          path: path,
+          id: id,
+          reason: 'probe-crash',
+          exitCode: exitCode,
+          count: 1,
+          lastSeen: nowIso,
+        ),
+      );
     }
     _saveQuarantineLists(
       close: _closeQuarantine,
       open: _openQuarantine,
       load: _loadQuarantine,
     );
-    _lastError = '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
+    _lastError =
+        '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
         '如需重新尝试，请在设置中清空隔离名单。';
     _notify();
   }
@@ -307,22 +311,94 @@ extension PluginManagerTables on PluginManager {
   ///
   /// 一包多插件在快扫下只有一条，预检当场拿到全部条目。P2 会把列表就地换成
   /// 包裹；本轮先给出可感知反馈（多插件时提示已按第一个加载）。
-  void onPluginProbeExpanded(String path, dynamic plugins) {
+  void onPluginProbeExpanded(
+    String path,
+    dynamic plugins, {
+    String loadedId = '',
+  }) {
     if (path.isEmpty || plugins is! List) return;
     final metas = <PluginMetadata>[];
     for (final p in plugins) {
       if (p is! Map) continue;
       try {
         metas.add(PluginMetadata.fromJson(Map<String, dynamic>.from(p)));
-      } catch (e, st) { swallow(e, st); }
+      } catch (e, st) {
+        swallow(e, st);
+      }
     }
     if (metas.isEmpty) return;
-    // 用预检结果替换该 bundle 的旧条目：快扫只产出本体一条，替换后列表
-    // 就地展开成包裹（P2，2026-12-07）。其它条目原样保留。
-    _plugins.removeWhere((p) => p.path == path);
+
+    /* 包级厂商归一（2026-12-07）：同包条目共享同一个二进制，厂商必然一致。
+     * 深扫已能给出真值（LSP 实测 198 条全是 "LSP CLAP"），但个别条目可能
+     * 落到目录名兜底（例如 `assets`），于是同一包裹里出现两套厂商、被拆到
+     * 两个分组。这里取包内出现次数最多的非退化厂商，统一覆盖同包条目。 */
+    final vendors = <String, int>{};
+    for (final m in metas) {
+      final v = m.vendor.trim();
+      if (v.isEmpty || v == 'Unknown') continue;
+      vendors[v] = (vendors[v] ?? 0) + 1;
+    }
+    if (vendors.length > 1) {
+      final dominant = vendors.entries
+          .reduce((a, b) => a.value >= b.value ? a : b)
+          .key;
+      for (var i = 0; i < metas.length; i++) {
+        if (metas[i].vendor != dominant) {
+          metas[i] = metas[i].copyWith(vendor: dominant);
+        }
+      }
+    }
+
+    /* 用预检结果替换该 bundle 的旧条目：快扫只产出文件级一条，替换后
+     * 列表就地展开成包裹（P2，2026-12-07）。
+     *
+     * 匹配不能只做字符串相等：预检回传的是宿主解析后的真实路径，与快扫
+     * 条目可能差在盘符大小写、斜杠方向，或一个是 bundle 目录、一个是其
+     * 内部二进制。精确比较会让旧条目残留，列表里同时出现「文件条目 +
+     * 包裹」两份，看起来就像"还是只有一个插件"。
+     *
+     * 2026-12-07 修正：预检结果是**包的完整真相**，无条件整包替换——连
+     * 「同 path 但 id 为空」的旧文件条目一起清掉。旧实现只在 id 集合不同
+     * 时才替换，而快扫文件条目 id 为空、`_samePluginSource` 又把它算作
+     * 同一来源，于是缓存里那条 `assets` 厂商的文件条目永远留在列表里，
+     * 既显不出真实厂商（LSP CLAP），也让包裹看起来"没展开"。 */
+    final existing = _plugins
+        .where((p) => _samePluginSource(p.path, path))
+        .toList();
+    // 幂等：已是同一份展开结果（条目数与 id 集合都一致）就不再动列表，
+    // 避免每次挂载都触发一次无意义的整表重建。
+    final metaIds = metas.map((e) => e.id).toSet();
+    final existingExpanded = existing.where((e) => e.id.isNotEmpty);
+    if (existingExpanded.length == metas.length &&
+        existingExpanded.map((e) => e.id).toSet().length == metaIds.length &&
+        existingExpanded.every((e) => metaIds.contains(e.id))) {
+      return;
+    }
+
+    _plugins.removeWhere((p) => _samePluginSource(p.path, path));
     _plugins.addAll(metas);
+
+    /* 插槽元数据同步（2026-12-07）：列表已换成包内条目，但插槽状态里还存着
+     * 快扫的文件级元数据（id 为空）。`getSlotPlugin == plugin` 用的是
+     * path+id 相等性，于是「刚挂上」的那条在列表里显示为未挂载——业主看到
+     * 的就是"加载了但列表没变化"。这里把插槽里的元数据换成包内同 id 的条目。 */
+    if (loadedId.isNotEmpty) {
+      for (var s = 0; s < PluginManager.kMaxSlots; s++) {
+        final st = getSlotStatus(s);
+        final cur = st.plugin;
+        if (cur == null || !_samePluginSource(cur.path, path)) continue;
+        final match = metas.where((m) => m.id == loadedId);
+        if (match.isEmpty) continue;
+        _slotStatuses[s] = PluginHostStatus.fromJson({
+          ...st.toJson(),
+          'plugin': match.first.toJson(),
+        });
+      }
+    }
     if (metas.length > 1) {
-      _lastNotice = '该插件包包含 ${metas.length} 个插件，已按第一个加载。';
+      _lastNotice =
+          '已展开「${_probePackageName(metas)}」：包内 ${metas.length} 个插件，'
+          '本次加载第一个。';
     }
     _notify();
   }
@@ -332,7 +408,9 @@ extension PluginManagerTables on PluginManager {
     try {
       final jPath = PluginManager._loadJournalFile().path;
       DocumentStore.delete(jPath);
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 厂商表填充：命中即覆盖引擎 vendor 字段（数据驱动，引擎不硬编码厂商名）。
@@ -356,7 +434,9 @@ extension PluginManagerTables on PluginManager {
       DocumentStore.writeJson(path, existing);
       // 写入日志后确保清扫定时器已激活
       _startJournalTimerIfNeeded();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 周期清扫：打开超过 PluginManager.kOpenHealthyMs 的条目视为「打开成功」，从日志移除。
@@ -380,7 +460,9 @@ extension PluginManagerTables on PluginManager {
       } else {
         DocumentStore.writeJson(path, alive);
       }
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
   }
 
   /// 启动时检查崩溃日志：上一进程在编辑器打开后未健康化前退出（打开即崩溃）
@@ -399,40 +481,52 @@ extension PluginManagerTables on PluginManager {
           if (jPath.isNotEmpty) {
             // P3：journal 有 path（新记录还带 id）→ 记精确条目，
             // 同包其它插件不再被连坐；老 journal 没 id，退化为整包语义。
-            loadCrashed.add(LoadQuarantineEntry(
-              path: jPath,
-              id: (e['id'] as String?)?.trim() ?? '',
-              reason: 'load-crash',
-              lastSeen: nowIso,
-            ));
+            loadCrashed.add(
+              LoadQuarantineEntry(
+                path: jPath,
+                id: (e['id'] as String?)?.trim() ?? '',
+                reason: 'load-crash',
+                lastSeen: nowIso,
+              ),
+            );
             continue;
           }
           final p = _crashPattern(e['name'] as String?, e['path'] as String?);
           if (p != null && p.isNotEmpty) {
-            loadCrashed.add(LoadQuarantineEntry(
-              pattern: p.toLowerCase(),
-              reason: 'load-crash',
-              lastSeen: nowIso,
-            ));
+            loadCrashed.add(
+              LoadQuarantineEntry(
+                pattern: p.toLowerCase(),
+                reason: 'load-crash',
+                lastSeen: nowIso,
+              ),
+            );
           }
         }
         DocumentStore.delete(loadPath);
       }
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
 
     if (loadCrashed.isNotEmpty) {
       var loadChanged = false;
       for (final c in loadCrashed) {
-        final exists = _loadQuarantine.any((e) => e.path.isNotEmpty
-            ? (e.path == c.path && e.id == c.id)
-            : (c.pattern.isNotEmpty && e.pattern == c.pattern));
+        final exists = _loadQuarantine.any(
+          (e) => e.path.isNotEmpty
+              ? (e.path == c.path && e.id == c.id)
+              : (c.pattern.isNotEmpty && e.pattern == c.pattern),
+        );
         if (!exists) {
           _loadQuarantine.add(c);
           loadChanged = true;
         }
       }
       if (loadChanged) {
-        _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine, load: _loadQuarantine);
+        _saveQuarantineLists(
+          close: _closeQuarantine,
+          open: _openQuarantine,
+          load: _loadQuarantine,
+        );
         _lastNotice = '检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。';
         _notify();
       }
@@ -453,7 +547,9 @@ extension PluginManagerTables on PluginManager {
         if (p != null && p.isNotEmpty) crashed.add(p);
       }
       DocumentStore.delete(path);
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     if (crashed.isEmpty) return;
     var changed = false;
     for (final c in crashed) {
@@ -520,17 +616,22 @@ String? matchVendorIn(Map<String, String> table, String name, String path) {
   if (table.isEmpty) return null;
   final ln = name.toLowerCase();
   final lp = path.toLowerCase();
-  final nameTokens =
-      ln.split(RegExp(r'[^a-z0-9]+')).where((t) => t.isNotEmpty).toList();
-  final pathSegments =
-      lp.split(RegExp(r'[\\/]+')).where((s) => s.isNotEmpty).toList();
+  final nameTokens = ln
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  final pathSegments = lp
+      .split(RegExp(r'[\\/]+'))
+      .where((s) => s.isNotEmpty)
+      .toList();
 
   String? bestKey;
   String? bestVendor;
   for (final e in table.entries) {
     final k = e.key.toLowerCase();
     if (k.isEmpty) continue;
-    final hit = ln.startsWith(k) ||
+    final hit =
+        ln.startsWith(k) ||
         nameTokens.any((t) => t.startsWith(k)) ||
         pathSegments.any((s) => s.startsWith(k));
     if (!hit) continue;
@@ -542,4 +643,26 @@ String? matchVendorIn(Map<String, String> table, String name, String path) {
     }
   }
   return bestVendor;
+}
+
+/// 同一个插件来源的归一化比较（2026-12-07）。
+///
+/// 三件事要抹平：Windows 路径大小写、斜杠方向、以及「bundle 目录」与
+/// 「bundle 内部二进制」的层级差。预检回传的 path 来自宿主，快扫 entry
+/// 的 path 可能停在目录层；只做字符串相等会让旧条目残留。
+bool _samePluginSource(String a, String b) {
+  final na = a.replaceAll('\\', '/').toLowerCase();
+  final nb = b.replaceAll('\\', '/').toLowerCase();
+  if (na.isEmpty || nb.isEmpty) return false;
+  if (na == nb) return true;
+  return na.startsWith('$nb/') || nb.startsWith('$na/');
+}
+
+/// 包裹展示名：优先包内条目一致声明的 `bundleName`，否则用第一条的名称。
+String _probePackageName(List<PluginMetadata> metas) {
+  for (final m in metas) {
+    final n = m.bundleName.trim();
+    if (n.isNotEmpty) return n;
+  }
+  return metas.isEmpty ? '' : metas.first.name;
 }
