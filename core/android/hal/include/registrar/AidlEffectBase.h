@@ -121,9 +121,11 @@ private:
     const std::string mName;
     std::shared_ptr<IAudioEngine> mEngine;
 
-    /* 锁模型（2026-12-05 审查 T5）。两把锁一律不嵌套，唯一例外是 START 在
-     * mMutex 内短暂取 mThreadMutex——mThreadMutex 从不在持有它时去取 mMutex，
-     * 所以不成环。
+    /* 锁模型（2026-12-05 审查 T5）。两把锁基本不嵌套，例外两处：START 在
+     * mMutex 内短暂取 mThreadMutex（mThreadMutex 从不在持有它时去取 mMutex）；
+     * close() 回收资源时持 mDataMutex 再取 mMutex（2026-12-06 审查 R2）。
+     * 嵌套顺序因此固定为 mDataMutex → mMutex → 引擎控制面锁，任何路径都不得
+     * 在持 mMutex 时去取 mDataMutex。
      *
      * mMutex 控制面：状态迁移、回读字段（mCommon 等）、数据面句柄（三条 MQ、
      *   EventFlag、工作缓冲）的生命周期。工作线程每次被唤醒只在里面拷贝句柄就
@@ -131,7 +133,8 @@ private:
      * mDataMutex 数据面：把一个「读-处理-写」块与 command(RESET) 的引擎重建、
      *   输入排空互斥。工作线程按块持有（RESET 至多等一个块），事件等待与状态
      *   回写都在它之外；RESET 持它时不持 mMutex。几何模式重钉（2026-12-06 P1）
-     *   也只在它之内转发引擎，语义同 RESET：等一个块、不重建。换率重建（P2）
+     *   也只在它之内转发引擎，语义同 RESET：等一个块、不重建；close() 销毁
+     *   引擎前也取它，等在途的几何调用退出（R2）。换率重建（P2）
      *   同样只在这把锁里调引擎的 reconfigure——音频线程在此期间整块旁通，
      *   代价是这段窗口排空停顿（短断音，§4.4 已定案）。
      * 引擎的参数面调用（setNamedParam 等，可能很慢）在任何锁之外转发，并发与
@@ -142,6 +145,10 @@ private:
     /* close() 已把状态翻回 INIT、资源尚未回收的窗口；open() 见到它即拒绝。
      * 受 mMutex 保护。 */
     bool mClosing = false;
+    /* open() 放开 mMutex 下发初始 specific 的窗口（2026-12-06 审查 R1）：资源已建、
+     * mState 仍是 INIT。并发的 open() 见到它即拒绝；close() 见到它不去动重建线程
+     * 标志。受 mMutex 保护。 */
+    bool mOpening = false;
 
     Parameter::Common mCommon;
     /* 数据面处理宽度 = open() 时验证通过的输入声道数（T7 第二子项，

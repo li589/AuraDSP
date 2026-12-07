@@ -123,6 +123,10 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         ALOGW("%s open: close still in progress", mName.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
+    if (mOpening) {
+        ALOGW("%s open: another open is still applying its initial params", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
     /* P2：重建线程还活着说明上一轮 close/open 在竞态里擦肩（close 已 join 过它，
      * 这里见到 joinable 只可能是并发调用）。绝不双开：先拒绝，框架重试即可。 */
     {
@@ -257,26 +261,25 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         mRebuildRequestRate = 0;
     }
     mBypassBlocks.store(0, std::memory_order_relaxed);
+    /* 上一个会话若在 open 的放锁窗口里被打断（R1），两个窗口标志在这里归位。 */
+    mClosing = false;
+    mOpening = false;
     /* 新会话从矩阵模式开始（与桌面默认一致，计划书 §4.2）；用户偏好由后续
      * channels.mode 请求重钉。 */
     mModeIntent = 0;
 
-    /* 保存必要的状态到本地变量，以便在锁外使用 */
-    const bool passThrough = mPassThrough;
-    const bool hasSpecific = specific.has_value();
-    Parameter::Specific specificCopy;
-    if (hasSpecific) {
-        specificCopy = specific.value();
-    }
-
-    /* 在锁外处理初始 specific，避免死锁（R1：open() 持 mMutex 时调用
-     * applyGeometryNamedParam 会再次加锁）。 */
-    if (hasSpecific && !passThrough) {
-        /* 暂时释放锁以处理参数 */
+    /* 初始 specific 只在处理会话里下发：PASS_THROUGH 会话没有引擎句柄，强发
+     * 必然失败并把 open 打成错误——fail-open 就白做了。
+     * 下发期间放开 mMutex（2026-12-06 审查 R1）：几何参数的处理路径
+     * applyGeometryNamedParam 自己要取 mMutex，持锁调用就是同线程二次加锁、
+     * binder 线程永久挂死。放锁窗口里 mState 仍是 INIT、工作线程未起，由
+     * mOpening 挡住并发的 open()；并发的 close() 见到 INIT 直接返回。 */
+    if (specific.has_value() && !mPassThrough) {
+        mOpening = true;
         ul.unlock();
-        auto st = setParameterSpecific(specificCopy);
+        auto st = setParameterSpecific(specific.value());
         ul.lock();
-
+        mOpening = false;
         /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
          * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
          * 的引擎上再开一次。 */
@@ -284,7 +287,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             releaseResourcesLocked();
             return st;
         }
-    } else if (hasSpecific) {
+    } else if (specific.has_value()) {
         ALOGI("%s open: PASS_THROUGH session, initial specific params skipped", mName.c_str());
     }
 
@@ -321,11 +324,13 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * 资源，否则引擎句柄会被两个线程同时拆。 */
     mBypass.store(true, std::memory_order_release);
     bool wasInit = false;
+    bool opening = false;
     EventFlag* efGroup = nullptr;
     {
         std::lock_guard lg(mMutex);
         if (mState == State::INIT) {
             wasInit = true;
+            opening = mOpening;
         } else {
             mState = State::INIT;
             mClosing = true;
@@ -333,8 +338,10 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         }
     }
     if (wasInit) {
-        /* 没有会话可关：仍然把可能的残留重建线程收掉（不持 mMutex），再报错。 */
-        stopRebuildThread();
+        /* 没有会话可关：仍然把可能的残留重建线程收掉（不持 mMutex），再报错。
+         * open() 正在放锁下发初始参数时（R1）没有残留可收，而 stopRebuildThread
+         * 会把 open 刚复位的退出标志重新置位、让本会话的换率重建永远起不来。 */
+        if (!opening) stopRebuildThread();
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
     /* 状态已是 INIT + mClosing，setParameter(common) 不可能再拉起新的重建请求；
@@ -348,9 +355,11 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     }
     mCv.notify_all();
     if (mThread.joinable()) mThread.join();
-    /* 在释放资源前先获取 mDataMutex，确保与几何请求互斥 */
-    std::lock_guard data(mDataMutex);
     {
+        /* 先取 mDataMutex 再回收（2026-12-06 审查 R2）：channels.mode 的几何请求
+         * 只持 mDataMutex 调引擎，不先等它退出，引擎句柄就可能在它手里被销毁。
+         * 工作线程与重建线程此时都已 join，这把锁只会等在途的几何调用。 */
+        std::lock_guard data(mDataMutex);
         std::lock_guard lg(mMutex);
         releaseResourcesLocked();
         mClosing = false;
@@ -489,16 +498,21 @@ void AidlEffectBase::rebuildLoop() {
             ok = mEngine->reconfigure(static_cast<int>(rate));
         }
         const int replayFailed = mEngine->replayFailedCount();
-        bool newerRequestPending = false;
-        int32_t newerRequestRate = 0;
-        {
-            std::lock_guard rl(mRebuildMutex);
-            newerRequestPending = mRebuildRequested && mRebuildRequestRate != rate;
-            newerRequestRate = mRebuildRequestRate;
-        }
+        bool superseded = false;
+        int32_t latestRate = 0;
         {
             std::lock_guard lg(mMutex);
-            if (ok && !newerRequestPending) {
+            /* 过期判定（2026-12-06 审查 R3）：重建期间又来了换率请求，本轮结果
+             * 就不能发布——否则会清掉新请求的旁通，让旧率实例去处理新率样本。
+             * mPendingRate 与 requestRebuildLocked 在同一把 mMutex 下更新，这里
+             * 判定与发布之间没有空档。只比对目标率而不用代号：发布与否只取决于
+             * 建好的实例是否就是当前目标，中途绕回同一个率也照常发布。 */
+            superseded = mPendingRate != rate;
+            latestRate = mPendingRate;
+            if (superseded) {
+                /* 保持旁通，不动状态与退避记录：下一轮按最新目标重建。 */
+                mBypass.store(true, std::memory_order_release);
+            } else if (ok) {
                 mReplayFailed = replayFailed;
                 mOpenedRate = rate;
                 mPendingRate = 0;
@@ -508,11 +522,6 @@ void AidlEffectBase::rebuildLoop() {
                 /* 最后一步才清旁通：所有发布字段先就位，音频线程看到"不旁通"时
                  * 读到的一定是新的率与几何。 */
                 mBypass.store(false, std::memory_order_release);
-            } else if (ok) {
-                /* 重建成功但有新请求排队：保持旁通，让下一轮重建处理新请求 */
-                mBypass.store(true, std::memory_order_release);
-                ALOGI("%s rebuild: %d Hz succeeded but newer request %d Hz pending (keeping bypass)",
-                      mName.c_str(), rate, newerRequestRate);
             } else {
                 /* 保持旁通（不清 mBypass），旧实例即使还在也不再参与处理。 */
                 mBypass.store(true, std::memory_order_release);
@@ -522,7 +531,10 @@ void AidlEffectBase::rebuildLoop() {
                 mRateFailUntil = std::chrono::steady_clock::now() + kRateRebuildBackoff;
             }
         }
-        if (ok) {
+        if (superseded) {
+            ALOGI("%s rebuild: %d Hz %s but the target is now %d Hz -> stay bypassed, "
+                  "rebuild again", mName.c_str(), rate, ok ? "built" : "failed", latestRate);
+        } else if (ok) {
             ALOGI("%s rebuild: %d Hz ready (bypass cleared, %llu blocks bypassed, "
                   "replay_failed=%d)", mName.c_str(), rate,
                   static_cast<unsigned long long>(mBypassBlocks.load(std::memory_order_relaxed)),
@@ -624,14 +636,22 @@ void AidlEffectBase::rebuildLoop() {
              *
              * 这里只做检测与旁通置位，随即返回 ok：create/destroy 是慢调用，绝不
              * 放在 binder 线程上（会卡死 audioserver 的 TimeCheck）。 */
+            /* 比对的是当前目标率（2026-12-06 审查 R3）：重建在途时目标是待定率。
+             * 只比打开率的话，96k 在途时请求回 48k 会被当成"没变"而丢掉，96k 建好
+             * 后照常发布。同一个率在途时重发不再排队；它若刚失败过，走下面的退避。 */
+            const int32_t rateTarget = mPendingRate != 0 ? mPendingRate : mOpenedRate;
+            const bool targetFailed = mRateFailRate != 0 && mRateFailRate == newRate;
             if (mState != State::INIT && !mClosing && !mPassThrough && mOpenedRate > 0 &&
-                newRate != mOpenedRate) {
-                const bool backingOff = mRateFailRate == newRate &&
+                (newRate != rateTarget || targetFailed)) {
+                const bool backingOff = targetFailed &&
                         std::chrono::steady_clock::now() < mRateFailUntil;
                 if (backingOff) {
-                    /* 60s 退避窗口内：保持旁通与 degraded，不再重试。 */
+                    /* 60s 退避窗口内：保持旁通与 degraded，不再重试。在途的另一轮
+                     * 重建会因目标变了而作废，状态由这里定成 degraded。 */
                     mBypass.store(true, std::memory_order_release);
                     mPendingRate = newRate;
+                    mSessionState = SessionStateCode::kDegraded;
+                    mSessionReason = SessionReasonCode::kEngineReject;
                     ALOGW("%s setParameter: common sr=%d within 60s back-off after a failed "
                           "rebuild -> staying bypassed (degraded)", mName.c_str(), newRate);
                 } else {
