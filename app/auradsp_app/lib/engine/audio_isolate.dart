@@ -2382,7 +2382,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       'evt': 'pluginProbeCrashed',
                       'slot': slot,
                       'path': path,
+                      // 探针崩溃时插件尚未展开，多半拿不到 id → 整包级隔离；
+                      // 有 id 时（带 id 的加载）可精确到包里那一个。
+                      'id': loadId,
                       'err': probe.err,
+                      // 引擎侧目前只回传原因字符串，未回传进程退出码。
+                      // 保留字段位，扩展协议后即可填充（P3 只做透传）。
+                      'exitCode': 0,
                     });
                     send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
                     return;

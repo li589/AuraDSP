@@ -131,7 +131,7 @@ def main():
     check("状态层分发两个新事件",
           "'pluginProbeCrashed'" in events and "'pluginProbeExpanded'" in events)
     check("崩溃登记进既有 _loadQuarantine（不新造名单）",
-          "onPluginProbeCrashed" in tables and "_loadQuarantine.add(lp)" in tables)
+          "onPluginProbeCrashed" in tables and "_loadQuarantine.add(" in tables)
 
     print("P2 包裹（一包多插件在列表中的呈现）")
     list_ui = read(os.path.join(dart_root, "features", "plugins",
@@ -151,6 +151,24 @@ def main():
     check("包裹头无挂载入口",
           "onLoad" not in bundle_hdr and "onPressed" not in bundle_hdr,
           "头行出现了挂载入口，违背「挂载是子项粒度」")
+
+    print("P3 隔离名单条目化（path + id）")
+    slots = read(os.path.join(dart_root, "core", "plugins",
+                              "plugin_manager_slots.dart"))
+    session = read(os.path.join(dart_root, "core", "state",
+                                "state_session.dart"))
+    check("条目类存在", "class LoadQuarantineEntry" in tables)
+    check("精确匹配用 path + id",
+          "m.path != path" in tables and "m.id == id" in tables,
+          "细化后仍按子串整包匹配")
+    check("旧字符串条目可读入（不丢历史）",
+          "json is String" in tables and "reason: 'legacy'" in tables)
+    check("崩溃日记记录 id（崩溃后才能精确归因）", "'id': meta.id" in tables)
+    check("会话回放按 path+id 判断", "isLoadCrashKnownSlot(" in session)
+    check("旧子串条目在回放路径仍保守拦截",
+          "lp.contains(e.pattern)" in tables)
+    check("二次点击 = 强制尝试一次", "_lastBlockedByQuarantine" in slots)
+    check("tuning 占位已进持久化", "'tuning'" in tables)
 
     print("smoke_plugin_probe_api: " + ("FAIL" if FAIL else "PASS"))
     return 1 if FAIL else 0

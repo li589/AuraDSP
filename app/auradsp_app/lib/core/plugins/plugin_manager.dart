@@ -163,7 +163,10 @@ class PluginManager extends ChangeNotifier {
   Map<String, String> _vendorTable = {};
   final List<String> _closeQuarantine = []; // 引擎跳过 removed()/release()（防关闭崩溃）
   final List<String> _openQuarantine = []; // 历史崩溃标记（仅提示，不阻止加载/打开）
-  final List<String> _loadQuarantine = []; // 挂载崩溃隔离名单（挂载崩溃自动登记，阻止重复崩溃）
+  final List<LoadQuarantineEntry> _loadQuarantine = []; // 挂载崩溃隔离名单（P3：path+id 精确条目，阻止重复崩溃）
+  /// P3：刚被隔离拦下的插件——同一插件连续第二次点「载入」即视为用户要求
+  /// 强制尝试一次（不新造按钮，也不让误触直接绕过保护）。
+  PluginMetadata? _lastBlockedByQuarantine;
   bool _tablesLoaded = false;
   Timer? _journalTimer;
 

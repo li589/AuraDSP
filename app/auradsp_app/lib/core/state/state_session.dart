@@ -483,7 +483,7 @@ extension StateSession on AppModel {
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
           if (item.path.isNotEmpty && File(item.path).existsSync()) {
-            if (pluginManager.isLoadCrashKnownPath(item.path)) {
+            if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
             }

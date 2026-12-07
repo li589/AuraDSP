@@ -1612,7 +1612,9 @@ extension StateEvents on AppModel {
         // 这里登记名单并给出可读原因（下次挂载前直接拦住，不再撞同一个崩溃）。
         pluginManager.onPluginProbeCrashed(
           raw['path'] as String? ?? '',
+          raw['id'] as String? ?? '',
           raw['err'] as String? ?? 'host-crashed',
+          (raw['exitCode'] as num?)?.toInt() ?? 0,
         );
         _notifyUi();
         break;
