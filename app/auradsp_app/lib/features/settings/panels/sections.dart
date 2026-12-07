@@ -385,11 +385,20 @@ class _AndroidIoPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final modeText = switch (AndroidProcessingMode.fromId(model.audioMode)) {
+    final mode = AndroidProcessingMode.fromId(model.audioMode);
+    final modeText = switch (mode) {
       AndroidProcessingMode.rootClassic => l.androidModeRoot,
       AndroidProcessingMode.rootEnhanced => l.androidModeRootEnhanced,
       AndroidProcessingMode.rootlessShizuku => l.androidModeShizuku,
+      AndroidProcessingMode.systemFx => l.androidModeSystemFx,
       _ => l.androidModeRootless,
+    };
+    final modeHint = switch (mode) {
+      AndroidProcessingMode.systemFx => l.androidModeSystemFxHint,
+      AndroidProcessingMode.rootClassic ||
+      AndroidProcessingMode.rootEnhanced =>
+        l.androidModeClassicHint,
+      _ => l.androidPendingServiceHint,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -402,7 +411,7 @@ class _AndroidIoPanel extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.xs),
         Text(
-          l.androidPendingServiceHint,
+          modeHint,
           style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
         ),
       ],
