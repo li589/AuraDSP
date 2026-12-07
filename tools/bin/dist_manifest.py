@@ -105,7 +105,7 @@ def collect(dist_dir: Path):
     return rows
 
 
-def render(dist_dir: Path, rows) -> str:
+def render(dist_dir: Path, rows, platform: str | None = None) -> str:
     now_local = _dt.datetime.now().astimezone()
     now_utc = _dt.datetime.now(_dt.timezone.utc)
     dirty = "yes" if git("status", "--porcelain") else "no"
@@ -115,7 +115,9 @@ def render(dist_dir: Path, rows) -> str:
         "generated_at_utc:   " + now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "product:            AuraDSP",
         "version:            " + read_version(),
-        "platform:           " + dist_dir.name,
+        # 缺省级用目录名；Linux 打包在临时 staging（目录名固定 "bundle"）
+        # 上生成，必须显式给发行名，否则清单记的是内部目录名。
+        "platform:           " + (platform or dist_dir.name),
         "commit:             " + (git("rev-parse", "HEAD") or "unknown"),
         "branch:             " + (git("rev-parse", "--abbrev-ref", "HEAD")
                                    or "unknown"),
@@ -145,6 +147,9 @@ def main() -> int:
                     help="目标发行目录（缺省按当前平台选择 dist/…）")
     ap.add_argument("--check", action="store_true",
                     help="只校验现有 build-info.txt 与文件是否一致")
+    ap.add_argument("--platform", default=None,
+                    help="清单里的 platform 字段（缺省用目录名）。Linux 打包在"
+                         " 临时 staging 上生成，需显式给发行名")
     args = ap.parse_args()
 
     dist_dir = (args.dist_dir or default_dist_dir()).resolve()
@@ -177,7 +182,8 @@ def main() -> int:
         print(f"OK: manifest matches {len(rows)} artifacts ({manifest})")
         return 0
 
-    manifest.write_text(render(dist_dir, rows), encoding="utf-8", newline="\n")
+    manifest.write_text(render(dist_dir, rows, args.platform),
+                        encoding="utf-8", newline="\n")
     print(f"manifest -> {manifest} ({len(rows)} artifacts)")
     return 0
 

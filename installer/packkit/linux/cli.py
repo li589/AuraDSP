@@ -16,6 +16,7 @@ import argparse
 from pathlib import Path
 
 from ..common import log, reconfigure_streams
+from ..manifest import refresh_dist_manifest
 from ..naming import LINUX_MODES, RESOURCE_TIERS
 from ..paths import (
     DIST_DIR,
@@ -80,6 +81,12 @@ def main(argv: list[str]) -> int:
             log(f"what-if: 将产出 {', '.join(selected)}（档位 {args.resources}）")
             _check_reserved()
             return 0
+        # 发行清单（2026-12-06 审查 R15 的 Linux 续项）：在 staging 副本上生成，
+        # deb / AppImage / tar.gz 都从这一份目录取源，清单随之进包；口径与
+        # Windows 侧一致（清单覆盖 lib/ 等子目录的受管产物）。
+        # what-if 已在上方 return——那时 work 就是原 bundle，写清单会污染
+        # Flutter 构建产物。
+        refresh_dist_manifest(work, platform="AuraDSP-Linux-x64")
         result = modes.run(selected, work, version, tag, args.out)
 
     _check_reserved()
