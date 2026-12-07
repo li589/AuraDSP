@@ -3,6 +3,10 @@
 part of '../effects_page.dart';
 /* ---- 01 Compressor (动态压限器) ---- */
 
+/// GR 表满量程（dB）。平滑目标钳制与右侧刻度绘制共用同一口径
+/// （此前读数钳到 24 dB、刻度只画到 18 dB，显示相互矛盾）。
+const double _kCompGrFullScaleDb = 18.0;
+
 class _CompressorCard extends StatefulWidget {
   final AppModel model;
   const _CompressorCard({required this.model});
@@ -439,6 +443,29 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
   }
 
+  /// 压缩器输入 tap 的 stage 槽位。
+  ///
+  /// vendor 段顺序可由「处理顺序」页调整，而 stage 遥测槽位按固定
+  /// effect ID 记录（tube=0、comp=1…），不是链内位置。固定读
+  /// `stageLevels[0]` 只在 tube 恰好排在 comp 前时才等于压缩器输入；
+  /// 这里按当前 vendor 子序取 comp 的上一级。comp 位于 vendor 段首位时，
+  /// 最近的上游 tap 是 dyneq 输出（14）。离散多声道链顺序固定为
+  /// tube → bassmono → comp，comp 输入取 bassmono 输出（16）。
+  int _compInputMeterIndex() {
+    final model = widget.model;
+    if (model.channelsMode == 1) return 16;
+    final ids = (model.graphOrder ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty);
+    final vendorOrder = vendorSubsequenceOf(ids);
+    final compAt = vendorOrder.indexOf('comp');
+    if (compAt > 0) {
+      return kEffectStageById[vendorOrder[compAt - 1]]?.meterIndex ?? 0;
+    }
+    return 14;
+  }
+
   void _updateTarget() {
     final model = widget.model;
     if (!model.compOn || !PlatformAdapters.instance.window.isVisible) {
@@ -449,13 +476,18 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
       return;
     }
 
-    // 压限器输入电平取 vendor 链第 0 级（tube）输出，而非整链输出：
-    // 旧实现用 levelL/R（最终输出）当输入，输出增益/限幅等后级变化会让
-    // 小球与阈值线、GR 读数失配（用户实测：未过阈值仍有 GR 数值）。
+    // 压限器输入取当前链序中 comp 的上一级输出，而非固定 stage 0：
+    // 旧实现用 tube 输出 + levelL/R 回退，用户拖拽 vendor 顺序后小球
+    // 与阈值线、GR 读数会失配。
+    final tapIndex = _compInputMeterIndex();
     final stageL = model.stageLevelsL.value;
     final stageR = model.stageLevelsR.value;
-    final tapL = stageL.isNotEmpty ? stageL[0] : -120.0;
-    final tapR = stageR.isNotEmpty ? stageR[0] : -120.0;
+    final tapL = tapIndex >= 0 && tapIndex < stageL.length
+        ? stageL[tapIndex]
+        : -120.0;
+    final tapR = tapIndex >= 0 && tapIndex < stageR.length
+        ? stageR[tapIndex]
+        : -120.0;
     final hasStageTap = tapL > -119.0 || tapR > -119.0;
     final inDb = hasStageTap
         ? math.max(tapL, tapR)
@@ -463,12 +495,10 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     _targetInDb = inDb.clamp(-48.0, 0.0);
 
     // 只消费 C++ 引擎的真实 GR；0 dB 保持 0 dB，不在客户端编造压限读数。
-    // 小球未越过阈值（输入电平低于阈值）时不显示 GR：引擎内部是分频带
-    // 检测器，某些频带可能在宽带电平未过阈值时就触发压缩，直接呈现会与
-    // 图示传递曲线自相矛盾。
-    final overThreshold = inDb > model.compThreshold;
-    final engineGr =
-        overThreshold ? model.grComp.value.abs().clamp(0.0, 24.0) : 0.0;
+    // 不再按宽带输入阈值清零：引擎是分频带检测器，某些频带在宽带电平
+    // 低于阈值时就已触发压缩，清零会把真实衰减抹掉。小球与传输曲线是
+    // 宽带近似，允许与 GR 表短暂不一致。
+    final engineGr = model.grComp.value.abs().clamp(0.0, _kCompGrFullScaleDb);
     _targetGr = engineGr;
 
     // 瞬态响应 (Attack)
@@ -788,9 +818,9 @@ class _CompressorPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     canvas.drawRRect(trackRRect, trackPaint);
 
-    // GR Fill (pushes down from 0dB at top to -18dB at bottom)
+    // GR Fill (pushes down from 0dB at top to full scale at bottom)
     if (active && grDb > 0.05) {
-      final grFrac = (grDb / 18.0).clamp(0.0, 1.0);
+      final grFrac = (grDb / _kCompGrFullScaleDb).clamp(0.0, 1.0);
       final fillH = grFrac * trackH;
       final fillRect = Rect.fromLTWH(meterX, trackY, trackW, fillH);
       final grShader = LinearGradient(
@@ -813,7 +843,7 @@ class _CompressorPainter extends CustomPainter {
     // Tick marks on GR meter (0, -6, -12, -18)
     final grTicks = [0.0, 6.0, 12.0, 18.0];
     for (final tick in grTicks) {
-      final ty = trackY + (tick / 18.0) * trackH;
+      final ty = trackY + (tick / _kCompGrFullScaleDb) * trackH;
       final tickPaint = Paint()
         ..color = palette.hairline.withValues(alpha: 0.4)
         ..strokeWidth = 0.8;
@@ -853,6 +883,7 @@ class _CompressorPainter extends CustomPainter {
         oldDelegate.threshold != threshold ||
         oldDelegate.ratio != ratio ||
         oldDelegate.makeup != makeup ||
+        oldDelegate.bandWeight != bandWeight ||
         oldDelegate.inDb != inDb ||
         oldDelegate.grDb != grDb ||
         oldDelegate.palette != palette;

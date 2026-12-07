@@ -16,6 +16,8 @@ import 'package:flutter/services.dart';
 
 import '../core/channel_layout.dart';
 import '../core/debug/debug_trace.dart';
+import '../core/effect_registry.dart'
+    show kEffectStageById, vendorSubsequenceOf;
 import '../core/design.dart';
 import '../core/nav.dart';
 import '../core/param_schema.dart';
