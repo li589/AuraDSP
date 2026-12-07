@@ -2454,11 +2454,19 @@ void main() {
     test('isolate getParams 转发三串且带独立 cap', () {
       final src =
           File('lib/engine/audio_isolate.dart').readAsStringSync();
-      expect(src.contains("AuraDspLib.getString(p, h, 'liveprog.code', 256 * 1024)"),
-          isTrue, reason: 'liveprog.code 回读（cap 256 KiB，与 set 上限一致）');
-      expect(src.contains("AuraDspLib.getString(p, h, 'arbmag.string', 256 * 1024)"),
-          isTrue, reason: 'arbmag.string 回读（cap 256 KiB）');
-      expect(src.contains("AuraDspLib.getString(p, h, 'eq.curve', 4096)"),
+      // 源码格式化（换行、参数分行）不应让契约失效：比较前去掉空白。
+      final srcNoWs = src.replaceAll(RegExp(r'\s+'), '');
+      expect(
+          srcNoWs.contains(
+              "AuraDspLib.getString(p,h,'liveprog.code',256*1024,)"),
+          isTrue,
+          reason: 'liveprog.code 回读（cap 256 KiB，与 set 上限一致）');
+      expect(
+          srcNoWs.contains(
+              "AuraDspLib.getString(p,h,'arbmag.string',256*1024,)"),
+          isTrue,
+          reason: 'arbmag.string 回读（cap 256 KiB）');
+      expect(srcNoWs.contains("AuraDspLib.getString(p,h,'eq.curve',4096)"),
           isTrue, reason: 'eq.curve 回读（cap 4 KiB = set 侧上限，不浪费大缓冲）');
       // 三键必须随 'evt':'params' 一并发出
       expect(src.contains("'lpCode': lpCodeRb"), isTrue);
