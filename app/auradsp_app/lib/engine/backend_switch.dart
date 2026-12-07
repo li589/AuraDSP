@@ -41,6 +41,12 @@ class HandoverResult {
 /// [rollbackNew] 失败时拆掉刚起的新后端（它已经在出声了），回到切换前状态。
 ///   自身失败不改变返回值（原因已记进 [onError]），因为此时已经在错误路径上。
 /// [onError]     记录诊断串（隔离区里传 dbgLog）。
+///
+/// R19（2026-12-06 审查）起，三个生产调用点（VB / ASIO / VAIO）都是
+/// 「先停旧 → 确认 → 再起新桥」，交接时新桥尚未启动，因此一律传空函数；
+/// 起新桥失败改为由调用方自己把旧输出恢复回来（resumeWasapi）。参数本身
+/// 保留：语义仍受 backend_switch_test Part A 锁定，且将来若出现确实必须
+/// 先起新桥的场景可直接复用。
 HandoverResult runHandover({
   required void Function() haltOld,
   required void Function() rollbackNew,

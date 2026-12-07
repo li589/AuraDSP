@@ -623,19 +623,44 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {'evt': 'vbstatus', 'running': false, 'note': 'bridge-missing: $e'});
       return;
     }
+    /* R19（2026-12-06 审查）：先停旧并**确认**，再起新桥。旧实现先
+     * `vb.start()`、停旧放在 replay 之后——start 到 haltOld 之间两路真实
+     * 同开，与下方注释"停不下来就不许起"相反。停旧失败：新桥尚未启动，
+     * 旧后端继续出声；新桥起不来：把旧输出恢复回来，避免整段静音。 */
+    final handover = runHandover(
+      haltOld: () => audioOut?.stop(),
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
+      onError: dbgLog,
+    );
+    if (!handover.ok) {
+      dbgLog('vbmode: switch aborted: ${handover.reason}');
+      send({
+        'evt': 'vbstatus',
+        'running': false,
+        'note': 'switch-abort: ${handover.reason}',
+      });
+      return;
+    }
     final rc = vb!.start(AuraDspLib.loadedPath ?? '', '');
     dbgLog('vbmode: start rc=$rc');
     if (rc != 0) {
       final st = vb!.status();
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('vbmode');
       send({
         'evt': 'vbstatus',
         'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc'
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr',
       });
       return;
     }
+    source = null;
+    bridgeManager.switchTo('vm', vb!);
     // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
-    // 字符串参数如 liveprog.code 在 VB 下生效就靠这次）。
+    // 字符串参数如 liveprog.code 在 VB 下生效就靠这次）。放在 switchTo
+    // 之后：桥已 start、activeId 已记账，回放日志能打出真实桥名。
     bridgeManager.replaySession(vb!,
         params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
     // 总线掩码同步（model 持久化的选择；桥默认全开）。
@@ -654,36 +679,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e) {
       dbgLog('vbmode: auto-protect sync failed (old bridge dll?): $e');
     }
-    /* D4-a：先停 WASAPI 并**确认**。停不下来就不许起 VB——否则两路同时出声
-     * （真实双声），而旧的 `catch (_) {}` 让这件事完全无声。失败时把刚起来的
-     * VB 拆掉，回到切换前状态（WASAPI 继续出声），并回报原因。 */
-    final handover = runHandover(
-      haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          vb?.testStop();
-        } catch (e) {
-          dbgLog('vbmode: rollback testStop failed: $e');
-        }
-        try {
-          vb?.stop();
-        } catch (e) {
-          dbgLog('vbmode: rollback stop failed: $e');
-        }
-      },
-      onError: dbgLog,
-    );
-    if (!handover.ok) {
-      dbgLog('vbmode: switch aborted: ${handover.reason}');
-      send({
-        'evt': 'vbstatus',
-        'running': false,
-        'note': 'switch-abort: ${handover.reason}',
-      });
-      return;
-    }
-    source = null;
-    bridgeManager.switchTo('vm', vb!);
     bridgeManager.replayPluginMirror(vb!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
     bridgeVizNullLogged = false;
@@ -793,40 +788,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         return;
       }
     }
-    // 主 isolate 下发的 engineDll 为空时桥内自动搜索；有 loadedPath 就显式传
-    //（与 vbmode 同策略：App 真相源优先）。
-    final rc = ab!.start(drv, engineDll: AuraDspLib.loadedPath ?? '',
-        bufSize: bufSize, outPair: outPair, channels: channels);
-    dbgLog('asiomode: start rc=$rc');
-    if (rc != 0) {
-      final st = ab!.status();
-      dbgLog('asiomode: start failed note=${st?['note']}');
-      send({
-        'evt': 'asiostatus',
-        'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc'
-      });
-      return;
-    }
-    // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
-    // ASIO 重建一律走本函数，重放必到）。
-    bridgeManager.replaySession(ab!,
-        params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
-    /* D4-a：同 vbmode——停不下来就不许起 ASIO，失败回滚刚起的桥。 */
+    /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 ASIO。
+     * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
+     * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
+     * 把旧输出恢复回来，避免整段静音。 */
     final handover = runHandover(
       haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          ab?.testStop();
-        } catch (e) {
-          dbgLog('asiomode: rollback testStop failed: $e');
-        }
-        try {
-          ab?.stop();
-        } catch (e) {
-          dbgLog('asiomode: rollback stop failed: $e');
-        }
-      },
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
       onError: dbgLog,
     );
     if (!handover.ok) {
@@ -839,8 +807,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    // 主 isolate 下发的 engineDll 为空时桥内自动搜索；有 loadedPath 就显式传
+    //（与 vbmode 同策略：App 真相源优先）。
+    final rc = ab!.start(drv, engineDll: AuraDspLib.loadedPath ?? '',
+        bufSize: bufSize, outPair: outPair, channels: channels);
+    dbgLog('asiomode: start rc=$rc');
+    if (rc != 0) {
+      final st = ab!.status();
+      dbgLog('asiomode: start failed note=${st?['note']}');
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('asiomode');
+      send({
+        'evt': 'asiostatus',
+        'running': false,
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr'
+      });
+      return;
+    }
     source = null;
     bridgeManager.switchTo('asio', ab!);
+    // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
+    // ASIO 重建一律走本函数，重放必到）。
+    bridgeManager.replaySession(ab!,
+        params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
     asioDriverInUse = drv;
     asioBufSize = bufSize;
     asioOutPair = outPair;
@@ -935,6 +926,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       send({'evt': 'vaiostatus', 'running': false, 'note': 'bridge-missing: $e'});
       return;
     }
+    /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 VAIO。
+     * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
+     * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
+     * 恢复旧输出（自愈重试照旧登记，5s 后同参数再走一遍本流程）。 */
+    final handover = runHandover(
+      haltOld: () => audioOut?.stop(),
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
+      onError: dbgLog,
+    );
+    if (!handover.ok) {
+      dbgLog('vaiomode: switch aborted: ${handover.reason}');
+      send({
+        'evt': 'vaiostatus',
+        'running': false,
+        'note': 'switch-abort: ${handover.reason}',
+      });
+      return;
+    }
     final rc = vaio!.start(AuraDspLib.loadedPath ?? '', '',
         outputEndpointSubstr: outputEndpointSubstr,
         monitorMirror: monitorMirror,
@@ -952,45 +961,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       vaioRetryEndpoint = outputEndpointSubstr;
       vaioRetryMirror = monitorMirror;
       vaioRetryOutputVaio = outputVaio;
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('vaiomode');
       send({
         'evt': 'vaiostatus',
         'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc',
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr',
       });
       return;
     }
     vaioRetryPending = false;
+    source = null;
+    bridgeManager.switchTo('vaio', vaio!);
     // 回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行）。
     bridgeManager.replaySession(vaio!,
         params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
-    /* D4-a：同 vbmode——停不下来就不许起 VAIO，失败回滚刚起的桥。 */
-    final handover = runHandover(
-      haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          vaio?.testStop();
-        } catch (e) {
-          dbgLog('vaiomode: rollback testStop failed: $e');
-        }
-        try {
-          vaio?.stop();
-        } catch (e) {
-          dbgLog('vaiomode: rollback stop failed: $e');
-        }
-      },
-      onError: dbgLog,
-    );
-    if (!handover.ok) {
-      dbgLog('vaiomode: switch aborted: ${handover.reason}');
-      send({
-        'evt': 'vaiostatus',
-        'running': false,
-        'note': 'switch-abort: ${handover.reason}',
-      });
-      return;
-    }
-    source = null;
-    bridgeManager.switchTo('vaio', vaio!);
     vaioOutputEndpointInUse = outputEndpointSubstr;
     vaioMirrorInUse = monitorMirror;
     vaioOutputVaioInUse = outputVaio;
