@@ -431,6 +431,9 @@ void AidlEffectBase::releaseResourcesLocked() {
 void AidlEffectBase::requestRebuildLocked(int32_t rate) {
     /* 数据面立刻旁通：原子写，音频线程下一块即见，不再把样本交给旧率实例。 */
     mBypass.store(true, std::memory_order_release);
+    /* R5：旁通即刻生效，缓存帧不再代表当前处理状态——失效它，否则 App 的
+     * 40ms 轮询会在整段重建窗口里持续回读旧频谱/电平（清屏后"复活"）。 */
+    mEngine->invalidateViz();
     mPendingRate = rate;
     mSessionState = SessionStateCode::kRebuilding;
     mSessionReason = SessionReasonCode::kNone;
@@ -530,6 +533,10 @@ void AidlEffectBase::rebuildLoop() {
                 mRateFailRate = rate;
                 mRateFailUntil = std::chrono::steady_clock::now() + kRateRebuildBackoff;
             }
+            /* R5：本轮没有发布新实例（被更新请求顶替、或重建失败）时，缓存帧
+             * 属于上一代处理状态——失效，避免降级/旁通期间旧频谱被轮询复活。
+             * 成功分支不在此处理：reconfigure 已把 mHasViz 置 false。 */
+            if (superseded || !ok) mEngine->invalidateViz();
         }
         if (superseded) {
             ALOGI("%s rebuild: %d Hz %s but the target is now %d Hz -> stay bypassed, "
@@ -598,6 +605,17 @@ void AidlEffectBase::rebuildLoop() {
                 mEngine->reset();
                 drainInputQueue(inputMQ.get());
             }
+            /* R6（2026-12-06 审查）：reset 内部重建引擎并重放参数影子，重放结果
+             * 只更新在引擎侧；HAL 的 mReplayFailed 只在 open/close 与换率成功
+             * 路径同步——不同步会让 session.state 的 replay_failed 一直报旧值
+             * （reset 成功仍显示上次失败数，或 reset 重放失败却显示 0）。
+             * 顺序：mDataMutex 已释放，读引擎（自取引擎锁）后再取 mMutex 写镜像，
+             * 与「HAL mMutex → 引擎锁」的既有顺序同向，不反向嵌套。 */
+            const int replayFailed = mEngine->replayFailedCount();
+            {
+                std::lock_guard lg(mMutex);
+                mReplayFailed = replayFailed;
+            }
             break;
         }
         default:
@@ -649,6 +667,8 @@ void AidlEffectBase::rebuildLoop() {
                     /* 60s 退避窗口内：保持旁通与 degraded，不再重试。在途的另一轮
                      * 重建会因目标变了而作废，状态由这里定成 degraded。 */
                     mBypass.store(true, std::memory_order_release);
+                    /* R5：退避期间同样是旁通态，旧帧失效（见 invalidateViz 契约）。 */
+                    mEngine->invalidateViz();
                     mPendingRate = newRate;
                     mSessionState = SessionStateCode::kDegraded;
                     mSessionReason = SessionReasonCode::kEngineReject;

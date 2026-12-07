@@ -157,6 +157,12 @@ public:
     virtual int replayTotalCount() const { return 0; }
     virtual int replayReplayedCount() const { return 0; }
     virtual int replayFailedCount() const { return 0; }
+
+    /* R5（2026-12-06 审查）：丢弃缓存的 viz 帧。旁通/重建失败/降级后，缓存帧
+     * 属于上一代处理状态，继续回读会让频谱与电平在清屏之后"复活"。置失效后
+     * getNamedParam("viz.frame") 返回静音帧（seq=0），App 按 seq 去重即不再采纳。
+     * 默认空实现：没有帧缓存的引擎无需处理。控制线程，可持锁调用。 */
+    virtual void invalidateViz() {}
 };
 
 }  // namespace jamesdsp::registrar

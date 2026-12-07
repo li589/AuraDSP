@@ -55,6 +55,8 @@ public:
     int replayTotalCount() const override;
     int replayReplayedCount() const override;
     int replayFailedCount() const override;
+    /* R5：旁通/重建失败后让缓存帧失效（见 Engine.h 契约）。 */
+    void invalidateViz() override;
 
     /* 模式重钉（几何代，不重建；2026-12-06 计划书 §4.6）：按 open 宽度请求
      * {channels, mode} → 更新 mPinned，下一块由 auradsp_process_geometry 激活。

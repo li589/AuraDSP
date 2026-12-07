@@ -256,6 +256,17 @@ int AuradspEngine::replayFailedCount() const {
     return mLastReplayFailed;
 }
 
+void AuradspEngine::invalidateViz() {
+    std::lock_guard<std::mutex> lk(mMutex);
+    /* R5：置失效而非清帧——getNamedParam 随即回 mIdleViz（seq=0）。旁通期间
+     * 引擎不再产生新帧，缓存的那一帧若继续返回，会在 App 会话边沿清屏之后
+     * 被 40ms 轮询重新发布，表现为旧频谱/电平"复活"。
+     * 锁顺序：HAL 侧两个调用点都在已达 mMutex（HAL）的路径上，与本函数
+     * 「HAL mMutex → 引擎 mMutex」的既有顺序一致（同 fillSessionStateLocked
+     * → getPinnedGeometry），不构成环。 */
+    mHasViz = false;
+}
+
 void AuradspEngine::close() {
     std::lock_guard<std::mutex> lk(mMutex);
     closeLocked();
