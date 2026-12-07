@@ -57,6 +57,11 @@ KSUD_CANDIDATES = (
     "/data/adb/ksu/bin/ksud",
 )
 REMOTE_TMP = "/data/local/tmp"
+# 远端用固定文件名：本地 zip 名由操作者选，不能进 root shell（2026-12-06 审查 R10）。
+REMOTE_KSU_ZIP = f"{REMOTE_TMP}/auradsp-ksu-module.zip"
+# Magisk / KernelSU 模块指南对 module.prop id 的规定。它同时保证 id 不含任何
+# shell 元字符——id 会被拼进 root shell（R10）。
+MODULE_ID_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9._-]+")
 
 
 # ---------------------------------------------------------------------------
@@ -110,13 +115,21 @@ def check_allowlist(serial: str, env: dict[str, str] | None = None) -> None:
                   f"（{', '.join(sorted(allowed))}）")
 
 
+def is_valid_module_id(value: str) -> bool:
+    return MODULE_ID_RE.fullmatch(value) is not None
+
+
 def parse_module_id(prop_text: str) -> str | None:
-    """从 module.prop 文本中取 `id=`。"""
+    """从 module.prop 文本中取 `id=`。
+
+    不合规则的 id 按「没有 id」处理：调用方会报错停下，而不是把它带进
+    设备上的 root shell。
+    """
     for line in prop_text.splitlines():
         line = line.strip()
         if line.startswith("id="):
             value = line[3:].strip()
-            return value or None
+            return value if is_valid_module_id(value) else None
     return None
 
 
@@ -167,6 +180,8 @@ def su_shell(cmd: str) -> str:
 
     调用约定（实测生效）：adb shell 收到整条字符串后由设备 sh 解析，
     su -c 拿到的是单引号内的完整命令。命令由本工具生成、不含单引号。
+    单引号检查挡不住 `;`、`$()` 等元字符，所以拼进命令的外部值必须先在
+    来源处收紧：模块 id 过 MODULE_ID_RE，远端路径固定为 REMOTE_KSU_ZIP。
     """
     if "'" in cmd:
         raise ValueError("su_shell 命令不允许包含单引号")
@@ -186,17 +201,18 @@ def uninstall_argv(adb: str, serial: str, package: str = APP_PACKAGE) -> list[st
 
 
 def flash_push_argv(adb: str, serial: str, zip_path: Path) -> list[str]:
-    return adb_argv(adb, serial, "push", str(zip_path),
-                    f"{REMOTE_TMP}/{zip_path.name}")
+    return adb_argv(adb, serial, "push", str(zip_path), REMOTE_KSU_ZIP)
 
 
-def flash_install_shell(zip_path: Path) -> str:
-    remote = f"{REMOTE_TMP}/{zip_path.name}"
-    attempts = " || ".join(f"{k} module install {remote}" for k in KSUD_CANDIDATES)
+def flash_install_shell() -> str:
+    attempts = " || ".join(f"{k} module install {REMOTE_KSU_ZIP}"
+                           for k in KSUD_CANDIDATES)
     return su_shell(attempts)
 
 
 def module_uninstall_shell(module_id: str) -> str:
+    if not is_valid_module_id(module_id):
+        raise ValueError(f"模块 id 不合规则: {module_id!r}")
     attempts = " || ".join(f"{k} module uninstall {module_id}"
                            for k in KSUD_CANDIDATES)
     return su_shell(attempts)
@@ -446,6 +462,8 @@ class Adb:
 
 
 def _probe_status(d: Adb, module_id: str) -> dict[str, str]:
+    if not is_valid_module_id(module_id):  # 下面拼进 root shell（R10）
+        raise die(f"模块 id 不合规则: {module_id!r}")
     probes: dict[str, str] = {}
     probes["app_version"] = d.shell(
         f"dumpsys package {APP_PACKAGE} 2>/dev/null | "
@@ -548,11 +566,12 @@ def cmd_flash_module(d: Adb, dist_dir: Path, explicit: Path | None) -> int:
     zip_path = resolve_ksu_zip(dist_dir, explicit)
     module_id = read_module_id_from_zip(zip_path)
     if not module_id:
-        raise die(f"{zip_path.name} 内没有可解析的 module.prop id")
+        raise die(f"{zip_path.name} 内没有合规的 module.prop id"
+                  f"（须匹配 {MODULE_ID_RE.pattern}）")
     log(f"刷入 {zip_path.name}（模块 {module_id}）→ {d.serial}")
     d.run(flash_push_argv(d.adb, d.serial, zip_path))
-    log(f"已推送至 {REMOTE_TMP}/{zip_path.name}")
-    ksud_shell = flash_install_shell(zip_path)
+    log(f"已推送至 {REMOTE_KSU_ZIP}")
+    ksud_shell = flash_install_shell()
     out = d.run(adb_argv(d.adb, d.serial, "shell", ksud_shell))
     log("ksud 安装输出末行: " +
         (" / ".join([ln for ln in out.strip().splitlines() if ln][-2:]) or "-"))
@@ -571,7 +590,8 @@ def cmd_uninstall_module(d: Adb, dist_dir: Path) -> int:
         if zips:
             module_id = read_module_id_from_zip(zips[-1])
     if not module_id:
-        raise die("无法确定模块 id（core/android/ksu_module/module.prop 缺失）")
+        raise die("无法确定模块 id（core/android/ksu_module/module.prop 缺失，"
+                  f"或 id 不匹配 {MODULE_ID_RE.pattern}）")
     log(f"标记卸载模块 {module_id}（重启后完成移除）")
     d.run(adb_argv(d.adb, d.serial, "shell", module_uninstall_shell(module_id)))
     log("已标记。重启用 --reboot --wait；如需反悔："

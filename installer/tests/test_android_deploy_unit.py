@@ -96,6 +96,19 @@ def test_module_id(tmp: Path) -> None:
     bad = tmp / "bad.zip"
     bad.write_bytes(b"not a zip")
     check("坏 zip 返回 None", deploy.read_module_id_from_zip(bad) is None)
+    # R10：id 会进 root shell，不合 KSU 规则的一律当作没有 id。
+    for evil in ("x;reboot", "x && reboot", "$(id)", "`id`", "a b",
+                 "1abc", "-a", "a/../b", "a'b"):
+        check(f"module.prop 拒绝非法 id {evil!r}",
+              deploy.parse_module_id(f"id={evil}\n") is None)
+    check("module.prop 接受 a.module / module-101 形态",
+          deploy.parse_module_id("id=a.module\n") == "a.module"
+          and deploy.parse_module_id("id=m-101\n") == "m-101")
+    evil_zip = tmp / "evil.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("module.prop", "id=x;reboot\n")
+    check("zip 内非法 id 返回 None",
+          deploy.read_module_id_from_zip(evil_zip) is None)
 
 
 def test_apk_resolution(tmp: Path) -> None:
@@ -148,16 +161,24 @@ def test_commands() -> None:
     check("push argv",
           deploy.flash_push_argv(adb, sn, z)
           == ["adb", "-s", "SN1", "push", str(z),
-              "/data/local/tmp/m.zip"])
+              "/data/local/tmp/auradsp-ksu-module.zip"])
+    evil = Path("x;reboot $(id).zip")
+    check("push argv: 本地文件名不影响远端路径（R10）",
+          deploy.flash_push_argv(adb, sn, evil)[-1]
+          == "/data/local/tmp/auradsp-ksu-module.zip")
     check("reboot argv",
           deploy.reboot_argv(adb, sn) == ["adb", "-s", "SN1", "reboot"])
-    shell = deploy.flash_install_shell(z)
+    shell = deploy.flash_install_shell()
     check("flash shell 走 su 且尝试 ksud 两路径",
           shell.startswith("su -c '") and "module install" in shell
-          and "/data/adb/ksu/bin/ksud" in shell)
+          and "/data/adb/ksu/bin/ksud" in shell
+          and "/data/local/tmp/auradsp-ksu-module.zip" in shell)
     unm = deploy.module_uninstall_shell("auradsp_jdsp")
     check("uninstall-module shell",
           unm.startswith("su -c '") and "module uninstall auradsp_jdsp" in unm)
+    check("uninstall-module shell: 非法 id 拒绝（R10）",
+          _raises(lambda: deploy.module_uninstall_shell("x;reboot"))
+          and _raises(lambda: deploy.module_uninstall_shell("$(id)")))
     check("su_shell: 单引号拒绝",
           _raises(lambda: deploy.su_shell("echo 'x'")))
 
