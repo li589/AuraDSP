@@ -293,6 +293,7 @@ bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
 /* 模式重钉：只发布几何代号，不重建引擎、不碰样本（计划书 §4.6）。
  * 前置条件：调用方已持数据面块锁（见头文件）。 */
 bool AuradspEngine::setMode(int mode) {
+    std::lock_guard<std::mutex> lk(mMutex);
     if (!mHandle) return false;
     if (mode != 0 && mode != 1) return false;
     /* 宽度必须仍是 open() 钉死的那一档，否则新几何与数据面缓冲不符。 */

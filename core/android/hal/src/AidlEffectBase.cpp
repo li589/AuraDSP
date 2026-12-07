@@ -111,7 +111,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 ::ndk::ScopedAStatus AidlEffectBase::open(const Parameter::Common& common,
                                           const std::optional<Parameter::Specific>& specific,
                                           OpenEffectReturn* ret) {
-    std::lock_guard lg(mMutex);
+    std::unique_lock ul(mMutex);
     if (mState != State::INIT) {
         ALOGW("%s open: already open, state=%d", mName.c_str(), static_cast<int>(mState.load()));
         return ::ndk::ScopedAStatus::ok();
@@ -261,10 +261,22 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * channels.mode 请求重钉。 */
     mModeIntent = 0;
 
-    /* 初始 specific 只在处理会话里下发：PASS_THROUGH 会话没有引擎句柄，强发
-     * 必然失败并把 open 打成错误——fail-open 就白做了。 */
-    if (specific.has_value() && !mPassThrough) {
-        auto st = setParameterSpecific(specific.value());
+    /* 保存必要的状态到本地变量，以便在锁外使用 */
+    const bool passThrough = mPassThrough;
+    const bool hasSpecific = specific.has_value();
+    Parameter::Specific specificCopy;
+    if (hasSpecific) {
+        specificCopy = specific.value();
+    }
+
+    /* 在锁外处理初始 specific，避免死锁（R1：open() 持 mMutex 时调用
+     * applyGeometryNamedParam 会再次加锁）。 */
+    if (hasSpecific && !passThrough) {
+        /* 暂时释放锁以处理参数 */
+        ul.unlock();
+        auto st = setParameterSpecific(specificCopy);
+        ul.lock();
+
         /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
          * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
          * 的引擎上再开一次。 */
@@ -272,7 +284,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             releaseResourcesLocked();
             return st;
         }
-    } else if (specific.has_value()) {
+    } else if (hasSpecific) {
         ALOGI("%s open: PASS_THROUGH session, initial specific params skipped", mName.c_str());
     }
 
@@ -336,6 +348,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     }
     mCv.notify_all();
     if (mThread.joinable()) mThread.join();
+    /* 在释放资源前先获取 mDataMutex，确保与几何请求互斥 */
+    std::lock_guard data(mDataMutex);
     {
         std::lock_guard lg(mMutex);
         releaseResourcesLocked();
@@ -475,9 +489,16 @@ void AidlEffectBase::rebuildLoop() {
             ok = mEngine->reconfigure(static_cast<int>(rate));
         }
         const int replayFailed = mEngine->replayFailedCount();
+        bool newerRequestPending = false;
+        int32_t newerRequestRate = 0;
+        {
+            std::lock_guard rl(mRebuildMutex);
+            newerRequestPending = mRebuildRequested && mRebuildRequestRate != rate;
+            newerRequestRate = mRebuildRequestRate;
+        }
         {
             std::lock_guard lg(mMutex);
-            if (ok) {
+            if (ok && !newerRequestPending) {
                 mReplayFailed = replayFailed;
                 mOpenedRate = rate;
                 mPendingRate = 0;
@@ -487,6 +508,11 @@ void AidlEffectBase::rebuildLoop() {
                 /* 最后一步才清旁通：所有发布字段先就位，音频线程看到"不旁通"时
                  * 读到的一定是新的率与几何。 */
                 mBypass.store(false, std::memory_order_release);
+            } else if (ok) {
+                /* 重建成功但有新请求排队：保持旁通，让下一轮重建处理新请求 */
+                mBypass.store(true, std::memory_order_release);
+                ALOGI("%s rebuild: %d Hz succeeded but newer request %d Hz pending (keeping bypass)",
+                      mName.c_str(), rate, newerRequestRate);
             } else {
                 /* 保持旁通（不清 mBypass），旧实例即使还在也不再参与处理。 */
                 mBypass.store(true, std::memory_order_release);
