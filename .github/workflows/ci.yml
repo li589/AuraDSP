@@ -83,6 +83,10 @@ jobs:
     needs: build-engine-linux
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 反向对照冒烟用 `git show <历史提交>` 取修复前源码；浅克隆会让
+          # 可证伪性检查退化成「对象不存在」假红（J3 曾连红）。
+          fetch-depth: 0
       - name: Download engine artifact
         uses: actions/download-artifact@v4
         with:
