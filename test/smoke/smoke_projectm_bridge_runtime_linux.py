@@ -86,7 +86,21 @@ def main():
               "（设 AURADSP_PM_BRIDGE_SO 或先跑 pack.sh --build）")
         return 0
     print(f"bridge: {path}")
-    lib = ctypes.CDLL(path)
+    try:
+        lib = ctypes.CDLL(path)
+    except OSError:
+        # 开发树形态：桥在 build/projectm-bridge-linux、libprojectM 在
+        # SDK 安装目录，两件不同目录，桥的 $ORIGIN 找不到核心库。
+        # 先以 RTLD_GLOBAL 预载 SDK 份再重试（bundle 形态下两件同
+        # 置 lib/，不会走到这里）。
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                            "..", ".."))
+        sdk_lib = os.path.join(root, "build", "projectm-sdk", "linux-x64",
+                               "install", "lib", "libprojectM-4.so.4")
+        if not os.path.exists(sdk_lib):
+            raise
+        ctypes.CDLL(sdk_lib, mode=ctypes.RTLD_GLOBAL)
+        lib = ctypes.CDLL(path)
     V = ctypes.c_void_p
     lib.auradsp_projectm_has_current_gl_context.restype = ctypes.c_int
     lib.auradsp_projectm_has_current_gl_context.argtypes = []
