@@ -150,46 +150,73 @@ void main() {
       );
     });
 
-    test('视觉层不得挂 RepaintBoundary（主视效/静态/氛围层皆同）', () {
+    test('视觉层不得挂 RepaintBoundary（单层绘制的前提）', () {
       final file = File(_viewportFile);
       expect(file.existsSync(), isTrue, reason: '找不到 $_viewportFile');
       final src = _stripComments(file.readAsStringSync());
 
-      // 2026-12-08 二次实测：静态网格只是几条 drawRawPoints 线条，却被
+      // 2026-12-08 三轮实测：静态网格只是几条 drawRawPoints 线条，却被
       // boundary 拖成一张 40MB 的 MSAA 全屏 surface；去掉后频谱柱/示波器/
-      // 相位仪从 1.5GB 回落。故整个视口不再为任何视觉层创建 RepaintBoundary。
+      // 相位仪才可能回落。故整个视口不再为任何视觉层创建 RepaintBoundary。
       final anyBoundary = RegExp(r'RepaintBoundary\s*\(').allMatches(src);
       expect(
         anyBoundary.length,
         0,
         reason:
             'Impeller 会为每个 RepaintBoundary 建独立 MSAA surface（约 40MB）。'
-            '视口的三层都是逐帧或低成本内容，不值得付出全屏 target 的代价。'
-            '若确有重静态内容，应烘成 Image 后 drawImage。',
+            '视口应合并为单层直绘；若确有重静态内容，应烘成 Image 后 drawImage。',
       );
     });
 
-    test('静态层与氛围层必须分开（不得共用同一个画笔类）', () {
+    test('视口内只允许一个 CustomPaint（层数决定内存）', () {
       final src = _stripComments(File(_viewportFile).readAsStringSync());
-      // 拆分后的两个画笔类必须同时存在，防止有人把两者又合并回去。
+
+      // 实测规律：WorkingSet 与 CustomPaint 层数严格线性相关——
+      // 1 层约 370-530MB，2 层约 770-1400MB，3 层约 1300-1900MB。
+      // 每多一层就多一个 RenderCustomPaint，Impeller 为其建立并反复重建
+      // 离屏目标。故整个视口只能有一个 CustomPaint，所有内容在同一个
+      // paint 调用里按序画完。
+      final paints = RegExp(r'CustomPaint\s*\(').allMatches(src);
       expect(
-        src.contains('_StaticGridLayerPainter'),
+        paints.length,
+        1,
+        reason:
+            '视口内出现 ${paints.length} 个 CustomPaint。每多一层增加 300-400MB，'
+            '请把内容合并进 _SingleLayerPainter 的 paint（按 backdrop→氛围→网格'
+            '→主视效 顺序），而不是新增并行的 CustomPaint。',
+      );
+      expect(
+        src.contains('_SingleLayerPainter'),
         isTrue,
-        reason: '静态网格/基底画笔缺失——静态内容必须有独立可缓存层',
+        reason: '单层合成画笔缺失，视口应统一走 _SingleLayerPainter',
       );
-      expect(
-        src.contains('_AmbienceLayerPainter'),
-        isTrue,
-        reason: '氛围画笔缺失——10Hz 时间驱动内容必须与静态层分离',
-      );
-      // 旧的混合类名不应作为**类声明**残留（注释里提到它属正常历史记录）。
-      final legacyDecl = RegExp(r'class\s+_StaticLayerPainter\s+extends')
-          .hasMatch(src);
-      expect(
-        legacyDecl,
-        isFalse,
-        reason: '_StaticLayerPainter 是混层实现（已废弃），会把静态网格拖入 10Hz 重绘',
-      );
+    });
+
+    test('单层实现：内容按序在同一 paint 内合成，不新增并行层', () {
+      final src = _stripComments(File(_viewportFile).readAsStringSync());
+      // _SingleLayerPainter 必须按 backdrop → 氛围 → 网格 → 主视效 顺序绘制，
+      // 这是与拆分前视觉等价的唯一保证。
+      final order = [
+        'b.paint(canvas, size)',
+        'a.paint(canvas, size)',
+        'g.paint(canvas, size)',
+        'main.paint(canvas, size)',
+      ];
+      var cursor = -1;
+      for (final token in order) {
+        final at = src.indexOf(token);
+        expect(
+          at,
+          greaterThan(-1),
+          reason: '_SingleLayerPainter 缺少绘制步骤：$token',
+        );
+        expect(
+          at,
+          greaterThan(cursor),
+          reason: '绘制顺序被改动：$token 应在上一步之后（底→顶不可乱序）',
+        );
+        cursor = at;
+      }
     });
   });
 }

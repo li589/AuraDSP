@@ -8,6 +8,26 @@ import 'visualizer_static_grid.dart';
 
 /// 利萨如相位与立体声度极坐标仪 (Goniometer) 渲染画笔
 class GoniometerPainter extends CustomPainter {
+  /// 软压缩拐点：v' = tanh(k·v) / tanh(k)，k 越大静音段的放大量越大。
+  static const double _knee = 2.5;
+  static const double _kneeNorm = 0.98661; // tanh(2.5)
+
+  /// tanh 的手写实现（dart:math 未提供）。
+  static double _tanh(double x) {
+    if (x > 20.0) return 1.0;
+    if (x < -20.0) return -1.0;
+    final e2 = math.exp(2.0 * x);
+    return (e2 - 1.0) / (e2 + 1.0);
+  }
+
+  /// 软压缩：静音段线性放大，满幅段渐近贴边、永不越界。
+  static double _compress(double v) {
+    final m = v.abs();
+    if (m >= 1.0) return v < 0 ? -1.0 : 1.0;
+    final mapped = _tanh(_knee * m) / _kneeNorm;
+    return v < 0 ? -mapped : mapped;
+  }
+
   /// 利萨如坐标（x,y 交错，由 WaveformSynthesizer 原地复用）。
   final Float32List points;
   final VisualizerPalette palette;
@@ -61,9 +81,13 @@ class GoniometerPainter extends CustomPainter {
 
     final center = Offset(size.width / 2.0, size.height / 2.0);
     final radius = math.min(size.width, size.height) * 0.44;
-    // The synthesized Mid/Side coordinates are intentionally conservative. Use
-    // nearly the full polar scope so ordinary stereo material remains legible.
-    final traceScale = radius * 1.8;
+    // 2026-12-08 溢出修复：旧值 `radius * 1.8` 让满幅信号（|v| = 1）画到
+    // 网格圆外 80% 处——实测大音量时曲线整体冲出边界约 10dB（用户实报）。
+    //
+    // 不能简单缩小比例：那会让安静段落（0.1 量级）缩成几乎不可见的一点。
+    // 改用软压缩（见 [_compress]）：静音段放大约 2.4 倍，满幅时恰好贴边，
+    // 全程单调。任何音量下曲线都顶到边界而不爆出去。
+    final traceScale = radius;
 
     if (showGrid) {
       _drawPolarGrid(canvas, center, radius);
@@ -73,14 +97,16 @@ class GoniometerPainter extends CustomPainter {
     if (n == 0) return;
 
     final path = _path..reset();
-    final sx = center.dx + points[0] * traceScale;
-    final sy = center.dy + points[1] * traceScale;
+    final p0x = _compress(points[0]);
+    final p0y = _compress(points[1]);
+    final sx = center.dx + p0x * traceScale;
+    final sy = center.dy + p0y * traceScale;
     path.moveTo(sx, sy);
     var prevX = sx;
     var prevY = sy;
     for (var i = 1; i < n; i++) {
-      final ox = points[i * 2];
-      final oy = points[i * 2 + 1];
+      final ox = _compress(points[i * 2]);
+      final oy = _compress(points[i * 2 + 1]);
       final p1x = center.dx + ox * traceScale;
       final p1y = center.dy + oy * traceScale;
       final midX = (prevX + p1x) / 2.0;
