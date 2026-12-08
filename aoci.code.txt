@@ -1164,7 +1164,7 @@ vm-win10第四轮处置与取证收口-2026-11-10.md[SH4T]: F:第四轮处置与
 新旧问题复核报告-2026-11-20.md[SG4S]: F:2026-11-20新旧问题复核：复核AUD-01、AUD-02并与滚动登记及较早审查未决项对账 | R:- | A:只读复核留证，未改产品代码与现行登记 | S:-
 未决任务复核-2026-10-31.md[SG5L]: F:2026-10-31未决任务复核：逐项回代码与产物取证，清点三轮审查登记物与内存专项后续项 | R:- | A:已修销账、未修写明改法、口径有出入当场纠正，不采信历史文档口径 | S:-
 未决问题清单-2026-10-19.md[SG5L]: F:2026-10-19未决问题清单：曾为唯一权威索引，2026-10-23清零终结 | R:- | A:现仅作历史记录，现行未决登记为未决问题登记-2026-11-13 | S:标题中唯一权威索引称谓已失效，勿再据此取未决项
-未决问题登记-2026-11-13.md[SG6L]: F:现行未决问题总登记：汇各轮收口遗留与验收项于一处，各条注来源与定级 | R:- | A:未决项的滚动真相源，已关闭项不在本表（见各轮收口）；2026-11-23 深夜附记登记后续小项轮与第二轮全量审查收口（AUD-01 销项、中转孤儿回收、R-01 至 R-03 登记） | S:待裁定批（如 R-01 至 R-04、V-01）须裁定收齐再整批开工，不得逐项先行；本表只以日期附记更正，不重写旧条；2026-12-08 附记立项 PM-LNX-1（Linux projectM 接线）并同日记实施收口，待桌面目检关闭
+未决问题登记-2026-11-13.md[SG6L]: F:现行未决问题总登记：汇各轮收口遗留与验收项于一处，各条注来源与定级 | R:- | A:未决项的滚动真相源，已关闭项不在本表（见各轮收口）；2026-11-23 深夜附记登记后续小项轮与第二轮全量审查收口（AUD-01 销项、中转孤儿回收、R-01 至 R-03 登记） | S:待裁定批（如 R-01 至 R-04、V-01）须裁定收齐再整批开工，不得逐项先行；本表只以日期附记更正，不重写旧条；2026-12-08 附记立项 PM-LNX-1（Linux projectM 接线），同日实施并经 user 桌面目检关闭；同日深夜立项 PM-NORM-1（projectM 构建规范化），Linux 线已完成、Windows 实测待 user 切回 Win11
 监听镜像补全与面板提示收口-2026-11-14.md[SG4T]: F:2026-11-14收口：ASIO-2监听镜像补全与VAIO输出子面板提示修订 | R:- | A:源于业主开发机实测照片指出的两处面板问题 | S:-
 相关组件设计逻辑与复用审查报告-2026-10-12.md[SG4M]: F:2026-10-12相关组件设计逻辑与复用审查：EQ每点Q接入前的组件关系与复用裁定归档 | R:- | A:原始工作记录移入本文档，第四节为归档时已落地修改状态 | S:-
 第三十七轮音频页目检修订收口-2026-11-15.md[SG4T]: F:第三十七轮收口：设置-音频页十项目检修订全落地 | R:- | A:业主对系统页验收通过后给出的音频页修订指令轮 | S:-
@@ -1644,12 +1644,12 @@ deploy.py[EV6T]: F:Android真机部署CLI薄壳，转发到packkit.android.deplo
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/docs/===
 01_distribution_architecture.md[SV5S]: F:分发架构设计：渠道、包形态与版本线的总体设计 | R:code:installer/README.md,code:docs/10-架构/版本双线规范-2026-12-08.md | A:总则覆盖 Windows/Linux/Android：pubspec 为本体版本源，资源包以 resources-v* 独立发行；桌面保留驱动/便携/安装包三件式，Android 改为单 release 档产出 split×2、universal、AAB，KSU 随 HAL 库可选。文档定义命名、SHA256、资源包引用、CI 门禁与 Release/artifacts 配额；§2.1 补 Magisk/KSU 模块独立版本线（module.prop 为源、首版 0.1.0、AuaraDSP_Engine_v{ver}.zip），macOS 仅预留。 | S:正式包只从main构建，测试签名驱动不得进入正式安装包；主线版本只改 pubspec、模块版本只改 module.prop
-02_windows_installer_design.md[OV5S]: F:Windows安装器设计：Setup结构、驱动与APO的安装语义 | R:code:installer/README.md | A:installer设计文档组02 | S:-
-03_linux_packaging_spec.md[OV5S]: F:Linux打包规范：AppImage等形态的打包口径 | R:code:installer/README.md | A:installer设计文档组03 | S:-
-04_mobile_macos_spec.md[SV5T]: F:Android 已落地的 APK/AAB/KSU 发行规格，以及 macOS 预留的签名、公证和 DMG 方案。 | R:code:installer/README.md | A:Android 部分规定五类产物与命名、四环境变量签名、debug 回退、pack.py/release.py 命令、16KB/ABI/三个.so/KSU 结构门禁及 J9 上传；工具链已接线但真机安装播放待验收。macOS 部分仍为规划：Universal DMG/zip、递归 codesign、notarytool 公证与 Staple、create-dmg，尚无 packkit/macos 或 release 实现。 | S:-
+02_windows_installer_design.md[OV5S]: F:Windows安装器设计：Setup结构、驱动与APO的安装语义 | R:code:installer/README.md | A:installer设计文档组02；2026-12-08 附记 PM-NORM-1 的 Windows projectM 口径（packkit 自 vendor 构建、桥对必需） | S:-
+03_linux_packaging_spec.md[OV5S]: F:Linux打包规范：AppImage等形态的打包口径 | R:code:installer/README.md | A:installer设计文档组03；2026-12-08 附记 PM-NORM-1 的 Linux projectM 口径（packkit/linux 构建 SDK+桥、bundle 门禁必需） | S:-
+04_mobile_macos_spec.md[SV5T]: F:Android 已落地的 APK/AAB/KSU 发行规格，以及 macOS 预留的签名、公证和 DMG 方案。 | R:code:installer/README.md | A:Android 部分规定五类产物与命名、四环境变量签名、debug 回退、pack.py/release.py 命令、16KB/ABI/三个.so/KSU 结构门禁及 J9 上传；§1.4 记 projectM 桥必需口径（引擎无条件构建、artifacts 门禁，PM-NORM-1）；工具链已接线但真机安装播放待验收。macOS 部分仍为规划：Universal DMG/zip、递归 codesign、notarytool 公证与 Staple、create-dmg，尚无 packkit/macos 或 release 实现。 | S:-
 05_installer设计与实施规划-2026-11-06.md[OV5S]: F:installer设计与实施规划（2026-11-06）：安装器落地的分段计划 | R:code:installer/README.md | A:已落地，留证 | S:-
 06_安装向导更新与驱动签名-2026-11-06.md[OV5S]: F:安装向导更新与驱动签名说明（2026-11-06） | R:code:installer/README.md | A:installer设计文档组06 | S:驱动正式签名为发行最大外部风险（A6余项）
-07_打包工具链分层与发布编排-2026-11-20.md[SV6M]: F:打包工具链分层与发布编排（2026-11-20）：packkit内核、平台层与release.py统一编排的设计记录 | R:code:installer/release.py | A:文首记录 Windows 单体拆为 release.py、packkit 内核与平台层的依据，随后给出 Linux 收编、命名/驱动门禁、发布归集和测试实录；§2/§5/§6 已补入 Android 的构建、签名、结构校验、单档 release 与 J9。文末 macOS 四步仅是后续接入设想，--publish 仍明确失败，平台参数与现状以代码为准。 | S:打包入口与参数以现行代码为准，本记录解释分层缘由
+07_打包工具链分层与发布编排-2026-11-20.md[SV6M]: F:打包工具链分层与发布编排（2026-11-20）：packkit内核、平台层与release.py统一编排的设计记录 | R:code:installer/release.py | A:文首记录 Windows 单体拆为 release.py、packkit 内核与平台层的依据，随后给出 Linux 收编、命名/驱动门禁、发布归集和测试实录；§2/§5/§6 已补入 Android 的构建、签名、结构校验、单档 release 与 J9。文末 macOS 四步仅是后续接入设想，--publish 仍明确失败，平台参数与现状以代码为准；2026-12-08 增 §8.5 projectM 构建规范（PM-NORM-1：三平台同源 vendor、编排归 packkit、发行必需）。 | S:打包入口与参数以现行代码为准，本记录解释分层缘由
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/===
 README.md[OV4T]: F:Linux打包层说明：packkit/linux的入口与产物 | R:code:installer/README.md | A:平台层说明 | S:-
@@ -1711,8 +1711,8 @@ version.py[OV6T]: F:packkit版本解析：软件版本线与资源版本线的�
 ===D:/temp_desktop/Proj/JamesDSP/installer/packkit/linux/===
 __init__.py[OV5T]: F:packkit/linux包入口 | R:code:installer/packkit/linux/cli.py | A:平台层命名空间 | S:-
 appimage.py[OV6S]: F:packkit/linux AppImage模式实现 | R:code:installer/linux/pack.py | A:经modes分发 | S:-
-build.py[OV6S]: F:packkit/linux 构建衔接：引擎构建、libprojectM SDK/桥构建、Flutter bundle 与产物同步的固定顺序编排（pack.sh --build 实现面） | R:code:installer/packkit/linux/cli.py,code:tools/linux/build_projectm_sdk.sh | A:SDK 缺失时自动跑 SDK 脚本自 vendor 现编；桥照 Windows 范式独立 configure 并钉 RUNPATH=$ORIGIN，桥产物缺失即 die（发行必需件不降级） | S:桥与 libprojectM 必须同目录靠 $ORIGIN 解析，禁止把 SDK 绝对路径写进产物 rpath
-bundle.py[OV6S]: F:packkit/linux打包组装：把载荷组装为各模式包体 | R:code:installer/packkit/linux/modes.py | A:平台层组装面；check_bundle 按 LINUX_BUNDLE_REQUIRED 逐件验（含 projectM 桥与 libprojectM-4.so.4），缺件提示带修复指引 | S:-
+build.py[OV6S]: F:packkit/linux 构建衔接：引擎构建、libprojectM SDK/桥构建、Flutter bundle 与产物同步的固定顺序编排（pack.sh --build 实现面） | R:code:installer/packkit/linux/cli.py,code:vendor/libprojectm/ORIGIN.md | A:SDK 缺失时由本模块 _build_pm_sdk 自 vendor 现编（PM-NORM-1 自 tools 脚本迁入）；桥照 Windows 范式独立 configure 并钉 RUNPATH=$ORIGIN，桥产物缺失即 die（发行必需件不降级） | S:桥与 libprojectM 必须同目录靠 $ORIGIN 解析，禁止把 SDK 绝对路径写进产物 rpath
+bundle.py[OV6S]: F:packkit/linux打包组装：把载荷组装为各模式包体 | R:code:installer/packkit/linux/modes.py | A:平台层组装面；check_bundle 按 LINUX_BUNDLE_REQUIRED 逐件验（含 projectM 桥与 libprojectM-4.so.4），缺件提示带修复指引（指向 pack.sh --build 自 vendor 构建 SDK） | S:-
 cli.py[OV6S]: F:packkit/linux命令行入口：参数解析与模式分发 | R:code:installer/linux/pack.py | A:pack.py经此进入平台层 | S:参数以--help为准
 deb.py[OV6S]: F:packkit/linux deb模式实现 | R:code:installer/packkit/linux/modes.py | A:经modes分发 | S:-
 driver_deb.py[OV6S]: F:packkit/linux驱动deb模式实现 | R:code:installer/packkit/linux/modes.py | A:经modes分发 | S:-
@@ -1730,10 +1730,11 @@ driver_payload.py[OV6S]: F:packkit/windows驱动载荷组装：把预构建驱�
 installer_build.py[OV6S]: F:packkit/windows向导构建衔接：按需重建安装向导二进制并注入发布者指纹 | R:code:installer/windows/custom_installer/wizard/lib/main.dart | A:从显式thumbprint或PFX解析发布者身份，构建失败即拒绝继续 | S:未验证证书的发布者指纹不得注入；构建产物缺失必须失败关闭
 modes.py[OV6T]: F:packkit/windows模式注册表：driver/setup/portable等模式定义与分发，向Setup组装传递完整载荷清单。 | R:code:installer/packkit/windows/cli.py,code:installer/packkit/windows/setup_image.py | A:新增模式在此登记，Setup镜像组装同时接收ZIP-P条目元数据；ASIO驱动只随payload/driver投放，向导按driver子目录注册。 | S:-。
 payload.py[OV7S]: F:packkit/windows载荷组装：把staging内容组为各模式包体（staging/portable/verify/setup共用同一组装函数，三处布局逐字一致） | R:code:installer/packkit/staging.py | A:载荷来自staging而非构建输出；ASIO驱动只投driver子目录、根目录不留副本（2026-12-02布局裁定） | S:组装后必须抽验包内app.so哈希等于本轮构建哈希
-release_plan.py[OV8M]: F:packkit/windows发行计划：前置校验、模式编排与projectM桥在位验证 | R:code:installer/release.py,code:installer/packkit/windows/signing.py | A:prepare阶段硬校验：设了AURADSP_PROJECTM_SDK却缺桥DLL即失败；资源与驱动新鲜度同在此把关 | S:发行环境必须设AURADSP_PROJECTM_SDK指向projectm-sdk，否则桥不入包；前置失败先补齐输入勿绕过
+release_plan.py[OV8M]: F:packkit/windows发行计划：前置校验、模式编排与projectM桥在位验证 | R:code:installer/release.py,code:installer/packkit/windows/signing.py | A:prepare阶段硬校验：projectM 桥对缺一即失败（PM-NORM-1 无条件必需）；资源与驱动新鲜度同在此把关 | S:桥由 build_windows 经 packkit/windows/projectm.py 自 vendor 构建，AURADSP_PROJECTM_SDK 门控已废除；前置失败先补齐输入勿绕过
 setup_image.py[OV6S]: F:packkit/windows Setup镜像组装：引导壳与向导的合成，并从真实ZIP-P生成路径、大小和SHA-256完整载荷清单。 | R:code:installer/packkit/windows/installer_build.py,code:installer/windows/custom_installer/wizard/lib/src/engine/models.dart | A:Setup.exe的组装面，payloadFiles随footer/manifest一并写入。 | S:清单生成必须拒绝非法路径及大小写不敏感重复路径，缺失完整清单时不得让后续安装假装可信。
 signing.py[OV7S]: F:packkit/windows签名：驱动目录与二进制的Authenticode签名与验签，并解析发布者thumbprint或PFX指纹 | R:code:installer/packkit/windows/driver.py,code:installer/packkit/windows/installer_build.py | A:pack逐个断言暂存区全部.cat为Valid且有签名者，VAIO cat签名者优先做.cer一致性校验；warn_only=False且宿主非Windows直接SystemExit，仅显式warn_only fixture/staging可跳过；sign_file失败转die | S:Inf2Cat重生成后必须重签再打包；DriverStore包身份不含目录签名，同版本先卸旧包再装补签包；非Windows不得假装已验证，缺.cat在正式门仍拒绝；非法指纹必须失败关闭
 toolchain.py[OV6S]: F:packkit/windows工具链定位：MSBuild、Inf2Cat与签名工具的发现 | R:code:installer/packkit/windows/driver.py | A:工具缺失在计划阶段显式失败 | S:-
+projectm.py[OV6S]: F:Windows projectM 构建与落盘：自 vendor 构建 libprojectM SDK 与桥并把桥对落进 staging（PM-NORM-1 编排面） | R:code:vendor/libprojectm/ORIGIN.md,code:tools/windows/build_windows.ps1 | A:SDK 缺 lib 时才建（build/projectm-sdk/windows-x64-msvc/install，与历史手工 SDK 同布局）；桥独立 configure 到 build/projectm-bridge，产物先删后建防旧冒充；落盘后逐件核对 | S:桥对是发行必需件，任一步失败即 SystemExit 中止；SDK 选项与 Linux packkit 对齐（共享/GLES 关/playlist 关/内置 GLM 与 eval）
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/shared/===
 README.md[OV4T]: F:installer/shared共享件说明 | R:code:installer/shared/version_resolver.py | A:跨平台共享层说明 | S:-
@@ -2314,7 +2315,7 @@ build_android_assets.py[XV6S]: F:由桌面资源包派生 Android 内置轻量�
 
 ===D:/temp_desktop/Proj/JamesDSP/tools/windows/===
 build_host_x86.bat[XV5T]: F:x86隔离宿主构建批处理：plugin_host_x86的构建入口 | R:- | A:构建基础设施 | S:双宿主按位宽分开构建
-build_windows.ps1[XV8L]: F:Windows构建实现：引擎、桥、驱动树、App、测试夹具、资源与发行包分步构建 | R:code:tools/build_windows.ps1,code:tools/resource_pipeline/sync_milkdrop_assets.py,code:installer/windows/pack.py | A:Step 3b构建测试夹具，Flutter前镜像MilkDrop脚本，Step 5分批清理旧dist、同步runner/驱动/资源、可选构建projectM桥并写build-info与zip；Stop-StaleBuildProcesses只尝试清理运行超5分钟的mspdbsrv并整体try/catch | S:Step 1会结束App进程；依赖新产物的烟测目标必须登记Step 3b；projectM SDK缺失只警告不阻断；清理逻辑不得全机枚举进程命令行（会挂起或误杀当前编译）
+build_windows.ps1[XV8L]: F:Windows构建实现：引擎、桥、驱动树、App、测试夹具、资源与发行包分步构建 | R:code:tools/build_windows.ps1,code:tools/resource_pipeline/sync_milkdrop_assets.py,code:installer/windows/pack.py | A:Step 3b构建测试夹具，Flutter前镜像MilkDrop脚本，Step 5分批清理旧dist、同步runner/驱动/资源、经 packkit 构建 projectM 桥（必需，失败即中止）并写 build-info 与 zip；Stop-StaleBuildProcesses只尝试清理运行超5分钟的mspdbsrv并整体try/catch | S:Step 1会结束App进程；依赖新产物的烟测目标必须登记Step 3b；projectM 为发行必需件（packkit 自 vendor 建 SDK+桥，失败 throw 中止）；清理逻辑不得全机枚举进程命令行（会挂起或误杀当前编译）
 gpu_sampler.ps1[XQ4S]: F:GPU采样脚本（Windows版）：性能基线采样的执行件 | R:- | A:性能验证工具 | S:-
 out_build_engine.bat[XV4T]: F:引擎构建批处理（windows目录副本） | R:- | A:构建辅助 | S:-
 perf_regression.py[XQ5S]: F:性能回归工具（windows目录副本） | R:- | A:性能验证工具 | S:-
@@ -2711,7 +2712,4 @@ ui_trace_collect.py[XQ6M]: F:把调试录制 JSONL 编译为「UI 场景脚本�
 
 ===D:/temp_desktop/Proj/JamesDSP/uispec/===
 session-2026-12-07.json[XQ5M]: F:2026-12-07 录制的 UI 场景脚本：环境、步骤与归一化控件矩形的机器可读快照 | R:code:tools/uitest/ui_trace_collect.py,code:tools/uitest/ui_case_gen.py | A:记录 scenario/session/collectedAt 与 env（dpr、视口、屏幕、语言）；每步含控件 key、动作与相对视口比例矩形，供生成器直接消费 | S:本文件由采集器生成，手改会被下次录制覆盖；env 不对齐时回放位置断言必错，尤其 dpr 与视口尺寸
-
-===D:/temp_desktop/Proj/JamesDSP/tools/linux/===
-build_projectm_sdk.sh[OV6T]: F:自 vendor/libprojectm/source 编 Linux 版 libprojectM 4.2.0 共享库并安装到 build/projectm-sdk/linux-x64/install（与 Windows SDK 同布局） | R:code:vendor/libprojectm/ORIGIN.md,code:installer/packkit/linux/build.py | A:选项钉共享/GLES 关/playlist 关/内置 GLM 与 eval、INSTALL_LIBDIR=lib；产物自检头文件与 libprojectM-4.so 在位并打印 SONAME | S:只许引用 vendor/libprojectm，严禁只读参考区 source/projectm；build/ 产物不入库
 

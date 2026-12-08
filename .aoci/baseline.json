@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-08T15:34:55Z",
+  "updated_at": "2026-12-08T16:00:13Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f14eb5f788c250e8089c5b594fc85c016573c76359d46d51f868864227382ebe",
-      "size": 841930,
-      "normalized_sha256": "f14eb5f788c250e8089c5b594fc85c016573c76359d46d51f868864227382ebe"
+      "sha256": "8572e2eebe34de72cfe8de8c1640aacc5a0c3c8dbc0ed5f41adcc96d736baaec",
+      "size": 842735,
+      "normalized_sha256": "8572e2eebe34de72cfe8de8c1640aacc5a0c3c8dbc0ed5f41adcc96d736baaec"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7382,9 +7382,9 @@
     },
     "docs/30-审查/未决问题登记-2026-11-13.md": {
       "role": "index",
-      "sha256": "63af35818eee3a188d6ef279569214f457389edc11f97804a7ac9108a946148e",
-      "size": 63076,
-      "normalized_sha256": "63af35818eee3a188d6ef279569214f457389edc11f97804a7ac9108a946148e"
+      "sha256": "54b38393fd4b6303d1cdb61f8f4d14533298ea04e72c01399f0af63fb6879f5e",
+      "size": 66067,
+      "normalized_sha256": "54b38393fd4b6303d1cdb61f8f4d14533298ea04e72c01399f0af63fb6879f5e"
     },
     "docs/30-审查/监听镜像补全与面板提示收口-2026-11-14.md": {
       "role": "index",
@@ -10058,21 +10058,21 @@
     },
     "installer/docs/02_windows_installer_design.md": {
       "role": "index",
-      "sha256": "dad2d395b8d9fb70579ae7d35d9921abb00abf0f38f30839777b77a34f1080a7",
-      "size": 11305,
-      "normalized_sha256": "1e68b885dd6850dcd1b7211a4bb0f0c6b6f0dc174948a08d786007c78c691ddc"
+      "sha256": "c4ef240fcfc7e11b9ff12bdcc3cee39defd28dccae8d91d8c4b21cac6304a26d",
+      "size": 11623,
+      "normalized_sha256": "c4ef240fcfc7e11b9ff12bdcc3cee39defd28dccae8d91d8c4b21cac6304a26d"
     },
     "installer/docs/03_linux_packaging_spec.md": {
       "role": "index",
-      "sha256": "fc23647e3a85c5faf536b321c5df7b895ac279bc68750e3c40f5c7f6d776a442",
-      "size": 9396,
-      "normalized_sha256": "fc23647e3a85c5faf536b321c5df7b895ac279bc68750e3c40f5c7f6d776a442"
+      "sha256": "a22be9fc904fee944783d1fdd8261572e435277e32efcceebdd3ee4a503b3aa7",
+      "size": 9831,
+      "normalized_sha256": "a22be9fc904fee944783d1fdd8261572e435277e32efcceebdd3ee4a503b3aa7"
     },
     "installer/docs/04_mobile_macos_spec.md": {
       "role": "index",
-      "sha256": "7765e3dba48b1994d3423f5d6635d01a19a6a7e991209024a0ac48032c70e62d",
-      "size": 4913,
-      "normalized_sha256": "4cbd037a5ae93e35f5ae42a6e3f71a09ffb2fe17aef473698ade0eb1f2bb69a0"
+      "sha256": "02a72ae8e25a96353d4bb7586c4fb52f9b57c00af2da8a40633727e66e11420f",
+      "size": 5314,
+      "normalized_sha256": "02a72ae8e25a96353d4bb7586c4fb52f9b57c00af2da8a40633727e66e11420f"
     },
     "installer/docs/05_installer设计与实施规划-2026-11-06.md": {
       "role": "index",
@@ -10088,9 +10088,9 @@
     },
     "installer/docs/07_打包工具链分层与发布编排-2026-11-20.md": {
       "role": "index",
-      "sha256": "b6a6fd05e272b1586386ad94d37d8dba0248fa170138980f7a4f997aca5875d0",
-      "size": 21473,
-      "normalized_sha256": "b6a6fd05e272b1586386ad94d37d8dba0248fa170138980f7a4f997aca5875d0"
+      "sha256": "bce64339b432d5d13560a568b69dd9a2f32d7a73ed4746a553302503643030b2",
+      "size": 23244,
+      "normalized_sha256": "bce64339b432d5d13560a568b69dd9a2f32d7a73ed4746a553302503643030b2"
     },
     "installer/linux/README.md": {
       "role": "index",
@@ -10322,15 +10322,15 @@
     },
     "installer/packkit/linux/build.py": {
       "role": "index",
-      "sha256": "d1d45f73805c2e1cdf43b7940eef843ac92d9a37576e33225bbf29da8e2eee4b",
-      "size": 4738,
-      "normalized_sha256": "d1d45f73805c2e1cdf43b7940eef843ac92d9a37576e33225bbf29da8e2eee4b"
+      "sha256": "79e8d4be8e51b38f3051f70cc1ccdd9330f60e187879a1f0037fcbe5caa4dfa8",
+      "size": 6461,
+      "normalized_sha256": "79e8d4be8e51b38f3051f70cc1ccdd9330f60e187879a1f0037fcbe5caa4dfa8"
     },
     "installer/packkit/linux/bundle.py": {
       "role": "index",
-      "sha256": "53e851cad36059688d167f6b577e8c55777d712d013f4bffcb8a4b6020b8656a",
-      "size": 3684,
-      "normalized_sha256": "53e851cad36059688d167f6b577e8c55777d712d013f4bffcb8a4b6020b8656a"
+      "sha256": "212b1830dbbb1d608e85be5aded1514c00b72643c2ac75db7fc5e79fb17fa919",
+      "size": 3685,
+      "normalized_sha256": "212b1830dbbb1d608e85be5aded1514c00b72643c2ac75db7fc5e79fb17fa919"
     },
     "installer/packkit/linux/cli.py": {
       "role": "index",
@@ -10464,11 +10464,17 @@
       "size": 1878,
       "normalized_sha256": "99c0990a609f485a6d6042c9cea935a6904be470648d9602f8ba6bca1bf7e086"
     },
+    "installer/packkit/windows/projectm.py": {
+      "role": "index",
+      "sha256": "832ab413429dd936ee0570044646c26fb158b253f2e6cffea25a48e27ed3e63f",
+      "size": 4426,
+      "normalized_sha256": "832ab413429dd936ee0570044646c26fb158b253f2e6cffea25a48e27ed3e63f"
+    },
     "installer/packkit/windows/release_plan.py": {
       "role": "index",
-      "sha256": "ed8cf1ee79c1f29883424657243fc2c37766d0ad12d81c3eae22ca8b450a1db9",
-      "size": 9355,
-      "normalized_sha256": "ed8cf1ee79c1f29883424657243fc2c37766d0ad12d81c3eae22ca8b450a1db9"
+      "sha256": "29bfed540c6aed843a2abf370ea07c9df542e4a3931660c4071f06180211165c",
+      "size": 9057,
+      "normalized_sha256": "29bfed540c6aed843a2abf370ea07c9df542e4a3931660c4071f06180211165c"
     },
     "installer/packkit/windows/setup_image.py": {
       "role": "index",
@@ -15197,9 +15203,9 @@
     },
     "tools/windows/build_windows.ps1": {
       "role": "index",
-      "sha256": "b5537a47f2911e67c7f6df2cbb064a4ed614ea3dcf3a9f8a404a9a4e26662092",
-      "size": 37670,
-      "normalized_sha256": "b5537a47f2911e67c7f6df2cbb064a4ed614ea3dcf3a9f8a404a9a4e26662092"
+      "sha256": "99b221d026bd240689fc6153efac068795111a66125764af4e7f6550006ef52f",
+      "size": 34897,
+      "normalized_sha256": "99b221d026bd240689fc6153efac068795111a66125764af4e7f6550006ef52f"
     },
     "tools/windows/gpu_sampler.ps1": {
       "role": "index",
