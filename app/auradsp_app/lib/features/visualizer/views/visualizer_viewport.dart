@@ -664,31 +664,34 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
             gridPainter != null || backdropPainter != null;
         final bool hasAmbienceLayer = usesAmbience;
 
-        // 三层分工（2026-12-08 拆分，顺序即绘制顺序：底 → 顶）：
-        //   1) 网格/基底层：真静态（仅风格/调色板/尺寸变化），允许光栅缓存
-        //      长期驻留，Impeller 的 40MB 级 MSAA surface 可稳定复用。
-        //   2) 氛围层：10Hz 时间驱动，内容每 tick 都变，单独成层以免拖累第 1 层。
-        //   3) 主视效层：每帧全变，直绘，不挂 boundary（见下方说明）。
+        // 三层分工（2026-12-08，顺序即绘制顺序：底 → 顶）：
+        //   1) 网格/基底层：真静态（仅风格/调色板/尺寸变化）
+        //   2) 氛围层：10Hz 时间驱动
+        //   3) 主视效层：每帧全变
         //
-        // 拆分动机见 [_StaticGridLayerPainter] 的注释：此前 1+2 混在一层且
-        // `repaint: ambienceTime`，导致静态网格每 100ms 被拖着重绘一次，
-        // surface 无法驻留，有氛围层的风格比无氛围层的多占 300–400MB。
+        // 2026-12-08 二次实测修正：本层不再套 RepaintBoundary。
+        // 拆分后实测频谱柱/示波器/相位仪反而升到 1.5GB——恰好是
+        // `StaticGridPainter.supports()` 返回 true 的三个风格。原因是这三个
+        // 的网格只是几条 drawRawPoints 线条，却因为 boundary 而让 Impeller
+        // 为整层建 2042×1294 的 MSAA 4× 离屏 surface（约 40MB），
+        // 画六条线付出一张全屏 target 的代价。去掉 boundary 后这些线随主
+        // 视效层一起直绘，零额外 surface。
+        //
+        // 若将来某个风格真的需要"画一次、长期复用"的重静态内容（例如烘焙位图），
+        // 正确做法是把它烘成 Image 并直接 drawImage，而不是靠 RepaintBoundary
+        // 让引擎反复维护一张全屏离屏目标。
         final paintLayer = LayoutBuilder(
           builder: (context, constraints) {
             return Stack(
               fit: StackFit.expand,
               children: [
                 if (hasGridLayer)
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      isComplex: true,
-                      willChange: false,
-                      painter: _StaticGridLayerPainter(
-                        grid: gridPainter,
-                        backdrop: backdropPainter,
-                      ),
-                      child: const SizedBox.expand(),
+                  CustomPaint(
+                    painter: _StaticGridLayerPainter(
+                      grid: gridPainter,
+                      backdrop: backdropPainter,
                     ),
+                    child: const SizedBox.expand(),
                   ),
                 if (hasAmbienceLayer)
                   CustomPaint(

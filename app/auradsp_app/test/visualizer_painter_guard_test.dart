@@ -150,22 +150,22 @@ void main() {
       );
     });
 
-    test('主视效层不得挂 RepaintBoundary', () {
+    test('视觉层不得挂 RepaintBoundary（主视效/静态/氛围层皆同）', () {
       final file = File(_viewportFile);
       expect(file.existsSync(), isTrue, reason: '找不到 $_viewportFile');
       final src = _stripComments(file.readAsStringSync());
 
-      // 主视效层的特征：painter 为 _CompositeVisualizerPainter。
-      // 检查它是否被包在 RepaintBoundary(...) 里（允许静态层与氛围层各自独立）。
-      final compositeMatches = RegExp(
-        r'RepaintBoundary[\s\S]{0,400}?_CompositeVisualizerPainter',
-      ).allMatches(src);
+      // 2026-12-08 二次实测：静态网格只是几条 drawRawPoints 线条，却被
+      // boundary 拖成一张 40MB 的 MSAA 全屏 surface；去掉后频谱柱/示波器/
+      // 相位仪从 1.5GB 回落。故整个视口不再为任何视觉层创建 RepaintBoundary。
+      final anyBoundary = RegExp(r'RepaintBoundary\s*\(').allMatches(src);
       expect(
-        compositeMatches.length,
+        anyBoundary.length,
         0,
         reason:
-            '主视效层每帧全变，套 RepaintBoundary 会让 Impeller 持续重建 '
-            'MSAA surface；该层应直接放在 Stack 下直绘。',
+            'Impeller 会为每个 RepaintBoundary 建独立 MSAA surface（约 40MB）。'
+            '视口的三层都是逐帧或低成本内容，不值得付出全屏 target 的代价。'
+            '若确有重静态内容，应烘成 Image 后 drawImage。',
       );
     });
 
