@@ -144,6 +144,20 @@ class ProjectMNativeBridge
   bool _feedFailureLogged = false;
   bool _renderFailureLogged = false;
 
+  /// 复用的 native 像素缓冲（2026-12-08 内存优化）：
+  /// 旧实现每次 renderFrame 都 calloc 一整幅 RGBA，再用
+  /// `Uint8List.fromList` 完整拷一份，30fps 下 640×360 每帧 0.88MB、
+  /// 每秒 26MB 的分配 churn；核显上这些字节落在共享系统内存，稳态
+  /// 驻留会涨到 1.2GB 量级。缓冲改为按尺寸复用，尺寸变化才重建。
+  ///
+  /// 为什么复用是安全的：`ui.decodeImageFromPixels` 内部走
+  /// `ImmutableBuffer.fromUint8List`，该 API 明确「Creates a copy of
+  /// the data」（见 flutter/lib/ui/painting.dart），即调用返回时数据已
+  /// 被引擎复制走；因此下一次 renderFrame 覆写这块缓冲不会影响仍
+  /// 在解码中的图像。
+  Pointer<Uint8>? _pixelBuffer;
+  int _pixelBufferBytes = 0;
+
   ProjectMNativeBridge({this.creator});
 
   /// VIZ-10 可测缝：以脚本化假 FFI 替身 request/read 两函数并置
@@ -500,45 +514,54 @@ class ProjectMNativeBridge
     if (!isAvailable || _width <= 0 || _height <= 0) {
       return -2;
     }
-    final pixels = calloc<Uint8>(_width * _height * 4);
-    try {
-      final result = _render(_handle, pixels);
-      if (result != 0 && !_renderFailureLogged) {
-        _renderFailureLogged = true;
-        DebugTrace.instance.log('projectm', 'frame.render_failed: rc=$result');
-        return result;
-      }
-      if (result != 0) return result;
-      final copy = Uint8List.fromList(pixels.asTypedList(_width * _height * 4));
-      final frameWidth = _width;
-      final frameHeight = _height;
-      ui.decodeImageFromPixels(
-        copy,
-        frameWidth,
-        frameHeight,
-        ui.PixelFormat.rgba8888,
-        (image) {
-          if (_disposed) {
-            image.dispose();
-            return;
-          }
-          final previous = _frame.value;
-          _frame.value = image;
-          previous?.dispose();
-          if (!_firstFrameLogged) {
-            _firstFrameLogged = true;
-            DebugTrace.instance.log(
-              'projectm',
-              'frame.first: ${frameWidth}x$frameHeight',
-            );
-          }
-        },
-        rowBytes: frameWidth * 4,
-      );
-      return 0;
-    } finally {
-      calloc.free(pixels);
+    final bytes = _width * _height * 4;
+    /* Reusable native pixel buffer (see _pixelBuffer): only rebuilt when
+     * the frame geometry changes. */
+    var pixels = _pixelBuffer;
+    if (pixels == null || _pixelBufferBytes != bytes) {
+      final previous = _pixelBuffer;
+      pixels = calloc<Uint8>(bytes);
+      _pixelBuffer = pixels;
+      _pixelBufferBytes = bytes;
+      if (previous != null) calloc.free(previous);
     }
+    final result = _render(_handle, pixels);
+    if (result != 0 && !_renderFailureLogged) {
+      _renderFailureLogged = true;
+      DebugTrace.instance.log('projectm', 'frame.render_failed: rc=$result');
+      return result;
+    }
+    if (result != 0) return result;
+    final frameWidth = _width;
+    final frameHeight = _height;
+    /* The extra `Uint8List.fromList` copy is gone: the FFI buffer is
+     * already a typed view, and decodeImageFromPixels copies the data
+     * internally before returning, so pointing it straight at the native
+     * buffer is safe. */
+    ui.decodeImageFromPixels(
+      pixels.asTypedList(bytes),
+      frameWidth,
+      frameHeight,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        if (_disposed) {
+          image.dispose();
+          return;
+        }
+        final previous = _frame.value;
+        _frame.value = image;
+        previous?.dispose();
+        if (!_firstFrameLogged) {
+          _firstFrameLogged = true;
+          DebugTrace.instance.log(
+            'projectm',
+            'frame.first: ${frameWidth}x$frameHeight',
+          );
+        }
+      },
+      rowBytes: frameWidth * 4,
+    );
+    return 0;
   }
 
   @override
@@ -565,6 +588,11 @@ class ProjectMNativeBridge
     _frame.value = null;
     image?.dispose();
     _frame.dispose();
+    // Release the reused pixel buffer (see _pixelBuffer).
+    final buffer = _pixelBuffer;
+    _pixelBuffer = null;
+    _pixelBufferBytes = 0;
+    if (buffer != null) calloc.free(buffer);
     _library = null;
   }
 }

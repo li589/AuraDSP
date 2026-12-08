@@ -512,6 +512,15 @@ struct auradsp_projectm_context {
     RenderTarget target;
 #endif
     std::chrono::steady_clock::time_point next_frame_due{};
+    /* Render-thread owned readback buffer. The render loop reads pixels into
+     * this and only swaps it into frames.front when publishing, so instead of
+     * allocating one full RGBA buffer per frame (0.88 MB at 640×360, 30×/s,
+     * landing in shared system memory on an iGPU) the same storage is reused
+     * until the geometry changes. */
+    std::vector<uint8_t> readback;
+    /* Vertical-flip row scratch, render-thread only. Sized to the current
+     * stride; reusing it removes one allocation per rendered frame. */
+    std::vector<uint8_t> flip_row;
     std::atomic<bool> gl_ready{false};
     std::atomic<bool> active{true};
     std::atomic<bool> render_blocked{false};
@@ -735,7 +744,13 @@ private:
             if (!ctx->target.ensure(w, h)) return;
             projectm_opengl_render_frame_fbo(
                 ctx->pm, static_cast<uint32_t>(ctx->target.fbo));
-            std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4);
+            const size_t need = static_cast<size_t>(w) * h * 4;
+            const size_t stride = static_cast<size_t>(w) * 4;
+            /* Reuse the render-thread readback buffer (see ctx->readback).
+             * Only resized when the geometry actually changes, so steady-state
+             * rendering performs no per-frame pixel-buffer allocation. */
+            if (ctx->readback.size() != need) ctx->readback.resize(need);
+            uint8_t* pixels = ctx->readback.data();
             GLint old_alignment = 4;
             glGetIntegerv(GL_PACK_ALIGNMENT, &old_alignment);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -745,22 +760,25 @@ private:
             // default read buffer for a bound FBO is already attachment 0.
             glReadBuffer(GL_COLOR_ATTACHMENT0);
 #endif
-            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
-                         pixels.data());
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             glPixelStorei(GL_PACK_ALIGNMENT, old_alignment);
             fbo_gl().bind_fbo(GL_FRAMEBUFFER, 0);
             if (glGetError() == GL_NO_ERROR) {
                 // GL readback is bottom-row-first; the delivered
                 // frame contract is top-left origin (image APIs),
-                // so flip rows here on the render thread.
-                const size_t stride = static_cast<size_t>(w) * 4;
-                std::vector<uint8_t> row(stride);
+                // so flip rows here on the render thread. The row
+                // scratch is a member too: a local vector here cost
+                // one allocation per frame.
+                if (ctx->flip_row.size() != stride) {
+                    ctx->flip_row.resize(stride);
+                }
+                uint8_t* row = ctx->flip_row.data();
                 for (int y = 0; y < h / 2; ++y) {
-                    uint8_t* a = pixels.data() + stride * y;
-                    uint8_t* b = pixels.data() + stride * (h - 1 - y);
-                    std::memcpy(row.data(), a, stride);
+                    uint8_t* a = pixels + stride * y;
+                    uint8_t* b = pixels + stride * (h - 1 - y);
+                    std::memcpy(row, a, stride);
                     std::memcpy(a, b, stride);
-                    std::memcpy(b, row.data(), stride);
+                    std::memcpy(b, row, stride);
                 }
                 {
                     std::lock_guard<std::mutex> lock(ctx->render_state_mtx);
@@ -769,7 +787,16 @@ private:
                         return;
                     }
                     std::lock_guard<std::mutex> frames_lock(ctx->frames.mtx);
-                    ctx->frames.front = std::move(pixels);
+                    /* Publish by swapping storage, never by copying: the
+                     * buffer the consumer already finished with comes back
+                     * to ctx->readback and is reused for the next
+                     * glReadPixels. Both sides are sized to `need`, so in
+                     * steady state no pixel buffer is allocated at all —
+                     * only a geometry change resizes. */
+                    if (ctx->frames.front.size() != need) {
+                        ctx->frames.front.resize(need);
+                    }
+                    std::swap(ctx->frames.front, ctx->readback);
                     ctx->frames.has_frame = true;
                 }
             }
