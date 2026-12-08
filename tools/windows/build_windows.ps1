@@ -89,24 +89,34 @@ $EnvSanitizer = Join-Path $ProjectRoot "tools\bin\win_env_sanitize.py"
 # MSYS 的路径转换吃掉斜杠（变成 `m:8`），MSBuild 随即报 MSB1008。
 $BuildJobs = 8
 
-# 清理**本仓库构建树**相关的残留 MSBuild/cmake 进程。
-# 上一轮构建若被超时/中断杀掉，其 MSBuild 子进程会存活并持有构建树锁；
-# 同一轮构建里前一个 MSBuild 目标也可能残留未退出。
-# 后果都一样：下一个 MSBuild 目标在同一步骤上"挂起"——无输出、无报错，
-# 只能靠超时收场，并留下新的孤儿进程，形成自我延续的死循环。
-# 判定依据是命令行里是否引用本仓库路径，不误伤 Visual Studio 等无关进程。
+# 清理残留构建进程（2026-12-08 修复自杀式竞态）。
+#
+# 病史：旧实现用 `Get-CimInstance Win32_Process` 枚举所有进程的命令行，
+# 匹配"命令行含本仓库路径"的 MSBuild/cmake/cl/link/mspdbsrv 并 kill。
+# 两个致命问题：
+#   1) 在本宿主环境里 `Get-CimInstance` 会挂起（无输出、无异常），导致
+#      Invoke-Clean 在 START 之后永远走不到 END，整条流水线每次 10 分钟
+#      超时。trace 日志里只有 START 没有 END 就是证据。
+#   2) 即便 CIM 可用，"命令行含本仓库路径"也会匹配到**本次构建自己刚
+#      启动的** cmake/cl/link，形成自己杀自己的竞态。
+#
+# 新实现只做两件安全的事：
+#   - 不碰 cmake/cl/link/MSBuild——它们是短命进程，残留概率极低，
+#     误杀代价却是整轮构建失败；真有残留时由下一次构建的自然超时兜底。
+#   - 只清理 mspdbsrv.exe：它是 MSBuild 的常驻节点服务，唯一会跨构建
+#     存活、且重启完全无害的进程。用 Get-Process（不走 WMI）枚举，
+#     并加超时保护，杜绝再次挂起。
 function Stop-StaleBuildProcesses {
-    $pattern = [regex]::Escape($ProjectRoot)
-    $stale = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.Name -in @("MSBuild.exe", "cmake.exe", "cl.exe", "link.exe", "mspdbsrv.exe") -and
-            $_.CommandLine -and $_.CommandLine -match $pattern
-        })
-    foreach ($p in $stale) {
-        Write-Host ("  -> 清理残留构建进程: {0} (PID {1})" -f $p.Name, $p.ProcessId) -ForegroundColor DarkYellow
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    try {
+        $jobs = @(Get-Process -Name "mspdbsrv" -ErrorAction SilentlyContinue |
+            Where-Object { $_.StartTime -lt $BuildStartedAt.AddMinutes(-5) })
+        foreach ($p in $jobs) {
+            Write-Host ("  -> 清理残留 mspdbsrv (PID {0})" -f $p.Id) -ForegroundColor DarkYellow
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        }
+    } catch {
+        Write-Host "  -> 跳过进程清理（枚举失败：$($_.Exception.Message)）" -ForegroundColor DarkYellow
     }
-    if ($stale.Count -gt 0) { Start-Sleep -Seconds 2 }
 }
 
 function Invoke-Clean {
