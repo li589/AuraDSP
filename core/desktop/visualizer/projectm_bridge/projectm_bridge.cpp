@@ -37,6 +37,9 @@
 #elif defined(__ANDROID__)
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#elif defined(__linux__)
+#include <GL/gl.h>
+#include <GL/glx.h>
 #endif
 
 #include <algorithm>
@@ -55,8 +58,8 @@
 #include <thread>
 #include <vector>
 
-/* GL platform layer availability: WGL on Windows, EGL/GLES3 on Android. */
-#if defined(_WIN32) || defined(__ANDROID__)
+/* GL platform layer availability: WGL on Windows, EGL/GLES3 on Android, GLX on Linux. */
+#if defined(_WIN32) || defined(__ANDROID__) || defined(__linux__)
 #define AURADSP_PM_HAS_GL_PLATFORM 1
 #else
 #define AURADSP_PM_HAS_GL_PLATFORM 0
@@ -314,13 +317,168 @@ private:
 
 #endif  // _WIN32 / __ANDROID__
 
+#if defined(__linux__)
+
+// ---------------------------------------------------------------------------
+// GLX offscreen context, owned by the render thread.
+// ---------------------------------------------------------------------------
+struct GlxContext {
+    Display* display = nullptr;
+    GLXContext context = nullptr;
+    GLXPixmap pixmap = 0;
+    Pixmap x_pixmap = 0;
+    bool initialized = false;
+
+    bool init(int /*width*/, int /*height*/) {
+        display = XOpenDisplay(nullptr);
+        if (display == nullptr) return false;
+
+        static int visual_attribs[] = {
+            GLX_X_RENDERABLE, True,
+            GLX_DRAWABLE_TYPE, GLX_PIXMAP_BIT,
+            GLX_RENDER_TYPE, GLX_RGBA_BIT,
+            GLX_X_VISUAL_TYPE, GLX_TRUE_COLOR,
+            GLX_RED_SIZE, 8,
+            GLX_GREEN_SIZE, 8,
+            GLX_BLUE_SIZE, 8,
+            GLX_ALPHA_SIZE, 8,
+            GLX_DEPTH_SIZE, 24,
+            None
+        };
+
+        int fbcount = 0;
+        GLXFBConfig* fbc = glXChooseFBConfig(display, DefaultScreen(display),
+                                              visual_attribs, &fbcount);
+        if (fbc == nullptr || fbcount < 1) {
+            destroy();
+            return false;
+        }
+
+        XVisualInfo* vi = glXGetVisualFromFBConfig(display, fbc[0]);
+        if (vi == nullptr) {
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        x_pixmap = XCreatePixmap(display, RootWindow(display, vi->screen),
+                                  16, 16, vi->depth);
+        if (x_pixmap == 0) {
+            XFree(vi);
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        pixmap = glXCreatePixmap(display, fbc[0], x_pixmap, nullptr);
+        if (pixmap == 0) {
+            XFreePixmap(display, x_pixmap);
+            XFree(vi);
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        using CreateContextAttribsFn = GLXContext(*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
+        auto create_context_attribs = reinterpret_cast<CreateContextAttribsFn>(
+            glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
+
+        if (create_context_attribs != nullptr) {
+            int context_attribs[] = {
+                GLX_CONTEXT_MAJOR_VERSION_ARB, 3,
+                GLX_CONTEXT_MINOR_VERSION_ARB, 3,
+                GLX_CONTEXT_PROFILE_MASK_ARB, GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+                None
+            };
+            context = create_context_attribs(display, fbc[0], nullptr, True, context_attribs);
+        }
+
+        if (context == nullptr) {
+            context = glXCreateContext(display, vi, nullptr, True);
+        }
+
+        XFree(vi);
+        XFree(fbc);
+
+        if (context == nullptr) {
+            destroy();
+            return false;
+        }
+
+        if (!glXMakeCurrent(display, pixmap, context)) {
+            destroy();
+            return false;
+        }
+
+        glXMakeCurrent(display, None, nullptr);
+        initialized = true;
+        return true;
+    }
+
+    void resize_window(int /*width*/, int /*height*/) {}
+
+    void destroy() {
+        if (display != nullptr) {
+            glXMakeCurrent(display, None, nullptr);
+            if (pixmap != 0) {
+                glXDestroyPixmap(display, pixmap);
+                pixmap = 0;
+            }
+            if (x_pixmap != 0) {
+                XFreePixmap(display, x_pixmap);
+                x_pixmap = 0;
+            }
+            if (context != nullptr) {
+                glXDestroyContext(display, context);
+                context = nullptr;
+            }
+            XCloseDisplay(display);
+            display = nullptr;
+        }
+        initialized = false;
+    }
+};
+
+class GlxContextScope {
+public:
+    explicit GlxContextScope(const GlxContext& ctx)
+        : display_(ctx.display),
+          drawable_(ctx.pixmap),
+          bound_(ctx.display != nullptr && ctx.initialized &&
+                 ctx.pixmap != 0 && ctx.context != nullptr &&
+                 glXMakeCurrent(ctx.display, ctx.pixmap, ctx.context)) {}
+
+    ~GlxContextScope() {
+        if (bound_) {
+            glXMakeCurrent(display_, None, nullptr);
+        }
+    }
+
+    explicit operator bool() const { return bound_; }
+
+    GlxContextScope(const GlxContextScope&) = delete;
+    GlxContextScope& operator=(const GlxContextScope&) = delete;
+    GlxContextScope(GlxContextScope&&) = delete;
+    GlxContextScope& operator=(GlxContextScope&&) = delete;
+
+private:
+    Display* display_;
+    GLXDrawable drawable_;
+    bool bound_;
+};
+
+#endif  // __linux__
+
 #if AURADSP_PM_HAS_GL_PLATFORM
 #if defined(_WIN32)
 using PlatformGlContext = WglContext;
 using PlatformGlContextScope = WglContextScope;
-#else
+#elif defined(__ANDROID__)
 using PlatformGlContext = EglContext;
 using PlatformGlContextScope = EglContextScope;
+#elif defined(__linux__)
+using PlatformGlContext = GlxContext;
+using PlatformGlContextScope = GlxContextScope;
 #endif
 #endif
 
@@ -382,6 +540,17 @@ struct FboGl {
         fbo_rb = glFramebufferRenderbuffer;
         del_rb = glDeleteRenderbuffers;
         check_fbo = glCheckFramebufferStatus;
+#elif defined(__linux__)
+        gen_fbo = reinterpret_cast<GlGenFramebuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glGenFramebuffers")));
+        bind_fbo = reinterpret_cast<GlBindFramebufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glBindFramebuffer")));
+        fbo_texture = reinterpret_cast<GlFramebufferTexture2DFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glFramebufferTexture2D")));
+        del_fbo = reinterpret_cast<GlDeleteFramebuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glDeleteFramebuffers")));
+        gen_rb = reinterpret_cast<GlGenRenderbuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glGenRenderbuffers")));
+        bind_rb = reinterpret_cast<GlBindRenderbufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glBindRenderbuffer")));
+        rb_storage = reinterpret_cast<GlRenderbufferStorageFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glRenderbufferStorage")));
+        fbo_rb = reinterpret_cast<GlFramebufferRenderbufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glFramebufferRenderbuffer")));
+        del_rb = reinterpret_cast<GlDeleteRenderbuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glDeleteRenderbuffers")));
+        check_fbo = reinterpret_cast<GlCheckFramebufferStatusFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glCheckFramebufferStatus")));
 #else
         gen_fbo = reinterpret_cast<GlGenFramebuffersFn>(wglGetProcAddress("glGenFramebuffers"));
         bind_fbo = reinterpret_cast<GlBindFramebufferFn>(wglGetProcAddress("glBindFramebuffer"));
