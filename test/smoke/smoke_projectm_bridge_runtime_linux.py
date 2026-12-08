@@ -163,10 +163,15 @@ def main():
         rc = lib.auradsp_projectm_load_preset(handle, good.encode("utf-8"))
         check(rc == 0, f"合法 .milk 加载返回 0（实得 {rc}）")
         bad = os.path.join(tmp, "corrupt.milk")
-        with open(bad, "w", encoding="utf-8") as f:
-            f.write("this is not a milk preset at all [[[")
+        with open(bad, "wb") as f:
+            # 与 Windows 版同款二进制垃圾：纯文本行会被 projectM 的
+            # 宽容解析器逐行忽略、误判为合法空预设（Linux 实测 rc=0），
+            # 含 NUL 的二进制内容才真正触发加载失败回调。
+            f.write(b"\x89PNG not a preset \x00\x01\x02" * 16)
         rc = lib.auradsp_projectm_load_preset(handle, bad.encode("utf-8"))
         check(rc == -3, f"损坏 .milk 加载返回 -3（实得 {rc}）")
+        rc = lib.auradsp_projectm_load_preset(handle, good.encode("utf-8"))
+        check(rc == 0, f"损坏后重新加载合法预设返回 0（实得 {rc}）")
 
     rc = lib.auradsp_projectm_resize(handle, 160, 120)
     check(rc == 0, f"resize 返回 0（实得 {rc}）")
@@ -191,4 +196,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    sys.stdout.flush()
+    # 桥的渲染线程是进程级 detached 单例，解释器退出阶段会与 GLX/
+    # mesa 静态析构相撞（Linux 实测：检查全跑完后进程挂死在退出路
+    # 径，须 timeout 杀）。结果已落盘打印，直接 _exit 交还退出码。
+    os._exit(rc)
