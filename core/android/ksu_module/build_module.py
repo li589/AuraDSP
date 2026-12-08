@@ -2,10 +2,15 @@
 """build_module.py — package the AuraDSP KSU module zip.
 
 Inputs:  ksu_module/ (module skeleton) + ../hal/effect/build/libauradsp_effect.so
-Output:  ksu_module/out/auradsp_effect_v<ver>.zip
+Output:  ksu_module/out/AuaraDSP_Engine_v<ver>.zip
 
-Install: adb push out/auradsp_effect_v*.zip /data/local/tmp/
-         su -c 'ksud module install /data/local/tmp/auradsp_effect_v*.zip'
+版本双线规范（docs/10-架构/版本双线规范-2026-12-08.md）：
+本模块走独立版本线，与 Win/Linux/Android App 的主线版本解耦。
+version / versionCode 由 module.prop 读取，文件名自动生成为
+AuaraDSP_Engine_v{version}.zip（例如 0.1.0 -> AuaraDSP_Engine_v0.1.0.zip）。
+
+Install: adb push out/AuaraDSP_Engine_v*.zip /data/local/tmp/
+         su -c 'ksud module install /data/local/tmp/AuaraDSP_Engine_v*.zip'
 Reboot to activate (post-fs-data.sh runs before audio services start).
 
 The .so is stripped at packaging time (the build keeps symbols for addr2line).
@@ -124,7 +129,9 @@ def main() -> int:
         shutil.copy2(SO_SRC, so_dst)
         print("[pkg] WARN: llvm-strip not found, packaging unstripped .so")
 
-    zip_path = os.path.join(OUT, f"auradsp_effect_{ver}_code{code}.zip")
+    # 双线版本规范：文件名只带版本号，不带 code（模块名 AuraDSP Engine）。
+    # 老格式 auradsp_effect_<ver>_code<code>.zip 已废弃。
+    zip_path = os.path.join(OUT, f"AuaraDSP_Engine_v{ver}.zip")
     if os.path.exists(zip_path):
         os.remove(zip_path)
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
