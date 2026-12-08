@@ -62,8 +62,14 @@ def _build_projectm() -> None:
         _run(["bash", str(script)], ROOT, "libprojectM SDK")
     if not (PM_SDK_INSTALL / "include" / "projectM-4" / "core.h").exists():
         raise die(f"libprojectM SDK 头文件缺失: {PM_SDK_INSTALL}/include/projectM-4/core.h")
+    # RUNPATH 必须钉 $ORIGIN：桥与 libprojectM 在 bundle lib/ 同目录
+    # 并置，不钉时 CMake 会把 SDK 安装目录的绝对路径写进构建 rpath，
+    # 产物在本机能跑、到用户机器找不到 libprojectM-4.so.4（P4 审计
+    # 实测踩中）。BUILD_WITH_INSTALL_RPATH 让原地产物直接带安装 rpath。
     _run(["cmake", "-S", str(PM_BRIDGE_SRC), "-B", str(PM_BRIDGE_BUILD),
           "-DCMAKE_BUILD_TYPE=Release",
+          "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+          "-DCMAKE_INSTALL_RPATH=$ORIGIN",
           "-DAURADSP_BUILD_PROJECTM_BRIDGE=ON",
           f"-DAURADSP_PROJECTM_ROOT={PM_SDK_INSTALL}"],
          ROOT, "projectM bridge configure")
