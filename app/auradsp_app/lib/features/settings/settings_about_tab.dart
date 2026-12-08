@@ -209,12 +209,24 @@ List<Widget> buildAboutTab(BuildContext context, AppModel model) {
           InkWell(
             onTap: () => _openAboutLink(context, model, l, project.url),
             borderRadius: BorderRadius.circular(14),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.open_in_new_rounded,
-                size: 14,
-                color: p.textDim,
+            child: ConstrainedBox(
+              constraints: context.usesTouchInput
+                  ? const BoxConstraints(
+                      minWidth: AuraTouchTargets.iconButton,
+                      minHeight: AuraTouchTargets.iconButton,
+                    )
+                  : const BoxConstraints(),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.open_in_new_rounded,
+                    size: 14,
+                    color: p.textDim,
+                  ),
+                ),
               ),
             ),
           ),

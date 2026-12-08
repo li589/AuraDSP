@@ -506,14 +506,49 @@ class _AndroidModeCard extends StatefulWidget {
 
 class _AndroidModeCardState extends State<_AndroidModeCard> {
   late String _family;
+  late String _lastAudioMode;
 
   AppModel get model => widget.model;
 
   @override
   void initState() {
     super.initState();
-    _family = AndroidProcessingMode.fromId(model.audioMode)?.family ??
+    _lastAudioMode = model.audioMode;
+    _family = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
         AndroidProcessingMode.familyRootless;
+    model.addListener(_onModelChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AndroidModeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.model != widget.model) {
+      oldWidget.model.removeListener(_onModelChanged);
+      widget.model.addListener(_onModelChanged);
+    }
+    _syncFamilyFromModel(notify: false);
+  }
+
+  @override
+  void dispose() {
+    model.removeListener(_onModelChanged);
+    super.dispose();
+  }
+
+  void _onModelChanged() => _syncFamilyFromModel(notify: true);
+
+  void _syncFamilyFromModel({required bool notify}) {
+    if (model.audioMode == _lastAudioMode) return;
+    _lastAudioMode = model.audioMode;
+    final nextFamily = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
+        AndroidProcessingMode.familyRootless;
+    if (nextFamily != _family) {
+      if (notify && mounted) {
+        setState(() => _family = nextFamily);
+      } else {
+        _family = nextFamily;
+      }
+    }
   }
 
   void _pickFamily(String family) {
@@ -600,7 +635,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
           // 用 Wrap 两列排布：窄屏不挤，第三枚自动换到下一行。
           LayoutBuilder(
             builder: (ctx, box) {
-              final tileW = (box.maxWidth - AuraSpace.xs) / 2;
+              final tileW = math.max(0.0, (box.maxWidth - AuraSpace.xs) / 2);
               return Wrap(
                 spacing: AuraSpace.xs,
                 runSpacing: AuraSpace.xs,
