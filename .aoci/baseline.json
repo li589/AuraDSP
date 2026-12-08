@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-08T09:23:11Z",
+  "updated_at": "2026-12-08T09:38:37Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -257,15 +257,15 @@
     },
     ".gitignore": {
       "role": "index",
-      "sha256": "b9dcfe78a25ef7a3d02011913d83b66c770ce46bfd57a83ad34b099b73b48392",
-      "size": 4283,
-      "normalized_sha256": "379e6090260960dd24a1345992ac7b02470be0e502671890e6faea5a0fa51ab1"
+      "sha256": "a45406f806eaa9976c8158d3ed1e581a638e8e7677d70fe4a2eb2a74778e887c",
+      "size": 4494,
+      "normalized_sha256": "e05f4e1f7d0367294d6fa33e86c8a6d0ac58396665450b654cd436575f5a5019"
     },
     "AGENT.md": {
       "role": "index",
-      "sha256": "bac2870d55d0c17a70dc4d733d2fa59349d384d9ac8cf4f988ba2a01d32797eb",
-      "size": 25142,
-      "normalized_sha256": "cf204ede3a3dcd30367b7f1c19d422503560960f11173c0afc6dcbaa558ca294"
+      "sha256": "1d16436177d62ab8945388c1cb54091b81140114dd2ea244353ef4a3d2e2de06",
+      "size": 25824,
+      "normalized_sha256": "afc7fdbbfba4dcad1db4af24470f141d06dbc213af0f531d44cdd095629dd6cc"
     },
     "AGENTS.md": {
       "role": "index",
@@ -305,9 +305,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "90ca4ce205c62b4ea7b128ca8e986746159dcc6648a97af7541e1211b252a8d5",
-      "size": 832247,
-      "normalized_sha256": "90ca4ce205c62b4ea7b128ca8e986746159dcc6648a97af7541e1211b252a8d5"
+      "sha256": "940825af5e0f34d4a9be6da822afc1d3848411a1b77749c62f2aec5827a712ad",
+      "size": 832672,
+      "normalized_sha256": "940825af5e0f34d4a9be6da822afc1d3848411a1b77749c62f2aec5827a712ad"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -6356,9 +6356,9 @@
     },
     "docs/00-总览/项目架构与开发规范.md": {
       "role": "index",
-      "sha256": "5e521cd31923c441be3235e15a4146cf10ff6e61e96221ff067e6b60c2a9e1fb",
-      "size": 47745,
-      "normalized_sha256": "64eb93798629de3ff4c1c230f3f20986a0601af1a3a71769cf420f9782861d88"
+      "sha256": "9cb670e6fb5f75ed796210ecac325b33e7c1484f9cefc6d253cc1ea50df84504",
+      "size": 47866,
+      "normalized_sha256": "a0b15aa9d4a26bfa1a9bea59543a27b7def3826dd73de99e5b817830bd279dcb"
     },
     "docs/10-架构/APO插件托管与安装借鉴及文件类中转计划书-2026-11-10.md": {
       "role": "index",

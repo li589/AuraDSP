@@ -40,6 +40,7 @@
 | `tools/` | **开发辅助工具与小组件**：`bin/push_via_api.py`、`probe/gen_test_irs.py`、`probe/diag_rail_icons.py`、`probe/bench_effects.py` 等；另有 `resource_pipeline/`（资源打包）与 `calibration/`（校准转换） | 纯工具性质，不包含测试用例；`probe/` 为一次性探针、`archive/` 为过程产物，均不进门禁 |
 | `docs/` | 架构方案、UI 设计规范、决策记录 (ADR)、阶段报告；含 `参考技术手册/`（第三方 PDF 手册本地只读区，约 220MB，仅 README 清单入库） | 方案先行，设计更新后必须同步文档；参考手册区只读，禁改禁搬，规则见 `docs/参考技术手册/README.md` |
 | `.ai/` | **AI 自治沉淀区**：`.ai/memory/`（**项目记忆唯一入库真相源**：`MEMORY.md` 长期范式 + `YYYY-MM-DD.md` 当日过程）、`.ai/rules/`（硬规则与 UI 设计规范） | 各类智能体共享知识，无需人工介入。**注意**：`.workbuddy/memory/` 被 `.gitignore` 忽略、跨智能体不可见，只能当热副本，阶段结束必须搬迁合并到 `.ai/memory/`（规则见 `.ai/README.md` 记忆分工） |
+| `.tmp/` | **临时与缓存工作区**：构建日志、一次性脚本输出、调试采样，以及**非项目主线任务**的草稿与中间产物；子目录按需自建（如 `irtest/`） | **会不时整体清理**——内容随时可丢，禁止存放唯一副本或需要入库的成果；已由 `.gitignore`（`.tmp/`）忽略。**不得在仓库内另建其它缓存/临时目录**（`tmp/`、`cache/`、`scratch/` 等一律不收）；**不得把文件、代码或临时目录放到桌面、用户主目录或仓库外**。所有临时产物只落 `.tmp/`；需要留档的结论走 `test/date/<日期>/<task>/outputs/`（`work/` 放过程产物，已被忽略） |
 
 ---
 
