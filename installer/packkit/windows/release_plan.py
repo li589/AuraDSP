@@ -122,23 +122,17 @@ class WindowsPlan:
         self._verify_projectm_bridge()
 
     def _verify_projectm_bridge(self) -> None:
-        # projectM bridge (MilkDrop native rendering) is an optional
-        # payload gated on AURADSP_PROJECTM_SDK in the build script.
-        # Without this check a release could silently ship without
-        # it: unset variable -> one dark-gray skip line in a long
-        # build log. Set-but-missing is a hard failure (the operator
-        # asked for the bridge and the build claimed success).
-        import os
+        # projectM 桥是发行必需件（PM-NORM-1）：build_windows.ps1 经
+        # packkit/windows/projectm.py 自 vendor 构建并落 staging；
+        # 这里是编排层的兜底复验——桥对缺一即拒绝发行，不再有
+        # 「未设环境变量则警告放行」的降级路径。
         bridge = paths.STAGING_DIR / "auradsp_projectm_bridge.dll"
-        if os.environ.get("AURADSP_PROJECTM_SDK"):
-            if not bridge.is_file():
-                raise die("AURADSP_PROJECTM_SDK 已设置，但 staging 里没有 "
-                          "auradsp_projectm_bridge.dll — 桥构建未产出，"
-                          "拒绝带病发行（查 build_windows 输出）")
-            log("projectM 桥已确认在 staging 内")
-        else:
-            log("警告: 未设置 AURADSP_PROJECTM_SDK — 本次发行不含 "
-                "MilkDrop 原生渲染（App 自动回落程序化样式）")
+        core = paths.STAGING_DIR / "projectM-4.dll"
+        missing = [p.name for p in (bridge, core) if not p.is_file()]
+        if missing:
+            raise die("staging 缺 projectM 必需件: " + ", ".join(missing) +
+                      " — 桥构建未产出，拒绝带病发行（查 build_windows 输出）")
+        log("projectM 桥已确认在 staging 内")
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,

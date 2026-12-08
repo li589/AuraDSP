@@ -541,71 +541,24 @@ else {
     Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
 }
 
-# projectM 桥（可选件）：环境变量 AURADSP_PROJECTM_SDK 指向
-# libprojectM 安装 SDK 时，构建桥并把 auradsp_projectm_bridge.dll
-# 与 projectM-4.dll 放进 staging 根（与主程序同目录，符合 DLL
-# 落点规矩），MilkDrop 原生渲染随包可用。SDK 缺失或构建失败时
-# 仅警告跳过——App 无桥时自动回落程序化样式，不阻断发行。
-$PmSdk = $env:AURADSP_PROJECTM_SDK
-if ($PmSdk -and (Test-Path (Join-Path $PmSdk "lib\projectM-4.lib"))) {
-    Write-Host "  构建 projectM 桥 (SDK: $PmSdk)..."
-    $PmSrc = Join-Path $ProjectRoot "core\desktop\visualizer\projectm_bridge"
-    $PmBuild = Join-Path $ProjectRoot "build\projectm-bridge"
-    $PmBridgeDll = Join-Path $PmBuild "Release\auradsp_projectm_bridge.dll"
-    # Freshness guard: the build tree persists across runs, so a
-    # failed build would otherwise leave a previous DLL in place
-    # and Test-Path below would stage it as this run's product
-    # (the repo's known stale-staging accident pattern). Delete
-    # the target first and check BOTH cmake exit codes.
-    if (Test-Path $PmBridgeDll) { Remove-Item $PmBridgeDll -Force }
-    $PmBuildRc = 1
-    cmake -S $PmSrc -B $PmBuild -G "Visual Studio 18 2026" -A x64 -DAURADSP_BUILD_PROJECTM_BRIDGE=ON -DAURADSP_PROJECTM_ROOT=$PmSdk | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        cmake --build $PmBuild --config Release -j 4 | Out-Null
-        $PmBuildRc = $LASTEXITCODE
-    }
-    $PmCoreDll = Join-Path $PmSdk "bin\projectM-4.dll"
-    if ($PmBuildRc -eq 0 -and (Test-Path $PmBridgeDll) -and (Test-Path $PmCoreDll)) {
-        Copy-Item $PmBridgeDll $DistPortable -Force
-        Copy-Item $PmCoreDll $DistPortable -Force
-        # 落地核对：复制后必须真的在 dist 里，否则等于"以为打了、其实没打"。
-        $PmStagedBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
-        $PmStagedCore = Join-Path $DistPortable "projectM-4.dll"
-        if ((Test-Path $PmStagedBridge) -and (Test-Path $PmStagedCore)) {
-            Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
-        }
-        else {
-            Write-Host "  -> 错误: projectM 桥复制后未见于 dist (bridge=$(Test-Path $PmStagedBridge) core=$(Test-Path $PmStagedCore))，MilkDrop 将回落程序化样式" -ForegroundColor Red
-        }
-    }
-    else {
-        Write-Host "  -> 警告: projectM 桥构建未产出 (cmake.rc=$PmBuildRc bridge=$(Test-Path $PmBridgeDll) core=$(Test-Path $PmCoreDll))，包内无 MilkDrop 原生渲染" -ForegroundColor DarkYellow
-    }
+# projectM 桥（发行必需件，PM-NORM-1）：编排归 installer/packkit——
+# packkit/windows/projectm.py 自 vendor 源码构建 libprojectM SDK
+# 并构建桥、把桥对落进 staging。失败即 throw 中止构建，不再有
+# 「未设环境变量就跳过、包里没有 MilkDrop 也照常发行」的降级
+# 路径（规范见 installer/docs/07 §8.5）。
+# 先清 staging 里的旧桥对，防上一轮产物冒充本轮（老事故口径）。
+foreach ($f in @("auradsp_projectm_bridge.dll", "projectM-4.dll", "projectM-3.dll")) {
+    $stale = Join-Path $DistPortable $f
+    if (Test-Path $stale) { Remove-Item $stale -Force }
 }
-else {
-    # 未构建 projectM 桥时必须清掉 dist 里的残留（2026-12-07）。
-    #
-    # 此前只删 build 树里的 DLL，dist 里上一次构建留下的
-    # auradsp_projectm_bridge.dll 会一直躺在那儿——表现为「桥在、核心库
-    # projectM-4.dll 不在」的半套状态：桥加载时找 libprojectM 失败，
-    # MilkDrop 回落程序化样式，而包目录看起来又"有桥"，排查时极易误判
-    # 成运行时问题。用户实测就撞上了这个（桥文件 17:59，本次构建 23:07）。
-    $StaleBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
-    $StaleCore4 = Join-Path $DistPortable "projectM-4.dll"
-    $StaleCore3 = Join-Path $DistPortable "projectM-3.dll"
-    foreach ($f in @($StaleBridge, $StaleCore4, $StaleCore3)) {
-        if (Test-Path $f) {
-            Remove-Item $f -Force
-            Write-Host "  -> 清理残留: $(Split-Path $f -Leaf)" -ForegroundColor DarkYellow
-        }
-    }
-    if (-not $PmSdk) {
-        Write-Host "  -> 跳过 projectM 桥: 未设置 AURADSP_PROJECTM_SDK，MilkDrop 将回落程序化样式" -ForegroundColor DarkYellow
-    }
-    else {
-        Write-Host "  -> 跳过 projectM 桥: SDK 缺少 lib\projectM-4.lib (SDK=$PmSdk)" -ForegroundColor DarkYellow
-    }
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw "projectM 构建需要 python，未找到——发行必需件，中止构建"
 }
+python "$ProjectRoot\installer\packkit\windows\projectm.py" $DistPortable
+if ($LASTEXITCODE -ne 0) {
+    throw "projectM 构建失败（发行必需件）——查上方 [projectm] 输出，中止构建"
+}
+Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
 # 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起
