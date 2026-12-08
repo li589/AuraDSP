@@ -590,14 +590,12 @@ IconData _getAudioDeviceIcon(String name, {required bool isRender}) {
   if (lower.contains('headphone') ||
       lower.contains('headset') ||
       lower.contains('耳机') || // l10n-ignore: 设备名匹配关键词
-      lower.contains('耳麦')) {
-    // l10n-ignore: 设备名匹配关键词
+      lower.contains('耳麦')) { // l10n-ignore: 设备名匹配关键词
     return Icons.headphones_outlined;
   }
   if (lower.contains('speaker') ||
       lower.contains('扬声器') || // l10n-ignore: 设备名匹配关键词
-      lower.contains('喇叭')) {
-    // l10n-ignore: 设备名匹配关键词
+      lower.contains('喇叭')) { // l10n-ignore: 设备名匹配关键词
     return Icons.speaker_outlined;
   }
   return Icons.volume_up_outlined;
