@@ -158,6 +158,10 @@ class ProjectMNativeBridge
   Pointer<Uint8>? _pixelBuffer;
   int _pixelBufferBytes = 0;
 
+  /// 复用的 PCM 暂存缓冲（2026-12-08）：见 [feedPcm]。
+  Pointer<Float>? _pcmBuffer;
+  int _pcmBufferLength = 0;
+
   ProjectMNativeBridge({this.creator});
 
   /// VIZ-10 可测缝：以脚本化假 FFI 替身 request/read 两函数并置
@@ -491,21 +495,27 @@ class ProjectMNativeBridge
       return;
     }
     final frames = pcmFrames.length ~/ channels;
-    final pcm = calloc<Float>(pcmFrames.length);
-    try {
-      for (var i = 0; i < pcmFrames.length; i++) {
-        pcm[i] = pcmFrames[i];
-      }
-      final result = _feed(_handle, pcm, frames, channels);
-      if (result != 0 && !_feedFailureLogged) {
-        _feedFailureLogged = true;
-        DebugTrace.instance.log(
-          'projectm',
-          'pcm.feed_failed: rc=$result frames=$frames channels=$channels',
-        );
-      }
-    } finally {
-      calloc.free(pcm);
+    /* Reusable PCM staging buffer (2026-12-08): this runs at the 30 Hz
+     * visualizer tick, and the bridge copies the samples into its own queue
+     * before returning, so one buffer per geometry is enough. */
+    var pcm = _pcmBuffer;
+    if (pcm == null || _pcmBufferLength != pcmFrames.length) {
+      final previous = _pcmBuffer;
+      pcm = calloc<Float>(pcmFrames.length);
+      _pcmBuffer = pcm;
+      _pcmBufferLength = pcmFrames.length;
+      if (previous != null) calloc.free(previous);
+    }
+    for (var i = 0; i < pcmFrames.length; i++) {
+      pcm[i] = pcmFrames[i];
+    }
+    final result = _feed(_handle, pcm, frames, channels);
+    if (result != 0 && !_feedFailureLogged) {
+      _feedFailureLogged = true;
+      DebugTrace.instance.log(
+        'projectm',
+        'pcm.feed_failed: rc=$result frames=$frames channels=$channels',
+      );
     }
   }
 
@@ -593,6 +603,11 @@ class ProjectMNativeBridge
     _pixelBuffer = null;
     _pixelBufferBytes = 0;
     if (buffer != null) calloc.free(buffer);
+    // Release the reused PCM staging buffer (see _pcmBuffer).
+    final pcmBuffer = _pcmBuffer;
+    _pcmBuffer = null;
+    _pcmBufferLength = 0;
+    if (pcmBuffer != null) calloc.free(pcmBuffer);
     _library = null;
   }
 }

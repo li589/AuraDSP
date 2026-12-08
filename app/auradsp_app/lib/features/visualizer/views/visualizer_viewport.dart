@@ -227,13 +227,16 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   );
 
   List<double> _synthesizePcmFromWaveform() {
-    final wl = widget.waveformSynth.waveL;
-    final wr = widget.waveformSynth.waveR;
-    const count = WaveformSynthesizer.pointCount;
-    for (var i = 0; i < count; i++) {
-      _synthPcmBuffer[i * 2] = wl[i].clamp(-1.0, 1.0);
-      _synthPcmBuffer[i * 2 + 1] = wr[i].clamp(-1.0, 1.0);
-    }
+    // 2026-12-08：改用合成器的连续 PCM 时间轴，而不是直接复制屏幕波形。
+    //
+    // 旧实现把 waveL/waveR（单周期空间快照）整块当 PCM 喂给 projectM。
+    // 那是一个"横向姿态曲线"，首尾只是视觉上相接，作为音频流每帧重复
+    // 播放会呈现为一段固定波形在循环——用户实报的"原始波形动画一直在
+    // 循环放"正是这个。fillPcm 沿独立时间轴连续推进，块间相位无缝。
+    widget.waveformSynth.fillPcm(
+      _synthPcmBuffer,
+      WaveformSynthesizer.pointCount,
+    );
     return _synthPcmBuffer;
   }
 
