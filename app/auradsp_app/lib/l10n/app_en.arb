@@ -596,7 +596,7 @@
   "linuxModeSystem": "System",
   "linuxModeVirtual": "Virtual",
   "linuxModeDriver": "Kernel driver",
-  "linuxModeHint": "System: local output. Virtual: other apps play into the AuraDSP virtual device. Kernel driver: route audio through the snd-aloop loopback card.",
+  "linuxModeHint": "System: audio played inside this app (files/test tones) is processed and sent to your output — it does not capture other applications. Virtual: other apps play into the AuraDSP virtual device, get processed, then play back to the system. Kernel driver: routing through the snd-aloop loopback card (the kernel module must be loaded first).",
   "linuxDriverMissingHint": "The snd-aloop kernel module is not loaded. Run: sudo modprobe snd-aloop index=2 enable=1 in a terminal, then select the kernel driver mode again.",
   "linuxVirtualReadyHint": "Virtual device auradsp_virtual is ready: pick it as the output device in other apps to route them through AuraDSP.",
   "linuxCaptureInactiveHint": "Capture pipeline is not up: the PulseAudio server is unavailable or the capture source is missing.",
