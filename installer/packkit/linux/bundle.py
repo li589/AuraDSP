@@ -35,7 +35,7 @@ _HINTS = {
     "lib/auradsp_projectm_bridge.so": "bundle 缺 projectM 桥 "
                            "auradsp_projectm_bridge.so（用 pack.sh --build 构建）",
     "lib/libprojectM-4.so.4": "bundle 缺 libprojectM 核心库 "
-                           "libprojectM-4.so.4（先跑 tools/linux/build_projectm_sdk.sh）",
+                           "libprojectM-4.so.4（用 pack.sh --build 自 vendor 构建 SDK）",
 }
 
 
