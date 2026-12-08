@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-08T09:01:19Z",
+  "updated_at": "2026-12-08T09:23:11Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -305,9 +305,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "be7cb790e0daf7989bcfac921e614a8c4f1afba7304ce1b4fb9882d1d2515c02",
-      "size": 832053,
-      "normalized_sha256": "be7cb790e0daf7989bcfac921e614a8c4f1afba7304ce1b4fb9882d1d2515c02"
+      "sha256": "90ca4ce205c62b4ea7b128ca8e986746159dcc6648a97af7541e1211b252a8d5",
+      "size": 832247,
+      "normalized_sha256": "90ca4ce205c62b4ea7b128ca8e986746159dcc6648a97af7541e1211b252a8d5"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -10046,9 +10046,9 @@
     },
     "installer/docs/01_distribution_architecture.md": {
       "role": "index",
-      "sha256": "3e7ea07eb046956282173a1547c0d0b21d15ca6f52c855c54731be073c0e980e",
-      "size": 16310,
-      "normalized_sha256": "a5d3919014937bf8661907f55e2dbab6a5728b38ea6f3599f0e973cb914fdb76"
+      "sha256": "963eded66d733f102c0b7d1d8c6fee29ea8835dd99c0cd82212a890f86fa1cc2",
+      "size": 16788,
+      "normalized_sha256": "17a36fa86cfdc4d5983c43c26e673ab367b1ae113b7e59809a29d40f99151c45"
     },
     "installer/docs/02_windows_installer_design.md": {
       "role": "index",
@@ -11050,9 +11050,9 @@
     },
     "promo-site/assets/js/docs-extra.js": {
       "role": "index",
-      "sha256": "79b153386ef2f19bd1d52a088f42264c4bb07ca191fa8af82e9b0286d291fa03",
-      "size": 58218,
-      "normalized_sha256": "79b153386ef2f19bd1d52a088f42264c4bb07ca191fa8af82e9b0286d291fa03"
+      "sha256": "1ca202f8d42615d42b5355254e48d51dd2b728779653c3e39fd582f90c7a1596",
+      "size": 58243,
+      "normalized_sha256": "1ca202f8d42615d42b5355254e48d51dd2b728779653c3e39fd582f90c7a1596"
     },
     "promo-site/assets/js/product.js": {
       "role": "index",
@@ -11074,9 +11074,9 @@
     },
     "promo-site/assets/js/site.js": {
       "role": "index",
-      "sha256": "22205a8686d8b012906335c190656c94e8128d76994a3fbe587aa3e8bf057421",
-      "size": 140510,
-      "normalized_sha256": "22205a8686d8b012906335c190656c94e8128d76994a3fbe587aa3e8bf057421"
+      "sha256": "52bcebfeac37d822bf30b325bb151199814a9a10c00e64c2a7736047e831244b",
+      "size": 140649,
+      "normalized_sha256": "52bcebfeac37d822bf30b325bb151199814a9a10c00e64c2a7736047e831244b"
     },
     "promo-site/assets/vendor/three/LICENSE": {
       "role": "index",
@@ -11104,9 +11104,9 @@
     },
     "promo-site/index.html": {
       "role": "index",
-      "sha256": "5a40613d3121efaaf32a94eea79fc5cad58af918386c9aeda3e45575745b633d",
-      "size": 53844,
-      "normalized_sha256": "9f205f2a9eb712307089a6b2d7e8d76b9a5e573274a8ca8cdf857393689c8a88"
+      "sha256": "e82727ada1dc6b4f22ab660176fef400734e8bb06bd4f6eb633017093aec4dd7",
+      "size": 53865,
+      "normalized_sha256": "1e56ac59449049c7234c387db9ddc401042ab976ac9c5c4e408cdd6acb479ea9"
     },
     "promo-site/promo-site-old.tar.gz": {
       "role": "index",
