@@ -36,9 +36,9 @@ import 'visualizer_db_scale.dart';
 /// 让光栅线程落后、GPU 表面排队（实测可视化页可涨到 2GB+）。
 /// 动态层画笔：只承载随时间/频谱变化的主视效（频谱柱、波形、粒子等）。
 ///
-/// 2026-11-06（P2-1）：静态内容（烘焙氛围位图 + 网格基底）已上移到
-/// [_StaticLayerPainter] 的独立缓存层；静态内容在**另一个**
-/// RepaintBoundary 里，因此它的光栅缓存与动态层互不影响。
+/// 2026-11-06（P2-1）：静态内容（网格基底 + 风格 backdrop）上移到
+/// [_StaticGridLayerPainter] 的独立缓存层；它和氛围层（[_AmbienceLayerPainter]）
+/// 都在**另一个** RepaintBoundary 之外/之内分层存在，因此光栅缓存与动态层互不影响。
 ///
 /// 2026-12-08：动态层不再自挂 `RepaintBoundary`/`willChange`——见
 /// [VisualizerCanvasViewport] 内 paintLayer 处的修复说明（Impeller 会为
@@ -71,48 +71,63 @@ class _CompositeVisualizerPainter extends CustomPainter {
   }
 }
 
-/// 静态层画笔：风格基底 + 矢量氛围层（10 Hz 独立节流） + 网格基底。
-/// 三者都与高频音频柱无关（基底只在风格/调色板变化时重建，氛围层 10 Hz 慢动，
-/// 网格只在风格/调色板变化时重建），因此本层允许光栅缓存（`willChange: false`），
-/// 避免 30 Hz 动态层把它一起拖入每帧重绘。
-/// 彻底废除旧版 picture.toImage 异步烘焙位图导致的每秒 10 次大纹理创建与显存雪崩（节省 50~75MB VRAM）。
-class _StaticLayerPainter extends CustomPainter {
-  final CustomPainter? ambience;
-  final ValueListenable<double>? ambienceTime;
+/// 静态层画笔：风格基底（矢量网格 + 自带 backdrop）。
+///
+/// 2026-12-08 拆分：此类**只承载真静态内容**（网格 / 龙卷风暗场 / 星云渐晕）。
+/// 这些内容只随「风格 / 调色板 / 画布尺寸」变化，与时间轴无关，因此这一层
+/// 允许光栅缓存长期驻留——Impeller 的 MSAA 离屏 surface（2042×1294 4× 约
+/// 40MB）可以稳定复用，不会反复申请释放。
+///
+/// 此前它与 [AtmospherePainter]（10Hz 时间驱动）**混在同一层**，并且
+/// `super(repaint: ambienceTime)` 让整层每 100ms 重绘一次：静态网格每次都被
+/// 拖着重画，surface 无法长期驻留。实测表现为有氛围层的风格（频谱柱/示波器/
+/// 相位仪/赛博网格/脉冲星云）比无氛围层的风格（极光/极坐标谐波/流体/霓虹隧道）
+/// 多占 300–400MB。
+///
+/// 氛围层改为独立子树，见 [VisualizerCanvasViewport] 的 paintLayer 结构。
+class _StaticGridLayerPainter extends CustomPainter {
   final CustomPainter? grid;
 
   /// 风格自带的静态基底（如龙卷风的暗场/渐晕）。
   final CustomPainter? backdrop;
 
-  _StaticLayerPainter({
-    this.ambience,
-    this.ambienceTime,
-    this.grid,
-    this.backdrop,
-  }) : super(repaint: ambienceTime);
+  const _StaticGridLayerPainter({this.grid, this.backdrop});
 
   @override
   void paint(Canvas canvas, Size size) {
     final b = backdrop;
     if (b != null) b.paint(canvas, size);
-    final a = ambience;
-    if (a != null) {
-      final at = ambienceTime;
-      if (at != null && a is VisualizerTimeAware) {
-        (a as VisualizerTimeAware).setVisualizerTime(at.value);
-      }
-      a.paint(canvas, size);
-    }
     final g = grid;
     if (g != null) g.paint(canvas, size);
   }
 
   @override
-  bool shouldRepaint(covariant _StaticLayerPainter oldDelegate) =>
+  bool shouldRepaint(covariant _StaticGridLayerPainter oldDelegate) =>
+      oldDelegate.grid != grid || oldDelegate.backdrop != backdrop;
+}
+
+/// 氛围层画笔：星点漂移 / 光晕呼吸等时间驱动内容（10 Hz 节流）。
+/// 单独成层是因为它每帧都变，不能连累同层的静态网格。
+class _AmbienceLayerPainter extends CustomPainter {
+  final CustomPainter ambience;
+  final ValueListenable<double> ambienceTime;
+
+  _AmbienceLayerPainter({required this.ambience, required this.ambienceTime})
+    : super(repaint: ambienceTime);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final a = ambience;
+    if (a is VisualizerTimeAware) {
+      (a as VisualizerTimeAware).setVisualizerTime(ambienceTime.value);
+    }
+    a.paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AmbienceLayerPainter oldDelegate) =>
       oldDelegate.ambience != ambience ||
-      oldDelegate.ambienceTime != ambienceTime ||
-      oldDelegate.grid != grid ||
-      oldDelegate.backdrop != backdrop;
+      oldDelegate.ambienceTime != ambienceTime;
 }
 
 /// 视效主舞台活跃渲染画布视口
@@ -645,44 +660,43 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
             : null;
         final backdropPainter = _backdropFor();
 
-        final bool hasStaticLayer =
-            usesAmbience || gridPainter != null || backdropPainter != null;
+        final bool hasGridLayer =
+            gridPainter != null || backdropPainter != null;
+        final bool hasAmbienceLayer = usesAmbience;
 
-        // 两层分工：静态层（矢量氛围 + 网格基底，允许光栅缓存）在下，
-        // 动态层（主视效）在上。
+        // 三层分工（2026-12-08 拆分，顺序即绘制顺序：底 → 顶）：
+        //   1) 网格/基底层：真静态（仅风格/调色板/尺寸变化），允许光栅缓存
+        //      长期驻留，Impeller 的 40MB 级 MSAA surface 可稳定复用。
+        //   2) 氛围层：10Hz 时间驱动，内容每 tick 都变，单独成层以免拖累第 1 层。
+        //   3) 主视效层：每帧全变，直绘，不挂 boundary（见下方说明）。
         //
-        // 2026-12-08 内存修复（Impeller 离屏层）：动态层此前是
-        //   RepaintBoundary(child: CustomPaint(willChange: true, ...))
-        // 在核显上定位到约 1.2GB 的 PRIVATE 大块，尺寸精确等于
-        // 2042×1294 的 MSAA 4× surface（40.3MB，实测 41MB，比值 1.02），
-        // 且每 2 秒有 11–12 个同尺寸块被销毁重建（churn）。原因是
-        // Impeller 会为**每个 RepaintBoundary 层**建立独立离屏 surface
-        // 做 MSAA；这一层的内容每帧全变，于是 40MB 级 surface 被反复
-        // 申请/释放，分配器又把它们留在工作集里。
-        //
-        // 该 boundary 本身也没有收益：它存在的意义是把"每帧都变的层"
-        // 与"可缓存的静态层"隔离，但静态层已经在**另一个** boundary 里，
-        // 动态层再包一层只是凭空多一张全屏 surface。
-        // 故：去掉这层 boundary，由外层 Stack 直接合成，动态层随静态层
-        // 一起走父级的绘制路径，不再单独分配离屏目标。
+        // 拆分动机见 [_StaticGridLayerPainter] 的注释：此前 1+2 混在一层且
+        // `repaint: ambienceTime`，导致静态网格每 100ms 被拖着重绘一次，
+        // surface 无法驻留，有氛围层的风格比无氛围层的多占 300–400MB。
         final paintLayer = LayoutBuilder(
           builder: (context, constraints) {
             return Stack(
               fit: StackFit.expand,
               children: [
-                if (hasStaticLayer)
+                if (hasGridLayer)
                   RepaintBoundary(
                     child: CustomPaint(
                       isComplex: true,
                       willChange: false,
-                      painter: _StaticLayerPainter(
-                        ambience: ambiencePainter,
-                        ambienceTime: usesAmbience ? _ambienceTime : null,
+                      painter: _StaticGridLayerPainter(
                         grid: gridPainter,
                         backdrop: backdropPainter,
                       ),
                       child: const SizedBox.expand(),
                     ),
+                  ),
+                if (hasAmbienceLayer)
+                  CustomPaint(
+                    painter: _AmbienceLayerPainter(
+                      ambience: ambiencePainter!,
+                      ambienceTime: _ambienceTime,
+                    ),
+                    child: const SizedBox.expand(),
                   ),
                 CustomPaint(
                   painter: _CompositeVisualizerPainter(
