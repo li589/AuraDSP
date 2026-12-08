@@ -48,8 +48,9 @@ def read(path):
 def _behavior_checks():
     """引擎在位时实跑一次：外来平台 / 本平台损坏必须分叉。
 
-    Linux CI 上没有 Windows 引擎 DLL，此时只跑上面的源码审计并显式 SKIP，
-    不把「没跑到」装成「跑过了」。
+    「外来平台」必须相对**当前宿主**选择：ELF 在 Linux 上是本平台，
+    硬编码 Linux ELF 会让 Linux CI 把 isCompatible=true 误判成红灯。
+    宿主引擎产物缺失时只跑源码审计并显式 SKIP，不装成跑过了。
     """
     import ctypes
     import shutil
@@ -77,11 +78,17 @@ def _behavior_checks():
     root = tempfile.mkdtemp(prefix="auradsp_platform_")
     handler = None
     try:
+        host = ("windows" if sys.platform.startswith("win") else
+                "macos" if sys.platform == "darwin" else "linux")
         samples = {
-            "foreign-linux": b"\x7fELF\x02\x01\x01" + b"\x00" * 200,
             "foreign-mac": struct.pack("<I", 0xFEEDFACF) + b"\x00" * 200,
             "broken": b"not-a-binary" + b"\x00" * 100,
         }
+        if host == "linux":
+            # POSIX 宿主上 ELF 是本平台，用 PE 当「外来平台」样例。
+            samples["foreign-win"] = b"MZ" + b"\x00" * 200
+        else:
+            samples["foreign-linux"] = b"\x7fELF\x02\x01\x01" + b"\x00" * 200
         for name, payload in samples.items():
             with open(os.path.join(root, name + ".clap"), "wb") as f:
                 f.write(payload)
@@ -99,18 +106,23 @@ def _behavior_checks():
             if root.lower().replace("\\", "/") in p["path"].lower().replace("\\", "/")
         }
 
-        linux_plugin = items.get("foreign-linux")
-        check("跨平台插件仍被发现（不静默消失）", linux_plugin is not None)
-        if linux_plugin:
-            check("binaryPlatform=linux", linux_plugin["binaryPlatform"] == "linux",
-                  f"实测 {linux_plugin['binaryPlatform']!r}")
+        foreign_name, foreign_platform, foreign_display = (
+            ("foreign-win", "windows", "Windows") if host == "linux"
+            else ("foreign-linux", "linux", "Linux"))
+        foreign = items.get(foreign_name)
+        check("跨平台插件仍被发现（不静默消失）", foreign is not None)
+        if foreign:
+            check(f"binaryPlatform={foreign_platform}",
+                  foreign["binaryPlatform"] == foreign_platform,
+                  f"实测 {foreign['binaryPlatform']!r}")
             check("is64Bit 保持 true（不得谎报 32 位）",
-                  linux_plugin["is64Bit"] is True)
-            check("isCompatible=false", linux_plugin["isCompatible"] is False)
-            check("文案点名 Linux", "Linux" in linux_plugin["errorMessage"],
-                  f"实测 {linux_plugin['errorMessage']!r}")
-            check("文案不提 32 位", "32" not in linux_plugin["errorMessage"],
-                  f"实测 {linux_plugin['errorMessage']!r}")
+                  foreign["is64Bit"] is True)
+            check("isCompatible=false", foreign["isCompatible"] is False)
+            check(f"文案点名 {foreign_display}",
+                  foreign_display in foreign["errorMessage"],
+                  f"实测 {foreign['errorMessage']!r}")
+            check("文案不提 32 位", "32" not in foreign["errorMessage"],
+                  f"实测 {foreign['errorMessage']!r}")
 
         mac_plugin = items.get("foreign-mac")
         check("Mach-O 识别为 macOS",
