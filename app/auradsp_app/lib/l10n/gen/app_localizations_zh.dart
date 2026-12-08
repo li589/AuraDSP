@@ -1539,6 +1539,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get linuxOutputSinkDefault => 'PulseAudio 默认输出';
 
   @override
+  String get linuxSinkChannels => '系统声道布局';
+
+  @override
+  String get linuxSinkChannelsUnknown => '未探测到';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      '此值由 PulseAudio/PipeWire 默认输出决定。要跑多声道内容，请在系统音频设置里把默认输出的配置切到 5.1/7.1 等宽布局；App 会按该宽度协商输出流，不再固定 2.0。';
+
+  @override
   String get linuxCaptureSource => '采集源';
 
   @override

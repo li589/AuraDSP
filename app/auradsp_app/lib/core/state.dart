@@ -536,6 +536,11 @@ class AppModel extends ChangeNotifier {
   bool linuxVirtualSink = false;
   bool linuxDriverLoaded = false;
   String linuxModeNote = '';
+  /// 默认 sink 的真实声道数（2/4/6/8；2026-12-08 补线）。0 = 尚未探测到
+  /// （首启早于首次 linuxstatus），此时能力计算返回 null、由泵的 devCh
+  /// 喂入。它同时是输出流协商宽度的状态侧真值，供声道卡与模式卡展示
+  /// 「系统当前给的是几声道」——此前 Linux 完全无处查看该事实。
+  int linuxDefaultSinkChannels = 0;
   // Batch 1 (B1-T4)：非本地音频设备输出平台（Android）后端状态，避免借用
   // wasapiError 展示误导性的 WASAPI 报错。
   String androidBackendState = '';

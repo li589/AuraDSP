@@ -230,6 +230,15 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
             ],
           ),
+        // 默认 sink 的真实声道宽度（2026-12-08 补线）：此前 Linux 完全
+        // 无处查看系统给的是几声道，用户只能怀疑「是不是只有 2.0」。
+        // 0 = 尚未探测到（首启早于首次状态回推）。
+        _InfoRow(
+          l.linuxSinkChannels,
+          model.linuxDefaultSinkChannels <= 0
+              ? l.linuxSinkChannelsUnknown
+              : fmtChannelLayout(model.linuxDefaultSinkChannels),
+        ),
         if (alsa)
           Row(
             children: [

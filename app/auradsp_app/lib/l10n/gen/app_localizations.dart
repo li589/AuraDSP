@@ -2908,6 +2908,24 @@ abstract class AppLocalizations {
   /// **'PulseAudio 默认输出'**
   String get linuxOutputSinkDefault;
 
+  /// No description provided for @linuxSinkChannels.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统声道布局'**
+  String get linuxSinkChannels;
+
+  /// No description provided for @linuxSinkChannelsUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'未探测到'**
+  String get linuxSinkChannelsUnknown;
+
+  /// No description provided for @linuxSinkChannelsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'此值由 PulseAudio/PipeWire 默认输出决定。要跑多声道内容，请在系统音频设置里把默认输出的配置切到 5.1/7.1 等宽布局；App 会按该宽度协商输出流，不再固定 2.0。'**
+  String get linuxSinkChannelsHint;
+
   /// No description provided for @linuxCaptureSource.
   ///
   /// In zh, this message translates to:

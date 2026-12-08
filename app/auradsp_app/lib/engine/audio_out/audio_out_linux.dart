@@ -29,6 +29,7 @@ import 'package:ffi/ffi.dart';
 import '../debug_log.dart';
 import '../native_library_loader.dart';
 import 'audio_out.dart';
+import 'pulse_context.dart';
 import 'pulse_simple_ffi.dart';
 
 class _PulseLib {
@@ -101,12 +102,31 @@ class PulseAudioOut implements AudioOut {
   @override
   int get sampleRate => _sampleRate;
 
+  /// 协商到的设备声道数（2/4/6/8）。Linux 此前恒钉 2（「多声道留 S5
+  /// 专项」），实测后果是 7.1 文件被当成立体声设备折回、只有前两声道
+  /// 有电平——2026-12-08 vm-linux 实报。现按默认 sink 的真实
+  /// channel map 协商：sink 支持 N ch 就开 N ch 流，文件的多声道才能
+  /// 真正走引擎多声道路径并被听到。
+  ///
+  /// 取值来源优先级：显式 [requestedChannels]（状态层已算好的能力值）
+  /// > 默认 sink 探测值 > 2。
+  int _channels = 2;
   @override
-  int get channels => 2;
+  int get channels => _channels;
 
   int _bufferFrames = 0;
   @override
   int get bufferFrames => _bufferFrames;
+
+  /// 打开流时是否探测 sink 声道（单测可注入固定值绕过 PA）。
+  final int? requestedChannels;
+  final String? device;
+  PulseAudioOut({this.requestedChannels, this.device});
+
+  /// 归一化到引擎合法集 {2,4,6,8}：PulseAudio 能协商任意 ch，但引擎
+  /// `channels.count` 只认这四个值，超出会让钳制器回落到 2。
+  static int _norm(int ch) =>
+      ch >= 8 ? 8 : (ch >= 6 ? 6 : (ch >= 4 ? 4 : 2));
 
   @override
   void init({int? requestedSampleRate}) {
@@ -115,22 +135,40 @@ class PulseAudioOut implements AudioOut {
     final rate = (requestedSampleRate != null && requestedSampleRate > 0)
         ? requestedSampleRate
         : 48000;
-    dbgLog('PULSE init: begin rate=$rate');
+    // 声道协商：显式值优先；否则探默认 sink（探测失败 → 2，不阻断出声）。
+    var ch = 2;
+    if (requestedChannels != null && requestedChannels! > 0) {
+      ch = _norm(requestedChannels!);
+    } else {
+      try {
+        ch = _norm(PulseContextService().defaultSinkChannels());
+      } catch (e, st) {
+        // swallow: 探测失败按立体声开流，出声优先——用户仍可手动改
+        // 声道设置让状态层下发更高的能力值。
+        swallow(e, st);
+        ch = 2;
+      }
+    }
+    dbgLog('PULSE init: begin rate=$rate ch=$ch');
     final spec = malloc<PaSampleSpec>();
     spec.ref.format = paSampleFloat32Le;
     spec.ref.rate = rate;
-    spec.ref.channels = 2;
+    spec.ref.channels = ch;
     final attr = malloc<PaBufferAttr>();
     attr.ref.maxlength = 0xFFFFFFFF; // -1：服务端默认
-    attr.ref.tlength = targetBufferFrames * 2 * 4; // frames * ch * sizeof(f32)
+    attr.ref.tlength = targetBufferFrames * ch * 4; // frames * ch * sizeof(f32)
     attr.ref.prebuf = 0xFFFFFFFF;
     attr.ref.minreq = 0xFFFFFFFF;
     attr.ref.fragsize = 0xFFFFFFFF;
     final name = 'AuraDSP'.toNativeUtf8();
     final streamName = 'Audio Effects'.toNativeUtf8();
+    // 设备名：显式 device 优先（专家模式/指定 sink），否则走默认 sink。
+    final devStr = device?.trim() ?? '';
+    final hasDev = devStr.isNotEmpty;
+    final devPtr = hasDev ? devStr.toNativeUtf8() : nullptr;
     final pErr = malloc<Int32>();
     try {
-      final s = lib._new(nullptr, name, paStreamPlayback, nullptr,
+      final s = lib._new(nullptr, name, paStreamPlayback, devPtr.cast<Utf8>(),
           streamName, spec, nullptr, attr, pErr);
       if (s == nullptr) {
         throw StateError(
@@ -142,11 +180,13 @@ class PulseAudioOut implements AudioOut {
       malloc.free(attr);
       malloc.free(name);
       malloc.free(streamName);
+      if (hasDev) malloc.free(devPtr);
       malloc.free(pErr);
     }
     _sampleRate = rate;
+    _channels = ch;
     _bufferFrames = targetBufferFrames;
-    dbgLog('PULSE init: stream open rate=$rate bufferFrames=$_bufferFrames');
+    dbgLog('PULSE init: stream open rate=$rate ch=$ch bufferFrames=$_bufferFrames');
   }
 
   @override
@@ -184,32 +224,49 @@ class PulseAudioOut implements AudioOut {
       throw StateError('PulseAudioOut.write before init');
     }
     if (frames <= 0) return;
+    final outCh = _channels;
+    final need = frames * outCh;
     if (_stage == null || _stageFrames < frames) {
       if (_stage != null) malloc.free(_stage!);
-      _stage = malloc<Float>(frames * 2);
+      _stage = malloc<Float>(need);
       _stageFrames = frames;
     }
     final stage = _stage!;
-    if (srcCh == 2) {
-      for (var i = 0; i < frames * 2; i++) {
+    if (srcCh == outCh) {
+      // 源宽与设备宽一致：整块直拷（多声道直出，不做任何折叠）。
+      for (var i = 0; i < need && i < src.length; i++) {
         stage[i] = src[i];
       }
-    } else if (srcCh == 1) {
-      for (var i = 0; i < frames; i++) {
-        stage[i * 2] = src[i];
-        stage[i * 2 + 1] = src[i];
+    } else if (outCh == 2) {
+      // 设备只有立体声：多声道下混到 L/R（取 FL/FR，其余丢弃）。
+      // 这是「设备兜不住」的诚实降级，不是把文件折成 2 声道——
+      // 文件的多声道处理仍由引擎按 channels.count 跑。
+      if (srcCh == 1) {
+        for (var i = 0; i < frames; i++) {
+          stage[i * 2] = src[i];
+          stage[i * 2 + 1] = src[i];
+        }
+      } else {
+        for (var i = 0; i < frames; i++) {
+          stage[i * 2] = src[i * srcCh];
+          stage[i * 2 + 1] = src[i * srcCh + 1];
+        }
       }
     } else {
-      // 多声道只取前两声道（与引擎立体声主链口径一致；多声道设备泵
-      // 在 Windows 走桥链路，Linux 多声道留 S5 专项）。
+      // 设备有多声道但源是立体声：FL/FR 落前两声道，其余补零
+      // （环绕静默是正确语义——不复制立体声到环绕，免成伪环绕）。
       for (var i = 0; i < frames; i++) {
-        stage[i * 2] = src[i * srcCh];
-        stage[i * 2 + 1] = src[i * srcCh + 1];
+        stage[i * outCh] = src[i * srcCh];
+        stage[i * outCh + 1] =
+            srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh];
+        for (var c = 2; c < outCh; c++) {
+          stage[i * outCh + c] = 0;
+        }
       }
     }
     final pErr = malloc<Int32>();
     try {
-      final rc = lib._write(_stream, stage.cast(), frames * 2 * 4, pErr);
+      final rc = lib._write(_stream, stage.cast(), need * 4, pErr);
       if (rc < 0) {
         throw StateError(
             'pa_simple_write failed: ${lib.errorText(pErr.value)}');

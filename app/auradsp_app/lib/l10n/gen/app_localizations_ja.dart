@@ -1563,6 +1563,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get linuxOutputSinkDefault => 'PulseAudio の既定出力';
 
   @override
+  String get linuxSinkChannels => 'システムのチャンネル構成';
+
+  @override
+  String get linuxSinkChannelsUnknown => '未検出';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      'この値は PulseAudio/PipeWire の既定出力から取得します。マルチチャンネル再生には、システムの音声設定で既定出力のプロファイルを 5.1/7.1 などに変更してください。アプリは 2.0 固定ではなく、その幅で出力ストリームを交渉します。';
+
+  @override
   String get linuxCaptureSource => 'キャプチャ元';
 
   @override

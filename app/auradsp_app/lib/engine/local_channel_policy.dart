@@ -42,6 +42,23 @@ int clampChannelsToCapability(int want, int cap) {
   return w <= c ? w : c;
 }
 
+/// 声道数 → 习惯布局名（纯函数，可单测）：2→2.0、4→4.0、6→5.1、8→7.1。
+/// 非 {2,4,6,8} 归一到不大于它的合法值再取名，与 [clampChannelsToCapability]
+/// 同口径——UI 与引擎不会对同一数字给两种标签。
+String fmtChannelLayout(int ch) {
+  final c = ch >= 8 ? 8 : (ch >= 6 ? 6 : (ch >= 4 ? 4 : 2));
+  switch (c) {
+    case 8:
+      return '7.1';
+    case 6:
+      return '5.1';
+    case 4:
+      return '4.0';
+    default:
+      return '2.0';
+  }
+}
+
 /// isolate 侧四路同源重派：本地引擎、APO、虚拟 ASIO 参数块与活动桥。
 /// 只传播能力钳制后的生效值；[userChCount] 原值由调用方保留。
 void dispatchChannelsToCapability({

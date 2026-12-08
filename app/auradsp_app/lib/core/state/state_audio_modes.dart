@@ -301,6 +301,14 @@ extension AudioModesState on AppModel {
   ///   （isolate 起桥预置）；
   /// - auto：null。
   int? _capabilityChForMode() {
+    // Linux（2026-12-08 vm-linux 实报补线）：输出端就是系统 sink，
+    // 能力 = 默认 sink 的真实 channel map 宽度（PulseAudioOut 在
+    // init 时按同一来源协商流宽，两侧口径同源）。无探测值（首启
+    // 尚未回推）时返回 null，由 isolate 侧泵的 devCh 连续喂入。
+    if (PlatformProfile.isLinux) {
+      final ch = linuxDefaultSinkChannels;
+      return ch > 0 ? ch : null;
+    }
     if (!PlatformProfile.isWindows) return null;
     if (audioMode == 'sysapo') return _selectedApoEndpointCh() ?? 8;
     if (audioMode == 'vbcallback') return vbNegotiatedCh ?? 8;

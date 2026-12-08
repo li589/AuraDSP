@@ -32,7 +32,8 @@ import 'alsa_ffi.dart';
 import 'audio_out.dart';
 
 class AlsaAudioOut implements AudioOut {
-  AlsaAudioOut({required String device}) : _device = resolveAlsaDevice(device);
+  AlsaAudioOut({required String device, this.requestedChannels = 2})
+      : _device = resolveAlsaDevice(device);
 
   @override
   bool get supportsInvalidationReinit => false;
@@ -41,6 +42,9 @@ class AlsaAudioOut implements AudioOut {
   static const int targetPeriodFrames = 256;
 
   final String _device;
+
+  /// 协商起点声道数（2/4/6/8）：由状态层能力宽传入，失败逐级回退到 2。
+  final int requestedChannels;
 
   AlsaLib? _lib;
   Pointer<Void> _pcm = nullptr;
@@ -56,8 +60,11 @@ class AlsaAudioOut implements AudioOut {
   @override
   int get sampleRate => _sampleRate;
 
+  /// 协商到的声道数（2026-12-08：原先恒 2，7.1 文件在 hw 多声道卡上
+  /// 被折成前两声道）。取值来自 alsaOpenNegotiated 的回退链结果。
+  int _channels = 2;
   @override
-  int get channels => 2;
+  int get channels => _channels;
 
   int _bufferFrames = 0;
   @override
@@ -66,7 +73,11 @@ class AlsaAudioOut implements AudioOut {
   int get xrunCount => _xrunCount;
   String get device => _device;
 
-  int get _bytesPerFrame => _format == alsaFormatFloatLe ? 8 : 4;
+  /// 每采样字节数：float32 = 4、s16 = 2。此前直接给「每帧字节数」
+  /// 且隐含按 2 声道折算（float 8 / s16 4），多声道协商后会整体错位，
+  /// 故拆成 sample×channels 两段。
+  int get _bytesPerSample => _format == alsaFormatFloatLe ? 4 : 2;
+  int get _bytesPerFrame => _bytesPerSample * _channels;
 
   @override
   void init({int? requestedSampleRate}) {
@@ -83,10 +94,12 @@ class AlsaAudioOut implements AudioOut {
       requestedRate: rate,
       wantPeriod: targetPeriodFrames,
       formatPreference: const [alsaFormatFloatLe, alsaFormatS16Le],
+      requestedChannels: requestedChannels,
     );
     _pcm = neg.pcm;
     _format = neg.format;
     _sampleRate = neg.rate;
+    _channels = neg.channels;
     _bufferFrames = neg.buffer;
     final prc = lib.prepare(_pcm);
     if (prc < 0) {
@@ -94,6 +107,7 @@ class AlsaAudioOut implements AudioOut {
           'snd_pcm_prepare($_device): ${lib.errorText(prc)}');
     }
     dbgLog('ALSA init: open device=$_device rate=${neg.rate} '
+        'ch=${neg.channels} '
         'period=${neg.period} buffer=${neg.buffer} '
         'format=${_format == alsaFormatFloatLe ? "float32" : "s16"}');
   }
@@ -121,49 +135,76 @@ class AlsaAudioOut implements AudioOut {
       throw StateError('AlsaAudioOut.write before init');
     }
     if (frames <= 0) return;
+    final outCh = _channels;
+    final needSamples = frames * outCh;
     if (_stage == null || _stageFrames < frames) {
       if (_stage != null) malloc.free(_stage!);
       _stage = malloc<Uint8>(frames * _bytesPerFrame);
       _stageFrames = frames;
     }
     final stage = _stage!;
-    // 按协商格式落盘暂存：float32 直拷贝（立体声）/单声道展开；
-    // s16 做 [-1,1] 钳位量化。多声道取前两声道（同 PA 口径）。
+    // 按协商格式落轨：float32 直拷贝 / s16 做 [-1,1] 钳位量化。
+    // 声道布局（2026-12-08）：
+    //   源宽==设备宽 → 整块直拷（多声道直出）；
+    //   设备 2ch   → 多声道下混取 FL/FR（设备兜不住的诚实降级）；
+    //   设备宽 > 源 → FL/FR 落前两声道、其余补零（不复制成立体声，
+    //                免成伪环绕）。
     if (_format == alsaFormatFloatLe) {
       final f = stage.cast<Float>();
-      if (srcCh == 2) {
-        for (var i = 0; i < frames * 2; i++) {
+      if (srcCh == outCh) {
+        for (var i = 0; i < needSamples && i < src.length; i++) {
           f[i] = src[i];
         }
-      } else if (srcCh == 1) {
-        for (var i = 0; i < frames; i++) {
-          f[i * 2] = src[i];
-          f[i * 2 + 1] = src[i];
+      } else if (outCh == 2) {
+        if (srcCh == 1) {
+          for (var i = 0; i < frames; i++) {
+            f[i * 2] = src[i];
+            f[i * 2 + 1] = src[i];
+          }
+        } else {
+          for (var i = 0; i < frames; i++) {
+            f[i * 2] = src[i * srcCh];
+            f[i * 2 + 1] = src[i * srcCh + 1];
+          }
         }
       } else {
         for (var i = 0; i < frames; i++) {
-          f[i * 2] = src[i * srcCh];
-          f[i * 2 + 1] = src[i * srcCh + 1];
+          f[i * outCh] = src[i * srcCh];
+          f[i * outCh + 1] =
+              srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh];
+          for (var c = 2; c < outCh; c++) {
+            f[i * outCh + c] = 0;
+          }
         }
       }
     } else {
       final s = stage.cast<Int16>();
-      double q(double v) =>
-          v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
+      double q(double v) => v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
       void put(int idx, double v) => s[idx] = (q(v) * 32767.0).round();
-      if (srcCh == 2) {
-        for (var i = 0; i < frames * 2; i++) {
+      if (srcCh == outCh) {
+        for (var i = 0; i < needSamples && i < src.length; i++) {
           put(i, src[i]);
         }
-      } else if (srcCh == 1) {
-        for (var i = 0; i < frames; i++) {
-          put(i * 2, src[i]);
-          put(i * 2 + 1, src[i]);
+      } else if (outCh == 2) {
+        if (srcCh == 1) {
+          for (var i = 0; i < frames; i++) {
+            put(i * 2, src[i]);
+            put(i * 2 + 1, src[i]);
+          }
+        } else {
+          for (var i = 0; i < frames; i++) {
+            put(i * 2, src[i * srcCh]);
+            put(i * 2 + 1, src[i * srcCh + 1]);
+          }
         }
       } else {
         for (var i = 0; i < frames; i++) {
-          put(i * 2, src[i * srcCh]);
-          put(i * 2 + 1, src[i * srcCh + 1]);
+          put(i * outCh, src[i * srcCh]);
+          put(i * outCh + 1,
+              srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh]);
+          for (var c = 2; c < outCh; c++) {
+            put(i * outCh + c, 0);
+          }
         }
       }
     }

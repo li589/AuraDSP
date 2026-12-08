@@ -346,6 +346,101 @@ class PulseContextService {
     return names;
   }
 
+  /// 在既有会话里收集「sink 名 → 声道数」。声道数取自 pa_sink_info 的
+  /// sample_spec.channels 与 channel_map.channels 的较大者：PipeWire 兼容
+  /// 层下 sample_spec 常报节点协商值、channel_map 报真实布局宽度，两者在
+  /// 多声道配置里并不总是相等；取大者才不漏报（宁可上界宽，也不把 7.1
+  /// 误判成 2.0——真机正是这样把文件按立体声折掉）。
+  ///
+  /// pa_sink_info 布局（pulse/introspect.h，64 位）：name/proplist/description
+  /// 三个指针在前（0/8/16），随后 sample_spec(4B format + 4B rate + 1B ch
+  /// + 3B pad = 12B @24)，channel_map(1B ch + 1B pad + NUL 名串)紧随其后。
+  /// 只用「name 偏移/尺寸」做定位，其余按固定偏移读取；读失败回落 2。
+  Map<String, int> _collectSinkChannels(_Session session) {
+    final result = <String, int>{};
+    final doneCell = malloc<Int32>()..value = 0;
+    final ptrSize = sizeOf<Pointer<Void>>();
+    // name 在 0；sample_spec 起点 = 3 个指针之后（结构体 8B 对齐）
+    final specOffset = ptrSize == 8 ? 24 : 12;
+    final sampleChOffset = specOffset + 8; // format(4)+rate(4)
+    final mapChOffset = sampleChOffset + 4; // spec 12B 含 3B pad
+    final cb = NativeCallable<_InfoCbNative>.isolateLocal(
+        (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
+      if (eol != 0) {
+        doneCell.value = 1;
+        return;
+      }
+      if (info == nullptr) return;
+      try {
+        final base = info.cast<Uint8>();
+        final namePtr = base.cast<Pointer<Utf8>>().value;
+        if (namePtr == nullptr) return;
+        final name = namePtr.toDartString();
+        final sampleCh = (base + sampleChOffset).cast<Uint8>().value;
+        final mapCh = (base + mapChOffset).cast<Uint8>().value;
+        final ch = sampleCh > mapCh ? sampleCh : mapCh;
+        // 只认 {2,4,6,8}（引擎 channels.count 合法集）；其余（如 1/3/5）
+        // 归一到不大于它的最大值，保证下游钳制器拿到合法上界。
+        result[name] = ch >= 8
+            ? 8
+            : ch >= 6
+                ? 6
+                : ch >= 4
+                    ? 4
+                    : 2;
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    });
+    try {
+      final op = _lib.contextGetSinkInfoList(
+          session.context, cb.nativeFunction, nullptr);
+      session.runOperation(op, () => doneCell.value == 1);
+    } finally {
+      cb.close();
+      malloc.free(doneCell);
+    }
+    return result;
+  }
+
+  /// 默认 sink 的实际声道数（2/4/6/8）；探测失败或非 Linux 环境回落 2。
+  /// 与 [probeNames] 同口径「一次会话取齐」：设置页与初始化各调一次，
+  /// 多开会话在 PA 异常时会成倍放超时。
+  int defaultSinkChannels() {
+    final session = _Session(_lib)..open();
+    try {
+      final def = _collectDefaultSink(session);
+      if (def == null) return 2;
+      final map = _collectSinkChannels(session);
+      return map[def] ?? 2;
+    } finally {
+      session.close();
+    }
+  }
+
+  /// 一次会话内取齐「名单 + 默认 sink + 默认 sink 声道」（init 与
+  /// linuxstatus 共用，避免重复探测）。
+  ({
+    List<String> sinks,
+    List<String> sources,
+    String? defaultSink,
+    int defaultSinkChannels,
+  }) probeAll() {
+    final session = _Session(_lib)..open();
+    try {
+      final def = _collectDefaultSink(session);
+      final chans = _collectSinkChannels(session);
+      return (
+        sinks: _collectNames(session, sinks: true),
+        sources: _collectNames(session, sinks: false),
+        defaultSink: def,
+        defaultSinkChannels: (def == null ? null : chans[def]) ?? 2,
+      );
+    } finally {
+      session.close();
+    }
+  }
+
   List<String> _listNames({required bool sinks}) {
     final session = _Session(_lib)..open();
     try {

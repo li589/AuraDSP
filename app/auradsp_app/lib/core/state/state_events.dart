@@ -99,6 +99,17 @@ extension StateEvents on AppModel {
         linuxDefaultIsVirtual = (raw['defaultIsVirtual'] as bool?) ?? false;
         linuxDefaultSink = (raw['defaultSink'] as String?) ?? '';
         linuxCaptureSource = (raw['captureSource'] as String?) ?? '';
+        // 默认 sink 真实声道（2026-12-08 补线）：变化即重派能力，让
+        // 用户在系统音频设置里改布局后 App 无需重启即可跟随。
+        final sinkCh = (raw['defaultSinkChannels'] as num?)?.toInt() ?? 0;
+        if (PlatformProfile.isLinux) {
+          final before = linuxDefaultSinkChannels;
+          linuxDefaultSinkChannels = sinkCh;
+          if (before != sinkCh) {
+            _sendChCap();
+            dbgLog('linux sink channels: $before -> $sinkCh');
+          }
+        }
         // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。
         _linuxSysMonitor?.noteExternalSnapshot(
           LinuxAudioSnapshot(

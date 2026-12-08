@@ -1645,6 +1645,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linuxOutputSinkDefault => 'PulseAudio default output';
 
   @override
+  String get linuxSinkChannels => 'System channel layout';
+
+  @override
+  String get linuxSinkChannelsUnknown => 'Not detected';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      'This value comes from the PulseAudio/PipeWire default output. To play multichannel content, set your default output profile to a wider layout (5.1/7.1) in the system audio settings; the app negotiates the output stream to that width instead of pinning 2.0.';
+
+  @override
   String get linuxCaptureSource => 'Capture source';
 
   @override

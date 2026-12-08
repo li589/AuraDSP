@@ -484,6 +484,14 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
           const SizedBox(height: AuraSpace.sm),
           Text(note, style: labelOf(p, size: 12, color: p.textDim)),
         ],
+        // 声道说明（2026-12-08）：Linux 三模式都受系统默认输出布局约束，
+        // 这里把「系统给的是几声道」摆到明面，并给出改法——此前用户只能
+        // 猜「是不是 App 只支持 2.0」。
+        const SizedBox(height: AuraSpace.sm),
+        Text(
+          l.linuxSinkChannelsHint,
+          style: labelOf(p, size: 11, color: p.textDim),
+        ),
       ],
     ),
   );

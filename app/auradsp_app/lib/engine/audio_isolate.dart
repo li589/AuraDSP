@@ -3153,6 +3153,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         audioOut = createAudioOut(
           linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
           alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
+          // 2026-12-08：Linux 输出流按状态层能力宽协商。此前恒 2，
+          // 7.1 文件被当立体声设备折掉、只有前两声道有电平。
+          requestedChannels: _cfgInt(cfg, 'channelsCapability', 0),
         )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
       } catch (e) {
         audioOut = null;

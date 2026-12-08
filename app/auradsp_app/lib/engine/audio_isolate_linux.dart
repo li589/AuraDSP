@@ -146,6 +146,7 @@ class LinuxModeController {
   bool _lastDefaultIsVirtual = false;
   String? _lastDefaultSink;
   String? _lastLoopbackSource;
+  int _lastSinkChannels = 0;
 
   String get mode => _mode;
 
@@ -203,16 +204,19 @@ class LinuxModeController {
     bool virtualPresent = false;
     String? loopbackSource;
     String? defaultSink;
+    int sinkChannels = 0;
     try {
       driverLoaded = _service.asoundLoopbackLoaded();
     } catch (e, st) {
       swallow(e, st);
     }
     try {
-      // sink/source 名单与默认 sink 一次会话取齐（probeNames，审查 F3）：
-      // 原先多次独立查询各开一条 pa_context 会话，服务端异常时超时翻倍。
-      final probe = _service.probeNames();
+      // sink/source 名单、默认 sink 与其真实声道一次会话取齐
+      // （probeAll，2026-12-08 补线：原先多次独立查询各开一条
+      // pa_context 会话，服务端异常时超时翻倍）。
+      final probe = _service.probeAll();
       defaultSink = probe.defaultSink;
+      sinkChannels = probe.defaultSinkChannels;
       virtualPresent =
           probe.sinks.contains(PulseContextService.virtualSinkName);
       for (final n in probe.sources) {
@@ -228,6 +232,7 @@ class LinuxModeController {
     _lastVirtualPresent = virtualPresent;
     _lastDefaultSink = defaultSink;
     _lastLoopbackSource = loopbackSource;
+    _lastSinkChannels = sinkChannels;
     _lastDefaultIsVirtual =
         defaultSink == PulseContextService.virtualSinkName;
     return {
@@ -239,6 +244,10 @@ class LinuxModeController {
       'loopbackSource': loopbackSource,
       // 设备面板展示用：PulseAudio 默认输出与当前采集源（无采集时为空）。
       'defaultSink': defaultSink,
+      // 默认 sink 的真实声道宽度（2/4/6/8）——状态层据此算能力并
+      // 重派 channels.count，输出流也按同一来源协商，避免把 7.1
+      // 文件折成 2 声道（2026-12-08 vm-linux 实报根因）。
+      'defaultSinkChannels': sinkChannels,
       'captureSource': _capture?.device ?? '',
       // 默认输出就是虚拟 sink 本人（virtual 模式下构成反馈环，
       // UI 据此告警，打磨二期）。
@@ -261,6 +270,7 @@ class LinuxModeController {
       'driverLoaded': _lastDriverLoaded,
       'loopbackSource': _lastLoopbackSource,
       'defaultSink': _lastDefaultSink,
+      'defaultSinkChannels': _lastSinkChannels,
       'captureSource': _capture?.device ?? '',
       'defaultIsVirtual': _lastDefaultIsVirtual,
       'note': 'capture-lost',
