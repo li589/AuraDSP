@@ -70,6 +70,10 @@ LINUX_BUNDLE_REQUIRED = (
     "lib/libauradsp_engine.so",
     "lib/plugin_host_x64",
     "lib/plugin_host_x86",
+    # projectM 桥与核心库（PM-LNX-1）：MilkDrop 原生渲染的发行
+    # 必需件，缺任一即拒打包（与 Android artifacts 门禁同口径）。
+    "lib/auradsp_projectm_bridge.so",
+    "lib/libprojectM-4.so.4",
 )
 
 # App 源码
