@@ -573,6 +573,22 @@ if ($PmSdk -and (Test-Path (Join-Path $PmSdk "lib\projectM-4.lib"))) {
     }
 }
 else {
+    # 未构建 projectM 桥时必须清掉 dist 里的残留（2026-12-07）。
+    #
+    # 此前只删 build 树里的 DLL，dist 里上一次构建留下的
+    # auradsp_projectm_bridge.dll 会一直躺在那儿——表现为「桥在、核心库
+    # projectM-4.dll 不在」的半套状态：桥加载时找 libprojectM 失败，
+    # MilkDrop 回落程序化样式，而包目录看起来又"有桥"，排查时极易误判
+    # 成运行时问题。用户实测就撞上了这个（桥文件 17:59，本次构建 23:07）。
+    $StaleBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
+    $StaleCore4 = Join-Path $DistPortable "projectM-4.dll"
+    $StaleCore3 = Join-Path $DistPortable "projectM-3.dll"
+    foreach ($f in @($StaleBridge, $StaleCore4, $StaleCore3)) {
+        if (Test-Path $f) {
+            Remove-Item $f -Force
+            Write-Host "  -> 清理残留: $(Split-Path $f -Leaf)" -ForegroundColor DarkYellow
+        }
+    }
     if (-not $PmSdk) {
         Write-Host "  -> 跳过 projectM 桥: 未设置 AURADSP_PROJECTM_SDK，MilkDrop 将回落程序化样式" -ForegroundColor DarkYellow
     }
