@@ -2833,7 +2833,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'系统：本机输出；虚拟声卡：其他应用把声音播入 AuraDSP 虚拟设备；内核驱动：经 snd-aloop 回环声卡接入。'**
+  /// **'系统：播放本机内的音频文件（不接管其他软件的声音）。虚拟声卡：让其他软件把声音送进 AuraDSP 处理后再播放（推荐）。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，需先加载该内核模块。'**
   String get linuxModeHint;
 
   /// No description provided for @linuxDriverMissingHint.
@@ -2914,16 +2914,34 @@ abstract class AppLocalizations {
   /// **'系统声道布局'**
   String get linuxSinkChannels;
 
+  /// No description provided for @linuxRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get linuxRefresh;
+
   /// No description provided for @linuxSinkChannelsUnknown.
   ///
   /// In zh, this message translates to:
-  /// **'未探测到'**
+  /// **'未读取到'**
   String get linuxSinkChannelsUnknown;
+
+  /// No description provided for @linuxSinkChannelsDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统当前为该输出设备提供的最大声道数'**
+  String get linuxSinkChannelsDetail;
+
+  /// No description provided for @linuxSinkChannelsStereoHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前系统向 AuraDSP 提供的是立体声（2.0）。可到系统声音设置或 pavucontrol 的「配置」页查看该设备是否有 5.1 / 7.1 配置；如果没有，需使用支持多声道的 HDMI 或 USB 音频设备。修改后点「刷新」。'**
+  String get linuxSinkChannelsStereoHint;
 
   /// No description provided for @linuxSinkChannelsHint.
   ///
   /// In zh, this message translates to:
-  /// **'此值由 PulseAudio/PipeWire 默认输出决定。要跑多声道内容，请在系统音频设置里把默认输出的配置切到 5.1/7.1 等宽布局；App 会按该宽度协商输出流，不再固定 2.0。'**
+  /// **'要使用 5.1 / 7.1，请先在系统声音设置中为当前输出设备选择对应布局：KDE：系统设置 → 音频 → 输出设备 → 配置；GNOME：设置 → 声音 → 输出 → 配置；其他桌面：运行 pavucontrol，在「配置」页切换。然后回到此处点「刷新」。声道数量档位请在下方「声道」卡中选择。'**
   String get linuxSinkChannelsHint;
 
   /// No description provided for @linuxCaptureSource.

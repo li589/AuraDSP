@@ -230,14 +230,32 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
             ],
           ),
-        // 默认 sink 的真实声道宽度（2026-12-08 补线）：此前 Linux 完全
-        // 无处查看系统给的是几声道，用户只能怀疑「是不是只有 2.0」。
-        // 0 = 尚未探测到（首启早于首次状态回推）。
-        _InfoRow(
-          l.linuxSinkChannels,
-          model.linuxDefaultSinkChannels <= 0
-              ? l.linuxSinkChannelsUnknown
-              : fmtChannelLayout(model.linuxDefaultSinkChannels),
+        // 展示系统当前提供给默认输出的声道布局。声道档位由用户在
+        // 下方「声道」卡中选择；此行只反映系统输出配置，并提供刷新入口。
+        Row(
+          children: [
+            Expanded(
+              child: _InfoRow(
+                l.linuxSinkChannels,
+                model.linuxDefaultSinkChannels <= 0
+                    ? l.linuxSinkChannelsUnknown
+                    : fmtChannelLayout(model.linuxDefaultSinkChannels),
+              ),
+            ),
+            AuraChip(
+              l.linuxRefresh,
+              icon: Icons.refresh_rounded,
+              onTap: () => model.refreshLinuxStatus(),
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.xs),
+        Text(
+          model.linuxDefaultSinkChannels > 0 &&
+                  model.linuxDefaultSinkChannels <= 2
+              ? l.linuxSinkChannelsStereoHint
+              : l.linuxSinkChannelsHint,
+          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
         ),
         if (alsa)
           Row(

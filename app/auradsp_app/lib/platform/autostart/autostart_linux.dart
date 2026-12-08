@@ -3,12 +3,15 @@
 // freedesktop Autostart 规范：把 .desktop 文件放进
 // $XDG_CONFIG_HOME/autostart/（未设时 ~/.config/autostart/），桌面环境
 // 登录时按 Exec 启动；删除文件即关闭。enabled 以文件存在为准。
-// Exec 指向当前可执行文件（Platform.resolvedExecutable），追加 --tray 参数以托盘静默启动。
+// Exec 指向真实启动目标（AppImage 场景为 AppImage 文件本身，而非临时
+// 挂载点里的可执行体，见 autostartLaunchPath），追加 --tray 参数以托盘
+// 静默启动。
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
 import '../../core/error_sink.dart';
+import '../../engine/debug_log.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 
@@ -24,6 +27,43 @@ String desktopExecArg(String executablePath) {
       .replaceAll('`', r'\`')
       .replaceAll(r'$', r'\$');
   return '"$escaped"';
+}
+
+/// 开机自启应执行的路径（纯函数，2026-12-08）。
+///
+/// AppImage 场景是本函数的全部存在理由：AppImage 运行时会把包内容挂到
+/// 一个临时目录（`/tmp/.mount_XXXXXX`），`Platform.resolvedExecutable`
+/// 因此指向 `.../usr/lib/auradsp/auradsp_app`——**该路径在进程退出后即
+/// 消失、下次启动挂载点还换名字**。把它写进 .desktop 的 Exec，开机时
+/// 指向一个不存在的文件，于是「勾选后重启不生效」并静默失败。
+///
+/// 正确的目标是 AppImage 文件本身（AppImage 运行时把它导出到环境变量
+/// `APPIMAGE`）；只有裸安装（非 AppImage）才回落到 resolvedExecutable。
+///
+/// [envAppImage] / [resolvedExecutable] / [appDirPrefix] 可注入以便单测。
+String autostartLaunchPath({
+  required String? envAppImage,
+  required String resolvedExecutable,
+  String? envAppDir,
+  String appDirPrefix = '/tmp/.mount_',
+}) {
+  final appImage = (envAppImage ?? '').trim();
+  if (appImage.isNotEmpty) return appImage;
+  // 兜底：即使包一层导出 APPIMAGE 的包装器没设环境变量，也可从
+  // APPDIR 前缀认出「正在 AppImage 里跑」，此时 resolvedExecutable
+  // 必定是临时挂载点内的文件，绝不能写进 .desktop。
+  final appDir = (envAppDir ?? '').trim();
+  final executable = resolvedExecutable.trim();
+  final mountedAppDir = appDir.isNotEmpty &&
+      (executable == appDir ||
+          executable.startsWith('$appDir${Platform.pathSeparator}') ||
+          appDir.startsWith(appDirPrefix));
+  if (mountedAppDir) {
+    // 无 APPIMAGE 变量时无法还原真实路径：返回空串让调用方放弃并
+    // 报错，好过写一条开机必然失效的条目。
+    return '';
+  }
+  return resolvedExecutable;
 }
 
 final class LinuxAutoStart implements AutoStartPort {
@@ -68,13 +108,25 @@ final class LinuxAutoStart implements AutoStartPort {
         _enabledNotifier.value = false;
         return true;
       }
+      // AppImage 下 resolvedExecutable 是临时挂载点里的文件，写进
+      // .desktop 会「勾了但重启不生效」，故先解析真实启动目标。
+      final launch = autostartLaunchPath(
+        envAppImage: Platform.environment['APPIMAGE'],
+        resolvedExecutable: Platform.resolvedExecutable,
+        envAppDir: Platform.environment['APPDIR'],
+      );
+      if (launch.isEmpty) {
+        // 认得是 AppImage 却拿不到真实路径：拒绝写入假条目。
+        dbgLog('autostart: cannot resolve AppImage launch path '
+            '(APPIMAGE/APPDIR unusable); refusing to write a broken entry');
+        return false;
+      }
       file.parent.createSync(recursive: true);
-      final exec = Platform.resolvedExecutable;
       file.writeAsStringSync(
         '[Desktop Entry]\n'
         'Type=Application\n'
         'Name=AuraDSP\n'
-        'Exec=${desktopExecArg(exec)} --tray\n'
+        'Exec=${desktopExecArg(launch)} --tray\n'
         'Icon=auradsp\n'
         'Terminal=false\n'
         'X-GNOME-Autostart-enabled=true\n',

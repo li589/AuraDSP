@@ -1596,7 +1596,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'System: local output. Virtual: other apps play into the AuraDSP virtual device. Kernel driver: route audio through the snd-aloop loopback card.';
+      'System: plays audio files from inside AuraDSP (does not capture other apps). Virtual: lets other apps send their sound into AuraDSP for processing and playback (recommended). Kernel driver: captures other apps through the snd-aloop loopback device; load that kernel module first.';
 
   @override
   String get linuxDriverMissingHint =>
@@ -1648,11 +1648,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linuxSinkChannels => 'System channel layout';
 
   @override
-  String get linuxSinkChannelsUnknown => 'Not detected';
+  String get linuxRefresh => 'Refresh';
+
+  @override
+  String get linuxSinkChannelsUnknown => 'Not available';
+
+  @override
+  String get linuxSinkChannelsDetail =>
+      'Max channels currently offered by the system for this output';
+
+  @override
+  String get linuxSinkChannelsStereoHint =>
+      'The system currently provides stereo (2.0) output to AuraDSP. Check the device\'s sound settings or the Configuration tab in pavucontrol for a 5.1 / 7.1 profile. If none is listed, use an HDMI or USB audio device that supports multichannel. Press Refresh after changing it.';
 
   @override
   String get linuxSinkChannelsHint =>
-      'This value comes from the PulseAudio/PipeWire default output. To play multichannel content, set your default output profile to a wider layout (5.1/7.1) in the system audio settings; the app negotiates the output stream to that width instead of pinning 2.0.';
+      'To use 5.1 / 7.1, first select that layout for the current output device in system sound settings: KDE: System Settings → Audio → Output device → Profile; GNOME: Settings → Sound → Output → Configuration; other desktops: open pavucontrol and use its Configuration tab. Return here and press Refresh. Choose the channel count in the Channel card below.';
 
   @override
   String get linuxCaptureSource => 'Capture source';
