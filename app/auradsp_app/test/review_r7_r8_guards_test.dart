@@ -72,10 +72,12 @@ void main() {
       expect(state.contains('int _spawnSeq = 0;'), isTrue);
       expect(state.contains('Future<void>? _spawnSettled;'), isTrue);
 
-      final spawnIdx =
-          stateCore.indexOf('_spawnSettled = spawned.then((iso)');
-      expect(spawnIdx, greaterThan(0), reason: 'spawn 落定 future 必须被记录');
-      final spawnBody = stateCore.substring(spawnIdx, spawnIdx + 500);
+      final spawnMatch =
+          RegExp(r'_spawnSettled\s*=\s*spawned\s*\.then\(\(iso\)')
+              .firstMatch(stateCore);
+      expect(spawnMatch, isNotNull, reason: 'spawn 落定 future 必须被记录');
+      final spawnIdx = spawnMatch!.start;
+      final spawnBody = stateCore.substring(spawnIdx, spawnIdx + 800);
       expect(spawnBody.contains('token != _spawnSeq'), isTrue,
           reason: '迟到的 spawn 回调必须核对代际');
       expect(spawnBody.contains('iso.kill(priority: Isolate.immediate)'),
