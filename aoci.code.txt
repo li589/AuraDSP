@@ -1006,7 +1006,7 @@ EEL多声道脚本级实施方案-2026-11-09.md[SG4M]: F:liveprog.mc多声道脚
 Linux二期大项评估-2026-11-02.md[SG4S]: F:Linux二期ALSA专家模式与插件宿主两项的代码级评估与立项建议 | R:- | A:ALSA直连hw设备低延迟专家模式与PA并存，插件宿主进程内先行后隔离主机 | S:-
 Linux插件宿主实施方案-2026-11-02.md[SG4M]: F:Linux插件宿主分阶段实施方案：进程内先行后隔离主机 | R:- | A:POSIX端口对位实现、双宿主x64/x86与App接线恢复插件UI | S:.so导出恰56符号契约不破，编辑器槽方法从win32移回manager为纯移动
 Linux编辑器GUI评估-2026-11-04.md[SG4S]: F:Linux插件编辑器窗口可行性评估与P0探针实证 | R:- | A:宿主自建顶层X11窗口作容器跨X连接交插件挂载，无需Flutter窗口合成 | S:-
-Linux适配方案-2026-11-01.md[SG5L]: F:Linux适配总体方案：分期、门禁口径与产品语义裁定 | R:- | A:五项实测事实、三模式语义对等裁定与feature/linux分支实施边界 | S:桥不跨平台，windows-drivers三桥不动；runner在Linux输出全SKIP且退出码0，绿灯是假的
+Linux适配方案-2026-11-01.md[SG5L]: F:Linux适配总体方案：分期、门禁口径与产品语义裁定 | R:- | A:五项实测事实、三模式语义对等裁定与feature/linux分支实施边界；2026-12-08 补多声道输出协商一节（三症状归因、三段同源修法与实测口径） | S:桥不跨平台，windows-drivers三桥不动；runner在Linux输出全SKIP且退出码0，绿灯是假的
 M0-Android音频政策专项调研.md[SG3S]: F:Android 14+音频失效根因调研：AIDL迁移与APEX挂载链路 | R:- | A:版本时间线证据表与三类故障根因链，验证从零重做决策 | S:-
 SystemAPO引擎嵌入设计-2026-11-10.md[SG5T]: F:System APO引擎嵌入P0设计：座位制单引擎与参数/遥测双块 | R:- | A:D1-D10决策表、SEH闩锁透传与声道适配规则 | S:convolver.ir.path与ddc.load不入参数块——audiodg LPAC读不到用户目录文件
 UI-六页架构与M3.5重排序方案.md[SU4S]: F:四页扩六页信息架构与M3.5重排序方案 | R:- | A:效果页双击归位默认值、高级区解耦与延迟档移除规范 | S:处理顺序唯一由处理链页负责，效果页不提供排序
