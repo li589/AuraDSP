@@ -37,9 +37,12 @@ import 'visualizer_db_scale.dart';
 /// 动态层画笔：只承载随时间/频谱变化的主视效（频谱柱、波形、粒子等）。
 ///
 /// 2026-11-06（P2-1）：静态内容（烘焙氛围位图 + 网格基底）已上移到
-/// [_StaticLayerPainter] 的独立缓存层，本层 `willChange: true`——
-/// 它每帧都变，不应让光栅缓存保留全屏离屏层；由于静态内容在**另一个**
-/// RepaintBoundary 里，这里的 willChange 不会让静态层缓存失效。
+/// [_StaticLayerPainter] 的独立缓存层；静态内容在**另一个**
+/// RepaintBoundary 里，因此它的光栅缓存与动态层互不影响。
+///
+/// 2026-12-08：动态层不再自挂 `RepaintBoundary`/`willChange`——见
+/// [VisualizerCanvasViewport] 内 paintLayer 处的修复说明（Impeller 会为
+/// 每个 boundary 建 MSAA 离屏 surface，每帧全变时形成 40MB 级 churn）。
 class _CompositeVisualizerPainter extends CustomPainter {
   final CustomPainter mainPainter;
   final ValueListenable<double>? mainTime;
@@ -646,7 +649,22 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
             usesAmbience || gridPainter != null || backdropPainter != null;
 
         // 两层分工：静态层（矢量氛围 + 网格基底，允许光栅缓存）在下，
-        // 动态层（主视效，willChange 不缓存）在上，层间互不影响缓存命中。
+        // 动态层（主视效）在上。
+        //
+        // 2026-12-08 内存修复（Impeller 离屏层）：动态层此前是
+        //   RepaintBoundary(child: CustomPaint(willChange: true, ...))
+        // 在核显上定位到约 1.2GB 的 PRIVATE 大块，尺寸精确等于
+        // 2042×1294 的 MSAA 4× surface（40.3MB，实测 41MB，比值 1.02），
+        // 且每 2 秒有 11–12 个同尺寸块被销毁重建（churn）。原因是
+        // Impeller 会为**每个 RepaintBoundary 层**建立独立离屏 surface
+        // 做 MSAA；这一层的内容每帧全变，于是 40MB 级 surface 被反复
+        // 申请/释放，分配器又把它们留在工作集里。
+        //
+        // 该 boundary 本身也没有收益：它存在的意义是把"每帧都变的层"
+        // 与"可缓存的静态层"隔离，但静态层已经在**另一个** boundary 里，
+        // 动态层再包一层只是凭空多一张全屏 surface。
+        // 故：去掉这层 boundary，由外层 Stack 直接合成，动态层随静态层
+        // 一起走父级的绘制路径，不再单独分配离屏目标。
         final paintLayer = LayoutBuilder(
           builder: (context, constraints) {
             return Stack(
@@ -666,19 +684,14 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
                       child: const SizedBox.expand(),
                     ),
                   ),
-                RepaintBoundary(
-                  child: CustomPaint(
-                    // 主内容每帧都在变：显式告知光栅缓存不要为它保留离屏层，
-                    // 否则 30 Hz 变化的全屏 Picture 会在 GPU 侧持续占住大块 Shared 内存。
-                    willChange: true,
-                    painter: _CompositeVisualizerPainter(
-                      mainPainter: delegate,
-                      mainTime: delegate is VisualizerTimeAware
-                          ? widget.time
-                          : null,
-                    ),
-                    child: const SizedBox.expand(),
+                CustomPaint(
+                  painter: _CompositeVisualizerPainter(
+                    mainPainter: delegate,
+                    mainTime: delegate is VisualizerTimeAware
+                        ? widget.time
+                        : null,
                   ),
+                  child: const SizedBox.expand(),
                 ),
               ],
             );
