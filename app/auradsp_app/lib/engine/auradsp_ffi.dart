@@ -723,6 +723,18 @@ final class AuraDspLib {
           'auradsp_plugin_get_num_slots')
       .asFunction();
 
+  /// P1（2026-12-07）：挂载前预检。强制经外部宿主解析目标元数据，不建实例、
+  /// 不占槽、不在本进程加载——插件崩在模块初始化时只有宿主进程死，本进程仍
+  /// 能拿到 `host-crashed` 并登记隔离名单。
+  /// 返回 1 = 成功（outJson 收到 JSON 数组），0 = 失败（errOut 收到原因）。
+  late final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int,
+      Pointer<Uint8>, int) pluginProbe = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, Int32,
+                  Pointer<Uint8>, Int32)>>('auradsp_plugin_probe')
+      .asFunction();
+
   late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>) pluginSlotLoad =
       dylib
           .lookup<
@@ -1453,5 +1465,42 @@ late final int Function(
   static bool pluginChainGetEnabledWrap(
       AuraDspLib lib, Pointer<Void> handle) {
     return lib.pluginChainGetEnabled(handle) != 0;
+  }
+}
+
+/// 原生参数 ID 的所有权容器（2026-12-06 全库审查 R7）。
+///
+/// [AuraDspLib.idBytes] 每次都是一次原生小分配；全量回读一次要建上百个 ID。
+/// 此前靠 `finally` 里手工维护的"白名单式释放"回收，参数一增长必然漏项
+/// （getParams 实测 146 次分配只释放了 85 个指针）。所有 ID 一律经本容器
+/// 分配：分配即登记，[dispose] 统一释放，保证恰好一次、数组也不例外。
+///
+/// `free` 可注入，供单测记账；重复 [dispose] 无副作用。
+class NativeIdArena {
+  NativeIdArena({void Function(Pointer<Uint8>)? free})
+      : _free = free ?? ((p) => malloc.free(p));
+
+  final void Function(Pointer<Uint8>) _free;
+  final List<Pointer<Uint8>> _allocated = <Pointer<Uint8>>[];
+  bool _disposed = false;
+
+  /// 分配并登记一个 NUL 结尾的参数 ID 缓冲区。
+  Pointer<Uint8> id(String value) {
+    final p = AuraDspLib.idBytes(value);
+    _allocated.add(p);
+    return p;
+  }
+
+  /// 已登记（尚未释放）的缓冲区数量；诊断与测试用。
+  int get length => _allocated.length;
+
+  /// 释放全部登记的缓冲区（每个恰好一次）。
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final p in _allocated) {
+      _free(p);
+    }
+    _allocated.clear();
   }
 }

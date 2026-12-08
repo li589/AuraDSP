@@ -28,9 +28,10 @@ mkdir -p "$LOGDIR"
 
   # ---- 1. tmpfs overlay on soundfx ----
   if ! grep -q " $SFX tmpfs" /proc/mounts; then
-    # 挂载点目录自身也要带 vendor_file 标签：只标 $SFX/* 文件时，
-    # 部分机型对目录 inode 的访问会被 SELinux 拒绝（五域 G4-4）。
-    if ! mount -t tmpfs -o size=64m,mode=755,context=u:object_r:vendor_file:s0 tmpfs "$SFX"; then
+    # 不用 context= 挂载：Enforcing 下 context=vendor_file 会让 HAL 对该
+    # 文件系统 fstatfs 被拒（2026-12-06 D2 实测，连原厂库都 dlopen 失败）。
+    # 改为默认 tmpfs + 拷完后逐文件 chcon（下方已有），目录同样 chcon。
+    if ! mount -t tmpfs -o size=64m,mode=755 tmpfs "$SFX"; then
       echo "FATAL: tmpfs mount on $SFX failed" >&2
       exit 1
     fi

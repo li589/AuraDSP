@@ -20,11 +20,17 @@ def refresh_build_info(staging_copy: Path, extra: dict[str, str]) -> None:
     info.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def refresh_dist_manifest(staging: Path) -> None:
-    """按 dist_manifest 口径重算 staging 的 build-info（尽力而为）。"""
+def refresh_dist_manifest(staging: Path, platform: str | None = None) -> None:
+    """按 dist_manifest 口径重算 staging 的 build-info（尽力而为）。
+
+    [platform] 覆盖清单里的 platform 字段：Linux 在临时 staging（目录名固定
+    ``bundle``）上生成，不传就会把内部目录名写进发行包。
+    """
     if not DIST_MANIFEST.is_file():
         return
-    rc = subprocess.run([sys.executable, str(DIST_MANIFEST),
-                         "--dist-dir", str(staging)]).returncode
+    argv = [sys.executable, str(DIST_MANIFEST), "--dist-dir", str(staging)]
+    if platform:
+        argv += ["--platform", platform]
+    rc = subprocess.run(argv).returncode
     if rc != 0:
         warn(f"build-info.txt 刷新失败（rc={rc}），清单可能过期")

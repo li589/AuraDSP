@@ -377,6 +377,24 @@ int      auradsp_plugin_get_all(auradsp_handle h, char* out_json, int max_len);
 
 /* 多插槽控制 (slot: 0..kMaxPluginSlots-1，当前为 0..3，以 get_num_slots 为准) */
 int      auradsp_plugin_get_num_slots(auradsp_handle h);
+
+/* 挂载前预检（P1，2026-12-07）：强制经外部宿主解析目标元数据，不建实例、
+ * 不占槽、不在本进程加载。用于挂载前确认插件真实身份与数量（一包多插件），
+ * 并把「探测中崩溃」与「插件拒绝」区分开——前者进加载隔离名单，后者只是
+ * 元数据读不到。
+ *
+ * 返回 1 = 成功（out_json 收到 JSON 数组，元素同 PluginMetadata::toJson）；
+ *      0 = 失败（err_out 收到原因）。err_out 取值：
+ *          host-unavailable  宿主不可用/位数未知 → 调用方降级为不预检直接加载
+ *          host-crashed      宿主在探测中死亡 → 应登记隔离名单并阻止本次加载
+ *          probe-failed      宿主存活但查询失败（插件拒绝/坏文件/超时）
+ *          empty-result      宿主返回 0 条
+ *          buffer-too-small  out_json 容量不足（按需扩容后重试）
+ *          invalid-arg       path 为空
+ * 调用方负责给足缓冲：建议 64 KiB（32 条 × 单条 ~2 KiB 量级）。 */
+int      auradsp_plugin_probe(auradsp_handle h, const char* path,
+                              char* out_json, int out_cap,
+                              char* err_out, int err_cap);
 int      auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const char* plugin_id);
 int      auradsp_plugin_slot_unload(auradsp_handle h, int slot);
 

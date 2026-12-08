@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/debug/debug_trace.dart';
 import '../../../core/error_sink.dart';
 import '../../../platform/platform_profile.dart';
 import '../../../engine/native_library_loader.dart';
@@ -139,6 +140,9 @@ class ProjectMNativeBridge
   late _HasContextDart _hasCurrentGlContext;
 
   bool _ffiBound = false;
+  bool _firstFrameLogged = false;
+  bool _feedFailureLogged = false;
+  bool _renderFailureLogged = false;
 
   ProjectMNativeBridge({this.creator});
 
@@ -267,8 +271,10 @@ class ProjectMNativeBridge
         return false;
       }
       _applyActive();
+      DebugTrace.instance.log('projectm', 'bridge.initialized');
       return true;
     } catch (e, st) {
+      DebugTrace.instance.log('projectm', 'bridge.initialize_failed: $e');
       swallow(e, st);
       await _cleanupPending();
       _library = null;
@@ -332,7 +338,18 @@ class ProjectMNativeBridge
     final path = preset.filePath.toNativeUtf8();
     try {
       final result = _load(_handle, path);
-      if (result == 0) _preset = preset;
+      if (result == 0) {
+        _preset = preset;
+        DebugTrace.instance.log(
+          'projectm',
+          'preset.loaded: ${preset.filePath}',
+        );
+      } else {
+        DebugTrace.instance.log(
+          'projectm',
+          'preset.load_failed: rc=$result path=${preset.filePath}',
+        );
+      }
       return result == 0;
     } finally {
       malloc.free(path);
@@ -361,6 +378,10 @@ class ProjectMNativeBridge
     if (!isAvailable ||
         preset.filePath.isEmpty ||
         preset.filePath.startsWith('builtin:')) {
+      DebugTrace.instance.log(
+        'projectm',
+        'preset.request_rejected: ${preset.filePath}',
+      );
       return finish(
         PresetSelectionStatus.failed,
         _preset?.filePath,
@@ -409,7 +430,13 @@ class ProjectMNativeBridge
           // VIZ-10：只有仍是最新请求的成功才回写 _preset；被取代
           // 请求的迟到成功照实返回 ready（原生事实），但不回退
           // currentPreset。
-          if (requestId == _latestLoadRequestId) _preset = preset;
+          if (requestId == _latestLoadRequestId) {
+            _preset = preset;
+            DebugTrace.instance.log(
+              'projectm',
+              'preset.loaded_async: ${preset.filePath}',
+            );
+          }
           return finish(PresetSelectionStatus.ready, currentPath, null);
         }
         if (result != 1) {
@@ -455,7 +482,14 @@ class ProjectMNativeBridge
       for (var i = 0; i < pcmFrames.length; i++) {
         pcm[i] = pcmFrames[i];
       }
-      _feed(_handle, pcm, frames, channels);
+      final result = _feed(_handle, pcm, frames, channels);
+      if (result != 0 && !_feedFailureLogged) {
+        _feedFailureLogged = true;
+        DebugTrace.instance.log(
+          'projectm',
+          'pcm.feed_failed: rc=$result frames=$frames channels=$channels',
+        );
+      }
     } finally {
       calloc.free(pcm);
     }
@@ -469,6 +503,11 @@ class ProjectMNativeBridge
     final pixels = calloc<Uint8>(_width * _height * 4);
     try {
       final result = _render(_handle, pixels);
+      if (result != 0 && !_renderFailureLogged) {
+        _renderFailureLogged = true;
+        DebugTrace.instance.log('projectm', 'frame.render_failed: rc=$result');
+        return result;
+      }
       if (result != 0) return result;
       final copy = Uint8List.fromList(pixels.asTypedList(_width * _height * 4));
       final frameWidth = _width;
@@ -486,6 +525,13 @@ class ProjectMNativeBridge
           final previous = _frame.value;
           _frame.value = image;
           previous?.dispose();
+          if (!_firstFrameLogged) {
+            _firstFrameLogged = true;
+            DebugTrace.instance.log(
+              'projectm',
+              'frame.first: ${frameWidth}x$frameHeight',
+            );
+          }
         },
         rowBytes: frameWidth * 4,
       );
@@ -502,15 +548,17 @@ class ProjectMNativeBridge
     _desiredActive = false;
     final handle = _pendingHandle ?? _handle;
     if (handle != nullptr) {
-      unawaited(_cleanupNativeHandle(handle).then(
-        (_) {
-          if (identical(_pendingHandle, handle)) _pendingHandle = null;
-          if (identical(_handle, handle)) _handle = nullptr;
-        },
-        onError: (Object error, StackTrace stack) {
-          swallow(error, stack);
-        },
-      ));
+      unawaited(
+        _cleanupNativeHandle(handle).then(
+          (_) {
+            if (identical(_pendingHandle, handle)) _pendingHandle = null;
+            if (identical(_handle, handle)) _handle = nullptr;
+          },
+          onError: (Object error, StackTrace stack) {
+            swallow(error, stack);
+          },
+        ),
+      );
     }
     _preset = null;
     final image = _frame.value;

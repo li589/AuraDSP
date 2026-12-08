@@ -46,31 +46,54 @@ class ParamSlider extends StatelessWidget {
     final val = model.getParam(param);
     final isEn = enabled ?? model.isSectionEnabled(param.section);
     DebugTrace.instance.registerControl(param.id, kind: 'slider');
-    return ValueSlider(
-      label: customLabel ?? param.key,
-      infoMessage: infoMessage,
-      value: val,
-      defaultValue: param.defaultValue,
-      min: customMin ?? param.min,
-      max: customMax ?? param.max,
-      unit: customUnit ?? param.unit,
-      enabled: isEn,
-      format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
-      overridden: overridden,
-      overriddenNote: overriddenNote,
-      onResetToDefault: onResetToDefault ?? () => model.setParam(param, param.defaultValue),
-      onChanged: (v) {
-        DebugTrace.instance.uiControl(param.id, v,
-            widget: 'slider', section: param.section);
-        model.setParam(param, v);
-        onChanged?.call(v);
-      },
-      onChangedEnd: (v) {
-        DebugTrace.instance.uiControl(param.id, v,
-            widget: 'slider.end', section: param.section);
-        model.setParam(param, v);
-        onChangedEnd?.call(v);
-      },
+    // ValueKey 供生成式 UI 测试按参数 id 定位（文案可改、id 不变）。
+    // 见 docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md §6.4
+    return KeyedSubtree(
+      key: ValueKey('param.${param.id}'),
+      child: ValueSlider(
+        label: customLabel ?? param.key,
+        infoMessage: infoMessage,
+        value: val,
+        defaultValue: param.defaultValue,
+        min: customMin ?? param.min,
+        max: customMax ?? param.max,
+        unit: customUnit ?? param.unit,
+        enabled: isEn,
+        format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
+        overridden: overridden,
+        overriddenNote: overriddenNote,
+        onResetToDefault:
+            onResetToDefault ?? () => model.setParam(param, param.defaultValue),
+        onChanged: (v) {
+          // 录制几何：UI 测试要靠它还原「滑块在屏幕上的位置」与「从哪拖的」。
+          DebugTrace.instance.controlHit(
+            'param.${param.id}',
+            context: context,
+            widget: 'slider',
+            section: param.section,
+            label: customLabel ?? param.key,
+            value: v,
+          );
+          DebugTrace.instance.uiControl(
+            param.id,
+            v,
+            widget: 'slider',
+            section: param.section,
+          );
+          model.setParam(param, v);
+          onChanged?.call(v);
+        },
+        onChangedEnd: (v) {
+          DebugTrace.instance.uiControl(
+            param.id,
+            v,
+            widget: 'slider.end',
+            section: param.section,
+          );
+          model.setParam(param, v);
+          onChangedEnd?.call(v);
+        },
+      ),
     );
   }
 }
@@ -95,25 +118,41 @@ class ParamSwitch extends StatelessWidget {
     final val = model.getParam(param);
     // 系统全局模式（session 0 DP）：不可映射的卡片开关置灰并显示为关，
     // 底层状态不丢（切回其他模式即恢复原值）。
-    final sfxBlocked = model.systemFxMode &&
+    final sfxBlocked =
+        model.systemFxMode &&
         !AppModel.systemFxSupportedCards.contains(param.section);
-    final isEn = enabled ??
+    final isEn =
+        enabled ??
         (param.key == 'enable' || param.key == 'on'
             ? true
             : model.isSectionEnabled(param.section));
     DebugTrace.instance.registerControl(param.id, kind: 'switch');
-    return Opacity(
-      opacity: sfxBlocked ? 0.35 : 1.0,
-      child: AuraSwitch(
-        value: sfxBlocked ? false : val,
-        onChanged: (sfxBlocked || !isEn)
-            ? null
-            : (v) {
-                DebugTrace.instance.uiControl(param.id, v,
-                    widget: 'switch', section: param.section);
-                model.setParam(param, v);
-                onChanged?.call(v);
-              },
+    return KeyedSubtree(
+      key: ValueKey('param.${param.id}'),
+      child: Opacity(
+        opacity: sfxBlocked ? 0.35 : 1.0,
+        child: AuraSwitch(
+          value: sfxBlocked ? false : val,
+          onChanged: (sfxBlocked || !isEn)
+              ? null
+              : (v) {
+                  DebugTrace.instance.controlHit(
+                    'param.${param.id}',
+                    context: context,
+                    widget: 'switch',
+                    section: param.section,
+                    value: v,
+                  );
+                  DebugTrace.instance.uiControl(
+                    param.id,
+                    v,
+                    widget: 'switch',
+                    section: param.section,
+                  );
+                  model.setParam(param, v);
+                  onChanged?.call(v);
+                },
+        ),
       ),
     );
   }
@@ -147,12 +186,27 @@ class ParamChoiceChips extends StatelessWidget {
       runSpacing: AuraSpace.xs,
       children: List.generate(opts.length, (idx) {
         return AuraChoiceChip(
+          // 与 controlHit 的 id 同源，生成器才能按录制里的 id 定位。
+          key: ValueKey('${param.id}#$idx'),
           label: opts[idx],
           selected: cur == idx,
           onTap: isEn
               ? () {
-                  DebugTrace.instance.uiControl(param.id, idx,
-                      widget: 'choice', section: param.section);
+                  // 选项 chip 的 id 带序号：同一个参数的多个选项要能分别定位。
+                  DebugTrace.instance.controlHit(
+                    '${param.id}#$idx',
+                    context: context,
+                    widget: 'choice',
+                    section: param.section,
+                    label: opts[idx],
+                    value: idx,
+                  );
+                  DebugTrace.instance.uiControl(
+                    param.id,
+                    idx,
+                    widget: 'choice',
+                    section: param.section,
+                  );
                   model.setParam(param, idx);
                   onChanged?.call(idx);
                 }
@@ -193,11 +247,7 @@ class LabeledChoiceRow extends StatelessWidget {
     this.optionExtra = 26,
   }) : assert(optionLabels.length == options.length);
 
-  static double _measure(
-    BuildContext context,
-    String text,
-    TextStyle style,
-  ) {
+  static double _measure(BuildContext context, String text, TextStyle style) {
     final tp = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: TextDirection.ltr,
@@ -211,9 +261,9 @@ class LabeledChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    final style =
-        labelStyle ?? labelOf(p, color: enabled ? p.text : p.textDim);
-    final labelWidth = _measure(context, label, style) +
+    final style = labelStyle ?? labelOf(p, color: enabled ? p.text : p.textDim);
+    final labelWidth =
+        _measure(context, label, style) +
         (infoMessage != null ? 4 + InfoBadge.hitWidth(context) : 0);
     final optionStyle = monoOf(p, size: 11);
     var optionsWidth = 0.0;
@@ -250,11 +300,7 @@ class LabeledChoiceRow extends StatelessWidget {
         if (labelWidth + AuraSpace.sm + optionsWidth <= maxWidth) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              labelUnit,
-              const Spacer(),
-              optionUnit,
-            ],
+            children: [labelUnit, const Spacer(), optionUnit],
           );
         }
         return Column(
@@ -266,9 +312,8 @@ class LabeledChoiceRow extends StatelessWidget {
               Align(alignment: Alignment.centerRight, child: optionUnit)
             else
               ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context).copyWith(
-                  scrollbars: false,
-                ),
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(scrollbars: false),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: optionUnit,
@@ -312,12 +357,25 @@ class ParamLabeledChoiceRow extends StatelessWidget {
       options: [
         for (var i = 0; i < labels.length; i++)
           AuraChoiceChip(
+            key: ValueKey('${param.id}#$i'),
             label: labels[i],
             selected: cur == i,
             onTap: isEn
                 ? () {
-                    DebugTrace.instance.uiControl(param.id, i,
-                        widget: 'choice', section: param.section);
+                    DebugTrace.instance.controlHit(
+                      '${param.id}#$i',
+                      context: context,
+                      widget: 'labeledChoice',
+                      section: param.section,
+                      label: labels[i],
+                      value: i,
+                    );
+                    DebugTrace.instance.uiControl(
+                      param.id,
+                      i,
+                      widget: 'choice',
+                      section: param.section,
+                    );
                     model.setParam(param, i);
                   }
                 : null,
@@ -350,17 +408,32 @@ class ParamAutoGainRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isEn = enabled ?? model.isSectionEnabled(param.section);
     DebugTrace.instance.registerControl(param.id, kind: 'autogain');
-    return _AutoGainRow(
-      label: label,
-      tooltip: tooltip,
-      value: model.getParam(param),
-      enabled: isEn,
-      onChanged: (v) {
-        DebugTrace.instance.uiControl(param.id, v,
-            widget: 'autogain', section: param.section);
-        model.setParam(param, v);
-        onChanged?.call(v);
-      },
+    return KeyedSubtree(
+      key: ValueKey('param.${param.id}'),
+      child: _AutoGainRow(
+        label: label,
+        tooltip: tooltip,
+        value: model.getParam(param),
+        enabled: isEn,
+        onChanged: (v) {
+          DebugTrace.instance.controlHit(
+            'param.${param.id}',
+            context: context,
+            widget: 'autogain',
+            section: param.section,
+            label: label,
+            value: v,
+          );
+          DebugTrace.instance.uiControl(
+            param.id,
+            v,
+            widget: 'autogain',
+            section: param.section,
+          );
+          model.setParam(param, v);
+          onChanged?.call(v);
+        },
+      ),
     );
   }
 }
@@ -418,7 +491,11 @@ class _AutoGainRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
         child: Row(
           children: [
-            Icon(Icons.auto_fix_high_rounded, size: 16, color: value ? p.accent : p.textDim),
+            Icon(
+              Icons.auto_fix_high_rounded,
+              size: 16,
+              color: value ? p.accent : p.textDim,
+            ),
             const SizedBox(width: AuraSpace.sm),
             Expanded(
               child: Text(
@@ -430,10 +507,7 @@ class _AutoGainRow extends StatelessWidget {
                 ),
               ),
             ),
-            AuraSwitch(
-              value: value,
-              onChanged: enabled ? onChanged : null,
-            ),
+            AuraSwitch(value: value, onChanged: enabled ? onChanged : null),
           ],
         ),
       ),
@@ -453,6 +527,7 @@ class _ResourceSlot extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? detail;
+
   /// [用户裁定 2026-11-30] detail 行右侧的静态信息（如 VDC 采样率），
   /// 与动作按钮分离：贴 Expanded 右缘、单行不换行。
   final Widget? trailingInfo;
@@ -526,10 +601,7 @@ class _IrWaveformGraph extends StatefulWidget {
   final List<List<double>> spectrum;
   final int channels;
 
-  const _IrWaveformGraph({
-    required this.spectrum,
-    required this.channels,
-  });
+  const _IrWaveformGraph({required this.spectrum, required this.channels});
 
   @override
   State<_IrWaveformGraph> createState() => _IrWaveformGraphState();
@@ -557,20 +629,40 @@ class _IrWaveformGraphState extends State<_IrWaveformGraph> {
             children: [
               Icon(Icons.waves_rounded, size: 14, color: p.accent),
               const SizedBox(width: 6),
-              Text(l10nOf(context).irEnvelope,
-                  style: captionOf(p).copyWith(fontWeight: FontWeight.w600, color: p.text)),
+              Text(
+                l10nOf(context).irEnvelope,
+                style: captionOf(p)
+                    .copyWith(fontWeight: FontWeight.w600, color: p.text),
+              ),
               const SizedBox(width: AuraSpace.sm),
               // 声道指示点
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF00E5FF))),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFF00E5FF),
+                    ),
+                  ),
                   const SizedBox(width: 4),
                   Text('L', style: monoOf(p, size: 10, color: p.textDim)),
                   const SizedBox(width: 8),
-                  Container(width: 8, height: 8, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFF43F5E))),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFFF43F5E),
+                    ),
+                  ),
                   const SizedBox(width: 4),
-                  Text(isMono ? l10nOf(context).irMirrorR : 'R', style: monoOf(p, size: 10, color: p.textDim)),
+                  Text(
+                    isMono ? l10nOf(context).irMirrorR : 'R',
+                    style: monoOf(p, size: 10, color: p.textDim),
+                  ),
                 ],
               ),
               const Spacer(),
@@ -637,9 +729,13 @@ class _IrWaveformGraphState extends State<_IrWaveformGraph> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: selected ? p.accent.withValues(alpha: 0.25) : Colors.transparent,
+          color: selected
+              ? p.accent.withValues(alpha: 0.25)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(AuraRadius.xs),
-          border: selected ? Border.all(color: p.accent.withValues(alpha: 0.5), width: 1) : null,
+          border: selected
+              ? Border.all(color: p.accent.withValues(alpha: 0.5), width: 1)
+              : null,
         ),
         child: Text(
           label,
@@ -680,7 +776,9 @@ class _IrWaveformPainter extends CustomPainter {
     );
 
     // 绘制横向刻度线 (Grid)
-    final lines = isLogScale ? [0.0, -20.0, -40.0, -60.0] : [1.0, 0.75, 0.5, 0.25, 0.0];
+    final lines = isLogScale
+        ? [0.0, -20.0, -40.0, -60.0]
+        : [1.0, 0.75, 0.5, 0.25, 0.0];
     for (final val in lines) {
       final yFrac = isLogScale ? (1.0 - (val + 60.0) / 60.0) : (1.0 - val);
       final y = (yFrac * (h - 16) + 6).clamp(6.0, h - 10);
@@ -707,11 +805,25 @@ class _IrWaveformPainter extends CustomPainter {
 
     // 提取 L 和 R 数据
     final lData = spectrum[0];
-    final rData = spectrum.length > 1 ? spectrum[1] : spectrum[0]; // 单声道自动镜像为双声道
+    final rData = spectrum.length > 1
+        ? spectrum[1]
+        : spectrum[0]; // 单声道自动镜像为双声道
 
     // 绘制左右声道平滑曲线与渐变
-    _drawChannelPath(canvas, size, rData, const Color(0xFFF43F5E), isRight: true);
-    _drawChannelPath(canvas, size, lData, const Color(0xFF00E5FF), isRight: false);
+    _drawChannelPath(
+      canvas,
+      size,
+      rData,
+      const Color(0xFFF43F5E),
+      isRight: true,
+    );
+    _drawChannelPath(
+      canvas,
+      size,
+      lData,
+      const Color(0xFF00E5FF),
+      isRight: false,
+    );
   }
 
   void _drawChannelPath(
@@ -734,7 +846,9 @@ class _IrWaveformPainter extends CustomPainter {
       double yFrac;
       if (isLogScale) {
         // -60dB ~ 0dB
-        final db = (rawVal > 1e-3) ? (20.0 * math.log(rawVal) / math.ln10) : -60.0;
+        final db = (rawVal > 1e-3)
+            ? (20.0 * math.log(rawVal) / math.ln10)
+            : -60.0;
         final clampedDb = db.clamp(-60.0, 0.0);
         yFrac = (clampedDb + 60.0) / 60.0;
       } else {
@@ -883,12 +997,18 @@ class _Freeverb3DPainter extends CustomPainter {
 
     // 消失点（透视汇聚中心）
     final vpX = w / 2;
-    final vpY = (h * (0.24 - (sizeFactor - 1.0) * 0.05)).clamp(h * 0.10, h * 0.32);
+    final vpY = (h * (0.24 - (sizeFactor - 1.0) * 0.05)).clamp(
+      h * 0.10,
+      h * 0.32,
+    );
 
     // 房间地面与边界关键坐标点
     final flL = Offset(w * 0.02, h * 0.98);
     final flR = Offset(w * 0.98, h * 0.98);
-    final backHalfW = (w * (0.34 / math.sqrt(sizeFactor))).clamp(w * 0.18, w * 0.42);
+    final backHalfW = (w * (0.34 / math.sqrt(sizeFactor))).clamp(
+      w * 0.18,
+      w * 0.42,
+    );
     final bkL = Offset(vpX - backHalfW, vpY + 14);
     final bkR = Offset(vpX + backHalfW, vpY + 14);
 
@@ -903,7 +1023,11 @@ class _Freeverb3DPainter extends CustomPainter {
       final t = i / numLongLines;
       final botX = flL.dx + (flR.dx - flL.dx) * t;
       final topX = bkL.dx + (bkR.dx - bkL.dx) * t;
-      canvas.drawLine(Offset(botX, flL.dy), Offset(topX, bkL.dy), floorGridPaint);
+      canvas.drawLine(
+        Offset(botX, flL.dy),
+        Offset(topX, bkL.dy),
+        floorGridPaint,
+      );
     }
 
     // 横向等时间距离线（7 条，按指数透视排布）
@@ -929,7 +1053,9 @@ class _Freeverb3DPainter extends CustomPainter {
       ..lineTo(ceilL.dx, ceilL.dy)
       ..close();
     final backWallPaint = Paint()
-      ..color = (active ? palette.accent : palette.textDim).withValues(alpha: 0.04 * baseAlpha)
+      ..color = (active ? palette.accent : palette.textDim).withValues(
+        alpha: 0.04 * baseAlpha,
+      )
       ..style = PaintingStyle.fill;
     canvas.drawPath(backWallPath, backWallPaint);
 
@@ -957,10 +1083,22 @@ class _Freeverb3DPainter extends CustomPainter {
       final t1 = (i - 0.7) / panelCount;
       final t2 = (i - 0.2) / panelCount;
 
-      final p1Bottom = Offset(flL.dx + (bkL.dx - flL.dx) * t1, flL.dy + (bkL.dy - flL.dy) * t1);
-      final p1Top = Offset(topFrontL.dx + (ceilL.dx - topFrontL.dx) * t1, topFrontL.dy + (ceilL.dy - topFrontL.dy) * t1);
-      final p2Bottom = Offset(flL.dx + (bkL.dx - flL.dx) * t2, flL.dy + (bkL.dy - flL.dy) * t2);
-      final p2Top = Offset(topFrontL.dx + (ceilL.dx - topFrontL.dx) * t2, topFrontL.dy + (ceilL.dy - topFrontL.dy) * t2);
+      final p1Bottom = Offset(
+        flL.dx + (bkL.dx - flL.dx) * t1,
+        flL.dy + (bkL.dy - flL.dy) * t1,
+      );
+      final p1Top = Offset(
+        topFrontL.dx + (ceilL.dx - topFrontL.dx) * t1,
+        topFrontL.dy + (ceilL.dy - topFrontL.dy) * t1,
+      );
+      final p2Bottom = Offset(
+        flL.dx + (bkL.dx - flL.dx) * t2,
+        flL.dy + (bkL.dy - flL.dy) * t2,
+      );
+      final p2Top = Offset(
+        topFrontL.dx + (ceilL.dx - topFrontL.dx) * t2,
+        topFrontL.dy + (ceilL.dy - topFrontL.dy) * t2,
+      );
 
       // 左侧吸音块
       final leftPanel = Path()
@@ -972,7 +1110,9 @@ class _Freeverb3DPainter extends CustomPainter {
       canvas.drawPath(
         leftPanel,
         Paint()
-          ..color = (active ? palette.accent2 : palette.textDim).withValues(alpha: 0.035 * baseAlpha)
+          ..color = (active ? palette.accent2 : palette.textDim).withValues(
+            alpha: 0.035 * baseAlpha,
+          )
           ..style = PaintingStyle.fill,
       );
       canvas.drawPath(
@@ -984,10 +1124,22 @@ class _Freeverb3DPainter extends CustomPainter {
       );
 
       // 右侧吸音块
-      final pr1Bottom = Offset(flR.dx + (bkR.dx - flR.dx) * t1, flR.dy + (bkR.dy - flR.dy) * t1);
-      final pr1Top = Offset(topFrontR.dx + (ceilR.dx - topFrontR.dx) * t1, topFrontR.dy + (ceilR.dy - topFrontR.dy) * t1);
-      final pr2Bottom = Offset(flR.dx + (bkR.dx - flR.dx) * t2, flR.dy + (bkR.dy - flR.dy) * t2);
-      final pr2Top = Offset(topFrontR.dx + (ceilR.dx - topFrontR.dx) * t2, topFrontR.dy + (ceilR.dy - topFrontR.dy) * t2);
+      final pr1Bottom = Offset(
+        flR.dx + (bkR.dx - flR.dx) * t1,
+        flR.dy + (bkR.dy - flR.dy) * t1,
+      );
+      final pr1Top = Offset(
+        topFrontR.dx + (ceilR.dx - topFrontR.dx) * t1,
+        topFrontR.dy + (ceilR.dy - topFrontR.dy) * t1,
+      );
+      final pr2Bottom = Offset(
+        flR.dx + (bkR.dx - flR.dx) * t2,
+        flR.dy + (bkR.dy - flR.dy) * t2,
+      );
+      final pr2Top = Offset(
+        topFrontR.dx + (ceilR.dx - topFrontR.dx) * t2,
+        topFrontR.dy + (ceilR.dy - topFrontR.dy) * t2,
+      );
 
       final rightPanel = Path()
         ..moveTo(pr1Bottom.dx, pr1Bottom.dy)
@@ -998,7 +1150,9 @@ class _Freeverb3DPainter extends CustomPainter {
       canvas.drawPath(
         rightPanel,
         Paint()
-          ..color = (active ? palette.accent2 : palette.textDim).withValues(alpha: 0.035 * baseAlpha)
+          ..color = (active ? palette.accent2 : palette.textDim).withValues(
+            alpha: 0.035 * baseAlpha,
+          )
           ..style = PaintingStyle.fill,
       );
       canvas.drawPath(
@@ -1057,8 +1211,14 @@ class _Freeverb3DPainter extends CustomPainter {
         ..style = PaintingStyle.stroke;
 
       // 侧壁首反射交点
-      final hitL = Offset(flL.dx + (bkL.dx - flL.dx) * 0.48, flL.dy + (bkL.dy - flL.dy) * 0.48);
-      final hitR = Offset(flR.dx + (bkR.dx - flR.dx) * 0.48, flR.dy + (bkR.dy - flR.dy) * 0.48);
+      final hitL = Offset(
+        flL.dx + (bkL.dx - flL.dx) * 0.48,
+        flL.dy + (bkL.dy - flL.dy) * 0.48,
+      );
+      final hitR = Offset(
+        flR.dx + (bkR.dx - flR.dx) * 0.48,
+        flR.dy + (bkR.dy - flR.dy) * 0.48,
+      );
 
       canvas.drawLine(srcL, hitL, rayPaint);
       canvas.drawLine(hitL, bkR, rayPaint..strokeWidth = 0.5);
@@ -1076,7 +1236,9 @@ class _Freeverb3DPainter extends CustomPainter {
       final ringCount = (4 + decay * 4).round().clamp(3, 8);
       for (var i = 1; i <= ringCount; i++) {
         final t = i / (ringCount + 1);
-        final ringAlpha = (0.20 * (1.0 - t) * (0.3 + 0.7 * decay) * (1.0 - damp * 0.35)).clamp(0.02, 0.25);
+        final ringAlpha =
+            (0.20 * (1.0 - t) * (0.3 + 0.7 * decay) * (1.0 - damp * 0.35))
+                .clamp(0.02, 0.25);
         final wavePaint = Paint()
           ..color = palette.accent.withValues(alpha: ringAlpha)
           ..style = PaintingStyle.stroke
@@ -1109,7 +1271,9 @@ class _Freeverb3DPainter extends CustomPainter {
       final particlePaint = Paint()..style = PaintingStyle.fill;
 
       // damp 越高，微粒色调越偏温暖柔和；damp 越低，微粒越明亮通透
-      final pColor = Color.lerp(palette.accent, palette.accent2, damp.clamp(0.0, 1.0)) ?? palette.accent;
+      final pColor =
+          Color.lerp(palette.accent, palette.accent2, damp.clamp(0.0, 1.0)) ??
+          palette.accent;
 
       for (var i = 0; i < pActiveCount; i++) {
         final seedX = (math.sin(i * 91.73) * 0.5 + 0.5);
@@ -1118,10 +1282,19 @@ class _Freeverb3DPainter extends CustomPainter {
 
         // 透视深度映射
         final px = (vpX - backHalfW * 1.3) + seedX * (backHalfW * 2.6);
-        final py = (bkL.dy - ceilH * 0.5) + seedY * (flL.dy - bkL.dy + ceilH * 0.5) * 0.85;
+        final py =
+            (bkL.dy - ceilH * 0.5) +
+            seedY * (flL.dy - bkL.dy + ceilH * 0.5) * 0.85;
 
-        if (px >= flL.dx + 10 && px <= flR.dx - 10 && py >= bkL.dy - ceilH && py <= flL.dy - 6) {
-          final pAlpha = ((0.10 + 0.35 * seedDepth) * decay * (1.0 - damp * 0.4)).clamp(0.03, 0.45);
+        if (px >= flL.dx + 10 &&
+            px <= flR.dx - 10 &&
+            py >= bkL.dy - ceilH &&
+            py <= flL.dy - 6) {
+          final pAlpha =
+              ((0.10 + 0.35 * seedDepth) * decay * (1.0 - damp * 0.4)).clamp(
+                0.03,
+                0.45,
+              );
           final pRadius = (0.9 + 1.4 * (1.0 - seedDepth));
           particlePaint.color = pColor.withValues(alpha: pAlpha);
           canvas.drawCircle(Offset(px, py), pRadius, particlePaint);
@@ -1130,7 +1303,9 @@ class _Freeverb3DPainter extends CustomPainter {
 
       // 4.5 后墙大空间能量晕染 (Diffuse Field Halo)
       final backGlow = Paint()
-        ..color = palette.accent.withValues(alpha: (0.10 * decay * (1.0 - damp * 0.4)).clamp(0.02, 0.18))
+        ..color = palette.accent.withValues(
+          alpha: (0.10 * decay * (1.0 - damp * 0.4)).clamp(0.02, 0.18),
+        )
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 22 * sizeFactor);
       canvas.drawOval(
         Rect.fromCenter(
@@ -1154,7 +1329,10 @@ class _Freeverb3DPainter extends CustomPainter {
 
       // 箱体外壳
       final boxRect = Rect.fromCenter(center: pos, width: 14.0, height: 16.0);
-      final boxRRect = RRect.fromRectAndRadius(boxRect, const Radius.circular(2.5));
+      final boxRRect = RRect.fromRectAndRadius(
+        boxRect,
+        const Radius.circular(2.5),
+      );
       canvas.drawRRect(
         boxRRect,
         Paint()
@@ -1164,7 +1342,9 @@ class _Freeverb3DPainter extends CustomPainter {
       canvas.drawRRect(
         boxRRect,
         Paint()
-          ..color = active ? palette.accent : palette.textDim.withValues(alpha: 0.4)
+          ..color = active
+              ? palette.accent
+              : palette.textDim.withValues(alpha: 0.4)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0,
       );
@@ -1175,7 +1355,9 @@ class _Freeverb3DPainter extends CustomPainter {
         wooferCenter,
         3.5,
         Paint()
-          ..color = active ? palette.accent.withValues(alpha: 0.6) : palette.textDim.withValues(alpha: 0.3)
+          ..color = active
+              ? palette.accent.withValues(alpha: 0.6)
+              : palette.textDim.withValues(alpha: 0.3)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8,
       );
@@ -1201,8 +1383,11 @@ class _Freeverb3DPainter extends CustomPainter {
       final chTp = TextPainter(
         text: TextSpan(
           text: isLeft ? 'L' : 'R',
-          style: monoOf(palette, size: 7.5, color: active ? palette.accent : palette.textDim)
-              .copyWith(fontWeight: FontWeight.w700),
+          style: monoOf(
+            palette,
+            size: 7.5,
+            color: active ? palette.accent : palette.textDim,
+          ).copyWith(fontWeight: FontWeight.w700),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -1223,14 +1408,18 @@ class _Freeverb3DPainter extends CustomPainter {
     }
     // 监听席双耳几何指示
     final recvPaint = Paint()
-      ..color = active ? palette.accent2 : palette.textDim.withValues(alpha: 0.6)
+      ..color = active
+          ? palette.accent2
+          : palette.textDim.withValues(alpha: 0.6)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(listenerPos, 3.0, recvPaint);
     canvas.drawCircle(
       listenerPos,
       5.5,
       Paint()
-        ..color = active ? palette.accent2.withValues(alpha: 0.7) : palette.textDim.withValues(alpha: 0.3)
+        ..color = active
+            ? palette.accent2.withValues(alpha: 0.7)
+            : palette.textDim.withValues(alpha: 0.3)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.8,
     );
@@ -1242,13 +1431,21 @@ class _Freeverb3DPainter extends CustomPainter {
         children: [
           TextSpan(
             text: 'ACOUSTIC CAVITY MODEL · ',
-            style: monoOf(palette, size: 8, color: palette.textDim.withValues(alpha: 0.7))
-                .copyWith(fontWeight: FontWeight.w600),
+            style: monoOf(
+              palette,
+              size: 8,
+              color: palette.textDim.withValues(alpha: 0.7),
+            ).copyWith(fontWeight: FontWeight.w600),
           ),
           TextSpan(
             text: active ? 'ACTIVE SIMULATION' : 'STANDBY',
-            style: monoOf(palette, size: 8, color: active ? palette.accent : palette.textDim.withValues(alpha: 0.4))
-                .copyWith(fontWeight: FontWeight.w700),
+            style: monoOf(
+              palette,
+              size: 8,
+              color: active
+                  ? palette.accent
+                  : palette.textDim.withValues(alpha: 0.4),
+            ).copyWith(fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -1257,7 +1454,10 @@ class _Freeverb3DPainter extends CustomPainter {
     titleTp.paint(canvas, const Offset(12.0, 9.0));
 
     // 7.2 右上角：RT60 估算、声学扩散率、吸音阻尼指标 HUD
-    final estRt60 = (0.35 + roomSize * 1.55 * (0.25 + decay * 0.85)).clamp(0.4, 6.5);
+    final estRt60 = (0.35 + roomSize * 1.55 * (0.25 + decay * 0.85)).clamp(
+      0.4,
+      6.5,
+    );
     final diffusionPct = (stereoWidth * 65.0).round().clamp(25, 100);
     final dampPct = (damp * 100).round();
 
@@ -1270,8 +1470,13 @@ class _Freeverb3DPainter extends CustomPainter {
     TextPainter buildHud(String text) => TextPainter(
       text: TextSpan(
         text: text,
-        style: monoOf(palette, size: 8, color: active ? palette.accent : palette.textDim.withValues(alpha: 0.5))
-            .copyWith(fontWeight: FontWeight.w700),
+        style: monoOf(
+          palette,
+          size: 8,
+          color: active
+              ? palette.accent
+              : palette.textDim.withValues(alpha: 0.5),
+        ).copyWith(fontWeight: FontWeight.w700),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
@@ -1285,11 +1490,18 @@ class _Freeverb3DPainter extends CustomPainter {
     }
 
     // 7.3 左下角微标尺：等效声学容积感知
-    final approxVolM3 = (math.pow(roomSize * 10.0, 3) * 0.85).round().clamp(60, 18500);
+    final approxVolM3 = (math.pow(roomSize * 10.0, 3) * 0.85).round().clamp(
+      60,
+      18500,
+    );
     final volTp = TextPainter(
       text: TextSpan(
         text: 'VOL ~${approxVolM3}m³ · SPREAD ${(stereoWidth * 100).round()}%',
-        style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.45)),
+        style: monoOf(
+          palette,
+          size: 7.5,
+          color: palette.textDim.withValues(alpha: 0.45),
+        ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
@@ -1308,4 +1520,3 @@ class _Freeverb3DPainter extends CustomPainter {
       oldDelegate.palette != palette ||
       oldDelegate.active != active;
 }
-

@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -113,6 +114,44 @@ int auradsp_plugin_get_all(auradsp_handle h, char* out_json, int max_len) {
 int auradsp_plugin_get_num_slots(auradsp_handle h) {
     (void)h;
     return (int)auradsp::PluginHostManager::kMaxPluginSlots;
+}
+
+int auradsp_plugin_probe(auradsp_handle h, const char* path,
+                         char* out_json, int out_cap,
+                         char* err_out, int err_cap) {
+    /* P1（2026-12-07）：挂载前预检。强制走宿主，不在本进程加载——插件在
+     * 模块初始化里崩掉时，只有宿主进程会死，本进程还能把 "host-crashed"
+     * 一路报回 App 并登记隔离名单。 */
+    auto write_err = [&](const char* e) -> int {
+        if (err_out && err_cap > 0) {
+            const size_t n = std::strlen(e);
+            const size_t c = n < (size_t)(err_cap - 1) ? n : (size_t)(err_cap - 1);
+            std::memcpy(err_out, e, c);
+            err_out[c] = '\0';
+        }
+        return 0;
+    };
+    auto* host = plugin_host(h);
+    if (!host || !path || !*path) return write_err("invalid-arg");
+    if (!out_json || out_cap <= 1) return write_err("buffer-too-small");
+
+    std::vector<auradsp::PluginMetadata> metas;
+    std::string err;
+    if (!host->probePluginViaHost(path, metas, err)) {
+        return write_err(err.empty() ? "probe-failed" : err.c_str());
+    }
+
+    std::string json = "[";
+    for (size_t i = 0; i < metas.size(); ++i) {
+        if (i) json += ',';
+        json += metas[i].toJson();
+    }
+    json += ']';
+    if ((int)json.size() + 1 > out_cap) return write_err("buffer-too-small");
+    std::memcpy(out_json, json.data(), json.size());
+    out_json[json.size()] = '\0';
+    if (err_out && err_cap > 0) err_out[0] = '\0';
+    return 1;
 }
 
 int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const char* plugin_id) {

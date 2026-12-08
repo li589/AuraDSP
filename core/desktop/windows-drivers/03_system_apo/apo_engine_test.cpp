@@ -55,6 +55,19 @@ void check(const char* name, bool ok, const char* detail = "") {
     if (!ok) ++g_fail;
 }
 
+// Wait for the APO worker to publish an expected telemetry state. Fixed
+// Sleep() budgets are flaky on loaded CI runners: the 50ms param poll may
+// starve past 500ms, and the check then reads the previous state.
+template <typename Pred>
+bool WaitUntil(Pred pred, DWORD timeoutMs = 3000, DWORD stepMs = 25) {
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    for (;;) {
+        if (pred()) return true;
+        if (GetTickCount64() >= deadline) return false;
+        Sleep(stepMs);
+    }
+}
+
 bool HasGlobalPrivilege() {
     HANDLE tok = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
@@ -725,19 +738,25 @@ int RunApoEngineSuite(bool trustedFixture) {
           DeleteFileW(irQuarter) != 0 && DeleteFileW(irMissing) != 0);
     check("file effects: P/Q/P ordinary Q failure published",
           PublishStringParam("convolver.ir.path", irQuarter));
-    Sleep(500);
     if (tele) {
-        check("file effects: P/Q/P ordinary Q failure clears IR",
-              Task18Tail(tele)->convReady == 0 &&
-                  Task18Tail(tele)->lastFileError[0] != 0);
+        const bool qCleared = WaitUntil([&] {
+            const auto* t18 = Task18Tail(tele);
+            return t18->convReady == 0 && t18->lastFileError[0] != 0;
+        });
+        check("file effects: P/Q/P ordinary Q failure clears IR", qCleared);
+    } else {
+        Sleep(500);
     }
     check("file effects: P/Q/P ordinary failed P published",
           PublishStringParam("convolver.ir.path", irMissing));
-    Sleep(500);
     if (tele) {
-        check("file effects: P/Q/P ordinary P failure clears IR",
-              Task18Tail(tele)->convReady == 0 &&
-                  Task18Tail(tele)->lastFileError[0] != 0);
+        const bool pCleared = WaitUntil([&] {
+            const auto* t18 = Task18Tail(tele);
+            return t18->convReady == 0 && t18->lastFileError[0] != 0;
+        });
+        check("file effects: P/Q/P ordinary P failure clears IR", pCleared);
+    } else {
+        Sleep(500);
     }
     check("file effects: P/Q/P ordinary P fixture restored",
           WriteIrFixture(irMissing, 0.5f));
@@ -794,10 +813,11 @@ int RunApoEngineSuite(bool trustedFixture) {
               DeleteFileW(ddcMissing) != 0);
         check("file effects: P/Q/P DDC Q failure published",
               PublishStringParam("ddc.load", ddcMissing));
-        Sleep(500);
-        check("file effects: P/Q/P DDC Q failure clears DDC",
-              Task18Tail(tele)->ddcReady == 0 &&
-                  Task18Tail(tele)->lastFileError[0] != 0);
+        const bool ddcCleared = WaitUntil([&] {
+            const auto* t18 = Task18Tail(tele);
+            return t18->ddcReady == 0 && t18->lastFileError[0] != 0;
+        });
+        check("file effects: P/Q/P DDC Q failure clears DDC", ddcCleared);
         fixtureTele->reserved[2] = kTask18DdcBusyFixture;
         check("file effects: P/Q/P retryable DDC busy P published",
               PublishStringParam("ddc.load", ddcHalf));

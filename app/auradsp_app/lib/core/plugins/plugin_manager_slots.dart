@@ -3,7 +3,7 @@ part of 'plugin_manager.dart';
 
 extension PluginManagerSlots on PluginManager {
   /// 加载插件到指定槽位（默认当前选中槽位）
-  void loadPlugin(PluginMetadata plugin, {int? slot}) {
+  void loadPlugin(PluginMetadata plugin, {int? slot, bool force = false}) {
     final s = slot ?? _selectedSlot;
     // C3：该槽已有挂载/卸载任务进行中则不重复下发——引擎也会拒绝，
     // 但提前拦截可以让 UI 不闪一下再失败。
@@ -12,12 +12,23 @@ extension PluginManagerSlots on PluginManager {
     // D2：扫描期已判定不兼容的插件（当前唯一情形：32 位）在 Dart 侧
     // 直接拦截，不走 isolate 往返。引擎侧 load() 有同样拒绝（双保险），
     // 两侧文案一致，这里补上插件名前缀便于定位是哪一项。
-    if (isLoadCrashKnown(plugin)) {
+    //
+    // P3（2026-12-07）：隔离名单改为条目化后，拦截提示同时给出「仍要尝试」
+    // 的入口——同一插件连续第二次点击「载入」即视为用户明确要求强制一次。
+    // 这样不必新造按钮，也不会让误触直接绕过保护。
+    if (!force && isLoadCrashKnown(plugin)) {
+      if (_lastBlockedByQuarantine == plugin) {
+        _lastBlockedByQuarantine = null;
+        loadPlugin(plugin, slot: slot, force: true);
+        return;
+      }
+      _lastBlockedByQuarantine = plugin;
       _lastError = '${plugin.name} 此前挂载曾引发异常崩溃，已被安全隔离保护。'
-          '如需重新尝试，请在设置中清空隔离名单。';
+          '再次点击「载入」将强制尝试一次（可能再次崩溃）。';
       _notify();
       return;
     }
+    _lastBlockedByQuarantine = null;
     if (!plugin.isSupported) {
       _lastError = plugin.errorMessage.isNotEmpty
           ? '${plugin.name}：${plugin.errorMessage}'

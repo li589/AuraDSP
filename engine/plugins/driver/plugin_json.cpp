@@ -50,6 +50,8 @@ std::string PluginMetadata::toJson() const {
        << "\"latency\":" << latency << ","
        << "\"isCompatible\":" << (isCompatible ? "true" : "false") << ","
        << "\"errorMessage\":\"" << escapeJsonString(errorMessage) << "\","
+       << "\"binaryPlatform\":\"" << escapeJsonString(binaryPlatform) << "\","
+       << "\"fromQuickScan\":" << (fromQuickScan ? "true" : "false") << ","
        << "\"hasEditor\":" << (hasEditor ? "true" : "false")
        << "}";
     return ss.str();

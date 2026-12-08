@@ -108,6 +108,30 @@ PLATFORM_ANY = {
     "smoke_linux_engine_process.py",
     # S4 补强（2026-11-01）：同步工具与 CI 骨架门禁，两平台可跑。
     "smoke_sync_artifacts_tool.py",
+    # 全库审查 R15（2026-12-07）：发布清单必须递归覆盖 bundle 的 lib/——
+    # Linux 引擎/插件宿主在那里才是 App 的实际搜索路径。临时目录自造
+    # 产物，两平台可跑。
+    "smoke_dist_manifest_recursive.py",
+    # 全库审查 R10–R16（2026-12-07）：部署/解锁工具的纯逻辑与纯文本不变量
+    # （模块 id 白名单、图案脱敏、凭据 stdin 通道、锁屏冲突、boot id、
+    # customize.sh 覆盖安装分支）。不需要设备与 adb，两平台可跑。
+    "smoke_android_deploy_hygiene.py",
+    # 2026-12-07 B2：插件位数判定必须区分「未知」——扫描器曾把读不出的
+    # 二进制判成 32 位并直接 return，插件因此"显示 32 位且永远挂不上"。
+    # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
+    "smoke_plugin_bitness_truth.py",
+    # 2026-12-07（业主实测）：Windows 上扫到 Linux 插件被判成「32 位不兼容」。
+    # 三态 0（读不出）里必须分出「外来平台」与「文件损坏」；外来平台文案
+    # 不得出现 32 位字样，Dart 侧须按 binaryPlatform 分类而非匹配错误文本。
+    # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
+    "smoke_plugin_platform_truth.py",
+    # 2026-12-07 UI 测试体系：录制 → 场景脚本 → 生成测试的离线链路契约。
+    # 这条链路一旦失守会静默失效（坐标全偏或跑不起来），不报错的坏比报错
+    # 的更危险。含端到端实跑（采集器 → 生成器），无设备、无编译器可跑。
+    "smoke_ui_trace_contract.py",
+    # 2026-12-07 P1：挂载前预检（auradsp_plugin_probe）的接线与隔离语义——
+    # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
+    "smoke_plugin_probe_api.py",
     "smoke_ci_workflow.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
@@ -894,6 +918,15 @@ def run_smoke_tests(only=None):
         "bench_load_async_c3.py",
         # C4：编辑器容器与子窗口尺寸一致 + 拉伸跟随（无插件环境自动 SKIP）
         "test_editor_size_c4.py",
+        # 2026-12-07 登记补齐：以下文件已在 PLATFORM_ANY 且两平台可跑，
+        # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
+        # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
+        "smoke_dist_manifest_recursive.py",
+        "smoke_android_deploy_hygiene.py",
+        "smoke_plugin_bitness_truth.py",
+        "smoke_plugin_platform_truth.py",
+        "smoke_ui_trace_contract.py",
+        "smoke_plugin_probe_api.py",
     ]
     if only is not None:
         smoke_files = [sf for sf in smoke_files if sf in only]

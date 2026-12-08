@@ -1,0 +1,283 @@
+{
+  "scenario": "recorded_2026_12_07",
+  "session": "2026-12-07T22:30:01.659468",
+  "collectedAt": "2026-12-07T14:45:23+00:00",
+  "env": {
+    "session": "2026-12-07T22:30:01.659468",
+    "dpr": 1.5,
+    "logicalSize": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "viewport": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "physicalSize": {
+      "w": 2042,
+      "h": 1294
+    },
+    "screen": {
+      "w": 2560,
+      "h": 1440
+    },
+    "locale": "zh",
+    "themeId": "aurora",
+    "buildType": "release",
+    "os": "Windows 10 Pro for Workstations 10.0 (Build 26300)"
+  },
+  "stats": {
+    "skipped_no_id": 0,
+    "skipped_no_geo": 0,
+    "skipped_bad_rect": 0,
+    "merged_repeats": 9,
+    "merged_drags": 197,
+    "has_header": true
+  },
+  "steps": [
+    {
+      "kind": "tap",
+      "id": "gate.enable",
+      "widget": "switch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5049,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false,
+      "repeat": 4
+    },
+    {
+      "kind": "drag",
+      "id": "gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.1427,
+        "y": 0.5698,
+        "w": 0.7272,
+        "h": 0.0417
+      },
+      "valueFrom": -59.79395604395604,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -30.39835164835162,
+      "dragSamples": 88,
+      "valueTo": -30.39835164835162
+    },
+    {
+      "kind": "drag",
+      "id": "shelf.freq",
+      "widget": "slider",
+      "section": "shelf",
+      "label": "增益分频",
+      "rel": {
+        "x": 0.1427,
+        "y": 0.5526,
+        "w": 0.7625,
+        "h": 0.0417
+      },
+      "valueFrom": 98.06701030927837,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 213.42783505154628,
+      "dragSamples": 48,
+      "valueTo": 213.42783505154628
+    },
+    {
+      "kind": "tap",
+      "id": "filter.enable",
+      "widget": "switch",
+      "section": "filter",
+      "rel": {
+        "x": 0.8758,
+        "y": 0.3486,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false,
+      "repeat": 4
+    },
+    {
+      "kind": "tap",
+      "id": "comp.enable",
+      "widget": "switch",
+      "section": "comp",
+      "rel": {
+        "x": 0.8758,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false,
+      "repeat": 2
+    },
+    {
+      "kind": "tap",
+      "id": "stereo.enable",
+      "widget": "switch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.8802,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "drag",
+      "id": "stereo.mix",
+      "widget": "slider",
+      "section": "stereo",
+      "label": "立体声扩展",
+      "rel": {
+        "x": 0.1427,
+        "y": 0.2852,
+        "w": 0.7625,
+        "h": 0.0417
+      },
+      "valueFrom": 0.5066580756013747,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 0.5212628865979381,
+      "dragSamples": 64,
+      "valueTo": 0.5212628865979381
+    },
+    {
+      "kind": "tap",
+      "id": "stereo.enable",
+      "widget": "switch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.8758,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "spatial.enable",
+      "widget": "switch",
+      "section": "spatial",
+      "rel": {
+        "x": 0.8802,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true,
+      "repeat": 2
+    },
+    {
+      "kind": "tap",
+      "id": "exciter.enable",
+      "widget": "switch",
+      "section": "exciter",
+      "rel": {
+        "x": 0.8802,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true,
+      "repeat": 2
+    }
+  ]
+}

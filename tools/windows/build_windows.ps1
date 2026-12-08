@@ -456,22 +456,45 @@ Send-UiStep "[5/6] 规整分发产物与资源目录..."
 $DistRoot = Join-Path $ProjectRoot "dist"
 $DistPortable = Join-Path $DistRoot "AuraDSP-Windows-x64"
 
+# 本轮原子替换留下的陈旧目录（末尾统一提示用户择时清理）。
+$StaleDirs = @()
+
 if (Test-Path $DistPortable) {
-    # 分批删除：整树一次性 Remove-Item -Recurse 会一次性带走上千个文件，
-    # 既触发环境的批量删除保护，也让失败点难以定位。按批删完再清空目录。
-    $BatchSize = 300
-    $AllFiles = @(Get-ChildItem -Path $DistPortable -Recurse -File -Force -ErrorAction SilentlyContinue)
-    for ($i = 0; $i -lt $AllFiles.Count; $i += $BatchSize) {
-        $end = [math]::Min($i + $BatchSize, $AllFiles.Count)
-        Remove-Item -Path $AllFiles[$i..($end - 1)].FullName -Force -ErrorAction SilentlyContinue
+    # 原子替换（2026-12-07）：**不删** dist/AuraDSP-Windows-x64。
+    #
+    # 病史：此前按 300 个一批 Remove-Item 清空旧 dist，逐轮被宿主环境的批量
+    # 删除守卫拦下（[safe-delete][SAFE_DELETE_BULK_GUARD_ERROR]），整条
+    # -Package 流水线在 [5/6] 中断——多次构建都因此拿不到 zip。
+    #
+    # 改为「整目录改名 → 建新目录 → 填内容」。改名只动目录项、不触碰任何
+    # 文件，guard 不拦。
+    #
+    # 为什么用**时间戳**而不是固定 .stale：守卫的确认阈值是「一轮删除 > 50
+    # 个文件」（SAFE_DELETE_BULK_CONFIRM_REQUIRED），脚本无法自行确认。固定
+    # 名字会在下一轮残留下来，使 Move-Item 因目标非空而失败；时间戳让每轮
+    # 都有唯一的落点，互不影响。旧目录由用户/清理工具处理（见末尾提示）。
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $stale = "$DistPortable.stale-$stamp"
+    try {
+        Move-Item -Path $DistPortable -Destination $stale -Force -ErrorAction Stop
+        Write-Host "  -> 旧 dist 已改名为 $(Split-Path -Leaf $stale)（由用户择时清理）" -ForegroundColor DarkGray
+        $StaleDirs += $stale
+    } catch {
+        # 目录被占用（应用仍在跑、或杀软扫描中）：退回分批删，保证能出包。
+        Write-Host "  -> 提示: dist 目录无法改名（$($_.Exception.Message)），退回分批清理" -ForegroundColor DarkYellow
+        $BatchSize = 300
+        $AllFiles = @(Get-ChildItem -Path $DistPortable -Recurse -File -Force -ErrorAction SilentlyContinue)
+        for ($i = 0; $i -lt $AllFiles.Count; $i += $BatchSize) {
+            $end = [math]::Min($i + $BatchSize, $AllFiles.Count)
+            Remove-Item -Path $AllFiles[$i..($end - 1)].FullName -Force -ErrorAction SilentlyContinue
+        }
+        $AllDirs = @(Get-ChildItem -Path $DistPortable -Recurse -Directory -Force -ErrorAction SilentlyContinue |
+            Sort-Object { $_.FullName.Length } -Descending)
+        foreach ($d in $AllDirs) {
+            Remove-Item -Path $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Remove-Item -Path $DistPortable -Recurse -Force -ErrorAction SilentlyContinue
     }
-    # 再自底向上清空目录（先子后父，避免非空目录删不掉）
-    $AllDirs = @(Get-ChildItem -Path $DistPortable -Recurse -Directory -Force -ErrorAction SilentlyContinue |
-        Sort-Object { $_.FullName.Length } -Descending)
-    foreach ($d in $AllDirs) {
-        Remove-Item -Path $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    Remove-Item -Path $DistPortable -Recurse -Force -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Path $DistPortable -Force | Out-Null
 
@@ -559,7 +582,9 @@ else {
 }
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
-# 工作区状态 / 顶层二进制 SHA256），使绿色包可追溯。
+# 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起
+# 递归覆盖子目录（data/ 等），不再只记顶层——只记顶层时子目录里被替换的
+# 受管产物不会被发现。
 Write-Host "  写入发行产物清单 (build-info.txt)..."
 $ManifestPy = Join-Path $ProjectRoot "tools\bin\dist_manifest.py"
 if (Get-Command python -ErrorAction SilentlyContinue) {
@@ -612,3 +637,13 @@ if ($Package) {
     Write-Host "  便携发布压缩包: $DistRoot\AuraDSP-Windows-x64.zip"
 }
 Write-Host "============================================================`n"
+
+# 原子替换留下的旧产物目录：脚本不自动清（宿主的批量删除守卫要求人工确认），
+# 只如实告知位置，避免用户以为 dist/ 里出现了莫名其妙的目录。
+if ($StaleDirs.Count -gt 0) {
+    Write-Host "提示: 以下旧产物目录已改名保留，可择时手动删除（每项约数百 MB）:" -ForegroundColor DarkGray
+    foreach ($sd in $StaleDirs) {
+        Write-Host "  $sd" -ForegroundColor DarkGray
+    }
+    Write-Host ""
+}

@@ -377,6 +377,32 @@
   "sampleRateFollowBridge": "Bridge modes follow the VB/ASIO device; this choice is only saved as a preference (it applies after switching back to in-process mode or on the next launch)",
   "sampleRateFollowApo": "In System APO mode the sample rate follows the endpoint stream format; this is only the local-chain request value",
   "channelsFollowApo": "In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing",
+  "sampleRatePinnedBySystem": "System session: {rate} Hz · set by the system session, not adjustable yet",
+  "@sampleRatePinnedBySystem": {
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "channelWidthPinnedBySystem": "Width is set by the system session (currently {count} ch)",
+  "@channelWidthPinnedBySystem": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelModePendingHal": "Channel mode opens up once system-level multichannel support lands",
+  "sampleRatePinnedRebuilding": "Rebuilding the system session at the new rate… ({rate} Hz)",
+  "sampleRatePinnedBypassed": "Bypassed ({reason}) · session {rate} Hz",
+  "sessionReasonUnsupportedWidth": "this output format is not supported yet",
+  "sessionReasonRateOutOfRange": "the sample rate is outside the engine range",
+  "sessionReasonEngineReject": "the engine is not ready",
+  "sessionReasonGeometryMismatch": "the channel width cannot be changed in place",
+  "sessionReasonUnspecified": "no specific reason reported",
+  "channelWidthNotApplied": "Width not applied: {reason}",
+  "sessionReplayFailedHint": "{n} parameters were not replayed successfully",
   "latencyLabel": "Latency",
   "latencyMs": "Latency {n}ms",
   "latencyTip": "Added algorithmic latency: only latency-introducing effects count (e.g. reverb +30ms); low-latency effects add 0ms",
@@ -598,7 +624,7 @@
   "linuxAlsaCapDevice": "ALSA capture device",
   "linuxAlsaDeviceEdit": "Edit",
   "linuxAlsaDeviceUnset": "default (unset)",
-  "linuxAlsaExpertHint": "Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.",
+  "linuxAlsaExpertHint": "Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. With the output device left blank it uses ALSA's default — if alsa-plugins-pulse is installed, default is routed through PulseAudio and the low latency is lost, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.",
   "asioDriver": "ASIO Driver",
   "asioBufSize": "Buffer Size",
   "asioBufAuto": "Auto (driver preferred)",
@@ -1365,6 +1391,35 @@
   "plugNoMatch": "No plugins match the current search/filter",
   "plugIncompatibleBadge": "32-bit incompatible",
   "plugIncompatibleHint": "This is a 32-bit plugin. AuraDSP is a 64-bit host and cannot load it; please install the 64-bit version.",
+  "plugPlatformIncompatibleBadge": "{platform} plugin — incompatible",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "This plugin is a {platform} binary. The current {host} build cannot load it; install the build for that platform.",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "Unsupported",
+  "plugUnreadableHint": "Unrecognized binary format or the file is corrupted.",
+  "plugBundleContains": "{count} plugins",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "Slot {n} active",
   "plugSlotBypassed": "Slot {n} bypassed",
   "@plugSlotBypassed": {

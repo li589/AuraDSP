@@ -36,8 +36,11 @@ extension StateCore on AppModel {
         (cmd == 'setParam' || cmd == 'setParamStr' || cmd == 'bypass')) {
       if (cmd == 'bypass') {
         final enabled = m['value'] != true;
-        DebugTrace.instance
-            .event('command', 'root.bypass', data: {'enabled': enabled});
+        DebugTrace.instance.event(
+          'command',
+          'root.bypass',
+          data: {'enabled': enabled},
+        );
         unawaited(rootEffect.setEnabled(enabled));
       } else {
         _routeParamToRootEffect(m);
@@ -49,14 +52,33 @@ extension StateCore on AppModel {
       // 音频 isolate 尚未连接：命令实际被丢弃，不能记成“已下发”而制造
       // 永远等不到 ack 的假阳性。单独记 send.dropped 供启动期排障。
       if (cmd == 'setParam' || cmd == 'setParamStr') {
-        DebugTrace.instance.event('param', 'send.dropped', data: {
-          'id': m['id'],
-          'cmd': cmd,
-        });
+        // 暂存待补发（2026-12-07）：实测启动后 223ms 内 179 个参数全被丢，
+        // 其中 23 个（bass.enable / convolver.enable / ddc.enable …）在
+        // isolate 就绪后的自动回放里也没有——因为回放用的是另一份手写清单。
+        // 用户的设置就这样静默丢失。就绪后 flushPreReadyParams() 补发。
+        //
+        // 只存参数类命令：bypass/mode 这类由就绪流程自己重放，重复发反而
+        // 可能与建桥时序打架。
+        _preReadyParamQueue[m['id'] as String] = Map<String, dynamic>.from(m);
+        DebugTrace.instance.event(
+          'param',
+          'send.dropped',
+          data: {'id': m['id'], 'cmd': cmd, 'queued': true},
+        );
       } else if (cmd is String) {
-        DebugTrace.instance.event('command', 'send.dropped', data: {'cmd': cmd});
+        DebugTrace.instance.event(
+          'command',
+          'send.dropped',
+          data: {'cmd': cmd},
+        );
       }
       return;
+    }
+    // 成功走到这里说明端口已通：该 id 的旧暂存项已过时——本次这条才是
+    // 最新值，若还留在队列里，补发会把它重复发一遍（asio_virtual_channels
+    // 的 channels.count 就因此被发两次）。
+    if (cmd == 'setParam' || cmd == 'setParamStr') {
+      _preReadyParamQueue.remove(m['id']);
     }
     if (cmd == 'setParam') {
       DebugTrace.instance.paramSent(
@@ -95,8 +117,11 @@ extension StateCore on AppModel {
       }
       value = bd.buffer.asUint8List();
     }
-    DebugTrace.instance.event('param', 'root.route',
-        data: {'id': id, 'cmd': m['cmd']});
+    DebugTrace.instance.event(
+      'param',
+      'root.route',
+      data: {'id': id, 'cmd': m['cmd']},
+    );
     unawaited(rootEffect.setParam(id, value));
     // LiveProg 编译结果在 HAL 进程内产生：编/删脚本后回读 status，
     // 否则 UI 永远停在「编译中/未应用」（本地引擎不编译 Root 脚本）。
@@ -179,8 +204,11 @@ extension StateCore on AppModel {
     if (!turningOn) return false;
     if (modeCaps.fileEffects) return false;
     if (!kApoFileEffectEnables.contains(id)) return false;
-    postNotice('该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-        '模式下不可用', level: NoticeLevel.warning);
+    postNotice(
+      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
+      '模式下不可用',
+      level: NoticeLevel.warning,
+    );
     return true;
   }
 
@@ -189,8 +217,11 @@ extension StateCore on AppModel {
     if (!modeCaps.fileEffects &&
         kApoFileEffectEnables.contains(spec.id) &&
         (value == true || (value is num && value != 0))) {
-      postNotice('该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-          '模式下不可用', level: NoticeLevel.warning);
+      postNotice(
+        '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
+        '模式下不可用',
+        level: NoticeLevel.warning,
+      );
       if (notify) _notifyUi();
       return;
     }
@@ -250,6 +281,54 @@ extension StateCore on AppModel {
     if (section == 'bassmono') return bassmonoOn;
     if (section == 'bass_shaping') return bassShapingOn;
     return isStageEnabled(section);
+  }
+
+  /// 就绪后补发暂存的参数（2026-12-07）。
+  ///
+  /// 逐条走 [send]：此时 `_toIso` 已就绪，会正常进入 paramSent 并等待 ack。
+  /// 补发后清空队列——isolate 重启会重新走一遍 isoReady，届时的队列是
+  /// 重启期间新产生的丢包，不含本批。
+  void _flushPreReadyParams() {
+    if (_preReadyParamQueue.isEmpty) return;
+    final pending = Map<String, Map<String, dynamic>>.from(_preReadyParamQueue);
+    _preReadyParamQueue.clear();
+    DebugTrace.instance.event(
+      'param',
+      'flush.pre_ready',
+      data: {'count': pending.length},
+    );
+    var skipped = 0;
+    for (final entry in pending.entries) {
+      // 跳过就绪流程自己会重放的 id：再发一次就是重复（实测
+      // channels.count 被发两遍，asio_virtual_channels 断言当场红）。
+      if (isReplayedOnReady(entry.key)) {
+        skipped++;
+        continue;
+      }
+      send(entry.value);
+    }
+    if (skipped > 0) {
+      DebugTrace.instance.event(
+        'param',
+        'flush.pre_ready.skip',
+        data: {'count': skipped},
+      );
+    }
+  }
+
+  /// 该参数是否已由就绪流程自己重放（不该再补发）。
+  ///
+  /// 清单对应 state_events 的 isoReady / ready 分支：channels.* 由
+  /// _sendChCap 按模式能力重发，viz.* 由 setVizGeneration / setVizSuspended
+  /// 重放。其余（bass / convolver / ddc / eq / crossfeed …）没有任何其他
+  /// 重放路径——正是这次静默丢失的那批，必须补发。
+  static bool isReplayedOnReady(String id) {
+    if (id == 'channels.count' ||
+        id == 'channels.upmix_fill' ||
+        id == 'channels.countMode') {
+      return true;
+    }
+    return id.startsWith('viz.');
   }
 
   void _markSent(String id) {
@@ -855,9 +934,13 @@ extension StateCore on AppModel {
     _notifyUi();
     final port = ReceivePort();
     _fromIso = port;
+    // R8（2026-12-06 审查）：spawn 是异步的，回调必须核对代际。旧实现只查
+    // _disposed，重启窗口里迟到的实例会直接覆盖 _iso——旧实例仍持有引擎与
+    // 音频泵继续跑，后续 stop/消息却指向新实例。
     // 把 config 里真正被引擎消费的字段随 isolate 一起传下去。
     // 此前这些字段只被序列化到 config.json，生产代码从不读取（改配置零效果）。
-    Isolate.spawn(audioIsolateMain, {
+    final token = ++_spawnSeq;
+    final spawned = Isolate.spawn(audioIsolateMain, {
       'toMain': port.sendPort,
       'maxBlockFrames': config.maxBlockFrames,
       'vizFps': config.vizFps,
@@ -868,14 +951,21 @@ extension StateCore on AppModel {
       'linuxAudioBackend': config.linuxAudioBackend,
       'alsaOutputDevice': config.alsaOutputDevice,
       'alsaCaptureDevice': config.alsaCaptureDevice,
-    }).then((iso) {
-      // dispose 后才跑完的 spawn：立即杀掉，不留僵尸 isolate。
-      if (_disposed) {
-        iso.kill(priority: Isolate.immediate);
-        return;
-      }
-      _iso = iso;
     });
+    _spawnSettled = spawned
+        .then((iso) {
+          // dispose 之后、或已有更新一代 spawn：立即杀掉，绝不写 _iso。
+          // 每个实例有自己的 ReceivePort，旧端口的消息不会串到新会话。
+          if (_disposed || token != _spawnSeq) {
+            iso.kill(priority: Isolate.immediate);
+            return;
+          }
+          _iso = iso;
+        })
+        .catchError((Object e, StackTrace st) {
+          // spawn 失败不得变成未处理异步错误；连接态由既有的超时/重试面处理。
+          swallow(e, st);
+        });
     port.listen(_onMessage);
     if (!_trayVisibilitySubscribed) {
       _trayVisibilitySubscribed = true;
@@ -884,10 +974,7 @@ extension StateCore on AppModel {
   }
 
   void _onWindowVisibilityChanged() {
-    send({
-      'cmd': 'setVizSuspended',
-      'value': !window.isVisible,
-    });
+    send({'cmd': 'setVizSuspended', 'value': !window.isVisible});
   }
 
   @visibleForTesting
@@ -895,8 +982,7 @@ extension StateCore on AppModel {
     // 旧测试夹具在 generation 字段引入前只伪造显示载荷；给缺字段的
     // fake viz 补当前代际，显式带代际的矩阵用例仍走生产严格过滤。
     if (raw is Map && raw['evt'] == 'viz' && raw['generation'] == null) {
-      raw = Map<String, dynamic>.from(raw)
-        ..['generation'] = _vizGeneration;
+      raw = Map<String, dynamic>.from(raw)..['generation'] = _vizGeneration;
     }
     _onMessage(raw);
   }
@@ -923,8 +1009,15 @@ extension StateCore on AppModel {
       if (_disposed || token != _restartToken) return;
       captureOn = false;
       _setBypass(true);
-      postNotice('引擎已重启，系统音频处理已停止，请重新开启',
-          level: NoticeLevel.warning);
+      postNotice('引擎已重启，系统音频处理已停止，请重新开启', level: NoticeLevel.warning);
+    }
+    // R8：spawn 可能尚在途（首启或连接期重启）。先等它落定再决定停谁——
+    // 旧实现此时读到 _iso==null 就直接再 spawn，迟到的首实例从此无人回收，
+    // 两个 isolate 各持一份引擎与音频泵并行存活。
+    final pending = _spawnSettled;
+    if (pending != null) {
+      await pending;
+      if (_disposed || token != _restartToken) return;
     }
     final oldIso = _iso;
     final oldPort = _toIso;
@@ -944,7 +1037,9 @@ extension StateCore on AppModel {
     captureNote = '';
     try {
       oldFrom?.close();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     if (oldIso != null) {
       await _stopAudioIsolate(oldIso, oldPort);
     }
@@ -962,21 +1057,29 @@ extension StateCore on AppModel {
     });
     try {
       iso.addOnExitListener(exitPort.sendPort);
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     try {
       port?.send({'cmd': 'shutdown'});
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     try {
       await done.future.timeout(const Duration(milliseconds: 800));
     } catch (e, st) {
       swallow(e, st);
       try {
         iso.kill(priority: Isolate.immediate);
-      } catch (e, st) { swallow(e, st); }
+      } catch (e, st) {
+        swallow(e, st);
+      }
     } finally {
       try {
         iso.removeOnExitListener(exitPort.sendPort);
-      } catch (e, st) { swallow(e, st); }
+      } catch (e, st) {
+        swallow(e, st);
+      }
       exitPort.close();
     }
   }
@@ -1015,8 +1118,10 @@ extension StateCore on AppModel {
     // 五十轮 S2 订正——旧 audioMode 判定在输入 ASIO 拓
     // 扑下合成模式仍为 vaio、拦截落空）。
     if (kind != 'stop' && asioInChain) {
-      postNotice('ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
-          level: NoticeLevel.warning);
+      postNotice(
+        'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
+        level: NoticeLevel.warning,
+      );
       return;
     }
     // Android 本地引擎没有输出设备：测试源走系统播放器直通试听

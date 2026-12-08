@@ -1028,6 +1028,58 @@ class AppLocalizationsEn extends AppLocalizations {
       'In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return 'System session: $rate Hz · set by the system session, not adjustable yet';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return 'Width is set by the system session (currently $count ch)';
+  }
+
+  @override
+  String get channelModePendingHal =>
+      'Channel mode opens up once system-level multichannel support lands';
+
+  @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return 'Rebuilding the system session at the new rate… ($rate Hz)';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return 'Bypassed ($reason) · session $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth =>
+      'this output format is not supported yet';
+
+  @override
+  String get sessionReasonRateOutOfRange =>
+      'the sample rate is outside the engine range';
+
+  @override
+  String get sessionReasonEngineReject => 'the engine is not ready';
+
+  @override
+  String get sessionReasonGeometryMismatch =>
+      'the channel width cannot be changed in place';
+
+  @override
+  String get sessionReasonUnspecified => 'no specific reason reported';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return 'Width not applied: $reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n parameters were not replayed successfully';
+  }
+
+  @override
   String get latencyLabel => 'Latency';
 
   @override
@@ -1640,7 +1692,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
+      'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. With the output device left blank it uses ALSA\'s default — if alsa-plugins-pulse is installed, default is routed through PulseAudio and the low latency is lost, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
 
   @override
   String get asioDriver => 'ASIO Driver';
@@ -3326,6 +3378,28 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get plugIncompatibleHint =>
       'This is a 32-bit plugin. AuraDSP is a 64-bit host and cannot load it; please install the 64-bit version.';
+
+  @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform plugin — incompatible';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return 'This plugin is a $platform binary. The current $host build cannot load it; install the build for that platform.';
+  }
+
+  @override
+  String get plugUnreadableBadge => 'Unsupported';
+
+  @override
+  String get plugUnreadableHint =>
+      'Unrecognized binary format or the file is corrupted.';
+
+  @override
+  String plugBundleContains(int count) {
+    return '$count plugins';
+  }
 
   @override
   String plugSlotActive(int n) {

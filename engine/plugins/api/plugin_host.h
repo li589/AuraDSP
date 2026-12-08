@@ -59,6 +59,11 @@ struct PluginMetadata {
     uint32_t latency = 0;
     bool isCompatible = true;
     std::string errorMessage;
+    /* 二进制目标平台（2026-12-07）："windows" / "linux" / "macos"；空 = 未探测
+     * （例如经 IPC 深扫返回的条目——能加载的条目必然与本机同平台）。
+     * UI 据此把「外来平台」与「32 位」「文件损坏」显示成三种不同原因，
+     * 而不是一律说成 32 位不兼容。 */
+    std::string binaryPlatform;
     bool hasEditor = true;
     /* 2026-11-04：该条目元数据是否来自快扫（纯文件头启发式：文件名/目录/PE
      * 版本资源）。快扫值是猜测值，加载路不得让它压过格式原生真值——
@@ -333,6 +338,24 @@ public:
 
     // Slot-Aware Lifecycle & Control (slot = 0 .. kMaxPluginSlots-1)
     bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize);
+
+    /* 挂载前预检（P1，2026-12-07）：**强制**经外部宿主解析目标元数据。
+     *
+     * 与 PluginScanner::queryMetadata 的区别是隔离性：后者对 64 位插件走
+     * 进程内加载，一旦插件在模块初始化里崩掉，会把引擎（进而整个 App）
+     * 一起带走，什么信息都留不下；本函数只走宿主，崩了也只有宿主进程死，
+     * 调用方能拿到 "host-crashed" 并据此登记隔离名单。
+     *
+     * 不建实例、不占槽、不跑 DSP —— 只调宿主的 QueryMetadata（driver
+     * 直出类描述）。宿主不可用（裁剪构建 / 位数未知）时返回 false 且
+     * err = "host-unavailable"，调用方应降级为「不预检、直接加载」。
+     *
+     * @param out 成功时为该路径展开的全部条目（VST3 一包多插件可 >1 条）
+     * @param err 失败原因：host-unavailable / host-crashed / probe-failed / empty-result
+     */
+    bool probePluginViaHost(const std::string& path,
+                            std::vector<PluginMetadata>& out,
+                            std::string& err);
     void unloadPluginSlot(size_t slot);
     void setBypassSlot(size_t slot, bool bypass);
     bool isBypassedSlot(size_t slot) const;

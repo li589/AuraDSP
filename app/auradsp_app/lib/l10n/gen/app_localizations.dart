@@ -1810,6 +1810,78 @@ abstract class AppLocalizations {
   /// **'System APO 模式下声道由端点流格式决定，本设置不作用于 APO 处理'**
   String get channelsFollowApo;
 
+  /// Android 等平台采样率钉死态的卡内说明行；rate = 引擎/系统会话实际采样率（Hz）。仅在平台钉死时显示（替代「设备实际」行）。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统会话实际：{rate} Hz · 由系统会话决定，暂不可调'**
+  String sampleRatePinnedBySystem(int rate);
+
+  /// Android 等平台声道数量置灰时的说明行；count = 当前实际工作声道数（displayChannelCount）。
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度由系统会话决定（当前 {count} 声道）'**
+  String channelWidthPinnedBySystem(int count);
+
+  /// Android 等平台声道模式置灰时的说明行：等系统级多声道（HAL）支持落地后开放。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统级多声道支持落地后，声道模式才可调整'**
+  String get channelModePendingHal;
+
+  /// HAL 会话状态为 rebuilding（按新采样率重建会话）时，采样率钉死态的卡内说明行；rate = 会话上报的处理采样率（Hz）。
+  ///
+  /// In zh, this message translates to:
+  /// **'正在按新采样率重建系统会话…（{rate} Hz）'**
+  String sampleRatePinnedRebuilding(int rate);
+
+  /// HAL 会话状态为 pass_through / degraded（旁通或降级）时，采样率钉死态的卡内说明行；reason = 已本地化的原因，rate = 会话上报的处理采样率（Hz）。
+  ///
+  /// In zh, this message translates to:
+  /// **'已旁通（{reason}）· 会话 {rate} Hz'**
+  String sampleRatePinnedBypassed(String reason, int rate);
+
+  /// HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。
+  ///
+  /// In zh, this message translates to:
+  /// **'该输出格式暂不支持'**
+  String get sessionReasonUnsupportedWidth;
+
+  /// HAL 会话原因码 rate_out_of_range：系统会话的采样率超出引擎可处理范围。
+  ///
+  /// In zh, this message translates to:
+  /// **'采样率超出引擎范围'**
+  String get sessionReasonRateOutOfRange;
+
+  /// HAL 会话原因码 engine_reject：引擎初始化被拒绝或尚未就绪。
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎未就绪'**
+  String get sessionReasonEngineReject;
+
+  /// HAL 会话原因码 geometry_mismatch：声道宽度（数据面几何）无法在原地重建，需重建会话。
+  ///
+  /// In zh, this message translates to:
+  /// **'声道宽度不可原地修改'**
+  String get sessionReasonGeometryMismatch;
+
+  /// HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。
+  ///
+  /// In zh, this message translates to:
+  /// **'未上报具体原因'**
+  String get sessionReasonUnspecified;
+
+  /// HAL 会话处于旁通/降级态时，声道卡钉死态追加的原因行；reason = 已本地化的原因。
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度未生效：{reason}'**
+  String channelWidthNotApplied(String reason);
+
+  /// HAL 回放失败的参数条数提示（n > 0 时显示在采样率卡下方）；n = 失败条数。
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 项参数未回放成功'**
+  String sessionReplayFailedHint(int n);
+
   /// No description provided for @latencyLabel.
   ///
   /// In zh, this message translates to:
@@ -2929,7 +3001,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxAlsaExpertHint.
   ///
   /// In zh, this message translates to:
-  /// **'专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。'**
+  /// **'专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。输出设备留空时用的是 ALSA 的 default——若系统装有 alsa-plugins-pulse，default 会经 PulseAudio 转发，低延迟不生效，填 hw:N 才是真直连。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。'**
   String get linuxAlsaExpertHint;
 
   /// No description provided for @asioDriver.
@@ -6015,6 +6087,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'该插件为 32 位版本，AuraDSP 是 64 位宿主，无法加载；请安装对应的 64 位版本。'**
   String get plugIncompatibleHint;
+
+  /// No description provided for @plugPlatformIncompatibleBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{platform} 平台不兼容'**
+  String plugPlatformIncompatibleBadge(String platform);
+
+  /// No description provided for @plugPlatformIncompatibleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件是 {platform} 平台的二进制，当前 {host} 版本无法加载；请安装对应平台的版本。'**
+  String plugPlatformIncompatibleHint(String platform, String host);
+
+  /// No description provided for @plugUnreadableBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法加载'**
+  String get plugUnreadableBadge;
+
+  /// No description provided for @plugUnreadableHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法识别的二进制格式或文件已损坏。'**
+  String get plugUnreadableHint;
+
+  /// No description provided for @plugBundleContains.
+  ///
+  /// In zh, this message translates to:
+  /// **'含 {count} 个'**
+  String plugBundleContains(int count);
 
   /// No description provided for @plugSlotActive.
   ///

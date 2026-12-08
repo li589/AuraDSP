@@ -959,6 +959,54 @@ class AppLocalizationsJa extends AppLocalizations {
       'System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return 'システムセッション実測：$rate Hz · システムセッションが決定（現在は変更不可）';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return '幅はシステムセッションが決定します（現在 $count チャンネル）';
+  }
+
+  @override
+  String get channelModePendingHal => 'システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます';
+
+  @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return '新しいサンプルレートでシステムセッションを再構築しています…（$rate Hz）';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return 'バイパス中（$reason）· セッション $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth => 'この出力形式はまだ未対応';
+
+  @override
+  String get sessionReasonRateOutOfRange => 'サンプルレートがエンジンの範囲外';
+
+  @override
+  String get sessionReasonEngineReject => 'エンジンが未準備';
+
+  @override
+  String get sessionReasonGeometryMismatch => 'チャンネル幅はその場では変更できません';
+
+  @override
+  String get sessionReasonUnspecified => '具体的な理由は未報告';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return '幅は未適用：$reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n 件のパラメータの再適用に失敗しました';
+  }
+
+  @override
   String get latencyLabel => '遅延';
 
   @override
@@ -1562,7 +1610,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
+      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
 
   @override
   String get asioDriver => 'ASIO ドライバー';
@@ -3187,6 +3235,27 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get plugIncompatibleHint =>
       'このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。';
+
+  @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform版は非対応';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return 'このプラグインは$platform用のバイナリです。現在の$host版では読み込めません。';
+  }
+
+  @override
+  String get plugUnreadableBadge => '読み込み不可';
+
+  @override
+  String get plugUnreadableHint => 'バイナリ形式を認識できないか、ファイルが破損しています。';
+
+  @override
+  String plugBundleContains(int count) {
+    return '$count個';
+  }
 
   @override
   String plugSlotActive(int n) {

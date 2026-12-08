@@ -15,6 +15,10 @@
   · git 提交 / 分支 / 工作区是否脏
   · 生成时间（本地 + UTC）
   · 顶层二进制清单（SHA256 + 字节数）：exe / dll / so / plugin_host_*
+    （2026-12-06 审查 R15 起改为**递归**：Linux bundle 的引擎与插件宿主
+    在 `lib/` 下——那才是 App 的实际搜索路径。清单记录目录相对路径，
+    否则"顶层哈希正确、lib 内陈旧/被替换"不会被发现。旧顶层格式清单
+    `--check` 会判不一致，重新运行本工具重建即可。）
 
 用法
 ----
@@ -89,15 +93,19 @@ def is_artifact(name: str) -> bool:
 
 
 def collect(dist_dir: Path):
-    files = sorted(p for p in dist_dir.iterdir()
-                   if p.is_file() and is_artifact(p.name))
+    """递归收集发行目录内的受管产物，记录相对 dist 根的正斜杠路径（R15）。"""
+    files = sorted(
+        (p for p in dist_dir.rglob("*")
+         if p.is_file() and is_artifact(p.name)),
+        key=lambda p: p.relative_to(dist_dir).as_posix())
     rows = []
     for p in files:
-        rows.append((p.name, p.stat().st_size, sha256(p)))
+        rows.append((p.relative_to(dist_dir).as_posix(), p.stat().st_size,
+                     sha256(p)))
     return rows
 
 
-def render(dist_dir: Path, rows) -> str:
+def render(dist_dir: Path, rows, platform: str | None = None) -> str:
     now_local = _dt.datetime.now().astimezone()
     now_utc = _dt.datetime.now(_dt.timezone.utc)
     dirty = "yes" if git("status", "--porcelain") else "no"
@@ -107,7 +115,9 @@ def render(dist_dir: Path, rows) -> str:
         "generated_at_utc:   " + now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "product:            AuraDSP",
         "version:            " + read_version(),
-        "platform:           " + dist_dir.name,
+        # 缺省级用目录名；Linux 打包在临时 staging（目录名固定 "bundle"）
+        # 上生成，必须显式给发行名，否则清单记的是内部目录名。
+        "platform:           " + (platform or dist_dir.name),
         "commit:             " + (git("rev-parse", "HEAD") or "unknown"),
         "branch:             " + (git("rev-parse", "--abbrev-ref", "HEAD")
                                    or "unknown"),
@@ -137,6 +147,9 @@ def main() -> int:
                     help="目标发行目录（缺省按当前平台选择 dist/…）")
     ap.add_argument("--check", action="store_true",
                     help="只校验现有 build-info.txt 与文件是否一致")
+    ap.add_argument("--platform", default=None,
+                    help="清单里的 platform 字段（缺省用目录名）。Linux 打包在"
+                         " 临时 staging 上生成，需显式给发行名")
     args = ap.parse_args()
 
     dist_dir = (args.dist_dir or default_dist_dir()).resolve()
@@ -163,11 +176,14 @@ def main() -> int:
                 print("  stale/missing file:", item[0])
             for item in sorted(current - recorded_set):
                 print("  changed/extra file:", item[0])
+            print("提示：清单为旧顶层格式或产物已变更——重新运行本工具重建 "
+                  f"{MANIFEST_NAME}")
             return 2
         print(f"OK: manifest matches {len(rows)} artifacts ({manifest})")
         return 0
 
-    manifest.write_text(render(dist_dir, rows), encoding="utf-8", newline="\n")
+    manifest.write_text(render(dist_dir, rows, args.platform),
+                        encoding="utf-8", newline="\n")
     print(f"manifest -> {manifest} ({len(rows)} artifacts)")
     return 0
 

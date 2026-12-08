@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/debug/debug_trace.dart';
 import '../../../core/design.dart';
 import '../../../core/nav.dart';
 import '../../../core/state.dart';
@@ -219,6 +220,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   final ValueNotifier<PresetSelection> _pmSelectionState =
       ValueNotifier<PresetSelection>(const PresetSelection());
   List<double>? _pmLastFed;
+  String? _pmLoggedPcmSource;
   final List<double> _synthPcmBuffer = List<double>.filled(
     WaveformSynthesizer.pointCount * 2,
     0.0,
@@ -333,6 +335,13 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     List<double>? effectivePcm;
     if (realPcm != null && realPcm.isNotEmpty) {
       effectivePcm = realPcm;
+      if (_pmLoggedPcmSource != 'real') {
+        _pmLoggedPcmSource = 'real';
+        DebugTrace.instance.log(
+          'projectm',
+          'pcm.source=real frames=${realPcm.length ~/ 2}',
+        );
+      }
       if (!identical(effectivePcm, _pmLastFed)) {
         _pmLastFed = effectivePcm;
         bridge.feedPcm(effectivePcm);
@@ -344,9 +353,20 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
               widget.spectrum.value.any((b) => b > 0.001));
       if (hasAudio) {
         effectivePcm = _synthesizePcmFromWaveform();
+        if (_pmLoggedPcmSource != 'synthetic') {
+          _pmLoggedPcmSource = 'synthetic';
+          DebugTrace.instance.log(
+            'projectm',
+            'pcm.source=synthetic frames=${effectivePcm.length ~/ 2}',
+          );
+        }
         bridge.feedPcm(effectivePcm);
         _pmLastFed = null; // 合成 PCM 每帧内容变化，避免相同引用短路
       } else if (_pmLastFed != null) {
+        if (_pmLoggedPcmSource != 'silence') {
+          _pmLoggedPcmSource = 'silence';
+          DebugTrace.instance.log('projectm', 'pcm.source=silence');
+        }
         // 音频转为静音时向 projectM 泵送一帧归零缓冲，使波形平滑归平，避免上一帧驻留
         _synthPcmBuffer.fillRange(0, _synthPcmBuffer.length, 0.0);
         bridge.feedPcm(_synthPcmBuffer);

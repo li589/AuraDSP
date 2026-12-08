@@ -42,7 +42,6 @@ import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
 import 'local_channel_policy.dart';
 
-
 import '../core/error_sink.dart';
 import '../platform/platform_profile.dart';
 part 'audio_wav.dart';
@@ -52,10 +51,6 @@ part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
 part 'audio_isolate_apo.dart';
 part 'audio_isolate_asio.dart';
-
-
-
-
 
 /* ---------------- 消息协议 ---------------- */
 
@@ -90,6 +85,64 @@ String _cfgStr(Map<String, dynamic> cfg, String key, String fallback) {
 /// 属已知 MVP 限制。类定义在 bridge_manager.dart（P1 收敛）。
 const int _kPluginSlots = 4;
 
+/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
+///
+/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
+/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
+/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
+/// 这一点（一崩全崩，什么信息都留不下）。
+///
+/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
+/// 调用方应降级为「不预检、直接加载」。
+({bool ok, List<dynamic> plugins, String err}) probePluginPath(
+  AuraDspLib l,
+  Pointer<Void> h,
+  String path,
+) {
+  /* 缓冲按需扩容（2026-12-07 业主实测）：一包多插件可能上百条——
+   * LSP 的 lsp-plugins-clap-win.clap 有 198 个插件，JSON 约 122 KiB，
+   * 固定 64 KiB 会返回 buffer-too-small，调用方据此「继续原加载」，
+   * 于是列表既不展开、也看不出包里有别人（表现就是"当成仅此一个插件"）。
+   *
+   * 引擎在容量不足时明确回 buffer-too-small（见 auradsp_engine.h），
+   * 这里按 4 倍阶梯扩容重试；4 MiB 足够容纳数千条，超过即如实放弃。 */
+  const errCap = 256;
+  const maxCap = 4 * 1024 * 1024;
+  var outCap = 64 * 1024;
+  final pPath = path.toNativeUtf8();
+  try {
+    while (true) {
+      final pOut = malloc<Uint8>(outCap);
+      final pErr = malloc<Uint8>(errCap);
+      try {
+        final rc = l.pluginProbe(h, pPath, pOut, outCap, pErr, errCap);
+        final err = pErr.cast<Utf8>().toDartString();
+        if (rc == 1) {
+          final decoded = jsonDecode(pOut.cast<Utf8>().toDartString());
+          return (
+            ok: true,
+            plugins: decoded is List ? decoded : const <dynamic>[],
+            err: '',
+          );
+        }
+        if (err == 'buffer-too-small' && outCap < maxCap) {
+          outCap *= 4;
+          dbgLog('probe: buffer-too-small, retry with $outCap bytes');
+          continue;
+        }
+        return (ok: false, plugins: const <dynamic>[], err: err);
+      } finally {
+        malloc.free(pOut);
+        malloc.free(pErr);
+      }
+    }
+  } catch (e) {
+    return (ok: false, plugins: const <dynamic>[], err: 'probe-exception: $e');
+  } finally {
+    malloc.free(pPath);
+  }
+}
+
 void audioIsolateMain(Map<String, dynamic> cfg) {
   // 日志按 isolate 分文件（debug_log.dart 文件头 2026-11-10 更正）：
   // 本 isolate 的 dbgLog 写 auradsp_debug_iso.log，与 UI isolate
@@ -99,14 +152,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   final fromMain = ReceivePort();
 
   // 真正生效的引擎配置（不再是写死在代码里的常量）
-  final maxBlockFrames =
-      _cfgInt(cfg, 'maxBlockFrames', kFallbackMaxBlockFrames).clamp(256, 8192);
+  final maxBlockFrames = _cfgInt(
+    cfg,
+    'maxBlockFrames',
+    kFallbackMaxBlockFrames,
+  ).clamp(256, 8192);
   final vizFps = _cfgInt(cfg, 'vizFps', kFallbackVizFps).clamp(5, 120);
   final requestedRate = _cfgInt(cfg, 'sampleRate', kFallbackSampleRate);
-  final vizFftSize =
-      _cfgInt(cfg, 'vizFftSize', kFallbackVizFftSize).clamp(1024, 8192);
-  final maxIrSeconds =
-      _cfgDouble(cfg, 'maxIrDurationSeconds', kFallbackMaxIrSeconds);
+  final vizFftSize = _cfgInt(
+    cfg,
+    'vizFftSize',
+    kFallbackVizFftSize,
+  ).clamp(1024, 8192);
+  final maxIrSeconds = _cfgDouble(
+    cfg,
+    'maxIrDurationSeconds',
+    kFallbackMaxIrSeconds,
+  );
   final maxFileMb = _cfgDouble(cfg, 'maxFileSizeMb', kFallbackMaxFileMb);
   // UI 拉取节流：与 config.vizFps 同源，不再是写死的 33ms
   final vizIntervalMs = (1000.0 / vizFps).round();
@@ -171,7 +233,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   String asioDriverInUse = ''; // 当前桥会话用的驱动名（诊断对账用）
   int asioBufSize = 0; // 当前桥会话缓冲档（B2c：文件声道变化时热切复用）
   int asioOutPair = 0; // 当前桥会话输出块起始声道（同上）
-  int asioCh = 2;      // 当前桥会话 io 声道数（B2c：2/4/6/8）
+  int asioCh = 2; // 当前桥会话 io 声道数（B2c：2/4/6/8）
   // AuraVAIO 虚拟声卡模式面（Mode 1 桥）：与 VB/ASIO/WASAPI 互斥。
   AuraVaioBridge? vaio;
   String vaioOutputEndpointInUse = '';
@@ -200,8 +262,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 桥非计划死亡自动重启闸门（2026-11-15 无声事件）：轮询发现桥
   // 自报已停而管理器仍记账在跑时走 stop→start 回收，本闸门限速。
   final bridgeDeathGate = BridgeDeathGate();
-    String lastVaioGeo = '';
-    String lastVaioFx = ''; // S4 取证对象的上次落盘内容（每 start 一次）
+  String lastVaioGeo = '';
+  String lastVaioFx = ''; // S4 取证对象的上次落盘内容（每 start 一次）
   // 参数镜像：每次 setParam 记录，vb_start 后全量回放，保证两边一致。
   final Map<String, ({bool isFloat, double value})> paramMirror = {};
   // 字符串参数镜像（liveprog.code / arbmag.string）：成功才记；进 VB 时全量
@@ -214,10 +276,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 道覆写已废除，worker 侧能力休眠）。
   final apoPublisher = ApoParamPublisher()
     ..bind(
-        mirror: paramMirror,
-        strMirror: paramStrMirror,
-        bypassOf: () => bypass,
-        send: send);
+      mirror: paramMirror,
+      strMirror: paramStrMirror,
+      bypassOf: () => bypass,
+      send: send,
+    );
   // Part I Q2：插件块发布者（sysapo 激活时把 pluginMirror 同步进
   // AuraDSP_ApoPlugins；未激活时全部方法为空操作）。中转落定
   // 回调在 syncApoPlugins 声明后以语句接上（2026-11-23 异步
@@ -234,10 +297,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   bool asioMuted = false;
   final asioPublisher = AsioParamPublisher()
     ..bind(
-        mirror: paramMirror,
-        strMirror: paramStrMirror,
-        bypassOf: () => bypass,
-        muteOf: () => asioMuted);
+      mirror: paramMirror,
+      strMirror: paramStrMirror,
+      bypassOf: () => bypass,
+      muteOf: () => asioMuted,
+    );
   final asioTelemetry = AsioTelemetryReader();
   // 虚拟形态控制模式在场标志（asiomode 分支维护）：为真时不存
   // 在桥会话，asiorestart 只重发参数块。
@@ -251,8 +315,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   bool vbAutoProtect = true;
 
   // 插件槽会话镜像：无论当前走本地还是桥，插件命令都先落到这里。
-  final List<PluginSlotCfg> pluginMirror =
-      List<PluginSlotCfg>.generate(_kPluginSlots, (_) => PluginSlotCfg());
+  final List<PluginSlotCfg> pluginMirror = List<PluginSlotCfg>.generate(
+    _kPluginSlots,
+    (_) => PluginSlotCfg(),
+  );
 
   // Part I Q2：把插件镜像同步进 APO 插件块（发布者内部 diff，
   // 未激活/块不存在时静默）。链开关与 PDC 读本地引擎真值。
@@ -283,8 +349,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var lastOrphanCollectAt = DateTime.fromMillisecondsSinceEpoch(0);
   void maybeCollectApoOrphans() {
     final now = DateTime.now();
-    if (now.difference(lastOrphanCollectAt) <
-        const Duration(minutes: 30)) {
+    if (now.difference(lastOrphanCollectAt) < const Duration(minutes: 30)) {
       return;
     }
     // Keep-set guard: if no full snapshot ever completed (e.g. the
@@ -361,8 +426,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   /// 桥 stop 后把镜像同步回本地引擎（否则本地 handle 还挂着旧插件，
   /// 用户切回 WASAPI 时看到的与刚才在桥里编辑的不是同一套）。
-  Future<void> syncPluginMirrorToLocal(
-      AuraDspLib? l, Pointer<Void>? h) async {
+  Future<void> syncPluginMirrorToLocal(AuraDspLib? l, Pointer<Void>? h) async {
     if (l == null || h == null) return;
     for (var i = 0; i < _kPluginSlots; ++i) {
       final c = pluginMirror[i];
@@ -429,14 +493,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     if (lib == null || handle == null || want == engineChCount) {
       return engineChCount;
     }
-    final rc = AuraDspLib.setValue(lib, handle, 'channels.count',
-        isFloat: false, value: want.toDouble());
+    final rc = AuraDspLib.setValue(
+      lib,
+      handle,
+      'channels.count',
+      isFloat: false,
+      value: want.toDouble(),
+    );
     if (rc == Status.ok) {
       engineChCount = want;
     } else {
       final e = lib.lastError(handle);
-      dbgLog('channels.count=$want apply rc=$rc '
-          '${e == nullptr ? "" : e.toDartString()}');
+      dbgLog(
+        'channels.count=$want apply rc=$rc '
+        '${e == nullptr ? "" : e.toDartString()}',
+      );
     }
     return engineChCount;
   }
@@ -452,8 +523,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       publishApo: (ch) => apoPublisher.onNumeric('channels.count', ch),
       publishAsio: (ch) => asioPublisher.setEffectiveChannels(ch.toInt()),
       publishBridge: (ch) {
-        bridgeManager.active?.setParam('channels.count',
-            isFloat: false, value: ch);
+        bridgeManager.active?.setParam(
+          'channels.count',
+          isFloat: false,
+          value: ch,
+        );
       },
     );
   }
@@ -531,8 +605,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final ch = bridgeFileCh;
     final start = fromFrame.clamp(0, bridgeFileFrames - 1);
     final frames = bridgeFileFrames - start;
-    final view =
-        Float32List.sublistView(data, start * ch, (start + frames) * ch);
+    final view = Float32List.sublistView(
+      data,
+      start * ch,
+      (start + frames) * ch,
+    );
     final ptr = malloc<Float>(view.length);
     try {
       ptr.asTypedList(view.length).setAll(0, view);
@@ -590,10 +667,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     dbgLog('vbmode: stop requested');
     try {
       vb?.testStop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     try {
       vb?.stop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     bridgeManager.clearActive(vb!);
     final resumeErr = resumeWasapi('vbmode');
     unawaited(syncPluginMirrorToLocal(lib, handle));
@@ -619,25 +700,53 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     try {
       vb ??= bridgeManager.load<AuraVmBridge>('vm');
     } catch (e) {
-      send(
-          {'evt': 'vbstatus', 'running': false, 'note': 'bridge-missing: $e'});
+      send({'evt': 'vbstatus', 'running': false, 'note': 'bridge-missing: $e'});
+      return;
+    }
+    /* R19（2026-12-06 审查）：先停旧并**确认**，再起新桥。旧实现先
+     * `vb.start()`、停旧放在 replay 之后——start 到 haltOld 之间两路真实
+     * 同开，与下方注释"停不下来就不许起"相反。停旧失败：新桥尚未启动，
+     * 旧后端继续出声；新桥起不来：把旧输出恢复回来，避免整段静音。 */
+    final handover = runHandover(
+      haltOld: () => audioOut?.stop(),
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
+      onError: dbgLog,
+    );
+    if (!handover.ok) {
+      dbgLog('vbmode: switch aborted: ${handover.reason}');
+      send({
+        'evt': 'vbstatus',
+        'running': false,
+        'note': 'switch-abort: ${handover.reason}',
+      });
       return;
     }
     final rc = vb!.start(AuraDspLib.loadedPath ?? '', '');
     dbgLog('vbmode: start rc=$rc');
     if (rc != 0) {
       final st = vb!.status();
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('vbmode');
       send({
         'evt': 'vbstatus',
         'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc'
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr',
       });
       return;
     }
+    source = null;
+    bridgeManager.switchTo('vm', vb!);
     // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
-    // 字符串参数如 liveprog.code 在 VB 下生效就靠这次）。
-    bridgeManager.replaySession(vb!,
-        params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
+    // 字符串参数如 liveprog.code 在 VB 下生效就靠这次）。放在 switchTo
+    // 之后：桥已 start、activeId 已记账，回放日志能打出真实桥名。
+    bridgeManager.replaySession(
+      vb!,
+      params: paramMirror,
+      paramsStr: paramStrMirror,
+      bypass: bypass,
+    );
     // 总线掩码同步（model 持久化的选择；桥默认全开）。
     final maskRc = vb!.setBusMask(vbBusMask);
     dbgLog('vbmode: busmask sync isolate=$vbBusMask rc=$maskRc');
@@ -654,36 +763,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e) {
       dbgLog('vbmode: auto-protect sync failed (old bridge dll?): $e');
     }
-    /* D4-a：先停 WASAPI 并**确认**。停不下来就不许起 VB——否则两路同时出声
-     * （真实双声），而旧的 `catch (_) {}` 让这件事完全无声。失败时把刚起来的
-     * VB 拆掉，回到切换前状态（WASAPI 继续出声），并回报原因。 */
-    final handover = runHandover(
-      haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          vb?.testStop();
-        } catch (e) {
-          dbgLog('vbmode: rollback testStop failed: $e');
-        }
-        try {
-          vb?.stop();
-        } catch (e) {
-          dbgLog('vbmode: rollback stop failed: $e');
-        }
-      },
-      onError: dbgLog,
-    );
-    if (!handover.ok) {
-      dbgLog('vbmode: switch aborted: ${handover.reason}');
-      send({
-        'evt': 'vbstatus',
-        'running': false,
-        'note': 'switch-abort: ${handover.reason}',
-      });
-      return;
-    }
-    source = null;
-    bridgeManager.switchTo('vm', vb!);
     bridgeManager.replayPluginMirror(vb!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
     bridgeVizNullLogged = false;
@@ -693,8 +772,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     bridgeStatusPollAt = DateTime.now().millisecondsSinceEpoch;
     bridgeStatusAt = bridgeStatusPollAt;
     final st = vb!.status();
-    dbgLog('vbmode: started handles=${st?['handles']} groups=${st?['groups']} '
-        'frames=${st?['frames']} peakIn=${st?['peakIn']} note=${st?['note']}');
+    dbgLog(
+      'vbmode: started handles=${st?['handles']} groups=${st?['groups']} '
+      'frames=${st?['frames']} peakIn=${st?['peakIn']} note=${st?['note']}',
+    );
     send({'evt': 'vbstatus', ...?st, 'running': true});
   }
 
@@ -738,10 +819,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     dbgLog('asiomode: stop requested');
     try {
       ab?.testStop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     try {
       ab?.stop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     bridgeManager.clearActive(ab!);
     asioDriverInUse = '';
     final resumeErr = resumeWasapi('asiomode');
@@ -756,11 +841,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// driver/bufSize/outPair/channels 由主 isolate 随命令带参（config 真相源在主侧）。
   /// driver 为空则取清单第一个（零配置可用；清单也空则报 no-drivers）。
   /// [channels] ∈ {2,4,6,8} 为 io 声道数（B2c）；桥按驱动能力自动降级。
-  void startAsioBridge(
-      {required String driver,
-      required int bufSize,
-      required int outPair,
-      int channels = 2}) {
+  void startAsioBridge({
+    required String driver,
+    required int bufSize,
+    required int outPair,
+    int channels = 2,
+  }) {
     windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('asio')) {
       // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
@@ -769,19 +855,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('asiomode: start preempted by dead bridge - recycling first');
       stopAsioBridge();
     }
-    dbgLog('asiomode: start requested driver="$driver" '
-        'buf=$bufSize pair=$outPair ch=$channels');
+    dbgLog(
+      'asiomode: start requested driver="$driver" '
+      'buf=$bufSize pair=$outPair ch=$channels',
+    );
     try {
       ab ??= bridgeManager.load<AuraAsioBridge>('asio');
     } catch (e) {
-      send({'evt': 'asiostatus', 'running': false, 'note': 'bridge-missing: $e'});
+      send({
+        'evt': 'asiostatus',
+        'running': false,
+        'note': 'bridge-missing: $e',
+      });
       return;
     }
     // 零配置兜底：driver 空则 detect 取第一个；顺带回传清单（设置页下拉）。
     var drv = driver;
     final list = ab!.detect() ?? const [];
-    send({'evt': 'asiodrivers', 'drivers': list,
-        'note': list.isEmpty ? 'no-drivers' : ''});
+    send({
+      'evt': 'asiodrivers',
+      'drivers': list,
+      'note': list.isEmpty ? 'no-drivers' : '',
+    });
     if (drv.isEmpty) {
       if (list.isEmpty) {
         send({'evt': 'asiostatus', 'running': false, 'note': 'no-drivers'});
@@ -793,40 +888,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         return;
       }
     }
-    // 主 isolate 下发的 engineDll 为空时桥内自动搜索；有 loadedPath 就显式传
-    //（与 vbmode 同策略：App 真相源优先）。
-    final rc = ab!.start(drv, engineDll: AuraDspLib.loadedPath ?? '',
-        bufSize: bufSize, outPair: outPair, channels: channels);
-    dbgLog('asiomode: start rc=$rc');
-    if (rc != 0) {
-      final st = ab!.status();
-      dbgLog('asiomode: start failed note=${st?['note']}');
-      send({
-        'evt': 'asiostatus',
-        'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc'
-      });
-      return;
-    }
-    // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
-    // ASIO 重建一律走本函数，重放必到）。
-    bridgeManager.replaySession(ab!,
-        params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
-    /* D4-a：同 vbmode——停不下来就不许起 ASIO，失败回滚刚起的桥。 */
+    /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 ASIO。
+     * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
+     * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
+     * 把旧输出恢复回来，避免整段静音。 */
     final handover = runHandover(
       haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          ab?.testStop();
-        } catch (e) {
-          dbgLog('asiomode: rollback testStop failed: $e');
-        }
-        try {
-          ab?.stop();
-        } catch (e) {
-          dbgLog('asiomode: rollback stop failed: $e');
-        }
-      },
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
       onError: dbgLog,
     );
     if (!handover.ok) {
@@ -839,8 +907,40 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    // 主 isolate 下发的 engineDll 为空时桥内自动搜索；有 loadedPath 就显式传
+    //（与 vbmode 同策略：App 真相源优先）。
+    final rc = ab!.start(
+      drv,
+      engineDll: AuraDspLib.loadedPath ?? '',
+      bufSize: bufSize,
+      outPair: outPair,
+      channels: channels,
+    );
+    dbgLog('asiomode: start rc=$rc');
+    if (rc != 0) {
+      final st = ab!.status();
+      dbgLog('asiomode: start failed note=${st?['note']}');
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('asiomode');
+      send({
+        'evt': 'asiostatus',
+        'running': false,
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr',
+      });
+      return;
+    }
     source = null;
     bridgeManager.switchTo('asio', ab!);
+    // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
+    // ASIO 重建一律走本函数，重放必到）。
+    bridgeManager.replaySession(
+      ab!,
+      params: paramMirror,
+      paramsStr: paramStrMirror,
+      bypass: bypass,
+    );
     asioDriverInUse = drv;
     asioBufSize = bufSize;
     asioOutPair = outPair;
@@ -860,9 +960,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     // 第四十四轮 S1：ASIO io 声道在启动时即为确知能力，先于
     // 首帧 viz 预置钳制器（viz 流随后以同一真值持续校正）。
     updateCapabilityCh(asioCh);
-    dbgLog('asiomode: started sr=${st?['sr']} nbs=${st?['nbs']} '
-        'outPair=${st?['outPair']} ioCh=${st?['ioCh']} driver=${st?['driver']} '
-        'note=${st?['note']}');
+    dbgLog(
+      'asiomode: started sr=${st?['sr']} nbs=${st?['nbs']} '
+      'outPair=${st?['outPair']} ioCh=${st?['ioCh']} driver=${st?['driver']} '
+      'note=${st?['note']}',
+    );
     send({'evt': 'asiostatus', ...?st, 'running': true, 'driverInUse': drv});
   }
 
@@ -872,7 +974,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     try {
       vaio ??= bridgeManager.load<AuraVaioBridge>('vaio');
     } catch (e) {
-      send({'evt': 'vaiodetect', 'found': false, 'note': 'bridge-missing: $e', 'endpoints': []});
+      send({
+        'evt': 'vaiodetect',
+        'found': false,
+        'note': 'bridge-missing: $e',
+        'endpoints': [],
+      });
       return;
     }
     // FFI detect() 的 Dart 层异常（符号/参数）不得穿透 isolate 消息处理：
@@ -884,7 +991,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       info = vaio!.detect();
     } catch (e) {
       dbgLog('vaiodetect: detect() threw: $e');
-      send({'evt': 'vaiodetect', 'found': false, 'note': 'detect-failed: $e', 'endpoints': []});
+      send({
+        'evt': 'vaiodetect',
+        'found': false,
+        'note': 'detect-failed: $e',
+        'endpoints': [],
+      });
       return;
     }
     dbgLog('vaiodetect: detect done', sync: true);
@@ -899,10 +1011,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     dbgLog('vaiomode: stop requested');
     try {
       vaio?.testStop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     try {
       vaio?.stop();
-    } catch (e, st) { swallow(e, st); }
+    } catch (e, st) {
+      swallow(e, st);
+    }
     bridgeManager.clearActive(vaio!);
     vaioOutputEndpointInUse = '';
     vaioMirrorInUse = false;
@@ -916,10 +1032,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
-  void startVaioBridge(
-      {String outputEndpointSubstr = '',
-      bool monitorMirror = true,
-      bool outputVaio = false}) {
+  void startVaioBridge({
+    String outputEndpointSubstr = '',
+    bool monitorMirror = true,
+    bool outputVaio = false,
+  }) {
     windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vaio')) {
       // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
@@ -928,17 +1045,44 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('vaiomode: start preempted by dead bridge - recycling first');
       stopVaioBridge();
     }
-    dbgLog('vaiomode: start requested output="$outputEndpointSubstr" mirror=$monitorMirror outvaio=$outputVaio');
+    dbgLog(
+      'vaiomode: start requested output="$outputEndpointSubstr" mirror=$monitorMirror outvaio=$outputVaio',
+    );
     try {
       vaio ??= bridgeManager.load<AuraVaioBridge>('vaio');
     } catch (e) {
-      send({'evt': 'vaiostatus', 'running': false, 'note': 'bridge-missing: $e'});
+      send({
+        'evt': 'vaiostatus',
+        'running': false,
+        'note': 'bridge-missing: $e',
+      });
       return;
     }
-    final rc = vaio!.start(AuraDspLib.loadedPath ?? '', '',
-        outputEndpointSubstr: outputEndpointSubstr,
-        monitorMirror: monitorMirror,
-        outputVaio: outputVaio);
+    /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 VAIO。
+     * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
+     * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
+     * 恢复旧输出（自愈重试照旧登记，5s 后同参数再走一遍本流程）。 */
+    final handover = runHandover(
+      haltOld: () => audioOut?.stop(),
+      rollbackNew: () {}, // 新桥尚未启动，无可回滚
+      onError: dbgLog,
+    );
+    if (!handover.ok) {
+      dbgLog('vaiomode: switch aborted: ${handover.reason}');
+      send({
+        'evt': 'vaiostatus',
+        'running': false,
+        'note': 'switch-abort: ${handover.reason}',
+      });
+      return;
+    }
+    final rc = vaio!.start(
+      AuraDspLib.loadedPath ?? '',
+      '',
+      outputEndpointSubstr: outputEndpointSubstr,
+      monitorMirror: monitorMirror,
+      outputVaio: outputVaio,
+    );
     dbgLog('vaiomode: start rc=$rc');
     lastVaioGeo = ''; // 每次桥启动必落一条几何快照（噪声态取证）
     lastVaioFx = ''; // S4：取证对象同口径，每 start 必落一次
@@ -952,45 +1096,27 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       vaioRetryEndpoint = outputEndpointSubstr;
       vaioRetryMirror = monitorMirror;
       vaioRetryOutputVaio = outputVaio;
+      final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      final resumeErr = resumeWasapi('vaiomode');
       send({
         'evt': 'vaiostatus',
         'running': false,
-        'note': (st?['note'] as String?) ?? 'start-rc=$rc',
+        'note': resumeErr == null
+            ? baseNote
+            : '$baseNote; wasapi-resume-failed: $resumeErr',
       });
       return;
     }
     vaioRetryPending = false;
-    // 回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行）。
-    bridgeManager.replaySession(vaio!,
-        params: paramMirror, paramsStr: paramStrMirror, bypass: bypass);
-    /* D4-a：同 vbmode——停不下来就不许起 VAIO，失败回滚刚起的桥。 */
-    final handover = runHandover(
-      haltOld: () => audioOut?.stop(),
-      rollbackNew: () {
-        try {
-          vaio?.testStop();
-        } catch (e) {
-          dbgLog('vaiomode: rollback testStop failed: $e');
-        }
-        try {
-          vaio?.stop();
-        } catch (e) {
-          dbgLog('vaiomode: rollback stop failed: $e');
-        }
-      },
-      onError: dbgLog,
-    );
-    if (!handover.ok) {
-      dbgLog('vaiomode: switch aborted: ${handover.reason}');
-      send({
-        'evt': 'vaiostatus',
-        'running': false,
-        'note': 'switch-abort: ${handover.reason}',
-      });
-      return;
-    }
     source = null;
     bridgeManager.switchTo('vaio', vaio!);
+    // 回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行）。
+    bridgeManager.replaySession(
+      vaio!,
+      params: paramMirror,
+      paramsStr: paramStrMirror,
+      bypass: bypass,
+    );
     vaioOutputEndpointInUse = outputEndpointSubstr;
     vaioMirrorInUse = monitorMirror;
     vaioOutputVaioInUse = outputVaio;
@@ -1056,7 +1182,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       stopVaioBridge();
       if (mayRestart) {
         startVaioBridge(
-            outputEndpointSubstr: ep, monitorMirror: mir, outputVaio: ov);
+          outputEndpointSubstr: ep,
+          monitorMirror: mir,
+          outputVaio: ov,
+        );
       }
     } else if (backend == 'vm') {
       stopVbBridge();
@@ -1068,15 +1197,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       stopAsioBridge();
       if (mayRestart) {
         startAsioBridge(
-            driver: drv,
-            bufSize: bs,
-            outPair: op,
-            channels: asioChannelsFromSource());
+          driver: drv,
+          bufSize: bs,
+          outPair: op,
+          channels: asioChannelsFromSource(),
+        );
       }
     }
     if (!mayRestart) {
-      dbgLog('$backend: auto-restart suspended '
-          '(deaths=${bridgeDeathGate.deathCount(backend, nowMs)} in window)');
+      dbgLog(
+        '$backend: auto-restart suspended '
+        '(deaths=${bridgeDeathGate.deathCount(backend, nowMs)} in window)',
+      );
       send({'evt': evt, 'running': false, 'note': 'bridge-died-repeatedly'});
     }
   }
@@ -1110,7 +1242,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
     // 命令轨迹（采样）：完整命令流对排障有用，但每帧一条会淹没日志
     if (logCmd.shouldLog) {
-      dbgLog('cmd: ${m['cmd']} ${m['kind'] ?? m['id'] ?? ''} ${m['value'] ?? ''}');
+      dbgLog(
+        'cmd: ${m['cmd']} ${m['kind'] ?? m['id'] ?? ''} ${m['value'] ?? ''}',
+      );
     }
     try {
       switch (m['cmd'] as String) {
@@ -1123,12 +1257,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           var dispatchValue = (m['value'] as num).toDouble();
           if (isCount) {
             userChCount = dispatchValue.toInt();
-            dispatchValue =
-                clampChannelsToCapability(userChCount, capabilityCh)
-                    .toDouble();
+            dispatchValue = clampChannelsToCapability(
+              userChCount,
+              capabilityCh,
+            ).toDouble();
           }
-          final rc = AuraDspLib.setValue(lib!, handle!, m['id'] as String,
-              isFloat: m['isFloat'] as bool, value: dispatchValue);
+          final rc = AuraDspLib.setValue(
+            lib!,
+            handle!,
+            m['id'] as String,
+            isFloat: m['isFloat'] as bool,
+            value: dispatchValue,
+          );
           if (isCount && rc == Status.ok) {
             engineChCount = dispatchValue.toInt();
           }
@@ -1136,7 +1276,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
           paramMirror[m['id'] as String] = (
             isFloat: m['isFloat'] as bool,
-            value: (m['value'] as num).toDouble()
+            value: (m['value'] as num).toDouble(),
           );
           apoPublisher.onNumeric(m['id'] as String, dispatchValue);
           if (isCount) {
@@ -1147,9 +1287,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final brcBridge = bridgeManager.active;
           if (brcBridge != null) {
             final bridgeId = bridgeManager.activeId ?? '?';
-            final brc = brcBridge.setParam(m['id'] as String,
-                isFloat: m['isFloat'] as bool,
-                value: dispatchValue);
+            final brc = brcBridge.setParam(
+              m['id'] as String,
+              isFloat: m['isFloat'] as bool,
+              value: dispatchValue,
+            );
             // 桥 handle 为空（如 CHANGE 重建间隙）会返回 0：记一笔备查。
             if (brc == 0 || (bridgeId == 'vaio' && brc != 0)) {
               dbgLog('$bridgeId: setParam ${m['id']} rc=$brc');
@@ -1166,7 +1308,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final e = lib.lastError(handle);
             err = e == nullptr ? null : e.toDartString();
           }
-          send({'evt': 'paramResult', 'id': m['id'], 'value': m['value'], 'rc': rc, 'msg': err, 'tookMs': tookMs});
+          send({
+            'evt': 'paramResult',
+            'id': m['id'],
+            'value': m['value'],
+            'rc': rc,
+            'msg': err,
+            'tookMs': tookMs,
+          });
           if (rc == Status.ok) {
             // 仅在状态/延迟真的变化时才回推，避免拖滑块时 UI 整页双倍重建
             final st = lib.getState(handle);
@@ -1202,7 +1351,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
 
-            Pointer<Uint8> idp(String s) => AuraDspLib.idBytes(s);
+            /* R7（2026-12-06 审查）：每个 idp() 都是一次原生小分配，全量回读
+             * 上百个。此前 finally 里手工维护释放白名单，参数一多必然漏项
+             * （实测 146 次分配只释放 85 个）。所有权容器在分配处登记，
+             * finally 统一释放，保证恰好一次；数组 ID 同样纳管。 */
+            final idArena = NativeIdArena();
+            Pointer<Uint8> idp(String s) => idArena.id(s);
             final iBass = idp('bass.enable'), iBassG = idp('bass.gain');
             final iRev = idp('reverb.preset'), iMix = idp('stereo.mix');
             final iRevEng = idp(ParamId.reverbEngine);
@@ -1213,27 +1367,45 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iCh = idp('channels.mode');
             final iChCount = idp(ParamId.channelsCount);
             final iChCountMode = idp(ParamId.channelsCountMode);
-            final iLpEn = idp('liveprog.enable'), iLpSt = idp('liveprog.status');
-            final iLpMcEn = idp('liveprogmc.enable'), iLpMcSt = idp('liveprogmc.status');
-            final iCvEn = idp('convolver.enable'), iCvRd = idp('convolver.ready');
-            final iCvF = idp('convolver.ir.frames'), iCvCh = idp('convolver.ir.channels');
-            final iCvSr = idp('convolver.ir.srcRate'), iCvPk = idp('convolver.ir.peak');
+            final iLpEn = idp('liveprog.enable'),
+                iLpSt = idp('liveprog.status');
+            final iLpMcEn = idp('liveprogmc.enable'),
+                iLpMcSt = idp('liveprogmc.status');
+            final iCvEn = idp('convolver.enable'),
+                iCvRd = idp('convolver.ready');
+            final iCvF = idp('convolver.ir.frames'),
+                iCvCh = idp('convolver.ir.channels');
+            final iCvSr = idp('convolver.ir.srcRate'),
+                iCvPk = idp('convolver.ir.peak');
             final iCvSpec = idp('convolver.ir.spectrum');
             final iTb = idp('tube.enable'), iXf = idp('crossfeed.enable');
             // P-011：电子管音色/混合/补偿回读
-            final iTbS = idp(ParamId.tubeStyle), iTbM = idp(ParamId.tubeMix), iTbC = idp(ParamId.tubeCompensation);
-            final iXfM = idp(ParamId.xfeedMode), iXfFc = idp(ParamId.xfeedFcut), iXfFd = idp(ParamId.xfeedFeed);
+            final iTbS = idp(ParamId.tubeStyle),
+                iTbM = idp(ParamId.tubeMix),
+                iTbC = idp(ParamId.tubeCompensation);
+            final iXfM = idp(ParamId.xfeedMode),
+                iXfFc = idp(ParamId.xfeedFcut),
+                iXfFd = idp(ParamId.xfeedFeed);
             final iSbU = idp('stereo.bandUsed');
             final iCvM = idp('convolver.mix');
             final iDdE = idp('ddc.enable'), iDdR = idp('ddc.ready');
-            final iShE = idp('shelf.enable'), iShF = idp('shelf.freq'), iShG = idp('shelf.gain');
-            final iBmE = idp(ParamId.bassmonoEnable), iBmF = idp(ParamId.bassmonoFreq);
-            final iBmP = idp(ParamId.bassmonoPairs), iBmM = idp(ParamId.bassmonoMerge);
-            final iHsE = idp(ParamId.haasEnable), iHsD = idp(ParamId.haasDelay), iHsM = idp(ParamId.haasMix);
+            final iShE = idp('shelf.enable'),
+                iShF = idp('shelf.freq'),
+                iShG = idp('shelf.gain');
+            final iBmE = idp(ParamId.bassmonoEnable),
+                iBmF = idp(ParamId.bassmonoFreq);
+            final iBmP = idp(ParamId.bassmonoPairs),
+                iBmM = idp(ParamId.bassmonoMerge);
+            final iHsE = idp(ParamId.haasEnable),
+                iHsD = idp(ParamId.haasDelay),
+                iHsM = idp(ParamId.haasMix);
             final iHsS = idp(ParamId.haasSide);
-            final iSpE = idp(ParamId.spatialEnable), iSpS = idp(ParamId.spatialStyle);
-            final iSpR = idp(ParamId.spatialRoom), iSpW = idp(ParamId.spatialWidth);
-            final iSpC = idp(ParamId.spatialCenter), iSpG = idp(ParamId.spatialOutGain);
+            final iSpE = idp(ParamId.spatialEnable),
+                iSpS = idp(ParamId.spatialStyle);
+            final iSpR = idp(ParamId.spatialRoom),
+                iSpW = idp(ParamId.spatialWidth);
+            final iSpC = idp(ParamId.spatialCenter),
+                iSpG = idp(ParamId.spatialOutGain);
             final iSpA = idp(ParamId.spatialAutoGain);
             // P-2 修复：mix/elevation/binaural/fdn/late 五键此前漏读回，
             // live-params  revert-to-default 与引擎不一致，直到下次
@@ -1242,58 +1414,98 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iSpM = idp(ParamId.spatialMix);
             final iSpEl = idp(ParamId.spatialElevation);
             final iSpBi = idp(ParamId.spatialBinaural);
-            final iSpH = idp(ParamId.spatialHeadAzim), iSpT = idp(ParamId.spatialHeadTrack);
-            final iExE = idp(ParamId.exciterEnable), iExA = idp(ParamId.exciterAmount), iExF = idp(ParamId.exciterHifreq);
+            final iSpH = idp(ParamId.spatialHeadAzim),
+                iSpT = idp(ParamId.spatialHeadTrack);
+            final iExE = idp(ParamId.exciterEnable),
+                iExA = idp(ParamId.exciterAmount),
+                iExF = idp(ParamId.exciterHifreq);
             // X-6 修复配套：dyneq/exciter 掩码默认值随 channels.count 按布局
             // 平移（4ch 0x0F / 6ch 0x37），UI 必须回读才能与引擎镜像一致。
             final iExC = idp('exciter.channels'), iDyC = idp('dyneq.channels');
             // P-010：每效果输出增益门 + 自动补偿
-            final iBoG = idp(ParamId.bassOutGain), iBoA = idp(ParamId.bassAutoGain);
+            final iBoG = idp(ParamId.bassOutGain),
+                iBoA = idp(ParamId.bassAutoGain);
             final iEoG = idp(ParamId.eqOutGain), iEoA = idp(ParamId.eqAutoGain);
-            final iToG = idp(ParamId.tubeOutGain), iToA = idp(ParamId.tubeAutoGain);
-            final iCoG = idp(ParamId.compOutGain), iCoA = idp(ParamId.compAutoGain);
-            final iRoG = idp(ParamId.reverbOutGain), iRoA = idp(ParamId.reverbAutoGain);
+            final iToG = idp(ParamId.tubeOutGain),
+                iToA = idp(ParamId.tubeAutoGain);
+            final iCoG = idp(ParamId.compOutGain),
+                iCoA = idp(ParamId.compAutoGain);
+            final iRoG = idp(ParamId.reverbOutGain),
+                iRoA = idp(ParamId.reverbAutoGain);
             // 噪声门 + Deesser + 迟滞/底线/保持
-            final iGtE = idp(ParamId.gateEnable), iGtT = idp(ParamId.gateThreshold);
-            final iGtA = idp(ParamId.gateAttack), iGtR = idp(ParamId.gateRelease);
-            final iGtHys = idp(ParamId.gateHysteresis), iGtRange = idp(ParamId.gateRange);
+            final iGtE = idp(ParamId.gateEnable),
+                iGtT = idp(ParamId.gateThreshold);
+            final iGtA = idp(ParamId.gateAttack),
+                iGtR = idp(ParamId.gateRelease);
+            final iGtHys = idp(ParamId.gateHysteresis),
+                iGtRange = idp(ParamId.gateRange);
             final iGtHold = idp(ParamId.gateHoldMs);
-            final iExOs = idp(ParamId.exciterOversample), iTbOs = idp(ParamId.tubeOversample);
-            final iLimRel = idp(ParamId.limiterRelease), iLimThresh = idp(ParamId.limiterThreshold);
-            final iLimLink = idp(ParamId.limiterLink), iLimLook = idp(ParamId.limiterLookahead);
+            final iExOs = idp(ParamId.exciterOversample),
+                iTbOs = idp(ParamId.tubeOversample);
+            final iLimRel = idp(ParamId.limiterRelease),
+                iLimThresh = idp(ParamId.limiterThreshold);
+            final iLimLink = idp(ParamId.limiterLink),
+                iLimLook = idp(ParamId.limiterLookahead);
             final iGtG = idp(ParamId.gateAutoGain);
-            final iDsE = idp(ParamId.deesserEnable), iDsF = idp(ParamId.deesserFreq), iDsA = idp(ParamId.deesserAmount);
+            final iDsE = idp(ParamId.deesserEnable),
+                iDsF = idp(ParamId.deesserFreq),
+                iDsA = idp(ParamId.deesserAmount);
             // 全参数动态EQ
-            final iDyE = idp(ParamId.dyneqEnable), iDyA = idp(ParamId.dyneqAttack), iDyR = idp(ParamId.dyneqRelease);
-            final iDyB1A = idp(ParamId.dyneqB1Attack), iDyB1R = idp(ParamId.dyneqB1Release);
-            final iDyB2A = idp(ParamId.dyneqB2Attack), iDyB2R = idp(ParamId.dyneqB2Release);
-            final iDyB3A = idp(ParamId.dyneqB3Attack), iDyB3R = idp(ParamId.dyneqB3Release);
-            final iDyLE = idp(ParamId.dyneqLowEnable), iDyLF = idp(ParamId.dyneqLowFreq), iDyLQ = idp(ParamId.dyneqLowQ);
-            final iDyLG = idp(ParamId.dyneqLowGain), iDyLR = idp(ParamId.dyneqLowRange), iDyLT = idp(ParamId.dyneqLowThreshold);
-            final iDyME = idp(ParamId.dyneqMidEnable), iDyMF = idp(ParamId.dyneqMidFreq), iDyMQ = idp(ParamId.dyneqMidQ);
-            final iDyMG = idp(ParamId.dyneqMidGain), iDyMR = idp(ParamId.dyneqMidRange), iDyMT = idp(ParamId.dyneqMidThreshold);
-            final iDyHE = idp(ParamId.dyneqHighEnable), iDyHF = idp(ParamId.dyneqHighFreq), iDyHQ = idp(ParamId.dyneqHighQ);
-            final iDyHG = idp(ParamId.dyneqHighGain), iDyHR = idp(ParamId.dyneqHighRange), iDyHT = idp(ParamId.dyneqHighThreshold);
-            final iLdE = idp(ParamId.loudnessEnable), iLdA = idp(ParamId.loudnessAmount);
-            final iBhH = idp(ParamId.bassHarmonics), iBhB = idp(ParamId.bassHarmonicBlend);
-            final iBhS = idp(ParamId.bassSubFreq), iBhC = idp(ParamId.bassCutoffF);
-            final iFtE = idp(ParamId.filterEnable), iFtT = idp(ParamId.filterType);
+            final iDyE = idp(ParamId.dyneqEnable),
+                iDyA = idp(ParamId.dyneqAttack),
+                iDyR = idp(ParamId.dyneqRelease);
+            final iDyB1A = idp(ParamId.dyneqB1Attack),
+                iDyB1R = idp(ParamId.dyneqB1Release);
+            final iDyB2A = idp(ParamId.dyneqB2Attack),
+                iDyB2R = idp(ParamId.dyneqB2Release);
+            final iDyB3A = idp(ParamId.dyneqB3Attack),
+                iDyB3R = idp(ParamId.dyneqB3Release);
+            final iDyLE = idp(ParamId.dyneqLowEnable),
+                iDyLF = idp(ParamId.dyneqLowFreq),
+                iDyLQ = idp(ParamId.dyneqLowQ);
+            final iDyLG = idp(ParamId.dyneqLowGain),
+                iDyLR = idp(ParamId.dyneqLowRange),
+                iDyLT = idp(ParamId.dyneqLowThreshold);
+            final iDyME = idp(ParamId.dyneqMidEnable),
+                iDyMF = idp(ParamId.dyneqMidFreq),
+                iDyMQ = idp(ParamId.dyneqMidQ);
+            final iDyMG = idp(ParamId.dyneqMidGain),
+                iDyMR = idp(ParamId.dyneqMidRange),
+                iDyMT = idp(ParamId.dyneqMidThreshold);
+            final iDyHE = idp(ParamId.dyneqHighEnable),
+                iDyHF = idp(ParamId.dyneqHighFreq),
+                iDyHQ = idp(ParamId.dyneqHighQ);
+            final iDyHG = idp(ParamId.dyneqHighGain),
+                iDyHR = idp(ParamId.dyneqHighRange),
+                iDyHT = idp(ParamId.dyneqHighThreshold);
+            final iLdE = idp(ParamId.loudnessEnable),
+                iLdA = idp(ParamId.loudnessAmount);
+            final iBhH = idp(ParamId.bassHarmonics),
+                iBhB = idp(ParamId.bassHarmonicBlend);
+            final iBhS = idp(ParamId.bassSubFreq),
+                iBhC = idp(ParamId.bassCutoffF);
+            final iFtE = idp(ParamId.filterEnable),
+                iFtT = idp(ParamId.filterType);
             final iFtF = idp(ParamId.filterFreq), iFtQ = idp(ParamId.filterQ);
             final iFvD = idp('freeverb.decay');
-            final iFvDa = idp('freeverb.damp'), iFvW = idp('freeverb.wet'), iFvDr = idp('freeverb.dry');
-            final iCpE = idp(ParamId.compEnable), iCpT = idp(ParamId.compTimeconstant);
-            final iCpG = idp(ParamId.compGranularity), iCpR = idp(ParamId.compTfresolution);
-            final iCpTh = idp(ParamId.compThreshold), iCpRa = idp(ParamId.compRatio);
+            final iFvDa = idp('freeverb.damp'),
+                iFvW = idp('freeverb.wet'),
+                iFvDr = idp('freeverb.dry');
+            final iCpE = idp(ParamId.compEnable),
+                iCpT = idp(ParamId.compTimeconstant);
+            final iCpG = idp(ParamId.compGranularity),
+                iCpR = idp(ParamId.compTfresolution);
+            final iCpTh = idp(ParamId.compThreshold),
+                iCpRa = idp(ParamId.compRatio);
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
-            final iArbE = idp(ParamId.arbmagEnable), iArbR = idp(ParamId.arbmagReady);
+            final iArbE = idp(ParamId.arbmagEnable),
+                iArbR = idp(ParamId.arbmagReady);
             final iArbN = idp(ParamId.arbmagNodeCount);
             /* 字符串回读三 id（调研 §1.2）：cap 按 id——liveprog/arbmag 256 KiB、
              * eq.curve 4 KiB（引擎 set 侧上限即 4096）。只随防抖回读窗口跑，
-             * setter 热路径零开销。 */
-            final iLpCode = idp('liveprog.code');
-            final iArbStr = idp('arbmag.string');
-            final iEqCurve = idp('eq.curve');
+             * setter 热路径零开销。三者走 AuraDspLib.getString（内部自建 ID
+             * 缓冲区），不需要在这里预分配 id。 */
             List<List<double>>? readIrSpectrum(int ch) {
               if (ch <= 0 || ch > 8) return null;
               final count = ch * 32;
@@ -1314,21 +1526,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 malloc.free(ptr);
               }
             }
+
             try {
               final cvReady = rdInt(iCvRd) ?? 0;
               final cvChannels = rdInt(iCvCh) ?? 0;
               /* 字符串回读（调研 §1.2）：随本次窗口一并发出；null=引擎无副本或超 cap。 */
-              final lpCodeRb = AuraDspLib.getString(p, h, 'liveprog.code', 256 * 1024);
-              final arbmagRb = AuraDspLib.getString(p, h, 'arbmag.string', 256 * 1024);
+              final lpCodeRb = AuraDspLib.getString(
+                p,
+                h,
+                'liveprog.code',
+                256 * 1024,
+              );
+              final arbmagRb = AuraDspLib.getString(
+                p,
+                h,
+                'arbmag.string',
+                256 * 1024,
+              );
               final eqCurveRb = AuraDspLib.getString(p, h, 'eq.curve', 4096);
               // P3 增量回读：补齐此前遗漏的 14 类参数（输入增益/声道平衡/电子管增益/立体声分带/混响房型与立体声宽/EQ点数与插值/EEL2参数/图顺序等）
               final inGainRb = AuraDspLib.getFloat(p, h, 'input.gain') ?? 0.0;
-              final inBalLRb = AuraDspLib.getFloat(p, h, 'input.balance.1') ?? 1.0;
-              final inBalRRb = AuraDspLib.getFloat(p, h, 'input.balance.2') ?? 1.0;
+              final inBalLRb =
+                  AuraDspLib.getFloat(p, h, 'input.balance.1') ?? 1.0;
+              final inBalRRb =
+                  AuraDspLib.getFloat(p, h, 'input.balance.2') ?? 1.0;
               final tbGainRb = AuraDspLib.getFloat(p, h, 'tube.gain') ?? 4.5;
-              final stOnRb = AuraDspLib.getIntNullable(p, h, 'stereo.enable') ?? 0;
-              final fvRoomSizeRb = AuraDspLib.getFloat(p, h, 'freeverb.roomsize') ?? 1.0;
-              final fvWidthRb = AuraDspLib.getFloat(p, h, 'freeverb.width') ?? 1.0;
+              final stOnRb =
+                  AuraDspLib.getIntNullable(p, h, 'stereo.enable') ?? 0;
+              final fvRoomSizeRb =
+                  AuraDspLib.getFloat(p, h, 'freeverb.roomsize') ?? 1.0;
+              final fvWidthRb =
+                  AuraDspLib.getFloat(p, h, 'freeverb.width') ?? 1.0;
               // P-1 修复：eq.bandsCount/eq.filter/eq.interp/eq.q 引擎侧
               // **不存在对应参数**（它们只驱动 UI 如何生成 eq.curve 点：
               // 频点栅格/Q/插值模式；引擎读取的是曲线头 eqm: 元信息）。
@@ -1337,21 +1565,38 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // (15/1.414/1) 也不一致。改为 null 透传：state 侧消费处
               // （state.dart:1517-1520）已有 != null 守卫，引擎不暴露时
               // 保持 UI 值不动——与"UI 为唯一真相源"口径一致。
-              final eqBandsCountRb = AuraDspLib.getIntNullable(p, h, 'eq.bandsCount');
+              final eqBandsCountRb = AuraDspLib.getIntNullable(
+                p,
+                h,
+                'eq.bandsCount',
+              );
               final eqFilterRb = AuraDspLib.getIntNullable(p, h, 'eq.filter');
               final eqInterpRb = AuraDspLib.getIntNullable(p, h, 'eq.interp');
               final eqQRb = AuraDspLib.getFloat(p, h, 'eq.q');
-              final bassModeRb = AuraDspLib.getIntNullable(p, h, 'bass.mode') ?? 0;
+              final bassModeRb =
+                  AuraDspLib.getIntNullable(p, h, 'bass.mode') ?? 0;
               final bassGainVal = rdFloat(iBassG) ?? 0.0;
-              final bassIntensityRb = (AuraDspLib.getFloat(p, h, 'bass.intensity') ?? (bassGainVal / 15.0)).clamp(0.0, 1.0);
-              final chainOrderRb = AuraDspLib.getString(p, h, 'graph.order', 2048);
+              final bassIntensityRb =
+                  (AuraDspLib.getFloat(p, h, 'bass.intensity') ??
+                          (bassGainVal / 15.0))
+                      .clamp(0.0, 1.0);
+              final chainOrderRb = AuraDspLib.getString(
+                p,
+                h,
+                'graph.order',
+                2048,
+              );
               final stBandsRb = <double>[];
               for (var i = 1; i <= 5; i++) {
-                stBandsRb.add(AuraDspLib.getFloat(p, h, 'stereo.band$i') ?? 0.0);
+                stBandsRb.add(
+                  AuraDspLib.getFloat(p, h, 'stereo.band$i') ?? 0.0,
+                );
               }
               final lpParamsRb = <double>[];
               for (var i = 1; i <= 8; i++) {
-                lpParamsRb.add(AuraDspLib.getFloat(p, h, 'liveprog.param$i') ?? 0.0);
+                lpParamsRb.add(
+                  AuraDspLib.getFloat(p, h, 'liveprog.param$i') ?? 0.0,
+                );
               }
 
               send({
@@ -1362,7 +1607,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'reverbEngine': rdInt(iRevEng) ?? -1,
                 'reverbPredelay': rdFloat(iRevPre) ?? 0.0,
                 'reverbLfe': rdInt(iRevLfe) ?? 0,
-                'stereoMix': rdFloat(iMix) ?? 0.0, // 兜底必须=ParamDefaults.stereoMix（UI 为真，原 0.5）
+                'stereoMix':
+                    rdFloat(iMix) ??
+                    0.0, // 兜底必须=ParamDefaults.stereoMix（UI 为真，原 0.5）
                 'eqEnable': rdInt(iEq) ?? 0,
                 'postGain': rdFloat(iPost) ?? 0.0,
                 'limiterEnable': rdInt(iLim) ?? 1,
@@ -1491,7 +1738,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'filterQ': rdFloat(iFtQ) ?? 0.707,
                 'fvDecay': rdFloat(iFvD) ?? 0.5,
                 'fvDamp': rdFloat(iFvDa) ?? 0.5,
-                'fvWet': rdFloat(iFvW) ?? 0.35, // 兜底必须=ParamDefaults.fvWet（UI 为真，原 0.3）
+                'fvWet':
+                    rdFloat(iFvW) ??
+                    0.35, // 兜底必须=ParamDefaults.fvWet（UI 为真，原 0.3）
                 'fvDry': rdFloat(iFvDr) ?? 1.0,
                 'compEnable': rdInt(iCpE) ?? 0,
                 'compTimeconstant': rdFloat(iCpT) ?? 0.14,
@@ -1501,7 +1750,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compRatio': rdFloat(iCpRa) ?? 4.0,
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
-                    rdFloat(iCpF[i]) ?? [95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0][i],
+                    rdFloat(iCpF[i]) ??
+                        [95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0][i],
                 ],
                 'compGains': [
                   for (var i = 0; i < 7; i++) rdFloat(iCpGn[i]) ?? -0.35,
@@ -1532,9 +1782,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'eqCurve': eqCurveRb,
               });
             } finally {
-              for (final q in [iBass, iBassG, iRev, iRevEng, iRevPre, iRevLfe, iMix, iEq, iPost, iLim, iCh, iLpEn, iLpSt, iLpMcEn, iLpMcSt, iCvEn, iCvRd, iCvF, iCvCh, iCvSr, iCvPk, iCvSpec, iTb, iXf, iSbU, iShE, iShF, iShG, iBmE, iBmF, iHsE, iHsD, iHsM, iHsS, iExE, iExA, iExF, iBoG, iBoA, iEoG, iEoA, iToG, iToA, iCoG, iCoA, iRoG, iRoA, iGtE, iGtT, iGtA, iGtR, iGtG, iDsE, iDsF, iDsA, iLdE, iLdA, iBhH, iBhB, iBhS, iBhC, iFtE, iFtT, iFtF, iFtQ, iFvD, iFvDa, iFvW, iFvDr, iCvM, iDdE, iDdR, iCpE, iCpT, iCpG, iCpR, iCpTh, iCpRa, iArbE, iArbR, iArbN, iLpCode, iArbStr, iEqCurve]) {
-                malloc.free(q);
-              }
+              idArena.dispose();
             }
             break;
           }
@@ -1543,7 +1791,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // 字符串参数（v1.1：liveprog.code）。rc!=0 时 lastError 带编译错误文案。
             final t0 = DateTime.now();
             final rc = AuraDspLib.setString(
-                lib!, handle!, m['id'] as String, m['text'] as String);
+              lib!,
+              handle!,
+              m['id'] as String,
+              m['text'] as String,
+            );
             // 字符串镜像 + VB 桥同路由（成功才记；桥内镜像应对 CHANGE 重建）。
             if (rc == Status.ok) {
               paramStrMirror[m['id'] as String] = m['text'] as String;
@@ -1552,17 +1804,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             final activeBridge = bridgeManager.active;
             if (activeBridge != null) {
-              final brc =
-                  activeBridge.setParamStr(m['id'] as String, m['text'] as String);
+              final brc = activeBridge.setParamStr(
+                m['id'] as String,
+                m['text'] as String,
+              );
               // 各桥返回约定：VB >0=生效，ASIO 0=ok，VAIO >=0=ok；0/<0 均记一笔。
               if (brc <= 0) {
-                dbgLog('${bridgeManager.activeId}: setParamStr ${m['id']} '
-                    'rc=$brc');
+                dbgLog(
+                  '${bridgeManager.activeId}: setParamStr ${m['id']} '
+                  'rc=$brc',
+                );
               }
             }
             final tookMs = DateTime.now().difference(t0).inMilliseconds;
-            logSetParamStr.admit('${m['id']} (${(m['text'] as String).length}B) '
-                'rc=$rc took=${tookMs}ms');
+            logSetParamStr.admit(
+              '${m['id']} (${(m['text'] as String).length}B) '
+              'rc=$rc took=${tookMs}ms',
+            );
             String? err;
             if (rc != Status.ok) {
               final e = lib.lastError(handle);
@@ -1580,18 +1838,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (rc == Status.ok && m['id'] == 'liveprog.code') {
               // 桥下读桥 handle 的编译状态（进程内 handle 只是影子，不跑音频）。
               final bst = bridgeManager.active?.getIntParam('liveprog.status');
-              final st = bst ??
-                  AuraDspLib.getInt(lib, handle, 'liveprog.status');
+              final st =
+                  bst ?? AuraDspLib.getInt(lib, handle, 'liveprog.status');
               send({'evt': 'liveprog', 'status': st});
             }
             if (rc == Status.ok && m['id'] == 'arbmag.string') {
               final activeBridge = bridgeManager.active;
               final bNodes = activeBridge?.getIntParam('arbmag.nodeCount');
               final bReady = activeBridge?.getIntParam('arbmag.ready');
-              final nodes = bNodes ??
-                  AuraDspLib.getInt(lib, handle, 'arbmag.nodeCount');
-              final ready = bReady ??
-                  AuraDspLib.getInt(lib, handle, 'arbmag.ready');
+              final nodes =
+                  bNodes ?? AuraDspLib.getInt(lib, handle, 'arbmag.nodeCount');
+              final ready =
+                  bReady ?? AuraDspLib.getInt(lib, handle, 'arbmag.ready');
               send({'evt': 'arbmag', 'nodes': nodes, 'ready': ready});
             }
             break;
@@ -1610,13 +1868,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final tk = kind == 'tone'
                 ? 1
                 : kind == 'pink'
-                    ? 2
-                    : kind == 'file'
-                        ? 3
-                        : 0;
+                ? 2
+                : kind == 'file'
+                ? 3
+                : 0;
             final bridgeId = bridgeManager.activeId;
             final isAsio = bridgeId == 'asio';
-            final label = isAsio ? 'ASIO' : (bridgeId == 'vaio' ? 'VAIO' : 'VB');
+            final label = isAsio
+                ? 'ASIO'
+                : (bridgeId == 'vaio' ? 'VAIO' : 'VB');
             if (tk == 3) {
               final fpath = m['path'] as String;
               final lb = lib;
@@ -1647,10 +1907,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   if (ch != asioCh) {
                     final drv = asioDriverInUse;
                     final bs = asioBufSize, op = asioOutPair;
-                    dbgLog('asiomode: fileCh=$ch != ioCh=$asioCh → restart bridge');
+                    dbgLog(
+                      'asiomode: fileCh=$ch != ioCh=$asioCh → restart bridge',
+                    );
                     stopAsioBridge();
                     startAsioBridge(
-                        driver: drv, bufSize: bs, outPair: op, channels: ch);
+                      driver: drv,
+                      bufSize: bs,
+                      outPair: op,
+                      channels: ch,
+                    );
                     if (!bridgeManager.isActive('asio') || ab == null) {
                       send({'evt': 'error', 'msg': 'ASIO多声道重启失败'});
                       break;
@@ -1661,8 +1927,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 final ptr = malloc<Float>(decoded.data.length);
                 try {
                   ptr.asTypedList(decoded.data.length).setAll(0, decoded.data);
-                  srcBridge.testStart(3,
-                      pcm: ptr, frames: n, ch: ch, rate: decoded.sampleRate);
+                  srcBridge.testStart(
+                    3,
+                    pcm: ptr,
+                    frames: n,
+                    ch: ch,
+                    rate: decoded.sampleRate,
+                  );
                 } finally {
                   malloc.free(ptr);
                 }
@@ -1674,8 +1945,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 bridgeFileRate = decoded.sampleRate;
                 bridgeFileFrames = n;
                 bridgeFileBaseFrame = 0;
-                bridgeFileStartedAtMs =
-                    DateTime.now().millisecondsSinceEpoch;
+                bridgeFileStartedAtMs = DateTime.now().millisecondsSinceEpoch;
                 sendSourcePos();
               }
             } else if (tk == 1) {
@@ -1731,22 +2001,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } else {
                   final mp = decodeMp3File(lib, fpath);
                   if (mp == null) {
-                    send({'evt': 'error', 'msg': 'MP3 解析失败（文件损坏/不支持或超 64MB 上限）'});
+                    send({
+                      'evt': 'error',
+                      'msg': 'MP3 解析失败（文件损坏/不支持或超 64MB 上限）',
+                    });
                   } else {
-                    source = FileSource(mp.data, mp.sampleRate)
-                      ..fileCh = 2;
+                    source = FileSource(mp.data, mp.sampleRate)..fileCh = 2;
                   }
                 }
               } else {
                 final w = decodeWavFile(fpath);
                 if (w == null) {
-                  send({'evt': 'error', 'msg': 'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）'});
+                  send({
+                    'evt': 'error',
+                    'msg': 'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
+                  });
                 } else {
                   // fold 版常驻（引擎/viz/桥）；raw 版按需（≤8ch 才有，直通用）。
-                  final r = w.channels > 2 ? decodeWavFile(fpath, fold: false) : null;
-                  source = FileSource(w.data, w.sampleRate,
-                      raw: r?.data, rawCh: r?.channels ?? 2)
-                    ..fileCh = w.channels;
+                  final r = w.channels > 2
+                      ? decodeWavFile(fpath, fold: false)
+                      : null;
+                  source = FileSource(
+                    w.data,
+                    w.sampleRate,
+                    raw: r?.data,
+                    rawCh: r?.channels ?? 2,
+                  )..fileCh = w.channels;
                 }
               }
               break;
@@ -1776,8 +2056,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               'sweep': (m['sweep'] as bool?) ?? bridgeWave!['sweep'],
             };
             bridgeWaveDebounce?.cancel();
-            bridgeWaveDebounce =
-                Timer(const Duration(milliseconds: 200), injectBridgeWave);
+            bridgeWaveDebounce = Timer(
+              const Duration(milliseconds: 200),
+              injectBridgeWave,
+            );
           }
           break;
         case 'sourcepause':
@@ -1895,7 +2177,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 driver: (m['driver'] as String?) ?? '',
                 bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
                 outPair: (m['outPair'] as num?)?.toInt() ?? 0,
-                channels: (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
+                channels:
+                    (m['channels'] as num?)?.toInt() ??
+                    asioChannelsFromSource(),
               );
             }
           } else {
@@ -1925,7 +2209,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             driver: (m['driver'] as String?) ?? '',
             bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
             outPair: (m['outPair'] as num?)?.toInt() ?? 0,
-            channels: (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
+            channels:
+                (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
           );
           break;
         case 'asioendpointseq':
@@ -2021,10 +2306,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final resp = <String, dynamic>{'evt': 'enginevalues'};
             final libNow = lib;
             if (libNow != null && handle != null) {
-              final mode =
-                  AuraDspLib.getInt(libNow, handle, 'channels.mode');
-              final fill =
-                  AuraDspLib.getInt(libNow, handle, 'channels.upmix_fill');
+              final mode = AuraDspLib.getInt(libNow, handle, 'channels.mode');
+              final fill = AuraDspLib.getInt(
+                libNow,
+                handle,
+                'channels.upmix_fill',
+              );
               resp['local'] = {
                 'mode': mode == -999999 ? -1 : mode,
                 'fill': fill == -999999 ? -1 : fill,
@@ -2070,17 +2357,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             var changed = false;
             if (l != null && h != null && apoPluginPublisher.active) {
               try {
-                final tmp = File('${Directory.systemTemp.path}'
-                    '/auradsp_apo_harvest_$slot.bin');
+                final tmp = File(
+                  '${Directory.systemTemp.path}'
+                  '/auradsp_apo_harvest_$slot.bin',
+                );
                 final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                    l, h, slot, tmp.path);
+                  l,
+                  h,
+                  slot,
+                  tmp.path,
+                );
                 if (rc == 1 && tmp.existsSync()) {
                   final bytes = tmp.readAsBytesSync();
                   tooLarge = bytes.length > kApoPluginStateBytes;
                   if (!tooLarge) {
                     if (auto) {
-                      changed = apoPluginPublisher
-                          .publishSlotStateIfChanged(slot, bytes);
+                      changed = apoPluginPublisher.publishSlotStateIfChanged(
+                        slot,
+                        bytes,
+                      );
                       ok = true;
                     } else {
                       ok = apoPluginPublisher.publishSlotState(slot, bytes);
@@ -2112,10 +2407,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             var ok = false;
             if (l != null && h != null && apoPluginPublisher.active) {
               try {
-                final tmp = File('${Directory.systemTemp.path}'
-                    '/auradsp_apo_baseline_$slot.bin');
+                final tmp = File(
+                  '${Directory.systemTemp.path}'
+                  '/auradsp_apo_baseline_$slot.bin',
+                );
                 final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                    l, h, slot, tmp.path);
+                  l,
+                  h,
+                  slot,
+                  tmp.path,
+                );
                 if (rc == 1 && tmp.existsSync()) {
                   final bytes = tmp.readAsBytesSync();
                   if (bytes.length <= kApoPluginStateBytes) {
@@ -2127,11 +2428,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 dbgLog('apo baseline snapshot failed slot=$slot: $e');
               }
             }
-            send({
-              'evt': 'apoBaselineResult',
-              'slot': slot,
-              'ok': ok,
-            });
+            send({'evt': 'apoBaselineResult', 'slot': slot, 'ok': ok});
             break;
           }
         case 'apoRestoreBaseline':
@@ -2151,14 +2448,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 noBaseline = true;
               } else {
                 try {
-                  final tmp = File('${Directory.systemTemp.path}'
-                      '/auradsp_apo_baseline_$slot.bin');
+                  final tmp = File(
+                    '${Directory.systemTemp.path}'
+                    '/auradsp_apo_baseline_$slot.bin',
+                  );
                   tmp.writeAsBytesSync(baseline, flush: true);
                   final rc = AuraDspLib.pluginSlotLoadPresetWrap(
-                      l, h, slot, tmp.path);
+                    l,
+                    h,
+                    slot,
+                    tmp.path,
+                  );
                   if (rc == 1) {
-                    ok = apoPluginPublisher.publishSlotState(
-                        slot, baseline);
+                    ok = apoPluginPublisher.publishSlotState(slot, baseline);
                   }
                 } catch (e) {
                   dbgLog('apo baseline restore failed slot=$slot: $e');
@@ -2208,14 +2510,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'pluginScan':
           {
             if (lib != null && handle != null) {
-              final dirs = (m['dirs'] as List?)?.map((e) => e.toString()).toList();
+              final dirs = (m['dirs'] as List?)
+                  ?.map((e) => e.toString())
+                  .toList();
               final dir = (m['dir'] as String?) ?? '';
               final deep = (m['deep'] as bool?) ?? false;
               // 2026-10-28：dirs 非 null = 调用方显式给出目录集（可能为空）。
               // 空表用 ';' 作「显式空」哨兵：引擎按 ';' 拆分得到零个有效
               // 路径 → 不再回落默认目录（否则全取消勾选仍会扫出插件）。
-              final scanDir =
-                  dirs != null ? (dirs.isEmpty ? ';' : dirs.join(';')) : dir;
+              final scanDir = dirs != null
+                  ? (dirs.isEmpty ? ';' : dirs.join(';'))
+                  : dir;
               // C2：分块扫描是异步的——本 case 在同步消息循环里（不能 await），
               // 故以 fire-and-forget 启动，扫描在事件循环里与音频泵交替推进，
               // 进度与完成都以事件回传（对外契约与同步路径一致）。
@@ -2233,10 +2538,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {
             if (lib != null && handle != null) {
               final allJson = AuraDspLib.pluginGetAllJson(lib, handle);
-              send({
-                'evt': 'pluginList',
-                'json': allJson,
-              });
+              send({'evt': 'pluginList', 'json': allJson});
             }
             break;
           }
@@ -2251,11 +2553,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (lib != null && handle != null) {
               final pdcVal = m['pdc'] as bool;
               final rc = AuraDspLib.pluginSetPdcWrap(lib, handle, pdcVal);
-              send({
-                'evt': 'pluginPdc',
-                'pdc': pdcVal,
-                'rc': rc,
-              });
+              send({'evt': 'pluginPdc', 'pdc': pdcVal, 'rc': rc});
             }
             break;
           }
@@ -2264,11 +2562,68 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final path = m['path'] as String;
             final id = (m['id'] as String?) ?? '';
+            /* P1/P2（2026-12-07 修正）：挂载前预检必须在**两条**加载路径上都跑。
+             *
+             * 旧实现只在本地引擎分支里调 probePluginPath，而桥路径（ASIO /
+             * VB 虚拟设备，`pb != null`）在上面直接 load + break——预检被
+             * 整个绕过。业主配的是 `asioFlavor=virtual`，所以一包多插件
+             * 永远不会展开，列表在挂载后毫无变化。
+             *
+             * 这里把预检提到分支之前：它是只读查询（外部宿主、不建实例、
+             * 不占槽），与加载路径无关，失败也只降级不阻断。结果经
+             * pluginProbeExpanded 事件推给 UI，展开与「按第一个加载」共用
+             * 同一个 id 选择规则。 */
+            final l = lib;
+            final h = handle;
+            final probe = (l != null && h != null)
+                ? probePluginPath(l, h, path)
+                : (
+                    ok: false,
+                    plugins: const <dynamic>[],
+                    err: 'host-unavailable',
+                  );
+            var loadId = id;
+            if (probe.ok && probe.plugins.isNotEmpty) {
+              if (loadId.isEmpty) {
+                final first = probe.plugins.first;
+                if (first is Map) {
+                  loadId = (first['id'] as String?) ?? '';
+                }
+              }
+              send({
+                'evt': 'pluginProbeExpanded',
+                'slot': slot,
+                'path': path,
+                'plugins': probe.plugins,
+                // 本次实际要加载的那一条（请求 id 或包内第一条）。状态层据此
+                // 把插槽元数据同步成包内条目——否则插槽里仍是快扫的文件级
+                // 条目，与展开后的新条目 path 同、id 不同，列表显不出「已挂载」。
+                'loadedId': loadId,
+              });
+            } else if (!probe.ok && probe.err == 'host-crashed') {
+              // 宿主崩了：本次加载必须中止，并让状态层登记隔离名单。
+              // 桥路径也一样——崩溃归因比「先出声」更重要。
+              pluginMirror[slot] = PluginSlotCfg();
+              slotLoadInFlight.remove(slot);
+              send({
+                'evt': 'pluginProbeCrashed',
+                'slot': slot,
+                'path': path,
+                'id': loadId,
+                'err': probe.err,
+                'exitCode': 0,
+              });
+              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+              break;
+            } else if (!probe.ok) {
+              dbgLog('probe: ${probe.err} -> continue original load');
+            }
+
             final pb = activePluginBridge();
             if (pb != null) {
               // 桥引擎才是当前音频路径：同步加载（RT 在原生线程，不受阻）。
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
-              final rc = pb.load(slot, path, id: id);
+              final rc = pb.load(slot, path, id: loadId);
               if (rc == 1) {
                 final stage = pb.getInsertStage(slot);
                 final bypass = pb.getBypass(slot);
@@ -2302,8 +2657,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
               break;
             }
-            final l = lib;
-            final h = handle;
             if (l != null && h != null) {
               slotLoadInFlight.add(slot);
               unawaited(() async {
@@ -2314,23 +2667,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 同口径）：沿用插件槽位终态事件并携带明确原因，镜像
                 // 保持空，绝不下发原始路径。
                 if (apoPluginPublisher.active) {
-                  final transit =
-                      await apoPluginPublisher.preparePluginTransit(path);
+                  final transit = await apoPluginPublisher.preparePluginTransit(
+                    path,
+                  );
                   if (transit.path == null) {
                     pluginMirror[slot] = PluginSlotCfg();
                     slotLoadInFlight.remove(slot);
-                    send({
-                      'evt': 'pluginSlotBusy',
-                      'slot': slot,
-                      'busy': true
-                    });
+                    send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
                     send({
                       'evt': 'pluginSlotLoaded',
                       'slot': slot,
                       'path': path,
                       'rc': 0,
-                      'status':
-                          AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+                      'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
                       'errorMessage': transit.errorMessage,
                       'stage': 3,
                       'busy': false,
@@ -2338,20 +2687,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     send({
                       'evt': 'pluginSlotBusy',
                       'slot': slot,
-                      'busy': false
+                      'busy': false,
                     });
                     return;
                   }
                 }
-                final rc = await _slotLoadAsync(l, h, slot, path, id, send);
+                // 预检已在本 case 开头完成（两条加载路径共用，见上），
+                // 这里只消费它的结果：loadId 已按「请求 id → 包内第一条」
+                // 的规则定好，展开事件也已发出。
+                final rc = await _slotLoadAsync(l, h, slot, path, loadId, send);
                 if (rc == 1) {
                   pluginMirror[slot]
                     ..loaded = true
                     ..path = path
-                    ..id = id
+                    ..id = loadId
                     ..bypass = AuraDspLib.pluginSlotGetBypassWrap(l, h, slot)
-                    ..stage =
-                        AuraDspLib.pluginSlotGetInsertStageWrap(l, h, slot);
+                    ..stage = AuraDspLib.pluginSlotGetInsertStageWrap(
+                      l,
+                      h,
+                      slot,
+                    );
                 } else {
                   pluginMirror[slot] = PluginSlotCfg();
                 }
@@ -2360,15 +2715,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 slotLoadInFlight.remove(slot);
                 if (rc == 1 && pendingBypass != null) {
                   final brc = AuraDspLib.pluginSlotSetBypassWrap(
-                      l, h, slot, pendingBypass);
+                    l,
+                    h,
+                    slot,
+                    pendingBypass,
+                  );
                   if (brc == 1) pluginMirror[slot].bypass = pendingBypass;
                   send({
                     'evt': 'pluginSlotBypass',
                     'slot': slot,
                     'bypass': pendingBypass,
                     'rc': brc,
-                    'status':
-                        AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+                    'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
                   });
                 }
                 // F2：同 pluginLoad——槽位加载后回读 PDC 引擎真值。
@@ -2422,9 +2780,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (l != null && h != null) {
               // P-041：卸载作废在途加载的暂存 bypass（槽已不存在）。
               slotPendingBypass.remove(slot);
-              unawaited(_slotUnloadAsync(l, h, slot, send).then((rc) {
-                if (rc == 1) pluginMirror[slot] = PluginSlotCfg();
-              }));
+              unawaited(
+                _slotUnloadAsync(l, h, slot, send).then((rc) {
+                  if (rc == 1) pluginMirror[slot] = PluginSlotCfg();
+                }),
+              );
             }
             break;
           }
@@ -2457,9 +2817,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 });
                 break;
               }
-              final rc = AuraDspLib.pluginSlotSetBypassWrap(lib, handle, slot, bypassVal);
+              final rc = AuraDspLib.pluginSlotSetBypassWrap(
+                lib,
+                handle,
+                slot,
+                bypassVal,
+              );
               if (rc == 1) pluginMirror[slot].bypass = bypassVal;
-              final statusJson = AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot);
+              final statusJson = AuraDspLib.pluginSlotGetStatusJson(
+                lib,
+                handle,
+                slot,
+              );
               send({
                 'evt': 'pluginSlotBypass',
                 'slot': slot,
@@ -2494,15 +2863,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final statusJson = AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot);
-              final stage = AuraDspLib.pluginSlotGetInsertStageWrap(lib, handle, slot);
+              final statusJson = AuraDspLib.pluginSlotGetStatusJson(
+                lib,
+                handle,
+                slot,
+              );
+              final stage = AuraDspLib.pluginSlotGetInsertStageWrap(
+                lib,
+                handle,
+                slot,
+              );
               send({
                 'evt': 'pluginSlotStatus',
                 'slot': slot,
                 'status': statusJson,
                 'stage': stage,
-                'editorOpen':
-                    AuraDspLib.pluginSlotIsEditorOpenWrap(lib, handle, slot),
+                'editorOpen': AuraDspLib.pluginSlotIsEditorOpenWrap(
+                  lib,
+                  handle,
+                  slot,
+                ),
               });
             }
             break;
@@ -2524,7 +2904,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotShowEditorWrap(lib, handle, slot, title: title);
+              final rc = AuraDspLib.pluginSlotShowEditorWrap(
+                lib,
+                handle,
+                slot,
+                title: title,
+              );
               send({
                 'evt': 'pluginSlotEditorResult',
                 'slot': slot,
@@ -2549,7 +2934,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotCloseEditorWrap(lib, handle, slot);
+              final rc = AuraDspLib.pluginSlotCloseEditorWrap(
+                lib,
+                handle,
+                slot,
+              );
               send({
                 'evt': 'pluginSlotEditorResult',
                 'slot': slot,
@@ -2576,7 +2965,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotSetInsertStageWrap(lib, handle, slot, stage);
+              final rc = AuraDspLib.pluginSlotSetInsertStageWrap(
+                lib,
+                handle,
+                slot,
+                stage,
+              );
               if (rc == 1) pluginMirror[slot].stage = stage;
               send({
                 'evt': 'pluginSlotInsertStage',
@@ -2620,8 +3014,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc =
-                  AuraDspLib.pluginSlotSetChannelsWrap(lib, handle, slot, mask);
+              final rc = AuraDspLib.pluginSlotSetChannelsWrap(
+                lib,
+                handle,
+                slot,
+                mask,
+              );
               if (rc == 1) pluginMirror[slot].channels = mask;
               send({
                 'evt': 'pluginSlotChannels',
@@ -2665,8 +3063,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc =
-                  AuraDspLib.pluginSlotSavePresetWrap(lib, handle, slot, path);
+              final rc = AuraDspLib.pluginSlotSavePresetWrap(
+                lib,
+                handle,
+                slot,
+                path,
+              );
               send({
                 'evt': 'pluginSlotPresetSaved',
                 'slot': slot,
@@ -2705,8 +3107,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc =
-                  AuraDspLib.pluginSlotLoadPresetWrap(lib, handle, slot, path);
+              final rc = AuraDspLib.pluginSlotLoadPresetWrap(
+                lib,
+                handle,
+                slot,
+                path,
+              );
               send({
                 'evt': 'pluginSlotPresetLoaded',
                 'slot': slot,
@@ -2762,7 +3168,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // Android Batch 1：本机输出服务尚未接入（M-A2/M-A3），独立以本地
       // DSP 核心就绪而不报错 `'WASAPI unavailable'`。
       localBackendState = 'pending-platform-service';
-      dbgLog('local device output skipped on ${PlatformProfile.os} (engine-only ready)');
+      dbgLog(
+        'local device output skipped on ${PlatformProfile.os} (engine-only ready)',
+      );
     }
     // 无输出设备时按请求速率建引擎（有设备则跟设备协商值）。
     // initOut 别名：audioOut 自 W2 起会被控制器回调赋值（闭包
@@ -2774,25 +3182,42 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final engineRate = PlatformProfile.supportsAppAudioCapture
         ? kAndroidCaptureRate.toDouble()
         : (initOut != null
-            ? initOut.sampleRate.toDouble()
-            : (requestedRate > 0
-                ? requestedRate.toDouble()
-                : kFallbackSampleRate.toDouble()));
+              ? initOut.sampleRate.toDouble()
+              : (requestedRate > 0
+                    ? requestedRate.toDouble()
+                    : kFallbackSampleRate.toDouble()));
     engineRateHz = engineRate;
     handle = lib.create(engineRate, maxBlockFrames);
-    dbgLog('auradsp_create rate=$engineRate '
-        'maxBlock=$maxBlockFrames '
-        'handle=${handle == nullptr ? "NULL" : "ok"}');
+    dbgLog(
+      'auradsp_create rate=$engineRate '
+      'maxBlock=$maxBlockFrames '
+      'handle=${handle == nullptr ? "NULL" : "ok"}',
+    );
     if (handle == nullptr) throw StateError('auradsp_create returned null');
     engineChCount = 2; // 新 handle 默认 2（与新引擎状态一致）
     // FileGate 资源上限来自 config（此前引擎写死 256MiB / 16M 帧）
-    AuraDspLib.setValue(lib, handle, 'gate.maxIrSeconds',
-        isFloat: true, value: maxIrSeconds);
-    AuraDspLib.setValue(lib, handle, 'gate.maxFileMb',
-        isFloat: true, value: maxFileMb);
+    AuraDspLib.setValue(
+      lib,
+      handle,
+      'gate.maxIrSeconds',
+      isFloat: true,
+      value: maxIrSeconds,
+    );
+    AuraDspLib.setValue(
+      lib,
+      handle,
+      'gate.maxFileMb',
+      isFloat: true,
+      value: maxFileMb,
+    );
     if (vizFftSize != kVizFftSizeDefault) {
-      AuraDspLib.setValue(lib, handle, 'viz.fftSize',
-          isFloat: false, value: vizFftSize.toDouble());
+      AuraDspLib.setValue(
+        lib,
+        handle,
+        'viz.fftSize',
+        isFloat: false,
+        value: vizFftSize.toDouble(),
+      );
     }
     /* D4-a：Start 失败既不能静默（用户以为有声），也不能升级成 fatal
      * （引擎/桥本来还能用）——走既有的 audioOutError 降级通道。 */
@@ -2807,7 +3232,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 也写 WASAPI，S5c 改为平台中立（字段名 audioOut 是历史命名，
       // 类型实为 AudioOut 抽象，不在本阶段改名）。
       dbgLog(
-          'AudioOut started (${audioOut.runtimeType}), latency=${lib.getLatencyMs(handle)}ms');
+        'AudioOut started (${audioOut.runtimeType}), latency=${lib.getLatencyMs(handle)}ms',
+      );
     }
     lastSentState = lib.getState(handle);
     lastSentLatency = lib.getLatencyMs(handle);
@@ -2894,6 +3320,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'seq': -2,
     });
   }
+
   Future<void> pump() async {
     dbgLog('pump loop start');
     // Android 无 Root 捕获的 viz 拉取（M-A3）。
@@ -2924,9 +3351,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final sp = fr.spectrumToList();
       final stageL = fr.stageLevelsLToList();
       if (vizCount <= 5 || vizCount % 100 == 0) {
-        dbgLog('capture viz#$vizCount seq=${fr.seq} '
-            'l=${fr.levelLDbfs.toStringAsFixed(1)} '
-            'r=${fr.levelRDbfs.toStringAsFixed(1)}');
+        dbgLog(
+          'capture viz#$vizCount seq=${fr.seq} '
+          'l=${fr.levelLDbfs.toStringAsFixed(1)} '
+          'r=${fr.levelRDbfs.toStringAsFixed(1)}',
+        );
       }
       send({
         'evt': 'viz',
@@ -2951,6 +3380,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return true;
     }
+
     while (running) {
       /* 自适应轮询间隔（2026-10-29）：
        *   · 桥模式（VB/ASIO/VAIO）→ 10ms：泵只拉 viz(vizIntervalMs 节流)+状态；
@@ -2982,9 +3412,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         } else {
           dbgLog('vaiomode: retrying start (self-heal after failure)');
           startVaioBridge(
-              outputEndpointSubstr: vaioRetryEndpoint,
-              monitorMirror: vaioRetryMirror,
-              outputVaio: vaioRetryOutputVaio);
+            outputEndpointSubstr: vaioRetryEndpoint,
+            monitorMirror: vaioRetryMirror,
+            outputVaio: vaioRetryOutputVaio,
+          );
         }
       }
       final brc = bridgeManager.active;
@@ -3019,7 +3450,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 甲案改判标记，真实帧哪怕全静音也照常合并。
               final frameSynthetic =
                   (((v['seq'] as num?)?.toInt() ?? 0) & 0xF000000000000000) !=
-                      0;
+                  0;
               if (mergedPeaks != null &&
                   mergedPeaks.isNotEmpty &&
                   !frameSynthetic) {
@@ -3046,8 +3477,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 final got = brc.pcmRead(pcmBufEng, 512);
                 if (got > 0) {
                   v['pcmSource'] = 'engine';
-                  v['pcm'] =
-                      List<double>.of(pcmBufEng.asTypedList(got * 2));
+                  v['pcm'] = List<double>.of(pcmBufEng.asTypedList(got * 2));
                 }
               }
               send({'evt': 'viz', ...v});
@@ -3092,7 +3522,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               double? gr;
               if (grBits != null) {
                 gr = Float32List.view(
-                    Int32List.fromList(<int>[grBits]).buffer)[0];
+                  Int32List.fromList(<int>[grBits]).buffer,
+                )[0];
               }
               dbgLog('$backend: comp.enable=$en gr=${gr?.toStringAsFixed(2)}');
             }
@@ -3122,18 +3553,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 即可读出当时的 bits/ringSr/ringCh/outCh/outBits，
               // 对照端点实际格式终裁启动期几何采样嫌疑。
               if (backend == 'vaio') {
-                final geo = '${st['bits']}/${st['ringSr']}/${st['ringCh']}'
+                final geo =
+                    '${st['bits']}/${st['ringSr']}/${st['ringCh']}'
                     '/${st['sr']}/${st['outCh']}/${st['outBits']}';
                 if (geo != lastVaioGeo) {
                   lastVaioGeo = geo;
-                  dbgLog('vaio-geometry: bits/ringSr/ringCh/sr/outCh/outBits = $geo');
+                  dbgLog(
+                    'vaio-geometry: bits/ringSr/ringCh/sr/outCh/outBits = $geo',
+                  );
                 }
                 // S4 白噪取证（第五轮）：桥侧每 start 采集一次的
                 // 首块证据（起始游标/原始字节/正位与错位统计），
                 // 首见即落盘——复现时从日志直接读判定材料。
                 final fx = st['forensics'];
                 if (fx is Map) {
-                  final fxs = 'tw0=${fx['tw0']} cur0=${fx['cur0']} '
+                  final fxs =
+                      'tw0=${fx['tw0']} cur0=${fx['cur0']} '
                       'size=${fx['dataSize']} align=${fx['align']} '
                       'bits=${fx['bits']} raw=${fx['raw']} '
                       'peak=${fx['peak']} meanAbs=${fx['meanAbs']} '
@@ -3158,7 +3593,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
           }
-        } catch (e, st) { swallowThrottled(e, st, 'pump-$vizBackend'); }
+        } catch (e, st) {
+          swallowThrottled(e, st, 'pump-$vizBackend');
+        }
         continue;
       }
       if (asioControlMode) {
@@ -3199,8 +3636,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         idleGate.markActive();
         final frames = math.min(avail, maxBlock);
         if (pumpRounds <= 30 || pumpRounds % 2000 == 0) {
-          dbgLog('pump#$pumpRounds padding=$padding avail=$avail frames=$frames '
-              'src=${source.runtimeType} bypass=$bypass');
+          dbgLog(
+            'pump#$pumpRounds padding=$padding avail=$avail frames=$frames '
+            'src=${source.runtimeType} bypass=$bypass',
+          );
         }
 
         if (source != null) {
@@ -3232,7 +3671,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               : null;
           // 5.1 直通判定（本地渲染 only）：raw 就绪 + 用户开直通 +
           // 设备声道兜得住；任一不满足回落 fold。引擎照常跑 fold 版供 viz。
-          final rawSrc = (fs != null &&
+          final rawSrc =
+              (fs != null &&
                   fs.raw != null &&
                   fs.rawCh > 2 &&
                   passthrough51 &&
@@ -3250,7 +3690,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 paramMirror[ParamId.channelsCountMode]?.value.toInt() ?? 0;
             final binauralOn =
                 (paramMirror[ParamId.spatialEnable]?.value ?? 0) != 0 &&
-                    (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
+                (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
             if (countMode == 0 && source is! WindowsCaptureSource) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
               // （仅本地文件源；捕获源在自动档走状态层下发的统一
@@ -3265,8 +3705,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       bypass: bypass,
                       devCh: devCh,
                       channelsMode: cm,
-                      binauralActive: binauralOn);
-              if (rawMulti != null && want > 2 && applyEngineChannels(want) == rawMulti.rawCh) {
+                      binauralActive: binauralOn,
+                    );
+              if (rawMulti != null &&
+                  want > 2 &&
+                  applyEngineChannels(want) == rawMulti.rawCh) {
                 if (srcPaused) {
                   inBufEng.fillRange(0, frames * rawMulti.rawCh, 0);
                 } else {
@@ -3284,7 +3727,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
                 lib!.process(handle!, srcPtr, outPtrEng, frames);
                 if (procRounds == 1) {
-                  dbgLog('first process done: out0=${engOut[0]} out1=${engOut[1]}');
+                  dbgLog(
+                    'first process done: out0=${engOut[0]} out1=${engOut[1]}',
+                  );
                 }
               }
             } else {
@@ -3310,10 +3755,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     rawMulti.fillRaw(outBufEng, frames, w.sampleRate);
                   }
                   final rc = lib!.remapChannels(
-                      outPtrEng8, rawCh, inPtrEng, engineChCount, frames, cm);
+                    outPtrEng8,
+                    rawCh,
+                    inPtrEng,
+                    engineChCount,
+                    frames,
+                    cm,
+                  );
                   if (rc != 0) {
-                    throw StateError('channel remap failed: rawCh=$rawCh '
-                        'engineCh=$engineChCount mode=$cm rc=$rc');
+                    throw StateError(
+                      'channel remap failed: rawCh=$rawCh '
+                      'engineCh=$engineChCount mode=$cm rc=$rc',
+                    );
                   }
                 }
                 if (engineChCount > 2) {
@@ -3324,10 +3777,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
               } else if (engineChCount > 2) {
                 final rc = lib!.remapChannels(
-                    srcPtr, 2, inPtrEng, engineChCount, frames, cm);
+                  srcPtr,
+                  2,
+                  inPtrEng,
+                  engineChCount,
+                  frames,
+                  cm,
+                );
                 if (rc != 0) {
-                  throw StateError('stereo channel expansion failed: '
-                      'engineCh=$engineChCount mode=$cm rc=$rc');
+                  throw StateError(
+                    'stereo channel expansion failed: '
+                    'engineCh=$engineChCount mode=$cm rc=$rc',
+                  );
                 }
                 lib.process(handle!, inPtrEng, outPtrEng8, frames);
                 engineMulti = true;
@@ -3354,7 +3815,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // UI 按 vizFps（默认 20fps）拉取，
           // 一次最多读 8 帧并只取最新（避免队列积压导致画面滞后）
           final now = DateTime.now().millisecondsSinceEpoch;
-          if (!vizSuspended && (lastViz == null || now - lastViz! >= vizIntervalMs)) {
+          if (!vizSuspended &&
+              (lastViz == null || now - lastViz! >= vizIntervalMs)) {
             lastViz = now;
             final n = lib!.vizRead(handle!, vizBuf, 8);
             if (n > 0) {
@@ -3370,14 +3832,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               var pcmSource = 'source';
               var pcmSnapshot = srcPaused
                   ? const <double>[]
-                  : List<double>.of(
-                      srcBuf.take(math.min(frames, 512) * 2));
+                  : List<double>.of(srcBuf.take(math.min(frames, 512) * 2));
               if (!srcPaused && pcmReadUsable) {
                 try {
                   final got = lib.pcmRead(handle, pcmBufEng, 512);
                   if (got > 0) {
-                    pcmSnapshot =
-                        List<double>.of(pcmBufEng.asTypedList(got * 2));
+                    pcmSnapshot = List<double>.of(
+                      pcmBufEng.asTypedList(got * 2),
+                    );
                     pcmSource = 'engine';
                   }
                 } catch (e, st) {
@@ -3388,10 +3850,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               lastSpectrumLen = sp.length;
               lastStageLen = stageL.length;
               if (vizCount <= 5 || vizCount % 100 == 0) {
-                dbgLog('viz#$vizCount n=$n seq=${fr.seq} '
-                    'max=${sp.reduce(math.max).toStringAsFixed(3)} '
-                    'l=${fr.levelLDbfs.toStringAsFixed(1)} '
-                    'r=${fr.levelRDbfs.toStringAsFixed(1)}');
+                dbgLog(
+                  'viz#$vizCount n=$n seq=${fr.seq} '
+                  'max=${sp.reduce(math.max).toStringAsFixed(3)} '
+                  'l=${fr.levelLDbfs.toStringAsFixed(1)} '
+                  'r=${fr.levelRDbfs.toStringAsFixed(1)}',
+                );
               }
               send({
                 'evt': 'viz',
@@ -3446,16 +3910,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (nowMs >= outReinitNextAt) {
               outReinitAttempts++;
               if (windowsCapture.reinitOutput()) {
-                dbgLog('wasapi: out reinit ok '
-                    '(attempt $outReinitAttempts)');
+                dbgLog(
+                  'wasapi: out reinit ok '
+                  '(attempt $outReinitAttempts)',
+                );
                 // 全面复审 S1（ENG-9）：恢复成功回 UI 一次。
                 send({'evt': 'outRecovered'});
                 outInvalidSince = 0;
                 outReinitAttempts = 0;
                 audioOutErrRounds = 0;
               } else {
-                outReinitNextAt =
-                    nowMs + outReinitBackoffMs(outReinitAttempts);
+                outReinitNextAt = nowMs + outReinitBackoffMs(outReinitAttempts);
               }
             }
             continue;
@@ -3498,10 +3963,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       for (final b in bridgeManager.loadedBridges) {
         try {
           b.testStop();
-        } catch (e, st) { swallow(e, st); }
+        } catch (e, st) {
+          swallow(e, st);
+        }
         try {
           b.stop();
-        } catch (e, st) { swallow(e, st); }
+        } catch (e, st) {
+          swallow(e, st);
+        }
         bridgeManager.clearActive(b);
       }
       audioOut?.stop();
@@ -3513,7 +3982,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 放在 destroy 之后保证 5 块缓冲一定归还。
       try {
         if (handle != null) lib?.destroy(handle);
-      } catch (e, st) { swallow(e, st); }
+      } catch (e, st) {
+        swallow(e, st);
+      }
       malloc.free(srcPtr);
       malloc.free(outPtrEng);
       malloc.free(inPtrEng);
@@ -3525,4 +3996,3 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   unawaited(pump());
 }
-

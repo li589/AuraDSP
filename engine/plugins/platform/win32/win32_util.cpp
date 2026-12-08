@@ -90,6 +90,53 @@ int pluginBinaryBitness(const std::wstring& binaryPath) {
     return 0;
 }
 
+/* 目标平台探测（2026-12-07）：只看文件头 magic。
+ * 在 Windows 上，ELF / Mach-O 插件的位数探测同样是 0——若不区分类别，
+ * 用户会被告知「32 位不兼容」，而实际问题是他把别的平台的包放进了扫描
+ * 目录。这里把「Windows 之外」的事实交给上层生成准确文案。 */
+PluginBinaryPlatform pluginBinaryPlatform(const std::wstring& binaryPath) {
+    std::ifstream f(binaryPath, std::ios::binary);
+    if (!f) return PluginBinaryPlatform::Unknown;
+    unsigned char h[8] = {0};
+    f.read(reinterpret_cast<char*>(h), sizeof(h));
+    const std::streamsize n = f.gcount();
+
+    if (n >= 2 && h[0] == 'M' && h[1] == 'Z') {
+        return PluginBinaryPlatform::Windows;
+    }
+    if (n >= 4 && h[0] == 0x7F && h[1] == 'E' && h[2] == 'L' && h[3] == 'F') {
+        return PluginBinaryPlatform::Linux;   // ELF（Linux / Android）
+    }
+    if (n >= 4) {
+        const std::uint32_t be =
+            (static_cast<std::uint32_t>(h[0]) << 24) |
+            (static_cast<std::uint32_t>(h[1]) << 16) |
+            (static_cast<std::uint32_t>(h[2]) << 8) |
+            static_cast<std::uint32_t>(h[3]);
+        /* thin: MH_MAGIC/MH_MAGIC_64 及其字节序翻转；
+         * fat : FAT_MAGIC/FAT_CIGAM。两种字节序都要认，否则 Intel 机器
+         * 上的 arm64 通用包会被当成 Unknown。 */
+        if (be == 0xFEEDFACEu || be == 0xFEEDFACFu || be == 0xCEFAEDFEu ||
+            be == 0xCFFAEDFEu || be == 0xCAFEBABEu || be == 0xBEBAFECAu) {
+            return PluginBinaryPlatform::MacOS;
+        }
+    }
+    return PluginBinaryPlatform::Unknown;
+}
+
+const char* pluginBinaryPlatformName(PluginBinaryPlatform platform) {
+    switch (platform) {
+        case PluginBinaryPlatform::Windows: return "windows";
+        case PluginBinaryPlatform::Linux:   return "linux";
+        case PluginBinaryPlatform::MacOS:   return "macos";
+        default:                            return "";
+    }
+}
+
+const char* hostBinaryPlatformName() {
+    return "windows";
+}
+
 bool peIs64Bit(const std::wstring& binaryPath) {
     const WORD m = peMachineType(binaryPath);
     if (m == IMAGE_FILE_MACHINE_I386) return false;

@@ -941,6 +941,54 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelsFollowApo => 'System APO 模式下声道由端点流格式决定，本设置不作用于 APO 处理';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return '系统会话实际：$rate Hz · 由系统会话决定，暂不可调';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return '宽度由系统会话决定（当前 $count 声道）';
+  }
+
+  @override
+  String get channelModePendingHal => '系统级多声道支持落地后，声道模式才可调整';
+
+  @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return '正在按新采样率重建系统会话…（$rate Hz）';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return '已旁通（$reason）· 会话 $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth => '该输出格式暂不支持';
+
+  @override
+  String get sessionReasonRateOutOfRange => '采样率超出引擎范围';
+
+  @override
+  String get sessionReasonEngineReject => '引擎未就绪';
+
+  @override
+  String get sessionReasonGeometryMismatch => '声道宽度不可原地修改';
+
+  @override
+  String get sessionReasonUnspecified => '未上报具体原因';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return '宽度未生效：$reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n 项参数未回放成功';
+  }
+
+  @override
   String get latencyLabel => '延迟';
 
   @override
@@ -1538,7 +1586,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      '专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。';
+      '专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。输出设备留空时用的是 ALSA 的 default——若系统装有 alsa-plugins-pulse，default 会经 PulseAudio 转发，低延迟不生效，填 hw:N 才是真直连。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。';
 
   @override
   String get asioDriver => 'ASIO 驱动';
@@ -3154,6 +3202,27 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get plugIncompatibleHint =>
       '该插件为 32 位版本，AuraDSP 是 64 位宿主，无法加载；请安装对应的 64 位版本。';
+
+  @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform 平台不兼容';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return '该插件是 $platform 平台的二进制，当前 $host 版本无法加载；请安装对应平台的版本。';
+  }
+
+  @override
+  String get plugUnreadableBadge => '无法加载';
+
+  @override
+  String get plugUnreadableHint => '无法识别的二进制格式或文件已损坏。';
+
+  @override
+  String plugBundleContains(int count) {
+    return '含 $count 个';
+  }
 
   @override
   String plugSlotActive(int n) {

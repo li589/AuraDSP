@@ -245,7 +245,10 @@ bool queryVst3Metadata(const std::string& bundlePath,
                 for (Steinberg::int32 i = 0; i < classCount; ++i) {
                     PluginMetadata meta;
                     meta.path = bundlePath;
-                    meta.is64Bit = (binBitness == 64);
+                    // B2（2026-12-07）：0 = 读不出，不能据此标 32 位。与 VST2
+                    // 口径对齐（vst2_metadata 用 `!= 32`）：未知按 64 位处理，
+                    // 免得一包多插件在 UI 上被误标「32 位」并灰显。
+                    meta.is64Bit = (binBitness != 32);
                     meta.isCompatible = true;
                     if (applyVstAudioEffectClass(meta, factory, factory2, factory3, i, wpath, bundlePath)) {
                         outPlugins.push_back(meta);

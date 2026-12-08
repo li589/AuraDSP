@@ -25,6 +25,8 @@ attach 验证（app_process 反射，工具见实施记录 S3）：`createEffect
 
 **已知限制与前提（ACE6T / Android 16 实测，2026-12-04 更新）**：数据面已闭环——显式 attach 后 AudioFlinger 正常驱动效果处理。前提是 **sepolicy.rule 必须生效**：boot 期由 ksud 自动应用；模块刚安装未重启时，customize.sh 会 live `ksud sepolicy apply`。规则缺失的症状：HAL 日志 `memfd grow failed ... errno=13` + audioserver `invalid efGroup`（file-backed MQ 不被 libfmq 接受）。记录见 docs/20-执行/ 计划 §9 B4。
 
+**配置路径边界（2026-12-07 审查登记）**：boot 期 patch/bind-mount 固定 `/odm/etc/audio_effects_config.xml`。`customize.sh` 在该文件缺失时直接 abort（fail-safe，不安装半套模块）。以 `/vendor/etc/audio_effects.xml` 为主配置的机型（如测试设备 D1 Redmi Note 11T Pro / Android 13）当前会被按预期拒绝；多路径探测仍是后续业务项（见 `docs/20-执行/Android-Next实施方案-2026-12-03.md` 三路径 xml 探测）。不要为绕过 abort 而跳过该检查——post-fs-data 找不到目标 XML 时无法注入。
+
 ## 打包
 
 ```bash

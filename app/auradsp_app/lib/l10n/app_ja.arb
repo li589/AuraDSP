@@ -377,6 +377,32 @@
   "sampleRateFollowBridge": "ブリッジモードではVB/ASIOデバイスに追従。本選択は優先度として保存されるのみ（プロセス内モードへ戻すか次回起動時に適用）",
   "sampleRateFollowApo": "System APO モードではサンプルレートはエンドポイントのストリーム形式に従います（これはローカルチェーンの要求値です）",
   "channelsFollowApo": "System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません",
+  "sampleRatePinnedBySystem": "システムセッション実測：{rate} Hz · システムセッションが決定（現在は変更不可）",
+  "@sampleRatePinnedBySystem": {
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "channelWidthPinnedBySystem": "幅はシステムセッションが決定します（現在 {count} チャンネル）",
+  "@channelWidthPinnedBySystem": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelModePendingHal": "システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます",
+  "sampleRatePinnedRebuilding": "新しいサンプルレートでシステムセッションを再構築しています…（{rate} Hz）",
+  "sampleRatePinnedBypassed": "バイパス中（{reason}）· セッション {rate} Hz",
+  "sessionReasonUnsupportedWidth": "この出力形式はまだ未対応",
+  "sessionReasonRateOutOfRange": "サンプルレートがエンジンの範囲外",
+  "sessionReasonEngineReject": "エンジンが未準備",
+  "sessionReasonGeometryMismatch": "チャンネル幅はその場では変更できません",
+  "sessionReasonUnspecified": "具体的な理由は未報告",
+  "channelWidthNotApplied": "幅は未適用：{reason}",
+  "sessionReplayFailedHint": "{n} 件のパラメータの再適用に失敗しました",
   "latencyLabel": "遅延",
   "latencyMs": "遅延 {n}ms",
   "latencyTip": "アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms",
@@ -598,7 +624,7 @@
   "linuxAlsaCapDevice": "ALSA キャプチャデバイス",
   "linuxAlsaDeviceEdit": "編集",
   "linuxAlsaDeviceUnset": "default（未指定）",
-  "linuxAlsaExpertHint": "エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。",
+  "linuxAlsaExpertHint": "エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。",
   "asioDriver": "ASIO ドライバー",
   "asioBufSize": "バッファサイズ",
   "asioBufAuto": "自動（ドライバー推奨）",
@@ -1365,6 +1391,35 @@
   "plugNoMatch": "検索・フィルター条件に合うプラグインがありません",
   "plugIncompatibleBadge": "32ビット非対応",
   "plugIncompatibleHint": "このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。",
+  "plugPlatformIncompatibleBadge": "{platform}版は非対応",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "このプラグインは{platform}用のバイナリです。現在の{host}版では読み込めません。",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "読み込み不可",
+  "plugUnreadableHint": "バイナリ形式を認識できないか、ファイルが破損しています。",
+  "plugBundleContains": "{count}個",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "スロット{n}動作中",
   "plugSlotBypassed": "スロット {n} バイパス",
   "@plugSlotBypassed": {
