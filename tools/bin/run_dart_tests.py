@@ -62,13 +62,20 @@ WINDOWS_ONLY = {
     # SettingsPage 音频页在 PlatformProfile.isWindows 下的 WASAPI
     # 输入格式展示（Linux 下 render _LinuxIoPanel，无该控件）。
     "test/settings_input_format_test.dart",
-    # 坐标化录制回放（2026-12-09 CI 清理轮定罪补登记）：基线几何
-    # 录于 Windows 开发机真实 App（session-2026-12-07），滑块行
-    # 几何断言在 Linux 测试环境自其入库提交 2adb3bfa 起即不成立
-    # （同提交 worktree 复跑实证，非产品回归：相关卡片/滑块代码
-    # 自录制前未变）。其执行归宿为 J6b（Windows）；Linux 侧按
-    # 本清单口径明示跳过。基线若需跨平台化，须在目标环境重新
-    # 录制会话并经生成器再生，不在此处放宽容差。
+}
+
+# 基线失效隔离（2026-12-09 CI 清理轮定罪登记）：下列文件的断言基线
+# 已被实证在任何 CI 环境都不成立（非产品回归），全平台明示隔离、
+# 不计失败；恢复路径写在各条注释里，禁止以放宽断言的方式「修绿」。
+QUARANTINED = {
+    # 坐标化录制回放：基线几何录于 Windows 开发机真实 App
+    # （session-2026-12-07）。2026-12-09 实证：Linux 与 Windows
+    # 两个 CI runner 上测得几何逐位相同、且与录制基线系统性偏移
+    # （滑块行中心 +76px，开关位吻合），自入库提交 2adb3bfa 起
+    # 即从未在 flutter_test 环境通过；相关卡片/滑块代码自录制
+    # 前未变。基线是真机渲染几何，与测试环境渲染不等价。
+    # 恢复路径：在受控环境重新录制会话并经生成器再生基线
+    # （uitest 跨平台基线课题），在此之前全平台隔离。
     "test/generated/recorded_2026_12_07_test.dart",
 }
 
@@ -135,6 +142,10 @@ def main():
     print("=" * 56)
 
     passed, retried, failed, skipped_platform = [], [], [], []
+    quarantined = [f for f in files if f in QUARANTINED]
+    files = [f for f in files if f not in QUARANTINED]
+    for f in quarantined:
+        print(f"[QUARANTINE] {f}（基线失效隔离，见 QUARANTINED 登记注释）")
     if sys.platform != "win32":
         skipped_platform = [f for f in files if f in WINDOWS_ONLY]
         files = [f for f in files if f not in WINDOWS_ONLY]
@@ -168,7 +179,8 @@ def main():
     print("\n" + "=" * 56)
     print(f"  PASS {len(passed)} | RETRY-PASS {len(retried)} | "
           f"FAIL {len(failed)} | WINDOWS-ONLY {windows_only_executed} | "
-          f"SKIP-PLATFORM {len(skipped_platform)} | {total:.0f}s")
+          f"SKIP-PLATFORM {len(skipped_platform)} | "
+          f"QUARANTINE {len(quarantined)} | {total:.0f}s")
     if retried:
         print("  首跑失败但单文件复跑通过（并发串扰，非回归）:")
         for f in retried:
