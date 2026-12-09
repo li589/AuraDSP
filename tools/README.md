@@ -83,6 +83,13 @@
 | `probe/probe_viz_cost.py` | 量化引擎侧 viz（FFT + 32 带）真实开销，定位背景频谱降本点；其手抄 VizFrame 镜像被 `smoke_g7_1_viz_mirror.py` 的 KNOWN_IMPORTERS 清单钉住校验，删它先改清单 |
 | `probe/mem_*.py`（7 件） | 2026-12-08 内存调查探针族（mapped/private/regions/gui/churn/content/quick），仍在用 |
 | `probe/find_file_holders.py` | 查谁持有指定文件句柄（2026-12-08） |
+| `probe/mc_monitor_rec.py` | 多声道 monitor 录制分析（2026-12-09）：经 libpulse-simple FFI 以引擎声道序显式开 8 声道录制流，逐秒输出每声道 RMS 与最响声道；无 7.1 硬件时多声道路由的数字判读靠它。用法 `mc_monitor_rec.py <source> <秒数>` |
+| `probe/run_mc_walk.sh` | 逐声道走带验证（2026-12-09）：把 `test/data/chwalk_7.1.wav`（每声道单独响 1 秒、频率递增，文件序 FL FR FC LFE BL BR SL SR）经 pw-play 打进 8 声道 sink 并录其 monitor 判读走带序（引擎序期望 `[0,1,2,3,6,7,4,5]`）；无参=自建门 sink 自测，给 sink 名=测现成 sink（如 App 运行中的 `auradsp_virtual`）。走带文件由 ffmpeg aevalsrc 生成（每声道表达式 `0.5*sin(2*PI*<440+110c>*t)*between(t\,c.05\,c+1.95)`，逗号须转义） |
+
+> **多声道测量陷阱（2026-12-09 Kali 实测定罪）**：paplay/parecord 在
+> PipeWire 的 Pulse 服务上会把自开流的非 FL/FR 声道音量置零，用它们测
+> 7.1 恒得全零或只有立体声，与被测对象无关。多声道播放一律 pw-play、
+> 录制一律 `mc_monitor_rec.py`（与 App 同为 pa_simple 且显式传声道图）。
 
 ## 3. UI 取证探针（已清空，2026-12-09）
 
