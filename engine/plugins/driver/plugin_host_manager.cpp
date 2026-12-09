@@ -1442,6 +1442,29 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
 
 void PluginHostManager::destroyInstance(size_t slot, std::unique_ptr<IPluginInstance> instance) {
     if (!instance) return;
+#ifndef AURADSP_HOST_INPROC
+    /* 特调名单插件的弃置卸载（2026-12-09，Carla 卸载闪退定罪后补）：
+     * 命中编辑器隔离名单（open∪close 并集）或关闭隔离名单的插件，其
+     * teardown 已被实证不可信（编辑器打开/关闭崩溃史）——卸载时不再跑
+     * deactivate/unload/析构：先按关闭策略关编辑器（名单内实例的
+     * closeEditor 本就跳过插件 teardown、只销毁宿主窗口），随后整实例
+     * 移入静态隔离区泄漏。实例已由 detachInstanceLocked 摘出槽位，
+     * 音频链不再触达；其代码与内部线程随进程存活但永不被再调用，
+     * 以可控泄漏换不可控崩溃（与 abandoned 隔离同哲学）。
+     * 远端代理实例除外：其 teardown 在宿主进程内执行，崩溃不伤本
+     * 进程，照常销毁以免宿主侧槽位泄漏。 */
+    if (!dynamic_cast<ProcessPluginProxy*>(instance.get())) {
+        const PluginMetadata& dm = instance->getMetadata();
+        if (editorIsolationMatch(dm.name, dm.path) ||
+            editorQuarantineMatch(dm.name, dm.path)) {
+            instance->closeEditor();
+            quarantineAbandonedInstance(std::move(instance));
+            AURADSP_WARN_S("[DBG Slot] destroy[" << slot
+                            << "] listed plugin: teardown skipped (quarantined)");
+            return;
+        }
+    }
+#endif
     if (slot < kMaxPluginSlots && !waitQuiesce(m_slots[slot].execInFlight)) {
         quarantineAbandonedInstance(std::move(instance));
         AURADSP_WARN_S("[DBG Slot] destroy[" << slot

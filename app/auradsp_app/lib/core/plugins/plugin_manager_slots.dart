@@ -58,6 +58,10 @@ extension PluginManagerSlots on PluginManager {
     // 注意顺序：**先存预设、再置直通**——直通（bypass）不是调音内容，
     // 绝不能被记录进预设（预设仅 state+Ch）。
     autoSaveAb(s, group: _editorRoute[s] >= 0 ? _editorRoute[s] : -1);
+    // 卸载崩溃学习环（2026-12-09）：落卸载在途日志；卸载若让进程
+    // 暴毙，下次启动认领并把该插件登记进隔离名单。终态回执清除。
+    final unloadingMeta = getSlotStatus(s).plugin;
+    if (unloadingMeta != null) _journalPluginUnloading(unloadingMeta);
     _slotBusy[s] = true;
     _slotBusyAction[s] = 'unload';
     // 卸载接管全部过渡（含其内部下发的一次 bypass:true），在途标记失效。

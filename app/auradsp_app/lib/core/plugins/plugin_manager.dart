@@ -198,6 +198,11 @@ class PluginManager extends ChangeNotifier {
       'plugin_data${Platform.pathSeparator}load_journal.json',
     ),
   );
+  static File _unloadJournalFile() => File(
+    ConfigManager.dataPath(
+      'plugin_data${Platform.pathSeparator}unload_journal.json',
+    ),
+  );
 
   bool isSlotBusy(int slot) => _slotBusy[slot] ?? false;
   String slotBusyAction(int slot) => _slotBusyAction[slot] ?? 'load';
@@ -210,6 +215,10 @@ class PluginManager extends ChangeNotifier {
   /// 用于 UI 在挂载/卸载期间显示忙态并禁用重复操作。
   void onPluginSlotBusy(int slot, bool busy) {
     if (slot < 0 || slot >= kMaxSlots) return;
+    // 卸载终态回执：清除在途卸载日志（卸载崩溃学习环的正常收尾）。
+    if (!busy && _slotBusyAction[slot] == 'unload') {
+      _journalPluginUnloaded();
+    }
     _slotBusy[slot] = busy;
     notifyListeners();
   }

@@ -432,6 +432,47 @@ extension PluginManagerTables on PluginManager {
     }
   }
 
+  /// 记录卸载在途日志（卸载崩溃学习环，2026-12-09）：卸载前落盘，
+  /// 卸载终态回执时清除（[_journalPluginUnloaded]）；若进程在卸载期
+  /// 暴毙，残留条目下次启动被认领、插件登记进 open+close 名单——
+  /// 此后其卸载在引擎侧走弃置路线、编辑器走进程隔离。与挂载日志
+  /// 同构：pid+beat 区分活进程在途与死进程残留。
+  void _journalPluginUnloading(PluginMetadata meta) {
+    try {
+      final path = PluginManager._unloadJournalFile().path;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final entry = {
+        'path': meta.path,
+        'id': meta.id,
+        'name': meta.name,
+        'unloadedAt': now,
+        'pid': pid,
+        'beat': now,
+      };
+      DocumentStore.writeJson(path, [entry]);
+      _startJournalBeatTimerIfNeeded();
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
+  /// 卸载完成：清除在途卸载日志（只删自己写的，口径同挂载版）。
+  void _journalPluginUnloaded() {
+    try {
+      final jPath = PluginManager._unloadJournalFile().path;
+      final j = DocumentStore.readJsonList(jPath);
+      if (j != null) {
+        final foreignLive = j.any(
+          (e) => e is Map && _journalEntryForeignLive(e),
+        );
+        if (foreignLive) return;
+      }
+      DocumentStore.delete(jPath);
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
   /// journal 条目是否属于「另一个还活着的进程」：pid 不是本进程且
   /// 心跳新鲜（<10s）。无 pid/beat 的旧格式条目一律按死进程残留处理，
   /// 保持旧行为（真崩溃残留必须能被认领）。
@@ -452,6 +493,8 @@ extension PluginManagerTables on PluginManager {
       anyOwn = _beatJournalFile(PluginManager._loadJournalFile().path) || anyOwn;
       anyOwn =
           _beatJournalFile(PluginManager._editorJournalFile().path) || anyOwn;
+      anyOwn =
+          _beatJournalFile(PluginManager._unloadJournalFile().path) || anyOwn;
       if (!anyOwn) {
         _journalBeatTimer?.cancel();
         _journalBeatTimer = null;
@@ -648,26 +691,77 @@ extension PluginManagerTables on PluginManager {
     } catch (e, st) {
       swallow(e, st);
     }
-    if (crashed.isEmpty) return;
-    var changed = false;
-    for (final c in crashed) {
-      final lp = c.toLowerCase();
-      if (!_openQuarantine.any((e) => e.toLowerCase() == lp)) {
-        _openQuarantine.add(lp);
-        changed = true;
+    if (crashed.isNotEmpty) {
+      var changed = false;
+      for (final c in crashed) {
+        final lp = c.toLowerCase();
+        if (!_openQuarantine.any((e) => e.toLowerCase() == lp)) {
+          _openQuarantine.add(lp);
+          changed = true;
+        }
+        // 崩溃历史同时进入 close 名单：下次关闭该插件时跳过其自身 teardown。
+        if (!_closeQuarantine.any((e) => e.toLowerCase() == lp)) {
+          _closeQuarantine.add(lp);
+          changed = true;
+        }
       }
-      // 崩溃历史同时进入 close 名单：下次关闭该插件时跳过其自身 teardown。
-      if (!_closeQuarantine.any((e) => e.toLowerCase() == lp)) {
-        _closeQuarantine.add(lp);
-        changed = true;
+      if (changed) {
+        _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
+        _lastNotice =
+            '检测到 ${crashed.length} 个插件上次在打开编辑器后崩溃，'
+            '已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。';
+        _notify();
       }
     }
-    if (changed) {
-      _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
-      _lastNotice =
-          '检测到 ${crashed.length} 个插件上次在打开编辑器后崩溃，'
-          '已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。';
-      _notify();
+
+    // 3. 检查卸载崩溃日志（2026-12-09 卸载学习环）：上一进程在卸载期
+    // 暴毙 → 登记进 open+close 名单：此后编辑器走进程隔离、卸载在
+    // 引擎侧走弃置路线（跳过 teardown），与编辑器崩溃同处置。
+    final unloadCrashed = <String>[];
+    try {
+      final uPath = PluginManager._unloadJournalFile().path;
+      final j = DocumentStore.readJsonList(uPath);
+      if (j != null) {
+        final liveRemainder = <dynamic>[];
+        for (final e in j) {
+          if (e is! Map) continue;
+          if (_journalEntryForeignLive(e)) {
+            liveRemainder.add(e);
+            continue;
+          }
+          final p = _crashPattern(e['name'] as String?, e['path'] as String?);
+          if (p != null && p.isNotEmpty) unloadCrashed.add(p);
+        }
+        if (liveRemainder.isNotEmpty) {
+          DocumentStore.writeJson(uPath, liveRemainder);
+        } else {
+          DocumentStore.delete(uPath);
+        }
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    if (unloadCrashed.isNotEmpty) {
+      var changed = false;
+      for (final c in unloadCrashed) {
+        final lp = c.toLowerCase();
+        if (!_openQuarantine.any((e) => e.toLowerCase() == lp)) {
+          _openQuarantine.add(lp);
+          changed = true;
+        }
+        if (!_closeQuarantine.any((e) => e.toLowerCase() == lp)) {
+          _closeQuarantine.add(lp);
+          changed = true;
+        }
+      }
+      if (changed) {
+        _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
+        _sendQuarantineToEngine();
+        _lastNotice =
+            '检测到 ${unloadCrashed.length} 个插件上次在卸载时导致崩溃，'
+            '已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。';
+        _notify();
+      }
     }
   }
 
