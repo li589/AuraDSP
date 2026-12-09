@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T07:37:45Z",
+  "updated_at": "2026-12-09T09:54:31Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "bb7bd4991e7e8dde765ba0a7f116a7d927dd6d666080bb58c2025f0da69860d1",
-      "size": 859485,
-      "normalized_sha256": "bb7bd4991e7e8dde765ba0a7f116a7d927dd6d666080bb58c2025f0da69860d1"
+      "sha256": "947e849c2bb2e31676239a6c51bd6c9660dd09a69609f4f18e19ea0cdc94992a",
+      "size": 862757,
+      "normalized_sha256": "947e849c2bb2e31676239a6c51bd6c9660dd09a69609f4f18e19ea0cdc94992a"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1933,9 +1933,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate.dart": {
       "role": "index",
-      "sha256": "996e489faa410c1981d1bad36b46fd0e0bb3b9811c4bef59e4f660efc60e92b3",
-      "size": 180507,
-      "normalized_sha256": "996e489faa410c1981d1bad36b46fd0e0bb3b9811c4bef59e4f660efc60e92b3"
+      "sha256": "4118ec4252e105a0d4776433c27fc2047b0bca86ea3da81b5e98e8a4c4a392d3",
+      "size": 181066,
+      "normalized_sha256": "4118ec4252e105a0d4776433c27fc2047b0bca86ea3da81b5e98e8a4c4a392d3"
     },
     "app/auradsp_app/lib/engine/audio_isolate_apo.dart": {
       "role": "index",
@@ -1951,9 +1951,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate_linux.dart": {
       "role": "index",
-      "sha256": "28652646e35ca09fc9976c796ff37c39d43e15dd525e9bb6049e39ad31aa0ed6",
-      "size": 16250,
-      "normalized_sha256": "28652646e35ca09fc9976c796ff37c39d43e15dd525e9bb6049e39ad31aa0ed6"
+      "sha256": "be87904dc41a08c65c07855a181eabb7ed9d8c4d23d8f086dfb76768727f6c30",
+      "size": 19258,
+      "normalized_sha256": "be87904dc41a08c65c07855a181eabb7ed9d8c4d23d8f086dfb76768727f6c30"
     },
     "app/auradsp_app/lib/engine/audio_isolate_windows.dart": {
       "role": "index",
@@ -1975,9 +1975,9 @@
     },
     "app/auradsp_app/lib/engine/audio_out/audio_in_linux.dart": {
       "role": "index",
-      "sha256": "1ccef332e6151883d0669d61ed24071b9cd3e374ca595aa3d10b5f15ad12d65f",
-      "size": 5013,
-      "normalized_sha256": "3eba29b2e9aa6ccf8fb8136a36ce13e4f836a72f4dd2c75b452b366bb2ccc197"
+      "sha256": "613299167d6f7df486801ecd7e0a7f564049ca0025ea6f57a38dcef21a045075",
+      "size": 5705,
+      "normalized_sha256": "613299167d6f7df486801ecd7e0a7f564049ca0025ea6f57a38dcef21a045075"
     },
     "app/auradsp_app/lib/engine/audio_out/audio_in_wasapi.dart": {
       "role": "index",
@@ -2023,21 +2023,21 @@
     },
     "app/auradsp_app/lib/engine/audio_out/pulse_context.dart": {
       "role": "index",
-      "sha256": "69a3240347ee1d503b62e1314e39f3828ff50828601a16bb7977cd29992542f3",
-      "size": 29125,
-      "normalized_sha256": "69a3240347ee1d503b62e1314e39f3828ff50828601a16bb7977cd29992542f3"
+      "sha256": "f50b3fdb6a7816323b40d6542d607fff4f40f08b8e588b34bdf3c84b35985528",
+      "size": 30679,
+      "normalized_sha256": "f50b3fdb6a7816323b40d6542d607fff4f40f08b8e588b34bdf3c84b35985528"
     },
     "app/auradsp_app/lib/engine/audio_out/pulse_simple_ffi.dart": {
       "role": "index",
-      "sha256": "6a4c87a64bce0bff41c99b4a41805e8fc8260607cae8013c665c74b4167ecaf0",
-      "size": 4104,
-      "normalized_sha256": "6a4c87a64bce0bff41c99b4a41805e8fc8260607cae8013c665c74b4167ecaf0"
+      "sha256": "788ff0c64ea9b9dafa4831a755f197f70c48d3880a01ac146be80e48ddd4e43a",
+      "size": 5380,
+      "normalized_sha256": "788ff0c64ea9b9dafa4831a755f197f70c48d3880a01ac146be80e48ddd4e43a"
     },
     "app/auradsp_app/lib/engine/audio_slots.dart": {
       "role": "index",
-      "sha256": "4562b7b58b5dff7539b7b835b7054ad74fe63a0c6cd67797c7b75a87325d03c2",
-      "size": 9477,
-      "normalized_sha256": "87f563270c09d610840be0a6f76573df31893f26ab872b222c2433b5ebb4cd14"
+      "sha256": "380f415f43667f812032d3d0951e103ee499cd4b6c3a7eceb1c59fd336bb226d",
+      "size": 10767,
+      "normalized_sha256": "380f415f43667f812032d3d0951e103ee499cd4b6c3a7eceb1c59fd336bb226d"
     },
     "app/auradsp_app/lib/engine/audio_sources.dart": {
       "role": "index",
@@ -4245,6 +4245,12 @@
       "sha256": "36bfb6e1936f2acd4b71c5e68da4614e37324b131a073f97fa02ec3c2542fb2e",
       "size": 2608,
       "normalized_sha256": "27242ad69a9c3dc9c93cad328988bff5f879c61352c2a4a4bba874d275f0956f"
+    },
+    "app/auradsp_app/test/virtual_sink_channels_test.dart": {
+      "role": "index",
+      "sha256": "79ea92fe4dc9cd62cd69f2c6e5a8ffd48d7ee94095dc90d7c2f63a2cec698340",
+      "size": 3030,
+      "normalized_sha256": "79ea92fe4dc9cd62cd69f2c6e5a8ffd48d7ee94095dc90d7c2f63a2cec698340"
     },
     "app/auradsp_app/test/visualizer_paint_bench_test.dart": {
       "role": "index",
@@ -6710,9 +6716,9 @@
     },
     "docs/20-执行/PLUG-ISO-1插件编辑器进程隔离计划-2026-12-09.md": {
       "role": "index",
-      "sha256": "f48590bb548c06d7141035dad7a330ce1f33b692c920efb44a45a8e1b8abf85f",
-      "size": 8458,
-      "normalized_sha256": "f48590bb548c06d7141035dad7a330ce1f33b692c920efb44a45a8e1b8abf85f"
+      "sha256": "b1f24a9d304090806a62a31a41754492ff4b063e1eae703e676b94f3717cc3df",
+      "size": 11087,
+      "normalized_sha256": "b1f24a9d304090806a62a31a41754492ff4b063e1eae703e676b94f3717cc3df"
     },
     "docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md": {
       "role": "index",
@@ -9680,9 +9686,9 @@
     },
     "engine/plugins/driver/plugin_scanner.cpp": {
       "role": "index",
-      "sha256": "cceb1401dd50f3f91ff517c3f539a7752b1c56417775309694479f66f0cc56b8",
-      "size": 35709,
-      "normalized_sha256": "cceb1401dd50f3f91ff517c3f539a7752b1c56417775309694479f66f0cc56b8"
+      "sha256": "6031f1bee180e05fd92870eafa894d5c726a24e32489332ad772c8e570405471",
+      "size": 36391,
+      "normalized_sha256": "6031f1bee180e05fd92870eafa894d5c726a24e32489332ad772c8e570405471"
     },
     "engine/plugins/driver/plugin_thread.cpp": {
       "role": "index",
@@ -9764,9 +9770,9 @@
     },
     "engine/plugins/formats/vst3/vst3_instance.cpp": {
       "role": "index",
-      "sha256": "4744331d734415a390739bf98defa02201c96afbcfede32366ec906c27d85997",
-      "size": 93190,
-      "normalized_sha256": "4744331d734415a390739bf98defa02201c96afbcfede32366ec906c27d85997"
+      "sha256": "15bef80970d6d245cc2b9c827931d867b67f0156f4c2aa1817fea690219e89c8",
+      "size": 107968,
+      "normalized_sha256": "15bef80970d6d245cc2b9c827931d867b67f0156f4c2aa1817fea690219e89c8"
     },
     "engine/plugins/formats/vst3/vst3_instance.h": {
       "role": "index",
@@ -14681,9 +14687,9 @@
     },
     "tools/README.md": {
       "role": "index",
-      "sha256": "09062e12e2fe3d3ce250960bb2bd7d9b7571cc9f88c7928aa19038439c5c5bd0",
-      "size": 11806,
-      "normalized_sha256": "09062e12e2fe3d3ce250960bb2bd7d9b7571cc9f88c7928aa19038439c5c5bd0"
+      "sha256": "08d623bc6af02e09f998371efa063ec3bb702d2fa0e41f5172b7f0a0c32d8992",
+      "size": 12998,
+      "normalized_sha256": "08d623bc6af02e09f998371efa063ec3bb702d2fa0e41f5172b7f0a0c32d8992"
     },
     "tools/bin/abi_consistency.py": {
       "role": "index",
@@ -14943,6 +14949,12 @@
       "size": 7321,
       "normalized_sha256": "61f904d05d8efe3d65ca9595d2c1275f440cde98636534063ea835fff52f5b74"
     },
+    "tools/probe/mc_monitor_rec.py": {
+      "role": "index",
+      "sha256": "a7601f38bfc3eed1c67d2e44a2e99c5c1173188f135e6385eb81bf2374e4b0da",
+      "size": 3112,
+      "normalized_sha256": "a7601f38bfc3eed1c67d2e44a2e99c5c1173188f135e6385eb81bf2374e4b0da"
+    },
     "tools/probe/mem_baseline.py": {
       "role": "index",
       "sha256": "b19e47ede94765af7709e6e0ea443a11be1f70c33978a3e80f176874b9f64e4b",
@@ -15074,6 +15086,12 @@
       "sha256": "ce71e6a6dabd9de4d6b752ad5e250599e7948050269d013ea5c8696cb57f9d19",
       "size": 4828,
       "normalized_sha256": "5783233bab911259d0b84dbd6240bfedec0bab0402d93254c45e9f935098cc71"
+    },
+    "tools/probe/run_mc_walk.sh": {
+      "role": "index",
+      "sha256": "92bd7dd7caf7a4ed57f7a975345296c15ffff51c9154ff6c73392fe9cbb71162",
+      "size": 2157,
+      "normalized_sha256": "92bd7dd7caf7a4ed57f7a975345296c15ffff51c9154ff6c73392fe9cbb71162"
     },
     "tools/probe/scan_external.py": {
       "role": "index",
