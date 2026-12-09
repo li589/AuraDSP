@@ -1261,17 +1261,45 @@ late final int Function(
     return lib.pluginScanEnd(handle);
   }
 
+  /// 有界扩容读取原生 JSON：原生侧在容量不足时截断并返回 cap-1
+  /// （见 auradsp_plugin_get_all 实现），据此按 4 倍阶梯扩容重试，
+  /// 直到读满或触顶——与 probePluginPath 的扩容口径一致。
+  /// 插件库全表 JSON 随插件数线性增长，写死 256 KiB 曾在 450 个
+  /// 插件时被截断成非法 JSON（2026-12-09 业主实测：解析在第
+  /// 262144 字符处失败、深扫整表作废）。
+  static String _readGrowingJson(
+    int Function(Pointer<Uint8> buf, int cap) read, {
+    required int initialCap,
+    required int maxCap,
+    required String emptyValue,
+  }) {
+    var cap = initialCap;
+    while (true) {
+      final buf = malloc<Uint8>(cap);
+      try {
+        final written = read(buf, cap);
+        if (written <= 0) return emptyValue;
+        if (written >= cap - 1 && cap < maxCap) {
+          cap *= 4;
+          if (cap > maxCap) cap = maxCap;
+          continue;
+        }
+        return buf.cast<Utf8>().toDartString();
+      } finally {
+        malloc.free(buf);
+      }
+    }
+  }
+
   /// 插件宿主：获取全部已扫描插件的 JSON 字符串
   static String pluginGetAllJson(AuraDspLib lib, Pointer<Void> handle,
       {int maxBytes = 262144}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginGetAll(handle, buf.cast(), maxBytes);
-      if (written <= 0) return '[]';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginGetAll(handle, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 16 * 1024 * 1024,
+      emptyValue: '[]',
+    );
   }
 
   /// 插件宿主：加载插件
@@ -1308,14 +1336,12 @@ late final int Function(
   /// �����������ȡ����״̬ JSON
   static String pluginGetStatusJson(AuraDspLib lib, Pointer<Void> handle,
       {int maxBytes = 8192}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginGetStatus(handle, buf.cast(), maxBytes);
-      if (written <= 0) return '{}';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginGetStatus(handle, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 64 * 1024,
+      emptyValue: '{}',
+    );
   }
 
   // ---- 多插槽与编辑器、预设管理包装方法 ----
@@ -1377,14 +1403,12 @@ late final int Function(
   static String pluginSlotGetStatusJson(
       AuraDspLib lib, Pointer<Void> handle, int slot,
       {int maxBytes = 8192}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginSlotGetStatus(handle, slot, buf.cast(), maxBytes);
-      if (written <= 0) return '{}';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginSlotGetStatus(handle, slot, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 64 * 1024,
+      emptyValue: '{}',
+    );
   }
 
   /// 打开插件原生 GUI 编辑器窗口
