@@ -402,7 +402,7 @@ void main() {
           rate: 48000);
       expect(text, contains('系统会话在用'));
       expect(text, contains('48000 Hz'));
-      expect(text, contains('暂不可调'));
+      expect(text, contains('暂时改不了'));
       expect(text.contains('已旁通'), isFalse);
       expect(text.contains('重建'), isFalse);
     });

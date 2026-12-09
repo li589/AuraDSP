@@ -61,7 +61,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('经典'), findsOneWidget);
     expect(find.text('增强'), findsOneWidget);
-    expect(find.textContaining('接管全系统声音'), findsOneWidget);
+    expect(find.textContaining('接管全系统声音，装好模块后'), findsOneWidget);
 
     // 前置就绪时点经典磁贴 → setAudioMode 被调用（host 归一后落到平台默认，
     // 断言模式字段确实发生变化即可）。
@@ -192,7 +192,7 @@ void main() {
       // 实际值说明恒显（不再要求 engineRate != config.sampleRate）。
       expect(find.textContaining('系统会话在用'), findsOneWidget);
       expect(find.textContaining('48000 Hz'), findsOneWidget);
-      expect(find.textContaining('暂不可调'), findsOneWidget);
+      expect(find.textContaining('暂时改不了'), findsOneWidget);
 
       // 点非选中档：不产生任何写入。
       await tester.tap(find.text('96000'));
@@ -353,7 +353,7 @@ void main() {
       expect(seg.segments.length, 3);
       expect(seg.selected, 44100, reason: '选中位跟随会话真值，不谎报 48k');
 
-      // 旁通态必须交代：既不说「暂不可调」（听着像在正常处理），
+      // 旁通态必须交代：既不说「暂时改不了」（听着像在正常处理），
       // 也不隐瞒原因。
       expect(find.textContaining('已旁通'), findsOneWidget);
       expect(find.textContaining('这个输出格式还不支持'), findsOneWidget);
@@ -418,10 +418,10 @@ void main() {
       // 宽度取会话真值（2 声道），并交代「为什么没生效」。
       expect(find.textContaining('宽度由系统会话决定'), findsOneWidget);
       expect(find.textContaining('当前 2 声道'), findsOneWidget);
-      expect(find.textContaining('宽度未生效'), findsOneWidget);
+      expect(find.textContaining('声道数没生效'), findsOneWidget);
       expect(find.textContaining('声道数不能直接改（要重建会话）'), findsOneWidget);
 
-      // 会话报 processing（正常处理）→ 不该冒出一行「宽度未生效」。
+      // 会话报 processing（正常处理）→ 不该冒出一行「声道数没生效」。
       model.applyRootSessionStateForTesting(const AndroidSessionState(
         state: AndroidSessionState.stateProcessing,
         reason: AndroidSessionState.reasonNone,
@@ -442,7 +442,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('宽度未生效'), findsNothing);
+      expect(find.textContaining('声道数没生效'), findsNothing);
       // 宽度跟着会话变（6 声道），不是配置里的旧值。
       expect(find.textContaining('当前 6 声道'), findsOneWidget);
     });
