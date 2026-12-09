@@ -62,6 +62,14 @@ WINDOWS_ONLY = {
     # SettingsPage 音频页在 PlatformProfile.isWindows 下的 WASAPI
     # 输入格式展示（Linux 下 render _LinuxIoPanel，无该控件）。
     "test/settings_input_format_test.dart",
+    # 坐标化录制回放（2026-12-09 CI 清理轮定罪补登记）：基线几何
+    # 录于 Windows 开发机真实 App（session-2026-12-07），滑块行
+    # 几何断言在 Linux 测试环境自其入库提交 2adb3bfa 起即不成立
+    # （同提交 worktree 复跑实证，非产品回归：相关卡片/滑块代码
+    # 自录制前未变）。其执行归宿为 J6b（Windows）；Linux 侧按
+    # 本清单口径明示跳过。基线若需跨平台化，须在目标环境重新
+    # 录制会话并经生成器再生，不在此处放宽容差。
+    "test/generated/recorded_2026_12_07_test.dart",
 }
 
 # Android 相关 Dart 测试（2026-12-04，M-A5）：全部走主机假实现/契约端口，
