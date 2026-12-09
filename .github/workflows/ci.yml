@@ -52,8 +52,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ python3 gcc-multilib g++-multilib
+          # apt 带三次重试：runner 源抖动（update 只拉到 Microsoft 源、
+          # Ubuntu 包无候选）会让 setup 步 exit 100 假红——2026-12-09
+          # 先在 J3 撞上（见该步注释），后在 J6 复现。与 J3 同口径。
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ python3 gcc-multilib g++-multilib; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "apt failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 10
+          done
       - name: Configure
         run: cmake --preset linux-x64 -DAURADSP_BUILD_HOST_X86=ON
       - name: Build
@@ -257,9 +268,19 @@ jobs:
         run: chmod +x core/desktop/linux/out/Release/plugin_host_x64 core/desktop/linux/out/Release/plugin_host_x86 2>/dev/null || true
       - name: Install Linux build deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libstdc++-14-dev
+          # apt 带三次重试，口径与理由同 J2/J3（runner 源抖动假红，
+          # 2026-12-09 本 job 曾因此 exit 100、测试未开跑）。
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config \
+              libgtk-3-dev liblzma-dev libstdc++-14-dev; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "apt failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 10
+          done
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -336,9 +357,18 @@ jobs:
         run: chmod +x core/desktop/linux/out/Release/plugin_host_x64 core/desktop/linux/out/Release/plugin_host_x86 2>/dev/null || true
       - name: Install Linux build deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libstdc++-14-dev pulseaudio xvfb
+          # apt 带三次重试，口径与理由同 J2/J3（runner 源抖动假红）。
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config \
+              libgtk-3-dev liblzma-dev libstdc++-14-dev pulseaudio xvfb; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "apt failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 10
+          done
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
