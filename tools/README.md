@@ -16,6 +16,14 @@
 > 实现在 `windows/`；四个生成器（`gen_apo_param_layout.py`、`gen_param_contract.py`、
 > `gen_theme.py`、`l10n_cjk_scan.py`）与 `sync_artifacts.py`（实现本体）被构建/测试/打包链
 > 多处引用（7–18 处），**就地保留不迁移**，引用面收敛后再议。
+>
+> **构建与打包的边界（2026-12-09 登记）**：发行打包/发布编排只在
+> `installer/`（packkit + `release.py`），tools/ 不产发行物；
+> `windows/build_windows.ps1` 是开发循环的构建+测试+staging 同步
+> 编排，与发行打包是两回事，不要再问「为什么不在 installer」。
+> `Emergency_Fix_Audio.cmd` 是面向用户的音频急救工具，根级直达是
+> 刻意落位（内容被 `test/smoke/smoke_remote_tooling.py` 钉住），
+> 不按杂物处理。远程长任务一律走 `remote/agentd/`（见其 README）。
 
 ---
 
