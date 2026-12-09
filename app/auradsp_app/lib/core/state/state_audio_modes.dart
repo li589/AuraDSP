@@ -195,7 +195,7 @@ extension AudioModesState on AppModel {
     }
     if (PlatformProfile.isLinux && linuxModeBefore != valid) {
       // ADR-012 D-5：Linux 模式变化时让 isolate 重组管线（virtual 建
-      // 虚拟 sink + monitor 采集；driver 接 snd-aloop 源；system 拆除）。
+      // 虚拟 sink + monitor 采集；driver 接 snd-aloop 源）。
       _sendVizProducerCommand({'cmd': 'linuxmode', 'mode': valid});
     }
     // APO 真处理通道（P1）：sysapo 生效期间让 isolate 轮询 APO

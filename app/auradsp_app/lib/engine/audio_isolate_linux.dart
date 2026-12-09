@@ -1,15 +1,19 @@
-// part of audio_isolate.dart —— Linux 三模式（ADR-012 D-5）接线，S5a 新增。
+// part of audio_isolate.dart —— Linux 两模式（ADR-012 D-5）接线，S5a 新增。
 //
 // 语义与 Windows 的桥模式同构：模式切换命令到达时组建/拆除音频管线，
-// 泵本身不感知模式。Linux 三条管线：
-//   system  —— S3 的本地路径：源为 App 内源（tone/file/pink），输出到
-//              默认 sink，本文件不介入；
+// 泵本身不感知模式。Linux 两条管线：
 //   virtual —— 先经 PulseContextService 确保 auradsp_virtual 虚拟 sink
 //              存在，再把它的 monitor 源接为泵的 Source（外部 App 的
-//              声音播放进虚拟 sink → 引擎处理 → 默认真实 sink 输出）；
+//              声音播放进虚拟 sink → 引擎处理 → 选定真实 sink 输出）；
 //   driver  —— 采集 snd-aloop 在 PA 侧的源；模块未加载/源不存在时
 //              不报错：回推 linuxstatus 事件，由设置页提示用户先加载
 //              snd-aloop（方案 S5a 验收口径）。
+//
+// 2026-12-09 业主裁定取消 system 模式（全局音效器无「不接任何
+// 输入」的空档；其代码抽出停放于 app/auradsp_app/parked/）。测试
+// 源（波形/文件）改走当下选择：用户源优先于采集——点播即接管
+// 输入槽（经当前效果链与当前输出发声），停止后采集自动恢复，
+// 见 userSourceStarted/userSourceStopped。
 part of 'audio_isolate.dart';
 
 /// 采集型 Source 的统一面（PA 与 ALSA 两种实现）：泵只认 Source，
@@ -134,9 +138,13 @@ class LinuxModeController {
 
   final PulseContextService _service = PulseContextService();
 
-  String _mode = 'system';
+  String _mode = 'virtual';
   LinuxCaptureSource? _capture;
   Source? _savedSource;
+
+  /// 采集待挂：用户源正占用输入槽（或刚接管），采集按用户源
+  /// 优先口径延后；用户源停止时由 userSourceStopped 补挂。
+  bool _captureDeferred = false;
 
   // 最近一次完整探测的缓存：采集失败回推（_sendCaptureLost）发生在
   // 泵的 fill 路径上，不能在那里再开 PA 会话探测（PA 恰在此时多半
@@ -166,21 +174,37 @@ class LinuxModeController {
     _savedSource = null;
   }
 
-  void _attachCapture(String device) {
+  /// 挂 PA 采集。返回是否真挂上：用户源占用输入槽时不顶替，
+  /// 记待挂后返回 false（用户源优先，2026-12-09）。
+  bool _attachCapture(String device) {
+    final occupying = _getSource();
+    if (occupying != null && !identical(occupying, _capture)) {
+      _captureDeferred = true;
+      dbgLog('LINUXMODE capture deferred: user source active');
+      return false;
+    }
     _detachCapture(restoreSaved: false);
     final current = _getSource();
-    _savedSource = current; // 切回 system 时恢复（测试源等）
+    _savedSource = current; // 采集失败回退时恢复（一般为空槽）
     final input = PulseAudioIn();
     input.open(device: device, rate: _deviceRate());
     final cap = PulseCaptureSource(input)..onFailed = _sendCaptureLost;
     _capture = cap;
     _setSource(cap);
     dbgLog('LINUXMODE capture attached: $device');
+    return true;
   }
 
   /// ALSA 直连版 attach（driver 专家路径）：设备名是 ALSA PCM 名
   /// （默认 hw:Loopback，配置 alsaCaptureDevice 非空时覆盖）。
-  void _attachAlsaCapture() {
+  /// 返回口径同 _attachCapture（用户源占用时延后、返回 false）。
+  bool _attachAlsaCapture() {
+    final occupying = _getSource();
+    if (occupying != null && !identical(occupying, _capture)) {
+      _captureDeferred = true;
+      dbgLog('LINUXMODE capture deferred (ALSA): user source active');
+      return false;
+    }
     _detachCapture(restoreSaved: false);
     final current = _getSource();
     _savedSource = current;
@@ -202,6 +226,28 @@ class LinuxModeController {
     _capture = cap;
     _setSource(cap);
     dbgLog('LINUXMODE capture attached (ALSA): $device');
+    return true;
+  }
+
+  /// 用户源接管（2026-12-09，测试页走当下选择）：'source' 命令在
+  /// 装新源之前调用——拆掉在挂采集并记待恢复，用户源随后经当前
+  /// 效果链从当前选定输出发声。与 Windows 捕获链「点测试源 =
+  /// 用户显式接管本地链」同口径。
+  void userSourceStarted() {
+    if (_capture == null) return;
+    _detachCapture(restoreSaved: false);
+    _captureDeferred = true;
+    _send(_statusEvent(active: false));
+    dbgLog('LINUXMODE capture yielded to user source');
+  }
+
+  /// 用户源停止：采集待恢复时按当前模式补挂（模式在接管期间被
+  /// 切换过也以最新 _mode 为准）。
+  void userSourceStopped() {
+    if (!_captureDeferred) return;
+    _captureDeferred = false;
+    _applyModeInner(_mode);
+    dbgLog('LINUXMODE capture resumed after user source: mode=$_mode');
   }
 
   Map<String, dynamic> _statusEvent({String? note, bool? active}) {
@@ -300,12 +346,13 @@ class LinuxModeController {
     _send(_statusEvent());
   }
 
-  /// 应用模式（'system' | 'virtual' | 'driver'）。失败不抛：以
-  /// linuxstatus 事件回推结果，让 UI 决定提示而非红屏。
+  /// 应用模式（'virtual' | 'driver'；其余值归一为 'virtual'——
+  /// 状态层 normalize 已保证合法，isolate 侧只作兜底）。失败不抛：
+  /// 以 linuxstatus 事件回推结果，让 UI 决定提示而非红屏。
   void applyMode(String mode) {
-    _mode = mode;
+    _mode = mode == 'driver' ? 'driver' : 'virtual';
     try {
-      _applyModeInner(mode);
+      _applyModeInner(_mode);
     } finally {
       // 每条路径（含各早退分支）都留一行结果日志：driver 缺模块这类
       // 「预期内不可用」与真故障在日志上必须可区分（S5a 实测教训）。
@@ -316,7 +363,41 @@ class LinuxModeController {
   void _applyModeInner(String mode) {
     try {
       switch (mode) {
+        case 'driver':
+          _service.unloadVirtualSink();
+          if (!_service.asoundLoopbackLoaded()) {
+            _detachCapture(restoreSaved: true);
+            _send(_statusEvent(note: 'snd-aloop-not-loaded', active: false));
+            return;
+          }
+          if (alsaExpert) {
+            // 专家路径：ALSA 直采 hw:Loopback，绕开 PA 枚举（.monitor
+            // 源选择/卡序等一期坑整类不存在于这条路径）。打开失败
+            // 落到外层 catch 之前先给本路径专属 note，日志带真实原因。
+            bool attached;
+            try {
+              attached = _attachAlsaCapture();
+            } catch (e) {
+              dbgLog('LINUXMODE driver ALSA attach failed: $e');
+              _detachCapture(restoreSaved: true);
+              _send(_statusEvent(
+                  note: 'alsa-capture-unavailable', active: false));
+              return;
+            }
+            _send(_statusEvent(active: attached));
+            break;
+          }
+          final src = _service.findLoopbackSource();
+          if (src == null) {
+            _detachCapture(restoreSaved: true);
+            _send(_statusEvent(
+                note: 'loopback-source-unavailable', active: false));
+            return;
+          }
+          _send(_statusEvent(active: _attachCapture(src)));
+          break;
         case 'virtual':
+        default:
           final ensured = _service.ensureVirtualSink();
           if (!ensured) {
             _service.unloadVirtualSink();
@@ -329,48 +410,8 @@ class LinuxModeController {
             dbgLog('LINUXMODE warning: default sink IS the virtual sink; '
                 'output would feed back into capture');
           }
-          _attachCapture(PulseContextService.virtualMonitorName);
-          _send(_statusEvent(active: true));
-          break;
-        case 'driver':
-          _service.unloadVirtualSink();
-          if (!_service.asoundLoopbackLoaded()) {
-            _detachCapture(restoreSaved: true);
-            _send(_statusEvent(note: 'snd-aloop-not-loaded', active: false));
-            return;
-          }
-          if (alsaExpert) {
-            // 专家路径：ALSA 直采 hw:Loopback，绕开 PA 枚举（.monitor
-            // 源选择/卡序等一期坑整类不存在于这条路径）。打开失败
-            // 落到外层 catch 之前先给本路径专属 note，日志带真实原因。
-            try {
-              _attachAlsaCapture();
-            } catch (e) {
-              dbgLog('LINUXMODE driver ALSA attach failed: $e');
-              _detachCapture(restoreSaved: true);
-              _send(_statusEvent(
-                  note: 'alsa-capture-unavailable', active: false));
-              return;
-            }
-            _send(_statusEvent(active: true));
-            break;
-          }
-          final src = _service.findLoopbackSource();
-          if (src == null) {
-            _detachCapture(restoreSaved: true);
-            _send(_statusEvent(
-                note: 'loopback-source-unavailable', active: false));
-            return;
-          }
-          _attachCapture(src);
-          _send(_statusEvent(active: true));
-          break;
-        case 'system':
-        default:
-          _service.unloadVirtualSink();
-          _mode = 'system';
-          _detachCapture(restoreSaved: true);
-          _send(_statusEvent(active: false));
+          _send(_statusEvent(
+              active: _attachCapture(PulseContextService.virtualMonitorName)));
           break;
       }
     } catch (e) {

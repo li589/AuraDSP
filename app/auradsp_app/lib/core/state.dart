@@ -531,7 +531,7 @@ class AppModel extends ChangeNotifier {
   // 'vaio-missing'，state_audio_modes.dart 消费）：调用方据此
   // 选提示文案，成功时清零。扩展不能声明字段，故落主类。
   String? captureBlockReason;
-  // S5a（ADR-012 D-5）：Linux 三模式状态（isolate 的 linuxstatus 事件回推，
+  // S5a（ADR-012 D-5）：Linux 两模式状态（isolate 的 linuxstatus 事件回推，
   // 设置页据此渲染可用性与提示，不拿它当错误态）。
   bool linuxCaptureActive = false;
   bool linuxVirtualSink = false;

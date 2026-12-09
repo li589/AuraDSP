@@ -369,7 +369,7 @@ class ModeCaps {
 /// isolate 的 capturestatus 事件回填。
 enum PipelineChain { vaio, asio, capture }
 
-/// Linux 三模式卡的提示决策（打磨二期，纯逻辑可单测）。
+/// Linux 模式卡的提示决策（打磨二期，纯逻辑可单测）。
 ///
 /// 把 isolate 回推的状态（失败 note + 旗标）收敛为一个提示 id，
 /// UI 层只做 id 到 l10n 文案的映射。优先级（高到低）：

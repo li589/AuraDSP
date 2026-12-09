@@ -370,7 +370,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 未选中的桥全程不 load；同一时刻只有一个后端出声（互斥见 stopOtherBridges）。
   final BridgeManager bridgeManager = BridgeManager();
 
-  // S5a（ADR-012 D-5）：Linux 三模式管线（virtual/driver 的采集侧组建）。
+  // S5a（ADR-012 D-5）：Linux 两模式管线（virtual/driver 的采集侧组建）。
   // 非 Linux 平台永不被命令触达，构造零副作用。
   final linuxModes = LinuxModeController(
     getSource: () => source,
@@ -1980,6 +1980,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (windowsCapture.active) {
             windowsCapture.detach(restoreSaved: false);
           }
+          // Linux 同口径（2026-12-09，测试源走当下选择）：采集
+          // 在挂时先让位给用户源，停止后按当前模式自动恢复。
+          if (PlatformProfile.isLinux && kind != 'stop') {
+            linuxModes.userSourceStarted();
+          }
           switch (kind) {
             case 'stop':
               source = null;
@@ -2031,6 +2036,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
               }
               break;
+          }
+          if (PlatformProfile.isLinux && kind == 'stop') {
+            linuxModes.userSourceStopped();
           }
           final fs0 = source is FileSource ? source as FileSource : null;
           send({
@@ -2100,8 +2108,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
           break;
         case 'linuxmode':
-          // ADR-012 D-5：Linux 三模式切换（组建/拆除采集管线）。
-          linuxModes.applyMode(m['mode'] as String? ?? 'system');
+          // ADR-012 D-5：Linux 两模式切换（组建/拆除采集管线）。
+          linuxModes.applyMode(m['mode'] as String? ?? 'virtual');
           break;
         case 'linuxstatus':
           linuxModes.reportStatus();
