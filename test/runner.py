@@ -112,6 +112,9 @@ PLATFORM_ANY = {
     # Linux 引擎/插件宿主在那里才是 App 的实际搜索路径。临时目录自造
     # 产物，两平台可跑。
     "smoke_dist_manifest_recursive.py",
+    # R15 残余（2026-12-09）：归档内产物与包内清单的一致性
+    # （--check-archive）。临时目录自造产物并打包，两平台可跑。
+    "smoke_dist_manifest_archive.py",
     # 全库审查 R10–R16（2026-12-07）：部署/解锁工具的纯逻辑与纯文本不变量
     # （模块 id 白名单、图案脱敏、凭据 stdin 通道、锁屏冲突、boot id、
     # customize.sh 覆盖安装分支）。不需要设备与 adb，两平台可跑。
@@ -926,6 +929,7 @@ def run_smoke_tests(only=None):
         # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
         # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
         "smoke_dist_manifest_recursive.py",
+        "smoke_dist_manifest_archive.py",
         "smoke_android_deploy_hygiene.py",
         "smoke_plugin_bitness_truth.py",
         "smoke_plugin_platform_truth.py",
