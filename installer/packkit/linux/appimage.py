@@ -180,7 +180,7 @@ def build(bundle: Path, version: str, out_dir: Path,
             env=env, capture_output=True, text=True)
         if r.returncode != 0:
             raise die(f"appimagetool 失败（rc={r.returncode}）："
-                      f"{(r.stderr or r.stdout).strip()[:400]}")
+                      f"{(r.stderr or r.stdout).strip()[-2000:]}")
         perms.make_executable(target)
         log(f"built: {target}")
         return target

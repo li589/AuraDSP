@@ -71,7 +71,7 @@ def build(bundle: Path, version: str, out_dir: Path) -> Path:
 
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
-            raise die(f"tar 失败（rc={r.returncode}）：{r.stderr.strip()[:400]}")
+            raise die(f"tar 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
         log(f"built: {tar_path}")
         return tar_path
     finally:
