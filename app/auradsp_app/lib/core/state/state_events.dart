@@ -133,7 +133,13 @@ extension StateEvents on AppModel {
           // 宽度，泵又会以旧流宽把能力盖回。让 isolate 重开输
           // 出流才真跟随。首份快照（生效值为空）不触发：流刚
           // 按当时探测开好，重开纯属浪费。
+          // 2026-12-09 修订：生效 sink 就是虚拟 sink 本人时不走
+          // 本路——其宽度变化是 App 自己重建 sink 造成的，快照
+          // 会与重建赛跑读到旧宽、把输出流重开到错误宽度（7.1
+          // 走带实测钳死 6ch）；此形态下输出流宽由 isolate 侧
+          // 随引擎宽跟随（followPulseOutputWidth）负责。
           if (effSinkBefore.isNotEmpty &&
+              linuxEffectiveOutputSink != linuxVirtualSinkName &&
               (effSinkBefore != linuxEffectiveOutputSink ||
                   effChBefore != effCh)) {
             _toIso?.send({

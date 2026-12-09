@@ -4,6 +4,25 @@
 // AudioModesState extension（2026-12-03，B2）。
 part of '../state.dart';
 
+/// Linux 输出声道能力口径（2026-12-09 7.1 走带实测修订）：只有
+/// 用户**显式选定**的实体输出 sink 才提供能力。跟随默认时默认
+/// sink 可能就是虚拟 sink 本人（实测该机系统默认 = auradsp_
+/// virtual），拿它的宽度当能力等于量自己——与 sink 重建赛跑
+/// 读到旧宽后把输出流钳死（实测 user=8 时能力被钳成 6、输出
+/// 流只开 6ch、BL/BR 无通道可走）。跟随默认 → 返回 null 不钳：
+/// 引擎宽由用户设置决定、输出流随引擎宽开（isolate 侧跟随），
+/// 向真实设备的适配由 PA 服务端重混完成。显式选定但探测未知
+/// 时同样不钳（无把握不钳）。
+int? linuxOutputCapabilityCh({
+  required String selectedSink,
+  required String virtualSinkName,
+  required Map<String, int> sinkChannels,
+}) {
+  if (selectedSink.isEmpty || selectedSink == virtualSinkName) return null;
+  final ch = sinkChannels[selectedSink] ?? 0;
+  return ch > 0 ? ch : null;
+}
+
 /// Linux 音频后端与设备状态。
 extension AudioLinuxState on AppModel {
   /// Linux 设备面板「刷新」：请求 isolate 重新探测 PA 设备并回推

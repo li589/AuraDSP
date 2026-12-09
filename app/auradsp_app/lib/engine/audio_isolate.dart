@@ -603,6 +603,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     redispatchChannels();
   }
 
+  /// Linux 输出流宽跟随（2026-12-09 7.1 走带实测）：Pulse 输出
+  /// 流在打开时静态绑定宽度，引擎工作宽变化后只重派参数改不了
+  /// 流宽——实测引擎已按 8 声道处理、输出流却停在 6 声道，
+  /// BL/BR 在出口被截断。命令路径（setParam channels.count /
+  /// chcap）在工作宽落定后调用本方法：流宽不符即按工作宽重开。
+  /// Pulse 流宽是自选值而非设备事实，向真实设备的适配由 PA
+  /// 服务端重混完成；ALSA 专家路径与 Windows 不触达。
+  void followPulseOutputWidth() {
+    final out = audioOut;
+    if (out is! PulseAudioOut) return;
+    if (out.channels == engineChCount) return;
+    try {
+      out.reopen(channels: engineChCount);
+    } catch (e, st) {
+      swallow(e, st);
+      dbgLog('PULSE output width follow failed: $e');
+    }
+  }
+
   /* ---- 第四十四轮 S4：测试源波形/传输（桥渲染 + 文件缓存） ---- */
 
   /// 桥波形渲染：桥内生成器只有固定 440 正弦/粉噪，波形与
@@ -1356,6 +1375,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // 整管线重建（命令路径调用，非泵内；控制器内部对
             // 非 virtual/未建成/同宽恒无操作，Windows 侧永不触达）。
             linuxModes.onEngineChannelsChanged();
+            // 输出流宽同步跟随（2026-12-09）：流宽不符即重开，
+            // 否则引擎多声道在出口被旧流宽截断。
+            followPulseOutputWidth();
           }
           // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
           // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
@@ -2409,6 +2431,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           updateCapabilityCh((m['ch'] as num?)?.toInt() ?? 8);
           // 能力重派可能改了工作宽：Linux virtual sink 同步跟随。
           linuxModes.onEngineChannelsChanged();
+          // 输出流宽同步跟随（2026-12-09，同 setParam 路径）。
+          followPulseOutputWidth();
           break;
         case 'enginevalues':
           {
@@ -3864,7 +3888,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final devCh = w.channels;
           // 第四十二轮 S1：本地输出设备声道能力喂给钳制器（手动
           // 模式下引擎声道数自动回退到设备能力内，变化才重派）。
-          updateCapabilityCh(devCh);
+          // 2026-12-09 修订：PulseAudioOut 的流宽是自选值（随引擎
+          // 宽跟随重开），把它回喂能力会形成自锁——旧流宽盖回新
+          // 能力（LNX-REV-01 已在重开路径定过此病，7.1 走带实测
+          // 输出流被钳死 6ch）。只有真实设备事实（WASAPI 协商宽 /
+          // ALSA 硬件接受宽）才喂钳制器；Pulse 的能力由状态层
+          // chcap（显式选定 sink）或缺省不钳提供。
+          if (w is! PulseAudioOut) updateCapabilityCh(devCh);
           final fs = source is FileSource ? source as FileSource : null;
           final rawMulti = source is RawMultichannelSource
               ? (source as RawMultichannelSource)

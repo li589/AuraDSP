@@ -301,14 +301,19 @@ extension AudioModesState on AppModel {
   ///   （isolate 起桥预置）；
   /// - auto：null。
   int? _capabilityChForMode() {
-    // Linux（2026-12-08 vm-linux 实报补线）：输出端就是系统 sink，
-    // 能力 = 生效输出 sink 的真实 channel map 宽度（PulseAudioOut
-    // 在 init 时按同一来源协商流宽，两侧口径同源）。LNX-REV-02
-    // 起「生效」= 用户选定 sink（在位时）否则系统默认。无探测值
-    // （首启尚未回推）时返回 null，由 isolate 侧泵的 devCh 喂入。
+    // Linux（2026-12-09 7.1 走带实测修订，取代 2026-12-08 补线
+    // 口径）：只有用户显式选定的实体 sink 提供能力（见
+    // linuxOutputCapabilityCh）。跟随默认时默认 sink 可能就是
+    // 虚拟 sink 本人，旧口径拿它的宽度当能力 = 量自己，与 sink
+    // 重建赛跑读到旧宽即把输出流钳死（实测 user=8 能力成 6、
+    // 输出流只开 6ch）。跟随默认返回 null 不钳：引擎宽由用户
+    // 设置决定、输出流在 isolate 侧随引擎宽跟随重开。
     if (PlatformProfile.isLinux) {
-      final ch = linuxEffectiveSinkChannels;
-      return ch > 0 ? ch : null;
+      return linuxOutputCapabilityCh(
+        selectedSink: config.linuxOutputSink,
+        virtualSinkName: linuxVirtualSinkName,
+        sinkChannels: linuxSinkChannels,
+      );
     }
     if (!PlatformProfile.isWindows) return null;
     if (audioMode == 'sysapo') return _selectedApoEndpointCh() ?? 8;
