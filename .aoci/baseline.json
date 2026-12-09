@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T06:22:01Z",
+  "updated_at": "2026-12-09T06:47:06Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "29dd512ae579b9c9913bd4be617f38836e52fe4f3863a9b5fff297bfecc972d4",
-      "size": 856327,
-      "normalized_sha256": "29dd512ae579b9c9913bd4be617f38836e52fe4f3863a9b5fff297bfecc972d4"
+      "sha256": "7ab472d6316706f309cdc31af1b8b8a706392ae6acc4411a604ebc33ce8f307d",
+      "size": 857153,
+      "normalized_sha256": "7ab472d6316706f309cdc31af1b8b8a706392ae6acc4411a604ebc33ce8f307d"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1717,9 +1717,9 @@
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager.dart": {
       "role": "index",
-      "sha256": "2387fb7f864aed6981742d47642735a7f76ff62ac28825bb9ce6118650d90d40",
-      "size": 16903,
-      "normalized_sha256": "2387fb7f864aed6981742d47642735a7f76ff62ac28825bb9ce6118650d90d40"
+      "sha256": "66fa4bb2ccbce3d1313733392f65ee8453deaedab84c1a57e50d4c40366153bf",
+      "size": 17518,
+      "normalized_sha256": "66fa4bb2ccbce3d1313733392f65ee8453deaedab84c1a57e50d4c40366153bf"
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_ab.dart": {
       "role": "index",
@@ -1729,15 +1729,15 @@
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_cache.dart": {
       "role": "index",
-      "sha256": "93cfb697e61b44add35227cce0fb682abcbefd20efabb2303130a88665386e28",
-      "size": 7286,
-      "normalized_sha256": "93cfb697e61b44add35227cce0fb682abcbefd20efabb2303130a88665386e28"
+      "sha256": "3d9365e70109e6ce53c33a04c75f317998302d7d7b8920f743e9dce2fca5b914",
+      "size": 7285,
+      "normalized_sha256": "3d9365e70109e6ce53c33a04c75f317998302d7d7b8920f743e9dce2fca5b914"
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_events.dart": {
       "role": "index",
-      "sha256": "feac26d42fbac9721df74dc07524d6d776cbee2d21c264de3b0ce166b77e6f6c",
-      "size": 11796,
-      "normalized_sha256": "d87248b31dd2ea4686d2097652da00cf0d402f8c944c4139fb6f572b30a967db"
+      "sha256": "e906e43dd1ab14bae5ef37d46753e15f9e6c81ca23a2c1113c72445a68f84835",
+      "size": 11501,
+      "normalized_sha256": "e906e43dd1ab14bae5ef37d46753e15f9e6c81ca23a2c1113c72445a68f84835"
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_slots.dart": {
       "role": "index",
@@ -1747,9 +1747,9 @@
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_tables.dart": {
       "role": "index",
-      "sha256": "6373036b5748c0f95f716f4a3e582c754683922eb6191b3bca77bc62198ddbab",
-      "size": 25804,
-      "normalized_sha256": "6373036b5748c0f95f716f4a3e582c754683922eb6191b3bca77bc62198ddbab"
+      "sha256": "5287a965d181ab6938c1f4618222197b129897b92b069df40ed299de96b95e8f",
+      "size": 29507,
+      "normalized_sha256": "5287a965d181ab6938c1f4618222197b129897b92b069df40ed299de96b95e8f"
     },
     "app/auradsp_app/lib/core/plugins/plugin_models.dart": {
       "role": "index",
@@ -1933,9 +1933,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate.dart": {
       "role": "index",
-      "sha256": "787ffae968731591ddd87df31057568c5eeb30bcc1ed8cd5370cd0058d6ed44c",
-      "size": 173969,
-      "normalized_sha256": "787ffae968731591ddd87df31057568c5eeb30bcc1ed8cd5370cd0058d6ed44c"
+      "sha256": "c64f6dcf597bad66f4a9f4ae7df8c7b41e1653f5e745f6620e6437c9e6b9a382",
+      "size": 179968,
+      "normalized_sha256": "c64f6dcf597bad66f4a9f4ae7df8c7b41e1653f5e745f6620e6437c9e6b9a382"
     },
     "app/auradsp_app/lib/engine/audio_isolate_apo.dart": {
       "role": "index",
@@ -7436,9 +7436,9 @@
     },
     "docs/30-审查/未决问题登记-2026-11-13.md": {
       "role": "index",
-      "sha256": "78a33ffd1fc807458fd99b56c2f202c71147c1d7e5abd289b5a019fc67c05877",
-      "size": 71403,
-      "normalized_sha256": "78a33ffd1fc807458fd99b56c2f202c71147c1d7e5abd289b5a019fc67c05877"
+      "sha256": "7bc7bbd579e7b7dfee37357436500fec2f837bf6405569ef451c443a115385ab",
+      "size": 73955,
+      "normalized_sha256": "7bc7bbd579e7b7dfee37357436500fec2f837bf6405569ef451c443a115385ab"
     },
     "docs/30-审查/监听镜像补全与面板提示收口-2026-11-14.md": {
       "role": "index",
