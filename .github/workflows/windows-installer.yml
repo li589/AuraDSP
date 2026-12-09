@@ -72,6 +72,15 @@ jobs:
             throw "bootstrapper.exe missing"
           }
 
+      - name: 提权完整性 harness（bootstrapper 提权通道回归）
+        shell: pwsh
+        run: |
+          # 该套件此前未接任何 workflow、只靠开发机手跑，提权通道改动
+          # 没有 CI 证据——2026-12-09 resume 状态摘要钉定收口时补接线。
+          # 套件自带 SKIP 口径（缺 cmake/flutter 时跳过，不误红）。
+          python installer/tests/test_setup_elevation_integrity.py
+          if ($LASTEXITCODE -ne 0) { throw "elevation integrity tests failed" }
+
       - name: 汇集 installer 构建目录（pack.py 输入布局）
         shell: pwsh
         run: |
