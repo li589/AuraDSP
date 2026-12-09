@@ -91,7 +91,9 @@ def main():
                                               "auradsp_engine.def"))
     actual = elf_dynsym_names(lib_path)
     # 2026-12-07：64 → 65，新增 auradsp_plugin_probe（挂载前预检）。
-    check(len(expected) == 65, f".def 导出集为 65 符号（实际 {len(expected)}）")
+    # 2026-12-09：65 → 66，新增 auradsp_plugin_set_editor_isolation_list
+    # （PLUG-ISO-1 编辑器隔离名单下发）。
+    check(len(expected) == 66, f".def 导出集为 66 符号（实际 {len(expected)}）")
     missing = sorted(expected - actual)
     leaked = sorted(actual - expected)
     check(not missing, f".so 缺失导出：{missing if missing else '无'}")

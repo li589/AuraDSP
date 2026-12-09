@@ -12,17 +12,22 @@ ADR-012 §4.3 原列此门禁但从未实现。2026-11-20 复核时的实际状�
 
 本脚本把 (a)(b) 两条断言都钉在源码层，并钉住「Dart 侧覆盖仍在位」，
 使任一侧被回退都会红：
+
+  2026-12-09 修订：Linux「system」模式经业主裁定取消（与全局音效器
+  定位相悖，`627bfe7c`），模式集收为 virtual/driver、默认 virtual；
+  本门禁的模式集/默认/卡片断言同步改为两模式口径。
+
   A. 核心（lib/core/audio_modes.dart）
-     - linux 模式集恰为 system/virtual/driver；defaults['linux']='system'；
+     - linux 模式集恰为 virtual/driver；defaults['linux']='virtual'；
      - optionsFor 有 linux 分支；normalize 以 optionsFor 为准；
      - composeMode 有 os 形参且有 linux/macos 直通分支；
      - 该分支只产出候选 id 或平台默认，**不含** Windows 四 id 字面量。
   B. 设置页（lib/features/settings/settings_audio_tab.dart）
      - 范式卡由 PlatformProfile.isLinux 分支；Linux 走 _linuxModeCard，
        非 Linux 走 ADR-009 两范式 SectionCard；
-     - _linuxModeCard 内含 system/virtual/driver 三 id，
+     - _linuxModeCard 内含 virtual/driver 两 id，
        **不含** Windows/Android 专有 id 字面量。
-  C. Dart 侧覆盖在位（audio_modes_test.dart 的 Linux 三模式用例）。
+  C. Dart 侧覆盖在位（audio_modes_test.dart 的 Linux 两模式用例）。
 
 纯源码扫描，任意平台可跑（runner 标记 PLATFORM_ANY）。
 反向自检：合成违规文本必须判红（非恒真门禁）。
@@ -155,7 +160,7 @@ def quoted_literals(text):
 
 WINDOWS_ONLY_IDS = {"vaio", "asio", "sysapo", "vbcallback", "voicemeeter_api"}
 ANDROID_ONLY_IDS = {"root", "rootless"}
-LINUX_IDS = {"system", "virtual", "driver"}
+LINUX_IDS = {"virtual", "driver"}
 
 
 def main():
@@ -169,11 +174,11 @@ def main():
     # ---------------- A. 核心 ----------------
     m = re.search(r"static const List<String> linux = \[([^\]]*)\];", modes)
     linux_set = set(quoted_literals(m.group(1))) if m else set()
-    check("audio_modes.dart 的 linux 模式集恰为 system/virtual/driver",
+    check("audio_modes.dart 的 linux 模式集恰为 virtual/driver",
           linux_set == LINUX_IDS, str(sorted(linux_set)))
 
-    check("defaults['linux'] == 'system'",
-          bool(re.search(r"'linux'\s*:\s*'system'", modes)))
+    check("defaults['linux'] == 'virtual'",
+          bool(re.search(r"'linux'\s*:\s*'virtual'", modes)))
 
     check("optionsFor 含 linux 分支（返回 linux 集）",
           bool(re.search(r"case\s+'linux'\s*:\s*return\s+linux\s*;", modes_code)))
@@ -212,7 +217,7 @@ def main():
     card = extract_block(settings, settings_masked, "Widget _linuxModeCard(") or ""
     check("_linuxModeCard 函数体可解析", bool(card))
     card_lits = quoted_literals(card)
-    check("_linuxModeCard 含 system/virtual/driver 三 id",
+    check("_linuxModeCard 含 virtual/driver 两 id",
           LINUX_IDS <= card_lits, str(sorted(LINUX_IDS - card_lits)))
     check("_linuxModeCard 不含 Windows 专有 id",
           not (card_lits & WINDOWS_ONLY_IDS),
@@ -224,9 +229,9 @@ def main():
     # ---------------- C. Dart 侧覆盖在位 ----------------
     if os.path.isfile(MODES_TEST):
         mt = read(MODES_TEST)
-        check("audio_modes_test.dart 覆盖 linux 三模式 optionsFor",
+        check("audio_modes_test.dart 覆盖 linux 两模式 optionsFor",
               "optionsFor('linux')" in mt)
-        check("audio_modes_test.dart 覆盖 composeMode(os=linux) 产出三 id",
+        check("audio_modes_test.dart 覆盖 composeMode(os=linux) 产出两 id",
               bool(re.search(r"os:\s*'linux'", mt)))
         check("audio_modes_test.dart 覆盖 Windows id 在 linux 下回落",
               bool(re.search(r"normalize\('vaio',\s*'linux'\)", mt)))

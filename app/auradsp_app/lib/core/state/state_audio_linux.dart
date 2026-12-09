@@ -79,12 +79,10 @@ extension AudioLinuxState on AppModel {
   /// .dispose() 同路清理；两侧重复执行无害（按名收敛）。
   /// 由 AppModel.dispose 调用，仅 Linux 生效。
   void unloadLinuxVirtualSinkOnExit() {
-    if (!PlatformProfile.isLinux) return;
-    try {
-      PulseContextService().unloadVirtualSink();
-    } catch (e, st) {
-      swallow(e, st);
-    }
+    // F12：原生音频后端不许 core 直连，退出卸载经 platform/port
+    // 端口（实现内部自带平台守卫与异常留痕）。带前缀调用以避开
+    // 与本方法同名。
+    linux_audio.unloadLinuxVirtualSinkOnExit();
   }
 
   /// Linux 音频后端切换（D-6 二期）：'pulse' | 'alsa'。后端在
