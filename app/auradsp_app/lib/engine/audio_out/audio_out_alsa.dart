@@ -152,8 +152,26 @@ class AlsaAudioOut implements AudioOut {
     if (_format == alsaFormatFloatLe) {
       final f = stage.cast<Float>();
       if (srcCh == outCh) {
-        for (var i = 0; i < needSamples && i < src.length; i++) {
-          f[i] = src[i];
+        if (outCh == 8) {
+          // LNX-REV-04：引擎 8ch 序 SL/SR 在第 5/6 声道，ALSA
+          // 设备序 BL/BR 在第 5/6 声道——等宽直拷须置换后四路：
+          // out[4,5]=src[6,7]（BL/BR）、out[6,7]=src[4,5]（SL/SR）。
+          final n = needSamples <= src.length ? frames : src.length ~/ 8;
+          for (var i = 0; i < n; i++) {
+            final b = i * 8;
+            f[b] = src[b];
+            f[b + 1] = src[b + 1];
+            f[b + 2] = src[b + 2];
+            f[b + 3] = src[b + 3];
+            f[b + 4] = src[b + 6];
+            f[b + 5] = src[b + 7];
+            f[b + 6] = src[b + 4];
+            f[b + 7] = src[b + 5];
+          }
+        } else {
+          for (var i = 0; i < needSamples && i < src.length; i++) {
+            f[i] = src[i];
+          }
         }
       } else if (outCh == 2) {
         if (srcCh == 1) {
@@ -182,8 +200,24 @@ class AlsaAudioOut implements AudioOut {
       double q(double v) => v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
       void put(int idx, double v) => s[idx] = (q(v) * 32767.0).round();
       if (srcCh == outCh) {
-        for (var i = 0; i < needSamples && i < src.length; i++) {
-          put(i, src[i]);
+        if (outCh == 8) {
+          // LNX-REV-04：同 float 分支的 8ch 置换（SL/SR ↔ BL/BR）。
+          final n = needSamples <= src.length ? frames : src.length ~/ 8;
+          for (var i = 0; i < n; i++) {
+            final b = i * 8;
+            put(b, src[b]);
+            put(b + 1, src[b + 1]);
+            put(b + 2, src[b + 2]);
+            put(b + 3, src[b + 3]);
+            put(b + 4, src[b + 6]);
+            put(b + 5, src[b + 7]);
+            put(b + 6, src[b + 4]);
+            put(b + 7, src[b + 5]);
+          }
+        } else {
+          for (var i = 0; i < needSamples && i < src.length; i++) {
+            put(i, src[i]);
+          }
         }
       } else if (outCh == 2) {
         if (srcCh == 1) {

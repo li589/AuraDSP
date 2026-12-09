@@ -23,6 +23,63 @@ final class PaSampleSpec extends Struct {
   external int channels;
 }
 
+// pa_channel_position_t（pulse/channelmap.h）中本项目用到的位置。
+const paPosFrontLeft = 1;
+const paPosFrontRight = 2;
+const paPosFrontCenter = 3;
+const paPosRearLeft = 5;
+const paPosRearRight = 6;
+const paPosLfe = 7;
+const paPosSideLeft = 10;
+const paPosSideRight = 11;
+
+/// pa_channel_map（pulse/channelmap.h）：uint8 channels + int32 map[32]。
+final class PaChannelMap extends Struct {
+  @Uint8()
+  external int channels;
+
+  @Array(32)
+  external Array<Int32> map;
+}
+
+/// 引擎声道序（engine/chain/channel_map.h）在各宽度下的 PA 位置表：
+/// 2=FL,FR；4=FL,FR,BL,BR；6=FL,FR,C,LFE,SL,SR；
+/// 8=FL,FR,C,LFE,SL,SR,BL,BR。PA 默认 7.1 序把 BL/BR 放在
+/// 5/6 位，与引擎序不一致——开流必须显式传本表（LNX-REV-04），
+/// 否则侧环绕与后环绕互换出声。
+const engineChannelPositions = <int, List<int>>{
+  2: [paPosFrontLeft, paPosFrontRight],
+  4: [paPosFrontLeft, paPosFrontRight, paPosRearLeft, paPosRearRight],
+  6: [
+    paPosFrontLeft,
+    paPosFrontRight,
+    paPosFrontCenter,
+    paPosLfe,
+    paPosSideLeft,
+    paPosSideRight,
+  ],
+  8: [
+    paPosFrontLeft,
+    paPosFrontRight,
+    paPosFrontCenter,
+    paPosLfe,
+    paPosSideLeft,
+    paPosSideRight,
+    paPosRearLeft,
+    paPosRearRight,
+  ],
+};
+
+/// 把引擎序位置表填入原生 pa_channel_map。
+void fillEngineChannelMap(Pointer<PaChannelMap> out, int channels) {
+  final positions =
+      engineChannelPositions[channels] ?? engineChannelPositions[2]!;
+  out.ref.channels = positions.length;
+  for (var i = 0; i < positions.length; i++) {
+    out.ref.map[i] = positions[i];
+  }
+}
+
 /// pa_buffer_attr（pulse/def.h）。字段以 0xFFFFFFFF(-1) 表示服务端默认。
 final class PaBufferAttr extends Struct {
   @Uint32()

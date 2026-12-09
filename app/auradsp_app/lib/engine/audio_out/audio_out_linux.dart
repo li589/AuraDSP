@@ -170,10 +170,15 @@ class PulseAudioOut implements AudioOut {
     final devStr = device?.trim() ?? '';
     final hasDev = devStr.isNotEmpty;
     final devPtr = hasDev ? devStr.toNativeUtf8() : nullptr;
+    // 声道映射显式按引擎序传（LNX-REV-04）：PA 默认 7.1 序与
+    // 引擎序在 5–8 位互换（BL/BR ↔ SL/SR），传 nullptr 会让
+    // 侧/后环绕互换出声。
+    final cmap = malloc<PaChannelMap>();
+    fillEngineChannelMap(cmap, ch);
     final pErr = malloc<Int32>();
     try {
       final s = lib._new(nullptr, name, paStreamPlayback, devPtr.cast<Utf8>(),
-          streamName, spec, nullptr, attr, pErr);
+          streamName, spec, cmap.cast(), attr, pErr);
       if (s == nullptr) {
         throw StateError(
             'pa_simple_new failed: ${lib.errorText(pErr.value)}');
@@ -182,6 +187,7 @@ class PulseAudioOut implements AudioOut {
     } finally {
       malloc.free(spec);
       malloc.free(attr);
+      malloc.free(cmap);
       malloc.free(name);
       malloc.free(streamName);
       if (hasDev) malloc.free(devPtr);
