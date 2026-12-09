@@ -681,9 +681,24 @@ inline Steinberg::tresult PLUGIN_API AuraPlugInterfaceSupportImpl::queryInterfac
  * 由实例持有，远长于单次 process() 调用）。 */
 class AuraParamValueQueue : public Steinberg::Vst::IParamValueQueue {
 public:
+    static constexpr int kMaxPoints = 512;
     Steinberg::Vst::ParamID paramId = 0;
-    Steinberg::Vst::ParamValue value = 0.0;
+    Steinberg::int32 offsets[kMaxPoints];
+    Steinberg::Vst::ParamValue values[kMaxPoints];
+    int pointCount = 0;
     bool used = false;
+
+    void reset() {
+        pointCount = 0;
+        used = false;
+    }
+    // 宿主侧预置单点（输入方向：GUI 编辑回灌，偏移 0）。
+    void setSingle(Steinberg::Vst::ParamValue v) {
+        offsets[0] = 0;
+        values[0] = v;
+        pointCount = 1;
+        used = true;
+    }
 
     Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID _iid, void** obj) override {
         if (!obj) return Steinberg::kInvalidArgument;
@@ -700,17 +715,24 @@ public:
     Steinberg::uint32 PLUGIN_API release() override { return 1000; }
 
     Steinberg::Vst::ParamID PLUGIN_API getParameterId() override { return paramId; }
-    Steinberg::int32 PLUGIN_API getPointCount() override { return used ? 1 : 0; }
+    Steinberg::int32 PLUGIN_API getPointCount() override { return pointCount; }
     Steinberg::tresult PLUGIN_API getPoint(Steinberg::int32 index, Steinberg::int32& sampleOffset,
                                            Steinberg::Vst::ParamValue& outValue) override {
-        if (!used || index != 0) return Steinberg::kInvalidArgument;
-        sampleOffset = 0;
-        outValue = value;
+        if (index < 0 || index >= pointCount) return Steinberg::kInvalidArgument;
+        sampleOffset = offsets[index];
+        outValue = values[index];
         return Steinberg::kResultOk;
     }
-    Steinberg::tresult PLUGIN_API addPoint(Steinberg::int32, Steinberg::Vst::ParamValue,
-                                           Steinberg::int32&) override {
-        return Steinberg::kResultFalse;  // 宿主侧只读队列
+    Steinberg::tresult PLUGIN_API addPoint(Steinberg::int32 sampleOffset,
+                                           Steinberg::Vst::ParamValue v,
+                                           Steinberg::int32& index) override {
+        // 输出方向：插件在 process() 内回写参数（如表针/增益还原值）。
+        if (pointCount >= kMaxPoints) return Steinberg::kResultFalse;
+        index = pointCount++;
+        offsets[index] = sampleOffset;
+        values[index] = v;
+        used = true;
+        return Steinberg::kResultOk;
     }
 };
 
@@ -722,14 +744,13 @@ public:
 
     void reset() {
         count = 0;
-        for (int i = 0; i < kMaxQueues; ++i) queues[i].used = false;
+        for (int i = 0; i < kMaxQueues; ++i) queues[i].reset();
     }
     bool add(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue v) {
         if (count >= kMaxQueues) return false;
         auto& q = queues[count++];
         q.paramId = id;
-        q.value = v;
-        q.used = true;
+        q.setSingle(v);
         return true;
     }
 
@@ -1646,7 +1667,8 @@ public:
         data.outputs = m_outBusses.data();
         data.numOutputs = m_numOutputBusses;
         data.inputParameterChanges = guiChanges;
-        data.outputParameterChanges = nullptr;
+        m_outParamChanges.reset();
+        data.outputParameterChanges = &m_outParamChanges;
         data.inputEvents = nullptr;
         data.outputEvents = nullptr;
         data.processContext = &context;
@@ -2158,6 +2180,11 @@ private:
     GuiEditSlot m_guiEdits[kGuiEditSlots];
     std::atomic<bool> m_guiEditsPending{false};
     AuraParamChanges m_paramChanges;
+    /* 输出参数变更接收对象：process() 恒须给出非空指针——DPF 系插件
+     * （Zam 等）在其为空时断言失败且行为异常（2026-12-09 实测 stderr
+     * "outparamsptr != nullptr"）。内容（表针等回写）本宿主暂不消费，
+     * 只承接。 */
+    AuraParamChanges m_outParamChanges;
     std::atomic<int64_t> m_lastProcessMs{0};
 
     PluginMetadata m_meta;
