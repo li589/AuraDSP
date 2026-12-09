@@ -245,7 +245,7 @@ audio_sources.dart[RD6S]: F:定义音频泵的源契约与RawMultichannelSource�
 audio_vaio_bridge.dart[IN6S]: F:加载AuraVAIO常驻桥并对接公共控制面、物理端点、WASAPI镜像与VAIO输出参数，含诚实pcmRead返回0桩 | R:code:app/auradsp_app/lib/engine/bridge_manager.dart,code:app/auradsp_app/lib/engine/audio_bridge.dart,code:app/auradsp_app/lib/platform/platform_profile.dart | A:与VM、ASIO桥同候选加载策略；detect使用32KiB、status使用8KiB；start经config_json下发endpoint及可选mirror/outvaio，outputVaio表示处理后音频走驱动交付通道 | S:桥DLL停后只能驻留不得卸载；VAIO引擎在App进程内故pcmRead恒0；单引擎无跨组峰值时vizChannelPeaks恒null，不得补零冒充
 audio_vbridge.dart[IN6S]: F:加载Voicemeeter回调桥，提供总线/插件组掩码、超预算保护、逐声道峰值与诚实pcmRead返回0桩 | R:code:app/auradsp_app/lib/engine/bridge_manager.dart,code:app/auradsp_app/lib/engine/audio_bridge.dart,code:app/auradsp_app/lib/engine/bridge_plugin_ffi.dart | A:公共控制面委托AudioBridgeCore；本类保留vb_set_bus_mask、vb_plugin_group_enable、vb_plugin_auto_protect与ab_viz_channel_peaks；候选路径不含硬编码开发机路径 | S:旧桥DLL缺自动保护导出时调用须捕获异常不能假定存在；VB引擎在App进程内故pcmRead恒0；2ch总线的逐声道峰值无法推导真实speaker身份，不得伪造7.1映射
 audio_wav.dart[RD5S]: F:解析RIFF/WAVE文件并解码为float采样，支持折叠立体声与保留原始声道 | R:code:app/auradsp_app/lib/engine/audio_isolate.dart,code:app/auradsp_app/lib/engine/audio_sources.dart | A:逐块遍历fmt与data，识别扩展格式子类型序号以区分PCM与浮点 | S:必须按RIFF块大小加奇偶对齐推进偏移，未对齐会错位后续块头导致解码失败
-auradsp_ffi.dart[IG9L]: F:提供引擎C ABI的dart:ffi绑定、参数ID、可视化帧、声道几何、共享声道重映射、PCM抽头与Liveprog频响测量封装，及参数 ID 所有权容器 NativeIdArena | R:code:engine/auradsp_engine.h,code:app/auradsp_app/lib/core/param_schema.dart,code:app/auradsp_app/lib/engine/audio_isolate.dart | A:仅在音频isolate使用并显式声明Dart签名；几何按16字节映射；remap按共享channel_map.h调用；参数ID包含真实comp.threshold与comp.ratio；idBytes 每次一次原生分配，NativeIdArena 分配即登记、dispose 统一释放且幂等、free 可注入供测试记账 | S:可视化帧尺寸变动须同步C侧与全部ctypes镜像；新增导出须同步.def/.map/头文件；测量调用只做静音仿真不得驱动输出；新增参数 ID 必须经 NativeIdArena 分配否则全量回读会泄漏
+auradsp_ffi.dart[IG9L]: F:提供引擎C ABI的dart:ffi绑定、参数ID、可视化帧、声道几何、共享声道重映射、PCM抽头与Liveprog频响测量封装，及参数 ID 所有权容器 NativeIdArena | R:code:engine/auradsp_engine.h,code:app/auradsp_app/lib/core/param_schema.dart,code:app/auradsp_app/lib/engine/audio_isolate.dart | A:仅在音频isolate使用并显式声明Dart签名；几何按16字节映射；remap按共享channel_map.h调用；参数ID包含真实comp.threshold与comp.ratio；idBytes 每次一次原生分配，NativeIdArena 分配即登记、dispose 统一释放且幂等、free 可注入供测试记账 | S:可视化帧尺寸变动须同步C侧与全部ctypes镜像；新增导出须同步.def/.map/头文件；测量调用只做静音仿真不得驱动输出；新增参数 ID 必须经 NativeIdArena 分配否则全量回读会泄漏；插件JSON读取（getAll与槽位状态）经_readGrowingJson按引擎cap-1截断信号×4阶梯扩容，禁止写死缓冲——全表JSON随插件数线性增长，写死256KiB曾在450插件时截断作废深扫
 backend_switch.dart[CR6T]: F:定义输出后端互斥切换的失败语义与回滚判定 | R:code:app/auradsp_app/lib/engine/audio_isolate.dart | A:停旧成功才允许起新，停旧失败则拆掉新后端并带出原因，宁可切换失败也不静默双开 | S:停旧必须抛出而不能在内部吞掉，否则会两路同时出声形成梳状回声且日志无痕迹
 bridge_death_gate.dart[CR5T]: F:为桥非计划死亡后的自动重启限速，按窗口统计死亡次数 | R:code:app/auradsp_app/lib/engine/bridge_manager.dart,code:app/auradsp_app/lib/engine/audio_isolate.dart | A:窗口内允许有限次重启，超限停手并留状态；切模式或热重启视为重新布防 | S:桥在端点重建后会自报已停而记账仍在跑，必须走正式停起回收而不能重复下发启动
 bridge_manager.dart[IN7L]: F:维护三桥注册表、惰性加载、互斥激活、统一FFI契约与会话/插件镜像回放 | R:code:app/auradsp_app/lib/engine/audio_vbridge.dart,code:app/auradsp_app/lib/engine/audio_abridge.dart,code:app/auradsp_app/lib/engine/audio_vaio_bridge.dart,code:app/auradsp_app/lib/engine/audio_bridge.dart,code:app/auradsp_app/lib/engine/bridge_plugin_ffi.dart | A:AudioBridgeCommon收敛status、参数、旁路、viz、逐声道峰值与pcmRead；AudioBridgeCore按ab_*绑定并一次性探测可选导出；BridgeManager以active/activeId唯一记账，start后回放参数、字符串、旁路与插件槽镜像 | S:桥停止后DLL驻留不得卸载；pcmRead仅ASIO真有值，VM/VAIO与旧桥返回0；vizChannelPeaks仅VB实现，缺能力返回null不得补零；异常捕获必须绑定(e, st)并经swallow留痕，帧率热路径（vizChannelPeaks）必须走swallowThrottled节流（DIS-3，2026-11-30）
@@ -1566,21 +1566,21 @@ plugin_thread.h[IE6T]: F:插件宿主线程管理声明 | R:code:engine/plugins/
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/clap/===
 clap_driver.cpp[IE7S]: F:CLAP格式驱动：向宿主注册表登记CLAP扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
-clap_instance.cpp[IE7M]: F:CLAP插件实例：进程内加载、参数与音频处理调用 | R:code:engine/plugins/formats/clap/clap_instance.h | A:实例生命周期由宿主管理器调度 | S:CLAP音频端口port_type是const char*字段，name是定长数组，勿按函数误用
+clap_instance.cpp[IE7M]: F:CLAP插件实例：进程内加载、参数与音频处理调用 | R:code:engine/plugins/formats/clap/clap_instance.h | A:实例生命周期由宿主管理器调度 | S:CLAP音频端口port_type是const char*字段，name是定长数组，勿按函数误用；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），状态轮询路径绝不能等GUI窗口表锁，阻塞会连带卡死音频isolate
 clap_instance.h[IE6T]: F:CLAP插件实例声明 | R:code:engine/plugins/formats/clap/clap_instance.cpp | A:与实现成对 | S:-
 clap_metadata.cpp[IE6S]: F:CLAP插件元数据探取：不实例化处理地读取描述信息 | R:code:engine/plugins/formats/clap/clap_metadata.h | A:经元数据填充原语产出统一PluginMetadata；位数判定与 VST2 对齐用 !=32 而非 ==64 | S:位数判据必须是「已知 32 位才拦」，写成 ==64 会把读不出位数的条目误判为 32 位
 clap_metadata.h[IE5T]: F:CLAP元数据探取声明 | R:code:engine/plugins/formats/clap/clap_metadata.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst2/===
 vst2_driver.cpp[IE7S]: F:VST2格式驱动：向宿主注册表登记VST2扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:VST2支持经净室头实现（ADR-013） | S:禁止引入Steinberg专有VST2头，合规红线
-vst2_instance.cpp[IE7L]: F:VST2插件实例：进程内加载、dispatcher调用与音频处理 | R:code:engine/plugins/formats/vst2/vst2_instance.h | A:实例生命周期由宿主管理器调度；process入口帧数超零缓冲/丢弃缓冲容量时整块直通（硬门，防scratch越界） | S:同ADR-013净室纪律
+vst2_instance.cpp[IE7L]: F:VST2插件实例：进程内加载、dispatcher调用与音频处理 | R:code:engine/plugins/formats/vst2/vst2_instance.h | A:实例生命周期由宿主管理器调度；process入口帧数超零缓冲/丢弃缓冲容量时整块直通（硬门，防scratch越界） | S:同ADR-013净室纪律；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），同CLAP口径
 vst2_instance.h[IE6T]: F:VST2插件实例声明 | R:code:engine/plugins/formats/vst2/vst2_instance.cpp | A:与实现成对 | S:-
 vst2_metadata.cpp[IE6S]: F:VST2插件元数据探取：经dispatcher查询产出统一元数据 | R:code:engine/plugins/formats/vst2/vst2_metadata.h | A:经元数据填充原语产出统一PluginMetadata | S:-
 vst2_metadata.h[IE5T]: F:VST2元数据探取声明 | R:code:engine/plugins/formats/vst2/vst2_metadata.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst3/===
 vst3_driver.cpp[IE7S]: F:VST3格式驱动：向宿主注册表登记VST3扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
-vst3_instance.cpp[IE8L]: F:VST3插件实例：组件与控制器加载、参数、状态与音频处理调用 | R:code:engine/plugins/formats/vst3/vst3_instance.h | A:实例生命周期由宿主管理器调度，故障由链组件逐槽隔离；ProcessContext的systemTime每512块与系统时钟重同步、块间按帧数外推，保持单调不回退 | S:VST3 SDK对象引用计数必须成对释放，泄漏会锁死插件模块卸载
+vst3_instance.cpp[IE8L]: F:VST3插件实例：组件与控制器加载、参数、状态与音频处理调用 | R:code:engine/plugins/formats/vst3/vst3_instance.h | A:实例生命周期由宿主管理器调度，故障由链组件逐槽隔离；ProcessContext的systemTime每512块与系统时钟重同步、块间按帧数外推，保持单调不回退 | S:VST3 SDK对象引用计数必须成对释放，泄漏会锁死插件模块卸载；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），同CLAP口径
 vst3_instance.h[IE6T]: F:VST3插件实例声明 | R:code:engine/plugins/formats/vst3/vst3_instance.cpp | A:与实现成对 | S:-
 vst3_metadata.cpp[IE6M]: F:VST3插件元数据探取：经工厂类信息产出统一元数据 | R:code:engine/plugins/formats/vst3/vst3_metadata.h | A:经元数据填充原语产出统一PluginMetadata；厂商/类别/版本/子类别等SDK定长字段一律经boundedField有界读；位数判定用 !=32 与 VST2/CLAP 对齐 | S:SDK 定长字段未必 NUL 终止，直接当 C 串会溢出；位数判据写成 ==64 会把读数失败的条目误拦
 vst3_metadata.h[IE5T]: F:VST3元数据探取声明 | R:code:engine/plugins/formats/vst3/vst3_metadata.cpp | A:与实现成对 | S:-
@@ -1608,10 +1608,10 @@ plugin_shared_region_posix.cpp[IE6S]: F:POSIX共享内存区实现：宿主与�
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/posix/===
 module_pump.h[IE5T]: F:POSIX模块消息泵：隔离宿主内插件GUI与事件循环的驱动 | R:code:engine/plugins/platform/posix/host/plugin_host_main_posix.cpp | A:供posix宿主进程使用 | S:-
-plugin_gui_x11.cpp[IE6S]: F:POSIX X11插件编辑器窗口承载：外嵌插件GUI到宿主窗口 | R:code:engine/plugins/platform/posix/host/plugin_host_main_posix.cpp | A:Linux侧编辑器浮窗的落点 | S:-
+plugin_gui_x11.cpp[IE6S]: F:POSIX X11插件编辑器窗口承载：外嵌插件GUI到宿主窗口 | R:code:engine/plugins/platform/posix/host/plugin_host_main_posix.cpp | A:Linux侧编辑器浮窗的落点；guiX11Dispatch两段式：锁内只更新窗口/定时器表并快照回调目标，插件回调（onTimer/onEditorIdle/onEditorResize/onEditorWmClose）一律锁外复验后执行 | S:g_mutex绝不得跨插件回调持有——插件界面线程会反向调宿主窗口函数需同一把锁，持锁回调即双向rendezvous死锁（2026-12-09定罪，连带卡死isolate状态轮询与槽位控制面）；guiX11IsWindowAlive为try-lock查询、争用时答在册，供状态轮询专用
 plugin_util_posix.cpp[IE5M]: F:POSIX宿主工具函数：路径、进程与模块辅助 | R:code:engine/plugins/platform/posix/host/plugin_host_client_posix.cpp | A:posix平台局部工具 | S:-
-win32_compat.h[IE5T]: F:POSIX侧Win32兼容垫片：让共用宿主代码在Linux编译的最小替身定义 | R:code:engine/plugins/platform/posix/plugin_util_posix.cpp | A:只补共用代码用到的最小面 | S:垫片不得扩散成第二套平台层
-win32_util.h[IE5S]: F:POSIX侧Win32风格工具替身声明 | R:code:engine/plugins/platform/posix/win32_compat.h | A:与win32_compat配套 | S:替身只补齐被插件宿主实际调用的子集，新增调用需同时补声明与实现
+win32_compat.h[IE5T]: F:POSIX侧Win32兼容垫片：让共用宿主代码在Linux编译的最小替身定义 | R:code:engine/plugins/platform/posix/plugin_util_posix.cpp | A:只补共用代码用到的最小面 | S:垫片不得扩散成第二套平台层；guiX11IsWindowAlive在此声明（plugin_gui_x11.cpp实现），是为状态轮询提供的非阻塞窗口存活查询
+win32_util.h[IE5S]: F:POSIX侧Win32风格工具替身声明 | R:code:engine/plugins/platform/posix/win32_compat.h | A:与win32_compat配套 | S:替身只补齐被插件宿主实际调用的子集，新增调用需同时补声明与实现；isWindowAliveNonBlocking与win32侧同名同签、走guiX11IsWindowAlive，实例层isEditorOpen统一调它
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/win32/host/===
 auradsp_plugin_host_main.cpp[IE7S]: F:Windows隔离宿主进程入口（plugin_host_x64/x86的main）：独立进程加载插件并经IPC服务 | R:code:engine/plugins/platform/win32/host/plugin_host_client.cpp | A:双宿主按位宽分二进制，扩展名随平台；宿主崩溃不波及引擎 | S:宿主进程是故障隔离边界，禁止把引擎状态带进宿主进程
@@ -1630,7 +1630,7 @@ plugin_gui_win32.cpp[IE7M]: F:Windows插件编辑器窗口承载：创建并外�
 plugin_module.cpp[IE6S]: F:Windows插件模块加载：DLL加载、入口符号与模块生命周期 | R:code:engine/plugins/driver/plugin_host_manager.cpp | A:插件专用的模块加载面 | S:-
 plugin_paths.cpp[IE5S]: F:Windows插件路径解析：各格式标准搜索路径的汇总 | R:code:engine/plugins/driver/plugin_scanner.cpp | A:供扫描器枚举候选目录 | S:路径不得硬编码用户机器信息
 win32_util.cpp[IE5L]: F:Windows宿主工具函数实现：字符串、进程与窗口辅助 | R:code:engine/plugins/platform/win32/win32_util.h | A:win32平台局部工具；字符串一律宽窄转换后再入容器，路径拼接走平台分隔符 | S:-
-win32_util.h[IE5S]: F:Windows宿主工具函数声明 | R:code:engine/plugins/platform/win32/win32_util.cpp | A:与实现成对 | S:-
+win32_util.h[IE5S]: F:Windows宿主工具函数声明 | R:code:engine/plugins/platform/win32/win32_util.cpp | A:与实现成对 | S:isWindowAliveNonBlocking即IsWindow本体，与posix侧同名同签成对维护
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/===
 plugin_limits.h[IE7T]: F:插件子系统上限常量：槽位、声道、扫描数与缓冲等硬上限的集中定义（单一真相） | R:code:engine/plugins/api/plugin_host.h | A:各驱动与宿主共用同一上限面；协议头与扫描器只引此处常量，INPROC宿主目标亦可见 | S:上限变更必须评估RT缓冲与共享区布局的连带影响

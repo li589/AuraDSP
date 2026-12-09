@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T04:59:34Z",
+  "updated_at": "2026-12-09T06:03:40Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f8917f6adf66b0c9d60c7f3e22d2e944b15359281ee4331a325fc145b42dd507",
-      "size": 853899,
-      "normalized_sha256": "f8917f6adf66b0c9d60c7f3e22d2e944b15359281ee4331a325fc145b42dd507"
+      "sha256": "e513f08a93cabe35ce4aedc755a4e9175933cf5cdfd439b3a0617e68f16cacd9",
+      "size": 855219,
+      "normalized_sha256": "e513f08a93cabe35ce4aedc755a4e9175933cf5cdfd439b3a0617e68f16cacd9"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2065,9 +2065,9 @@
     },
     "app/auradsp_app/lib/engine/auradsp_ffi.dart": {
       "role": "index",
-      "sha256": "7c1410c772f0003595be4bc8a7f90623ed725e4c7d0ab4cbf161d9ad27e3a466",
-      "size": 61068,
-      "normalized_sha256": "7c1410c772f0003595be4bc8a7f90623ed725e4c7d0ab4cbf161d9ad27e3a466"
+      "sha256": "021b64be189e2a8ee339d846c085222a84793361b67ee0ee53ad721cae41ed39",
+      "size": 61937,
+      "normalized_sha256": "021b64be189e2a8ee339d846c085222a84793361b67ee0ee53ad721cae41ed39"
     },
     "app/auradsp_app/lib/engine/backend_switch.dart": {
       "role": "index",
@@ -9692,9 +9692,9 @@
     },
     "engine/plugins/formats/clap/clap_instance.cpp": {
       "role": "index",
-      "sha256": "36cb69cc52d4e55a9741e4c66081917fa9f23b25e46d2520b447b3069c904a9c",
-      "size": 55254,
-      "normalized_sha256": "d49c51064337b49a819d3b40bcf312022dbc796e04dfbba5dd2bde34c3a1e9ce"
+      "sha256": "fdee160d89dcf0e6da1c0e7d920a5ed659dc427c53da60e3a48eb9ccc5b062f5",
+      "size": 54241,
+      "normalized_sha256": "fdee160d89dcf0e6da1c0e7d920a5ed659dc427c53da60e3a48eb9ccc5b062f5"
     },
     "engine/plugins/formats/clap/clap_instance.h": {
       "role": "index",
@@ -9722,9 +9722,9 @@
     },
     "engine/plugins/formats/vst2/vst2_instance.cpp": {
       "role": "index",
-      "sha256": "18761b98e0edabb588eb90eb008e9e682f42cafdc78aa9957d841337768af7e1",
-      "size": 53700,
-      "normalized_sha256": "ba55bd3bad9fce31a6c9f2d9efc05c935e55668208cc52899e99f313b87695a4"
+      "sha256": "3f789d92210daf75207728d99b4c510494304068b26bbf262642b72d9f61caf3",
+      "size": 52538,
+      "normalized_sha256": "3f789d92210daf75207728d99b4c510494304068b26bbf262642b72d9f61caf3"
     },
     "engine/plugins/formats/vst2/vst2_instance.h": {
       "role": "index",
@@ -9752,9 +9752,9 @@
     },
     "engine/plugins/formats/vst3/vst3_instance.cpp": {
       "role": "index",
-      "sha256": "aa833aa89da7cb9ddd8c12c441214356c3a1429ae4eb1b943c96eb0005f4e09a",
-      "size": 93414,
-      "normalized_sha256": "eed666b0977dd203e649699c51aa525b1685cb10e10f0b9604254cf70af888ad"
+      "sha256": "7055e18394b16e1a3cf14d8e34c5536e60a17e58f59bc65b257507fcd35dc914",
+      "size": 91590,
+      "normalized_sha256": "7055e18394b16e1a3cf14d8e34c5536e60a17e58f59bc65b257507fcd35dc914"
     },
     "engine/plugins/formats/vst3/vst3_instance.h": {
       "role": "index",
@@ -9872,9 +9872,9 @@
     },
     "engine/plugins/platform/posix/plugin_gui_x11.cpp": {
       "role": "index",
-      "sha256": "93ee96e74104a10088b5b43730266b23d6208bea16336f11ad5231b1b896a2c8",
-      "size": 26892,
-      "normalized_sha256": "bd839e9091d4ebe55f856c67fc9c748a99b78de15e43bfd8bb9bf9c90850fbd3"
+      "sha256": "00e6c1c44468c5e19d90aebf2fc6d396ae5cd4aa2f29f3a200d2eb7677591bde",
+      "size": 29557,
+      "normalized_sha256": "00e6c1c44468c5e19d90aebf2fc6d396ae5cd4aa2f29f3a200d2eb7677591bde"
     },
     "engine/plugins/platform/posix/plugin_util_posix.cpp": {
       "role": "index",
@@ -9884,15 +9884,15 @@
     },
     "engine/plugins/platform/posix/win32_compat.h": {
       "role": "index",
-      "sha256": "109586cf41cda01c5919907cca0c83e92563e0bb07dea0b087ef5b47bab92469",
-      "size": 6448,
-      "normalized_sha256": "20e9b3699263dea0a556208b8f519709b60803bfa618a20d68b3399c2cce45fa"
+      "sha256": "84be56de50a6560c87d4ac04e728194ad8053adb21c74ba949b94dd9759d9960",
+      "size": 6644,
+      "normalized_sha256": "d0e2cbb6fd084bb92185f591900930719a8f4dafc40e3b1381dc8e3df5b6b540"
     },
     "engine/plugins/platform/posix/win32_util.h": {
       "role": "index",
-      "sha256": "f55045bec33d510fb0672b30102697a9f2c3d790572fc158c4dd1437f68f1cb7",
-      "size": 5592,
-      "normalized_sha256": "f55045bec33d510fb0672b30102697a9f2c3d790572fc158c4dd1437f68f1cb7"
+      "sha256": "af9b725980acfcacf201b4791aa54827fda5b5ee34bf9eba2f6a9403dbb576b2",
+      "size": 6011,
+      "normalized_sha256": "af9b725980acfcacf201b4791aa54827fda5b5ee34bf9eba2f6a9403dbb576b2"
     },
     "engine/plugins/platform/win32/host/auradsp_plugin_host_main.cpp": {
       "role": "index",
@@ -9980,9 +9980,9 @@
     },
     "engine/plugins/platform/win32/win32_util.h": {
       "role": "index",
-      "sha256": "fc128c34579646e168261acd271487d77ae3529aa53bca2bd9b43861f93b04f5",
-      "size": 5062,
-      "normalized_sha256": "fc128c34579646e168261acd271487d77ae3529aa53bca2bd9b43861f93b04f5"
+      "sha256": "f0dff0a3e92a7e2c245ad3831e916a419b84559d995f8f225c0a3a1367a063f0",
+      "size": 5395,
+      "normalized_sha256": "f0dff0a3e92a7e2c245ad3831e916a419b84559d995f8f225c0a3a1367a063f0"
     },
     "engine/plugins/plugin_limits.h": {
       "role": "index",
