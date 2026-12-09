@@ -398,11 +398,18 @@ public:
 
         if (m_effect && m_pump && m_pump->isReady() &&
             !m_threadAbandoned.load(std::memory_order_acquire)) {
+            // [2026-12-10 Carla 定罪] 停信号只在仍激活时发：引擎卸载流程
+            // 通常已先 deactivate()，此处再无条件重发 PROCESS_END +
+            // SUSPEND_RESUME(0) 会让 DPF 类插件（Carla）在已停用状态收到
+            // 停用调用，carla-vst.cpp:391 断言 fIsActive 后连环 abort。
+            const bool wasActive = m_active.load(std::memory_order_acquire);
             const bool done = m_pump->postTaskAndWait(
-                [this]() {
+                [this, wasActive]() {
                     if (!m_effect) return;
-                    dispatch(VST_EFFECT_OPCODE_PROCESS_END);
-                    dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                    if (wasActive) {
+                        dispatch(VST_EFFECT_OPCODE_PROCESS_END);
+                        dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                    }
                     dispatch(VST_EFFECT_OPCODE_DESTROY);
                     m_effect = nullptr;
                 },
@@ -442,9 +449,17 @@ public:
         ensureScratch(m_maxBlockSize);
 
         bool ok = false;
+        // [2026-12-10 Carla 定罪] 已激活时先补一个完整停用序列再激活：
+        // 链重建（采样率/后端切换）可能对已激活实例再调 activate()，
+        // DPF 类插件断言 activate 要求 !fIsActive（:958）。
+        const bool wasActive = m_active.load(std::memory_order_acquire);
         const bool ran = m_pump && m_pump->isReady() &&
                          m_pump->postTaskAndWait(
-                             [&]() {
+                             [&, wasActive]() {
+                                 if (wasActive) {
+                                     dispatch(VST_EFFECT_OPCODE_PROCESS_END);
+                                     dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                                 }
                                  dispatch(VST_EFFECT_OPCODE_SET_SAMPLE_RATE, 0, 0, nullptr,
                                           static_cast<float>(m_sampleRate));
                                  dispatch(VST_EFFECT_OPCODE_SET_BLOCK_SIZE, 0,
@@ -469,6 +484,9 @@ public:
     }
 
     void deactivate() override {
+        // [2026-12-10 Carla 定罪] 未激活直接返回：重复 deactivate 会让
+        // DPF 类插件断言 fIsActive（:967 / carla-vst.cpp:391）。
+        if (!m_active.load(std::memory_order_acquire)) return;
         if (m_loaded.load(std::memory_order_acquire) && m_effect && m_pump &&
             m_pump->isReady() && !m_threadAbandoned.load(std::memory_order_acquire)) {
             const bool done = m_pump->postTaskAndWait(

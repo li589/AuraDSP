@@ -122,13 +122,19 @@ class TrayService implements WindowPort {
 
       final autostartItem = MenuItem.createWithLabelAndType(
         'Launch at login', MenuItemType.checkbox)!;
-      autostartItem.state = _autoStart?.enabled ?? false
-          ? MenuItemState.checked
-          : MenuItemState.unchecked;
+      final autostartOn = _autoStart?.enabled ?? false;
+      autostartItem.state =
+          autostartOn ? MenuItemState.checked : MenuItemState.unchecked;
       autostartItem.addListener((event) {
         if (event is MenuItemClickedEvent) {
           final cur = _autoStart?.enabled ?? false;
           _autoStart?.setEnabled(!cur);
+          // 显式回写勾选（2026-12-10 user 实测反相）：原生侧点击可能
+          // 自行翻转勾选显示，与下方 listenable 回写竞合、一旦错位即
+          // 稳定反相；点击后以端口真实状态当场钉定，单一真相。
+          final on = _autoStart?.enabled ?? false;
+          autostartItem.state =
+              on ? MenuItemState.checked : MenuItemState.unchecked;
         }
       });
       // 监听自启动状态，保持托盘菜单与设置页实时同步
