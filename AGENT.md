@@ -1,5 +1,9 @@
 # AGENT.md — AuraDSP 智能体协作总纲与工程指南
 
+> **本文件是项目自有信息与规范的单一真相源**（owner 裁定 2026-12-09）：
+> `AGENTS.md` 只含 AOCI 机器生成的认知区块（文末有注明），`CLAUDE.md`
+> 只是 Claude Code 的入口指针——两处都不再维护自有内容，智能体在本仓
+> 的一切自有规矩、教训与速查都以本文件为准、都只往本文件写。
 > 本文档专为 AI 编码智能体（Antigravity、Codex、Cursor、Claude、AutoDev 等）编写，旨在帮助智能体秒级熟悉项目全貌、架构铁律、目录规范与工作流。
 > **最近对齐**：**2026-11-04**（**插件扫描归属重构 + 崩溃隔离**：扫描不再整轮委托宿主——快扫本地、深扫按候选位数借「能加载它的那个宿主」做：64 位→懒启动 `plugin_host_x64`（可仅扫描用途）、32 位→`plugin_host_x86` 位桥，`AURA_PLUGIN_DEEP_SCAN=inproc` 回退引擎内深扫；协议 v4→v5，`Op::QueryMetadata` 一次返回 count + N × RemotePluginInfo（VST3 一包多插件完整返回），宿主改 `driver->queryMetadata` 直出；32 位条目 `isCompatible`/文案按位桥可用性判定，不再写死「请装 64 位版本」；宿主深扫加 SEH 兜底，AV 只废单候选不丢整轮；进程内/外扫描结果一致，VST2 冒烟 81 断言双模式全绿 → docs/20-执行/插件扫描归属重构与崩溃隔离-2026-11-04.md）；**2026-11-03**（**Windows VST2 64/32 位适配落地**：收编 Xaymar 净室 `vst.h`（BSD-3-Clause）到 `vendor/plugin-api/vst2/`，退役仓库内非净室 LSP 三头；新增 `VST2` 格式驱动/实例/元数据；64 位走进程内、32 位走 `plugin_host_x86` 位桥；32 位深扫新增 IPC `Op::QueryMetadata` 由桥宿主代查真实元数据；VST2 编辑器 `effEditIdle` 30ms 心跳、`AUR2`/`.fxp` 预设；自建探针 + `smoke_plugin_vst2.py` 77 项断言 × 进程内/外双路径全绿（142 项冒烟）。**安全策略**：64 位 VST2 进程内扫描只做 PE 快扫，绝不在引擎进程 `LoadLibrary` 未知厂商 VST2（实测 Blue Cat/FabFilter 深扫 AV 崩溃），真实元数据由加载路补齐 → [ADR-013](docs/adr/ADR-013-vst2-support-and-clean-room-header.md)、[实施计划](docs/20-执行/VST2插件适配实施计划-2026-11-03.md)）；**2026-11-02**（**Windows 32位位桥与双宿主实装全链跑通**：已完成 `plugin_host_x64.exe` 与 32 位位桥 `plugin_host_x86.exe` 编译分发与门禁落地；跨架构统一 VizFrame 守护 `1600 || 1596` 杜绝 ABI 静默漂移；攻克 32 位 VST3 `InitDll()`/`ExitDll()` 规范生命周期与模块初始化机制，真实 32 位 VST3 与 CLAP 插件加载、元数据解析与跨位数无锁环实时音频处理全链跑通；`smoke_win32_plugin_host.py` 19 项全绿通过；UI 插件搜索框已展长填满；**插件双宿主架构定案**：原 uradsp_plugin_host 明确重命名为 plugin_host_x64 并规划 32 位位桥宿主 plugin_host_x86，扩展名随平台自适应；Win 平台支持 VST3/CLAP/VST2，明确排除 AU 并在 UI 隐藏，LV2 暂缓；UI 插件列表搜索条自动展长占满、分类按钮紧凑靠右无空位 → docs/10-架构/插件双宿主架构与跨格式扩展方案-2026-11-02.md；**高危并发遗留对账**：L-01/02/03 早已于 10-31 晚由 ADR-011+P-047/P-048 彻底闭环，当前仅在册遗留为 L-04 混响参数平滑）；**2026-11-01**（**Linux 适配方案已出稿**：三轴全面取证（引擎 C++ / APP / 构建测试门禁）→ `docs/10-架构/Linux适配方案-2026-11-01.md`；**同日 owner 裁定 Linux 三项产品语义**（D-5 追求功能对等 / D-6 PulseAudio simple API 优先 / D-7 首期只做插件消费者并隐藏 Linux 插件目录 UI）→ [ADR-012](docs/adr/ADR-012-linux-platform-rulings-and-branch-policy.md)；**分支策略：`feature/linux → dev → main`**（单向；Linux 代码全在 `feature/linux`，验证通过后合 dev，**dev 决定是否合 main**）；台账：销账 13 项 / 仍在册 4 项 / 待裁定 1 项（仅 D-4））；2026-10-31（D-1 裁定：限幅器是内置信号链最后一道门，ADR-010 + 门禁 `smoke_limiter_final_gate.py`；D-2 `assets` 大二进制已闭环——`filter-repo` 重写全部历史并 force-push，本地 `.git` 203.6MB → 50.6MB，分支/标签历史中 `.irs`/`.vdc` 条目为 0，回归门禁 `tools/bin/assets_untracked_scan.py`；D-3 dev→main 已合并（PR #15））；2026-10-28（复核 Freeverb 退役、链页 20 级、VizFrame 1600B（ABI v2）；2026-10-19 已同步引擎尖端 Phase 1~3、多声道 Phase 1~3、空间音效 L1 + Phase A/B1/B2a/B2b/B2c/B3a/B3b/B3c（头跟踪/仰角/mix/OpenTrack、6/8ch 双耳虚拟环绕、VM 8ch、本地多声道入引擎、ASIO 双线 2/4/6/8 档多声道传输、FDN、全通散射、镜像源早期反射）、VizFrame 536B/21 节点电平、`graph.effects` 21 项、VAIO 4.0/5.1/7.1 与四模式驱动实况、`.irs`/`.vdc` 跟踪实况）。
 
@@ -120,6 +124,30 @@ feature/linux  ──(实现代码，验证通过)──▶  dev  ──(dev 验
 - **索引归属**：索引是本地状态（`.codegraph/`，已被 `.gitignore` 忽略），不入仓、不作交付证据；换机或换克隆后按需重建。
 - **委派边界（2026-11-25 owner 裁定）**：主代理派发子代理必须显式声明 `AOCI_READ_MODE: NONE | SCOPED | FULL`、精确范围与 CodeGraph 范围；缺省 `NONE`。子代理不得自行调用普通 `aoci_overview` 或维护 AOCI，主代理统一负责完整认知和最终维护。统一合同见 `.ai/rules/code_cognition_read_scope.md`。
 - **CodeGraph 使用顺序**：主代理先确认索引状态，局部任务用 `codegraph context` / `query` / `node` 获取相关符号与代码块，再按需读取 AOCI Entry；子代理不得自行全量重建索引。
+
+## 3.9 门禁宿主与远程长任务教训
+
+### 门禁宿主 Start-Process 挂死（2026-11-25 fixC/fixD 两连踩；2026-12-09 自 AGENTS.md 迁入）
+
+- schtasks 宿主脚本里用 `Start-Process -Wait -PassThru
+  -RedirectStandardOutput/-RedirectStandardError` 跑
+  `tools\build_windows.ps1`：构建本体已完成（日志尾有收尾
+  横幅、产物齐全）后宿主仍挂 12+ 分钟不返回、「build rc=」
+  永不落盘（fixC、fixD 两轮复现；同形态的 fixB 曾正常）。
+  机理未定罪（疑似子孙进程持有重定向句柄），不凭猜修工具。
+- 此后门禁一律：构建输出重定向由被调脚本自理或用日志轮询
+  判完成（看收尾横幅 + 产物时间戳），不在宿主里
+  Start-Process -Wait 带重定向等构建；判读完成以子任务
+  自身日志为准（与「宿主残留」老规矩同源）。恢复手法：杀
+  宿主 powershell（按命令行匹配脚本名），剩余步骤另起
+  无 Start-Process 的直跑任务。
+
+### 远程长任务默认通道（2026-12-09）
+
+- 一切远程长任务（构建/打包/门禁）一律走 `tools/remote/agentd/`
+  的文件投递式监视程序（jobctl submit/status/wait，有界轮询），
+  不再临时拼 nohup/计划任务 + sleep 轮询；计划任务通道退为兜底。
+  分工登记见 `tools/remote/README.md`。
 
 ## 4. 常用命令速查
 
