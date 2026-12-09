@@ -174,13 +174,21 @@ def build(bundle: Path, version: str, out_dir: Path,
         env["ARCH"] = "x86_64"
         # 容器/CI 无 FUSE 时靠它运行工具本体
         env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
+        # 先写同目录临时文件再原子改名：目标 AppImage 可能正被用户
+        # 运行（FUSE 挂载中），就地覆盖写会吃 ETXTBSY
+        # （mksquashfs: Text file busy，2026-12-09 实测两连败）；
+        # rename 换 inode 对运行中的进程无感。
+        tmp_target = out_dir / (target.stem +
+                                f".tmp-{os.getpid()}" + target.suffix)
         r = subprocess.run(
             [str(appimagetool), "--runtime-file", str(runtime),
-             str(appdir), str(target)],
+             str(appdir), str(tmp_target)],
             env=env, capture_output=True, text=True)
         if r.returncode != 0:
+            tmp_target.unlink(missing_ok=True)
             raise die(f"appimagetool 失败（rc={r.returncode}）："
                       f"{(r.stderr or r.stdout).strip()[-2000:]}")
+        os.replace(tmp_target, target)
         perms.make_executable(target)
         log(f"built: {target}")
         return target

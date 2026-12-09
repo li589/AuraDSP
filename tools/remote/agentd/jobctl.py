@@ -191,6 +191,13 @@ def cmd_cancel(t: Transport, args) -> int:
 
 
 def cmd_deploy(t: Transport, args) -> int:
+    # Fresh targets have no agentd root yet; scp cannot create it.
+    if t.remote_os == "windows":
+        t.ssh(f"mkdir {t.root.replace('/', chr(92))} 2>nul & mkdir "
+               f"{t.root.replace('/', chr(92))}\\inbox 2>nul & mkdir "
+               f"{t.root.replace('/', chr(92))}\\runs 2>nul")
+    else:
+        t.ssh(f"mkdir -p ~/{t.root}/inbox ~/{t.root}/runs")
     src = Path(__file__).with_name("agentd.py")
     t.put(src, "agentd.py")
     print(f"agentd.py -> {t.host}:~/{t.root}/agentd.py")
