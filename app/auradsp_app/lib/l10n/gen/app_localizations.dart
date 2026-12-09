@@ -3862,6 +3862,12 @@ abstract class AppLocalizations {
   /// **'打开预设'**
   String get visualizerPickMilkdropFile;
 
+  /// No description provided for @visualizerPresetLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个预设没能加载出来，先用备用效果显示，换个预设试试'**
+  String get visualizerPresetLoadFailed;
+
   /// No description provided for @visualizerPickMilkdropFolder.
   ///
   /// In zh, this message translates to:

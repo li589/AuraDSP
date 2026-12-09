@@ -2053,6 +2053,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
 
   @override
+  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
+
+  @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
 
   @override

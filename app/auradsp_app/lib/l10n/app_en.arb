@@ -788,6 +788,7 @@
   "visualizerStyleProjectM": "MilkDrop (projectM)",
   "visualizerMilkdropSection": "MilkDrop Presets (.milk)",
   "visualizerPickMilkdropFile": "Open Preset File (.milk)",
+  "visualizerPresetLoadFailed": "That preset couldn't be loaded — showing a fallback effect for now. Try another preset.",
   "visualizerPickMilkdropFolder": "Import Preset Directory",
   "visualizerOpenPresetAction": "Open",
   "visualizerImportFolderAction": "Import",

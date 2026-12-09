@@ -2162,6 +2162,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'Open Preset File (.milk)';
 
   @override
+  String get visualizerPresetLoadFailed =>
+      'That preset couldn\'t be loaded — showing a fallback effect for now. Try another preset.';
+
+  @override
   String get visualizerPickMilkdropFolder => 'Import Preset Directory';
 
   @override

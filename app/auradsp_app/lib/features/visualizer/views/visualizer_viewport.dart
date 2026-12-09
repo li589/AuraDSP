@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/debug/debug_trace.dart';
 import '../../../core/design.dart';
+import '../../../core/ui_helpers.dart' show l10nOf;
 import '../../../core/nav.dart';
 import '../../../core/state.dart';
 import '../../../core/theme.dart';
@@ -219,6 +221,10 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   bool _pmInitInFlight = false;
   DateTime? _pmInitFailedAt;
   String? _pmLoadedPath;
+
+  /// 本次实际交给原生层的真实文件路径（与配置里的持久化值可能
+  /// 不同：可移植引用解析后、或存量死路径愈合后的落点）。
+  String? _pmEffectivePath;
   ProjectMPresetSelectionController? _pmPresetSelection;
   final ValueNotifier<PresetSelection> _pmSelectionState =
       ValueNotifier<PresetSelection>(const PresetSelection());
@@ -319,6 +325,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
               // A fresh native instance holds its default preset; any
               // previously recorded load belongs to the old instance.
               _pmLoadedPath = null;
+              _pmEffectivePath = null;
               _pmPresetSelection?.reset();
               _setProjectmActive(true, bridge: bridge);
               _pmLoadCurrentPreset();
@@ -389,6 +396,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (path == null || path.isEmpty) {
       _pmPresetSelection?.clear();
       _pmLoadedPath = null;
+      _pmEffectivePath = null;
       return;
     }
     // 内置预设先解析落盘路径（桥只接真实文件）；尚未落盘时本
@@ -399,13 +407,37 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
       unawaited(MilkdropBuiltinStaging.ensureStaged());
       return;
     }
+    // 存量路径自愈（加载侧）：解析出的文件不存在、且路径形态能
+    // 确认是内置脚本的旧绝对路径时（典型：旧版存下的 AppImage
+    // 临时挂载目录路径），按相对尾段在当前落盘根重新解析；解析
+    // 不到就安静跳过（不 select、不记失败），绝不拿死路径去撞
+    // 原生层报 -3。页面库扫描完成后会把配置回写成可移植引用，
+    // 此后走正常解析路径。无法确认是内置形态的路径（用户文件等）
+    // 维持原行为：照常交给桥判定成败。
+    var effective = resolved;
+    if (!MilkdropPreset.isBuiltinPath(effective) &&
+        !File(effective).existsSync()) {
+      final rel = MilkdropPreset.builtinRelTail(effective);
+      if (rel != null) {
+        final healed = MilkdropPreset.resolveFilePath('builtin:$rel');
+        if (!MilkdropPreset.isBuiltinPath(healed) &&
+            File(healed).existsSync()) {
+          effective = healed;
+        } else {
+          _pmPresetSelection?.clear();
+          _pmLoadedPath = null;
+          _pmEffectivePath = null;
+          return;
+        }
+      }
+    }
     final currentController = _pmPresetSelection;
     final currentSelection = currentController?.selection.value;
     if (path == _pmLoadedPath &&
         currentController != null &&
-        currentSelection?.requestedPath == resolved &&
+        currentSelection?.requestedPath == effective &&
         currentSelection?.status == PresetSelectionStatus.ready &&
-        currentController.confirmedPath == resolved) {
+        currentController.confirmedPath == effective) {
       return;
     }
     var controller = currentController;
@@ -420,7 +452,8 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     // The native parser owns preset file IO and metadata parsing. Passing a
     // lightweight path reference keeps the 33 ms tick nonblocking; the
     // procedural fallback painter still parses metadata separately if needed.
-    controller.select(MilkdropPreset(name: resolved, filePath: resolved));
+    _pmEffectivePath = effective;
+    controller.select(MilkdropPreset(name: effective, filePath: effective));
   }
 
   void _onPmPresetSelection() {
@@ -430,15 +463,19 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (state.status != PresetSelectionStatus.ready) return;
     final requested = widget.config.milkdropPresetPath;
     if (requested == null || requested.isEmpty) return;
-    if (MilkdropPreset.resolveFilePath(requested) == state.requestedPath) {
+    if (MilkdropPreset.resolveFilePath(requested) == state.requestedPath ||
+        state.requestedPath == _pmEffectivePath) {
       // This is the only write point: request acceptance alone never marks a
       // preset loaded; native current-path readback must confirm it first.
+      // _pmEffectivePath covers the healed case (stale persisted path
+      // re-resolved to the current builtin file for this launch).
       _pmLoadedPath = requested;
     }
   }
 
   void _disposePresetSelection() {
     _pmLoadedPath = null;
+    _pmEffectivePath = null;
     final controller = _pmPresetSelection;
     if (controller == null) return;
     controller.selection.removeListener(_onPmPresetSelection);
@@ -750,7 +787,10 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
                           const SizedBox(width: AuraSpace.sm),
                           Expanded(
                             child: Text(
-                              error,
+                              // 原生层错误原文（如 Native preset load
+                              // failed (-3)）只进 DebugTrace，不直接
+                              // 给用户看；横幅统一用友好文案。
+                              l10nOf(context).visualizerPresetLoadFailed,
                               style: TextStyle(color: scheme.onErrorContainer),
                             ),
                           ),
