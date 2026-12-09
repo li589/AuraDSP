@@ -1476,9 +1476,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => '系统';
-
-  @override
   String get linuxModeVirtual => '虚拟声卡';
 
   @override
@@ -1486,7 +1483,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      '系统：只处理本软件里播放的声音。虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。';
+      '虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。';
 
   @override
   String get linuxDriverMissingHint =>

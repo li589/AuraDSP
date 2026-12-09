@@ -1580,9 +1580,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => 'System';
-
-  @override
   String get linuxModeVirtual => 'Virtual';
 
   @override
@@ -1590,7 +1587,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'System: only plays sound from inside this app. Virtual sound card (recommended): other apps send their sound in, it gets processed, then played. Kernel driver: captures other apps through the snd-aloop loopback device; that kernel module has to be loaded first.';
+      'Virtual sound card (recommended): other apps send their sound in, it gets processed, then played. Kernel driver: captures other apps through the snd-aloop loopback device; that kernel module has to be loaded first.';
 
   @override
   String get linuxDriverMissingHint =>

@@ -2812,12 +2812,6 @@ abstract class AppLocalizations {
   /// **'System APO'**
   String get modeSysApo;
 
-  /// No description provided for @linuxModeSystem.
-  ///
-  /// In zh, this message translates to:
-  /// **'系统'**
-  String get linuxModeSystem;
-
   /// No description provided for @linuxModeVirtual.
   ///
   /// In zh, this message translates to:
@@ -2833,7 +2827,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'系统：只处理本软件里播放的声音。虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。'**
+  /// **'虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。'**
   String get linuxModeHint;
 
   /// No description provided for @linuxDriverMissingHint.

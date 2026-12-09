@@ -1504,9 +1504,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => 'システム';
-
-  @override
   String get linuxModeVirtual => '仮想サウンド';
 
   @override
@@ -1514,7 +1511,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'システム：このアプリ内の再生（ファイル/テスト音）をエンジン経由で出力します。他のアプリの音は取り込みません。仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。';
+      '仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。';
 
   @override
   String get linuxDriverMissingHint =>
