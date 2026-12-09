@@ -1548,6 +1548,7 @@ win_compat.cpp[IP5S]: F:Windows兼容层实现：模块加载等Win32细节的�
 plugin_format_driver.h[IE7T]: F:插件格式驱动接口：各格式（VST3/CLAP/VST2等）向宿主注册的统一驱动面 | R:code:engine/plugins/api/plugin_host.h | A:格式实现只经此接口接入，宿主不感知格式细节 | S:新增格式必须实现本接口，禁止在宿主层写格式分支
 plugin_host.h[IE8L]: F:定义插件扫描、实例生命周期、格式驱动、槽位同步原语与异步控制任务契约 | R:code:engine/plugins/driver/plugin_host_manager.cpp,code:engine/plugins/driver/inflight_guard.h | A:PluginSlot 含 RT/控制双在途计数、destroyPending、bypassReadyCv、controlExecMutex、remoteClientKind 与故障闩锁；管理器以每槽 lifecycle mutex 串行化挂载/卸载，并以 generation/applying 门控异步旁路和声道提示 | S:引擎与格式驱动唯一契约；RT 必须在实例解引用前增 inFlight；controlExecMutex 不得与 m_hostMutex 反向嵌套；旁路、提示或故障未就绪时 RT 保持有效旁路
 plugin_metadata_util.h[IE5T]: F:插件元数据填充原语：扫描与加载共用，只依赖PluginMetadata不依赖格式SDK | R:code:engine/plugins/api/plugin_host.h | A:保持格式无关，避免元数据逻辑在各格式驱动里复制 | S:-
+module_entry_session.h[LE7T]: F:插件模块级入口生命周期会话注册表：按规范化模块路径对CLAP entry init/deinit与VST3 InitDll/ExitDll做引用计数 | R:code:engine/plugins/formats/clap/clap_instance.cpp,code:engine/plugins/formats/vst3/vst3_instance.cpp | A:首个存活实例负责init、最后一个实例负责deinit；metadata探针经hasLiveSession在会话存活时跳过自身init/deinit | S:entry init/deinit是模块装载级调用，deinit后工厂永久作废（LSP纯探针实证），按实例配对调用会让同模块第3次加载起必失败；计数变更须在session->mutex下，init/deinit实际调用由格式层在共享泵线程完成
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/driver/===
 delay_line.h[KE5T]: F:插件延迟补偿延迟线：环形缓冲对齐各槽插件报告的延迟 | R:code:engine/plugins/driver/plugin_chain_component.cpp | A:只依赖标准库的纯数据结构，供链组件做延迟对齐 | S:RT路径使用，禁止分配
@@ -1566,9 +1567,9 @@ plugin_thread.h[IE6T]: F:插件宿主线程管理声明 | R:code:engine/plugins/
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/clap/===
 clap_driver.cpp[IE7S]: F:CLAP格式驱动：向宿主注册表登记CLAP扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
-clap_instance.cpp[IE7M]: F:CLAP插件实例：进程内加载、参数与音频处理调用 | R:code:engine/plugins/formats/clap/clap_instance.h | A:实例生命周期由宿主管理器调度 | S:CLAP音频端口port_type是const char*字段，name是定长数组，勿按函数误用；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），状态轮询路径绝不能等GUI窗口表锁，阻塞会连带卡死音频isolate
+clap_instance.cpp[IE7L]: F:CLAP插件实例：进程内加载、参数与音频处理调用 | R:code:engine/plugins/formats/clap/clap_instance.h | A:实例生命周期由宿主管理器调度 | S:CLAP音频端口port_type是const char*字段，name是定长数组，勿按函数误用；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），状态轮询绝不能等GUI窗口表锁，会连带卡死音频isolate；entry init/deinit走模块级会话，首个实例init、末个deinit，禁止按实例直调
 clap_instance.h[IE6T]: F:CLAP插件实例声明 | R:code:engine/plugins/formats/clap/clap_instance.cpp | A:与实现成对 | S:-
-clap_metadata.cpp[IE6S]: F:CLAP插件元数据探取：不实例化处理地读取描述信息 | R:code:engine/plugins/formats/clap/clap_metadata.h | A:经元数据填充原语产出统一PluginMetadata；位数判定与 VST2 对齐用 !=32 而非 ==64 | S:位数判据必须是「已知 32 位才拦」，写成 ==64 会把读不出位数的条目误判为 32 位
+clap_metadata.cpp[IE6S]: F:CLAP插件元数据探取：不实例化处理地读取描述信息 | R:code:engine/plugins/formats/clap/clap_metadata.h | A:经元数据填充原语产出统一PluginMetadata；位数判定与 VST2 对齐用 !=32 而非 ==64 | S:位数判据必须是「已知 32 位才拦」，写成 ==64 会把读不出位数的条目误判为 32 位；模块级入口会话存活时探针只读工厂描述符、不得自行init/deinit（deinit会毒化存活实例所属模块）
 clap_metadata.h[IE5T]: F:CLAP元数据探取声明 | R:code:engine/plugins/formats/clap/clap_metadata.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst2/===
@@ -1580,9 +1581,9 @@ vst2_metadata.h[IE5T]: F:VST2元数据探取声明 | R:code:engine/plugins/forma
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst3/===
 vst3_driver.cpp[IE7S]: F:VST3格式驱动：向宿主注册表登记VST3扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
-vst3_instance.cpp[IE8L]: F:VST3插件实例：组件与控制器加载、参数、状态与音频处理调用 | R:code:engine/plugins/formats/vst3/vst3_instance.h | A:实例生命周期由宿主管理器调度，故障由链组件逐槽隔离；ProcessContext的systemTime每512块与系统时钟重同步、块间按帧数外推，保持单调不回退 | S:VST3 SDK对象引用计数必须成对释放，泄漏会锁死插件模块卸载；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），同CLAP口径
+vst3_instance.cpp[IE8L]: F:VST3插件实例：组件与控制器加载、参数、状态与音频处理调用 | R:code:engine/plugins/formats/vst3/vst3_instance.h | A:实例生命周期由宿主管理器调度，故障由链组件逐槽隔离；ProcessContext的systemTime每512块与系统时钟重同步、块间按帧数外推，保持单调不回退 | S:VST3 SDK对象引用计数必须成对释放，泄漏会锁死插件模块卸载；isEditorOpen必须非阻塞（走isWindowAliveNonBlocking），同CLAP口径；InitDll/ExitDll走模块级会话（module_entry_session.h），首个实例init、末个实例exit，禁止按实例直调ExitDll
 vst3_instance.h[IE6T]: F:VST3插件实例声明 | R:code:engine/plugins/formats/vst3/vst3_instance.cpp | A:与实现成对 | S:-
-vst3_metadata.cpp[IE6M]: F:VST3插件元数据探取：经工厂类信息产出统一元数据 | R:code:engine/plugins/formats/vst3/vst3_metadata.h | A:经元数据填充原语产出统一PluginMetadata；厂商/类别/版本/子类别等SDK定长字段一律经boundedField有界读；位数判定用 !=32 与 VST2/CLAP 对齐 | S:SDK 定长字段未必 NUL 终止，直接当 C 串会溢出；位数判据写成 ==64 会把读数失败的条目误拦
+vst3_metadata.cpp[IE6M]: F:VST3插件元数据探取：经工厂类信息产出统一元数据 | R:code:engine/plugins/formats/vst3/vst3_metadata.h | A:经元数据填充原语产出统一PluginMetadata；厂商/类别/版本/子类别等SDK定长字段一律经boundedField有界读；位数判定用 !=32 与 VST2/CLAP 对齐 | S:SDK 定长字段未必 NUL 终止，直接当 C 串会溢出；位数判据写成 ==64 会把读数失败的条目误拦；模块级入口会话存活时探针跳过InitDll/ExitDll、只读类信息
 vst3_metadata.h[IE5T]: F:VST3元数据探取声明 | R:code:engine/plugins/formats/vst3/vst3_metadata.cpp | A:与实现成对 | S:-
 vst3_query.h[IE5T]: F:VST3查询辅助：类信息与接口查询的共用工具 | R:code:engine/plugins/formats/vst3/vst3_metadata.cpp | A:供metadata与instance共用 | S:-
 
