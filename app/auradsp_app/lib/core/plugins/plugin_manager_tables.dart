@@ -247,14 +247,21 @@ extension PluginManagerTables on PluginManager {
   void _journalPluginLoading(PluginMetadata meta) {
     try {
       final path = PluginManager._loadJournalFile().path;
+      final now = DateTime.now().millisecondsSinceEpoch;
       final entry = {
         'path': meta.path,
         // P3：记下 id，崩溃后登记才能精确到"包里的哪一个"，而不是整包。
         'id': meta.id,
         'name': meta.name,
-        'loadedAt': DateTime.now().millisecondsSinceEpoch,
+        'loadedAt': now,
+        // 归属标记（2026-12-09）：journal 是全机共享文件，双开时另一个
+        // 实例启动会把「正在正常加载」的条目误认领成崩溃。pid+beat 让
+        // 认领方能区分「活进程的在途日志」与「死进程的残留」。
+        'pid': pid,
+        'beat': now,
       };
       DocumentStore.writeJson(path, [entry]);
+      _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
     }
@@ -403,13 +410,73 @@ extension PluginManagerTables on PluginManager {
     _notify();
   }
 
-  /// 挂载完成（成功或返回错误码）：清除在途挂载日志
+  /// 挂载完成（成功或返回错误码）：清除在途挂载日志。
+  /// 只删自己写的条目：双开时另一实例的在途日志不归本进程收尾。
   void _journalPluginLoaded(String path) {
     try {
       final jPath = PluginManager._loadJournalFile().path;
+      final j = DocumentStore.readJsonList(jPath);
+      if (j != null) {
+        final foreignLive = j.any(
+          (e) => e is Map && _journalEntryForeignLive(e),
+        );
+        if (foreignLive) return; // 别人的在途日志，留给其主人处理
+      }
       DocumentStore.delete(jPath);
     } catch (e, st) {
       swallow(e, st);
+    }
+  }
+
+  /// journal 条目是否属于「另一个还活着的进程」：pid 不是本进程且
+  /// 心跳新鲜（<10s）。无 pid/beat 的旧格式条目一律按死进程残留处理，
+  /// 保持旧行为（真崩溃残留必须能被认领）。
+  bool _journalEntryForeignLive(Map e) {
+    final p = e['pid'];
+    final b = e['beat'];
+    if (p is! int || p == pid || b is! int) return false;
+    return DateTime.now().millisecondsSinceEpoch - b < 10000;
+  }
+
+  /// 心跳定时器：在途/打开日志存在期间每 2s 刷新自己条目的 beat，
+  /// 让并发实例的启动认领能把本进程认作活进程。两份日志都无本进程
+  /// 条目时自停。
+  void _startJournalBeatTimerIfNeeded() {
+    if (_journalBeatTimer != null) return;
+    _journalBeatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      var anyOwn = false;
+      anyOwn = _beatJournalFile(PluginManager._loadJournalFile().path) || anyOwn;
+      anyOwn =
+          _beatJournalFile(PluginManager._editorJournalFile().path) || anyOwn;
+      if (!anyOwn) {
+        _journalBeatTimer?.cancel();
+        _journalBeatTimer = null;
+      }
+    });
+  }
+
+  /// 刷新一份 journal 文件里本进程条目的 beat；返回是否还有本进程条目。
+  bool _beatJournalFile(String path) {
+    try {
+      final j = DocumentStore.readJsonList(path);
+      if (j == null) return false;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      var own = false;
+      var changed = false;
+      for (final e in j) {
+        if (e is Map && e['pid'] == pid) {
+          own = true;
+          if (e['beat'] != now) {
+            e['beat'] = now;
+            changed = true;
+          }
+        }
+      }
+      if (changed) DocumentStore.writeJson(path, j);
+      return own;
+    } catch (e, st) {
+      swallow(e, st);
+      return false;
     }
   }
 
@@ -426,14 +493,19 @@ extension PluginManagerTables on PluginManager {
         DocumentStore.readJsonList(path) ?? const <dynamic>[],
       );
       existing.removeWhere((e) => e is Map && e['path'] == meta.path);
+      final now = DateTime.now().millisecondsSinceEpoch;
       existing.add({
         'path': meta.path,
         'name': meta.name,
-        'openedAt': DateTime.now().millisecondsSinceEpoch,
+        'openedAt': now,
+        // 归属标记：同 load journal，防并发实例误认领（见 _journalPluginLoading）。
+        'pid': pid,
+        'beat': now,
       });
       DocumentStore.writeJson(path, existing);
       // 写入日志后确保清扫定时器已激活
       _startJournalTimerIfNeeded();
+      _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
     }
@@ -452,6 +524,8 @@ extension PluginManagerTables on PluginManager {
       final now = DateTime.now().millisecondsSinceEpoch;
       final alive = j.where((e) {
         if (e is! Map) return false;
+        // 并发实例的在途条目（心跳新鲜）不归本进程清扫，哪怕已过健康期。
+        if (_journalEntryForeignLive(e)) return true;
         final t = e['openedAt'];
         return t is int && (now - t) < PluginManager.kOpenHealthyMs;
       }).toList();
@@ -475,8 +549,14 @@ extension PluginManagerTables on PluginManager {
       final loadPath = PluginManager._loadJournalFile().path;
       final j = DocumentStore.readJsonList(loadPath);
       if (j != null) {
+        final liveRemainder = <dynamic>[];
         for (final e in j) {
           if (e is! Map) continue;
+          // 并发活进程的在途加载不是崩溃：不认领、原样留档给其主人。
+          if (_journalEntryForeignLive(e)) {
+            liveRemainder.add(e);
+            continue;
+          }
           final jPath = (e['path'] as String?)?.trim() ?? '';
           if (jPath.isNotEmpty) {
             // P3：journal 有 path（新记录还带 id）→ 记精确条目，
@@ -502,7 +582,11 @@ extension PluginManagerTables on PluginManager {
             );
           }
         }
-        DocumentStore.delete(loadPath);
+        if (liveRemainder.isNotEmpty) {
+          DocumentStore.writeJson(loadPath, liveRemainder);
+        } else {
+          DocumentStore.delete(loadPath);
+        }
       }
     } catch (e, st) {
       swallow(e, st);
@@ -541,12 +625,22 @@ extension PluginManagerTables on PluginManager {
         DocumentStore.delete(path);
         return;
       }
+      final liveRemainder = <dynamic>[];
       for (final e in j) {
         if (e is! Map) continue;
+        // 并发活进程正开着的编辑器不是崩溃：不认领、原样留档。
+        if (_journalEntryForeignLive(e)) {
+          liveRemainder.add(e);
+          continue;
+        }
         final p = _crashPattern(e['name'] as String?, e['path'] as String?);
         if (p != null && p.isNotEmpty) crashed.add(p);
       }
-      DocumentStore.delete(path);
+      if (liveRemainder.isNotEmpty) {
+        DocumentStore.writeJson(path, liveRemainder);
+      } else {
+        DocumentStore.delete(path);
+      }
     } catch (e, st) {
       swallow(e, st);
     }

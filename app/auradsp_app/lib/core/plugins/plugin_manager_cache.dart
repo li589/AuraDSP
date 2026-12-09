@@ -43,7 +43,7 @@ extension PluginManagerCache on PluginManager {
         .where(
           (p) =>
               p.path.isNotEmpty &&
-              File(p.path).existsSync() &&
+              pluginPathExists(p.path) &&
               seen.add(pluginCacheKey(p)),
         )
         .toList();

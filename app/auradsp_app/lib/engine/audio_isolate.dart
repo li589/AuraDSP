@@ -144,6 +144,63 @@ const int _kPluginSlots = 4;
   }
 }
 
+/// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
+/// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
+/// 时可达秒级），直接在音频 isolate 的事件循环上执行会冻住音频泵 →
+/// 设备欠载 → 用户听到的「加载/开 UI 时卡顿」。本函数在一次性 worker
+/// isolate 里执行同一批 FFI：引擎句柄按地址传入（原生侧调用自带同步，
+/// 多线程进入安全；重活本就落在引擎控制/泵线程），结果以可发送的
+/// Map 回传。音频 isolate 只 await 结果，事件循环全程让给泵。
+Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
+  try {
+    final l = AuraDspLib.load();
+    final h = Pointer<Void>.fromAddress(args['handle'] as int);
+    final slot = (args['slot'] as int?) ?? 0;
+    switch (args['op'] as String) {
+      case 'probe':
+        final r = probePluginPath(l, h, args['path'] as String);
+        return {'ok': r.ok, 'plugins': r.plugins, 'err': r.err};
+      case 'showEditor':
+        return {
+          'rc': AuraDspLib.pluginSlotShowEditorWrap(
+            l,
+            h,
+            slot,
+            title: (args['title'] as String?) ?? '',
+          ),
+        };
+      case 'closeEditor':
+        return {'rc': AuraDspLib.pluginSlotCloseEditorWrap(l, h, slot)};
+      case 'savePreset':
+        return {
+          'rc': AuraDspLib.pluginSlotSavePresetWrap(
+            l,
+            h,
+            slot,
+            args['path'] as String,
+          ),
+        };
+      case 'loadPreset':
+        final rc = AuraDspLib.pluginSlotLoadPresetWrap(
+          l,
+          h,
+          slot,
+          args['path'] as String,
+        );
+        return {
+          'rc': rc,
+          'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+        };
+    }
+    return {'err': 'unknown-op'};
+  } catch (e) {
+    return {'err': 'worker-exception: $e'};
+  }
+}
+
+Future<Map<String, Object?>> _pluginFfiOffThread(Map<String, Object?> args) =>
+    Isolate.run(() => _pluginFfiWorker(args));
+
 void audioIsolateMain(Map<String, dynamic> cfg) {
   // 日志按 isolate 分文件（debug_log.dart 文件头 2026-11-10 更正）：
   // 本 isolate 的 dbgLog 写 auradsp_debug_iso.log，与 UI isolate
@@ -1234,12 +1291,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     'apotarget',
   };
 
-  fromMain.listen((raw) {
+  fromMain.listen((raw) async {
     final m = raw as Map;
     if (vizProducerCommands.contains(m['cmd'])) {
       // 与下方生产者拆装同一次 isolate 回调原子生效；Timer 只能在命令
       // 之间运行，旧泵不可能在代际提前更新后盖出新代际帧。
       vizGeneration = (m['generation'] as num?)?.toInt() ?? vizGeneration;
+    }
+    if (m['cmd'] == 'pluginSlotLoad' && lib != null && handle != null) {
+      // 加载预检离线程（2026-12-09 ③）：probePluginPath 是同步宿主往返，
+      // 在事件循环上跑会冻住音频泵。先在 worker isolate 里跑完，结果塞
+      // 回命令图，case 内优先消费（缺失时仍回落同步预检，保持语义）。
+      try {
+        final r = await _pluginFfiOffThread({
+          'op': 'probe',
+          'handle': handle!.address,
+          'path': m['path'] as String,
+        });
+        m['_probeOk'] = r['ok'];
+        m['_probePlugins'] = r['plugins'];
+        m['_probeErr'] = r['err'];
+      } catch (e) {
+        m['_probeOk'] = false;
+        m['_probePlugins'] = const <dynamic>[];
+        m['_probeErr'] = 'probe-exception: $e';
+      }
     }
     // 命令轨迹（采样）：完整命令流对排障有用，但每帧一条会淹没日志
     if (logCmd.shouldLog) {
@@ -2602,7 +2678,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
              * 同一个 id 选择规则。 */
             final l = lib;
             final h = handle;
-            final probe = (l != null && h != null)
+            // 预检结果优先消费 listen 入口在 worker isolate 预跑的那份；
+            // 没有预跑结果（引擎未就绪等）才回落同步预检。
+            final probe = (m['_probeOk'] is bool)
+                ? (
+                    ok: m['_probeOk'] as bool,
+                    plugins:
+                        (m['_probePlugins'] as List?)?.cast<dynamic>() ??
+                        const <dynamic>[],
+                    err: (m['_probeErr'] as String?) ?? '',
+                  )
+                : (l != null && h != null)
                 ? probePluginPath(l, h, path)
                 : (
                     ok: false,
@@ -2931,18 +3017,33 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotShowEditorWrap(
-                lib,
-                handle,
-                slot,
-                title: title,
+              // 离线程（2026-12-09 ③）：编辑器创建是数百 ms 级同步调用，
+              // 在事件循环上跑会冻住音频泵。结果事件在 worker 完成时回发。
+              final hAddr = handle!.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'showEditor',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'title': title,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotEditorResult',
+                    'slot': slot,
+                    'action': 'show',
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: showEditor offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotEditorResult',
+                      'slot': slot,
+                      'action': 'show',
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'show',
-                'rc': rc,
-              });
             }
             break;
           }
@@ -2961,17 +3062,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotCloseEditorWrap(
-                lib,
-                handle,
-                slot,
+              // 离线程（2026-12-09 ③）：同 showEditor，关闭走 worker。
+              final hAddr = handle!.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'closeEditor',
+                  'handle': hAddr,
+                  'slot': slot,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotEditorResult',
+                    'slot': slot,
+                    'action': 'close',
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: closeEditor offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotEditorResult',
+                      'slot': slot,
+                      'action': 'close',
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'close',
-                'rc': rc,
-              });
             }
             break;
           }
@@ -3090,18 +3205,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                lib,
-                handle,
-                slot,
-                path,
+              // 离线程（2026-12-09 ③）：状态抓取慢时不冻音频泵。
+              final hAddr = handle!.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'savePreset',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'path': path,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotPresetSaved',
+                    'slot': slot,
+                    'path': path,
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: savePreset offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotPresetSaved',
+                      'slot': slot,
+                      'path': path,
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotPresetSaved',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-              });
             }
             break;
           }
@@ -3134,19 +3263,34 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotLoadPresetWrap(
-                lib,
-                handle,
-                slot,
-                path,
+              // 离线程（2026-12-09 ③）：状态应用+回读都走 worker。
+              final hAddr = handle!.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'loadPreset',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'path': path,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotPresetLoaded',
+                    'slot': slot,
+                    'path': path,
+                    'rc': (r['rc'] as int?) ?? 0,
+                    'status': (r['status'] as String?) ?? '{}',
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: loadPreset offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotPresetLoaded',
+                      'slot': slot,
+                      'path': path,
+                      'rc': 0,
+                      'status': '{}',
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotPresetLoaded',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-                'status': AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot),
-              });
             }
             break;
           }

@@ -8,7 +8,7 @@ extension PluginManagerEvents on PluginManager {
   /// 旧文案把 rc/slot 抛给用户却永远只能显示 "rc=0"，等于什么都没说。
   String _describeLoadFailure(String path) {
     final name = path.split(RegExp(r'[\\/]')).last;
-    if (!File(path).existsSync()) {
+    if (!pluginPathExists(path)) {
       return '插件文件不存在或已被移动：$name。'
           '请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。';
     }
