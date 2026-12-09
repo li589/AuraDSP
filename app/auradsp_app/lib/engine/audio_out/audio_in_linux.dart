@@ -9,7 +9,9 @@
 //   - read 阻塞至采满请求帧数（fragsize 钳制单次等待，泵由采集驱动）；
 //   - 失败抛 StateError（pa_strerror 文案），由上层 PulseCaptureSource
 //     吞掉转静音并标记失效（采集断了不该掀翻整个泵，与输出侧降级同口径）；
-//   - 采样率/声道与输出侧同口径：FLOAT32LE / 2 声道 / 流率协商。
+//   - 采样率/声道与输出侧同口径：FLOAT32LE / 流率协商；声道默认 2，
+//     virtual 多声道时由控制器按引擎工作宽传入（开流显式传引擎序
+//     channel map，与输出侧 LNX-REV-04 同表）。
 import '../../core/error_sink.dart';
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -44,6 +46,10 @@ class PulseAudioIn {
   String device = '';
   int sampleRate = 0;
 
+  /// 本流声道数（open 时定死）：read 的样本步长与上层 raw 直通都
+  /// 按它解释。默认 2（driver 模式与历史行为不变）。
+  int channels = 2;
+
   bool get isOpen => _stream != nullptr;
 
   void _loadLibs() {
@@ -67,26 +73,31 @@ class PulseAudioIn {
 
   /// 打开对 [device] 源的采集流（device 为 PA 源名，如
   /// `auradsp_virtual.monitor` 或 snd-aloop 的 alsa_input 源名）。
-  void open({required String device, int rate = 48000}) {
+  /// [channels] 归一 {2,4,6,8}；大于 2 时显式传引擎序 channel map
+  /// 开流（源布局与引擎解释逐位对齐，不靠服务端默认序猜测）。
+  void open({required String device, int rate = 48000, int channels = 2}) {
     close();
     _loadLibs();
+    final ch = normEngineChannels(channels);
     final spec = malloc<PaSampleSpec>();
     spec.ref.format = paSampleFloat32Le;
     spec.ref.rate = rate;
-    spec.ref.channels = 2;
+    spec.ref.channels = ch;
     final attr = malloc<PaBufferAttr>();
     attr.ref.maxlength = 0xFFFFFFFF;
     attr.ref.tlength = 0xFFFFFFFF;
     attr.ref.prebuf = 0xFFFFFFFF;
     attr.ref.minreq = 0xFFFFFFFF;
-    attr.ref.fragsize = fragmentFrames * 2 * 4;
+    attr.ref.fragsize = fragmentFrames * ch * 4;
     final name = 'AuraDSP'.toNativeUtf8();
     final streamName = 'Effects Capture'.toNativeUtf8();
     final dev = device.toNativeUtf8();
     final pErr = malloc<Int32>();
+    final cmap = ch > 2 ? malloc<PaChannelMap>() : null;
+    if (cmap != null) fillEngineChannelMap(cmap, ch);
     try {
       final s = _new(nullptr, name, paStreamRecord, dev, streamName, spec,
-          nullptr, attr, pErr);
+          cmap?.cast() ?? nullptr, attr, pErr);
       if (s == nullptr) {
         throw StateError(
             'pa_simple_new(record $device) failed: ${_errorText(pErr.value)}');
@@ -99,32 +110,35 @@ class PulseAudioIn {
       malloc.free(streamName);
       malloc.free(dev);
       malloc.free(pErr);
+      if (cmap != null) malloc.free(cmap);
     }
     this.device = device;
     sampleRate = rate;
-    dbgLog('PULSE-IN open: device=$device rate=$rate');
+    this.channels = ch;
+    dbgLog('PULSE-IN open: device=$device rate=$rate ch=$ch');
   }
 
-  /// 阻塞读满 [frames] 帧交织立体声到 [out]（长度至少 frames*2）。
+  /// 阻塞读满 [frames] 帧交织样本到 [out]（长度至少 frames*channels，
+  /// 声道序为开流时的引擎序）。
   void read(Float32List out, int frames) {
     if (_stream == nullptr) throw StateError('PulseAudioIn.read before open');
     if (frames <= 0) return;
     if (_stage == null || _stageFrames < frames) {
       if (_stage != null) malloc.free(_stage!);
-      _stage = malloc<Float>(frames * 2);
+      _stage = malloc<Float>(frames * channels);
       _stageFrames = frames;
     }
     final stage = _stage!;
     final pErr = malloc<Int32>();
     try {
-      final rc = _read(_stream, stage.cast(), frames * 2 * 4, pErr);
+      final rc = _read(_stream, stage.cast(), frames * channels * 4, pErr);
       if (rc < 0) {
         throw StateError('pa_simple_read failed: ${_errorText(pErr.value)}');
       }
     } finally {
       malloc.free(pErr);
     }
-    for (var i = 0; i < frames * 2; i++) {
+    for (var i = 0; i < frames * channels; i++) {
       out[i] = stage[i];
     }
   }

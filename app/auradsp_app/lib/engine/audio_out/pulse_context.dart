@@ -20,6 +20,7 @@ import 'package:ffi/ffi.dart';
 
 import '../debug_log.dart';
 import '../native_library_loader.dart';
+import 'pulse_simple_ffi.dart';
 
 /* ---------------- 纯逻辑（可单测） ---------------- */
 
@@ -50,6 +51,23 @@ String? pickLoopbackSource(Iterable<String> sources) {
     if (n.toLowerCase().endsWith('.monitor')) return n;
   }
   return fallback;
+}
+
+/// module-null-sink 的模块参数串（纯逻辑，可单测）。
+///
+/// 宽度跟随（2026-12-09）：[channels] 归一到 {2,4,6,8}；大于 2 时
+/// 带 channels + channel_map（引擎序名称表，与开流侧
+/// engineChannelPositions 逐位对应），让虚拟 sink 真能承接多声道
+/// 输入——不带参数时服务端默认只建 2 声道，7.1 在入口即被折掉。
+/// 2 声道保持历史参数串逐字不变（描述仍是无空格 token，见
+/// virtualSinkDescription 的实测注记）。
+String virtualSinkModuleArgs(int channels) {
+  final ch = normEngineChannels(channels);
+  final base = 'sink_name=${PulseContextService.virtualSinkName} '
+      'sink_properties=device.description='
+      '${PulseContextService.virtualSinkDescription}';
+  if (ch <= 2) return base;
+  return '$base channels=$ch channel_map=${engineChannelMapArg(ch)}';
 }
 
 /* ---------------- pa_context FFI ---------------- */
@@ -561,6 +579,11 @@ class PulseContextService {
   /// module-null-sink 并复查。返回最终是否存在。
   int? _lastLoadedVirtualModuleIdx;
 
+  /// 当前在服虚拟 sink 的声道宽度（ensureVirtualSink 成功后记下；
+  /// 卸载后归 0=未建）。宽度变化重建的判据在控制器侧，本类只记账。
+  int _virtualSinkChannels = 0;
+  int get virtualSinkChannels => _virtualSinkChannels;
+
   /// 在既有会话里收集可能属于 auradsp_virtual 的 module-null-sink 模块索引。
   List<int> _collectResidualModuleIndices(_Session session) {
     final indices = <int>[];
@@ -648,6 +671,7 @@ class PulseContextService {
           }
         }
         _lastLoadedVirtualModuleIdx = null;
+        _virtualSinkChannels = 0;
       } finally {
         session.close();
       }
@@ -659,7 +683,10 @@ class PulseContextService {
   /// 确保虚拟 sink 存在：
   /// DRV-01 规则：安装前如果发现有驱动残留（已有 auradsp_virtual 模块或 sink），
   /// 自动卸载后重装，确保虚拟声卡干净。
-  bool ensureVirtualSink() {
+  /// [channels] = 期望宽度（归一 {2,4,6,8}）：sink 按引擎工作声道
+  /// 跟随建成（2026-12-09），多声道输入不再在入口被服务端折成 2。
+  bool ensureVirtualSink({int channels = 2}) {
+    final wantCh = normEngineChannels(channels);
     final session = _Session(_lib)..open();
     try {
       // 1. 安装前如果发现有驱动残留，自动卸载
@@ -689,9 +716,7 @@ class PulseContextService {
         doneCell.value = 1;
       });
       final modName = 'module-null-sink'.toNativeUtf8();
-      final modArgs =
-          'sink_name=$virtualSinkName sink_properties=device.description=$virtualSinkDescription'
-              .toNativeUtf8();
+      final modArgs = virtualSinkModuleArgs(wantCh).toNativeUtf8();
       try {
         final op = _lib.contextLoadModule(
             session.context, modName, modArgs, cb.nativeFunction, nullptr);
@@ -710,7 +735,13 @@ class PulseContextService {
       }
 
       // 3. 复查并返回最终 sink 是否存在
-      return _collectNames(session, sinks: true).contains(virtualSinkName);
+      final present =
+          _collectNames(session, sinks: true).contains(virtualSinkName);
+      _virtualSinkChannels = present ? wantCh : 0;
+      if (present) {
+        dbgLog('PULSE virtual sink ready: ch=$wantCh');
+      }
+      return present;
     } catch (e, st) {
       swallow(e, st);
       return false;

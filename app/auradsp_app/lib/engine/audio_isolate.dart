@@ -28,6 +28,7 @@ import 'audio_out/audio_in_alsa.dart';
 import 'audio_out/audio_in_linux.dart';
 import 'audio_out/out_recovery.dart';
 import 'audio_out/pulse_context.dart';
+import 'audio_out/pulse_simple_ffi.dart';
 import 'audio_vbridge.dart';
 import 'audio_abridge.dart';
 import 'audio_vaio_bridge.dart';
@@ -434,6 +435,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     setSource: (s) => source = s,
     send: send,
     deviceRate: () => audioOut?.sampleRate ?? 48000,
+    engineChannels: () => engineChCount,
     alsaExpert: _cfgStr(cfg, 'linuxAudioBackend', 'pulse') == 'alsa',
     alsaCaptureDevice: _cfgStr(cfg, 'alsaCaptureDevice', ''),
   );
@@ -1348,6 +1350,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           );
           if (isCount && rc == Status.ok) {
             engineChCount = dispatchValue.toInt();
+          }
+          if (isCount) {
+            // Linux virtual 宽度跟随：工作宽变化时虚拟 sink 与采集
+            // 整管线重建（命令路径调用，非泵内；控制器内部对
+            // 非 virtual/未建成/同宽恒无操作，Windows 侧永不触达）。
+            linuxModes.onEngineChannelsChanged();
           }
           // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
           // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
@@ -2399,6 +2407,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // （sysapo 选中端点的 mix 声道数）；能力变化重派生效
           // 声道数（自动回退/回升）。
           updateCapabilityCh((m['ch'] as num?)?.toInt() ?? 8);
+          // 能力重派可能改了工作宽：Linux virtual sink 同步跟随。
+          linuxModes.onEngineChannelsChanged();
           break;
         case 'enginevalues':
           {

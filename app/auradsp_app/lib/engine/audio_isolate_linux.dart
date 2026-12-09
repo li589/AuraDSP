@@ -27,11 +27,17 @@ abstract class LinuxCaptureSource implements Source {
 /// 采集型 Source：把 PulseAudioIn 的阻塞读适配到泵的 fill 契约。
 /// 采集失败（源消失/服务端重启）→ 本源失效，后续 fill 恒静音并只记
 /// 一次日志；模式重选会重建本对象。
-class PulseCaptureSource implements LinuxCaptureSource {
+///
+/// 多声道（2026-12-09）：开流宽度 >2 时同时实现 RawMultichannelSource，
+/// 泵可把真实 N 声道直送引擎（与 Windows 捕获源同契约）；立体声
+/// fill 仍恒可用——从 raw 帧取 FL/FR 两声道（与 Windows 捕获源的
+/// fold 口径一致，不做下混合成）。
+class PulseCaptureSource implements LinuxCaptureSource, RawMultichannelSource {
   PulseCaptureSource(this._input);
 
   final PulseAudioIn _input;
   bool _failed = false;
+  Float32List? _foldScratch;
 
   /// 首次失败时的一次性回调（控制器据此回推 capture-lost 状态；
   /// 在泵的 fill 内触发，只许做轻量发送，不得阻塞，见控制器注释）。
@@ -43,6 +49,20 @@ class PulseCaptureSource implements LinuxCaptureSource {
   bool get failed => _failed;
 
   @override
+  int get rawCh => _input.channels;
+  @override
+  bool get hasRaw => rawCh > 2;
+
+  void _fail(Object e, Float32List out, int samples) {
+    _failed = true;
+    dbgLog('PULSE-IN capture failed (silenced): $e');
+    onFailed?.call();
+    for (var i = 0; i < samples && i < out.length; i++) {
+      out[i] = 0;
+    }
+  }
+
+  @override
   void fill(Float32List out, int frames, int deviceRate) {
     if (_failed) {
       for (var i = 0; i < frames * 2; i++) {
@@ -51,14 +71,40 @@ class PulseCaptureSource implements LinuxCaptureSource {
       return;
     }
     try {
-      _input.read(out, frames);
+      if (!hasRaw) {
+        _input.read(out, frames);
+        return;
+      }
+      // 多声道流的立体声 fold：整帧读入 scratch 后取 FL/FR。
+      final ch = rawCh;
+      var scratch = _foldScratch;
+      if (scratch == null || scratch.length < frames * ch) {
+        scratch = Float32List(frames * ch);
+        _foldScratch = scratch;
+      }
+      _input.read(scratch, frames);
+      for (var i = 0; i < frames; i++) {
+        out[i * 2] = scratch[i * ch];
+        out[i * 2 + 1] = scratch[i * ch + 1];
+      }
     } catch (e) {
-      _failed = true;
-      dbgLog('PULSE-IN capture failed (silenced): $e');
-      onFailed?.call();
-      for (var i = 0; i < frames * 2; i++) {
+      _fail(e, out, frames * 2);
+    }
+  }
+
+  @override
+  void fillRaw(Float32List out, int frames, int deviceRate) {
+    final ch = rawCh;
+    if (_failed) {
+      for (var i = 0; i < frames * ch && i < out.length; i++) {
         out[i] = 0;
       }
+      return;
+    }
+    try {
+      _input.read(out, frames);
+    } catch (e) {
+      _fail(e, out, frames * ch);
     }
   }
 
@@ -120,6 +166,7 @@ class LinuxModeController {
     required this._setSource,
     required this._send,
     required this._deviceRate,
+    required this._engineChannels,
     this.alsaExpert = false,
     this.alsaCaptureDevice = '',
   });
@@ -129,6 +176,12 @@ class LinuxModeController {
   final void Function(Source?) _setSource;
   final void Function(Map<String, dynamic>) _send;
   final int Function() _deviceRate;
+
+  /// 引擎当前工作声道（isolate 的 engineChCount：用户设置经输出
+  /// 能力钳制后的生效值）。virtual sink 与其 monitor 采集按它建宽
+  /// （2026-12-09 宽度跟随）；命令路径上宽度变化经
+  /// onEngineChannelsChanged 通知本控制器重建。
+  final int Function() _engineChannels;
 
   /// ALSA 专家模式（二期）：driver 模式的采集改走 ALSA 直连。
   /// 后端在 isolate 生成时定死（切换后端会重启 isolate），故为
@@ -176,7 +229,8 @@ class LinuxModeController {
 
   /// 挂 PA 采集。返回是否真挂上：用户源占用输入槽时不顶替，
   /// 记待挂后返回 false（用户源优先，2026-12-09）。
-  bool _attachCapture(String device) {
+  /// [channels] 为采集开流宽度（virtual 按 sink 宽度，其余默认 2）。
+  bool _attachCapture(String device, {int channels = 2}) {
     final occupying = _getSource();
     if (occupying != null && !identical(occupying, _capture)) {
       _captureDeferred = true;
@@ -187,7 +241,7 @@ class LinuxModeController {
     final current = _getSource();
     _savedSource = current; // 采集失败回退时恢复（一般为空槽）
     final input = PulseAudioIn();
-    input.open(device: device, rate: _deviceRate());
+    input.open(device: device, rate: _deviceRate(), channels: channels);
     final cap = PulseCaptureSource(input)..onFailed = _sendCaptureLost;
     _capture = cap;
     _setSource(cap);
@@ -346,6 +400,23 @@ class LinuxModeController {
     _send(_statusEvent());
   }
 
+  /// 引擎工作声道变化通知（isolate 命令路径调用：channels.count
+  /// 派发、chcap 能力重派之后）。virtual 管线已建成且新宽度与
+  /// sink 在服宽度不一致时整管线重建（sink 卸载重建 + 采集重挂）；
+  /// 其余情形（非 virtual / 未建成 / 同宽）恒无操作。不得在泵的
+  /// fill 路径调用——重建是阻塞 PA 会话。
+  void onEngineChannelsChanged() {
+    if (_mode != 'virtual') return;
+    final built = _service.virtualSinkChannels;
+    if (built == 0) return;
+    final want = normEngineChannels(_engineChannels());
+    if (want == built) return;
+    dbgLog('LINUXMODE virtual sink width follow: $built -> $want; '
+        'rebuilding pipeline');
+    _applyModeInner('virtual');
+    dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+  }
+
   /// 应用模式（'virtual' | 'driver'；其余值归一为 'virtual'——
   /// 状态层 normalize 已保证合法，isolate 侧只作兜底）。失败不抛：
   /// 以 linuxstatus 事件回推结果，让 UI 决定提示而非红屏。
@@ -398,7 +469,10 @@ class LinuxModeController {
           break;
         case 'virtual':
         default:
-          final ensured = _service.ensureVirtualSink();
+          // 宽度跟随：sink 与 monitor 采集都按引擎当前工作声道建，
+          // 7.1 输入不再在虚拟设备入口被折成立体声。
+          final width = normEngineChannels(_engineChannels());
+          final ensured = _service.ensureVirtualSink(channels: width);
           if (!ensured) {
             _service.unloadVirtualSink();
             _detachCapture(restoreSaved: true);
@@ -411,7 +485,8 @@ class LinuxModeController {
                 'output would feed back into capture');
           }
           _send(_statusEvent(
-              active: _attachCapture(PulseContextService.virtualMonitorName)));
+              active: _attachCapture(PulseContextService.virtualMonitorName,
+                  channels: width)));
           break;
       }
     } catch (e) {

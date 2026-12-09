@@ -70,6 +70,45 @@ const engineChannelPositions = <int, List<int>>{
   ],
 };
 
+/// 引擎序位置的 PA 名称表（与 [engineChannelPositions] 同序同宽）：
+/// module-null-sink 的 channel_map 模块参数只认名称串，建虚拟 sink
+/// 时用它把 sink 布局钉成引擎序（数值位置与名称必须逐位对应，
+/// 改一处必须同改另一处）。
+const engineChannelPositionNames = <int, List<String>>{
+  2: ['front-left', 'front-right'],
+  4: ['front-left', 'front-right', 'rear-left', 'rear-right'],
+  6: [
+    'front-left',
+    'front-right',
+    'front-center',
+    'lfe',
+    'side-left',
+    'side-right',
+  ],
+  8: [
+    'front-left',
+    'front-right',
+    'front-center',
+    'lfe',
+    'side-left',
+    'side-right',
+    'rear-left',
+    'rear-right',
+  ],
+};
+
+/// 宽度归一到引擎合法集 {2,4,6,8}（其余按 2，与全仓钳制口径一致）。
+int normEngineChannels(int channels) =>
+    (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
+
+/// [channels] 宽的 channel_map 模块参数值（逗号分隔的 PA 位置名，
+/// 引擎序）；2 声道返回空串（调用方据此省略参数、保持历史行为）。
+String engineChannelMapArg(int channels) {
+  final ch = normEngineChannels(channels);
+  if (ch <= 2) return '';
+  return engineChannelPositionNames[ch]!.join(',');
+}
+
 /// 把引擎序位置表填入原生 pa_channel_map。
 void fillEngineChannelMap(Pointer<PaChannelMap> out, int channels) {
   final positions =
