@@ -498,7 +498,17 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
      * 的加载宿主，或 deepScanHostEnabled() 允许的仅扫描实例——构造时已按
      * 开关决定 m_remoteClient 是否存在，这里不重复读 env）。位数未知 →
      * nullptr：宁可回退快扫，不做一次注定失败的 LoadLibrary。 */
-    const int bits = pluginBinaryBitness(utf8ToWide(binaryPath));
+    /* 2026-12-09 修复：bundle 路径（VST3 目录型）必须先经驱动
+     * resolveBinary 落到真实二进制再判位数——与 remoteClientFor 同口径。
+     * 旧实现直接拿目录路径读文件头，位数恒为未知 → 返回 nullptr →
+     * 预检/深扫对全部 VST3 恒报 host-unavailable（用户实测 VST3 展开与
+     * 加载预检全灭，引擎本体加载却正常，故障面只在分派层）。 */
+    std::string bin = binaryPath;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(binaryPath)) {
+        const std::string resolved = driver->resolveBinary(binaryPath);
+        if (!resolved.empty()) bin = resolved;
+    }
+    const int bits = pluginBinaryBitness(utf8ToWide(bin));
     if (bits == 32) {
         return m_remoteClientX86;
     }

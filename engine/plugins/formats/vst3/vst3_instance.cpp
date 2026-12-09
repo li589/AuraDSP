@@ -159,6 +159,12 @@ public:
     // whose latency changes via preset/parameter has no refresh
     // path short of reactivation (CLAP and VST2 both self-refresh).
     std::function<void(Steinberg::int32)> onRestartComponent;
+    // Set by the owning instance: GUI knob edits arrive here and MUST be
+    // recorded for delivery to the processor via process() parameter
+    // changes (VST3 hosting contract). Dropping them (the pre-2026-12-09
+    // stub) made every editor knob turn a no-op for the audio path.
+    std::function<void(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue)>
+        onPerformEdit;
     AuraComponentHandler2Impl m_handler2;
     AuraComponentHandler() {
         m_handler2.parent = this;
@@ -190,6 +196,7 @@ public:
         return Steinberg::kResultOk;
     }
     virtual Steinberg::tresult PLUGIN_API performEdit(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue valueNormalized) override {
+        if (onPerformEdit) onPerformEdit(id, valueNormalized);
         return Steinberg::kResultOk;
     }
     virtual Steinberg::tresult PLUGIN_API endEdit(Steinberg::Vst::ParamID id) override {
@@ -396,8 +403,21 @@ public:
     std::vector<FdEntry> m_fds;
     std::thread m_loopThread;
     std::atomic<bool> m_loopRunning{false};
+    /* 回调存活令牌（2026-12-09）：循环线程把 onTimer/onFDIsSet 以裸
+     * handler 指针投递到泵线程队列——stopLoop 只能阻止新投递，排队中
+     * 的任务在 view 释放后仍会执行、踩进已释放的插件对象（2026-12-09
+     * 16:00 孤儿回调 SIGSEGV 定罪链一支）。令牌随每轮 start 新建、
+     * stop 时先行作废，投递任务执行前验令牌，过期自弃。 */
+    std::shared_ptr<std::atomic<bool>> m_aliveToken;
 
     void stopLoop() {
+        {
+            std::lock_guard<std::mutex> lock(m_loopMutex);
+            if (m_aliveToken) {
+                m_aliveToken->store(false, std::memory_order_release);
+                m_aliveToken.reset();
+            }
+        }
         if (!m_loopRunning.exchange(false)) return;
         if (m_loopThread.joinable()) {
             m_loopThread.join();
@@ -411,7 +431,9 @@ public:
         if (m_loopRunning) return;
         if (m_timers.empty() && m_fds.empty()) return;
         m_loopRunning = true;
-        m_loopThread = std::thread([this]() {
+        auto token = std::make_shared<std::atomic<bool>>(true);
+        m_aliveToken = token;
+        m_loopThread = std::thread([this, token]() {
             while (m_loopRunning) {
                 std::vector<Steinberg::Linux::ITimerHandler*> dueTimers;
 #if !defined(_WIN32)
@@ -455,10 +477,12 @@ public:
 
                 for (auto* th : dueTimers) {
                     if (m_pump) {
-                        m_pump->postTask([th]() {
-                            try { th->onTimer(); } catch (...) {}
+                        m_pump->postTask([th, token]() {
+                            if (token->load(std::memory_order_acquire)) {
+                                try { th->onTimer(); } catch (...) {}
+                            }
                         });
-                    } else {
+                    } else if (token->load(std::memory_order_acquire)) {
                         try { th->onTimer(); } catch (...) {}
                     }
                 }
@@ -474,10 +498,12 @@ public:
                                 auto* eh = handlers[i];
                                 int fd = pfds[i].fd;
                                 if (m_pump) {
-                                    m_pump->postTask([eh, fd]() {
-                                        try { eh->onFDIsSet(fd); } catch (...) {}
+                                    m_pump->postTask([eh, fd, token]() {
+                                        if (token->load(std::memory_order_acquire)) {
+                                            try { eh->onFDIsSet(fd); } catch (...) {}
+                                        }
                                     });
-                                } else {
+                                } else if (token->load(std::memory_order_acquire)) {
                                     try { eh->onFDIsSet(fd); } catch (...) {}
                                 }
                             }
@@ -649,6 +675,94 @@ inline Steinberg::tresult PLUGIN_API AuraPlugInterfaceSupportImpl::queryInterfac
 
 // editorQuarantineMatch 与 auradsp_plugin_set_editor_quarantine_list 已提升至 plugin_host_manager.cpp 跨格式共享
 
+/* GUI 编辑回灌用的 IParameterChanges 实现（2026-12-09）：固定容量、
+ * 单点队列（偏移 0），实例复用同一对象逐块填充——RT 路径零分配。
+ * 引用计数沿本文件 AuraComponentHandler 的常数桩口径（对象生命周期
+ * 由实例持有，远长于单次 process() 调用）。 */
+class AuraParamValueQueue : public Steinberg::Vst::IParamValueQueue {
+public:
+    Steinberg::Vst::ParamID paramId = 0;
+    Steinberg::Vst::ParamValue value = 0.0;
+    bool used = false;
+
+    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID _iid, void** obj) override {
+        if (!obj) return Steinberg::kInvalidArgument;
+        if (std::memcmp(_iid, Steinberg::FUnknown::iid.toTUID(), sizeof(Steinberg::TUID)) == 0 ||
+            std::memcmp(_iid, Steinberg::Vst::IParamValueQueue::iid.toTUID(), sizeof(Steinberg::TUID)) == 0) {
+            *obj = static_cast<Steinberg::Vst::IParamValueQueue*>(this);
+            addRef();
+            return Steinberg::kResultOk;
+        }
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1000; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1000; }
+
+    Steinberg::Vst::ParamID PLUGIN_API getParameterId() override { return paramId; }
+    Steinberg::int32 PLUGIN_API getPointCount() override { return used ? 1 : 0; }
+    Steinberg::tresult PLUGIN_API getPoint(Steinberg::int32 index, Steinberg::int32& sampleOffset,
+                                           Steinberg::Vst::ParamValue& outValue) override {
+        if (!used || index != 0) return Steinberg::kInvalidArgument;
+        sampleOffset = 0;
+        outValue = value;
+        return Steinberg::kResultOk;
+    }
+    Steinberg::tresult PLUGIN_API addPoint(Steinberg::int32, Steinberg::Vst::ParamValue,
+                                           Steinberg::int32&) override {
+        return Steinberg::kResultFalse;  // 宿主侧只读队列
+    }
+};
+
+class AuraParamChanges : public Steinberg::Vst::IParameterChanges {
+public:
+    static constexpr int kMaxQueues = 256;
+    AuraParamValueQueue queues[kMaxQueues];
+    int count = 0;
+
+    void reset() {
+        count = 0;
+        for (int i = 0; i < kMaxQueues; ++i) queues[i].used = false;
+    }
+    bool add(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue v) {
+        if (count >= kMaxQueues) return false;
+        auto& q = queues[count++];
+        q.paramId = id;
+        q.value = v;
+        q.used = true;
+        return true;
+    }
+
+    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID _iid, void** obj) override {
+        if (!obj) return Steinberg::kInvalidArgument;
+        if (std::memcmp(_iid, Steinberg::FUnknown::iid.toTUID(), sizeof(Steinberg::TUID)) == 0 ||
+            std::memcmp(_iid, Steinberg::Vst::IParameterChanges::iid.toTUID(), sizeof(Steinberg::TUID)) == 0) {
+            *obj = static_cast<Steinberg::Vst::IParameterChanges*>(this);
+            addRef();
+            return Steinberg::kResultOk;
+        }
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    Steinberg::uint32 PLUGIN_API addRef() override { return 1000; }
+    Steinberg::uint32 PLUGIN_API release() override { return 1000; }
+
+    Steinberg::int32 PLUGIN_API getParameterCount() override { return count; }
+    Steinberg::Vst::IParamValueQueue* PLUGIN_API getParameterData(Steinberg::int32 index) override {
+        if (index < 0 || index >= count) return nullptr;
+        return &queues[index];
+    }
+    Steinberg::Vst::IParamValueQueue* PLUGIN_API addParameterData(
+            const Steinberg::Vst::ParamID& id, Steinberg::int32& index) override {
+        for (int i = 0; i < count; ++i) {
+            if (queues[i].paramId == id) { index = i; return &queues[i]; }
+        }
+        if (!add(id, 0.0)) { index = -1; return nullptr; }
+        index = count - 1;
+        return &queues[index];
+    }
+};
+
 class Vst3PluginInstance : public IPluginInstance {
 public:
     Vst3PluginInstance() {
@@ -656,6 +770,10 @@ public:
             if ((flags & Steinberg::Vst::kLatencyChanged) != 0 && m_processor) {
                 m_meta.latency = m_processor->getLatencySamples();
             }
+        };
+        m_componentHandler.onPerformEdit = [this](Steinberg::Vst::ParamID id,
+                                                  Steinberg::Vst::ParamValue v) {
+            recordGuiEdit(id, v);
         };
     }
     ~Vst3PluginInstance() override {
@@ -1307,6 +1425,103 @@ public:
         }
     }
 
+    /* GUI 编辑记账（插件 GUI 线程经 IComponentHandler::performEdit 调用，
+     * 2026-12-09）：VST3 契约里 GUI 改参必须由宿主记录并经 process() 的
+     * inputParameterChanges 回灌处理器——旧 performEdit 是空桩，编辑全被
+     * 丢弃，旋钮拧了听感不变（用户实测）。开放寻址小表 + seqlock，同 id
+     * 后写覆盖先写（手势合并），全程无堆分配。 */
+    void recordGuiEdit(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue v) {
+        const uint32_t key = id + 1;  // 0 = 空槽哨兵
+        if (key == 0) return;         // ParamID 溢出哨兵位，不记
+        const size_t home = (static_cast<size_t>(id) * 2654435761u >> 8) &
+                            (kGuiEditSlots - 1);
+        for (size_t i = 0; i < kGuiEditSlots; ++i) {
+            auto& s = m_guiEdits[(home + i) & (kGuiEditSlots - 1)];
+            uint32_t cur = s.key.load(std::memory_order_acquire);
+            if (cur == key) {
+                s.seq.fetch_add(1, std::memory_order_acq_rel);
+                s.value.store(v, std::memory_order_release);
+                s.seq.fetch_add(1, std::memory_order_release);
+                m_guiEditsPending.store(true, std::memory_order_release);
+                return;
+            }
+            if (cur == 0) {
+                uint32_t expected = 0;
+                if (s.key.compare_exchange_strong(expected, key,
+                                                  std::memory_order_acq_rel)) {
+                    s.seq.fetch_add(1, std::memory_order_acq_rel);
+                    s.value.store(v, std::memory_order_release);
+                    s.seq.fetch_add(1, std::memory_order_release);
+                    m_guiEditsPending.store(true, std::memory_order_release);
+                    return;
+                }
+                if (expected == key) continue;  // 竞态下同 id 已落槽，重走覆盖支
+            }
+        }
+        // 表满（256 个不同参数同时在途）丢弃本次：超人类手势上限。
+    }
+
+    /* process() 内消费（音频线程）：待回灌编辑组装进复用的
+     * m_paramChanges。返回非空 = 本块带参数变更下发。 */
+    Steinberg::Vst::IParameterChanges* drainGuiEdits() {
+        if (!m_guiEditsPending.load(std::memory_order_acquire)) return nullptr;
+        m_paramChanges.reset();
+        bool any = false;
+        bool leftPending = false;
+        for (size_t i = 0; i < kGuiEditSlots; ++i) {
+            auto& s = m_guiEdits[i];
+            const uint32_t k = s.key.load(std::memory_order_acquire);
+            if (k == 0) continue;
+            const uint64_t s1 = s.seq.load(std::memory_order_acquire);
+            if (s1 & 1) { leftPending = true; continue; }
+            const double v = s.value.load(std::memory_order_acquire);
+            if (s.seq.load(std::memory_order_acquire) != s1) {
+                leftPending = true;
+                continue;
+            }
+            if (m_paramChanges.add(k - 1, v)) {
+                any = true;
+                s.seq.fetch_add(1, std::memory_order_acq_rel);
+                s.key.store(0, std::memory_order_release);
+                s.seq.fetch_add(1, std::memory_order_acq_rel);
+            } else {
+                leftPending = true;  // 队列满，下块继续
+            }
+        }
+        if (!leftPending) m_guiEditsPending.store(false, std::memory_order_release);
+        return any ? static_cast<Steinberg::Vst::IParameterChanges*>(&m_paramChanges)
+                   : nullptr;
+    }
+
+    /* 影子/停播实例的编辑冲刷（2026-12-09）：编辑器隔离的影子实例没有
+     * 音频流驱动 process()，GUI 编辑永远停在待回灌表里，getState 存的
+     * 仍是旧值——回同步主实例后听感无变化（用户实测「旋钮无效」一支）。
+     * savePreset 前若本实例已 >250ms 没被外部 process() 驱动（影子恒
+     * 满足；主实例音频运行中恒不满足），就地以静音块跑两块 process()
+     * 把编辑灌进组件状态。仅在泵线程的 savePreset 任务内调用，与
+     * getState 同任务串行。 */
+    void flushGuiEditsIfIdle() {
+        if (!m_guiEditsPending.load(std::memory_order_acquire)) return;
+        const int64_t last = m_lastProcessMs.load(std::memory_order_acquire);
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (last != 0 && nowMs - last < 250) return;
+        if (!m_isActive.load(std::memory_order_acquire) || !m_processor) return;
+        const uint32_t frames = m_maxBlockSize > 0 ? m_maxBlockSize : 512;
+        std::vector<float> zeros(frames, 0.0f);
+        std::vector<float*> inPtrs;
+        std::vector<float*> outPtrs;
+        std::vector<std::vector<float>> outStore;
+        const int32_t inCh = (std::max)(m_inChannels, static_cast<int32_t>(1));
+        const int32_t outCh = (std::max)(m_outChannels, static_cast<int32_t>(1));
+        for (int32_t c = 0; c < inCh; ++c) inPtrs.push_back(zeros.data());
+        outStore.assign(static_cast<size_t>(outCh),
+                        std::vector<float>(frames, 0.0f));
+        for (auto& buf : outStore) outPtrs.push_back(buf.data());
+        process(inPtrs.data(), outPtrs.data(), frames);
+        process(inPtrs.data(), outPtrs.data(), frames);
+    }
+
     void process(float* const* inChannels, float* const* outChannels, uint32_t numFrames) override {
         if (numFrames == 0) return;
         if (!outChannels || !outChannels[0]) return;
@@ -1413,6 +1628,15 @@ public:
         }
         m_continuousTimeSamples += numFrames;
 
+        // 外部驱动时间戳（savePreset 冲刷判据：影子实例永不被驱动）。
+        m_lastProcessMs.store(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count(),
+            std::memory_order_relaxed);
+        // GUI 编辑回灌（2026-12-09）：performEdit 记账的参数变更随本块
+        // 下发处理器——此前恒传 nullptr，旋钮编辑永不进 DSP。
+        Steinberg::Vst::IParameterChanges* guiChanges = drainGuiEdits();
+
         Steinberg::Vst::ProcessData data = {};
         data.processMode = Steinberg::Vst::kRealtime;
         data.symbolicSampleSize = Steinberg::Vst::kSample32;
@@ -1421,7 +1645,7 @@ public:
         data.numInputs = m_numInputBusses;
         data.outputs = m_outBusses.data();
         data.numOutputs = m_numOutputBusses;
-        data.inputParameterChanges = nullptr;
+        data.inputParameterChanges = guiChanges;
         data.outputParameterChanges = nullptr;
         data.inputEvents = nullptr;
         data.outputEvents = nullptr;
@@ -1754,6 +1978,13 @@ public:
 
     void closeEditor() override {
         AURADSP_DBG("[DBG VST3 closeEditor] enter");
+        /* 2026-12-09：先在调用线程停 run-loop 并作废回调令牌——即使随后
+         * 的泵任务超时、插件 teardown 卡死，循环线程也已停、排队中的
+         * onTimer/onFDIsSet 会凭令牌自弃，不再踩半拆除的 view（16:00
+         * 孤儿回调 SIGSEGV）；且窗口有了兜底关法，不再「卸载了 UI 还
+         * 留在桌面上」（用户实测）。stopLoop 幂等，泵任务内的二次调用
+         * 是空转。 */
+        m_plugFrame.stopLoop();
         if (!m_pump || !m_pump->isReady()) {
             m_editorOpen.store(false, std::memory_order_release);
             AURADSP_WARN("[DBG VST3 closeEditor] no plugin main thread; skip");
@@ -1763,6 +1994,20 @@ public:
         if (!done) {
             AURADSP_WARN("[DBG VST3 closeEditor] WARNING: close task timed out; abandoning instance");
             m_threadAbandoned.store(true, std::memory_order_release);
+            /* 兜底关窗：泵线程不应答时至少让窗口从用户眼前消失。
+             * POSIX 的 DestroyWindow 垫片可跨线程调用；Win32 跨线程
+             * DestroyWindow 无效，改投 WM_CLOSE——泵恢复后其 WndProc
+             * 会走 onEditorWmClose 正常收尾。view 的 removed()/release()
+             * 仍只在泵线程做（B3 纪律），本兜底不碰。 */
+            if (m_editorHwnd) {
+#if defined(_WIN32)
+                PostMessageW(m_editorHwnd, WM_CLOSE, 0, 0);
+#else
+                if (IsWindow(m_editorHwnd)) DestroyWindow(m_editorHwnd);
+#endif
+                m_editorHwnd = nullptr;
+            }
+            m_editorOpen.store(false, std::memory_order_release);
         }
     }
 
@@ -1811,6 +2056,8 @@ public:
         // getState 属插件 main 线程交互（B3：与 initialize/createView 同线程）。
         std::vector<uint8_t> data;
         bool got = m_pump->postTaskAndWait([&]() {
+            // 先冲刷未被音频驱动的 GUI 编辑（影子实例），再取状态。
+            flushGuiEditsIfIdle();
             auto stream = new Vst3MemoryStream();
             Steinberg::tresult res = m_component->getState(stream);
             if (res == Steinberg::kResultOk) data = stream->m_data;
@@ -1899,6 +2146,19 @@ private:
 
     AuraComponentHandler m_componentHandler;
     AuraHostApplication m_hostApp;
+
+    /* GUI 编辑回灌表（recordGuiEdit/drainGuiEdits/flushGuiEditsIfIdle 用，
+     * 2026-12-09）：开放寻址 + seqlock，key = ParamID+1（0 = 空槽）。 */
+    struct GuiEditSlot {
+        std::atomic<uint32_t> key{0};
+        std::atomic<uint64_t> seq{0};
+        std::atomic<double> value{0.0};
+    };
+    static constexpr size_t kGuiEditSlots = 256;
+    GuiEditSlot m_guiEdits[kGuiEditSlots];
+    std::atomic<bool> m_guiEditsPending{false};
+    AuraParamChanges m_paramChanges;
+    std::atomic<int64_t> m_lastProcessMs{0};
 
     PluginMetadata m_meta;
     bool m_isLoaded = false;
