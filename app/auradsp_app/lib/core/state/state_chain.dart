@@ -167,6 +167,7 @@ extension StateChain on AppModel {
       'convolver' => convEnabled,
       'ddc' => ddcOn,
       'liveprog' => lpEnabled,
+      'liveprogmc' => lpMcEnabled,
       'crossfeed' => xfeedOn,
       'stereo' => stereoOn,
       'reverb' => reverbPreset != -1,
@@ -177,6 +178,13 @@ extension StateChain on AppModel {
 
   /// 切换某个处理链 stage 的启用/旁路状态
   void toggleStage(String stageId) {
+    // system_fx：不可映射的 stage 已快照关闭，链序卡片不得把它们重新开启
+    // （细审 #13）。关闭方向放行——进入模式时的批量 suspend 依赖它。
+    if (systemFxMode &&
+        AudioAndroidState._systemFxBlockedStages.contains(stageId) &&
+        !isStageEnabled(stageId)) {
+      return;
+    }
     switch (stageId) {
       case 'tube':
         setInt('tube.enable', tubeOn ? 0 : 1);
@@ -216,6 +224,8 @@ extension StateChain on AppModel {
         setDdcEnabled(!ddcOn);
       case 'liveprog':
         setLiveprogEnabled(!lpEnabled);
+      case 'liveprogmc':
+        setLiveprogMcEnabled(!lpMcEnabled);
       case 'crossfeed':
         setInt('crossfeed.enable', xfeedOn ? 0 : 1);
       case 'stereo':
@@ -287,6 +297,13 @@ extension StateChain on AppModel {
   }
 
   void setLiveprogEnabled(bool on) {
+    // system_fx 不映射 LiveProg：页面开关与预设回放都不得把它重新打开
+    // （细审 #13）。预设 postApply 会先写字段再调本方法，这里统一矫正并下发 0。
+    if (on && systemFxMode) {
+      on = false;
+      postNotice('系统全局模式不支持 LiveProg，已保持关闭',
+          level: NoticeLevel.warning);
+    }
     lpEnabled = on;
     _notifyUi();
     _markSent(ParamId.lpEnable);
@@ -324,6 +341,11 @@ extension StateChain on AppModel {
   // ---- 多声道 Liveprog（liveprog.mc，方案 B） ----
 
   void setLiveprogMcEnabled(bool on) {
+    if (on && systemFxMode) {
+      on = false;
+      postNotice('系统全局模式不支持多声道 LiveProg，已保持关闭',
+          level: NoticeLevel.warning);
+    }
     lpMcEnabled = on;
     _notifyUi();
     _markSent(ParamId.lpMcEnable);

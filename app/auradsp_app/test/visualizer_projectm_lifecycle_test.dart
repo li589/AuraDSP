@@ -13,6 +13,7 @@ import 'package:auradsp_app/features/visualizer/plugins/projectm_bridge_contract
 import 'package:auradsp_app/features/visualizer/plugins/projectm_native_bridge.dart';
 import 'package:auradsp_app/features/visualizer_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:auradsp_app/ui/chrome.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +113,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 33));
     expect(fixture.bridge.renderCount, greaterThan(0));
+  });
+
+  testWidgets('ambient glow respects the appearance toggle on this page', (
+    tester,
+  ) async {
+    final fixture = await pumpPage(tester);
+    expect(find.byType(AmbientSpectrum), findsOneWidget,
+        reason: '默认开启时可视化页应带氛围层');
+
+    fixture.model.setAmbientOn(false);
+    await tester.pump();
+    expect(find.byType(AmbientSpectrum), findsNothing,
+        reason: '「频谱光晕」关闭后本页必须整层消失（此前只门控了主页）');
+
+    fixture.model.setAmbientOn(true);
+    await tester.pump();
+    expect(find.byType(AmbientSpectrum), findsOneWidget);
   });
 
   testWidgets('projectM follows window visibility and playback pause policy', (

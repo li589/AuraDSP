@@ -165,6 +165,8 @@
   "compHintTiming": "フィルター時定数の方式。トランジェントは微細なダイナミクスを保持、バランスは汎用、ゼロレイテンシはバッファ遅延なし。",
   "compBandsTitle": "帯域別ダイナミクス微調整（7 バンド）",
   "compHintBands": "7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。",
+  "compBandsFlatWarning": "全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。",
+  "compBandsRestoreDefault": "既定のバンドに戻す",
   "bandSub": "超低域",
   "bandLow": "低域",
   "bandLowMid": "中低域",
@@ -375,6 +377,32 @@
   "sampleRateFollowBridge": "ブリッジモードではVB/ASIOデバイスに追従。本選択は優先度として保存されるのみ（プロセス内モードへ戻すか次回起動時に適用）",
   "sampleRateFollowApo": "System APO モードではサンプルレートはエンドポイントのストリーム形式に従います（これはローカルチェーンの要求値です）",
   "channelsFollowApo": "System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません",
+  "sampleRatePinnedBySystem": "システムセッション実測：{rate} Hz · システムセッションが決定（現在は変更不可）",
+  "@sampleRatePinnedBySystem": {
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
+  "channelWidthPinnedBySystem": "幅はシステムセッションが決定します（現在 {count} チャンネル）",
+  "@channelWidthPinnedBySystem": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "channelModePendingHal": "システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます",
+  "sampleRatePinnedRebuilding": "新しいサンプルレートでシステムセッションを再構築しています…（{rate} Hz）",
+  "sampleRatePinnedBypassed": "バイパス中（{reason}）· セッション {rate} Hz",
+  "sessionReasonUnsupportedWidth": "この出力形式はまだ未対応",
+  "sessionReasonRateOutOfRange": "サンプルレートがエンジンの範囲外",
+  "sessionReasonEngineReject": "エンジンが未準備",
+  "sessionReasonGeometryMismatch": "チャンネル幅はその場では変更できません",
+  "sessionReasonUnspecified": "具体的な理由は未報告",
+  "channelWidthNotApplied": "幅は未適用：{reason}",
+  "sessionReplayFailedHint": "{n} 件のパラメータの再適用に失敗しました",
   "latencyLabel": "遅延",
   "latencyMs": "遅延 {n}ms",
   "latencyTip": "アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms",
@@ -565,10 +593,9 @@
   "sampleRate": "サンプルレート",
   "buffer": "バッファ",
   "modeSysApo": "System APO",
-  "linuxModeSystem": "システム",
   "linuxModeVirtual": "仮想サウンド",
   "linuxModeDriver": "カーネルドライバ",
-  "linuxModeHint": "システム：ローカル出力。仮想サウンド：他アプリの音声を AuraDSP 仮想デバイスへ入力。カーネルドライバ：snd-aloop ループバック経由で接続。",
+  "linuxModeHint": "仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。",
   "linuxDriverMissingHint": "snd-aloop カーネルモジュールが読み込まれていません。ターミナルで sudo modprobe snd-aloop index=2 enable=1 を実行してから、カーネルドライバモードを選び直してください。",
   "linuxVirtualReadyHint": "仮想デバイス auradsp_virtual の準備ができました。他アプリの出力デバイスでこれを選ぶと AuraDSP 経由になります。",
   "linuxCaptureInactiveHint": "キャプチャパイプラインが確立していません：PulseAudio サーバーが利用できないか、キャプチャソースがありません。",
@@ -581,6 +608,12 @@
   "linuxOutputToVirtualHint": "注意：システムのデフォルト出力が現在 auradsp_virtual のため、処理後の音声は仮想デバイスへ送られ、本機では聞こえません。システムのサウンド設定で実デバイスに戻すことをおすすめします。",
   "linuxOutputSink": "出力デバイス",
   "linuxOutputSinkDefault": "PulseAudio の既定出力",
+  "linuxSinkChannels": "システムのチャンネル構成",
+  "linuxSinkChannelsUnknown": "取得できません",
+  "linuxSinkChannelsDetail": "現在システムが提供する最大出力チャンネル数",
+  "linuxSinkChannelsStereoHint": "現在、システムから AuraDSP へステレオ（2.0）出力が提供されています。システムのサウンド設定または pavucontrol の「設定」タブで 5.1 / 7.1 プロファイルを確認してください。表示されない場合は、マルチチャンネル対応の HDMI / USB 音声機器が必要です。変更後に「更新」を押してください。",
+  "linuxRefresh": "更新",
+  "linuxSinkChannelsHint": "5.1 / 7.1 を使うには、システムのサウンド設定で現在の出力デバイスを対応する構成にします。KDE：システム設定 → オーディオ → 出力デバイス → プロファイル；GNOME：設定 → サウンド → 出力 → 構成；その他：pavucontrol の「設定」タブ。変更後ここに戻って「更新」を押し、下の「チャンネル」カードでチャンネル数を選択してください。",
   "linuxCaptureSource": "キャプチャ元",
   "linuxCaptureNone": "なし（このモードではキャプチャしません）",
   "linuxVirtualDevice": "仮想デバイス",
@@ -596,7 +629,7 @@
   "linuxAlsaCapDevice": "ALSA キャプチャデバイス",
   "linuxAlsaDeviceEdit": "編集",
   "linuxAlsaDeviceUnset": "default（未指定）",
-  "linuxAlsaExpertHint": "エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。",
+  "linuxAlsaExpertHint": "エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。",
   "asioDriver": "ASIO ドライバー",
   "asioBufSize": "バッファサイズ",
   "asioBufAuto": "自動（ドライバー推奨）",
@@ -902,6 +935,11 @@
   "eqBands": "{n}段",
   "eqFlat": "フラットリセット",
   "eqBypass": "バイパス",
+  "eqResetShort": "リセット",
+  "eqBypassShort": "バイパス",
+  "eqPresetLabel": "プリセット",
+  "eqTapEditHint": "スペクトルをタップして編集",
+  "eqEditDone": "完了",
   "eqQFactor": "Q値",
   "eqFilterType": "フィルター形式",
   "eqInterpolation": "補間アルゴリズム",
@@ -1358,6 +1396,35 @@
   "plugNoMatch": "検索・フィルター条件に合うプラグインがありません",
   "plugIncompatibleBadge": "32ビット非対応",
   "plugIncompatibleHint": "このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。",
+  "plugPlatformIncompatibleBadge": "{platform}版は非対応",
+  "@plugPlatformIncompatibleBadge": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "plugPlatformIncompatibleHint": "このプラグインは{platform}用のバイナリです。現在の{host}版では読み込めません。",
+  "@plugPlatformIncompatibleHint": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "plugUnreadableBadge": "読み込み不可",
+  "plugUnreadableHint": "バイナリ形式を認識できないか、ファイルが破損しています。",
+  "plugBundleContains": "{count}個",
+  "@plugBundleContains": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugSlotActive": "スロット{n}動作中",
   "plugSlotBypassed": "スロット {n} バイパス",
   "@plugSlotBypassed": {
@@ -1641,7 +1708,7 @@
   "plug32BitHint": "32ビットプラグイン（対応）",
   "ambient": "アンビエント背景",
   "ambientLabel": "スペクトルのグロー",
-  "ambientHint": "ホーム背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します",
+  "ambientHint": "ホームとビジュアライザー背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します",
   "apoEndpointSelectedTag": "選択中",
   "apoChannelsActual": "エンジン実効：{mode} · {fill}",
   "@apoChannelsActual": {

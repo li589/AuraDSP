@@ -271,9 +271,7 @@ class _AppShellState extends State<AppShell> {
         // 只允许在收起后仍能滑回的页面上隐藏。
         final remainsScrollable =
             n.metrics.maxScrollExtent > _kBottomNavH + _kBarShowDelta;
-        if (!_barHidden &&
-            remainsScrollable &&
-            _scrollAccum > _kBarHideDelta) {
+        if (!_barHidden && remainsScrollable && _scrollAccum > _kBarHideDelta) {
           _scrollAccum = 0;
           _queueBarState(true);
         }
@@ -583,9 +581,8 @@ class _Rail extends StatelessWidget {
           // ScrollConfiguration 关掉桌面端 ScrollView 自动挂的 Scrollbar）
           Expanded(
             child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context).copyWith(
-                scrollbars: false,
-              ),
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
               child: SingleChildScrollView(
                 key: const ValueKey<String>('shell.railNavScroll'),
                 physics: const ClampingScrollPhysics(),
@@ -600,7 +597,9 @@ class _Rail extends StatelessWidget {
                           bottom: i == pages.length - 1 ? 0 : AuraSpace.xs,
                         ),
                         child: _NavItem(
-                          key: ValueKey<String>('shell.railNav.${pages[i].name}'),
+                          key: ValueKey<String>(
+                            'shell.railNav.${pages[i].name}',
+                          ),
                           icon: _navIcon(pages[i]),
                           activeIcon: _navIcon(pages[i], active: true),
                           label: labels[pages[i]] ?? '',
@@ -851,7 +850,18 @@ class _BottomNavItem extends StatelessWidget {
       selected: selected,
       label: label,
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          // 窄窗口下的底部导航（S2 接入）：key 已在构造处给出
+          // （shell.nav.<page>），这里补几何上报。
+          DebugTrace.instance.controlHit(
+            'shell.nav.$label',
+            context: context,
+            widget: 'navBottom',
+            section: 'shell',
+            label: label,
+          );
+          onTap();
+        },
         child: SizedBox(
           height: _kBottomNavH,
           child: Column(
@@ -1090,6 +1100,16 @@ class _NavItemState extends State<_NavItem> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
+          // 几何上报（2026-12-07 S2）：此处的 context 是 _NavItemState 的
+          // build context，findRenderObject() 拿到的正是这个导航项自身的
+          // RenderBox——回调闭包外层那个 context 拿不到（它属于整条导航栏）。
+          DebugTrace.instance.controlHit(
+            'nav.${widget.label}',
+            context: context,
+            widget: 'navRail',
+            section: 'shell',
+            label: widget.label,
+          );
           DebugTrace.instance.tap('nav', widget.label);
           widget.onTap();
         },
@@ -1329,6 +1349,15 @@ class _IconActionState extends State<_IconAction> {
           onTapUp: (_) => setState(() => _down = false),
           onTapCancel: () => setState(() => _down = false),
           onTap: () {
+            // 顶栏图标动作统一在此上报（S2）：预设/主题/设置/插件四个入口
+            // 都走 _IconAction，一处接入即全覆盖。id 用 tooltip（各入口唯一）。
+            DebugTrace.instance.controlHit(
+              'shell.topAction.${widget.tooltip}',
+              context: context,
+              widget: 'iconAction',
+              section: 'shell',
+              label: widget.tooltip,
+            );
             DebugTrace.instance.tap('icon', widget.tooltip);
             widget.onTap();
           },

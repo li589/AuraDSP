@@ -1,0 +1,20 @@
+/* [五域 T18] projectM 视效桥导出白名单：只放 projectM C ABI 的 13 个入口。
+   静态链接的 libprojectM 与 libc++ 符号全部收起，与 Apple 侧同源契约一致。 */
+{
+  global:
+    auradsp_projectm_create;
+    auradsp_projectm_create_with_activity;
+    auradsp_projectm_destroy;
+    auradsp_projectm_resize;
+    auradsp_projectm_set_active;
+    auradsp_projectm_get_width;
+    auradsp_projectm_get_height;
+    auradsp_projectm_feed_pcm;
+    auradsp_projectm_request_preset_load;
+    auradsp_projectm_read_preset_load;
+    auradsp_projectm_load_preset;
+    auradsp_projectm_has_current_gl_context;
+    auradsp_projectm_render_pixels;
+  local:
+    *;
+};

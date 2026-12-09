@@ -34,7 +34,8 @@ class _ConvolverCard extends StatelessWidget {
 // 效果内部直通(旁路)，待合格文件加载成功后自动生效」，
 // 因此可达性由 state 层的 auto-bypass 解决，而不是靠改这里的折叠判据。
       // D1 曾改成 convEnabled && convReady，导致「打开开关反而收起」的反向手感。
-      collapsed: !model.convEnabled,
+      // 置灰关闭时原值仍可能为 true，折叠判据须并入 blocked（细审 #13）。
+      collapsed: model.systemFxCardBlocked('convolver') || !model.convEnabled,
       latencyMs: model.componentLatency('convolver').ms,
       latencyEnabled: model.isSectionEnabled('convolver'),
               latencyMeasured: model.componentLatency('convolver').measured,

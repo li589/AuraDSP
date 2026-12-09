@@ -11,4 +11,6 @@
   artifacts.py    产物定位、ABI/.so/16KB 对齐/KSU 结构校验、命名归集、清单
   cli.py          `installer/android/pack.py` 的参数与执行顺序
   release_plan.py `installer/release.py` 的 Android 平台策略
+  deploy.py       `installer/android/deploy.py` 的设备侧动作（adb）
+  unlock.py       锁屏解锁纯逻辑（状态判定/图案坐标/input 注入计划/打码）
 """

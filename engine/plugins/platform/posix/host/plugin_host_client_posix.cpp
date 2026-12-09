@@ -569,6 +569,13 @@ uint32_t PluginHostClient::getLatency(uint32_t slot) {
     return static_cast<uint32_t>(status);
 }
 
+bool PluginHostClient::setEditorQuarantine(const std::string& patternsCsv) {
+    ipc::Writer w;
+    w.str(patternsCsv);
+    int32_t status = 0;
+    return simple(ipc::Op::SetEditorQuarantine, w.data(), &status) && status == 1;
+}
+
 bool PluginHostClient::showEditor(uint32_t slot, const std::string& title) {
     ipc::Writer w;
     w.u32(slot);

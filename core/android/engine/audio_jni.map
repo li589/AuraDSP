@@ -1,0 +1,11 @@
+/* [五域 T18] auradsp_audio 导出白名单：只放 JNI 入口。
+   libc++ 静态链接符号（std::__ndk1::*）与内部辅助函数全部收起，
+   避免与同进程其它 .so 的重复符号（G2-2）。
+   注：本库没有定义 JNI_OnLoad，版本脚本不得声明未定义符号
+   （NDK 链接带 --no-undefined-version，会直接报错）。 */
+{
+  global:
+    Java_*;
+  local:
+    *;
+};

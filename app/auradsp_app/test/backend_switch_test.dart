@@ -103,13 +103,39 @@ void main() {
       ]) {
         final at = isolate.indexOf(marker);
         expect(at, greaterThan(0), reason: '找不到 $marker');
-        // 该切换点前面 1200 字符内必须有 runHandover（= 交接已成显式步骤）
+        // 该切换点前面 2400 字符内必须有 runHandover（= 交接已成显式步骤）。
+        // R19 把交接提到 start 之前后，runHandover 与 switchTo 之间多了
+        // 「起新桥 + 起不来恢复旧输出」整段，窗口由 1200 放宽到 2400（实测
+        // VAIO 段需 1453 字符）。顺序本身由下面「先停旧再起新桥」一条锁定，
+        // 字符窗口只保证交接没有被挪到很远的地方。
         final head =
-            isolate.substring(at - 1200 < 0 ? 0 : at - 1200, at);
+            isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
         expect(head, contains('runHandover('),
             reason: '$marker 之前没有 runHandover —— 切换又变回裸 stop');
         expect(head, contains('if (!handover.ok)'),
             reason: '$marker 之前没有失败分支 —— 停不下来照样起新后端（双声）');
+      }
+    });
+
+    test('三处切换点必须先停旧、再起新桥（R19）', () {
+      // R19：旧实现是 start → replay → 停旧，start 到 haltOld 之间两路真实
+      // 同开。现在 runHandover 必须出现在对应 start 之前。
+      for (final pair in const [
+        ('vb!.start(', "bridgeManager.switchTo('vm', vb!);"),
+        ('ab!.start(', "bridgeManager.switchTo('asio', ab!);"),
+        ('vaio!.start(', "bridgeManager.switchTo('vaio', vaio!);"),
+      ]) {
+        final at = isolate.indexOf(pair.$2);
+        expect(at, greaterThan(0), reason: '找不到 ${pair.$2}');
+        final head = isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
+        final ho = head.lastIndexOf('runHandover(');
+        final st = head.indexOf(pair.$1);
+        expect(ho, greaterThan(-1),
+            reason: '${pair.$2} 之前没有 runHandover');
+        expect(st, greaterThan(-1),
+            reason: '${pair.$2} 之前找不到 ${pair.$1}');
+        expect(ho, lessThan(st),
+            reason: 'R19 回归：${pair.$1} 出现在 runHandover 之前——又变回先起新桥');
       }
     });
 
@@ -142,7 +168,10 @@ void main() {
     test('恢复 WASAPI 失败必须上报（不能静默失声）', () {
       expect(isolate, contains('String? resumeWasapi('));
       final n = 'wasapi-resume-failed'.allMatches(isolate).length;
-      expect(n, 3, reason: '三条 stop*Bridge 各要一处上报，实际 $n');
+      // R19 起共六条恢复路径：三条 stop*Bridge，加三条 start*Bridge 起新桥
+      // 失败后把旧输出拉回来（先停旧再起新的必然结果），每条都要上报。
+      expect(n, 6,
+          reason: '三条 stop*Bridge + 三条 start 失败各要一处上报，实际 $n');
       // 三条 stop*Bridge 都不该再有裸 catch 包 start
       final silent = RegExp(
           r'try\s*\{\s*wasapi\?\.start\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}');

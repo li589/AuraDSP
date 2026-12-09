@@ -13,3 +13,7 @@ allow audioserver tmpfs fd use
 allow audioserver tmpfs file { read write map getattr ioctl lock }
 allow audioserver unlabeled fd use
 allow audioserver unlabeled file { read write map getattr ioctl lock }
+# 2026-12-06 D2（Enforcing）：soundfx 用 tmpfs 叠加后，HAL 对库文件做
+# fstatfs 需要 tmpfs filesystem getattr；缺这条时 openEffectLibrary 报
+# "unable to fstatfs file ... Permission denied"，连原厂库也一起加载失败。
+allow hal_audio_default tmpfs filesystem getattr

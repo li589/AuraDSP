@@ -51,10 +51,13 @@ flutter:
     - assets/presets/plugin_tables.json
     - assets/tray_icon.ico
     - assets/tray_icon.png
-    # Android M-A2 轻量资源包（core + headphone-ddc，约 12MB）不在此声明：
+    # Android M-A2 轻量资源包（core + headphone-ddc，约 2.5MB）不在此声明：
     # 只放 android/app/src/main/assets/resources/，由 AGP 打进 APK，
     # 原生 ResourceBridge 经 AssetManager 读取。放这里会被 Flutter 当成
     # 全平台资产，桌面发行包白白多背 11.7MB（review-83caf966 finding-9）。
+    # core 包由 tools/resource_pipeline/build_android_assets.py 从桌面
+    # core 包派生：已剔除桌面 .clap/.so 插件二进制（Android 宿主已裁剪，
+    # 永不加载），内容变化必须 resource_unpacker.dart 版本戳 +1。
     # 构建期预烘焙的可视化精灵图集（tool/bake_viz_atlas_test.dart 生成）
     - assets/viz/atlas_v1.png
 

@@ -382,6 +382,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintBands => '7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。';
 
   @override
+  String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
+
+  @override
+  String get compBandsRestoreDefault => '既定のバンドに戻す';
+
+  @override
   String get bandSub => '超低域';
 
   @override
@@ -953,6 +959,54 @@ class AppLocalizationsJa extends AppLocalizations {
       'System APO モードではチャンネルはエンドポイントのストリーム形式に従い、本設定は APO 処理に影響しません';
 
   @override
+  String sampleRatePinnedBySystem(int rate) {
+    return 'システムセッション実測：$rate Hz · システムセッションが決定（現在は変更不可）';
+  }
+
+  @override
+  String channelWidthPinnedBySystem(int count) {
+    return '幅はシステムセッションが決定します（現在 $count チャンネル）';
+  }
+
+  @override
+  String get channelModePendingHal => 'システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます';
+
+  @override
+  String sampleRatePinnedRebuilding(int rate) {
+    return '新しいサンプルレートでシステムセッションを再構築しています…（$rate Hz）';
+  }
+
+  @override
+  String sampleRatePinnedBypassed(String reason, int rate) {
+    return 'バイパス中（$reason）· セッション $rate Hz';
+  }
+
+  @override
+  String get sessionReasonUnsupportedWidth => 'この出力形式はまだ未対応';
+
+  @override
+  String get sessionReasonRateOutOfRange => 'サンプルレートがエンジンの範囲外';
+
+  @override
+  String get sessionReasonEngineReject => 'エンジンが未準備';
+
+  @override
+  String get sessionReasonGeometryMismatch => 'チャンネル幅はその場では変更できません';
+
+  @override
+  String get sessionReasonUnspecified => '具体的な理由は未報告';
+
+  @override
+  String channelWidthNotApplied(String reason) {
+    return '幅は未適用：$reason';
+  }
+
+  @override
+  String sessionReplayFailedHint(int n) {
+    return '$n 件のパラメータの再適用に失敗しました';
+  }
+
+  @override
   String get latencyLabel => '遅延';
 
   @override
@@ -1450,9 +1504,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => 'システム';
-
-  @override
   String get linuxModeVirtual => '仮想サウンド';
 
   @override
@@ -1460,7 +1511,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'システム：ローカル出力。仮想サウンド：他アプリの音声を AuraDSP 仮想デバイスへ入力。カーネルドライバ：snd-aloop ループバック経由で接続。';
+      '仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。';
 
   @override
   String get linuxDriverMissingHint =>
@@ -1507,6 +1558,26 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxOutputSinkDefault => 'PulseAudio の既定出力';
+
+  @override
+  String get linuxSinkChannels => 'システムのチャンネル構成';
+
+  @override
+  String get linuxRefresh => '更新';
+
+  @override
+  String get linuxSinkChannelsUnknown => '取得できません';
+
+  @override
+  String get linuxSinkChannelsDetail => '現在システムが提供する最大出力チャンネル数';
+
+  @override
+  String get linuxSinkChannelsStereoHint =>
+      '現在、システムから AuraDSP へステレオ（2.0）出力が提供されています。システムのサウンド設定または pavucontrol の「設定」タブで 5.1 / 7.1 プロファイルを確認してください。表示されない場合は、マルチチャンネル対応の HDMI / USB 音声機器が必要です。変更後に「更新」を押してください。';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      '5.1 / 7.1 を使うには、システムのサウンド設定で現在の出力デバイスを対応する構成にします。KDE：システム設定 → オーディオ → 出力デバイス → プロファイル；GNOME：設定 → サウンド → 出力 → 構成；その他：pavucontrol の「設定」タブ。変更後ここに戻って「更新」を押し、下の「チャンネル」カードでチャンネル数を選択してください。';
 
   @override
   String get linuxCaptureSource => 'キャプチャ元';
@@ -1556,7 +1627,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
+      'エキスパートモードは ALSA デバイスへ直接接続し（period 256 フレーム）、PulseAudio より低遅延です。バックエンド/デバイス変更後はオーディオエンジンが自動再起動します。出力デバイスを空欄にすると ALSA の default を使います。alsa-plugins-pulse が導入されている場合、default は PulseAudio 経由になり低遅延が失われるため、真の直接接続には hw:N を指定してください。PipeWire 環境では hw: デバイスがセッションマネージャに占有され開けない場合があり、失敗理由はステータスに表示されます。';
 
   @override
   String get asioDriver => 'ASIO ドライバー';
@@ -1979,6 +2050,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
 
   @override
+  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
+
+  @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
 
   @override
@@ -2322,6 +2396,21 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get eqBypass => 'バイパス';
+
+  @override
+  String get eqResetShort => 'リセット';
+
+  @override
+  String get eqBypassShort => 'バイパス';
+
+  @override
+  String get eqPresetLabel => 'プリセット';
+
+  @override
+  String get eqTapEditHint => 'スペクトルをタップして編集';
+
+  @override
+  String get eqEditDone => '完了';
 
   @override
   String get eqQFactor => 'Q値';
@@ -3168,6 +3257,27 @@ class AppLocalizationsJa extends AppLocalizations {
       'このプラグインは32ビット版です。AuraDSPは64ビットホストのため読み込めません。64ビット版をインストールしてください。';
 
   @override
+  String plugPlatformIncompatibleBadge(String platform) {
+    return '$platform版は非対応';
+  }
+
+  @override
+  String plugPlatformIncompatibleHint(String platform, String host) {
+    return 'このプラグインは$platform用のバイナリです。現在の$host版では読み込めません。';
+  }
+
+  @override
+  String get plugUnreadableBadge => '読み込み不可';
+
+  @override
+  String get plugUnreadableHint => 'バイナリ形式を認識できないか、ファイルが破損しています。';
+
+  @override
+  String plugBundleContains(int count) {
+    return '$count個';
+  }
+
+  @override
   String plugSlotActive(int n) {
     return 'スロット$n動作中';
   }
@@ -3790,7 +3900,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ambientLabel => 'スペクトルのグロー';
 
   @override
-  String get ambientHint => 'ホーム背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します';
+  String get ambientHint =>
+      'ホームとビジュアライザー背景で音楽に反応するグロー。オフにすると描画を完全に停止し GPU を節約します';
 
   @override
   String get apoEndpointSelectedTag => '選択中';

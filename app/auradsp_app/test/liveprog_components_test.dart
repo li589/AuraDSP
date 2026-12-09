@@ -3,11 +3,11 @@
  */
 
 import 'package:auradsp_app/core/design.dart';
-import 'package:auradsp_app/core/eel_slider_parser.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/liveprog/code_outline_panel.dart';
 import 'package:auradsp_app/features/liveprog/console/liveprog_console_panel.dart';
+import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
 import 'package:auradsp_app/features/liveprog/eel_manual_panel.dart';
 import 'package:auradsp_app/features/liveprog/equalizer_apo_dialog.dart';
 import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
@@ -88,6 +88,33 @@ void main() {
 
       expect(ctrl.text, 'volume = 1.0; spl0 *= volume; spl1 *= volume;');
       expect(modifiedCount, 2);
+    });
+
+    testWidgets('窄屏查找条：1/N 计数、命中高亮回写且不溢出', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final ctrl = EelSyntaxTextEditingController(text: 'gain gain');
+      await tester.pumpWidget(
+        _wrap(FindReplaceBar(codeController: ctrl)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'gain');
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/2'), findsOneWidget);
+      expect(ctrl.searchMatches.length, 2);
+      expect(ctrl.activeSearchMatch, 0);
+
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(ctrl.activeSearchMatch, 1);
+
+      expect(tester.takeException(), isNull);
     });
 
     test('CodeOutlinePanel 符号提取与行号解析', () {

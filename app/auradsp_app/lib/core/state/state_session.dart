@@ -483,7 +483,7 @@ extension StateSession on AppModel {
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
           if (item.path.isNotEmpty && File(item.path).existsSync()) {
-            if (pluginManager.isLoadCrashKnownPath(item.path)) {
+            if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
             }
@@ -643,10 +643,16 @@ extension StateSession on AppModel {
     config.sampleRate = rate;
     ConfigManager.save(config);
     _rebuildEqGridForSampleRate();
-    // 桥模式（vb/asio/vaio）自协商率：只落盘不重启 isolate；
-    // 切回进程内模式时由 setAudioMode 的 ENG-2 对账补重启。
-    if (audioMode == 'vbcallback' || audioMode == 'asio' ||
-        audioMode == 'vaio') {
+    // Android 引擎与捕获泵硬锁 48 kHz：重启 isolate 只会中断正在跑的
+    // MediaProjection 捕获，新引擎仍按 48k 运行（细审 #14）。
+    if (PlatformProfile.isAndroid) {
+      _notifyUi();
+      return;
+    }
+    // 桥/自协商后端（vb/asio/vaio/sysapo）由对端决定采样率，只落盘不重启；
+    // 判定以引擎/可视化归属为准而不是 audioMode 字面量——Windows 捕获链
+    // 输出经 VAIO 时 audioMode=='vaio' 但引擎仍在进程内，必须重启（#14）。
+    if (expectedVizBackend != 'local') {
       _notifyUi();
       return;
     }

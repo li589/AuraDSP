@@ -21,7 +21,6 @@ class _EngineInfo extends StatelessWidget {
     }
     if (PlatformProfile.isLinux) {
       return switch (model.audioMode) {
-        'system' => l.linuxModeSystem,
         'virtual' => l.linuxModeVirtual,
         'driver' => l.linuxModeDriver,
         _ => model.audioMode,

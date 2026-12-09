@@ -164,6 +164,9 @@ void main() {
           'linuxAudioBackend': 'alsa',
           'alsaOutputDevice': 'hw:1,0',
           'alsaCaptureDevice': 'hw:2,0',
+          // LNX-REV-02 新增键：默认 ''（跟随系统默认），哨兵取
+          // 一个 sink 名形态值。
+          'linuxOutputSink': 'sentinel-sink',
           'channelsCountMode': 1,
           'channelsCount': 8,
           // audioMode=asio 的构造默认是 pipeline；这里取另一个合法值。
@@ -2454,19 +2457,33 @@ void main() {
     test('isolate getParams 转发三串且带独立 cap', () {
       final src =
           File('lib/engine/audio_isolate.dart').readAsStringSync();
-      expect(src.contains("AuraDspLib.getString(p, h, 'liveprog.code', 256 * 1024)"),
-          isTrue, reason: 'liveprog.code 回读（cap 256 KiB，与 set 上限一致）');
-      expect(src.contains("AuraDspLib.getString(p, h, 'arbmag.string', 256 * 1024)"),
-          isTrue, reason: 'arbmag.string 回读（cap 256 KiB）');
-      expect(src.contains("AuraDspLib.getString(p, h, 'eq.curve', 4096)"),
+      // 源码格式化（换行、参数分行）不应让契约失效：比较前去掉空白。
+      final srcNoWs = src.replaceAll(RegExp(r'\s+'), '');
+      expect(
+          srcNoWs.contains(
+              "AuraDspLib.getString(p,h,'liveprog.code',256*1024,)"),
+          isTrue,
+          reason: 'liveprog.code 回读（cap 256 KiB，与 set 上限一致）');
+      expect(
+          srcNoWs.contains(
+              "AuraDspLib.getString(p,h,'arbmag.string',256*1024,)"),
+          isTrue,
+          reason: 'arbmag.string 回读（cap 256 KiB）');
+      expect(srcNoWs.contains("AuraDspLib.getString(p,h,'eq.curve',4096)"),
           isTrue, reason: 'eq.curve 回读（cap 4 KiB = set 侧上限，不浪费大缓冲）');
       // 三键必须随 'evt':'params' 一并发出
       expect(src.contains("'lpCode': lpCodeRb"), isTrue);
       expect(src.contains("'arbmagString': arbmagRb"), isTrue);
       expect(src.contains("'eqCurve': eqCurveRb"), isTrue);
-      // 三个 idp 指针必须进 finally 释放列表（不泄漏）
-      expect(src.contains('iArbN, iLpCode, iArbStr, iEqCurve])'), isTrue,
-          reason: '新 idp 指针必须随旧指针一并释放');
+      // R7（2026-12-06 全库审查）：id 分配经所有权容器统一释放。旧实现靠
+      // finally 里的手工白名单（此前的 iArbN, iLpCode… 断言），实测漏放
+      // 62 个变量；三个字符串 id 也不再预分配（getString 内部自建并释放）。
+      expect(src.contains('final idArena = NativeIdArena();'), isTrue,
+          reason: 'id 分配必须经所有权容器（审查 R7）');
+      expect(src.contains('idArena.dispose();'), isTrue,
+          reason: 'finally 统一释放全部登记 id');
+      expect(src.contains('for (final q in ['), isFalse,
+          reason: '手工白名单式释放不得回潮（R7 的结构性根因）');
     });
 
     test('state params 分支消费三键（lpCode 只补空 / arbmag 采纳 / eqCurve 存对账字段）', () {

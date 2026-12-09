@@ -7,6 +7,10 @@
  * 3. 背后叠加实时输出 32 带 FFT 频谱柱状光晕
  * 4. 外置 Q-Factor 环形发光旋钮
  * 5. 高级折叠面板：FIR/IIR 架构与 Makima/PCHIP 插值器
+ *
+ * 2026-12-06 窄屏重设计：控制项收成下拉、频谱为纯展示（无控制点/
+ * 无 Q 旋钮），点击频谱在弹窗内编辑（实时预览，完成保留，取消/
+ * 点外部回滚）；宽屏保持原交互。
  */
 
 import 'dart:math' as math;
@@ -33,23 +37,36 @@ class InteractiveSpectrumEQPanel extends StatefulWidget {
 
 class _InteractiveSpectrumEQPanelState
     extends State<InteractiveSpectrumEQPanel> {
-  int? _hoveredIndex;
-  int? _draggedIndex;
-  Offset? _hoverPos;
-
   /// 用户点击选中的频点（持久选中，区别于短暂的悬停）。
-  /// 选中浮框与 Q 旋钮都跟随它；点空白处清除。
+  /// 宽屏下选中浮框与 Q 旋钮都跟随它；点空白处清除。
   int? _selectedIndex;
-
-  /// 上一次选区条的几何（无选中时保持不动，供下次选中时平滑飞入）。
-  double _boxLeft = 0.0;
-  double _boxW = 96.0;
 
   @override
   Widget build(BuildContext context) {
+    final model = widget.model;
+    return context.isMobile
+        ? _buildCompact(context, model)
+        : _buildWide(context, model);
+  }
+
+  int? _validSelection() {
+    final idx = _selectedIndex;
+    final m = widget.model;
+    if (idx == null ||
+        idx < 0 ||
+        idx >= m.eqFrequencies.length ||
+        idx >= m.eqGains.length ||
+        idx >= m.eqQs.length) {
+      return null;
+    }
+    return idx;
+  }
+
+  /* ---- 宽屏：原有布局，画布抽成 _EqCanvas 供弹窗复用 ---- */
+  Widget _buildWide(BuildContext context, AppModel model) {
     final p = paletteOf(context);
     final l = l10nOf(context);
-    final model = widget.model;
+    final sel = _validSelection();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,166 +127,15 @@ class _InteractiveSpectrumEQPanelState
           ),
           child: Row(
             children: [
-              // 交互式曲线与实时频谱画布
               Expanded(
                 child: ClipRRect(
                   borderRadius: const BorderRadius.horizontal(
                     left: Radius.circular(AuraRadius.md),
                   ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final w = constraints.maxWidth;
-                      final h = constraints.maxHeight;
-                      // 选中选区条几何：跟随持久选中（拖拽中跟随拖拽点），
-                      // 无选中时保留上一次几何，只把透明度降为 0，
-                      // 于是下次选中是从上次位置“飞”过去，而不是凭空出现。
-                      // 条带上下顶格（定格为背景），宽度即该点 Q 对应的带宽。
-                      Widget? box;
-                      final sel = _selectionTarget(model);
-                      if (sel != null) {
-                        final f = model.eqFrequencies[sel];
-                        final q = model.eqQs[sel];
-                        final nx = _freqToX(f, w);
-                        final oct = _qBandwidthOctaves(q);
-                        final stripW = (oct * (w / _logOctaves))
-                            .clamp(20.0, w * 0.8);
-                        _boxLeft = (nx - stripW / 2)
-                            .clamp(0.0, math.max(0.0, w - stripW));
-                        _boxW = stripW;
-                        box = _SelectionStrip(palette: p);
-                      }
-                      return MouseRegion(
-                        onHover: (e) {
-                          final idx = _hitTestNode(e.localPosition, w, h);
-                          setState(() {
-                            _hoveredIndex = idx;
-                            _hoverPos = e.localPosition;
-                          });
-                        },
-                        onExit: (_) {
-                          setState(() {
-                            _hoveredIndex = null;
-                            _hoverPos = null;
-                          });
-                        },
-                        child: GestureDetector(
-                          onTapDown: (details) {
-                            // 单击选中频点（持久选中，浮框与 Q 旋钮跟随）；
-                            // 点空白处清除选中。
-                            final idx =
-                                _hitTestNode(details.localPosition, w, h);
-                            setState(() => _selectedIndex = idx);
-                          },
-                          onDoubleTapDown: (details) {
-                            final idx =
-                                _hitTestNode(details.localPosition, w, h);
-                            if (idx != null) {
-                              // 双击单个节点：归零并选中
-                              model.setEqBandGain(idx, 0.0);
-                              setState(() => _selectedIndex = idx);
-                            } else {
-                              // 双击画布空白：拉平整条曲线并清除选中
-                              model.flattenEq();
-                              setState(() => _selectedIndex = null);
-                            }
-                          },
-                          onPanStart: (details) {
-                            final idx =
-                                _hitTestNode(details.localPosition, w, h);
-                            if (idx != null) {
-                              setState(() {
-                                _draggedIndex = idx;
-                                _selectedIndex = idx;
-                              });
-                            }
-                          },
-                          onPanUpdate: (details) {
-                            final idx = _draggedIndex ?? _hoveredIndex;
-                            if (idx != null && idx < model.eqGains.length) {
-                              final gain = _yToGain(details.localPosition.dy, h);
-                              model.setEqBandGain(idx, gain);
-                              setState(() {
-                                _hoverPos = details.localPosition;
-                              });
-                            }
-                          },
-                          onPanEnd: (_) {
-                            setState(() => _draggedIndex = null);
-                          },
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              // R2（2026-10-23）：effects 页离屏时不订阅
-                              // 30fps EQ 输入谱（IndexedStack 保活 = 本页
-                              // 仍在树上）。回页即恢复。
-                              ValueListenableBuilder<AppPage>(
-                                valueListenable: model.visiblePage,
-                                builder: (context, page, _) {
-                                  if (page != AppPage.effects) {
-                                    return const SizedBox.expand();
-                                  }
-                                  return ListenableBuilder(
-                                    listenable: Listenable.merge([
-                                      model.eqInSpectrum,
-                                      model,
-                                    ]),
-                                    builder: (context, _) {
-                                      return CustomPaint(
-                                        size: Size(w, h),
-                                        painter: _SpectrumEQPainter(
-                                          palette: p,
-                                          // 背景柱画的是**均衡器输出**频谱，不是整链输出：
-                                          // EQ 之后的 vendor 混响/MC FDN/卷积/插件全都混在
-                                          // model.spectrum 里，拿它当背景，用户看到的根本不是
-                                          // 均衡器输出的东西。EQ 在 vendor 单体链内部拿不到
-                                          // 输出 tap，于是按 |Y| = |X|·|H_eq| 用 EQ 输入谱
-                                          // （eqInSpectrum）+ 实测响应合成，见
-                                          // AppModel.eqOutputSpectrum。
-                                          spectrumBands:
-                                              model.eqOutputSpectrum(),
-                                          frequencies: model.eqFrequencies,
-                                          gains: model.eqGains,
-                                          qs: model.eqQs,
-                                          hoveredIndex:
-                                              _draggedIndex ?? _hoveredIndex,
-                                          selectedIndex: _selectedIndex,
-                                          hoverPos: _hoverPos,
-                                      isBypassed: !model.isEqActive,
-                                      measuredResponse: model.eqResponseDb,
-                                      measuredForCurve: model.eqResponseCurve,
-                                      expectedResponseCurve:
-                                          model.currentEqCurveSignature,
-                                      responseFMax: model.eqResponseFMax,
-                                      ),
-                                    );
-                                    }
-                                  );
-                                },
-                              ),
-                              // 选中频点的半透明选区条：上下顶格（定格为背景），
-                              // 位置/宽度随选中自动动画，宽度即该点 Q 对应的带宽
-                              //（Q 越小越宽），不拦截手势。
-                              AnimatedPositioned(
-                                duration: const Duration(milliseconds: 200),
-                                curve: Curves.easeOutCubic,
-                                left: _boxLeft,
-                                top: 0,
-                                width: _boxW,
-                                height: h,
-                                child: AnimatedOpacity(
-                                  opacity: box != null ? 1.0 : 0.0,
-                                  duration:
-                                      const Duration(milliseconds: 160),
-                                  child: IgnorePointer(
-                                    child: box ?? const SizedBox.shrink(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                  child: _EqCanvas(
+                    model: model,
+                    selectedIndex: sel,
+                    onSelected: (i) => setState(() => _selectedIndex = i),
                   ),
                 ),
               ),
@@ -277,40 +143,37 @@ class _InteractiveSpectrumEQPanelState
               Container(width: 1, height: double.infinity, color: p.hairline),
               // Q 旋钮：调节当前选中频点的 Q（无选中时置灰禁用）。
               // 每个频点自有 Q 值，不再是全局旋钮——见 AppModel.eqQs。
-              Builder(builder: (context) {
-                final qSel = _draggedIndex ?? _selectedIndex;
-                final sel = (qSel != null &&
-                        qSel >= 0 &&
-                        qSel < model.eqFrequencies.length &&
-                        qSel < model.eqQs.length)
-                    ? qSel
-                    : null;
-                return SizedBox(
-                  width: 96,
-                  child: Opacity(
-                    opacity: sel != null ? 1.0 : 0.4,
-                    child: IgnorePointer(
-                      ignoring: sel == null,
-                      child: _RotaryQKnob(
-                        q: sel != null
-                            ? model.eqQs[sel]
-                            : ParamDefaults.eqQ,
-                        caption: sel != null
-                            ? _freqLabel(model.eqFrequencies[sel])
-                            : '—',
-                        onChanged: (v) {
-                          if (sel != null) model.setEqBandQ(sel, v);
-                        },
-                        onReset: () {
-                          if (sel != null) {
-                            model.setEqBandQ(sel, ParamDefaults.eqQ);
-                          }
-                        },
+              SizedBox(
+                width: 96,
+                child: ListenableBuilder(
+                  listenable: model,
+                  builder: (context, _) {
+                    final qSel = _validSelection();
+                    return Opacity(
+                      opacity: qSel != null ? 1.0 : 0.4,
+                      child: IgnorePointer(
+                        ignoring: qSel == null,
+                        child: _RotaryQKnob(
+                          q: qSel != null
+                              ? model.eqQs[qSel]
+                              : ParamDefaults.eqQ,
+                          caption: qSel != null
+                              ? _freqLabel(model.eqFrequencies[qSel])
+                              : '—',
+                          onChanged: (v) {
+                            if (qSel != null) model.setEqBandQ(qSel, v);
+                          },
+                          onReset: () {
+                            if (qSel != null) {
+                              model.setEqBandQ(qSel, ParamDefaults.eqQ);
+                            }
+                          },
+                        ),
                       ),
-                    ),
-                  ),
-                );
-              }),
+                    );
+                  },
+                ),
+              ),
             ],
           ),
         ),
@@ -325,48 +188,135 @@ class _InteractiveSpectrumEQPanelState
     );
   }
 
-  int? _hitTestNode(Offset pos, double width, double height) {
-    final freqs = widget.model.eqFrequencies;
-    final gains = widget.model.eqGains;
-    for (var i = 0; i < freqs.length; i++) {
-      if (i >= gains.length) break;
-      final nx = _freqToX(freqs[i], width);
-      final ny = _gainToY(gains[i], height);
-      final dist = (pos - Offset(nx, ny)).distance;
-      if (dist <= 16.0) return i;
+  /* ---- 窄屏：两行下拉 + 纯展示频谱，点击进弹窗编辑 ---- */
+  Widget _buildCompact(BuildContext context, AppModel model) {
+    final p = paletteOf(context);
+    final l = l10nOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(l.eqModeLabel, style: labelOf(p, color: p.text)),
+            const SizedBox(width: 4),
+            InfoBadge(message: l.eqModeTooltip),
+            const Spacer(),
+            SizedBox(
+              width: 96,
+              child: AuraDropdown<int>(
+                value: model.eqBandsCount,
+                height: 30,
+                items: [
+                  for (final b in const [7, 10, 15, 31])
+                    DropdownMenuItem<int>(
+                      value: b,
+                      child: Text(
+                        l.eqBands(b),
+                        style: monoOf(p, size: 11, color: p.text),
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) model.setEqBandsCount(v);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        Row(
+          children: [
+            Text(l.eqPresetLabel, style: labelOf(p, color: p.text)),
+            const Spacer(),
+            _PresetDropdown(model: model),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        Row(
+          children: [
+            AuraChip(
+              l.eqResetShort,
+              icon: Icons.horizontal_rule_rounded,
+              onTap: model.flattenEq,
+            ),
+            const SizedBox(width: AuraSpace.sm),
+            AuraChip(
+              l.eqBypassShort,
+              icon: model.eqBypass
+                  ? Icons.visibility_off_rounded
+                  : Icons.visibility_rounded,
+              selected: model.eqBypass,
+              onTap: model.toggleEqBypass,
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.sm),
+        Container(
+          height: 200,
+          decoration: BoxDecoration(
+            color: p.panelRaised.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(AuraRadius.md),
+            border: Border.all(color: p.hairline),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AuraRadius.md),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 纯展示：无控制点、无 Q 旋钮、无手势的频谱与曲线。
+                _EqCanvas(
+                  model: model,
+                  showNodes: false,
+                  selectedIndex: null,
+                ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const Key('eq-spectrum-display'),
+                    onTap: () => _openEditorDialog(context),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            l.eqTapEditHint,
+            style: monoOf(p, size: 10, color: p.textDim),
+          ),
+        ),
+        if (model.eqBypass) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.eqBypassOn,
+            style: monoOf(p, size: 11, color: p.warning),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 窄屏编辑弹窗：打开即实时预览；完成保留，取消 / 点外部 / 返回键
+  /// 全部回滚到打开前的增益、Q 与预设标签。
+  Future<void> _openEditorDialog(BuildContext context) async {
+    final model = widget.model;
+    final gains0 = List<double>.of(model.eqGains);
+    final qs0 = List<double>.of(model.eqQs);
+    final preset0 = model.eqPresetName;
+    final done = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _EqEditDialog(model: model),
+    );
+    if (done != true) {
+      model.restoreEqBands(gains0, qs0, preset0);
     }
-    return null;
   }
-
-  /// 浮框与 Q 旋钮的跟随目标：拖拽中跟拖拽点，否则跟持久选中。
-  /// 悬停不算选中——否则浮框会跟着鼠标乱飞。
-  int? _selectionTarget(AppModel model) {
-    final idx = _draggedIndex ?? _selectedIndex;
-    if (idx == null) return null;
-    if (idx < 0 ||
-        idx >= model.eqFrequencies.length ||
-        idx >= model.eqGains.length ||
-        idx >= model.eqQs.length) {
-      return null;
-    }
-    return idx;
-  }
-
-  /// Q → 带宽（倍频程）：教科书参量均衡定义，
-  /// N = 2·asinh(1/2Q)/ln2。Q=10 时约 0.14 倍频程，Q=0.3 时约 2.4 倍频程。
-  static double _qBandwidthOctaves(double q) {
-    final qq = q.clamp(0.3, 10.0);
-    return 2.0 * _asinh(1.0 / (2.0 * qq)) / math.ln2;
-  }
-
-  static double _asinh(double x) => math.log(x + math.sqrt(x * x + 1.0));
-
-  /// 画布横轴总跨度（20Hz..20kHz，约 9.97 倍频程），用于把带宽换算成像素。
-  static const double _logOctaves = 9.966;
-
-  static String _freqLabel(double f) => f >= 1000
-      ? '${(f / 1000).toStringAsFixed(1)} kHz'
-      : '${f.round()} Hz';
 }
 
 /* ---- 预设风格下拉菜单 ---- */
@@ -434,10 +384,12 @@ class _PresetDropdown extends StatelessWidget {
       orElse: () => ('custom', l10nOf(context).eqPresetCustom),
     );
 
+    // PopupMenuButton 菜单本身按可用高度纵向滚动，移动端不显示滚动条。
     return PopupMenuButton<String>(
       tooltip: l10nOf(context).eqPresetPick,
       color: p.panelRaised,
       elevation: 6,
+      constraints: const BoxConstraints(maxHeight: 420),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         side: BorderSide(color: p.hairline),
@@ -665,6 +617,415 @@ class _KnobPainter extends CustomPainter {
       oldDelegate.q != q || oldDelegate.palette != palette;
 }
 
+/* ---- 可交互频谱画布（宽屏与窄屏弹窗共用） ---- */
+
+/// 频谱 + 曲线 + 节点。选中、拖拽、双击归零/拉平都在这里；
+/// [showNodes] 为 false 时退化为纯展示（窄屏卡片预览）。
+class _EqCanvas extends StatefulWidget {
+  final AppModel model;
+  final bool showNodes;
+  final int? selectedIndex;
+  final ValueChanged<int?>? onSelected;
+
+  /// 增益被本画布修改后回调（弹窗用它刷新底部的增益/Q 读数）。
+  final VoidCallback? onEdited;
+
+  const _EqCanvas({
+    required this.model,
+    this.showNodes = true,
+    this.selectedIndex,
+    this.onSelected,
+    this.onEdited,
+  });
+
+  @override
+  State<_EqCanvas> createState() => _EqCanvasState();
+}
+
+class _EqCanvasState extends State<_EqCanvas> {
+  int? _hoveredIndex;
+  int? _draggedIndex;
+  Offset? _hoverPos;
+
+  /// 上一次选区条的几何（无选中时保持不动，供下次选中时平滑飞入）。
+  double _boxLeft = 0.0;
+  double _boxW = 96.0;
+
+  int? _valid(int? idx) {
+    final m = widget.model;
+    if (idx == null ||
+        idx < 0 ||
+        idx >= m.eqFrequencies.length ||
+        idx >= m.eqGains.length ||
+        idx >= m.eqQs.length) {
+      return null;
+    }
+    return idx;
+  }
+
+  int? get _effectiveSelection => _valid(_draggedIndex ?? widget.selectedIndex);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final model = widget.model;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final h = constraints.maxHeight;
+
+        final canvasStack = Stack(
+          fit: StackFit.expand,
+          children: [
+            // R2（2026-10-23）：effects 页离屏时不订阅
+            // 30fps EQ 输入谱（IndexedStack 保活 = 本页
+            // 仍在树上）。回页即恢复。
+            ValueListenableBuilder<AppPage>(
+              valueListenable: model.visiblePage,
+              builder: (context, page, _) {
+                // 纯展示与弹窗编辑都只在效果页可见。
+                if (page != AppPage.effects) {
+                  return const SizedBox.expand();
+                }
+                return ListenableBuilder(
+                  listenable: Listenable.merge([
+                    model.eqInSpectrum,
+                    model,
+                  ]),
+                  builder: (context, _) {
+                    return CustomPaint(
+                      size: Size(w, h),
+                      painter: _SpectrumEQPainter(
+                        palette: p,
+                        // 背景柱画的是**均衡器输出**频谱，不是整链输出：
+                        // EQ 之后的 vendor 混响/MC FDN/卷积/插件全都混在
+                        // model.spectrum 里，拿它当背景，用户看到的根本不是
+                        // 均衡器输出的东西。EQ 在 vendor 单体链内部拿不到
+                        // 输出 tap，于是按 |Y| = |X|·|H_eq| 用 EQ 输入谱
+                        // （eqInSpectrum）+ 实测响应合成，见
+                        // AppModel.eqOutputSpectrum。
+                        spectrumBands: model.eqOutputSpectrum(),
+                        frequencies: model.eqFrequencies,
+                        gains: model.eqGains,
+                        qs: model.eqQs,
+                        hoveredIndex: widget.showNodes
+                            ? (_draggedIndex ?? _hoveredIndex)
+                            : null,
+                        selectedIndex:
+                            widget.showNodes ? _effectiveSelection : null,
+                        hoverPos: widget.showNodes ? _hoverPos : null,
+                        isBypassed: !model.isEqActive,
+                        measuredResponse: model.eqResponseDb,
+                        measuredForCurve: model.eqResponseCurve,
+                        expectedResponseCurve:
+                            model.currentEqCurveSignature,
+                        responseFMax: model.eqResponseFMax,
+                        showNodes: widget.showNodes,
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+            // 选中频点的半透明选区条：上下顶格（定格为背景），
+            // 位置/宽度随选中自动动画，宽度即该点 Q 对应的带宽
+            //（Q 越小越宽），不拦截手势。
+            if (widget.showNodes)
+              ListenableBuilder(
+                listenable: model,
+                builder: (context, _) {
+                  final sel = _effectiveSelection;
+                  if (sel != null) {
+                    final f = model.eqFrequencies[sel];
+                    final q = model.eqQs[sel];
+                    final nx = _freqToX(f, w);
+                    final oct = _qBandwidthOctaves(q);
+                    final stripW =
+                        (oct * (w / _logOctaves)).clamp(20.0, w * 0.8);
+                    _boxLeft = (nx - stripW / 2)
+                        .clamp(0.0, math.max(0.0, w - stripW));
+                    _boxW = stripW;
+                  }
+                  return AnimatedPositioned(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    left: _boxLeft,
+                    top: 0,
+                    width: _boxW,
+                    height: h,
+                    child: AnimatedOpacity(
+                      opacity: sel != null ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 160),
+                      child: IgnorePointer(
+                        child: _SelectionStrip(palette: p),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        );
+
+        if (!widget.showNodes) return canvasStack;
+
+        return MouseRegion(
+          onHover: (e) {
+            final idx = _hitTestNode(e.localPosition, w, h);
+            setState(() {
+              _hoveredIndex = idx;
+              _hoverPos = e.localPosition;
+            });
+          },
+          onExit: (_) {
+            setState(() {
+              _hoveredIndex = null;
+              _hoverPos = null;
+            });
+          },
+          child: GestureDetector(
+            onTapDown: (details) {
+              // 单击选中频点（持久选中，浮框与 Q 旋钮跟随）；
+              // 点空白处清除选中。
+              final idx = _hitTestNode(details.localPosition, w, h);
+              widget.onSelected?.call(idx);
+            },
+            onDoubleTapDown: (details) {
+              final idx = _hitTestNode(details.localPosition, w, h);
+              if (idx != null) {
+                // 双击单个节点：归零并选中
+                model.setEqBandGain(idx, 0.0);
+                widget.onSelected?.call(idx);
+                widget.onEdited?.call();
+              } else {
+                // 双击画布空白：拉平整条曲线并清除选中
+                model.flattenEq();
+                widget.onSelected?.call(null);
+                widget.onEdited?.call();
+              }
+            },
+            onPanStart: (details) {
+              final idx = _hitTestNode(details.localPosition, w, h);
+              if (idx != null) {
+                setState(() {
+                  _draggedIndex = idx;
+                  _hoverPos = details.localPosition;
+                });
+                widget.onSelected?.call(idx);
+              }
+            },
+            onPanUpdate: (details) {
+              final idx = _draggedIndex ?? _hoveredIndex;
+              if (idx != null && idx < model.eqGains.length) {
+                final gain = _yToGain(details.localPosition.dy, h);
+                model.setEqBandGain(idx, gain);
+                widget.onEdited?.call();
+                setState(() {
+                  _hoverPos = details.localPosition;
+                });
+              }
+            },
+            onPanEnd: (_) {
+              setState(() => _draggedIndex = null);
+            },
+            child: canvasStack,
+          ),
+        );
+      },
+    );
+  }
+
+  int? _hitTestNode(Offset pos, double width, double height) {
+    final freqs = widget.model.eqFrequencies;
+    final gains = widget.model.eqGains;
+    for (var i = 0; i < freqs.length; i++) {
+      if (i >= gains.length) break;
+      final nx = _freqToX(freqs[i], width);
+      final ny = _gainToY(gains[i], height);
+      final dist = (pos - Offset(nx, ny)).distance;
+      if (dist <= 16.0) return i;
+    }
+    return null;
+  }
+}
+
+/* ---- 窄屏编辑弹窗：完整可调频谱 + 底部单条 Q 滑块 ---- */
+
+class _EqEditDialog extends StatefulWidget {
+  final AppModel model;
+  const _EqEditDialog({required this.model});
+
+  @override
+  State<_EqEditDialog> createState() => _EqEditDialogState();
+}
+
+class _EqEditDialogState extends State<_EqEditDialog> {
+  int? _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    final n = widget.model.eqFrequencies.length;
+    _selected = n == 0 ? null : n ~/ 2;
+  }
+
+  static double _qToRatio(double q) =>
+      (math.log(q.clamp(0.3, 10.0)) - math.log(0.3)) /
+      (math.log(10.0) - math.log(0.3));
+
+  static double _ratioToQ(double r) => 0.3 *
+      math.pow(10.0 / 0.3, r.clamp(0.0, 1.0)).toDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final l = l10nOf(context);
+    final m = widget.model;
+    final size = MediaQuery.sizeOf(context);
+    final sel = (_selected != null &&
+            _selected! >= 0 &&
+            _selected! < m.eqFrequencies.length &&
+            _selected! < m.eqGains.length &&
+            _selected! < m.eqQs.length)
+        ? _selected
+        : null;
+    final q = sel != null ? m.eqQs[sel] : ParamDefaults.eqQ;
+
+    return AlertDialog(
+      backgroundColor: p.panel,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        side: BorderSide(color: p.hairline),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.xs,
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.sm,
+        AuraSpace.md,
+        0,
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.xs,
+        AuraSpace.md,
+        AuraSpace.md,
+      ),
+      title: Row(
+        children: [
+          Icon(Icons.equalizer_rounded, size: 20, color: p.accent),
+          const SizedBox(width: AuraSpace.xs),
+          Expanded(
+            child: Text(
+              l.eqMultiBand,
+              style: sectionOf(p).copyWith(fontSize: 16),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: (size.width - 96).clamp(220.0, 520.0),
+        height: (size.height * 0.5).clamp(200.0, 460.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: p.panelRaised.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  child: _EqCanvas(
+                    model: m,
+                    selectedIndex: sel,
+                    onSelected: (i) => setState(() => _selected = i),
+                    onEdited: () => setState(() {}),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AuraSpace.sm),
+            Row(
+              children: [
+                Text(
+                  sel != null ? _freqLabel(m.eqFrequencies[sel]) : '—',
+                  style: monoOf(p, size: 11, color: p.text),
+                ),
+                if (sel != null) ...[
+                  const SizedBox(width: AuraSpace.sm),
+                  Text(
+                    '${m.eqGains[sel] >= 0 ? '+' : ''}'
+                    '${m.eqGains[sel].toStringAsFixed(1)} dB',
+                    style: monoOf(p, size: 11, color: p.textDim),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  'Q ${q.toStringAsFixed(2)}',
+                  style: monoOf(p, size: 11, color: p.accent),
+                ),
+              ],
+            ),
+            SizedBox(
+              height: 36,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  activeTrackColor: p.accent,
+                  inactiveTrackColor: p.hairline,
+                  thumbColor: p.accent,
+                  overlayColor: p.accent.withValues(alpha: 0.12),
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 14),
+                  showValueIndicator: ShowValueIndicator.never,
+                ),
+                child: Slider(
+                  value: _qToRatio(q),
+                  onChanged: sel == null
+                      ? null
+                      : (r) {
+                          m.setEqBandQ(sel, _ratioToQ(r));
+                          setState(() {});
+                        },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l.dlgCancel, style: labelOf(p)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: p.accent,
+            foregroundColor: p.accentContrast,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.md,
+              vertical: AuraSpace.xs,
+            ),
+          ),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(l.eqEditDone),
+        ),
+      ],
+    );
+  }
+}
+
 /* ---- 核心画布绘制器 (CustomPainter) ---- */
 
 class _SpectrumEQPainter extends CustomPainter {
@@ -681,6 +1042,9 @@ class _SpectrumEQPainter extends CustomPainter {
   final int? selectedIndex;
   final Offset? hoverPos;
   final bool isBypassed;
+
+  /// false = 纯展示：不画控制点/悬停浮标（窄屏卡片预览）。
+  final bool showNodes;
 
   /// 引擎实测的幅度响应（dB，对数均分，起点 20Hz，上限见 [responseFMax]）。
   ///
@@ -713,6 +1077,7 @@ class _SpectrumEQPainter extends CustomPainter {
     this.responseFMax,
     this.measuredResponse,
     this.measuredForCurve,
+    this.showNodes = true,
   });
 
   @override
@@ -730,7 +1095,7 @@ class _SpectrumEQPainter extends CustomPainter {
     _drawResponseCurve(canvas, w, h);
 
     // 4. 绘制各中心频点手柄与悬停高亮
-    _drawNodes(canvas, w, h);
+    if (showNodes) _drawNodes(canvas, w, h);
   }
 
   void _drawGrid(Canvas canvas, double w, double h) {
@@ -1019,6 +1384,22 @@ class _SpectrumEQPainter extends CustomPainter {
 }
 
 /* ---- 辅助频率与增益转换函数 ---- */
+
+/// Q → 带宽（倍频程）：教科书参量均衡定义，
+/// N = 2·asinh(1/2Q)/ln2。Q=10 时约 0.14 倍频程，Q=0.3 时约 2.4 倍频程。
+double _qBandwidthOctaves(double q) {
+  final qq = q.clamp(0.3, 10.0);
+  return 2.0 * _asinh(1.0 / (2.0 * qq)) / math.ln2;
+}
+
+double _asinh(double x) => math.log(x + math.sqrt(x * x + 1.0));
+
+/// 画布横轴总跨度（20Hz..20kHz，约 9.97 倍频程），用于把带宽换算成像素。
+const double _logOctaves = 9.966;
+
+String _freqLabel(double f) => f >= 1000
+    ? '${(f / 1000).toStringAsFixed(1)} kHz'
+    : '${f.round()} Hz';
 
 double _freqToX(double freq, double width) {
   final logMin = math.log(20.0);

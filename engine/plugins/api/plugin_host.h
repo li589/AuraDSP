@@ -59,6 +59,11 @@ struct PluginMetadata {
     uint32_t latency = 0;
     bool isCompatible = true;
     std::string errorMessage;
+    /* 二进制目标平台（2026-12-07）："windows" / "linux" / "macos"；空 = 未探测
+     * （例如经 IPC 深扫返回的条目——能加载的条目必然与本机同平台）。
+     * UI 据此把「外来平台」与「32 位」「文件损坏」显示成三种不同原因，
+     * 而不是一律说成 32 位不兼容。 */
+    std::string binaryPlatform;
     bool hasEditor = true;
     /* 2026-11-04：该条目元数据是否来自快扫（纯文件头启发式：文件名/目录/PE
      * 版本资源）。快扫值是猜测值，加载路不得让它压过格式原生真值——
@@ -333,6 +338,24 @@ public:
 
     // Slot-Aware Lifecycle & Control (slot = 0 .. kMaxPluginSlots-1)
     bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize);
+
+    /* 挂载前预检（P1，2026-12-07）：**强制**经外部宿主解析目标元数据。
+     *
+     * 与 PluginScanner::queryMetadata 的区别是隔离性：后者对 64 位插件走
+     * 进程内加载，一旦插件在模块初始化里崩掉，会把引擎（进而整个 App）
+     * 一起带走，什么信息都留不下；本函数只走宿主，崩了也只有宿主进程死，
+     * 调用方能拿到 "host-crashed" 并据此登记隔离名单。
+     *
+     * 不建实例、不占槽、不跑 DSP —— 只调宿主的 QueryMetadata（driver
+     * 直出类描述）。宿主不可用（裁剪构建 / 位数未知）时返回 false 且
+     * err = "host-unavailable"，调用方应降级为「不预检、直接加载」。
+     *
+     * @param out 成功时为该路径展开的全部条目（VST3 一包多插件可 >1 条）
+     * @param err 失败原因：host-unavailable / host-crashed / probe-failed / empty-result
+     */
+    bool probePluginViaHost(const std::string& path,
+                            std::vector<PluginMetadata>& out,
+                            std::string& err);
     void unloadPluginSlot(size_t slot);
     void setBypassSlot(size_t slot, bool bypass);
     bool isBypassedSlot(size_t slot) const;
@@ -344,6 +367,8 @@ public:
     bool showEditorSlot(size_t slot, const std::string& title = "");
     void closeEditorSlot(size_t slot);
     bool isEditorOpenSlot(size_t slot) const;
+    /* PLUG-ISO-1：该槽的编辑器是否正走子宿主隔离会话。 */
+    bool editorIsolatedSlot(size_t slot) const;
     bool savePresetSlot(size_t slot, const std::string& filePath);
     bool loadPresetSlot(size_t slot, const std::string& filePath);
 
@@ -468,6 +493,33 @@ public:
      * 不可用 → nullptr，调用方按格式各自回退（VST3/CLAP 进程内、VST2 快扫）。 */
     std::shared_ptr<PluginHostClient> remoteScanClientFor(
         const std::string& binaryPath);
+
+    /* PLUG-ISO-1 隔离编辑器会话（docs/20-执行/PLUG-ISO-1 计划书）：
+     * 名单（editorIsolationMatch）命中的插件，编辑器改在专用子
+     * 宿主 m_editorClient 内打开（影子实例，不处理音频），本管理器
+     * 只做状态回同步与生命周期管理；插件 GUI 崩溃只死子进程。
+     * 会话状态以原子为主；lastAppliedState 由 m_editorIsoMutex
+     * 保护。m_editorIso 为 mutable：状态 JSON 读取要消费一次性
+     * crashPending 标志（读后清）。 */
+    struct EditorIsoSession {
+        std::atomic<bool> active{false};
+        std::atomic<bool> open{false};
+        std::atomic<bool> crashPending{false};
+        std::string lastAppliedState;
+    };
+    std::shared_ptr<PluginHostClient> m_editorClient;
+    mutable std::array<EditorIsoSession, kMaxPluginSlots> m_editorIso;
+    std::mutex m_editorIsoMutex;
+    std::mutex m_editorStepMutex;
+    std::atomic<bool> m_editorApplyingSync{false};
+    std::thread m_editorSyncThread;
+    std::atomic<bool> m_editorSyncStop{false};
+    std::shared_ptr<PluginHostClient> ensureEditorClient();
+    bool openIsolatedEditorLocked(size_t slot, const std::string& title);
+    void closeIsolatedEditorLocked(size_t slot);
+    void editorSyncLoop();
+    void editorSyncStep(size_t slot);
+    std::string editorIsoTempPath(const char* kind, size_t slot) const;
 #endif
     double m_sampleRate{48000.0};
     uint32_t m_maxBlockSize{1024};
@@ -518,6 +570,15 @@ public:
 
 bool editorQuarantineMatch(const std::string& name, const std::string& path);
 void pluginSetEditorQuarantineList(const char* patterns);
+/* 当前 close 名单的 CSV 原文（PLUG-ISO-1：转发给编辑器子宿主，
+ * 落其实自身全局，使特殊卸载在隔离进程内同口径生效）。 */
+std::string editorQuarantinePatternsCsv();
+
+/* PLUG-ISO-1 编辑器隔离名单：命中插件的编辑器改在子宿主进程内
+ * 打开（特调名单路线，见 docs/20-执行/PLUG-ISO-1 计划书）。
+ * 匹配语义与 editor quarantine 名单一致（小写子串，name/path）。 */
+bool editorIsolationMatch(const std::string& name, const std::string& path);
+void pluginSetEditorIsolationList(const char* patterns);
 
 } // namespace auradsp
 

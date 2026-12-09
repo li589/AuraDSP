@@ -41,6 +41,14 @@ const int kVbRouteUnselected = -2;
 /// group 取值合法域断言（VB 多总线：-1=单引擎/无路，0..7=具体组）。
 bool isValidPluginGroup(int group) => group >= -1 && group < 8;
 
+/// 路径存在性判读（文件/目录/链接任一即可）。插件路径不总是普通文件：
+/// VST3 在 Linux/Windows 上是目录型 bundle，`File(path).existsSync()`
+/// 对目录恒返回 false——用它判存在会把每个 VST3 都误报「文件不存在」
+/// （缓存被整批丢弃、加载失败文案误导）。凡判插件路径存在与否，一律走这里。
+bool pluginPathExists(String path) =>
+    path.isNotEmpty &&
+    FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+
 /// 插件管理器
 class PluginManager extends ChangeNotifier {
   static const int kMaxSlots = 4;
@@ -163,9 +171,13 @@ class PluginManager extends ChangeNotifier {
   Map<String, String> _vendorTable = {};
   final List<String> _closeQuarantine = []; // 引擎跳过 removed()/release()（防关闭崩溃）
   final List<String> _openQuarantine = []; // 历史崩溃标记（仅提示，不阻止加载/打开）
-  final List<String> _loadQuarantine = []; // 挂载崩溃隔离名单（挂载崩溃自动登记，阻止重复崩溃）
+  final List<LoadQuarantineEntry> _loadQuarantine = []; // 挂载崩溃隔离名单（P3：path+id 精确条目，阻止重复崩溃）
+  /// P3：刚被隔离拦下的插件——同一插件连续第二次点「载入」即视为用户要求
+  /// 强制尝试一次（不新造按钮，也不让误触直接绕过保护）。
+  PluginMetadata? _lastBlockedByQuarantine;
   bool _tablesLoaded = false;
   Timer? _journalTimer;
+  Timer? _journalBeatTimer;
 
   /// 编辑器打开后超过该时长未崩溃视为「打开成功」，从崩溃日志移除，
   /// 避免稳定编辑器的陈旧日志在无关崩溃后被误登记。
@@ -186,6 +198,11 @@ class PluginManager extends ChangeNotifier {
       'plugin_data${Platform.pathSeparator}load_journal.json',
     ),
   );
+  static File _unloadJournalFile() => File(
+    ConfigManager.dataPath(
+      'plugin_data${Platform.pathSeparator}unload_journal.json',
+    ),
+  );
 
   bool isSlotBusy(int slot) => _slotBusy[slot] ?? false;
   String slotBusyAction(int slot) => _slotBusyAction[slot] ?? 'load';
@@ -198,6 +215,10 @@ class PluginManager extends ChangeNotifier {
   /// 用于 UI 在挂载/卸载期间显示忙态并禁用重复操作。
   void onPluginSlotBusy(int slot, bool busy) {
     if (slot < 0 || slot >= kMaxSlots) return;
+    // 卸载终态回执：清除在途卸载日志（卸载崩溃学习环的正常收尾）。
+    if (!busy && _slotBusyAction[slot] == 'unload') {
+      _journalPluginUnloaded();
+    }
     _slotBusy[slot] = busy;
     notifyListeners();
   }
@@ -435,6 +456,8 @@ class PluginManager extends ChangeNotifier {
     _editorAutoApplyTimer = null;
     _journalTimer?.cancel();
     _journalTimer = null;
+    _journalBeatTimer?.cancel();
+    _journalBeatTimer = null;
     for (final t in _bypassPendingTimers.values) {
       t.cancel();
     }

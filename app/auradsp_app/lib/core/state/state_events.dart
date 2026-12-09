@@ -22,6 +22,7 @@ extension StateEvents on AppModel {
   void _clearVizState() {
     // 数据面清零统一由 VizHub 完成（与旧逐字段实现等价）；声道数
     // 回填仍走显示合成，保证布局在清屏瞬间不闪空。
+    _vizClearCount++;
     projectmPcmSnapshot.value = <double>[];
     vizHub.clear();
     _vizDisplayCleared = true;
@@ -61,7 +62,8 @@ extension StateEvents on AppModel {
     final stale =
         last == null || t.difference(last) > const Duration(seconds: 3);
     final silentSince = _vizSilentSince;
-    final silent = silentSince != null &&
+    final silent =
+        silentSince != null &&
         t.difference(silentSince) > const Duration(seconds: 3);
     if (stale || silent) _clearVizState();
   }
@@ -84,6 +86,10 @@ extension StateEvents on AppModel {
           // 采集侧在 isolate 启动时不存在，必须由模式面补建）。
           _sendVizProducerCommand({'cmd': 'linuxmode', 'mode': audioMode});
         }
+        // 就绪前被丢的参数在这里补发（2026-12-07）：端口已通，命令能进
+        // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
+        // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
+        _flushPreReadyParams();
         break;
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
@@ -91,16 +97,72 @@ extension StateEvents on AppModel {
         linuxDriverLoaded = (raw['driverLoaded'] as bool?) ?? false;
         linuxModeNote = (raw['note'] as String?) ?? '';
         linuxDefaultIsVirtual = (raw['defaultIsVirtual'] as bool?) ?? false;
+        // 生效输出（LNX-REV-02）：写入新探测前先记旧生效值——
+        // 变化判定以「生效 sink / 生效宽度」为准，用户选定的
+        // sink 消失自动回落默认也是一次生效变化。
+        final effSinkBefore = linuxEffectiveOutputSink;
+        final effChBefore = linuxEffectiveSinkChannels;
         linuxDefaultSink = (raw['defaultSink'] as String?) ?? '';
         linuxCaptureSource = (raw['captureSource'] as String?) ?? '';
+        if (raw['sinks'] is List) {
+          linuxSinks =
+              (raw['sinks'] as List).whereType<String>().toList();
+        }
+        if (raw['sinkChannels'] is Map) {
+          linuxSinkChannels = (raw['sinkChannels'] as Map).map(
+              (k, v) => MapEntry(k.toString(), (v as num).toInt()));
+        }
+        if (raw['sinkDescriptions'] is Map) {
+          linuxSinkDescriptions = (raw['sinkDescriptions'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v.toString()));
+        }
+        linuxVirtualSinkName =
+            (raw['virtualSinkName'] as String?) ?? linuxVirtualSinkName;
+        // 默认 sink 真实声道（2026-12-08 补线）：变化即重派能力，让
+        // 用户在系统音频设置里改布局后 App 无需重启即可跟随。
+        final sinkCh = (raw['defaultSinkChannels'] as num?)?.toInt() ?? 0;
+        if (PlatformProfile.isLinux) {
+          linuxDefaultSinkChannels = sinkCh;
+          final effCh = linuxEffectiveSinkChannels;
+          if (effChBefore != effCh) {
+            _sendChCap();
+            dbgLog('linux eff sink channels: $effChBefore -> $effCh');
+          }
+          // LNX-REV-01/05：生效 sink 本体或其布局变化时，光重派
+          // 能力不够——Pulse 输出流在打开时静态绑定旧 sink/旧
+          // 宽度，泵又会以旧流宽把能力盖回。让 isolate 重开输
+          // 出流才真跟随。首份快照（生效值为空）不触发：流刚
+          // 按当时探测开好，重开纯属浪费。
+          // 2026-12-09 修订：生效 sink 就是虚拟 sink 本人时不走
+          // 本路——其宽度变化是 App 自己重建 sink 造成的，快照
+          // 会与重建赛跑读到旧宽、把输出流重开到错误宽度（7.1
+          // 走带实测钳死 6ch）；此形态下输出流宽由 isolate 侧
+          // 随引擎宽跟随（followPulseOutputWidth）负责。
+          if (effSinkBefore.isNotEmpty &&
+              linuxEffectiveOutputSink != linuxVirtualSinkName &&
+              (effSinkBefore != linuxEffectiveOutputSink ||
+                  effChBefore != effCh)) {
+            _toIso?.send({
+              'cmd': 'linuxreopen',
+              'device': linuxEffectiveOutputSink == linuxDefaultSink
+                  ? ''
+                  : linuxEffectiveOutputSink,
+              if (effCh > 0) 'sinkCh': effCh,
+            });
+            dbgLog('linux out reopen: $effSinkBefore -> '
+                '$linuxEffectiveOutputSink, ch $effChBefore -> $effCh');
+          }
+        }
         // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。
-        _linuxSysMonitor?.noteExternalSnapshot(LinuxAudioSnapshot(
-          defaultSink: linuxDefaultSink,
-          captureSource: linuxCaptureSource,
-          virtualSinkPresent: linuxVirtualSink,
-          captureActive: linuxCaptureActive,
-          driverLoaded: linuxDriverLoaded,
-        ));
+        _linuxSysMonitor?.noteExternalSnapshot(
+          LinuxAudioSnapshot(
+            defaultSink: linuxDefaultSink,
+            captureSource: linuxCaptureSource,
+            virtualSinkPresent: linuxVirtualSink,
+            captureActive: linuxCaptureActive,
+            driverLoaded: linuxDriverLoaded,
+          ),
+        );
         _notifyUi();
         break;
       case 'ready':
@@ -164,16 +226,16 @@ extension StateEvents on AppModel {
             !_pipelineIoSuppressed &&
             pipelineChain != PipelineChain.capture &&
             pipelineChain != PipelineChain.asio) {
-          if (vaioBootGuardTripped &&
-              vaioDetectInfo['found'] == true) {
+          if (vaioBootGuardTripped && vaioDetectInfo['found'] == true) {
             dbgLog('vaio-guard: skip VAIO autostart once (breaker)');
             if (!_vaioGuardNoticeShown) {
               _vaioGuardNoticeShown = true;
               postNotice(
-                  '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO '
-                  '桥自动启动以防崩溃循环；如需使用，请手动重新选择 '
-                  'VAIO 模式。',
-                  level: NoticeLevel.warning);
+                '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO '
+                '桥自动启动以防崩溃循环；如需使用，请手动重新选择 '
+                'VAIO 模式。',
+                level: NoticeLevel.warning,
+              );
             }
           } else {
             _sendVizProducerCommand({
@@ -233,6 +295,14 @@ extension StateEvents on AppModel {
         if (config.autoRestoreSession) {
           replaySessionToEngine();
         }
+        // 补发就绪前被丢的参数（2026-12-07）：见 _preReadyParamQueue 注释。
+        //
+        // 位置很重要：必须排在 asio 请求重放与 session 回放之后。
+        //  - 排在最前会插进 asio 请求与 asiomode 之间，破坏「请求先于
+        //    asiomode」的顺序约定（asio_virtual_channels_test 已锁死）。
+        //  - 排在回放之后，用户就绪前的改动才是最后写下的值——回放清单
+        //    是出厂顺序，用户改动理应覆盖它。
+        _flushPreReadyParams();
         // 全局旁路必须无条件重放：新 isolate 的局部 bypass 从缺省 false 起，
         // 只有采样率切换才置 _pendingRestartPush——Linux 后端/ALSA 设备、
         // WASAPI retry/fatal 等普通重启若走 pending 门控，UI 显示旁路而
@@ -282,14 +352,18 @@ extension StateEvents on AppModel {
         // 本地为显式选择时仍采纳引擎真值（两者本应一致）。
         final rbPreset = raw['reverbPreset'] as int;
         if (reverbPreset != -2) {
-          reverbPreset = (rbPreset == 0) ? kReverbCuratedPresets.first : rbPreset;
+          reverbPreset = (rbPreset == 0)
+              ? kReverbCuratedPresets.first
+              : rbPreset;
         }
         if (raw['reverbEngine'] != null) {
           reverbEngine = (raw['reverbEngine'] as int).clamp(-1, 1);
         }
         if (raw['reverbPredelay'] != null) {
-          reverbPredelay =
-              (raw['reverbPredelay'] as num).toDouble().clamp(0.0, 100.0);
+          reverbPredelay = (raw['reverbPredelay'] as num).toDouble().clamp(
+            0.0,
+            100.0,
+          );
         }
         if (raw['reverbLfe'] != null) {
           reverbLfe = (raw['reverbLfe'] as int) != 0;
@@ -908,8 +982,10 @@ extension StateEvents on AppModel {
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
         if (raw['ratio'] is num) {
-          sourcePosRatio =
-              (raw['ratio'] as num).toDouble().clamp(0.0, 1.0).toDouble();
+          sourcePosRatio = (raw['ratio'] as num)
+              .toDouble()
+              .clamp(0.0, 1.0)
+              .toDouble();
         }
         if (raw['paused'] is bool) sourcePaused = raw['paused'] as bool;
         _notifyUi();
@@ -980,8 +1056,7 @@ extension StateEvents on AppModel {
           final error = raw['lastFileError']?.toString() ?? '';
           var changed = false;
           if (error.isNotEmpty && error != apoLastFileError) {
-            postNotice('System APO 文件效果中转失败：$error',
-                level: NoticeLevel.error);
+            postNotice('System APO 文件效果中转失败：$error', level: NoticeLevel.error);
             apoLastFileError = error;
             lastApoError = error;
             changed = true;
@@ -1012,14 +1087,13 @@ extension StateEvents on AppModel {
         // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
         // 创建），避免把「没放声音」误报成故障。
         if (raw['absent'] == true) {
-          if (!_apoAbsentNotified &&
-              audioMode == 'sysapo' &&
-              apoAnyAttached) {
+          if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
             _apoAbsentNotified = true;
             postNotice(
-                'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，'
-                '请重新附加或检查驱动（设置页 APO 面板）',
-                level: NoticeLevel.warning);
+              'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，'
+              '请重新附加或检查驱动（设置页 APO 面板）',
+              level: NoticeLevel.warning,
+            );
           }
           break;
         }
@@ -1032,15 +1106,14 @@ extension StateEvents on AppModel {
         final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
         final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
         final fileStatusValidN = raw['fileStatusValid'] == true;
-        final enginePathHashN =
-            (raw['enginePathHash'] as num?)?.toInt() ?? 0;
+        final enginePathHashN = (raw['enginePathHash'] as num?)?.toInt() ?? 0;
         final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
         final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
         final fileErrorN = raw['lastFileError']?.toString() ?? '';
-        final convReadyN =
-            fileStatusValidN ? raw['convReady'] == true : convReady;
-        final ddcReadyN =
-            fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
+        final convReadyN = fileStatusValidN
+            ? raw['convReady'] == true
+            : convReady;
+        final ddcReadyN = fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
         final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
         final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
         // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
@@ -1069,26 +1142,33 @@ extension StateEvents on AppModel {
           // 置面板一行小字，不在设置页完全无感——边沿各通知一次
           // （与 APO 插件故障通知同口径）。
           if (faultOn && !apoEngineFault) {
-            postNotice('System APO 引擎故障，已自动退回直通（当前无音频处理）',
-                level: NoticeLevel.warning);
+            postNotice(
+              'System APO 引擎故障，已自动退回直通（当前无音频处理）',
+              level: NoticeLevel.warning,
+            );
           }
           if (loadStageN >= 1 &&
               loadStageN <= 4 &&
               loadStageN != apoLoadStage) {
             postNotice(
-                'System APO 引擎加载失败（阶段 $loadStageN，错误 $loadErrN），'
-                '当前无音频处理',
-                level: NoticeLevel.error);
+              'System APO 引擎加载失败（阶段 $loadStageN，错误 $loadErrN），'
+              '当前无音频处理',
+              level: NoticeLevel.error,
+            );
           }
           if (fileStatusValidN &&
               fileErrorN.isNotEmpty &&
               fileErrorN != apoLastFileError) {
-            postNotice('System APO 文件效果加载失败：$fileErrorN',
-                level: NoticeLevel.error);
+            postNotice(
+              'System APO 文件效果加载失败：$fileErrorN',
+              level: NoticeLevel.error,
+            );
           }
           if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
-            postNotice('System APO worker 未及时退出，资源已保留等待安全清理',
-                level: NoticeLevel.warning);
+            postNotice(
+              'System APO worker 未及时退出，资源已保留等待安全清理',
+              level: NoticeLevel.warning,
+            );
           }
           // The existing inline APO error row is shared with attach/detach
           // failures. Clear only the exact file error this telemetry wrote;
@@ -1148,8 +1228,10 @@ extension StateEvents on AppModel {
           // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
           vizHub.noteFrameRejected();
           if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog('viz: skip (window invisible) '
-                'rejected=${vizHub.rejectedFrames}');
+            dbgLog(
+              'viz: skip (window invisible) '
+              'rejected=${vizHub.rejectedFrames}',
+            );
           }
           break;
         }
@@ -1172,8 +1254,10 @@ extension StateEvents on AppModel {
             _clearVizState();
           }
           vizHub.noteFrameRejected();
-          dbgLog('viz: dropped generation $frameGeneration '
-              '(active $_vizGeneration)');
+          dbgLog(
+            'viz: dropped generation $frameGeneration '
+            '(active $_vizGeneration)',
+          );
           break;
         }
         // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
@@ -1183,8 +1267,10 @@ extension StateEvents on AppModel {
         if (vizBackend != expectedVizBackend) {
           if (_lastDroppedVizBackend != vizBackend) {
             _lastDroppedVizBackend = vizBackend;
-            dbgLog('viz: dropped $vizBackend frame '
-                '(expected $expectedVizBackend)');
+            dbgLog(
+              'viz: dropped $vizBackend frame '
+              '(expected $expectedVizBackend)',
+            );
           }
           vizHub.noteFrameRejected();
           break;
@@ -1207,18 +1293,23 @@ extension StateEvents on AppModel {
         if (frame == null) {
           vizHub.noteFrameRejected();
           if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog('viz: decode-null backend=$vizBackend '
-                'keys=${raw.keys.join(",")} '
-                'rejected=${vizHub.rejectedFrames}');
+            dbgLog(
+              'viz: decode-null backend=$vizBackend '
+              'keys=${raw.keys.join(",")} '
+              'rejected=${vizHub.rejectedFrames}',
+            );
           }
           break;
         }
         vizHub.noteFrameAccepted();
         if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
-          dbgLog('viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
-              'l=${frame.levelL.toStringAsFixed(1)} '
-              'r=${frame.levelR.toStringAsFixed(1)} '
-              'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}');
+          dbgLog(
+            'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
+            'l=${frame.levelL.toStringAsFixed(1)} '
+            'r=${frame.levelR.toStringAsFixed(1)} '
+            'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
+            'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}',
+          );
         }
         final frameSilent = frame.silent;
         if (frameSilent) {
@@ -1258,9 +1349,7 @@ extension StateEvents on AppModel {
                 if (!sample.isFinite) sample = 0.0;
                 if (sample > 1.0) sample = 1.0;
                 if (sample < -1.0) sample = -1.0;
-              } else if (!sample.isFinite ||
-                  sample < -1.0 ||
-                  sample > 1.0) {
+              } else if (!sample.isFinite || sample < -1.0 || sample > 1.0) {
                 valid = false;
                 break;
               }
@@ -1377,8 +1466,9 @@ extension StateEvents on AppModel {
           if (asioNote != lastAsioFailNote) {
             lastAsioFailNote = asioNote;
             postNotice(
-                wasA ? 'ASIO 桥已停止：$asioNote' : 'ASIO 桥启动失败：$asioNote',
-                level: NoticeLevel.error);
+              wasA ? 'ASIO 桥已停止：$asioNote' : 'ASIO 桥启动失败：$asioNote',
+              level: NoticeLevel.error,
+            );
           }
         } else if (asioActive) {
           lastAsioFailNote = '';
@@ -1428,17 +1518,13 @@ extension StateEvents on AppModel {
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {
-            postNotice('音频捕获中断（设备断开或被占用），捕获链已停止',
-                level: NoticeLevel.warning);
+            postNotice('音频捕获中断（设备断开或被占用），捕获链已停止', level: NoticeLevel.warning);
           } else if (captureNote == 'rate-mismatch') {
-            postNotice('输出设备拒绝以当前引擎采样率运行，捕获链未启动',
-                level: NoticeLevel.warning);
+            postNotice('输出设备拒绝以当前引擎采样率运行，捕获链未启动', level: NoticeLevel.warning);
           } else if (captureNote == 'output-init-failed') {
-            postNotice('输出设备打开失败，捕获链未启动',
-                level: NoticeLevel.error);
+            postNotice('输出设备打开失败，捕获链未启动', level: NoticeLevel.error);
           } else if (captureNote == 'capture-init-failed') {
-            postNotice('捕获设备打开失败，捕获链未启动',
-                level: NoticeLevel.error);
+            postNotice('捕获设备打开失败，捕获链未启动', level: NoticeLevel.error);
           }
         }
         hbTick.value++;
@@ -1459,13 +1545,13 @@ extension StateEvents on AppModel {
             // 端点被占用（0x8889000A）只给一句人话（第四十七
             // 轮 S4，user 裁定）；桥在 isolate 侧有 5s 自愈重
             // 试，占用释放后自动恢复，此通知只报一次现状。
-            final shownNote =
-                vaioNote.toUpperCase().contains('0X8889000A')
-                    ? '该设备正在被另一个人使用'
-                    : vaioNote;
+            final shownNote = vaioNote.toUpperCase().contains('0X8889000A')
+                ? '该设备正在被另一个人使用'
+                : vaioNote;
             postNotice(
-                wasV ? 'VAIO 桥已停止：$shownNote' : 'VAIO 桥启动失败：$shownNote',
-                level: NoticeLevel.error);
+              wasV ? 'VAIO 桥已停止：$shownNote' : 'VAIO 桥启动失败：$shownNote',
+              level: NoticeLevel.error,
+            );
           }
         } else if (vaioActive) {
           lastVaioFailNote = '';
@@ -1581,8 +1667,7 @@ extension StateEvents on AppModel {
         pluginManager.syncPdcFromEngine(pdcActual);
         if (pdcWas != pdcActual) scheduleAutoSave();
         if (pdcWas && !pdcActual) {
-          postNotice('插件延迟补偿（PDC）已自动关闭：延迟线分配失败',
-              level: NoticeLevel.warning);
+          postNotice('插件延迟补偿（PDC）已自动关闭：延迟线分配失败', level: NoticeLevel.warning);
         }
         _notifyUi();
         break;
@@ -1604,6 +1689,28 @@ extension StateEvents on AppModel {
         break;
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
+        break;
+      case 'pluginProbeCrashed':
+        // P1（2026-12-07）：挂载前预检期间宿主崩溃。本次加载已被隔离区拦下，
+        // 这里登记名单并给出可读原因（下次挂载前直接拦住，不再撞同一个崩溃）。
+        pluginManager.onPluginProbeCrashed(
+          raw['path'] as String? ?? '',
+          raw['id'] as String? ?? '',
+          raw['err'] as String? ?? 'host-crashed',
+          (raw['exitCode'] as num?)?.toInt() ?? 0,
+        );
+        _notifyUi();
+        break;
+      case 'pluginProbeExpanded':
+        // P1：预检展开出一包多插件的全部条目（P2 据此替换成包裹）。
+        // loadedId 是本次实际加载的那一条：状态层要把插槽元数据同步过去，
+        // 否则列表里那条会显示成未挂载（path 同、id 不同）。
+        pluginManager.onPluginProbeExpanded(
+          raw['path'] as String? ?? '',
+          raw['plugins'],
+          loadedId: raw['loadedId'] as String? ?? '',
+        );
+        _notifyUi();
         break;
       case 'pluginSlotUnloaded':
         pluginManager.onPluginSlotUnloaded(
@@ -1637,10 +1744,11 @@ extension StateEvents on AppModel {
           // 离开插件页的呈现——与 apoPluginStatus 同口径通知。
           for (final e in pluginManager.takeLocalFaultEdges()) {
             postNotice(
-                '插件故障（槽 ${e.slot + 1}：'
-                '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-                '点击该槽的旁路可重试加载',
-                level: NoticeLevel.warning);
+              '插件故障（槽 ${e.slot + 1}：'
+              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
+              '点击该槽的旁路可重试加载',
+              level: NoticeLevel.warning,
+            );
           }
         }
         // P1-1 路由锁定轮询兜底：编辑器打开态随 status 回执同步。
@@ -1659,13 +1767,15 @@ extension StateEvents on AppModel {
           // 合并进槽状态并对新故障边沿发一次性通知（文案口径与
           // 故障呈现裁定一致：已自动旁路、点击旁路重试）。
           final edges = pluginManager.onApoPluginStatuses(
-              (raw['slots'] as List?) ?? const []);
+            (raw['slots'] as List?) ?? const [],
+          );
           for (final e in edges) {
             postNotice(
-                '插件故障（槽 ${e.slot + 1}：'
-                '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-                '点击该槽的旁路可重试加载',
-                level: NoticeLevel.warning);
+              '插件故障（槽 ${e.slot + 1}：'
+              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
+              '点击该槽的旁路可重试加载',
+              level: NoticeLevel.warning,
+            );
           }
           _notifyUi();
         }
@@ -1674,8 +1784,10 @@ extension StateEvents on AppModel {
         // 影子状态收获结果：仅超限值得打扰用户（其余失败已在
         // isolate 日志留痕，状态保持 APO 侧旧值不致命）。
         if (raw['tooLarge'] == true) {
-          postNotice('插件状态超过 512KB 上限，未能同步到 System APO',
-              level: NoticeLevel.warning);
+          postNotice(
+            '插件状态超过 512KB 上限，未能同步到 System APO',
+            level: NoticeLevel.warning,
+          );
         }
         break;
       case 'apoBaselineResult':
@@ -1746,22 +1858,23 @@ extension StateEvents on AppModel {
         // 失败被静默丢弃。rc 契约 1=成功 0=失败（引擎 ABI）。
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-              '插件预设保存失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
-              level: NoticeLevel.error);
+            '插件预设保存失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            level: NoticeLevel.error,
+          );
         }
         break;
       case 'pluginSlotPresetLoaded':
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-              '插件预设加载失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
-              level: NoticeLevel.error);
+            '插件预设加载失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            level: NoticeLevel.error,
+          );
         }
         break;
       case 'outRecovering':
         // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
         // 静默（界面仍显正常播放）——进窗通知一次。
-        postNotice('输出设备失效，正在尝试自动恢复…',
-            level: NoticeLevel.warning);
+        postNotice('输出设备失效，正在尝试自动恢复…', level: NoticeLevel.warning);
         break;
       case 'outRecovered':
         postNotice('输出设备已恢复', level: NoticeLevel.info);
@@ -1868,7 +1981,8 @@ extension StateEvents on AppModel {
         : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
-    final probeBinaural = spatialBinaural && spatialOn && effectiveChannelCount >= 4;
+    final probeBinaural =
+        spatialBinaural && spatialOn && effectiveChannelCount >= 4;
 
     try {
       final result = await Isolate.run(() {
@@ -1947,7 +2061,8 @@ extension StateEvents on AppModel {
   Future<void> refreshAllComponentLatencies() async {
     final activeTargets = <String>[];
     for (final id in kLatencyProbeIds) {
-      if (isStageEnabled(id) || ((id == 'post' || id == 'limiter') && limiterOn)) {
+      if (isStageEnabled(id) ||
+          ((id == 'post' || id == 'limiter') && limiterOn)) {
         activeTargets.add(id);
       }
     }

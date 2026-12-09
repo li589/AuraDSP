@@ -37,10 +37,13 @@ public final class SessionParser {
         }
     }
 
+    /** 跨行扫描段以「下一个会话块头」为界，避免跨玩家串用 Content type/Usage。 */
+    private static final String BLOCK_BODY =
+        "(?:(?!\\r?\\n\\s*Session I[Dd]:)[\\S\\s])*?";
     private static final Pattern SESSION =
-        Pattern.compile("Session Id:\\s*(\\d+)\\s+UID:\\s*(\\d+)[\\S\\s]*?Attributes:[\\S\\s]*?Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+        Pattern.compile("Session Id:\\s*(\\d+)\\s+UID:\\s*(\\d+)" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
     private static final Pattern SESSION_33 =
-        Pattern.compile("Session ID:\\s*(\\d+);\\s*uid\\s*(\\d+);[\\S\\s]*?Attributes:[\\S\\s]*?Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+        Pattern.compile("Session ID:\\s*(\\d+);\\s*uid\\s*(\\d+);" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
     private static final Pattern CAPTURE_ALLOWED =
         Pattern.compile("allowPlaybackCapture=(\\S+)(?:\\s*,).+packageName=(\\S+)");
 
@@ -59,10 +62,8 @@ public final class SessionParser {
         List<MatchResult> matches = new ArrayList<>();
         Matcher m = SESSION.matcher(dump);
         while (m.find()) matches.add(new MatchResult(m.group(1), m.group(2), m.group(3), m.group(4)));
-        if (matches.isEmpty()) {
-            m = SESSION_33.matcher(dump);
-            while (m.find()) matches.add(new MatchResult(m.group(1), m.group(2), m.group(3), m.group(4)));
-        }
+        m = SESSION_33.matcher(dump);
+        while (m.find()) matches.add(new MatchResult(m.group(1), m.group(2), m.group(3), m.group(4)));
 
         LinkedHashMap<Integer, Entry> bySession = new LinkedHashMap<>();
         for (MatchResult r : matches) {

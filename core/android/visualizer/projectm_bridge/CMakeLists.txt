@@ -56,12 +56,16 @@ target_include_directories(auradsp_projectm_bridge PRIVATE
 )
 
 target_compile_options(auradsp_projectm_bridge PRIVATE
-    -fvisibility=default
+    # [五域 T18] 原先 default 可见性把静态链接的 libprojectM / libc++
+    # 符号全部导出（与 auradsp_audio 冲突，G2-2）；改为 hidden + 版本脚本，
+    # AURADSP_PROJECTM_EXPORT 标记的 13 个 C ABI 入口保持导出。
+    -fvisibility=hidden
     -fexceptions
 )
 
 target_link_options(auradsp_projectm_bridge PRIVATE
     "LINKER:-z,max-page-size=16384"
+    "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/projectm_bridge.map"
 )
 
 find_library(ANDROID_EGL_LIB EGL REQUIRED)

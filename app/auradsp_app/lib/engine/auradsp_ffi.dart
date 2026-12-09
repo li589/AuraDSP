@@ -723,6 +723,18 @@ final class AuraDspLib {
           'auradsp_plugin_get_num_slots')
       .asFunction();
 
+  /// P1（2026-12-07）：挂载前预检。强制经外部宿主解析目标元数据，不建实例、
+  /// 不占槽、不在本进程加载——插件崩在模块初始化时只有宿主进程死，本进程仍
+  /// 能拿到 `host-crashed` 并登记隔离名单。
+  /// 返回 1 = 成功（outJson 收到 JSON 数组），0 = 失败（errOut 收到原因）。
+  late final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int,
+      Pointer<Uint8>, int) pluginProbe = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, Int32,
+                  Pointer<Uint8>, Int32)>>('auradsp_plugin_probe')
+      .asFunction();
+
   late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>) pluginSlotLoad =
       dylib
           .lookup<
@@ -862,6 +874,13 @@ final class AuraDspLib {
   late final int Function(Pointer<Utf8>) pluginSetEditorQuarantineList = dylib
       .lookup<NativeFunction<Int32 Function(Pointer<Utf8>)>>(
           'auradsp_plugin_set_editor_quarantine_list')
+      .asFunction<int Function(Pointer<Utf8>)>();
+
+  /// PLUG-ISO-1 编辑器隔离名单：同上格式。命中插件的编辑器改在子
+  /// 宿主进程内打开（影子实例），插件 GUI 崩溃不带走 App。
+  late final int Function(Pointer<Utf8>) pluginSetEditorIsolationList = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Utf8>)>>(
+          'auradsp_plugin_set_editor_isolation_list')
       .asFunction<int Function(Pointer<Utf8>)>();
 
   /// 组件延迟实测：真实脉冲响应测量，返回算法延迟（样本数）。
@@ -1249,17 +1268,45 @@ late final int Function(
     return lib.pluginScanEnd(handle);
   }
 
+  /// 有界扩容读取原生 JSON：原生侧在容量不足时截断并返回 cap-1
+  /// （见 auradsp_plugin_get_all 实现），据此按 4 倍阶梯扩容重试，
+  /// 直到读满或触顶——与 probePluginPath 的扩容口径一致。
+  /// 插件库全表 JSON 随插件数线性增长，写死 256 KiB 曾在 450 个
+  /// 插件时被截断成非法 JSON（2026-12-09 业主实测：解析在第
+  /// 262144 字符处失败、深扫整表作废）。
+  static String _readGrowingJson(
+    int Function(Pointer<Uint8> buf, int cap) read, {
+    required int initialCap,
+    required int maxCap,
+    required String emptyValue,
+  }) {
+    var cap = initialCap;
+    while (true) {
+      final buf = malloc<Uint8>(cap);
+      try {
+        final written = read(buf, cap);
+        if (written <= 0) return emptyValue;
+        if (written >= cap - 1 && cap < maxCap) {
+          cap *= 4;
+          if (cap > maxCap) cap = maxCap;
+          continue;
+        }
+        return buf.cast<Utf8>().toDartString();
+      } finally {
+        malloc.free(buf);
+      }
+    }
+  }
+
   /// 插件宿主：获取全部已扫描插件的 JSON 字符串
   static String pluginGetAllJson(AuraDspLib lib, Pointer<Void> handle,
       {int maxBytes = 262144}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginGetAll(handle, buf.cast(), maxBytes);
-      if (written <= 0) return '[]';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginGetAll(handle, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 16 * 1024 * 1024,
+      emptyValue: '[]',
+    );
   }
 
   /// 插件宿主：加载插件
@@ -1296,14 +1343,12 @@ late final int Function(
   /// �����������ȡ����״̬ JSON
   static String pluginGetStatusJson(AuraDspLib lib, Pointer<Void> handle,
       {int maxBytes = 8192}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginGetStatus(handle, buf.cast(), maxBytes);
-      if (written <= 0) return '{}';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginGetStatus(handle, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 64 * 1024,
+      emptyValue: '{}',
+    );
   }
 
   // ---- 多插槽与编辑器、预设管理包装方法 ----
@@ -1365,14 +1410,12 @@ late final int Function(
   static String pluginSlotGetStatusJson(
       AuraDspLib lib, Pointer<Void> handle, int slot,
       {int maxBytes = 8192}) {
-    final buf = malloc<Uint8>(maxBytes);
-    try {
-      final written = lib.pluginSlotGetStatus(handle, slot, buf.cast(), maxBytes);
-      if (written <= 0) return '{}';
-      return buf.cast<Utf8>().toDartString();
-    } finally {
-      malloc.free(buf);
-    }
+    return _readGrowingJson(
+      (buf, cap) => lib.pluginSlotGetStatus(handle, slot, buf.cast(), cap),
+      initialCap: maxBytes,
+      maxCap: 64 * 1024,
+      emptyValue: '{}',
+    );
   }
 
   /// 打开插件原生 GUI 编辑器窗口
@@ -1453,5 +1496,42 @@ late final int Function(
   static bool pluginChainGetEnabledWrap(
       AuraDspLib lib, Pointer<Void> handle) {
     return lib.pluginChainGetEnabled(handle) != 0;
+  }
+}
+
+/// 原生参数 ID 的所有权容器（2026-12-06 全库审查 R7）。
+///
+/// [AuraDspLib.idBytes] 每次都是一次原生小分配；全量回读一次要建上百个 ID。
+/// 此前靠 `finally` 里手工维护的"白名单式释放"回收，参数一增长必然漏项
+/// （getParams 实测 146 次分配只释放了 85 个指针）。所有 ID 一律经本容器
+/// 分配：分配即登记，[dispose] 统一释放，保证恰好一次、数组也不例外。
+///
+/// `free` 可注入，供单测记账；重复 [dispose] 无副作用。
+class NativeIdArena {
+  NativeIdArena({void Function(Pointer<Uint8>)? free})
+      : _free = free ?? ((p) => malloc.free(p));
+
+  final void Function(Pointer<Uint8>) _free;
+  final List<Pointer<Uint8>> _allocated = <Pointer<Uint8>>[];
+  bool _disposed = false;
+
+  /// 分配并登记一个 NUL 结尾的参数 ID 缓冲区。
+  Pointer<Uint8> id(String value) {
+    final p = AuraDspLib.idBytes(value);
+    _allocated.add(p);
+    return p;
+  }
+
+  /// 已登记（尚未释放）的缓冲区数量；诊断与测试用。
+  int get length => _allocated.length;
+
+  /// 释放全部登记的缓冲区（每个恰好一次）。
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final p in _allocated) {
+      _free(p);
+    }
+    _allocated.clear();
   }
 }

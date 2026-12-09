@@ -37,6 +37,14 @@
 | `Send-ToGuest.ps1` | 开发机 | 投递文件到宾机桌面（或指定目录）并回读哈希验证 |
 | `Restore-DriverCertTrust.ps1` | 开发机（提权） | 从已签名的 .cat 提取内嵌签名者证书，导入 LocalMachine Root + TrustedPublisher，恢复打包签名门所需的信任（2026-11-23 r66 事故的修复脚本） |
 | `sync_to_vm.py` / `vm_exec.py` | VM | 早期 vm-linux 同步/执行工具（paramiko），保留登记，现状以脚本头注为准。**历史问题（2026-11-24 审查 F-2）**：两脚本曾把 VM 登录口令硬编码为 `VM_PASS` 默认值随仓库分发，已删除默认值（凭据改走环境变量/密钥）；该口令已入 git 历史、按已泄露对待，VM 侧应轮换 |
+| `agentd/agentd.py` + `agentd/jobctl.py` | 目标机常驻 / VM 操作端 | **长任务默认通道（2026-12-09 起）**：文件投递式任务监视器。任务以 JSON 经 scp 投进目标机 `~/agentd/inbox/`，常驻监视器异步并发执行，状态/日志/退出码落 `~/agentd/runs/<id>/`；jobctl 只做秒级短连接（submit/status/log/wait/cancel/deploy），`wait` 为有界轮询。部署与纪律见 `agentd/README.md` |
+
+## 通道分工（2026-12-09 登记）
+
+- **agentd**：一切远程长任务的默认通道（构建/打包/门禁/批量测试）。
+- **Invoke-DevTask.ps1（计划任务）**：agentd 不可用时的兜底；也是在
+  Windows 开发机上一次性拉起 agentd 常驻进程的手段。
+- **paramiko 两件（sync_to_vm/vm_exec）**：历史保留，不再新增引用。
 
 ## 已知不可行
 

@@ -195,7 +195,7 @@ extension AudioModesState on AppModel {
     }
     if (PlatformProfile.isLinux && linuxModeBefore != valid) {
       // ADR-012 D-5：Linux 模式变化时让 isolate 重组管线（virtual 建
-      // 虚拟 sink + monitor 采集；driver 接 snd-aloop 源；system 拆除）。
+      // 虚拟 sink + monitor 采集；driver 接 snd-aloop 源）。
       _sendVizProducerCommand({'cmd': 'linuxmode', 'mode': valid});
     }
     // APO 真处理通道（P1）：sysapo 生效期间让 isolate 轮询 APO
@@ -301,6 +301,20 @@ extension AudioModesState on AppModel {
   ///   （isolate 起桥预置）；
   /// - auto：null。
   int? _capabilityChForMode() {
+    // Linux（2026-12-09 7.1 走带实测修订，取代 2026-12-08 补线
+    // 口径）：只有用户显式选定的实体 sink 提供能力（见
+    // linuxOutputCapabilityCh）。跟随默认时默认 sink 可能就是
+    // 虚拟 sink 本人，旧口径拿它的宽度当能力 = 量自己，与 sink
+    // 重建赛跑读到旧宽即把输出流钳死（实测 user=8 能力成 6、
+    // 输出流只开 6ch）。跟随默认返回 null 不钳：引擎宽由用户
+    // 设置决定、输出流在 isolate 侧随引擎宽跟随重开。
+    if (PlatformProfile.isLinux) {
+      return linuxOutputCapabilityCh(
+        selectedSink: config.linuxOutputSink,
+        virtualSinkName: linuxVirtualSinkName,
+        sinkChannels: linuxSinkChannels,
+      );
+    }
     if (!PlatformProfile.isWindows) return null;
     if (audioMode == 'sysapo') return _selectedApoEndpointCh() ?? 8;
     if (audioMode == 'vbcallback') return vbNegotiatedCh ?? 8;
@@ -441,6 +455,12 @@ extension AudioModesState on AppModel {
 
   /// 显示用工作声道数（合成口径见上）。
   int get displayChannelCount {
+    // P3（2026-12-06）：Root 模式下音频不在本进程跑，`_streamChLive` 永不
+    // 为真、手动档也只是「请求值」——HAL 的 `session.state` 报的数据面
+    // 宽度才是唯一真值。有真值先于一切合成分支；无真值（Rootless /
+    // 桌面 / 未读到）完全走原逻辑。
+    final session = _rootSessionDisplayChannels;
+    if (session != null) return session;
     final pending = _pendingAsioVirtualRequestCh;
     if (pending != null) return _normCh(pending);
     if (_streamChLive) return _streamCh;

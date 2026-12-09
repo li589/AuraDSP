@@ -5,7 +5,9 @@
  * - windows: vaio（AuraVAIO 虚拟声卡）, vbcallback（Voicemeeter 回调）,
  *   sysapo（System APO）, asio（专业 ASIO）
  * - android: root, rootless（暂定）
- * - linux/macos: system, virtual, driver（暂定，后续按平台细化）
+ * - linux: virtual, driver（2026-12-09 业主裁定取消 system：
+ *   全局音效器无「不接任何输入」档，见 docs/20-执行/Linux系统
+ *   模式取消与代码抽出计划-2026-12-09.md）；macos 仍为占位三档
  * - 其他: auto（跟随当前引擎行为）
  *
  * 本文件纯 Dart（只依赖 dart:io），可单测；label 由 UI 层经 l10n 映射。
@@ -91,14 +93,14 @@ abstract final class AudioModes {
     'root',
     'root_enhanced',
   ];
-  static const List<String> linux = ['system', 'virtual', 'driver'];
+  static const List<String> linux = ['virtual', 'driver'];
   static const List<String> macos = ['system', 'virtual', 'driver'];
   static const List<String> fallback = ['auto'];
 
   static const Map<String, String> defaults = {
     'windows': 'sysapo',
     'android': 'rootless',
-    'linux': 'system',
+    'linux': 'virtual',
     'macos': 'system',
   };
 
@@ -144,7 +146,6 @@ abstract final class AudioModes {
       case 'rootless_shizuku':
       case 'system_fx':
       case 'root_enhanced':
-      case 'system':
       case 'virtual':
       case 'driver':
         return categoryPlatform;
@@ -157,9 +158,9 @@ abstract final class AudioModes {
   /// 将范式与细分项合成底层的 audioMode
   ///
   /// Windows 走 ADR-009 两范式合成（默认）。Linux（ADR-012 D-5）没有
-  /// 范式分层、UI 直选三模式：传入 [os] = 'linux' 时，候选值
+  /// 范式分层、UI 直选模式：传入 [os] = 'linux' 时，候选值
   /// （[attachmentMode] 优先、否则 [pipelineOut]）本身就是模式 id，
-  /// 在三 id 内即产出、否则回落 Linux 默认——保证三个 Linux id
+  /// 在候选 id 内即产出、否则回落 Linux 默认——保证每个 Linux id
   /// 都能被合成路径产出（S5a 修复点：旧实现只产 Windows 四 id）。
   static String composeMode({
     required String category,
@@ -368,7 +369,7 @@ class ModeCaps {
 /// isolate 的 capturestatus 事件回填。
 enum PipelineChain { vaio, asio, capture }
 
-/// Linux 三模式卡的提示决策（打磨二期，纯逻辑可单测）。
+/// Linux 模式卡的提示决策（打磨二期，纯逻辑可单测）。
 ///
 /// 把 isolate 回推的状态（失败 note + 旗标）收敛为一个提示 id，
 /// UI 层只做 id 到 l10n 文案的映射。优先级（高到低）：

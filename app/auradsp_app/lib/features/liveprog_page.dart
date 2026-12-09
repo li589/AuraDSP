@@ -21,6 +21,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/engine_error_map.dart';
 import '../core/error_sink.dart';
@@ -883,18 +884,31 @@ dbg = 0;
                       },
                     ),
                   Expanded(
-                    child: TextField(
-                      controller: _code,
-                      focusNode: _editorFocus,
-                      scrollController: _fullscreenEditorScrollCtrl,
-                      maxLines: null,
-                      expands: true,
-                      style: monoOf(p, size: _editorFontSize, color: p.text),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.all(AuraSpace.md),
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        textSelectionTheme: TextSelectionThemeData(
+                          cursorColor: p.accent,
+                          selectionColor: p.accent.withValues(alpha: 0.28),
+                          selectionHandleColor: p.accent,
+                        ),
                       ),
-                      onChanged: _onCodeChanged,
+                      child: TextField(
+                        controller: _code,
+                        focusNode: _editorFocus,
+                        scrollController: _fullscreenEditorScrollCtrl,
+                        maxLines: null,
+                        expands: true,
+                        style: monoOf(p, size: _editorFontSize, color: p.text),
+                        cursorColor: p.accent,
+                        cursorWidth: 2.5,
+                        cursorRadius: const Radius.circular(2),
+                        cursorOpacityAnimates: false,
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.all(AuraSpace.md),
+                        ),
+                        onChanged: _onCodeChanged,
+                      ),
                     ),
                   ),
                   SafeArea(
@@ -1044,7 +1058,22 @@ dbg = 0;
       final selected = _mc == mc;
       final disabled = mc && mcBlocked;
       return InkWell(
-        onTap: disabled ? null : () => _switchTarget(mc),
+        // 目标切换（S2 补）：key 与几何都带上，录制才能区分「点了 MC
+        // 还是 DSP」。这个 pill 在 sysapo 下会被置灰，故 controlHit 只在
+        // 可点时上报——否则会录进一次用户其实点不动的操作。
+        key: ValueKey('liveprog.target.${mc ? 'mc' : 'dsp'}'),
+        onTap: disabled
+            ? null
+            : () {
+                DebugTrace.instance.controlHit(
+                  'liveprog.target.${mc ? 'mc' : 'dsp'}',
+                  context: context,
+                  widget: 'pill',
+                  section: 'liveprog',
+                  label: label,
+                );
+                _switchTarget(mc);
+              },
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         child: Container(
           height: 28,
@@ -1387,122 +1416,140 @@ dbg = 0;
                     //（2026-12-04 用户裁定，与插件/扫描目录同口径）。
                     ScrollTrap(
                       child: Container(
-                      height: _expandedEditor ? 620 : 420,
-                      decoration: BoxDecoration(
-                        color: p.panelRaised,
-                        borderRadius: BorderRadius.circular(AuraRadius.sm),
-                        border: Border.all(color: p.hairline),
-                      ),
-                      child: LayoutBuilder(
-                        builder: (context, box) {
-                          // 编辑区文本可用宽度 = 内容区 − 大纲栏 − 行号栏 − 左右 contentPadding
-                          final editorTextWidth =
-                              (box.maxWidth -
-                                      (_showOutline ? 201.0 : 0.0) -
-                                      gutterWidth -
-                                      AuraSpace.md * 2)
-                                  .clamp(1.0, double.infinity);
-                          final lineMetrics = _resolveLineMetrics(
-                            text: _code.text,
-                            style: codeStyle,
-                            strutStyle: codeStrut,
-                            textWidth: editorTextWidth,
-                            textScaler: textScaler,
-                            fallbackLineAdvance: calculatedLineHeight,
-                          );
+                        height: _expandedEditor ? 620 : 420,
+                        decoration: BoxDecoration(
+                          color: p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            // 编辑区文本可用宽度 = 内容区 − 大纲栏 − 行号栏 − 左右 contentPadding
+                            final editorTextWidth =
+                                (box.maxWidth -
+                                        (_showOutline ? 201.0 : 0.0) -
+                                        gutterWidth -
+                                        AuraSpace.md * 2)
+                                    .clamp(1.0, double.infinity);
+                            final lineMetrics = _resolveLineMetrics(
+                              text: _code.text,
+                              style: codeStyle,
+                              strutStyle: codeStrut,
+                              textWidth: editorTextWidth,
+                              textScaler: textScaler,
+                              fallbackLineAdvance: calculatedLineHeight,
+                            );
 
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (_showOutline) ...[
-                                SizedBox(
-                                  width: 200,
-                                  child: CodeOutlinePanel(
-                                    code: _code.text,
-                                    activeLine: _cursorLine,
-                                    onSelectLine: _gotoLine,
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (_showOutline) ...[
+                                  SizedBox(
+                                    width: 200,
+                                    child: CodeOutlinePanel(
+                                      code: _code.text,
+                                      activeLine: _cursorLine,
+                                      onSelectLine: _gotoLine,
+                                    ),
                                   ),
+                                  VerticalDivider(
+                                    width: 1,
+                                    thickness: 1,
+                                    color: p.hairline,
+                                  ),
+                                ],
+                                LineNumberGutter(
+                                  editorScrollCtrl: _editorScrollCtrl,
+                                  metrics: lineMetrics,
+                                  errorLines: _code.errorLines,
+                                  activeLine: _cursorLine,
+                                  onSelectLine: _gotoLine,
+                                  fontSize: gutterFontSize,
                                 ),
-                                VerticalDivider(
-                                  width: 1,
-                                  thickness: 1,
-                                  color: p.hairline,
-                                ),
-                              ],
-                              LineNumberGutter(
-                                editorScrollCtrl: _editorScrollCtrl,
-                                metrics: lineMetrics,
-                                errorLines: _code.errorLines,
-                                activeLine: _cursorLine,
-                                onSelectLine: _gotoLine,
-                                fontSize: gutterFontSize,
-                              ),
-                              Expanded(
-                                child: CallbackShortcuts(
-                                  bindings: <ShortcutActivator, VoidCallback>{
-                                    const SingleActivator(
-                                      LogicalKeyboardKey.keyF,
-                                      control: true,
-                                    ): () {
-                                      setState(
-                                        () => _showFindReplace =
-                                            !_showFindReplace,
-                                      );
+                                Expanded(
+                                  child: CallbackShortcuts(
+                                    bindings: <ShortcutActivator, VoidCallback>{
+                                      const SingleActivator(
+                                        LogicalKeyboardKey.keyF,
+                                        control: true,
+                                      ): () {
+                                        setState(
+                                          () => _showFindReplace =
+                                              !_showFindReplace,
+                                        );
+                                      },
+                                      const SingleActivator(
+                                        LogicalKeyboardKey.keyS,
+                                        control: true,
+                                      ): _saveAs,
+                                      const SingleActivator(
+                                        LogicalKeyboardKey.enter,
+                                        control: true,
+                                      ): _compile,
                                     },
-                                    const SingleActivator(
-                                      LogicalKeyboardKey.keyS,
-                                      control: true,
-                                    ): _saveAs,
-                                    const SingleActivator(
-                                      LogicalKeyboardKey.enter,
-                                      control: true,
-                                    ): _compile,
-                                  },
-                                  child: Actions(
-                                    actions: <Type, Action<Intent>>{
-                                      _EelTabIntent: _EelTabAction(),
-                                    },
-                                    child: Shortcuts(
-                                      shortcuts:
-                                          const <ShortcutActivator, Intent>{
-                                            SingleActivator(
-                                              LogicalKeyboardKey.tab,
-                                            ): _EelTabIntent(
-                                              shift: false,
+                                    child: Actions(
+                                      actions: <Type, Action<Intent>>{
+                                        _EelTabIntent: _EelTabAction(),
+                                      },
+                                      child: Shortcuts(
+                                        shortcuts:
+                                            const <ShortcutActivator, Intent>{
+                                              SingleActivator(
+                                                LogicalKeyboardKey.tab,
+                                              ): _EelTabIntent(
+                                                shift: false,
+                                              ),
+                                              SingleActivator(
+                                                LogicalKeyboardKey.tab,
+                                                shift: true,
+                                              ): _EelTabIntent(
+                                                shift: true,
+                                              ),
+                                            },
+                                        child: Theme(
+                                          data: Theme.of(context).copyWith(
+                                            textSelectionTheme:
+                                                TextSelectionThemeData(
+                                                  cursorColor: p.accent,
+                                                  selectionColor: p.accent
+                                                      .withValues(alpha: 0.28),
+                                                  selectionHandleColor:
+                                                      p.accent,
+                                                ),
+                                          ),
+                                          child: TextField(
+                                            controller: _code,
+                                            focusNode: _editorFocus,
+                                            scrollController: _editorScrollCtrl,
+                                            maxLines: null,
+                                            expands: true,
+                                            style: codeStyle,
+                                            strutStyle: codeStrut,
+                                            cursorColor: p.accent,
+                                            cursorWidth: 2.5,
+                                            cursorRadius: const Radius.circular(
+                                              2,
                                             ),
-                                            SingleActivator(
-                                              LogicalKeyboardKey.tab,
-                                              shift: true,
-                                            ): _EelTabIntent(
-                                              shift: true,
+                                            cursorOpacityAnimates: false,
+                                            decoration: const InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none,
+                                              contentPadding: EdgeInsets.all(
+                                                AuraSpace.md,
+                                              ),
                                             ),
-                                          },
-                                      child: TextField(
-                                        controller: _code,
-                                        focusNode: _editorFocus,
-                                        scrollController: _editorScrollCtrl,
-                                        maxLines: null,
-                                        expands: true,
-                                        style: codeStyle,
-                                        strutStyle: codeStrut,
-                                        decoration: const InputDecoration(
-                                          isDense: true,
-                                          border: InputBorder.none,
-                                          contentPadding: EdgeInsets.all(
-                                            AuraSpace.md,
+                                            onChanged: _onCodeChanged,
                                           ),
                                         ),
-                                        onChanged: _onCodeChanged,
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          );
-                        },
+                              ],
+                            );
+                          },
+                        ),
                       ),
-                    ),
                     ),
                     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.01)
                       Positioned(
@@ -1514,7 +1561,16 @@ dbg = 0;
                           child: Material(
                             color: Colors.transparent,
                             child: InkWell(
-                              onTap: _resetEditorFontSize,
+                              key: const ValueKey('liveprog.fontReset'),
+                              onTap: () {
+                                DebugTrace.instance.controlHit(
+                                  'liveprog.fontReset',
+                                  context: context,
+                                  widget: 'chip',
+                                  section: 'liveprog',
+                                );
+                                _resetEditorFontSize();
+                              },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
                                 width: 22,

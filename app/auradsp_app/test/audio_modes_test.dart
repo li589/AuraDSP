@@ -19,10 +19,11 @@ void main() {
     ]);
   });
 
-  test('linux/macos offer the tentative trio', () {
-    for (final os in ['linux', 'macos']) {
-      expect(AudioModes.optionsFor(os), ['system', 'virtual', 'driver']);
-    }
+  test('linux offers the duo, macos keeps the tentative trio', () {
+    // 2026-12-09 业主裁定：Linux 取消 system（全局音效器无空档），
+    // macOS 为未落地占位不动。
+    expect(AudioModes.optionsFor('linux'), ['virtual', 'driver']);
+    expect(AudioModes.optionsFor('macos'), ['system', 'virtual', 'driver']);
   });
 
   test('unknown platform falls back to auto', () {
@@ -41,7 +42,7 @@ void main() {
   test('defaults are safe per platform', () {
     expect(AudioModes.defaultFor('windows'), 'sysapo');
     expect(AudioModes.defaultFor('android'), 'rootless');
-    expect(AudioModes.defaultFor('linux'), 'system');
+    expect(AudioModes.defaultFor('linux'), 'virtual');
     expect(AudioModes.defaultFor('macos'), 'system');
   });
 
@@ -198,16 +199,20 @@ void main() {
     expect(back3.modeCategory, AudioModes.categoryPipeline);
   });
 
-  test('Linux three modes (ADR-012 D-5): options, normalize, compose', () {
-    expect(AudioModes.optionsFor('linux'), ['system', 'virtual', 'driver']);
-    expect(AudioModes.defaultFor('linux'), 'system');
+  test('Linux two modes (ADR-012 D-5, 2026-12-09 rev): options, normalize, compose', () {
+    expect(AudioModes.optionsFor('linux'), ['virtual', 'driver']);
+    expect(AudioModes.defaultFor('linux'), 'virtual');
     expect(AudioModes.normalize('virtual', 'linux'), 'virtual');
     expect(AudioModes.normalize('driver', 'linux'), 'driver');
-    // Windows ids are not valid on Linux and fall back to the default.
-    expect(AudioModes.normalize('vaio', 'linux'), 'system');
-    expect(AudioModes.normalize(null, 'linux'), 'system');
-    // composeMode with os=linux produces each of the three ids directly.
-    for (final id in ['system', 'virtual', 'driver']) {
+    // 已取消的 system 与 Windows ids 在 Linux 上都非法，归一到默认
+    // （业主裁定不做旧配置兼容，normalize 归一即全部处理）。
+    expect(AudioModes.normalize('system', 'linux'), 'virtual');
+    expect(AudioModes.normalize('vaio', 'linux'), 'virtual');
+    expect(AudioModes.normalize(null, 'linux'), 'virtual');
+    expect(AudioModes.categoryForMode('virtual'), AudioModes.categoryPlatform);
+    expect(AudioModes.categoryForMode('driver'), AudioModes.categoryPlatform);
+    // composeMode with os=linux produces each of the two ids directly.
+    for (final id in ['virtual', 'driver']) {
       expect(
           AudioModes.composeMode(
               category: AudioModes.categoryPipeline,
@@ -227,7 +232,7 @@ void main() {
             category: AudioModes.categoryPipeline,
             pipelineOut: 'vaio',
             os: 'linux'),
-        'system');
+        'virtual');
   });
 
   test('Android 模式（B3 + system_fx）：options, category, compose, normalize', () {
@@ -247,7 +252,6 @@ void main() {
         AudioModes.categoryPlatform);
     expect(AudioModes.categoryForMode('system_fx'),
         AudioModes.categoryPlatform);
-    expect(AudioModes.categoryForMode('system'), AudioModes.categoryPlatform);
 
     expect(AudioModes.normalize('root', 'android'), 'root');
     expect(AudioModes.normalize('rootless_shizuku', 'android'),
@@ -300,7 +304,7 @@ void main() {
 
   group('linuxModeHintId (polish phase 2)', () {
     String hint({
-      String mode = 'system',
+      String mode = 'virtual',
       String note = '',
       bool driverLoaded = false,
       bool captureActive = false,
@@ -350,14 +354,11 @@ void main() {
     });
 
     test('output-to-virtual is a soft notice outside virtual mode', () {
-      expect(hint(mode: 'system', defaultIsVirtual: true),
-          'output-to-virtual');
       expect(hint(mode: 'driver', driverLoaded: true, captureActive: true,
           defaultIsVirtual: true), 'output-to-virtual');
     });
 
     test('quiet states produce no hint', () {
-      expect(hint(mode: 'system'), '');
       expect(hint(mode: 'driver', driverLoaded: true, captureActive: true),
           '');
       expect(hint(mode: 'virtual', captureActive: true,
@@ -385,8 +386,8 @@ void main() {
       expect(AudioModes.capsFor('voicemeeter_api').routeSelector, isTrue);
     });
 
-    test('vaio/asio/linux trio: local default, no route selector', () {
-      for (final m in ['vaio', 'asio', 'system', 'virtual', 'driver']) {
+    test('vaio/asio/linux duo: local default, no route selector', () {
+      for (final m in ['vaio', 'asio', 'virtual', 'driver']) {
         final c = AudioModes.capsFor(m);
         expect(c.pluginProcessing, PluginProcessing.local, reason: m);
         expect(c.routeSelector, isFalse, reason: m);

@@ -5,6 +5,120 @@
 // 是 UI 直读的公开面，留在主类；这里只承载方法。
 part of '../state.dart';
 
+/// HAL 命名参数 `session.state` 的 40 字节载荷（定长小端）。
+///
+/// 契约来源 `core/android/hal/include/registrar/Engine.h:52-83`：
+/// ```
+/// offset  0  int32   state              0=processing 1=pass_through
+///                                       2=degraded   3=rebuilding
+/// offset  4  int32   reason             0=none 1=unsupported_width
+///                                       2=rate_out_of_range 3=engine_reject
+///                                       4=geometry_mismatch
+/// offset  8  int32   rate               处理采样率（HAL open 值）
+/// offset 12  int32   channels           数据面宽度（声道数）
+/// offset 16  int32   mode               0=矩阵 1=离散
+/// offset 20          （4 字节对齐填充，无字段）
+/// offset 24  uint64  pinnedGeneration   会话钉住的代际号（8 字节整体读）
+/// offset 32  int32   clampedParamCount  被钳制的参数条数
+/// offset 36  int32   replayFailed       回放失败的参数条数
+/// ```
+///
+/// 解析是纯函数（[parse]），与轮询解耦：单测可直接构造 40 字节断言字段，
+/// 不必启动 HAL。长度为负/不足 40 / null → null（调用方**保持旧值**，
+/// 不清零——一次坏帧不等于会话没了）。
+class AndroidSessionState {
+  const AndroidSessionState({
+    required this.state,
+    required this.reason,
+    required this.rate,
+    required this.channels,
+    required this.mode,
+    required this.pinnedGeneration,
+    required this.clampedParamCount,
+    required this.replayFailed,
+  });
+
+  /// 载荷定长（HAL 侧固定 40 字节；也是 `getParam` 的 capacity）。
+  static const int wireBytes = 40;
+
+  /// 状态码（HAL 侧枚举顺序，不得重排）。
+  static const int stateProcessing = 0;
+  static const int statePassThrough = 1;
+  static const int stateDegraded = 2;
+  static const int stateRebuilding = 3;
+
+  /// 原因码（状态为 pass_through / degraded 时有意义）。
+  static const int reasonNone = 0;
+  static const int reasonUnsupportedWidth = 1;
+  static const int reasonRateOutOfRange = 2;
+  static const int reasonEngineReject = 3;
+  static const int reasonGeometryMismatch = 4;
+
+  final int state;
+  final int reason;
+
+  /// 处理采样率（Hz）。0 = 未上报。
+  final int rate;
+
+  /// 数据面宽度（声道数）。0 = 未上报。
+  final int channels;
+
+  /// 声道模式：0=矩阵 1=离散。
+  final int mode;
+
+  /// 会话钉住的代际号（uint64）。超过 2^63 时 Dart int 呈负数，仅作
+  /// 相等比较用，不做算术。
+  final int pinnedGeneration;
+
+  /// 被钳制的参数条数（HAL 当前恒 0，留作未来扩展）。
+  final int clampedParamCount;
+
+  /// 回放失败的参数条数（0 = 全部成功）。
+  final int replayFailed;
+
+  bool get isProcessing => state == stateProcessing;
+
+  bool get isPassThrough => state == statePassThrough;
+
+  bool get isDegraded => state == stateDegraded;
+
+  bool get isRebuilding => state == stateRebuilding;
+
+  /// 会话处于「未按会话参数处理」的旁通/降级态——UI 需额外交代原因。
+  bool get isBypassed => isPassThrough || isDegraded;
+
+  /// 数据面宽度按显示口径归桶（2/4/6/8），与显示侧 `_normCh` 同源。
+  int get displayChannels => normChannels(channels);
+
+  /// 归桶规则（与 state_audio_modes 的 `_normCh` 一致）。
+  static int normChannels(int ch) =>
+      ch >= 8 ? 8 : (ch >= 6 ? 6 : (ch >= 4 ? 4 : 2));
+
+  /// 解析 HAL 载荷；不可解析（null / 长度 < [wireBytes]）→ null。
+  static AndroidSessionState? parse(Uint8List? bytes) {
+    if (bytes == null || bytes.length < wireBytes) return null;
+    final d = ByteData.sublistView(bytes);
+    return AndroidSessionState(
+      state: d.getInt32(0, Endian.little),
+      reason: d.getInt32(4, Endian.little),
+      rate: d.getInt32(8, Endian.little),
+      channels: d.getInt32(12, Endian.little),
+      mode: d.getInt32(16, Endian.little),
+      // 代际号必须整体读 8 字节：拆两个 int32 手工拼会在高位进位时错位
+      // （真机上首次跨 2^31 才会现形，最坏是永久失配的假「新会话」）。
+      pinnedGeneration: d.getUint64(24, Endian.little),
+      clampedParamCount: d.getInt32(32, Endian.little),
+      replayFailed: d.getInt32(36, Endian.little),
+    );
+  }
+
+  @override
+  String toString() => 'AndroidSessionState(state: $state, reason: $reason, '
+      'rate: $rate, channels: $channels, mode: $mode, '
+      'gen: $pinnedGeneration, clamped: $clampedParamCount, '
+      'replayFailed: $replayFailed)';
+}
+
 /// Android 无 Root 捕获的电源开关语义（其余平台走 toggleBypass）。
 extension AudioAndroidState on AppModel {
   /// 电源开关（主页方形按钮与窄屏底栏圆按钮共用）。
@@ -211,6 +325,9 @@ extension AudioAndroidState on AppModel {
     final ok = await rootEffect.startWatcher(config.androidCaptureUids);
     if (_disposed || op != _rootEffectOpGen || audioMode != mode.id) {
       unawaited(rootEffect.stopWatcher());
+      // 起守望的半路被切走：电源没亮起来，显示面同样归零（否则
+      // 上一轮attach/上一条链的旧帧会留在这条被作废的链上）。
+      if (!_disposed) _clearVizState();
       return;
     }
     if (!ok) {
@@ -270,6 +387,11 @@ extension AudioAndroidState on AppModel {
     _rootEnhancedPollTimer = null;
     _rootEnhancedSessions.clear();
     rootSessions = const <RootSessionInfo>[];
+    // 关电源/切模式即清屏（P3 收尾）：守望一停，HAL 不再产帧，显示面
+    // 上残留的旧帧就是「停止后频谱还在动」的假象。清理放在停轮询
+    // 之后、返回之前，且 _detachRootEffectQuiet 复用本函数——
+    // 一条 detach 链只清一次。dispose 期间跳过（不必再动显示面）。
+    if (!_disposed) _clearVizState();
     unawaited(rootEffect.stopWatcher());
   }
 
@@ -345,6 +467,8 @@ extension AudioAndroidState on AppModel {
   Future<void> _detachRootEffectQuiet() async {
     final op = ++_rootEffectOpGen;
     _stopRootVizPolling();
+    // 本函数不另行清屏：_stopRootEnhancedWatcher 已在停轮询之后清一次，
+    // 这里再清就是同一条 detach 链清两遍（会白扔一次通道数刷新）。
     _stopRootEnhancedWatcher();
     if (rootEffectAttached) {
       rootEffectAttached = false;
@@ -380,6 +504,7 @@ extension AudioAndroidState on AppModel {
 
   void _startRootVizPolling() {
     _rootVizPollTimer?.cancel();
+    _rootSessionPollTick = 0; // 首 tick 立刻读一次会话状态，UI 不空等 0.5s
     _rootVizPollTimer = Timer.periodic(
       const Duration(milliseconds: _rootVizPollMs),
       (_) => unawaited(_pollRootViz()),
@@ -390,6 +515,12 @@ extension AudioAndroidState on AppModel {
     _rootVizPollTimer?.cancel();
     _rootVizPollTimer = null;
     _rootVizPollInFlight = false;
+    _rootVizLastSeq = -1; // R5：新一轮 attach 从头计 seq，不沿用上一会话的序号
+    _rootSessionPollInFlight = false;
+    _rootSessionPollTick = 0;
+    // detach / 切模式 / 销毁：会话遥测作废（回到「未知」），否则上一次
+    // attach 的采样率会在停下之后继续冒充真值。
+    _clearRootSessionTelemetry();
     _rootLpStatusTimer?.cancel();
     _rootLpStatusTimer = null;
   }
@@ -434,12 +565,26 @@ extension AudioAndroidState on AppModel {
     }
     _rootVizPollInFlight = true;
     try {
+      // 会话状态遥测（P3）：搭同一条轮询循环，但按 _rootSessionPollEveryTicks
+      // 节流（≈480ms 一次）。跨进程参数读没必要跟 25Hz 的频谱同频，而且
+      // HAL 的会话状态本来也不是高频量（换率/重建/旁通都是秒级事件）。
+      if (_rootSessionPollTick++ % _rootSessionPollEveryTicks == 0) {
+        unawaited(_pollRootSessionState());
+      }
       // HAL getNamedParam 读 SPSC 最新帧；未处理/静音时返回 null，
       // 沿用上一帧（与本地泵"无新帧不清屏"口径一致）。
       final bytes = await rootEffect.getParam('viz.frame', 1600);
       if (!rootEffectAttached || bytes == null) return;
       final wire = VizWire.rootFrameToWire(bytes);
       if (wire == null) return;
+      // R5（2026-12-06 审查）：HAL 在旁通/重建失败/降级时回静音帧（seq=0），
+      // 且不会主动清屏。同一 seq 不重复采纳——否则会话边沿清屏之后，40ms
+      // 轮询会把同一帧重新发布，表现为旧频谱/电平"复活"。
+      final seq = wire['seq'];
+      if (seq is int) {
+        if (seq == _rootVizLastSeq) return;
+        _rootVizLastSeq = seq;
+      }
       wire['evt'] = 'viz';
       wire['backend'] = 'local';
       wire['generation'] = _vizGeneration;
@@ -448,6 +593,99 @@ extension AudioAndroidState on AppModel {
       _rootVizPollInFlight = false;
     }
   }
+
+  // ---- Root 会话状态遥测：HAL `session.state` 反向上行（P3，2026-12-06）----
+  //
+  // 只解决「显示的真实性」：系统会话到底在处理（processing）还是在旁通/
+  // 降级/按新率重建，采样率与数据面宽度是多少，参数回放有没有漏。
+  // 走的是与 viz.frame 完全相同的通用参数通道（getNamedParam），不需要
+  // 任何新的 MethodChannel 协议，也不需要改 Kotlin。
+
+  /// 每多少个 viz tick 读一次 `session.state`（40ms × 12 ≈ 480ms）。
+  static const int _rootSessionPollEveryTicks = 12;
+
+  Future<void> _pollRootSessionState() async {
+    if (!rootEffectAttached || _rootSessionPollInFlight) return;
+    _rootSessionPollInFlight = true;
+    try {
+      final bytes = await rootEffect.getParam(
+          'session.state', AndroidSessionState.wireBytes);
+      if (_disposed || !rootEffectAttached) return;
+      final s = AndroidSessionState.parse(bytes);
+      // 读不到 / 短帧 / 通道故障 → 保持上一次值（不清零）。一次坏帧
+      // 不等于会话没了，清成 null 会让界面从「已按 96k 在跑」退回
+      // 「假设 48k」再跳回来，比不刷新更糟。
+      if (s == null) return;
+      _applyRootSessionTelemetry(s);
+    } finally {
+      _rootSessionPollInFlight = false;
+    }
+  }
+
+  /// 写入一次已解析的会话遥测；仅在与显示相关的量变化时推 UI
+  /// （≈2Hz 的轮询不得制造无谓整页重组）。
+  void _applyRootSessionTelemetry(AndroidSessionState s) {
+    final prev = _sessionTelemetry;
+    _sessionTelemetry = s;
+    // 会话状态边沿清屏（P3 收尾）：
+    //   · 处理态 → 非处理态（pass_through/degraded/rebuilding）的那一刻，
+    //     HAL 在该态下不再产帧，旧帧会冻在界面上冒充仍在处理；
+    //   · 换率 / 换宽的边沿（含重建期先报 0 = 未知），旧帧的谱线宽度
+    //     与电平口径都不再成立。
+    // 同态持续、以及首帧无基线（prev == null）一律**不清**——否则
+    // 每 480ms 一次的轮询会把频谱反复擦掉，永远长不起来。上面「进入」
+    // 用严格 !=，不用「含非处理态」的宽松判定，避免 degraded→pass_through
+    // 这类同族切换重复清屏（那不是新的断流点）。
+    if (prev != null) {
+      final enteredNonProcessing = s.state != AndroidSessionState.stateProcessing &&
+          prev.state == AndroidSessionState.stateProcessing;
+      final geometryChanged = s.rate != prev.rate || s.channels != prev.channels;
+      if (enteredNonProcessing || geometryChanged) {
+        _clearVizState();
+      }
+    }
+    final changed = prev == null ||
+        prev.state != s.state ||
+        prev.reason != s.reason ||
+        prev.rate != s.rate ||
+        prev.channels != s.channels ||
+        prev.mode != s.mode ||
+        prev.replayFailed != s.replayFailed;
+    if (!changed) return;
+    // 采样率/宽度可能变了：推进显示代际，让 refreshDisplayChannelCount
+    // 的「合成不得覆盖外部真值」闸门放行。
+    _displayGen++;
+    refreshDisplayChannelCount();
+    _notifyUi();
+  }
+
+  void _clearRootSessionTelemetry() {
+    if (_sessionTelemetry == null) return;
+    _sessionTelemetry = null;
+    if (_disposed) return;
+    _displayGen++;
+    refreshDisplayChannelCount();
+  }
+
+  /// 测试入口：直接注入一次会话遥测（null = 清空）。生产代码不得调用。
+  @visibleForTesting
+  void applyRootSessionStateForTesting(AndroidSessionState? s) {
+    if (s == null) {
+      _clearRootSessionTelemetry();
+    } else {
+      _applyRootSessionTelemetry(s);
+    }
+  }
+
+  /// 测试入口：跑一次生产用的会话遥测读取（含解析 + 保持旧值语义）。
+  @visibleForTesting
+  Future<void> pollRootSessionStateForTesting() => _pollRootSessionState();
+
+  /// 测试入口：跑一次生产用的静默 detach（含停轮询 + 清屏）。
+  /// 走 setAudioMode 无法隔离断言「只清一次」——模式切换末尾的
+  /// applyPipelineChain 也会清一次，计数不可分辨。生产代码不得调用。
+  @visibleForTesting
+  Future<void> detachRootEffectQuietForTesting() => _detachRootEffectQuiet();
 
   /// 原生推回的捕获态。error 只在有错时给（成功起/停都是 null）。
   void _onCaptureStatus(CaptureStatus s) {
@@ -515,6 +753,10 @@ extension AudioAndroidState on AppModel {
     'reverb',
     'exciter',
     'tube',
+    // 2026-12-06 细审 #13：LiveProg 同样不可映射到 DynamicsProcessing，
+    // 此前漏列会让进入 system_fx 时脚本继续运行。
+    'liveprog',
+    'liveprogmc',
   ];
 
   /// 进入系统全局模式：快照并真正关闭全部不可映射效果。
@@ -680,6 +922,9 @@ extension AudioAndroidState on AppModel {
       _setBypass(true);
       _notifyUi();
     }
+    // 停用即清屏（P3 收尾）：系统全局效果卸载后 session 0 回到直通，
+    // 显示面上的旧帧不得继续冒充「还在处理」。
+    if (!_disposed) _clearVizState();
     await systemFx.detach();
     if (_disposed || op != _systemFxOpGen) return;
   }

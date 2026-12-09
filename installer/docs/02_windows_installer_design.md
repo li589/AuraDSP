@@ -180,3 +180,12 @@ URLInfoAbout = "https://github.com/AuraDSP/AuraDSP"
 正式安装包落地前，Windows 侧不满足「完整发行」定义（见 01 §2.3），
 只能以驱动包 + 便携包形态预发布。版本号、发行分支（`main`）与门禁
 口径一律以 01 号文档发布总则为准。
+
+## 附记（2026-12-08，PM-NORM-1）：projectM 口径
+
+MilkDrop 桥对（`auradsp_projectm_bridge.dll` + `projectM-4.dll`）是
+发行必需件，规范正文见 07 §8.5。Windows 构建编排归 packkit：
+`build_windows.ps1` 调 `packkit/windows/projectm.py` 自
+`vendor/libprojectm` 构建 SDK（`build/projectm-sdk/windows-x64-msvc/
+install`）与桥并落 staging，失败即中止；`release_plan` 无条件复验
+桥对在位。历史 `AURADSP_PROJECTM_SDK` 环境变量门控已废除。

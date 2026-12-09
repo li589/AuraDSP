@@ -5,6 +5,7 @@
 #define LOG_TAG "JDSP_Registrar"
 #include <registrar/AidlEffectBase.h>
 #include <registrar/DataPlaneLimits.h>
+#include <registrar/GeometryIntent.h>
 
 #include <aidl/android/hardware/audio/effect/DefaultExtension.h>
 #include <aidl/android/media/audio/common/AudioConfig.h>
@@ -12,6 +13,7 @@
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -38,6 +40,35 @@ static constexpr size_t kLegacyParamStatusOffset = 0;
 static constexpr size_t kLegacyParamPsizeOffset = sizeof(uint32_t);
 static constexpr size_t kLegacyParamVsizeOffset = 2 * sizeof(uint32_t);
 static constexpr size_t kLegacyParamHeader = 3 * sizeof(uint32_t);
+/* T19（2026-12-06 五域审查）：psize/vsize 来自对端字节，先做上下限校验再参与
+ * 任何长度运算。参数区上限 1 MiB 远高于任何合法命名参数（名字 ≤255 B），
+ * 32 位 psize 的 `((psize-1)/4+1)*4` 在接近 0xFFFFFFFF 时回绕的安全隐患
+ * 因此被排除；paddedPsize 一律用 64 位中间量计算。 */
+static constexpr uint32_t kLegacyParamMaxPsize = 1u << 20;
+
+/* R4（2026-12-06 审查）：vsize 同样来自对端字节，必须设上限。缺上限时
+ * 32 位 size_t 上 `paddedPsize + vsize` 会按 32 位回绕（vsize = 2^32 -
+ * paddedPsize 使和为 0），整段剩余长度检查被绕过：GET 可在 vector 尾后写
+ * 整个 SessionStateFrame，SET 可把近 4 GiB 的值区长度交给引擎。
+ * 上限取 4 MiB —— 远高于任何已知参数（liveprog.code / arbmag.string
+ * 各 256 KiB、eq.curve 4 KiB、viz.frame 1600 B），又远小于回绕所需量级。
+ * 注意：这只解决"值区多大算合法"，长度运算本身也一律用 uint64_t 做
+ * （见两处 paddedPsize64），两层都要有。 */
+static constexpr uint32_t kLegacyParamMaxVsize = 4u << 20;
+
+/* 引擎可用的采样率区间（auradsp_create 的门槛，engine/auradsp_engine.cpp:190-193）。
+ * 越界不是拒绝会话的理由，而是直通的理由（2026-12-06 计划书 §4.2）。 */
+static constexpr int32_t kEngineMinRate = 8000;
+static constexpr int32_t kEngineMaxRate = 192000;
+
+/* 换率重建失败后的退避窗口（计划书 §4.4 T5 / §4.7 "重建失败"）。同一目标率在
+ * 窗口内不再重试：反复失败的重建只会延长旁通、放大断音，且 create 失败多为
+ * OOM/资源类，立刻重试几乎必然再失败。 */
+static constexpr auto kRateRebuildBackoff = std::chrono::seconds(60);
+/* 重建线程下手前的"等一个块"上界（§4.4 T1→T2）。有音频流动时一个块就结束等待
+ * （几毫秒）；没有音频流动时到点就继续——这段等待只会推迟重建，不会推迟任何
+ * 正在播的声音（此刻队列是空的）。 */
+static constexpr auto kRebuildLeadWait = std::chrono::milliseconds(250);
 
 namespace jamesdsp::registrar {
 
@@ -54,7 +85,11 @@ AidlEffectBase::AidlEffectBase(const Descriptor& desc, std::shared_ptr<IAudioEng
 
 AidlEffectBase::~AidlEffectBase() {
     /* Same ordering as close(): wake flags/worker first, join without
-     * holding mMutex, then clean up. */
+     * holding mMutex, then clean up. The rate-rebuild thread (P2) is joined
+     * first: it publishes state under mMutex, so it must not be waited on
+     * while we hold that lock. */
+    mBypass.store(true, std::memory_order_release);
+    stopRebuildThread();
     {
         std::lock_guard tl(mThreadMutex);
         mStop = true;
@@ -86,7 +121,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 ::ndk::ScopedAStatus AidlEffectBase::open(const Parameter::Common& common,
                                           const std::optional<Parameter::Specific>& specific,
                                           OpenEffectReturn* ret) {
-    std::lock_guard lg(mMutex);
+    std::unique_lock ul(mMutex);
     if (mState != State::INIT) {
         ALOGW("%s open: already open, state=%d", mName.c_str(), static_cast<int>(mState.load()));
         return ::ndk::ScopedAStatus::ok();
@@ -98,6 +133,20 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         ALOGW("%s open: close still in progress", mName.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
+    if (mOpening) {
+        ALOGW("%s open: another open is still applying its initial params", mName.c_str());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    /* P2：重建线程还活着说明上一轮 close/open 在竞态里擦肩（close 已 join 过它，
+     * 这里见到 joinable 只可能是并发调用）。绝不双开：先拒绝，框架重试即可。 */
+    {
+        std::lock_guard rl(mRebuildMutex);
+        if (mRebuildThread.joinable()) {
+            ALOGE("%s open: rate-rebuild thread still alive (close/open race) -> reject",
+                  mName.c_str());
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+        }
+    }
     using ::aidl::android::media::audio::common::PcmType;
     if (common.input.base.format.pcm != PcmType::FLOAT_32_BIT ||
         common.output.base.format.pcm != PcmType::FLOAT_32_BIT) {
@@ -106,10 +155,28 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     }
 
     mCommon = common;
-    const size_t inFrames =
-            static_cast<size_t>(common.input.frameCount > 0 ? common.input.frameCount : 1024);
-    const size_t outFrames =
-            static_cast<size_t>(common.output.frameCount > 0 ? common.output.frameCount : 1024);
+    /* 帧数越界一律硬拒（计划书 §4.2）：工作缓冲与两条 FMQ 的容量都由它定，
+     * 0/负数与超单块上限都没有可解释的数据面，也谈不上直通。 */
+    if (common.input.frameCount <= 0 || common.output.frameCount <= 0) {
+        /* AOSP 的 EffectContext 对 frameCount 不做校验，0 会一路走成 0 容量的
+         * DataMQ（读写出界，框架侧异常值而不是合法请求）。硬拒比悄悄按
+         * 默认 1024 帧顶替诚实：这条日志就是那种会话的唯一证据。 */
+        ALOGW("%s open: frameCount must be >0, got in=%lld out=%lld (AOSP EffectContext does "
+              "not validate this; 0 would yield a 0-capacity FMQ) -> reject",
+              mName.c_str(), static_cast<long long>(common.input.frameCount),
+              static_cast<long long>(common.output.frameCount));
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (common.input.frameCount > kDataPlaneMaxFrames ||
+        common.output.frameCount > kDataPlaneMaxFrames) {
+        ALOGE("%s open: frameCount out of range in=%lld out=%lld (1..%d)",
+              mName.c_str(), static_cast<long long>(common.input.frameCount),
+              static_cast<long long>(common.output.frameCount),
+              static_cast<int>(kDataPlaneMaxFrames));
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t inFrames = static_cast<size_t>(common.input.frameCount);
+    const size_t outFrames = static_cast<size_t>(common.output.frameCount);
     const int inCh = channelCount(common.input.base.channelMask);
     const int outCh = channelCount(common.output.base.channelMask);
     const size_t inFloats = inFrames * static_cast<size_t>(inCh);
@@ -117,9 +184,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     ALOGI("%s open: sr=%d inF=%zu(ch%d) outF=%zu(ch%d)", mName.c_str(),
           common.input.base.sampleRate, inFrames, inCh, outFrames, outCh);
 
-    /* 数据面是同址处理（读写同一块缓冲、按输入声道数整帧），不支持输入/输出
-     * 异宽：此前异宽配置会以输入宽度等长写回输出队列，产出字节数与框架预期
-     * 不符（2026-12-05 审查 N-4）。单声道同样拒绝——引擎没有 1 声道几何。 */
+    /* 异宽硬拒（计划书 §4.2）：连直通都解释不了——输入/输出两条 FMQ 的元素数
+     * 不同，原样回写会破坏框架的 consumed/produced 记账（2026-12-05 审查 N-4）。 */
     if (inCh != outCh) {
         ALOGE("%s open: asymmetric channels in=%d out=%d not supported", mName.c_str(), inCh,
               outCh);
@@ -136,11 +202,33 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
 
-    /* 引擎先于资源打开：它是最可能的拒绝点（采样率、几何——例如单声道没有
-     * 引擎几何档），放在这里失败时尚无可回收的资源。 */
-    if (!mEngine->open(common.input.base.sampleRate, inCh, inFrames)) {
-        ALOGE("%s open: engine rejected config", mName.c_str());
-        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    /* 会话分流（计划书 §4.2 / §4.7）：只有「同宽 ∈{2,4,6,8} 且 rate∈[8k,192k]」
+     * 建引擎；其余一律 PASS_THROUGH——open 仍返回 ok、MQ 与工作缓冲照常按
+     * open 宽度建、每块原声回写。框架摘链（无效果且无提示）比"挂上但直通"
+     * 严重得多，所以除"数据面物理不可解释"外一律 fail-open。 */
+    mPassThrough = true;
+    mSessionState = SessionStateCode::kPassThrough;
+    mSessionReason = SessionReasonCode::kNone;
+    const int32_t rate = common.input.base.sampleRate;
+    if (inCh != 2 && inCh != 4 && inCh != 6 && inCh != 8) {
+        /* 引擎几何只有 2/4/6/8。同宽意味着可以安全原样回写。 */
+        mSessionReason = SessionReasonCode::kUnsupportedWidth;
+        ALOGW("%s open: %dch has no engine geometry -> PASS_THROUGH session", mName.c_str(),
+              inCh);
+    } else if (rate < kEngineMinRate || rate > kEngineMaxRate) {
+        mSessionReason = SessionReasonCode::kRateOutOfRange;
+        ALOGW("%s open: rate %d outside [%d,%d] -> PASS_THROUGH session", mName.c_str(), rate,
+              kEngineMinRate, kEngineMaxRate);
+    } else if (!mEngine->open(rate, inCh, inFrames)) {
+        /* 引擎失败（含 OOM / pin 失败）不回退 open，也**不回收 MQ**：会话仍要
+         * 能原声直通（计划书 §4.7 "degraded / oom"）。 */
+        mSessionState = SessionStateCode::kDegraded;
+        mSessionReason = SessionReasonCode::kEngineReject;
+        ALOGE("%s open: engine rejected %dch/%dHz -> degraded PASS_THROUGH session",
+              mName.c_str(), inCh, rate);
+    } else {
+        mPassThrough = false;
+        mSessionState = SessionStateCode::kProcessing;
     }
 
     /* 2x slack on both data MQs: room for a full buffer even when one cycle
@@ -168,9 +256,40 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     /* 数据面宽度在此定死（T7）：之后的 processOnce 与 setParameter(common)
      * 都以它为准，不再每块从 mCommon 的 channelMask 现算。 */
     mChannels = inCh;
+    mOpenedRate = rate;
+    /* P2：新会话从"不旁通"开始，换率退避与重放计数一并清零（会话级状态）。
+     * 重建线程不在这里创建——open 只把上一次 close 遗留的退出标志复位。 */
+    mBypass.store(false, std::memory_order_release);
+    mPendingRate = 0;
+    mReplayFailed = 0;
+    mRateFailRate = 0;
+    mRateFailUntil = std::chrono::steady_clock::time_point{};
+    {
+        std::lock_guard rl(mRebuildMutex);
+        mRebuildExit = false;
+        mRebuildRequested = false;
+        mRebuildRequestRate = 0;
+    }
+    mBypassBlocks.store(0, std::memory_order_relaxed);
+    /* 上一个会话若在 open 的放锁窗口里被打断（R1），两个窗口标志在这里归位。 */
+    mClosing = false;
+    mOpening = false;
+    /* 新会话从矩阵模式开始（与桌面默认一致，计划书 §4.2）；用户偏好由后续
+     * channels.mode 请求重钉。 */
+    mModeIntent = 0;
 
-    if (specific.has_value()) {
+    /* 初始 specific 只在处理会话里下发：PASS_THROUGH 会话没有引擎句柄，强发
+     * 必然失败并把 open 打成错误——fail-open 就白做了。
+     * 下发期间放开 mMutex（2026-12-06 审查 R1）：几何参数的处理路径
+     * applyGeometryNamedParam 自己要取 mMutex，持锁调用就是同线程二次加锁、
+     * binder 线程永久挂死。放锁窗口里 mState 仍是 INIT、工作线程未起，由
+     * mOpening 挡住并发的 open()；并发的 close() 见到 INIT 直接返回。 */
+    if (specific.has_value() && !mPassThrough) {
+        mOpening = true;
+        ul.unlock();
         auto st = setParameterSpecific(specific.value());
+        ul.lock();
+        mOpening = false;
         /* 失败必须整段回收（2026-12-05 审查 G3-7）：此前不关引擎、不清
          * MQ、不删 EventFlag，状态留在 INIT，框架重试 open 会在一个已打开
          * 的引擎上再开一次。 */
@@ -178,6 +297,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             releaseResourcesLocked();
             return st;
         }
+    } else if (specific.has_value()) {
+        ALOGI("%s open: PASS_THROUGH session, initial specific params skipped", mName.c_str());
     }
 
     ret->statusMQ = mStatusMQ->dupeDesc();
@@ -191,7 +312,9 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     mStop = true;
     mThread = std::thread(&AidlEffectBase::threadLoop, this);
 
-    ALOGI("%s open: OK, effect attached", mName.c_str());
+    ALOGI("%s open: OK, effect attached (session=%s reason=%d %dch/%dHz)", mName.c_str(),
+          mPassThrough ? "pass_through" : "processing", static_cast<int>(mSessionReason), inCh,
+          rate);
     return ::ndk::ScopedAStatus::ok();
 }
 
@@ -205,17 +328,35 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * 4. retake mutex to release resources.
      * 步骤 1~4 的顺序与「join 不持 mMutex」不得改动。mClosing 覆盖第 1 步放开
      * 锁到第 4 步之间的窗口：并发的 open() 会被拒绝，而不是建好新资源又被第
-     * 4 步回收。 */
+     * 4 步回收。
+     * P2 追加第 0 步：先把旁通闸门常开、再停掉重建线程——重建线程会调引擎的
+     * reconfigure（持 mDataMutex、可能上百毫秒），必须等它退出之后才允许回收
+     * 资源，否则引擎句柄会被两个线程同时拆。 */
+    mBypass.store(true, std::memory_order_release);
+    bool wasInit = false;
+    bool opening = false;
     EventFlag* efGroup = nullptr;
     {
         std::lock_guard lg(mMutex);
         if (mState == State::INIT) {
-            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+            wasInit = true;
+            opening = mOpening;
+        } else {
+            mState = State::INIT;
+            mClosing = true;
+            efGroup = mEfGroup;
         }
-        mState = State::INIT;
-        mClosing = true;
-        efGroup = mEfGroup;
     }
+    if (wasInit) {
+        /* 没有会话可关：仍然把可能的残留重建线程收掉（不持 mMutex），再报错。
+         * open() 正在放锁下发初始参数时（R1）没有残留可收，而 stopRebuildThread
+         * 会把 open 刚复位的退出标志重新置位、让本会话的换率重建永远起不来。 */
+        if (!opening) stopRebuildThread();
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+    }
+    /* 状态已是 INIT + mClosing，setParameter(common) 不可能再拉起新的重建请求；
+     * 这里 join 的是可能正在 reconfigure 里的那一条。 */
+    stopRebuildThread();
     if (efGroup) efGroup->wake(kEventFlagDataMqNotEmpty);
     {
         std::lock_guard tl(mThreadMutex);
@@ -225,6 +366,10 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     mCv.notify_all();
     if (mThread.joinable()) mThread.join();
     {
+        /* 先取 mDataMutex 再回收（2026-12-06 审查 R2）：channels.mode 的几何请求
+         * 只持 mDataMutex 调引擎，不先等它退出，引擎句柄就可能在它手里被销毁。
+         * 工作线程与重建线程此时都已 join，这把锁只会等在途的几何调用。 */
+        std::lock_guard data(mDataMutex);
         std::lock_guard lg(mMutex);
         releaseResourcesLocked();
         mClosing = false;
@@ -264,7 +409,158 @@ void AidlEffectBase::releaseResourcesLocked() {
     mWorkBuffer.shrink_to_fit();
     mEngineBlockFloats = 0;
     mChannels = 0;
+    /* 会话结束：遥测回出厂态（getState 已是 INIT，字段只作"无会话"占位）。 */
+    mPassThrough = false;
+    mSessionState = SessionStateCode::kProcessing;
+    mSessionReason = SessionReasonCode::kNone;
+    mOpenedRate = 0;
+    mModeIntent = 0;
+    /* P2 会话级状态一并归位：旁通、待定率、重放计数、失败退避。 */
+    mBypass.store(false, std::memory_order_release);
+    mPendingRate = 0;
+    mReplayFailed = 0;
+    mRateFailRate = 0;
+    mRateFailUntil = std::chrono::steady_clock::time_point{};
+    mBypassBlocks.store(0, std::memory_order_relaxed);
     mEngine->close();
+}
+
+/* ---- P2 换率旁通与重建线程（计划书 §4.4） ----
+ *
+ * 时序（对应计划书 T0..T5）：
+ *   T0 binder（setParameter(common)）：比对率 → 原子置 mBypass → 唤醒重建线程 →
+ *      立即返回 ok（这里不 create/destroy，慢活不在 binder 线程上）。
+ *   T1 音频线程（下一块）：见 mBypass → 整块原样回写（读写同址即天然直通），
+ *      状态回写照常，consumed == produced。
+ *   T2 重建线程：拿 mDataMutex（等完在途块）→ 引擎 reconfigure(newRate) →
+ *      新实例重钉几何 + 重放参数影子。
+ *   T3 重建成功：清旁通 → 下一块起按新率处理（一次性原子写，无交换指针）。
+ *   T4 失败：保持旁通、state=degraded(reason=engine_reject)、记录该率失败时间，
+ *      60s 内不再重试。**绝不回旧率引擎**——错率＝变调，比断音更难察觉。
+ */
+void AidlEffectBase::requestRebuildLocked(int32_t rate) {
+    /* 数据面立刻旁通：原子写，音频线程下一块即见，不再把样本交给旧率实例。 */
+    mBypass.store(true, std::memory_order_release);
+    /* R5：旁通即刻生效，缓存帧不再代表当前处理状态——失效它，否则 App 的
+     * 40ms 轮询会在整段重建窗口里持续回读旧频谱/电平（清屏后"复活"）。 */
+    mEngine->invalidateViz();
+    mPendingRate = rate;
+    mSessionState = SessionStateCode::kRebuilding;
+    mSessionReason = SessionReasonCode::kNone;
+    ALOGI("%s setParameter: rebuild queued %d -> %d Hz (bypass on, engine not touched here)",
+          mName.c_str(), mOpenedRate, mPendingRate);
+    {
+        /* 重建线程按需创建：open() 不建，首次换率时建，close() join。会话内只会
+         * 建一次（此后 joinable 恒真），所以这里不是热路径上的线程创建。 */
+        std::lock_guard rl(mRebuildMutex);
+        mRebuildRequested = true;
+        mRebuildRequestRate = rate;
+        if (!mRebuildThread.joinable()) {
+            mRebuildThread = std::thread(&AidlEffectBase::rebuildLoop, this);
+        }
+    }
+    mRebuildCv.notify_all();
+}
+
+void AidlEffectBase::stopRebuildThread() {
+    {
+        std::lock_guard rl(mRebuildMutex);
+        mRebuildExit = true;
+        mRebuildRequested = false;
+    }
+    mRebuildCv.notify_all();
+    /* join 不持 mMutex：重建线程发布结果时要取它（持锁 join ＝ 2026-10-08 那类
+     * 死锁的翻版）。正在 reconfigure 里的那一条会跑完再退出，close 因此最多等
+     * 一次重建的时长。 */
+    if (mRebuildThread.joinable()) mRebuildThread.join();
+}
+
+void AidlEffectBase::rebuildLoop() {
+    pthread_setname_np(pthread_self(), "JdspRateRebuild");
+    for (;;) {
+        int32_t rate = 0;
+        {
+            std::unique_lock l(mRebuildMutex);
+            mRebuildCv.wait(l, [&] { return mRebuildExit || mRebuildRequested; });
+            if (mRebuildExit) return;
+            rate = mRebuildRequestRate;
+            mRebuildRequested = false;
+        }
+        /* 等一个块（计划书 §4.4 T1→T2 的窗口）：先让音频真正进入旁通——旁通是
+         * 原子的，但"在途的块"可能已经读过旧标志。用块计数做有界等待（无音频流动
+         * 时到点即继续），随后拿块锁，保证没有任何块停在标志读与 process() 之间。
+         * 重建整段持块锁，音频线程因此绝不会碰到正在销毁/重建的句柄；代价是这段
+         * 窗口不排空队列——即"短断音"，计划书 §4.4 已定案（旁通 + 短断音，
+         * 不做 slot/双引擎）。 */
+        {
+            const uint64_t seen = mBypassBlocks.load(std::memory_order_relaxed);
+            const auto deadline = std::chrono::steady_clock::now() + kRebuildLeadWait;
+            while (mBypassBlocks.load(std::memory_order_relaxed) == seen &&
+                   std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+        }
+        {
+            /* 等待期间 close() 可能已经要求退出：绝不拿一个已关闭会话的句柄重建。 */
+            std::lock_guard rl(mRebuildMutex);
+            if (mRebuildExit) return;
+        }
+        bool ok = false;
+        {
+            std::lock_guard data(mDataMutex);
+            ok = mEngine->reconfigure(static_cast<int>(rate));
+        }
+        const int replayFailed = mEngine->replayFailedCount();
+        bool superseded = false;
+        int32_t latestRate = 0;
+        {
+            std::lock_guard lg(mMutex);
+            /* 过期判定（2026-12-06 审查 R3）：重建期间又来了换率请求，本轮结果
+             * 就不能发布——否则会清掉新请求的旁通，让旧率实例去处理新率样本。
+             * mPendingRate 与 requestRebuildLocked 在同一把 mMutex 下更新，这里
+             * 判定与发布之间没有空档。只比对目标率而不用代号：发布与否只取决于
+             * 建好的实例是否就是当前目标，中途绕回同一个率也照常发布。 */
+            superseded = mPendingRate != rate;
+            latestRate = mPendingRate;
+            if (superseded) {
+                /* 保持旁通，不动状态与退避记录：下一轮按最新目标重建。 */
+                mBypass.store(true, std::memory_order_release);
+            } else if (ok) {
+                mReplayFailed = replayFailed;
+                mOpenedRate = rate;
+                mPendingRate = 0;
+                mRateFailRate = 0;
+                mSessionState = SessionStateCode::kProcessing;
+                mSessionReason = SessionReasonCode::kNone;
+                /* 最后一步才清旁通：所有发布字段先就位，音频线程看到"不旁通"时
+                 * 读到的一定是新的率与几何。 */
+                mBypass.store(false, std::memory_order_release);
+            } else {
+                /* 保持旁通（不清 mBypass），旧实例即使还在也不再参与处理。 */
+                mBypass.store(true, std::memory_order_release);
+                mSessionState = SessionStateCode::kDegraded;
+                mSessionReason = SessionReasonCode::kEngineReject;
+                mRateFailRate = rate;
+                mRateFailUntil = std::chrono::steady_clock::now() + kRateRebuildBackoff;
+            }
+            /* R5：本轮没有发布新实例（被更新请求顶替、或重建失败）时，缓存帧
+             * 属于上一代处理状态——失效，避免降级/旁通期间旧频谱被轮询复活。
+             * 成功分支不在此处理：reconfigure 已把 mHasViz 置 false。 */
+            if (superseded || !ok) mEngine->invalidateViz();
+        }
+        if (superseded) {
+            ALOGI("%s rebuild: %d Hz %s but the target is now %d Hz -> stay bypassed, "
+                  "rebuild again", mName.c_str(), rate, ok ? "built" : "failed", latestRate);
+        } else if (ok) {
+            ALOGI("%s rebuild: %d Hz ready (bypass cleared, %llu blocks bypassed, "
+                  "replay_failed=%d)", mName.c_str(), rate,
+                  static_cast<unsigned long long>(mBypassBlocks.load(std::memory_order_relaxed)),
+                  replayFailed);
+        } else {
+            ALOGE("%s rebuild: %d Hz failed -> stay bypassed, degraded, no retry for 60s",
+                  mName.c_str(), rate);
+        }
+    }
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::getDescriptor(Descriptor* _aidl_return) {
@@ -319,6 +615,17 @@ void AidlEffectBase::releaseResourcesLocked() {
                 mEngine->reset();
                 drainInputQueue(inputMQ.get());
             }
+            /* R6（2026-12-06 审查）：reset 内部重建引擎并重放参数影子，重放结果
+             * 只更新在引擎侧；HAL 的 mReplayFailed 只在 open/close 与换率成功
+             * 路径同步——不同步会让 session.state 的 replay_failed 一直报旧值
+             * （reset 成功仍显示上次失败数，或 reset 重放失败却显示 0）。
+             * 顺序：mDataMutex 已释放，读引擎（自取引擎锁）后再取 mMutex 写镜像，
+             * 与「HAL mMutex → 引擎锁」的既有顺序同向，不反向嵌套。 */
+            const int replayFailed = mEngine->replayFailedCount();
+            {
+                std::lock_guard lg(mMutex);
+                mReplayFailed = replayFailed;
+            }
             break;
         }
         default:
@@ -339,8 +646,8 @@ void AidlEffectBase::releaseResourcesLocked() {
         case Parameter::common: {
             std::lock_guard lg(mMutex);
             mCommon = in_param.get<Parameter::common>();
-            ALOGI("%s setParameter: common sr=%d frameCount=%lld", mName.c_str(),
-                  mCommon.input.base.sampleRate,
+            const int32_t newRate = mCommon.input.base.sampleRate;
+            ALOGI("%s setParameter: common sr=%d frameCount=%lld", mName.c_str(), newRate,
                   static_cast<long long>(mCommon.input.frameCount));
             /* 只更新回读值（T7 第二子项）：数据面宽度是 open() 定死的，换掩码
              * 不会改变处理宽度；与打开值不一致时告警，便于排查框架侧误用。 */
@@ -349,6 +656,40 @@ void AidlEffectBase::releaseResourcesLocked() {
                 ALOGW("%s setParameter: common channelMask now %dch (open width %dch) "
                       "accepted for readback only; data plane stays %dch",
                       mName.c_str(), channelsNow, mChannels, mChannels);
+            }
+            /* 换率（P2 计划书 §4.4）。AOSP 定案：输出线程采样率不可变，换格式＝
+             * 换输出＝换线程＝新 open()，所以这条路径是**防御性**的（防客户端误用
+             * / 未来 reopen / 厂商定制）。正常不会触发；一旦触发，唯一的正确做法
+             * 是"立刻旁通 + 重建"，绝不能用旧率实例继续处理新率样本。
+             *
+             * 这里只做检测与旁通置位，随即返回 ok：create/destroy 是慢调用，绝不
+             * 放在 binder 线程上（会卡死 audioserver 的 TimeCheck）。 */
+            /* 比对的是当前目标率（2026-12-06 审查 R3）：重建在途时目标是待定率。
+             * 只比打开率的话，96k 在途时请求回 48k 会被当成"没变"而丢掉，96k 建好
+             * 后照常发布。同一个率在途时重发不再排队；它若刚失败过，走下面的退避。 */
+            const int32_t rateTarget = mPendingRate != 0 ? mPendingRate : mOpenedRate;
+            const bool targetFailed = mRateFailRate != 0 && mRateFailRate == newRate;
+            if (mState != State::INIT && !mClosing && !mPassThrough && mOpenedRate > 0 &&
+                (newRate != rateTarget || targetFailed)) {
+                const bool backingOff = targetFailed &&
+                        std::chrono::steady_clock::now() < mRateFailUntil;
+                if (backingOff) {
+                    /* 60s 退避窗口内：保持旁通与 degraded，不再重试。在途的另一轮
+                     * 重建会因目标变了而作废，状态由这里定成 degraded。 */
+                    mBypass.store(true, std::memory_order_release);
+                    /* R5：退避期间同样是旁通态，旧帧失效（见 invalidateViz 契约）。 */
+                    mEngine->invalidateViz();
+                    mPendingRate = newRate;
+                    mSessionState = SessionStateCode::kDegraded;
+                    mSessionReason = SessionReasonCode::kEngineReject;
+                    ALOGW("%s setParameter: common sr=%d within 60s back-off after a failed "
+                          "rebuild -> staying bypassed (degraded)", mName.c_str(), newRate);
+                } else {
+                    ALOGW("%s setParameter: common sr=%d != opened %d -> bypass + rebuild "
+                          "(defensive path; AOSP says rate changes come as a new open)",
+                          mName.c_str(), newRate, mOpenedRate);
+                    requestRebuildLocked(newRate);
+                }
             }
             break;
         }
@@ -615,14 +956,28 @@ void AidlEffectBase::releaseResourcesLocked() {
     uint32_t psize = 0, vsize = 0;
     std::memcpy(&psize, bytes.data() + kLegacyParamPsizeOffset, sizeof(psize));
     std::memcpy(&vsize, bytes.data() + kLegacyParamVsizeOffset, sizeof(vsize));
-    /* data 区按 4 对齐放置 value（AOSP EffectParamWrapper 同口径）。 */
-    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
-    if (psize < sizeof(uint32_t) ||
-        bytes.size() < kLegacyParamHeader + paddedPsize + vsize) {
+    /* data 区按 4 对齐放置 value（AOSP EffectParamWrapper 同口径）。
+     * 先校验上下限，再用 64 位中间量算 paddedPsize（T19）。 */
+    if (psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize) {
+        ALOGW("%s setParameter: vendorEffect bad psize=%u len=%zu", mName.c_str(), psize,
+              bytes.size());
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (vsize > kLegacyParamMaxVsize) {
+        ALOGW("%s setParameter: vendorEffect vsize=%u out of range (max %u)", mName.c_str(),
+              vsize, kLegacyParamMaxVsize);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    /* R4：长度运算整段走 uint64_t。32 位 size_t 下 `paddedPsize + vsize`
+     * 会回绕，回绕后的和能骗过剩余长度检查。 */
+    const uint64_t paddedPsize64 = (static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3};
+    const uint64_t avail = static_cast<uint64_t>(bytes.size()) - kLegacyParamHeader;
+    if (avail < paddedPsize64 + vsize) {
         ALOGW("%s setParameter: vendorEffect bad sizes psize=%u vsize=%u len=%zu",
               mName.c_str(), psize, vsize, bytes.size());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+    const size_t paddedPsize = static_cast<size_t>(paddedPsize64);
     int32_t paramId = 0;
     std::memcpy(&paramId, bytes.data() + kLegacyParamHeader, sizeof(paramId));
     const uint8_t* value = bytes.data() + kLegacyParamHeader + paddedPsize;
@@ -653,6 +1008,12 @@ void AidlEffectBase::releaseResourcesLocked() {
     const std::string name(reinterpret_cast<const char*>(bytes.data() + kLegacyParamHeader +
                                                          sizeof(uint32_t) + 1),
                            nameLen);
+    /* 几何命名参数在 HAL 侧拦截（计划书 §4.6）：宽度由 open() 钉死，只有
+     * channels.mode 0/1 能在会话内重钉，且走块边界几何代——绝不转发给引擎的
+     * 普通参数面，也绝不 self-call close()/open()。 */
+    if (geometryParamKind(name.c_str()) != GeometryParamKind::kOther) {
+        return applyGeometryNamedParam(name, value, vsize);
+    }
     if (!mEngine->setNamedParam(name.c_str(), value, vsize)) {
         ALOGW("%s setParameter: named param '%s' rejected (%u B)", mName.c_str(),
               name.c_str(), vsize);
@@ -660,6 +1021,108 @@ void AidlEffectBase::releaseResourcesLocked() {
     }
     ALOGI("%s setParameter: named %s (%u B)", mName.c_str(), name.c_str(), vsize);
     return ::ndk::ScopedAStatus::ok();
+}
+
+/* 几何命名参数（计划书 §4.6 / §4.5）。两条硬约束：
+ *   - 宽度不可原地改：FMQ 容量在 open() 按它分配。channels.count 与 open 宽度
+ *     相同 -> no-op + ok（会话回放的常规路径）；不同 -> 拒，只能等框架
+ *     close/open；
+ *   - 模式切换只发布 pending 几何代，不重建引擎，因此只需在块边界重钉，
+ *     拿 mDataMutex（至多等一个块）即可，binder 线程不会被慢调用卡住。 */
+::ndk::ScopedAStatus AidlEffectBase::applyGeometryNamedParam(const std::string& name,
+                                                             const uint8_t* value,
+                                                             size_t bytes) {
+    if (!value || !geometryPayloadOk(bytes)) {
+        ALOGW("%s setParameter: '%s' payload must be one int32 (%zu B)", mName.c_str(),
+              name.c_str(), bytes);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    int32_t requested = 0;
+    std::memcpy(&requested, value, sizeof(requested));
+
+    const bool isMode = geometryParamKind(name.c_str()) == GeometryParamKind::kMode;
+    int openedChannels = 0;
+    bool passThrough = true;
+    {
+        std::lock_guard lg(mMutex);
+        openedChannels = mChannels;
+        passThrough = mPassThrough;
+        /* 只有"真的不一样"才算 mismatch：会话回放会带一条与 open 宽度相同的
+         * channels.count，那不是降级，不能把健康的处理会话标成 geometry_mismatch
+         * （session.state 必须诚实）。直通会话的 reason 是 open 的分流结论，
+         * 也不许被一次被拒的几何请求覆盖。 */
+        const bool realMismatch = !isMode && requested != openedChannels;
+        if (realMismatch && !mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+    }
+    if (!isMode) {
+        if (requested == openedChannels && openedChannels > 0) {
+            /* 计划书 §4.6 口径："同宽 no-op + ok"。App 每次会话回放都会带一条
+             * 与 open 宽度相同的 channels.count，一律报错只会产生无意义的失败
+             * 记录。宽度没变 -> 不碰几何代、不记 mismatch，只留一条日志。 */
+            ALOGI("%s setParameter: count re-request %d == open width, no-op", mName.c_str(),
+                  requested);
+            return ::ndk::ScopedAStatus::ok();
+        }
+        ALOGW("%s setParameter: channels.count=%d rejected (width pinned to %dch at open; "
+              "reopen_required)", mName.c_str(), requested, openedChannels);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    if (!geometryModeAllowed(requested, openedChannels)) {
+        ALOGW("%s setParameter: channels.mode=%d rejected (allowed 0/1, session width %dch)",
+              mName.c_str(), requested, openedChannels);
+        std::lock_guard lg(mMutex);
+        if (!mPassThrough) mSessionReason = SessionReasonCode::kGeometryMismatch;
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+
+    bool applied = false;
+    {
+        /* 块级锁：至多等一个「读-处理-写」块；引擎只改 pending 几何代，
+         * 下一块天然激活（P2 的换率重建走另一条路，与本函数无关）。 */
+        std::lock_guard data(mDataMutex);
+        if (!passThrough) applied = mEngine->setGeometryMode(requested);
+    }
+    {
+        std::lock_guard lg(mMutex);
+        if (applied) {
+            mModeIntent = requested;
+        } else if (!mPassThrough) {
+            mSessionReason = SessionReasonCode::kGeometryMismatch;
+        }
+    }
+    if (!applied) {
+        ALOGW("%s setParameter: channels.mode=%d not applied (no engine slot for this session)",
+              mName.c_str(), requested);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    ALOGI("%s setParameter: channels.mode=%d pinned for next block (no rebuild)", mName.c_str(),
+          requested);
+    return ::ndk::ScopedAStatus::ok();
+}
+
+/* 会话遥测帧（计划书 §4.8）。字段全部来自 HAL 侧状态，只有几何代号问引擎要；
+ * 引擎的快照读是定长、无分配、微秒级，不是慢调用。 */
+void AidlEffectBase::fillSessionStateLocked(SessionStateFrame* out) const {
+    std::memset(out, 0, sizeof(*out));
+    out->state = mSessionState;
+    out->reason = mSessionReason;
+    out->rate = mOpenedRate;
+    out->channels = mChannels;
+    out->mode = mModeIntent;
+    uint64_t generation = 0;
+    int ch = 0;
+    int mode = 0;
+    if (mEngine->getPinnedGeometry(&generation, &ch, &mode)) {
+        out->pinnedGeneration = generation;
+        if (ch > 0) out->channels = ch;
+        out->mode = mode;
+    }
+    /* P2：replay_failed 取重建线程发布的镜像（引擎 getter）。遥测读路径因此
+     * 不必去拿引擎控制面锁——那条锁在重建期间要持有上百毫秒。
+     * clamped_param_count 本轮保持 0：新率对频率上界 min(24kHz, 0.495*fs) 的钳制
+     * 分析（计划书 §4.4 最后一条）留到 P3，这里如实报 0 而不是猜一个数。 */
+    out->clampedParamCount = 0;
+    out->replayFailed = mReplayFailed;
 }
 
 ::ndk::ScopedAStatus AidlEffectBase::readVendorPacket(const Parameter::Id& id,
@@ -689,11 +1152,21 @@ void AidlEffectBase::releaseResourcesLocked() {
     uint32_t psize = 0, vsize = 0;
     std::memcpy(&psize, req.data() + kLegacyParamPsizeOffset, sizeof(psize));
     std::memcpy(&vsize, req.data() + kLegacyParamVsizeOffset, sizeof(vsize));
-    const size_t paddedPsize = ((psize - 1u) / sizeof(uint32_t) + 1u) * sizeof(uint32_t);
-    if (psize < sizeof(uint32_t) ||
-        req.size() < kLegacyParamHeader + paddedPsize + vsize) {
+    if (psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize) {
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
+    /* R4：同 SET 侧——vsize 上限 + 全 64 位长度运算，32 位 size_t 不回绕。 */
+    if (vsize > kLegacyParamMaxVsize) {
+        ALOGW("%s getParameter: vendorEffect vsize=%u out of range (max %u)", mName.c_str(),
+              vsize, kLegacyParamMaxVsize);
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const uint64_t paddedPsize64 = (static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3};
+    const uint64_t avail = static_cast<uint64_t>(req.size()) - kLegacyParamHeader;
+    if (avail < paddedPsize64 + vsize) {
+        return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+    }
+    const size_t paddedPsize = static_cast<size_t>(paddedPsize64);
     int32_t paramId = 0;
     std::memcpy(&paramId, req.data() + kLegacyParamHeader, sizeof(paramId));
     if (paramId != VendorParamId::kNamedParam ||
@@ -714,6 +1187,24 @@ void AidlEffectBase::releaseResourcesLocked() {
     /* 回读值写回请求原包的值区（容量由调用方给），整包交回调用方组变体。 */
     *out = req;
     uint8_t* outValue = out->data() + kLegacyParamHeader + paddedPsize;
+    if (std::strcmp(name.c_str(), kSessionStateParam) == 0) {
+        /* 会话遥测（计划书 §4.8）由 HAL 自己回答：引擎不知道自己被挂上却
+         * 直通。容量不足就拒绝——App 拿到半截字段比拿不到更糟。 */
+        std::lock_guard lg(mMutex);
+        /* R4：valueCap 来自对端 header，长度检查通过只证明请求"声明"了这么大。
+         * 写回前再按 out（req 的副本）的实际大小核一次——即便 32 位长度回绕
+         * 发生，也不会写到 vector 尾后。 */
+        if (valueCap < sizeof(SessionStateFrame) ||
+            out->size() < kLegacyParamHeader + paddedPsize + sizeof(SessionStateFrame)) {
+            ALOGW("%s getParameter: %s needs %zu B, got %zu (buffer %zu)", mName.c_str(),
+                  kSessionStateParam, sizeof(SessionStateFrame), valueCap, out->size());
+            return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+        }
+        SessionStateFrame frame{};
+        fillSessionStateLocked(&frame);
+        std::memcpy(outValue, &frame, sizeof(frame));
+        return ::ndk::ScopedAStatus::ok();
+    }
     if (valueCap > 0 && !mEngine->getNamedParam(name.c_str(), outValue, valueCap)) {
         ALOGW("%s getParameter: named %s read failed", mName.c_str(), name.c_str());
         return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
@@ -753,6 +1244,7 @@ void AidlEffectBase::processOnce() {
     std::shared_ptr<DataMQ> outputMQ;
     EventFlag* efGroup = nullptr;
     size_t safeCh = 2;
+    bool passThrough = false;
     {
         std::lock_guard lg(mMutex);
         if (mState != State::PROCESSING && mState != State::DRAINING) return;
@@ -768,6 +1260,9 @@ void AidlEffectBase::processOnce() {
          * open 后被 Parameter::common 改过通道掩码，但数据面缓冲按打开宽度
          * 备料，宽度只能以它为准。 */
         safeCh = static_cast<size_t>(mChannels > 0 ? mChannels : 1);
+        /* 直通会话与句柄同一次快照读取：会话内不会翻转（open/close 都要先
+         * 停线程），所以音频路径拿到的就是本会话的真实身份，不必每块再查。 */
+        passThrough = mPassThrough;
     }
 
     /* 2) 等事件（无锁）。Bounded wait (AOSP uses no-timeout + explicit wake; we add
@@ -837,8 +1332,21 @@ void AidlEffectBase::processOnce() {
                 const float v = mWorkBuffer.data()[i];
                 inSq += static_cast<double>(v) * v;
             }
-        mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(),
-                         chunk / safeCh, static_cast<int>(safeCh));
+        /* P2 换率旁通：每个块边界都重新读一次（relaxed），而不是只在周期开头
+         * 读一次——换率请求可能正好落在一个多块周期的中途。旁通期间整块原样
+         * 回写（读写同址即天然直通，不额外 memcpy），状态回写照常、consumed ==
+         * produced，框架的记账与处理会话完全一致。 */
+        const bool engineActive = !passThrough && !mBypass.load(std::memory_order_relaxed);
+        if (engineActive) {
+            mEngine->process(mWorkBuffer.data(), mWorkBuffer.data(),
+                             chunk / safeCh, static_cast<int>(safeCh));
+        } else if (!passThrough) {
+            /* 换率旁通窗：只自增一个原子计数（不分配、不打日志）。 */
+            mBypassBlocks.fetch_add(1, std::memory_order_relaxed);
+        }
+        /* PASS_THROUGH 会话到此就"处理完了"：读写同址，工作缓冲里已经是原声，
+         * 不调引擎即天然直通（不要额外 memcpy，那只会多一次整块搬运）。
+         * consumed == produced == chunk，框架的记账与处理会话完全一致。 */
         if (dbg)
             for (size_t i = 0; i < chunk; i++) {
                 const float v = mWorkBuffer.data()[i];

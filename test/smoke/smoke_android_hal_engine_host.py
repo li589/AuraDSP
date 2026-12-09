@@ -6,6 +6,9 @@ AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以�
 把**真实的包装层源码**接到**真实的引擎产物**上跑：本门禁现场编译并执行它。
 
   W1 非几何档宽度（1/3/5/7/0/9/负数）、非法采样率/帧数被 open 拒绝，且不留句柄
+     （注意语义层次：引擎侧永远拒绝 1/3/5/7——它确实没有这些几何；HAL 层的
+     fail-open 是 AidlEffectBase 的事：open 返回 ok 建 PASS_THROUGH 会话，
+     断言见 smoke_android_hal_contract.py 的 A11.*）
   W2 立体声打开即钉死 {代号, 2, 0}，块被处理、立体声之外不碰
   W3 channels.count / channels.mode 经命名参数面被拒，其它命名参数照常；端到端：
      经参数面下发 channels.count=6 后继续处理，宽度不变（审查 G3-3 的原始场景）
@@ -19,8 +22,16 @@ AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以�
   W11 reset 销毁重建后按参数影子重放（BassBoost 增益与 eq.enable 回读不变；
       影子按 id 去重、保留首次出现顺序、只记成功写入；T6）
   W12 未 open / close 后返回 -120 dBFS 静音帧，reset 清掉旧 viz 缓存（T8）
+  W13 模式重钉（P1 §4.6）：setGeometryMode(1) 只请求一次几何代、mPinned 跟着换、
+      下一块激活 mode=1；非法 mode 保留旧钉；reset 保留用户模式；close 后拒绝
+  W14 session.state ABI（P1 §4.8）：定长尺寸/偏移/枚举值钉死
+  W15 换率重建（P2 §4.4）：reconfigure(96000) 后处理率变、几何代号变、宽度与模式
+      不变、影子重放 N==M 且回读一致；非法率与关闭态被拒；reset() 行为不变
+      （＝reconfigure(mRate) 薄封装，仍保留模式并重放影子）
   R  反向对照：修复前的调用形态（无期望几何的入口）在 W4 的同一场景下改写守卫区；
-     修复前的 4 声道打开方式（不请求几何）留下后半段不处理。证明两组信号是活的。
+     修复前的 4 声道打开方式（不请求几何）留下后半段不处理；R5 是 P2 反向——
+     IAudioEngine 的默认实现（＝P2 之前的引擎形态）必须报告"不支持重建"。证明
+     两组信号是活的。
      （完整的修复前源码对照已人工做过一次：黑盒 5 场景对 244ae184 全红，含重开挂死）
 
 白盒说明：夹具用 `#define private public` 直接在引擎句柄上发布外来几何请求——
@@ -80,7 +91,6 @@ FIXTURE = r'''#include <atomic>
 #include <cstring>
 #include <mutex>
 #include <vector>
-
 /* 白盒：夹具需要直接在引擎句柄上发布外来几何请求（参数面已把它堵死）。 */
 #define private public
 #include "AuradspEngine.h"
@@ -186,10 +196,11 @@ int main() {
     check(gained(buf[0]), "W2 stereo block processed (0.25 -> ~0.5)");
     check(!guard_touched(buf, kN * 2), "W2 guard beyond stereo untouched");
 
-    /* W3：几何 id 经命名参数面被拒，其它命名参数照常。 */
+    /* W3：几何 id 经命名参数面被拒，其它命名参数照常。引擎侧永远拒——
+     * channels.mode 的放行路径是 HAL 的 setGeometryMode（W13），不是这里。 */
     int32_t six = 6, zero = 0, one = 1;
     check(!e.setNamedParam("channels.count", &six, 4), "W3 channels.count rejected");
-    check(!e.setNamedParam("channels.mode", &one, 4), "W3 channels.mode rejected");
+    check(!e.setNamedParam("channels.mode", &one, 4), "W3 channels.mode rejected at engine surface");
     check(e.setNamedParam("bass.enable", &zero, 4), "W3 other named params still accepted");
     /* 审查 G3-3 的端到端场景：会话回放经参数面下发 channels.count=6 后继续处理。 */
     buf = make_buffer(kN * 2, kN * 8);
@@ -334,6 +345,200 @@ int main() {
     v.close();
     check(v.getNamedParam("viz.frame", &idle, sizeof(idle)) && idle.level_l_dbfs == -120.0f,
           "W12 close returns the floor viz frame again");
+
+    /* W13（P1 §4.6）：模式切换是几何代，不是重建。合法 mode → 一次
+     * request_geometry + mPinned 换新代；非法 mode 保留旧钉；reset 保留用户
+     * 模式（channels.mode 不进参数影子，只活在 mPinned 里）。 */
+    AuradspEngine m;
+    check(m.open(48000, 6, kN), "W13 open(6ch) ok");
+    check(m.mPinned.channels == 6 && m.mPinned.mode == 0, "W13 starts pinned {6ch, mode 0}");
+    {
+        uint64_t g = 0;
+        int c = 0, md = -1;
+        check(m.getPinnedGeometry(&g, &c, &md) &&
+                  g == m.mPinned.generation && c == 6 && md == 0,
+              "W13 getPinnedGeometry reports the pinned triple");
+    }
+    const uint64_t genMode0 = m.mPinned.generation;
+    check(m.setGeometryMode(1), "W13 setGeometryMode(1) accepted");
+    check(m.mPinned.channels == 6 && m.mPinned.mode == 1 &&
+              m.mPinned.generation != genMode0,
+          "W13 pinned {6ch, mode 1} on a new generation");
+    {
+        const uint64_t genMode1 = m.mPinned.generation;
+        check(m.setGeometryMode(1), "W13 repeated channels.mode=1 accepted");
+        check(m.mPinned.generation == genMode1,
+              "W13 repeated mode does not manufacture a new generation");
+    }
+    {
+        auradsp_geometry act{};
+        check(set_gain(m), "W13 post gain +6dB (proves the block reaches the engine)");
+        buf = make_buffer(kN * 6, kN * 8);
+        m.process(buf.data(), buf.data(), kN, 6);
+        check(auradsp_get_active_geometry(m.mHandle, &act) == AURADSP_OK &&
+                  act.channels == 6 && act.mode == 1,
+              "W13 mode 1 active after the next block");
+        /* 默认离散链是恒等：只有增益能证明这一块真的过了引擎（几何不符时
+         * wrapper 走直通、不乘增益）。 */
+        check(gained(buf[0]) && gained(buf[kN * 6 - 1]), "W13 6ch block processed after the switch");
+        check(!guard_touched(buf, kN * 6), "W13 guard beyond 6ch untouched");
+    }
+    {
+        const uint64_t genPinned = m.mPinned.generation;
+        check(!m.setGeometryMode(2), "W13 setGeometryMode(2) rejected");
+        check(!m.setGeometryMode(-1), "W13 setGeometryMode(-1) rejected");
+        check(m.mPinned.mode == 1 && m.mPinned.generation == genPinned,
+              "W13 rejected modes keep the previous pin");
+    }
+    m.reset();
+    check(m.mPinned.channels == 6 && m.mPinned.mode == 1,
+          "W13 reset keeps the user mode ({6ch, mode 1})");
+    {
+        auradsp_geometry act{};
+        buf = make_buffer(kN * 6, kN * 8);
+        m.process(buf.data(), buf.data(), kN, 6);
+        check(auradsp_get_active_geometry(m.mHandle, &act) == AURADSP_OK && act.mode == 1,
+              "W13 mode 1 still active after reset");
+    }
+    m.close();
+    check(!m.setGeometryMode(1), "W13 setGeometryMode rejected on a closed engine");
+    {
+        uint64_t g = 7;
+        int c = 6, md = 1;
+        check(!m.getPinnedGeometry(&g, &c, &md) && g == 7 && c == 6 && md == 1,
+              "W13 no pinned geometry after close (out-params untouched)");
+    }
+
+    /* W14（P1 §4.8）：session.state 是跨进程定长 ABI，尺寸/偏移/枚举值都必须钉死。 */
+    check(sizeof(SessionStateFrame) == 40, "W14 session.state is a fixed 40 B");
+    check(offsetof(SessionStateFrame, pinnedGeneration) == 24,
+          "W14 pinned_generation at offset 24");
+    check(offsetof(SessionStateFrame, state) == 0 && offsetof(SessionStateFrame, mode) == 16 &&
+              offsetof(SessionStateFrame, clampedParamCount) == 32 &&
+              offsetof(SessionStateFrame, replayFailed) == 36,
+          "W14 all field offsets pinned");
+    check(SessionStateCode::kProcessing == 0 && SessionStateCode::kPassThrough == 1 &&
+              SessionStateCode::kDegraded == 2 && SessionStateCode::kRebuilding == 3,
+          "W14 state enum values");
+    check(SessionReasonCode::kNone == 0 && SessionReasonCode::kUnsupportedWidth == 1 &&
+              SessionReasonCode::kRateOutOfRange == 2 && SessionReasonCode::kEngineReject == 3 &&
+              SessionReasonCode::kGeometryMismatch == 4,
+          "W14 reason enum values");
+    check(std::strcmp(kSessionStateParam, "session.state") == 0,
+          "W14 telemetry named param is 'session.state'");
+
+    /* W15（P2 计划书 §4.4）：换率 = 引擎重建。重建后必须换率、换几何代号、
+     * 保持 open 宽度与用户模式、按参数影子重放（N==M），否则就是"样本按旧率
+     * 处理"＝变调，或"重建丢配置"。 */
+    AuradspEngine s;
+    check(s.open(48000, 6, kN), "W15 open(6ch/48k) ok");
+    check(s.mRate == 48000 && s.mPinned.channels == 6 && s.mPinned.mode == 0,
+          "W15 starts at 48k / 6ch / mode 0");
+    {
+        const float db9 = 9.0f;
+        int32_t eqOn = 1;
+        check(s.setVendorParam(VendorParamId::kBassBoostGainDb, &db9, 4),
+              "W15 set bass.gain=9");
+        check(s.setNamedParam("eq.enable", &eqOn, 4), "W15 set eq.enable=1");
+        check(s.mParamShadow.size() == 2, "W15 shadow holds 2 params before the rebuild");
+        /* 先让旧句柄真的激活 6ch 几何——重建后它必须变回 create 时的默认 2ch，
+         * 这才叫"换了新实例"。 */
+        {
+            auradsp_geometry act{};
+            buf = make_buffer(kN * 6, kN * 8);
+            s.process(buf.data(), buf.data(), kN, 6);
+            check(auradsp_get_active_geometry(s.mHandle, &act) == AURADSP_OK &&
+                      act.channels == 6,
+                  "W15 the original handle has 6ch active");
+        }
+        check(s.reconfigure(96000), "W15 reconfigure(96000) succeeds");
+        check(s.mRate == 96000, "W15 processing rate is now 96k");
+        /* 几何代号是**每个 handle 自己**的计数（engine/geometry_snapshot.h：
+         * next_geometry_generation 从 pending 值 +1；新句柄 active_generation 从 1
+         * 起），所以"代号数值变大"不是重建的证据。诚实的判据：新句柄上的代号有效，
+         * 且新句柄的 active 几何退回到 create 时的默认（2ch）——旧实例的 6ch 激活
+         * 状态确实没了。 */
+        check(s.mPinned.generation != 0, "W15 the rebuilt handle has a valid generation");
+        {
+            auradsp_geometry act{};
+            check(auradsp_get_active_geometry(s.mHandle, &act) == AURADSP_OK &&
+                      act.channels == 2,
+                  "W15 the rebuilt handle is back to its create-time geometry (fresh instance)");
+        }
+        {
+            uint64_t g = 0;
+            int c = 0, md = -1;
+            check(s.getPinnedGeometry(&g, &c, &md) && g == s.mPinned.generation && c == 6 &&
+                      md == 0,
+                  "W15 getPinnedGeometry reports {new generation, 6ch, mode 0}");
+        }
+        check(s.replayTotalCount() == 2 && s.replayReplayedCount() == 2 &&
+                  s.replayFailedCount() == 0,
+              "W15 replayed 2/2 params with 0 failures");
+        {
+            float g = 0.0f;
+            int32_t eq = 0;
+            check(s.getVendorParam(VendorParamId::kBassBoostGainDb, &g, 4) && g == db9,
+                  "W15 bass.gain replayed at 96k");
+            check(s.getNamedParam("eq.enable", &eq, 4) && eq == 1,
+                  "W15 eq.enable replayed at 96k");
+        }
+        /* 数据面：新句柄真按 6ch 处理（旁通时输出逐位等于输入，所以"变了"就说明
+         * 这一块过了引擎；几何不符时 wrapper 也不乘增益）。 */
+        check(set_gain(s), "W15 post gain +6dB");
+        buf = make_buffer(kN * 6, kN * 8);
+        s.process(buf.data(), buf.data(), kN, 6);
+        check(changed_count(buf, kN * 6) > 0, "W15 6ch block goes through the engine at 96k");
+        check(!guard_touched(buf, kN * 6), "W15 guard beyond 6ch untouched after the rebuild");
+        check(active_channels(s) == 6, "W15 active geometry is 6ch on the new handle");
+        {
+            /* 新句柄上的代号仍然是活的：一次模式重钉就该造出新代号。 */
+            const uint64_t genAfterRebuild = s.mPinned.generation;
+            check(s.setGeometryMode(1), "W15 setGeometryMode(1) accepted on the rebuilt handle");
+            check(s.mPinned.generation != genAfterRebuild && s.mPinned.generation != 0,
+                  "W15 the pinned generation still advances on the new handle");
+        }
+    }
+    /* 用户模式不进影子，但必须活在 mPinned 里跨重建保留（P1 §11.3 第 4 条）。 */
+    check(s.setGeometryMode(1), "W15 setGeometryMode(1) before the second rebuild");
+    check(s.reconfigure(44100), "W15 reconfigure(44100) succeeds");
+    check(s.mPinned.channels == 6 && s.mPinned.mode == 1 && s.mRate == 44100,
+          "W15 rebuild keeps {6ch, mode 1} and takes the new rate");
+    {
+        auradsp_geometry act{};
+        buf = make_buffer(kN * 6, kN * 8);
+        s.process(buf.data(), buf.data(), kN, 6);
+        check(auradsp_get_active_geometry(s.mHandle, &act) == AURADSP_OK && act.channels == 6 &&
+                  act.mode == 1,
+              "W15 new handle activates 6ch/mode1 on the next block");
+    }
+    /* 非法率与已关闭态：重建被拒，实例不动（不能把可用句柄弄没了）。 */
+    check(!s.reconfigure(4000) && s.mRate == 44100 && s.replayTotalCount() == 2,
+          "W15 reconfigure(4000) rejected, instance untouched");
+    /* reset() 行为不变：仍是 reconfigure(当前率)，模式与影子都保住。 */
+    s.reset();
+    check(s.mRate == 44100 && s.mPinned.channels == 6 && s.mPinned.mode == 1,
+          "W15 reset() keeps rate / width / mode");
+    check(s.replayTotalCount() == 2 && s.replayReplayedCount() == 2,
+          "W15 reset() replays the same shadow (2/2)");
+    s.close();
+    check(!s.reconfigure(96000), "W15 reconfigure rejected on a closed engine");
+
+    /* R5（P2 反向）：P2 之前的引擎形态＝IAudioEngine 的默认实现（没有 reconfigure）。
+     * 它必须报告"不支持重建"、重放计数恒 0——证明 W15 那组断言不是空转，
+     * 也证明 HAL 侧"重建失败 → 保持旁通"的分支有真实的触发面。 */
+    struct NoReconfigureEngine : IAudioEngine {
+        bool open(int, int, size_t) override { return true; }
+        void process(const float*, float*, size_t, int) override {}
+        void reset() override {}
+        void close() override {}
+        const char* name() const override { return "NoReconfigure"; }
+    };
+    NoReconfigureEngine nope;
+    check(!nope.reconfigure(96000), "R5 default reconfigure reports unsupported (pre-P2 engine)");
+    check(nope.replayTotalCount() == 0 && nope.replayReplayedCount() == 0 &&
+              nope.replayFailedCount() == 0,
+          "R5 default replay counters are all 0 (pre-P2 engine)");
 
     /* R3（T6 反向）：没有影子重放时 reset 把参数抹回出厂态——证明 W11 的
      * 回读信号不是空转（对应修复前销毁重建的行为）。 */

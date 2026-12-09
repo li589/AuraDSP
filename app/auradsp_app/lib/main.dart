@@ -5,8 +5,9 @@
  * AppModel 创建音频 isolate；UI 仅消费状态与发命令，不触 RT 路径。
  */
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
+import 'dart:ui' show PlatformDispatcher, FrameTiming, FramePhase;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 
 import 'core/debug/debug_trace.dart';
@@ -63,11 +64,112 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   AuraThemeId? _cachedThemeId;
   ThemeData? _cachedTheme;
 
+  /// 性能采样累加器（仅调试模式；见 DebugTrace.frameSample）。
+  /// FrameTiming 由系统埋点提供，无需自采样，开销可忽略。
+  final List<FrameTiming> _frameTimings = <FrameTiming>[];
+  Timer? _frameFlushTimer;
+
+  /// 当前页面标签（性能采样用）：由 ShellGate 切换页面时写入。
+  /// 只作分组标记，不参与逻辑判定。
+  // ignore: prefer_final_fields  // 页面切换会更新，非一次性赋值
+  String _perfRoute = '';
+  bool _sessionHeaderWritten = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _initPerfSampling();
     _boot();
+  }
+
+  /// 性能采样接线（2026-12-07 UI 测试体系 S1）。
+  ///
+  /// 只在调试模式生效：`enabled=false` 时连回调都不注册，发行构建零开销。
+  /// 采样窗口 500ms：足够平滑掉单帧抖动，又能让一次交互有 1-2 个采样点。
+  void _initPerfSampling() {
+    if (!DebugTrace.instance.enabled) return;
+    WidgetsBinding.instance.addTimingsCallback((timings) {
+      _frameTimings.addAll(timings);
+    });
+    _frameFlushTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      final batch = List<FrameTiming>.from(_frameTimings);
+      _frameTimings.clear();
+      if (batch.isEmpty) return;
+      var buildUs = 0.0;
+      var rasterUs = 0.0;
+      var jank = 0;
+
+      // 真实窗口跨度（2026-12-07 实测修正）：addTimingsCallback 的批次
+      // 由引擎决定，**不保证恰好 500ms**。原来按 n/0.5 算 fps，于是出现
+      // 「124 fps 在 500ms 窗口里塞了 62 帧、却记录 1047ms 工作量」这种
+      // 物理上不可能的数——真正的问题是那批其实跨了 ~1 秒。
+      // 用首末帧的 vsync 时间戳差才是窗口真实长度。
+      final firstVsync = batch.first.timestampInMicroseconds(
+        FramePhase.vsyncStart,
+      );
+      final lastVsync = batch.last.timestampInMicroseconds(
+        FramePhase.vsyncStart,
+      );
+      final spanUs = lastVsync > firstVsync ? lastVsync - firstVsync : 0;
+      final spanMs = spanUs > 0 ? spanUs / 1000.0 : 500.0;
+
+      // 本批的刷新预算：相邻帧平均间隔。据此判定"这一帧是否超预算"，
+      // 而不是拿 60Hz 的 16.7ms 去卡 124Hz 的屏。
+      final frameGapUs = batch.length > 1
+          ? spanUs / (batch.length - 1)
+          : 16700.0;
+      final budgetUs = frameGapUs > 0 && frameGapUs < 16700.0
+          ? frameGapUs
+          : 16700.0;
+
+      for (final t in batch) {
+        buildUs += t.buildDuration.inMicroseconds.toDouble();
+        rasterUs += t.rasterDuration.inMicroseconds.toDouble();
+        // 卡顿判定用「build + raster」，不含 vsync 等待——等下一帧的空闲
+        // 不是卡顿。真实卡顿是「这一帧的工作量超过了它的预算」。
+        final workUs =
+            t.buildDuration.inMicroseconds + t.rasterDuration.inMicroseconds;
+        if (workUs > budgetUs) jank++;
+      }
+      final n = batch.length.toDouble();
+      DebugTrace.instance.frameSample(
+        fps: n / (spanMs / 1000.0),
+        buildMs: buildUs / n / 1000.0,
+        rasterMs: rasterUs / n / 1000.0,
+        jankFrames: jank,
+        windowMs: spanMs.round(),
+        route: _perfRoute,
+      );
+    });
+  }
+
+  /// 首帧后补写会话头：此时 MediaQuery 与窗口尺寸才真实可用。
+  ///
+  /// 同时订阅 visiblePage：性能采样的 route 才有真实值。此前 _perfRoute
+  /// 声明了却从未赋值，241 条 frame.sample 的 route 全是空串——按页面对比
+  /// 性能就等于没有维度可切。
+  void _reportSessionHeader(BuildContext ctx) {
+    if (!DebugTrace.instance.enabled) return;
+    final mq = MediaQuery.of(ctx);
+    final m = _model;
+    if (m != null) {
+      _perfRoute = m.visiblePage.value.name;
+      m.visiblePage.addListener(() {
+        _perfRoute = m.visiblePage.value.name;
+      });
+    }
+    DebugTrace.instance.sessionHeader(
+      dpr: mq.devicePixelRatio,
+      logicalSize: mq.size,
+      viewport: mq.size,
+      locale: m == null
+          ? Localizations.localeOf(ctx).toString()
+          : m.locale.toString(),
+      themeId: m == null ? '' : m.themeId.name,
+      buildType: kReleaseMode ? 'release' : 'debug',
+      osDisplay: PlatformProfile.osDisplay,
+    );
   }
 
   @override
@@ -169,6 +271,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _frameFlushTimer?.cancel();
+    _frameFlushTimer = null;
     PlatformAdapters.instance.window.visibleListenable.removeListener(
       _onWindowVisibility,
     );
@@ -202,6 +306,13 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           theme: _themeFor(model),
           home: ShellGate(model: model),
           builder: (ctx, child) {
+            // 会话头只写一次：首帧后 MediaQuery/窗口尺寸才真实可用。
+            if (!_sessionHeaderWritten) {
+              _sessionHeaderWritten = true;
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => _reportSessionHeader(ctx),
+              );
+            }
             final l = l10nOf(ctx);
             PlatformAdapters.instance.window.applyLocale(
               Localizations.localeOf(ctx).toString(),

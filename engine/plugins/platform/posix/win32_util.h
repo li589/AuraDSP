@@ -30,6 +30,14 @@ namespace auradsp {
 constexpr UINT_PTR kSizeSettleTimerId = 0x4143;  // 与 Win32 版同值
 constexpr UINT_PTR kEditorIdleTimerId = 0x4144;  // 与 Win32 版同值
 
+// 编辑器存活查询（状态轮询专用）：绝不阻塞。POSIX 垫片的窗口表
+// 全局锁可被 GUI 分发/插件回调占用，阻塞查询会把音频 isolate 的
+// 状态轮询拖死（2026-12-09 死锁定罪）；争用时按在册回答。
+// Win32 版即 IsWindow 本身（系统调用、无全局锁）。
+inline bool isWindowAliveNonBlocking(HWND hwnd) {
+    return guiX11IsWindowAlive(hwnd);
+}
+
 // UTF-8 ↔ UTF-32（Linux wchar_t）逐码点转换。
 inline std::wstring utf8ToWide(const std::string& utf8) {
     std::wstring out;
@@ -91,6 +99,22 @@ std::string extractVendorFromPath(const std::string& filePath);
 // peIs64Bit 对未知格式回退 true 不适合路由决策，故另设本函数
 // 以 ELF class 给出三态。
 int pluginBinaryBitness(const std::wstring& binaryPath);
+
+/* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
+ * 与 Win32 版同语义：区分「跨平台插件」「32 位插件」「文件损坏」——
+ * 三者在 pluginBinaryBitness() 上都表现为 0。只读 magic，零代码执行。 */
+enum class PluginBinaryPlatform {
+    Unknown = 0,
+    Windows,
+    Linux,
+    MacOS,
+};
+PluginBinaryPlatform pluginBinaryPlatform(const std::wstring& binaryPath);
+/// 规范小写名："windows" / "linux" / "macos"；Unknown 返回空串。
+const char* pluginBinaryPlatformName(PluginBinaryPlatform platform);
+/// 当前编译目标平台名（"windows" / "linux" / "macos"）。
+const char* hostBinaryPlatformName();
+
 bool peIs64Bit(const std::wstring& binaryPath);
 // VST2 入口判定（PE 版解析导出表；POSIX 版解析 ELF 动态符号表，
 // 同口径：只读文件、零代码执行）。查 VSTPluginMain / main。

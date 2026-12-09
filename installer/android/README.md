@@ -7,14 +7,21 @@
 installer/android/
 ├── pack.py     # CLI 薄壳（导入 packkit.android.cli.main）
 ├── pack.sh     # 转发壳，命令行与 pack.py 一致
+├── deploy.py   # 真机部署薄壳（导入 packkit.android.deploy.main）
 └── README.md   # 本文档
 ```
 
-> **状态（2026-12-04）**：发版工具链已落地——split / universal / AAB /
-> 可选 KSU 模块、验签、ABI 与 16KB 页对齐校验、命名归集、哈希清单、
-> `release.py --platform android` 与 CI J9 均已接线。**真机安装/播放验收
-> 暂未接入**（2026-12-04 裁定），设备登记见
+> **状态（2026-12-06）**：真机部署工具已集成——安装/卸载 APK、刷入/卸载
+> KSU 模块、重启（可等待启动完成）、只读状态报告全部走
+> `installer/android/deploy.py`（实现 `installer/packkit/android/deploy.py`），
+> 设备口径收敛为「必须显式 --serial / AURADSP_ANDROID_SERIAL」＋可选白名单
+> `AURADSP_ANDROID_ALLOWED_SERIALS`。真机播放验收仍不接入 CI
+> （2026-12-04 裁定不变），设备登记见
 > `docs/20-执行/Android测试设备登记-2026-12-03.md`。
+>
+> **日常命令见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](../../docs/20-执行/Android构建部署速查-2026-12-06.md)**：
+> 构建 HAL/APK、打包 KSU、刷入/回滚、模块覆盖安装的正确顺序、Enforcing 与
+> versionCode 等已知坑，都在那一页，不要每次现拼 adb。
 
 ---
 
@@ -76,7 +83,51 @@ python installer/release.py --platform android --round 1 --android-ksu skip
 
 ---
 
-## 3. 签名与密钥管理
+## 3. 真机部署入口（deploy.py）
+
+`installer/android/deploy.py` 面向已授权的测试机做设备侧操作，实现收在
+`installer/packkit/android/deploy.py`；命名与日志沿用 `[pack]` 前缀契约。
+
+```bash
+# 列出 adb 设备（不需要 --serial）
+python installer/android/deploy.py --list-devices
+
+# 只读状态：应用版本、Root、模块安装/启用、tmpfs 叠加与 xml bind 是否生效
+python installer/android/deploy.py --serial <SN> --status
+
+# APK 安装/卸载（默认按设备 ABI 选 split，其次 universal）
+python installer/android/deploy.py --serial <SN> --install-app
+python installer/android/deploy.py --serial <SN> --uninstall-app
+
+# KSU 模块刷入/卸载：ksud 暂存，重启后生效
+python installer/android/deploy.py --serial <SN> --flash-module
+python installer/android/deploy.py --serial <SN> --uninstall-module
+
+# 重启（--wait 轮询 sys.boot_completed，默认 180s 上限）
+python installer/android/deploy.py --serial <SN> --reboot --wait
+```
+
+安全口径（2026-12-06 裁定，工具强制而非靠记忆）：
+
+- **必须显式指定设备**：`--serial` 或环境变量 `AURADSP_ANDROID_SERIAL`；
+  工具绝不在多设备/未知设备上猜测目标。
+- 可选白名单 `AURADSP_ANDROID_ALLOWED_SERIALS`（逗号分隔，如
+  `3B65CC01SWN00000`）——设置后名单外设备一律拒绝，用于把「某些机器
+  严禁任何授权操作」固化成工具行为。
+- adb 发现顺序：`--adb` → `AURADSP_ADB` → `PATH` →
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT` 的 `platform-tools/adb`。仓库不内置
+  开发机路径（产品铁律）。
+- 刷入/卸载模块只做 ksud 暂存，不自动重启；`--reboot --wait` 显式组合。
+  卸载反悔（重启前）：`su -c 'ksud module restore <id>'`。
+- 只依赖 KernelSU 系（含 SukiSU）的 `ksud module install/uninstall/restore`
+  子命令；Magisk 设备请改用 `magisk --install-module`（不在本工具范围）。
+
+单测：`python installer/tests/test_android_deploy_unit.py`（纯函数/命令
+构造，不连设备）；真机行为由发布前的手工验证步骤覆盖。
+
+---
+
+## 4. 签名与密钥管理
 
 **发布签名只走四个环境变量**，不读 `key.properties`：
 
@@ -98,7 +149,7 @@ python installer/release.py --platform android --round 1 --android-ksu skip
 
 ---
 
-## 4. 结构与质量门禁
+## 5. 结构与质量门禁
 
 `pack.py` 在归集前对每个产物做纯 Python（zipfile/struct）校验，Windows 与
 Linux CI 同口径：
@@ -121,7 +172,7 @@ python test/runner.py --android                         # 全部 Android 静态�
 
 ---
 
-## 5. CI J9（build-app-android）
+## 6. CI J9（build-app-android）
 
 `.github/workflows/ci.yml` 的 J9 先跑 `installer/tests/test_android_pack_unit.py`
 （平台层纯函数），再按发布口径构建三形态（split / universal / AAB），然后跑
@@ -135,7 +186,7 @@ python test/runner.py --android                         # 全部 Android 静态�
 
 ---
 
-## 6. 尚未接线
+## 7. 尚未接线
 
 - `installer/release.py --publish` 仍明确失败：产物只归集，不上传、不投放。
 - 真机 `adb install` / `logcat` / `dumpsys` 冒烟未接入（2026-12-04 裁定）。

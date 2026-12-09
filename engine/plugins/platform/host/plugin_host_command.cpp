@@ -353,6 +353,13 @@ bool handleHostCommand(const HostTransport& transport,
             status = 1;
             break;
         }
+        case Op::SetEditorQuarantine: {
+            std::string patterns;
+            if (!r.str(patterns)) break;
+            pluginSetEditorQuarantineList(patterns.c_str());
+            status = 1;
+            break;
+        }
         case Op::Shutdown:
             status = 1;
             running = false;

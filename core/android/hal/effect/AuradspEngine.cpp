@@ -9,6 +9,8 @@
  * 所以引擎的处理宽度必须恒等于它。open()/reset() 用 auradsp_request_geometry
  * 请求并记下 {代号, 声道, 模式}（mPinned），process() 只走带期望几何的
  * auradsp_process_geometry：首块激活该几何，此后别的几何请求不会被激活。
+ * setMode()（2026-12-06 计划书 §4.6）只换模式不换宽度、不重建引擎，
+ * 也走同一个几何代号发布路径。
  */
 #include "AuradspEngine.h"
 
@@ -38,9 +40,10 @@ constexpr const char* kIdSpatialMix = "spatial.mix";
  * 超长载荷，又不会让 reset 重放变成内存/时延黑洞。 */
 constexpr size_t kParamShadowMaxBytes = 1u << 20;
 
-/* 几何 id 不经参数面放行：宽度由 open() 钉死（见文件头）。会话回放会把
- * channels.mode / channels.count 原样转发过来——放行即让引擎为永不激活的
- * 宽度做一轮模块重配（reset_req 绑定目标代），没有任何收益。 */
+/* 几何 id 不经引擎的普通参数面放行：宽度由 open() 钉死（见文件头）。
+ * channels.mode 由 HAL 侧拦截后走 setMode()（几何代，不重建）；直接落到这里
+ * 的仍是会话回放的原始包——放行即让引擎为永不激活的宽度做一轮模块重配
+ * （reset_req 绑定目标代），没有任何收益。 */
 bool isPinnedGeometryId(const char* id) {
     return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
 }
@@ -91,7 +94,7 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
         ALOGE("open: auradsp_create failed (%s)", auradsp_last_error(nullptr));
         return false;
     }
-    if (!pinGeometryLocked(channels)) {
+    if (!pinGeometryLocked(channels, 0)) {
         ALOGE("open: cannot pin %dch geometry", channels);
         auradsp_destroy(mHandle);
         mHandle = nullptr;
@@ -171,29 +174,97 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
 void AuradspEngine::reset() {
     std::lock_guard<std::mutex> lk(mMutex);
     if (!mHandle) return;
-    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。新句柄回到默认
-     * 2 声道，必须按打开宽度重新钉死，否则 process 的期望几何永不匹配、
-     * 数据面会一直直通。T6：重建会把参数抹回出厂态，这里按参数影子
-     * （首次出现顺序 + 最新值）重放，保住「reset 保留配置」契约。 */
-    auradsp_handle fresh =
-            auradsp_create(static_cast<float>(mRate), static_cast<int>(mBlock));
-    if (!fresh) {
+    /* 引擎无独立 reset 入口：销毁重建（控制线程，偶发）。reset() 就是
+     * reconfigure(当前率) 的薄封装——同一段实现，行为不变（T6：重建会把参数
+     * 抹回出厂态，按参数影子重放，保住「reset 保留配置」契约）。 */
+    if (!reconfigureLocked(mRate)) {
         ALOGW("reset: recreate failed; keeping previous instance");
         return;
     }
+    ALOGI("reset: engine recreated, replayed %d/%d params (failed %d)", mLastReplayReplayed,
+          mLastReplayTotal, mLastReplayFailed);
+}
+
+bool AuradspEngine::reconfigure(int sampleRate) {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!mHandle) {
+        ALOGW("reconfigure: no engine handle (session closed or never opened)");
+        return false;
+    }
+    return reconfigureLocked(sampleRate);
+}
+
+/* 换率重建（计划书 §4.4）。顺序：新句柄建好并钉住几何 → 重放影子 → 销毁旧句柄。
+ * 与计划书字面的"先销毁旧句柄"有一处刻意差别：失败时必须保住旧实例，否则
+ * reset()（＝reconfigure(mRate)）的既有语义（重建失败保留原实例）会被破坏。
+ * "绝不回旧率引擎"不靠句柄状态保证，而由 HAL 的旁通闸门保证：reconfigure 返回
+ * false 时 HAL 常开旁通，旧实例永不参与处理。 */
+bool AuradspEngine::reconfigureLocked(int sampleRate) {
+    if (sampleRate < 8000 || sampleRate > 192000) {
+        ALOGW("reconfigure: rate %d outside [8000,192000]", sampleRate);
+        return false;
+    }
+    if (mChannels != 2 && mChannels != 4 && mChannels != 6 && mChannels != 8) {
+        ALOGW("reconfigure: %dch has no engine geometry", mChannels);
+        return false;
+    }
+    auradsp_handle fresh =
+            auradsp_create(static_cast<float>(sampleRate), static_cast<int>(mBlock));
+    if (!fresh) {
+        ALOGW("reconfigure: auradsp_create(%d, %zu) failed (%s); keeping previous instance",
+              sampleRate, mBlock, auradsp_last_error(nullptr));
+        return false;
+    }
+    /* pinGeometryLocked 只认 mHandle，所以临时换上新句柄再钉；失败则换回来并把
+     * 新句柄丢掉——旧实例（旧率）保持可用，HAL 侧仍会旁通。 */
     auradsp_handle previous = mHandle;
     mHandle = fresh;
-    if (!pinGeometryLocked(mChannels)) {
-        ALOGE("reset: cannot re-pin %dch geometry; keeping previous instance", mChannels);
+    if (!pinGeometryLocked(mChannels, mPinned.mode)) {
         mHandle = previous;
         auradsp_destroy(fresh);
-        return;
+        ALOGW("reconfigure: cannot pin %dch/%dmode at %d Hz; keeping previous instance",
+              mChannels, mPinned.mode, sampleRate);
+        return false;
     }
-    auradsp_destroy(previous);
-    /* 重建的实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
+    mRate = sampleRate;
+    /* 新实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
     mHasViz = false;
+    mFramesSinceLog.store(0);
     const int replayed = replayParamsLocked();
-    ALOGI("reset: engine recreated, replayed %d/%zu params", replayed, mParamShadow.size());
+    mLastReplayTotal = static_cast<int>(mParamShadow.size());
+    mLastReplayReplayed = replayed;
+    mLastReplayFailed = mLastReplayTotal - replayed;
+    auradsp_destroy(previous);
+    ALOGI("reconfigure: rate=%d ch=%d mode=%d block=%zu handle=%p replayed %d/%d (failed %d)",
+          mRate, mPinned.channels, mPinned.mode, mBlock, static_cast<void*>(mHandle),
+          mLastReplayReplayed, mLastReplayTotal, mLastReplayFailed);
+    return true;
+}
+
+int AuradspEngine::replayTotalCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayTotal;
+}
+
+int AuradspEngine::replayReplayedCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayReplayed;
+}
+
+int AuradspEngine::replayFailedCount() const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    return mLastReplayFailed;
+}
+
+void AuradspEngine::invalidateViz() {
+    std::lock_guard<std::mutex> lk(mMutex);
+    /* R5：置失效而非清帧——getNamedParam 随即回 mIdleViz（seq=0）。旁通期间
+     * 引擎不再产生新帧，缓存的那一帧若继续返回，会在 App 会话边沿清屏之后
+     * 被 40ms 轮询重新发布，表现为旧频谱/电平"复活"。
+     * 锁顺序：HAL 侧两个调用点都在已达 mMutex（HAL）的路径上，与本函数
+     * 「HAL mMutex → 引擎 mMutex」的既有顺序一致（同 fillSessionStateLocked
+     * → getPinnedGeometry），不构成环。 */
+    mHasViz = false;
 }
 
 void AuradspEngine::close() {
@@ -211,20 +282,53 @@ void AuradspEngine::closeLocked() {
     mHasViz = false;
     mParamShadow.clear();
     mParamShadowBytes = 0;
+    mLastReplayTotal = 0;
+    mLastReplayReplayed = 0;
+    mLastReplayFailed = 0;
 }
 
-bool AuradspEngine::pinGeometryLocked(int channels) {
+bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
     if (!mHandle) return false;
-    /* 模式固定 0（引擎默认的矩阵模式）：数据面不区分模式，钉死值必须确定。 */
     uint64_t generation = 0;
-    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), 0, &generation) !=
-                AURADSP_OK ||
+    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(channels), static_cast<int32_t>(mode),
+                                 &generation) != AURADSP_OK ||
         generation == 0) {
         return false;
     }
     mPinned.generation = generation;
     mPinned.channels = channels;
-    mPinned.mode = 0;
+    mPinned.mode = mode;
+    return true;
+}
+
+/* 模式重钉：只发布几何代号，不重建引擎、不碰样本（计划书 §4.6）。
+ * 前置条件：调用方已持数据面块锁（见头文件）。 */
+bool AuradspEngine::setMode(int mode) {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!mHandle) return false;
+    if (mode != 0 && mode != 1) return false;
+    /* 宽度必须仍是 open() 钉死的那一档，否则新几何与数据面缓冲不符。 */
+    if (mChannels != 2 && mChannels != 4 && mChannels != 6 && mChannels != 8) return false;
+    uint64_t generation = 0;
+    if (auradsp_request_geometry(mHandle, static_cast<int32_t>(mChannels),
+                                 static_cast<int32_t>(mode), &generation) != AURADSP_OK ||
+        generation == 0) {
+        return false;
+    }
+    mPinned.generation = generation;
+    mPinned.channels = mChannels;
+    mPinned.mode = mode;
+    return true;
+}
+
+bool AuradspEngine::setGeometryMode(int mode) { return setMode(mode); }
+
+bool AuradspEngine::getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const {
+    std::lock_guard<std::mutex> lk(mMutex);
+    if (!mHandle) return false;
+    if (generation) *generation = mPinned.generation;
+    if (channels) *channels = mPinned.channels;
+    if (mode) *mode = mPinned.mode;
     return true;
 }
 
@@ -268,7 +372,7 @@ int AuradspEngine::replayParamsLocked() {
                 mHandle, rec.id.c_str(), rec.bytes.data(), static_cast<uint32_t>(rec.bytes.size()));
         if (st != AURADSP_OK) {
             ++failed;
-            ALOGW("reset: replay '%s' failed: %d", rec.id.c_str(), static_cast<int>(st));
+            ALOGW("replay '%s' failed: %d", rec.id.c_str(), static_cast<int>(st));
         }
     }
     return static_cast<int>(mParamShadow.size()) - failed;

@@ -43,6 +43,48 @@ class EelSyntaxTextEditingController extends TextEditingController {
     }
   }
 
+  /// 查找工具条回写的命中区间（升序、互不重叠的 [start, end) 偏移）。
+  /// 控制器只负责渲染：非当前命中淡色底，当前命中亮色底。
+  List<(int, int)> _searchMatches = const [];
+  int _searchActive = -1;
+  List<(int, int)> get searchMatches => _searchMatches;
+  int get activeSearchMatch => _searchActive;
+
+  void setSearchHighlights(List<(int, int)> matches, int activeIndex) {
+    final active =
+        activeIndex >= 0 && activeIndex < matches.length ? activeIndex : -1;
+    var same = active == _searchActive && matches.length == _searchMatches.length;
+    if (same) {
+      for (var i = 0; i < matches.length; i++) {
+        if (matches[i] != _searchMatches[i]) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) return;
+    _searchMatches = List.unmodifiable(matches);
+    _searchActive = active;
+    notifyListeners();
+  }
+
+  void clearSearchHighlights() {
+    if (_searchMatches.isEmpty && _searchActive == -1) return;
+    _searchMatches = const [];
+    _searchActive = -1;
+    notifyListeners();
+  }
+
+  /// 0 = 非命中，1 = 命中，2 = 当前命中。
+  int _matchKindAt(int offset) {
+    for (var i = 0; i < _searchMatches.length; i++) {
+      final m = _searchMatches[i];
+      if (offset < m.$1) break;
+      if (offset < m.$2) return i == _searchActive ? 2 : 1;
+    }
+    return 0;
+  }
+
   static final RegExp _syntaxRegex = RegExp(
     r'(?<comment>/\*[\s\S]*?\*/|//[^\n]*)'
     r'|(?<string>"(\\.|[^"\\])*")'
@@ -104,38 +146,56 @@ class EelSyntaxTextEditingController extends TextEditingController {
       decorationStyle: TextDecorationStyle.wavy,
     );
 
-    void addPiece(String piece, TextStyle? tokenStyle) {
+    // 查找命中：非当前项淡蓝底，当前项琥珀底 + 深色文字，保证在
+    // 任意语法色上都能一眼看到（旧实现只改 selection，无视觉标记）。
+    const searchHitStyle = TextStyle(backgroundColor: Color(0x5579C0FF));
+    const searchActiveStyle = TextStyle(
+      backgroundColor: Color(0xCCFFB74D),
+      color: Color(0xFF1E1400),
+      fontWeight: FontWeight.bold,
+    );
+
+    void addPiece(String piece, int startOffset, TextStyle? tokenStyle) {
       if (piece.isEmpty) return;
-      if (!piece.contains('\n')) {
+      var local = 0;
+      while (local < piece.length) {
+        final absolute = startOffset + local;
+        final kind = _matchKindAt(absolute);
         final isErr = _errorLines.contains(currentLine);
+        // 命中边界或换行处切段：换行段不跨行，行号/错误样式始终准确。
+        var end = local + 1;
+        while (end < piece.length) {
+          if (piece[end - 1] == '\n') break;
+          if (_matchKindAt(startOffset + end) != kind) break;
+          end++;
+        }
+        final part = piece.substring(local, end);
         var finalStyle = style?.merge(tokenStyle) ?? tokenStyle;
         if (isErr) {
           finalStyle = (finalStyle ?? const TextStyle()).merge(errorDecoration);
         }
-        spans.add(TextSpan(text: piece, style: finalStyle));
-      } else {
-        final parts = piece.split('\n');
-        for (var i = 0; i < parts.length; i++) {
-          if (i > 0) {
-            currentLine++;
-            spans.add(const TextSpan(text: '\n'));
-          }
-          final part = parts[i];
-          if (part.isNotEmpty) {
-            final isErr = _errorLines.contains(currentLine);
-            var finalStyle = style?.merge(tokenStyle) ?? tokenStyle;
-            if (isErr) {
-              finalStyle = (finalStyle ?? const TextStyle()).merge(errorDecoration);
-            }
-            spans.add(TextSpan(text: part, style: finalStyle));
-          }
+        if (kind == 1) {
+          finalStyle =
+              (finalStyle ?? const TextStyle()).merge(searchHitStyle);
+        } else if (kind == 2) {
+          finalStyle =
+              (finalStyle ?? const TextStyle()).merge(searchActiveStyle);
         }
+        spans.add(TextSpan(text: part, style: finalStyle));
+        for (var k = 0; k < part.length; k++) {
+          if (part.codeUnitAt(k) == 0x0A) currentLine++;
+        }
+        local = end;
       }
     }
 
     for (final match in _syntaxRegex.allMatches(textVal)) {
       if (match.start > lastIndex) {
-        addPiece(textVal.substring(lastIndex, match.start), null);
+        addPiece(
+          textVal.substring(lastIndex, match.start),
+          lastIndex,
+          null,
+        );
       }
 
       TextStyle? matchedStyle;
@@ -155,12 +215,12 @@ class EelSyntaxTextEditingController extends TextEditingController {
         matchedStyle = numberStyle;
       }
 
-      addPiece(match.group(0)!, matchedStyle);
+      addPiece(match.group(0)!, match.start, matchedStyle);
       lastIndex = match.end;
     }
 
     if (lastIndex < textVal.length) {
-      addPiece(textVal.substring(lastIndex), null);
+      addPiece(textVal.substring(lastIndex), lastIndex, null);
     }
 
     return TextSpan(children: spans);

@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/debug/debug_trace.dart';
 import '../../core/design.dart';
 import '../../core/effect_registry.dart';
 import '../../core/nav.dart';
@@ -339,8 +340,19 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                           // 节点旁路 / 启用胶囊
                           if (meta.exposed) ...[
                             _StageBypassPill(
+                              stageId: id,
                               isEnabled: isEnabled,
-                              onTap: () => widget.model.toggleStage(id),
+                              onTap: () {
+                                DebugTrace.instance.controlHit(
+                                  'chain.stage.$id.bypass',
+                                  context: context,
+                                  widget: 'bypassPill',
+                                  section: 'chain',
+                                  label: id,
+                                  value: !isEnabled,
+                                );
+                                widget.model.toggleStage(id);
+                              },
                             ),
                             const SizedBox(width: AuraSpace.md),
                           ] else ...[
@@ -376,7 +388,16 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                           InkWell(
                             key: ValueKey<String>('chain.open.$id'),
                             borderRadius: BorderRadius.circular(AuraRadius.xs),
-                            onTap: () => _navigateToStage(id),
+                            onTap: () {
+                              DebugTrace.instance.controlHit(
+                                'chain.open.$id',
+                                context: context,
+                                widget: 'chevron',
+                                section: 'chain',
+                                label: id,
+                              );
+                              _navigateToStage(id);
+                            },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2.0,
@@ -412,7 +433,14 @@ class _StageBypassPill extends StatelessWidget {
   final bool isEnabled;
   final VoidCallback onTap;
 
-  const _StageBypassPill({required this.isEnabled, required this.onTap});
+  /// 所属阶段 id：几何上报要按阶段区分，否则录制里只有「某个胶囊」。
+  final String stageId;
+
+  const _StageBypassPill({
+    required this.isEnabled,
+    required this.onTap,
+    required this.stageId,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -420,6 +448,7 @@ class _StageBypassPill extends StatelessWidget {
     final l = l10nOf(context);
 
     return InkWell(
+      key: ValueKey('chain.stage.$stageId.bypass'),
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       onTap: onTap,
       // R7-b：触屏命中盒 44，胶囊视觉不变（InkWell 在外侧才能吃到外圈点击）。

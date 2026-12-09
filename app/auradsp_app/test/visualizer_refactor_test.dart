@@ -62,10 +62,11 @@ void main() {
       expect(VisualizerDisplayMode.restore.isExpanded, isFalse);
       expect(VisualizerDisplayMode.stage.isExpanded, isTrue);
       expect(VisualizerDisplayMode.immersive.isExpanded, isTrue);
-      expect(
-        VisualizerDisplayMode.values.map((m) => m.id).toSet(),
-        {'restore', 'stage', 'immersive'},
-      );
+      expect(VisualizerDisplayMode.values.map((m) => m.id).toSet(), {
+        'restore',
+        'stage',
+        'immersive',
+      });
     });
 
     test('Palette resolution across themes', () {
@@ -80,8 +81,14 @@ void main() {
     });
 
     test('System palettes compare by value across rebuilds', () {
-      final first = VisualizerPalette.resolve(VisualizerColorTheme.system, auraDark);
-      final second = VisualizerPalette.resolve(VisualizerColorTheme.system, auraDark);
+      final first = VisualizerPalette.resolve(
+        VisualizerColorTheme.system,
+        auraDark,
+      );
+      final second = VisualizerPalette.resolve(
+        VisualizerColorTheme.system,
+        auraDark,
+      );
       expect(identical(first, second), isFalse);
       expect(first, second);
       expect(first.hashCode, second.hashCode);
@@ -168,11 +175,7 @@ void main() {
 
     test('Zero output on silence', () {
       final synth = WaveformSynthesizer();
-      synth.update(
-        [],
-        levelLDbfs: -120.0,
-        levelRDbfs: -120.0,
-      );
+      synth.update([], levelLDbfs: -120.0, levelRDbfs: -120.0);
 
       expect(synth.waveL.every((v) => v == 0.0), isTrue);
       expect(synth.waveR.every((v) => v == 0.0), isTrue);
@@ -182,7 +185,12 @@ void main() {
       final synth = WaveformSynthesizer();
       // Simulate extreme sudden peak transient (+6 dBFS, high treble and bass)
       final loudSpectrum = List.generate(32, (i) => 1.5);
-      synth.update(loudSpectrum, levelLDbfs: 6.0, levelRDbfs: 6.0, sensitivity: 2.0);
+      synth.update(
+        loudSpectrum,
+        levelLDbfs: 6.0,
+        levelRDbfs: 6.0,
+        sensitivity: 2.0,
+      );
 
       expect(synth.waveL.length, WaveformSynthesizer.pointCount);
       for (final val in synth.waveL) {
@@ -241,54 +249,61 @@ void main() {
       },
     );
 
-    test('New fluid / tornado styles and atmosphere layer paint without errors', () {
-      final synth = WaveformSynthesizer();
-      synth.update(
-        List.generate(32, (i) => 0.4 + 0.6 * (i % 5) / 4),
-        levelLDbfs: -8.0,
-        levelRDbfs: -12.0,
-      );
-      final bands = List<double>.generate(32, (i) => (i % 7) / 7.0);
-      final peaks = List<double>.filled(32, 0.5);
-      final palette = VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark);
-
-      for (final style in [
-        VisualizerStyle.bars,
-        VisualizerStyle.oscilloscope,
-        VisualizerStyle.goniometer,
-        VisualizerStyle.cyberGrid,
-        VisualizerStyle.pulseOrb,
-        VisualizerStyle.fluidDynamics,
-        VisualizerStyle.tornado,
-        VisualizerStyle.nebulaFlow,
-      ]) {
-        final recorder = ui.PictureRecorder();
-        final canvas = Canvas(recorder);
-        final painter = buildVisualizerPainter(
-          style: style,
-          config: VisualizerConfig(style: style),
-          palette: palette,
-          rawBands: bands,
-          peaks: peaks,
-          waveformSynth: synth,
-          time: 12.5,
+    test(
+      'New fluid / tornado styles and atmosphere layer paint without errors',
+      () {
+        final synth = WaveformSynthesizer();
+        synth.update(
+          List.generate(32, (i) => 0.4 + 0.6 * (i % 5) / 4),
+          levelLDbfs: -8.0,
+          levelRDbfs: -12.0,
         );
-        if (style == VisualizerStyle.tornado) {
-          expect(
-            painter,
-            isNot(isA<GpuShaderPainter>()),
-            reason: 'Tornado is a CPU particle flow, not the legacy raymarch.',
+        final bands = List<double>.generate(32, (i) => (i % 7) / 7.0);
+        final peaks = List<double>.filled(32, 0.5);
+        final palette = VisualizerPalette.resolve(
+          VisualizerColorTheme.neonCyber,
+          auraDark,
+        );
+
+        for (final style in [
+          VisualizerStyle.bars,
+          VisualizerStyle.oscilloscope,
+          VisualizerStyle.goniometer,
+          VisualizerStyle.cyberGrid,
+          VisualizerStyle.pulseOrb,
+          VisualizerStyle.fluidDynamics,
+          VisualizerStyle.tornado,
+          VisualizerStyle.nebulaFlow,
+        ]) {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          final painter = buildVisualizerPainter(
+            style: style,
+            config: VisualizerConfig(style: style),
+            palette: palette,
+            rawBands: bands,
+            peaks: peaks,
+            waveformSynth: synth,
+            time: 12.5,
           );
+          if (style == VisualizerStyle.tornado) {
+            expect(
+              painter,
+              isNot(isA<GpuShaderPainter>()),
+              reason:
+                  'Tornado is a CPU particle flow, not the legacy raymarch.',
+            );
+          }
+          painter.paint(canvas, const Size(800, 480));
+          AtmospherePainter(
+            bands: bands,
+            palette: palette,
+            animationTime: 9.2,
+          ).paint(canvas, const Size(800, 480));
+          recorder.endRecording();
         }
-        painter.paint(canvas, const Size(800, 480));
-        AtmospherePainter(
-          bands: bands,
-          palette: palette,
-          animationTime: 9.2,
-        ).paint(canvas, const Size(800, 480));
-        recorder.endRecording();
-      }
-    });
+      },
+    );
   });
 
   testWidgets('fluid delegate survives equal palette rebuilds and resize', (
@@ -332,13 +347,24 @@ void main() {
     );
 
     FluidDynamicsPainter mainFluidPainter() {
-      for (final widget in tester.widgetList<CustomPaint>(find.byType(CustomPaint))) {
+      for (final widget in tester.widgetList<CustomPaint>(
+        find.byType(CustomPaint),
+      )) {
         final dynamic painter = widget.painter;
+        // 2026-12-08 单层重构：视口统一用 _SingleLayerPainter，主视效挂在
+        // `main` 字段（旧实现是 `mainPainter`）。两种都试，避免测试与实现
+        // 细节硬绑定。
         try {
-          final main = painter.mainPainter;
-          if (main is FluidDynamicsPainter) return main;
+          final candidate = painter.main;
+          if (candidate is FluidDynamicsPainter) return candidate;
         } on NoSuchMethodError {
-          continue;
+          // 不是单层画笔，继续
+        }
+        try {
+          final candidate = painter.mainPainter;
+          if (candidate is FluidDynamicsPainter) return candidate;
+        } on NoSuchMethodError {
+          // 不是复合画笔，继续
         }
       }
       throw StateError('Fluid painter not found');
@@ -363,45 +389,50 @@ void main() {
 
   group('VisualizerConfigDrawer', () {
     for (final locale in const [Locale('zh'), Locale('en'), Locale('ja')]) {
-      testWidgets('renders localized drawer with centered footer on ${locale.languageCode}', (tester) async {
-        tester.view.physicalSize = const Size(380, 720);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.reset);
+      testWidgets(
+        'renders localized drawer with centered footer on ${locale.languageCode}',
+        (tester) async {
+          tester.view.physicalSize = const Size(380, 720);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: withAuraExtension(ThemeData.dark(), auraDark),
-            locale: locale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: Align(
-                alignment: Alignment.centerRight,
-                child: VisualizerConfigDrawer(
-                  config: const VisualizerConfig(),
-                  onConfigChanged: (_) {},
-                  onClose: () {},
-                  onResetToDefaults: () {},
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: withAuraExtension(ThemeData.dark(), auraDark),
+              locale: locale,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.centerRight,
+                  child: VisualizerConfigDrawer(
+                    config: const VisualizerConfig(),
+                    onConfigChanged: (_) {},
+                    onClose: () {},
+                    onResetToDefaults: () {},
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        // 底栏复位按钮水平居中于抽屉
-        final drawerRect = tester.getRect(find.byType(VisualizerConfigDrawer));
-        final resetRect = tester.getRect(find.byType(OutlinedButton));
-        expect(resetRect.center.dx, closeTo(drawerRect.center.dx, 1.0));
+          // 底栏复位按钮水平居中于抽屉
+          final drawerRect = tester.getRect(
+            find.byType(VisualizerConfigDrawer),
+          );
+          final resetRect = tester.getRect(find.byType(OutlinedButton));
+          expect(resetRect.center.dx, closeTo(drawerRect.center.dx, 1.0));
 
-        // 新风格与主题词条均已本地化
-        final l = AppLocalizations.of(
-          tester.element(find.byType(VisualizerConfigDrawer)),
-        )!;
-        expect(find.text(l.visualizerDrawerTitle), findsOneWidget);
-        expect(find.text(l.visualizerStyleFluid), findsNothing); // 风格菜单不在抽屉内
-        expect(find.text(l.visualizerThemeAuroraGlow), findsOneWidget);
-      });
+          // 新风格与主题词条均已本地化
+          final l = AppLocalizations.of(
+            tester.element(find.byType(VisualizerConfigDrawer)),
+          )!;
+          expect(find.text(l.visualizerDrawerTitle), findsOneWidget);
+          expect(find.text(l.visualizerStyleFluid), findsNothing); // 风格菜单不在抽屉内
+          expect(find.text(l.visualizerThemeAuroraGlow), findsOneWidget);
+        },
+      );
     }
   });
 
@@ -412,9 +443,10 @@ void main() {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
       painter.paint(canvas, size);
-      final image = await recorder
-          .endRecording()
-          .toImage(size.width.toInt(), size.height.toInt());
+      final image = await recorder.endRecording().toImage(
+        size.width.toInt(),
+        size.height.toInt(),
+      );
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       image.dispose();
       return data!.buffer.asUint8List();
@@ -431,10 +463,14 @@ void main() {
       return changed;
     }
 
-    List<double> bands() => List<double>.generate(32, (i) => 0.45 + 0.3 * (i % 5) / 4);
+    List<double> bands() =>
+        List<double>.generate(32, (i) => 0.45 + 0.3 * (i % 5) / 4);
 
     test('FluidDynamics：整屏持续流动（两张相隔帧的像素明显不同）', () async {
-      final palette = VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark);
+      final palette = VisualizerPalette.resolve(
+        VisualizerColorTheme.neonCyber,
+        auraDark,
+      );
       var t = 1.0;
       final frames = <Uint8List>[];
       final painter = FluidDynamicsPainter(
@@ -454,31 +490,40 @@ void main() {
         frames.add(await rasterize(painter));
       }
       final changed = changedPixels(frames[0], frames[1]);
-      expect(changed, greaterThan(500),
-          reason: '流体背景必须整屏在动（当前变化像素=$changed）');
+      expect(changed, greaterThan(500), reason: '流体背景必须整屏在动（当前变化像素=$changed）');
     });
 
     test('MilkDrop：拓扑缓慢连续旋转（相隔 2 秒仍有明显位移）', () async {
-      final palette = VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark);
+      final palette = VisualizerPalette.resolve(
+        VisualizerColorTheme.neonCyber,
+        auraDark,
+      );
       final preset = MilkdropPreset.builtInPresets.first;
-      final a = await rasterize(MilkdropPainter(
-        preset: preset,
-        bands: bands(),
-        palette: palette,
-        time: 1.0,
-        sensitivity: 1.0,
-        lineWidth: 1.5,
-      ));
-      final b = await rasterize(MilkdropPainter(
-        preset: preset,
-        bands: bands(),
-        palette: palette,
-        time: 3.0,
-        sensitivity: 1.0,
-        lineWidth: 1.5,
-      ));
-      expect(changedPixels(a, b), greaterThan(120),
-          reason: 'MilkDrop 必须缓慢持续旋转，而不是静止/跳变');
+      final a = await rasterize(
+        MilkdropPainter(
+          preset: preset,
+          bands: bands(),
+          palette: palette,
+          time: 1.0,
+          sensitivity: 1.0,
+          lineWidth: 1.5,
+        ),
+      );
+      final b = await rasterize(
+        MilkdropPainter(
+          preset: preset,
+          bands: bands(),
+          palette: palette,
+          time: 3.0,
+          sensitivity: 1.0,
+          lineWidth: 1.5,
+        ),
+      );
+      expect(
+        changedPixels(a, b),
+        greaterThan(120),
+        reason: 'MilkDrop 必须缓慢持续旋转，而不是静止/跳变',
+      );
     });
 
     test('NebulaFlow：星云重命名与多语言本地化正确', () {
@@ -497,7 +542,10 @@ void main() {
       // 基底画笔（viewport 实际在用）的边界安全断言。原
       // ParticleTornadoPainter/NebulaFlowPainter 已于 2026-11-23
       // 作为死代码删除（分发器改道后零生产引用）。
-      final palette = VisualizerPalette.resolve(VisualizerColorTheme.aurora, auraDark);
+      final palette = VisualizerPalette.resolve(
+        VisualizerColorTheme.aurora,
+        auraDark,
+      );
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
 
@@ -512,94 +560,106 @@ void main() {
   });
 
   group('VisualizerHud Widget Tests', () {
-    testWidgets('Toggles style menu, selects mode, and auto-hides menu when HUD is invisible', (tester) async {
-      VisualizerStyle currentStyle = VisualizerStyle.bars;
-      VisualizerDisplayMode currentMode = VisualizerDisplayMode.restore;
-      bool hudVisible = true;
+    testWidgets(
+      'Toggles style menu, selects mode, and auto-hides menu when HUD is invisible',
+      (tester) async {
+        VisualizerStyle currentStyle = VisualizerStyle.bars;
+        VisualizerDisplayMode currentMode = VisualizerDisplayMode.restore;
+        bool hudVisible = true;
 
-      Widget buildHud() {
-        return MaterialApp(
-          locale: const Locale('en'),
-          theme: withAuraExtension(ThemeData.dark(), auraDark),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: StatefulBuilder(
-              builder: (context, setState) {
-                return Stack(
-                  children: [
-                    Positioned(
-                      bottom: 20,
-                      left: 0,
-                      right: 0,
-                      child: VisualizerHud(
-                        config: VisualizerConfig(style: currentStyle),
-                        displayMode: currentMode,
-                        visible: hudVisible,
-                        onStyleChanged: (newStyle) {
-                          setState(() => currentStyle = newStyle);
-                        },
-                        onDisplayModeChanged: (newMode) {
-                          setState(() => currentMode = newMode);
-                        },
-                        onToggleLyrics: () {},
-                        onOpenDrawer: () {},
+        Widget buildHud() {
+          return MaterialApp(
+            locale: const Locale('en'),
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  return Stack(
+                    children: [
+                      Positioned(
+                        bottom: 20,
+                        left: 0,
+                        right: 0,
+                        child: VisualizerHud(
+                          config: VisualizerConfig(style: currentStyle),
+                          displayMode: currentMode,
+                          visible: hudVisible,
+                          onStyleChanged: (newStyle) {
+                            setState(() => currentStyle = newStyle);
+                          },
+                          onDisplayModeChanged: (newMode) {
+                            setState(() => currentMode = newMode);
+                          },
+                          onToggleLyrics: () {},
+                          onOpenDrawer: () {},
+                        ),
                       ),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
+          );
+        }
+
+        await tester.pumpWidget(buildHud());
+        await tester.pumpAndSettle();
+
+        // Initially, dropdown button is displayed with bars style
+        expect(find.byType(VisualizerStyleDropdownButton), findsOneWidget);
+        expect(find.byType(VisualizerMenuItem), findsNothing);
+
+        // Tap the dropdown button to open menu
+        await tester.tap(find.byType(VisualizerStyleDropdownButton));
+        await tester.pumpAndSettle();
+
+        // Menu items are now visible (Native category tab shows all native styles, projectM is in MilkDrop tab)
+        expect(
+          find.byType(VisualizerMenuItem),
+          findsNWidgets(VisualizerStyle.values.length - 1),
         );
-      }
 
-      await tester.pumpWidget(buildHud());
-      await tester.pumpAndSettle();
+        // Tap Oscilloscope item
+        final oscilloscopeItem = find.widgetWithText(
+          VisualizerMenuItem,
+          VisualizerStyle.oscilloscope.label,
+        );
+        expect(oscilloscopeItem, findsOneWidget);
+        await tester.tap(oscilloscopeItem);
+        await tester.pumpAndSettle();
 
-      // Initially, dropdown button is displayed with bars style
-      expect(find.byType(VisualizerStyleDropdownButton), findsOneWidget);
-      expect(find.byType(VisualizerMenuItem), findsNothing);
+        expect(currentStyle, VisualizerStyle.oscilloscope);
+        // Menu automatically closes after selection
+        expect(find.byType(VisualizerMenuItem), findsNothing);
 
-      // Tap the dropdown button to open menu
-      await tester.tap(find.byType(VisualizerStyleDropdownButton));
-      await tester.pumpAndSettle();
+        // 视图档位单按钮三态循环（还原 → 软件全屏 → 仅视效）：图标随档位变化
+        expect(find.byIcon(VisualizerDisplayMode.restore.icon), findsOneWidget);
+        await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+        await tester.pumpAndSettle();
+        expect(currentMode, VisualizerDisplayMode.stage);
+        await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
+        await tester.pumpAndSettle();
+        expect(currentMode, VisualizerDisplayMode.immersive);
+        await tester.tap(find.byIcon(VisualizerDisplayMode.immersive.icon));
+        await tester.pumpAndSettle();
+        expect(currentMode, VisualizerDisplayMode.restore);
 
-      // Menu items are now visible (Native category tab shows all native styles, projectM is in MilkDrop tab)
-      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length - 1));
+        // Open menu again
+        await tester.tap(find.byType(VisualizerStyleDropdownButton));
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(VisualizerMenuItem),
+          findsNWidgets(VisualizerStyle.values.length - 1),
+        );
 
-      // Tap Oscilloscope item
-      final oscilloscopeItem = find.widgetWithText(VisualizerMenuItem, VisualizerStyle.oscilloscope.label);
-      expect(oscilloscopeItem, findsOneWidget);
-      await tester.tap(oscilloscopeItem);
-      await tester.pumpAndSettle();
-
-      expect(currentStyle, VisualizerStyle.oscilloscope);
-      // Menu automatically closes after selection
-      expect(find.byType(VisualizerMenuItem), findsNothing);
-
-      // 视图档位单按钮三态循环（还原 → 软件全屏 → 仅视效）：图标随档位变化
-      expect(find.byIcon(VisualizerDisplayMode.restore.icon), findsOneWidget);
-      await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
-      await tester.pumpAndSettle();
-      expect(currentMode, VisualizerDisplayMode.stage);
-      await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
-      await tester.pumpAndSettle();
-      expect(currentMode, VisualizerDisplayMode.immersive);
-      await tester.tap(find.byIcon(VisualizerDisplayMode.immersive.icon));
-      await tester.pumpAndSettle();
-      expect(currentMode, VisualizerDisplayMode.restore);
-
-      // Open menu again
-      await tester.tap(find.byType(VisualizerStyleDropdownButton));
-      await tester.pumpAndSettle();
-      expect(find.byType(VisualizerMenuItem), findsNWidgets(VisualizerStyle.values.length - 1));
-
-      // Make HUD invisible -> menu should automatically close
-      hudVisible = false;
-      await tester.pumpWidget(buildHud());
-      await tester.pumpAndSettle();
-      expect(find.byType(VisualizerMenuItem), findsNothing);
-    });
+        // Make HUD invisible -> menu should automatically close
+        hudVisible = false;
+        await tester.pumpWidget(buildHud());
+        await tester.pumpAndSettle();
+        expect(find.byType(VisualizerMenuItem), findsNothing);
+      },
+    );
   });
 }

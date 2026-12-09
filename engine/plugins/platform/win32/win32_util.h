@@ -19,6 +19,13 @@ constexpr UINT_PTR kSizeSettleTimerId = 0x4143;  // 避免与 CLAP 插件自己�
  * 扩展，宿主必须自己按 ~30ms 调 effEditIdle，否则插件表针/波形不刷新。 */
 constexpr UINT_PTR kEditorIdleTimerId = 0x4144;
 
+// 编辑器存活查询（状态轮询专用）：绝不阻塞。Win32 的 IsWindow 是
+// 无全局锁的系统查询，直接用；POSIX 版走垫片的 try-lock 查询
+// （见 platform/posix/win32_util.h，2026-12-09 死锁定罪）。
+inline bool isWindowAliveNonBlocking(HWND hwnd) {
+    return ::IsWindow(hwnd) != FALSE;
+}
+
 inline std::wstring utf8ToWide(const std::string& utf8) {
     if (utf8.empty()) return std::wstring();
     int size = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
@@ -53,6 +60,25 @@ std::string extractVendorFromPath(const std::string& filePath);
 // peIs64Bit 对未知格式回退 true 不适合路由决策，故另设本函数
 // 以 PE Machine 给出三态。
 int pluginBinaryBitness(const std::wstring& binaryPath);
+
+/* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
+ *
+ * 存在的理由：在 Windows 上扫到 Linux 插件时 pluginBinaryBitness() 也是 0，
+ * 与「32 位」「文件已损坏」共用同一个返回码。若只按位数解释，用户会看到
+ * 「32 位不兼容」而插件其实位数正确、只是平台不同。本函数只读 magic，
+ * 零代码执行，用于把三种原因分开。 */
+enum class PluginBinaryPlatform {
+    Unknown = 0,
+    Windows,
+    Linux,
+    MacOS,
+};
+PluginBinaryPlatform pluginBinaryPlatform(const std::wstring& binaryPath);
+/// 规范小写名："windows" / "linux" / "macos"；Unknown 返回空串。
+const char* pluginBinaryPlatformName(PluginBinaryPlatform platform);
+/// 当前编译目标平台名（"windows" / "linux" / "macos"）。
+const char* hostBinaryPlatformName();
+
 bool peIs64Bit(const std::wstring& binaryPath);
 /* VST2（2026-11-03）：只看 PE 导出表是否含 VSTPluginMain 或旧式 main，
  * 不 LoadLibrary。用于扫描阶段把普通依赖 DLL 从 VST2 候选里剔掉。 */

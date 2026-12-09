@@ -16,6 +16,8 @@ import 'package:flutter/services.dart';
 
 import '../core/channel_layout.dart';
 import '../core/debug/debug_trace.dart';
+import '../core/effect_registry.dart'
+    show kEffectStageById, vendorSubsequenceOf;
 import '../core/design.dart';
 import '../core/nav.dart';
 import '../core/param_schema.dart';
@@ -49,8 +51,8 @@ part 'effects/eq_card.dart';
 part 'effects/arbmag_card.dart';
 part 'effects/crossfeed_card.dart';
 part 'effects/stereo_card.dart';
-  part 'effects/haas_card.dart';
-  part 'effects/spatial_card.dart';
+part 'effects/haas_card.dart';
+part 'effects/spatial_card.dart';
 part 'effects/exciter_card.dart';
 part 'effects/loudness_card.dart';
 part 'effects/tube_card.dart';
@@ -212,7 +214,8 @@ class EffectsPage extends StatelessWidget {
         ListenableBuilder(
           listenable: model,
           builder: (_, _) {
-            final ids = kEffectCategories[model.effectsCategory] ??
+            final ids =
+                kEffectCategories[model.effectsCategory] ??
                 kEffectCategories['front']!;
             // 卡片间留空（用户反馈：全类连排过密无间距）。
             // 每卡独立 ListenableBuilder：拖动某卡滑块只重建该卡，
@@ -226,8 +229,7 @@ class EffectsPage extends StatelessWidget {
                     listenable: model,
                     builder: (_, _) => _cardFor(ids[i], model),
                   ),
-                  if (i < ids.length - 1)
-                    const SizedBox(height: AuraSpace.md),
+                  if (i < ids.length - 1) const SizedBox(height: AuraSpace.md),
                 ],
               ],
             );
@@ -296,7 +298,8 @@ class _ValueSliderState extends State<ValueSlider> {
 
     final raw = fmt(displayed).trim();
     final u = widget.unit.trim();
-    final bool alreadyHasUnit = u.isEmpty ||
+    final bool alreadyHasUnit =
+        u.isEmpty ||
         raw.endsWith(u) ||
         raw.endsWith('dB') ||
         raw.endsWith('Hz') ||
@@ -358,11 +361,16 @@ class _ValueSliderState extends State<ValueSlider> {
       onChanged: widget.enabled
           ? (v) {
               setState(() => _dragging = v);
-              DebugTrace.instance.uiControl(
-                widget.label,
-                v,
-                widget: 'slider',
+              // 几何上报（S2）：底层滑块的包装层，id 用 label（该层无 param id）。
+              DebugTrace.instance.controlHit(
+                'slider.${widget.label}',
+                context: context,
+                widget: 'rawSlider',
+                section: 'effects',
+                label: widget.label,
+                value: v,
               );
+              DebugTrace.instance.uiControl(widget.label, v, widget: 'slider');
               widget.onChanged(v);
             }
           : null,

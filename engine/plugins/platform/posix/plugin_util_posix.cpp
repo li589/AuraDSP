@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 
 namespace auradsp {
 
@@ -46,6 +47,56 @@ int pluginBinaryBitness(const std::wstring& binaryPath) {
     if (ident[4] == 1) return 32;  // ELFCLASS32
     if (ident[4] == 2) return 64;  // ELFCLASS64
     return 0;
+}
+
+/* 目标平台探测（2026-12-07）：与 Win32 版同语义。POSIX 宿主上扫到 PE
+ * 或 Mach-O 插件时，位数探测同样是 0；必须区分「平台不同」与「32 位」
+ * 「文件损坏」，否则用户会看到错误的 32 位提示。 */
+PluginBinaryPlatform pluginBinaryPlatform(const std::wstring& binaryPath) {
+    const std::string path = wideToUtf8(binaryPath);
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return PluginBinaryPlatform::Unknown;
+    unsigned char h[8] = {0};
+    const size_t n = std::fread(h, 1, sizeof(h), f);
+    std::fclose(f);
+
+    if (n >= 2 && h[0] == 'M' && h[1] == 'Z') {
+        return PluginBinaryPlatform::Windows;
+    }
+    if (n >= 4 && h[0] == 0x7F && h[1] == 'E' && h[2] == 'L' && h[3] == 'F') {
+        return PluginBinaryPlatform::Linux;
+    }
+    if (n >= 4) {
+        const std::uint32_t be =
+            (static_cast<std::uint32_t>(h[0]) << 24) |
+            (static_cast<std::uint32_t>(h[1]) << 16) |
+            (static_cast<std::uint32_t>(h[2]) << 8) |
+            static_cast<std::uint32_t>(h[3]);
+        if (be == 0xFEEDFACEu || be == 0xFEEDFACFu || be == 0xCEFAEDFEu ||
+            be == 0xCFFAEDFEu || be == 0xCAFEBABEu || be == 0xBEBAFECAu) {
+            return PluginBinaryPlatform::MacOS;
+        }
+    }
+    return PluginBinaryPlatform::Unknown;
+}
+
+const char* pluginBinaryPlatformName(PluginBinaryPlatform platform) {
+    switch (platform) {
+        case PluginBinaryPlatform::Windows: return "windows";
+        case PluginBinaryPlatform::Linux:   return "linux";
+        case PluginBinaryPlatform::MacOS:   return "macos";
+        default:                            return "";
+    }
+}
+
+const char* hostBinaryPlatformName() {
+#if defined(__APPLE__)
+    return "macos";
+#else
+    /* Linux 与 Android 共用 ELF 口径：Android 上的 .so 插件与桌面 Linux
+     * 同属 linux 目标平台，判定不应把二者互相标成「外来平台」。 */
+    return "linux";
+#endif
 }
 
 bool peHasVst2Entry(const std::wstring& binaryPath) {

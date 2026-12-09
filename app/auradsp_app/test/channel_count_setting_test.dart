@@ -227,7 +227,7 @@ void main() {
       expect(find.text('7.1'), findsOneWidget);
 
       // 默认自动模式下，显示当前工作拓扑
-      expect(find.textContaining('自动协商生效中 · 当前工作拓扑：2 声道'), findsOneWidget);
+      expect(find.textContaining('自动协商中 · 现在是 2 声道'), findsOneWidget);
 
       // 点选 5.1
       await tester.tap(find.text('5.1'));
@@ -238,14 +238,14 @@ void main() {
       expect(model.effectiveChannelCount, 6);
 
       // 手动模式下，自动协商提示不再展示
-      expect(find.textContaining('自动协商生效中'), findsNothing);
+      expect(find.textContaining('自动协商中'), findsNothing);
 
       // 切回 自动
       await tester.tap(find.text('自动'));
       await tester.pumpAndSettle();
 
       expect(model.channelsCountMode, 0);
-      expect(find.textContaining('自动协商生效中 · 当前工作拓扑：6 声道'), findsOneWidget);
+      expect(find.textContaining('自动协商中 · 现在是 6 声道'), findsOneWidget);
     });
   });
 }

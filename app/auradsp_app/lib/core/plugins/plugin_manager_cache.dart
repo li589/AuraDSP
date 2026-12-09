@@ -15,19 +15,26 @@ extension PluginManagerCache on PluginManager {
   ///      不呈现陈旧数据，由下一次扫描重建；
   ///   3. 落盘前自检：非空快照若 vendor 全为 Unknown/空则拒绝写回
   ///      （伪造/损坏缓存的签名）；
-  ///   4. 条目唯一键 = path + format。
+  ///   4. 条目唯一键 = path + id + format（2026-12-07 修正）。
+  ///      旧键只到 path + format，对一包多插件是致命的：同包 N 条共享同一个
+  ///      path，落盘与读盘都会被压成 1 条——LSP 的 .clap 有 198 个插件，
+  ///      扫描/展开后在磁盘缓存里只剩 `A/B Tester x2 Mono` 一条，重启或
+  ///      任何一次 saveCache 都会把包裹打回单条，表现为"加载后依然不显示包裹"。
   static const int kCacheSchemaVersion = 2;
 
   static File _getCacheFile() => File(
     ConfigManager.dataPath('plugins${Platform.pathSeparator}plugin_cache.json'),
   );
 
-  /// 剔除磁盘路径已不存在的条目，并按 path+format 去重，返回被剔除的数量。
+  /// 剔除磁盘路径已不存在的条目，并按 path+id+format 去重，返回被剔除的数量。
   ///
   /// A3/A4：缓存可能被手工改写，或插件在扫描后被卸载/移动。曾出现缓存只剩
   /// 3 条伪造路径（C:\VST3\...，丢失 Program Files\Common Files）而真实扫描
   /// 有 76 个，用户因此看到 3 个永远加载不了的插件。启动路径不在音频线程，
-  /// 此处的同步 IO 是安全的。
+  /// 此处同步 IO 是安全的。
+  ///
+  /// 一包多插件（2026-12-07）：唯一键必须含 `id`。同包条目共享 path，
+  /// 只按 path 去重会把 198 条压成 1 条，包裹连同缓存一起消失。
   int _dropMissingPaths() {
     if (_plugins.isEmpty) return 0;
     final before = _plugins.length;
@@ -36,8 +43,8 @@ extension PluginManagerCache on PluginManager {
         .where(
           (p) =>
               p.path.isNotEmpty &&
-              File(p.path).existsSync() &&
-              seen.add('${p.path}\u0000${p.format.label}'),
+              pluginPathExists(p.path) &&
+              seen.add(pluginCacheKey(p)),
         )
         .toList();
     return before - _plugins.length;
@@ -84,7 +91,29 @@ extension PluginManagerCache on PluginManager {
   }
 
   /// 保存磁盘缓存（信封格式 + 落盘自检）。
-  Future<void> saveCache() async {
+  ///
+  /// R17（2026-12-06 审查）：两处调用（loadCache 清理回写、扫描完成回调）
+  /// 互不等待，可同时通过目录检查并写同一路径——后写者覆盖较新快照，极端
+  /// 交错还会让读者看到半写 JSON。这里串行化：同一时刻只有一次落盘，排队
+  /// 期间的重复调用合并（快照取自当前 _plugins，落下的必然是最新状态）。
+  ///
+  /// 串行化状态用 static：PluginManager 共用同一个缓存文件，即便多实例也
+  /// 应互斥；extension 不能声明实例字段。
+  static Future<void>? _saveChain;
+  static bool _saveQueued = false;
+
+  Future<void> saveCache() {
+    if (_saveQueued) return _saveChain!;
+    _saveQueued = true;
+    final next = (_saveChain ?? Future<void>.value()).then((_) async {
+      _saveQueued = false;
+      await _saveCacheNow();
+    });
+    _saveChain = next;
+    return next;
+  }
+
+  Future<void> _saveCacheNow() async {
     try {
       // 自检：非空快照却拿不到任何厂商名，是伪造/损坏缓层的签名，
       // 拒绝写回，避免把坏数据固化成"官方缓存"。
@@ -105,7 +134,7 @@ extension PluginManagerCache on PluginManager {
       }
       final seen = <String>{};
       final list = _plugins
-          .where((p) => seen.add('${p.path}\u0000${p.format.label}'))
+          .where((p) => seen.add(pluginCacheKey(p)))
           .map((p) => p.toJson())
           .toList();
       final envelope = <String, dynamic>{
@@ -114,9 +143,23 @@ extension PluginManagerCache on PluginManager {
         'deep': _lastScanDeep,
         'plugins': list,
       };
-      await file.writeAsString(jsonEncode(envelope), flush: true);
+      // 原子写（R17）：先写同目录临时文件再 rename。同目录保证 rename 不跨
+      // 文件系统；Dart 的 File.rename 在目标存在时覆盖，读者要么看到旧完整
+      // 文件、要么看到新完整文件，不会读到半截 JSON。
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(envelope), flush: true);
+      await tmp.rename(file.path);
     } catch (e) {
       dbgLog('[PluginManager] saveCache error: $e');
     }
   }
 }
+
+/// 插件缓存条目的唯一键（2026-12-07）。
+///
+/// 必须含 `id`：一包多插件的条目共享同一个 path，只有 id（VST3 class cid /
+/// CLAP descriptor id）不同。旧键 `<path>\0<format>` 会把整包压成一条，
+/// 缓存一落盘包裹就消失。快扫的文件级条目 id 为空，与其展开后的包内条目
+/// 自然分属不同键——展开时由 `_samePluginSource` 负责替换，不靠本键。
+String pluginCacheKey(PluginMetadata p) =>
+    '${p.path}\u0000${p.id}\u0000${p.format.label}';

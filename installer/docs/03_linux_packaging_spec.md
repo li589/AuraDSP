@@ -200,3 +200,11 @@ auradsp-driver-loopback/
 - 卸载（`postrm`）只移除配置，不强制卸载正在使用的模块。
 - 实现：`installer/linux/driver/`，由 `pack.sh` 一并构建。
 
+
+## 附记（2026-12-08，PM-NORM-1）：projectM 口径
+
+MilkDrop 桥对（bundle `lib/` 下 `auradsp_projectm_bridge.so` +
+`libprojectM-4.so.4`）是发行必需件，规范正文见 07 §8.5。构建编排
+归 packkit/linux：`pack.sh --build` 在缺失时自 `vendor/libprojectm`
+构建 SDK（`build/projectm-sdk/linux-x64/install`）并构建桥（RUNPATH
+钉 `$ORIGIN`），`check_bundle` 必需清单验桥对，缺一拒包。

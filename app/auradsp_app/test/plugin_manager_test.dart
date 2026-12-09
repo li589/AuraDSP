@@ -75,10 +75,11 @@ void main() {
           'version': '3.0.0',
           'category': 'Fx',
           'format': 'VST3',
-          'path': r'C:\Program Files\Common Files\VST3\ValhallaSupermassive.vst3',
+          'path':
+              r'C:\Program Files\Common Files\VST3\ValhallaSupermassive.vst3',
           'isCompatible': true,
           'errorMessage': '',
-        }
+        },
       };
 
       final status = PluginHostStatus.fromJson(statusJson);
@@ -129,9 +130,11 @@ void main() {
       tempDir = Directory.systemTemp.createTempSync('auradsp_plugin_test');
       ConfigManager.baseDirOverride = tempDir.path;
       dispatchedCmds = [];
-      manager = PluginManager(commandSender: (msg) {
-        dispatchedCmds.add(msg);
-      });
+      manager = PluginManager(
+        commandSender: (msg) {
+          dispatchedCmds.add(msg);
+        },
+      );
     });
 
     tearDown(() async {
@@ -262,18 +265,21 @@ void main() {
       // 扫描列表里已带 32 位不兼容条目；即便有其它路径绕过 Dart 拦截
       // 走到引擎、被引擎 load() 拒绝（rc=0），错误文案也取引擎原话，
       // 不再显示"可能位数不符"的猜测文本（A5 旧文案）。
-      manager.onPluginScanned(1, jsonEncode([
-        {
-          'id': 'x86-1',
-          'name': 'Legacy 32bit FX',
-          'vendor': 'LegacyCo',
-          'version': '2.0',
-          'format': 'VST3',
-          'path': r'C:\VST3\Legacy.vst3',
-          'isCompatible': false,
-          'errorMessage': '32 位插件无法加载：AuraDSP 是 64 位进程，请安装 64 位版本',
-        }
-      ]));
+      manager.onPluginScanned(
+        1,
+        jsonEncode([
+          {
+            'id': 'x86-1',
+            'name': 'Legacy 32bit FX',
+            'vendor': 'LegacyCo',
+            'version': '2.0',
+            'format': 'VST3',
+            'path': r'C:\VST3\Legacy.vst3',
+            'isCompatible': false,
+            'errorMessage': '32 位插件无法加载：AuraDSP 是 64 位进程，请安装 64 位版本',
+          },
+        ]),
+      );
       manager.onPluginSlotLoaded(0, r'C:\VST3\Legacy.vst3', 0, '{}', 3);
       expect(manager.lastError, contains('Legacy 32bit FX'));
       expect(manager.lastError, contains('32 位插件无法加载'));
@@ -330,7 +336,10 @@ void main() {
       // Filter by VST3
       manager.setFilterFormat('vst3');
       expect(manager.filteredPlugins.length, 2);
-      expect(manager.filteredPlugins.every((p) => p.format == PluginFormat.vst3), isTrue);
+      expect(
+        manager.filteredPlugins.every((p) => p.format == PluginFormat.vst3),
+        isTrue,
+      );
 
       // Filter by CLAP
       manager.setFilterFormat('clap');
@@ -364,7 +373,7 @@ void main() {
           'name': 'Test Reverb',
           'format': 'VST3',
           'path': r'C:\Test.vst3',
-        }
+        },
       };
 
       manager.onPluginLoaded(r'C:\Test.vst3', 1, statusJson);
@@ -392,15 +401,18 @@ void main() {
     });
 
     test('loadCache 丢弃旧版裸 list 缓存，不呈现陈旧数据（B1 专题四回归）', () async {
-      final cacheFile = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       cacheFile.parent.createSync(recursive: true);
       // 审查加固（失败注入发现）：条目路径必须是**磁盘上真实存在**的文件。
       // 旧版用 C:\VST3\DefinitelyNotInstalled.vst3 —— 即便 schema 门禁被旁路，
       // 条目也会被 _dropMissingPaths 清掉，测试照样绿，门禁机制未被钉住。
       // 现存路径下，只有"门禁真的在拦"才能得到空结果。
-      final legacyPlugin =
-          File('${tempDir.path}${Platform.pathSeparator}legacy.vst3');
+      final legacyPlugin = File(
+        '${tempDir.path}${Platform.pathSeparator}legacy.vst3',
+      );
       legacyPlugin.writeAsStringSync('stub');
       final legacy = [
         {
@@ -419,8 +431,7 @@ void main() {
 
       await manager.loadCache();
 
-      expect(manager.plugins, isEmpty,
-          reason: '无 schema 戳的旧缓存必须整份丢弃，由重新扫描重建');
+      expect(manager.plugins, isEmpty, reason: '无 schema 戳的旧缓存必须整份丢弃，由重新扫描重建');
       // 丢弃但不改写：文件保持原样，避免把丢弃动作固化成新缓存
       final after = jsonDecode(cacheFile.readAsStringSync());
       expect(after, isA<List>());
@@ -428,31 +439,37 @@ void main() {
     });
 
     test('loadCache 接受 schema=2 信封并加载有效条目', () async {
-      final realPlugin = File('${tempDir.path}${Platform.pathSeparator}real.vst3');
+      final realPlugin = File(
+        '${tempDir.path}${Platform.pathSeparator}real.vst3',
+      );
       realPlugin.writeAsStringSync('stub');
-      final cacheFile = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       cacheFile.parent.createSync(recursive: true);
-      cacheFile.writeAsStringSync(jsonEncode({
-        'schema': 2,
-        'scannedAt': '2026-10-12T01:00:00',
-        'deep': true,
-        'plugins': [
-          {
-            'id': 'abc',
-            'name': 'Real Plugin',
-            'vendor': 'RealVendor',
-            'version': '2.0',
-            'category': 'Fx',
-            'bundleName': 'real',
-            'description': '',
-            'format': 'VST3',
-            'path': realPlugin.path,
-            'isCompatible': true,
-            'errorMessage': '',
-          },
-        ],
-      }));
+      cacheFile.writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'scannedAt': '2026-10-12T01:00:00',
+          'deep': true,
+          'plugins': [
+            {
+              'id': 'abc',
+              'name': 'Real Plugin',
+              'vendor': 'RealVendor',
+              'version': '2.0',
+              'category': 'Fx',
+              'bundleName': 'real',
+              'description': '',
+              'format': 'VST3',
+              'path': realPlugin.path,
+              'isCompatible': true,
+              'errorMessage': '',
+            },
+          ],
+        }),
+      );
 
       await manager.loadCache();
 
@@ -462,73 +479,127 @@ void main() {
     });
 
     test('loadCache 丢弃被篡改 schema 的缓存（陈旧数据不得赢过实时状态）', () async {
-      final cacheFile = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       cacheFile.parent.createSync(recursive: true);
       // 审查加固（失败注入发现）：旧版条目用不存在的 C:\VST3\Stale.vst3，
       // 门禁被旁路时条目会被 _dropMissingPaths 清掉 → 测试照样绿。
       // 改用真实文件后，只有 schema 门禁真的在拦才能得到空结果。
-      final stalePlugin =
-          File('${tempDir.path}${Platform.pathSeparator}stale.vst3');
+      final stalePlugin = File(
+        '${tempDir.path}${Platform.pathSeparator}stale.vst3',
+      );
       stalePlugin.writeAsStringSync('stub');
-      cacheFile.writeAsStringSync(jsonEncode({
-        'schema': 1, // 被改过的版本戳
-        'scannedAt': '2026-10-12T01:00:00',
-        'deep': false,
-        'plugins': [
-          {
-            'id': 'x',
-            'name': 'Stale Entry',
-            'vendor': 'StaleVendor',
-            'version': '9.9',
-            'category': 'Fx',
-            'format': 'VST3',
-            'path': stalePlugin.path,
-            'isCompatible': true,
-            'errorMessage': '',
-          },
-        ],
-      }));
+      cacheFile.writeAsStringSync(
+        jsonEncode({
+          'schema': 1, // 被改过的版本戳
+          'scannedAt': '2026-10-12T01:00:00',
+          'deep': false,
+          'plugins': [
+            {
+              'id': 'x',
+              'name': 'Stale Entry',
+              'vendor': 'StaleVendor',
+              'version': '9.9',
+              'category': 'Fx',
+              'format': 'VST3',
+              'path': stalePlugin.path,
+              'isCompatible': true,
+              'errorMessage': '',
+            },
+          ],
+        }),
+      );
 
       await manager.loadCache();
 
       expect(manager.plugins, isEmpty);
     });
 
-    test('loadCache 按 path+format 去重', () async {
-      final realPlugin = File('${tempDir.path}${Platform.pathSeparator}dup.vst3');
+    test('loadCache 唯一键含 id：同包不同 id 全部保留', () async {
+      // 2026-12-07 修正：旧断言是「同 path+format 只保留一条」，那正是
+      // 包裹消失的根因——一包多插件共享同一 path，只有 id 不同，按
+      // path+format 去重会把 198 条压成 1 条（LSP 的 .clap 实测）。
+      final realPlugin = File(
+        '${tempDir.path}${Platform.pathSeparator}dup.vst3',
+      );
       realPlugin.writeAsStringSync('stub');
-      final cacheFile = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       cacheFile.parent.createSync(recursive: true);
-      cacheFile.writeAsStringSync(jsonEncode({
-        'schema': 2,
-        'scannedAt': '2026-10-12T01:00:00',
-        'deep': false,
-        'plugins': [
-          {
-            'id': 'a',
-            'name': 'Dup',
-            'vendor': 'V',
-            'version': '1',
-            'format': 'VST3',
-            'path': realPlugin.path,
-          },
-          {
-            'id': 'b',
-            'name': 'Dup Again',
-            'vendor': 'V',
-            'version': '1',
-            'format': 'VST3',
-            'path': realPlugin.path,
-          },
-        ],
-      }));
+      cacheFile.writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'scannedAt': '2026-10-12T01:00:00',
+          'deep': false,
+          'plugins': [
+            {
+              'id': 'a',
+              'name': 'Dup',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': realPlugin.path,
+            },
+            {
+              'id': 'b',
+              'name': 'Dup Again',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': realPlugin.path,
+            },
+          ],
+        }),
+      );
 
       await manager.loadCache();
 
-      expect(manager.plugins.length, 1,
-          reason: '同一 path+format 只保留一条，唯一键不允许重复');
+      expect(manager.plugins.length, 2, reason: '同一 path 不同 id 是同包的两个插件，必须都保留');
+    });
+
+    test('loadCache 真正重复（同 path 同 id）仍只保留一条', () async {
+      final realPlugin = File(
+        '${tempDir.path}${Platform.pathSeparator}dup2.vst3',
+      );
+      realPlugin.writeAsStringSync('stub');
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
+      cacheFile.parent.createSync(recursive: true);
+      cacheFile.writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'scannedAt': '2026-10-12T01:00:00',
+          'deep': false,
+          'plugins': [
+            {
+              'id': 'same',
+              'name': 'Dup',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': realPlugin.path,
+            },
+            {
+              'id': 'same',
+              'name': 'Dup',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': realPlugin.path,
+            },
+          ],
+        }),
+      );
+
+      await manager.loadCache();
+
+      expect(manager.plugins.length, 1, reason: '同 path 同 id 才是脏重复');
     });
 
     test('onPluginScanned 落盘为 schema=2 信封且只写测试临时目录'
@@ -547,8 +618,10 @@ void main() {
         },
       ]);
       // saveCache() 是异步且 onPluginScanned 不 await，轮询等文件落盘
-      final tmpCache = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final tmpCache = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       for (var i = 0; i < 100 && !tmpCache.existsSync(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -592,19 +665,26 @@ void main() {
           'errorMessage': '',
         },
       ]);
-      final tmpCache = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final tmpCache = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       // 轮询足够久，确认文件始终不出现
       for (var i = 0; i < 100; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      expect(tmpCache.existsSync(), isFalse,
-          reason: '全 Unknown 快照是伪造/损坏缓存的签名，不得固化');
+      expect(
+        tmpCache.existsSync(),
+        isFalse,
+        reason: '全 Unknown 快照是伪造/损坏缓存的签名，不得固化',
+      );
       // 内存态仍然可用（自检只拦截落盘，不影响本次会话）
       expect(manager.plugins.length, 2);
     });
 
-    test('saveCache 按 path+format 去重', () async {
+    test('saveCache 保留同包不同 id 的条目（唯一键含 id）', () async {
+      // 2026-12-07：旧断言是「落盘去重成 1 条」——它把一包多插件压成单条，
+      // 导致展开后的包裹在下一次 saveCache 时消失。
       manager.onPluginScanned(2, [
         {
           'id': 'a',
@@ -623,8 +703,10 @@ void main() {
           'path': r'C:\VST3\Same.vst3',
         },
       ]);
-      final tmpCache = File('${tempDir.path}${Platform.pathSeparator}plugins'
-          '${Platform.pathSeparator}plugin_cache.json');
+      final tmpCache = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
       for (var i = 0; i < 100 && !tmpCache.existsSync(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
@@ -632,7 +714,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(tmpCache.existsSync(), isTrue);
       final envelope = jsonDecode(tmpCache.readAsStringSync()) as Map;
-      expect((envelope['plugins'] as List).length, 1);
+      expect(
+        (envelope['plugins'] as List).length,
+        2,
+        reason: '同 path 不同 id 必须分别落盘，否则包裹会丢',
+      );
     });
   });
 
@@ -653,15 +739,18 @@ void main() {
     test('厂商表覆盖引擎 vendor（Zebra2 → u-he）', () async {
       final m = PluginManager();
       await m.loadPluginTables();
-      m.onPluginScanned(1, jsonEncode([
-        {
-          'id': 'z2',
-          'name': 'Zebra2(x64)',
-          'vendor': 'Uhe_Zebra_Legacy_v2.9.3',
-          'format': 'VST3',
-          'path': r'C:\VST3\Zebra2(x64).vst3',
-        },
-      ]));
+      m.onPluginScanned(
+        1,
+        jsonEncode([
+          {
+            'id': 'z2',
+            'name': 'Zebra2(x64)',
+            'vendor': 'Uhe_Zebra_Legacy_v2.9.3',
+            'format': 'VST3',
+            'path': r'C:\VST3\Zebra2(x64).vst3',
+          },
+        ]),
+      );
       expect(m.plugins.single.vendor, 'u-he');
       m.dispose();
     });
@@ -669,17 +758,22 @@ void main() {
     test('打开崩溃日志 → 自动登记 open+close 名单并清空日志', () async {
       final pd = Directory(ConfigManager.path('plugin_data'));
       pd.createSync(recursive: true);
-      final journal = File(ConfigManager.path(
-          'plugin_data${Platform.pathSeparator}editor_journal.json'));
-      journal.writeAsStringSync(jsonEncode([
-        {
-          'path': r'C:\VST3\Crashy.vst3',
-          'name': 'Crashy Plugin',
-          'openedAt': DateTime.now()
-              .subtract(const Duration(seconds: 5))
-              .millisecondsSinceEpoch,
-        },
-      ]));
+      final journal = File(
+        ConfigManager.path(
+          'plugin_data${Platform.pathSeparator}editor_journal.json',
+        ),
+      );
+      journal.writeAsStringSync(
+        jsonEncode([
+          {
+            'path': r'C:\VST3\Crashy.vst3',
+            'name': 'Crashy Plugin',
+            'openedAt': DateTime.now()
+                .subtract(const Duration(seconds: 5))
+                .millisecondsSinceEpoch,
+          },
+        ]),
+      );
       final m = PluginManager();
       await m.loadPluginTables();
       expect(
@@ -700,15 +794,20 @@ void main() {
     test('历史崩溃插件仍允许 showEditor，只提示不阻止', () async {
       final pd = Directory(ConfigManager.path('plugin_data'));
       pd.createSync(recursive: true);
-      final journal = File(ConfigManager.path(
-          'plugin_data${Platform.pathSeparator}editor_journal.json'));
-      journal.writeAsStringSync(jsonEncode([
-        {
-          'path': r'C:\VST3\Crashy.vst3',
-          'name': 'Crashy Plugin',
-          'openedAt': DateTime.now().millisecondsSinceEpoch,
-        },
-      ]));
+      final journal = File(
+        ConfigManager.path(
+          'plugin_data${Platform.pathSeparator}editor_journal.json',
+        ),
+      );
+      journal.writeAsStringSync(
+        jsonEncode([
+          {
+            'path': r'C:\VST3\Crashy.vst3',
+            'name': 'Crashy Plugin',
+            'openedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+        ]),
+      );
       final sent = <Map<String, dynamic>>[];
       final m = PluginManager(commandSender: sent.add);
       await m.loadPluginTables();
@@ -783,8 +882,9 @@ void main() {
       m.setVbMultiBus(false);
       sent.clear();
       m.autoSaveAb(0);
-      final saves =
-          sent.where((c) => c['cmd'] == 'pluginSlotSavePresetG').toList();
+      final saves = sent
+          .where((c) => c['cmd'] == 'pluginSlotSavePresetG')
+          .toList();
       expect(saves.length, 1);
       expect(saves.single['group'], -1);
     });
@@ -794,8 +894,11 @@ void main() {
       m.setVbMultiBus(true);
       sent.clear();
       m.autoSaveAb(0);
-      expect(sent.where((c) => c['cmd'] == 'pluginSlotSavePresetG'), isEmpty,
-          reason: 'VB 下 -1 落盘会被桥写成 eng[0]（F-3）');
+      expect(
+        sent.where((c) => c['cmd'] == 'pluginSlotSavePresetG'),
+        isEmpty,
+        reason: 'VB 下 -1 落盘会被桥写成 eng[0]（F-3）',
+      );
     });
 
     test('VB：autoSaveAb(g=2) 各路独立照常落盘', () {
@@ -803,8 +906,9 @@ void main() {
       m.setVbMultiBus(true);
       sent.clear();
       m.autoSaveAb(0, group: 2);
-      final saves =
-          sent.where((c) => c['cmd'] == 'pluginSlotSavePresetG').toList();
+      final saves = sent
+          .where((c) => c['cmd'] == 'pluginSlotSavePresetG')
+          .toList();
       expect(saves.length, 1);
       expect(saves.single['group'], 2);
     });
@@ -814,11 +918,15 @@ void main() {
       m.setVbMultiBus(true);
       sent.clear();
       m.setSlotChannels(0x03);
-      expect(sent.where((c) => c['cmd'] == 'pluginSlotSetChannels'), isEmpty,
-          reason: 'VB 下未选路（-1）不应写 eng[0]');
+      expect(
+        sent.where((c) => c['cmd'] == 'pluginSlotSetChannels'),
+        isEmpty,
+        reason: 'VB 下未选路（-1）不应写 eng[0]',
+      );
       m.setSlotChannels(0x05, group: 1);
-      final sets =
-          sent.where((c) => c['cmd'] == 'pluginSlotSetChannels').toList();
+      final sets = sent
+          .where((c) => c['cmd'] == 'pluginSlotSetChannels')
+          .toList();
       expect(sets.length, 1);
       expect(sets.single['group'], 1);
     });
@@ -832,11 +940,16 @@ void main() {
       m.setVbMultiBus(true);
       sent.clear();
       markActive();
-      final loads =
-          sent.where((c) => c['cmd'] == 'pluginSlotLoadPresetG').toList();
-      expect(loads, isEmpty,
-          reason: 'VB 下 -1 不是合法路：恢复它会以「单组 0」写 eng[0]，'
-              '覆盖 route 0 的独立预设（F-3）');
+      final loads = sent
+          .where((c) => c['cmd'] == 'pluginSlotLoadPresetG')
+          .toList();
+      expect(
+        loads,
+        isEmpty,
+        reason:
+            'VB 下 -1 不是合法路：恢复它会以「单组 0」写 eng[0]，'
+            '覆盖 route 0 的独立预设（F-3）',
+      );
     });
 
     test('F-7：setSlotChannels 回执 rc!=1 回滚乐观写入', () {
@@ -848,22 +961,26 @@ void main() {
       expect(m.getSlotChannels(0, group: 0), 0x0F);
       // 乐观写入 0x03 → 引擎拒收 → 必须回到 0x0F
       m.setSlotChannels(0x03, group: 0);
-      expect(m.getSlotChannels(0, group: 0), 0x03,
-          reason: '乐观写入先于回执（UI 即时反馈）');
+      expect(m.getSlotChannels(0, group: 0), 0x03, reason: '乐观写入先于回执（UI 即时反馈）');
       m.onPluginSlotChannels(0, 0x03, 0, group: 0);
-      expect(m.getSlotChannels(0, group: 0), 0x0F,
-          reason: 'F-7：引擎拒收必须回滚，否则 UI 记忆与实际生效不一致');
+      expect(
+        m.getSlotChannels(0, group: 0),
+        0x0F,
+        reason: 'F-7：引擎拒收必须回滚，否则 UI 记忆与实际生效不一致',
+      );
     });
 
     test('F-8：setSlotChannels 拒绝非法 group（-2 哨兵）', () {
       markActive();
       sent.clear();
       m.setSlotChannels(0x03, group: kVbRouteUnselected);
-      expect(sent.where((c) => c['cmd'] == 'pluginSlotSetChannels'), isEmpty,
-          reason: 'F-8：-2 不是合法路，静默走错分支属误用');
-      m.setSlotChannels(0x03, group: 7);   // 上界合法
       expect(
-          sent.where((c) => c['cmd'] == 'pluginSlotSetChannels').length, 1);
+        sent.where((c) => c['cmd'] == 'pluginSlotSetChannels'),
+        isEmpty,
+        reason: 'F-8：-2 不是合法路，静默走错分支属误用',
+      );
+      m.setSlotChannels(0x03, group: 7); // 上界合法
+      expect(sent.where((c) => c['cmd'] == 'pluginSlotSetChannels').length, 1);
     });
 
     test('F-6：seedRouteChannels 播种各路 Ch 记忆', () {
@@ -880,10 +997,14 @@ void main() {
       m.autoSaveAb(0);
       sent.clear();
       markActive();
-      final loads =
-          sent.where((c) => c['cmd'] == 'pluginSlotLoadPresetG').toList();
-      expect(loads.where((c) => c['group'] == -1), isNotEmpty,
-          reason: '非 VB 单引擎下 -1 仍是唯一合法路');
+      final loads = sent
+          .where((c) => c['cmd'] == 'pluginSlotLoadPresetG')
+          .toList();
+      expect(
+        loads.where((c) => c['group'] == -1),
+        isNotEmpty,
+        reason: '非 VB 单引擎下 -1 仍是唯一合法路',
+      );
     });
   });
 
@@ -895,20 +1016,24 @@ void main() {
       final t = <String, String>{'zebra': 'u-he', 'hive': 'u-he'};
       expect(matchVendorIn(t, 'Zebra2', r'C:\VST3\Zebra2.vst3'), 'u-he');
       // 旧实现 'archive'.contains('hive') == true → 误归 u-he
-      expect(matchVendorIn(t, 'Archive Pro', r'C:\VST3\Archive Pro.vst3'),
-          isNull);
+      expect(
+        matchVendorIn(t, 'Archive Pro', r'C:\VST3\Archive Pro.vst3'),
+        isNull,
+      );
       expect(matchVendorIn(t, 'Archiver', ''), isNull);
     });
 
     test('路径目录段命中（名称里没有厂商名）', () {
       final t = <String, String>{'fabfilter': 'FabFilter', 'u-he': 'u-he'};
       expect(
-        matchVendorIn(t, 'Pro-Q 3',
-            r'C:\Program Files\Common Files\VST3\FabFilter\Pro-Q 3.vst3'),
+        matchVendorIn(
+          t,
+          'Pro-Q 3',
+          r'C:\Program Files\Common Files\VST3\FabFilter\Pro-Q 3.vst3',
+        ),
         'FabFilter',
       );
-      expect(matchVendorIn(t, 'Zebra2', r'C:\VST3\u-he\Zebra2.vst3'),
-          'u-he');
+      expect(matchVendorIn(t, 'Zebra2', r'C:\VST3\u-he\Zebra2.vst3'), 'u-he');
     });
 
     test('连字符键按整体前缀命中', () {
@@ -920,50 +1045,56 @@ void main() {
       final a = <String, String>{'element': 'Wrong', 'kv-element': 'Kushview'};
       final b = <String, String>{'kv-element': 'Kushview', 'element': 'Wrong'};
       expect(matchVendorIn(a, 'KV-Element', ''), 'Kushview');
-      expect(matchVendorIn(b, 'KV-Element', ''), 'Kushview',
-          reason: '结果不得依赖 JSON 键序（旧实现取第一个命中）');
+      expect(
+        matchVendorIn(b, 'KV-Element', ''),
+        'Kushview',
+        reason: '结果不得依赖 JSON 键序（旧实现取第一个命中）',
+      );
     });
 
     test('空表与空 key 安全', () {
       expect(matchVendorIn(<String, String>{}, 'Anything', '/x'), isNull);
-      expect(matchVendorIn(<String, String>{'': 'X'}, 'Anything', '/x'), isNull);
+      expect(
+        matchVendorIn(<String, String>{'': 'X'}, 'Anything', '/x'),
+        isNull,
+      );
     });
   });
   group('Part I Q3: APO 状态合并与故障呈现/重试', () {
     PluginMetadata meta() => PluginMetadata.fromJson(const {
-          'id': 'com.test.gain',
-          'name': 'Test Gain',
-          'vendor': 'AuraDSP Test',
-          'version': '1.0.0',
-          'category': 'audio-effect',
-          'format': 'CLAP',
-          'path': '/plugins/TestGain.clap',
-          'isCompatible': true,
-          'errorMessage': '',
-        });
+      'id': 'com.test.gain',
+      'name': 'Test Gain',
+      'vendor': 'AuraDSP Test',
+      'version': '1.0.0',
+      'category': 'audio-effect',
+      'format': 'CLAP',
+      'path': '/plugins/TestGain.clap',
+      'isCompatible': true,
+      'errorMessage': '',
+    });
 
     Map<String, dynamic> shadowStatus() => {
-          'hasActive': true,
-          'bypassed': false,
-          'latency': 128,
-          'plugin': meta().toJson(),
-          'channels': 0xFF,
-        };
+      'hasActive': true,
+      'bypassed': false,
+      'latency': 128,
+      'plugin': meta().toJson(),
+      'channels': 0xFF,
+    };
 
     Map<String, dynamic> apoFault() => {
-          'slot': 0,
-          'hasActive': true,
-          'bypassed': true,
-          'fault': true,
-          'faultStage': 'process',
-          'faultCategory': 'process_crash',
-          'latency': 128,
-          'inRms': 0.1,
-          'outRms': 0.0,
-          'processCalls': 42,
-          'appliedLoadGen': 1,
-          'appliedStateGen': 0,
-        };
+      'slot': 0,
+      'hasActive': true,
+      'bypassed': true,
+      'fault': true,
+      'faultStage': 'process',
+      'faultCategory': 'process_crash',
+      'latency': 128,
+      'inRms': 0.1,
+      'outRms': 0.0,
+      'processCalls': 42,
+      'appliedLoadGen': 1,
+      'appliedStateGen': 0,
+    };
 
     test('telemetry 合并：处理字段取 APO、元数据保留影子、边沿只报一次', () {
       final m = PluginManager(commandSender: (_) {});
@@ -998,8 +1129,7 @@ void main() {
       sent.clear();
       m.toggleBypass(slot: 0);
       expect(sent.map((e) => e['cmd']), contains('pluginSlotLoad'));
-      expect(sent.map((e) => e['cmd']),
-          isNot(contains('pluginSlotSetBypass')));
+      expect(sent.map((e) => e['cmd']), isNot(contains('pluginSlotSetBypass')));
     });
 
     test('影子链故障重试另发 apoPluginReload 推进 APO 侧 loadGen', () {

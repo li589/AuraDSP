@@ -18,6 +18,9 @@ ANDROID_DIR = INSTALLER_DIR / "android"
 PACKKIT_DIR = INSTALLER_DIR / "packkit"
 DOCS_DIR = INSTALLER_DIR / "docs"
 
+# 设备侧部署（packkit/android/deploy.py 的输入）
+KSU_MODULE_DIR = ROOT / "core" / "android" / "ksu_module"
+
 DIST_DIR = ROOT / "dist"
 STAGING_DIR = DIST_DIR / "AuraDSP-Windows-x64"
 PACKS_DIR = DIST_DIR / "resources"
@@ -67,6 +70,10 @@ LINUX_BUNDLE_REQUIRED = (
     "lib/libauradsp_engine.so",
     "lib/plugin_host_x64",
     "lib/plugin_host_x86",
+    # projectM 桥与核心库（PM-LNX-1）：MilkDrop 原生渲染的发行
+    # 必需件，缺任一即拒打包（与 Android artifacts 门禁同口径）。
+    "lib/auradsp_projectm_bridge.so",
+    "lib/libprojectM-4.so.4",
 )
 
 # App 源码

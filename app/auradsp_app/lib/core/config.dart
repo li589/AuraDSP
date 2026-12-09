@@ -51,6 +51,13 @@ class AppConfig {
   /// 直连路径不走本字段（固定 hw:Loopback），本字段供 A2 的通用
   /// 采集选择预留。
   String alsaCaptureDevice;
+
+  /// Linux Pulse 输出 sink 选择（LNX-REV-02）：'' = 跟随系统
+  /// 默认；否则为目标 sink 名（auradsp_virtual 本人不在可选集，
+  /// 防反馈环）。仅 backend='pulse' 时用，与 Windows 的 WASAPI
+  /// 输出选择器对位（virtual 模式输入写死 monitor、输出可指
+  /// 实体设备）。
+  String linuxOutputSink;
   int vizFps;
   int vizFftSize;
   double stereoWidenMax;
@@ -138,6 +145,7 @@ class AppConfig {
     this.linuxAudioBackend = 'pulse',
     this.alsaOutputDevice = '',
     this.alsaCaptureDevice = '',
+    this.linuxOutputSink = '',
     this.channelsCountMode = 0,
     this.channelsCount = 2,
     String? modeCategory,
@@ -233,6 +241,7 @@ class AppConfig {
       linuxAudioBackend: (audio['linuxAudioBackend'] as String?) ?? 'pulse',
       alsaOutputDevice: (audio['alsaOutputDevice'] as String?) ?? '',
       alsaCaptureDevice: (audio['alsaCaptureDevice'] as String?) ?? '',
+      linuxOutputSink: (audio['linuxOutputSink'] as String?) ?? '',
       modeCategory: rawCategory,
       attachmentMode: rawAttach,
       pipelineInput: rawPipeIn,
@@ -344,6 +353,7 @@ class AppConfig {
           'androidCaptureUids': androidCaptureUids,
           'rootlessExclusiveNoticeSeen': rootlessExclusiveNoticeSeen,
           'linuxAudioBackend': linuxAudioBackend,
+          'linuxOutputSink': linuxOutputSink,
           'alsaOutputDevice': alsaOutputDevice,
           'alsaCaptureDevice': alsaCaptureDevice,
           'channelsCountMode': channelsCountMode,

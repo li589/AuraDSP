@@ -305,6 +305,14 @@ class InfoBadge extends StatefulWidget {
     this.maxWidth = 380,
   });
 
+  /// 布局侧使用的命中盒宽度（与 build 内部同一口径）：触屏取 Material
+  /// 最小触控目标 48，指针为视觉直径 + 4×2 透明外衬（细审 #19：外部按
+  /// 20 估算会让 LabeledChoiceRow 在窄屏误走单行分支而溢出）。
+  static double hitWidth(BuildContext context, {double size = 15.0}) =>
+      context.usesTouchInput
+          ? AuraTouchTargets.iconButton
+          : size + AuraSpace.xs * 2;
+
   @override
   State<InfoBadge> createState() => _InfoBadgeState();
 }

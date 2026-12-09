@@ -37,6 +37,9 @@
 #elif defined(__ANDROID__)
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#elif defined(__linux__)
+#include <GL/gl.h>
+#include <GL/glx.h>
 #endif
 
 #include <algorithm>
@@ -55,8 +58,8 @@
 #include <thread>
 #include <vector>
 
-/* GL platform layer availability: WGL on Windows, EGL/GLES3 on Android. */
-#if defined(_WIN32) || defined(__ANDROID__)
+/* GL platform layer availability: WGL on Windows, EGL/GLES3 on Android, GLX on Linux. */
+#if defined(_WIN32) || defined(__ANDROID__) || defined(__linux__)
 #define AURADSP_PM_HAS_GL_PLATFORM 1
 #else
 #define AURADSP_PM_HAS_GL_PLATFORM 0
@@ -314,13 +317,168 @@ private:
 
 #endif  // _WIN32 / __ANDROID__
 
+#if defined(__linux__)
+
+// ---------------------------------------------------------------------------
+// GLX offscreen context, owned by the render thread.
+// ---------------------------------------------------------------------------
+struct GlxContext {
+    Display* display = nullptr;
+    GLXContext context = nullptr;
+    GLXPixmap pixmap = 0;
+    Pixmap x_pixmap = 0;
+    bool initialized = false;
+
+    bool init(int /*width*/, int /*height*/) {
+        display = XOpenDisplay(nullptr);
+        if (display == nullptr) return false;
+
+        static int visual_attribs[] = {
+            GLX_X_RENDERABLE, True,
+            GLX_DRAWABLE_TYPE, GLX_PIXMAP_BIT,
+            GLX_RENDER_TYPE, GLX_RGBA_BIT,
+            GLX_X_VISUAL_TYPE, GLX_TRUE_COLOR,
+            GLX_RED_SIZE, 8,
+            GLX_GREEN_SIZE, 8,
+            GLX_BLUE_SIZE, 8,
+            GLX_ALPHA_SIZE, 8,
+            GLX_DEPTH_SIZE, 24,
+            None
+        };
+
+        int fbcount = 0;
+        GLXFBConfig* fbc = glXChooseFBConfig(display, DefaultScreen(display),
+                                              visual_attribs, &fbcount);
+        if (fbc == nullptr || fbcount < 1) {
+            destroy();
+            return false;
+        }
+
+        XVisualInfo* vi = glXGetVisualFromFBConfig(display, fbc[0]);
+        if (vi == nullptr) {
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        x_pixmap = XCreatePixmap(display, RootWindow(display, vi->screen),
+                                  16, 16, vi->depth);
+        if (x_pixmap == 0) {
+            XFree(vi);
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        pixmap = glXCreatePixmap(display, fbc[0], x_pixmap, nullptr);
+        if (pixmap == 0) {
+            XFreePixmap(display, x_pixmap);
+            XFree(vi);
+            XFree(fbc);
+            destroy();
+            return false;
+        }
+
+        using CreateContextAttribsFn = GLXContext(*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
+        auto create_context_attribs = reinterpret_cast<CreateContextAttribsFn>(
+            glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
+
+        if (create_context_attribs != nullptr) {
+            int context_attribs[] = {
+                GLX_CONTEXT_MAJOR_VERSION_ARB, 3,
+                GLX_CONTEXT_MINOR_VERSION_ARB, 3,
+                GLX_CONTEXT_PROFILE_MASK_ARB, GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+                None
+            };
+            context = create_context_attribs(display, fbc[0], nullptr, True, context_attribs);
+        }
+
+        if (context == nullptr) {
+            context = glXCreateContext(display, vi, nullptr, True);
+        }
+
+        XFree(vi);
+        XFree(fbc);
+
+        if (context == nullptr) {
+            destroy();
+            return false;
+        }
+
+        if (!glXMakeCurrent(display, pixmap, context)) {
+            destroy();
+            return false;
+        }
+
+        glXMakeCurrent(display, None, nullptr);
+        initialized = true;
+        return true;
+    }
+
+    void resize_window(int /*width*/, int /*height*/) {}
+
+    void destroy() {
+        if (display != nullptr) {
+            glXMakeCurrent(display, None, nullptr);
+            if (pixmap != 0) {
+                glXDestroyPixmap(display, pixmap);
+                pixmap = 0;
+            }
+            if (x_pixmap != 0) {
+                XFreePixmap(display, x_pixmap);
+                x_pixmap = 0;
+            }
+            if (context != nullptr) {
+                glXDestroyContext(display, context);
+                context = nullptr;
+            }
+            XCloseDisplay(display);
+            display = nullptr;
+        }
+        initialized = false;
+    }
+};
+
+class GlxContextScope {
+public:
+    explicit GlxContextScope(const GlxContext& ctx)
+        : display_(ctx.display),
+          drawable_(ctx.pixmap),
+          bound_(ctx.display != nullptr && ctx.initialized &&
+                 ctx.pixmap != 0 && ctx.context != nullptr &&
+                 glXMakeCurrent(ctx.display, ctx.pixmap, ctx.context)) {}
+
+    ~GlxContextScope() {
+        if (bound_) {
+            glXMakeCurrent(display_, None, nullptr);
+        }
+    }
+
+    explicit operator bool() const { return bound_; }
+
+    GlxContextScope(const GlxContextScope&) = delete;
+    GlxContextScope& operator=(const GlxContextScope&) = delete;
+    GlxContextScope(GlxContextScope&&) = delete;
+    GlxContextScope& operator=(GlxContextScope&&) = delete;
+
+private:
+    Display* display_;
+    GLXDrawable drawable_;
+    bool bound_;
+};
+
+#endif  // __linux__
+
 #if AURADSP_PM_HAS_GL_PLATFORM
 #if defined(_WIN32)
 using PlatformGlContext = WglContext;
 using PlatformGlContextScope = WglContextScope;
-#else
+#elif defined(__ANDROID__)
 using PlatformGlContext = EglContext;
 using PlatformGlContextScope = EglContextScope;
+#elif defined(__linux__)
+using PlatformGlContext = GlxContext;
+using PlatformGlContextScope = GlxContextScope;
 #endif
 #endif
 
@@ -382,6 +540,17 @@ struct FboGl {
         fbo_rb = glFramebufferRenderbuffer;
         del_rb = glDeleteRenderbuffers;
         check_fbo = glCheckFramebufferStatus;
+#elif defined(__linux__)
+        gen_fbo = reinterpret_cast<GlGenFramebuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glGenFramebuffers")));
+        bind_fbo = reinterpret_cast<GlBindFramebufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glBindFramebuffer")));
+        fbo_texture = reinterpret_cast<GlFramebufferTexture2DFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glFramebufferTexture2D")));
+        del_fbo = reinterpret_cast<GlDeleteFramebuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glDeleteFramebuffers")));
+        gen_rb = reinterpret_cast<GlGenRenderbuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glGenRenderbuffers")));
+        bind_rb = reinterpret_cast<GlBindRenderbufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glBindRenderbuffer")));
+        rb_storage = reinterpret_cast<GlRenderbufferStorageFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glRenderbufferStorage")));
+        fbo_rb = reinterpret_cast<GlFramebufferRenderbufferFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glFramebufferRenderbuffer")));
+        del_rb = reinterpret_cast<GlDeleteRenderbuffersFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glDeleteRenderbuffers")));
+        check_fbo = reinterpret_cast<GlCheckFramebufferStatusFn>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glCheckFramebufferStatus")));
 #else
         gen_fbo = reinterpret_cast<GlGenFramebuffersFn>(wglGetProcAddress("glGenFramebuffers"));
         bind_fbo = reinterpret_cast<GlBindFramebufferFn>(wglGetProcAddress("glBindFramebuffer"));
@@ -512,6 +681,15 @@ struct auradsp_projectm_context {
     RenderTarget target;
 #endif
     std::chrono::steady_clock::time_point next_frame_due{};
+    /* Render-thread owned readback buffer. The render loop reads pixels into
+     * this and only swaps it into frames.front when publishing, so instead of
+     * allocating one full RGBA buffer per frame (0.88 MB at 640×360, 30×/s,
+     * landing in shared system memory on an iGPU) the same storage is reused
+     * until the geometry changes. */
+    std::vector<uint8_t> readback;
+    /* Vertical-flip row scratch, render-thread only. Sized to the current
+     * stride; reusing it removes one allocation per rendered frame. */
+    std::vector<uint8_t> flip_row;
     std::atomic<bool> gl_ready{false};
     std::atomic<bool> active{true};
     std::atomic<bool> render_blocked{false};
@@ -735,7 +913,13 @@ private:
             if (!ctx->target.ensure(w, h)) return;
             projectm_opengl_render_frame_fbo(
                 ctx->pm, static_cast<uint32_t>(ctx->target.fbo));
-            std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4);
+            const size_t need = static_cast<size_t>(w) * h * 4;
+            const size_t stride = static_cast<size_t>(w) * 4;
+            /* Reuse the render-thread readback buffer (see ctx->readback).
+             * Only resized when the geometry actually changes, so steady-state
+             * rendering performs no per-frame pixel-buffer allocation. */
+            if (ctx->readback.size() != need) ctx->readback.resize(need);
+            uint8_t* pixels = ctx->readback.data();
             GLint old_alignment = 4;
             glGetIntegerv(GL_PACK_ALIGNMENT, &old_alignment);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -745,22 +929,25 @@ private:
             // default read buffer for a bound FBO is already attachment 0.
             glReadBuffer(GL_COLOR_ATTACHMENT0);
 #endif
-            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
-                         pixels.data());
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             glPixelStorei(GL_PACK_ALIGNMENT, old_alignment);
             fbo_gl().bind_fbo(GL_FRAMEBUFFER, 0);
             if (glGetError() == GL_NO_ERROR) {
                 // GL readback is bottom-row-first; the delivered
                 // frame contract is top-left origin (image APIs),
-                // so flip rows here on the render thread.
-                const size_t stride = static_cast<size_t>(w) * 4;
-                std::vector<uint8_t> row(stride);
+                // so flip rows here on the render thread. The row
+                // scratch is a member too: a local vector here cost
+                // one allocation per frame.
+                if (ctx->flip_row.size() != stride) {
+                    ctx->flip_row.resize(stride);
+                }
+                uint8_t* row = ctx->flip_row.data();
                 for (int y = 0; y < h / 2; ++y) {
-                    uint8_t* a = pixels.data() + stride * y;
-                    uint8_t* b = pixels.data() + stride * (h - 1 - y);
-                    std::memcpy(row.data(), a, stride);
+                    uint8_t* a = pixels + stride * y;
+                    uint8_t* b = pixels + stride * (h - 1 - y);
+                    std::memcpy(row, a, stride);
                     std::memcpy(a, b, stride);
-                    std::memcpy(b, row.data(), stride);
+                    std::memcpy(b, row, stride);
                 }
                 {
                     std::lock_guard<std::mutex> lock(ctx->render_state_mtx);
@@ -769,7 +956,16 @@ private:
                         return;
                     }
                     std::lock_guard<std::mutex> frames_lock(ctx->frames.mtx);
-                    ctx->frames.front = std::move(pixels);
+                    /* Publish by swapping storage, never by copying: the
+                     * buffer the consumer already finished with comes back
+                     * to ctx->readback and is reused for the next
+                     * glReadPixels. Both sides are sized to `need`, so in
+                     * steady state no pixel buffer is allocated at all —
+                     * only a geometry change resizes. */
+                    if (ctx->frames.front.size() != need) {
+                        ctx->frames.front.resize(need);
+                    }
+                    std::swap(ctx->frames.front, ctx->readback);
                     ctx->frames.has_frame = true;
                 }
             }

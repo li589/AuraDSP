@@ -39,7 +39,7 @@ void main() {
       expect(find.text('System APO'), findsWidgets);
       expect(find.text('Voicemeeter API'), findsWidgets);
       expect(find.text('附加目标端点'), findsOneWidget);
-      expect(find.text('APO 挂载状态'), findsOneWidget);
+      expect(find.text('APO 状态'), findsOneWidget);
       expect(find.text('一键附加'), findsOneWidget);
       expect(find.text('一键卸载'), findsOneWidget);
 
@@ -137,7 +137,7 @@ void main() {
       // 缺省子形态 client：ASIO Client 控制（缓冲档/输出声道对）在场。
       expect(model.asioFlavor, AudioModes.asioClient);
       expect(find.text('缓冲档'), findsOneWidget);
-      expect(find.text('输出起始声道对'), findsOneWidget);
+      expect(find.text('输出起始声道'), findsOneWidget);
       // S2：Client 卡无输入侧行（全双工单设备，输入随驱动同体）。
       expect(find.text('输入通道'), findsNothing);
 

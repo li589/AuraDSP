@@ -18,6 +18,7 @@ import '../core/app_info.dart';
 import '../core/android_processing_mode.dart';
 import '../core/audio_modes.dart';
 import '../core/config.dart';
+import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/path_memory.dart';
 import '../core/session_memory.dart';
@@ -25,6 +26,7 @@ import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
+import '../engine/local_channel_policy.dart';
 import '../ui/wheel_scroll.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
@@ -128,15 +130,13 @@ class _SettingsPageState extends State<SettingsPage> {
                           Text(
                             l.apoSwitchDetachTitle,
                             textAlign: TextAlign.center,
-                            style:
-                                labelOf(p, size: 15, color: p.text),
+                            style: labelOf(p, size: 15, color: p.text),
                           ),
                           const SizedBox(height: AuraSpace.sm),
                           Text(
                             l.apoSwitchDetachHint,
                             textAlign: TextAlign.center,
-                            style:
-                                labelOf(p, size: 12.5, color: p.textDim),
+                            style: labelOf(p, size: 12.5, color: p.textDim),
                           ),
                         ],
                       ),
@@ -155,7 +155,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   l.catAudio,
                   l.catSystem,
                   l.catTest,
-                  l.catAbout
+                  l.catAbout,
                 ],
                 onChanged: (v) => setState(() => _cat = v),
               ),

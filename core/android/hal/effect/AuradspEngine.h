@@ -43,6 +43,27 @@ public:
     bool getVendorParam(int32_t id, void* out, size_t bytes) const override;
     bool setNamedParam(const char* id, const void* value, size_t bytes) override;
     bool getNamedParam(const char* id, void* out, size_t bytes) const override;
+    bool setGeometryMode(int mode) override;
+    bool getPinnedGeometry(uint64_t* generation, int* channels, int* mode) const override;
+
+    /* 换率重建（计划书 §4.4，2026-12-06 P2）：销毁旧句柄 → 按新 rate 建句柄 →
+     * 按现有 mChannels/mPinned.mode 重钉几何 → 重放参数影子。**前置条件**：调用方
+     * （AidlEffectBase 的重建线程）已持数据面块锁，与 process() 互斥——因此这里
+     * 不加数据面锁，只取控制面 mMutex（与参数桥互斥）。reset() 是本函数的薄封装
+     * （reconfigure(mRate)），行为不变。 */
+    bool reconfigure(int sampleRate) override;
+    int replayTotalCount() const override;
+    int replayReplayedCount() const override;
+    int replayFailedCount() const override;
+    /* R5：旁通/重建失败后让缓存帧失效（见 Engine.h 契约）。 */
+    void invalidateViz() override;
+
+    /* 模式重钉（几何代，不重建；2026-12-06 计划书 §4.6）：按 open 宽度请求
+     * {channels, mode} → 更新 mPinned，下一块由 auradsp_process_geometry 激活。
+     * **前置条件**：调用方（AidlEffectBase）已持数据面块锁，与 process() 互斥；
+     * 因此这里不加锁——mPinned 的唯一 RT 读者是 process()，两者由那块锁串行化。
+     * 也绝不在这里调 auradsp_create/destroy。 */
+    bool setMode(int mode);
 
 private:
     bool setEngineParam(const char* id, const void* value, uint32_t bytes);
@@ -50,9 +71,11 @@ private:
     /* 持锁清理：open()/close()/reset() 共用。mMutex 非递归，open() 不得调用
      * close()（2026-12-05 审查 G3-4：open 失败后框架重试即在 binder 线程自锁）。 */
     void closeLocked();
-    /* 请求 channels 声道（模式 0）并钉死：成功后 mPinned = {代号, 声道, 模式}。
+    /* reconfigure()/reset() 的共用实现（调用方持 mMutex）。 */
+    bool reconfigureLocked(int sampleRate);
+    /* 请求 channels 声道 + mode 模式并钉死：成功后 mPinned = {代号, 声道, 模式}。
      * 调用方持 mMutex，mHandle 必须有效。 */
-    bool pinGeometryLocked(int channels);
+    bool pinGeometryLocked(int channels, int mode);
     /* 参数影子（T6，2026-12-05 审查 G3-6）：每次成功的引擎参数写入按 id 去重、
      * 保留首次出现顺序记一份最新值；reset() 销毁重建后按同一顺序重放，
      * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
@@ -64,7 +87,7 @@ private:
     auradsp_handle mHandle = nullptr;
     /* 钉死几何（2026-12-05 审查 T3）：registrar 只按打开宽度备缓冲，process 经
      * auradsp_process_geometry 只处理这一代；经参数面到达的其它几何请求不会
-     * 被激活。open() 与 reset()（销毁重建）之后都必须重新钉。 */
+     * 被激活。open()、reset() 与 setMode() 之后都必须重新钉。 */
     auradsp_geometry mPinned{};
     int mRate = 0;
     int mChannels = 0;
@@ -77,6 +100,10 @@ private:
     };
     std::vector<ParamRecord> mParamShadow;  /* 首次出现顺序，同 id 就地更新 */
     size_t mParamShadowBytes = 0;
+    /* 最近一次重建的重放结果（P2 §4.8 的 replay_failed）。受 mMutex 保护。 */
+    int mLastReplayTotal = 0;
+    int mLastReplayReplayed = 0;
+    int mLastReplayFailed = 0;
 
     /* 诊断（RT 侧只写原子计数器/峰值） */
     std::atomic<uint64_t> mFramesSinceLog{0};

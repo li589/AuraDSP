@@ -1690,3 +1690,34 @@ yquist * 0.999，
   正确用法：`IIRBandSplitterInit(sp_mem, srate, 250, 3500)`（4 参数 = 三频段）
   与 `IIRBandSplitterProcess(sp_mem, spl0, low, mid, high)`（5 参数）。
 
+## P-075 jdsp/Effects/eel2/nseel-compiler.c — EEL gmem 跨度/索引/参数守卫与编译期 gmem（2026-12-06，五域审查 T11/T12/T13）
+
+- **位置**：`_eel_iirBandSplitterInit` / `_eel_iirBandSplitterClearState` /
+  `_eel_iirBandSplitterProcess`、`_eel_initfftconv1d` /
+  `_eel_processfftconv1d`、`NSEEL_code_compile_ex` 入口。
+- **动机**（五域审查 G1-1、G1-2、G1-3、N-1）：liveprog `.eel` 是用户可导入的
+  外部脚本，`__NSEEL_RAMAlloc` 只掩码起点、不校验跨度；`bands` 读自脚本可写
+  的 gmem，可伪造；FFTConv1d 族对 IR 指针不校验 `irLen` 跨度、
+  `memRegion[idx]` 不校验索引、`num_param` 无下限；七处 `malloc` 不判空；
+  `fs` 判定放行 `+Inf`。另 gmem 在「仅以普通变量传偏移」的脚本上首次分配
+  落在音频线程（RT 分配）。
+- **改动**：
+  - 新增文件内助手 `_eel_gmem_offs`（偏移有限且 < 2^24 才转换）、
+    `_eel_bandsplitter_bytes`（bands → 结构体大小）、
+    `_eel_bandsplitter_fits`（复用 `_eel_span_fits`，1 浮点头 + 结构体整段落池）。
+  - IIRBandSplitter：Init/ClearState/Process 入口 `blocks == NULL` 即拒绝；
+    Init 写回前校验跨度与 `isfinite(fs)`；ClearState/Process 先按 `bands`
+    反查结构大小并校验跨度，再解引用结构体；Init 的七处 `malloc` 全部判空。
+  - FFTConv1d：Init 校验 `latency/irLen` 有限且落池、每个 IR 指针按 `irLen`
+    校验跨度、三处 `malloc` 判空；Process 校验 `num_param` 下限、`idx` 对
+    region 表（`slot`/空槽）的范围、`convType` 合法性、`x` 缓冲按
+    `conv->_blockSize` 的跨度。
+  - `NSEEL_code_compile_ex` 入口无条件 `(void)EEL_RAM(ctx)`：gmem 在编译期
+    分配（P-054 的惰性分配此前只对含 `x[y]` 语法的脚本生效）。
+- **行为影响**：合法脚本（`tests/eel` 与修正后的 UI 模板）行为不变；非法
+  偏移/索引/长度退化为返回错误码或不写输出，不再越界读写；编译期多一次
+  64MB 地址空间预留（P-045 惰性物理提交，成本可忽略）。
+- **上游同步冲突风险**：中（五个内建函数体加守卫与判空，函数语义未改；
+  上游升级时需同步移植守卫块）。
+
+

@@ -146,4 +146,7 @@ namespace auradsp {
 // 线程自有 X 连接上的窗口）。无窗口时近零开销早退。
 void guiX11Dispatch();
 bool guiX11HasWindows();
+// 非阻塞窗口存活查询（try-lock；争用时按在册回答）。供状态轮询
+// 路径使用，绝不等待 GUI 分发持有的窗口表锁。
+bool guiX11IsWindowAlive(HWND hwnd);
 } // namespace auradsp

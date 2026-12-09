@@ -35,10 +35,10 @@ Android 14+ AIDL 效果库核心，从 Spike2 验证骨架收敛而来（见
 
 ```bash
 # 正式产物：libauradsp_effect.so（命令见 effect/CMakeLists.txt 头注释）
-# 示例产物：spike_eq（验证管线）
+# 遗留 spike 产物：spike_eq 验证管线（⚠ 非正式产物，不得部署/验收）
 cd core/android/hal
-bash build.sh        # 产出 out/libspikeeq.so（依赖 ../aidl-gen、../platform-src、
-                     # ../stubs 的统一基础设施）
+bash build_spike_legacy.sh   # 产出 out/libspikeeq.so（依赖 ../aidl-gen、
+                             # ../platform-src、../stubs 的统一基础设施）
 ```
 
 ## 已验证行为（Android 16 / Ace 6T，Enforcing）

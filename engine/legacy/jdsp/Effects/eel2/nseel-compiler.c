@@ -3291,6 +3291,40 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisStereo(void *opaque, IN
 	return 0;
 }
 #include "numericSys/FilterDesign/fdesign.h"
+/* [PATCHED-AuraDSP P-075 2026-12-06] 五域审查 T11/T12/T13：gmem 偏移与跨度守卫。
+ * 用户脚本可直接写 gmem，内建的偏移/结构体跨度都是外部输入：
+ *   · _eel_gmem_offs —— 偏移必须有限且落在 2^24 池内，再按 +CLOSEFACTOR 口径转换；
+ *   · _eel_bandsplitter_bytes —— 按 bands 数反查交叉器结构大小；
+ *   · 跨度断言复用 eel_matrix.h 的 _eel_span_fits（掩码后基址 + 跨度 <= 块长）。 */
+static int _eel_gmem_offs(float raw, uint32_t *out)
+{
+	if (out == NULL || !isfinite((double)raw) || raw < 0.0f ||
+		raw >= (float)NSEEL_RAM_ITEMSPERBLOCK)
+		return 0;
+	*out = (uint32_t)(raw + NSEEL_CLOSEFACTOR);
+	return 1;
+}
+static size_t _eel_bandsplitter_bytes(int32_t bands)
+{
+	switch (bands)
+	{
+	case 2: return sizeof(LinkwitzRileyCrossover);
+	case 3: return sizeof(ThreeBandsCrossover);
+	case 4: return sizeof(FourBandsCrossover);
+	case 5: return sizeof(FiveBandsCrossover);
+	case 6: return sizeof(SixBandsCrossover);
+	case 7: return sizeof(SevenBandsCrossover);
+	case 8: return sizeof(EightBandsCrossover);
+	default: return 0;
+	}
+}
+static int _eel_bandsplitter_fits(uint32_t offs, int32_t bands)
+{
+	const size_t bytes = _eel_bandsplitter_bytes(bands);
+	if (bytes == 0)
+		return 0;
+	return _eel_span_fits((int32_t)offs, 1 + (int64_t)(bytes / sizeof(float)));
+}
 static float NSEEL_CGEN_CALL _eel_iirBandSplitterInit(void *opaque, INT_PTR num_param, float **parms)
 {
 	/* [PATCHED-AuraDSP P-074] 用户脚本是外部输入：varparm 内建必须按参数个数
@@ -3300,10 +3334,15 @@ static float NSEEL_CGEN_CALL _eel_iirBandSplitterInit(void *opaque, INT_PTR num_
 		return -1;
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	uint32_t offs1 = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
+	if (!blocks)
+		return -1;
+	uint32_t offs1;
+	/* [PATCHED-AuraDSP P-075] 偏移由脚本给出：先判有限/落池再转换。 */
+	if (!_eel_gmem_offs(*parms[0], &offs1))
+		return -1;
 	float fs = *parms[1];
-	/* 非正/NaN 采样率会让 tan(fpi/fs) 退化，系数发散成 Inf/NaN。 */
-	if (!(fs > 0.0f))
+	/* 非正/NaN/Inf 采样率会让 tan(fpi/fs) 退化，系数发散成 Inf/NaN。 */
+	if (!isfinite((double)fs) || !(fs > 0.0f))
 		return -1;
 	/* 分频点必须在 (0, fs/2) 内：fc>=fs/2 时 tan(pi*fc/fs) 翻转，
 	   系数会变成无意义的直流增益（实测漏传 srate 时输出恒 0.5 DC）。 */
@@ -3313,62 +3352,74 @@ static float NSEEL_CGEN_CALL _eel_iirBandSplitterInit(void *opaque, INT_PTR num_
 		if (!(fc > 0.0f) || !(fc < fs * 0.5f))
 			return -1;
 	}
+	/* [PATCHED-AuraDSP P-075] 写回 gmem 的是「1 个浮点头 + 整个结构体」，
+	   跨度必须整段落在 2^24 池内，先校验后写。 */
+	const size_t requireMemSize = _eel_bandsplitter_bytes((int32_t)(num_param - 1));
+	if (requireMemSize == 0 ||
+		!_eel_span_fits((int32_t)offs1, 1 + (int64_t)(requireMemSize / sizeof(float))))
+		return -1;
 	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	size_t requireMemSize;
 	void *ptr;
 	if (num_param == 3)
 	{
-		requireMemSize = sizeof(LinkwitzRileyCrossover);
 		LinkwitzRileyCrossover *lr = (LinkwitzRileyCrossover*)malloc(requireMemSize);
+		if (!lr)
+			return -1;
 		LWZRClearStateVariable(lr);
 		LWZRCalculateCoefficients(lr, fs, *parms[2], 0);
 		ptr = lr;
 	}
 	else if (num_param == 4)
 	{
-		requireMemSize = sizeof(ThreeBandsCrossover);
 		ThreeBandsCrossover *bps = (ThreeBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(ThreeBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init3BandsCrossover(bps, fs, *parms[2], *parms[3]);
 		ptr = bps;
 	}
 	else if (num_param == 5)
 	{
-		requireMemSize = sizeof(FourBandsCrossover);
 		FourBandsCrossover *bps = (FourBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(FourBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init4BandsCrossover(bps, fs, *parms[2], *parms[3], *parms[4]);
 		ptr = bps;
 	}
 	else if (num_param == 6)
 	{
-		requireMemSize = sizeof(FiveBandsCrossover);
 		FiveBandsCrossover *bps = (FiveBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(FiveBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init5BandsCrossover(bps, fs, *parms[2], *parms[3], *parms[4], *parms[5]);
 		ptr = bps;
 	}
 	else if (num_param == 7)
 	{
-		requireMemSize = sizeof(SixBandsCrossover);
 		SixBandsCrossover *bps = (SixBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(SixBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init6BandsCrossover(bps, fs, *parms[2], *parms[3], *parms[4], *parms[5], *parms[6]);
 		ptr = bps;
 	}
 	else if (num_param == 8)
 	{
-		requireMemSize = sizeof(SevenBandsCrossover);
 		SevenBandsCrossover *bps = (SevenBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(SevenBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init7BandsCrossover(bps, fs, *parms[2], *parms[3], *parms[4], *parms[5], *parms[6], *parms[7]);
 		ptr = bps;
 	}
 	else
 	{
-		requireMemSize = sizeof(EightBandsCrossover);
 		EightBandsCrossover *bps = (EightBandsCrossover*)malloc(requireMemSize);
-		memset(bps, 0, sizeof(EightBandsCrossover));
+		if (!bps)
+			return -1;
+		memset(bps, 0, requireMemSize);
 		init8BandsCrossover(bps, fs, *parms[2], *parms[3], *parms[4], *parms[5], *parms[6], *parms[7], *parms[8]);
 		ptr = bps;
 	}
@@ -3379,8 +3430,17 @@ static float NSEEL_CGEN_CALL _eel_iirBandSplitterInit(void *opaque, INT_PTR num_
 }
 static float NSEEL_CGEN_CALL _eel_iirBandSplitterClearState(float *blocks, float *start)
 {
-	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)(uint32_t)(*start + NSEEL_CLOSEFACTOR));
+	/* [PATCHED-AuraDSP P-075] blocks 缺失即拒绝；偏移与结构体跨度先校验后解引用
+	   （bands 本身也来自脚本可写的 gmem，伪造值不能骗过跨度检查）。 */
+	if (!blocks || !start)
+		return 0;
+	uint32_t offs;
+	if (!_eel_gmem_offs(*start, &offs))
+		return 0;
+	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
 	int32_t bands = (int32_t)(tdsbStruct[0] + NSEEL_CLOSEFACTOR);
+	if (!_eel_bandsplitter_fits(offs, bands))
+		return 0;
 	switch (bands)
 	{
 	case 2:
@@ -3415,9 +3475,18 @@ static float NSEEL_CGEN_CALL _eel_iirBandSplitterProcess(void *opaque, INT_PTR n
 	if (num_param < 4)
 		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *tdsbStruct = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR));
+	float *blocks = EEL_RAM(c);
+	if (!blocks)
+		return 0;
+	uint32_t offs;
+	/* [PATCHED-AuraDSP P-075] 偏移与结构体跨度先校验后解引用。 */
+	if (!_eel_gmem_offs(*parms[0], &offs))
+		return 0;
+	float *tdsbStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
 	int32_t bands = (int32_t)(tdsbStruct[0] + NSEEL_CLOSEFACTOR);
 	if (bands < 2 || bands > 8 || num_param < bands + 2)
+		return 0;
+	if (!_eel_bandsplitter_fits(offs, bands))
 		return 0;
 	double out[8];
 	switch (bands)
@@ -3485,6 +3554,9 @@ static float NSEEL_CGEN_CALL _eel_initfftconv1d(void *opaque, INT_PTR num_param,
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
+	/* [PATCHED-AuraDSP P-075] blocks 缺失即拒绝；IR 指针跨度与 malloc 全部受检。 */
+	if (!blocks)
+		return -2;
 	void *ptr;
 	char convType;
 	if (num_param == 3)
@@ -3495,39 +3567,68 @@ static float NSEEL_CGEN_CALL _eel_initfftconv1d(void *opaque, INT_PTR num_param,
 		convType = 3;
 	else
 		return -2;
-	uint32_t latency = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	uint32_t irLen = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
+	float latencyF = *parms[0];
+	float irLenF = *parms[1];
+	/* 延迟与 IR 长度同样是脚本输入：必须有限且落在 2^24 池量级内，
+	   否则后面的跨度断言/FFT 内部缓冲分配会被垃圾值放大。 */
+	if (!isfinite((double)latencyF) || latencyF < 0.0f ||
+		latencyF >= (float)NSEEL_RAM_ITEMSPERBLOCK)
+		return -2;
+	if (!isfinite((double)irLenF) || irLenF < 1.0f ||
+		irLenF >= (float)NSEEL_RAM_ITEMSPERBLOCK)
+		return -2;
+	uint32_t latency = (uint32_t)(latencyF + NSEEL_CLOSEFACTOR);
+	uint32_t irLen = (uint32_t)(irLenF + NSEEL_CLOSEFACTOR);
 	if (convType == 1)
 	{
-		int32_t offs1 = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
+		uint32_t offs1;
+		if (!_eel_gmem_offs(*parms[2], &offs1) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)irLen))
+			return -2;
 		float *impulseresponse = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		FFTConvolver1x1 *conv = (FFTConvolver1x1*)malloc(sizeof(FFTConvolver1x1));
+		if (!conv)
+			return -2;
 		FFTConvolver1x1Init(conv);
 		FFTConvolver1x1LoadImpulseResponse(conv, latency, impulseresponse, irLen);
 		ptr = (void*)conv;
 	}
 	else if (convType == 2)
 	{
-		uint32_t offs1 = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-		uint32_t offs2 = (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
+		uint32_t offs1, offs2;
+		if (!_eel_gmem_offs(*parms[2], &offs1) ||
+			!_eel_gmem_offs(*parms[3], &offs2) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)irLen) ||
+			!_eel_span_fits((int32_t)offs2, (int64_t)irLen))
+			return -2;
 		float *leftImp = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		float *rightImp = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 		FFTConvolver2x2 *conv = (FFTConvolver2x2*)malloc(sizeof(FFTConvolver2x2));
+		if (!conv)
+			return -2;
 		FFTConvolver2x2Init(conv);
 		FFTConvolver2x2LoadImpulseResponse(conv, latency, leftImp, rightImp, irLen);
 		ptr = (void*)conv;
 	}
 	else
 	{
-		uint32_t offs1 = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-		uint32_t offs2 = (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-		uint32_t offs3 = (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-		uint32_t offs4 = (uint32_t)(*parms[5] + NSEEL_CLOSEFACTOR);
+		uint32_t offs1, offs2, offs3, offs4;
+		if (!_eel_gmem_offs(*parms[2], &offs1) ||
+			!_eel_gmem_offs(*parms[3], &offs2) ||
+			!_eel_gmem_offs(*parms[4], &offs3) ||
+			!_eel_gmem_offs(*parms[5], &offs4) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)irLen) ||
+			!_eel_span_fits((int32_t)offs2, (int64_t)irLen) ||
+			!_eel_span_fits((int32_t)offs3, (int64_t)irLen) ||
+			!_eel_span_fits((int32_t)offs4, (int64_t)irLen))
+			return -2;
 		float *LL = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		float *LR = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 		float *RL = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
 		float *RR = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
 		FFTConvolver2x4x2 *conv = (FFTConvolver2x4x2*)malloc(sizeof(FFTConvolver2x4x2));
+		if (!conv)
+			return -2;
 		FFTConvolver2x4x2Init(conv);
 		FFTConvolver2x4x2LoadImpulseResponse(conv, latency, LL, LR, RL, RR, irLen);
 		ptr = (void*)conv;
@@ -3538,36 +3639,63 @@ static float NSEEL_CGEN_CALL _eel_initfftconv1d(void *opaque, INT_PTR num_param,
 static float NSEEL_CGEN_CALL _eel_processfftconv1d(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
+	if (!c || num_param < 2)
+		return 0;
 	float *blocks = EEL_RAM(c);
-	int32_t idx = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	void *ptr = c->region_context->memRegion[idx];
-	char convType = c->region_context->type[idx];
+	if (!blocks)
+		return 0;
+	int32_t idx = (int32_t)(uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
+	eel_builtin_memRegion *reg = c->region_context;
+	/* [PATCHED-AuraDSP P-075] idx 由脚本给出：越界槽、空槽、未知类型一律拒绝，
+	   绝不把野指针当卷积器对象使用；x 缓冲按 _blockSize 校验跨度。 */
+	if (!reg || idx < 0 || idx >= reg->slot || !reg->memRegion[idx])
+		return 0;
+	void *ptr = reg->memRegion[idx];
+	char convType = reg->type[idx];
 	if (convType == 1)
 	{
 		FFTConvolver1x1 *conv = (FFTConvolver1x1*)ptr;
-		uint32_t offs1 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
+		uint32_t offs1;
+		if (!_eel_gmem_offs(*parms[1], &offs1) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)conv->_blockSize))
+			return 0;
 		float *x = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		FFTConvolver1x1Process(conv, x, x, conv->_blockSize);
+		return 1;
 	}
 	if (convType == 2)
 	{
 		FFTConvolver2x2 *conv = (FFTConvolver2x2*)ptr;
-		uint32_t offs1 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-		uint32_t offs2 = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
+		if (num_param < 3)
+			return 0;
+		uint32_t offs1, offs2;
+		if (!_eel_gmem_offs(*parms[1], &offs1) ||
+			!_eel_gmem_offs(*parms[2], &offs2) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)conv->_blockSize) ||
+			!_eel_span_fits((int32_t)offs2, (int64_t)conv->_blockSize))
+			return 0;
 		float *x1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		float *x2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 		FFTConvolver2x2Process(conv, x1, x2, x1, x2, conv->_blockSize);
+		return 1;
 	}
 	if (convType == 3)
 	{
 		FFTConvolver2x4x2 *conv = (FFTConvolver2x4x2*)ptr;
-		uint32_t offs1 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-		uint32_t offs2 = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
+		if (num_param < 3)
+			return 0;
+		uint32_t offs1, offs2;
+		if (!_eel_gmem_offs(*parms[1], &offs1) ||
+			!_eel_gmem_offs(*parms[2], &offs2) ||
+			!_eel_span_fits((int32_t)offs1, (int64_t)conv->_blockSize) ||
+			!_eel_span_fits((int32_t)offs2, (int64_t)conv->_blockSize))
+			return 0;
 		float *x1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 		float *x2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 		FFTConvolver2x4x2Process(conv, x1, x2, x1, x2, conv->_blockSize);
+		return 1;
 	}
-	return 1;
+	return 0;
 }
 void *task_user_created(void *arg)
 {
@@ -7343,6 +7471,10 @@ NSEEL_CODEHANDLE NSEEL_code_compile_ex(NSEEL_VMCTX _ctx, const char *_expression
 	void *curtabptr = NULL;
 	int32_t had_err = 0;
 	if (!ctx) return 0;
+	/* [PATCHED-AuraDSP P-075 2026-12-06] 五域审查 T12：gmem 在编译期分配，
+	   保证音频线程上的首次 gmem 访问不会触发 64MB calloc（P-054 的惰性分配
+	   此前只对含 x[y] 语法的脚本生效，纯偏移传参的脚本首次分配落在 RT）。 */
+	(void)EEL_RAM(ctx);
 	ctx->directValueCache = 0;
 	ctx->gotEndOfInput = 0;
 	if (compile_flags & NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS_RESET)

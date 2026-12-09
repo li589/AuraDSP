@@ -68,11 +68,23 @@ def get_status(dll, handle):
         return {}
 
 
+def wait_bypass_settled(dll, handle, expected, timeout=2.0):
+    """set_bypass 异步发布（df92e8be/b950f62b）：解旁路的 bypassReady 由
+    控制线程异步置回；立即读总延迟会把槽当成仍在旁路（延迟计 0）。"""
+    deadline = time.time() + timeout
+    while dll.auradsp_plugin_get_bypass(handle) != expected:
+        if time.time() >= deadline:
+            raise AssertionError(
+                "bypass state did not settle to %d within %.1fs" % (expected, timeout))
+        time.sleep(0.002)
+
+
 def run(dll, handle, mode):
     assert dll.auradsp_plugin_scan(handle, b"", 0) > 0, "scan failed"
     assert dll.auradsp_plugin_load(handle, PLUGIN_PATH.encode("utf-8"), b"") == 1
     # P-041 挂载即旁路：显式解旁路（旁路槽不进路径，PDC 延迟无从测起）。
     assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
+    wait_bypass_settled(dll, handle, 0)
     active_status = get_status(dll, handle)
     assert active_status.get("hasActive"), "plugin not active after load"
     slot_latency = dll.auradsp_plugin_get_latency(handle)
@@ -87,6 +99,7 @@ def run(dll, handle, mode):
     assert active_total > 0, "active plugin should contribute chain latency"
 
     assert dll.auradsp_plugin_set_bypass(handle, 1) == 1
+    wait_bypass_settled(dll, handle, 1)
     time.sleep(0.1)
     bypass_off_total = get_total_latency(dll, handle)
     print(f"  [PDC OFF] bypass total latency = {bypass_off_total}")
@@ -104,6 +117,7 @@ def run(dll, handle, mode):
 
     # PDC on, un-bypass: total latency stays constant
     assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
+    wait_bypass_settled(dll, handle, 0)
     time.sleep(0.1)
     active_pdc_total = get_total_latency(dll, handle)
     assert active_pdc_total == active_total
@@ -111,6 +125,7 @@ def run(dll, handle, mode):
 
     # PDC on, bypass: verify audio is dry signal delayed (not instant passthrough)
     assert dll.auradsp_plugin_set_bypass(handle, 1) == 1
+    wait_bypass_settled(dll, handle, 1)
     time.sleep(0.1)
     frames = 256
     in_arr = (ctypes.c_float * (frames * 2))(*([0.5] * (frames * 2)))
@@ -125,6 +140,7 @@ def run(dll, handle, mode):
     # restore
     assert dll.auradsp_plugin_set_pdc(handle, 0) == 1
     assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
+    wait_bypass_settled(dll, handle, 0)
     assert dll.auradsp_plugin_unload(handle) == 1
     print("  PASS")
     return True

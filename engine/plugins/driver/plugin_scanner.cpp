@@ -16,6 +16,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -40,6 +41,56 @@ std::atomic<bool> g_archBridgeAvailable{false};
 /// 旧路把 193 当普通"加载失败"抛出，用户无法区分架构问题与文件损坏；
 /// 这里仅用 PE 版本资源与路径推导描述性字段，产出留在扫描结果里的
 /// 不兼容条目。errorMessage 文案与 load() 的 32 位拒绝保持一致。
+std::string platformDisplayName(PluginBinaryPlatform p) {
+    switch (p) {
+        case PluginBinaryPlatform::Windows: return "Windows";
+        case PluginBinaryPlatform::Linux:   return "Linux";
+        case PluginBinaryPlatform::MacOS:   return "macOS";
+        default:                            return "";
+    }
+}
+
+PluginBinaryPlatform hostBinaryPlatform() {
+    const std::string h = hostBinaryPlatformName();
+    if (h == "windows") return PluginBinaryPlatform::Windows;
+    if (h == "macos") return PluginBinaryPlatform::MacOS;
+    return PluginBinaryPlatform::Linux;
+}
+
+bool isHostBinaryPlatform(PluginBinaryPlatform p) {
+    const char* name = pluginBinaryPlatformName(p);
+    if (name[0] == '\0') return false;
+    return std::strcmp(name, hostBinaryPlatformName()) == 0;
+}
+
+/* 位数读不出（bits==0）时的归类（2026-12-07）。
+ *
+ * 0 同时覆盖三种完全不同的情况：另一个平台的插件、本平台但头部损坏、
+ * 根本不是可执行文件。旧实现一律写「非当前系统可执行」，而 UI 角标
+ * 又固定写「32 位不兼容」——用户把 Linux 的 .clap 放进扫描目录时会看到
+ * 自相矛盾的两句话，且都不是事实。
+ *
+ * 这里先探测目标平台：跨平台给出平台名；同平台 / 无法识别才归为损坏。
+ * is64Bit 一律保持 true：读不出位数不等于 32 位（B2 的教训）。 */
+void fillUnreadableBinary(PluginMetadata& meta, const std::wstring& wpath) {
+    const PluginBinaryPlatform bp = pluginBinaryPlatform(wpath);
+    const char* bpName = pluginBinaryPlatformName(bp);
+
+    meta.is64Bit = true;
+    meta.isCompatible = false;
+    if (bpName[0] == '\0') {
+        meta.errorMessage = "无法识别的二进制格式或文件已损坏";
+        return;
+    }
+    meta.binaryPlatform = bpName;
+    if (isHostBinaryPlatform(bp)) {
+        meta.errorMessage = "二进制头部无法解析：文件可能已损坏";
+        return;
+    }
+    meta.errorMessage = platformDisplayName(bp) + " 平台二进制，当前 " +
+                        platformDisplayName(hostBinaryPlatform()) + " 宿主无法加载";
+}
+
 void fill32BitIncompatible(PluginMetadata& meta, const std::string& filePath,
                            PluginFormat format, const std::wstring& wpath) {
     meta.path = filePath;
@@ -49,10 +100,9 @@ void fill32BitIncompatible(PluginMetadata& meta, const std::string& filePath,
     meta.bundleName = meta.name;
     const int bits = pluginBinaryBitness(wpath);
     meta.fromQuickScan = true;
+    meta.binaryPlatform = hostBinaryPlatformName();
     if (bits == 0) {
-        meta.is64Bit = false;
-        meta.isCompatible = false;
-        meta.errorMessage = "非当前系统可执行的二进制格式或文件已损坏";
+        fillUnreadableBinary(meta, wpath);
     } else {
         meta.is64Bit = false;
         if (PluginScanner::archBridgeAvailable()) {
@@ -98,14 +148,16 @@ PluginMetadata makeQuickMeta(const std::string& pStr, const std::string& nStr, P
     q.format = fmt;
     // D2：is64Bit 由 PE 头判定（不再硬编码 true）。32 位条目保留在扫描结果
     // 中；能否加载取决于位桥是否就绪（2026-11-04 起按实际能力判定）。
+    // 2026-12-07：bits==0 不再笼统当成「不可执行」——先探测目标平台，
+    // 跨平台插件与头部损坏必须给出不同原因（见 fillUnreadableBinary）。
     const int bits = pluginBinaryBitness(wp);
     if (bits == 0) {
-        q.is64Bit = false;
-        q.isCompatible = false;
-        q.errorMessage = "非当前系统可执行的二进制格式或文件已损坏";
+        fillUnreadableBinary(q, wp);
     } else if (bits == 64) {
+        q.binaryPlatform = hostBinaryPlatformName();
         q.is64Bit = true;
     } else {
+        q.binaryPlatform = hostBinaryPlatformName();
         q.is64Bit = false;
         if (!PluginScanner::archBridgeAvailable()) {
             q.isCompatible = false;
@@ -294,7 +346,14 @@ bool PluginScanner::queryMetadata(const std::string& filePath, PluginFormat form
     // D2：32 位插件不进入 LoadLibrary —— x64 进程加载 32 位 DLL 必然
     // ERROR_BAD_EXE_FORMAT(193)，旧实现把它当"打开失败"，扫描结果里直接
     // 消失。这里提前识别，产出"可发现但不可加载"条目（isCompatible=false）。
-    if (pluginBinaryBitness(wpath) != 64) {
+    //
+    // B2（2026-12-07 审查）：pluginBinaryBitness 是**三态**——64 / 32 / 0。
+    // 0 表示读不出头部（不是有效 PE/ELF、被加密壳包装、权限不足、路径指向
+    // 了非文件）。旧写法 `!= 64` 把"未知"也判成 32 位并直接 return，
+    // queryMetadata 永不执行：插件表现为「显示 32 位 + 永远挂不上」。
+    // 未知不再下判断，交给驱动尝试；真打不开时走既有错误面。
+    const int bits = pluginBinaryBitness(wpath);
+    if (bits == 32) {
         PluginMetadata meta;
         fill32BitIncompatible(meta, filePath, format, wpath);
         outPlugins.push_back(meta);
@@ -439,7 +498,17 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
      * 的加载宿主，或 deepScanHostEnabled() 允许的仅扫描实例——构造时已按
      * 开关决定 m_remoteClient 是否存在，这里不重复读 env）。位数未知 →
      * nullptr：宁可回退快扫，不做一次注定失败的 LoadLibrary。 */
-    const int bits = pluginBinaryBitness(utf8ToWide(binaryPath));
+    /* 2026-12-09 修复：bundle 路径（VST3 目录型）必须先经驱动
+     * resolveBinary 落到真实二进制再判位数——与 remoteClientFor 同口径。
+     * 旧实现直接拿目录路径读文件头，位数恒为未知 → 返回 nullptr →
+     * 预检/深扫对全部 VST3 恒报 host-unavailable（用户实测 VST3 展开与
+     * 加载预检全灭，引擎本体加载却正常，故障面只在分派层）。 */
+    std::string bin = binaryPath;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(binaryPath)) {
+        const std::string resolved = driver->resolveBinary(binaryPath);
+        if (!resolved.empty()) bin = resolved;
+    }
+    const int bits = pluginBinaryBitness(utf8ToWide(bin));
     if (bits == 32) {
         return m_remoteClientX86;
     }
@@ -450,7 +519,53 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
 }
 #endif
 
+bool PluginHostManager::probePluginViaHost(const std::string& path,
+                                           std::vector<PluginMetadata>& out,
+                                           std::string& err) {
+    out.clear();
+    err.clear();
+    if (path.empty()) {
+        err = "invalid-arg";
+        return false;
+    }
+#ifndef AURADSP_HOST_INPROC
+    auto client = remoteScanClientFor(path);
+    if (!client) {
+        /* 位数未知或宿主不在位（裁剪构建 / 仅扫描实例未启用）。预检不是
+         * 加载的必要条件：调用方据此降级为「不预检、直接走原加载」。 */
+        err = "host-unavailable";
+        return false;
+    }
+    std::vector<ipc::RemotePluginInfo> infos;
+    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs)) {
+        /* 区分「宿主死了」与「插件拒绝/超时」：前者必须进加载隔离名单，
+         * 后者只是这一条元数据读不到，不该影响后续挂载。alive() 是进程
+         * 存活检测（WaitForSingleObject / kill(0) 同义）。 */
+        err = client->alive() ? "probe-failed" : "host-crashed";
+        return false;
+    }
+    if (infos.empty()) {
+        err = "empty-result";
+        return false;
+    }
+    out.reserve(infos.size());
+    for (const auto& info : infos) out.push_back(fromRemoteInfo(info, path));
+    return !out.empty();
+#else
+    /* 进程内裁剪构建没有宿主可借。绝不退回进程内加载来"凑"一次预检——
+     * 那正是本函数要避免的崩溃面（插件在模块初始化里崩会把引擎带走）。 */
+    (void)path;
+    err = "host-unavailable";
+    return false;
+#endif
+}
+
 PluginHostManager::~PluginHostManager() {
+#ifndef AURADSP_HOST_INPROC
+    // PLUG-ISO-1：先停编辑器同步线程（它会调 loadPresetSlot），再谈卸载。
+    m_editorSyncStop.store(true, std::memory_order_release);
+    if (m_editorSyncThread.joinable()) m_editorSyncThread.join();
+#endif
     // 先停止控制线程（在 m_controlMutex 下设退出状态并唤醒，避免丢通知死锁）
     m_controlRunning.store(false, std::memory_order_release);
     for (size_t s = 0; s < kMaxPluginSlots; ++s) {
@@ -465,6 +580,7 @@ PluginHostManager::~PluginHostManager() {
 #ifndef AURADSP_HOST_INPROC
     if (m_remoteClient) m_remoteClient->shutdown();
     if (m_remoteClientX86) m_remoteClientX86->shutdown();
+    if (m_editorClient) m_editorClient->shutdown();
 #endif
 }
 

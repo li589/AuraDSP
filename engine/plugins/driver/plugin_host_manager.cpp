@@ -7,6 +7,7 @@
 
 #ifndef AURADSP_HOST_INPROC
 #include "process_plugin_proxy.h"
+#include "plugin_host_client.h"
 #endif
 
 #if defined(_MSC_VER)
@@ -22,17 +23,24 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace auradsp {
 
 static std::vector<std::string> g_quarantinePatterns;
 static std::mutex g_quarantineMutex;
 
-void pluginSetEditorQuarantineList(const char* patterns) {
-    std::lock_guard<std::mutex> lk(g_quarantineMutex);
-    g_quarantinePatterns.clear();
+/* 名单 CSV 解析（quarantine 与 isolation 两名单共用，语义一致：
+ * 逗号分隔、去空白、小写化）。 */
+static void parsePatternCsv(const char* patterns,
+                            std::vector<std::string>& out) {
+    out.clear();
     if (!patterns || !*patterns) return;
     std::string s = patterns;
     size_t start = 0;
@@ -46,28 +54,69 @@ void pluginSetEditorQuarantineList(const char* patterns) {
         if (b < e) {
             std::string pat(b, e);
             for (auto& c : pat) c = (char)std::tolower((unsigned char)c);
-            g_quarantinePatterns.push_back(pat);
+            out.push_back(pat);
         }
         if (comma == std::string::npos) break;
         start = comma + 1;
     }
 }
 
-bool editorQuarantineMatch(const std::string& name, const std::string& path) {
-    std::lock_guard<std::mutex> lk(g_quarantineMutex);
-    if (g_quarantinePatterns.empty()) return false;
+static bool matchAnyPattern(const std::vector<std::string>& patterns,
+                            const std::string& name, const std::string& path) {
+    if (patterns.empty()) return false;
     std::string ln = name, lp = path;
     for (auto& c : ln) c = (char)std::tolower((unsigned char)c);
     for (auto& c : lp) c = (char)std::tolower((unsigned char)c);
-    for (const auto& p : g_quarantinePatterns) {
+    for (const auto& p : patterns) {
         if (ln.find(p) != std::string::npos) return true;
         if (lp.find(p) != std::string::npos) return true;
     }
     return false;
 }
 
+void pluginSetEditorQuarantineList(const char* patterns) {
+    std::lock_guard<std::mutex> lk(g_quarantineMutex);
+    parsePatternCsv(patterns, g_quarantinePatterns);
+}
+
+bool editorQuarantineMatch(const std::string& name, const std::string& path) {
+    std::lock_guard<std::mutex> lk(g_quarantineMutex);
+    return matchAnyPattern(g_quarantinePatterns, name, path);
+}
+
+std::string editorQuarantinePatternsCsv() {
+    std::lock_guard<std::mutex> lk(g_quarantineMutex);
+    std::string out;
+    for (size_t i = 0; i < g_quarantinePatterns.size(); ++i) {
+        if (i) out += ',';
+        out += g_quarantinePatterns[i];
+    }
+    return out;
+}
+
 extern "C" int auradsp_plugin_set_editor_quarantine_list(const char* patterns) {
     pluginSetEditorQuarantineList(patterns);
+    return 1;
+}
+
+/* PLUG-ISO-1 编辑器隔离名单（与 quarantine 同构的第二份名单：
+ * 命中 → 编辑器走子宿主隔离会话，见 PluginHostManager 的
+ * openIsolatedEditorLocked 一带）。 */
+static std::vector<std::string> g_isolationPatterns;
+static std::mutex g_isolationMutex;
+
+void pluginSetEditorIsolationList(const char* patterns) {
+    std::lock_guard<std::mutex> lk(g_isolationMutex);
+    parsePatternCsv(patterns, g_isolationPatterns);
+}
+
+bool editorIsolationMatch(const std::string& name, const std::string& path) {
+    std::lock_guard<std::mutex> lk(g_isolationMutex);
+    return matchAnyPattern(g_isolationPatterns, name, path);
+}
+
+extern "C" int auradsp_plugin_set_editor_isolation_list(const char* patterns) {
+    pluginSetEditorIsolationList(patterns);
     return 1;
 }
 
@@ -295,6 +344,14 @@ std::unique_ptr<IPluginInstance> PluginHostManager::unloadPluginSlotLocked(size_
 
 void PluginHostManager::unloadPluginSlot(size_t slot) {
     if (slot >= kMaxPluginSlots) return;
+#ifndef AURADSP_HOST_INPROC
+    /* PLUG-ISO-1：影子会话随主实例卸载一并收尾（先拉回最终状态
+     * 再关——closeIsolatedEditorLocked 内含最终拉取）。 */
+    if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
+        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        closeIsolatedEditorLocked(slot);
+    }
+#endif
     std::lock_guard<std::mutex> lifecycleLock(m_slotLifecycleMutex[slot]);
     std::unique_ptr<IPluginInstance> instance;
     {
@@ -306,6 +363,13 @@ void PluginHostManager::unloadPluginSlot(size_t slot) {
 
 bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize) {
     if (slot >= kMaxPluginSlots) return false;
+#ifndef AURADSP_HOST_INPROC
+    /* PLUG-ISO-1：同 submitSlotLoadAsync，换载前先收隔离会话。 */
+    if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
+        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        closeIsolatedEditorLocked(slot);
+    }
+#endif
     std::lock_guard<std::mutex> lifecycleLock(m_slotLifecycleMutex[slot]);
 
 #ifndef AURADSP_HOST_INPROC
@@ -499,10 +563,19 @@ bool PluginHostManager::hasActivePluginSlot(size_t slot) const {
 
 std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
     if (slot >= kMaxPluginSlots) return "{}";
+    /* PLUG-ISO-1：隔离会话状态先取快照；editorCrash 是一次性标志，
+     * 本次状态读取消费它（任一分支读到即算送达）。 */
+    bool isoActive = false, isoOpen = false, isoCrash = false;
+#ifndef AURADSP_HOST_INPROC
+    isoActive = m_editorIso[slot].active.load(std::memory_order_acquire);
+    isoOpen = m_editorIso[slot].open.load(std::memory_order_acquire);
+    isoCrash = m_editorIso[slot].crashPending.exchange(
+        false, std::memory_order_acq_rel);
+#endif
     auto cached = std::atomic_load(&m_slots[slot].statusCache);
     std::unique_lock<std::recursive_mutex> lock(m_hostMutex, std::try_to_lock);
     if (!lock.owns_lock()) {
-        if (cached) return *cached;
+        if (cached && !isoCrash) return *cached;
         std::ostringstream fallback;
         fallback << "{\"slot\":" << slot
                  << ",\"hasActive\":" << (m_slots[slot].hasActive.load() ? "true" : "false")
@@ -511,12 +584,16 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
                  << ",\"faultStage\":\"" << pluginFaultStageName(m_slots[slot].faultStage.load()) << "\""
                  << ",\"faultCategory\":\"" << pluginFaultCategoryName(m_slots[slot].faultCategory.load()) << "\""
                  << ",\"latency\":" << getLatencySlot(slot)
+                 << ",\"editorIsolated\":" << (isoActive ? "true" : "false")
+                 << ",\"editorCrash\":" << (isoCrash ? "true" : "false")
                  << ",\"plugin\":null}";
         return fallback.str();
     }
-    const bool editorOpen = m_slots[slot].instance
-                                ? m_slots[slot].instance->isEditorOpen()
-                                : false;
+    const bool editorOpen = isoActive
+                                ? isoOpen
+                                : (m_slots[slot].instance
+                                       ? m_slots[slot].instance->isEditorOpen()
+                                       : false);
     m_slots[slot].editorOpen.store(editorOpen, std::memory_order_relaxed);
     std::ostringstream ss;
     ss << "{"
@@ -534,7 +611,9 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
        << "\"outRms\":" << unpackFloat(m_slots[slot].outRmsBits.load(std::memory_order_relaxed)) << ","
        << "\"maxDiff\":" << unpackFloat(m_slots[slot].maxDiffBits.load(std::memory_order_relaxed)) << ","
        << "\"lastFrames\":" << m_slots[slot].lastFrames.load(std::memory_order_relaxed) << ","
-       << "\"isEditorOpen\":" << (editorOpen ? "true" : "false") << ",";
+       << "\"isEditorOpen\":" << (editorOpen ? "true" : "false") << ","
+       << "\"editorIsolated\":" << (isoActive ? "true" : "false") << ","
+       << "\"editorCrash\":" << (isoCrash ? "true" : "false") << ",";
     const PluginBusInfo bus = m_slots[slot].instance ? m_slots[slot].instance->busInfo()
                                                       : PluginBusInfo{};
     ss << "\"busInfo\":{"
@@ -610,6 +689,26 @@ bool PluginHostManager::loadPresetSlot(size_t slot, const std::string& filePath)
     std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
     if (m_slots[slot].instance && m_slots[slot].hasActive.load()) {
         const bool ok = m_slots[slot].instance->loadPreset(filePath);
+#ifndef AURADSP_HOST_INPROC
+        /* PLUG-ISO-1：隔离会话期间的外部换预设（用户在 App 里应用
+         * 预设）必须同步推给影子实例，否则影子里的旧状态会在下个
+         * 拉取周期把新预设盖回去。同步线程自己的应用不回推（其
+         * 内容本就来自影子）。 */
+        if (ok && m_editorIso[slot].active.load(std::memory_order_acquire) &&
+            !m_editorApplyingSync.load(std::memory_order_acquire) &&
+            m_editorClient) {
+            if (m_editorClient->loadPreset(static_cast<uint32_t>(slot),
+                                           filePath)) {
+                std::ifstream in(filePath, std::ios::binary);
+                std::string bytes((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+                if (!bytes.empty()) {
+                    std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+                    m_editorIso[slot].lastAppliedState = std::move(bytes);
+                }
+            }
+        }
+#endif
         if (ok) {
             // A preset can change the plugin's latency; refresh the
             // snapshot like load/updateFormat/setChannelHint do, or
@@ -1343,6 +1442,29 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
 
 void PluginHostManager::destroyInstance(size_t slot, std::unique_ptr<IPluginInstance> instance) {
     if (!instance) return;
+#ifndef AURADSP_HOST_INPROC
+    /* 特调名单插件的弃置卸载（2026-12-09，Carla 卸载闪退定罪后补）：
+     * 命中编辑器隔离名单（open∪close 并集）或关闭隔离名单的插件，其
+     * teardown 已被实证不可信（编辑器打开/关闭崩溃史）——卸载时不再跑
+     * deactivate/unload/析构：先按关闭策略关编辑器（名单内实例的
+     * closeEditor 本就跳过插件 teardown、只销毁宿主窗口），随后整实例
+     * 移入静态隔离区泄漏。实例已由 detachInstanceLocked 摘出槽位，
+     * 音频链不再触达；其代码与内部线程随进程存活但永不被再调用，
+     * 以可控泄漏换不可控崩溃（与 abandoned 隔离同哲学）。
+     * 远端代理实例除外：其 teardown 在宿主进程内执行，崩溃不伤本
+     * 进程，照常销毁以免宿主侧槽位泄漏。 */
+    if (!dynamic_cast<ProcessPluginProxy*>(instance.get())) {
+        const PluginMetadata& dm = instance->getMetadata();
+        if (editorIsolationMatch(dm.name, dm.path) ||
+            editorQuarantineMatch(dm.name, dm.path)) {
+            instance->closeEditor();
+            quarantineAbandonedInstance(std::move(instance));
+            AURADSP_WARN_S("[DBG Slot] destroy[" << slot
+                            << "] listed plugin: teardown skipped (quarantined)");
+            return;
+        }
+    }
+#endif
     if (slot < kMaxPluginSlots && !waitQuiesce(m_slots[slot].execInFlight)) {
         quarantineAbandonedInstance(std::move(instance));
         AURADSP_WARN_S("[DBG Slot] destroy[" << slot
@@ -1603,6 +1725,14 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
 bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path, const std::string& pluginId,
                                              double sampleRate, uint32_t maxBlockSize) {
     if (slot >= kMaxPluginSlots) return false;
+#ifndef AURADSP_HOST_INPROC
+    /* PLUG-ISO-1：换载前先收隔离会话（影子属于旧插件）。同步卸载
+     * 路径 loadPluginSlot/unloadPluginSlot 同口径各自处理。 */
+    if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
+        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        closeIsolatedEditorLocked(slot);
+    }
+#endif
     ControlTask task;
     task.slot = slot;
     task.type = ControlTask::Type::Load;
@@ -1639,6 +1769,17 @@ bool PluginHostManager::showEditorSlot(size_t slot, const std::string& title) {
     if (slot >= kMaxPluginSlots) return false;
     std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
     if (m_slots[slot].instance && m_slots[slot].hasActive.load()) {
+#ifndef AURADSP_HOST_INPROC
+        /* PLUG-ISO-1：名单命中且为进程内实例 → 走子宿主隔离会话。
+         * 远程（桥）实例的编辑器本就在宿主进程里，不重复隔离。
+         * 隔离失败不回落进程内——回落等于把名单要防的崩溃请回来。 */
+        if (!dynamic_cast<ProcessPluginProxy*>(m_slots[slot].instance.get())) {
+            const PluginMetadata& meta = m_slots[slot].instance->getMetadata();
+            if (editorIsolationMatch(meta.name, meta.path)) {
+                return openIsolatedEditorLocked(slot, title);
+            }
+        }
+#endif
         const bool open = m_slots[slot].instance->showEditor(title);
         m_slots[slot].editorOpen.store(open, std::memory_order_relaxed);
         return open;
@@ -1649,6 +1790,12 @@ bool PluginHostManager::showEditorSlot(size_t slot, const std::string& title) {
 void PluginHostManager::closeEditorSlot(size_t slot) {
     if (slot >= kMaxPluginSlots) return;
     std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+#ifndef AURADSP_HOST_INPROC
+    if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
+        closeIsolatedEditorLocked(slot);
+        return;
+    }
+#endif
     if (m_slots[slot].instance) {
         m_slots[slot].instance->closeEditor();
         m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
@@ -1657,6 +1804,11 @@ void PluginHostManager::closeEditorSlot(size_t slot) {
 
 bool PluginHostManager::isEditorOpenSlot(size_t slot) const {
     if (slot >= kMaxPluginSlots) return false;
+#ifndef AURADSP_HOST_INPROC
+    if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
+        return m_editorIso[slot].open.load(std::memory_order_acquire);
+    }
+#endif
     std::unique_lock<std::recursive_mutex> lock(m_hostMutex, std::try_to_lock);
     if (!lock.owns_lock())
         return m_slots[slot].editorOpen.load(std::memory_order_acquire);
@@ -1667,4 +1819,193 @@ bool PluginHostManager::isEditorOpenSlot(size_t slot) const {
     }
     return false;
 }
+
+bool PluginHostManager::editorIsolatedSlot(size_t slot) const {
+    if (slot >= kMaxPluginSlots) return false;
+#ifndef AURADSP_HOST_INPROC
+    return m_editorIso[slot].active.load(std::memory_order_acquire);
+#else
+    return false;
+#endif
+}
+
+#ifndef AURADSP_HOST_INPROC
+/* ================= PLUG-ISO-1 隔离编辑器会话 =================
+ * 影子实例在专用子宿主里，不处理音频；状态经预设文件双向同步
+ * （开时推、活动期 400ms 拉取变更、关时最终拉取）。子宿主内
+ * 的实例关闭编辑器时，特殊卸载（跳过 teardown）靠会话开始时
+ * 送入的 close 名单落其实自身全局，与进程内同口径。 */
+
+std::string PluginHostManager::editorIsoTempPath(const char* kind,
+                                                 size_t slot) const {
+    std::error_code ec;
+    std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
+    if (ec) dir = ".";
+#if defined(_WIN32)
+    const unsigned long pid = (unsigned long)GetCurrentProcessId();
+#else
+    const unsigned long pid = (unsigned long)getpid();
+#endif
+    const std::string name = "auradsp_iso_" + std::string(kind) + "_" +
+                             std::to_string(pid) + "_" +
+                             std::to_string(slot) + ".preset";
+    return (dir / name).string();
+}
+
+std::shared_ptr<PluginHostClient> PluginHostManager::ensureEditorClient() {
+    std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+    if (m_editorClient) return m_editorClient;
+    auto client = std::make_shared<PluginHostClient>(HostArch::X64);
+    /* start(true)：非桥模式下也允许拉起（仅借宿主进程做隔离，
+     * 不改变本管理器任何槽位的加载语义）。 */
+    if (!client->start(true)) return nullptr;
+    m_editorClient = std::move(client);
+    return m_editorClient;
+}
+
+bool PluginHostManager::openIsolatedEditorLocked(size_t slot,
+                                                 const std::string& title) {
+    auto& session = m_editorIso[slot];
+    auto client = ensureEditorClient();
+    if (!client) return false;
+    if (session.active.load(std::memory_order_acquire)) {
+        if (client->alive()) {
+            /* 窗口被 X 关掉后的重开：影子实例还在，只需重新显示。
+             * 状态由同步线程持续拉取，无需重推。 */
+            const bool open = client->showEditor(
+                static_cast<uint32_t>(slot), title);
+            session.open.store(open, std::memory_order_release);
+            m_slots[slot].editorOpen.store(open, std::memory_order_relaxed);
+            return open;
+        }
+        /* 子进程已死：清掉残会话，按新会话重建（crashPending 已由
+         * 同步线程登记则保留，待状态读取消费）。 */
+        session.active.store(false, std::memory_order_release);
+        session.open.store(false, std::memory_order_release);
+    }
+    /* 特殊卸载进隔离：把当前 close 名单送进子宿主落其实自身全局。 */
+    client->setEditorQuarantine(editorQuarantinePatternsCsv());
+    const PluginMetadata& meta = m_slots[slot].instance->getMetadata();
+    ipc::RemotePluginInfo info{};
+    std::string err;
+    if (!client->load(static_cast<uint32_t>(slot), meta.path, meta.id,
+                      m_sampleRate, m_maxBlockSize, info, err)) {
+        return false;
+    }
+    /* 推当前状态：主实例存预设 → 子实例载入。失败只降级（子实例
+     * 以默认状态开窗），不拦打开。 */
+    const std::string pushPath = editorIsoTempPath("push", slot);
+    {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        session.lastAppliedState.clear();
+    }
+    if (savePresetSlot(slot, pushPath)) {
+        std::ifstream in(pushPath, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+        if (client->loadPreset(static_cast<uint32_t>(slot), pushPath) &&
+            !bytes.empty()) {
+            std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+            session.lastAppliedState = std::move(bytes);
+        }
+    }
+    if (!client->showEditor(static_cast<uint32_t>(slot), title)) {
+        client->unload(static_cast<uint32_t>(slot));
+        return false;
+    }
+    session.active.store(true, std::memory_order_release);
+    session.open.store(true, std::memory_order_release);
+    m_slots[slot].editorOpen.store(true, std::memory_order_relaxed);
+    if (!m_editorSyncThread.joinable()) {
+        m_editorSyncStop.store(false, std::memory_order_release);
+        m_editorSyncThread =
+            std::thread(&PluginHostManager::editorSyncLoop, this);
+    }
+    return true;
+}
+
+void PluginHostManager::closeIsolatedEditorLocked(size_t slot) {
+    auto& session = m_editorIso[slot];
+    auto client = m_editorClient;
+    session.active.store(false, std::memory_order_release);
+    session.open.store(false, std::memory_order_release);
+    m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
+    if (!client) return;
+    if (client->alive()) {
+        /* 最终拉取：把影子实例的最新状态应用回主实例再关窗。 */
+        editorSyncStep(slot);
+        if (!client->closeEditor(static_cast<uint32_t>(slot)) ||
+            !client->unload(static_cast<uint32_t>(slot))) {
+            /* 关闭/卸载失联：直接停掉子进程（进程死亡即最终卸载），
+             * 下次会话由 ensureHost 懒重启一个干净子宿主。 */
+            client->shutdown();
+        }
+    }
+    std::error_code ec;
+    std::filesystem::remove(editorIsoTempPath("push", slot), ec);
+    std::filesystem::remove(editorIsoTempPath("pull", slot), ec);
+}
+
+void PluginHostManager::editorSyncLoop() {
+    while (!m_editorSyncStop.load(std::memory_order_acquire)) {
+        for (int i = 0; i < 8 && !m_editorSyncStop.load(std::memory_order_acquire); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (m_editorSyncStop.load(std::memory_order_acquire)) break;
+        for (size_t s = 0; s < kMaxPluginSlots; ++s) {
+            if (m_editorIso[s].active.load(std::memory_order_acquire)) {
+                editorSyncStep(s);
+            }
+        }
+    }
+}
+
+void PluginHostManager::editorSyncStep(size_t slot) {
+    /* 步骤串行化：同步线程与关窗最终拉取可能并发同槽，两路拉取
+     * 共用同一临时文件，并发会读到撕裂状态。抢不到就跳过本轮。 */
+    std::unique_lock<std::mutex> stepLock(m_editorStepMutex, std::try_to_lock);
+    if (!stepLock.owns_lock()) return;
+    auto& session = m_editorIso[slot];
+    auto client = m_editorClient;
+    if (!client) return;
+    if (!client->alive()) {
+        /* 子进程崩溃/被杀：会话作废，一次性 editorCrash 标志等状态
+         * 读取消费（Dart 据此登记名单并提示）。音频侧主实例不受
+         * 任何影响。 */
+        if (session.active.load(std::memory_order_acquire)) {
+            session.active.store(false, std::memory_order_release);
+            session.open.store(false, std::memory_order_release);
+            session.crashPending.store(true, std::memory_order_release);
+            m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
+            AURADSP_WARN("[PluginISO] editor host died, slot " << slot
+                         << " session dropped");
+        }
+        return;
+    }
+    session.open.store(client->isEditorOpen(static_cast<uint32_t>(slot)),
+                       std::memory_order_release);
+    m_slots[slot].editorOpen.store(
+        session.open.load(std::memory_order_acquire),
+        std::memory_order_relaxed);
+    /* 拉取变更：子实例存预设 → 字节与上次应用值不同才应用回主
+     * 实例。savePreset 在子进程内执行，慢也不冻本进程。 */
+    const std::string pullPath = editorIsoTempPath("pull", slot);
+    if (!client->savePreset(static_cast<uint32_t>(slot), pullPath)) return;
+    std::ifstream in(pullPath, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+    if (bytes.empty()) return;
+    {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        if (bytes == session.lastAppliedState) return;
+    }
+    m_editorApplyingSync.store(true, std::memory_order_release);
+    const bool applied = loadPresetSlot(slot, pullPath);
+    m_editorApplyingSync.store(false, std::memory_order_release);
+    if (applied) {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        session.lastAppliedState = std::move(bytes);
+    }
+}
+#endif // AURADSP_HOST_INPROC
 } // namespace auradsp
