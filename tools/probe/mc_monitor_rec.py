@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Multichannel monitor recorder (pa_simple FFI, explicit engine-order map).
 
 Usage: mc_monitor_rec.py <source-name> <seconds>
@@ -6,6 +6,11 @@ Prints one row per second: the loudest channel index (engine order
 FL FR C LFE SL SR BL BR) and per-channel RMS for that second.
 Avoids paplay/parecord, which zero non-FL/FR channel volumes on
 PipeWire's Pulse server.
+
+Must run under the system python3: the miniconda python3.13 on the
+Kali box segfaults inside pa_simple_read with the system libpulse
+(verified 2026-12-09, faulthandler pins the read call). run_mc_walk.sh
+therefore calls /usr/bin/python3 explicitly.
 """
 import ctypes
 import math

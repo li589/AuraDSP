@@ -41,7 +41,7 @@ if [ -z "$TARGET" ]; then
   sleep 1
 fi
 
-python3 "$REC" "$TARGET.monitor" 10 &
+/usr/bin/python3 "$REC" "$TARGET.monitor" 10 &
 RECPID=$!
 sleep 1
 pw-play --target "$TARGET" "$WAV"
