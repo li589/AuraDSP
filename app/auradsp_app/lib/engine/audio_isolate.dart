@@ -1305,7 +1305,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       try {
         final r = await _pluginFfiOffThread({
           'op': 'probe',
-          'handle': handle!.address,
+          'handle': handle.address,
           'path': m['path'] as String,
         });
         m['_probeOk'] = r['ok'];
@@ -3019,7 +3019,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (lib != null && handle != null) {
               // 离线程（2026-12-09 ③）：编辑器创建是数百 ms 级同步调用，
               // 在事件循环上跑会冻住音频泵。结果事件在 worker 完成时回发。
-              final hAddr = handle!.address;
+              final hAddr = handle.address;
               unawaited(
                 _pluginFfiOffThread({
                   'op': 'showEditor',
@@ -3063,7 +3063,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             if (lib != null && handle != null) {
               // 离线程（2026-12-09 ③）：同 showEditor，关闭走 worker。
-              final hAddr = handle!.address;
+              final hAddr = handle.address;
               unawaited(
                 _pluginFfiOffThread({
                   'op': 'closeEditor',
@@ -3206,7 +3206,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             if (lib != null && handle != null) {
               // 离线程（2026-12-09 ③）：状态抓取慢时不冻音频泵。
-              final hAddr = handle!.address;
+              final hAddr = handle.address;
               unawaited(
                 _pluginFfiOffThread({
                   'op': 'savePreset',
@@ -3264,7 +3264,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             if (lib != null && handle != null) {
               // 离线程（2026-12-09 ③）：状态应用+回读都走 worker。
-              final hAddr = handle!.address;
+              final hAddr = handle.address;
               unawaited(
                 _pluginFfiOffThread({
                   'op': 'loadPreset',
