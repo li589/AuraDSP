@@ -2870,6 +2870,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
+        case 'setEditorIsolationList':
+          {
+            // PLUG-ISO-1：隔离名单（open∪close 并集）推给引擎，命中
+            // 插件的编辑器改走子宿主隔离会话。
+            if (lib != null) {
+              final patterns = (m['patterns'] as String?) ?? '';
+              final p = patterns.toNativeUtf8();
+              try {
+                lib.pluginSetEditorIsolationList(p);
+              } finally {
+                malloc.free(p);
+              }
+            }
+            break;
+          }
         case 'pluginSlotUnload':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;

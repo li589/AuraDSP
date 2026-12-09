@@ -876,6 +876,13 @@ final class AuraDspLib {
           'auradsp_plugin_set_editor_quarantine_list')
       .asFunction<int Function(Pointer<Utf8>)>();
 
+  /// PLUG-ISO-1 编辑器隔离名单：同上格式。命中插件的编辑器改在子
+  /// 宿主进程内打开（影子实例），插件 GUI 崩溃不带走 App。
+  late final int Function(Pointer<Utf8>) pluginSetEditorIsolationList = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Utf8>)>>(
+          'auradsp_plugin_set_editor_isolation_list')
+      .asFunction<int Function(Pointer<Utf8>)>();
+
   /// 组件延迟实测：真实脉冲响应测量，返回算法延迟（样本数）。
   /// 见 auradsp_engine.h 的 auradsp_probe_component 契约。
   /// 每次调用约数十毫秒（引擎内部建/毁一个探针 handle），只能按需调用，

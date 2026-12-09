@@ -200,6 +200,10 @@ extension PluginManagerTables on PluginManager {
       'cmd': 'setEditorQuarantineList',
       'patterns': _closeQuarantine.join(','),
     });
+    // PLUG-ISO-1：隔离名单 = open ∪ close——任一名单认定该插件
+    // 编辑器危险（打开崩过或关闭崩过），其编辑器都走子宿主隔离。
+    final iso = <String>{..._closeQuarantine, ..._openQuarantine}.join(',');
+    _commandSender?.call({'cmd': 'setEditorIsolationList', 'patterns': iso});
   }
 
   Map<String, List<dynamic>> _readQuarantineConfig() {

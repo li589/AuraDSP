@@ -367,6 +367,8 @@ public:
     bool showEditorSlot(size_t slot, const std::string& title = "");
     void closeEditorSlot(size_t slot);
     bool isEditorOpenSlot(size_t slot) const;
+    /* PLUG-ISO-1：该槽的编辑器是否正走子宿主隔离会话。 */
+    bool editorIsolatedSlot(size_t slot) const;
     bool savePresetSlot(size_t slot, const std::string& filePath);
     bool loadPresetSlot(size_t slot, const std::string& filePath);
 
@@ -491,6 +493,33 @@ public:
      * 不可用 → nullptr，调用方按格式各自回退（VST3/CLAP 进程内、VST2 快扫）。 */
     std::shared_ptr<PluginHostClient> remoteScanClientFor(
         const std::string& binaryPath);
+
+    /* PLUG-ISO-1 隔离编辑器会话（docs/20-执行/PLUG-ISO-1 计划书）：
+     * 名单（editorIsolationMatch）命中的插件，编辑器改在专用子
+     * 宿主 m_editorClient 内打开（影子实例，不处理音频），本管理器
+     * 只做状态回同步与生命周期管理；插件 GUI 崩溃只死子进程。
+     * 会话状态以原子为主；lastAppliedState 由 m_editorIsoMutex
+     * 保护。m_editorIso 为 mutable：状态 JSON 读取要消费一次性
+     * crashPending 标志（读后清）。 */
+    struct EditorIsoSession {
+        std::atomic<bool> active{false};
+        std::atomic<bool> open{false};
+        std::atomic<bool> crashPending{false};
+        std::string lastAppliedState;
+    };
+    std::shared_ptr<PluginHostClient> m_editorClient;
+    mutable std::array<EditorIsoSession, kMaxPluginSlots> m_editorIso;
+    std::mutex m_editorIsoMutex;
+    std::mutex m_editorStepMutex;
+    std::atomic<bool> m_editorApplyingSync{false};
+    std::thread m_editorSyncThread;
+    std::atomic<bool> m_editorSyncStop{false};
+    std::shared_ptr<PluginHostClient> ensureEditorClient();
+    bool openIsolatedEditorLocked(size_t slot, const std::string& title);
+    void closeIsolatedEditorLocked(size_t slot);
+    void editorSyncLoop();
+    void editorSyncStep(size_t slot);
+    std::string editorIsoTempPath(const char* kind, size_t slot) const;
 #endif
     double m_sampleRate{48000.0};
     uint32_t m_maxBlockSize{1024};
@@ -541,6 +570,15 @@ public:
 
 bool editorQuarantineMatch(const std::string& name, const std::string& path);
 void pluginSetEditorQuarantineList(const char* patterns);
+/* 当前 close 名单的 CSV 原文（PLUG-ISO-1：转发给编辑器子宿主，
+ * 落其实自身全局，使特殊卸载在隔离进程内同口径生效）。 */
+std::string editorQuarantinePatternsCsv();
+
+/* PLUG-ISO-1 编辑器隔离名单：命中插件的编辑器改在子宿主进程内
+ * 打开（特调名单路线，见 docs/20-执行/PLUG-ISO-1 计划书）。
+ * 匹配语义与 editor quarantine 名单一致（小写子串，name/path）。 */
+bool editorIsolationMatch(const std::string& name, const std::string& path);
+void pluginSetEditorIsolationList(const char* patterns);
 
 } // namespace auradsp
 

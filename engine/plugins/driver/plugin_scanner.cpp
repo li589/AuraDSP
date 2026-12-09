@@ -551,6 +551,11 @@ bool PluginHostManager::probePluginViaHost(const std::string& path,
 }
 
 PluginHostManager::~PluginHostManager() {
+#ifndef AURADSP_HOST_INPROC
+    // PLUG-ISO-1：先停编辑器同步线程（它会调 loadPresetSlot），再谈卸载。
+    m_editorSyncStop.store(true, std::memory_order_release);
+    if (m_editorSyncThread.joinable()) m_editorSyncThread.join();
+#endif
     // 先停止控制线程（在 m_controlMutex 下设退出状态并唤醒，避免丢通知死锁）
     m_controlRunning.store(false, std::memory_order_release);
     for (size_t s = 0; s < kMaxPluginSlots; ++s) {
@@ -565,6 +570,7 @@ PluginHostManager::~PluginHostManager() {
 #ifndef AURADSP_HOST_INPROC
     if (m_remoteClient) m_remoteClient->shutdown();
     if (m_remoteClientX86) m_remoteClientX86->shutdown();
+    if (m_editorClient) m_editorClient->shutdown();
 #endif
 }
 

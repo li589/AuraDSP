@@ -425,6 +425,11 @@ int      auradsp_plugin_slot_load_preset(auradsp_handle h, int slot, const char*
  * 2026-10-19：从引擎内硬编码迁移为运行时数据。 */
 int      auradsp_plugin_set_editor_quarantine_list(const char* patterns);
 
+/* PLUG-ISO-1 编辑器隔离名单：语义同上（逗号分隔小写子串），命中插件
+ * 的编辑器改在子宿主进程内打开，插件 GUI 崩溃不带走 App。
+ * Dart 侧推送 open∪close 两名单的并集。 */
+int      auradsp_plugin_set_editor_isolation_list(const char* patterns);
+
 /* 处理链插入阶段 (0=Pre-DSP, 1=Pre-Vendor, 2=Post-Vendor, 3=Post-Reverb, 4=Post-Limiter) */
 int      auradsp_plugin_slot_set_insert_stage(auradsp_handle h, int slot, int stage);
 int      auradsp_plugin_slot_get_insert_stage(auradsp_handle h, int slot);
