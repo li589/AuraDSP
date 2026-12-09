@@ -852,7 +852,9 @@ public:
     }
 
     bool isEditorOpen() const override {
-        return m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd != nullptr && IsWindow(m_editorHwnd);
+        // 状态轮询路径：必须非阻塞（2026-12-09 死锁定罪——POSIX
+        // 垫片 IsWindow 等窗口表锁曾把 isolate 的状态查询拖死）。
+        return m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd != nullptr && isWindowAliveNonBlocking(m_editorHwnd);
     }
 
     struct ClapOstreamContext {

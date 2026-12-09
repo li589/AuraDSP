@@ -19,6 +19,13 @@ constexpr UINT_PTR kSizeSettleTimerId = 0x4143;  // 避免与 CLAP 插件自己�
  * 扩展，宿主必须自己按 ~30ms 调 effEditIdle，否则插件表针/波形不刷新。 */
 constexpr UINT_PTR kEditorIdleTimerId = 0x4144;
 
+// 编辑器存活查询（状态轮询专用）：绝不阻塞。Win32 的 IsWindow 是
+// 无全局锁的系统查询，直接用；POSIX 版走垫片的 try-lock 查询
+// （见 platform/posix/win32_util.h，2026-12-09 死锁定罪）。
+inline bool isWindowAliveNonBlocking(HWND hwnd) {
+    return ::IsWindow(hwnd) != FALSE;
+}
+
 inline std::wstring utf8ToWide(const std::string& utf8) {
     if (utf8.empty()) return std::wstring();
     int size = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);

@@ -1762,7 +1762,8 @@ public:
     }
 
     bool isEditorOpen() const override {
-        return m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd != nullptr && IsWindow(m_editorHwnd);
+        // 状态轮询路径：必须非阻塞（同 CLAP，2026-12-09 死锁定罪）。
+        return m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd != nullptr && isWindowAliveNonBlocking(m_editorHwnd);
     }
 
     // 编辑器线程曾被 detach（仍卡在插件代码里并引用 this/插件对象）。
