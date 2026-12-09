@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T07:20:00Z",
+  "updated_at": "2026-12-09T07:37:45Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "ad0800110d07447e726f1774ffc055c33ad95ef27099829517579d4cfc9e59e7",
-      "size": 859052,
-      "normalized_sha256": "ad0800110d07447e726f1774ffc055c33ad95ef27099829517579d4cfc9e59e7"
+      "sha256": "bb7bd4991e7e8dde765ba0a7f116a7d927dd6d666080bb58c2025f0da69860d1",
+      "size": 859485,
+      "normalized_sha256": "bb7bd4991e7e8dde765ba0a7f116a7d927dd6d666080bb58c2025f0da69860d1"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1717,9 +1717,9 @@
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager.dart": {
       "role": "index",
-      "sha256": "66fa4bb2ccbce3d1313733392f65ee8453deaedab84c1a57e50d4c40366153bf",
-      "size": 17518,
-      "normalized_sha256": "66fa4bb2ccbce3d1313733392f65ee8453deaedab84c1a57e50d4c40366153bf"
+      "sha256": "1d47fbe3007fc51c67a719dda908c29cc1763fb5d1f7e1c7ef81e446d8c05a40",
+      "size": 17857,
+      "normalized_sha256": "1d47fbe3007fc51c67a719dda908c29cc1763fb5d1f7e1c7ef81e446d8c05a40"
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_ab.dart": {
       "role": "index",
@@ -1741,15 +1741,15 @@
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_slots.dart": {
       "role": "index",
-      "sha256": "936effd2661b340a7e205a8c1ef0aca961b739513c277a5cf9a1ba72c399b05f",
-      "size": 17554,
-      "normalized_sha256": "936effd2661b340a7e205a8c1ef0aca961b739513c277a5cf9a1ba72c399b05f"
+      "sha256": "c82e3d01db6ca82deb4a6afb3f7a77477414a46edf1fd9f1cfd1a2f046615e0c",
+      "size": 17861,
+      "normalized_sha256": "c82e3d01db6ca82deb4a6afb3f7a77477414a46edf1fd9f1cfd1a2f046615e0c"
     },
     "app/auradsp_app/lib/core/plugins/plugin_manager_tables.dart": {
       "role": "index",
-      "sha256": "9bfd55527ad7772c6317761319c50db54f07277f5dbecf16d86806808e235171",
-      "size": 29840,
-      "normalized_sha256": "9bfd55527ad7772c6317761319c50db54f07277f5dbecf16d86806808e235171"
+      "sha256": "a446f668b63e9179e102788ab76f0cb5e95dd8b5f78c93ef857fe0fec92a5ee2",
+      "size": 33268,
+      "normalized_sha256": "a446f668b63e9179e102788ab76f0cb5e95dd8b5f78c93ef857fe0fec92a5ee2"
     },
     "app/auradsp_app/lib/core/plugins/plugin_models.dart": {
       "role": "index",
@@ -6710,9 +6710,9 @@
     },
     "docs/20-执行/PLUG-ISO-1插件编辑器进程隔离计划-2026-12-09.md": {
       "role": "index",
-      "sha256": "73b3d3308e360043187b24f21558052c5e5495293b0b787cde3224a1f7186ba1",
-      "size": 5809,
-      "normalized_sha256": "73b3d3308e360043187b24f21558052c5e5495293b0b787cde3224a1f7186ba1"
+      "sha256": "f48590bb548c06d7141035dad7a330ce1f33b692c920efb44a45a8e1b8abf85f",
+      "size": 8458,
+      "normalized_sha256": "f48590bb548c06d7141035dad7a330ce1f33b692c920efb44a45a8e1b8abf85f"
     },
     "docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md": {
       "role": "index",
@@ -9662,9 +9662,9 @@
     },
     "engine/plugins/driver/plugin_host_manager.cpp": {
       "role": "index",
-      "sha256": "a854d3d61d0e13db04a0150fa9222728b7bc1f1ce8a393d2221fce495e3a27b9",
-      "size": 90878,
-      "normalized_sha256": "a854d3d61d0e13db04a0150fa9222728b7bc1f1ce8a393d2221fce495e3a27b9"
+      "sha256": "8b4c3a1dc0f365cc557552715b45d884c222f2881774498ae2c18ae4a7d09e0b",
+      "size": 92298,
+      "normalized_sha256": "8b4c3a1dc0f365cc557552715b45d884c222f2881774498ae2c18ae4a7d09e0b"
     },
     "engine/plugins/driver/plugin_json.cpp": {
       "role": "index",
