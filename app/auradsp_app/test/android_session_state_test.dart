@@ -400,7 +400,7 @@ void main() {
           state: AndroidSessionState.stateProcessing,
           reason: AndroidSessionState.reasonNone,
           rate: 48000);
-      expect(text, contains('系统会话实际'));
+      expect(text, contains('系统会话在用'));
       expect(text, contains('48000 Hz'));
       expect(text, contains('暂不可调'));
       expect(text.contains('已旁通'), isFalse);
@@ -447,19 +447,19 @@ void main() {
         expect(
             sessionRatePinnedText(zh,
                 state: state, reason: AndroidSessionState.reasonNone, rate: 44100),
-            contains('未上报'));
+            contains('没说明原因'));
         expect(
             sessionRatePinnedText(zh, state: state, reason: null, rate: 44100),
-            contains('未上报'));
+            contains('没说明原因'));
       }
     });
 
     test('未知状态 → 兜底原句（宁可不说话，也不编状态）', () {
       expect(
           sessionRatePinnedText(zh, state: null, reason: null, rate: 48000),
-          contains('系统会话实际'));
+          contains('系统会话在用'));
       expect(sessionRatePinnedText(zh, state: 9, reason: 9, rate: 48000),
-          contains('系统会话实际'));
+          contains('系统会话在用'));
     });
 
     test('声道原因行只在旁通/降级时出现', () {
@@ -471,7 +471,7 @@ void main() {
             sessionChannelReasonText(zh,
                 state: state,
                 reason: AndroidSessionState.reasonGeometryMismatch),
-            contains('宽度未生效'));
+            contains('声道数没生效'));
         expect(
             sessionChannelReasonText(zh,
                 state: state,

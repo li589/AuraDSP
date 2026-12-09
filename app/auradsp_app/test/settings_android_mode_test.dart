@@ -61,7 +61,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('经典'), findsOneWidget);
     expect(find.text('增强'), findsOneWidget);
-    expect(find.textContaining('全系统接管'), findsOneWidget);
+    expect(find.textContaining('接管全系统声音'), findsOneWidget);
 
     // 前置就绪时点经典磁贴 → setAudioMode 被调用（host 归一后落到平台默认，
     // 断言模式字段确实发生变化即可）。
@@ -84,7 +84,7 @@ void main() {
     await tester.pumpAndSettle();
     // 初始分组跟随当前模式 = Root
     expect(find.text('经典'), findsOneWidget);
-    expect(find.textContaining('未检测到 Root 授权或系统模块'), findsOneWidget);
+    expect(find.textContaining('还没检测到 Root 或系统模块'), findsOneWidget);
   });
 
   testWidgets('Android I/O panel and driver blocks show Root/Rootless & USB DAC reservation',
@@ -119,7 +119,7 @@ void main() {
     expect(find.text('已安装并注册（/vendor/lib64/soundfx）'), findsOneWidget);
     expect(find.text('本地引擎已就绪（可以开始 Rootless 捕获）'), findsOneWidget);
     expect(
-      find.textContaining('点击底部电源开关后'),
+      find.textContaining('点底部电源开关'),
       findsOneWidget,
     );
     expect(find.text('Android 引擎'), findsOneWidget);
@@ -161,7 +161,7 @@ void main() {
       } catch (_) {}
     });
 
-    testWidgets('采样率：三档禁用（onChanged 为空）且恒定显示系统会话实际值',
+    testWidgets('采样率：三档禁用（onChanged 为空）且恒定显示系统会话在用值',
         (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
@@ -190,7 +190,7 @@ void main() {
       expect(find.text('96000'), findsOneWidget);
 
       // 实际值说明恒显（不再要求 engineRate != config.sampleRate）。
-      expect(find.textContaining('系统会话实际'), findsOneWidget);
+      expect(find.textContaining('系统会话在用'), findsOneWidget);
       expect(find.textContaining('48000 Hz'), findsOneWidget);
       expect(find.textContaining('暂不可调'), findsOneWidget);
 
@@ -220,7 +220,7 @@ void main() {
       expect(seg.onChanged, isNotNull, reason: '非钉死平台保持可调');
       expect(seg.selected, model.config.sampleRate);
       // 钉死态专用文案不得出现在其它平台。
-      expect(find.textContaining('系统会话实际'), findsNothing);
+      expect(find.textContaining('系统会话在用'), findsNothing);
     });
 
     testWidgets('声道：数量与模式两档均禁用 + 两行说明（宽度/HAL）', (tester) async {
@@ -249,9 +249,9 @@ void main() {
       expect(find.textContaining('宽度由系统会话决定'), findsOneWidget);
       expect(find.textContaining('当前 2 声道'), findsOneWidget);
       // 模式说明：等系统级多声道支持落地。
-      expect(find.textContaining('系统级多声道支持落地'), findsOneWidget);
-      // 钉死态不再宣称「自动协商生效中」/「也可手动锁定」。
-      expect(find.textContaining('自动协商生效中'), findsNothing);
+      expect(find.textContaining('系统级多声道支持就绪'), findsOneWidget);
+      // 钉死态不再宣称「自动协商中」/「也可手动锁定」。
+      expect(find.textContaining('自动协商中'), findsNothing);
       expect(find.textContaining('也可手动锁定'), findsNothing);
       // 填充开关保留（只影响矩阵上混，不改声道数）。
       expect(find.byType(AuraSwitch), findsOneWidget);
@@ -284,7 +284,7 @@ void main() {
           .toList();
       expect(segs[0].onChanged, isNotNull);
       expect(segs[1].onChanged, isNotNull);
-      expect(find.textContaining('自动协商生效中'), findsOneWidget);
+      expect(find.textContaining('自动协商中'), findsOneWidget);
       expect(find.textContaining('宽度由系统会话决定'), findsNothing);
     });
 
@@ -358,7 +358,7 @@ void main() {
       expect(find.textContaining('已旁通'), findsOneWidget);
       expect(find.textContaining('这个输出格式还不支持'), findsOneWidget);
       expect(find.textContaining('44100 Hz'), findsOneWidget);
-      expect(find.textContaining('系统会话实际'), findsNothing);
+      expect(find.textContaining('系统会话在用'), findsNothing);
       // 回放漏了 2 项参数 → 必须单独提示。
       expect(find.textContaining('2 项参数未回放成功'), findsOneWidget);
     });
