@@ -15,6 +15,7 @@ on:
       - 'installer/tests/**'
       - 'installer/release.py'
       - 'tools/resource_pipeline/**'
+      - 'tools/bin/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - 'installer/tests/**'
       - 'installer/release.py'
       - 'tools/resource_pipeline/**'
+      - 'tools/bin/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   merge_group:
   workflow_dispatch:
