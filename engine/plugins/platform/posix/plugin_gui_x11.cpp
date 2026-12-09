@@ -296,16 +296,16 @@ void killTimersLocked(XWindow win, UINT_PTR id, bool allForWindow) {
 }
 
 // WM_CLOSE 等价分发（泵线程；调用方已持锁）：杀两枚系统定时器后
-// 把关闭交给实例（其 closeEditorOnMainThread 会 DestroyWindow）。
-void dispatchCloseLocked(XWindow win) {
+// 返回关闭目标的 userData。真正的 onEditorWmClose 回调由调用方在
+// 锁外执行（见 guiX11Dispatch 的两段式说明）——回调进插件代码
+// （其 closeEditorOnMainThread 会 DestroyWindow）绝不能持锁进行。
+void* snapshotCloseLocked(XWindow win) {
     auto it = g_windows.find(win);
-    if (it == g_windows.end()) return;
+    if (it == g_windows.end()) return nullptr;
     void* ud = it->second.userData;
     killTimersLocked(win, auradsp::kSizeSettleTimerId, false);
     killTimersLocked(win, auradsp::kEditorIdleTimerId, false);
-    if (ud) {
-        reinterpret_cast<auradsp::IPluginInstance*>(ud)->onEditorWmClose();
-    }
+    return ud;
 }
 
 }  // namespace
@@ -579,120 +579,181 @@ bool guiX11HasWindows() {
     return g_anyWindows.load(std::memory_order_acquire);
 }
 
+bool guiX11IsWindowAlive(HWND hwnd) {
+    if (!hwnd) return false;
+    // 状态轮询专用：绝不阻塞。拿不到锁说明 GUI 分发/插件回调正在
+    // 用表——按「在册」回答（与 m_editorOpen 原子同向的保守口径），
+    // 避免一次争用把查询线程拖进插件 GUI 的等待里。
+    std::unique_lock<std::recursive_mutex> lock(g_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) return true;
+    return g_windows.count(toWin(hwnd)) != 0;
+}
+
 void guiX11Dispatch() {
     if (!guiX11HasWindows()) return;
     XDisplay* dpy = tlsDisplay(false);
     if (!dpy || !api().ready) return;
     X11Api& a = api();
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
 
-    // 1) 到期定时器（只处理本连接名下的窗口——线程亲和）。
+    /* 两段式分发（2026-12-09 死锁定罪）：旧实现全程持 g_mutex 并在
+     * 锁内回调插件（onTimer/onEditorIdle/onEditorResize/
+     * onEditorWmClose）。LSP 的界面线程在回调链内反向调用宿主窗口
+     * 函数（host gui request_resize → IsWindow）需要同一把锁，泵
+     * 线程又在等插件回调返回——双向 rendezvous 死锁，g_mutex 自此
+     * 永锁：isEditorOpen/状态查询/关窗分发全部堵死，音频 isolate
+     * 卡死在状态轮询上（泵停转、无声、槽位控制面经 m_hostMutex
+     * 连带全堵）。改为：锁内只更新窗口/定时器表并快照回调目标，
+     * 释放后逐个复验（窗口仍在册、userData 未变、定时器仍在）
+     * 再调用插件。 */
+    struct Deferred {
+        enum Kind { Timer, Resize, WmClose } kind;
+        XWindow win;
+        void* userData;
+        UINT_PTR timerId;  // 仅 Timer 用
+    };
+    std::vector<Deferred> deferred;
     {
-        const auto now = std::chrono::steady_clock::now();
-        std::vector<TimerRec> due;
-        for (auto& t : g_timers) {
-            auto wit = g_windows.find(t.win);
-            if (wit == g_windows.end() || wit->second.owner != dpy) continue;
-            if (t.next <= now) {
-                t.next = now + std::chrono::milliseconds(t.periodMs);
-                due.push_back(t);
+        std::lock_guard<std::recursive_mutex> lock(g_mutex);
+
+        // 1) 到期定时器（只处理本连接名下的窗口——线程亲和）：
+        //    推进下次到期并快照目标，回调在锁外。
+        {
+            const auto now = std::chrono::steady_clock::now();
+            for (auto& t : g_timers) {
+                auto wit = g_windows.find(t.win);
+                if (wit == g_windows.end() || wit->second.owner != dpy)
+                    continue;
+                if (t.next <= now) {
+                    t.next = now + std::chrono::milliseconds(t.periodMs);
+                    if (wit->second.userData) {
+                        deferred.push_back({Deferred::Timer, t.win,
+                                              wit->second.userData, t.id});
+                    }
+                }
             }
         }
-        for (const auto& t : due) {
-            auto wit = g_windows.find(t.win);
-            if (wit == g_windows.end()) continue;
-            bool alive = false;
-            for (const auto& cur : g_timers)
-                if (cur.win == t.win && cur.id == t.id) alive = true;
-            if (!alive) continue;
-            auto* inst = reinterpret_cast<IPluginInstance*>(
-                wit->second.userData);
-            if (!inst) continue;
-            if (t.id == kSizeSettleTimerId) {
-                inst->pollEditorSize();
-                inst->incSettleTicks();
-                if (inst->getSettleTicks() >= 6) {
-                    killTimersLocked(t.win, t.id, false);
+
+        // 2) X 事件（本连接队列）。单轮设上限，防病态插件以事件
+        //    洪流饿死本泵的任务处理；余量留给下一 10ms 节拍
+        //    （审查 F4）。表更新仍在锁内，插件回调只快照。
+        int budget = 256;
+        while (budget-- > 0 && a.XPendingFn(dpy) > 0) {
+            XEventU ev{};
+            a.XNextEventFn(dpy, &ev);
+            if (ev.type == kEvClientMessage) {
+                if (ev.client.message_type == g_wmProtocols &&
+                    static_cast<XAtom>(ev.client.data.l[0]) == g_wmDelete) {
+                    if (void* ud = snapshotCloseLocked(ev.client.window)) {
+                        deferred.push_back({Deferred::WmClose,
+                                              ev.client.window, ud, 0});
+                    }
                 }
-            } else if (t.id == kEditorIdleTimerId) {
-                inst->onEditorIdle();
-            } else {
-                // CLAP 插件定时器分发驱动界面重绘
-                inst->onTimer(static_cast<uint32_t>(t.id));
+            } else if (ev.type == kEvConfigureNotify) {
+                XWindow win = ev.configure.window;
+                auto it = g_windows.find(win);
+                if (it != g_windows.end() &&
+                    (ev.configure.width != it->second.lastW ||
+                     ev.configure.height != it->second.lastH)) {
+                    it->second.lastW = ev.configure.width;
+                    it->second.lastH = ev.configure.height;
+                    if (it->second.userData) {
+                        deferred.push_back({Deferred::Resize, win,
+                                              it->second.userData, 0});
+                    }
+                }
+            } else if (ev.type == kEvReparentNotify) {
+                // 插件子窗口挂入我方容器：记为该容器的嵌入子窗口。
+                XWindow container = ev.reparent.event;
+                XWindow child = ev.reparent.window;
+                if (g_windows.count(container) && child != container &&
+                    ev.reparent.parent == container) {
+                    g_embedChildOf[container] = child;
+                }
+            } else if (ev.type == kEvMapNotify) {
+                // 子窗口映射：补 XEmbed 嵌入通知（每子窗口一次）。
+                XWindow child = ev.windowEvent.window;
+                for (const auto& [container, c] : g_embedChildOf) {
+                    if (c == child && !g_embedNotified.count(child)) {
+                        g_embedNotified.insert(child);
+                        sendXembed(dpy, child, container,
+                                   kXembedEmbeddedNotify);
+                        sendXembed(dpy, child, container,
+                                   kXembedWindowActivate);
+                    }
+                }
+            } else if (ev.type == kEvFocusIn || ev.type == kEvFocusOut) {
+                XWindow container = ev.any.window;
+                auto cit = g_embedChildOf.find(container);
+                if (cit != g_embedChildOf.end()) {
+                    sendXembed(dpy, cit->second, container,
+                               ev.type == kEvFocusIn ? kXembedFocusIn
+                                                     : kXembedFocusOut);
+                }
+            } else if (ev.type == kEvDestroyNotify) {
+                XWindow win = ev.windowEvent.window;
+                auto it = g_windows.find(win);
+                if (it != g_windows.end()) {
+                    g_windows.erase(it);
+                    g_embedChildOf.erase(win);
+                    g_embedNotified.erase(win);
+                    for (auto eit = g_embedChildOf.begin();
+                         eit != g_embedChildOf.end();) {
+                        if (eit->second == win) {
+                            g_embedNotified.erase(eit->second);
+                            eit = g_embedChildOf.erase(eit);
+                        } else {
+                            ++eit;
+                        }
+                    }
+                    killTimersLocked(win, 0, true);
+                    if (g_windows.empty())
+                        g_anyWindows.store(false, std::memory_order_release);
+                }
             }
         }
     }
 
-    // 2) X 事件（本连接队列）。单轮设上限，防病态插件以事件洪流
-    //    饿死本泵的任务处理；余量留给下一 10ms 节拍（审查 F4）。
-    int budget = 256;
-    while (budget-- > 0 && a.XPendingFn(dpy) > 0) {
-        XEventU ev{};
-        a.XNextEventFn(dpy, &ev);
-        if (ev.type == kEvClientMessage) {
-            if (ev.client.message_type == g_wmProtocols &&
-                static_cast<XAtom>(ev.client.data.l[0]) == g_wmDelete) {
-                dispatchCloseLocked(ev.client.window);
+    // 锁外执行快照的插件回调：逐个短锁复验目标仍有效（窗口在册、
+    // userData 未变、定时器未被先行回调杀掉），防快照后窗口销毁/
+    // 实例替换造成的悬垂调用。
+    for (const auto& d : deferred) {
+        IPluginInstance* inst = nullptr;
+        {
+            std::lock_guard<std::recursive_mutex> lock(g_mutex);
+            auto it = g_windows.find(d.win);
+            if (it == g_windows.end() || it->second.userData != d.userData)
+                continue;
+            if (d.kind == Deferred::Timer) {
+                bool alive = false;
+                for (const auto& cur : g_timers)
+                    if (cur.win == d.win && cur.id == d.timerId) alive = true;
+                if (!alive) continue;
             }
-        } else if (ev.type == kEvConfigureNotify) {
-            XWindow win = ev.configure.window;
-            auto it = g_windows.find(win);
-            if (it != g_windows.end() &&
-                (ev.configure.width != it->second.lastW ||
-                 ev.configure.height != it->second.lastH)) {
-                it->second.lastW = ev.configure.width;
-                it->second.lastH = ev.configure.height;
-                if (it->second.userData) {
-                    reinterpret_cast<IPluginInstance*>(it->second.userData)
-                        ->onEditorResize();
-                }
-            }
-        } else if (ev.type == kEvReparentNotify) {
-            // 插件子窗口挂入我方容器：记为该容器的嵌入子窗口。
-            XWindow container = ev.reparent.event;
-            XWindow child = ev.reparent.window;
-            if (g_windows.count(container) && child != container &&
-                ev.reparent.parent == container) {
-                g_embedChildOf[container] = child;
-            }
-        } else if (ev.type == kEvMapNotify) {
-            // 子窗口映射：补 XEmbed 嵌入通知（每子窗口一次）。
-            XWindow child = ev.windowEvent.window;
-            for (const auto& [container, c] : g_embedChildOf) {
-                if (c == child && !g_embedNotified.count(child)) {
-                    g_embedNotified.insert(child);
-                    sendXembed(dpy, child, container, kXembedEmbeddedNotify);
-                    sendXembed(dpy, child, container, kXembedWindowActivate);
-                }
-            }
-        } else if (ev.type == kEvFocusIn || ev.type == kEvFocusOut) {
-            XWindow container = ev.any.window;
-            auto cit = g_embedChildOf.find(container);
-            if (cit != g_embedChildOf.end()) {
-                sendXembed(dpy, cit->second, container,
-                           ev.type == kEvFocusIn ? kXembedFocusIn
-                                                 : kXembedFocusOut);
-            }
-        } else if (ev.type == kEvDestroyNotify) {
-            XWindow win = ev.windowEvent.window;
-            auto it = g_windows.find(win);
-            if (it != g_windows.end()) {
-                g_windows.erase(it);
-                g_embedChildOf.erase(win);
-                g_embedNotified.erase(win);
-                for (auto eit = g_embedChildOf.begin();
-                     eit != g_embedChildOf.end();) {
-                    if (eit->second == win) {
-                        g_embedNotified.erase(eit->second);
-                        eit = g_embedChildOf.erase(eit);
-                    } else {
-                        ++eit;
+            inst = reinterpret_cast<IPluginInstance*>(d.userData);
+        }
+        if (!inst) continue;
+        switch (d.kind) {
+            case Deferred::Timer:
+                if (d.timerId == kSizeSettleTimerId) {
+                    inst->pollEditorSize();
+                    inst->incSettleTicks();
+                    if (inst->getSettleTicks() >= 6) {
+                        std::lock_guard<std::recursive_mutex> lock(g_mutex);
+                        killTimersLocked(d.win, d.timerId, false);
                     }
+                } else if (d.timerId == kEditorIdleTimerId) {
+                    inst->onEditorIdle();
+                } else {
+                    // CLAP 插件定时器分发驱动界面重绘
+                    inst->onTimer(static_cast<uint32_t>(d.timerId));
                 }
-                killTimersLocked(win, 0, true);
-                if (g_windows.empty())
-                    g_anyWindows.store(false, std::memory_order_release);
-            }
+                break;
+            case Deferred::Resize:
+                inst->onEditorResize();
+                break;
+            case Deferred::WmClose:
+                inst->onEditorWmClose();
+                break;
         }
     }
 }

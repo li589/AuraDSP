@@ -151,7 +151,7 @@ def build(version: str, out_dir: Path) -> Path:
                             str(pkg), str(deb)],
                            capture_output=True, text=True)
         if r.returncode != 0:
-            raise die(f"dpkg-deb 失败（rc={r.returncode}）：{r.stderr.strip()[:400]}")
+            raise die(f"dpkg-deb 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
         log(f"built: {deb}")
         return deb
     finally:

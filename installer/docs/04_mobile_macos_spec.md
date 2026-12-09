@@ -53,6 +53,15 @@ python installer/release.py --platform android --round 1 --build
 CI J9（`build-app-android`）按同一口径构建三形态、跑 `pack.py` 验签与结构
 校验，并上传 artifacts（`retention-days: 7`）。
 
+### 1.4 projectM（MilkDrop）口径
+
+与桌面同规（PM-NORM-1，规范正文见 07 §8.5）：桥
+`libauradsp_projectm_bridge.so` 是发行必需件。Android 形态为
+Gradle/CMake 目标——`core/android/engine/CMakeLists.txt` 无条件
+`add_subdirectory` 引入桥工程，桥内静态链接 `vendor/libprojectm`
+（GLES 开、其余特性口径与桌面 SDK 对齐）；`packkit/android/
+artifacts.py` 把桥列入必需产物清单，缺失即拒包。无开关、无降级。
+
 ---
 
 ## 2. macOS 发行体系 (.app / DMG)

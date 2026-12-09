@@ -691,7 +691,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>桌面正式版 v0.1.0：Windows 安装包与便携版；Linux deb、AppImage 与 tar.gz。</li>
 <li>Android 应用 v0.1.0：Rootless APK（普通独占 / Shizuku / 系统全局）。</li>
-<li>Android Root 模块独立版本线 v0.2.1-p1：AIDL effects HAL，支持多声道 / 多采样率。</li>
+<li>Android Root 模块独立版本线首版 v0.1.0：AIDL effects HAL，支持多声道 / 多采样率。</li>
 </ul>
 <h3>口径说明</h3>
 <p>“已发布”指当前可从 Releases 获取并附发行说明；“可用”表示功能已可用，但设备兼容范围随系统环境变化；“开发中”表示代码推进中，能力与接口都可能变化。</p>`,
@@ -699,7 +699,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>Desktop release v0.1.0: Windows installer and portable build; Linux deb, AppImage, and tar.gz.</li>
 <li>Android app v0.1.0: Rootless APK (Plain exclusive / Shizuku / System-wide).</li>
-<li>Android Root module follows an independent version line v0.2.1-p1: AIDL effects HAL with multichannel / multirate support.</li>
+<li>Android Root module follows an independent version line (first release v0.1.0): AIDL effects HAL with multichannel / multirate support.</li>
 </ul>
 <h3>How to read the labels</h3>
 <p>"Released" means available from Releases with release notes today. "Available" means the feature works, though device compatibility varies by system environment. "In development" means the code is moving and both capabilities and interfaces can change.</p>`,
@@ -707,7 +707,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>デスクトップ正式版 v0.1.0：Windows インストーラーとポータブル版、Linux deb・AppImage・tar.gz。</li>
 <li>Android アプリ v0.1.0：Rootless APK（通常独占 / Shizuku / システム全域）。</li>
-<li>Android Root モジュールは独立バージョン v0.2.1-p1：AIDL effects HAL、マルチチャンネル / マルチレートに対応。</li>
+<li>Android Root モジュールは独立バージョン線の初版 v0.1.0：AIDL effects HAL、マルチチャンネル / マルチレートに対応。</li>
 </ul>
 <h3>表記の意味</h3>
 <p>「リリース済み」は現在 Releases から取得でき、リリースノートがある状態を指します。「利用可能」は機能が利用できる状態で、端末互換範囲はシステム環境により変わります。「開発中」はコードが進行中で機能とインターフェースの双方が変わり得る状態です。</p>`

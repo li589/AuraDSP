@@ -20,6 +20,7 @@ import 'package:ffi/ffi.dart';
 
 import '../debug_log.dart';
 import '../native_library_loader.dart';
+import 'pulse_simple_ffi.dart';
 
 /* ---------------- 纯逻辑（可单测） ---------------- */
 
@@ -50,6 +51,23 @@ String? pickLoopbackSource(Iterable<String> sources) {
     if (n.toLowerCase().endsWith('.monitor')) return n;
   }
   return fallback;
+}
+
+/// module-null-sink 的模块参数串（纯逻辑，可单测）。
+///
+/// 宽度跟随（2026-12-09）：[channels] 归一到 {2,4,6,8}；大于 2 时
+/// 带 channels + channel_map（引擎序名称表，与开流侧
+/// engineChannelPositions 逐位对应），让虚拟 sink 真能承接多声道
+/// 输入——不带参数时服务端默认只建 2 声道，7.1 在入口即被折掉。
+/// 2 声道保持历史参数串逐字不变（描述仍是无空格 token，见
+/// virtualSinkDescription 的实测注记）。
+String virtualSinkModuleArgs(int channels) {
+  final ch = normEngineChannels(channels);
+  final base = 'sink_name=${PulseContextService.virtualSinkName} '
+      'sink_properties=device.description='
+      '${PulseContextService.virtualSinkDescription}';
+  if (ch <= 2) return base;
+  return '$base channels=$ch channel_map=${engineChannelMapArg(ch)}';
 }
 
 /* ---------------- pa_context FFI ---------------- */
@@ -346,6 +364,147 @@ class PulseContextService {
     return names;
   }
 
+  /// 在既有会话里收集「sink 名 → 声道数」。声道数取自 pa_sink_info 的
+  /// sample_spec.channels 与 channel_map.channels 的较大者：PipeWire 兼容
+  /// 层下 sample_spec 常报节点协商值、channel_map 报真实布局宽度，两者在
+  /// 多声道配置里并不总是相等；取大者才不漏报（宁可上界宽，也不把 7.1
+  /// 误判成 2.0——真机正是这样把文件按立体声折掉）。
+  ///
+  /// pa_sink_info 布局（pulse/introspect.h，64 位）：name/proplist/description
+  /// 三个指针在前（0/8/16），随后 sample_spec(4B format + 4B rate + 1B ch
+  /// + 3B pad = 12B @24)，channel_map(1B ch + 1B pad + NUL 名串)紧随其后。
+  /// 只用「name 偏移/尺寸」做定位，其余按固定偏移读取；读失败回落 2。
+  Map<String, int> _collectSinkChannels(_Session session) {
+    final result = <String, int>{};
+    final doneCell = malloc<Int32>()..value = 0;
+    final ptrSize = sizeOf<Pointer<Void>>();
+    // name 在 0；sample_spec 起点 = 3 个指针之后（结构体 8B 对齐）
+    final specOffset = ptrSize == 8 ? 24 : 12;
+    final sampleChOffset = specOffset + 8; // format(4)+rate(4)
+    final mapChOffset = sampleChOffset + 4; // spec 12B 含 3B pad
+    final cb = NativeCallable<_InfoCbNative>.isolateLocal(
+        (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
+      if (eol != 0) {
+        doneCell.value = 1;
+        return;
+      }
+      if (info == nullptr) return;
+      try {
+        final base = info.cast<Uint8>();
+        final namePtr = base.cast<Pointer<Utf8>>().value;
+        if (namePtr == nullptr) return;
+        final name = namePtr.toDartString();
+        final sampleCh = (base + sampleChOffset).cast<Uint8>().value;
+        final mapCh = (base + mapChOffset).cast<Uint8>().value;
+        final ch = sampleCh > mapCh ? sampleCh : mapCh;
+        // 只认 {2,4,6,8}（引擎 channels.count 合法集）；其余（如 1/3/5）
+        // 归一到不大于它的最大值，保证下游钳制器拿到合法上界。
+        result[name] = ch >= 8
+            ? 8
+            : ch >= 6
+                ? 6
+                : ch >= 4
+                    ? 4
+                    : 2;
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    });
+    try {
+      final op = _lib.contextGetSinkInfoList(
+          session.context, cb.nativeFunction, nullptr);
+      session.runOperation(op, () => doneCell.value == 1);
+    } finally {
+      cb.close();
+      malloc.free(doneCell);
+    }
+    return result;
+  }
+
+  /// 默认 sink 的实际声道数（2/4/6/8）；探测失败或非 Linux 环境回落 2。
+  /// 与 [probeNames] 同口径「一次会话取齐」：设置页与初始化各调一次，
+  /// 多开会话在 PA 异常时会成倍放超时。
+  int defaultSinkChannels() {
+    final session = _Session(_lib)..open();
+    try {
+      final def = _collectDefaultSink(session);
+      if (def == null) return 2;
+      final map = _collectSinkChannels(session);
+      return map[def] ?? 2;
+    } finally {
+      session.close();
+    }
+  }
+
+  /// 各 sink 的人类可读描述（pa_sink_info.description，偏移 16 =
+  /// 第三个指针槽：name/index/description）。供设置页输出设备
+  /// 选择器展示（sink 名是 alsa_output.* 技术串、不可直接示人）。
+  /// 读到的串不可解码/为空时不收录，UI 回落显示 sink 名。
+  Map<String, String> _collectSinkDescriptions(_Session session) {
+    final result = <String, String>{};
+    final doneCell = malloc<Int32>()..value = 0;
+    final ptrSize = sizeOf<Pointer<Void>>();
+    final descOffset = ptrSize * 2;
+    final cb = NativeCallable<_InfoCbNative>.isolateLocal(
+        (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
+      if (eol != 0) {
+        doneCell.value = 1;
+        return;
+      }
+      if (info == nullptr) return;
+      try {
+        final base = info.cast<Uint8>();
+        final namePtr = base.cast<Pointer<Utf8>>().value;
+        if (namePtr == nullptr) return;
+        final name = namePtr.toDartString();
+        final descPtr =
+            (base + descOffset).cast<Pointer<Utf8>>().value;
+        if (descPtr == nullptr) return;
+        final desc = descPtr.toDartString().trim();
+        if (desc.isNotEmpty) result[name] = desc;
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    });
+    try {
+      final op = _lib.contextGetSinkInfoList(
+          session.context, cb.nativeFunction, nullptr);
+      session.runOperation(op, () => doneCell.value == 1);
+    } finally {
+      cb.close();
+      malloc.free(doneCell);
+    }
+    return result;
+  }
+
+  /// 一次会话内取齐「名单 + 默认 sink + 默认 sink 声道」（init 与
+  /// linuxstatus 共用，避免重复探测）。sinkChannels/
+  /// sinkDescriptions 为全 sink 映射（LNX-REV-02 输出选择用）。
+  ({
+    List<String> sinks,
+    List<String> sources,
+    String? defaultSink,
+    int defaultSinkChannels,
+    Map<String, int> sinkChannels,
+    Map<String, String> sinkDescriptions,
+  }) probeAll() {
+    final session = _Session(_lib)..open();
+    try {
+      final def = _collectDefaultSink(session);
+      final chans = _collectSinkChannels(session);
+      return (
+        sinks: _collectNames(session, sinks: true),
+        sources: _collectNames(session, sinks: false),
+        defaultSink: def,
+        defaultSinkChannels: (def == null ? null : chans[def]) ?? 2,
+        sinkChannels: chans,
+        sinkDescriptions: _collectSinkDescriptions(session),
+      );
+    } finally {
+      session.close();
+    }
+  }
+
   List<String> _listNames({required bool sinks}) {
     final session = _Session(_lib)..open();
     try {
@@ -419,6 +578,11 @@ class PulseContextService {
   /// 确保虚拟 sink 存在：缺失则 pa_context_load_module 加载
   /// module-null-sink 并复查。返回最终是否存在。
   int? _lastLoadedVirtualModuleIdx;
+
+  /// 当前在服虚拟 sink 的声道宽度（ensureVirtualSink 成功后记下；
+  /// 卸载后归 0=未建）。宽度变化重建的判据在控制器侧，本类只记账。
+  int _virtualSinkChannels = 0;
+  int get virtualSinkChannels => _virtualSinkChannels;
 
   /// 在既有会话里收集可能属于 auradsp_virtual 的 module-null-sink 模块索引。
   List<int> _collectResidualModuleIndices(_Session session) {
@@ -507,6 +671,7 @@ class PulseContextService {
           }
         }
         _lastLoadedVirtualModuleIdx = null;
+        _virtualSinkChannels = 0;
       } finally {
         session.close();
       }
@@ -518,7 +683,10 @@ class PulseContextService {
   /// 确保虚拟 sink 存在：
   /// DRV-01 规则：安装前如果发现有驱动残留（已有 auradsp_virtual 模块或 sink），
   /// 自动卸载后重装，确保虚拟声卡干净。
-  bool ensureVirtualSink() {
+  /// [channels] = 期望宽度（归一 {2,4,6,8}）：sink 按引擎工作声道
+  /// 跟随建成（2026-12-09），多声道输入不再在入口被服务端折成 2。
+  bool ensureVirtualSink({int channels = 2}) {
+    final wantCh = normEngineChannels(channels);
     final session = _Session(_lib)..open();
     try {
       // 1. 安装前如果发现有驱动残留，自动卸载
@@ -548,9 +716,7 @@ class PulseContextService {
         doneCell.value = 1;
       });
       final modName = 'module-null-sink'.toNativeUtf8();
-      final modArgs =
-          'sink_name=$virtualSinkName sink_properties=device.description=$virtualSinkDescription'
-              .toNativeUtf8();
+      final modArgs = virtualSinkModuleArgs(wantCh).toNativeUtf8();
       try {
         final op = _lib.contextLoadModule(
             session.context, modName, modArgs, cb.nativeFunction, nullptr);
@@ -569,7 +735,13 @@ class PulseContextService {
       }
 
       // 3. 复查并返回最终 sink 是否存在
-      return _collectNames(session, sinks: true).contains(virtualSinkName);
+      final present =
+          _collectNames(session, sinks: true).contains(virtualSinkName);
+      _virtualSinkChannels = present ? wantCh : 0;
+      if (present) {
+        dbgLog('PULSE virtual sink ready: ch=$wantCh');
+      }
+      return present;
     } catch (e, st) {
       swallow(e, st);
       return false;

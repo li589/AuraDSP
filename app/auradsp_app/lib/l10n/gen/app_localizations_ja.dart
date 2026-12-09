@@ -1504,9 +1504,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => 'システム';
-
-  @override
   String get linuxModeVirtual => '仮想サウンド';
 
   @override
@@ -1514,7 +1511,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'システム：ローカル出力。仮想サウンド：他アプリの音声を AuraDSP 仮想デバイスへ入力。カーネルドライバ：snd-aloop ループバック経由で接続。';
+      '仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。';
 
   @override
   String get linuxDriverMissingHint =>
@@ -1561,6 +1558,26 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get linuxOutputSinkDefault => 'PulseAudio の既定出力';
+
+  @override
+  String get linuxSinkChannels => 'システムのチャンネル構成';
+
+  @override
+  String get linuxRefresh => '更新';
+
+  @override
+  String get linuxSinkChannelsUnknown => '取得できません';
+
+  @override
+  String get linuxSinkChannelsDetail => '現在システムが提供する最大出力チャンネル数';
+
+  @override
+  String get linuxSinkChannelsStereoHint =>
+      '現在、システムから AuraDSP へステレオ（2.0）出力が提供されています。システムのサウンド設定または pavucontrol の「設定」タブで 5.1 / 7.1 プロファイルを確認してください。表示されない場合は、マルチチャンネル対応の HDMI / USB 音声機器が必要です。変更後に「更新」を押してください。';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      '5.1 / 7.1 を使うには、システムのサウンド設定で現在の出力デバイスを対応する構成にします。KDE：システム設定 → オーディオ → 出力デバイス → プロファイル；GNOME：設定 → サウンド → 出力 → 構成；その他：pavucontrol の「設定」タブ。変更後ここに戻って「更新」を押し、下の「チャンネル」カードでチャンネル数を選択してください。';
 
   @override
   String get linuxCaptureSource => 'キャプチャ元';
@@ -2031,6 +2048,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
+
+  @override
+  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
 
   @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';

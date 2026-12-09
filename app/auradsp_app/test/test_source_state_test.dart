@@ -119,8 +119,9 @@ void main() {
     },
         // CI J6 首跑实证（r50/r51 收口 CI 双红）：本用例基线
         // `setAudioMode('vaio')` 在非 Windows 主机会被
-        // AudioModes.normalize 归一为 Linux 默认模式（'system'）——
-        // vaio/asio 不在 Linux 三模式集合内，audioMode 断言必落空。
+        // AudioModes.normalize 归一为 Linux 默认模式（'virtual'，
+        // 2026-12-09 前为 'system'）——vaio/asio 不在 Linux
+        // 模式集合内，audioMode 断言必落空。
         // 与 WINDOWS_ONLY 同口径显式跳过，Linux 范式的 ASIO 拦截
         // 由 Linux 专属路径覆盖。
         skip: !PlatformProfile.isWindows

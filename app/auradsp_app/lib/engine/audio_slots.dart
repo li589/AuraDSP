@@ -1,14 +1,92 @@
 // part of audio_isolate.dart —— P1 按区拆分，纯搬运零改行。
 part of 'audio_isolate.dart';
+/// 扫描 worker 入口（独立 isolate，2026-12-09 修复4）。
+///
+/// 为什么整轮搬离音频 isolate：C2 的分块只在**步间**让出事件循环，而
+/// 深扫每一步本身是一记同步 FFI（借宿主查一个候选的元数据，实测 p95
+/// 148ms / max 165ms，坏插件可达秒级）——步进期间音频 isolate 的事件
+/// 循环纹丝不动，泵随之停摆，用户听到的是持续的深扫卡顿（实测投诉）。
+/// 与 ③ 的慢 FFI 离线程同策：整轮扫描（begin/step/end/getAll）在
+/// worker isolate 里跑，音频 isolate 只转发进度/完成事件，泵全程不
+/// 受步长影响。引擎句柄按地址传入（扫描状态在引擎侧、调用自带同步）。
+void _scanWorkerMain(List<Object?> args) {
+  final reply = args[0] as SendPort;
+  final handle = Pointer<Void>.fromAddress(args[1] as int);
+  final dir = args[2] as String;
+  final deep = args[3] as bool;
+  // 深扫每步 1 个（单次宿主往返可能几十到几百毫秒）；快扫每步 8 个
+  // （PE 版本资源读取是纯 I/O，很快）。
+  final batchSize = deep ? 1 : 8;
+  try {
+    final lib = AuraDspLib.load();
+    var candidateTotal =
+        AuraDspLib.pluginScanBeginWrap(lib, handle, dir: dir, deep: deep);
+    reply.send({
+      'evt': 'pluginScanProgress',
+      'done': 0,
+      'total': candidateTotal,
+      'found': 0,
+    });
+
+    var guard = 0;
+    var processed = 0;
+    var aborted = false;
+    while (true) {
+      final stepped =
+          AuraDspLib.pluginScanStepWrap(lib, handle, maxItems: batchSize);
+      if (stepped <= 0) {
+        // 引擎侧 0 = 扫描任务不存在/中断（含宿主进程超时被杀）。
+        // 与「候选全部处理完」区分：后者 processed 已达 total。
+        if (candidateTotal > 0 && processed < candidateTotal) aborted = true;
+        break;
+      }
+      processed += stepped;
+      final pr = AuraDspLib.pluginScanProgressWrap(lib, handle);
+      final total = pr.total < 0 ? candidateTotal : pr.total;
+      if (total > 0) candidateTotal = total;
+      reply.send({
+        'evt': 'pluginScanProgress',
+        'done': pr.processed,
+        'total': total,
+        'found': lib.pluginGetCount(handle),
+      });
+      // 防御：候选数为 0 或引擎异常时避免死循环
+      if (++guard > 20000) break;
+    }
+
+    final totalCount = AuraDspLib.pluginScanEndWrap(lib, handle);
+    final allJson = AuraDspLib.pluginGetAllJson(lib, handle);
+    reply.send({
+      'evt': 'pluginScanned',
+      'count': totalCount,
+      'json': allJson,
+      if (aborted) 'aborted': true,
+    });
+  } catch (e) {
+    reply.send({'evt': 'error', 'msg': '插件扫描失败：$e'});
+    // 失败也要收尾，避免扫描任务悬挂导致后续扫描被 begin 打断
+    try {
+      final lib = AuraDspLib.load();
+      AuraDspLib.pluginScanEndWrap(lib, handle);
+    } catch (e2, st) {
+      swallow(e2, st);
+    }
+    reply.send({
+      'evt': 'pluginScanned',
+      'count': 0,
+      'json': '[]',
+      'aborted': true,
+    });
+  }
+}
+
 /// C2：分块扫描（异步，由 'pluginScan' 命令 fire-and-forget 启动）。
 ///
 /// 为什么不用一次性 `pluginScan`：那是一记长阻塞 FFI——快扫 ~120ms（76 个）
-/// 尚可，深扫要 LoadLibrary 每个 DLL（实测 3.6s），期间本 isolate 完全无法
-/// 让出，音频泵停摆、进度无从上报。切成小步后每步只处理少量候选，步间
-/// await 让出事件循环：音频继续跑、进度实时回传、列表边扫边长。
-///
-/// sync 消息循环里不能 await，故本函数独立存在并以事件回报结果；
-/// 完成事件 'pluginScanned' 与旧的一次性路径完全同构，UI 侧无需区分。
+/// 尚可，深扫要 LoadLibrary 每个 DLL（实测 3.6s），期间调用方完全无法
+/// 让出，音频泵停摆、进度无从上报。切成小步后进度实时回传、列表边扫边长；
+/// 2026-12-09 起步进整体在 worker isolate 执行（见 [_scanWorkerMain]），
+/// 本函数只负责派发与转发，对外事件契约与旧路径完全同构，UI 侧无需区分。
 void _scanChunked({
   required AuraDspLib lib,
   required Pointer<Void> handle,
@@ -16,73 +94,39 @@ void _scanChunked({
   required bool deep,
   required void Function(Map<String, dynamic>) send,
 }) {
-  // 深扫每步 1 个（单次 LoadLibrary 可能几十毫秒）；快扫每步 8 个
-  // （PE 版本资源读取是纯 I/O，很快）。
-  const quickBatch = 8;
-  const deepBatch = 1;
-  final batchSize = deep ? deepBatch : quickBatch;
-
-  () async {
-    try {
-      var candidateTotal =
-          AuraDspLib.pluginScanBeginWrap(lib, handle, dir: dir, deep: deep);
-      send({
-        'evt': 'pluginScanProgress',
-        'done': 0,
-        'total': candidateTotal,
-        'found': 0,
-      });
-
-      var guard = 0;
-      var processed = 0;
-      var aborted = false;
-      while (true) {
-        final stepped =
-            AuraDspLib.pluginScanStepWrap(lib, handle, maxItems: batchSize);
-        if (stepped <= 0) {
-          // 引擎侧 0 = 扫描任务不存在/中断（含宿主进程超时被杀）。
-          // 与「候选全部处理完」区分：后者 processed 已达 total。
-          if (candidateTotal > 0 && processed < candidateTotal) aborted = true;
-          break;
-        }
-        processed += stepped;
-        final pr = AuraDspLib.pluginScanProgressWrap(lib, handle);
-        final total = pr.total < 0 ? candidateTotal : pr.total;
-        if (total > 0) candidateTotal = total;
-        send({
-          'evt': 'pluginScanProgress',
-          'done': pr.processed,
-          'total': total,
-          'found': lib.pluginGetCount(handle),
-        });
-        // 让出事件循环：音频泵与未决命令得以推进（C3 同根因）。
-        await Future<void>.delayed(Duration.zero);
-        // 防御：候选数为 0 或引擎异常时避免死循环
-        if (++guard > 20000) break;
+  final port = ReceivePort();
+  var finished = false;
+  port.listen((dynamic msg) {
+    if (msg is Map) {
+      final m = msg.cast<String, dynamic>();
+      send(m);
+      if (m['evt'] == 'pluginScanned') {
+        finished = true;
+        port.close();
       }
-
-      final totalCount = AuraDspLib.pluginScanEndWrap(lib, handle);
-      final allJson = AuraDspLib.pluginGetAllJson(lib, handle);
-      send({
-        'evt': 'pluginScanned',
-        'count': totalCount,
-        'json': allJson,
-        if (aborted) 'aborted': true,
-      });
-    } catch (e) {
-      send({'evt': 'error', 'msg': '插件扫描失败：$e'});
-      // 失败也要收尾，避免扫描任务悬挂导致后续扫描被 begin 打断
-      try {
-        AuraDspLib.pluginScanEndWrap(lib, handle);
-      } catch (e, st) { swallow(e, st); }
-      send({
-        'evt': 'pluginScanned',
-        'count': 0,
-        'json': '[]',
-        'aborted': true,
-      });
     }
-  }();
+  });
+  Isolate.spawn(
+    _scanWorkerMain,
+    [port.sendPort, handle.address, dir, deep],
+  ).then((_) {}, onError: (Object e) {
+    // worker 起不来：按扫描失败同口径收尾（error + aborted 完成事件）。
+    if (finished) return;
+    finished = true;
+    port.close();
+    send({'evt': 'error', 'msg': '插件扫描失败：$e'});
+    try {
+      AuraDspLib.pluginScanEndWrap(lib, handle);
+    } catch (e2, st) {
+      swallow(e2, st);
+    }
+    send({
+      'evt': 'pluginScanned',
+      'count': 0,
+      'json': '[]',
+      'aborted': true,
+    });
+  });
 }
 
 /// C3：异步挂载。

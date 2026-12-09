@@ -23,6 +23,102 @@ final class PaSampleSpec extends Struct {
   external int channels;
 }
 
+// pa_channel_position_t（pulse/channelmap.h）中本项目用到的位置。
+const paPosFrontLeft = 1;
+const paPosFrontRight = 2;
+const paPosFrontCenter = 3;
+const paPosRearLeft = 5;
+const paPosRearRight = 6;
+const paPosLfe = 7;
+const paPosSideLeft = 10;
+const paPosSideRight = 11;
+
+/// pa_channel_map（pulse/channelmap.h）：uint8 channels + int32 map[32]。
+final class PaChannelMap extends Struct {
+  @Uint8()
+  external int channels;
+
+  @Array(32)
+  external Array<Int32> map;
+}
+
+/// 引擎声道序（engine/chain/channel_map.h）在各宽度下的 PA 位置表：
+/// 2=FL,FR；4=FL,FR,BL,BR；6=FL,FR,C,LFE,SL,SR；
+/// 8=FL,FR,C,LFE,SL,SR,BL,BR。PA 默认 7.1 序把 BL/BR 放在
+/// 5/6 位，与引擎序不一致——开流必须显式传本表（LNX-REV-04），
+/// 否则侧环绕与后环绕互换出声。
+const engineChannelPositions = <int, List<int>>{
+  2: [paPosFrontLeft, paPosFrontRight],
+  4: [paPosFrontLeft, paPosFrontRight, paPosRearLeft, paPosRearRight],
+  6: [
+    paPosFrontLeft,
+    paPosFrontRight,
+    paPosFrontCenter,
+    paPosLfe,
+    paPosSideLeft,
+    paPosSideRight,
+  ],
+  8: [
+    paPosFrontLeft,
+    paPosFrontRight,
+    paPosFrontCenter,
+    paPosLfe,
+    paPosSideLeft,
+    paPosSideRight,
+    paPosRearLeft,
+    paPosRearRight,
+  ],
+};
+
+/// 引擎序位置的 PA 名称表（与 [engineChannelPositions] 同序同宽）：
+/// module-null-sink 的 channel_map 模块参数只认名称串，建虚拟 sink
+/// 时用它把 sink 布局钉成引擎序（数值位置与名称必须逐位对应，
+/// 改一处必须同改另一处）。
+const engineChannelPositionNames = <int, List<String>>{
+  2: ['front-left', 'front-right'],
+  4: ['front-left', 'front-right', 'rear-left', 'rear-right'],
+  6: [
+    'front-left',
+    'front-right',
+    'front-center',
+    'lfe',
+    'side-left',
+    'side-right',
+  ],
+  8: [
+    'front-left',
+    'front-right',
+    'front-center',
+    'lfe',
+    'side-left',
+    'side-right',
+    'rear-left',
+    'rear-right',
+  ],
+};
+
+/// 宽度归一到引擎合法集 {2,4,6,8}（其余按 2，与全仓钳制口径一致）。
+int normEngineChannels(int channels) =>
+    (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
+
+/// [channels] 宽的 channel_map 模块参数值（逗号分隔的 PA 位置名，
+/// 引擎序）；2 声道返回空串（调用方据此省略参数、保持历史行为）。
+String engineChannelMapArg(int channels) {
+  final ch = normEngineChannels(channels);
+  if (ch <= 2) return '';
+  return engineChannelPositionNames[ch]!.join(',');
+}
+
+/// 把引擎序位置表填入原生 pa_channel_map。
+void fillEngineChannelMap(Pointer<PaChannelMap> out, int channels) {
+  final positions =
+      engineChannelPositions[channels] ?? engineChannelPositions[2]!;
+  out.ref.channels = positions.length;
+  for (var i = 0; i < positions.length; i++) {
+    out.ref.map[i] = positions[i];
+  }
+}
+
 /// pa_buffer_attr（pulse/def.h）。字段以 0xFFFFFFFF(-1) 表示服务端默认。
 final class PaBufferAttr extends Struct {
   @Uint32()

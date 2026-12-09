@@ -8,7 +8,7 @@ extension PluginManagerEvents on PluginManager {
   /// 旧文案把 rc/slot 抛给用户却永远只能显示 "rc=0"，等于什么都没说。
   String _describeLoadFailure(String path) {
     final name = path.split(RegExp(r'[\\/]')).last;
-    if (!File(path).existsSync()) {
+    if (!pluginPathExists(path)) {
       return '插件文件不存在或已被移动：$name。'
           '请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。';
     }
@@ -102,6 +102,38 @@ extension PluginManagerEvents on PluginManager {
       _parseStatusJsonForSlot(slot, rawStatus);
       _notify();
     }
+  }
+
+  /// PLUG-ISO-1：隔离编辑器子进程崩溃后的登记（模式取插件名，
+  /// 无名时退路径 stem，与 _autoRegisterFromCrashJournal 同口径）。
+  void _registerEditorCrash(PluginHostStatus status) {
+    final meta = status.plugin;
+    String? pattern;
+    if (meta != null && meta.name.trim().isNotEmpty) {
+      pattern = meta.name.trim();
+    } else if (meta != null && meta.path.trim().isNotEmpty) {
+      final stem = meta.path.trim().split(RegExp(r'[\\/]')).last;
+      final dot = stem.lastIndexOf('.');
+      pattern = dot > 0 ? stem.substring(0, dot) : stem;
+    }
+    if (pattern == null || pattern.isEmpty) return;
+    final lp = pattern.toLowerCase();
+    var changed = false;
+    if (!_openQuarantine.any((e) => e.toLowerCase() == lp)) {
+      _openQuarantine.add(lp);
+      changed = true;
+    }
+    if (!_closeQuarantine.any((e) => e.toLowerCase() == lp)) {
+      _closeQuarantine.add(lp);
+      changed = true;
+    }
+    if (changed) {
+      _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
+      _sendQuarantineToEngine();
+    }
+    _lastNotice =
+        '插件「${meta?.name ?? pattern}」的隔离编辑器进程已崩溃'
+        '（音频不受影响），已登记隔离名单。';
   }
 
   void onPluginSlotBypass(int slot, bool bypass, dynamic rawStatus) {
@@ -275,6 +307,12 @@ extension PluginManagerEvents on PluginManager {
         ));
       }
       _slotStatuses[slot] = status;
+      // PLUG-ISO-1：隔离编辑器子进程崩溃（引擎一次性标志，读后清）。
+      // 主实例与音频不受影响；把该插件登记进 open+close 名单，与
+      // journal 认领同一套登记，下次继续走隔离并启用特殊卸载。
+      if (map['editorCrash'] == true) {
+        _registerEditorCrash(status);
+      }
       // 引擎回读确认旁路到位 → 解除在途标记（与请求值一致才算到位）。
       // 调用方（onPluginSlotBypass/onPluginSlotStatus 等）随后 notifyListeners。
       final pending = _slotBypassPending[slot];

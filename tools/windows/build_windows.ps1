@@ -89,24 +89,34 @@ $EnvSanitizer = Join-Path $ProjectRoot "tools\bin\win_env_sanitize.py"
 # MSYS 的路径转换吃掉斜杠（变成 `m:8`），MSBuild 随即报 MSB1008。
 $BuildJobs = 8
 
-# 清理**本仓库构建树**相关的残留 MSBuild/cmake 进程。
-# 上一轮构建若被超时/中断杀掉，其 MSBuild 子进程会存活并持有构建树锁；
-# 同一轮构建里前一个 MSBuild 目标也可能残留未退出。
-# 后果都一样：下一个 MSBuild 目标在同一步骤上"挂起"——无输出、无报错，
-# 只能靠超时收场，并留下新的孤儿进程，形成自我延续的死循环。
-# 判定依据是命令行里是否引用本仓库路径，不误伤 Visual Studio 等无关进程。
+# 清理残留构建进程（2026-12-08 修复自杀式竞态）。
+#
+# 病史：旧实现用 `Get-CimInstance Win32_Process` 枚举所有进程的命令行，
+# 匹配"命令行含本仓库路径"的 MSBuild/cmake/cl/link/mspdbsrv 并 kill。
+# 两个致命问题：
+#   1) 在本宿主环境里 `Get-CimInstance` 会挂起（无输出、无异常），导致
+#      Invoke-Clean 在 START 之后永远走不到 END，整条流水线每次 10 分钟
+#      超时。trace 日志里只有 START 没有 END 就是证据。
+#   2) 即便 CIM 可用，"命令行含本仓库路径"也会匹配到**本次构建自己刚
+#      启动的** cmake/cl/link，形成自己杀自己的竞态。
+#
+# 新实现只做两件安全的事：
+#   - 不碰 cmake/cl/link/MSBuild——它们是短命进程，残留概率极低，
+#     误杀代价却是整轮构建失败；真有残留时由下一次构建的自然超时兜底。
+#   - 只清理 mspdbsrv.exe：它是 MSBuild 的常驻节点服务，唯一会跨构建
+#     存活、且重启完全无害的进程。用 Get-Process（不走 WMI）枚举，
+#     并加超时保护，杜绝再次挂起。
 function Stop-StaleBuildProcesses {
-    $pattern = [regex]::Escape($ProjectRoot)
-    $stale = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.Name -in @("MSBuild.exe", "cmake.exe", "cl.exe", "link.exe", "mspdbsrv.exe") -and
-            $_.CommandLine -and $_.CommandLine -match $pattern
-        })
-    foreach ($p in $stale) {
-        Write-Host ("  -> 清理残留构建进程: {0} (PID {1})" -f $p.Name, $p.ProcessId) -ForegroundColor DarkYellow
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    try {
+        $jobs = @(Get-Process -Name "mspdbsrv" -ErrorAction SilentlyContinue |
+            Where-Object { $_.StartTime -lt $BuildStartedAt.AddMinutes(-5) })
+        foreach ($p in $jobs) {
+            Write-Host ("  -> 清理残留 mspdbsrv (PID {0})" -f $p.Id) -ForegroundColor DarkYellow
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        }
+    } catch {
+        Write-Host "  -> 跳过进程清理（枚举失败：$($_.Exception.Message)）" -ForegroundColor DarkYellow
     }
-    if ($stale.Count -gt 0) { Start-Sleep -Seconds 2 }
 }
 
 function Invoke-Clean {
@@ -531,55 +541,24 @@ else {
     Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
 }
 
-# projectM 桥（可选件）：环境变量 AURADSP_PROJECTM_SDK 指向
-# libprojectM 安装 SDK 时，构建桥并把 auradsp_projectm_bridge.dll
-# 与 projectM-4.dll 放进 staging 根（与主程序同目录，符合 DLL
-# 落点规矩），MilkDrop 原生渲染随包可用。SDK 缺失或构建失败时
-# 仅警告跳过——App 无桥时自动回落程序化样式，不阻断发行。
-$PmSdk = $env:AURADSP_PROJECTM_SDK
-if ($PmSdk -and (Test-Path (Join-Path $PmSdk "lib\projectM-4.lib"))) {
-    Write-Host "  构建 projectM 桥 (SDK: $PmSdk)..."
-    $PmSrc = Join-Path $ProjectRoot "core\desktop\visualizer\projectm_bridge"
-    $PmBuild = Join-Path $ProjectRoot "build\projectm-bridge"
-    $PmBridgeDll = Join-Path $PmBuild "Release\auradsp_projectm_bridge.dll"
-    # Freshness guard: the build tree persists across runs, so a
-    # failed build would otherwise leave a previous DLL in place
-    # and Test-Path below would stage it as this run's product
-    # (the repo's known stale-staging accident pattern). Delete
-    # the target first and check BOTH cmake exit codes.
-    if (Test-Path $PmBridgeDll) { Remove-Item $PmBridgeDll -Force }
-    $PmBuildRc = 1
-    cmake -S $PmSrc -B $PmBuild -G "Visual Studio 18 2026" -A x64 -DAURADSP_BUILD_PROJECTM_BRIDGE=ON -DAURADSP_PROJECTM_ROOT=$PmSdk | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        cmake --build $PmBuild --config Release -j 4 | Out-Null
-        $PmBuildRc = $LASTEXITCODE
-    }
-    $PmCoreDll = Join-Path $PmSdk "bin\projectM-4.dll"
-    if ($PmBuildRc -eq 0 -and (Test-Path $PmBridgeDll) -and (Test-Path $PmCoreDll)) {
-        Copy-Item $PmBridgeDll $DistPortable -Force
-        Copy-Item $PmCoreDll $DistPortable -Force
-        # 落地核对：复制后必须真的在 dist 里，否则等于"以为打了、其实没打"。
-        $PmStagedBridge = Join-Path $DistPortable "auradsp_projectm_bridge.dll"
-        $PmStagedCore = Join-Path $DistPortable "projectM-4.dll"
-        if ((Test-Path $PmStagedBridge) -and (Test-Path $PmStagedCore)) {
-            Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
-        }
-        else {
-            Write-Host "  -> 错误: projectM 桥复制后未见于 dist (bridge=$(Test-Path $PmStagedBridge) core=$(Test-Path $PmStagedCore))，MilkDrop 将回落程序化样式" -ForegroundColor Red
-        }
-    }
-    else {
-        Write-Host "  -> 警告: projectM 桥构建未产出 (cmake.rc=$PmBuildRc bridge=$(Test-Path $PmBridgeDll) core=$(Test-Path $PmCoreDll))，包内无 MilkDrop 原生渲染" -ForegroundColor DarkYellow
-    }
+# projectM 桥（发行必需件，PM-NORM-1）：编排归 installer/packkit——
+# packkit/windows/projectm.py 自 vendor 源码构建 libprojectM SDK
+# 并构建桥、把桥对落进 staging。失败即 throw 中止构建，不再有
+# 「未设环境变量就跳过、包里没有 MilkDrop 也照常发行」的降级
+# 路径（规范见 installer/docs/07 §8.5）。
+# 先清 staging 里的旧桥对，防上一轮产物冒充本轮（老事故口径）。
+foreach ($f in @("auradsp_projectm_bridge.dll", "projectM-4.dll", "projectM-3.dll")) {
+    $stale = Join-Path $DistPortable $f
+    if (Test-Path $stale) { Remove-Item $stale -Force }
 }
-else {
-    if (-not $PmSdk) {
-        Write-Host "  -> 跳过 projectM 桥: 未设置 AURADSP_PROJECTM_SDK，MilkDrop 将回落程序化样式" -ForegroundColor DarkYellow
-    }
-    else {
-        Write-Host "  -> 跳过 projectM 桥: SDK 缺少 lib\projectM-4.lib (SDK=$PmSdk)" -ForegroundColor DarkYellow
-    }
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw "projectM 构建需要 python，未找到——发行必需件，中止构建"
 }
+python "$ProjectRoot\installer\packkit\windows\projectm.py" $DistPortable
+if ($LASTEXITCODE -ne 0) {
+    throw "projectM 构建失败（发行必需件）——查上方 [projectm] 输出，中止构建"
+}
+Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
 # 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起

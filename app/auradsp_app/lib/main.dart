@@ -5,7 +5,7 @@
  * AppModel 创建音频 isolate；UI 仅消费状态与发命令，不触 RT 路径。
  */
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher, FrameTiming;
+import 'dart:ui' show PlatformDispatcher, FrameTiming, FramePhase;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
@@ -99,26 +99,46 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       var buildUs = 0.0;
       var rasterUs = 0.0;
       var jank = 0;
+
+      // 真实窗口跨度（2026-12-07 实测修正）：addTimingsCallback 的批次
+      // 由引擎决定，**不保证恰好 500ms**。原来按 n/0.5 算 fps，于是出现
+      // 「124 fps 在 500ms 窗口里塞了 62 帧、却记录 1047ms 工作量」这种
+      // 物理上不可能的数——真正的问题是那批其实跨了 ~1 秒。
+      // 用首末帧的 vsync 时间戳差才是窗口真实长度。
+      final firstVsync = batch.first.timestampInMicroseconds(
+        FramePhase.vsyncStart,
+      );
+      final lastVsync = batch.last.timestampInMicroseconds(
+        FramePhase.vsyncStart,
+      );
+      final spanUs = lastVsync > firstVsync ? lastVsync - firstVsync : 0;
+      final spanMs = spanUs > 0 ? spanUs / 1000.0 : 500.0;
+
+      // 本批的刷新预算：相邻帧平均间隔。据此判定"这一帧是否超预算"，
+      // 而不是拿 60Hz 的 16.7ms 去卡 124Hz 的屏。
+      final frameGapUs = batch.length > 1
+          ? spanUs / (batch.length - 1)
+          : 16700.0;
+      final budgetUs = frameGapUs > 0 && frameGapUs < 16700.0
+          ? frameGapUs
+          : 16700.0;
+
       for (final t in batch) {
         buildUs += t.buildDuration.inMicroseconds.toDouble();
         rasterUs += t.rasterDuration.inMicroseconds.toDouble();
-        // 卡顿判定用「build + raster」，**不含 vsync 等待**（2026-12-07 实测修正）。
-        //
-        // totalSpan 从 vsync 信号开始算，空闲等下一帧的时间全算进去了：
-        // 144Hz 屏上 500ms 窗口录到 48 帧（fps=96）却报 39 帧 jank，
-        // 数学上不可能——那不是卡，是屏刷新率高于 60Hz 时的正常等待。
-        // 真实卡顿是「这一帧的工作量超过了它的预算」。
+        // 卡顿判定用「build + raster」，不含 vsync 等待——等下一帧的空闲
+        // 不是卡顿。真实卡顿是「这一帧的工作量超过了它的预算」。
         final workUs =
             t.buildDuration.inMicroseconds + t.rasterDuration.inMicroseconds;
-        if (workUs > 16700) jank++;
+        if (workUs > budgetUs) jank++;
       }
       final n = batch.length.toDouble();
       DebugTrace.instance.frameSample(
-        fps: n / 0.5,
+        fps: n / (spanMs / 1000.0),
         buildMs: buildUs / n / 1000.0,
         rasterMs: rasterUs / n / 1000.0,
         jankFrames: jank,
-        windowMs: 500,
+        windowMs: spanMs.round(),
         route: _perfRoute,
       );
     });

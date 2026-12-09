@@ -104,7 +104,7 @@ abstract final class MilkdropLibrary {
   static String labelFor(String? path, Iterable<MilkdropPreset> presets) {
     if (path == null || path.isEmpty) return '';
     for (final preset in presets) {
-      if (preset.filePath == path) return preset.name;
+      if (preset.matchesReference(path)) return preset.name;
     }
     // 旧会话恢复的 builtin:id 不在扫描表内（表里是真实文件路径），
     // 但仍要显示声明名，而不是把伪路径原样上屏。

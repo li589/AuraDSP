@@ -164,6 +164,9 @@ void main() {
           'linuxAudioBackend': 'alsa',
           'alsaOutputDevice': 'hw:1,0',
           'alsaCaptureDevice': 'hw:2,0',
+          // LNX-REV-02 新增键：默认 ''（跟随系统默认），哨兵取
+          // 一个 sink 名形态值。
+          'linuxOutputSink': 'sentinel-sink',
           'channelsCountMode': 1,
           'channelsCount': 8,
           // audioMode=asio 的构造默认是 pipeline；这里取另一个合法值。

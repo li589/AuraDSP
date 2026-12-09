@@ -57,6 +57,7 @@ EXPORTS
     auradsp_plugin_get_num_slots
     auradsp_plugin_probe
     auradsp_plugin_set_editor_quarantine_list
+    auradsp_plugin_set_editor_isolation_list
     auradsp_probe_component
     auradsp_probe_component_with_resource
     auradsp_probe_component_current

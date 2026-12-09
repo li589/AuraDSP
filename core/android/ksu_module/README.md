@@ -31,14 +31,15 @@ attach 验证（app_process 反射，工具见实施记录 S3）：`createEffect
 
 ```bash
 python core/android/ksu_module/build_module.py
-# 产出 core/android/ksu_module/out/auradsp_effect_v*_code*.zip（.so 打包时 strip）
+# 产出 core/android/ksu_module/out/AuaraDSP_Engine_v*.zip（.so 打包时 strip）
+# 版本走独立线（首版 0.1.0），见 docs/10-架构/版本双线规范-2026-12-08.md
 ```
 
 ## 安装 / 卸载
 
 ```bash
-adb push core/android/ksu_module/out/auradsp_effect_v*.zip /data/local/tmp/
-su -c 'ksud module install /data/local/tmp/auradsp_effect_v*.zip'
+adb push core/android/ksu_module/out/AuaraDSP_Engine_v*.zip /data/local/tmp/
+su -c 'ksud module install /data/local/tmp/AuaraDSP_Engine_v*.zip'
 # 重启生效
 
 # 卸载（运行时挂载随之消失，重启彻底恢复 stock 音频）

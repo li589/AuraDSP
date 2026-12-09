@@ -19,6 +19,7 @@ import 'package:flutter/material.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
+import '../engine/audio_out/pulse_context.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
@@ -530,12 +531,17 @@ class AppModel extends ChangeNotifier {
   // 'vaio-missing'，state_audio_modes.dart 消费）：调用方据此
   // 选提示文案，成功时清零。扩展不能声明字段，故落主类。
   String? captureBlockReason;
-  // S5a（ADR-012 D-5）：Linux 三模式状态（isolate 的 linuxstatus 事件回推，
+  // S5a（ADR-012 D-5）：Linux 两模式状态（isolate 的 linuxstatus 事件回推，
   // 设置页据此渲染可用性与提示，不拿它当错误态）。
   bool linuxCaptureActive = false;
   bool linuxVirtualSink = false;
   bool linuxDriverLoaded = false;
   String linuxModeNote = '';
+  /// 默认 sink 的真实声道数（2/4/6/8；2026-12-08 补线）。0 = 尚未探测到
+  /// （首启早于首次 linuxstatus），此时能力计算返回 null、由泵的 devCh
+  /// 喂入。它同时是输出流协商宽度的状态侧真值，供声道卡与模式卡展示
+  /// 「系统当前给的是几声道」——此前 Linux 完全无处查看该事实。
+  int linuxDefaultSinkChannels = 0;
   // Batch 1 (B1-T4)：非本地音频设备输出平台（Android）后端状态，避免借用
   // wasapiError 展示误导性的 WASAPI 报错。
   String androidBackendState = '';
@@ -703,6 +709,13 @@ class AppModel extends ChangeNotifier {
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
   String linuxCaptureSource = '';
+  // 输出设备选择器数据源（LNX-REV-02，linuxstatus 探测回推）：
+  // 全 sink 名单、各自声道宽度与人类可读描述；虚拟 sink 名供
+  // UI 排除（选它作输出会构成反馈环）。
+  List<String> linuxSinks = const [];
+  Map<String, int> linuxSinkChannels = const {};
+  Map<String, String> linuxSinkDescriptions = const {};
+  String linuxVirtualSinkName = '';
   Map<String, dynamic> vaioInfo = {};
   Map<String, dynamic> vaioDetectInfo = {};
 
@@ -2250,6 +2263,9 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // LNX-REV-03：退出前先卸 Linux 虚拟 sink（同步 PA 清理，
+    // 赶在进程结束前完成；内部自吞异常）。
+    unloadLinuxVirtualSinkOnExit();
     _rootEffectOpGen++;
     _systemFxOpGen++;
     _captureOpGen++;

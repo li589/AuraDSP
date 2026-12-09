@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/debug/debug_trace.dart';
 import '../../../core/design.dart';
+import '../../../core/ui_helpers.dart' show l10nOf;
 import '../../../core/nav.dart';
 import '../../../core/state.dart';
 import '../../../core/theme.dart';
@@ -27,89 +29,92 @@ import '../plugins/milkdrop_builtins.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'visualizer_db_scale.dart';
 
-/// 画笔包装：数据驱动风格（频谱柱/示波器/相位仪）不挂时间监听，
-/// 只在频谱帧重建时重绘（~20fps）；时间驱动风格（脉动星云/赛博网络/
-/// 流体/龙卷风/MilkDrop/GPU 着色器）挂时间轴，由视口缓存同一份画笔实例。
+/// 单层合成画笔（2026-12-08 第三轮内存修复）。
 ///
-/// 2026-10-31 内存优化：旧实现每帧 `build(time)` 新建一个画笔，Path /
-/// Paint / Shader 等 Skia 原生对象只能等 GC finalizer 回收；在核显上还会
-/// 让光栅线程落后、GPU 表面排队（实测可视化页可涨到 2GB+）。
-/// 动态层画笔：只承载随时间/频谱变化的主视效（频谱柱、波形、粒子等）。
+/// 把「风格基底 backdrop → 氛围 → 网格 → 主视效」四类内容在**同一个
+/// paint 调用**里按顺序画完，整个视口只保留**一个** CustomPaint。
 ///
-/// 2026-11-06（P2-1）：静态内容（烘焙氛围位图 + 网格基底）已上移到
-/// [_StaticLayerPainter] 的独立缓存层，本层 `willChange: true`——
-/// 它每帧都变，不应让光栅缓存保留全屏离屏层；由于静态内容在**另一个**
-/// RepaintBoundary 里，这里的 willChange 不会让静态层缓存失效。
-class _CompositeVisualizerPainter extends CustomPainter {
-  final CustomPainter mainPainter;
-  final ValueListenable<double>? mainTime;
-
-  _CompositeVisualizerPainter({required this.mainPainter, this.mainTime})
-    : super(
-        repaint: mainTime == null
-            ? mainPainter
-            : Listenable.merge([mainTime, mainPainter]),
-      );
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mt = mainTime;
-    final mp = mainPainter;
-    if (mt != null && mp is VisualizerTimeAware) {
-      (mp as VisualizerTimeAware).setVisualizerTime(mt.value);
-    }
-    mp.paint(canvas, size);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CompositeVisualizerPainter oldDelegate) {
-    if (oldDelegate.mainPainter != mainPainter) return true;
-    return mainTime == null;
-  }
-}
-
-/// 静态层画笔：风格基底 + 矢量氛围层（10 Hz 独立节流） + 网格基底。
-/// 三者都与高频音频柱无关（基底只在风格/调色板变化时重建，氛围层 10 Hz 慢动，
-/// 网格只在风格/调色板变化时重建），因此本层允许光栅缓存（`willChange: false`），
-/// 避免 30 Hz 动态层把它一起拖入每帧重绘。
-/// 彻底废除旧版 picture.toImage 异步烘焙位图导致的每秒 10 次大纹理创建与显存雪崩（节省 50~75MB VRAM）。
-class _StaticLayerPainter extends CustomPainter {
-  final CustomPainter? ambience;
-  final ValueListenable<double>? ambienceTime;
-  final CustomPainter? grid;
-
-  /// 风格自带的静态基底（如龙卷风的暗场/渐晕）。
+/// 为什么必须合并：实测把风格按层数排列后，内存与层数严格线性相关——
+///
+/// | 风格 | CustomPaint 层数 | WorkingSet |
+/// |---|---|---|
+/// | 流体动力学 | 1 | 约 370 MB |
+/// | 极光/霓虹隧道/极坐标谐波 | 1 | 500–530 MB |
+/// | 龙卷风/星云流 | 2（backdrop + 主） | 770–810 MB |
+/// | 赛博网格/脉冲星云 | 2（氛围 + 主） | 1000–1400 MB |
+/// | 频谱柱/示波器/相位仪 | 3（网格 + 氛围 + 主） | 1300–1900 MB |
+///
+/// 每多一层 `CustomPaint` 就多一个 `RenderCustomPaint`，Impeller 为其建立
+/// 独立的绘制目标并反复重建，代价约 300–400 MB（一张 2042×1294 的 MSAA 4×
+/// surface 是 40 MB，多份轮转即达数百 MB）。此前按「静态/氛围/主视效」拆三层
+/// 的思路方向反了：拆分层数对**光栅缓存**有利，但对 Impeller 的离屏目标是
+/// 净负担。合并后视觉输出完全等价（绘制顺序不变），层数恒为 1。
+///
+/// 注意：这里不再依赖任何 RepaintBoundary。视口内零 boundary、单层画笔是
+/// 2026-12-08 三轮实测后的最终定论。
+class _SingleLayerPainter extends CustomPainter {
+  /// 风格自带基底（龙卷风暗场 / 星云渐晕），首先绘制。
   final CustomPainter? backdrop;
 
-  _StaticLayerPainter({
-    this.ambience,
-    this.ambienceTime,
-    this.grid,
+  /// 星点与光晕氛围层，独立时间轴（10 Hz 节流）。
+  final CustomPainter? ambience;
+
+  /// 矢量网格（频谱 dB / 示波器分度 / 相位仪极坐标）。
+  final CustomPainter? grid;
+
+  /// 主视效画笔。
+  final CustomPainter main;
+
+  /// 主视效的时间轴（数据驱动风格为 null）。
+  final ValueListenable<double>? mainTime;
+  final ValueListenable<double> ambienceTime;
+
+  _SingleLayerPainter({
+    required this.main,
+    required this.ambienceTime,
+    this.mainTime,
     this.backdrop,
-  }) : super(repaint: ambienceTime);
+    this.ambience,
+    this.grid,
+  }) : super(
+         // 两个时间轴任一 tick 都触发本层重绘；主视效若不自带 repaint
+         // 也要靠 mainPainter 自身变化驱动。
+         repaint: mainTime == null
+             ? Listenable.merge([ambienceTime, main])
+             : Listenable.merge([ambienceTime, mainTime, main]),
+       );
 
   @override
   void paint(Canvas canvas, Size size) {
+    // 绘制顺序与拆分前的三层完全一致：底 → 顶。
     final b = backdrop;
     if (b != null) b.paint(canvas, size);
+
     final a = ambience;
     if (a != null) {
-      final at = ambienceTime;
-      if (at != null && a is VisualizerTimeAware) {
-        (a as VisualizerTimeAware).setVisualizerTime(at.value);
+      final t = ambienceTime.value;
+      if (a is VisualizerTimeAware) {
+        (a as VisualizerTimeAware).setVisualizerTime(t);
       }
       a.paint(canvas, size);
     }
+
     final g = grid;
     if (g != null) g.paint(canvas, size);
+
+    final mt = mainTime;
+    if (mt != null && main is VisualizerTimeAware) {
+      (main as VisualizerTimeAware).setVisualizerTime(mt.value);
+    }
+    main.paint(canvas, size);
   }
 
   @override
-  bool shouldRepaint(covariant _StaticLayerPainter oldDelegate) =>
+  bool shouldRepaint(covariant _SingleLayerPainter oldDelegate) =>
+      oldDelegate.main != main ||
+      oldDelegate.backdrop != backdrop ||
       oldDelegate.ambience != ambience ||
-      oldDelegate.ambienceTime != ambienceTime ||
-      oldDelegate.grid != grid ||
-      oldDelegate.backdrop != backdrop;
+      oldDelegate.grid != grid;
 }
 
 /// 视效主舞台活跃渲染画布视口
@@ -216,6 +221,10 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   bool _pmInitInFlight = false;
   DateTime? _pmInitFailedAt;
   String? _pmLoadedPath;
+
+  /// 本次实际交给原生层的真实文件路径（与配置里的持久化值可能
+  /// 不同：可移植引用解析后、或存量死路径愈合后的落点）。
+  String? _pmEffectivePath;
   ProjectMPresetSelectionController? _pmPresetSelection;
   final ValueNotifier<PresetSelection> _pmSelectionState =
       ValueNotifier<PresetSelection>(const PresetSelection());
@@ -227,13 +236,16 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   );
 
   List<double> _synthesizePcmFromWaveform() {
-    final wl = widget.waveformSynth.waveL;
-    final wr = widget.waveformSynth.waveR;
-    const count = WaveformSynthesizer.pointCount;
-    for (var i = 0; i < count; i++) {
-      _synthPcmBuffer[i * 2] = wl[i].clamp(-1.0, 1.0);
-      _synthPcmBuffer[i * 2 + 1] = wr[i].clamp(-1.0, 1.0);
-    }
+    // 2026-12-08：改用合成器的连续 PCM 时间轴，而不是直接复制屏幕波形。
+    //
+    // 旧实现把 waveL/waveR（单周期空间快照）整块当 PCM 喂给 projectM。
+    // 那是一个"横向姿态曲线"，首尾只是视觉上相接，作为音频流每帧重复
+    // 播放会呈现为一段固定波形在循环——用户实报的"原始波形动画一直在
+    // 循环放"正是这个。fillPcm 沿独立时间轴连续推进，块间相位无缝。
+    widget.waveformSynth.fillPcm(
+      _synthPcmBuffer,
+      WaveformSynthesizer.pointCount,
+    );
     return _synthPcmBuffer;
   }
 
@@ -313,6 +325,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
               // A fresh native instance holds its default preset; any
               // previously recorded load belongs to the old instance.
               _pmLoadedPath = null;
+              _pmEffectivePath = null;
               _pmPresetSelection?.reset();
               _setProjectmActive(true, bridge: bridge);
               _pmLoadCurrentPreset();
@@ -383,6 +396,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (path == null || path.isEmpty) {
       _pmPresetSelection?.clear();
       _pmLoadedPath = null;
+      _pmEffectivePath = null;
       return;
     }
     // 内置预设先解析落盘路径（桥只接真实文件）；尚未落盘时本
@@ -393,13 +407,37 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
       unawaited(MilkdropBuiltinStaging.ensureStaged());
       return;
     }
+    // 存量路径自愈（加载侧）：解析出的文件不存在、且路径形态能
+    // 确认是内置脚本的旧绝对路径时（典型：旧版存下的 AppImage
+    // 临时挂载目录路径），按相对尾段在当前落盘根重新解析；解析
+    // 不到就安静跳过（不 select、不记失败），绝不拿死路径去撞
+    // 原生层报 -3。页面库扫描完成后会把配置回写成可移植引用，
+    // 此后走正常解析路径。无法确认是内置形态的路径（用户文件等）
+    // 维持原行为：照常交给桥判定成败。
+    var effective = resolved;
+    if (!MilkdropPreset.isBuiltinPath(effective) &&
+        !File(effective).existsSync()) {
+      final rel = MilkdropPreset.builtinRelTail(effective);
+      if (rel != null) {
+        final healed = MilkdropPreset.resolveFilePath('builtin:$rel');
+        if (!MilkdropPreset.isBuiltinPath(healed) &&
+            File(healed).existsSync()) {
+          effective = healed;
+        } else {
+          _pmPresetSelection?.clear();
+          _pmLoadedPath = null;
+          _pmEffectivePath = null;
+          return;
+        }
+      }
+    }
     final currentController = _pmPresetSelection;
     final currentSelection = currentController?.selection.value;
     if (path == _pmLoadedPath &&
         currentController != null &&
-        currentSelection?.requestedPath == resolved &&
+        currentSelection?.requestedPath == effective &&
         currentSelection?.status == PresetSelectionStatus.ready &&
-        currentController.confirmedPath == resolved) {
+        currentController.confirmedPath == effective) {
       return;
     }
     var controller = currentController;
@@ -414,7 +452,8 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     // The native parser owns preset file IO and metadata parsing. Passing a
     // lightweight path reference keeps the 33 ms tick nonblocking; the
     // procedural fallback painter still parses metadata separately if needed.
-    controller.select(MilkdropPreset(name: resolved, filePath: resolved));
+    _pmEffectivePath = effective;
+    controller.select(MilkdropPreset(name: effective, filePath: effective));
   }
 
   void _onPmPresetSelection() {
@@ -424,15 +463,19 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (state.status != PresetSelectionStatus.ready) return;
     final requested = widget.config.milkdropPresetPath;
     if (requested == null || requested.isEmpty) return;
-    if (MilkdropPreset.resolveFilePath(requested) == state.requestedPath) {
+    if (MilkdropPreset.resolveFilePath(requested) == state.requestedPath ||
+        state.requestedPath == _pmEffectivePath) {
       // This is the only write point: request acceptance alone never marks a
       // preset loaded; native current-path readback must confirm it first.
+      // _pmEffectivePath covers the healed case (stale persisted path
+      // re-resolved to the current builtin file for this launch).
       _pmLoadedPath = requested;
     }
   }
 
   void _disposePresetSelection() {
     _pmLoadedPath = null;
+    _pmEffectivePath = null;
     final controller = _pmPresetSelection;
     if (controller == null) return;
     controller.selection.removeListener(_onPmPresetSelection);
@@ -639,45 +682,30 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
             : null;
         final backdropPainter = _backdropFor();
 
-        final bool hasStaticLayer =
-            usesAmbience || gridPainter != null || backdropPainter != null;
-
-        // 两层分工：静态层（矢量氛围 + 网格基底，允许光栅缓存）在下，
-        // 动态层（主视效，willChange 不缓存）在上，层间互不影响缓存命中。
+        // 单层绘制（2026-12-08 第三轮修复）：
+        // 基底 backdrop → 氛围 → 网格 → 主视效 全部在同一个 paint 里按序画完，
+        // 整个视口**只有一个 CustomPaint**。
+        //
+        // 三轮实测的结论演进：
+        //   1. 动态层挂 RepaintBoundary → 1450MB（每层一张 40MB MSAA target）
+        //   2. 拆三层、去 boundary     → 频谱/示波器/相位仪反升至 1.5GB
+        //   3. 合并为单层              → 本轮目标
+        // 数据规律：内存与 CustomPaint 层数严格线性相关，每多一层 +300~400MB
+        //（流体 1 层 370MB / 龙卷风 2 层 770MB / 频谱 3 层 1500MB）。
+        // 说明 Impeller 会为每个 RenderCustomPaint 建立并反复重建离屏目标。
+        // 因此正确方向不是"分层缓存"，而是"合并成一层、零 boundary"。
         final paintLayer = LayoutBuilder(
           builder: (context, constraints) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (hasStaticLayer)
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      isComplex: true,
-                      willChange: false,
-                      painter: _StaticLayerPainter(
-                        ambience: ambiencePainter,
-                        ambienceTime: usesAmbience ? _ambienceTime : null,
-                        grid: gridPainter,
-                        backdrop: backdropPainter,
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                RepaintBoundary(
-                  child: CustomPaint(
-                    // 主内容每帧都在变：显式告知光栅缓存不要为它保留离屏层，
-                    // 否则 30 Hz 变化的全屏 Picture 会在 GPU 侧持续占住大块 Shared 内存。
-                    willChange: true,
-                    painter: _CompositeVisualizerPainter(
-                      mainPainter: delegate,
-                      mainTime: delegate is VisualizerTimeAware
-                          ? widget.time
-                          : null,
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ],
+            return CustomPaint(
+              painter: _SingleLayerPainter(
+                main: delegate,
+                mainTime: delegate is VisualizerTimeAware ? widget.time : null,
+                ambienceTime: _ambienceTime,
+                backdrop: backdropPainter,
+                ambience: ambiencePainter,
+                grid: gridPainter,
+              ),
+              child: const SizedBox.expand(),
             );
           },
         );
@@ -759,7 +787,10 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
                           const SizedBox(width: AuraSpace.sm),
                           Expanded(
                             child: Text(
-                              error,
+                              // 原生层错误原文（如 Native preset load
+                              // failed (-3)）只进 DebugTrace，不直接
+                              // 给用户看；横幅统一用友好文案。
+                              l10nOf(context).visualizerPresetLoadFailed,
                               style: TextStyle(color: scheme.onErrorContainer),
                             ),
                           ),

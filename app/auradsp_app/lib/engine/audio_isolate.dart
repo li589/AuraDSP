@@ -21,12 +21,14 @@ import 'auradsp_ffi.dart';
 import 'audio_out/audio_out.dart';
 import 'audio_out/audio_out_factory.dart';
 import 'audio_out/audio_out_wasapi.dart' show WasapiOut;
+import 'audio_out/audio_out_linux.dart' show PulseAudioOut;
 import 'audio_out/audio_in_wasapi.dart';
 import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
 import 'audio_out/audio_in_linux.dart';
 import 'audio_out/out_recovery.dart';
 import 'audio_out/pulse_context.dart';
+import 'audio_out/pulse_simple_ffi.dart';
 import 'audio_vbridge.dart';
 import 'audio_abridge.dart';
 import 'audio_vaio_bridge.dart';
@@ -142,6 +144,63 @@ const int _kPluginSlots = 4;
     malloc.free(pPath);
   }
 }
+
+/// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
+/// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
+/// 时可达秒级），直接在音频 isolate 的事件循环上执行会冻住音频泵 →
+/// 设备欠载 → 用户听到的「加载/开 UI 时卡顿」。本函数在一次性 worker
+/// isolate 里执行同一批 FFI：引擎句柄按地址传入（原生侧调用自带同步，
+/// 多线程进入安全；重活本就落在引擎控制/泵线程），结果以可发送的
+/// Map 回传。音频 isolate 只 await 结果，事件循环全程让给泵。
+Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
+  try {
+    final l = AuraDspLib.load();
+    final h = Pointer<Void>.fromAddress(args['handle'] as int);
+    final slot = (args['slot'] as int?) ?? 0;
+    switch (args['op'] as String) {
+      case 'probe':
+        final r = probePluginPath(l, h, args['path'] as String);
+        return {'ok': r.ok, 'plugins': r.plugins, 'err': r.err};
+      case 'showEditor':
+        return {
+          'rc': AuraDspLib.pluginSlotShowEditorWrap(
+            l,
+            h,
+            slot,
+            title: (args['title'] as String?) ?? '',
+          ),
+        };
+      case 'closeEditor':
+        return {'rc': AuraDspLib.pluginSlotCloseEditorWrap(l, h, slot)};
+      case 'savePreset':
+        return {
+          'rc': AuraDspLib.pluginSlotSavePresetWrap(
+            l,
+            h,
+            slot,
+            args['path'] as String,
+          ),
+        };
+      case 'loadPreset':
+        final rc = AuraDspLib.pluginSlotLoadPresetWrap(
+          l,
+          h,
+          slot,
+          args['path'] as String,
+        );
+        return {
+          'rc': rc,
+          'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+        };
+    }
+    return {'err': 'unknown-op'};
+  } catch (e) {
+    return {'err': 'worker-exception: $e'};
+  }
+}
+
+Future<Map<String, Object?>> _pluginFfiOffThread(Map<String, Object?> args) =>
+    Isolate.run(() => _pluginFfiWorker(args));
 
 void audioIsolateMain(Map<String, dynamic> cfg) {
   // 日志按 isolate 分文件（debug_log.dart 文件头 2026-11-10 更正）：
@@ -369,13 +428,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 未选中的桥全程不 load；同一时刻只有一个后端出声（互斥见 stopOtherBridges）。
   final BridgeManager bridgeManager = BridgeManager();
 
-  // S5a（ADR-012 D-5）：Linux 三模式管线（virtual/driver 的采集侧组建）。
+  // S5a（ADR-012 D-5）：Linux 两模式管线（virtual/driver 的采集侧组建）。
   // 非 Linux 平台永不被命令触达，构造零副作用。
   final linuxModes = LinuxModeController(
     getSource: () => source,
     setSource: (s) => source = s,
     send: send,
     deviceRate: () => audioOut?.sampleRate ?? 48000,
+    engineChannels: () => engineChCount,
     alsaExpert: _cfgStr(cfg, 'linuxAudioBackend', 'pulse') == 'alsa',
     alsaCaptureDevice: _cfgStr(cfg, 'alsaCaptureDevice', ''),
   );
@@ -541,6 +601,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     capabilityCh = ch;
     dbgLog('channels capability -> $ch (user=$userChCount)');
     redispatchChannels();
+  }
+
+  /// Linux 输出流宽跟随（2026-12-09 7.1 走带实测）：Pulse 输出
+  /// 流在打开时静态绑定宽度，引擎工作宽变化后只重派参数改不了
+  /// 流宽——实测引擎已按 8 声道处理、输出流却停在 6 声道，
+  /// BL/BR 在出口被截断。命令路径（setParam channels.count /
+  /// chcap）在工作宽落定后调用本方法：流宽不符即按工作宽重开。
+  /// Pulse 流宽是自选值而非设备事实，向真实设备的适配由 PA
+  /// 服务端重混完成；ALSA 专家路径与 Windows 不触达。
+  void followPulseOutputWidth() {
+    final out = audioOut;
+    if (out is! PulseAudioOut) return;
+    if (out.channels == engineChCount) return;
+    try {
+      out.reopen(channels: engineChCount);
+    } catch (e, st) {
+      swallow(e, st);
+      dbgLog('PULSE output width follow failed: $e');
+    }
   }
 
   /* ---- 第四十四轮 S4：测试源波形/传输（桥渲染 + 文件缓存） ---- */
@@ -1233,12 +1312,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     'apotarget',
   };
 
-  fromMain.listen((raw) {
+  fromMain.listen((raw) async {
     final m = raw as Map;
     if (vizProducerCommands.contains(m['cmd'])) {
       // 与下方生产者拆装同一次 isolate 回调原子生效；Timer 只能在命令
       // 之间运行，旧泵不可能在代际提前更新后盖出新代际帧。
       vizGeneration = (m['generation'] as num?)?.toInt() ?? vizGeneration;
+    }
+    if (m['cmd'] == 'pluginSlotLoad' && lib != null && handle != null) {
+      // 加载预检离线程（2026-12-09 ③）：probePluginPath 是同步宿主往返，
+      // 在事件循环上跑会冻住音频泵。先在 worker isolate 里跑完，结果塞
+      // 回命令图，case 内优先消费（缺失时仍回落同步预检，保持语义）。
+      try {
+        final r = await _pluginFfiOffThread({
+          'op': 'probe',
+          'handle': handle.address,
+          'path': m['path'] as String,
+        });
+        m['_probeOk'] = r['ok'];
+        m['_probePlugins'] = r['plugins'];
+        m['_probeErr'] = r['err'];
+      } catch (e) {
+        m['_probeOk'] = false;
+        m['_probePlugins'] = const <dynamic>[];
+        m['_probeErr'] = 'probe-exception: $e';
+      }
     }
     // 命令轨迹（采样）：完整命令流对排障有用，但每帧一条会淹没日志
     if (logCmd.shouldLog) {
@@ -1271,6 +1369,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           );
           if (isCount && rc == Status.ok) {
             engineChCount = dispatchValue.toInt();
+          }
+          if (isCount) {
+            // Linux virtual 宽度跟随：工作宽变化时虚拟 sink 与采集
+            // 整管线重建（命令路径调用，非泵内；控制器内部对
+            // 非 virtual/未建成/同宽恒无操作，Windows 侧永不触达）。
+            linuxModes.onEngineChannelsChanged();
+            // 输出流宽同步跟随（2026-12-09）：流宽不符即重开，
+            // 否则引擎多声道在出口被旧流宽截断。
+            followPulseOutputWidth();
           }
           // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
           // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
@@ -1979,6 +2086,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (windowsCapture.active) {
             windowsCapture.detach(restoreSaved: false);
           }
+          // Linux 同口径（2026-12-09，测试源走当下选择）：采集
+          // 在挂时先让位给用户源，停止后按当前模式自动恢复。
+          if (PlatformProfile.isLinux && kind != 'stop') {
+            linuxModes.userSourceStarted();
+          }
           switch (kind) {
             case 'stop':
               source = null;
@@ -2030,6 +2142,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
               }
               break;
+          }
+          if (PlatformProfile.isLinux && kind == 'stop') {
+            linuxModes.userSourceStopped();
           }
           final fs0 = source is FileSource ? source as FileSource : null;
           send({
@@ -2099,11 +2214,29 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
           break;
         case 'linuxmode':
-          // ADR-012 D-5：Linux 三模式切换（组建/拆除采集管线）。
-          linuxModes.applyMode(m['mode'] as String? ?? 'system');
+          // ADR-012 D-5：Linux 两模式切换（组建/拆除采集管线）。
+          linuxModes.applyMode(m['mode'] as String? ?? 'virtual');
           break;
         case 'linuxstatus':
           linuxModes.reportStatus();
+          break;
+        case 'linuxreopen':
+          // LNX-REV-01/05：默认 sink 或其声道布局运行时变化 →
+          // 重开 Pulse 输出流跟随（旧流静态绑定旧 sink/旧宽，
+          // 只重派能力值会被泵以旧流宽盖回）。仅 Pulse 后端有
+          // 此语义；ALSA 专家路径的设备由用户配置管理，不跟随。
+          // 失败只记日志：流已关时泵的写错通道接管降级/自愈。
+          if (PlatformProfile.isLinux && audioOut is PulseAudioOut) {
+            try {
+              (audioOut as PulseAudioOut).reopen(
+                channels: (m['sinkCh'] as num?)?.toInt(),
+                device: m['device'] as String?,
+              );
+            } catch (e, st) {
+              swallow(e, st);
+              dbgLog('PULSE reopen failed: $e');
+            }
+          }
           break;
         case 'capturemode':
           // 全接线 W2：本地捕获链组建/拆除（管线 WASAPI 输入+
@@ -2296,6 +2429,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // （sysapo 选中端点的 mix 声道数）；能力变化重派生效
           // 声道数（自动回退/回升）。
           updateCapabilityCh((m['ch'] as num?)?.toInt() ?? 8);
+          // 能力重派可能改了工作宽：Linux virtual sink 同步跟随。
+          linuxModes.onEngineChannelsChanged();
+          // 输出流宽同步跟随（2026-12-09，同 setParam 路径）。
+          followPulseOutputWidth();
           break;
         case 'enginevalues':
           {
@@ -2575,7 +2712,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
              * 同一个 id 选择规则。 */
             final l = lib;
             final h = handle;
-            final probe = (l != null && h != null)
+            // 预检结果优先消费 listen 入口在 worker isolate 预跑的那份；
+            // 没有预跑结果（引擎未就绪等）才回落同步预检。
+            final probe = (m['_probeOk'] is bool)
+                ? (
+                    ok: m['_probeOk'] as bool,
+                    plugins:
+                        (m['_probePlugins'] as List?)?.cast<dynamic>() ??
+                        const <dynamic>[],
+                    err: (m['_probeErr'] as String?) ?? '',
+                  )
+                : (l != null && h != null)
                 ? probePluginPath(l, h, path)
                 : (
                     ok: false,
@@ -2757,6 +2904,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
+        case 'setEditorIsolationList':
+          {
+            // PLUG-ISO-1：隔离名单（open∪close 并集）推给引擎，命中
+            // 插件的编辑器改走子宿主隔离会话。
+            if (lib != null) {
+              final patterns = (m['patterns'] as String?) ?? '';
+              final p = patterns.toNativeUtf8();
+              try {
+                lib.pluginSetEditorIsolationList(p);
+              } finally {
+                malloc.free(p);
+              }
+            }
+            break;
+          }
         case 'pluginSlotUnload':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
@@ -2904,18 +3066,33 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotShowEditorWrap(
-                lib,
-                handle,
-                slot,
-                title: title,
+              // 离线程（2026-12-09 ③）：编辑器创建是数百 ms 级同步调用，
+              // 在事件循环上跑会冻住音频泵。结果事件在 worker 完成时回发。
+              final hAddr = handle.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'showEditor',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'title': title,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotEditorResult',
+                    'slot': slot,
+                    'action': 'show',
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: showEditor offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotEditorResult',
+                      'slot': slot,
+                      'action': 'show',
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'show',
-                'rc': rc,
-              });
             }
             break;
           }
@@ -2934,17 +3111,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotCloseEditorWrap(
-                lib,
-                handle,
-                slot,
+              // 离线程（2026-12-09 ③）：同 showEditor，关闭走 worker。
+              final hAddr = handle.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'closeEditor',
+                  'handle': hAddr,
+                  'slot': slot,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotEditorResult',
+                    'slot': slot,
+                    'action': 'close',
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: closeEditor offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotEditorResult',
+                      'slot': slot,
+                      'action': 'close',
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'close',
-                'rc': rc,
-              });
             }
             break;
           }
@@ -3063,18 +3254,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                lib,
-                handle,
-                slot,
-                path,
+              // 离线程（2026-12-09 ③）：状态抓取慢时不冻音频泵。
+              final hAddr = handle.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'savePreset',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'path': path,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotPresetSaved',
+                    'slot': slot,
+                    'path': path,
+                    'rc': (r['rc'] as int?) ?? 0,
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: savePreset offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotPresetSaved',
+                      'slot': slot,
+                      'path': path,
+                      'rc': 0,
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotPresetSaved',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-              });
             }
             break;
           }
@@ -3107,19 +3312,34 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotLoadPresetWrap(
-                lib,
-                handle,
-                slot,
-                path,
+              // 离线程（2026-12-09 ③）：状态应用+回读都走 worker。
+              final hAddr = handle.address;
+              unawaited(
+                _pluginFfiOffThread({
+                  'op': 'loadPreset',
+                  'handle': hAddr,
+                  'slot': slot,
+                  'path': path,
+                }).then(
+                  (r) => send({
+                    'evt': 'pluginSlotPresetLoaded',
+                    'slot': slot,
+                    'path': path,
+                    'rc': (r['rc'] as int?) ?? 0,
+                    'status': (r['status'] as String?) ?? '{}',
+                  }),
+                  onError: (Object e) {
+                    dbgLog('plugin: loadPreset offthread failed: $e');
+                    send({
+                      'evt': 'pluginSlotPresetLoaded',
+                      'slot': slot,
+                      'path': path,
+                      'rc': 0,
+                      'status': '{}',
+                    });
+                  },
+                ),
               );
-              send({
-                'evt': 'pluginSlotPresetLoaded',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-                'status': AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot),
-              });
             }
             break;
           }
@@ -3153,6 +3373,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         audioOut = createAudioOut(
           linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
           alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
+          linuxSink: _cfgStr(cfg, 'linuxOutputSink', ''),
+          // 2026-12-08：Linux 输出流按状态层能力宽协商。此前恒 2，
+          // 7.1 文件被当立体声设备折掉、只有前两声道有电平。
+          requestedChannels: _cfgInt(cfg, 'channelsCapability', 0),
         )?..init(requestedSampleRate: requestedRate > 0 ? requestedRate : null);
       } catch (e) {
         audioOut = null;
@@ -3664,7 +3888,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final devCh = w.channels;
           // 第四十二轮 S1：本地输出设备声道能力喂给钳制器（手动
           // 模式下引擎声道数自动回退到设备能力内，变化才重派）。
-          updateCapabilityCh(devCh);
+          // 2026-12-09 修订：PulseAudioOut 的流宽是自选值（随引擎
+          // 宽跟随重开），把它回喂能力会形成自锁——旧流宽盖回新
+          // 能力（LNX-REV-01 已在重开路径定过此病，7.1 走带实测
+          // 输出流被钳死 6ch）。只有真实设备事实（WASAPI 协商宽 /
+          // ALSA 硬件接受宽）才喂钳制器；Pulse 的能力由状态层
+          // chcap（显式选定 sink）或缺省不钳提供。
+          if (w is! PulseAudioOut) updateCapabilityCh(devCh);
           final fs = source is FileSource ? source as FileSource : null;
           final rawMulti = source is RawMultichannelSource
               ? (source as RawMultichannelSource)
@@ -3972,6 +4202,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           swallow(e, st);
         }
         bridgeManager.clearActive(b);
+      }
+      // LNX-REV-03：Linux 模式控制器收尾（拆采集 + 卸载虚拟
+      // sink）。此前 dispose 无任何调用点：isolate 停止后
+      // auradsp_virtual 模块留驻 PA 服务端成幽灵设备。此处是
+      // 优雅停止（重启/关停命令）的必经之路；App 硬退出另由
+      // 主 isolate 在 AppModel.dispose 里同名清理兜底。
+      if (PlatformProfile.isLinux) {
+        try {
+          linuxModes.dispose();
+        } catch (e, st) {
+          swallow(e, st);
+        }
       }
       audioOut?.stop();
     } catch (e, st) {

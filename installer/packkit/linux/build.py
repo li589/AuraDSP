@@ -1,9 +1,13 @@
 """`--build`：从干净拉取到 bundle 就绪（原 pack.sh 52–61 行）。
 
-四步固定顺序，每步都可能因环境缺件失败，因此逐条给出可执行的修复提示：
+固定顺序，每步都可能因环境缺件失败，因此逐条给出可执行的修复提示：
 
   cmake 预设 linux-x64（-DAURADSP_BUILD_HOST_X86=ON，32 位桥是发行必需）
     → cmake --build linux-x64-release
+    → libprojectM SDK（缺失时本模块自 vendor 源码构建，PM-NORM-1：
+      编排归 packkit，不再经 tools/ 脚本）
+    → projectM 桥独立构建（照 Windows build_windows.ps1 的独立
+      configure 口径，产物 build/projectm-bridge-linux/）
     → flutter build linux --release --no-tree-shake-icons
     → tools/sync_artifacts.py（把引擎 .so 与双宿主同步进 bundle/lib）
 
@@ -18,6 +22,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -34,6 +39,85 @@ def _run(cmd: list[str], cwd: Path, what: str) -> None:
         raise die(f"{what} 失败（rc={r.returncode}）")
 
 
+# projectM 桥接线（PM-LNX-1，2026-12-08）：SDK 与桥构建目录都在
+# build/ 下（.gitignore 覆盖），布局与 Windows 侧
+# build/projectm-sdk/windows-x64-msvc + build/projectm-bridge 对位。
+PM_SDK_INSTALL = ROOT / "build" / "projectm-sdk" / "linux-x64" / "install"
+PM_BRIDGE_SRC = ROOT / "core" / "desktop" / "visualizer" / "projectm_bridge"
+PM_BRIDGE_BUILD = ROOT / "build" / "projectm-bridge-linux"
+PM_BRIDGE_SO = PM_BRIDGE_BUILD / "auradsp_projectm_bridge.so"
+
+
+# libprojectM 构建选项（与 Android 静态构建的特性口径对齐）：
+# 共享库、桌面 GL（非 GLES）、playlist 关、内置 GLM 与
+# projectM-eval（不依赖系统包），安装布局 lib/ 钉死以便桥的
+# find_library 定位。SDK 唯一来源 vendor/libprojectm（PM-NORM-1）。
+_PM_SDK_CMAKE_OPTS = [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=ON",
+    "-DENABLE_GLES=OFF",
+    "-DENABLE_PLAYLIST=OFF",
+    "-DENABLE_SYSTEM_GLM=OFF",
+    "-DENABLE_SYSTEM_PROJECTM_EVAL=OFF",
+    "-DENABLE_DEBUG_POSTFIX=OFF",
+    "-DBUILD_TESTING=OFF",
+    "-DBUILD_DOCS=OFF",
+    "-DENABLE_CXX_INTERFACE=OFF",
+    "-DENABLE_VERBOSE_LOGGING=OFF",
+    "-DCMAKE_INSTALL_LIBDIR=lib",
+]
+
+
+def _build_pm_sdk() -> None:
+    """自 vendor 源码构建 libprojectM SDK（原 tools/linux 脚本迁入）。
+
+    产物：build/projectm-sdk/linux-x64/install（与 Windows SDK 同
+    布局）。构建后自检头文件与共享库在位，缺一即 die。
+    """
+    src = ROOT / "vendor" / "libprojectm" / "source"
+    build_dir = ROOT / "build" / "projectm-sdk" / "linux-x64" / "build"
+    _run(["cmake", "-S", str(src), "-B", str(build_dir),
+          f"-DCMAKE_INSTALL_PREFIX={PM_SDK_INSTALL}", *_PM_SDK_CMAKE_OPTS],
+         ROOT, "libprojectM SDK configure")
+    _run(["cmake", "--build", str(build_dir), "-j", str(os.cpu_count() or 4)],
+         ROOT, "libprojectM SDK")
+    _run(["cmake", "--install", str(build_dir)], ROOT, "libprojectM SDK install")
+    if not (PM_SDK_INSTALL / "include" / "projectM-4" / "core.h").exists():
+        raise die(f"libprojectM SDK 安装后头文件缺失: {PM_SDK_INSTALL}/include/projectM-4/core.h")
+    if not (PM_SDK_INSTALL / "lib" / "libprojectM-4.so").exists():
+        raise die(f"libprojectM SDK 安装后共享库缺失: {PM_SDK_INSTALL}/lib/libprojectM-4.so")
+
+
+def _build_projectm() -> None:
+    """确保 libprojectM SDK 在位并构建 projectM 桥。
+
+    SDK 缺失时从 vendor 源码现编（无网络依赖，失败即中止）；桥照
+    Windows 范式独立 configure——桥 CMake 只认
+    AURADSP_PROJECTM_ROOT 下的 include/ 与 lib/。桥是发行必需件
+    （bundle 门禁同口径），构建失败或产物缺失直接 die，不降级。
+    """
+    sdk_lib = PM_SDK_INSTALL / "lib" / "libprojectM-4.so"
+    if not sdk_lib.exists():
+        _build_pm_sdk()
+    if not (PM_SDK_INSTALL / "include" / "projectM-4" / "core.h").exists():
+        raise die(f"libprojectM SDK 头文件缺失: {PM_SDK_INSTALL}/include/projectM-4/core.h")
+    # RUNPATH 必须钉 $ORIGIN：桥与 libprojectM 在 bundle lib/ 同目录
+    # 并置，不钉时 CMake 会把 SDK 安装目录的绝对路径写进构建 rpath，
+    # 产物在本机能跑、到用户机器找不到 libprojectM-4.so.4（P4 审计
+    # 实测踩中）。BUILD_WITH_INSTALL_RPATH 让原地产物直接带安装 rpath。
+    _run(["cmake", "-S", str(PM_BRIDGE_SRC), "-B", str(PM_BRIDGE_BUILD),
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+          "-DCMAKE_INSTALL_RPATH=$ORIGIN",
+          "-DAURADSP_BUILD_PROJECTM_BRIDGE=ON",
+          f"-DAURADSP_PROJECTM_ROOT={PM_SDK_INSTALL}"],
+         ROOT, "projectM bridge configure")
+    _run(["cmake", "--build", str(PM_BRIDGE_BUILD), "-j", str(os.cpu_count() or 4)],
+         ROOT, "projectM bridge")
+    if not PM_BRIDGE_SO.exists():
+        raise die(f"projectM 桥构建未产出: {PM_BRIDGE_SO}")
+
+
 def build_linux() -> None:
     if shutil.which("flutter") is None:
         raise die("找不到 flutter（先安装 Flutter 并加入 PATH）")
@@ -43,6 +127,7 @@ def build_linux() -> None:
     _run(["cmake", "--preset", "linux-x64", "-DAURADSP_BUILD_HOST_X86=ON"],
          ROOT, "configure")
     _run(["cmake", "--build", "--preset", "linux-x64-release"], ROOT, "engine")
+    _build_projectm()
     _run(["flutter", "build", "linux", "--release", "--no-tree-shake-icons"],
          APP_DIR, "flutter bundle")
 

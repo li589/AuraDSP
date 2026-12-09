@@ -30,6 +30,14 @@ namespace auradsp {
 constexpr UINT_PTR kSizeSettleTimerId = 0x4143;  // 与 Win32 版同值
 constexpr UINT_PTR kEditorIdleTimerId = 0x4144;  // 与 Win32 版同值
 
+// 编辑器存活查询（状态轮询专用）：绝不阻塞。POSIX 垫片的窗口表
+// 全局锁可被 GUI 分发/插件回调占用，阻塞查询会把音频 isolate 的
+// 状态轮询拖死（2026-12-09 死锁定罪）；争用时按在册回答。
+// Win32 版即 IsWindow 本身（系统调用、无全局锁）。
+inline bool isWindowAliveNonBlocking(HWND hwnd) {
+    return guiX11IsWindowAlive(hwnd);
+}
+
 // UTF-8 ↔ UTF-32（Linux wchar_t）逐码点转换。
 inline std::wstring utf8ToWide(const std::string& utf8) {
     std::wstring out;

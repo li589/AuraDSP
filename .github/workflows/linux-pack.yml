@@ -78,6 +78,10 @@ jobs:
           cp /bin/true "$B/lib/libauradsp_engine.so"
           cp /bin/true "$B/lib/plugin_host_x64"
           cp /bin/true "$B/lib/plugin_host_x86"
+          # PM-LNX-1：bundle 门禁新增 projectM 桥与核心库为必需件，
+          # fake bundle 同步补两件占位（与真包同布局）。
+          cp /bin/true "$B/lib/auradsp_projectm_bridge.so"
+          cp /bin/true "$B/lib/libprojectM-4.so.4"
           printf '{"files":[]}\n' > "$B/data/placeholder.json"
           printf '{}\n' > "$B/resources/manifest.json"
           printf 'x\n' > "$B/defaults/manifest.json"

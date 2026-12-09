@@ -1,5 +1,6 @@
 #include "clap_metadata.h"
 
+#include "module_entry_session.h"
 #include "platform/port/module.h"
 #include "plugin_metadata_util.h"
 #include "win32_util.h"
@@ -121,7 +122,14 @@ bool queryClapMetadata(const std::string& bundlePath,
     try {
         auto entry = reinterpret_cast<const clap_plugin_entry_t*>(
             platform::module_symbol(module, "clap_entry"));
-        if (entry && entry->init && entry->init(bundlePath.c_str())) {
+        // 模块级入口会话存活时（同进程已有该模块的实例），工厂已被会话
+        // init 就绪：探针只读描述符，绝不能自行 init/deinit——deinit 会
+        // 把工厂永久作废、毒化存活实例所属模块（见
+        // module_entry_session.h）。无会话时维持自有 init/deinit 配对。
+        const bool sessionLive = moduleEntrySessions().hasLiveSession(
+            normalizeModuleKey(wpath));
+        if (entry && entry->init &&
+            (sessionLive || entry->init(bundlePath.c_str()))) {
             auto factory = reinterpret_cast<const clap_plugin_factory_t*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
             if (factory && factory->get_plugin_count) {
                 uint32_t count = factory->get_plugin_count(factory);
@@ -138,7 +146,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                     success = true;
                 }
             }
-            if (entry->deinit) entry->deinit();
+            if (!sessionLive && entry->deinit) entry->deinit();
         }
     } catch (...) {
         success = false;

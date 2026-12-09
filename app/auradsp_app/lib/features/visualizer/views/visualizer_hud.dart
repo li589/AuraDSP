@@ -210,7 +210,10 @@ class _VisualizerHudState extends State<VisualizerHud> {
           preset: preset,
           isSelected:
               widget.config.style == VisualizerStyle.projectM &&
-              ((widget.config.milkdropPresetPath == preset.filePath) ||
+              (((widget.config.milkdropPresetPath?.isNotEmpty ?? false) &&
+                      preset.matchesReference(
+                        widget.config.milkdropPresetPath!,
+                      )) ||
                   (widget.config.milkdropPresetPath == null &&
                       first != null &&
                       preset == first)),

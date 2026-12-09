@@ -16,6 +16,8 @@ wrapper 转发到本脚本）。语义与 PS1 版严格一致：
       engine.dll -> windows-drivers/out/Release（驱动工具同目录加载）
     Linux 真源：
       core/desktop/linux/out/Release          libauradsp_engine.so
+      build/projectm-bridge-linux             auradsp_projectm_bridge.so
+      build/projectm-sdk/linux-x64/install/lib libprojectM-4.so.4
     Linux 消费端：
       test/、app/auradsp_app/build/linux/x64/release/bundle/lib、
       dist/AuraDSP-Linux-x64
@@ -75,6 +77,14 @@ def platform_layout():
             (engine_src, "libauradsp_engine.so"),
             (engine_src, "plugin_host_x64"),
             (engine_src, "plugin_host_x86"),
+            # projectM 桥与核心库（PM-LNX-1）：桥由 packkit/linux
+            # 构建链独立产出于 build/projectm-bridge-linux，核心库
+            # 取 SDK 安装份的 SONAME 名（源为符号链接，copy2 跟随
+            # 落成真实文件，与 DT_NEEDED 一致）。
+            (ROOT / "build/projectm-bridge-linux",
+             "auradsp_projectm_bridge.so"),
+            (ROOT / "build/projectm-sdk/linux-x64/install/lib",
+             "libprojectM-4.so.4"),
         ]
         targets = [
             ROOT / "test",

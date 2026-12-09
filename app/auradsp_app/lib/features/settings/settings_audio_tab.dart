@@ -434,7 +434,8 @@ Widget _channelCard(BuildContext context, AppModel model,
   );
 }
 
-/// Linux 三模式直选卡（ADR-012 D-5）：system / virtual / driver。
+/// Linux 两模式直选卡（ADR-012 D-5）：virtual / driver
+/// （system 于 2026-12-09 业主裁定取消）。
 /// 提示文案由纯决策 linuxModeHintId 收敛（打磨二期）：
 /// isolate 的具体失败 note（linuxModeNote，此前只存不用）优先渲染，
 /// 其次是默认输出=虚拟 sink 的反馈告警，其余派生提示（驱动缺失 /
@@ -473,7 +474,6 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
         const SizedBox(height: AuraSpace.xs),
         AuraSegmented<String>(
           segments: [
-            AuraSegment('system', l.linuxModeSystem),
             AuraSegment('virtual', l.linuxModeVirtual),
             AuraSegment('driver', l.linuxModeDriver),
           ],
@@ -484,6 +484,14 @@ Widget _linuxModeCard(BuildContext context, AppModel model) {
           const SizedBox(height: AuraSpace.sm),
           Text(note, style: labelOf(p, size: 12, color: p.textDim)),
         ],
+        // 声道说明（2026-12-08）：Linux 两模式都受系统默认输出布局约束，
+        // 这里把「系统给的是几声道」摆到明面，并给出改法——此前用户只能
+        // 猜「是不是 App 只支持 2.0」。
+        const SizedBox(height: AuraSpace.sm),
+        Text(
+          l.linuxSinkChannelsHint,
+          style: labelOf(p, size: 11, color: p.textDim),
+        ),
       ],
     ),
   );
@@ -506,14 +514,49 @@ class _AndroidModeCard extends StatefulWidget {
 
 class _AndroidModeCardState extends State<_AndroidModeCard> {
   late String _family;
+  late String _lastAudioMode;
 
   AppModel get model => widget.model;
 
   @override
   void initState() {
     super.initState();
-    _family = AndroidProcessingMode.fromId(model.audioMode)?.family ??
+    _lastAudioMode = model.audioMode;
+    _family = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
         AndroidProcessingMode.familyRootless;
+    model.addListener(_onModelChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AndroidModeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.model != widget.model) {
+      oldWidget.model.removeListener(_onModelChanged);
+      widget.model.addListener(_onModelChanged);
+    }
+    _syncFamilyFromModel(notify: false);
+  }
+
+  @override
+  void dispose() {
+    model.removeListener(_onModelChanged);
+    super.dispose();
+  }
+
+  void _onModelChanged() => _syncFamilyFromModel(notify: true);
+
+  void _syncFamilyFromModel({required bool notify}) {
+    if (model.audioMode == _lastAudioMode) return;
+    _lastAudioMode = model.audioMode;
+    final nextFamily = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
+        AndroidProcessingMode.familyRootless;
+    if (nextFamily != _family) {
+      if (notify && mounted) {
+        setState(() => _family = nextFamily);
+      } else {
+        _family = nextFamily;
+      }
+    }
   }
 
   void _pickFamily(String family) {
@@ -600,7 +643,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
           // 用 Wrap 两列排布：窄屏不挤，第三枚自动换到下一行。
           LayoutBuilder(
             builder: (ctx, box) {
-              final tileW = (box.maxWidth - AuraSpace.xs) / 2;
+              final tileW = math.max(0.0, (box.maxWidth - AuraSpace.xs) / 2);
               return Wrap(
                 spacing: AuraSpace.xs,
                 runSpacing: AuraSpace.xs,

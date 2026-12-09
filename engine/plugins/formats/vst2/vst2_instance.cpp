@@ -641,8 +641,9 @@ public:
     }
 
     bool isEditorOpen() const override {
+        // 状态轮询路径：必须非阻塞（同 CLAP，2026-12-09 死锁定罪）。
         return m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd &&
-               IsWindow(m_editorHwnd);
+               isWindowAliveNonBlocking(m_editorHwnd);
     }
 
     void onEditorIdle() override {

@@ -102,14 +102,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelCountHint =>
-      'Auto follows the input source and output device; or lock to 2.0 / 4.0 / 5.1 / 7.1 manually.';
+      'Auto follows your input and output devices. You can also lock it to 2.0 / 4.0 / 5.1 / 7.1.';
 
   @override
   String get channelCountAuto => 'Auto';
 
   @override
   String channelCountAutoDesc(int count) {
-    return 'Auto negotiation active · Current topology: $count ch';
+    return 'Auto-negotiating · currently $count channels';
   }
 
   @override
@@ -147,7 +147,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setNoEndpoint => 'No audio endpoint available';
 
   @override
-  String get setApoAttached => 'Attached (waiting for playback stream)';
+  String get setApoAttached => 'Attached (starts when something plays)';
 
   @override
   String get setProcessing => 'Processing...';
@@ -171,18 +171,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apoCompositeTip =>
-      'Composite slot can only be chosen before attaching; detach first to change it';
+      'The composite slot can only be chosen before attaching; detach first to change it.';
 
   @override
   String get setRefreshStatus => 'Refresh status';
 
   @override
   String get setApoSafetyNote =>
-      'Registry safety: all changes are atomically protected via HKLM\\SOFTWARE\\AuraDSP\\Child APOs plus a dual-layer disk snapshot; the original driver config is 100% restored on uninstall.';
+      'Don\'t worry: every change is snapshot-protected, and uninstalling restores your original driver setup completely.';
 
   @override
   String get apoModeHint =>
-      'Switching modes only selects the attach target; use Attach / Detach below to actually apply or remove the APO. Checking an endpoint also selects it; meters and visuals follow the selected endpoint.';
+      'Pick the target device here first, then press Attach below to actually apply it (Detach removes it). Checking a device also selects it; meters and visuals follow the selected device.';
 
   @override
   String get apoSwitchDetachTitle => 'Uninstalling System APO';
@@ -193,28 +193,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apoEngineNoteActive =>
-      'APO engine active: audio through this endpoint is processed by the AuraDSP engine in real time (the plugin chain does not run in APO mode).';
+      'Processing: sound through this device is handled by AuraDSP in real time (the plugin chain doesn\'t run in APO mode).';
 
   @override
   String apoEngineDetail(String rate, String ch, String n) {
-    return 'Engine actual: $rate Hz · $ch ch · $n params applied';
+    return 'Engine actual: $rate Hz · $ch ch · $n parameters in effect';
   }
 
   @override
   String get apoEngineNoteWaiting =>
-      'APO attached, waiting for the engine to become ready; audio passes through until then.';
+      'APO attached; the engine is still getting ready, and sound passes through until it is.';
 
   @override
   String get apoEngineNoteFault =>
-      'The APO engine faulted and fell back to pass-through automatically (system audio is unaffected). Re-attach the APO or restart the app to retry.';
+      'The engine ran into a problem and switched back to pass-through; system sound is unaffected. Attach again, or restart the app and retry.';
 
   @override
   String get apoEngineNoteLoadFailed =>
-      'APO is attached, but the engine failed to load; audio passes through. Verify the installation is complete, then re-attach or reinstall the app.';
+      'APO is attached, but the engine couldn\'t start, so sound passes through for now. Check the install is complete, then attach again or reinstall.';
 
   @override
   String setApoHeartbeat(int sr, int frames) {
-    return 'Heartbeat active ($sr Hz · $frames frames)';
+    return 'Heartbeat OK ($sr Hz · $frames frames)';
   }
 
   @override
@@ -233,7 +233,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setVaioGuardPaused =>
-      'Previous session ended unexpectedly; VAIO bridge autostart is paused (crash protection)';
+      'The last session didn\'t exit cleanly, so the VAIO bridge won\'t auto-start (crash protection)';
 
   @override
   String get setVaioStartAnyway => 'Start anyway';
@@ -257,7 +257,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setInstallDriverUacPrompt =>
-      'Requesting administrator permission; please approve the system prompt to install audio driver components...';
+      'Requesting administrator permission; please approve the system prompt to install the driver…';
 
   @override
   String get setVaioInstallOk =>
@@ -265,7 +265,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setVaioInstallUnverified =>
-      'Driver install had no effect: AuraVAIO device is still not detected (the driver cannot load while test signing is off — enable it and retry)';
+      'Installed, but no AuraVAIO device shows up — most likely test signing is off and the driver can\'t load. Turn test signing on and retry.';
 
   @override
   String get setDriverInstallFailed => 'Driver installation incomplete';
@@ -288,7 +288,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setWasapiDesc =>
-      'System-level WASAPI shared/exclusive audio engine; no extra driver required';
+      'Uses the system\'s built-in WASAPI audio engine; no extra driver needed';
 
   @override
   String get setRefreshDevice => 'Detect';
@@ -298,11 +298,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setAsioRegisterPrompt =>
-      'Requesting administrator permission to register virtual audio driver components...';
+      'Requesting administrator permission to register the virtual driver…';
 
   @override
   String get setAsioRegisterOk =>
-      'Virtual ASIO driver registered — now selectable in your DAW!';
+      'Virtual ASIO driver registered — you can now pick it in your music software';
 
   @override
   String get setAsioRegisterFailed =>
@@ -491,11 +491,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Low-latency WASAPI exclusive/shared capture from the selected hardware/virtual port';
 
   @override
-  String get ioInputLabel => 'Input endpoint';
+  String get ioInputLabel => 'Input';
 
   @override
-  String get ioVaioEndpointDesc =>
-      'AuraVAIO virtual input endpoint (Stereo / 7.1 ch)';
+  String get ioVaioEndpointDesc => 'AuraVAIO virtual input (Stereo / 7.1)';
 
   @override
   String ioVaioEndpointDescLayout(String layout) {
@@ -521,20 +520,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ioVaioGuideShort =>
-      'In system sound settings or your player, set the default output to AuraVAIO.';
+      'In system sound settings or your player, set the output to AuraVAIO.';
 
   @override
   String get ioAsioChannelLabel => 'Input channels';
 
   @override
-  String get ioAsioActive => 'DAW live injection (active)';
+  String get ioAsioActive => 'Music software connected, streaming';
 
   @override
-  String get ioAsioWait => 'Waiting for DAW connection (host off)';
+  String get ioAsioWait => 'Waiting for music software (not open yet)';
 
   @override
   String get ioAsioGuide =>
-      'In your DAW (FL Studio / Cubase / Reaper / Ableton) select \"AuraDSP Driver\" as the audio device to route project audio here.';
+      'In your music software (FL Studio / Cubase / Reaper / Ableton), pick \"AuraDSP Driver\" as the audio device and your project audio will be routed here.';
 
   @override
   String get ioModeLabel => 'Mode';
@@ -547,11 +546,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ioInputOverriddenByVaio =>
-      'Driven by the VAIO bridge chain — this input selection has no effect. Point the player\'s output at the AuraVAIO endpoint';
+      'The VAIO bridge is driving the chain right now, so this input choice has no effect. Point your player\'s output at the AuraVAIO device instead.';
 
   @override
   String get ioOnlyVirtualOutputs =>
-      'Only virtual output endpoints (no physical sound card)';
+      'Only virtual outputs (no physical sound card)';
 
   @override
   String get ioPhysicalOutput => 'Physical output';
@@ -566,7 +565,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ioProcessedFrames => 'Frames processed';
 
   @override
-  String get ioOutputLabel => 'Output endpoint';
+  String get ioOutputLabel => 'Output';
 
   @override
   String get ioAsioHwOutput => 'AuraDSP ASIO Client hardware output';
@@ -587,7 +586,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Hardware passthrough monitoring (ultra-low latency)';
 
   @override
-  String get ioAsioReadyStatus => 'Ready (waiting for driver session)';
+  String get ioAsioReadyStatus => 'Ready (waiting for a driver session)';
 
   @override
   String get catInput => 'Input';
@@ -878,22 +877,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noAvailableDevice => 'No device available';
 
   @override
-  String get vbBuses => 'VB buses (off=passthrough)';
+  String get vbBuses => 'VB buses (off = passthrough)';
 
   @override
   String get vbPluginTooltip =>
-      'Checked: mounted plugins process this bus (built-in DSP effects unaffected)';
+      'Checked = plugins process this bus (built-in effects are unaffected)';
 
   @override
   String get vbPluginLockedHint =>
-      'Plugins do not run while bus processing is off (state kept; resumes instantly)';
+      'Plugins don\'t run while this bus\'s processing is off (settings are kept; they resume the moment you turn it on)';
 
   @override
   String get vbAutoProtect => 'Auto over-budget protection';
 
   @override
   String get vbProtectHint =>
-      'Audio callback deadline is determined by the driver buffer size (e.g. 128 frames @ 48kHz = 2.7ms budget). When DSP callback duration (EMA) continuously exceeds 85% of this budget, heavy plugins are automatically narrowed to the monitored bus to prevent audio dropouts and glitches, restoring automatically when load normalizes.';
+      'Each buffer cycle leaves very little time for processing (128 frames at 48 kHz is only about 2.7 ms). If effects and plugins keep overrunning, the heavy plugins are automatically kept only on the bus you\'re monitoring and the rest pass through, to avoid crackles and dropouts; everything restores itself once the load drops.';
 
   @override
   String get vbProtectActiveTag => 'Protection Active';
@@ -1017,19 +1016,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sampleRateFollowBridge =>
-      'Bridge modes follow the VB/ASIO device; this choice is only saved as a preference (it applies after switching back to in-process mode or on the next launch)';
+      'In bridge mode the rate follows the VB / ASIO device; your choice here is saved and applies when you switch back to a normal mode or relaunch.';
 
   @override
   String get sampleRateFollowApo =>
-      'In System APO mode the sample rate follows the endpoint stream format; this is only the local-chain request value';
+      'In APO mode the device decides the rate; this sets what the local chain asks for.';
 
   @override
   String get channelsFollowApo =>
-      'In System APO mode channels follow the endpoint stream format; this setting does not affect APO processing';
+      'In APO mode the device decides the channels; this setting doesn\'t affect APO processing';
 
   @override
   String sampleRatePinnedBySystem(int rate) {
-    return 'System session: $rate Hz · set by the system session, not adjustable yet';
+    return 'The system session is running at $rate Hz, set by the system — can\'t be changed yet';
   }
 
   @override
@@ -1039,11 +1038,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelModePendingHal =>
-      'Channel mode opens up once system-level multichannel support lands';
+      'This unlocks once system-level multichannel support is ready';
 
   @override
   String sampleRatePinnedRebuilding(int rate) {
-    return 'Rebuilding the system session at the new rate… ($rate Hz)';
+    return 'Rebuilding the session at the new rate… ($rate Hz)';
   }
 
   @override
@@ -1053,25 +1052,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionReasonUnsupportedWidth =>
-      'this output format is not supported yet';
+      'this output format isn\'t supported yet';
 
   @override
-  String get sessionReasonRateOutOfRange =>
-      'the sample rate is outside the engine range';
+  String get sessionReasonRateOutOfRange => 'the sample rate is out of range';
 
   @override
-  String get sessionReasonEngineReject => 'the engine is not ready';
+  String get sessionReasonEngineReject => 'the engine isn\'t ready yet';
 
   @override
   String get sessionReasonGeometryMismatch =>
-      'the channel width cannot be changed in place';
+      'the channel count can\'t be changed in place (needs a rebuild)';
 
   @override
-  String get sessionReasonUnspecified => 'no specific reason reported';
+  String get sessionReasonUnspecified => 'no reason given';
 
   @override
   String channelWidthNotApplied(String reason) {
-    return 'Width not applied: $reason';
+    return 'Channel count didn\'t take effect: $reason';
   }
 
   @override
@@ -1264,15 +1262,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get testAsioHint =>
-      'Test signals (waveform and file) are unavailable whenever ASIO is in the chain on either side: ASIO paths do not accept software injection. Use an external source instead.';
+      'If either side is ASIO, the test signals here won\'t work (ASIO doesn\'t accept software-injected audio). Use an external source instead.';
 
   @override
   String get testSrcHint =>
-      'Signals for measurement; stopping returns to the formal source';
+      'Signals for testing; stopping returns to your normal source';
 
   @override
   String get testAndroidDirectHint =>
-      'Android direct monitoring: plays through the system player, bypassing the local effect chain. Root classic / System-wide modes still process it via system effects; Plain exclusive mutes media volume (silence is expected).';
+      'Direct listening: plays through the system player, bypassing the effect chain. In Root Classic / System Global modes it\'s still processed by system effects; in Plain Exclusive the media volume is forced to 0, so hearing nothing is normal.';
 
   @override
   String get srcMp3 => 'Open MP3 File';
@@ -1301,14 +1299,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelPhaseA =>
-      'Multichannel strategy: Matrix folds to stereo for processing, then upmixes back (LFE passes through); Discrete processes every channel independently. Binaural virtual surround takes priority when on.';
+      'How multichannel is handled: Matrix folds everything to stereo for processing, then spreads it back (the LFE channel passes through); Discrete processes every channel on its own. Binaural virtual surround wins when it\'s on.';
 
   @override
   String get upmixFill => 'Channel fill';
 
   @override
   String get upmixFillHint =>
-      'When off, stereo sources will not fill unused channels; surround sources are unaffected and LFE passes through.';
+      'When off, stereo sound won\'t fill the other channels; surround sources are unaffected, and LFE always passes through.';
 
   @override
   String meterBusScope(String bus, int ch) {
@@ -1324,11 +1322,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioMode => 'Audio Mode';
 
   @override
-  String get audioParadigm => 'Processing Paradigm';
+  String get audioParadigm => 'Processing mode';
 
   @override
   String get audioParadigmHint =>
-      'Select audio topology: Attachment Mode intercepts in-place; Pipeline Mode flows end-to-end; ASIO Mode connects pro hosts and devices';
+      'How sound gets in and gets processed: Attachment mode hooks onto a system device and processes in place; Pipeline mode takes audio in, processes it and sends it out; ASIO mode is for pro music software and interfaces.';
 
   @override
   String get paradigmAttachment => 'Attachment Mode';
@@ -1352,15 +1350,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pipelineIn => 'Input Endpoint';
 
   @override
-  String get pipelineInHint =>
-      'Select the entry point for audio into the AuraDSP core processing pipeline';
+  String get pipelineInHint => 'Where the sound comes in';
 
   @override
   String get pipelineOut => 'Output Endpoint';
 
   @override
-  String get pipelineOutHint =>
-      'Select the destination for audio processed by AuraDSP';
+  String get pipelineOutHint => 'Where the processed sound goes';
 
   @override
   String get inputWasapi => 'WASAPI Standard Mode';
@@ -1376,27 +1372,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tooltipInputWasapi =>
-      'WASAPI Standard Mode: Capture from physical microphones or loopback recording from playback devices';
+      'WASAPI: record from a microphone, or capture what\'s playing (loopback)';
 
   @override
   String get tooltipInputVaio =>
-      'AuraVAIO Virtual Input: Receive streams routed to the AuraVAIO virtual audio device';
+      'AuraVAIO virtual input: sends system or player audio to the AuraVAIO virtual device (stereo / 7.1)';
 
   @override
   String get tooltipInputAsioDriver =>
-      'Virtual ASIO: the locally registered \"AuraDSP Driver\" virtual driver, hosted by DAWs like FL Studio, Cubase and Ableton to inject audio';
+      'Virtual ASIO: the \"AuraDSP Driver\" registered on this machine, so DAWs like FL Studio, Cubase and Ableton can send audio in';
 
   @override
   String get tooltipOutputWasapi =>
-      'WASAPI Standard Output: Render audio to physical speakers, headphones, or virtual outputs';
+      'WASAPI: sends the processed sound to speakers, headphones or other outputs';
 
   @override
   String get tooltipOutputVaio =>
-      'AuraVAIO Virtual Output: Render audio to the virtual cable endpoint, with optional headphone mirror';
+      'AuraVAIO virtual output: sends sound to the virtual device, with optional headphone monitoring';
 
   @override
   String get tooltipOutputAsioClient =>
-      'AuraDSP ASIO Client: Output to external professional physical ASIO audio interfaces with ultra-low latency';
+      'ASIO Client: sends sound to an external pro ASIO interface at very low latency';
 
   @override
   String get driverLayerTitle => 'Driver Information & Controls';
@@ -1411,12 +1407,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outputLayerTitle => 'Audio Output';
 
   @override
-  String get inputDisabledNotice =>
-      'Input endpoint is disabled (audio capture paused)';
+  String get inputDisabledNotice => 'Input is off (not capturing)';
 
   @override
-  String get outputDisabledNotice =>
-      'Output endpoint is disabled (audio playback muted)';
+  String get outputDisabledNotice => 'Output is off (muted)';
 
   @override
   String get inputDeviceLabel => 'Input Device';
@@ -1425,10 +1419,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outputDeviceLabel => 'Output Device';
 
   @override
-  String get defaultInputDevice => 'System Default Device [Loopback]';
+  String get defaultInputDevice => 'System default device (loopback)';
 
   @override
-  String get defaultOutputDevice => 'System Default Output (Default Render)';
+  String get defaultOutputDevice => 'System default output';
 
   @override
   String get tagLoopback => '[Loopback]';
@@ -1440,7 +1434,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apoTargetEndpoint => 'Target Endpoint';
 
   @override
-  String get apoStatus => 'APO Status';
+  String get apoStatus => 'APO status';
 
   @override
   String get apoAttached => 'Attached';
@@ -1467,15 +1461,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioDriverChannelsHint =>
-      'Stored in the registry; applies the next time a DAW connects (driver re-created)';
+      'Saved in the registry; applies the next time music software connects';
 
   @override
   String get asioDriverChannelsSaved =>
-      'ASIO driver channel count saved; applies on the next DAW connection';
+      'Saved; applies the next time music software connects';
 
   @override
   String get asioDriverChannelsFailed =>
-      'Failed to save the ASIO driver channel count (registry write failed)';
+      'Couldn\'t save (registry write failed)';
 
   @override
   String get vaioDriverCardTitle => 'AuraVAIO Virtual Audio Driver';
@@ -1496,7 +1490,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get asioDriverActionUnregister => 'Unregister Driver';
 
   @override
-  String get engineEffectiveTitle => 'Engine effective values';
+  String get engineEffectiveTitle => 'Effective values';
 
   @override
   String get engineEffectiveHint =>
@@ -1552,11 +1546,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get virtualSinkNotice =>
-      'Processed audio is rendered into the AuraVAIO speaker endpoint and delivered through the virtual microphone (select the AuraVAIO microphone in OBS or your recorder). With local monitoring on, the same audio also plays on the physical device selected below; off means silence on this machine while delivery continues.';
+      'Processed sound goes into the AuraVAIO speaker and out through the AuraVAIO microphone (pick the AuraVAIO microphone in OBS or your recorder). With local monitoring on, the device selected below plays it too; off means silence on this machine while delivery continues.';
 
   @override
   String get virtualSinkNoticeVaioIn =>
-      'Audio played into the AuraVAIO speaker endpoint is processed and sent straight to the VAIO virtual microphone (select the AuraVAIO microphone in OBS or your recorder). With local monitoring on, the same audio also plays on the physical device selected below; off means silence on this machine while delivery continues.';
+      'Sound played into the AuraVAIO speaker is processed and sent straight to the AuraVAIO microphone (pick it in OBS or your recorder). With local monitoring on, the device selected below plays it too; off means silence on this machine while delivery continues.';
 
   @override
   String get ioMirrorTarget => 'Monitor mirror device';
@@ -1568,7 +1562,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get audioDevice => 'Device';
 
   @override
-  String get ioConfigTitle => 'I/O Configuration';
+  String get ioConfigTitle => 'Inputs & outputs';
 
   @override
   String get driverCardTitle => 'Drivers';
@@ -1586,9 +1580,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modeSysApo => 'System APO';
 
   @override
-  String get linuxModeSystem => 'System';
-
-  @override
   String get linuxModeVirtual => 'Virtual';
 
   @override
@@ -1596,59 +1587,80 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxModeHint =>
-      'System: local output. Virtual: other apps play into the AuraDSP virtual device. Kernel driver: route audio through the snd-aloop loopback card.';
+      'Virtual sound card (recommended): other apps send their sound in, it gets processed, then played. Kernel driver: captures other apps through the snd-aloop loopback device; that kernel module has to be loaded first.';
 
   @override
   String get linuxDriverMissingHint =>
-      'The snd-aloop kernel module is not loaded. Run: sudo modprobe snd-aloop index=2 enable=1 in a terminal, then select the kernel driver mode again.';
+      'The snd-aloop kernel module isn\'t loaded. Run this in a terminal first: sudo modprobe snd-aloop index=2 enable=1, then pick the kernel driver mode again.';
 
   @override
   String get linuxVirtualReadyHint =>
-      'Virtual device auradsp_virtual is ready: pick it as the output device in other apps to route them through AuraDSP.';
+      'The virtual device auradsp_virtual is ready: pick it as the output device in other apps and their sound will come in.';
 
   @override
   String get linuxCaptureInactiveHint =>
-      'Capture pipeline is not up: the PulseAudio server is unavailable or the capture source is missing.';
+      'Nothing is being captured: the PulseAudio service is unavailable, or the capture source is missing. Check your system audio service.';
 
   @override
   String get linuxNoteVirtualUnavailable =>
-      'Could not create the virtual device: PulseAudio refused to load the virtual sink module. Check the audio service, then select the virtual device mode again.';
+      'The virtual device couldn\'t be created: PulseAudio refused to load it. Check the audio service, then pick the virtual sound card mode again.';
 
   @override
   String get linuxNoteLoopbackUnavailable =>
-      'snd-aloop is loaded, but no usable loopback capture source was found. Refresh the status or reload the module and try again.';
+      'snd-aloop is loaded, but no usable loopback capture source was found. Refresh the status, or reload the module and try again.';
 
   @override
   String get linuxNoteAlsaCaptureUnavailable =>
-      'Could not open the ALSA capture device: it may be busy, or its negotiated sample rate differs from the current output. Check the device settings.';
+      'The ALSA capture device won\'t open: it may be busy, or its sample rate doesn\'t match the current output. Check the device settings.';
 
   @override
   String get linuxNotePulseUnavailable =>
-      'The PulseAudio service is unavailable. Make sure the system audio service is running, then select the mode again.';
+      'The PulseAudio service is unavailable. Make sure the system audio service is running, then pick the mode again.';
 
   @override
   String get linuxNoteCaptureLost =>
-      'Capture was interrupted: the capture device or audio service went away, so the output is silent. Select the mode again to recover.';
+      'Capture stopped: the device or audio service went away, so it\'s silent now. Picking the mode again restores it.';
 
   @override
   String get linuxFeedbackWarning =>
-      'Warning: the system default output is auradsp_virtual itself, which creates a feedback loop. Set the default output back to a real device in the system sound settings.';
+      'Careful: the system default output is auradsp_virtual itself, so sound will loop back and squeal. Set the default output back to a real device in your system sound settings.';
 
   @override
   String get linuxOutputToVirtualHint =>
-      'Note: the system default output is currently auradsp_virtual, so processed audio is routed into the virtual device and cannot be heard locally. Set it back to a real device in the system sound settings.';
+      'Note: the system default output is auradsp_virtual right now, so processed sound goes into the virtual device and you won\'t hear it here. Set it back to a real device in your system sound settings.';
 
   @override
   String get linuxOutputSink => 'Output device';
 
   @override
-  String get linuxOutputSinkDefault => 'PulseAudio default output';
+  String get linuxOutputSinkDefault => 'Follow system default';
+
+  @override
+  String get linuxSinkChannels => 'Device channel layout';
+
+  @override
+  String get linuxRefresh => 'Refresh';
+
+  @override
+  String get linuxSinkChannelsUnknown => 'Not available';
+
+  @override
+  String get linuxSinkChannelsDetail =>
+      'Max channels currently offered by the system for this output';
+
+  @override
+  String get linuxSinkChannelsStereoHint =>
+      'This device currently gives stereo (2.0) only. Check your sound settings or the Configuration tab in pavucontrol for a 5.1 / 7.1 layout; if there is none, use an HDMI or USB audio device that supports multichannel. Press Refresh after changing it.';
+
+  @override
+  String get linuxSinkChannelsHint =>
+      'For 5.1 / 7.1, first pick that layout for the current output device in your system sound settings (KDE: System Settings → Audio; GNOME: Settings → Sound; other desktops: the Configuration tab in pavucontrol), then come back and press Refresh. Pick the channel count in the Channels card below.';
 
   @override
   String get linuxCaptureSource => 'Capture source';
 
   @override
-  String get linuxCaptureNone => 'None (not captured in this mode)';
+  String get linuxCaptureNone => 'None (this mode doesn\'t capture)';
 
   @override
   String get linuxVirtualDevice => 'Virtual device';
@@ -1657,7 +1669,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get linuxVirtualPresent => 'auradsp_virtual ready';
 
   @override
-  String get linuxVirtualAbsent => 'Not created (auto-created in virtual mode)';
+  String get linuxVirtualAbsent =>
+      'Not created (created automatically in virtual sound card mode)';
 
   @override
   String get linuxDriverPresent => 'snd-aloop loaded';
@@ -1667,7 +1680,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxDeviceHint =>
-      'Output always goes to the PulseAudio default sink. Do not set auradsp_virtual as the system default output, or processed audio will be captured again and create a feedback loop.';
+      'Output follows the choice above; \"Default\" means the system default device. Careful: don\'t set auradsp_virtual as the system default output — the processed sound would be captured again and loop.';
 
   @override
   String get linuxBackendLabel => 'Audio backend';
@@ -1692,7 +1705,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxAlsaExpertHint =>
-      'Expert mode talks to the ALSA device directly (period 256 frames) for lower latency than PulseAudio. Changing the backend or device restarts the audio engine. With the output device left blank it uses ALSA\'s default — if alsa-plugins-pulse is installed, default is routed through PulseAudio and the low latency is lost, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the failure is surfaced in the status.';
+      'Expert mode: talks to the ALSA device directly, with lower latency than PulseAudio; changing the backend or device restarts the engine. Leaving the output device blank uses ALSA\'s default — if alsa-plugins-pulse is installed, default loops back through PulseAudio and the low latency is gone, so enter hw:N for a true direct connection. On PipeWire systems an hw: device may be held by the session manager and fail to open; the reason shows in the status.';
 
   @override
   String get asioDriver => 'ASIO Driver';
@@ -1701,10 +1714,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get asioBufSize => 'Buffer Size';
 
   @override
-  String get asioBufAuto => 'Auto (driver preferred)';
+  String get asioBufAuto => 'Auto (driver\'s choice)';
 
   @override
-  String get asioOutPair => 'Output Block Start';
+  String get asioOutPair => 'Output starts at channel';
 
   @override
   String get asioDeviceChannels => 'Device Channels';
@@ -1723,17 +1736,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String asioSrMismatch(String sr, String cfg) {
-    return 'Driver runs at $sr Hz, mismatching the global $cfg Hz (ASIO follows the driver)';
+    return 'The driver is running at $sr Hz, which differs from the $cfg Hz set here (ASIO follows the driver)';
   }
 
   @override
   String wasapiSrFallback(String sr, String cfg) {
-    return 'Device runs at $sr Hz (requested $cfg Hz was rejected, fell back)';
+    return 'The device is running at $sr Hz (the requested $cfg Hz was refused, so it fell back)';
   }
 
   @override
   String get asioLatChanged =>
-      'Driver reported a latency change (reopens on next session)';
+      'The driver reported a latency change (refreshes on the next session)';
 
   @override
   String get asioDropouts => 'Dropouts';
@@ -2139,6 +2152,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerPickMilkdropFile => 'Open Preset File (.milk)';
+
+  @override
+  String get visualizerPresetLoadFailed =>
+      'That preset couldn\'t be loaded — showing a fallback effect for now. Try another preset.';
 
   @override
   String get visualizerPickMilkdropFolder => 'Import Preset Directory';
@@ -2593,7 +2610,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get memTitle => 'Session & Config';
 
   @override
-  String get memHint => 'Session state and config files are stored locally.';
+  String get memHint => 'Sessions and settings are stored only on this device.';
 
   @override
   String get memAutoRestore => 'Restore last session at startup';
@@ -2953,7 +2970,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get src51Hint =>
-      'Multichannel file: fold-down runs through the engine, passthrough bypasses it; falls back to fold-down when the device has fewer channels';
+      'Multichannel files: Fold-down runs them through the engine; Passthrough plays them untouched. If the output device has fewer channels, it folds down automatically.';
 
   @override
   String get bassmonoFreq => 'Bass Mono Frequency';
@@ -4053,7 +4070,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apoChannelsGlobal =>
-      'System APO mode uses this same global channel setup on every attached endpoint';
+      'In APO mode, every attached device uses this same channel setup.';
 
   @override
   String get apoFillFill => 'Fill';
@@ -4063,13 +4080,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioChainDisabledNotice =>
-      'ASIO chain disabled (processing paused, output silent)';
+      'ASIO is off (processing paused, currently silent)';
 
   @override
   String get asioRenderFollowDefault => 'Follow system default';
 
   @override
-  String get asioSinkActual => 'Active endpoint';
+  String get asioSinkActual => 'Device actually in use';
 
   @override
   String get asioSinkDefaultTag => 'system default';
@@ -4124,18 +4141,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeSystemFxDesc =>
-      'No capture · no overlap · built-in effects';
+      'No capture — processes through the system\'s own effects';
 
   @override
   String get androidModeSystemFxHint =>
-      'Processes the global output in place via the system DynamicsProcessing effect: only EQ/bass/compressor/limiter approximations apply; other effects are excluded. Conflicts with Poweramp EQ, Wavelet and similar global-effect apps.';
+      'Processes all system sound through the system\'s built-in effect channel: only EQ, bass, compression and limiting apply (approximately); other effects don\'t take part. Can\'t be used together with global effect apps like Poweramp EQ or Wavelet.';
 
   @override
   String get androidModePlainDesc =>
       'Capture and exclusive output, no root needed';
 
   @override
-  String get exclusiveNoticeTitle => 'About Plain Exclusive Mode';
+  String get exclusiveNoticeTitle => 'About Plain Exclusive mode';
 
   @override
   String get exclusiveNoticeMediaTag => 'Media';
@@ -4145,15 +4162,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exclusiveNoticeMedia =>
-      'Media audio input: captures and processes the audio playing from media apps.';
+      'Media input: captures the media sound that\'s playing and processes it.';
 
   @override
   String get exclusiveNoticeAlarm =>
-      'Alarm audio output: processed sound is played through the ALARM stream, unaffected by silent mode or Do Not Disturb.';
+      'Alarm output: processed sound plays through the alarm channel, so silent mode and Do Not Disturb won\'t block it.';
 
   @override
   String get exclusiveNoticeMuted =>
-      'While exclusive mode is active, media volume is forced to 0 and restored when processing stops. It cannot start if both notification and alarm streams are unavailable.';
+      'While exclusive mode is on, media volume is forced to 0 and comes back when processing stops. If both the notification and alarm channels are unavailable, this mode can\'t start.';
 
   @override
   String get exclusiveNoticeConfirm => 'Got it';
@@ -4169,11 +4186,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidModeClassicDesc =>
-      'System-wide takeover via the effect module, no background service';
+      'Takes over all system sound; no background service needed once the module is in';
 
   @override
   String get androidModeEnhancedDesc =>
-      'Per-app attach from the allowlist; others pass through';
+      'Only the apps on the list are processed; everything else plays untouched';
 
   @override
   String androidEnhancedAttached(int count) {
@@ -4181,7 +4198,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get androidEnhancedAllHint => 'No app selected = process all apps';
+  String get androidEnhancedAllHint => 'None selected = process everything';
 
   @override
   String get androidModeClassicHint =>
@@ -4189,15 +4206,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidRootUnavailableHint =>
-      'Root access or the system module was not detected. Install the AuraDSP Engine (Magisk / KSU) module and allow root first.';
+      'No root or system module detected yet: install the AuraDSP Engine module (Magisk / KSU) first, and grant this app root permission.';
 
   @override
   String get androidModeHint =>
-      'Two access forms: Rootless captures and processes other apps\' playback without root; Root relies on the system effect module to take over all system audio.';
+      'Two ways in: Rootless needs no root and captures other apps\' sound to process it; Root uses a system effect module and takes over all system audio.';
 
   @override
   String get androidPendingServiceHint =>
-      'Tap the bottom power control and follow the microphone and screen-capture prompts. After consent, playback from other apps can be processed.';
+      'Tap the power switch at the bottom and allow the recording and screen-capture prompts — then other apps\' playback can be processed.';
 
   @override
   String get androidModeShizuku => 'Rootless · Shizuku';
@@ -4238,7 +4255,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidSessionsHint =>
-      'No selection = process everything; changes apply the next time processing starts';
+      'None checked = process everything; changes apply the next time processing starts';
 
   @override
   String get androidSessionBlocked => 'This app blocks capture';
@@ -4248,17 +4265,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Root mode requires the system effect module. Install the AuraDSP Engine (Magisk / KSU) module first.';
 
   @override
-  String get androidCaptureLabel => 'Capture & hook';
+  String get androidCaptureLabel => 'Capture';
 
   @override
-  String get androidBackendEngineTitle => 'Android DSP Core';
+  String get androidBackendEngineTitle => 'Android engine';
 
   @override
   String get androidRootModuleTitle => 'Root Module (Magisk / KSU)';
 
   @override
   String get androidRootModulePending =>
-      'Requires the AuraDSP Engine module (see setup guide)';
+      'The AuraDSP Engine module is needed first (see the install guide in the setup docs)';
 
   @override
   String get androidRootModuleInstalled =>

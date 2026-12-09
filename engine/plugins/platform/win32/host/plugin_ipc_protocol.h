@@ -61,6 +61,11 @@ enum class Op : uint32_t {
      * count × RemotePluginInfo。宿主用 driver->queryMetadata 直接产出，不建实例、
      * 不占槽。count 上限 kMaxMetadataBatch。 */
     QueryMetadata = 27,
+    /* PLUG-ISO-1（v5 兼容追加，不升版本）：payload = str（close 名单
+     * CSV 原文）。宿主据此落其实自身进程的 editor quarantine 全局，
+     * 使「跳过插件自身 teardown」的特殊卸载在隔离进程内同口径
+     * 生效。旧宿主不认识此 op 时回 status=0，客户端按失败处理。 */
+    SetEditorQuarantine = 28,
 };
 
 enum class HostState : uint32_t {

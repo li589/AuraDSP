@@ -223,6 +223,9 @@ PLATFORM_LINUX = {
     "smoke_linux_plugin_host.py",
     # Part I Q1（2026-11-10）：逐槽故障闩锁——加载闩锁活体 + 隔离宿主崩溃外墙。
     "smoke_plugin_fault_latch.py",
+    # PM-LNX-1 P4（2026-12-08）：projectM 桥 GLX 活体契约（Xvfb/桌面
+    # 会话下实跑，无 DISPLAY 或桥缺失时自 SKIP）。
+    "smoke_projectm_bridge_runtime_linux.py",
 }
 
 PLATFORM_WINDOWS = {
@@ -741,6 +744,7 @@ def run_smoke_tests(only=None):
         # Part I Q1（2026-11-10）：逐槽故障闩锁（加载闩锁/恢复闭环/
         # 隔离宿主崩溃外墙）。
         "smoke_plugin_fault_latch.py",
+        "smoke_projectm_bridge_runtime_linux.py",
         "smoke_sync_artifacts_tool.py",
         "smoke_ci_workflow.py",
         # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。

@@ -198,13 +198,13 @@ class LinuxPlan:
                                        capture_output=True, text=True)
                     if r.returncode != 0:
                         raise die(f"dpkg-deb {flag} 失败: {p.name}："
-                                  f"{r.stderr.strip()[:300]}")
+                                  f"{r.stderr.strip()[-300:]}")
             elif p.name.endswith(".tar.gz"):
                 log(f"tar 自检: {p.name}")
                 r = subprocess.run(["tar", "-tzf", str(p)],
                                    capture_output=True, text=True)
                 if r.returncode != 0:
-                    raise die(f"tar -tzf 失败: {p.name}：{r.stderr.strip()[:300]}")
+                    raise die(f"tar -tzf 失败: {p.name}：{r.stderr.strip()[-300:]}")
                 if "AuraDSP-Linux-x64/" not in r.stdout:
                     raise die(f"便携包缺顶层目录 AuraDSP-Linux-x64/: {p.name}")
             elif p.name == names.delivery("appimage"):

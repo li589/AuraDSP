@@ -67,6 +67,38 @@ void main() {
       expect(desktopExecArg(r'/opt/$var/bin'), equals(r'"/opt/\$var/bin"'));
     });
 
+    test('Linux autostart path uses the stable AppImage target', () {
+      expect(
+        autostartLaunchPath(
+          envAppImage: '/home/user/AuraDSP.AppImage',
+          resolvedExecutable: '/tmp/.mount_old/usr/lib/auradsp/auradsp_app',
+          envAppDir: '/tmp/.mount_old',
+        ),
+        '/home/user/AuraDSP.AppImage',
+      );
+    });
+
+    test('Linux autostart refuses a temporary mount without APPIMAGE', () {
+      expect(
+        autostartLaunchPath(
+          envAppImage: null,
+          resolvedExecutable: '/tmp/.mount_old/usr/lib/auradsp/auradsp_app',
+          envAppDir: '/tmp/.mount_old',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('Linux autostart keeps a regular executable path', () {
+      expect(
+        autostartLaunchPath(
+          envAppImage: null,
+          resolvedExecutable: '/opt/auradsp/auradsp_app',
+        ),
+        '/opt/auradsp/auradsp_app',
+      );
+    });
+
     test('WindowsAutoStart writes --tray argument to registry and notifies listener', () {
       final reg = _MockRegistry();
       final autostart = WindowsAutoStart(reg);

@@ -193,14 +193,21 @@ class AlsaLib {
 /// 优先 + 双声道 + 目标速率/period/buffer」，返回 (pcm, 实际格式,
 /// 实际速率, 实际period, 实际buffer)。out/in 两侧共用；失败抛
 /// StateError（带 strerror 文案与设备名，便于设置页/日志定位）。
-({Pointer<Void> pcm, int format, int rate, int period, int buffer})
-    alsaOpenNegotiated(
+({
+  Pointer<Void> pcm,
+  int format,
+  int rate,
+  int period,
+  int buffer,
+  int channels
+}) alsaOpenNegotiated(
   AlsaLib lib, {
   required String device,
   required int stream,
   required int requestedRate,
   required int wantPeriod,
   required List<int> formatPreference,
+  int requestedChannels = 2,
 }) {
   final pp = malloc<Pointer<Void>>();
   final namePtr = device.toNativeUtf8();
@@ -244,11 +251,24 @@ class AlsaLib {
       throw StateError('snd_pcm_hw_params_set_format($device): '
           'no acceptable format in $formatPreference');
     }
-    rc = lib.hwParamsSetChannels(pcm, params.cast(), 2);
-    if (rc < 0) {
+    // 声道协商（2026-12-08）：按 want 先试目标声道，失败逐级回退到
+    // 立体声——hw: 设备通常只支持原生宽度，plughw:/default 可协商。
+    // 回退是必要的：多声道请求在只支持 2ch 的卡上直接 set_channels
+    // 会失败，此时宁可降到 2 出声也不整条音频链失效。
+    var negotiatedCh = requestedChannels <= 0 ? 2 : requestedChannels;
+    int chRc = lib.hwParamsSetChannels(pcm, params.cast(), negotiatedCh);
+    while (chRc < 0 && negotiatedCh > 2) {
+      negotiatedCh = negotiatedCh == 8
+          ? 6
+          : negotiatedCh == 6
+              ? 4
+              : 2;
+      chRc = lib.hwParamsSetChannels(pcm, params.cast(), negotiatedCh);
+    }
+    if (chRc < 0) {
       throw StateError(
           'snd_pcm_hw_params_set_channels($device, 2): '
-          '${lib.errorText(rc)}');
+          '${lib.errorText(chRc)}');
     }
     final rate = malloc<Uint32>()..value = requestedRate;
     final dir = malloc<Int32>()..value = 0;
@@ -275,7 +295,8 @@ class AlsaLib {
           format: format,
           rate: gr.value,
           period: gp.value,
-          buffer: gb.value
+          buffer: gb.value,
+          channels: negotiatedCh
         );
       } finally {
         malloc.free(gp);

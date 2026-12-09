@@ -79,6 +79,9 @@ public:
     bool setBypass(uint32_t slot, bool bypass);
     bool getBypass(uint32_t slot, bool& bypass);
     uint32_t getLatency(uint32_t slot);
+    /* PLUG-ISO-1：把 close 名单送进宿主进程落其实自身全局（特殊卸载
+     * 在隔离进程内同口径生效）。宿主过旧（不认识 op）时返回 false。 */
+    bool setEditorQuarantine(const std::string& patternsCsv);
     bool showEditor(uint32_t slot, const std::string& title);
     bool closeEditor(uint32_t slot);
     bool isEditorOpen(uint32_t slot);

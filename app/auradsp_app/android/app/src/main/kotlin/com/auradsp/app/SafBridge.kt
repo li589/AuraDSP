@@ -134,13 +134,23 @@ object SafBridge {
         return sanitize(tail)
     }
 
-    /** 只保留安全字符：避免 `../`、路径分隔符与控制字符进到 cache 目录。 */
+    /** 只保留安全字符：避免 `../`、路径分隔符与控制字符进到 cache 目录；超长时尽量保留扩展名。 */
     private fun sanitize(raw: String): String {
         val cleaned = raw.trim().map { ch ->
             if (ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_') ch else '_'
         }.joinToString("")
         val trimmed = cleaned.trimStart('.')
-        return if (trimmed.isEmpty()) "import" else trimmed.take(96)
+        if (trimmed.isEmpty()) return "import"
+        if (trimmed.length <= 96) return trimmed
+        val dot = trimmed.lastIndexOf('.')
+        if (dot > 0) {
+            val ext = trimmed.substring(dot)
+            if (ext.length in 2..16) {
+                val stem = trimmed.substring(0, (96 - ext.length).coerceAtLeast(1))
+                return (stem + ext).take(96)
+            }
+        }
+        return trimmed.take(96)
     }
 
     private fun copyToCache(

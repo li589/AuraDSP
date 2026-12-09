@@ -68,6 +68,8 @@ version: 0.1.0
 - `0.1.0` 为版本号 `Major.Minor.Patch`，格式受发布总则约束：对外标签写作 `v0.1.0`（`vXX.XX.X`——主、次版本各最多两位数，修订号一位起；修订号超过 9 时进位次版本）。首个正式版本即 `v0.1.0`。
 - 未显式书写 `+构建号` 时，`version_resolver` 默认 `BUILD_NUMBER=1`；对外版本与构建清单版本均保持 `0.1.0`，内部完整版本仍为 `0.1.0.1`。
 
+> **模块独立版本线（2026-12-08 起）**：Magisk / KernelSU 模块只含 HAL 引擎与挂载逻辑、不含 App，走独立版本线。首版同为 `0.1.0`，定义源为 `core/android/ksu_module/module.prop`（`version=` / `versionCode=`），产物名 `AuaraDSP_Engine_v{版本}.zip`。主线 App 与模块版本解耦、可各自演进；完整口径见 [`docs/10-架构/版本双线规范-2026-12-08.md`](../../docs/10-架构/版本双线规范-2026-12-08.md)。
+
 在跨平台打包工具启动时，由 `installer/shared/version_resolver.py` 直接解析 `pubspec.yaml`，向各平台打包工具导出统一的环境变量：
 - `AURADSP_VERSION="0.1.0"`
 - `AURADSP_BUILD="1"`

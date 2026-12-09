@@ -22,6 +22,11 @@ class MilkdropPreset {
   /// UI 用不同文字颜色区分它和真实名为 Common 的文件夹分类。
   final bool isLooseFile;
 
+  /// 是否来自内置库扫描（[scanMilkdropLibrary] 的内置根）。
+  /// 内置预设的绝对路径随安装位置/打包形态变化（AppImage 挂载目录
+  /// 每次启动都不同），持久化时必须换成可移植引用，见 [portableRefFor]。
+  final bool isBuiltin;
+
   /// 直接导入单个脚本时的分类名（user 裁定 2026-12-06）。
   static const String looseCategory = 'Common';
 
@@ -35,6 +40,7 @@ class MilkdropPreset {
     this.hasCustomEquations = false,
     this.category = '',
     this.isLooseFile = false,
+    this.isBuiltin = false,
   });
 
   /// Built-in fallback presets shipped with AuraDSP
@@ -123,20 +129,88 @@ class MilkdropPreset {
   }
 
   /// 附加分类标签（扫描器为嵌套目录中的脚本补齐分类用）。
-  MilkdropPreset withCategory(String category, {bool isLooseFile = false}) =>
-      MilkdropPreset(
-        name: name,
-        filePath: filePath,
-        author: author,
-        decay: decay,
-        zoom: zoom,
-        waveMode: waveMode,
-        hasCustomEquations: hasCustomEquations,
-        category: category,
-        isLooseFile: isLooseFile,
-      );
+  MilkdropPreset withCategory(
+    String category, {
+    bool isLooseFile = false,
+    bool? isBuiltin,
+  }) => MilkdropPreset(
+    name: name,
+    filePath: filePath,
+    author: author,
+    decay: decay,
+    zoom: zoom,
+    waveMode: waveMode,
+    hasCustomEquations: hasCustomEquations,
+    category: category,
+    isLooseFile: isLooseFile,
+    isBuiltin: isBuiltin ?? this.isBuiltin,
+  );
 
   static bool isBuiltinPath(String path) => path.startsWith('builtin:');
+
+  /// 判断持久化引用 [reference] 是否指向本预设。
+  ///
+  /// 命中形态：①字面相同（用户文件、或同根的内置脚本）；②引用是
+  /// builtin: 伪路径且解析结果相同；③双方都是内置脚本但物理根
+  /// 不同——扫描根（包内 resources）与落盘根（milkdrop_builtins）
+  /// 是同一套脚本的两个副本，绝对路径天然不同，按相对尾段比对；
+  /// 历史三只声明 id 再按 stem 兜底（分类迁移后相对段已变）。
+  bool matchesReference(String reference) {
+    if (reference.isEmpty) return false;
+    if (filePath == reference) return true;
+    if (isBuiltinPath(reference)) {
+      if (resolveFilePath(reference) == filePath) return true;
+      final refRel = reference.substring('builtin:'.length);
+      final myRel = builtinRelTail(filePath);
+      if (myRel != null && myRel == refRel) return true;
+      return presetStem(filePath) == refRel;
+    }
+    final refRel = builtinRelTail(reference);
+    if (refRel != null) {
+      final myRel = builtinRelTail(filePath);
+      if (myRel != null && myRel == refRel) return true;
+    }
+    return false;
+  }
+
+  /// 若 [path] 位于内置根 [root] 之下，返回可移植引用
+  /// `builtin:<相对路径>`（相对路径统一用 `/`、含扩展名）；否则 null。
+  ///
+  /// 内置脚本的绝对路径不可持久化：AppImage 的 resources 在每次启动
+  /// 随机后缀的临时挂载目录里，便携包/安装目录也会被用户搬动——
+  /// 存绝对路径下次启动必然指向不存在的文件（2026-12-09 定罪：
+  /// 存量配置里的 /tmp/.mount_AuraDS*/.../ion_storm.milk 致首启
+  /// 恒报 Native preset load failed (-3)）。
+  static String? portableRefFor(String path, String root) {
+    if (root.isEmpty) return null;
+    final sep = Platform.pathSeparator;
+    final prefix = root.endsWith(sep) ? root : '$root$sep';
+    if (!path.startsWith(prefix)) return null;
+    final rel = path.substring(prefix.length).replaceAll(sep, '/');
+    if (rel.isEmpty) return null;
+    return 'builtin:$rel';
+  }
+
+  /// 从一条（可能已失效的）内置绝对路径提取内置根相对尾段。
+  ///
+  /// 只认两种真内置容器形态：`.../resources/milkdrop/<rel>`（随包
+  /// resources）与 `.../milkdrop_builtins/<rel>`（资产落盘目录）；
+  /// 用户自己的 milkdrop 目录不在此列，避免把用户预设误愈合到同名
+  /// 内置脚本。不匹配返回 null。
+  static String? builtinRelTail(String path) {
+    final norm = path.replaceAll('\\', '/');
+    for (final marker in const [
+      '/resources/milkdrop/',
+      '/milkdrop_builtins/',
+    ]) {
+      final idx = norm.lastIndexOf(marker);
+      if (idx >= 0) {
+        final rel = norm.substring(idx + marker.length);
+        if (rel.isNotEmpty) return rel;
+      }
+    }
+    return null;
+  }
 
   /// `builtin:<id>` → 落盘真实路径；其它路径原样返回。尚未落盘
   /// （builtinDir 为空）时原样返回伪路径，调用方据此延后加载。
@@ -145,25 +219,38 @@ class MilkdropPreset {
     final dir = builtinDir;
     if (dir == null) return path;
     final id = path.substring('builtin:'.length);
+    final sep = Platform.pathSeparator;
+    // 可移植引用形态（portableRefFor 产出）：id 是分类相对路径且含
+    // 扩展名，直接探落盘根下的对应文件。
+    if (id.contains('/') ||
+        id.toLowerCase().endsWith('.milk') ||
+        id.toLowerCase().endsWith('.milkdrop')) {
+      final direct = '$dir$sep${id.replaceAll('/', sep)}';
+      if (File(direct).existsSync()) return direct;
+    }
     // 旧版本把三只预设放在内置根的平铺位置；分类化后实际文件位于
     // 子目录。先查平铺路径，再按文件名在分类目录中定位，使旧会话
     // 恢复的 builtin:cosmic_warp 仍能解析到迁移后的真文件。
-    final flat = '$dir${Platform.pathSeparator}$id.milk';
+    final flat = '$dir$sep$id.milk';
     if (File(flat).existsSync()) return flat;
     final legacyRel = _legacyBuiltinRelPaths[id];
     if (legacyRel != null) {
-      final migrated =
-          '$dir${Platform.pathSeparator}${legacyRel.replaceAll('/', Platform.pathSeparator)}.milk';
+      final migrated = '$dir$sep${legacyRel.replaceAll('/', sep)}.milk';
       if (File(migrated).existsSync()) return migrated;
     }
     if (Directory(dir).existsSync()) {
+      // 相对路径形态再按末段 stem 兜底搜索（分类改名后仍可命中）。
+      final wantStem = id
+          .split('/')
+          .last
+          .replaceAll(RegExp(r'\.(milk|milkdrop)$', caseSensitive: false), '');
       for (final entity in Directory(dir).listSync(recursive: true)) {
         if (entity is! File) continue;
         final stem = entity.uri.pathSegments.last.replaceAll(
           RegExp(r'\.(milk|milkdrop)$', caseSensitive: false),
           '',
         );
-        if (stem == id) return entity.path;
+        if (stem == id || stem == wantStem) return entity.path;
       }
     }
     return flat;
@@ -351,10 +438,8 @@ abstract final class MilkdropPresetScanner {
       final file = File(dirPath);
       if (file.existsSync() && _isPresetFile(file.path)) {
         return [
-          MilkdropPreset.parseFile(file.path).withCategory(
-            MilkdropPreset.looseCategory,
-            isLooseFile: true,
-          ),
+          MilkdropPreset.parseFile(file.path)
+              .withCategory(MilkdropPreset.looseCategory, isLooseFile: true),
         ];
       }
       return const [];
@@ -444,7 +529,12 @@ MilkdropLibraryScan scanMilkdropLibrary({
   final merged = <String, MilkdropPreset>{};
   if (builtin != null) {
     for (final preset in MilkdropPresetScanner.scanDirectory(builtin)) {
-      merged.putIfAbsent(preset.filePath, () => preset);
+      // 内置根命中的预设打标：持久化时须换成可移植引用（绝对路径
+      // 随安装位置/打包形态变化），见 MilkdropPreset.portableRefFor。
+      merged.putIfAbsent(
+        preset.filePath,
+        () => preset.withCategory(preset.category, isBuiltin: true),
+      );
     }
   }
   for (final root in userDirs) {
@@ -456,10 +546,8 @@ MilkdropLibraryScan scanMilkdropLibrary({
   for (final path in looseFiles) {
     if (!File(path).existsSync()) continue;
     alive.add(path);
-    final preset = MilkdropPreset.parseFile(path).withCategory(
-      MilkdropPreset.looseCategory,
-      isLooseFile: true,
-    );
+    final preset = MilkdropPreset.parseFile(path)
+        .withCategory(MilkdropPreset.looseCategory, isLooseFile: true);
     merged.putIfAbsent(preset.filePath, () => preset);
   }
   return MilkdropLibraryScan(

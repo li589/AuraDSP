@@ -162,7 +162,6 @@ class _LinuxIoPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final sink = model.linuxDefaultSink;
     final captureOn = model.linuxCaptureActive;
     final capSource = model.linuxCaptureSource;
     final alsa = model.config.linuxAudioBackend == 'alsa';
@@ -210,9 +209,51 @@ class _LinuxIoPanel extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.xs),
         if (!alsa)
-          _InfoRow(
-            l.linuxOutputSink,
-            sink.isEmpty ? l.linuxOutputSinkDefault : sink,
+          // 输出设备选择（LNX-REV-02）：'' = 跟随系统默认；
+          // 实体 sink 按描述展示，虚拟 sink 本人不在可选集
+          // （选它作输出会构成反馈环，与 Windows 输出选择器
+          // 排除 VAIO 设备同口径）。
+          Row(
+            children: [
+              SizedBox(
+                width: 104,
+                child: Text(
+                  l.linuxOutputSink,
+                  style: labelOf(p, size: 12, color: p.textDim),
+                ),
+              ),
+              Expanded(
+                child: AuraDropdown<String>(
+                  value: model.linuxSinks
+                          .contains(model.config.linuxOutputSink)
+                      ? model.config.linuxOutputSink
+                      : '',
+                  items: [
+                    DropdownMenuItem<String>(
+                      value: '',
+                      child: Text(
+                        l.linuxOutputSinkDefault,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    for (final name in model.linuxSinks)
+                      if (name.isNotEmpty &&
+                          name != model.linuxVirtualSinkName)
+                        DropdownMenuItem<String>(
+                          value: name,
+                          child: Text(
+                            model.linuxSinkDescriptions[name] ?? name,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                  ],
+                  hint: '—',
+                  onChanged: (v) {
+                    if (v != null) model.setLinuxOutputSink(v);
+                  },
+                ),
+              ),
+            ],
           )
         else
           Row(
@@ -230,6 +271,34 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
             ],
           ),
+        // 展示生效输出设备（选定 sink 或系统默认）的声道布局。
+        // 声道档位由用户在下方「声道」卡中选择；此行只反映输出
+        // 配置，并提供刷新入口。
+        Row(
+          children: [
+            Expanded(
+              child: _InfoRow(
+                l.linuxSinkChannels,
+                model.linuxEffectiveSinkChannels <= 0
+                    ? l.linuxSinkChannelsUnknown
+                    : fmtChannelLayout(model.linuxEffectiveSinkChannels),
+              ),
+            ),
+            AuraChip(
+              l.linuxRefresh,
+              icon: Icons.refresh_rounded,
+              onTap: () => model.refreshLinuxStatus(),
+            ),
+          ],
+        ),
+        const SizedBox(height: AuraSpace.xs),
+        Text(
+          model.linuxEffectiveSinkChannels > 0 &&
+                  model.linuxEffectiveSinkChannels <= 2
+              ? l.linuxSinkChannelsStereoHint
+              : l.linuxSinkChannelsHint,
+          style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+        ),
         if (alsa)
           Row(
             children: [

@@ -16,6 +16,7 @@
  *   - views/       : VisualizerStage, VisualizerHud, VisualizerDrawer, VisualizerMeters, VisualizerDbScale
  */
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,6 +85,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
   /// 扫描或载入的 MilkDrop 预设列表。首帧为空，随后从安装目录/
   /// 用户数据目录的 milkdrop 分类库全量载入；不再写死三只内置项。
   List<MilkdropPreset> _milkdropPresets = const [];
+
+  /// 最近一次库扫描用的内置根（持久化可移植引用与存量路径愈合用）。
+  String? _builtinRoot;
   int _milkdropPickGeneration = 0;
 
   /// OS 全屏请求串行化：快速连点时保证「最后一次意图」最终生效。
@@ -263,12 +267,43 @@ class _VisualizerPageState extends State<VisualizerPage> {
         if (byCategory != 0) return byCategory;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+      _builtinRoot = builtin;
       setState(() => _milkdropPresets = presets);
+      _healStaleBuiltinPresetPath(presets, builtin);
     } catch (e, st) {
       // 落盘/路径解析失败不得吞掉 MilkDrop 入口：回退声明项。
       swallow(e, st);
       if (mounted && _milkdropPresets.isEmpty) {
         setState(() => _milkdropPresets = MilkdropPreset.builtInPresets);
+      }
+    }
+  }
+
+  /// 存量配置自愈：持久化的预设路径若是已失效的内置绝对路径
+  /// （AppImage 上次运行的挂载目录、已被搬动的安装目录），按相对
+  /// 尾段在本次扫描结果里重新定位该内置预设，并回写可移植引用。
+  /// 用户文件路径不碰：文件确实没了只能由用户重选，视口侧会安静
+  /// 跳过而不是报加载失败。
+  void _healStaleBuiltinPresetPath(
+    List<MilkdropPreset> presets,
+    String? builtinRoot,
+  ) {
+    if (builtinRoot == null) return;
+    final cfg = widget.model.visualizerConfig.value;
+    final path = cfg.milkdropPresetPath;
+    if (path == null || path.isEmpty) return;
+    if (MilkdropPreset.isBuiltinPath(path)) return;
+    if (File(path).existsSync()) return;
+    final rel = MilkdropPreset.builtinRelTail(path);
+    if (rel == null) return;
+    final want = 'builtin:$rel';
+    for (final preset in presets) {
+      if (!preset.isBuiltin) continue;
+      if (MilkdropPreset.portableRefFor(preset.filePath, builtinRoot) == want) {
+        widget.model.applyVisualizerEdit(
+          cfg.copyWith(milkdropPresetPath: want),
+        );
+        return;
       }
     }
   }
@@ -289,10 +324,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
     // 直接添加的单文件统一归入 Common 分类（isLooseFile 让 UI 用不同
     // 文字颜色区分真实名为 Common 的文件夹分类）。
-    final preset = (await MilkdropPreset.parseFileAsync(path)).withCategory(
-      MilkdropPreset.looseCategory,
-      isLooseFile: true,
-    );
+    final preset = (await MilkdropPreset.parseFileAsync(path))
+        .withCategory(MilkdropPreset.looseCategory, isLooseFile: true);
     if (!mounted || generation != _milkdropPickGeneration) return;
     MilkdropPreset.remember(preset);
     // 登记到单文件列表，重启后仍在库中（只记路径，不复制文件）。
@@ -559,10 +592,23 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                   MilkdropPreset.remember(preset);
                                   final cfg =
                                       widget.model.visualizerConfig.value;
+                                  // 内置预设存可移植引用而非绝对路径：
+                                  // AppImage 挂载目录每次启动都变、安装
+                                  // 目录也可能被搬动，绝对路径下次启动
+                                  // 必然失效（2026-12-09 定罪）。
+                                  final root = _builtinRoot;
+                                  final persistPath =
+                                      preset.isBuiltin && root != null
+                                      ? (MilkdropPreset.portableRefFor(
+                                              preset.filePath,
+                                              root,
+                                            ) ??
+                                            preset.filePath)
+                                      : preset.filePath;
                                   widget.model.applyVisualizerEdit(
                                     cfg.copyWith(
                                       style: VisualizerStyle.projectM,
-                                      milkdropPresetPath: preset.filePath,
+                                      milkdropPresetPath: persistPath,
                                     ),
                                   );
                                 },

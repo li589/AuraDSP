@@ -951,6 +951,14 @@ extension StateCore on AppModel {
       'linuxAudioBackend': config.linuxAudioBackend,
       'alsaOutputDevice': config.alsaOutputDevice,
       'alsaCaptureDevice': config.alsaCaptureDevice,
+      // LNX-REV-02：用户选定的 Pulse 输出 sink（'' = 跟随默认）；
+      // isolate 生成时定死初始绑定，运行中改选走 linuxreopen。
+      'linuxOutputSink': config.linuxOutputSink,
+      // Linux 输出流初始协商宽（状态层能力值，与 _capabilityChForMode
+      // 同一口径）。isolate 生成时定死（改它须重启 isolate，与后端切换
+      // 同路径）；0 = 未指定（跟随默认/未选定），PulseAudioOut 先探
+      // 默认 sink 开流，管线建成后输出流随引擎宽跟随重开（2026-12-09）。
+      'channelsCapability': _capabilityChForMode() ?? 0,
     });
     _spawnSettled = spawned
         .then((iso) {

@@ -32,6 +32,10 @@ _HINTS = {
     "lib/plugin_host_x64": "bundle 缺 plugin_host_x64",
     "lib/plugin_host_x86": "bundle 缺 plugin_host_x86（32 位桥）；"
                            "构建引擎时需 AURADSP_BUILD_HOST_X86=ON",
+    "lib/auradsp_projectm_bridge.so": "bundle 缺 projectM 桥 "
+                           "auradsp_projectm_bridge.so（用 pack.sh --build 构建）",
+    "lib/libprojectM-4.so.4": "bundle 缺 libprojectM 核心库 "
+                           "libprojectM-4.so.4（用 pack.sh --build 自 vendor 构建 SDK）",
 }
 
 

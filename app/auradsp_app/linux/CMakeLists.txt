@@ -111,6 +111,26 @@ if(EXISTS "${AURADSP_ENGINE_SO}")
     COMPONENT Runtime)
 endif()
 
+# projectM 桥 + libprojectM 核心库（PM-LNX-1，2026-12-08）：桥动态链
+# libprojectM-4.so.4（SONAME），两件与引擎 .so 同置 lib/，经 runner
+# RPATH $ORIGIN/lib 解析。产物由 packkit/linux 构建链产出（SDK 在
+# build/projectm-sdk/linux-x64/install，桥在 build/projectm-bridge-
+# linux）；核心库源路径是 SONAME 符号链接，install 落成真实文件。
+# 有则随包无则跳过（与引擎口径一致），发行完整性由 packkit 的
+# bundle 门禁把关。
+set(AURADSP_PROJECTM_BRIDGE_SO
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../build/projectm-bridge-linux/auradsp_projectm_bridge.so")
+if(EXISTS "${AURADSP_PROJECTM_BRIDGE_SO}")
+  install(FILES "${AURADSP_PROJECTM_BRIDGE_SO}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+endif()
+set(AURADSP_PROJECTM_CORE_SO
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../build/projectm-sdk/linux-x64/install/lib/libprojectM-4.so.4")
+if(EXISTS "${AURADSP_PROJECTM_CORE_SO}")
+  install(FILES "${AURADSP_PROJECTM_CORE_SO}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+    COMPONENT Runtime)
+endif()
+
 # 进程外插件宿主（双宿主架构）：与引擎 .so 同目录分发——引擎侧
 # 客户端以 dladdr 定位 .so 目录后按名找 plugin_host_x64（运行时
 # 经 AURA_PLUGIN_HOST_MODE=process 启用）。有则随包无则跳过，

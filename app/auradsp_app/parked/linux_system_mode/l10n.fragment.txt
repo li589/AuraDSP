@@ -1,0 +1,12 @@
+停放碎片（2026-12-09 抽出，见同目录 README.md）。
+原位置：lib/l10n/app_zh.arb / app_en.arb / app_ja.arb。
+
+被删除的键 linuxModeSystem：
+  zh: "系统"
+  en: "System"
+  ja: "システム"
+
+linuxModeHint 的旧值（取消后已改写为两模式版）：
+  zh: "系统：只处理本软件里播放的声音。虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。"
+  en: "System: only plays sound from inside this app. Virtual sound card (recommended): other apps send their sound in, it gets processed, then played. Kernel driver: captures other apps through the snd-aloop loopback device; that kernel module has to be loaded first."
+  ja: "システム：このアプリ内の再生（ファイル/テスト音）をエンジン経由で出力します。他のアプリの音は取り込みません。仮想サウンド：他のアプリが AuraDSP 仮想デバイスに出力し、処理後にシステムへ戻します。カーネルドライバ：snd-aloop ループバックカード経由（カーネルモジュールの事前ロードが必要）。"
