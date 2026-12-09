@@ -72,43 +72,24 @@
 
 ## 2. 引擎诊断探针（`probe/`，C++ / ctypes，只读不改引擎）
 
-| 工具 | 用途 |
-|---|---|
-| `probe/bench_effects.py` | 各 DSP 算法每块处理耗时 + `eq.curve` 重建耗时基准 |
-| `probe/perf_probe.py` | RT 路径分段计时，多次重复取最小值压低调度噪声 |
-| `probe/fft_probe.cpp` | FFT 输出布局轻量 C++ 探针 |
-| `probe/emit_probe.cpp` | emit 采样时机轻量 C++ 探针 |
-| `probe/probe_latency.py` | 组件延迟实测输出（需外部资源的 convolver/ddc/liveprog 如实返回不可测） |
-| `probe/probe_concurrent.py` | 验证两个 `auradsp` handle 能否安全共存（延迟探测方案的前提） |
-| `probe/gen_test_irs.py` | 生成各规格测试脉冲响应（IR）文件 |
-| `probe/scan_external.py` | 只读扫描外部插件目录（如 `D:\myPrograms\AudioEffect`）并入缓存 |
-| `probe/audio_quality_eval.py` | 专业音频质量与出厂预设数据评估探针（非门禁；《高性能专业音频系统评估》的复现入口） |
-| `probe/bench_full_chain.py` | 全链一次性性能探针（非门禁） |
-| `probe/prefix_toggle.py` | 反向验证工具：在「修复版」与「pre-fix 还原版」之间切换 |
-| `probe/probe_arbmag_tear.py` | arbmag 主卷积「原位刷新」竞态可观测性探针 |
-| `probe/probe_editor_latency.py` | 量化插件编辑器（共享 pump 线程）消息延迟 |
-| `probe/probe_ir_stability.py` | 脉冲响应周期性断续/变小/卡顿根因探针 |
-| `probe/probe_load_live.py` | 复现 VB 桥加载期音频抖动（先出声、后台补挂其余组） |
-| `probe/probe_plugin_load_all.py` | 逐个加载所有扫描到的插件（进程模式）做稳定性普查 |
-| `probe/probe_viz_cost.py` | 量化引擎侧 viz（FFT + 32 带）真实开销，定位背景频谱降本点 |
-
-## 3. UI 取证探针（`probe/`，需人工参与，不是测试）
-
-> 这一族的诞生背景一致：**UI 自动化里最费时间的是「点了没反应」**。
-> 硬编码坐标失效时脚本不报错，只是点落在空白处、断言拿到 0 像素差异。
-> 因此一律先**实测像素**再写坐标（对应铁律「严禁盲写假坐标」）。
+> **2026-12-09 治理（B2）**：10–11 月的一次性探针 29 件已删出
+> 工作树（引擎诊断 16 件 + UI 取证 13 件，含 bench_*/ui_verify
+> 族/prefix_toggle 等），git 历史可完整找回；此后探针仍按
+> 「用完即归档」纪律——归档方式就是删除，结论沉淀进对应
+> 审查/取证文档，不再长期堆在 probe/。现存仅下列在用件：
 
 | 工具 | 用途 |
 |---|---|
-| `probe/probe_effects_geometry.py` | 从真实像素（accent 色连通域分析）推导效果页控件坐标 |
-| `probe/probe_controls.py` | 鼠标慢速巡检 + 命中控件记录 |
-| `probe/probe_bass_slider.py` | 取证低音卡开关 ON + 高级区展开后的滑块行坐标 |
-| `probe/probe_shelf_layout.py` | 取证低频搁架滑块的可定位特征（布局随记忆状态/滚动位置变化） |
-| `probe/log_clicks.py` | 人工点击的**旁路记录器**（不代点，人在前台点，它实时记） |
-| `probe/shot_effects.py` | 在与 UI 测试完全相同的条件下截效果页，供肉眼比对控件 |
-| `probe/diag_rail_icons.py` | 导航 rail 图标/文字像素诊断（MaterialIcons 被 tree-shake 时定位缺失图标） |
-| `probe/mem_baseline.py` | 内存基线取证 + 点击切片截图（产物 `tools/mem_trace_*`，已 gitignore） |
-| `probe/ui_verify.py` 等五件 | **历史**：2026-10 UI 改版里程碑的运行时自动化验证脚本族（`ui_verify.py`、`ui_verify2.py`、`ui_verify_chrome.py`、`ui_verify_deep_redesign.py`、`ui_verify_sixpage.py`），对应截图证据在 `docs/ui-redesign/`；现行 UI 验证走 `test/ui/`，本族留作历史对照不再维护 |
+| `probe/probe_viz_cost.py` | 量化引擎侧 viz（FFT + 32 带）真实开销，定位背景频谱降本点；其手抄 VizFrame 镜像被 `smoke_g7_1_viz_mirror.py` 的 KNOWN_IMPORTERS 清单钉住校验，删它先改清单 |
+| `probe/mem_*.py`（7 件） | 2026-12-08 内存调查探针族（mapped/private/regions/gui/churn/content/quick），仍在用 |
+| `probe/find_file_holders.py` | 查谁持有指定文件句柄（2026-12-08） |
+
+## 3. UI 取证探针（已清空，2026-12-09）
+
+> UI 取证探针族（probe_controls / probe_effects_geometry /
+> shot_effects / ui_verify 族等 13 件）已按 B2 删除，git 历史
+> 可找回。它们留下的纪律仍在：UI 自动化严禁盲写假坐标——
+> 先实测像素再写坐标（AGENT.md §3.3）；现行 UI 验证走 `test/ui/`。
 
 ## 4. 资源流水线
 
