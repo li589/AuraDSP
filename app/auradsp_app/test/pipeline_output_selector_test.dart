@@ -57,7 +57,7 @@ void main() {
 
     test('其余模式：回落 WASAPI 输出（历史口径不变）', () {
       expect(
-        AudioModes.pipelineOutputForMode('system', AudioModes.outputVaio),
+        AudioModes.pipelineOutputForMode('virtual', AudioModes.outputVaio),
         AudioModes.outputWasapi,
       );
     });

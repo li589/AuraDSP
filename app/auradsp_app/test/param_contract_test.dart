@@ -732,7 +732,7 @@ void main() {
       // 设计拦截文件型效果 setter（convolver/ddc enable），Part A
       // 测的是 setter/getter 接线闭环而非模式门禁，显式钉到本地
       // 链默认（与 Linux CI 的 system 默认同 caps），消除平台差。
-      m.audioMode = 'system';
+      m.audioMode = 'virtual';
       final failures = <String>[];
       var checked = 0;
       for (final spec in ParamRegistry.allParams) {
@@ -791,7 +791,7 @@ void main() {
 
     test('comp.freq1..7 严格递增批量写入并精确还原', () {
       final m = AppModel(testing: true);
-      m.audioMode = 'system';
+      m.audioMode = 'virtual';
       final freqSpecs = ParamRegistry.compFreqs;
       final gainSpecs = ParamRegistry.compGains;
       expect(freqSpecs.map((spec) => spec.id),
