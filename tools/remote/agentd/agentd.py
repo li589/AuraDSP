@@ -220,7 +220,8 @@ class Agentd:
     # -- main loop ----------------------------------------------------
     def serve_forever(self) -> None:
         self.log(f"agentd up: root={self.root} pid={os.getpid()} "
-                 f"max_parallel={self.max_parallel}")
+                 f"max_parallel={self.max_parallel} cwd={os.getcwd()} "
+                 f"PATH={os.environ.get('PATH')}")
         while True:
             try:
                 self._tick()
@@ -306,8 +307,12 @@ class Agentd:
         try:
             job.start()
         except Exception as exc:
-            job.finish("failed", None, f"spawn failed: {exc!r}")
-            self.log(f"{job_id}: spawn failed: {exc!r}")
+            import traceback
+            detail = "".join(traceback.format_exception(exc)).strip()
+            job.finish("failed", None,
+                       f"spawn failed: {exc!r} "
+                       f"filename={getattr(exc, 'filename', None)!r}")
+            self.log(f"{job_id}: spawn failed:\n{detail}")
             return
         self.running[job.id] = job
         self.log(f"{job_id}: started pid={job.proc.pid} "
