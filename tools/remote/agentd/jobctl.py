@@ -236,7 +236,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tag")
     p.add_argument("--cwd")
     p.add_argument("--timeout", type=float)
-    p.add_argument("cmd", nargs=argparse.REMAINDER)
+    # The job argv is NOT an argparse positional: REMAINDER mis-fires
+    # next to the optional job_file and swallows jobctl's own options
+    # (first field run: every job tried to exec '--tag'). main()
+    # splits argv at the first '--' by hand instead.
 
     p = sub.add_parser("status")
     p.add_argument("host")
@@ -263,10 +266,13 @@ def main(argv: list[str]) -> int:
     p.add_argument("host")
     p.add_argument("--start", action="store_true")
 
+    job_cmd: list[str] = []
+    if "--" in argv:
+        idx = argv.index("--")
+        job_cmd = argv[idx + 1:]
+        argv = argv[:idx]
     args = ap.parse_args(argv)
-    # REMAINDER keeps a leading "--"; strip it for the job argv.
-    if getattr(args, "cmd", None) and args.cmd[:1] == ["--"]:
-        args.cmd = args.cmd[1:]
+    args.cmd = job_cmd
     t = Transport(args.host, args.ssh_config, args.root, args.remote_os)
     handler = {
         "submit": cmd_submit, "status": cmd_status, "log": cmd_log,
