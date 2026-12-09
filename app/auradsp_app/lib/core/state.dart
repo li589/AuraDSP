@@ -19,6 +19,7 @@ import 'package:flutter/material.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
+import '../engine/audio_out/pulse_context.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
@@ -2255,6 +2256,9 @@ class AppModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // LNX-REV-03：退出前先卸 Linux 虚拟 sink（同步 PA 清理，
+    // 赶在进程结束前完成；内部自吞异常）。
+    unloadLinuxVirtualSinkOnExit();
     _rootEffectOpGen++;
     _systemFxOpGen++;
     _captureOpGen++;

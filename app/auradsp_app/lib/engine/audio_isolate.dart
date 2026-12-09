@@ -3976,6 +3976,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         }
         bridgeManager.clearActive(b);
       }
+      // LNX-REV-03：Linux 模式控制器收尾（拆采集 + 卸载虚拟
+      // sink）。此前 dispose 无任何调用点：isolate 停止后
+      // auradsp_virtual 模块留驻 PA 服务端成幽灵设备。此处是
+      // 优雅停止（重启/关停命令）的必经之路；App 硬退出另由
+      // 主 isolate 在 AppModel.dispose 里同名清理兜底。
+      if (PlatformProfile.isLinux) {
+        try {
+          linuxModes.dispose();
+        } catch (e, st) {
+          swallow(e, st);
+        }
+      }
       audioOut?.stop();
     } catch (e, st) {
       swallow(e, st);

@@ -13,6 +13,21 @@ extension AudioLinuxState on AppModel {
     _toIso?.send({'cmd': 'linuxstatus'});
   }
 
+  /// App 退出时卸载虚拟 sink（LNX-REV-03）：主 isolate 侧同步
+  /// 清理（PA 短会话、按名扫残留模块），防 auradsp_virtual 在
+  /// App 退出后留驻 PA 成幽灵设备——误路由进去的声音会被
+  /// null sink 静默吞掉。isolate 优雅停止时另有 linuxModes
+  /// .dispose() 同路清理；两侧重复执行无害（按名收敛）。
+  /// 由 AppModel.dispose 调用，仅 Linux 生效。
+  void unloadLinuxVirtualSinkOnExit() {
+    if (!PlatformProfile.isLinux) return;
+    try {
+      PulseContextService().unloadVirtualSink();
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
   /// Linux 音频后端切换（D-6 二期）：'pulse' | 'alsa'。后端在
   /// isolate 生成时由工厂按配置选定，切换须重启 isolate 生效
   /// （与「重试」同路径）；落盘 + 重启 + 通知。
