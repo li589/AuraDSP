@@ -2116,6 +2116,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             try {
               (audioOut as PulseAudioOut).reopen(
                 channels: (m['sinkCh'] as num?)?.toInt(),
+                device: m['device'] as String?,
               );
             } catch (e, st) {
               swallow(e, st);
@@ -3171,6 +3172,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         audioOut = createAudioOut(
           linuxBackend: _cfgStr(cfg, 'linuxAudioBackend', 'pulse'),
           alsaDevice: _cfgStr(cfg, 'alsaOutputDevice', ''),
+          linuxSink: _cfgStr(cfg, 'linuxOutputSink', ''),
           // 2026-12-08：Linux 输出流按状态层能力宽协商。此前恒 2，
           // 7.1 文件被当立体声设备折掉、只有前两声道有电平。
           requestedChannels: _cfgInt(cfg, 'channelsCapability', 0),

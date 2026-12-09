@@ -709,6 +709,13 @@ class AppModel extends ChangeNotifier {
   // 设备面板（设置页「设备」卡）展示：PulseAudio 默认输出与当前采集源。
   String linuxDefaultSink = '';
   String linuxCaptureSource = '';
+  // 输出设备选择器数据源（LNX-REV-02，linuxstatus 探测回推）：
+  // 全 sink 名单、各自声道宽度与人类可读描述；虚拟 sink 名供
+  // UI 排除（选它作输出会构成反馈环）。
+  List<String> linuxSinks = const [];
+  Map<String, int> linuxSinkChannels = const {};
+  Map<String, String> linuxSinkDescriptions = const {};
+  String linuxVirtualSinkName = '';
   Map<String, dynamic> vaioInfo = {};
   Map<String, dynamic> vaioDetectInfo = {};
 

@@ -97,32 +97,54 @@ extension StateEvents on AppModel {
         linuxDriverLoaded = (raw['driverLoaded'] as bool?) ?? false;
         linuxModeNote = (raw['note'] as String?) ?? '';
         linuxDefaultIsVirtual = (raw['defaultIsVirtual'] as bool?) ?? false;
-        final sinkBefore = linuxDefaultSink;
+        // 生效输出（LNX-REV-02）：写入新探测前先记旧生效值——
+        // 变化判定以「生效 sink / 生效宽度」为准，用户选定的
+        // sink 消失自动回落默认也是一次生效变化。
+        final effSinkBefore = linuxEffectiveOutputSink;
+        final effChBefore = linuxEffectiveSinkChannels;
         linuxDefaultSink = (raw['defaultSink'] as String?) ?? '';
         linuxCaptureSource = (raw['captureSource'] as String?) ?? '';
+        if (raw['sinks'] is List) {
+          linuxSinks =
+              (raw['sinks'] as List).whereType<String>().toList();
+        }
+        if (raw['sinkChannels'] is Map) {
+          linuxSinkChannels = (raw['sinkChannels'] as Map).map(
+              (k, v) => MapEntry(k.toString(), (v as num).toInt()));
+        }
+        if (raw['sinkDescriptions'] is Map) {
+          linuxSinkDescriptions = (raw['sinkDescriptions'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v.toString()));
+        }
+        linuxVirtualSinkName =
+            (raw['virtualSinkName'] as String?) ?? linuxVirtualSinkName;
         // 默认 sink 真实声道（2026-12-08 补线）：变化即重派能力，让
         // 用户在系统音频设置里改布局后 App 无需重启即可跟随。
         final sinkCh = (raw['defaultSinkChannels'] as num?)?.toInt() ?? 0;
         if (PlatformProfile.isLinux) {
-          final before = linuxDefaultSinkChannels;
           linuxDefaultSinkChannels = sinkCh;
-          if (before != sinkCh) {
+          final effCh = linuxEffectiveSinkChannels;
+          if (effChBefore != effCh) {
             _sendChCap();
-            dbgLog('linux sink channels: $before -> $sinkCh');
+            dbgLog('linux eff sink channels: $effChBefore -> $effCh');
           }
-          // LNX-REV-01/05：sink 本体或其布局变化时，光重派能力
-          // 不够——Pulse 输出流在打开时静态绑定旧 sink/旧宽度，
-          // 泵又会以旧流宽把能力盖回。让 isolate 重开输出流才
-          // 真跟随。首份快照（sinkBefore 为空）不触发：流刚按
-          // 当时探测开好，重开纯属浪费。
-          if (sinkBefore.isNotEmpty &&
-              (sinkBefore != linuxDefaultSink || before != sinkCh)) {
+          // LNX-REV-01/05：生效 sink 本体或其布局变化时，光重派
+          // 能力不够——Pulse 输出流在打开时静态绑定旧 sink/旧
+          // 宽度，泵又会以旧流宽把能力盖回。让 isolate 重开输
+          // 出流才真跟随。首份快照（生效值为空）不触发：流刚
+          // 按当时探测开好，重开纯属浪费。
+          if (effSinkBefore.isNotEmpty &&
+              (effSinkBefore != linuxEffectiveOutputSink ||
+                  effChBefore != effCh)) {
             _toIso?.send({
               'cmd': 'linuxreopen',
-              if (sinkCh > 0) 'sinkCh': sinkCh,
+              'device': linuxEffectiveOutputSink == linuxDefaultSink
+                  ? ''
+                  : linuxEffectiveOutputSink,
+              if (effCh > 0) 'sinkCh': effCh,
             });
-            dbgLog('linux out reopen: sink $sinkBefore -> '
-                '$linuxDefaultSink, ch $before -> $sinkCh');
+            dbgLog('linux out reopen: $effSinkBefore -> '
+                '$linuxEffectiveOutputSink, ch $effChBefore -> $effCh');
           }
         }
         // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。

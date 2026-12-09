@@ -951,10 +951,13 @@ extension StateCore on AppModel {
       'linuxAudioBackend': config.linuxAudioBackend,
       'alsaOutputDevice': config.alsaOutputDevice,
       'alsaCaptureDevice': config.alsaCaptureDevice,
+      // LNX-REV-02：用户选定的 Pulse 输出 sink（'' = 跟随默认）；
+      // isolate 生成时定死初始绑定，运行中改选走 linuxreopen。
+      'linuxOutputSink': config.linuxOutputSink,
       // 2026-12-08：Linux 输出流协商宽（状态层已算好的能力值）。isolate
       // 生成时定死（改它须重启 isolate，与后端切换同路径）；0 = 未指定，
-      // PulseAudioOut 自行探默认 sink。
-      'channelsCapability': linuxDefaultSinkChannels,
+      // PulseAudioOut 自行探默认 sink。REV-02 起按生效 sink 宽。
+      'channelsCapability': linuxEffectiveSinkChannels,
     });
     _spawnSettled = spawned
         .then((iso) {

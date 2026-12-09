@@ -302,11 +302,12 @@ extension AudioModesState on AppModel {
   /// - auto：null。
   int? _capabilityChForMode() {
     // Linux（2026-12-08 vm-linux 实报补线）：输出端就是系统 sink，
-    // 能力 = 默认 sink 的真实 channel map 宽度（PulseAudioOut 在
-    // init 时按同一来源协商流宽，两侧口径同源）。无探测值（首启
-    // 尚未回推）时返回 null，由 isolate 侧泵的 devCh 连续喂入。
+    // 能力 = 生效输出 sink 的真实 channel map 宽度（PulseAudioOut
+    // 在 init 时按同一来源协商流宽，两侧口径同源）。LNX-REV-02
+    // 起「生效」= 用户选定 sink（在位时）否则系统默认。无探测值
+    // （首启尚未回推）时返回 null，由 isolate 侧泵的 devCh 喂入。
     if (PlatformProfile.isLinux) {
-      final ch = linuxDefaultSinkChannels;
+      final ch = linuxEffectiveSinkChannels;
       return ch > 0 ? ch : null;
     }
     if (!PlatformProfile.isWindows) return null;

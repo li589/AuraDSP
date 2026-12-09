@@ -19,6 +19,7 @@ import 'audio_out_wasapi.dart';
 AudioOut? createAudioOut({
   String linuxBackend = 'pulse',
   String alsaDevice = '',
+  String linuxSink = '',
   int requestedChannels = 0,
 }) {
   if (!PlatformProfile.supportsLocalDevice) return null;
@@ -33,6 +34,8 @@ AudioOut? createAudioOut({
     }
     return PulseAudioOut(
       requestedChannels: requestedChannels > 0 ? requestedChannels : null,
+      // LNX-REV-02：用户选定的输出 sink（'' = 跟随系统默认）。
+      device: linuxSink.isEmpty ? null : linuxSink,
     );
   }
   return WasapiOut();

@@ -147,6 +147,11 @@ class LinuxModeController {
   String? _lastDefaultSink;
   String? _lastLoopbackSource;
   int _lastSinkChannels = 0;
+  // 输出选择器数据源缓存（LNX-REV-02；capture-lost 轻量事件同带，
+  // 免状态层名单闪烁）。
+  List<String> _lastSinks = const [];
+  Map<String, int> _lastSinkChannelsMap = const {};
+  Map<String, String> _lastSinkDescriptions = const {};
 
   String get mode => _mode;
 
@@ -217,6 +222,9 @@ class LinuxModeController {
       final probe = _service.probeAll();
       defaultSink = probe.defaultSink;
       sinkChannels = probe.defaultSinkChannels;
+      _lastSinks = probe.sinks;
+      _lastSinkChannelsMap = probe.sinkChannels;
+      _lastSinkDescriptions = probe.sinkDescriptions;
       virtualPresent =
           probe.sinks.contains(PulseContextService.virtualSinkName);
       for (final n in probe.sources) {
@@ -248,6 +256,12 @@ class LinuxModeController {
       // 重派 channels.count，输出流也按同一来源协商，避免把 7.1
       // 文件折成 2 声道（2026-12-08 vm-linux 实报根因）。
       'defaultSinkChannels': sinkChannels,
+      // 输出设备选择器数据源（LNX-REV-02）：全 sink 名单与各自
+      // 声道/描述；virtualSinkName 供 UI 排除虚拟 sink 本人。
+      'sinks': _lastSinks,
+      'sinkChannels': _lastSinkChannelsMap,
+      'sinkDescriptions': _lastSinkDescriptions,
+      'virtualSinkName': PulseContextService.virtualSinkName,
       'captureSource': _capture?.device ?? '',
       // 默认输出就是虚拟 sink 本人（virtual 模式下构成反馈环，
       // UI 据此告警，打磨二期）。
@@ -271,6 +285,10 @@ class LinuxModeController {
       'loopbackSource': _lastLoopbackSource,
       'defaultSink': _lastDefaultSink,
       'defaultSinkChannels': _lastSinkChannels,
+      'sinks': _lastSinks,
+      'sinkChannels': _lastSinkChannelsMap,
+      'sinkDescriptions': _lastSinkDescriptions,
+      'virtualSinkName': PulseContextService.virtualSinkName,
       'captureSource': _capture?.device ?? '',
       'defaultIsVirtual': _lastDefaultIsVirtual,
       'note': 'capture-lost',

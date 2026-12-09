@@ -418,13 +418,57 @@ class PulseContextService {
     }
   }
 
+  /// 各 sink 的人类可读描述（pa_sink_info.description，偏移 16 =
+  /// 第三个指针槽：name/index/description）。供设置页输出设备
+  /// 选择器展示（sink 名是 alsa_output.* 技术串、不可直接示人）。
+  /// 读到的串不可解码/为空时不收录，UI 回落显示 sink 名。
+  Map<String, String> _collectSinkDescriptions(_Session session) {
+    final result = <String, String>{};
+    final doneCell = malloc<Int32>()..value = 0;
+    final ptrSize = sizeOf<Pointer<Void>>();
+    final descOffset = ptrSize * 2;
+    final cb = NativeCallable<_InfoCbNative>.isolateLocal(
+        (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
+      if (eol != 0) {
+        doneCell.value = 1;
+        return;
+      }
+      if (info == nullptr) return;
+      try {
+        final base = info.cast<Uint8>();
+        final namePtr = base.cast<Pointer<Utf8>>().value;
+        if (namePtr == nullptr) return;
+        final name = namePtr.toDartString();
+        final descPtr =
+            (base + descOffset).cast<Pointer<Utf8>>().value;
+        if (descPtr == nullptr) return;
+        final desc = descPtr.toDartString().trim();
+        if (desc.isNotEmpty) result[name] = desc;
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    });
+    try {
+      final op = _lib.contextGetSinkInfoList(
+          session.context, cb.nativeFunction, nullptr);
+      session.runOperation(op, () => doneCell.value == 1);
+    } finally {
+      cb.close();
+      malloc.free(doneCell);
+    }
+    return result;
+  }
+
   /// 一次会话内取齐「名单 + 默认 sink + 默认 sink 声道」（init 与
-  /// linuxstatus 共用，避免重复探测）。
+  /// linuxstatus 共用，避免重复探测）。sinkChannels/
+  /// sinkDescriptions 为全 sink 映射（LNX-REV-02 输出选择用）。
   ({
     List<String> sinks,
     List<String> sources,
     String? defaultSink,
     int defaultSinkChannels,
+    Map<String, int> sinkChannels,
+    Map<String, String> sinkDescriptions,
   }) probeAll() {
     final session = _Session(_lib)..open();
     try {
@@ -435,6 +479,8 @@ class PulseContextService {
         sources: _collectNames(session, sinks: false),
         defaultSink: def,
         defaultSinkChannels: (def == null ? null : chans[def]) ?? 2,
+        sinkChannels: chans,
+        sinkDescriptions: _collectSinkDescriptions(session),
       );
     } finally {
       session.close();

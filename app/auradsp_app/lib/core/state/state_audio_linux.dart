@@ -13,6 +13,46 @@ extension AudioLinuxState on AppModel {
     _toIso?.send({'cmd': 'linuxstatus'});
   }
 
+  /// 当前生效的 Linux 输出 sink（LNX-REV-02）：用户选定且仍
+  /// 在位 → 选定值；未选/已消失 → 跟随系统默认。与 Windows 的
+  /// WASAPI 输出选择器对位：virtual 模式输入写死虚拟 sink 的
+  /// monitor，输出经本选择指到实体设备。
+  String get linuxEffectiveOutputSink {
+    final sel = config.linuxOutputSink;
+    if (sel.isNotEmpty && linuxSinks.contains(sel)) return sel;
+    return linuxDefaultSink;
+  }
+
+  /// 生效输出 sink 的声道宽度（能力计算与声道行的真值）：
+  /// 优先探测映射，缺失时默认 sink 回落 linuxDefaultSinkChannels。
+  int get linuxEffectiveSinkChannels {
+    final eff = linuxEffectiveOutputSink;
+    final ch = linuxSinkChannels[eff] ?? 0;
+    if (ch > 0) return ch;
+    return eff == linuxDefaultSink ? linuxDefaultSinkChannels : 0;
+  }
+
+  /// 用户改选 Linux 输出设备（'' = 跟随系统默认）：落盘 + 让
+  /// isolate 立即重开输出流到新目标（宽度按目标 sink 实测），
+  /// 并重派声道能力。目标为虚拟 sink 本人时拒绝（反馈环）。
+  void setLinuxOutputSink(String sink) {
+    if (!PlatformProfile.isLinux) return;
+    if (sink.isNotEmpty && sink == linuxVirtualSinkName) return;
+    if (config.linuxOutputSink == sink) return;
+    config.linuxOutputSink = sink;
+    persistRoutingChange();
+    final ch = sink.isEmpty
+        ? linuxDefaultSinkChannels
+        : (linuxSinkChannels[sink] ?? 0);
+    _toIso?.send({
+      'cmd': 'linuxreopen',
+      'device': sink,
+      if (ch > 0) 'sinkCh': ch,
+    });
+    _sendChCap();
+    _notifyUi();
+  }
+
   /// App 退出时卸载虚拟 sink（LNX-REV-03）：主 isolate 侧同步
   /// 清理（PA 短会话、按名扫残留模块），防 auradsp_virtual 在
   /// App 退出后留驻 PA 成幽灵设备——误路由进去的声音会被
