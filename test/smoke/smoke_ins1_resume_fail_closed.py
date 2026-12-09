@@ -44,6 +44,24 @@ check("块内 return Fail >= 2（缺文件与拷贝失败都拦截）",
       block.count("return Fail") >= 2,
       f"实际 {block.count('return Fail')}")
 
+# 内容摘要钉定（2026-11-25 计划后续加固项，2026-12-09 实施）：状态文件
+# 内容未认证不得跨提权边界——提权通道必须解析并强制 --resume-options-
+# sha256，拷贝块必须对受保护副本复算比对，向导侧必须按同模式发送。
+wide = src[at:at + 3200] if at >= 0 else ""
+check("拷贝块对受保护副本复算 SHA256 并比对钉定摘要",
+      "Sha256Range(stateFile" in wide
+      and "memcmp(stateSha, expectedResumeSha, 32)" in wide
+      and "return Fail" in wide)
+check("提权通道解析 --resume-options-sha256 且缺失/格式错误失败关闭",
+      'L"--resume-options-sha256"' in src
+      and "Missing or invalid resume options SHA256" in src)
+APP = os.path.join(ROOT, "installer", "windows", "custom_installer",
+                   "wizard", "lib", "src", "app.dart")
+app = open(APP, encoding="utf-8").read()
+check("向导写状态后按同模式钉定摘要并随提权参数发送",
+      "sha256.convert(utf8.encode(stateText))" in app
+      and "--resume-options-sha256" in app)
+
 print()
 if FAIL:
     print("SMOKE FAIL: %d check(s) failed" % len(FAIL))

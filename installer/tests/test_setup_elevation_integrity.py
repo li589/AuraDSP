@@ -29,6 +29,12 @@ from packkit.windows import setup_image  # noqa: E402
 
 FAILURES: list[str] = []
 
+# resume 状态夹具正文与其 SHA256（提权前向导按载荷同模式钉定的摘要；
+# run_case 缺省传此值，篡改/缺失用例显式覆盖）。
+RESUME_OPTIONS_TEXT = '{"installDir":"C:\\\\AuraDSP"}'
+RESUME_OPTIONS_SHA = hashlib.sha256(
+    RESUME_OPTIONS_TEXT.encode("utf-8")).hexdigest()
+
 
 def check(name: str, cond: bool, extra: str = "") -> None:
     print(f"  {'PASS' if cond else 'FAIL'} {name} {extra}")
@@ -297,6 +303,12 @@ int wmain(int argc, wchar_t** argv) {
         g_replace_after_verify = true;
         g_replacement = argv[8];
     }
+    // argv[9]：resume 状态摘要钉定（2026-12-09）。"-" 表示不带该参数
+    // （缺失用例）；其余值原样进提权命令行（与提权前向导同模式）。
+    if (argc >= 10 && wcscmp(argv[9], L"-") != 0) {
+        g_command_line += L" --resume-options-sha256 \"" +
+            std::wstring(argv[9]) + L"\"";
+    }
     int rc = BootstrapperEntry(nullptr, nullptr, nullptr, 0);
     std::cout << "RC=" << rc << "\nLAUNCHED=" << (g_launched ? 1 : 0)
               << "\nAPP=" << Utf8(g_launched_app)
@@ -379,7 +391,7 @@ def make_case(root: Path) -> tuple[Path, str, int, int]:
         setup_image.FOOTER_FMT, footer)
     (root / "legacy-session").mkdir()
     (root / "legacy-session" / "resume_options.json").write_text(
-        '{"installDir":"C:\\\\AuraDSP"}', encoding="utf-8")
+        RESUME_OPTIONS_TEXT, encoding="utf-8")
     (root / "program-data").mkdir()
     return setup, payload_sha, off_p, len_p
 
@@ -389,7 +401,8 @@ def run_case(harness: Path, root: Path, expected: str,
              existing_mutex: bool = False,
              root_mode: str = "new",
              replacement: Path | None = None,
-             setup_path: Path | None = None) -> subprocess.CompletedProcess[str]:
+             setup_path: Path | None = None,
+             resume_sha: str | None = None) -> subprocess.CompletedProcess[str]:
     cmd = [str(harness), str(setup_path or root / "setup.exe"), str(root) + os.sep,
            str(root / "program-data"), expected]
     if protected is not None:
@@ -404,6 +417,13 @@ def run_case(harness: Path, root: Path, expected: str,
         cmd.append(root_mode)
     if replacement is not None:
         cmd.append(str(replacement))
+    # argv[9]：resume 状态摘要（2026-12-09 钉定）。缺省传夹具摘要；
+    # "omit" 时 harness 不带 --resume-options-sha256（缺失用例）；
+    # 其余字符串原样传入（篡改用例传被改内容的摘要）。
+    while len(cmd) < 9:
+        cmd.append("-")
+    cmd.append("-" if resume_sha == "omit"
+               else (resume_sha or RESUME_OPTIONS_SHA))
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
 
@@ -507,6 +527,25 @@ def test_native_elevation(work: Path) -> None:
                  and "REPARSE_QUERIES=2" in r.stdout
                  and "FINAL_PATH_QUERIES=2" in r.stdout)
         check("正确摘要仅从新建保护 session 启动", valid, r.stdout.strip())
+
+    # resume 状态摘要钉定（2026-12-09）：夹具文件保持原样、钉定摘要
+    # 换成被篡改内容的摘要——等价于状态文件在写出后被改动，提权侧对
+    # 受保护副本复算必然不符，必须失败关闭。
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        tampered_sha = hashlib.sha256(
+            '{"installDir":"C:\\\\Evil"}'.encode("utf-8")).hexdigest()
+        r = run_case(harness, root, sha, resume_sha=tampered_sha)
+        check("resume 状态摘要不符（内容被篡改）拒绝启动",
+              r.returncode != 0 and "LAUNCHED=0" in r.stdout, r.stdout.strip())
+
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        r = run_case(harness, root, sha, resume_sha="omit")
+        check("resume 状态摘要参数缺失拒绝启动",
+              r.returncode != 0 and "LAUNCHED=0" in r.stdout, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)
@@ -782,6 +821,15 @@ def test_dart_integrity() -> None:
           "await copyProtectedSetupUninstaller(" in engine
           and "copyRunningWizardUninstaller" not in engine
           and "File(args.setupExe!).copy" not in engine)
+    app = (WIZARD / "lib" / "src" / "app.dart").read_text(encoding="utf-8")
+    check("向导提权参数钉定 resume 状态摘要",
+          "--resume-options-sha256" in app
+          and "sha256.convert(utf8.encode(stateText))" in app)
+    boot = (BOOTSTRAPPER_DIR / "bootstrapper.cpp").read_text(encoding="utf-8")
+    check("引导壳提权通道强制 resume 状态摘要",
+          "--resume-options-sha256" in boot
+          and "Missing or invalid resume options SHA256" in boot
+          and "memcmp(stateSha, expectedResumeSha, 32)" in boot)
     probe = WIZARD / "test" / "_task3_elevation_integrity_test.dart"
     probe.write_text(DART_TEST, encoding="utf-8")
     try:

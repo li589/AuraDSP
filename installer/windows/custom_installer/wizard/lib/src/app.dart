@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
@@ -451,11 +452,19 @@ class _SetupShellState extends State<SetupShell> {
       throw StateError('missing trusted setup session, path or payload SHA256');
     }
     final stateFile = File(p.join(session, 'resume_options.json'));
-    await stateFile.writeAsString(jsonEncode(_options.toJson()));
+    final stateText = jsonEncode(_options.toJson());
+    await stateFile.writeAsString(stateText);
+    // 内容摘要钉定（与载荷同模式，2026-11-25 计划后续加固项，
+    // 2026-12-09 实施）：状态文件位于未提权会话目录，提权 bootstrapper
+    // 拷入受保护 session 后按此摘要复算比对，篡改/损坏即失败关闭。
+    // writeAsString 缺省以 UTF-8 落盘，摘要对同一字节序列计算。
+    final resumeOptionsSha256 =
+        sha256.convert(utf8.encode(stateText)).toString();
     // 只提权原 Setup：临时目录中的向导与旧 session 都不能成为
     // 提权后的执行/状态来源。原摘要由 elevated bootstrapper 重新计算复核。
     final params = StringBuffer(
-      '--elevated-resume "$session" --payload-sha256 "$payloadSha256"',
+      '--elevated-resume "$session" --payload-sha256 "$payloadSha256"'
+      ' --resume-options-sha256 "$resumeOptionsSha256"',
     );
     if (autoStart) params.write(' --auto-start');
     if (autoUninstall) {
