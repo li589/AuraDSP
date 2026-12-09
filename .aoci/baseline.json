@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T10:48:09Z",
+  "updated_at": "2026-12-09T12:00:49Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "d9da1dc29b75976005300bd5a1fda7e1ea07b1563f25b61a8433a2932b27637f",
-      "size": 863221,
-      "normalized_sha256": "d9da1dc29b75976005300bd5a1fda7e1ea07b1563f25b61a8433a2932b27637f"
+      "sha256": "61d107b5f60d342634c2d26f41ee8ce7b372689d25c9ec4aab69cbc659d904a6",
+      "size": 864452,
+      "normalized_sha256": "61d107b5f60d342634c2d26f41ee8ce7b372689d25c9ec4aab69cbc659d904a6"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1807,15 +1807,15 @@
     },
     "app/auradsp_app/lib/core/state/state_audio_linux.dart": {
       "role": "index",
-      "sha256": "79c0d8d7e44da73dcc5ae433a508d1a57caf4e4764cce71974dc0130b9385579",
-      "size": 5839,
-      "normalized_sha256": "79c0d8d7e44da73dcc5ae433a508d1a57caf4e4764cce71974dc0130b9385579"
+      "sha256": "023ee7427605d8efcbbeaceddda1ff066e4b02cd3fe8ef900f6337e55fca0f94",
+      "size": 6859,
+      "normalized_sha256": "023ee7427605d8efcbbeaceddda1ff066e4b02cd3fe8ef900f6337e55fca0f94"
     },
     "app/auradsp_app/lib/core/state/state_audio_modes.dart": {
       "role": "index",
-      "sha256": "88c96dcb027f827bf5407125e96f7f743ace22e2a241fa29a33ba687b701f78e",
-      "size": 23602,
-      "normalized_sha256": "88c96dcb027f827bf5407125e96f7f743ace22e2a241fa29a33ba687b701f78e"
+      "sha256": "79132a0b0a130c43951a99f27496f84f8738b76a39e430d2aa04a3f7c1b1bdd5",
+      "size": 23839,
+      "normalized_sha256": "79132a0b0a130c43951a99f27496f84f8738b76a39e430d2aa04a3f7c1b1bdd5"
     },
     "app/auradsp_app/lib/core/state/state_audio_pipeline.dart": {
       "role": "index",
@@ -1831,9 +1831,9 @@
     },
     "app/auradsp_app/lib/core/state/state_core.dart": {
       "role": "index",
-      "sha256": "0d5ead98d2efac0c2dd013bbe99b3d2600a44177180d27dd7d79ab1a9de48882",
-      "size": 48693,
-      "normalized_sha256": "0d5ead98d2efac0c2dd013bbe99b3d2600a44177180d27dd7d79ab1a9de48882"
+      "sha256": "3a1ef23e42f808d1c12c0f55d39fd53af6a024bb5556b92095c6a31cb1974850",
+      "size": 48793,
+      "normalized_sha256": "3a1ef23e42f808d1c12c0f55d39fd53af6a024bb5556b92095c6a31cb1974850"
     },
     "app/auradsp_app/lib/core/state/state_effects.dart": {
       "role": "index",
@@ -1849,9 +1849,9 @@
     },
     "app/auradsp_app/lib/core/state/state_events.dart": {
       "role": "index",
-      "sha256": "a4af18c169f5eef7feacf11d19c9031e288c17597689a82d3c392ff1dba86931",
-      "size": 92400,
-      "normalized_sha256": "a4af18c169f5eef7feacf11d19c9031e288c17597689a82d3c392ff1dba86931"
+      "sha256": "dcefc388c3119f4f5ae977755fdadbdf3d79ab3be5b45ae4c9215792aa2158bf",
+      "size": 92866,
+      "normalized_sha256": "dcefc388c3119f4f5ae977755fdadbdf3d79ab3be5b45ae4c9215792aa2158bf"
     },
     "app/auradsp_app/lib/core/state/state_models.dart": {
       "role": "index",
@@ -1933,9 +1933,9 @@
     },
     "app/auradsp_app/lib/engine/audio_isolate.dart": {
       "role": "index",
-      "sha256": "4118ec4252e105a0d4776433c27fc2047b0bca86ea3da81b5e98e8a4c4a392d3",
-      "size": 181066,
-      "normalized_sha256": "4118ec4252e105a0d4776433c27fc2047b0bca86ea3da81b5e98e8a4c4a392d3"
+      "sha256": "59948811d83def2eef9d356aae35a38047f9609def414d625706123b90399b14",
+      "size": 182766,
+      "normalized_sha256": "59948811d83def2eef9d356aae35a38047f9609def414d625706123b90399b14"
     },
     "app/auradsp_app/lib/engine/audio_isolate_apo.dart": {
       "role": "index",
@@ -3783,6 +3783,12 @@
       "sha256": "bd5471e4c8325f5bdfa6b2129f4637d3e1bf9b40d0544991498d3a3e5a53d531",
       "size": 3121,
       "normalized_sha256": "eea7aba118940059f856aed75f95b2ade815a4c70636f59a1a18d6b5afaa4fcf"
+    },
+    "app/auradsp_app/test/linux_output_capability_test.dart": {
+      "role": "index",
+      "sha256": "09e4e4fb87c22db84dd702145eda1f9c6af52baed9a76d56579a874cc21d6418",
+      "size": 1998,
+      "normalized_sha256": "09e4e4fb87c22db84dd702145eda1f9c6af52baed9a76d56579a874cc21d6418"
     },
     "app/auradsp_app/test/live_spectrum_gate_test.dart": {
       "role": "index",
