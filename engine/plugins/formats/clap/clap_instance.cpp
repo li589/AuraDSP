@@ -2,6 +2,7 @@
 #include "auradsp_engine.h"
 #include "clap_metadata.h"
 #include "debug_log.h"
+#include "module_entry_session.h"
 #include "module_pump.h"
 #include "platform/port/module.h"
 #include "plugin_bundle.h"
@@ -124,8 +125,7 @@ public:
 
         std::string initErr;
         bool taskRan = m_pump->postTaskAndWait([&]() {
-            if (!m_entry->init(path.c_str())) {
-                initErr = "clap_entry->init() returned false";
+            if (!acquireEntrySession(path, initErr)) {
                 return;
             }
 
@@ -133,7 +133,7 @@ public:
                 m_entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
             if (!m_factory) {
                 initErr = "Failed to retrieve CLAP_PLUGIN_FACTORY_ID";
-                m_entry->deinit();
+                releaseEntrySession();
                 m_entry = nullptr;
                 return;
             }
@@ -141,7 +141,7 @@ public:
             uint32_t count = m_factory->get_plugin_count(m_factory);
             if (count == 0) {
                 initErr = "CLAP factory reports 0 plugins";
-                m_entry->deinit();
+                releaseEntrySession();
                 m_entry = nullptr;
                 return;
             }
@@ -169,7 +169,7 @@ public:
             m_plugin = m_factory->create_plugin(m_factory, &m_host, m_meta.id.c_str());
             if (!m_plugin) {
                 initErr = "factory->create_plugin() returned null for ID: " + m_meta.id;
-                m_entry->deinit();
+                releaseEntrySession();
                 m_entry = nullptr;
                 return;
             }
@@ -178,7 +178,7 @@ public:
                 initErr = "plugin->init() failed";
                 m_plugin->destroy(m_plugin);
                 m_plugin = nullptr;
-                m_entry->deinit();
+                releaseEntrySession();
                 m_entry = nullptr;
                 return;
             }
@@ -210,6 +210,40 @@ public:
         return true;
     }
 
+    // 模块级入口会话（见 module_entry_session.h 的定罪记录）：entry 的
+    // init/deinit 是模块装载级调用——首个存活实例 init、最后一个实例
+    // deinit，绝不能按实例配对（deinit 会把工厂永久作废，同模块后续
+    // 加载全部失败）。两函数都在泵线程调用（load 任务 / unload 销毁
+    // 任务内），与插件代码的线程亲和一致。
+    bool acquireEntrySession(const std::string& path, std::string& err) {
+        auto session = moduleEntrySessions().acquire(
+            m_moduleKey, static_cast<const void*>(m_entry));
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (!session->initialized) {
+            if (!m_entry->init(path.c_str())) {
+                err = "clap_entry->init() returned false";
+                return false;
+            }
+            session->initialized = true;
+        }
+        session->refs += 1;
+        m_entrySession = std::move(session);
+        m_entrySessionHeld = true;
+        return true;
+    }
+
+    void releaseEntrySession() {
+        if (!m_entrySessionHeld) return;
+        m_entrySessionHeld = false;
+        auto session = std::move(m_entrySession);
+        std::lock_guard<std::mutex> lock(session->mutex);
+        session->refs -= 1;
+        if (session->refs == 0 && session->initialized) {
+            if (m_entry) m_entry->deinit();
+            session->initialized = false;
+        }
+    }
+
     void unload() override {
         // abandoned 守卫必须最先执行：泵线程挂死后仍卡在插件代码里，此处的
         // destroy/FreeLibrary 都会撞上它（卸载正在执行的 DLL = 0xC0000374）。
@@ -232,10 +266,8 @@ public:
                     m_plugin->destroy(m_plugin);
                     m_plugin = nullptr;
                 }
-                if (m_entry) {
-                    m_entry->deinit();
-                    m_entry = nullptr;
-                }
+                releaseEntrySession();
+                m_entry = nullptr;
             }, 3000);
             if (!destroyed) {
                 AURADSP_WARN("[DBG CLAP unload] WARNING: main thread unresponsive; quarantining instance");
@@ -1119,6 +1151,10 @@ private:
 
     void* m_module = nullptr;
     const clap_plugin_entry_t* m_entry = nullptr;
+    // 模块级入口会话（entry init/deinit 的引用计数持有，见
+    // module_entry_session.h）：load 成功后持有至 unload 释放。
+    std::shared_ptr<ModuleEntrySession> m_entrySession;
+    bool m_entrySessionHeld = false;
     const clap_plugin_factory_t* m_factory = nullptr;
     const clap_plugin_t* m_plugin = nullptr;
     clap_host_t m_host = {};

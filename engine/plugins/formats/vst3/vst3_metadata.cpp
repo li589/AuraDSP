@@ -1,5 +1,6 @@
 #include "vst3_metadata.h"
 
+#include "module_entry_session.h"
 #include "platform/port/module.h"
 #include "plugin_metadata_util.h"
 #include "win32_util.h"
@@ -215,18 +216,24 @@ bool queryVst3Metadata(const std::string& bundlePath,
 
     bool success = false;
     try {
+        // 模块级入口会话存活时（同进程已有该模块的实例），工厂已被会话
+        // 初始化：探针只读类信息，绝不能自行 InitDll/ExitDll——ExitDll
+        // 会作废工厂、毒化存活实例所属模块（见
+        // module_entry_session.h）。无会话时维持自有配对。
+        const bool sessionLive = moduleEntrySessions().hasLiveSession(
+            normalizeModuleKey(wpath));
 #if defined(_WIN32)
         typedef bool (PLUGIN_API *InitDllFunc)();
         typedef bool (PLUGIN_API *ExitDllFunc)();
         auto initDll = reinterpret_cast<InitDllFunc>(
             platform::module_symbol(module, "InitDll"));
-        if (initDll) initDll();
+        if (!sessionLive && initDll) initDll();
 #elif !defined(__APPLE__)
         typedef bool (*ModuleEntryFunc)(void*);
         typedef bool (*ModuleExitFunc)();
         auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
             platform::module_symbol(module, "ModuleEntry"));
-        if (moduleEntry) moduleEntry(module);
+        if (!sessionLive && moduleEntry) moduleEntry(module);
 #endif
 
         typedef Steinberg::IPluginFactory* (PLUGIN_API *GetFactoryFunc)();
@@ -264,11 +271,11 @@ bool queryVst3Metadata(const std::string& bundlePath,
 #if defined(_WIN32)
         auto exitDll = reinterpret_cast<ExitDllFunc>(
             platform::module_symbol(module, "ExitDll"));
-        if (exitDll) exitDll();
+        if (!sessionLive && exitDll) exitDll();
 #elif !defined(__APPLE__)
         auto moduleExit = reinterpret_cast<ModuleExitFunc>(
             platform::module_symbol(module, "ModuleExit"));
-        if (moduleExit) moduleExit();
+        if (!sessionLive && moduleExit) moduleExit();
 #endif
     } catch (...) {
         success = false;

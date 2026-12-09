@@ -1,6 +1,7 @@
 #include "plugin_host.h"
 #include "auradsp_engine.h"
 #include "debug_log.h"
+#include "module_entry_session.h"
 #include "module_pump.h"
 #include "platform/port/module.h"
 #include "plugin_bundle.h"
@@ -739,23 +740,9 @@ public:
 
         std::string initErr;
         bool taskRan = m_pump->postTaskAndWait([&]() {
-#if defined(_WIN32)
-            typedef bool (PLUGIN_API *InitDllFunc)();
-            auto initDll = reinterpret_cast<InitDllFunc>(
-                platform::module_symbol(m_module, "InitDll"));
-            if (initDll && !initDll()) {
-                initErr = "InitDll returned false";
+            if (!acquireEntrySession(initErr)) {
                 return;
             }
-#elif !defined(__APPLE__)
-            typedef bool (*ModuleEntryFunc)(void*);
-            auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
-                platform::module_symbol(m_module, "ModuleEntry"));
-            if (moduleEntry && !moduleEntry(m_module)) {
-                initErr = "ModuleEntry returned false";
-                return;
-            }
-#endif
             m_factory = getFactory();
             if (!m_factory) {
                 initErr = "GetPluginFactory returned null";
@@ -927,17 +914,10 @@ public:
                 m_factory->release();
                 m_factory = nullptr;
             }
-#if defined(_WIN32)
-            typedef bool (PLUGIN_API *ExitDllFunc)();
-            auto exitDll = reinterpret_cast<ExitDllFunc>(
-                platform::module_symbol(m_module, "ExitDll"));
-            if (exitDll) exitDll();
-#elif !defined(__APPLE__)
-            typedef bool (*ModuleExitFunc)();
-            auto moduleExit = reinterpret_cast<ModuleExitFunc>(
-                platform::module_symbol(m_module, "ModuleExit"));
-            if (moduleExit) moduleExit();
-#endif
+            // 入口会话释放：引用未归零时不得调 ExitDll（模块级调用，
+            // 见 acquireEntrySession 注）。本路径旧实现就在调用线程直调
+            // exit，会话归零时沿用同一线程口径。
+            releaseEntrySession();
             // init 正常返回错误：线程健康，先释放共享泵引用再卸载模块。
             m_pump.reset();
             platform::module_close(m_module);
@@ -955,6 +935,69 @@ public:
         // 应放到隔离扫描宿主进程里做，崩溃也不会污染引擎。
         m_meta.hasEditor = true;
         return true;
+    }
+
+    // 模块级入口会话（见 module_entry_session.h 的定罪记录）：InitDll/
+    // ExitDll（POSIX 为 ModuleEntry/ModuleExit）是模块装载级调用——
+    // 首个存活实例 init、最后一个实例 exit，绝不能按实例配对（与 CLAP
+    // entry 的 init/deinit 同病：exit 后工厂作废，同模块后续加载全灭）。
+    // acquire 在 load 泵任务内调用；release 在 unload 销毁任务内调用，
+    // 加载失败时在调用方清理路径调用（旧实现本就在该路径直调 exit，
+    // 线程口径不变）。
+    bool acquireEntrySession(std::string& err) {
+        auto session = moduleEntrySessions().acquire(
+            m_moduleKey, static_cast<const void*>(m_module));
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (!session->initialized) {
+#if defined(_WIN32)
+            typedef bool (PLUGIN_API *InitDllFunc)();
+            auto initDll = reinterpret_cast<InitDllFunc>(
+                platform::module_symbol(m_module, "InitDll"));
+            if (initDll && !initDll()) {
+                err = "InitDll returned false";
+                return false;
+            }
+#elif !defined(__APPLE__)
+            typedef bool (*ModuleEntryFunc)(void*);
+            auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
+                platform::module_symbol(m_module, "ModuleEntry"));
+            if (moduleEntry && !moduleEntry(m_module)) {
+                err = "ModuleEntry returned false";
+                return false;
+            }
+#endif
+            session->initialized = true;
+        }
+        session->refs += 1;
+        m_entrySession = std::move(session);
+        m_entrySessionHeld = true;
+        return true;
+    }
+
+    void releaseEntrySession() {
+        if (!m_entrySessionHeld) return;
+        m_entrySessionHeld = false;
+        auto session = std::move(m_entrySession);
+        std::lock_guard<std::mutex> lock(session->mutex);
+        session->refs -= 1;
+        if (session->refs == 0 && session->initialized) {
+            callModuleExit();
+            session->initialized = false;
+        }
+    }
+
+    void callModuleExit() {
+#if defined(_WIN32)
+        typedef bool (PLUGIN_API *ExitDllFunc)();
+        auto exitDll = reinterpret_cast<ExitDllFunc>(
+            platform::module_symbol(m_module, "ExitDll"));
+        if (exitDll) exitDll();
+#elif !defined(__APPLE__)
+        typedef bool (*ModuleExitFunc)();
+        auto moduleExit = reinterpret_cast<ModuleExitFunc>(
+            platform::module_symbol(m_module, "ModuleExit"));
+        if (moduleExit) moduleExit();
+#endif
     }
 
     void unload() override {
@@ -1007,17 +1050,7 @@ public:
                     m_factory->release();
                     m_factory = nullptr;
                 }
-#if defined(_WIN32)
-                typedef bool (PLUGIN_API *ExitDllFunc)();
-                auto exitDll = reinterpret_cast<ExitDllFunc>(
-                    platform::module_symbol(m_module, "ExitDll"));
-                if (exitDll) exitDll();
-#elif !defined(__APPLE__)
-                typedef bool (*ModuleExitFunc)();
-                auto moduleExit = reinterpret_cast<ModuleExitFunc>(
-                    platform::module_symbol(m_module, "ModuleExit"));
-                if (moduleExit) moduleExit();
-#endif
+                releaseEntrySession();
             }, 3000);
             if (!destroyed) {
                 AURADSP_WARN("[DBG VST3 unload] WARNING: main thread unresponsive; quarantining instance");
@@ -1855,6 +1888,10 @@ public:
 
 private:
     void* m_module = nullptr;
+    // 模块级入口会话（InitDll/ExitDll 的引用计数持有，见
+    // module_entry_session.h）：load 成功后持有至 unload 释放。
+    std::shared_ptr<ModuleEntrySession> m_entrySession;
+    bool m_entrySessionHeld = false;
     Steinberg::IPluginFactory* m_factory = nullptr;
     Steinberg::Vst::IComponent* m_component = nullptr;
     Steinberg::Vst::IAudioProcessor* m_processor = nullptr;
