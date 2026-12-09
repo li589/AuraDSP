@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-09T09:54:31Z",
+  "updated_at": "2026-12-09T10:00:59Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -311,9 +311,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "947e849c2bb2e31676239a6c51bd6c9660dd09a69609f4f18e19ea0cdc94992a",
-      "size": 862757,
-      "normalized_sha256": "947e849c2bb2e31676239a6c51bd6c9660dd09a69609f4f18e19ea0cdc94992a"
+      "sha256": "35ac8d32a53defede44f22f3a2075dedf4d7337ed2c618b0ea7a66761cee3bd7",
+      "size": 863062,
+      "normalized_sha256": "35ac8d32a53defede44f22f3a2075dedf4d7337ed2c618b0ea7a66761cee3bd7"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -6722,9 +6722,9 @@
     },
     "docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md": {
       "role": "index",
-      "sha256": "a85735e1f0e73a33847336e952aaa60f8ae8466a8208ef626ae87a6eddd3da0b",
-      "size": 22317,
-      "normalized_sha256": "a85735e1f0e73a33847336e952aaa60f8ae8466a8208ef626ae87a6eddd3da0b"
+      "sha256": "6e2a1684f7ab96c7406fc7a19cdd20ddf34fffe5529ba39423c428faaf45d023",
+      "size": 22664,
+      "normalized_sha256": "6e2a1684f7ab96c7406fc7a19cdd20ddf34fffe5529ba39423c428faaf45d023"
     },
     "docs/20-执行/UI优化与视觉统一性实施方案-2026-10-11.md": {
       "role": "index",
@@ -12518,9 +12518,9 @@
     },
     "test/README.md": {
       "role": "index",
-      "sha256": "1677e8530f010f1e3cb344c70c94d21ff8c945a8c6e5d0da98e7585eb1dd8e5d",
-      "size": 3710,
-      "normalized_sha256": "182c0c13d076b827b2c8f389a0ed26f96839c125b92e85bbcc59b19e002aa69e"
+      "sha256": "cb37f3bdd2c0ccd7c19ae0986575ab14ce66749ba8f43bf91b3ee97ff46b0541",
+      "size": 3916,
+      "normalized_sha256": "cb37f3bdd2c0ccd7c19ae0986575ab14ce66749ba8f43bf91b3ee97ff46b0541"
     },
     "test/data/5.1 测试文件.wav": {
       "role": "index",
@@ -14667,6 +14667,12 @@
       "size": 6727,
       "normalized_sha256": "7ad28b154b7f78ef829b173e20a4485145e213baa5bc9caa84d048119be83420"
     },
+    "test/uispec/session-2026-12-07.json": {
+      "role": "index",
+      "sha256": "c4d4380b7720115e635c0e44311523dabddd4fdee5ed32ee9bace89575ca9e50",
+      "size": 5381,
+      "normalized_sha256": "c4d4380b7720115e635c0e44311523dabddd4fdee5ed32ee9bace89575ca9e50"
+    },
     "test/vm/apo_runner.py": {
       "role": "index",
       "sha256": "fa56d6471a477c1bcf2df310bd87fc506bcbd5d995e2cc82facf74aa5ef6397b",
@@ -15287,15 +15293,15 @@
     },
     "tools/uitest/ui_case_gen.py": {
       "role": "index",
-      "sha256": "4d20d7d9446cd911f9a10190824d10f52588680ac9395268c62f3e88551f00ef",
-      "size": 9719,
-      "normalized_sha256": "4d20d7d9446cd911f9a10190824d10f52588680ac9395268c62f3e88551f00ef"
+      "sha256": "c7e1893979bffd9f74de79c34799676b763cd4dc14b906553a8d11414b59d9de",
+      "size": 9724,
+      "normalized_sha256": "c7e1893979bffd9f74de79c34799676b763cd4dc14b906553a8d11414b59d9de"
     },
     "tools/uitest/ui_trace_collect.py": {
       "role": "index",
-      "sha256": "d022610dfbcf90eecf607a2e27ac4d86632f625f23303b64fa8e430473ad8041",
-      "size": 9997,
-      "normalized_sha256": "d022610dfbcf90eecf607a2e27ac4d86632f625f23303b64fa8e430473ad8041"
+      "sha256": "c79af24ea36d9641e3e779af1febdf64552dfef8cad8a151c0e51fd6556362d5",
+      "size": 10002,
+      "normalized_sha256": "c79af24ea36d9641e3e779af1febdf64552dfef8cad8a151c0e51fd6556362d5"
     },
     "tools/windows/build_host_x86.bat": {
       "role": "index",
