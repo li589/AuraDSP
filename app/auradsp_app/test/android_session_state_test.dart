@@ -427,10 +427,10 @@ void main() {
 
     test('pass_through / degraded → 旁通 + 四种主要原因', () {
       const cases = <int, String>{
-        AndroidSessionState.reasonUnsupportedWidth: '该输出格式暂不支持',
-        AndroidSessionState.reasonRateOutOfRange: '采样率超出引擎范围',
-        AndroidSessionState.reasonEngineReject: '引擎未就绪',
-        AndroidSessionState.reasonGeometryMismatch: '声道宽度不可原地修改',
+        AndroidSessionState.reasonUnsupportedWidth: '这个输出格式还不支持',
+        AndroidSessionState.reasonRateOutOfRange: '采样率超出范围',
+        AndroidSessionState.reasonEngineReject: '引擎还没准备好',
+        AndroidSessionState.reasonGeometryMismatch: '声道数不能直接改（要重建会话）',
       };
       for (final state in [
         AndroidSessionState.statePassThrough,
@@ -476,7 +476,7 @@ void main() {
             sessionChannelReasonText(zh,
                 state: state,
                 reason: AndroidSessionState.reasonGeometryMismatch),
-            contains('声道宽度不可原地修改'));
+            contains('声道数不能直接改（要重建会话）'));
       }
       for (final state in [
         AndroidSessionState.stateProcessing,

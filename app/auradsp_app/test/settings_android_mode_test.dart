@@ -117,12 +117,12 @@ void main() {
     expect(find.text('专有输出通道预留（M-A6 规划）'), findsNWidgets(2));
     expect(find.text('Root 系统模块（Magisk / KSU）'), findsOneWidget);
     expect(find.text('已安装并注册（/vendor/lib64/soundfx）'), findsOneWidget);
-    expect(find.text('本地引擎就绪（可启动 Rootless 捕获处理）'), findsOneWidget);
+    expect(find.text('本地引擎已就绪（可以开始 Rootless 捕获）'), findsOneWidget);
     expect(
       find.textContaining('点击底部电源开关后'),
       findsOneWidget,
     );
-    expect(find.text('Android 引擎核心'), findsOneWidget);
+    expect(find.text('Android 引擎'), findsOneWidget);
     expect(find.textContaining('WASAPI'), findsNothing);
     expect(find.textContaining('PulseAudio'), findsNothing);
   });
@@ -356,7 +356,7 @@ void main() {
       // 旁通态必须交代：既不说「暂不可调」（听着像在正常处理），
       // 也不隐瞒原因。
       expect(find.textContaining('已旁通'), findsOneWidget);
-      expect(find.textContaining('该输出格式暂不支持'), findsOneWidget);
+      expect(find.textContaining('这个输出格式还不支持'), findsOneWidget);
       expect(find.textContaining('44100 Hz'), findsOneWidget);
       expect(find.textContaining('系统会话实际'), findsNothing);
       // 回放漏了 2 项参数 → 必须单独提示。
@@ -419,7 +419,7 @@ void main() {
       expect(find.textContaining('宽度由系统会话决定'), findsOneWidget);
       expect(find.textContaining('当前 2 声道'), findsOneWidget);
       expect(find.textContaining('宽度未生效'), findsOneWidget);
-      expect(find.textContaining('声道宽度不可原地修改'), findsOneWidget);
+      expect(find.textContaining('声道数不能直接改（要重建会话）'), findsOneWidget);
 
       // 会话报 processing（正常处理）→ 不该冒出一行「宽度未生效」。
       model.applyRootSessionStateForTesting(const AndroidSessionState(

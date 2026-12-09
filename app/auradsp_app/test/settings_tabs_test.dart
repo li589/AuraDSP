@@ -34,10 +34,10 @@ void main() {
     expect(find.text('偏好'), findsNothing);
     expect(find.text('设置'), findsOneWidget);
 
-    // 2. 默认在“音频”页 (tab 1)（r44 版式：设备卡改 I/O配置、
+    // 2. 默认在“音频”页 (tab 1)（r44 版式：设备卡为输入与输出、
     // 声道数量+声道模式合并为声道卡、驱动卡置末）
-    expect(find.text('处理范式'), findsOneWidget);
-    expect(find.text('I/O配置'), findsOneWidget);
+    expect(find.text('处理方式'), findsOneWidget);
+    expect(find.text('输入与输出'), findsOneWidget);
     expect(find.text('采样率'), findsOneWidget);
     expect(find.text('声道'), findsOneWidget);
     expect(find.text('驱动'), findsOneWidget);

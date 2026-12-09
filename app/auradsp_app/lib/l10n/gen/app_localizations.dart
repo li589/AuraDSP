@@ -277,7 +277,7 @@ abstract class AppLocalizations {
   /// No description provided for @channelCountHint.
   ///
   /// In zh, this message translates to:
-  /// **'自动跟随输入源与输出设备；也可手动锁定 2.0 / 4.0 / 5.1 / 7.1。'**
+  /// **'自动：跟着输入和输出设备走。也可手动固定为 2.0 / 4.0 / 5.1 / 7.1。'**
   String get channelCountHint;
 
   /// No description provided for @channelCountAuto.
@@ -289,7 +289,7 @@ abstract class AppLocalizations {
   /// No description provided for @channelCountAutoDesc.
   ///
   /// In zh, this message translates to:
-  /// **'自动协商生效中 · 当前工作拓扑：{count} 声道'**
+  /// **'自动协商中 · 现在是 {count} 声道'**
   String channelCountAutoDesc(int count);
 
   /// No description provided for @setConnStatus.
@@ -307,7 +307,7 @@ abstract class AppLocalizations {
   /// No description provided for @setConnIdle.
   ///
   /// In zh, this message translates to:
-  /// **'未连接 (等待 Voicemeeter 启动)'**
+  /// **'未连接（等 Voicemeeter 启动）'**
   String get setConnIdle;
 
   /// No description provided for @setVbNotEnabled.
@@ -355,7 +355,7 @@ abstract class AppLocalizations {
   /// No description provided for @setApoAttached.
   ///
   /// In zh, this message translates to:
-  /// **'已挂接 (等待播放流触发)'**
+  /// **'已挂接（等有声音播放时开始）'**
   String get setApoAttached;
 
   /// No description provided for @setProcessing.
@@ -397,7 +397,7 @@ abstract class AppLocalizations {
   /// No description provided for @apoCompositeTip.
   ///
   /// In zh, this message translates to:
-  /// **'复合插槽仅可在附加前选择；附加后需先卸载才能更改'**
+  /// **'复合插槽只能在附加前选；附加后要改，先卸载再选。'**
   String get apoCompositeTip;
 
   /// No description provided for @setRefreshStatus.
@@ -409,13 +409,13 @@ abstract class AppLocalizations {
   /// No description provided for @setApoSafetyNote.
   ///
   /// In zh, this message translates to:
-  /// **'注册表安全保护：所有变更均经 HKLM\\SOFTWARE\\AuraDSP\\Child APOs 及磁盘双层快照原子保护，卸载时 100% 还原原始驱动配置。'**
+  /// **'放心：所有改动都有快照保护，卸载时会把原来的驱动配置完整还原。'**
   String get setApoSafetyNote;
 
   /// No description provided for @apoModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'模式切换仅选择附加目标；实际附加 / 卸载由下方「一键附加」「一键卸载」执行。勾选端点会同时选中它；选中哪个端点，电平与可视化就跟随哪个端点。'**
+  /// **'先在这里选要附加到哪个设备，再点下方「一键附加」才真正生效（「一键卸载」移除）。勾选某个设备会同时选中它，电平和可视化跟随选中的设备。'**
   String get apoModeHint;
 
   /// No description provided for @apoSwitchDetachTitle.
@@ -433,37 +433,37 @@ abstract class AppLocalizations {
   /// No description provided for @apoEngineNoteActive.
   ///
   /// In zh, this message translates to:
-  /// **'APO 引擎处理中：经过此端点的声音由 AuraDSP 引擎实时处理（插件链在 APO 模式下不生效）。'**
+  /// **'正在处理：经过这个设备的声音都由 AuraDSP 实时处理（APO 模式下插件链不工作）。'**
   String get apoEngineNoteActive;
 
   /// No description provided for @apoEngineDetail.
   ///
   /// In zh, this message translates to:
-  /// **'引擎实测：{rate} Hz · {ch} 声道 · 已应用 {n} 个参数'**
+  /// **'引擎实际：{rate} Hz · {ch} 声道 · {n} 个参数已生效'**
   String apoEngineDetail(String rate, String ch, String n);
 
   /// No description provided for @apoEngineNoteWaiting.
   ///
   /// In zh, this message translates to:
-  /// **'APO 已附加，等待引擎就绪；就绪前声音直通。'**
+  /// **'APO 已附加，引擎还在准备，就绪前声音直通。'**
   String get apoEngineNoteWaiting;
 
   /// No description provided for @apoEngineNoteFault.
   ///
   /// In zh, this message translates to:
-  /// **'APO 引擎发生故障，已自动退回直通（系统音频不受影响）；重新附加 APO 或重启应用后重试。'**
+  /// **'引擎出了问题，已自动切回直通，系统声音不受影响。重新附加一次，或重启应用再试。'**
   String get apoEngineNoteFault;
 
   /// No description provided for @apoEngineNoteLoadFailed.
   ///
   /// In zh, this message translates to:
-  /// **'APO 已附加，但引擎加载失败，声音直通；请确认安装完整后重新附加或重装应用。'**
+  /// **'APO 已附加，但引擎没能启动，声音暂时直通。确认安装完整后，重新附加或重装应用。'**
   String get apoEngineNoteLoadFailed;
 
   /// No description provided for @setApoHeartbeat.
   ///
   /// In zh, this message translates to:
-  /// **'心跳活跃 ({sr}Hz · {frames} 帧)'**
+  /// **'心跳正常（{sr} Hz · {frames} 帧）'**
   String setApoHeartbeat(int sr, int frames);
 
   /// No description provided for @setDriverOffline.
@@ -487,7 +487,7 @@ abstract class AppLocalizations {
   /// No description provided for @setVaioGuardPaused.
   ///
   /// In zh, this message translates to:
-  /// **'上次会话异常结束，VAIO 桥自动启动已暂停（崩溃保护）'**
+  /// **'上次没正常退出，VAIO 桥的自动启动先暂停了（防崩溃保护）'**
   String get setVaioGuardPaused;
 
   /// No description provided for @setVaioStartAnyway.
@@ -529,7 +529,7 @@ abstract class AppLocalizations {
   /// No description provided for @setInstallDriverUacPrompt.
   ///
   /// In zh, this message translates to:
-  /// **'正在唤起系统管理员授权，请在系统提示中点击允许安装驱动组件...'**
+  /// **'正在请求管理员权限，请在系统弹窗里点「允许」，来安装驱动…'**
   String get setInstallDriverUacPrompt;
 
   /// No description provided for @setVaioInstallOk.
@@ -541,7 +541,7 @@ abstract class AppLocalizations {
   /// No description provided for @setVaioInstallUnverified.
   ///
   /// In zh, this message translates to:
-  /// **'驱动安装未生效：仍未检测到 AuraVAIO 设备（未开启测试签名时驱动无法加载，请开启后重试）'**
+  /// **'装是装了，但还没检测到 AuraVAIO 设备——多半是测试签名没开、驱动加载不了。开启测试签名后重试。'**
   String get setVaioInstallUnverified;
 
   /// No description provided for @setDriverInstallFailed.
@@ -583,7 +583,7 @@ abstract class AppLocalizations {
   /// No description provided for @setWasapiDesc.
   ///
   /// In zh, this message translates to:
-  /// **'系统底层 WASAPI 共享/独占音频引擎，无额外驱动依赖'**
+  /// **'用系统自带的 WASAPI 音频引擎，不用装额外驱动'**
   String get setWasapiDesc;
 
   /// No description provided for @setRefreshDevice.
@@ -601,13 +601,13 @@ abstract class AppLocalizations {
   /// No description provided for @setAsioRegisterPrompt.
   ///
   /// In zh, this message translates to:
-  /// **'正在唤起系统管理员授权以注册虚拟音频驱动组件...'**
+  /// **'正在请求管理员权限，来注册虚拟驱动…'**
   String get setAsioRegisterPrompt;
 
   /// No description provided for @setAsioRegisterOk.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟 ASIO 驱动注册成功！DAW 中现已可选'**
+  /// **'虚拟 ASIO 驱动注册成功，现在可以在音乐软件里选它了'**
   String get setAsioRegisterOk;
 
   /// No description provided for @setAsioRegisterFailed.
@@ -919,13 +919,13 @@ abstract class AppLocalizations {
   /// No description provided for @ioInputLabel.
   ///
   /// In zh, this message translates to:
-  /// **'输入端点'**
+  /// **'输入'**
   String get ioInputLabel;
 
   /// No description provided for @ioVaioEndpointDesc.
   ///
   /// In zh, this message translates to:
-  /// **'AuraVAIO 虚拟输入端点 (Stereo / 7.1 ch)'**
+  /// **'AuraVAIO 虚拟输入（立体声 / 7.1）'**
   String get ioVaioEndpointDesc;
 
   /// No description provided for @ioVaioEndpointDescLayout.
@@ -967,7 +967,7 @@ abstract class AppLocalizations {
   /// No description provided for @ioVaioGuideShort.
   ///
   /// In zh, this message translates to:
-  /// **'在系统声音设置或播放器中，将默认输出选为 AuraVAIO。'**
+  /// **'在系统声音设置或播放器里，把输出选成 AuraVAIO。'**
   String get ioVaioGuideShort;
 
   /// No description provided for @ioAsioChannelLabel.
@@ -979,19 +979,19 @@ abstract class AppLocalizations {
   /// No description provided for @ioAsioActive.
   ///
   /// In zh, this message translates to:
-  /// **'DAW 实时注入 (活跃)'**
+  /// **'音乐软件已连接，正在传输'**
   String get ioAsioActive;
 
   /// No description provided for @ioAsioWait.
   ///
   /// In zh, this message translates to:
-  /// **'等待 DAW 连接 (宿主未开启)'**
+  /// **'等音乐软件连接（还没打开）'**
   String get ioAsioWait;
 
   /// No description provided for @ioAsioGuide.
   ///
   /// In zh, this message translates to:
-  /// **'在 DAW（FL Studio / Cubase / Reaper / Ableton）的音频设备中选择 \"AuraDSP Driver\"，即可将工程音频路由至此。'**
+  /// **'在音乐软件（FL Studio / Cubase / Reaper / Ableton）里把音频设备选成 \"AuraDSP Driver\"，工程的声音就会送到这里。'**
   String get ioAsioGuide;
 
   /// No description provided for @ioModeLabel.
@@ -1015,13 +1015,13 @@ abstract class AppLocalizations {
   /// No description provided for @ioInputOverriddenByVaio.
   ///
   /// In zh, this message translates to:
-  /// **'当前由 VAIO 桥链驱动，输入选择不生效；请将播放器输出指向 AuraVAIO 端点'**
+  /// **'现在由 VAIO 桥接管，这里的输入选择不起作用。把播放器的输出改到 AuraVAIO 设备即可。'**
   String get ioInputOverriddenByVaio;
 
   /// No description provided for @ioOnlyVirtualOutputs.
   ///
   /// In zh, this message translates to:
-  /// **'仅有虚拟输出端点（无物理声卡）'**
+  /// **'只有虚拟输出（没有物理声卡）'**
   String get ioOnlyVirtualOutputs;
 
   /// No description provided for @ioPhysicalOutput.
@@ -1051,7 +1051,7 @@ abstract class AppLocalizations {
   /// No description provided for @ioOutputLabel.
   ///
   /// In zh, this message translates to:
-  /// **'输出端点'**
+  /// **'输出'**
   String get ioOutputLabel;
 
   /// No description provided for @ioAsioHwOutput.
@@ -1087,7 +1087,7 @@ abstract class AppLocalizations {
   /// No description provided for @ioAsioReadyStatus.
   ///
   /// In zh, this message translates to:
-  /// **'就绪 (等待驱动会话)'**
+  /// **'就绪（等驱动会话）'**
   String get ioAsioReadyStatus;
 
   /// No description provided for @catInput.
@@ -1561,19 +1561,19 @@ abstract class AppLocalizations {
   /// No description provided for @vbBuses.
   ///
   /// In zh, this message translates to:
-  /// **'VB 总线（关=直通）'**
+  /// **'VB 总线（关掉的那路直通）'**
   String get vbBuses;
 
   /// No description provided for @vbPluginTooltip.
   ///
   /// In zh, this message translates to:
-  /// **'勾选 = 挂载的插件处理该路音频（厂商音效不受影响）'**
+  /// **'勾上 = 这路声音过插件（内置效果不受影响）'**
   String get vbPluginTooltip;
 
   /// No description provided for @vbPluginLockedHint.
   ///
   /// In zh, this message translates to:
-  /// **'通道处理关闭时插件不运行（状态保留，开启后立即恢复）'**
+  /// **'这路处理关着时插件不工作（设置都留着，打开就恢复）'**
   String get vbPluginLockedHint;
 
   /// No description provided for @vbAutoProtect.
@@ -1585,7 +1585,7 @@ abstract class AppLocalizations {
   /// No description provided for @vbProtectHint.
   ///
   /// In zh, this message translates to:
-  /// **'音频处理时限由驱动缓冲区决定（如 128 帧 @ 48kHz = 2.7ms 截止预算）。当效果器/插件的处理耗时（EMA）持续超过预算的 85% 时，系统自动将重负载插件收窄至当前监听总线，其余总线直通，以杜绝爆音与掉字卡顿；负载回落安全阈值后将自动恢复。'**
+  /// **'每个缓冲周期留给处理的时间很短（比如 128 帧 @ 48kHz 只有约 2.7 毫秒）。效果和插件要是持续超时，就会自动只保留当前监听这路的插件、其他路直通，避免爆音卡顿；负载降下来后自动恢复。'**
   String get vbProtectHint;
 
   /// No description provided for @vbProtectActiveTag.
@@ -1795,25 +1795,25 @@ abstract class AppLocalizations {
   /// No description provided for @sampleRateFollowBridge.
   ///
   /// In zh, this message translates to:
-  /// **'桥模式跟随 VB/ASIO 设备，此处选择仅保存偏好（切回进程内模式或下次启动才生效）'**
+  /// **'桥模式下采样率跟着 VB / ASIO 设备走；这里选的先存着，切回普通模式或下次启动时生效。'**
   String get sampleRateFollowBridge;
 
   /// No description provided for @sampleRateFollowApo.
   ///
   /// In zh, this message translates to:
-  /// **'System APO 模式下采样率由端点流格式决定，此处仅为本地链请求值'**
+  /// **'APO 模式下采样率由设备决定，这里设的是本机处理链想要的值。'**
   String get sampleRateFollowApo;
 
   /// No description provided for @channelsFollowApo.
   ///
   /// In zh, this message translates to:
-  /// **'System APO 模式下声道由端点流格式决定，本设置不作用于 APO 处理'**
+  /// **'APO 模式下声道由设备决定，这里的设置不影响 APO 处理'**
   String get channelsFollowApo;
 
   /// Android 等平台采样率钉死态的卡内说明行；rate = 引擎/系统会话实际采样率（Hz）。仅在平台钉死时显示（替代「设备实际」行）。
   ///
   /// In zh, this message translates to:
-  /// **'系统会话实际：{rate} Hz · 由系统会话决定，暂不可调'**
+  /// **'系统会话在用 {rate} Hz，由系统决定，暂时改不了'**
   String sampleRatePinnedBySystem(int rate);
 
   /// Android 等平台声道数量置灰时的说明行；count = 当前实际工作声道数（displayChannelCount）。
@@ -1825,13 +1825,13 @@ abstract class AppLocalizations {
   /// Android 等平台声道模式置灰时的说明行：等系统级多声道（HAL）支持落地后开放。
   ///
   /// In zh, this message translates to:
-  /// **'系统级多声道支持落地后，声道模式才可调整'**
+  /// **'系统级多声道支持就绪后，这里才能调'**
   String get channelModePendingHal;
 
   /// HAL 会话状态为 rebuilding（按新采样率重建会话）时，采样率钉死态的卡内说明行；rate = 会话上报的处理采样率（Hz）。
   ///
   /// In zh, this message translates to:
-  /// **'正在按新采样率重建系统会话…（{rate} Hz）'**
+  /// **'正在用新采样率重建会话…（{rate} Hz）'**
   String sampleRatePinnedRebuilding(int rate);
 
   /// HAL 会话状态为 pass_through / degraded（旁通或降级）时，采样率钉死态的卡内说明行；reason = 已本地化的原因，rate = 会话上报的处理采样率（Hz）。
@@ -1843,37 +1843,37 @@ abstract class AppLocalizations {
   /// HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。
   ///
   /// In zh, this message translates to:
-  /// **'该输出格式暂不支持'**
+  /// **'这个输出格式还不支持'**
   String get sessionReasonUnsupportedWidth;
 
   /// HAL 会话原因码 rate_out_of_range：系统会话的采样率超出引擎可处理范围。
   ///
   /// In zh, this message translates to:
-  /// **'采样率超出引擎范围'**
+  /// **'采样率超出范围'**
   String get sessionReasonRateOutOfRange;
 
   /// HAL 会话原因码 engine_reject：引擎初始化被拒绝或尚未就绪。
   ///
   /// In zh, this message translates to:
-  /// **'引擎未就绪'**
+  /// **'引擎还没准备好'**
   String get sessionReasonEngineReject;
 
   /// HAL 会话原因码 geometry_mismatch：声道宽度（数据面几何）无法在原地重建，需重建会话。
   ///
   /// In zh, this message translates to:
-  /// **'声道宽度不可原地修改'**
+  /// **'声道数不能直接改（要重建会话）'**
   String get sessionReasonGeometryMismatch;
 
   /// HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。
   ///
   /// In zh, this message translates to:
-  /// **'未上报具体原因'**
+  /// **'没说明原因'**
   String get sessionReasonUnspecified;
 
   /// HAL 会话处于旁通/降级态时，声道卡钉死态追加的原因行；reason = 已本地化的原因。
   ///
   /// In zh, this message translates to:
-  /// **'宽度未生效：{reason}'**
+  /// **'声道数没生效：{reason}'**
   String channelWidthNotApplied(String reason);
 
   /// HAL 回放失败的参数条数提示（n > 0 时显示在采样率卡下方）；n = 失败条数。
@@ -2227,19 +2227,19 @@ abstract class AppLocalizations {
   /// No description provided for @testAsioHint.
   ///
   /// In zh, this message translates to:
-  /// **'输入或输出任一端为 ASIO 时，测试信号（波形与文件）无效：ASIO 链路不接受软件注入，请改用外部信号源。'**
+  /// **'只要输入或输出有一端是 ASIO，这里的测试信号就用不了（ASIO 不接受软件注入）。请用外部信号源。'**
   String get testAsioHint;
 
   /// No description provided for @testSrcHint.
   ///
   /// In zh, this message translates to:
-  /// **'测量用信号；停止后回到正式源'**
+  /// **'测试用的信号；停了就切回原来的声音来源'**
   String get testSrcHint;
 
   /// No description provided for @testAndroidDirectHint.
   ///
   /// In zh, this message translates to:
-  /// **'Android 直通试听：走系统播放器，不经过本地效果链；Root 经典/系统全局模式下会被系统效果处理，普通独占会压零媒体音量（听不到属正常）。'**
+  /// **'直通试听：用系统播放器直接放，不经过效果链。Root 经典 / 系统全局模式下仍会被系统效果处理；普通独占会把媒体音量压到 0，听不到是正常的。'**
   String get testAndroidDirectHint;
 
   /// No description provided for @srcMp3.
@@ -2293,7 +2293,7 @@ abstract class AppLocalizations {
   /// No description provided for @channelPhaseA.
   ///
   /// In zh, this message translates to:
-  /// **'多声道处理策略：矩阵下混＝折叠为立体声处理后再上混回填（LFE 直通）；离散逐声道＝全声道独立处理。双耳虚拟环绕开启时优先。'**
+  /// **'多声道怎么处理：矩阵 = 先合成立体声处理，再还原回多声道（低音声道直通）；离散 = 每个声道单独处理。开了双耳虚拟环绕时以它为准。'**
   String get channelPhaseA;
 
   /// No description provided for @upmixFill.
@@ -2305,7 +2305,7 @@ abstract class AppLocalizations {
   /// No description provided for @upmixFillHint.
   ///
   /// In zh, this message translates to:
-  /// **'关闭后立体声源不会填充未使用声道，环绕源不受影响，LFE 直通。'**
+  /// **'关掉后，立体声的声音不会铺满其他声道；环绕声不受影响，低音声道一直直通。'**
   String get upmixFillHint;
 
   /// No description provided for @meterBusScope.
@@ -2329,13 +2329,13 @@ abstract class AppLocalizations {
   /// No description provided for @audioParadigm.
   ///
   /// In zh, this message translates to:
-  /// **'处理范式'**
+  /// **'处理方式'**
   String get audioParadigm;
 
   /// No description provided for @audioParadigmHint.
   ///
   /// In zh, this message translates to:
-  /// **'选择音频接入形态：附加模式原地挂载处理，普通管线模式端到端流转，ASIO 模式对接专业宿主与设备'**
+  /// **'声音怎么进来、怎么处理：附加模式挂在系统设备上就地处理；普通管线把声音接进来、处理好再送出去；ASIO 模式给专业音乐软件和声卡用。'**
   String get audioParadigmHint;
 
   /// No description provided for @paradigmAttachment.
@@ -2383,7 +2383,7 @@ abstract class AppLocalizations {
   /// No description provided for @pipelineInHint.
   ///
   /// In zh, this message translates to:
-  /// **'选择音频如何进入 AuraDSP 核心处理管线'**
+  /// **'声音从哪里进来'**
   String get pipelineInHint;
 
   /// No description provided for @pipelineOut.
@@ -2395,7 +2395,7 @@ abstract class AppLocalizations {
   /// No description provided for @pipelineOutHint.
   ///
   /// In zh, this message translates to:
-  /// **'选择经由 AuraDSP 处理后的最终音频送往的目标端点'**
+  /// **'处理后的声音送到哪里'**
   String get pipelineOutHint;
 
   /// No description provided for @inputWasapi.
@@ -2425,37 +2425,37 @@ abstract class AppLocalizations {
   /// No description provided for @tooltipInputWasapi.
   ///
   /// In zh, this message translates to:
-  /// **'WASAPI 标准模式：支持从系统物理麦克风录制，或对播放设备进行内录/环回 (Loopback) 采集'**
+  /// **'WASAPI：用麦克风录音，或者把正在播放的声音录下来（内录）'**
   String get tooltipInputWasapi;
 
   /// No description provided for @tooltipInputVaio.
   ///
   /// In zh, this message translates to:
-  /// **'AuraVAIO 虚拟输入：接收系统音频或第三方播放器输出至 AuraVAIO 虚拟声卡的立体声/7.1 声道流'**
+  /// **'AuraVAIO 虚拟输入：把系统声音或播放器输出送到 AuraVAIO 虚拟声卡（立体声 / 7.1）'**
   String get tooltipInputVaio;
 
   /// No description provided for @tooltipInputAsioDriver.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟 ASIO：本机注册的 \"AuraDSP Driver\" 虚拟驱动，供 FL Studio、Cubase、Ableton 等专业 DAW 宿主调用注入音频'**
+  /// **'虚拟 ASIO：注册在本机的 \"AuraDSP Driver\"，给 FL Studio、Cubase、Ableton 这类音乐软件把声音送进来'**
   String get tooltipInputAsioDriver;
 
   /// No description provided for @tooltipOutputWasapi.
   ///
   /// In zh, this message translates to:
-  /// **'WASAPI 标准输出：将处理完成的声音输出至物理扬声器、耳机或第三方虚拟输出设备'**
+  /// **'WASAPI：把处理后的声音送到扬声器、耳机或其他输出设备'**
   String get tooltipOutputWasapi;
 
   /// No description provided for @tooltipOutputVaio.
   ///
   /// In zh, this message translates to:
-  /// **'AuraVAIO 虚拟输出：将声音输出至虚拟端点作为数字汇聚，可搭配物理耳机监听镜像使用'**
+  /// **'AuraVAIO 虚拟输出：把声音送到虚拟设备，也可以同时在耳机里监听'**
   String get tooltipOutputVaio;
 
   /// No description provided for @tooltipOutputAsioClient.
   ///
   /// In zh, this message translates to:
-  /// **'AuraDSP ASIO Client：作为客户端对接外置物理专业 ASIO 声卡，享受超低延迟硬件监听'**
+  /// **'ASIO Client：把声音送到外置的专业 ASIO 声卡，延迟很低'**
   String get tooltipOutputAsioClient;
 
   /// No description provided for @driverLayerTitle.
@@ -2485,13 +2485,13 @@ abstract class AppLocalizations {
   /// No description provided for @inputDisabledNotice.
   ///
   /// In zh, this message translates to:
-  /// **'输入端已停用（音频采集暂停，处于静音/无输入状态）'**
+  /// **'输入已停用（不采集声音）'**
   String get inputDisabledNotice;
 
   /// No description provided for @outputDisabledNotice.
   ///
   /// In zh, this message translates to:
-  /// **'输出端已停用（声音输出静音）'**
+  /// **'输出已停用（静音）'**
   String get outputDisabledNotice;
 
   /// No description provided for @inputDeviceLabel.
@@ -2509,19 +2509,19 @@ abstract class AppLocalizations {
   /// No description provided for @defaultInputDevice.
   ///
   /// In zh, this message translates to:
-  /// **'系统默认设备 [内录/环回]'**
+  /// **'系统默认设备（内录）'**
   String get defaultInputDevice;
 
   /// No description provided for @defaultOutputDevice.
   ///
   /// In zh, this message translates to:
-  /// **'系统默认输出 (Default Render)'**
+  /// **'系统默认输出'**
   String get defaultOutputDevice;
 
   /// No description provided for @tagLoopback.
   ///
   /// In zh, this message translates to:
-  /// **'[内录/环回]'**
+  /// **'[内录]'**
   String get tagLoopback;
 
   /// No description provided for @tagRecording.
@@ -2539,7 +2539,7 @@ abstract class AppLocalizations {
   /// No description provided for @apoStatus.
   ///
   /// In zh, this message translates to:
-  /// **'APO 挂载状态'**
+  /// **'APO 状态'**
   String get apoStatus;
 
   /// No description provided for @apoAttached.
@@ -2587,19 +2587,19 @@ abstract class AppLocalizations {
   /// No description provided for @asioDriverChannelsHint.
   ///
   /// In zh, this message translates to:
-  /// **'写入注册表，DAW 下次连接（重新创建驱动）时生效'**
+  /// **'存在注册表里，音乐软件下次连接时生效'**
   String get asioDriverChannelsHint;
 
   /// No description provided for @asioDriverChannelsSaved.
   ///
   /// In zh, this message translates to:
-  /// **'ASIO 驱动声道数已保存，DAW 下次连接时生效'**
+  /// **'已保存，音乐软件下次连接时生效'**
   String get asioDriverChannelsSaved;
 
   /// No description provided for @asioDriverChannelsFailed.
   ///
   /// In zh, this message translates to:
-  /// **'ASIO 驱动声道数保存失败（注册表写入失败）'**
+  /// **'保存失败（注册表没写进去）'**
   String get asioDriverChannelsFailed;
 
   /// No description provided for @vaioDriverCardTitle.
@@ -2641,7 +2641,7 @@ abstract class AppLocalizations {
   /// No description provided for @engineEffectiveTitle.
   ///
   /// In zh, this message translates to:
-  /// **'引擎生效值'**
+  /// **'实际生效值'**
   String get engineEffectiveTitle;
 
   /// No description provided for @engineEffectiveHint.
@@ -2749,13 +2749,13 @@ abstract class AppLocalizations {
   /// No description provided for @virtualSinkNotice.
   ///
   /// In zh, this message translates to:
-  /// **'处理后的音频渲染进 AuraVAIO 扬声器端点，由虚拟麦克风端点交付录制（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。'**
+  /// **'处理后的声音送进 AuraVAIO 扬声器，再由 AuraVAIO 麦克风送出去（在 OBS 或录音软件里选 AuraVAIO 麦克风）。开「本地监听」时，下方选的设备也会同时播放；关了则本机不出声，送出不受影响。'**
   String get virtualSinkNotice;
 
   /// No description provided for @virtualSinkNoticeVaioIn.
   ///
   /// In zh, this message translates to:
-  /// **'播放到 AuraVAIO 扬声器端点的音频经处理后直接送 VAIO 虚拟麦克风（在 OBS 或录音软件中选择 AuraVAIO 麦克风）。开启本地监听时，同一音频还会镜像到下方所选的物理设备播放；关闭则本机无声、交付照常。'**
+  /// **'播到 AuraVAIO 扬声器的声音，处理后直接送到 AuraVAIO 麦克风（在 OBS 或录音软件里选它）。开「本地监听」时，下方选的设备也会同时播放；关了则本机不出声，送出不受影响。'**
   String get virtualSinkNoticeVaioIn;
 
   /// No description provided for @ioMirrorTarget.
@@ -2779,7 +2779,7 @@ abstract class AppLocalizations {
   /// No description provided for @ioConfigTitle.
   ///
   /// In zh, this message translates to:
-  /// **'I/O配置'**
+  /// **'输入与输出'**
   String get ioConfigTitle;
 
   /// No description provided for @driverCardTitle.
@@ -2833,67 +2833,67 @@ abstract class AppLocalizations {
   /// No description provided for @linuxModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'系统：播放本机内的音频文件（不接管其他软件的声音）。虚拟声卡：让其他软件把声音送进 AuraDSP 处理后再播放（推荐）。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，需先加载该内核模块。'**
+  /// **'系统：只处理本软件里播放的声音。虚拟声卡（推荐）：其他软件的声音送进来、处理好再播放。内核驱动：通过 snd-aloop 回环设备接入其他软件的声音，要先加载这个内核模块。'**
   String get linuxModeHint;
 
   /// No description provided for @linuxDriverMissingHint.
   ///
   /// In zh, this message translates to:
-  /// **'未检测到 snd-aloop 内核模块。请先在终端执行：sudo modprobe snd-aloop index=2 enable=1，再重新选择内核驱动模式。'**
+  /// **'没检测到 snd-aloop 内核模块。先在终端运行：sudo modprobe snd-aloop index=2 enable=1，然后再选一次内核驱动模式。'**
   String get linuxDriverMissingHint;
 
   /// No description provided for @linuxVirtualReadyHint.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟设备 auradsp_virtual 已就绪：在其他应用的输出设备中选择它即可接入。'**
+  /// **'虚拟设备 auradsp_virtual 已就绪：在其他应用里把输出设备选成它，声音就会送进来。'**
   String get linuxVirtualReadyHint;
 
   /// No description provided for @linuxCaptureInactiveHint.
   ///
   /// In zh, this message translates to:
-  /// **'采集管线未建立：PulseAudio 服务不可用或采集源缺失，请检查系统音频服务。'**
+  /// **'现在采不到声音：PulseAudio 服务不可用，或采集源不存在。检查一下系统音频服务。'**
   String get linuxCaptureInactiveHint;
 
   /// No description provided for @linuxNoteVirtualUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟设备创建失败：PulseAudio 拒绝加载虚拟设备模块，请检查音频服务后重新选择虚拟设备模式。'**
+  /// **'虚拟设备没建起来：PulseAudio 拒绝加载。检查音频服务后，再选一次虚拟声卡模式。'**
   String get linuxNoteVirtualUnavailable;
 
   /// No description provided for @linuxNoteLoopbackUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'snd-aloop 已加载，但未找到可用的回环采集源，请刷新状态或重新加载模块后再试。'**
+  /// **'snd-aloop 已加载，但没找到能用的回环采集源。刷新一下状态，或重新加载模块再试。'**
   String get linuxNoteLoopbackUnavailable;
 
   /// No description provided for @linuxNoteAlsaCaptureUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'ALSA 采集设备打开失败：设备可能被占用，或协商采样率与当前输出不一致，请检查设备设置。'**
+  /// **'ALSA 采集设备打不开：可能被占用，或者它的采样率和当前输出对不上。检查一下设备设置。'**
   String get linuxNoteAlsaCaptureUnavailable;
 
   /// No description provided for @linuxNotePulseUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'PulseAudio 服务不可用：请确认系统音频服务正在运行，然后重新选择模式。'**
+  /// **'PulseAudio 服务不可用：确认系统音频服务在运行，再重新选一次模式。'**
   String get linuxNotePulseUnavailable;
 
   /// No description provided for @linuxNoteCaptureLost.
   ///
   /// In zh, this message translates to:
-  /// **'采集中断：采集设备或音频服务已断开，当前输出为静音。重新选择一次模式即可恢复。'**
+  /// **'采集断了：采集设备或音频服务掉线，现在是静音。重新选一次模式就能恢复。'**
   String get linuxNoteCaptureLost;
 
   /// No description provided for @linuxFeedbackWarning.
   ///
   /// In zh, this message translates to:
-  /// **'警告：系统默认输出当前就是 auradsp_virtual，会形成反馈环。请在系统声音设置中把默认输出改回真实设备。'**
+  /// **'注意：系统默认输出现在就是 auradsp_virtual，声音会绕回来形成啸叫。请到系统声音设置里把默认输出换成真实设备。'**
   String get linuxFeedbackWarning;
 
   /// No description provided for @linuxOutputToVirtualHint.
   ///
   /// In zh, this message translates to:
-  /// **'提示：系统默认输出当前是 auradsp_virtual，处理后的声音会被送入虚拟设备、在本机听不到。建议在系统声音设置中改回真实设备。'**
+  /// **'提示：系统默认输出现在是 auradsp_virtual，处理后的声音会送进虚拟设备、本机听不到。到系统声音设置里换回真实设备就好。'**
   String get linuxOutputToVirtualHint;
 
   /// No description provided for @linuxOutputSink.
@@ -2905,13 +2905,13 @@ abstract class AppLocalizations {
   /// No description provided for @linuxOutputSinkDefault.
   ///
   /// In zh, this message translates to:
-  /// **'PulseAudio 默认输出'**
+  /// **'跟随系统默认'**
   String get linuxOutputSinkDefault;
 
   /// No description provided for @linuxSinkChannels.
   ///
   /// In zh, this message translates to:
-  /// **'系统声道布局'**
+  /// **'设备声道布局'**
   String get linuxSinkChannels;
 
   /// No description provided for @linuxRefresh.
@@ -2935,13 +2935,13 @@ abstract class AppLocalizations {
   /// No description provided for @linuxSinkChannelsStereoHint.
   ///
   /// In zh, this message translates to:
-  /// **'当前系统向 AuraDSP 提供的是立体声（2.0）。可到系统声音设置或 pavucontrol 的「配置」页查看该设备是否有 5.1 / 7.1 配置；如果没有，需使用支持多声道的 HDMI 或 USB 音频设备。修改后点「刷新」。'**
+  /// **'这个设备现在只给立体声（2.0）。到系统声音设置或 pavucontrol 的「配置」页看看有没有 5.1 / 7.1 布局；没有的话，换个支持多声道的 HDMI 或 USB 音频设备。改完点「刷新」。'**
   String get linuxSinkChannelsStereoHint;
 
   /// No description provided for @linuxSinkChannelsHint.
   ///
   /// In zh, this message translates to:
-  /// **'要使用 5.1 / 7.1，请先在系统声音设置中为当前输出设备选择对应布局：KDE：系统设置 → 音频 → 输出设备 → 配置；GNOME：设置 → 声音 → 输出 → 配置；其他桌面：运行 pavucontrol，在「配置」页切换。然后回到此处点「刷新」。声道数量档位请在下方「声道」卡中选择。'**
+  /// **'想用 5.1 / 7.1：先在系统声音设置里给当前输出设备选对应的布局（KDE 在「系统设置 → 音频」里改，GNOME 在「设置 → 声音」里改，其他桌面可用 pavucontrol 的「配置」页），再回来点「刷新」。声道数量在下方「声道」卡里选。'**
   String get linuxSinkChannelsHint;
 
   /// No description provided for @linuxCaptureSource.
@@ -2953,7 +2953,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxCaptureNone.
   ///
   /// In zh, this message translates to:
-  /// **'无（当前模式不采集）'**
+  /// **'无（这个模式不采集）'**
   String get linuxCaptureNone;
 
   /// No description provided for @linuxVirtualDevice.
@@ -2971,7 +2971,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxVirtualAbsent.
   ///
   /// In zh, this message translates to:
-  /// **'未创建（虚拟声卡模式下自动创建）'**
+  /// **'未创建（切到虚拟声卡模式时自动创建）'**
   String get linuxVirtualAbsent;
 
   /// No description provided for @linuxDriverPresent.
@@ -2989,7 +2989,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxDeviceHint.
   ///
   /// In zh, this message translates to:
-  /// **'输出始终送往 PulseAudio 默认 sink；请勿把 auradsp_virtual 设为系统默认输出，否则处理后的声音会再次被采集，形成自反馈。'**
+  /// **'输出跟随上方选择；选「默认」时用系统默认设备。注意：不要把 auradsp_virtual 设为系统默认输出，处理后的声音会被它再次采集，形成反馈。'**
   String get linuxDeviceHint;
 
   /// No description provided for @linuxBackendLabel.
@@ -3007,7 +3007,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxBackendAlsa.
   ///
   /// In zh, this message translates to:
-  /// **'ALSA 直连（专家模式）'**
+  /// **'ALSA 直连（专家）'**
   String get linuxBackendAlsa;
 
   /// No description provided for @linuxAlsaOutDevice.
@@ -3037,7 +3037,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxAlsaExpertHint.
   ///
   /// In zh, this message translates to:
-  /// **'专家模式经 ALSA 直连设备（period 256 帧），延迟低于 PulseAudio；切换后端或设备后音频引擎会自动重启生效。输出设备留空时用的是 ALSA 的 default——若系统装有 alsa-plugins-pulse，default 会经 PulseAudio 转发，低延迟不生效，填 hw:N 才是真直连。PipeWire 系统上 hw: 设备可能被会话管理器占用而打开失败，失败原因会显示在状态中。'**
+  /// **'专家模式：直接连 ALSA 设备，延迟比 PulseAudio 低；换后端或设备后引擎会自动重启。输出设备留空 = 用 ALSA 的 default：如果装了 alsa-plugins-pulse，default 会绕回 PulseAudio，低延迟就没了，想真直连请填 hw:N。PipeWire 系统上 hw: 设备可能被会话管理器占用而打不开，失败原因会写在状态里。'**
   String get linuxAlsaExpertHint;
 
   /// No description provided for @asioDriver.
@@ -3055,13 +3055,13 @@ abstract class AppLocalizations {
   /// No description provided for @asioBufAuto.
   ///
   /// In zh, this message translates to:
-  /// **'自动（驱动首选）'**
+  /// **'自动（用驱动推荐的）'**
   String get asioBufAuto;
 
   /// No description provided for @asioOutPair.
   ///
   /// In zh, this message translates to:
-  /// **'输出起始声道对'**
+  /// **'输出起始声道'**
   String get asioOutPair;
 
   /// No description provided for @asioDeviceChannels.
@@ -3091,31 +3091,31 @@ abstract class AppLocalizations {
   /// No description provided for @asioSwitches.
   ///
   /// In zh, this message translates to:
-  /// **'回调帧'**
+  /// **'切换次数'**
   String get asioSwitches;
 
   /// No description provided for @asioSrMismatch.
   ///
   /// In zh, this message translates to:
-  /// **'驱动运行于 {sr} Hz，与全局设置 {cfg} Hz 不符（ASIO 跟随驱动）'**
+  /// **'驱动在用 {sr} Hz，和这里设的 {cfg} Hz 不一样（ASIO 以驱动为准）'**
   String asioSrMismatch(String sr, String cfg);
 
   /// No description provided for @wasapiSrFallback.
   ///
   /// In zh, this message translates to:
-  /// **'设备实际 {sr} Hz（请求 {cfg} Hz 被拒，已回退）'**
+  /// **'设备在用 {sr} Hz（想要的 {cfg} Hz 被拒绝了，已回退）'**
   String wasapiSrFallback(String sr, String cfg);
 
   /// No description provided for @asioLatChanged.
   ///
   /// In zh, this message translates to:
-  /// **'驱动已上报延迟变更（重开会话后刷新）'**
+  /// **'驱动说延迟变了（下次连接时刷新）'**
   String get asioLatChanged;
 
   /// No description provided for @asioDropouts.
   ///
   /// In zh, this message translates to:
-  /// **'欠载'**
+  /// **'掉音次数'**
   String get asioDropouts;
 
   /// No description provided for @catAppearance.
@@ -4717,7 +4717,7 @@ abstract class AppLocalizations {
   /// No description provided for @memHint.
   ///
   /// In zh, this message translates to:
-  /// **'会话状态与配置文件都保存在本地。'**
+  /// **'会话和设置都只存在这台设备上。'**
   String get memHint;
 
   /// No description provided for @memAutoRestore.
@@ -5389,7 +5389,7 @@ abstract class AppLocalizations {
   /// No description provided for @src51Hint.
   ///
   /// In zh, this message translates to:
-  /// **'多声道文件：混缩进引擎处理，直通绕开引擎；设备声道不足时自动回落混缩'**
+  /// **'多声道文件：混缩 = 送进引擎处理；直通 = 绕过引擎原样播放。输出设备声道不够时自动混缩。'**
   String get src51Hint;
 
   /// No description provided for @bassmonoFreq.
@@ -7363,7 +7363,7 @@ abstract class AppLocalizations {
   /// No description provided for @apoChannelsGlobal.
   ///
   /// In zh, this message translates to:
-  /// **'System APO 模式下同样使用这份全局声道设置（所有已附加端点一致）'**
+  /// **'APO 模式下，所有已附加的设备都用这份声道设置。'**
   String get apoChannelsGlobal;
 
   /// No description provided for @apoFillFill.
@@ -7381,7 +7381,7 @@ abstract class AppLocalizations {
   /// No description provided for @asioChainDisabledNotice.
   ///
   /// In zh, this message translates to:
-  /// **'ASIO 链路已停用（处理已暂停，处于静音状态）'**
+  /// **'ASIO 已停用（处理暂停，现在是静音）'**
   String get asioChainDisabledNotice;
 
   /// No description provided for @asioRenderFollowDefault.
@@ -7393,7 +7393,7 @@ abstract class AppLocalizations {
   /// No description provided for @asioSinkActual.
   ///
   /// In zh, this message translates to:
-  /// **'实际生效端点'**
+  /// **'实际在用的设备'**
   String get asioSinkActual;
 
   /// No description provided for @asioSinkDefaultTag.
@@ -7501,13 +7501,13 @@ abstract class AppLocalizations {
   /// No description provided for @androidModeSystemFxDesc.
   ///
   /// In zh, this message translates to:
-  /// **'免捕获·无重叠·系统内置效果'**
+  /// **'不用捕获，直接用系统效果处理'**
   String get androidModeSystemFxDesc;
 
   /// No description provided for @androidModeSystemFxHint.
   ///
   /// In zh, this message translates to:
-  /// **'通过系统 DynamicsProcessing 在全局输出就地处理：仅均衡/低音/压限/限制器近似生效，其他效果不参与；与 Poweramp EQ、Wavelet 等全局效果应用互斥。'**
+  /// **'用系统自带的效果通道处理全系统声音：只有均衡、低音、压缩、限制这几项近似生效，其他效果用不了；和 Poweramp EQ、Wavelet 这类全局音效应用不能同时用。'**
   String get androidModeSystemFxHint;
 
   /// No description provided for @androidModePlainDesc.
@@ -7519,7 +7519,7 @@ abstract class AppLocalizations {
   /// No description provided for @exclusiveNoticeTitle.
   ///
   /// In zh, this message translates to:
-  /// **'普通独占模式说明'**
+  /// **'关于普通独占模式'**
   String get exclusiveNoticeTitle;
 
   /// No description provided for @exclusiveNoticeMediaTag.
@@ -7537,19 +7537,19 @@ abstract class AppLocalizations {
   /// No description provided for @exclusiveNoticeMedia.
   ///
   /// In zh, this message translates to:
-  /// **'媒体音频输入：捕获媒体应用正在播放的声音进行处理。'**
+  /// **'媒体声音输入：抓正在播放的媒体声音来处理。'**
   String get exclusiveNoticeMedia;
 
   /// No description provided for @exclusiveNoticeAlarm.
   ///
   /// In zh, this message translates to:
-  /// **'闹钟音频输出：处理后的声音走「闹钟」音频流，不受静音与勿扰限制。'**
+  /// **'闹钟声音输出：处理后的声音走闹钟通道，静音和勿扰都不会拦它。'**
   String get exclusiveNoticeAlarm;
 
   /// No description provided for @exclusiveNoticeMuted.
   ///
   /// In zh, this message translates to:
-  /// **'独占期间媒体音量会被压为 0，停止处理后自动恢复；通知流与闹钟流都不可用时无法启用。'**
+  /// **'独占期间，媒体音量会被压到 0，停止后自动恢复。如果通知和闹钟声音都不可用，这个模式开不了。'**
   String get exclusiveNoticeMuted;
 
   /// No description provided for @exclusiveNoticeConfirm.
@@ -7573,13 +7573,13 @@ abstract class AppLocalizations {
   /// No description provided for @androidModeClassicDesc.
   ///
   /// In zh, this message translates to:
-  /// **'全系统接管，模块注册后无需后台服务'**
+  /// **'接管全系统声音，装好模块后不用开着后台服务'**
   String get androidModeClassicDesc;
 
   /// No description provided for @androidModeEnhancedDesc.
   ///
   /// In zh, this message translates to:
-  /// **'按应用名单逐个接入，名单外直通'**
+  /// **'只处理名单里的应用，其他应用原样播放'**
   String get androidModeEnhancedDesc;
 
   /// No description provided for @androidEnhancedAttached.
@@ -7591,7 +7591,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidEnhancedAllHint.
   ///
   /// In zh, this message translates to:
-  /// **'未选择任何应用 = 处理全部应用'**
+  /// **'一个都不选 = 全部处理'**
   String get androidEnhancedAllHint;
 
   /// No description provided for @androidModeClassicHint.
@@ -7603,19 +7603,19 @@ abstract class AppLocalizations {
   /// No description provided for @androidRootUnavailableHint.
   ///
   /// In zh, this message translates to:
-  /// **'未检测到 Root 授权或系统模块：请先安装 AuraDSP Engine（Magisk / KSU）模块并允许 Root。'**
+  /// **'还没检测到 Root 或系统模块：先装好 AuraDSP Engine 模块（Magisk / KSU），并给本应用 Root 权限。'**
   String get androidRootUnavailableHint;
 
   /// No description provided for @androidModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'两种接入形态：Rootless 免 Root 捕获处理其他应用的声音；Root 依赖系统效果模块，接管全系统音频。'**
+  /// **'两种用法：Rootless 不用 Root，抓其他应用的声音来处理；Root 用系统效果模块，接管全系统声音。'**
   String get androidModeHint;
 
   /// No description provided for @androidPendingServiceHint.
   ///
   /// In zh, this message translates to:
-  /// **'点击底部电源开关后，按系统提示授予录音与屏幕捕获权限；授权成功后即可开始处理其他应用的播放音频。'**
+  /// **'点底部电源开关，按提示允许录音和屏幕捕获，就能开始处理其他应用的声音了。'**
   String get androidPendingServiceHint;
 
   /// No description provided for @androidModeShizuku.
@@ -7687,7 +7687,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidSessionsHint.
   ///
   /// In zh, this message translates to:
-  /// **'不勾选任何应用 = 处理全部；改动在下次开启处理时生效'**
+  /// **'一个都不勾 = 全部处理；改动在下次开启处理时生效'**
   String get androidSessionsHint;
 
   /// No description provided for @androidSessionBlocked.
@@ -7705,13 +7705,13 @@ abstract class AppLocalizations {
   /// No description provided for @androidCaptureLabel.
   ///
   /// In zh, this message translates to:
-  /// **'捕获与挂载'**
+  /// **'捕获与接入'**
   String get androidCaptureLabel;
 
   /// No description provided for @androidBackendEngineTitle.
   ///
   /// In zh, this message translates to:
-  /// **'Android 引擎核心'**
+  /// **'Android 引擎'**
   String get androidBackendEngineTitle;
 
   /// No description provided for @androidRootModuleTitle.
@@ -7723,7 +7723,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidRootModulePending.
   ///
   /// In zh, this message translates to:
-  /// **'需安装 AuraDSP Engine 模块（安装指南见设置文档）'**
+  /// **'需要先装 AuraDSP Engine 模块（安装指南在设置文档里）'**
   String get androidRootModulePending;
 
   /// No description provided for @androidRootModuleInstalled.
@@ -7747,7 +7747,7 @@ abstract class AppLocalizations {
   /// No description provided for @androidEngineReadyStatus.
   ///
   /// In zh, this message translates to:
-  /// **'本地引擎就绪（可启动 Rootless 捕获处理）'**
+  /// **'本地引擎已就绪（可以开始 Rootless 捕获）'**
   String get androidEngineReadyStatus;
 
   /// No description provided for @androidEngineLoadingStatus.
