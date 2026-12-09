@@ -21,6 +21,7 @@ import 'auradsp_ffi.dart';
 import 'audio_out/audio_out.dart';
 import 'audio_out/audio_out_factory.dart';
 import 'audio_out/audio_out_wasapi.dart' show WasapiOut;
+import 'audio_out/audio_out_linux.dart' show PulseAudioOut;
 import 'audio_out/audio_in_wasapi.dart';
 import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
@@ -2104,6 +2105,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'linuxstatus':
           linuxModes.reportStatus();
+          break;
+        case 'linuxreopen':
+          // LNX-REV-01/05：默认 sink 或其声道布局运行时变化 →
+          // 重开 Pulse 输出流跟随（旧流静态绑定旧 sink/旧宽，
+          // 只重派能力值会被泵以旧流宽盖回）。仅 Pulse 后端有
+          // 此语义；ALSA 专家路径的设备由用户配置管理，不跟随。
+          // 失败只记日志：流已关时泵的写错通道接管降级/自愈。
+          if (PlatformProfile.isLinux && audioOut is PulseAudioOut) {
+            try {
+              (audioOut as PulseAudioOut).reopen(
+                channels: (m['sinkCh'] as num?)?.toInt(),
+              );
+            } catch (e, st) {
+              swallow(e, st);
+              dbgLog('PULSE reopen failed: $e');
+            }
+          }
           break;
         case 'capturemode':
           // 全接线 W2：本地捕获链组建/拆除（管线 WASAPI 输入+

@@ -97,6 +97,7 @@ extension StateEvents on AppModel {
         linuxDriverLoaded = (raw['driverLoaded'] as bool?) ?? false;
         linuxModeNote = (raw['note'] as String?) ?? '';
         linuxDefaultIsVirtual = (raw['defaultIsVirtual'] as bool?) ?? false;
+        final sinkBefore = linuxDefaultSink;
         linuxDefaultSink = (raw['defaultSink'] as String?) ?? '';
         linuxCaptureSource = (raw['captureSource'] as String?) ?? '';
         // 默认 sink 真实声道（2026-12-08 补线）：变化即重派能力，让
@@ -108,6 +109,20 @@ extension StateEvents on AppModel {
           if (before != sinkCh) {
             _sendChCap();
             dbgLog('linux sink channels: $before -> $sinkCh');
+          }
+          // LNX-REV-01/05：sink 本体或其布局变化时，光重派能力
+          // 不够——Pulse 输出流在打开时静态绑定旧 sink/旧宽度，
+          // 泵又会以旧流宽把能力盖回。让 isolate 重开输出流才
+          // 真跟随。首份快照（sinkBefore 为空）不触发：流刚按
+          // 当时探测开好，重开纯属浪费。
+          if (sinkBefore.isNotEmpty &&
+              (sinkBefore != linuxDefaultSink || before != sinkCh)) {
+            _toIso?.send({
+              'cmd': 'linuxreopen',
+              if (sinkCh > 0) 'sinkCh': sinkCh,
+            });
+            dbgLog('linux out reopen: sink $sinkBefore -> '
+                '$linuxDefaultSink, ch $before -> $sinkCh');
           }
         }
         // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。

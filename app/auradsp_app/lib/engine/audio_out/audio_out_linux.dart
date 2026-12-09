@@ -119,8 +119,12 @@ class PulseAudioOut implements AudioOut {
   int get bufferFrames => _bufferFrames;
 
   /// 打开流时是否探测 sink 声道（单测可注入固定值绕过 PA）。
-  final int? requestedChannels;
-  final String? device;
+  /// 可变：reopen 时按最新能力宽改写（LNX-REV-01）。
+  int? requestedChannels;
+
+  /// 目标 sink 名（null/空 = 跟随系统默认）。可变：reopen 时按
+  /// 用户改选改写（LNX-REV-02）。
+  String? device;
   PulseAudioOut({this.requestedChannels, this.device});
 
   /// 归一化到引擎合法集 {2,4,6,8}：PulseAudio 能协商任意 ch，但引擎
@@ -303,6 +307,43 @@ class PulseAudioOut implements AudioOut {
     }
     started = false;
     dbgLog('PULSE stop (flushed)');
+  }
+
+  /// 关流并按新参数重开（LNX-REV-01/05/02）。
+  ///
+  /// pa_simple 流在打开时静态绑定当时的默认 sink 与协商宽度：
+  /// 默认输出设备被切换、或其声道布局被改动后，旧流不会跟随，
+  /// 唯有重开能让声音真正落到新 sink / 按新宽度出声（此前状态
+  /// 层只重派能力值，泵随即以旧流宽盖回，属显示与实播脱节）。
+  /// [channels] 传 null 表示宽度不变（init 按 requestedChannels
+  /// 或探测决定）；[device] 传 null 表示目标不变、传空串表示回
+  /// 跟随系统默认、传 sink 名表示改绑该 sink。
+  ///
+  /// 在 isolate 命令处理里调用：pa_simple 的读写均为阻塞 FFI、
+  /// 不与泵的 write 交错，故关/开序列无需额外同步。重开失败抛
+  /// StateError（init 口径），由调用方记日志后交泵的写错通道
+  /// 走既有降级/自愈。
+  void reopen({int? channels, String? device}) {
+    if (channels != null) {
+      requestedChannels = channels > 0 ? channels : null;
+    }
+    if (device != null) {
+      this.device = device.isEmpty ? null : device;
+    }
+    final wasStarted = started;
+    final rate = _sampleRate;
+    if (wasStarted) {
+      try {
+        stop(); // flush 掉旧流排队音频，dispose 的 drain 随即返回
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    dispose();
+    init(requestedSampleRate: rate > 0 ? rate : null);
+    if (wasStarted) start();
+    dbgLog('PULSE reopen: rate=$_sampleRate ch=$_channels '
+        'dev=${this.device ?? '<default>'}');
   }
 
   /// 释放流与暂存缓冲（端口之外附加；isolate 退出时可选调用）。
