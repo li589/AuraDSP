@@ -1550,6 +1550,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '警告：システムのデフォルト出力が auradsp_virtual 自体になっており、フィードバックループが発生します。システムのサウンド設定でデフォルト出力を実デバイスに戻してください。';
 
   @override
+  String get linuxAlsaLoopbackWarning =>
+      '注意：ALSA 出力デバイスが default のため、システムのデフォルト出力（auradsp_virtual 自体）へ送られます。処理後の音声が仮想シンクに戻って再び取り込まれ、ループします（再生を止めてもレベルが残ります）。上の「編集」から ALSA 出力デバイスを実際のサウンドカード（例：plughw:1,0）に変更してください。';
+
+  @override
   String get linuxOutputToVirtualHint =>
       '注意：システムのデフォルト出力が現在 auradsp_virtual のため、処理後の音声は仮想デバイスへ送られ、本機では聞こえません。システムのサウンド設定で実デバイスに戻すことをおすすめします。';
 

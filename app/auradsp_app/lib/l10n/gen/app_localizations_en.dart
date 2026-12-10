@@ -1626,6 +1626,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Careful: the system default output is auradsp_virtual itself, so sound will loop back and squeal. Set the default output back to a real device in your system sound settings.';
 
   @override
+  String get linuxAlsaLoopbackWarning =>
+      'Careful: the ALSA output device is default, which follows the system default output — and that is auradsp_virtual itself. Processed sound loops back into the virtual sink and is captured again (levels stay up even after playback is paused). Use Edit above and set the ALSA output device to a real sound card (e.g. plughw:1,0).';
+
+  @override
   String get linuxOutputToVirtualHint =>
       'Note: the system default output is auradsp_virtual right now, so processed sound goes into the virtual device and you won\'t hear it here. Set it back to a real device in your system sound settings.';
 

@@ -2884,6 +2884,12 @@ abstract class AppLocalizations {
   /// **'注意：系统默认输出现在就是 auradsp_virtual，声音会绕回来形成啸叫。请到系统声音设置里把默认输出换成真实设备。'**
   String get linuxFeedbackWarning;
 
+  /// No description provided for @linuxAlsaLoopbackWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'注意：ALSA 输出设备现在是 default，会跟随系统默认输出，而默认输出正是 auradsp_virtual。处理后的声音会绕回虚拟声卡、再次被采集，形成回路（暂停播放后仍有电平）。请点上方「编辑」，把 ALSA 输出设备改成真实声卡（如 plughw:1,0）。'**
+  String get linuxAlsaLoopbackWarning;
+
   /// No description provided for @linuxOutputToVirtualHint.
   ///
   /// In zh, this message translates to:
