@@ -12,6 +12,21 @@ F_LIMIT = 160
 R_MAX_ITEMS = 8
 A_MAX_ITEMS = 6
 
+# Tag 字典（逐字取自 aoci.meta.txt 的 [Tag dictionary: code]）。
+# 提交前校验可避免整批被 repair 拒绝——服务端只报第一条问题，逐条修要多轮往返。
+# A Layer: C-共享基础 E-入口边界 A-应用编排 D-领域逻辑 K-算法计算 M-中间件
+#          P-持久化 I-集成适配 R-运行基础 L-库与SDK F-声明配置 O-运维交付
+#          T-测试验证 S-文档规范 X-开发工具 Z-其他
+TAG_A = set("CEADKMPIRLFOTSXZ")
+# B Module: G-跨域通用 U-用户交互 B-核心业务 D-数据状态 I-身份权限 N-网络协议
+#           M-消息事件 S-安全隐私 C-配置策略 O-可观测性 R-可靠性恢复 P-性能资源
+#           W-流程调度 A-分析智能 H-硬件设备 L-本地化 V-构建发布 Q-质量保障
+#           E-扩展插件 Z-其他
+TAG_B = set("GUBDINMSCORPWAHLVQEZ")
+TAG_C = set("123456789")
+# E Scale: L-大>400 M-中200-400 S-小100-200 T-微<100
+TAG_E = set("LMST")
+
 
 def tokens(text: str) -> int:
     return (len(text.encode("utf-8")) + 2) // 3
@@ -31,8 +46,18 @@ def check_line(line: str) -> list[str]:
     if not m:
         return ["格式不匹配: " + line[:80]]
     d = m.groupdict()
-    name, a, c, e = d["name"], d["a"], int(d["c"]), d["e"]
+    name, a, b, c, e = d["name"], d["a"], d["b"], int(d["c"]), d["e"]
     f, r, ao, s = d["f"], d["r"], d["ao"], d["s"]
+    # Tag 字典校验：A/B/C/E 都要落在 aoci.meta.txt 声明的取值集内，
+    # 否则整批被服务端 repair 拒绝（每次只报第一条）。
+    if a not in TAG_A:
+        errs.append(f"A Layer 非法: {a}")
+    if b not in TAG_B:
+        errs.append(f"B Module 非法: {b}")
+    if str(c) not in TAG_C:
+        errs.append(f"C 非法: {c}")
+    if e not in TAG_E:
+        errs.append(f"E Scale 非法: {e}")
     if len(f) > F_LIMIT:
         errs.append(f"F {len(f)}>{F_LIMIT}")
     r_items = [] if r.strip() == "-" else [x for x in r.split(",") if x.strip()]
