@@ -52,6 +52,9 @@ modes = read(os.path.join(APP, "core", "state", "state_audio_modes.dart"))
 check("state capability authority exists", "_capabilityChForMode" in modes)
 check("capability covers sysapo endpoint", "_selectedApoEndpointCh()" in modes)
 check("capability covers vb negotiated", "vbNegotiatedCh" in modes)
+check("leaving VB clears negotiated capability",
+      "vbNegotiatedCh = null" in modes)
+check("manual clamp writes a diagnostic line", "chcap: user=" in modes)
 check("capability covers capture chain min",
       "PipelineChain.capture" in modes)
 check("capability covers vaio chain output cap",

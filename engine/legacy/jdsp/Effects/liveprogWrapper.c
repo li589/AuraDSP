@@ -1,6 +1,7 @@
 void NSEEL_HOSTSTUB_EnterMutex() { }
 void NSEEL_HOSTSTUB_LeaveMutex() { }
 #include "../jdsp_header.h"
+#include <math.h>
 #include <time.h>
 #ifdef _WIN32
 #include <intrin.h>
@@ -200,6 +201,22 @@ void LiveProgSetChannels(JamesDSPLib *jdsp, int channels)
 			*pg->vmNch = (float)channels;
 	}
 }
+/* [PATCHED-AuraDSP P-081 2026-12-10] 段体是否含有效代码：空段（或仅空白/
+ * 换行）不再送进 EEL 编译器，而是按 no-op "0;" 处理。修复仅 @init 的
+ * 演算/打印脚本（assets/liveprog/utility/hpfloat.eel）与空 @init 的
+ * 纯 @sample 脚本被 "Syntax error at ... section" 误拒的问题。 */
+static int lp_sec_has_code(const char *s)
+{
+	if (!s)
+		return 0;
+	while (*s)
+	{
+		if (*s != ' ' && *s != '\t' && *s != '\r' && *s != '\n')
+			return 1;
+		s++;
+	}
+	return 0;
+}
 /* 在指定槽上完整编译（freevars→init_memRegion→regvar→compile×2→exec init）。
  * 只动 pg（影子槽），不碰 jdsp->eel；失败时清掉本槽残留 code handle，
  * 保证该槽可再次被选为编译目标。返回 1=成功，<0=失败（错误码口径不变）。 */
@@ -269,7 +286,8 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 		pg->codehandleProcess = 0;
 	}
 	ctx->functions_common = 0;
-	pg->codehandleInit = NSEEL_code_compile_ex(pg->vm, codeTextInit, 0, 1);
+	pg->codehandleInit = NSEEL_code_compile_ex(pg->vm,
+		lp_sec_has_code(codeTextInit) ? codeTextInit : "0;", 0, 1);
 	if (!pg->codehandleInit)
 	{
 		pg->compileSucessfully = 0;
@@ -278,7 +296,7 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 	NSEEL_aura_budget_arm(pg->codehandleInit, 4000000); /* [PATCHED-AuraDSP P-053] */
 	NSEEL_code_execute(pg->codehandleInit);
 
-	if (codeTextSlider && codeTextSlider[0])
+	if (lp_sec_has_code(codeTextSlider))
 	{
 		pg->codehandleSlider = NSEEL_code_compile(pg->vm, codeTextSlider, 0);
 		if (!pg->codehandleSlider)
@@ -298,7 +316,8 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 		aura_eel_rt_guard_leave();
 	}
 
-	pg->codehandleProcess = NSEEL_code_compile(pg->vm, codeTextProcess, 0);
+	pg->codehandleProcess = NSEEL_code_compile(pg->vm,
+		lp_sec_has_code(codeTextProcess) ? codeTextProcess : "0;", 0);
 	if (!pg->codehandleProcess)
 	{
 		pg->compileSucessfully = 0;
@@ -579,8 +598,19 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 				*eel->input1 = jdsp->tmpBuffer[0][i];
 				*eel->input2 = jdsp->tmpBuffer[1][i];
 				NSEEL_code_execute(eel->codehandleProcess);
-				jdsp->tmpBuffer[0][i] = (float)*eel->input1;
-				jdsp->tmpBuffer[1][i] = (float)*eel->input2;
+				/* [PATCHED-AuraDSP P-082 2026-12-10] 与多声道路径（M2）
+				 * 和链尾卫士同口径：non-finite 归零、有限值钳 ±10，
+				 * 防止脚本输出污染常开级状态（NaN 会永久滞留）。 */
+				float lp_l = (float)*eel->input1;
+				float lp_r = (float)*eel->input2;
+				if (!isfinite(lp_l)) lp_l = 0.0f;
+				else if (lp_l > 10.0f) lp_l = 10.0f;
+				else if (lp_l < -10.0f) lp_l = -10.0f;
+				if (!isfinite(lp_r)) lp_r = 0.0f;
+				else if (lp_r > 10.0f) lp_r = 10.0f;
+				else if (lp_r < -10.0f) lp_r = -10.0f;
+				jdsp->tmpBuffer[0][i] = lp_l;
+				jdsp->tmpBuffer[1][i] = lp_r;
 			}
 		}
 	}

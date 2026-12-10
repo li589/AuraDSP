@@ -292,6 +292,12 @@ abstract class AppLocalizations {
   /// **'自动协商中 · 现在是 {count} 声道'**
   String channelCountAutoDesc(int count);
 
+  /// No description provided for @channelCountClampedDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输出路径最多 {count} 声道（受端点/设备格式限制），更高设置不会生效'**
+  String channelCountClampedDesc(int count);
+
   /// No description provided for @setConnStatus.
   ///
   /// In zh, this message translates to:
@@ -2883,6 +2889,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'注意：系统默认输出现在就是 auradsp_virtual，声音会绕回来形成啸叫。请到系统声音设置里把默认输出换成真实设备。'**
   String get linuxFeedbackWarning;
+
+  /// No description provided for @linuxAlsaLoopbackWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'注意：ALSA 输出设备现在是 default，会跟随系统默认输出，而默认输出正是 auradsp_virtual。处理后的声音会绕回虚拟声卡、再次被采集，形成回路（暂停播放后仍有电平）。请点上方「编辑」，把 ALSA 输出设备改成真实声卡（如 plughw:1,0）。'**
+  String get linuxAlsaLoopbackWarning;
 
   /// No description provided for @linuxOutputToVirtualHint.
   ///
@@ -7281,6 +7293,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'该格式的扫描与挂载将在后续版本支持'**
   String get plugFormatSoon;
+
+  /// No description provided for @pluginProbeTimeoutTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预检超时'**
+  String get pluginProbeTimeoutTitle;
+
+  /// No description provided for @pluginProbeTimeoutBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）'**
+  String get pluginProbeTimeoutBody;
+
+  /// No description provided for @pluginProbeTimeoutRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'仍要尝试'**
+  String get pluginProbeTimeoutRetry;
 
   /// No description provided for @liveprogFontReset.
   ///

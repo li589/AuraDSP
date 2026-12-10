@@ -211,6 +211,7 @@ class ApoParamPublisher {
   Pointer<Float>? _f32;
   bool _permFail = false;
   bool _loggedAbsent = false;
+  Timer? _retryTimer;
   int _seq = 0;
 
   void bind({
@@ -312,6 +313,7 @@ class ApoParamPublisher {
       dbgLog('apo publisher: param block mapped '
           '(seq=$_seq, handle=0x${_mapping!.address.toRadixString(16)})');
       flushAll();
+      _cancelRetry();
       return true;
     } catch (e) {
       _permFail = true;
@@ -432,6 +434,30 @@ class ApoParamPublisher {
     _endWrite();
   }
 
+  /// 共享块未就绪时的映射重试。块由 audiodg 内的 APO 首次锁定音频时
+  /// 创建，进入 sysapo 与首块音频之间常有秒级空窗：只靠下一次参数
+  /// 变更补发，会让 APO 在空窗里跑缺省参数（2026-12-10 实报：切 APO
+  /// 后引擎生效值显示矩阵、效果全关，点一下参数才恢复）。
+  void _armRetry() {
+    if (_permFail || _retryTimer != null) return;
+    _retryTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (_view != null) {
+        _cancelRetry();
+        return;
+      }
+      _ensure();
+      if (_view != null || _permFail) _cancelRetry();
+    });
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  /// 离开 sysapo / 停止发布时取消映射重试（幂等）。
+  void cancelRetry() => _cancelRetry();
+
   /// 全量重写（映射新建后与 'apopublish' 命令时）：在一个 seqlock
   /// 跨度内把当前镜像整体落块；有效位图按镜像重建（未在镜像中
   /// 的参数不置位，APO 侧保持引擎默认值）；镜像里没有的字符
@@ -439,6 +465,7 @@ class ApoParamPublisher {
   void flushAll() {
     if (_view == null) {
       _ensure();
+      if (_view == null) _armRetry();
       return; // _ensure 成功时已在其内部 flushAll（避免递归重复）
     }
     final mirror = _mirror;

@@ -413,3 +413,27 @@ String linuxModeHintId({
   if (mode == 'virtual' && virtualSinkPresent) return 'virtual-ready';
   return '';
 }
+
+/// 专家模式（ALSA 后端）的回路风险判定（纯逻辑可单测）。
+///
+/// virtual 模式的采集源是虚拟 sink 的 monitor；ALSA 输出设备留空
+/// （即 'default'）时，声音经 pipewire-alsa 落到系统默认输出——若
+/// 默认输出正是虚拟 sink 本人，处理结果会绕回采集端构成反馈环
+/// （2026-12-10 user 实测：暂停播放后电平被链上限幅钉在约
+/// -0.1 dBFS 自持不散）。模式卡的通用 feedback-warning 只说「去
+/// 系统设置换默认输出」，但专家模式的正解是给 ALSA 设备填真实
+/// 声卡名，故在 ALSA 设备行旁单独告警。成立条件（缺一不可）：
+/// virtual 模式 + ALSA 后端 + 设备未显式命名 + 默认输出是虚拟
+/// sink。driver 模式采集走 snd-aloop、与虚拟 sink 无环，不在此列。
+bool linuxAlsaLoopbackRisk({
+  required String mode,
+  required String backend,
+  required String alsaOutputDevice,
+  required bool defaultIsVirtual,
+}) {
+  if (mode != 'virtual' || backend != 'alsa' || !defaultIsVirtual) {
+    return false;
+  }
+  final dev = alsaOutputDevice.trim();
+  return dev.isEmpty || dev == 'default';
+}

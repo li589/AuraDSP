@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "現在の出力経路は最大 {count} チャンネルです（エンドポイント/デバイス形式の制限）。それ以上の設定は反映されません。",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "接続状態",
   "setConnActive": "接続済み",
   "setConnIdle": "未接続（Voicemeeter 起動待ち）",
@@ -605,6 +613,7 @@
   "linuxNotePulseUnavailable": "PulseAudio サービスを利用できません。システムのオーディオサービスが動作していることを確認してから、モードを選び直してください。",
   "linuxNoteCaptureLost": "キャプチャが中断されました：キャプチャデバイスまたはオーディオサービスが切断され、出力は無音になっています。モードを選び直すと復旧します。",
   "linuxFeedbackWarning": "警告：システムのデフォルト出力が auradsp_virtual 自体になっており、フィードバックループが発生します。システムのサウンド設定でデフォルト出力を実デバイスに戻してください。",
+  "linuxAlsaLoopbackWarning": "注意：ALSA 出力デバイスが default のため、システムのデフォルト出力（auradsp_virtual 自体）へ送られます。処理後の音声が仮想シンクに戻って再び取り込まれ、ループします（再生を止めてもレベルが残ります）。上の「編集」から ALSA 出力デバイスを実際のサウンドカード（例：plughw:1,0）に変更してください。",
   "linuxOutputToVirtualHint": "注意：システムのデフォルト出力が現在 auradsp_virtual のため、処理後の音声は仮想デバイスへ送られ、本機では聞こえません。システムのサウンド設定で実デバイスに戻すことをおすすめします。",
   "linuxOutputSink": "出力デバイス",
   "linuxOutputSinkDefault": "PulseAudio の既定出力",
@@ -1699,6 +1708,9 @@
   "plugScanDirsBuiltinHint": "アプリ同梱のフォルダー。自動作成され、削除できません",
   "plugScanDirsRemove": "この項目を削除",
   "plugFormatSoon": "この形式のスキャンとホスト機能は今後のバージョンで対応予定です",
+  "pluginProbeTimeoutTitle": "プラグインの事前チェックがタイムアウト",
+  "pluginProbeTimeoutBody": "このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）",
+  "pluginProbeTimeoutRetry": "それでも試す",
   "liveprogFontReset": "クリックで既定値に戻す",
   "presetDeleteTitle": "プリセットを削除",
   "presetDeleteBody": "このプリセットを削除しますか？元に戻せません。",

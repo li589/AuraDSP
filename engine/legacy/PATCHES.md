@@ -1720,4 +1720,205 @@ yquist * 0.999，
 - **上游同步冲突风险**：中（五个内建函数体加守卫与判空，函数语义未改；
   上游升级时需同步移植守卫块）。
 
+## P-076 jdsp/Effects/eel2/nseel-compiler.c — EEL gmem 直接偏移/跨度全量钳位（2026-12-10）
+
+- **位置**：`fft_func`、`eel_max/min/mean/median`、`__NSEEL_circshift`、
+  `vectorize*`、`getCosineWindows` / `getAsymmetricCosine`、
+  `importFLTFromStr`、`fractionalDelayLine*`、`FIR*`、`InitPinkNoise` /
+  `GeneratePinkNoise`、`xfrexp` / `xsfmod`（输出段）、WAV 导出/解码族、
+  `linspace` / `lerpAt` / `peakFinder`、`dataSectionToRamDisk`。
+- **动机**：`__NSEEL_RAMAlloc` 仅掩码起点、不校验跨度；以上内建的
+  gmem 偏移/长度/通道数/帧数全部来自用户脚本。`fft` 原检查用 int32
+  除法判定跨度，负偏移经截断可绕过；`circshift` 的 `n=0` 会 `k%0`；
+  FDL/FIR/moving/Hilbert 等处理入口先读结构体头部字段、后验跨度，
+  池尾结构体的头部字段本身就落在池外；解码 `frameCount` 在
+  `base >= 池长` 时由 `(池长-base)` 无符号下溢成巨量。
+- **改动**：新增文件级助手 `_eel_gmem_offs` / `_eel_gmem_len` /
+  `_eel_gmem_field_i32` / `_eel_gmem_fits`（全 64 位域，含
+  `+NSEEL_CLOSEFACTOR` 口径与池尾检查）。直接段内建统一「先验跨度、
+  后解引用」：非法偏移/长度整次拒绝或按池尾钳位（向量统计钳位，
+  其余拒绝）；FFT 系改为 64 位元素跨度检查；circshift 先归一化
+  `k=fmod(shift,n)` 且 n≥1；FDL/FIR/解码等入口在读取脚本可写的
+  头部字段前先验头部跨度，写指针/读指针越界回零并按环绕回；
+  解码限制通道 ≤64、fs>0、重采样比与目标帧数有限且有界。
+- **行为影响**：合法脚本与出厂预设行为不变（池尾钳位只改变原本
+  越界的调用）；非法调用返回 0/-1 或不写输出，不再越界读写。
+- **验收**：`test/smoke/smoke_liveprog_gmem_guards.py` G1–G6、G13–G16
+  覆盖池尾/负偏移/超大长度/伪造字段；既有 `smoke_liveprog_gmem.py`
+  [A]–[H2] 与 factory preset smoke 全绿。
+- **上游同步冲突风险**：中（约二十个内建入口加守卫；函数语义未改，
+  升级时需同步移植）。
+
+## P-077 jdsp/Effects/eel2/nseel-compiler.c — gmem 内有状态结构体去指针化/布局重算（2026-12-10）
+
+- **位置**：`IIRHilbert`、`runningMinMax`、`runningMedian`、`arburg`。
+- **动机**：这些结构体整体位于 gmem，脚本可改写其中的原生指针、
+  函数指针、容量/级数/窗口字段。原实现直接信任 `path/z/items/
+  data/pos/heap/process` 等存储值，可造成任意地址解引用或池外读写；
+  `runningMinMax` 甚至把 C 函数指针存进 gmem。
+- **改动**：
+  - Hilbert：删除对 `path/z` 的信任，按 `stages` 从结构体尾部重算；
+    `stages` 上限 65536，入口先验结构头部跨度再读 `stages`，按
+    `sizeof(IIRHilbert)+stages*6*sizeof(double)` 验整段；init 校验
+    transition∈(0,0.5)。
+  - movingMinMax：移除 gmem 内函数指针，改为按 `cnt/windowSize`
+    分派；满栈丢弃、空栈不递减，处理入口按窗口重算 items/capacity
+    并把 top/cnt 钳进窗口。
+  - movingMedian：新增 reset；堆比较/交换逐次校验索引与值范围；
+    insert 校验 idx/ct/pos 并在状态损坏时重置；入口按 N 重算
+    data/pos/heap 并验整段。
+  - arburg：系数数上限 4096；Check/Train/Predict 校验系数、状态、
+    from/to 与 xn 可用跨度；Train 要求 `to>=coeff` 且
+    `from+to < 可用`；Predict 先验头部再读布局。
+- **行为影响**：合法调用逐样本结果不变；被伪造的结构体退化为
+  返回错误值/不写输出；`runningMinMax` 结构布局因去掉函数指针
+  而变化（仅 gmem 内部格式，脚本不感知）。
+- **验收**：guard smoke G7–G9 覆盖大级数/大窗口/伪造字段；
+  `smoke_liveprog_iir_guard.py` 仍全绿。
+- **上游同步冲突风险**：高（四个结构体实现与处理路径重写；
+  上游升级需整块移植）。
+
+## P-078 jdsp/Effects/eel2/nseel-compiler.c — STFT indexer 与 WarpedPFB 布局守卫（2026-12-10）
+
+- **位置**：`stft*` 五入口、`_eel_pfb_*` 与 `PolyphaseFilterbank*` 八入口。
+- **动机**：STFT 的 `fftLen/ovp/hop/shift/pos` 与 WarpedPFB 的
+  `N/m/L` 及全部数组指针都在 gmem 内，脚本可改写。STFT 字段伪造会
+  让 buffer/ptr 跨度失真（池外读写）；WarpedPFB 指针伪造会直接
+  解引用任意地址。
+- **改动**：
+  - STFT：新增 `_eel_stft_fields`，要求 n∈[16,32768] 且 2 的幂、
+    ovp∈[2,n]、`hop==n/ovp`、`shift==n-2*hop`，pos 越界归一为 0；
+    按字段反查 `bufFloats=7n+2hop` 与 `ptrFloats=max(n+2,hop)`，
+    五个入口先验 indexer 头部（6 浮点）与 struct/ptr 跨度再处理。
+    因 `fft.h` 在本文件较后才包含，n 限用本地字面量
+    `EEL_STFT_MIN/MAX_FFT`（与 1<<4 / 1<<15 一致）。
+  - WarpedPFB：新增 `_eel_pfb_shape`（64 位总字节，N≤8192/m≤64）、
+    `_eel_pfb_ptrs_ok`（每个字段指针必须精确命中布局位置，
+    slave 模式只校验处理缓冲指针）、`_eel_pfb_get` /
+    `_eel_pfb_get_slave`；Init/ChangeWarping/Get* /Analysis/
+    Synthesis 全部先验形状与指针再调用，并在入口归一 N2/L。
+    `InitPolyphaseFilterbank` 的第二个 pfb 由
+    `assignPtrWarpedPFB` 只赋缓冲指针、标量/静态表取自 master，
+    因此 slave 校验只钉它实际持有的字段（修复首版误拒合法
+    stereo 预设的回归）。
+- **行为影响**：合法 STFT/多相预设（stft-filter、pfb 等）行为不变；
+  伪造字段/池尾偏移整次拒绝；slave pfb 不再要求未写入的静态表。
+- **验收**：guard smoke G10、G12/G12b/G12c（含 pfb 预设同构
+  stereo 全流程）；factory preset smoke 全绿。
+- **上游同步冲突风险**：中高（STFT 五入口与 PFB 八入口加守卫，
+  含 pfb slave 语义；升级时需同步移植）。
+
+## P-079 jdsp/Effects/eel2/nseel-compiler.c — region 句柄索引/类型守卫（2026-12-10）
+
+- **位置**：`GetStringForIndex`、`DeleteSlot`、HPF `x*` 族、
+  `ThreadCreate/Join`、`%{var}F` 格式、base64 源串。
+- **动机**：region 表句柄以脚本浮点传递，可伪造为任意值；原实现
+  直接 `memRegion[idx]` 取物，越界/非字符串/非 xpr 槽会被当作
+  `s_str`/`xpr`/线程对象解引用，造成崩溃或任意读写；写入路径还会
+  对野槽 `*wr = ...`。
+- **改动**：`GetStringForIndex` 校验 idx∈[0,slot) 与 type==0，
+  非法读取返回静态空串、非法写入返回 NULL；`DeleteSlot` 校验
+  索引范围并防 `inuse` 下溢；新增 `_eel_region_obj(st,val,type)`
+  统一按类型（4=线程、5=xpr）取物，HPF 宏/`xF2f32`/`xF2str`/
+  `xqfmod`/`%{var}F` 与线程入口全部改走该助手；`match` 两处
+  无条件写回补 `if (wr)`；base64 源串判空；`GetStringForIndex`
+  返回值在格式串处判空。
+- **行为影响**：合法字符串/HPF/线程调用不变；伪造句柄退化为
+  空串/0/不执行，不再解引用野槽；`listSystemVariable` 对非字符串
+  值显示 "Is not string"（语义更准确）。
+- **验收**：guard smoke G17（`strlen/xAdd/xF2f32/ThreadCreate/
+  ThreadJoin` 越界 + 合法 `xFloatF` 算术）；factory preset smoke
+  全绿。
+- **上游同步冲突风险**：中（中心助手与约十个调用点；升级需同步）。
+
+## P-080 jdsp/Effects/eel2 — VM/region、解码缓冲与 PFB 初始化 OOM 判空（2026-12-10）
+
+- **位置**：`nseel-compiler.c` 的 region 分配链（`getEmptyRegion`/
+  `AddData`/`InitRegion_context`/`addStringCallback`/`_eel_initthread`）、
+  HPF `x*` 族与 `createHPFloat*` 的 xpr 分配、离线解码重采样
+  `tmpBuf`、base64 文件缓冲；`polyphaseFilterbank.c` 的
+  `initWarpedPFB`/`changeWarpingFactorWarpedPFB`；
+  `stereoEnhancement.c` 与 `jdsp_header.h` 的 `ready` 状态。
+- **动机**：P-076–P-079 之后仍有一批 malloc/realloc 未判空：VM 初始化、
+  字符串/HPF/线程句柄登记、离线解码重采样缓冲、文件 base64 缓冲，
+  以及立体声增强与 EEL 多相滤波器组的初始化工作缓冲。OOM 时分别
+  造成空指针解引用、`buffer[length]` 空写、PFB 半初始化后被处理。
+- **改动**：
+  - region 表：`getEmptyRegion` 扩容两步分别判空，失败返回 -1 且不
+    更新 slot（旧表保持自洽）；`AddData` 失败时释放调用方移交对象；
+    `InitRegion_context` 改为返回 int，任一步失败回滚已建槽并置空表；
+    `NSEEL_init_memRegion`/`NSEEL_VM_alloc` 在槽表建不起来时丢弃 VM
+    （返回 NULL，宿主 `liveprogWrapper.c` 已判空）。
+  - 句柄对象：`addStringCallback` malloc 判空、realloc 收缩失败保留
+    原块；HPF 宏与 `createHPFloatFromFloat32`/`createHPFloatToString`/
+    `HPFfrexp`/`HPFsfmod` 的 xpr 分配判空，失败写 -1 无效句柄；
+    `_eel_initthread` 对象分配失败释放刚编译代码，槽位登记失败走
+    新增 `_eel_thread_destroy`（与 `DeleteSlot` type 4 共用的停线程
+    回收序列）。
+  - 离线解码：flac/wav × file/memory 四处重采样 `tmpBuf` 判空。
+  - base64 文件路径：ftell 失败按空文件；`buffer[length]='\0'` 移入
+    分配成功分支；encode/decode 输出判空后才 fwrite。
+  - PFB：`initWarpedPFB`/`changeWarpingFactorWarpedPFB` 返回 int，
+    `h_opt`/`f_def` 判空；change 失败不写 alpha 与频带表。EEL
+    `PolyphaseFilterbankInit/ChangeWarpingFactor` 按返回值拒绝；
+    `StereoEnhancementRefresh` 失败置 `sterEnh.ready=0` 并关闭舞台，
+    `StereoEnhancementEnable` 要求 ready（`stereoEnhancement` 新增
+    `char ready`）。
+- **行为影响**：正常路径逐样本不变；OOM 时相关调用返回 -1/0 或关闭
+  立体声增强舞台，不再空指针解引用。`stereoEnhancement` 仅新增 1 字节
+  内部状态字段，公共 API 不变。
+- **验收**：guard smoke G1–G17、`smoke_liveprog_gmem.py` [A]–[H2]、
+  `smoke_liveprog_mc.py`、factory preset smoke 全绿。
+- **上游同步冲突风险**：中（region 分配链与 PFB 签名；升级需同步移植）。
+
+## P-081 jdsp/Effects/liveprogWrapper.c + dsp/dsp_mc_liveprog.cpp — 空 @init/@slider/@sample 段按 no-op 接受（2026-12-10）
+
+- **位置**：`LiveProgCompileInto` 与 `mc_compile_into`（两套并行编译路径）。
+- **动机**：`assets/liveprog/utility/hpfloat.eel` 只有 `@init` 演算/打印，
+  `@sample` 段为空；原实现对空段调用 `NSEEL_code_compile("")` 返回
+  NULL，整脚本以 `Syntax error at @sample section` 被拒。同理，空
+  `@init` 的纯 `@sample` 脚本（含多声道路径）也会被误拒。
+- **改动**：两侧各新增「段体是否含有效代码」判定（空格/制表/换行视为空）；
+  空 `@init`/`@slider`/`@sample` 段改为编译 `"0;"` no-op，其余段行为不变。
+- **行为影响**：只改变原本被拒绝的空段脚本；含代码段逐句不变。
+- **验收**：`smoke_liveprog_assets_matrix.py` 47 资产 ×4 采样率全部
+  编译通过（hpfloat 在 44.1/48/96/192 kHz 均 status=1，多声道 6ch
+  空 `@init` 探针同样通过）；既有 liveprog 系列 smoke 全绿。
+- **上游同步冲突风险**：低。
+
+## P-082 jdsp/Effects/liveprogWrapper.c — 立体声 LiveProg 输出非有限/超幅钳位（2026-12-10）
+
+- **位置**：`LiveProgProcess` 每样本写回。
+- **动机**：多声道路径（审查 M2）与链尾 limiter 卫士都对 NaN/Inf 归零并
+  钳 ±10，立体声 LiveProg 写回此前未做。脚本输出 NaN 或 1e18 会进入
+  常开级（去直流/增益平滑等），NaN 状态永久滞留：停用脚本后仍长时间
+  失真，实测 12 块（约 0.12 s）内未回到稳态旁路。
+- **改动**：写回前在 float 域判 `isfinite` → 0，有限值钳 ±10（与 M2
+  及链尾卫士完全同口径）。
+- **行为影响**：输出在 ±10 内且有限的脚本逐样本不变；越界/非有限输出
+  被钳位，不再污染后续各级状态。
+- **验收**：`smoke_liveprog_assets_matrix.py` [Y] 组（除零、1e18、
+  `sqrt(-1)`/`log(0)`、fft 误用）停用后回到稳态旁路；assets 矩阵与
+  factory presets 全绿。
+- **上游同步冲突风险**：低。
+
+## 已知残余（本轮未改，非 gmem 主面）
+
+- FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、
+  `eqnerror.c`、`generalFdesign.c`）内部仍有未判空 malloc：它们是
+  EEL 设计函数的下层实现，OOM 时仍可能空指针解引用。本轮只钉住
+  入口工作缓冲（`h_opt`/`f_def`）与 PFB 生命周期，完整加固需逐算法
+  改造，留作后续专项。
+- HPFloat 深层转换（`atox`/`xpr_asprint` 内部数组）同属数值库，
+  `xpr_asprint` 返回 NULL 已在调用点处理，但其内部中途 OOM 未逐个
+  加固。
+- `arburgTrainModel` 的 `to` 仍只受池长约束，最坏 CPU 量约
+  `coeff × to`；属计算预算问题，非内存越界，本轮未加迭代上限。
+- `stftCheckMemoryRequirement` 的 `tf_res` 上限 1e6 超出
+  `(int32_t)(tf_res*32767)` 的安全量化范围，超大值会出现
+  实现定义的整数转换（该字段随后被 clamp 到 9，非内存安全问题）。
+- `dataSectionToRamDisk` 当前无调用方，已加参数守卫仅作防御。
+- 本构建无 JIT/原生后端，守卫只覆盖字节码解释器路径；如未来接入
+  JIT，需在代码生成层复用同一跨度契约。
+
 

@@ -365,6 +365,44 @@ void main() {
           virtualSinkPresent: true), 'virtual-ready');
     });
   });
+
+  group('linuxAlsaLoopbackRisk (2026-12-10)', () {
+    bool risk({
+      String mode = 'virtual',
+      String backend = 'alsa',
+      String dev = '',
+      bool defaultIsVirtual = true,
+    }) =>
+        linuxAlsaLoopbackRisk(
+          mode: mode,
+          backend: backend,
+          alsaOutputDevice: dev,
+          defaultIsVirtual: defaultIsVirtual,
+        );
+
+    test('trap combo: virtual + alsa + unset device + default is virtual',
+        () {
+      expect(risk(), isTrue);
+      // 显式写出 'default' 与留空同义（config 口径 '' -> 'default'）。
+      expect(risk(dev: 'default'), isTrue);
+      expect(risk(dev: '  default  '), isTrue);
+    });
+
+    test('explicit real device breaks the loop', () {
+      expect(risk(dev: 'plughw:1,0'), isFalse);
+      expect(risk(dev: 'hw:1,0'), isFalse);
+    });
+
+    test('no risk when default output is a real device', () {
+      expect(risk(defaultIsVirtual: false), isFalse);
+    });
+
+    test('pulse backend and driver mode are out of scope', () {
+      expect(risk(backend: 'pulse'), isFalse);
+      // driver 模式采集走 snd-aloop，与虚拟 sink 不成环。
+      expect(risk(mode: 'driver'), isFalse);
+    });
+  });
   group('ModeCaps（Part I Q0-7 定版）', () {
     test('sysapo: apo processing + file via transit, no mc', () {
       final c = AudioModes.capsFor('sysapo');

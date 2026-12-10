@@ -65,6 +65,41 @@ uint32_t aura_eel_matrix_rt_diagnostic(void)
 {
     return aura_eel_matrix_rt_diag;
 }
+/* [PATCHED-AuraDSP P-076 2026-12-10] EEL gmem 越界钳位全量清扫。
+ * liveprog .eel 是外部输入：所有 gmem 偏移/长度先在 64 位域内校验，
+ * 偏移必须有限且落池 [0, 2^24)，跨度（基址 + 元素数）不得跨池尾。
+ * 与 P-052 的 MEGABUF 掩码、P-057 的 _eel_span_fits 同口径；
+ * 非法参数由调用方整次拒绝，不做部分读写。 */
+static inline int _eel_gmem_offs(float raw, uint32_t *offs_out)
+{
+	double v;
+	if (!offs_out || !isfinite((double)raw)) return 0;
+	v = (double)raw + (double)NSEEL_CLOSEFACTOR;
+	if (v < 0.0 || v >= (double)NSEEL_RAM_ITEMSPERBLOCK) return 0;
+	*offs_out = (uint32_t)v;
+	return 1;
+}
+static inline int _eel_gmem_len(float raw, int64_t *len_out)
+{
+	double v;
+	if (!len_out || !isfinite((double)raw)) return 0;
+	v = (double)raw + (double)NSEEL_CLOSEFACTOR;
+	if (v < 0.0 || v > (double)INT32_MAX) return 0;
+	*len_out = (int64_t)v;
+	return 1;
+}
+static inline int _eel_gmem_field_i32(float raw, int32_t *out)
+{
+	int64_t v;
+	if (!out || !_eel_gmem_len(raw, &v) || v > (int64_t)INT32_MAX) return 0;
+	*out = (int32_t)v;
+	return 1;
+}
+static inline int _eel_gmem_fits(uint32_t offs, int64_t span)
+{
+	if (span < 0 || span > (int64_t)NSEEL_RAM_ITEMSPERBLOCK) return 0;
+	return (int64_t)offs + span <= (int64_t)NSEEL_RAM_ITEMSPERBLOCK;
+}
 static void lstrcpyn_safe(char *o, const char *in, int32_t count)
 {
 	if (count > 0)
@@ -173,8 +208,13 @@ struct opcodeRec
 };
 float *dataSectionToRamDisk(void *opaque, size_t len)
 {
+	/* [PATCHED-AuraDSP P-076] len 超池长时旧式 pointer 减法会落到池前。 */
 	compileContext *c = (compileContext*)opaque;
-	return EEL_RAM(c) + (NSEEL_RAM_ITEMSPERBLOCK - len);
+	float *ram;
+	if (!c || len > (size_t)NSEEL_RAM_ITEMSPERBLOCK)
+		return NULL;
+	ram = EEL_RAM(c);
+	return ram ? ram + (NSEEL_RAM_ITEMSPERBLOCK - len) : NULL;
 }
 static void *newTmpBlock(compileContext *ctx, int32_t size)
 {
@@ -750,17 +790,55 @@ int32_t STFTCartesianInverse(float *indexer, float *analysisWnd, float *ptr)
 	}
 	return indexFw[3];
 }
+/* [PATCHED-AuraDSP P-078] STFT indexer 字段在 gmem 内且可被脚本改写：
+ * 统一校验/归一化 fftLen/ovp/hop/shift/pos，并按字段反查 buffer 与 ptr
+ * 所需浮点跨度。失败即整次拒绝。
+ * fft.h 在本文件内于 STFT 定义之后才包含，故此处用本地字面量，
+ * 与 EEL_FFT_MINBITLEN(4)/EEL_FFT_MAXBITLEN(15) 保持一致。 */
+#define EEL_STFT_MIN_FFT (1 << 4)
+#define EEL_STFT_MAX_FFT (1 << 15)
+static int _eel_stft_fields(int32_t *indexFw, int64_t *bufFloats, int64_t *ptrFloats)
+{
+	int32_t n, ovp, hop, shift, pos;
+	if (!indexFw || !bufFloats || !ptrFloats) return 0;
+	n = indexFw[0];
+	ovp = indexFw[1];
+	hop = indexFw[3];
+	shift = indexFw[2];
+	pos = indexFw[4];
+	if (n < EEL_STFT_MIN_FFT || n > EEL_STFT_MAX_FFT ||
+		(n & (n - 1)) != 0)
+		return 0;
+	if (ovp < 2 || ovp > n || hop != n / ovp || hop < 1 || shift != n - 2 * hop)
+		return 0;
+	if (pos < 0 || pos >= n)
+	{
+		indexFw[4] = 0;
+		pos = 0;
+	}
+	(void)pos;
+	*bufFloats = (int64_t)n * 7 + (int64_t)hop * 2;
+	*ptrFloats = (int64_t)(n + 2) > (int64_t)hop ? (int64_t)(n + 2) : (int64_t)hop;
+	return 1;
+}
 static float NSEEL_CGEN_CALL stftInit(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	float *start1 = parms[0];
-	int32_t offs1 = (int32_t)(*start1 + NSEEL_CLOSEFACTOR);
-	float *start2 = parms[1];
-	int32_t offs2 = (int32_t)(*start2 + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float *stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t *indexFw = (int32_t*)indexer;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2;
+	int64_t bufFloats, ptrFloats;
+	float *indexer, *stftFloatStruct;
+	int32_t *indexFw;
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_fits(offs1, 6))
+		return 0;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	indexFw = (int32_t*)indexer;
+	if (!_eel_stft_fields(indexFw, &bufFloats, &ptrFloats) ||
+		!_eel_gmem_fits(offs2, bufFloats))
+		return 0;
+	stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	STFT_DynInit(indexFw, stftFloatStruct);
 	return (float)indexFw[3];
 }
@@ -776,69 +854,99 @@ void STFT_SetWnd(int32_t *indexFw, float *stftFloatStruct, float *desired_analys
 static float NSEEL_CGEN_CALL stftSetAsymWnd(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext *)opaque;
-	float *blocks = EEL_RAM(c);
-	float *start1 = parms[0];
-	int32_t offs1 = (int32_t)(*start1 + NSEEL_CLOSEFACTOR);
-	float *start2 = parms[1];
-	int32_t offs2 = (int32_t)(*start2 + NSEEL_CLOSEFACTOR);
-	float *start3 = parms[2];
-	int32_t offs3 = (int32_t)(*start3 + NSEEL_CLOSEFACTOR);
-	float *start4 = parms[3];
-	int32_t offs4 = (int32_t)(*start4 + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float *stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	float *desired_analysisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
-	float *desired_synthesisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
-	int32_t *indexFw = (int32_t *)indexer;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, offs3, offs4;
+	int64_t bufFloats, ptrFloats, twoHop;
+	float *indexer, *stftFloatStruct, *desired_analysisWnd, *desired_synthesisWnd;
+	int32_t *indexFw;
+	if (!blocks || num_param < 4 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_offs(*parms[2], &offs3) || !_eel_gmem_offs(*parms[3], &offs4) ||
+		!_eel_gmem_fits(offs1, 6))
+		return 0;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	indexFw = (int32_t *)indexer;
+	if (!_eel_stft_fields(indexFw, &bufFloats, &ptrFloats) ||
+		!_eel_gmem_fits(offs2, bufFloats))
+		return 0;
+	twoHop = (int64_t)indexFw[3] * 2;
+	if (!_eel_gmem_fits(offs3, indexFw[0]) || !_eel_gmem_fits(offs4, twoHop))
+		return 0;
+	stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	desired_analysisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
+	desired_synthesisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
 	STFT_SetWnd(indexFw, stftFloatStruct, desired_analysisWnd, desired_synthesisWnd);
 	return 0;
 }
 static float NSEEL_CGEN_CALL stftGetWindowPower(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	float *start1 = parms[0];
-	int32_t offs1 = (int32_t)(*start1 + NSEEL_CLOSEFACTOR);
-	float *start2 = parms[1];
-	int32_t offs2 = (int32_t)(*start2 + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float *stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t *indexFw = (int32_t*)indexer;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2;
+	int64_t bufFloats, ptrFloats;
+	float *indexer, *stftFloatStruct;
+	int32_t *indexFw;
 	float sumOfPreWindow = 0.0f;
-	for (int i = 0; i < indexFw[0]; i++)
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_fits(offs1, 6))
+		return 0.0f;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	indexFw = (int32_t*)indexer;
+	if (!_eel_stft_fields(indexFw, &bufFloats, &ptrFloats) ||
+		!_eel_gmem_fits(offs2, bufFloats))
+		return 0.0f;
+	stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	for (int32_t i = 0; i < indexFw[0]; i++)
 		sumOfPreWindow += stftFloatStruct[i];
 	return 1.0f / sumOfPreWindow;
 }
 static float NSEEL_CGEN_CALL stftForward(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	int32_t offs1 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t offs2 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float *stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t *indexFw = (int32_t*)indexer;
-	float *mInput = stftFloatStruct + indexFw[0] * 3;
-	memcpy(&mInput[indexFw[4]], ptr, indexFw[3] * sizeof(float));
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offsPtr, offs1, offs2;
+	int64_t bufFloats, ptrFloats;
+	float *ptr, *indexer, *stftFloatStruct, *mInput;
+	int32_t *indexFw;
+	if (!blocks || num_param < 3 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offsPtr) || !_eel_gmem_offs(*parms[1], &offs1) ||
+		!_eel_gmem_offs(*parms[2], &offs2) || !_eel_gmem_fits(offs1, 6))
+		return 0;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	indexFw = (int32_t*)indexer;
+	if (!_eel_stft_fields(indexFw, &bufFloats, &ptrFloats) ||
+		!_eel_gmem_fits(offs2, bufFloats) || !_eel_gmem_fits(offsPtr, ptrFloats))
+		return 0;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offsPtr);
+	stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	mInput = stftFloatStruct + indexFw[0] * 3;
+	memcpy(&mInput[indexFw[4]], ptr, (size_t)indexFw[3] * sizeof(float));
 	indexFw[4] = (indexFw[4] + indexFw[3]) & (indexFw[0] - 1);
 	return (float)STFTCartesian(indexer, stftFloatStruct, ptr);
 }
 static float NSEEL_CGEN_CALL stftBackward(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	int32_t offs1 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t offs2 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float *stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t *indexFw = (int32_t*)indexer;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offsPtr, offs1, offs2;
+	int64_t bufFloats, ptrFloats;
+	float *ptr, *indexer, *stftFloatStruct;
+	int32_t *indexFw;
 	int32_t ret;
+	if (!blocks || num_param < 3 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offsPtr) || !_eel_gmem_offs(*parms[1], &offs1) ||
+		!_eel_gmem_offs(*parms[2], &offs2) || !_eel_gmem_fits(offs1, 6))
+		return 0;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	indexFw = (int32_t*)indexer;
+	if (!_eel_stft_fields(indexFw, &bufFloats, &ptrFloats) ||
+		!_eel_gmem_fits(offs2, bufFloats) || !_eel_gmem_fits(offsPtr, ptrFloats))
+		return 0;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offsPtr);
+	stftFloatStruct = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	ret = STFTCartesianInverse(indexer, stftFloatStruct, ptr);
-	memcpy(ptr, stftFloatStruct + indexFw[0] * 6, indexFw[3] * sizeof(float));
+	memcpy(ptr, stftFloatStruct + indexFw[0] * 6, (size_t)indexFw[3] * sizeof(float));
 	return (float)ret;
 }
 int32_t STFT_DynConstructor(float *indexer, int32_t fftLen, int32_t analysisOvp, float tf_res)
@@ -857,11 +965,26 @@ int32_t STFT_DynConstructor(float *indexer, int32_t fftLen, int32_t analysisOvp,
 static float NSEEL_CGEN_CALL stftCheckMemoryRequirement(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	uint32_t offs1 = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t fftlen = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t analyOv = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1;
+	int32_t fftlen, analyOv, hop;
+	int64_t bufFloats;
+	float *indexer;
+	if (!blocks || num_param < 4 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) ||
+		!_eel_gmem_field_i32(*parms[1], &fftlen) ||
+		!_eel_gmem_field_i32(*parms[2], &analyOv) ||
+		!isfinite((double)*parms[3]) || fabsf(*parms[3]) > 1.0e6f)
+		return 0.0f;
+	if (fftlen < EEL_STFT_MIN_FFT || fftlen > EEL_STFT_MAX_FFT ||
+		(fftlen & (fftlen - 1)) != 0 || analyOv < 2 || analyOv > fftlen)
+		return 0.0f;
+	hop = fftlen / analyOv;
+	bufFloats = (int64_t)fftlen * 7 + (int64_t)hop * 2;
+	if (hop < 1 || bufFloats > (int64_t)NSEEL_RAM_ITEMSPERBLOCK ||
+		!_eel_gmem_fits(offs1, 6))
+		return 0.0f;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	return (float)STFT_DynConstructor(indexer, fftlen, analyOv, *parms[3]);
 }
 static float NSEEL_CGEN_CALL stftStructSize(void *opaque)
@@ -971,25 +1094,53 @@ typedef struct
 	double *path, *z;
 	double imOld;
 } IIRHilbert;
+/* [PATCHED-AuraDSP P-077] Hilbert 结构体在 gmem 内，path/z 原生指针与
+ * stages 都可被脚本改写：处理时不再信任存储的指针，按 stages 从结构体
+ * 尾部重算；stages 先按跨度校验。 */
 static inline void ProcessIIRHilbert(IIRHilbert *hil, double Xi, double *re, double *im)
 {
 	double imTmp;
+	const unsigned int stages = hil->stages;
+	double *path = (double *)(hil + 1);
+	double *z = path + (size_t)stages * 2;
 	imTmp = *re = Xi;
-	for (unsigned int j = 0; j < hil->stages; j++)
+	for (unsigned int j = 0; j < stages; j++)
 	{
-		imTmp = IIR2thOrder(&imTmp, &hil->path[j], &hil->z[2 * j]);
-		*re = IIR2thOrder(re, &hil->path[hil->stages + j], &hil->z[hil->stages * 2 + 2 * j]);
+		imTmp = IIR2thOrder(&imTmp, &path[j], &z[2 * j]);
+		*re = IIR2thOrder(re, &path[stages + j], &z[stages * 2 + 2 * j]);
 	}
 	*im = hil->imOld;
 	hil->imOld = imTmp;
 }
+/* stages 上限：Hilbert 级数现实中远小于此；同时约束 compute_coefs 的耗时。 */
+#define EEL_HILBERT_MAX_STAGES 65536
+static int _eel_hilbert_span(uint32_t offs, uint32_t stages, int64_t *floats_out)
+{
+	uint64_t bytes;
+	if (!floats_out || stages < 1 || stages > EEL_HILBERT_MAX_STAGES)
+		return 0;
+	bytes = (uint64_t)sizeof(IIRHilbert) + (uint64_t)stages * 6 * sizeof(double);
+	if (bytes > (uint64_t)NSEEL_RAM_ITEMSPERBLOCK * sizeof(float))
+		return 0;
+	*floats_out = (int64_t)((bytes + sizeof(float) - 1) / sizeof(float));
+	return _eel_gmem_fits(offs, *floats_out);
+}
 static float NSEEL_CGEN_CALL iirHilbertProcess(float *blocks, float *offptr, float *x, float *y)
 {
-	uint32_t offs1 = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	IIRHilbert *hil = (IIRHilbert *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	uint32_t offs2 = (uint32_t)(*y + NSEEL_CLOSEFACTOR);
-	float *out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	uint32_t offs1, offs2;
+	IIRHilbert *hil;
+	float *out;
+	int64_t span;
 	double re, im;
+	if (!blocks || !offptr || !x || !y ||
+		!_eel_gmem_offs(*offptr, &offs1) || !_eel_gmem_offs(*y, &offs2) ||
+		!_eel_gmem_fits(offs2, 2) ||
+		!_eel_gmem_fits(offs1, (int64_t)((sizeof(IIRHilbert) + 3) / 4)))
+		return 0;
+	hil = (IIRHilbert *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	if (!_eel_hilbert_span(offs1, hil->stages, &span))
+		return 0;
+	out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	ProcessIIRHilbert(hil, *x, &re, &im);
 	out[0] = re;
 	out[1] = im;
@@ -998,21 +1149,38 @@ static float NSEEL_CGEN_CALL iirHilbertProcess(float *blocks, float *offptr, flo
 static float NSEEL_CGEN_CALL iirHilbertInit(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext *)opaque;
-	float *blocks = EEL_RAM(c);
-	float *start1 = parms[0];
-	int32_t offs1 = (int32_t)(*start1 + NSEEL_CLOSEFACTOR);
-	IIRHilbert *hil = (IIRHilbert *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	unsigned int numStages = (unsigned int)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float transition = *parms[2];
-	unsigned int numCoefs = numStages << 1;
-	size_t memSize = sizeof(IIRHilbert) + (numCoefs + (numStages << 2)) * sizeof(double);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1;
+	int64_t stages64, span;
+	unsigned int numStages, numCoefs, i;
+	double transition;
+	unsigned long long memSize64;
+	IIRHilbert *hil;
+	double *coefs;
+	if (!blocks || num_param < 3 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_len(*parms[1], &stages64) ||
+		stages64 < 1 || stages64 > EEL_HILBERT_MAX_STAGES ||
+		!isfinite((double)*parms[2]))
+		return -1;
+	transition = (double)*parms[2];
+	if (transition <= 0.0 || transition >= 0.5)
+		return -1;
+	numStages = (unsigned int)stages64;
+	numCoefs = numStages << 1;
+	memSize64 = (unsigned long long)sizeof(IIRHilbert) +
+		(unsigned long long)(numCoefs + (numStages << 2)) * sizeof(double);
+	if (memSize64 > (unsigned long long)NSEEL_RAM_ITEMSPERBLOCK * sizeof(float) ||
+		!_eel_hilbert_span(offs1, numStages, &span))
+		return -1;
+	hil = (IIRHilbert *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	coefs = (double *)malloc((size_t)numCoefs * sizeof(double));
+	if (!coefs)
+		return -1;
 	hil->stages = numStages;
-	double *coefs = (double *)malloc(numCoefs * sizeof(double));
 	hil->path = (double*)(hil + 1);
 	hil->z = hil->path + numCoefs;
-	memset(hil->z, 0, (hil->stages << 2) * sizeof(double));
-	compute_coefs_spec_order_tbw(coefs, numCoefs, transition);
-	unsigned int i;
+	memset(hil->z, 0, (size_t)numStages * 4 * sizeof(double));
+	compute_coefs_spec_order_tbw(coefs, (int)numCoefs, transition);
 	// Phase reference path coefficients
 	for (i = 1; i < numCoefs; i += 2)
 		hil->path[i >> 1] = coefs[i];
@@ -1021,7 +1189,7 @@ static float NSEEL_CGEN_CALL iirHilbertInit(void *opaque, INT_PTR num_param, flo
 		hil->path[hil->stages + (i >> 1)] = coefs[i];
 	free(coefs);
 	hil->imOld = 0.0;
-	return (float)(1 + memSize / sizeof(float));
+	return (float)(1 + memSize64 / sizeof(float));
 }
 typedef struct
 {
@@ -1033,8 +1201,14 @@ typedef struct
 	unsigned int capacity, top;
 	node *items;
 } stack;
+/* [PATCHED-AuraDSP P-077] 栈指针/窗口/计数都在 gmem 内且可被脚本改写。
+ * 处理入口按窗口重算 items/capacity，并把 top 钳进窗口；入栈/出栈
+ * 不再信任存储值，满栈丢弃、空栈不递减。process 函数指针已从结构体
+ * 移除，改为按 cnt 与 windowSize 分派。 */
 static inline void insertDat(stack *s2, float val)
 {
+	if (!s2 || !s2->items || s2->top >= s2->capacity)
+		return;
 	if (!s2->top)
 	{
 		s2->items[s2->top].data = val;
@@ -1050,6 +1224,8 @@ static inline void insertDat(stack *s2, float val)
 }
 static inline void removeDat(stack *s1, stack *s2)
 {
+	if (!s1 || !s2)
+		return;
 	if (s1->top)
 		s1->top--;
 	else
@@ -1059,19 +1235,24 @@ static inline void removeDat(stack *s1, stack *s2)
 			insertDat(s1, s2->items[s2->top - 1].data);
 			s2->top--;
 		}
-		s1->top--;
+		if (s1->top)
+			s1->top--;
 	}
 }
 typedef struct mmStk
 {
 	stack s1, s2;
 	unsigned int windowSize, cnt;
-	void(*process)(struct mmStk *stk, float, float *, float *);
 } runningMinMax;
 void ProcessStkMaxLater(runningMinMax *stk, float a, float *minV, float *maxV)
 {
 	removeDat(&stk->s1, &stk->s2);
 	insertDat(&stk->s2, a);
+	if (stk->s2.top == 0)
+	{
+		*minV = *maxV = a;
+		return;
+	}
 	// the maximum of both stack will be the maximum of overall window
 	if (stk->s1.top)
 	{
@@ -1086,42 +1267,78 @@ void ProcessStkMaxLater(runningMinMax *stk, float a, float *minV, float *maxV)
 }
 void ProcessStkBeginning(runningMinMax *stk, float a, float *minV, float *maxV)
 {
-	stk->cnt++;
-	if (stk->cnt >= stk->windowSize)
-		stk->process = ProcessStkMaxLater;
+	if (stk->cnt < stk->windowSize)
+		stk->cnt++;
 	insertDat(&stk->s2, a);
+	if (stk->s2.top == 0)
+	{
+		*minV = *maxV = a;
+		return;
+	}
 	// the maximum of both stack will be the maximum of overall window
 	*minV = stk->s2.items[stk->s2.top - 1].minimum;
 	*maxV = stk->s2.items[stk->s2.top - 1].maximum;
 }
 static float NSEEL_CGEN_CALL movingMinMaxProcess(float *blocks, float *offptr, float *x, float *y)
 {
-	uint32_t offs1 = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	runningMinMax *stk = (runningMinMax *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	uint32_t offs2 = (uint32_t)(*y + NSEEL_CLOSEFACTOR);
-	float *out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	uint32_t offs1, offs2;
+	runningMinMax *stk;
+	float *out;
+	uint32_t windowSize;
+	uint64_t memSize64;
 	float minV = 0, maxV = 0;
-	stk->process(stk, *x, &minV, &maxV);
+	if (!blocks || !offptr || !x || !y ||
+		!_eel_gmem_offs(*offptr, &offs1) || !_eel_gmem_offs(*y, &offs2) ||
+		!_eel_gmem_fits(offs2, 2) ||
+		!_eel_gmem_fits(offs1, (int64_t)((sizeof(runningMinMax) + 3) / 4)))
+		return 0;
+	stk = (runningMinMax *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	windowSize = stk->windowSize;
+	memSize64 = (uint64_t)sizeof(runningMinMax) +
+		(uint64_t)sizeof(node) * windowSize * 2;
+	if (windowSize < 1 || windowSize > (uint32_t)NSEEL_RAM_ITEMSPERBLOCK ||
+		!_eel_gmem_fits(offs1, (int64_t)((memSize64 + 3) / 4)))
+		return 0;
+	stk->windowSize = windowSize;
+	stk->s1.capacity = stk->s2.capacity = windowSize;
+	stk->s1.items = (node*)(stk + 1);
+	stk->s2.items = (node*)(((char*)stk->s1.items) + (size_t)sizeof(node) * windowSize);
+	if (stk->s1.top > windowSize) stk->s1.top = 0;
+	if (stk->s2.top > windowSize) stk->s2.top = 0;
+	if (stk->cnt > windowSize) stk->cnt = windowSize;
+	if (stk->cnt >= windowSize)
+		ProcessStkMaxLater(stk, *x, &minV, &maxV);
+	else
+		ProcessStkBeginning(stk, *x, &minV, &maxV);
+	out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	out[0] = minV;
 	out[1] = maxV;
 	return 2;
 }
 static float NSEEL_CGEN_CALL movingMinMaxInit(float *blocks, float *offptr, float *parm1)
 {
-	uint32_t offs1 = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	runningMinMax *stk = (runningMinMax *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	uint32_t windowSize = (uint32_t)(*parm1 + NSEEL_CLOSEFACTOR);
-	size_t memSize = sizeof(runningMinMax) + sizeof(node) * windowSize * 2;
+	uint32_t offs1;
+	int64_t windowSize64;
+	runningMinMax *stk;
+	uint64_t memSize64;
+	if (!blocks || !offptr || !parm1 ||
+		!_eel_gmem_offs(*offptr, &offs1) || !_eel_gmem_len(*parm1, &windowSize64) ||
+		windowSize64 < 1 || windowSize64 > (int64_t)NSEEL_RAM_ITEMSPERBLOCK)
+		return 0;
+	memSize64 = (uint64_t)sizeof(runningMinMax) +
+		(uint64_t)sizeof(node) * (uint64_t)windowSize64 * 2;
+	if (!_eel_gmem_fits(offs1, (int64_t)((memSize64 + 3) / 4)))
+		return 0;
+	stk = (runningMinMax *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	stk->s1.top = 0;
-	stk->s1.capacity = windowSize;
+	stk->s1.capacity = (unsigned int)windowSize64;
 	stk->s2.top = 0;
-	stk->s2.capacity = windowSize;
+	stk->s2.capacity = (unsigned int)windowSize64;
 	stk->s1.items = (node*)(stk + 1);
-	stk->s2.items = (node*)(((char*)stk->s1.items) + sizeof(node) * windowSize);
-	stk->windowSize = windowSize;
+	stk->s2.items = (node*)(((char*)stk->s1.items) + (size_t)sizeof(node) * (size_t)windowSize64);
+	stk->windowSize = (unsigned int)windowSize64;
 	stk->cnt = 0;
-	stk->process = ProcessStkBeginning;
-	return (float)(1 + memSize / sizeof(float));
+	return (float)(1 + memSize64 / sizeof(float));
 }
 #define ItemLess(a,b)  ((a)<(b))
 #define ItemMean(a,b)  (((a)+(b))/2)
@@ -1136,19 +1353,52 @@ typedef struct
 } runningMedian;
 #define minCt(m) (((m)->ct-1)/2) //count of items in minheap
 #define maxCt(m) (((m)->ct)/2)   //count of items in maxheap 
+/* [PATCHED-AuraDSP P-077] 中位数堆的指针与 pos/heap 内容都在 gmem 内，
+ * 脚本可写；所有堆索引与 data 索引逐次做范围检查，越界访问降级为
+ * “不比较/不交换”，不再信任存储状态。 */
+static void runningMedianReset(runningMedian *m)
+{
+	int n;
+	if (!m || !m->data || !m->pos || !m->heap || m->N < 1)
+		return;
+	n = m->N;
+	m->ct = 0;
+	m->idx = 0;
+	for (int i = 0; i < n; i++)
+	{
+		m->pos[i] = ((i + 1) / 2) * ((i & 1) ? -1 : 1);
+		m->heap[m->pos[i]] = i;
+	}
+}
 //returns 1 if heap[i] < heap[j]
 static inline int mmless(runningMedian *m, int i, int j)
 {
-	return ItemLess(m->data[m->heap[i]], m->data[m->heap[j]]);
+	int hi, hj;
+	if (!m || !m->data || !m->heap || m->N < 1 ||
+		i < -m->N || i >= m->N || j < -m->N || j >= m->N)
+		return 0;
+	hi = m->heap[i];
+	hj = m->heap[j];
+	if (hi < 0 || hi >= m->N || hj < 0 || hj >= m->N)
+		return 0;
+	return ItemLess(m->data[hi], m->data[hj]);
 }
 //swaps items i&j in heap, maintains indexes
 static inline int mmexchange(runningMedian *m, int i, int j)
 {
-	int t = m->heap[i];
-	m->heap[i] = m->heap[j];
+	int t, hi, hj;
+	if (!m || !m->heap || !m->pos || m->N < 1 ||
+		i < -m->N || i >= m->N || j < -m->N || j >= m->N)
+		return 0;
+	hi = m->heap[i];
+	hj = m->heap[j];
+	if (hi < 0 || hi >= m->N || hj < 0 || hj >= m->N)
+		return 0;
+	t = hi;
+	m->heap[i] = hj;
 	m->heap[j] = t;
-	m->pos[m->heap[i]] = i;
-	m->pos[m->heap[j]] = j;
+	m->pos[hi] = j;
+	m->pos[hj] = i;
 	return 1;
 }
 //swaps items i&j if i<j;  returns true if swapped
@@ -1197,9 +1447,27 @@ static inline int maxSortUp(runningMedian *m, int i)
 //Inserts item, maintains median in O(lg nItems)
 float runningMedianInsert(runningMedian *m, float v)
 {
-	int isNew = (m->ct < m->N);
-	int p = m->pos[m->idx];
-	float old = m->data[m->idx];
+	int isNew, p;
+	float old;
+	if (!m || !m->data || !m->pos || !m->heap || m->N < 1)
+		return 0.0f;
+	if (m->idx < 0 || m->idx >= m->N || m->ct < 0 || m->ct > m->N)
+		runningMedianReset(m);
+	p = m->pos[m->idx];
+	if (p < -m->N || p >= m->N)
+	{
+		runningMedianReset(m);
+		p = m->pos[m->idx];
+	}
+	if (m->heap[0] < 0 || m->heap[0] >= m->N)
+	{
+		runningMedianReset(m);
+		p = m->pos[m->idx];
+	}
+	if (p < -m->N || p >= m->N)
+		return 0.0f;
+	isNew = (m->ct < m->N);
+	old = m->data[m->idx];
 	m->data[m->idx] = v;
 	m->idx = (m->idx + 1) % m->N;
 	m->ct += isNew;
@@ -1224,34 +1492,63 @@ float runningMedianInsert(runningMedian *m, float v)
 		if (minCt(m))
 			minSortDown(m, 1);
 	}
+	if (m->heap[0] < 0 || m->heap[0] >= m->N)
+		return 0.0f;
 	v = m->data[m->heap[0]];
 	if ((m->ct & 1) == 0)
-		v = ItemMean(v, m->data[m->heap[-1]]);
+	{
+		int h1 = m->heap[-1];
+		if (h1 < 0 || h1 >= m->N)
+			return 0.0f;
+		v = ItemMean(v, m->data[h1]);
+	}
 	return v;
 }
 static float NSEEL_CGEN_CALL movingMedianProcess(float *blocks, float *offptr, float *x)
 {
-	uint32_t offs1 = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	runningMedian *m = (runningMedian *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	/* [PATCHED-AuraDSP P-077] N/指针全部来自 gmem：按 N 重算布局并校验
+	 * 跨度；越界 N 直接拒绝，堆内访问由 mmless/mmexchange 逐次守卫。 */
+	uint32_t offs1;
+	runningMedian *m;
+	int32_t n;
+	uint64_t memSize64;
+	if (!blocks || !offptr || !x || !_eel_gmem_offs(*offptr, &offs1) ||
+		!_eel_gmem_fits(offs1, (int64_t)((sizeof(runningMedian) + 3) / 4)))
+		return 0.0f;
+	m = (runningMedian *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	n = m->N;
+	memSize64 = (uint64_t)sizeof(runningMedian) +
+		(uint64_t)n * (sizeof(float) + sizeof(int) * 2);
+	if (n < 1 || n > (int32_t)NSEEL_RAM_ITEMSPERBLOCK ||
+		!_eel_gmem_fits(offs1, (int64_t)((memSize64 + 3) / 4)))
+		return 0.0f;
+	m->data = (float *)(m + 1);
+	m->pos = (int *)(m->data + n);
+	m->heap = m->pos + n + (n / 2); //points to middle of storage.
 	return runningMedianInsert(m, *x);
 }
 static float NSEEL_CGEN_CALL movingMedianInit(float *blocks, float *offptr, float *parm1)
 {
-	uint32_t offs1 = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	runningMedian *m = (runningMedian *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	uint32_t windowSize = (uint32_t)(*parm1 + NSEEL_CLOSEFACTOR);
-	size_t memSize = sizeof(runningMedian) + windowSize * (sizeof(float) + sizeof(int) * 2);
+	/* [PATCHED-AuraDSP P-077] 窗口 > 池长直接拒绝；布局按跨度过才写。 */
+	uint32_t offs1;
+	int64_t windowSize64;
+	runningMedian *m;
+	uint64_t memSize64;
+	if (!blocks || !offptr || !parm1 ||
+		!_eel_gmem_offs(*offptr, &offs1) || !_eel_gmem_len(*parm1, &windowSize64) ||
+		windowSize64 < 1 || windowSize64 > (int64_t)NSEEL_RAM_ITEMSPERBLOCK)
+		return 0;
+	memSize64 = (uint64_t)sizeof(runningMedian) +
+		(uint64_t)windowSize64 * (sizeof(float) + sizeof(int) * 2);
+	if (!_eel_gmem_fits(offs1, (int64_t)((memSize64 + 3) / 4)))
+		return 0;
+	m = (runningMedian *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	m->data = (float *)(m + 1);
-	m->pos = (int *)(m->data + windowSize);
-	m->heap = m->pos + windowSize + (windowSize / 2); //points to middle of storage.
-	m->N = windowSize;
-	m->ct = m->idx = 0;
-	while (windowSize--)  //set up initial heap fill pattern: median,max,min,max,...
-	{
-		m->pos[windowSize] = ((windowSize + 1) / 2) * ((windowSize & 1) ? -1 : 1);
-		m->heap[m->pos[windowSize]] = windowSize;
-	}
-	return (float)(1 + memSize / sizeof(float));
+	m->pos = (int *)(m->data + windowSize64);
+	m->heap = m->pos + windowSize64 + (windowSize64 / 2); //points to middle of storage.
+	m->N = (int)windowSize64;
+	runningMedianReset(m);
+	return (float)(1 + memSize64 / sizeof(float));
 }
 void runStateArburg(double *Z, double *b, double x, int n)
 {
@@ -1368,48 +1665,104 @@ void TrainArburg(char *bg, float *xn, int positionStart, int positionEnd)
 			_g[_iIterationCounter + 1] += _r[i] * predictionCoefficients[i];
 	}
 }
+/* [PATCHED-AuraDSP P-077] arburg 的系数数/状态/from/to 全部来自脚本，
+ * 且 burg 结构体在 gmem 内。统一按系数数反查所需跨度；训练还要求
+ * from/to 不越 xn 缓冲、to >= coeff（算法会回读窗口尾部）。 */
+#define EEL_ARBURG_MAX_COEFF 4096
+static int _eel_arburg_bytes(uint32_t coeff, int withState, uint64_t *bytes_out)
+{
+	if (!bytes_out || coeff < 1 || coeff > EEL_ARBURG_MAX_COEFF)
+		return 0;
+	*bytes_out = (uint64_t)sizeof(unsigned int) +
+		(((uint64_t)(coeff + 1) * (withState ? 7 : 5)) +
+		 (uint64_t)(coeff + 2) * 2) * sizeof(double);
+	return 1;
+}
 static float NSEEL_CGEN_CALL arburgCheckMemoryRequirement(float *blocks, float *parm0, float *parm1)
 {
-	unsigned int coefficientsNumber = (unsigned int)(*parm0 + NSEEL_CLOSEFACTOR);
-	char getPredictionState = (char)(*parm1 + NSEEL_CLOSEFACTOR);
-	size_t totalMemSize = sizeof(unsigned int) + ((coefficientsNumber + 1) * (getPredictionState == 1 ? 7 : 5) + (coefficientsNumber + 2) * 2) * sizeof(double);
-	return (float)((totalMemSize / sizeof(float) + 1));
+	int64_t coeff64;
+	uint64_t bytes;
+	if (!blocks || !parm0 || !parm1 ||
+		!_eel_gmem_len(*parm0, &coeff64) || coeff64 < 1 ||
+		coeff64 > EEL_ARBURG_MAX_COEFF ||
+		!_eel_arburg_bytes((uint32_t)coeff64,
+			(int)(*parm1 + NSEEL_CLOSEFACTOR) != 0, &bytes))
+		return 0.0f;
+	return (float)(bytes / sizeof(float) + 1);
 }
 static float NSEEL_CGEN_CALL arburgTrainModel(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	char *burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	int32_t offs1 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *xn = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	*burg = (char)(*parms[2] + NSEEL_CLOSEFACTOR);
-	unsigned int *flag = (unsigned int*)(burg + 1);
-	*flag = (unsigned int)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t from = (int32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	int32_t to = (int32_t)(*parms[5] + NSEEL_CLOSEFACTOR);
-	TrainArburg(burg, xn, from, to);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs, offs1;
+	int64_t coeff64, avail;
+	int32_t from32, to32;
+	uint32_t coeff;
+	uint64_t bytes;
+	int withState;
+	char *burg;
+	float *xn;
+	if (!blocks || num_param < 6 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs) || !_eel_gmem_offs(*parms[3], &offs1) ||
+		!_eel_gmem_len(*parms[1], &coeff64) || coeff64 < 1 ||
+		coeff64 > EEL_ARBURG_MAX_COEFF ||
+		!_eel_gmem_field_i32(*parms[4], &from32) ||
+		!_eel_gmem_field_i32(*parms[5], &to32))
+		return 0.0f;
+	withState = (int)(*parms[2] + NSEEL_CLOSEFACTOR) != 0;
+	coeff = (uint32_t)coeff64;
+	if (!_eel_arburg_bytes(coeff, withState, &bytes) ||
+		!_eel_gmem_fits(offs, (int64_t)(bytes / sizeof(float) + 1)))
+		return 0.0f;
+	if (from32 < 0 || to32 < from32 || to32 < (int32_t)coeff)
+		return 0.0f;
+	avail = (int64_t)NSEEL_RAM_ITEMSPERBLOCK - (int64_t)offs1;
+	if ((int64_t)from32 + (int64_t)to32 >= avail)
+		return 0.0f;
+	burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	xn = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	*burg = (char)(withState ? 1 : 0);
+	*(unsigned int*)(burg + 1) = coeff;
+	TrainArburg(burg, xn, from32, to32);
 	return 0.0f;
 }
 static float NSEEL_CGEN_CALL arburgPredictBackward(float *blocks, float *start)
 {
-	int32_t offs = (int32_t)(*start + NSEEL_CLOSEFACTOR);
-	char *burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	unsigned int *flag = (unsigned int*)(burg + 1);
-	double *predictionCoefficients = (double*)(flag + 1);
-	double *backwardState = ((double*)(flag + 1)) + (*flag + 1) * 5 + (*flag + 2) * 2 + (*flag + 1);
-	double output = predictArburg(backwardState, predictionCoefficients, *flag);
-	return (float)output;
+	uint32_t offs;
+	char *burg;
+	unsigned int coeff;
+	uint64_t bytes;
+	double *predictionCoefficients, *backwardState;
+	if (!blocks || !start || !_eel_gmem_offs(*start, &offs) ||
+		!_eel_gmem_fits(offs, 2))
+		return 0.0f;
+	burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	coeff = *(unsigned int*)(burg + 1);
+	if (!_eel_arburg_bytes(coeff, 1, &bytes) ||
+		!_eel_gmem_fits(offs, (int64_t)(bytes / sizeof(float) + 1)))
+		return 0.0f;
+	predictionCoefficients = (double*)(burg + 1 + sizeof(unsigned int));
+	backwardState = predictionCoefficients + (coeff + 1) * 5 + (coeff + 2) * 2 + (coeff + 1);
+	return (float)predictArburg(backwardState, predictionCoefficients, (int)coeff);
 }
 static float NSEEL_CGEN_CALL arburgPredictForward(float *blocks, float *start)
 {
-	int32_t offs = (int32_t)(*start + NSEEL_CLOSEFACTOR);
-	char *burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	unsigned int *flag = (unsigned int*)(burg + 1);
-	double *predictionCoefficients = (double*)(flag + 1);
-	double *forwardState = ((double*)(flag + 1)) + (*flag + 1) * 5 + (*flag + 2) * 2;
-	double output = predictArburg(forwardState, predictionCoefficients, *flag);
-	return (float)output;
+	uint32_t offs;
+	char *burg;
+	unsigned int coeff;
+	uint64_t bytes;
+	double *predictionCoefficients, *forwardState;
+	if (!blocks || !start || !_eel_gmem_offs(*start, &offs) ||
+		!_eel_gmem_fits(offs, 2))
+		return 0.0f;
+	burg = (char*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	coeff = *(unsigned int*)(burg + 1);
+	if (!_eel_arburg_bytes(coeff, 1, &bytes) ||
+		!_eel_gmem_fits(offs, (int64_t)(bytes / sizeof(float) + 1)))
+		return 0.0f;
+	predictionCoefficients = (double*)(burg + 1 + sizeof(unsigned int));
+	forwardState = predictionCoefficients + (coeff + 1) * 5 + (coeff + 2) * 2;
+	return (float)predictArburg(forwardState, predictionCoefficients, (int)coeff);
 }
 void reverse(float *arr, int32_t start, int32_t end)
 {
@@ -1431,20 +1784,56 @@ void shift(float *arr, int32_t k, int32_t n)
 }
 float * NSEEL_CGEN_CALL __NSEEL_circshift(float *blocks, float *offptr, float *shiftptr, float *lenptr)
 {
-	uint32_t offs = (uint32_t)(*offptr + NSEEL_CLOSEFACTOR);
-	float *arr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
-	int32_t k = (int32_t)*shiftptr;
-	int32_t n = (int32_t)*lenptr;
-	k < 0 ? shift(arr, -k, n) : shift(arr, n - k, n);
+	/* [PATCHED-AuraDSP P-076] n 必须落池；n=0 会让 shift 的 k%n 除零。 */
+	uint32_t offs;
+	int32_t n;
+	double kd;
+	int32_t k;
+	float *arr;
+	if (!blocks || !offptr || !shiftptr || !lenptr ||
+		!_eel_gmem_offs(*offptr, &offs) || !_eel_gmem_field_i32(*lenptr, &n) ||
+		n < 1 || !_eel_gmem_fits(offs, n) || !isfinite((double)*shiftptr))
+		return offptr;
+	arr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	kd = fmod((double)*shiftptr, (double)n);
+	if (kd < 0.0) kd += (double)n;
+	k = (int32_t)kd;
+	if (k != 0)
+		shift(arr, n - k, n);
 	return offptr;
+}
+/* [PATCHED-AuraDSP P-076] 矢量运算的统一门卫：result/输入按同一元素数
+ * 校验整段落池；任一段越界整次拒绝，不写部分结果。 */
+static int _eel_vectorize_guard(float *blocks, float **parms, INT_PTR num_param,
+	int32_t needInputs, int32_t *nOut, uint32_t *resOffs)
+{
+	uint32_t offs;
+	int64_t n;
+	if (!blocks || !parms || !nOut || !resOffs || num_param < 2 + needInputs)
+		return 0;
+	if (!_eel_gmem_offs(*parms[0], &offs) || !_eel_gmem_len(*parms[1], &n) ||
+		n > (int64_t)INT32_MAX || !_eel_gmem_fits(offs, n))
+		return 0;
+	for (int32_t i = 0; i < needInputs; i++)
+	{
+		uint32_t inOffs;
+		if (!_eel_gmem_offs(*parms[2 + i], &inOffs) || !_eel_gmem_fits(inOffs, n))
+			return 0;
+	}
+	*nOut = (int32_t)n;
+	*resOffs = offs;
+	return 1;
 }
 static float NSEEL_CGEN_CALL _eel_vectorizeAssignScalar(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	int32_t resultPtr = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
-	int32_t numElements = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
+	int32_t numElements;
+	uint32_t resultPtr;
+	float *result;
+	if (!_eel_vectorize_guard(blocks, parms, num_param, 0, &numElements, &resultPtr))
+		return 0;
+	result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
 	for (int32_t i = 0; i < numElements; i++)
 		result[i] = *parms[2];
 	return 1;
@@ -1453,13 +1842,15 @@ static float NSEEL_CGEN_CALL _eel_vectorizeAdd(void *opaque, INT_PTR num_param, 
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	int32_t resultPtr = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
-	int32_t numElements = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t APtr = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *A = __NSEEL_RAMAlloc(blocks, (uint64_t)APtr);
-	int32_t BPtr = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *B = __NSEEL_RAMAlloc(blocks, (uint64_t)BPtr);
+	int32_t numElements;
+	uint32_t resultPtr, aPtr, bPtr;
+	float *result, *A, *B;
+	if (!_eel_vectorize_guard(blocks, parms, num_param, 2, &numElements, &resultPtr) ||
+		!_eel_gmem_offs(*parms[2], &aPtr) || !_eel_gmem_offs(*parms[3], &bPtr))
+		return 0;
+	result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
+	A = __NSEEL_RAMAlloc(blocks, (uint64_t)aPtr);
+	B = __NSEEL_RAMAlloc(blocks, (uint64_t)bPtr);
 	for (int32_t i = 0; i < numElements; i++)
 		result[i] = A[i] + B[i];
 	return 1;
@@ -1468,13 +1859,15 @@ static float NSEEL_CGEN_CALL _eel_vectorizeMinus(void *opaque, INT_PTR num_param
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	int32_t resultPtr = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
-	int32_t numElements = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t APtr = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *A = __NSEEL_RAMAlloc(blocks, (uint64_t)APtr);
-	int32_t BPtr = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *B = __NSEEL_RAMAlloc(blocks, (uint64_t)BPtr);
+	int32_t numElements;
+	uint32_t resultPtr, aPtr, bPtr;
+	float *result, *A, *B;
+	if (!_eel_vectorize_guard(blocks, parms, num_param, 2, &numElements, &resultPtr) ||
+		!_eel_gmem_offs(*parms[2], &aPtr) || !_eel_gmem_offs(*parms[3], &bPtr))
+		return 0;
+	result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
+	A = __NSEEL_RAMAlloc(blocks, (uint64_t)aPtr);
+	B = __NSEEL_RAMAlloc(blocks, (uint64_t)bPtr);
 	for (int32_t i = 0; i < numElements; i++)
 		result[i] = A[i] - B[i];
 	return 1;
@@ -1483,13 +1876,15 @@ static float NSEEL_CGEN_CALL _eel_vectorizeMultiply(void *opaque, INT_PTR num_pa
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	int32_t resultPtr = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
-	int32_t numElements = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t APtr = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *A = __NSEEL_RAMAlloc(blocks, (uint64_t)APtr);
-	int32_t BPtr = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *B = __NSEEL_RAMAlloc(blocks, (uint64_t)BPtr);
+	int32_t numElements;
+	uint32_t resultPtr, aPtr, bPtr;
+	float *result, *A, *B;
+	if (!_eel_vectorize_guard(blocks, parms, num_param, 2, &numElements, &resultPtr) ||
+		!_eel_gmem_offs(*parms[2], &aPtr) || !_eel_gmem_offs(*parms[3], &bPtr))
+		return 0;
+	result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
+	A = __NSEEL_RAMAlloc(blocks, (uint64_t)aPtr);
+	B = __NSEEL_RAMAlloc(blocks, (uint64_t)bPtr);
 	for (int32_t i = 0; i < numElements; i++)
 		result[i] = A[i] * B[i];
 	return 1;
@@ -1498,13 +1893,15 @@ static float NSEEL_CGEN_CALL _eel_vectorizeDivide(void *opaque, INT_PTR num_para
 {
 	compileContext *c = (compileContext*)opaque;
 	float *blocks = EEL_RAM(c);
-	int32_t resultPtr = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
-	int32_t numElements = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	int32_t APtr = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *A = __NSEEL_RAMAlloc(blocks, (uint64_t)APtr);
-	int32_t BPtr = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *B = __NSEEL_RAMAlloc(blocks, (uint64_t)BPtr);
+	int32_t numElements;
+	uint32_t resultPtr, aPtr, bPtr;
+	float *result, *A, *B;
+	if (!_eel_vectorize_guard(blocks, parms, num_param, 2, &numElements, &resultPtr) ||
+		!_eel_gmem_offs(*parms[2], &aPtr) || !_eel_gmem_offs(*parms[3], &bPtr))
+		return 0;
+	result = __NSEEL_RAMAlloc(blocks, (uint64_t)resultPtr);
+	A = __NSEEL_RAMAlloc(blocks, (uint64_t)aPtr);
+	B = __NSEEL_RAMAlloc(blocks, (uint64_t)bPtr);
 	for (int32_t i = 0; i < numElements; i++)
 		result[i] = A[i] / B[i];
 	return 1;
@@ -1609,12 +2006,19 @@ static void FFT(int32_t sizebits, float *data, int32_t dir)
 }
 static float * fft_func(int32_t dir, float *blocks, float *start, float *length)
 {
-	const int32_t offs = (uint32_t)(*start + NSEEL_CLOSEFACTOR);
-	const int32_t itemSizeShift = (dir & 2) ? 0 : 1;
-	int32_t l = (uint32_t)(*length + NSEEL_CLOSEFACTOR);
+	/* [PATCHED-AuraDSP P-076] 负/超大偏移会被 int32 除法截断绕过块界检查
+	 * （-1 / 2^24 == 0），掩码后落在池尾仍按整段 FFT 读写；改为 64 位
+	 * 落池 + 跨度校验，非法参数整次拒绝。 */
+	uint32_t offs;
+	int64_t l;
 	int32_t bitl = 0;
 	int32_t ilen;
+	int64_t itemCount;
+	int64_t itemSizeShift = (dir & 2) ? 0 : 1;
 	float *ptr;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs) || !_eel_gmem_len(*length, &l))
+		return start;
 	while (l > 1 && bitl < EEL_FFT_MAXBITLEN)
 	{
 		bitl++;
@@ -1623,20 +2027,30 @@ static float * fft_func(int32_t dir, float *blocks, float *start, float *length)
 	if (bitl < ((dir & 4) ? EEL_FFT_MINBITLEN_REORDER : EEL_FFT_MINBITLEN))  // smallest FFT is 16 item, smallest reorder is 8 item
 		return start;
 	ilen = 1 << bitl;
-	// check to make sure we don't cross a boundary
-	if (offs / NSEEL_RAM_ITEMSPERBLOCK != (offs + (ilen << itemSizeShift) - 1) / NSEEL_RAM_ITEMSPERBLOCK)
-	{
+	itemCount = (int64_t)ilen << itemSizeShift;
+	if (!_eel_gmem_fits(offs, itemCount))
 		return start;
-	}
 	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
 	FFT(bitl, ptr, dir);
 	return start;
 }
 static float NSEEL_CGEN_CALL  eel_max(float *blocks, float *start, float *length)
 {
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint32_t)(*start + NSEEL_CLOSEFACTOR));
-	float ma = ptr[0];
-	for (uint32_t i = 1; i < (uint32_t)(*length + NSEEL_CLOSEFACTOR); i++)
+	/* [PATCHED-AuraDSP P-076] 基址落池、长度按池尾钳位。 */
+	uint32_t offs;
+	int64_t n;
+	float *ptr;
+	float ma;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs) || !_eel_gmem_len(*length, &n))
+		return 0.0f;
+	if (n > (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs)
+		n = (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs;
+	if (n < 1)
+		return 0.0f;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	ma = ptr[0];
+	for (int64_t i = 1; i < n; i++)
 	{
 		if (fabsf(ptr[i]) > fabsf(ma))
 			ma = ptr[i];
@@ -1645,9 +2059,21 @@ static float NSEEL_CGEN_CALL  eel_max(float *blocks, float *start, float *length
 }
 static float NSEEL_CGEN_CALL  eel_min(float *blocks, float *start, float *length)
 {
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint32_t)(*start + NSEEL_CLOSEFACTOR));
-	float mi = ptr[0];
-	for (uint32_t i = 1; i < (uint32_t)(*length + NSEEL_CLOSEFACTOR); i++)
+	/* [PATCHED-AuraDSP P-076] 基址落池、长度按池尾钳位。 */
+	uint32_t offs;
+	int64_t n;
+	float *ptr;
+	float mi;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs) || !_eel_gmem_len(*length, &n))
+		return 0.0f;
+	if (n > (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs)
+		n = (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs;
+	if (n < 1)
+		return 0.0f;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	mi = ptr[0];
+	for (int64_t i = 1; i < n; i++)
 	{
 		if (fabsf(ptr[i]) < fabsf(mi))
 			mi = ptr[i];
@@ -1656,11 +2082,22 @@ static float NSEEL_CGEN_CALL  eel_min(float *blocks, float *start, float *length
 }
 static float NSEEL_CGEN_CALL  eel_mean(float *blocks, float *start, float *length)
 {
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint32_t)(*start + NSEEL_CLOSEFACTOR));
-	float mm = ptr[0];
-	for (uint32_t i = 1; i < (uint32_t)(*length + NSEEL_CLOSEFACTOR); i++)
+	/* [PATCHED-AuraDSP P-076] 基址落池、长度按池尾钳位；分母用钳位后长度。 */
+	uint32_t offs;
+	int64_t n;
+	float *ptr;
+	float mm = 0.0f;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs) || !_eel_gmem_len(*length, &n))
+		return 0.0f;
+	if (n > (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs)
+		n = (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs;
+	if (n < 1)
+		return 0.0f;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	for (int64_t i = 0; i < n; i++)
 		mm += ptr[i];
-	return mm / *length;
+	return mm / (float)n;
 }
 #define ELEM_SWAP(a,b) { register float t=(a);(a)=(b);(b)=t; }
 /*---------------------------------------------------------------------------
@@ -1708,11 +2145,26 @@ float kth_smallest(float a[], int n, int k)
 #define median_wirth(a,n) kth_smallest(a,n,(((n)&1)?((n)/2):(((n)/2)-1)))
 static float NSEEL_CGEN_CALL  eel_median(float *blocks, float *start, float *length)
 {
-	float *ptr = __NSEEL_RAMAlloc(blocks, (uint32_t)(*start + NSEEL_CLOSEFACTOR));
-	uint32_t n = (uint32_t)(*length + NSEEL_CLOSEFACTOR);
-	float *tmp = (float*)malloc(n * sizeof(float));
-	memcpy(tmp, ptr, n * sizeof(float));
-	float med = median_wirth(tmp, n);
+	/* [PATCHED-AuraDSP P-076] 基址落池、长度按池尾钳位；n=0 时
+	 * kth_smallest 会读 a[1]，必须拒绝；malloc 判空。 */
+	uint32_t offs;
+	int64_t n64;
+	float *ptr;
+	float *tmp;
+	float med;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs) || !_eel_gmem_len(*length, &n64))
+		return 0.0f;
+	if (n64 > (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs)
+		n64 = (int64_t)NSEEL_RAM_ITEMSPERBLOCK - offs;
+	if (n64 < 1)
+		return 0.0f;
+	ptr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	tmp = (float*)malloc((size_t)n64 * sizeof(float));
+	if (!tmp)
+		return 0.0f;
+	memcpy(tmp, ptr, (size_t)n64 * sizeof(float));
+	med = median_wirth(tmp, (int)n64);
 	free(tmp);
 	return med;
 }
@@ -1790,30 +2242,60 @@ static inline void eelThread_wait(abstractThreads *info)
 			break;
 	}
 }
+/* [PATCHED-AuraDSP P-079 2026-12-10] region 槽索引也是脚本可控浮点：
+ * 越界/非字符串槽的读取统一返回空串，写入返回 NULL（调用方判空）；
+ * 避免把 memRegion 越界地址或 xpr/线程对象当作 s_str 解引用。 */
 void* GetStringForIndex(eel_builtin_memRegion *st, float val, int32_t write)
 {
-	int32_t idx = (int32_t)(val + 0.5f);
-	if (!write)
+	int32_t idx;
+	if (!st || !isfinite((double)val))
+		return write ? NULL : (void*)"";
+	idx = (int32_t)(val + 0.5f);
+	if (idx < 0 || idx >= st->slot)
+		return write ? NULL : (void*)"";
+	if (write)
+		return st->type[idx] == 0 ? (void*)&st->memRegion[idx] : NULL;
+	if (st->type[idx] != 0 || !st->memRegion[idx])
+		return (void*)"";
 	{
 		s_str *tmp = &st->memRegion[idx];
-		const char *s = s_str_c_str(tmp);
-		return (void*)s;
+		return (void*)s_str_c_str(tmp);
 	}
-	else
-		return (void*)&st->memRegion[idx];
 }
+/* [PATCHED-AuraDSP P-079] 类型化 region 取物：句柄必须落在槽内且类型匹配
+ * （4=线程对象，5=HPF xpr），否则返回 NULL 由调用方拒绝。 */
+static inline void *_eel_region_obj(eel_builtin_memRegion *st, float val, char type)
+{
+	int32_t idx;
+	if (!st || !isfinite((double)val))
+		return NULL;
+	idx = (int32_t)(val + NSEEL_CLOSEFACTOR);
+	if (idx < 0 || idx >= st->slot || st->type[idx] != type)
+		return NULL;
+	return st->memRegion[idx];
+}
+/* [PATCHED-AuraDSP P-080 2026-12-10] 槽表扩容两段分配分别判空：
+ * 任一失败返回 -1，且两步都成功前不更新 slot，旧表保持自洽。 */
 static inline int32_t getEmptyRegion(eel_builtin_memRegion *st)
 {
 	int32_t x;
+	if (!st)
+		return -1;
 	for (x = 0; x < st->slot; x++)
 		if (!st->memRegion[x])
 			break;
 	if (st->inuse > (st->slot - 1))
 	{
-		st->slot += 10;
-		st->memRegion = (void**)realloc(st->memRegion, st->slot * sizeof(void*));
-		st->memRegion[st->inuse] = 0;
-		st->type = (char*)realloc(st->type, st->slot * sizeof(char));
+		int32_t newSlot = st->slot + 10;
+		void **nm = (void**)realloc(st->memRegion, newSlot * sizeof(void*));
+		if (!nm)
+			return -1;
+		st->memRegion = nm;
+		char *nt = (char*)realloc(st->type, newSlot * sizeof(char));
+		if (!nt)
+			return -1;
+		st->type = nt;
+		st->slot = newSlot;
 		for (int32_t i = st->inuse; i < st->slot; i++)
 		{
 			st->memRegion[i] = 0;
@@ -1823,9 +2305,36 @@ static inline int32_t getEmptyRegion(eel_builtin_memRegion *st)
 	st->inuse++;
 	return x;
 }
+/* [PATCHED-AuraDSP P-080] 线程对象回收集中一处：DeleteSlot 与
+ * _eel_initthread 的槽位登记失败共用同一停线程序列。 */
+static void _eel_thread_destroy(abstractThreads *ptr)
+{
+	// ensure the worker is waiting
+	if (ptr->state == EEL_WORKING)
+		eelThread_wait(ptr);
+	pthread_mutex_lock(&(ptr->work_mtx));
+	ptr->state = EEL_GET_OFF_FROM_WORK;
+	// wake-up signal
+	pthread_cond_signal(&(ptr->work_cond));
+	pthread_mutex_unlock(&(ptr->work_mtx));
+	// wait for thread to exit
+	pthread_join(ptr->threadID, NULL);
+	pthread_mutex_destroy(&(ptr->work_mtx));
+	pthread_cond_destroy(&(ptr->work_cond));
+	pthread_mutex_unlock(&(ptr->boss_mtx));
+	pthread_mutex_destroy(&(ptr->boss_mtx));
+	pthread_cond_destroy(&(ptr->boss_cond));
+	NSEEL_code_free(ptr->codePtr);
+	free(ptr);
+}
 void DeleteSlot(eel_builtin_memRegion *st, float val)
 {
-	int32_t idx = (int32_t)(val + 0.5f);
+	int32_t idx;
+	if (!st || !isfinite((double)val))
+		return;
+	idx = (int32_t)(val + 0.5f);
+	if (idx < 0 || idx >= st->slot)
+		return;
 	if (!st->memRegion[idx])
 		goto decrement;
 	if (st->type[idx] == 0)
@@ -1850,30 +2359,14 @@ void DeleteSlot(eel_builtin_memRegion *st, float val)
 	}
 	else if (st->type[idx] == 4)
 	{
-		abstractThreads *ptr = (abstractThreads *)st->memRegion[idx];
-		// ensure the worker is waiting
-		if (ptr->state == EEL_WORKING)
-			eelThread_wait(ptr);
-		pthread_mutex_lock(&(ptr->work_mtx));
-		ptr->state = EEL_GET_OFF_FROM_WORK;
-		// wake-up signal
-		pthread_cond_signal(&(ptr->work_cond));
-		pthread_mutex_unlock(&(ptr->work_mtx));
-		// wait for thread to exit
-		pthread_join(ptr->threadID, NULL);
-		pthread_mutex_destroy(&(ptr->work_mtx));
-		pthread_cond_destroy(&(ptr->work_cond));
-		pthread_mutex_unlock(&(ptr->boss_mtx));
-		pthread_mutex_destroy(&(ptr->boss_mtx));
-		pthread_cond_destroy(&(ptr->boss_cond));
-		NSEEL_code_free(ptr->codePtr);
-		free(ptr);
+		_eel_thread_destroy((abstractThreads *)st->memRegion[idx]);
 	}
 	else
 		free(st->memRegion[idx]);
 	st->memRegion[idx] = 0;
 decrement:
-	st->inuse--;
+	if (st->inuse > 0)
+		st->inuse--;
 }
 void FreeRegion_context(eel_builtin_memRegion *st)
 {
@@ -1887,6 +2380,13 @@ void FreeRegion_context(eel_builtin_memRegion *st)
 int32_t AddData(eel_builtin_memRegion *st, void *ns, char type)
 {
 	int32_t x = getEmptyRegion(st);
+	if (x < 0)
+	{
+		/* [PATCHED-AuraDSP P-080] 槽表扩容失败：调用方移交的所有权在此释放，
+		 * 返回 -1 由调用方按「无效句柄」处理。 */
+		free(ns);
+		return -1;
+	}
 	if (type == 0)
 	{
 		st->memRegion[x] = s_str_create_from_c_str((char *)ns);
@@ -1902,21 +2402,41 @@ static float addStringCallback(void *opaque, eelStringSegmentRec *list)
 	compileContext *c = (compileContext*)opaque;
 	// could probably do a faster implementation using AddRaw() etc but this should also be OK
 	int32_t sz = nseel_stringsegments_tobuf(NULL, 0, list);
+	/* [PATCHED-AuraDSP P-080] 分配判空；realloc 收缩失败不致命（原块仍有效）。 */
 	char *ns = (char*)malloc(sz + 32);
+	if (!ns)
+		return -1;
 	memset(ns, 0, sz + 32);
 	sz = nseel_stringsegments_tobuf(ns, sz, list) + 1;
-	ns = (char*)realloc(ns, sz);
+	{
+		char *shrunk = (char*)realloc(ns, sz);
+		if (shrunk)
+			ns = shrunk;
+	}
 	int32_t id = AddData(c->region_context, (void*)ns, 0);
 	return (float)id;
 }
 static const xpr *xConstant[19] = { &xZero, &xOne, &xTwo, &xTen, &xPinf, &xMinf, &xNaN, &xPi, &xPi2, &xPi4, &xEe, &xSqrt2, &xLn2, &xLn10, &xLog2_e, &xLog2_10, &xLog10_e, &HPA_MIN, &HPA_MAX };
 static const char xVarName[19][10] = { "$hZero", "$hOne", "$hTwo", "$hTen", "$hPinf", "$hMinf", "$hNaN", "$hPi", "$hPi2", "$hPi4", "$hEe", "$hSqrt2", "$hLn2", "$hLn10", "$hLog2_e", "$hLog2_10", "$hLog10_e", "$HPA_MIN", "$HPA_MAX" };
-static inline void InitRegion_context(eel_builtin_memRegion *st)
+/* [PATCHED-AuraDSP P-080 2026-12-10] 初始化全部判空：任何一步失败回滚
+ * 已建槽并返回 -1，调用方（NSEEL_init_memRegion）据此丢弃 VM。 */
+static inline int InitRegion_context(eel_builtin_memRegion *st)
 {
+	if (!st)
+		return -1;
 	st->inuse = 0;
 	st->slot = 30;
 	st->type = (char *)malloc(st->slot * sizeof(char));
 	st->memRegion = (s_str *)malloc(st->slot * sizeof(s_str));
+	if (!st->type || !st->memRegion)
+	{
+		free(st->type);
+		free(st->memRegion);
+		st->type = NULL;
+		st->memRegion = NULL;
+		st->slot = 0;
+		return -1;
+	}
 	for (int32_t i = 0; i < st->slot; i++)
 	{
 		st->type[i] = 0;
@@ -1926,9 +2446,23 @@ static inline void InitRegion_context(eel_builtin_memRegion *st)
 	{
 		xpr br = *xConstant[i];
 		void *ptr = malloc(sizeof(xpr));
+		if (!ptr)
+		{
+			FreeRegion_context(st);
+			st->type = NULL;
+			st->memRegion = NULL;
+			return -1;
+		}
 		memcpy(ptr, (void *)&br, sizeof(xpr));
-		int32_t id = AddData(st, ptr, 5);
+		if (AddData(st, ptr, 5) < 0)
+		{
+			FreeRegion_context(st);
+			st->type = NULL;
+			st->memRegion = NULL;
+			return -1;
+		}
 	}
+	return 0;
 }
 static int32_t eel_string_match(compileContext *c, const char *fmt, const char *msg, int32_t match_fmt_pos, int32_t ignorecase, const char *fmt_endptr, const char *msg_endptr, int32_t num_fmt_parms, float **fmt_parms)
 {
@@ -2026,8 +2560,10 @@ static int32_t eel_string_match(compileContext *c, const char *fmt, const char *
 					{
 						s_str *wr = (s_str*)GetStringForIndex(c->region_context, vv, 1);
 						if (wr)
+						{
 							s_str_destroy(wr);
-						*wr = s_str_create_from_c_str(msg);
+							*wr = s_str_create_from_c_str(msg);
+						}
 					}
 					else
 					{
@@ -2134,8 +2670,10 @@ static int32_t eel_string_match(compileContext *c, const char *fmt, const char *
 						{
 							s_str *wr = (s_str*)GetStringForIndex(c->region_context, vv, 1);
 							if (wr)
+							{
 								s_str_destroy(wr);
-							*wr = s_str_create_from_c_str(tmp);
+								*wr = s_str_create_from_c_str(tmp);
+							}
 						}
 						else
 						{
@@ -2163,29 +2701,46 @@ static int32_t eel_string_match(compileContext *c, const char *fmt, const char *
 }
 static float NSEEL_CGEN_CALL getCosineWindows(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-076] genWnd 写 N（含 N=1 的 1 个）元素；N 与偏移落池。 */
 	compileContext *c = (compileContext *)opaque;
 	float *blocks = EEL_RAM(c);
-	float *start1 = parms[0];
-	int32_t offs2 = (int32_t)(*start1 + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	float *fmt_index = parms[2];
-	const char *fmt = (const char *)GetStringForIndex(c->region_context, *fmt_index, 0);
-	float *start2 = parms[1];
-	genWnd(indexer, (int32_t)(*start2 + NSEEL_CLOSEFACTOR), fmt);
+	uint32_t offs;
+	int64_t n;
+	const char *fmt;
+	float *indexer;
+	if (!blocks || num_param < 3 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs) || !_eel_gmem_len(*parms[1], &n) ||
+		n < 1 || !_eel_gmem_fits(offs, n))
+		return 0;
+	fmt = (const char *)GetStringForIndex(c->region_context, *parms[2], 0);
+	if (!fmt)
+		return 0;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	genWnd(indexer, (unsigned int)n, (char *)fmt);
 	return 0;
 }
 static float NSEEL_CGEN_CALL getAsymmetricCosine(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-076] analysis 写 k、synthesis 写 2m；第三段循环
+	 * 读 analysis[i] 且 i 从 k-2m 起，必须 k >= 2m、m >= 1。 */
 	compileContext *c = (compileContext *)opaque;
 	float *blocks = EEL_RAM(c);
-	uint32_t offs1 = (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *analysisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	uint32_t offs2 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *synthesisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t fftlen = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	int32_t ovpSmps = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float tf_res = *parms[4];
-	getAsymmetricWindow(analysisWnd, synthesisWnd, fftlen, ovpSmps, tf_res);
+	uint32_t offs1, offs2;
+	int32_t k, m;
+	int64_t twoM;
+	float *analysisWnd, *synthesisWnd;
+	if (!blocks || num_param < 5 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_field_i32(*parms[2], &k) || !_eel_gmem_field_i32(*parms[3], &m) ||
+		k < 2 || m < 1 || !isfinite((double)*parms[4]))
+		return 0;
+	twoM = (int64_t)m * 2;
+	if (twoM > (int64_t)k ||
+		!_eel_gmem_fits(offs1, k) || !_eel_gmem_fits(offs2, twoM))
+		return 0;
+	analysisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	synthesisWnd = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	getAsymmetricWindow(analysisWnd, synthesisWnd, k, m, *parms[4]);
 	return 0;
 }
 static float NSEEL_CGEN_CALL _eel_match(void *opaque, INT_PTR num_parms, float **parms)
@@ -2300,10 +2855,13 @@ int32_t eel_format_strings(void *opaque, const char *fmt, const char *fmt_end, c
 			else if (ct == 'F')
 			{
 				compileContext *c = (compileContext*)opaque;
-				int32_t idx = (int32_t)(v + NSEEL_CLOSEFACTOR);
-				xpr *br = (xpr *)c->region_context->memRegion[idx];
-				char *str = xpr_asprint(*br, 1, 0, (XDIM * 48) / 10 - 2);
-				int maxl = strlen(str);
+				xpr *br = (xpr *)_eel_region_obj(c ? c->region_context : NULL, v, 5);
+				char *str;
+				int maxl;
+				if (!br)
+					return 0;
+				str = xpr_asprint(*br, 1, 0, (XDIM * 48) / 10 - 2);
+				maxl = strlen(str);
 				stbsp_snprintf(op, min(maxl + 1, 128), "%s", str ? str : "");
 				free(str);
 			}
@@ -2611,7 +3169,7 @@ static float NSEEL_CGEN_CALL _eel_base64_encode(void *opaque, float *destination
 			s_str_destroy(dest);
 		s_str *srcClass = (s_str*)GetStringForIndex(c->region_context, *source, 1);
 		size_t len = (size_t)(*maxlen + NSEEL_CLOSEFACTOR);
-		if (len > s_str_capacity(srcClass))
+		if (!srcClass || len > s_str_capacity(srcClass))
 			return -1;
 		const char *src = s_str_c_str(srcClass);
 		if (dest && src)
@@ -2689,11 +3247,16 @@ static float NSEEL_CGEN_CALL _eel_base64_encodeBinaryToTextFile(void *opaque, fl
 				fseek(textFile, 0, SEEK_END);
 				length = ftell(textFile);
 				fseek(textFile, 0, SEEK_SET);
-				buffer = (unsigned char*)malloc(length + 1);
-				if (buffer)
+				/* [PATCHED-AuraDSP P-080] ftell 失败按空文件处理；分配失败
+				 * 不写终止符，避免 OOM 时空指针下标写。 */
+				if (length > 0 && (buffer = (unsigned char*)malloc(length + 1)) != NULL)
+				{
 					fread((void*)buffer, 1, length, textFile);
+					buffer[length] = '\0';
+				}
+				else
+					length = 0;
 				fclose(textFile);
-				buffer[length] = '\0';
 			}
 			size_t outLen = 0;
 			unsigned char *out;
@@ -2702,11 +3265,12 @@ static float NSEEL_CGEN_CALL _eel_base64_encodeBinaryToTextFile(void *opaque, fl
 				out = base64_encode(buffer, length, &outLen);
 				free(buffer);
 				FILE *fp = fopen(dest, "w");
-				if (fp)
+				if (fp && out)
 				{
 					fwrite(out, 1, outLen, fp);
-					fclose(fp);
 				}
+				if (fp)
+					fclose(fp);
 				free(out);
 			}
 			return (float)outLen;
@@ -2724,7 +3288,7 @@ static float NSEEL_CGEN_CALL _eel_base64_decode(void *opaque, float *destination
 			s_str_destroy(dest);
 		s_str *srcClass = (s_str*)GetStringForIndex(c->region_context, *source, 1);
 		size_t len = (size_t)(*maxlen + NSEEL_CLOSEFACTOR);
-		if (len > s_str_capacity(srcClass))
+		if (!srcClass || len > s_str_capacity(srcClass))
 			return -1;
 		const char *src = s_str_c_str(srcClass);
 		if (dest && src)
@@ -2803,11 +3367,16 @@ static float NSEEL_CGEN_CALL _eel_base64_decodeBinaryToTextFile(void *opaque, fl
 				fseek(textFile, 0, SEEK_END);
 				length = ftell(textFile);
 				fseek(textFile, 0, SEEK_SET);
-				buffer = (unsigned char*)malloc(length + 1);
-				if (buffer)
+				/* [PATCHED-AuraDSP P-080] ftell 失败按空文件处理；分配失败
+				 * 不写终止符，避免 OOM 时空指针下标写。 */
+				if (length > 0 && (buffer = (unsigned char*)malloc(length + 1)) != NULL)
+				{
 					fread(buffer, 1, length, textFile);
+					buffer[length] = '\0';
+				}
+				else
+					length = 0;
 				fclose(textFile);
-				buffer[length] = '\0';
 			}
 			size_t outLen = 0;
 			unsigned char *out;
@@ -2816,11 +3385,12 @@ static float NSEEL_CGEN_CALL _eel_base64_decodeBinaryToTextFile(void *opaque, fl
 				out = base64_decode(buffer, length, &outLen);
 				free(buffer);
 				FILE *fp = fopen(dest, "wb");
-				if (fp)
+				if (fp && out)
 				{
 					fwrite(out, 1, outLen, fp);
-					fclose(fp);
 				}
+				if (fp)
+					fclose(fp);
 				free(out);
 			}
 			return (float)outLen;
@@ -2865,7 +3435,12 @@ float* string2FloatArray(char *frArbitraryEqString, int32_t *elements)
 			p++;
 	}
 	*elements = count;
-	float *arrayF = (float*)malloc(count * sizeof(float));
+	/* [PATCHED-AuraDSP P-076] 计数来自外部字符串，先排除 INT_MAX 溢出与分配失败。 */
+	if (count < 0 || (size_t)count > ((size_t)-1) / sizeof(float))
+		return NULL;
+	float *arrayF = (float*)malloc((size_t)count * sizeof(float));
+	if (!arrayF)
+		return NULL;
 	while (*counter)
 	{
 		if (get_float(counter, &number))
@@ -2880,13 +3455,33 @@ float* string2FloatArray(char *frArbitraryEqString, int32_t *elements)
 }
 static float NSEEL_CGEN_CALL _eel_importFloatArrayFromString(void *opaque, float *fn_index, float *pointer)
 {
+	/* [PATCHED-AuraDSP P-076] 元素数来自外部字符串：偏移与跨度先校验，
+	 * 分配失败/空指针不进入 memcpy。 */
 	compileContext *c = (compileContext*)opaque;
-	const char *FLTBuf = (const char*)GetStringForIndex(c->region_context, *fn_index, 0);
-	uint32_t offs1 = (uint32_t)(*pointer + NSEEL_CLOSEFACTOR);
-	float *userspaceFLT = __NSEEL_RAMAlloc(EEL_RAM(c), offs1);
-	int32_t elements;
-	float *convertedFLT = string2FloatArray((char*)FLTBuf, &elements);
-	memcpy(userspaceFLT, convertedFLT, elements * sizeof(float));
+	const char *FLTBuf;
+	uint32_t offs1;
+	float *userspaceFLT;
+	int32_t elements = 0;
+	float *convertedFLT;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	if (!blocks || !fn_index || !pointer)
+		return 0;
+	FLTBuf = (const char*)GetStringForIndex(c->region_context, *fn_index, 0);
+	if (!FLTBuf || !_eel_gmem_offs(*pointer, &offs1))
+		return 0;
+	convertedFLT = string2FloatArray((char*)FLTBuf, &elements);
+	if (!convertedFLT || elements < 0)
+	{
+		free(convertedFLT);
+		return 0;
+	}
+	if (!_eel_gmem_fits(offs1, elements))
+	{
+		free(convertedFLT);
+		return 0;
+	}
+	userspaceFLT = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	memcpy(userspaceFLT, convertedFLT, (size_t)elements * sizeof(float));
 	free(convertedFLT);
 	return (float)elements;
 }
@@ -2897,93 +3492,148 @@ void fractionalDelayLine_clear(float *fdl)
 }
 static float NSEEL_CGEN_CALL fractionalDelayLineInit(float *blocks, float *start, float *length)
 {
-	int32_t offs1 = (int32_t)(*start + NSEEL_CLOSEFACTOR);
-	int32_t max_length = (int32_t)(*length + NSEEL_CLOSEFACTOR);
-	float *fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	/* [PATCHED-AuraDSP P-076] 延迟线长度 5+len 整段落池。 */
+	uint32_t offs1;
+	int32_t max_length;
+	float *fdl;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs1) || !_eel_gmem_field_i32(*length, &max_length) ||
+		max_length < 1 || !_eel_gmem_fits(offs1, (int64_t)max_length + 5))
+		return 0;
+	fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	fdl[0] = 0;
 	fdl[1] = 0;
 	fdl[2] = (float)max_length;
 	fractionalDelayLine_clear(fdl);
-	return (float)(max_length + 5);
+	return (float)((int64_t)max_length + 5);
 }
 static float NSEEL_CGEN_CALL fractionalDelayLineClear(float *blocks, float *start)
 {
-	int32_t offs1 = (int32_t)(*start + NSEEL_CLOSEFACTOR);
-	float *fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	/* [PATCHED-AuraDSP P-076] len 读自脚本可写 gmem：先校验头部再清零。 */
+	uint32_t offs1;
+	int32_t len;
+	float *fdl;
+	if (!blocks || !start || !_eel_gmem_offs(*start, &offs1) ||
+		!_eel_gmem_fits(offs1, 3))
+		return 0;
+	fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	if (!_eel_gmem_field_i32(fdl[2], &len) || len < 1 ||
+		!_eel_gmem_fits(offs1, (int64_t)len + 5))
+		return 0;
 	fractionalDelayLine_clear(fdl);
 	return 1;
 }
 static float NSEEL_CGEN_CALL fractionalDelayLineSetDelay(float *blocks, float *start, float *lg)
 {
-	uint32_t offs1 = (uint32_t)(*start + NSEEL_CLOSEFACTOR);
-	float lag = *lg;
-	float *fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float outPointer;
-	if (lag > fdl[2] - 1.0f)
-		outPointer = fdl[0] + 1.0f; // force delay to max_length
+	/* [PATCHED-AuraDSP P-076] len/写指针/延迟全部外部输入；正负方向都取模，
+	 * 修复 lag >= len 时 outPointer==len 的池外一位读。 */
+	uint32_t offs1;
+	int32_t len, writePtr;
+	float *fdl;
+	double writePos, outPointer;
+	if (!blocks || !start || !lg || !_eel_gmem_offs(*start, &offs1) ||
+		!_eel_gmem_fits(offs1, 3) || !isfinite((double)*lg))
+		return 0;
+	fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	if (!_eel_gmem_field_i32(fdl[2], &len) || len < 1 ||
+		!_eel_gmem_fits(offs1, (int64_t)len + 5))
+		return 0;
+	if (!_eel_gmem_field_i32(fdl[0], &writePtr) || writePtr < 0 || writePtr >= len)
+	{
+		writePtr = 0;
+		fdl[0] = 0.0f;
+	}
+	writePos = (double)writePtr;
+	if ((double)*lg > (double)len - 1.0)
+		outPointer = writePos + 1.0; // force delay to max_length
 	else
-		outPointer = fdl[0] - lag; // read chases write
-	while (outPointer < 0)
-		outPointer += fdl[2]; // modulo maximum length
+		outPointer = writePos - (double)*lg; // read chases write
+	outPointer = fmod(outPointer, (double)len);
+	if (outPointer < 0.0)
+		outPointer += (double)len;
 	fdl[1] = (float)((int32_t)outPointer); // integer part
-	fdl[3] = outPointer - fdl[1]; // fractional part
+	fdl[3] = (float)(outPointer - (double)(int32_t)outPointer); // fractional part
 	fdl[4] = 1.0f - fdl[3]; // 1.0f - fractional part (more efficient)
 	return 1;
 }
 static float NSEEL_CGEN_CALL fractionalDelayLineProcess(float *blocks, float *start, float *x)
 {
-	uint32_t offs1 = (uint32_t)(*start + NSEEL_CLOSEFACTOR);
-	float *fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t inPtr = (int32_t)(fdl[0] + NSEEL_CLOSEFACTOR);
-	fdl[5 + inPtr++] = *x;
-	int32_t len = (int32_t)(fdl[2] + NSEEL_CLOSEFACTOR);
-	if (inPtr == len) // Check for end condition
-		inPtr -= len;
+	/* [PATCHED-AuraDSP P-076] len/写指针/读指针全部外部输入，逐个校验并绕环。 */
+	uint32_t offs1;
+	int32_t len, inPtr, outPtr, nextPtr;
+	float *fdl;
+	float lastOutput;
+	if (!blocks || !start || !x || !_eel_gmem_offs(*start, &offs1) ||
+		!_eel_gmem_fits(offs1, 3))
+		return 0.0f;
+	fdl = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	if (!_eel_gmem_field_i32(fdl[2], &len) || len < 1 ||
+		!_eel_gmem_fits(offs1, (int64_t)len + 5))
+		return 0.0f;
+	if (!_eel_gmem_field_i32(fdl[0], &inPtr) || inPtr < 0 || inPtr >= len)
+		inPtr = 0;
+	fdl[5 + inPtr] = *x;
+	if (++inPtr >= len)
+		inPtr = 0;
 	fdl[0] = (float)inPtr;
-	int32_t outPtr = (int32_t)(fdl[1] + NSEEL_CLOSEFACTOR);
-	float lastOutput = fdl[5 + outPtr++] * fdl[4]; // first 1/2 of interpolation
-	if (outPtr < len) // Check for end condition
-		lastOutput += fdl[5 + outPtr] * fdl[3]; // second 1/2 of interpolation
-	else
-	{
-		lastOutput += fdl[5] * fdl[3]; // second 1/2 of interpolation
-		outPtr -= len;
-	}
-	fdl[1] = (float)outPtr;
+	if (!_eel_gmem_field_i32(fdl[1], &outPtr) || outPtr < 0 || outPtr >= len)
+		outPtr = 0;
+	lastOutput = fdl[5 + outPtr] * fdl[4]; // first 1/2 of interpolation
+	nextPtr = outPtr + 1;
+	if (nextPtr >= len)
+		nextPtr = 0;
+	lastOutput += fdl[5 + nextPtr] * fdl[3]; // second 1/2 of interpolation
+	fdl[1] = (float)nextPtr;
 	return lastOutput;
 }
 static float NSEEL_CGEN_CALL FIRInit(float *blocks, float *start, float *length)
 {
-	uint32_t offs1 = (uint32_t)(*start + NSEEL_CLOSEFACTOR);
-	int32_t hlen = (int32_t)(*length + NSEEL_CLOSEFACTOR);
-	float *fir = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	memset(fir, 0, (hlen + 2) * sizeof(float));
+	/* [PATCHED-AuraDSP P-076] FIR 头 2 + hlen 整段落池。 */
+	uint32_t offs1;
+	int32_t hlen;
+	float *fir;
+	if (!blocks || !start || !length ||
+		!_eel_gmem_offs(*start, &offs1) || !_eel_gmem_field_i32(*length, &hlen) ||
+		hlen < 1 || !_eel_gmem_fits(offs1, (int64_t)hlen + 2))
+		return 0;
+	fir = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	memset(fir, 0, ((size_t)hlen + 2) * sizeof(float));
 	fir[1] = (float)hlen;
-	return (float)(hlen + 2);
+	return (float)((int64_t)hlen + 2);
 }
 static float NSEEL_CGEN_CALL FIRProcess(float *blocks, float *start, float *x, float *coe)
 {
-	int32_t offs1 = (int32_t)(*start + NSEEL_CLOSEFACTOR);
-	float *fir = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*coe + NSEEL_CLOSEFACTOR);
-	float *coeffs = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	float *coeff = coeffs;
-	int32_t coeffslength = (int32_t)(fir[1] + NSEEL_CLOSEFACTOR);
-	float *coeff_end = coeffs + coeffslength;
-	int32_t pos = (int32_t)(fir[0] + NSEEL_CLOSEFACTOR);
-	float *dline = &fir[2];
-	float *buf_val = dline + pos;
-	*buf_val = *x;
+	/* [PATCHED-AuraDSP P-076] hlen/pos 读自脚本可写 gmem：先校验 FIR 与
+	 * 系数缓冲跨度，pos 越界回零，再进入有界卷积。 */
+	uint32_t offs1, offs2;
+	int32_t hlen, pos;
+	float *fir, *coeffs, *coeff, *coeff_end, *dline, *buf_val;
 	float y = 0.0f;
+	if (!blocks || !start || !x || !coe ||
+		!_eel_gmem_offs(*start, &offs1) || !_eel_gmem_offs(*coe, &offs2) ||
+		!_eel_gmem_fits(offs1, 2))
+		return 0.0f;
+	fir = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
+	coeffs = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	if (!_eel_gmem_field_i32(fir[1], &hlen) || hlen < 1 ||
+		!_eel_gmem_fits(offs1, (int64_t)hlen + 2) ||
+		!_eel_gmem_fits(offs2, hlen))
+		return 0.0f;
+	if (!_eel_gmem_field_i32(fir[0], &pos) || pos < 0 || pos >= hlen)
+		pos = 0;
+	coeff = coeffs;
+	coeff_end = coeffs + hlen;
+	dline = &fir[2];
+	buf_val = dline + pos;
+	*buf_val = *x;
 	while (buf_val >= dline)
 		y += *buf_val-- * *coeff++;
-	buf_val = dline + coeffslength - 1;
+	buf_val = dline + hlen - 1;
 	while (coeff < coeff_end)
 		y += *buf_val-- * *coeff++;
-	if (++pos >= coeffslength)
-		fir[0] = (float)0;
-	else
-		fir[0] = (float)pos;
+	if (++pos >= hlen)
+		pos = 0;
+	fir[0] = (float)pos;
 	return y;
 }
 #define NRAND 624
@@ -3093,6 +3743,10 @@ float GeneratePinkNoise(PinkNoise *pink)
 			n = n >> 1;
 			numZeros++;
 		}
+		/* [PATCHED-AuraDSP P-076] 脚本可改写 pink_IndexMask，numZeros 必须
+		 * 限制在 pink_Rows[31] 内。 */
+		if (numZeros >= PINK_MAX_RANDOM_ROWS)
+			numZeros = PINK_MAX_RANDOM_ROWS - 1;
 		// Replace the indexed ROWS random value.
 		// Subtract and add back to RunningSum instead of adding all the random
 		// values together. Only one changes each time.
@@ -3107,203 +3761,323 @@ float GeneratePinkNoise(PinkNoise *pink)
 }
 static float NSEEL_CGEN_CALL pinkNoiseInit(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 2)
-		return 0;
+	/* [PATCHED-AuraDSP P-076] 结构体整段落池后再 memset。 */
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int pinkness = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1;
+	int64_t pinkness;
+	float *indexer;
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_len(*parms[1], &pinkness) ||
+		!_eel_gmem_fits(offs1, (int64_t)(sizeof(PinkNoise) / sizeof(float))))
+		return 0;
 	if (pinkness < 1)
 		pinkness = 1;
 	if (pinkness > 30)
 		pinkness = 30;
+	indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	memset(indexer, 0, sizeof(PinkNoise));
-	InitializePinkNoise(((PinkNoise*)indexer), pinkness);
-	return sizeof(PinkNoise) / sizeof(float) + 1;
+	InitializePinkNoise(((PinkNoise*)indexer), (unsigned int)pinkness);
+	return (float)(sizeof(PinkNoise) / sizeof(float) + 1);
 }
 static float NSEEL_CGEN_CALL pinkNoiseGen(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-076] 结构体整段落池后再读。 */
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	PinkNoise *noiseStruct = (PinkNoise*)indexer;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1;
+	PinkNoise *noiseStruct;
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) ||
+		!_eel_gmem_fits(offs1, (int64_t)(sizeof(PinkNoise) / sizeof(float))))
+		return 0.0f;
+	noiseStruct = (PinkNoise*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	return GeneratePinkNoise(noiseStruct) * *parms[1];
 }
 #include "numericSys/FilterDesign/polyphaseFilterbank.h"
+/* [PATCHED-AuraDSP P-078] WarpedPFB 在 gmem 内且含原生指针；脚本可改写
+ * N/m/L/指针。处理入口先按 N/m 反查 64 位总跨度，再要求每个字段指针
+ * 精确命中布局位置；任何漂移整次拒绝。 */
+static int _eel_pfb_shape(uint32_t N, uint32_t m, uint64_t *bytes_out)
+{
+	uint64_t L, total;
+	if (!bytes_out || N < 2 || N > 8192 || m < 1 || m > 64) return 0;
+	L = (uint64_t)2 * m * N;
+	total = (uint64_t)sizeof(WarpedPFB) + (uint64_t)20 * N + 4 +
+		(uint64_t)8 * N * N + (uint64_t)20 * L;
+	if (total > (uint64_t)NSEEL_RAM_ITEMSPERBLOCK * sizeof(float)) return 0;
+	*bytes_out = total;
+	return 1;
+}
+static int _eel_pfb_ptrs_ok(WarpedPFB *pfb, uint64_t bytes, uint32_t N, uint32_t m, int full)
+{
+	uintptr_t p, end;
+	uint64_t L;
+	if (!pfb || bytes == 0) return 0;
+	p = (uintptr_t)pfb + sizeof(WarpedPFB);
+	end = (uintptr_t)pfb + bytes;
+	L = (uint64_t)2 * m * N;
+	/* slave（Init 的第二个 pfb）只由 assignPtrWarpedPFB 赋处理缓冲指针，
+	 * 标量/静态表仍取自 master；只校验它实际持有的字段。 */
+#define EEL_PFB_PTR(field, len, is_buf) \
+	do { uint64_t _len = (uint64_t)(len); \
+		if ((full || (is_buf)) && (uintptr_t)pfb->field != p) return 0; \
+		if (_len > end - p) return 0; \
+		p += _len; } while (0)
+	EEL_PFB_PTR(Sk, (uint64_t)N * sizeof(unsigned int), 0);
+	EEL_PFB_PTR(freqLabel, ((uint64_t)N + 1) * sizeof(float), 0);
+	EEL_PFB_PTR(virtualHilbertTransformDelay, (uint64_t)N * sizeof(float), 0);
+	EEL_PFB_PTR(allpass_delay_chain, L * sizeof(float), 1);
+	EEL_PFB_PTR(h, L * sizeof(float), 0);
+	EEL_PFB_PTR(channelMatrix, (uint64_t)N * 2 * N * sizeof(float), 0);
+	EEL_PFB_PTR(decimationCounter, (uint64_t)N * sizeof(unsigned int), 0);
+	EEL_PFB_PTR(subbandData, (uint64_t)N * sizeof(float), 1);
+	EEL_PFB_PTR(APC_delay_1, L * sizeof(float), 1);
+	EEL_PFB_PTR(APC_delay_2, L * sizeof(float), 1);
+	EEL_PFB_PTR(Xk2, L * sizeof(float), 1);
+#undef EEL_PFB_PTR
+	return p == end;
+}
+static int _eel_pfb_get_slave(float *blocks, uint32_t offs, uint32_t N, uint32_t m,
+	uint64_t bytes, WarpedPFB **pfb_out)
+{
+	WarpedPFB *pfb;
+	if (!blocks || !pfb_out || bytes == 0 ||
+		!_eel_gmem_fits(offs, (int64_t)((bytes + sizeof(float) - 1) / sizeof(float))))
+		return 0;
+	pfb = (WarpedPFB*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	if (!_eel_pfb_ptrs_ok(pfb, bytes, N, m, 0))
+		return 0;
+	*pfb_out = pfb;
+	return 1;
+}
+static int _eel_pfb_get(float *blocks, uint32_t offs, WarpedPFB **pfb_out,
+	uint32_t *N_out, uint32_t *m_out, uint64_t *bytes_out)
+{
+	WarpedPFB *pfb;
+	uint32_t N, m;
+	uint64_t bytes;
+	if (!blocks || !pfb_out || !N_out || !m_out || !bytes_out ||
+		!_eel_gmem_fits(offs, (int64_t)((sizeof(WarpedPFB) + sizeof(float) - 1) / sizeof(float))))
+		return 0;
+	pfb = (WarpedPFB*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	N = pfb->N;
+	m = pfb->m;
+	if (!_eel_pfb_shape(N, m, &bytes) ||
+		!_eel_gmem_fits(offs, (int64_t)((bytes + sizeof(float) - 1) / sizeof(float))) ||
+		!_eel_pfb_ptrs_ok(pfb, bytes, N, m, 1))
+		return 0;
+	pfb->N2 = N * 2;
+	pfb->L = 2 * m * N;
+	*pfb_out = pfb;
+	*N_out = N;
+	*m_out = m;
+	*bytes_out = bytes;
+	return 1;
+}
 static float NSEEL_CGEN_CALL PolyphaseFilterbankInit(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 4)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	float fs = *parms[0];
-	unsigned int N = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	if (N < 2)
-	{
-		*parms[1] = 2;
-		N = 2;
-		char badStr[128];
-		stbsp_snprintf(badStr, 128, "Number of subbands cannot be less than 2\n");
-		EEL_STRING_STDOUT_WRITE(badStr, strlen(badStr));
-	}
-	unsigned int m = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	size_t requiredMemSize = getMemSizeWarpedPFB(N, m);
-	size_t aligned = requiredMemSize / sizeof(float) + 1;
-	int32_t offs1 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = 0;
-	float *indexer2 = 0;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	int64_t N64, m64;
+	uint32_t N, m, offs1;
+	double fs;
+	uint64_t bytes, floats, offs2;
+	WarpedPFB *pfb1, *pfb2 = NULL;
+	if (!blocks || num_param < 4 || !parms ||
+		!isfinite((double)*parms[0]) ||
+		!_eel_gmem_len(*parms[1], &N64) || !_eel_gmem_len(*parms[2], &m64) ||
+		!_eel_gmem_offs(*parms[3], &offs1))
+		return 0;
+	fs = (double)*parms[0];
+	if (fs <= 0.0 || fs > 768000.0 || N64 < 2 || N64 > 8192 ||
+		m64 < 1 || m64 > 64)
+		return 0;
+	N = (uint32_t)N64;
+	m = (uint32_t)m64;
+	if (!_eel_pfb_shape(N, m, &bytes))
+		return 0;
+	floats = bytes / sizeof(float) + 1;
+	offs2 = (uint64_t)offs1 + floats;
+	if (!_eel_gmem_fits(offs1, (int64_t)floats) ||
+		(num_param == 5 && offs2 + floats > (uint64_t)NSEEL_RAM_ITEMSPERBLOCK))
+		return 0;
+	pfb1 = (WarpedPFB*)__NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	if (num_param == 5)
 	{
-		indexer2 = __NSEEL_RAMAlloc(blocks, offs1 + aligned);
-		*parms[4] = offs1 + aligned;
+		pfb2 = (WarpedPFB*)__NSEEL_RAMAlloc(blocks, offs2);
+		*parms[4] = (float)offs2;
 	}
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	WarpedPFB *pfbPtr2 = (WarpedPFB*)indexer2;
-	initWarpedPFB(pfbPtr, fs, N, m);
-	if (pfbPtr2)
-		assignPtrWarpedPFB(pfbPtr2, N, m);
-	return (float)requiredMemSize;
+	/* [PATCHED-AuraDSP P-080] PFB 初始化内部工作缓冲判空 */
+	if (initWarpedPFB(pfb1, fs, N, m) < 0)
+		return -1;
+	if (pfb2)
+		assignPtrWarpedPFB(pfb2, N, m);
+	if (!_eel_pfb_ptrs_ok(pfb1, bytes, N, m, 1) ||
+		(pfb2 && !_eel_pfb_ptrs_ok(pfb2, bytes, N, m, 0)))
+		return -1;
+	return (float)bytes;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankChangeWarpingFactor(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 3)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float fs = *parms[1];
-	float warpFact = *parms[2];
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	changeWarpingFactorWarpedPFB(pfbPtr, fs, warpFact);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs, N, m;
+	uint64_t bytes;
+	WarpedPFB *pfb;
+	if (!blocks || num_param < 3 || !parms ||
+		!isfinite((double)*parms[1]) || !isfinite((double)*parms[2]) ||
+		!(*parms[1] > 0.0f) || !_eel_gmem_offs(*parms[0], &offs))
+		return 0;
+	if (!_eel_pfb_get(blocks, offs, &pfb, &N, &m, &bytes))
+		return 0;
+	/* [PATCHED-AuraDSP P-080] 变更失败保留原 alpha/表，不写半更新状态 */
+	if (changeWarpingFactorWarpedPFB(pfb, *parms[1], *parms[2]) < 0)
+		return 0;
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankGetPhaseCorrector(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 3)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	float corrFact = *parms[1];
-	int32_t offs2 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *phaseCorr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	unsigned int CFiltLen;
-	float *filter = getPhaseCorrFilterWarpedPFB(pfbPtr, corrFact, &CFiltLen);
-	for (int32_t i = 0; i < CFiltLen; i++)
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, N, m;
+	uint64_t bytes;
+	WarpedPFB *pfb;
+	unsigned int CFiltLen = 0;
+	float *filter, *phaseCorr;
+	if (!blocks || num_param < 3 || !parms ||
+		!isfinite((double)*parms[1]) ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[2], &offs2))
+		return 0;
+	if (!_eel_pfb_get(blocks, offs1, &pfb, &N, &m, &bytes) ||
+		!_eel_gmem_fits(offs2, 0))
+		return 0;
+	filter = getPhaseCorrFilterWarpedPFB(pfb, *parms[1], &CFiltLen);
+	if (!filter)
+		return 0;
+	if (!_eel_gmem_fits(offs2, (int64_t)CFiltLen))
+	{
+		free(filter);
+		return 0;
+	}
+	phaseCorr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	for (unsigned int i = 0; i < CFiltLen; i++)
 		phaseCorr[i] = filter[i];
 	free(filter);
-	return CFiltLen;
+	return (float)CFiltLen;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankGetDecimationFactor(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 2)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *decF = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	for (int32_t i = 0; i < pfbPtr->N; i++)
-		decF[i] = pfbPtr->Sk[i];
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, N, m;
+	uint64_t bytes;
+	WarpedPFB *pfb;
+	float *decF;
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2))
+		return 0;
+	if (!_eel_pfb_get(blocks, offs1, &pfb, &N, &m, &bytes) ||
+		!_eel_gmem_fits(offs2, N))
+		return 0;
+	decF = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	for (uint32_t i = 0; i < N; i++)
+		decF[i] = (float)pfb->Sk[i];
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankAnalysisMono(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 4)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *subbandDat = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t offs3 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
-	float xn = *parms[3];
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	analysisWarpedPFB(pfbPtr, xn);
-	getSubbandDatWarpedPFB(pfbPtr, subbandDat, decimationCounter);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, offs3, N, m;
+	uint64_t bytes;
+	WarpedPFB *pfb;
+	float *subbandDat, *decimationCounter;
+	if (!blocks || num_param < 4 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_offs(*parms[2], &offs3))
+		return 0;
+	if (!_eel_pfb_get(blocks, offs1, &pfb, &N, &m, &bytes) ||
+		!_eel_gmem_fits(offs2, N) || !_eel_gmem_fits(offs3, N))
+		return 0;
+	subbandDat = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
+	analysisWarpedPFB(pfb, *parms[3]);
+	getSubbandDatWarpedPFB(pfb, subbandDat, decimationCounter);
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisMono(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 2)
-		return 0;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *subbandDat = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	writeSubbandDatWarpedPFB(pfbPtr, subbandDat);
-	float y = synthesisWarpedPFB(pfbPtr);
-	return y;
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, N, m;
+	uint64_t bytes;
+	WarpedPFB *pfb;
+	float *subbandDat;
+	if (!blocks || num_param < 2 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2))
+		return 0;
+	if (!_eel_pfb_get(blocks, offs1, &pfb, &N, &m, &bytes) ||
+		!_eel_gmem_fits(offs2, N))
+		return 0;
+	subbandDat = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	writeSubbandDatWarpedPFB(pfb, subbandDat);
+	return synthesisWarpedPFB(pfb);
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankAnalysisStereo(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 7)
-		return -1;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *indexer2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t offs3 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *subbandDat1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
-	int32_t offs4 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
-	int32_t offs5 = (int32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	float *decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs5);
-	WarpedPFB *pfb1Ptr = (WarpedPFB*)indexer1;
-	WarpedPFB *pfb2Ptr = (WarpedPFB*)indexer2;
-	analysisWarpedPFBStereo(pfb1Ptr, pfb2Ptr, parms[5], parms[6]);
-	getSubbandDatWarpedPFBStereo(pfb1Ptr, pfb2Ptr, subbandDat1, subbandDat2, decimationCounter);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, offs3, offs4, offs5, N1, m1;
+	uint64_t bytes1;
+	WarpedPFB *pfb1, *pfb2;
+	float *subbandDat1, *subbandDat2, *decimationCounter;
+	if (!blocks || num_param < 7 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_offs(*parms[2], &offs3) || !_eel_gmem_offs(*parms[3], &offs4) ||
+		!_eel_gmem_offs(*parms[4], &offs5))
+		return -1;
+	if (!_eel_pfb_get(blocks, offs1, &pfb1, &N1, &m1, &bytes1) ||
+		!_eel_pfb_get_slave(blocks, offs2, N1, m1, bytes1, &pfb2) ||
+		!_eel_gmem_fits(offs3, N1) || !_eel_gmem_fits(offs4, N1) ||
+		!_eel_gmem_fits(offs5, N1))
+		return -1;
+	subbandDat1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
+	subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
+	decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs5);
+	analysisWarpedPFBStereo(pfb1, pfb2, parms[5], parms[6]);
+	getSubbandDatWarpedPFBStereo(pfb1, pfb2, subbandDat1, subbandDat2, decimationCounter);
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisStereo(void *opaque, INT_PTR num_param, float **parms)
 {
-	if (num_param < 6)
-		return -1;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	int32_t offs1 = (int32_t)(*parms[0] + NSEEL_CLOSEFACTOR);
-	float *indexer1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *indexer2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	int32_t offs3 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float *subbandDat1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
-	int32_t offs4 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	float *subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
-	WarpedPFB *pfb1Ptr = (WarpedPFB*)indexer1;
-	WarpedPFB *pfb2Ptr = (WarpedPFB*)indexer2;
-	writeSubbandDatWarpedPFBStereo(pfb1Ptr, pfb2Ptr, subbandDat1, subbandDat2);
-	synthesisWarpedPFBStereo(pfb1Ptr, pfb2Ptr, parms[4], parms[5]);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs1, offs2, offs3, offs4, N1, m1;
+	uint64_t bytes1;
+	WarpedPFB *pfb1, *pfb2;
+	float *subbandDat1, *subbandDat2;
+	if (!blocks || num_param < 6 || !parms ||
+		!_eel_gmem_offs(*parms[0], &offs1) || !_eel_gmem_offs(*parms[1], &offs2) ||
+		!_eel_gmem_offs(*parms[2], &offs3) || !_eel_gmem_offs(*parms[3], &offs4))
+		return -1;
+	if (!_eel_pfb_get(blocks, offs1, &pfb1, &N1, &m1, &bytes1) ||
+		!_eel_pfb_get_slave(blocks, offs2, N1, m1, bytes1, &pfb2) ||
+		!_eel_gmem_fits(offs3, N1) || !_eel_gmem_fits(offs4, N1))
+		return -1;
+	subbandDat1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
+	subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
+	writeSubbandDatWarpedPFBStereo(pfb1, pfb2, subbandDat1, subbandDat2);
+	synthesisWarpedPFBStereo(pfb1, pfb2, parms[4], parms[5]);
 	return 0;
 }
 #include "numericSys/FilterDesign/fdesign.h"
 /* [PATCHED-AuraDSP P-075 2026-12-06] 五域审查 T11/T12/T13：gmem 偏移与跨度守卫。
  * 用户脚本可直接写 gmem，内建的偏移/结构体跨度都是外部输入：
- *   · _eel_gmem_offs —— 偏移必须有限且落在 2^24 池内，再按 +CLOSEFACTOR 口径转换；
+ *   · _eel_gmem_offs —— 偏移必须有限且落在 2^24 池内，再按 +CLOSEFACTOR 口径转换
+ *     （定义已上移至 P-076 通用助手区，语义更严：加 CLOSEFACTOR 后再判池界）；
  *   · _eel_bandsplitter_bytes —— 按 bands 数反查交叉器结构大小；
  *   · 跨度断言复用 eel_matrix.h 的 _eel_span_fits（掩码后基址 + 跨度 <= 块长）。 */
-static int _eel_gmem_offs(float raw, uint32_t *out)
-{
-	if (out == NULL || !isfinite((double)raw) || raw < 0.0f ||
-		raw >= (float)NSEEL_RAM_ITEMSPERBLOCK)
-		return 0;
-	*out = (uint32_t)(raw + NSEEL_CLOSEFACTOR);
-	return 1;
-}
 static size_t _eel_bandsplitter_bytes(int32_t bands)
 {
 	switch (bands)
@@ -3755,9 +4529,21 @@ static float NSEEL_CGEN_CALL _eel_initthread(void *opaque, float *stringID)
 		return -2;
 	}
 	abstractThreads *pth = (abstractThreads*)malloc(sizeof(abstractThreads));
+	if (!pth)
+	{
+		/* [PATCHED-AuraDSP P-080] 对象分配失败：回收刚编译的线程代码 */
+		NSEEL_code_free(compiledCode);
+		return -1;
+	}
 	pth->codePtr = compiledCode;
 	thread_init(pth);
 	int32_t id = AddData(c->region_context, (void *)pth, 4);
+	if (id < 0)
+	{
+		/* [PATCHED-AuraDSP P-080] 槽位登记失败：停线程回收，返回无效句柄 */
+		_eel_thread_destroy(pth);
+		return -1;
+	}
 	return (float)id;
 }
 static float NSEEL_CGEN_CALL _eel_deleteSysVariable(void *opaque, float *v)
@@ -3769,16 +4555,18 @@ static float NSEEL_CGEN_CALL _eel_deleteSysVariable(void *opaque, float *v)
 static float NSEEL_CGEN_CALL _eel_createThread(void *opaque, float *v)
 {
 	compileContext *c = (compileContext*)opaque;
-	int32_t idx = (int32_t)(*v + NSEEL_CLOSEFACTOR);
-	abstractThreads *ptr = (abstractThreads *)c->region_context->memRegion[idx];
+	abstractThreads *ptr = (abstractThreads *)_eel_region_obj(c ? c->region_context : NULL, *v, 4);
+	if (!ptr)
+		return 0;
 	eelThread_start(ptr);
 	return 1;
 }
 static float NSEEL_CGEN_CALL _eel_joinThread(void *opaque, float *v)
 {
 	compileContext *c = (compileContext*)opaque;
-	int32_t idx = (int32_t)(*v + NSEEL_CLOSEFACTOR);
-	abstractThreads *ptr = (abstractThreads *)c->region_context->memRegion[idx];
+	abstractThreads *ptr = (abstractThreads *)_eel_region_obj(c ? c->region_context : NULL, *v, 4);
+	if (!ptr)
+		return 0;
 	eelThread_wait(ptr);
 	return 1;
 }
@@ -3795,8 +4583,11 @@ static float NSEEL_CGEN_CALL _eel_unlockThread(void *opaque, float *v)
 	return 1;
 }
 // HPFloat
+/* [PATCHED-AuraDSP P-080] xpr 分配判空：失败返回 -1（无效句柄），
+ * AddData 失败时自行释放 ptr。 */
 #define HPFREPEATBLKEND \
 void *ptr = malloc(sizeof(xpr)); \
+if (!ptr) return -1; \
 memcpy(ptr, (void *)&br, sizeof(xpr)); \
 int32_t id = AddData(c->region_context, ptr, 5); \
 return id;
@@ -3812,6 +4603,8 @@ static float NSEEL_CGEN_CALL _eel_createHPFloatFromFloat32(void *opaque, float *
 	compileContext *c = (compileContext *)opaque;
 	xpr br = flttox(*flt);
 	void *ptr = malloc(sizeof(xpr));
+	if (!ptr)
+		return -1;
 	memcpy(ptr, (void *)&br, sizeof(xpr));
 	int32_t id = AddData(c->region_context, ptr, 5);
 	return id;
@@ -3819,26 +4612,33 @@ static float NSEEL_CGEN_CALL _eel_createHPFloatFromFloat32(void *opaque, float *
 static float NSEEL_CGEN_CALL _eel_createHPFloatToFloat32(void *opaque, float *v)
 {
 	compileContext *c = (compileContext *)opaque;
-	int32_t idx = (int32_t)(*v + NSEEL_CLOSEFACTOR);
-	xpr *br = (xpr *)c->region_context->memRegion[idx];
+	xpr *br = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *v, 5);
+	if (!br)
+		return 0;
 	return xtoflt(*br);
 }
 static float NSEEL_CGEN_CALL _eel_createHPFloatToString(void *opaque, float *v)
 {
 	compileContext *c = (compileContext *)opaque;
-	int32_t idx = (int32_t)(*v + NSEEL_CLOSEFACTOR);
-	xpr *br = (xpr *)c->region_context->memRegion[idx];
-	char *str = xpr_asprint(*br, 1, 0, (XDIM * 48) / 10 - 2);
+	xpr *br = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *v, 5);
+	char *str;
+	if (!br)
+		return 0;
+	str = xpr_asprint(*br, 1, 0, (XDIM * 48) / 10 - 2);
+	if (!str) /* [PATCHED-AuraDSP P-080] xpr_asprint 内部 OOM */
+		return 0;
 	int32_t id = AddData(c->region_context, (void*)str, 0);
 	return id;
 }
 #define HPFREPEATBLKDYADIC \
 compileContext *c = (compileContext *)opaque; \
-xpr *x1 = (xpr *)c->region_context->memRegion[(int32_t)(*parms[0] + NSEEL_CLOSEFACTOR)]; \
-xpr *x2 = (xpr *)c->region_context->memRegion[(int32_t)(*parms[1] + NSEEL_CLOSEFACTOR)];
+xpr *x1 = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[0], 5); \
+xpr *x2 = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[1], 5); \
+if (!x1 || !x2) return 0;
 #define HPFREPEATBLK1O \
 compileContext *c = (compileContext *)opaque; \
-xpr *x = (xpr *)c->region_context->memRegion[(int32_t)(*parms[0] + NSEEL_CLOSEFACTOR)];
+xpr *x = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[0], 5); \
+if (!x) return 0;
 static float NSEEL_CGEN_CALL _eel_HPFAdd(void *opaque, INT_PTR num_param, float **parms)
 {
 	HPFREPEATBLKDYADIC
@@ -3868,14 +4668,30 @@ static float NSEEL_CGEN_CALL _eel_HPFfrexp(void *opaque, INT_PTR num_param, floa
 {
 	HPFREPEATBLK1O
 	float *blocks = EEL_RAM(c);
+	uint32_t offs2;
 	int p;
-	xpr br = xfrexp(*x, &p);
-	uint32_t offs2 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	xpr br;
+	float *out;
+	/* [PATCHED-AuraDSP P-076] out 固定写 2 个元素，先校验落池。 */
+	if (!blocks || !_eel_gmem_offs(*parms[1], &offs2) || !_eel_gmem_fits(offs2, 2))
+		return 0;
+	br = xfrexp(*x, &p);
+	out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	void *ptr = malloc(sizeof(xpr));
+	if (!ptr)
+	{
+		out[0] = -1; /* [PATCHED-AuraDSP P-080] 分配失败写无效句柄 */
+		out[1] = -1;
+		return 0;
+	}
 	memcpy(ptr, (void *)&br, sizeof(xpr));
 	out[0] = AddData(c->region_context, ptr, 5);
 	ptr = malloc(sizeof(xpr));
+	if (!ptr)
+	{
+		out[1] = -1;
+		return 0;
+	}
 	br = dbltox((double)p);
 	memcpy(ptr, (void *)&br, sizeof(xpr));
 	out[1] = AddData(c->region_context, ptr, 5);
@@ -3884,10 +4700,13 @@ static float NSEEL_CGEN_CALL _eel_HPFfrexp(void *opaque, INT_PTR num_param, floa
 static float NSEEL_CGEN_CALL _eel_HPFqfmod(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext *)opaque;
-	xpr *s = (xpr *)c->region_context->memRegion[(int32_t)(*parms[0] + NSEEL_CLOSEFACTOR)];
-	xpr *t = (xpr *)c->region_context->memRegion[(int32_t)(*parms[1] + NSEEL_CLOSEFACTOR)];
-	xpr *q = (xpr *)c->region_context->memRegion[(int32_t)(*parms[2] + NSEEL_CLOSEFACTOR)];
-	xpr br = xfmod(*s, *t, q);
+	xpr *s = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[0], 5);
+	xpr *t = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[1], 5);
+	xpr *q = (xpr *)_eel_region_obj(c ? c->region_context : NULL, *parms[2], 5);
+	xpr br;
+	if (!s || !t || !q)
+		return 0;
+	br = xfmod(*s, *t, q);
 	HPFREPEATBLKEND
 }
 static float NSEEL_CGEN_CALL _eel_HPFfmod(void *opaque, INT_PTR num_param, float **parms)
@@ -3901,14 +4720,30 @@ static float NSEEL_CGEN_CALL _eel_HPFsfmod(void *opaque, INT_PTR num_param, floa
 {
 	HPFREPEATBLK1O
 	float *blocks = EEL_RAM(c);
+	uint32_t offs2;
 	int p;
-	xpr br = xsfmod(*x, &p);
-	uint32_t offs2 = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float *out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
+	xpr br;
+	float *out;
+	/* [PATCHED-AuraDSP P-076] out 固定写 2 个元素，先校验落池。 */
+	if (!blocks || !_eel_gmem_offs(*parms[1], &offs2) || !_eel_gmem_fits(offs2, 2))
+		return 0;
+	br = xsfmod(*x, &p);
+	out = (float *)__NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
 	void *ptr = malloc(sizeof(xpr));
+	if (!ptr)
+	{
+		out[0] = -1; /* [PATCHED-AuraDSP P-080] 分配失败写无效句柄 */
+		out[1] = -1;
+		return 0;
+	}
 	memcpy(ptr, (void *)&br, sizeof(xpr));
 	out[0] = AddData(c->region_context, ptr, 5);
 	ptr = malloc(sizeof(xpr));
+	if (!ptr)
+	{
+		out[1] = -1;
+		return 0;
+	}
 	br = dbltox((double)p);
 	memcpy(ptr, (void *)&br, sizeof(xpr));
 	out[1] = AddData(c->region_context, ptr, 5);
@@ -4042,13 +4877,36 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeFile(void *opaque, INT_PTR num_param
 	uint64_t frameCount;
 	float *signal = drflac_open_file_and_read_pcm_frames_f32(filename, &channels, &fs, &frameCount, 0);
 	float targetFs = *parms[2];
+	/* [PATCHED-AuraDSP P-076] 解码器返回的通道/采样率是外部文件输入：
+	 * 通道数上限、fs=0（比率除零）与解码失败先拒绝。 */
+	if (!signal || channels == 0 || channels > 64 || fs == 0)
+	{
+		free(signal);
+		return -1;
+	}
 	if (targetFs > FLT_EPSILON)
 	{
 		double ratio = targetFs / (double)fs;
 		if (ratio != 1.0)
 		{
-			int compressedLen = (int)ceil(frameCount * ratio);
+			/* [PATCHED-AuraDSP P-076] 目标采样率/文件帧数任意：先限幅再转 int。 */
+			double compLenD = ceil((double)frameCount * ratio);
+			int compressedLen;
+			if (!isfinite(ratio) || ratio <= 0.0 || !isfinite(compLenD) ||
+				compLenD < 1.0 || compLenD > 67108864.0 ||
+				compLenD * (double)channels > 67108864.0)
+			{
+				free(signal);
+				return -1;
+			}
+			compressedLen = (int)compLenD;
 			float *tmpBuf = (float*)malloc(compressedLen * channels * sizeof(float));
+			/* [PATCHED-AuraDSP P-080] 重采样目标缓冲判空 */
+			if (!tmpBuf)
+			{
+				free(signal);
+				return -1;
+			}
 			memset(tmpBuf, 0, compressedLen * channels * sizeof(float));
 			JamesDSPOfflineResampling(signal, tmpBuf, frameCount, compressedLen, channels, ratio);
 			frameCount = compressedLen;
@@ -4058,8 +4916,21 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeFile(void *opaque, INT_PTR num_param
 	}
 	else
 		*parms[2] = (float)fs;
-	uint32_t channel1BasePointer = (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	frameCount = (frameCount + channel1BasePointer) > NSEEL_RAM_ITEMSPERBLOCK ? (NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer) : frameCount;
+	/* [PATCHED-AuraDSP P-076] base 必须落池；base>=池长时 (池长-base)
+	 * 会无符号下溢成巨量 frameCount，先按 64 位比较钳到剩余空间。 */
+	uint32_t channel1BasePointer;
+	{
+		double baseD = (double)*parms[4] + (double)NSEEL_CLOSEFACTOR;
+		if (!blocks || num_param < 5 || !isfinite(baseD) || baseD < 0.0 ||
+			baseD >= (double)NSEEL_RAM_ITEMSPERBLOCK)
+		{
+			free(signal);
+			return -1;
+		}
+		channel1BasePointer = (uint32_t)baseD;
+	}
+	if (frameCount > (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer))
+		frameCount = (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer);
 	*parms[1] = (float)channels;
 	*parms[3] = (float)frameCount;
 	if ((num_param - 4) < (int32_t)channels)
@@ -4068,6 +4939,11 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeFile(void *opaque, INT_PTR num_param
 		return -1;
 	}
 	float **ptr = (float**)malloc(channels * sizeof(float*));
+	if (!ptr)
+	{
+		free(signal);
+		return -1;
+	}
 	ptr[0] = __NSEEL_RAMAlloc(blocks, (uint64_t)channel1BasePointer);
 	uint64_t pointer = channel1BasePointer;
 	uint64_t count = pointer;
@@ -4104,13 +4980,36 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeMemory(void *opaque, INT_PTR num_par
 	uint64_t frameCount;
 	float *signal = drflac_open_memory_and_read_pcm_frames_f32(memoryBlk, actualSize, &channels, &fs, &frameCount, 0);
 	float targetFs = *parms[2];
+	/* [PATCHED-AuraDSP P-076] 解码器返回的通道/采样率是外部文件输入：
+	 * 通道数上限、fs=0（比率除零）与解码失败先拒绝。 */
+	if (!signal || channels == 0 || channels > 64 || fs == 0)
+	{
+		free(signal);
+		return -1;
+	}
 	if (targetFs > FLT_EPSILON)
 	{
 		double ratio = targetFs / (double)fs;
 		if (ratio != 1.0)
 		{
-			int compressedLen = (int)ceil(frameCount * ratio);
+			/* [PATCHED-AuraDSP P-076] 目标采样率/文件帧数任意：先限幅再转 int。 */
+			double compLenD = ceil((double)frameCount * ratio);
+			int compressedLen;
+			if (!isfinite(ratio) || ratio <= 0.0 || !isfinite(compLenD) ||
+				compLenD < 1.0 || compLenD > 67108864.0 ||
+				compLenD * (double)channels > 67108864.0)
+			{
+				free(signal);
+				return -1;
+			}
+			compressedLen = (int)compLenD;
 			float *tmpBuf = (float*)malloc(compressedLen * channels * sizeof(float));
+			/* [PATCHED-AuraDSP P-080] 重采样目标缓冲判空 */
+			if (!tmpBuf)
+			{
+				free(signal);
+				return -1;
+			}
 			memset(tmpBuf, 0, compressedLen * channels * sizeof(float));
 			JamesDSPOfflineResampling(signal, tmpBuf, frameCount, compressedLen, channels, ratio);
 			frameCount = compressedLen;
@@ -4121,8 +5020,21 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeMemory(void *opaque, INT_PTR num_par
 	else
 		*parms[2] = (float)fs;
 	free(memoryBlk);
-	uint32_t channel1BasePointer = (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	frameCount = (frameCount + channel1BasePointer) > NSEEL_RAM_ITEMSPERBLOCK ? (NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer) : frameCount;
+	/* [PATCHED-AuraDSP P-076] base 必须落池；base>=池长时 (池长-base)
+	 * 会无符号下溢成巨量 frameCount，先按 64 位比较钳到剩余空间。 */
+	uint32_t channel1BasePointer;
+	{
+		double baseD = (double)*parms[4] + (double)NSEEL_CLOSEFACTOR;
+		if (!blocks || num_param < 5 || !isfinite(baseD) || baseD < 0.0 ||
+			baseD >= (double)NSEEL_RAM_ITEMSPERBLOCK)
+		{
+			free(signal);
+			return -1;
+		}
+		channel1BasePointer = (uint32_t)baseD;
+	}
+	if (frameCount > (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer))
+		frameCount = (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer);
 	*parms[1] = (float)channels;
 	*parms[3] = (float)frameCount;
 	if ((num_param - 4) < (int32_t)channels)
@@ -4131,6 +5043,11 @@ static float NSEEL_CGEN_CALL _eel_flacDecodeMemory(void *opaque, INT_PTR num_par
 		return -1;
 	}
 	float **ptr = (float**)malloc(channels * sizeof(float*));
+	if (!ptr)
+	{
+		free(signal);
+		return -1;
+	}
 	ptr[0] = __NSEEL_RAMAlloc(blocks, (uint64_t)channel1BasePointer);
 	uint64_t pointer = channel1BasePointer;
 	uint64_t count = pointer;
@@ -4165,13 +5082,36 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeFile(void *opaque, INT_PTR num_param,
 	uint64_t frameCount;
 	float *signal = drwav_open_file_and_read_pcm_frames_f32(filename, &channels, &fs, &frameCount, 0);
 	float targetFs = *parms[2];
+	/* [PATCHED-AuraDSP P-076] 解码器返回的通道/采样率是外部文件输入：
+	 * 通道数上限、fs=0（比率除零）与解码失败先拒绝。 */
+	if (!signal || channels == 0 || channels > 64 || fs == 0)
+	{
+		free(signal);
+		return -1;
+	}
 	if (targetFs > FLT_EPSILON)
 	{
 		double ratio = targetFs / (double)fs;
 		if (ratio != 1.0)
 		{
-			int compressedLen = (int)ceil(frameCount * ratio);
+			/* [PATCHED-AuraDSP P-076] 目标采样率/文件帧数任意：先限幅再转 int。 */
+			double compLenD = ceil((double)frameCount * ratio);
+			int compressedLen;
+			if (!isfinite(ratio) || ratio <= 0.0 || !isfinite(compLenD) ||
+				compLenD < 1.0 || compLenD > 67108864.0 ||
+				compLenD * (double)channels > 67108864.0)
+			{
+				free(signal);
+				return -1;
+			}
+			compressedLen = (int)compLenD;
 			float *tmpBuf = (float*)malloc(compressedLen * channels * sizeof(float));
+			/* [PATCHED-AuraDSP P-080] 重采样目标缓冲判空 */
+			if (!tmpBuf)
+			{
+				free(signal);
+				return -1;
+			}
 			memset(tmpBuf, 0, compressedLen * channels * sizeof(float));
 			JamesDSPOfflineResampling(signal, tmpBuf, frameCount, compressedLen, channels, ratio);
 			frameCount = compressedLen;
@@ -4181,8 +5121,21 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeFile(void *opaque, INT_PTR num_param,
 	}
 	else
 		*parms[2] = (float)fs;
-	uint32_t channel1BasePointer = (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	frameCount = (frameCount + channel1BasePointer) > NSEEL_RAM_ITEMSPERBLOCK ? (NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer) : frameCount;
+	/* [PATCHED-AuraDSP P-076] base 必须落池；base>=池长时 (池长-base)
+	 * 会无符号下溢成巨量 frameCount，先按 64 位比较钳到剩余空间。 */
+	uint32_t channel1BasePointer;
+	{
+		double baseD = (double)*parms[4] + (double)NSEEL_CLOSEFACTOR;
+		if (!blocks || num_param < 5 || !isfinite(baseD) || baseD < 0.0 ||
+			baseD >= (double)NSEEL_RAM_ITEMSPERBLOCK)
+		{
+			free(signal);
+			return -1;
+		}
+		channel1BasePointer = (uint32_t)baseD;
+	}
+	if (frameCount > (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer))
+		frameCount = (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer);
 	*parms[1] = (float)channels;
 	*parms[3] = (float)frameCount;
 	if ((num_param - 4) < (int32_t)channels)
@@ -4191,6 +5144,11 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeFile(void *opaque, INT_PTR num_param,
 		return -1;
 	}
 	float **ptr = (float**)malloc(channels * sizeof(float*));
+	if (!ptr)
+	{
+		free(signal);
+		return -1;
+	}
 	ptr[0] = __NSEEL_RAMAlloc(blocks, (uint64_t)channel1BasePointer);
 	uint64_t pointer = channel1BasePointer;
 	uint64_t count = pointer;
@@ -4227,13 +5185,36 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeMemory(void *opaque, INT_PTR num_para
 	uint64_t frameCount;
 	float *signal = drwav_open_memory_and_read_pcm_frames_f32(memoryBlk, actualSize, &channels, &fs, &frameCount, 0);
 	float targetFs = *parms[2];
+	/* [PATCHED-AuraDSP P-076] 解码器返回的通道/采样率是外部文件输入：
+	 * 通道数上限、fs=0（比率除零）与解码失败先拒绝。 */
+	if (!signal || channels == 0 || channels > 64 || fs == 0)
+	{
+		free(signal);
+		return -1;
+	}
 	if (targetFs > FLT_EPSILON)
 	{
 		double ratio = targetFs / (double)fs;
 		if (ratio != 1.0)
 		{
-			int compressedLen = (int)ceil(frameCount * ratio);
+			/* [PATCHED-AuraDSP P-076] 目标采样率/文件帧数任意：先限幅再转 int。 */
+			double compLenD = ceil((double)frameCount * ratio);
+			int compressedLen;
+			if (!isfinite(ratio) || ratio <= 0.0 || !isfinite(compLenD) ||
+				compLenD < 1.0 || compLenD > 67108864.0 ||
+				compLenD * (double)channels > 67108864.0)
+			{
+				free(signal);
+				return -1;
+			}
+			compressedLen = (int)compLenD;
 			float *tmpBuf = (float*)malloc(compressedLen * channels * sizeof(float));
+			/* [PATCHED-AuraDSP P-080] 重采样目标缓冲判空 */
+			if (!tmpBuf)
+			{
+				free(signal);
+				return -1;
+			}
 			memset(tmpBuf, 0, compressedLen * channels * sizeof(float));
 			JamesDSPOfflineResampling(signal, tmpBuf, frameCount, compressedLen, channels, ratio);
 			frameCount = compressedLen;
@@ -4244,8 +5225,21 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeMemory(void *opaque, INT_PTR num_para
 	else
 		*parms[2] = (float)fs;
 	free(memoryBlk);
-	uint32_t channel1BasePointer = (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
-	frameCount = (frameCount + channel1BasePointer) > NSEEL_RAM_ITEMSPERBLOCK ? (NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer) : frameCount;
+	/* [PATCHED-AuraDSP P-076] base 必须落池；base>=池长时 (池长-base)
+	 * 会无符号下溢成巨量 frameCount，先按 64 位比较钳到剩余空间。 */
+	uint32_t channel1BasePointer;
+	{
+		double baseD = (double)*parms[4] + (double)NSEEL_CLOSEFACTOR;
+		if (!blocks || num_param < 5 || !isfinite(baseD) || baseD < 0.0 ||
+			baseD >= (double)NSEEL_RAM_ITEMSPERBLOCK)
+		{
+			free(signal);
+			return -1;
+		}
+		channel1BasePointer = (uint32_t)baseD;
+	}
+	if (frameCount > (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer))
+		frameCount = (uint64_t)(NSEEL_RAM_ITEMSPERBLOCK - channel1BasePointer);
 	*parms[1] = (float)channels;
 	*parms[3] = (float)frameCount;
 	if ((num_param - 4) < (int32_t)channels)
@@ -4254,6 +5248,11 @@ static float NSEEL_CGEN_CALL _eel_wavDecodeMemory(void *opaque, INT_PTR num_para
 		return -1;
 	}
 	float **ptr = (float**)malloc(channels * sizeof(float*));
+	if (!ptr)
+	{
+		free(signal);
+		return -1;
+	}
 	ptr[0] = __NSEEL_RAMAlloc(blocks, (uint64_t)channel1BasePointer);
 	uint64_t pointer = channel1BasePointer;
 	uint64_t count = pointer;
@@ -4288,6 +5287,14 @@ unsigned int peakfinder(unsigned int elements, const float *input, float sel, un
 	unsigned int *ind = (unsigned int*)malloc((eleMinus2 < 4 ? 4 : eleMinus2) * sizeof(unsigned int));
 	float *b_x = (float*)malloc((eleMinus1 < 4 ? 4 : eleMinus1) * sizeof(float));
 	unsigned int *peakLoc = (unsigned int*)malloc((eleMinus2 < 4 ? 4 : eleMinus2) * sizeof(unsigned int));
+	/* [PATCHED-AuraDSP P-076] 三处分配判空。 */
+	if (!ind || !b_x || !peakLoc)
+	{
+		free(ind);
+		free(b_x);
+		free(peakLoc);
+		return 0;
+	}
 	// Adjust threshold according to extrema
 	i = 1;
 	k = 0;
@@ -4477,41 +5484,99 @@ unsigned int peakfinder(unsigned int elements, const float *input, float sel, un
 static float NSEEL_CGEN_CALL _eel_peakFinder(void *opaque, INT_PTR num_param, float **parms)
 {
 	/* [PATCHED-AuraDSP P-059] 峰值查找会分配并执行无界数值循环。 */
+	/* [PATCHED-AuraDSP P-076] input/output 各 n 元素整段落池；n<2 会令
+	 * peakfinder 的 elements-1/elements-2 无符号下溢。 */
 	if (aura_eel_matrix_rt_guard_reject())
 		return EEL_MATRIX_RT_FORBIDDEN;
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	float *input = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[0] + NSEEL_CLOSEFACTOR));
-	float *output = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[4] + NSEEL_CLOSEFACTOR));
-	uint32_t n = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	float sel = *parms[2];
-	uint32_t maximaMinima = (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	return (float)peakfinder(n, input, sel, maximaMinima, output);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t inOffs, outOffs;
+	int64_t n64;
+	uint32_t n;
+	float *input, *output;
+	if (!blocks || num_param < 5 || !parms ||
+		!_eel_gmem_offs(*parms[0], &inOffs) || !_eel_gmem_offs(*parms[4], &outOffs) ||
+		!_eel_gmem_len(*parms[1], &n64) || n64 < 2 || n64 > (int64_t)INT32_MAX ||
+		!_eel_gmem_fits(inOffs, n64) || !_eel_gmem_fits(outOffs, n64))
+		return 0;
+	n = (uint32_t)n64;
+	input = __NSEEL_RAMAlloc(blocks, (uint64_t)inOffs);
+	output = __NSEEL_RAMAlloc(blocks, (uint64_t)outOffs);
+	return (float)peakfinder(n, input, *parms[2], (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR), output);
+}
+/* [PATCHED-AuraDSP P-076] WAV 导出的公共门卫：通道数/采样率/帧数/
+ * 每通道 gmem 跨度全部校验；总样本数受池大小约束，避免外部脚本
+ * 以超大帧数触发巨量分配或池外读。 */
+static int _eel_wav_guard(float *blocks, float **parms, INT_PTR num_param,
+	uint32_t *channels_out, uint32_t *fs_out, uint32_t *frames_out, uint32_t *offs)
+{
+	int64_t ch, fc;
+	double fs;
+	if (!blocks || !parms || !channels_out || !fs_out || !frames_out || !offs ||
+		num_param < 5)
+		return 0;
+	if (!_eel_gmem_len(*parms[1], &ch) || ch < 1 || ch > 64)
+		return 0;
+	if (!isfinite((double)*parms[2]))
+		return 0;
+	fs = (double)*parms[2] + (double)NSEEL_CLOSEFACTOR;
+	if (fs <= 0.0 || fs > 768000.0)
+		return 0;
+	if (!_eel_gmem_len(*parms[3], &fc) || fc < 1 ||
+		fc > (int64_t)NSEEL_RAM_ITEMSPERBLOCK)
+		return 0;
+	if ((int64_t)num_param - 4 < ch || ch * fc > (int64_t)NSEEL_RAM_ITEMSPERBLOCK)
+		return 0;
+	for (int64_t i = 0; i < ch; i++)
+	{
+		uint32_t off;
+		if (!_eel_gmem_offs(*parms[i + 4], &off) || !_eel_gmem_fits(off, fc))
+			return 0;
+		offs[i] = off;
+	}
+	*channels_out = (uint32_t)ch;
+	*fs_out = (uint32_t)fs;
+	*frames_out = (uint32_t)fc;
+	return 1;
 }
 static float NSEEL_CGEN_CALL _eel_writeWavFile(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	const char *filename = (const char*)GetStringForIndex(c->region_context, *parms[0], 0);
-	uint32_t channels = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	uint32_t fs = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	uint64_t frameCount = (uint64_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	if ((num_param - 4) < (int32_t)channels)
-		return -1;
-	float *signal = (float*)malloc((size_t)(channels * frameCount * sizeof(float)));
-	float **ptr = (float**)malloc(channels * sizeof(float*));
-	for (uint32_t i = 0; i < channels; i++)
-		ptr[i] = __NSEEL_RAMAlloc(blocks, (uint64_t)(uint32_t)(*parms[i + 4] + NSEEL_CLOSEFACTOR));
-	channel_join(ptr, channels, signal, frameCount);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	const char *filename;
+	uint32_t channels, fs, frames, offs[64];
+	float *signal;
+	float **ptr;
 	drwav pWav;
 	drwav_data_format format;
+	if (!_eel_wav_guard(blocks, parms, num_param, &channels, &fs, &frames, offs))
+		return 0;
+	filename = (const char*)GetStringForIndex(c->region_context, *parms[0], 0);
+	if (!filename)
+		return 0;
+	signal = (float*)malloc((size_t)channels * frames * sizeof(float));
+	ptr = (float**)malloc(channels * sizeof(float*));
+	if (!signal || !ptr)
+	{
+		free(signal);
+		free(ptr);
+		return 0;
+	}
+	for (uint32_t i = 0; i < channels; i++)
+		ptr[i] = __NSEEL_RAMAlloc(blocks, (uint64_t)offs[i]);
+	channel_join(ptr, channels, signal, frames);
 	format.container = drwav_container_riff;
 	format.format = DR_WAVE_FORMAT_IEEE_FLOAT;
-	format.channels = channels;
+	format.channels = (drwav_uint16)channels;
 	format.sampleRate = fs;
 	format.bitsPerSample = 32;
-	uint32_t fail = drwav_init_file_write(&pWav, filename, &format, 0);
-	drwav_uint64 framesWritten = drwav_write_pcm_frames(&pWav, frameCount, signal);
+	if (!drwav_init_file_write(&pWav, filename, &format, 0))
+	{
+		free(signal);
+		free(ptr);
+		return -1;
+	}
+	drwav_write_pcm_frames(&pWav, frames, signal);
 	drwav_uninit(&pWav);
 	free(signal);
 	free(ptr);
@@ -4520,37 +5585,52 @@ static float NSEEL_CGEN_CALL _eel_writeWavFile(void *opaque, INT_PTR num_param, 
 static float NSEEL_CGEN_CALL _eel_writeWavMemory(void *opaque, INT_PTR num_param, float **parms)
 {
 	compileContext *c = (compileContext*)opaque;
-	float *blocks = EEL_RAM(c);
-	s_str *dest = (s_str*)GetStringForIndex(c->region_context, *parms[0], 1);
-	uint32_t channels = (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
-	uint32_t fs = (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	uint64_t frameCount = (uint64_t)(*parms[3] + NSEEL_CLOSEFACTOR);
-	if ((num_param - 4) < (int32_t)channels)
-		return -1;
-	float *signal = (float*)malloc((size_t)(channels * frameCount * sizeof(float)));
-	float **ptr = (float**)malloc(channels * sizeof(float*));
-	for (uint32_t i = 0; i < channels; i++)
-		ptr[i] = __NSEEL_RAMAlloc(blocks, (uint64_t)(uint32_t)(*parms[i + 4] + NSEEL_CLOSEFACTOR));
-	channel_join(ptr, channels, signal, frameCount);
-	free(ptr);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	s_str *dest;
+	uint32_t channels, fs, frames, offs[64];
+	float *signal;
+	float **ptr;
 	drwav pWav;
 	drwav_data_format format;
+	size_t blkSize = 0;
+	void *memoryBlk = NULL;
+	if (!_eel_wav_guard(blocks, parms, num_param, &channels, &fs, &frames, offs))
+		return 0;
+	dest = (s_str*)GetStringForIndex(c->region_context, *parms[0], 1);
+	if (!dest)
+		return 0;
+	signal = (float*)malloc((size_t)channels * frames * sizeof(float));
+	ptr = (float**)malloc(channels * sizeof(float*));
+	if (!signal || !ptr)
+	{
+		free(signal);
+		free(ptr);
+		return 0;
+	}
+	for (uint32_t i = 0; i < channels; i++)
+		ptr[i] = __NSEEL_RAMAlloc(blocks, (uint64_t)offs[i]);
+	channel_join(ptr, channels, signal, frames);
+	free(ptr);
 	format.container = drwav_container_riff;
 	format.format = DR_WAVE_FORMAT_IEEE_FLOAT;
-	format.channels = channels;
+	format.channels = (drwav_uint16)channels;
 	format.sampleRate = fs;
 	format.bitsPerSample = 32;
-	size_t blkSize;
-	void *memoryBlk;
-	uint32_t fail = drwav_init_memory_write(&pWav, &memoryBlk, &blkSize, &format, 0);
-	drwav_uint64 framesWritten = drwav_write_pcm_frames(&pWav, frameCount, signal);
+	if (!drwav_init_memory_write(&pWav, &memoryBlk, &blkSize, &format, 0))
+	{
+		free(signal);
+		free(memoryBlk);
+		return -1;
+	}
+	drwav_write_pcm_frames(&pWav, frames, signal);
 	drwav_uninit(&pWav);
 	free(signal);
-	size_t outLen;
+	size_t outLen = 0;
 	unsigned char *base64String = base64_encode((unsigned char*)memoryBlk, blkSize, &outLen);
 	free(memoryBlk);
-	if (dest)
-		s_str_destroy(dest);
+	if (!base64String)
+		return 0;
+	s_str_destroy(dest);
 	*dest = s_str_create_from_c_str(base64String);
 	free(base64String);
 	return 1;
@@ -4586,12 +5666,26 @@ static float NSEEL_CGEN_CALL _eel_listSystemVariable(void *opaque, INT_PTR num_p
 static float NSEEL_CGEN_CALL _eel_linspace(void *opaque, INT_PTR num_param, float **parms)
 {
 	/* [PATCHED-AuraDSP P-059] 向量生成循环只允许在 @init 预计算。 */
+	/* [PATCHED-AuraDSP P-076] n/偏移落池；n=1 单独处理，避免除零。 */
 	if (aura_eel_matrix_rt_guard_reject())
 		return EEL_MATRIX_RT_FORBIDDEN;
 	compileContext *c = (compileContext*)opaque;
-	float *vec = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR));
-	int32_t n = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
-	float d = (*parms[1] - *parms[0]) / (float)(n - 1);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t offs;
+	int32_t n;
+	float *vec;
+	float d;
+	if (!blocks || num_param < 4 || !parms ||
+		!_eel_gmem_offs(*parms[3], &offs) || !_eel_gmem_field_i32(*parms[2], &n) ||
+		n < 1 || !_eel_gmem_fits(offs, n))
+		return 0;
+	vec = __NSEEL_RAMAlloc(blocks, (uint64_t)offs);
+	if (n == 1)
+	{
+		vec[0] = *parms[0];
+		return 0;
+	}
+	d = (*parms[1] - *parms[0]) / (float)(n - 1);
 	for (int32_t i = 0; i < n; i++)
 		vec[i] = *parms[0] + i * d;
 	return 0;
@@ -4639,10 +5733,23 @@ size_t fast_upper_bound4(float *vec, size_t n, float *value)
 }
 static float _eel_lerp(void *opaque, INT_PTR num_param, float **parms)
 {
+	/* [PATCHED-AuraDSP P-076] x/y 各 pts 元素整段落池；pts<2 会访问
+	 * x[-1]/x[1] 等越界索引，必须拒绝。 */
 	compileContext *c = (compileContext*)opaque;
-	float *x = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[1] + NSEEL_CLOSEFACTOR));
-	float *y = __NSEEL_RAMAlloc(EEL_RAM(c), (uint32_t)(*parms[2] + NSEEL_CLOSEFACTOR));
-	uint32_t pts = (uint32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
+	float *blocks = c ? EEL_RAM(c) : NULL;
+	uint32_t xOffs, yOffs;
+	int64_t pts64;
+	uint32_t pts;
+	float *x, *y;
+	if (!blocks || num_param < 4 || !parms ||
+		!_eel_gmem_offs(*parms[1], &xOffs) || !_eel_gmem_offs(*parms[2], &yOffs) ||
+		!_eel_gmem_len(*parms[3], &pts64) || pts64 < 2 ||
+		pts64 > (int64_t)INT32_MAX || !_eel_gmem_fits(xOffs, pts64) ||
+		!_eel_gmem_fits(yOffs, pts64))
+		return 0.0f;
+	pts = (uint32_t)pts64;
+	x = __NSEEL_RAMAlloc(blocks, (uint64_t)xOffs);
+	y = __NSEEL_RAMAlloc(blocks, (uint64_t)yOffs);
 	if (*parms[0] == x[0])
 		return y[0];
 	if (*parms[0] == x[pts - 1])
@@ -8019,7 +9126,15 @@ void NSEEL_init_memRegion(NSEEL_VMCTX _ctx)
 	{
 		compileContext *ctx = (compileContext*)_ctx;
 		ctx->region_context = (eel_builtin_memRegion*)malloc(sizeof(eel_builtin_memRegion));
-		InitRegion_context(ctx->region_context);
+		if (!ctx->region_context)
+			return;
+		/* [PATCHED-AuraDSP P-080] 槽表初始化失败即丢弃 region_context，
+		 * VM 由 NSEEL_VM_alloc 判空后整体回收。 */
+		if (InitRegion_context(ctx->region_context) < 0)
+		{
+			free(ctx->region_context);
+			ctx->region_context = NULL;
+		}
 	}
 }
 /* [PATCHED-AuraDSP P-045 2026-10-31] gmem 区：64MB 只保留地址空间，首次访问按页提交
@@ -8043,6 +9158,12 @@ NSEEL_VMCTX NSEEL_VM_alloc() // return a handle
 		ctx->scanner = ctx;
 		ctx->onString = addStringCallback;
 		NSEEL_init_memRegion((NSEEL_VMCTX)ctx);
+		/* [PATCHED-AuraDSP P-080] region 槽表建不起来时整台 VM 不可用 */
+		if (!ctx->region_context)
+		{
+			free(ctx);
+			return NULL;
+		}
 	}
 	return ctx;
 }

@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "The current output path supports up to {count} channels (limited by the endpoint/device format); higher settings won't take effect.",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "Connection",
   "setConnActive": "Connected",
   "setConnIdle": "Not connected (waiting for Voicemeeter)",
@@ -605,6 +613,7 @@
   "linuxNotePulseUnavailable": "The PulseAudio service is unavailable. Make sure the system audio service is running, then pick the mode again.",
   "linuxNoteCaptureLost": "Capture stopped: the device or audio service went away, so it's silent now. Picking the mode again restores it.",
   "linuxFeedbackWarning": "Careful: the system default output is auradsp_virtual itself, so sound will loop back and squeal. Set the default output back to a real device in your system sound settings.",
+  "linuxAlsaLoopbackWarning": "Careful: the ALSA output device is default, which follows the system default output — and that is auradsp_virtual itself. Processed sound loops back into the virtual sink and is captured again (levels stay up even after playback is paused). Use Edit above and set the ALSA output device to a real sound card (e.g. plughw:1,0).",
   "linuxOutputToVirtualHint": "Note: the system default output is auradsp_virtual right now, so processed sound goes into the virtual device and you won't hear it here. Set it back to a real device in your system sound settings.",
   "linuxOutputSink": "Output device",
   "linuxOutputSinkDefault": "Follow system default",
@@ -1700,6 +1709,9 @@
   "plugScanDirsBuiltinHint": "Folder shipped with the app; created automatically and cannot be removed",
   "plugScanDirsRemove": "Remove this folder",
   "plugFormatSoon": "Scanning and hosting for this format will arrive in a later release",
+  "pluginProbeTimeoutTitle": "Plugin pre-check timed out",
+  "pluginProbeTimeoutBody": "This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)",
+  "pluginProbeTimeoutRetry": "Try anyway",
   "liveprogFontReset": "click to reset",
   "presetDeleteTitle": "Delete preset",
   "presetDeleteBody": "Delete this preset? This cannot be undone.",
