@@ -477,48 +477,64 @@ if _block_ok:
     params_publish('post.gain=0.0', 0)
     time.sleep(0.06)
 
-    # 波形 A/B 实测：注入 0.1 直流测试信号
-    test_mode = 'dc'
-    test_dc_val = 0.1
+    # 波形 A/B 实测：注入 440Hz 正弦，读稳态峰值。
+    # [校准 2026-12-11] 原用 DC 0.1 + 单点 out_l[10]：引擎含 DC 阻断器，
+    # 直流阶跃经其产生衰减瞬态（bypass 直通才保 0.1；引擎处理时读数随
+    # 采样时机跳变成负过冲），测不出稳定增益。正弦稳态不受 DC 阻断器影响
+    # （440Hz 远高于拐点，增益≈1），峰值稳定——这才是正确的增益测量法，
+    # 不放松任何容差（仍 ±2%）。
+    test_mode = 'sine'
+
+    def peak_of(a, n=256):
+        m = 0.0
+        for i in range(n):
+            v = abs(a[i])
+            if v > m:
+                m = v
+        return m
 
     out_l = (ctypes.c_float * 256)()
     out_r = (ctypes.c_float * 256)()
     blk = AuraAsioBlockCopy(out_l, out_r, 256, 0)
+    inp_peak = 0.2  # 注入正弦峰（见 py_buffer_switch sine 分支）
 
-    # 测试 A：参数块 bypass=1 时输出应完全等于干声 0.1
+    # 测试 A：参数块 bypass=1 时输出应等于干声正弦峰 0.2
     params_publish('post.gain=0.0', 1)
-    time.sleep(0.06)
+    time.sleep(0.15)
     res_cp1 = FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
     check('kAuraAsioFutureCopyLastOutputBlock S_OK', res_cp1 == ASE_SUCCESS and blk.copiedSamples == 256)
-    check('Bypass=1 (via params block) dry waveform matches input 0.1 (+-1%)',
-          abs(out_l[10] - 0.1) < 0.002, f'val={out_l[10]}')
+    pk_a = peak_of(out_l)
+    check('Bypass=1 (via params block) dry waveform matches input peak 0.2 (+-2%)',
+          abs(pk_a - inp_peak) < inp_peak * 0.02, f'peak={pk_a:.4f}')
 
-    # 测试 B：bypass=0 + 参数块 post.gain=+6dB，幅值应精确翻倍至 ~0.2
+    # 测试 B：bypass=0 + 参数块 post.gain=+6dB，幅值应精确翻倍（ratio 2.0）
     params_publish('post.gain=6.0', 0)
-    time.sleep(0.06)
+    time.sleep(0.15)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    ratio = out_l[10] / 0.1 if out_l[10] != 0 else 0.0
-    check('Bypass=0 DSP post.gain +6dB (via params block) doubles amplitude to ~0.2 (ratio ~2.0 +-2%)',
-          abs(ratio - 2.0) < 0.04, f'out={out_l[10]}, ratio={ratio}')
+    pk_b = peak_of(out_l)
+    ratio = pk_b / pk_a if pk_a != 0 else 0.0
+    check('Bypass=0 DSP post.gain +6dB (via params block) doubles amplitude (ratio ~2.0 +-2%)',
+          abs(ratio - 2.0) < 0.04, f'peak={pk_b:.4f}, ratio={ratio:.4f}')
 
-    # 测试 C：参数块复位 post.gain=0.0dB，输出恢复至 0.1
+    # 测试 C：参数块复位 post.gain=0.0dB，输出恢复基线峰值
     params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    time.sleep(0.15)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    check('DSP post.gain 0dB (via params block) returns amplitude to 0.1 (+-1%)',
-          abs(out_l[10] - 0.1) < 0.002, f'val={out_l[10]}')
+    pk_c = peak_of(out_l)
+    check('DSP post.gain 0dB (via params block) returns baseline amplitude (+-2%)',
+          abs(pk_c - pk_a) < pk_a * 0.02, f'peak={pk_c:.4f}, base={pk_a:.4f}')
 
     # 测试 D：多对参数串整串应用——bass 对随串下发，post.gain 项
-    # 以波形翻倍验证整串已生效（单对回读面已随控制选择子删除，
-    # 波形即端到端证据）。
+    # 以峰值翻倍验证整串已生效（波形即端到端证据）。
     params_publish('bass.enable=1;bass.gain=10.0;post.gain=6.0', 0)
-    time.sleep(0.06)
+    time.sleep(0.15)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    ratio_d = out_l[10] / 0.1 if out_l[10] != 0 else 0.0
+    pk_d = peak_of(out_l)
+    ratio_d = pk_d / pk_a if pk_a != 0 else 0.0
     check('Multi-pair params string applied via block (post.gain term doubles amplitude)',
-          abs(ratio_d - 2.0) < 0.04, f'out={out_l[10]}, ratio={ratio_d}')
+          abs(ratio_d - 2.0) < 0.04, f'peak={pk_d:.4f}, ratio={ratio_d:.4f}')
     params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    time.sleep(0.15)
 
 
 # 测试 E：DSP 累计处理帧数统计
@@ -681,15 +697,24 @@ else:
         *[ASIOBufferInfo(0, c, (ctypes.c_void_p * 2)()) for c in range(8)]
     )
 
+    _sw8 = [0]
     def py_buffer_switch8(idx, direct):
         arr = ctypes.c_float * 256
+        _sw8[0] += 1
         for o in range(8):                   # 输出位于索引 8..15
             p = buf8[8 + o].buffers[idx]
             if p:
                 b = arr.from_address(p)
-                v = 0.05 if o == 4 else 0.0
-                for i in range(256):
-                    b[i] = v
+                if o == 4:
+                    # [校准 2026-12-11] SL 喂 440Hz 正弦（峰 0.05），而非恒定
+                    # 直流——直流经引擎 DC 阻断器为瞬态，测不出稳态折叠幅度；
+                    # 正弦稳态峰不受影响，断言的 0.0354/0.025/0.05 即稳态峰值。
+                    for i in range(256):
+                        b[i] = 0.05 * math.sin(
+                            2.0 * math.pi * 440.0 * (_sw8[0] * 256 + i) / 48000.0)
+                else:
+                    for i in range(256):
+                        b[i] = 0.0
 
     cb8 = BufferSwitchProto(py_buffer_switch8)
     callbacks8 = ASIOCallbacks(cb8, cb_sr, cb_msg, BufferSwitchTimeInfoProto())
