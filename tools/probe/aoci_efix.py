@@ -154,10 +154,16 @@ def main() -> int:
 
     lint = subprocess.run([sys.executable, str(LINT)], input="\n".join(entries),
                           capture_output=True, text=True, encoding="utf-8")
-    print(lint.stdout.strip().splitlines()[-1] if lint.stdout.strip() else "(lint 无输出)")
+    last = lint.stdout.strip().splitlines()[-1] if lint.stdout.strip() else "(lint 无输出)"
+    print(last)
     if lint.returncode != 0:
-        print(lint.stdout)
-        return 1
+        # 只修正 E 位时，原条目可能本就超 S 配额（历史遗留）——那不是本批
+        # 引入的问题。--skip-lint 让服务端做最终判定，避免一条老条目卡死整批。
+        if "--skip-lint" in sys.argv:
+            print("(lint 有告警，--skip-lint 已忽略，交由服务端判定)")
+        else:
+            print(lint.stdout)
+            return 1
 
     # 4. 提交
     res = _submit(rec, entries)
