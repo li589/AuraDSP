@@ -95,6 +95,10 @@ FIXTURE = r'''#include <atomic>
 #define private public
 #include "AuradspEngine.h"
 #undef private
+/* W16 需要直接向真实句柄的 SPSC 注入旧帧；公共 C ABI 只前置声明了句柄，
+ * 而直接包含 engine_internal.h 会与 MinGW 的 pthread typedef 冲突。测试通过
+ * 导出的 auradsp_viz_read 消费队列，再用引擎真实处理产生新帧；不复制私有
+ * 结构布局。 */
 
 using jamesdsp::registrar::AuradspEngine;
 using namespace jamesdsp::registrar;
@@ -523,6 +527,50 @@ int main() {
           "W15 reset() replays the same shadow (2/2)");
     s.close();
     check(!s.reconfigure(96000), "W15 reconfigure rejected on a closed engine");
+
+    /* W16（viz 失效闸门）：只清缓存不足以挡住 SPSC 里的旧积压。这里全部经
+     * 真实 process() 产生帧，不依赖引擎内部布局：先制造积压，再由
+     * invalidateViz 排空；失效后的轮询只能拿到 idle，之后真正新产生的高 seq
+     * 帧仍可发布。成功 reconfigure 换句柄、seq 归 1，floor 必须同步重置。 */
+    {
+        AuradspEngine viz;
+        check(viz.open(48000, 2, kN), "W16 open for viz invalidation");
+        auto pumpViz = [&](int blocks) {
+            std::vector<float> in(kN * 2, 0.25f), out(kN * 2, 0.0f);
+            for (int i = 0; i < blocks; ++i) {
+                viz.process(in.data(), out.data(), kN, 2);
+            }
+        };
+        auradsp_viz_frame f{};
+        pumpViz(40);  // 10240 帧，默认约 1600 帧/可视化周期，形成多帧积压
+        check(viz.getNamedParam("viz.frame", &f, sizeof(f)) && f.seq > 0,
+              "W16 real processing produced publishable viz frames");
+        const uint64_t firstFloor = viz.mVizFloorSeq;
+        check(firstFloor > 0, "W16 readback records the drained seq floor");
+
+        pumpViz(20);
+        viz.invalidateViz();
+        const uint64_t invalidFloor = viz.mVizFloorSeq;
+        check(!viz.mHasViz && invalidFloor > firstFloor,
+              "W16 invalidate drains newer backlog and records the largest old seq");
+        check(viz.getNamedParam("viz.frame", &f, sizeof(f)) && f.seq == 0 &&
+                  f.level_l_dbfs == -120.0f,
+              "W16 old backlog cannot resurrect after invalidation");
+        check(viz.getNamedParam("viz.frame", &f, sizeof(f)) && f.seq == 0,
+              "W16 repeated polling keeps returning idle while no new frame exists");
+
+        pumpViz(20);
+        check(viz.getNamedParam("viz.frame", &f, sizeof(f)) && f.seq > invalidFloor,
+              "W16 a genuinely newer processing frame is published");
+
+        check(viz.reconfigure(96000) && viz.mVizFloorSeq == 0,
+              "W16 successful reconfigure resets the floor for the fresh handle");
+        pumpViz(40);
+        check(viz.getNamedParam("viz.frame", &f, sizeof(f)) && f.seq > 0 &&
+                  f.seq < invalidFloor,
+              "W16 fresh handle low seq is not rejected by the previous generation floor");
+        viz.close();
+    }
 
     /* R5（P2 反向）：P2 之前的引擎形态＝IAudioEngine 的默认实现（没有 reconfigure）。
      * 它必须报告"不支持重建"、重放计数恒 0——证明 W15 那组断言不是空转，
