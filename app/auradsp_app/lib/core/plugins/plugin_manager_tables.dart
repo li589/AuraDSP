@@ -330,7 +330,7 @@ extension PluginManagerTables on PluginManager {
     );
     _lastError =
         '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
-        '如需重新尝试，请在设置中清空隔离名单。';
+        '再次点击「载入」将强制尝试一次（可能再次崩溃）。';
     _notify();
   }
 
@@ -444,6 +444,9 @@ extension PluginManagerTables on PluginManager {
         final st = getSlotStatus(s);
         final cur = st.plugin;
         if (cur == null || !_samePluginSource(cur.path, path)) continue;
+        // 同一路径可能是一包多插件：只补本次实际加载的条目。别的槽若已挂
+        // 同包的另一条，不能被 loadedId 覆盖，否则会话保存会记错插件。
+        if (cur.id.isNotEmpty && cur.id != loadedId) continue;
         final match = metas.where((m) => m.id == loadedId);
         if (match.isEmpty) continue;
         _slotStatuses[s] = PluginHostStatus.fromJson({
@@ -536,7 +539,8 @@ extension PluginManagerTables on PluginManager {
     if (_journalBeatTimer != null) return;
     _journalBeatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       var anyOwn = false;
-      anyOwn = _beatJournalFile(PluginManager._loadJournalFile().path) || anyOwn;
+      anyOwn =
+          _beatJournalFile(PluginManager._loadJournalFile().path) || anyOwn;
       anyOwn =
           _beatJournalFile(PluginManager._editorJournalFile().path) || anyOwn;
       anyOwn =
