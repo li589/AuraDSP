@@ -12,15 +12,20 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/nav.dart';
+import 'package:auradsp_app/features/chain_page.dart';
+import 'package:auradsp_app/features/effects_page.dart';
+import 'package:auradsp_app/features/liveprog_page.dart';
+import 'package:auradsp_app/features/plugins_page.dart';
+import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 被测页面标识。录制时的 `section` 决定用哪个页面，缺省回落到插件页。
-enum AuraTestPage { plugins, effects }
+/// 被测页面标识。settings 不是 AppPage：它由顶栏按钮以对话框打开。
+enum AuraTestPage { plugins, effects, liveprog, chain, settings }
 
-/// 把被测应用铺到指定视口与 dpr，并等待稳定。
+/// 把被测应用铺到指定视口与 dpr，只在场景开始时调用一次。
 ///
 /// [size] 是**逻辑**像素。Flutter 测试的 `physicalSize` 是物理像素，
 /// 因此按 dpr 换算——与录制时 §5.1 的换算口径保持一致。
@@ -44,13 +49,8 @@ Future<AppModel> pumpAuraApp(
 
   final m = model ?? AppModel(testing: true);
   addTearDown(m.dispose);
-  // 效果器页按分类**单选过滤**（一次只渲染一类卡片）。录制跨多个分类时，
-  // 不设分类会让不在当前类里的控件整个不渲染，find.byKey 必然找不到。
-  if (effectsCategory != null) {
-    m.setEffectsCategory(effectsCategory);
-  }
   // AppShell 的 _page 初始固定是 home，不读 visiblePage。因此先装外壳，
-  // 再点一次导航到目标页——这也更贴近真实使用（录制时用户也是点进去的）。
+  // 再由 ensureAuraTestPage 点导航到目标页。
   await tester.pumpWidget(
     MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -62,27 +62,123 @@ Future<AppModel> pumpAuraApp(
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
-
-  if (m.visiblePage.value != _pageOf(page)) {
-    // 宽窗走侧栏，窄窗走底栏：两侧的 key 前缀不同。
-    final narrow = size.width < 600;
-    final key = narrow
-        ? 'shell.nav.${_pageOf(page).name}'
-        : 'shell.railNav.${_pageOf(page).name}';
-    final nav = find.byKey(ValueKey<String>(key));
-    if (nav.evaluate().isNotEmpty) {
-      await tester.tap(nav);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-    }
-  }
+  await ensureAuraTestPage(
+    tester,
+    m,
+    page: page,
+    effectsCategory: effectsCategory,
+  );
   return m;
 }
 
+/// 完整 switch；settings 没有对应的 AppPage，必须走对话框分支。
 AppPage _pageOf(AuraTestPage p) => switch (p) {
   AuraTestPage.plugins => AppPage.plugins,
   AuraTestPage.effects => AppPage.effects,
+  AuraTestPage.liveprog => AppPage.liveprog,
+  AuraTestPage.chain => AppPage.chain,
+  AuraTestPage.settings => throw ArgumentError.value(
+    p,
+    'page',
+    'settings 是对话框而非 AppPage，请使用 ensureAuraTestPage',
+  ),
 };
+
+Type _pageTypeOf(AuraTestPage p) => switch (p) {
+  AuraTestPage.plugins => PluginsPage,
+  AuraTestPage.effects => EffectsPage,
+  AuraTestPage.liveprog => LiveprogPage,
+  AuraTestPage.chain => ChainPage,
+  AuraTestPage.settings => SettingsPage,
+};
+
+/// 在同一个 App 内切换到步骤所需页面，并设置效果器分类。
+///
+/// 不重建 AppModel、不重复注册 tearDown，因此前序步骤打开的开关等状态会
+/// 保留。导航全部使用生产代码已有的稳定 ValueKey；入口不存在时显式失败，
+/// 绝不静默停在原页让后续 finder 给出误导性的“控件不存在”。
+Future<void> ensureAuraTestPage(
+  WidgetTester tester,
+  AppModel model, {
+  required AuraTestPage page,
+  String? effectsCategory,
+}) async {
+  // 分类是纯视图过滤；即使目标不是 effects 也允许按步骤值预设，返回 effects
+  // 时即为正确状态。null 表示该步骤不指定分类，保持前序选择。
+  if (effectsCategory != null && model.effectsCategory != effectsCategory) {
+    model.setEffectsCategory(effectsCategory);
+  }
+
+  if (page == AuraTestPage.settings) {
+    if (find.byType(SettingsPage).evaluate().isEmpty) {
+      final action = find.byKey(
+        const ValueKey<String>('shell.topAction.settings'),
+      );
+      expect(
+        action,
+        findsOneWidget,
+        reason: '设置入口 shell.topAction.settings 必须存在',
+      );
+      await tester.tap(action);
+      await tester.pump();
+      await tester.pumpAndSettle();
+    }
+    expect(
+      find.byType(SettingsPage),
+      findsOneWidget,
+      reason: '点击设置后必须出现 SettingsPage',
+    );
+    return;
+  }
+
+  // 从设置对话框切到普通页前先关闭它；点击 barrier 比寻找不存在的关闭
+  // 按钮更贴近真实操作，也不要求为测试修改生产 UI。
+  if (find.byType(SettingsPage).evaluate().isNotEmpty) {
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsNothing);
+  }
+
+  final appPage = _pageOf(page);
+  if (model.visiblePage.value != appPage) {
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final narrow = width < 600;
+    final candidates = <Finder>[
+      if (narrow) ...[
+        find.byKey(ValueKey<String>('shell.nav.${appPage.name}')),
+        // 插件在窄屏不占底栏，只在顶栏提供入口。
+        if (page == AuraTestPage.plugins)
+          find.byKey(const ValueKey<String>('shell.topAction.plugins')),
+      ] else
+        find.byKey(ValueKey<String>('shell.railNav.${appPage.name}')),
+    ];
+
+    Finder? target;
+    for (final candidate in candidates) {
+      if (candidate.evaluate().isNotEmpty) {
+        target = candidate;
+        break;
+      }
+    }
+    expect(
+      target,
+      isNotNull,
+      reason:
+          '找不到 ${appPage.name} 的导航入口（窄屏底栏/宽屏侧栏/'
+          '插件顶栏均已尝试）',
+    );
+    await tester.ensureVisible(target!);
+    await tester.tap(target);
+    await tester.pump();
+    await tester.pumpAndSettle();
+  }
+
+  // IndexedStack 会保留已访问页面，所以这里只断言目标 Stateful/Stateless
+  // 页存在且当前可见页标记正确；离屏缓存本身也是树的一部分。
+  expect(model.visiblePage.value, appPage, reason: '导航后 visiblePage 不匹配');
+  expect(find.byType(_pageTypeOf(page)), findsOneWidget);
+}
 
 /// 断言控件相对视口的位置与录制值一致。
 ///

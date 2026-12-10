@@ -1057,49 +1057,51 @@ dbg = 0;
     Widget pill(bool mc, String label, IconData icon) {
       final selected = _mc == mc;
       final disabled = mc && mcBlocked;
-      return InkWell(
-        // 目标切换（S2 补）：key 与几何都带上，录制才能区分「点了 MC
-        // 还是 DSP」。这个 pill 在 sysapo 下会被置灰，故 controlHit 只在
-        // 可点时上报——否则会录进一次用户其实点不动的操作。
-        key: ValueKey('liveprog.target.${mc ? 'mc' : 'dsp'}'),
-        onTap: disabled
-            ? null
-            : () {
-                DebugTrace.instance.controlHit(
-                  'liveprog.target.${mc ? 'mc' : 'dsp'}',
-                  context: context,
-                  widget: 'pill',
-                  section: 'liveprog',
-                  label: label,
-                );
-                _switchTarget(mc);
-              },
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        child: Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: selected
-                ? p.accent.withValues(alpha: 0.16)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AuraRadius.sm),
-            border: Border.all(color: selected ? p.accent : p.hairline),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 13, color: selected ? p.accent : p.textDim),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: captionOf(p, color: selected ? p.accent : p.textDim),
+      return Builder(
+        builder: (pillContext) => InkWell(
+          // 目标切换（S2 补）：key 与几何都带上，录制才能区分「点了 MC
+          // 还是 DSP」。这个 pill 在 sysapo 下会被置灰，故 controlHit 只在
+          // 可点时上报——否则会录进一次用户其实点不动的操作。
+          key: ValueKey('liveprog.target.${mc ? 'mc' : 'dsp'}'),
+          onTap: disabled
+              ? null
+              : () {
+                  DebugTrace.instance.controlHit(
+                    'liveprog.target.${mc ? 'mc' : 'dsp'}',
+                    context: pillContext,
+                    widget: 'pill',
+                    section: 'liveprog',
+                    label: label,
+                  );
+                  _switchTarget(mc);
+                },
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          child: Container(
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected
+                  ? p.accent.withValues(alpha: 0.16)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AuraRadius.sm),
+              border: Border.all(color: selected ? p.accent : p.hairline),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 13, color: selected ? p.accent : p.textDim),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: captionOf(p, color: selected ? p.accent : p.textDim),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -1560,43 +1562,47 @@ dbg = 0;
                               '${(_editorFontSize / _kDefaultFontSize * 100).round()}% (${l10nOf(context).liveprogFontReset})',
                           child: Material(
                             color: Colors.transparent,
-                            child: InkWell(
-                              key: const ValueKey('liveprog.fontReset'),
-                              onTap: () {
-                                DebugTrace.instance.controlHit(
-                                  'liveprog.fontReset',
-                                  context: context,
-                                  widget: 'chip',
-                                  section: 'liveprog',
-                                );
-                                _resetEditorFontSize();
-                              },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                width: 22,
-                                height: 22,
-                                decoration: BoxDecoration(
-                                  color: p.panelRaised.withValues(alpha: 0.95),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: p.accent.withValues(alpha: 0.75),
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 1),
+                            child: Builder(
+                              builder: (resetContext) => InkWell(
+                                key: const ValueKey('liveprog.fontReset'),
+                                onTap: () {
+                                  DebugTrace.instance.controlHit(
+                                    'liveprog.fontReset',
+                                    context: resetContext,
+                                    widget: 'chip',
+                                    section: 'liveprog',
+                                  );
+                                  _resetEditorFontSize();
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    color: p.panelRaised.withValues(
+                                      alpha: 0.95,
                                     ),
-                                  ],
-                                ),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  Icons.restart_alt_rounded,
-                                  size: 13,
-                                  color: p.accent,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: p.accent.withValues(alpha: 0.75),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 13,
+                                    color: p.accent,
+                                  ),
                                 ),
                               ),
                             ),

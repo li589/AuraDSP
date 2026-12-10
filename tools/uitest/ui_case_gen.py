@@ -8,7 +8,9 @@
 2. **语义为主、坐标为辅**：先断言控件存在（find.byKey），再断言它在哪。
    这样文案改动不会让测试红，布局挪位才会。
 3. **容差显式**：默认 2% 视口（跨分辨率），`--strict` 收紧到 2px。
-4. **产出可读**：生成的 dart 必须 `dart format` 不再改动，便于 code review。
+4. **一场景一个 testWidgets**：步骤共享同一个 tester/App，跨步骤保留开关
+   等运行时状态；每步开始前显式导航到该步所在页。
+5. **产出可读**：生成的 dart 必须 `dart format` 不再改动，便于 code review。
 
 用法：
   python tools/uitest/ui_case_gen.py --spec test/uispec/plugins_bundle.json \
@@ -19,6 +21,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,17 +49,17 @@ void main() {{'''
 FOOTER = '''}
 '''
 
-CASE_TPL = '''
-  testWidgets('{scenario} / {w}x{h} / step{n}', (tester) async {{
-    await pumpAuraApp(
+# 一场景只有一个 testWidgets；{body} 内按步骤顺序执行。
+SCENARIO_TPL = '''
+  testWidgets({scenario}, (tester) async {{
+    final model = await pumpAuraApp(
       tester,
       size: const Size({w}, {h}),
       dpr: {dpr},
-      page: AuraTestPage.{page},
-      effectsCategory: {category},
+      page: AuraTestPage.{first_page},
+      effectsCategory: {first_category},
     );
-{body}    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  }});
+{body}  }});
 '''
 
 
@@ -81,9 +86,81 @@ CARD_CATEGORY = {
     'tube': 'late',
 }
 
-def dart_str(v):
-    """Python 值 → Dart 字面量。None 必须写成 null，repr 会给 'None'。"""
-    return 'null' if v is None else "'" + str(v) + "'"
+
+def dart_str(v) -> str:
+    """Python 值 → 合法 Dart 单引号字符串字面量；None → null。
+
+    除引号与反斜杠外还必须转义 ``$``，否则录制文本里的 ``${...}`` 会被
+    Dart 当成插值。CR/LF/控制字符不能直接进入源码。
+    """
+    if v is None:
+        return 'null'
+    out = []
+    for ch in str(v):
+        code = ord(ch)
+        if ch == '\\':
+            out.append('\\\\')
+        elif ch == "'":
+            out.append("\\'")
+        elif ch == '$':
+            out.append('\\$')
+        elif ch == '\r':
+            out.append('\\r')
+        elif ch == '\n':
+            out.append('\\n')
+        elif ch == '\t':
+            out.append('\\t')
+        elif code < 0x20 or 0x7F <= code <= 0x9F:
+            out.append(f'\\u{code:04x}')
+        else:
+            out.append(ch)
+    return "'" + ''.join(out) + "'"
+
+
+def comment_text(v) -> str:
+    """清理 HEADER/行注释中的换行与控制字符，避免注释逃逸或提前结束。"""
+    if v is None:
+        return ''
+    text = str(v).replace('*/', '* /')
+    return ''.join(
+        ' ' if (ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F) else ch
+        for ch in text
+    )
+
+
+def _number(value, label: str, *, integer: bool = False,
+            minimum: float | None = None) -> int | float:
+    """把 JSON 数值（或数字字符串）解析为有限数；拒绝 bool/NaN/Inf。"""
+    if value is None or isinstance(value, bool):
+        raise ValueError(f'{label} 必须是数值，实际为 {value!r}')
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            raise ValueError(f'{label} 不能为空')
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f'{label} 不是合法数值: {value!r}') from exc
+    if not math.isfinite(number):
+        raise ValueError(f'{label} 必须是有限数值，实际为 {value!r}')
+    if minimum is not None and number < minimum:
+        raise ValueError(f'{label} 必须 >= {minimum}，实际为 {value!r}')
+    if integer:
+        if not number.is_integer():
+            raise ValueError(f'{label} 必须是整数，实际为 {value!r}')
+        return int(number)
+    return number
+
+
+def _num_literal(value, label: str, *, minimum: float | None = None) -> str:
+    number = _number(value, label, minimum=minimum)
+    return repr(float(number))
+
+
+def _int_value(value, label: str, *, default: int = 1) -> int:
+    if value is None:
+        value = default
+    return int(_number(value, label, integer=True, minimum=1))
 
 
 def category_of(step: dict) -> str | None:
@@ -92,7 +169,7 @@ def category_of(step: dict) -> str | None:
     效果器页是**单选分类过滤**，一次只渲染一类。录制跨 gate(core) 与
     exciter(late) 时，若不按类分别加载，后者的控件根本不渲染。
     """
-    sec = (step.get('section') or '').lower()
+    sec = str(step.get('section') or '').lower()
     return CARD_CATEGORY.get(sec)
 
 
@@ -106,38 +183,100 @@ def page_of(step: dict) -> str:
     正确判据是控件类型：参数类（slider/switch/autogain/choice）都在
     效果器页；只有显式标了 plugins/settings/liveprog/chain 的才换页。
     """
-    sec = (step.get('section') or '').lower()
-    widget = (step.get('widget') or '').lower()
+    sec = str(step.get('section') or '').lower()
+    widget = str(step.get('widget') or '').lower()
     for name in ('plugins', 'settings', 'liveprog', 'chain'):
         if name in sec:
-            return name if name != 'plugins' else 'plugins'
+            return name
     if widget in ('slider', 'switch', 'autogain', 'choice', 'labeledchoice'):
         return 'effects'
     return 'effects'
 
 
 def rel_literal(rel: dict) -> str:
-    return ("const Rect.fromLTWH({x}, {y}, {w}, {h})"
-            .format(x=rel['x'], y=rel['y'], w=rel['w'], h=rel['h']))
+    if not isinstance(rel, dict):
+        raise ValueError('rel 必须是对象')
+    values = {
+        key: _num_literal(rel[key], f'rel.{key}')
+        for key in ('x', 'y', 'w', 'h')
+    }
+    for key in ('w', 'h'):
+        if float(values[key]) <= 0:
+            raise ValueError(f'rel.{key} 必须大于 0')
+    return ('const Rect.fromLTWH({x}, {y}, {w}, {h})'
+            .format(**values))
 
 
 def anchor_literal(anchor: dict | None) -> str:
-    if not anchor:
+    if anchor is None:
         return 'null'
-    return ("Offset({x}, {y})"
-            .format(x=anchor['x'], y=anchor['y']))
+    if not isinstance(anchor, dict):
+        raise ValueError('anchor 必须是对象或 null')
+    x = _num_literal(anchor['x'], 'anchor.x')
+    y = _num_literal(anchor['y'], 'anchor.y')
+    return f'Offset({x}, {y})'
 
 
-def build_body(step: dict, idx: int, strict: bool) -> str:
-    key = step['id']
+def _optional_value_literal(value, label: str) -> str:
+    if value is None:
+        return 'null'
+    return _num_literal(value, label)
+
+
+def _format_dart(text: str, dst: Path) -> str:
+    """可用时以仓库同款 dart format 归一化，保证 --output=none 门禁零差异。
+
+    无 dart 的环境仍产出合法 Dart；smoke 会明确 SKIP 格式实跑。格式化只作用
+    于刚生成的内容，失败必须报错，不能把未格式化/语法错误静默写盘。
+    """
+    dart = shutil.which('dart')
+    if not dart:
+        return text
+    # 内容经 stdin 传入，不产生额外临时文件；语言版本由当前 Dart 决定，与
+    # 门禁 `dart format <file>` 的默认行为一致。
+    proc = subprocess.run(
+        [dart, 'format', '--output=show'],
+        input=text, capture_output=True, text=True, encoding='utf-8',
+        errors='replace', timeout=60, check=False,
+        cwd=str(dst.parent),
+    )
+    if proc.returncode != 0:
+        raise ValueError('dart format 失败：' +
+                         ((proc.stderr or proc.stdout).strip()[-800:]))
+    return proc.stdout
+
+
+def _build_body(step: dict, idx: int, strict: bool) -> str:
+    if not isinstance(step, dict):
+        raise ValueError('步骤必须是 JSON 对象')
+    key = step.get('id')
+    if not isinstance(key, str) or not key:
+        raise ValueError('id 必须是非空字符串')
+    widget = str(step.get('widget') or 'param')
+    label = step.get('label') or key
     rel = rel_literal(step['rel'])
     anchor = anchor_literal(step.get('anchor'))
     tol = '2.0' if strict else '0.02'
     tol_kind = 'px' if strict else 'rel'
+    page = page_of(step)
+    # 旧实现每步重启 App，category_of=None 时使用 AppModel 的默认 front。
+    # 场景改为共享 App 后必须显式复位，不能让前序 core/late 过滤残留。
+    category = dart_str(category_of(step) or 'front')
 
     lines = []
-    label = step.get('label', key)
-    widget = step.get('widget', 'param')
+    # 每步先导航/设分类，再查找控件。ensureAuraTestPage 对已在当前页、
+    # 已打开 settings 的情况是 no-op，不会重建 App。
+    lines.append('      await ensureAuraTestPage(\n')
+    lines.append('        tester,\n')
+    lines.append('        model,\n')
+    lines.append(f'        page: AuraTestPage.{page},\n')
+    lines.append(f'        effectsCategory: {category},\n')
+    lines.append('      );\n')
+    lines.append(
+        f'      // 步骤 {idx + 1}: {comment_text(label)}'
+        f'（{comment_text(widget)}）\n'
+    )
+
     # 定位 key 与录制 id 可能不同源（2026-12-07）：
     # 录制早于 key 统一的版本里，参数控件的 id 是裸 'gate.enable'，而控件
     # 实际挂在 'param.gate.enable' 上（KeyedSubtree 包一层）。这里做兼容
@@ -146,58 +285,153 @@ def build_body(step: dict, idx: int, strict: bool) -> str:
     find_key = key
     if widget in ('slider', 'switch', 'autogain') and not key.startswith('param.'):
         find_key = f'param.{key}'
-    lines.append(f'    // 步骤 {idx + 1}: {label}（{widget}）\n')
-    lines.append(
-        f"    final finder{idx} = find.byKey(const ValueKey('{find_key}'));\n"
-    )
-    lines.append(
-        f"    expect(finder{idx}, findsOneWidget, "
-        f"reason: '控件未出现：{find_key}');\n"
-    )
+    lines.append('      final finder{idx} = find.byKey(\n'.format(idx=idx))
+    lines.append(f'        const ValueKey({dart_str(find_key)}),\n')
+    lines.append('      );\n')
+    lines.append('      expect(\n')
+    lines.append(f'        finder{idx},\n')
+    lines.append('        findsOneWidget,\n')
+    lines.append(f'        reason: {dart_str("控件未出现：" + find_key)},\n')
+    lines.append('      );\n')
     # 位置断言：相对视口的矩形必须落在录制位置附近。
-    lines.append(
-        f'    expectRelRect(\n'
-        f'      tester,\n'
-        f'      finder{idx},\n'
-        f'      {rel},\n'
-        f"      tolerance: {tol},\n"
-        f"      toleranceKind: '{tol_kind}',\n"
-        f"      reason: '{key} 位置偏离录制位置',\n"
-        f'    );\n'
-    )
+    lines.append('      expectRelRect(\n')
+    lines.append('        tester,\n')
+    lines.append(f'        finder{idx},\n')
+    lines.append(f'        {rel},\n')
+    lines.append(f'        tolerance: {tol},\n')
+    lines.append(f'        toleranceKind: {dart_str(tol_kind)},\n')
+    lines.append(f'        reason: {dart_str(key + " 位置偏离录制位置")},\n')
+    lines.append('      );\n')
+
     # 交互步骤。拖动与点击必须分开生成（2026-12-07）：
     # 录制里 slider 的 88 条同点命中是**一次拖动的中间帧**，按点击回放
     # 会变成"在同一点连点 88 次"，语义完全相反。
     kind = step.get('kind', 'tap')
     if kind == 'drag':
-        samples = step.get('dragSamples', 1)
+        samples = _int_value(step.get('dragSamples'), 'dragSamples')
+        value_from = _optional_value_literal(step.get('valueFrom'), 'valueFrom')
+        value_to = _optional_value_literal(step.get('valueTo'), 'valueTo')
         lines.append(
-            f'    // 录制为一次拖动（{samples} 个采样帧），'
-            f'回放拖到同一终点。\n'
+            f'      // 录制为一次拖动（{samples} 个采样帧），'
+            '回放拖到同一终点。\n'
         )
         # 竖排形式：横排会超过 80 列，dart format 会重排，生成物就与
         # format 结果不一致（门禁要求两者相同）。
+        lines.append('      await dragControl(\n')
+        lines.append(f'        tester,\n')
+        lines.append(f'        finder{idx},\n')
         lines.append(
-            f'    await dragControl(\n'
-            f'      tester,\n'
-            f'      finder{idx},\n'
-            f'      anchor: {anchor if anchor != "null" else "const Offset(0.5, 0.5)"},\n'
-            f'      valueFrom: {step.get("valueFrom")},\n'
-            f'      valueTo: {step.get("valueTo")},\n'
-            f'    );\n'
+            '        anchor: '
+            f'{anchor if anchor != "null" else "const Offset(0.5, 0.5)"},\n'
         )
-        return ''.join(lines)
-
-    repeat = step.get('repeat', 1)
-    if repeat > 1:
-        lines.append(f'    // 录制里该控件连续点击 {repeat} 次，合并为一次操作。\n')
-    if anchor != 'null':
-        lines.append(
-            f'    await tapControl(tester, finder{idx}, anchor: {anchor});\n'
-        )
+        lines.append(f'        valueFrom: {value_from},\n')
+        lines.append(f'        valueTo: {value_to},\n')
+        lines.append('      );\n')
     else:
-        lines.append(f'    await tapControl(tester, finder{idx});\n')
+        repeat = _int_value(step.get('repeat'), 'repeat')
+        if repeat > 1:
+            lines.append(
+                f'      // 录制里该控件连续点击 {repeat} 次，'
+                '合并为一次操作。\n'
+            )
+        if anchor != 'null':
+            lines.append('      await tapControl(\n')
+            lines.append('        tester,\n')
+            lines.append(f'        finder{idx},\n')
+            lines.append(f'        anchor: {anchor},\n')
+            lines.append('      );\n')
+        else:
+            lines.append(
+                f'      await tapControl(tester, finder{idx});\n'
+            )
+
+    # 同一场景继续下一步前 settled，并立即取走本步异常，避免异常累积到
+    # 测试末尾才爆炸、无法定位是哪一步。
+    lines.append('      await tester.pumpAndSettle();\n')
+    lines.append('      expect(\n')
+    lines.append('        tester.takeException(),\n')
+    lines.append('        isNull,\n')
+    lines.append(
+        f'        reason: {dart_str(f"步骤 {idx + 1} 不应引发布局溢出")},\n'
+    )
+    lines.append('      );\n')
+    lines.append('\n')
     return ''.join(lines)
+
+
+def build_body(step: dict, idx: int, strict: bool) -> str:
+    """生成单步代码；所有输入错误都带 1-based 步骤号。"""
+    try:
+        return _build_body(step, idx, strict)
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        prefix = f'步骤 {idx + 1}: '
+        if isinstance(exc, KeyError):
+            detail = f'缺少字段 {exc.args[0]!r}'
+        else:
+            detail = str(exc)
+        if detail.startswith(prefix):
+            raise
+        raise ValueError(prefix + detail) from exc
+
+
+def render_spec(spec: dict, name: str, strict: bool = False) -> tuple[str, int]:
+    if not isinstance(spec, dict):
+        raise ValueError('场景 JSON 根必须是对象')
+    steps = spec.get('steps') or []
+    if not isinstance(steps, list):
+        raise ValueError('steps 必须是数组')
+    if not steps:
+        raise ValueError('场景里没有可生成的步骤（录制可能全是无控件归属的指针事件）')
+
+    env = spec.get('env') or {}
+    if not isinstance(env, dict):
+        raise ValueError('env 必须是对象')
+    # 视口：优先录制时的逻辑尺寸；缺失则拒绝生成——尺寸错了坐标全错。
+    logical = env.get('logicalSize') or env.get('viewport') or {}
+    if not isinstance(logical, dict):
+        raise ValueError('env.logicalSize/viewport 必须是对象')
+    try:
+        vw = int(round(float(_number(logical['w'], 'env.logicalSize.w',
+                                     minimum=1))))
+        vh = int(round(float(_number(logical['h'], 'env.logicalSize.h',
+                                     minimum=1))))
+    except KeyError as exc:
+        raise ValueError(
+            '场景 env 缺少 logicalSize/viewport，无法确定回放视口'
+            f'（缺少 {exc.args[0]!r}）'
+        ) from exc
+    except OverflowError as exc:
+        raise ValueError('env.logicalSize/viewport 超出可表示范围') from exc
+    dpr = _num_literal(env.get('dpr', 1.0), 'env.dpr', minimum=0.0001)
+
+    scenario = spec.get('scenario') or name
+    bodies = []
+    first_page = None
+    first_category = None
+    for i, step in enumerate(steps):
+        if first_page is None:
+            try:
+                first_page = page_of(step)
+                first_category = dart_str(category_of(step) or 'front')
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise ValueError(f'步骤 1: {exc}') from exc
+        bodies.append(build_body(step, i, strict))
+
+    out = [HEADER.format(
+        name=comment_text(name),
+        scenario=comment_text(scenario),
+        session=comment_text(spec.get('session', '')),
+        collected=comment_text(spec.get('collectedAt', '')),
+    )]
+    out.append(SCENARIO_TPL.format(
+        scenario=dart_str(f'{scenario} / {vw}x{vh}'),
+        w=vw, h=vh, dpr=dpr,
+        first_page=first_page,
+        first_category=first_category,
+        body=''.join(bodies),
+    ))
+    out.append(FOOTER)
+    return ''.join(out), len(steps)
 
 
 def main(argv: list[str]) -> int:
@@ -212,51 +446,34 @@ def main(argv: list[str]) -> int:
     if not spec_path.exists():
         print(f'[gen] 场景脚本不存在: {spec_path}', file=sys.stderr)
         return 2
-    spec = json.loads(spec_path.read_text(encoding='utf-8'))
-
-    steps = spec.get('steps') or []
-    if not steps:
-        print('[gen] 场景里没有可生成的步骤（录制可能全是无控件归属的指针事件）',
-              file=sys.stderr)
-        return 2
-
-    env = spec.get('env') or {}
-    # 视口：优先录制时的逻辑尺寸；缺失则拒绝生成——尺寸错了坐标全错。
-    logical = env.get('logicalSize') or env.get('viewport') or {}
     try:
-        vw = int(round(float(logical['w'])))
-        vh = int(round(float(logical['h'])))
-    except (KeyError, TypeError, ValueError):
-        print('[gen] 场景 env 缺少 logicalSize/viewport，无法确定回放视口',
-              file=sys.stderr)
+        spec = json.loads(spec_path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f'[gen] 无法读取场景 JSON: {exc}', file=sys.stderr)
         return 2
-    dpr = float(env.get('dpr') or 1.0)
 
-    scenario = spec.get('scenario') or spec_path.stem
     # 文件名规整：去掉已带的 _test 后缀，避免出现 xxx_test_test.dart。
     stem = Path(args.out).stem
     name = stem[:-5] if stem.endswith('_test') else stem
-
-    out = [HEADER.format(
-        name=name,
-        scenario=scenario,
-        session=spec.get('session', ''),
-        collected=spec.get('collectedAt', ''),
-    )]
-    for i, step in enumerate(steps):
-        out.append(CASE_TPL.format(
-            scenario=scenario, w=vw, h=vh, dpr=dpr, id=step['id'],
-            n=i + 1,
-            page=page_of(step),
-            category=dart_str(category_of(step)),
-            body=build_body(step, i, args.strict),
-        ))
-    out.append(FOOTER)
+    try:
+        text, count = render_spec(spec, name, args.strict)
+    except ValueError as exc:
+        print(f'[gen] 输入非法: {exc}', file=sys.stderr)
+        return 2
 
     dst = Path(args.out)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(''.join(out), encoding='utf-8')
-    print(f'[gen] {len(steps)} 个步骤 → {dst}（视口 {vw}x{vh} @{dpr}x）')
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        text = _format_dart(text, dst)
+        dst.write_text(text, encoding='utf-8', newline='\n')
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f'[gen] 无法格式化/写出 {dst}: {exc}', file=sys.stderr)
+        return 2
+    env = spec.get('env') or {}
+    logical = env.get('logicalSize') or env.get('viewport') or {}
+    print(f'[gen] {count} 个步骤 → {dst}'
+          f'（视口 {logical.get("w")}x{logical.get("h")} '
+          f'@{env.get("dpr", 1.0)}x）')
     return 0
 
 

@@ -16,11 +16,17 @@ import 'package:flutter_test/flutter_test.dart';
 import '../_ui_probe.dart';
 
 void main() {
-  testWidgets('recorded_2026_12_07 / 1361x863 / step1', (tester) async {
-    await pumpAuraApp(
+  testWidgets('recorded_2026_12_07 / 1361x863', (tester) async {
+    final model = await pumpAuraApp(
       tester,
       size: const Size(1361, 863),
       dpr: 1.5,
+      page: AuraTestPage.effects,
+      effectsCategory: 'front',
+    );
+    await ensureAuraTestPage(
+      tester,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'front',
     );
@@ -37,14 +43,12 @@ void main() {
     );
     // 录制里该控件连续点击 4 次，合并为一次操作。
     await tapControl(tester, finder0, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 1 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step2', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'front',
     );
@@ -67,16 +71,14 @@ void main() {
       valueFrom: -59.79395604395604,
       valueTo: -30.39835164835162,
     );
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 2 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step3', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
-      effectsCategory: null,
+      effectsCategory: 'front',
     );
     // 步骤 3: 增益分频（slider）
     final finder2 = find.byKey(const ValueKey('param.shelf.freq'));
@@ -97,14 +99,12 @@ void main() {
       valueFrom: 98.06701030927837,
       valueTo: 213.42783505154628,
     );
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 3 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step4', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'front',
     );
@@ -121,14 +121,12 @@ void main() {
     );
     // 录制里该控件连续点击 4 次，合并为一次操作。
     await tapControl(tester, finder3, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 4 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step5', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'core',
     );
@@ -145,14 +143,12 @@ void main() {
     );
     // 录制里该控件连续点击 2 次，合并为一次操作。
     await tapControl(tester, finder4, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 5 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step6', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'stereo_only',
     );
@@ -168,14 +164,12 @@ void main() {
       reason: 'stereo.enable 位置偏离录制位置',
     );
     await tapControl(tester, finder5, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 6 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step7', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'stereo_only',
     );
@@ -198,14 +192,12 @@ void main() {
       valueFrom: 0.5066580756013747,
       valueTo: 0.5212628865979381,
     );
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 7 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step8', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'stereo_only',
     );
@@ -221,14 +213,12 @@ void main() {
       reason: 'stereo.enable 位置偏离录制位置',
     );
     await tapControl(tester, finder7, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 8 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step9', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'spatial',
     );
@@ -245,14 +235,12 @@ void main() {
     );
     // 录制里该控件连续点击 2 次，合并为一次操作。
     await tapControl(tester, finder8, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
-  });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 9 不应引发布局溢出');
 
-  testWidgets('recorded_2026_12_07 / 1361x863 / step10', (tester) async {
-    await pumpAuraApp(
+    await ensureAuraTestPage(
       tester,
-      size: const Size(1361, 863),
-      dpr: 1.5,
+      model,
       page: AuraTestPage.effects,
       effectsCategory: 'late',
     );
@@ -269,6 +257,7 @@ void main() {
     );
     // 录制里该控件连续点击 2 次，合并为一次操作。
     await tapControl(tester, finder9, anchor: Offset(0.5, 0.5));
-    expect(tester.takeException(), isNull, reason: '该步不应引发布局溢出');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '步骤 10 不应引发布局溢出');
   });
 }

@@ -9,8 +9,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:auradsp_app/core/debug/debug_trace.dart';
+import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/param_schema.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/features/effects_page.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '_ui_probe.dart';
 
 List<Map<String, dynamic>> _readJsonl(String path) {
   final f = File(path);
@@ -235,6 +243,200 @@ void main() {
     expect(d['id'], 'lat.one');
     expect(d['pointerToCommitMs'], isA<num>());
     expect(d['pointerToCommitMs'], greaterThanOrEqualTo(0));
+  });
+
+  testWidgets('ParamChoiceChips 每个选项上报自身几何而非整个 Wrap', (tester) async {
+    final path = '${tmp.path}/trace_choice.jsonl';
+    openTrace(path);
+    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.setParam(ParamRegistry.tubeEnable, true);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: Center(
+            child: ParamChoiceChips(
+              param: ParamRegistry.tubeStyle,
+              model: m,
+              labels: const ['A', 'B', 'C'],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final expectedRects = <String, Rect>{
+      for (var i = 0; i < 3; i++)
+        'tube.style#$i': tester.getRect(find.byKey(ValueKey('tube.style#$i'))),
+    };
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(ValueKey('tube.style#$i')));
+      await tester.pump();
+    }
+    DebugTrace.instance.flush();
+
+    final rows = _readJsonl(path);
+    final hits = rows
+        .where((r) => r['action'] == 'control.hit')
+        .map((r) => r['data'] as Map<String, dynamic>)
+        .where((d) => (d['id'] as String?)?.startsWith('tube.style#') ?? false)
+        .toList();
+    expect(hits.length, 3);
+    for (final hit in hits) {
+      final id = hit['id'] as String;
+      final geo = hit['geo'] as Map<String, dynamic>;
+      final rect = geo['rect'] as Map<String, dynamic>;
+      final actual = Rect.fromLTWH(
+        (rect['x'] as num).toDouble(),
+        (rect['y'] as num).toDouble(),
+        (rect['w'] as num).toDouble(),
+        (rect['h'] as num).toDouble(),
+      );
+      final expected = expectedRects[id]!;
+      expect(actual.center.dx, closeTo(expected.center.dx, 0.5));
+      expect(actual.center.dy, closeTo(expected.center.dy, 0.5));
+      expect(actual.width, closeTo(expected.width, 0.5));
+      expect(actual.height, closeTo(expected.height, 0.5));
+    }
+  });
+
+  testWidgets('ParamSlider 只上报一次稳定 id，几何与 Slider key 同源', (tester) async {
+    final path = '${tmp.path}/trace_slider.jsonl';
+    openTrace(path);
+    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.setParam(ParamRegistry.tubeEnable, true);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: Center(
+            child: ParamSlider(
+              param: ParamRegistry.tubeGain,
+              model: m,
+              customLabel: 'Gain',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    const id = 'param.tube.gain';
+    final finder = find.byKey(const ValueKey(id));
+    expect(finder, findsOneWidget);
+    final expected = tester.getRect(finder);
+    await tester.drag(finder, const Offset(40, 0));
+    await tester.pumpAndSettle();
+    DebugTrace.instance.flush();
+
+    final rows = _readJsonl(path);
+    final hits = rows
+        .where((r) => r['action'] == 'control.hit')
+        .map((r) => r['data'] as Map<String, dynamic>)
+        .where((d) => d['id'] == id)
+        .toList();
+    expect(hits, isNotEmpty);
+    for (final hit in hits) {
+      final geo = hit['geo'] as Map<String, dynamic>;
+      final rect = geo['rect'] as Map<String, dynamic>;
+      final actual = Rect.fromLTWH(
+        (rect['x'] as num).toDouble(),
+        (rect['y'] as num).toDouble(),
+        (rect['w'] as num).toDouble(),
+        (rect['h'] as num).toDouble(),
+      );
+      expect(actual.center.dx, closeTo(expected.center.dx, 0.5));
+      expect(actual.center.dy, closeTo(expected.center.dy, 0.5));
+      expect(actual.width, closeTo(expected.width, 0.5));
+      expect(actual.height, closeTo(expected.height, 0.5));
+    }
+  });
+
+  testWidgets('外壳导航/顶栏/设置分类使用稳定 key id 与自身几何', (tester) async {
+    final path = '${tmp.path}/trace_shell.jsonl';
+    openTrace(path);
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final model = await pumpAuraApp(tester, size: const Size(1280, 900));
+    Future<void> tapAndCheck(String id, Finder finder) async {
+      final expected = tester.getRect(finder);
+      await tester.tap(finder);
+      // 外壳页可能有持续运行的电平/氛围动画，不能用 pumpAndSettle。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      DebugTrace.instance.flush();
+      final rows = _readJsonl(path);
+      final hits = rows
+          .where((r) => r['action'] == 'control.hit')
+          .map((r) => r['data'] as Map<String, dynamic>)
+          .where((d) => d['id'] == id)
+          .toList();
+      final hit = hits.isEmpty ? null : hits.last;
+      expect(hit, isNotNull, reason: '缺少 $id 的录制事件');
+      final geo = hit!['geo'] as Map<String, dynamic>;
+      final rect = geo['rect'] as Map<String, dynamic>;
+      final actual = Rect.fromLTWH(
+        (rect['x'] as num).toDouble(),
+        (rect['y'] as num).toDouble(),
+        (rect['w'] as num).toDouble(),
+        (rect['h'] as num).toDouble(),
+      );
+      expect(actual.center.dx, closeTo(expected.center.dx, 0.5));
+      expect(actual.center.dy, closeTo(expected.center.dy, 0.5));
+      expect(actual.width, closeTo(expected.width, 0.5));
+      expect(actual.height, closeTo(expected.height, 0.5));
+    }
+
+    await tapAndCheck(
+      'shell.railNav.chain',
+      find.byKey(const ValueKey('shell.railNav.chain')),
+    );
+    await tapAndCheck(
+      'shell.topAction.settings',
+      find.byKey(const ValueKey('shell.topAction.settings')),
+    );
+    await tapAndCheck(
+      'settings.cat.1',
+      find.byKey(const ValueKey('settings.cat.1')),
+    );
+
+    // 先关闭设置对话框，再缩到窄屏。底部导航走另一个 _BottomNavItem
+    // 实现，id 也必须来自 key；停在 chain 页时重复点击仍会上报。
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.chain);
+    tester.view.physicalSize = const Size(360 * 1.5, 800 * 1.5);
+    tester.view.devicePixelRatio = 1.5;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tapAndCheck(
+      'shell.nav.chain',
+      find.byKey(const ValueKey('shell.nav.chain')),
+    );
   });
 
   test('屏幕尺寸在无注入时回落 Flutter displays，不抛错', () {
