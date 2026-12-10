@@ -80,8 +80,95 @@ def main():
     print("R14 重启周期校验")
     check("previous_boot_id" in src, "wait_boot 接受重启前 boot id")
     check("read_boot_id" in src, "提供 boot id 读取（属性 + 内核双来源）")
-    check("changed and out == \"1\"" in src,
-          "只有 boot id 变化后才接受 boot_completed")
+    check("restart_seen and completed == \"1\"" in src
+          and "not previous_boot_id or boot_changed" in src,
+          "有基线等 id 改变；无基线先观察重启证据才接受 boot_completed")
+
+    class FakeClock:
+        def __init__(self):
+            self.now = 100.0
+
+        def __call__(self):
+            return self.now
+
+        def sleep(self, seconds):
+            self.now += seconds
+
+    def run_wait(states, completed, boot_ids, previous="", timeout=30):
+        """按轮次注入 adb 结果；不触设备、不真实 sleep。"""
+        clock = FakeClock()
+        state_iter = iter(states)
+        completed_iter = iter(completed)
+        boot_iter = iter(boot_ids)
+        d = deploy.Adb("adb", "fake-serial")
+
+        def run(argv, *, check=True):
+            if argv[-1] == "get-state":
+                try:
+                    return next(state_iter)
+                except StopIteration:
+                    return states[-1]
+            if "getprop sys.boot_completed;" in argv[-1]:
+                try:
+                    return next(completed_iter)
+                except StopIteration:
+                    return completed[-1]
+            raise AssertionError(f"未预期的 run argv: {argv}")
+
+        def read_id():
+            try:
+                return next(boot_iter)
+            except StopIteration:
+                return boot_ids[-1]
+
+        result = d.wait_boot(
+            timeout, previous_boot_id=previous, clock=clock,
+            sleep=clock.sleep, run=run, read_boot_id=read_id)
+        return result, clock.now
+
+    ok, elapsed = run_wait(
+        ["device"], ["1"], ["old-boot"], previous="", timeout=6)
+    check(not ok, "空基线 + 旧 boot_completed=1 持续在线不得首轮成功")
+    check(elapsed >= 6, "空基线旧周期一直在线时等待到超时（不是立即返回）")
+
+    ok, _ = run_wait(
+        ["device", "offline", "device", "device"],
+        ["1", "0", "1"], ["old", "", "new", "new"], previous="")
+    check(ok, "空基线观察到离线后，0→1 可确认新周期并成功")
+
+    ok, _ = run_wait(
+        ["device", "device", "device"],
+        ["1", "1", "1"], ["old", "new", "new"], previous="old")
+    check(ok, "有基线时 boot id 变化后可接受 boot_completed=1")
+
+    ok, _ = run_wait(
+        ["device", "device", "device"],
+        ["1", "1", "1"], ["old", "old", "old"], previous="old", timeout=6)
+    check(not ok, "有基线但 id 始终不变时不得成功")
+
+    ok, _ = run_wait(
+        ["device"], ["1"], [""], previous="old", timeout=12)
+    check(not ok, "未观察到重启时，持续读不到 id 也不能降级放行")
+
+    ok, _ = run_wait(
+        ["offline", "device"], ["1"], [""], previous="old", timeout=30)
+    check(ok, "确认断连后连续约 10s 读不到 id，可降级等待 boot_completed=1")
+
+    ok, _ = run_wait(
+        ["device", "device", "device"],
+        ["1", "", "1"], ["old", "new", "new"], previous="")
+    check(ok, "空基线观察到 boot_completed 合法清零后可等待 1 成功")
+
+    check(deploy.Adb._parse_boot_completed_output("1\n__AURA_BOOT_RC__0") == "1",
+          "启动标志命令成功标记可解析")
+    check(deploy.Adb._parse_boot_completed_output("__AURA_BOOT_RC__1") is None,
+          "getprop 失败不冒充 boot_completed=0")
+    check(deploy.Adb._parse_boot_completed_output("error: closed") is None,
+          "adb 错误文本不冒充启动标志清零")
+    check(deploy.Adb._parse_boot_completed_output("") is None,
+          "生产路径无退出标记的空 stdout 不冒充属性清零")
+    check(deploy.Adb._parse_boot_completed_output(
+        "", allow_unmarked=True) == "", "注入测试桩可模拟合法空属性")
 
     print("R16 customize.sh 覆盖安装分支")
     cust = (ROOT / "core/android/ksu_module/customize.sh").read_text(

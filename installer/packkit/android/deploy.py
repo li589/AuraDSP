@@ -478,37 +478,143 @@ class Adb:
                 return line.strip()
         return ""
 
-    def wait_boot(self, timeout_s: int, previous_boot_id: str = "") -> bool:
+    @staticmethod
+    def _parse_boot_id_output(out: str) -> str:
+        for line in (out or "").splitlines():
+            text = line.strip()
+            if text and not text.startswith("error:"):
+                return text
+        return ""
+
+    @staticmethod
+    def _parse_boot_completed_output(out: str, *,
+                                      allow_unmarked: bool = False) -> str | None:
+        """返回 0/1/空串；无法确认命令是否执行时返回 None。
+
+        真实探测命令带 ``__AURA_BOOT_RC__`` 状态标记，避免把 adb 传输失败
+        的空 stdout 误判成“启动标志已清零”。``allow_unmarked`` 只用于主机
+        注入的简化 run 桩；生产路径必须看到退出标记。
+        """
+        text = (out or "").strip()
+        match = re.search(r"__AURA_BOOT_RC__(\d+)\s*$", text)
+        if match:
+            if int(match.group(1)) != 0:
+                return None
+            text = text[:match.start()].strip()
+        elif not allow_unmarked:
+            return None
+        if text in ("", "0", "1"):
+            return text
+        return None
+
+    @staticmethod
+    def _offline_evidence(state: str) -> bool:
+        text = (state or "").strip().lower()
+        return (text in ("offline", "disconnected", "device offline")
+                or "no devices" in text
+                or "device not found" in text
+                or "device offline" in text)
+
+    def wait_boot(self, timeout_s: int, previous_boot_id: str = "", *,
+                  clock=time.time, sleep=time.sleep, run=None,
+                  read_boot_id=None) -> bool:
         """等待设备进入**新的**启动周期并完成开机。
 
-        R14（2026-12-06 审查）：原实现只反复读 `sys.boot_completed`。
-        `adb reboot` 返回后、设备真正重启前的短窗口里 adb 仍可用、旧周期的
-        该属性仍是 1，首次轮询就返回成功——部署脚本可能在模块尚未激活时
-        继续检查并报成功。现在要求 boot id 与重启前不同，再等 boot_completed。
-        读不到 boot id 时降级为原行为（连续约 10s 读不到即放弃等待，记警告）。
+        R14：有重启前 boot id 时，先等 id 改变。没有基线（cmd_reboot 前读取
+        失败）时，**不能**直接信任当前仍为 1 的旧 boot_completed：必须先
+        观察到明确的 adb 断连，或启动标志合法地变为 0/空，之后才接受 1。
+
+        有基线但持续读不到 boot id 时，只有已经确认发生重启（断连/标志清零/
+        id 改变）后，连续约 10s（5 次 × 2s）读不到才允许降级；否则一直等到
+        超时，绝不把“读不到 id”当成重启证据。
+
+        ``clock`` / ``sleep`` / ``run`` / ``read_boot_id`` 可注入，主机单测
+        不需要真机或真实等待。
         """
-        deadline = time.time() + timeout_s
-        changed = not previous_boot_id
+        run_fn = run or self.run
+        injected_run = run is not None
+        if read_boot_id is not None:
+            read_id_fn = read_boot_id
+        elif run is not None:
+            # 注入 run 时也走同一解析路径，便于纯主机测试完整模拟 adb。
+            read_id_fn = lambda: self._parse_boot_id_output(run_fn(
+                adb_argv(
+                    self.adb, self.serial, "shell",
+                    "getprop ro.boot.boot_id 2>/dev/null; "
+                    "cat /proc/sys/kernel/random/boot_id 2>/dev/null",
+                ), check=False))
+        else:
+            read_id_fn = self.read_boot_id
+        previous_boot_id = (previous_boot_id or "").strip()
+        deadline = clock() + max(0, timeout_s)
+        restart_seen = False
+        boot_changed = False
         unknown_ticks = 0
-        while time.time() < deadline:
+        degrade_warned = False
+
+        while clock() < deadline:
+            # get-state 与 getprop 分开：传输错误的空输出不能充当“属性清零”
+            # 的证据。get-state 明确 offline / device not found 才记断连。
             try:
-                cur = self.read_boot_id()
-                out = self.run(adb_argv(self.adb, self.serial, "shell",
-                                        "getprop sys.boot_completed"),
-                               check=False).strip()
+                state = run_fn(
+                    adb_argv(self.adb, self.serial, "get-state"),
+                    check=False,
+                )
             except SystemExit:
-                cur, out = "", ""
-            if not changed:
-                if cur and cur != previous_boot_id:
-                    changed = True
-                elif not cur:
+                state = "unknown"
+            if self._offline_evidence(state):
+                if not restart_seen:
+                    log("已观察到 adb 断连，等待设备重新上线")
+                restart_seen = True
+
+            cur = ""
+            completed = None
+            if not self._offline_evidence(state):
+                try:
+                    cur = (read_id_fn() or "").strip()
+                    raw_completed = run_fn(
+                        adb_argv(
+                            self.adb, self.serial, "shell",
+                            "getprop sys.boot_completed; "
+                            "echo __AURA_BOOT_RC__$?",
+                        ), check=False)
+                    completed = self._parse_boot_completed_output(
+                        raw_completed, allow_unmarked=injected_run)
+                except SystemExit:
+                    cur, completed = "", None
+
+                # 合法读到的 0/空表示新启动周期的属性服务尚未宣告完成。
+                if completed in ("", "0"):
+                    restart_seen = True
+
+                if previous_boot_id and cur and cur != previous_boot_id:
+                    restart_seen = True
+                    boot_changed = True
+                    unknown_ticks = 0
+                elif previous_boot_id and not boot_changed and restart_seen \
+                        and not cur:
+                    # 只统计确认重启后的连续未知轮次；约 10s 后保留旧降级，
+                    # 但此时 restart_seen 已保证不是旧周期。
                     unknown_ticks += 1
-                    if unknown_ticks >= 5:
-                        warn("重启后读不到 boot id，降级为只等 boot_completed")
-                        changed = True
-            if changed and out == "1":
+                    if unknown_ticks >= 5 and not degrade_warned:
+                        warn("重启后持续读不到 boot id，降级为等待 boot_completed")
+                        boot_changed = True
+                        degrade_warned = True
+                elif cur:
+                    unknown_ticks = 0
+
+            ready = (restart_seen and completed == "1"
+                     and (not previous_boot_id or boot_changed))
+            if ready:
                 return True
-            time.sleep(2)
+
+            remaining = deadline - clock()
+            if remaining <= 0:
+                break
+            sleep(min(2.0, remaining))
+        if not restart_seen and not previous_boot_id:
+            warn("未能观察到 adb 断连或 boot_completed 清零；"
+                 "无 boot id 基线时拒绝把旧周期的 boot_completed=1 当作重启成功")
         return False
 
 
