@@ -19,11 +19,11 @@ import 'package:flutter/material.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';
-import '../engine/audio_out/pulse_context.dart';
 import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
 import '../platform/port/audio_devices.dart';
+import '../platform/port/linux_audio.dart' as linux_audio;
 import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';

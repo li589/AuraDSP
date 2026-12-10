@@ -20,6 +20,7 @@ import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/error_sink.dart';
+import '../../engine/debug_log.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 import '../port/window.dart';
@@ -61,12 +62,28 @@ class TrayService implements WindowPort {
   MenuItem? _showItem;
   MenuItem? _autostartItem;
   MenuItem? _quitItem;
+  Menu? _menu;
   String _curLocale = '';
 
   /// 自启端口（组合根在 adapters 装配后注入，避免 tray ↔ adapters 循环依赖）。
   AutoStartPort? _autoStart;
 
   void bindAutoStart(AutoStartPort port) => _autoStart = port;
+
+  /// 逼托盘宿主重读菜单布局（仅 Linux）。
+  ///
+  /// nativeapi 0.5.10 的 Linux dbusmenu 后端从不发
+  /// ItemsPropertiesUpdated：菜单项状态写入只改 GTK 部件本身，
+  /// KDE/XFCE 面板的菜单模型收不到通知，便一直显示首次抓取的
+  /// 勾选（2026-12-10 协议级实证：点击后宿主重读 GetLayout 能读到
+  /// 新状态，但全程零信号）。重设同一菜单会让原生侧自增布局
+  /// revision 并发 LayoutUpdated，宿主据此整表重读、勾选归位。
+  void _refreshTrayMenu() {
+    if (!PlatformProfile.isLinux) return;
+    final icon = _icon, menu = _menu;
+    dbgLog('tray: refresh menu icon=${icon != null} menu=${menu != null}');
+    if (icon != null && menu != null) icon.setContextMenu(menu);
+  }
 
   /// 是否已初始化（供 UI 判断托盘/自启可用）
   bool get ready => _ready;
@@ -110,6 +127,7 @@ class TrayService implements WindowPort {
 
       // 3) 托盘菜单（右键）
       final menu = Menu.create()!;
+      _menu = menu;
 
       final showItem = MenuItem.createWithLabelAndType(
         'Show Main Window', MenuItemType.normal)!;
@@ -122,13 +140,20 @@ class TrayService implements WindowPort {
 
       final autostartItem = MenuItem.createWithLabelAndType(
         'Launch at login', MenuItemType.checkbox)!;
-      autostartItem.state = _autoStart?.enabled ?? false
-          ? MenuItemState.checked
-          : MenuItemState.unchecked;
+      final autostartOn = _autoStart?.enabled ?? false;
+      autostartItem.state =
+          autostartOn ? MenuItemState.checked : MenuItemState.unchecked;
       autostartItem.addListener((event) {
         if (event is MenuItemClickedEvent) {
           final cur = _autoStart?.enabled ?? false;
           _autoStart?.setEnabled(!cur);
+          // 显式回写勾选（2026-12-10 user 实测反相）：原生侧点击可能
+          // 自行翻转勾选显示，与下方 listenable 回写竞合、一旦错位即
+          // 稳定反相；点击后以端口真实状态当场钉定，单一真相。
+          final on = _autoStart?.enabled ?? false;
+          autostartItem.state =
+              on ? MenuItemState.checked : MenuItemState.unchecked;
+          _refreshTrayMenu();
         }
       });
       // 监听自启动状态，保持托盘菜单与设置页实时同步
@@ -136,6 +161,7 @@ class TrayService implements WindowPort {
         final on = _autoStart?.enabled ?? false;
         autostartItem.state =
             on ? MenuItemState.checked : MenuItemState.unchecked;
+        _refreshTrayMenu();
       });
       menu.addItem(autostartItem);
       _autostartItem = autostartItem;

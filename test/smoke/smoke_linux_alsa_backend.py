@@ -60,8 +60,13 @@ def source_invariants():
           "driver 专家路径直采 hw:Loopback")
     check("alsaMaxStalledRetries" in out and "alsaMaxStalledRetries" in inp,
           "ALSA 读写循环带无进展上限（防设备异常时泵空转）")
+    # 2026-12-08 声道协商改版：声道返回码改用专属 chRc 并带逐级回退
+    # （8→6→4→2，终失败抛错），原钉的 `rc = lib.hwParamsSetChannels`
+    # 字面量随之失效；本钉改钉 chRc 的捕获与校验两构件，意图不变
+    # （access/声道谈不拢必须失败，不得静默过关）。
     check("hw_params_set_channels" in ffi and "SetChannels" in ffi
-          and "rc = lib.hwParamsSetChannels" in ffi,
+          and "int chRc = lib.hwParamsSetChannels" in ffi
+          and "if (chRc < 0)" in ffi,
           "协商校验 access/声道返回码（防帧布局错位静默过关）")
     check("alsaRateMatches" in linux_iso,
           "driver 专家路径校验采集协商率与泵率一致（防变速变调）")

@@ -199,7 +199,12 @@ def run_chain(lib, plug_dir, mode):
     if not h:
         return
     H = ctypes.c_void_p(h)
-    n = lib.auradsp_plugin_scan(H, plug_dir.encode())
+    # 注意：auradsp_plugin_scan 是三参（h, dirs, deep_scan）。ctypes 不设
+    # argtypes 时少传一参，deep_scan 读到的是寄存器残留值——本机曾因此
+    # 在 remote 半拿到快扫元数据（寄存器残留恰为 0），CI 上残留恰为非 0
+    # 而长期假绿（2026-12-09 FULLGATE-1 盘点定罪）。必须显式传 1：
+    # 本链断言的是工厂真值（name/vendor），快扫值不算数。
+    n = lib.auradsp_plugin_scan(H, plug_dir.encode(), 1)
     check(n >= 1, f"[{mode}] scan 找到门禁插件（n={n}；为 0 说明引擎是 "
                   "stub 构建，口味不对）")
     if n < 1:
@@ -290,7 +295,9 @@ def run_bundle_scan(lib, tmp, cc):
     if not h:
         return
     H = ctypes.c_void_p(h)
-    n = lib.auradsp_plugin_scan(H, bdir.encode())
+    # 同 run_chain 的注释：必须显式传第三参。本节断言的是 bundle 发现与
+    # 文件头位数（按 stem 名索引），口径是快扫，显式传 0。
+    n = lib.auradsp_plugin_scan(H, bdir.encode(), 0)
     buf = ctypes.create_string_buffer(262144)
     rc = lib.auradsp_plugin_get_all(H, buf, 262144)
     items = json.loads(buf.value.decode()) if rc >= 1 else []

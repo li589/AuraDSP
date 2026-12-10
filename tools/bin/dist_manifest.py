@@ -25,6 +25,12 @@
     python tools/bin/dist_manifest.py
     python tools/bin/dist_manifest.py --dist-dir dist/AuraDSP-Windows-x64
     python tools/bin/dist_manifest.py --check
+    python tools/bin/dist_manifest.py --check-archive <包.tar.gz|.zip>
+
+`--check-archive`（2026-12-09 补，R15 残余）：校验**已打包归档内部**的
+产物与包内 `build-info.txt` 清单是否一致——清单在归档前生成，归档环节
+若混入陈旧/被替换文件，目录级 `--check` 看不见。归档成员可带一层发行
+名前缀（如 `AuraDSP-Linux-x64/…`），以清单所在目录为相对基准比对。
 
 退出码：0 成功（或校验一致）；1 目录/文件缺失；2 校验不一致。
 """
@@ -34,6 +40,8 @@ import hashlib
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -141,6 +149,81 @@ def parse_manifest(text: str):
     return rows
 
 
+def _archive_members(path: Path):
+    """归档内普通文件成员：{posix 名: (size, sha256)}。仅支持 .zip/.tar.gz。"""
+    members = {}
+    name = path.name.lower()
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(path) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                h = hashlib.sha256()
+                with zf.open(info) as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                members[info.filename.replace("\\", "/")] = (
+                    info.file_size, h.hexdigest())
+    elif name.endswith((".tar.gz", ".tgz", ".tar")):
+        with tarfile.open(path, "r:*") as tf:
+            for m in tf.getmembers():
+                if not m.isfile():
+                    continue
+                h = hashlib.sha256()
+                f = tf.extractfile(m)
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+                members[m.name.replace("\\", "/")] = (m.size, h.hexdigest())
+    else:
+        raise ValueError(f"unsupported archive type: {path.name}")
+    return members
+
+
+def check_archive(path: Path) -> int:
+    """校验归档内产物与包内 build-info.txt 一致（R15 残余，2026-12-09）。"""
+    if not path.is_file():
+        print(f"ERROR: archive not found: {path}")
+        return 1
+    try:
+        members = _archive_members(path)
+    except (ValueError, tarfile.TarError, zipfile.BadZipFile, OSError) as e:
+        print(f"ERROR: cannot read archive {path}: {e}")
+        return 1
+    manifests = sorted(
+        (n for n in members if n == MANIFEST_NAME or
+         n.endswith("/" + MANIFEST_NAME)),
+        key=len)
+    if not manifests:
+        print(f"ERROR: {MANIFEST_NAME} missing in archive: {path}")
+        return 1
+    manifest_name = manifests[0]
+    prefix = manifest_name[: -len(MANIFEST_NAME)]  # 含尾随 '/' 或为空
+    # 清单正文需原文解析；成员表只存哈希，故按类型重新取清单文本。
+    if path.name.lower().endswith(".zip"):
+        with zipfile.ZipFile(path) as zf:
+            text = zf.read(manifest_name).decode("utf-8")
+    else:
+        with tarfile.open(path, "r:*") as tf:
+            text = tf.extractfile(manifest_name).read().decode("utf-8")
+    recorded = {(n, s, d) for n, s, d in parse_manifest(text)}
+    current = set()
+    for member, (size, digest) in members.items():
+        if member == manifest_name or not member.startswith(prefix):
+            continue
+        rel = member[len(prefix):]
+        if is_artifact(rel.rsplit("/", 1)[-1]):
+            current.add((rel, size, digest))
+    if recorded != current:
+        print(f"ERROR: archive manifest mismatch: {path}")
+        for item in sorted(recorded - current):
+            print("  stale/missing file:", item[0])
+        for item in sorted(current - recorded):
+            print("  changed/extra file:", item[0])
+        return 2
+    print(f"OK: archive manifest matches {len(current)} artifacts ({path})")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="AuraDSP 发行产物清单")
     ap.add_argument("--dist-dir", type=Path, default=None,
@@ -150,7 +233,14 @@ def main() -> int:
     ap.add_argument("--platform", default=None,
                     help="清单里的 platform 字段（缺省用目录名）。Linux 打包在"
                          " 临时 staging 上生成，需显式给发行名")
+    ap.add_argument("--check-archive", type=Path, default=None,
+                    metavar="ARCHIVE",
+                    help="校验已打包归档（.zip/.tar.gz）内的产物与包内 "
+                         "build-info.txt 是否一致（R15）")
     args = ap.parse_args()
+
+    if args.check_archive is not None:
+        return check_archive(args.check_archive.resolve())
 
     dist_dir = (args.dist_dir or default_dist_dir()).resolve()
     if not dist_dir.is_dir():

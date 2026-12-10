@@ -326,7 +326,7 @@ public:
                 platform::module_symbol(m_module, "main"));
         }
         if (!mainProc) {
-            platform::module_close(m_module);
+            platform::module_abandon(m_module);
             m_module = nullptr;
             releasePluginDllDirectories(path);
             return fail("Missing VSTPluginMain/main export in VST2 binary");
@@ -336,7 +336,7 @@ public:
         m_pump = ModulePumpThread::acquire(m_moduleKey);
         if (!m_pump || !m_pump->isReady()) {
             m_pump.reset();
-            platform::module_close(m_module);
+            platform::module_abandon(m_module);
             m_module = nullptr;
             releasePluginDllDirectories(path);
             return fail("VST2 main thread failed to start");
@@ -398,11 +398,18 @@ public:
 
         if (m_effect && m_pump && m_pump->isReady() &&
             !m_threadAbandoned.load(std::memory_order_acquire)) {
+            // [2026-12-10 Carla 定罪] 停信号只在仍激活时发：引擎卸载流程
+            // 通常已先 deactivate()，此处再无条件重发 PROCESS_END +
+            // SUSPEND_RESUME(0) 会让 DPF 类插件（Carla）在已停用状态收到
+            // 停用调用，carla-vst.cpp:391 断言 fIsActive 后连环 abort。
+            const bool wasActive = m_active.load(std::memory_order_acquire);
             const bool done = m_pump->postTaskAndWait(
-                [this]() {
+                [this, wasActive]() {
                     if (!m_effect) return;
-                    dispatch(VST_EFFECT_OPCODE_PROCESS_END);
-                    dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                    if (wasActive) {
+                        dispatch(VST_EFFECT_OPCODE_PROCESS_END);
+                        dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                    }
                     dispatch(VST_EFFECT_OPCODE_DESTROY);
                     m_effect = nullptr;
                 },
@@ -418,7 +425,10 @@ public:
 
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
             if (m_module) {
-                platform::module_close(m_module);
+                // 2026-12-10 定罪：已实例化模块禁止真卸载（dlclose 后
+                // DPF/JUCE 系插件的进程级状态销毁会毒化宿主 GLib），
+                // 一律 module_abandon 泄漏保命，见 port/module.h。
+                platform::module_abandon(m_module);
                 m_module = nullptr;
             }
             m_effect = nullptr;
@@ -442,9 +452,17 @@ public:
         ensureScratch(m_maxBlockSize);
 
         bool ok = false;
+        // [2026-12-10 Carla 定罪] 已激活时先补一个完整停用序列再激活：
+        // 链重建（采样率/后端切换）可能对已激活实例再调 activate()，
+        // DPF 类插件断言 activate 要求 !fIsActive（:958）。
+        const bool wasActive = m_active.load(std::memory_order_acquire);
         const bool ran = m_pump && m_pump->isReady() &&
                          m_pump->postTaskAndWait(
-                             [&]() {
+                             [&, wasActive]() {
+                                 if (wasActive) {
+                                     dispatch(VST_EFFECT_OPCODE_PROCESS_END);
+                                     dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
+                                 }
                                  dispatch(VST_EFFECT_OPCODE_SET_SAMPLE_RATE, 0, 0, nullptr,
                                           static_cast<float>(m_sampleRate));
                                  dispatch(VST_EFFECT_OPCODE_SET_BLOCK_SIZE, 0,
@@ -469,6 +487,9 @@ public:
     }
 
     void deactivate() override {
+        // [2026-12-10 Carla 定罪] 未激活直接返回：重复 deactivate 会让
+        // DPF 类插件断言 fIsActive（:967 / carla-vst.cpp:391）。
+        if (!m_active.load(std::memory_order_acquire)) return;
         if (m_loaded.load(std::memory_order_acquire) && m_effect && m_pump &&
             m_pump->isReady() && !m_threadAbandoned.load(std::memory_order_acquire)) {
             const bool done = m_pump->postTaskAndWait(
@@ -890,7 +911,7 @@ private:
             }
         }
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
-            if (m_module) platform::module_close(m_module);
+            if (m_module) platform::module_abandon(m_module);
             m_module = nullptr;
             m_pump.reset();
         }

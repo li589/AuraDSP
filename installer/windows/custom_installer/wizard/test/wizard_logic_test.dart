@@ -1343,7 +1343,14 @@ void main() {
       final pidFile = File('${tmp.path}/child.pid');
       String quote(String value) => value.replaceAll("'", "''");
       await child.writeAsString(
-        "Start-Sleep -Seconds 5\n"
+        // 时间常数口径（2026-12-09 放宽）：断言的是「超时后进程树被
+        // 杀、后代不得存活」，不是 runner 的 PowerShell 冷启动速度。
+        // 原 3s 超时窗在 GitHub 共享 runner 上屡被冷启动 + Defender
+        // 扫描临时 .ps1 吃光（父进程还没来得及 spawn 子进程就被超时
+        // 杀掉，pidFile 缺失而红，三轮两红）。现超时 10s / 父睡眠
+        // 60s / 子睡眠 20s（被杀前绝写不出标记），且后代存活改判
+        // pid 进程表轮询，不靠时序推断。断言含义不变。
+        "Start-Sleep -Seconds 20\n"
         "Set-Content -LiteralPath '${quote(marker.path)}' 'alive'\n",
       );
       await parent.writeAsString(
@@ -1351,14 +1358,14 @@ void main() {
         r"$p = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile', '-File', $child) -PassThru"
         '\n'
         "Set-Content -LiteralPath '${quote(pidFile.path)}' \$p.Id\n"
-        'Start-Sleep -Seconds 30\n',
+        'Start-Sleep -Seconds 60\n',
       );
       try {
         final result = await runProcessWithTimeout(
           'powershell.exe',
           ['-NoProfile', '-File', parent.path],
-          timeout: const Duration(seconds: 3),
-          terminationGrace: const Duration(seconds: 3),
+          timeout: const Duration(seconds: 10),
+          terminationGrace: const Duration(seconds: 5),
         );
         expect(result.exitCode, -1);
         expect(
@@ -1368,7 +1375,24 @@ void main() {
               'fixture must spawn a real descendant before timeout; '
               'result=${result.stderr}',
         );
-        await Future<void>.delayed(const Duration(seconds: 5));
+        // 后代已被树杀的直接证据：按 pid 轮询进程消失（taskkill /T
+        // 同步杀树，进程表项清除可有短暂滞后，给 10s 轮询窗）。
+        // 不再单靠「等后代睡醒写标记」的时序推断判存活。
+        final childPid = (await pidFile.readAsString()).trim();
+        var childGone = false;
+        for (var i = 0; i < 20 && !childGone; i++) {
+          final probe = await Process.run(
+              'tasklist.exe', ['/FI', 'PID eq $childPid', '/NH']);
+          childGone = probe.stdout.toString().contains('No tasks');
+          if (!childGone) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+        }
+        expect(
+          childGone,
+          isTrue,
+          reason: 'descendant must be killed by taskkill /T /F',
+        );
         expect(
           marker.existsSync(),
           isFalse,

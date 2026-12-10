@@ -63,6 +63,15 @@ import os
 import subprocess
 import sys
 
+# 状态行含中文：宿主控制台编码不可控（GitHub windows-latest 为
+# cp1252、开发机为 GBK），不钉 UTF-8 时归一化摘要打印即
+# UnicodeEncodeError 崩掉整个调用方（2026-12-09 提权 harness 首入
+# CI 定罪，与 run_dart_tests.py 的 2026-12-01 J6b 教训同型）。启动
+# 即把标准流重配为 UTF-8（errors=replace 兜底）。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def find_block_end(data):
     """返回双 NUL 终止符在原始字节中的起始偏移，未找到返回 -1。
