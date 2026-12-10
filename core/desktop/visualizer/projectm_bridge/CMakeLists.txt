@@ -57,6 +57,11 @@ endif()
 
 target_compile_options(projectm_bridge PRIVATE
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fvisibility=default>
+    # MSVC 默认按代码页(936)解析无 BOM 源文件；本桥含中文注释，
+    # 不加 /utf-8 会把 UTF-8 字节误判为行续接，吞掉下一行声明
+    # （C4819 + C2065 bootstrap 未声明，2026-12-10 Windows 出包实踩）。
+    # 与 core/desktop/windows/CMakeLists.txt 各 target 的 /utf-8 约定一致。
+    $<$<CXX_COMPILER_ID:MSVC>:/utf-8>
 )
 
 set_target_properties(projectm_bridge PROPERTIES
