@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "当前输出路径最多 {count} 声道（受端点/设备格式限制），更高设置不会生效",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "连接状态",
   "setConnActive": "已连接",
   "setConnIdle": "未连接（等 Voicemeeter 启动）",

@@ -113,6 +113,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return 'The current output path supports up to $count channels (limited by the endpoint/device format); higher settings won\'t take effect.';
+  }
+
+  @override
   String get setConnStatus => 'Connection';
 
   @override

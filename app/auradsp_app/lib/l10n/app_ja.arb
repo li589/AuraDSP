@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "現在の出力経路は最大 {count} チャンネルです（エンドポイント/デバイス形式の制限）。それ以上の設定は反映されません。",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "接続状態",
   "setConnActive": "接続済み",
   "setConnIdle": "未接続（Voicemeeter 起動待ち）",

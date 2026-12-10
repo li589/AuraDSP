@@ -7,6 +7,7 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -246,6 +247,37 @@ void main() {
 
       expect(model.channelsCountMode, 0);
       expect(find.textContaining('自动协商中 · 现在是 6 声道'), findsOneWidget);
+    });
+
+    testWidgets('手动值高于输出路径能力：显示生效钳制说明', (tester) async {
+      if (!PlatformProfile.isWindows) return;
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.audioMode = 'vaio';
+      model.config.audioMode = 'vaio';
+      model.config.modeCategory = 'pipeline';
+      model.config.pipelineInput = 'vaio';
+      model.config.pipelineOutput = 'vaio';
+      model.config.vaioOutputEndpoint = 'Stereo Speakers';
+      model.wasapiDevices = const [
+        AudioDeviceItem(
+            id: '{0.0.0.00000000}.{bbbbbbb2-0000-0000-0000-000000000002}',
+            name: 'Stereo Speakers',
+            isRender: true,
+            ch: 2),
+      ];
+      model.setChannelsCountMode(1);
+      model.setChannelsCount(8);
+
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('最多 2 声道'), findsOneWidget);
     });
   });
 }

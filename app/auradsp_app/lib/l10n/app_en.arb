@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "The current output path supports up to {count} channels (limited by the endpoint/device format); higher settings won't take effect.",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "Connection",
   "setConnActive": "Connected",
   "setConnIdle": "Not connected (waiting for Voicemeeter)",

@@ -292,6 +292,12 @@ abstract class AppLocalizations {
   /// **'自动协商中 · 现在是 {count} 声道'**
   String channelCountAutoDesc(int count);
 
+  /// No description provided for @channelCountClampedDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输出路径最多 {count} 声道（受端点/设备格式限制），更高设置不会生效'**
+  String channelCountClampedDesc(int count);
+
   /// No description provided for @setConnStatus.
   ///
   /// In zh, this message translates to:

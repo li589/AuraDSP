@@ -110,6 +110,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return '当前输出路径最多 $count 声道（受端点/设备格式限制），更高设置不会生效';
+  }
+
+  @override
   String get setConnStatus => '连接状态';
 
   @override

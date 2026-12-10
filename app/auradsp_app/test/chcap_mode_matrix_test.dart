@@ -9,6 +9,7 @@
 // asio 与 auto 不由状态侧钳。
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:auradsp_app/core/audio_modes.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/engine/audio_isolate.dart';
 import 'package:auradsp_app/engine/local_channel_policy.dart';
@@ -158,6 +159,34 @@ void main() {
       expect(m.displayChannelCount, 6);
       m.vbNegotiatedCh = 8;
       expect(m.displayChannelCount, 8);
+    });
+
+    // 2026-12-10 偶发「进 VB 后恒双声道」配套：协商宽必须随离开
+    // VB 清空（契约 null = 桥未运行）。旧实现只在心跳里更新，
+    // 桥若未跑到下一条状态，再进 VB 会带旧宽当能力。
+    test('离开 VB 清空协商宽，再进入按未协商（8）起步', () {
+      final m = AppModel(testing: true);
+      m.audioMode = 'vbcallback';
+      m.config.audioMode = 'vbcallback';
+      m.config.modeCategory = 'attachment';
+      m.config.attachmentMode = AudioModes.attachVoicemeeterApi;
+      m.setChannelsCountMode(1);
+      m.setChannelsCount(8);
+      m.vbNegotiatedCh = 6;
+      expect(m.displayChannelCount, 6);
+      m.setAudioMode('vaio');
+      expect(m.vbNegotiatedCh, isNull);
+      expect(m.displayChannelCount, 8);
+    });
+
+    test('手动值高于能力：effectiveManualChannelCount 诚实钳到能力', () {
+      final m = _vaioModel(outName: 'Stereo Speakers', outCh: 2);
+      m.setChannelsCount(8);
+      expect(m.effectiveManualChannelCount, 2);
+      m.setChannelsCount(6);
+      expect(m.effectiveManualChannelCount, 2);
+      m.setChannelsCount(2);
+      expect(m.effectiveManualChannelCount, 2);
     });
 
     test('ASIO 链：状态侧不钳（isolate 预置为真源）', () {

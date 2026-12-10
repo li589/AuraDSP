@@ -1355,10 +1355,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           var dispatchValue = (m['value'] as num).toDouble();
           if (isCount) {
             userChCount = dispatchValue.toInt();
-            dispatchValue = clampChannelsToCapability(
-              userChCount,
-              capabilityCh,
-            ).toDouble();
+            final clamped =
+                clampChannelsToCapability(userChCount, capabilityCh);
+            if (clamped != userChCount) {
+              // 取证（2026-12-10 偶发「切声道数无效」）：把被能力钳掉
+              // 的每一次下发写进日志，复现时可直接对照用户设置值。
+              dbgLog('chcap: channels.count $userChCount -> $clamped '
+                  '(cap=$capabilityCh)');
+            }
+            dispatchValue = clamped.toDouble();
           }
           final rc = AuraDspLib.setValue(
             lib!,
@@ -2417,6 +2422,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           } else {
             apoTelemetry.stop();
             apoPluginPublisher.active = false;
+            // 离开 sysapo：停止参数块映射重试（幂等；块可能还在，
+            // 但不该为未激活的发布目标持续空转）。
+            apoPublisher.cancelRetry();
           }
           break;
         case 'apotarget':

@@ -136,6 +136,10 @@ extension AudioModesState on AppModel {
       if (!isVb) {
         vbActive = false;
         vbInfo = {};
+        // 契约（state.dart vbNegotiatedCh）：null = 桥未运行。离开 VB
+        // 必须清掉上次协商宽，否则再次进入 VB 的瞬间会拿旧宽当能力
+        // （旧会话若协商过 2，engine 会被钳在 2，直到心跳改变才回升）。
+        vbNegotiatedCh = null;
       }
     }
     if (wasAsio != isAsio) {
@@ -378,6 +382,15 @@ extension AudioModesState on AppModel {
     final cap = _capabilityChForMode();
     if (cap != null) {
       _toIso?.send({'cmd': 'chcap', 'ch': cap});
+      // 取证（2026-12-10 偶发「切声道数无效」）：设置值高于当前
+      // 输出路径能力时留痕，下次复现可直接从日志读出钳制来源。
+      if (channelsCountMode == 1) {
+        final eff = clampChannelsToCapability(channelsCount, cap);
+        if (eff < channelsCount) {
+          dbgLog('chcap: user=$channelsCount clamped to $eff '
+              '(cap=$cap mode=$audioMode)');
+        }
+      }
     }
     // 自动档统一生效值下发（2026-12-03）：capture/vaio 链在
     // 自动档把 eff 作为工作声道真正下发。此前 chcap 只喂钳
@@ -486,6 +499,16 @@ extension AudioModesState on AppModel {
     final aec = autoEffectiveChannelCount;
     if (aec != null) return aec;
     return effectiveChannelCount;
+  }
+
+  /// 手动档的生效声道数（能力钳制后）。UI 用它在设置值高于当前
+  /// 输出路径能力时给出诚实说明；与 isolate 的生效口径同源。
+  int get effectiveManualChannelCount {
+    if (channelsCountMode != 1) return channelsCount;
+    final cap = _capabilityChForMode();
+    return cap == null
+        ? channelsCount
+        : clampChannelsToCapability(channelsCount, cap);
   }
 
   /// 把合成值推入 vizChannelCount（流活跃时不推，免与真值打架；

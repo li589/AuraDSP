@@ -112,6 +112,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return '現在の出力経路は最大 $count チャンネルです（エンドポイント/デバイス形式の制限）。それ以上の設定は反映されません。';
+  }
+
+  @override
   String get setConnStatus => '接続状態';
 
   @override

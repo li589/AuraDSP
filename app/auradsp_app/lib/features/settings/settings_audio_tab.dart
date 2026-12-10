@@ -395,6 +395,18 @@ Widget _channelCard(BuildContext context, AppModel model,
               style: caption,
             ),
           ),
+        ] else if (model.effectiveManualChannelCount <
+            model.channelsCount) ...[
+          // 手动值高于输出路径能力：说明生效宽被钳到多少、为何无效，
+          // 不再让用户把「切了没反应」误判成开关失效。
+          const SizedBox(height: AuraSpace.xs),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 2),
+            child: Text(
+              l.channelCountClampedDesc(model.effectiveManualChannelCount),
+              style: caption,
+            ),
+          ),
         ],
         const SizedBox(height: AuraSpace.md),
         Text(l.channelMode, style: labelOf(p, size: 12, color: p.textDim)),
