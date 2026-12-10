@@ -238,6 +238,11 @@ PLATFORM_WINDOWS = {
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
+    # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
+    "smoke_liveprog_gmem_guards.py",
+    # P-080..P-082（2026-12-10）：47 资产 ×4 采样率编译/处理矩阵、
+    # 声道/流/采样率探针、复杂/诡异/非法脚本。
+    "smoke_liveprog_assets_matrix.py",
     "smoke_eel_matrix_safety.py",
     # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
     "smoke_liveprog_iir_guard.py",
@@ -470,6 +475,10 @@ def run_smoke_tests(only=None):
         "smoke_liveprog.py",
         # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
         "smoke_liveprog_gmem.py",
+        # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
+        "smoke_liveprog_gmem_guards.py",
+        # P-080..P-082（2026-12-10）：资产编译/处理矩阵 + 声道/流/采样率探针。
+        "smoke_liveprog_assets_matrix.py",
         # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
         "smoke_eel_matrix_safety.py",
         # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。

@@ -6,7 +6,14 @@ void StereoEnhancementRefresh(JamesDSPLib *jdsp)
 {
 	WarpedPFB *subband0 = (WarpedPFB *)jdsp->sterEnh.subband[0];
 	WarpedPFB *subband1 = (WarpedPFB *)jdsp->sterEnh.subband[1];
-	initWarpedPFB(subband0, jdsp->fs, 5, 2);
+	/* [PATCHED-AuraDSP P-080 2026-12-10] 初始化 OOM 时关闭舞台并跳过
+	 * 后续对未建表 Sk/频带指针的读取；Enable 需重新检查 ready。 */
+	jdsp->sterEnh.ready = (initWarpedPFB(subband0, jdsp->fs, 5, 2) == 0) ? 1 : 0;
+	if (!jdsp->sterEnh.ready)
+	{
+		jdsp->sterEnhEnabled = 0;
+		return;
+	}
 	assignPtrWarpedPFB(subband1, 5, 2);
 	float ms = 1.2f; // 1.2 ms
 	for (unsigned int i = 0; i < 5; i++)
@@ -53,7 +60,8 @@ void StereoEnhancementDestructor(JamesDSPLib *jdsp)
 }
 void StereoEnhancementEnable(JamesDSPLib *jdsp)
 {
-	jdsp->sterEnhEnabled = 1;
+	/* [PATCHED-AuraDSP P-080] 子带滤波器组未建成时拒绝启用 */
+	jdsp->sterEnhEnabled = jdsp->sterEnh.ready ? 1 : 0;
 }
 void StereoEnhancementDisable(JamesDSPLib *jdsp)
 {

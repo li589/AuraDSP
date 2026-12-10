@@ -53,7 +53,9 @@ double getOptimalDF(unsigned int N, unsigned int m)
 	else
 		return 1.0 / (1.5 * max(N, m));
 }
-void initWarpedPFB(WarpedPFB *pfb, double fs, unsigned int N, unsigned int m)
+/* [PATCHED-AuraDSP P-080 2026-12-10] 返回 0 成功 / -1 分配失败。
+ * 失败时 pfb 上不保留半初始化状态，调用方必须跳过后续处理。 */
+int initWarpedPFB(WarpedPFB *pfb, double fs, unsigned int N, unsigned int m)
 {
 	char *memBuf = (char*)(pfb)+sizeof(WarpedPFB);
 	unsigned int i, j;
@@ -68,6 +70,8 @@ void initWarpedPFB(WarpedPFB *pfb, double fs, unsigned int N, unsigned int m)
 	pfb->L = L;
 	double df = getOptimalDF(N, m);
 	double *h_opt = (double*)malloc(L * sizeof(double));
+	if (!h_opt)
+		return -1;
 	cos_fib_paraunitary1(N, m, L, df, h_opt);
 	pfb->postGain = (float)(1.0 / (double)(2 * 2 * N));
 	double alpha = -(0.1957 - 1.048* sqrt((2.0 / M_PI) * atan(0.07212 * (fs / 1000.0))));
@@ -75,6 +79,11 @@ void initWarpedPFB(WarpedPFB *pfb, double fs, unsigned int N, unsigned int m)
 		alpha = 0.99;
 	pfb->alpha = (float)alpha;
 	double *f_def = (double*)malloc((N + 1) * sizeof(double));
+	if (!f_def)
+	{
+		free(h_opt);
+		return -1;
+	}
 	pfb->Sk = (unsigned int*)(memBuf);
 	subsamplingCal(N, -alpha, f_def, pfb->Sk);
 	pfb->freqLabel = (float*)(memBuf + (N * sizeof(unsigned int))); // fcentre
@@ -155,6 +164,7 @@ void initWarpedPFB(WarpedPFB *pfb, double fs, unsigned int N, unsigned int m)
 	pfb->Xk2 = (float*)(memBuf + (N * sizeof(unsigned int)) + ((N + 1) * sizeof(float)) + (N * sizeof(float)) + (L * sizeof(float)) +
 		(L * sizeof(float)) + (N * 2 * N * sizeof(float)) + (N * sizeof(unsigned int)) + (N * sizeof(float)) +
 		(L * sizeof(float)) + (L * sizeof(float)));
+	return 0;
 }
 void assignPtrWarpedPFB(WarpedPFB *pfb, unsigned int N, unsigned int m)
 {
@@ -175,7 +185,9 @@ void assignPtrWarpedPFB(WarpedPFB *pfb, unsigned int N, unsigned int m)
 		(L * sizeof(float)) + (N * 2 * N * sizeof(float)) + (N * sizeof(unsigned int)) + (N * sizeof(float)) +
 		(L * sizeof(float)) + (L * sizeof(float)));
 }
-void changeWarpingFactorWarpedPFB(WarpedPFB *pfb, float fs, float pfb_log_grid_den)
+/* [PATCHED-AuraDSP P-080] 返回 0 成功 / -1 分配失败；失败时
+ * alpha 与频带表保持原值（不写半更新状态）。 */
+int changeWarpingFactorWarpedPFB(WarpedPFB *pfb, float fs, float pfb_log_grid_den)
 {
 	double alpha = (-(0.1957 - 1.048* sqrt((2.0 / M_PI) * atan(0.07212 * (fs / 1000.0))))) * pfb_log_grid_den;
 	if (alpha < -0.99f)
@@ -184,8 +196,10 @@ void changeWarpingFactorWarpedPFB(WarpedPFB *pfb, float fs, float pfb_log_grid_d
 		alpha = 0.99f;
 	if (pfb->alpha != alpha)
 	{
-		pfb->alpha = alpha;
 		double *f_def = (double*)malloc((pfb->N + 1) * sizeof(double));
+		if (!f_def)
+			return -1;
+		pfb->alpha = alpha;
 		subsamplingCal(pfb->N, -pfb->alpha, f_def, pfb->Sk);
 		for (int i = 1; i < pfb->N - 1; i++)
 			pfb->freqLabel[i] = (float)((f_def[i] + f_def[i + 1]) * 0.5 * fs);
@@ -206,6 +220,7 @@ void changeWarpingFactorWarpedPFB(WarpedPFB *pfb, float fs, float pfb_log_grid_d
 		for (int i = 0; i < pfb->N; i++)
 			ovpRatio += 1.0f / pfb->Sk[i];
 	}
+	return 0;
 }
 void getSubbandDatWarpedPFB(WarpedPFB *pfb, float *subbands, float *curSk)
 {

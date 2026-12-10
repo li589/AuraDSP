@@ -135,7 +135,7 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 | 门禁 | 覆盖 |
 |---|---|
 | `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6） |
-| 引擎冒烟 `test/runner.py` | 243 个冒烟脚本（2026-12-09 实点）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
+| 引擎冒烟 `test/runner.py` | 243 个冒烟脚本（2026-12-10 Windows 实点，含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
 | 脚本门禁 | ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 |
 | CI（`ci.yml` + `windows-installer.yml`） | 11 个 job：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器 |
 
