@@ -186,6 +186,16 @@ def check_aab(path: Path, expected_abis: tuple[str, ...]) -> list[str]:
     return problems
 
 
+def ksu_zip_path(prop: dict[str, str]) -> Path:
+    """KSU 模块 zip 产物路径。
+
+    命名以 `core/android/ksu_module/build_module.py` 为准
+    （`AuaraDSP_Engine_v<version>.zip`；旧格式
+    `auradsp_effect_<ver>_code<code>.zip` 已废弃）。
+    """
+    return paths.ANDROID_KSU_OUT / f"AuaraDSP_Engine_v{prop['version']}.zip"
+
+
 def check_ksu_zip(path: Path, expected_version: str,
                   expected_code: str) -> list[str]:
     problems: list[str] = []
@@ -229,8 +239,7 @@ def artifact_sources(names: AndroidArtifactNames, prop: dict[str, str],
     if aab:
         sources["aab"] = paths.ANDROID_BUNDLE_DIR / "app-release.aab"
     if ksu != "skip":
-        ksu_path = (paths.ANDROID_KSU_OUT
-                    / f"auradsp_effect_{prop['version']}_code{prop['versionCode']}.zip")
+        ksu_path = ksu_zip_path(prop)
         if ksu == "require" or ksu_path.is_file():
             sources["ksu"] = ksu_path
     return sources
