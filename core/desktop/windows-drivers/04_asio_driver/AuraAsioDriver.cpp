@@ -97,16 +97,16 @@ ASIOBool AuraAsioDriver::init(void* /*sysHandle*/) {
     return ASIOTrue;
 }
 
-// B2c：从注册表读取通道档位。优先 HKCU\SOFTWARE\AuraDSP\AsioDriver\Channels，
-// 其次 HKCR\CLSID\{...}\Channels；缺省或非法值回落 2（保持历史立体声行为）。
+// B2c：从注册表读取通道档位。唯一真相源 = HKCU\SOFTWARE\AuraDSP\AsioDriver\Channels；
+// 缺省或非法值回落 2（保持历史立体声行为）。
+//
+// [R-02 裁定 2026-12-10] 删去 HKCR\CLSID\{...}\Channels 回落：全仓没有任何代码写该值，
+// 旧安装残留值会让驱动实际档位与 App 显示（只读 HKCU）分叉——显示 2.0 实际却跑别的。
+// 既然无写入方，回落源只会制造幽灵分叉，故删除，只保留 HKCU。
 void AuraAsioDriver::LoadConfiguredChannels() {
     DWORD val = 0;
     DWORD sz = sizeof(val);
-    const std::wstring clsidKey =
-        std::wstring(L"CLSID\\") + kAuraAsioClsidString;
     if (RegGetValueW(HKEY_CURRENT_USER, ASIO_DRIVER_REG_KEY,
-                     ASIO_DRIVER_REG_CHANNELS, RRF_RT_REG_DWORD, nullptr, &val, &sz) == ERROR_SUCCESS ||
-        RegGetValueW(HKEY_CLASSES_ROOT, clsidKey.c_str(),
                      ASIO_DRIVER_REG_CHANNELS, RRF_RT_REG_DWORD, nullptr, &val, &sz) == ERROR_SUCCESS) {
         if (IsValidChannelCount((long)val)) {
             m_channels = (long)val;
