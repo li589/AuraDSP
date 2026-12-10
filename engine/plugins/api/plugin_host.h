@@ -351,7 +351,11 @@ public:
      * err = "host-unavailable"，调用方应降级为「不预检、直接加载」。
      *
      * @param out 成功时为该路径展开的全部条目（VST3 一包多插件可 >1 条）
-     * @param err 失败原因：host-unavailable / host-crashed / probe-failed / empty-result
+     * @param err 失败原因：host-unavailable / host-crashed / probe-timeout /
+     *            probe-failed / empty-result。
+     *            probe-timeout（2026-12-10）：宿主仍在但 3s 内没回查询（插件可能
+     *            卡在初始化）——调用方应弹框让用户决定「仍要尝试」，**不**登记
+     *            崩溃隔离名单（区别于 host-crashed：那是宿主真死了，必须隔离）。
      */
     bool probePluginViaHost(const std::string& path,
                             std::vector<PluginMetadata>& out,

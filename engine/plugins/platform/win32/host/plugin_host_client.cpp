@@ -298,7 +298,8 @@ bool PluginHostClient::connectPipeLocked() {
 
 bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& payload,
                                      std::string* outPayload, int32_t* outStatus,
-                                     int timeoutMs) {
+                                     int timeoutMs, bool* timedOut) {
+    if (timedOut) *timedOut = false;
     if (!m_pipe || !m_region) return false;
     if (payload.size() > ipc::kMaxControlPayload) return false;
 
@@ -318,6 +319,14 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
     ipc::MsgResponse response = {};
     if (!readAllTimeout(m_pipe, &response, sizeof(response), m_process, timeoutMs)) {
         // 超时或宿主死亡：杀进程（幂等）+ 标记管道失效。下次请求自动重启。
+        //
+        // 2026-12-10：杀进程**前**先探测一次存活——仍 WAIT_TIMEOUT 说明宿主本身
+        // 还活着、只是这条请求在 timeoutMs 内没回（典型的「插件卡在 LoadLibrary/
+        // 实例化」）→ 记 timedOut=true，供预检报 probe-timeout 而非 host-crashed，
+        // 从而不把一次超时误当成崩溃拉进隔离名单。宿主真的死了才报崩溃。
+        if (timedOut) {
+            *timedOut = (m_process && WaitForSingleObject(m_process, 0) == WAIT_TIMEOUT);
+        }
         killHostOnTimeout(m_process);
         m_pipeHealthy = false;
         return false;
@@ -334,6 +343,10 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
         body.resize(response.payloadSize);
         if (!readAllTimeout(m_pipe, body.data(), body.size(), m_process,
                             timeoutMs)) {
+            // body 阶段超时/失联：同一口径区分超时（宿主仍存活）与崩溃。
+            if (timedOut) {
+                *timedOut = (m_process && WaitForSingleObject(m_process, 0) == WAIT_TIMEOUT);
+            }
             m_pipeHealthy = false;
             return false;
         }
@@ -346,10 +359,10 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
 
 bool PluginHostClient::request(ipc::Op op, const std::vector<uint8_t>& payload,
                                std::string* outPayload, int32_t* outStatus,
-                               int timeoutMs) {
+                               int timeoutMs, bool* timedOut) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!ensureHostLocked()) return false;
-    if (!requestLocked(op, payload, outPayload, outStatus, timeoutMs)) {
+    if (!requestLocked(op, payload, outPayload, outStatus, timeoutMs, timedOut)) {
         closeHostHandlesLocked();
         return false;
     }
@@ -398,15 +411,17 @@ bool PluginHostClient::load(uint32_t slot, const std::string& path,
 
 bool PluginHostClient::queryMetadata(const std::string& path,
                                      std::vector<ipc::RemotePluginInfo>& out,
-                                     int timeoutMs) {
+                                     int timeoutMs, bool* timedOut) {
     out.clear();
+    if (timedOut) *timedOut = false;
     if (path.empty()) return false;
     ipc::Writer w;
     w.str(path);
 
     std::string body;
     int32_t status = 0;
-    if (!request(ipc::Op::QueryMetadata, w.data(), &body, &status, timeoutMs) || status != 1) {
+    if (!request(ipc::Op::QueryMetadata, w.data(), &body, &status, timeoutMs,
+                 timedOut) || status != 1) {
         return false;
     }
     /* v5 响应：u32 count + count × RemotePluginInfo。畸形响应一律当失败，

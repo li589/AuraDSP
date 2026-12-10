@@ -541,11 +541,19 @@ bool PluginHostManager::probePluginViaHost(const std::string& path,
         return false;
     }
     std::vector<ipc::RemotePluginInfo> infos;
-    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs)) {
+    bool timedOut = false;
+    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs, &timedOut)) {
         /* 区分「宿主死了」与「插件拒绝/超时」：前者必须进加载隔离名单，
          * 后者只是这一条元数据读不到，不该影响后续挂载。alive() 是进程
-         * 存活检测（WaitForSingleObject / kill(0) 同义）。 */
-        err = client->alive() ? "probe-failed" : "host-crashed";
+         * 存活检测（WaitForSingleObject / kill(0) 同义）。
+         *
+         * 2026-12-10：超时不再一律报 host-crashed。requestLocked 在超时杀宿主
+         * **前**已探测存活，timedOut=true 表示宿主原本还活着、只是这条查询没在
+         * 3s 内回（典型：插件卡在 LoadLibrary/实例化）。此时报 probe-timeout，
+         * 调用方据此弹框让用户决定「仍要尝试」，且**不**登记崩溃隔离名单——
+         * 否则一次超时就被永久拉黑，用户连重试机会都没有。 */
+        err = timedOut ? "probe-timeout"
+                       : (client->alive() ? "probe-failed" : "host-crashed");
         return false;
     }
     if (infos.empty()) {

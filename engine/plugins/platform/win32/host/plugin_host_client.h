@@ -70,11 +70,17 @@ public:
               double sampleRate, uint32_t maxBlockSize,
               ipc::RemotePluginInfo& outInfo, std::string& outError);
     /* 深扫元数据查询（v5，2026-11-04）：宿主内 driver->queryMetadata 直出，
-     * 一次可返回多条（VST3 一包多插件）。timeoutMs 与进程内深扫的 2500ms 同口径；
-     * 超时/失败返回 false 且 out 保持为空，调用方按各自策略回退。 */
+     * 一次可返回多条（VST3 一包多插件）。timeoutMs 与进程内深扫的 3000ms 同口径；
+     * 超时/失败返回 false 且 out 保持为空，调用方按各自策略回退。
+     *
+     * timedOut（2026-12-10）：非空时回填「这次失败是否属于请求超时（宿主仍存活）
+     * 而非宿主崩溃」。区分依据见 requestLocked——超时杀进程前先探测存活：
+     * 仍 WAIT_TIMEOUT = 超时（宿主被本端主动杀），否则 = 崩溃。预检据此把超时
+     * 报成 probe-timeout（不入崩溃隔离名单），崩溃才报 host-crashed。 */
     bool queryMetadata(const std::string& path,
                        std::vector<ipc::RemotePluginInfo>& out,
-                       int timeoutMs = 2500);
+                       int timeoutMs = 3000,
+                       bool* timedOut = nullptr);
     bool unload(uint32_t slot);
     bool setBypass(uint32_t slot, bool bypass);
     bool getBypass(uint32_t slot, bool& bypass);
@@ -113,10 +119,10 @@ private:
      * 调用 ensureHostLocked 会重启一个干净宿主。 */
     bool requestLocked(ipc::Op op, const std::vector<uint8_t>& payload,
                        std::string* outPayload, int32_t* outStatus,
-                       int timeoutMs = 60000);
+                       int timeoutMs = 60000, bool* timedOut = nullptr);
     bool request(ipc::Op op, const std::vector<uint8_t>& payload,
                  std::string* outPayload, int32_t* outStatus,
-                 int timeoutMs = 60000);
+                 int timeoutMs = 60000, bool* timedOut = nullptr);
     bool simple(ipc::Op op, const std::vector<uint8_t>& payload,
                 int32_t* outStatus, int timeoutMs = 60000);
 
