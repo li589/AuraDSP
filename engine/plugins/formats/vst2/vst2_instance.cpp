@@ -326,7 +326,7 @@ public:
                 platform::module_symbol(m_module, "main"));
         }
         if (!mainProc) {
-            platform::module_close(m_module);
+            platform::module_abandon(m_module);
             m_module = nullptr;
             releasePluginDllDirectories(path);
             return fail("Missing VSTPluginMain/main export in VST2 binary");
@@ -336,7 +336,7 @@ public:
         m_pump = ModulePumpThread::acquire(m_moduleKey);
         if (!m_pump || !m_pump->isReady()) {
             m_pump.reset();
-            platform::module_close(m_module);
+            platform::module_abandon(m_module);
             m_module = nullptr;
             releasePluginDllDirectories(path);
             return fail("VST2 main thread failed to start");
@@ -425,7 +425,10 @@ public:
 
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
             if (m_module) {
-                platform::module_close(m_module);
+                // 2026-12-10 定罪：已实例化模块禁止真卸载（dlclose 后
+                // DPF/JUCE 系插件的进程级状态销毁会毒化宿主 GLib），
+                // 一律 module_abandon 泄漏保命，见 port/module.h。
+                platform::module_abandon(m_module);
                 m_module = nullptr;
             }
             m_effect = nullptr;
@@ -908,7 +911,7 @@ private:
             }
         }
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
-            if (m_module) platform::module_close(m_module);
+            if (m_module) platform::module_abandon(m_module);
             m_module = nullptr;
             m_pump.reset();
         }

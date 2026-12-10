@@ -14,6 +14,24 @@ namespace platform {
 void* module_open_utf8(const char* utf8_path);
 void* module_symbol(void* module, const char* symbol_name);
 void module_close(void* module);
+
+/* 实例模块保命放弃（2026-12-10 Carla 卸载闪退定罪）：凡被格式实例类
+ * 真正实例化过的插件模块，卸载时禁止 module_close，改走本函数登记泄漏：
+ * 模块映像留驻进程直至退出，同路径再加载由 dlopen/LoadLibrary 引用计数
+ * 复用同一映像。
+ *
+ * 定罪链（Kali Xvfb 真 App 复现 + LD_PRELOAD 禁 dlclose 对照）：VST2
+ * 实例走完 activate→process→deactivate→DESTROY 后 dlclose Carla 模块，
+ * 数秒内任一 Flutter 线程下一次 g_thread_self 即以 pthread_setspecific
+ * EINVAL abort（DPF/JUCE 系插件在加载期注册的 TLS/GType 等进程级状态
+ * 被模块析构链销毁，宿主 GLib 私有键随之失效）；禁掉 dlclose 后同一
+ * 卸载流程干净通过。业界宿主对已实例化模块普遍只泄漏不卸载，同理。
+ *
+ * 适用面：仅格式实例类（当前仅 VST2——其无模块级 init/deinit 配对，
+ * 泄漏无副作用；CLAP/VST3 的 deinit/ExitDll 后工厂毒化靠真卸载重装
+ * 恢复，见 module_entry_session.h，其 module_close 维持不动）。
+ * 元数据/扫描类短开模块从未激活，不走此路、维持 module_close。 */
+void module_abandon(void* module);
 unsigned long module_last_error();
 
 /* 最近一次失败的可读文本（含平台错误码/系统文案）。
