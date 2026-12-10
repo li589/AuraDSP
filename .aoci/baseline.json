@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-10T02:26:14Z",
+  "updated_at": "2026-12-10T02:47:53Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -215,9 +215,9 @@
     },
     ".ai/memory/2026-12-10.md": {
       "role": "index",
-      "sha256": "bc9bed1b0d1f9d6ed0fdb8693698563b370e5d34034120daff10d4c99fb9582d",
-      "size": 2801,
-      "normalized_sha256": "bc9bed1b0d1f9d6ed0fdb8693698563b370e5d34034120daff10d4c99fb9582d"
+      "sha256": "67b0b17571a6df84ac0470dee01124d6352cffb6b507a159a5e22a8f5b2986ea",
+      "size": 7852,
+      "normalized_sha256": "67b0b17571a6df84ac0470dee01124d6352cffb6b507a159a5e22a8f5b2986ea"
     },
     ".ai/memory/MEMORY.md": {
       "role": "index",
@@ -317,9 +317,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "c86a056b2e6ef17b7f149ed4f7a897e57bb016f959a83ee2b9f9bcbb89194e19",
-      "size": 876116,
-      "normalized_sha256": "c86a056b2e6ef17b7f149ed4f7a897e57bb016f959a83ee2b9f9bcbb89194e19"
+      "sha256": "06ea43a50d09ca5a89a823f9592bc2ba023f66dfd4131d85927fbe9471f154a1",
+      "size": 873569,
+      "normalized_sha256": "06ea43a50d09ca5a89a823f9592bc2ba023f66dfd4131d85927fbe9471f154a1"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7694,9 +7694,9 @@
     },
     "docs/40-回顾/Linux真机验证清单.md": {
       "role": "index",
-      "sha256": "ab60042d26c7ba8b7b42b0748ee8221e2ec330273ed0a7da72698f748786efbd",
-      "size": 10927,
-      "normalized_sha256": "ab60042d26c7ba8b7b42b0748ee8221e2ec330273ed0a7da72698f748786efbd"
+      "sha256": "3d61648b49d72bf5db2ff0abc789f9781183e726be00c12add7057307d5f6fa6",
+      "size": 11117,
+      "normalized_sha256": "3d61648b49d72bf5db2ff0abc789f9781183e726be00c12add7057307d5f6fa6"
     },
     "docs/40-回顾/Linux移植收官回顾-2026-11-02.md": {
       "role": "index",
@@ -7712,9 +7712,9 @@
     },
     "docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md": {
       "role": "index",
-      "sha256": "6f7baa146562db76b4b857dc36191d34efbde55b647c72171236a9abc5b3e9f6",
-      "size": 19935,
-      "normalized_sha256": "6f7baa146562db76b4b857dc36191d34efbde55b647c72171236a9abc5b3e9f6"
+      "sha256": "50be676b917e54e57c7e7f6eeae4f84c90160545464aeb7731a322c3cfefe17e",
+      "size": 21804,
+      "normalized_sha256": "50be676b917e54e57c7e7f6eeae4f84c90160545464aeb7731a322c3cfefe17e"
     },
     "docs/40-回顾/阶段性回顾-2026-10-09.md": {
       "role": "index",
@@ -14942,6 +14942,12 @@
       "sha256": "4ed2610f060bc34d8b35258edc81f90e6f3b372fed32a03bad725a4da212ed6b",
       "size": 2242,
       "normalized_sha256": "4ed2610f060bc34d8b35258edc81f90e6f3b372fed32a03bad725a4da212ed6b"
+    },
+    "tools/probe/aoci_e_scale_report.py": {
+      "role": "index",
+      "sha256": "9d46aad5509c8a783caa652589e7720070976454950457d88cc8d1ed262ac921",
+      "size": 2532,
+      "normalized_sha256": "9d46aad5509c8a783caa652589e7720070976454950457d88cc8d1ed262ac921"
     },
     "tools/probe/aoci_entry_lint.py": {
       "role": "index",
