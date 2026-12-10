@@ -161,8 +161,8 @@ export const DOC_EXTRA = {
     `<h3>格式与位数</h3>
 <ul>
 <li>VST3、CLAP：Windows 与 Linux 桌面版。</li>
-<li>VST2：仅 Windows。</li>
-<li>32 位插件：在支持的平台通过位桥加载，会带来额外处理开销。</li>
+<li>VST2：Windows 与 Linux 桌面版。</li>
+<li>32 位插件：Windows 上通过 plugin_host_x86 位桥隔离加载，会带来额外处理开销。</li>
 </ul>
 <h3>插入点</h3>
 <p>桌面版提供 4 个插件槽，分布在 5 个插入级：Pre-DSP、Pre-Vendor、Post-Vendor、Post-Reverb、Post-Limiter。放在 Pre-DSP 级会影响后续所有原生单元；放在 Post-Limiter 级则不再受内置限幅保护。</p>
@@ -176,8 +176,8 @@ export const DOC_EXTRA = {
     `<h3>Formats and architectures</h3>
 <ul>
 <li>VST3 and CLAP: Windows and Linux desktop builds.</li>
-<li>VST2: Windows only.</li>
-<li>32-bit plug-ins load through the bit bridge on supported platforms and add processing overhead.</li>
+<li>VST2: Windows and Linux desktop builds.</li>
+<li>32-bit plug-ins load through the plugin_host_x86 bit bridge on Windows and add processing overhead.</li>
 </ul>
 <h3>Insertion points</h3>
 <p>The desktop build provides four plug-in slots across five insertion stages: Pre-DSP, Pre-Vendor, Post-Vendor, Post-Reverb, and Post-Limiter. A plug-in in Pre-DSP affects every native processor after it; one in Post-Limiter is no longer protected by the built-in limiter.</p>
@@ -191,8 +191,8 @@ export const DOC_EXTRA = {
     `<h3>形式とビット数</h3>
 <ul>
 <li>VST3、CLAP：Windows と Linux のデスクトップ版。</li>
-<li>VST2：Windows のみ。</li>
-<li>32-bit プラグイン：対応プラットフォームではビットブリッジ経由で読み込まれ、処理負荷が増えます。</li>
+<li>VST2：Windows と Linux のデスクトップ版。</li>
+<li>32-bit プラグイン：Windows では plugin_host_x86 ビットブリッジ経由で分離読み込みされ、処理負荷が増えます。</li>
 </ul>
 <h3>挿入位置</h3>
 <p>デスクトップ版は 5 つの挿入段に計 4 スロットを提供します：Pre-DSP、Pre-Vendor、Post-Vendor、Post-Reverb、Post-Limiter。Pre-DSP に置くと後続のネイティブ処理すべてに影響し、Post-Limiter に置くと内蔵リミッターの保護を受けません。</p>
@@ -208,7 +208,7 @@ export const DOC_EXTRA = {
     `<h3>后端选择</h3>
 <ul>
 <li><strong>Windows</strong>：WASAPI 适合普通系统播放；ASIO 需要厂商驱动，延迟更低但占用设备；AuraVAIO 与系统 APO 用于系统级接入。</li>
-<li><strong>Linux</strong>：PipeWire 与 PulseAudio 走桌面音频服务；ALSA 专家模式绕过服务，直接管理设备。</li>
+<li><strong>Linux</strong>：PulseAudio（PipeWire 兼容）通过虚拟声卡或内核回环接入系统播放；ALSA 专家模式直接管理设备。</li>
 </ul>
 <h3>格式对齐</h3>
 <p>设备采样率、声道数与 AuraDSP 当前会话应保持一致。切换后端或设备后，先播放测试音频确认频谱有响应，再继续调整效果。</p>
@@ -223,7 +223,7 @@ export const DOC_EXTRA = {
     `<h3>Choosing a backend</h3>
 <ul>
 <li><strong>Windows</strong>: WASAPI suits regular system playback; ASIO requires the vendor driver, offers lower latency, and takes exclusive control of the device; AuraVAIO and system APO cover system-level routes.</li>
-<li><strong>Linux</strong>: PipeWire and PulseAudio run through the desktop audio service; ALSA expert mode bypasses the service and manages the device directly.</li>
+<li><strong>Linux</strong>: PulseAudio (PipeWire compatible) attaches to system playback through a virtual sink or kernel loopback; ALSA expert mode manages the device directly.</li>
 </ul>
 <h3>Format alignment</h3>
 <p>Device sample rate and channel count should match the current AuraDSP session. After switching backend or device, play test audio and confirm the spectrum responds before tuning effects.</p>
@@ -238,7 +238,7 @@ export const DOC_EXTRA = {
     `<h3>バックエンドの選択</h3>
 <ul>
 <li><strong>Windows</strong>：WASAPI は通常のシステム再生向け。ASIO はメーカードライバーが必要で低遅延ですがデバイスを占有します。AuraVAIO とシステム APO はシステムレベルの経路に使います。</li>
-<li><strong>Linux</strong>：PipeWire と PulseAudio はデスクトップの音声サービス経由。ALSA エキスパートモードはサービスを介さずデバイスを直接管理します。</li>
+<li><strong>Linux</strong>：PulseAudio（PipeWire 互換）は仮想シンクまたはカーネルループバック経由でシステム再生に接続します。ALSA エキスパートモードはデバイスを直接管理します。</li>
 </ul>
 <h3>形式の整合</h3>
 <p>デバイスのサンプルレートとチャンネル数は、現在の AuraDSP セッションと一致させます。バックエンドやデバイスを切り替えたら、まずテスト音声でスペクトラムの反応を確認し、その後にエフェクトを調整します。</p>
@@ -645,42 +645,48 @@ chmod +x AuraDSP-*.AppImage
   'android-install': [
     `<h3>Root 版组成</h3>
 <ul>
-<li>Root 管理器模块：把处理接入系统音频链路。</li>
-<li>控制端 APK：参数、效果与状态界面。</li>
+<li>Root 经典：Root 管理器模块（AIDL effects HAL）把处理接入系统音频链路。</li>
+<li>Root 增强：随包的 root 守护进程按名单 attach 到目标应用，不使用模块。</li>
+<li>控制端 APK：参数、效果与状态界面，两种形态共用。</li>
 </ul>
 <h3>版本匹配</h3>
-<p>模块与 APK 应来自同一次发行。混装不同版本可能造成服务能启动但参数不生效。升级时先更新模块并重启，再更新 APK。</p>
+<p>模块、守护进程与 APK 应来自同一次发行。混装不同版本可能造成服务能启动但参数不生效。升级时先更新模块并重启，再更新 APK。</p>
 <h3>无法启动时</h3>
 <ol>
-<li>在 Root 管理器中确认模块已启用且重启生效。</li>
+<li>经典形态：在 Root 管理器中确认模块已启用且重启已生效。</li>
+<li>增强形态：确认守护进程已启动、目标应用在名单中，且会话可 attach。</li>
 <li>检查系统是否阻止了音频相关服务。</li>
 <li>查看 Root 管理器与系统日志，再到项目 Issues 检索同类设备。</li>
 </ol>
 <div class="doc-callout">修改系统音频链路前请确认可以恢复设备；研究版不承诺在所有设备与系统镜像上可用。</div>`,
     `<h3>What the Root edition contains</h3>
 <ul>
-<li>A Root manager module that connects processing to the system audio path.</li>
-<li>A control APK for parameters, effects, and status.</li>
+<li>Root classic: a Root manager module (AIDL effects HAL) that connects processing to the system audio path.</li>
+<li>Root enhanced: a bundled root daemon that attaches to selected apps per session, with no module.</li>
+<li>A control APK for parameters, effects, and status, shared by both forms.</li>
 </ul>
 <h3>Version matching</h3>
-<p>The module and APK should come from the same release. Mixing versions can leave the service running while parameters have no effect. When upgrading, update the module and reboot first, then update the APK.</p>
+<p>The module, daemon, and APK should come from the same release. Mixing versions can leave the service running while parameters have no effect. When upgrading, update the module and reboot first, then update the APK.</p>
 <h3>If it does not start</h3>
 <ol>
-<li>Confirm the module is enabled in the Root manager and the reboot took effect.</li>
+<li>Classic form: confirm the module is enabled in the Root manager and the reboot took effect.</li>
+<li>Enhanced form: confirm the daemon is running, the target app is allow-listed, and the session can attach.</li>
 <li>Check whether the system blocks the audio service.</li>
 <li>Review Root manager and system logs, then search the issue tracker for the same device.</li>
 </ol>
 <div class="doc-callout">Make sure the device is recoverable before changing the system audio path. The research edition does not promise support for every device and system image.</div>`,
     `<h3>Root 版の構成</h3>
 <ul>
-<li>Root 管理アプリのモジュール：処理をシステムの音声経路へ接続します。</li>
-<li>制御用 APK：パラメーター、エフェクト、状態の画面。</li>
+<li>Root クラシック：Root 管理アプリのモジュール（AIDL effects HAL）が処理をシステムの音声経路へ接続します。</li>
+<li>Root 拡張：同梱の root デーモンが対象アプリへセッション単位で attach し、モジュールを使いません。</li>
+<li>制御用 APK：パラメーター、エフェクト、状態の画面。両形態で共用します。</li>
 </ul>
 <h3>バージョンの一致</h3>
-<p>モジュールと APK は同じリリースのものを使います。異なるバージョンを混在させると、サービスは起動してもパラメーターが反映されないことがあります。更新時は先にモジュールを更新して再起動し、その後 APK を更新します。</p>
+<p>モジュール、デーモン、APK は同じリリースのものを使います。異なるバージョンを混在させると、サービスは起動してもパラメーターが反映されないことがあります。更新時は先にモジュールを更新して再起動し、その後 APK を更新します。</p>
 <h3>起動しない場合</h3>
 <ol>
-<li>Root 管理アプリでモジュールが有効になり、再起動が反映されたか確認します。</li>
+<li>クラシック形態：Root 管理アプリでモジュールが有効になり、再起動が反映されたか確認します。</li>
+<li>拡張形態：デーモンが起動し、対象アプリがリストにあり、セッションが attach できるか確認します。</li>
 <li>システムが音声関連サービスを妨げていないか確認します。</li>
 <li>Root 管理アプリとシステムのログを確認し、プロジェクトの Issues で同じ端末の事例を検索します。</li>
 </ol>
@@ -691,7 +697,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>桌面正式版 v0.1.0：Windows 安装包与便携版；Linux deb、AppImage 与 tar.gz。</li>
 <li>Android 应用 v0.1.0：Rootless APK（普通独占 / Shizuku / 系统全局）。</li>
-<li>Android Root 模块独立版本线首版 v0.1.0：AIDL effects HAL，支持多声道 / 多采样率。</li>
+<li>Android Root 独立版本线首版 v0.1.0：经典形态为 AIDL effects HAL（支持多声道 / 多采样率）；增强形态经 root 守护进程按应用接入。</li>
 </ul>
 <h3>口径说明</h3>
 <p>“已发布”指当前可从 Releases 获取并附发行说明；“可用”表示功能已可用，但设备兼容范围随系统环境变化；“开发中”表示代码推进中，能力与接口都可能变化。</p>`,
@@ -699,7 +705,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>Desktop release v0.1.0: Windows installer and portable build; Linux deb, AppImage, and tar.gz.</li>
 <li>Android app v0.1.0: Rootless APK (Plain exclusive / Shizuku / System-wide).</li>
-<li>Android Root module follows an independent version line (first release v0.1.0): AIDL effects HAL with multichannel / multirate support.</li>
+<li>Android Root follows an independent version line (first release v0.1.0): classic form is the AIDL effects HAL (multichannel / multirate); enhanced form attaches per app through a root daemon.</li>
 </ul>
 <h3>How to read the labels</h3>
 <p>"Released" means available from Releases with release notes today. "Available" means the feature works, though device compatibility varies by system environment. "In development" means the code is moving and both capabilities and interfaces can change.</p>`,
@@ -707,7 +713,7 @@ chmod +x AuraDSP-*.AppImage
 <ul>
 <li>デスクトップ正式版 v0.1.0：Windows インストーラーとポータブル版、Linux deb・AppImage・tar.gz。</li>
 <li>Android アプリ v0.1.0：Rootless APK（通常独占 / Shizuku / システム全域）。</li>
-<li>Android Root モジュールは独立バージョン線の初版 v0.1.0：AIDL effects HAL、マルチチャンネル / マルチレートに対応。</li>
+<li>Android Root は独立バージョン線の初版 v0.1.0：クラシック形態は AIDL effects HAL（マルチチャンネル / マルチレート対応）、拡張形態は root デーモン経由でアプリ単位に attach します。</li>
 </ul>
 <h3>表記の意味</h3>
 <p>「リリース済み」は現在 Releases から取得でき、リリースノートがある状態を指します。「利用可能」は機能が利用できる状態で、端末互換範囲はシステム環境により変わります。「開発中」はコードが進行中で機能とインターフェースの双方が変わり得る状態です。</p>`

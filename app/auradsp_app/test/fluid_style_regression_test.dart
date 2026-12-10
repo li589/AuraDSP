@@ -620,6 +620,15 @@ void main() {
         find.byType(CustomPaint),
       )) {
         final dynamic painter = widget.painter;
+        // 2026-12-08 单层重构：主视效挂 _SingleLayerPainter 的 `main`
+        // 字段（旧实现为 `mainPainter`），两种都试（同
+        // visualizer_refactor_test 的口径）。
+        try {
+          final main = painter.main;
+          if (main is FluidDynamicsPainter) return main;
+        } on NoSuchMethodError {
+          // 不是单层画笔，继续
+        }
         try {
           final main = painter.mainPainter;
           if (main is FluidDynamicsPainter) return main;

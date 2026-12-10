@@ -76,6 +76,12 @@ class PluginManager extends ChangeNotifier {
   bool get apoShadow => _apoShadow;
   void setApoShadow(bool on) => _apoShadow = on;
 
+  /// 待用户决定的「预检超时」请求（2026-12-10）。宿主存活但查询 3s 没回，
+  /// 不登记隔离，由 UI 弹基础选择框问「仍要尝试/取消」。extension
+  /// （plugin_manager_tables.dart）不能加实例字段，故字段落主类，
+  /// 读写方法放 extension 的 onPluginProbeTimeout/clearPendingProbeTimeout。
+  ProbeTimeoutRequest? pendingProbeTimeout;
+
   List<PluginMetadata> _plugins = [];
   final List<PluginHostStatus> _slotStatuses = List.filled(
     kMaxSlots,

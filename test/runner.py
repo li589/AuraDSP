@@ -112,6 +112,9 @@ PLATFORM_ANY = {
     # Linux 引擎/插件宿主在那里才是 App 的实际搜索路径。临时目录自造
     # 产物，两平台可跑。
     "smoke_dist_manifest_recursive.py",
+    # R15 残余（2026-12-09）：归档内产物与包内清单的一致性
+    # （--check-archive）。临时目录自造产物并打包，两平台可跑。
+    "smoke_dist_manifest_archive.py",
     # 全库审查 R10–R16（2026-12-07）：部署/解锁工具的纯逻辑与纯文本不变量
     # （模块 id 白名单、图案脱敏、凭据 stdin 通道、锁屏冲突、boot id、
     # customize.sh 覆盖安装分支）。不需要设备与 adb，两平台可跑。
@@ -235,6 +238,11 @@ PLATFORM_WINDOWS = {
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
+    # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
+    "smoke_liveprog_gmem_guards.py",
+    # P-080..P-082（2026-12-10）：47 资产 ×4 采样率编译/处理矩阵、
+    # 声道/流/采样率探针、复杂/诡异/非法脚本。
+    "smoke_liveprog_assets_matrix.py",
     "smoke_eel_matrix_safety.py",
     # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
     "smoke_liveprog_iir_guard.py",
@@ -467,6 +475,10 @@ def run_smoke_tests(only=None):
         "smoke_liveprog.py",
         # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
         "smoke_liveprog_gmem.py",
+        # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
+        "smoke_liveprog_gmem_guards.py",
+        # P-080..P-082（2026-12-10）：资产编译/处理矩阵 + 声道/流/采样率探针。
+        "smoke_liveprog_assets_matrix.py",
         # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
         "smoke_eel_matrix_safety.py",
         # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
@@ -926,6 +938,7 @@ def run_smoke_tests(only=None):
         # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
         # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
         "smoke_dist_manifest_recursive.py",
+        "smoke_dist_manifest_archive.py",
         "smoke_android_deploy_hygiene.py",
         "smoke_plugin_bitness_truth.py",
         "smoke_plugin_platform_truth.py",

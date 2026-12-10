@@ -236,4 +236,9 @@ int auradsp_plugin_set_editor_quarantine_list(const char* patterns) {
     return 1; // 名单已“接受”（裁剪构建无编辑器可隔离）
 }
 
+int auradsp_plugin_set_editor_isolation_list(const char* patterns) {
+    (void)patterns;
+    return 1; // 名单已“接受”（裁剪构建无编辑器可隔离）
+}
+
 } // extern "C"

@@ -112,6 +112,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return '現在の出力経路は最大 $count チャンネルです（エンドポイント/デバイス形式の制限）。それ以上の設定は反映されません。';
+  }
+
+  @override
   String get setConnStatus => '接続状態';
 
   @override
@@ -1548,6 +1553,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get linuxFeedbackWarning =>
       '警告：システムのデフォルト出力が auradsp_virtual 自体になっており、フィードバックループが発生します。システムのサウンド設定でデフォルト出力を実デバイスに戻してください。';
+
+  @override
+  String get linuxAlsaLoopbackWarning =>
+      '注意：ALSA 出力デバイスが default のため、システムのデフォルト出力（auradsp_virtual 自体）へ送られます。処理後の音声が仮想シンクに戻って再び取り込まれ、ループします（再生を止めてもレベルが残ります）。上の「編集」から ALSA 出力デバイスを実際のサウンドカード（例：plughw:1,0）に変更してください。';
 
   @override
   String get linuxOutputToVirtualHint =>
@@ -3869,6 +3878,16 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get plugFormatSoon => 'この形式のスキャンとホスト機能は今後のバージョンで対応予定です';
+
+  @override
+  String get pluginProbeTimeoutTitle => 'プラグインの事前チェックがタイムアウト';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）';
+
+  @override
+  String get pluginProbeTimeoutRetry => 'それでも試す';
 
   @override
   String get liveprogFontReset => 'クリックで既定値に戻す';

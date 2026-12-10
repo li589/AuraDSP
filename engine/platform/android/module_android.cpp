@@ -13,6 +13,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <vector>
 
 namespace auradsp {
 namespace platform {
@@ -69,6 +71,18 @@ void* module_symbol(void* module, const char* symbol_name) {
 
 void module_close(void* module) {
     if (module) dlclose(module);
+}
+
+void module_abandon(void* module) {
+    // 保命泄漏（port/module.h 2026-12-10 定罪），与 module_linux.cpp 同义。
+    if (!module) return;
+    static std::mutex s_mutex;
+    static std::vector<void*> s_abandoned;
+    std::lock_guard<std::mutex> lock(s_mutex);
+    for (void* h : s_abandoned) {
+        if (h == module) return;
+    }
+    s_abandoned.push_back(module);
 }
 
 unsigned long module_last_error() {

@@ -118,6 +118,17 @@ void mc_slot_init_vm(McLiveProgHost* host, McSlot* s) {
     }
 }
 
+/* [PATCHED-AuraDSP P-081 2026-12-10] 与 liveprogWrapper 同口径：空段
+ * （或仅空白/换行）按 no-op "0;" 编译，不再以语法错误拒绝。 */
+static int mc_sec_has_code(const char* s) {
+    if (!s) return 0;
+    while (*s) {
+        if (*s != ' ' && *s != '\t' && *s != '\r' && *s != '\n') return 1;
+        ++s;
+    }
+    return 0;
+}
+
 /* 在指定槽上完整编译（平移 LiveProgCompileInto）：只动影子槽；
  * 失败清本槽残留 handle。返回 1=成功，<0=失败（错误码口径不变）。 */
 int mc_compile_into(McLiveProgHost* host, McSlot* s, char* codeInit,
@@ -158,11 +169,12 @@ int mc_compile_into(McLiveProgHost* host, McSlot* s, char* codeInit,
     if (s->codehandleSlider) { NSEEL_code_free(s->codehandleSlider); s->codehandleSlider = nullptr; }
     if (s->codehandleProcess) { NSEEL_code_free(s->codehandleProcess); s->codehandleProcess = nullptr; }
     ctx->functions_common = 0;
-    s->codehandleInit = NSEEL_code_compile_ex(s->vm, codeInit, 0, 1);
+    s->codehandleInit = NSEEL_code_compile_ex(s->vm,
+        mc_sec_has_code(codeInit) ? codeInit : "0;", 0, 1);
     if (!s->codehandleInit) { s->compileOk.store(0, std::memory_order_relaxed); return -1; }
     NSEEL_aura_budget_arm(s->codehandleInit, 4000000); /* P-053 托管预算 */
     NSEEL_code_execute(s->codehandleInit);
-    if (codeSlider && codeSlider[0]) {
+    if (mc_sec_has_code(codeSlider)) {
         s->codehandleSlider = NSEEL_code_compile(s->vm, codeSlider, 0);
         if (!s->codehandleSlider) {
             s->compileOk.store(0, std::memory_order_relaxed);
@@ -176,7 +188,8 @@ int mc_compile_into(McLiveProgHost* host, McSlot* s, char* codeInit,
         aura_eel_rt_guard compile_slider_guard;
         NSEEL_code_execute(s->codehandleSlider);
     }
-    s->codehandleProcess = NSEEL_code_compile(s->vm, codeProcess, 0);
+    s->codehandleProcess = NSEEL_code_compile(s->vm,
+        mc_sec_has_code(codeProcess) ? codeProcess : "0;", 0);
     if (!s->codehandleProcess) {
         s->compileOk.store(0, std::memory_order_relaxed);
         if (s->codehandleInit) { NSEEL_code_free(s->codehandleInit); s->codehandleInit = nullptr; }

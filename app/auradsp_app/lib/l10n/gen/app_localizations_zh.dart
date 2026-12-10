@@ -110,6 +110,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return '当前输出路径最多 $count 声道（受端点/设备格式限制），更高设置不会生效';
+  }
+
+  @override
   String get setConnStatus => '连接状态';
 
   @override
@@ -1519,6 +1524,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get linuxFeedbackWarning =>
       '注意：系统默认输出现在就是 auradsp_virtual，声音会绕回来形成啸叫。请到系统声音设置里把默认输出换成真实设备。';
+
+  @override
+  String get linuxAlsaLoopbackWarning =>
+      '注意：ALSA 输出设备现在是 default，会跟随系统默认输出，而默认输出正是 auradsp_virtual。处理后的声音会绕回虚拟声卡、再次被采集，形成回路（暂停播放后仍有电平）。请点上方「编辑」，把 ALSA 输出设备改成真实声卡（如 plughw:1,0）。';
 
   @override
   String get linuxOutputToVirtualHint =>
@@ -3825,6 +3834,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get plugFormatSoon => '该格式的扫描与挂载将在后续版本支持';
+
+  @override
+  String get pluginProbeTimeoutTitle => '插件预检超时';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）';
+
+  @override
+  String get pluginProbeTimeoutRetry => '仍要尝试';
 
   @override
   String get liveprogFontReset => '点击恢复默认';

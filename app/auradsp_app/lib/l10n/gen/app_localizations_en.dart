@@ -113,6 +113,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String channelCountClampedDesc(int count) {
+    return 'The current output path supports up to $count channels (limited by the endpoint/device format); higher settings won\'t take effect.';
+  }
+
+  @override
   String get setConnStatus => 'Connection';
 
   @override
@@ -1624,6 +1629,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get linuxFeedbackWarning =>
       'Careful: the system default output is auradsp_virtual itself, so sound will loop back and squeal. Set the default output back to a real device in your system sound settings.';
+
+  @override
+  String get linuxAlsaLoopbackWarning =>
+      'Careful: the ALSA output device is default, which follows the system default output — and that is auradsp_virtual itself. Processed sound loops back into the virtual sink and is captured again (levels stay up even after playback is paused). Use Edit above and set the ALSA output device to a real sound card (e.g. plughw:1,0).';
 
   @override
   String get linuxOutputToVirtualHint =>
@@ -4026,6 +4035,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get plugFormatSoon =>
       'Scanning and hosting for this format will arrive in a later release';
+
+  @override
+  String get pluginProbeTimeoutTitle => 'Plugin pre-check timed out';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)';
+
+  @override
+  String get pluginProbeTimeoutRetry => 'Try anyway';
 
   @override
   String get liveprogFontReset => 'click to reset';

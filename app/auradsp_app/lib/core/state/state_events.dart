@@ -1701,6 +1701,17 @@ extension StateEvents on AppModel {
         );
         _notifyUi();
         break;
+      case 'pluginProbeTimeout':
+        // 2026-12-10：预检超时（宿主仍存活、查询 3s 没回）。不登记崩溃隔离，
+        // 记作待决请求，由 UI 页（plugins_page）弹基础选择框问「仍要尝试/取消」。
+        // 用户选「仍要尝试」时以 skipProbe=true 重发 pluginSlotLoad。
+        pluginManager.onPluginProbeTimeout(
+          (raw['slot'] as num?)?.toInt() ?? 0,
+          raw['path'] as String? ?? '',
+          raw['id'] as String? ?? '',
+        );
+        _notifyUi();
+        break;
       case 'pluginProbeExpanded':
         // P1：预检展开出一包多插件的全部条目（P2 据此替换成包裹）。
         // loadedId 是本次实际加载的那一条：状态层要把插槽元数据同步过去，

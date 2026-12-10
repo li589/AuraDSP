@@ -317,10 +317,12 @@ private:
 
 #endif  // _WIN32 / __ANDROID__
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 
 // ---------------------------------------------------------------------------
 // GLX offscreen context, owned by the render thread.
+// （Android 的 clang 同样定义 __linux__，必须显式排除，否则
+//  Android 构建会把 GLX/X11 段一并编进来——J9 定罪 2026-12-09。）
 // ---------------------------------------------------------------------------
 struct GlxContext {
     Display* display = nullptr;
@@ -467,7 +469,7 @@ private:
     bool bound_;
 };
 
-#endif  // __linux__
+#endif  // __linux__ && !__ANDROID__
 
 #if AURADSP_PM_HAS_GL_PLATFORM
 #if defined(_WIN32)

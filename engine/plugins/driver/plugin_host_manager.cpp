@@ -1977,8 +1977,8 @@ void PluginHostManager::editorSyncStep(size_t slot) {
             session.open.store(false, std::memory_order_release);
             session.crashPending.store(true, std::memory_order_release);
             m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
-            AURADSP_WARN("[PluginISO] editor host died, slot " << slot
-                         << " session dropped");
+            AURADSP_WARN_S("[PluginISO] editor host died, slot " << slot
+                           << " session dropped");
         }
         return;
     }

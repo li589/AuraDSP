@@ -20,6 +20,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <vector>
 
 namespace auradsp {
 namespace platform {
@@ -77,6 +79,20 @@ void* module_symbol(void* module, const char* symbol_name) {
 
 void module_close(void* module) {
     if (module) dlclose(module);
+}
+
+void module_abandon(void* module) {
+    // 保命泄漏（port/module.h 2026-12-10 定罪）：登记后永不 dlclose。
+    // 同一映像被 dlopen 再次打开时引用计数复用本句柄，登记仅作去重与
+    // 诊断计数；进程退出时由系统统一回收。
+    if (!module) return;
+    static std::mutex s_mutex;
+    static std::vector<void*> s_abandoned;
+    std::lock_guard<std::mutex> lock(s_mutex);
+    for (void* h : s_abandoned) {
+        if (h == module) return;
+    }
+    s_abandoned.push_back(module);
 }
 
 unsigned long module_last_error() {

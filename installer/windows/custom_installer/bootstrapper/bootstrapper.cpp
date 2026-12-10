@@ -146,6 +146,7 @@ struct ElevationArgs {
     bool externalSession = false;
     std::wstring resumeSession;
     std::wstring expectedSha;
+    std::wstring resumeOptionsSha;
     std::wstring forwarded;
 };
 
@@ -168,6 +169,8 @@ bool ParseElevationArgs(ElevationArgs* out) {
             value(&out->resumeSession);
         } else if (a == L"--payload-sha256") {
             value(&out->expectedSha);
+        } else if (a == L"--resume-options-sha256") {
+            value(&out->resumeOptionsSha);
         } else if (a == L"--protected-session" || a == L"--session-dir") {
             out->externalSession = true;
             if (i + 1 < argc) ++i;
@@ -621,6 +624,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (!ParseElevationArgs(&elevation))
         return Fail(L"Invalid elevated setup resume arguments.");
     std::uint8_t expectedSha[32];
+    std::uint8_t expectedResumeSha[32];
     HANDLE file = INVALID_HANDLE_VALUE;
     if (elevation.resume) {
         if (elevation.externalSession)
@@ -629,6 +633,12 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             return Fail(L"Elevated setup resume requires an elevated process.");
         if (!ParseSha256(elevation.expectedSha, expectedSha))
             return Fail(L"Missing or invalid trusted payload SHA256.");
+        // resume_options.json 的内容摘要与载荷同模式钉定（2026-11-25
+        // 计划后续加固项，2026-12-09 实施）：提权前向导写状态时算好
+        // 摘要、经提权命令行传入；缺失/格式不对即失败关闭，内容比对
+        // 在状态文件拷入受保护 session 后进行（见下方拷贝块）。
+        if (!ParseSha256(elevation.resumeOptionsSha, expectedResumeSha))
+            return Fail(L"Missing or invalid resume options SHA256.");
         // Open before verification and deny write/delete sharing until footer,
         // payload and ZIP-W have all been consumed. Path-based CMSG inspection
         // is then pinned to this same non-replaceable filesystem object.
@@ -821,6 +831,34 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         if (!CopyFileW(oldState.c_str(), newState.c_str(), FALSE)) {
             DeleteTreeBestEffort(session);
             return Fail(L"Cannot protect the elevated resume state.");
+        }
+        // 内容认证（与载荷摘要同模式）：oldState 位于未提权会话目录，
+        // 写出与提权拷贝之间可被同用户进程篡改；对受保护副本复算
+        // SHA256 并与提权命令行钉定的摘要比对，不符即失败关闭——
+        // 未认证的选项内容不得交给提权向导消费。
+        {
+            HANDLE stateFile = CreateFileW(newState.c_str(), GENERIC_READ,
+                                           FILE_SHARE_READ, nullptr,
+                                           OPEN_EXISTING, 0, nullptr);
+            if (stateFile == INVALID_HANDLE_VALUE) {
+                DeleteTreeBestEffort(session);
+                return Fail(L"Cannot open the protected resume state.");
+            }
+            LARGE_INTEGER stateSize{};
+            std::uint8_t stateSha[32];
+            bool stateOk =
+                GetFileSizeEx(stateFile, &stateSize) &&
+                stateSize.QuadPart >= 0 &&
+                Sha256Range(stateFile, 0,
+                            static_cast<std::uint64_t>(stateSize.QuadPart),
+                            stateSha) &&
+                memcmp(stateSha, expectedResumeSha, 32) == 0;
+            CloseHandle(stateFile);
+            if (!stateOk) {
+                DeleteTreeBestEffort(session);
+                return Fail(L"Elevated resume state integrity check failed "
+                            L"(SHA256 mismatch).");
+            }
         }
         cmd += L" --resume-options \"" + newState + L"\"";
         cmd += L" --elevated --protected-session \"" + session + L"\"";

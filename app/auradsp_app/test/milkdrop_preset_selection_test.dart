@@ -578,10 +578,10 @@ void main() {
       expect(fixture.bridge.currentPreset?.filePath, _a);
       expect(fixture.bridge.attemptsFor(_b), 1);
       expect(_nativePainter(tester), isNotNull);
-      expect(
-        find.textContaining('fake native preset parse failure'),
-        findsOneWidget,
-      );
+      // 原生错误原文不再直接给用户看（只进 DebugTrace），横幅统一
+      // 用友好文案 visualizerPresetLoadFailed（见 viewport 实现注释）；
+      // 本用例钉的是「失败横幅出现」这一行为，文案按 zh 串断言。
+      expect(find.textContaining('没能加载出来'), findsOneWidget);
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 33));
       }
@@ -859,6 +859,15 @@ ProjectMPainter? _nativePainter(WidgetTester tester) {
     final painter = widget.painter;
     if (painter is ProjectMPainter) return painter;
     if (painter == null) continue;
+    // 2026-12-08 单层重构：主视效挂 _SingleLayerPainter 的 `main`
+    // 字段（旧实现为 `mainPainter`），两种都试（同
+    // visualizer_refactor_test 的口径）。
+    try {
+      final main = (painter as dynamic).main;
+      if (main is ProjectMPainter) return main;
+    } on NoSuchMethodError {
+      // Static-layer painters do not wrap a main painter.
+    }
     try {
       final mainPainter = (painter as dynamic).mainPainter;
       if (mainPainter is ProjectMPainter) return mainPainter;

@@ -30,11 +30,11 @@ test('contains all eight real product screenshots', () => {
 });
 
 test('states platform and product capability facts', () => {
-  assert.match(html, /VST3\/CLAP\/VST2 x86\/x64/);
+  assert.match(html, /VST3 \/ CLAP \/ VST2 插件宿主/);
   assert.match(html, /Android Root/);
   assert.match(html, /Android Rootless/);
   assert.match(html, /<h4>Android<\/h4>/);
-  assert.match(html, /Android 提供 Rootless（普通独占 \/ Shizuku \/ 系统全局）与 Root 两种形态/);
+  assert.match(html, /Android 提供 Rootless（普通独占 \/ Shizuku \/ 系统全局）与 Root（经典模块全局 \/ 增强按应用）两种形态/);
   assert.match(html, /MilkDrop 实时可视化/);
 });
 

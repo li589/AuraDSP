@@ -219,7 +219,11 @@ std::vector<PluginMetadata> scanCandidateMeta(const PluginScanner::ScanCandidate
 // 宿主设「放弃线程上限」（scanStep 内检查），超过即中止本轮扫描并保留
 // 已扫结果。深扫的崩溃隔离默认由「按候选位数借宿主」承担（2026-11-04 起，
 // 见 deepScanHostEnabled），引擎进程内深扫只是宿主不可用时的回退。
-constexpr int kScanItemTimeoutMs = 2500;
+// [裁定 2026-12-10] 2500 → 3000ms：本常量同时是**挂载前预检**（
+// client->queryMetadata 的单项超时）与**深扫**的单项超时。预检超时原按「未知」
+// 静默继续原加载；本轮改为 3s，并配合 Dart 侧在超时后弹基础 UI 选择框让用户
+// 决定「仍要尝试 / 取消」（见 §6.2 裁定）。深扫沿用同一常量。
+constexpr int kScanItemTimeoutMs = 3000;
 
 // 放弃线程上限：超过即不再继续深扫（避免无限泄漏把进程拖垮）。
 constexpr int kScanAbandonLimit = 4;
@@ -537,11 +541,19 @@ bool PluginHostManager::probePluginViaHost(const std::string& path,
         return false;
     }
     std::vector<ipc::RemotePluginInfo> infos;
-    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs)) {
+    bool timedOut = false;
+    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs, &timedOut)) {
         /* 区分「宿主死了」与「插件拒绝/超时」：前者必须进加载隔离名单，
          * 后者只是这一条元数据读不到，不该影响后续挂载。alive() 是进程
-         * 存活检测（WaitForSingleObject / kill(0) 同义）。 */
-        err = client->alive() ? "probe-failed" : "host-crashed";
+         * 存活检测（WaitForSingleObject / kill(0) 同义）。
+         *
+         * 2026-12-10：超时不再一律报 host-crashed。requestLocked 在超时杀宿主
+         * **前**已探测存活，timedOut=true 表示宿主原本还活着、只是这条查询没在
+         * 3s 内回（典型：插件卡在 LoadLibrary/实例化）。此时报 probe-timeout，
+         * 调用方据此弹框让用户决定「仍要尝试」，且**不**登记崩溃隔离名单——
+         * 否则一次超时就被永久拉黑，用户连重试机会都没有。 */
+        err = timedOut ? "probe-timeout"
+                       : (client->alive() ? "probe-failed" : "host-crashed");
         return false;
     }
     if (infos.empty()) {

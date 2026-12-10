@@ -120,7 +120,9 @@ void main() {
     // 定长 pump（不用 pumpAndSettle）：页面自带刷新节拍会让
     // settle 口径下的设备状态漂移，标签判读以首帧合成值为准。
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('自动协商生效中 · 当前工作拓扑：6 声道'), findsWidgets);
-    expect(find.text('自动协商生效中 · 当前工作拓扑：2 声道'), findsNothing);
+    // 文案口径随 S2 平实化（channelCountAutoDesc 现行串为
+    // 「自动协商中 · 现在是 N 声道」），断言跟随现行文案。
+    expect(find.text('自动协商中 · 现在是 6 声道'), findsWidgets);
+    expect(find.text('自动协商中 · 现在是 2 声道'), findsNothing);
   });
 }

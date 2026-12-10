@@ -49,6 +49,14 @@
       }
     }
   },
+  "channelCountClampedDesc": "当前输出路径最多 {count} 声道（受端点/设备格式限制），更高设置不会生效",
+  "@channelCountClampedDesc": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "setConnStatus": "连接状态",
   "setConnActive": "已连接",
   "setConnIdle": "未连接（等 Voicemeeter 启动）",
@@ -790,6 +798,7 @@
   "linuxNotePulseUnavailable": "PulseAudio 服务不可用：确认系统音频服务在运行，再重新选一次模式。",
   "linuxNoteCaptureLost": "采集断了：采集设备或音频服务掉线，现在是静音。重新选一次模式就能恢复。",
   "linuxFeedbackWarning": "注意：系统默认输出现在就是 auradsp_virtual，声音会绕回来形成啸叫。请到系统声音设置里把默认输出换成真实设备。",
+  "linuxAlsaLoopbackWarning": "注意：ALSA 输出设备现在是 default，会跟随系统默认输出，而默认输出正是 auradsp_virtual。处理后的声音会绕回虚拟声卡、再次被采集，形成回路（暂停播放后仍有电平）。请点上方「编辑」，把 ALSA 输出设备改成真实声卡（如 plughw:1,0）。",
   "linuxOutputToVirtualHint": "提示：系统默认输出现在是 auradsp_virtual，处理后的声音会送进虚拟设备、本机听不到。到系统声音设置里换回真实设备就好。",
   "linuxOutputSink": "输出设备",
   "linuxOutputSinkDefault": "跟随系统默认",
@@ -1881,6 +1890,9 @@
   "plugScanDirsBuiltinHint": "应用自带插件目录，自动创建且不可移除",
   "plugScanDirsRemove": "移除该条",
   "plugFormatSoon": "该格式的扫描与挂载将在后续版本支持",
+  "pluginProbeTimeoutTitle": "插件预检超时",
+  "pluginProbeTimeoutBody": "该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）",
+  "pluginProbeTimeoutRetry": "仍要尝试",
   "liveprogFontReset": "点击恢复默认",
   "presetDeleteTitle": "删除预设",
   "presetDeleteBody": "确定删除该预设吗？不可撤销。",

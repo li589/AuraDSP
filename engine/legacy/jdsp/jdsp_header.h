@@ -486,6 +486,8 @@ typedef struct
 	 * bandMixUsed=0 时行为与上游完全一致（统一 mix）。 */
 	float bandMix[5];
 	char bandMixUsed;
+	/* [PATCHED-AuraDSP P-080 2026-12-10] 1 = 子带滤波器组已成功初始化 */
+	char ready;
 } stereoEnhancement;
 typedef struct
 {
