@@ -25,6 +25,7 @@ object TestSourcePlayer {
 
     /** 只保护状态切换；AudioTrack/MediaPlayer 的阻塞调用一律在锁外做。 */
     private val lock = Any()
+    private val generation = SourceOperationGeneration()
 
     private var audioTrack: AudioTrack? = null
     private var toneThread: Thread? = null
@@ -38,7 +39,13 @@ object TestSourcePlayer {
     @Volatile private var mediaPlayer: MediaPlayer? = null
 
     fun startTone(shape: String, freq: Double, sweep: Boolean): Map<String, Any?> {
-        stop()
+        val token: Long
+        val previous: SourceResources
+        synchronized(lock) {
+            token = generation.next()
+            previous = detachCurrentSourceLocked()
+        }
+        releaseSource(previous)
         this.shape = normalizeShape(shape)
         this.freq = freq.coerceIn(20.0, 20000.0)
         this.sweep = sweep
@@ -74,19 +81,40 @@ object TestSourcePlayer {
                 track?.release()
             } catch (_: Exception) {
             }
+            synchronized(lock) {
+                if (generation.isCurrent(token)) toneRunning = false
+            }
             return mapOf("error" to (e.message ?: "audio_track_failed"))
         }
 
         val out = track
+        var stale = false
         synchronized(lock) {
-            val active = AtomicBoolean(true)
-            toneSession = active
-            audioTrack = out
-            toneRunning = true
-            val th = Thread({ toneLoop(out, active) }, "AuraDSP-TestTone")
-            th.isDaemon = true
-            th.start()
-            toneThread = th
+            if (!generation.isCurrent(token)) {
+                stale = true
+            } else {
+                val active = AtomicBoolean(true)
+                toneSession = active
+                audioTrack = out
+                toneRunning = true
+                val th = Thread({ toneLoop(out, active) }, "AuraDSP-TestTone")
+                th.isDaemon = true
+                th.start()
+                toneThread = th
+            }
+        }
+        if (stale) {
+            // startTone 的硬件创建在锁外；期间 stop/startFile/新 startTone 已更新
+            // 代际。迟到的 track 不得覆盖新源，也不能留着继续发声。
+            try {
+                out.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                out.release()
+            } catch (_: Exception) {
+            }
+            return mapOf("error" to "stale_operation")
         }
         return mapOf("ok" to true)
     }
@@ -102,10 +130,12 @@ object TestSourcePlayer {
     }
 
     fun startFile(path: String): Map<String, Any?> {
+        // 取代际与创建临时播放器后，prepare() 全程在锁外。ioExecutor 只串行化
+        // 文件启动；主线程的 stop/startTone 不经过它，所以迟到的 prepare 必须
+        // 在提交前重新校验令牌。
+        val token = synchronized(lock) { generation.next() }
         val mp = MediaPlayer()
-        return try {
-            // prepare() 是阻塞 I/O：全程不持锁，避免主线程 status()/pause()
-            // 被一次文件探测拖住（旧实现整个方法 @Synchronized）。
+        try {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -114,22 +144,64 @@ object TestSourcePlayer {
             )
             mp.setDataSource(path)
             mp.prepare()
-            stop()
-            synchronized(lock) {
+        } catch (e: Exception) {
+            // 当前代的新文件选择失败：旧源必须已经停止并清空，与 Dart 已显示
+            // 的停止态一致。若令牌已过期，只能释放本次临时 mp，绝不能碰新源。
+            val abandoned = synchronized(lock) {
+                if (generation.isCurrent(token)) detachCurrentSourceLocked() else null
+            }
+            if (abandoned != null) releaseSource(abandoned)
+            releasePlayer(mp)
+            return mapOf("error" to (e.message ?: "media_player_failed"))
+        }
+
+        val previous: SourceResources?
+        var stale = false
+        synchronized(lock) {
+            if (!generation.isCurrent(token)) {
+                stale = true
+                previous = null
+            } else {
+                previous = detachCurrentSourceLocked()
                 mediaPlayer = mp
             }
-            mp.start()
-            mapOf("ok" to true)
-        } catch (e: Exception) {
-            synchronized(lock) {
-                if (mediaPlayer === mp) mediaPlayer = null
-            }
-            try {
-                mp.release()
-            } catch (_: Exception) {
-            }
-            mapOf("error" to (e.message ?: "media_player_failed"))
         }
+        if (stale) {
+            releasePlayer(mp)
+            return mapOf("error" to "stale_operation")
+        }
+        releaseSource(previous!!)
+        var startError: Exception? = null
+        var startStale = false
+        var releaseNow = false
+        synchronized(lock) {
+            if (!generation.isCurrent(token) || mediaPlayer !== mp) {
+                startStale = true
+                /* 正常情况下 stop/startTone 已同时摘走并释放 mp；若只是更新的
+                 * startFile 代际尚未提交，则它仍挂在 mediaPlayer 上，由这里
+                 * 负责摘下，避免泄漏。 */
+                if (mediaPlayer === mp) {
+                    mediaPlayer = null
+                    releaseNow = true
+                }
+            } else {
+                try {
+                    /* start() 通常只是异步提交、不做阻塞 prepare；与归属复核
+                     * 同处一个临界区，stop 就不能在检查后、start 前 release。 */
+                    mp.start()
+                } catch (e: Exception) {
+                    startError = e
+                    mediaPlayer = null
+                    releaseNow = true
+                }
+            }
+        }
+        if (releaseNow) releasePlayer(mp)
+        if (startStale) return mapOf("error" to "stale_operation")
+        if (startError != null) {
+            return mapOf("error" to (startError.message ?: "media_player_failed"))
+        }
+        return mapOf("ok" to true)
     }
 
     fun pause() {
@@ -167,20 +239,35 @@ object TestSourcePlayer {
     }
 
     fun stop() {
-        val track: AudioTrack?
-        val thread: Thread?
-        val player: MediaPlayer?
-        synchronized(lock) {
-            toneRunning = false
-            toneSession?.set(false)
-            toneSession = null
-            track = audioTrack
-            audioTrack = null
-            thread = toneThread
-            toneThread = null
-            player = mediaPlayer
-            mediaPlayer = null
+        val previous = synchronized(lock) {
+            generation.next()
+            detachCurrentSourceLocked()
         }
+        releaseSource(previous)
+    }
+
+    private class SourceResources(
+        val track: AudioTrack?,
+        val thread: Thread?,
+        val player: MediaPlayer?,
+    )
+
+    /** 调用方持 [lock]：摘下当前源并让旧波形会话失效。 */
+    private fun detachCurrentSourceLocked(): SourceResources {
+        toneRunning = false
+        toneSession?.set(false)
+        toneSession = null
+        val resources = SourceResources(audioTrack, toneThread, mediaPlayer)
+        audioTrack = null
+        toneThread = null
+        mediaPlayer = null
+        return resources
+    }
+
+    /** 阻塞/join/release 全部在锁外；只释放已经摘下的那一代资源。 */
+    private fun releaseSource(resources: SourceResources) {
+        val track = resources.track
+        val thread = resources.thread
         // stop()（而非 pause+flush）会唤醒阻塞在 AudioTrack.write 的合成线程。
         try {
             track?.stop()
@@ -200,6 +287,10 @@ object TestSourcePlayer {
         }
         // 波形线程在 finally 里 stop/release 自己的 track；join 超时也不在这里
         // 二次释放，避免与仍在写的线程竞争（daemon 线程会随写超时退出）。
+        releasePlayer(resources.player)
+    }
+
+    private fun releasePlayer(player: MediaPlayer?) {
         try {
             player?.stop()
         } catch (_: Exception) {
