@@ -148,23 +148,26 @@ plugin_host_x64（开 multilib 构建时另有 plugin_host_x86）。
 
 ## 4. 桌面集成
 
-- [ ] **托盘**：面板出现 AuraDSP 图标（PNG）；关窗最小化到托盘不退出；
+> 2026-12-10 上午 user 于 Linux 桌面逐项验收，本节四项全部通过（托盘
+> 自启另经二进制级定位与重设菜单修复、随新包确认一致），统一勾选。
+
+- [x] **托盘**：面板出现 AuraDSP 图标（PNG）；关窗最小化到托盘不退出；
       右键菜单（显示主窗口 / 开机自启 / 退出）可用。
       已知桌面差异（2026-11-02 XFCE 实测）：XFCE systray 的
       `menu-is-primary=true` 时左键弹菜单（菜单项恢复窗口为可靠路径）；
       GNOME/KDE 按 ItemIsMenu=false 走 Activate 左键恢复。原生 GNOME
       无 AppIndicators 扩展时托盘图标不显示，属环境缺件、非应用缺陷；
       面板重启后已有 SNI 项不会被重新读取，图标需重启应用恢复
-- [ ] **开机自启**：设置页打开开关 →
+- [x] **开机自启**：设置页打开开关 →
       `~/.config/autostart/auradsp.desktop` 出现；注销重登录自动启动；
       关闭开关文件消失
-- [ ] **XDG 目录**：改几个设置后退出：
+- [x] **XDG 目录**：改几个设置后退出：
       `~/.config/auradsp/` 应只有 `config.json`、`file_paths.json`；
       `~/.local/share/auradsp/` 应有 `session_state.json`、`presets/`、
       `plugin_data/`、`plugins/`、`liveprog/`。
       若机器上留有拆分前旧数据（全在 `.config/auradsp` 下），首次启动
       应自动迁入数据根、旧位置不残留
-- [ ] **MPRIS**：用 VLC / Spotify / 浏览器播放歌曲，AuraDSP 歌词同步
+- [x] **MPRIS**：用 VLC / Spotify / 浏览器播放歌曲，AuraDSP 歌词同步
       能拿到标题、艺术家、专辑与进度推进
 
 ## 5. 故障取证
