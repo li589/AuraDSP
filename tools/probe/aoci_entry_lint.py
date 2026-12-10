@@ -49,10 +49,10 @@ def check_line(line: str) -> list[str]:
         errs.append(f"A 项数 {len(a_items)}>{A_MAX_ITEMS}")
     if len(ao) > 400:
         errs.append(f"A {len(ao)}>400")
-    # S 配额按 C 分档
+    # S 配额按 C 分档（口径取自 aoci.meta.txt：#S配额 C9-8≤600 C7-4≤200 C3-1≤50）
     if c >= 8:
         s_cap = 600
-    elif c >= 5:
+    elif c >= 4:
         s_cap = 200
     else:
         s_cap = 50
