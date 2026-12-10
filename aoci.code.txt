@@ -50,7 +50,7 @@ MEMORY.md[SG9L]: F:项目长期备忘的单一入库真相源：跨会话复用�
 2026-12-06.md[SG9T]: F:记录 2026-12-06 五域 T6~T10 真机复测与 Root HAL 多声道 P1/P2/P3 交付及 Enforcing 真机部署过程。 | R:code:docs/20-执行/Android-HAL多声道与多采样率计划书-2026-12-06.md,code:installer/android/deploy.py,code:core/android/hal | A:按主题分节记录真机闭环证据、部署铁律、解锁工具限制与流程教训。 | S:context=vendor_file 挂 tmpfs 是毒：HAL 对 soundfx 全部库 fstatfs EACCES，工厂 10→3 整机失效，正解是默认 tmpfs 加逐文件 chcon。覆盖安装必失败，顺序必须是卸载→重启回 stock→安装→重启。
 2026-12-07.md[SG6T]: F:记录 2026-12-07 的 AOCI 索引维护闭环、Win/Android 发行包产出、官网更新与全库审查 R1–R19 修复过程。 | R:code:docs/20-执行/全库代码审查修复执行计划-2026-12-07.md,code:.ai/memory/MEMORY.md | A:按主题分节记录每轮的定罪、修法与验收证据，附教训沉淀。 | S:R1/R3 首版修复曾引入两个新窗口（并发 open 双开引擎、96k 在途回 48k 被丢），判别信号是新增 S12/S13 场景——修完必须按新代码重新推演竞态，不能只验证原 bug 不再现。
 2026-12-08.md[SZ6T]: F:记录当日工作日志：三包从零构建与版本双线规范落地、Linux 多声道协商修复与 UX 文案/自启修复、官网与审查修复等 | R:code:docs/10-架构/版本双线规范-2026-12-08.md,code:installer/release.py | A:按日期顺延记录（12-07 日志含 12-08 多轮工作）；含 Magisk 独立版本线（定义源 module.prop）、三包构建结果与 Windows 构建脚本自杀式竞态根因等当日结论 | S:日志为当日事实记录，后续状态以各专项文档与提交为准
-2026-12-10.md[SG6S]: F:记录 2026-12-10 的远端同步、Windows 出包、projectM 桥 UTF-8 修复，以及 AOCI 索引漂移对齐、全量优化接力与恢复过程。 | R:code:tools/bin/fetch_via_api.py,code:tools/windows/build_windows.ps1,code:core/desktop/visualizer/projectm_bridge/CMakeLists.txt,code:tools/probe/aoci_mcp.ps1 | A:分四节：出包与桥修复、索引漂移对齐、全量优化接力、死锁恢复；末节给接力协议与每批进度行。 | S:projectm_bridge 的 CMakeLists 必须对 MSVC 传 /utf-8，否则 GBK 解析无 BOM 中文注释会吞掉下一行声明。AOCI 写入须剥离成对 GIT_CONFIG_* 且只能走 mcp；scope preview 绑定前像，approve 与 apply 必须紧接连做。
+2026-12-10.md[SG6S]: F:记录 2026-12-10 的远端同步、Windows 出包、projectM 桥 UTF-8 修复，以及 AOCI 索引漂移对齐、全量优化接力、entries 死锁恢复与 E 档定向修正。 | R:code:tools/bin/fetch_via_api.py,code:tools/windows/build_windows.ps1,code:core/desktop/visualizer/projectm_bridge/CMakeLists.txt,code:tools/probe/aoci_mcp.ps1,code:tools/probe/aoci_e_scale_report.py | A:分四节：出包与桥修复、索引漂移对齐、全量优化接力、死锁恢复与 E 档修正；末节给接力协议与每批进度行。 | S:AOCI 写入须剥离成对 GIT_CONFIG_* 且只能走 mcp；跑优化批次期间禁止改任何受管文件，否则收尾对齐判红会让 requires_ordinary_alignment 与 close_pending_recovery 互相引用成死锁（上游 #257）。scope preview 绑定前像，approve 与 apply 必须紧接连做。
 
 ===D:/temp_desktop/Proj/JamesDSP/.ai/rules/===
 ui_design_spec.md[SU7S]: F:定义AuraDSP跨端UI视觉层级、帮助徽标、效果卡片、滑块与输出增益框的强制交互规范 | R:code:app/auradsp_app/README.md,code:app/auradsp_app/AGENT.md | A:以InfoBadge、AdvancedSection、OutputGainFrame和统一labelOf为核心，约束桌面与触屏语义及复位行为 | S:触屏徽标由真实触摸输入与滚动唤醒控制，不能仅按窗口宽度判断移动端语义
@@ -66,7 +66,7 @@ pages.yml[OV5T]: F:构建并发布 promo-site 静态主页到 GitHub Pages，仅
 .gitignore[FV6T]: F:定义Flutter应用工程的IDE、构建、依赖、平台生成物、调试包和本地签名文件忽略规则 | R:code:app/auradsp_app/README.md,code:.gitignore | A:保持Flutter源码、配置和资源可追踪，同时排除build、.dart_tool、Android产物与密钥 | S:keystore、jks、key.properties等签名材料必须保持本地，不得公开分享或提交
 .metadata[FV4T]: F:记录Flutter项目类型、SDK revision、channel以及已生成平台的迁移基线 | R:code:app/auradsp_app/README.md | A:供Flutter工具判断项目能力和迁移状态，覆盖root、Android、Linux与Windows平台 | S:该文件由Flutter工具维护，升级或迁移时不应手工改写版本基线
 AGENT.md[SG7T]: F:规定Flutter应用lib与test内的新参数接线、效果链五件套、预设兼容、l10n生成和测试约束 | R:code:app/auradsp_app/README.md,code:AGENT.md | A:要求参数从ParamId贯通到引擎、状态、预设、UI和多语言，并用testing模式隔离真实音频isolate | S:生成的lib/l10n/gen文件永远不可手改，三语ARB必须同步维护后再运行flutter gen-l10n
-README.md[SG6S]: F:说明Flutter应用的六页UI、插件机架、脚本IDE、预设与会话记忆、平台适配和构建验证入口 | R:code:AGENT.md,code:engine/auradsp_engine.h,code:app/auradsp_app/analysis_options.yaml | A:应用通过单一C ABI与引擎交互，平台差异集中于lib/platform，Windows与Linux构建均需保留图标防裁剪参数 | S:Flutter分析要求零问题，Dart测试必须使用串行带重试的run_dart_tests.py而不是无约束并发
+README.md[SG4T]: F:说明 Flutter 应用的六页 UI、插件机架、脚本 IDE、预设与会话记忆、平台适配和构建验证入口。 | R:code:AGENT.md,code:engine/auradsp_engine.h,code:app/auradsp_app/analysis_options.yaml | A:应用通过单一 C ABI 与引擎交互，平台差异集中于 lib/platform，Windows 与 Linux 构建均需保留图标防裁剪参数。 | S:Flutter 分析要求零问题；Dart 测试必须走串行的 run_dart_tests.py，无约束并发会互相抢占导致假红。
 analysis_options.yaml[FV6T]: F:配置Flutter analyzer使用官方推荐lint集合，并排除build、Android、Windows、Linux平台生成区与parked停放区 | R:code:app/auradsp_app/README.md,code:app/auradsp_app/.metadata | A:以flutter_lints为基础保留项目默认规则，避免平台生成代码与不接线的停放代码干扰应用源码分析 | S:平台目录与parked被排除只针对静态分析，不代表可绕过对应平台构建或运行验证；parked代码启用须先移回lib并重新接线，不得在停放区直接改行为
 l10n.yaml[FC3T]: F:配置Flutter本地化ARB源目录、模板文件、生成类名和生成输出目录 | R:code:app/auradsp_app/lib/l10n,code:app/auradsp_app/AGENT.md | A:由app_zh.arb生成AppLocalizations并将生成文件集中于lib/l10n/gen | S:lib/l10n/gen永远不可手改，三语ARB应同步修改后再运行flutter gen-l10n
 pubspec.lock[FV8L]: F:锁定应用全部直接与传递依赖的精确版本、托管来源与内容哈希 | R:code:app/auradsp_app/pubspec.yaml | A:逐包记录依赖类型与内容哈希，保证不同机器解析出同一套版本 | S:哈希参与依赖校验，只改版本号不更新哈希会让依赖解析直接报错
@@ -394,7 +394,7 @@ projectm_bridge_contract.dart[IN5M]: F:定义projectM外部引擎Dart接口与C 
 milkdrop_builtins.dart[CD6S]: F:按 AssetManifest 把整个 MilkDrop 分类资产树递归暂存到用户数据目录，供 projectM 桥按真实路径加载。 | R:code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_preset.dart,code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart | A:ensureStaged 读取全部 .milk/.milkdrop 资产；.version 当前为 4，未过期只补缺失文件，过期重写全库并删除三只旧平铺副本；写入保留分类子目录，完成后才回填 builtinDir；_done 仅成功置位，_inFlight 防并发。 | S:戳文件名读写必须为 .version；只清理 cosmic_warp/bio_pulsar/neon_vortex 三个旧平铺文件，不得删除用户脚本；失败不阻断可视化且不得永久闩死重试。
 projectm_native_bridge.dart[KP7L]: F:libprojectM 原生桥的 FFI 实现：在自有渲染线程上持有 GL context，送 PCM、取原生像素帧并按失败回落。 | R:code:core/desktop/visualizer/projectm_bridge/projectm_bridge.cpp,code:app/auradsp_app/lib/features/visualizer/milkdrop | A:初始化桥并在渲染线程建 context；每帧推送 PCM 快照；取帧失败时如实上报，由上层回落程序化样式。 | S:context 由原生桥在自有渲染线程持有，宿主不再提供或验证 context（2026-11-23 W3/W4 修正）——此前的验证门在 Flutter 宿主上永远无法通过，会一直挡住初始化。PCM 只接受 local 源的真实交错样本，不得从遥测或频谱反推。
 milkdrop_library.dart[DU7M]: F:裁决 MilkDrop 显示名、文件识别、目录树扫描与分类数据模型，含分类显示名与预设引用匹配 | R:code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_preset.dart,code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_roots.dart | A:显示名优先文件声明再文件名；扫描最多两级目录，目录在前文件在后，空目录丢弃，单目录最多200项；prettyFolderLabel 去掉 01_ 前缀并把下划线转空格；labelFor 改经 preset.matchesReference 匹配持久化引用（字面/builtin 解析/跨物理根相对尾段），使可移植引用与存量绝对路径都能命中显示名 | S:所有 UI 必须共用 displayName/labelFor；prettyFolderLabel 仅影响显示，路径与持久化仍用原始目录名；纯函数不执行 IO
-milkdrop_roots.dart[IU6S]: F:集中 MilkDrop 文件系统列目录与内置/用户根目录装载 | R:code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart,code:app/auradsp_app/lib/core/io/builtin_dirs.dart | A:内置根按清单、exeDir/resources/milkdrop、fallback 顺序取第一个非空目录；用户根去重并跳过不存在或空目录。 | S:内置根 builtin=true 且只读，用户根删除仅移除登记不删磁盘；fileSystemLister 不跟随符号链接，扫描规则委托 MilkdropLibrary；existsSync 后 listSync 竞态（TOCTOU）必须 try/catch+swallow 兜底返回空表
+milkdrop_roots.dart[IU6T]: F:集中 MilkDrop 文件系统列目录与内置/用户根目录装载。 | R:code:app/auradsp_app/lib/features/visualizer/plugins/milkdrop_library.dart,code:app/auradsp_app/lib/core/io/builtin_dirs.dart | A:内置根按清单、exeDir/resources/milkdrop、fallback 顺序取第一个非空目录；用户根去重并跳过不存在或空目录。 | S:内置根 builtin=true 且只读，用户根删除仅移除登记不删磁盘；扫描规则委托 MilkdropLibrary；existsSync 后 listSync 的 TOCTOU 竞态必须 try/catch + swallow 兜底返回空表。
 
 ===D:/temp_desktop/Proj/JamesDSP/app/auradsp_app/lib/features/visualizer/shaders/===
 gpu_shader_service.dart[CU4S]: F:逐shader编译、缓存、状态/错误与ChangeNotifier通知，并为粒子流着色器提供编译产物基准 | R:code:app/auradsp_app/lib/core/error_sink.dart,code:app/auradsp_app/shaders/particle_tornado.frag | A:单资产失败不阻断其他资产；缓存Program/Shader；测试注入loader，生产仍fromAsset；状态边沿驱动重绘 | S:不得逐帧新建Shader；仅成功/失败边沿通知且不得连续重绘；部分成功不得冒充全就绪
@@ -1372,7 +1372,7 @@ jamesdsp.c[LZ6L]: F:JamesDSP上游核心主文件：原始效果链的遗产实�
 arbEqConv.c[LZ5M]: F:上游任意响应均衡卷积实现（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
 aura_eel_ram.c[LZ5S]: F:AuraDSP侧EEL RAM适配实现（遗产区的自有适配件） | R:code:engine/legacy/jdsp/Effects/aura_eel_ram.h | A:为EEL2脚本引擎提供RAM访问适配 | S:-
 aura_eel_ram.h[LZ5T]: F:AuraDSP侧EEL RAM适配声明 | R:code:engine/legacy/jdsp/Effects/aura_eel_ram.c | A:与aura_eel_ram.c成对 | S:-
-bs2b.c[LZ5S]: F:上游bs2b耳机交叉馈送实现（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
+bs2b.c[LZ4T]: F:上游 bs2b 耳机交叉馈送实现（JamesDSP 遗产）。 | R:code:engine/legacy/PATCHES.md | A:上游 JamesDSP 源码（GPL-3.0），仅可经 [PATCHED-AuraDSP P-NNN] 注释补丁并在 PATCHES.md 登记。 | S:本文件视同 vendor 只读，禁止直接改写上游逻辑；补丁编号必须登记，未登记的门禁会判红。
 convolver1D.c[KD5M]: F:加载并分发 1/2/4 声道遗产脉冲响应卷积，选择单段 FFT 或两段卷积实现 | R:code:engine/legacy/PATCHES.md,code:engine/legacy/jdsp/Effects/eel2/numericSys/FFTConvolver.h | A:先校验通道、长度、溢出和全部 IR 样本有限性，再在锁内构建替代 IR 与分区卷积器；updateOld 先分配复制后释放旧存储，失败路径清理 finalImpulse、部分卷积器并解锁 | S:非法 IR 必须在触碰旧状态前拒绝；updateOld 的 malloc 失败不得释放旧 IR，finalImpulse 判空必须先于 memset/free 循环
 crossfeed.c[LZ5S]: F:上游交叉馈送实现（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
 dbb.c[LZ5S]: F:上游动态低频增强实现（JamesDSP遗产） | R:code:engine/legacy/PATCHES.md | A:上游JamesDSP源码（GPL-3.0），仅可经[PATCHED-AuraDSP P-NNN]注释补丁并在PATCHES.md登记，禁止直接改写上游逻辑 | S:-
@@ -1408,7 +1408,7 @@ y.tab.c[LZ4S]: F:EEL2语法分析器生成代码（上游遗产，yacc产物） 
 ===D:/temp_desktop/Proj/JamesDSP/engine/legacy/jdsp/Effects/eel2/numericSys/===
 FFTConvolver.c[LZ4L]: F:numericSys FFT卷积实现（上游遗产数值库） | R:code:engine/legacy/PATCHES.md | A:频域分块卷积工具，随遗产链编译 | S:视同只读vendor，改动须登记补丁编号
 FFTConvolver.h[LZ4S]: F:numericSys FFT卷积声明（上游遗产数值库） | R:code:engine/legacy/PATCHES.md | A:与.c成对保留的头文件 | S:视同只读vendor，改动须登记补丁编号
-MersenneTwister.c[LZ4S]: F:numericSys梅森旋转随机数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+MersenneTwister.c[LZ4T]: F:numericSys 梅森旋转随机数实现（上游 EEL2 数值库遗产）。 | R:code:engine/legacy/PATCHES.md | A:上游数值库源码，仅可经 [PATCHED-AuraDSP P-NNN] 补丁并在 PATCHES.md 登记。 | S:本文件视同 vendor 只读，禁止直接改写；改随机序列会改变依赖它的可视与噪声类测试基线。
 codelet.c[LZ4S]: F:numericSys codelet执行辅助实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 codelet.h[LZ4T]: F:numericSys codelet声明（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cpoly.c[LZ4S]: F:numericSys复数多项式求值实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
@@ -1431,49 +1431,49 @@ polyphaseFilterbank.h[LZ4T]: F:numericSys多相滤波器组声明（上游遗产
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/legacy/jdsp/Effects/eel2/numericSys/HPFloat/===
 atox.c[LZ4S]: F:HPFloat字符串到高精度数转换实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-constant.c[LZ4S]: F:HPFloat高精度常数定义（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+constant.c[LZ4T]: F:HPFloat 高精度常数定义（上游 EEL2 数值库遗产）。 | R:code:engine/legacy/PATCHES.md | A:上游 HPFloat 高精度浮点库源码，仅可经 [PATCHED-AuraDSP P-NNN] 补丁并在 PATCHES.md 登记。 | S:本文件视同 vendor 只读，禁止直接改写；常数精度与 MP 位数档位绑定，改数值会静默改变 EEL 数值语义。
 cxaop.c[LZ4S]: F:HPFloat复数算术运算实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxbasic.c[LZ4S]: F:HPFloat复数基础运算实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-cxconstant.c[LZ4S]: F:HPFloat复数常数定义（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+cxconstant.c[LZ4T]: F:HPFloat 复数常数定义（上游 EEL2 数值库遗产）。 | R:code:engine/legacy/PATCHES.md | A:上游 HPFloat 高精度浮点库源码，仅可经 [PATCHED-AuraDSP P-NNN] 补丁并在 PATCHES.md 登记。 | S:本文件视同 vendor 只读，禁止直接改写；复数常数是 cxbasic 等模块的共享基准，改值需全库回归。
 cxconvf.c[LZ4S]: F:HPFloat复数与浮点转换实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxexp.c[LZ4S]: F:HPFloat复数指数函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxhypb.c[LZ4S]: F:HPFloat复数双曲函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxidiv.c[LZ4S]: F:HPFloat复数整数除法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxpow.c[LZ4S]: F:HPFloat复数幂函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-cxprcmp.c[LZ4S]: F:HPFloat复数打印与比较实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+cxprcmp.c[LZ4T]: F:HPFloat 复数打印与比较实现（上游 EEL2 数值库遗产）。 | R:code:engine/legacy/PATCHES.md | A:上游 HPFloat 高精度浮点库源码，仅可经 [PATCHED-AuraDSP P-NNN] 补丁并在 PATCHES.md 登记。 | S:本文件视同 vendor 只读，禁止直接改写；补丁未登记会被 patch-id 门禁判红。
 cxpre.h[LZ4T]: F:HPFloat复数运算声明（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 cxtrig.c[LZ4S]: F:HPFloat复数三角函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-hpaconf.c[LZ4S]: F:HPFloat配置与初始化实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+hpaconf.c[LZ4T]: F:HPFloat配置与初始化实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 hpaconf.h[LZ4T]: F:HPFloat配置声明（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 prcxpr.c[LZ4S]: F:HPFloat复数表达式打印实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 print.c[LZ4S]: F:HPFloat数值打印实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 prxpr.c[LZ4S]: F:HPFloat实数表达式打印实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-sfmod.c[LZ4S]: F:HPFloat符号与取模辅助实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-shift.c[LZ4S]: F:HPFloat移位运算实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+sfmod.c[LZ4T]: F:HPFloat符号与取模辅助实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+shift.c[LZ4T]: F:HPFloat移位运算实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xadd.c[LZ4S]: F:HPFloat高精度加法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xchcof.c[LZ4S]: F:HPFloat系数变换实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xdiv.c[LZ4S]: F:HPFloat高精度除法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xevtch.c[LZ4S]: F:HPFloat事件与字符辅助实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xexp.c[LZ4S]: F:HPFloat高精度指数函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xfmod.c[LZ4S]: F:HPFloat高精度取模实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xchcof.c[LZ4T]: F:HPFloat系数变换实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xdiv.c[LZ4T]: F:HPFloat高精度除法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xevtch.c[LZ4T]: F:HPFloat事件与字符辅助实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xexp.c[LZ4T]: F:HPFloat高精度指数函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xfmod.c[LZ4T]: F:HPFloat高精度取模实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xfrac.c[LZ4S]: F:HPFloat小数部分提取实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xhypb.c[LZ4S]: F:HPFloat高精度双曲函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xivhypb.c[LZ4S]: F:HPFloat反双曲函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xhypb.c[LZ4T]: F:HPFloat高精度双曲函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xivhypb.c[LZ4T]: F:HPFloat反双曲函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xivtrg.c[LZ4S]: F:HPFloat反三角函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xlog.c[LZ4S]: F:HPFloat高精度对数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xmul.c[LZ4S]: F:HPFloat高精度乘法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xneg.c[LZ4S]: F:HPFloat取负实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xlog.c[LZ4T]: F:HPFloat高精度对数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xmul.c[LZ4T]: F:HPFloat高精度乘法实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xneg.c[LZ4T]: F:HPFloat取负实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xprcmp.c[LZ4S]: F:HPFloat打印与比较实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xpre.h[LZ4T]: F:HPFloat实数运算声明（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xpwr.c[LZ4S]: F:HPFloat高精度幂函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xsigerr.c[LZ4S]: F:HPFloat错误信号处理实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
-xsqrt.c[LZ4S]: F:HPFloat高精度平方根实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xpwr.c[LZ4T]: F:HPFloat高精度幂函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xsigerr.c[LZ4T]: F:HPFloat错误信号处理实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+xsqrt.c[LZ4T]: F:HPFloat高精度平方根实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xtodbl.c[LZ4S]: F:HPFloat转double实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xtoflt.c[LZ4S]: F:HPFloat转float实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xtrig.c[LZ4S]: F:HPFloat高精度三角函数实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游数值库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/legacy/jdsp/Effects/eel2/numericSys/HPFloat/cxxsrc/===
-read_item.cc[LZ4S]: F:HPFloat C++侧条目读取实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
+read_item.cc[LZ4T]: F:HPFloat C++侧条目读取实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xcomplex.cc[LZ4S]: F:HPFloat C++复数类实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xcomplex.h[LZ4T]: F:HPFloat C++复数类声明（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
 xreal.cc[LZ4S]: F:HPFloat C++高精度实数类实现（上游遗产） | R:code:engine/legacy/PATCHES.md | A:上游HPFloat高精度浮点库遗产源码，仅可经[PATCHED-AuraDSP P-NNN]补丁并在PATCHES.md登记，禁止直接改写 | S:-
@@ -1551,7 +1551,7 @@ time.h[IP6T]: F:平台端口纯声明：控制线程时间与自旋等待的跨�
 env_win.cpp[IP5T]: F:Windows环境端口实现：port/env.h在Windows上的落点 | R:code:engine/platform/port/env.h | A:引擎核心唯一OS落点之一（Windows） | S:平台调用禁止外溢到核心代码
 fs_win.cpp[IP5T]: F:Windows文件系统端口实现：port/fs.h在Windows上的落点 | R:code:engine/platform/port/fs.h | A:引擎核心唯一OS落点之一（Windows） | S:平台调用禁止外溢到核心代码
 log_win.cpp[IP5T]: F:Windows日志端口实现：port/log.h在Windows上的落点 | R:code:engine/platform/port/log.h | A:引擎核心唯一OS落点之一（Windows） | S:RT路径不得经此实际输出日志
-win_compat.cpp[IP5S]: F:Windows兼容层实现：模块加载等Win32细节的收口实现 | R:code:engine/platform/port/module.h | A:引擎核心唯一OS落点之一（Windows） | S:-
+win_compat.cpp[IP5T]: F:Windows兼容层实现：模块加载等Win32细节的收口实现 | R:code:engine/platform/port/module.h | A:引擎核心唯一OS落点之一（Windows） | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/api/===
 plugin_format_driver.h[IE7T]: F:插件格式驱动接口：各格式（VST3/CLAP/VST2等）向宿主注册的统一驱动面 | R:code:engine/plugins/api/plugin_host.h | A:格式实现只经此接口接入，宿主不感知格式细节 | S:新增格式必须实现本接口，禁止在宿主层写格式分支
@@ -1562,34 +1562,34 @@ module_entry_session.h[LE7T]: F:插件模块级入口生命周期会话注册表
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/driver/===
 delay_line.h[KE5T]: F:插件延迟补偿延迟线：环形缓冲对齐各槽插件报告的延迟 | R:code:engine/plugins/driver/plugin_chain_component.cpp | A:只依赖标准库的纯数据结构，供链组件做延迟对齐 | S:RT路径使用，禁止分配
 inflight_guard.h[RE6T]: F:RT临界区守卫与排空上限：以原子计数守插件加载卸载与RT处理之间的在飞安全 | R:code:engine/plugins/driver/plugin_host_manager.cpp | A:只依赖std::atomic，不含格式与平台头 | S:卸载插件前必须排空在飞处理，守卫上限不得绕过
-plugin_bundle.cpp[IE5S]: F:插件bundle内二进制解析实现：按格式驱动给定的扩展名定位包内二进制 | R:code:engine/plugins/driver/plugin_bundle.h | A:格式驱动只传入自己的扩展名，解析逻辑集中一处 | S:-
+plugin_bundle.cpp[IE5T]: F:插件bundle内二进制解析实现：按格式驱动给定的扩展名定位包内二进制 | R:code:engine/plugins/driver/plugin_bundle.h | A:格式驱动只传入自己的扩展名，解析逻辑集中一处 | S:-
 plugin_bundle.h[IE5T]: F:插件bundle内二进制解析声明 | R:code:engine/plugins/driver/plugin_bundle.cpp | A:与plugin_bundle.cpp成对 | S:-
 plugin_chain_component.cpp[IE8M]: F:插件链组件：把插件槽接入处理链，逐槽故障隔离（SEH）与旁路、延迟对齐 | R:code:engine/plugins/driver/plugin_chain_component.h,code:engine/chain/engine_chain.cpp | A:Phase 3起链的插件阶段经本组件路由；故障槽自动旁路并上报；复位与再启用只置m_rtResetPending、由RT在块首统一清延迟线与掩码（P-047同范式） | S:插件崩溃必须被隔离为单槽旁路，禁止波及整链与宿主进程；控制线程不得直改延迟线与m_lastMasks，那是RT独占状态
 plugin_chain_component.h[IE7T]: F:插件链组件声明：槽位状态、旁路与处理接口，含RT复位待办原子标志 | R:code:engine/plugins/driver/plugin_chain_component.cpp | A:与实现成对；m_lastMasks与多延迟线内容自L7修复起归RT独占，控制面只经原子标志请求复位 | S:-
-plugin_driver_registry.cpp[IE6S]: F:插件格式驱动注册表：汇总已注册格式驱动供扫描与加载分发 | R:code:engine/plugins/api/plugin_format_driver.h | A:新增格式在此登记后自动进入扫描面 | S:-
+plugin_driver_registry.cpp[IE6T]: F:插件格式驱动注册表：汇总已注册格式驱动供扫描与加载分发 | R:code:engine/plugins/api/plugin_format_driver.h | A:新增格式在此登记后自动进入扫描面 | S:-
 plugin_host_manager.cpp[EP8L]: F:插件宿主管理器：四槽位的加载、卸载、编辑器显示与关闭、状态 JSON 汇总，以及编辑器隔离子进程的调度。 | R:code:engine/plugins/driver/plugin_host_manager.h,code:engine/auradsp_engine.h,code:app/auradsp_app/lib/engine/audio_isolate.dart | A:每槽维护实例与编辑器隔离状态；卸载走 detachInstanceLocked 并持 m_hostMutex 递归锁；状态 JSON 汇总槽健康与隔离字段；隔离编辑器经临时预设文件与子宿主进程交互。 | S:编辑器隔离名单与隔离名单是两套独立全局变量与独立 mutex（g_quarantineMutex / g_isolationMutex），改名单接口不得共用一把锁。卸载与状态查询必须持 m_hostMutex（递归锁）再触隔离状态，否则与在途编辑器调度竞态。隔离编辑器经临时文件交换预设，路径须带 pid 与 slot 防串台。
-plugin_json.cpp[IE5S]: F:插件元数据JSON序列化实现（不依赖格式SDK） | R:code:engine/plugins/driver/plugin_json.h,code:app/auradsp_app/lib/core/plugins/plugin_models.dart | A:元数据跨进程传递（远程宿主）经此序列化，Dart 侧 plugin_models 按同名字段反解 | S:字段名与 Dart 侧 fromJson 必须逐字一致，改名必须双端同步，否则缓存与 IPC 会静默丢字段
+plugin_json.cpp[IE5T]: F:插件元数据JSON序列化实现（不依赖格式SDK） | R:code:engine/plugins/driver/plugin_json.h,code:app/auradsp_app/lib/core/plugins/plugin_models.dart | A:元数据跨进程传递（远程宿主）经此序列化，Dart 侧 plugin_models 按同名字段反解 | S:字段名与 Dart 侧 fromJson 必须逐字一致，改名必须双端同步，否则缓存与 IPC 会静默丢字段
 plugin_json.h[IE5T]: F:插件元数据JSON序列化声明 | R:code:engine/plugins/driver/plugin_json.cpp | A:与实现成对 | S:-
 plugin_scanner.cpp[IE8L]: F:实现插件目录枚举、快扫/分块深扫元数据、双宿主位桥分派与 PluginHostManager 构造/析构。 | R:code:engine/plugins/api/plugin_host.h,code:engine/plugins/driver/plugin_driver_registry.cpp,code:engine/plugins/driver/plugin_host_client.h | A:快扫仅读 PE 版本与路径启发；深扫按位数借 x64/x86 宿主隔离或回退受超时保护的进程内查询，结果按指纹缓存；判位数前先经驱动 resolveBinary 把 bundle 路径落到真实二进制。 | S:快扫禁 LoadLibrary；无可用宿主时 VST2 禁进程内深扫；VST3 目录型 bundle 禁直接读路径文件头判位数（恒失败、预检恒 host-unavailable）；bits==0 不得归为 32 位；析构先停编辑器同步线程再关 editorClient，顺序不可反。
-plugin_thread.cpp[IE6S]: F:插件宿主线程管理实现：宿主工作线程的创建、任务投递与退出 | R:code:engine/plugins/driver/plugin_thread.h | A:加载与扫描等慢操作离开RT线程在本线程执行 | S:插件加载禁止在RT线程进行
+plugin_thread.cpp[IE6T]: F:插件宿主线程管理实现：宿主工作线程的创建、任务投递与退出 | R:code:engine/plugins/driver/plugin_thread.h | A:加载与扫描等慢操作离开RT线程在本线程执行 | S:插件加载禁止在RT线程进行
 plugin_thread.h[IE6T]: F:插件宿主线程管理声明 | R:code:engine/plugins/driver/plugin_thread.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/clap/===
-clap_driver.cpp[IE7S]: F:CLAP格式驱动：向宿主注册表登记CLAP扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
+clap_driver.cpp[IE7T]: F:CLAP格式驱动：向宿主注册表登记CLAP扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
 clap_instance.cpp[EE7L]: F:CLAP 插件实例实现：条目与插件对象的生命周期、事件与音频处理端口回调、参数同步、状态存取与编辑器处理。 | R:code:engine/plugins/formats/clap/clap_metadata.cpp,code:engine/plugins/driver/plugin_host_manager.h,code:vendor/plugin-api/clap | A:加载期从工厂创建插件并激活；提供 in/out events 与 process 回调适配到引擎缓冲；参数经草案扩展同步；卸载走 deinit 与真卸载。 | S:CLAP 依赖 deinit/ExitDll 后真卸载重装来恢复被毒化的工厂，故其 module_close 不得改成 module_abandon（仅 VST2 适用）。process 回调必须零分配零锁，事件列表只读；GUI 回调必须移出 g_mutex 之外，否则 X11 派发死锁（已定罪一次）。
 clap_instance.h[IE6T]: F:CLAP插件实例声明 | R:code:engine/plugins/formats/clap/clap_instance.cpp | A:与实现成对 | S:-
 clap_metadata.cpp[IE6S]: F:CLAP插件元数据探取：不实例化处理地读取描述信息 | R:code:engine/plugins/formats/clap/clap_metadata.h | A:经元数据填充原语产出统一PluginMetadata；位数判定与 VST2 对齐用 !=32 而非 ==64 | S:位数判据必须是「已知 32 位才拦」，写成 ==64 会把读不出位数的条目误判为 32 位；模块级入口会话存活时探针只读工厂描述符、不得自行init/deinit（deinit会毒化存活实例所属模块）
 clap_metadata.h[IE5T]: F:CLAP元数据探取声明 | R:code:engine/plugins/formats/clap/clap_metadata.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst2/===
-vst2_driver.cpp[IE7S]: F:VST2格式驱动：向宿主注册表登记VST2扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:VST2支持经净室头实现（ADR-013） | S:禁止引入Steinberg专有VST2头，合规红线
+vst2_driver.cpp[IE7T]: F:VST2格式驱动：向宿主注册表登记VST2扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:VST2支持经净室头实现（ADR-013） | S:禁止引入Steinberg专有VST2头，合规红线
 vst2_instance.cpp[EE8L]: F:VST2 插件实例实现：模块加载、AEffect 生命周期驱动、拍子与编辑器处理、预设读写与卸载。 | R:code:engine/platform/port/module.h,code:engine/plugins/driver/plugin_host_manager.h | A:加载期取 VSTPluginMain 与 acquire 泵线程；activate 前置停用序列；deactivate 幂等；析构走 module_abandon 泄漏保命。 | S:重复 deactivate 与对已激活实例直接 activate 都会让 DPF/Carla 断言 abort，故 deactivate 首行必须判 m_active 直接返回、activate 前必须先发完整停用序列。析构与失败路径一律 module_abandon 禁止 module_close：已实例化模块 dlclose 会毒化宿主 GLib。isEditorOpen 必须用非阻塞 isWindowAliveNonBlocking，IsWindow 会跨线程死锁。
 vst2_instance.h[IE6T]: F:VST2插件实例声明 | R:code:engine/plugins/formats/vst2/vst2_instance.cpp | A:与实现成对 | S:-
 vst2_metadata.cpp[IE6S]: F:VST2插件元数据探取：经dispatcher查询产出统一元数据 | R:code:engine/plugins/formats/vst2/vst2_metadata.h | A:经元数据填充原语产出统一PluginMetadata | S:-
 vst2_metadata.h[IE5T]: F:VST2元数据探取声明 | R:code:engine/plugins/formats/vst2/vst2_metadata.cpp | A:与实现成对 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/formats/vst3/===
-vst3_driver.cpp[IE7S]: F:VST3格式驱动：向宿主注册表登记VST3扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
+vst3_driver.cpp[IE7T]: F:VST3格式驱动：向宿主注册表登记VST3扫描与加载能力 | R:code:engine/plugins/api/plugin_format_driver.h | A:格式接入只经格式驱动接口 | S:-
 vst3_instance.cpp[IE8L]: F:VST3插件实例：组件与控制器加载、参数、状态与音频处理调用 | R:code:engine/plugins/formats/vst3/vst3_instance.h | A:实例生命周期由宿主管理器调度，故障由链组件逐槽隔离；performEdit 记账（开放寻址+seqlock 小表）经 process() 的 inputParameterChanges 回灌处理器，outputParameterChanges 恒备非空对象逐块复位、参数队列支持多点 addPoint；隔离影子实例取状态前以静音块冲刷待回灌编辑；ProcessContext 的 systemTime 每512块与系统时钟重同步 | S:VST3 SDK对象引用计数必须成对释放；performEdit 禁空桩、outputParameterChanges 禁传空（DPF 系插件会断言）；isEditorOpen 必须非阻塞；InitDll/ExitDll 走模块级会话，禁止按实例直调 ExitDll
 vst3_instance.h[IE6T]: F:VST3插件实例声明 | R:code:engine/plugins/formats/vst3/vst3_instance.cpp | A:与实现成对 | S:-
 vst3_metadata.cpp[IE6M]: F:VST3插件元数据探取：经工厂类信息产出统一元数据 | R:code:engine/plugins/formats/vst3/vst3_metadata.h | A:经元数据填充原语产出统一PluginMetadata；厂商/类别/版本/子类别等SDK定长字段一律经boundedField有界读；位数判定用 !=32 与 VST2/CLAP 对齐 | S:SDK 定长字段未必 NUL 终止，直接当 C 串会溢出；位数判据写成 ==64 会把读数失败的条目误拦；模块级入口会话存活时探针跳过InitDll/ExitDll、只读类信息
@@ -1599,10 +1599,10 @@ vst3_query.h[IE5T]: F:VST3查询辅助：类信息与接口查询的共用工具
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/integration/===
 plugin_abi.cpp[IE7M]: F:插件子系统对引擎的ABI集成实现：把宿主能力接入引擎参数与链路 | R:code:engine/plugins/integration/plugin_chain_adapter.cpp | A:引擎侧经本层调用插件子系统，保持子系统可独立测试 | S:-
 plugin_abi_stub.cpp[EQ6M]: F:裁剪构建的插件 ABI 桩：当插件宿主未编入时提供同名导出，使 Dart FFI 仍能解析符号并得到「功能不可用」的确定回答。 | R:code:engine/auradsp_engine.def,code:engine/plugins/driver/plugin_host_manager.cpp | A:每个桩函数签名与真实现一致；名单类接口返回 1 表示「已接受」，查询类返回空或不可用态。 | S:新增插件侧导出符号时必须同批补本文件的桩，否则裁剪构建下 Dart lookup 失败而崩溃。桩的返回值语义要与真实现对齐——名单类返回 1 是「已接受」而不是「已隔离」，改语义会让 UI 误判。
-plugin_chain_adapter.cpp[IE7S]: F:插件链适配器：把插件链组件包装为引擎链的一个阶段 | R:code:engine/chain/engine_chain.cpp | A:引擎链经适配器调用链组件，链本体不感知插件细节 | S:-
+plugin_chain_adapter.cpp[IE7T]: F:插件链适配器：把插件链组件包装为引擎链的一个阶段 | R:code:engine/chain/engine_chain.cpp | A:引擎链经适配器调用链组件，链本体不感知插件细节 | S:-
 plugin_chain_adapter.h[IE6T]: F:插件链适配器声明 | R:code:engine/plugins/integration/plugin_chain_adapter.cpp | A:与实现成对 | S:-
-plugin_chain_adapter_stub.cpp[IE5S]: F:插件链适配器桩：无插件配置下的空阶段实现 | R:code:engine/plugins/integration/plugin_chain_adapter.cpp | A:与正式适配器同接口二选一编译 | S:桩与正式实现接口必须同步
-plugin_engine_state.cpp[IE6S]: F:插件引擎状态桥：引擎侧插件参数与状态的读写落点 | R:code:engine/plugins/integration/plugin_engine_state.h | A:供ABI集成层与UI参数面共用 | S:-
+plugin_chain_adapter_stub.cpp[IE5T]: F:插件链适配器桩：无插件配置下的空阶段实现 | R:code:engine/plugins/integration/plugin_chain_adapter.cpp | A:与正式适配器同接口二选一编译 | S:桩与正式实现接口必须同步
+plugin_engine_state.cpp[IE6T]: F:插件引擎状态桥：引擎侧插件参数与状态的读写落点 | R:code:engine/plugins/integration/plugin_engine_state.h | A:供ABI集成层与UI参数面共用 | S:-
 plugin_engine_state.h[IE6T]: F:插件引擎状态桥声明 | R:code:engine/plugins/integration/plugin_engine_state.cpp | A:与实现成对 | S:-
 plugin_host.cpp[IE7M]: F:插件宿主集成入口：把宿主管理器装配进引擎侧集成层 | R:code:engine/plugins/integration/plugin_abi.cpp | A:集成层装配点，引擎本体经ABI调用 | S:-
 plugin_engine_state_stub.cpp[EQ5T]: F:桩配置下的插件引擎状态生命周期桩：提供 PluginEngineState 与 PluginChainComponent 的构造析构，供核心直链目标链接。 | R:code:engine/engine_internal.h,code:engine/plugins/integration/plugin_chain_adapter_stub.cpp | A:只给 defaulted 的 ctor/dtor，不构造任何链组件；桩配置下 state.chain 恒为 nullptr。 | S:桩配置下链组件永不被构造（构造点只在真实 adapter 里，该配置下已被桩替代），故 defaulted 生命周期与真实实现等价。新增内嵌到 handle 的类型必须同批补桩，否则核心直链目标在链接期缺符号。
@@ -1628,17 +1628,17 @@ auradsp_plugin_host_main.cpp[IE7S]: F:Windows隔离宿主进程入口（plugin_h
 plugin_host_client.cpp[IE7L]: F:Windows 远程宿主客户端：拉起宿主进程、经 IPC 与共享区驱动插件处理与编辑器。 | R:code:engine/plugins/platform/win32/host/plugin_ipc_protocol.h,code:engine/plugins/platform/win32/host/plugin_shared_region.h | A:与引擎同进程运行的客户端面，对链组件呈现为普通实例；查询超时记 timedOut 并报 probe-timeout 而非 host-crashed。 | S:宿主进程死亡必须被检测并走逐槽旁路与重试加载，不得挂死 RT。实例化卡住导致的超时须报 probe-timeout，不得报 host-crashed——后者会触发崩溃隔离。与 POSIX 客户端新方法必须双实现同步落地。
 plugin_host_client.h[IE6S]: F:Windows 远程宿主客户端声明：宿主进程句柄、IPC 命令面、共享区访问与查询超时标志的对外契约。 | R:code:engine/plugins/platform/win32/host/plugin_host_client.cpp,code:engine/plugins/platform/posix/host/plugin_host_client.h | A:与实现成对；客户端实例按槽装配到链组件。 | S:客户端新方法须 POSIX/Win32 双实现同时落地，声明先行——只改一侧头文件会让另一平台的实现与声明漂移。
 plugin_ipc_protocol.h[IE7M]: F:Windows宿主IPC协议：命令、应答与共享区布局的线格式定义 | R:code:engine/plugins/platform/win32/host/plugin_host_client.cpp,code:engine/plugins/platform/win32/host/auradsp_plugin_host_main.cpp | A:客户端与宿主进程两端共用同一定义；容量常量以plugin_limits.h为单一真相、本头只作别名转发 | S:协议变更必须两端同轮更新，版本不匹配要显式失败；新增op只许尾部追加且不升kProtocolVersion，旧宿主对新op回status=0降级
-plugin_shared_region.cpp[IE6S]: F:Windows共享内存区实现：宿主与引擎之间的音频与参数共享段 | R:code:engine/plugins/platform/win32/host/plugin_shared_region.h | A:音频数据经共享段零拷贝传递 | S:-
+plugin_shared_region.cpp[IE6T]: F:Windows共享内存区实现：宿主与引擎之间的音频与参数共享段 | R:code:engine/plugins/platform/win32/host/plugin_shared_region.h | A:音频数据经共享段零拷贝传递 | S:-
 plugin_shared_region.h[IE6T]: F:Windows共享内存区声明 | R:code:engine/plugins/platform/win32/host/plugin_shared_region.cpp | A:与实现成对 | S:-
 process_plugin_proxy.cpp[IE7M]: F:进程外插件代理：把远程宿主中的插件实例包装为本地实例接口 | R:code:engine/plugins/platform/win32/host/plugin_host_client.cpp | A:链组件经代理无差别调用进程内与进程外实例 | S:代理必须透传故障状态供链组件旁路决策
 process_plugin_proxy.h[IE6T]: F:进程外插件代理声明与远程客户端身份访问 | R:code:engine/plugins/platform/win32/host/process_plugin_proxy.cpp,code:engine/plugins/driver/plugin_host_manager.cpp | A:声明代理的加载、激活、PCM/交错处理、编辑器与遥测接口；client() 仅供控制侧识别 x64/x86 路由以隔离远端故障 | S:client() 返回共享引用而不转移所有权；代理生命周期仍由 PluginSlot 与控制在途计数保护
 
 ===D:/temp_desktop/Proj/JamesDSP/engine/plugins/platform/win32/===
 module_pump.h[IE5T]: F:Windows模块消息泵：插件GUI与宿主事件循环的驱动 | R:code:engine/plugins/platform/win32/host/auradsp_plugin_host_main.cpp | A:供win32宿主与进程内托管共用 | S:-
-plugin_gui_apo_stub.cpp[IE5S]: F:APO形态插件GUI桩：audiodg内禁止开窗，编辑器请求走桩回绝 | R:code:engine/plugins/platform/win32/plugin_gui_win32.cpp | A:APO内插件托管无GUI面，与普通管线实现同接口 | S:APO进程内禁止创建窗口，桩的回绝是既定行为不是缺陷
+plugin_gui_apo_stub.cpp[IE5T]: F:APO形态插件GUI桩：audiodg内禁止开窗，编辑器请求走桩回绝 | R:code:engine/plugins/platform/win32/plugin_gui_win32.cpp | A:APO内插件托管无GUI面，与普通管线实现同接口 | S:APO进程内禁止创建窗口，桩的回绝是既定行为不是缺陷
 plugin_gui_win32.cpp[IE7M]: F:Windows插件编辑器窗口承载：创建并外嵌插件原生编辑器窗口 | R:code:engine/plugins/platform/win32/module_pump.h | A:编辑器浮窗的win32落点 | S:-
 plugin_module.cpp[EO5T]: F:Windows 平台插件模块加载实现：LoadLibraryEx 加插件目录、取符号、FreeLibrary，并提供保命放弃接口。 | R:code:engine/platform/port/module.h | A:module_close 走 FreeLibrary；module_abandon 登记后永不释放。 | S:module_abandon 是刻意泄漏，靠进程退回收；静态 mutex + vector 只做去重，不要加「最终 FreeLibrary」的清理逻辑。同一 DLL 再次 LoadLibrary 时引用计数复用同一映像。
-plugin_paths.cpp[IE5S]: F:Windows插件路径解析：各格式标准搜索路径的汇总 | R:code:engine/plugins/driver/plugin_scanner.cpp | A:供扫描器枚举候选目录 | S:路径不得硬编码用户机器信息
+plugin_paths.cpp[IE5T]: F:Windows插件路径解析：各格式标准搜索路径的汇总 | R:code:engine/plugins/driver/plugin_scanner.cpp | A:供扫描器枚举候选目录 | S:路径不得硬编码用户机器信息
 win32_util.cpp[IE5L]: F:Windows宿主工具函数实现：字符串、进程与窗口辅助 | R:code:engine/plugins/platform/win32/win32_util.h | A:win32平台局部工具；字符串一律宽窄转换后再入容器，路径拼接走平台分隔符 | S:-
 win32_util.h[IE5S]: F:Windows宿主工具函数声明 | R:code:engine/plugins/platform/win32/win32_util.cpp | A:与实现成对 | S:isWindowAliveNonBlocking即IsWindow本体，与posix侧同名同签成对维护
 
@@ -1673,7 +1673,7 @@ pack.sh[OV4T]: F:Linux打包薄壳脚本：转发到pack.py | R:code:installer/l
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/appimage/===
 AppRun[OV5T]: F:AppImage入口脚本：运行时挂载后的应用启动点 | R:code:installer/linux/README.md | A:Linux便携包的启动面 | S:-
 README.md[OV4T]: F:AppImage打包说明：构建与产物口径 | R:code:installer/linux/README.md | A:平台层说明 | S:-
-build_appimage.sh[OV5S]: F:Linux AppImage构建脚本：组装AppDir并产出便携镜像 | R:code:installer/linux/appimage/AppRun | A:linux打包层脚本 | S:-
+build_appimage.sh[OV5T]: F:Linux AppImage构建脚本：组装AppDir并产出便携镜像 | R:code:installer/linux/appimage/AppRun | A:linux打包层脚本 | S:-
 tools.pins[OV4T]: F:AppImage工具版本钉版表：构建工具的固定版本清单 | R:code:installer/linux/appimage/build_appimage.sh | A:保证打包可复现 | S:工具升级必须同步更新钉版并复验产物
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/deb/===
@@ -1686,19 +1686,19 @@ build_driver_deb.sh[OV5S]: F:Linux驱动deb构建脚本 | R:code:installer/linux
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/flatpak/===
 README.md[OV4T]: F:Flatpak打包说明 | R:code:installer/linux/flatpak/org.auradsp.AuraDSP.yml | A:平台层说明 | S:-
-org.auradsp.AuraDSP.yml[OV5S]: F:Flatpak清单：应用ID、权限与构建定义 | R:code:installer/linux/flatpak/README.md | A:应用ID org.auradsp.AuraDSP为对外身份 | S:改权限面必须评估沙盒对音频设备访问的影响
+org.auradsp.AuraDSP.yml[OV5T]: F:Flatpak清单：应用ID、权限与构建定义 | R:code:installer/linux/flatpak/README.md | A:应用ID org.auradsp.AuraDSP为对外身份 | S:改权限面必须评估沙盒对音频设备访问的影响
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/portable/===
 README.md[OV4T]: F:Linux便携包说明 | R:code:installer/linux/portable/build_portable.sh | A:平台层说明 | S:-
 README.portable.md[OV4T]: F:随便携包分发的用户说明 | R:code:installer/linux/portable/build_portable.sh | A:随包交付文档 | S:-
-build_portable.sh[OV5S]: F:Linux便携包构建脚本：组装免安装目录包 | R:code:installer/linux/README.md | A:linux打包层脚本 | S:-
+build_portable.sh[OV5T]: F:Linux便携包构建脚本：组装免安装目录包 | R:code:installer/linux/README.md | A:linux打包层脚本 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/shared/===
 auradsp.desktop[OV4T]: F:Linux桌面入口文件：应用名、图标与启动命令 | R:code:installer/linux/pack.py | A:各包形态共用的桌面集成定义 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/snap/===
 README.md[OV4T]: F:Snap打包说明 | R:code:installer/linux/snap/snapcraft.yaml | A:平台层说明 | S:-
-snapcraft.yaml[OV5S]: F:Snap包定义：应用、部件与插槽声明 | R:code:installer/linux/snap/README.md | A:linux打包层定义 | S:-
+snapcraft.yaml[OV5T]: F:Snap包定义：应用、部件与插槽声明 | R:code:installer/linux/snap/README.md | A:linux打包层定义 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/linux/snap/snap-local/===
 auradsp[OV4T]: F:Snap本地启动包装脚本 | R:code:installer/linux/snap/snapcraft.yaml | A:snap打包局部件 | S:-
@@ -1709,29 +1709,29 @@ README.md[OV4T]: F:macOS打包说明（规划与现状） | R:code:installer/REA
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/packkit/===
 __init__.py[OV5T]: F:packkit包入口：跨平台打包内核的命名空间 | R:code:installer/packkit/common.py | A:内核与平台层分离，平台细节在各平台子包 | S:-
-archives.py[OV6S]: F:packkit压缩归档工具：zip等归档的统一产出与校验 | R:code:installer/packkit/common.py | A:各平台层共用的归档面 | S:归档内容清单必须可复核，交付只认哈希
+archives.py[OV6T]: F:packkit压缩归档工具：zip等归档的统一产出与校验 | R:code:installer/packkit/common.py | A:各平台层共用的归档面 | S:归档内容清单必须可复核，交付只认哈希
 common.py[OV6S]: F:packkit公共工具：路径、哈希、子进程与进度小窗打开原语 | R:code:installer/packkit/__init__.py,code:tools/bin/progress_ui.py | A:内核公共层，open_progress_ui供release与pack镜像日志到独立Tk窗 | S:-
 defaults.py[OV6T]: F:packkit默认常量：产物名、版本线与默认路径的集中定义 | R:code:installer/packkit/common.py | A:产物命名口径的单一出处 | S:产物名变更会影响发行台账与校验脚本，须同轮同步
 deliver.py[OV6S]: F:packkit交付组装：按交付名归集产物，提供UUID staging目录、materialize/sums/note及最终一次性rename的交付结果 | R:code:installer/release.py | A:stage_delivery只创建.deliver-rNN.staging-<uuid>，publish_delivery先完成归集与自检再切换正式目录；提交前重查final存在性，已存在即拒绝，结果路径重定位到final | S:正式目录在post_check成功前不得出现；失败仅留诊断staging，原异常身份不得改写；已有正式目录不得被覆盖；跨进程竞争TOCTOU是已登记Minor，不宣称无竞争原语
-hashing.py[OV6S]: F:packkit哈希工具：SHA-256计算与校验清单比对 | R:code:installer/packkit/deliver.py | A:交付核验的原语 | S:交付判定只认哈希，不认退出码
-manifest.py[OV6S]: F:packkit清单工具：产物清单的生成与读取 | R:code:installer/packkit/deliver.py | A:交付清单的单一实现 | S:清单必须递归覆盖 lib/ 等子目录产物，只扫顶层会让包内陈旧文件逃过 --check
+hashing.py[OV6T]: F:packkit哈希工具：SHA-256计算与校验清单比对 | R:code:installer/packkit/deliver.py | A:交付核验的原语 | S:交付判定只认哈希，不认退出码
+manifest.py[OV6T]: F:packkit清单工具：产物清单的生成与读取 | R:code:installer/packkit/deliver.py | A:交付清单的单一实现 | S:清单必须递归覆盖 lib/ 等子目录产物，只扫顶层会让包内陈旧文件逃过 --check
 naming.py[OV6S]: F:packkit 跨平台产物命名与交付轮次的唯一构造源：定义 Windows/Linux/Android 构建名、交付名、清单名及 deliver-rN 推导。 | R:code:installer/packkit/deliver.py,code:installer/packkit/windows/release_plan.py,code:installer/packkit/linux/release_plan.py,code:installer/packkit/android/artifacts.py,code:installer/tests/test_android_pack_unit.py | A:Windows 区分构建名与交付名，便携版仅 full/light 加档位后缀；Linux 四件交付名同构建名，light/full 同名故只能单档；Android 五类为 arm64-v8a、armeabi-v7a、universal、aab、ksu，交付名不变，KSU 用 module.prop 的版本和 code。next_round 仅识别纯 deliver-rN。 | S:改名须同步发行台账、产物定位与结构自检；KSU 独立版本线勿改用 pubspec。
 paths.py[OV6T]: F:集中解析仓库根、安装器、构建与dist路径，并登记Windows/Linux/Android打包输入 | R:code:installer/packkit/defaults.py,code:installer/packkit/android/deploy.py,code:installer/packkit/linux/release_plan.py | A:ROOT由parents[2]上溯；涵盖驱动/引擎产物、安装器、资源工具、Flutter与图标；Android增加APK/AAB输出、local.properties、KSU module.prop/out与HAL effect.so；LINUX_BUNDLE_REQUIRED缺件即拒（PM-LNX-1 起含 projectM 桥与 libprojectM-4.so.4） | S:ROOT固定parents[2]，移动本文件会破坏所有fixture；KSU_MODULE_DIR供设备侧卸载读取id
 release_api.py[OV7T]: F:定义平台发布策略协议与 Gate：统一预检、档位规划、构建、打包、产物定位、交付映射和发布后自检，是 release.py 的依赖倒置边界。 | R:code:installer/release.py,code:installer/packkit/windows/release_plan.py,code:installer/packkit/linux/release_plan.py,code:installer/packkit/android/release_plan.py | A:PlatformPlan 约定 name 及 preflight、tier_plans、default/normalize_tiers、versions_note、prepare、run_pack、expected_artifacts、collect、post_check；run_pack 接收 Windows Setup 的 sign/cert_thumbprint，Android 由实现拒绝。Gate 状态为 OK/WARN/FAIL，FAIL 阻塞真实打包。 | S:expected_artifacts 须按命名真相源定位，禁止编排层猜名；平台档位与签名差异封在实现内。
 resources.py[OV7S]: F:packkit 资源包处理：资源 zip 定位、校验与随包关系，按档位清理内容并在应用前校验必需集合。 | R:code:installer/packkit/defaults.py | A:apply_resources 入口调用 validate_resource_tier；full/light 先清 convolver/ddc/liveprog/plugins/milkdrop 再合并 zip；finalize 生成含 milkdrop 的 builtin_dirs.json；light 必须同时有 core 与 headphone-ddc。 | S:资源包走独立版本线 resources-v；不得用列表非空代替 light 完整性；staging 清理、哈希与解压只能在校验通过后执行。
-staging.py[OV7S]: F:packkit暂存区管理：staging目录的组装与内容校验 | R:code:installer/packkit/windows/release_plan.py | A:打包输入是staging而非构建输出目录 | S:staging同步只由构建脚本Step 5完成，直接打包前必须先同步并抽验包内哈希
+staging.py[OV7T]: F:packkit暂存区管理：staging目录的组装与内容校验 | R:code:installer/packkit/windows/release_plan.py | A:打包输入是staging而非构建输出目录 | S:staging同步只由构建脚本Step 5完成，直接打包前必须先同步并抽验包内哈希
 version.py[OV6T]: F:packkit版本解析：软件版本线与资源版本线的读取与校验 | R:code:installer/packkit/defaults.py | A:软件包vXX.XX.X与资源包x.x.x两条版本线在此区分；软件版本第三段限1–2位数字（与shared/version_resolver同口径） | S:两条版本线不得混用格式
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/packkit/linux/===
 __init__.py[OV5T]: F:packkit/linux包入口 | R:code:installer/packkit/linux/cli.py | A:平台层命名空间 | S:-
 appimage.py[OV6M]: F:packkit/linux AppImage 模式实现：AppDir 组装、权限规范化、宿主音频库铁律自检与钉版 appimagetool 调用 | R:code:installer/linux/pack.py | A:经modes分发；2026-12-09 两改：失败信息改留工具输出尾 2000 字（旧版只留头 400 字把真错误截没）；产物先写同目录临时文件再 os.replace 原子换名 | S:AppDir 内不得混入 libpulse/libasound；目标 AppImage 可能正被用户 FUSE 挂载运行，就地覆盖写会吃 ETXTBSY（mksquashfs Text file busy），禁止直写目标路径
 build.py[OV6S]: F:packkit/linux 构建衔接：引擎构建、libprojectM SDK/桥构建、Flutter bundle 与产物同步的固定顺序编排（pack.sh --build 实现面） | R:code:installer/packkit/linux/cli.py,code:vendor/libprojectm/ORIGIN.md | A:SDK 缺失时由本模块 _build_pm_sdk 自 vendor 现编（PM-NORM-1 自 tools 脚本迁入）；桥照 Windows 范式独立 configure 并钉 RUNPATH=$ORIGIN，桥产物缺失即 die（发行必需件不降级） | S:桥与 libprojectM 必须同目录靠 $ORIGIN 解析，禁止把 SDK 绝对路径写进产物 rpath
-bundle.py[OV6S]: F:packkit/linux打包组装：把载荷组装为各模式包体 | R:code:installer/packkit/linux/modes.py | A:平台层组装面；check_bundle 按 LINUX_BUNDLE_REQUIRED 逐件验（含 projectM 桥与 libprojectM-4.so.4），缺件提示带修复指引（指向 pack.sh --build 自 vendor 构建 SDK） | S:-
+bundle.py[OV6T]: F:packkit/linux打包组装：把载荷组装为各模式包体 | R:code:installer/packkit/linux/modes.py | A:平台层组装面；check_bundle 按 LINUX_BUNDLE_REQUIRED 逐件验（含 projectM 桥与 libprojectM-4.so.4），缺件提示带修复指引（指向 pack.sh --build 自 vendor 构建 SDK） | S:-
 cli.py[OV6S]: F:packkit/linux命令行入口：参数解析与模式分发 | R:code:installer/linux/pack.py | A:pack.py经此进入平台层 | S:参数以--help为准
 deb.py[OV6S]: F:packkit/linux deb模式实现 | R:code:installer/packkit/linux/modes.py | A:经modes分发；2026-12-09 dpkg-deb 失败信息改留输出尾 400 字（错误在尾部） | S:-
 driver_deb.py[OV6S]: F:packkit/linux驱动deb模式实现 | R:code:installer/packkit/linux/modes.py | A:经modes分发；2026-12-09 dpkg-deb 失败信息改留输出尾 400 字 | S:-
 modes.py[OV6T]: F:packkit/linux模式注册表：各打包模式的定义与分发 | R:code:installer/packkit/linux/cli.py | A:新增模式在此登记 | S:-
-perms.py[OV5S]: F:packkit/linux权限处理：包内文件权限与属主的规范化 | R:code:installer/packkit/linux/bundle.py | A:保证包内权限口径一致 | S:-
+perms.py[OV5T]: F:packkit/linux权限处理：包内文件权限与属主的规范化 | R:code:installer/packkit/linux/bundle.py | A:保证包内权限口径一致 | S:-
 portable.py[OV6T]: F:packkit/linux便携包模式实现 | R:code:installer/packkit/linux/modes.py | A:经modes分发；2026-12-09 tar 失败信息改留输出尾 400 字 | S:-
 release_plan.py[OV7M]: F:packkit/linux发行计划：Linux侧各模式的编排顺序与前置校验 | R:code:installer/release.py | A:release.py经release_api调用；2026-12-09 子进程失败信息改留输出尾 300 字 | S:前置校验失败必须在产出前拦截
 textio.py[OV5T]: F:packkit/linux文本IO工具：包内文本文件的编码与换行规范化 | R:code:installer/packkit/linux/bundle.py | A:避免CRLF混入包内脚本 | S:-
@@ -1743,7 +1743,7 @@ driver.py[OV7S]: F:packkit/windows驱动打包：驱动模式的构建衔接与�
 driver_payload.py[OV6S]: F:packkit/windows驱动载荷组装：把预构建驱动件组入包体 | R:code:installer/packkit/windows/driver.py | A:VAIO驱动不在build_windows目标集内，靠预构建载荷入包 | S:入包前必须验.cat有Authenticode签名者，无签名裸cat会触发Code 52
 installer_build.py[OV6S]: F:packkit/windows向导构建衔接：按需重建安装向导二进制并注入发布者指纹 | R:code:installer/windows/custom_installer/wizard/lib/main.dart | A:从显式thumbprint或PFX解析发布者身份，构建失败即拒绝继续 | S:未验证证书的发布者指纹不得注入；构建产物缺失必须失败关闭
 modes.py[OV6T]: F:packkit/windows模式注册表：driver/setup/portable等模式定义与分发，向Setup组装传递完整载荷清单。 | R:code:installer/packkit/windows/cli.py,code:installer/packkit/windows/setup_image.py | A:新增模式在此登记，Setup镜像组装同时接收ZIP-P条目元数据；ASIO驱动只随payload/driver投放，向导按driver子目录注册。 | S:-。
-payload.py[OV7S]: F:packkit/windows载荷组装：把staging内容组为各模式包体（staging/portable/verify/setup共用同一组装函数，三处布局逐字一致） | R:code:installer/packkit/staging.py | A:载荷来自staging而非构建输出；ASIO驱动只投driver子目录、根目录不留副本（2026-12-02布局裁定） | S:组装后必须抽验包内app.so哈希等于本轮构建哈希
+payload.py[OV7T]: F:packkit/windows载荷组装：把staging内容组为各模式包体（staging/portable/verify/setup共用同一组装函数，三处布局逐字一致） | R:code:installer/packkit/staging.py | A:载荷来自staging而非构建输出；ASIO驱动只投driver子目录、根目录不留副本（2026-12-02布局裁定） | S:组装后必须抽验包内app.so哈希等于本轮构建哈希
 release_plan.py[OV8M]: F:packkit/windows发行计划：前置校验、模式编排与projectM桥在位验证 | R:code:installer/release.py,code:installer/packkit/windows/signing.py | A:prepare阶段硬校验：projectM 桥对缺一即失败（PM-NORM-1 无条件必需）；资源与驱动新鲜度同在此把关 | S:桥由 build_windows 经 packkit/windows/projectm.py 自 vendor 构建，AURADSP_PROJECTM_SDK 门控已废除；前置失败先补齐输入勿绕过
 setup_image.py[OV6S]: F:packkit/windows Setup镜像组装：引导壳与向导的合成，并从真实ZIP-P生成路径、大小和SHA-256完整载荷清单。 | R:code:installer/packkit/windows/installer_build.py,code:installer/windows/custom_installer/wizard/lib/src/engine/models.dart | A:Setup.exe的组装面，payloadFiles随footer/manifest一并写入。 | S:清单生成必须拒绝非法路径及大小写不敏感重复路径，缺失完整清单时不得让后续安装假装可信。
 signing.py[OV7S]: F:packkit/windows签名：驱动目录与二进制的Authenticode签名与验签，并解析发布者thumbprint或PFX指纹 | R:code:installer/packkit/windows/driver.py,code:installer/packkit/windows/installer_build.py | A:pack逐个断言暂存区全部.cat为Valid且有签名者，VAIO cat签名者优先做.cer一致性校验；warn_only=False且宿主非Windows直接SystemExit，仅显式warn_only fixture/staging可跳过；sign_file失败转die | S:Inf2Cat重生成后必须重签再打包；DriverStore包身份不含目录签名，同版本先卸旧包再装补签包；非Windows不得假装已验证，缺.cat在正式门仍拒绝；非法指纹必须失败关闭
@@ -1760,7 +1760,7 @@ pack.py[OV8M]: F:Windows打包入口：驱动、Setup与便携包各模式的组
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/windows/custom_installer/===
 README.md[OV5T]: F:自研安装器说明：引导壳加Flutter向导的组成与构建 | R:code:installer/windows/custom_installer/architecture.md | A:Setup的源头 | S:-
-architecture.md[OV5S]: F:自研安装器架构：引导壳与向导的职责划分与安装流程 | R:code:installer/windows/custom_installer/README.md | A:设计留证 | S:-
+architecture.md[OV5T]: F:自研安装器架构：引导壳与向导的职责划分与安装流程 | R:code:installer/windows/custom_installer/README.md | A:设计留证 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/windows/custom_installer/bootstrapper/===
 CMakeLists.txt[OV5T]: F:引导壳构建定义，含发布者头文件搜索路径与可选未签名测试宏 | R:code:installer/windows/custom_installer/bootstrapper/bootstrapper.cpp | A:定义目标、资源与测试签名开关 | S:未签名测试宏仅供本地验证，正式构建必须关闭
@@ -1801,7 +1801,7 @@ main.dart[EU5T]: F:安装向导入口：解析引导壳参数、在启动前验�
 app.dart[EU8L]: F:Windows 安装向导 Flutter 界面：设备与选项页、进度与结果页，以及在提权前写 resume_options 状态并计算摘要。 | R:code:installer/windows/custom_installer/bootstrapper/bootstrapper.cpp,code:installer/windows/custom_installer/wizard/test/wizard_logic_test.dart | A:按页收集选项；写状态文件后计算 SHA256 并随提权参数发送；接收引导程序进度事件并渲染。 | S:写状态后必须按同模式算 sha256 并经 --resume-options-sha256 发送，与载荷摘要一致；漏发会让提权通道失败关闭。向导文案改动需同步三语 ARB 并重跑 gen-l10n。
 args.dart[CU5T]: F:向导启动参数解析：与引导壳的命令行契约，包含payloadSha256、protectedSession及其实际安全属性校验。 | R:code:installer/windows/custom_installer/bootstrapper/bootstrapper.cpp,code:installer/windows/custom_installer/wizard/lib/src/engine/win32.dart,code:installer/windows/custom_installer/wizard/lib/src/engine/install_engine.dart | A:壳与向导之间的参数面，解析后同时检查protected根、session与resume路径关系及最终路径。 | S:参数契约变更必须壳与向导同轮改；仅比较setup/protected/session字符串不足以证明目录受保护。
 aurora_background.dart[AU4S]: F:向导极光背景绘制：界面视觉基底 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:纯视觉件 | S:-
-theme.dart[AU4S]: F:向导主题定义：颜色与字体口径 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:界面视觉单一出处 | S:-
+theme.dart[AU4T]: F:向导主题定义：颜色与字体口径 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:界面视觉单一出处 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/windows/custom_installer/wizard/lib/src/engine/===
 cleanup_policy.dart[CD6T]: F:卸载清理策略：残留文件与注册的清理口径定义 | R:code:installer/windows/custom_installer/wizard/lib/src/engine/install_engine.dart | A:策略与执行分离，引擎按策略清理 | S:清理范围扩大必须评估误删用户数据风险
@@ -1813,7 +1813,7 @@ update_policy.dart[CD6M]: F:更新策略：已装信息读取、版本比较与�
 win32.dart[IP6L]: F:向导Win32互操作：安装引擎所需原生调用封装，提供目录owner/DACL/reparse/final path真实安全属性检查。 | R:code:installer/windows/custom_installer/wizard/lib/src/engine/install_engine.dart,code:installer/windows/custom_installer/wizard/lib/src/args.dart | A:向导内的平台落点，使用目录句柄和Win32安全描述符验证protected session。 | S:只接受预期SYSTEM/Administrators owner与受保护DACL，reparse point或交互用户可写路径必须拒绝。
 
 ===D:/temp_desktop/Proj/JamesDSP/installer/windows/custom_installer/wizard/test/===
-perf_widgets_test.dart[TQ4S]: F:向导性能向控件测试 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:向导工程自有测试 | S:-
+perf_widgets_test.dart[TQ4T]: F:向导性能向控件测试 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:向导工程自有测试 | S:-
 wizard_logic_test.dart[TQ8L]: F:安装向导逻辑单测：页面流转、选项落盘、resume_options 摘要钉定与提权参数拼装。 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:以伪宿主驱动页面切换并断言状态文件内容与提权命令行参数。 | S:断言钉定的是提权参数里必须出现 --resume-options-sha256 且值来自状态内容摘要，改引导程序参数名必须同批改本测试，否则提权通道静默失效。
 app_flow_test.dart[TA6L]: F:钉住向导安装、更新、卸载全流程与权限拒绝降级行为 | R:code:installer/windows/custom_installer/wizard/lib/src/app.dart | A:以假引擎覆盖页面跳转、错误呈现与取消回滚，验证拒绝权限不卡死 | S:测试不得触碰真实注册表、驱动或UAC，只用注入端口
 
@@ -1830,7 +1830,7 @@ generated_plugins.cmake[FV4T]: F:向导插件清单生成文件（Flutter生成�
 ===D:/temp_desktop/Proj/JamesDSP/installer/windows/custom_installer/wizard/windows/runner/===
 CMakeLists.txt[FV5T]: F:向导runner构建定义 | R:code:installer/windows/custom_installer/wizard/windows/runner/main.cpp | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
 Runner.rc[FV4T]: F:向导runner资源脚本：版本与图标 | R:code:installer/windows/custom_installer/wizard/windows/runner/main.cpp | A:版本展示字段与向导侧口径对齐 | S:改版本字段须与引导壳rc及向导侧同步
-flutter_window.cpp[EU5S]: F:向导Flutter窗口实现（脚手架） | R:code:installer/windows/custom_installer/wizard/windows/runner/flutter_window.h | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
+flutter_window.cpp[EU5T]: F:向导Flutter窗口实现（脚手架） | R:code:installer/windows/custom_installer/wizard/windows/runner/flutter_window.h | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
 flutter_window.h[EU5T]: F:向导Flutter窗口声明（脚手架） | R:code:installer/windows/custom_installer/wizard/windows/runner/flutter_window.cpp | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
 main.cpp[EU5T]: F:向导Windows入口main（脚手架） | R:code:installer/windows/custom_installer/wizard/windows/runner/flutter_window.cpp | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
 resource.h[FV3T]: F:向导runner资源ID定义 | R:code:installer/windows/custom_installer/wizard/windows/runner/Runner.rc | A:Flutter工具生成的向导Windows runner脚手架，业务改动只在lib内 | S:-
@@ -1851,7 +1851,7 @@ docs.html[FO7L]: F:独立文档页骨架：左侧分组目录加搜索、右侧�
 
 ===D:/temp_desktop/Proj/JamesDSP/promo-site/assets/css/===
 base.css[AU5M]: F:展示站基础样式：全局布局与毛玻璃基底 | R:code:promo-site/DESIGN.md | A:按DESIGN.md v7口径实现 | S:-
-fonts.css[AU4S]: F:展示站字体样式定义 | R:code:promo-site/assets/css/base.css | A:样式分文件之一 | S:-
+fonts.css[AU4T]: F:展示站字体样式定义 | R:code:promo-site/assets/css/base.css | A:样式分文件之一 | S:-
 chapters.css[FO5L]: F:旧讲解式官网的章节叙事样式层，定义story-copy固定布局与滚动段定位 | R:code:promo-site/assets/css/responsive.css | A:以@layer layout组织章节文案的固定定位与故事段落偏移 | S:这是被新四区设计取代的历史样式，当前site-new.css不依赖它，不得作为现官网主样式
 responsive.css[FO4L]: F:旧讲解式官网的响应式断点样式层 | R:code:promo-site/assets/css/chapters.css | A:以@layer responsive按1600px等断点收缩story-copy与产品台宽度 | S:历史样式，新官网响应式在site-new.css中独立实现，勿混用两套断点
 scene.css[FO5M]: F:旧讲解式官网的产品3D舞台固定样式层 | R:code:promo-site/assets/js/renderer.mjs | A:以@layer layout定义product-stage全屏固定定位与isolation隔离 | S:历史样式，新官网3D展示在site-new.css与site.js中重写，勿作为现官网舞台
@@ -1869,76 +1869,76 @@ runner.py[TQ9L]: F:测试总入口：统一登记 smoke 清单与平台标记，
 reverb_presets.json[TQ4S]: F:混响预设测试数据：供混响相关测试加载的预设样本 | R:code:test/runner.py | A:测试夹具数据 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-06/perf-baseline/outputs/===
-baseline-stages.csv[TQ3S]: F:性能基线阶段数据（2026-11-06）：各阶段耗时基线表 | R:code:test/date/2026-11-06/perf-baseline/outputs/perf-baseline-report.md | A:dated取证数据，与报告同目录自洽 | S:-
+baseline-stages.csv[TQ3T]: F:性能基线阶段数据（2026-11-06）：各阶段耗时基线表 | R:code:test/date/2026-11-06/perf-baseline/outputs/perf-baseline-report.md | A:dated取证数据，与报告同目录自洽 | S:-
 optimization-plan.md[TQ4S]: F:性能优化计划（2026-11-06）：基于基线的优化分工 | R:code:test/date/2026-11-06/perf-baseline/outputs/perf-baseline-report.md | A:dated记录留证 | S:-
 perf-baseline-report.md[TQ4S]: F:性能基线报告（2026-11-06）：引擎各阶段性能基线结论 | R:code:test/date/2026-11-06/perf-baseline/outputs/baseline-stages.csv | A:dated记录留证 | S:基线为当日口径，后续优化以新基线为准
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-06/perf-final/outputs/===
-final-metrics.csv[TQ3S]: F:性能终轮指标表（2026-11-06）：最终指标汇总 | R:- | A:dated数据，与报告同目录自洽 | S:-
+final-metrics.csv[TQ3T]: F:性能终轮指标表（2026-11-06）：最终指标汇总 | R:- | A:dated数据，与报告同目录自洽 | S:-
 perf-final-report.md[TQ4S]: F:性能终轮报告（2026-11-06）：优化收口后的最终性能结论 | R:- | A:dated记录留证，与同目录原始数据自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-06/perf-final/outputs/raw/20261106-224719/===
-gpu_minimized.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_play.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_startup.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，startup场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_viz.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，viz场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_minimized.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_play.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_startup.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，startup场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_viz.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，viz场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_minimized.json[TQ2S]: F:终轮进程原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_play.json[TQ2S]: F:终轮进程原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_startup.json[TQ2S]: F:终轮进程原始采样（2026-11-06，startup场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_viz.json[TQ2S]: F:终轮进程原始采样（2026-11-06，viz场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-stages.csv[TQ2S]: F:终轮阶段原始数据（2026-11-06） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+stages.csv[TQ2T]: F:终轮阶段原始数据（2026-11-06） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 summary.json[TQ2S]: F:终轮采样汇总（2026-11-06） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-06/perf-final/outputs/raw/20261106-224946/===
-gpu_minimized.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_play.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_startup.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，startup场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
-gpu_viz.csv[TQ2S]: F:终轮GPU原始采样（2026-11-06，viz场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_minimized.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_play.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_startup.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，startup场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
+gpu_viz.csv[TQ2T]: F:终轮GPU原始采样（2026-11-06，viz场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_minimized.json[TQ2S]: F:终轮进程原始采样（2026-11-06，minimized场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_play.json[TQ2S]: F:终轮进程原始采样（2026-11-06，play场景） | R:- | A:dated原始数据，与报告同目录自洽 | S:-
 proc_startup.json[TQ2S]: F:终轮进程原始采样（2026-11-06，startup场景，第二轮） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 proc_viz.json[TQ2S]: F:终轮进程原始采样（2026-11-06，viz场景，第二轮） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-stages.csv[TQ2S]: F:终轮阶段原始数据（2026-11-06，第二轮） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+stages.csv[TQ2T]: F:终轮阶段原始数据（2026-11-06，第二轮） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 summary.json[TQ2S]: F:终轮采样汇总（2026-11-06，第二轮） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-06/perf-static-audit/outputs/===
 perf-static-audit.md[TQ4S]: F:性能静态审计报告（2026-11-06）：代码面性能隐患盘点 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-09/full-rebuild/outputs/===
-build-windows.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Windows构建日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-drv04-after-ghost-cleanup.out[TQ2S]: F:全量重建原始输出（2026-11-09）：幽灵条目清理后drv04复查日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-ghost-cleanup.out[TQ2S]: F:全量重建原始输出（2026-11-09）：幽灵条目清理日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-linux-pack.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Linux打包日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-linux-verify.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Linux校验日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-pack-windows.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Windows打包日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-setup-verify.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Setup校验日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+build-windows.out[TQ2T]: F:全量重建原始输出（2026-11-09）：Windows构建日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+drv04-after-ghost-cleanup.out[TQ2T]: F:全量重建原始输出（2026-11-09）：幽灵条目清理后drv04复查日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+ghost-cleanup.out[TQ2T]: F:全量重建原始输出（2026-11-09）：幽灵条目清理日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+linux-pack.out[TQ2T]: F:全量重建原始输出（2026-11-09）：Linux打包日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+linux-verify.out[TQ2T]: F:全量重建原始输出（2026-11-09）：Linux校验日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+pack-windows.out[TQ2T]: F:全量重建原始输出（2026-11-09）：Windows打包日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+setup-verify.out[TQ2T]: F:全量重建原始输出（2026-11-09）：Setup校验日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 smoke-windows.out[TQ2S]: F:全量重建原始输出（2026-11-09）：Windows烟测日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-status-after-ghost-cleanup.out[TQ2S]: F:全量重建原始输出（2026-11-09）：清理后状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+status-after-ghost-cleanup.out[TQ2T]: F:全量重建原始输出（2026-11-09）：清理后状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 全平台发行包重建验收结论.md[TQ4S]: F:全平台发行包重建验收结论（2026-11-09） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-09/installed-app-e2e/outputs/===
 Windows安装版真机验证报告-2026-11-09.md[TQ4S]: F:Windows安装版真机验证报告（2026-11-09） | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-09/vaio-driver-cleanup/outputs/===
-cleanup-dryrun.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-cleanup-idempotent.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：幂等复跑日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-cleanup-status.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-cleanup.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：正式清理日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-drv04-after-cleanup.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：清理后drv04复查日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-install-dryrun.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：安装dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-status.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-uninstall-dryrun.out[TQ2S]: F:VAIO驱动清理原始输出（2026-11-09）：卸载dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+cleanup-dryrun.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+cleanup-idempotent.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：幂等复跑日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+cleanup-status.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+cleanup.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：正式清理日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+drv04-after-cleanup.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：清理后drv04复查日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+install-dryrun.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：安装dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+status.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：状态日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+uninstall-dryrun.out[TQ2T]: F:VAIO驱动清理原始输出（2026-11-09）：卸载dry-run日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 清理幂等性真机验证结论.md[TQ4S]: F:VAIO驱动清理幂等性真机验证结论（2026-11-09） | R:- | A:dated结论留证 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-09/vaio-driver-e2e/outputs/===
-S7-驱动调试通道真机验收结论.md[TQ4S]: F:S7驱动调试通道真机验收结论（2026-11-09）：7项全过含winerror=5象限 | R:- | A:dated结论留证 | S:-
-drv04-exclusive-with-debug-log.out[TQ2S]: F:VAIO驱动端到端原始输出（2026-11-09）：drv04独占加调试日志运行日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+S7-驱动调试通道真机验收结论.md[TQ4T]: F:S7驱动调试通道真机验收结论（2026-11-09）：7项全过含winerror=5象限 | R:- | A:dated结论留证 | S:-
+drv04-exclusive-with-debug-log.out[TQ2T]: F:VAIO驱动端到端原始输出（2026-11-09）：drv04独占加调试日志运行日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/date/2026-11-09/vaio-mode-bug/outputs/===
 VAIO模式安装版误报诊断结论.md[TQ4S]: F:VAIO模式安装版误报诊断结论（2026-11-09） | R:- | A:dated结论留证 | S:-
-probe-admin.out[TQ2S]: F:VAIO模式误报诊断原始输出（2026-11-09）：管理员会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-probe-explorer.out[TQ2S]: F:VAIO模式误报诊断原始输出（2026-11-09）：Explorer会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
-probe-nonadmin.out[TQ2S]: F:VAIO模式误报诊断原始输出（2026-11-09）：普通会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+probe-admin.out[TQ2T]: F:VAIO模式误报诊断原始输出（2026-11-09）：管理员会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+probe-explorer.out[TQ2T]: F:VAIO模式误报诊断原始输出（2026-11-09）：Explorer会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
+probe-nonadmin.out[TQ2T]: F:VAIO模式误报诊断原始输出（2026-11-09）：普通会话探针日志 | R:- | A:dated取证记录，与同目录结论文件自洽 | S:-
 probe_vaio.py[TQ3S]: F:VAIO模式误报诊断探针（2026-11-09）：按会话权限象限采集状态 | R:- | A:dated取证工具 | S:-
 
 ===D:/temp_desktop/Proj/JamesDSP/test/smoke/===
@@ -1955,18 +1955,18 @@ probe_throw.cpp[TQ4T]: F:异常探针插件：处理期抛异常以验证SEH隔�
 probe_vst2_gui.cpp[TQ4S]: F:VST2 GUI探针：验证VST2编辑器窗口承载 | R:- | A:取证探针件 | S:-
 probe_vst3.cpp[TQ4S]: F:VST3探针插件：最小VST3实现供宿主加载核验 | R:- | A:取证探针件 | S:-
 probe_vst3_gui.cpp[TQ4S]: F:VST3 GUI探针：验证VST3编辑器窗口承载 | R:- | A:取证探针件 | S:-
-smoke_abi_consistency.py[TQ7S]: F:ABI一致性烟测：引擎导出在头、.def、.map与Dart FFI四处登记的一致性核验 | R:code:tools/bin/abi_consistency.py | A:导出契约的常驻门禁 | S:新增导出必须四处原子登记，漏一处本烟测红
+smoke_abi_consistency.py[TQ7T]: F:ABI一致性烟测：引擎导出在头、.def、.map与Dart FFI四处登记的一致性核验 | R:code:tools/bin/abi_consistency.py | A:导出契约的常驻门禁 | S:新增导出必须四处原子登记，漏一处本烟测红
 smoke_apo_config_acl_props.py[TQ5S]: F:APO配置ACL烟测：APO共享块SDDL与属性的访问控制核验 | R:code:core/desktop/windows-drivers/03_system_apo | A:N1收紧后SDDL含OWNER RIGHTS授权的回归门 | S:SDDL七处副本必须同步，漏改一处低权限令牌下打不开共享块
-smoke_apo_doctor.py[TQ5S]: F:APO诊断烟测：APO注册与附加状态的自检面核验 | R:- | A:常驻烟测 | S:-
-smoke_apo_engch_truncate.py[TQ5S]: F:APO引擎声道截断烟测：离散声道在APO形态下按能力截断的口径核验 | R:- | A:生效宽口径（离散=截断）的回归门 | S:-
+smoke_apo_doctor.py[TQ5T]: F:APO诊断烟测：APO注册与附加状态的自检面核验 | R:- | A:常驻烟测 | S:-
+smoke_apo_engch_truncate.py[TQ5T]: F:APO引擎声道截断烟测：离散声道在APO形态下按能力截断的口径核验 | R:- | A:生效宽口径（离散=截断）的回归门 | S:-
 smoke_apo_engine.py[TQ6M]: F:APO引擎烟测：audiodg内引擎处理与透传闩锁的行为核验 | R:- | A:APO真处理的常驻门禁 | S:引擎加载失败必须闩锁回透传，不得静默无声
 smoke_apo_engine_binary.py[TQ5S]: F:APO引擎二进制烟测：APO只认同目录纪律版引擎DLL的在位核验 | R:- | A:A2收紧的回归门 | S:缺纪律版引擎即透传是既定行为
-smoke_apo_inspect.py[TQ5S]: F:APO检查烟测：APO注册表与端点附加状态的只读核验 | R:- | A:常驻烟测 | S:-
+smoke_apo_inspect.py[TQ5T]: F:APO检查烟测：APO注册表与端点附加状态的只读核验 | R:- | A:常驻烟测 | S:-
 smoke_apo_param_layout.py[TQ7S]: F:核对APO v7生成器、C/Dart产物与ApoShared布局一致性 | R:code:tools/gen_apo_param_layout.py,code:core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h | A:实跑--check并断言344槽、comp.threshold 342、comp.ratio 343、旧槽稳定、六字符串槽与覆写表29152 | S:参数变更须同轮再生；新增只许尾追加；单侧版本或偏移漂移必须FAIL
-smoke_apo_plan.py[TQ5S]: F:APO计划烟测：APO附加计划的生成口径核验 | R:- | A:常驻烟测 | S:-
+smoke_apo_plan.py[TQ5T]: F:APO计划烟测：APO附加计划的生成口径核验 | R:- | A:常驻烟测 | S:-
 smoke_apo_plugin_layout.py[TQ5S]: F:交叉核验APO插件块与telemetry v8的C/Dart布局 | R:code:core/desktop/windows-drivers/03_system_apo/ApoShared.h,code:app/auradsp_app/lib/engine/apo_plugin_block.dart | A:核对槽步长/容量/共享名、telemetry 1912B、v8诊断偏移与既有字段不变 | S:手工块不依赖参数生成器；单侧漂移必须FAIL；新增尾段不得移动旧ABI字段
 smoke_apo_register.py[TQ5S]: F:APO注册烟测：APO注册与注销的幂等与回滚核验 | R:- | A:常驻烟测 | S:-
-smoke_apo_selftest.py[TQ5S]: F:APO自检烟测：APO内置自检路径的核验 | R:- | A:常驻烟测 | S:-
+smoke_apo_selftest.py[TQ5T]: F:APO自检烟测：APO内置自检路径的核验 | R:- | A:常驻烟测 | S:-
 smoke_apo_transit_contract.py[TQ6S]: F:验证APO中转围栏、ACL失败关闭、错误传播与v8遥测 | R:code:app/auradsp_app/lib/engine/apo_transit.dart,code:app/auradsp_app/lib/engine/audio_isolate_apo.dart | A:检查IR/DDC统一中转、ACL成功才ready、失败不缓存且清旧引用；错误经apotelemetry到UI且轮询不擦除；读取v8诊断 | S:拒绝非中转路径；空卸载须区别于失败；测试不做真实ACL/设备操作
 smoke_arbmag.py[TQ5S]: F:arbmag烟测：任意响应均衡的逐声道处理核验 | R:- | A:常驻烟测 | S:-
 smoke_asio_bridge.py[TQ6M]: F:ASIO桥烟测：Client桥与驱动之间的会话和处理核验 | R:- | A:常驻烟测 | S:-
@@ -1979,16 +1979,16 @@ smoke_asio_telemetry_contract.py[TQ7S]: F:ASIO遥测契约烟测：共享块版�
 smoke_asio_tone.py[TQ5S]: F:ASIO正弦音烟测：经驱动通路的信号完整性核验 | R:- | A:常驻烟测 | S:-
 smoke_aud01_pdc_repro.py[TQ6S]: F:AUD-01复现烟测：插件延迟补偿问题的动态复现与销项证据 | R:- | A:复现件，AUD-01已动态复现销项后保留作回归 | S:-
 smoke_audio_modes_linux.py[TQ7M]: F:Linux 音频模式门禁：锁定模式集与默认值，并核对 Dart 侧所在位与 UI 模式卡 id 集合。 | R:code:app/auradsp_app/lib/core/audio_modes.dart,code:app/auradsp_app/lib/features/settings/panels/sections.dart,code:app/auradsp_app/test/audio_modes_test.dart | A:正则读 audio_modes.dart 与 sections.dart；断言 linux 模式集恰为 virtual/driver、默认 virtual、模式卡含两 id、Dart 测试覆盖两模式。 | S:2026-12-09 起 Linux 收为两模式，system 已裁定取消；门禁里的 LINUX_IDS 改回三值会立刻变红，这正是阻止 system 回填的守卫。断言用正则匹配源码字面量，改 Dart 侧写法（如引号风格）需同批调整正则。
-smoke_audit_rulings_contract.py[TQ6S]: F:审查裁定契约烟测：全量审查N1至N6裁定的源码级落地核验 | R:- | A:裁定落地的常驻门禁 | S:裁定口径变更必须先改裁定记录再改本契约
+smoke_audit_rulings_contract.py[TQ6T]: F:审查裁定契约烟测：全量审查N1至N6裁定的源码级落地核验 | R:- | A:裁定落地的常驻门禁 | S:裁定口径变更必须先改裁定记录再改本契约
 smoke_b1d_comp_startup.py[TQ5S]: F:B1d压缩器启动烟测：压缩器启动瞬态的行为核验 | R:- | A:常驻烟测 | S:-
 smoke_bass.py[TQ5S]: F:低频烟测：低频增强通路的数值核验 | R:- | A:常驻烟测 | S:-
 smoke_bassmono.py[TQ5S]: F:低频单声道烟测：bassmono基本行为核验 | R:- | A:常驻烟测 | S:-
 smoke_bassmono_pairs.py[TQ5S]: F:低频单声道声道对烟测：四对选择与per-pair模式核验 | R:- | A:常驻烟测 | S:-
 smoke_basspsycho.py[TQ5S]: F:心理声学低频烟测：psycho bass的数值核验 | R:- | A:常驻烟测 | S:-
-smoke_block1056.py[TQ5S]: F:1056采样块烟测：非整块尺寸下处理链的分块鲁棒性核验 | R:- | A:常驻烟测 | S:-
+smoke_block1056.py[TQ5T]: F:1056采样块烟测：非整块尺寸下处理链的分块鲁棒性核验 | R:- | A:常驻烟测 | S:-
 smoke_bridge_unified_abi.py[TQ6S]: F:桥统一ABI烟测：三桥ab_*公共面符号与EXPECTED_ABI一致性核验，含ab_pcm_read | R:- | A:常驻烟测，钉公共面15项 | S:新增公共符号须三桥同导出，VM/VAIO诚实返回0；ABI版本只在签名变更时递增
 smoke_chain_meter.py[TQ5S]: F:链电平烟测：处理链各阶段电平表数据的核验 | R:- | A:常驻烟测 | S:-
-smoke_channel_map.py[TQ7S]: F:声道映射烟测：channel_map.h折叠与上混数值的宿主级核验 | R:- | A:声道单一真相的常驻门禁 | S:折叠口径除LFE外不丢内容、折入×0.7071，改表先改本烟测预期再改实现
+smoke_channel_map.py[TQ7T]: F:声道映射烟测：channel_map.h折叠与上混数值的宿主级核验 | R:- | A:声道单一真相的常驻门禁 | S:折叠口径除LFE外不丢内容、折入×0.7071，改表先改本烟测预期再改实现
 smoke_channel_mask_default_follow.py[TQ5S]: F:声道掩码跟随烟测：默认掩码跟随设备能力的口径核验 | R:- | A:常驻烟测 | S:-
 smoke_channel_switch_reset.py[TQ5S]: F:声道切换复位烟测：声道数切换时状态复位的核验 | R:- | A:常驻烟测 | S:-
 smoke_ci_workflow.py[TV5T]: F:CI 工作流静态结构门禁：核对十一个 job、引擎 needs、几何测试零用例失败、J 编号及 Android J9 发布形态。 | R:code:.github/workflows/ci.yml | A:纯文本和正则解析 ci.yml，无需 PyYAML；要求 smoke-linux、dart-tests、build-app-linux 依赖 Linux 引擎，APO/Windows Dart 依赖 Windows 引擎，geometry_atomic_test 带 --no-tests=error。J9 必须构建 split/universal APK 与 AAB，执行 installer/android/pack.py 并上传保留 7 天，且不得使用因 sdkmanager tools 下架而损坏的 setup-android；触发分支含 feature/linux。 | S:setup-android 会拉取已下架的 tools 包，在构建前失败。
@@ -1997,7 +1997,7 @@ smoke_comp_band_order.py[TQ5S]: F:压缩器频段序烟测：多段压缩的频�
 smoke_comp_race.py[TQ6M]: F:压缩器参数并发写入烟测，验证状态鲁棒性与增益一致性 | R:code:engine/chain/engine_chain.cpp,code:engine/legacy/jdsp/Effects/dynamic.c | A:并发发送压缩器参数并读取状态，检查无崩溃、无NaN及七段增益不被threshold/ratio覆盖 | S:竞态测试不能以单次顺序执行替代；失败必须保留可复现的命令与退出码
 smoke_config_and_matrix.py[TQ5S]: F:配置与矩阵烟测：配置解析与声道矩阵组合的核验 | R:- | A:常驻烟测 | S:-
 smoke_convolver.py[TQ5S]: F:卷积烟测：卷积通路的数值核验 | R:- | A:常驻烟测 | S:-
-smoke_convolver_spectrum.py[TQ5S]: F:卷积频谱烟测：卷积后频谱形状的核验 | R:- | A:常驻烟测 | S:-
+smoke_convolver_spectrum.py[TQ5T]: F:卷积频谱烟测：卷积后频谱形状的核验 | R:- | A:常驻烟测 | S:-
 smoke_cross_mode_consistency.py[TQ6S]: F:跨模式一致性烟测：同一参数在APO、VB与VAIO模式下生效口径一致的核验 | R:- | A:生效宽口径（手动=min{设置，能力}，全模式含APO）的回归门 | S:模式间口径漂移曾多次发生，新增参数必须过本烟测
 smoke_crossfeed.py[TQ5S]: F:交叉馈送烟测：crossfeed通路的数值核验 | R:- | A:常驻烟测 | S:-
 smoke_d1_latency_sr.py[TQ5S]: F:D1延迟采样率烟测：延迟测量与采样率口径的核验 | R:- | A:常驻烟测 | S:-
@@ -2007,14 +2007,14 @@ smoke_d4b_swallow.py[TQ6M]: F:D4b静默异常烟测：全lib扫描catch必须绑
 smoke_d5_slot_timeout.py[TQ5S]: F:D5槽超时烟测：插件槽调用超时处置的核验 | R:- | A:常驻烟测 | S:-
 smoke_d6_patch_ids.py[TQ6M]: F:D6补丁编号烟测：legacy补丁注释编号与PATCHES.md台账的一致性核验 | R:- | A:补丁纪律的常驻门禁，扫描 legacy 源内 P-xxx 注释与台账双向对账 | S:落码补丁必须先在台账登记编号
 smoke_d7_asrc_consistency.py[TQ5S]: F:D7异步采样率转换一致性烟测 | R:- | A:常驻烟测 | S:-
-smoke_dart_chcap_authority.py[TQ6S]: F:Dart声道能力权威烟测：声道能力判定只认权威来源的源码契约核验 | R:- | A:常驻源码契约（PLATFORM_ANY） | S:-
+smoke_dart_chcap_authority.py[TQ6T]: F:Dart声道能力权威烟测：声道能力判定只认权威来源的源码契约核验 | R:- | A:常驻源码契约（PLATFORM_ANY） | S:-
 smoke_dart_platform_quarantine.py[TQ5M]: F:Dart 平台隔离烟测：核验 Platform.is 隔离、依赖方向、平台实现隔离与原生音频后端边界 | R:code:app/auradsp_app/lib/platform/platform_profile.dart,code:app/auradsp_app/lib/engine/audio_out/audio_out_factory.dart | A:检验 PlatformProfile 成员与能力位、audio_out 工厂拆分、F7/F9/F10/F11/F12 五组边界、AppStoragePort 与 settings 裸 isLinux 守卫，含负向自检 | S:settings 目录下新增 isLinux 分支若未兼顾 isAndroid 将被门禁直接拦截
 smoke_dart_r46_display_list.py[TQ5T]: F:Dart r46显示清单烟测：验证流宽进显示钳制经vizHub.publish及APO列表三态不变式 | R:code:app/auradsp_app/lib/core/state/state_events.dart,code:app/auradsp_app/lib/core/state/state_audio_modes.dart | A:静态扫描核验displayCh=clampStreamChForDisplay并与vizHub.publish传参对齐，及APO端点三态锁定语义；state 库经 state_source 合并读取 | S:须跟随state_events重构为vizHub.publish的调用口径，不得继续硬匹配旧直写notifier串
 smoke_dart_test_wave.py[TQ5S]: F:Dart测试波形烟测：测试波形定义的源码契约核验 | R:- | A:常驻源码契约 | S:-
 smoke_ddc.py[TQ5S]: F:DDC烟测：VDC/DDC校正通路的数值核验 | R:- | A:常驻烟测 | S:-
 smoke_ddc_parser_guard.py[TQ6S]: F:DDC解析守卫烟测：畸形VDC文件的解析回绝与不崩溃核验 | R:- | A:常驻烟测 | S:大于4MB的vdc加载为宾机待查项，守卫不得回退
 smoke_ddc_race.py[TQ5S]: F:DDC竞态烟测：DDC并发切换下的状态鲁棒性核验 | R:- | A:常驻烟测 | S:-
-smoke_debug_policy.py[TQ5S]: F:调试策略烟测：调试日志与诊断面的发布口径核验 | R:- | A:常驻源码契约 | S:-
+smoke_debug_policy.py[TQ5T]: F:调试策略烟测：调试日志与诊断面的发布口径核验 | R:- | A:常驻源码契约 | S:-
 smoke_dll_dirs.py[TQ6S]: F:DLL落点烟测：非驱动DLL只许在安装或用户数据目录的规则核验 | R:- | A:DLL落点规矩的常驻门禁（2026-11-11因System32残留事件定规） | S:任何向System32等系统目录复制DLL的新路径都会被本烟测拦下
 smoke_dynamic_gr_and_gate.py[TQ5S]: F:动态增益与门烟测：动态处理与噪声门的联合核验 | R:- | A:常驻烟测 | S:-
 smoke_dyneq.py[TA5M]: F:动态EQ引擎烟测，校验分段参数、真实Shelf/Bell动态路径与MC声道对联动 | R:code:engine/dsp/dsp_dyneq.cpp | A:离线验证Low/High Shelf在60Hz有效阻带有动态衰减、上下频段不失真、参数钳制、完整声道对共享over及空掩码GR清零 | S:测试频率必须落在检波器有效阻带；烟测只覆盖逻辑门禁，不替代听感与RT压测
@@ -2032,7 +2032,7 @@ smoke_g7_2_bridge_abi.py[TQ6S]: F:G7-2桥ABI烟测：桥ABI面的版本与符号
 smoke_g7_5_bridge_exports.py[TQ7M]: F:G7-5桥导出烟测：公共面14→15项与总导出103→106的门禁核验 | R:code:core/desktop/windows-drivers/bridge/common/aurabridge.h | A:常驻烟测，钉ab_pcm_read入公共面且三桥1:1；typedef 元数映射与 _g 系列可选面分离校验 | S:公共面声明必须与三桥def导出逐项一致，新增可选导出若只给单桥会触发B1双向门禁红
 smoke_gate_deesser.py[TQ5M]: F:门与齿音消除烟测：2ms包络、空掩码GR与MC自动增益回归 | R:code:engine/dsp/dsp_gate.cpp | A:验证Deesser阶跃响应不瞬时跟随、高频衰减且低频保持；MC空掩码GR清零，自动增益开启后输出RMS恢复超过1.15倍 | S:包络测试必须隔离输入自身调制；首样本状态增量才是2ms平滑的直接证据，不能把输入AM当检波器输出
 smoke_graph_order.py[TQ5M]: F:图序烟测：graph.order校验、vendor重排生效与graph.effects可重排标志核验 | R:code:engine/engine_param_table.h | A:验证默认/交换序被接受且输出峰值改变；立体声仅vendor阶段reorderable，离散MC全部阶段固定 | S:链序或拓扑变更必须同步本烟测预期；不得用陈旧立体声顺序解释离散MC，也不得只验JSON形状不验真实输出变化
-smoke_guard_flow.py[TQ5S]: F:守卫流程烟测：安装与附加守卫流程的核验 | R:- | A:常驻烟测 | S:-
+smoke_guard_flow.py[TQ5T]: F:守卫流程烟测：安装与附加守卫流程的核验 | R:- | A:常驻烟测 | S:-
 smoke_haas.py[TQ5M]: F:Haas烟测：左右独立延迟环、side切换与延迟平滑连续性核验 | R:code:engine/dsp/dsp_haas.cpp | A:验证5/12/20ms延迟落点、side左右切换、切换后不串另一侧旧尾音及5→20ms扫参无样本级台阶 | S:测试必须覆盖左右双向切换，不能只验证默认side；尾音RMS与最大相邻样本差是独立判据，不得被重配置掩盖
 smoke_input.py[TQ5S]: F:输入烟测：输入通路与增益的核验 | R:- | A:常驻烟测 | S:-
 smoke_ir_block_jitter.py[TQ6S]: F:IR块抖动烟测：卷积在块尺寸抖动下的稳定性核验 | R:- | A:常驻烟测 | S:-
@@ -2041,10 +2041,10 @@ smoke_latency_real_resource.py[TQ5S]: F:真实资源延迟烟测：以真实IR�
 smoke_limiter.py[TQ5S]: F:限幅器烟测：限幅通路的数值核验 | R:- | A:常驻烟测 | S:-
 smoke_limiter_final_gate.py[TQ6S]: F:限幅器最终门烟测：限幅器恒居链尾的口径核验 | R:- | A:ADR-010的常驻门禁 | S:任何效果排到限幅器之后都会被本烟测拦下
 smoke_linux_alsa_backend.py[TQ6S]: F:Linux ALSA 专家后端门禁：锁定 FFI 层声道协商的捕获与校验构件以及后端选择规则。 | R:code:app/auradsp_app/lib/engine/audio_out/alsa_ffi.dart | A:读 alsa_ffi.dart 源码，断言 chRc 捕获与 if (chRc < 0) 校验两构件在位。 | S:2026-12-08 声道协商改版后声道返回码改用专属 chRc 并逐级回退（8→6→4→2），旧字面量 rc = lib.hwParamsSetChannels 已失效；改回旧钉会让门禁恒红。access 或声道谈不拢必须失败，不得静默过关。
-smoke_linux_bundle_layout.py[TQ5S]: F:Linux包布局烟测：Linux发行包内布局的核验 | R:- | A:Linux平台烟测 | S:-
+smoke_linux_bundle_layout.py[TQ5T]: F:Linux包布局烟测：Linux发行包内布局的核验 | R:- | A:Linux平台烟测 | S:-
 smoke_linux_driver_loopback.py[TQ5S]: F:Linux驱动回环烟测：Linux虚拟驱动回环通路核验 | R:- | A:Linux平台烟测 | S:-
 smoke_linux_engine_exports.py[TQ6S]: F:Linux 引擎导出表门禁：比对 auradsp_engine.def 与 .so 实际导出符号数一致。 | R:code:engine/auradsp_engine.def,code:tools/bin/gen_engine_map.py | A:解析 .def 期望符号集，再用 nm 取 .so 实际导出，逐项比对计数与差异。 | S:期望值当前为 66 符号（含 auradsp_plugin_set_editor_isolation_list），新增导出必须同批改本门禁。本门禁只证明 .def 与 .so 一致：只改 .h/.cpp 而漏改 .def 时两者会一起恒等而假绿，必须另用 nm 直核符号名。
-smoke_linux_engine_process.py[TQ5S]: F:Linux引擎处理烟测：Linux引擎库的实际处理核验 | R:- | A:Linux平台烟测 | S:-
+smoke_linux_engine_process.py[TQ5T]: F:Linux引擎处理烟测：Linux引擎库的实际处理核验 | R:- | A:Linux平台烟测 | S:-
 smoke_linux_plugin_host.py[TQ7L]: F:Linux 插件宿主门禁：覆盖扫描链、远程宿主与 bundle 发现，锁定元数据真值与位数口径。 | R:code:engine/plugins/driver/plugin_host_manager.cpp,code:engine/auradsp_engine.h | A:run_chain 走 auradsp_plugin_scan 并断言工厂真值 name/vendor；bundle 节按 stem 名索引断言发现与文件头位数。 | S:调用 auradsp_plugin_scan 必须显式传第三参 deep_scan：该函数三参而 ctypes 未设 argtypes，少传会读到寄存器残留——本机残留恰为 0 只得快扫，CI 残留非 0 而长期假绿。工厂真值链传 1，bundle 位数传 0。
 smoke_linux_plugin_ui.py[TQ5M]: F:Linux插件界面烟测：X11编辑器承载的核验 | R:- | A:Linux平台烟测，按能力白名单断言，避免在 Linux 上硬编码失败 | S:-
 smoke_linux_pulse_output.py[TQ5S]: F:Linux Pulse输出烟测：PulseAudio默认输出通路核验 | R:- | A:Linux平台烟测 | S:-
@@ -2283,6 +2283,7 @@ aoci_build_update.py[XQ5T]: F:AOCI 维护辅助：从 aoci_maintain 回执构造
 aoci_entry_lint.py[XQ6S]: F:AOCI Entry 配额预检：按 FRAS v2 逐条校验格式、Tag 字典、R 项数与规范身份、A 项数、S 按 C 档配额与字段长度。 | R:code:tools/probe/aoci_build_update.py,code:aoci.meta.txt | A:正则解析单行 Entry 为 A/B/C/D/E 与 F/R/A/S；校验 A/B/C/E 是否落在 Tag 字典内；按 C 值查 S 配额并汇总失败条数。 | S:S 配额口径取自 aoci.meta.txt 的 C9-8≤600 C7-4≤200 C3-1≤50，即 C4 属 C7-4 档上限 200，不是 50。Tag 字典必须逐字照抄 Meta，B=X/B=F/A=U 这类非法值会被服务端整批拒绝且只报第一条。
 aoci_mcp.ps1[XQ5T]: F:AOCI MCP 会话驱动器：起一次 stdin/stdout MCP 会话、完成握手并调用单个工具，返回原始结果。 | R:code:tools/probe/aoci_build_update.py | A:initialize 与 notifications/initialized 握手后发 tools/call，按 id 等待对应结果行后结束进程。 | S:本仓 AOCI 为 Volumes v1，CLI 的 index update 与 update-entry 均报「不支持修改Volumes v1正式认知」，写入只能走 mcp。子进程须剥离 GIT_CONFIG_COUNT/KEY_0/VALUE_0：三者不成对时内部 git 查询失败，scope 误判全失效。
 aoci_e_scale_report.py[XQ5T]: F:E 档错配清单生成器：直接解析 aoci.code.txt 并按文件实际行数复算应有规模字母，输出全量错配表。 | R:code:aoci.code.txt,code:tools/probe/aoci_entry_lint.py | A:按 ===目录=== 分段还原条目完整路径；按 T<100<=S<200<=M<400<=L 映射；可选 --json 输出明细并按档位变化分布汇总。 | S:本工具是为绕过 index score --dim escale 而写的——该命令在 Volumes v1 布局下返回「不支持修改Volumes v1正式认知」。行数以字节流统计换行，与 AOCI 口径一致；改映射边界必须与 aoci.meta.txt 的 E 字典同步。
+aoci_efix.py[XQ5S]: F:按 E 档错配定向修一批：选错配文件、领优化批、只改 E 字母并提交。 | R:code:tools/probe/aoci_efix.py,code:tools/probe/aoci_e_scale_report.py,code:tools/probe/aoci_mcp.ps1 | A:读 aoci_e_scale_report 的清单按 --kind 筛选；移除 optimization-active.json 使请求成为会话首请求；以 object_refs 领批后只替换标签的 E 位，其余逐字保留。 | S:object_refs 只在 optimization 会话首次请求有效，每批必须先移走 optimization-active.json，否则报 object_refs_only_allowed_on_initial_request。候选 source_sha256 会过期，复用旧回执会报身份无效，必须每批重领。
 
 ===D:/temp_desktop/Proj/JamesDSP/tools/remote/===
 sync_to_vm.py[XQ5S]: F:远程同步工具：把文件同步到虚拟机的通道脚本；凭据只从环境变量/参数取，并使用VM_KNOWN_HOSTS与RejectPolicy验证主机密钥 | R:- | A:连接前加载受控known_hosts并set_missing_host_key_policy(RejectPolicy)，逐文件sftp.put独立成败并逐个打印，任一失败整体非零退出 | S:大文件经中继须限速或走开发机直连；缺凭据即报错退出，不得回落内置口令；UnknownHost或key变更必须失败，禁止AutoAddPolicy自动信任
