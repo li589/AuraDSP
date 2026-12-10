@@ -20,7 +20,6 @@ import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/error_sink.dart';
-import '../../engine/debug_log.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 import '../port/window.dart';
@@ -81,7 +80,6 @@ class TrayService implements WindowPort {
   void _refreshTrayMenu() {
     if (!PlatformProfile.isLinux) return;
     final icon = _icon, menu = _menu;
-    dbgLog('tray: refresh menu icon=${icon != null} menu=${menu != null}');
     if (icon != null && menu != null) icon.setContextMenu(menu);
   }
 

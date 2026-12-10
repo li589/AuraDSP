@@ -271,6 +271,22 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
             ],
           ),
+        // 专家模式回路告警（2026-12-10）：ALSA 设备留 default 且
+        // 系统默认输出是虚拟 sink 本人时，处理结果绕回采集端成环；
+        // 通用 feedback-warning 在模式卡，这里贴设备行给正解。
+        if (alsa &&
+            linuxAlsaLoopbackRisk(
+              mode: model.audioMode,
+              backend: model.config.linuxAudioBackend,
+              alsaOutputDevice: alsaDevice,
+              defaultIsVirtual: model.linuxDefaultIsVirtual,
+            )) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.linuxAlsaLoopbackWarning,
+            style: labelOf(p, size: 12, color: p.warning),
+          ),
+        ],
         // 展示生效输出设备（选定 sink 或系统默认）的声道布局。
         // 声道档位由用户在下方「声道」卡中选择；此行只反映输出
         // 配置，并提供刷新入口。
