@@ -7288,6 +7288,24 @@ abstract class AppLocalizations {
   /// **'该格式的扫描与挂载将在后续版本支持'**
   String get plugFormatSoon;
 
+  /// No description provided for @pluginProbeTimeoutTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预检超时'**
+  String get pluginProbeTimeoutTitle;
+
+  /// No description provided for @pluginProbeTimeoutBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）'**
+  String get pluginProbeTimeoutBody;
+
+  /// No description provided for @pluginProbeTimeoutRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'仍要尝试'**
+  String get pluginProbeTimeoutRetry;
+
   /// No description provided for @liveprogFontReset.
   ///
   /// In zh, this message translates to:

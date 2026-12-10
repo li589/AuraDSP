@@ -3831,6 +3831,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get plugFormatSoon => '该格式的扫描与挂载将在后续版本支持';
 
   @override
+  String get pluginProbeTimeoutTitle => '插件预检超时';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）';
+
+  @override
+  String get pluginProbeTimeoutRetry => '仍要尝试';
+
+  @override
   String get liveprogFontReset => '点击恢复默认';
 
   @override

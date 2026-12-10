@@ -3875,6 +3875,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get plugFormatSoon => 'この形式のスキャンとホスト機能は今後のバージョンで対応予定です';
 
   @override
+  String get pluginProbeTimeoutTitle => 'プラグインの事前チェックがタイムアウト';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）';
+
+  @override
+  String get pluginProbeTimeoutRetry => 'それでも試す';
+
+  @override
   String get liveprogFontReset => 'クリックで既定値に戻す';
 
   @override

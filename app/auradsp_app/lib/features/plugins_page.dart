@@ -26,6 +26,7 @@ import '../core/ui_helpers.dart';
 import '../platform/adapters.dart';
 import '../platform/platform_profile.dart';
 import '../ui/wheel_scroll.dart';
+import '../ui/aura_choice_dialog.dart';
 import 'chrome.dart';
 import 'widgets.dart';
 
@@ -47,6 +48,8 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _deepScan = false;
   Timer? _statusTimer;
+  // 预检超时弹框防重入：一次只弹一个，用户决定后再允许下一次。
+  bool _showingProbeTimeout = false;
 
   @override
   void initState() {
@@ -54,6 +57,50 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _searchCtrl.text = widget.model.pluginManager.searchQuery;
     _startStatusTimer();
+    // 2026-12-10：监听预检超时待决请求，收到就弹基础选择框让用户决定
+    // 「仍要尝试/取消」。pendingProbeTimeout 在主类 pluginManager 上，
+    // 状态层收到 isolate 的 pluginProbeTimeout 事件后写入并 notify。
+    widget.model.pluginManager.addListener(_onPluginManagerChanged);
+  }
+
+  /// 检查是否有待决的预检超时请求；有则弹基础选择框（防重入）。
+  void _onPluginManagerChanged() {
+    if (!mounted) return;
+    final req = widget.model.pluginManager.pendingProbeTimeout;
+    if (req == null || _showingProbeTimeout) return;
+    _showingProbeTimeout = true;
+    // 延到帧后弹框：避免在 notifyListeners 期间同步 push 路由。
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _showingProbeTimeout = false;
+        return;
+      }
+      final l = l10nOf(context);
+      final choice = await showAuraChoiceDialog<bool>(
+        context: context,
+        icon: Icons.hourglass_bottom_rounded,
+        title: l.pluginProbeTimeoutTitle,
+        message: l.pluginProbeTimeoutBody,
+        actions: [
+          AuraChoiceAction(label: l.dlgCancel, value: false),
+          AuraChoiceAction(
+            label: l.pluginProbeTimeoutRetry,
+            value: true,
+            primary: true,
+          ),
+        ],
+      );
+      final mgr = widget.model.pluginManager;
+      mgr.clearPendingProbeTimeout();
+      _showingProbeTimeout = false;
+      if (choice == true) {
+        final meta = mgr.findScannedPlugin(req.path, req.id);
+        if (meta != null) {
+          // 仍要尝试：跳过预检直接加载（skipProbe），避免再次超时死循环。
+          mgr.loadPlugin(meta, slot: req.slot, skipProbe: true);
+        }
+      }
+    });
   }
 
   void _startStatusTimer() {
@@ -88,6 +135,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.model.pluginManager.removeListener(_onPluginManagerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _statusTimer?.cancel();
     _searchCtrl.dispose();

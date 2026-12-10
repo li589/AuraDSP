@@ -95,6 +95,22 @@ class LoadQuarantineEntry {
   }
 }
 
+/// 一次待用户决定的「预检超时」请求（2026-12-10）。
+///
+/// 宿主仍存活、只是元数据查询 3s 没回（多因插件卡在初始化）。不登记隔离，
+/// 由 UI 弹基础选择框问「仍要尝试/取消」。slot/path/id 用于「仍要尝试」时
+/// 以 skipProbe=true 原样重发 pluginSlotLoad。
+class ProbeTimeoutRequest {
+  final int slot;
+  final String path;
+  final String id;
+  const ProbeTimeoutRequest({
+    required this.slot,
+    required this.path,
+    required this.id,
+  });
+}
+
 extension PluginManagerTables on PluginManager {
   // --- 插件级预设数据：厂商表 + 编辑器隔离名单 + 崩溃自动登记 ---
 
@@ -316,6 +332,36 @@ extension PluginManagerTables on PluginManager {
         '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
         '如需重新尝试，请在设置中清空隔离名单。';
     _notify();
+  }
+
+  /// 待用户决定的「预检超时」请求（2026-12-10）。
+  ///
+  /// 与崩溃不同：宿主仍活着，只是这条查询 3s 没回（多因插件卡在初始化）。
+  /// 不登记隔离名单——改由 UI 弹基础选择框问「仍要尝试/取消」。状态层收到
+  /// isolate 的 `pluginProbeTimeout` 事件后存这里并 _notify；UI 页（plugins_page）
+  /// 监听后弹框：选「仍要尝试」→ 发 skipProbe=true 重载；选「取消」→ 清掉。
+  /// 存储字段（pendingProbeTimeout）在主类，extension 不能加实例字段。
+  void onPluginProbeTimeout(int slot, String path, String id) {
+    if (path.isEmpty) return;
+    pendingProbeTimeout = ProbeTimeoutRequest(slot: slot, path: path, id: id);
+    _notify();
+  }
+
+  /// 清除待决请求（用户已做决定或关闭弹框）。
+  void clearPendingProbeTimeout() {
+    if (pendingProbeTimeout == null) return;
+    pendingProbeTimeout = null;
+    _notify();
+  }
+
+  /// 按 path+id 在已扫描条目里查插件（「预检超时→仍要尝试」重发加载时用）。
+  /// id 为空时退回该 path 下第一条。
+  PluginMetadata? findScannedPlugin(String path, [String id = '']) {
+    for (final p in plugins) {
+      if (p.path != path) continue;
+      if (id.isEmpty || p.id == id) return p;
+    }
+    return null;
   }
 
   /// 挂载前预检展开出的条目（P1，2026-12-07）。

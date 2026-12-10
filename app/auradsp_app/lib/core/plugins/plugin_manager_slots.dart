@@ -3,7 +3,7 @@ part of 'plugin_manager.dart';
 
 extension PluginManagerSlots on PluginManager {
   /// 加载插件到指定槽位（默认当前选中槽位）
-  void loadPlugin(PluginMetadata plugin, {int? slot, bool force = false}) {
+  void loadPlugin(PluginMetadata plugin, {int? slot, bool force = false, bool skipProbe = false}) {
     final s = slot ?? _selectedSlot;
     // C3：该槽已有挂载/卸载任务进行中则不重复下发——引擎也会拒绝，
     // 但提前拦截可以让 UI 不闪一下再失败。
@@ -46,6 +46,7 @@ extension PluginManagerSlots on PluginManager {
       'slot': s,
       'path': plugin.path,
       'id': plugin.id,
+      if (skipProbe) 'skipProbe': true,
     });
   }
 

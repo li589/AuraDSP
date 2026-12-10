@@ -4032,6 +4032,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scanning and hosting for this format will arrive in a later release';
 
   @override
+  String get pluginProbeTimeoutTitle => 'Plugin pre-check timed out';
+
+  @override
+  String get pluginProbeTimeoutBody =>
+      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)';
+
+  @override
+  String get pluginProbeTimeoutRetry => 'Try anyway';
+
+  @override
   String get liveprogFontReset => 'click to reset';
 
   @override

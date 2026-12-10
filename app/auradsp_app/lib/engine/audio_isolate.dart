@@ -2712,9 +2712,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
              * 同一个 id 选择规则。 */
             final l = lib;
             final h = handle;
+            /* skipProbe（2026-12-10）：预检超时后用户在基础选择框里选「仍要
+             * 尝试加载」时，UI 以同 slot/path/id 重发本命令并带 skipProbe=true，
+             * 此时不再预检、直接走原加载——否则会再次超时形成死循环。预检结果
+             * 也无需再消费（展开信息由首次超时事件里没有，可接受：装载优先）。 */
+            final skipProbe = m['skipProbe'] == true;
             // 预检结果优先消费 listen 入口在 worker isolate 预跑的那份；
             // 没有预跑结果（引擎未就绪等）才回落同步预检。
-            final probe = (m['_probeOk'] is bool)
+            final probe = skipProbe
+                ? (ok: true, plugins: const <dynamic>[], err: '')
+                : (m['_probeOk'] is bool)
                 ? (
                     ok: m['_probeOk'] as bool,
                     plugins:
@@ -2759,6 +2766,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'id': loadId,
                 'err': probe.err,
                 'exitCode': 0,
+              });
+              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+              break;
+            } else if (!probe.ok && probe.err == 'probe-timeout') {
+              // 预检超时（宿主仍存活、插件 3s 内没回元数据，多因卡在
+              // LoadInitialize/实例化）：**不**自动继续、**不**登记崩溃隔离。
+              // 2026-12-10 裁定：弹基础 UI 选择框让用户决定。这里发事件中止
+              // 本次加载并清忙态；用户选「仍要尝试」后 UI 以 skipProbe=true
+              // 重发 pluginSlotLoad 直接加载，选「取消」则什么都不做。
+              pluginMirror[slot] = PluginSlotCfg();
+              slotLoadInFlight.remove(slot);
+              send({
+                'evt': 'pluginProbeTimeout',
+                'slot': slot,
+                'path': path,
+                'id': loadId,
+                'err': probe.err,
               });
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
               break;
