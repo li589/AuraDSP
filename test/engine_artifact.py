@@ -12,7 +12,15 @@
 smoke / 工具需要引擎产物时用 find_engine_lib() 或 engine_lib_path()，
 不要再拼字面路径。新 smoke 请 `sys.path` 加入 test/ 后 import 本模块
 （与 smoke_platform_isolation.py 定位 runner.py 的手法一致）。
+
+TST1-24（2026-12-12）：产物定位统一口径——构建真相源优先于 test/
+运行副本；env 显式指向不存在的文件是配置错误，判 FAIL 不得静默
+回落旧副本；实际选中的路径与 mtime 必须打印，回落副本时明示
+警告（副本可能陈旧）。smoke 顶层用 resolve_engine_lib() /
+resolve_artifact()（env 错位直接 SystemExit(1)），缺失返回 None
+由调用方按惯例 SKIP；find_engine_lib() 保留旧签名兼容既有调用方。
 """
+import datetime
 import os
 import sys
 
@@ -59,11 +67,101 @@ def engine_lib_candidates(root=None, platform=None, config="Release"):
     ]
 
 
+class ArtifactError(RuntimeError):
+    """env 显式指向的产物不存在——配置错误，不得回落旧副本掩盖。"""
+
+
+def _mtime_text(path):
+    try:
+        stamp = datetime.datetime.fromtimestamp(os.path.getmtime(path))
+    except OSError:
+        return "mtime=?"
+    return "mtime=" + stamp.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _announce(label, chosen, candidates, env_var=None):
+    """打印实际选中产物；回落非真相源候选时明示陈旧风险。"""
+    print(f"[artifact] {label}: {chosen} ({_mtime_text(chosen)})")
+    truth = candidates[0] if candidates else None
+    if truth and os.path.abspath(chosen) != os.path.abspath(truth):
+        if os.path.isfile(truth):
+            if os.path.getmtime(chosen) < os.path.getmtime(truth):
+                print(f"[artifact] WARN {label} 选中文件旧于构建真相源 "
+                      f"{truth} ({_mtime_text(truth)})，可能在测旧产物")
+        else:
+            print(f"[artifact] WARN {label} 构建真相源缺失（{truth}），"
+                  "回落副本可能陈旧——手动构建后请刷新副本或先构建真相源")
+
+
+def resolve_artifact(candidates, env_var=None, label="artifact",
+                     announce=True):
+    """按候选顺序（构建真相源在前）解析产物路径。
+
+    env_var 已设置且非空时：文件存在则用它（显式指定优先），不存在
+    抛 ArtifactError——写错路径必须红，不许静默回落 test/ 旧副本
+    （TST1-24）。无 env 时返回第一个存在的候选；全缺失返回 None，
+    由调用方决定 SKIP/FAIL。announce 时打印实际路径与新鲜度警告。
+    """
+    if env_var:
+        explicit = os.environ.get(env_var, "")
+        if explicit:
+            if not os.path.isfile(explicit):
+                raise ArtifactError(
+                    f"{env_var}={explicit} 不存在（显式指定错误，"
+                    "拒绝回落旧副本）")
+            if announce:
+                _announce(label, explicit, candidates, env_var)
+            return explicit
+    for path in candidates:
+        if path and os.path.isfile(path):
+            if announce:
+                _announce(label, path, candidates, env_var)
+            return path
+    return None
+
+
+def resolve_artifact_or_fail(candidates, env_var=None, label="artifact"):
+    """smoke 顶层版：env 错位打印 FAIL 并 SystemExit(1)；缺失返回 None。"""
+    try:
+        return resolve_artifact(candidates, env_var=env_var, label=label)
+    except ArtifactError as exc:
+        print(f"FAIL {exc}")
+        raise SystemExit(1)
+
+
+def resolve_engine_lib(env_var="AURADSP_ENGINE_DLL", root=None,
+                       platform=None, config="Release"):
+    """引擎产物统一解析（构建真相源 → test/ 副本）；缺失返回 None。"""
+    return resolve_artifact_or_fail(
+        engine_lib_candidates(root, platform, config),
+        env_var=env_var, label="engine")
+
+
+def bridge_lib_candidates(bridge_dll, root=None, config="Release"):
+    """Windows 桥产物候选：windows-drivers 构建真相源 → test/ 副本。"""
+    root = root or REPO_ROOT
+    return [
+        os.path.join(root, "core", "desktop", "windows-drivers", "out",
+                     config, bridge_dll),
+        os.path.join(root, "test", bridge_dll),
+    ]
+
+
 def find_engine_lib(root=None, platform=None, config="Release"):
-    """返回第一个存在的候选；都不存在时返回真相源路径（供报错展示）。"""
+    """返回第一个存在的候选；都不存在时返回真相源路径（供报错展示）。
+
+    兼容旧调用方（它们以 isfile 判缺失后 SKIP）；回落 test/ 副本时
+    向 stderr 明示警告，免得整批对旧引擎判绿而无人察觉（TST1-24）。
+    新代码请用 resolve_engine_lib()（缺失返回 None、env 错位判红）。
+    """
     candidates = engine_lib_candidates(root, platform, config)
     for path in candidates:
         if os.path.isfile(path):
+            if path != candidates[0]:
+                print(f"[artifact] WARN engine 构建真相源缺失"
+                      f"（{candidates[0]}），回落副本 {path} "
+                      f"({_mtime_text(path)}) 可能陈旧",
+                      file=sys.stderr)
             return path
     return candidates[0]
 
