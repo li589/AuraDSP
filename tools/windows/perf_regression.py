@@ -44,6 +44,12 @@ from ctypes import wintypes
 
 import psutil
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_DIR = ROOT / "app" / "auradsp_app" / "build" / "windows" / "x64" / "runner" / "Release"
 APP_EXE = BUILD_DIR / "auradsp_app.exe"
@@ -133,10 +139,19 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def kill_app() -> None:
+def kill_app(timeout: float = 15.0) -> bool:
+    """TLS-118：kill 后验死——进程未退就恢复配置会被其退出落盘覆盖。"""
     subprocess.run(["taskkill", "/F", "/IM", "auradsp_app.exe"],
                    capture_output=True, text=True, errors="replace")
-    time.sleep(1.0)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        alive = [p for p in psutil.process_iter(["name"])
+                 if (p.info.get("name") or "").lower() == "auradsp_app.exe"]
+        if not alive:
+            return True
+        time.sleep(0.5)
+    log("[warn] auradsp_app.exe 在超时内未退出，配置恢复可能被覆盖")
+    return False
 
 
 def find_window(pid: int) -> int | None:
@@ -214,6 +229,9 @@ def click(hwnd: int, xy: tuple[int, int]) -> None:
     """落点相对窗口左上角（与基线 ui.py 的 rect + 坐标同义）。"""
     x, y = xy
     foreground(hwnd)
+    # TLS-120：点击前复核前台窗口确为目标 hwnd
+    if _user32.GetForegroundWindow() != hwnd:
+        raise RuntimeError("目标窗口不在前台，拒绝盲点固定坐标")
     left, top, _, _ = window_rect(hwnd)
     _user32.SetCursorPos(left + x, top + y)
     time.sleep(0.06)
@@ -249,41 +267,62 @@ def _walk_dicts(node):
             yield from _walk_dicts(value)
 
 
-def patch_config(mode: str) -> dict[Path, bytes]:
-    """备份并改写音频模式/可视化口径，返回原文件字节用于恢复。"""
-    backups: dict[Path, bytes] = {}
-    attach = mode == "voicemeeter_api"
+def patch_config(mode: str) -> dict[Path, bytes | None]:
+    """备份并改写音频模式/可视化口径，返回原文件字节用于恢复。
+    原本不存在的文件记 None，恢复时删除（TLS-118）。"""
+    backups: dict[Path, bytes | None] = {}
     for name in ("config.json", "session_state.json"):
         path = CONFIG_DIR / name
         if not path.exists():
+            backups[path] = None
             continue
         backups[path] = path.read_bytes()
+        # 落盘备份，脚本被强杀时可手工恢复
+        Path(str(path) + ".perfreg").write_bytes(backups[path])
         data = json.loads(path.read_text(encoding="utf-8"))
         for d in _walk_dicts(data):
             if "audioMode" in d:
                 d["audioMode"] = mode
             if "modeCategory" in d:
-                d["modeCategory"] = "attach" if attach else "pipeline"
+                # TLS-117：生产口径 AudioModes.categoryForMode——
+                # sysapo 与 voicemeeter_api 同为 attachment；旧值
+                # pipeline/attach 会让 sysapo 测到管线链
+                d["modeCategory"] = "attachment"
             if "attachmentMode" in d:
                 d["attachmentMode"] = mode
-            # 只改可视化配置字典：带 barCount 的 style 才是视效样式，
-            # 避免误伤 UI 主题里的同名键。
             if "style" in d and "barCount" in d:
                 d["style"] = "bars"
             if "showLyrics" in d:
                 d["showLyrics"] = False
             if "showGrid" in d:
                 d["showGrid"] = True
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp = Path(str(path) + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        tmp.replace(path)
     return backups
 
 
-def restore_config(backups: dict[Path, bytes]) -> None:
+def restore_config(backups: dict[Path, bytes | None]) -> None:
+    """逐项容错恢复：单项失败不阻断其余项，汇总报错（TLS-118）。"""
+    errors = []
     for path, raw in backups.items():
-        path.write_bytes(raw)
-        bak = Path(str(path) + ".perfreg")
-        if bak.exists():
-            bak.unlink()
+        try:
+            if raw is None:
+                # 原本不存在：测试期间被创建的残留必须删除
+                if path.exists():
+                    path.unlink()
+            else:
+                tmp = Path(str(path) + ".tmp")
+                tmp.write_bytes(raw)
+                tmp.replace(path)
+            bak = Path(str(path) + ".perfreg")
+            if bak.exists():
+                bak.unlink()
+        except OSError as exc:
+            errors.append(f"{path}: {exc}")
+    if errors:
+        log("[error] 配置恢复失败（.perfreg 备份保留）: " + "; ".join(errors))
 
 
 def start_app(log_path: Path) -> tuple[subprocess.Popen, object]:
@@ -344,29 +383,34 @@ def sample_stage(app: subprocess.Popen, label: str, seconds: float, outdir: Path
         screenshot(hwnd, outdir / f"stage_{label}.png")
 
     rows = []
-    proc.cpu_percent(None)  # 重置基准
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < seconds:
-        time.sleep(1.0)
-        try:
-            mi = proc.memory_info()
-            cpu = proc.cpu_percent(None)
-            threads = proc.num_threads()
-        except psutil.NoSuchProcess:
-            break
-        rows.append({
-            "t": round(time.monotonic() - t0, 2),
-            "rss_mb": round(mi.rss / 1048576, 2),
-            "private_mb": round(mi.private / 1048576, 2),
-            "cpu_pct_core": round(cpu, 2),
-            "threads": threads,
-        })
-
-    gpu_proc.terminate()
     try:
-        gpu_proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        gpu_proc.kill()
+        proc.cpu_percent(None)  # 重置基准
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < seconds:
+            time.sleep(1.0)
+            try:
+                mi = proc.memory_info()
+                cpu = proc.cpu_percent(None)
+                threads = proc.num_threads()
+            except psutil.NoSuchProcess:
+                break
+            rows.append({
+                "t": round(time.monotonic() - t0, 2),
+                "rss_mb": round(mi.rss / 1048576, 2),
+                "private_mb": round(mi.private / 1048576, 2),
+                "cpu_pct_core": round(cpu, 2),
+                "threads": threads,
+            })
+    finally:
+        # TLS-121：采样异常也回收 gpu 采样进程，不泄漏后台进程
+        gpu_proc.terminate()
+        try:
+            gpu_proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            gpu_proc.kill()
+            gpu_proc.wait(timeout=10)
+    if not rows:
+        raise RuntimeError(f"场景 {label} 无样本（应用已退出？）")
 
     # 去掉前 20% 的稳定段（与基线 measure.py 同口径）。
     trim = max(1, int(len(rows) * 0.2)) if len(rows) >= 5 else 0
@@ -397,14 +441,18 @@ def sample_stage(app: subprocess.Popen, label: str, seconds: float, outdir: Path
     return payload
 
 
-def gate_result(mode: str, label: str, summary: dict, gpu: dict) -> tuple[bool, list[str]]:
+def gate_result(mode: str, label: str, summary: dict, gpu: dict,
+                strict: bool = False) -> tuple[bool, list[str]]:
     limits = THRESHOLDS[(mode, label)]
     notes = []
     ok = True
     for key, limit in limits.items():
         value = gpu.get(key) if key in gpu else summary.get(key)
         if value is None:
-            notes.append(f"{key}=n/a")
+            # TLS-121：GPU 数据缺失在 strict 下判失败，不假 PASS
+            notes.append(f"{key}=n/a" + (" (strict 判失败)" if strict else ""))
+            if strict:
+                ok = False
             continue
         if value > limit:
             ok = False
@@ -416,19 +464,22 @@ def run(args) -> int:
     if sys.platform != "win32":
         log("仅支持 Windows（需要真实桌面会话）。")
         return 2
+    # TLS-119：--build 判断前置（产物不存在时旧顺序先 return 2，
+    # --build 永不可达）；构建走根包装脚本，不直调 flutter build
+    # （新 App + 旧引擎组合与交付不一致）。
+    if args.build:
+        wrapper = ROOT / "tools" / "build_windows.ps1"
+        log(f"[build] {wrapper}")
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy",
+                        "Bypass", "-File", str(wrapper)], check=True)
     if not APP_EXE.exists():
         log(f"找不到 release 产物：{APP_EXE}\n"
-            f"先执行：flutter build windows --release --no-tree-shake-icons")
+            f"先执行根包装脚本 tools\\build_windows.ps1（或加 --build）")
         return 2
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     outdir = Path(args.outdir) if args.outdir else ROOT / ".tmp" / "perf-regression" / stamp
     outdir.mkdir(parents=True, exist_ok=True)
-
-    if args.build:
-        log("[build] flutter build windows --release --no-tree-shake-icons")
-        subprocess.run(["flutter", "build", "windows", "--release", "--no-tree-shake-icons"],
-                       cwd=str(ROOT / "app" / "auradsp_app"), check=True)
 
     targets = SCENARIOS if args.scenario == "all" else (args.scenario,)
     mode = args.mode
@@ -442,18 +493,24 @@ def run(args) -> int:
     log(f"[env] mode={mode} scenarios={','.join(targets)} seconds={args.seconds} outdir={outdir}")
 
     kill_app()
-    backups = patch_config(mode)
+    backups: dict[Path, bytes | None] = {}
     app_proc = None
     log_file = None
     results = []
     try:
+        # TLS-118：patch 在 try 内，改一半失败也能恢复已改文件
+        backups = patch_config(mode)
         app_proc, log_file = start_app(outdir / "run.log")
         hwnd = wait_window(app_proc.pid)
         log(f"[app] pid={app_proc.pid} hwnd={hwnd}")
         # 应用会在启动后恢复 session_state 里的窗口尺寸/页面；先等它稳定，
         # 再改尺寸——立刻改会被随后的恢复覆盖（2026-11-06 首次实现实测）。
         time.sleep(args.startup_wait)
-        ensure_window_size(hwnd, CLIENT_W, CLIENT_H)
+        # TLS-120：尺寸不达标即中止，固定坐标落点才有意义
+        if not ensure_window_size(hwnd, CLIENT_W, CLIENT_H):
+            raise RuntimeError(
+                f"窗口尺寸未达到 {CLIENT_W}x{CLIENT_H}，固定坐标点击"
+                f"不可信，中止测量")
         time.sleep(1.5)
         click(hwnd, HOME_NAV)          # 会话可能恢复上次页面，先强制回到主页
         time.sleep(settle)
@@ -479,6 +536,13 @@ def run(args) -> int:
         time.sleep(0.8)
         click(hwnd, PINK_NOISE)
         time.sleep(0.8)
+        # TLS-120：粉噪未起则负载更低、更易 PASS——以应用存活 +
+        # 截图留证为最低前置，落点控件状态无法从外部可靠读取，
+        # 截图供人工复核（stage_play.png 采样前另有截图）
+        if app_proc.poll() is not None:
+            raise RuntimeError("点击粉噪后应用已退出，中止测量")
+        if not args.no_shot:
+            screenshot(hwnd, outdir / "stage_pink_noise.png")
         click(hwnd, CLICK_OUTSIDE)
         time.sleep(0.5)
         click(hwnd, VIZ_NAV)
@@ -515,7 +579,7 @@ def finish(results: list[dict], mode: str, outdir: Path, args) -> int:
     for item in results:
         label = item["label"]
         s, g = item["summary"], item["gpu"]
-        ok, notes = gate_result(mode, label, s, g)
+        ok, notes = gate_result(mode, label, s, g, strict=bool(args.strict))
         ref = REFERENCE.get((mode, label), {})
         drss = ""
         if ref.get("rss_avg_mb"):
@@ -583,7 +647,10 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="超出阈值时退出码 1")
     parser.add_argument("--build", action="store_true", help="跑前执行 release 构建")
     parser.add_argument("--no-shot", action="store_true", help="不保存场景截图")
-    return run(parser.parse_args())
+    args = parser.parse_args()
+    if args.seconds <= 0 or args.settle < 0 or args.startup_wait < 0:
+        parser.error("--seconds 必须 > 0，--settle/--startup-wait 必须 >= 0")
+    return run(args)
 
 
 if __name__ == "__main__":
