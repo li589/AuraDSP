@@ -264,6 +264,9 @@ static std::mutex g_bgMutex;
 static std::condition_variable g_bgCv;
 static std::thread g_bgThread;
 static bool g_bgStop = false;
+// WIN-46：有界 join 用完成旗 + zombie 标记（超时 detach 后禁重启）。
+static std::atomic<bool> g_bgDone{true};
+static std::atomic<bool> g_bgZombie{false};
 
 struct PendingGroupLoad {
     uint32_t gen = 0;
@@ -588,10 +591,15 @@ static void GroupLoadWorker() {
 }
 
 static void EnsureBgThread() {
+    if (g_bgZombie.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lk(g_bgMutex);
     if (!g_bgThread.joinable()) {
         g_bgStop = false;
-        g_bgThread = std::thread(GroupLoadWorker);
+        g_bgDone.store(false, std::memory_order_release);
+        g_bgThread = std::thread([] {
+            GroupLoadWorker();
+            g_bgDone.store(true, std::memory_order_release);
+        });
     }
 }
 
@@ -604,7 +612,23 @@ static void StopBgThread() {
         g_bgJobs.clear();
     }
     g_bgCv.notify_all();
-    if (g_bgThread.joinable()) g_bgThread.join();
+    if (g_bgThread.joinable()) {
+        // WIN-46：有界等待（插件 load 无上界时无限 join 会让
+        // stop/重建永久卡住）。超时 detach + 整桥 quarantine
+        // 泄漏保命，僵尸 worker 仍可能碰引擎、禁销毁/重启。
+        for (int i = 0; i < 500 &&
+                        !g_bgDone.load(std::memory_order_acquire); ++i)
+            Sleep(10);
+        if (g_bgDone.load(std::memory_order_acquire)) {
+            g_bgThread.join();
+        } else {
+            g_bgThread.detach();
+            g_bgZombie.store(true, std::memory_order_release);
+            g_quarantined.store(true, std::memory_order_release);
+            snprintf(g_b.note, sizeof(g_b.note), "bg-worker-quarantine");
+            return;
+        }
+    }
     // 兜底：worker 在 stop 前若卡在加载中，join 返回时批次已结束；清掉
     // 旁路标记并重放掩码（引擎此时仍有效，调用方随后才销毁）。
     if (InterlockedExchange(&g_loadSuspending, 0)) ApplyPluginGroupMask();
@@ -1631,6 +1655,9 @@ int vb_start(const char* engine_dll, const char* params_json) {
         ~StartingGuard() { g_starting.store(false, std::memory_order_release); }
     } startingGuard;
     memset(&g_b.ctx, 0, sizeof(g_b.ctx));
+    // WIN-45：SilenceGate 含 atomic，memset 后 placement-new 重建。
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
+        new (&g_b.ctx.gate[g]) aurabridge::SilenceGate();
     // memset 清掉了 busMask：从 session 级保管恢复（App 进桥后还会再推一次）。
     InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
     g_b.paramsApplied = 0;
