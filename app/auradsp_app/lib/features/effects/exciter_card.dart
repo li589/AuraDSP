@@ -39,7 +39,7 @@ class _ExciterCard extends StatelessWidget {
           LabeledChoiceRow(
             label: l.exciterMode,
             infoMessage: l.exciterModeTooltip,
-            optionLabels: const ['HQ', 'tanh'],
+            optionLabels: const ['2x HQ Oversampling', 'tanh'], // APP2-38 按徽标实宽测宽
             options: [
               HqOversampleBadge(
                 active: model.exciterOversample,

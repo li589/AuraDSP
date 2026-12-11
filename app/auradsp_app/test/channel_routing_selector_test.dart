@@ -41,6 +41,23 @@ void main() {
     } catch (_) {}
   });
 
+  group('APP2-36 预设只改当前布局位', () {
+    test('2ch 点全部保留布局外位', () {
+      expect(
+          ChannelRoutingSelector.applyPreset(
+              currentMask: 0xF0, targetMask: 0x03, layoutMask: 0x03),
+          0xF3);
+      expect(
+          ChannelRoutingSelector.presetIsCurrent(
+              currentMask: 0xF3, targetMask: 0x03, layoutMask: 0x03),
+          isTrue);
+      expect(
+          ChannelRoutingSelector.presetIsCurrent(
+              currentMask: 0xF1, targetMask: 0x03, layoutMask: 0x03),
+          isFalse);
+    });
+  });
+
   group('WP9 U-7: layout_for(ch) 声道拓扑与全开掩码映射', () {
     test('channelsFor 与 fullMaskFor 对齐 2/4/6/8 声道布局', () {
       // 2ch: FL, FR
