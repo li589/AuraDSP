@@ -115,6 +115,10 @@ private:
      * 打成错误日志风暴。mMutex 保护（控制线程）。 */
     mutable auradsp_viz_frame mLastViz{};
     mutable bool mHasViz = false;
+    /* 失效闸门：只接受严格大于该 seq 的帧。invalidateViz() 在 mMutex 内排空
+     * 当前 SPSC 队列并把最大值记到这里，旧积压帧不能再次发布。open/成功
+     * reconfigure 会换句柄（viz_seq 从 1 重新计数），此时必须归零。 */
+    mutable uint64_t mVizFloorSeq = 0;
     auradsp_viz_frame mIdleViz{};
 };
 

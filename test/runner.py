@@ -136,6 +136,13 @@ PLATFORM_ANY = {
     # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
     "smoke_plugin_probe_api.py",
     "smoke_ci_workflow.py",
+    # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
+    # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
+    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+    "smoke_subprocess_encoding.py",
+    # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
+    # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
+    "smoke_rt_state_discipline.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
     # 全修轮次（2026-11-08）：调试体系两门禁自 WINDOWS 集移入——均为
@@ -153,6 +160,12 @@ PLATFORM_ANY = {
     "smoke_asio_driver_params.py",
     "smoke_asio_telemetry_contract.py",
     "smoke_audit_rulings_contract.py",
+    # 跨进程字符串参数承载契约（2026-12-11）：ASIO 共享块里的字符串型参数
+    # （graph.order 等）若落进 loader 的数值分支，会被 atoi 解析成 4 字节、
+    # 引擎判畸形拒收 → 参数静默不生效（实测：App 设的链顺序在 ASIO 路径
+    # 从未生效）。本门禁钉 loader 列表 ⊇ App 载荷集 ⊆ 引擎字符串承载集，
+    # 并带反向自检。纯源码扫描，两平台可跑。
+    "smoke_asio_string_params.py",
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_vb_bridge_contract.py",
@@ -315,6 +328,10 @@ PLATFORM_WINDOWS = {
     "smoke_exciter.py",
     "smoke_exciter_even.py",
     "smoke_fx_gain.py",
+# 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
+# （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
+# 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
+"smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_iir_shadow_contract.py",
@@ -589,6 +606,8 @@ def run_smoke_tests(only=None):
     "smoke_asio_driver_params.py",
     "smoke_asio_telemetry_contract.py",
     "smoke_apo_transit_contract.py",
+    # 跨进程字符串参数承载契约（2026-12-11）：见 PLATFORM_ANY 处的说明。
+    "smoke_asio_string_params.py",
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_audit_rulings_contract.py",
@@ -759,6 +778,13 @@ def run_smoke_tests(only=None):
         "smoke_projectm_bridge_runtime_linux.py",
         "smoke_sync_artifacts_tool.py",
         "smoke_ci_workflow.py",
+        # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
+        # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
+        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+        "smoke_subprocess_encoding.py",
+        # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
+        # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
+        "smoke_rt_state_discipline.py",
         # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
         "smoke_xdg_paths.py",
     "smoke_ir_block_jitter.py",
@@ -773,6 +799,10 @@ def run_smoke_tests(only=None):
     "smoke_exciter.py",
     "smoke_exciter_even.py",
     "smoke_fx_gain.py",
+# 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
+# （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
+# 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
+"smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_iir_shadow_contract.py",

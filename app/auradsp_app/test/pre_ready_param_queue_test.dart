@@ -78,6 +78,63 @@ void main() {
     expect(m.debugPreReadyParamCount, 0, reason: 'bypass 不该进参数队列');
   });
 
+  test('关闭会话恢复时，channels 三项不能因“就绪会重放”而被跳过', () async {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.config.autoRestoreSession = false;
+
+    m.setInt('channels.count', 6);
+    m.setInt('channels.upmix_fill', 1);
+    m.setInt('channels.countMode', 1);
+    expect(m.debugPreReadyParamCount, 3);
+
+    final sink = _IsoSink(m);
+    await sink.flush();
+
+    final sentIds = sink.sent
+        .where((e) => e['cmd'] == 'setParam')
+        .map((e) => e['id'] as String)
+        .toSet();
+    expect(
+      sentIds,
+      containsAll(<String>[
+        'channels.count',
+        'channels.upmix_fill',
+        'channels.countMode',
+      ]),
+      reason:
+          'autoRestoreSession=false 时 ready 不重放会话，'
+          '这三项必须由启动前队列补发',
+    );
+    expect(m.debugPreReadyParamCount, 0);
+
+    await sink.close();
+  });
+
+  test('开启会话恢复时，channels 三项仍只走会话重放、不由队列重复发送', () {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    expect(
+      m.isReplayedOnReady('channels.count', autoRestoreSession: true),
+      isTrue,
+    );
+    expect(
+      m.isReplayedOnReady('channels.upmix_fill', autoRestoreSession: true),
+      isTrue,
+    );
+    expect(
+      m.isReplayedOnReady('channels.countMode', autoRestoreSession: true),
+      isTrue,
+    );
+    for (final id in const [
+      'channels.count',
+      'channels.upmix_fill',
+      'channels.countMode',
+    ]) {
+      expect(m.isReplayedOnReady(id, autoRestoreSession: false), isFalse);
+    }
+  });
+
   test('isoReady 后暂存的参数真的被补发到端口', () async {
     final m = AppModel(testing: true);
     addTearDown(m.dispose);

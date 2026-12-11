@@ -10,6 +10,11 @@
  * 为什么文件名以 _ 开头：它是辅助库的测试，不是场景测试；`flutter test`
  * 会跑它，但生成器不会把它的产物混进场景目录。
  */
+import 'package:auradsp_app/core/nav.dart';
+import 'package:auradsp_app/features/chain_page.dart';
+import 'package:auradsp_app/features/liveprog_page.dart';
+import 'package:auradsp_app/features/plugins_page.dart';
+import 'package:auradsp_app/features/settings_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -159,5 +164,49 @@ void main() {
 
     expect(tapped!.dx, closeTo(100, 1.0));
     expect(tapped!.dy, closeTo(20, 1.0));
+  });
+
+  testWidgets('完整外壳可依次导航 liveprog/chain/plugins 并打开设置', (tester) async {
+    final model = await pumpAuraApp(
+      tester,
+      size: const Size(1280, 860),
+      page: AuraTestPage.liveprog,
+    );
+    expect(model.visiblePage.value, AppPage.liveprog);
+    expect(find.byType(LiveprogPage), findsOneWidget);
+
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.chain);
+    expect(model.visiblePage.value, AppPage.chain);
+    expect(find.byType(ChainPage), findsOneWidget);
+
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.plugins);
+    expect(model.visiblePage.value, AppPage.plugins);
+    expect(find.byType(PluginsPage), findsOneWidget);
+
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.settings);
+    expect(find.byType(SettingsPage), findsOneWidget);
+
+    // 设置是对话框；返回普通步骤时必须先关闭它，且复用同一个 model。
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.effects);
+    expect(find.byType(SettingsPage), findsNothing);
+    expect(model.visiblePage.value, AppPage.effects);
+    expect(identical(model.visiblePage.value, AppPage.effects), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏 plugins 走顶栏兜底，liveprog/chain 走底栏', (tester) async {
+    final model = await pumpAuraApp(
+      tester,
+      size: const Size(390, 844),
+      page: AuraTestPage.plugins,
+    );
+    expect(model.visiblePage.value, AppPage.plugins);
+    expect(find.byType(PluginsPage), findsOneWidget);
+
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.liveprog);
+    expect(model.visiblePage.value, AppPage.liveprog);
+    await ensureAuraTestPage(tester, model, page: AuraTestPage.chain);
+    expect(model.visiblePage.value, AppPage.chain);
+    expect(tester.takeException(), isNull);
   });
 }

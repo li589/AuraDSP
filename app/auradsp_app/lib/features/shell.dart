@@ -825,6 +825,10 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
   }
 }
 
+/// 录制 id 与自动化定位共用同一个 ValueKey，避免本地化文案进入 id。
+String _traceIdFromKey(Key? key, String fallback) =>
+    key is ValueKey<String> ? key.value : fallback;
+
 class _BottomNavItem extends StatelessWidget {
   final IconData icon;
   final IconData activeIcon;
@@ -854,7 +858,7 @@ class _BottomNavItem extends StatelessWidget {
           // 窄窗口下的底部导航（S2 接入）：key 已在构造处给出
           // （shell.nav.<page>），这里补几何上报。
           DebugTrace.instance.controlHit(
-            'shell.nav.$label',
+            _traceIdFromKey(key, 'shell.nav.$label'),
             context: context,
             widget: 'navBottom',
             section: 'shell',
@@ -1104,7 +1108,7 @@ class _NavItemState extends State<_NavItem> {
           // build context，findRenderObject() 拿到的正是这个导航项自身的
           // RenderBox——回调闭包外层那个 context 拿不到（它属于整条导航栏）。
           DebugTrace.instance.controlHit(
-            'nav.${widget.label}',
+            _traceIdFromKey(widget.key, 'nav.${widget.label}'),
             context: context,
             widget: 'navRail',
             section: 'shell',
@@ -1350,9 +1354,10 @@ class _IconActionState extends State<_IconAction> {
           onTapCancel: () => setState(() => _down = false),
           onTap: () {
             // 顶栏图标动作统一在此上报（S2）：预设/主题/设置/插件四个入口
-            // 都走 _IconAction，一处接入即全覆盖。id 用 tooltip（各入口唯一）。
+            // 都走 _IconAction，一处接入即全覆盖。id 优先取稳定 ValueKey，
+            // tooltip 只作为没有 key 时的兜底（会随 locale 变化）。
             DebugTrace.instance.controlHit(
-              'shell.topAction.${widget.tooltip}',
+              _traceIdFromKey(widget.key, 'shell.topAction.${widget.tooltip}'),
               context: context,
               widget: 'iconAction',
               section: 'shell',

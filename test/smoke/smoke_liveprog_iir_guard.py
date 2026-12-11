@@ -281,7 +281,7 @@ def main():
         try:
             result = subprocess.run(
                 [sys.executable, os.path.abspath(__file__), "--run-case", name, str(index)],
-                cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+                cwd=ROOT, env={**env, "PYTHONIOENCODING": "utf-8"}, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
                 check=False)
             output = (result.stdout or "") + (result.stderr or "")
             if result.returncode == 0:

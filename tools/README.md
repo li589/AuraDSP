@@ -48,7 +48,7 @@
 | `bin/scan_engine_strings.py` | 引擎内置字符串/预设数值扫描器（参数表/默认值/混响/kLat/字面量分类，缓存产 `tools/archive/_scan_cache.json`） |
 | `bin/gen_report.py` | 由扫描缓存生成《引擎内置字符串与预设数值扫描汇报》（头部带 git 锚点；报告已存在须 `--force` 才覆写） |
 | `bin/assets_untracked_scan.py` | D-2 回归门禁：`.irs`/`.vdc` 大二进制不得回到 git 跟踪 |
-| `bin/check_doc_links.py` | 文档相对链接检查（范围与规则见脚本头注；docs 增删/移动后必跑，见 docs/README §5.6） |
+| `bin/check_doc_links.py` | 文档相对链接检查（范围与规则见脚本头注；docs 增删/移动后必跑，见 docs/README §5.6）。**owner 裁定 2026-12-11：不进 CI**（CI 环境不具备同等条件，硬接只会制造假红）；**大量文档 / 报告更新后必须手跑**，未跑不得声称该轮文档工作已完成 |
 | `bin/dist_manifest.py` | 发行产物清单（build-info.txt）生成与校验 |
 | `bin/gen_engine_map.py` | 由 .def 同源生成 Linux version script（S2，2026-11-01） |
 | `bin/gen_reverb_presets.py` | 混响预设矩阵 JSON 生成器 |

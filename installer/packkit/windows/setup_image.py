@@ -101,11 +101,39 @@ def assemble(dest: Path, shell: bytes, wizard_bytes: bytes,
     }
 
 
+def _footer_offset(path: Path, data_len: int) -> int:
+    """签名 PE 的证书表附加在尾块之后；按 PE 安全目录定位原尾块。"""
+    with path.open("rb") as fh:
+        head = fh.read(4096)
+    if len(head) < 64 or head[:2] != b"MZ":
+        return data_len - FOOTER_SIZE
+    pe_off = struct.unpack_from("<I", head, 0x3C)[0]
+    if pe_off + 24 > len(head) or head[pe_off:pe_off + 4] != b"PE\0\0":
+        return data_len - FOOTER_SIZE
+    opt_off = pe_off + 24
+    magic = struct.unpack_from("<H", head, opt_off)[0]
+    data_dir_off = 112 if magic == 0x20B else 96 if magic == 0x10B else 0
+    if not data_dir_off or opt_off + data_dir_off + 40 > len(head):
+        return data_len - FOOTER_SIZE
+    cert_off, cert_size = struct.unpack_from("<II", head, opt_off + data_dir_off + 32)
+    if cert_off and cert_size and cert_off + cert_size <= data_len:
+        scan_start = max(0, cert_off - FOOTER_SIZE - 7)
+        with path.open("rb") as fh:
+            fh.seek(scan_start)
+            prefix = fh.read(cert_off - scan_start)
+        marker = prefix.rfind(FOOTER_MAGIC)
+        if marker >= 0 and 0 <= cert_off - (scan_start + marker + FOOTER_SIZE) <= 7:
+            return scan_start + marker
+        return cert_off - FOOTER_SIZE
+    return data_len - FOOTER_SIZE
+
+
 def verify(path: Path) -> bool:
     """独立自检：尾块结构、偏移闭合、载荷哈希、两个 zip 与清单一致性。"""
     data_len = path.stat().st_size
+    footer_off = _footer_offset(path, data_len)
     with path.open("rb") as fh:
-        fh.seek(max(0, data_len - FOOTER_SIZE))
+        fh.seek(max(0, footer_off))
         footer = fh.read(FOOTER_SIZE)
     if len(footer) != FOOTER_SIZE:
         log("verify: 文件小于尾块尺寸")
@@ -122,7 +150,7 @@ def verify(path: Path) -> bool:
 
     check("magic", magic == FOOTER_MAGIC)
     check("fmtVer", fmt == FOOTER_VERSION, f"(={fmt})")
-    check("offsets", 0 < off_w < off_p and off_p + len_p + FOOTER_SIZE == data_len,
+    check("offsets", 0 < off_w < off_p and off_p + len_p == footer_off,
           f"(W@{off_w}+{len_w}, P@{off_p}+{len_p}, file={data_len})")
 
     with path.open("rb") as fh:

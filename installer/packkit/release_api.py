@@ -64,7 +64,9 @@ class PlatformPlan(Protocol):
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
-                 cert_thumbprint: str | None = None) -> None:
+                 cert_thumbprint: str | None = None,
+                 signature_mode: str | None = None,
+                 setup_signature_check: str | None = None) -> None:
         """调用本平台打包器；out_dir 为该档位专属目录。
 
         sign/cert_thumbprint（INS-14-5）：Setup 签名参数须经

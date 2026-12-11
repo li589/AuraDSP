@@ -301,7 +301,10 @@ extension StateCore on AppModel {
     for (final entry in pending.entries) {
       // 跳过就绪流程自己会重放的 id：再发一次就是重复（实测
       // channels.count 被发两遍，asio_virtual_channels 断言当场红）。
-      if (isReplayedOnReady(entry.key)) {
+      if (isReplayedOnReady(
+        entry.key,
+        autoRestoreSession: config.autoRestoreSession,
+      )) {
         skipped++;
         continue;
       }
@@ -322,11 +325,13 @@ extension StateCore on AppModel {
   /// _sendChCap 按模式能力重发，viz.* 由 setVizGeneration / setVizSuspended
   /// 重放。其余（bass / convolver / ddc / eq / crossfeed …）没有任何其他
   /// 重放路径——正是这次静默丢失的那批，必须补发。
-  static bool isReplayedOnReady(String id) {
+  bool isReplayedOnReady(String id, {required bool autoRestoreSession}) {
     if (id == 'channels.count' ||
         id == 'channels.upmix_fill' ||
         id == 'channels.countMode') {
-      return true;
+      // 自动恢复关闭时 ready 不调用 replaySessionToEngine；若仍跳过，
+      // 这三项在启动窗口内的手动修改就没有任何补发路径。
+      return autoRestoreSession;
     }
     return id.startsWith('viz.');
   }

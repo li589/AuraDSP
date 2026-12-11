@@ -98,6 +98,16 @@ class _FilterPills extends StatelessWidget {
   }
 }
 
+/// 列表条目与槽内实际插件是否同源。
+///
+/// 同一路径的一包多插件必须比较 id；但快扫/旧缓存条目只有文件级 path、
+/// id 为空，而加载后的槽状态带真实 id。此时空 id 按“未知具体条目”的通配
+/// 处理，否则一次普通重扫就会让已挂载项显示成未挂载、卸载入口消失。
+bool sameMountedPlugin(PluginMetadata listed, PluginMetadata? mounted) {
+  if (mounted == null || mounted.path != listed.path) return false;
+  return listed.id.isEmpty || mounted.id.isEmpty || mounted.id == listed.id;
+}
+
 /// 插件列表视图
 ///
 /// 2026-10-28：厂商分组可折叠；列表固定最大高度 + 滚动条，并用
@@ -272,13 +282,14 @@ class _PluginListViewState extends State<_PluginListView> {
     final onUnload = widget.onUnload;
 
     final isLoadedInThisSlot =
-        manager.isSlotActive(slot) && manager.getSlotPlugin(slot) == plugin;
+        manager.isSlotActive(slot) &&
+        sameMountedPlugin(plugin, manager.getSlotPlugin(slot));
 
     int? loadedInOtherSlot;
     for (var s = 0; s < PluginManager.kMaxSlots; s++) {
       if (s != slot &&
           manager.isSlotActive(s) &&
-          manager.getSlotPlugin(s) == plugin) {
+          sameMountedPlugin(plugin, manager.getSlotPlugin(s))) {
         loadedInOtherSlot = s;
         break;
       }

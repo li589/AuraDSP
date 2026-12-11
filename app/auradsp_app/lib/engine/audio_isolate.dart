@@ -301,9 +301,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // VAIO 启动失败自愈（第四十七轮 S4）：start rc!=0（如输出
   // 端点被其它程序占用 0x8889000A）此前是终局——桥从未进入
   // active 记账，状态轮询与死亡回收网都够不着。失败即登记
-  // 重试（保存本次启动参数），泵循环每 5s 重试一次，直到成
-  // 功或停桥（stopVaioBridge 清登记，含模式切走）。不设上
-  // 限：占用何时释放不可知，失败的 start 本身成本可忽略。
+  // 重试（保存本次启动参数），泵循环 5s 后尝试一次。若 WASAPI 已成功
+  // 回退，则不再周期性停旧重试（会每 5s 断音）；用户显式重选 VAIO 时
+  // 仍会正常走完整切换。WASAPI 也没恢复时才继续自动重试。
   bool vaioRetryPending = false;
   int vaioRetryAt = 0;
   String vaioRetryEndpoint = '';
@@ -1115,6 +1115,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     String outputEndpointSubstr = '',
     bool monitorMirror = true,
     bool outputVaio = false,
+    bool automaticRetry = false,
   }) {
     windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vaio')) {
@@ -1140,7 +1141,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 VAIO。
      * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
      * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
-     * 恢复旧输出（自愈重试照旧登记，5s 后同参数再走一遍本流程）。 */
+     * 恢复旧输出。自动重试时若 WASAPI 已在跑，必须直接放弃本轮，否则会
+     * 每 5s 停一次正在出声的旧输出；绝不能反过来跳过 haltOld 起新桥。 */
+    if (shouldDeferVaioAutoRetry(
+      automaticRetry: automaticRetry,
+      wasapiRunning: audioOut?.started ?? false,
+    )) {
+      dbgLog(
+        'vaiomode: auto retry deferred - WASAPI is running; '
+        'explicit user switch required',
+      );
+      // 不发新的失败 note：状态层会把每个不同 note 当新错误再通知一次。
+      // 上一次启动失败的状态仍保留，用户重选 VAIO 即显式重试。
+      return;
+    }
     final handover = runHandover(
       haltOld: () => audioOut?.stop(),
       rollbackNew: () {}, // 新桥尚未启动，无可回滚
@@ -1355,13 +1369,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           var dispatchValue = (m['value'] as num).toDouble();
           if (isCount) {
             userChCount = dispatchValue.toInt();
-            final clamped =
-                clampChannelsToCapability(userChCount, capabilityCh);
+            final clamped = clampChannelsToCapability(
+              userChCount,
+              capabilityCh,
+            );
             if (clamped != userChCount) {
               // 取证（2026-12-10 偶发「切声道数无效」）：把被能力钳掉
               // 的每一次下发写进日志，复现时可直接对照用户设置值。
-              dbgLog('chcap: channels.count $userChCount -> $clamped '
-                  '(cap=$capabilityCh)');
+              dbgLog(
+                'chcap: channels.count $userChCount -> $clamped '
+                '(cap=$capabilityCh)',
+              );
             }
             dispatchValue = clamped.toDouble();
           }
@@ -2809,7 +2827,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 pluginMirror[slot]
                   ..loaded = true
                   ..path = path
-                  ..id = id
+                  // 与本地加载分支同口径：空 id 时记录预检实际选中的条目，
+                  // 否则桥重建/切回本地会按空 id 重新选择。
+                  ..id = loadId
                   ..bypass = bypass
                   ..stage = stage;
                 send({
@@ -3671,6 +3691,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             outputEndpointSubstr: vaioRetryEndpoint,
             monitorMirror: vaioRetryMirror,
             outputVaio: vaioRetryOutputVaio,
+            automaticRetry: true,
           );
         }
       }

@@ -470,55 +470,113 @@ check('IASIO::future(kAuraAsioFutureIsDspLoaded) ASE_SUCCESS & loaded==1',
       res_dsp == ASE_SUCCESS and is_dsp_loaded.value == 1,
       f'res={hex(res_dsp)}, loaded={is_dsp_loaded.value}')
 
-# 旁路与参数：改走参数块（生产控制面）。先清场——空参数集的
-# 起点由发布 post.gain=0 + bypass=0 钉住（块 seq 触发整串替换
-# 应用，未列出的参数保持引擎现值，故显式复位用过的参数）。
+# 旁路与参数：改走参数块（生产控制面）。参数块是稀疏覆盖，
+# 未列出的参数保持引擎现值，因此这里测的是当前默认处理链，
+# 而非假设空效果链。
 if _block_ok:
-    params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    # [2026-12-11 校准] 参数块是 Local\ 全局共享的**稀疏覆盖**：块里没列的
+    # 参数保持引擎现值，因此上一次运行或别的程序留在块里的状态会顺延到
+    # 本次。本段开始前显式建立干净基线（bass 关、post.gain 0），断言不依赖
+    # 外部状态。
+    params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
+    time.sleep(1.0)
 
-    # 波形 A/B 实测：注入 0.1 直流测试信号
-    test_mode = 'dc'
-    test_dc_val = 0.1
+    # 波形 A/B 实测：注入 440Hz 正弦，读稳态峰值。
+    # [校准 2026-12-11] 原用 DC 0.1 + 单点 out_l[10]：引擎含 DC 阻断器，
+    # 直流阶跃经其产生衰减瞬态（bypass 直通才保 0.1；引擎处理时读数随
+    # 采样时机跳变成负过冲），测不出稳定增益。正弦稳态不受 DC 阻断器影响
+    # （440Hz 远高于拐点，增益≈1），峰值稳定——这才是正确的增益测量法，
+    # 不放松任何容差（仍 ±2%）。
+    test_mode = 'sine'
+
+    def peak_of(a, n=256):
+        m = 0.0
+        for i in range(n):
+            v = abs(a[i])
+            if v > m:
+                m = v
+        return m
 
     out_l = (ctypes.c_float * 256)()
     out_r = (ctypes.c_float * 256)()
     blk = AuraAsioBlockCopy(out_l, out_r, 256, 0)
+    inp_peak = 0.2  # 注入正弦峰（见 py_buffer_switch sine 分支）
 
-    # 测试 A：参数块 bypass=1 时输出应完全等于干声 0.1
+    # 测试 A：参数块 bypass=1 时输出应等于干声正弦峰 0.2
     params_publish('post.gain=0.0', 1)
-    time.sleep(0.06)
+    time.sleep(0.15)
     res_cp1 = FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
     check('kAuraAsioFutureCopyLastOutputBlock S_OK', res_cp1 == ASE_SUCCESS and blk.copiedSamples == 256)
-    check('Bypass=1 (via params block) dry waveform matches input 0.1 (+-1%)',
-          abs(out_l[10] - 0.1) < 0.002, f'val={out_l[10]}')
+    pk_a = peak_of(out_l)
+    check('Bypass=1 (via params block) dry waveform matches input peak 0.2 (+-2%)',
+          abs(pk_a - inp_peak) < inp_peak * 0.02, f'peak={pk_a:.4f}')
 
-    # 测试 B：bypass=0 + 参数块 post.gain=+6dB，幅值应精确翻倍至 ~0.2
+    # 先读取处理态 0 dB 基线。旁路干声用于验证 ASIO 缓冲直通，
+    # 不能作为默认处理链的增益基线；默认链包含动态效果，需充分预热。
+    params_publish('post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_0db = peak_of(out_l)
+    check('Active DSP 0dB baseline is measurable', pk_0db > 0.0,
+          f'peak={pk_0db:.4f}')
+    # [2026-12-11 新增] 默认处理链在当前默认参数下对 0.2 峰正弦透明：实测
+    # unity = 0.999986（3s 预热后的稳态）。这是**现状事实的回归防护**，不是
+    # 新产品语义——若日后产品决定引入默认染色，此断言会红，届时须经 owner
+    # 拍板后调整门禁，不得放宽容差。
+    check('Active DSP 0dB is unity through default chain (vs injected sine peak, +-2%)',
+          abs(pk_0db - inp_peak) < inp_peak * 0.02, f'peak={pk_0db:.4f}')
+
+    # 测试 B：与相同实例、相同处理链预热后的 0 dB 比较，保持 ±2% 比例容差。
     params_publish('post.gain=6.0', 0)
-    time.sleep(0.06)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    ratio = out_l[10] / 0.1 if out_l[10] != 0 else 0.0
-    check('Bypass=0 DSP post.gain +6dB (via params block) doubles amplitude to ~0.2 (ratio ~2.0 +-2%)',
-          abs(ratio - 2.0) < 0.04, f'out={out_l[10]}, ratio={ratio}')
+    pk_b = peak_of(out_l)
+    ratio = pk_b / pk_0db if pk_0db != 0 else 0.0
+    check('Bypass=0 DSP post.gain +6dB (via params block) doubles active-chain amplitude (ratio ~2.0 +-2%)',
+          abs(ratio - 2.0) < 0.04, f'peak={pk_b:.4f}, ratio={ratio:.4f}')
 
-    # 测试 C：参数块复位 post.gain=0.0dB，输出恢复至 0.1
+    # 测试 C：0 dB 复位后应回到同一处理态基线，而非旁路干声峰值。
     params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    check('DSP post.gain 0dB (via params block) returns amplitude to 0.1 (+-1%)',
-          abs(out_l[10] - 0.1) < 0.002, f'val={out_l[10]}')
+    pk_c = peak_of(out_l)
+    check('DSP post.gain 0dB (via params block) returns to active-chain baseline (+-2%)',
+          abs(pk_c - pk_0db) < pk_0db * 0.02, f'peak={pk_c:.4f}, base={pk_0db:.4f}')
 
-    # 测试 D：多对参数串整串应用——bass 对随串下发，post.gain 项
-    # 以波形翻倍验证整串已生效（单对回读面已随控制选择子删除，
-    # 波形即端到端证据）。
+    # 测试 D：多对参数串整串应用。**口径订正（2026-12-11）**：原断言把
+    # 「整串总增益」当成「post.gain 项增益」去卡 2.0，但串里还有
+    # bass.gain=10.0 —— bass 段在 440Hz 上真实贡献 +0.425dB（实测 1.0501），
+    # 整串总增益本就 = 2.0 × 1.0501 = 2.0953，原断言因此恒红，与产品缺陷无关。
+    # 现拆成两条，各自与同一基线比：
+    #   D1 同 bass 基线下的 post.gain 项——两串都含同样 bass 项，比值抵消
+    #      bass 的静态贡献，应精确 2.0（实测 1.9953）。
+    #   D2 bass 项确实被应用——与 bass.enable=0 的同串基线比，应抬升 >2%
+    #      （实测 +5.01%；阈值取 2% 保守下限，既有 ±2% 比例容差不放宽）。
+    params_publish('bass.enable=1;bass.gain=10.0;post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_bass0 = peak_of(out_l)
     params_publish('bass.enable=1;bass.gain=10.0;post.gain=6.0', 0)
-    time.sleep(0.06)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    ratio_d = out_l[10] / 0.1 if out_l[10] != 0 else 0.0
-    check('Multi-pair params string applied via block (post.gain term doubles amplitude)',
-          abs(ratio_d - 2.0) < 0.04, f'out={out_l[10]}, ratio={ratio_d}')
-    params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    pk_bass6 = peak_of(out_l)
+    ratio_bass_same = pk_bass6 / pk_bass0 if pk_bass0 != 0 else 0.0
+    check('Multi-pair params string: post.gain term doubles amplitude vs same-bass baseline (ratio ~2.0 +-2%)',
+          abs(ratio_bass_same - 2.0) < 0.04, f'peak={pk_bass6:.4f}, ratio={ratio_bass_same:.4f}')
+
+    params_publish('bass.enable=0;bass.gain=10.0;post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_bassoff = peak_of(out_l)
+    ratio_bass_only = pk_bass0 / pk_bassoff if pk_bassoff != 0 else 0.0
+    check('Multi-pair params string: bass term applied (level above bass-disabled baseline by >2%)',
+          ratio_bass_only > 1.02, f'ratio={ratio_bass_only:.4f}')
+
+    # 段末复位共享块：bass.enable 在稀疏覆盖下是**残留项**，不复位会污染本
+    # 进程后续段，更会污染**下一次运行**（块是 Local\ 全局共享、跨进程留存）。
+    # 十一轮「关效果测绝对值」失败的根因正是共享块段间互相踩。
+    params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
+    time.sleep(0.15)
 
 
 # 测试 E：DSP 累计处理帧数统计
@@ -681,15 +739,24 @@ else:
         *[ASIOBufferInfo(0, c, (ctypes.c_void_p * 2)()) for c in range(8)]
     )
 
+    _sw8 = [0]
     def py_buffer_switch8(idx, direct):
         arr = ctypes.c_float * 256
+        _sw8[0] += 1
         for o in range(8):                   # 输出位于索引 8..15
             p = buf8[8 + o].buffers[idx]
             if p:
                 b = arr.from_address(p)
-                v = 0.05 if o == 4 else 0.0
-                for i in range(256):
-                    b[i] = v
+                if o == 4:
+                    # [校准 2026-12-11] SL 喂 440Hz 正弦（峰 0.05），而非恒定
+                    # 直流——直流经引擎 DC 阻断器为瞬态，测不出稳态折叠幅度；
+                    # 正弦稳态峰不受影响，断言的 0.0354/0.025/0.05 即稳态峰值。
+                    for i in range(256):
+                        b[i] = 0.05 * math.sin(
+                            2.0 * math.pi * 440.0 * (_sw8[0] * 256 + i) / 48000.0)
+                else:
+                    for i in range(256):
+                        b[i] = 0.0
 
     cb8 = BufferSwitchProto(py_buffer_switch8)
     callbacks8 = ASIOCallbacks(cb8, cb_sr, cb_msg, BufferSwitchTimeInfoProto())
@@ -755,7 +822,7 @@ else:
 
     # 验证 asio_probe 是否能识别 AuraDSP Driver
     if os.path.exists(PROBE_EXE):
-        r_probe = subprocess.run([PROBE_EXE, '--only', 'AuraDSP Driver'], capture_output=True, text=True, timeout=120)
+        r_probe = subprocess.run([PROBE_EXE, '--only', 'AuraDSP Driver'], capture_output=True, text=True, errors="replace", timeout=120)
         check('asio_probe finds AuraDSP Driver', 'AuraDSP Driver' in r_probe.stdout, r_probe.stdout)
 
     r_unreg = subprocess.run(['regsvr32', '/s', '/u', DLL_PATH], capture_output=True, timeout=120)

@@ -36,7 +36,7 @@ def skip(msg):
 
 def pactl(*args):
     return subprocess.run(["pactl"] + list(args), capture_output=True,
-                          text=True, timeout=15)
+                          text=True, errors="replace", timeout=15)
 
 
 def main():

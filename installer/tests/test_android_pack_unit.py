@@ -242,7 +242,9 @@ def test_sources_and_manifest() -> None:
                      "app-release.apk"):
             (apk_dir / name).write_bytes(b"apk")
         (bundle_dir / "app-release.aab").write_bytes(b"aab")
-        (ksu_dir / "auradsp_effect_v0.5.8_code13.zip").write_bytes(b"zip")
+        # KSU zip 命名以 ksu_module/build_module.py 的现行格式为准；本夹具的
+        # prop["version"] 自带 "v" 前缀，故文件名出现 "vv"（与实现一致）。
+        (ksu_dir / "AuaraDSP_Engine_vv0.5.8.zip").write_bytes(b"zip")
 
         with mock.patch.object(paths, "ANDROID_APK_DIR", apk_dir), \
                 mock.patch.object(paths, "ANDROID_BUNDLE_DIR", bundle_dir), \

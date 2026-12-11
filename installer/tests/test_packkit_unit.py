@@ -295,33 +295,49 @@ def test_version() -> None:
 
 
 def test_installer_unsigned_test_mode() -> None:
-    print("== 安装器未签名测试模式 ==")
-    args = mock.Mock(cert_thumbprint="")
-    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
-                           return_value=""), \
-            mock.patch.dict(os.environ, {}, clear=True):
-        configure = installer_build.installer_configure_args(args)
-        check("生产默认显式关闭未签名放行（清除测试缓存）",
-              "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=OFF" in configure)
-    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
-                           return_value=""), \
-            mock.patch.dict(os.environ,
-                            {"AURADSP_SETUP_UNSIGNED_TEST_ONLY": "1"},
-                            clear=True):
-        configure = installer_build.installer_configure_args(args)
-        check("显式测试环境启用未签名放行",
+    print("== 安装器验签策略 ==")
+    unsigned = mock.Mock(signature_mode="unsigned", setup_signature_check=None,
+                         sign=False, cert_thumbprint="")
+    with mock.patch.dict(os.environ, {}, clear=True):
+        configure = installer_build.installer_configure_args(unsigned)
+        check("unsigned 默认关闭验签配置",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=OFF" in configure)
+        check("unsigned 测试宏仅显式开启",
               "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON" in configure)
+
+    skip = mock.Mock(signature_mode="test", setup_signature_check="skip",
+                     sign=False, cert_thumbprint="")
+    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
+                           return_value="00112233445566778899AABBCCDDEEFF00112233"), \
+            mock.patch.dict(os.environ, {}, clear=True):
+        configure = installer_build.installer_configure_args(skip)
+        check("签名包可显式关闭 Setup 验签",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=OFF" in configure)
+        check("签名包关闭验签不打开 unsigned 宏",
+              "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON" not in configure)
+
+    verify = mock.Mock(signature_mode="test", setup_signature_check="verify",
+                       sign=False, cert_thumbprint="")
+    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
+                           return_value="00112233445566778899AABBCCDDEEFF00112233"), \
+            mock.patch.dict(os.environ, {}, clear=True):
+        configure = installer_build.installer_configure_args(verify)
+        check("签名包默认/显式验签开启",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=ON" in configure)
+
+    bad_env = mock.Mock(signature_mode="production", setup_signature_check="verify",
+                        sign=False, cert_thumbprint="")
     with mock.patch.object(installer_build, "resolve_signer_thumbprint",
                            return_value="00112233445566778899AABBCCDDEEFF00112233"), \
             mock.patch.dict(os.environ,
                             {"AURADSP_SETUP_UNSIGNED_TEST_ONLY": "1"},
                             clear=True):
         try:
-            installer_build.installer_configure_args(args)
+            installer_build.installer_configure_args(bad_env)
         except SystemExit:
-            check("测试放行不得与发布者指纹同时启用", True)
+            check("unsigned 绕过 env 不得混入签名包", True)
         else:
-            check("测试放行不得与发布者指纹同时启用", False)
+            check("unsigned 绕过 env 不得混入签名包", False)
 
 
 def test_driver_signature_gate() -> None:
@@ -414,9 +430,16 @@ def test_release_sign_forwarding() -> None:
         with mock.patch.object(win_plan_mod.subprocess, "run") as run_mock, \
                 mock.patch.dict(os.environ, {}, clear=True):
             plan.run_pack("full", ("setup",), out_dir, what_if=False,
-                          sign=True, cert_thumbprint="ABC123")
+                          sign=True, cert_thumbprint="ABC123",
+                          signature_mode="test", setup_signature_check="verify")
             cmd = run_mock.call_args[0][0]
             check("run_pack 转发 --sign", "--sign" in cmd)
+            check("run_pack 转发测试签名模式",
+                  "--signature-mode" in cmd and
+                  cmd[cmd.index("--signature-mode") + 1] == "test")
+            check("run_pack 转发 Setup 验签策略",
+                  "--setup-signature-check" in cmd and
+                  cmd[cmd.index("--setup-signature-check") + 1] == "verify")
             check("run_pack 转发 --cert-thumbprint 值",
                   "--cert-thumbprint" in cmd and
                   cmd[cmd.index("--cert-thumbprint") + 1] == "ABC123")
@@ -425,9 +448,13 @@ def test_release_sign_forwarding() -> None:
             cmd = run_mock.call_args[0][0]
             check("未要求签名时不转发",
                   "--sign" not in cmd and "--cert-thumbprint" not in cmd)
-    ns = release_mod.parse_args(["--sign", "--cert-thumbprint", "ABC123"])
-    check("release CLI 接受 --sign/--cert-thumbprint",
-          ns.sign is True and ns.cert_thumbprint == "ABC123")
+    ns = release_mod.parse_args(["--sign", "--cert-thumbprint", "ABC123",
+                                 "--signature-mode", "test",
+                                 "--setup-signature-check", "verify"])
+    check("release CLI 接受签名与验签策略参数",
+          ns.sign is True and ns.cert_thumbprint == "ABC123"
+          and ns.signature_mode == "test"
+          and ns.setup_signature_check == "verify")
 
 
 def test_signer_thumbprint_failures() -> None:

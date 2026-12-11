@@ -37,7 +37,7 @@ if not os.path.exists(EXE):
     sys.exit(1)
 
 try:
-    r = subprocess.run([EXE], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=120)
 except subprocess.TimeoutExpired:
     check('exe finished (no deadlock)', False, 'timeout 120s — 控制线程被滞留 RT 永久挂住？')
     print('HOSTQUARANTINE FAILURES:', FAIL)

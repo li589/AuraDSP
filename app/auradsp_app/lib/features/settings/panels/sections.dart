@@ -38,56 +38,60 @@ class _CatBar extends StatelessWidget {
         children: [
           for (var i = 0; i < labels.length; i++)
             Expanded(
-              child: GestureDetector(
-                // 分类 tab（S2 补）：设置页 5 个分类的入口，录制里最常点。
-                // key 用序号而非文案——文案随 locale 变。
-                key: ValueKey('settings.cat.$i'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  DebugTrace.instance.controlHit(
-                    'settings.cat.$i',
-                    context: context,
-                    widget: 'catTab',
-                    section: 'settings',
-                    label: labels[i],
-                    value: i,
-                  );
-                  onChanged(i);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AuraSpace.xs + 2,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: i == selected ? p.accent : Colors.transparent,
-                        width: 2,
-                      ),
+              child: Builder(
+                builder: (tabContext) => GestureDetector(
+                  // 分类 tab（S2 补）：设置页 5 个分类的入口，录制里最常点。
+                  // key 用序号而非文案——文案随 locale 变。
+                  key: ValueKey('settings.cat.$i'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    // 用 tab 自身的 context：外层 context 属于整条分类栏，
+                    // 会把五个 tab 的几何都录成同一整条栏。
+                    DebugTrace.instance.controlHit(
+                      'settings.cat.$i',
+                      context: tabContext,
+                      widget: 'catTab',
+                      section: 'settings',
+                      label: labels[i],
+                      value: i,
+                    );
+                    onChanged(i);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AuraSpace.xs + 2,
                     ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _icons[i],
-                        size: 19,
-                        color: i == selected ? p.accent : p.textDim,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        labels[i],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: i == selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: i == selected ? p.text : p.textDim,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: i == selected ? p.accent : Colors.transparent,
+                          width: 2,
                         ),
                       ),
-                    ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _icons[i],
+                          size: 19,
+                          color: i == selected ? p.accent : p.textDim,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          labels[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: i == selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: i == selected ? p.text : p.textDim,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

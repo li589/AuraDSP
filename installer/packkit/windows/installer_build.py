@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 from ..common import die, log
-from .signing import resolve_signer_thumbprint
+from .signing import (export_test_certificate, resolve_signature_mode,
+                      resolve_signer_thumbprint, sign_file)
 from ..paths import (
     BOOTSTRAPPER_SRC,
     BUILD_DIR,
@@ -29,17 +30,28 @@ def installer_configure_args(args) -> list[str]:
     configure = ["cmake", "-S", str(BOOTSTRAPPER_SRC),
                  "-B", str(BUILD_DIR / "installer" / "bootstrapper"),
                  "-A", "x64"]
+    signature_mode = resolve_signature_mode(args)
     publisher_thumb = resolve_signer_thumbprint(args)
-    unsigned_test = os.environ.get("AURADSP_SETUP_UNSIGNED_TEST_ONLY") == "1"
-    if unsigned_test and publisher_thumb:
-        raise die("AURADSP_SETUP_UNSIGNED_TEST_ONLY 不得与发布者指纹同时启用")
+    requested_check = getattr(args, "setup_signature_check", None)
+    if requested_check is not None and not isinstance(requested_check, str):
+        requested_check = None
+    check = requested_check or ("skip" if signature_mode == "unsigned" else "verify")
+    if check == "skip":
+        log("警告: Setup 提权续跑关闭 Authenticode 校验；仅供明确选择的测试包使用")
     if publisher_thumb:
         configure.append(f"-DAURADSP_PUBLISHER_THUMBPRINT={publisher_thumb}")
-    configure.append(
-        "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=" + ("ON" if unsigned_test else "OFF")
-    )
+    configure.append("-DAURADSP_SETUP_SIGNATURE_CHECK=" + ("ON" if check == "verify" else "OFF"))
+    # 保留旧测试宏，但只允许由 unsigned + skip 显式生成。
+    unsigned_test = signature_mode == "unsigned" and check == "skip"
+    env_unsigned = os.environ.get("AURADSP_SETUP_UNSIGNED_TEST_ONLY") == "1"
+    if env_unsigned and not unsigned_test:
+        raise die("AURADSP_SETUP_UNSIGNED_TEST_ONLY 只能与 --signature-mode unsigned "
+                  "和 --setup-signature-check skip 同时使用")
     if unsigned_test:
+        configure.append("-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON")
         log("警告: 显式构建未签名测试 Setup；仅限本地测试，生产默认仍失败关闭")
+    else:
+        configure.append("-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=OFF")
     return configure
 
 
@@ -49,6 +61,7 @@ def build_installer_artifacts(args) -> Path:
         raise die("--build-installer 只能在 Windows 上执行"
                   "（引导壳需 MSVC、向导需 flutter build windows）")
     dist = INSTALLER_BUILD_DIR
+    signature_mode = resolve_signature_mode(args)
     boot_build = BUILD_DIR / "installer" / "bootstrapper"
 
     log("构建引导壳（cmake）…")
@@ -59,7 +72,6 @@ def build_installer_artifacts(args) -> Path:
     shell = boot_build / "Release" / "bootstrapper.exe"
     if not shell.is_file():
         raise die(f"引导壳构建完成但产物缺失: {shell}")
-
     log("构建向导（flutter build windows）…")
     # 经 win_env_sanitize 启动：Windows 上 flutter 是 .bat 垫片，subprocess
     # 直接 spawn 批处理会 FileNotFoundError（CreateProcess 只补 .exe）；同时
@@ -78,6 +90,9 @@ def build_installer_artifacts(args) -> Path:
     (dist / "wizard").mkdir(parents=True)
     shutil.copy2(shell, dist / "bootstrapper.exe")
     shutil.copytree(runner, dist / "wizard", dirs_exist_ok=True)
+    cert = dist / "AuraDSP_TestSign.cer"
+    if signature_mode == "test":
+        export_test_certificate(args, cert)
     log(f"installer 构建汇集完成: {dist}")
     return dist
 

@@ -131,9 +131,43 @@ void main() {
     // 2026-12-07 业主反馈：VST2 深扫同样只做文件头快扫，于是「快扫 + 无 id」
     // 对所有 VST2 都成立，角标泛滥。扫描期本就不该断言包内有几个插件，
     // 该角标已整体移除（文案键也一并删除）。
-    expect(find.text('包'), findsNothing);
+    //
+    // 不用 find.text('包')：测试固定英文 locale，该断言既不能覆盖本地化
+    // 角标回潮，也不能证明包裹容器不存在。直接钉包裹头的稳定 key。
+    expect(find.byKey(const ValueKey('plug.bundle.header')), findsNothing);
     // 尚未展开：不应出现包裹头（"N plugins"）。
     expect(find.text(l.plugBundleContains(2)), findsNothing);
+  });
+
+  test('快扫空 id 与槽内真实 id 的挂载匹配保持通配，且不混同包其他条目', () {
+    const path = r'D:\plugins\bundle.clap';
+    PluginMetadata meta(String id) => PluginMetadata.fromJson({
+      'id': id,
+      'name': id.isEmpty ? 'Quick Scan Entry' : id,
+      'vendor': 'Vendor',
+      'version': '1.0',
+      'format': 'CLAP',
+      'path': path,
+      'is64Bit': true,
+    });
+
+    final quick = meta('');
+    final loadedA = meta('plugin-a');
+    final loadedB = meta('plugin-b');
+
+    expect(sameMountedPlugin(quick, loadedA), isTrue);
+    expect(sameMountedPlugin(loadedA, quick), isTrue);
+    expect(sameMountedPlugin(loadedA, loadedA), isTrue);
+    expect(
+      sameMountedPlugin(loadedA, loadedB),
+      isFalse,
+      reason: '同包不同 id 不能因 path 相同而互相判为已挂载',
+    );
+    expect(
+      sameMountedPlugin(quick, null),
+      isFalse,
+      reason: '空 id 通配不能把空槽也说成已挂载',
+    );
   });
 
   testWidgets('一包多插件：单一容器、头行无挂载按钮、名称列对齐', (tester) async {

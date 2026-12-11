@@ -79,6 +79,8 @@ REGISTRAR_SOURCE = os.path.join(ROOT, *REGISTRAR_SOURCE_REL.split("/"))
 PRE_FIX_COMMIT = "8088d9ca"
 # 2026-12-06 全库审查 R1/R3 的取材点：审查快照，即这两项修复之前的最后一个版本。
 PRE_REVIEW_FIX_COMMIT = "56eb87a4"
+# 新增的概率性并发/精确交错场景只验证当前实现；不把“旧版每次必红”当作契约。
+SKIP_REVERSE = "SKIP_REVERSE"
 
 COMPILE_SECONDS = 240
 SCENARIO_SECONDS = 25  # 单场景看门狗；正常场景最长约 4 s
@@ -105,6 +107,12 @@ SCENARIOS = (
      PRE_REVIEW_FIX_COMMIT),
     ("rate_change_superseded", "S13", "[R3] 重建在途又换率：旧一轮不发布，按最新目标重建",
      PRE_REVIEW_FIX_COMMIT),
+    ("rate_backoff_retry", "S14", "[N5] 退避中改最新目标，到期自动重试且不忙循环",
+     SKIP_REVERSE),
+    ("concurrent_close_join", "S15", "[N4] 并发 close 只 join 一次，open 可复用线程",
+     SKIP_REVERSE),
+    ("reset_generation", "S16", "[N3] 旧 RESET 的迟到计数不覆盖新会话/新重配",
+     SKIP_REVERSE),
 )
 SANITIZER_TOKENS = ("WARNING: ThreadSanitizer", "ERROR: ThreadSanitizer",
                     "FATAL: ThreadSanitizer", "ERROR: AddressSanitizer", "runtime error:")
@@ -1305,6 +1313,13 @@ public:
     std::atomic<int> replayFailed{0};
     std::atomic<long> reconfigureCalls{0};
     std::atomic<bool> inReconfigure{false};
+    /* N3：允许测试让下一次 replayFailedCount() 返回指定值，制造“旧 RESET
+     * 在释放数据锁后被新重配抢先”的窗口。 */
+    mutable std::atomic<int> nextReplayFailed{-1};
+    mutable std::atomic<int> replayFailedReads{0};
+    mutable std::atomic<int> replayFailedForNextRead{-1};
+    mutable std::atomic<bool> replayReadGate{false};
+    mutable std::atomic<bool> replayReadEntered{false};
 
     bool open(int rate, int channels, size_t) override {
         std::lock_guard<std::mutex> lk(ctl);
@@ -1436,7 +1451,16 @@ public:
 
     int replayTotalCount() const override { return 2; }
     int replayReplayedCount() const override { return 2 - replayFailed.load(); }
-    int replayFailedCount() const override { return replayFailed.load(); }
+    int replayFailedCount() const override {
+        ++replayFailedReads;
+        const int forced = nextReplayFailed.exchange(-1);
+        const int tagged = replayFailedForNextRead.exchange(-1);
+        if (tagged >= 0) {
+            replayReadEntered = true;
+            while (!replayReadGate.load()) std::this_thread::yield();
+        }
+        return forced >= 0 ? forced : (tagged >= 0 ? tagged : replayFailed.load());
+    }
 
 private:
     mutable std::mutex ctl; /* 控制面锁（对应 AuradspEngine::mMutex） */
@@ -2675,6 +2699,129 @@ static int s13() {
     return g_fail;
 }
 
+/* S14（N5）：失败退避不是永久旁通。测试构建把 60s 覆盖为 2s；失败后在窗口
+ * 内把目标从 96k 改成 192k，到期必须用“最新目标”自动重试。另在窗口内重发
+ * 同一目标，验证不会重置失败时刻、也不会忙循环。 */
+static int s14() {
+    Fixture f;
+    check(openFx(f.fx, &f.ret).isOk(), "S14 open");
+    f.fx.command(CommandId::START);
+    f.engine->rejectReconfigure = true;
+    check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+          "S14 first rate target accepted");
+    SessionStateFrame d{};
+    check(spinUntil([&] { return readSessionState(f.fx, &d) &&
+                                      d.state == SessionStateCode::kDegraded; }, 3000),
+          "S14 initial rebuild failed and entered degraded backoff");
+    const long afterFailure = f.engine->reconfigureCalls.load();
+    sleepMs(150);
+    check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk() &&
+              f.fx.setParameter(pCommon(makeCommonEx(2, 192000))).isOk(),
+          "S14 same-rate retry and then a newer 192k target during backoff accepted");
+    sleepMs(600);
+    check(f.engine->reconfigureCalls.load() == afterFailure,
+          "S14 explicit requests inside the window do not immediately rebuild");
+    f.engine->rejectReconfigure = false;
+    check(spinUntil([&] { return f.engine->reconfigureCalls.load() >= afterFailure + 1; }, 6000),
+          "S14 the existing rebuild thread wakes at the backoff deadline");
+    SessionStateFrame done{};
+    check(spinUntil([&] { return readSessionState(f.fx, &done) &&
+                                      done.state == SessionStateCode::kProcessing &&
+                                      done.rate == 192000; }, 5000),
+          "S14 deadline retry uses the latest pending 192k target, not stale 96k");
+    check(f.engine->openRate.load() == 192000, "S14 engine actually rebuilt at 192k");
+    sleepMs(300);
+    check(f.engine->reconfigureCalls.load() == afterFailure + 1,
+          "S14 success does not spin or schedule another immediate rebuild");
+    check(pumpsExpect(f, 0.25f, 0.25f), "S14 data plane remains valid after recovery");
+    check(f.fx.close().isOk() && EventFlag::liveCount() == 0, "S14 closes cleanly");
+    return g_fail;
+}
+
+/* S15（N4）：两个 close 并发落在同一重建线程上，不能双重 join；首个调用者
+ * 完成 join 后另一个安全返回，随后 open 能复用已回收的 std::thread 对象。 */
+static int s15() {
+    for (int round = 0; round < 5; ++round) {
+        Fixture f;
+        check(openFx(f.fx, &f.ret).isOk(), "S15 open before concurrent close");
+        f.engine->reconfigureDelayMs = 100;
+        check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+              "S15 rebuild queued");
+        check(spinUntil([&] { return f.engine->inReconfigure.load(); }, 3000),
+              "S15 rebuild in flight");
+        ::ndk::ScopedAStatus c1, c2;
+        std::thread t1([&] { c1 = f.fx.close(); });
+        std::thread t2([&] { c2 = f.fx.close(); });
+        t1.join();
+        t2.join();
+        /* 先翻到 INIT 的 close 负责回收；后到者走既有 wasInit 分支并返回
+         * EX_ILLEGAL_STATE，但也必须安全完成残留线程 join。 */
+        check((c1.isOk() || isExc(c1, EX_ILLEGAL_STATE)) &&
+                  (c2.isOk() || isExc(c2, EX_ILLEGAL_STATE)),
+              "S15 both concurrent close() calls return without double-join abort");
+        check(!f.engine->isOpen.load(), "S15 engine closed after joins");
+        check(openFx(f.fx, &f.ret).isOk(), "S15 open recreates the rebuild thread after join");
+        f.engine->reconfigureDelayMs = 0;
+        check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+              "S15 reopened session can queue another rebuild");
+        SessionStateFrame reopened{};
+        check(spinUntil([&] { return readSessionState(f.fx, &reopened) &&
+                                          reopened.state == SessionStateCode::kProcessing; },
+                        3000),
+              "S15 rebuilt thread processes the reopened session target");
+        check(f.fx.close().isOk(), "S15 final close joins the recreated thread");
+    }
+    check(EventFlag::liveCount() == 0, "S15 no EventFlag leaks across rounds");
+    return g_fail;
+}
+
+/* S16（N3）：RESET 的 replay_failed 在数据锁内快照；若发布前已有更新的重配，
+ * 旧值不得覆盖新结果。这里用引擎 getter 的一次性返回值区分旧 RESET 与后续
+ * 重配，并用并发 RESET 制造真实的代际交错。 */
+static int s16() {
+    Fixture f;
+    check(openFx(f.fx, &f.ret).isOk(), "S16 open");
+    f.engine->replayFailed = 3;
+    f.engine->nextReplayFailed = 7; /* 下一次 getter 属于首个 RESET。 */
+    check(f.fx.command(CommandId::RESET).isOk(), "S16 first RESET with forced old count");
+    SessionStateFrame st{};
+    check(readSessionState(f.fx, &st) && st.replayFailed == 7,
+          "S16 a current RESET publishes its own count");
+
+    /* 确定性交错：RESET 在数据锁内取到旧值 7 后被挡在 getter 返回处；测试
+     * 持有 HAL mMutex，确保它还没发布。放行并等 RESET 结束后，再执行一次
+     * 当前 RESET（新值 1），最后启动一个迟到发布窗口。为直接验证“旧 RESET
+     * 不能覆盖新重配”，再用第二个被挡住的旧 RESET，在它发布前完成换率。 */
+    f.engine->replayFailed = 1;
+    f.engine->replayFailedForNextRead = 7;
+    f.engine->replayReadGate = false;
+    f.engine->replayReadEntered = false;
+    std::thread staleReset([&] { f.fx.command(CommandId::RESET); });
+    check(spinUntil([&] { return f.engine->replayReadEntered.load(); }, 3000),
+          "S16 stale RESET reached its gated replay-failed snapshot");
+    f.engine->rejectReconfigure = false;
+    check(f.fx.setParameter(pCommon(makeCommonEx(2, 96000))).isOk(),
+          "S16 newer rate rebuild requested while old RESET is paused");
+    /* 重建线程需要 mDataMutex，而旧 RESET 仍在数据锁内的 getter 中；放行后
+     * 它先完成 drain，再由重建取得数据锁并推进 mRebuildGeneration。 */
+    f.engine->replayReadGate = true;
+    staleReset.join();
+    SessionStateFrame rebuilt{};
+    check(spinUntil([&] { return readSessionState(f.fx, &rebuilt) &&
+                                      rebuilt.state == SessionStateCode::kProcessing &&
+                                      rebuilt.rate == 96000; }, 5000),
+          "S16 newer rebuild publishes after the stale RESET");
+    check(rebuilt.replayFailed == 1,
+          "S16 stale RESET did not overwrite the newer rebuild replay count");
+
+    check(f.fx.close().isOk(), "S16 close after stale-reset/rebuild race");
+    check(openFx(f.fx, &f.ret).isOk(), "S16 reopen");
+    check(readSessionState(f.fx, &st) && st.replayFailed == 0,
+          "S16 new session starts with replay_failed=0");
+    check(f.fx.close().isOk() && EventFlag::liveCount() == 0, "S16 final close");
+    return g_fail;
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string name = argc > 1 ? argv[1] : "";
@@ -2695,6 +2842,9 @@ int main(int argc, char** argv) {
             {"rate_change_rebuild", s11},
             {"open_initial_geometry", s12},
             {"rate_change_superseded", s13},
+            {"rate_backoff_retry", s14},
+            {"concurrent_close_join", s15},
+            {"reset_generation", s16},
     };
     for (const auto& entry : table) {
         if (name != entry.name) continue;
@@ -2728,11 +2878,14 @@ def write_text(path, text):
     write_bytes(path, text.encode("utf-8"))
 
 
-def compile_variant(compiler, workdir, tag, source, extra_includes=(), extra_flags=()):
+def compile_variant(compiler, workdir, tag, source, extra_includes=(), extra_flags=(),
+                    backoff_seconds=None):
     host = current_platform()
     exe = os.path.join(workdir, "lock_model_%s%s" % (tag, ".exe" if host == "windows" else ""))
     cmd = [compiler, "-std=c++17", "-O1", "-g", "-Wall", "-Werror", "-pthread"]
     cmd += list(extra_flags)
+    if backoff_seconds is not None:
+        cmd.append("-DAURADSP_RATE_REBUILD_BACKOFF_SECONDS=%d" % backoff_seconds)
     for inc in extra_includes:
         cmd += ["-I", inc]
     cmd += ["-I", os.path.join(workdir, "shim"), "-I", HAL_INCLUDE,
@@ -2825,7 +2978,8 @@ def main():
         write_text(os.path.join(workdir, "driver.cpp"), DRIVER)
 
         # ---- 当前源码：全部场景必须通过 ----
-        exe, build = compile_variant(compiler, workdir, "current", REGISTRAR_SOURCE)
+        exe, build = compile_variant(compiler, workdir, "current", REGISTRAR_SOURCE,
+                                     backoff_seconds=2)
         if build.returncode != 0:
             print("FAIL  编译失败（当前 registrar 源码 + 垫片，rc=%d）：" % build.returncode)
             print((build.stdout + build.stderr).decode("utf-8", "replace")[-4000:])
@@ -2847,7 +3001,7 @@ def main():
         commits = []
         for scenario in SCENARIOS:
             commit = scenario[3] or PRE_FIX_COMMIT
-            if commit not in commits:
+            if commit != SKIP_REVERSE and commit not in commits:
                 commits.append(commit)
         for commit in commits:
             try:
@@ -2864,8 +3018,13 @@ def main():
                 failures.append("反向对照：修复前源码 %s 编译失败" % commit)
             else:
                 for name, sid, title, pre_fix in SCENARIOS:
-                    if (pre_fix or PRE_FIX_COMMIT) != commit:
+                    if pre_fix == SKIP_REVERSE:
                         continue
+                    expected_commit = pre_fix or PRE_FIX_COMMIT
+                    if expected_commit != commit:
+                        continue
+                    # 只有 None 才是“旧版也应通过”的保持性质；其余非 SKIP
+                    # 取材都是判别场景，旧版必须变红。
                     discriminating = pre_fix is not None
                     rc, output = run_scenario(pre_exe, name)
                     if discriminating:
@@ -2929,11 +3088,12 @@ def main():
         for item in failures:
             print("FAIL  " + item)
         return 1
-    nudging = sum(1 for s in SCENARIOS if s[3])
-    keeping = len(SCENARIOS) - nudging
+    nudging = sum(1 for s in SCENARIOS if s[3] and s[3] != SKIP_REVERSE)
+    keeping = sum(1 for s in SCENARIOS if s[3] is None)
     print("ALL PASS：AidlEffectBase 锁模型（当前源码 %d 场景全绿；反向对照 %d 个判别场景变红、"
-          "%d 个保持场景通过；ThreadSanitizer %s）" % (len(SCENARIOS), nudging, keeping,
-                                                  tsan_summary))
+          "%d 个保持场景通过、%d 个仅正向回归；ThreadSanitizer %s）" % (
+              len(SCENARIOS), nudging, keeping, len(SCENARIOS) - nudging - keeping,
+              tsan_summary))
     return 0
 
 

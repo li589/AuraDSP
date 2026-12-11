@@ -17,7 +17,7 @@
 - **git 提交纪律**：提交前 `git status --short` 全量核对；勿按子树 add 而提交信息声明树外文件（曾漏 registrar/include|src/ 靠补提交修复）。
 
 ## AuraDSP Win11 APP（2026-10-09 全链路打通）
-- Flutter SDK：**C:\FreeRulesPrograms\BasicToolkits\flutter**（3.47.7 stable；2026-10-09 自 C:\dev\flutter 迁移，已入用户 PATH，规范文档 §5.1 有环境表）；APP 工程 app/auradsp_app；引擎 DLL 产物 core/desktop/windows/out/Release/auradsp_engine.dll。
+- Flutter SDK：**C:\FreeRulesPrograms\BasicToolkits\Flutter\flutter-3.47.9**（3.47.9 stable；迁移链 C:\dev\flutter → BasicToolkits\flutter（2026-10-09）→ BasicToolkits\Flutter\flutter-3.47.9（2026-12-11），已入用户 PATH，规范文档 §5.1 有环境表）；并存 3.50.3 于 Flutter\flutter-3.50.3（A5 用）；APP 工程 app/auradsp_app；引擎 DLL 产物 core/desktop/windows/out/Release/auradsp_engine.dll。
 - 构建：`flutter build windows --release`（约 40s，analyze 0 error）；产物 build/windows/x64/runner/Release/（exe+DLL 随包，install 链在 windows/CMakeLists.txt，DLL 路径三级向上 `../../../core/...`）。
 - 引擎 handle 独占音频 isolate（lib/engine/audio_isolate.dart，WASAPI shared 轮询推）；UI 不触 RT 路径；viz 经 ValueNotifier 30fps。
 - **viz 频谱三连坑（2026-10-09 定位）**：① emit_viz 只在发射时写环形历史 → 每两块丢一块产生梳状混叠假峰（已拆 viz_write 每块写 + emit 只做 FFT）；② FFT 1024@48k 分辨率 46.9Hz，20-50Hz 对数带分不到 bin → 提到 4096；③ 直流/块不连续经汉宁窗泄漏进最低带 → FFT 前去均值。烟囱测试必须用相位连续信号（复用 240 帧块缓冲会产生 0.2 级直流假象）。

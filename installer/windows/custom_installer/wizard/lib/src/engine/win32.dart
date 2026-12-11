@@ -65,13 +65,95 @@ typedef ProtectedDirectoryInspector = ProtectedDirectoryAttributes Function(
   String path,
 );
 
+/// SDDL 是序列化格式：同一份 ACL 在不同 Windows 版本上可能写成 FA 或
+/// 0x1f01ff、OICI 或 OICIID、SY/BA 或原始 SID。精确字符串比较会在真机上
+/// 误判为 untrusted。这里按语义解析：owner 必须是 SYSTEM / Administrators，
+/// DACL 必须受保护（P）、恰好两条 FILE_ALL_ACCESS 允许 ACE 分别给
+/// SYSTEM 与 Administrators，且不含任何额外/继承 ACE。
+bool _isTrustedSecurityId(String sid) {
+  final v = sid.trim().toUpperCase();
+  return v == 'SY' ||
+      v == 'S-1-5-18' ||
+      v == 'BA' ||
+      v == 'S-1-5-32-544';
+}
+
+bool _isSystemSid(String sid) {
+  final v = sid.trim().toUpperCase();
+  return v == 'SY' || v == 'S-1-5-18';
+}
+
+bool _isAdminSid(String sid) {
+  final v = sid.trim().toUpperCase();
+  return v == 'BA' || v == 'S-1-5-32-544';
+}
+
+bool _isFullAccess(String rights) {
+  final r = rights.trim().toUpperCase();
+  if (r == 'FA') return true;
+  final digits = r.startsWith('0X') ? r.substring(2) : r;
+  return int.tryParse(digits, radix: 16) == 0x1F01FF;
+}
+
+bool _isAllowedInheritanceFlags(String flags) {
+  final value = flags.trim().toUpperCase();
+  var i = 0;
+  while (i < value.length) {
+    if (value.startsWith('OI', i) ||
+        value.startsWith('CI', i) ||
+        value.startsWith('ID', i)) {
+      i += 2;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+bool _hasTrustedProtectedAcl(String sddl) {
+  final dIndex = sddl.indexOf('D:');
+  if (dIndex < 0) return false;
+  final owner = sddl.substring(sddl.indexOf('O:') + 2, dIndex);
+  if (!_isTrustedSecurityId(owner)) return false;
+
+  var dacl = sddl.substring(dIndex + 2);
+  final sIndex = dacl.indexOf('S:');
+  if (sIndex >= 0) dacl = dacl.substring(0, sIndex);
+  if (!dacl.startsWith('P')) return false; // protected DACL
+  dacl = dacl.substring(1);
+  while (dacl.startsWith('AI') || dacl.startsWith('AR')) {
+    dacl = dacl.substring(2);
+  }
+  // No content outside the ACEs is permitted.
+  if (dacl.replaceAll(RegExp(r'\([^)]*\)'), '').trim().isNotEmpty) return false;
+
+  final aceMatches = RegExp(r'\(([^)]*)\)').allMatches(dacl);
+  if (aceMatches.length != 2) return false;
+  var sawSystem = false;
+  var sawAdmin = false;
+  for (final match in aceMatches) {
+    final fields = match.group(1)!.split(';');
+    if (fields.length < 6) return false;
+    if (fields[0].trim().toUpperCase() != 'A') return false;
+    if (!_isAllowedInheritanceFlags(fields[1])) return false;
+    if (!_isFullAccess(fields[2])) return false;
+    if (fields[3].trim().isNotEmpty || fields[4].trim().isNotEmpty) return false;
+    final trustee = fields[5].trim().toUpperCase();
+    if (_isSystemSid(trustee)) {
+      sawSystem = true;
+    } else if (_isAdminSid(trustee)) {
+      sawAdmin = true;
+    } else {
+      return false;
+    }
+  }
+  return sawSystem && sawAdmin;
+}
+
 bool hasProtectedDirectorySecurity(ProtectedDirectoryAttributes value) {
-  const system = 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)';
-  const administrators = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)';
   return value.isDirectory &&
       !value.isReparsePoint &&
-      (value.securityDescriptor == system ||
-          value.securityDescriptor == administrators);
+      _hasTrustedProtectedAcl(value.securityDescriptor);
 }
 
 final _kernel32 = DynamicLibrary.open('kernel32.dll');

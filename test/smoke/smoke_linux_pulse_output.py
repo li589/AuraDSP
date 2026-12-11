@@ -64,7 +64,7 @@ def load_null_sink():
         r = subprocess.run(
             ["pactl", "load-module", "module-null-sink",
              f"sink_name={SINK_NAME}"],
-            capture_output=True, text=True, timeout=15)
+            capture_output=True, text=True, errors="replace", timeout=15)
     except Exception:
         return None
     if r.returncode != 0 or not r.stdout.strip():
@@ -75,7 +75,7 @@ def load_null_sink():
 def unload_module(module_id):
     try:
         subprocess.run(["pactl", "unload-module", module_id],
-                       capture_output=True, text=True, timeout=15)
+                       capture_output=True, text=True, errors="replace", timeout=15)
     except Exception:
         pass
 

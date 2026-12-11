@@ -32,7 +32,8 @@ class HandoverResult {
   final String reason;
 
   @override
-  String toString() => ok ? 'HandoverResult.ok' : 'HandoverResult.failed($reason)';
+  String toString() =>
+      ok ? 'HandoverResult.ok' : 'HandoverResult.failed($reason)';
 }
 
 /// 执行「停旧后端」这一步，并按结果决定是否回滚。
@@ -65,3 +66,16 @@ HandoverResult runHandover({
     return HandoverResult.failed('$e');
   }
 }
+
+/// VAIO 自愈重试是否应推迟到用户显式切换。
+///
+/// 启动失败后通常已经恢复 WASAPI。若 5s 重试仍走完整交接，就会每轮先停掉
+/// 正在出声的 WASAPI、失败后再恢复，造成周期性断音；而跳过停旧直接起 VAIO
+/// 又可能在新桥启动成功时形成两路同时出声。因此：
+///   * WASAPI 仍在跑：自动重试不执行，等用户显式请求（那才是切换意图）；
+///   * WASAPI 没跑（恢复也失败）：可以继续自动重试，此时没有可被打断的旧输出；
+///   * 非自动（用户显式启动）：永远走正常停旧交接。
+bool shouldDeferVaioAutoRetry({
+  required bool automaticRetry,
+  required bool wasapiRunning,
+}) => automaticRetry && wasapiRunning;

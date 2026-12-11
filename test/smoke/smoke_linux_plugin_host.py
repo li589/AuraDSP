@@ -234,7 +234,7 @@ def run_chain(lib, plug_dir, mode):
         check(st.get("remoteMode") is True,
               "[remote] status remoteMode=true（确实走了隔离宿主）")
         hosts = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x64"],
-                               capture_output=True, text=True).stdout.strip()
+                               capture_output=True, text=True, errors="replace").stdout.strip()
         check(hosts.isdigit() and int(hosts) >= 1,
               f"[remote] plugin_host_x64 进程在位（{hosts}）")
     rc = lib.auradsp_plugin_slot_set_bypass(H, 0, 0)
@@ -265,7 +265,7 @@ def run_bundle_scan(lib, tmp, cc):
             [cc, *args, "-shared", "-fPIC", "-O2",
              "-I", os.path.join(ROOT, "vendor", "plugin-api"),
              os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-            capture_output=True, text=True)
+            capture_output=True, text=True, errors="replace")
         return r.returncode == 0
 
     bdir = os.path.join(tmp, "bundles")
@@ -329,7 +329,7 @@ def run_bundle_scan(lib, tmp, cc):
 
 def _tree_names(witness, env):
     try:
-        r = subprocess.run([witness], capture_output=True, text=True,
+        r = subprocess.run([witness], capture_output=True, text=True, errors="replace",
                            timeout=10, env=env)
         if r.returncode != 0:
             return None
@@ -399,7 +399,7 @@ def run_editor_chain(lib, tmp, cc, cxx):
               "-l:libX11.so.6"], "VST2 探针"),
         ]
         for cmd, what in builds:
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
             if r.returncode != 0:
                 print(f"  SKIP [editor] 节：{what}编译失败"
                       f"（{r.stderr.strip()[:120]}）")
@@ -409,7 +409,7 @@ def run_editor_chain(lib, tmp, cc, cxx):
             [cc, "-O2", "-I", TEST_DIR,
              os.path.join(TEST_DIR, "smoke", "x11_tree_check.c"),
              "-o", witness, "-l:libX11.so.6"],
-            capture_output=True, text=True)
+            capture_output=True, text=True, errors="replace")
         if r.returncode != 0 or _tree_names(witness, env) is None:
             print("  SKIP [editor] 节：见证工具不可用或显示不可达")
             return
@@ -534,7 +534,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         r = subprocess.run([cxx, *args, "-shared", "-fPIC", "-O2",
                             "-std=c++17", "-D__cdecl=", "-I", inc,
                             fixture, "-o", out],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
         return r.returncode == 0 and os.path.isfile(out)
 
     p64 = os.path.join(vdir, "Vst2Gain64.so")
@@ -544,7 +544,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     r = subprocess.run([cc, "-shared", "-fPIC", "-O2", "-I", inc,
                         os.path.join(TEST_DIR, "smoke", "probe_gain.c"),
                         "-o", os.path.join(vdir, "libdecoy.so")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     check(r.returncode == 0, "[vst2] 诱饵 .so 编译成功")
     p32 = os.path.join(vdir, "Vst2Gain32.so")
     have32 = build_vst2(["-m32"], p32)
@@ -555,7 +555,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         hello = os.path.join(tmp, "hello32_vst2")
         r = subprocess.run([cc, "-m32", "-xc", "-", "-o", hello],
                            input="int main(){return 42;}",
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
             try:
                 ia32_exec = subprocess.run(
@@ -763,7 +763,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         check(st.get("remoteMode") is True,
               "[vst2-x86] status remoteMode=true（确实走了隔离宿主）")
         n86 = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x86"],
-                             capture_output=True, text=True).stdout.strip()
+                             capture_output=True, text=True, errors="replace").stdout.strip()
         check(n86.isdigit() and int(n86) >= 1,
               f"[vst2-x86] plugin_host_x86 进程在位（{n86}）")
         lib.auradsp_plugin_slot_set_bypass(H, 0, 0)
@@ -795,7 +795,7 @@ def run_vst3_chain(lib, tmp, cxx):
         [cxx, "-shared", "-fPIC", "-O2", "-std=c++17",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_vst3.cpp"), "-o", out],
-        capture_output=True, text=True)
+        capture_output=True, text=True, errors="replace")
     check(r.returncode == 0 and os.path.isfile(out),
           "[vst3] 探针编译成功" +
           ("" if r.returncode == 0 else f"（{r.stderr.strip()[:160]}）"))
@@ -878,7 +878,7 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
     def build(args, out):
         r = subprocess.run([cc, *args, "-shared", "-fPIC", "-O2",
                             "-I", inc, src, "-o", out],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
         return r.returncode == 0
 
     p64 = os.path.join(ddir, "probe64.clap")
@@ -894,7 +894,7 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
             return False
         r = subprocess.run([cxx, *args, "-shared", "-fPIC", "-O2",
                             "-std=c++17", "-I", inc, vst3_src, "-o", out],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
         return r.returncode == 0 and os.path.isfile(out)
 
     v64 = os.path.join(ddir, "probe64.vst3")
@@ -915,7 +915,7 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
         hello = os.path.join(tmp, "hello32")
         r = subprocess.run([cc, "-m32", "-xc", "-", "-o", hello],
                            input="int main(){return 42;}",
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
             try:
                 ia32_exec = subprocess.run(
@@ -1065,7 +1065,7 @@ def run_x86_bridge(lib, lib_path, cc):
         [cc, "-m32", "-shared", "-fPIC", "-O2",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-        capture_output=True, text=True)
+        capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         print("  SKIP x86 桥活体半：-m32 编译不可用（缺 multilib）")
         return
@@ -1088,7 +1088,7 @@ def run_x86_bridge(lib, lib_path, cc):
         st = json.loads(sbuf.value.decode())
         check(st.get("remoteMode") is True, "[x86] status remoteMode=true")
         n86 = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x86"],
-                             capture_output=True, text=True).stdout.strip()
+                             capture_output=True, text=True, errors="replace").stdout.strip()
         check(n86.isdigit() and int(n86) >= 1,
               f"[x86] plugin_host_x86 进程在位（{n86}，路由命中桥宿主）")
         assert lib.auradsp_plugin_slot_set_bypass(H, 0, 0) == 1
@@ -1127,7 +1127,7 @@ def live_chain():
         [cc, "-shared", "-fPIC", "-O2",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-        capture_output=True, text=True)
+        capture_output=True, text=True, errors="replace")
     check(r.returncode == 0 and os.path.isfile(out),
           "门禁 CLAP 资产编译成功" +
           ("" if r.returncode == 0 else f"（{r.stderr.strip()[:160]}）"))

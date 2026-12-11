@@ -157,7 +157,7 @@ def build_probe(cc, src_name, out_path):
     inc = os.path.join(ROOT, "vendor", "plugin-api")
     r = subprocess.run([cc, "-shared", "-fPIC", "-O2", "-I", inc,
                         src, "-o", out_path],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     return r.returncode == 0
 
 
@@ -166,7 +166,7 @@ def build_probe_cpp(cxx, src_name, out_path):
     inc = os.path.join(ROOT, "vendor", "plugin-api")
     r = subprocess.run([cxx, "-shared", "-fPIC", "-O2", "-I", inc,
                         src, "-o", out_path],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     return r.returncode == 0
 
 
@@ -370,7 +370,7 @@ def live_remote_loadfail():
         r = subprocess.run(
             [sys.executable, os.path.abspath(__file__),
              "--child-remote-loadfail"],
-            capture_output=True, text=True, timeout=120, env=env)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env={**env, "PYTHONIOENCODING": "utf-8"})
     except subprocess.TimeoutExpired:
         check(False, "[remote-load] 子进程超时")
         return
@@ -477,7 +477,7 @@ def live_remote_crash():
         r = subprocess.run(
             [sys.executable, os.path.abspath(__file__),
              "--child-remote-crash"],
-            capture_output=True, text=True, timeout=120, env=env)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env={**env, "PYTHONIOENCODING": "utf-8"})
     except subprocess.TimeoutExpired:
         check(False, "[remote] 子进程超时（宿主崩溃疑似拖死引擎进程）")
         return

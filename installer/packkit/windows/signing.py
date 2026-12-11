@@ -166,8 +166,84 @@ def check_driver_payload_signed(dest: Path, *, warn_only: bool) -> None:
         log(f"驱动签名门通过: {cat.name} 签名者 {signer_thumb[:8]}…")
 
 
+def resolve_signature_mode(args) -> str:
+    """解析签名模式：test / production / unsigned。"""
+    raw = getattr(args, "signature_mode", None)
+    if raw is not None and isinstance(raw, str) and raw:
+        mode = raw.lower()
+    elif getattr(args, "sign", False):
+        mode = "production"  # 兼容旧 --sign 入口
+    else:
+        mode = "unsigned"
+    if mode not in {"test", "production", "unsigned"}:
+        raise die("签名模式必须是 test、production 或 unsigned")
+    return mode
+
+
+def _test_cert_thumbprint() -> str:
+    """创建/复用当前用户的本机测试代码签名证书，只返回指纹。"""
+    if os.name != "nt":
+        raise die("测试签名只能在 Windows 上执行")
+    ps = (
+        "$c = Get-ChildItem Cert:\\CurrentUser\\My | "
+        "Where-Object { $_.Subject -eq 'CN=AuraDSP Test Signing' -and "
+        "$_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | "
+        "Sort-Object NotAfter -Descending | Select-Object -First 1; "
+        "if (-not $c) { $c = New-SelfSignedCertificate -Type CodeSigningCert "
+        "-Subject 'CN=AuraDSP Test Signing' "
+        "-CertStoreLocation Cert:\\CurrentUser\\My "
+        "-NotAfter (Get-Date).AddYears(2) }; "
+        "Write-Output $c.Thumbprint"
+    )
+    r = _run_ps(ps)
+    out = (r.stdout or "").strip()
+    if r.returncode != 0 or not out:
+        raise die("无法创建或读取本机测试签名证书")
+    thumb = out.splitlines()[0].strip().replace(" ", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", thumb):
+        raise die("本机测试证书返回了无效 thumbprint")
+    return thumb.upper()
+
+
+def export_test_certificate(args, dest: Path) -> None:
+    """导出测试证书公钥，绝不导出私钥。"""
+    if resolve_signature_mode(args) != "test":
+        return
+    if os.name != "nt":
+        raise die("测试签名证书只能在 Windows 上导出")
+    thumb = resolve_signer_thumbprint(args)
+    ps_dest = str(dest).replace("'", "''")
+    ps = (
+        "$c = Get-ChildItem Cert:\\CurrentUser\\My\\" + thumb + "; "
+        f"Export-Certificate -Cert $c -FilePath '{ps_dest}' -Type CERT | Out-Null"
+    )
+    r = _run_ps(ps)
+    if r.returncode != 0 or not dest.is_file():
+        raise die(f"无法导出测试签名证书: {dest}")
+
+
+def _resolve_signtool(raw: str) -> str:
+    """解析 signtool.exe；支持未加入 PATH 的 Windows SDK 安装。"""
+    found = shutil.which(raw)
+    if found:
+        return found
+    candidate = Path(raw)
+    if candidate.is_file():
+        return str(candidate)
+    root = Path(r"C:\\Program Files (x86)\\Windows Kits")
+    matches = sorted(root.glob("10/bin/*/x64/signtool.exe")) if root.is_dir() else []
+    if matches:
+        return str(matches[-1])
+    raise die(f"找不到 signtool.exe: {raw}")
+
+
 def resolve_signer_thumbprint(args) -> str:
     """解析构建期发布者 pin；PFX 与显式 thumbprint 使用同一真相源。"""
+    mode = resolve_signature_mode(args)
+    if mode == "unsigned":
+        return ""
+    if mode == "test":
+        return _test_cert_thumbprint()
     thumb = (getattr(args, "cert_thumbprint", "")
              or os.environ.get("AURADSP_CERT_THUMBPRINT", ""))
     pfx = os.environ.get("AURADSP_SIGN_PFX", "")
@@ -194,29 +270,30 @@ def resolve_signer_thumbprint(args) -> str:
 
 
 def sign_file(args, path: Path) -> None:
-    """可选产物签名：证书未配置时跳过（不阻断打包）。"""
-    if not args.sign:
+    """按显式签名模式签名产物；正式模式缺凭据直接失败。"""
+    mode = resolve_signature_mode(args)
+    if mode == "unsigned":
         return
     if os.name != "nt":
-        log(f"sign: 非 Windows 平台跳过 {path.name}（钩子仅在 Windows 生效）")
-        return
+        raise die(f"{mode} 签名只能在 Windows 上执行")
     thumb = resolve_signer_thumbprint(args)
     explicit_thumb = (getattr(args, "cert_thumbprint", "")
                       or os.environ.get("AURADSP_CERT_THUMBPRINT", ""))
     pfx = os.environ.get("AURADSP_SIGN_PFX", "")
     if not thumb and not pfx:
-        log(f"sign: 未配置证书（--cert-thumbprint 或 AURADSP_SIGN_PFX），"
-            f"跳过 {path.name}")
-        return
-    cmd = [args.signtool, "sign", "/fd", "SHA256", "/tr",
-           "http://timestamp.digicert.com", "/td", "SHA256"]
-    if explicit_thumb:
+        raise die(f"{mode} 签名未配置证书（--cert-thumbprint 或 AURADSP_SIGN_PFX）")
+    signtool = _resolve_signtool(getattr(args, "signtool", "signtool.exe"))
+    cmd = [signtool, "sign", "/fd", "SHA256"]
+    if mode == "production":
+        cmd += ["/tr", "http://timestamp.digicert.com", "/td", "SHA256"]
+    if explicit_thumb or mode == "test":
         cmd += ["/sha1", thumb]
     else:
         cmd += ["/f", pfx, "/p", os.environ.get("AURADSP_SIGN_PASS", "")]
     cmd.append(str(path))
-    log(f"sign: {path.name}")
+    log(f"sign[{mode}]: {path.name}")
     try:
         subprocess.run(cmd, check=True)
-    except subprocess.CalledProcessError as e:
-        raise die(f"signtool 签名失败（rc={e.returncode}）: {path.name}")
+    except (OSError, subprocess.CalledProcessError) as e:
+        rc = getattr(e, "returncode", "spawn")
+        raise die(f"signtool 签名失败（rc={rc}）: {path.name}")

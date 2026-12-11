@@ -130,7 +130,7 @@ feature/linux  ──(Linux 代码，验证通过)──▶  dev  ──(dev 验
 |---|---|---|
 | `smoke_linux_source_table.py` | **已重校**（初版模型过期） | Linux 源表闭包（**从 CMake 派生**，134 文件）+ 66 个可达本地头：守卫感知 Win32 头零泄漏、插件子系统默认 ON、`jamesdsp.c` 排除、`-include stdint.h`、`--version-script`、`.map` 与 `.def` 同源 |
 | `abi_consistency.py`（扩展） | **已落地**（S4） | Linux version script（`.map` global）符号集 == `engine/auradsp_engine.def` 的 56 符号（双向比对） |
-| `smoke_audio_modes_linux.py` | **2026-11-20 补件** | Linux 三模式 id 均能由 `composeMode(os:'linux')` 产出且不落 Windows id；`normalize` 对 Windows id 回落；设置页按 `PlatformProfile.isLinux` 门控，Linux 卡只含 system/virtual/driver |
+| `smoke_audio_modes_linux.py` | **2026-11-20 补件；2026-12-09 按 D-5 两模式修订重校** | Linux 模式 id 均能由 `composeMode(os:'linux')` 产出且不落 Windows id；`normalize` 对 Windows id 回落；设置页按 `PlatformProfile.isLinux` 门控。**口径随 D-5 两模式修订（见 §7）更新：Linux 模式集 = `virtual`/`driver`、默认 `virtual`，`system` 已取消**（现行口径见脚本 `LINUX_IDS`） |
 | `smoke_linux_plugin_ui.py` | **2026-11-20 补件（原口径作废，按现行边界重写）** | Linux 插件能力边界：目录区可见性由 `PluginHostPort` 能力把关而非硬编码平台；Linux 目录发现已恢复且经 `discoverFrom` 过滤；**D-7 仍成立的一半**：不导出自身 LV2/CLAP |
 
 > **初版 `smoke_linux_source_table.py` 是假绿**（2026-11-20 实测）：它按 D-7
@@ -183,3 +183,4 @@ feature/linux  ──(Linux 代码，验证通过)──▶  dev  ──(dev 验
 | 2026-11-02 | **D-7 的「隐藏 Linux 插件目录 UI」被后续立项取代**：Linux 插件宿主转正为进程内（`AURADSP_ENABLE_PLUGINS` 默认 ON、`supportsPlugins` 放开 Linux、插件目录区恢复展示）。§2 D-7 原文**按当日裁定保留不改**，但 §4.2 对应代价与 §4.3 对应门禁口径**已不成立**，按现行边界重写 | 《Linux插件宿主实施方案-2026-11-02》（owner 2026-11-02 立项，已执行） |
 | 2026-11-20 | **§4.3 四条门禁逐条复核并补件**：门禁 1 重校（模型过期导致假绿）、门禁 2 确认已落地、门禁 3 与门禁 4 补建（门禁 4 原口径作废、按现行边界重写）。三条新增/重校门禁均带反向自检 | 本轮实测取证，见各门禁脚本头注与《未决问题登记-2026-11-13.md》 |
 | 2026-12-09 | **D-5 三模式修订为两模式**：取消 `system` 模式（全局音效器无「不接任何输入」的空档），Linux 模式集 = `virtual`/`driver`、默认 `virtual`，不做旧配置兼容（未发布、无存量用户，`normalize` 归一即处理）；测试源改走当下选择（用户源优先仲裁，停止后采集自动恢复）；后端选择（PulseAudio/ALSA 专家）保留不动——同为两模式的输出与采集专家路径；系统模式专属代码抽出停放于 `app/auradsp_app/parked/linux_system_mode/`，不接线 | 业主裁定 2026-12-09，见《Linux系统模式取消与代码抽出计划-2026-12-09》（`docs/20-执行/`）；未来本机播放按登记项 LNX-PLAYER-1 三端统一立项 |
+| 2026-12-11 | **§4.3 门禁表订正**：`smoke_audio_modes_linux.py` 行原写「三模式 / system、virtual、driver」，已被上条 2026-12-09 的 D-5 两模式修订推翻，与已改的门禁脚本口径不一致；本表按现行口径订正，**§2 D-7 原文按当日裁定保留不改** | 《未完问题盘点与闭合报告-2026-12-09》十三轮附记（2026-12-11）；现行口径见 `test/smoke/smoke_audio_modes_linux.py` 的 `LINUX_IDS` |

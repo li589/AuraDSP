@@ -64,7 +64,12 @@ static constexpr int32_t kEngineMaxRate = 192000;
 /* 换率重建失败后的退避窗口（计划书 §4.4 T5 / §4.7 "重建失败"）。同一目标率在
  * 窗口内不再重试：反复失败的重建只会延长旁通、放大断音，且 create 失败多为
  * OOM/资源类，立刻重试几乎必然再失败。 */
-static constexpr auto kRateRebuildBackoff = std::chrono::seconds(60);
+#ifndef AURADSP_RATE_REBUILD_BACKOFF_SECONDS
+#define AURADSP_RATE_REBUILD_BACKOFF_SECONDS 60
+#endif
+/* 主机锁模型可用编译期覆盖缩短等待；正式 Android 构建不定义该宏，恒为 60s。 */
+static constexpr auto kRateRebuildBackoff =
+        std::chrono::seconds(AURADSP_RATE_REBUILD_BACKOFF_SECONDS);
 /* 重建线程下手前的"等一个块"上界（§4.4 T1→T2）。有音频流动时一个块就结束等待
  * （几毫秒）；没有音频流动时到点就继续——这段等待只会推迟重建，不会推迟任何
  * 正在播的声音（此刻队列是空的）。 */
@@ -121,6 +126,12 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
 ::ndk::ScopedAStatus AidlEffectBase::open(const Parameter::Common& common,
                                           const std::optional<Parameter::Specific>& specific,
                                           OpenEffectReturn* ret) {
+    /* 与 stopRebuildThread 的整个 join 临界段互斥，确保这里检查/复用的
+     * mRebuildThread 不会被另一个线程同时 join。锁序 lifecycle → mMutex；
+     * stop 持 lifecycle 时不取 mMutex（join 由重建线程自行取），不成环。
+     * 检查完即释放 lifecycle：初始 specific 下发窗口仍由 mOpening 防护，
+     * 不能让并发 open 被这次慢调用串行化（S12 要求立即拒绝）。 */
+    std::unique_lock rebuildLife(mRebuildLifecycleMutex);
     std::unique_lock ul(mMutex);
     if (mState != State::INIT) {
         ALOGW("%s open: already open, state=%d", mName.c_str(), static_cast<int>(mState.load()));
@@ -147,6 +158,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             return ::ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
         }
     }
+    rebuildLife.unlock();
     using ::aidl::android::media::audio::common::PcmType;
     if (common.input.base.format.pcm != PcmType::FLOAT_32_BIT ||
         common.output.base.format.pcm != PcmType::FLOAT_32_BIT) {
@@ -257,6 +269,8 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
      * 都以它为准，不再每块从 mCommon 的 channelMask 现算。 */
     mChannels = inCh;
     mOpenedRate = rate;
+    ++mSessionGeneration;
+    /* mRebuildGeneration 跨会话保持单调；旧 RESET 另由 sessionGen 拒绝。 */
     /* P2：新会话从"不旁通"开始，换率退避与重放计数一并清零（会话级状态）。
      * 重建线程不在这里创建——open 只把上一次 close 遗留的退出标志复位。 */
     mBypass.store(false, std::memory_order_release);
@@ -269,6 +283,7 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         mRebuildExit = false;
         mRebuildRequested = false;
         mRebuildRequestRate = 0;
+        mRebuildNotBefore = {};
     }
     mBypassBlocks.store(0, std::memory_order_relaxed);
     /* 上一个会话若在 open 的放锁窗口里被打断（R1），两个窗口标志在这里归位。 */
@@ -415,6 +430,8 @@ void AidlEffectBase::releaseResourcesLocked() {
     mSessionReason = SessionReasonCode::kNone;
     mOpenedRate = 0;
     mModeIntent = 0;
+    /* 使本会话所有在途 RESET 的发布令牌失效；下一次 open 还会再取一个新代。 */
+    ++mSessionGeneration;
     /* P2 会话级状态一并归位：旁通、待定率、重放计数、失败退避。 */
     mBypass.store(false, std::memory_order_release);
     mPendingRate = 0;
@@ -455,6 +472,8 @@ void AidlEffectBase::requestRebuildLocked(int32_t rate) {
         std::lock_guard rl(mRebuildMutex);
         mRebuildRequested = true;
         mRebuildRequestRate = rate;
+        /* 显式的新目标/退避到期重试立即唤醒；旧的失败定时不得再压过它。 */
+        mRebuildNotBefore = {};
         if (!mRebuildThread.joinable()) {
             mRebuildThread = std::thread(&AidlEffectBase::rebuildLoop, this);
         }
@@ -463,15 +482,19 @@ void AidlEffectBase::requestRebuildLocked(int32_t rate) {
 }
 
 void AidlEffectBase::stopRebuildThread() {
+    /* 只允许一个调用者对同一个 std::thread 执行 join；其他 close/destructor
+     * 在生命周期锁上等待，直到 join 完成后看到不可 join 的线程对象并直接返回。
+     * 这里不持 mMutex：重建线程发布结果时要取它（持锁 join ＝ 2026-10-08 那类
+     * 死锁的翻版）。正在 reconfigure 里的那一条会跑完再退出，close 因此最多等
+     * 一次重建的时长。 */
+    std::lock_guard life(mRebuildLifecycleMutex);
     {
         std::lock_guard rl(mRebuildMutex);
         mRebuildExit = true;
         mRebuildRequested = false;
+        mRebuildNotBefore = {};
     }
     mRebuildCv.notify_all();
-    /* join 不持 mMutex：重建线程发布结果时要取它（持锁 join ＝ 2026-10-08 那类
-     * 死锁的翻版）。正在 reconfigure 里的那一条会跑完再退出，close 因此最多等
-     * 一次重建的时长。 */
     if (mRebuildThread.joinable()) mRebuildThread.join();
 }
 
@@ -481,10 +504,38 @@ void AidlEffectBase::rebuildLoop() {
         int32_t rate = 0;
         {
             std::unique_lock l(mRebuildMutex);
-            mRebuildCv.wait(l, [&] { return mRebuildExit || mRebuildRequested; });
+            auto ready = [&] {
+                return mRebuildExit || mRebuildRequested ||
+                       (mRebuildNotBefore != std::chrono::steady_clock::time_point{} &&
+                        std::chrono::steady_clock::now() >= mRebuildNotBefore);
+            };
+            while (!ready()) {
+                const auto until = mRebuildNotBefore;
+                if (until == std::chrono::steady_clock::time_point{}) {
+                    mRebuildCv.wait(l, ready);
+                } else {
+                    /* 到期必须真的醒来；若等待期间截止时间被改晚，循环按新值
+                     * 继续等，绝不把旧 deadline 当成重试许可。 */
+                    mRebuildCv.wait_until(l, until, ready);
+                }
+            }
             if (mRebuildExit) return;
-            rate = mRebuildRequestRate;
-            mRebuildRequested = false;
+            if (mRebuildRequested) {
+                rate = mRebuildRequestRate;
+                mRebuildRequested = false;
+                /* 不在这里清 mRebuildNotBefore：退避分支可能已为“被顶替后的
+                 * 最新目标”安排到期重试。只有 requestRebuildLocked 的显式
+                 * 新目标请求会主动清除旧定时。 */
+            } else {
+                /* 退避到期：不能直接用失败那一轮的局部 rate。释放重建锁后在
+                 * mMutex 下取最新 mPendingRate，期间到达的新目标会通过
+                 * requested/换代让本轮结果按既有 R3 规则作废。 */
+                mRebuildNotBefore = {};
+                l.unlock();
+                std::lock_guard lg(mMutex);
+                if (mState == State::INIT || mClosing || mPendingRate == 0) continue;
+                rate = mPendingRate;
+            }
         }
         /* 等一个块（计划书 §4.4 T1→T2 的窗口）：先让音频真正进入旁通——旁通是
          * 原子的，但"在途的块"可能已经读过旧标志。用块计数做有界等待（无音频流动
@@ -506,8 +557,10 @@ void AidlEffectBase::rebuildLoop() {
             if (mRebuildExit) return;
         }
         bool ok = false;
+        uint64_t rebuildGen = 0;
         {
             std::lock_guard data(mDataMutex);
+            rebuildGen = mRebuildGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
             ok = mEngine->reconfigure(static_cast<int>(rate));
         }
         const int replayFailed = mEngine->replayFailedCount();
@@ -523,15 +576,25 @@ void AidlEffectBase::rebuildLoop() {
             superseded = mPendingRate != rate;
             latestRate = mPendingRate;
             if (superseded) {
-                /* 保持旁通，不动状态与退避记录：下一轮按最新目标重建。 */
+                /* 保持旁通，不动状态与退避记录：下一轮按最新目标重建。
+                 * 若最新目标是在退避窗口内改的，既有 mRebuildNotBefore 必须
+                 * 保留，不能因本轮结束而丢掉到期自动重试。 */
                 mBypass.store(true, std::memory_order_release);
             } else if (ok) {
-                mReplayFailed = replayFailed;
+                /* RESET 可能在本轮 reconfigure 后、发布前插入并产生更新的重放
+                 * 结果；此时不要用本轮计数覆盖它。速率/旁通仍属于当前目标。 */
+                if (mRebuildGeneration.load(std::memory_order_acquire) == rebuildGen) {
+                    mReplayFailed = replayFailed;
+                }
                 mOpenedRate = rate;
                 mPendingRate = 0;
                 mRateFailRate = 0;
                 mSessionState = SessionStateCode::kProcessing;
                 mSessionReason = SessionReasonCode::kNone;
+                {
+                    std::lock_guard rl(mRebuildMutex);
+                    mRebuildNotBefore = {};
+                }
                 /* 最后一步才清旁通：所有发布字段先就位，音频线程看到"不旁通"时
                  * 读到的一定是新的率与几何。 */
                 mBypass.store(false, std::memory_order_release);
@@ -542,6 +605,13 @@ void AidlEffectBase::rebuildLoop() {
                 mSessionReason = SessionReasonCode::kEngineReject;
                 mRateFailRate = rate;
                 mRateFailUntil = std::chrono::steady_clock::now() + kRateRebuildBackoff;
+                /* 让既有线程在退避到期自动重试；不能留成“回到 cv 无限等待”。
+                 * 不另起定时器/线程，也不重置固定的 mRateFailUntil。 */
+                {
+                    std::lock_guard rl(mRebuildMutex);
+                    if (!mRebuildExit) mRebuildNotBefore = mRateFailUntil;
+                }
+                mRebuildCv.notify_all();
             }
             /* R5：本轮没有发布新实例（被更新请求顶替、或重建失败）时，缓存帧
              * 属于上一代处理状态——失效，避免降级/旁通期间旧频谱被轮询复活。
@@ -598,9 +668,13 @@ void AidlEffectBase::rebuildLoop() {
         }
         case CommandId::RESET: {
             std::shared_ptr<DataMQ> inputMQ;
+            /* 在首次状态检查的同一把 mMutex 下捕获会话代际；不能等慢 reset
+             * 结束后再取，否则 close/open 已完成时会把新会话误认成自己的。 */
+            uint64_t sessionGen = 0;
             {
                 std::lock_guard lg(mMutex);
                 if (mState == State::INIT) break;
+                sessionGen = mSessionGeneration.load(std::memory_order_acquire);
                 /* 先置 IDLE：工作线程不再进入新的块；在途的那一个块由下面的
                  * mDataMutex 等完。事件唤醒放在放开 mMutex 之前——EventFlag 的
                  * 增删受 mMutex 保护，不拿着裸指针出锁。 */
@@ -608,23 +682,31 @@ void AidlEffectBase::rebuildLoop() {
                 if (mEfGroup) mEfGroup->wake(kEventFlagDataMqNotEmpty);  // unstick wait()
                 inputMQ = mInputMQ;
             }
+            uint64_t resetGen = 0;
+            int replayFailed = 0;
             {
                 /* 引擎重建（销毁 + 新建，慢）与工作线程的 process() 互斥，且不
                  * 持 mMutex：期间的 setParameter/getParameter 不被卡住。 */
                 std::lock_guard data(mDataMutex);
+                if (mSessionGeneration.load(std::memory_order_acquire) != sessionGen) break;
+                resetGen = mRebuildGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
                 mEngine->reset();
+                /* 必须在数据锁内读取本次 reset 的结果：释放数据锁后，另一个
+                 * RESET/换率重建可能立刻覆盖引擎里的计数。 */
+                replayFailed = mEngine->replayFailedCount();
                 drainInputQueue(inputMQ.get());
             }
-            /* R6（2026-12-06 审查）：reset 内部重建引擎并重放参数影子，重放结果
-             * 只更新在引擎侧；HAL 的 mReplayFailed 只在 open/close 与换率成功
-             * 路径同步——不同步会让 session.state 的 replay_failed 一直报旧值
-             * （reset 成功仍显示上次失败数，或 reset 重放失败却显示 0）。
-             * 顺序：mDataMutex 已释放，读引擎（自取引擎锁）后再取 mMutex 写镜像，
-             * 与「HAL mMutex → 引擎锁」的既有顺序同向，不反向嵌套。 */
-            const int replayFailed = mEngine->replayFailedCount();
-            {
+            /* 发布前同时校验会话与重配代际。close/open 会使 sessionGen 失效；
+             * 更新的 RESET/换率会使 resetGen 失效。宁可保留更新操作的结果，也
+             * 不让这次迟到的发布覆盖它。取 mMutex 前不反向持有数据锁。 */
+            if (mSessionGeneration.load(std::memory_order_acquire) == sessionGen &&
+                mRebuildGeneration.load(std::memory_order_acquire) == resetGen) {
                 std::lock_guard lg(mMutex);
-                mReplayFailed = replayFailed;
+                if (mSessionGeneration.load(std::memory_order_acquire) == sessionGen &&
+                    mRebuildGeneration.load(std::memory_order_acquire) == resetGen &&
+                    mState != State::INIT && !mClosing) {
+                    mReplayFailed = replayFailed;
+                }
             }
             break;
         }
@@ -669,10 +751,13 @@ void AidlEffectBase::rebuildLoop() {
              * 后照常发布。同一个率在途时重发不再排队；它若刚失败过，走下面的退避。 */
             const int32_t rateTarget = mPendingRate != 0 ? mPendingRate : mOpenedRate;
             const bool targetFailed = mRateFailRate != 0 && mRateFailRate == newRate;
+            const bool anyBackoff = mRateFailRate != 0 &&
+                    std::chrono::steady_clock::now() < mRateFailUntil;
             if (mState != State::INIT && !mClosing && !mPassThrough && mOpenedRate > 0 &&
                 (newRate != rateTarget || targetFailed)) {
-                const bool backingOff = targetFailed &&
-                        std::chrono::steady_clock::now() < mRateFailUntil;
+                /* 退避是“最近一次失败重建”的时间窗，不只绑死原 rate：窗口内
+                 * 改到另一个新目标也只更新 mPendingRate，到期重试最新目标。 */
+                const bool backingOff = anyBackoff;
                 if (backingOff) {
                     /* 60s 退避窗口内：保持旁通与 degraded，不再重试。在途的另一轮
                      * 重建会因目标变了而作废，状态由这里定成 degraded。 */
@@ -682,8 +767,20 @@ void AidlEffectBase::rebuildLoop() {
                     mPendingRate = newRate;
                     mSessionState = SessionStateCode::kDegraded;
                     mSessionReason = SessionReasonCode::kEngineReject;
+                    /* 只更换到期重试的目标；mRateFailUntil 保持首次失败时刻，
+                     * 同一目标重复 common 请求不会把 60s 窗口向后滚。 */
+                    {
+                        std::lock_guard rl(mRebuildMutex);
+                        if (!mRebuildExit &&
+                            mRebuildNotBefore ==
+                                    std::chrono::steady_clock::time_point{}) {
+                            mRebuildNotBefore = mRateFailUntil;
+                        }
+                    }
+                    mRebuildCv.notify_all();
                     ALOGW("%s setParameter: common sr=%d within 60s back-off after a failed "
-                          "rebuild -> staying bypassed (degraded)", mName.c_str(), newRate);
+                          "rebuild -> staying bypassed until the scheduled retry (degraded)",
+                          mName.c_str(), newRate);
                 } else {
                     ALOGW("%s setParameter: common sr=%d != opened %d -> bypass + rebuild "
                           "(defensive path; AOSP says rate changes come as a new open)",

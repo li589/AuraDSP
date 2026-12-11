@@ -185,6 +185,40 @@ function Assert-Fresh {
     return $item
 }
 
+# 旧便携目录清理后的硬门禁：删除失败/文件被占用时绝不能把残留混进本轮
+# Copy-Item 与后续 zip。目录不存在，或存在但完全为空，才允许继续。
+function Assert-DistPortableClean {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [System.Management.Automation.ErrorRecord[]]$CleanupErrors = @()
+    )
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (-not $item.PSIsContainer) {
+        throw "dist 便携路径存在且不是目录: $Path；请关闭占用进程并人工清理后重试"
+    }
+
+    $children = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
+    if ($children.Count -eq 0) {
+        if ($CleanupErrors.Count -gt 0) {
+            Write-Host "  -> 警告: 旧 dist 删除过程有 $($CleanupErrors.Count) 条错误，但目录已为空" -ForegroundColor DarkYellow
+        }
+        return
+    }
+
+    $remainingFiles = @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue)
+    $sample = ($remainingFiles | Select-Object -First 5 | ForEach-Object { $_.FullName }) -join '; '
+    if (-not $sample) {
+        $sample = ($children | Select-Object -First 5 | ForEach-Object { $_.FullName }) -join '; '
+    }
+    $deleteDetail = ""
+    if ($CleanupErrors.Count -gt 0) {
+        $deleteDetail = "；最近删除错误: $($CleanupErrors[-1].Exception.Message)"
+    }
+    throw "旧 dist 清理后仍有 $($children.Count) 个顶层项目（递归文件 $($remainingFiles.Count) 个）：$sample。" +
+        "请关闭正在运行的 auradsp_app.exe、资源管理器预览或杀毒扫描等占用进程后重试；已中止打包，避免旧文件混入 zip。$deleteDetail"
+}
+
 # -------------------------------------------------------------------------
 # Progress UI step mirroring (2026-11-24): when the release orchestrator
 # runs this script with AURADSP_PROGRESS_EVENTS pointing at its relay
@@ -491,21 +525,40 @@ if (Test-Path $DistPortable) {
         $StaleDirs += $stale
     } catch {
         # 目录被占用（应用仍在跑、或杀软扫描中）：退回分批删，保证能出包。
+        # 删除错误必须收集并在末尾由 Assert-DistPortableClean 判定；绝不能
+        # SilentlyContinue 后让残留旧文件混入本轮 zip。
         Write-Host "  -> 提示: dist 目录无法改名（$($_.Exception.Message)），退回分批清理" -ForegroundColor DarkYellow
+        $cleanupErrors = @([System.Management.Automation.ErrorRecord]$_)
         $BatchSize = 300
         $AllFiles = @(Get-ChildItem -Path $DistPortable -Recurse -File -Force -ErrorAction SilentlyContinue)
         for ($i = 0; $i -lt $AllFiles.Count; $i += $BatchSize) {
             $end = [math]::Min($i + $BatchSize, $AllFiles.Count)
-            Remove-Item -Path $AllFiles[$i..($end - 1)].FullName -Force -ErrorAction SilentlyContinue
+            try {
+                Remove-Item -LiteralPath $AllFiles[$i..($end - 1)].FullName -Force -ErrorAction Stop
+            } catch {
+                $cleanupErrors += [System.Management.Automation.ErrorRecord]$_
+                Write-Host "  -> 删除旧 dist 文件失败: $($_.Exception.Message)" -ForegroundColor DarkYellow
+            }
         }
         $AllDirs = @(Get-ChildItem -Path $DistPortable -Recurse -Directory -Force -ErrorAction SilentlyContinue |
             Sort-Object { $_.FullName.Length } -Descending)
         foreach ($d in $AllDirs) {
-            Remove-Item -Path $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            try {
+                Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop
+            } catch {
+                $cleanupErrors += [System.Management.Automation.ErrorRecord]$_
+            }
         }
-        Remove-Item -Path $DistPortable -Recurse -Force -ErrorAction SilentlyContinue
+        try {
+            Remove-Item -LiteralPath $DistPortable -Recurse -Force -ErrorAction Stop
+        } catch {
+            $cleanupErrors += [System.Management.Automation.ErrorRecord]$_
+        }
+        Assert-DistPortableClean -Path $DistPortable -CleanupErrors $cleanupErrors
     }
 }
+# 改名成功时旧路径不存在；首次构建也不存在。两种情况都直接通过。
+Assert-DistPortableClean -Path $DistPortable
 New-Item -ItemType Directory -Path $DistPortable -Force | Out-Null
 
 Write-Host "  同步主程序运行目录到 dist/AuraDSP-Windows-x64..."

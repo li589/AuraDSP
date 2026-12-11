@@ -200,7 +200,7 @@ def compile_variant(compiler, engine_lib, workdir, tag, source):
     if platform == "linux":
         cmd.append("-Wl,-rpath," + os.path.dirname(engine_lib))
     cmd += ["-o", exe]
-    result = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True,
+    result = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, errors="replace",
                             timeout=COMPILE_SECONDS, check=False)
     return exe, result
 
@@ -211,7 +211,7 @@ def run_fixture(exe, engine_lib, workdir):
         env["PATH"] = os.path.dirname(engine_lib) + os.pathsep + env.get("PATH", "")
     try:
         result = subprocess.run([exe], cwd=workdir, env=env, capture_output=True,
-                                text=True, timeout=RUN_SECONDS, check=False)
+                                text=True, errors="replace", timeout=RUN_SECONDS, check=False)
     except subprocess.TimeoutExpired:
         return None, "timeout after %ds" % RUN_SECONDS
     return result.returncode, (result.stdout or "") + (result.stderr or "")
