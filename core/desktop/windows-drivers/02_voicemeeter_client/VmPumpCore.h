@@ -1354,7 +1354,7 @@ static DWORD WINAPI VmWorkerMain(LPVOID param) {
 // Z17：worker 池生命周期（桥主线程调用；RT 只碰发布三件套）。
 // 单核/建池失败 → parallelOn 保持 0，泵走串行（scratchInG 已分配则保留——
 // 串行路径也用每组独占 scratch，见 ProcessGroupVm）。
-inline void VmParallelShutdown(PumpCtx* c);
+inline bool VmParallelShutdown(PumpCtx* c);
 
 inline bool VmParallelInit(PumpCtx* c) {
     if (!c) return false;
