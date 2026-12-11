@@ -691,6 +691,8 @@ def run_smoke_tests(only=None, timeout_s=None):
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_audit_rulings_contract.py",
+    # PLG-04（2026-12-12）：隔离编辑器推送失败重试→拒开→notice，纯源码契约。
+    "smoke_plugin_iso_push_contract.py",
     # r43 门禁（2026-11-17）：ACL 接管合并原 DACL + props clear
     # 容忍值不存在（宾机全机无声/附加误判实证）。平台分类在
     # PLATFORM_ANY：纯源码扫描，Linux CI 必须实跑。

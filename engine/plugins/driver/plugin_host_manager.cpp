@@ -559,16 +559,19 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
     /* PLUG-ISO-1：隔离会话状态先取快照；editorCrash 是一次性标志，
      * 本次状态读取消费它（任一分支读到即算送达）。 */
     bool isoActive = false, isoOpen = false, isoCrash = false;
+    bool isoPushFailed = false;
 #ifndef AURADSP_HOST_INPROC
     isoActive = m_editorIso[slot].active.load(std::memory_order_acquire);
     isoOpen = m_editorIso[slot].open.load(std::memory_order_acquire);
     isoCrash = m_editorIso[slot].crashPending.exchange(
         false, std::memory_order_acq_rel);
+    isoPushFailed = m_editorIso[slot].pushFailed.exchange(
+        false, std::memory_order_acq_rel);
 #endif
     auto cached = std::atomic_load(&m_slots[slot].statusCache);
     std::unique_lock<std::recursive_mutex> lock(m_hostMutex, std::try_to_lock);
     if (!lock.owns_lock()) {
-        if (cached && !isoCrash) return *cached;
+        if (cached && !isoCrash && !isoPushFailed) return *cached;
         std::ostringstream fallback;
         fallback << "{\"slot\":" << slot
                  << ",\"hasActive\":" << (m_slots[slot].hasActive.load() ? "true" : "false")
@@ -579,6 +582,7 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
                  << ",\"latency\":" << getLatencySlot(slot)
                  << ",\"editorIsolated\":" << (isoActive ? "true" : "false")
                  << ",\"editorCrash\":" << (isoCrash ? "true" : "false")
+                 << ",\"editorPushFailed\":" << (isoPushFailed ? "true" : "false")
                  << ",\"plugin\":null}";
         return fallback.str();
     }
@@ -606,7 +610,8 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
        << "\"lastFrames\":" << m_slots[slot].lastFrames.load(std::memory_order_relaxed) << ","
        << "\"isEditorOpen\":" << (editorOpen ? "true" : "false") << ","
        << "\"editorIsolated\":" << (isoActive ? "true" : "false") << ","
-       << "\"editorCrash\":" << (isoCrash ? "true" : "false") << ",";
+       << "\"editorCrash\":" << (isoCrash ? "true" : "false") << ","
+       << "\"editorPushFailed\":" << (isoPushFailed ? "true" : "false") << ",";
     const PluginBusInfo bus = m_slots[slot].instance ? m_slots[slot].instance->busInfo()
                                                       : PluginBusInfo{};
     ss << "\"busInfo\":{"
@@ -1984,25 +1989,50 @@ bool PluginHostManager::openIsolatedEditorLocked(size_t slot,
                       m_sampleRate, m_maxBlockSize, info, err)) {
         return false;
     }
-    /* 推当前状态：主实例存预设 → 子实例载入。失败只降级（子实例
-     * 以默认状态开窗），不拦打开。 */
+    /* 推当前状态：主实例存预设 → 子实例载入。
+     * PLG-04：旧实现推送失败只降级（子实例以默认状态开窗），随后
+     * editorSyncStep 用空 lastAppliedState 把影子默认状态拉回并覆盖
+     * 主实例——用户已调好的参数被静默重置。现改为：推送重试 2 次，
+     * 仍失败则拒绝打开（符合「隔离失败不回落」）。只有成功推送后才
+     * 记录 lastAppliedState，保证 sync step 不会拿空快照回拉。 */
     const std::string pushPath = editorIsoTempPath("push", slot);
     {
         std::lock_guard<std::mutex> lk(m_editorIsoMutex);
         session.lastAppliedState.clear();
     }
+    bool pushed = false;
+    std::string pushedBytes;
     if (savePresetSlot(slot, pushPath)) {
         std::ifstream in(pushPath, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(in)),
-                          std::istreambuf_iterator<char>());
-        if (client->loadPreset(static_cast<uint32_t>(slot), pushPath) &&
-            !bytes.empty()) {
-            std::lock_guard<std::mutex> lk(m_editorIsoMutex);
-            session.lastAppliedState = std::move(bytes);
+        pushedBytes.assign((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+        if (!pushedBytes.empty()) {
+            for (int attempt = 0; attempt < 3 && !pushed; ++attempt) {
+                if (attempt > 0) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+                }
+                pushed = client->loadPreset(static_cast<uint32_t>(slot),
+                                            pushPath);
+            }
         }
+    }
+    if (!pushed) {
+        /* 推送失败：拒绝打开，不给影子默认状态回拉覆盖主实例的机会。
+         * 置一次性 pushFailed 供 UI 底栏 notice 告知（PLG-04）。 */
+        session.pushFailed.store(true, std::memory_order_release);
+        client->unload(static_cast<uint32_t>(slot));
+        std::error_code ec;
+        std::filesystem::remove(pushPath, ec);
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        session.lastAppliedState = std::move(pushedBytes);
     }
     if (!client->showEditor(static_cast<uint32_t>(slot), title)) {
         client->unload(static_cast<uint32_t>(slot));
+        std::error_code ec;
+        std::filesystem::remove(pushPath, ec);
         return false;
     }
     session.active.store(true, std::memory_order_release);

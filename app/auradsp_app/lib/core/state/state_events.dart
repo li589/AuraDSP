@@ -1777,6 +1777,16 @@ extension StateEvents on AppModel {
             raw['editorOpen'] as bool,
           );
         }
+        // PLG-04：隔离编辑器状态推送失败而被拒开（原生侧一次性标志，
+        // 读后清）。底栏 notice 告知用户——重点是「参数未被改动」，
+        // 避免用户以为打开失败是因为插件坏了。
+        if (raw['editorPushFailed'] == true) {
+          postNotice(
+            '隔离编辑器打开失败（槽 ${eoSlot + 1}）：状态同步失败，'
+            '参数未改动；请重试或关闭其它编辑器后重开',
+            level: NoticeLevel.warning,
+          );
+        }
         _notifyUi();
         break;
       case 'apoPluginStatus':
