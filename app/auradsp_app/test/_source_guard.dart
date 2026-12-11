@@ -36,20 +36,40 @@ Directory packageRoot() {
   }
 }
 
+Directory? _repoRootCache;
+
+/// 仓库根目录：包根上两级（app/auradsp_app → 仓库根），以
+/// engine/engine_param_table.h 为标记验真；仓库布局变化时
+/// 响亮失败，而不是锚到错误目录读错副本。
+Directory repoRoot() {
+  final cached = _repoRootCache;
+  if (cached != null) return cached;
+  final root = packageRoot().parent.parent;
+  if (!File('${root.path}/engine/engine_param_table.h').existsSync()) {
+    throw StateError(
+        '仓库根标记缺失（${root.path}/engine/engine_param_table.h）');
+  }
+  return _repoRootCache = root;
+}
+
 /// 按仓库相对路径读源码并剥注释。
 ///
-/// 接受三种既有写法并归一到包根锚定：
-///   - 'lib/...' / 'shaders/...' / 'pubspec.yaml' 等包内路径；
-///   - 'app/auradsp_app/lib/...' 仓库相对路径；
-///   - 'engine/...' 仓库根下引擎源码。
+/// 接受四种既有写法并归一锚定：
+///   - 'lib/...' / 'shaders/...' / 'pubspec.yaml' 等包内路径
+///     （锚定包根）；
+///   - 'app/auradsp_app/lib/...' 仓库相对路径（归一到包根）；
+///   - 'engine/...' 仓库根下引擎源码（锚定仓库根）；
+///   - 'test/...' 仓库根 smoke/data（锚定仓库根；包内 test/
+///     是测试自身，没有经此读取包内测试文件的需求——旧版把
+///     'test/data/reverb_presets.json' 锚到包根恒找不到）。
 /// .arb/.yaml/.json 等非 C 风格注释文件原样返回（剥注释会毁内容）。
 String readRepoSource(String relPath) {
   final root = packageRoot().path;
   final String path;
   if (relPath.startsWith('app/auradsp_app/')) {
     path = '$root/${relPath.substring('app/auradsp_app/'.length)}';
-  } else if (relPath.startsWith('engine/')) {
-    path = '$root/../../$relPath';
+  } else if (relPath.startsWith('engine/') || relPath.startsWith('test/')) {
+    path = '${repoRoot().path}/$relPath';
   } else {
     path = '$root/$relPath';
   }
