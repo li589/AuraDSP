@@ -31,6 +31,36 @@ int? _parseIntegralVersion(Object? value) {
   return value.toInt();
 }
 
+/// 会话插件槽位逐条容错解析（APP1-44，纯函数）：单字段类型
+/// 畸形只回落该字段/跳过该条，绝不中断其后全部参数恢复；
+/// slot/stage/channels/routeChannels 钳制到合法域，越界值
+/// 不下发引擎。
+List<SavedPluginSlot> parseSavedPluginSlots(Object? raw) {
+  final out = <SavedPluginSlot>[];
+  if (raw is! List) return out;
+  int intOr(Object? v, int def) =>
+      v is num && v.isFinite ? v.toInt() : def;
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final path = item['path'];
+    if (path is! String || path.isEmpty) continue;
+    final routeRaw = item['routeChannels'];
+    out.add(SavedPluginSlot(
+      slot: intOr(item['slot'], 0).clamp(0, PluginManager.kMaxSlots - 1),
+      path: path,
+      id: item['id'] is String ? item['id'] as String : '',
+      bypass: item['bypassed'] is bool ? item['bypassed'] as bool : false,
+      stage: intOr(item['stage'], PluginInsertStage.defaultStage)
+          .clamp(0, PluginInsertStage.values.length - 1),
+      channels: intOr(item['channels'], 0xFF).clamp(0, 0xFF),
+      routeChannels: routeRaw is List
+          ? routeRaw.map((e) => intOr(e, 0xFF).clamp(0, 0xFF)).toList()
+          : null,
+    ));
+  }
+  return out;
+}
+
 abstract final class SessionMemory {
   static String get sessionPath =>
       '${ConfigManager.dataDir}${Platform.pathSeparator}session_state.json';
@@ -343,32 +373,17 @@ abstract final class SessionMemory {
         );
       }
 
-      // 多插槽恢复
-      m.savedPluginSlots.clear();
-      if (session['slots'] is List) {
-        for (final item in (session['slots'] as List)) {
-          if (item is Map) {
-            final path = item['path'] as String?;
-            if (path != null && path.isNotEmpty) {
-              m.savedPluginSlots.add(SavedPluginSlot(
-                slot: (item['slot'] as num?)?.toInt() ?? 0,
-                path: path,
-                id: (item['id'] as String?) ?? '',
-                bypass: (item['bypassed'] as bool?) ?? false,
-                stage: (item['stage'] as num?)?.toInt() ?? PluginInsertStage.defaultStage,
-                channels: (item['channels'] as num?)?.toInt() ?? 0xFF,
-                routeChannels: (item['routeChannels'] as List?)
-                    ?.map((e) => (e as num).toInt())
-                    .toList(),
-              ));
-            }
-          }
-        }
-      }
+      // 多插槽恢复（APP1-44 逐条容错）
+      m.savedPluginSlots
+        ..clear()
+        ..addAll(parseSavedPluginSlots(session['slots']));
       if (m.savedPluginSlots.isEmpty && session['pluginPath'] is String) {
         m.savedPluginPath = session['pluginPath'] as String;
-        m.savedPluginId = (session['pluginId'] as String?) ?? '';
-        m.savedPluginBypass = (session['pluginBypass'] as bool?) ?? false;
+        m.savedPluginId =
+            session['pluginId'] is String ? session['pluginId'] as String : '';
+        m.savedPluginBypass = session['pluginBypass'] is bool
+            ? session['pluginBypass'] as bool
+            : false;
         m.savedPluginSlots.add(SavedPluginSlot(
           slot: 0,
           path: m.savedPluginPath!,

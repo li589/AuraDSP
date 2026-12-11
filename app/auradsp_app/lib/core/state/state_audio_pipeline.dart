@@ -159,7 +159,11 @@ extension AudioPipelineState on AppModel {
       while (isApoOperating && guard++ < 60) {
         await Future.delayed(const Duration(milliseconds: 500));
       }
-      if (apoInstalledEndpoints.isEmpty && !apoAnyAttached) {
+      if (isApoOperating) {
+        // APP1-25：等待超时后在途 detach 仍未落定——放弃本次
+        // 切换（回滚留在 sysapo），绝不并发启动第二次卸载。
+        ok = false;
+      } else if (apoInstalledEndpoints.isEmpty && !apoAnyAttached) {
         ok = true; // 等待期间面板已卸净，无需再跑一遍
       } else {
         final runner = apoDetachRunnerOverride;

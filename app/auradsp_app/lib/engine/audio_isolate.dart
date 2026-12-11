@@ -42,6 +42,7 @@ import 'apo_transit.dart';
 import 'debug_log.dart';
 import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
+import 'isolate/capture_resample.dart';
 import 'isolate/handle_lifetime.dart';
 import 'local_channel_policy.dart';
 import 'seqlock_seq.dart';
@@ -1295,13 +1296,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final drv = asioDriverInUse;
       final bs = asioBufSize;
       final op = asioOutPair;
+      // APP1-53：回收前快照 io 声道真值——stop 后 source 已空，
+      // asioChannelsFromSource 回落 2，多声道链被压成立体声。
+      final chSnapshot = asioCh;
       stopAsioBridge();
       if (mayRestart) {
         startAsioBridge(
           driver: drv,
           bufSize: bs,
           outPair: op,
-          channels: asioChannelsFromSource(),
+          channels: chSnapshot,
         );
       }
     }
