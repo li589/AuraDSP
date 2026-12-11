@@ -1524,6 +1524,7 @@ extension StateEvents on AppModel {
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
+        if (!captureActive) _lastCapturePayloadSig = null; // APP1-23
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {

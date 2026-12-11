@@ -6,6 +6,16 @@
 // 跨平台共用的模式/声道能力核心留在 state_audio_modes.dart。
 part of '../state.dart';
 
+/// 捕获链载荷签名（APP1-23，纯函数）：端点/回录/镜像任一变化
+/// 即签名变化；cmd 不入签名。mirrorEndpoint 缺失与空串（默认
+/// 端点镜像）是两种语义，必须区分。
+String capturePayloadSignature(Map<String, dynamic> p) => [
+      '${p['captureEndpoint']}',
+      '${p['loopback']}',
+      '${p['outputEndpoint']}',
+      p.containsKey('mirrorEndpoint') ? 'm:${p['mirrorEndpoint']}' : 'm:-',
+    ].join('|');
+
 /// 解析默认别名后的自激判定（纯函数，第七轮 S2；置于 extension 外
 /// 是因为 extension 不能挂可按类名调用的 static）：'' 是系统默认
 /// 渲染端点的别名，先解析为 defaultRenderId 再比——「默认回录 vs
@@ -559,10 +569,20 @@ extension AudioPipelineState on AppModel {
             level: NoticeLevel.warning);
         return;
       }
+      final sig = capturePayloadSignature(payload);
       if (!captureActive) {
         payload['on'] = true;
+        _lastCapturePayloadSig = sig;
         _sendVizProducerCommand(payload);
         dbgLog('pipeline.chain: capturemode on');
+      } else if (sig != _lastCapturePayloadSig) {
+        // APP1-23：捕获链运行中切换输出轴（WASAPI↔VAIO）/镜像，
+        // 合成链不变但载荷已变——不重发则渲染仍去旧端点、镜像
+        // 不建/不拆。热重建同 _pipelineDeviceChanged 口径。
+        _lastCapturePayloadSig = sig;
+        payload['cmd'] = 'capturerestart';
+        _sendVizProducerCommand(payload);
+        dbgLog('pipeline.chain: capturerestart (payload changed)');
       }
       return;
     }
@@ -639,6 +659,7 @@ extension AudioPipelineState on AppModel {
           level: NoticeLevel.warning);
       return;
     }
+    _lastCapturePayloadSig = capturePayloadSignature(payload);
     _sendVizProducerCommand(payload);
     dbgLog('pipeline.chain: capturerestart');
   }

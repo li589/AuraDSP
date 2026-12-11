@@ -724,6 +724,10 @@ class AppModel extends ChangeNotifier {
   /// 下一次失败可再通知。
   String lastVaioFailNote = '';
   bool? _lastVaioBridgeOutputVaio;
+
+  /// 上次下发的捕获链载荷签名（APP1-23）：运行中 WASAPI↔VAIO
+  /// 输出轴切换只改载荷不改合成链，靠签名变化触发 capturerestart。
+  String? _lastCapturePayloadSig;
   String lastAsioFailNote = '';
 
   /// ASIO 驱动请求重置的热切换在飞标记（全面复审 S4 / ASIO-6）：
