@@ -133,7 +133,15 @@ void main() {
     test('VB 内部 token 语义化，不直接外显', () {
       expect(sections, contains('_vbNoteText'));
       expect(sections, contains('l.setVbNotEnabled'));
-      expect(sections, contains('no-voicemeeter-remote-dll'));
+      // 集成订正：token 已泛化为 slug 形正则统一映射（不再逐个
+      // 枚举 'no-voicemeeter-remote-dll' 等字面量，该字样现仅在
+      // 注释里，剥注释后不存在）。钉映射不变量：bridge-missing
+      // 前缀与 slug 形 note 一律映射 setVbNotEnabled，不外显。
+      final note = extractBodyAfter(
+          sections, 'String _vbNoteText(AppLocalizations l, Object? note)');
+      expect(note, contains("startsWith('bridge-missing')"));
+      expect(note, contains(r"RegExp(r'^[a-z0-9]+(-[a-z0-9]+)+$')"));
+      expect(note, contains('return l.setVbNotEnabled;'));
     });
 
     test('APO 模式语义说明在面板内明示', () {
@@ -313,7 +321,18 @@ void main() {
     });
 
     test('inspectAudioDevices 带超时', () {
-      expect(tools, contains('.timeout(const Duration(seconds: 10))'));
+      // 集成订正（APP3-25）：超时改为经 _runTool 统一真杀子
+      // 进程（旧 Future.timeout 只弃 Future、挂死工具残留）。
+      // 钉不变量：inspect 传 10 秒超时，_runTool 超时 sigkill
+      // 后 rethrow，异常上抛由调用方置错。
+      final inspect = extractBodyAfter(
+          tools, 'Future<ProcessResult> inspectAudioDevices(String exePath)');
+      expect(inspect, contains('timeout: const Duration(seconds: 10)'));
+      final runTool =
+          extractBodyAfter(tools, 'Future<ProcessResult> _runTool(');
+      expect(runTool, contains('proc.exitCode.timeout(timeout)'));
+      expect(runTool, contains('proc.kill(ProcessSignal.sigkill)'));
+      expect(runTool, contains('rethrow;'));
     });
 
     test('刷新链全部埋点保持 sync 形（细审 R-D L9：防节流形静默退化）', () {

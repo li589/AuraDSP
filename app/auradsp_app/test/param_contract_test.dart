@@ -1336,9 +1336,19 @@ ${bad.join('\n')}''');
     });
 
     test('null handle 特殊返回仍登记（bare 白名单唯一成员）', () {
+      // ENG-08 后形态：早返回 bare "null handle" + 互斥锁下
+      // thread_local 快照（旧三元式 h->last_error : "null
+      // handle" 已不存在）。钉函数体不变量：null 兜底仍是
+      // bare token，且快照在 last_error_mutex 下取。
       final src = _read('engine/auradsp_engine.cpp');
-      expect(src, contains('h->last_error : "null handle"'),
+      final body = extractBodyAfter(
+          src, 'const char* auradsp_last_error(auradsp_handle h)');
+      expect(body, contains('if (!h) return "null handle";'),
           reason: 'auradsp_last_error 的 null-handle 兜底被改动（B-2 契约约束）');
+      expect(body, contains('h->last_error_mutex'),
+          reason: 'ENG-08：last_error 读取必须与 set_error 同锁');
+      expect(body, contains('thread_local'),
+          reason: 'ENG-08：返回指针须为 thread_local 快照');
     });
 
     test('arb 三语为全部 token 提供词条', () {
