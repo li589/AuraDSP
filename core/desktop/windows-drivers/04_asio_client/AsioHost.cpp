@@ -221,6 +221,35 @@ void AsioHost::close() {
     maxCbTicks_.store(0, std::memory_order_relaxed);
 }
 
+void AsioHost::abandon() {
+    // WIN-03：RT 排空超时时调用。绝不 stop/dispose/Exit/removeDriver，也
+    // 绝不 free scratch/buffers——这些正是卡住的 RT 可能正在访问的资源。
+    // 只把本地句柄清零，让对象语义上变成"未打开"，下次 open() 重建新会话。
+    // 旧的驱动 COM 对象与缓冲故意泄漏，交由 RT 自然结束或进程退出回收。
+    opened_ = false;
+    running_ = false;
+    buffers_ = false;
+    bufSize_ = 0;
+    sampleRate_ = 0.0;
+    srLive_.store(0.0, std::memory_order_relaxed);
+    for (int ch = 0; ch < kMaxCh; ++ch) {
+        outType_[ch] = -1;
+        outBufs_[ch][0] = outBufs_[ch][1] = nullptr;
+        inType_[ch] = -1;
+        inBufs_[ch][0] = inBufs_[ch][1] = nullptr;
+    }
+    // 故意不清 scratchIn_/scratchOut_ 指向的分配（不 free），只丢指针。
+    scratchIn_ = scratchOut_ = nullptr;
+    sink_ = nullptr;
+    sinkCtx_ = nullptr;
+    outPair_ = 0;
+    ioCh_ = 0;
+    phase_ = 0.0;
+    toneOn_.store(false, std::memory_order_release);
+    // 不解除 s_active：RT 可能仍在用它（解除后下次 open 会覆盖，但那之前
+    // RT 回调仍指向本对象；保留指向更安全）。下次 open 的构造函数路径会重设。
+}
+
 bool AsioHost::query_caps(DriverCaps& out) {
     if (!opened_) return false;
     out = DriverCaps{};
