@@ -185,57 +185,78 @@ class AuraAppSession:
         self.hwnd = None
         self.geom = None
         self.pi = None
+        self._state_backup = {}
 
     def __enter__(self):
-        if self.clean_start:
-            kill_existing_instances()
-            self._state_backup = {}
-            self._stash_state()
+        try:
+            if self.clean_start:
+                # 先校验 APPDATA 再杀进程/动文件：缺失时相对路径会把
+                # 备份与删除落到 cwd 下的 AuraDSP/，绝不允许。
+                self._appdata_dir()
+                kill_existing_instances()
+                self._stash_state()
 
-        hwnd = find_auradsp()
-        if not hwnd:
-            print(f"[{self.title}] 正在启动 AuraDSP: {APP_EXE}")
-            si = STARTUPINFO()
-            si.cb = ctypes.sizeof(STARTUPINFO)
-            si.lpDesktop = "WinSta0\\Default"
-            self.pi = PROCESS_INFORMATION()
-            ok = kernel32.CreateProcessW(
-                APP_EXE, None, None, None, False, 0, None, APP_DIR,
-                ctypes.byref(si), ctypes.byref(self.pi)
-            )
-            if not ok:
-                raise RuntimeError(f"CreateProcessW 失败，错误码: {kernel32.GetLastError()}")
+            hwnd = find_auradsp()
+            if not hwnd:
+                print(f"[{self.title}] 正在启动 AuraDSP: {APP_EXE}")
+                si = STARTUPINFO()
+                si.cb = ctypes.sizeof(STARTUPINFO)
+                si.lpDesktop = "WinSta0\\Default"
+                self.pi = PROCESS_INFORMATION()
+                ok = kernel32.CreateProcessW(
+                    APP_EXE, None, None, None, False, 0, None, APP_DIR,
+                    ctypes.byref(si), ctypes.byref(self.pi)
+                )
+                if not ok:
+                    raise RuntimeError(f"CreateProcessW 失败，错误码: {kernel32.GetLastError()}")
 
-            # 轮询等待窗口出现与渲染（最多等待 12 秒）
-            for _ in range(40):
-                time.sleep(0.3)
-                hwnd = find_auradsp()
-                if hwnd:
-                    break
+                # 轮询等待窗口出现与渲染（最多等待 12 秒）
+                for _ in range(40):
+                    time.sleep(0.3)
+                    hwnd = find_auradsp()
+                    if hwnd:
+                        break
 
-        if not hwnd:
-            raise RuntimeError("未能启动或定位 AuraDSP 窗口！")
+            if not hwnd:
+                raise RuntimeError("未能启动或定位 AuraDSP 窗口！")
 
-        self.hwnd = hwnd
-        self.geom = WindowGeometry(hwnd)
+            self.hwnd = hwnd
+            self.geom = WindowGeometry(hwnd)
 
-        # 归一化窗口到标准物理尺寸与屏幕左上 (80, 50)
-        ensure_foreground(self.hwnd)
-        user32.MoveWindow(self.hwnd, 80, 50, self.width, self.height, True)
-        time.sleep(0.5)
-        ensure_foreground(self.hwnd)
-        self.geom.refresh()
-        print(f"[{self.title}] 窗口就绪: HWND=0x{self.hwnd:X}, 尺寸={self.geom.width}x{self.geom.height}")
-        return self
+            # 归一化窗口到标准物理尺寸与屏幕左上 (80, 50)
+            ensure_foreground(self.hwnd)
+            user32.MoveWindow(self.hwnd, 80, 50, self.width, self.height, True)
+            time.sleep(0.5)
+            ensure_foreground(self.hwnd)
+            self.geom.refresh()
+            print(f"[{self.title}] 窗口就绪: HWND=0x{self.hwnd:X}, 尺寸={self.geom.width}x{self.geom.height}")
+            return self
+        except BaseException:
+            # __enter__ 抛错时 __exit__ 不会被调用：已 stash 的开发者
+            # config/session 必须在此恢复，本会话拉起的进程也必须收掉，
+            # 否则一次启动失败就删掉开发者配置并留孤儿进程。
+            if self.pi is not None:
+                kill_existing_instances()
+            errors = self._restore_state()
+            if errors:
+                print(f"[{self.title}] __enter__ 失败后状态恢复亦失败: {errors}")
+            raise
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if self.clean_start and self.hwnd:
-            print(f"[{self.title}] 测试结束，优雅关闭应用...")
-            user32.PostMessageW(self.hwnd, 0x0010, 0, 0)  # WM_CLOSE
-            time.sleep(0.5)
-            # 若仍未退出则兜底清理
-            kill_existing_instances()
-        self._restore_state()
+        try:
+            if self.clean_start and self.hwnd:
+                print(f"[{self.title}] 测试结束，优雅关闭应用...")
+                user32.PostMessageW(self.hwnd, 0x0010, 0, 0)  # WM_CLOSE
+                time.sleep(0.5)
+                # 若仍未退出则兜底清理
+                kill_existing_instances()
+        finally:
+            errors = self._restore_state()
+        if errors and exc_type is None:
+            raise RuntimeError(
+                f"[{self.title}] 状态恢复失败: {errors}")
+        if errors:
+            print(f"[{self.title}] 状态恢复失败（不掩盖原异常）: {errors}")
         return False
 
     # --- 持久化状态隔离 -------------------------------------------------
@@ -251,34 +272,61 @@ class AuraAppSession:
     _VOLATILE_STATE = ('config.json', 'session_state.json')
 
     def _appdata_dir(self):
-        return os.path.join(os.environ.get('APPDATA', ''), 'AuraDSP')
+        appdata = os.environ.get('APPDATA', '')
+        if not appdata:
+            raise RuntimeError(
+                "APPDATA 未设置，拒绝以相对路径备份/删除 AuraDSP 状态文件")
+        return os.path.join(appdata, 'AuraDSP')
 
     def _stash_state(self):
         self._state_backup = {}
         base = self._appdata_dir()
-        for name in self._VOLATILE_STATE:
-            src = os.path.join(base, name)
-            if os.path.exists(src):
-                dst = os.path.join(tempfile.gettempdir(),
-                                   'auradsp_state_%s_%d' % (name, os.getpid()))
+        try:
+            for name in self._VOLATILE_STATE:
+                src = os.path.join(base, name)
+                if not os.path.exists(src):
+                    continue
+                fd, dst = tempfile.mkstemp(
+                    prefix='auradsp_state_%s_' % name)
+                os.close(fd)
+                # 先完整备份并登记，再删原件；任一步失败都中止启动
+                # （由 __enter__ 的 except 恢复已 stash 的文件），
+                # 绝不带着未备份的删除继续跑。
                 try:
                     shutil.copy2(src, dst)
-                    self._state_backup[name] = dst
-                    os.remove(src)
-                except OSError as e:
-                    print(f"[{self.title}] 状态备份失败 {name}: {e}")
+                except OSError:
+                    try:
+                        os.remove(dst)
+                    except OSError:
+                        pass
+                    raise
+                self._state_backup[name] = dst
+                os.remove(src)
+        except OSError as e:
+            raise RuntimeError(f"状态备份失败，中止启动: {e}") from e
 
     def _restore_state(self):
+        """恢复备份；返回失败清单（空=全部成功）。
+
+        失败项保留在 _state_backup 中且备份文件不删，调用方报错时
+        能指明可手工找回的路径。"""
+        errors = []
         if not getattr(self, '_state_backup', None):
-            return
-        base = self._appdata_dir()
-        for name, dst in self._state_backup.items():
+            return errors
+        try:
+            base = self._appdata_dir()
+            os.makedirs(base, exist_ok=True)
+        except (OSError, RuntimeError) as e:
+            return [f"状态目录不可用: {e}（备份保留在 "
+                    f"{sorted(self._state_backup.values())}）"]
+        for name, dst in list(self._state_backup.items()):
             try:
                 shutil.copy2(dst, os.path.join(base, name))
                 os.remove(dst)
+                del self._state_backup[name]
             except OSError as e:
-                print(f"[{self.title}] 状态恢复失败 {name}: {e}")
-        self._state_backup = {}
+                errors.append(f"{name}: {e}（备份保留在 {dst}）")
+        return errors
 
     def navigate_to(self, page_name: str, delay=0.5):
         """语义化导航到指定页面"""

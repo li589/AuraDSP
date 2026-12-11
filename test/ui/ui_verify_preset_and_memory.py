@@ -24,6 +24,38 @@ from PIL import ImageGrab
 
 logger = logging.getLogger(__name__)
 
+FAILURES = []
+
+
+def check(cond, msg):
+    print(("[PASS] " if cond else "[FAIL] ") + msg)
+    if not cond:
+        FAILURES.append(msg)
+    return cond
+
+
+def grab_checked(hwnd, rect, path, label):
+    """截图并校验落盘非空；失败记 failure 并返回 None。"""
+    try:
+        img = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom))
+        img.save(path)
+    except Exception as e:
+        check(False, "%s 截图失败: %s" % (label, e))
+        return None
+    check(os.path.isfile(path) and os.path.getsize(path) > 0,
+          "%s 截图落盘非空: %s" % (label, path))
+    return img
+
+
+def diff_pixels(img_a, img_b):
+    if img_a is None or img_b is None:
+        return None
+    if img_a.size != img_b.size:
+        return -1
+    a = img_a.convert("L").tobytes()
+    b = img_b.convert("L").tobytes()
+    return sum(1 for x, y in zip(a, b) if abs(x - y) > 15)
+
 user32 = ctypes.windll.user32
 SW_RESTORE = 9
 
@@ -64,6 +96,9 @@ def main():
     print("=" * 60)
 
     app_data = os.environ.get("APPDATA", "")
+    if not app_data:
+        check(False, "APPDATA 未设置，无法定位 config/presets/session")
+        return 1
     aura_dir = os.path.join(app_data, "AuraDSP")
     config_file = os.path.join(aura_dir, "config.json")
     factory_dir = os.path.join(aura_dir, "presets", "factory")
@@ -91,20 +126,34 @@ def main():
         bring_window_to_front(hwnd)
         time.sleep(1.0)
 
-        # 检查 config.json
-        if os.path.exists(config_file):
-            with open(config_file, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            print(f"[PASS] config.json verified: sampleRate={cfg.get('audio', {}).get('sampleRate')}, autoRestore={cfg.get('ui', {}).get('autoRestoreSession')}")
-        else:
-            print("[WARN] config.json not yet on disk")
+        # 检查 config.json：启动后必须落盘且为非空 JSON 对象
+        if check(os.path.isfile(config_file),
+                 f"config.json 存在: {config_file}"):
+            try:
+                with open(config_file, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                check(isinstance(cfg, dict) and bool(cfg),
+                      "config.json 为非空 JSON 对象")
+                print(f"[*] config.json: sampleRate={cfg.get('audio', {}).get('sampleRate')}, autoRestore={cfg.get('ui', {}).get('autoRestoreSession')}")
+            except (OSError, ValueError) as e:
+                check(False, f"config.json 可解析: {e}")
 
-        # 检查出厂预设
-        if os.path.exists(factory_dir):
-            files = [f for f in os.listdir(factory_dir) if f.endswith(".json")]
-            print(f"[PASS] Found {len(files)} factory preset files in {factory_dir}: {files}")
-        else:
-            print(f"[WARN] Factory presets dir not found at {factory_dir}")
+        # 检查出厂预设：目录存在、至少一份且每份可解析
+        if check(os.path.isdir(factory_dir),
+                 f"出厂预设目录存在: {factory_dir}"):
+            files = sorted(f for f in os.listdir(factory_dir)
+                           if f.endswith(".json"))
+            check(len(files) >= 1,
+                  f"出厂预设至少 1 份（got {len(files)}: {files}）")
+            for name in files:
+                try:
+                    with open(os.path.join(factory_dir, name),
+                              "r", encoding="utf-8") as f:
+                        preset = json.load(f)
+                    check(isinstance(preset, dict) and bool(preset),
+                          f"出厂预设 {name} 为非空 JSON 对象")
+                except (OSError, ValueError) as e:
+                    check(False, f"出厂预设 {name} 可解析: {e}")
 
         out_dir = r"docs\ui-redesign"
         os.makedirs(out_dir, exist_ok=True)
@@ -112,10 +161,10 @@ def main():
         # 截图 1：效果页全景与预设卡片
         rect = wintypes.RECT()
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        img = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom))
+        check(rect.right > rect.left and rect.bottom > rect.top,
+              f"窗口矩形有效: {rect.left},{rect.top}-{rect.right},{rect.bottom}")
         shot1 = os.path.join(out_dir, "preset_v2_01_effects_overview.png")
-        img.save(shot1)
-        print(f"[+] Saved screenshot: {shot1}")
+        img = grab_checked(hwnd, rect, shot1, "效果页")
 
         # 切换到设置页 (点击左侧导航栏设置图标)
         # 物理坐标：窗口位于 (100, 80)，侧栏设置中心约 (160, 680)
@@ -126,10 +175,11 @@ def main():
         time.sleep(1.2)
 
         # 截图 2：设置页 (06 持久化记忆与外置配置卡片)
-        img2 = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom))
         shot2 = os.path.join(out_dir, "preset_v2_02_settings_memory.png")
-        img2.save(shot2)
-        print(f"[+] Saved screenshot: {shot2}")
+        img2 = grab_checked(hwnd, rect, shot2, "设置页")
+        d = diff_pixels(img, img2)
+        check(d is not None and d >= 200,
+              f"效果页 vs 设置页画面差分 {d} >= 200（导航确有响应）")
 
     finally:
         # 关闭进程验证 session_state 保存
@@ -140,16 +190,24 @@ def main():
             subprocess.run(["taskkill", "/F", "/IM", "auradsp_app.exe"], capture_output=True, check=False)
 
     time.sleep(1.0)
-    # 验证 session_state.json
-    if os.path.exists(session_file):
-        with open(session_file, "r", encoding="utf-8") as f:
-            session = json.load(f)
-        print(f"[PASS] session_state.json verified on exit: version={session.get('version')}, savedAt={session.get('savedAt')}")
-    else:
-        print("[INFO] session_state.json created during live run")
+    # 验证 session_state.json：退出后必须落盘且可解析
+    if check(os.path.isfile(session_file),
+             f"session_state.json 退出后落盘: {session_file}"):
+        try:
+            with open(session_file, "r", encoding="utf-8") as f:
+                session = json.load(f)
+            check(isinstance(session, dict) and bool(session),
+                  "session_state.json 为非空 JSON 对象")
+            print(f"[*] session_state.json: version={session.get('version')}, savedAt={session.get('savedAt')}")
+        except (OSError, ValueError) as e:
+            check(False, f"session_state.json 可解析: {e}")
 
     print("=" * 60)
-    print("  ALL PRESET V2 & MEMORY CHECKS PASSED [100%]")
+    if FAILURES:
+        print(f"  PRESET V2 & MEMORY CHECKS FAILED ({len(FAILURES)}): {FAILURES}")
+        print("=" * 60)
+        return 1
+    print("  ALL PRESET V2 & MEMORY CHECKS PASSED")
     print("=" * 60)
     return 0
 
