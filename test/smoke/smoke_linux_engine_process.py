@@ -22,7 +22,7 @@ import sys
 TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(TEST_DIR)
 sys.path.insert(0, TEST_DIR)
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 
 from engine_artifact import find_engine_lib  # noqa: E402
 

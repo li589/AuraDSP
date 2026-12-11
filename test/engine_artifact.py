@@ -167,7 +167,7 @@ def find_engine_lib(root=None, platform=None, config="Release"):
 
 
 def repo_root_from(file_path, levels=2):
-    """由 __file__ 推导仓库根：test/smoke/x.py 与 tools/bin/x.py 均为 2 层。
+    """由 __file__ 推导仓库根：test/smoke/x.py 与 tools/gates/x.py 均为 2 层。
 
     替代 `ROOT = <作者机绝对路径>` 硬编码（S1-②）。
     """

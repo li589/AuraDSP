@@ -41,12 +41,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-BIN = ROOT / "tools" / "bin"
+BIN = ROOT / "tools" / "gates"
 BRIDGE_DIR = ROOT / "core" / "desktop" / "windows-drivers" / "bridge"
 FFI = ROOT / "app" / "auradsp_app" / "lib" / "engine" / "bridge_plugin_ffi.dart"
 TRUTH = ROOT / "core" / "desktop" / "windows-drivers" / "out" / "Release"
 
 sys.path.insert(0, str(BIN))
+SYS_PATH_NOTE = True
 import abi_consistency as A  # noqa: E402
 
 fails = []

@@ -3,7 +3,7 @@
 """run.py — tools/ 的唯一对外入口（统一调用器）。
 
 背景：tools/ 过去有 10+ 个平级子目录与 8 个根级薄转发，调用方各自拼路径，
-导致「脚本在哪」成为隐性契约（test/ 里 18 处写死 tools/bin/viz_frame.py）。
+导致「脚本在哪」成为隐性契约（test/ 里 18 处写死 tools/lib/viz_frame.py）。
 本调用器把「位置」从调用方收回注册表，调用方只认名字。
 
 用法：
@@ -94,6 +94,9 @@ def command_for(tool: dict, path: Path) -> list[str]:
         return ["pwsh", "-NoProfile", "-File", str(path)]
     if interp == "bash":
         return ["bash", str(path)]
+    if interp == "cmd":
+        # .bat/.cmd 必须经 cmd.exe /c 启动；直接执行会因找不到解释器失败。
+        return ["cmd", "/c", str(path)]
     # python：Windows 上 `python`，其余 `python3` 优先
     exe = sys.executable or ("python" if PLATFORM == "win" else "python3")
     return [exe, str(path)]

@@ -38,15 +38,15 @@ if not os.path.exists(DLL):
     sys.exit(1)
 
 # --- VizFrame 单一来源（§7-1 ABI 镜像门禁）---
-# ctypes 镜像只在 tools/bin/viz_frame.py 定义一次，这里不再手抄。
+# ctypes 镜像只在 tools/lib/viz_frame.py 定义一次，这里不再手抄。
 _VIZ_ROOT = os.path.dirname(os.path.abspath(__file__))
-while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'bin', 'viz_frame.py')):
+while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'lib', 'viz_frame.py')):
     _VIZ_PARENT = os.path.dirname(_VIZ_ROOT)
     if _VIZ_PARENT == _VIZ_ROOT:
-        raise ImportError('未找到 tools/bin/viz_frame.py（VizFrame 的唯一定义处）')
+        raise ImportError('未找到 tools/lib/viz_frame.py（VizFrame 的唯一定义处）')
     _VIZ_ROOT = _VIZ_PARENT
-if os.path.join(_VIZ_ROOT, 'tools', 'bin') not in sys.path:
-    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'bin'))
+if os.path.join(_VIZ_ROOT, 'tools', 'lib') not in sys.path:
+    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'lib'))
 from viz_frame import VizFrame  # noqa: E402
 
 SR = 48000.0

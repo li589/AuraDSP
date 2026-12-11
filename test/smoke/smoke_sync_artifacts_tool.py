@@ -15,7 +15,7 @@ import sys
 
 TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(TEST_DIR)
-SCRIPT = os.path.join(ROOT, "tools", "sync_artifacts.py")
+SCRIPT = os.path.join(ROOT, "tools", "build", "sync_artifacts.py")
 
 FAILS = []
 

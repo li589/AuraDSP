@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
+SRC = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 PLUGINS = ROOT / "assets" / "plugins"
 
 # 自 source/lsp-plugins（master@2df6eea0）克隆逐字取回的上游文本。
@@ -77,7 +77,7 @@ for needle in ("libsndfile", "cairo", "FreeType", "Mesa",
 # ---- 2. 黑盒层 ----
 with tempfile.TemporaryDirectory(prefix="lsp125_") as _tmp:
     tmp = Path(_tmp)
-    script_dir = tmp / "tools" / "resource_pipeline"
+    script_dir = tmp / "tools" / "themes" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
     assets = tmp / "assets"

@@ -12,7 +12,7 @@
     而是同一个 bug 的三个副本。只修副本不关门禁，下次改 ABI 会再生三个。
 
 修法两层（缺一不可）：
-    1. 单源：`tools/bin/viz_frame.py` 是唯一 Python 镜像，其余一律 `from viz_frame
+    1. 单源：`tools/lib/viz_frame.py` 是唯一 Python 镜像，其余一律 `from viz_frame
        import VizFrame`；全仓再出现第二份定义就判红（M1）。
     2. 逐字段：光有 `sizeof == 1600` 不够 —— 字段顺序错但总长凑巧相同，仍然会
        读到错位数据。M2 解析 `engine/auradsp_engine.h` 的结构体，按 **名称 /
@@ -41,16 +41,18 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-BIN = ROOT / "tools" / "bin"
+BIN = ROOT / "tools" / "gates"
+LIB = ROOT / "tools" / "lib"   # viz_frame 真实实现所在（P1 重构）
 H_PATH = ROOT / "engine" / "auradsp_engine.h"
 INTERNAL_H = ROOT / "engine" / "engine_internal.h"
 MIRROR = ROOT / "tools" / "lib" / "viz_frame.py"
-# P1 重构（2026-12-12）：唯一镜像的实现移到 tools/lib/，tools/bin/viz_frame.py
+# P1 重构（2026-12-12）：唯一镜像的实现移到 tools/lib/，tools/lib/viz_frame.py
 # 降为兼容转发层（仅供 18 处 `from viz_frame import VizFrame` 的旧引用继续可用）。
 # 门禁必须以实现处为准：拿转发层做字段篡改实验会「改不到任何东西」而假绿。
 DLL_PATH = ROOT / "core" / "desktop" / "windows" / "out" / "Release" / "auradsp_engine.dll"
 
 sys.path.insert(0, str(BIN))
+sys.path.insert(0, str(LIB))
 import abi_consistency as A  # noqa: E402
 import viz_frame as VF  # noqa: E402
 

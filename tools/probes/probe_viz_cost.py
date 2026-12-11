@@ -41,18 +41,18 @@ dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
 
 
 # --- VizFrame 单一来源（§7-1 ABI 镜像门禁）---
-# ctypes 镜像只在 tools/bin/viz_frame.py 定义一次，这里不再手抄。
+# ctypes 镜像只在 tools/lib/viz_frame.py 定义一次，这里不再手抄。
 # 手抄件的危险：头文件 sizeof 改了却漏改某个脚本 → 脚本按旧尺寸申请缓冲、
 # 引擎按新尺寸写 → 静默堆越界（审查 A1/A2/A3 三处即此）。viz_frame 导入时
 # 自带 sizeof / ABI 版本哨兵，出错就地抛 AssertionError。
 _VIZ_ROOT = os.path.dirname(os.path.abspath(__file__))
-while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'bin', 'viz_frame.py')):
+while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'lib', 'viz_frame.py')):
     _VIZ_PARENT = os.path.dirname(_VIZ_ROOT)
     if _VIZ_PARENT == _VIZ_ROOT:
-        raise ImportError('未找到 tools/bin/viz_frame.py（VizFrame 的唯一定义处）')
+        raise ImportError('未找到 tools/lib/viz_frame.py（VizFrame 的唯一定义处）')
     _VIZ_ROOT = _VIZ_PARENT
-if os.path.join(_VIZ_ROOT, 'tools', 'bin') not in sys.path:
-    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'bin'))
+if os.path.join(_VIZ_ROOT, 'tools', 'lib') not in sys.path:
+    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'lib'))
 from viz_frame import VizFrame  # noqa: E402
 
 

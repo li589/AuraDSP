@@ -23,9 +23,9 @@ SHA 不同的平行历史，之后一推送就是 non-fast-forward。这里坚�
 
 用法
 ----
-    python tools/bin/fetch_via_api.py                 # 默认 feature/linux
-    python tools/bin/fetch_via_api.py dev             # 显式分支
-    python tools/bin/fetch_via_api.py --dry-run       # 只报告差多少，不落库
+    python tools/build/fetch_via_api.py                 # 默认 feature/linux
+    python tools/build/fetch_via_api.py dev             # 显式分支
+    python tools/build/fetch_via_api.py --dry-run       # 只报告差多少，不落库
 
 前置：git 工作区干净（脚本不改工作区，但后续 merge 需要）。
 """

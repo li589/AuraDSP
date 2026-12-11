@@ -43,11 +43,11 @@ B13「LiveProg 整文件连跑偶发 did not complete」的根因**不在本仓�
 
 ## 用法
 
-    python tools/bin/patch_flutter_tester_profiler.py             # 打补丁（幂等）
-    python tools/bin/patch_flutter_tester_profiler.py --status    # 只看状态
-    python tools/bin/patch_flutter_tester_profiler.py --restore   # 还原
-    python tools/bin/patch_flutter_tester_profiler.py --sdk <Flutter SDK 根目录>
-    python tools/bin/patch_flutter_tester_profiler.py --no-verify # 跳过验证跑批
+    python tools/build/patch_flutter_tester_profiler.py             # 打补丁（幂等）
+    python tools/build/patch_flutter_tester_profiler.py --status    # 只看状态
+    python tools/build/patch_flutter_tester_profiler.py --restore   # 还原
+    python tools/build/patch_flutter_tester_profiler.py --sdk <Flutter SDK 根目录>
+    python tools/build/patch_flutter_tester_profiler.py --no-verify # 跳过验证跑批
 """
 import argparse
 import os

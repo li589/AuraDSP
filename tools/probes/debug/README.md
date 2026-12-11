@@ -65,7 +65,7 @@ python tools\debug\summarize_trace.py %TEMP%\auradsp_debug_trace.jsonl
 
 - 业务代码禁止直接 `print(` / `debugPrint(`；统一走 `dbgLog`（崩溃/错误
   文件日志）或 `DebugTrace`（结构化调试事件）。
-- `tools/bin/debug_log_scan.py` 与 `test/smoke/smoke_debug_policy.py`
+- `tools/gates/debug_log_scan.py` 与 `test/smoke/smoke_debug_policy.py`
   会拒绝新增的直接打印。
 - 引擎侧继续使用编译期 `AURADSP_DBG_LOG` + 运行期 `AURADSP_LOG=0|1|2`
   （`engine/debug_log.h`），RT 路径禁止任何日志。

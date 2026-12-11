@@ -46,10 +46,10 @@
 
 用法
 ----
-    python tools/bin/win_env_sanitize.py --report
-    python tools/bin/win_env_sanitize.py cmake --build --preset windows-x64-release
-    python tools/bin/win_env_sanitize.py --no-merge-path cmake --version
-    python tools/bin/win_env_sanitize.py --verbose --log out.log cmake --build ...
+    python tools/build/win_env_sanitize.py --report
+    python tools/build/win_env_sanitize.py cmake --build --preset windows-x64-release
+    python tools/build/win_env_sanitize.py --no-merge-path cmake --version
+    python tools/build/win_env_sanitize.py --verbose --log out.log cmake --build ...
 
     --log FILE   把子进程的**原始字节**写入文件（stdout/stderr 合流）。
                 MSBuild 输出可能含非本地代码页字符，经 shell 管道会被转码炸掉

@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
+SRC = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 PLUGINS = ROOT / "assets" / "plugins"
 sys.path.insert(0, str(ROOT / "installer"))
 
@@ -105,7 +105,7 @@ for platform, want, unwanted in (
 
 
 def make_tree(tmp: Path, plugin_files: list[str]) -> Path:
-    script_dir = tmp / "tools" / "resource_pipeline"
+    script_dir = tmp / "tools" / "themes" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
     assets = tmp / "assets"
@@ -133,7 +133,7 @@ def make_tree(tmp: Path, plugin_files: list[str]) -> Path:
 
 
 def run_tree(tmp: Path):
-    script = tmp / "tools" / "resource_pipeline" / "build_packages.py"
+    script = tmp / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
     return subprocess.run(
         [sys.executable, str(script)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",

@@ -7,7 +7,7 @@ app_process 运行，独立于 App 进程（后台冻结规避，见 WatchDaemon
 App 首次开启增强模式时把该 asset 经 su 复制到设备并拉起。
 
 用法：
-    python tools/bin/build_watch_dex.py [--sdk <AndroidSDK>]
+    python tools/build/build_watch_dex.py [--sdk <AndroidSDK>]
 
 SDK 解析顺序：--sdk > ANDROID_HOME > ANDROID_SDK_ROOT > 本机默认路径。
 javac 必须在 PATH（本仓库约定 JDK 17）。
@@ -119,7 +119,7 @@ def main() -> int:
                 return hashlib.sha256(open(path, "rb").read()).hexdigest()
             if not os.path.isfile(ASSET) or _sha(dex) != _sha(ASSET):
                 print("watch_daemon.dex 与源码不一致，请重跑 "
-                      "tools/bin/build_watch_dex.py")
+                      "tools/build/build_watch_dex.py")
                 return 1
             print("watch_daemon.dex 新鲜度 OK")
             return 0

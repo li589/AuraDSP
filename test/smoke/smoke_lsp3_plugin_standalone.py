@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
+SRC = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 
 FAIL = []
 
@@ -35,7 +35,7 @@ def check(name, cond, detail=""):
 
 
 def make_tree(tmp: Path) -> Path:
-    script_dir = tmp / "tools" / "resource_pipeline"
+    script_dir = tmp / "tools" / "themes" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
     assets = tmp / "assets"
@@ -78,7 +78,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="lsp3_") as _tmp:
         tmp = make_tree(Path(_tmp))
         r = subprocess.run(
-            [sys.executable, str(tmp / "tools" / "resource_pipeline"
+            [sys.executable, str(tmp / "tools" / "themes" / "resource_pipeline"
                                  / "build_packages.py")],
             capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=300)

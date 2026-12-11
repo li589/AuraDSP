@@ -10,7 +10,7 @@
 另一块区域）。比例值 + 容差才是可跨尺寸回归的形态。
 
 用法：
-  python tools/uitest/ui_trace_collect.py \
+  python tools/gen/uitest/ui_trace_collect.py \
       --trace %TEMP%/auradsp_debug_trace.jsonl \
       --out   test/uispec/plugins_bundle.json \
       [--session <session-id>] [--scenario <name>]

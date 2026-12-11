@@ -33,7 +33,7 @@ Linux 构建依赖与 CI 同口径（`.github/workflows/ci.yml`）：Flutter
 
 ```bash
 flutter analyze                                   # 要求零问题
-python ../../tools/bin/run_dart_tests.py          # Dart 单测：按文件串行 + 失败重试（勿全量并发）
+python ../../tools/gates/run_dart_tests.py          # Dart 单测：按文件串行 + 失败重试（勿全量并发）
 ```
 
 Dart 单测在本目录 `test/`；引擎冒烟在仓库根 `test/runner.py`。

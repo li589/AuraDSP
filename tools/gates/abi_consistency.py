@@ -15,7 +15,7 @@
 # 引擎按新尺寸写，静默堆越界。三项检查：
 #   M1 镜像单源：tools/ 与 test/ 下不许再出现第二份 VizFrame 定义
 #   M2 字段级对齐：解析 auradsp_engine.h 的结构体，用 ctypes 重建期望布局，
-#      与 tools/bin/viz_frame.py 逐字段比对 **名称 / 偏移 / 尺寸**
+#      与 tools/lib/viz_frame.py 逐字段比对 **名称 / 偏移 / 尺寸**
 #      （只查 sizeof 不够：字段顺序错但总长凑巧相同仍会读到错位数据）
 #   M3 版本联动：头文件的尺寸哨兵仍在，且 AURADSP_ABI 与 Python 侧一致
 #
@@ -55,7 +55,7 @@ H_PATH = ROOT / "engine/auradsp_engine.h"
 INTERNAL_H = ROOT / "engine/engine_internal.h"
 DART_PATH = ROOT / "app/auradsp_app/lib/engine/auradsp_ffi.dart"
 # 唯一 Python 镜像的**实现位置**。P1 重构（2026-12-12）把实现从 tools/bin/
-# 移到 tools/lib/，tools/bin/viz_frame.py 降为兼容转发；门禁必须以实现处为准，
+# 移到 tools/lib/，tools/lib/viz_frame.py 降为兼容转发；门禁必须以实现处为准，
 # 否则会把 tools/lib/ 里唯一的真定义误判成「第二份定义」。
 VIZ_MIRROR = ROOT / "tools/lib/viz_frame.py"
 
@@ -296,7 +296,7 @@ def load_viz_mirror():
 
     用 importlib 按**文件路径**加载而不是 `import viz_frame`：
       调用方（如 smoke_g7_1）常把 tools/bin 留在 sys.path 里，而 P1 起
-      tools/bin/viz_frame.py 只是转发层。按名字导入可能拿到转发层或旧缓存，
+      tools/lib/viz_frame.py 只是转发层。按名字导入可能拿到转发层或旧缓存，
       反向自检（把 VIZ_MIRROR 指向 tmpdir 的篡改件）还会因此读不到篡改内容。
       按路径加载永远命中当前 VIZ_MIRROR，语义确定。
     """

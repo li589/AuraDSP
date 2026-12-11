@@ -56,7 +56,7 @@ def open_progress_ui(title: str, total: int | None = None):
             from packkit.paths import ROOT
 
             spec = importlib.util.spec_from_file_location(
-                "auradsp_progress_ui", ROOT / "tools" / "bin" / "progress_ui.py")
+                "auradsp_progress_ui", ROOT / "tools" / "build" / "progress_ui.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)  # type: ignore[union-attr]
             _ui_cls = mod.ProgressUI

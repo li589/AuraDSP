@@ -42,6 +42,9 @@ UI_DIR = os.path.join(TEST_DIR, "ui")
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
+    # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
+    "smoke_plugin_iso_push_contract.py",
     # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
     "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
@@ -737,7 +740,7 @@ def run_smoke_tests(only=None, timeout_s=None):
         # tools/ 与 test/ 下各有 8 份彼此独立的手抄 ctypes 定义，ABI v1→v2
         # 时漏改其中几份 → 脚本按旧尺寸申请缓冲、引擎按新尺寸写 → 静默堆
         # 越界（审查 A1/A2/A3 三处其实是同一个 bug 的三个副本）。现在镜像
-        # 只在 tools/bin/viz_frame.py 定义一次，M1 抓第二份定义、M2 逐字段比
+        # 只在 tools/lib/viz_frame.py 定义一次，M1 抓第二份定义、M2 逐字段比
         # 偏移（只比 sizeof 会放行"字段顺序错但总长凑巧相同"）、M3 管版本联动。
         # 含四级反向判红 + 0xCD 哨兵包裹缓冲的越界活体守卫。
         "smoke_g7_1_viz_mirror.py",
@@ -1193,7 +1196,7 @@ def run_ui_tests(target=None, timeout_s=None):
 
 def run_perf_regression(scenario="all", mode="sysapo", strict=False,
                         timeout_s=None):
-    """Windows 性能回归：转发 tools/bin/perf_regression.py（实现位于 tools/build/windows/）。
+    """Windows 性能回归：转发 tools/build/windows/perf_regression.py（实现位于 tools/build/windows/）。
 
     不属于 --smoke 常驻门禁：会移动鼠标、最小化窗口，必须有前台桌面会话。
     产物默认落在 <repo>/.tmp/perf-regression/<时间戳>/（已 gitignore）。

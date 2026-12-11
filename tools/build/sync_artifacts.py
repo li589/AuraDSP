@@ -109,7 +109,7 @@ def warn(msg):
 
 def refresh_dist_manifest(dist_dir: Path) -> None:
     """分发目录存在时刷新 build-info.txt（产物的规范化，2026-11-05）。"""
-    script = ROOT / "tools" / "bin" / "dist_manifest.py"
+    script = ROOT / "tools" / "gates" / "dist_manifest.py"
     if not dist_dir.is_dir() or not script.is_file():
         return
     print(f"\nRefreshing dist manifest: {dist_dir / 'build-info.txt'}")

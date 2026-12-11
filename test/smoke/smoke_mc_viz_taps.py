@@ -8,7 +8,7 @@ import sys
 import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from viz_frame import VizFrame  # noqa: E402
 
 DLL = os.environ.get("AURADSP_DLL", os.path.join(

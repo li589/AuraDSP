@@ -28,9 +28,9 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parents[2]
 ACTIVE = ROOT / ".aoci" / "drafts" / "code-cognition" / "optimization-active.json"
 PARK = ROOT / ".tmp" / "aoci-recovery-backup"
-MCPSH = ROOT / "tools" / "probe" / "aoci_mcp.ps1"
-LINT = ROOT / "tools" / "probe" / "aoci_entry_lint.py"
-BUILD = ROOT / "tools" / "probe" / "aoci_build_update.py"
+MCPSH = ROOT / "tools" / "probes" / "aoci_mcp.ps1"
+LINT = ROOT / "tools" / "probes" / "aoci_entry_lint.py"
+BUILD = ROOT / "tools" / "probes" / "aoci_build_update.py"
 
 
 def mcp(tool: str, args: dict) -> dict:
@@ -130,7 +130,7 @@ def main() -> int:
     escale = ROOT / ".tmp" / "aoci" / "escale.json"
     escale.parent.mkdir(parents=True, exist_ok=True)
     before = escale.stat().st_mtime if escale.exists() else None
-    rep = subprocess.run([sys.executable, str(ROOT / "tools" / "probe" /
+    rep = subprocess.run([sys.executable, str(ROOT / "tools" / "probes" /
                                             "aoci_e_scale_report.py"),
                           "--json", str(escale)],
                          capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")

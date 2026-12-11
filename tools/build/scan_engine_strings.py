@@ -9,7 +9,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-# 仓库根 = 本文件的 tools/bin/ 上两级（2026-10-19 归位，不再写死绝对路径）
+# 仓库根 = 本文件的 tools/build/ 上两级（2026-12-12 归位，不再写死绝对路径）
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ENGINE = os.path.join(ROOT, "engine")
 ARCHIVE = os.path.join(ROOT, "tools", "archive")  # 扫描缓存落这里（tools/archive/ 已 gitignore）

@@ -29,25 +29,24 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `run.py` | **唯一对外入口**（统一调用器） |
 | `registry.json` | **工具注册表**（唯一真相源，新增工具必登） |
 | `README.md` | 本文件 |
-| `Emergency_Fix_Audio.cmd` | 面向用户的音频急救工具；**刻意保留根级直达**，内容被 `test/smoke/smoke_remote_tooling.py` 钉住 |
 | `gates/` | 门禁扫描器：有断言、可无人值守跑完、进 `gate all` |
 | `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
 | `build/windows/` | Windows-only 实现（`build_windows.ps1`、`perf_regression.py`、`gpu_sampler`、批处理入口） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |
+| `gen/uitest/` | UI 录制与坐标化用例生成（`ui_trace_collect` / `ui_case_gen`） |
 | `lib/` | 被 import 的共享模块（`viz_frame.py` = VizFrame 唯一 Python 镜像） |
 | `probes/` | 诊断探针（内存族、viz 开销、文件句柄、AOCI 维护工具） |
 | `probes/debug/` | 调试体系（`run_debug.ps1` + `summarize_trace.py`） |
 | `themes/` | 主题工具（`calibration/` 校准换算、`resource_pipeline/` 资源包流水线） |
+| `recovery/` | **恢复与急救**（`Emergency_Fix_Audio.cmd` 等，改动系统状态，不进 `gate all`） |
 | `remote/` | VM 远程执行/同步；`remote/agentd/` 是远程长任务监视器 |
-| `uitest/` | UI 录制与坐标化用例生成工具链 |
 | `tests/` | **工具自身测试**，经 `run.py test tools` 统一跑 |
-| `bin/` | **兼容转发层**：P2-b 拆分前的位置 + 原根级 8 个薄转发，全部转发到新目录（见 §5） |
 | `logs/` `data/` | 运行产物（gitignore，勿手工维护） |
 | `archive/` | 历史归档（gitignore）；`archive/tools-retired-2026-12/` 记已退役工具 |
 
-> **根级只允许 4 个文件**：`run.py` / `registry.json` / `README.md` /
-> `Emergency_Fix_Audio.cmd`。其余一律归入子目录——包括所有薄转发
-> （进 `bin/`），避免「根级散落脚本」回潮。
+> **根级只允许 3 个文件**：`run.py` / `registry.json` / `README.md`。
+> 其余一律归入子目录——包括旧版薄转发（已清除，见 §5），
+> 避免「根级散落脚本」回潮。
 
 ## 3. 登记规范
 
@@ -92,16 +91,20 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 **必须登记 `test/runner.py`**；只做观测/取证/生成、需要人工参与 → 留 `tools/`
 并在 `registry.json` 登记。
 
-## 5. 兼容转发层的去留
+## 5. 兼容转发层已清除（2026-12-12 收尾）
 
-P2-b 把 `bin/` 拆成 `gates/`/`build/`/`gen/` 后，`bin/` 下留了 18 个转发层；
-P1 把 `viz_frame.py` 移到 `lib/` 后，`bin/viz_frame.py` 是转发层。
-业主裁定：**保留到 P3 完成后一轮**。
+P2-b 拆分时在 `bin/` 留了 25 个转发层，P1 迁移 `viz_frame` 时在 `bin/` 留了 1 个。
+P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同批完成：
 
-删除前必须确认：
-- 再无 `tools/bin/<x>` 的连写与分段引用（`grep -r "tools/bin"`）；
-- 18 个 smoke 的 `from viz_frame import` 已改为 `from lib.viz_frame import`，
-  且 `smoke_g7_1_viz_mirror.py` 的 `KNOWN_IMPORTERS` 同步更新。
+- 18 处 `from viz_frame import` 的 `sys.path` 目标由 `tools/bin` 改为 `tools/lib`；
+- `smoke_g7_1_viz_mirror.py` 的 `BIN` 改指 `tools/gates`（导入 `abi_consistency`），
+  并额外加入 `tools/lib`（导入 `viz_frame`）；
+- 全仓 `tools/bin/<x>` 的三种写法（连写、`os.path.join` 分段、`Path` 分段）统一改写；
+- `core/desktop/windows/build_engine.sh` 的 `SYNC_PS` 指向
+  `tools/build/windows/sync_artifacts.ps1`。
+
+**若发现旧外部脚本仍引用 `tools/bin/`**：按新目录结构改到对应位置即可
+（门禁→`gates/`，构建→`build/`，生成器→`gen/`，共享模块→`lib/`）。
 
 ## 6. 工具一览
 

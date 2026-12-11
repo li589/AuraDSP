@@ -184,6 +184,28 @@
       "path": "remote/agentd/agentd.py",
       "group": "remote",
       "desc": "远程任务监视器本体（跑在目标机）"
+    },
+    {
+      "name": "emergency-audio",
+      "path": "recovery/Emergency_Fix_Audio.cmd",
+      "group": "recovery",
+      "platforms": [
+        "win"
+      ],
+      "interpreter": "cmd",
+      "desc": "音频子系统急救重启（停服务→杀残留→重启并验证）"
+    },
+    {
+      "name": "ui-collect",
+      "path": "gen/uitest/ui_trace_collect.py",
+      "group": "gen",
+      "desc": "UI 交互录制：JSONL 归一化与会话切分"
+    },
+    {
+      "name": "ui-gen",
+      "path": "gen/uitest/ui_case_gen.py",
+      "group": "gen",
+      "desc": "由录制 JSONL 生成坐标化 dart 测试"
     }
   ]
 }

@@ -75,7 +75,7 @@ def hit(ts, cid="gate.enable", value=True, widget="switch"):
 class CollectMergeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = load("tools/uitest/ui_trace_collect.py", "collect_t")
+        cls.m = load("tools/gen/uitest/ui_trace_collect.py", "collect_t")
 
     def stats(self):
         return {"skipped_no_id": 0, "skipped_no_geo": 0,
@@ -103,7 +103,7 @@ class CollectMergeTest(unittest.TestCase):
 class GenTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = load("tools/uitest/ui_case_gen.py", "gen_t")
+        cls.m = load("tools/gen/uitest/ui_case_gen.py", "gen_t")
 
     def step(self, **kw):
         s = {"id": "gate.enable", "widget": "switch", "kind": "tap",

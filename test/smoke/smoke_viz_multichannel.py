@@ -15,13 +15,13 @@ from engine_artifact import engine_lib_path as _elp  # noqa: E402
 dll = ctypes.CDLL(_elp())
 
 _VIZ_ROOT = os.path.dirname(os.path.abspath(__file__))
-while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'bin', 'viz_frame.py')):
+while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'lib', 'viz_frame.py')):
     _VIZ_PARENT = os.path.dirname(_VIZ_ROOT)
     if _VIZ_PARENT == _VIZ_ROOT:
-        raise ImportError('未找到 tools/bin/viz_frame.py')
+        raise ImportError('未找到 tools/lib/viz_frame.py')
     _VIZ_ROOT = _VIZ_PARENT
-if os.path.join(_VIZ_ROOT, 'tools', 'bin') not in sys.path:
-    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'bin'))
+if os.path.join(_VIZ_ROOT, 'tools', 'lib') not in sys.path:
+    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'lib'))
 from viz_frame import VizFrame  # noqa: E402
 
 dll.auradsp_create.restype = ctypes.c_void_p
