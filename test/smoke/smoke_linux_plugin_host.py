@@ -688,12 +688,14 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     open(trp, "wb").write(tr)
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, trp.encode())
     check(rc == 0, f"[vst2] payloadSize 谎报的预设被拒（rc={rc}）")
-    # 标准 .fxp（FxCk，规范大端布局）：chunk=gain 0.25，加载后
-    # 峰值应变 0.8×0.25；fxID 不符的同形文件必须被拒。
+    # 标准 .fxp（vstfxstore.h 规范大端布局，PLG-07）：'FPCh' 才是
+    # opaque chunk 形态（chunkSize@56 + chunk@60），'FxCk' 是参数
+    # 形态（numParams@24、prgName[28] 后大端 float 数组@56）。
+    # chunk=gain 0.25，加载后回存应带出 0.25；fxID 不符必须被拒。
     chunk = struct.pack("<f", 0.25)
 
     def make_fxp(fxid):
-        return (b"CcnK" + struct.pack(">I", 52 + len(chunk)) + b"FxCk"
+        return (b"CcnK" + struct.pack(">I", 52 + len(chunk)) + b"FPCh"
                 + struct.pack(">IIII", 1, fxid, 1, 1)
                 + b"AuraTestVST2".ljust(28, b"\0")
                 + struct.pack(">I", len(chunk)) + chunk)
@@ -701,7 +703,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     fxp = os.path.join(pdir, "gain.fxp")
     open(fxp, "wb").write(make_fxp(0x41757261))
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxp.encode())
-    check(rc == 1, f"[vst2] 标准 .fxp(FxCk) 按规范布局加载（rc={rc}）")
+    check(rc == 1, f"[vst2] 标准 .fxp(FPCh chunk) 按规范布局加载（rc={rc}）")
     # chunk 生效的旁证：探针 process 增益写死 0.5（ABI 绊线设计），
     # 改以回存校验——加载 fxp 后再 save，参数形态应带出 gain=0.25，
     # 证明 setChunk 真的改了插件状态而非仅返回成功。
@@ -720,6 +722,24 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     open(fxbad, "wb").write(make_fxp(0xDEADBEEF))
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxbad.encode())
     check(rc == 0, f"[vst2] fxID 不符的 .fxp 被拒（rc={rc}）")
+    # 'FxCk' 参数形态：numParams@24=1，参数大端 float@56 = 0.75。
+    fxparams = (b"CcnK" + struct.pack(">I", 52) + b"FxCk"
+                + struct.pack(">IIII", 1, 0x41757261, 1, 1)
+                + b"AuraTestVST2".ljust(28, b"\0")
+                + struct.pack(">f", 0.75))
+    fxp2 = os.path.join(pdir, "gain_params.fxp")
+    open(fxp2, "wb").write(fxparams)
+    rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxp2.encode())
+    check(rc == 1, f"[vst2] 标准 .fxp(FxCk 参数) 按规范布局加载（rc={rc}）")
+    back2 = os.path.join(pdir, "back2.aurapreset")
+    rc = lib.auradsp_plugin_slot_save_preset(H, 0, back2.encode())
+    raw3 = open(back2, "rb").read()
+    gain_back2 = None
+    if len(raw3) >= 28 and struct.unpack_from("<I", raw3, 20)[0] >= 1:
+        gain_back2 = struct.unpack_from("<f", raw3, 24)[0]
+    check(rc == 1 and gain_back2 is not None
+          and abs(gain_back2 - 0.75) < 1e-6,
+          f"[vst2] .fxp 参数生效：回存 gain={gain_back2} == 0.75")
     # 还原探针状态（AUR2 正本）。
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, aur2.encode())
     check(rc == 1, f"[vst2] AUR2 正本可再加载（rc={rc}）")
