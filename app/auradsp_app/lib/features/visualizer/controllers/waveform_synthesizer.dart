@@ -1,6 +1,26 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+/// APP2-107: 三频按 32 段布局比例取样，64 段档不取中频冒充 treble；
+/// 非有限 band 按 0 计（APP2-104）。
+({double bass, double mid, double treble}) triBandEnergy(
+    List<double> bands) {
+  if (bands.isEmpty) return (bass: 0.0, mid: 0.0, treble: 0.0);
+  double at(int idx32) {
+    final i = (idx32 / 31.0 * (bands.length - 1)).round();
+    final v = bands[i.clamp(0, bands.length - 1)];
+    return v.isFinite ? v : 0.0;
+  }
+
+  double avg(List<int> idx) =>
+      idx.map(at).reduce((a, b) => a + b) / idx.length;
+  return (
+    bass: avg(const [0, 1, 2, 3]),
+    mid: avg(const [8, 10, 12]),
+    treble: avg(const [20, 24, 28]),
+  );
+}
+
 /// 真实感高刷时域波形与立体声利萨如相位序列合成器（带双向声学惯性平滑与软饱和防突变）
 class WaveformSynthesizer {
   static const int pointCount = 384;
@@ -82,14 +102,13 @@ class WaveformSynthesizer {
     }
 
     // 1. 幅度动态声学平滑（快冲慢放，消除摇滚乐鼓点/瞬变电平引起的整体波形撕裂突变）
-    final targetAmpL = math
-        .pow(10.0, (levelLDbfs + 3.0) / 20.0)
-        .clamp(0.0, 1.25)
-        .toDouble();
-    final targetAmpR = math
-        .pow(10.0, (levelRDbfs + 3.0) / 20.0)
-        .clamp(0.0, 1.25)
-        .toDouble();
+    double ampOf(double db) => db.isFinite
+        ? math.pow(10.0, (db + 3.0) / 20.0).clamp(0.0, 1.25).toDouble()
+        : 0.0;
+    final targetAmpL = ampOf(levelLDbfs);
+    final targetAmpR = ampOf(levelRDbfs);
+    if (!_smoothedAmpL.isFinite) _smoothedAmpL = 0.0;
+    if (!_smoothedAmpR.isFinite) _smoothedAmpR = 0.0;
 
     final alphaL = targetAmpL > _smoothedAmpL ? 0.38 : 0.16;
     final alphaR = targetAmpR > _smoothedAmpR ? 0.38 : 0.16;
@@ -97,11 +116,11 @@ class WaveformSynthesizer {
     _smoothedAmpR += (targetAmpR - _smoothedAmpR) * alphaR;
 
     // 2. 泛音能量低通滤波（消除失真吉他与强打击乐瞬态谐波引发的剧烈形状骤变）
-    final targetBass =
-        ((_bandAt(spectrum, 1) + _bandAt(spectrum, 2) + _bandAt(spectrum, 3)) /
-                3.0 *
-                sensitivity)
-            .clamp(0.0, 1.2);
+    final tri = triBandEnergy(spectrum);
+    final sens = sensitivity.isFinite ? sensitivity : 1.0;
+    final targetBass = (tri.bass * sens).clamp(0.0, 1.2);
+    final targetMid = (tri.mid * sens).clamp(0.0, 1.2);
+    final targetTreble = (tri.treble * sens).clamp(0.0, 1.2);
     final targetMid =
         ((_bandAt(spectrum, 10) +
                     _bandAt(spectrum, 12) +
@@ -117,6 +136,9 @@ class WaveformSynthesizer {
                 sensitivity)
             .clamp(0.0, 1.2);
 
+    if (!_smoothedBass.isFinite) _smoothedBass = 0.0;
+    if (!_smoothedMid.isFinite) _smoothedMid = 0.0;
+    if (!_smoothedTreble.isFinite) _smoothedTreble = 0.0;
     _smoothedBass += (targetBass - _smoothedBass) * 0.28;
     _smoothedMid += (targetMid - _smoothedMid) * 0.28;
     _smoothedTreble += (targetTreble - _smoothedTreble) * 0.28;
@@ -166,10 +188,6 @@ class WaveformSynthesizer {
   }
 
   /// 按需取频段值：频谱段数不足 27 时退化为最后一档，避免每帧绘制路径越界。
-  static double _bandAt(List<double> spectrum, int index) {
-    final i = index < spectrum.length ? index : spectrum.length - 1;
-    return spectrum[i];
-  }
 
   /// 代数软饱和曲线：y = x / sqrt(1 + x^2)
   static double _softClip(double x) {

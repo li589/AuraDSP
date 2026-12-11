@@ -73,6 +73,9 @@ abstract final class MilkdropLibrary {
   /// 单个目录最多收录的条目数：防超大目录把菜单拖垮。
   static const int maxPerDir = 200;
 
+  /// APP2-147: 整棵树总量帽，单目录帽之外再封顶。
+  static const int maxTotal = 2000;
+
   /// 预设显示名，唯一裁决点。
   ///
   /// 优先级：文件内声明名 → 文件名（去扩展名）→ "Unnamed"（文件名为空的
@@ -154,7 +157,10 @@ abstract final class MilkdropLibrary {
     required MilkdropLister list,
     String relPrefix = '',
     int depth = 0,
+    int maxTotalEntries = maxTotal,
+    List<int>? budget,
   }) {
+    final remaining = budget ?? [maxTotalEntries];
     // VIZ-5（2026-11-30 增量审查）：lister 抛错（目录不可读/枚举
     // 中消失）按空目录处理，不得穿透到 UI build——resolveBuiltinDir
     // 的候选回退也依赖这一点（首候选抛错时继续试下一候选）。
@@ -187,15 +193,18 @@ abstract final class MilkdropLibrary {
       (a, b) =>
           a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
     );
-    if (presets.length > maxPerDir) {
-      presets.removeRange(maxPerDir, presets.length);
+    final cap = remaining[0] < maxPerDir ? remaining[0] : maxPerDir;
+    if (presets.length > cap) {
+      presets.removeRange(cap < 0 ? 0 : cap, presets.length);
     }
+    remaining[0] -= presets.length;
 
     folderNames.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final folders = <MilkdropFolder>[];
     if (depth < maxFolderDepth) {
       for (final name in folderNames) {
         final childRel = relPrefix.isEmpty ? name : '$relPrefix/$name';
+        if (remaining[0] <= 0) break;
         final child = scanFolder(
           root: '$root/$name',
           label: name,
@@ -203,6 +212,7 @@ abstract final class MilkdropLibrary {
           list: list,
           relPrefix: childRel,
           depth: depth + 1,
+          budget: remaining,
         );
         // 空目录不进菜单：点进去什么都没有，比不显示更糟。
         if (!child.isEmpty) folders.add(child);

@@ -396,7 +396,9 @@ abstract final class MilkdropPresetScanner {
           if (depth < maxDepth) {
             walk(entity, depth + 1, [...relParts, name]);
           }
-        } else if (entity is File && _isPresetFile(name)) {
+        } else if (entity is File &&
+            _isPresetFile(name) &&
+            list.length < 2000) {
           final parsed = MilkdropPreset.parseFile(entity.path);
           list.add(
             relParts.isEmpty ? parsed : parsed.withCategory(relParts.join('/')),
@@ -466,7 +468,9 @@ abstract final class MilkdropPresetScanner {
           if (depth < maxDepth) {
             walk(entity, depth + 1, [...relParts, name]);
           }
-        } else if (entity is File && _isPresetFile(name)) {
+        } else if (entity is File &&
+            _isPresetFile(name) &&
+            list.length < 2000) {
           final parsed = MilkdropPreset.parseFile(entity.path);
           // 根下扁平脚本属于「选中文件夹」本身；子目录脚本属于子文件夹。
           list.add(

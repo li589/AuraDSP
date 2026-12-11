@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../controllers/waveform_synthesizer.dart' show triBandEnergy;
 import '../models/visualizer_themes.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'visualizer_time_aware.dart';
@@ -33,6 +34,15 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
   final Paint _bgPaint = Paint();
   final Paint _shimmerPaint = Paint();
   final Paint _glowPaint = Paint();
+  final Paint _spiralGlowPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  late final List<Color> _spiralArmColors = [
+    for (var arm = 0; arm < 3; arm++)
+      Color.lerp(palette.primary, palette.secondary, arm / 3)!
+          .withValues(alpha: 0.85),
+  ];
 
   /// 全屏矩形按尺寸缓存，避免每帧两次 `Rect.fromLTWH`。
   Rect? _fullRect;
@@ -113,19 +123,10 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     final baseRadius = math.min(cx, cy);
 
     // 提取三频能量 (Bass, Mid, Treble)
-    var bass = 0.0, mid = 0.0, treble = 0.0;
-    if (bands.length >= 16) {
-      bass = ((bands[0] + bands[1] + bands[2] + bands[3]) / 4.0 * sensitivity)
-          .clamp(0.0, 2.0);
-      mid = ((bands[8] + bands[10] + bands[12]) / 3.0 * sensitivity).clamp(
-        0.0,
-        2.0,
-      );
-      treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity).clamp(
-        0.0,
-        2.0,
-      );
-    }
+    final tri = triBandEnergy(bands);
+    final bass = (tri.bass * sensitivity).clamp(0.0, 2.0);
+    final mid = (tri.mid * sensitivity).clamp(0.0, 2.0);
+    final treble = (tri.treble * sensitivity).clamp(0.0, 2.0);
 
     final dt =
         (!time.isFinite || !_lastPaintTime.isFinite || time < _lastPaintTime)
@@ -299,10 +300,8 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     const arms = 3;
     const samples = 72;
     final rot = _rotation * 1.1;
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
+    // APP2-117: 画笔/臂色复用，paint 路径零分配。
+    final glow = _spiralGlowPaint
       ..color = palette.primary.withValues(alpha: 0.12)
       ..strokeWidth = lineWidth * 3.6 + bass * 3.0;
 
@@ -333,11 +332,7 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
       canvas.drawPath(_strokePath, glow);
       _strokePaint
         ..strokeWidth = lineWidth * 1.1 + treble * 1.6
-        ..color = Color.lerp(
-          palette.primary,
-          palette.secondary,
-          arm / arms,
-        )!.withValues(alpha: 0.85);
+        ..color = _spiralArmColors[arm];
       canvas.drawPath(_strokePath, _strokePaint);
     }
   }

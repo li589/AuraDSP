@@ -104,6 +104,28 @@ void main() {
       );
     });
 
+    test('APP2-07 shelf 异常 q 不产生 NaN', () {
+      for (final q in [20.0, 0.0, -1.0, double.nan, double.infinity]) {
+        for (final calc in [
+          FullChainTransferCalculator.calcLowShelfDb,
+          FullChainTransferCalculator.calcHighShelfDb,
+        ]) {
+          final v = calc(
+              f: 100, cutoff: 200, gainDb: 12, q: q, sampleRate: 48000);
+          expect(v.isFinite, isTrue, reason: 'q=$q');
+        }
+      }
+    });
+
+    test('APP2-06 极值不恒含 0dB', () {
+      final model = AppModel(testing: true);
+      model.postGain = 5.0;
+      final res = FullChainTransferCalculator.compute(
+          model: model, channel: 'stereo');
+      expect(res.minGain, greaterThan(4.0));
+      expect(res.maxGain, greaterThanOrEqualTo(res.minGain));
+    });
+
     test('Filter 开启后高低切频响响应计算准确', () {
       final model = AppModel(testing: true);
       model.filterOn = true;

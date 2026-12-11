@@ -41,6 +41,12 @@ typedef TornadoAtlasBuffers = ({
 ///
 /// The painter owns one reusable simulation and one set of typed atlas buffers.
 /// Frames do not allocate particle objects, projection lists, paths, or shaders.
+/// APP2-102: 色相按色环取模，长播不饱和到 LUT 末端。
+int tornadoHueIndex(double phase) {
+  if (!phase.isFinite) return 0;
+  return (phase % 1.0 * 255.0).round().clamp(0, 255);
+}
+
 class TornadoParticlePainter extends CustomPainter
     implements VisualizerTimeAware {
   List<double> bands;
@@ -572,15 +578,11 @@ class _TornadoParticleField {
     final wavePhase = _flow * 2.7 + u * _tau * 1.35 + _colorPhase[i] * _tau;
     final colorPulse =
         (_smoothedMid * 0.10 + _smoothedTreble * 0.15) * math.sin(wavePhase);
-    final hue =
-        (((_colorPhase[i] +
-                        u * 0.32 +
-                        _flow * 0.025 +
-                        _colorShift +
-                        colorPulse) *
-                    255.0)
-                .round())
-            .clamp(0, 255);
+    final hue = tornadoHueIndex(_colorPhase[i] +
+        u * 0.32 +
+        _flow * 0.025 +
+        _colorShift +
+        colorPulse);
     final rgb = _colorLut[hue] & 0x00FFFFFF;
     final edgeFade =
         _smoothstep(0.0, 0.07, u) * (1.0 - _smoothstep(0.90, 1.0, u));

@@ -111,10 +111,9 @@ class BassShapingCard extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: model.vizChannelCount,
       builder: (context, rawCount, _) {
-        var chCount = rawCount;
-        if (chCount <= 0) chCount = model.effectiveChannelCount;
-        if (chCount > 8) chCount = 8;
-        if (chCount % 2 != 0) chCount += 1;
+        // APP2-37: 与 bassmono 同口径，唯一真相 effectiveChannelCount；
+        // viz 监听仅作重建触发。
+        final chCount = model.effectiveChannelCount;
 
         final channels = ChannelRoutingSelector.channelsFor(chCount);
         final rawVal = model.getParamById('shelf.channels');

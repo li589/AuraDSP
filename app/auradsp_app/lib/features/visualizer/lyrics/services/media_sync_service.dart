@@ -60,6 +60,7 @@ class MediaSyncService {
 
   /// 同一键已有在途检索：每秒轮询时直接复用，避免重复打网。
   String? _inflightKey;
+  int _searchGen = 0;
 
   /// 用户手动加载了本地歌词 → 同一曲目下不被在线结果覆盖。
   bool _manualLyrics = false;
@@ -132,6 +133,8 @@ class MediaSyncService {
     if (_disposed || _onlineService.preference == source) return;
     _onlineService.preference = source;
     _onlineService.clearCache();
+    _searchGen++; // APP2-137 作废在途旧源检索
+    _inflightKey = null;
     if (currentTrack.value.hasContent && !_manualLyrics) {
       unawaited(retryLyrics());
     }
@@ -330,7 +333,9 @@ class MediaSyncService {
     String key, {
     required bool manual,
   }) async {
-    if (_inflightKey == key) return;
+    // APP2-137: 手动重试/换源不被在途旧检索吞掉。
+    if (_inflightKey == key && !manual) return;
+    final gen = ++_searchGen;
     _inflightKey = key;
     lyricsState.value = LyricsSyncState.searching;
     try {
@@ -344,7 +349,7 @@ class MediaSyncService {
           .timeout(_searchBudget, onTimeout: () => null);
 
       // 查询期间已切曲 / 本地歌词已手动固定 / 服务释放：丢弃结果。
-      if (_disposed || _trackKey != key || _manualLyrics) return;
+      if (_disposed || gen != _searchGen || _trackKey != key || _manualLyrics) return;
 
       if (doc != null && doc.isNotEmpty) {
         currentLyrics.value = doc;
@@ -356,7 +361,7 @@ class MediaSyncService {
         lyricsState.value = LyricsSyncState.notFound;
       }
     } finally {
-      if (_inflightKey == key) _inflightKey = null;
+      if (gen == _searchGen && _inflightKey == key) _inflightKey = null;
     }
   }
 
@@ -377,6 +382,8 @@ class MediaSyncService {
       _trackKey = null;
       _lastContentAt = null;
       _inflightKey = null;
+      _searchGen++;
+      _isPlaying = false;
       _manualLyrics = false;
       currentTrack.value = track;
       currentLyrics.value = LyricDocument.empty;
@@ -409,8 +416,13 @@ class MediaSyncService {
       // 行指针便在相邻两行之间来回翻动。因此以单调时钟为准，只接受明显的前跳与大回退。
       final estimated = _estimatedPosition();
       if (!track.isPlaying) {
-        // 暂停：把已流逝时间折算进锚点后冻结
-        _anchorClock(estimated);
+        // APP2-138: 暂停中拖拽 seek（位置明显偏离估计）跟随快照，
+        // 否则把已流逝时间折算进锚点后冻结。
+        final drift = (track.position - estimated).abs();
+        _anchorClock(
+            drift > const Duration(milliseconds: 500)
+                ? track.position
+                : estimated);
       } else if (!_isPlaying) {
         // 从暂停恢复：SMTC 快照可能滞后（仍停在暂停前的旧值），轻微滞后
         // 保持单调时钟；但明显更靠前的位置必须接受——单曲循环回绕时
@@ -428,7 +440,7 @@ class MediaSyncService {
           // 时钟从此刻重新流逝。
           _anchorClock(estimated);
         }
-      } else if (track.position > Duration.zero) {
+      } else { // APP2-138: seek 到 0 也参与校正
         final delta = track.position - estimated;
         if (delta >= _forwardResync) {
           _anchorClock(track.position);

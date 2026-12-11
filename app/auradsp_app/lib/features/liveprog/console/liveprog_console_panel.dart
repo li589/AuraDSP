@@ -9,6 +9,13 @@ import '../../../core/theme.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../eel_editor_support.dart';
 
+/// APP2-60: 只有 st==1 且无错误文本才算成功；未知状态不冒充成功。
+String lpConsoleState(int st, String? err) {
+  if (st < 0 || err != null) return 'error';
+  if (st == 1) return 'ok';
+  return 'idle';
+}
+
 class LiveprogConsolePanel extends StatefulWidget {
   final AppModel model;
   final bool isCompiling;
@@ -51,7 +58,8 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
 
     final st = m.lpStatus;
     final err = m.lpError;
-    final hasErr = st < 0 || (st == 0 && err != null);
+    final consoleState = lpConsoleState(st, err);
+    final hasErr = consoleState == 'error';
     final statusColor = widget.isCompiling
         ? p.accent
         : (hasErr ? p.error : (st == 1 ? p.success : p.textDim));
@@ -153,14 +161,20 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
               '> Compiling script...',
               style: monoOf(p, size: 11, color: p.accent),
             )
-          else if (hasErr && err != null) ...[
+          else if (hasErr) ...[
             Text(
               '> [ERROR] Exit code: $st',
               style: monoOf(p, size: 11, color: p.error),
             ),
             const SizedBox(height: 2),
-            SelectableText(err, style: monoOf(p, size: 11, color: p.error)),
-          ] else ...[
+            SelectableText(err ?? l.lpStatusError,
+                style: monoOf(p, size: 11, color: p.error)),
+          ] else if (consoleState == 'idle')
+            Text(
+              '> ${l.lpStatusIdle}',
+              style: monoOf(p, size: 11, color: p.textDim),
+            )
+          else ...[
             Text(
               '> [OK] Script compiled successfully. Real-time audio stream ready.',
               style: monoOf(p, size: 11, color: p.success),
