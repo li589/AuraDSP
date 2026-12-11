@@ -31,6 +31,7 @@ static double peak_centre(DirectForm2 *sec, double fs)
 {
     const int N = 32768;
     double *mag = (double *)malloc(N * sizeof(double));
+    if (!mag) { printf("FAIL malloc\n"); exit(1); }  // TST1-58
     double best;
     int idx = 0;
     int c;
@@ -61,16 +62,23 @@ int main(void)
 
     n = PeakingFilterResampler(in, fs, &out, 22050.0, 3);
     printf("outSOSCount=%d\n", n);
-    if (n != 2) { printf("FAIL count\n"); return 1; }
+    if (n != 2 || !out) { printf("FAIL count\n"); free(out); return 1; }
     c0 = peak_centre(&out[0], 22050.0);
     c1 = peak_centre(&out[1], 22050.0);
     printf("centres: %.0f %.0f\n", c0, c1);
-    if (fabs(c0 - 1000.0) > 150.0) { printf("FAIL centre0\n"); return 1; }
+    if (fabs(c0 - 1000.0) > 150.0)
+    {
+        printf("FAIL centre0\n");
+        free(out);
+        return 1;
+    }
     if (fabs(c1 - 5000.0) > 250.0)
     {
         printf("FAIL centre1 (expected kept 5000 section)\n");
+        free(out);
         return 1;
     }
+    free(out);
     printf("PASS resampler keeps {1000, 5000}, drops 23000\n");
     return 0;
 }
