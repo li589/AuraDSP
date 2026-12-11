@@ -474,8 +474,12 @@ check('IASIO::future(kAuraAsioFutureIsDspLoaded) ASE_SUCCESS & loaded==1',
 # 未列出的参数保持引擎现值，因此这里测的是当前默认处理链，
 # 而非假设空效果链。
 if _block_ok:
-    params_publish('post.gain=0.0', 0)
-    time.sleep(0.06)
+    # [2026-12-11 校准] 参数块是 Local\ 全局共享的**稀疏覆盖**：块里没列的
+    # 参数保持引擎现值，因此上一次运行或别的程序留在块里的状态会顺延到
+    # 本次。本段开始前显式建立干净基线（bass 关、post.gain 0），断言不依赖
+    # 外部状态。
+    params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
+    time.sleep(1.0)
 
     # 波形 A/B 实测：注入 440Hz 正弦，读稳态峰值。
     # [校准 2026-12-11] 原用 DC 0.1 + 单点 out_l[10]：引擎含 DC 阻断器，
@@ -515,6 +519,12 @@ if _block_ok:
     pk_0db = peak_of(out_l)
     check('Active DSP 0dB baseline is measurable', pk_0db > 0.0,
           f'peak={pk_0db:.4f}')
+    # [2026-12-11 新增] 默认处理链在当前默认参数下对 0.2 峰正弦透明：实测
+    # unity = 0.999986（3s 预热后的稳态）。这是**现状事实的回归防护**，不是
+    # 新产品语义——若日后产品决定引入默认染色，此断言会红，届时须经 owner
+    # 拍板后调整门禁，不得放宽容差。
+    check('Active DSP 0dB is unity through default chain (vs injected sine peak, +-2%)',
+          abs(pk_0db - inp_peak) < inp_peak * 0.02, f'peak={pk_0db:.4f}')
 
     # 测试 B：与相同实例、相同处理链预热后的 0 dB 比较，保持 ±2% 比例容差。
     params_publish('post.gain=6.0', 0)
@@ -533,16 +543,39 @@ if _block_ok:
     check('DSP post.gain 0dB (via params block) returns to active-chain baseline (+-2%)',
           abs(pk_c - pk_0db) < pk_0db * 0.02, f'peak={pk_c:.4f}, base={pk_0db:.4f}')
 
-    # 测试 D：多对参数串整串应用；仍以同一处理态 0 dB 基线
-    # 验证 post.gain 项的增益，不将旁路与默认处理链混比。
+    # 测试 D：多对参数串整串应用。**口径订正（2026-12-11）**：原断言把
+    # 「整串总增益」当成「post.gain 项增益」去卡 2.0，但串里还有
+    # bass.gain=10.0 —— bass 段在 440Hz 上真实贡献 +0.425dB（实测 1.0501），
+    # 整串总增益本就 = 2.0 × 1.0501 = 2.0953，原断言因此恒红，与产品缺陷无关。
+    # 现拆成两条，各自与同一基线比：
+    #   D1 同 bass 基线下的 post.gain 项——两串都含同样 bass 项，比值抵消
+    #      bass 的静态贡献，应精确 2.0（实测 1.9953）。
+    #   D2 bass 项确实被应用——与 bass.enable=0 的同串基线比，应抬升 >2%
+    #      （实测 +5.01%；阈值取 2% 保守下限，既有 ±2% 比例容差不放宽）。
+    params_publish('bass.enable=1;bass.gain=10.0;post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_bass0 = peak_of(out_l)
     params_publish('bass.enable=1;bass.gain=10.0;post.gain=6.0', 0)
     time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
-    pk_d = peak_of(out_l)
-    ratio_d = pk_d / pk_0db if pk_0db != 0 else 0.0
-    check('Multi-pair params string applied via block (post.gain term doubles active-chain amplitude)',
-          abs(ratio_d - 2.0) < 0.04, f'peak={pk_d:.4f}, ratio={ratio_d:.4f}')
-    params_publish('post.gain=0.0', 0)
+    pk_bass6 = peak_of(out_l)
+    ratio_bass_same = pk_bass6 / pk_bass0 if pk_bass0 != 0 else 0.0
+    check('Multi-pair params string: post.gain term doubles amplitude vs same-bass baseline (ratio ~2.0 +-2%)',
+          abs(ratio_bass_same - 2.0) < 0.04, f'peak={pk_bass6:.4f}, ratio={ratio_bass_same:.4f}')
+
+    params_publish('bass.enable=0;bass.gain=10.0;post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_bassoff = peak_of(out_l)
+    ratio_bass_only = pk_bass0 / pk_bassoff if pk_bassoff != 0 else 0.0
+    check('Multi-pair params string: bass term applied (level above bass-disabled baseline by >2%)',
+          ratio_bass_only > 1.02, f'ratio={ratio_bass_only:.4f}')
+
+    # 段末复位共享块：bass.enable 在稀疏覆盖下是**残留项**，不复位会污染本
+    # 进程后续段，更会污染**下一次运行**（块是 Local\ 全局共享、跨进程留存）。
+    # 十一轮「关效果测绝对值」失败的根因正是共享块段间互相踩。
+    params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
     time.sleep(0.15)
 
 
