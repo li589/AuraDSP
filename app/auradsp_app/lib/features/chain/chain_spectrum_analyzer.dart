@@ -1306,13 +1306,20 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
       'FL'; // 'all', 'FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'
   int _selectedVbBus = 0; // Voicemeeter 总线索引 (0 = A1)
   bool _isSmoothCurve = true; // 曲线平滑 vs 折线
-  Offset? _hoverPos; // 鼠标探针坐标
+  // APP2-02: 探针坐标走 notifier，悬停只重绘 painter 不重算频响。
+  final ValueNotifier<Offset?> _hoverPos = ValueNotifier(null);
 
   /// 获取当前设置中支持的声道代码列表（布局唯一源见 core/channel_layout.dart）
   List<String> _getAvailableChannels() => [
     for (final c in channelLayoutFor(widget.model.effectiveChannelCount))
       c.code,
   ];
+
+  @override
+  void dispose() {
+    _hoverPos.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1617,16 +1624,8 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
               return ClipRRect(
                 borderRadius: BorderRadius.circular(AuraRadius.md),
                 child: MouseRegion(
-                  onHover: (event) {
-                    setState(() {
-                      _hoverPos = event.localPosition;
-                    });
-                  },
-                  onExit: (_) {
-                    setState(() {
-                      _hoverPos = null;
-                    });
-                  },
+                  onHover: (event) => _hoverPos.value = event.localPosition,
+                  onExit: (_) => _hoverPos.value = null,
                   child: Container(
                     width: w,
                     height: h,
@@ -1635,13 +1634,16 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                       borderRadius: BorderRadius.circular(AuraRadius.md),
                       border: Border.all(color: p.hairline),
                     ),
-                    child: CustomPaint(
-                      size: Size(w, h),
-                      painter: _SpectrumGraphPainter(
-                        result: res,
-                        palette: p,
-                        isSmooth: _isSmoothCurve,
-                        hoverPos: _hoverPos,
+                    child: ValueListenableBuilder<Offset?>(
+                      valueListenable: _hoverPos,
+                      builder: (context, hover, _) => CustomPaint(
+                        size: Size(w, h),
+                        painter: _SpectrumGraphPainter(
+                          result: res,
+                          palette: p,
+                          isSmooth: _isSmoothCurve,
+                          hoverPos: hover,
+                        ),
                       ),
                     ),
                   ),
