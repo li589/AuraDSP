@@ -3,8 +3,8 @@
 """l10n_cjk_scan.py — 硬编码中文扫描/基线生成（P2-2，2026-10-23）
 
 用途：
-    python tools/l10n_cjk_scan.py            # 打印各文件当前硬编码中文条数
-    python tools/l10n_cjk_scan.py --baseline # 重写 test/l10n_cjk_baseline.txt
+    python tools/gen/l10n_cjk_scan.py            # 打印各文件当前硬编码中文条数
+    python tools/gen/l10n_cjk_scan.py --baseline # 重写 test/l10n_cjk_baseline.txt
 
 规则（与 test/l10n_cjk_guard_test.dart 完全一致）：
     1. 去掉 /* ... */ 块注释；
@@ -28,7 +28,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/gen/<x>.py -> <repo>
 SCAN_DIRS = [os.path.join(ROOT, "app", "auradsp_app", "lib", d)
               for d in ("features", "ui")]
 BASE = os.path.join(ROOT, "app", "auradsp_app", "test", "l10n_cjk_baseline.txt")
@@ -75,7 +75,7 @@ def main():
     total = sum(res.values())
     if "--baseline" in sys.argv:
         lines = ["# 硬编码中文基线（P2-2 棘轮）：条目只允许减少。",
-                 "# 重生成：python tools/l10n_cjk_scan.py --baseline",
+                 "# 重生成：python tools/gen/l10n_cjk_scan.py --baseline",
                  "# 格式：<相对路径> <条数>"]
         for k in sorted(res):
             lines.append("%s %d" % (k, res[k]))

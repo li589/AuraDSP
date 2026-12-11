@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT BY HAND.
 // 源: app/auradsp_app/design/tokens/aura.tokens.json
-// 生成: python tools/gen_theme.py（改 JSON 后必须重跑）
+// 生成: python tools/gen/gen_theme.py（改 JSON 后必须重跑）
 // 漂移防线: test/tokens_parity_test.dart（JSON vs 运行时常量逐项比对）
 
 import 'package:flutter/material.dart';

@@ -1041,7 +1041,7 @@ void main() {
   group('Part D — 默认值一致性（P-4 回归门禁）', () {
     test('fixture 内容哈希哨兵匹配（同行改默认值也必须重生）', () {
       // TST2-01：行数哨兵挡不住同行改默认值/范围/成员映射。
-      // 哈希口径与 tools/gen_param_contract.py 的 sha16 一致：
+      // 哈希口径与 tools/gen/gen_param_contract.py 的 sha16 一致：
       // CRLF 归一后 SHA-256 前 16 位，顺序 param_table/internal/create。
       String sha16(String rel) {
         final bytes = File('${packageRoot().path}/../../$rel')
@@ -1066,7 +1066,7 @@ void main() {
       expect(kContractSourceHashes, expected,
           reason: '引擎源码内容与 fixture 哈希哨兵不一致'
               '（期望 $expected，fixture 为 $kContractSourceHashes）。'
-              '引擎源码有任何改动都请重跑 tools/gen_param_contract.py '
+              '引擎源码有任何改动都请重跑 tools/gen/gen_param_contract.py '
               '再生 fixture，并同步 spec 默认值');
     });
 
@@ -1079,7 +1079,7 @@ void main() {
               '（期望 $expected，fixture 为 $kContractLineCounts）。'
               '若刚改过 engine_param_table.h / engine_internal.h / '
               'auradsp_engine.cpp，请重跑 '
-              'tools/gen_param_contract.py 再生 fixture');
+              'tools/gen/gen_param_contract.py 再生 fixture');
     });
 
     test('spec.defaultValue 与引擎默认全量一致（分歧须登记）', () {

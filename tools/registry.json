@@ -2,7 +2,11 @@
   "_comment": "tools/registry.json — 工具注册表（唯一真相源）。新增工具必须在此登记，否则 run.py 调不到。path 相对 tools/；platforms 取 win/linux/mac，不匹配时 run.py 明确报「本平台不支持」；group 决定 list 分组与 gate all 的成员。P0 阶段按现路径登记，迁移时只改 path。",
   "version": 1,
   "defaults": {
-    "platforms": ["win", "linux", "mac"],
+    "platforms": [
+      "win",
+      "linux",
+      "mac"
+    ],
     "interpreter": "python"
   },
   "tools": [
@@ -46,7 +50,9 @@
       "path": "bin/dist_manifest.py",
       "group": "gate",
       "kind": "gate",
-      "requires": ["dist/AuraDSP-Windows-x64"],
+      "requires": [
+        "dist/AuraDSP-Windows-x64"
+      ],
       "desc": "发行产物清单生成与校验（需先出包）"
     },
     {
@@ -80,38 +86,42 @@
       "name": "win-env",
       "path": "bin/win_env_sanitize.py",
       "group": "build",
-      "platforms": ["win"],
+      "platforms": [
+        "win"
+      ],
       "desc": "Windows 环境变量大小写归一化启动器"
     },
     {
       "name": "build-windows",
       "path": "windows/build_windows.ps1",
       "group": "build",
-      "platforms": ["win"],
+      "platforms": [
+        "win"
+      ],
       "interpreter": "pwsh",
       "desc": "Windows 全栈构建/产物整理/资源打包流水线"
     },
     {
       "name": "theme",
-      "path": "gen_theme.py",
+      "path": "gen/gen_theme.py",
       "group": "gen",
       "desc": "设计令牌 → 主题代码"
     },
     {
       "name": "apo-layout",
-      "path": "gen_apo_param_layout.py",
+      "path": "gen/gen_apo_param_layout.py",
       "group": "gen",
       "desc": "System APO 共享参数块索引布局生成"
     },
     {
       "name": "param-contract",
-      "path": "gen_param_contract.py",
+      "path": "gen/gen_param_contract.py",
       "group": "gen",
       "desc": "引擎 C++ → Dart 参数契约 fixture"
     },
     {
       "name": "l10n-cjk",
-      "path": "l10n_cjk_scan.py",
+      "path": "gen/l10n_cjk_scan.py",
       "group": "gen",
       "desc": "硬编码中文扫描 / 基线生成"
     },

@@ -31,7 +31,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/gen/<x>.py -> <repo>
 ENGINE_DIR = os.path.join(ROOT, 'engine')
 PARAM_TABLE = os.path.join(ENGINE_DIR, 'engine_param_table.h')
 INTERNAL = os.path.join(ENGINE_DIR, 'engine_internal.h')
@@ -237,7 +237,7 @@ def main():
 
     lines = [
         '// GENERATED FILE — DO NOT EDIT.',
-        '// 由 tools/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。',
+        '// 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。',
         '// 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。',
         f'// 覆盖引擎参数 {len(seen_ids)} 个（含 {len(DYNAMIC_IDS)} 个 set 分支动态 id）。',
         '',
@@ -302,7 +302,7 @@ def main():
             current = None
         if current != rendered:
             print('fixture 与引擎源码不一致，请重跑 '
-                  'tools/gen_param_contract.py 再生')
+                  'tools/gen/gen_param_contract.py 再生')
             sys.exit(1)
         print('fixture 新鲜度 OK（指纹 %s）' % fingerprint)
         return

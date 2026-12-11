@@ -1,5 +1,5 @@
 // GENERATED FILE — DO NOT EDIT.
-// 由 tools/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
+// 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
 // 覆盖引擎参数 238 个（含 29 个 set 分支动态 id）。
 

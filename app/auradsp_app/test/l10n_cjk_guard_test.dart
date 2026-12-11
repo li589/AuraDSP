@@ -3,9 +3,9 @@
  *
  * 语义：基线（test/l10n_cjk_baseline.txt）**只允许变小**。
  *   - 新增硬编码中文 → 本测试红（请改用 l10nOf(context) / arb 词条）；
- *   - 还清债务 → 跑 `python tools/l10n_cjk_scan.py --baseline` 降低基线并随提交更新。
+ *   - 还清债务 → 跑 `python tools/gen/l10n_cjk_scan.py --baseline` 降低基线并随提交更新。
  *
- * 扫描规则必须与 tools/l10n_cjk_scan.py 完全一致：
+ * 扫描规则必须与 tools/gen/l10n_cjk_scan.py 完全一致：
  *   1. 去掉块注释；2. 跳过 // 开头的整行；3. 统计字符串字面量内含 CJK 的次数。
  */
 import 'dart:io';
@@ -93,7 +93,7 @@ void main() {
     // 棘轮只降不升必须强制执行：实际低于基线说明债务已还清，
     // 不下调基线则历史余量会被后续新增硬编码吃掉（TST2-23）。
     expect(stale, isEmpty,
-        reason: '基线已过期，跑 python tools/l10n_cjk_scan.py --baseline '
+        reason: '基线已过期，跑 python tools/gen/l10n_cjk_scan.py --baseline '
             '下调并随提交更新：\n  ${stale.join('\n  ')}');
   });
 }

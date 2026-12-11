@@ -6,8 +6,8 @@
 产出：  app/auradsp_app/lib/core/tokens.g.dart（**生成物，勿手改**）
 
 用法：
-    python tools/gen_theme.py            # 生成
-    python tools/gen_theme.py --check    # 只校验生成物是否最新（不写盘，CI/测试用）
+    python tools/gen/gen_theme.py            # 生成
+    python tools/gen/gen_theme.py --check    # 只校验生成物是否最新（不写盘，CI/测试用）
 
 漂移防线：app/auradsp_app/test/tokens_parity_test.dart 把运行时常量与 JSON
 逐项比对——改了 JSON 忘了重跑本脚本，测试会红。
@@ -25,7 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/gen/<x>.py -> <repo>
 SRC = os.path.join(ROOT, "app", "auradsp_app", "design", "tokens", "aura.tokens.json")
 OUT = os.path.join(ROOT, "app", "auradsp_app", "lib", "core", "tokens.g.dart")
 
@@ -96,7 +96,7 @@ def build(tokens):
     L = []
     L.append("// GENERATED FILE — DO NOT EDIT BY HAND.")
     L.append("// 源: app/auradsp_app/design/tokens/aura.tokens.json")
-    L.append("// 生成: python tools/gen_theme.py（改 JSON 后必须重跑）")
+    L.append("// 生成: python tools/gen/gen_theme.py（改 JSON 后必须重跑）")
     L.append("// 漂移防线: test/tokens_parity_test.dart（JSON vs 运行时常量逐项比对）")
     L.append("")
     L.append("import 'package:flutter/material.dart';")
@@ -165,7 +165,7 @@ def main():
     old = io.open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
     if check:
         if old != text:
-            print("DRIFT: tokens.g.dart 与 JSON 不一致，请运行 python tools/gen_theme.py")
+            print("DRIFT: tokens.g.dart 与 JSON 不一致，请运行 python tools/gen/gen_theme.py")
             return 1
         print("OK: tokens.g.dart 与 JSON 一致")
         return 0
