@@ -2,6 +2,18 @@ part of '../../settings_page.dart';
 
 // P1-1b（2026-10-23）：hardware 再拆——管线三层 + 驱动行（ASIO/VAIO/WASAPI/VASIO）。
 
+/// APP2-85: 提权驱动动作防重入（同组连点不并发启动两个提权脚本）。
+final _driverActionsInFlight = <String>{};
+
+Future<void> _runDriverAction(String key, Future<void> Function() fn) async {
+  if (!_driverActionsInFlight.add(key)) return;
+  try {
+    await fn();
+  } finally {
+    _driverActionsInFlight.remove(key);
+  }
+}
+
 /* ---- 驱动卡（只读状态 + 安装/检查动作） ----
  *
  * V-04 重设计（2026-11-09，真机报告 §5.3/R3–R6）：
@@ -717,7 +729,9 @@ class _VaioDriverRow extends StatelessWidget {
             l.setInstallDriverUac,
             icon: Icons.admin_panel_settings,
             selected: true,
-            onTap: () async {
+            onTap: _driverActionsInFlight.contains('vaio')
+                ? null
+                : () => _runDriverAction('vaio', () async {
               model.postNotice(l.setInstallDriverUacPrompt);
               final ok = await model.installVaioDriver(elevated: true);
               model.postNotice(
@@ -728,14 +742,16 @@ class _VaioDriverRow extends StatelessWidget {
                           : (model.lastVaioError ?? l.setDriverInstallFailed)),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            },
+            }),
           )
         else if (found)
           AuraChip(
             l.setUninstallDriver,
             icon: Icons.delete_outline,
             danger: true,
-            onTap: () async {
+            onTap: _driverActionsInFlight.contains('vaio')
+                ? null
+                : () => _runDriverAction('vaio', () async {
               final ok = await model.uninstallVaioDriver(elevated: true);
               model.postNotice(
                 ok
@@ -745,7 +761,7 @@ class _VaioDriverRow extends StatelessWidget {
                           : l.setDriverUninstallFailed),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            },
+            }),
           ),
         AuraChip(
           l.setRedetect,
@@ -843,7 +859,9 @@ class _VirtualAsioDriverCard extends StatelessWidget {
             l.setAsioRegisterUac,
             icon: Icons.admin_panel_settings,
             selected: true,
-            onTap: () async {
+            onTap: _driverActionsInFlight.contains('asio')
+                ? null
+                : () => _runDriverAction('asio', () async {
               model.postNotice(l.setAsioRegisterPrompt);
               final ok = await model.registerAsioDriver(elevated: true);
               model.postNotice(
@@ -852,14 +870,16 @@ class _VirtualAsioDriverCard extends StatelessWidget {
                     : (model.lastAsioError ?? l.setAsioRegisterFailed),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            },
+            }),
           )
         else
           AuraChip(
             l.asioDriverActionUnregister,
             icon: Icons.remove_circle_outline,
             danger: true,
-            onTap: () async {
+            onTap: _driverActionsInFlight.contains('asio')
+                ? null
+                : () => _runDriverAction('asio', () async {
               final ok = await model.unregisterAsioDriver(elevated: true);
               model.postNotice(
                 ok
@@ -867,7 +887,7 @@ class _VirtualAsioDriverCard extends StatelessWidget {
                     : (model.lastAsioError ?? l.setAsioUnregisterFailed),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            },
+            }),
           ),
         // 按钮顺序（2026-11-10 用户裁定）：注册/注销在左、检测在右，
         // 与 VAIO 行一致——检测恒为按钮组最右，整组右对齐。
