@@ -145,13 +145,13 @@ def build(version: str, out_dir: Path) -> Path:
         (pkg / "DEBIAN/postinst").write_text(POSTINST, encoding="utf-8")
         perms.make_executable(pkg / "DEBIAN/postinst")
 
-        out_dir.mkdir(parents=True, exist_ok=True)
         deb = out_dir / f"{PKG_NAME}_{version}_all.deb"
-        r = subprocess.run(["dpkg-deb", "--build", "--root-owner-group",
-                            str(pkg), str(deb)],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            raise die(f"dpkg-deb 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
+        with perms.atomic_output(deb) as tmp_deb:
+            r = subprocess.run(["dpkg-deb", "--build", "--root-owner-group",
+                                str(pkg), str(tmp_deb)],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                raise die(f"dpkg-deb 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
         log(f"built: {deb}")
         return deb
     finally:

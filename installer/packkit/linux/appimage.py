@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import uuid
 import shutil
 import subprocess
 import tempfile
@@ -63,8 +65,14 @@ def read_pins(pins: Path | None = None) -> dict[str, PinnedTool]:
         if len(parts) != 4:
             raise die(f"tools.pins 第 {lineno} 行格式错误（需 4 列）: {raw!r}")
         name, version, sha, url = parts
-        if len(sha) != 64:
-            raise die(f"tools.pins 第 {lineno} 行 SHA256 长度不是 64: {sha!r}")
+        # INS-13：重名后行覆盖、非 hex sha、非 https url 都在解析期拒绝，
+        # 不靠下载后哈希兜底才暴露钉版表写错。
+        if name in out:
+            raise die(f"tools.pins 第 {lineno} 行工具重名: {name!r}")
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", sha):
+            raise die(f"tools.pins 第 {lineno} 行 SHA256 不是 64 位 hex: {sha!r}")
+        if not url.startswith("https://"):
+            raise die(f"tools.pins 第 {lineno} 行 URL 不是 https: {url!r}")
         out[name] = PinnedTool(name, version, sha.lower(), url)
     return out
 
@@ -77,9 +85,14 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _part_path(dest: Path) -> Path:
+    """INS-13：下载临时名带 pid+随机后缀，并发下载同一工具不互截。"""
+    return dest.parent / f"{dest.name}.{os.getpid()}-{uuid.uuid4().hex[:8]}.part"
+
+
 def _download(url: str, dest: Path) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp = _part_path(dest)
     try:
         with urllib.request.urlopen(req, timeout=120) as resp, \
                 tmp.open("wb") as out:
@@ -98,10 +111,19 @@ def fetch_pinned(tool: PinnedTool, cache_dir: Path) -> Path:
     """确保缓存里有校验通过的工具，返回其路径。"""
     cache_dir.mkdir(parents=True, exist_ok=True)
     dest = cache_dir / Path(tool.url).name
+    downloaded = False
     if not dest.is_file():
         log(f"downloading {tool.name} {tool.version} …")
         _download(tool.url, dest)
+        downloaded = True
     actual = _sha256(dest)
+    if actual != tool.sha256 and not downloaded:
+        # INS-13：与预检文案对齐——坏缓存删掉后重新下载一次再校验，
+        # 本轮自愈，不必失败重跑。
+        log(f"{tool.name} 缓存哈希不符，删除后重新下载")
+        dest.unlink(missing_ok=True)
+        _download(tool.url, dest)
+        actual = _sha256(dest)
     if actual != tool.sha256:
         # 删掉坏文件：留着会让每次构建都失败且难以自愈
         dest.unlink(missing_ok=True)

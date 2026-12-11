@@ -105,6 +105,12 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
     # [加固 2026-11-30] --build-driver 此前只在 cli 里定义、无人消费——
     # 帮助文本承诺「打包前重编并测试签名」而实际什么都不做（实踩：驱动
     # 未签名时按提示加了开关仍被签名门拒绝）。这里接上真实行为。
+    if args.what_if:
+        # INS-32：dry-run 不 dry 是事故面——staging 模式的全部
+        # 副作用（重编驱动/补齐载荷/默认层/清单刷新）一律跳过。
+        log(f"what-if: staging 补齐 ← {args.staging}"
+            f"（build_driver={bool(getattr(args, 'build_driver', False))}）")
+        return args.staging
     if getattr(args, "build_driver", False):
         build_driver()
     complete_payload_tree(args.staging, args, sign_warn_only=True)
@@ -127,15 +133,18 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
     if driver_dir is None:
         raise die("setup 模式必须有 VAIO 驱动产物（payload 的 driver/ 子目录）；"
                   "用 --driver-dir 指定")
-    inst_dir = resolve_installer_dir(args)
     # 资产校验前置到 what-if 之前（细审 R-C L-6，同 portable）。
     if not INSTALL_DRIVER_PS1.is_file():
         raise die(f"缺 install_driver.ps1: {INSTALL_DRIVER_PS1}")
     resolve_apo_assets(args)
     if args.what_if:
-        log(f"what-if: setup ← shell {inst_dir} + staging {args.staging} "
-            f"+ asio {asio} + driver {driver_dir}")
+        # INS-32：what-if 不得触发 --build-installer 真构建
+        # （含 rmtree installer dist 毁待复用构建）。
+        log(f"what-if: setup ← staging {args.staging} "
+            f"+ asio {asio} + driver {driver_dir}"
+            f"（installer {'将构建' if getattr(args, 'build_installer', False) else '复用现成'}）")
         return dest
+    inst_dir = resolve_installer_dir(args)
 
     td, work = prepare_staging_copy(args)
     with td:

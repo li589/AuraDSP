@@ -138,10 +138,13 @@ class AndroidPlan:
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
-                 cert_thumbprint: str | None = None) -> None:
-        if sign or cert_thumbprint:
+                 cert_thumbprint: str | None = None,
+                 signature_mode: str | None = None,
+                 setup_signature_check: str | None = None) -> None:
+        if sign or cert_thumbprint or signature_mode or setup_signature_check:
             raise die("Android 签名由 AURADSP_KEYSTORE* 环境变量决定，"
-                      "不支持 --sign/--cert-thumbprint（Windows Setup 专用）")
+                      "不支持 --sign/--cert-thumbprint/--signature-mode/"
+                      "--setup-signature-check（Windows Setup 专用）")
         cmd = [sys.executable, str(PACK_PY), "--out", str(out_dir)]
         if self.ksu != "auto":
             cmd += ["--ksu", self.ksu]

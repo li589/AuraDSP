@@ -142,22 +142,60 @@ def read_module_id_from_zip(zip_path: Path) -> str | None:
         return None
 
 
+_APK_NAME_RE = re.compile(r"^AuraDSP-(v[^-]+)-android-(.+)\.apk$")
+
+
+def _pick_apk(hits: list[Path], what: str) -> Path | None:
+    """同类候选唯一才选；多版本并存拒绝按 mtime 静默装错（INS-73）。"""
+    if not hits:
+        return None
+    versions = {m.group(1) for p in hits
+                if (m := _APK_NAME_RE.match(p.name))}
+    if len(hits) > 1 and len(versions) > 1:
+        names = ", ".join(sorted(p.name for p in hits))
+        raise die(f"{what} 有多个版本并存（{names}）；"
+                  "请用 --apk 显式指定，避免静默装错版本")
+    return sorted(hits, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+
+
 def resolve_apk(dist_dir: Path, abi: str | None,
-                explicit: Path | None = None) -> Path:
-    """APK 选择：显式路径 > 按设备 ABI 的 split > universal。"""
+                explicit: Path | None = None,
+                *, version: str | None = None) -> Path:
+    """APK 选择：显式路径 > 按设备 ABI 的 split > universal。
+
+    INS-73：split 名按通配解析（不硬编码版本）；`version` 给定时
+    只认该版本（接受带/不带 v），缺件不回落其他版本。无版本参数
+    时多版本并存直接拒绝。异 ABI split 永不作为回落。
+    """
     if explicit is not None:
         if not explicit.is_file():
             raise die(f"APK 不存在: {explicit}")
         return explicit
+    tag = None
+    if version:
+        tag = version if version.startswith("v") else f"v{version}"
     if abi:
-        hit = dist_dir / f"AuraDSP-v0.1.0-android-{abi}.apk"
+        if tag:
+            hit = dist_dir / f"AuraDSP-{tag}-android-{abi}.apk"
+            if hit.is_file():
+                return hit
+            # 同版本 universal 仍可回落（下方 tag 分支）；异版本不行。
+        else:
+            hit = _pick_apk(
+                list(dist_dir.glob(f"AuraDSP-*-android-{abi}.apk")),
+                f"{abi} split APK")
+            if hit is not None:
+                return hit
+    if tag:
+        hit = dist_dir / f"AuraDSP-{tag}-android-universal.apk"
         if hit.is_file():
             return hit
-    for pattern in ("AuraDSP-*-android-universal.apk", "AuraDSP-*-android-*.apk"):
-        hits = sorted(dist_dir.glob(pattern), key=lambda p: p.stat().st_mtime,
-                      reverse=True)
-        if hits:
-            return hits[0]
+        raise die(f"在 {dist_dir} 找不到 {tag} 的 universal APK"
+                  "（不回落其他版本）")
+    hit = _pick_apk(list(dist_dir.glob("AuraDSP-*-android-universal.apk")),
+                    "universal APK")
+    if hit is not None:
+        return hit
     raise die(f"在 {dist_dir} 找不到 APK（先跑 installer/android/pack.py --build）")
 
 
@@ -398,6 +436,12 @@ class Adb:
             tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
             raise die(f"命令返回 {proc.returncode}: {' '.join(argv)}"
                       f"{(' — ' + ' / '.join(tail)) if tail else ''}")
+        if proc.returncode != 0 and proc.stderr:
+            # INS-79：adb 的离线/未找到报错走 stderr（如
+            # `error: device '…' not found`）。check=False 的调用方
+            # （get-state/wait_boot）靠返回值判状态，须把 stderr
+            # 纳入证据；成功时仍只回 stdout，不污染正常解析。
+            return (proc.stdout or "") + proc.stderr
         return proc.stdout
 
     def shell(self, cmd: str, *, root: bool = False, check: bool = True) -> str:
@@ -510,10 +554,16 @@ class Adb:
     @staticmethod
     def _offline_evidence(state: str) -> bool:
         text = (state or "").strip().lower()
+        # INS-79：真实 adb 格式 `error: device '<serial>' not found`
+        # （含引号序列号，不含 "device not found" 子串）与
+        # `error: closed` 都是断连证据。
         return (text in ("offline", "disconnected", "device offline")
                 or "no devices" in text
                 or "device not found" in text
-                or "device offline" in text)
+                or "device offline" in text
+                or re.search(r"error:\s*device\s+'[^']*'\s+not found",
+                             text) is not None
+                or "error: closed" in text)
 
     def wait_boot(self, timeout_s: int, previous_boot_id: str = "", *,
                   clock=time.time, sleep=time.sleep, run=None,
@@ -672,8 +722,9 @@ def cmd_unlock(d: Adb, mode: str, secret: str, timeout_s: int) -> int:
             if i:
                 time.sleep(0.2)  # 给锁屏 UI 时间响应上一条注入
             if use_stdin and _is_text_step(argv):
-                # R12：凭据走 stdin，不进本机 argv。
-                d.inject(argv, stdin_text=secret)
+                # R12：凭据走 stdin，不进本机 argv；传给 inject 的
+                # argv 也净化掉凭据（INS-78 纵深防御）。
+                d.inject(["input", "text"], stdin_text=secret)
             else:
                 d.inject(argv)
 

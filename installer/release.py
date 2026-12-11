@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import time
 import shutil
 import subprocess
 import sys
@@ -188,6 +189,71 @@ def clean_work_dir(work_dir: Path, out_root: Path) -> None:
     log(f"已清理中间目录: {work_dir}")
 
 
+# INS-06：--build 本身会产出的资产门（干净树 bundle/staging 不
+# 存在是常态），构建前不得阻塞；构建后复检全量强制。
+BUILD_FIXABLE_GATES = {"bundle", "staging", "构建产物"}
+
+
+def blocking_gates(gates: list[Gate], *, build: bool) -> list[Gate]:
+    return [g for g in gates if g.status == "FAIL"
+            and not (build and g.name in BUILD_FIXABLE_GATES)]
+
+
+def clear_expected_artifacts(expected: dict[str, Path]) -> None:
+    """INS-04：打包前清掉档位目录里的同名旧产物，旧包不得
+    冒充本轮产出（work_dir 复用是常态）。"""
+    for path in expected.values():
+        if path.is_file():
+            path.unlink()
+            log(f"清理旧产物: {path.name}")
+
+
+def assert_fresh_artifacts(expected: dict[str, Path], *, since: float) -> None:
+    """INS-04：打包后逐件断言存在且 mtime 不早于本轮开始。"""
+    problems = []
+    for mode, path in expected.items():
+        if not path.is_file():
+            problems.append(f"{mode}: 未产出 {path.name}")
+        elif path.stat().st_mtime < since - 2:
+            problems.append(f"{mode}: {path.name} 是旧产物（mtime 早于本轮打包）")
+    if problems:
+        raise die("本轮产物新鲜度断言失败:\n  - " + "\n  - ".join(problems))
+
+
+def compare_with_previous_round(out_root: Path, round_no: int,
+                                files: list[Path]) -> dict[str, str]:
+    """INS-04：四件哈希与上一轮 SHA256SUMS 比对（代码执行点）。
+
+    返回 {文件名: same/changed/new} 并逐件 log；全同只警告
+    （App 代码未变时哈希相同属正常，须如实呈现而非冒充新内容）。
+    """
+    prev_sums = None
+    for r in range(round_no - 1, 0, -1):
+        cand = out_root / f"deliver-r{r}" / f"SHA256SUMS-r{r}.txt"
+        if cand.is_file():
+            prev_sums = cand
+            break
+    if prev_sums is None:
+        log("哈希比对: 无上一轮交付，跳过")
+        return {}
+    recorded: dict[str, str] = {}
+    for line in prev_sums.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2:
+            recorded[parts[1].strip().lstrip("*")] = parts[0].strip().upper()
+    verdicts: dict[str, str] = {}
+    for f in files:
+        digest = sha256_file(f).upper()
+        old = recorded.get(f.name)
+        verdicts[f.name] = "new" if old is None else (
+            "same" if old == digest else "changed")
+        log(f"哈希比对[{prev_sums.parent.name}]: {f.name} {verdicts[f.name]}")
+    if verdicts and all(v == "same" for v in verdicts.values()):
+        log("警告: 本轮产物与上一轮哈希全同——确认本轮确无代码/载荷变化，"
+            "勿把旧包当新包投递")
+    return verdicts
+
+
 def _split_tiers(raw: str | None) -> list[str] | None:
     if raw is None:
         return None
@@ -323,14 +389,25 @@ def _main_impl(argv: list[str]) -> int:
         print("\n（--plan 只读；未写任何文件）")
         return 1 if (args.strict and any(g.status == "FAIL" for g in gates)) else 0
 
-    blocking = [g for g in gates if g.status == "FAIL"]
+    blocking = blocking_gates(gates, build=args.build)
     if blocking and not args.dry_run:
         print()
         raise die("预检未通过：" + "；".join(f"{g.name}={g.detail}" for g in blocking))
+    if args.dry_run and blocking:
+        # INS-06：干净树 dry-run 以预检结论为准，不再转调 pack
+        # --what-if 撞 bundle 缺件 die（探测目的已达成）。
+        print("\n（--dry-run 完成：预检存在阻塞项，见上表；未落任何产物）")
+        return 0
 
     if not args.dry_run:
         ui_step("构建" if args.build else "准备（复用现有产物）")
         plan.prepare(args.build)
+        if args.build:
+            # INS-06：构建后复检全量门禁（含构建前放行的资产门）
+            recheck = [g for g in plan.preflight(tiers) if g.status == "FAIL"]
+            if recheck:
+                raise die("构建后复检未通过："
+                          + "；".join(f"{g.name}={g.detail}" for g in recheck))
         work_dir.mkdir(parents=True, exist_ok=True)
 
     tier_outputs: dict[str, dict[str, Path]] = {}
@@ -341,12 +418,18 @@ def _main_impl(argv: list[str]) -> int:
         if ui_cancelled():
             raise die("用户从进度窗取消发布")
         ui_step(f"打包档位 {tier}")
+        # 产物名由各平台命名真相源给：编排层不猜名字
+        expected = plan.expected_artifacts(tier, modes, out_dir, ver)
+        if not args.dry_run:
+            clear_expected_artifacts(expected)
+        pack_started = time.time()
         plan.run_pack(tier, modes, out_dir, what_if=args.dry_run,
                       sign=args.sign, cert_thumbprint=args.cert_thumbprint,
                       signature_mode=args.signature_mode,
                       setup_signature_check=args.setup_signature_check)
-        # 产物名由各平台命名真相源给：编排层不猜名字
-        tier_outputs[tier] = plan.expected_artifacts(tier, modes, out_dir, ver)
+        if not args.dry_run:
+            assert_fresh_artifacts(expected, since=pack_started)
+        tier_outputs[tier] = expected
 
     if args.dry_run:
         print("\n（--dry-run 完成：资产探测通过，未落任何产物）")
@@ -369,6 +452,7 @@ def _main_impl(argv: list[str]) -> int:
         ver=ver,
     )
     dest = result.dir
+    compare_with_previous_round(args.out_root, round_no, result.files)
 
     if args.clean_work:
         clean_work_dir(work_dir, args.out_root)

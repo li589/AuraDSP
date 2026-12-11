@@ -1136,6 +1136,14 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             CleanupSession(session, elevation.resume);
             return Fail(L"Cannot protect the elevated uninstall manifest.");
         }
+        // INS-45: tell the wizard the original uninstall.exe
+        // directory (locally constructed, never forwarded from the
+        // caller) so it can verify manifest.installDir against it;
+        // the manifest copy lives in the protected session, whose
+        // path must not become the uninstall root.
+        std::wstring uninstallDir =
+            self.substr(0, slash == std::wstring::npos ? 0 : slash);
+        cmd += L" --uninstall-dir \"" + uninstallDir + L"\"";
     }
     if (elevation.resume) {
         std::wstring oldState = elevation.resumeSession + L"\\resume_options.json";

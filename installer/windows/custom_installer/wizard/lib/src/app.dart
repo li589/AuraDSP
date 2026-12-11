@@ -335,10 +335,30 @@ class _SetupShellState extends State<SetupShell> {
     return true;
   }
 
+  /// 启动外部程序（INS-50/52）：系统工具走 SystemRoot 绝对路径；
+  /// 向导已提权时降权启动（linked token / explorer 代理），绝不让
+  /// 主应用/notepad/control 继承管理员令牌。降权失败不退回提权直启。
+  Future<void> _launchExternal(
+    String exe,
+    List<String> args, {
+    String? workingDirectory,
+  }) async {
+    if (_isElevated()) {
+      launchUnelevated(exe, args, workingDirectory: workingDirectory);
+      return;
+    }
+    await Process.start(
+      exe,
+      args,
+      workingDirectory: workingDirectory,
+      mode: ProcessStartMode.detached,
+    );
+  }
+
   Future<void> _openDriverReadme() async {
     final f = p.join(_options.installDir, kDriverReadmeRel);
     if (!File(f).existsSync()) return;
-    await Process.start('notepad', [f], mode: ProcessStartMode.detached);
+    await _launchExternal(systemToolPath('notepad'), [f]);
   }
 
   void _showSignGuide(BuildContext context) {
@@ -379,7 +399,20 @@ class _SetupShellState extends State<SetupShell> {
       return;
     }
     try {
-      _uninstallManifest = InstallManifest.decode(f.readAsStringSync());
+      final m = InstallManifest.decode(f.readAsStringSync());
+      // INS-45：清单无完整性钉定，installDir 必须与 uninstall.exe
+      // 所在目录一致才可作为提权卸载根；不符失败关闭。
+      // 提权 resume 时清单在受保护 session 内、setupExe 指向
+      // session/setup-image.exe，核对基准是引导壳传的原
+      // uninstall.exe 目录；非提权时即 setupExe 所在目录。
+      final expectedDir = widget.args.uninstallDir ?? p.dirname(exe);
+      if (!manifestDirMatchesExeDir(m.installDir, expectedDir)) {
+        _manifestError =
+            'install_manifest.json installDir does not match the '
+            'uninstall.exe directory; refusing to uninstall';
+        return;
+      }
+      _uninstallManifest = m;
     } catch (e) {
       _manifestError = '$e';
     }
@@ -784,18 +817,15 @@ class _SetupShellState extends State<SetupShell> {
       if (widget.args.mode == SetupMode.install && _launchApp) {
         final exe = p.join(_options.installDir, 'auradsp_app.exe');
         if (File(exe).existsSync()) {
-          await Process.start(
+          await _launchExternal(
             exe,
-            [],
+            const [],
             workingDirectory: _options.installDir,
-            mode: ProcessStartMode.detached,
           );
         }
       }
       if (widget.args.mode == SetupMode.install && _openSound) {
-        await Process.start('control', [
-          'mmsys.cpl',
-        ], mode: ProcessStartMode.detached);
+        await _launchExternal(systemToolPath('control'), const ['mmsys.cpl']);
       }
     }
     await _closeWindow();
@@ -807,19 +837,37 @@ class _SetupShellState extends State<SetupShell> {
     // 用户就看到一个永远关不掉的黑窗口。脚本顺便重试删除被占用文件。
     final session = widget.args.sessionDir ?? '';
     final leftovers = _result?.leftoverPaths ?? const <String>[];
-    if (session.isNotEmpty || (!isElevated() && leftovers.isNotEmpty)) {
+    // INS-59：提权且无 session 时 leftover 不得静默丢弃。脚本正文
+    // 优先走 -EncodedCommand 不落盘（提权执行用户可写 %TEMP% 里的
+    // 脚本文件可被同用户进程改写）；正文过长才落盘到 session，
+    // 无 session 时落 %TEMP% 随机名（仅未提权或超长兜底）。
+    if (session.isNotEmpty || leftovers.isNotEmpty) {
       try {
-        final script = File(
-          p.join(session.isNotEmpty ? session : Directory.systemTemp.path,
-              'cleanup-$pid.ps1'),
+        final body = buildCleanupScript(
+          session: session,
+          leftovers: leftovers,
+          selfDelete: false,
         );
-        // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径会乱码；
-        // 手写 BOM + utf8 编码等价于 Python 的 utf-8-sig。
-        script.writeAsStringSync(
-          '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
-          encoding: utf8,
-        );
-        spawnHiddenCleanup(script.path);
+        if (cleanupFitsEncodedCommand(body)) {
+          spawnHiddenCleanupScript(body);
+        } else {
+          final dir = session.isNotEmpty
+              ? session
+              : Directory.systemTemp.path;
+          final script = File(
+            p.join(
+              dir,
+              'cleanup-$pid-${DateTime.now().microsecondsSinceEpoch}.ps1',
+            ),
+          );
+          // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径
+          // 会乱码；手写 BOM + utf8 等价于 Python 的 utf-8-sig。
+          script.writeAsStringSync(
+            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
+            encoding: utf8,
+          );
+          spawnHiddenCleanup(script.path);
+        }
       } catch (_) {}
     }
     await windowManager.close();
