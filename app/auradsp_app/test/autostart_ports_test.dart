@@ -107,7 +107,8 @@ void main() {
 
     test('WindowsAutoStart writes --tray argument to registry and notifies listener', () {
       final reg = _MockRegistry();
-      final autostart = WindowsAutoStart(reg);
+      final autostart = WindowsAutoStart(reg,
+          launchPathOverride: r'C:\AuraDSP\auradsp_app.exe');
 
       expect(autostart.available, isTrue);
       expect(autostart.enabled, isFalse);
@@ -198,11 +199,13 @@ void main() {
       expect(port.setEnabled(true), isFalse);
       expect(reg.readString(runKey, 'com.auradsp.app'), isNotNull);
 
-      // 删除失败：如实返回 false，enabled 仍为真值。
+      // 删除失败：如实返回 false。legacy 已删、AuraDSP 值仍是
+      // notepad 目标，按 APP3-11 校验 enabled 真值为 false
+      // （自启确实未指向 AuraDSP），不假报仍开启。
       reg.failWrite = false;
       reg.failDelete.add('AuraDSP');
       expect(port.setEnabled(false), isFalse);
-      expect(port.enabled, isTrue);
+      expect(port.enabled, isFalse);
       reg.failDelete.clear();
       expect(port.setEnabled(false), isTrue);
       expect(port.enabled, isFalse);
