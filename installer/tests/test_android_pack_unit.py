@@ -231,12 +231,20 @@ def test_aab() -> None:
         problems = artifacts.check_aab(missing, ("arm64-v8a", "armeabi-v7a"))
         check("AAB 缺 ABI 被拒绝",
               any("armeabi-v7a" in p for p in problems))
-        # INS-76：与 check_apk 同口径，多余 ABI 必须拒绝（其 .so 未校验）。
+        # INS-76 集成订正：AGP bundle 不应用 abiFilters，x86_64
+        # .so 恒在 base；多余 ABI 逐 .so 校验对齐，对齐合格放行、
+        # 4KB 对齐拒绝。
         extra = make_aab(base / "extra.aab",
                          ["arm64-v8a", "armeabi-v7a", "x86_64"])
-        problems = artifacts.check_aab(extra, ("arm64-v8a", "armeabi-v7a"))
-        check("INS-76 AAB 多出 ABI 被拒绝",
-              any("多出 ABI" in p and "x86_64" in p for p in problems),
+        check("INS-76 AAB 多余 ABI 对齐合格放行",
+              artifacts.check_aab(extra, ("arm64-v8a", "armeabi-v7a")) == [])
+        extra_low = make_aab(base / "extra_low.aab",
+                             ["arm64-v8a", "armeabi-v7a", "x86_64"],
+                             align=0x1000)
+        problems = artifacts.check_aab(extra_low,
+                                       ("arm64-v8a", "armeabi-v7a"))
+        check("INS-76 AAB 多余 ABI 4KB 对齐被拒绝",
+              any("x86_64" in p and "16KB" in p for p in problems),
               str(problems))
 
 

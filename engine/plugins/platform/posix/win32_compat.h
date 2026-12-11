@@ -132,7 +132,7 @@ static inline HMODULE GetModuleHandleW(LPCWSTR) { return nullptr; }
 // PLG-74: distinct nonzero id per thread (was constant 0, breaking
 // thread-affinity comparisons). Hash of pthread_self, never 0.
 static inline DWORD GetCurrentThreadId() {
-    uintptr_t v = reinterpret_cast<uintptr_t>(pthread_self());
+    uintptr_t v = static_cast<uintptr_t>(pthread_self());
     v ^= v >> 33; v *= 0xff51afd7ed558ccdULL; v ^= v >> 33;
     DWORD id = static_cast<DWORD>(v);
     return id ? id : 1;

@@ -192,12 +192,19 @@ def check_aab(path: Path, expected_abis: tuple[str, ...]) -> list[str]:
         extra = actual - set(expected_abis)
         if missing:
             problems.append(f"{path.name}: 缺少 ABI {', '.join(sorted(missing))}")
-        # INS-76：与 check_apk 同口径——多余 ABI 的 .so 未经必需库/
-        # 16KB 对齐校验，不得放行（发行只覆盖期望 ABI）。
-        if extra:
-            problems.append(f"{path.name}: 多出 ABI {', '.join(sorted(extra))}")
+        # INS-76 集成订正：AGP 对 app bundle 不应用 abiFilters，
+        # 依赖 AAR 的 x86_64 .so 恒被打进 base（CI 实证），拒绝即
+        # 恒红。发行 ABI 仍须齐全且必需库齐备；多余 ABI 的每个
+        # .so 逐个做 ELF/16KB 对齐校验（不要求必需库齐备），
+        # 未经校验的 .so 不放行的意图不变。是否在 gradle 侧
+        # packaging excludes 掉 x86_64 待 user 裁定（模拟器取舍）。
         for abi in expected_abis:
             _check_libs(z, "base/lib/", abi, problems)
+        for abi in sorted(extra):
+            for entry in entries:
+                if entry.startswith(f"base/lib/{abi}/") \
+                        and entry.endswith(".so"):
+                    _check_elf_entry(z, entry, problems)
     return problems
 
 
