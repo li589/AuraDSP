@@ -136,6 +136,9 @@ abstract final class SessionMemory {
         'lpMcCode': m.lpMcCode,
         'lpMcDraftCode': m.lpMcDraftCode,
         'lpSliderValues': m.lpSliderValues.map((k, v) => MapEntry(k.toString(), v)),
+        // APP1-43：MC slider9..64 与自定义变量随会话保存
+        'lpMcSliderValues':
+            m.lpMcSliderValues.map((k, v) => MapEntry(k.toString(), v)),
         'arbmagString': m.arbmagString,
         'pluginPath': m.pluginManager.getSlotPlugin(0)?.path,
         'pluginId': m.pluginManager.getSlotPlugin(0)?.id,
@@ -343,6 +346,18 @@ abstract final class SessionMemory {
             m.lpSliderValues[idx] = v.toDouble();
             if (idx >= 1 && idx <= 8) {
               m.lpParams[idx - 1] = v.toDouble();
+            }
+          }
+        });
+      }
+      if (session['lpMcSliderValues'] is Map) {
+        m.lpMcSliderValues.clear();
+        (session['lpMcSliderValues'] as Map).forEach((k, v) {
+          final idx = int.tryParse(k.toString());
+          if (idx != null && v is num && v.isFinite) {
+            m.lpMcSliderValues[idx] = v.toDouble();
+            if (idx >= 1 && idx <= 8) {
+              m.lpMcParams[idx - 1] = v.toDouble();
             }
           }
         });

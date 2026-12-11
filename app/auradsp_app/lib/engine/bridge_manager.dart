@@ -114,6 +114,20 @@ class AudioBridgeCore {
   AudioBridgeCore(this.dylib, this.prefix, {String? logTag})
       : logTag = logTag ?? '$prefix-ffi';
 
+  /// APP1-69：核心符号在场校验（缺失即抛，load 据此试下一
+  /// 候选且不写缓存——校验失败的 DLL 不毒化进程内缓存）。
+  static void verifyCoreSymbols(DynamicLibrary dylib) {
+    for (final sym in const [
+      'ab_detect',
+      'ab_stop',
+      'ab_status',
+      'ab_set_param',
+      'ab_viz_read',
+    ]) {
+      dylib.lookup<NativeFunction<Void Function()>>(sym);
+    }
+  }
+
   final DynamicLibrary dylib;
 
   /// 旧前缀（'vb' / 'asio' / 'vaio'）：桥专属导出 + 插件槽面。

@@ -23,6 +23,8 @@ DecodedWav? decodeWavFile(String path, {bool fold = true}) {
     final id = String.fromCharCodes(bytes.sublist(off, off + 4));
     final sz = bd.getUint32(off + 4, Endian.little);
     if (id == 'fmt ') {
+      // APP1-128：fmt chunk 长度/剩余校验，畸形不 RangeError
+      if (sz < 16 || off + 8 + 16 > bytes.length) return null;
       fmtTag = bd.getUint16(off + 8, Endian.little);
       ch = bd.getUint16(off + 10, Endian.little);
       rate = bd.getUint32(off + 12, Endian.little);
@@ -37,7 +39,9 @@ DecodedWav? decodeWavFile(String path, {bool fold = true}) {
     }
     off += 8 + sz + (sz & 1); // RIFF chunk 对齐 2
   }
-  if (dataOff < 0 || ch < 1 || rate < 8000) return null;
+  if (dataOff < 0 || ch < 1 || ch > 32 || rate < 8000) return null;
+  // APP1-128：仅 PCM(1)/IEEE float(3)，其余编码拒绝而非按 PCM 误解
+  if (fmtTag != 1 && fmtTag != 3) return null;
 
   if (bits != 16 && bits != 24 && bits != 32) return null;
   // raw 直通上限 8 声道（VB 组宽）；超限只给 fold 版（raw=null 由调用方处理）。
@@ -105,6 +109,11 @@ DecodedWav? decodeWavFile(String path, {bool fold = true}) {
         final rs = rd(f, ch >= 6 ? 5 : 4) * kC;
         l += lfe + ls;
         r += lfe + rs;
+        if (ch >= 8) {
+          // APP1-128：7.1 后环绕 BL/BR 折入（旧实现丢弃）
+          l += rd(f, 6) * kC;
+          r += rd(f, 7) * kC;
+        }
       }
     }
     out[f * 2] = l.isFinite ? l.clamp(-1.0, 1.0) : 0.0;
