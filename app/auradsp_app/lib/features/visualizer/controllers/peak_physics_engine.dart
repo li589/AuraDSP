@@ -71,11 +71,17 @@ class PeakPhysicsEngine {
     final target = _resampleInto(inputBands, targetBands, sensitivity);
 
     // 2. 频谱柱弹道平滑：即时捕捉瞬态，平滑阻尼回落以消除低频高频闪烁
-    final falloffBase = math.max(0.012, (1.0 - decay * 0.45) * 0.05);
-    final g = (gravity * 0.0022).clamp(0.001, 0.02);
+    final decaySafe = decay.isFinite ? decay : 0.6;
+    final gravitySafe = gravity.isFinite ? gravity : 1.8;
+    final falloffBase = math.max(0.012, (1.0 - decaySafe * 0.45) * 0.05);
+    final g = (gravitySafe * 0.0022).clamp(0.001, 0.02);
 
     for (var i = 0; i < targetBands; i++) {
-      final t = target[i];
+      // APP2-104: 非有限目标/状态自愈。
+      final t = target[i].isFinite ? target[i] : 0.0;
+      if (!_renderedBands[i].isFinite) _renderedBands[i] = 0.0;
+      if (!_peaks[i].isFinite) _peaks[i] = 0.0;
+      if (!_velocities[i].isFinite) _velocities[i] = 0.0;
 
       // 柱身瞬态与衰减弹道
       if (t >= _renderedBands[i]) {
@@ -121,7 +127,8 @@ class PeakPhysicsEngine {
       List<double> src, int targetCount, double sensitivity) {
     if (src.length == targetCount) {
       for (var i = 0; i < targetCount; i++) {
-        _resampled[i] = (src[i] * sensitivity).clamp(0.0, 1.0);
+        final v = src[i] * (sensitivity.isFinite ? sensitivity : 1.0);
+        _resampled[i] = v.isFinite ? v.clamp(0.0, 1.0) : 0.0;
       }
       return _resampled;
     }

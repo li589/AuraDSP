@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../controllers/waveform_synthesizer.dart' show triBandEnergy;
 import '../models/visualizer_themes.dart';
 import '../plugins/milkdrop_preset.dart';
 import 'visualizer_time_aware.dart';
@@ -113,19 +114,10 @@ class MilkdropPainter extends CustomPainter implements VisualizerTimeAware {
     final baseRadius = math.min(cx, cy);
 
     // 提取三频能量 (Bass, Mid, Treble)
-    var bass = 0.0, mid = 0.0, treble = 0.0;
-    if (bands.length >= 16) {
-      bass = ((bands[0] + bands[1] + bands[2] + bands[3]) / 4.0 * sensitivity)
-          .clamp(0.0, 2.0);
-      mid = ((bands[8] + bands[10] + bands[12]) / 3.0 * sensitivity).clamp(
-        0.0,
-        2.0,
-      );
-      treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity).clamp(
-        0.0,
-        2.0,
-      );
-    }
+    final tri = triBandEnergy(bands);
+    final bass = (tri.bass * sensitivity).clamp(0.0, 2.0);
+    final mid = (tri.mid * sensitivity).clamp(0.0, 2.0);
+    final treble = (tri.treble * sensitivity).clamp(0.0, 2.0);
 
     final dt =
         (!time.isFinite || !_lastPaintTime.isFinite || time < _lastPaintTime)

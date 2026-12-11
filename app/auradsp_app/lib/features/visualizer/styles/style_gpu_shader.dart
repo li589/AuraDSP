@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart'
     show Alignment, CustomPainter, RadialGradient;
 
+import '../controllers/waveform_synthesizer.dart' show triBandEnergy;
 import '../models/visualizer_themes.dart';
 import '../shaders/gpu_shader_service.dart';
 import 'visualizer_time_aware.dart';
@@ -71,12 +72,10 @@ class GpuShaderPainter extends CustomPainter implements VisualizerTimeAware {
     if (size.width <= 0 || size.height <= 0) return;
 
     // Extract tri-band energy
-    var bass = 0.0, mid = 0.0, treble = 0.0;
-    if (bands.length >= 16) {
-      bass = ((bands[0] + bands[1] + bands[2] + bands[3]) / 4.0 * sensitivity).clamp(0.0, 2.0);
-      mid = ((bands[8] + bands[10] + bands[12]) / 3.0 * sensitivity).clamp(0.0, 2.0);
-      treble = ((bands[20] + bands[24] + bands[28]) / 3.0 * sensitivity).clamp(0.0, 2.0);
-    }
+    final tri = triBandEnergy(bands);
+    final bass = (tri.bass * sensitivity).clamp(0.0, 2.0);
+    final mid = (tri.mid * sensitivity).clamp(0.0, 2.0);
+    final treble = (tri.treble * sensitivity).clamp(0.0, 2.0);
 
     final shader = _service.shaderFor(shaderType);
     if (shader != null) {
