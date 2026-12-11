@@ -58,8 +58,9 @@ class FullChainTransferCalculator {
   static const double kMaxFreq = 20000.0;
 
   // 缓存 VDC 滤波系数避免频繁解析
-  static String? _cachedVdcPath;
+  static String? _cachedVdcKey;
   static List<List<double>> _cachedVdcBiquads = [];
+  static DateTime? _cachedVdcAt;
 
   /// 生成等比对数频率点
   static List<double> getLogFrequencies() {
@@ -79,9 +80,9 @@ class FullChainTransferCalculator {
     required double q,
     required int sampleRate,
   }) {
-    if (gainDb.abs() < 1e-9) return 0.0;
+    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return 0.0;
     if (f <= 0 || center <= 0 || sampleRate <= 0) return 0.0;
-    final qq = q.clamp(0.3, 10.0);
+    final qq = q.isFinite ? q.clamp(0.3, 10.0) : 0.707;
     final a = math.pow(10.0, gainDb / 40.0);
     final w0 = 2.0 * math.pi * center / sampleRate;
     final alpha = math.sin(w0) / (2.0 * qq);
@@ -103,7 +104,7 @@ class FullChainTransferCalculator {
     final denIm = -(a1 * sinW + a2 * sin2W);
     final magSq =
         (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
-    if (magSq <= 0) return 0.0;
+    if (!magSq.isFinite || magSq <= 0) return 0.0;
     return 10.0 * math.log(magSq) / math.ln10;
   }
 
@@ -115,14 +116,15 @@ class FullChainTransferCalculator {
     required double q,
     required int sampleRate,
   }) {
-    if (gainDb.abs() < 1e-9) return 0.0;
+    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return 0.0;
     if (f <= 0 || cutoff <= 0 || sampleRate <= 0) return 0.0;
     final a = math.pow(10.0, gainDb / 40.0);
     final w0 = 2.0 * math.pi * cutoff / sampleRate;
     final cosW0 = math.cos(w0);
     final sinW0 = math.sin(w0);
-    final alpha =
-        (sinW0 / 2.0) * math.sqrt((a + 1.0 / a) * (1.0 / q - 1.0) + 2.0);
+    final qq = q.isFinite && q > 0 ? q : 0.707;
+    final radicand = (a + 1.0 / a) * (1.0 / qq - 1.0) + 2.0;
+    final alpha = (sinW0 / 2.0) * math.sqrt(math.max(0.0, radicand));
     final twoSqrtAAlpha = 2.0 * math.sqrt(a) * alpha;
 
     final b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha);
@@ -143,7 +145,7 @@ class FullChainTransferCalculator {
     final denIm = -(a1 * sinW + a2 * sin2W);
     final magSq =
         (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
-    if (magSq <= 0) return 0.0;
+    if (!magSq.isFinite || magSq <= 0) return 0.0;
     return 10.0 * math.log(magSq) / math.ln10;
   }
 
@@ -155,14 +157,15 @@ class FullChainTransferCalculator {
     required double q,
     required int sampleRate,
   }) {
-    if (gainDb.abs() < 1e-9) return 0.0;
+    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return 0.0;
     if (f <= 0 || cutoff <= 0 || sampleRate <= 0) return 0.0;
     final a = math.pow(10.0, gainDb / 40.0);
     final w0 = 2.0 * math.pi * cutoff / sampleRate;
     final cosW0 = math.cos(w0);
     final sinW0 = math.sin(w0);
-    final alpha =
-        (sinW0 / 2.0) * math.sqrt((a + 1.0 / a) * (1.0 / q - 1.0) + 2.0);
+    final qq = q.isFinite && q > 0 ? q : 0.707;
+    final radicand = (a + 1.0 / a) * (1.0 / qq - 1.0) + 2.0;
+    final alpha = (sinW0 / 2.0) * math.sqrt(math.max(0.0, radicand));
     final twoSqrtAAlpha = 2.0 * math.sqrt(a) * alpha;
 
     final b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha);
@@ -183,7 +186,7 @@ class FullChainTransferCalculator {
     final denIm = -(a1 * sinW + a2 * sin2W);
     final magSq =
         (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
-    if (magSq <= 0) return 0.0;
+    if (!magSq.isFinite || magSq <= 0) return 0.0;
     return 10.0 * math.log(magSq) / math.ln10;
   }
 
@@ -197,7 +200,7 @@ class FullChainTransferCalculator {
     if (f <= 0 || cutoff <= 0 || sampleRate <= 0) return 0.0;
     final w0 = 2.0 * math.pi * cutoff / sampleRate;
     final cosW0 = math.cos(w0);
-    final alpha = math.sin(w0) / (2.0 * q.clamp(0.1, 10.0));
+    final alpha = math.sin(w0) / (2.0 * (q.isFinite ? q.clamp(0.1, 10.0) : 0.707));
     final b0 = 1.0;
     final b1 = -2.0 * cosW0;
     final b2 = 1.0;
@@ -220,14 +223,8 @@ class FullChainTransferCalculator {
   }
 
   static double _wrapDeg(double deg) {
-    var d = deg;
-    while (d > 180.0) {
-      d -= 360.0;
-    }
-    while (d < -180.0) {
-      d += 360.0;
-    }
-    return d;
+    if (!deg.isFinite) return 0.0;
+    return (deg + 180.0) % 360.0 - 180.0;
   }
 
   static double _calcOnePoleLpMagSq(double f, double fc, int sampleRate) {
@@ -885,13 +882,24 @@ class FullChainTransferCalculator {
 
   /// 解析并获取 VDC 耳机校正文件的 Biquad 级联系数
   static List<List<double>> _getVdcBiquads(String path, int sampleRate) {
-    if (_cachedVdcPath == path && _cachedVdcBiquads.isNotEmpty) {
+    // APP2-03: 键含采样率；空结果也缓存。无 stat 接缝，以短 TTL
+    // 界定外部改写后的陈旧窗口，避免每帧同步读盘。
+    final key = '$path@$sampleRate';
+    final at = _cachedVdcAt;
+    if (_cachedVdcKey == key &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 5)) {
       return _cachedVdcBiquads;
     }
     final list = <List<double>>[];
     try {
       final read = ResourceGate.readText(path);
-      if (!read.ok || read.text == null) return list;
+      if (!read.ok || read.text == null) {
+        _cachedVdcKey = key;
+        _cachedVdcBiquads = list;
+        _cachedVdcAt = DateTime.now();
+        return list;
+      }
       final lines = read.text!.split(RegExp(r'\r?\n'));
       String targetLine = '';
       for (final line in lines) {
@@ -920,8 +928,9 @@ class FullChainTransferCalculator {
           }
         }
       }
-      _cachedVdcPath = path;
+      _cachedVdcKey = key;
       _cachedVdcBiquads = list;
+      _cachedVdcAt = DateTime.now();
     } catch (e, st) {
       swallow(e, st);
     }
@@ -1257,12 +1266,17 @@ class FullChainTransferCalculator {
     final pluginLat = model.pluginChainLatencyMs;
     final coreLat = model.coreChainLatencyMs;
 
-    // 增益极值统计
-    var minG = 0.0;
-    var maxG = 0.0;
-    for (final g in gains) {
-      if (g < minG) minG = g;
-      if (g > maxG) maxG = g;
+    // 增益极值统计（APP2-06/07）：非有限值归零，极值以真实曲线为准。
+    var minG = double.infinity;
+    var maxG = double.negativeInfinity;
+    for (var i = 0; i < gains.length; i++) {
+      if (!gains[i].isFinite) gains[i] = 0.0;
+      if (gains[i] < minG) minG = gains[i];
+      if (gains[i] > maxG) maxG = gains[i];
+    }
+    if (!minG.isFinite) {
+      minG = 0.0;
+      maxG = 0.0;
     }
 
     return FullChainResponseResult(
@@ -1313,14 +1327,6 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
     final isVb = widget.model.modeCaps.routeSelector;
 
-    // 获取当前计算结果
-    widget.model.ensureLiveprogResponse(_selectedChannel);
-    final res = FullChainTransferCalculator.compute(
-      model: widget.model,
-      channel: _selectedChannel,
-      vbBusIndex: isVb ? _selectedVbBus : null,
-    );
-
     // Voicemeeter 总线列表（仅在 isVb 模式下计算）
     final enabledVbBuses = <({int index, String name})>[];
     if (isVb) {
@@ -1332,6 +1338,20 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
         }
       }
     }
+
+    // APP2-05: 总线集收缩时自愈，避免 DropdownButton value 不在 items。
+    if (enabledVbBuses.isNotEmpty &&
+        !enabledVbBuses.any((b) => b.index == _selectedVbBus)) {
+      _selectedVbBus = enabledVbBuses.first.index;
+    }
+
+    // 获取当前计算结果
+    widget.model.ensureLiveprogResponse(_selectedChannel);
+    final res = FullChainTransferCalculator.compute(
+      model: widget.model,
+      channel: _selectedChannel,
+      vbBusIndex: isVb ? _selectedVbBus : null,
+    );
 
     // 频响极值胶囊（桌面在标题行右侧；窄屏下沉到第二行，避免与标题争宽）
     final rangeChip = Container(
@@ -1730,10 +1750,6 @@ class _SpectrumGraphPainter extends CustomPainter {
       return math.exp(logMin + t * (logMax - logMin));
     }
 
-    double yToDb(double y) {
-      final t = 1.0 - ((y - padTop) / plotHeight).clamp(0.0, 1.0);
-      return -35.0 + t * 60.0;
-    }
 
     // 1. 绘制网格与刻度
     final gridPaint = Paint()
@@ -1911,7 +1927,33 @@ class _SpectrumGraphPainter extends CustomPainter {
       final hy = hoverPos!.dy.clamp(padTop, padTop + plotHeight);
 
       final hoverFreq = xToFreq(hx);
-      final hoverDb = yToDb(hy);
+      // APP2-06: 探针读曲线值（对数频率插值），不是光标纵坐标。
+      var hoverDb = 0.0;
+      final freqs = result.frequencies;
+      final gains = result.gainsDb;
+      if (freqs.isNotEmpty && gains.isNotEmpty) {
+        final n = math.min(freqs.length, gains.length);
+        if (hoverFreq <= freqs.first) {
+          hoverDb = gains.first;
+        } else if (hoverFreq >= freqs[n - 1]) {
+          hoverDb = gains[n - 1];
+        } else {
+          var lo = 0;
+          var hi = n - 1;
+          while (hi - lo > 1) {
+            final mid = (lo + hi) ~/ 2;
+            if (freqs[mid] <= hoverFreq) {
+              lo = mid;
+            } else {
+              hi = mid;
+            }
+          }
+          final t = (math.log(hoverFreq) - math.log(freqs[lo])) /
+              (math.log(freqs[hi]) - math.log(freqs[lo]));
+          hoverDb = gains[lo] + (gains[hi] - gains[lo]) * t;
+        }
+      }
+      final curveY = dbToY(hoverDb);
 
       final crosshairPaint = Paint()
         ..color = palette.textDim.withValues(alpha: 0.5)
@@ -1923,15 +1965,15 @@ class _SpectrumGraphPainter extends CustomPainter {
         crosshairPaint,
       );
       canvas.drawLine(
-        Offset(padLeft, hy),
-        Offset(padLeft + plotWidth, hy),
+        Offset(padLeft, curveY),
+        Offset(padLeft + plotWidth, curveY),
         crosshairPaint,
       );
 
       final pointPaint = Paint()
         ..color = palette.accent
         ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(hx, hy), 3.5, pointPaint);
+      canvas.drawCircle(Offset(hx, curveY), 3.5, pointPaint);
 
       final fStr = hoverFreq >= 1000
           ? '${(hoverFreq / 1000).toStringAsFixed(2)} kHz'
