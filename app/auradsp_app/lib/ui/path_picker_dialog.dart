@@ -76,6 +76,13 @@ class AuraPathPickerDialog extends StatefulWidget {
 class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
   late final TextEditingController _controller;
   String? _errorText;
+  bool _browsing = false;
+
+  /// 空扩展名表按「不过滤」处理（APP3-26：旧实现 .first 崩溃）。
+  List<String>? get _extensions {
+    final exts = widget.allowedExtensions;
+    return (exts == null || exts.isEmpty) ? null : exts;
+  }
 
   ResourcePicker get _picker => PlatformAdapters.instance.picker;
 
@@ -95,23 +102,38 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
   }
 
   Future<void> _openNativePicker() async {
-    final l = l10nOf(context);
-    final picked = await _picker.browse(
-      ResourcePickRequest(
-        title: widget.title,
-        prompt: widget.prompt,
-        mode: widget.mode,
-        allowedExtensions: widget.allowedExtensions,
-        memorySlot: widget.memorySlot,
-        confirmLabel: widget.mode == ResourcePickMode.directory
-            ? l.pathPickerSelectDir
-            : null,
-      ),
-    );
-    if (picked == null) return;
-    _controller.text = picked;
-    if (mounted) {
+    if (_browsing) return; // 单飞：重复点击不并发开选择器
+    setState(() => _browsing = true);
+    try {
+      final l = l10nOf(context);
+      final picked = await _picker.browse(
+        ResourcePickRequest(
+          title: widget.title,
+          prompt: widget.prompt,
+          mode: widget.mode,
+          allowedExtensions: _extensions,
+          memorySlot: widget.memorySlot,
+          confirmLabel: widget.mode == ResourcePickMode.directory
+              ? (widget.confirmLabel ?? l.pathPickerSelectDir)
+              : null,
+        ),
+      );
+      // APP3-26：await 后先查 mounted 再碰 controller——选择器
+      // 打开期间关框时 controller 已 dispose，旧顺序赋值即抛。
+      if (!mounted || picked == null) return;
+      _controller.text = picked;
       setState(() => _errorText = null);
+    } catch (_) {
+      // browse 内部已收敛异常；此处兜底不让 UI 冒泡崩溃。
+      if (mounted) {
+        setState(() => _errorText = l10nOf(context).pathPickerErrFileNotExist);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _browsing = false);
+      } else {
+        _browsing = false;
+      }
     }
   }
 
@@ -126,7 +148,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
     final issue = ResourcePicker.validate(
       path,
       mode: widget.mode,
-      allowedExtensions: widget.allowedExtensions,
+      allowedExtensions: _extensions,
     );
     if (issue != ResourceIssue.ok) {
       setState(() => _errorText = _messageFor(issue));
@@ -143,7 +165,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
   String _messageFor(ResourceIssue issue) {
     final l = l10nOf(context);
     if (issue == ResourceIssue.badExtension) {
-      return l.pathPickerErrFormat(widget.allowedExtensions!.join(', '));
+      return l.pathPickerErrFormat((_extensions ?? const []).join(', '));
     }
     return widget.mode == ResourcePickMode.directory
         ? l.pathPickerErrDirNotExist
@@ -159,7 +181,7 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
         ? PlatformProfile.pathPlaceholder(directory: true)
         : PlatformProfile.pathPlaceholder(
             directory: false,
-            extension: widget.allowedExtensions?.first,
+            extension: _extensions?.first,
           );
 
     return AlertDialog(
@@ -206,7 +228,8 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
         maxHeight: 520,
         child: SizedBox(
           width: double.infinity,
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -267,12 +290,11 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                   );
                 },
               ),
-              if (widget.allowedExtensions != null &&
-                  widget.allowedExtensions!.isNotEmpty) ...[
+              if (_extensions != null) ...[
                 const SizedBox(height: AuraSpace.xxs),
                 Text(
                   l.pathPickerSupported(
-                    widget.allowedExtensions!.map((e) => '*.$e').join(', '),
+                    _extensions!.map((e) => '*.$e').join(', '),
                   ),
                   style: captionOf(p)
                       .copyWith(fontSize: 10.5, color: p.textDim),
@@ -302,11 +324,16 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),
       actions: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AuraSpace.xs,
+          runSpacing: AuraSpace.xs,
           children: [
             // 左下角：系统文件/文件夹选择按钮
             OutlinedButton.icon(
@@ -326,15 +353,17 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                   vertical: AuraSpace.xs,
                 ),
               ),
-              onPressed: _openNativePicker,
+              onPressed: _browsing ? null : _openNativePicker,
             ),
-            const Spacer(),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l.dlgCancel, style: labelOf(p)),
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            ElevatedButton(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(l.dlgCancel, style: labelOf(p)),
+                ),
+                const SizedBox(width: AuraSpace.xs),
+                ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: p.accent,
                 foregroundColor: p.accentContrast,
@@ -344,8 +373,10 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                   vertical: AuraSpace.xs,
                 ),
               ),
-              onPressed: _submit,
-              child: Text(widget.confirmLabel ?? l.pathPickerConfirm),
+                  onPressed: _submit,
+                  child: Text(widget.confirmLabel ?? l.pathPickerConfirm),
+                ),
+              ],
             ),
           ],
         ),
