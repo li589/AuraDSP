@@ -69,6 +69,10 @@ dist/
 key.properties
 # tools/ 诊断过程产物归档（P0：csv/截图/wav 一律进 archive，不入库）
 tools/archive/
+# tools/run.py 统一调用器的运行日志与运行数据（2026-12-12 重构）
+# 日志一律落 logs/，不再散落在仓库根或各子目录
+tools/logs/
+tools/data/
 # tools/log_clicks.py 的点击日志
 clicks.csv
 # tools/probe/mem_baseline.py 运行时取证（csv + 点击切片目录）

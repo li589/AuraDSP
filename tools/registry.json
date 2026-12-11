@@ -1,0 +1,179 @@
+{
+  "_comment": "tools/registry.json — 工具注册表（唯一真相源）。新增工具必须在此登记，否则 run.py 调不到。path 相对 tools/；platforms 取 win/linux/mac，不匹配时 run.py 明确报「本平台不支持」；group 决定 list 分组与 gate all 的成员。P0 阶段按现路径登记，迁移时只改 path。",
+  "version": 1,
+  "defaults": {
+    "platforms": ["win", "linux", "mac"],
+    "interpreter": "python"
+  },
+  "tools": [
+    {
+      "name": "abi",
+      "path": "bin/abi_consistency.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": ".def / engine.h / ffi.dart 导出符号三处一致性"
+    },
+    {
+      "name": "swallow",
+      "path": "bin/dart_swallow_scan.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": "Dart 静默异常门禁（R1-R4）"
+    },
+    {
+      "name": "patch-id",
+      "path": "bin/patch_id_scan.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": "补丁编号 P-NNN 登记门禁"
+    },
+    {
+      "name": "debug-log",
+      "path": "bin/debug_log_scan.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": "业务代码禁直接 print / debugPrint"
+    },
+    {
+      "name": "assets",
+      "path": "bin/assets_untracked_scan.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": ".irs/.vdc 大二进制不得回到 git 跟踪"
+    },
+    {
+      "name": "dist-manifest",
+      "path": "bin/dist_manifest.py",
+      "group": "gate",
+      "kind": "gate",
+      "requires": ["dist/AuraDSP-Windows-x64"],
+      "desc": "发行产物清单生成与校验（需先出包）"
+    },
+    {
+      "name": "engine-map",
+      "path": "bin/gen_engine_map.py",
+      "group": "gate",
+      "kind": "gate",
+      "desc": "由 .def 同源生成 Linux version script"
+    },
+    {
+      "name": "doc-links",
+      "path": "bin/check_doc_links.py",
+      "group": "gate",
+      "kind": "gate",
+      "manual_only": true,
+      "desc": "文档相对链接检查（owner 裁定不进 CI，手动跑）"
+    },
+    {
+      "name": "sync-artifacts",
+      "path": "sync_artifacts.py",
+      "group": "build",
+      "desc": "引擎/宿主/桥产物三处分发（跨平台真源）"
+    },
+    {
+      "name": "verify-dll",
+      "path": "bin/verify_dll_copies.py",
+      "group": "build",
+      "desc": "DLL 三处同哈希单向校验"
+    },
+    {
+      "name": "win-env",
+      "path": "bin/win_env_sanitize.py",
+      "group": "build",
+      "platforms": ["win"],
+      "desc": "Windows 环境变量大小写归一化启动器"
+    },
+    {
+      "name": "build-windows",
+      "path": "windows/build_windows.ps1",
+      "group": "build",
+      "platforms": ["win"],
+      "interpreter": "pwsh",
+      "desc": "Windows 全栈构建/产物整理/资源打包流水线"
+    },
+    {
+      "name": "theme",
+      "path": "gen_theme.py",
+      "group": "gen",
+      "desc": "设计令牌 → 主题代码"
+    },
+    {
+      "name": "apo-layout",
+      "path": "gen_apo_param_layout.py",
+      "group": "gen",
+      "desc": "System APO 共享参数块索引布局生成"
+    },
+    {
+      "name": "param-contract",
+      "path": "gen_param_contract.py",
+      "group": "gen",
+      "desc": "引擎 C++ → Dart 参数契约 fixture"
+    },
+    {
+      "name": "l10n-cjk",
+      "path": "l10n_cjk_scan.py",
+      "group": "gen",
+      "desc": "硬编码中文扫描 / 基线生成"
+    },
+    {
+      "name": "reverb-presets",
+      "path": "bin/gen_reverb_presets.py",
+      "group": "gen",
+      "desc": "混响预设矩阵 JSON 生成"
+    },
+    {
+      "name": "dart-tests",
+      "path": "bin/run_dart_tests.py",
+      "group": "test",
+      "desc": "Dart 测试门禁（按文件串行 + 失败重试）"
+    },
+    {
+      "name": "smoke",
+      "path": "../test/runner.py",
+      "group": "test",
+      "desc": "引擎冒烟（转发 test/runner.py）"
+    },
+    {
+      "name": "mem",
+      "path": "probe/mem_quick.py",
+      "group": "probe",
+      "desc": "内存速览（mem_* 族入口）"
+    },
+    {
+      "name": "viz-cost",
+      "path": "probe/probe_viz_cost.py",
+      "group": "probe",
+      "desc": "量化引擎侧 viz（FFT + 32 带）开销"
+    },
+    {
+      "name": "file-holders",
+      "path": "probe/find_file_holders.py",
+      "group": "probe",
+      "desc": "查谁持有指定文件句柄"
+    },
+    {
+      "name": "aoci-e-report",
+      "path": "probe/aoci_e_scale_report.py",
+      "group": "aoci",
+      "desc": "E 档错配全量清单（绕过 v1 下被拒的 index score）"
+    },
+    {
+      "name": "aoci-efix",
+      "path": "probe/aoci_efix.py",
+      "group": "aoci",
+      "desc": "按 E 错配定向修一批"
+    },
+    {
+      "name": "jobctl",
+      "path": "remote/agentd/jobctl.py",
+      "group": "remote",
+      "desc": "远程任务监视客户端（submit/status/wait）"
+    },
+    {
+      "name": "agentd",
+      "path": "remote/agentd/agentd.py",
+      "group": "remote",
+      "desc": "远程任务监视器本体（跑在目标机）"
+    }
+  ]
+}
