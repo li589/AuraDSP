@@ -6,7 +6,7 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
-> 门禁 `tools/bin/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
+> 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
 > 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
 
 ## P-001 liveprogWrapper.c — 宿主滑块注册（2026-10-09）
@@ -558,7 +558,7 @@ yquist * 0.999，
   （`FnEngAbi` + `kEngineAbiExpected`）、`bridge/asio_bridge/AsioBridge.cpp`、
   `bridge/vaio_bridge/VaioBridge.cpp`、`bridge/vm_bridge/VmBridge.cpp`
   （加载点校验 + `asio_abi`/`vaio_abi`/`vb_abi` 导出）、三桥 `.def`/`.h`、
-  `tools/bin/abi_consistency.py`（B4/B5）、`bridge_plugin_ffi.dart`
+  `tools/gates/abi_consistency.py`（B4/B5）、`bridge_plugin_ffi.dart`
   （`${prefix}_abi` 可选绑定 + assertBridgeAbi）、三桥 Dart load()。
 - **动机**（审查 §7-2）：桥按编译期 viz 帧布局（1600B）做内存透传，引擎 DLL
   若是另一 ABI 版本，同偏移读帧全体字段静默错位；三桥原样照单全收任何

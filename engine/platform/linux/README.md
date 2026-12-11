@@ -72,7 +72,7 @@ bash core/desktop/linux/build_engine.sh
 ```
 
 - 导出控制：`engine/auradsp_engine.map`（version script，由
-  `tools/bin/gen_engine_map.py` 从 `auradsp_engine.def` 同源生成，`--check`
+  `tools/gates/gen_engine_map.py` 从 `auradsp_engine.def` 同源生成，`--check`
   校验）。只用 version script 收口，不叠加 `-fvisibility=hidden`：本仓 ABI
   头无 visibility 宏，hidden 会把 56 个 ABI 符号一并隐藏（S2 实测导出归零）。
 - 门禁：`python test/smoke/smoke_linux_source_table.py`（PLATFORM_ANY）断言
