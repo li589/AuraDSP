@@ -75,7 +75,7 @@ void main() {
       expect(
           WindowsSystemTools.repoFileInRoot(
               dir.path, const ['install_vaio.ps1']),
-          '${dir.path}/install_vaio.ps1');
+          '${dir.path}${Platform.pathSeparator}install_vaio.ps1');
       expect(
           WindowsSystemTools.repoFileInRoot(dir.path, const ['../outside.ps1']),
           isNull);

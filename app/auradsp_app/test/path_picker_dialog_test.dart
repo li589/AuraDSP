@@ -69,7 +69,7 @@ void main() {
       pluginHost: const NullPluginHost(),
       mediaSession: const NullMediaSession(),
       windowsSystem: const NullWindowsSystem(),
-      window: const NullWindowPort(),
+      window: NullWindowPort(),
       picker: ResourcePicker(dialog: fake),
     ));
   });

@@ -5,6 +5,15 @@ import 'dart:io';
 import 'package:auradsp_app/platform/tray/tray_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+
+String _readSource(String rel) {
+  for (final base in const ['', 'app/auradsp_app/', '../']) {
+    final f = File('$base$rel');
+    if (f.existsSync()) return f.readAsStringSync();
+  }
+  throw StateError('找不到 $rel');
+}
+
 void main() {
   group('TrayLocaleGate', () {
     test('init 前 applyLocale 记为待重放，不算已应用', () {
@@ -26,7 +35,7 @@ void main() {
 
   test('applyLocale 写 label 后刷新菜单，init 重放待应用 locale', () {
     final src =
-        File('lib/platform/tray/tray_service.dart').readAsStringSync();
+        _readSource('lib/platform/tray/tray_service.dart');
     final apply = src.substring(src.indexOf('void applyLocale'));
     expect(apply, contains('_refreshTrayMenu()'));
     expect(src, contains('_pendingLocale'));

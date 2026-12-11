@@ -5,6 +5,15 @@ import 'dart:io';
 import 'package:auradsp_app/platform/media/windows_smtc_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+
+String _readSource(String rel) {
+  for (final base in const ['', 'app/auradsp_app/', '../']) {
+    final f = File('$base$rel');
+    if (f.existsSync()) return f.readAsStringSync();
+  }
+  throw StateError('找不到 $rel');
+}
+
 void main() {
   group('parseSmtcLine', () {
     test('正常曲目行', () {
@@ -37,7 +46,7 @@ void main() {
 
   test('脚本以 StartTime 归一时间线，启停带代际', () {
     final src =
-        File('lib/platform/media/windows_smtc_provider.dart').readAsStringSync();
+        _readSource('lib/platform/media/windows_smtc_provider.dart');
     expect(src, contains('EndTime.TotalSeconds - \$tl.StartTime.TotalSeconds'));
     expect(src, contains('Position.TotalSeconds - \$tl.StartTime.TotalSeconds'));
     expect(src, contains('_generation'));
