@@ -612,6 +612,30 @@ AuraControlDevice_DispatchDeviceControl(
                     g_pMappedProcess     = currentProc;
                     g_pMappedFileObject  = stack->FileObject;
                     g_pDebugLogHolder    = currentProc;
+                    // WIN-17：新鲜映射重锚/重盖——前任映射者可毒化
+                    // 共享头几何、读游标与 Capture 标记跨会话残留。
+                    // 几何以内核全局真值重盖（同 Create 口径），读
+                    // 游标锚到当前写侧（同处理后环 H4），标记清零。
+                    PAURA_VAIO_SHARED_HEADER pHdr =
+                        reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pRingBuffer);
+                    KIRQL anchorOldIrql;
+                    KeAcquireSpinLock(&g_RingLock, &anchorOldIrql);
+                    pHdr->Magic              = AURA_VAIO_MAGIC_RING;
+                    pHdr->Version            = AURA_VAIO_IPC_VERSION;
+                    pHdr->HeaderSizeBytes    = sizeof(AURA_VAIO_SHARED_HEADER);
+                    pHdr->TotalBufferSizeBytes = g_ulRingTotalSize;
+                    pHdr->DataOffsetBytes    = sizeof(AURA_VAIO_SHARED_HEADER);
+                    pHdr->DataSizeBytes      = g_ulRingDataSize;
+                    pHdr->SampleRate         = g_ulCurrentSampleRate;
+                    pHdr->Channels           = g_ulCurrentChannels;
+                    pHdr->BitsPerSample      = g_ulCurrentBitsPerSample;
+                    pHdr->BlockAlign         = g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
+                    pHdr->FormatKind         = g_ulCurrentFormatKind;
+                    pHdr->ValidBitsPerSample = g_ulCurrentValidBits;
+                    pHdr->CaptureMuted       = 0;
+                    pHdr->CaptureSource      = 0;
+                    AuraRingAnchorReadCursor(pHdr);
+                    KeReleaseSpinLock(&g_RingLock, anchorOldIrql);
                 }
             }
 
@@ -682,6 +706,15 @@ AuraControlDevice_DispatchDeviceControl(
                 g_pMappedUserAddress = NULL;
                 g_pMappedProcess = NULL;
                 g_pMappedFileObject = NULL;
+                // WIN-16：UNMAP 成功同锁清 Capture 标记（与
+                // UNMAP_PROCESSED/Cleanup 同口径），不靠桥自觉。
+                if (g_pRingBuffer != NULL)
+                {
+                    PAURA_VAIO_SHARED_HEADER pHdr =
+                        reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pRingBuffer);
+                    pHdr->CaptureMuted = 0;
+                    pHdr->CaptureSource = 0;
+                }
                 ntStatus = STATUS_SUCCESS;
             }
             else
