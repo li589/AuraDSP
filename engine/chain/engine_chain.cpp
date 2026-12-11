@@ -20,7 +20,17 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     const double sr = (double)h->sample_rate;          /* 设备/流采样率 */
     const double wsr = (double)h->jdsp.fs;             /* 工作采样率（=sr 除非 ASRC） */
     const double lat_sr = (wsr > 0.0) ? wsr : sr;      /* 结构性帧数的换算基准 */
-    const bool mcIndependent = h->pending_mode.load(std::memory_order_relaxed) == 1;
+    /* ENG-11: same binaural-fold reading as apply_comp (R-C04-A).
+     * Discrete + binaural folds into the stereo chain and consumes
+     * comp/arbmag at the work rate, so pricing them at the device
+     * rate under-reported latency ~2x at 96k. */
+    const bool binaural_fold =
+        h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->pending_channels.load(std::memory_order_relaxed) >= 4;
+    const bool mcIndependent =
+        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+        !binaural_fold;
     const double compLatSr = mcIndependent ? sr : lat_sr;
     const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
     /* 心理声学低音：vendor basspsycho 使用 192 帧（48k 下 4ms）线性相位
@@ -995,19 +1005,23 @@ void arbmag_pool_process_strided(auradsp_handle h, float* io, int frames,
  * 定义置于 MC 链之前：调用点在定义前，static inline 亦须先声明后使用。 */
 static inline void sample_stage_peak_mc(auradsp_handle h, int stage_idx,
                                         const float* interleaved, int frames, int ch) {
-    if (ch > AURADSP_CH_MAX) ch = AURADSP_CH_MAX;
+    /* ENG-16: keep the caller's row stride; only the sampled column
+     * count clamps. Clamping ch itself read interleaved rows at the
+     * wrong stride whenever ch > AURADSP_CH_MAX. */
+    if (ch <= 0 || frames <= 0) return;
+    const int cols = ch > AURADSP_CH_MAX ? AURADSP_CH_MAX : ch;
     float pk[AURADSP_CH_MAX] = {};
     for (int i = 0; i < frames; ++i) {
         const float* row = interleaved + (size_t)i * ch;
-        for (int c = 0; c < ch; ++c) {
+        for (int c = 0; c < cols; ++c) {
             const float a = fabsf(row[c]);
             if (a > pk[c]) pk[c] = a;
         }
     }
-    for (int c = 0; c < ch; ++c) h->stage_peak_ch[stage_idx][c] = pk[c];
-    for (int c = ch; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[stage_idx][c] = 0.0f;
+    for (int c = 0; c < cols; ++c) h->stage_peak_ch[stage_idx][c] = pk[c];
+    for (int c = cols; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[stage_idx][c] = 0.0f;
     h->stage_peak_l[stage_idx] = pk[0];
-    h->stage_peak_r[stage_idx] = ch > 1 ? pk[1] : pk[0];
+    h->stage_peak_r[stage_idx] = cols > 1 ? pk[1] : pk[0];
 }
 
 
@@ -1420,7 +1434,11 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
     if (!h->p.tube_enable.load(std::memory_order_relaxed)) return;
     const uint32_t mask = (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
-    if ((mask & ((1u << ch) - 1u)) == 0) return;
+    /* ENG-16: clamp before shifting; (1u << ch) is UB for ch >= 32.
+     * Channels past the mask width have no mask bit and stay untouched
+     * (row stride remains the caller's ch). */
+    const int mask_ch = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    if ((mask & ((1u << mask_ch) - 1u)) == 0) return;
 
     const float gain_db = h->p.tube_gain.load(std::memory_order_relaxed);
     const float pregain = powf(10.0f, gain_db * 0.05f);

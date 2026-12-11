@@ -402,6 +402,61 @@ int RunAudioFileBoundary() {
     return failures;
 }
 
+int RunChannelGuardBoundary() {
+    /* ENG-16: internal MC entry points must not shift by an unclamped
+     * channel count ((1u << ch) is UB for ch >= 32) nor clamp the row
+     * stride. Callers guarantee ch in {2,4,6,8} today; this pins the
+     * defense so widening the contract cannot silently UB. Run under
+     * UBSan this aborted before the fix. */
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.filter_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.shelf_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.tube_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.tube_enable.store(1, std::memory_order_relaxed);
+    constexpr int kCh = 40;
+    float io[4 * kCh];
+    for (float& v : io) v = 0.25f;
+    filter_process_mc(h.get(), io, 4, kCh);
+    shelf_process_mc(h.get(), io, 4, kCh);
+    tube_process_mc(h.get(), io, 4, kCh);
+    bool tail_untouched = true;
+    for (int i = 0; i < 4; ++i)
+        for (int c = 8; c < kCh; ++c)
+            tail_untouched = tail_untouched && io[i * kCh + c] == 0.25f;
+    Check(tail_untouched,
+          "channels beyond the mask width must be left untouched");
+    return failures;
+}
+
+int RunLatencyRateBoundary() {
+    /* ENG-11: discrete + binaural fold consumes comp in the stereo
+     * chain at the work rate (jdsp.fs), so compute_latency must not
+     * price comp frames at the device rate. At 96k device / 48k work
+     * the folded figure is ~2x the discrete-MC figure. */
+    auto make = [](bool binaural) {
+        auto h = std::make_unique<auradsp_handle_s>();
+        h->sample_rate = 96000.0f;
+        h->jdsp.fs = 48000.0f;
+        h->pending_mode.store(1, std::memory_order_relaxed);
+        h->pending_channels.store(6, std::memory_order_relaxed);
+        h->p.comp_enable.store(1, std::memory_order_relaxed);
+        h->p.spatial_enable.store(1, std::memory_order_relaxed);
+        h->p.spatial_binaural.store(binaural ? 1 : 0,
+                                    std::memory_order_relaxed);
+        h->max_block = 512;
+        double ms = 0.0;
+        compute_latency(h.get(), &ms);
+        return ms;
+    };
+    const double discrete = make(false);
+    const double folded = make(true);
+    /* Spatial nominal 1 ms is common to both; comp dominates. */
+    Check(folded > discrete * 1.5,
+          "binaural fold must price comp latency at the work rate");
+    return failures;
+}
+
 int RunSpatialBoundary() {
     const float front = spatial_itd_samples(179.999f, 48000.0f);
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
@@ -1123,7 +1178,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();

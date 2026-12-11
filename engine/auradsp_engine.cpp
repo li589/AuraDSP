@@ -28,8 +28,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
+#include <chrono>
 #include <mutex>
 #include <new>
+#include <thread>
 
 #if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
 #include <xmmintrin.h>
@@ -352,6 +354,18 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
 
 void auradsp_destroy(auradsp_handle h) {
     if (!h) return;
+    /* ENG-10: stop admitting new RT blocks, then drain in-flight ones
+     * (bounded: a wedged RT thread must not hang the host forever;
+     * after the bound we proceed, as the old code did unconditionally).
+     * Host contract (header): no new calls of any kind once destroy
+     * starts; this drain covers blocks already inside process. */
+    h->destroying.store(true, std::memory_order_seq_cst);
+    for (int waited_us = 0;
+         h->rt_in_flight.load(std::memory_order_seq_cst) > 0 &&
+         waited_us < 2000000;
+         waited_us += 100) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
     {
         std::lock_guard<std::mutex> lk(h->ctrl_mutex);
         if (h->open.load()) {
@@ -389,6 +403,19 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     /* ABI 是公开边界：空缓冲指针在内部 FFI 契约里虽不会出现，但违规调用
      * 会直接踩空；一次分支换内存安全（RT 开销可忽略）。 */
     if (!h || !in || !out || frames <= 0) return AURADSP_E_PARAM;
+    /* ENG-10: in-flight bracket for destroy's drain. seq_cst on both
+     * sides (Dekker): either destroy sees this block in rt_in_flight
+     * and waits, or this block sees destroying and bails. */
+    struct InFlightGuard {
+        auradsp_handle h;
+        ~InFlightGuard() {
+            h->rt_in_flight.fetch_sub(1, std::memory_order_seq_cst);
+        }
+    };
+    h->rt_in_flight.fetch_add(1, std::memory_order_seq_cst);
+    InFlightGuard in_flight{h};
+    if (h->destroying.load(std::memory_order_seq_cst))
+        return AURADSP_E_STATE;
     if (!h->open.load(std::memory_order_acquire)) return AURADSP_E_STATE;
     if (expected && !geometry_valid(*expected)) return AURADSP_E_PARAM;
 

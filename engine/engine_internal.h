@@ -641,6 +641,15 @@ struct auradsp_handle_s {
     std::mutex ctrl_mutex;            /* 仅保护 init/teardown/参数应用，不进 process */
     std::atomic<int> state{AURADSP_STATE_BYPASS};
     std::atomic<bool> open{false};
+    /* ENG-10: RT in-flight drain for destroy. process_impl brackets
+     * each block with rt_in_flight inc/dec (lock-free atomics, RT
+     * legal); destroy sets destroying (new blocks bail with E_STATE)
+     * and waits bounded for the count to reach zero before teardown.
+     * The header contract still requires the host to stop issuing new
+     * calls once destroy starts — the drain only covers blocks that
+     * were already in flight. */
+    std::atomic<int> rt_in_flight{0};
+    std::atomic<bool> destroying{false};
     /* [PATCHED-AuraDSP P-047] 拓扑变更的 RT 状态重置请求（L-02）。
      * 值是要重置的目标 generation（0=无请求），不是无代际布尔位。控制线程
      * 完成控制侧准备后 release 写入；RT 只消费 active 代的请求，未来代请求
