@@ -54,7 +54,10 @@ MAP_PATH = ROOT / "engine/auradsp_engine.map"
 H_PATH = ROOT / "engine/auradsp_engine.h"
 INTERNAL_H = ROOT / "engine/engine_internal.h"
 DART_PATH = ROOT / "app/auradsp_app/lib/engine/auradsp_ffi.dart"
-VIZ_MIRROR = ROOT / "tools/bin/viz_frame.py"
+# 唯一 Python 镜像的**实现位置**。P1 重构（2026-12-12）把实现从 tools/bin/
+# 移到 tools/lib/，tools/bin/viz_frame.py 降为兼容转发；门禁必须以实现处为准，
+# 否则会把 tools/lib/ 里唯一的真定义误判成「第二份定义」。
+VIZ_MIRROR = ROOT / "tools/lib/viz_frame.py"
 
 # ctypes 类型映射（本工程结构体只用这几类定长整数/浮点）
 C_TYPE_MAP = {
@@ -287,15 +290,24 @@ def check_geometry(problems: list[str]) -> int:
 
 
 def load_viz_mirror():
-    """导入 tools/bin/viz_frame.py（唯一 Python 镜像）。
+    """导入 VIZ_MIRROR 指向的 Python 镜像（默认 tools/lib/viz_frame.py）。
 
     返回 (模块, 字段表[(名, 尺寸)], 总尺寸, ABI)。
+
+    用 importlib 按**文件路径**加载而不是 `import viz_frame`：
+      调用方（如 smoke_g7_1）常把 tools/bin 留在 sys.path 里，而 P1 起
+      tools/bin/viz_frame.py 只是转发层。按名字导入可能拿到转发层或旧缓存，
+      反向自检（把 VIZ_MIRROR 指向 tmpdir 的篡改件）还会因此读不到篡改内容。
+      按路径加载永远命中当前 VIZ_MIRROR，语义确定。
     """
-    sys.path.insert(0, str(VIZ_MIRROR.parent))
+    import importlib.util
     sys.modules.pop("viz_frame", None)  # TLS-06：不拿旧模块
-    import viz_frame  # noqa: E402
-    fields = [(n, ctypes.sizeof(t)) for n, t in viz_frame.VizFrame._fields_]
-    return viz_frame, fields, ctypes.sizeof(viz_frame.VizFrame), viz_frame.AURADSP_ABI
+    spec = importlib.util.spec_from_file_location("viz_frame", str(VIZ_MIRROR))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["viz_frame"] = mod
+    spec.loader.exec_module(mod)
+    fields = [(n, ctypes.sizeof(t)) for n, t in mod.VizFrame._fields_]
+    return mod, fields, ctypes.sizeof(mod.VizFrame), mod.AURADSP_ABI
 
 
 def _bracket_region(text: str, start: int, open_ch: str = "[", close_ch: str = "]"):
@@ -355,9 +367,13 @@ def find_duplicate_mirrors() -> list[str]:
     一份——头文件 sizeof 变了，漏改的脚本仍按旧尺寸申请缓冲、引擎按新尺寸写。
     """
     hits = []
+    # 用「仓库里真实实现位置」排除，而不是可被反向自检临时覆盖的 VIZ_MIRROR：
+    # smoke_g7_1 的 D2/D5 会把 VIZ_MIRROR 指向 tmpdir 做篡改实验，若这里跟着走，
+    # tools/lib/ 里那份真定义就会被误判成「第二份定义」。
+    canonical = (ROOT / "tools/lib/viz_frame.py").resolve()
     for base in ("tools", "test", "installer"):
         for p in (ROOT / base).rglob("*.py"):
-            if p.resolve() == VIZ_MIRROR.resolve():
+            if p.resolve() in (canonical, VIZ_MIRROR.resolve()):
                 continue
             t = p.read_text(encoding="utf-8", errors="replace")
             if defines_viz_frame(t):
