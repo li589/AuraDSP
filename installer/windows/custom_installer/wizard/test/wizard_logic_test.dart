@@ -861,11 +861,12 @@ void main() {
     test('原生进程枚举可运行且不把同名外部进程算进安装目录', () {
       final paths = nativeProcessPaths();
       expect(paths, isA<Map<int, String>>());
-      // INS-83：恒空表不得假绿——Windows 上枚举必须非空且含
-      // 本进程（flutter_tester）自身路径。
+      // INS-83：恒空表不得假绿——Windows 上枚举必须非空。
+      // 本进程按设计被枚举排除（防自杀，ownedProcessPids 同口径），
+      // 故断言不含自身 pid 而非含自身。
       if (Platform.isWindows) {
-        expect(paths, isNotEmpty);
-        expect(paths.keys, contains(pid));
+        expect(paths.length, greaterThan(10));
+        expect(paths.keys, isNot(contains(pid)));
       }
       // 每个返回的 PID 都必须有非空路径；拿不到路径的进程不得进入结果。
       for (final entry in paths.entries) {
@@ -1762,13 +1763,22 @@ void main() {
         );
         expect(File('${outside.path}/evil.txt').existsSync(), isFalse);
       } finally {
-        // Windows 递归删除含目录链接的树会 errno 32，先摘链接本身。
+        // Windows 递归删除含目录链接的树会 errno 32（CI 实证，
+        // 先摘链接仍偶发）：清理尽力而为+重试，断言已完成，
+        // 临时目录残留不判用例失败（CI 机器即用即弃）。
         try {
           Link('${tmp.path}/AuraDSP/driver').deleteSync();
         } on FileSystemException {
           // 链接未建成（跳过路径）时无事可摘。
         }
-        await tmp.delete(recursive: true);
+        for (var attempt = 0; attempt < 5; attempt++) {
+          try {
+            await tmp.delete(recursive: true);
+            break;
+          } on FileSystemException {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+        }
       }
     });
   });
