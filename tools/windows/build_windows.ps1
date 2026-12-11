@@ -714,7 +714,9 @@ if ($Package) {
         throw "打包前签名验证需要 python，未找到——拒绝在无签名门的情况下出包"
     }
     Write-Host "  打包前驱动签名验证 (pack.py --mode verify)..."
-    python $PackPy --mode verify --staging $DistPortable
+    # TLS-108：发行打包传 --require-driver，缺 driver/ 硬失败——
+    # 旧行为是"无载荷可验，警告后通过"，仍出无驱动 zip（签名门形同虚设）。
+    python $PackPy --mode verify --require-driver --staging $DistPortable
     if ($LASTEXITCODE -ne 0) {
         throw "驱动签名验证未通过 (exit=$LASTEXITCODE)，拒绝打包——详见上方 pack 输出"
     }
