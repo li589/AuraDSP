@@ -251,6 +251,7 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
   void dispose() {
     try {
       _capture.stop();
+      _capture.dispose(); // APP1-75
     } catch (e, st) {
       swallow(e, st);
     }

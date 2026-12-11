@@ -19,6 +19,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../../core/error_sink.dart';
 import '../debug_log.dart';
 import 'audio_out_wasapi.dart' show Guid, WavFormatEx;
 
@@ -95,6 +96,34 @@ final class WasapiCapture {
   late final int Function(Pointer<Void>) startFn, stopFn;
 
   late final Pointer<Void> enumerator, device, client, captureClient;
+
+  // APP1-75：已取得 COM 接口记账，dispose/init 失败逆序 Release
+  final Set<String> _comHeld = {};
+
+  void _comRelease(Pointer<Void> obj) {
+    // IUnknown::Release = vtable 索引 2
+    _vt<NativeFunction<Uint32 Function(Pointer<Void>)>>(obj, 2)
+        .asFunction<int Function(Pointer<Void>)>()(obj);
+  }
+
+  /// 幂等释放全部 COM 接口（逆序）。stop 后实例丢弃/init 失败
+  /// 时调用；重复调用无操作。
+  void dispose() {
+    for (final name in ['captureClient', 'client', 'device', 'enumerator']) {
+      if (!_comHeld.remove(name)) continue;
+      try {
+        _comRelease(switch (name) {
+          'captureClient' => captureClient,
+          'client' => client,
+          'device' => device,
+          _ => enumerator,
+        });
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    started = false;
+  }
   late final WavFormatEx mix;
 
   late final int bufferFrames;
@@ -107,6 +136,23 @@ final class WasapiCapture {
   int get channels => mix.channels;
 
   void init({
+    String endpointId = '',
+    required bool loopback,
+    int? requestedSampleRate,
+  }) {
+    try {
+      _initImpl(
+        endpointId: endpointId,
+        loopback: loopback,
+        requestedSampleRate: requestedSampleRate,
+      );
+    } catch (_) {
+      dispose(); // APP1-75 init 失败释放已取得接口
+      rethrow;
+    }
+  }
+
+  void _initImpl({
     String endpointId = '',
     required bool loopback,
     int? requestedSampleRate,
@@ -128,6 +174,7 @@ final class WasapiCapture {
         coCreateInstance(clsid, nullptr, 23 /*CLSCTX_ALL*/, iidEnum, pEnum),
       );
       enumerator = pEnum.value;
+      _comHeld.add('enumerator');
     } finally {
       malloc.free(clsid);
       malloc.free(iidEnum);
@@ -184,6 +231,7 @@ final class WasapiCapture {
       dbgLog('WASAPI-IN GetDefaultAudioEndpoint ok');
     }
     device = pDev.value;
+    _comHeld.add('device');
     malloc.free(pDev);
 
     // IMMDevice::Activate(IID_IAudioClient)
@@ -213,6 +261,7 @@ final class WasapiCapture {
     _hr('Activate', activate(device, iidClient, 1, nullptr, pCli));
     malloc.free(iidClient);
     client = pCli.value;
+    _comHeld.add('client');
     malloc.free(pCli);
     dbgLog('WASAPI-IN Activate(IAudioClient) ok');
 
@@ -332,6 +381,7 @@ final class WasapiCapture {
     _hr('GetService', getServiceFn(client, iidCc, pCc));
     malloc.free(iidCc);
     captureClient = pCc.value;
+    _comHeld.add('captureClient');
     malloc.free(pCc);
     dbgLog('WASAPI-IN GetService(IAudioCaptureClient) ok — init done');
 

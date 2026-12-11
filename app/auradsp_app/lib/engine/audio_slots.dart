@@ -240,11 +240,18 @@ Future<(int, bool, bool)> _submitAndWait(AuraDspLib lib, Pointer<Void> handle, i
 /// 「taskState==1」拒掉，只能同步强制收口。兜底本身失败也不能盖掉
 /// "超时"这个事实（调用方已经拿到 timedOut=true 并会上报 rc=0）。
 void _forceUnloadStuckSlot(AuraDspLib lib, Pointer<Void> handle, int slot) {
-  try {
-    AuraDspLib.pluginSlotUnloadWrap(lib, handle, slot);
-  } catch (e) {
-    // 兜底失败不掩盖超时事实：rc=0 + timedOut=true 已由调用方发出。
-    // 留痕以便现场排查（此时槽位可能仍被锁在 RUNNING）。
-    dbgLog('[audio_slots] D5 超时兜底 unload 失败 slot=$slot: $e');
-  }
+  // APP1-67：同步 unload 会无上界等 lifecycle mutex——在音频
+  // isolate 执行时插件挂死即泵停摆、timedOut 事件都发不出。
+  // 改 worker isolate 执行（句柄按地址传入，同扫描 worker 口径），
+  // 本 isolate 立即返回发终态；worker 卡死也只卡它自己。
+  final addr = handle.address;
+  unawaited(
+    Isolate.run(() {
+      final wlib = AuraDspLib.load();
+      AuraDspLib.pluginSlotUnloadWrap(
+          wlib, Pointer<Void>.fromAddress(addr), slot);
+    }).catchError((Object e) {
+      dbgLog('[audio_slots] D5 超时兜底 unload 失败 slot=$slot: $e');
+    }),
+  );
 }
