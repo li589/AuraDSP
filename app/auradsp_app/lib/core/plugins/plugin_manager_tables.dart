@@ -280,7 +280,10 @@ extension PluginManagerTables on PluginManager {
         'pid': pid,
         'beat': now,
       };
-      DocumentStore.writeJson(path, [entry]);
+      DocumentStore.writeJson(
+          path,
+          journalAppend(
+              DocumentStore.readJsonList(path) ?? const [], entry));
       _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
@@ -298,6 +301,9 @@ extension PluginManagerTables on PluginManager {
   /// 同包其它插件不受牵连。
   void onPluginProbeCrashed(String path, String id, String err, int exitCode) {
     if (path.isEmpty) return;
+    // APP1-11：预检中止是正常终态，清 load journal，免得正常
+    // 退出被下次启动误登记 load-crash（隔离已由本函数登记）。
+    _journalPluginLoaded(path);
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final idx = _loadQuarantine.indexWhere((e) => e.path == path && e.id == id);
     if (idx >= 0) {
@@ -343,6 +349,15 @@ extension PluginManagerTables on PluginManager {
   /// 存储字段（pendingProbeTimeout）在主类，extension 不能加实例字段。
   void onPluginProbeTimeout(int slot, String path, String id) {
     if (path.isEmpty) return;
+    _journalPluginLoaded(path); // APP1-11 预检中止清 journal
+    // APP1-35：已有待决请求时不被后到者覆盖（身份保留先到者）。
+    final pending = pendingProbeTimeout;
+    if (pending != null &&
+        (pending.slot != slot || pending.path != path)) {
+      dbgLog('[PluginManager] probe timeout ignored, another pending: '
+          '${pending.path}');
+      return;
+    }
     pendingProbeTimeout = ProbeTimeoutRequest(slot: slot, path: path, id: id);
     _notify();
   }
@@ -469,13 +484,15 @@ extension PluginManagerTables on PluginManager {
     try {
       final jPath = PluginManager._loadJournalFile().path;
       final j = DocumentStore.readJsonList(jPath);
-      if (j != null) {
-        final foreignLive = j.any(
-          (e) => e is Map && _journalEntryForeignLive(e),
-        );
-        if (foreignLive) return; // 别人的在途日志，留给其主人处理
+      if (j == null) return;
+      // APP1-33：只删本进程匹配 path 的条目，其余（多槽并发/
+      // 外国实例）保留。
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
-      DocumentStore.delete(jPath);
     } catch (e, st) {
       swallow(e, st);
     }
@@ -498,7 +515,10 @@ extension PluginManagerTables on PluginManager {
         'pid': pid,
         'beat': now,
       };
-      DocumentStore.writeJson(path, [entry]);
+      DocumentStore.writeJson(
+          path,
+          journalAppend(
+              DocumentStore.readJsonList(path) ?? const [], entry));
       _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
@@ -506,17 +526,17 @@ extension PluginManagerTables on PluginManager {
   }
 
   /// 卸载完成：清除在途卸载日志（只删自己写的，口径同挂载版）。
-  void _journalPluginUnloaded() {
+  void _journalPluginUnloaded([String? path]) {
     try {
       final jPath = PluginManager._unloadJournalFile().path;
       final j = DocumentStore.readJsonList(jPath);
-      if (j != null) {
-        final foreignLive = j.any(
-          (e) => e is Map && _journalEntryForeignLive(e),
-        );
-        if (foreignLive) return;
+      if (j == null) return;
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
-      DocumentStore.delete(jPath);
     } catch (e, st) {
       swallow(e, st);
     }
@@ -630,6 +650,24 @@ extension PluginManagerTables on PluginManager {
         DocumentStore.delete(path);
       } else {
         DocumentStore.writeJson(path, alive);
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
+  /// 编辑器正常关闭：立即移除本进程的 editor journal 条目
+  /// （APP1-11，不等 15s sweep，免得正常退出被误登记）。
+  void journalEditorClosed(String? path) {
+    try {
+      final jPath = PluginManager._editorJournalFile().path;
+      final j = DocumentStore.readJsonList(jPath);
+      if (j == null) return;
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
     } catch (e, st) {
       swallow(e, st);
