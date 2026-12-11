@@ -407,18 +407,36 @@ if(AURADSP_ENABLE_PLUGINS)
         ${CMAKE_DL_LIBS}
         m
     )
-    foreach(case_name bypass status hint reuse fallback generation ready interleaved
+    foreach(case_name pump bypass status hint reuse fallback generation ready interleaved
         interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
     endforeach()
-    set_tests_properties(plugin_control_async_bypass plugin_control_async_status
+    set_tests_properties(plugin_control_async_pump plugin_control_async_bypass plugin_control_async_status
         plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
         plugin_control_async_generation plugin_control_async_ready
         plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
     set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
+
+    # PLG-24/63/74 钉子：delay 0 历史、JSON UTF-8 校验、POSIX Sleep/线程 id/UTF 严格。
+    add_executable(test_plugin_util_nails
+        "${API}/plugins/tests/plugin_util_nails.cpp"
+        "${API}/plugins/driver/plugin_json.cpp"
+    )
+    set_property(TARGET test_plugin_util_nails PROPERTY CXX_STANDARD 20)
+    target_compile_options(test_plugin_util_nails PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-include ${API}/auradsp_gcc_shim.h>
+    )
+    target_include_directories(test_plugin_util_nails PRIVATE
+        "${API}"
+        "${API}/plugins/driver"
+        "${API}/plugins/platform/posix"
+    )
+    target_link_libraries(test_plugin_util_nails PRIVATE Threads::Threads)
+    add_test(NAME plugin_util_nails COMMAND test_plugin_util_nails)
+    set_tests_properties(plugin_util_nails PROPERTIES TIMEOUT 15)
 endif()
 
 if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
