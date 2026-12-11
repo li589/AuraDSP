@@ -30,6 +30,24 @@ def check(name, cond, detail=''):
         FAIL.append(name)
 
 
+# WIN-09/10/14/44 源码契约（quarantine 泄漏保命口径）
+_pump = open(os.path.join(ROOT, 'core', 'desktop', 'windows-drivers',
+             '02_voicemeeter_client', 'VmPumpCore.h'), encoding='utf-8').read()
+_bridge = open(os.path.join(ROOT, 'core', 'desktop', 'windows-drivers',
+               'bridge', 'vm_bridge', 'VmBridge.cpp'), encoding='utf-8').read()
+check('WIN-09 shutdown checks join result + quarantine',
+      'wr != WAIT_OBJECT_0' in _pump and 'parallelQuarantined' in _pump)
+check('WIN-09 init refuses quarantined pool',
+      'if (c->parallelQuarantined) return false;' in _pump)
+check('WIN-10 DestroyEngines checks drain + stuck',
+      'const bool drained = vmcore::WaitRtDrained' in _bridge and
+      'engines-busy-leak' in _bridge)
+check('WIN-14 start CAS + quarantine refuse',
+      'g_starting.compare_exchange_strong' in _bridge and
+      'bridge-quarantined' in _bridge)
+check('WIN-44 monitor create checked',
+      'monitor-create-failed' in _bridge)
+
 check('vm_parallel_test.exe exists', os.path.exists(EXE), EXE)
 if not os.path.exists(EXE):
     print('VMPARALLEL FAILURES:', FAIL)

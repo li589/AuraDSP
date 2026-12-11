@@ -18,6 +18,7 @@
 // 引擎内部的尾音残量条件再也观察不到。用上一块（引擎实际输出）的峰值做
 // 同一判据，等于把引擎的「尾音已衰完」结论前移一块——长混响尾巴不会被
 // 桥层提前切掉。
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -76,15 +77,19 @@ inline float GateScanPlanes(const float* const* bufs, int nbuf, long long frames
 }
 
 struct SilenceGate {
-    bool enabled = false;      // false = pump/未配置路径，Tick 直接返回 false
-    bool gated = false;
-    long long sampleRate = 0;
-    long long silentFrames = 0;   // 连续输入静音帧数（封顶 holdFrames 防溢出）
-    long long holdFrames = 0;     // 2000ms × fs
-    long long idleFrames = 0;     // GATED 累计帧数（status 的 idleMs）
-    float peakThreshold = kGateLinearThreshold;
-    float residualThreshold = kGateLinearResidual;
-    float lastOutPeak = 0.0f;     // 上一块引擎输出峰值（进入判据）
+    // WIN-45：Configure/Reset 在控制/monitor 线程、Tick/NoteOutput
+    // 在 RT 线程——全部字段原子化消除数据竞态（组合短暂不一致
+    // 只影响一两块门控判定，无 UB）。Configure 先写参数、最后
+    // release 发布 enabled。
+    std::atomic<bool> enabled{false};
+    std::atomic<bool> gated{false};
+    std::atomic<long long> sampleRate{0};
+    std::atomic<long long> silentFrames{0};
+    std::atomic<long long> holdFrames{0};
+    std::atomic<long long> idleFrames{0};
+    std::atomic<float> peakThreshold{kGateLinearThreshold};
+    std::atomic<float> residualThreshold{kGateLinearResidual};
+    std::atomic<float> lastOutPeak{0.0f};
 
     void Reset() {
         gated = false;
@@ -95,20 +100,26 @@ struct SilenceGate {
 
     // 控制线程：采样率确认后调用（start / CHANGE 重建）。读环境变量一次。
     void Configure(long long sampleRateHz) {
-        sampleRate = sampleRateHz > 0 ? sampleRateHz : 0;
-        holdFrames = sampleRate * (long long)kGateDefaultHoldMs / 1000;
-        enabled = true;
-        peakThreshold = kGateLinearThreshold;
-        residualThreshold = kGateLinearResidual;
+        const long long sr = sampleRateHz > 0 ? sampleRateHz : 0;
+        sampleRate.store(sr, std::memory_order_relaxed);
+        holdFrames.store(sr * (long long)kGateDefaultHoldMs / 1000,
+                         std::memory_order_relaxed);
+        peakThreshold.store(kGateLinearThreshold, std::memory_order_relaxed);
+        residualThreshold.store(kGateLinearResidual,
+                                std::memory_order_relaxed);
+        bool en = true;
         char env[64] = {0};
         if (GateReadEnv("AURADSP_GATE", env, sizeof(env)) && env[0] == '0') {
-            enabled = false;
+            en = false;
         }
         if (GateReadEnv("AURADSP_GATE_DB", env, sizeof(env))) {
             const float db = (float)std::atof(env);
-            if (db > -200.0f && db < 0.0f) peakThreshold = GateDbToLinear(db);
+            if (db > -200.0f && db < 0.0f)
+                peakThreshold.store(GateDbToLinear(db),
+                                    std::memory_order_relaxed);
         }
         Reset();
+        enabled.store(en, std::memory_order_release);
     }
 
     // RT：本块引擎输出峰值（正常处理路径末尾调用）。
@@ -133,11 +144,13 @@ struct SilenceGate {
                 idleFrames = 0;
                 return false;
             }
-            idleFrames += frames;
+            idleFrames.fetch_add(frames, std::memory_order_relaxed);
             return true;
         }
         if (inPeak < peakThreshold) {
-            if (silentFrames < holdFrames) silentFrames += frames;
+            if (silentFrames.load(std::memory_order_relaxed) <
+                holdFrames.load(std::memory_order_relaxed))
+                silentFrames.fetch_add(frames, std::memory_order_relaxed);
         } else {
             silentFrames = 0;
         }
@@ -152,7 +165,8 @@ struct SilenceGate {
     }
 
     long long IdleMs() const {
-        return sampleRate > 0 ? idleFrames * 1000 / sampleRate : 0;
+        const long long sr = sampleRate.load(std::memory_order_relaxed);
+        return sr > 0 ? idleFrames.load(std::memory_order_relaxed) * 1000 / sr : 0;
     }
 };
 

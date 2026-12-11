@@ -276,6 +276,12 @@ def main():
           "(int)m_bufferSize); }" in driver_flat)
     check("ASIO output scatter preserves slot sources",
           "chmap_scatter_discrete(engOut, engCh, m_proc, (int)ch" in driver)
+    # WIN-01: narrow stream into a wider WASAPI sink must scatter by
+    # channel_map (4ch BL/BR -> 6/8-wide rear slots), never prefix-push.
+    check("WIN-01 sink expansion scatters discrete",
+          "chmap_scatter_discrete(m_proc, (int)ch, m_multiOut, sinkCh" in driver)
+    check("WIN-01 no prefix push into wider sink",
+          "else if (ch <= sinkCh)" not in driver)
     check("ASIO process expected geometry comes from active snapshot",
           "const auradsp_geometry expected{\n"
           "                        active.generation, active.channels, active.mode}" in driver)

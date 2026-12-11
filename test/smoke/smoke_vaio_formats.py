@@ -34,6 +34,7 @@ BUILD = os.path.join(ROOT, 'test', 'build', 'vaio-formats')
 MAIN = r'''
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <cstdio>
 #include <cstring>
 #include "VaioSampleConvert.h"
@@ -152,6 +153,23 @@ int main() {
     chkBool(VaioRingFormatSupported(1, 16, 24), false, "sup valid>container");
     chkBool(VaioRingFormatSupported(1, 24, 16), false, "sup packed24 valid16");
     chkBool(VaioRingFormatSupported(9, 32, 32), false, "sup unknown kind");
+    // WIN-13: 32 容器有效位深合法集 8..32；满幅/NaN/Inf 不得翻转或 UB。
+    chkBool(VaioRingFormatSupported(1, 32, 7), false, "sup 7-in-32 rejected");
+    chkBool(VaioRingFormatSupported(1, 32, 8), true,  "sup 8-in-32");
+    {
+        const float edge[4] = {1.0f, -1.0f,
+                               std::numeric_limits<float>::quiet_NaN(),
+                               std::numeric_limits<float>::infinity()};
+        int32_t raw32[4];
+        VaioConvertFloatToRing(edge, (unsigned char*)raw32, 4, 1, 1, 32, 32);
+        chkBool(raw32[0] == INT32_MAX, true, "win13 valid32 +1.0 -> max");
+        chkBool(raw32[1] == INT32_MIN, true, "win13 valid32 -1.0 -> min");
+        chkBool(raw32[2] == 0, true, "win13 NaN -> 0");
+        chkBool(raw32[3] == INT32_MAX, true, "win13 +Inf -> max");
+        const float neg[1] = {-1.0f};
+        VaioConvertFloatToRing(neg, (unsigned char*)raw32, 1, 1, 1, 32, 8);
+        chkBool(raw32[0] == INT32_MIN, true, "win13 valid8 -1.0 -> min");
+    }
 
     std::printf(failures ? "VAIO FORMATS: FAIL (%d)\n" : "VAIO FORMATS: ALL PASS\n",
                 failures);
