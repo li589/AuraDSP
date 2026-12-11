@@ -374,7 +374,9 @@ struct GlxContext {
 
         pixmap = glXCreatePixmap(display, fbc[0], x_pixmap, nullptr);
         if (pixmap == 0) {
+            // WIN-100：释放后清零，否则 destroy() 二次 XFreePixmap。
             XFreePixmap(display, x_pixmap);
+            x_pixmap = 0;
             XFree(vi);
             XFree(fbc);
             destroy();
