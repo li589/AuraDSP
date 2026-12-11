@@ -459,6 +459,16 @@ try:
             _params_err[0] = -2
             _restore_params_block()
             return False
+        # TST1-16：即使落到偶 seq，也不能假定没有活跃写者——运行中的
+        # App 会持续发布。无我方写入的短观察窗内若 seq 变化，说明存在
+        # 活跃写者，拒绝接管该段（不隔离、不改写），避免与生产 App 抢写
+        # 造成假红假绿。只有观察窗内 seq 恒定才认领。
+        for _ in range(5):
+            time.sleep(0.02)
+            if struct.unpack_from('<i', _params_buf, 8)[0] != seq:
+                _params_err[0] = -4
+                _restore_params_block()
+                return False
         _params_seq[0] = seq
         bypass, payload_bytes, mute = struct.unpack_from(
             '<iIi', _params_buf, 12)
@@ -591,7 +601,8 @@ try:
         check('params block writer ready (smoke acts as App writer)', False,
               f'params block err={_params_err[0]} '
               '(-1=header magic/version mismatch, -2=seq stuck odd, '
-              '-3=payloadBytes out of range, else Win32 error)')
+              '-3=payloadBytes out of range, -4=active external writer, '
+              'else Win32 error)')
     check('IASIO::start S_OK', StartFunc(pAsio.value) == 0)
 
     # 256 采样 @ 48kHz = 5.333ms / 块；100ms 应收到 18~20 次回调
