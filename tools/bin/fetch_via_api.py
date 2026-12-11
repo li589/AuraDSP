@@ -34,8 +34,16 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import urllib.parse
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 OWNER_REPO_FALLBACK = ("li589", "AuraDSP")
 
@@ -77,20 +85,46 @@ def gh_api(path, jq=None, raw=False):
     return out.stdout if raw else json.loads(out.stdout.decode("utf-8", "replace"))
 
 
+def parse_origin(url):
+    """origin URL -> (owner, repo)；解析不了抛 ValueError，绝不静默回退
+    写死仓库（TLS-35：fork/改名仓库会被悄悄拉错上游）。"""
+    u = (url or "").strip()
+    if not u:
+        raise ValueError("origin URL 为空")
+    path = None
+    if "://" in u:
+        parsed = urllib.parse.urlparse(u)
+        if parsed.scheme not in ("https", "http", "ssh", "git"):
+            raise ValueError("不支持的 origin scheme: %r" % url)
+        path = parsed.path
+    else:
+        m = re.match(r"^[^/@:]+@[^/:]+:(.+)$", u)  # scp-like git@host:o/r
+        if not m:
+            raise ValueError("无法解析 origin URL: %r" % url)
+        path = m.group(1)
+    parts = [p for p in path.strip("/").split("/") if p]
+    if len(parts) != 2:
+        raise ValueError("origin URL 不是 owner/repo 形态: %r" % url)
+    owner, repo = parts
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    if not owner or not repo:
+        raise ValueError("origin URL 的 owner/repo 为空: %r" % url)
+    return owner, repo
+
+
 def resolve_repo():
     try:
         url = sh("remote", "get-url", "origin")
     except RuntimeError:
+        print("警告：未配置 origin，回退默认仓库 %s/%s"
+              % OWNER_REPO_FALLBACK)
         return OWNER_REPO_FALLBACK
-    u = url.replace(".git", "")
-    if u.startswith("https://") or u.startswith("http://"):
-        parts = u.rstrip("/").split("/")
-        return parts[-2], parts[-1]
-    if u.startswith("git@"):
-        tail = u.split(":", 1)[1]
-        o, r = tail.split("/")
-        return o, r
-    return OWNER_REPO_FALLBACK
+    try:
+        return parse_origin(url)
+    except ValueError as exc:
+        raise RuntimeError(
+            "%s；为避免拉错上游已中止，请检查 origin 配置" % exc)
 
 
 def ensure_blob(repo, sha, cache):
@@ -202,18 +236,40 @@ def write_commit(repo, c, cache):
         % (target, c["msg"].split("\n")[0][:60], ",".join(tried)))
 
 
+_COMMIT_JQ = ("{sha:.sha, tree:.commit.tree.sha, "
+              "parents:[.parents[].sha], "
+              "an:.commit.author.name, ae:.commit.author.email, "
+              "ad:.commit.author.date, "
+              "cn:.commit.committer.name, ce:.commit.committer.email, "
+              "cd:.commit.committer.date, msg:.commit.message, "
+              "sig:.commit.verification.signature}")
+
+
+def missing_parents(todo, has_obj):
+    """父链闭包缺口：既不在待写集合、本地也不存在的父提交（TLS-34）。
+
+    合并提交第二父链、分页上限截断、本地对象不完整都会留下这种缺口；
+    缺口不补齐就 update-ref，仓库里会留下父缺失的历史。"""
+    known = {c["sha"] for c in todo}
+    missing = []
+    for c in todo:
+        for p in c["parents"]:
+            if p not in known and not has_obj(p) and p not in missing:
+                missing.append(p)
+    return missing
+
+
 def fetch_commits(repo, branch, limit_pages=10):
-    """从远端 HEAD 往回收集提交，直到撞上本地已有的提交。"""
+    """从远端 HEAD 往回收集提交，直到撞上本地已有的提交。
+
+    分页收集后做父链闭包：缺失的父提交逐个按 SHA 补拉（合并第二父链、
+    >1000 提交截断都在此收口），补不齐即抛错，绝不把不完整历史交给
+    调用方写库 + 更新 ref。"""
     collected, page = [], 1
-    jq = ("[.[] | {sha:.sha, tree:.commit.tree.sha, "
-          "parents:[.parents[].sha], "
-          "an:.commit.author.name, ae:.commit.author.email, ad:.commit.author.date, "
-          "cn:.commit.committer.name, ce:.commit.committer.email, "
-          "cd:.commit.committer.date, msg:.commit.message, "
-          "sig:.commit.verification.signature}]")
+    jq = "[.[] | %s]" % _COMMIT_JQ
     while page <= limit_pages:
         url = "repos/%s/%s/commits?sha=%s&per_page=100&page=%d" % (
-            repo[0], repo[1], branch, page)
+            repo[0], repo[1], urllib.parse.quote(branch, safe=""), page)
         batch = gh_api(url, jq=jq)
         if not batch:
             break
@@ -226,7 +282,19 @@ def fetch_commits(repo, branch, limit_pages=10):
         if hit_local:
             break
         page += 1
-    return collected
+    # 父链闭包：逐个补拉缺失父提交，直到闭合或确认补不齐
+    for _ in range(2000):
+        missing = missing_parents(collected, has_object)
+        if not missing:
+            return collected
+        for sha in missing:
+            c = gh_api("repos/%s/%s/commits/%s" % (repo[0], repo[1], sha),
+                       jq=_COMMIT_JQ)
+            if not c or c.get("sha") != sha:
+                raise RuntimeError(
+                    "父提交 %s 无法从远端补拉，历史不完整，已中止" % sha)
+            collected.append(c)
+    raise RuntimeError("父链闭包补拉超过上限，历史缺口过大，已中止")
 
 
 def main():
@@ -258,8 +326,19 @@ def main():
     for c in reversed(todo):  # 旧 → 新，父先于子
         written.append(write_commit(repo, c, cache))
 
+    # 更新 ref 前最后一道闭包校验：任一父提交仍缺失即拒绝更新（TLS-34）
+    still_missing = missing_parents(todo, has_object)
+    if still_missing:
+        raise RuntimeError(
+            "写入后仍缺父提交 %s，拒绝更新 remote-tracking ref"
+            % ", ".join(s[:8] for s in still_missing))
+
     head = todo[0]["sha"]
-    sh("update-ref", "refs/remotes/origin/%s" % args.branch, head)
+    ref = "refs/remotes/origin/%s" % args.branch
+    # CAS：带旧值更新，并发改动时失败而非静默覆盖（TLS-35）
+    old = sh("rev-parse", "--verify", "-q", ref, check=False) \
+        or "0" * 40
+    sh("update-ref", ref, head, old)
     print("\n完成：写入 %d 个提交，blob %d / tree %d（跳过已存在 %d），API 调用 %d"
           % (_stats["commit"], _stats["blob"], _stats["tree"], _stats["skip"],
              _stats["api"]))
