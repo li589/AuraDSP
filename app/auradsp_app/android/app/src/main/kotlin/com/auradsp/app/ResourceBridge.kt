@@ -35,6 +35,29 @@ object ResourceBridge {
      *
      * @return 实际写出的文件条目数（不含目录条目）。
      */
+    /**
+     * 推广新目录（AND-25）：旧目录先 rename 为备份，新目录就位后才删
+     * 备份；任一步失败都把旧目录还原——绝不出现「先删正式目录、
+     * rename 失败、新旧全失」的窗口。推广源不存在时不动 dest。
+     */
+    internal fun promoteDir(tmp: File, dest: File): Boolean {
+        if (!tmp.isDirectory) return false
+        val parent = dest.parentFile ?: return false
+        val backup = File(parent, dest.name + ".bak")
+        if (backup.exists() && !backup.deleteRecursively()) return false
+        var backedUp = false
+        if (dest.exists()) {
+            if (!dest.renameTo(backup)) return false
+            backedUp = true
+        }
+        if (!tmp.renameTo(dest)) {
+            if (backedUp) backup.renameTo(dest)
+            return false
+        }
+        if (backedUp) backup.deleteRecursively()
+        return true
+    }
+
     @Throws(Exception::class)
     fun unpack(context: Context, assetPaths: List<String>, destRoot: String): Int {
         if (assetPaths.isEmpty()) throw IllegalArgumentException("no asset packs")
@@ -50,6 +73,7 @@ object ResourceBridge {
         }
 
         var written = 0
+        var entries = 0
         var totalBytes = 0L
         try {
             for (assetPath in assetPaths) {
@@ -72,13 +96,16 @@ object ResourceBridge {
                             ) {
                                 throw SecurityException("zip entry escapes dest: $name")
                             }
+                            // AND-25：目录条目同样计入上限（此前可无限
+                            // 创建 inode 绕过 MAX_ENTRIES）。
+                            entries++
+                            if (entries > MAX_ENTRIES) {
+                                throw IllegalStateException("too many entries: $entries")
+                            }
                             if (entry.isDirectory) {
                                 outFile.mkdirs()
                                 zip.closeEntry()
                                 continue
-                            }
-                            if (written >= MAX_ENTRIES) {
-                                throw IllegalStateException("too many entries: $written")
                             }
                             outFile.parentFile?.mkdirs()
                             var entryBytes = 0L
@@ -105,11 +132,8 @@ object ResourceBridge {
                 }
             }
 
-            // 全部成功才替换正式目录
-            if (dest.exists() && !dest.deleteRecursively()) {
-                throw IllegalStateException("cannot clear dest: ${dest.absolutePath}")
-            }
-            if (!tmp.renameTo(dest)) {
+            // 全部成功才推广；推广失败时旧目录由 promoteDir 还原。
+            if (!promoteDir(tmp, dest)) {
                 throw IllegalStateException("cannot promote temp dir to ${dest.absolutePath}")
             }
             Log.i(TAG, "unpacked $written files into ${dest.absolutePath}")

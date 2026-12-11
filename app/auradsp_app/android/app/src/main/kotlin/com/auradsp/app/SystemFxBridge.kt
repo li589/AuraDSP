@@ -72,6 +72,7 @@ object SystemFxBridge {
         } catch (t: Throwable) {
             return mapOf("ok" to false, "error" to "config_invalid: ${t.message}")
         }
+        val updating = effect != null
         return try {
             var fx = effect
             if (fx == null) {
@@ -101,11 +102,16 @@ object SystemFxBridge {
             )
         } catch (t: Throwable) {
             Log.w(TAG, "systemfx attach failed: ${t.message}")
-            try {
-                effect?.release()
-            } catch (_: Throwable) {
+            // AND-26：更新路径的 setter 失败不得销毁原本可用的效果——
+            // 一次坏更新让系统效果整体掉线比保持旧配置严重得多。
+            // 只有创建路径失败才清理（且只清自己刚建的那个）。
+            if (!updating) {
+                try {
+                    effect?.release()
+                } catch (_: Throwable) {
+                }
+                effect = null
             }
-            effect = null
             mapOf("ok" to false, "error" to (t.message ?: "attach_failed"))
         }
     }
@@ -143,10 +149,15 @@ object SystemFxBridge {
             ?: emptyList()
         val gains = (params["gains"] as? List<*>)?.mapNotNull { (it as? Number)?.toDouble() }
             ?: emptyList()
-        val preamp = (params["preampDb"] as? Number)?.toDouble() ?: 0.0
+        // AND-26：NaN/Infinity/非正 cutoff 先清洗再进 log2/插值，
+        // 否则 NaN 增益直接下发原生效果、行为未定。
+        val preamp = SystemFxSanitize.finiteOr(
+            (params["preampDb"] as? Number)?.toDouble(), 0.0)
         val bassOn = params["bassOn"] == true
-        val bassGain = (params["bassGain"] as? Number)?.toDouble() ?: 0.0
-        val bassCutoff = (params["bassCutoff"] as? Number)?.toDouble() ?: 120.0
+        val bassGain = SystemFxSanitize.finiteOr(
+            (params["bassGain"] as? Number)?.toDouble(), 0.0)
+        val bassCutoff = SystemFxSanitize.bassCutoffOr(
+            (params["bassCutoff"] as? Number)?.toDouble())
 
         // 20 段固定对数中心频率：band 数与创建时的 Config 绑定，运行中
         // 只用分阶段 setter 更新，不允许因用户改均衡段数而改变 band 数。
@@ -175,10 +186,13 @@ object SystemFxBridge {
         }
 
         val compOn = params["compOn"] == true
-        val threshold = (params["compThreshold"] as? Number)?.toFloat() ?: -18f
-        val ratio = (params["compRatio"] as? Number)?.toFloat() ?: 4f
-        val releaseMs = ((params["compTimeconstant"] as? Number)?.toDouble()
-            ?: 0.14) * 1000.0
+        val threshold = SystemFxSanitize.finiteOr(
+            (params["compThreshold"] as? Number)?.toDouble(), -18.0).toFloat()
+            .coerceIn(-60f, 0f)
+        val ratio = SystemFxSanitize.finiteOr(
+            (params["compRatio"] as? Number)?.toDouble(), 4.0).toFloat()
+        val releaseMs = SystemFxSanitize.finiteOr(
+            (params["compTimeconstant"] as? Number)?.toDouble(), 0.14) * 1000.0
         val mbcCut = floatArrayOf(200f, 2000f, 8000f)
         val mbc = DynamicsProcessing.Mbc(true, compOn, kMbcBands)
         for (i in 0 until kMbcBands) {
@@ -206,11 +220,13 @@ object SystemFxBridge {
             limiterOn,
             1, // linkGroup: stereo linked
             1f, // attack ms
-            ((params["limiterReleaseMs"] as? Number)?.toFloat() ?: 60f)
-                .coerceIn(1f, 1000f),
+            SystemFxSanitize.finiteOr(
+                (params["limiterReleaseMs"] as? Number)?.toDouble(), 60.0)
+                .toFloat().coerceIn(1f, 1000f),
             20f, // ratio
-            ((params["limiterThreshold"] as? Number)?.toFloat() ?: -1f)
-                .coerceIn(-40f, 0f),
+            SystemFxSanitize.finiteOr(
+                (params["limiterThreshold"] as? Number)?.toDouble(), -1.0)
+                .toFloat().coerceIn(-40f, 0f),
             0f, // post gain
         )
         return Stages(eq, mbc, limiter)
@@ -237,13 +253,11 @@ object SystemFxBridge {
         gains: List<Double>,
         f: Double,
     ): Double {
-        val n = minOf(freqs.size, gains.size)
-        if (n == 0) return 0.0
-        if (n == 1) return gains[0]
-        // 节点按频率升序（模型侧是 log 网格）；防御性排序副本。
-        val nodes = (0 until n)
-            .map { freqs[it] to gains[it] }
-            .sortedBy { it.first }
+        // AND-26：清洗非有限/非正频点与重复频率（重复频点会让
+        // log 轴插值除零），节点按频率升序。
+        val nodes = SystemFxSanitize.cleanNodes(freqs, gains)
+        if (nodes.isEmpty()) return 0.0
+        if (nodes.size == 1) return nodes[0].second
         if (f <= nodes.first().first) return nodes.first().second
         if (f >= nodes.last().first) return nodes.last().second
         for (i in 1 until nodes.size) {
@@ -259,4 +273,30 @@ object SystemFxBridge {
     }
 
     private fun log2(x: Double): Double = Math.log(x) / Math.log(2.0)
+}
+
+/** SystemFx 参数清洗（AND-26）：纯函数，可单测。 */
+internal object SystemFxSanitize {
+    fun finiteOr(value: Double?, fallback: Double): Double =
+        if (value != null && value.isFinite()) value else fallback
+
+    /** bassCutoff 必须为正有限数，否则 log2(center/cutoff) 出 NaN。 */
+    fun bassCutoffOr(value: Double?): Double {
+        val v = finiteOr(value, 120.0)
+        return if (v > 0.0) v else 120.0
+    }
+
+    /**
+     * EQ 节点清洗：丢弃非有限增益、非有限/非正频率；按频率升序，
+     * 重复频率保留先到者（插值分母 log2(f0)-log2(f1) 不得为零）。
+     */
+    fun cleanNodes(freqs: List<Double>, gains: List<Double>): List<Pair<Double, Double>> {
+        val n = minOf(freqs.size, gains.size)
+        val seen = HashSet<Double>()
+        return (0 until n)
+            .map { freqs[it] to gains[it] }
+            .filter { (f, g) -> f.isFinite() && f > 0.0 && g.isFinite() }
+            .sortedBy { it.first }
+            .filter { seen.add(it.first) }
+    }
 }
