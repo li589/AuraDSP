@@ -287,10 +287,11 @@ def main():
                      ('create', CREATE_CPP)))
     lines.append("const String kContractLineCounts = '%s';" % line_sentinel)
     lines.append('')
-    lines.append('/// 三源内容指纹（sha256[:16] 拼接，CRLF 归一）。')
-    lines.append('/// TLS-50：同行内容变更（改默认值/range 不增删行）行数哨兵')
-    lines.append('/// 失明，指纹入产物后 --check 与再生 diff 都能抓住。')
-    lines.append("const String kContractFingerprint = '%s';" % fingerprint)
+    lines.append('/// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，')
+    lines.append('/// 顺序 param_table/internal/create）。TLS-50/TST2-01：')
+    lines.append('/// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，')
+    lines.append('/// param_contract_test Part D 按同口径重算比对。')
+    lines.append("const String kContractSourceHashes = '%s';" % fingerprint)
     lines.append('')
 
     rendered = '\n'.join(lines) + '\n'
