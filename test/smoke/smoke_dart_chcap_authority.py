@@ -45,8 +45,10 @@ check("bridge viz no longer feeds capability clamp",
       viz_idx >= 0 and "updateCapabilityCh" not in window)
 # isolate 侧能力入口仍在（chcap 命令 + ASIO 预置）
 check("isolate chcap command retained", "'chcap'" in iso)
+# APP1-14 后预置带 force: true（回放后按桥回报真值补钳），
+# 锚点放宽到参数表但仍钉 asioCh 真值喂入。
 check("isolate ASIO capability pre-seed retained",
-      "updateCapabilityCh(asioCh)" in iso)
+      re.search(r"updateCapabilityCh\(asioCh\b", iso) is not None)
 
 modes = read(os.path.join(APP, "core", "state", "state_audio_modes.dart"))
 
