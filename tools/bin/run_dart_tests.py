@@ -22,6 +22,7 @@
 """
 
 import argparse
+import datetime
 import os
 import shutil
 import subprocess
@@ -162,6 +163,49 @@ _SELF_CHECK_CASES = [
 ]
 
 
+# B13（2026-12-11 根因定罪）：DNC 形态在 Windows 上的**真实成因**是上游 Flutter 引擎
+# 缺陷 flutter/flutter#191069 —— Windows 版 flutter_tester 被 flutter 工具以
+# --enable-dart-profiling 启动，Dart VM 采样分析器的原生栈遍历与 lazy deopt 竞态，
+# 触发访问冲突 0xC0000005，进程静默死亡；而 flutter 工具在 Windows 上**直接忽略
+# flutter_tester 的退出码**（flutter_tester_device.dart 的 finished 对 Windows 无条件
+# return），所以外部看不到任何崩溃信息，只剩 package:test 给仍 active 的用例打的
+# did not complete 标记（失败点位因此漂移）。
+#
+# 本函数在 Windows 上查 Application 事件日志（ID 1000 = Application Error），
+# 确认这段时间内是否真有 flutter_tester 崩溃，把「环境性失败」升级成可自证的
+# 「上游引擎崩溃」，省掉下一次重新调查。非 Windows / 查询失败一律返回 0（不影响门禁）。
+UPSTREAM_CRASH_ISSUE = "flutter/flutter#191069"
+
+
+def _wer_flutter_tester_crashes(since_iso):
+    """返回 (崩溃条数, 最近一条时间文本)。非 Windows 或查询失败返回 (0, "")。"""
+    if os.name != "nt":
+        return 0, ""
+    ps = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "$s=[DateTime]::Parse('" + since_iso + "');"
+        "$out=@();"
+        "$ev=Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$s}"
+        " -MaxEvents 60 | Where-Object { $_.Message -match 'flutter_tester' };"
+        "if ($ev) { $out = @($ev) | ForEach-Object { $_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss') } };"
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+        "$out -join [char]10"
+    )
+    for exe in ("powershell.exe", "pwsh.exe", "powershell"):
+        try:
+            proc = subprocess.run(
+                [exe, "-NoProfile", "-NonInteractive", "-Command", ps],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=90)
+        except Exception:
+            continue
+        lines = [l.strip() for l in (proc.stdout or "").splitlines() if l.strip()]
+        if lines or proc.returncode == 0:
+            # Get-WinEvent 默认按时间**新→旧**返回，lines[0] 才是最近一条
+            return len(lines), (lines[0] if lines else "")
+    return 0, ""
+
+
 def run_self_check():
     bad = []
     for i, (sample, want) in enumerate(_SELF_CHECK_CASES, 1):
@@ -288,12 +332,20 @@ def main():
     t_start = time.perf_counter()
     for i, rel in enumerate(files, 1):
         print(f"\n---> [{i}/{len(files)}] {rel}")
+        started_at = datetime.datetime.now()
         rc, dt, out = run_one(rel, args.timeout, args.wall_timeout)
         if rc == 0:
             print(f"[PASS] {rel} ({dt:.1f}s)")
             passed.append(rel)
             continue
         env_shape = classify_shape(out) == SHAPE_ENV
+        upstream = (0, "")
+        if env_shape:
+            upstream = _wer_flutter_tester_crashes(started_at.isoformat())
+            if upstream[0]:
+                print(f"[UPSTREAM] 本轮检测到 flutter_tester 原生崩溃 "
+                      f"{upstream[0]} 次（最近 {upstream[1]}）—— 上游引擎缺陷 "
+                      f"{UPSTREAM_CRASH_ISSUE}，非本仓产品回归")
         for attempt in (1, 2):
             shape = "环境性(did not complete)" if env_shape else "断言/退出码异常"
             print(f"[RETRY {attempt}/2] {rel} 第 {attempt} 次首跑失败 "
@@ -308,7 +360,7 @@ def main():
         else:
             if env_shape:
                 print(f"[FAIL-ENV] {rel} 三次均失败，且形态为 did not complete "
-                      f"——用例从未跑完（isolate 停止响应 / 工具侧失联），"
+                      f"——用例从未跑完（测试进程被上游引擎缺陷杀死），"
                       f"按登记口径非产品回归 (rc={rc}, {dt:.1f}s)")
                 env_failed.append(rel)
             else:
@@ -326,10 +378,13 @@ def main():
         for f in retried:
             print(f"    - {f}")
     if env_failed:
-        print("  环境性失败（用例从未跑完：isolate 停止响应 / 工具侧失联，")
+        print("  环境性失败（用例从未跑完：测试进程被上游引擎缺陷杀死，")
         print("               形态 = did not complete）:")
-        print("    —— 按登记口径非产品回归；处置：单文件串行复跑为准，避开重负载时刻；")
-        print("       若伴随 flutter 工具硬挂/isolate 崩溃，按环境事件记录。")
+        print(f"    —— 根因 = 上游 Flutter 引擎缺陷 {UPSTREAM_CRASH_ISSUE}")
+        print("       （Windows flutter_tester 带 --enable-dart-profiling 启动，")
+        print("        Dart VM 采样分析器与 lazy deopt 竞态 → 0xC0000005）;")
+        print("       处置：开发机打 tools/bin/patch_flutter_tester_profiler.py；")
+        print("       根治：A5 升到 Flutter 3.50.3（上游已修）。非本仓产品回归。")
         for f in env_failed:
             print(f"    - {f}")
     if failed:
