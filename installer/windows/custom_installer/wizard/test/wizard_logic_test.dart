@@ -1762,6 +1762,12 @@ void main() {
         );
         expect(File('${outside.path}/evil.txt').existsSync(), isFalse);
       } finally {
+        // Windows 递归删除含目录链接的树会 errno 32，先摘链接本身。
+        try {
+          Link('${tmp.path}/AuraDSP/driver').deleteSync();
+        } on FileSystemException {
+          // 链接未建成（跳过路径）时无事可摘。
+        }
         await tmp.delete(recursive: true);
       }
     });
