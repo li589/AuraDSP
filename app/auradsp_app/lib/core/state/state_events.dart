@@ -472,6 +472,15 @@ extension StateEvents on AppModel {
         }
         stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
         convMix = (raw['convMix'] as num).toDouble();
+        // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
+        // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
+        // telemetry 能置位）。与 convReady 同口径。
+        final ddcReadyRaw = raw['ddcReady'];
+        if (ddcReadyRaw is num) {
+          ddcReady = ddcReadyRaw != 0;
+        } else if (ddcReadyRaw is bool) {
+          ddcReady = ddcReadyRaw;
+        }
         // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
         // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
         if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
