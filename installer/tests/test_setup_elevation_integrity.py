@@ -950,9 +950,13 @@ def test_dart_integrity() -> None:
     check("向导提权参数钉定 resume 状态摘要",
           "--resume-options-sha256" in app
           and "sha256.convert(utf8.encode(stateText))" in app)
-    check("清理脚本写入当前 session 且不落到共享临时目录",
-          "p.join(session.isNotEmpty ? session : Directory.systemTemp.path" in app
-          and "cleanup-$pid.ps1" in app)
+    # INS-59 后口径更强：正文优先 -EncodedCommand 不落盘；过长才
+    # 落盘且 session 优先、随机名（共享临时目录仅无 session 兜底）。
+    check("清理脚本优先不落盘，落盘时 session 优先且随机名",
+          "cleanupFitsEncodedCommand(body)" in app
+          and "spawnHiddenCleanupScript(body)" in app
+          and "session.isNotEmpty" in app
+          and "cleanup-$pid-" in app)
     boot = (BOOTSTRAPPER_DIR / "bootstrapper.cpp").read_text(encoding="utf-8")
     check("引导壳提权通道强制 resume 状态摘要",
           "--resume-options-sha256" in boot
