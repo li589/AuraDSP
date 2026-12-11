@@ -153,6 +153,14 @@ def function_body(text, signature):
     return None
 
 
+def impl_body(text, impl_signature, signature):
+    """AND-12 异常屏障后 binder 入口是薄包装（open→openImpl 等），
+    契约不变量住在 Impl 体内：优先取 Impl，缺失时回退旧名
+    （反向自检的修复前夹具只有旧名形态）。"""
+    body = function_body(text, impl_signature)
+    return body if body is not None else function_body(text, signature)
+
+
 def blank_comments(text):
     """把 // 与 /* */ 注释替换成等长空白：下标不变，注释里的括弧与调用不再干扰
     花括号配对与调用点检索。字符串字面量原样跳过。"""
@@ -243,8 +251,9 @@ def a10_violations(effect_base_cpp, effect_base_h):
         v.append("A10.width_not_single_sourced")
     if "mChannels" not in effect_base_h:
         v.append("A10.width_not_single_sourced")
-    set_param = function_body(effect_base_cpp,
-                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    set_param = impl_body(effect_base_cpp,
+                          "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                          "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
     if not re.search(r"channelsNow\s*!=\s*mChannels", set_param):
         v.append("A10.width_not_single_sourced")
     return v
@@ -255,7 +264,8 @@ def a11_violations(effect_base_cpp, engine_cpp, engine_h):
     模式重钉、session.state 遥测。"""
     v = []
     base_open = blank_comments(
-        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+        impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                  "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
     # 1) 1/3/5/7ch、越界率、引擎失败都必须是"挂上但直通"，不再是 open 的拒绝理由。
     if ("mPassThrough = true" not in base_open or
             not all(tok in base_open for tok in ("kUnsupportedWidth", "kRateOutOfRange",
@@ -328,8 +338,9 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
     生命周期内存在；⑤ 慢调用只包在 mDataMutex 的临界段里。"""
     v = []
     set_param = blank_comments(
-        function_body(effect_base_cpp,
-                      "AidlEffectBase::setParameter(const Parameter& in_param)") or "")
+        impl_body(effect_base_cpp,
+                  "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                  "AidlEffectBase::setParameter(const Parameter& in_param)") or "")
     # ① 换率检测必须是"置旁通 + 排队"，不能什么都不做。
     if "mBypass" not in set_param or "requestRebuildLocked(" not in set_param:
         v.append("A12.rate_change_no_rebuild")
@@ -349,9 +360,12 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
         function_body(effect_base_cpp, "void AidlEffectBase::requestRebuildLocked(") or "")
     stop_body = blank_comments(
         function_body(effect_base_cpp, "void AidlEffectBase::stopRebuildThread()") or "")
-    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    close_body = blank_comments(
+        impl_body(effect_base_cpp, "AidlEffectBase::closeImpl()",
+                  "AidlEffectBase::close()") or "")
     open_body = blank_comments(
-        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+        impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                  "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
     join_at = stop_body.find("mRebuildThread.join()")
     stop_at = close_body.find("stopRebuildThread(")
     release_at = close_body.find("releaseResourcesLocked(")
@@ -404,8 +418,9 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
     v = []
 
-    set_param = function_body(effect_base_cpp,
-                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    set_param = impl_body(effect_base_cpp,
+                          "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                          "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
     if not re.search(r"case\s+Parameter::specific\s*:", set_param):
         v.append("A1.no_specific_case")
     if not all(re.search(r"case\s+Parameter::%s\s*:" % tag, set_param)
@@ -472,7 +487,8 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
 
     # A7：AidlEffectBase::open 在引擎打开之后的三个失败出口（FMQ 无效、EventFlag
     # 创建失败、初始 specific 被拒）都必须回收资源；引擎打开挪到分配之前。
-    base_open = function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or ""
+    base_open = impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                          "::ndk::ScopedAStatus AidlEffectBase::open(") or ""
     engine_open_at = base_open.find("mEngine->open(")
     first_alloc_at = base_open.find("make_shared<StatusMQ>")
     cleanups = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(\s*\)\s*;",
@@ -508,20 +524,25 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     if not process_calls or any(not held(at, data_in_worker) for at in process_calls):
         v.append("A8.process_outside_data_mutex")
     command_body = blank_comments(
-        function_body(effect_base_cpp, "AidlEffectBase::command(CommandId in_commandId)") or "")
+        impl_body(effect_base_cpp, "AidlEffectBase::commandImpl(CommandId in_commandId)",
+                  "AidlEffectBase::command(CommandId in_commandId)") or "")
     resets = [m.start() for m in re.finditer(r"mEngine\s*->\s*reset\s*\(", command_body)]
     if (not resets or any(not held(at, lock_scopes(command_body, "mDataMutex"))
                           for at in resets)
             or any(held(at, lock_scopes(command_body, "mMutex")) for at in resets)):
         v.append("A8.reset_not_data_excluded")
-    for signature, forward in (
-            ("AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
-            ("AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
-        body = blank_comments(function_body(effect_base_cpp, signature) or "")
+    for impl_sig, signature, forward in (
+            ("AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+             "AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
+            ("AidlEffectBase::getParameterImpl(const Parameter::Id& in_paramId",
+             "AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
+        body = blank_comments(impl_body(effect_base_cpp, impl_sig, signature) or "")
         calls = [m.start() for m in re.finditer(forward, body)]
         if not calls or any(held(at, lock_scopes(body, "mMutex")) for at in calls):
             v.append("A8.param_forward_under_control_mutex")
-    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    close_body = blank_comments(
+        impl_body(effect_base_cpp, "AidlEffectBase::closeImpl()",
+                  "AidlEffectBase::close()") or "")
     joins = [m.start() for m in re.finditer(r"mThread\s*\.\s*join\s*\(", close_body)]
     releases = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(|deleteEventFlag\s*\(", close_body)]
     if (not joins or any(held(at, lock_scopes(close_body, "mMutex")) for at in joins)
