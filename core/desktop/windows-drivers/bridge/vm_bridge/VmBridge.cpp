@@ -289,6 +289,10 @@ static void EndBgActive() {
 
 // 引擎级互斥：后台补齐与 unload/同步 load 不得并发碰同一组引擎。
 static std::mutex g_engineMut;
+// WIN-09/10/14：quarantine 后整桥不可复用（僵尸线程仍持 ctx/引擎），
+// vb_start 必须拒绝而非 memset ctx；starting CAS 防并发双 start。
+static std::atomic<bool> g_quarantined{false};
+static std::atomic<bool> g_starting{false};
 
 // 每组已加载槽位位图（bit slot）：判定该组是否就绪（决定预设即时应用还是
 // 挂起）；由同步加载、后台补齐、卸载共同维护。
@@ -1002,7 +1006,9 @@ void LeaveCtl(bool andUnreg) {
     g_b.remote = nullptr;
 }
 
-void DestroyEngines() {
+// 返回 true=全部句柄已销毁；false=排空/straggler 超时，句柄泄漏
+// 保命，调用方不得 FreeLibrary 引擎模块（WIN-10）。
+bool DestroyEngines() {
     // 后台补齐线程会碰引擎句柄：先停并 join（代际递增使在途任务作废）。
     g_bgGen.fetch_add(1);
     StopBgThread();
@@ -1011,11 +1017,23 @@ void DestroyEngines() {
     // 已是 rtInBlock 轮询；D2 起改用共用 WaitRtDrained：**按墙钟** 3s 上界。
     // 原 `for (i<3000) Sleep(1)` 名义 3s，实际因 Sleep(1) 粒度 5-15ms
     // 可拖到 15-45s——注释声称的上界从未成立。
-    vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    const bool drained = vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    // straggler（fan-in 超时仍在引擎内）同单组路径：等 workStuck
+    // 清零上限 500ms，仍不清则泄漏句柄不销毁（WIN-10）。
+    bool stuck = false;
+    for (int i = 0; i < 100; ++i) {
+        stuck = InterlockedCompareExchange(&g_b.ctx.workStuck, 0, 0) != 0;
+        if (!stuck) break;
+        Sleep(5);
+    }
+    const bool canDestroy = drained && !stuck;
+    if (!canDestroy)
+        snprintf(g_b.note, sizeof(g_b.note), "engines-busy-leak");
     // 与按路建/销串行：Dart 线程的 vb_set_bus_mask 可能同时在动单组句柄。
     std::lock_guard<std::mutex> eng(g_engineMut);
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g] && g_b.ctx.destroy) g_b.ctx.destroy(g_b.ctx.eng[g]);
+        if (canDestroy && g_b.ctx.eng[g] && g_b.ctx.destroy)
+            g_b.ctx.destroy(g_b.ctx.eng[g]);
         g_b.ctx.eng[g] = nullptr;
         g_grpLoaded[g].store(0);
         ClearGroupPlugins(g);
@@ -1030,6 +1048,7 @@ void DestroyEngines() {
         g_grpKill[g].store(false);
         g_grpCreate[g].store(false);
     }
+    return canDestroy;
 }
 
 // P3 静音门控：逐组配置（控制线程）。采样率未由 STARTING 送达时按 48k 配
@@ -1212,7 +1231,7 @@ static void DestroyGroupEngineLocked(int g) {
     g_b.ctx.sigSame[g] = 0;
     if (!e) return;
     // mask 位已由调用方清零：等这一轮在途回调退出（新块不再进该组）。
-    vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    const bool drained = vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
     // 并行 fan-in 超时留下的 straggler 仍在引擎内：等它的 workStuck 位清零
     // （完成点在 ProcessGroupVm 完全返回之后）。上限 500ms；仍不归零则
     // 宁可不销毁（泄漏一个句柄）也不制造 UAF。
@@ -1223,7 +1242,7 @@ static void DestroyGroupEngineLocked(int g) {
         if (!stuck) break;
         Sleep(5);
     }
-    if (stuck) {
+    if (stuck || !drained) {
         snprintf(g_b.note, sizeof(g_b.note), "group%d-busy-leak", g);
         return;
     }
@@ -1279,7 +1298,11 @@ void RebuildEngines(int groups, float sr) {
     // 先用旧指针销毁（此刻回调已停），再从模块重解析——重建后不能依赖构建期
     // 缓存的函数指针：任何一处被置空都会让泵退化成"无引擎直通"，表现正是
     // "声音在但没处理"。
-    DestroyEngines();
+    if (!DestroyEngines()) {  // WIN-10：旧句柄泄漏保命，不再重建新引擎
+        g_quarantined.store(true, std::memory_order_release);
+        ClearProcessingAbi();
+        return;
+    }
     bool abiOk = false;
     if (g_b.eng) {
         g_b.create =
@@ -1330,7 +1353,8 @@ void RebuildEngines(int groups, float sr) {
     }
     if (!abiOk || !ProcessingAbiReady() || LiveEngineCount() == 0 ||
         !g_b.ctx.scratchIn || !g_b.ctx.scratchOut) {
-        DestroyEngines();
+        if (!DestroyEngines())
+            g_quarantined.store(true, std::memory_order_release);
         ClearProcessingAbi();
     }
     // 新句柄是空状态：idle 计数清零（否则可能直接判闲跳过 process），
@@ -1457,7 +1481,11 @@ DWORD WINAPI MonitorProc(LPVOID) {
             const long oldSr = g_b.ctx.sr;  // STARTING 迟到时的兜底，别退回 48k
             if (g_b.stop) g_b.stop();
             vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
-            DestroyEngines();
+            if (!DestroyEngines()) {  // WIN-10：quarantine，不再 restart
+                g_quarantined.store(true, std::memory_order_release);
+                g_b.ctx.process = nullptr;
+                break;
+            }
             g_b.ctx.process = nullptr;
             const LONG wantInfo =
                 InterlockedCompareExchange(&g_b.ctx.startInfo, 0, 0);
@@ -1589,6 +1617,19 @@ int vb_detect(char* out, int cap) {
 
 int vb_start(const char* engine_dll, const char* params_json) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 已在跑：幂等成功
+    // WIN-09/10/14：quarantine 后僵尸线程仍持 ctx，memset 即 UAF，
+    // 诚实拒绝（重启 App 恢复）；starting CAS 防并发双 start 双 memset。
+    if (g_quarantined.load(std::memory_order_acquire)) {
+        snprintf(g_b.note, sizeof(g_b.note), "bridge-quarantined");
+        return -5;
+    }
+    bool expectedStarting = false;
+    if (!g_starting.compare_exchange_strong(expectedStarting, true,
+                                            std::memory_order_acq_rel))
+        return -6;  // 另一线程正在 start
+    struct StartingGuard {
+        ~StartingGuard() { g_starting.store(false, std::memory_order_release); }
+    } startingGuard;
     memset(&g_b.ctx, 0, sizeof(g_b.ctx));
     // memset 清掉了 busMask：从 session 级保管恢复（App 进桥后还会再推一次）。
     InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
@@ -1755,8 +1796,11 @@ int vb_start(const char* engine_dll, const char* params_json) {
                          vmcore::kEngineAbiExpected, engAbi);
             // 任何 ABI/scratch/句柄校验失败都先销毁已创建句柄，再卸载模块；
             // 不能留下指向已卸载模块的函数指针或半发布句柄。
-            DestroyEngines();
-            FreeLibrary(g_b.eng);
+            if (DestroyEngines()) {
+                FreeLibrary(g_b.eng);
+            } else {  // WIN-10：句柄泄漏时模块一并泄漏，禁卸载
+                g_quarantined.store(true, std::memory_order_release);
+            }
             g_b.eng = nullptr;
             ClearProcessingAbi();
             g_pluginFns.Resolve(nullptr);
@@ -1768,13 +1812,28 @@ int vb_start(const char* engine_dll, const char* params_json) {
     ApplyParamsString(params_json);
     if (g_b.start() != 0) {
         snprintf(g_b.note, sizeof(g_b.note), "start-failed");
-        DestroyEngines();
+        // WIN-44：失败路径先收并行池再销毁引擎，否则旧 worker 持
+        // &ctx 跨会话、下次 memset 后成僵尸共同认领。
+        const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+        const bool engOk = DestroyEngines();
+        if (!poolOk || !engOk)
+            g_quarantined.store(true, std::memory_order_release);
         LeaveCtl(true);
         return -4;
     }
     // P3 静音门控：初始引擎已建（48k），此刻逐组启用；CHANGE 重建再按实际 sr。
     ConfigureGates((long long)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 48000));
     g_b.monitor = CreateThread(nullptr, 0, MonitorProc, nullptr, 0, nullptr);
+    if (!g_b.monitor) {  // WIN-44：monitor 建失败不得置 running 假成功
+        snprintf(g_b.note, sizeof(g_b.note), "monitor-create-failed");
+        if (g_b.stop) g_b.stop();
+        const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+        const bool engOk = DestroyEngines();
+        if (!poolOk || !engOk)
+            g_quarantined.store(true, std::memory_order_release);
+        LeaveCtl(true);
+        return -7;
+    }
     InterlockedExchange(&g_b.running, 1);
     // 启动后应用按路插件掩码（新引擎出厂 = 链全开，会话掩码覆盖之）。
     // Z12：观测基准 + 守卫线程就位（守卫与后台补齐同线程，启动即需在岗）。
@@ -1787,17 +1846,36 @@ int vb_start(const char* engine_dll, const char* params_json) {
 int vb_stop() {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
     InterlockedExchange(&g_b.stopEvent, 1);
+    bool monitorOk = true;
     if (g_b.monitor) {
-        WaitForSingleObject(g_b.monitor, 3000);
-        CloseHandle(g_b.monitor);
-        g_b.monitor = nullptr;
+        // WIN-14：monitor 超时未退（CHANGE 重建/插件加载中）不得继续
+        // 拆解/FreeLibrary——整桥 quarantine 泄漏保命。
+        monitorOk =
+            WaitForSingleObject(g_b.monitor, 3000) == WAIT_OBJECT_0;
+        if (monitorOk) {
+            CloseHandle(g_b.monitor);
+            g_b.monitor = nullptr;
+        }
+    }
+    if (!monitorOk) {
+        snprintf(g_b.note, sizeof(g_b.note), "monitor-busy-quarantine");
+        g_quarantined.store(true, std::memory_order_release);
+        InterlockedExchange(&g_b.running, 0);
+        return 0;
     }
     if (g_b.stop) g_b.stop();
     FreeTestFile();
     // Z17：先收 worker 池（内部等 RT 在途块归零——fan-in 期间 worker 持
     // 引擎句柄 process，绝不能在它们还在跑时销毁句柄），再销毁引擎。
-    vmcore::VmParallelShutdown(&g_b.ctx);
-    DestroyEngines();
+    // WIN-09/10：任一超时 quarantine——不 free scratch、不卸载模块。
+    const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+    const bool engOk = poolOk && DestroyEngines();
+    if (!poolOk || !engOk) {
+        g_quarantined.store(true, std::memory_order_release);
+        LeaveCtl(true);
+        InterlockedExchange(&g_b.running, 0);
+        return 0;
+    }
     if (g_b.ctx.scratchIn) free(g_b.ctx.scratchIn);
     if (g_b.ctx.scratchOut) free(g_b.ctx.scratchOut);
     g_b.ctx.scratchIn = g_b.ctx.scratchOut = nullptr;
