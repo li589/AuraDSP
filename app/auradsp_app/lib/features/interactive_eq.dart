@@ -26,6 +26,22 @@ import '../engine/auradsp_ffi.dart';
 import 'chrome.dart';
 import 'widgets.dart';
 
+
+/// APP2-15: 半径内取距离最近的节点（31 段时节点可重叠）。
+int? nearestEqNodeIndex(List<Offset> nodes, Offset pos,
+    {double radius = 16.0}) {
+  int? best;
+  var bestDist = radius;
+  for (var i = 0; i < nodes.length; i++) {
+    final d = (pos - nodes[i]).distance;
+    if (d <= bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
 class InteractiveSpectrumEQPanel extends StatefulWidget {
   final AppModel model;
   const InteractiveSpectrumEQPanel({super.key, required this.model});
@@ -512,6 +528,10 @@ class _RotaryQKnobState extends State<_RotaryQKnob> {
         _dragStartY = null;
         _dragStartQ = null;
       },
+      onVerticalDragCancel: () {
+        _dragStartY = null;
+        _dragStartQ = null;
+      },
       child: Tooltip(
         message: l.eqQTip,
         child: Container(
@@ -828,6 +848,9 @@ class _EqCanvasState extends State<_EqCanvas> {
             onPanEnd: (_) {
               setState(() => _draggedIndex = null);
             },
+            onPanCancel: () {
+              setState(() => _draggedIndex = null);
+            },
             child: canvasStack,
           ),
         );
@@ -838,14 +861,14 @@ class _EqCanvasState extends State<_EqCanvas> {
   int? _hitTestNode(Offset pos, double width, double height) {
     final freqs = widget.model.eqFrequencies;
     final gains = widget.model.eqGains;
-    for (var i = 0; i < freqs.length; i++) {
-      if (i >= gains.length) break;
-      final nx = _freqToX(freqs[i], width);
-      final ny = _gainToY(gains[i], height);
-      final dist = (pos - Offset(nx, ny)).distance;
-      if (dist <= 16.0) return i;
-    }
-    return null;
+    final n = freqs.length < gains.length ? freqs.length : gains.length;
+    return nearestEqNodeIndex(
+      [
+        for (var i = 0; i < n; i++)
+          Offset(_freqToX(freqs[i], width), _gainToY(gains[i], height)),
+      ],
+      pos,
+    );
   }
 }
 
