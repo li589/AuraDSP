@@ -138,7 +138,8 @@ PLATFORM_ANY = {
     "smoke_ci_workflow.py",
     # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
     # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
-    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。    "smoke_subprocess_encoding.py",
+    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+    "smoke_subprocess_encoding.py",
     # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
     # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
     "smoke_rt_state_discipline.py",
@@ -779,7 +780,8 @@ def run_smoke_tests(only=None):
         "smoke_ci_workflow.py",
         # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
         # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
-        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。        "smoke_subprocess_encoding.py",
+        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+        "smoke_subprocess_encoding.py",
         # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
         # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
         "smoke_rt_state_discipline.py",
