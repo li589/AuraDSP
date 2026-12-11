@@ -43,6 +43,7 @@ import 'debug_log.dart';
 import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
 import 'local_channel_policy.dart';
+import 'seqlock_seq.dart';
 
 import '../core/error_sink.dart';
 import '../platform/platform_profile.dart';
