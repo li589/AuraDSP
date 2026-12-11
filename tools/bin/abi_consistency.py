@@ -36,10 +36,17 @@
 # 本检查管符号集语义恒等：.def 改了而 .map 没跟上、或 .map 被手改，
 # Linux .so 的导出集就会与 Windows 漂移，这里直接判 FAIL。
 
+import argparse
 import ctypes
 import re
 import sys
 from pathlib import Path
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEF_PATH = ROOT / "engine/auradsp_engine.def"
@@ -107,7 +114,9 @@ def parse_header(path: Path) -> dict[str, int]:
     声明可能跨行（如 auradsp_probe_eq_response），先合并空白再匹配。
     匹配形如 `int auradsp_xxx(...);` 的整段。
     """
-    text = re.sub(r"\s+", " ", path.read_text(encoding="utf-8", errors="replace"))
+    # TLS-03：先剥注释/清空字面量，注释里的声明文本不登记
+    text = re.sub(r"\s+", " ", strip_c_comments(
+        path.read_text(encoding="utf-8", errors="replace")))
     decls = {}
     # 形参表内不含 ';'（本工程无函数指针形参），按此分段。
     for m in re.finditer(
@@ -120,6 +129,9 @@ def parse_header(path: Path) -> dict[str, int]:
         else:
             # 顶层逗号计数：本工程形参均为标量/指针，无模板或函数指针。
             arity = len([p for p in params.split(",") if p.strip()])
+        if name in decls and decls[name] != arity:
+            raise ValueError("同一符号两种元数：%s %d/%d"
+                             % (name, decls[name], arity))
         decls[name] = arity
     return decls
 
@@ -140,6 +152,9 @@ def parse_ffi(path: Path) -> dict[str, int]:
     ):
         params = m.group(1).strip()
         arity = 0 if params in ("", "void") else len([p for p in params.split(",") if p.strip()])
+        if m.group(2) in binds and binds[m.group(2)] != arity:
+            raise ValueError("同一符号两种元数：%s %d/%d"
+                             % (m.group(2), binds[m.group(2)], arity))
         binds[m.group(2)] = arity
     return binds
 
@@ -148,7 +163,11 @@ def parse_ffi(path: Path) -> dict[str, int]:
 
 
 def strip_c_comments(text: str) -> str:
-    """去掉 // 与 /* */ 注释，保留字符串（结构体里没有字符串，但求稳）。"""
+    """单趟状态机剥注释并清空字符串/字符字面量内容（TLS-03）。
+
+    旧实现引号分支首轮即 break，字符串未被消费：字符串里的 // 会
+    吞掉后续真声明，注释里的声明文本又被当真声明登记。清空字面量
+    内容（保留引号与长度量级）使声明正则永不命中字面量内部。"""
     out, i, n = [], 0, len(text)
     while i < n:
         two = text[i:i + 2]
@@ -160,15 +179,17 @@ def strip_c_comments(text: str) -> str:
             i = n if j < 0 else j + 2
         elif text[i] in "\"'":
             q = text[i]
+            out.append(q)
+            i += 1
             while i < n:
-                out.append(text[i])
-                if text[i] == "\\" and i + 1 < n:
-                    out.append(text[i + 1])
+                c = text[i]
+                if c == "\\" and i + 1 < n:
                     i += 2
                     continue
                 i += 1
-                if i <= n and out[-1] == q:
+                if c == q or c == "\n":
                     break
+            out.append(q)
         else:
             out.append(text[i])
             i += 1
@@ -271,21 +292,36 @@ def load_viz_mirror():
     返回 (模块, 字段表[(名, 尺寸)], 总尺寸, ABI)。
     """
     sys.path.insert(0, str(VIZ_MIRROR.parent))
+    sys.modules.pop("viz_frame", None)  # TLS-06：不拿旧模块
     import viz_frame  # noqa: E402
     fields = [(n, ctypes.sizeof(t)) for n, t in viz_frame.VizFrame._fields_]
     return viz_frame, fields, ctypes.sizeof(viz_frame.VizFrame), viz_frame.AURADSP_ABI
 
 
 def _bracket_region(text: str, start: int, open_ch: str = "[", close_ch: str = "]"):
-    """从 text[start] 处的开括号起，返回配对闭括号之后的下标；失败返回 -1。"""
+    """从 text[start] 处的开括号起，返回配对闭括号之后的下标；失败返回 -1。
+    TLS-06：字符串字面量内的括号不参与配对。"""
     depth = 0
-    for i in range(start, len(text)):
-        if text[i] == open_ch:
+    i = start
+    while i < len(text):
+        c = text[i]
+        if c in "\"'":
+            q = c
+            i += 1
+            while i < len(text):
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == q:
+                    break
+                i += 1
+        elif c == open_ch:
             depth += 1
-        elif text[i] == close_ch:
+        elif c == close_ch:
             depth -= 1
             if depth == 0:
                 return i + 1
+        i += 1
     return -1
 
 
@@ -298,14 +334,11 @@ VIZ_FIELD_TUPLE = re.compile(r"\(\s*[\"']stage_ch_levels[\"']\s*,")
 def defines_viz_frame(text: str) -> bool:
     """纯判据：这段 Python 源码是否手抄了 VizFrame 的字段表。
 
-    只在 `_fields_ = [...]` 的方括号区域内匹配，而不是全文匹配——否则解释判据
-    的说明文字（不得不引用这个字段名）会自己命中自己，门禁一出生就是红的。
-    抽成纯函数是为了可单测、可反向验证（smoke_g7_1_viz_mirror.py 的 A/D 层直接
-    喂合成片段，不必造真文件）。
-    """
-    if "ctypes.Structure" not in text:
-        return False
-    for m in re.finditer(r"_fields_\s*=\s*\[", text):
+    TLS-06：不再要求字面 `ctypes.Structure`（from-import 形态可绕），
+    `_fields_ = [...]` / `VizFrame._fields_ = [...]` /
+    `_fields_ = list([...])` 三种赋值形态都查；只在赋值方括号区域内
+    匹配字段元组，说明文字引用字段名不会自命中。"""
+    for m in re.finditer(r"_fields_\s*=\s*(?:list\s*\(\s*)?\[", text):
         start = m.end() - 1
         end = _bracket_region(text, start)
         if end < 0:
@@ -322,7 +355,7 @@ def find_duplicate_mirrors() -> list[str]:
     一份——头文件 sizeof 变了，漏改的脚本仍按旧尺寸申请缓冲、引擎按新尺寸写。
     """
     hits = []
-    for base in ("tools", "test"):
+    for base in ("tools", "test", "installer"):
         for p in (ROOT / base).rglob("*.py"):
             if p.resolve() == VIZ_MIRROR.resolve():
                 continue
@@ -398,14 +431,30 @@ def check_viz(problems: list[str]) -> tuple[int, int]:
     # 哨兵两种合法形态：64 位直写 `== 1600`；或按指针宽度条件式
     # `== (sizeof(void*) == 8 ? 1600 : 1596)`（二期双宿主阶段五：
     # 32 位尾填充差 4B，字段偏移一致，哨兵取本架构期望尺寸）。
-    sentinel_re = (
-        r"sizeof\s*\(\s*auradsp_viz_frame\s*\)\s*==\s*(?:"
-        r"%d|\(\s*sizeof\s*\(\s*void\s*\*\s*\)\s*==\s*8\s*\?\s*%d\s*:\s*\d+\s*\))"
-        r"|sizeof\s*\(\s*auradsp_viz_frame\s*\)\s*==\s*%d\s*\|\|\s*sizeof\s*\(\s*auradsp_viz_frame\s*\)\s*==\s*\d+"
-        % (c_size, c_size, c_size))
-    if not re.search(sentinel_re, header_text):
-        problems.append("[M3] 头文件缺少 `sizeof(auradsp_viz_frame) == %d` 编译期哨兵"
-                        % c_size)
+    # TLS-05：哨兵锚定 typedef 数组检查的完整形态（注释已剥），
+    # 32 位期望值必须恰为 64 位尺寸-4（尾填充差），不许任意数字。
+    stripped = strip_c_comments(header_text)
+    sentinel_ok = False
+    sm = re.search(
+        r"auradsp_viz_frame_abi_size_check\s*\[(.*?)\]\s*;",
+        stripped, re.S)
+    if sm:
+        body = sm.group(1)
+        vals = [int(v) for v in re.findall(
+            r"sizeof\s*\(\s*auradsp_viz_frame\s*\)\s*==\s*(\d+)", body)]
+        cond = re.search(
+            r"sizeof\s*\(\s*void\s*\*\s*\)\s*==\s*8\s*\?\s*(\d+)\s*:\s*(\d+)",
+            body)
+        if cond:
+            sentinel_ok = (int(cond.group(1)) == c_size
+                           and int(cond.group(2)) == c_size - 4)
+        elif vals:
+            sentinel_ok = (vals[0] == c_size
+                           and all(v == c_size - 4 for v in vals[1:]))
+    if not sentinel_ok:
+        problems.append("[M3] 头文件缺少锚定的 viz 帧尺寸编译期哨兵"
+                        "（auradsp_viz_frame_abi_size_check 期望 %d/%d）"
+                        % (c_size, c_size - 4))
     if py_mod.VIZ_FRAME_SIZE != c_size:
         problems.append("[M3] viz_frame.VIZ_FRAME_SIZE=%d 与 C 实际 %d 不一致"
                         % (py_mod.VIZ_FRAME_SIZE, c_size))
@@ -466,12 +515,22 @@ def parse_bridge_header(path: Path) -> dict[str, int]:
     """桥头文件 / 统一契约头的导出声明 → {符号: 形参数}。
 
     先剥注释：三座桥的头文件里有大段带引号的 JSON 示例注释，不剥会误匹配。
-    只认 `(asio|vaio|vb|ab)_xxx(...);` 形式，宏（ASB_API 等）不参与匹配。
+    TLS-03：声明必须带返回类型/导出宏前缀（语句以类型 token 开头），
+    内联函数体内的调用 `return asio_fake(1);` 不再被当声明登记。
     """
     text = strip_c_comments(path.read_text(encoding="utf-8", errors="replace"))
+    # 预处理行（#define/#include）不是语句边界，剥掉再锚定
+    text = re.sub(r"^\s*#.*$", "", text, flags=re.M)
     decls = {}
-    for m in re.finditer(r"\b((?:asio|vaio|vb|ab)_\w+)\s*\(([^;{}]*)\)\s*;", text):
-        name, ar = m.group(1), _arity(m.group(2))
+    for m in re.finditer(
+            r"(?:^|[;{}])\s*([A-Za-z_][\w\s\*]*?)\b"
+            r"((?:asio|vaio|vb|ab)_\w+)\s*\(([^;{}]*)\)\s*;",
+            text, re.M):
+        prefix, name = m.group(1).strip(), m.group(2)
+        if not prefix or prefix.split()[-1] in (
+                "return", "if", "while", "for", "sizeof", "case"):
+            continue
+        ar = _arity(m.group(3))
         if name in decls and decls[name] != ar:
             raise ValueError("同一符号两种元数：%s %d/%d" % (name, decls[name], ar))
         decls[name] = ar
@@ -534,17 +593,19 @@ def check_bridges(problems: list[str]) -> tuple[int, int]:
     total = 0
 
     # B4：桥侧期望 ABI == 引擎 ABI（双头都读到才算数，缺一头照报）
-    pump_text = PUMP_CORE_H.read_text(encoding="utf-8", errors="replace")
-    m_pump = re.search(r"kEngineAbiExpected\s*=\s*(\d+)", pump_text)
+    pump_text = strip_c_comments(
+        PUMP_CORE_H.read_text(encoding="utf-8", errors="replace"))
+    pump_vals = re.findall(r"kEngineAbiExpected\s*=\s*(\d+)", pump_text)
     m_eng = re.search(r"#define\s+AURADSP_ABI\s+(\d+)",
                       INTERNAL_H.read_text(encoding="utf-8", errors="replace"))
-    if not m_pump or not m_eng:
+    if not pump_vals or not m_eng:
         problems.append("[B4] 找不到 ABI 常量定义（VmPumpCore.h kEngineAbiExpected "
                         "或 engine_internal.h AURADSP_ABI）")
-    elif m_pump.group(1) != m_eng.group(1):
+    elif any(v != m_eng.group(1) for v in pump_vals):
+        # TLS-05：全部定义逐个校验，不取首个匹配
         problems.append("[B4] 桥期望 ABI %s != 引擎 AURADSP_ABI %s"
                         "（引擎升版必须同步三桥并重建）"
-                        % (m_pump.group(1), m_eng.group(1)))
+                        % (pump_vals, m_eng.group(1)))
 
     for prefix, h_path, def_path in BRIDGES:
         if not h_path.exists() or not def_path.exists():
@@ -553,8 +614,16 @@ def check_bridges(problems: list[str]) -> tuple[int, int]:
             continue
         # B5：桥实现必须引用 auradsp_abi（加载后强校验，§7-2 P-028）
         cpp_path = h_path.with_suffix(".cpp")
-        if not cpp_path.exists() or "auradsp_abi" not in cpp_path.read_text(
-                encoding="utf-8", errors="replace"):
+        # TLS-05：剥注释后必须真的调用 auradsp_abi( 或经
+        # GetProcAddress("auradsp_abi") 解析，注释/裸子串不算
+        _cpp_raw = cpp_path.read_text(encoding="utf-8", errors="replace") \
+            if cpp_path.exists() else ""
+        _cpp_nocomment = re.sub(r"/\*.*?\*/", "", _cpp_raw, flags=re.S)
+        _cpp_nocomment = re.sub(r"//[^\n]*", "", _cpp_nocomment)
+        if not (re.search(r"\bauradsp_abi\s*\(",
+                          strip_c_comments(_cpp_raw))
+                or re.search(r'GetProcAddress\s*\([^)]*"auradsp_abi"',
+                             _cpp_nocomment)):
             problems.append("[B5] %s 桥实现（%s）未引用 auradsp_abi ——"
                             "加载引擎后的 ABI 强校验丢失" % (prefix, cpp_path.name))
         try:
@@ -595,8 +664,18 @@ def check_bridges(problems: list[str]) -> tuple[int, int]:
 
 
 def main() -> int:
-    viz_only = "--viz-only" in sys.argv
-    bridges_only = "--bridges-only" in sys.argv
+    # TLS-02：argparse 严格解析——未知参数报错，双 only 互斥
+    # （旧实现双传时零检查假绿、拼写错误静默忽略）。
+    ap = argparse.ArgumentParser(
+        description="C ABI / .def / Dart FFI / viz 帧布局一致性检查")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--viz-only", action="store_true",
+                       help="只跑 viz 帧布局三项")
+    group.add_argument("--bridges-only", action="store_true",
+                       help="只跑三座桥清单三项")
+    args = ap.parse_args()
+    viz_only = args.viz_only
+    bridges_only = args.bridges_only
     problems: list[str] = []
     n_exports = 0
     geometry_size = 0
@@ -608,8 +687,12 @@ def main() -> int:
                 return 1
 
         exports = parse_def(DEF_PATH)
-        header = parse_header(H_PATH)
-        ffi = parse_ffi(DART_PATH)
+        try:
+            header = parse_header(H_PATH)
+            ffi = parse_ffi(DART_PATH)
+        except ValueError as e:
+            print(f"[FAIL] 声明解析失败：{e}")
+            return 1
         n_exports = len(exports)
 
         # 1) .def 与 engine.h：每个导出必须有头声明，且元数一致

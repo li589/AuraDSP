@@ -89,13 +89,19 @@ def sha256(path: Path) -> str:
 
 
 def is_artifact(name: str) -> bool:
+    """TLS-31：认 .so.<版本> 形态（libprojectM-4.so.4 是发行必需
+    载荷）；plugin_host_ 只收二进制形态，_notes.txt 不入清单。"""
     lower = name.lower()
     if lower == MANIFEST_NAME:
         return False
-    if lower.endswith((".exe", ".dll", ".so")):
+    if re.search(r"\.so(\.\d+)*$", lower):
+        return True
+    if lower.endswith((".exe", ".dll")):
         return True
     if lower.startswith("plugin_host_"):
-        return True
+        # 无扩展名（Linux 二进制）或 .exe/.dll/.so* 已在上覆盖；
+        # 带其它扩展名（.txt/.md/.json）是说明文件，不收。
+        return "." not in lower[len("plugin_host_"):]
     # Linux 主程序无扩展名
     return lower == "auradsp_app"
 
