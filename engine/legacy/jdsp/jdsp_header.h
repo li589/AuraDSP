@@ -10,6 +10,13 @@
 #include "Effects/eel2/eelCommon.h"
 #include "generalDSP/ArbFIRGen.h"
 #define MAX_BENCHMARK (10)
+/* [PATCHED-AuraDSP P-083 2026-12-12] C/C++ portable alignment specifier
+ * (this header is included from both). */
+#if defined(__cplusplus)
+#define AURA_ALIGNAS(x) alignas(x)
+#else
+#define AURA_ALIGNAS(x) _Alignas(x)
+#endif
 // Misc
 extern double mapVal(double x, double in_min, double in_max, double out_min, double out_max);
 extern double mag2dB(double lin);
@@ -477,7 +484,11 @@ typedef struct {
 
 typedef struct
 {
-	char subband[2][getMemSizeWarpedPFB(5, 2)];
+	/* [PATCHED-AuraDSP P-083 2026-12-12] subband is cast to
+	 * WarpedPFB* (pointer fields): without explicit alignment the
+	 * struct aligned to 4 and sat at offset 4 mod 8 in JamesDSPLib,
+	 * making every PFB pointer access misaligned UB. */
+	AURA_ALIGNAS(8) char subband[2][getMemSizeWarpedPFB(5, 2)];
 	float emaAlpha[5];
 	float sumStates[5];
 	float diffStates[5];

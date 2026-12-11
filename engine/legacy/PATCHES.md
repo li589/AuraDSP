@@ -1902,6 +1902,22 @@ yquist * 0.999，
   factory presets 全绿。
 - **上游同步冲突风险**：低。
 
+## P-083 jdsp/jdsp_header.h — stereoEnhancement 子带缓冲对齐（2026-12-12）
+
+- **位置**：`stereoEnhancement.subband` 声明 + 文件头 `AURA_ALIGNAS` 宏。
+- **动机**：`subband` 被强转为 `WarpedPFB*`（含指针字段，对齐要求 8），
+  但结构体成员全是 char/float、对齐仅 4，且在 `JamesDSPLib` 中偏移
+  4 mod 8（审查 PLT-02 实测）——全部 PFB 指针访问都是未对齐 UB，
+  UBSan alignment 必报，布局再漂移可能变真崩溃。
+- **改动**：`subband` 加 `AURA_ALIGNAS(8)`（C 用 `_Alignas`、C++ 用
+  `alignas` 的可移植宏，本头双语言包含）。结构体对齐随之升到 8，
+  `sterEnh` 偏移自动对齐。内部布局变更，不触 ABI。
+- **行为影响**：无（仅填充字节位置变化）。
+- **验收**：`dsp_boundary_test` 编译期 static_assert 钉
+  `alignof(stereoEnhancement) >= alignof(void*)` 与
+  `offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0`（修复前双红）。
+- **上游同步冲突风险**：低。
+
 ## 已知残余（本轮未改，非 gmem 主面）
 
 - FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、

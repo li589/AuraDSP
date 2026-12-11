@@ -35,6 +35,14 @@ extern "C" void sf_reverb_process(sf_reverb_state_st* reverb, float inputL,
                                   float inputR, float* outputL, float* outputR);
 
 namespace {
+/* PLT-02: stereoEnhancement.subband is cast to WarpedPFB* (pointer
+ * fields, 8-byte alignment). The struct used to align to 4 and sit
+ * at offset 4 mod 8 inside JamesDSPLib — every PFB pointer access
+ * was misaligned UB. */
+static_assert(alignof(stereoEnhancement) >= alignof(void*),
+              "stereoEnhancement must align for WarpedPFB pointer fields");
+static_assert(offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0,
+              "sterEnh must sit at a pointer-aligned offset");
 int failures = 0;
 
 void Check(bool condition, const char* message) {
