@@ -685,7 +685,10 @@ def test_native_elevation(work: Path) -> None:
                  and image_bytes == original_image and layout_ok
                  and image is not None
                  and "--setup-exe " in r.stdout
-                 and "--mode uninstall" in r.stdout)
+                 and "--mode uninstall" in r.stdout
+                 # INS-45: wizard verifies manifest.installDir
+                 # against the original uninstall.exe directory
+                 and f'--uninstall-dir "{root}"' in r.stdout)
         check("卸载启动复制 protected 完整 Setup 映像并在向导退出后清理会话",
               valid, r.stdout.strip())
 

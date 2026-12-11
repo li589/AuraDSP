@@ -24,6 +24,7 @@ class SetupArgs {
     this.autoStart = false,
     this.autoUninstall = false,
     this.keepData,
+    this.uninstallDir,
   });
 
   final SetupMode mode;
@@ -61,6 +62,12 @@ class SetupArgs {
 
   /// 提权重启时继承的「保留用户数据」选择；null = 使用 UI 默认值。
   final bool? keepData;
+
+  /// INS-45：提权 resume 时引导壳本地构造的原 uninstall.exe
+  /// 目录（清单被拷入受保护 session，setupExe 指向 session 内
+  /// setup-image.exe，清单 installDir 须与此目录核对而非 session）。
+  /// 提权通道 allowlist 不转发调用方同名参数，此值只来自引导壳。
+  final String? uninstallDir;
 
   bool get hasPayload =>
       setupExe != null && payloadOff != null && payloadLen != null;
@@ -140,6 +147,7 @@ class SetupArgs {
     var autoStart = false;
     var autoUninstall = false;
     bool? keepData;
+    String? uninstallDir;
 
     String? valueAfter(int i) =>
         i + 1 < argv.length && !argv[i + 1].startsWith('--')
@@ -190,6 +198,9 @@ class SetupArgs {
           keepData = true;
         case '--no-keep-data':
           keepData = false;
+        case '--uninstall-dir':
+          uninstallDir = valueAfter(i);
+          i++;
       }
     }
     return SetupArgs(
@@ -206,6 +217,7 @@ class SetupArgs {
       autoStart: autoStart,
       autoUninstall: autoUninstall,
       keepData: keepData,
+      uninstallDir: uninstallDir,
     );
   }
 }

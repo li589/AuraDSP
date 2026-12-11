@@ -402,7 +402,11 @@ class _SetupShellState extends State<SetupShell> {
       final m = InstallManifest.decode(f.readAsStringSync());
       // INS-45：清单无完整性钉定，installDir 必须与 uninstall.exe
       // 所在目录一致才可作为提权卸载根；不符失败关闭。
-      if (!manifestDirMatchesExeDir(m.installDir, p.dirname(exe))) {
+      // 提权 resume 时清单在受保护 session 内、setupExe 指向
+      // session/setup-image.exe，核对基准是引导壳传的原
+      // uninstall.exe 目录；非提权时即 setupExe 所在目录。
+      final expectedDir = widget.args.uninstallDir ?? p.dirname(exe);
+      if (!manifestDirMatchesExeDir(m.installDir, expectedDir)) {
         _manifestError =
             'install_manifest.json installDir does not match the '
             'uninstall.exe directory; refusing to uninstall';
