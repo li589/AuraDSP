@@ -228,7 +228,7 @@ function Invoke-Cleanup {
 
     if ($Preview) {
         Write-Host '  [预演] 未做任何改动。' -ForegroundColor Yellow
-        return
+        return $true
     }
 
     $failed = 0
@@ -247,19 +247,23 @@ function Invoke-Cleanup {
     $afterPkgs  = @(Get-AuraDriverPackages)
     Write-Host ("[清理后] MEDIA 节点 {0} 个 / DriverStore 同名包 {1} 个，移除失败 {2} 项" -f `
                 $afterNodes.Count, $afterPkgs.Count, $failed) -ForegroundColor Cyan
+    # WIN-24：返回达标与否，install 据此拦截（同版本先未签名后
+    # 补签会被 DriverStore 判已存在跳过暂存，清理未达标继续装
+    # 只会续用旧未签名 .cat）。
     if ($All) {
         if ($afterNodes.Count -eq 0 -and $afterPkgs.Count -eq 0) {
             Write-Host '  完全清理达标（0 节点 / 0 包）。' -ForegroundColor Green
-        } else {
-            Write-Host '  未完全清空（部分包可能被系统占用，见上方 pnputil 输出）。' -ForegroundColor Yellow
+            return $true
         }
-    } else {
-        if ($afterNodes.Count -eq 1) {
-            Write-Host '  收敛达标：MEDIA 节点数 == 1。' -ForegroundColor Green
-        } else {
-            Write-Host ("  未达标：MEDIA 节点数 {0}，期望 1。" -f $afterNodes.Count) -ForegroundColor Yellow
-        }
+        Write-Host '  未完全清空（部分包可能被系统占用，见上方 pnputil 输出）。' -ForegroundColor Yellow
+        return $false
     }
+    if ($afterNodes.Count -eq 1) {
+        Write-Host '  收敛达标：MEDIA 节点数 == 1。' -ForegroundColor Green
+        return $true
+    }
+    Write-Host ("  未达标：MEDIA 节点数 {0}，期望 1。" -f $afterNodes.Count) -ForegroundColor Yellow
+    return $false
 }
 
 #=============================================================================
@@ -285,6 +289,14 @@ function Show-Status {
     }
     if (-not (Test-Path $InfPath)) {
         Write-Host "  → 先构建：.\build_drivers.ps1 -Track $Track -Config $Config" -ForegroundColor Yellow
+    }
+    if (Test-Path $CatPath) {
+        $sig = Get-AuthenticodeSignature $CatPath
+        if ($sig.SignerCertificate) {
+            Write-Host ("  CAT 签名者: {0} [{1}]" -f $sig.SignerCertificate.Subject, $sig.Status) -ForegroundColor Green
+        } else {
+            Write-Host '  CAT 无签名者（裸目录，安装将 Code 52）' -ForegroundColor Red
+        }
     }
 
     Write-Host ''
@@ -396,6 +408,13 @@ function New-TestSignature {
     Write-Host "  签名 $CatPath"
     & $SignTool sign /v /fd SHA256 /a /sha1 $cert.Thumbprint $CatPath
     if ($LASTEXITCODE -ne 0) { throw "signtool 签名失败 (exit $LASTEXITCODE)" }
+    # WIN-24：签后验签名者（裸 .cat 曾致 Code 52）。
+    $sig = Get-AuthenticodeSignature $CatPath
+    if (-not $sig.SignerCertificate -or
+        $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+        throw ".cat 签名者校验失败：$($sig.Status)"
+    }
+    Write-Host "  .cat 签名者 OK: $($sig.SignerCertificate.Subject)" -ForegroundColor Green
 
     # testsigning 未开时给命令但**不擅自改启动配置**。
     $bcd = & "$env:SystemRoot\System32\bcdedit.exe" /enum '{current}' 2>&1
@@ -447,7 +466,10 @@ function Invoke-Install {
 
     Write-Host ''
     Write-Host '[1/4] 安装前幂等清理' -ForegroundColor Cyan
-    if ($DryRun) { Invoke-Cleanup -All -Preview } else { Invoke-Cleanup -All }
+    if ($DryRun) { Invoke-Cleanup -All -Preview | Out-Null }
+    elseif (-not (Invoke-Cleanup -All)) {
+        throw '安装前清理未达标（残留节点/旧包），已停止，避免 DriverStore 续用旧包。'
+    }
     if ($DryRun) {
         Write-Host '  [预演] 后续 add-driver / devcon install 步骤跳过。' -ForegroundColor Yellow
         return

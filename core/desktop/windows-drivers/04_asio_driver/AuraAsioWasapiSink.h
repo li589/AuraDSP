@@ -45,6 +45,7 @@ public:
 
 private:
     void DrainToWasapi();
+    void TrimFifoDrift();  // WIN-93
     // WIN-55：单次打开尝试；allowConfigured=false 时跳过注册表
     // 指定端点直开系统默认（指定端点任一步失败的回落路径）。
     bool OpenOnce(bool allowConfigured);
