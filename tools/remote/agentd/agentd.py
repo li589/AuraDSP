@@ -40,6 +40,7 @@ Supervisor lifecycle notes:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
@@ -49,6 +50,45 @@ import time
 from pathlib import Path
 
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
+def validate_spec(spec) -> str | None:
+    """spec 入口类型/范围校验（TLS-75）：畸形投递在入口拒绝，
+    不让单个坏任务楔死监视器。返回错误说明，合法返回 None。"""
+    if not isinstance(spec, dict):
+        return f"spec must be a JSON object, got {type(spec).__name__}"
+    job_id = spec.get("id")
+    if not isinstance(job_id, str) or not JOB_ID_RE.match(job_id):
+        return f"invalid job id: {job_id!r}"
+    cmd = spec.get("cmd")
+    if not isinstance(cmd, list) or not cmd \
+            or not all(isinstance(c, str) for c in cmd):
+        return "cmd must be a non-empty argv array of strings"
+    timeout = spec.get("timeout_s")
+    if timeout is not None:
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not math.isfinite(timeout) or timeout <= 0:
+            return f"timeout_s must be a finite positive number: {timeout!r}"
+    cwd = spec.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        return "cwd must be a string"
+    env = spec.get("env")
+    if env is not None:
+        if not isinstance(env, dict) or not all(
+                isinstance(k, str) and isinstance(v, str)
+                for k, v in env.items()):
+            return "env must be an object of string -> string"
+    tag = spec.get("tag")
+    if tag is not None and not isinstance(tag, str):
+        return "tag must be a string"
+    return None
 TERMINAL = {"done", "failed", "timeout", "cancelled", "orphaned", "rejected"}
 
 
@@ -63,40 +103,76 @@ def atomic_write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def pid_alive(pid: int) -> bool:
-    if pid <= 0:
+def pid_alive(pid) -> bool:
+    """TLS-81：PermissionError 表示进程存在但无权发信号（判活）；
+    Windows 查 GetExitCodeProcess==STILL_ACTIVE（句柄未关的已退
+    进程不再误判活），ctypes 设 argtypes/restype。"""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     if os.name == "nt":
         import ctypes
+        from ctypes import wintypes
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL,
+                                         wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE,
+                                                ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
         handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED
-        if handle:
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == 259  # STILL_ACTIVE
+            return False
+        finally:
             kernel32.CloseHandle(handle)
-            return True
-        return False
     try:
         os.kill(pid, 0)
         return True
-    except (ProcessLookupError, PermissionError):
-        return False
-    except OSError:
+    except PermissionError:
+        return True
+    except (ProcessLookupError, OSError):
         return False
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
-    """Kill the whole process tree/group of a running job."""
+def kill_tree(proc: subprocess.Popen, pgid: int | None = None) -> None:
+    """Kill the whole process tree/group of a running job.
+
+    TLS-82：pgid 在启动时预记——主进程已退出时残留子进程仍可按
+    预记的进程组杀掉，不再因 getpgid 失败而漏杀。"""
     try:
         if os.name == "nt":
             subprocess.run(
                 ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                 capture_output=True, timeout=15)
         else:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            target = pgid if pgid else os.getpgid(proc.pid)
+            os.killpg(target, signal.SIGKILL)
     except Exception:
         try:
             proc.kill()
         except Exception:
             pass
+
+
+def wait_bounded(proc: subprocess.Popen, timeout: float = 15.0):
+    """TLS-82：wait 带超时，单个不退进程不阻塞整个监视器 tick。"""
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        try:
+            return proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            return proc.poll()
 
 
 class Job:
@@ -105,6 +181,7 @@ class Job:
         self.id: str = spec["id"]
         self.run_dir = run_dir
         self.proc: subprocess.Popen | None = None
+        self.pgid: int | None = None
         self.started_at: float | None = None
         self.status: dict = {
             "id": self.id,
@@ -138,6 +215,11 @@ class Job:
             cwd=self.spec.get("cwd") or None,
             env=env, stdout=out, stderr=err, **kwargs)
         self.started_at = time.time()
+        if os.name != "nt":
+            try:
+                self.pgid = os.getpgid(self.proc.pid)
+            except OSError:
+                self.pgid = None
         self.status.update({
             "state": "running",
             "pid": self.proc.pid,
@@ -238,20 +320,22 @@ class Agentd:
             proc = job.proc
             assert proc is not None
             run_dir = job.run_dir
-            if (run_dir / "cancel").exists():
-                kill_tree(proc)
-                proc.wait()
+            # TLS-82：先 poll——进程已自然退出时终态以实际结果为准，
+            # cancel 文件只对仍在运行的任务生效，不再竞态误记。
+            rc = proc.poll()
+            if rc is None and (run_dir / "cancel").exists():
+                kill_tree(proc, job.pgid)
+                wait_bounded(proc)
                 job.finish("cancelled", proc.returncode, "cancel requested")
                 self.log(f"{job_id}: cancelled")
                 del self.running[job_id]
                 continue
-            rc = proc.poll()
             if rc is None:
                 timeout = job.spec.get("timeout_s")
                 if timeout and job.started_at is not None and \
                         time.time() - job.started_at > float(timeout):
-                    kill_tree(proc)
-                    proc.wait()
+                    kill_tree(proc, job.pgid)
+                    wait_bounded(proc)
                     job.finish("timeout", None,
                                f"killed after {timeout}s")
                     self.log(f"{job_id}: timeout after {timeout}s")
@@ -283,18 +367,19 @@ class Agentd:
                 return
             self._reject(path, f"unreadable job file: {exc}")
             return
-        job_id = spec.get("id") or ""
-        if not JOB_ID_RE.match(str(job_id)):
-            self._reject(path, f"invalid job id: {job_id!r}")
+        err = validate_spec(spec)
+        if err is not None:
+            raw_id = spec.get("id") if isinstance(spec, dict) else None
+            self._reject(path, err,
+                         job_id=raw_id if isinstance(raw_id, str)
+                         and JOB_ID_RE.match(raw_id) else None)
             return
-        if not isinstance(spec.get("cmd"), list) or not spec["cmd"]:
-            self._reject(path, "cmd must be a non-empty argv array",
-                         job_id=str(job_id))
-            return
-        run_dir = self.runs / str(job_id)
+        job_id = spec["id"]
+        run_dir = self.runs / job_id
         if run_dir.exists():
-            self._reject(path, f"duplicate job id: {job_id}",
-                         job_id=str(job_id))
+            # TLS-74：重复 id 只拒绝新 spec，绝不触碰已有任务的
+            # status.json（wait 方会把 rejected 当终态误报）。
+            self._reject_duplicate(path, job_id)
             return
         run_dir.mkdir(parents=True)
         atomic_write_json(run_dir / "job.json", spec)
@@ -318,10 +403,30 @@ class Agentd:
         self.log(f"{job_id}: started pid={job.proc.pid} "
                  f"cmd={spec['cmd']!r}")
 
+    def _reject_duplicate(self, path: Path, job_id: str) -> None:
+        """TLS-74：重复 id 的新 spec 移入 rejected/ 区留痕，
+        已有任务的 runs/<id>/status.json 一字不动。"""
+        rejected_dir = self.root / "rejected"
+        try:
+            rejected_dir.mkdir(parents=True, exist_ok=True)
+            dest = rejected_dir / (
+                f"{job_id}.duplicate-{int(time.time() * 1000)}.json.bad")
+            if path.exists():
+                os.replace(path, dest)
+            (rejected_dir / (dest.name + ".note")).write_text(
+                f"duplicate job id: {job_id}\n", encoding="utf-8")
+        except OSError:
+            pass
+        self.log(f"rejected {path.name}: duplicate job id: {job_id}")
+
     def _reject(self, path: Path, why: str, job_id: str | None = None) -> None:
         rid = job_id or f"rejected-{int(time.time())}-{path.stem}"
         rid = rid if JOB_ID_RE.match(rid) else "rejected"
         run_dir = self.runs / rid
+        if (run_dir / "status.json").exists():
+            # 已有任务状态绝不覆写（TLS-74 同口径）
+            self._reject_duplicate(path, rid)
+            return
         try:
             run_dir.mkdir(parents=True, exist_ok=True)
             atomic_write_json(run_dir / "status.json", {
