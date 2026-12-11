@@ -201,7 +201,7 @@ typedef ProcessStarter = Future<Process> Function(
 typedef ProcessTreeKiller = Future<void> Function(int pid);
 
 Future<void> _killProcessTree(int pid) async {
-  final killer = await Process.start('taskkill.exe', [
+  final killer = await Process.start(systemToolPath('taskkill'), [
     '/PID',
     '$pid',
     '/T',
@@ -325,6 +325,8 @@ enum RollbackAction {
   restoreRunValue,
   deleteUninstallKey,
   restoreUninstallKey,
+  deleteAppKey,
+  restoreAppKey,
   deleteManifestAndUninstaller,
   restoreManifest,
 }
@@ -351,6 +353,10 @@ class InstallEngine {
     required bool uninstallSnapshotAvailable,
     required bool manifestSnapshotAvailable,
     bool uninstallerWritten = false,
+    // INS-58：Software\\AuraDSP 与卸载键分开记账——一处写成功、
+    // 一处写失败时，只撤销写成功的那处，不删用户原有值。
+    // null = 旧口径（随 registryWritten 一并撤销）。
+    bool? appKeyWritten,
   }) {
     final plan = <RollbackAction>[];
     if (!overwrite) {
@@ -358,6 +364,7 @@ class InstallEngine {
       if (vaioInstalled) plan.add(RollbackAction.uninstallVaio);
       if (autostartWritten) plan.add(RollbackAction.deleteRunValue);
       if (registryWritten) plan.add(RollbackAction.deleteUninstallKey);
+      if (appKeyWritten == true) plan.add(RollbackAction.deleteAppKey);
       if (manifestWritten || uninstallerWritten) {
         plan.add(RollbackAction.deleteManifestAndUninstaller);
       }
@@ -367,6 +374,9 @@ class InstallEngine {
       }
       if (registryWritten && uninstallSnapshotAvailable) {
         plan.add(RollbackAction.restoreUninstallKey);
+      }
+      if (appKeyWritten == true && uninstallSnapshotAvailable) {
+        plan.add(RollbackAction.restoreAppKey);
       }
       if (manifestWritten && manifestSnapshotAvailable) {
         plan.add(RollbackAction.restoreManifest);
@@ -415,10 +425,15 @@ class InstallEngine {
     Map<String, String> snapshot,
   ) {
     const dwordNames = {'EstimatedSize', 'NoModify', 'NoRepair'};
+    // INS-57：reg query 的 REG_DWORD 输出为 0x 十六进制，十进制
+    // tryParse 得 null 回退字符串会以 REG_SZ 写回改错类型。
+    int? parseDword(String v) => v.toLowerCase().startsWith('0x')
+        ? int.tryParse(v.substring(2), radix: 16)
+        : int.tryParse(v);
     return {
       for (final e in snapshot.entries)
         e.key: dwordNames.contains(e.key)
-            ? (int.tryParse(e.value) ?? e.value)
+            ? (parseDword(e.value.trim()) ?? e.value)
             : e.value,
     };
   }
@@ -485,9 +500,10 @@ class InstallEngine {
     var registryWritten = false;
     var manifestWritten = false;
     var uninstallerWritten = false;
-    Map<String, String>? runSnapshot;
-    Map<String, String>? uninstallSnapshot;
-    Map<String, String>? appKeySnapshot;
+    Map<String, TypedRegValue>? runSnapshot;
+    Map<String, TypedRegValue>? uninstallSnapshot;
+    Map<String, TypedRegValue>? appKeySnapshot;
+    var appKeyWritten = false;
     String? oldManifestText;
 
     try {
@@ -569,6 +585,12 @@ class InstallEngine {
           final src = File(p.join(o.installDir, f.path));
           if (!await src.exists()) continue;
           final dst = File(p.join(backupDir, f.path));
+          // INS-62：备份目标父链含 junction 时拒绝跟随写入。
+          if (linkComponentInChain(backupDir, dst.path) != null) {
+            backupFailed.add(f.path);
+            warnings.add('备份跳过含链接组件的路径 ${f.path}');
+            continue;
+          }
           await dst.parent.create(recursive: true);
           try {
             await _copyWithRetry(src, dst);
@@ -666,7 +688,7 @@ class InstallEngine {
           warnings.add(kDriverSigningNotice);
         } else {
           try {
-            final r = await runProcessWithTimeout('powershell.exe', [
+            final r = await runProcessWithTimeout(systemToolPath('powershell'), [
               '-NoProfile',
               '-ExecutionPolicy',
               'Bypass',
@@ -747,18 +769,22 @@ class InstallEngine {
         // INS-2：写前快照旧 Run 值，覆盖安装回滚时写回。
         if (overwrite) {
           try {
-            runSnapshot = await registryReadValues(
+            runSnapshot = await registryReadTypedValues(
               kHkeyCurrentUser,
               r'Software\Microsoft\Windows\CurrentVersion\Run',
             );
           } catch (_) {}
         }
-        registryWriteValues(
+        // INS-58：标记按写返回值置位——写失败还置 true，回滚会
+        // deleteRunValue 删掉用户此前手动设置的 Run\\AuraDSP。
+        autostartWritten = registryWriteValues(
           kHkeyCurrentUser,
           r'Software\Microsoft\Windows\CurrentVersion\Run',
           {'AuraDSP': '"$exe"'},
         );
-        autostartWritten = true;
+        if (!autostartWritten) {
+          warnings.add('开机自启写入失败（可在应用设置中重新开启）');
+        }
       }
 
       // 7) 卸载器 + 清单 + 注册表
@@ -806,11 +832,11 @@ class InstallEngine {
         // INS-2：覆盖安装写注册表前快照旧值，回滚时写回。
         if (overwrite) {
           try {
-            uninstallSnapshot = await registryReadValues(
+            uninstallSnapshot = await registryReadTypedValues(
               _hive,
               r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
             );
-            appKeySnapshot = await registryReadValues(
+            appKeySnapshot = await registryReadTypedValues(
               _hive,
               r'Software\AuraDSP',
             );
@@ -825,7 +851,7 @@ class InstallEngine {
             estimatedSizeKb: manifest.estimatedSizeKb,
           ),
         );
-        registryWriteValues(_hive, r'Software\AuraDSP', {
+        final appKeyOk = registryWriteValues(_hive, r'Software\AuraDSP', {
           'InstallDir': o.installDir,
           'Version': wizard.fullVersion,
           if (plan?.previous != null)
@@ -833,7 +859,9 @@ class InstallEngine {
           'UpdateMode': manifest.updateMode,
         });
         if (!regOk) warnings.add('卸载注册表项写入失败（不影响使用与文件卸载）');
-        registryWritten = true;
+        // INS-58：按各自写返回值置位，写失败不撤销用户原有值。
+        registryWritten = regOk;
+        appKeyWritten = appKeyOk;
       }
 
       // 8) 升级成功：清理旧版遗留（旧清单有、新清单没有的随包文件），
@@ -892,6 +920,7 @@ class InstallEngine {
         runSnapshotAvailable: runSnapshot != null,
         uninstallSnapshotAvailable: uninstallSnapshot != null,
         manifestSnapshotAvailable: oldManifestText != null,
+        appKeyWritten: appKeyWritten,
       );
       for (final action in actions) {
         try {
@@ -908,7 +937,7 @@ class InstallEngine {
                 'install_vaio.ps1',
               );
               if (await File(script).exists()) {
-                await runProcessWithTimeout('powershell.exe', [
+                await runProcessWithTimeout(systemToolPath('powershell'), [
                   '-NoProfile',
                   '-ExecutionPolicy',
                   'Bypass',
@@ -931,7 +960,7 @@ class InstallEngine {
                 registryWriteValues(
                   kHkeyCurrentUser,
                   r'Software\Microsoft\Windows\CurrentVersion\Run',
-                  {'AuraDSP': oldRun},
+                  restoreTypedRegValues({'AuraDSP': oldRun}),
                 );
               } else {
                 registryDeleteValue(
@@ -945,18 +974,21 @@ class InstallEngine {
                 _hive,
                 r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
               );
+            case RollbackAction.deleteAppKey:
               registryDeleteTree(_hive, r'Software\AuraDSP');
             case RollbackAction.restoreUninstallKey:
+              // INS-57：带类型快照写回，DWORD/EXPAND_SZ 保持原类型。
               registryWriteValues(
                 _hive,
                 r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraDSP',
-                restoreTypedValues(uninstallSnapshot!),
+                restoreTypedRegValues(uninstallSnapshot!),
               );
+            case RollbackAction.restoreAppKey:
               if (appKeySnapshot != null) {
                 registryWriteValues(
                   _hive,
                   r'Software\AuraDSP',
-                  restoreTypedValues(appKeySnapshot!),
+                  restoreTypedRegValues(appKeySnapshot!),
                 );
               }
             case RollbackAction.deleteManifestAndUninstaller:
@@ -1113,17 +1145,14 @@ class InstallEngine {
       return;
     }
     try {
-      final r =
-          await Process.run(tool, const [
-            'uninstall',
-            '--yes',
-            '--json',
-          ], stdoutEncoding: utf8).timeout(
-            const Duration(minutes: 2),
-            onTimeout: () {
-              throw StateError('APO 分离超时');
-            },
-          );
+      // INS-56：Process.run().timeout 只放弃等待不杀子进程，超时
+      // 孤儿与后续步骤竞态；对齐 runProcessWithTimeout 杀进程树，
+      // 超时以 exitCode -1 + stderr detail 返回。
+      final r = await runProcessWithTimeout(
+        tool,
+        const ['uninstall', '--yes', '--json'],
+        timeout: const Duration(minutes: 2),
+      );
       if (r.exitCode != 0) {
         final out = r.stdout.toString().trim();
         final tail = out.length > 200 ? out.substring(out.length - 200) : out;
@@ -1184,19 +1213,27 @@ class InstallEngine {
   /// 全程尽力而为：任一步失败返回 false，不阻塞安装。
   Future<bool> _restartAudioService() async {
     try {
-      await Process.run('sc.exe', [
-        'stop',
-        'Audiosrv',
-      ]).timeout(const Duration(seconds: 30));
+      // INS-56：同上，超时必须杀子进程——sc stop 孤儿迟到完成
+      // 甚至能把已 start 的 Audiosrv 再停掉。
+      await runProcessWithTimeout(
+        systemToolPath('sc'),
+        const ['stop', 'Audiosrv'],
+        timeout: const Duration(seconds: 30),
+      );
       for (var i = 0; i < 30; i++) {
-        final q = await Process.run('sc.exe', ['query', 'Audiosrv']);
+        final q = await runProcessWithTimeout(
+          systemToolPath('sc'),
+          const ['query', 'Audiosrv'],
+          timeout: const Duration(seconds: 10),
+        );
         if (q.stdout.toString().contains('STOPPED')) break;
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
-      final r = await Process.run('sc.exe', [
-        'start',
-        'Audiosrv',
-      ]).timeout(const Duration(seconds: 30));
+      final r = await runProcessWithTimeout(
+        systemToolPath('sc'),
+        const ['start', 'Audiosrv'],
+        timeout: const Duration(seconds: 30),
+      );
       return r.exitCode == 0 || r.exitCode == 1056; // 已在运行
     } catch (_) {
       return false;
@@ -1254,7 +1291,10 @@ class InstallEngine {
       if (e is! File) continue;
       final rel = p.relative(e.path, from: backupDir);
       final dst = File(p.join(installDir, rel));
+      // INS-62：恢复目标父链含 junction 时不跟随写入目录外。
+      if (linkComponentInChain(installDir, dst.path) != null) continue;
       await dst.parent.create(recursive: true);
+      if (linkComponentInChain(installDir, dst.path) != null) continue;
       await e.copy(dst.path);
     }
   }
@@ -1303,7 +1343,7 @@ $s.Description = 'AuraDSP'
 $s.Save()
 ''';
     final r = await Process.run(
-      'powershell.exe',
+      systemToolPath('powershell'),
       ['-NoProfile', '-Command', script],
       environment: {
         'AURA_LNK': lnk,
@@ -1408,22 +1448,22 @@ $s.Save()
             'VAIO 驱动卸载脚本未通过清单验真，已跳过提权执行（driver 目录已保留）',
           );
         } else {
-          final r =
-              await Process.run('powershell.exe', [
-                '-NoProfile',
-                '-ExecutionPolicy',
-                'Bypass',
-                '-File',
-                script,
-                '-Action',
-                'uninstall',
-                '-RemoveTestCert',
-              ], workingDirectory: driverDir).timeout(
-                const Duration(minutes: 3),
-                onTimeout: () {
-                  throw StateError('驱动卸载超时');
-                },
-              );
+          // INS-50/56：系统 PowerShell 绝对路径 + 超时杀进程树。
+          final r = await runProcessWithTimeout(
+            systemToolPath('powershell'),
+            [
+              '-NoProfile',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-File',
+              script,
+              '-Action',
+              'uninstall',
+              '-RemoveTestCert',
+            ],
+            workingDirectory: driverDir,
+            timeout: const Duration(minutes: 3),
+          );
           if (r.exitCode != 0) {
             warnings.add(
               'VAIO 驱动卸载返回 ${r.exitCode}，'

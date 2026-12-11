@@ -1468,6 +1468,305 @@ void main() {
       }
     }, skip: !Platform.isWindows);
   });
+  group('INS-50/52 系统工具绝对路径与命令行拼装', () {
+    test('systemToolPath 锚定 SystemRoot，不裸名', () {
+      expect(
+        systemToolPath('powershell', systemRoot: r'D:\Windows'),
+        r'D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
+      );
+      expect(
+        systemToolPath('sc.exe', systemRoot: r'D:\Windows\'),
+        r'D:\Windows\System32\sc.exe',
+      );
+      expect(
+        systemToolPath('notepad', systemRoot: r'C:\Windows'),
+        r'C:\Windows\System32\notepad.exe',
+      );
+      expect(
+        systemToolPath('explorer', systemRoot: r'C:\Windows'),
+        r'C:\Windows\explorer.exe',
+      );
+    });
+
+    test('windowsCommandLine 引号与反斜杠转义', () {
+      expect(windowsCommandLine(r'C:\a.exe', const []), r'C:\a.exe');
+      expect(
+        windowsCommandLine(r'C:\Program Files\a.exe', const ['x y', 'z']),
+        r'"C:\Program Files\a.exe" "x y" z',
+      );
+      expect(
+        windowsCommandLine('a.exe', const [r'C:\dir\', 'say "hi"']),
+        r'a.exe C:\dir\ "say \"hi\""',
+      );
+      expect(windowsCommandLine('a.exe', const ['']), 'a.exe ""');
+    });
+  });
+
+  group('INS-53 进程枚举缓冲扩容', () {
+    test('count < 容量不扩容，装满或超限扩容重试', () {
+      expect(nextProcessBufferCapacity(4096, 100 * 4), isNull);
+      expect(nextProcessBufferCapacity(4096, 4096 * 4), 8192);
+      expect(nextProcessBufferCapacity(4096, 20000 * 4), 21024);
+      expect(nextProcessBufferCapacity(1 << 20, (1 << 20) * 4), isNull);
+    });
+  });
+
+  group('INS-57 注册表类型化快照', () {
+    const out =
+        'HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion'
+        '\\Uninstall\\AuraDSP\r\n'
+        '    DisplayName    REG_SZ    AuraDSP\r\n'
+        '    EstimatedSize    REG_DWORD    0x1a2b\r\n'
+        '    NoModify    REG_DWORD    0x1\r\n'
+        '    InstallPath    REG_EXPAND_SZ    %ProgramFiles%\\AuraDSP\r\n'
+        '    Big    REG_QWORD    0x100000000\r\n';
+
+    test('DWORD 按十六进制解析，EXPAND_SZ/QWORD 保持类型', () {
+      final typed = parseRegQueryTyped(out);
+      expect(typed['EstimatedSize']!.value, 0x1a2b);
+      expect(typed['NoModify']!.value, 1);
+      expect(
+        typed['InstallPath']!.value,
+        const RegExpandStringValue(r'%ProgramFiles%\AuraDSP'),
+      );
+      expect(typed['Big']!.value, const RegQwordValue(0x100000000));
+      final restored = restoreTypedRegValues(typed);
+      expect(restored['EstimatedSize'], isA<int>());
+      expect(restored['InstallPath'], isA<RegExpandStringValue>());
+      // 字符串视图保持原文（既有调用方口径）。
+      expect(parseRegQuery(out)['EstimatedSize'], '0x1a2b');
+    });
+
+    test('restoreTypedValues 字符串快照同样按十六进制', () {
+      final restored = InstallEngine.restoreTypedValues(const {
+        'EstimatedSize': '0x1a2b',
+        'NoRepair': '0x1',
+        'DisplayName': 'AuraDSP',
+      });
+      expect(restored['EstimatedSize'], 0x1a2b);
+      expect(restored['NoRepair'], 1);
+      expect(restored['DisplayName'], 'AuraDSP');
+    });
+  });
+
+  group('INS-58 回滚标记按写结果分开记账', () {
+    test('写失败的项不进撤销计划，不删用户原有值', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: false,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: false,
+        registryWritten: false,
+        manifestWritten: false,
+        runSnapshotAvailable: false,
+        uninstallSnapshotAvailable: false,
+        manifestSnapshotAvailable: false,
+        appKeyWritten: true,
+      );
+      expect(plan, [RollbackAction.deleteAppKey]);
+    });
+
+    test('覆盖安装只恢复写成功的那把键', () {
+      final plan = InstallEngine.rollbackPlan(
+        overwrite: true,
+        asioRegistered: false,
+        vaioInstalled: false,
+        autostartWritten: false,
+        registryWritten: false,
+        manifestWritten: false,
+        runSnapshotAvailable: true,
+        uninstallSnapshotAvailable: true,
+        manifestSnapshotAvailable: false,
+        appKeyWritten: true,
+      );
+      expect(plan, [RollbackAction.restoreAppKey]);
+    });
+  });
+
+  group('INS-59 清理脚本不挂起、不落盘形态', () {
+    test('leftover 删除带 -Recurse 与 -Confirm:\$false', () {
+      final s = buildCleanupScript(
+        session: r'C:\Temp\S',
+        leftovers: const [r'C:\Users\x\AppData\Roaming\AuraDSP'],
+      );
+      expect(s, contains('-Recurse -Force -Confirm:\$false'));
+    });
+
+    test('selfDelete=false 省略自删行，EncodedCommand 可往返', () {
+      final s = buildCleanupScript(
+        session: '',
+        leftovers: const [r'D:\残留\a.dll'],
+        selfDelete: false,
+      );
+      expect(s.contains(r'$PSCommandPath'), isFalse);
+      final encoded = cleanupEncodedCommand(s);
+      final bytes = base64Decode(encoded);
+      final units = <int>[
+        for (var i = 0; i + 1 < bytes.length; i += 2)
+          bytes[i] | (bytes[i + 1] << 8),
+      ];
+      expect(String.fromCharCodes(units), s);
+      expect(cleanupFitsEncodedCommand(s), isTrue);
+    });
+  });
+
+  group('INS-60 提权校验认令牌、setupExe 限定受保护 session', () {
+    ProtectedDirectoryAttributes trusted(String path) =>
+        ProtectedDirectoryAttributes(
+          finalPath: path,
+          securityDescriptor: 'O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)',
+        );
+
+    test('令牌已提权但无 --elevated 标志也必须校验并失败关闭', () {
+      const args = SetupArgs(mode: SetupMode.install);
+      expect(
+        () => args.validateProtectedSession(
+          inspector: trusted,
+          tokenElevatedChecker: () => true,
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('未提权且无标志直接放行', () {
+      const args = SetupArgs(mode: SetupMode.install);
+      args.validateProtectedSession(
+        inspector: trusted,
+        tokenElevatedChecker: () => false,
+      );
+    });
+
+    test('setupExe 在受保护 session 外拒绝，内放行', () {
+      const session = r'C:\Protected\session1';
+      const outside = SetupArgs(
+        mode: SetupMode.install,
+        elevated: true,
+        protectedSession: session,
+        sessionDir: session,
+        setupExe: r'C:\Users\x\Downloads\setup.exe',
+      );
+      expect(
+        () => outside.validateProtectedSession(
+          inspector: trusted,
+          tokenElevatedChecker: () => true,
+        ),
+        throwsStateError,
+      );
+      const inside = SetupArgs(
+        mode: SetupMode.install,
+        elevated: true,
+        protectedSession: session,
+        sessionDir: session,
+        setupExe: r'C:\Protected\session1\setup-image.exe',
+      );
+      inside.validateProtectedSession(
+        inspector: trusted,
+        tokenElevatedChecker: () => true,
+      );
+    });
+  });
+
+  group('INS-55/62 载荷预检流式摘要与链接逃逸', () {
+    Future<File> writeZip(Directory dir, Map<String, String> entries) async {
+      final archive = Archive();
+      entries.forEach((name, content) {
+        archive.addFile(ArchiveFile(name, content.length, content.codeUnits));
+      });
+      final zipFile = File('${dir.path}/payload.zip');
+      await zipFile.writeAsBytes(ZipEncoder().encode(archive));
+      return zipFile;
+    }
+
+    test('摘要不符在预检拒绝，目标文件不落盘', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final zip = await writeZip(tmp, {'payload/app.exe': 'bin!'});
+        await expectLater(
+          extractPayload(
+            zip.path,
+            dest.path,
+            include: (_) => true,
+            trustedFiles: [
+              ManifestFile(path: 'app.exe', size: 4, sha256: '0' * 64),
+            ],
+          ),
+          throwsStateError,
+        );
+        expect(File('${dest.path}/app.exe').existsSync(), isFalse);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('大条目流式预检后正常解压', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP');
+        final big = 'a' * 200000;
+        final zip = await writeZip(tmp, {'payload/big.bin': big});
+        final written = await extractPayload(
+          zip.path,
+          dest.path,
+          include: (_) => true,
+          trustedFiles: trustedPayload([MapEntry('payload/big.bin', big)]),
+        );
+        expect(written.single.size, 200000);
+        expect(File('${dest.path}/big.bin').lengthSync(), 200000);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+
+    test('linkComponentInChain 检出父链链接组件', () {
+      final link = linkComponentInChain(
+        r'C:\Apps\AuraDSP',
+        r'C:\Apps\AuraDSP\driver\evil.dll',
+        typeOf: (path) => path == r'C:\Apps\AuraDSP\driver'
+            ? FileSystemEntityType.link
+            : FileSystemEntityType.directory,
+      );
+      expect(link, r'C:\Apps\AuraDSP\driver');
+      expect(
+        linkComponentInChain(
+          r'C:\Apps\AuraDSP',
+          r'C:\Apps\AuraDSP\driver\ok.dll',
+          typeOf: (_) => FileSystemEntityType.directory,
+        ),
+        isNull,
+      );
+    });
+
+    test('预置目录链接时解压拒绝且不写到链接目标', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp-wiz-');
+      try {
+        final dest = Directory('${tmp.path}/AuraDSP')..createSync();
+        final outside = Directory('${tmp.path}/outside')..createSync();
+        try {
+          Link('${dest.path}/driver').createSync(outside.path);
+        } on FileSystemException {
+          markTestSkipped('cannot create directory link on this host');
+          return;
+        }
+        final zip = await writeZip(tmp, {'payload/driver/evil.txt': 'evil'});
+        await expectLater(
+          extractPayload(
+            zip.path,
+            dest.path,
+            include: (_) => true,
+            trustedFiles: trustedPayload(const [
+              MapEntry('payload/driver/evil.txt', 'evil'),
+            ]),
+          ),
+          throwsStateError,
+        );
+        expect(File('${outside.path}/evil.txt').existsSync(), isFalse);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
+    });
+  });
+
 }
 
 final class _FakeProcess implements Process {

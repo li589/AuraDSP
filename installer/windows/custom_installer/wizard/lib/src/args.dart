@@ -70,8 +70,14 @@ class SetupArgs {
   /// Administrators owner/DACL、无 reparse，并与声明路径一致。
   void validateProtectedSession({
     ProtectedDirectoryInspector inspector = inspectProtectedDirectory,
+    bool Function()? tokenElevatedChecker,
   }) {
-    if (!elevated) return;
+    // INS-60：真实提权态以令牌为准，不认 --elevated 标志——用户右键
+    // 以管理员运行提取出的向导、或第三方以管理员启动并传任意
+    // --setup-exe/摘要时，标志缺失也必须走受保护 session 校验，
+    // 否则载荷摘要与 wizard_manifest 仅自洽、不证明来源。
+    final tokenElevated = tokenElevatedChecker?.call() ?? isElevated();
+    if (!elevated && !tokenElevated) return;
     final protectedDir = protectedSession;
     if (protectedDir == null ||
         protectedDir.isEmpty ||
@@ -83,6 +89,15 @@ class SetupArgs {
         !p.isAbsolute(current) ||
         !p.equals(p.normalize(current), p.normalize(protectedDir))) {
       throw StateError('elevated wizard session is not protected');
+    }
+    // INS-60：提权时 setupExe 必须位于受保护 session 内（bootstrapper
+    // 正常传 session\\setup-image.exe）；session 外的 setupExe 即使
+    // 摘要自洽也不得作为提权载荷/卸载器来源。
+    final setup = setupExe;
+    if (setup == null ||
+        !p.isAbsolute(setup) ||
+        !p.isWithin(p.normalize(protectedDir), p.normalize(setup))) {
+      throw StateError('setup exe is outside the protected session');
     }
     final resume = resumeOptions;
     if (resume != null &&

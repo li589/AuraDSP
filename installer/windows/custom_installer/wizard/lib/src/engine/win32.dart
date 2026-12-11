@@ -5,6 +5,7 @@
 /// 5.15 源码核对签名）；其余走 dart:ffi 直调，避免未核实 API。
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' as math;
@@ -16,13 +17,16 @@ import 'package:win32/win32.dart';
 const int kHkeyCurrentUser = 0x80000001;
 const int kHkeyLocalMachine = 0x80000002;
 const int _regSz = 1;
+const int _regExpandSz = 2;
 const int _regDword = 4;
+const int _regQword = 11;
 const int _keyWrite = 0x20006;
 const int _tokenQuery = 0x0008;
 const int _tokenElevation = 20;
 
 /// 当前进程是否已提权（管理员）。
 bool isElevated() {
+  if (!Platform.isWindows) return false;
   final token = calloc<IntPtr>();
   final elevation = calloc<Uint32>();
   final len = calloc<Uint32>();
@@ -42,6 +46,219 @@ bool isElevated() {
     calloc.free(token);
     calloc.free(elevation);
     calloc.free(len);
+  }
+}
+
+/// 系统工具的绝对路径（INS-50）：提权向导绝不裸名调用系统工具——
+/// CreateProcess 搜索序把当前/工作目录排在 System32 之前，工作目录
+/// 指向用户可写的安装目录 driver/ 时，预置同名 exe 即被管理员令牌
+/// 执行。一律锚定 SystemRoot 下的固定位置，与 spawnHiddenCleanup /
+/// registerAsioDll 既有口径一致。[systemRoot] 仅供单测注入。
+String systemToolPath(String tool, {String? systemRoot}) {
+  final root = (systemRoot ?? Platform.environment['SystemRoot'] ?? r'C:\Windows')
+      .replaceAll('/', r'\');
+  final trimmed = root.endsWith(r'\') ? root.substring(0, root.length - 1) : root;
+  final name = tool.toLowerCase().replaceAll('.exe', '');
+  return switch (name) {
+    'powershell' =>
+      '$trimmed\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    'explorer' => '$trimmed\\explorer.exe',
+    _ => '$trimmed\\System32\\$name.exe',
+  };
+}
+
+/// 按 CommandLineToArgvW 规则拼命令行（纯函数，可单测）：含空格/引号
+/// 的参数加引号，引号前的反斜杠与结尾反斜杠翻倍转义。
+String windowsCommandLine(String exe, List<String> args) {
+  String quote(String value) {
+    if (value.isNotEmpty &&
+        !value.contains(' ') &&
+        !value.contains('\t') &&
+        !value.contains('"')) {
+      return value;
+    }
+    final out = StringBuffer('"');
+    var backslashes = 0;
+    for (final unit in value.codeUnits) {
+      if (unit == 0x5C) {
+        backslashes++;
+        continue;
+      }
+      if (unit == 0x22) {
+        out.write(r'\' * (backslashes * 2 + 1));
+        out.write('"');
+      } else {
+        out.write(r'\' * backslashes);
+        out.writeCharCode(unit);
+      }
+      backslashes = 0;
+    }
+    out.write(r'\' * (backslashes * 2));
+    out.write('"');
+    return out.toString();
+  }
+
+  return [exe, ...args].map(quote).join(' ');
+}
+
+final _duplicateTokenEx = _advapi32.lookupFunction<
+    Int32 Function(IntPtr, Uint32, Pointer<Void>, Int32, Int32,
+        Pointer<IntPtr>),
+    int Function(int, int, Pointer<Void>, int, int, Pointer<IntPtr>)>(
+  'DuplicateTokenEx',
+);
+final _createProcessWithTokenW = _advapi32.lookupFunction<
+    Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Utf16>, Uint32,
+        Pointer<Void>, Pointer<Utf16>, Pointer<Void>, Pointer<Void>),
+    int Function(int, int, Pointer<Utf16>, Pointer<Utf16>, int, Pointer<Void>,
+        Pointer<Utf16>, Pointer<Void>, Pointer<Void>)>(
+  'CreateProcessWithTokenW',
+);
+
+/// 以当前用户的非提权（linked）令牌启动程序（INS-52）：完成页从提权
+/// 向导直接 Process.start 会让主应用/notepad/control 继承管理员令牌，
+/// 主应用以管理员身份写配置、扫插件，污染用户数据属主。
+///
+/// 首选 TokenLinkedToken + CreateProcessWithTokenW 真降权；失败时退到
+/// explorer.exe 代理（请求已在运行的 shell 以其自身中等完整性启动）。
+/// 两条都失败返回 false，调用方不得退回提权直启。
+bool launchUnelevated(
+  String exe,
+  List<String> args, {
+  String? workingDirectory,
+}) {
+  if (!Platform.isWindows) return false;
+  if (!isElevated()) {
+    return _shellOpen(exe, args, workingDirectory: workingDirectory);
+  }
+  if (sizeOf<IntPtr>() == 8 && _launchWithLinkedToken(exe, args, workingDirectory)) {
+    return true;
+  }
+  // explorer 代理：参数即目标命令行；shell 进程以中等完整性代为启动。
+  final op = 'open'.toNativeUtf16();
+  final file = systemToolPath('explorer').toNativeUtf16();
+  final params = windowsCommandLine(exe, args).toNativeUtf16();
+  try {
+    return ShellExecute(0, op, file, params, nullptr, 1) > 32;
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(params);
+  }
+}
+
+bool _shellOpen(String exe, List<String> args, {String? workingDirectory}) {
+  final op = 'open'.toNativeUtf16();
+  final file = exe.toNativeUtf16();
+  final params = args.map((a) => windowsCommandLine(a, const [])).join(' ');
+  final paramsPtr = params.toNativeUtf16();
+  final dirPtr = workingDirectory?.toNativeUtf16();
+  try {
+    return ShellExecute(0, op, file, paramsPtr, dirPtr ?? nullptr.cast<Utf16>(), 1) > 32;
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(paramsPtr);
+    if (dirPtr != null) calloc.free(dirPtr);
+  }
+}
+
+bool _launchWithLinkedToken(
+  String exe,
+  List<String> args,
+  String? workingDirectory,
+) {
+  const tokenQuery = 0x0008;
+  const tokenDuplicate = 0x0002;
+  const tokenLinkedToken = 19;
+  const tokenAllAccess = 0x000F01FF;
+  const securityImpersonation = 2;
+  const tokenPrimary = 1;
+  final token = calloc<IntPtr>();
+  final linked = calloc<IntPtr>();
+  final primary = calloc<IntPtr>();
+  final len = calloc<Uint32>();
+  // STARTUPINFOW（x64/ARM64 为 104 字节）与 PROCESS_INFORMATION（24 字节）
+  // 只需零初始化 + cb；句柄回读后立即关闭，子进程独立存活。
+  final startupInfo = calloc<Uint8>(104);
+  final processInfo = calloc<Uint8>(24);
+  Pointer<Utf16>? exePtr;
+  Pointer<Utf16>? cmdPtr;
+  Pointer<Utf16>? dirPtr;
+  var openedToken = 0;
+  var linkedToken = 0;
+  var primaryToken = 0;
+  try {
+    if (OpenProcessToken(
+          GetCurrentProcess(),
+          tokenQuery | tokenDuplicate,
+          token,
+        ) ==
+        0) {
+      return false;
+    }
+    openedToken = token.value;
+    if (GetTokenInformation(
+          openedToken,
+          tokenLinkedToken,
+          linked,
+          sizeOf<IntPtr>(),
+          len,
+        ) ==
+        0) {
+      return false;
+    }
+    linkedToken = linked.value;
+    if (_duplicateTokenEx(
+          linkedToken,
+          tokenAllAccess,
+          nullptr,
+          securityImpersonation,
+          tokenPrimary,
+          primary,
+        ) ==
+        0) {
+      return false;
+    }
+    primaryToken = primary.value;
+    startupInfo.cast<Uint32>().value = 104; // STARTUPINFOW.cb
+    exePtr = exe.toNativeUtf16();
+    final cmdLine = windowsCommandLine(exe, args);
+    cmdPtr = calloc<Uint16>(cmdLine.length + 1).cast<Utf16>();
+    for (var i = 0; i < cmdLine.length; i++) {
+      cmdPtr.cast<Uint16>()[i] = cmdLine.codeUnitAt(i);
+    }
+    dirPtr = workingDirectory?.toNativeUtf16();
+    final ok = _createProcessWithTokenW(
+      primaryToken,
+      0,
+      exePtr,
+      cmdPtr,
+      0,
+      nullptr,
+      dirPtr ?? nullptr.cast<Utf16>(),
+      startupInfo.cast(),
+      processInfo.cast(),
+    );
+    if (ok == 0) return false;
+    final hProcess = processInfo.cast<IntPtr>()[0];
+    final hThread = processInfo.cast<IntPtr>()[1];
+    if (hThread != 0) CloseHandle(hThread);
+    if (hProcess != 0) CloseHandle(hProcess);
+    return true;
+  } finally {
+    if (primaryToken != 0) CloseHandle(primaryToken);
+    if (linkedToken != 0) CloseHandle(linkedToken);
+    if (openedToken != 0) CloseHandle(openedToken);
+    if (exePtr != null) calloc.free(exePtr);
+    if (cmdPtr != null) calloc.free(cmdPtr);
+    if (dirPtr != null) calloc.free(dirPtr);
+    calloc.free(processInfo);
+    calloc.free(startupInfo);
+    calloc.free(len);
+    calloc.free(primary);
+    calloc.free(linked);
+    calloc.free(token);
   }
 }
 
@@ -291,6 +508,47 @@ ProtectedDirectoryAttributes inspectProtectedDirectory(String path) {
   }
 }
 
+/// REG_EXPAND_SZ 值包装（INS-57）：快照写回须保持原类型，
+/// 裸 String 一律按 REG_SZ 写会把 %ProgramFiles% 类值改错类型。
+class RegExpandStringValue {
+  const RegExpandStringValue(this.value);
+  final String value;
+  @override
+  bool operator ==(Object other) =>
+      other is RegExpandStringValue && other.value == value;
+  @override
+  int get hashCode => value.hashCode;
+  @override
+  String toString() => value;
+}
+
+/// REG_QWORD 值包装（INS-57）：裸 int 按 REG_DWORD 写，超 32 位截断。
+class RegQwordValue {
+  const RegQwordValue(this.value);
+  final int value;
+  @override
+  bool operator ==(Object other) =>
+      other is RegQwordValue && other.value == value;
+  @override
+  int get hashCode => value.hashCode;
+  @override
+  String toString() => '$value';
+}
+
+/// reg query 解析出的带类型值：[type] 为 REG_* 名，[rawValue] 为
+/// 输出原文（DWORD 为 0x 十六进制），[value] 为可直接写回的
+/// Dart 值（String / int / [RegExpandStringValue] / [RegQwordValue]）。
+class TypedRegValue {
+  const TypedRegValue({
+    required this.type,
+    required this.rawValue,
+    required this.value,
+  });
+  final String type;
+  final String rawValue;
+  final Object value;
+}
+
 /// 删除某键下的一个值（键不存在/值不存在视为成功）。
 bool registryDeleteValue(int hive, String subKey, String valueName) {
   final keyPtr = calloc<IntPtr>();
@@ -346,6 +604,30 @@ bool registryWriteValues(int hive, String subKey, Map<String, Object> values) {
           );
           calloc.free(data);
           ok = ok && rc2 == 0;
+        } else if (value is RegExpandStringValue) {
+          final data = value.value.toNativeUtf16();
+          final rc2 = RegSetValueEx(
+            hKey,
+            namePtr,
+            0,
+            _regExpandSz,
+            data.cast<Uint8>(),
+            (value.value.length + 1) * 2,
+          );
+          calloc.free(data);
+          ok = ok && rc2 == 0;
+        } else if (value is RegQwordValue) {
+          final data = calloc<Uint64>()..value = value.value;
+          final rc2 = RegSetValueEx(
+            hKey,
+            namePtr,
+            0,
+            _regQword,
+            data.cast<Uint8>(),
+            8,
+          );
+          calloc.free(data);
+          ok = ok && rc2 == 0;
         } else if (value is int) {
           final data = calloc<Uint32>()..value = value;
           final rc2 = RegSetValueEx(
@@ -358,6 +640,8 @@ bool registryWriteValues(int hive, String subKey, Map<String, Object> values) {
           );
           calloc.free(data);
           ok = ok && rc2 == 0;
+        } else {
+          ok = false; // 未知值类型不静默跳过（INS-58 标记可信度）
         }
       } finally {
         calloc.free(namePtr);
@@ -389,11 +673,47 @@ bool registryDeleteTree(int hive, String subKey) {
 /// -WindowStyle Hidden，双重保证不出现任何窗口。
 bool spawnHiddenCleanup(String scriptPath) {
   final op = 'open'.toNativeUtf16();
-  final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
-  final exe = '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-  final file = exe.toNativeUtf16();
+  final file = systemToolPath('powershell').toNativeUtf16();
   final params =
-      '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$scriptPath"'
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass '
+              '-WindowStyle Hidden -File "$scriptPath"'
+          .toNativeUtf16();
+  try {
+    final rc = ShellExecute(0, op, file, params, nullptr, 0 /* SW_HIDE */);
+    return rc > 32;
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(params);
+  }
+}
+
+/// 清理脚本的 -EncodedCommand 参数（纯函数，可单测；INS-59）：
+/// 脚本正文经 UTF-16LE + Base64 走命令行，不落盘——提权且无受保护
+/// session 时也不必把脚本写进用户可写的 %TEMP% 再以管理员执行
+/// （可被同用户进程在启动前改写）。Base64 字符集无引号/空格，
+/// 参数拼接安全。
+String cleanupEncodedCommand(String script) {
+  final bytes = <int>[];
+  for (final unit in script.codeUnits) {
+    bytes.add(unit & 0xFF);
+    bytes.add((unit >> 8) & 0xFF);
+  }
+  return base64Encode(bytes);
+}
+
+/// 编码后命令行是否在 CreateProcess 上限内留有余量（纯函数）。
+bool cleanupFitsEncodedCommand(String script) =>
+    cleanupEncodedCommand(script).length <= 24000;
+
+/// 以 -EncodedCommand 隐藏启动清理脚本正文（不落盘，见上）。
+bool spawnHiddenCleanupScript(String script) {
+  final op = 'open'.toNativeUtf16();
+  final file = systemToolPath('powershell').toNativeUtf16();
+  final params =
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass '
+              '-WindowStyle Hidden -EncodedCommand '
+              '${cleanupEncodedCommand(script)}'
           .toNativeUtf16();
   try {
     final rc = ShellExecute(0, op, file, params, nullptr, 0 /* SW_HIDE */);
@@ -436,8 +756,7 @@ bool relaunchElevated(String exe, String parameters) {
 ///    表现为安装进度永远停滞。子进程退出即释放，且 Process.run 是异步的。
 /// 返回 regsvr32 退出码（0 = 成功）。
 Future<int> registerAsioDll(String dllPath, {required bool register}) async {
-  final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
-  final exe = '$root\\System32\\regsvr32.exe';
+  final exe = systemToolPath('regsvr32');
   final r = await Process.run(exe, ['/s', if (!register) '/u', dllPath]);
   return r.exitCode;
 }
@@ -496,46 +815,71 @@ typedef ProcessPathEnumerator = Map<int, String> Function();
 ///
 /// 只返回能成功解析出路径的进程；拿不到路径的一律不列入，交给
 /// [ownedProcessPids] 按路径核对，保持「绝不按名字误杀」的安全契约。
+/// EnumProcesses 缓冲扩容判定（纯函数，可单测；INS-53）：
+/// [neededBytes] 为 API 回报的所需字节数。缓冲恰好装满时无法区分
+/// 「正好这么多」与「已被截断」，故 needed >= 容量即扩容重试，
+/// 直到 count < 容量。返回新容量（PID 数），无需扩容返回 null；
+/// 超过硬顶返回 null 并由调用方按已有结果收尾（防异常回报死循环）。
+int? nextProcessBufferCapacity(int capacity, int neededBytes) {
+  const maxCapacity = 1 << 20;
+  if (neededBytes < capacity * sizeOf<Uint32>()) return null;
+  if (capacity >= maxCapacity) return null;
+  final neededCount = neededBytes ~/ sizeOf<Uint32>() + 1024;
+  final grown = capacity * 2 > neededCount ? capacity * 2 : neededCount;
+  return grown > maxCapacity ? maxCapacity : grown;
+}
+
 Map<int, String> nativeProcessPaths() {
   const queryLimitedInformation = 0x1000;
   const maxPath = 32767;
   final result = <int, String>{};
-  final pids = calloc<Uint32>(4096);
-  final needed = calloc<Uint32>();
-  try {
-    if (EnumProcesses(pids, 4096 * sizeOf<Uint32>(), needed) == 0) {
-      return result;
-    }
-    final count = math.min(needed.value ~/ sizeOf<Uint32>(), 4096);
-    final nameBuffer = calloc<Uint16>(maxPath).cast<Utf16>();
-    final nameSize = calloc<Uint32>();
+  var capacity = 4096;
+  // INS-53：固定 4096 缓冲在进程数超限时静默截断，守卫进程落在
+  // 截断区则 guardedPids 返回空、覆盖安装撞占用且无提示。按
+  // lpcbNeeded 扩容重试，直到回报 count < 容量才采信结果。
+  while (true) {
+    final pids = calloc<Uint32>(capacity);
+    final needed = calloc<Uint32>();
     try {
-      for (var i = 0; i < count; ++i) {
-        final pid = pids[i];
-        if (pid == 0 || pid <= 4 || pid == currentPid) continue;
-        final handle =
-            OpenProcess(queryLimitedInformation, 0, pid);
-        if (handle == 0) continue;
-        try {
-          nameSize.value = maxPath;
-          if (QueryFullProcessImageName(handle, 0, nameBuffer, nameSize) == 0) {
-            continue;
-          }
-          final path = nameBuffer.toDartString();
-          if (path.isNotEmpty) result[pid] = path;
-        } finally {
-          CloseHandle(handle);
-        }
+      if (EnumProcesses(pids, capacity * sizeOf<Uint32>(), needed) == 0) {
+        return result;
       }
+      final grown = nextProcessBufferCapacity(capacity, needed.value);
+      if (grown != null) {
+        capacity = grown;
+        continue;
+      }
+      final count = math.min(needed.value ~/ sizeOf<Uint32>(), capacity);
+      final nameBuffer = calloc<Uint16>(maxPath).cast<Utf16>();
+      final nameSize = calloc<Uint32>();
+      try {
+        for (var i = 0; i < count; ++i) {
+          final pid = pids[i];
+          if (pid == 0 || pid <= 4 || pid == currentPid) continue;
+          final handle = OpenProcess(queryLimitedInformation, 0, pid);
+          if (handle == 0) continue;
+          try {
+            nameSize.value = maxPath;
+            if (QueryFullProcessImageName(handle, 0, nameBuffer, nameSize) ==
+                0) {
+              continue;
+            }
+            final path = nameBuffer.toDartString();
+            if (path.isNotEmpty) result[pid] = path;
+          } finally {
+            CloseHandle(handle);
+          }
+        }
+      } finally {
+        calloc.free(nameBuffer);
+        calloc.free(nameSize);
+      }
+      return result;
     } finally {
-      calloc.free(nameBuffer);
-      calloc.free(nameSize);
+      calloc.free(pids);
+      calloc.free(needed);
     }
-  } finally {
-    calloc.free(pids);
-    calloc.free(needed);
   }
-  return result;
 }
 
 int get currentPid => pid;
@@ -562,7 +906,7 @@ Future<void> closeGuardedProcesses({required String? installDir}) async {
   final pids = await guardedPids(installDir: installDir);
   if (pids.isEmpty) return;
   for (final id in pids) {
-    await Process.run('taskkill', ['/PID', '$id']);
+    await Process.run(systemToolPath('taskkill'), ['/PID', '$id']);
   }
   // 固定等待后再查一次即可，避免每轮轮询都启动一个 PowerShell 进程
   // （原实现最多 8 次 CIM 查询，既慢又推高内存）。
@@ -570,7 +914,7 @@ Future<void> closeGuardedProcesses({required String? installDir}) async {
   // 强杀前重新核对路径：等待期间 PID 可能已被其它进程复用。
   final still = await guardedPids(installDir: installDir);
   for (final id in still) {
-    await Process.run('taskkill', ['/F', '/PID', '$id']);
+    await Process.run(systemToolPath('taskkill'), ['/F', '/PID', '$id']);
   }
   await Future<void>.delayed(const Duration(milliseconds: 300));
 }
@@ -579,27 +923,81 @@ Future<void> closeGuardedProcesses({required String? installDir}) async {
 ///
 /// 形如 `    InstallDir    REG_SZ    C:\Program Files\AuraDSP`；
 /// 值内可能含空格（Program Files），所以用正则而非 split。
-Map<String, String> parseRegQuery(String output) {
-  final result = <String, String>{};
+Map<String, String> parseRegQuery(String output) => {
+  for (final e in parseRegQueryTyped(output).entries) e.key: e.value.rawValue,
+};
+
+/// 解析 `reg query` 输出为 名称→带类型值（纯函数，可单测；INS-57）。
+/// REG_DWORD/QWORD 的输出是 0x 十六进制，须按十六进制解析——旧
+/// 实现丢类型、写回时按十进制 tryParse 得 null 回退字符串，
+/// EstimatedSize/NoModify/NoRepair 与 REG_EXPAND_SZ 被静默改成
+/// REG_SZ。解析失败的数值保留原文字符串，不臆测。
+Map<String, TypedRegValue> parseRegQueryTyped(String output) {
+  final result = <String, TypedRegValue>{};
   final re = RegExp(
-    r'^\s*(\S+)\s+REG_(?:SZ|EXPAND_SZ|DWORD|QWORD)\s+(.+?)\s*$',
+    r'^\s*(\S+)\s+(REG_(?:SZ|EXPAND_SZ|DWORD|QWORD))\s+(.+?)\s*$',
     multiLine: true,
   );
   for (final m in re.allMatches(output)) {
-    result[m.group(1)!] = m.group(2)!.trim();
+    final name = m.group(1)!;
+    final type = m.group(2)!;
+    final raw = m.group(3)!.trim();
+    final Object value = switch (type) {
+      'REG_DWORD' => _parseRegInteger(raw) ?? raw,
+      'REG_QWORD' => () {
+        final parsed = _parseRegInteger(raw);
+        return parsed == null ? raw : RegQwordValue(parsed);
+      }(),
+      'REG_EXPAND_SZ' => RegExpandStringValue(raw),
+      _ => raw,
+    };
+    result[name] = TypedRegValue(type: type, rawValue: raw, value: value);
   }
   return result;
 }
+
+/// reg query 数值原文 → int：0x 前缀按十六进制，无前缀按十进制。
+int? _parseRegInteger(String raw) {
+  final v = raw.trim();
+  if (v.toLowerCase().startsWith('0x')) {
+    return int.tryParse(v.substring(2), radix: 16);
+  }
+  return int.tryParse(v);
+}
+
+/// 带类型快照 → 可写回的注册表值表（纯函数，可单测；INS-57）。
+Map<String, Object> restoreTypedRegValues(
+  Map<String, TypedRegValue> snapshot,
+) => {for (final e in snapshot.entries) e.key: e.value.value};
 
 /// 只读查询注册表键下的值；键不存在或 reg 失败时返回空表。
 /// 用系统 `reg.exe` 而非未核实的 FFI 绑定，保证跨 Windows 版本可读。
 Future<Map<String, String>> registryReadValues(int hive, String subKey) async {
   final hiveName = hive == kHkeyLocalMachine ? 'HKLM' : 'HKCU';
   try {
-    final r = await Process.run('reg', ['query', '$hiveName\\$subKey']);
+    final r = await Process.run(systemToolPath('reg'), ['query', '$hiveName\\$subKey']);
     if (r.exitCode != 0) return <String, String>{};
     return parseRegQuery(r.stdout.toString());
   } catch (_) {
     return <String, String>{};
+  }
+}
+
+/// 只读查询注册表键下的带类型值（快照写回用，INS-57）；
+/// 键不存在或 reg 失败时返回空表。
+Future<Map<String, TypedRegValue>> registryReadTypedValues(
+  int hive,
+  String subKey,
+) async {
+  final hiveName = hive == kHkeyLocalMachine ? 'HKLM' : 'HKCU';
+  try {
+    final r = await Process.run(systemToolPath('reg'), [
+      'query',
+      '$hiveName\\$subKey',
+    ]);
+    if (r.exitCode != 0) return <String, TypedRegValue>{};
+    return parseRegQueryTyped(r.stdout.toString());
+  } catch (_) {
+    return <String, TypedRegValue>{};
   }
 }
