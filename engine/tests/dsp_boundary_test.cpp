@@ -10,7 +10,13 @@
 #include <fstream>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 extern "C" void VTInit(VacuumTube* tube, double fs);
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
@@ -792,10 +798,28 @@ bool write_float_wav(const char* path, int sample_rate, int frames) {
 }
 
 void test_convolver_alloc_failure() {
-    const char* ir48 = "conv_alloc_ir48.wav";
-    const char* ir44 = "conv_alloc_ir44.wav";
-    Check(write_float_wav(ir48, 48000, 128), "write 48k IR fixture");
-    Check(write_float_wav(ir44, 44100, 128), "write 44.1k IR fixture");
+    /* PLT-07: fixture names carry the pid so parallel ctest runs (or a
+     * stale file from a crashed run) cannot collide in the CWD. */
+#if defined(_WIN32)
+    const long pid = (long)_getpid();
+#else
+    const long pid = (long)getpid();
+#endif
+    const std::string ir48_name =
+        "conv_alloc_ir48_" + std::to_string(pid) + ".wav";
+    const std::string ir44_name =
+        "conv_alloc_ir44_" + std::to_string(pid) + ".wav";
+    const char* ir48 = ir48_name.c_str();
+    const char* ir44 = ir44_name.c_str();
+    const bool wrote48 = write_float_wav(ir48, 48000, 128);
+    const bool wrote44 = write_float_wav(ir44, 44100, 128);
+    Check(wrote48, "write 48k IR fixture");
+    Check(wrote44, "write 44.1k IR fixture");
+    if (!wrote48 || !wrote44) {
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
 
     auto set_i = [](auradsp_handle h, const char* id, int v) {
         return auradsp_set_param(h, id, &v, 4);
@@ -835,12 +859,26 @@ void test_convolver_alloc_failure() {
     /* Reference: fresh engine, IR loaded, fixed impulse sequence. */
     auradsp_handle ref = load_and_enable(ir48);
     Check(ref != nullptr, "create reference engine");
-    Check(get_i(ref, "convolver.ready") == 1, "reference IR ready");
+    /* PLT-07: bail out cleanly instead of dereferencing a null handle /
+     * empty ref_out and masking the real failure with a crash. */
+    if (!ref) {
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
+    const bool ref_ready = get_i(ref, "convolver.ready") == 1;
+    Check(ref_ready, "reference IR ready");
     Check(get_i(ref, "convolver.ir.frames") == 128, "reference IR frames");
+    if (!ref_ready) {
+        auradsp_destroy(ref);
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
     std::vector<float> ref_out;
-    if (ref) run_sequence(ref, ref_out);
+    run_sequence(ref, ref_out);
     double tail = 0.0;
-    for (size_t i = 2; i < (size_t)kBlock * 2; ++i)
+    for (size_t i = 2; i < ref_out.size() && i < (size_t)kBlock * 2; ++i)
         tail += (double)ref_out[i] * ref_out[i];
     Check(tail > 1e-4, "convolver tail present (IR echo audible)");
 
@@ -955,7 +993,13 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
-    else failures += RunLiveProgBoundary();
+    else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
+    else {
+        /* PLT-06: unknown mode must fail loudly, not silently run the
+         * default case (a typo'd CTest mode name used to pass green). */
+        std::fprintf(stderr, "unknown mode: %s\n", mode);
+        return 2;
+    }
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");
     return 0;
