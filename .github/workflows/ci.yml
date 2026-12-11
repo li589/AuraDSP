@@ -316,10 +316,17 @@ jobs:
         with:
           name: libauradsp_engine-windows
           path: core/desktop/windows/out/Release
+      # windows-latest 新镜像不再带 unzip，flutter-action 解压 SDK
+      # 直接 127 退出（2026-12-12 两连红定罪）；先装 unzip 再装
+      # Flutter，并开 cache 与 windows-installer 同口径。
+      - name: Install unzip (flutter-action prerequisite)
+        shell: pwsh
+        run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.47.9'
+          cache: true
       - name: Pub get
         working-directory: app/auradsp_app
         run: flutter pub get
