@@ -861,6 +861,12 @@ void main() {
     test('原生进程枚举可运行且不把同名外部进程算进安装目录', () {
       final paths = nativeProcessPaths();
       expect(paths, isA<Map<int, String>>());
+      // INS-83：恒空表不得假绿——Windows 上枚举必须非空且含
+      // 本进程（flutter_tester）自身路径。
+      if (Platform.isWindows) {
+        expect(paths, isNotEmpty);
+        expect(paths.keys, contains(pid));
+      }
       // 每个返回的 PID 都必须有非空路径；拿不到路径的进程不得进入结果。
       for (final entry in paths.entries) {
         expect(entry.key, greaterThan(4));
@@ -1086,7 +1092,7 @@ void main() {
     });
 
     test('INS-9：已有 exe 只读（被锁/不可写）时覆盖预检必须失败', () async {
-      if (!Platform.isWindows) return; // 只读属性语义为 Windows 口径
+      // INS-83：非 Windows 记 SKIP 而非 PASS（只读属性为 Windows 口径）
       final temp = await Directory.systemTemp.createTemp('auradsp-ins9-');
       try {
         final exe = File('${temp.path}/auradsp_app.exe')
@@ -1108,7 +1114,7 @@ void main() {
       } finally {
         await temp.delete(recursive: true);
       }
-    });
+    }, skip: Platform.isWindows ? false : '只读属性语义为 Windows 口径');
 
     test('读取失败发生在写入探针之前', () async {
       final inspector = _FakeTargetInspector()
