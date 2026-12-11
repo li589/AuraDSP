@@ -169,7 +169,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
 
   // 编译与应用互锁状态
   bool _compiling = false;
-  int _lastApplyMs = 0;
+  String? _pendingCompileCode;
   Timer? _compileFallback;
   String _lastCompiledCode = '';
   bool _isCodeDirty = true; // 初始未编译前，置为 dirty，要求先点编译
@@ -321,6 +321,13 @@ class _LiveprogPageState extends State<LiveprogPage> {
       if (mounted) {
         setState(() {
           _compiling = false;
+          // APP2-18: 成功回执才清 dirty；失败保持未编译口径。
+          if (_tStatus == 1 && _tError == null &&
+              _pendingCompileCode != null) {
+            _lastCompiledCode = _pendingCompileCode!;
+          }
+          _pendingCompileCode = null;
+          _isCodeDirty = _code.text != _lastCompiledCode;
           _updateErrorLines();
         });
       }
@@ -575,14 +582,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
     }
 
     if (_compiling) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastApplyMs < 500) return;
-    _lastApplyMs = now;
 
     setState(() {
       _compiling = true;
-      _lastCompiledCode = text;
-      _isCodeDirty = false;
+      _pendingCompileCode = text;
     });
 
     try {
@@ -593,6 +596,16 @@ class _LiveprogPageState extends State<LiveprogPage> {
       }
     } catch (e, st) {
       swallow(e, st);
+      _compileFallback?.cancel();
+      if (mounted) {
+        setState(() {
+          _compiling = false;
+          _pendingCompileCode = null;
+        });
+        widget.model.postNotice(l10nOf(context).errIoFailed,
+            level: NoticeLevel.error);
+      }
+      return;
     }
 
     _compileFallback?.cancel();

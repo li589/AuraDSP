@@ -758,7 +758,12 @@ class _ActivePluginHero extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(active.name, style: sectionOf(p)),
+                          Flexible(
+                            child: Text(active.name,
+                                style: sectionOf(p),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                          ),
                           const SizedBox(width: AuraSpace.sm),
                           if (active.version.isNotEmpty)
                             Container(
@@ -786,6 +791,8 @@ class _ActivePluginHero extends StatelessWidget {
                             : (active.category.isNotEmpty
                                   ? active.category
                                   : "Fx"),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: captionOf(p, color: p.textDim),
                       ),
                       const SizedBox(height: 6),
