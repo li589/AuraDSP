@@ -276,24 +276,44 @@ const bool is_ddc = !strcmp(component, "ddc");
             return -1;
     }
 
-    const double fs = (sample_rate > 8000.0) ? sample_rate : 48000.0;
-    auradsp_handle probe = auradsp_create((float)fs, kProbeBlock);
-    if (!probe) return -2;
-    probe_apply_topology(probe, channels, mode, binaural);
+    /* ENG-15: round into auradsp_create's integer domain (device
+     * clocks reporting 44100.5 used to fail create and return -2);
+     * above the 192 kHz engine ceiling is an explicit -2 rather than
+     * a silent clamp that would misreport sample counts. Unspecified
+     * (<=8000 / NaN) keeps the historical 48 kHz fallback. */
+    double fs = 48000.0;
+    if (sample_rate > 8000.0) {
+        fs = floor(sample_rate + 0.5);
+        if (fs > 192000.0) return -2;
+    }
+    /* ENG-15: baseline and target passes each get a fresh handle.
+     * Sharing one handle let DSP state (reverb tail, limiter/gate
+     * envelopes, DC blockers) from the baseline noise burst bleed
+     * into the target pass and pollute the energy comparison. */
+    auto make_probe = [&]() -> auradsp_handle {
+        auradsp_handle p = auradsp_create((float)fs, kProbeBlock);
+        if (p) probe_apply_topology(p, channels, mode, binaural);
+        return p;
+    };
     /* ADR-006：延迟档已移除，探针无需再预设档位（原先下发 mode.latency=2）。 */
 
     /* 基线：全关，量出链自身的零点偏移与能量。
      * T14（2026-12-06 五域审查）：基线必须保持 spatial 关闭。修复前在
      * probe_isolate 之后又调了一次 probe_apply_topology，把 spatial.enable
      * 重新打开，基线趟与空间音效目标趟配置相同、能量相等，spatial 探针恒返 -3。
-     * 拓扑参数（声道/模式/binaural）已在上面下发过，这里只做全关。 */
+     * 拓扑参数（声道/模式/binaural）已在 make_probe 下发过，这里只做全关。 */
+    auradsp_handle base_probe = make_probe();
+    if (!base_probe) return -2;
     double base_energy = 0.0;
-    probe_isolate(probe, "");
-    const long baseline = probe_first_nonzero(probe, 1e-7f, &base_energy);
+    probe_isolate(base_probe, "");
+    const long baseline = probe_first_nonzero(base_probe, 1e-7f, &base_energy);
+    auradsp_destroy(base_probe);
 
-    /* 目标趟：先下发拓扑（binaural 时把 spatial.binaural 配好），再 isolate
-     * 只开被测组件——顺序反了会把 spatial 重新打开，污染所有非 spatial 的测量。 */
-    probe_apply_topology(probe, channels, mode, binaural);
+    /* 目标趟：新 handle 上先下发拓扑（binaural 时把 spatial.binaural 配好），
+     * 再 isolate 只开被测组件——顺序反了会把 spatial 重新打开，污染所有
+     * 非 spatial 的测量。 */
+    auradsp_handle probe = make_probe();
+    if (!probe) return -2;
     probe_isolate(probe, supported ? component : "", probe_arg);
     if (!supported) {
         /* 带资源探测：先让资源就绪，再打开组件，

@@ -136,18 +136,29 @@ void aura_eel_ram_free(void *base) {
     VirtualFree(base, 0, MEM_RELEASE);
 }
 
-#else /* !_WIN32 —— POSIX 的 calloc/mmap 本身按零页惰性提交 */
+#else /* !_WIN32 —— POSIX: mmap 保留 + madvise 回收（PLT-08） */
 
+#include <sys/mman.h>
+
+/* [PATCHED-AuraDSP P-084 2026-12-12] The old POSIX branch calloc'd
+ * (lazy zero pages, fine) but clear() memset the full 64 MB, which
+ * physically committed every page on first recompile and re-touched
+ * 64 MB on every script load — defeating P-045 on Linux/Android.
+ * mmap(MAP_NORESERVE) reserves without commit; clear() madvise
+ * (MADV_DONTNEED) drops resident pages back to the zero page, which
+ * is exactly the gmem "cleared" semantics, and free() munmaps. */
 void *aura_eel_ram_alloc(void) {
-    return calloc((size_t)NSEEL_RAM_ITEMSPERBLOCK, sizeof(float));
+    void *base = mmap(NULL, AURA_RAM_BYTES, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return base == MAP_FAILED ? NULL : base;
 }
 
 void aura_eel_ram_clear(void *base) {
-    if (base) memset(base, 0, AURA_RAM_BYTES);
+    if (base) (void)madvise(base, AURA_RAM_BYTES, MADV_DONTNEED);
 }
 
 void aura_eel_ram_free(void *base) {
-    free(base);
+    if (base) (void)munmap(base, AURA_RAM_BYTES);
 }
 
 #endif

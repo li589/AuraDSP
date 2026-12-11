@@ -51,6 +51,14 @@ float spatial_itd_samples(float degrees, float sample_rate) {
     return spat_clampf(d, 0.0f, (float)(kItdLen - 1));
 }
 
+float spatial_far_ear_fc(float degrees) {
+    /* ENG-02: degrees in, degrees out. The old inline form divided by
+     * (110 * pi / 180) ~= 1.92, saturating the far-ear lowpass at
+     * 2500 Hz for any source beyond ~1.92 degrees off-axis. */
+    const float ax2 = spat_clampf(fabsf(degrees) / 110.0f, 0.0f, 1.0f);
+    return spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
+}
+
 void spatial_pinna_peak(float degrees, float far_weight,
                         float* frequency, float* gain_db) {
     const float t = spat_clampf((fabsf(degrees) - 75.0f) / 30.0f, 0.0f, 1.0f);
@@ -336,8 +344,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         const float ax = spat_clampf(fabsf(deg) / 90.0f, 0.0f, 1.0f);
         farGain[s] = 1.0f - 0.5f * ax;  // 远端 -6dB
 
-        const float ax2 = spat_clampf(fabsf(deg) / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
-        const float fc = spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
+        const float fc = spatial_far_ear_fc(deg);
         farLpA[s] = 1.0f - expf(-2.0f * kPiF * fc / fs);
     }
 
@@ -535,8 +542,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         itdSamp[c] = spatial_itd_samples(deg, fs);
         const float ax = spat_clampf(fabsf(deg) / 90.0f, 0.0f, 1.0f);
         farGain[c] = 1.0f - 0.5f * ax;
-        const float ax2 = spat_clampf(fabsf(deg) / (110.0f * kPiF / 180.0f), 0.0f, 1.0f);
-        const float fc = spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
+        const float fc = spatial_far_ear_fc(deg);
         farLpA[c] = 1.0f - expf(-2.0f * kPiF * fc / fs);
     }
 

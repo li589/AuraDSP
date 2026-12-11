@@ -9,7 +9,8 @@
  * 本分配器把 64MB 改成「地址空间保留 + 按页惰性提交」：
  *   - Windows：VirtualAlloc(MEM_RESERVE) + PAGE_NOACCESS，首次访问触发 VEH
  *     只提交出错的 64KB 页；脚本只碰前几 KB 时物理内存几乎为零。
- *   - 其他平台：calloc（POSIX 的 calloc/mmap 本来也是惰性零页，无需额外机制）。
+ *   - 其他平台：mmap(MAP_NORESERVE) 保留，清零走 madvise(MADV_DONTNEED)
+ *     整段回收到零页（P-084；旧 calloc+全量 memset 会把 64MB 全部提交）。
  *
  * 语义保持：新提交的页天然为 0；重新编译前的清零只清「已提交前缀」，
  * 未提交部分仍是零，与旧「全量 memset 64MB」等价。
