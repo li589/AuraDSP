@@ -70,6 +70,21 @@ String virtualSinkModuleArgs(int channels) {
   return '$base channels=$ch channel_map=${engineChannelMapArg(ch)}';
 }
 
+/// info 回调 eol 判读（APP1-15）：>0 完成、<0 错误、0 继续。
+/// 旧实现 eol!=0 一律当完成，服务端报错被吞成「空结果」。
+int pulseEolStatus(int eol) => eol > 0 ? 1 : (eol < 0 ? -1 : 0);
+
+/// 虚拟 sink 就绪判据（APP1-16）：模块必须加载成功（idx 非
+/// 0xFFFFFFFF）、sink 存在、且实际宽度与期望一致——旧宽度残留
+/// 不得冒充新宽度已建成。
+bool virtualSinkReady({
+  required int loadedIdx,
+  required bool present,
+  required int actualCh,
+  required int wantCh,
+}) =>
+    loadedIdx != 0xFFFFFFFF && present && actualCh == wantCh;
+
 /* ---------------- pa_context FFI ---------------- */
 
 // pa_context_state: 0 UNCONNECTED 1 CONNECTING 2 AUTHORIZING
@@ -121,6 +136,7 @@ typedef _ContextGetModuleInfoListNative = Pointer<Void> Function(
     Pointer<Void>);
 typedef _OperationGetStateNative = Int32 Function(Pointer<Void>);
 typedef _OperationUnrefNative = Void Function(Pointer<Void>);
+typedef _OperationCancelNative = Void Function(Pointer<Void>);
 typedef _ContextDisconnectNative = Void Function(Pointer<Void>);
 typedef _ContextUnrefNative = Void Function(Pointer<Void>);
 typedef _StrerrorNative = Pointer<Utf8> Function(Int32);
@@ -188,6 +204,8 @@ class _PulseMainLib {
   late final operationUnref =
       _lib.lookupFunction<_OperationUnrefNative, void Function(Pointer<Void>)>(
           'pa_operation_unref');
+  late final operationCancel = _lib.lookupFunction<_OperationCancelNative,
+      void Function(Pointer<Void>)>('pa_operation_cancel');
   late final contextDisconnect = _lib.lookupFunction<_ContextDisconnectNative,
       void Function(Pointer<Void>)>('pa_context_disconnect');
   late final contextUnref =
@@ -269,21 +287,56 @@ class _Session {
     }
   }
 
-  /// 跑一个异步 operation 直到完成/失败；[pump] 在每次 iterate 后被调。
-  void runOperation(Pointer<Void> op, bool Function() isDone,
+  bool _poisoned = false;
+
+  /// 跑一个异步 operation 直到完成/失败。[status] 返回 0=未完、
+  /// 1=完成、负=回调报错（eol<0）。
+  ///
+  /// APP1-15：超时/取消后必须先 cancel 并排空回调再返回——调用方
+  /// finally 立即关 NativeCallable 并 free doneCell，旧实现只
+  /// unref 不等回调，后续 iterate/disconnect 投递旧回调即写已
+  /// 释放内存。排空仍不落定则毒化会话：后续 operation 直接抛，
+  /// close 只 disconnect 不再 iterate，回调永不投递。
+  void runOperation(Pointer<Void> op, int Function() status,
       {Duration timeout = const Duration(seconds: 5)}) {
     if (op == nullptr) {
       throw StateError(
           'pa operation rejected: ${lib.errorText(lib.contextErrno(_context))}');
     }
+    if (_poisoned) {
+      lib.operationCancel(op);
+      lib.operationUnref(op);
+      throw StateError('pa session poisoned by earlier operation timeout');
+    }
     final deadline = DateTime.now().add(timeout);
     try {
-      while (!isDone()) {
+      while (status() == 0) {
         if (lib.operationGetState(op) != 0 /* RUNNING */) break;
         if (DateTime.now().isAfter(deadline)) {
+          lib.operationCancel(op);
+          // 排空：继续 iterate 直到 operation 落定或回调到达，
+          // 上界 2s；落定前绝不返回（回调资源在调用方手里）。
+          final drainDeadline =
+              DateTime.now().add(const Duration(seconds: 2));
+          while (status() == 0 &&
+              lib.operationGetState(op) == 0 &&
+              DateTime.now().isBefore(drainDeadline)) {
+            lib.mainloopIterate(_mainloop, 1, nullptr);
+          }
+          if (status() == 0 && lib.operationGetState(op) == 0) {
+            _poisoned = true;
+          }
           throw StateError('pa operation timeout');
         }
         lib.mainloopIterate(_mainloop, 1, nullptr);
+      }
+      if (status() < 0) {
+        throw StateError(
+            'pa operation error: ${lib.errorText(lib.contextErrno(_context))}');
+      }
+      if (status() == 0) {
+        // operation 已落定但完成回调未到（被取消）：不许当成功。
+        throw StateError('pa operation cancelled before completion');
       }
     } finally {
       lib.operationUnref(op);
@@ -333,7 +386,7 @@ class PulseContextService {
     final cb = NativeCallable<_InfoCbNative>.isolateLocal(
         (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
       if (eol != 0) {
-        doneCell.value = 1;
+        doneCell.value = pulseEolStatus(eol);
         return;
       }
       if (info != nullptr) {
@@ -356,7 +409,7 @@ class PulseContextService {
               session.context, cb.nativeFunction, nullptr)
           : _lib.contextGetSourceInfoList(
               session.context, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
     } finally {
       cb.close();
       malloc.free(doneCell);
@@ -385,7 +438,7 @@ class PulseContextService {
     final cb = NativeCallable<_InfoCbNative>.isolateLocal(
         (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
       if (eol != 0) {
-        doneCell.value = 1;
+        doneCell.value = pulseEolStatus(eol);
         return;
       }
       if (info == nullptr) return;
@@ -413,7 +466,7 @@ class PulseContextService {
     try {
       final op = _lib.contextGetSinkInfoList(
           session.context, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
     } finally {
       cb.close();
       malloc.free(doneCell);
@@ -448,7 +501,7 @@ class PulseContextService {
     final cb = NativeCallable<_InfoCbNative>.isolateLocal(
         (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
       if (eol != 0) {
-        doneCell.value = 1;
+        doneCell.value = pulseEolStatus(eol);
         return;
       }
       if (info == nullptr) return;
@@ -469,7 +522,7 @@ class PulseContextService {
     try {
       final op = _lib.contextGetSinkInfoList(
           session.context, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
     } finally {
       cb.close();
       malloc.free(doneCell);
@@ -557,7 +610,7 @@ class PulseContextService {
     try {
       final op =
           _lib.contextGetServerInfo(session.context, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
     } finally {
       cb.close();
       malloc.free(doneCell);
@@ -595,7 +648,7 @@ class PulseContextService {
     final cb = NativeCallable<_InfoCbNative>.isolateLocal(
         (Pointer<Void> ctx, Pointer<Void> info, int eol, Pointer<Void> ud) {
       if (eol != 0) {
-        doneCell.value = 1;
+        doneCell.value = pulseEolStatus(eol);
         return;
       }
       if (info != nullptr) {
@@ -618,7 +671,7 @@ class PulseContextService {
     try {
       final op = _lib.contextGetModuleInfoList(
           session.context, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
     } finally {
       cb.close();
       malloc.free(doneCell);
@@ -638,7 +691,7 @@ class PulseContextService {
     try {
       final op = _lib.contextUnloadModule(
           session.context, idx, cb.nativeFunction, nullptr);
-      session.runOperation(op, () => doneCell.value == 1);
+      session.runOperation(op, () => doneCell.value);
       final ok = successCell.value != 0;
       dbgLog('PULSE unload-module idx=$idx ok=$ok');
       return ok;
@@ -664,14 +717,24 @@ class PulseContextService {
           toUnload.add(_lastLoadedVirtualModuleIdx!);
         }
         toUnload.addAll(_collectResidualModuleIndices(session));
+        var allOk = true;
         if (toUnload.isNotEmpty) {
           dbgLog('PULSE unloading virtual sink module(s): $toUnload');
           for (final idx in toUnload) {
-            _unloadModule(session, idx);
+            if (!_unloadModule(session, idx)) allOk = false;
           }
         }
-        _lastLoadedVirtualModuleIdx = null;
-        _virtualSinkChannels = 0;
+        // APP1-16：卸载失败仍清索引/宽度会让后续 ensure 误判
+        // 无残留；核验 sink 确实消失才清记账。
+        final stillPresent =
+            _collectNames(session, sinks: true).contains(virtualSinkName);
+        if (allOk && !stillPresent) {
+          _lastLoadedVirtualModuleIdx = null;
+          _virtualSinkChannels = 0;
+        } else {
+          dbgLog('PULSE unload virtual sink incomplete '
+              '(allOk=$allOk stillPresent=$stillPresent); keeping records');
+        }
       } finally {
         session.close();
       }
@@ -701,10 +764,20 @@ class PulseContextService {
         if (_lastLoadedVirtualModuleIdx != null) {
           toUnload.add(_lastLoadedVirtualModuleIdx!);
         }
+        var unloadOk = true;
         for (final idx in toUnload) {
-          _unloadModule(session, idx);
+          if (!_unloadModule(session, idx)) unloadOk = false;
         }
         _lastLoadedVirtualModuleIdx = null;
+        // APP1-16：残留卸不掉时旧宽度 sink 还在，继续 load 只会
+        // 撞名失败或冒充新宽度——诚实失败，等下轮重试。
+        if (!unloadOk &&
+            _collectNames(session, sinks: true).contains(virtualSinkName)) {
+          dbgLog('PULSE residual virtual sink could not be unloaded; '
+              'aborting ensure (wantCh=$wantCh)');
+          _virtualSinkChannels = 0;
+          return false;
+        }
       }
 
       // 2. 加载全新 module-null-sink
@@ -715,13 +788,14 @@ class PulseContextService {
         idxCell.value = idx;
         doneCell.value = 1;
       });
+      var loadedIdx = 0xFFFFFFFF;
       final modName = 'module-null-sink'.toNativeUtf8();
       final modArgs = virtualSinkModuleArgs(wantCh).toNativeUtf8();
       try {
         final op = _lib.contextLoadModule(
             session.context, modName, modArgs, cb.nativeFunction, nullptr);
-        session.runOperation(op, () => doneCell.value == 1);
-        final loadedIdx = idxCell.value;
+        session.runOperation(op, () => doneCell.value);
+        loadedIdx = idxCell.value;
         dbgLog('PULSE module-null-sink load idx=$loadedIdx');
         if (loadedIdx != 0xFFFFFFFF) {
           _lastLoadedVirtualModuleIdx = loadedIdx;
@@ -734,14 +808,31 @@ class PulseContextService {
         malloc.free(doneCell);
       }
 
-      // 3. 复查并返回最终 sink 是否存在
+      // 3. 复查：加载成功 + sink 存在 + 实际宽度一致才算建成
+      // （APP1-16，旧实现仅以名字存在定成功并记期望宽度）。
       final present =
           _collectNames(session, sinks: true).contains(virtualSinkName);
-      _virtualSinkChannels = present ? wantCh : 0;
-      if (present) {
+      final actualCh =
+          present ? (_collectSinkChannels(session)[virtualSinkName] ?? 0) : 0;
+      final ready = virtualSinkReady(
+          loadedIdx: loadedIdx,
+          present: present,
+          actualCh: actualCh,
+          wantCh: wantCh);
+      _virtualSinkChannels = ready ? wantCh : 0;
+      if (ready) {
         dbgLog('PULSE virtual sink ready: ch=$wantCh');
+      } else {
+        dbgLog('PULSE virtual sink not ready: idx=$loadedIdx '
+            'present=$present actualCh=$actualCh wantCh=$wantCh');
+        if (loadedIdx != 0xFFFFFFFF && present && actualCh != wantCh) {
+          // 本轮建成但宽度不符：卸掉不留错宽 sink 冒充。
+          if (_unloadModule(session, loadedIdx)) {
+            _lastLoadedVirtualModuleIdx = null;
+          }
+        }
       }
-      return present;
+      return ready;
     } catch (e, st) {
       swallow(e, st);
       return false;
