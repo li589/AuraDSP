@@ -150,7 +150,9 @@ def scan_id(item):
 
 
 def scan_items(lib, h, plug_dir):
-    n = lib.auradsp_plugin_scan(h, plug_dir.encode(), 0)
+    # 深扫才有真 id（快扫零代码执行、id 恒空是设计口径）；本节
+    # 断言扫描条目带 id 并以 id 加载，必须走深扫。
+    n = lib.auradsp_plugin_scan(h, plug_dir.encode(), 1)
     if n < 1:
         return []
     buf = ctypes.create_string_buffer(262144)
