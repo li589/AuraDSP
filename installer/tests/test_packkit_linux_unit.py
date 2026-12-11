@@ -258,9 +258,57 @@ def test_textio() -> None:
         check("去 BOM", textio.read_text_lf(bom).startswith("[Desktop Entry]"))
 
 
+def test_release_plan_contract() -> None:
+    """INS-01/07/08：release.py 调用形状、档位取值、架构门。"""
+    print("== release_plan 契约 (INS-01/07/08) ==")
+    from unittest import mock
+    plan = LinuxPlan(bundle=Path("/nonexistent-bundle"))
+    # INS-01：release.py 无条件转发 signature_mode/setup_signature_check
+    with mock.patch("packkit.linux.release_plan.subprocess.run") as run:
+        try:
+            plan.run_pack("core", ("deb",), Path("/tmp/out"), what_if=True,
+                          sign=False, cert_thumbprint=None,
+                          signature_mode=None, setup_signature_check=None)
+            check("INS-01 run_pack 接受编排转发参数", run.called)
+        except TypeError as exc:
+            check("INS-01 run_pack 接受编排转发参数", False, str(exc))
+    for kw in ({"signature_mode": "production"},
+               {"setup_signature_check": "verify"}):
+        try:
+            plan.run_pack("core", ("deb",), Path("/tmp/out"), what_if=True, **kw)
+            check(f"INS-01 非空 {list(kw)[0]} 必须拒绝", False)
+        except SystemExit:
+            check(f"INS-01 非空 {list(kw)[0]} 必须拒绝", True)
+        except TypeError:
+            check(f"INS-01 非空 {list(kw)[0]} 必须拒绝", False, "TypeError")
+    # INS-07：未知档位在 normalize 即拒绝；addons/none 预检文案不说谎
+    try:
+        plan.normalize_tiers(["bogus"])
+        check("INS-07 未知档位拒绝", False)
+    except SystemExit:
+        check("INS-07 未知档位拒绝", True)
+    gates = {g.name: g for g in plan.preflight(["addons"])}
+    g = gates.get("资源包/addons")
+    check("INS-07 addons 预检不称 core 自带",
+          g is not None and "core：bundle 自带" not in g.detail,
+          g.detail if g else "缺 gate")
+    gates = {g.name: g for g in plan.preflight(["none"])}
+    g = gates.get("资源包/none")
+    check("INS-07 none 预检明示清空资源",
+          g is not None and "core：bundle 自带" not in g.detail,
+          g.detail if g else "缺 gate")
+    # INS-08：非 x86_64 架构预检 FAIL
+    with mock.patch("packkit.linux.release_plan.platform.machine",
+                    return_value="aarch64"):
+        gates = plan.preflight(["core"])
+    check("INS-08 aarch64 平台门 FAIL",
+          any(g.status == "FAIL" and "aarch64" in g.detail for g in gates),
+          "; ".join(f"{g.name}={g.status}:{g.detail}" for g in gates[:2]))
+
+
 def main() -> int:
     for fn in (test_naming, test_modes, test_perms, test_deb_meta,
-               test_tools_pins, test_textio):
+               test_tools_pins, test_textio, test_release_plan_contract):
         fn()
         print()
     if SKIPPED:

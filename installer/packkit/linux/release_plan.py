@@ -23,7 +23,7 @@ from pathlib import Path
 from .. import paths
 from ..common import die, log
 from ..deliver import DeliveryItem
-from ..naming import LINUX_MODES, LinuxArtifactNames
+from ..naming import LINUX_MODES, RESOURCE_TIERS, LinuxArtifactNames
 from ..release_api import Gate
 from . import appimage
 
@@ -67,12 +67,20 @@ class LinuxPlan:
     def preflight(self, tiers: list[str]) -> list[Gate]:
         gates: list[Gate] = []
 
+        machine = platform.machine()
         if sys.platform != "linux":
             gates.append(Gate(
                 "平台", "FAIL",
                 "Linux 打包需在 Linux/WSL 执行（dpkg-deb 等不可替代）"))
+        elif machine not in ("x86_64", "AMD64"):
+            # INS-08：产物名/deb Architecture 写死 amd64/x86_64，
+            # 异架构机打包只会产出标注不符的包，预检直接拦。
+            gates.append(Gate(
+                "平台", "FAIL",
+                f"{sys.platform}/{machine}：Linux 产物为 amd64/x86_64，"
+                "异架构机禁止打包"))
         else:
-            gates.append(Gate("平台", "OK", f"{sys.platform}/{platform.machine()}"))
+            gates.append(Gate("平台", "OK", f"{sys.platform}/{machine}"))
 
         missing = _tool_missing()
         gates.append(Gate(
@@ -92,10 +100,25 @@ class LinuxPlan:
                           "auradsp-addon-headphone-ddc.zip"),
             }.get(tier, ())
             miss = [n for n in required if not (paths.PACKS_DIR / n).is_file()]
-            gates.append(Gate(f"资源包/{tier}", "FAIL" if miss else "OK",
-                              f"缺 {', '.join(miss)}" if miss
-                              else (f"{len(required)} 件齐备" if required
-                                    else "core：bundle 自带，无需资源包")))
+            if miss:
+                status, detail = "FAIL", f"缺 {', '.join(miss)}"
+            elif required:
+                status, detail = "OK", f"{len(required)} 件齐备"
+            elif tier == "addons":
+                # INS-07：addons 实际合并 core/full/全部 addon 包，
+                # 预检不得冒充 core 自带；缺底料由打包期 die。
+                packs = sorted(paths.PACKS_DIR.glob("auradsp-*.zip")) \
+                    if paths.PACKS_DIR.is_dir() else []
+                status = "OK" if packs else "FAIL"
+                detail = (f"addons：合并 {len(packs)} 个资源包（core/full/addon）"
+                          if packs else "addons：资源包目录为空，无包可合并")
+            elif tier == "none":
+                status, detail = "OK", "none：清空 bundle 自带资源后出包"
+            elif tier == "core":
+                status, detail = "OK", "core：bundle 自带，无需资源包"
+            else:
+                status, detail = "FAIL", f"未知资源档位 {tier!r}"
+            gates.append(Gate(f"资源包/{tier}", status, detail))
 
         # AppImage 工具：缓存未命中只是 WARN（首次构建会按 pins 下载）；
         # 钉版表缺失或 appimagetool 的 file 依赖缺失是 FAIL。
@@ -128,6 +151,10 @@ class LinuxPlan:
 
     def normalize_tiers(self, requested: list[str]) -> list[str]:
         unique = list(dict.fromkeys(requested))
+        unknown = [t for t in unique if t not in RESOURCE_TIERS]
+        if unknown:
+            raise die(f"未知资源档位 {', '.join(unknown)}"
+                      f"（可选: {', '.join(RESOURCE_TIERS)}）")
         if len(unique) > 1:
             raise die(
                 "Linux 一次只能打一个资源档位（产物名不含档位，"
@@ -150,9 +177,14 @@ class LinuxPlan:
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
-                 cert_thumbprint: str | None = None) -> None:
-        if sign or cert_thumbprint:
-            raise die("Linux 打包不支持 --sign/--cert-thumbprint"
+                 cert_thumbprint: str | None = None,
+                 signature_mode: str | None = None,
+                 setup_signature_check: str | None = None) -> None:
+        # INS-01：与 release_api.PlatformPlan 同签名；Windows 专属
+        # 签名参数在 Linux 上显式拒绝，不静默忽略。
+        if sign or cert_thumbprint or signature_mode or setup_signature_check:
+            raise die("Linux 打包不支持 --sign/--cert-thumbprint/"
+                      "--signature-mode/--setup-signature-check"
                       "（Windows Setup 签名专用参数）")
         cmd = [sys.executable, str(PACK_PY),
                "--only", ",".join(modes),
