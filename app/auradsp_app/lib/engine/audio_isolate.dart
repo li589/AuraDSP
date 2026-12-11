@@ -42,6 +42,7 @@ import 'apo_transit.dart';
 import 'debug_log.dart';
 import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
+import 'isolate/handle_lifetime.dart';
 import 'local_channel_policy.dart';
 import 'seqlock_seq.dart';
 
@@ -459,6 +460,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // commit 覆盖——暂存到此处，load 完成后补发。桥路径 load 是同步的，
   // 天然无此竞态，不走暂存。
   final Set<int> slotLoadInFlight = <int>{};
+
+  /// 句柄生命周期门（APP1-01/02）：扫描单飞、槽代际、在途登记。
+  final handleLifetime = HandleLifetime();
   final Map<int, bool> slotPendingBypass = <int, bool>{};
 
   /// 当前真正处理音频的后端插件入口；未进桥返回 null（走本地引擎）。
@@ -757,7 +761,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
     bridgeManager.clearActive(vb!);
     final resumeErr = resumeWasapi('vbmode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
+    unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
     send({
       'evt': 'vbstatus',
       'running': false,
@@ -911,7 +915,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     bridgeManager.clearActive(ab!);
     asioDriverInUse = '';
     final resumeErr = resumeWasapi('asiomode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
+    unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
     send({
       'evt': 'asiostatus',
       'running': false,
@@ -1106,7 +1110,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     vaioMirrorInUse = false;
     vaioOutputVaioInUse = false;
     final resumeErr = resumeWasapi('vaiomode');
-    unawaited(syncPluginMirrorToLocal(lib, handle));
+    unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
     send({
       'evt': 'vaiostatus',
       'running': false,
@@ -1341,12 +1345,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 加载预检离线程（2026-12-09 ③）：probePluginPath 是同步宿主往返，
       // 在事件循环上跑会冻住音频泵。先在 worker isolate 里跑完，结果塞
       // 回命令图，case 内优先消费（缺失时仍回落同步预检，保持语义）。
+      // APP1-02：await 破坏命令全序——先占槽代际，unload/新 load/
+      // shutdown 在预检期间到达即作废本轮，返回后复验失效则整单
+      // 放弃（case 见 _loadStale），绝不以捕获句柄继续加载。
+      final loadSlot = (m['slot'] as num?)?.toInt() ?? 0;
+      final loadGen = handleLifetime.beginSlotLoad(loadSlot);
+      m['_loadGen'] = loadGen;
       try {
-        final r = await _pluginFfiOffThread({
-          'op': 'probe',
-          'handle': handle.address,
-          'path': m['path'] as String,
-        });
+        final hAddr = handle.address;
+        final r = await handleLifetime.track(() => _pluginFfiOffThread({
+              'op': 'probe',
+              'handle': hAddr,
+              'path': m['path'] as String,
+            }));
         m['_probeOk'] = r['ok'];
         m['_probePlugins'] = r['plugins'];
         m['_probeErr'] = r['err'];
@@ -1354,6 +1365,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         m['_probeOk'] = false;
         m['_probePlugins'] = const <dynamic>[];
         m['_probeErr'] = 'probe-exception: $e';
+      }
+      if (!handleLifetime.slotCurrent(loadSlot, loadGen)) {
+        m['_loadStale'] = true;
       }
     }
     // 命令轨迹（采样）：完整命令流对排障有用，但每帧一条会淹没日志
@@ -2691,13 +2705,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // C2：分块扫描是异步的——本 case 在同步消息循环里（不能 await），
               // 故以 fire-and-forget 启动，扫描在事件循环里与音频泵交替推进，
               // 进度与完成都以事件回传（对外契约与同步路径一致）。
-              _scanChunked(
-                lib: lib,
-                handle: handle,
-                dir: scanDir,
-                deep: deep,
-                send: send,
-              );
+              // APP1-01：扫描单飞 + 在途登记（destroy 前排空）。
+              if (!handleLifetime.tryAcquireScan()) {
+                dbgLog('plugin: scan rejected (already scanning/closing)');
+                send({
+                  'evt': 'pluginScanned',
+                  'count': 0,
+                  'json': '[]',
+                  'aborted': true,
+                });
+                break;
+              }
+              unawaited(handleLifetime
+                  .track(() => _scanChunked(
+                        lib: lib,
+                        handle: handle,
+                        dir: scanDir,
+                        deep: deep,
+                        send: send,
+                      ))
+                  .whenComplete(handleLifetime.releaseScan));
             }
             break;
           }
@@ -2727,6 +2754,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'pluginSlotLoad':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
+            // APP1-02：预检期间被 unload/新 load/shutdown 作废。
+            if (m['_loadStale'] == true || handleLifetime.closing) {
+              dbgLog('plugin: load slot $slot dropped (stale generation)');
+              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+              break;
+            }
             final path = m['path'] as String;
             final id = (m['id'] as String?) ?? '';
             /* P1/P2（2026-12-07 修正）：挂载前预检必须在**两条**加载路径上都跑。
@@ -2862,7 +2895,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             if (l != null && h != null) {
               slotLoadInFlight.add(slot);
-              unawaited(() async {
+              unawaited(handleLifetime.track(() async {
                 // N1 异步中转（2026-11-23 用户裁定）：APO 激活时，
                 // 插件文件先异步中转再开始影子加载——复制全程落在
                 // 槽位忙态（加载动画）窗口内，且不冻结事件循环。
@@ -2941,7 +2974,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } catch (e) {
                   dbgLog('plugin: pdc sync read failed: $e');
                 }
-              }());
+              }));
             }
             break;
           }
@@ -2978,6 +3011,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'pluginSlotUnload':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
+            handleLifetime.invalidateSlot(slot); // APP1-02
             final pb = activePluginBridge();
             if (pb != null) {
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
@@ -2999,7 +3033,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // P-041：卸载作废在途加载的暂存 bypass（槽已不存在）。
               slotPendingBypass.remove(slot);
               unawaited(
-                _slotUnloadAsync(l, h, slot, send).then((rc) {
+                handleLifetime
+                    .track(() => _slotUnloadAsync(l, h, slot, send))
+                    .then((rc) {
                   if (rc == 1) pluginMirror[slot] = PluginSlotCfg();
                 }),
               );
@@ -3126,12 +3162,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 在事件循环上跑会冻住音频泵。结果事件在 worker 完成时回发。
               final hAddr = handle.address;
               unawaited(
-                _pluginFfiOffThread({
+                handleLifetime.track(() => _pluginFfiOffThread({
                   'op': 'showEditor',
                   'handle': hAddr,
                   'slot': slot,
                   'title': title,
-                }).then(
+                })).then(
                   (r) => send({
                     'evt': 'pluginSlotEditorResult',
                     'slot': slot,
@@ -3170,11 +3206,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：同 showEditor，关闭走 worker。
               final hAddr = handle.address;
               unawaited(
-                _pluginFfiOffThread({
+                handleLifetime.track(() => _pluginFfiOffThread({
                   'op': 'closeEditor',
                   'handle': hAddr,
                   'slot': slot,
-                }).then(
+                })).then(
                   (r) => send({
                     'evt': 'pluginSlotEditorResult',
                     'slot': slot,
@@ -3313,12 +3349,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：状态抓取慢时不冻音频泵。
               final hAddr = handle.address;
               unawaited(
-                _pluginFfiOffThread({
+                handleLifetime.track(() => _pluginFfiOffThread({
                   'op': 'savePreset',
                   'handle': hAddr,
                   'slot': slot,
                   'path': path,
-                }).then(
+                })).then(
                   (r) => send({
                     'evt': 'pluginSlotPresetSaved',
                     'slot': slot,
@@ -3371,12 +3407,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：状态应用+回读都走 worker。
               final hAddr = handle.address;
               unawaited(
-                _pluginFfiOffThread({
+                handleLifetime.track(() => _pluginFfiOffThread({
                   'op': 'loadPreset',
                   'handle': hAddr,
                   'slot': slot,
                   'path': path,
-                }).then(
+                })).then(
                   (r) => send({
                     'evt': 'pluginSlotPresetLoaded',
                     'slot': slot,
@@ -3406,6 +3442,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           vizSuspended = (m['value'] as bool?) ?? false;
           break;
         case 'shutdown':
+          handleLifetime.beginClosing(); // APP1-01/02
           running = false;
           break;
       }
@@ -4280,7 +4317,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // destroy 自身再套一层 try（桥已死时可能抛），malloc.free 是不抛的，
       // 放在 destroy 之后保证 5 块缓冲一定归还。
       try {
-        if (handle != null) lib?.destroy(handle);
+        // APP1-01/02：destroy 前等持句柄在途任务（扫描/预检/编辑器/
+        // 预设/槽任务）排空；超时宁可漏句柄，绝不 use-after-free。
+        handleLifetime.beginClosing();
+        final drained = await handleLifetime
+            .waitDrained(const Duration(seconds: 10));
+        if (!drained) {
+          dbgLog('shutdown: ${handleLifetime.inFlight} handle task(s) '
+              'still in flight; leaking engine handle instead of destroy');
+        } else if (handle != null) {
+          lib?.destroy(handle);
+        }
       } catch (e, st) {
         swallow(e, st);
       }

@@ -87,7 +87,7 @@ void _scanWorkerMain(List<Object?> args) {
 /// 让出，音频泵停摆、进度无从上报。切成小步后进度实时回传、列表边扫边长；
 /// 2026-12-09 起步进整体在 worker isolate 执行（见 [_scanWorkerMain]），
 /// 本函数只负责派发与转发，对外事件契约与旧路径完全同构，UI 侧无需区分。
-void _scanChunked({
+Future<void> _scanChunked({
   required AuraDspLib lib,
   required Pointer<Void> handle,
   required String dir,
@@ -95,15 +95,20 @@ void _scanChunked({
   required void Function(Map<String, dynamic>) send,
 }) {
   final port = ReceivePort();
+  final done = Completer<void>();
   var finished = false;
+  void finish() {
+    if (finished) return;
+    finished = true;
+    port.close();
+    if (!done.isCompleted) done.complete();
+  }
+
   port.listen((dynamic msg) {
     if (msg is Map) {
       final m = msg.cast<String, dynamic>();
       send(m);
-      if (m['evt'] == 'pluginScanned') {
-        finished = true;
-        port.close();
-      }
+      if (m['evt'] == 'pluginScanned') finish();
     }
   });
   Isolate.spawn(
@@ -112,8 +117,6 @@ void _scanChunked({
   ).then((_) {}, onError: (Object e) {
     // worker 起不来：按扫描失败同口径收尾（error + aborted 完成事件）。
     if (finished) return;
-    finished = true;
-    port.close();
     send({'evt': 'error', 'msg': '插件扫描失败：$e'});
     try {
       AuraDspLib.pluginScanEndWrap(lib, handle);
@@ -126,7 +129,9 @@ void _scanChunked({
       'json': '[]',
       'aborted': true,
     });
+    finish();
   });
+  return done.future;
 }
 
 /// C3：异步挂载。
