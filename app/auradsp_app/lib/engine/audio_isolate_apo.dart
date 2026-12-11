@@ -210,6 +210,15 @@ class ApoParamPublisher {
   Pointer<Int32>? _i32;
   Pointer<Float>? _f32;
   bool _permFail = false;
+  int _mapFailCount = 0; // APP1-123 MapView 退避重试
+  int _mapRetryAfterMs = 0;
+
+  void _noteMapFailure(String message) {
+    _mapFailCount++;
+    final delay = _mapFailCount >= 5 ? 5000 : _mapFailCount * 1000;
+    _mapRetryAfterMs = DateTime.now().millisecondsSinceEpoch + delay;
+    if (_mapFailCount == 1) dbgLog(message);
+  }
   bool _loggedAbsent = false;
   Timer? _retryTimer;
   int _seq = 0;
@@ -256,6 +265,9 @@ class ApoParamPublisher {
   bool _ensure() {
     if (_view != null) return true;
     if (_permFail) return false;
+    if (DateTime.now().millisecondsSinceEpoch < _mapRetryAfterMs) {
+      return false; // APP1-123 退避中
+    }
     try {
       final w = _apoWin32();
       final name = _apoParamsName.toNativeUtf16();
@@ -277,8 +289,8 @@ class ApoParamPublisher {
       final view = w.mapViewOfFile(
           handle, _apoFileMapAllAccess, 0, 0, kApoBlockMappingBytes);
       if (view.address == 0) {
-        _permFail = true;
-        dbgLog('apo publisher: map view failed');
+        w.closeHandle(handle); // APP1-123 不泄漏句柄
+        _noteMapFailure('apo publisher: map view failed, will retry');
         return false;
       }
       _mapping = handle;
@@ -1030,6 +1042,15 @@ class ApoPluginPublisher {
   Pointer<Uint8>? _view;
   Pointer<Uint32>? _u32;
   bool _permFail = false;
+  int _mapFailCount = 0; // APP1-123 MapView 退避重试
+  int _mapRetryAfterMs = 0;
+
+  void _noteMapFailure(String message) {
+    _mapFailCount++;
+    final delay = _mapFailCount >= 5 ? 5000 : _mapFailCount * 1000;
+    _mapRetryAfterMs = DateTime.now().millisecondsSinceEpoch + delay;
+    if (_mapFailCount == 1) dbgLog(message);
+  }
   bool _loggedAbsent = false;
   int _seq = 0;
 
@@ -1133,6 +1154,9 @@ class ApoPluginPublisher {
     if (!trustedTestOnly) return false;
     if (_view != null) return true;
     if (_permFail) return false;
+    if (DateTime.now().millisecondsSinceEpoch < _mapRetryAfterMs) {
+      return false; // APP1-123 退避中
+    }
     try {
       final w = _apoWin32();
       final name = _mappingName.toNativeUtf16();
@@ -1153,8 +1177,8 @@ class ApoPluginPublisher {
       final view = w.mapViewOfFile(
           handle, _apoFileMapAllAccess, 0, 0, kApoPluginBlockBytes);
       if (view.address == 0) {
-        _permFail = true;
-        dbgLog('apo plugin publisher: map view failed');
+        w.closeHandle(handle);
+        _noteMapFailure('apo plugin publisher: map view failed, will retry');
         return false;
       }
       _mapping = handle;

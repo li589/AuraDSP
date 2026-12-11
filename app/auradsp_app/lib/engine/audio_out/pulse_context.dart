@@ -477,6 +477,18 @@ class PulseContextService {
   /// 默认 sink 的实际声道数（2/4/6/8）；探测失败或非 Linux 环境回落 2。
   /// 与 [probeNames] 同口径「一次会话取齐」：设置页与初始化各调一次，
   /// 多开会话在 PA 异常时会成倍放超时。
+  /// 指定 sink 的实际声道数（APP1-73：显式选定 sink 只查它
+  /// 本人；虚拟 sink 本人/未知返回 null，不作能力）。
+  int? sinkChannelsFor(String name) {
+    if (name.isEmpty || name == virtualSinkName) return null;
+    final session = _Session(_lib)..open();
+    try {
+      return _collectSinkChannels(session)[name];
+    } finally {
+      session.close();
+    }
+  }
+
   int defaultSinkChannels() {
     final session = _Session(_lib)..open();
     try {
