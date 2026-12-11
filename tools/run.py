@@ -36,6 +36,11 @@ ROOT = TOOLS.parent
 REGISTRY = TOOLS / "registry.json"
 LOG_DIR = TOOLS / "logs"
 
+# 日志保留策略：每次执行写一个 name-<ts>.log，`gate all` 一次就是 8 个。
+# 不清理会无限增长（94 个文件只用了几小时）。按「每个工具保留最近 N 次」
+# 而不是按时间，因为低频工具（一年跑一次）的日志也有诊断价值。
+LOG_KEEP_PER_TOOL = 5
+
 # 本进程的 stdout/stderr 钉 UTF-8：注册表与工具描述含中文，宿主控制台
 # 编码不可控（Windows 开发机 GBK、CI cp1252），不钉会在 print 时抛
 # UnicodeEncodeError 崩掉整个调用器（与 win_env_sanitize.py 同型教训）。
@@ -152,7 +157,29 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
             f"# argv: {' '.join(cmd)}\n"
             f"# rc={proc.returncode} {elapsed:.1f}s\n\n"
             f"{proc.stdout or ''}{proc.stderr or ''}", encoding="utf-8")
+        prune_logs(tool["name"])
     return proc.returncode, elapsed
+
+
+def prune_logs(name: str, keep: int = LOG_KEEP_PER_TOOL) -> int:
+    """只保留该工具最近 keep 个日志，返回删除数。
+
+    按工具分别保留而不是全局按时间：低频工具（一年跑一次）的日志
+    也有诊断价值，不该被高频的 gate 挤掉。
+    """
+    try:
+        logs = sorted(LOG_DIR.glob(f"{name}-*.log"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return 0
+    removed = 0
+    for old in logs[keep:]:
+        try:
+            old.unlink()
+            removed += 1
+        except OSError:
+            pass  # 文件被占用（如正在查看）时保留，不阻断执行
+    return removed
 
 
 def cmd_list(reg: dict, group: str | None) -> int:
