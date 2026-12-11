@@ -696,8 +696,10 @@ add_executable(test_plugin_util_nails
 )
 target_include_directories(test_plugin_util_nails PRIVATE
     "${API}"
+    "${API}/plugins/api"
     "${API}/plugins/driver"
     "${API}/plugins/platform/win32"
+    "${PLUGIN_API}"
 )
 target_compile_options(test_plugin_util_nails PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET test_plugin_util_nails PROPERTY CXX_STANDARD 20)

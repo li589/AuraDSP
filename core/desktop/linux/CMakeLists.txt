@@ -431,8 +431,13 @@ if(AURADSP_ENABLE_PLUGINS)
     )
     target_include_directories(test_plugin_util_nails PRIVATE
         "${API}"
+        "${API}/chain"
+        "${API}/plugins/api"
         "${API}/plugins/driver"
         "${API}/plugins/platform/posix"
+        "${LEGACY}"
+        "${LEGACY}/jdsp"
+        "${PLUGIN_API}"
     )
     target_link_libraries(test_plugin_util_nails PRIVATE Threads::Threads)
     add_test(NAME plugin_util_nails COMMAND test_plugin_util_nails)
