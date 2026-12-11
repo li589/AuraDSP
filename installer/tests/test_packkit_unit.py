@@ -496,8 +496,28 @@ def test_release_sign_forwarding() -> None:
             run_mock.reset_mock()
             plan.run_pack("full", ("setup",), out_dir, what_if=False)
             cmd = run_mock.call_args[0][0]
-            check("未要求签名时不转发",
-                  "--sign" not in cmd and "--cert-thumbprint" not in cmd)
+            # INS-24：编排默认改为 production 正式签名，不再静默 unsigned。
+            check("未显式指定时默认转发 production 签名",
+                  "--signature-mode" in cmd and
+                  cmd[cmd.index("--signature-mode") + 1] == "production" and
+                  "--setup-signature-check" in cmd and
+                  cmd[cmd.index("--setup-signature-check") + 1] == "verify")
+            check("默认路径不转发旧式 --sign", "--sign" not in cmd)
+            # 显式 test 仍走 test，不被默认覆盖。
+            run_mock.reset_mock()
+            plan.run_pack("full", ("setup",), out_dir, what_if=False,
+                          signature_mode="test")
+            cmd = run_mock.call_args[0][0]
+            check("显式 test 不被默认覆盖",
+                  cmd[cmd.index("--signature-mode") + 1] == "test")
+            # 显式 unsigned 仍被编排拒绝（INS-12 口径不变）。
+            try:
+                plan.run_pack("full", ("setup",), out_dir, what_if=False,
+                              signature_mode="unsigned")
+            except SystemExit:
+                check("显式 unsigned 仍被编排拒绝", True)
+            else:
+                check("显式 unsigned 仍被编排拒绝", False)
     ns = release_mod.parse_args(["--sign", "--cert-thumbprint", "ABC123",
                                  "--signature-mode", "test",
                                  "--setup-signature-check", "verify"])
