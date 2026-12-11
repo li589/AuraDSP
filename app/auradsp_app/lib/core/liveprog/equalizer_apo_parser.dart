@@ -201,13 +201,13 @@ class EqualizerApoParser {
         final val = double.tryParse(preMatch.group(1)!) ?? 0.0;
         switch (currentChannel) {
           case ApoTargetChannel.all:
-            globalPreamp = val;
+            globalPreamp += val; // APP1-40 APO 顺序执行累加
             break;
           case ApoTargetChannel.left:
-            leftPreamp = val;
+            leftPreamp += val;
             break;
           case ApoTargetChannel.right:
-            rightPreamp = val;
+            rightPreamp += val;
             break;
         }
         continue;

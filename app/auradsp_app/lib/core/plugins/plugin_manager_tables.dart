@@ -119,54 +119,71 @@ extension PluginManagerTables on PluginManager {
   /// 并检查上一进程的崩溃日志做自动登记。
   Future<void> loadPluginTables() async {
     if (_tablesLoaded) return;
-    _tablesLoaded = true;
     Map<String, dynamic>? defaults;
     try {
       final raw = await rootBundle.loadString(
         'assets/presets/plugin_tables.json',
       );
-      defaults = jsonDecode(raw) as Map<String, dynamic>;
+      final decoded = jsonDecode(raw);
+      defaults = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
     } catch (e, st) {
       swallow(e, st);
       defaults = null;
     }
-    final vt = (defaults?['vendorTable'] as Map?)?.cast<String, dynamic>();
-    _vendorTable = vt?.map((k, v) => MapEntry(k, v as String)) ?? {};
-    final defQ = (defaults?['editorQuarantine'] as Map?) ?? {};
-    // 隔离名单：config 持久化优先；首次运行从资产默认值播种。
-    if (!PluginManager._quarantineConfigFile().existsSync()) {
-      _saveQuarantineLists(
-        close: (defQ['close'] as List?)?.cast<String>() ?? const [],
-        open: (defQ['open'] as List?)?.cast<String>() ?? const [],
-        // 资产默认值仍是字符串列表，按旧格式归一化后播种。
-        load: ((defQ['load'] as List?) ?? const [])
-            .map(LoadQuarantineEntry.fromJson)
-            .where((e) => !e.isEmpty)
-            .toList(),
-      );
+    // APP1-38：资产失败不播种空名单、不置已加载——下次调用重试，
+    // 出厂隔离（zebra2 等）不因一次资产抖动永久丢失。
+    if (defaults == null) {
+      dbgLog('[PluginManager] plugin tables asset unavailable; will retry');
+      return;
     }
-    final cfg = _readQuarantineConfig();
-    _closeQuarantine
-      ..clear()
-      ..addAll((cfg['close'] ?? const []).map((e) => e.toString()));
-    _openQuarantine
-      ..clear()
-      ..addAll((cfg['open'] ?? const []).map((e) => e.toString()));
-    // P3：旧字符串条目归一化成子串条目，新对象条目按 path+id 读入。
-    _loadQuarantine
-      ..clear()
-      ..addAll(
-        (cfg['load'] ?? const [])
-            .map(LoadQuarantineEntry.fromJson)
-            .where((e) => !e.isEmpty),
-      );
-    _autoRegisterFromCrashJournal();
-    _sendQuarantineToEngine();
-    // 启动时若存在遗留的未清扫条目，才开启周期清扫；若本来就无日志，保持静默避免多余后台轮询
-    if (PluginManager._editorJournalFile().existsSync()) {
-      _startJournalTimerIfNeeded();
+    try {
+      final vt = defaults['vendorTable'];
+      _vendorTable = vt is Map
+          ? {
+              for (final e in vt.entries)
+                if (e.value is String) '${e.key}': e.value as String,
+            }
+          : {};
+      final defQRaw = defaults['editorQuarantine'];
+      final defQ = defQRaw is Map ? defQRaw : const {};
+      List<String> strList(Object? v) =>
+          v is List ? v.whereType<String>().toList() : const [];
+      // 隔离名单：config 持久化优先；首次运行从资产默认值播种。
+      if (!PluginManager._quarantineConfigFile().existsSync()) {
+        _saveQuarantineLists(
+          close: strList(defQ['close']),
+          open: strList(defQ['open']),
+          load: (defQ['load'] is List ? defQ['load'] as List : const [])
+              .map(LoadQuarantineEntry.fromJson)
+              .where((e) => !e.isEmpty)
+              .toList(),
+        );
+      }
+      final cfg = _readQuarantineConfig();
+      _closeQuarantine
+        ..clear()
+        ..addAll((cfg['close'] ?? const []).map((e) => e.toString()));
+      _openQuarantine
+        ..clear()
+        ..addAll((cfg['open'] ?? const []).map((e) => e.toString()));
+      _loadQuarantine
+        ..clear()
+        ..addAll(
+          (cfg['load'] ?? const [])
+              .map(LoadQuarantineEntry.fromJson)
+              .where((e) => !e.isEmpty),
+        );
+      _autoRegisterFromCrashJournal();
+      _sendQuarantineToEngine();
+      if (PluginManager._editorJournalFile().existsSync()) {
+        _startJournalTimerIfNeeded();
+      }
+      _tablesLoaded = true; // APP1-38 全流程成功才置位
+      _notify();
+    } catch (e, st) {
+      swallow(e, st);
+      _tablesLoaded = false; // 失败可重试
     }
-    _notify();
   }
 
   /// 当前生效的编辑器关闭隔离名单（引擎跳过 removed()），小写子串。
