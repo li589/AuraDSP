@@ -578,9 +578,14 @@ class _TornadoParticleField {
     final wavePhase = _flow * 2.7 + u * _tau * 1.35 + _colorPhase[i] * _tau;
     final colorPulse =
         (_smoothedMid * 0.10 + _smoothedTreble * 0.15) * math.sin(wavePhase);
-    final hue = tornadoHueIndex(_colorPhase[i] +
-        u * 0.32 +
-        _flow * 0.025 +
+    // APP2-102：旧权重让每粒子的随机 _colorPhase[i]（0..1，权重 1.0）主导
+    // 色相，高度只占 0.32，整体呈"五彩噪点"而非可辨识的色环；_flow*0.025
+    // 约 80 秒才绕一圈，时间流动肉眼不可见。改为高度 u 主导色带（0.85 圈
+    // 自底向顶渐进），随机相位压成轻微抖动（0.18），并把流动系数提到 0.06
+    // （约 33 秒一圈，可辨但不晕）。_colorShift 仍按音频驱动整体偏移。
+    final hue = tornadoHueIndex(u * 0.85 +
+        _colorPhase[i] * 0.18 +
+        _flow * 0.06 +
         _colorShift +
         colorPulse);
     final rgb = _colorLut[hue] & 0x00FFFFFF;
