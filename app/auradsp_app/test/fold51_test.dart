@@ -4,8 +4,10 @@
 // TST2-50：旧用例六声道同值/对称取值，C/LS/RS 互换与左右镜像在
 // 期望值上不可见，容差 0.002 约为 16-bit 量化步长（1/32768）的
 // 65 倍。现改为逐声道冲激（单声道 0.5、其余 0）直接解出每声道
-// 到 L/R 的系数 + 互异值混合帧；输入取小 dyadic 分数，经
-// round(v*32767)/32768 量化后逐值精确，容差收到 float32 量级。
+// 到 L/R 的系数 + 互异值混合帧；输入取小 dyadic 分数，写入
+// round(v*32768) 与解码 /32768 互逆，逐值精确，容差收到
+// float32 量级。（*32767 对 0.625 不精确：20479.375→20479，
+// 差 1/32768，曾致 stereo 用例红。）
 // 临时文件走唯一目录并在 tearDownAll 清理（并行跑不串扰）。
 import 'dart:io';
 import 'dart:typed_data';
@@ -23,7 +25,8 @@ String _writeWav(int ch, List<List<double>> frames) {
   final data = BytesBuilder();
   for (final fr in frames) {
     for (var c = 0; c < ch; c++) {
-      final v = (fr[c].clamp(-1.0, 1.0) * 32767).round();
+      final v =
+          (fr[c].clamp(-1.0, 1.0) * 32768).round().clamp(-32768, 32767);
       data.add([(v & 0xFF), ((v >> 8) & 0xFF)]);
     }
   }
