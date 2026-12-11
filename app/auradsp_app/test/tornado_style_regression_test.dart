@@ -829,7 +829,7 @@ void main() {
         find.byKey(const Key('tornado-capture')),
         matchesGoldenFile('goldens/tornado_fixed_time.png'),
       );
-    }, skip: 'APP2-102 色相取模后 golden 基线过期，待开发机 --update-goldens 再生');
+    }, skip: true); // APP2-102 色相取模后 golden 基线过期，待开发机 --update-goldens 再生目检后移除
   });
 }
 

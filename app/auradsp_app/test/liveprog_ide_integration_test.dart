@@ -187,7 +187,8 @@ void main() {
       // 验证控制台展开并显示 VM 信息；初始 lpStatus=0 未加载，
       // APP2-60 后不再冒充编译成功，显示 idle 提示。
       expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
-      expect(find.textContaining('Not loaded'), findsOneWidget);
+      // 状态栏与控制台各一处 idle 文案（APP2-60 后不再冒充编译成功）。
+      expect(find.textContaining('Not loaded'), findsNWidgets(2));
       expect(find.textContaining('Script compiled successfully'), findsNothing);
 
       // 再次点击关闭控制台
