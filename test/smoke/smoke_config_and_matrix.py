@@ -55,12 +55,16 @@ def set_f32(h, k, v):
 def get_i32(h, k):
     out = ctypes.c_int32(0)
     rc = lib.auradsp_get_param(h, k.encode(), ctypes.byref(out), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {k!r} rc={rc}")  # TST1-28
     return rc, out.value
 
 
 def get_f32(h, k):
     out = ctypes.c_float(0.0)
     rc = lib.auradsp_get_param(h, k.encode(), ctypes.byref(out), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {k!r} rc={rc}")  # TST1-28
     return rc, out.value
 
 

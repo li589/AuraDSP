@@ -26,13 +26,16 @@ from viz_frame import VizFrame  # noqa: E402
 
 dll.auradsp_create.restype = ctypes.c_void_p
 dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
+dll.auradsp_process.restype = None
 dll.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
                                 ctypes.POINTER(ctypes.c_float), ctypes.c_int]
 dll.auradsp_viz_read.argtypes = [ctypes.c_void_p, ctypes.POINTER(VizFrame), ctypes.c_uint32]
 dll.auradsp_viz_read.restype = ctypes.c_uint32
 dll.auradsp_set_param.restype = ctypes.c_int
 dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
-                                  ctypes.c_void_p, ctypes.c_int]
+                                  ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_destroy.restype = None
+dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
 
 FAILS = []
 

@@ -11,9 +11,12 @@
  * 由 smoke_linux_plugin_host.py 在临时目录现编（g++，可加 -m32），
  * 不入仓库构建。
  */
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include <steinberg/vst3/base/FUnknown.h>
 #include <steinberg/vst3/base/IBStream.h>
@@ -26,6 +29,8 @@
 #include <steinberg/vst3/vst/IComponent.h>
 #include <steinberg/vst3/vst/IComponentHandler.h>
 #include <steinberg/vst3/vst/IEditController.h>
+#include <steinberg/vst3/vst/IParameterChanges.h>
+#include <steinberg/vst3/vst/IParamValueQueue.h>
 #include <steinberg/vst3/vst/ProcessData.h>
 #include <steinberg/vst3/vst/Speaker.h>
 
@@ -38,6 +43,7 @@ static const st::TUID kProbeCid = {0x41, 0x75, 0x72, 0x61, 0x44, 0x53, 0x50, 0x5
 static constexpr vst::ParamID kGainId = 100;
 
 static bool iidEq(const st::TUID a, const st::TUID b) {
+    if (!a || !b) return false;  // 空指针 memcmp 防护（TST1-58）
     return std::memcmp(a, b, sizeof(st::TUID)) == 0;
 }
 
@@ -145,21 +151,76 @@ public:
         return st::kResultOk;
     }
     st::tresult PLUGIN_API setProcessing(st::TBool) override { return st::kResultOk; }
+
+    // inputParameterChanges 里的增益点（TST1-58）：按样本偏移排序返回，
+    // 并把末点值落到 m_gain（后续块与 getParamNormalized 同步）。
+    std::vector<std::pair<st::int32, float>> gainPoints(vst::ProcessData& data) {
+        std::vector<std::pair<st::int32, float>> points;
+        if (!data.inputParameterChanges) return points;
+        const st::int32 queues = data.inputParameterChanges->getParameterCount();
+        for (st::int32 i = 0; i < queues; ++i) {
+            vst::IParamValueQueue* queue =
+                data.inputParameterChanges->getParameterData(i);
+            if (!queue || queue->getParameterId() != kGainId) continue;
+            const st::int32 count = queue->getPointCount();
+            for (st::int32 j = 0; j < count; ++j) {
+                st::int32 offset = 0;
+                vst::ParamValue value = 0;
+                if (queue->getPoint(j, offset, value) == st::kResultOk)
+                    points.emplace_back(offset, static_cast<float>(value));
+            }
+        }
+        std::sort(points.begin(), points.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (!points.empty()) m_gain.store(points.back().second);
+        return points;
+    }
+
     st::tresult PLUGIN_API process(vst::ProcessData& data) override {
+        // 负样本数/负总线数是宿主错误：旧实现 memset 巨值直接崩（TST1-58）。
+        if (data.numSamples < 0 || data.numInputs < 0 || data.numOutputs < 0)
+            return st::kInvalidArgument;
+        const float blockGain = m_gain.load();  // 点前样本的增益
+        const auto points = gainPoints(data);
         if (data.numOutputs < 1) return st::kResultOk;
+        if (!data.outputs) return st::kInvalidArgument;
         vst::AudioBusBuffers& out = data.outputs[0];
-        if (!out.channelBuffers32) return st::kResultOk;
-        const float g = m_gain;
+        if (!out.channelBuffers32 || out.numChannels < 0) return st::kResultOk;
         vst::AudioBusBuffers* in =
-            (data.numInputs >= 1 && data.inputs[0].channelBuffers32) ? &data.inputs[0] : nullptr;
+            (data.numInputs >= 1 && data.inputs && data.inputs[0].channelBuffers32)
+                ? &data.inputs[0] : nullptr;
+        // 有增益点时逐样本取增益（点前用块首增益），否则整块标量。
+        std::vector<float> gains;
+        if (!points.empty() && data.numSamples > 0) {
+            gains.assign(static_cast<size_t>(data.numSamples), blockGain);
+            float current = points.front().first <= 0 ? points.front().second
+                                                      : blockGain;
+            size_t next = 0;
+            for (st::int32 i = 0; i < data.numSamples; ++i) {
+                while (next < points.size() && points[next].first <= i) {
+                    current = points[next].second;
+                    ++next;
+                }
+                gains[static_cast<size_t>(i)] = current;
+            }
+        }
+        const float g = blockGain;
         for (st::int32 c = 0; c < out.numChannels; ++c) {
             float* dst = out.channelBuffers32[c];
             if (!dst) continue;
-            const float* src = (in && c < in->numChannels) ? in->channelBuffers32[c] : nullptr;
+            const float* src = (in && c < in->numChannels && in->numChannels >= 0)
+                                   ? in->channelBuffers32[c] : nullptr;
             if (src) {
-                for (st::int32 i = 0; i < data.numSamples; ++i) dst[i] = src[i] * g;
+                if (gains.empty()) {
+                    for (st::int32 i = 0; i < data.numSamples; ++i)
+                        dst[i] = src[i] * g;
+                } else {
+                    for (st::int32 i = 0; i < data.numSamples; ++i)
+                        dst[i] = src[i] * gains[static_cast<size_t>(i)];
+                }
             } else {
-                std::memset(dst, 0, sizeof(float) * static_cast<size_t>(data.numSamples));
+                std::memset(dst, 0,
+                            sizeof(float) * static_cast<size_t>(data.numSamples));
             }
         }
         out.silenceFlags = in ? 0 : ~0ull;
@@ -199,7 +260,7 @@ public:
     }
     st::tresult PLUGIN_API getParamValueByString(vst::ParamID, st::char16*,
                                                  vst::ParamValue& value) override {
-        value = m_gain;
+        value = m_gain.load();
         return st::kResultOk;
     }
     vst::ParamValue PLUGIN_API normalizedParamToPlain(vst::ParamID, vst::ParamValue v) override {
@@ -209,11 +270,11 @@ public:
         return v;
     }
     vst::ParamValue PLUGIN_API getParamNormalized(vst::ParamID id) override {
-        return id == kGainId ? m_gain : 0.0;
+        return id == kGainId ? m_gain.load() : 0.0;
     }
     st::tresult PLUGIN_API setParamNormalized(vst::ParamID id, vst::ParamValue v) override {
         if (id != kGainId) return st::kInvalidArgument;
-        m_gain = static_cast<float>(v);
+        m_gain.store(static_cast<float>(v));
         return st::kResultOk;
     }
     st::IPlugView* PLUGIN_API createView(st::FIDString) override {
@@ -222,7 +283,7 @@ public:
 
 private:
     std::atomic<st::int32> m_ref{1};
-    float m_gain = 0.5f;
+    std::atomic<float> m_gain{0.5f};  // 控制/音频线程共享（TST1-58）
 };
 
 // ---------------------------------------------------------------- 工厂
@@ -245,9 +306,14 @@ public:
     }
     st::uint32 PLUGIN_API addRef() override { return static_cast<st::uint32>(++m_ref); }
     st::uint32 PLUGIN_API release() override {
-        st::uint32 n = static_cast<st::uint32>(--m_ref);
-        if (n == 0) delete this;
-        return n;
+        // 工厂是静态单例（见 GetPluginFactory）：永不 delete，引用计数
+        // 归零后复位到静态持有的一份，下次 GetPluginFactory 不悬垂。
+        st::int32 n = --m_ref;
+        if (n <= 0) {
+            m_ref.store(1);
+            return 0;
+        }
+        return static_cast<st::uint32>(n);
     }
 
     st::tresult PLUGIN_API getFactoryInfo(st::PFactoryInfo* info) override {
@@ -271,7 +337,7 @@ public:
                                           void** obj) override {
         if (!obj) return st::kInvalidArgument;
         *obj = nullptr;
-        if (std::memcmp(cid, kProbeCid, sizeof(st::TUID)) != 0) return st::kInvalidArgument;  // 无 kNoClass（vendored 头未定义）
+        if (!cid || !_iid || std::memcmp(cid, kProbeCid, sizeof(st::TUID)) != 0) return st::kInvalidArgument;  // 无 kNoClass（vendored 头未定义）
         auto* comp = new ProbeComponent();
         const st::TUID& wanted = *reinterpret_cast<const st::TUID*>(_iid);
         st::tresult r = comp->queryInterface(wanted, obj);
@@ -312,7 +378,6 @@ private:
     std::atomic<st::int32> m_ref{1};
 };
 
-static st::IPluginFactory* g_factory = nullptr;
 
 extern "C" {
 
@@ -326,9 +391,11 @@ PROBE_EXPORT bool ModuleEntry(void*) { return true; }
 PROBE_EXPORT bool ModuleExit() { return true; }
 
 PROBE_EXPORT st::IPluginFactory* GetPluginFactory() {
-    if (!g_factory) g_factory = new ProbeFactory();
-    g_factory->addRef();
-    return g_factory;
+    // 静态单例（TST1-58）：旧实现堆工厂 release 到 0 后 delete this
+    // 却不清 g_factory，下次调用返回悬垂指针。
+    static ProbeFactory factory;
+    factory.addRef();
+    return &factory;
 }
 
 }  // extern "C"

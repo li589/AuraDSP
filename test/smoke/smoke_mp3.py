@@ -3,13 +3,16 @@
 验收标准：
   1. 不存在的文件 → null（不崩）。
   2. 手造静音 MP3（MPEG1-L3 128kbps/44.1kHz，全零主数据帧）→ rate=44100、
-     frames>0、样点全有限、近静音。
+     帧数精确（4 帧与 8 帧差分 == 4×1152，容忍恒定 priming 截断）、
+     全部样点逐个有限、近静音。临时文件走 TemporaryDirectory，
+     不写仓库固定名。
   3. WAV 回归：decodeWav 路径不受影响（见 smoke_* 相关用例）。
 """
 import ctypes
 import math
 import os
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
@@ -24,6 +27,9 @@ def check(name, cond, detail=''):
         FAIL.append(name)
 
 
+if not os.path.isfile(DLL):
+    print('FAIL  engine DLL missing: %s' % DLL)
+    sys.exit(1)
 dll = ctypes.CDLL(DLL)
 dll.auradsp_decode_audio_file.restype = ctypes.c_void_p
 dll.auradsp_decode_audio_file.argtypes = [ctypes.c_char_p,
@@ -48,36 +54,60 @@ def make_silence_mp3(nframes=4):
         if nframes > 1 else hdr + bytes(418 - 4)
 
 
-# 1. 不存在的文件
-p0, r0, f0 = decode('Z:\\no\\such\\file.mp3')
-check('missing file -> null', p0 is None and r0 == 0 and f0 == 0,
-      'ptr=%s rate=%d frames=%d' % (p0, r0, f0))
+SAMPLES_PER_FRAME = 1152
 
-# 2. 手造静音 MP3
-mp3_path = os.path.join(ROOT, 'test', 'smoke', '_tmp_silence.mp3')
-with open(mp3_path, 'wb') as f:
-    f.write(make_silence_mp3())
-try:
-    ptr, rate, frames = decode(mp3_path)
-    check('silence decodes', ptr is not None and rate == 44100 and frames > 0,
+
+def decode_and_check(path, label):
+    """解码并逐样点校验；返回 frames（失败记 FAIL 并返回 None）。"""
+    ptr, rate, frames = decode(path)
+    check(label + ' decodes', ptr is not None and rate == 44100,
           'rate=%d frames=%d' % (rate, frames))
-    if ptr is not None:
+    if ptr is None:
+        return None
+    try:
         n = frames * 2
         buf = (ctypes.c_float * n).from_address(ptr)
         peak = 0.0
-        ok = True
-        for i in range(0, n, 997):
+        finite = True
+        for i in range(n):  # 逐样点，不抽查漏峰
             v = buf[i]
             if not math.isfinite(v):
-                ok = False
+                finite = False
                 break
-            peak = max(peak, abs(v))
-        check('samples finite', ok)
-        check('near silence', peak < 0.05, 'peak=%.5f' % peak)
+            if abs(v) > peak:
+                peak = abs(v)
+        check(label + ' samples finite (all %d)' % n, finite)
+        check(label + ' near silence', peak < 0.05, 'peak=%.5f' % peak)
+        return frames
+    finally:
         dll.auradsp_free_audio_buffer(ptr)
-finally:
-    if os.path.exists(mp3_path):
-        os.remove(mp3_path)
+
+
+with tempfile.TemporaryDirectory(prefix='auradsp_mp3_') as tmp:
+    # 1. 不存在的文件
+    missing = os.path.join(tmp, 'no_such_file.mp3')
+    p0, r0, f0 = decode(missing)
+    check('missing file -> null', p0 is None and r0 == 0 and f0 == 0,
+          'ptr=%s rate=%d frames=%d' % (p0, r0, f0))
+    if p0 is not None:
+        dll.auradsp_free_audio_buffer(p0)
+
+    # 2. 手造静音 MP3：4 帧与 8 帧差分精确钉帧数
+    frames_by_count = {}
+    for nframes in (4, 8):
+        mp3_path = os.path.join(tmp, 'silence_%d.mp3' % nframes)
+        with open(mp3_path, 'wb') as f:
+            f.write(make_silence_mp3(nframes))
+        frames_by_count[nframes] = decode_and_check(
+            mp3_path, 'silence x%d' % nframes)
+    f4, f8 = frames_by_count[4], frames_by_count[8]
+    if f4 is not None and f8 is not None:
+        check('frame count differential exact (8-4 frames == 4x1152)',
+              f8 - f4 == 4 * SAMPLES_PER_FRAME,
+              'f4=%d f8=%d diff=%d' % (f4, f8, f8 - f4))
+        check('frame count within priming tolerance (3..4 frames)',
+              3 * SAMPLES_PER_FRAME <= f4 <= 4 * SAMPLES_PER_FRAME,
+              'f4=%d' % f4)
 
 print()
 if FAIL:

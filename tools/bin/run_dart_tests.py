@@ -355,10 +355,6 @@ def main():
     if args.list:
         print("\n".join(files))
         return 0
-    if not FLUTTER:
-        print("[ERROR] 找不到 flutter 可执行文件（检查 PATH）")
-        return 2
-
     print("=" * 56)
     print(f"  AuraDSP Dart tests: {len(files)} files (serial, retry up to 2)")
     print("=" * 56)
@@ -375,6 +371,20 @@ def main():
             print(f"[SKIP-PLATFORM] {f}（Windows 范式专属，非 Windows 主机跳过）")
 
     windows_only_executed = sum(f in WINDOWS_ONLY for f in files)
+
+    # TST2-05：过滤后只命中 QUARANTINED / 非 Windows 只命中
+    # WINDOWS_ONLY 时，文件在执行前被全部移除——零执行不得打印
+    # ALL DART TESTS PASSED 返回 0（人工定向验证/脚本子集会把
+    # 「没跑」误读为「跑过且通过」）。与无匹配同口径返回 2。
+    if not files:
+        print("[ERROR] 过滤后实际执行数为 0"
+              f"（QUARANTINE {len(quarantined)} | "
+              f"SKIP-PLATFORM {len(skipped_platform)}），"
+              "未验证任何文件，不判通过")
+        return 2
+    if not FLUTTER:
+        print("[ERROR] 找不到 flutter 可执行文件（检查 PATH）")
+        return 2
 
     t_start = time.perf_counter()
     for i, rel in enumerate(files, 1):
@@ -416,7 +426,9 @@ def main():
 
     total = time.perf_counter() - t_start
     print("\n" + "=" * 56)
-    print(f"  PASS {len(passed)} | RETRY-PASS {len(retried)} | "
+    executed = len(passed) + len(retried) + len(failed) + len(env_failed)
+    print(f"  EXECUTED {executed} | PASS {len(passed)} | "
+          f"RETRY-PASS {len(retried)} | "
           f"FAIL {len(failed)} | WINDOWS-ONLY {windows_only_executed} | "
           f"SKIP-PLATFORM {len(skipped_platform)} | "
           f"QUARANTINE {len(quarantined)} | {total:.0f}s")

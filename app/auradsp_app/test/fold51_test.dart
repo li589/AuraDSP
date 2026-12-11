@@ -1,10 +1,22 @@
 // fold51_test.dart — Phase 2 5.1 混缩回归：解码层 Dolby fold 系数。
 // 声道序 WAVE 标准：5.1 = L R C LFE LS RS；4ch = L R LS RS；3ch = L R C。
+//
+// TST2-50：旧用例六声道同值/对称取值，C/LS/RS 互换与左右镜像在
+// 期望值上不可见，容差 0.002 约为 16-bit 量化步长（1/32768）的
+// 65 倍。现改为逐声道冲激（单声道 0.5、其余 0）直接解出每声道
+// 到 L/R 的系数 + 互异值混合帧；输入取小 dyadic 分数，经
+// round(v*32767)/32768 量化后逐值精确，容差收到 float32 量级。
+// 临时文件走唯一目录并在 tearDownAll 清理（并行跑不串扰）。
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:auradsp_app/engine/audio_isolate.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+const double _kC = 0.70710678; // 生产 audio_wav.dart 的 fold 系数
+const double _tol = 1e-6;
+
+final List<Directory> _tempDirs = <Directory>[];
 
 String _writeWav(int ch, List<List<double>> frames) {
   final n = frames.length;
@@ -40,66 +52,130 @@ String _writeWav(int ch, List<List<double>> frames) {
   final all = BytesBuilder()
     ..add(h.toBytes())
     ..add(raw);
-  final f = File(
-      '${Directory.systemTemp.path}/fold51_${ch}ch_${n}f.wav');
+  final dir = Directory.systemTemp.createTempSync('fold51_');
+  _tempDirs.add(dir);
+  final f = File('${dir.path}${Platform.pathSeparator}fold51_${ch}ch_${n}f.wav');
   f.writeAsBytesSync(all.toBytes());
   return f.path;
 }
 
+/// 单声道冲激帧组：第 i 帧只有声道 i 为 0.5，其余为 0。
+List<List<double>> _impulses(int ch) => List<List<double>>.generate(
+      ch,
+      (i) => List<double>.generate(ch, (c) => c == i ? 0.5 : 0.0),
+    );
+
 void main() {
-  test('5.1 fold follows Dolby coefficients', () {
-    // L=R=C=LFE=LS=RS=0.2 → L=R=0.2+0.14142+0.14142+0.1
-    final p = _writeWav(6, [
-      [0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
-    ]);
-    final d = decodeWavFile(p)!;
-    expect(d.data[0], closeTo(0.5828, 0.002));
-    expect(d.data[1], closeTo(0.5828, 0.002));
+  tearDownAll(() {
+    for (final dir in _tempDirs) {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
   });
 
-  test('quad/3ch/mono fold correctly', () {
-    var d = decodeWavFile(_writeWav(4, [
-      [0.4, 0.2, 0.4, 0.2]
+  test('5.1 fold: per-channel impulse coefficients (L R C LFE LS RS)', () {
+    final d = decodeWavFile(_writeWav(6, _impulses(6)))!;
+    // 每帧 [Lout, Rout]：L→(1,0) R→(0,1) C→(k,k) LFE→(0.5,0.5)
+    // LS→(k,0) RS→(0,k)。任一声道错位/镜像/系数串换都会红。
+    const expected = <List<double>>[
+      [0.5, 0.0],
+      [0.0, 0.5],
+      [0.5 * _kC, 0.5 * _kC],
+      [0.25, 0.25],
+      [0.5 * _kC, 0.0],
+      [0.0, 0.5 * _kC],
+    ];
+    for (var i = 0; i < 6; i++) {
+      expect(d.data[i * 2], closeTo(expected[i][0], _tol),
+          reason: '声道 $i 到 L 的系数');
+      expect(d.data[i * 2 + 1], closeTo(expected[i][1], _tol),
+          reason: '声道 $i 到 R 的系数');
+    }
+  });
+
+  test('5.1 fold: distinct mixed frame', () {
+    // 六声道互异（含符号）：L .125 R -.375 C .25 LFE -.5 LS .375 RS -.125
+    final d = decodeWavFile(_writeWav(6, [
+      [0.125, -0.375, 0.25, -0.5, 0.375, -0.125]
     ]))!;
-    expect(d.data[0], closeTo(0.4 + 0.4 * 0.70711, 0.002));
-    expect(d.data[1], closeTo(0.2 + 0.2 * 0.70711, 0.002));
+    expect(
+      d.data[0],
+      closeTo(0.125 + 0.25 * _kC - 0.25 + 0.375 * _kC, _tol),
+    );
+    expect(
+      d.data[1],
+      closeTo(-0.375 + 0.25 * _kC - 0.25 - 0.125 * _kC, _tol),
+    );
+  });
+
+  test('5ch fold: no LFE, surrounds shift forward (L R C LS RS)', () {
+    final d = decodeWavFile(_writeWav(5, _impulses(5)))!;
+    const expected = <List<double>>[
+      [0.5, 0.0],
+      [0.0, 0.5],
+      [0.5 * _kC, 0.5 * _kC],
+      [0.5 * _kC, 0.0], // LS 在下标 3，不得按 LFE 的 0.5 系数折
+      [0.0, 0.5 * _kC],
+    ];
+    for (var i = 0; i < 5; i++) {
+      expect(d.data[i * 2], closeTo(expected[i][0], _tol),
+          reason: '5ch 声道 $i 到 L');
+      expect(d.data[i * 2 + 1], closeTo(expected[i][1], _tol),
+          reason: '5ch 声道 $i 到 R');
+    }
+  });
+
+  test('quad/3ch/mono fold: per-channel impulse coefficients', () {
+    var d = decodeWavFile(_writeWav(4, _impulses(4)))!;
+    const quad = <List<double>>[
+      [0.5, 0.0],
+      [0.0, 0.5],
+      [0.5 * _kC, 0.0], // LS 只进 L
+      [0.0, 0.5 * _kC], // RS 只进 R
+    ];
+    for (var i = 0; i < 4; i++) {
+      expect(d.data[i * 2], closeTo(quad[i][0], _tol), reason: 'quad $i→L');
+      expect(d.data[i * 2 + 1], closeTo(quad[i][1], _tol),
+          reason: 'quad $i→R');
+    }
     d = decodeWavFile(_writeWav(3, [
-      [0.4, 0.1, 0.4]
+      [0.375, -0.125, 0.25]
     ]))!;
-    expect(d.data[0], closeTo(0.4 + 0.4 * 0.70711, 0.002));
-    expect(d.data[1], closeTo(0.1 + 0.4 * 0.70711, 0.002));
+    expect(d.data[0], closeTo(0.375 + 0.25 * _kC, _tol));
+    expect(d.data[1], closeTo(-0.125 + 0.25 * _kC, _tol));
     d = decodeWavFile(_writeWav(1, [
-      [0.4]
+      [-0.375]
     ]))!;
-    expect(d.data[0], closeTo(0.4, 0.002));
-    expect(d.data[1], closeTo(0.4, 0.002));
+    expect(d.data[0], closeTo(-0.375, _tol));
+    expect(d.data[1], closeTo(-0.375, _tol));
   });
 
   test('stereo passes through bit-near-identical', () {
     final d = decodeWavFile(_writeWav(2, [
-      [0.3, -0.3]
+      [0.375, -0.625]
     ]))!;
-    expect(d.data[0], closeTo(0.3, 0.002));
-    expect(d.data[1], closeTo(-0.3, 0.002));
+    expect(d.data[0], closeTo(0.375, _tol));
+    expect(d.data[1], closeTo(-0.625, _tol));
   });
 
   test('raw decode preserves channels for passthrough', () {
-    final p = _writeWav(6, [
-      [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-    ]);
+    const frame = [0.125, -0.25, 0.375, -0.5, 0.0625, -0.1875];
+    final p = _writeWav(6, [frame]);
     final folded = decodeWavFile(p)!;
     expect(folded.channels, 6);
     final raw = decodeWavFile(p, fold: false)!;
     expect(raw.channels, 6);
     expect(raw.data.length, 6);
-    expect(raw.data[0], closeTo(0.1, 0.002));
-    expect(raw.data[5], closeTo(0.6, 0.002));
+    for (var i = 0; i < 6; i++) {
+      expect(raw.data[i], closeTo(frame[i], _tol), reason: 'raw 声道 $i');
+    }
   });
 
   test('fillRaw is bit-exact at unity ratio', () {
     final frames = [
-      [0.1, -0.2, 0.3, -0.4, 0.5, -0.6],
-      [0.6, -0.5, 0.4, -0.3, 0.2, -0.1],
+      [0.125, -0.25, 0.375, -0.5, 0.0625, -0.1875],
+      [0.5, -0.375, 0.25, -0.125, 0.1875, -0.0625],
       [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     ];
     final p = _writeWav(6, frames);

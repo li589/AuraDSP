@@ -26,7 +26,7 @@ def main() -> int:
     # 子进程输出为 UTF-8（含中文 PASS 行）；显式指定编码，不跟随系统 GBK，
     # 否则调用方带 PYTHONIOENCODING=utf-8 时必现 UnicodeDecodeError。
     r = subprocess.run([sys.executable, SCRIPT], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace")
+                       text=True, encoding="utf-8", errors="replace", timeout=600)
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")

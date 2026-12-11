@@ -119,8 +119,7 @@ def _negotiate(lib, pcm, period_want):
     lib.snd_pcm_hw_params_get_period_size(params, ctypes.byref(got_period),
                                           ctypes.byref(direction))
     got_buffer = ctypes.c_uint64(0)
-    lib.snd_pcm_hw_params_get_buffer_size(params, ctypes.byref(got_buffer),
-                                          None)
+    lib.snd_pcm_hw_params_get_buffer_size(params, ctypes.byref(got_buffer))
     return got_period.value, got_buffer.value
 
 
@@ -130,12 +129,56 @@ def live_contract():
     except OSError:
         print("  SKIP libasound 不存在（活体半跳过）")
         return
+    # 全签名（TST1-62）：无 argtypes 时 pcm 指针/size_t 帧数按 C int
+    # 传参截断。snd_pcm_uframes_t = unsigned long，sframes_t = long。
+    _pcm = ctypes.c_void_p
+    _params = ctypes.c_void_p
+    _uframes_p = ctypes.POINTER(ctypes.c_ulong)
+    _dir_p = ctypes.POINTER(ctypes.c_int)
     lib.snd_pcm_open.restype = ctypes.c_int
     lib.snd_pcm_open.argtypes = [ctypes.POINTER(ctypes.c_void_p),
                                  ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+    lib.snd_pcm_hw_params_sizeof.restype = ctypes.c_size_t
+    lib.snd_pcm_hw_params_sizeof.argtypes = []
+    lib.snd_pcm_hw_params_any.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_any.argtypes = [_pcm, _params]
+    lib.snd_pcm_hw_params_set_access.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_access.argtypes = [_pcm, _params, ctypes.c_int]
+    lib.snd_pcm_hw_params_set_format.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_format.argtypes = [_pcm, _params, ctypes.c_int]
+    lib.snd_pcm_hw_params_set_channels.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_channels.argtypes = [_pcm, _params,
+                                                   ctypes.c_uint]
+    lib.snd_pcm_hw_params_set_rate_near.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_rate_near.argtypes = [
+        _pcm, _params, ctypes.POINTER(ctypes.c_uint), _dir_p]
+    lib.snd_pcm_hw_params_set_period_size_near.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_period_size_near.argtypes = [
+        _pcm, _params, _uframes_p, _dir_p]
+    lib.snd_pcm_hw_params_set_buffer_size_near.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_set_buffer_size_near.argtypes = [
+        _pcm, _params, _uframes_p, _dir_p]
+    lib.snd_pcm_hw_params.restype = ctypes.c_int
+    lib.snd_pcm_hw_params.argtypes = [_pcm, _params]
+    lib.snd_pcm_hw_params_get_period_size.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_get_period_size.argtypes = [_params, _uframes_p,
+                                                      _dir_p]
+    lib.snd_pcm_hw_params_get_buffer_size.restype = ctypes.c_int
+    lib.snd_pcm_hw_params_get_buffer_size.argtypes = [_params, _uframes_p]
+    lib.snd_pcm_prepare.restype = ctypes.c_int
+    lib.snd_pcm_prepare.argtypes = [_pcm]
+    lib.snd_pcm_drop.restype = ctypes.c_int
+    lib.snd_pcm_drop.argtypes = [_pcm]
+    lib.snd_pcm_close.restype = ctypes.c_int
+    lib.snd_pcm_close.argtypes = [_pcm]
+    lib.snd_pcm_delay.restype = ctypes.c_int
+    lib.snd_pcm_delay.argtypes = [_pcm, ctypes.POINTER(ctypes.c_long)]
     lib.snd_pcm_writei.restype = ctypes.c_int64
+    lib.snd_pcm_writei.argtypes = [_pcm, ctypes.c_void_p, ctypes.c_ulong]
     lib.snd_pcm_readi.restype = ctypes.c_int64
+    lib.snd_pcm_readi.argtypes = [_pcm, ctypes.c_void_p, ctypes.c_ulong]
     lib.snd_strerror.restype = ctypes.c_char_p
+    lib.snd_strerror.argtypes = [ctypes.c_int]
 
     def open_dev(name, stream):
         pcm = ctypes.c_void_p()

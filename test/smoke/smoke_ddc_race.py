@@ -132,6 +132,8 @@ def set_i(pid, v):
 def get_i(pid):
     v = i32(0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 
@@ -246,6 +248,14 @@ check('enable thread finished (no deadlock/hang)', not en_alive,
       'alive after %.0fs' % JOIN_TIMEOUT)
 check('rt thread finished (no deadlock/hang)', not rt_alive,
       'alive after %.0fs' % JOIN_TIMEOUT)
+# TST1-35: 任一线程 join 超时仍活着时，句柄可能正被它使用；
+# 后续 rapid load / process / destroy 都是 use-after-free 风险，
+# 崩溃会掩盖死锁定位。直接以 FAIL 退出，不再碰 handle。
+if ld_alive or en_alive or rt_alive:
+    print('DDC RACE FAILURES: thread(s) alive after join timeout '
+          '(load=%s enable=%s rt=%s); not touching handle'
+          % (ld_alive, en_alive, rt_alive), flush=True)
+    os._exit(1)
 check('ddc.load all rc==0 (loads never fail)', not load_errors, str(load_errors[:3]))
 check('ddc.enable zero false-reject during concurrent load (race closed)',
       not enable_rejects,

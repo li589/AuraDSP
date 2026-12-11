@@ -18,9 +18,12 @@
 import ctypes
 import json
 import os
+import glob
+import math
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +52,58 @@ def pe_machine(path):
     if len(buf) < e_lfanew + 6:
         return 0
     return struct.unpack_from("<H", buf, e_lfanew + 4)[0]
+
+
+def find_vcvarsall():
+    """定位 vcvarsall.bat：环境变量 → vswhere → 常规安装 glob。
+    不再硬编码某个 VS 版本/版次路径。"""
+    for env in ("VCINSTALLDIR", "VSINSTALLDIR"):
+        base = os.environ.get(env)
+        if base:
+            cand = os.path.join(base, "Auxiliary", "Build", "vcvarsall.bat")
+            if os.path.isfile(cand):
+                return cand
+            cand = os.path.join(base, "VC", "Auxiliary", "Build",
+                                "vcvarsall.bat")
+            if os.path.isfile(cand):
+                return cand
+    vswhere = os.path.join(
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    if os.path.isfile(vswhere):
+        try:
+            r = subprocess.run(
+                [vswhere, "-latest", "-products", "*",
+                 "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                 "-property", "installationPath"],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=30)
+            for line in (r.stdout or "").splitlines():
+                cand = os.path.join(line.strip(), "VC", "Auxiliary",
+                                    "Build", "vcvarsall.bat")
+                if os.path.isfile(cand):
+                    return cand
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for pat in (r"C:\Program Files\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvarsall.bat",
+                r"C:\Program Files (x86)\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvarsall.bat"):
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return hits[-1]
+    return None
+
+
+def get_status(dll, h, slot):
+    buf = ctypes.create_string_buffer(65536)
+    rc = dll.auradsp_plugin_slot_get_status(h, slot, buf, 65536)
+    check(rc > 0 and rc <= 65536, f"slot {slot} get_status rc={rc}")
+    if rc <= 0 or rc > 65536:
+        return {}
+    try:
+        return json.loads(buf.value[:rc].decode("utf-8"))
+    except ValueError as e:
+        check(False, f"slot {slot} get_status bad JSON: {e}")
+        return {}
 
 
 def test_invariants():
@@ -87,25 +142,43 @@ def test_32bit_bridge():
     lib_path = engine_artifact.engine_lib_path()
     if not os.path.isfile(lib_path):
         print(f"  SKIP: 引擎动态库未就绪: {lib_path}")
-        return
+        return "skip"
 
-    # 确保 32 位 probe_gain_x86.clap 就绪
-    clap_path = os.path.join(TEST_DIR, "smoke", "probe_gain_x86.clap")
-    if not os.path.isfile(clap_path):
-        src_c = os.path.join(TEST_DIR, "smoke", "probe_gain.c")
-        cmd = (
-            'cmd /c ""C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsall.bat" x86 >nul && '
-            f'cl /nologo /LD /O2 /I "{os.path.join(ROOT, "vendor", "plugin-api")}" "{src_c}" '
-            f'/link /OUT:"{clap_path}""'
-        )
-        subprocess.run(cmd, shell=True, check=True)
-        # 清理多余临时文件
-        for ext in (".obj", ".lib", ".exp"):
-            tmp_f = os.path.join(TEST_DIR, "smoke", "probe_gain" + ext)
-            if os.path.isfile(tmp_f):
-                os.remove(tmp_f)
+    # 32 位 probe 每次现编进临时目录：不复用仓库内陈旧产物
+    # （源码变更后旧 .clap 仍被测）、不把产物/中间文件写进仓库。
+    with tempfile.TemporaryDirectory(prefix="auradsp_win32_probe_",
+                                     ignore_cleanup_errors=True) as tmp:
+        return _test_32bit_bridge(lib_path, tmp)
 
-    check(os.path.isfile(clap_path), "probe_gain_x86.clap 在位")
+
+def _test_32bit_bridge(lib_path, tmp):
+    clap_path = os.path.join(tmp, "probe_gain_x86.clap")
+    src_c = os.path.join(TEST_DIR, "smoke", "probe_gain.c")
+    vcvars = find_vcvarsall()
+    check(vcvars is not None,
+          "定位 vcvarsall.bat（env/vswhere/glob，不硬编码 VS 版次）")
+    if not vcvars:
+        return "fail"
+    cmd = (
+        f'cmd /c ""{vcvars}" x86 >nul && '
+        f'cl /nologo /LD /O2 /I "{os.path.join(ROOT, "vendor", "plugin-api")}" '
+        f'"{src_c}" /Fo:"{os.path.join(tmp, "probe_gain.obj")}" '
+        f'/link /OUT:"{clap_path}" /IMPLIB:"{os.path.join(tmp, "probe_gain.lib")}"'
+        f'"'
+    )
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           timeout=300, cwd=tmp)
+    except subprocess.TimeoutExpired:
+        check(False, "32 位 probe 编译超时")
+        return "fail"
+    check(r.returncode == 0 and os.path.isfile(clap_path),
+          "probe_gain_x86.clap 现场编译成功"
+          + ("" if r.returncode == 0
+             else f"（rc={r.returncode} {(r.stdout or '')[-300:]!r}）"))
+    if r.returncode != 0 or not os.path.isfile(clap_path):
+        return "fail"
     m_clap = pe_machine(clap_path)
     check(m_clap == 0x14c, f"probe_gain_x86.clap 是 32 位 i386 二进制 (0x{m_clap:x})")
 
@@ -134,7 +207,7 @@ def test_32bit_bridge():
     h = dll.auradsp_create(48000.0, 4096)
     check(bool(h), "auradsp_create 成功")
     if not h:
-        return
+        return "fail"
 
     try:
         # 1. 加载 32 位插件到 slot 0
@@ -143,9 +216,7 @@ def test_32bit_bridge():
         check(rc == 1, f"32 位插件 slot_load 成功 (rc={rc})")
 
         # 2. 状态断言
-        buf = ctypes.create_string_buffer(65536)
-        dll.auradsp_plugin_slot_get_status(h, 0, buf, 65536)
-        st = json.loads(buf.value.decode("utf-8"))
+        st = get_status(dll, h, 0)
         check(st.get("hasActive") is True, "status.hasActive == true")
         check(st.get("remoteMode") is True, "status.remoteMode == true")
         plug = st.get("plugin", {})
@@ -153,14 +224,12 @@ def test_32bit_bridge():
         check(plug.get("isCompatible") is True, "plugin.isCompatible == true (位桥支持兼容)")
         check(plug.get("name") == "Probe Gain", f"plugin.name == 'Probe Gain' (got {plug.get('name')})")
 
-        # 3. 验证宿主进程在位且确为 plugin_host_x86.exe
+        # 3. 验证宿主进程在位且确为 plugin_host_x86.exe（父 PID 匹配）
         try:
             import psutil
             children = psutil.Process(os.getpid()).children()
             host_86 = [c for c in children if c.name().lower() == "plugin_host_x86.exe"]
         except ImportError:
-            # 精简 Python 环境可能没有 psutil；用 PowerShell 走同一份
-            # 父 PID 匹配（与 smoke_plugin_host_process.py 同口径）。
             script = (
                 "Get-CimInstance Win32_Process | "
                 "Where-Object { $_.Name -eq 'plugin_host_x86.exe' } | "
@@ -169,7 +238,14 @@ def test_32bit_bridge():
                 ["powershell", "-NoProfile", "-Command", script],
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=20)
-            data = json.loads(result.stdout or "[]")
+            check(result.returncode == 0,
+                  f"PowerShell 宿主探测 rc={result.returncode}")
+            data = []
+            if result.returncode == 0 and result.stdout.strip():
+                try:
+                    data = json.loads(result.stdout)
+                except ValueError:
+                    check(False, "PowerShell 宿主探测 JSON 不可解析")
             if isinstance(data, dict):
                 data = [data]
             host_86 = [x for x in data
@@ -196,16 +272,67 @@ def test_32bit_bridge():
     finally:
         dll.auradsp_destroy(h)
         time.sleep(0.1)
+    return "ran"
+
+def _run_real_format(dll, h, slot, path, fmt):
+    """单格式真实插件：加载→状态→解旁路→正弦处理量级+processCalls。
+
+    3BandEQ 默认平直：0.4 幅 997Hz 正弦输出峰值应同量级
+    （0.13..1.2），直通与真处理靠 processCalls/hasActive 区分，
+    不再只验 peak>0。"""
+    rc = dll.auradsp_plugin_slot_load(h, slot, path.encode("utf-8"), b"")
+    check(rc == 1, f"真实 32 位 {fmt} slot_load 成功 (rc={rc})")
+    if rc != 1:
+        return
+    st = get_status(dll, h, slot)
+    plug = st.get("plugin", {})
+    check(plug.get("format") == fmt, f"{fmt} 格式正确")
+    check(plug.get("is64Bit") is False, f"{fmt} is64Bit == false")
+    check(plug.get("name") == "3 Band EQ",
+          f"{fmt} name == '3 Band EQ' (got {plug.get('name')})")
+    check(st.get("hasActive") is True, f"{fmt} hasActive == true")
+    calls0 = st.get("processCalls", 0)
+    check(dll.auradsp_plugin_slot_set_bypass(h, slot, 0) == 1,
+          f"{fmt} set_bypass(0) 成功")
+    frames = 256
+    in_samples = []
+    for i in range(frames):
+        v = 0.4 * math.sin(2.0 * math.pi * 997.0 * i / 48000.0)
+        in_samples.extend((v, v))
+    in_arr = (ctypes.c_float * len(in_samples))(*in_samples)
+    out_arr = (ctypes.c_float * len(in_samples))()
+    for _ in range(20):
+        dll.auradsp_process(h, in_arr, out_arr, frames)
+        time.sleep(0.005)
+    out_list = list(out_arr)
+    peak = max(abs(x) for x in out_list)
+    check(all(math.isfinite(x) for x in out_list),
+          f"真实 32 位 {fmt} 输出有限")
+    check(0.13 <= peak <= 1.2,
+          f"真实 32 位 {fmt} 音频峰值同量级 (peak={peak:.4f}, 期望 ~0.4)")
+    st = get_status(dll, h, slot)
+    check(st.get("processCalls", 0) > calls0,
+          f"{fmt} processCalls 前进 ({calls0} -> {st.get('processCalls')})")
+    check(st.get("bypassed") is False, f"{fmt} 解旁路后 bypassed == false")
 
 
 def test_real_32bit_plugins():
+    """返回 (ran, skipped) 格式清单，供汇总如实标注覆盖面。"""
     print("\n=== [3] 真实 32 位 CLAP 与 VST3 外部插件验证 ===")
     lib_path = engine_artifact.engine_lib_path()
     clap_path = os.path.join(ROOT, "test", "clap", "3BandEQ.clap")
     vst_path = os.path.join(ROOT, "test", "vst", "3BandEQ.vst3")
-    if not os.path.isfile(clap_path) and not os.path.isdir(vst_path):
-        print("  SKIP: test/clap 或 test/vst 插件未就绪")
-        return
+    formats = [("CLAP", clap_path, os.path.isfile(clap_path)),
+               ("VST3", vst_path, os.path.isdir(vst_path))]
+    ran = [fmt for fmt, _p, present in formats if present]
+    skipped = [fmt for fmt, _p, present in formats if not present]
+    for fmt in skipped:
+        print(f"  SKIP [{fmt}]: 真实 32 位 {fmt} 插件未就绪")
+    if not ran:
+        return ran, skipped
+    if not os.path.isfile(lib_path):
+        check(False, f"真实插件在位但引擎 DLL 缺失: {lib_path}")
+        return ran, skipped
 
     os.environ["AURA_PLUGIN_HOST_MODE"] = "process"
     dll = ctypes.CDLL(lib_path)
@@ -228,53 +355,36 @@ def test_real_32bit_plugins():
     ]
 
     h = dll.auradsp_create(48000.0, 4096)
+    check(bool(h), "auradsp_create 成功（真实插件节）")
+    if not h:
+        return ran, skipped
     try:
-        if os.path.isfile(clap_path):
-            rc = dll.auradsp_plugin_slot_load(h, 0, clap_path.encode("utf-8"), b"")
-            check(rc == 1, f"真实 32 位 CLAP slot_load 成功 (rc={rc})")
-            buf = ctypes.create_string_buffer(65536)
-            dll.auradsp_plugin_slot_get_status(h, 0, buf, 65536)
-            st = json.loads(buf.value.decode("utf-8"))
-            plug = st.get("plugin", {})
-            check(plug.get("format") == "CLAP", "CLAP 格式正确")
-            check(plug.get("is64Bit") is False, "CLAP is64Bit == false")
-            check(plug.get("name") == "3 Band EQ", f"CLAP name == '3 Band EQ' (got {plug.get('name')})")
-
-        if os.path.isdir(vst_path):
-            rc = dll.auradsp_plugin_slot_load(h, 1, vst_path.encode("utf-8"), b"")
-            check(rc == 1, f"真实 32 位 VST3 slot_load 成功 (rc={rc})")
-            buf = ctypes.create_string_buffer(65536)
-            dll.auradsp_plugin_slot_get_status(h, 1, buf, 65536)
-            st = json.loads(buf.value.decode("utf-8"))
-            plug = st.get("plugin", {})
-            check(plug.get("format") == "VST3", "VST3 格式正确")
-            check(plug.get("is64Bit") is False, "VST3 is64Bit == false")
-            check(plug.get("name") == "3 Band EQ", f"VST3 name == '3 Band EQ' (got {plug.get('name')})")
-
-            dll.auradsp_plugin_slot_set_bypass(h, 1, 0)
-            frames = 256
-            in_samples = [0.8] * (frames * 2)
-            in_arr = (ctypes.c_float * len(in_samples))(*in_samples)
-            out_arr = (ctypes.c_float * len(in_samples))()
-            for _ in range(10):
-                dll.auradsp_process(h, in_arr, out_arr, frames)
-                time.sleep(0.005)
-            out_list = list(out_arr)
-            peak = max(abs(x) for x in out_list)
-            check(peak > 0.0, f"真实 32 位 VST3 音频输出正常 (peak={peak:.4f})")
+        for slot, (fmt, path, present) in enumerate(formats):
+            if present:
+                _run_real_format(dll, h, slot, path, fmt)
     finally:
         dll.auradsp_destroy(h)
         time.sleep(0.1)
-
+    return ran, skipped
 
 def main():
     test_invariants()
-    test_32bit_bridge()
-    test_real_32bit_plugins()
+    bridge = test_32bit_bridge()
+    ran, skipped = test_real_32bit_plugins()
     if FAILS:
         print(f"\nFAILED: {len(FAILS)} checks failed")
         return 1
-    print("\nALL PASS: Windows 插件双宿主与 32 位位桥门禁全绿")
+    # 覆盖面如实标注：单格式/桥节 SKIP 不得冒充全绿。
+    partial = []
+    if bridge != "ran":
+        partial.append("32 位位桥活体 SKIP")
+    if skipped:
+        partial.append("真实插件未跑格式: " + ",".join(skipped))
+    if partial:
+        print("\nPARTIAL PASS（已跑部分全过）: " + "; ".join(partial))
+    else:
+        print("\nALL PASS: Windows 插件双宿主与 32 位位桥门禁全绿"
+              f"（真实格式 {','.join(ran)}）")
     return 0
 
 

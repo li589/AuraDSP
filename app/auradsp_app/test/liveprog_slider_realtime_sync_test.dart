@@ -158,10 +158,30 @@ spl0 = spl0;
       // 立即检查：代码中的数值已经及时更新
       expect(model.lpCode, contains('gain = 6;'));
 
-      // 等待 50ms 超过 35ms 节流窗口
-      await Future.delayed(const Duration(milliseconds: 50));
-
-      expect(model.sentStrParamsForTesting.length, greaterThan(initialSentCount));
+      // TST2-51：条件轮询节流尾部补发（35ms 窗口），带超时判红；
+      // 旧版固定等 50ms 后只断言发送计数变大，不验末值。
+      // 首值 3.5 立即下发、末值 6.0 经节流补发，共恰好两次。
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (model.sentStrParamsForTesting.length < initialSentCount + 2) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('节流补发在 3s 内未到达：'
+              'sent=${model.sentStrParamsForTesting.length} '
+              'initial=$initialSentCount');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2);
+      expect(
+        model.sentStrParamsForTesting.last['len'],
+        model.lpCode!.length,
+        reason: '末次下发的代码长度与含末值的 lpCode 一致',
+      );
+      // 参数通道末值精确为 6.0（不是中间值 3.5）。
+      final paramSends = model.sentParamsForTesting
+          .where((e) => e['id'] == 'liveprog.param1')
+          .toList();
+      expect(paramSends.last['value'], 6.0);
+      expect(model.lpSliderValues[1], 6.0);
     });
   });
 

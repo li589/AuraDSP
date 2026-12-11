@@ -57,7 +57,8 @@ def read(rel):
 
 
 def quoted_ids(text, array_name):
-    m = re.search(array_name + r"\s*\[[^\]]*\]\s*=\s*\{(.*?)\}", text, re.S)
+    # 须以 }; 收尾（首个 } 截断会漏掉后半清单，TST1-36）
+    m = re.search(array_name + r"\s*\[[^\]]*\]\s*=\s*\{(.*?)\}\s*;", text, re.S)
     if not m:
         return None
     return re.findall(r'"([^"]+)"', m.group(1))
@@ -99,6 +100,10 @@ def violations(app, loader_list, engine):
     return v
 
 
+check("id 清单无重复（重复会掩盖缺项计数）",
+      len(set(loader_ids or [])) == len(loader_ids or [])
+      and len(set(engine_ids or [])) == len(engine_ids or [])
+      and len(set(app_ids or [])) == len(app_ids or []))
 check("contract holds: loader ids superset-of app ids subset-of engine ids",
       not violations(app_ids, loader_ids, engine_ids),
       "; ".join(violations(app_ids, loader_ids, engine_ids)))

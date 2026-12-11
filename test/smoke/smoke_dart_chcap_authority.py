@@ -44,21 +44,46 @@ window = iso[viz_idx:viz_idx + 1600] if viz_idx >= 0 else ""
 check("bridge viz no longer feeds capability clamp",
       viz_idx >= 0 and "updateCapabilityCh" not in window)
 # isolate 侧能力入口仍在（chcap 命令 + ASIO 预置）
-check("isolate chcap command retained", "'chcap'" in iso or '"chcap"' in iso)
+check("isolate chcap command retained", "'chcap'" in iso)
 check("isolate ASIO capability pre-seed retained",
       "updateCapabilityCh(asioCh)" in iso)
 
 modes = read(os.path.join(APP, "core", "state", "state_audio_modes.dart"))
-check("state capability authority exists", "_capabilityChForMode" in modes)
-check("capability covers sysapo endpoint", "_selectedApoEndpointCh()" in modes)
-check("capability covers vb negotiated", "vbNegotiatedCh" in modes)
+
+
+def _dart_body(src, marker):
+    pos = src.find(marker)
+    if pos < 0:
+        return ""
+    i = src.find("{", pos)
+    if i < 0:
+        return ""
+    depth, start = 0, i
+    while i < len(src):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[start:i + 1]
+        i += 1
+    return ""
+
+
+# 分支断言须落在 _capabilityChForMode 函数体内（全文件子串可被无关代码满足）
+cap_body = _dart_body(modes, "int? _capabilityChForMode()")
+check("state capability authority exists", bool(cap_body))
+check("capability covers sysapo endpoint",
+      "audioMode == 'sysapo'" in cap_body and "_selectedApoEndpointCh()" in cap_body)
+check("capability covers vb negotiated",
+      "audioMode == 'vbcallback'" in cap_body and "vbNegotiatedCh" in cap_body)
 check("leaving VB clears negotiated capability",
       "vbNegotiatedCh = null" in modes)
 check("manual clamp writes a diagnostic line", "chcap: user=" in modes)
 check("capability covers capture chain min",
-      "PipelineChain.capture" in modes)
+      "PipelineChain.capture" in cap_body)
 check("capability covers vaio chain output cap",
-      "PipelineChain.vaio" in modes and "vaioOutputEndpoint" in modes)
+      "PipelineChain.vaio" in cap_body and "vaioOutputEndpoint" in cap_body)
 check("display clamp delegates to same authority",
       "_displayCapCh() => _capabilityChForMode()" in modes)
 

@@ -103,39 +103,40 @@ void main() {
       final reg = _MockRegistry();
       final autostart = WindowsAutoStart(reg);
 
-      if (PlatformProfile.os == 'windows') {
-        expect(autostart.available, isTrue);
-        expect(autostart.enabled, isFalse);
-        expect(autostart.enabledListenable.value, isFalse);
+      expect(autostart.available, isTrue);
+      expect(autostart.enabled, isFalse);
+      expect(autostart.enabledListenable.value, isFalse);
 
-        // 模拟旧版注册表项存在时可读取
-        reg.writeString(
-            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
-            'com.auradsp.app',
-            'legacy_path.exe');
-        expect(autostart.enabled, isTrue);
+      // 模拟旧版注册表项存在时可读取
+      reg.writeString(
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
+          'com.auradsp.app',
+          'legacy_path.exe');
+      expect(autostart.enabled, isTrue);
 
-        // 开启自启：写入新 AuraDSP 且带 --tray，同时清理旧条目
-        expect(autostart.setEnabled(true), isTrue);
-        expect(autostart.enabled, isTrue);
-        expect(autostart.enabledListenable.value, isTrue);
-        final runCmd = reg.readString(
-            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run', 'AuraDSP');
-        expect(runCmd, isNotNull);
-        expect(runCmd, contains('--tray'));
-        expect(reg.readString(
-            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
-            'com.auradsp.app'), isNull);
+      // 开启自启：写入新 AuraDSP 且带 --tray，同时清理旧条目
+      expect(autostart.setEnabled(true), isTrue);
+      expect(autostart.enabled, isTrue);
+      expect(autostart.enabledListenable.value, isTrue);
+      final runCmd = reg.readString(
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run', 'AuraDSP');
+      expect(runCmd, isNotNull);
+      expect(runCmd, contains('--tray'));
+      expect(reg.readString(
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
+          'com.auradsp.app'), isNull);
 
-        // 关闭自启
-        expect(autostart.setEnabled(false), isTrue);
-        expect(autostart.enabled, isFalse);
-        expect(autostart.enabledListenable.value, isFalse);
-        expect(reg.readString(
-            r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run', 'AuraDSP'),
-            isNull);
-      }
-    });
+      // 关闭自启
+      expect(autostart.setEnabled(false), isTrue);
+      expect(autostart.enabled, isFalse);
+      expect(autostart.enabledListenable.value, isFalse);
+      expect(reg.readString(
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run', 'AuraDSP'),
+          isNull);
+  },
+      skip: PlatformProfile.os == 'windows'
+            ? false
+            : 'WindowsAutoStart 注册表语义仅 Windows 平台成立');
   });
 }
 

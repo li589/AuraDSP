@@ -60,6 +60,7 @@ ThreadSanitizer：Linux 上默认追加一轮 `-fsanitize=thread`（需要 libts
 """
 import os
 import platform as _platform
+import re
 import shutil
 import subprocess
 import sys
@@ -1249,6 +1250,10 @@ static constexpr size_t kFloats = static_cast<size_t>(kFrames * kChannels);
 static constexpr uint32_t kEventFlagDataMqNotEmpty = 1u << 11;
 
 static int g_fail = 0;
+/* TST1-50：process 与 reconfigure/close/reset 的重叠由 FakeEngine 记录到
+ * 全局，main 在场景末统一判红——此前 violation 只记在实例上，多数场景
+ * 从不回读，重叠回归可静默通过。 */
+static std::atomic<bool> g_overlapViolation{false};
 
 static void check(bool ok, const char* what) {
     std::printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
@@ -1313,6 +1318,7 @@ public:
     std::atomic<int> replayFailed{0};
     std::atomic<long> reconfigureCalls{0};
     std::atomic<bool> inReconfigure{false};
+    std::atomic<bool> inClose{false};
     /* N3：允许测试让下一次 replayFailedCount() 返回指定值，制造“旧 RESET
      * 在释放数据锁后被新重配抢先”的窗口。 */
     mutable std::atomic<int> nextReplayFailed{-1};
@@ -1335,7 +1341,11 @@ public:
 
     void process(const float* in, float* out, size_t frames, int channels) override {
         /* RT 路径：不取 ctl（与 AuradspEngine::process 一致，只读原子量）。 */
-        if (inProcess.exchange(true) || inReset.load() != 0) violation = true;
+        if (inProcess.exchange(true) || inReset.load() != 0 ||
+            inReconfigure.load() || inClose.load()) {
+            violation = true;
+            g_overlapViolation = true;
+        }
         if (holdBlocks.load()) {
             const auto deadline =
                     Clock::now() + std::chrono::milliseconds(gateTimeoutMs.load());
@@ -1354,8 +1364,11 @@ public:
     void reset() override {
         std::lock_guard<std::mutex> lk(ctl);
         if (!isOpen.load()) return;
-        if (inProcess.load()) violation = true;
         inReset = 1;
+        if (inProcess.load() || inReconfigure.load() || inClose.load()) {
+            violation = true;
+            g_overlapViolation = true;
+        }
         const int delayMs = resetDelayMs.load();
         if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
         gain = 1.0f; /* 与真实引擎一致：重建把参数抹回出厂态（T6 已知未决） */
@@ -1364,9 +1377,15 @@ public:
     }
 
     void close() override {
+        inClose = true;
+        if (inProcess.load() || inReconfigure.load()) {
+            violation = true;
+            g_overlapViolation = true;
+        }
         std::lock_guard<std::mutex> lk(ctl);
         isOpen = false;
         closeCalls.fetch_add(1);
+        inClose = false;
     }
 
     const char* name() const override { return "Fake"; }
@@ -1437,10 +1456,16 @@ public:
     /* P2 §4.4：换率重建。真引擎会销毁重建句柄（慢），这里用延迟模拟；失败注入
      * 用 rejectReconfigure。调用方（重建线程）已持数据面块锁，所以这里只取 ctl。 */
     bool reconfigure(int rate) override {
+        if (inReconfigure.exchange(true) || inProcess.load() || inClose.load()) {
+            violation = true;
+            g_overlapViolation = true;
+        }
         std::lock_guard<std::mutex> lk(ctl);
         reconfigureCalls.fetch_add(1);
-        if (!isOpen.load()) return false;
-        inReconfigure = true;
+        if (!isOpen.load()) {
+            inReconfigure = false;
+            return false;
+        }
         const int delayMs = reconfigureDelayMs.load();
         if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
         inReconfigure = false;
@@ -2849,7 +2874,13 @@ int main(int argc, char** argv) {
     for (const auto& entry : table) {
         if (name != entry.name) continue;
         g_fail = 0;
-        const int fails = entry.fn();
+        g_overlapViolation = false;
+        int fails = entry.fn();
+        if (g_overlapViolation.load()) {
+            std::printf("FAIL  %s process overlapped reconfigure/close/reset\n",
+                        entry.name);
+            ++fails;
+        }
         std::printf("SCENARIO %s fails=%d\n", entry.name, fails);
         return fails == 0 ? 0 : 1;
     }
@@ -2932,12 +2963,38 @@ def tsan_available(compiler, workdir):
     return result.returncode == 0
 
 
-def passed(rc, output):
-    return rc == 0 and "FAIL  " not in output and "fails=0" in output
+# 各场景 PASS 断言下限（TST1-50）：按当前驱动实测 PASS 数取约八成，
+# 条件分支少跑一两条不误红，但删光/提前 return/场景映射错位必红。
+MIN_CHECKS = {
+    "data_plane": 18,
+    "control_free_during_process": 5,
+    "audio_during_slow_param": 6,
+    "reset_excludes_process": 7,
+    "close_liveness": 4,
+    "open_during_close": 11,
+    "status_stall_control_free": 6,
+    "mixed_stress": 5,
+    "open_failure_cleanup": 14,
+    "fail_open_contract": 30,
+    "rate_change_rebuild": 36,
+    "open_initial_geometry": 17,
+    "rate_change_superseded": 18,
+    "rate_backoff_retry": 9,
+    "concurrent_close_join": 37,
+    "reset_generation": 9,
+}
 
 
-def failed(rc, output):
-    return not passed(rc, output)
+def passed(rc, output, name):
+    if rc != 0 or "FAIL  " in output:
+        return False
+    if ("SCENARIO %s fails=0" % name) not in output.splitlines():
+        return False
+    return output.count("PASS  ") >= MIN_CHECKS[name]
+
+
+def failed(rc, output, name):
+    return not passed(rc, output, name)
 
 
 def describe(rc, output):
@@ -2970,6 +3027,16 @@ def main():
             print("FAIL  被测源码不存在：%s" % rel)
             return 1
 
+    # 生产默认退避钉死 60s（TST1-20）：测试变体覆盖为 2s 不得掩盖
+    # 默认值被改小/改大——字面核对 registrar 源码的 #define。
+    with open(REGISTRAR_SOURCE, encoding="utf-8") as handle:
+        registrar_text = handle.read()
+    if not re.search(r"#define\s+AURADSP_RATE_REBUILD_BACKOFF_SECONDS\s+60\b",
+                     registrar_text):
+        print("FAIL  生产默认退避不是 60s（AURADSP_RATE_REBUILD_BACKOFF_SECONDS）")
+        return 1
+    print("PASS  生产默认退避 60s（测试变体覆盖 2s）")
+
     failures = []
     workdir = tempfile.mkdtemp(prefix="hal_lock_model_")
     try:
@@ -2987,7 +3054,7 @@ def main():
         print("PASS  编译：当前 AidlEffectBase.cpp + 垫片（-std=c++17 -Wall -Werror）")
         for name, sid, title, _ in SCENARIOS:
             rc, output = run_scenario(exe, name)
-            if passed(rc, output):
+            if passed(rc, output, name):
                 checks = output.count("PASS  ")
                 print("PASS  %s %s — %s（%d 项断言）" % (sid, name, title, checks))
             else:
@@ -3028,14 +3095,14 @@ def main():
                     discriminating = pre_fix is not None
                     rc, output = run_scenario(pre_exe, name)
                     if discriminating:
-                        if failed(rc, output):
+                        if failed(rc, output, name):
                             print("PASS  反向 %s %s — 修复前源码如预期变红（%s）" % (sid, name,
                                                                       describe(rc, output)))
                         else:
                             failures.append("反向 %s %s：修复前源码竟然通过，判别信号已死" % (sid, name))
                             print("FAIL  反向 %s %s — 修复前源码竟然通过" % (sid, name))
                     else:
-                        if passed(rc, output):
+                        if passed(rc, output, name):
                             print("PASS  反向 %s %s — 保持性质在修复前源码上同样成立" % (sid, name))
                         else:
                             failures.append("反向 %s %s：保持性质在修复前源码上不成立（%s）" % (
@@ -3054,8 +3121,11 @@ def main():
                     failures.append("JDSP_LOCK_MODEL_TSAN=1 但编译器不支持 -fsanitize=thread")
                 print("SKIP  ThreadSanitizer：" + tsan_summary)
             else:
+                # TST1-20：TSan 变体同传退避覆盖，否则生产默认 60s 使
+                # S14 的 6s/5s 等待窗必超时、整门假红。
                 tsan_exe, tsan_build = compile_variant(compiler, workdir, "tsan", REGISTRAR_SOURCE,
-                                                       extra_flags=["-fsanitize=thread"])
+                                                       extra_flags=["-fsanitize=thread"],
+                                                       backoff_seconds=2)
                 if tsan_build.returncode != 0:
                     failures.append("ThreadSanitizer 变体编译失败（rc=%d）" % tsan_build.returncode)
                     print((tsan_build.stdout + tsan_build.stderr).decode("utf-8", "replace")[-4000:])
@@ -3069,7 +3139,7 @@ def main():
                             # 高熵 ASLR 的内核（WSL2 等）：关掉 ASLR 再跑。
                             wrapper = ("setarch", _platform.machine(), "-R")
                             rc, output = run_scenario(tsan_exe, name, wrapper)
-                        if passed(rc, output) and not any(tok in output for tok in SANITIZER_TOKENS):
+                        if passed(rc, output, name) and not any(tok in output for tok in SANITIZER_TOKENS):
                             clean += 1
                             print("PASS  TSan %s %s — 零告警" % (sid, name))
                         else:

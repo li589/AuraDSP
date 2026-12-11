@@ -15,10 +15,11 @@
 // （同 config_and_presets_test.dart 的 P-032 守卫模式）。
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '_source_guard.dart';
 
 void main() {
   group('NativeIdArena（R7）', () {
@@ -55,7 +56,7 @@ void main() {
     });
 
     test('getParams 不再维护手工释放白名单（源码审计）', () {
-      final src = File('lib/engine/audio_isolate.dart').readAsStringSync();
+      final src = readRepoSource('lib/engine/audio_isolate.dart');
       expect(src.contains('final idArena = NativeIdArena();'), isTrue);
       expect(src.contains('idArena.dispose();'), isTrue);
       expect(src.contains('for (final q in ['), isFalse,
@@ -65,9 +66,8 @@ void main() {
 
   group('isolate spawn 代际（R8，源码审计）', () {
     test('spawn 回调核对代际；重启先等 spawn 落定再停旧实例', () {
-      final stateCore =
-          File('lib/core/state/state_core.dart').readAsStringSync();
-      final state = File('lib/core/state.dart').readAsStringSync();
+      final stateCore = readRepoSource('lib/core/state/state_core.dart');
+      final state = readRepoSource('lib/core/state.dart');
 
       expect(state.contains('int _spawnSeq = 0;'), isTrue);
       expect(state.contains('Future<void>? _spawnSettled;'), isTrue);
@@ -77,7 +77,10 @@ void main() {
               .firstMatch(stateCore);
       expect(spawnMatch, isNotNull, reason: 'spawn 落定 future 必须被记录');
       final spawnIdx = spawnMatch!.start;
-      final spawnBody = stateCore.substring(spawnIdx, spawnIdx + 800);
+      // 回调体按括号配对提取，不用固定 800 字符窗口（TST2-16）。
+      final spawnOpen = stateCore.indexOf('{', spawnIdx);
+      final (sb, se) = matchDelimiter(stateCore, spawnOpen, '{', '}');
+      final spawnBody = stateCore.substring(sb, se);
       expect(spawnBody.contains('token != _spawnSeq'), isTrue,
           reason: '迟到的 spawn 回调必须核对代际');
       expect(spawnBody.contains('iso.kill(priority: Isolate.immediate)'),

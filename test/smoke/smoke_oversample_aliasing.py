@@ -52,6 +52,8 @@ def set_i(pid, v):
 def get_i(pid):
     v = i32(0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 def set_f(pid, v):

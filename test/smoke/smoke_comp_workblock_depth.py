@@ -27,13 +27,10 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"),
-]
-CANDS = [p for p in CANDS if p]
-DLL = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL 不回落。
+DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)

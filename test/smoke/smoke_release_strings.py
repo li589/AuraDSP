@@ -46,6 +46,7 @@ SRC_EXTS = (".c", ".cpp", ".h", ".hpp", ".cc")
 def source_invariant():
     bad_cout, tempdiag, unguarded = [], [], []
     dbg_hits = 0
+    scanned, unreadable = 0, []
     for dirpath, _, files in os.walk(ENGINE):
         for fn in sorted(files):
             if not fn.endswith(SRC_EXTS):
@@ -53,8 +54,10 @@ def source_invariant():
             fp = os.path.join(dirpath, fn)
             try:
                 lines = open(fp, encoding="utf-8", errors="replace").read().splitlines()
-            except OSError:
+            except OSError as exc:
+                unreadable.append("%s: %s" % (fp, exc))
                 continue
+            scanned += 1
             rel = os.path.relpath(fp, ENGINE).replace(os.sep, "/")
             for n, line in enumerate(lines, 1):
                 if "TEMP-DIAG" in line:
@@ -65,6 +68,9 @@ def source_invariant():
                     dbg_hits += 1
                     if not MACRO_CALL.search(line):
                         unguarded.append(f"{rel}:{n}")
+    check("engine 扫描面非空（扫 0 文件不得 PASS）", scanned >= 100,
+          "共 %d 个" % scanned)
+    check("全部 engine 源可读", not unreadable, "; ".join(unreadable[:5]))
     check("源码零 std::cout [DBG", not bad_cout, "; ".join(bad_cout[:5]))
     check("源码零 TEMP-DIAG", not tempdiag, "; ".join(tempdiag[:5]))
     check("源码 [DBG 仅在宏调用行（%d 处有字面量）" % dbg_hits,

@@ -210,7 +210,9 @@ def run_case(case):
 
     def get_i(handle, pid):
         value = ctypes.c_int32()
-        dll.auradsp_get_param(handle, pid.encode(), ctypes.byref(value), 4)
+        rc = dll.auradsp_get_param(handle, pid.encode(), ctypes.byref(value), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return value.value
 
     handle = dll.auradsp_create(SR, N)
@@ -231,6 +233,7 @@ def run_case(case):
 
         total = N * 2
         peak = 0.0
+        peak_all = 0.0
         for block in range(BLOCKS):
             buf = (ctypes.c_float * total)()
             for i in range(N):
@@ -242,16 +245,20 @@ def run_case(case):
             if not all(math.isfinite(out[i]) for i in range(total)):
                 print("FAIL  %s: non-finite audio output" % name)
                 return 1
+            # 静音判定看全程（TST1-40）：只看尾 4 块会漏掉前段爆音。
+            # peak 字段分开记：expect_peak 用稳态尾段，silence 用全程。
+            block_peak = max(abs(out[i]) for i in range(total))
+            peak_all = max(peak_all, block_peak)
             if block >= BLOCKS - 4:
-                peak = max(peak, max(abs(out[i]) for i in range(total)))
+                peak = max(peak, block_peak)
 
         if case.get("expect_peak") is not None:
             if not math.isclose(peak, case["expect_peak"], rel_tol=0.0, abs_tol=0.02):
                 print("FAIL  %s: peak=%r want≈%r" %
                       (name, peak, case["expect_peak"]))
                 return 1
-        if case.get("expect_silence") and peak > 1e-6:
-            print("FAIL  %s: expected silence, peak=%r" % (name, peak))
+        if case.get("expect_silence") and peak_all > 1e-6:
+            print("FAIL  %s: expected silence (all blocks), peak=%r" % (name, peak_all))
             return 1
         print("PASS  %s" % name)
         return 0
@@ -269,11 +276,46 @@ def main():
     if len(sys.argv) != 1:
         print("usage: %s" % os.path.basename(__file__))
         return 2
-    if not DLL:
-        print("SKIP（auradsp_engine.dll 不存在）")
+    # 模板对账（TST1-40）：FIXED_TEMPLATE 必须与产品模板逐行一致
+    # （产品多两行注释，归一化去掉纯注释行后比对），产品模板退化此门变红。
+    tpl_path = os.path.join(ROOT, "app", "auradsp_app", "lib", "core",
+                            "liveprog", "eel_templates.dart")
+    failures = []
+    try:
+        dart = open(tpl_path, encoding="utf-8").read()
+    except OSError as exc:
+        print("FAIL  产品模板不可读：%s" % exc)
+        return 1
+    import re as _re
+    m = _re.search(r"id: 'splitter'.*?code: '''(.*?)'''", dart, _re.S)
+    if not m:
+        print("FAIL  产品模板 splitter 条目未找到")
+        return 1
+
+    def _norm(t):
+        out = []
+        for ln in t.strip().splitlines():
+            code = ln.split("//")[0].rstrip()
+            if code.strip():
+                out.append(code)
+        return out
+    if _norm(m.group(1)) != _norm(FIXED_TEMPLATE):
+        print("FAIL  FIXED_TEMPLATE 与产品模板不一致")
+        print("  产品: %r" % _norm(m.group(1)))
+        print("  本门: %r" % _norm(FIXED_TEMPLATE))
+        return 1
+    print("PASS  FIXED_TEMPLATE 与产品模板对账一致")
+    # 变异自检：产品模板退回旧形态（Init 漏 srate）必须被对账抓住。
+    mutated = m.group(1).replace("IIRBandSplitterInit(sp_mem, srate, 250, 3500)",
+                                 "IIRBandSplitterInit(sp_mem, 250, 3500)")
+    if _norm(mutated) == _norm(FIXED_TEMPLATE):
+        print("FAIL  反向自检：模板变异未被对账抓住")
+        return 1
+    print("PASS  反向自检：模板退回旧形态被对账抓住")
+    if not DLL or not os.path.isfile(DLL):
+        print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
         return 0
 
-    failures = []
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     for index, case in enumerate(CASES):

@@ -38,8 +38,7 @@ def check(name, cond, detail=""):
         FAIL.append(name)
 
 
-def make_tree(with_plugin: bool, with_ghost: bool) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="lsp4_"))
+def make_tree(tmp: Path, with_plugin: bool, with_ghost: bool) -> Path:
     script_dir = tmp / "tools" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
@@ -78,41 +77,50 @@ def make_tree(with_plugin: bool, with_ghost: bool) -> Path:
 
 
 def run_case(name, with_plugin, with_ghost):
-    tmp = make_tree(with_plugin, with_ghost)
-    try:
+    """临时树内运行；返回 (rc, core_zip_exists, total_files, actual)。
+
+    事实在 TemporaryDirectory 内提取，退出即清理，不再保留 tmp。"""
+    with tempfile.TemporaryDirectory(prefix="lsp4_") as _tmp:
+        tmp = make_tree(Path(_tmp), with_plugin, with_ghost)
         r = subprocess.run(
             [sys.executable, str(tmp / "tools" / "resource_pipeline"
                                  / "build_packages.py")],
             capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=300)
         core_zip = tmp / "dist" / "resources" / "auradsp-resource-core.zip"
-        return r, core_zip
-    finally:
-        pass  # 保留 tmp 供失败时排查；系统临时目录自理
+        exists = core_zip.exists()
+        total = actual = None
+        if exists:
+            with zipfile.ZipFile(core_zip) as zf:
+                actual = len([n for n in zf.namelist()
+                              if n != "manifest.json"])
+                total = json.loads(zf.read("manifest.json")).get(
+                    "total_files")
+        return r, exists, total, actual
 
 
 # A. plugins 为空
-r, core_zip = run_case("A", with_plugin=False, with_ghost=False)
+r, core_exists, _total, _actual = run_case(
+    "A", with_plugin=False, with_ghost=False)
 check("A plugins 为空：退出码 != 0", r.returncode != 0,
       f"rc={r.returncode}")
-check("A plugins 为空：不生成 core zip", not core_zip.exists())
+check("A plugins 为空：不生成 core zip", not core_exists)
 
 # B. 清单文件缺失
-r, core_zip = run_case("B", with_plugin=True, with_ghost=True)
+r, _exists, _total, _actual = run_case(
+    "B", with_plugin=True, with_ghost=True)
 check("B 清单文件缺失：退出码 != 0", r.returncode != 0,
       f"rc={r.returncode}")
 
 # C. 对照组成功 + total_files 属实
-r, core_zip = run_case("C", with_plugin=True, with_ghost=False)
+r, core_exists, total_files, actual = run_case(
+    "C", with_plugin=True, with_ghost=False)
 check("C 齐备：退出码 == 0", r.returncode == 0,
       f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
-if core_zip.exists():
-    with zipfile.ZipFile(core_zip) as zf:
-        names = [n for n in zf.namelist() if n != "manifest.json"]
-        manifest = json.loads(zf.read("manifest.json"))
+if core_exists:
     check("C core manifest.total_files == 实际条目数",
-          manifest.get("total_files") == len(names),
-          f"total_files={manifest.get('total_files')} actual={len(names)}")
+          total_files == actual,
+          f"total_files={total_files} actual={actual}")
 else:
     check("C core zip 已生成", False)
 

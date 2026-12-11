@@ -96,7 +96,23 @@ def main():
         _fields_ = [(n, ctypes.c_uint32) for n in
                     ("maxlength", "tlength", "prebuf", "minreq", "fragsize")]
 
+    # 全签名（TST1-06）：句柄是 64 位指针，只设 restype 时 write/read/free
+    # 会把 Python int 句柄按 C int 传参、高位截断成野指针。
     lib.pa_simple_new.restype = ctypes.c_void_p
+    lib.pa_simple_new.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
+        ctypes.c_char_p, ctypes.POINTER(Spec), ctypes.c_void_p,
+        ctypes.POINTER(Attr), ctypes.POINTER(ctypes.c_int)]
+    lib.pa_simple_write.restype = ctypes.c_int
+    lib.pa_simple_write.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                    ctypes.c_size_t,
+                                    ctypes.POINTER(ctypes.c_int)]
+    lib.pa_simple_read.restype = ctypes.c_int
+    lib.pa_simple_read.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                   ctypes.c_size_t,
+                                   ctypes.POINTER(ctypes.c_int)]
+    lib.pa_simple_free.restype = None
+    lib.pa_simple_free.argtypes = [ctypes.c_void_p]
     spec = Spec(5, RATE, 2)  # FLOAT32LE
     all_max = 0xFFFFFFFF
     err = ctypes.c_int(0)

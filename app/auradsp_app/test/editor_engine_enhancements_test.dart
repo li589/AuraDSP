@@ -6,6 +6,7 @@ import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
+import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations_zh.dart';
 
@@ -21,35 +22,49 @@ void main() {
     });
 
     testWidgets('已应用且代码发生修改时，智能提示包含“当前应用旧代码”', (tester) async {
+      // TST2-44：旧版在 Builder 里手写 isDirty/runningOld 拼接后
+      // 断言拼出的文本，真实组件未泵入。现泵真实 LiveprogPage，
+      // 由生产状态徽标/编译胶囊呈现该文案。
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> pumpPage(AppModel model) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: testTheme,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('zh'),
+            home: Scaffold(
+              body: LiveprogPage(key: ValueKey(model), model: model),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
       model.lpEnabled = true;
       model.lpStatus = 1;
       model.lpCode = '@init\nx=1;\n@sample\nspl0*=x;';
       model.lpDraftCode = '@init\nx=2;\n@sample\nspl0*=x;';
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: testTheme,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('zh'),
-          home: Builder(
-            builder: (ctx) {
-              final l = AppLocalizations.of(ctx)!;
-              final isDirty = model.lpDraftCode != model.lpCode;
-              final runningOld = (model.lpEnabled && isDirty) ? ' (${l.lpRunningOldCode})' : '';
-              final statusText = '${l.lpUncompiled}$runningOld';
-              return Scaffold(
-                body: Text(statusText),
-              );
-            },
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
+      await pumpPage(model);
+      // 状态徽标精确文案（编译胶囊另带 Ctrl+Enter 后缀）。
       expect(find.text('未编译修改 (当前应用旧代码)'), findsOneWidget);
+
+      // 未应用时同一脏状态不得宣称在跑旧代码。
+      final idle = AppModel(testing: true);
+      addTearDown(idle.dispose);
+      idle.lpEnabled = false;
+      idle.lpStatus = 1;
+      idle.lpCode = '@init\nx=1;\n@sample\nspl0*=x;';
+      idle.lpDraftCode = '@init\nx=2;\n@sample\nspl0*=x;';
+      await pumpPage(idle);
+      expect(find.text('未编译修改'), findsOneWidget);
+      expect(find.textContaining('当前应用旧代码'), findsNothing);
     });
   });
 

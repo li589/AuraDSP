@@ -92,10 +92,6 @@ Future<bool> _waitFor(bool Function() cond,
 
 void main() {
   test('MprisProvider reads a live MPRIS player (signalized)', () async {
-    if (!Platform.isLinux ||
-        Platform.environment['DBUS_SESSION_BUS_ADDRESS'] == null) {
-      return; // 无会话总线：跳过（见文件头）。
-    }
     final server = DBusClient.session();
     final nameReply =
         await server.requestName('org.mpris.MediaPlayer2.fakeplayer');
@@ -182,5 +178,10 @@ void main() {
     await sub.cancel();
     provider.dispose();
     await server.close();
-  }, timeout: const Timeout(Duration(seconds: 45)));
+  },
+      timeout: const Timeout(Duration(seconds: 45)),
+      skip: (Platform.isLinux &&
+              Platform.environment['DBUS_SESSION_BUS_ADDRESS'] != null)
+          ? false
+          : 'MPRIS 活体需 Linux 会话总线（DBUS_SESSION_BUS_ADDRESS）');
 }

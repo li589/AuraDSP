@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -8,6 +7,8 @@ import 'package:auradsp_app/features/visualizer/shaders/gpu_shader_service.dart'
 import 'package:auradsp_app/features/visualizer/styles/style_gpu_shader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '_source_guard.dart';
 
 const _width = 720;
 const _height = 480;
@@ -49,7 +50,8 @@ void main() {
   });
 
   test('nebula vignette avoids undefined reversed smoothstep edges', () async {
-    final source = await File('shaders/nebula_flow.frag').readAsString();
+    // 剥注释后查：注释里提到旧 smoothstep 写法不算违规（TST2-16）。
+    final source = readRepoSource('shaders/nebula_flow.frag');
     expect(
       RegExp(r'smoothstep\(\s*1\.4\s*,\s*0\.35\s*,').hasMatch(source),
       isFalse,

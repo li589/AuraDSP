@@ -70,12 +70,16 @@ def set_s(h, k, s):
 def get_f(h, k):
     v = ctypes.c_float(0.0)
     rc = lib.auradsp_get_param(h, k.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {k!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 
 def get_i(h, k):
     v = ctypes.c_int32(0)
     rc = lib.auradsp_get_param(h, k.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {k!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 
@@ -130,6 +134,14 @@ def part1_allparams():
         r'PARAM_(?:FLOAT|INT)\("([^"]+)",\s*(\w+(?:\[\d+\])?),', txt))
     member_of.update(dict(re.findall(r'PARAM_BOOL\("([^"]+)",\s*(\w+),', txt)))
 
+    # TST1-34 行数哨兵：参数表里每个 PARAM_FLOAT/INT/BOOL 调用都必须
+    # 被正则解析到，否则覆盖静默缩水（新增界值形态漏行时在此变红）。
+    invocations = len(re.findall(r'PARAM_(?:FLOAT|INT|BOOL)\("', txt))
+    check(len(rows) == invocations and len(rows) >= 150,
+          f"参数表解析行数哨兵 rows={len(rows)} invocations={invocations}")
+    check(len(member_of) == invocations,
+          f"member 映射行数哨兵 member_of={len(member_of)} invocations={invocations}")
+
     checked = 0
     clamped_rc0 = 0
     rejected = 0
@@ -175,20 +187,25 @@ def part1_allparams():
             check(ok, f"{pid} 中点 {mid} 往返（实读 {v}）")
 
             # 越界：clamp 或 reject 两种合法
+            # TST1-34: 拒收（rc!=0）也必须回读——回读仍在 [min,max]
+            # 才算拒收干净，拒收后污染成越界值不得放行。
+            def in_bounds(v):
+                return mn - tol <= v <= mx + tol
+
             lo_ok = hi_ok = False
             rlo = wr(mn - 1.0) if typ == "FLOAT" else wr(int(mn) - 1)
             if rlo == 0:
                 v = rd()
                 lo_ok = abs(v - (mn if typ == "FLOAT" else int(mn))) <= tol
             else:
-                lo_ok = True
+                lo_ok = in_bounds(rd())
                 rejected += 1
             rhi = wr(mx + 1.0) if typ == "FLOAT" else wr(int(mx) + 1)
             if rhi == 0:
                 v = rd()
                 hi_ok = abs(v - (mx if typ == "FLOAT" else int(mx))) <= tol
             else:
-                hi_ok = True
+                hi_ok = in_bounds(rd())
                 rejected += 1
             if rlo == 0:
                 clamped_rc0 += 1
@@ -201,10 +218,19 @@ def part1_allparams():
             if typ == "FLOAT":
                 wr(mid)  # 恢复合法值
                 rnan = set_f(h, pid, float("nan"))
+                v_nan = rd()
                 rinf = set_f(h, pid, float("inf"))
-                check(rnan != 0 and rinf != 0, f"{pid} NaN/Inf 被拒")
+                v_inf = rd()
+                check(rnan != 0 and rinf != 0
+                      and in_bounds(v_nan) and in_bounds(v_inf),
+                      f"{pid} NaN/Inf 被拒且回读在界内（{v_nan}/{v_inf}）")
         lib.auradsp_destroy(h)
         checked += 1
+    # 哨兵：checked 必须等于解析行数减去显式排除的 comp.freq/gain 1-7。
+    excluded = sum(1 for _t, pid, _mn, _mx in rows
+                   if re.fullmatch(r'comp\.(?:freq|gain)[1-7]', pid))
+    check(checked == len(rows) - excluded and checked >= 150,
+          f"扫描覆盖哨兵 checked={checked} rows={len(rows)} excluded={excluded}")
     print(f"扫描完成：{checked} 条参数（clamp 命中 {clamped_rc0} 次 / 拒收 {rejected} 次）")
 
 

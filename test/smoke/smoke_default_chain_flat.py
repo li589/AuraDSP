@@ -81,7 +81,11 @@ def set_f(pid, v):
 
 
 def measure(freq, amp=AMP, blocks=40):
-    """returns (rms, peak) of the steady state tail.
+    """returns ((rms_l, peak_l), (rms_r, peak_r)) of the steady state tail.
+
+    TST1-18: the two channels are driven at different levels (L=amp,
+    R=amp/2) and measured separately, so a silent/gain-shifted/swapped
+    right channel cannot hide behind a flat left channel.
 
     The settle window matters: the chain applies a first order DC blocker
     (corner about 8 Hz), so a short window still measures its settling
@@ -90,23 +94,24 @@ def measure(freq, amp=AMP, blocks=40):
     report +0.04%).
     """
     n0 = 0
-    rms = 0.0
-    peak = 0.0
+    rms = [0.0, 0.0]
+    peak = [0.0, 0.0]
     for b in range(blocks):
         buf = (ctypes.c_float * (BLOCK * 2))()
         for i in range(BLOCK):
             s = amp * math.sin(2.0 * math.pi * freq * (n0 + i) / SR)
             buf[i * 2] = s
-            buf[i * 2 + 1] = s
+            buf[i * 2 + 1] = 0.5 * s
         out = (ctypes.c_float * (BLOCK * 2))()
         dll.auradsp_process(h, buf, out, BLOCK)
         n0 += BLOCK
         if b >= blocks - 8:
-            acc = sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK
-            rms += math.sqrt(acc)
-            pk = max(abs(out[i * 2]) for i in range(BLOCK))
-            peak = max(peak, pk)
-    return rms / 8.0, peak
+            for ch in (0, 1):
+                acc = sum(out[i * 2 + ch] ** 2 for i in range(BLOCK)) / BLOCK
+                rms[ch] += math.sqrt(acc)
+                peak[ch] = max(peak[ch],
+                               max(abs(out[i * 2 + ch]) for i in range(BLOCK)))
+    return (rms[0] / 8.0, peak[0]), (rms[1] / 8.0, peak[1])
 
 
 # ---- switch every effect stage off -----------------------------------------
@@ -119,23 +124,31 @@ check('every effect stage can be switched off through the public param API',
 
 expect_rms = AMP / math.sqrt(2.0)
 for freq in (100.0, 1000.0, 5000.0, 10000.0):
-    rms, peak = measure(freq)
-    print('       %6d Hz  rms_ratio=%.4f  peak_ratio=%.4f' %
-          (int(freq), rms / expect_rms, peak / AMP))
-    check('chain is flat at %d Hz (RMS unity, +-1%%)' % int(freq),
-          abs(rms - expect_rms) / expect_rms < TOL,
-          'rms=%.6f expect=%.6f' % (rms, expect_rms))
-    check('chain is flat at %d Hz (peak unity, +-1%%)' % int(freq),
-          abs(peak - AMP) / AMP < TOL,
-          'peak=%.6f expect=%.6f' % (peak, AMP))
+    (rms_l, peak_l), (rms_r, peak_r) = measure(freq)
+    print('       %6d Hz  L rms_ratio=%.4f peak_ratio=%.4f'
+          '  R rms_ratio=%.4f peak_ratio=%.4f' %
+          (int(freq), rms_l / expect_rms, peak_l / AMP,
+           rms_r / (0.5 * expect_rms), peak_r / (0.5 * AMP)))
+    for ch, rms, peak, scale in (('L', rms_l, peak_l, 1.0),
+                                 ('R', rms_r, peak_r, 0.5)):
+        check('chain is flat at %d Hz %s (RMS unity, +-1%%)' % (int(freq), ch),
+              abs(rms - scale * expect_rms) / (scale * expect_rms) < TOL,
+              'rms=%.6f expect=%.6f' % (rms, scale * expect_rms))
+        check('chain is flat at %d Hz %s (peak unity, +-1%%)' % (int(freq), ch),
+              abs(peak - scale * AMP) / (scale * AMP) < TOL,
+              'peak=%.6f expect=%.6f' % (peak, scale * AMP))
+    check('channels keep their own level at %d Hz (no swap/fold)' % int(freq),
+          abs(rms_r / rms_l - 0.5) < TOL,
+          'rms_l=%.6f rms_r=%.6f' % (rms_l, rms_r))
 
 # ---- reverse self-check: the flatness assertion must be able to fail ------
 set_i('bass.enable', 1)
 set_f('bass.gain', 10.0)
-rms_on, _ = measure(100.0)
+(rms_on, _), (rms_on_r, _) = measure(100.0)
 check('reverse self-check: enabling bass breaks flatness (gate is not vacuous)',
-      abs(rms_on - expect_rms) / expect_rms > TOL,
-      'rms=%.6f expect=%.6f' % (rms_on, expect_rms))
+      abs(rms_on - expect_rms) / expect_rms > TOL and
+      abs(rms_on_r - 0.5 * expect_rms) / (0.5 * expect_rms) > TOL,
+      'rms_l=%.6f rms_r=%.6f expect=%.6f' % (rms_on, rms_on_r, expect_rms))
 
 dll.auradsp_destroy(h)
 

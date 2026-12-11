@@ -40,14 +40,26 @@ int _count(String text) {
 
 Map<String, int> _baseline() {
   final f = File('test/l10n_cjk_baseline.txt');
+  // 基线文件缺失不是「债务清零」：债务清零时文件仍在、只是无条目。
+  // 缺失/畸形一律响亮失败，否则棘轮会在无基线下按 0 误判或被
+  // 静默跳过的行放行（TST2-23）。
+  if (!f.existsSync()) {
+    throw StateError('基线文件 test/l10n_cjk_baseline.txt 缺失');
+  }
   final out = <String, int>{};
-  if (!f.existsSync()) return out;
   for (final line in f.readAsLinesSync()) {
     final s = line.trim();
     if (s.isEmpty || s.startsWith('#')) continue;
     final i = s.lastIndexOf(' ');
-    if (i <= 0) continue;
-    out[s.substring(0, i)] = int.tryParse(s.substring(i + 1)) ?? 0;
+    final n = i > 0 ? int.tryParse(s.substring(i + 1)) : null;
+    if (i <= 0 || n == null || n < 0) {
+      throw StateError('基线行畸形（应为「<路径> <非负整数>」）: $line');
+    }
+    final path = s.substring(0, i);
+    if (out.containsKey(path)) {
+      throw StateError('基线条目重复: $path');
+    }
+    out[path] = n;
   }
   return out;
 }
@@ -55,7 +67,7 @@ Map<String, int> _baseline() {
 void main() {
   test('lib/features + lib/ui 硬编码中文不超过基线（棘轮只降不升）', () {
     final base = _baseline();
-    // 基线为空 = 债务已清零，属合法状态（仍继续扫描，防新增）。
+    // 基线无条目 = 债务已清零，属合法状态（仍继续扫描，防新增）。
     final offenders = <String>[];
     final stale = <String>[];
     final dir = Directory('lib/features');
@@ -67,18 +79,21 @@ void main() {
       if (n > allow) {
         offenders.add('$rel: $n > 基线 $allow');
       } else if (n < allow) {
-        stale.add('$rel: $n < 基线 $allow（可下调基线）');
+        stale.add('$rel: $n < 基线 $allow');
       }
     }
-    // 基线里有、磁盘上已不存在的条目也视为过期（提示，不判红）。
+    // 基线里有、磁盘上已不存在的条目同样过期。注：扫描面外的
+    // 基线条目（如 lib/ui，见 TST2-03）文件存在时不在此判过期，
+    // 其计数核验待扫描面扩围时一并处理。
     for (final k in base.keys) {
       if (!File(k).existsSync()) stale.add('$k: 文件已不存在');
     }
-    if (stale.isNotEmpty) {
-      // ignore: avoid_print
-      print('棘轮提示（非失败，可跑 --baseline 降基线）：\n  ${stale.join('\n  ')}');
-    }
     expect(offenders, isEmpty,
         reason: '新增硬编码中文须改 l10n：\n  ${offenders.join('\n  ')}');
+    // 棘轮只降不升必须强制执行：实际低于基线说明债务已还清，
+    // 不下调基线则历史余量会被后续新增硬编码吃掉（TST2-23）。
+    expect(stale, isEmpty,
+        reason: '基线已过期，跑 python tools/l10n_cjk_scan.py --baseline '
+            '下调并随提交更新：\n  ${stale.join('\n  ')}');
   });
 }

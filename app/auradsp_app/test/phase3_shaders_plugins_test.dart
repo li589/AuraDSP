@@ -15,12 +15,32 @@ import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 import 'package:auradsp_app/features/visualizer/plugins/projectm_bridge_contract.dart';
 import 'package:auradsp_app/features/visualizer/plugins/projectm_native_bridge.dart';
 import 'package:auradsp_app/features/visualizer/shaders/gpu_shader_service.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_cyber_grid.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_goniometer.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_gpu_shader.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_oscilloscope.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_projectm.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_pulse_orb.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_spectrum_bars.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
+
+/// 记录画布：统计 painter 实际发出的绘制命令数。
+/// TST2-44：`expect(picture, isNotNull)` 对空画也恒真——
+/// endRecording 永远返回 Picture。改为断言真有绘制命令落下。
+class _DrawCountingCanvas implements Canvas {
+  int drawCalls = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName.toString().contains('draw')) drawCalls++;
+    return null;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,22 +71,38 @@ void main() {
       );
     });
 
-    test('VisualizerStyle includes GPU shader modes and Harmonic Warp', () {
+    test('VisualizerStyle catalog is exactly the shipped style set', () {
+      // TST2-44：values.contains(某枚举值) 构造恒真。钉死完整
+      // 目录的 id 序列：增删/改名风格必须有意更新此处与 dispatcher。
       expect(
-        VisualizerStyle.values.contains(VisualizerStyle.auroraShader),
-        isTrue,
-      );
-      expect(
-        VisualizerStyle.values.contains(VisualizerStyle.tunnelShader),
-        isTrue,
-      );
-      expect(
-        VisualizerStyle.values.contains(VisualizerStyle.harmonicWarp),
-        isTrue,
+        VisualizerStyle.values.map((style) => style.id).toList(),
+        <String>[
+          'bars',
+          'oscilloscope',
+          'goniometer',
+          'cyberGrid',
+          'pulseOrb',
+          'auroraShader',
+          'tunnelShader',
+          'harmonicWarp',
+          'fluidDynamics',
+          'tornado',
+          'nebulaFlow',
+          'projectM',
+        ],
       );
       expect(VisualizerStyle.auroraShader.label, 'Aurora Ribbon');
       expect(VisualizerStyle.tunnelShader.label, 'Neon Tunnel');
       expect(VisualizerStyle.harmonicWarp.label, 'Harmonic Warp');
+      // 持久化 id 解析往返 + 旧 id 兼容。
+      for (final style in VisualizerStyle.values) {
+        expect(VisualizerStyle.fromId(style.id), style);
+      }
+      expect(VisualizerStyle.fromId('milkDrop'),
+          VisualizerStyle.harmonicWarp);
+      expect(VisualizerStyle.fromId('mirrorWeave'),
+          VisualizerStyle.nebulaFlow);
+      expect(VisualizerStyle.fromId('no-such-style'), VisualizerStyle.bars);
     });
 
     testWidgets('only the requested GPU shader is compiled', (tester) async {
@@ -113,11 +149,10 @@ void main() {
         sensitivity: 1.0,
       );
 
-      final recorder = PictureRecorder();
-      final canvas = Canvas(recorder);
+      final canvas = _DrawCountingCanvas();
       painter.paint(canvas, const Size(800, 600));
-      final picture = recorder.endRecording();
-      expect(picture, isNotNull);
+      expect(canvas.drawCalls, greaterThan(0),
+          reason: '未编译 shader 的回落路径必须真的画出东西，不得空画');
     });
   });
 
@@ -218,10 +253,10 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
           sensitivity: 1.2,
         );
 
-        final recorder = PictureRecorder();
-        final canvas = Canvas(recorder);
+        final canvas = _DrawCountingCanvas();
         painter.paint(canvas, const Size(1280, 720));
-        expect(recorder.endRecording(), isNotNull);
+        expect(canvas.drawCalls, greaterThan(0),
+            reason: 'waveMode $mode 必须真的发出绘制命令，不得空画');
       }
     });
   });
@@ -388,8 +423,11 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
 
   group('VisualizerPainterDispatcher Routing Tests', () {
     test(
-      'Routes all VisualizerStyle values to valid CustomPainter instances',
+      'Routes every VisualizerStyle to its own painter type',
       () {
+        // TST2-44：旧版只断言 painter 非空 + picture 非空，
+        // dispatcher 全回落同一 fallback 也绿。现逐风格钉死
+        // painter 运行时类型（shader 风格另钉 shaderType）。
         final synth = WaveformSynthesizer();
         synth.update(
           List.filled(32, 0.5),
@@ -401,6 +439,30 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
         final rawBands = List.filled(32, 0.5);
         final peaks = List.filled(32, 0.6);
 
+        const expectedTypes = <VisualizerStyle, Type>{
+          VisualizerStyle.bars: SpectrumBarsPainter,
+          VisualizerStyle.oscilloscope: OscilloscopePainter,
+          VisualizerStyle.goniometer: GoniometerPainter,
+          VisualizerStyle.cyberGrid: CyberGridPainter,
+          VisualizerStyle.pulseOrb: PulseOrbPainter,
+          VisualizerStyle.auroraShader: GpuShaderPainter,
+          VisualizerStyle.tunnelShader: GpuShaderPainter,
+          VisualizerStyle.harmonicWarp: GpuShaderPainter,
+          VisualizerStyle.fluidDynamics: FluidDynamicsPainter,
+          VisualizerStyle.tornado: TornadoParticlePainter,
+          VisualizerStyle.nebulaFlow: GpuShaderPainter,
+          // 无可用 projectM 桥时回落 MilkdropPainter（诚实口径）。
+          VisualizerStyle.projectM: MilkdropPainter,
+        };
+        const expectedShaders = <VisualizerStyle, GpuShaderType>{
+          VisualizerStyle.auroraShader: GpuShaderType.aurora,
+          VisualizerStyle.tunnelShader: GpuShaderType.tunnel,
+          VisualizerStyle.harmonicWarp: GpuShaderType.harmonicWarp,
+          VisualizerStyle.nebulaFlow: GpuShaderType.nebula,
+        };
+        // 目录与期望表必须同覆盖：新增风格未登记路由即红。
+        expect(expectedTypes.keys.toSet(), VisualizerStyle.values.toSet());
+
         for (final style in VisualizerStyle.values) {
           final painter = buildVisualizerPainter(
             style: style,
@@ -411,12 +473,24 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
             waveformSynth: synth,
             time: 1.0,
           );
-          expect(painter, isNotNull);
+          expect(painter.runtimeType, expectedTypes[style],
+              reason: '$style 必须路由到 ${expectedTypes[style]}，'
+                  '实际 ${painter.runtimeType}');
+          final shader = expectedShaders[style];
+          if (shader != null) {
+            expect((painter as GpuShaderPainter).shaderType, shader,
+                reason: '$style 必须绑定 $shader');
+          }
 
-          final recorder = PictureRecorder();
-          final canvas = Canvas(recorder);
-          painter.paint(canvas, const Size(400, 300));
-          expect(recorder.endRecording(), isNotNull);
+          // fluid/tornado 首帧等 sprite atlas 异步就绪、合法空画，
+          // 其光栅覆盖在各自 regression 测试；其余风格必须真画。
+          if (style != VisualizerStyle.fluidDynamics &&
+              style != VisualizerStyle.tornado) {
+            final canvas = _DrawCountingCanvas();
+            painter.paint(canvas, const Size(400, 300));
+            expect(canvas.drawCalls, greaterThan(0),
+                reason: '$style 的 painter 不得空画');
+          }
         }
       },
     );
@@ -517,6 +591,13 @@ per_pixel_1=rot = rot + 0.02*sin(rad*3.14);
               'selection already writes style and path; no stale second write',
         );
         expect(selectedPreset, isNotNull);
+        expect(
+          MilkdropPreset.builtInPresets
+              .map((preset) => preset.name)
+              .contains(selectedPreset!.name),
+          isTrue,
+          reason: '选中的必须是内置预设之一，实际 ${selectedPreset!.name}',
+        );
       },
     );
   });

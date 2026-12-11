@@ -168,32 +168,46 @@ __declspec(dllexport) int auradsp_viz_read(void* h, void* out, unsigned n) {
             b.asio_status.argtypes = [ctypes.c_char_p, ctypes.c_int]
 
             def get_note():
+                # TST1-14: 返回 (status_rc, note, readable)。旧版把
+                # status<=0 / JSON 解析失败吞成空串，C2 的
+                # "abi-mismatch" not in note 在 note 不可读时恒真。
                 buf = ctypes.create_string_buffer(4096)
-                if b.asio_status(buf, 4096) <= 0:
-                    return ""
+                status_rc = b.asio_status(buf, 4096)
+                if status_rc <= 0:
+                    return status_rc, "", False
                 try:
-                    return json.loads(
-                        buf.value.decode("utf-8", "replace")).get("note", "")
+                    obj = json.loads(buf.value.decode("utf-8", "replace"))
                 except ValueError:
-                    return ""
+                    return status_rc, "", False
+                if not isinstance(obj, dict) or "note" not in obj:
+                    return status_rc, "", False
+                return status_rc, str(obj.get("note") or ""), True
 
             def try_start(fake_dll):
                 rc = b.asio_start(b"", fake_dll.encode("utf-8"), b"", 0, 0)
-                return rc, get_note()
+                status_rc, note, readable = get_note()
+                return rc, note, status_rc, readable
 
             # C1：假 ABI=999 必须被 ABI 门拒绝（发生在驱动 open 之前，
             # 与驱动是否被占无关——环境鲁棒）
-            rc1, note1 = try_start(fake_bad)
+            rc1, note1, status1, readable1 = try_start(fake_bad)
             check("[C1] 假引擎 ABI=999 被拒（rc!=0）", rc1 != 0, f"rc={rc1}")
-            check("[C1] note 含 engine-abi-mismatch",
-                  "abi-mismatch" in note1, f"note={note1!r}")
+            check("[C1] note 可读且含 engine-abi-mismatch",
+                  readable1 and status1 > 0 and "abi-mismatch" in note1,
+                  f"status={status1} readable={readable1} note={note1!r}")
             if rc1 == 0:
                 b.asio_stop()  # pre-fix 容错：真跑起来了必须收尾
 
             # C2：假 ABI=2 引擎门必须放行（拒绝不得"殃及"同代际）
-            rc2, note2 = try_start(fake_ok)
-            check("[C2] 同代际假引擎不被 ABI 门拒绝",
-                  "abi-mismatch" not in note2, f"rc={rc2} note={note2!r}")
+            rc2, note2, status2, readable2 = try_start(fake_ok)
+            # 放行证据必须可读：status>0、JSON 可解析、note 字段存在，
+            # 且 rc 与 note 自洽（rc!=0 时必须有非空 note 说明拒绝原因，
+            # 如驱动被占 open-failed；note 不可读不算放行）。
+            check("[C2] 同代际假引擎不被 ABI 门拒绝（note 可读）",
+                  readable2 and status2 > 0
+                  and "abi-mismatch" not in note2
+                  and (rc2 == 0 or note2 != ""),
+                  f"rc={rc2} status={status2} readable={readable2} note={note2!r}")
             if rc2 == 0:
                 check("[C2] C2 启动后收尾 stop", b.asio_stop() == 0)
 

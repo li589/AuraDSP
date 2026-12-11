@@ -36,6 +36,45 @@ DART_EVENTS = "app/auradsp_app/lib/core/state/state_events.dart"
 fails = []
 
 
+def func_body(src, marker):
+    """marker 起的函数体（花括号配对；切到 EOF/首个 } 曾让存在性
+    断言被无关代码满足，TST1-36）。注释先 blank。"""
+    code = []
+    i, n = 0, len(src)
+    while i < n:
+        if src.startswith("//", i):
+            j = src.find("\n", i); j = n if j < 0 else j
+            code.append(" " * (j - i)); i = j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2); j = n if j < 0 else j + 2
+            code.append("".join("\n" if c == "\n" else " " for c in src[i:j])); i = j
+        elif src[i] in "\"'":
+            q = src[i]; j = i + 1
+            while j < n and src[j] != q:
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n)
+            code.append(src[i:j]); i = j
+        else:
+            code.append(src[i]); i += 1
+    code = "".join(code)
+    pos = code.find(marker)
+    if pos < 0:
+        return ""
+    i = code.find("{", pos)
+    if i < 0:
+        return ""
+    depth, start = 0, i
+    while i < len(code):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[start:i + 1]
+        i += 1
+    return ""
+
+
 def check(name, cond, detail=""):
     print(("PASS  " if cond else "FAIL  ") + name +
           (f" ({detail})" if detail and not cond else ""))
@@ -94,8 +133,7 @@ check("loader counts successful string param application",
 check("driver bypass from block",
       "m_bypass.store(bypass != 0" in driver)
 check("driver absent-block retry", "m_paramsRetry" in driver)
-i_pump = driver.find("DWORD AuraAsioDriver::PumpLoop()")
-pump_body = driver[i_pump:] if i_pump >= 0 else ""
+pump_body = func_body(driver, "DWORD AuraAsioDriver::PumpLoop()")
 check("non-RT control worker pulls params",
       "PullParamsFromBlock();" in driver and
       "PullParamsFromBlock();" not in pump_body)
@@ -112,9 +150,7 @@ check("MMCSS pump consumes expected active geometry only",
 check("driver publishes width/mode only from active snapshot",
       "m_engineCh = active.channels;" in pump_body and
       "m_channelMode = active.mode;" in pump_body)
-i_clamp = driver.find("int ClampEngineChannels(int ch)")
-i_clamp_end = driver.find("}", i_clamp)
-clamp_body = driver[i_clamp:i_clamp_end] if 0 <= i_clamp < i_clamp_end else ""
+clamp_body = func_body(driver, "int ClampEngineChannels(int ch)")
 check("engine width normalization rejects odd tiers",
       "(ch + 1) & ~1" in clamp_body and
       "return 2;" in clamp_body and "return 8;" in clamp_body)
@@ -126,9 +162,7 @@ check("loader requires complete geometry ABI",
       "m_pfnGetActiveGeometry" in loader)
 
 # ---- ASIO Client bridge: exact ioCh buffers never reach legacy process ----
-i_bridge_sink = bridge.find("void BridgeSink(")
-i_bridge_apply = bridge.find("void ApplyParamsString(", i_bridge_sink)
-bridge_sink = bridge[i_bridge_sink:i_bridge_apply] if 0 <= i_bridge_sink < i_bridge_apply else ""
+bridge_sink = func_body(bridge, "void BridgeSink(")
 check("bridge sink never calls legacy width-guessed process",
       bool(bridge_sink) and "c->process(" not in bridge_sink)
 check("bridge sink processes a complete expected geometry",
@@ -149,22 +183,16 @@ i_load_engine = driver.find("m_engineLoader.Load();", i_init)
 check("driver captures request token in init beside registry width",
       0 <= i_capture_request < i_load_channels < i_load_engine,
       f"capture@{i_capture_request} load@{i_load_channels} engine@{i_load_engine}")
-i_start = driver.find("ASIOError AuraAsioDriver::start()")
-i_stop = driver.find("ASIOError AuraAsioDriver::stop()", i_start)
-start_body = driver[i_start:i_stop] if 0 <= i_start < i_stop else ""
+start_body = func_body(driver, "ASIOError AuraAsioDriver::start()")
 check("same-instance start never recaptures request token",
       bool(start_body) and "CaptureChannelRequestSeq" not in start_body)
-i_capture_def = driver.find("void AuraAsioDriver::CaptureChannelRequestSeq()")
-i_open_params_def = driver.find("void AuraAsioDriver::OpenParams()", i_capture_def)
-capture_body = driver[i_capture_def:i_open_params_def] if 0 <= i_capture_def < i_open_params_def else ""
+capture_body = func_body(driver, "void AuraAsioDriver::CaptureChannelRequestSeq()")
 check("init token capture reads reserved1[1]",
       "reserved1[1]" in capture_body)
 check("init token capture requires stable even seqlock",
       "(s1 & 1) == 0" in capture_body and
       "writeSeq != s1" in capture_body)
-i_pull = driver.find("void AuraAsioDriver::PullParamsFromBlock()")
-i_publish_sink = driver.find("void AuraAsioDriver::PublishTelemetrySinkState()", i_pull)
-pull_body = driver[i_pull:i_publish_sink] if 0 <= i_pull < i_publish_sink else ""
+pull_body = func_body(driver, "void AuraAsioDriver::PullParamsFromBlock()")
 check("pump never recaptures request token",
       bool(pull_body) and "reserved1[1]" not in pull_body and
       "m_channelRequestSeq =" not in pull_body)

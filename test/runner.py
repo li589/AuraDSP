@@ -7,6 +7,12 @@
 3. Windows 性能回归（人工前台会话，四场景）: python test/runner.py --perf
 4. Android 静态契约门禁（主机可跑，不连设备）: python test/runner.py --android
 5. 默认全量验证 (smoke): python test/runner.py
+
+单文件超时（TST1-26）：每类子进程都有墙钟上限，超时判 FAIL 并杀
+进程树，不再无限挂死整批。默认 smoke/UI 各 1800s、perf 3600s；
+--timeout 秒数统一覆盖，或环境变量 AURADSP_SMOKE_TIMEOUT_S /
+AURADSP_UI_TIMEOUT_S / AURADSP_PERF_TIMEOUT_S 分别覆盖（<=0 关闭，
+仅限人工调试，门禁环境不得关闭）。
 """
 
 import argparse
@@ -206,6 +212,32 @@ PLATFORM_ANY = {
     # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
     # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
     "smoke_ddc_parser_guard.py",
+    # TST1-27（2026-12-12）：18 件纯源码门自 PLATFORM_WINDOWS 迁入——
+    # 无 ctypes/Win32/产物依赖，此前 Linux CI 永不执行、Windows CI 又
+    # 不跑 smoke 套件；逐个在 Linux 实跑通过后迁移。
+    "smoke_apo_loadengine_clear.py",
+    "smoke_apo_mode_retry.py",
+    "smoke_asio_stop_contract.py",
+    "smoke_capture_auto_channels.py",
+    "smoke_d5_slot_timeout.py",
+    "smoke_dis3_throttle.py",
+    "smoke_freeverb_width_contract.py",
+    "smoke_iir_shadow_contract.py",
+    "smoke_ins1_resume_fail_closed.py",
+    "smoke_lsp125_plugin_licenses.py",
+    "smoke_lsp3_plugin_standalone.py",
+    "smoke_lsp4_resource_fail_closed.py",
+    "smoke_lsp68_plugin_platform.py",
+    "smoke_vaio_monitor_gate_contract.py",
+    "smoke_vaio_retry_cancel.py",
+    "smoke_vb_geometry_convergence.py",
+    "smoke_vb_replace_backfill.py",
+    "smoke_vb_viz_merge_gate.py",
+    # TST1-04（2026-12-12）：此前不在任何平台集合、靠默认 any 兜底的
+    # 两件显式登记（remote_security 纯静态门；pcm_tap 引擎 ctypes
+    # 活体、产物缺失自 SKIP，与 geometry_pin 同口径）。
+    "smoke_remote_security.py",
+    "smoke_pcm_tap.py",
 }
 
 # Android 静态契约门禁（2026-12-04，M-A5 发版工程化）：这些门禁扫描源码/
@@ -222,6 +254,9 @@ ANDROID_SMOKES = {
     "smoke_android_hal_engine_host.py",
     "smoke_android_hal_lock_model.py",
     "smoke_android_jni_geometry.py",
+    # TST1-04：deploy_hygiene 是 Android 部署/解锁静态门，此前漏登记
+    # 本集，--android 子集漏跑（全量仍经 PLATFORM_ANY 执行）。
+    "smoke_android_deploy_hygiene.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -297,11 +332,9 @@ PLATFORM_WINDOWS = {
     "smoke_dll_dirs.py",
     "smoke_d2_rt_drain.py",
     "smoke_d3_vaio_pump_wait.py",
-    "smoke_vaio_monitor_gate_contract.py",
     "smoke_b1d_comp_startup.py",
     "smoke_d1_latency_sr.py",
     "smoke_d7_asrc_consistency.py",
-    "smoke_d5_slot_timeout.py",
     # smoke_d4b_swallow.py：2026-11-08 移至 PLATFORM_ANY（见文件头各
     # 集合），故自 PLATFORM_WINDOWS 摘除。
     "smoke_d6_patch_ids.py",
@@ -336,12 +369,6 @@ PLATFORM_WINDOWS = {
 "smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
-    "smoke_iir_shadow_contract.py",
-    "smoke_vb_replace_backfill.py",
-    "smoke_vb_geometry_convergence.py",
-    "smoke_vb_viz_merge_gate.py",
-    "smoke_vaio_retry_cancel.py",
-    "smoke_capture_auto_channels.py",
     "smoke_dll_search_order.py",
     "smoke_oversample_latency.py",
     "smoke_psycho_mc.py",
@@ -407,17 +434,7 @@ PLATFORM_WINDOWS = {
     "smoke_mc_comp_rate.py",
     "smoke_mc_comp_binaural_rate.py",
     "smoke_bass_mode_resend.py",
-    "smoke_apo_mode_retry.py",
-    "smoke_apo_loadengine_clear.py",
-    "smoke_dis3_throttle.py",
     "smoke_ins4_package_signature_gate.py",
-    "smoke_ins1_resume_fail_closed.py",
-    "smoke_lsp4_resource_fail_closed.py",
-    "smoke_lsp3_plugin_standalone.py",
-    "smoke_lsp125_plugin_licenses.py",
-    "smoke_lsp68_plugin_platform.py",
-    "smoke_asio_stop_contract.py",
-    "smoke_freeverb_width_contract.py",
     "smoke_freeverb_width_widen.py",
     "smoke_mc_chain_consistency.py",
     "smoke_mc_eq_persch.py",
@@ -437,6 +454,10 @@ PLATFORM_WINDOWS = {
     "bench_scan_c2.py",
     "bench_load_async_c3.py",
     "test_editor_size_c4.py",
+    # TST1-04：projectM Windows 桥运行时门（WGL 隐藏窗口 + 桥 DLL），
+    # 此前无平台集合、Linux 上靠 env 缺失自 SKIP 计 PASS；显式登记
+    # WINDOWS 后非 Windows 主机由 runner 明示 SKIP 单列。
+    "smoke_projectm_bridge_runtime.py",
 }
 
 if sys.platform.startswith("win"):
@@ -482,7 +503,64 @@ def _progress_ui(title, total=None):
         return None
 
 
-def run_smoke_tests(only=None):
+def _resolve_timeout(env_name, default_s, override_s=None):
+    """超时秒数解析：--timeout 覆盖 > 环境变量 > 默认；<=0 表示关闭。"""
+    raw = override_s
+    if raw is None:
+        raw = os.environ.get(env_name)
+    if raw is None or raw == "":
+        return default_s
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        print(f"[WARN] {env_name}={raw!r} 非数字，按默认 {default_s}s")
+        return default_s
+    return value if value > 0 else None
+
+
+def _kill_process_tree(proc):
+    """杀整棵进程树（smoke 会再拉宿主/探针子进程，只杀直接子进程
+    会留残留占槽）。Windows taskkill /T，POSIX 进程组 SIGKILL。"""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=30, check=False)
+        else:
+            import signal
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=30)
+    except Exception:
+        pass
+
+
+def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
+    """跑子进程并返回 (returncode, timed_out)。TST1-26：无超时时
+    单点挂死拖死整批且 CI 外层整杀丢汇总定位。"""
+    kwargs = {"cwd": cwd}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kwargs)
+    try:
+        return proc.wait(timeout=timeout_s), False
+    except subprocess.TimeoutExpired:
+        print(f"[TIMEOUT] 超过 {timeout_s}s 未退出，杀进程树: {cmd}")
+        _kill_process_tree(proc)
+        return proc.returncode if proc.returncode is not None else -1, True
+
+
+def run_smoke_tests(only=None, timeout_s=None):
     print("========================================")
     print("  Running AuraDSP Engine Smoke Tests   ")
     print("========================================")
@@ -993,10 +1071,14 @@ def run_smoke_tests(only=None):
             break
         path = os.path.join(SMOKE_DIR, sf)
         if not os.path.exists(path):
-            print(f"[WARN] File not found: {sf}")
+            # TST1-01：清单条目缺失（拼写错误/删除/重命名）必须判
+            # FAIL——此前只 WARN 并 continue，汇总仍可 ALL PASSED。
+            print(f"[FAIL] File not found: {sf}（执行清单条目缺失）")
+            failed += 1
+            all_pass = False
             if ui:
                 ui.advance()
-                ui.log(f"[WARN] {sf} not found")
+                ui.log(f"[FAIL] {sf} not found")
             continue
         req = required_platform(sf)
         if not platform_supported(req):
@@ -1010,14 +1092,17 @@ def run_smoke_tests(only=None):
         print(f"\n---> Running {sf}...")
         if ui:
             ui.step(sf)
-        res = subprocess.run([sys.executable, path], cwd=ROOT_DIR, check=False)
-        if res.returncode != 0:
-            print(f"[FAIL] {sf} returned code {res.returncode}")
+        rc, timed_out = _run_timed(
+            [sys.executable, path],
+            _resolve_timeout("AURADSP_SMOKE_TIMEOUT_S", 1800, timeout_s))
+        if timed_out or rc != 0:
+            print(f"[FAIL] {sf} " + ("timeout" if timed_out
+                                     else f"returned code {rc}"))
             failed += 1
             all_pass = False
             if ui:
                 ui.advance()
-                ui.log(f"[FAIL] {sf} (rc={res.returncode})")
+                ui.log(f"[FAIL] {sf} (rc={rc})")
         else:
             print(f"[PASS] {sf}")
             passed += 1
@@ -1040,7 +1125,7 @@ def run_smoke_tests(only=None):
     return 0 if all_pass else 1
 
 
-def run_ui_tests(target=None):
+def run_ui_tests(target=None, timeout_s=None):
     print("========================================")
     print("  Running AuraDSP UI Automation Tests  ")
     print("========================================")
@@ -1060,6 +1145,9 @@ def run_ui_tests(target=None):
         targets = [target_path]
     else:
         targets = [
+            # TST1-05: ui_assert was unregistered; it asserts on committed
+            # screenshots and now exits nonzero on failure.
+            os.path.join(UI_DIR, "ui_assert.py"),
             os.path.join(UI_DIR, "ui_verify_slider_reset.py"),
             os.path.join(UI_DIR, "ui_verify_chain_meter.py"),
             os.path.join(UI_DIR, "ui_verify_effects_3d.py"),
@@ -1089,16 +1177,20 @@ def run_ui_tests(target=None):
             all_pass = False
             continue
         print(f"\n---> Running UI verification: {name} (Top-most & Activated)...")
-        res = subprocess.run([sys.executable, tp], cwd=ROOT_DIR, check=False)
-        if res.returncode != 0:
-            print(f"[FAIL] {name} failed with code {res.returncode}")
+        rc, timed_out = _run_timed(
+            [sys.executable, tp],
+            _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s))
+        if timed_out or rc != 0:
+            print(f"[FAIL] {name} " + ("timeout" if timed_out
+                                        else f"failed with code {rc}"))
             all_pass = False
         else:
             print(f"[PASS] {name}")
     return 0 if all_pass else 1
 
 
-def run_perf_regression(scenario="all", mode="sysapo", strict=False):
+def run_perf_regression(scenario="all", mode="sysapo", strict=False,
+                        timeout_s=None):
     """Windows 性能回归：转发 tools/perf_regression.py（实现位于 tools/windows/）。
 
     不属于 --smoke 常驻门禁：会移动鼠标、最小化窗口，必须有前台桌面会话。
@@ -1128,8 +1220,12 @@ def run_perf_regression(scenario="all", mode="sysapo", strict=False):
     if strict:
         cmd.append("--strict")
     print(f"[perf] mode={mode} scenario={scenario} strict={strict}")
-    res = subprocess.run(cmd, cwd=ROOT_DIR, check=False)
-    return res.returncode
+    rc, timed_out = _run_timed(
+        cmd, _resolve_timeout("AURADSP_PERF_TIMEOUT_S", 3600, timeout_s))
+    if timed_out:
+        print("[FAIL] perf 回归超时，已杀进程树")
+        return 1
+    return rc
 
 
 def main():
@@ -1146,6 +1242,9 @@ def main():
                         help="Perf regression audio mode (default: sysapo)")
     parser.add_argument("--perf-strict", action="store_true",
                         help="Perf regression exits non-zero when thresholds are exceeded")
+    parser.add_argument("--timeout", type=float, default=None,
+                        help="单文件超时秒数（覆盖各类别默认与环境变量；"
+                             "<=0 关闭，仅人工调试）")
     parser.add_argument("--no-progress-ui", action="store_true",
                         help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     args = parser.parse_args()
@@ -1153,14 +1252,15 @@ def main():
         os.environ["AURADSP_NO_UI"] = "1"
 
     if args.perf:
-        return run_perf_regression(args.perf, args.perf_mode, args.perf_strict)
+        return run_perf_regression(args.perf, args.perf_mode, args.perf_strict,
+                                   timeout_s=args.timeout)
     if args.android:
-        return run_smoke_tests(only=ANDROID_SMOKES)
+        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout)
     if args.ui:
         target = None if args.ui == "all" else args.ui
-        return run_ui_tests(target)
+        return run_ui_tests(target, timeout_s=args.timeout)
     else:
-        return run_smoke_tests()
+        return run_smoke_tests(timeout_s=args.timeout)
 
 
 if __name__ == "__main__":

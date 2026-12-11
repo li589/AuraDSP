@@ -59,7 +59,7 @@ def run_bridge_state_machine():
         check('bridge_state_machine_exe_present', False, GATE_TEST)
         return
     p = subprocess.run([GATE_TEST], capture_output=True, text=True,
-                       encoding='utf-8', errors='replace')
+                       encoding='utf-8', errors='replace', timeout=600)
     out = (p.stdout or '') + (p.stderr or '')
     print(out.strip())
     check('bridge_state_machine_all_pass', p.returncode == 0,

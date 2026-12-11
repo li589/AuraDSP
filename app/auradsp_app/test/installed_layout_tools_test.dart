@@ -16,13 +16,11 @@ import 'package:auradsp_app/core/ports/null_ports.dart';
 import 'package:auradsp_app/platform/system/windows_system_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
+
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16），注释里的字样
+/// 不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
 
 void main() {
   // B3（2026-12-03）：Windows 范式块已迁 state_audio_pipeline.dart；
@@ -100,7 +98,9 @@ void main() {
           _read('app/auradsp_app/lib/core/state/state_events.dart');
       final i = events.indexOf("case 'ready':");
       expect(i, greaterThanOrEqualTo(0));
-      final window = events.substring(i, i + 6000);
+      // 限定在 ready 分支内（到下一个 case 为止），不用固定字符窗口。
+      final next = events.indexOf("\n      case '", i + 1);
+      final window = events.substring(i, next < 0 ? events.length : next);
       expect(window, contains('PlatformProfile.supportsBridges'));
       expect(window, contains('refreshVaioDetect()'));
     });
@@ -270,11 +270,7 @@ void main() {
       expect(state, contains('bool _apoEndpointMatches('));
       // detach 先刷新清单、非空时以首个已附加端点为卸载对象，
       // 裁定按被卸端点复核（不用所选目标的 apoAttached）
-      final d = state.indexOf('Future<bool> detachSystemApo');
-      // detach 是文件尾函数，窗口必须夹紧到文件长（余 2274 字，
-      // 三针均已实测在内；不夹紧会 RangeError——S6 同型教训）。
-      final end = d + 4200 > state.length ? state.length : d + 4200;
-      final seg = state.substring(d, end);
+      final seg = extractBodyAfter(state, 'Future<bool> detachSystemApo');
       expect(seg, contains('apoInstalledEndpoints.isNotEmpty'));
       expect(seg, contains('stillThere'));
       expect(seg, isNot(contains('&& !apoAttached')));
@@ -284,8 +280,7 @@ void main() {
       // sections 变量只在 F5 组闭包内，本组自读。
       final sections =
           _read('app/auradsp_app/lib/features/settings/panels/sections.dart');
-      final s = sections.indexOf('class _SystemApoPanel');
-      final seg = sections.substring(s, s + 9000);
+      final seg = extractBodyAfter(sections, 'class _SystemApoPanel');
       expect(seg, contains('l.apoAttachedOn(model.apoAttachedName)'));
       expect(seg, contains('model.apoAnyAttached'));
     });
@@ -359,11 +354,11 @@ void main() {
 
   group('通知组件化接线（④）', () {
     Directory libDir() {
-      for (final base in const ['', '../', '../../']) {
-        final d = Directory('${base}app/auradsp_app/lib');
-        if (d.existsSync()) return d;
+      final d = Directory('${packageRoot().path}/lib');
+      if (!d.existsSync()) {
+        throw StateError('找不到 lib 目录（${d.path}）');
       }
-      throw StateError('找不到 lib 目录（cwd=${Directory.current.path}）');
+      return d;
     }
 
     test('全仓 showSnackBar 只许出现在 NoticeHost', () {
@@ -374,7 +369,8 @@ void main() {
         // 否则 NoticeHost 自身会被误判为违规（Windows 专属误报）。
         final path = entity.path.replaceAll('\\', '/');
         if (path.endsWith('features/notice_host.dart')) continue;
-        if (entity.readAsStringSync().contains('showSnackBar(')) {
+        if (stripSourceComments(entity.readAsStringSync())
+            .contains('showSnackBar(')) {
           offenders.add(entity.path);
         }
       }
