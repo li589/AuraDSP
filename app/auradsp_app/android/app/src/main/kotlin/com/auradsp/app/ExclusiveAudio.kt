@@ -104,7 +104,9 @@ object ExclusiveAudio {
      * 两条路径都把媒体压零并读回校验；失败恢复原值。
      */
     fun mute(ctx: Context, output: String): Boolean = synchronized(lock) {
-        if (active) return@synchronized true
+        // AND-27：active 复用必须核对 output——上一轮未恢复而输出流
+        // 已换时假装成功，处理声会走错流且媒体音量状态对不上。
+        if (active) return@synchronized activeOutput == output
         var origNotif = -1
         var origMusic = -1
         var notifChanged = false
@@ -161,14 +163,27 @@ object ExclusiveAudio {
                 return@synchronized false
             }
 
-            // 同步落盘后再压零媒体流，确保即便在压零后立刻被杀也能由 restoreOnLaunch 还原
-            prefs(ctx).edit()
+            // 同步落盘后再压零媒体流，确保即便在压零后立刻被杀也能由 restoreOnLaunch 还原。
+            // AND-27：commit 失败 = 恢复依据没落盘，此时压零后被杀将
+            // 永久停在 0——宁可回滚通知音量并拒绝独占。
+            val committed = prefs(ctx).edit()
                 .putInt(KEY_ORIG_MUSIC, music)
                 .putInt(KEY_ORIG_NOTIF, origNotif)
                 .putBoolean(KEY_NOTIF_CHANGED, notifChanged)
                 .putString(KEY_OUTPUT, output)
                 .putBoolean(KEY_MUTED, true)
                 .commit()
+            if (!committed) {
+                Log.w(TAG, "exclusive rejected: marker commit failed")
+                if (notifChanged && origNotif >= 0) {
+                    runCatching {
+                        am.setStreamVolume(
+                            AudioManager.STREAM_NOTIFICATION, origNotif, 0,
+                        )
+                    }
+                }
+                return@synchronized false
+            }
             am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
             musicChanged = true
 
@@ -219,29 +234,44 @@ object ExclusiveAudio {
         val origMusic = p.getInt(KEY_ORIG_MUSIC, -1)
         val notifChanged = p.getBoolean(KEY_NOTIF_CHANGED, false)
         val origNotif = p.getInt(KEY_ORIG_NOTIF, -1)
+        // AND-27：恢复成功（写后读回核对）才清标记。失败时保留标记，
+        // 下次 restore/restoreOnLaunch 还能重试——此前 finally 无条件
+        // 清标记，setStreamVolume 一次失败媒体音量永久停在 0。
+        var restored = true
         try {
             val am = audioManager(ctx)
             if (origMusic >= 0) {
                 runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, origMusic, 0) }
+                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != origMusic) {
+                    restored = false
+                }
             }
             if (notifChanged && origNotif >= 0) {
                 runCatching {
                     am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, origNotif, 0)
                 }
+                if (am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) != origNotif) {
+                    restored = false
+                }
             }
             Log.i(
                 TAG,
-                "exclusive restore: media -> $origMusic, notif restored=$notifChanged",
+                "exclusive restore: media -> $origMusic, notif restored=$notifChanged, ok=$restored",
             )
         } catch (_: Exception) {
-        } finally {
+            restored = false
+        }
+        if (restored) {
             p.edit()
                 .putBoolean(KEY_MUTED, false)
                 .putBoolean(KEY_NOTIF_CHANGED, false)
                 .commit()
-            active = false
-            activeOutput = null
+        } else {
+            Log.w(TAG, "exclusive restore failed; marker kept for retry")
         }
+        active = false
+        activeOutput = null
+        maintainFailures = 0
     }
 
     /** 启动兜底：上次进程死在独占捕获中，标记还在 → 先还原音量再继续。 */
@@ -283,6 +313,9 @@ object ExclusiveAudio {
      *  - 闹钟流路径：闹钟流被静音或音量归零 → 恢复并失效；
      *  - 媒体音量被调离 0（用户按了音量键）→ 通知流路径镜像并压回 0。
      */
+    /** maintain 连续异常计数（AND-27）：瞬时异常容忍，持续异常判失效。 */
+    private var maintainFailures = 0
+
     fun maintain(ctx: Context, output: String): Boolean = synchronized(lock) {
         if (!active) return@synchronized false
         return@synchronized try {
@@ -330,11 +363,21 @@ object ExclusiveAudio {
                     "exclusive volume-key mirror[$output]: media +$media, back to 0",
                 )
             }
+            maintainFailures = 0
             true
         } catch (_: Exception) {
-            // 单次探测失败按仍有效处理：真失效（restore 已发生）在下一轮会因
-            // 目标流静音条件再判，不因一次瞬时异常就打断正在播音的独占
-            true
+            // 单次探测失败按仍有效处理（不因瞬时异常打断独占）；但
+            // AND-27：连续失败说明守护已瞎，继续报 true 会长期掩盖
+            // 双重音频/无声——达阈值判失效并恢复音量。
+            maintainFailures++
+            if (maintainFailures >= 5) {
+                Log.w(TAG, "exclusive maintain failing repeatedly; dropping")
+                maintainFailures = 0
+                restore(ctx)
+                false
+            } else {
+                true
+            }
         }
     }
 }

@@ -19,3 +19,25 @@ internal class SourceOperationGeneration {
 
     fun isCurrent(token: Long): Boolean = token == value
 }
+
+/**
+ * 捕获泵的僵尸代际闸门（AND-04）。
+ *
+ * stop 时 join 超时意味着旧泵可能仍在 nativeProcess 里摸 Dart 的裸
+ * handle；此时绝不允许新一轮捕获与它并发（同一 handle 双泵）。闸门
+ * 记住卡住的代际，旧泵真正退出（finally）后才放行新启动。
+ * 调用方负责同步（服务侧在 releaseLock 内调用）。
+ */
+internal class PumpGate {
+    private var stuckGeneration = 0
+
+    fun markStuck(generation: Int) {
+        stuckGeneration = generation
+    }
+
+    fun markFinished(generation: Int) {
+        if (stuckGeneration == generation) stuckGeneration = 0
+    }
+
+    fun canStart(): Boolean = stuckGeneration == 0
+}

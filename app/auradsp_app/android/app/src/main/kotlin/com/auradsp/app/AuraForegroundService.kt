@@ -168,6 +168,27 @@ class AuraForegroundService : Service() {
     private var recorder: AudioRecord? = null
     private var track: AudioTrack? = null
 
+    /**
+     * 一代捕获的设备所有权（AND-05）：泵 finally 与 stop 只释放自己
+     * 这代的 recorder/track，绝不按服务字段盲放——旧泵迟到退出时
+     * 字段可能已是新一轮的设备。released 在 releaseLock 内置位，
+     * 保证每代设备只 release 一次。
+     */
+    private class CaptureSession(
+        val generation: Int,
+        val record: AudioRecord,
+        val out: AudioTrack,
+    ) {
+        var thread: Thread? = null
+        var released = false
+    }
+
+    @Volatile
+    private var activeSession: CaptureSession? = null
+
+    /** join 超时的僵尸泵闸门（AND-04）：旧泵未真正退出前拒绝新捕获。 */
+    private val pumpGate = PumpGate()
+
     /** 每次起停自增；旧线程退出时据此判断自己是否已被新一轮取代。 */
     @Volatile
     private var generation = 0
@@ -224,7 +245,8 @@ class AuraForegroundService : Service() {
         ) {
             stopCaptureInternal(error = null)
         } else {
-            releaseDevices()
+            activeSession?.let { releaseSessionDevices(it) }
+            activeSession = null
             ExclusiveAudio.restore(this)
             exclusive = false
         }
@@ -327,6 +349,15 @@ class AuraForegroundService : Service() {
     private fun startCaptureInternal(intent: Intent, wasRunning: Boolean) {
         // 先停旧的一轮（用户可能连点），再起新的
         stopCaptureInternal(error = null)
+        // AND-04：旧泵 join 超时仍可能在 nativeProcess 里摸裸 handle，
+        // 新泵与它并发触碰同一 handle 是 UAF 面——拒绝启动并如实上报，
+        // 等旧泵真正退出（finally 放行闸门）后用户重试。
+        val gateOpen = synchronized(releaseLock) { pumpGate.canStart() }
+        if (!gateOpen) {
+            if (!wasRunning) promoteForeground(capturingService = false)
+            fail("pump_stuck", keepForeground = false, stopWhenIdle = !wasRunning)
+            return
+        }
         // startForegroundService 启动本服务时先入前台保活态，确保后续早退也不会触发超时崩溃。
         if (!wasRunning) promoteForeground(capturingService = false)
         // 从这一刻起服务不许被「回到前台」停掉：授权已给，泵马上就起
@@ -449,6 +480,8 @@ class AuraForegroundService : Service() {
         val myGen = generation
         recorder = record
         track = out
+        val session = CaptureSession(myGen, record, out)
+        activeSession = session
         lastError = null
 
         val bytesPerFrame = 2 * 4 // stereo * float32
@@ -555,9 +588,12 @@ class AuraForegroundService : Service() {
                     postError("pump_failed: ${e.message}")
                 }
             } finally {
-                releaseDevices()
+                // AND-05：只释放本代设备；AND-04：退出即放行闸门。
+                releaseSessionDevices(session)
+                synchronized(releaseLock) { pumpGate.markFinished(myGen) }
             }
         }, "auradsp-capture")
+        session.thread = thread
         captureThread = thread
         thread.start()
     }
@@ -687,18 +723,31 @@ class AuraForegroundService : Service() {
         internalStop = true
         engaged = false
         generation += 1 // 让旧线程看到换代并退出
-        // 先 stop/flush 解除 read/write 阻塞，再 join 泵线程，最后释放 native 句柄
-        stopDevices()
+        // AND-05：按会话快照停/放设备，不读可能已被新一轮改写的字段。
+        val session = activeSession
+        if (session != null) stopSessionDevices(session)
         val thread = captureThread
         captureThread = null
+        var pumpAlive = false
         if (thread != null && thread != Thread.currentThread()) {
             thread.interrupt()
             try {
                 thread.join(400)
             } catch (_: InterruptedException) {
             }
+            pumpAlive = thread.isAlive
         }
-        releaseDevices()
+        if (session != null) {
+            if (pumpAlive) {
+                // AND-04：join 超时不得宣称泵已停。标记僵尸代际阻止
+                // 新捕获并发；设备仍释放以逼泵退出（其 finally 按
+                // 身份释放，不会误放新一轮设备）。
+                synchronized(releaseLock) { pumpGate.markStuck(session.generation) }
+                Log.w(TAG, "capture pump still alive after join timeout; restart gated")
+            }
+            releaseSessionDevices(session)
+            if (activeSession === session) activeSession = null
+        }
         val mp = projection
         projection = null
         try {
@@ -745,52 +794,47 @@ class AuraForegroundService : Service() {
         }
     }
 
-    private fun stopDevices() {
+    private fun stopSessionDevices(session: CaptureSession) {
         synchronized(releaseLock) {
-            val r = recorder
-            if (r != null) {
-                try {
-                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
-                } catch (_: Exception) {
+            try {
+                if (session.record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    session.record.stop()
                 }
+            } catch (_: Exception) {
             }
-            val t = track
-            if (t != null) {
-                try {
-                    t.pause()
-                    t.flush()
-                } catch (_: Exception) {
-                }
+            try {
+                session.out.pause()
+                session.out.flush()
+            } catch (_: Exception) {
             }
         }
     }
 
-    private fun releaseDevices() {
+    /** 只释放该代自己的设备且只放一次（AND-05 身份校验）。 */
+    private fun releaseSessionDevices(session: CaptureSession) {
         synchronized(releaseLock) {
-            val r = recorder
-            recorder = null
-            if (r != null) {
-                try {
-                    if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
-                } catch (_: Exception) {
+            if (session.released) return
+            session.released = true
+            if (recorder === session.record) recorder = null
+            if (track === session.out) track = null
+            try {
+                if (session.record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    session.record.stop()
                 }
-                try {
-                    r.release()
-                } catch (_: Exception) {
-                }
+            } catch (_: Exception) {
             }
-            val t = track
-            track = null
-            if (t != null) {
-                try {
-                    t.pause()
-                    t.flush()
-                } catch (_: Exception) {
-                }
-                try {
-                    t.release()
-                } catch (_: Exception) {
-                }
+            try {
+                session.record.release()
+            } catch (_: Exception) {
+            }
+            try {
+                session.out.pause()
+                session.out.flush()
+            } catch (_: Exception) {
+            }
+            try {
+                session.out.release()
+            } catch (_: Exception) {
             }
         }
     }

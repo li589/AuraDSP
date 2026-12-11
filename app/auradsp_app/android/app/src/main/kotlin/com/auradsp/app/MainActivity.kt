@@ -51,7 +51,37 @@ class MainActivity : FlutterActivity() {
 
     /** Shizuku 授权请求的等待方（对话框结果经 listener 回来）。 */
     private var pendingShizuku: MethodChannel.Result? = null
-    private var shizukuListenerInstalled = false
+    private var shizukuListener: Shizuku.OnRequestPermissionResultListener? = null
+
+    /** 本 Activity 装的服务状态回调（onDestroy 只摘自己的，AND-23）。 */
+    private var serviceStateListener: ((Boolean, String?, Boolean) -> Unit)? = null
+
+    /**
+     * executor 任务统一收尾（AND-23/18）：任务抛错（参数类型擦除
+     * ClassCast、桥内异常）或 executor 已关停时，结果必须 error
+     * 回传，绝不让 Dart Future 悬挂。
+     */
+    private fun <T> submit(
+        executor: java.util.concurrent.ExecutorService,
+        result: MethodChannel.Result,
+        task: () -> T,
+    ) {
+        try {
+            executor.execute {
+                try {
+                    val value = task()
+                    value
+                } catch (t: Throwable) {
+                    android.util.Log.w("AuraDSP", "channel task failed: $t")
+                    runOnUiThread {
+                        result.error("task_failed", t.message ?: t.javaClass.simpleName, null)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            result.error("task_rejected", t.message ?: "executor unavailable", null)
+        }
+    }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +126,7 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     val ctx = applicationContext
+                    try {
                     ioExecutor.execute {
                         try {
                             val count = ResourceBridge.unpack(ctx, assets, destDir)
@@ -105,6 +136,9 @@ class MainActivity : FlutterActivity() {
                                 result.error("unpack_failed", e.message ?: "unpack failed", null)
                             }
                         }
+                    }
+                    } catch (t: Throwable) {
+                        result.error("task_rejected", t.message ?: "executor unavailable", null)
                     }
                 }
 
@@ -187,6 +221,11 @@ class MainActivity : FlutterActivity() {
                 "start" -> startCaptureWithConsent(call, result)
 
                 "stop" -> {
+                    // AND-23：同意框还挂着时 stop 必须取消待决启动，
+                    // 否则用户随后同意仍会开始捕获（已停却开）。
+                    pendingCapture?.success(
+                        mapOf("started" to false, "error" to "cancelled"))
+                    pendingCapture = null
                     try {
                         AuraForegroundService.stopCapture(applicationContext)
                         result.success(true)
@@ -217,16 +256,19 @@ class MainActivity : FlutterActivity() {
             }
         }
         // 服务态变化推回 Dart（不轮询）：捕获起停、被系统撤销、泵内异常都走这里。
-        AuraForegroundService.stateListener = { capturing, error, exclusive ->
-            capture.invokeMethod(
-                "state",
-                mapOf(
-                    "capturing" to capturing,
-                    "error" to error,
-                    "exclusive" to exclusive,
-                ),
-            )
-        }
+        val listener: (Boolean, String?, Boolean) -> Unit =
+            { capturing, error, exclusive ->
+                capture.invokeMethod(
+                    "state",
+                    mapOf(
+                        "capturing" to capturing,
+                        "error" to error,
+                        "exclusive" to exclusive,
+                    ),
+                )
+            }
+        serviceStateListener = listener
+        AuraForegroundService.stateListener = listener
 
         // 系统全局效果（2026-12-04）：session 0 的内置 DynamicsProcessing。
         // 免捕获/免 Root，无双重音频；能力限于 EQ/低音/压限/限制器近似。
@@ -259,7 +301,7 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/shizuku",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "probe" -> probeExecutor.execute {
+                "probe" -> submit(probeExecutor, result) {
                     val map = mapOf(
                         "installed" to ShizukuBridge.installed(applicationContext),
                         "running" to ShizukuBridge.running(),
@@ -268,14 +310,14 @@ class MainActivity : FlutterActivity() {
                         "moduleInstalled" to ShizukuBridge.moduleInstalled(),
                     )
                     android.util.Log.i("AuraDSP", "shizuku probe: $map")
-                    runOnUiThread { result.success(map) }
+                    map
                 }
 
                 "requestPermission" -> requestShizukuPermission(result)
 
-                "grant" -> probeExecutor.execute {
+                "grant" -> submit(probeExecutor, result) {
                     val ok = ShizukuBridge.grantSelf(applicationContext)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
                 // 未运行时引导用户去 Shizuku App 启动服务
@@ -295,7 +337,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
-                "sessions" -> probeExecutor.execute {
+                "sessions" -> submit(probeExecutor, result) {
                     val dump = ShizukuBridge.dumpAudioPolicy()
                     val pm = applicationContext.packageManager
                     val selfUid = Process.myUid()
@@ -323,11 +365,11 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
-                    runOnUiThread { result.success(list) }
                     android.util.Log.i(
                         "AuraDSP",
                         "shizuku sessions: parsed=${list.size} shellMap=${shellMap.size}",
                     )
+                    list
                 }
 
                 else -> result.notImplemented()
@@ -341,91 +383,91 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/root_effect",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "attach" -> rootExecutor.execute {
+                "attach" -> submit(rootExecutor, result) {
                     val session = call.argument<Int>("session") ?: 0
                     val priority = call.argument<Int>("priority") ?: 0
                     val map = RootEffectBridge.attach(session, priority)
-                    runOnUiThread { result.success(map) }
+                    map
                 }
 
-                "detach" -> rootExecutor.execute {
+                "detach" -> submit(rootExecutor, result) {
                     RootEffectBridge.detach()
-                    runOnUiThread { result.success(true) }
+                    true
                 }
 
-                "setEnabled" -> rootExecutor.execute {
+                "setEnabled" -> submit(rootExecutor, result) {
                     val ok = RootEffectBridge.setEnabled(call.argument<Boolean>("enabled") ?: false)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "setParam" -> rootExecutor.execute {
+                "setParam" -> submit(rootExecutor, result) {
                     val name = call.argument<String>("name") ?: ""
                     val value = call.argument<ByteArray>("value")
                     val ok = RootEffectBridge.setParam(name, value)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "getParam" -> rootExecutor.execute {
+                "getParam" -> submit(rootExecutor, result) {
                     val name = call.argument<String>("name") ?: ""
                     val capacity = call.argument<Int>("capacity") ?: 4
                     val bytes = RootEffectBridge.getParam(name, capacity)
-                    runOnUiThread { result.success(bytes) }
+                    bytes
                 }
 
-                "status" -> rootExecutor.execute {
+                "status" -> submit(rootExecutor, result) {
                     val map = RootEffectBridge.status()
-                    runOnUiThread { result.success(map) }
+                    map
                 }
 
                 // B5d 增强模式：su 会话表（当前出声应用）与按会话释放。
-                "sessions" -> rootExecutor.execute {
+                "sessions" -> submit(rootExecutor, result) {
                     val list = RootEffectBridge.sessions()
-                    runOnUiThread { result.success(list) }
+                    list
                 }
 
-                "detachSession" -> rootExecutor.execute {
+                "detachSession" -> submit(rootExecutor, result) {
                     val session = call.argument<Int>("session") ?: -1
                     val ok = RootEffectBridge.detachSession(session)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
                 // B5d 后台守望（2026-12-06）：会话轮询与 attach/detach 在
                 // 独立 root 守护进程里跑（App 退后台整个 UID cgroup 被 OEM
                 // 冻结，进程内轮询——Dart 或 Java——都会停）。
-                "watchStart" -> rootExecutor.execute {
+                "watchStart" -> submit(rootExecutor, result) {
                     val uids = call.argument<List<Int>>("uids")?.toIntArray() ?: intArrayOf()
                     val ok = WatchDaemonClient.ensureAndStart(this, uids)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "watchUids" -> rootExecutor.execute {
+                "watchUids" -> submit(rootExecutor, result) {
                     val uids = call.argument<List<Int>>("uids")?.toIntArray() ?: intArrayOf()
                     val ok = WatchDaemonClient.updateUids(uids)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "watchStop" -> rootExecutor.execute {
+                "watchStop" -> submit(rootExecutor, result) {
                     val ok = WatchDaemonClient.stop()
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "watchStatus" -> rootExecutor.execute {
+                "watchStatus" -> submit(rootExecutor, result) {
                     val map = WatchDaemonClient.status()?.let { jsonToWireMap(it) }
-                    runOnUiThread { result.success(map) }
+                    map
                 }
 
-                "watchSetParam" -> rootExecutor.execute {
+                "watchSetParam" -> submit(rootExecutor, result) {
                     val name = call.argument<String>("name") ?: ""
                     val value = call.argument<ByteArray>("value")
                     val ok = WatchDaemonClient.setParam(name, value)
-                    runOnUiThread { result.success(ok) }
+                    ok
                 }
 
-                "watchGetParam" -> rootExecutor.execute {
+                "watchGetParam" -> submit(rootExecutor, result) {
                     val name = call.argument<String>("name") ?: ""
                     val capacity = call.argument<Int>("capacity") ?: 4
                     val bytes = WatchDaemonClient.getParam(name, capacity)
-                    runOnUiThread { result.success(bytes) }
+                    bytes
                 }
 
                 else -> result.notImplemented()
@@ -457,9 +499,9 @@ class MainActivity : FlutterActivity() {
                         result.success(mapOf("error" to "bad_args"))
                         return@setMethodCallHandler
                     }
-                    ioExecutor.execute {
+                    submit(ioExecutor, result) {
                         val map = TestSourcePlayer.startFile(path)
-                        runOnUiThread { result.success(map) }
+                        map
                     }
                 }
 
@@ -496,9 +538,9 @@ class MainActivity : FlutterActivity() {
             "com.auradsp/mediasession",
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "status" -> probeExecutor.execute {
+                "status" -> submit(probeExecutor, result) {
                     val map = MediaSessionBridge.status(applicationContext)
-                    runOnUiThread { result.success(map) }
+                    map
                 }
 
                 "openSettings" -> {
@@ -523,18 +565,17 @@ class MainActivity : FlutterActivity() {
         }
         pendingShizuku?.success(false)
         pendingShizuku = result
-        if (!shizukuListenerInstalled) {
-            shizukuListenerInstalled = true
-            Shizuku.addRequestPermissionResultListener(
-                object : Shizuku.OnRequestPermissionResultListener {
-                    override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
-                        if (requestCode != ShizukuBridge.REQ_SHIZUKU_PERMISSION) return
-                        val pending = pendingShizuku ?: return
-                        pendingShizuku = null
-                        pending.success(grantResult == PackageManager.PERMISSION_GRANTED)
-                    }
-                },
-            )
+        if (shizukuListener == null) {
+            val listener = object : Shizuku.OnRequestPermissionResultListener {
+                override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
+                    if (requestCode != ShizukuBridge.REQ_SHIZUKU_PERMISSION) return
+                    val pending = pendingShizuku ?: return
+                    pendingShizuku = null
+                    pending.success(grantResult == PackageManager.PERMISSION_GRANTED)
+                }
+            }
+            shizukuListener = listener
+            Shizuku.addRequestPermissionResultListener(listener)
         }
         try {
             Shizuku.requestPermission(ShizukuBridge.REQ_SHIZUKU_PERMISSION)
@@ -690,9 +731,20 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // AND-23：全部待决结果收尾、listener 摘除（闭包捕获 Activity，
+        // 不摘会在重建时累积并泄漏旧实例）。
         pendingCapture?.success(mapOf("started" to false, "error" to "activity_destroyed"))
         pendingCapture = null
-        AuraForegroundService.stateListener = null
+        pendingShizuku?.success(false)
+        pendingShizuku = null
+        shizukuListener?.let {
+            runCatching { Shizuku.removeRequestPermissionResultListener(it) }
+        }
+        shizukuListener = null
+        if (AuraForegroundService.stateListener === serviceStateListener) {
+            AuraForegroundService.stateListener = null
+        }
+        serviceStateListener = null
         ioExecutor.shutdownNow()
         probeExecutor.shutdownNow()
         rootExecutor.shutdownNow()
