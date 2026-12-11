@@ -50,6 +50,20 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 
 ## 3. 登记规范
 
+### 3.1 什么该注册
+
+| 类别 | 是否注册 | 例子 |
+| :--- | :--- | :--- |
+| 能独立运行、有明确输入输出的工具 | ✅ **必须** | 门禁、生成器、探针、构建脚本 |
+| 被 `import` 的共享模块 | ❌ 不注册 | `lib/viz_frame.py` |
+| 工具自身测试 | ❌ 不注册 | `tests/test_*.py`（由 `run.py test tools` 统一跑） |
+| 统一入口自身 | ❌ 不注册 | `run.py` |
+
+注册表里用 `_excluded_from_registry` 字段显式记录排除项与理由，
+避免下一个人疑惑「为什么这个脚本没注册」。
+
+### 3.2 字段
+
 在 `tools/registry.json` 的 `tools` 数组加一项：
 
 ```json
@@ -81,8 +95,16 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 
 1. **判断归属**：有断言能无人值守跑完 → `gates/`；构建/同步 → `build/`；
    生成产物 → `gen/`；只观测取证 → `probes/`。
-2. **写脚本**：仓库根用 `Path(__file__).resolve().parents[2]`
-   （`tools/<sub>/x.py` → 上跳两层）。若放更深层级，必须同步调整。
+2. **写脚本**：按所在深度推导仓库根——
+   - `tools/<sub>/x.py`（如 `gates/`、`build/`、`gen/`、`probes/`）→
+     `Path(__file__).resolve().parents[2]`
+   - `tools/<sub>/<subsub>/x.py`（如 `build/windows/`、`gen/uitest/`、
+     `probes/debug/`）→ `Path(__file__).resolve().parents[3]`
+
+   **放错层级是最常见的断链原因**：下移一层后旧写法会把仓库根解析成
+   `tools/`，脚本直接找不到源文件（`gen/` 迁移时实测踩过）。
+   `run.py test tools` 的「注册即真相」只能查 path 是否存在，
+   **查不出根推导错误**——必须实际跑一次脚本。
 3. **登记 `registry.json`**。
 4. **写测试**：`tools/tests/test_<名字>.py`，用 `run.py test tools` 验证。
 5. **更新本文件 §2/§6**（目录职责或工具表有变化时）。

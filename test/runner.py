@@ -45,6 +45,9 @@ PLATFORM_ANY = {
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
+    # D-2 assets 门禁端到端反向验证（2026-12-12）：在临时 git 仓库构造违规，
+    # 只依赖 git 与标准库，跨平台可跑。
+    "smoke_assets_gate_reverse.py",
     # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
     "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
@@ -683,6 +686,10 @@ def run_smoke_tests(only=None, timeout_s=None):
         # 纯源码扫描，Linux CI 必须实跑）。
         "smoke_d4b_swallow.py",
         "smoke_apo_param_layout.py",
+    # D-2 assets 门禁的端到端反向验证（2026-12-12）：在临时 git 仓库构造
+    # .irs/.vdc 违规，钉住「git 提取 → 判红 → 点名」整条链路。门禁原有 A5
+    # 只验探测器函数，验不到扫描链路退化。
+    "smoke_assets_gate_reverse.py",
     "smoke_apo_plugin_layout.py",
     # ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
     # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。

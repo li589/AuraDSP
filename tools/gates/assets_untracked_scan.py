@@ -42,6 +42,11 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# --repo 覆盖：默认查本仓库；smoke 用它把门禁指向临时构造的违规仓库，
+# 从而端到端验证「git 提取 → 判红 → 点名」整条链路（A5 只验探测器函数，
+# 验不到扫描链路；没有这个入口，扫描链路退化成恒绿也无人发现）。
+if "--repo" in sys.argv:
+    ROOT = os.path.abspath(sys.argv[sys.argv.index("--repo") + 1])
 BINARY_EXTS = (".irs", ".vdc")
 KEEP_TRACKED = ("assets/manifest.json", "assets/README.md")
 GITIGNORE_RULES = ("/assets/**/*.irs", "/assets/**/*.vdc")
