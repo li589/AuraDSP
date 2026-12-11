@@ -28,8 +28,9 @@
     benign 时块外恰为零字节、无从察觉；SSH 派生进程里块外是多份环境块
     拷贝等非零残留，幻影条目可达数千条，合并后的环境块超过 CreateProcess
     的 32K 上限，子进程以 `OSError: [WinError 87]` 起不来。解析必须以
-    终止符为界（`parse_block`），探测也以字节级对齐扫描为准
-    （`find_block_end`）。
+    终止符为界。现行读取（TLS-28）逐串 `wstring_at`、空串即终止，
+    不再定长拷贝整块（块尾越界读会访问违例）；`parse_block`/
+    `find_block_end` 保留为纯函数供单测钉截断语义。
   * 等号分界（同日真机复验补修）：块内还有一类隐藏条目以 `=` 开头
     （每盘符当前目录 `=C:=C:\\...`，由部分父进程注入，SSH 会话必有、
     交互会话常无）。这类条目的名字含首个 `=`，须在**第二个** `=` 处
@@ -159,7 +160,6 @@ def read_raw_block():
         k32.FreeEnvironmentStringsW(ptr)
 
     return entries
-    return parse_block(data)
 
 
 def split_path(value):

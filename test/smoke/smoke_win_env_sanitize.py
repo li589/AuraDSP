@@ -109,14 +109,21 @@ def main():
     check(mod.parse_block(bare) == [('ONLY', '1')],
           'parse_block without terminator parses whole buffer')
 
-    # 6) 源码接线：read_raw_block 必须经 find_block_end 探测 +
-    #    parse_block 截断（Linux 上无法实跑 Win32 路径，以此钉住）。
+    # 6) 源码接线（TLS-28 后口径）：read_raw_block 逐串 wstring_at
+    #    读取、空串（双 NUL）终止、finally 释放环境块，且不得再
+    #    定长 memmove 整块（块尾越界访问违例）。Linux 上无法实跑
+    #    Win32 路径，以函数切片钉住。
     with open(MOD_PATH, encoding='utf-8') as f:
         src = f.read()
-    check('find_block_end(data) >= 0' in src,
-          'read_raw_block probes with find_block_end')
-    check('return parse_block(data)' in src,
-          'read_raw_block returns parse_block(data)')
+    body = src.split('def read_raw_block():', 1)[1].split('\ndef ', 1)[0]
+    check('ctypes.wstring_at(ptr + offset)' in body,
+          'read_raw_block reads per-string via wstring_at')
+    check('if not s:' in body and 'break' in body,
+          'read_raw_block stops at empty-string terminator')
+    check('FreeEnvironmentStringsW(ptr)' in body,
+          'read_raw_block frees the block in finally')
+    check('ctypes.memmove' not in body and 'parse_block' not in body,
+          'read_raw_block does no fixed-size block copy (TLS-28)')
 
     if fails:
         print('smoke_win_env_sanitize: FAIL (%d)' % len(fails))
