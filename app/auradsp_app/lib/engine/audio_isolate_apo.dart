@@ -1393,6 +1393,7 @@ class ApoPluginPublisher {
     }
     if (!_ensure()) return false;
     final base = apoPluginSlotOffset(slot) + kApoPluginSlotStateOffset;
+    var publishedGen = 0;
     _writeSpan(() {
       for (var i = 0; i < bytes.length; i++) {
         _view![base + i] = bytes[i];
@@ -1400,11 +1401,12 @@ class ApoPluginPublisher {
       final p = _pub[slot];
       p.stateBytes = bytes.length;
       p.stateGen += 1;
+      publishedGen = p.stateGen;
       p.lastState = List<int>.of(bytes);
       _writeSlotHeader(slot);
     });
     dbgLog('apo plugin publisher: state slot=$slot '
-        'bytes=${bytes.length} gen=${p.stateGen}');
+        'bytes=${bytes.length} gen=$publishedGen');
     return true;
   }
 

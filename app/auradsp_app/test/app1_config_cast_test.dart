@@ -27,7 +27,7 @@ void main() {
   });
 
   test('APP1-32 ParamSpec.cast/clamp 全函数', () {
-    final specs = ParamSchema.allParams;
+    final specs = ParamRegistry.allParams;
     final floatSpec = specs.firstWhere((s) => s.type == ParamType.float);
     expect(floatSpec.cast('NaN'), floatSpec.defaultValue);
     expect(floatSpec.cast(double.nan), floatSpec.defaultValue);

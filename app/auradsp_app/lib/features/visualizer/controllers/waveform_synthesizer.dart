@@ -121,20 +121,6 @@ class WaveformSynthesizer {
     final targetBass = (tri.bass * sens).clamp(0.0, 1.2);
     final targetMid = (tri.mid * sens).clamp(0.0, 1.2);
     final targetTreble = (tri.treble * sens).clamp(0.0, 1.2);
-    final targetMid =
-        ((_bandAt(spectrum, 10) +
-                    _bandAt(spectrum, 12) +
-                    _bandAt(spectrum, 14)) /
-                3.0 *
-                sensitivity)
-            .clamp(0.0, 1.2);
-    final targetTreble =
-        ((_bandAt(spectrum, 22) +
-                    _bandAt(spectrum, 24) +
-                    _bandAt(spectrum, 26)) /
-                3.0 *
-                sensitivity)
-            .clamp(0.0, 1.2);
 
     if (!_smoothedBass.isFinite) _smoothedBass = 0.0;
     if (!_smoothedMid.isFinite) _smoothedMid = 0.0;

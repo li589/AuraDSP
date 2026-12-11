@@ -467,7 +467,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   /// 镜像同步代际（APP1-54）：桥停同步进行中再进桥/新一轮
   /// 同步都会推进代际，旧同步在每槽前复验并放弃。
-  int _mirrorSyncGen = 0;
+  int mirrorSyncGen = 0;
   final Map<int, bool> slotPendingBypass = <int, bool>{};
 
   /// 当前真正处理音频的后端插件入口；未进桥返回 null（走本地引擎）。
@@ -486,7 +486,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// [syncPluginMirrorToLocal] 按镜像重建。**不发 pluginSlotUnloaded 事件**，
   /// 否则 UI 会在桥上还挂着的插件突然显示为已卸载。
   void unloadLocalSlotsWhileBridged() {
-    _mirrorSyncGen++; // APP1-54 进桥作废在途镜像同步
+    mirrorSyncGen++; // APP1-54 进桥作废在途镜像同步
     final l = lib;
     final h = handle;
     if (l == null || h == null) return;
@@ -499,11 +499,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 用户切回 WASAPI 时看到的与刚才在桥里编辑的不是同一套）。
   Future<void> syncPluginMirrorToLocal(AuraDspLib? l, Pointer<Void>? h) async {
     if (l == null || h == null) return;
-    final gen = ++_mirrorSyncGen;
+    final gen = ++mirrorSyncGen;
     for (var i = 0; i < _kPluginSlots; ++i) {
       // APP1-54：代际被推进（新同步）或已再进桥（本地槽将被
       // 桥接管卸载）时放弃剩余槽位，不与新状态互相踩踏。
-      if (gen != _mirrorSyncGen || bridgeManager.active != null) {
+      if (gen != mirrorSyncGen || bridgeManager.active != null) {
         dbgLog('plugin: mirror sync aborted (gen $gen)');
         return;
       }
@@ -568,6 +568,41 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     if (idleGate.shouldSend(now)) sendIdleViz();
   }
 
+  // APP1-56：宽度跟随声明须在 applyEngineChannels 之前（Dart 局部函数不提升）。
+  /// Linux 输出流宽跟随（2026-12-09 7.1 走带实测）：Pulse 输出
+  /// 流在打开时静态绑定宽度，引擎工作宽变化后只重派参数改不了
+  /// 流宽——实测引擎已按 8 声道处理、输出流却停在 6 声道，
+  /// BL/BR 在出口被截断。命令路径（setParam channels.count /
+  /// chcap）在工作宽落定后调用本方法：流宽不符即按工作宽重开。
+  /// Pulse 流宽是自选值而非设备事实，向真实设备的适配由 PA
+  /// 服务端重混完成；ALSA 专家路径与 Windows 不触达。
+  bool widthFollowScheduled = false;
+
+  void followPulseOutputWidth() {
+    final out = audioOut;
+    if (out is! PulseAudioOut) return;
+    if (out.channels == engineChCount) return;
+    try {
+      out.reopen(channels: engineChCount);
+    } catch (e, st) {
+      swallow(e, st);
+      dbgLog('PULSE output width follow failed: $e');
+    }
+  }
+
+  /// APP1-56：引擎工作宽变化统一收口——applyEngineChannels
+  /// 成功（含自动档泵内改宽）即调度跟随，微任务在泵轮间执行，
+  /// 不在 fill/泵内重建管线（Linux sink 重建同理）。
+  void scheduleWidthFollow() {
+    if (widthFollowScheduled) return;
+    widthFollowScheduled = true;
+    scheduleMicrotask(() {
+      widthFollowScheduled = false;
+      linuxModes.onEngineChannelsChanged();
+      followPulseOutputWidth();
+    });
+  }
+
   /// B2b：把本地 handle 的 `channels.count` 对齐到引擎应处理的工作声道数。
   /// 值未变时零开销；失败保持原值并返回实际生效值（调用方据此决定是否走
   /// 多声道路径，避免输入声道数与引擎解释不一致）。
@@ -584,7 +619,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     if (rc == Status.ok) {
       engineChCount = want;
-      _scheduleWidthFollow(); // APP1-56
+      scheduleWidthFollow(); // APP1-56
     } else {
       final e = lib.lastError(handle);
       dbgLog(
@@ -624,40 +659,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     capabilityCh = ch;
     dbgLog('channels capability -> $ch (user=$userChCount)');
     redispatchChannels();
-  }
-
-  /// Linux 输出流宽跟随（2026-12-09 7.1 走带实测）：Pulse 输出
-  /// 流在打开时静态绑定宽度，引擎工作宽变化后只重派参数改不了
-  /// 流宽——实测引擎已按 8 声道处理、输出流却停在 6 声道，
-  /// BL/BR 在出口被截断。命令路径（setParam channels.count /
-  /// chcap）在工作宽落定后调用本方法：流宽不符即按工作宽重开。
-  /// Pulse 流宽是自选值而非设备事实，向真实设备的适配由 PA
-  /// 服务端重混完成；ALSA 专家路径与 Windows 不触达。
-  bool _widthFollowScheduled = false;
-
-  /// APP1-56：引擎工作宽变化统一收口——applyEngineChannels
-  /// 成功（含自动档泵内改宽）即调度跟随，微任务在泵轮间执行，
-  /// 不在 fill/泵内重建管线（Linux sink 重建同理）。
-  void _scheduleWidthFollow() {
-    if (_widthFollowScheduled) return;
-    _widthFollowScheduled = true;
-    scheduleMicrotask(() {
-      _widthFollowScheduled = false;
-      linuxModes.onEngineChannelsChanged();
-      followPulseOutputWidth();
-    });
-  }
-
-  void followPulseOutputWidth() {
-    final out = audioOut;
-    if (out is! PulseAudioOut) return;
-    if (out.channels == engineChCount) return;
-    try {
-      out.reopen(channels: engineChCount);
-    } catch (e, st) {
-      swallow(e, st);
-      dbgLog('PULSE output width follow failed: $e');
-    }
   }
 
   /* ---- 第四十四轮 S4：测试源波形/传输（桥渲染 + 文件缓存） ---- */
@@ -2763,10 +2764,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 });
                 break;
               }
+              final scanLib = lib;
+              final scanHandle = handle;
               unawaited(handleLifetime
                   .track(() => _scanChunked(
-                        lib: lib,
-                        handle: handle,
+                        lib: scanLib,
+                        handle: scanHandle,
                         dir: scanDir,
                         deep: deep,
                         send: send,

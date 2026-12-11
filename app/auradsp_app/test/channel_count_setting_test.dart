@@ -278,8 +278,6 @@ void main() {
 
       expect(find.textContaining('最多 2 声道'), findsOneWidget);
     },
-        skip: PlatformProfile.isWindows
-            ? false
-            : 'VAIO 输出能力钳制说明仅 Windows 管线有此形态');
+        skip: !PlatformProfile.isWindows); // VAIO 钳制说明仅 Windows 形态
   });
 }

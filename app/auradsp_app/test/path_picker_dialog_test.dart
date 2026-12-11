@@ -2,6 +2,7 @@
 // controller、空 allowedExtensions 崩溃、重复点击并发选择器。
 import 'dart:async';
 
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/ports/null_ports.dart';
 import 'package:auradsp_app/core/selection/resource_picker.dart';
 import 'package:auradsp_app/core/theme.dart';

@@ -94,7 +94,7 @@ void main() {
     if (lib == null) {
       fail('AURADSP_REQUIRE_ENGINE_LIB=1 但引擎库加载失败: $loadError');
     }
-    return lib!;
+    return lib;
   }
 
   test('探针存在且导出可调用', () {

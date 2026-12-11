@@ -58,7 +58,7 @@ abstract final class LrcParser {
       while (true) {
         final m = _timeRegex.matchAsPrefix(line, pos);
         if (m == null) break;
-        timeMatches.add(m);
+        timeMatches.add(m as RegExpMatch);
         pos = m.end;
         while (pos < line.length && line[pos] == ' ') {
           pos++;

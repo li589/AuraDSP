@@ -1,10 +1,10 @@
 import 'package:auradsp_app/features/visualizer/controllers/cava_feature_engine.dart';
+import 'package:auradsp_app/features/visualizer/models/visualizer_themes.dart';
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
 import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
 import 'dart:ui' as ui;
 
-import 'package:auradsp_app/core/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_spectrum_bars.dart';
 import 'package:flutter/material.dart';

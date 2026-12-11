@@ -78,19 +78,19 @@ class _TestSliderState extends State<_TestSlider> {
           onTapDown: enabled && onChanged != null
               ? (d) {
                   final r = ratioAt(d.localPosition.dx);
-                  onChanged!(r);
+                  onChanged(r);
                   onChangeEnd?.call(r);
                 }
               : null,
           onHorizontalDragUpdate: enabled && onChanged != null
               ? (d) {
                   _lastRatio = ratioAt(d.localPosition.dx);
-                  onChanged!(_lastRatio!);
+                  onChanged(_lastRatio!);
                 }
               : null,
           // APP2-87: 落点用拖动终点比率；取消必须复位拖动态。
           onHorizontalDragEnd: enabled && onChangeEnd != null
-              ? (_) => onChangeEnd!(_lastRatio ?? v)
+              ? (_) => onChangeEnd(_lastRatio ?? v)
               : null,
           onHorizontalDragCancel: () {
             _lastRatio = null;
