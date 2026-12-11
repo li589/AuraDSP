@@ -464,6 +464,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   /// 句柄生命周期门（APP1-01/02）：扫描单飞、槽代际、在途登记。
   final handleLifetime = HandleLifetime();
+
+  /// 镜像同步代际（APP1-54）：桥停同步进行中再进桥/新一轮
+  /// 同步都会推进代际，旧同步在每槽前复验并放弃。
+  int _mirrorSyncGen = 0;
   final Map<int, bool> slotPendingBypass = <int, bool>{};
 
   /// 当前真正处理音频的后端插件入口；未进桥返回 null（走本地引擎）。
@@ -482,6 +486,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// [syncPluginMirrorToLocal] 按镜像重建。**不发 pluginSlotUnloaded 事件**，
   /// 否则 UI 会在桥上还挂着的插件突然显示为已卸载。
   void unloadLocalSlotsWhileBridged() {
+    _mirrorSyncGen++; // APP1-54 进桥作废在途镜像同步
     final l = lib;
     final h = handle;
     if (l == null || h == null) return;
@@ -494,7 +499,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 用户切回 WASAPI 时看到的与刚才在桥里编辑的不是同一套）。
   Future<void> syncPluginMirrorToLocal(AuraDspLib? l, Pointer<Void>? h) async {
     if (l == null || h == null) return;
+    final gen = ++_mirrorSyncGen;
     for (var i = 0; i < _kPluginSlots; ++i) {
+      // APP1-54：代际被推进（新同步）或已再进桥（本地槽将被
+      // 桥接管卸载）时放弃剩余槽位，不与新状态互相踩踏。
+      if (gen != _mirrorSyncGen || bridgeManager.active != null) {
+        dbgLog('plugin: mirror sync aborted (gen $gen)');
+        return;
+      }
       final c = pluginMirror[i];
       final st = AuraDspLib.pluginSlotGetStatusJson(l, h, i);
       final active = st.contains('"hasActive":true');
@@ -507,6 +519,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           c.stage = AuraDspLib.pluginSlotGetInsertStageWrap(l, h, i);
           c.bypass = AuraDspLib.pluginSlotGetBypassWrap(l, h, i);
           c.channels = AuraDspLib.pluginSlotGetChannelsWrap(l, h, i);
+        } else if (rc == -1) {
+          // APP1-54：被拒（该槽已有任务在跑）不清镜像——在跑
+          // 任务自己会落终态，配置不因竞态丢失。
+          dbgLog('plugin: mirror sync slot $i load rejected, keep mirror');
         } else {
           c.loaded = false;
         }
@@ -568,6 +584,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     if (rc == Status.ok) {
       engineChCount = want;
+      _scheduleWidthFollow(); // APP1-56
     } else {
       final e = lib.lastError(handle);
       dbgLog(
@@ -616,6 +633,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// chcap）在工作宽落定后调用本方法：流宽不符即按工作宽重开。
   /// Pulse 流宽是自选值而非设备事实，向真实设备的适配由 PA
   /// 服务端重混完成；ALSA 专家路径与 Windows 不触达。
+  bool _widthFollowScheduled = false;
+
+  /// APP1-56：引擎工作宽变化统一收口——applyEngineChannels
+  /// 成功（含自动档泵内改宽）即调度跟随，微任务在泵轮间执行，
+  /// 不在 fill/泵内重建管线（Linux sink 重建同理）。
+  void _scheduleWidthFollow() {
+    if (_widthFollowScheduled) return;
+    _widthFollowScheduled = true;
+    scheduleMicrotask(() {
+      _widthFollowScheduled = false;
+      linuxModes.onEngineChannelsChanged();
+      followPulseOutputWidth();
+    });
+  }
+
   void followPulseOutputWidth() {
     final out = audioOut;
     if (out is! PulseAudioOut) return;
@@ -1415,7 +1447,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (isCount && rc == Status.ok) {
             engineChCount = dispatchValue.toInt();
           }
-          if (isCount) {
+          // APP1-57：setParam 失败不写镜像、不向 APO/桥派发、
+          // 不触发 sink/流重建（与 setParamStr 口径一致）；失败
+          // 回执在下方 paramResult 如实发出。
+          if (rc != Status.ok) {
+            dbgLog('setParam ${m['id']} rc=$rc; mirror/dispatch skipped');
+          } else if (isCount) {
             // Linux virtual 宽度跟随：工作宽变化时虚拟 sink 与采集
             // 整管线重建（命令路径调用，非泵内；控制器内部对
             // 非 virtual/未建成/同宽恒无操作，Windows 侧永不触达）。
@@ -1426,6 +1463,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
           // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
           // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
+          // APP1-57：仅成功才记镜像/发布/路由。
+          if (rc == Status.ok) {
           paramMirror[m['id'] as String] = (
             isFloat: m['isFloat'] as bool,
             value: (m['value'] as num).toDouble(),
@@ -1452,6 +1491,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               dbgLog('$bridgeId: comp.enable=${m['value']} engines=$brc');
             }
           }
+          } // rc == Status.ok
           final tookMs = DateTime.now().difference(t0).inMilliseconds;
           // 关键证据：引擎应用耗时。旧实现全量重建混响/EQ 时这里是几十~几百 ms。
           logSetParam.admit('${m['id']}=${m['value']} rc=$rc took=${tookMs}ms');
@@ -2281,6 +2321,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               swallow(e, st);
               dbgLog('PULSE reopen failed: $e');
             }
+            // APP1-56：重开后按引擎工作宽再跟随一次（sinkCh 是
+            // 设备宽，流宽应等于引擎宽，二者不一致时以引擎为准）。
+            followPulseOutputWidth();
           }
           break;
         case 'capturemode':
@@ -2947,6 +2990,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       h,
                       slot,
                     );
+                } else if (rc == -1) {
+                  // APP1-54 被拒不清镜像（同 syncPluginMirrorToLocal）
                 } else {
                   pluginMirror[slot] = PluginSlotCfg();
                 }

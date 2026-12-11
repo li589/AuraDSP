@@ -150,7 +150,7 @@ Future<int> _slotLoadAsync(AuraDspLib lib, Pointer<Void> handle, int slot,
       isLoad: true, path: path, id: id);
   // 被拒（该槽已有任务在跑）：在跑的任务自己会发终态事件。这里不得再发
   // rc=0 的“失败”帧——UI 会把 pluginMirror 清成未加载（2026-10-31 审查）。
-  if (!accepted) return 0;
+  if (!accepted) return -1; // APP1-54 被拒≠真失败，调用方不清镜像
   final statusJson = AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot);
   final stage = AuraDspLib.pluginSlotGetInsertStageWrap(lib, handle, slot);
   send({
