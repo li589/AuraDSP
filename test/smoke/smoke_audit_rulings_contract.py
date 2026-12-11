@@ -31,7 +31,11 @@ check("GA;;;WD" not in apo_shared, "ApoShared.h SDDL still grants Everyone")
 check("GA;;;IU" in apo_shared, "ApoShared.h SDDL missing Interactive User")
 aura_apo = read("core/desktop/windows-drivers/03_system_apo/AuraApo.cpp")
 check("GA;;;WD" not in aura_apo, "AuraApo.cpp heartbeat SDDL still grants Everyone")
-check("GA;;;IU" in aura_apo, "AuraApo.cpp heartbeat SDDL missing Interactive User")
+# WIN-07：心跳 SDDL 已从 AuraApo.cpp 的字面量上移到 ApoShared.h 宏
+# （AURA_APO_HEARTBEAT_SDDL），此处校验它引用该宏而非旧字面量；
+# IU/OW 的具体 GA 断言由上方 ApoShared.h 检查覆盖。
+check("AURA_APO_HEARTBEAT_SDDL" in aura_apo,
+      "AuraApo.cpp heartbeat does not use AURA_APO_HEARTBEAT_SDDL")
 dart_apo = read("app/auradsp_app/lib/engine/audio_isolate_apo.dart")
 check("GA;;;WD" not in dart_apo, "Dart _apoSharedSddl still grants Everyone")
 
@@ -45,12 +49,22 @@ check("GA;;;IU" in dart_asio, "Dart _asioSharedSddl missing Interactive User")
 # --- 2026-11-23: OW (OWNER RIGHTS) must ride along: tokens without
 # IU (SSH / CI service logons) otherwise cannot even open the
 # objects they created (apo_engine_test err=5, CI J5b red).
-for _name, _blob in (("ApoShared.h", apo_shared), ("AuraApo.cpp", aura_apo),
+for _name, _blob in (("ApoShared.h", apo_shared),
                      ("Dart apo", dart_apo), ("ASIO driver", asio_drv),
                      ("Dart asio", dart_asio)):
     check("GA;;;OW" in _blob, f"{_name} SDDL missing Owner Rights (OW)")
+# AuraApo.cpp 的 SDDL 已上移为 ApoShared.h 的宏，OW 在宏里覆盖。
 
 check("GA;;;IU" in dart_apo, "Dart _apoSharedSddl missing Interactive User")
+
+# --- WIN-07 (2026-12-12 裁定): 两个 LPAC 包 SID 不得再获 GA ---
+# 参数块/telemetry/心跳对 S-1-15-2-1 / S-1-15-2-2 只给 GR（读），否则
+# 任意沙箱应用可写参数块注入 EEL、或抢占 telemetry 座位/伪造 fault。
+for _pack in ("S-1-15-2-1", "S-1-15-2-2"):
+    check(f"GA;;;{_pack}" not in apo_shared,
+          f"ApoShared.h still grants GA to LPAC package {_pack}")
+    check(f"GR;;;{_pack}" in apo_shared,
+          f"ApoShared.h missing GR for LPAC package {_pack}")
 
 # --- N1: 插件围栏（宿主校验 + 发布侧中转） ---
 host = read("core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp")

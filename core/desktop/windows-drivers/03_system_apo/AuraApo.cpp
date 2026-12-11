@@ -315,16 +315,16 @@ STDMETHODIMP_(UINT32) CAuraApo::CalcOutputFrames(UINT32 inputFrames) {
 // ---------------------------------------------------------------------------
 void CAuraApo::OpenHeartbeat() {
     CloseHeartbeat();
-    // LocalService（audiodg）+ 任何用户进程可读写 + LPAC (S-1-15-2-1, S-1-15-2-2)
+    // WIN-07：心跳由本进程（LocalService）写、App 只读，IU/OW/LPAC 降 GR
+    // （旧口径对三者全 GA，任意交互/沙箱进程可伪造心跳）。
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GA;;;S-1-15-2-1)(A;;GA;;;S-1-15-2-2)", SDDL_REVISION_1,
-            &sd, nullptr) &&
+            AURA_APO_HEARTBEAT_SDDL, SDDL_REVISION_1, &sd, nullptr) &&
         // Win7 退路：AppContainer ACE 在 Win7 的解析成败微软文档
         // 未载；失败时退回不含 LPAC 的口径（语义完整，见
-        // ApoShared.h 的 AURA_APO_SHARED_SDDL_FALLBACK 注）。
+        // ApoShared.h 的 FALLBACK 注）。
         !ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)", SDDL_REVISION_1, &sd, nullptr))
+            AURA_APO_READONLY_SDDL_FALLBACK, SDDL_REVISION_1, &sd, nullptr))
         return;
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
