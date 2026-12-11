@@ -14,6 +14,19 @@ import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
+/// 条件轮询等待（TST2-51）：固定 sleep 在负载下假红、且下界断言
+/// 假绿。轮询到条件成立为止，超时 fail 判红。
+Future<void> _until(bool Function() cond, String what,
+    {Duration timeout = const Duration(seconds: 5)}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!cond()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('等待超时（${timeout.inSeconds}s）：$what');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 /// 离线歌词源：单元测试不得触网，检索结果完全由用例注入
 class _FakeOnlineLyricsService extends OnlineLyricsService {
   final LyricDocument? document;
@@ -272,10 +285,12 @@ void main() {
           ),
         );
 
-        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await _until(
+          () => service.activeLineIndex.value == 1,
+          'position=4s 应精确落到第二行（index 1）',
+        );
         expect(service.currentTrack.value.title, 'Song');
         expect(service.currentLyrics.value.lines.length, 2);
-        expect(service.activeLineIndex.value, 1);
 
         service.dispose();
       },
@@ -305,8 +320,10 @@ void main() {
             isPlaying: true,
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        expect(service.activeLineIndex.value, 2);
+        await _until(
+          () => service.activeLineIndex.value == 2,
+          'position=3s 应精确落到末行（index 2）',
+        );
 
         // 部分播放器在循环切换瞬间短暂上报 paused
         mockProvider.emitTrack(
@@ -317,7 +334,12 @@ void main() {
             isPlaying: false,
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+        // paused 快照被消费后行指针仍停在末行（不前进不回退）。
+        await _until(
+          () => service.currentTrack.value.isPlaying == false,
+          'paused 快照应被消费',
+        );
+        expect(service.activeLineIndex.value, 2);
 
         // 回绕：position 跳回曲首。旧实现恢复分支取 max(position, estimated)
         // 会把回绕吞掉，单调时钟停在曲末，歌词钉在最后一行。
@@ -329,11 +351,9 @@ void main() {
             isPlaying: true,
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        expect(
-          service.activeLineIndex.value,
-          0,
-          reason: 'loop rewind to 0 must re-anchor the clock',
+        await _until(
+          () => service.activeLineIndex.value == 0,
+          'loop rewind to 0 must re-anchor the clock',
         );
 
         mockProvider.emitTrack(
@@ -344,9 +364,11 @@ void main() {
             isPlaying: true,
           ),
         );
-        // 行指针由 50ms ticker 刷新，等待需覆盖至少两个 tick 相位
-        await Future<void>.delayed(const Duration(milliseconds: 160));
-        expect(service.activeLineIndex.value, 1);
+        // 行指针由 50ms ticker 刷新：轮询到精确行号，超时判红。
+        await _until(
+          () => service.activeLineIndex.value == 1,
+          'position=1s 应精确落到 index 1',
+        );
 
         service.dispose();
       },
@@ -371,11 +393,15 @@ void main() {
 
         await service.updateTrack(snap(playing: true, sec: 10));
         await service.updateTrack(snap(playing: false, sec: 10));
-        // 暂停期快照稀疏：1.2s 内无新快照到达。
+        // 暂停期快照稀疏：1.2s 内无新快照到达。此等待是被测的
+        // 「暂停时长」本身（模拟流逝时间），不是等条件，不能轮询替代。
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         // 恢复播放，SMTC 快照小幅滞后（9.6 < 单调估计 10.0）。
         await service.updateTrack(snap(playing: true, sec: 9.6));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await _until(
+          () => service.currentTrack.value.isPlaying,
+          '恢复播放快照应被消费',
+        );
         // 显示位置应留在单调估计附近（≈10.0），不得把暂停的 1.2s
         // 整段计入播放进度（≈11.2）。
         final shown = service.displayPosition;
@@ -412,12 +438,22 @@ void main() {
         ),
       );
 
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await _until(
+        () => service.currentLyrics.value.lines.length == 3,
+        '歌词应已加载',
+      );
       expect(service.activeLineIndex.value, 0);
 
       // 2. Simulate subsequent NetEase SMTC poll still reporting position 0 while song is playing.
       // Clock must continue to advance, not get reset to zero!
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      // 轮询到精确的第二行（旧版固定等 1.1s 后只断言 >=1，
+      // 跳到末行也绿）；首次到达必须是 index 1。
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '单调时钟应推进到第二行',
+      );
+      expect(service.activeLineIndex.value, 1,
+          reason: '首次推进必须精确落到 index 1，不得跳行');
       mockProvider.emitTrack(
         const MediaTrackMetadata(
           title: 'NetEase Song',
@@ -427,9 +463,15 @@ void main() {
         ),
       );
 
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      // After ~1.1s elapsed, it should have advanced to Verse 1 (>= 1.0s)
-      expect(service.activeLineIndex.value, greaterThanOrEqualTo(1));
+      // position=0 的陈旧轮询不得把行指针打回曲首：采样观察一个
+      // ticker 周期以上，行号恒为 1（下一行在 2s 处，未到）。
+      final observeUntil =
+          DateTime.now().add(const Duration(milliseconds: 150));
+      while (DateTime.now().isBefore(observeUntil)) {
+        expect(service.activeLineIndex.value, 1,
+            reason: '零时间轴轮询不得重置单调时钟');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       service.dispose();
     });
@@ -523,15 +565,26 @@ void main() {
         isPlaying: true,
       );
       provider.emitTrack(track);
-      await Future<void>.delayed(const Duration(milliseconds: 1300));
-      expect(service.activeLineIndex.value, greaterThanOrEqualTo(1));
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '播放推进到第二行',
+      );
+      expect(service.activeLineIndex.value, 1,
+          reason: '首次推进必须精确落到 index 1');
 
       // 同曲轮询上报一个明显滞后的位置（快照滞后约 1s），不得让行指针回退
       provider.emitTrack(
         track.copyWith(position: const Duration(milliseconds: 200)),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(service.activeLineIndex.value, greaterThanOrEqualTo(1));
+      // 采样观察：行号不得跌回 0，且最终精确推进到末行 index 2。
+      await _until(
+        () {
+          expect(service.activeLineIndex.value, greaterThanOrEqualTo(1),
+              reason: '陈旧快照不得让行指针回退');
+          return service.activeLineIndex.value == 2;
+        },
+        '行指针应继续精确推进到末行 index 2',
+      );
 
       service.dispose();
     });
@@ -564,8 +617,14 @@ void main() {
       await service.updateTrack(
         track.copyWith(position: const Duration(seconds: 5)),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(service.activeLineIndex.value, 2);
+      // 采样观察多个 ticker 周期：校准偏移保留，行号恒为 2。
+      final observeUntil =
+          DateTime.now().add(const Duration(milliseconds: 150));
+      while (DateTime.now().isBefore(observeUntil)) {
+        expect(service.activeLineIndex.value, 2,
+            reason: '同曲轮询不得拉回校准后的行指针');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       service.dispose();
     });
@@ -978,8 +1037,7 @@ void main() {
       expect(online.calls, 1);
 
       service.setLyricsSource(LyricsSource.qq);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(online.calls, 2, reason: '换源后应立即用新来源重试');
+      await _until(() => online.calls == 2, '换源后应立即用新来源重试');
 
       service.dispose();
     });
