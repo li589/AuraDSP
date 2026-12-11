@@ -344,6 +344,25 @@ def test_release_plan() -> None:
         check("Android 拒绝 --sign（签名走 env）", True)
     else:
         check("Android 拒绝 --sign（签名走 env）", False)
+    # INS-01 同型：release.py 无条件转发两参数，None 须接受、非空拒绝
+    from unittest import mock
+    with mock.patch("packkit.android.release_plan.subprocess.run") as run:
+        try:
+            plan.run_pack("release", naming.ANDROID_MODES, Path("."),
+                          what_if=True, signature_mode=None,
+                          setup_signature_check=None)
+            check("INS-01 Android run_pack 接受编排转发", run.called)
+        except TypeError as exc:
+            check("INS-01 Android run_pack 接受编排转发", False, str(exc))
+    try:
+        plan.run_pack("release", naming.ANDROID_MODES, Path("."),
+                      what_if=True, signature_mode="test")
+    except SystemExit:
+        check("INS-01 Android 拒绝非空 signature_mode", True)
+    except TypeError:
+        check("INS-01 Android 拒绝非空 signature_mode", False, "TypeError")
+    else:
+        check("INS-01 Android 拒绝非空 signature_mode", False)
 
 
 def main() -> int:
