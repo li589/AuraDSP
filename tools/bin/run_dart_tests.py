@@ -24,6 +24,8 @@
 import argparse
 import datetime
 import os
+import re
+import signal
 import shutil
 import subprocess
 import sys
@@ -126,6 +128,12 @@ def discover():
 # 抛 UnicodeDecodeError（GBK 收口口径，见 smoke_subprocess_encoding.py）。
 
 DNC_MARKER = "did not complete"
+# TLS-14：锚定 compact reporter 的完整 DNC 行形态（计时 + 计数 +
+# 文件路径 + 标记 + [E]），测试自身打印含该子串的日志不再误判；
+# 扫描在 _pump 里逐行全量进行，不受尾部 400 行窗口限制。
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+DNC_LINE_RE = re.compile(
+    r"^\d{2}:\d{2} \+\d+(?: -\d+)?: \S+ .* - did not complete .*\[E\]")
 _TAIL_LIMIT = 400
 
 # 单文件墙钟上限（硬兜底）：正常文件 ~7s，isolate 卡死后工具侧可滞留 ~100s；
@@ -140,9 +148,11 @@ SHAPE_REAL = "real"
 
 
 def classify_shape(out):
-    """把一次运行的输出判成形态：SHAPE_ENV（环境性）/ SHAPE_REAL（真实）。"""
-    if DNC_MARKER in out:
-        return SHAPE_ENV
+    """把一次运行的输出判成形态：SHAPE_ENV（环境性）/ SHAPE_REAL（真实）。
+    TLS-14：逐行锚定完整 DNC 行形态，裸子串不算。"""
+    for line in _ANSI_RE.sub("", out).splitlines():
+        if DNC_LINE_RE.match(line.strip()):
+            return SHAPE_ENV
     return SHAPE_REAL
 
 
@@ -160,6 +170,10 @@ _SELF_CHECK_CASES = [
      + "    Actual: <2>" + _NL, SHAPE_REAL),
     ("00:01 +13: All tests passed!" + _NL, SHAPE_REAL),
     ("", SHAPE_REAL),
+    # TLS-14：测试自身打印含子串的日志不是 DNC 形态
+    ("00:01 +5: test/foo_test.dart prints did not complete in log"
+     + _NL + "00:01 +6: All tests passed!" + _NL, SHAPE_REAL),
+    ("some log line: did not complete" + _NL, SHAPE_REAL),
 ]
 
 
@@ -221,14 +235,41 @@ def run_self_check():
     return 0
 
 
+def _kill_tree(proc):
+    """整树强杀（TLS-16）：只杀 flutter 包装进程会留 flutter_tester
+    孙进程占锁/占端口污染后续轮次。"""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                           capture_output=True, timeout=15)
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
     cmd = [FLUTTER, "test", rel, "--concurrency=1",
            f"--timeout={timeout_s}s", "--reporter=compact"]
     t0 = time.perf_counter()
-    proc = subprocess.Popen(
-        cmd, cwd=APP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        encoding="utf-8", errors="replace", bufsize=1)
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        proc = subprocess.Popen(
+            cmd, cwd=APP, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            encoding="utf-8", errors="replace", bufsize=1, **kwargs)
+    except OSError as exc:
+        return -1, time.perf_counter() - t0, \
+            f"[run_dart_tests] 无法启动 flutter: {exc!r}（{rel}）"
     tail = []
+    dnc_hit = []
     killed = False
     kill_reason = ""
 
@@ -242,6 +283,10 @@ def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
             for line in proc.stdout:
                 sys.stdout.write(line)
                 sys.stdout.flush()
+                # TLS-14：DNC 行逐行全量识别，不受尾部窗口限制
+                if not dnc_hit and DNC_LINE_RE.match(
+                        _ANSI_RE.sub("", line).strip()):
+                    dnc_hit.append(line)
                 tail.append(line)
                 if len(tail) > _TAIL_LIMIT:
                     tail.pop(0)
@@ -255,18 +300,18 @@ def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
     except subprocess.TimeoutExpired:
         killed = True
         kill_reason = f"超过 {wall_limit_s}s 未退出"
-        proc.kill()
+        _kill_tree(proc)
         try:
             proc.wait(timeout=60)
         except subprocess.TimeoutExpired:
             pass
+    except KeyboardInterrupt:
+        _kill_tree(proc)
+        raise
     except Exception as exc:
         killed = True
         kill_reason = f"等待异常({type(exc).__name__})"
-        try:
-            proc.kill()
-        except Exception:
-            pass
+        _kill_tree(proc)
     reader.join(timeout=30)
     try:
         if proc.stdout is not None:
@@ -274,8 +319,10 @@ def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
     except Exception:
         pass
     text = "".join(tail)
+    if dnc_hit and dnc_hit[0] not in text:
+        text = dnc_hit[0] + text
     if killed:
-        text += f"[run_dart_tests] 进程{kill_reason}，已强杀（{rel}）"
+        text += f"[run_dart_tests] 进程{kill_reason}，已整树强杀（{rel}）"
     rc = proc.returncode if proc.returncode is not None else -1
     return rc, time.perf_counter() - t0, text
 
