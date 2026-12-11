@@ -7,6 +7,7 @@ library;
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
@@ -483,26 +484,72 @@ Set<int> ownedProcessPids(Map<int, String> paths, String installDir) {
   return owned;
 }
 
-/// 枚举「路径确属本安装目录」的守卫进程。
-/// 用 Get-CimInstance 拿 ExecutablePath 做路径核对，而不是只按名字匹配。
-Future<List<int>> guardedPids({required String? installDir}) async {
-  if (installDir == null || installDir.trim().isEmpty) return <int>[];
-  final names = kGuardedImages.map((n) => "'$n'").join(', ');
-  final script = '\$names = @($names)\n'
-      'Get-CimInstance Win32_Process | '
-      'Where-Object { \$names -contains \$_.Name } |\n'
-      '  ForEach-Object { "\$(\$_.ProcessId)|\$(\$_.ExecutablePath)" }';
+/// 进程枚举结果来源。生产走原生 Win32；测试可注入以覆盖错误路径。
+typedef ProcessPathEnumerator = Map<int, String> Function();
+
+/// 原生枚举所有进程的 `PID -> 完整可执行路径`。
+///
+/// 替代旧的 `powershell.exe Get-CimInstance Win32_Process`：后者在本机
+/// 实测单次 2.5–7.7 秒，安装/卸载最多调用 4 次，是「步骤之间等很久」
+/// 的主因。EnumProcesses + QueryFullProcessImageName 全在进程内完成，
+/// 不启动任何子进程，也不依赖 WMI 服务。
+///
+/// 只返回能成功解析出路径的进程；拿不到路径的一律不列入，交给
+/// [ownedProcessPids] 按路径核对，保持「绝不按名字误杀」的安全契约。
+Map<int, String> nativeProcessPaths() {
+  const queryLimitedInformation = 0x1000;
+  const maxPath = 32767;
+  final result = <int, String>{};
+  final pids = calloc<Uint32>(4096);
+  final needed = calloc<Uint32>();
   try {
-    final r = await Process.run('powershell.exe', [
-      '-NoProfile',
-      '-Command',
-      script,
-    ]);
-    if (r.exitCode != 0) return <int>[];
-    return ownedProcessPids(
-      parseProcessPaths(r.stdout.toString()),
-      installDir,
-    ).toList();
+    if (EnumProcesses(pids, 4096 * sizeOf<Uint32>(), needed) == 0) {
+      return result;
+    }
+    final count = math.min(needed.value ~/ sizeOf<Uint32>(), 4096);
+    final nameBuffer = calloc<Uint16>(maxPath).cast<Utf16>();
+    final nameSize = calloc<Uint32>();
+    try {
+      for (var i = 0; i < count; ++i) {
+        final pid = pids[i];
+        if (pid == 0 || pid <= 4 || pid == currentPid) continue;
+        final handle =
+            OpenProcess(queryLimitedInformation, 0, pid);
+        if (handle == 0) continue;
+        try {
+          nameSize.value = maxPath;
+          if (QueryFullProcessImageName(handle, 0, nameBuffer, nameSize) == 0) {
+            continue;
+          }
+          final path = nameBuffer.toDartString();
+          if (path.isNotEmpty) result[pid] = path;
+        } finally {
+          CloseHandle(handle);
+        }
+      }
+    } finally {
+      calloc.free(nameBuffer);
+      calloc.free(nameSize);
+    }
+  } finally {
+    calloc.free(pids);
+    calloc.free(needed);
+  }
+  return result;
+}
+
+int get currentPid => pid;
+
+/// 枚举「路径确属本安装目录」的守卫进程。
+/// 用原生进程枚举拿完整路径做核对，而不是只按名字匹配。
+Future<List<int>> guardedPids({
+  required String? installDir,
+  ProcessPathEnumerator? enumerator,
+}) async {
+  if (installDir == null || installDir.trim().isEmpty) return <int>[];
+  try {
+    final paths = (enumerator ?? nativeProcessPaths)();
+    return ownedProcessPids(paths, installDir).toList();
   } catch (_) {
     // 查询失败宁可不杀：绝不退化成按进程名全杀。
     return <int>[];

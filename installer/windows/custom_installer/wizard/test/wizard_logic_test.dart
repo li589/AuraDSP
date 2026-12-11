@@ -814,6 +814,30 @@ void main() {
       expect(await guardedPids(installDir: null), isEmpty);
       expect(await guardedPids(installDir: '   '), isEmpty);
     });
+
+    test('guardedPids 用注入的原生枚举结果，仍只认安装目录下的 PID', () async {
+      final owned = await guardedPids(
+        installDir: r'C:\Program Files\AuraDSP',
+        enumerator: () => <int, String>{
+          400: r'C:\Program Files\AuraDSP\auradsp_app.exe',
+          401: r'C:\Other\auradsp_app.exe', // 同名外部进程，不能杀
+          402: r'C:\Program Files\AuraDSPEx\plugin_host_x64.exe', // 前缀相似
+        },
+      );
+      expect(owned, <int>[400]);
+    });
+
+    test('原生进程枚举可运行且不把同名外部进程算进安装目录', () {
+      final paths = nativeProcessPaths();
+      expect(paths, isA<Map<int, String>>());
+      // 每个返回的 PID 都必须有非空路径；拿不到路径的进程不得进入结果。
+      for (final entry in paths.entries) {
+        expect(entry.key, greaterThan(4));
+        expect(entry.value, isNotEmpty);
+      }
+      final owned = ownedProcessPids(paths, r'C:\Definitely\Not\Installed\AuraDSP');
+      expect(owned, isEmpty);
+    });
   });
 
   group('extractPayload 路径穿越防护（2026-11-08 审计 F1）', () {
