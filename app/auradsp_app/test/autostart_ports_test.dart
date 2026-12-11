@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/ports/null_ports.dart';
 import 'package:auradsp_app/platform/autostart/autostart_linux.dart';
@@ -7,6 +9,8 @@ import 'package:auradsp_app/platform/port/registry.dart';
 
 class _MockRegistry implements RegistryPort {
   final Map<String, String> values = {};
+  bool failWrite = false;
+  final Set<String> failDelete = {};
 
   @override
   bool get available => true;
@@ -27,6 +31,7 @@ class _MockRegistry implements RegistryPort {
 
   @override
   bool writeString(String keyPath, String valueName, String value) {
+    if (failWrite) return false;
     values['$keyPath\\$valueName'] = value;
     return true;
   }
@@ -45,6 +50,7 @@ class _MockRegistry implements RegistryPort {
 
   @override
   bool deleteValue(String keyPath, String valueName) {
+    if (failDelete.contains(valueName)) return false;
     values.remove('$keyPath\\$valueName');
     return true;
   }
@@ -107,11 +113,11 @@ void main() {
       expect(autostart.enabled, isFalse);
       expect(autostart.enabledListenable.value, isFalse);
 
-      // 模拟旧版注册表项存在时可读取
+      // 模拟旧版注册表项存在时可读取（目标须为 AuraDSP，APP3-11）
       reg.writeString(
           r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run',
           'com.auradsp.app',
-          'legacy_path.exe');
+          r'"C:\AuraDSP\auradsp_app.exe"');
       expect(autostart.enabled, isTrue);
 
       // 开启自启：写入新 AuraDSP 且带 --tray，同时清理旧条目
@@ -137,6 +143,71 @@ void main() {
       skip: PlatformProfile.os == 'windows'
             ? false
             : 'WindowsAutoStart 注册表语义仅 Windows 平台成立');
+
+    test('APP3-11 Linux enabled 解析 Hidden/X-GNOME/Exec 真值', () {
+      const base = '[Desktop Entry]\nType=Application\nName=AuraDSP\n'
+          'Exec="/opt/auradsp/auradsp_app" --tray\n';
+      expect(linuxAutostartEnabledFromContent(base), isTrue);
+      expect(linuxAutostartEnabledFromContent('${base}Hidden=true\n'),
+          isFalse);
+      expect(
+          linuxAutostartEnabledFromContent(
+              '${base}X-GNOME-Autostart-enabled=false\n'),
+          isFalse);
+      expect(linuxAutostartEnabledFromContent('[Desktop Entry]\nName=X\n'),
+          isFalse);
+      expect(linuxAutostartEnabledFromContent(null), isFalse);
+      expect(linuxAutostartEnabledFromContent(''), isFalse);
+    });
+
+    test('APP3-11 Linux setEnabled 写后复读、外部 Hidden 同步 notifier',
+        () async {
+      final dir = Directory.systemTemp.createTempSync('app3_autostart_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final port = LinuxAutoStart(
+        autostartDirOverride: dir.path,
+        availableOverride: true,
+        launchPathOverride: '/opt/auradsp/auradsp_app',
+      );
+      expect(port.enabled, isFalse);
+      expect(port.setEnabled(true), isTrue);
+      expect(port.enabled, isTrue);
+      expect(port.enabledListenable.value, isTrue);
+      // GNOME 侧关自启：写 Hidden=true，文件仍在。
+      final f = File('${dir.path}/auradsp.desktop');
+      f.writeAsStringSync('${f.readAsStringSync()}Hidden=true\n');
+      expect(port.enabled, isFalse);
+      expect(port.enabledListenable.value, isFalse);
+      expect(port.setEnabled(false), isTrue);
+      expect(f.existsSync(), isFalse);
+      expect(port.enabledListenable.value, isFalse);
+    });
+
+    test('APP3-11 Windows enabled 校验目标，失败不假报/不删旧值', () {
+      final reg = _MockRegistry();
+      final port = WindowsAutoStart(reg, availableOverride: true);
+      const runKey = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
+      reg.values['$runKey\\AuraDSP'] = r'"C:\Other\notepad.exe" --tray';
+      expect(port.enabled, isFalse);
+      reg.values['$runKey\\com.auradsp.app'] =
+          r'"C:\AuraDSP\auradsp_app.exe"';
+      expect(port.enabled, isTrue);
+
+      // 写新值失败：legacy 必须保留，notifier 不假报新状态。
+      reg.failWrite = true;
+      expect(port.setEnabled(true), isFalse);
+      expect(reg.readString(runKey, 'com.auradsp.app'), isNotNull);
+
+      // 删除失败：如实返回 false，enabled 仍为真值。
+      reg.failWrite = false;
+      reg.failDelete.add('AuraDSP');
+      expect(port.setEnabled(false), isFalse);
+      expect(port.enabled, isTrue);
+      reg.failDelete.clear();
+      expect(port.setEnabled(false), isTrue);
+      expect(port.enabled, isFalse);
+      expect(port.enabledListenable.value, isFalse);
+    });
   });
 }
 

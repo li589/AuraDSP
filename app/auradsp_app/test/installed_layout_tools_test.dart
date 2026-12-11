@@ -80,10 +80,9 @@ void main() {
   group('命令按脚本类型分支', () {
     test('vaioDriver 带 bundled 分支且 -Config 只在非随包口径拼接', () {
       expect(tools, contains('bool bundled = false'));
-      // 提权分支：bundled 时尾巴为空串而非 -Config
-      expect(tools, contains("bundled ? '' : \", '-Config', 'Release'\""));
-      // 非提权分支：-Config 受 !bundled 守卫
-      expect(tools, contains("if (!bundled) ...['-Config', 'Release']"));
+      // APP3-02 后提权/非提权共用同一参数表：-Config 受
+      // install && !bundled 守卫，随包脚本恒不传。
+      expect(tools, contains("if (install && !bundled) ...['-Config', 'Release']"));
     });
 
     test('随包 ASIO 走 -Unregister 开关口径', () {
