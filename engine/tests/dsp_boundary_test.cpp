@@ -304,6 +304,104 @@ int RunVizFftBoundary() {
     return failures;
 }
 
+
+int RunAudioFileBoundary() {
+    /* ENG-04: MP3 decode must stay bounded (frame cap enforced during
+     * streaming decode) while ordinary files still decode to stereo.
+     * Fixture: 0.1 s 440 Hz mono sine, 8 kHz, generated with ffmpeg
+     * (-write_xing 0 -id3v2_version 0), embedded verbatim. */
+    static const unsigned char kMp3[] = {
+255,227,24,196,0,13,8,6,226,89,65,0,2,146,52,37,224,127,192,24,
+62,15,131,225,240,64,16,4,1,12,31,231,193,243,232,28,8,6,50,239,
+212,8,28,156,255,255,19,130,26,129,48,254,39,4,29,80,12,63,147,4,
+56,12,255,12,116,170,129,129,134,24,0,1,255,227,24,196,6,14,128,246,
+172,241,148,40,0,145,120,154,49,255,46,147,38,68,215,248,203,19,32,20,
+208,49,52,208,0,173,13,9,76,13,33,209,222,17,2,135,76,99,127,248,
+136,116,58,96,240,120,167,127,149,17,5,65,81,17,239,252,21,229,123,124,
+148,203,102,165,255,227,24,196,7,14,121,10,160,1,153,64,0,63,255,244,
+246,247,27,150,199,159,88,175,255,252,251,254,112,244,193,23,208,128,51,32,
+144,112,58,255,246,14,12,132,160,18,19,131,162,214,79,255,194,84,39,163,
+89,44,85,159,243,165,103,87,76,65,77,69,51,46,49,48,255,227,24,196,
+8,0,0,3,72,1,192,0,0,48,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,    };
+#if defined(_WIN32)
+    const long pid = (long)_getpid();
+#else
+    const long pid = (long)getpid();
+#endif
+    const std::string path =
+        "decode_fixture_" + std::to_string(pid) + ".mp3";
+    {
+        std::ofstream f(path, std::ios::binary);
+        f.write((const char*)kMp3, sizeof(kMp3));
+    }
+    int rate = 0;
+    uint64_t frames = 0;
+    float* pcm = auradsp_decode_audio_file(path.c_str(), &rate, &frames);
+    Check(pcm != nullptr, "embedded MP3 fixture decodes");
+    Check(rate == 8000, "MP3 sample rate reported");
+    Check(frames > 400 && frames < 4000, "MP3 frame count sane");
+    if (pcm) {
+        bool finite = true;
+        for (uint64_t i = 0; i < frames * 2; ++i)
+            finite = finite && std::isfinite(pcm[i]) &&
+                     pcm[i] >= -1.0f && pcm[i] <= 1.0f;
+        Check(finite, "MP3 output stereo, finite, clamped");
+        /* Mono source must be duplicated into both channels. */
+        bool duplicated = true;
+        for (uint64_t i = 0; i < frames; ++i)
+            duplicated = duplicated && pcm[i * 2] == pcm[i * 2 + 1];
+        Check(duplicated, "mono MP3 duplicated to stereo");
+        auradsp_free_audio_buffer(pcm);
+    }
+    std::remove(path.c_str());
+    /* Garbage input is rejected, not decoded unbounded. */
+    const std::string bad_path =
+        "decode_garbage_" + std::to_string(pid) + ".mp3";
+    {
+        std::ofstream f(bad_path, std::ios::binary);
+        for (int i = 0; i < 4096; ++i) f.put((char)(i * 37 + 11));
+    }
+    rate = 0;
+    frames = 0;
+    float* bad = auradsp_decode_audio_file(bad_path.c_str(), &rate, &frames);
+    Check(bad == nullptr, "garbage MP3 rejected");
+    if (bad) auradsp_free_audio_buffer(bad);
+    std::remove(bad_path.c_str());
+
+    /* ENG-14: a >2 GiB file must be measured with a 64-bit size. On
+     * Windows `long` is 32-bit, so ftell overflowed negative and the
+     * IR loader reported "file too small" for a huge file (and the
+     * gate.maxFileMb ceiling of 4096 was unreachable). Sparse file:
+     * no real disk blocks. With a 1 MiB gate the correct verdict is
+     * "too large", never "too small". */
+    const std::string big_path =
+        "decode_big_" + std::to_string(pid) + ".wav";
+    {
+        std::ofstream f(big_path, std::ios::binary);
+        f.seekp((std::streamoff)2684354560LL); /* 2.5 GiB */
+        f.put(0);
+    }
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create big-file engine");
+    if (h) {
+        float gate_mb = 1.0f;
+        auradsp_set_param(h, "gate.maxFileMb", &gate_mb, 4);
+        const auradsp_status st = auradsp_set_param(
+            h, "convolver.ir.path", big_path.c_str(),
+            (uint32_t)big_path.size());
+        Check(st == AURADSP_E_PARAM, "oversized IR rejected");
+        const char* err = auradsp_last_error(h);
+        Check(err && std::strstr(err, "too large") != nullptr,
+              ">2GiB IR must report too large, not too small");
+        auradsp_destroy(h);
+    }
+    std::remove(big_path.c_str());
+    return failures;
+}
+
 int RunSpatialBoundary() {
     const float front = spatial_itd_samples(179.999f, 48000.0f);
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
@@ -1025,7 +1123,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
