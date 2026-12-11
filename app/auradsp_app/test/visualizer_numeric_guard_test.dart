@@ -13,9 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('APP2-107 三频按比例取样，64 段 treble 取高段', () {
     final bands = List<double>.filled(64, 0.0);
-    bands[56] = 0.9; // 28/31 比例位置
+    bands[57] = 0.9; // 28/31 比例位置：28/31*63=56.9，四舍五入取 57
     final t = triBandEnergy(bands);
-    expect(t.treble, greaterThan(0.2));
+    expect(t.treble, closeTo(0.3, 1e-9));
     expect(t.bass, 0.0);
     final bands32 = List<double>.filled(32, 0.0)..[28] = 0.9;
     expect(triBandEnergy(bands32).treble, closeTo(0.3, 1e-9));
