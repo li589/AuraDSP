@@ -52,13 +52,7 @@ Widget _app(AppModel model) => MaterialApp(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  if (!PlatformProfile.isWindows) {
-    test('non-windows: auto effective channel is windows-scoped', () {
-      expect(PlatformProfile.isWindows, isFalse);
-    });
-    return;
-  }
-
+  group('自动档统一生效值（Windows 管线）', () {
   test('capture auto: eff = min(in, out), manual value not involved', () {
     final m = _captureModel(inCh: 8, outCh: 6);
     addTearDown(m.dispose);
@@ -125,4 +119,5 @@ void main() {
     expect(find.text('自动协商中 · 现在是 6 声道'), findsWidgets);
     expect(find.text('自动协商中 · 现在是 2 声道'), findsNothing);
   });
+  }, skip: PlatformProfile.isWindows ? false : '自动档 eff 为 Windows capture/VAIO 管线语义，非 Windows 不执行');
 }

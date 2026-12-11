@@ -10,27 +10,29 @@ import 'package:auradsp_app/core/visualizer_types.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_source_guard.dart';
+
 /// state.dart 入口 + lib/core/state/ 全部 part 文件拼成的单一库源码。
 ///
 /// 2026-10-22 拆分：AppModel 方法陆续迁入 part 文件的
 /// `extension ... on AppModel`。源码形状不变量断言必须覆盖整个库
 /// （与 param_contract_test._readStateLibrary 同构）。
 String _readStateLibrary() {
-  final f = File('lib/core/state.dart');
-  final src = f.readAsStringSync();
-  final dir = Directory('lib/core/state');
-  final parts = <String>[];
-  if (dir.existsSync()) {
-    final files = dir
-        .listSync()
-        .whereType<File>()
-        .where((e) => e.path.endsWith('.dart'))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    for (final e in files) {
-      parts.add(e.readAsStringSync());
-    }
+  // 锚定包根 + 剥注释（TST2-16）：注释里的字样不能满足源码断言。
+  final src = readRepoSource('lib/core/state.dart');
+  final dir = Directory('${packageRoot().path}/lib/core/state');
+  if (!dir.existsSync()) {
+    throw StateError('lib/core/state 目录不存在（${dir.path}）');
   }
+  final files = dir
+      .listSync()
+      .whereType<File>()
+      .where((e) => e.path.endsWith('.dart'))
+      .toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  final parts = [
+    for (final e in files) stripSourceComments(e.readAsStringSync()),
+  ];
   return [src, ...parts].join('\n');
 }
 
@@ -1063,17 +1065,13 @@ void main() {
       // ① 两个模式文件里不得再有裸 ConfigManager.save(config)；
       // ② 关键 setter 的函数体窗口内必须出现 persistRoutingChange。
       final lib = _readStateLibrary();
-      final modes = File('lib/core/state/state_audio_modes.dart')
-          .readAsStringSync();
-      final vbAsio =
-          File('lib/core/state/state_vb_asio.dart').readAsStringSync();
+      final modes = readRepoSource('lib/core/state/state_audio_modes.dart');
+      final vbAsio = readRepoSource('lib/core/state/state_vb_asio.dart');
       expect(modes.contains('ConfigManager.save(config)'), isFalse,
           reason: 'state_audio_modes 不得裸存 config（session 会过期）');
       expect(vbAsio.contains('ConfigManager.save(config)'), isFalse,
           reason: 'state_vb_asio 不得裸存 config（session 会过期）');
-      final def = lib.indexOf('void persistRoutingChange() {');
-      expect(def, greaterThan(-1), reason: '找不到 persistRoutingChange');
-      final defBody = lib.substring(def, lib.indexOf('\n  }', def));
+      final defBody = extractBodyAfter(lib, 'void persistRoutingChange()');
       expect(defBody.contains('ConfigManager.save(config)'), isTrue);
       expect(defBody.contains('scheduleAutoSave()'), isTrue,
           reason: 'persistRoutingChange 必须同时刷 session 快照');
@@ -1095,16 +1093,10 @@ void main() {
         'void setVaioOutputEndpoint(String endpoint)',
       ];
       for (final sig in setters) {
-        final i = lib.indexOf(sig);
-        expect(i, greaterThan(-1), reason: '找不到 setter: $sig');
-        // 窗口 = 该 setter 的函数体（到下一个类方法声明为止）。原先固定
-        // 3000 字符在 setAudioMode 加入 systemFx 效果策略后已不够（真实
-        // persistRoutingChange 就在函数体内，却被窗口截掉误报）。窗口
-        // 止于下一个方法，避免把后一个 setter 的落盘误当成本 setter 的。
-        final nextMethod = lib.indexOf('\n  void ', i + sig.length);
-        final end = nextMethod < 0 ? lib.length : nextMethod;
-        final window = lib.substring(i, end);
-        expect(window.contains('persistRoutingChange()'), isTrue,
+        // 真实函数体（括号配对）：后一个 setter 的落盘不能冒充本
+        // setter 的，固定窗口截断也不会误报（TST2-16）。
+        final body = extractBodyAfter(lib, sig);
+        expect(body.contains('persistRoutingChange()'), isTrue,
             reason: '$sig 必须经 persistRoutingChange 落盘（第五轮 S1）');
       }
     });
@@ -1264,10 +1256,7 @@ void main() {
     // 以源码形状钉住三条不变量。
     test('scheduleAutoSave 的防抖回调 = 保存 + 回读，且编辑即盖 _lastEditAt', () {
       final src = _readStateLibrary();
-      final i = src.indexOf('void scheduleAutoSave() {');
-      expect(i, greaterThan(-1), reason: '找不到 scheduleAutoSave 定义');
-      final j = src.indexOf('\n  }', i);
-      final body = src.substring(i, j);
+      final body = extractBodyAfter(src, 'void scheduleAutoSave()');
       expect(body.contains('_lastEditAt'), isTrue,
           reason: '编辑即盖时间戳，回读过期判定的依据');
       expect(body.contains('SessionMemory.save'), isTrue);
@@ -1277,10 +1266,7 @@ void main() {
 
     test('scheduleReadback 有 _testing/_isReplayingSession 短路 + 置 pending', () {
       final src = _readStateLibrary();
-      final i = src.indexOf('void scheduleReadback() {');
-      expect(i, greaterThan(-1), reason: '找不到 scheduleReadback 定义');
-      final j = src.indexOf('\n  }', i);
-      final body = src.substring(i, j);
+      final body = extractBodyAfter(src, 'void scheduleReadback()');
       expect(body.contains('_testing || _isReplayingSession'), isTrue,
           reason: '测试构造/会话回放不得发回读');
       expect(body.contains('_readbackPending = true'), isTrue);
@@ -1291,12 +1277,13 @@ void main() {
       final src = _readStateLibrary();
       final i = src.indexOf("case 'params':");
       expect(i, greaterThan(-1));
-      final body = src.substring(i, i + 700);
-      final guard = body.indexOf('_readbackPending');
-      expect(guard, greaterThan(-1), reason: '守卫必须位于分支顶部（采用任何引擎值之前）');
-      expect(body.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
-      expect(body.indexOf('bassOn ='), greaterThan(guard),
-          reason: '守卫必须在首次采用（bassOn =）之前');
+      // 顺序断言限定在 case 头到首次采用之间，不用固定字符窗口。
+      final bassAt = src.indexOf('bassOn =', i);
+      expect(bassAt, greaterThan(i), reason: 'params 分支应有 bassOn 采用点');
+      final head = src.substring(i, bassAt);
+      expect(head.contains('_readbackPending'), isTrue,
+          reason: '守卫必须位于分支顶部（采用任何引擎值之前）');
+      expect(head.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
     });
   });
 
@@ -2455,8 +2442,7 @@ void main() {
   // ---------------------------------------------------------------------
   group('字符串回读（eq.curve / arbmag.string / liveprog.code）', () {
     test('isolate getParams 转发三串且带独立 cap', () {
-      final src =
-          File('lib/engine/audio_isolate.dart').readAsStringSync();
+      final src = readRepoSource('lib/engine/audio_isolate.dart');
       // 源码格式化（换行、参数分行）不应让契约失效：比较前去掉空白。
       final srcNoWs = src.replaceAll(RegExp(r'\s+'), '');
       expect(

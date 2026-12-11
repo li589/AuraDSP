@@ -41,7 +41,13 @@ void main() {
       if (xdgData != null && xdgData.startsWith('/')) {
         expect(PlatformProfile.dataDir, '$xdgData/auradsp');
       }
-    });
+    },
+        skip: ((Platform.environment['XDG_CONFIG_HOME']?.startsWith('/') ??
+                    false) ||
+                (Platform.environment['XDG_DATA_HOME']?.startsWith('/') ??
+                    false))
+            ? false
+            : '未以 XDG_CONFIG_HOME/XDG_DATA_HOME 启动，无精确落点可验');
 
     test('test sandbox keeps dataDir == baseDir', () {
       // 单测沙箱下两根同指临时目录：存量断言（按 baseDir 定位数据文件）
@@ -52,10 +58,9 @@ void main() {
 
   group('LinuxAutoStart (XDG autostart)', () {
     test('writes, reports and removes the .desktop entry', () {
-      if (!Platform.isLinux) return;
-      final xdgConfig = Platform.environment['XDG_CONFIG_HOME'];
-      // 只在 XDG_CONFIG_HOME 被重定向（测试沙箱）时做文件断言。
-      if (xdgConfig == null || !xdgConfig.startsWith('/tmp')) return;
+      final xdgConfig = Platform.environment['XDG_CONFIG_HOME']!;
+      // 只在 XDG_CONFIG_HOME 被重定向（测试沙箱）时做文件断言，
+      // 前置条件不满足时由下方 skip 明示，不真空通过。
       final port = LinuxAutoStart();
       expect(port.available, isTrue);
       expect(port.setEnabled(true), isTrue);
@@ -68,6 +73,12 @@ void main() {
       expect(port.setEnabled(false), isTrue);
       expect(file.existsSync(), isFalse);
       expect(port.enabled, isFalse);
-    });
+    },
+        skip: (Platform.isLinux &&
+                (Platform.environment['XDG_CONFIG_HOME']
+                        ?.startsWith('/tmp') ??
+                    false))
+            ? false
+            : '仅 Linux 且 XDG_CONFIG_HOME 重定向到 /tmp 沙箱时做文件断言');
   });
 }

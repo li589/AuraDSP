@@ -5,26 +5,18 @@
 // WASAPI 输出设备字段不被链路消费、UI 却照常可改且无提示（项 4）；
 // ③ 输入/输出开关从未接线分发器、纯装饰（项 5）。本组契约钉住：
 // 默认别名解析后的守卫纯函数口径 + 各处接线形态。
-import 'dart:io';
-
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
 
-/// 取函数体窗口（定长夹紧，防花括号切分与窗口越界两坑）。
-String _window(String src, String marker, [int len = 700]) {
-  final start = src.indexOf(marker);
-  expect(start, greaterThanOrEqualTo(0), reason: '找不到 $marker');
-  final end = (start + len > src.length) ? src.length : start + len;
-  return src.substring(start, end);
-}
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16），注释里的字样
+/// 不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
+
+/// 取真实函数体（字符串感知括号配对，TST2-16），不用定长窗口：
+/// 窗口外的同名字样不能冒充、窗口内截断也不会误判。
+String _window(String src, String marker) => extractBodyAfter(src, marker);
 
 void main() {
   group('idsConflictResolved：默认别名解析后的自激判定', () {
@@ -92,7 +84,7 @@ void main() {
       expect(_window(modes, 'void setPipelineOutputEnabled'),
           contains('applyPipelineChain();'));
       expect(modes.contains('_pipelineIoSuppressed'), isTrue);
-      expect(_window(modes, 'void applyPipelineChain()', 500),
+      expect(_window(modes, 'void applyPipelineChain()'),
           contains('_pipelineIoSuppressed'));
       expect(events.contains('!_pipelineIoSuppressed'), isTrue);
     });

@@ -448,5 +448,12 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1612;internal:1128;create:875';
+const String kContractLineCounts = 'param_table:1614;internal:1134;create:875';
+
+/// 引擎源码内容哈希哨兵（param_table / internal / create 的
+/// CRLF 归一 SHA-256 前 16 位，冒号分隔；口径同
+/// tools/gen_param_contract.py 的 fingerprint）。
+/// 同行改默认值/范围不增删行时行数哨兵无感，此哈希必须判红。
+const String kContractSourceHashes =
+    '6ecc88bb223804e1:4512c438f70017cc:451c054e8a07d400';
 
