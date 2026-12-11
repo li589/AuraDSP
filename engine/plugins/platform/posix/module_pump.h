@@ -73,26 +73,77 @@ public:
         }
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
+            if (m_tasks.size() >= kMaxQueuedTasks) return false;
             m_tasks.emplace_back(std::move(fn));
         }
         m_cv.notify_one();
         return true;
     }
 
+    // PLG-02: outcome must distinguish ran / threw / discarded /
+    // timed-out-before-start. A queued task that times out is
+    // cancelled and never executes (callers capture stack state by
+    // reference; late execution would touch a destroyed frame). A
+    // task already running at the deadline is waited out -- the
+    // deadline is reported as failure, but returning while it still
+    // touches caller state would be a use-after-free.
     bool postTaskAndWait(Task fn, DWORD timeoutMs) {
+        if (m_pumpThreadId.load(std::memory_order_acquire) ==
+            std::this_thread::get_id()) {
+            // Self-call (PLG-37): queueing would deadlock until the
+            // timeout; run inline on the pump thread instead.
+            try {
+                fn();
+                return true;
+            } catch (...) {
+                m_abandoned.store(true, std::memory_order_release);
+                return false;
+            }
+        }
         if (m_stopRequested.load(std::memory_order_acquire) ||
             m_abandoned.load(std::memory_order_acquire)) {
             return false;
         }
-        auto task = std::make_shared<std::packaged_task<void()>>(std::move(fn));
+        // state: 0=queued 1=running 2=cancelled
+        auto state = std::make_shared<std::atomic<int>>(0);
+        auto task = std::make_shared<std::packaged_task<void()>>(
+            [fn = std::move(fn), state]() mutable {
+            int expected = 0;
+            if (!state->compare_exchange_strong(expected, 1,
+                                                std::memory_order_acq_rel)) {
+                return;  // cancelled while queued: never touch captures
+            }
+                fn();
+            });
         auto fut = task->get_future();
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
+            if (m_tasks.size() >= kMaxQueuedTasks) return false;
+            // packaged_task moves into the queue: if the queue is
+            // cleared (poisoning), it is destroyed and the future
+            // completes with broken_promise instead of hanging.
             m_tasks.emplace_back([task]() { (*task)(); });
+            task.reset();  // queue owns the only reference now
         }
         m_cv.notify_one();
-        return fut.wait_for(std::chrono::milliseconds(timeoutMs)) ==
-               std::future_status::ready;
+        if (fut.wait_for(std::chrono::milliseconds(timeoutMs)) ==
+            std::future_status::ready) {
+            try {
+                fut.get();  // rethrows task exception / broken_promise
+                return state->load(std::memory_order_acquire) == 1;
+            } catch (...) {
+                return false;
+            }
+        }
+        int expected = 0;
+        if (state->compare_exchange_strong(expected, 2,
+                                           std::memory_order_acq_rel)) {
+            return false;  // cancelled before start; will never run
+        }
+        // Already running: wait it out (see header comment), but
+        // still report the missed deadline as failure.
+        fut.wait();
+        return false;
     }
 
     // 编辑器登记：首个编辑器登记时给本泵装上 X11 分发钩子
@@ -143,6 +194,12 @@ private:
     // 请求线程退出并等待（有界 3 秒）。true = 已干净退出；
     // false = 挂死（调用方按泄漏处理，本对象不得 delete）。
     bool stop() {
+        // PLG-01: serialize stop() and remember a detached thread
+        // forever -- a second stop() after detach must keep
+        // reporting failure so PumpDeleter leaks the object instead
+        // of deleting memory the hung thread still references.
+        std::lock_guard<std::mutex> stopLock(m_stopMutex);
+        if (m_detached) return false;
         if (!m_thread.joinable()) return true;
         m_stopRequested.store(true, std::memory_order_release);
         m_cv.notify_all();
@@ -156,6 +213,7 @@ private:
         while (!done->load(std::memory_order_acquire)) {
             if (std::chrono::steady_clock::now() > deadline) {
                 m_abandoned.store(true, std::memory_order_release);
+                m_detached = true;
                 waiter.detach();
                 return false;
             }
@@ -169,6 +227,8 @@ private:
         // CLAP host thread-check 回调据此识别 main thread（与
         // Win32 版同语义：显式置位，不依赖默认值）。
         t_pluginThreadRole = PluginThreadRole::Main;
+        m_pumpThreadId.store(std::this_thread::get_id(),
+                             std::memory_order_release);
         m_threadId = 1; // POSIX 无 Win32 tid 语义；调用方只作诊断
         m_ready.store(true, std::memory_order_release);
         for (;;) {
@@ -227,7 +287,11 @@ private:
         }
     }
 
+    static constexpr size_t kMaxQueuedTasks = 1024;
     std::thread m_thread;
+    std::atomic<std::thread::id> m_pumpThreadId{};
+    std::mutex m_stopMutex;
+    bool m_detached = false;  // guarded by m_stopMutex
     DWORD m_threadId = 0;
     std::atomic<bool> m_ready{false};
     std::atomic<bool> m_stopRequested{false};

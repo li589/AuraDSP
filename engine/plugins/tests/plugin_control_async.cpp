@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "plugin_host.h"
+#ifndef _WIN32
+#include "module_pump.h"
+#endif
 
 using namespace auradsp;
 
@@ -674,6 +677,89 @@ int RunQueueStats() {
     return 0;
 }
 
+#ifndef _WIN32
+// PLG-01/02/37: pump task outcome reporting and late-execution safety.
+int RunPump() {
+    using namespace std::chrono;
+    // 1) Throwing task must report failure, not success.
+    {
+        auto pump = ModulePumpThread::acquire("plg-test-throw");
+        if (!pump) return 1;
+        if (pump->postTaskAndWait([] { throw 42; }, 2000)) {
+            std::fprintf(stderr, "FAIL pump: throwing task reported success\n");
+            return 1;
+        }
+    }
+    // 2) Queued task that times out must never execute afterwards
+    //    (its captures may reference a destroyed stack frame).
+    {
+        auto pump = ModulePumpThread::acquire("plg-test-cancel");
+        if (!pump) return 1;
+        Gate gate;
+        if (!pump->postTask([&gate] { gate.EnterAndWait(); })) return 1;
+        if (!gate.WaitEntered()) return 1;
+        std::atomic<bool> ran{false};
+        const bool ok = pump->postTaskAndWait(
+            [&ran] { ran.store(true); }, 150);
+        gate.Release();
+        std::this_thread::sleep_for(milliseconds(300));
+        if (ok || ran.load()) {
+            std::fprintf(stderr, "FAIL pump: timed-out queued task executed late (ok=%d ran=%d)\n",
+                         ok ? 1 : 0, ran.load() ? 1 : 0);
+            return 1;
+        }
+    }
+    // 3) Task discarded by poisoning must report failure promptly.
+    {
+        auto pump = ModulePumpThread::acquire("plg-test-discard");
+        if (!pump) return 1;
+        Gate gate;
+        if (!pump->postTask([&gate] { gate.EnterAndWait(); })) return 1;
+        if (!gate.WaitEntered()) return 1;
+        pump->postTask([] { throw 7; });
+        std::atomic<bool> ran{false};
+        std::atomic<bool> result{true};
+        std::atomic<long long> elapsedMs{-1};
+        std::thread waiter([&] {
+            const auto t0 = steady_clock::now();
+            result.store(pump->postTaskAndWait(
+                [&ran] { ran.store(true); }, 5000));
+            elapsedMs.store(duration_cast<milliseconds>(
+                                steady_clock::now() - t0).count());
+        });
+        std::this_thread::sleep_for(milliseconds(100));
+        gate.Release();
+        waiter.join();
+        if (result.load() || ran.load() || elapsedMs.load() > 2000) {
+            std::fprintf(stderr,
+                         "FAIL pump: discarded task result=%d ran=%d elapsed=%lld\n",
+                         result.load() ? 1 : 0, ran.load() ? 1 : 0,
+                         elapsedMs.load());
+            return 1;
+        }
+    }
+    // 4) Self-call from the pump thread runs inline instead of deadlocking.
+    {
+        auto pump = ModulePumpThread::acquire("plg-test-self");
+        if (!pump) return 1;
+        std::atomic<bool> innerRan{false};
+        std::atomic<bool> innerOk{false};
+        const bool ok = pump->postTaskAndWait([&] {
+            innerOk.store(pump->postTaskAndWait(
+                [&innerRan] { innerRan.store(true); }, 500));
+        }, 2000);
+        if (!ok || !innerOk.load() || !innerRan.load()) {
+            std::fprintf(stderr, "FAIL pump: self-call ok=%d innerOk=%d innerRan=%d\n",
+                         ok ? 1 : 0, innerOk.load() ? 1 : 0,
+                         innerRan.load() ? 1 : 0);
+            return 1;
+        }
+    }
+    puts("plugin pump task outcomes: ok");
+    return 0;
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -690,5 +776,9 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "unbypass") == 0) return RunUnbypassNonblocking();
     if (strcmp(mode, "reactivate_fail") == 0) return RunReactivateFailure();
     if (strcmp(mode, "queue_stats") == 0) return RunQueueStats();
-    return RunBypass();
+#ifndef _WIN32
+    if (strcmp(mode, "pump") == 0) return RunPump();
+#endif
+    std::fprintf(stderr, "unknown mode: %s\n", mode);
+    return 2;
 }
