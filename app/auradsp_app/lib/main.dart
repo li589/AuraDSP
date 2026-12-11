@@ -70,15 +70,9 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     try {
       await fn();
     } catch (e, st) {
-      dbgLog('[boot] $name failed (degraded): $e');
+      // 堆栈随 dbgLog 留痕（调试体系门禁禁直接 print）。
+      dbgLog('[boot] $name failed (degraded): $e\n$st');
       DebugTrace.instance.log('error', 'BOOT $name: $e');
-      // ignore: avoid_print
-      assert(() {
-        // 调试期保留堆栈可见性
-        // ignore: avoid_print
-        print(st);
-        return true;
-      }());
     }
   }
   // theme 缓存：themeId 不变则复用 ThemeData 对象——AppModel 高频通知
