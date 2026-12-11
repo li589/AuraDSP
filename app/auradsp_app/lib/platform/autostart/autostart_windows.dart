@@ -34,13 +34,20 @@ bool windowsAutostartCommandTargetsAuraDsp(String? command) {
 }
 
 final class WindowsAutoStart implements AutoStartPort {
-  WindowsAutoStart(this._registry, {bool? availableOverride})
-      : _availableOverride = availableOverride {
+  WindowsAutoStart(this._registry,
+      {bool? availableOverride, String? launchPathOverride})
+      : _availableOverride = availableOverride,
+        _launchPathOverride = launchPathOverride {
     _enabledNotifier = ValueNotifier<bool>(_readEnabled() ?? false);
   }
 
   final RegistryPort _registry;
   final bool? _availableOverride;
+
+  /// 测试注入的启动路径（与 Linux port 同口径）；生产恒为
+  /// Platform.resolvedExecutable。无注入时测试进程写出的 Run
+  /// 命令指向测试运行器，APP3-11 目标校验必然判 false。
+  final String? _launchPathOverride;
   late final ValueNotifier<bool> _enabledNotifier;
   bool _syncingNotifier = false;
 
@@ -103,7 +110,7 @@ final class WindowsAutoStart implements AutoStartPort {
         }
         return false;
       }
-      final exec = Platform.resolvedExecutable;
+      final exec = _launchPathOverride ?? Platform.resolvedExecutable;
       final cmd = '"$exec" --tray';
       final written = _registry.writeString(_runKey, _valueName, cmd);
       // 写失败绝不删 legacy（旧实现会把原有自启一起关掉）。

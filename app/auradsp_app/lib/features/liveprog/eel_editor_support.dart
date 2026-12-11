@@ -436,18 +436,20 @@ abstract final class EelFormatter {
     // 逗号后补规范空格
     codePart = codePart.replaceAll(RegExp(r'\s*,\s*'), ', ');
 
-    // 还原受保护字符串
-    for (var k = 0; k < strings.length; k++) {
-      codePart = codePart.replaceAll('__STR_${k}__', strings[k]);
-    }
-
-    // 清理连续多余空格（单行内，但保留前导空格）
+    // 清理连续多余空格（单行内，但保留前导空格）。必须在还原
+    // 字符串占位符之前做，否则字符串/块注释内的连续空格会被
+    // 一并折叠（APP2-58 修复不完整：printf("...;  spaces")）。
     final leadingSpaces =
         RegExp(r'^[\t ]*').matchAsPrefix(codePart)?.group(0) ?? '';
     final rest = codePart
         .substring(leadingSpaces.length)
         .replaceAll(RegExp(r'[ ]{2,}'), ' ');
     codePart = '$leadingSpaces$rest';
+
+    // 还原受保护字符串（内容逐字保留）
+    for (var k = 0; k < strings.length; k++) {
+      codePart = codePart.replaceAll('__STR_${k}__', strings[k]);
+    }
 
     return commentPart.isNotEmpty ? '$codePart $commentPart' : codePart;
   }
