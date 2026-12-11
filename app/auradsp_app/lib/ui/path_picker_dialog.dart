@@ -123,8 +123,8 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
       if (!mounted || picked == null) return;
       _controller.text = picked;
       setState(() => _errorText = null);
-    } catch (_) {
-      // browse 内部已收敛异常；此处兜底不让 UI 冒泡崩溃。
+    } catch (e) {
+      // swallow: browse 内部已收敛异常；此处兜底转错误文案，不让 UI 冒泡崩溃
       if (mounted) {
         setState(() => _errorText = l10nOf(context).pathPickerErrFileNotExist);
       }

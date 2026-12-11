@@ -184,7 +184,8 @@ try {
     Object? decoded;
     try {
       decoded = jsonDecode(trimmed);
-    } catch (_) {
+    } catch (e) {
+      // swallow: SMTC 行格式漂移/截断是预期输入，解析失败即无元数据
       return null;
     }
     if (decoded is! Map) return null;
