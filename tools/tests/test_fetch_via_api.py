@@ -9,7 +9,7 @@ import pathlib
 import sys
 import unittest
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "bin" / "fetch_via_api.py"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "build" / "fetch_via_api.py"
 spec = importlib.util.spec_from_file_location("fetch_via_api", SRC)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

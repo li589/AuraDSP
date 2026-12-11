@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """smoke_linux_engine_process — Linux 引擎信号链功能门禁（S1，2026-11-01）。
 
-口径与 tools/bin/verify_dll_copies.py 的功能断言一致：不信文件存在/时间戳，
+口径与 tools/build/verify_dll_copies.py 的功能断言一致：不信文件存在/时间戳，
 直接跑信号链 —— EQ 曲线使能后灌 300 块噪声，viz 的 eq_in_spectrum 峰值必须
 > 0.05（证明 process 真实执行而非空转），且 process 输出峰值非零。
 

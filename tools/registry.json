@@ -12,42 +12,42 @@
   "tools": [
     {
       "name": "abi",
-      "path": "bin/abi_consistency.py",
+      "path": "gates/abi_consistency.py",
       "group": "gate",
       "kind": "gate",
       "desc": ".def / engine.h / ffi.dart 导出符号三处一致性"
     },
     {
       "name": "swallow",
-      "path": "bin/dart_swallow_scan.py",
+      "path": "gates/dart_swallow_scan.py",
       "group": "gate",
       "kind": "gate",
       "desc": "Dart 静默异常门禁（R1-R4）"
     },
     {
       "name": "patch-id",
-      "path": "bin/patch_id_scan.py",
+      "path": "gates/patch_id_scan.py",
       "group": "gate",
       "kind": "gate",
       "desc": "补丁编号 P-NNN 登记门禁"
     },
     {
       "name": "debug-log",
-      "path": "bin/debug_log_scan.py",
+      "path": "gates/debug_log_scan.py",
       "group": "gate",
       "kind": "gate",
       "desc": "业务代码禁直接 print / debugPrint"
     },
     {
       "name": "assets",
-      "path": "bin/assets_untracked_scan.py",
+      "path": "gates/assets_untracked_scan.py",
       "group": "gate",
       "kind": "gate",
       "desc": ".irs/.vdc 大二进制不得回到 git 跟踪"
     },
     {
       "name": "dist-manifest",
-      "path": "bin/dist_manifest.py",
+      "path": "gates/dist_manifest.py",
       "group": "gate",
       "kind": "gate",
       "requires": [
@@ -57,14 +57,14 @@
     },
     {
       "name": "engine-map",
-      "path": "bin/gen_engine_map.py",
+      "path": "gates/gen_engine_map.py",
       "group": "gate",
       "kind": "gate",
       "desc": "由 .def 同源生成 Linux version script"
     },
     {
       "name": "doc-links",
-      "path": "bin/check_doc_links.py",
+      "path": "gates/check_doc_links.py",
       "group": "gate",
       "kind": "gate",
       "manual_only": true,
@@ -78,13 +78,13 @@
     },
     {
       "name": "verify-dll",
-      "path": "bin/verify_dll_copies.py",
+      "path": "build/verify_dll_copies.py",
       "group": "build",
       "desc": "DLL 三处同哈希单向校验"
     },
     {
       "name": "win-env",
-      "path": "bin/win_env_sanitize.py",
+      "path": "build/win_env_sanitize.py",
       "group": "build",
       "platforms": [
         "win"
@@ -127,13 +127,13 @@
     },
     {
       "name": "reverb-presets",
-      "path": "bin/gen_reverb_presets.py",
+      "path": "gen/gen_reverb_presets.py",
       "group": "gen",
       "desc": "混响预设矩阵 JSON 生成"
     },
     {
       "name": "dart-tests",
-      "path": "bin/run_dart_tests.py",
+      "path": "gates/run_dart_tests.py",
       "group": "test",
       "desc": "Dart 测试门禁（按文件串行 + 失败重试）"
     },

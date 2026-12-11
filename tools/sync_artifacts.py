@@ -29,7 +29,7 @@ wrapper 转发到本脚本）。语义与 PS1 版严格一致：
     - 源文件缺失 => 跳过该文件，不中断
     - 本脚本不编译；编译归各平台 build 脚本
     - 分发目录存在时刷新 build-info.txt（版本 / 提交 / 哈希清单，
-      tools/bin/dist_manifest.py）；--what-if 不写任何文件
+      tools/gates/dist_manifest.py）；--what-if 不写任何文件
     - --pack-zip 在同步后重打包 dist 绿色包 zip（默认关；正式 zip
       归 build_windows.ps1 Step6 / 各平台打包流程所有）
 

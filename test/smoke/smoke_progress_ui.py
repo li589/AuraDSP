@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-UI_PATH = os.path.join(ROOT, "tools", "bin", "progress_ui.py")
+UI_PATH = os.path.join(ROOT, "tools", "build", "progress_ui.py")
 
 fails = []
 
@@ -195,13 +195,13 @@ check("runner 取消检查点", _has("test/runner.py", "ui.cancelled()"))
 check("pack cli 取消检查点",
       _has("installer/packkit/windows/cli.py", "ui_cancelled()"))
 check("release 取消检查点", _has("installer/release.py", "ui_cancelled()"))
-check("窗口侧有取消按钮", _has("tools/bin/progress_ui.py", "取消运行"))
+check("窗口侧有取消按钮", _has("tools/build/progress_ui.py", "取消运行"))
 
 # --- 10. 非交互会话中继 + 命令行开关（2026-11-24 user 报「UI 似乎不会打开」）---
 check("会话判读函数在位且返回 bool",
       isinstance(mod._in_active_console_session(), bool))
-check("中继模式在位", _has("tools/bin/progress_ui.py", "--serve-file")
-      and _has("tools/bin/progress_ui.py", "AURADSP_UI_RELAY"))
+check("中继模式在位", _has("tools/build/progress_ui.py", "--serve-file")
+      and _has("tools/build/progress_ui.py", "AURADSP_UI_RELAY"))
 check("release --no-progress-ui", _has("installer/release.py", "--no-progress-ui"))
 check("pack --no-progress-ui",
       _has("installer/packkit/windows/cli.py", "--no-progress-ui"))

@@ -485,17 +485,17 @@ def platform_supported(required):
 
 
 def _progress_ui(title, total=None):
-    """按路径加载 tools/bin/progress_ui.py 的 ProgressUI（进度小窗）。
+    """按路径加载 tools/build/progress_ui.py 的 ProgressUI（进度小窗）。
 
     加载/构造任何失败都返回 None：小窗全程旁观，runner 照常跑
-    （隔离纪律见 tools/bin/progress_ui.py，2026-11-24）。
+    （隔离纪律见 tools/build/progress_ui.py，2026-11-24）。
     """
     try:
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
             "auradsp_progress_ui",
-            os.path.join(ROOT_DIR, "tools", "bin", "progress_ui.py"))
+            os.path.join(ROOT_DIR, "tools", "build", "progress_ui.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod.ProgressUI(title, total=total)

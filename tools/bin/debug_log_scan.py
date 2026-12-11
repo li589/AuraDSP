@@ -1,66 +1,23 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""debug_log_scan.py — 调试打印规范门禁。
+"""debug_log_scan.py — 兼容转发（P2-b 重构）：实现在 tools/gates/debug_log_scan.py。
 
-规则：
-  1. app/auradsp_app/lib 下禁止直接 print( / debugPrint(；
-     唯一例外是调试总线 debug_trace.dart（其内部仍用 debugPrint 报启动失败）。
-  2. 必须存在统一调试总线 core/debug/debug_trace.dart；
-  3. 必须存在命令行启动器 tools/debug/run_debug.ps1。
+业主裁定：tools/bin/ 的薄转发保留到 P3 完成后一轮（重构方案 §5），
+避免尚未更新路径的外部调用方（CI / installer / 脚本）立刻断裂。
 
-不扫描 engine/legacy 第三方/厂商代码里的历史 printf；引擎宿主调试日志由
-编译期 AURADSP_DBG_LOG + 运行期 AURADSP_LOG 约束（engine/debug_log.h）。
+新代码请直接用统一入口：
+    python tools/run.py <注册名>
+或直接引用新路径 tools/gates/debug_log_scan.py。
 """
-import os
-import re
+import runpy
 import sys
+from pathlib import Path
 
-# TLS-01: pin UTF-8 so Chinese status output cannot crash on
-# cp1252/GBK consoles.
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+_IMPL = Path(__file__).resolve().parent.parent / "gates" / "debug_log_scan.py"
+if not _IMPL.is_file():
+    sys.exit(f"[tools/bin/debug_log_scan.py] 转发目标不存在：{_IMPL}")
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP_LIB = os.path.join(ROOT, 'app', 'auradsp_app', 'lib')
-TRACE = os.path.join(APP_LIB, 'core', 'debug', 'debug_trace.dart')
-RUNNER = os.path.join(ROOT, 'tools', 'debug', 'run_debug.ps1')
-ALLOW = {'debug_trace.dart', 'debug_log.dart'}
-PAT = re.compile(r'\b(?:print|debugPrint)\s*\(')
-
-
-def main():
-    fails = []
-    hits = []
-    for dirpath, _, files in os.walk(APP_LIB):
-        for fn in files:
-            if not fn.endswith('.dart') or fn in ALLOW:
-                continue
-            path = os.path.join(dirpath, fn)
-            try:
-                for i, line in enumerate(open(path, encoding='utf-8'), 1):
-                    if PAT.search(line):
-                        hits.append('%s:%d: %s' % (
-                            os.path.relpath(path, ROOT), i, line.strip()))
-            except UnicodeDecodeError:
-                fails.append('无法解码: ' + path)
-    if hits:
-        fails.append('发现 %d 处直接 print/debugPrint：' % len(hits))
-        fails.extend('  ' + h for h in hits[:20])
-    for p in (TRACE, RUNNER):
-        if not os.path.isfile(p):
-            fails.append('缺少调试体系文件: ' + os.path.relpath(p, ROOT))
-
-    print('checked app lib: %s' % os.path.relpath(APP_LIB, ROOT))
-    if fails:
-        print('FAIL')
-        for f in fails:
-            print(f)
-        return 1
-    print('PASS: no direct print/debugPrint; debug trace + CLI launcher present')
-    return 0
-
-
-if __name__ == '__main__':
-    sys.exit(main())
+# __name__ = "__main__" 保持原脚本的 main 守卫行为；sys.argv[0] 指向真实实现，
+# 让脚本内部的相对路径推导（基于 __file__）与直接运行完全一致。
+sys.argv[0] = str(_IMPL)
+runpy.run_path(str(_IMPL), run_name="__main__")

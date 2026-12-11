@@ -5,7 +5,7 @@
 为什么要有这个文件
 ------------------
 改造前 `tools/` 与 `test/` 下**各有 8 份彼此独立的 VizFrame 定义**（
-`tools/bin/verify_dll_copies.py`、`tools/probe/probe_viz_cost.py` 和 6 个
+`tools/build/verify_dll_copies.py`、`tools/probe/probe_viz_cost.py` 和 6 个
 `test/smoke/*.py`）。它们是同一个 C 结构的 8 份手抄件，靠人肉同步。
 
 审查 A1/A2/A3 三处缓冲越界全部来自这条通道：改了 `auradsp_engine.h` 的

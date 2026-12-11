@@ -97,9 +97,9 @@ if (-not $SourceNewest) { $SourceNewest = [datetime]::MinValue }
 # 最坏情况是脚本只检查"文件存在"就宣布就绪 —— 静默产出陈旧二进制。
 # 本仓库实踩过：引擎 DLL 时间戳停在两天前，构建脚本却打印"核心引擎就绪"。
 #
-# 修法：所有外部命令经 tools/bin/win_env_sanitize.py 归一化环境后再启动。
+# 修法：所有外部命令经 tools/build/win_env_sanitize.py 归一化环境后再启动。
 # PATH 取所有变体的并集，其余变量保留首次出现的值。
-$EnvSanitizer = Join-Path $ProjectRoot "tools\bin\win_env_sanitize.py"
+$EnvSanitizer = Join-Path $ProjectRoot "tools\build\win_env_sanitize.py"
 
 # MSBuild 并行度上限。VS 生成器默认按逻辑核数并行（32 核机器上 /m:32），
 # C++ 大 TU 同时编译的内存峰值可超过 8GB——机器内存紧张时（旁边还开着
@@ -664,7 +664,7 @@ Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4
 # 递归覆盖子目录（data/ 等），不再只记顶层——只记顶层时子目录里被替换的
 # 受管产物不会被发现。
 Write-Host "  写入发行产物清单 (build-info.txt)..."
-$ManifestPy = Join-Path $ProjectRoot "tools\bin\dist_manifest.py"
+$ManifestPy = Join-Path $ProjectRoot "tools\gates\dist_manifest.py"
 if (Get-Command python -ErrorAction SilentlyContinue) {
     python $ManifestPy --dist-dir $DistPortable
     if ($LASTEXITCODE -ne 0) {

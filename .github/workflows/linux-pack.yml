@@ -25,7 +25,7 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/bin/dist_manifest.py'
+      - 'tools/gates/dist_manifest.py'
       - 'tools/resource_pipeline/**'
       - '.github/workflows/linux-pack.yml'
   pull_request:
@@ -35,7 +35,7 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/bin/dist_manifest.py'
+      - 'tools/gates/dist_manifest.py'
       - 'tools/resource_pipeline/**'
       - '.github/workflows/linux-pack.yml'
   merge_group:
@@ -129,7 +129,7 @@ jobs:
           # R15 残余（2026-12-09）：目录级 --check 只看归档前的 staging；
           # 归档成员与包内 build-info.txt 的一致性在这里补上——归档环节
           # 混入陈旧/被替换文件时此步变红。
-          python tools/bin/dist_manifest.py --check-archive out-pack/AuraDSP-Linux-x64-v0.1.0.tar.gz
+          python tools/gates/dist_manifest.py --check-archive out-pack/AuraDSP-Linux-x64-v0.1.0.tar.gz
 
       - name: 发布编排端到端（core 档四件 → deliver-r1 + 哈希自校验）
         run: |

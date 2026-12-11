@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "bin" / "abi_consistency.py"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "gates" / "abi_consistency.py"
 spec = importlib.util.spec_from_file_location("abi_consistency", SRC)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

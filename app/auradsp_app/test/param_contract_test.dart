@@ -1585,7 +1585,7 @@ ${hits.join('\n')}''');
             .values.cast<num>().toList();
         for (var c = 0; c < 17; c++) {
           expect(vals[c].toDouble(), closeTo(rows[i][c], 1e-6),
-              reason: '预设 $i 列 $c 与引擎源码不一致（跑 tools/bin/gen_reverb_presets.py 重生成）');
+              reason: '预设 $i 列 $c 与引擎源码不一致（跑 tools/gen/gen_reverb_presets.py 重生成）');
         }
       }
     });

@@ -9,7 +9,7 @@ import pathlib
 import sys
 import unittest
 
-BIN = pathlib.Path(__file__).resolve().parents[1] / "bin"
+BIN = pathlib.Path(__file__).resolve().parents[1] / "gates"
 
 
 def load(name):

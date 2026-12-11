@@ -1,7 +1,7 @@
 # smoke_win_env_sanitize.py — win_env_sanitize 环境块截断门禁
 # （2026-11-11 定罪修复）。
 #
-# tools/bin/win_env_sanitize.py 旧实现读原生环境块时只查「双 NUL
+# tools/build/win_env_sanitize.py 旧实现读原生环境块时只查「双 NUL
 # 终止符存在」却不截断，终止符之后的堆残留被当成环境条目解析：
 # SSH 派生进程里幻影条目实测 350–4378 条，合并环境块超 CreateProcess
 # 的 32K 上限后子进程以 WinError 87 起不来（build_windows.ps1 与
@@ -21,7 +21,7 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MOD_PATH = os.path.join(ROOT, 'tools', 'bin', 'win_env_sanitize.py')
+MOD_PATH = os.path.join(ROOT, 'tools', 'build', 'win_env_sanitize.py')
 
 
 def load_module():

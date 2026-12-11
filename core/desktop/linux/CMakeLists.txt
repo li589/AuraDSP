@@ -21,7 +21,7 @@ project(auradsp_engine_linux LANGUAGES C CXX)
 #     auradsp_engine.cpp 的 global_init()/有意不调 Deallocation 策略双跑；
 #     它只是 Android effects HAL 入口，桌面引擎不需要。
 #   - 导出控制用 version script（E2）：engine/auradsp_engine.map 由 .def
-#     同源生成（tools/bin/gen_engine_map.py），其 local:* 条目使 .so 动态
+#     同源生成（tools/gates/gen_engine_map.py），其 local:* 条目使 .so 动态
 #     导出集 == .def 的 56 符号。注意不叠加 -fvisibility=hidden：本仓 ABI
 #     头没有 visibility 宏，hidden 会把 56 个 ABI 符号一并隐藏（S2 实测
 #     导出归零），version script 单独即可完成导出集收口。

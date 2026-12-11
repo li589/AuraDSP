@@ -509,7 +509,7 @@ def main():
     )
     check(
         "dex 构建脚本在位（android/daemon 源码 → assets）",
-        os.path.exists(os.path.join(ROOT, "tools", "bin", "build_watch_dex.py")),
+        os.path.exists(os.path.join(ROOT, "tools", "build", "build_watch_dex.py")),
     )
     check(
         "通道两侧一致：sessions / detachSession / 守护六通道",

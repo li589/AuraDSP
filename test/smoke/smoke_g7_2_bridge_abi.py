@@ -43,7 +43,7 @@ def note_skip(name):
 
 
 # ---- [A] 清单层 ----
-r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bin",
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gates",
                                                   "abi_consistency.py"),
                     "--bridges-only"],
                    capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace", cwd=ROOT)
