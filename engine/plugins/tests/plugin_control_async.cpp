@@ -764,6 +764,7 @@ int RunPump() {
 
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "bypass";
+    if (strcmp(mode, "bypass") == 0) return RunBypass();
     if (strcmp(mode, "status") == 0) return RunStatus();
     if (strcmp(mode, "hint") == 0) return RunChannelHint();
     if (strcmp(mode, "reuse") == 0) return RunReuse();
