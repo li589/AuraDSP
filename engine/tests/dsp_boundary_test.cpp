@@ -57,6 +57,11 @@ static_assert(std::is_same_v<decltype(auradsp_handle_s::last_block_ch),
 static_assert(std::is_same_v<decltype(auradsp_handle_s::ch_out_peak),
                              std::atomic<float>[AURADSP_CH_MAX]>,
               "ch_out_peak must be atomic");
+/* ENG-09: slider register pointers are published by the control
+ * thread (code load) and dereferenced only on the RT thread. */
+static_assert(std::is_same_v<decltype(auradsp_handle_s::lp_slider_ptr),
+                             std::atomic<float*>[64]>,
+              "lp_slider_ptr must be atomic");
 int failures = 0;
 
 void Check(bool condition, const char* message) {
@@ -534,6 +539,40 @@ int RunEelRamBoundary() {
     ram[0] = 3.0f;
     Check(ram[0] == 3.0f, "eel ram writable after clear");
     aura_eel_ram_free(ram);
+    return failures;
+}
+
+int RunLiveProgSliderBoundary() {
+    /* ENG-09: slider values publish through atomics + generation and
+     * are written into VM registers on the RT thread at block start.
+     * Behavior pin: gain follows slider1 across param changes. */
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create slider engine");
+    if (!h) return failures;
+    const char* code =
+        "@init\n@slider\n@sample\nspl0 *= slider1; spl1 *= slider1;\n";
+    Check(auradsp_set_param(h, "liveprog.code", code,
+                            (uint32_t)std::strlen(code)) == AURADSP_OK,
+          "load slider script");
+    int32_t one = 1;
+    auradsp_set_param(h, "liveprog.enable", &one, 4);
+    auto run_peak = [&](float slider) {
+        auradsp_set_param(h, "liveprog.param1", &slider, 4);
+        float in[512 * 2], out[512 * 2];
+        for (int i = 0; i < 512 * 2; ++i) in[i] = 0.25f;
+        float peak = 0.0f;
+        for (int b = 0; b < 8; ++b) {
+            auradsp_process(h, in, out, 512);
+            for (float v : out) peak = (std::max)(peak, std::fabs(v));
+        }
+        return peak;
+    };
+    const float half = run_peak(0.5f);
+    const float quarter = run_peak(0.25f);
+    Check(half > 0.01f, "slider1=0.5 produces output");
+    Check(quarter > 0.001f && quarter < half * 0.75f,
+          "slider1 change reaches the VM on a following block");
+    auradsp_destroy(h);
     return failures;
 }
 
@@ -1258,7 +1297,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();

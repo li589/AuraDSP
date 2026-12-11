@@ -698,7 +698,15 @@ struct auradsp_handle_s {
     int    stage_ch_active = 2;
 
     /* Liveprog 状态 */
-    float* lp_slider_ptr[64] = {};    /* slider1..64 的 VM 寄存器指针（代码加载后刷新） */
+    /* ENG-09: slider publication mirrors the MC host (atomic value +
+     * generation). Control thread stores p.lp_param and bumps
+     * lp_param_gen; register pointers are published atomically on
+     * code load; only the RT thread dereferences/writes the VM
+     * registers (lp_sync_sliders_rt at stereo-chain block start).
+     * lp_applied_gen is RT-exclusive. */
+    std::atomic<float*> lp_slider_ptr[64] = {};
+    std::atomic<uint64_t> lp_param_gen[64] = {};
+    uint64_t lp_applied_gen[64] = {};
     int    lp_status = 0;             /* 0=无代码 1=编译成功 <0=LiveProgStringParser 错误码 */
     char*  lp_code = nullptr;         /* 已下发代码副本（get_param 回读用） */
     size_t lp_code_len = 0;
@@ -1028,6 +1036,7 @@ extern std::atomic<int> g_conv_alloc_fail_countdown;
 void* conv_path_alloc(size_t bytes);
 void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
+void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,

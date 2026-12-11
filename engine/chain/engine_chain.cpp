@@ -1270,15 +1270,36 @@ void lp_refresh_sliders(auradsp_handle h) {
     for (int i = 0; i < 64; ++i) {
         char nm[16];
         snprintf(nm, sizeof(nm), "slider%d", i + 1);
-        h->lp_slider_ptr[i] = NSEEL_VM_regvar(eel->vm, nm);
-        if (h->lp_slider_ptr[i])
-            *h->lp_slider_ptr[i] = h->p.lp_param[i].load(std::memory_order_relaxed);
+        /* ENG-09: publish the register pointer atomically and bump
+         * the generation; the RT thread writes the host value into
+         * the (possibly new) VM at the next block start. The control
+         * thread never dereferences VM registers — after a slot swap
+         * the active VM may already be executing on the RT thread. */
+        h->lp_slider_ptr[i].store(NSEEL_VM_regvar(eel->vm, nm),
+                                  std::memory_order_release);
+        h->lp_param_gen[i].fetch_add(1, std::memory_order_release);
     }
     /* [审查 M11 2026-11-24] 此处不再由控制线程直接 execute @slider：
      * 换槽后活动 VM 可能正被 RT 块使用，并发执行同一 VM 会撕裂
-     * @slider 结果。滑块值已写回寄存器，立体声处理路径每块开头在
-     * RT 线程执行 slider 段（liveprogWrapper 块首），新值下一块即
-     * 生效；加载期影子槽上的一次执行在编译路径内已完成。 */
+     * @slider 结果。立体声处理路径每块开头在 RT 线程先同步滑块
+     * 寄存器（lp_sync_sliders_rt）、再执行 slider 段
+     * （liveprogWrapper 块首），新值下一块即生效；加载期影子槽上
+     * 的一次执行在编译路径内已完成。 */
+}
+
+/* ENG-09: RT-thread slider sync. Writes only registers whose
+ * generation advanced since the last block; steady state is 64
+ * relaxed-ish atomic loads and no writes. */
+void lp_sync_sliders_rt(auradsp_handle h) {
+    for (int i = 0; i < 64; ++i) {
+        const uint64_t gen =
+            h->lp_param_gen[i].load(std::memory_order_acquire);
+        if (gen == h->lp_applied_gen[i]) continue;
+        float* reg = h->lp_slider_ptr[i].load(std::memory_order_acquire);
+        if (reg)
+            *reg = h->p.lp_param[i].load(std::memory_order_relaxed);
+        h->lp_applied_gen[i] = gen;
+    }
 }
 
 
@@ -1940,6 +1961,9 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
                                  int frames, bool skip_spatial) {
+    /* ENG-09: publish pending slider values into the VM registers
+     * on the RT thread before the vendor chain executes the script. */
+    lp_sync_sliders_rt(h);
     /* [Phase B] 立体声链只产生 L/R 两列 stage 数据——把有效列数钉回 2，
      * 阻断矩阵/双耳模式下读到上一次 MC 模式的陈旧 stage_peak_ch。 */
     h->stage_ch_active = 2;
