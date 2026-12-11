@@ -1,7 +1,14 @@
-"""找出打开了 dist 目录下文件的进程（含只有 section 映射的进程）。"""
+"""找出映射了目标路径子串文件的进程（含只有 section 映射的进程）。
+用法: find_file_holders.py [子串，默认 auradsp]"""
 import ctypes
 import ctypes.wintypes as w
 import sys
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 ntdll = ctypes.WinDLL('ntdll')
@@ -27,9 +34,20 @@ class MBI(ctypes.Structure):
 def main():
     target = sys.argv[1].lower() if len(sys.argv) > 1 else 'auradsp'
     k32.K32EnumProcesses.restype = w.BOOL
-    arr = (ctypes.c_ulong * 4096)()
-    need = w.DWORD()
-    k32.K32EnumProcesses(ctypes.byref(arr), ctypes.sizeof(arr), ctypes.byref(need))
+    k32.K32EnumProcesses.argtypes = [ctypes.c_void_p, w.DWORD,
+                                     ctypes.POINTER(w.DWORD)]
+    # TLS-139: check return value and grow until the pid list fits
+    cap = 4096
+    while True:
+        arr = (ctypes.c_ulong * cap)()
+        need = w.DWORD()
+        if not k32.K32EnumProcesses(arr, ctypes.sizeof(arr),
+                                    ctypes.byref(need)):
+            print('K32EnumProcesses failed')
+            return 1
+        if need.value < ctypes.sizeof(arr):
+            break
+        cap *= 2
     psapi = ctypes.WinDLL('psapi')
 
     for i in range(need.value // 4):
@@ -50,23 +68,34 @@ def main():
                 r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                        ctypes.byref(m), ctypes.sizeof(m))
                 if not r or m.RegionSize == 0:
-                    addr += 0x10000
-                    continue
+                    break  # TLS-137: query failed; do not crawl on
+
                 if m.State == MEM_COMMIT and m.Type in (MEM_IMAGE, MEM_MAPPED):
                     buf = ctypes.create_unicode_buffer(1024)
                     if psapi.GetMappedFileNameW(h, ctypes.c_void_p(m.BaseAddress),
                                                 buf, 1024):
                         nm = buf.value.lower()
-                        if target in nm and 'dist' in nm:
+                        if target in nm:
                             hits.add(buf.value)
-                addr = m.BaseAddress + m.RegionSize
+                _next = m.BaseAddress + m.RegionSize
+                if _next <= addr:
+                    break  # TLS-137: non-monotonic address
+                addr = _next
             if hits:
-                b = ctypes.create_string_buffer(512)
-                q = ctypes.c_ulong()
-                k32.QueryFullProcessImageNameW(h, 0, b, ctypes.byref(q))
-                print('PID %d  %s' % (pid, b.value.decode('utf-8', 'ignore')))
-                for f in sorted(hits)[:5]:
+                # TLS-139: wide buffer with correct size in/out
+                b = ctypes.create_unicode_buffer(1024)
+                q = w.DWORD(1024)
+                k32.QueryFullProcessImageNameW.argtypes = [
+                    w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+                k32.QueryFullProcessImageNameW.restype = w.BOOL
+                name = b.value if k32.QueryFullProcessImageNameW(
+                    h, 0, b, ctypes.byref(q)) else '(name query failed)'
+                print('PID %d  %s' % (pid, name))
+                shown = sorted(hits)
+                for f in shown[:5]:
                     print('    ->', f)
+                if len(shown) > 5:
+                    print('    -> ... and %d more' % (len(shown) - 5))
         finally:
             k32.CloseHandle(h)
     return 0

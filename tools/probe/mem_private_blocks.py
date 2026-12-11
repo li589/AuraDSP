@@ -4,6 +4,12 @@ import ctypes.wintypes as w
 import collections
 import sys
 
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 PROCESS_QUERY_INFORMATION = 0x0400
 PROCESS_VM_READ = 0x0010
@@ -48,17 +54,18 @@ def main():
             r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                    ctypes.byref(mbi), ctypes.sizeof(mbi))
             if not r or mbi.RegionSize == 0:
-                addr += 0x10000
-                continue
+                break  # TLS-137: query failed; do not crawl on
+
             if (mbi.State == MEM_COMMIT and mbi.Type == MEM_PRIVATE
                     and mbi.Protect == PAGE_READWRITE):
                 mb = round(mbi.RegionSize / 1048576)
                 buckets[mb] += 1
                 bucket_bytes[mb] += mbi.RegionSize
                 rows.append((mbi.RegionSize, mbi.BaseAddress, mbi.AllocationBase))
-            addr = mbi.BaseAddress + mbi.RegionSize
-            if mbi.BaseAddress == 0 and mbi.RegionSize == 0:
-                break
+            _next = mbi.BaseAddress + mbi.RegionSize
+            if _next <= addr:
+                break  # TLS-137: non-monotonic address
+            addr = _next
 
         print('=== PRIVATE RW REGION SIZE DISTRIBUTION ===')
         print('%8s %8s %14s' % ('MB(bucket)', 'count', 'total MB'))

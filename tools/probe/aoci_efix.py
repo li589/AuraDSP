@@ -19,6 +19,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[2]
 ACTIVE = ROOT / ".aoci" / "drafts" / "code-cognition" / "optimization-active.json"
 PARK = ROOT / ".tmp" / "aoci-recovery-backup"
@@ -32,8 +38,10 @@ def mcp(tool: str, args: dict) -> dict:
     req = ROOT / ".tmp" / "aoci" / "efix_req.json"
     req.parent.mkdir(parents=True, exist_ok=True)
     req.write_text(json.dumps(args, ensure_ascii=True), encoding="utf-8")
+    # TLS-128：显式传 -Repo 为当前克隆，不靠 ps1 写死默认
     out = subprocess.run(
         ["pwsh", "-NoProfile", "-File", str(MCPSH), "-Tool", tool,
+         "-Repo", str(ROOT),
          "-ArgsJsonPath", str(req)],
         capture_output=True, text=True, encoding="utf-8", errors="replace")
     raw = (out.stdout or "").strip()
@@ -79,7 +87,13 @@ def acquire(refs: list[str], tries: int = 3) -> dict:
             print(f"  [alignment] 普通批 {len(cands)} 条（可自动消化 {len(upd)} 条）"
                   f" status={rec.get('status')}")
             if len(upd) == len(cands) and upd:
-                _submit(rec, [c["existing_entry"] for c in upd], quiet=True)
+                # TLS-134：alignment 提交查 status
+                res = _submit(rec, [c["existing_entry"] for c in upd],
+                              quiet=True)
+                if res.get("status") != "applied":
+                    print(f"  [alignment] 提交未 applied: "
+                          f"status={res.get('status')}")
+                    break
             else:
                 print("  [alignment] 含需模型创作的候选，先手动处理后再跑")
                 break
@@ -111,12 +125,23 @@ def main() -> int:
     if "--kind" in sys.argv:
         kind = sys.argv[sys.argv.index("--kind") + 1]
 
-    # 1. 取错配清单
+    # 1. 取错配清单（TLS-131：先建目录、查 rc、验报告新鲜度，
+    # 失败时绝不读陈旧 escale.json 继续）
+    escale = ROOT / ".tmp" / "aoci" / "escale.json"
+    escale.parent.mkdir(parents=True, exist_ok=True)
+    before = escale.stat().st_mtime if escale.exists() else None
     rep = subprocess.run([sys.executable, str(ROOT / "tools" / "probe" /
                                             "aoci_e_scale_report.py"),
-                          "--json", str(ROOT / ".tmp" / "aoci" / "escale.json")],
+                          "--json", str(escale)],
                          capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")
-    items = json.loads((ROOT / ".tmp" / "aoci" / "escale.json").read_text(encoding="utf-8"))
+    if rep.returncode != 0:
+        print(f"错配报告生成失败 rc={rep.returncode}:\n{rep.stdout}\n{rep.stderr}")
+        return 1
+    if not escale.exists() or (before is not None
+                               and escale.stat().st_mtime <= before):
+        print("错配报告未更新（疑似陈旧），拒绝继续")
+        return 1
+    items = json.loads(escale.read_text(encoding="utf-8"))
     if kind != "all":
         a, b = kind.split(">")
         items = [i for i in items if i["actual"] == a and i["expected"] == b]
@@ -142,15 +167,29 @@ def main() -> int:
     print(f"\n领到 {len(cands)} 条，batch={rec['code_plan']['batch_id'][:12]}")
 
     # 3. 只改 E 位，其余逐字保留
+    # TLS-134：先核对候选范围——领到的候选必须都在本批 refs 内，
+    # 超范围条目不盲改；无实际变化不提交（防指纹漂移）。
+    wanted = {p["path"] for p in picks}
     entries = []
+    changed = 0
     for c in cands:
+        ref = c.get("object_ref") or c.get("path") or ""
+        path = ref[5:] if ref.startswith("code:") else ref
+        if path and path not in wanted:
+            print(f"候选超范围，拒绝盲改: {ref}")
+            return 1
         exp = (c["expected_e"] or ["T"])[0]
         old = c["existing_entry"]
         head_end = old.index("]:")
         head = old[:head_end]
         tag_start = head.rindex("[")
         new = head[:tag_start] + "[" + head[tag_start + 1:-1] + exp + old[head_end:]
+        if new != old:
+            changed += 1
         entries.append(new)
+    if changed == 0:
+        print("本批条目 E 位已无变化，不提交（防指纹漂移）")
+        return 0
 
     lint = subprocess.run([sys.executable, str(LINT)], input="\n".join(entries),
                           capture_output=True, text=True, encoding="utf-8")
