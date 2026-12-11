@@ -99,10 +99,14 @@ check("no `for (int i = 0; i < <count>` polling", re.search(r"for\s*\(\s*int\s+i
 print("\n=== [C] 超时兜底收口 ===")
 check("timeout path calls synchronous unload",
       "pluginSlotUnloadWrap" in code and "_forceUnloadStuckSlot" in code)
-# 兜底必须用 try/catch 包住（兜底自己失败不能把异常抛给调用方）
-fb = re.search(r"void _forceUnloadStuckSlot[\s\S]{0,600}", code)
+# 兜底失败不能把异常抛给调用方/盖掉超时事实。APP1-67 后兜底改
+# worker isolate 执行（同步 unload 无上界等 lifecycle mutex 会冻泵），
+# 守卫形态为 catchError + dbgLog 留痕；旧同步 try/catch 亦可。
+fb = re.search(r"void _forceUnloadStuckSlot[\s\S]{0,900}", code)
 check("fallback is guarded by try/catch",
-      fb is not None and "try {" in fb.group(0) and "catch" in fb.group(0))
+      fb is not None and "pluginSlotUnloadWrap" in fb.group(0)
+      and (("try {" in fb.group(0) and "catch" in fb.group(0))
+           or ("catchError" in fb.group(0) and "dbgLog" in fb.group(0))))
 
 print("\n=== [D] timedOut 随终态事件上报 ===")
 check("pluginSlotLoaded event carries timedOut",
@@ -116,9 +120,12 @@ tuples = len(re.findall(r"final\s+\(rc,\s*timedOut,\s*accepted\)\s*=\s*await\s+_
 check("both call sites destructure (rc, timedOut, accepted)", tuples == 2, f"found {tuples}")
 check("_submitAndWait returns (int, bool, bool)",
       re.search(r"Future<\(int,\s*bool,\s*bool\)>\s+_submitAndWait", code) is not None)
-# 被拒（该槽已有任务在跑）不得再发终态事件（否则 UI 误报失败并清镜像）
-check("rejected path skips terminal event", code.count("if (!accepted) return 0;") >= 2,
-      f"count={code.count('if (!accepted) return 0;')}")
+# 被拒（该槽已有任务在跑）不得再发终态事件（否则 UI 误报失败并清镜像）。
+# APP1-54 后 load 被拒返回 -1 与真失败区分、unload 返回 0，两处都须
+# 在发终态事件前直接 return。
+check("rejected path skips terminal event",
+      len(re.findall(r"if \(!accepted\) return -?\d+;", code)) >= 2,
+      f"count={len(re.findall(r'if \(!accepted\) return -?\d+;', code))}")
 
 print("\n=== [F] 超时仍归属失败语义（rc=0） ===")
 check("timeout returns rc=0 + timedOut=true + accepted=true", "return (0, true, true);" in code)
