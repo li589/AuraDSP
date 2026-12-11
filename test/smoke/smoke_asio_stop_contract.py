@@ -60,7 +60,21 @@ check("ASIO-1: stop 检查在 DestroyEngine 之前",
 
 start = func_body(CPP, "AuraAsioDriver::start()")
 check("ASIO-1: start() 保留 m_started 门",
-      "if (m_started) return ASE_OK;" in start)
+      "if (m_started) {" in start)
+# WIN-92: stop 超时后 start 不得假成功，须先重试 stop。
+check("WIN-92: start() stopPending 先重试 stop",
+      "stopPending" in start and "if (stop() != ASE_OK)" in start)
+# WIN-02: init 重入不改档；createBuffers 查 dispose 返回 + 查重。
+check("WIN-02: init 已分配/已启动时 no-op",
+      "if (m_started || m_buffersAllocated) return ASIOTrue;" in CPP)
+create = func_body(CPP, "AuraAsioDriver::createBuffers(")
+check("WIN-02: createBuffers 检查 disposeBuffers 返回值",
+      "if (disposeBuffers() != ASE_OK) return ASE_HWMalfunction;" in create)
+check("WIN-02: createBuffers 重复 channelNum 查重",
+      "bufferInfos[j].channelNum == bufferInfos[i].channelNum" in create)
+# WIN-92: Release 拆不掉整实例 quarantine，不强行 delete/Unload。
+check("WIN-92: Release 失败 quarantine 泄漏保命",
+      "disposeBuffers() != ASE_OK" in CPP.split("::Release()")[1].split("::init")[0])
 
 stop = func_body(CPP, "AuraAsioDriver::stop()")
 fail_ret = stop.find("return ASE_HWMalfunction")

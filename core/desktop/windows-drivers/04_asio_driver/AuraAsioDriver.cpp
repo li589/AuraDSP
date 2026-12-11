@@ -78,6 +78,13 @@ ULONG STDMETHODCALLTYPE AuraAsioDriver::Release() {
     long prev = m_refCount.fetch_sub(1, std::memory_order_release);
     if (prev == 1) {
         std::atomic_thread_fence(std::memory_order_acquire);
+        // WIN-92：线程退不掉时整实例 quarantine 泄漏保命——析构
+        // 强行 Unload/释放会让活泵执行已卸载代码、踩已释放对象。
+        if ((m_started || m_buffersAllocated) &&
+            disposeBuffers() != ASE_OK) {
+            m_refCount.store(1, std::memory_order_release);
+            return 1;
+        }
         delete this;
         return 0;
     }
@@ -87,6 +94,10 @@ ULONG STDMETHODCALLTYPE AuraAsioDriver::Release() {
 // ---------------- IASIO 接口实现 ----------------
 
 ASIOBool AuraAsioDriver::init(void* /*sysHandle*/) {
+    // WIN-02：缓冲已分配/已启动时重 init 不得改档位或重捕 token——
+    // 泵按 m_channels 步进旧缓冲，变宽即堆溢出；同实例身份快照
+    // 本就应在整个生命周期保持不变（见 CaptureChannelRequestSeq）。
+    if (m_started || m_buffersAllocated) return ASIOTrue;
     m_active = true;
     m_errorMessage[0] = '\0';
     // App 先写注册表再发布 token；init 先捕 token 再读档位，避免
@@ -312,7 +323,20 @@ ASIOError AuraAsioDriver::createBuffers(ASIOBufferInfo* bufferInfos, long numCha
     if (!bufferInfos || numChannels <= 0 || !callbacks) return ASE_InvalidParameter;
     if (bufferSize < 64 || bufferSize > 2048) return ASE_InvalidMode;
 
-    disposeBuffers();
+    // WIN-02：dispose 失败关闭（stop 超时、活泵仍在）时绝不覆写
+    // 尺寸/回调重分配——活泵会踩已释放缓冲。
+    if (disposeBuffers() != ASE_OK) return ASE_HWMalfunction;
+    // 重复 channelNum 会覆盖指针泄漏并让双缓冲别名，先整表查重。
+    for (long i = 0; i < numChannels; ++i) {
+        if (bufferInfos[i].channelNum < 0 ||
+            bufferInfos[i].channelNum >= m_channels)
+            return ASE_InvalidParameter;
+        for (long j = i + 1; j < numChannels; ++j) {
+            if (bufferInfos[j].isInput == bufferInfos[i].isInput &&
+                bufferInfos[j].channelNum == bufferInfos[i].channelNum)
+                return ASE_InvalidParameter;
+        }
+    }
 
     m_bufferSize = bufferSize;
     m_callbacks = callbacks;
@@ -727,7 +751,15 @@ void AuraAsioDriver::PublishTelemetrySinkState() {
 
 ASIOError AuraAsioDriver::start() {
     if (!m_buffersAllocated) return ASE_InvalidMode;
-    if (m_started) return ASE_OK;
+    if (m_started) {
+        // WIN-92：上次 stop 超时（停事件已置位、线程未退）时假成功
+        // 会让宿主以为在跑、泵随后退出即静默无声。先重试 stop：
+        // 仍退不掉就诚实报错，退掉则走完整新 start。
+        const bool stopPending = m_hStopEvent &&
+            WaitForSingleObject(m_hStopEvent, 0) == WAIT_OBJECT_0;
+        if (!stopPending) return ASE_OK;
+        if (stop() != ASE_OK) return ASE_HWMalfunction;
+    }
 
     m_samplePosition = 0;
     m_toggle = 0;
