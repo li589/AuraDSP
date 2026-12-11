@@ -348,6 +348,37 @@ void main() {
     });
   });
 
+  group('提权清单守卫 (INS-45/47)', () {
+    test('manifest installDir 必须等于 uninstall.exe 所在目录', () {
+      expect(
+        manifestDirMatchesExeDir(
+            r'C:\Program Files\AuraDSP', r'C:\Program Files\AuraDSP'),
+        isTrue,
+      );
+      expect(
+        manifestDirMatchesExeDir(
+            r'c:/program files/auradsp/', r'C:\Program Files\AuraDSP'),
+        isTrue,
+      );
+      expect(
+        manifestDirMatchesExeDir(
+            r'C:\Users\x\Documents', r'C:\Program Files\AuraDSP'),
+        isFalse,
+      );
+      expect(manifestDirMatchesExeDir('', r'C:\AuraDSP'), isFalse);
+    });
+
+    test('清单相对路径穿越/绝对路径拒绝', () {
+      expect(isSafeManifestRelPath('driver/apo_config.exe'), isTrue);
+      expect(isSafeManifestRelPath(r'driver\apo_config.exe'), isTrue);
+      expect(isSafeManifestRelPath('../evil.exe'), isFalse);
+      expect(isSafeManifestRelPath(r'driver\..\..\evil'), isFalse);
+      expect(isSafeManifestRelPath(r'C:\evil.exe'), isFalse);
+      expect(isSafeManifestRelPath('/evil.exe'), isFalse);
+      expect(isSafeManifestRelPath(''), isFalse);
+    });
+  });
+
   group('compareVersion / planUpdate（更新语义）', () {
     test('4 段数字比较，缺段补零', () {
       expect(compareVersion('0.1.0.2', '0.1.0.1'), 1);

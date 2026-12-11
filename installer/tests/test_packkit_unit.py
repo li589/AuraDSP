@@ -691,6 +691,30 @@ def test_install_vaio_contract() -> None:
           and "devconCode -eq 1" in install)
 
 
+def test_wizard_elevation_guards_contract() -> None:
+    """INS-45/46/47：向导提权守卫静态契约（Dart 单测待集成验证）。"""
+    print("== 向导提权守卫契约 (INS-45/46/47) ==")
+    wiz = _INSTALLER / "windows" / "custom_installer" / "wizard" / "lib"
+    app = (wiz / "src" / "app.dart").read_text(encoding="utf-8")
+    eng = (wiz / "src" / "engine" / "install_engine.dart").read_text(
+        encoding="utf-8")
+    pol = (wiz / "src" / "engine" / "update_policy.dart").read_text(
+        encoding="utf-8")
+    check("INS-45 纯守卫函数存在",
+          "manifestDirMatchesExeDir" in pol
+          and "isSafeManifestRelPath" in pol)
+    load = app.split("void _loadUninstallManifest()", 1)[1] \
+              .split("Future<void> _restoreResumeOptions", 1)[0]
+    check("INS-45 卸载清单 installDir 与 exe 目录核对",
+          "manifestDirMatchesExeDir" in load)
+    backup = eng.split("backupFiles", 1)[1].split("// 3)", 1)[0]
+    check("INS-47 备份步路径守卫",
+          "isSafeManifestRelPath" in backup and "_withinDir" in backup)
+    check("INS-46 执行前按清单 sha256 验真",
+          "_verifyManifestFile" in eng
+          and eng.count("_verifyManifestFile") >= 4)
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -700,7 +724,8 @@ def main() -> int:
                test_signer_thumbprint_failures,
                test_driver_signature_gate, test_signing_policy,
                test_installer_dir_stamp,
-               test_install_vaio_contract):
+               test_install_vaio_contract,
+               test_wizard_elevation_guards_contract):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")

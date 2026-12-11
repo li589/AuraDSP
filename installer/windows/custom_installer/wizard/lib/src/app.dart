@@ -379,7 +379,16 @@ class _SetupShellState extends State<SetupShell> {
       return;
     }
     try {
-      _uninstallManifest = InstallManifest.decode(f.readAsStringSync());
+      final m = InstallManifest.decode(f.readAsStringSync());
+      // INS-45：清单无完整性钉定，installDir 必须与 uninstall.exe
+      // 所在目录一致才可作为提权卸载根；不符失败关闭。
+      if (!manifestDirMatchesExeDir(m.installDir, p.dirname(exe))) {
+        _manifestError =
+            'install_manifest.json installDir does not match the '
+            'uninstall.exe directory; refusing to uninstall';
+        return;
+      }
+      _uninstallManifest = m;
     } catch (e) {
       _manifestError = '$e';
     }

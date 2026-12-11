@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../args.dart';
@@ -519,7 +520,12 @@ class InstallEngine {
       //      （资源计划 Stage 0 / §8.1）。
       if (overwrite) {
         sink(const ProgressEvent('apo', 'detach', 0.03));
-        await _cleanupApo(o.installDir, elevated: elevated, warnings: warnings);
+        await _cleanupApo(
+          o.installDir,
+          elevated: elevated,
+          warnings: warnings,
+          manifestFiles: plan!.previous?.manifest?.files,
+        );
         // 1.6) 分离后等 audiodg 真正解除 DLL 映射再动文件：
         //      服务重启返回与映射释放之间存在排空窗口，裸跑到
         //      备份/覆盖步会撞 errno 32（2026-11-12 业主实测）。
@@ -552,6 +558,14 @@ class InstallEngine {
               0.04 + 0.009 * (bi + 1) / backupFiles.length,
             ),
           );
+          // INS-47：旧清单路径未过守卫时，提权备份可穿越读写
+          // 安装目录外文件；越界跳过并警告（与删除口径一致）。
+          if (!isSafeManifestRelPath(f.path) ||
+              !_withinDir(o.installDir, f.path) ||
+              !_withinDir(backupDir, f.path)) {
+            warnings.add('备份跳过越界清单路径 ${f.path}');
+            continue;
+          }
           final src = File(p.join(o.installDir, f.path));
           if (!await src.exists()) continue;
           final dst = File(p.join(backupDir, f.path));
@@ -1035,13 +1049,61 @@ class InstallEngine {
   /// 写路径另有短重试 + 改名让位兜底（payload.dart）。分离失
   /// 败按向导既有口径记警告并继续；未提权时 FX 键（HKLM）写
   /// 不动，给手动指引（与 VAIO 步同口径）。
+  /// INS-46：提权执行/加载旧安装目录内文件前，按旧清单 sha256
+  /// 验真。每用户安装目录同用户可写，未验真即执行等于把 UAC
+  /// 同意变成任意代码执行。清单缺失/无条目/摘要不符一律不通过，
+  /// 调用方按既有警告降级口径跳过。
+  Future<bool> _verifyManifestFile(
+    String installDir,
+    String relPath,
+    List<ManifestFile>? manifestFiles,
+    List<String> warnings,
+  ) async {
+    if (!isSafeManifestRelPath(relPath)) {
+      warnings.add('跳过越界路径 $relPath（清单路径不安全）');
+      return false;
+    }
+    final rel = relPath.replaceAll(r'\', '/');
+    ManifestFile? entry;
+    for (final f in manifestFiles ?? const <ManifestFile>[]) {
+      if (f.path.replaceAll(r'\', '/') == rel) entry = f;
+    }
+    if (entry == null) {
+      warnings.add('跳过未验真文件 $rel（旧清单无此条目，拒绝提权执行）');
+      return false;
+    }
+    try {
+      final digest =
+          await sha256.bind(File(p.join(installDir, rel)).openRead()).single;
+      if (digest.toString().toLowerCase() != entry.sha256.toLowerCase()) {
+        warnings.add('跳过摘要不符文件 $rel（与旧清单 sha256 不一致，拒绝提权执行）');
+        return false;
+      }
+    } catch (e) {
+      warnings.add('跳过无法验真文件 $rel: $e');
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _cleanupApo(
     String installDir, {
     required bool elevated,
     required List<String> warnings,
+    List<ManifestFile>? manifestFiles,
   }) async {
     final tool = p.join(installDir, kDriverManualDirRel, 'apo_config.exe');
     if (!await File(tool).exists()) return;
+    if (elevated &&
+        !await _verifyManifestFile(
+          installDir,
+          '$kDriverManualDirRel/apo_config.exe',
+          manifestFiles,
+          warnings,
+        )) {
+      warnings.add('System APO 未分离（apo_config.exe 未通过清单验真）');
+      return;
+    }
     if (!elevated) {
       warnings.add(
         '未以管理员运行：System APO 未分离。'
@@ -1284,6 +1346,7 @@ $s.Save()
         manifest.installDir,
         elevated: elevated,
         warnings: warnings,
+        manifestFiles: manifest.files,
       );
       // 1.1) 等 audiodg 解除映射再删文件，并扫除历史让位文件
       //      （删不掉的进 failed，走退出后清理脚本既有通道）。
@@ -1297,7 +1360,16 @@ $s.Save()
       // 2) ASIO：只要 DLL 在就反注册（含用户事后手动注册的情况），幂等。
       sink(const ProgressEvent('asio', 'unregister', 0.20));
       final dll = asioDllPath(manifest.installDir);
-      if (await File(dll).exists()) {
+      final dllRel = p
+          .relative(dll, from: manifest.installDir)
+          .replaceAll(r'\', '/');
+      if (await File(dll).exists() &&
+          await _verifyManifestFile(
+            manifest.installDir,
+            dllRel,
+            manifest.files,
+            warnings,
+          )) {
         try {
           final rc = await registerAsioDll(dll, register: false);
           if (rc != 0) {
@@ -1324,6 +1396,16 @@ $s.Save()
             '未以管理员运行：VAIO 驱动、设备节点与测试证书未清理。'
             '请手动以管理员执行 $script -Action uninstall -RemoveTestCert'
             '（driver 目录已保留，执行后可自行删除）',
+          );
+        } else if (!await _verifyManifestFile(
+          manifest.installDir,
+          '$kDriverManualDirRel/install_vaio.ps1',
+          manifest.files,
+          warnings,
+        )) {
+          vaioManualRemedyPending = true;
+          warnings.add(
+            'VAIO 驱动卸载脚本未通过清单验真，已跳过提权执行（driver 目录已保留）',
           );
         } else {
           final r =
