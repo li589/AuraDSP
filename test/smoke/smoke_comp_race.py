@@ -241,6 +241,14 @@ check('ui thread B finished (no deadlock/hang)', not b_alive,
       'alive after %.0fs' % JOIN_TIMEOUT)
 check('rt thread finished (no deadlock/hang)', not rt_alive,
       'alive after %.0fs' % JOIN_TIMEOUT)
+# TST1-35: 任一线程 join 超时仍活着时，句柄可能正被它使用；
+# 再 process/destroy 是 use-after-free，崩溃会掩盖死锁定位。
+# 直接以 FAIL 退出，不再碰 handle。
+if a_alive or b_alive or rt_alive:
+    print('COMP RACE FAILURES: thread(s) alive after join timeout '
+          '(a=%s b=%s rt=%s); not touching handle' % (a_alive, b_alive, rt_alive),
+          flush=True)
+    os._exit(1)
 check('ui set_param all rc==0', not ui_errors, str(ui_errors[:3]))
 check('rt no hard fault (access violation)', not rt_crash, str(rt_crash[:1]))
 check('rt output always finite', not rt_nonfinite,

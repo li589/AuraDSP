@@ -90,7 +90,11 @@ def main():
 
     lib.auradsp_create.restype = ctypes.c_void_p
     lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int32]
+    lib.auradsp_destroy.restype = None
     lib.auradsp_destroy.argtypes = [ctypes.c_void_p]
+    lib.auradsp_set_param.restype = ctypes.c_int
+    lib.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                      ctypes.c_void_p, ctypes.c_uint32]
     lib.auradsp_probe_component_with_resource.restype = ctypes.c_int32
     lib.auradsp_probe_component_with_resource.argtypes = [
         ctypes.c_char_p, ctypes.c_char_p, ctypes.c_double,

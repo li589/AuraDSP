@@ -14,16 +14,15 @@ import time
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.path.join(ROOT, "test", "auravm_bridge.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Release",
-                 "auravm_bridge.dll"),
-]
-ENV = os.environ.get("AURADSP_VB_BRIDGE_DLL")
-if ENV:
-    CANDS.insert(0, ENV)
-
-path = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import (  # noqa: E402
+    bridge_lib_candidates, resolve_artifact_or_fail,
+    resolve_engine_lib)
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL
+# 不回落；桌面硬编码回退已删除。
+path = resolve_artifact_or_fail(
+    bridge_lib_candidates("auravm_bridge.dll"), env_var="AURADSP_VB_BRIDGE_DLL",
+    label="auravm_bridge.dll")
 if not path:
     print("SKIP（桥 DLL 不存在）")
     sys.exit(0)
@@ -78,7 +77,10 @@ if not det.get("found", False):
 
 # 引擎走绝对路径（smoke 进程是 python，DLL 搜索序找不到引擎，必须显式给；
 # app 内则由 isolate 传 loadedPath，同样显式）。
-ENG = os.path.join(ROOT, "test", "auradsp_engine.dll")
+ENG = resolve_engine_lib(platform="windows")
+if not ENG:
+    print("SKIP（auradsp_engine.dll 不存在）")
+    sys.exit(0)
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc == 1:
     print("NOTE out-slot-busy（让路，不断言）")

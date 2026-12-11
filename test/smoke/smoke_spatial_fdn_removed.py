@@ -92,11 +92,15 @@ class Engine:
     def get_i(self, pid):
         v = i32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def get_f(self, pid):
         v = f32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def last_error(self):
@@ -218,6 +222,7 @@ arb_files = [
 ]
 
 dart_hits = []
+dart_scanned = 0
 # 生成文件豁免（见文件头范围修正）：APO 参数块 ABI 镜像，必须含
 # deprecated 别名以便旧会话经参数块写达迁移别名；其正确性由下方
 # Dart↔C 全序相等断言正向守住，不走本 UI token 扫描。
@@ -229,10 +234,13 @@ for root, _dirs, files in os.walk(lib_dir):
         path = os.path.join(root, name)
         if os.path.abspath(path) == os.path.abspath(ABI_INDEX_DART):
             continue
+        dart_scanned += 1
         text = open(path, encoding="utf-8", errors="replace").read()
         for token in ("spatialFdn", "spatialLate", "spatial.fdn", "spatial.late"):
             if token in text:
                 dart_hits.append("%s: %s" % (os.path.relpath(path, ROOT), token))
+check("Dart 扫描面非空（扫 0 文件不得 PASS）", dart_scanned >= 50,
+      "共 %d 个" % dart_scanned)
 check("Dart UI has no spatialFdn/spatialLate identifiers", not dart_hits,
       "; ".join(dart_hits[:8]))
 
@@ -261,6 +269,7 @@ check("deprecated aliases pinned at same slots both sides",
 
 arb_hits = []
 for path in arb_files:
+    check("ARB 文件存在: %s" % os.path.basename(path), os.path.isfile(path), path)
     text = open(path, encoding="utf-8", errors="replace").read()
     for token in ('"spatialFdn"', '"spatialFdnInfo"',
                   '"spatialLate"', '"spatialLateInfo"'):
@@ -271,12 +280,14 @@ check("zh/en/ja ARB no spatialFdn/spatialLate keys", not arb_hits,
 
 reverb_card = os.path.join(lib_dir, "features", "effects", "reverb_card.dart")
 audio_isolate = os.path.join(lib_dir, "engine", "audio_isolate.dart")
-if os.path.exists(reverb_card):
+check("reverb_card.dart 存在（缺失不得跳过断言）", os.path.isfile(reverb_card))
+if os.path.isfile(reverb_card):
     card = open(reverb_card, encoding="utf-8").read()
     check("reverb card uses curated preset table", "kReverbCuratedPresets" in card)
     check("reverb card shows engine badge", "reverbEngine" in card)
     check("reverb card no longer claims FL/FR-only", "flfrOnlyHint" not in card)
-if os.path.exists(audio_isolate):
+check("audio_isolate.dart 存在（缺失不得跳过断言）", os.path.isfile(audio_isolate))
+if os.path.isfile(audio_isolate):
     iso = open(audio_isolate, encoding="utf-8").read()
     check("audio isolate no longer reads back spatial fdn/late",
           "spatialFdn" not in iso and "spatialLate" not in iso)

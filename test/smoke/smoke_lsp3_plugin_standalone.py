@@ -34,8 +34,7 @@ def check(name, cond, detail=""):
         FAIL.append(name)
 
 
-def make_tree() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="lsp3_"))
+def make_tree(tmp: Path) -> Path:
     script_dir = tmp / "tools" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
@@ -75,61 +74,68 @@ def zip_manifest(path):
         return json.loads(zf.read("manifest.json").decode("utf-8"))
 
 
-tmp = make_tree()
-r = subprocess.run(
-    [sys.executable, str(tmp / "tools" / "resource_pipeline"
-                         / "build_packages.py")],
-    capture_output=True, text=True, encoding="utf-8",
-    errors="replace", timeout=300)
-check("构建成功 rc==0", r.returncode == 0,
-      f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
+def main():
+    with tempfile.TemporaryDirectory(prefix="lsp3_") as _tmp:
+        tmp = make_tree(Path(_tmp))
+        r = subprocess.run(
+            [sys.executable, str(tmp / "tools" / "resource_pipeline"
+                                 / "build_packages.py")],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=300)
+        check("构建成功 rc==0", r.returncode == 0,
+              f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
 
-dist = tmp / "dist" / "resources"
-win_zip = dist / "auradsp-plugins-win-x64.zip"
-linux_zip = dist / "auradsp-plugins-linux-x64.zip"
-core_zip = dist / "auradsp-resource-core.zip"
-full_zip = dist / "auradsp-resource-full.zip"
+        dist = tmp / "dist" / "resources"
+        win_zip = dist / "auradsp-plugins-win-x64.zip"
+        linux_zip = dist / "auradsp-plugins-linux-x64.zip"
+        core_zip = dist / "auradsp-resource-core.zip"
+        full_zip = dist / "auradsp-resource-full.zip"
 
-check("独立 win 包存在", win_zip.exists())
-check("独立 linux 包存在", linux_zip.exists())
+        check("独立 win 包存在", win_zip.exists())
+        check("独立 linux 包存在", linux_zip.exists())
 
-if win_zip.exists():
-    names = zip_names(win_zip)
-    check("win 包含 win 插件", "plugins/clap/lsp-plugins-clap-win.clap" in names)
-    check("win 包不含 linux 插件",
-          "plugins/clap/lsp-plugins-clap-linux.clap" not in names)
-    check("win 包不含 .so",
-          not any(n.endswith(".so") for n in names))
-    check("win 包随附许可证",
-          "plugins/clap/COPYING" in names
-          and "plugins/THIRD_PARTY_NOTICES.md" in names)
-    man = zip_manifest(win_zip)
-    check("win 包 manifest 标 plugins/win",
-          man.get("package_type") == "plugins" and man.get("platform") == "win",
-          f"{man.get('package_type')}/{man.get('platform')}")
+        if win_zip.exists():
+            names = zip_names(win_zip)
+            check("win 包含 win 插件", "plugins/clap/lsp-plugins-clap-win.clap" in names)
+            check("win 包不含 linux 插件",
+                  "plugins/clap/lsp-plugins-clap-linux.clap" not in names)
+            check("win 包不含 .so",
+                  not any(n.endswith(".so") for n in names))
+            check("win 包随附许可证",
+                  "plugins/clap/COPYING" in names
+                  and "plugins/THIRD_PARTY_NOTICES.md" in names)
+            man = zip_manifest(win_zip)
+            check("win 包 manifest 标 plugins/win",
+                  man.get("package_type") == "plugins" and man.get("platform") == "win",
+                  f"{man.get('package_type')}/{man.get('platform')}")
 
-if linux_zip.exists():
-    names = zip_names(linux_zip)
-    check("linux 包含 linux 插件",
-          "plugins/clap/lsp-plugins-clap-linux.clap" in names)
-    check("linux 包含 .so", "plugins/lsp-plugins-linux-x64.so" in names)
-    check("linux 包不含 win 插件",
-          "plugins/clap/lsp-plugins-clap-win.clap" not in names)
-    check("linux 包随附许可证",
-          "plugins/clap/COPYING" in names
-          and "plugins/THIRD_PARTY_NOTICES.md" in names)
-    man = zip_manifest(linux_zip)
-    check("linux 包 manifest 标 plugins/linux",
-          man.get("package_type") == "plugins" and man.get("platform") == "linux",
-          f"{man.get('package_type')}/{man.get('platform')}")
+        if linux_zip.exists():
+            names = zip_names(linux_zip)
+            check("linux 包含 linux 插件",
+                  "plugins/clap/lsp-plugins-clap-linux.clap" in names)
+            check("linux 包含 .so", "plugins/lsp-plugins-linux-x64.so" in names)
+            check("linux 包不含 win 插件",
+                  "plugins/clap/lsp-plugins-clap-win.clap" not in names)
+            check("linux 包随附许可证",
+                  "plugins/clap/COPYING" in names
+                  and "plugins/THIRD_PARTY_NOTICES.md" in names)
+            man = zip_manifest(linux_zip)
+            check("linux 包 manifest 标 plugins/linux",
+                  man.get("package_type") == "plugins" and man.get("platform") == "linux",
+                  f"{man.get('package_type')}/{man.get('platform')}")
 
-for label, zp in (("core", core_zip), ("full", full_zip)):
-    check(f"{label} 包存在", zp.exists())
-    if zp.exists():
-        names = zip_names(zp)
-        check(f"{label} 包携带完整插件（双平台）",
-              "plugins/clap/lsp-plugins-clap-win.clap" in names
-              and "plugins/clap/lsp-plugins-clap-linux.clap" in names)
+        for label, zp in (("core", core_zip), ("full", full_zip)):
+            check(f"{label} 包存在", zp.exists())
+            if zp.exists():
+                names = zip_names(zp)
+                check(f"{label} 包携带完整插件（双平台）",
+                      "plugins/clap/lsp-plugins-clap-win.clap" in names
+                      and "plugins/clap/lsp-plugins-clap-linux.clap" in names)
 
-print("smoke_lsp3_plugin_standalone: %s" % ("FAIL" if FAIL else "PASS"))
-sys.exit(1 if FAIL else 0)
+        print("smoke_lsp3_plugin_standalone: %s" % ("FAIL" if FAIL else "PASS"))
+        return 1 if FAIL else 0
+
+
+
+if __name__ == "__main__":
+    sys.exit(main())

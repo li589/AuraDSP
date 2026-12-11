@@ -17,16 +17,18 @@ import os
 import sys
 import time
 
-DLL_CANDIDATES = [
-    os.path.abspath("auradsp_engine.dll"),
-    os.path.abspath("core/desktop/windows/out/Release/auradsp_engine.dll"),
-]
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
 
 
 def load_engine():
-    for p in DLL_CANDIDATES:
-        if os.path.exists(p):
-            return ctypes.CDLL(p), p
+    # TST1-24：构建真相源优先；此前首选 cwd 根散落副本、且相对 cwd
+    # 定位，换目录运行即测到别的 DLL。env 显式不存在判 FAIL。
+    p = resolve_engine_lib(platform="windows")
+    if p:
+        return ctypes.CDLL(p), p
     print("SKIP: auradsp_engine.dll not found")
     sys.exit(0)
 

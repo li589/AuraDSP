@@ -40,8 +40,9 @@ def check(name, ok, note=""):
 
 
 if not os.path.exists(SRC):
-    print(f"SKIP（{SRC} 不存在）")
-    sys.exit(0)
+    # 源码契约门：目标缺失即 FAIL，不得 SKIP 假绿（TST1-36）。
+    print(f"FAIL（{SRC} 不存在）")
+    sys.exit(1)
 
 src = open(SRC, "r", encoding="utf-8").read()
 # 去注释后再做"不得出现"类断言（注释里会解释旧值，不能误伤）
@@ -59,7 +60,23 @@ for line in src.splitlines():
         continue
     if s.startswith("//"):
         continue
-    code_lines.append(re.sub(r"//.*$", "", line))
+    # 词法感知：字符串内的 // 不当注释（旧正则会吞掉同行后续代码）
+    out, i = [], 0
+    while i < len(line):
+        if line[i] in "'\"":
+            q = line[i]; out.append(q); i += 1
+            while i < len(line) and line[i] != q:
+                if line[i] == "\\" and i + 1 < len(line):
+                    out.append(line[i:i + 2]); i += 2
+                else:
+                    out.append(line[i]); i += 1
+            if i < len(line):
+                out.append(line[i]); i += 1
+        elif line.startswith("//", i):
+            break
+        else:
+            out.append(line[i]); i += 1
+    code_lines.append("".join(out))
 code = "\n".join(code_lines)
 
 print("=== [A] 上界数值 ===")
@@ -88,8 +105,8 @@ check("fallback is guarded by try/catch",
       fb is not None and "try {" in fb.group(0) and "catch" in fb.group(0))
 
 print("\n=== [D] timedOut 随终态事件上报 ===")
-check("pluginSlotLoaded event carries timedOut", "if (timedOut) 'timedOut': true," in code or
-      "'timedOut': true" in code)
+check("pluginSlotLoaded event carries timedOut",
+      code.count("if (timedOut) 'timedOut': true,") >= 2)
 # 两个事件都要带
 check("both events carry timedOut",
       code.count("'timedOut': true") >= 2, f"count={code.count(chr(39)+'timedOut'+chr(39)+': true')}")

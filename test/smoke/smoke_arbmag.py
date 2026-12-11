@@ -45,6 +45,8 @@ def set_i(pid, v):
 def get_i(pid):
     val = ctypes.c_int32(0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 def set_str(pid, s):
@@ -98,6 +100,8 @@ def set_f(pid, v):
 def get_f(pid):
     val = ctypes.c_float(0.0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 rc = set_f('arbmag.outgain', -3.5)

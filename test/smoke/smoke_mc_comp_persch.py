@@ -81,11 +81,15 @@ class Engine:
     def get_i(self, pid):
         v = i32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def get_f(self, pid):
         v = f32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def process(self, in_data, frames, ch=CH):

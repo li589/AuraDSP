@@ -122,8 +122,31 @@ def bind(lib):
 
 def status(lib, h, slot):
     buf = ctypes.create_string_buffer(65536)
-    lib.auradsp_plugin_slot_get_status(h, slot, buf, 65536)
-    return json.loads(buf.value.decode())
+    rc = lib.auradsp_plugin_slot_get_status(h, slot, buf, 65536)
+    if rc <= 0 or rc > 65536:
+        raise RuntimeError("slot_get_status rc=%s" % rc)
+    return json.loads(buf.value[:rc].decode())
+
+
+def child_verdict(out, returncode):
+    """子进程结论：'skip' 仅当 rc=0 且有 CHILD-SKIP 且无 CHILD-FAIL/
+    CHILD-OK；其余一律按 ok/fail 判，SKIP 子串不得凌驾 rc 与 FAIL。"""
+    if "CHILD-FAIL" in out or returncode != 0:
+        return "fail"
+    if "CHILD-OK" in out:
+        return "ok"
+    if "CHILD-SKIP" in out:
+        return "skip"
+    return "fail"
+
+
+def scan_id(item):
+    """扫描条目 id；缺失返回 None（调用方判 FAIL，不回退硬编码掩盖
+    元数据缺陷）。"""
+    if not item:
+        return None
+    pid = item.get("id")
+    return pid if isinstance(pid, str) and pid else None
 
 
 def scan_items(lib, h, plug_dir):
@@ -157,7 +180,7 @@ def build_probe(cc, src_name, out_path):
     inc = os.path.join(ROOT, "vendor", "plugin-api")
     r = subprocess.run([cc, "-shared", "-fPIC", "-O2", "-I", inc,
                         src, "-o", out_path],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace", timeout=600)
     return r.returncode == 0
 
 
@@ -166,13 +189,18 @@ def build_probe_cpp(cxx, src_name, out_path):
     inc = os.path.join(ROOT, "vendor", "plugin-api")
     r = subprocess.run([cxx, "-shared", "-fPIC", "-O2", "-I", inc,
                         src, "-o", out_path],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace", timeout=600)
     return r.returncode == 0
 
 
 def live_load_latch(lib_path):
+    with tempfile.TemporaryDirectory(prefix="auradsp_fault_",
+                                     ignore_cleanup_errors=True) as tmp:
+        return _live_load_latch_impl(lib_path, tmp)
+
+
+def _live_load_latch_impl(lib_path, tmp):
     cc = "cc"
-    tmp = tempfile.mkdtemp(prefix="auradsp_fault_")
     plug_dir = os.path.join(tmp, "plugs")
     os.makedirs(plug_dir)
     if not build_probe(cc, "probe_gain.c",
@@ -231,10 +259,11 @@ def live_load_latch(lib_path):
     gain = next((it for it in items
                  if it.get("path", "").endswith("ProbeGain.clap")), None)
     check(gain is not None, "[load] 扫描找到 Probe Gain")
-    if gain:
+    check(scan_id(gain) is not None,
+          "[load] 扫描条目带 id（缺失即元数据缺陷，不回退硬编码）")
+    if gain and scan_id(gain):
         rc = lib.auradsp_plugin_slot_load(
-            H, 0, gain["path"].encode(),
-            (gain.get("id") or "com.auradsp.probe.gain").encode())
+            H, 0, gain["path"].encode(), scan_id(gain).encode())
         check(rc == 1, f"[load] 好插件加载成功（rc={rc}）")
         st = status(lib, H, 0)
         check(st.get("fault") is False and st.get("hasActive") is True,
@@ -247,14 +276,23 @@ def live_load_latch(lib_path):
 
 
 def live_process_throw(lib_path):
+    with tempfile.TemporaryDirectory(prefix="auradsp_throw_",
+                                     ignore_cleanup_errors=True) as tmp:
+        return _live_process_throw_impl(lib_path, tmp)
+
+
+def _live_process_throw_impl(lib_path, tmp):
     """进程内异常闩锁：process() 抛 C++ 异常 → POSIX 守卫捕获
     并闩锁（Q0-2 的可恢复面）。与硬件 AV 的区别只在触发方式。"""
-    tmp = tempfile.mkdtemp(prefix="auradsp_throw_")
     plug_dir = os.path.join(tmp, "plugs")
     os.makedirs(plug_dir)
     if not build_probe_cpp("c++", "probe_throw.cpp",
                            os.path.join(plug_dir, "ProbeThrow.clap")):
         check(False, "[throw] probe_throw.cpp 现场编译失败")
+        return
+    if not build_probe("cc", "probe_gain.c",
+                       os.path.join(plug_dir, "ProbeGain.clap")):
+        check(False, "[throw] probe_gain.c 现场编译失败")
         return
     lib = ctypes.CDLL(lib_path)
     bind(lib)
@@ -267,12 +305,17 @@ def live_process_throw(lib_path):
     throw = next((it for it in items
                   if it.get("path", "").endswith("ProbeThrow.clap")), None)
     check(throw is not None, "[throw] 扫描找到 Probe Throw")
-    if not throw:
+    check(scan_id(throw) is not None,
+          "[throw] 扫描条目带 id（缺失即元数据缺陷，不回退硬编码）")
+    gain = next((it for it in items
+                 if it.get("path", "").endswith("ProbeGain.clap")), None)
+    check(gain is not None and scan_id(gain) is not None,
+          "[throw] 扫描找到带 id 的 Probe Gain（重挂恢复用）")
+    if not throw or not scan_id(throw) or not gain or not scan_id(gain):
         lib.auradsp_destroy(H)
         return
     rc = lib.auradsp_plugin_slot_load(
-        H, 1, throw["path"].encode(),
-        (throw.get("id") or "com.auradsp.probe.throw").encode())
+        H, 1, throw["path"].encode(), scan_id(throw).encode())
     check(rc == 1, f"[throw] 抛出型插件加载成功（rc={rc}）")
     st = status(lib, H, 1)
     check(st.get("fault") is False and st.get("hasActive") is True,
@@ -299,7 +342,33 @@ def live_process_throw(lib_path):
     peak = process_peak(lib, H, expect=0.8, deadline_s=2.0)
     check(abs(peak - 0.8) < 1e-3,
           f"[throw] 闩锁后处理直通峰值 {peak:.4f} == 0.8（引擎存活）")
-    # unload 清闩锁；重挂（不处理）加载成功亦清闩锁。
+    # 文件头承诺的两条恢复路径都实测，不只测 unload：
+    # (a) 闩锁态下不 unload、直接同槽改挂好插件 → 加载成功清闩锁；
+    rc = lib.auradsp_plugin_slot_load(
+        H, 1, gain["path"].encode(), scan_id(gain).encode())
+    check(rc == 1, f"[throw] 闩锁态同槽改挂好插件成功（rc={rc}）")
+    st = status(lib, H, 1)
+    check(st.get("fault") is False and st.get("hasActive") is True,
+          "[throw] 加载成功清除闩锁且槽位激活")
+    lib.auradsp_plugin_slot_set_bypass(H, 1, 0)
+    peak = process_peak(lib, H, expect=0.4)
+    check(abs(peak - 0.4) < 1e-3,
+          f"[throw] 改挂恢复后 process 峰值 {peak:.4f} == 0.8×0.5")
+    # (b) 再挂抛出型插件复闩 → unload 清闩锁。
+    rc = lib.auradsp_plugin_slot_load(
+        H, 1, throw["path"].encode(), scan_id(throw).encode())
+    check(rc == 1, f"[throw] 复挂抛出型插件成功（rc={rc}）")
+    lib.auradsp_plugin_slot_set_bypass(H, 1, 0)
+    latched = False
+    end = time.monotonic() + 10.0
+    while time.monotonic() < end:
+        process_peak(lib, H, deadline_s=0.2)
+        st = status(lib, H, 1)
+        if st.get("fault") is True:
+            latched = True
+            break
+        time.sleep(0.05)
+    check(latched, "[throw] 复挂后再次闩锁（unload 前置成立）")
     lib.auradsp_plugin_slot_unload(H, 1)
     st = status(lib, H, 1)
     check(st.get("fault") is False, "[throw] unload 后闩锁清除")
@@ -307,13 +376,18 @@ def live_process_throw(lib_path):
 
 
 def child_remote_loadfail():
+    with tempfile.TemporaryDirectory(prefix="auradsp_loadfail_",
+                                     ignore_cleanup_errors=True) as tmp:
+        return _child_remote_loadfail_impl(tmp)
+
+
+def _child_remote_loadfail_impl(tmp):
     """子进程体：远程模式下两类加载失败的 App 侧闩锁留痕。
     输出 CHILD-OK 表示断言通过。"""
     lib_path = engine_artifact.find_engine_lib()
     if not lib_path or not os.path.isfile(lib_path):
         print("CHILD-SKIP no engine")
         return 0
-    tmp = tempfile.mkdtemp(prefix="auradsp_loadfail_")
     plug_dir = os.path.join(tmp, "plugs")
     os.makedirs(plug_dir)
     if not build_probe("cc", "probe_init_crash.c",
@@ -347,9 +421,11 @@ def child_remote_loadfail():
     if not ic:
         print("CHILD-FAIL scan initcrash")
         return 1
+    if not scan_id(ic):
+        print("CHILD-FAIL scan initcrash id missing")
+        return 1
     rc = lib.auradsp_plugin_slot_load(
-        H, 1, ic["path"].encode(),
-        (ic.get("id") or "com.auradsp.probe.initcrash").encode())
+        H, 1, ic["path"].encode(), scan_id(ic).encode())
     st = status(lib, H, 1)
     print("LOADFAIL-INITCRASH rc=%s status=%s" % (rc, json.dumps(st)))
     if st.get("remoteMode") is not True:
@@ -375,17 +451,24 @@ def live_remote_loadfail():
         check(False, "[remote-load] 子进程超时")
         return
     out = (r.stdout or "") + (r.stderr or "")
-    if "CHILD-SKIP" in out:
+    verdict = child_verdict(out, r.returncode)
+    if verdict == "skip":
         print("  SKIP [remote-load] 子进程跳过（远程模式不可用）")
         return
-    check("CHILD-OK" in out and r.returncode == 0,
+    check(verdict == "ok",
           f"[remote-load] 远端加载失败在 App 侧留 fault/load 闩锁"
           f"（rc={r.returncode}）")
-    if "CHILD-OK" not in out:
+    if verdict != "ok":
         print(out[-2000:])
 
 
 def child_remote_crash():
+    with tempfile.TemporaryDirectory(prefix="auradsp_fault_remote_",
+                                     ignore_cleanup_errors=True) as tmp:
+        return _child_remote_crash_impl(tmp)
+
+
+def _child_remote_crash_impl(tmp):
     """子进程体：AURA_PLUGIN_HOST_MODE=process 下的宿主崩溃外墙验证。
     输出 CHILD-OK 表示引擎进程全程存活且断言通过。"""
     lib_path = engine_artifact.find_engine_lib()
@@ -393,7 +476,6 @@ def child_remote_crash():
         print("CHILD-SKIP no engine")
         return 0
     cc = "cc"
-    tmp = tempfile.mkdtemp(prefix="auradsp_fault_remote_")
     plug_dir = os.path.join(tmp, "plugs")
     os.makedirs(plug_dir)
     if not build_probe(cc, "probe_gain.c",
@@ -417,9 +499,11 @@ def child_remote_crash():
     if not crash:
         print("CHILD-FAIL scan crash plugin")
         return 1
+    if not scan_id(crash):
+        print("CHILD-FAIL scan crash plugin id missing")
+        return 1
     rc = lib.auradsp_plugin_slot_load(
-        H, 0, crash["path"].encode(),
-        (crash.get("id") or "com.auradsp.probe.crash").encode())
+        H, 0, crash["path"].encode(), scan_id(crash).encode())
     if rc != 1:
         print(f"CHILD-FAIL crash plugin load rc={rc}")
         return 1
@@ -454,9 +538,11 @@ def child_remote_crash():
     if not gain:
         print("CHILD-FAIL rescan")
         return 1
+    if not scan_id(gain):
+        print("CHILD-FAIL rescan id missing")
+        return 1
     rc = lib.auradsp_plugin_slot_load(
-        H2, 0, gain["path"].encode(),
-        (gain.get("id") or "com.auradsp.probe.gain").encode())
+        H2, 0, gain["path"].encode(), scan_id(gain).encode())
     if rc != 1:
         print(f"CHILD-FAIL reload rc={rc}")
         return 1
@@ -482,13 +568,14 @@ def live_remote_crash():
         check(False, "[remote] 子进程超时（宿主崩溃疑似拖死引擎进程）")
         return
     out = (r.stdout or "") + (r.stderr or "")
-    if "CHILD-SKIP" in out:
+    verdict = child_verdict(out, r.returncode)
+    if verdict == "skip":
         print("  SKIP [remote] 子进程跳过（引擎产物或远程模式不可用）")
         return
-    check("CHILD-OK" in out and r.returncode == 0,
+    check(verdict == "ok",
           f"[remote] 宿主崩溃走 remoteFailed 外墙且引擎存活/可恢复"
           f"（rc={r.returncode}）")
-    if "CHILD-OK" not in out:
+    if verdict != "ok":
         print(out[-2000:])
 
 

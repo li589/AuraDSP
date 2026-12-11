@@ -180,12 +180,16 @@ def main() -> int:
     print("band   centerHz   in(dBFS)  out(dBFS)   H(dB)   resid")
     worst = 0.0
     worst_band = -1
+    participated = 0
+    skipped = []
     for b in range(BAND_LO, BAND_HI):
         hz = math.sqrt(edges[b] * edges[b + 1])
         vin = acc_in[b] / frames
         vout = acc_out[b] / frames
         if vin <= 0.002 or vout <= 0.002:
-            continue                      # 该带无有效信号，不参与判定
+            skipped.append(b)             # 该带无有效信号，不参与判定
+            continue
+        participated += 1
         d_in, d_out = to_db(vin), to_db(vout)
         hq = resp_db_at(hz)
         resid = d_out - (d_in + hq)
@@ -200,6 +204,18 @@ def main() -> int:
     if peak_in <= 0.05:
         print("[FAIL] eq_in_spectrum 全线接近 0（peak=%.4f）：EQ 输入 tap 没生效"
               % peak_in)
+        return 1
+    # TST1-30: out tap 全零时每 band 都被跳过、worst 初值 0 会假绿。
+    # 白噪声下 19 个判定 band 应全部参与（实测 19/19），下限留 2 个余量；
+    # peak_out 与 peak_in 同口径断言。
+    if peak_out <= 0.05:
+        print("[FAIL] spectrum（整链输出）全线接近 0（peak=%.4f）：out tap 断线"
+              % peak_out)
+        return 1
+    if participated < (BAND_HI - BAND_LO) - 2:
+        print("[FAIL] 只有 %d/%d 个 band 参与判定（跳过 %s）："
+              "信号太弱或 tap 断线，worst 无意义"
+              % (participated, BAND_HI - BAND_LO, skipped))
         return 1
 
     # --- 断言 2：合成公式成立 ---

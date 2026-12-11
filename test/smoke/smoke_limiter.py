@@ -47,6 +47,8 @@ def set_i(h, pid, v):
 def get_i(h, pid):
     v = ctypes.c_int32()
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 
@@ -96,6 +98,8 @@ dll.auradsp_destroy(h)
 def get_f(h, pid):
     v = ctypes.c_float()
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, v.value
 
 

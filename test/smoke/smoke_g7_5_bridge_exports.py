@@ -113,7 +113,7 @@ print("== [B] CLI 门禁 ==")
 
 r = subprocess.run([sys.executable, str(BIN / "abi_consistency.py"), "--bridges-only"],
                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                   cwd=str(ROOT))
+                   cwd=str(ROOT), timeout=600)
 check("[B1] CLI --bridges-only 退出码 0", r.returncode == 0,
       (r.stdout or "") + (r.stderr or ""))
 check("[B2] 报告 %d 个导出 1:1" % sum(N_DEF.values()),

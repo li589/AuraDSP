@@ -46,6 +46,8 @@ def set_i(pid, v):
 def get_i(pid):
     val = ctypes.c_int32(0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 def set_f(pid, v):
@@ -55,6 +57,8 @@ def set_f(pid, v):
 def get_f(pid):
     val = ctypes.c_float(0.0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 # 1. 默认参数回读

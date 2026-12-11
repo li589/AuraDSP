@@ -85,6 +85,8 @@ class Engine:
     def get_i(self, pid):
         v = i32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def latency(self):
@@ -265,17 +267,17 @@ core_sources = os.path.join(ROOT, "engine", "core_sources.cmake")
 
 check("dsp_freeverb.cpp removed", not os.path.exists(freeverb_cpp))
 check("dsp_mc_reverb.cpp exists", os.path.exists(mc_cpp))
-if os.path.exists(chain_cpp):
+check("engine_chain.cpp 存在（缺失不得跳过断言）", os.path.isfile(chain_cpp))
+if os.path.isfile(chain_cpp):
     chain = open(chain_cpp, encoding="utf-8").read()
     check("engine_chain has no freeverb_process call", "freeverb_process" not in chain)
     check("engine_chain calls mc_reverb_process_mc", "mc_reverb_process_mc" in chain)
-if os.path.exists(cmake) or os.path.exists(core_sources):
-    # CP-27（2026-11-01）：chain/dsp 源表已抽到 engine/core_sources.cmake，
-    # 断言需同时覆盖 Windows CMake 与唯一源表。
+check("CMakeLists 与 core_sources.cmake 均存在",
+      os.path.isfile(cmake) and os.path.isfile(core_sources))
+if os.path.isfile(cmake) and os.path.isfile(core_sources):
     cm = ""
     for p in (cmake, core_sources):
-        if os.path.exists(p):
-            cm += open(p, encoding="utf-8").read()
+        cm += open(p, encoding="utf-8").read()
     check("CMake no dsp_freeverb.cpp", "dsp_freeverb.cpp" not in cm)
     check("CMake includes dsp_mc_reverb.cpp", "dsp_mc_reverb.cpp" in cm)
 

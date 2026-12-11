@@ -75,73 +75,74 @@ for needle in ("libsndfile", "cairo", "FreeType", "Mesa",
     check(f"notices 含「{needle[:28]}」", needle in notices_text)
 
 # ---- 2. 黑盒层 ----
-tmp = Path(tempfile.mkdtemp(prefix="lsp125_"))
-script_dir = tmp / "tools" / "resource_pipeline"
-script_dir.mkdir(parents=True)
-shutil.copy(SRC, script_dir / "build_packages.py")
-assets = tmp / "assets"
-(assets / "ir").mkdir(parents=True)
-(assets / "ir" / "test.wav").write_bytes(b"RIFF-test")
-(assets / "manifest.json").write_text(json.dumps({
-    "items": [{
-        "id": "ir-test", "relative_path": "ir/test.wav", "tier": "core",
-        "type": "convolver", "category": "01_test",
-    }],
-    "build_date": "lsp125-test",
-}), encoding="utf-8")
-clap_dir = assets / "plugins" / "clap"
-clap_dir.mkdir(parents=True)
-clap_bytes = b"CLAP-dummy-lsp125"
-(clap_dir / "lsp-plugins-clap-win.clap").write_bytes(clap_bytes)
-for name in ("COPYING", "COPYING.LESSER"):
-    src_f = PLUGINS / "clap" / name
-    if src_f.is_file():
-        shutil.copy(src_f, clap_dir / name)
-if notices.is_file():
-    shutil.copy(notices, assets / "plugins" / "THIRD_PARTY_NOTICES.md")
+with tempfile.TemporaryDirectory(prefix="lsp125_") as _tmp:
+    tmp = Path(_tmp)
+    script_dir = tmp / "tools" / "resource_pipeline"
+    script_dir.mkdir(parents=True)
+    shutil.copy(SRC, script_dir / "build_packages.py")
+    assets = tmp / "assets"
+    (assets / "ir").mkdir(parents=True)
+    (assets / "ir" / "test.wav").write_bytes(b"RIFF-test")
+    (assets / "manifest.json").write_text(json.dumps({
+        "items": [{
+            "id": "ir-test", "relative_path": "ir/test.wav", "tier": "core",
+            "type": "convolver", "category": "01_test",
+        }],
+        "build_date": "lsp125-test",
+    }), encoding="utf-8")
+    clap_dir = assets / "plugins" / "clap"
+    clap_dir.mkdir(parents=True)
+    clap_bytes = b"CLAP-dummy-lsp125"
+    (clap_dir / "lsp-plugins-clap-win.clap").write_bytes(clap_bytes)
+    for name in ("COPYING", "COPYING.LESSER"):
+        src_f = PLUGINS / "clap" / name
+        if src_f.is_file():
+            shutil.copy(src_f, clap_dir / name)
+    if notices.is_file():
+        shutil.copy(notices, assets / "plugins" / "THIRD_PARTY_NOTICES.md")
 
-r = subprocess.run(
-    [sys.executable, str(script_dir / "build_packages.py")],
-    capture_output=True, text=True, encoding="utf-8", errors="replace",
-    timeout=300)
-check("打包退出码 == 0", r.returncode == 0,
-      f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
+    r = subprocess.run(
+        [sys.executable, str(script_dir / "build_packages.py")],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=300)
+    check("打包退出码 == 0", r.returncode == 0,
+          f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
 
-want_entries = {
-    "plugins/clap/COPYING": PLUGINS / "clap" / "COPYING",
-    "plugins/clap/COPYING.LESSER": PLUGINS / "clap" / "COPYING.LESSER",
-    "plugins/THIRD_PARTY_NOTICES.md": notices,
-}
-for pack in ("core", "full"):
-    zp = tmp / "dist" / "resources" / f"auradsp-resource-{pack}.zip"
-    if not zp.exists():
-        check(f"{pack} 包已生成", False)
-        continue
-    with zipfile.ZipFile(zp) as zf:
-        names = set(zf.namelist())
-        for entry, repo_file in want_entries.items():
-            ok = entry in names and repo_file.is_file() and \
-                zf.read(entry) == repo_file.read_bytes()
-            check(f"{pack} 包含 {entry}（字节一致）", ok)
-        if pack == "core":
-            manifest = json.loads(zf.read("manifest.json"))
-            plugins = [it for it in manifest["items"]
-                       if it.get("type") == "plugin"]
-            check("core 清单含 plugin 条目", len(plugins) == 1)
-            if plugins:
-                e = plugins[0]
-                check("plugin 条目 hash_md5 实算一致",
-                      e.get("hash_md5") ==
-                      hashlib.md5(clap_bytes).hexdigest(),
-                      f"got {e.get('hash_md5')!r}")
-                check("plugin 条目 version == 1.2.35",
-                      e.get("version") == "1.2.35", f"got {e.get('version')!r}")
-                check("plugin 条目 license 标 LGPL",
-                      "LGPL" in str(e.get("license", "")),
-                      f"got {e.get('license')!r}")
-                check("plugin 条目 source 指上游",
-                      "lsp-plugins" in str(e.get("source", "")),
-                      f"got {e.get('source')!r}")
+    want_entries = {
+        "plugins/clap/COPYING": PLUGINS / "clap" / "COPYING",
+        "plugins/clap/COPYING.LESSER": PLUGINS / "clap" / "COPYING.LESSER",
+        "plugins/THIRD_PARTY_NOTICES.md": notices,
+    }
+    for pack in ("core", "full"):
+        zp = tmp / "dist" / "resources" / f"auradsp-resource-{pack}.zip"
+        if not zp.exists():
+            check(f"{pack} 包已生成", False)
+            continue
+        with zipfile.ZipFile(zp) as zf:
+            names = set(zf.namelist())
+            for entry, repo_file in want_entries.items():
+                ok = entry in names and repo_file.is_file() and \
+                    zf.read(entry) == repo_file.read_bytes()
+                check(f"{pack} 包含 {entry}（字节一致）", ok)
+            if pack == "core":
+                manifest = json.loads(zf.read("manifest.json"))
+                plugins = [it for it in manifest["items"]
+                           if it.get("type") == "plugin"]
+                check("core 清单含 plugin 条目", len(plugins) == 1)
+                if plugins:
+                    e = plugins[0]
+                    check("plugin 条目 hash_md5 实算一致",
+                          e.get("hash_md5") ==
+                          hashlib.md5(clap_bytes).hexdigest(),
+                          f"got {e.get('hash_md5')!r}")
+                    check("plugin 条目 version == 1.2.35",
+                          e.get("version") == "1.2.35", f"got {e.get('version')!r}")
+                    check("plugin 条目 license 标 LGPL",
+                          "LGPL" in str(e.get("license", "")),
+                          f"got {e.get('license')!r}")
+                    check("plugin 条目 source 指上游",
+                          "lsp-plugins" in str(e.get("source", "")),
+                          f"got {e.get('source')!r}")
 
 print()
 if FAIL:

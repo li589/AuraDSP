@@ -18,15 +18,15 @@ import time
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ASIO_BRIDGE_DLL", ""),
-    os.path.join(ROOT, "test", "auraasio_bridge.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Release",
-                 "auraasio_bridge.dll"),
-]
-CANDS = [p for p in CANDS if p]
-
-path = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import (  # noqa: E402
+    bridge_lib_candidates, resolve_artifact_or_fail,
+    resolve_engine_lib)
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL
+# 不回落；桌面硬编码回退已删除。
+path = resolve_artifact_or_fail(
+    bridge_lib_candidates("auraasio_bridge.dll"), env_var="AURADSP_ASIO_BRIDGE_DLL",
+    label="auraasio_bridge.dll")
 if not path:
     print("SKIP（auraasio_bridge.dll 不存在，未构建 windows-drivers）")
     sys.exit(0)
@@ -91,8 +91,8 @@ if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
     sys.exit(0)
 
-ENG = os.path.join(ROOT, "test", "auradsp_engine.dll")
-if not os.path.exists(ENG):
+ENG = resolve_engine_lib(platform="windows")
+if not ENG:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)
 

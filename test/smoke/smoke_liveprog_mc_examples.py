@@ -30,7 +30,9 @@ def set_str(pid, s):
     return dll.auradsp_set_param(h, pid.encode(), buf, len(b))
 def get_i(pid):
     v = ctypes.c_int32()
-    dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return v.value
 
 N = 480
