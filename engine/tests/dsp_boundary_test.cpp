@@ -266,6 +266,15 @@ int RunSpatialBoundary() {
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
     Check(std::fabs(front - rear) < 0.05f,
           "ITD must remain continuous across the +/-180 degree wrap");
+    /* ENG-02: far-ear cutoff must use degree units end to end. At 30
+     * degrees it is still ~6500 Hz; the old radian denominator saturated
+     * it at 2500 Hz for anything beyond ~1.92 degrees. */
+    Check(std::fabs(spatial_far_ear_fc(0.0f) - 8000.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(30.0f) - 6500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(-30.0f) - 6500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(110.0f) - 2500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(150.0f) - 2500.0f) < 1.0f,
+          "far-ear lowpass cutoff must reach 2500Hz only at 110 degrees");
     Check(spatial_itd_samples(180.0f, 48000.0f) < 0.05f &&
           std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
                     spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,

@@ -1088,6 +1088,10 @@ struct SpatialImageTap {
     float gL, gR;
 };
 float spatial_itd_samples(float degrees, float sample_rate);
+/* ENG-02: far-ear head-shadow lowpass cutoff (Hz) for a source at
+ * `degrees` azimuth (degrees, not radians): 8000 Hz dead ahead,
+ * falling linearly to 2500 Hz at |deg| >= 110. */
+float spatial_far_ear_fc(float degrees);
 void spatial_pinna_peak(float degrees, float far_weight,
                         float* frequency, float* gain_db);
 int spat_image_taps(float sample_rate, float room, float head,
