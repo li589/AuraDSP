@@ -17,6 +17,31 @@
 #else
 #define AURA_ALIGNAS(x) _Alignas(x)
 #endif
+/* [PATCHED-AuraDSP P-085 2026-12-12] Shadow-slot active-pointer
+ * publication with acquire/release semantics (same convention as
+ * multimodalEQ.c P-064). A bare aligned pointer store is single-copy
+ * atomic but is NOT a release: on weak-order architectures
+ * (Android ARM64) the shadow slot's field writes may become visible
+ * after the pointer, so RT could pair a new pointer with stale
+ * fields (freed codehandle / sosPointer). All shadow-slot active
+ * pointers (eel/ddcActive/compActive/reverbActive) publish and load
+ * through these helpers. */
+static inline void *aura_ptr_load_acquire(void **p)
+{
+#ifdef _WIN32
+	return _InterlockedCompareExchangePointer(p, 0, 0);
+#else
+	return __atomic_load_n(p, __ATOMIC_ACQUIRE);
+#endif
+}
+static inline void aura_ptr_store_release(void **p, void *next)
+{
+#ifdef _WIN32
+	_InterlockedExchangePointer(p, next);
+#else
+	__atomic_store_n(p, next, __ATOMIC_RELEASE);
+#endif
+}
 // Misc
 extern double mapVal(double x, double in_min, double in_max, double out_min, double out_max);
 extern double mag2dB(double lin);
@@ -699,7 +724,7 @@ typedef struct dspsys
 	 * apply_comp 在路径率变化时据此强制全量刷新；0 = 尚未提交。 */
 	float compTableFs;
 	/* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（替代原单体内嵌 FFTCompander comp）：
-	 * RT 块首读一次 compActive 即得一致快照（x86-64 对齐指针存/取即原子，
+	 * RT 块首读一次 compActive 即得一致快照（P-085 acquire/release 发布，
 	 * 数据依赖保证读取顺序）；控制线程在非活动槽 compSlots[] 上全量拷贝 +
 	 * 重建后原子换指针。compProcCount 由 RT 每块递增（CompressorProcess
 	 * 入口，单写者，与 compEnabled 无关——停用期间块边界也要放行影子槽
@@ -760,7 +785,7 @@ typedef struct dspsys
 	// Live programmable effect
 	int liveprogEnabled;
 	/* [PATCHED-AuraDSP P-016 B1] 影子 VM 编译：RT 只读 eel 指针（块首一次，
-	 * x86-64 对齐指针存/取即原子）；EEL 编译在影子槽 eelSlots[] 上进行，
+	 * P-085 acquire/release 发布）；EEL 编译在影子槽 eelSlots[] 上进行，
 	 * 成功后原子换指针，RT 不再需要为 liveprog 持 jdsp_lock
 	 * （stage_liveprog 的 lock 标志已置 0）。eelProcCount 由 RT 每块
 	 * 递增（单写者，LiveProgProcess 入口），eelSwapProc 记录换指针时刻

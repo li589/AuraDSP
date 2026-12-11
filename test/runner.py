@@ -36,6 +36,8 @@ UI_DIR = os.path.join(TEST_DIR, "ui")
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
+    "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
     "smoke_viz_lifecycle.py",
     # Task 19：受控 PCM 经真实原生 FFT/频带路径；engine_artifact 解析产物，
@@ -806,6 +808,7 @@ def run_smoke_tests(only=None):
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_iir_shadow_contract.py",
+    "smoke_shadow_publish_contract.py",
     "smoke_vb_replace_backfill.py",
     "smoke_vb_geometry_convergence.py",
     "smoke_vb_viz_merge_gate.py",

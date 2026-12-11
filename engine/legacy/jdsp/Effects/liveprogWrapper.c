@@ -16,9 +16,9 @@ void NSEEL_HOSTSTUB_LeaveMutex() { }
  *
  * 设计（P-006 mEQ 卷积器双缓冲同范式）：
  *   - JamesDSPLib 预分配 AURA_LIVEPROG_SLOTS(3) 个 LiveProg 槽（各含独立
- *     NSEEL VM），jdsp->eel 指向当前活动快照；
- *   - 控制线程把 EEL 编译进「非活动」影子槽，成功后原子换 jdsp->eel 指针
- *     （x86-64 对齐指针存即原子；RT 块首只读一次，块内不碰换出实例）；
+ *     NSEEL VM），eel_active_load(jdsp) 指向当前活动快照；
+ *   - 控制线程把 EEL 编译进「非活动」影子槽，成功后原子换 eel_active_load(jdsp) 指针
+ *     （P-085 acquire/release 发布；RT 块首只读一次，块内不碰换出实例）；
  *   - 在途守卫（双条件，任一满足即可复用换下的槽）：
  *       a) eelInFlight == 0——无任何在途 LiveProgProcess 调用
  *          （RT 入口原子 +1/出口 -1；x86 TSO + lock 前缀全屏障下，
@@ -34,6 +34,16 @@ void NSEEL_HOSTSTUB_LeaveMutex() { }
  */
 #define kLiveProgSlots AURA_LIVEPROG_SLOTS
 #define kLiveProgSlotWaitMs 500
+
+/* [PATCHED-AuraDSP P-085] eel acquire/release publication. */
+static LiveProg *eel_active_load(JamesDSPLib *jdsp)
+{
+	return (LiveProg*)aura_ptr_load_acquire((void**)&jdsp->eel);
+}
+static void eel_active_store(JamesDSPLib *jdsp, LiveProg *next)
+{
+	aura_ptr_store_release((void**)&jdsp->eel, next);
+}
 
 /* RT 在途计数（x86：lock 前缀即全屏障；POSIX：__sync 内建） */
 static long lp_inflight_inc(volatile long *p)
@@ -126,7 +136,7 @@ void LiveProgConstructor(JamesDSPLib *jdsp)
 	const int nch = (jdsp->numChannels > 0) ? jdsp->numChannels : 2;
 	for (int i = 0; i < kLiveProgSlots; ++i)
 		LiveProgSlotInitVM(&jdsp->eelSlots[i], jdsp->fs, devFs, nch);
-	jdsp->eel = &jdsp->eelSlots[0];
+	eel_active_store(jdsp, &jdsp->eelSlots[0]);
 	jdsp->eelProcCount = 0;
 	jdsp->eelSwapProc = 0;
 	jdsp->eelInFlight = 0;
@@ -154,11 +164,11 @@ void LiveProgDestructor(JamesDSPLib *jdsp)
 			pg->input2 = 0;
 		}
 	}
-	jdsp->eel = 0;
+	eel_active_store(jdsp, 0);
 }
 void LiveProgEnable(JamesDSPLib *jdsp)
 {
-	LiveProg *eel = jdsp->eel;
+	LiveProg *eel = eel_active_load(jdsp);
 	/* 单次对齐 float 写（x86 原子）；RT 最多少读一个新环境值 */
 	if (eel)
 	{
@@ -181,7 +191,7 @@ void LiveProgDisable(JamesDSPLib *jdsp)
 }
 void LiveProgUnload(JamesDSPLib *jdsp)
 {
-	LiveProg *eel = jdsp->eel;
+	LiveProg *eel = eel_active_load(jdsp);
 	/* 单次 int 写（x86 原子）；RT 最多少停用一块 */
 	if (eel)
 		eel->compileSucessfully = 0;
@@ -218,7 +228,7 @@ static int lp_sec_has_code(const char *s)
 	return 0;
 }
 /* 在指定槽上完整编译（freevars→init_memRegion→regvar→compile×2→exec init）。
- * 只动 pg（影子槽），不碰 jdsp->eel；失败时清掉本槽残留 code handle，
+ * 只动 pg（影子槽），不碰 eel_active_load(jdsp)；失败时清掉本槽残留 code handle，
  * 保证该槽可再次被选为编译目标。返回 1=成功，<0=失败（错误码口径不变）。 */
 static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextInit, char *codeTextSlider, char *codeTextProcess)
 {
@@ -263,9 +273,9 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 		snprintf(aura_nm, sizeof(aura_nm), "slider%d", aura_i);
 		float *aura_v = NSEEL_VM_regvar(pg->vm, aura_nm);
 		float init_v = 0.0f;
-		if (jdsp->eel && jdsp->eel->vm)
+		if (eel_active_load(jdsp) && eel_active_load(jdsp)->vm)
 		{
-			float *prev_v = NSEEL_VM_regvar(jdsp->eel->vm, aura_nm);
+			float *prev_v = NSEEL_VM_regvar(eel_active_load(jdsp)->vm, aura_nm);
 			if (prev_v) init_v = *prev_v;
 		}
 		if (aura_v) *aura_v = init_v;
@@ -346,7 +356,7 @@ static LiveProg *LiveProgPickSlot(JamesDSPLib *jdsp)
 	for (int i = 0; i < kLiveProgSlots; ++i)
 	{
 		LiveProg *s = &jdsp->eelSlots[i];
-		if (s == jdsp->eel || !s->vm)
+		if (s == eel_active_load(jdsp) || !s->vm)
 			continue;
 		if (inFlight != 0 && jdsp->eelProcCount < s->retiredAt)
 			continue;
@@ -378,9 +388,9 @@ static int LiveProgCompileAndSwap(JamesDSPLib *jdsp, char *codeTextInit, char *c
 	int rc = LiveProgCompileInto(target, jdsp, codeTextInit, codeTextSlider, codeTextProcess);
 	if (rc != 1)
 		return rc;
-	LiveProg *prev = jdsp->eel;
-	/* 原子换指针（x86-64 对齐指针存即原子；RT 块首只读一次） */
-	jdsp->eel = target;
+	LiveProg *prev = eel_active_load(jdsp);
+	/* 原子换指针（P-085 acquire/release 发布；RT 块首只读一次） */
+	eel_active_store(jdsp, target);
 	target->retiredAt = 0;
 	if (prev && prev != target)
 		prev->retiredAt = jdsp->eelProcCount + 1;
@@ -581,7 +591,7 @@ void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
 	if (jdsp->liveprogEnabled)
 	{
 		/* 块首一次读取活动快照；编译期换指针不影响本块后续样本 */
-		LiveProg *eel = jdsp->eel;
+		LiveProg *eel = eel_active_load(jdsp);
 		if (eel && eel->compileSucessfully && eel->codehandleProcess &&
 		    eel->input1 && eel->input2)
 		{

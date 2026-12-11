@@ -1932,6 +1932,26 @@ yquist * 0.999，
   <16MB，修复前 +64MB 判红）+ 清零/可写回读断言。
 - **上游同步冲突风险**：无（AuraDSP 自有文件）。
 
+## P-085 jdsp/Effects/{liveprogWrapper,vdc,dynamic,reverb}.c + jdsp_header.h — 影子槽指针 acquire/release 发布（2026-12-12）
+
+- **位置**：`jdsp_header.h` 新增 `aura_ptr_load_acquire` /
+  `aura_ptr_store_release`；四文件各加类型化 load/store 包装，
+  活动指针（`eel` / `ddcActive` / `compActive[]` / `reverbActive`）
+  全部读写改经助手；`engine_chain.cpp` 的 eel 读取同口径。
+- **动机**：四处注释以「x86-64 对齐指针存即原子」论证裸指针发布
+  （审查 PLT-01）。单拷贝原子不是发布语义：弱序架构（Android
+  ARM64 为正式目标）允许影子槽字段写与指针写重排，RT 可见新指针
+  + 旧字段（已释放 codehandle / sosPointer 配旧 count）。mEQ 已在
+  P-064 用 acquire/release 收口，其余四处同范式未同步。
+- **改动**：Win32 `_InterlockedCompareExchangePointer` /
+  `_InterlockedExchangePointer`，POSIX `__atomic_load_n(ACQUIRE)` /
+  `__atomic_store_n(RELEASE)`，与 P-064 逐字同惯例。初始化/拆除
+  写入一并走 store 助手，无裸读写残留。纯发布语义修复，无行为变更。
+- **验收**：`test/smoke/smoke_shadow_publish_contract.py` 源码契约
+  （助手在位、四指针无裸读写、P-085 登记）；引擎全量构建 +
+  dsp_boundary liveprog/conv_alloc_fail 等模式回归。
+- **上游同步冲突风险**：中（四文件多点机械替换）。
+
 ## 已知残余（本轮未改，非 gmem 主面）
 
 - FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、

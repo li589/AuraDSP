@@ -1265,7 +1265,9 @@ void apply_params_locked(auradsp_handle h) {
  * B1：eel 为活动快照指针——编译成功后已被 LiveProgCompileAndSwap 换到
  * 新槽，此处自然取到新 VM 的 slider 寄存器。 */
 void lp_refresh_sliders(auradsp_handle h) {
-    LiveProg* eel = h->jdsp.eel;
+    /* PLT-01/P-085: acquire-load the published snapshot pointer. */
+    LiveProg* eel =
+        (LiveProg*)aura_ptr_load_acquire((void**)&h->jdsp.eel);
     if (!eel || !eel->vm) return;
     for (int i = 0; i < 64; ++i) {
         char nm[16];

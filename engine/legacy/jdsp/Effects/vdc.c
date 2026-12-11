@@ -4,6 +4,16 @@
 #include <math.h>
 #include <float.h>
 #include "../jdsp_header.h"
+
+/* [PATCHED-AuraDSP P-085] ddcActive acquire/release publication. */
+static DDCView *ddc_active_load(JamesDSPLib *jdsp)
+{
+	return (DDCView*)aura_ptr_load_acquire((void**)&jdsp->ddcActive);
+}
+static void ddc_active_store(JamesDSPLib *jdsp, DDCView *next)
+{
+	aura_ptr_store_release((void**)&jdsp->ddcActive, next);
+}
 #ifdef _WIN32
 #include <intrin.h>
 #endif
@@ -279,7 +289,7 @@ int PeakingFilterResampler(DirectForm2 *inputIIR, double inFs, DirectForm2 **res
 }
 /* [PATCHED-AuraDSP P-017 B1-b] 影子视图 + 原子换指针（替代原「持 jdsp_lock
  * 原地换 sosPointer/usedSOSCount」）。设计同 B1-a liveprog / P-006 mEQ：
- *   - AURA_DDC_SLOTS(3) 个预分配视图槽，jdsp->ddcActive 指向活动视图；
+ *   - AURA_DDC_SLOTS(3) 个预分配视图槽，ddc_active_load(jdsp) 指向活动视图；
  *   - 控制线程解析出新 SOS 数组后装填非活动槽并原子换指针；RT 块首读一次
  *     指针即得 {sosPointer, usedSOSCount} 一致对，块内不碰换出视图；
  *   - 在途守卫双条件任一满足即可复用换下的槽：
@@ -347,7 +357,7 @@ void DDCConstructor(JamesDSPLib *jdsp)
 		jdsp->ddcSlots[i].usedSOSCount = 0;
 		jdsp->ddcSlots[i].retiredAt = 0;
 	}
-	jdsp->ddcActive = &jdsp->ddcSlots[0];
+	ddc_active_store(jdsp, &jdsp->ddcSlots[0]);
 	jdsp->ddcProcCount = 0;
 	jdsp->ddcInFlight = 0;
 }
@@ -367,7 +377,7 @@ void DDCDestructor(JamesDSPLib *jdsp)
 		free(jdsp->vdcFl.oldFile);
 		jdsp->vdcFl.oldFile = 0;
 	}
-	jdsp->ddcActive = 0;
+	ddc_active_store(jdsp, 0);
 }
 /* 选编译目标视图：非活动 + 在途守卫通过（双条件任一满足）。 */
 static DDCView *DDCPickSlot(JamesDSPLib *jdsp)
@@ -376,7 +386,7 @@ static DDCView *DDCPickSlot(JamesDSPLib *jdsp)
 	for (int i = 0; i < kDdcSlots; ++i)
 	{
 		DDCView *s = &jdsp->ddcSlots[i];
-		if (s == jdsp->ddcActive)
+		if (s == ddc_active_load(jdsp))
 			continue;
 		if (inFlight != 0 && jdsp->ddcProcCount < s->retiredAt)
 			continue;
@@ -443,9 +453,9 @@ int DDCRefresh(JamesDSPLib *jdsp, char *inStr)
 	target->sosPointer = chosen;
 	target->usedSOSCount = sosCount;
 	target->retiredAt = 0;
-	DDCView *prev = jdsp->ddcActive;
-	/* 原子换指针（x86-64 对齐指针存即原子；RT 块首只读一次） */
-	jdsp->ddcActive = target;
+	DDCView *prev = ddc_active_load(jdsp);
+	/* 原子换指针（P-085 acquire/release 发布；RT 块首只读一次） */
+	ddc_active_store(jdsp, target);
 	if (prev && prev != target)
 		prev->retiredAt = jdsp->ddcProcCount + 1;
 	return 1;
@@ -458,7 +468,7 @@ int DDCEnable(JamesDSPLib *jdsp, char enable)
 		success = DDCRefresh(jdsp, jdsp->vdcFl.oldFile);
 		jdsp->ddcForceRefresh = 0;
 	}
-	DDCView *v = jdsp->ddcActive;
+	DDCView *v = ddc_active_load(jdsp);
 	if (success != 1 || !v || !v->usedSOSCount || !v->sosPointer)
 	{
 		jdsp->ddcEnabled = 0;
@@ -490,8 +500,8 @@ void DDCClear(JamesDSPLib *jdsp)
 		target->sosPointer = 0;
 		target->usedSOSCount = 0;
 		target->retiredAt = 0;
-		DDCView *prev = jdsp->ddcActive;
-		jdsp->ddcActive = target;
+		DDCView *prev = ddc_active_load(jdsp);
+		ddc_active_store(jdsp, target);
 		if (prev && prev != target)
 			prev->retiredAt = jdsp->ddcProcCount + 1;
 	}
@@ -540,7 +550,7 @@ void DDCProcess(JamesDSPLib *jdsp, size_t n)
 	if (jdsp->ddcEnabled)
 	{
 		/* 块首一次读取活动视图；解析期换指针不影响本块后续样本 */
-		DDCView *v = jdsp->ddcActive;
+		DDCView *v = ddc_active_load(jdsp);
 		if (v && v->usedSOSCount && v->sosPointer)
 		{
 			for (size_t i = 0; i < n; i++)

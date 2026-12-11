@@ -6,6 +6,16 @@
 #include "eel2/numericSys/codelet.h"
 #include "eel2/ns-eel.h"
 #include "../jdsp_header.h"
+
+/* [PATCHED-AuraDSP P-085] compActive acquire/release publication. */
+static FFTCompander *comp_active_load(JamesDSPLib *jdsp, int ch)
+{
+	return (FFTCompander*)aura_ptr_load_acquire((void**)&jdsp->compActive[ch]);
+}
+static void comp_active_store(JamesDSPLib *jdsp, int ch, FFTCompander *next)
+{
+	aura_ptr_store_release((void**)&jdsp->compActive[ch], next);
+}
 void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease)
 {
 	if (msRelease < 1.5)
@@ -1907,7 +1917,7 @@ static int CompressorPickSlot(JamesDSPLib *jdsp)
 		int isActive = 0;
 		for (int k = 0; k < AURA_COMP_CHANNELS; ++k)
 		{
-			if (&s->cm == jdsp->compActive[k]) { isActive = 1; break; }
+			if (&s->cm == comp_active_load(jdsp, k)) { isActive = 1; break; }
 		}
 		if (isActive)
 			continue;
@@ -2135,13 +2145,13 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
                      char forceRefresh, const double *freq, const double *gains,
                      char cpy, char applyCurve)
 {
-	if (!jdsp->compActive[0])
+	if (!comp_active_load(jdsp, 0))
 		return -4;
 	const double deadline = comp_now_ms() + kCompSlotWaitMs;
 
 	for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
 	{
-		FFTCompander *active = jdsp->compActive[ch];
+		FFTCompander *active = comp_active_load(jdsp, ch);
 		if (!active)
 			return -4;
 		int slot = CompressorPickSlotWait(jdsp, deadline);
@@ -2178,11 +2188,11 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
 		cm->thresholdDb = thresholdDb;
 		cm->ratio = ratio;
 		cm->isMono = (ch > 0) ? 1 : 0;
-		/* 逐声道原子换指针（x86-64 对齐指针存即原子；RT 块首只读一次，
+		/* 逐声道原子换指针（P-085 acquire/release 发布；RT 块首只读一次，
 		 * 数据依赖保证后续字段读取不会重排到指针读取之前）。后续声道失败
 		 * 不回滚本声道发布，重试从当前活动快照继续。 */
-		FFTCompander *prev = jdsp->compActive[ch];
-		jdsp->compActive[ch] = cm;
+		FFTCompander *prev = comp_active_load(jdsp, ch);
+		comp_active_store(jdsp, ch, cm);
 		dst->retiredAt = 0;
 		const uint64_t q = jdsp->compProcCount; /* 换指针后读（与 B1-a/b 同序） */
 		if (prev != cm)
@@ -2214,8 +2224,8 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 	}
 	for (int i = 0; i < AURA_COMP_CHANNELS; ++i)
 	{
-		jdsp->compActive[i] = &jdsp->compSlots[i].cm;
-		jdsp->compActive[i]->isMono = (i > 0) ? 1 : 0;
+		comp_active_store(jdsp, i, &jdsp->compSlots[i].cm);
+		comp_active_load(jdsp, i)->isMono = (i > 0) ? 1 : 0;
 	}
 	jdsp->compProcCount = 0;
 	jdsp->compSwapProc = 0;
@@ -2229,7 +2239,7 @@ void CompressorDestructor(JamesDSPLib *jdsp)
 	for (int i = 0; i < AURA_COMP_SLOTS; ++i)
 		freeIerper(&jdsp->compSlots[i].cm.pch);
 	for (int i = 0; i < AURA_COMP_CHANNELS; ++i)
-		jdsp->compActive[i] = 0;
+		comp_active_store(jdsp, i, 0);
 }
 
 void CompressorEnable(JamesDSPLib *jdsp, char enable)
@@ -2243,7 +2253,7 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 		 * 未发布声道保持旧快照，下次 Enable / apply_comp 补上，绝不静默
 		 * 丢掉刷新语义。此前停用时，失败的刷新不得因本次 Enable 请求
 		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
-		FFTCompander *a = jdsp->compActive[0];
+		FFTCompander *a = comp_active_load(jdsp, 0);
 		if (a && CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity,
 		                          a->tfresolution, a->thresholdDb, a->ratio,
 		                          1, 0, 0, 0, 1) == 1)
@@ -2269,7 +2279,7 @@ void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int 
 	 * SetParam+SetGain 同一把锁内连续执行掩盖了该窗口，影子方案下必须让
 	 * 每次提交自洽（用携带的 freq2/gains2 重算，与 SetGain(cpy=0) 同式）。 */
 	/* [PATCHED-AuraDSP P-069] legacy 结构参数入口沿用活动快照的阈值/比率。 */
-	FFTCompander *a = jdsp->compActive[0];
+	FFTCompander *a = comp_active_load(jdsp, 0);
 	if (!a)
 		return;
 	CompressorCommit(jdsp, jdsp->fs, fgt_facT, granularity, tfresolution,
@@ -2280,7 +2290,7 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 {
 	/* B1-c：同上。以活动快照当前参数为基线（参数未变不触发 Init），
 	 * 只重算增益曲线（applyCurve=1）。 */
-	FFTCompander *a = jdsp->compActive[0];
+	FFTCompander *a = comp_active_load(jdsp, 0);
 	if (!a)
 		return;
 	CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity, a->tfresolution,
@@ -2412,7 +2422,7 @@ void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 	if (enabled)
 	{
 		/* 块首一次读取活动快照；控制侧换指针不影响本块后续样本 */
-		FFTCompander *cm = jdsp->compActive[0];
+		FFTCompander *cm = comp_active_load(jdsp, 0);
 		if (cm)
 		{
 			cm->isMono = 0;
@@ -2448,7 +2458,7 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 			memcpy(out, in, n * sizeof(float));
 		return;
 	}
-	FFTCompander *cm = jdsp->compActive[ch];
+	FFTCompander *cm = comp_active_load(jdsp, ch);
 	if (!cm)
 	{
 		if (in != out)
@@ -2541,7 +2551,7 @@ void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
 		if (out1 != in1) memcpy(out1, in1, n * sizeof(float));
 		return;
 	}
-	FFTCompander *cm = jdsp->compActive[ch0];
+	FFTCompander *cm = comp_active_load(jdsp, ch0);
 	if (!cm)
 	{
 		if (out0 != in0) memcpy(out0, in0, n * sizeof(float));
