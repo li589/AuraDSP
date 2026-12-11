@@ -16,11 +16,19 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
+import re
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
@@ -35,30 +43,40 @@ def find_sdk(explicit: str | None) -> str:
         explicit,
         os.environ.get("ANDROID_HOME"),
         os.environ.get("ANDROID_SDK_ROOT"),
-        r"D:\myPrograms\AndroidDevelop\Android-SDK",
     ):
         if cand and os.path.isdir(os.path.join(cand, "platforms")):
             return cand
     raise SystemExit("Android SDK not found; pass --sdk or set ANDROID_HOME")
 
 
+def _version_key(path: str):
+    """TLS-66：版本号数值排序（字典序下 android-9 > android-34）。"""
+    nums = [int(n) for n in re.findall(r"\d+", os.path.basename(
+        os.path.dirname(path)))]
+    return nums or [0]
+
+
 def pick_android_jar(sdk: str) -> str:
-    jars = sorted(glob.glob(os.path.join(sdk, "platforms", "android-*", "android.jar")))
+    jars = glob.glob(os.path.join(sdk, "platforms", "android-*", "android.jar"))
     if not jars:
         raise SystemExit(f"no android.jar under {sdk}/platforms")
-    return jars[-1]
+    return max(jars, key=_version_key)
 
 
 def pick_d8(sdk: str) -> str:
-    bats = sorted(glob.glob(os.path.join(sdk, "build-tools", "*", "d8.bat")))
-    if not bats:
-        raise SystemExit(f"no d8.bat under {sdk}/build-tools")
-    return bats[-1]
+    # TLS-66：d8 按平台选可执行名（Windows d8.bat / POSIX d8）
+    name = "d8.bat" if os.name == "nt" else "d8"
+    cands = glob.glob(os.path.join(sdk, "build-tools", "*", name))
+    if not cands:
+        raise SystemExit(f"no {name} under {sdk}/build-tools")
+    return max(cands, key=_version_key)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sdk")
+    ap.add_argument("--check", action="store_true",
+                    help="重建到临时目录并与入库 dex 比对哈希，漂移退出 1")
     args = ap.parse_args()
     sdk = find_sdk(args.sdk)
     android_jar = pick_android_jar(sdk)
@@ -67,7 +85,8 @@ def main() -> int:
     if not javac:
         raise SystemExit("javac not found on PATH")
 
-    sources = glob.glob(os.path.join(SRC, "com", "auradsp", "watch", "*.java"))
+    sources = sorted(glob.glob(
+        os.path.join(SRC, "com", "auradsp", "watch", "*.java")))
     if not sources:
         raise SystemExit(f"no daemon sources under {SRC}")
 
@@ -88,13 +107,22 @@ def main() -> int:
             [jar_tool, "cf", classes_jar, "-C", classes, "."],
             check=True,
         )
-        subprocess.run(
-            ["cmd", "/c", d8, "--min-api", MIN_API, "--output", tmp, classes_jar],
-            check=True,
-        )
+        d8_cmd = (["cmd", "/c", d8] if os.name == "nt" else [d8]) + [
+            "--min-api", MIN_API, "--output", tmp, classes_jar]
+        subprocess.run(d8_cmd, check=True)
         dex = os.path.join(tmp, "classes.dex")
         if not os.path.exists(dex):
             raise SystemExit("d8 produced no classes.dex")
+        if args.check:
+            # TLS-66：产物新鲜度门——Java 源改了忘重跑在此判红
+            def _sha(path):
+                return hashlib.sha256(open(path, "rb").read()).hexdigest()
+            if not os.path.isfile(ASSET) or _sha(dex) != _sha(ASSET):
+                print("watch_daemon.dex 与源码不一致，请重跑 "
+                      "tools/bin/build_watch_dex.py")
+                return 1
+            print("watch_daemon.dex 新鲜度 OK")
+            return 0
         os.makedirs(ASSET_DIR, exist_ok=True)
         shutil.copyfile(dex, ASSET)
         size = os.path.getsize(ASSET)

@@ -93,6 +93,11 @@ STRING_SLOTS = (
 HEADER_BYTES = 64
 MASK_BYTES = 64
 MAPPING_BYTES = 32768
+# v3 尾段：分端点声道覆写表（TLS-53：提为常量，layout 断言与
+# gen_c/gen_dart 共用，不再散落 8*24 魔数）
+EP_OVERRIDE_COUNT = 8
+EP_OVERRIDE_ENTRY_BYTES = 24
+EP_OVERRIDE_BYTES = EP_OVERRIDE_COUNT * EP_OVERRIDE_ENTRY_BYTES
 
 
 def sha16(path):
@@ -308,13 +313,21 @@ def layout(params):
         slot_offs.append(p)
         p += cap
     total = p
-    assert total <= MAPPING_BYTES, f'block {total} exceeds mapping {MAPPING_BYTES}'
+    # TLS-53：mask 位宽与 v3 尾段纳入断言——参数追加到临界点时
+    # 先越界的是 mask（位写入 values 区）或 USED 超映射，
+    # 生成器不得产出「合法」的越界布局。
+    mask_bits = MASK_BYTES * 8
+    assert len(params) + len(STRING_SLOTS) <= mask_bits, \
+        f'mask overflow: {len(params)} params + {len(STRING_SLOTS)} ' \
+        f'string slots > {mask_bits} bits'
+    assert total + EP_OVERRIDE_BYTES <= MAPPING_BYTES, \
+        f'block {total}+tail {EP_OVERRIDE_BYTES} exceeds mapping {MAPPING_BYTES}'
     return values_off, strings_off, slot_offs, total
 
 
 def gen_c(params, values_off, strings_off, slot_offs, total, digest,
           priority_indices, dependent_counts, dependent_indices):
-    total3 = total + 8 * 24  # v3 覆写表尾段
+    total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
     ids = ',\n    '.join(f'"{pid}"' for pid, _ in params)
     types = ', '.join(str(t) for _, t in params)
     priority = ', '.join(str(i) for i in priority_indices)
@@ -373,14 +386,14 @@ static const unsigned int kApoStrSlotOffsets[APO_STR_SLOT_COUNT] = {{ {str_offs}
 // v3 尾段：分端点声道覆写表（条目布局见 ApoShared.h
 // ApoEndpointOverride；flags bit0=mode 有效 bit1=fill 有效）。
 #define APO_EP_OVERRIDE_OFFSET {total}
-#define APO_EP_OVERRIDE_COUNT 8
-#define APO_EP_OVERRIDE_ENTRY_BYTES 24
+#define APO_EP_OVERRIDE_COUNT {EP_OVERRIDE_COUNT}
+#define APO_EP_OVERRIDE_ENTRY_BYTES {EP_OVERRIDE_ENTRY_BYTES}
 """
 
 
 def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
              priority_indices, dependent_counts, dependent_indices):
-    total3 = total + 8 * 24  # v3 覆写表尾段
+    total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
     entries = ',\n  '.join(f"'{pid}': {i}" for i, (pid, _) in enumerate(params))
     types = ', '.join(str(t) for _, t in params)
     priority = ', '.join(str(i) for i in priority_indices)

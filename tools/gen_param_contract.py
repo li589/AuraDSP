@@ -25,6 +25,12 @@ import os
 import re
 import sys
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE_DIR = os.path.join(ROOT, 'engine')
 PARAM_TABLE = os.path.join(ENGINE_DIR, 'engine_param_table.h')
@@ -62,7 +68,8 @@ def parse_param_table():
     pat = re.compile(
         r'PARAM_(FLOAT|INT|BOOL|CUSTOM_SET_STANDARD_GET|CUSTOM|CUSTOM_SET_ONLY|CUSTOM_GET_ONLY)'
         r'\(\s*"([^"]+)"\s*(?:,\s*([A-Za-z0-9_]+)(?:\[(\d+)\])?)?'
-        r'(?:\s*,\s*(-?[\d.]+f?))?(?:\s*,\s*(-?[\d.]+f?))?')
+        r'(?:\s*,\s*(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?f?))?'
+        r'(?:\s*,\s*(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?f?))?')
     rows = []
     member_kinds = {'FLOAT', 'INT', 'BOOL', 'CUSTOM_SET_STANDARD_GET'}
     for m in pat.finditer(body):
@@ -101,31 +108,54 @@ def parse_create_overrides():
     consts = {}   # name -> [elements]
     for m in re.finditer(
             r'const\s+(?:float|int)\s+(\w+)\[(\d+)\]\s*=\s*\{([^}]*)\}', body):
-        consts[m.group(1)] = [v.strip() for v in m.group(3).split(',')]
+        consts[m.group(1)] = [v.strip() for v in m.group(3).split(',')
+                              if v.strip()]  # 尾逗号空元素过滤
 
     out = {}
     loop_n = None
+    loop_depth = None
+    depth = 0
     for line in body.split('\n'):
         fm = re.search(r'for\s*\(.*;\s*\w+\s*<\s*(\d+)\s*;', line)
         if fm:
             loop_n = int(fm.group(1))
-        sm = re.search(r'h->p\.([A-Za-z0-9_]+)\[i\]\.store\(([^)]+)\)', line)
+            loop_depth = depth + line.count('{') - line.count('}')
+        depth += line.count('{') - line.count('}')
+        if loop_depth is not None and depth < loop_depth:
+            # TLS-55：离开 for 作用域即清零，后续无循环 store
+            # 不再借用上一个 for 的次数展开
+            loop_n = None
+            loop_depth = None
+        # TLS-55：store 表达式允许一层嵌套括号；loop_n 按 for
+        # 作用域（大括号深度）生效，离开作用域清零。
+        sm = re.search(
+            r'h->p\.([A-Za-z0-9_]+)\[i\]\.store\(((?:[^()]|\([^()]*\))+)\)',
+            line)
         if sm:
             member, expr = sm.group(1), sm.group(2).strip()
             am = re.fullmatch(r'([A-Za-z0-9_]+)\[i\]', expr)
             if am and am.group(1) in consts:
                 out[member] = list(consts[am.group(1)])
             else:
-                # 循环内标量：按循环次数展开
                 n = loop_n if loop_n else 1
                 out[member] = [expr] * n
     return out
 
 
 def parse_create_scalar_overrides():
-    """→ {member: value}（create 中标量 store，如 input_ch_gain=1.0 —— 但它是
-    数组，逐元素同值，在 array 逻辑中已含；这里仅兜底未来的标量覆盖）。"""
-    return {}
+    """→ {member: expr}（create 中 h->p.<标量>.store(expr) 覆盖，
+    TLS-55：旧实现恒返回 {} 的死代码，标量覆盖无人处理且无警告；
+    现真实解析，main 里覆盖 struct 默认）。"""
+    src = open(CREATE_CPP, encoding='utf-8').read()
+    start = src.index('auradsp_handle auradsp_create')
+    end = src.index('\n}', start)
+    body = src[start:end]
+    out = {}
+    for m in re.finditer(
+            r'h->p\.([A-Za-z0-9_]+)\.store\(((?:[^()]|\([^()]*\))+)\)',
+            body):
+        out[m.group(1)] = m.group(2).strip()
+    return out
 
 
 def fmt_cpp_default(cpp_type, lit):
@@ -149,11 +179,7 @@ def main():
     overrides = parse_create_overrides()
     fingerprint = ':'.join(sha16(p) for p in (PARAM_TABLE, INTERNAL, CREATE_CPP))
 
-    # 数组 member（如 comp_freq[7]）逐元素默认：create 覆盖优先，否则 0
-    array_defaults = {}
-    for member, (cpp_type, _d) in struct.items():
-        pass  # struct 里数组成员 default=None，由 override 提供
-
+    scalar_overrides = parse_create_scalar_overrides()
     problems = []
     default_rows = []     # (id, member, cppDefault_str)
     custom_only = []      # 无 member 的 id
@@ -165,6 +191,10 @@ def main():
         if pid in seen_ids:
             problems.append(f'重复 id: {pid}')
         seen_ids.add(pid)
+        if kind in ('FLOAT', 'INT') and rng is None:
+            # TLS-55：FLOAT/INT 必须有 range，解析不到即报错，
+            # 不再静默缺席让 Part F 少一行不自知
+            problems.append(f'{pid}: {kind} 参数 range 解析失败/缺失')
         if rng is not None:
             range_rows.append((pid, rng[0], rng[1]))
         if member is None:
@@ -174,6 +204,8 @@ def main():
             problems.append(f'{pid}: member {member} 不在 struct Params')
             continue
         cpp_type, sdef = struct[member]
+        if member in scalar_overrides:
+            sdef = scalar_overrides[member]
         if sdef is not None:
             default_rows.append((pid, member, fmt_cpp_default(cpp_type, sdef)))
         else:
@@ -255,10 +287,27 @@ def main():
                      ('create', CREATE_CPP)))
     lines.append("const String kContractLineCounts = '%s';" % line_sentinel)
     lines.append('')
+    lines.append('/// 三源内容指纹（sha256[:16] 拼接，CRLF 归一）。')
+    lines.append('/// TLS-50：同行内容变更（改默认值/range 不增删行）行数哨兵')
+    lines.append('/// 失明，指纹入产物后 --check 与再生 diff 都能抓住。')
+    lines.append("const String kContractFingerprint = '%s';" % fingerprint)
+    lines.append('')
 
+    rendered = '\n'.join(lines) + '\n'
+    if '--check' in sys.argv:
+        try:
+            current = open(OUT, encoding='utf-8').read()
+        except OSError:
+            current = None
+        if current != rendered:
+            print('fixture 与引擎源码不一致，请重跑 '
+                  'tools/gen_param_contract.py 再生')
+            sys.exit(1)
+        print('fixture 新鲜度 OK（指纹 %s）' % fingerprint)
+        return
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\n'.join(lines) + '\n')
+        f.write(rendered)
     print(f'OK: {len(default_rows)} default rows + {len(custom_only)} custom-only '
           f'+ {len(DYNAMIC_IDS)} dynamic = {len(default_rows)+len(custom_only)} table ids '
           f'(unique {len(seen_ids)}); {len(range_rows)} range rows')

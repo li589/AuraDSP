@@ -7,8 +7,17 @@
   3. `../x`：已搬迁文件 -> 加一层 `../../x`；root 文件不动（../AGENT.md 等合法）
 http/#/mailto 原样保留。
 """
+import argparse
 import os
 import re
+import sys
+import urllib.parse
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOCS = os.path.join(ROOT, 'docs')
@@ -49,12 +58,18 @@ MOVED = {
 link_re = re.compile(r'\]\(([^)]+)\)')
 
 
-def fix_file(path):
-    with open(path, encoding='utf-8', errors='replace') as f:
-        text = f.read()
+def fix_file(path, dry_run=False):
+    # TLS-65：严格 UTF-8 解码，失败跳过报错（旧 errors='replace'
+    # 会把非 UTF-8 字节以替换字符整文件回写、永久损坏）
+    try:
+        with open(path, encoding='utf-8', newline='') as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f'  SKIP {os.path.relpath(path, ROOT)}: {exc}',
+              file=sys.stderr)
+        return 0
     rel = os.path.relpath(path, DOCS).replace('\\', '/')
     curdir = os.path.dirname(rel)  # '' = docs 根
-    moved = curdir != ''
     changed = 0
 
     def repl(mo):
@@ -62,20 +77,18 @@ def fix_file(path):
         target = mo.group(1)
         if target.startswith(('http://', 'https://', '#', 'mailto:')):
             return mo.group(0)
-        if not target.endswith('.md'):
+        # TLS-65：锚点/title 分离后判定 .md，URL 编码名解码查表
+        m = re.match(r'^(\S+?\.md)(#[^\s)]*)?(\s+"[^"]*")?$', target)
+        if not m:
             return mo.group(0)
-        # 先剥掉全部前导 ../（自愈之前跑坏的 ../../），再按当前位置重算
-        stripped = target
-        while stripped.startswith('../'):
-            stripped = stripped[3:]
-        # 先剥掉全部前导 ../（自愈之前跑坏的 ../../），再逐级试存在性
-        stripped = target
+        raw_path, anchor, title = m.group(1), m.group(2) or '', m.group(3) or ''
+        decoded = urllib.parse.unquote(raw_path)
+        stripped = decoded
         while stripped.startswith('../'):
             stripped = stripped[3:]
         base = os.path.basename(stripped)
         cands = []
         if base in MOVED:
-            # 搬迁文件：语义位置优先（存在性可能被旧残留误导）
             dest = MOVED[base]
             if curdir == '':
                 cands.append(f'{dest}/{base}')
@@ -83,33 +96,46 @@ def fix_file(path):
                 cands.append(base)
             else:
                 cands.append(f'../{dest}/{base}')
-        # 存在性级联：原样 -> 上跳一级 -> 上跳两级
         cands.extend([stripped, f'../{stripped}', f'../../{stripped}'])
         here = os.path.join(DOCS, curdir) if curdir else DOCS
         for cand in cands:
             if os.path.exists(os.path.normpath(os.path.join(here, cand))):
-                if cand != target:
+                if cand != decoded:
                     changed += 1
-                    return f']({cand})'
+                    out = urllib.parse.quote(cand) \
+                        if '%' in raw_path else cand
+                    return f']({out}{anchor}{title})'
                 return mo.group(0)
-        return mo.group(0)  # 都不存在：不动（可能是外部/待补）
+        return mo.group(0)
 
     new_text = link_re.sub(repl, text)
-    if changed:
-        with open(path, 'w', encoding='utf-8') as f:
+    if changed and not dry_run:
+        # newline='' 原样写回，不翻转行尾
+        with open(path, 'w', encoding='utf-8', newline='') as f:
             f.write(new_text)
     return changed
 
 
-total = 0
-files = []
-for dp, _, fl in os.walk(DOCS):
-    for fn in fl:
-        if fn.endswith('.md'):
-            files.append(os.path.join(dp, fn))
-for p in sorted(files):
-    c = fix_file(p)
-    if c:
-        print(f'  {os.path.relpath(p, ROOT)}: {c}')
-        total += c
-print(f'total fixed: {total}')
+def main():
+    ap = argparse.ArgumentParser(
+        description="docs 跨文档相对链接修复（映射表驱动，幂等）")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="只报告不写文件")
+    args = ap.parse_args()
+    total = 0
+    files = []
+    for dp, _, fl in os.walk(DOCS):
+        for fn in fl:
+            if fn.endswith('.md'):
+                files.append(os.path.join(dp, fn))
+    for p in sorted(files):
+        c = fix_file(p, dry_run=args.dry_run)
+        if c:
+            print(f'  {os.path.relpath(p, ROOT)}: {c}')
+            total += c
+    print(f'total fixed: {total}' + (' (dry-run)' if args.dry_run else ''))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

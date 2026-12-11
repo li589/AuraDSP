@@ -3,6 +3,12 @@
 输出：扫描统计 + 结构化数据，供汇报文档使用。"""
 import os, re, json, sys
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 # 仓库根 = 本文件的 tools/bin/ 上两级（2026-10-19 归位，不再写死绝对路径）
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ENGINE = os.path.join(ROOT, "engine")
@@ -11,9 +17,17 @@ ARCHIVE = os.path.join(ROOT, "tools", "archive")  # 扫描缓存落这里（tool
 # ---------------------------------------------------------------------------
 # 1. 解析参数表 kEngineParamTable（id / type / member / min / max）
 # ---------------------------------------------------------------------------
+_NUM = r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?f?"
+_PARAM_RE = re.compile(
+    r"(PARAM_\w+)\(\s*\"([^\"]+)\"\s*"
+    r"(?:,\s*([A-Za-z0-9_]+)(?:\[\d+\])?)?"
+    r"(?:\s*,\s*(" + _NUM + r"))?(?:\s*,\s*(" + _NUM + r"))?")
+
+
 def parse_param_table(path):
+    """TLS-57：范围锚定 member 之后两个数值（旧实现取行内前两个
+    数字，id/member 含数字的行范围全错位）。"""
     txt = open(path, encoding="utf-8", errors="replace").read()
-    # 截到表结束（}; 之后是 find_param_desc）
     m = re.search(r"static const EngineParamDesc kEngineParamTable\[\] = \{(.*?)\n\};", txt, re.S)
     body = m.group(1) if m else ""
     rows = []
@@ -21,17 +35,15 @@ def parse_param_table(path):
         line = line.strip()
         if not line.startswith("PARAM_"):
             continue
-        mm = re.match(r"(PARAM_\w+)\(\s*\"([^\"]+)\"", line)
+        mm = _PARAM_RE.match(line)
         if not mm:
             continue
-        macro, idv = mm.group(1), mm.group(2)
-        nums = re.findall(r"(-?\d+\.?\d*[f]?)", line)
+        macro, idv, _member, lo, hi = mm.groups()
         if macro in ("PARAM_FLOAT", "PARAM_INT"):
-            # id, member, min, max, hook
-            minv, maxv = nums[0], nums[1]
+            minv, maxv = (lo or "0").rstrip("f"), (hi or "0").rstrip("f")
         elif macro == "PARAM_BOOL":
             minv, maxv = "0", "1"
-        else:  # CUSTOM 系列：无范围
+        else:
             minv, maxv = "0", "0"
         rows.append({"id": idv, "macro": macro, "min": minv, "max": maxv})
     return rows
@@ -80,12 +92,16 @@ def parse_reverb(path):
 # 4. kLat 延迟常数
 # ---------------------------------------------------------------------------
 def parse_klat(path):
+    """TLS-57：LatencyItem 现行三元组 {tier, frames, ms}（旧正则
+    按两元组写，恒返回空表，报告延迟节静默消失）。"""
     txt = open(path, encoding="utf-8", errors="replace").read()
     out = []
     for line in txt.splitlines():
-        m = re.search(r"(kLat\w+)\s*\{\s*(\d+),\s*([\d.]+)f?\s*\}", line)
+        m = re.search(
+            r"(kLat\w+)\s*\{\s*(\d+),\s*(\d+),\s*([\d.]+)f?\s*\}",
+            line)
         if m:
-            out.append((m.group(1), m.group(2), m.group(3)))
+            out.append((m.group(1), m.group(2), m.group(3), m.group(4)))
     return out
 
 # ---------------------------------------------------------------------------
@@ -107,7 +123,8 @@ def scan_strings():
                 top = os.path.relpath(root, ENGINE).split(os.sep)[0] or "."
                 try:
                     data = open(fp, encoding="utf-8", errors="replace").read()
-                except:
+                except OSError as exc:
+                    print(f"警告: 读取失败 {fp}: {exc}", file=sys.stderr)
                     continue
                 strs = STRING_RE.findall(data)
                 n = len(strs)
@@ -118,8 +135,7 @@ def scan_strings():
                     if ERROR_RE.search(s) and len(s) < 160:
                         error_strings.append((fp, s))
                     if re.search(r'\bv?\d+\.\d+\.\d+\b', s) or 'version' in low or 'build' in low:
-                        if len(version_strings) < 40:
-                            version_strings.append((fp, s))
+                        version_strings.append((fp, s))
     return buckets, error_strings, version_strings, all_count
 
 # ---------------------------------------------------------------------------
@@ -130,19 +146,7 @@ if __name__ == "__main__":
     klat = parse_klat(os.path.join(ENGINE, "engine_internal.h"))
     buckets, errors, versions, total = scan_strings()
 
-    # 统计：id 重复 member 映射（channels vs channel_mask）
-    member_to_ids = {}
-    for r in table:
-        member_to_ids.setdefault(r["macro"] and r["id"], r)
-    id_to_member = {}
-    dup_ids = {}
-    for r in table:
-        pass
-    # 真正重复：相同 member 被多个 id 引用
-    mem_map = {}
-    for r in table:
-        mem = re.search(r'"[^"]+",\s*(\w+)', "")  # placeholder
-    # 从原行无法得 member 这里直接重解析：
+    # 真正重复：相同 member 被多个 id 引用（重解析原行取 member）
     txt = open(os.path.join(ENGINE,"engine_param_table.h"), encoding="utf-8", errors="replace").read()
     mblock = re.search(r"kEngineParamTable\[\] = \{(.*?)\n\};", txt, re.S).group(1)
     mem_seen = {}
@@ -171,18 +175,18 @@ if __name__ == "__main__":
 
     print("\n===== kLat 延迟常数 =====")
     for k in klat:
-        print(f"  {k[0]}: stages={k[1]} ms={k[2]}")
+        print(f"  {k[0]}: tier={k[1]} frames={k[2]} ms={k[3]}")
 
     print("\n===== 字符串字面量分布 =====")
     print(f"总字面量: {total}")
     for k,v in sorted(buckets.items(), key=lambda x:-x[1]):
         print(f"  {k}: {v}")
-    print(f"\n疑似错误/状态字符串: {len(errors)}")
-    for fp,s in errors[:60]:
+    print(f"\n疑似错误/状态字符串: {len(errors)}（全量列出）")
+    for fp,s in errors:
         print(f"  [{os.path.relpath(fp, ENGINE)}] {s}")
 
-    print("\n===== 版本/构建相关字符串（样本） =====")
-    for fp,s in versions[:20]:
+    print(f"\n===== 版本/构建相关字符串: {len(versions)}（全量列出） =====")
+    for fp,s in versions:
         print(f"  [{os.path.relpath(fp, ENGINE)}] {s}")
 
     # 写出 JSON 供后续
@@ -190,5 +194,7 @@ if __name__ == "__main__":
            "klat": klat, "buckets": buckets, "total": total,
            "dup_members": dup_members, "errors": errors, "versions": versions}
     os.makedirs(ARCHIVE, exist_ok=True)
-    json.dump(out, open(os.path.join(ARCHIVE, "_scan_cache.json"), "w"), ensure_ascii=False, indent=1)
+    with open(os.path.join(ARCHIVE, "_scan_cache.json"), "w",
+              encoding="utf-8", newline="\n") as fh:
+        json.dump(out, fh, ensure_ascii=False, indent=1)
     print(f"\n[cache] 已写入 {os.path.join(ARCHIVE, '_scan_cache.json')}")

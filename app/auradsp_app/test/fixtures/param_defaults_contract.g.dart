@@ -450,3 +450,8 @@ const List<ParamRangeRow> kEngineRangeRows = [
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
 const String kContractLineCounts = 'param_table:1614;internal:1134;create:875';
 
+/// 三源内容指纹（sha256[:16] 拼接，CRLF 归一）。
+/// TLS-50：同行内容变更（改默认值/range 不增删行）行数哨兵
+/// 失明，指纹入产物后 --check 与再生 diff 都能抓住。
+const String kContractFingerprint = '6ecc88bb223804e1:4512c438f70017cc:451c054e8a07d400';
+

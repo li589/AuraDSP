@@ -35,6 +35,12 @@ import os
 import subprocess
 import sys
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BINARY_EXTS = (".irs", ".vdc")
 KEEP_TRACKED = ("assets/manifest.json", "assets/README.md")
@@ -59,18 +65,35 @@ def is_binary_resource(path):
 
 
 def scan_index_and_trees():
-    """Return (index_bad, tree_bad, branches) for .irs/.vdc paths."""
+    """Return (index_bad, tree_bad, refs_checked).
+
+    TLS-64：枚举源以 HEAD 树 + 索引为准（CI detached HEAD 无本地
+    分支时旧实现两断言真空通过）；本地有分支时附加各分支树。
+    A1 索引查全仓（不只 assets），只查一次不按分支重复记账。"""
     index_bad = []
-    tree_bad = []
-    branches = git("for-each-ref", "--format=%(refname:short)", "refs/heads").decode().split()
+    for path in git("ls-files", "-z").decode(
+            "utf-8", "surrogateescape").split("\x00"):
+        if path and is_binary_resource(path):
+            index_bad.append(("(index)", path))
+    refs = []
+    # HEAD 恒查（CI 语义）；本地分支附加
+    try:
+        git("rev-parse", "--verify", "HEAD")
+        refs.append("HEAD")
+    except subprocess.CalledProcessError:
+        pass
+    branches = git("for-each-ref", "--format=%(refname:short)",
+                   "refs/heads").decode().split()
     for br in branches:
-        for path in git("ls-tree", "-r", "-z", "--name-only", br).decode("utf-8", "surrogateescape").split("\x00"):
+        if br not in refs:
+            refs.append(br)
+    tree_bad = []
+    for ref in refs:
+        for path in git("ls-tree", "-r", "-z", "--name-only", ref).decode(
+                "utf-8", "surrogateescape").split("\x00"):
             if path and is_binary_resource(path):
-                tree_bad.append((br, path))
-        for path in git("ls-files", "-z", "--", "assets").decode("utf-8", "surrogateescape").split("\x00"):
-            if path and is_binary_resource(path):
-                index_bad.append((br, path))
-    return index_bad, tree_bad, branches
+                tree_bad.append((ref, path))
+    return index_bad, tree_bad, refs
 
 
 def main():
@@ -78,15 +101,19 @@ def main():
     print("  D-2 assets_untracked_scan  (.irs/.vdc 不得回到 git)")
     print("=" * 72)
 
-    index_bad, tree_bad, branches = scan_index_and_trees()
+    index_bad, tree_bad, refs = scan_index_and_trees()
 
-    # A1 索引层
-    record("A1 索引中无 .irs/.vdc（%d 个本地分支）" % len(branches),
+    # A0 枚举源非空：无 HEAD 无分支时断言失败而非真空通过
+    record("A0 枚举源非空（HEAD/分支）", bool(refs),
+           "" if refs else "无 HEAD 且无本地分支，无法判定")
+    # A1 索引层（全仓）
+    record("A1 索引中无 .irs/.vdc（全仓）",
            not index_bad,
            ("违规 %d 条，例：%s" % (len(index_bad), index_bad[:3])) if index_bad else "")
 
-    # A2 树层
-    record("A2 分支 HEAD 树中无 .irs/.vdc", not tree_bad,
+    # A2 树层（HEAD + 本地分支）
+    record("A2 HEAD/分支树中无 .irs/.vdc（%d 个 ref）" % len(refs),
+           bool(refs) and not tree_bad,
            ("违规 %d 条，例：%s" % (len(tree_bad), tree_bad[:3])) if tree_bad else "")
 
     # A3 忽略规则
