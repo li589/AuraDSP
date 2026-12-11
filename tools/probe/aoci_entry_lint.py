@@ -3,6 +3,14 @@
 import re
 import sys
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 LIMITS = {
     "R": {1: 200, 5: 360, 8: 360, 9: 360},   # 字/项上限（统一按最严档展示）
     "A": {1: 400, 5: 400, 8: 400, 9: 400},

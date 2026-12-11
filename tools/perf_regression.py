@@ -9,6 +9,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 
 def main() -> int:
     target = Path(__file__).resolve().parent / "windows" / "perf_regression.py"

@@ -44,6 +44,14 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_NAME = "build-info.txt"
 

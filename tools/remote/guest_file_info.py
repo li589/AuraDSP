@@ -11,6 +11,14 @@ import hashlib
 import os
 import sys
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 
 CHUNK_BYTES = 1024 * 1024
 

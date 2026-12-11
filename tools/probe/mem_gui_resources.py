@@ -7,6 +7,14 @@ import ctypes.wintypes as w
 import collections
 import sys
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 gdi32 = ctypes.WinDLL('gdi32', use_last_error=True)
 user32 = ctypes.WinDLL('user32', use_last_error=True)

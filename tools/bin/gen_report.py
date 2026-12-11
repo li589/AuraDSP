@@ -8,6 +8,14 @@
 import os, re, json, sys, subprocess
 from collections import Counter, defaultdict
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 # 仓库根 = 本文件的 tools/bin/ 上两级（2026-10-19 归位，不再写死绝对路径）
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ENGINE = os.path.join(ROOT, "engine")

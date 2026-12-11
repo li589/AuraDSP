@@ -16,6 +16,14 @@ import time
 
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
+
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))), "test"))
 from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
 DLL = _elp()

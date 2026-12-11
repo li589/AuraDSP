@@ -15,6 +15,14 @@ import os
 import sys
 from collections import Counter
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 DEFAULT = os.path.join(os.environ.get('TEMP', os.path.expanduser('~')),
                        'auradsp_debug_trace.jsonl')
 

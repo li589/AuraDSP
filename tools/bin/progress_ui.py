@@ -58,6 +58,14 @@ import sys
 import threading
 import time
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 _DONE_OK_LINGER_MS = 4000
 _DONE_FAIL_LINGER_MS = 15000
 _EOF_LINGER_MS = 2500
