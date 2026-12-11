@@ -671,6 +671,26 @@ def test_installer_dir_stamp() -> None:
                 check("INS-26 向导哈希变化拒绝", True)
 
 
+def test_install_vaio_contract() -> None:
+    """INS-29/39：ps1 静态契约（VM 无 Windows，待集成验证）。"""
+    print("== install_vaio.ps1 契约 (INS-29/39) ==")
+    ps1 = (_INSTALLER / "windows" / "custom_installer" / "driver"
+           / "install_vaio.ps1").read_bytes().decode("utf-8-sig")
+    install = ps1.split("if ($Action -eq 'install')", 1)[1] \
+                 .split("if ($Action -eq 'uninstall')", 1)[0]
+    check("INS-29 install 先删旧 DriverStore 包再 add-driver",
+          "Remove-StagedVaioPackages" in install
+          and install.index("Remove-StagedVaioPackages")
+          < install.index("/add-driver"))
+    check("INS-39 PnP 枚举只看 PresentOnly", "-PresentOnly" in ps1)
+    check("INS-39 bcdedit 退出码被检查",
+          "Get-TestSigning" in ps1 and "$LASTEXITCODE" in
+          ps1.split("function Get-TestSigning", 1)[1].split("function", 1)[0])
+    check("INS-39 devcon 判读不只靠英文成功串",
+          "$devsNow.Count -gt 0" in install
+          and "devconCode -eq 1" in install)
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -679,7 +699,8 @@ def main() -> int:
                test_release_sign_forwarding,
                test_signer_thumbprint_failures,
                test_driver_signature_gate, test_signing_policy,
-               test_installer_dir_stamp):
+               test_installer_dir_stamp,
+               test_install_vaio_contract):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")
