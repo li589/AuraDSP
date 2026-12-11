@@ -2,6 +2,12 @@
 import ctypes
 import ctypes.wintypes as w
 import sys
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 import json
 import os
 
@@ -59,14 +65,17 @@ def measure(pid):
             r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                    ctypes.byref(v), ctypes.sizeof(v))
             if not r or v.RegionSize == 0:
-                addr += 0x10000
-                continue
+                break  # TLS-137: query failed; do not crawl on
+
             if (v.State == MEM_COMMIT and v.Type == MEM_PRIVATE
                     and v.Protect == PAGE_READWRITE
                     and v.RegionSize >= 20 * 1048576):
                 big_n += 1
                 big_mb += v.RegionSize
-            addr = v.BaseAddress + v.RegionSize
+            _next = v.BaseAddress + v.RegionSize
+            if _next <= addr:
+                break  # TLS-137: non-monotonic address
+            addr = _next
         return {
             'ws_mb': m.WorkingSetSize / 1048576,
             'peak_mb': m.PeakWorkingSetSize / 1048576,

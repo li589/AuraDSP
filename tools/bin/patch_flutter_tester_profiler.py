@@ -56,6 +56,12 @@ import shutil
 import subprocess
 import sys
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 NEEDLE = "if (debuggingOptions.enableDartProfiling) '--enable-dart-profiling',"
 MARK = "AURADSP-PATCH-B13-191069"
 REPLACEMENT = (
@@ -127,13 +133,20 @@ def force_rebuild(sdk):
 
 
 def rebuild(sdk):
+    # TLS-36：查退出码，失败向上传播（旧实现返回值被忽略）
     try:
-        subprocess.run([os.path.join(sdk, "bin", "flutter.bat"), "--version"],
-                       capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=900)
+        proc = subprocess.run(
+            [os.path.join(sdk, "bin", "flutter.bat"), "--version"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=900)
+        if proc.returncode != 0:
+            print(f"[ERROR] flutter 工具重建失败 rc={proc.returncode}: "
+                  f"{(proc.stderr or proc.stdout or '')[-400:]}",
+                  file=sys.stderr)
+            return False
         return True
     except Exception as exc:
-        print(f"[WARN] 触发重建失败: {exc}", file=sys.stderr)
+        print(f"[ERROR] 触发重建失败: {exc}", file=sys.stderr)
         return False
 
 
@@ -152,6 +165,16 @@ def verify(sdk):
     except Exception as exc:
         return None, f"验证跑批失败: {exc}"
     out = (proc.stdout or "") + (proc.stderr or "")
+    # TLS-36：必须确认 tester 真启动且跑批成功——旧实现不查
+    # returncode，tester 根本没起来也报「参数已消失」假绿。
+    launched = ("flutter_tester" in out
+                or "All tests passed" in out
+                or re.search(r"\+\d+.*:.*test/", out) is not None)
+    if proc.returncode != 0:
+        return False, (f"验证失败：flutter test 退出码 {proc.returncode}，"
+                       f"输出尾部: {out[-300:]}")
+    if not launched:
+        return False, "验证失败：输出中无 tester 启动痕迹，无法确认参数已摘除"
     has = "--enable-dart-profiling" in out
     return (not has), ("验证通过：tester 启动参数已无 --enable-dart-profiling"
                        if not has else "验证失败：参数仍在 tester 启动参数里")
@@ -189,7 +212,9 @@ def main():
                 print(f"[RST ] 已还原 {rel}")
         removed = force_rebuild(sdk)
         print(f"[RST ] 已删除快照 {removed}（下次 flutter 调用会自动重建）")
-        rebuild(sdk)
+        if not rebuild(sdk):
+            print("[RST ] 还原后重建失败", file=sys.stderr)
+            return 1
         print("[RST ] 还原完成")
         return 0
 
@@ -224,14 +249,23 @@ def main():
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write("".join(out_lines))
             print(f"[PATCH] {rel}")
+        # TLS-36：半打补丁即失败且保留快照/备份——旧实现只打上
+        # 1/2 个文件也删快照返回 0，量测在错误前提下进行。
+        patched_now, _ = state(sdk)
+        if patched_now != len(TARGETS):
+            print(f"[ERROR] 补丁不完整：{patched_now}/{len(TARGETS)} 个文件"
+                  f"已打，快照未删、备份保留，请检查上方 WARN",
+                  file=sys.stderr)
+            return 1
         removed = force_rebuild(sdk)
         print(f"[PATCH] 已删除快照 {removed}，正在重建 flutter 工具……")
-        rebuild(sdk)
+        if not rebuild(sdk):
+            return 1
 
     if not args.no_verify:
         ok, msg = verify(sdk)
         print(f"[VERIFY] {msg}")
-        if ok is False:
+        if ok is not True:  # 验证不了同样不报成功
             return 1
     print("[DONE ] 完成。A5 升到 Flutter 3.50.3 后应退役本补丁（上游已修 #191069）。")
     return 0

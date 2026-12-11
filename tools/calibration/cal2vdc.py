@@ -34,6 +34,12 @@ import os
 import re
 import sys
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 try:
     import numpy as np
     from scipy.optimize import least_squares
@@ -300,28 +306,53 @@ def build_vdc_text(params):
 
 # ---------------------------------------------------------------- 回读校验
 
-def parse_vdc(path):
-    """按引擎 DDCParser 的语义解析 VDC，返回 {fs: (N,5) 系数}（已还原符号）。"""
-    with open(path, "r", encoding="utf-8", errors="replace") as fp:
-        text = fp.read()
+def parse_vdc_text(text):
+    """TLS-148：与引擎 DDCParser 同口径严格校验——两段齐备且
+    SR_44100 在前、每段非空、系数个数 5 的倍数、两段节数相等、
+    全部有限。任一不满足抛 ValueError（旧实现缺段静默跳过、
+    inspect 假正常）。"""
+    idx44 = text.find("SR_44100")
+    idx48 = text.find("SR_48000")
+    if idx44 < 0 or idx48 < 0:
+        raise ValueError("VDC 缺 SR_44100/SR_48000 段")
+    if idx48 < idx44:
+        raise ValueError("SR_48000 段在 SR_44100 之前（引擎反推节数会翻倍）")
     out = {}
     for rate in TARGET_RATES:
         key = "SR_%d" % rate
         idx = text.find(key)
-        if idx < 0:
-            continue
         seg = text[idx + len(key) + 1:]
         nxt = seg.find("SR_")
         if nxt >= 0:
             seg = seg[:nxt]
-        vals = [float(x) for x in seg.replace(";", ",").split(",") if x.strip()]
+        vals = []
+        for x in seg.replace(";", ",").split(","):
+            if not x.strip():
+                continue
+            try:
+                vals.append(float(x))
+            except ValueError:
+                raise ValueError("%s 段含非数值系数 %r" % (key, x.strip()))
+        if not vals:
+            raise ValueError("%s 段为空" % key)
         if len(vals) % 5:
             raise ValueError("%s 段系数个数 %d 不是 5 的倍数" % (key, len(vals)))
+        if not all(math.isfinite(v) for v in vals):
+            raise ValueError("%s 段含非有限系数" % key)
         arr = np.asarray(vals, dtype=float).reshape(-1, 5)
         arr[:, 3] = -arr[:, 3]  # 还原 a1
         arr[:, 4] = -arr[:, 4]  # 还原 a2
         out[rate] = arr
+    if out[44100].shape[0] != out[48000].shape[0]:
+        raise ValueError("两段节数不等（%d vs %d）"
+                         % (out[44100].shape[0], out[48000].shape[0]))
     return out
+
+
+def parse_vdc(path):
+    """按引擎 DDCParser 的语义解析 VDC，返回 {fs: (N,5) 系数}（已还原符号）。"""
+    with open(path, "r", encoding="utf-8", errors="replace") as fp:
+        return parse_vdc_text(fp.read())
 
 
 def sos_cascade_db(f, fs, sos):
@@ -380,7 +411,7 @@ def guess_names(path, meta, brand=None, model=None):
 # ---------------------------------------------------------------- 主流程
 
 def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
-                norm_ref, smooth, report_rows):
+                norm_ref, smooth, report_rows, seen_outputs=None):
     freqs, mags, meta = read_curve(src)
     name_hint = meta.get("name", "")
     b, m = guess_names(src, meta, brand, model)
@@ -402,28 +433,36 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
     safe_b = re.sub(r'[\\/:*?"<>|\t\r\n]', " ", b).strip() or "Others"
     safe_m = re.sub(r'[\\/:*?"<>|\t\r\n]', " ", m).strip()
     dst_dir = os.path.join(outdir, "ddc", safe_b)
-    os.makedirs(dst_dir, exist_ok=True)
     dst = os.path.join(dst_dir, safe_m + ".vdc")
-    with open(dst, "w", encoding="utf-8", newline="\n") as fp:
-        fp.write(text)
+    # TLS-145：批量同名输出冲突报错，不静默覆盖先写文件
+    if seen_outputs is not None:
+        key = os.path.normcase(os.path.abspath(dst))
+        if key in seen_outputs:
+            raise ValueError("输出名冲突（同批已有文件写往 %s）: %s"
+                             % (dst, os.path.basename(src)))
+        seen_outputs.add(key)
 
-    # 独立回读校验：确认写出的文件能被 DDCParser 语义正确还原
-    parsed = parse_vdc(dst)
-    check = ""
-    if TARGET_RATES[0] in parsed:
-        got = sos_cascade_db(grid, TARGET_RATES[0], parsed[TARGET_RATES[0]])
-        err = np.abs(got - target)
-        data_rms = float(np.sqrt(np.average((err ** 2)[fit_w >= 1.0], axis=0))) \
-            if (fit_w >= 1.0).any() else float("nan")
-        check_rms = float(np.sqrt(np.average(err ** 2, weights=fit_w)))
-        check = "回读 %.3f / 数据区 %.3f dB" % (check_rms, data_rms)
-        if check_rms > rms + 0.05:
-            check += " [WARN: 回读偏差大于拟合误差]"
-        data_err_db = round(data_rms, 3)
-    else:
-        data_err_db = None
-    n44 = parsed.get(TARGET_RATES[0], np.zeros((0, 5))).shape[0]
-    n48 = parsed.get(TARGET_RATES[1], np.zeros((0, 5))).shape[0]
+    # TLS-148：校验前置——文本先过严格解析+回读比对，结构性问题
+    # 判失败且不落盘（旧实现先落盘后校验、WARN 仍算成功）
+    parsed = parse_vdc_text(text)
+    got = sos_cascade_db(grid, TARGET_RATES[0], parsed[TARGET_RATES[0]])
+    err = np.abs(got - target)
+    data_rms = float(np.sqrt(np.average((err ** 2)[fit_w >= 1.0], axis=0))) \
+        if (fit_w >= 1.0).any() else float("nan")
+    check_rms = float(np.sqrt(np.average(err ** 2, weights=fit_w)))
+    if not math.isfinite(check_rms) or check_rms > rms + 0.05:
+        raise ValueError("回读校验失败：回读 %.3f dB > 拟合 %.3f dB + 0.05"
+                         % (check_rms, rms))
+    check = "回读 %.3f / 数据区 %.3f dB" % (check_rms, data_rms)
+    data_err_db = round(data_rms, 3)
+    n44 = parsed[TARGET_RATES[0]].shape[0]
+    n48 = parsed[TARGET_RATES[1]].shape[0]
+
+    os.makedirs(dst_dir, exist_ok=True)
+    tmp = dst + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fp:
+        fp.write(text)
+    os.replace(tmp, dst)
 
     peak = float(np.max(np.abs(params[:, 0])))
     if peak >= max_gain * 0.98:
@@ -452,7 +491,11 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
 
 
 def inspect(path):
-    parsed = parse_vdc(path)
+    try:
+        parsed = parse_vdc(path)
+    except (OSError, ValueError) as exc:
+        print("文件: %s\n  无效 VDC: %s" % (path, exc))
+        return 1
     print("文件: %s" % path)
     for rate in TARGET_RATES:
         if rate not in parsed:
@@ -478,6 +521,7 @@ def inspect(path):
                 if abs(a2) >= 1.0:
                     unstable += 1
         print("    极点模：%s" % ("全部在单位圆内" if unstable == 0 else "%d 节不稳定!" % unstable))
+    return 0
 
 
 def main():
@@ -505,12 +549,14 @@ def main():
     args = ap.parse_args()
 
     if args.inspect_path:
-        inspect(args.inspect_path)
-        return 0
+        return inspect(args.inspect_path)
     if not args.inp:
         ap.error("需要 --in（转换模式）或 --inspect（审计模式）")
 
     src = args.inp
+    if os.path.isdir(src) and (args.brand or args.model):
+        # TLS-145：目录模式传单文件命名参数会让全部文件写同一输出
+        ap.error("目录输入时禁止 --brand/--model（会使全部文件同名覆盖）")
     if os.path.isdir(src):
         files = []
         for root, _, names in os.walk(src):
@@ -530,12 +576,13 @@ def main():
 
     rows = []
     skipped = []
+    seen_outputs = set()
     ok = fail = 0
     for f in files:
         try:
             row = convert_one(f, outdir, args.sections, args.polarity, args.max_gain,
                               args.offset_db, args.brand, args.model, args.norm_ref,
-                              args.smooth, rows)
+                              args.smooth, rows, seen_outputs)
             ok += 1
             print("OK   %-52s 节=%d RMS=%.3f dB 峰增益=%.1f dB  %s"
                   % (row["file"], row["sections"], row["rms_db"],

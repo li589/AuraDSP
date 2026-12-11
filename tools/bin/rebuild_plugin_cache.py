@@ -30,6 +30,12 @@ import shutil
 import sys
 import time
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
                    "auradsp_engine.dll")
@@ -39,8 +45,13 @@ CACHE = os.path.join(os.environ.get("APPDATA", ""), "AuraDSP", "plugins",
 # 必须与 app/auradsp_app/lib/core/plugin_manager.dart 的 kCacheSchemaVersion 一致
 CACHE_SCHEMA_VERSION = 2
 
+# TLS-62：字段表与 app PluginMetadata.toJson 对齐（单一真相在
+# app/auradsp_app/lib/core/plugins/plugin_models.dart）；旧表剥掉
+# is64Bit/binaryPlatform/fromQuickScan/hasEditor 四个平台判定字段，
+# 写回后 App 取默认值把不可加载插件标成正常。
 JSON_FIELDS = ("id", "name", "vendor", "version", "category", "bundleName",
-               "description", "format", "path", "isCompatible", "errorMessage")
+               "description", "format", "path", "isCompatible", "errorMessage",
+               "is64Bit", "binaryPlatform", "fromQuickScan", "hasEditor")
 
 
 def scan(sample_rate=48000.0, block=2048, deep=0):
@@ -63,18 +74,35 @@ def scan(sample_rate=48000.0, block=2048, deep=0):
     if not handle:
         raise RuntimeError("auradsp_create 失败")
     try:
-        lib.auradsp_plugin_scan(handle, None, deep)
+        # TLS-61：scan 返回值必须查——失败/空结果不得把好缓存覆写为空
+        rc = lib.auradsp_plugin_scan(handle, None, deep)
+        if rc < 0:
+            raise RuntimeError(f"auradsp_plugin_scan 失败 rc={rc}")
         count = lib.auradsp_plugin_get_count(handle)
+        if count < 0:
+            raise RuntimeError(f"auradsp_plugin_get_count 失败 count={count}")
         buf = ctypes.create_string_buffer(65536)
         out = []
+        failed_items = 0
         for i in range(count):
             if lib.auradsp_plugin_get_item(handle, i, buf, 65536) <= 0:
+                failed_items += 1
                 continue
             try:
                 raw = json.loads(buf.value.decode("utf-8", "replace"))
             except ValueError:
+                failed_items += 1
                 continue
-            out.append({k: raw.get(k) for k in JSON_FIELDS})
+            # 透传 raw 全部字段（白名单只作缺字段补 None），
+            # 引擎新增字段不再被剥掉
+            entry = dict(raw)
+            for k in JSON_FIELDS:
+                entry.setdefault(k, None)
+            out.append(entry)
+        if failed_items:
+            raise RuntimeError(
+                f"{failed_items}/{count} 条插件条目读取/解析失败，"
+                f"拒绝写回缺项缓存")
         return out
     finally:
         lib.auradsp_destroy(handle)
@@ -99,15 +127,25 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--deep", action="store_true",
                     help="深扫描（加载 DLL 取真实 descriptor，慢但元数据全）")
+    ap.add_argument("--force", action="store_true",
+                    help="扫描结果为空也写回（默认拒绝，防清空好缓存）")
     args = ap.parse_args()
 
     if not os.path.exists(DLL):
         print("找不到引擎 DLL：%s" % DLL)
         return 1
 
-    plugins = scan(deep=1 if args.deep else 0)
+    try:
+        plugins = scan(deep=1 if args.deep else 0)
+    except RuntimeError as exc:
+        print("扫描失败，拒绝写回缓存：%s" % exc)
+        return 1
     valid = [p for p in plugins if p.get("path") and os.path.exists(p["path"])]
     dropped = len(plugins) - len(valid)
+    if not valid and not args.force:
+        print("扫描结果为空（%d 条，路径存在 0 条），拒绝把好缓存覆写"
+              "为空；确要写空缓存请加 --force" % len(plugins))
+        return 1
 
     # 与 App 侧 saveCache() 同款自检：vendor 全空/Unknown 拒绝落盘
     if valid and all(not p.get("vendor") or p.get("vendor") == "Unknown"

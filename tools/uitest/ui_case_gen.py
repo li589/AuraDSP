@@ -25,6 +25,12 @@ import math
 import shutil
 import subprocess
 import sys
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 from pathlib import Path
 
 HEADER = '''/*
@@ -282,6 +288,16 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     # 实际挂在 'param.gate.enable' 上（KeyedSubtree 包一层）。这里做兼容
     # 映射，让旧录制不因改 key 而作废；新录制的 id 已与 key 同源，映射是
     # 恒等。映射规则必须显式，不做"猜前缀"——猜错就是静默找不到控件。
+    # TLS-122：无 ValueKey 的控件生成必红测试——生成时就报错/
+    # 警告并指明控件，不让录制者到运行时才发现。
+    if widget == 'rawSlider':
+        raise ValueError(
+            f'步骤 {idx + 1} 控件 {key} 是 rawSlider（无 ValueKey），'
+            '生成测试无法定位；请给控件补 ValueKey 后重录')
+    if widget == 'autogain':
+        print(f'[gen] 警告：步骤 {idx + 1} autogain 控件 {key} 的 '
+              'ValueKey 覆盖不完整，生成测试可能定位不到',
+              file=sys.stderr)
     find_key = key
     if widget in ('slider', 'switch', 'autogain') and not key.startswith('param.'):
         find_key = f'param.{key}'
@@ -307,6 +323,9 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     # 录制里 slider 的 88 条同点命中是**一次拖动的中间帧**，按点击回放
     # 会变成"在同一点连点 88 次"，语义完全相反。
     kind = step.get('kind', 'tap')
+    if kind not in ('tap', 'drag'):
+        # TLS-123：未知 kind 报错，不静默按 tap 处理
+        raise ValueError(f'步骤 {idx + 1} 未知 kind: {kind!r}')
     if kind == 'drag':
         samples = _int_value(step.get('dragSamples'), 'dragSamples')
         value_from = _optional_value_literal(step.get('valueFrom'), 'valueFrom')
@@ -329,21 +348,28 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         lines.append('      );\n')
     else:
         repeat = _int_value(step.get('repeat'), 'repeat')
-        if repeat > 1:
-            lines.append(
-                f'      // 录制里该控件连续点击 {repeat} 次，'
-                '合并为一次操作。\n'
-            )
+        if repeat < 1:
+            raise ValueError(f'步骤 {idx + 1} repeat 必须 >= 1')
         if anchor != 'null':
-            lines.append('      await tapControl(\n')
-            lines.append('        tester,\n')
-            lines.append(f'        finder{idx},\n')
-            lines.append(f'        anchor: {anchor},\n')
-            lines.append('      );\n')
+            tap = ('      await tapControl(\n'
+                   '        tester,\n'
+                   f'        finder{idx},\n'
+                   f'        anchor: {anchor},\n'
+                   '      );\n')
         else:
+            tap = f'      await tapControl(tester, finder{idx});\n'
+        if repeat > 1:
+            # TLS-123：repeat 逐次回放保留开关奇偶性（旧实现合并
+            # 为一次，开-关-开 变开）
             lines.append(
-                f'      await tapControl(tester, finder{idx});\n'
+                f'      // 录制里该控件连续点击 {repeat} 次，逐次回放。\n'
+                f'      for (var i{idx} = 0; i{idx} < {repeat}; i{idx}++) {{\n'
             )
+            lines.append('  ' + tap.replace('\n', '\n  ').rstrip() + '\n')
+            lines.append('        await tester.pumpAndSettle();\n')
+            lines.append('      }\n')
+        else:
+            lines.append(tap)
 
     # 同一场景继续下一步前 settled，并立即取走本步异常，避免异常累积到
     # 测试末尾才爆炸、无法定位是哪一步。

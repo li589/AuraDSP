@@ -29,6 +29,26 @@ from pathlib import Path
 # 几何字段的最小契约。缺任一字段就无法归一化，事件必须丢弃并计数上报。
 REQUIRED_GEO = ('rect', 'viewport', 'dpr')
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+# TLS-123：repeat/drag 合并只限短间隔连续命中；跨时间/跨事件
+# 的点击是独立操作，合并会丢开关奇偶性与操作语义。
+MERGE_GAP_S = 2.0
+
+
+def _ts_seconds(row: dict) -> float | None:
+    ts = row.get('ts')
+    if not isinstance(ts, str):
+        return None
+    try:
+        return datetime.fromisoformat(ts).timestamp()
+    except ValueError:
+        return None
+
 
 def read_jsonl(path: Path) -> list[dict]:
     """逐行读 JSONL，跳过坏行（录制中途被杀会留下半行）。"""
@@ -110,9 +130,14 @@ def norm_anchor(local: dict, rect: dict) -> dict | None:
 def build_steps(rows: list[dict], stats: dict) -> list[dict]:
     steps: list[dict] = []
     last_id = ''
+    last_ts: float | None = None
     for r in rows:
         action = r.get('action')
         data = r.get('data') or {}
+        if action != 'control.hit':
+            # 跨事件不合并：中间发生过别的操作
+            last_id = ''
+            last_ts = None
 
         if action == 'control.hit':
             cid = data.get('id') or ''
@@ -161,7 +186,11 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             #
             # 判据：同 id、同 localPoint、value 单调变化 → drag；
             #        同 id、同 localPoint、value 不变 → repeat tap。
-            if cid == last_id and steps and steps[-1].get('id') == cid:
+            ts = _ts_seconds(r)
+            gap_ok = (ts is not None and last_ts is not None
+                      and 0 <= ts - last_ts <= MERGE_GAP_S)
+            if cid == last_id and steps and steps[-1].get('id') == cid \
+                    and gap_ok:
                 prev = steps[-1]
                 same_point = (prev.get('anchor') == anchor)
                 # 只有连续型控件（slider）才可能拖动。开关点一次就变值，
@@ -177,14 +206,17 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
                     prev['valueTo'] = data.get('value')
                     prev['lastValue'] = data.get('value')
                     stats['merged_drags'] += 1
+                    last_ts = ts
                     continue
                 if same_point:
                     prev['repeat'] = prev.get('repeat', 1) + 1
                     stats['merged_repeats'] += 1
+                    last_ts = ts
                     continue
             step['lastValue'] = data.get('value')
             steps.append(step)
             last_id = cid
+            last_ts = ts
 
         elif action == 'session.header':
             # 会话头作为 env 记录，不进 steps。

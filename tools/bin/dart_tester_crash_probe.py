@@ -34,12 +34,17 @@ flutter/flutter#191069：Windows 版 flutter_tester 被 flutter 工具以
 """
 import argparse
 import datetime
-import importlib.util
 import os
 import re
 import subprocess
 import sys
 import time
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(REPO, "app", "auradsp_app")
@@ -93,35 +98,71 @@ void main() {
 """
 
 
-def _load_wer_helper():
-    """复用 run_dart_tests.py 里的事件日志探针，避免两处实现漂移。"""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "run_dart_tests.py")
-    spec = importlib.util.spec_from_file_location("rdt", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod._wer_flutter_tester_crashes
+def wer_flutter_tester_crashes(since_iso):
+    """查 Windows 事件日志确认 flutter_tester 原生崩溃（TLS-59：
+    本文件内实现，不再 import run_dart_tests 私有函数靠副作用；
+    归因窗口为本轮开始时刻之后，并行跑的其它 flutter test 事件
+    可能混入，计数仅作佐证不作定罪）。"""
+    if os.name != "nt":
+        return 0, ""
+    ps = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "$s=[DateTime]::Parse('" + since_iso + "');"
+        "$out=@();"
+        "$ev=Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=$s}"
+        " -MaxEvents 60 | Where-Object { $_.Message -match 'flutter_tester' };"
+        "if ($ev) { $out = @($ev) | ForEach-Object { $_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss') } };"
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+        "$out -join [char]10"
+    )
+    for exe in ("powershell.exe", "pwsh.exe", "powershell"):
+        try:
+            proc = subprocess.run(
+                [exe, "-NoProfile", "-NonInteractive", "-Command", ps],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=90)
+        except Exception:
+            continue
+        lines = [l.strip() for l in (proc.stdout or "").splitlines()
+                 if l.strip()]
+        if lines or proc.returncode == 0:
+            return len(lines), (lines[0] if lines else "")
+    return 0, ""
 
 
 def run_one(flutter, rel, timeout=600):
+    """返回 (rc, dt, dnc, site, valid)。valid=False 表示本轮没有
+    「确有测试执行」的证据（路径错/加载失败/编译错误），不得计为
+    未崩溃（TLS-58 假阴性）。"""
     cmd = [flutter, "test", rel, "--concurrency=1", "--reporter=compact"]
     t0 = time.perf_counter()
     try:
         proc = subprocess.run(cmd, cwd=APP, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+                              encoding="utf-8", errors="replace",
+                              timeout=timeout)
         rc, out = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
-    except subprocess.TimeoutExpired:
-        rc, out = -999, ""
+    except subprocess.TimeoutExpired as exc:
+        # TLS-58：保留 partial output，超时前已出现的 DNC 不抹掉
+        rc = -999
+        out = ((exc.stdout or b"").decode("utf-8", "replace")
+               if isinstance(exc.stdout, bytes) else (exc.stdout or ""))
+        out += ((exc.stderr or b"").decode("utf-8", "replace")
+                if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
+    except FileNotFoundError:
+        return -127, time.perf_counter() - t0, False, None, False
     dt = time.perf_counter() - t0
     site = None
+    ran_evidence = False
     for raw in out.splitlines():
         line = raw.strip()
-        if DNC_MARKER in line:
-            break
         m = _PROG.match(line)
         if m:
-            site = m.group(4)
-    return rc, dt, (DNC_MARKER in out), site
+            ran_evidence = True
+            if DNC_MARKER not in line:
+                site = m.group(4)
+        if "All tests passed" in line or "Some tests failed" in line:
+            ran_evidence = True
+    return rc, dt, (DNC_MARKER in out), site, ran_evidence
 
 
 def main():
@@ -132,8 +173,10 @@ def main():
     ap.add_argument("--synthetic", action="store_true", help="量测最小合成件 A/B")
     args = ap.parse_args()
 
+    if args.reps < 1:
+        ap.error("--reps 必须 >= 1")
     flutter = args.sdk or "flutter.bat"
-    wer = _load_wer_helper()
+    wer = wer_flutter_tester_crashes
 
     targets = []
     if args.synthetic:
@@ -152,12 +195,17 @@ def main():
         ap.error("至少给一个测试文件，或用 --synthetic")
 
     print(f"[PROBE] flutter={flutter}  reps={args.reps}")
+    any_invalid = False
     for label, rel in targets:
-        crashes, rcs, sites, upstream = 0, {}, {}, 0
+        crashes, rcs, sites, upstream, invalid = 0, {}, {}, 0, 0
         for _ in range(args.reps):
             started = datetime.datetime.now()
-            rc, dt, dnc, site = run_one(flutter, rel)
+            rc, dt, dnc, site, valid = run_one(flutter, rel)
             rcs[rc] = rcs.get(rc, 0) + 1
+            if not valid:
+                invalid += 1
+                any_invalid = True
+                continue
             if dnc:
                 crashes += 1
                 k = (site or "?")[:48]
@@ -165,11 +213,16 @@ def main():
                 if wer(started.isoformat())[0]:
                     upstream += 1
         head = f"=== {label}  ({rel})"
-        stat = f"    崩溃 {crashes}/{args.reps}  rc分布={rcs}  事件日志佐证 {upstream} 次"
+        stat = (f"    崩溃 {crashes}/{args.reps - invalid} 有效轮"
+                f"（无效 {invalid} 轮）  rc分布={rcs}  "
+                f"事件日志佐证 {upstream} 次")
         print(head)
         print(stat)
         for k, v in sorted(sites.items(), key=lambda x: -x[1]):
             print(f"      崩点 x{v}: {k}")
+    if any_invalid:
+        print("[PROBE] 存在无效轮次，量测结论不可信（rc=1）")
+        return 1
     return 0
 
 

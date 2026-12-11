@@ -54,6 +54,15 @@ LIB_REL = os.path.join('app', 'auradsp_app', 'lib')
 TEST_REL = os.path.join('app', 'auradsp_app', 'test')
 
 LOG_CALLS = ('swallow(', 'swallowThrottled(', 'dbgLog(')
+# TLS-26：留痕调用词边界匹配，xswallow( / obj.swallow( 不算留痕
+LOG_CALL_RES = [(c, re.compile(r'(?<![\w.])' + re.escape(c)))
+                for c in LOG_CALLS]
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 MARKER = 'swallow:'
 MIN_REASON_LEN = 8
 LAZY_REASONS = {'ok', 'none', 'todo', 'n/a', 'na', 'xx', 'fixme', '...'}
@@ -86,8 +95,17 @@ def strip_comments_and_strings(src):
                 out[k] = ' '
             i = j
         elif two == '/*':
-            j = src.find('*/', i + 2)
-            j = n if j < 0 else j + 2
+            # TLS-27：Dart 块注释可嵌套，深度计数剥离
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if src[j:j + 2] == '/*':
+                    depth += 1
+                    j += 2
+                elif src[j:j + 2] == '*/':
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
             for k in range(i, j):
                 if out[k] != '\n':
                     out[k] = ' '
@@ -184,29 +202,78 @@ def preceding_lines(src, idx, count=2):
     return lines
 
 
+MARKER_RE = re.compile(r'(?://|/\*)\s*swallow:\s*([^\n]*?)(?:\*/)?\s*$',
+                       re.M)
+
+
 def has_marker(src, body_start, body_end):
-    """标记可以写在 catch 块内首行，或 catch 之前 2 行内。"""
+    """标记必须是注释形态 `// swallow: <理由>`（TLS-26：字符串里
+    出现 swallow: 不算标记）。块内任意行或 catch 前 2 行内。"""
     body = src[body_start:body_end]
-    if MARKER in body:
-        return True, body
+    m = MARKER_RE.search(body)
+    if m:
+        return True, m.group(1)
     for ln in preceding_lines(src, body_start):
-        if MARKER in ln:
-            return True, ln
+        m = MARKER_RE.search(ln)
+        if m:
+            return True, m.group(1)
     return False, ''
 
 
-def marker_reason_ok(text):
-    """校验标记理由是否敷衍。返回 (ok, reason)。"""
-    pos = text.find(MARKER)
-    if pos < 0:
-        return False, ''
-    tail = text[pos + len(MARKER):]
-    tail = tail.replace('*/', '').replace('//', '').strip()
+def marker_reason_ok(reason):
+    """校验标记理由是否敷衍（TLS-26）。返回 (ok, reason)。"""
+    tail = (reason or '').strip()
     if len(tail) < MIN_REASON_LEN:
         return False, tail
-    if tail.lower().strip(' .!。') in LAZY_REASONS:
+    normalized = tail.lower().strip(' .!。')
+    if normalized in LAZY_REASONS:
+        return False, tail
+    words = [w.strip(' .!。,，') for w in normalized.split() if w.strip()]
+    # 全由敷衍词/同一 ASCII 词重复拼凑（ok ok ok）不算理由；
+    # 中文整句无空格分词，不按单词重复判。
+    if words and all(w.isascii() for w in words) and (
+            all(w in LAZY_REASONS for w in words)
+            or len(set(words)) == 1):
         return False, tail
     return True, tail
+
+
+def loop_regions(mask):
+    """循环体区域 [(open, close, kind)]；kind='pump' 为 while/do/
+    for(;;) 无界循环（包壳静默永续的形态），'iter' 为有界迭代
+    （for-in/计数 for，逐项 catch+留痕是合法批处理）。"""
+    regions = []
+    for m in re.finditer(r'\b(for|while|do)\b', mask):
+        kind_word = m.group(1)
+        i = m.end()
+        while i < len(mask) and mask[i].isspace():
+            i += 1
+        header = ''
+        if i < len(mask) and mask[i] == '(':
+            depth, start = 0, i
+            while i < len(mask):
+                if mask[i] == '(':
+                    depth += 1
+                elif mask[i] == ')':
+                    depth -= 1
+                    if depth == 0:
+                        i += 1
+                        break
+                i += 1
+            header = mask[start:i]
+        while i < len(mask) and mask[i].isspace():
+            i += 1
+        if i < len(mask) and mask[i] == '{':
+            end = match_brace(mask, i)
+            if end > 0:
+                if kind_word in ('while', 'do'):
+                    kind = 'pump'
+                elif re.fullmatch(r'\(\s*;\s*;[^)]*\)', header):
+                    kind = 'pump'
+                else:
+                    kind = 'iter'
+                regions.append((i, end, kind))
+    return regions
 
 
 def iter_dart_files(root, rel):
@@ -230,16 +297,30 @@ def analyze_source(src, rel='<mem>'):
     返回每处 catch 块的判定结果；`violations` 非空即为违规。
     """
     mask = strip_comments_and_strings(src)
+    loops = loop_regions(mask)
     sites = []
     for cstart, params, bstart, bend in find_catches(mask):
         body = src[bstart + 1:bend]
         body_code = mask[bstart + 1:bend]
         empty = body_code.strip() == ''
-        logged = [c for c in LOG_CALLS if c in body_code]
+        logged = [c for c, rx in LOG_CALL_RES if rx.search(body_code)]
         marked, marker_text = has_marker(src, bstart, bend)
         reason_ok, reason = marker_reason_ok(marker_text) if marked else (False, '')
         tok = next_token(mask, bend + 1)
-        in_loop = (tok == 'continue')
+        # TLS-26：循环包壳按块结构判定——catch 位于循环体内且不
+        # return/throw 逃逸（隐式下一轮、finally 路径、continue
+        # 都算包壳），不再只看 catch 后下一 token。
+        inside_pump = any(o < cstart < e and k == 'pump'
+                          for o, e, k in loops)
+        escapes = bool(re.search(r'\b(return|throw|rethrow)\b', body_code))
+        # 包壳 = 薄 catch：体内只有留痕调用/continue/空语句。
+        # 带实质恢复逻辑（自禁用标志、重建、退避）的 catch 不是包壳。
+        thin = re.sub(
+            r'(?<![\w.])(?:swallow|swallowThrottled|dbgLog)\s*\([^;]*\)\s*;',
+            '', body_code)
+        thin = re.sub(r'\bcontinue\s*;', '', thin).strip()
+        in_loop = (inside_pump and not escapes and thin == '') \
+            or tok == 'continue'
         anon = params.strip() in ('_', '')
 
         violations = []
@@ -285,8 +366,14 @@ def main():
     args = ap.parse_args()
 
     root = repo_root()
+    lib_base = os.path.join(root, LIB_REL)
+    lib_files = list(iter_dart_files(root, LIB_REL))
+    if not os.path.isdir(lib_base) or not lib_files:
+        print('错误: 扫描目录不存在或无 Dart 文件: %s（空集不判通过）'
+              % lib_base, file=sys.stderr)
+        return 2
     all_sites = []
-    for p in iter_dart_files(root, LIB_REL):
+    for p in lib_files:
         all_sites.extend(scan_file(p, root))
     test_sites = []
     if args.include_test:

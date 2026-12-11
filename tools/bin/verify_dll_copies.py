@@ -9,6 +9,7 @@
 不信时间戳/哈希，直接跑功能断言：eq_in_spectrum 必须非零。
 这能区分「文件是旧的」和「文件是新的但进程里跑的是旧的」。
 """
+import argparse
 import ctypes
 import glob
 import os
@@ -18,6 +19,17 @@ import sys
 
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+_ap = argparse.ArgumentParser(description="auradsp_engine.dll 分发 + 验证")
+_ap.add_argument("--engine-only", action="store_true",
+                 help="只验引擎 DLL，桥/宿主缺失不判失败（默认缺失判失败）")
+ARGS = _ap.parse_args()
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BANDS = 32
 
@@ -85,10 +97,15 @@ def check(path):
     return (peak_in, ver), None
 
 
-paths = sorted(glob.glob(os.path.join(ROOT, "**", "auradsp_engine.dll"),
-                         recursive=True))
-if not paths:
-    print("没找到任何副本")
+# TLS-44：先验真相源再分发——旧实现先覆盖运行副本再验证，验的是
+# 自己刚写的；真相源本身是旧版时还会把旧版分发出去。
+if not os.path.isfile(TRUTH):
+    print(f"真相源不存在（未构建？）: {os.path.relpath(TRUTH, ROOT)}")
+    sys.exit(1)
+_res, _err = check(TRUTH)
+if _err or not _res or _res[0] <= 0.05:
+    print(f"真相源功能断言未过（{_err or 'eq_in_spectrum 非新版'}），"
+          f"拒绝分发: {os.path.relpath(TRUTH, ROOT)}")
     sys.exit(1)
 
 # P0 单向分发：真相源 → 运行副本（App 运行时锁住会跳过并报错，不静默）。
@@ -103,6 +120,11 @@ for dst in RUNTIME:
 
 # 双宿主架构：host 必须始终与 engine DLL 同目录（客户端按 DLL 路径解析）。
 HOST_TRUTH = os.path.join(os.path.dirname(TRUTH), "plugin_host_x64.exe")
+host_missing = not os.path.exists(HOST_TRUTH)
+if host_missing and not ARGS.engine_only:
+    print("宿主真相源缺失（plugin_host_x64.exe 未构建），判失败；"
+          "只验引擎请加 --engine-only")
+    sys.exit(1)
 if os.path.exists(HOST_TRUTH):
     for dst in RUNTIME:
         host_dst = os.path.join(os.path.dirname(dst), "plugin_host_x64.exe")
@@ -112,6 +134,17 @@ if os.path.exists(HOST_TRUTH):
         except OSError as e:
             print(f"  LOCKED（App 可能在跑，先退出再重跑） {os.path.relpath(host_dst, ROOT)}: {e}")
             sys.exit(2)
+
+# TLS-44：分发后重新枚举（新副本进验证列表）；判定只认登记位置
+# （真相源 + 2 运行副本），任意角落的散落副本只警告不假红。
+paths = [TRUTH] + RUNTIME
+_registered = {os.path.normpath(p) for p in paths}
+_strays = [p for p in sorted(glob.glob(
+    os.path.join(ROOT, "**", "auradsp_engine.dll"), recursive=True))
+    if os.path.normpath(p) not in _registered]
+for _s in _strays:
+    print(f"  WARN 登记外散落副本（不计判定，建议删除）: "
+          f"{os.path.relpath(_s, ROOT)}")
 
 print("%-62s %-10s %-8s %s" % ("path", "eq_in", "ver", "verdict"))
 print("-" * 100)
@@ -173,7 +206,9 @@ if os.path.exists(BRIDGE_TRUTH):
         print(f"  桥导出缺失: {e}")
         sys.exit(1)
 else:
-    print("  跳过（真相源未构建）")
+    print("  VB 桥真相源缺失（未构建）")
+    if not ARGS.engine_only:
+        allgood = False
 
 # ASIO 桥分发（04，Phase 3）：真相源 → 同 2 处运行副本；仅校验加载+导出存在，
 # 功能断言归 smoke_asio_bridge.py（需 ASIO 驱动在线）。
@@ -217,6 +252,8 @@ if os.path.exists(ASIO_TRUTH):
         print(f"  桥导出缺失: {e}")
         sys.exit(1)
 else:
-    print("  跳过（真相源未构建）")
+    print("  ASIO 桥真相源缺失（未构建）")
+    if not ARGS.engine_only:
+        allgood = False
 
 sys.exit(0 if allgood else 1)

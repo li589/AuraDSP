@@ -20,6 +20,14 @@ import os
 import re
 import sys
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN_DIRS = [os.path.join(ROOT, "app", "auradsp_app", "lib", d)
               for d in ("features", "ui")]

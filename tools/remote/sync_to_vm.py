@@ -10,6 +10,14 @@ import os
 import sys
 import paramiko
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 FILES_TO_SYNC = [
     "README.md",
     "docs/40-回顾/插件健壮性治理与多通道拓扑优化-2026-11-05.md",

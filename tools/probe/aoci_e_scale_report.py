@@ -10,6 +10,12 @@ import re
 import sys
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = ROOT / "aoci.code.txt"
 
@@ -25,25 +31,54 @@ def expected_e(lines: int) -> str:
 
 
 def parse_index():
-    """返回 [(目录, 文件名, 标签E, 完整行, 行号)]。"""
+    """返回 ([(目录, 文件名, 标签E, 完整行, 行号)], 未解析行数)。
+    TLS-132：未解析行计数报告，不静默跳过少报。"""
     cur_dir = ""
     out = []
+    unparsed = 0
     for no, line in enumerate(INDEX.read_text(encoding="utf-8").splitlines(), 1):
         if line.startswith("===") and line.endswith("/==="):
             cur_dir = line[3:-4]
             continue
+        if not line.strip():
+            continue
         m = re.match(r"^(.+?)\[[A-Z]{2}\d([A-Z])\]: ", line)
         if m:
             out.append((cur_dir, m.group(1), m.group(2), line, no))
-    return out
+        elif "[" in line and "]:" in line:
+            # 形似条目却解析不了：计数（纯说明行不计）
+            unparsed += 1
+    return out, unparsed
+
+
+def resolve_dir(cur_dir: str) -> Path | None:
+    """TLS-132：卷头是生成机上的绝对路径，换克隆 relative_to
+    必崩。容错：本仓内相对化；否则取能在本仓找到的最长后缀。"""
+    if not cur_dir:
+        return Path(".")
+    p = Path(cur_dir)
+    try:
+        return p.relative_to(ROOT)
+    except ValueError:
+        pass
+    parts = p.parts
+    for i in range(len(parts)):
+        cand = Path(*parts[i:])
+        if (ROOT / cand).is_dir():
+            return cand
+    return None
 
 
 def main() -> int:
-    entries = parse_index()
+    entries, unparsed = parse_index()
     mismatched = []
     missing_files = 0
+    unresolved_dirs = 0
     for cur_dir, name, e, line, no in entries:
-        rel = Path(cur_dir).relative_to(ROOT)
+        rel = resolve_dir(cur_dir)
+        if rel is None:
+            unresolved_dirs += 1
+            continue
         path = rel / name if str(rel) not in ("", ".") else Path(name)
         full = ROOT / path
         if not full.is_file():
@@ -68,7 +103,9 @@ def main() -> int:
         key = f"{it['actual']}->{it['expected']}"
         by_kind[key] = by_kind.get(key, 0) + 1
 
-    print(f"entries={len(entries)} mismatched={len(mismatched)} missing_files={missing_files}")
+    print(f"entries={len(entries)} mismatched={len(mismatched)} "
+          f"missing_files={missing_files} unparsed_lines={unparsed} "
+          f"unresolved_dirs={unresolved_dirs}")
     print("按档位变化分布:")
     for k in sorted(by_kind, key=lambda x: -by_kind[x]):
         print(f"  {k:8s} {by_kind[k]}")

@@ -38,6 +38,26 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# TLS-111: Debug must not produce a same-named release zip with
+# mixed-config payloads (Debug app + Release bridges).
+if ($Package -and $BuildType -ne "Release") {
+    throw "-Package requires -BuildType Release (got $BuildType)"
+}
+# TLS-110: track skipped steps; recorded into build-info so stale
+# payloads are never silently attributed to the current commit.
+$SkippedSteps = @()
+if ($SkipEngine) { $SkippedSteps += "SkipEngine" }
+if ($SkipDrivers) { $SkippedSteps += "SkipDrivers" }
+if ($SkipFlutter) { $SkippedSteps += "SkipFlutter" }
+if ($SkipHostX86) { $SkippedSteps += "SkipHostX86" }
+if ($SkipTestTargets) { $SkippedSteps += "SkipTestTargets" }
+if ($Package -and $SkippedSteps.Count -gt 0) {
+    Write-Host ("  -> WARNING: packaging with skipped steps: " +
+        ($SkippedSteps -join ', ') +
+        " (payloads may be stale; recorded in build-info.txt)") `
+        -ForegroundColor DarkYellow
+}
+
 # M3（2026-10-29）：统一走根 CMakePresets（构建树 build/windows/x64），
 # 产物仍写回 core/desktop/{windows,windows-drivers}/out/<Config>/。
 $BuildPreset = "windows-x64-$($BuildType.ToLower())"
@@ -423,12 +443,25 @@ Send-UiStep "[3b/6] 编译 smoke 测试目标..."
     Invoke-Clean (@("cmake", "--build", "--preset", $BuildPreset, "--target") + $TestTargets + "--", "-m:$BuildJobs", "-nodeReuse:false") `
         -Log (Join-Path $ProjectRoot "build\reports\build_test_targets.log")
     # 校验产物：多数是 .exe，AuraApo 是 DLL（APO 驱动），按实际扩展名找。
+    # TLS-113: only this config's out dirs count (a recursive
+    # filename hit anywhere matched stale artifacts), and the hit
+    # must not predate the newest source file.
+    $OutDirs = @(
+        (Join-Path $ProjectRoot "core\desktop\windows\out\$BuildType"),
+        (Join-Path $ProjectRoot "core\desktop\windows-drivers\out\$BuildType")
+    ) | Where-Object { Test-Path $_ }
     $Missing = @()
     foreach ($t in $TestTargets) {
         $ext = if ($t -eq "AuraApo") { ".dll" } elseif ($t -eq "auradsp_test_latency") { ".clap" } else { ".exe" }
-        $hit = @(Get-ChildItem -Path (Join-Path $ProjectRoot "core\desktop") -Filter "$t$ext" `
-            -Recurse -File -ErrorAction SilentlyContinue)
-        if ($hit.Count -eq 0) { $Missing += "$t$ext" }
+        $hit = @($OutDirs | ForEach-Object {
+            Get-ChildItem -Path $_ -Filter "$t$ext" -File `
+                -ErrorAction SilentlyContinue })
+        if ($hit.Count -eq 0) { $Missing += "$t$ext"; continue }
+        $newest = ($hit | Measure-Object LastWriteTime -Maximum).Maximum
+        if ($newest -lt $SourceNewest) {
+            Write-Host ("  -> WARNING: $t$ext predates newest source; " +
+                "smoke may run a stale binary") -ForegroundColor DarkYellow
+        }
     }
     if ($Missing.Count -gt 0) {
         throw "smoke 门禁依赖的测试目标未产出: $($Missing -join ', ')"
@@ -444,7 +477,14 @@ Send-UiStep "[3b/6] 编译 smoke 测试目标..."
     if ((Test-Path $ApoSrc) -and (Test-Path $ApoDstDir)) {
         Copy-Item -LiteralPath $ApoSrc -Destination $ApoDstDir -Force
         Write-Host "  -> APO 测试三件套已对齐: auradsp_engine_apo.dll 已同步到驱动产物目录" -ForegroundColor Green
+    } else {
+        # TLS-113: alignment must not skip silently
+        Write-Host ("  -> WARNING: APO test trio NOT aligned " +
+            "(src exists=$(Test-Path $ApoSrc), dst exists=$(Test-Path $ApoDstDir)); " +
+            "apo_engine_test may load a stale engine") -ForegroundColor DarkYellow
     }
+} elseif ($SkipDrivers) {
+    Write-Host "`n[3b/6] WARNING: -SkipDrivers also skips smoke test targets; run run_smoke_relevant.bat separately" -ForegroundColor DarkYellow
 }
 
 # -------------------------------------------------------------------------
@@ -576,6 +616,12 @@ $LiveprogCount = (Get-ChildItem -Path "$DistResources\liveprog" -Recurse -File -
 $ConvCount = (Get-ChildItem -Path "$DistResources\convolver" -Recurse -File -ErrorAction SilentlyContinue).Count
 
 Write-Host "  -> 随包内置资源验证: DDC 耳机校准 ($DdcCount 文件), Liveprog 脚本 ($LiveprogCount 文件), 核心卷积 ($ConvCount 文件)" -ForegroundColor Green
+# TLS-114: counts need a floor - zero resources must not pass.
+if ($DdcCount -eq 0 -or $LiveprogCount -eq 0 -or $ConvCount -eq 0) {
+    $msg = "bundled resources incomplete (ddc=$DdcCount liveprog=$LiveprogCount convolver=$ConvCount)"
+    if ($Package) { throw "$msg; refusing to package" }
+    Write-Host "  -> WARNING: $msg" -ForegroundColor DarkYellow
+}
 
 # 绿色目录自包含化：把 driver/ 驱动资产与根 ASIO 本体补进分发
 # 目录，使其与便携 zip / 安装载荷同布局——直接打开目录里的应用
@@ -621,6 +667,26 @@ Write-Host "  写入发行产物清单 (build-info.txt)..."
 $ManifestPy = Join-Path $ProjectRoot "tools\bin\dist_manifest.py"
 if (Get-Command python -ErrorAction SilentlyContinue) {
     python $ManifestPy --dist-dir $DistPortable
+    if ($LASTEXITCODE -ne 0) {
+        throw "dist_manifest failed (exit=$LASTEXITCODE); build-info not trustworthy"
+    }
+    # TLS-110: append skipped steps + key payload hashes so a stale
+    # payload is visible in build-info, not attributed to HEAD.
+    $infoPath = Join-Path $DistPortable "build-info.txt"
+    if (Test-Path $infoPath) {
+        $lines = @("", "skipped_steps: " +
+            $(if ($SkippedSteps.Count) { $SkippedSteps -join ',' } else { 'none' }))
+        foreach ($rel in @("data\app.so", "auradsp_app.exe",
+                           "driver\auradsp_engine_apo.dll")) {
+            $fp = Join-Path $DistPortable $rel
+            if (Test-Path $fp) {
+                $h = (Get-FileHash -LiteralPath $fp -Algorithm SHA256).Hash
+                $mt = (Get-Item $fp).LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
+                $lines += "payload $rel sha256=$h mtime=$mt"
+            }
+        }
+        Add-Content -Path $infoPath -Encoding utf8 -Value $lines
+    }
 }
 else {
     Write-Host "  -> 警告: 未找到 python，跳过 build-info.txt（产物本身已就绪）" -ForegroundColor DarkYellow
@@ -633,6 +699,9 @@ if ($BuildAddons) {
     Write-Host "`n[6/6] 生成独立扩展资源包 (tools/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
 Send-UiStep "[6/6] 生成独立扩展资源包..."
     python "$ProjectRoot\tools\resource_pipeline\build_packages.py"
+    if ($LASTEXITCODE -ne 0) {
+        throw "build_packages.py failed (exit=$LASTEXITCODE)"
+    }
 }
 
 if ($Package) {
@@ -650,12 +719,19 @@ if ($Package) {
         throw "驱动签名验证未通过 (exit=$LASTEXITCODE)，拒绝打包——详见上方 pack 输出"
     }
     $ZipPath = Join-Path $DistRoot "AuraDSP-Windows-x64.zip"
-    if (Test-Path $ZipPath) {
-        Remove-Item -Path $ZipPath -Force
-    }
-
+    # TLS-114: compress to a temp zip, verify with --check-archive,
+    # only then replace (failed compression must not leave a
+    # half-written zip where the good one was).
+    $ZipTmp = Join-Path $DistRoot "AuraDSP-Windows-x64.zip.tmp"
+    if (Test-Path $ZipTmp) { Remove-Item -Path $ZipTmp -Force }
     Write-Host "  压缩 dist/AuraDSP-Windows-x64 -> $ZipPath..."
-    Compress-Archive -Path "$DistPortable\*" -DestinationPath $ZipPath -CompressionLevel Optimal
+    Compress-Archive -Path "$DistPortable\*" -DestinationPath $ZipTmp -CompressionLevel Optimal
+    python $ManifestPy --check-archive $ZipTmp
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item -Path $ZipTmp -Force -ErrorAction SilentlyContinue
+        throw "zip check-archive failed (exit=$LASTEXITCODE); refusing to deliver"
+    }
+    Move-Item -Path $ZipTmp -Destination $ZipPath -Force
     $ZipSizeMB = [math]::Round((Get-Item $ZipPath).Length / 1MB, 2)
     Write-Host "  -> 压缩包生成完成: $ZipPath ($ZipSizeMB MB)" -ForegroundColor Green
 }

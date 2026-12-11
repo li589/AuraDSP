@@ -8,6 +8,12 @@ import ctypes.wintypes as w
 import collections
 import sys
 
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 psapi = ctypes.WinDLL('psapi', use_last_error=True)
 
@@ -66,10 +72,8 @@ def main():
             r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                    ctypes.byref(mbi), ctypes.sizeof(mbi))
             if not r or mbi.RegionSize == 0:
-                addr += 0x10000
-                if addr >= max_addr:
-                    break
-                continue
+                break  # TLS-137: query failed; do not crawl on
+
             size = mbi.RegionSize
             if mbi.State == MEM_COMMIT:
                 tname = TYPE_NAMES.get(mbi.Type, 'OTHER(%#x)' % mbi.Type)
@@ -87,9 +91,10 @@ def main():
                     if got:
                         nm = buf.value.split('\\')[-1]
                         modules[nm] += size
-            addr = mbi.BaseAddress + mbi.RegionSize
-            if mbi.BaseAddress == 0 and mbi.RegionSize == 0:
-                break
+            _next = mbi.BaseAddress + mbi.RegionSize
+            if _next <= addr:
+                break  # TLS-137: non-monotonic address
+            addr = _next
 
         print('=== COMMITTED BY TYPE ===')
         total = 0

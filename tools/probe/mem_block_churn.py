@@ -6,6 +6,12 @@
 import ctypes
 import ctypes.wintypes as w
 import sys
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 import time
 import json
 
@@ -46,13 +52,16 @@ def snapshot(pid, threshold_mb=15):
             r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                    ctypes.byref(m), ctypes.sizeof(m))
             if not r or m.RegionSize == 0:
-                addr += 0x10000
-                continue
+                break  # TLS-137: query failed; do not crawl on
+
             if (m.State == MEM_COMMIT and m.Type == MEM_PRIVATE
                     and m.Protect == PAGE_READWRITE
                     and m.RegionSize >= threshold_mb * 1048576):
                 blocks[m.BaseAddress] = m.RegionSize
-            addr = m.BaseAddress + m.RegionSize
+            _next = m.BaseAddress + m.RegionSize
+            if _next <= addr:
+                break  # TLS-137: non-monotonic address
+            addr = _next
         return blocks, h
     finally:
         k32.CloseHandle(h)

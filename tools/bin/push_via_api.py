@@ -25,6 +25,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 
 def sh(*args, binary=False):
@@ -82,13 +89,30 @@ def main():
     print("repo=%s branch=%s" % (repo, branch))
 
     head = sh("rev-parse", "HEAD")
-    remote_head = sh_gh("repos/%s/git/ref/heads/%s" % (repo, branch))["object"]["sha"]
+    remote_head = sh_gh("repos/%s/git/ref/heads/%s"
+                        % (repo, urllib.parse.quote(branch, safe=""))
+                        )["object"]["sha"]
     print("  HEAD=%s\n  远端=%s" % (head[:12], remote_head[:12]))
 # 远端 HEAD 只要是本地 HEAD 的**任意祖先**即可，不必是直接父提交。
     # 本脚本会把 (remote_head, head] 之间的全部改动压成**一个**提交推上去，
     # 所以本地领先多少个提交都不影响 —— 之前的 `remote_head not in parents`
     # 只接受直接父提交，会把「本地领先 N 个提交」误判成分叉并中止。
     # 真正的分叉判定用 merge-base --is-ancestor。
+    # TLS-39：先区分「本地落后」与「真分叉」——本地 HEAD 是远端
+    # 祖先时重放会实质回滚远端，必须中止先拉取。
+    try:
+        sh("cat-file", "-e", remote_head)
+        remote_known = True
+    except subprocess.CalledProcessError:
+        remote_known = False
+    if remote_known and remote_head != head:
+        try:
+            sh("merge-base", "--is-ancestor", head, remote_head)
+            print("== 本地落后于远端（HEAD 是远端祖先），中止推送，"
+                  "请先拉取同步")
+            return 1
+        except subprocess.CalledProcessError:
+            pass
     try:
         sh("merge-base", "--is-ancestor", remote_head, head)
         local_base = remote_head
@@ -98,7 +122,16 @@ def main():
         # 若与本地某祖先一致，则以该祖先为重放起点（远端 tip 为 parent），
         # 只推真正新增的提交。
         print("  [!] 远端 HEAD 非本地祖先（API 重放致 SHA 分叉），按 tree 内容找交汇点…")
-        sh("fetch", "origin", branch)
+        # TLS-39：回退走同一 API 通道——原生 git fetch 在本脚本的
+        # 存在前提（github.com:443 不通）下必失败。
+        try:
+            subprocess.check_call([
+                sys.executable,
+                os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "fetch_via_api.py"), branch])
+        except subprocess.CalledProcessError:
+            print("== API 拉取远端对象失败，无法判定分叉，中止")
+            return 1
         remote_tree = sh("log", "--format=%T", "-n", "1", remote_head)
         local_base = None
         for cand in sh("rev-list", "--max-count=200", head).split("\n"):
@@ -186,8 +219,17 @@ def main():
         parent = made["sha"]
         local_parent_sha = c
 
+    # TLS-39：更新 ref 前复核远端头未被他人推进/回退
+    now_remote = sh_gh("repos/%s/git/ref/heads/%s"
+                       % (repo, urllib.parse.quote(branch, safe=""))
+                       )["object"]["sha"]
+    if now_remote != remote_head:
+        print("== 远端 HEAD 已变化（%s -> %s），中止更新 ref，"
+              "请重新同步后再推" % (remote_head[:12], now_remote[:12]))
+        return 1
     # 更新 ref（非强制快进）
-    sh_gh("repos/%s/git/refs/heads/%s" % (repo, branch), "-X", "PATCH",
+    sh_gh("repos/%s/git/refs/heads/%s"
+          % (repo, urllib.parse.quote(branch, safe="")), "-X", "PATCH",
           stdin_json={"sha": parent, "force": False})
 
     # 自愈对齐：API 重放产出的提交 SHA 与本地不同（GitHub 归一化 message

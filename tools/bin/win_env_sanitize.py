@@ -136,31 +136,29 @@ def read_raw_block():
     if not ptr:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        # 原生块是 UTF-16、以双 NUL 结尾；wstring_at 会在首个 NUL 处截断，
-        # 必须整块拷出来再切分。但环境块没有公开长度，一次性读太大会在
-        # 块尾越界触发访问违例，所以按块探测：缓冲内出现双 NUL 终止符
-        # 即止，越界就折半重来。注意缓冲会大于真实块长，终止符之后的
-        # 字节是堆残留，解析时由 parse_block 截断，绝不能一并切分
-        # （旧实现只查存在、不截断，幻影条目由此而来）。
-        size = 65536
+        # TLS-28：逐串读取，绝不定长 memmove 整块——环境块没有公开
+        # 长度，定长拷贝在块尾越界读触发访问违例（非 OSError，
+        # try/except 救不回）。wstring_at 只读到本条目 NUL 为止，
+        # 恒在块内；空串即双 NUL 终止。
+        entries = []
+        offset = 0
         while True:
-            try:
-                raw = ctypes.create_string_buffer(size)
-                ctypes.memmove(raw, ptr, size)
-                data = raw.raw
-            except OSError:
-                size //= 2
-                if size < 4096:
-                    raise
-                continue
-            if find_block_end(data) >= 0:
+            s = ctypes.wstring_at(ptr + offset)
+            if not s:
                 break
-            size *= 2
-            if size > (1 << 22):
+            offset += (len(s) + 1) * 2
+            if s.startswith("="):
+                name, sep, value = s[1:].partition("=")
+                entries.append(("=" + name, value if sep else ""))
+            else:
+                name, sep, value = s.partition("=")
+                entries.append((name, value if sep else ""))
+            if offset > (1 << 22):
                 raise RuntimeError("环境块长度探测失败（超过 4MB 上限）")
     finally:
         k32.FreeEnvironmentStringsW(ptr)
 
+    return entries
     return parse_block(data)
 
 
@@ -229,6 +227,24 @@ def report():
     return 1
 
 
+def _is_batch_path(path):
+    return os.path.splitext(path)[1].upper() in (".BAT", ".CMD")
+
+
+def cmd_escape_arg(arg):
+    """批处理转发参数转义（TLS-29，Node CVE-2024-27980 同口径）：
+    先按 list2cmdline 引用，再对 cmd 元字符逐个加 ^ 转义，
+    %VAR%/&/^/| 等不再被 cmd 重新解释。"""
+    quoted = subprocess.list2cmdline([arg])
+    out = []
+    for ch in quoted:
+        if ch in '()%!^"`<>&|;, *?':
+            out.append("^" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def resolve_command(argv, env):
     """在 PATH + PATHEXT 下解析可执行文件。
 
@@ -237,21 +253,27 @@ def resolve_command(argv, env):
     subprocess 不做 PATHEXT 展开，所以这里自己解析：命中 `.bat`/`.cmd`
     就改用 `cmd.exe /d /s /c` 启动。
 
+    TLS-29：带扩展名命令（cmake.exe/flutter.bat）按原名在 PATH 里
+    查找；带目录路径按扩展名判批处理，不再一律当非批处理。
+
     返回 (可执行 argv, 是否为批处理)。
     """
     exe = argv[0]
     if os.path.dirname(exe) or os.path.exists(exe):
-        return list(argv), False
+        return list(argv), _is_batch_path(exe)
 
     pathext = (env.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";")
+    # 已带扩展名时先按原名找，再按 PATHEXT 展开
+    candidates = [exe] if os.path.splitext(exe)[1] else []
+    candidates += [exe + ext for ext in pathext]
     for d in (env.get("PATH") or "").split(os.pathsep):
         if not d:
             continue
-        for ext in pathext:
-            cand = os.path.join(d, exe + ext)
+        for cand_name in candidates:
+            cand = os.path.join(d, cand_name)
             if os.path.isfile(cand):
-                return [cand] + list(argv[1:]), ext.upper() in (".BAT", ".CMD")
-    return list(argv), False
+                return [cand] + list(argv[1:]), _is_batch_path(cand)
+    return list(argv), _is_batch_path(exe)
 
 
 def run_child(argv, env, log_path):
@@ -263,7 +285,7 @@ def run_child(argv, env, log_path):
         # 即 cmd.exe /c ""C:\带空格\flutter.BAT" args"。
         # 不能用 list 形式传参——list2cmdline 会把内层引号再转义成 \"，
         # cmd 会把它当字面量，批处理就找不到。
-        quoted = " ".join(subprocess.list2cmdline([a]) for a in resolved[1:])
+        quoted = " ".join(cmd_escape_arg(a) for a in resolved[1:])
         cmdline = '"%s" /d /s /c ""%s" %s"' % (comspec, resolved[0], quoted)
         print("[run] 批处理转发: %s" % resolved[0])
         if log_path:

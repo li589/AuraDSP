@@ -40,15 +40,25 @@ import os
 import re
 import sys
 
-CODE_EXTS = ('.c', '.cc', '.cpp', '.h', '.hpp', '.dart')
+# TLS-46：扩展名与仓库实际对齐（.ps1/.sh/.kt/.java/.swift/.m/.mm
+# 里的标记同样受登记纪律约束；.py 不扫——扫描器自身与冒烟夹具含
+# 模板占位标记，与 .md 同理，否则门禁无法自洽）
+CODE_EXTS = ('.c', '.cc', '.cpp', '.h', '.hpp', '.dart',
+             '.ps1', '.sh', '.kt', '.java', '.swift', '.m', '.mm')
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
 SKIP_DIRS = {'.git', 'build', 'out', 'node_modules', '.dart_tool',
              '.tmp', 'archive', '__pycache__'}
 
 PATCHES_REL = os.path.join('engine', 'legacy', 'PATCHES.md')
 
 MARKER_RE = re.compile(r'\[PATCHED-AuraDSP([^\]]*)\]')
-ID_RE = re.compile(r'P-\d{3}')
-HEADING_RE = re.compile(r'^##\s+(P-\d{3})\b(.*)$', re.M)
+ID_RE = re.compile(r'P-\d{3}(?!\d)')
+HEADING_RE = re.compile(r'^##\s+(P-\d{3})(?!\d)(.*)$', re.M)
 
 
 def repo_root():
@@ -85,14 +95,16 @@ def alias_of(tail):
 
     没有别名返回 ''；`P-018]` / `P-018 （说明）]` 都算无别名。
     """
-    m = re.match(r'\s*P-\d{3}\s*(.*)$', tail, re.S)
+    m = re.match(r'\s*P-\d{3}(?!\d)\s*(.*)$', tail, re.S)
     if not m:
         return ''
     rest = m.group(1).strip()
     if not rest:
         return ''
     tok = rest.split()[0]
-    # 别名只认「像代号的」：字母/数字/点/连字符，且不含中文
+    # TLS-46：别名归一——剥首尾标点/括号，B1-c. / (B1-c) 与 B1-c
+    # 同一别名，不得靠标点绕 G3 一别名一编号。
+    tok = tok.strip('()[]{}<>.,;:!?，。；：、')
     if re.fullmatch(r'[A-Za-z][A-Za-z0-9.\-]*', tok):
         return tok
     return ''
@@ -108,7 +120,7 @@ def evaluate(tail, registry):
     按行 grep 看起来"有编号"，实际标记位是空的：搜 `PATCHED-AuraDSP P-` 找不到它，
     统计脚本也会漏。这类漏网在本专项里真实存在过两处。
     """
-    m = re.match(r'\s*(P-\d{3})', tail)
+    m = re.match(r'\s*(P-\d{3})(?!\d)', tail)
     num = m.group(1) if m else ''
     alias = alias_of(tail) if num else ''
     violations = []
@@ -123,11 +135,14 @@ def evaluate(tail, registry):
 def scan(root):
     reg, dup, _text = load_registry(root)
     sites, alias_map = [], {}
+    unreadable = []
     for p in iter_code(root):
         rel = os.path.relpath(p, root).replace('\\', '/')
         try:
             src = io.open(p, encoding='utf-8', errors='replace').read()
-        except OSError:
+        except OSError as exc:
+            # TLS-46：读失败不再静默跳过，计数报错
+            unreadable.append('%s: %s' % (rel, exc))
             continue
         for m in MARKER_RE.finditer(src):
             tail = m.group(1)
@@ -145,6 +160,7 @@ def scan(root):
                 'tail': tail.strip()[:80], 'violations': violations,
             })
     dup_viol = ['G4 登记表重复编号 %s' % d for d in dup]
+    dup_viol += ['G5 文件读取失败 %s' % u for u in unreadable]
     return sites, reg, dup_viol
 
 

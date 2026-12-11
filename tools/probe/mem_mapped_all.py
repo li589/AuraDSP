@@ -5,6 +5,12 @@ import collections
 import os
 import sys
 
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 psapi = ctypes.WinDLL('psapi')
 PROCESS_QUERY_INFORMATION = 0x0400
@@ -46,8 +52,8 @@ def main():
             r = k32.VirtualQueryEx(h, ctypes.c_void_p(addr),
                                    ctypes.byref(m), ctypes.sizeof(m))
             if not r or m.RegionSize == 0:
-                addr += 0x10000
-                continue
+                break  # TLS-137: query failed; do not crawl on
+
             if m.State == MEM_COMMIT and m.Type in (MEM_MAPPED, MEM_IMAGE):
                 buf = ctypes.create_unicode_buffer(512)
                 if psapi.GetMappedFileNameW(h, ctypes.c_void_p(m.BaseAddress),
@@ -56,7 +62,10 @@ def main():
                     nm = os.path.basename(buf.value)
                     mods[nm] += m.RegionSize
                     cnt[nm] += 1
-            addr = m.BaseAddress + m.RegionSize
+            _next = m.BaseAddress + m.RegionSize
+            if _next <= addr:
+                break  # TLS-137: non-monotonic address
+            addr = _next
         print('=== ALL MAPPED/IMAGE SECTIONS (by file) ===')
         for k, v in mods.most_common(30):
             print('%-50s %8.1f MB (%d)' % (k, v / 1048576, cnt[k]))
