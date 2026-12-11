@@ -523,12 +523,22 @@ class FullChainTransferCalculator {
     }
 
     // 1. 解析 EqualizerAPO / RBJ 导出脚本中的 preamp 与每滤波器段
-    final gPre = RegExp(r'g_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)')
-        .firstMatch(trimmed);
-    final lPre = RegExp(r'l_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)')
-        .firstMatch(trimmed);
-    final rPre = RegExp(r'r_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)')
-        .firstMatch(trimmed);
+    // APP2-08: 注释掉的赋值不算，后写覆盖取末次。
+    final codeOnly = trimmed
+        .split('\n')
+        .map((line) {
+          final i = line.indexOf('//');
+          return i >= 0 ? line.substring(0, i) : line;
+        })
+        .join('\n');
+    RegExpMatch? lastMatchOf(String pattern) {
+      final all = RegExp(pattern).allMatches(codeOnly).toList();
+      return all.isEmpty ? null : all.last;
+    }
+
+    final gPre = lastMatchOf(r'g_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)');
+    final lPre = lastMatchOf(r'l_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)');
+    final rPre = lastMatchOf(r'r_preamp_db\s*=\s*([-+]?\d+(?:\.\d+)?)');
 
     final filterCommentRe = RegExp(
       r'//\s*Filter\s+\d+:\s*(PK|LSC|HSC|LP|HP|BP|NO)\s+([-+]?\d+(?:\.\d+)?)\s*Hz\s+([-+]?\d+(?:\.\d+)?)\s*dB\s+Q=([-+]?\d+(?:\.\d+)?)',
@@ -630,10 +640,11 @@ class FullChainTransferCalculator {
     }
 
     // 2. Peaking EQ 模板（obj.calc_biquad(freq, q, gain_db)）
-    final bqMatches = calcBiquadRe.allMatches(trimmed).toList();
+    final bqMatches = calcBiquadRe.allMatches(codeOnly).toList();
     if (bqMatches.isNotEmpty) {
       final seenObjs = <String>{};
-      for (final m in bqMatches) {
+      // APP2-08: 同对象二次配置取末次。
+      for (final m in bqMatches.reversed) {
         final obj = m.group(1)!;
         final objUpper = obj.toUpperCase();
         final isObjL = objUpper.endsWith('L');
@@ -645,8 +656,10 @@ class FullChainTransferCalculator {
         final q = _resolveEelToken(m.group(3)!, sliderValues, params, metas);
         final g = _resolveEelToken(m.group(4)!, sliderValues, params, metas);
         if (fc != null && q != null && g != null) {
+          // APP2-08: all 声道下单侧滤波半权重，不双倍叠加。
+          final w = (channel == 'all' && (isObjL != isObjR)) ? 0.5 : 1.0;
           for (var i = 0; i < freqs.length; i++) {
-            out[i] += calcPeakingDb(
+            out[i] += w * calcPeakingDb(
               f: freqs[i],
               center: fc,
               gainDb: g,
@@ -662,10 +675,13 @@ class FullChainTransferCalculator {
     // 3. 三频段分频模板（IIRBandSplitterInit(mem, fLo, fHi)）
     final splitMatch = RegExp(
       r'IIRBandSplitterInit\(\s*[^,]+,\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\)',
-    ).firstMatch(trimmed);
+    ).firstMatch(codeOnly);
     if (splitMatch != null) {
-      final fLo = double.tryParse(splitMatch.group(1)!) ?? 250.0;
-      final fHi = double.tryParse(splitMatch.group(2)!) ?? 3500.0;
+      var fLo = (double.tryParse(splitMatch.group(1)!) ?? 250.0)
+          .clamp(20.0, 20000.0);
+      var fHi = (double.tryParse(splitMatch.group(2)!) ?? 3500.0)
+          .clamp(20.0, 20000.0);
+      if (fHi <= fLo) fHi = fLo * 2;
       final gLo = math.pow(
         10.0,
         (_resolveEelToken('slider1', sliderValues, params, metas) ?? 0.0) /
@@ -697,7 +713,7 @@ class FullChainTransferCalculator {
     // 4. 滑块 dB 增益映射（如 gain = 10 ^ (slider1 / 20)）
     final dbGainMatch = RegExp(
       r'10\s*\^\s*\(\s*(slider\d+)\s*/\s*20(?:\.0+)?\s*\)',
-    ).firstMatch(trimmed);
+    ).firstMatch(codeOnly);
     if (dbGainMatch != null) {
       final gDb = _resolveEelToken(
         dbGainMatch.group(1)!,
@@ -716,7 +732,7 @@ class FullChainTransferCalculator {
 
     // 5. 常量乘子（如 spl0 *= 0.5 / spl0 = 0）
     final mulMatch = RegExp(r'spl[01]\s*\*=\s*([-+]?\d+(?:\.\d+)?)')
-        .firstMatch(trimmed);
+        .firstMatch(codeOnly);
     if (mulMatch != null) {
       final lin = double.tryParse(mulMatch.group(1)!)?.abs() ?? 1.0;
       final db = lin <= 1e-3
