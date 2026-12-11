@@ -78,14 +78,32 @@ bool IsUnderTransitRoot(const std::string& utf8Path) {
            p.compare(0, rootNorm.size(), rootNorm) == 0;
 }
 
-HANDLE CreateSharedMapping(const wchar_t* name, DWORD bytes, bool pluginBlock) {
-    const wchar_t* primary = AURA_APO_SHARED_SDDL;
-    const wchar_t* fallback = AURA_APO_SHARED_SDDL_FALLBACK;
-    if (pluginBlock) {
+HANDLE CreateSharedMapping(const wchar_t* name, DWORD bytes,
+                           SharedBlockKind kind) {
+    // WIN-07：参数块需要 App 写（IU/OW=GA），telemetry/心跳只被读（GR）。
+    // 旧实现三者共用同一全 GA 口径，任意沙箱/交互进程可写参数块注入
+    // EEL、或抢占 telemetry 座位/伪造 fault。
+    const wchar_t* primary = AURA_APO_PARAMS_SDDL;
+    const wchar_t* fallback = AURA_APO_PARAMS_SDDL_FALLBACK;
+    switch (kind) {
+    case SharedBlockKind::params:
+        break;
+    case SharedBlockKind::telemetry:
+        // WIN-07：telemetry 对两个 LPAC 包 SID 降 GR（关掉沙箱应用抢占
+        // 座位/伪造 fault）；IU/OW 保留 GA（App 自身身份与受控测试宿主）。
+        primary = AURA_APO_TELEMETRY_SDDL;
+        fallback = AURA_APO_READONLY_SDDL_FALLBACK;
+        break;
+    case SharedBlockKind::heartbeat:
+        primary = AURA_APO_HEARTBEAT_SDDL;
+        fallback = AURA_APO_READONLY_SDDL_FALLBACK;
+        break;
+    case SharedBlockKind::plugins:
 #ifndef AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY
         primary = AURA_APO_PLUGINS_SDDL;
         fallback = AURA_APO_PLUGINS_SDDL_FALLBACK;
 #endif
+        break;
     }
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -173,7 +191,8 @@ bool ApoEngineHost::OpenTelemetry() {
         AuraApoTelemetryNameFor(endpointHash_, nameBuf, 80);
         name = nameBuf;
     }
-    hTeleMap_ = CreateSharedMapping(name, APO_TELEMETRY_BYTES, false);
+    hTeleMap_ = CreateSharedMapping(name, APO_TELEMETRY_BYTES,
+                                    SharedBlockKind::telemetry);
     if (!hTeleMap_) return false;
     void* v = MapViewOfFile(hTeleMap_, FILE_MAP_ALL_ACCESS, 0, 0, APO_TELEMETRY_BYTES);
     if (!v) {
@@ -535,7 +554,7 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
     // 建不了 Global 对象，只能 Open 既有块（发布者口径）。块建
     // 不出时引擎照常跑（参数保持默认，applied 恒 0 可见）。
     hParamMap_ = CreateSharedMapping(AuraApoParamsName(), APO_BLOCK_MAPPING_BYTES,
-                                     false);
+                                     SharedBlockKind::params);
     if (hParamMap_) {
         const void* v = MapViewOfFile(hParamMap_, FILE_MAP_READ, 0, 0,
                                       APO_BLOCK_MAPPING_BYTES);
@@ -550,7 +569,7 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
     // 插件块（Part I Q2）：与参数块同一创建口径（本进程创建、
     // 持句柄保活）；建不出时通道禁用，引擎照常跑。
     hPluginMap_ = CreateSharedMapping(AuraApoPluginsName(), APO_PLUGIN_BLOCK_BYTES,
-                                      true);
+                                      SharedBlockKind::plugins);
     if (hPluginMap_) {
         const void* v = MapViewOfFile(hPluginMap_, FILE_MAP_READ, 0, 0,
                                       APO_PLUGIN_BLOCK_BYTES);
