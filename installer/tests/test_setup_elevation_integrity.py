@@ -100,6 +100,7 @@ static std::wstring g_program_data;
 static std::wstring g_command_line;
 static std::wstring g_launched_app;
 static std::wstring g_launched_cmd;
+static std::wstring g_message;
 static std::wstring g_root_mode = L"new";
 static bool g_launched = false;
 static bool g_existing_mutex = false;
@@ -159,7 +160,10 @@ static BOOL TestCreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES,
     pi->hThread = nullptr;
     return TRUE;
 }
-static int TestMessageBoxW(HWND, LPCWSTR, LPCWSTR, UINT) { return IDOK; }
+static int TestMessageBoxW(HWND, LPCWSTR text, LPCWSTR, UINT) {
+    g_message = text ? text : L"";
+    return IDOK;
+}
 static HANDLE TestOpenMutexW(DWORD, BOOL, LPCWSTR) {
     return g_existing_mutex ? reinterpret_cast<HANDLE>(1) : nullptr;
 }
@@ -329,6 +333,7 @@ int wmain(int argc, wchar_t** argv) {
     std::cout << "RC=" << rc << "\nLAUNCHED=" << (g_launched ? 1 : 0)
               << "\nAPP=" << Utf8(g_launched_app)
               << "\nCMD=" << Utf8(g_launched_cmd)
+              << "\nMESSAGE=" << Utf8(g_message)
               << "\nSECURITY_QUERIES=" << g_security_queries
               << "\nREPARSE_QUERIES=" << g_reparse_queries
               << "\nFINAL_PATH_QUERIES=" << g_final_path_queries
@@ -510,8 +515,11 @@ def test_native_elevation(work: Path) -> None:
             _setup, sha, _off, _len = make_case(root)
             (root / "program-data" / "AuraDSP-Setup-Protected").mkdir()
             r = run_case(harness, root, sha, root_mode=mode)
-            check(f"拒绝{label}", r.returncode != 0 and "LAUNCHED=0" in r.stdout,
-                  r.stdout.strip())
+            valid = r.returncode != 0 and "LAUNCHED=0" in r.stdout
+            if mode == "existing-bad-owner":
+                valid = valid and "Stage: validate protected root" in r.stdout \
+                    and "owner/DACL mismatch" in r.stdout
+            check(f"拒绝{label}", valid, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)

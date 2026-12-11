@@ -359,48 +359,106 @@ bool NormalizePath(const std::wstring& in, std::wstring* out);
 // Inspect the final object behind a directory handle, not just its path. The
 // SDDL comparison intentionally accepts exactly the owner/DACL emitted below:
 // no inheritance, no extra interactive-user ACE, and no reparse redirection.
-bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPath) {
+enum class ProtectedDirectoryFailure {
+    none,
+    descriptor,
+    owner_or_dacl,
+    set_security,
+    open,
+    attributes,
+    security_info,
+    security_text,
+    final_path,
+    path_mismatch,
+};
+
+const wchar_t* ProtectedDirectoryFailureName(ProtectedDirectoryFailure failure) {
+    switch (failure) {
+    case ProtectedDirectoryFailure::descriptor: return L"build security descriptor";
+    case ProtectedDirectoryFailure::owner_or_dacl: return L"owner/DACL mismatch";
+    case ProtectedDirectoryFailure::set_security: return L"set owner/DACL";
+    case ProtectedDirectoryFailure::open: return L"open directory";
+    case ProtectedDirectoryFailure::attributes: return L"directory attributes/reparse";
+    case ProtectedDirectoryFailure::security_info: return L"read owner/DACL";
+    case ProtectedDirectoryFailure::security_text: return L"format owner/DACL";
+    case ProtectedDirectoryFailure::final_path: return L"resolve final path";
+    case ProtectedDirectoryFailure::path_mismatch: return L"final path mismatch";
+    default: return L"none";
+    }
+}
+
+bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPath,
+                               ProtectedDirectoryFailure* failure = nullptr,
+                               DWORD* error = nullptr) {
+    if (failure) *failure = ProtectedDirectoryFailure::none;
+    if (error) *error = ERROR_SUCCESS;
     HANDLE dir = CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
         nullptr);
-    if (dir == INVALID_HANDLE_VALUE) return false;
+    if (dir == INVALID_HANDLE_VALUE) {
+        if (failure) *failure = ProtectedDirectoryFailure::open;
+        if (error) *error = GetLastError();
+        return false;
+    }
     bool ok = false;
     PSECURITY_DESCRIPTOR sd = nullptr;
     LPWSTR sddl = nullptr;
     do {
         FILE_ATTRIBUTE_TAG_INFO tag{};
         if (!GetFileInformationByHandleEx(dir, FileAttributeTagInfo, &tag,
-                                          sizeof(tag)) ||
-            !(tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-            (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                                          sizeof(tag))) {
+            if (failure) *failure = ProtectedDirectoryFailure::attributes;
+            if (error) *error = GetLastError();
             break;
-        if (GetSecurityInfo(dir, SE_FILE_OBJECT,
+        }
+        if (!(tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            if (failure) *failure = ProtectedDirectoryFailure::attributes;
+            break;
+        }
+        DWORD status = GetSecurityInfo(dir, SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                nullptr, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS)
+                nullptr, nullptr, nullptr, nullptr, &sd);
+        if (status != ERROR_SUCCESS) {
+            if (failure) *failure = ProtectedDirectoryFailure::security_info;
+            if (error) *error = status;
             break;
+        }
         if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,
                 SDDL_REVISION_1,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                &sddl, nullptr))
+                &sddl, nullptr)) {
+            if (failure) *failure = ProtectedDirectoryFailure::security_text;
+            if (error) *error = GetLastError();
             break;
+        }
         const wchar_t* kSystem =
             L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
         const wchar_t* kAdmins =
             L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-        if (wcscmp(sddl, kSystem) != 0 && wcscmp(sddl, kAdmins) != 0)
+        if (wcscmp(sddl, kSystem) != 0 && wcscmp(sddl, kAdmins) != 0) {
+            if (failure) *failure = ProtectedDirectoryFailure::owner_or_dacl;
             break;
+        }
         std::wstring final(32768, L'\0');
         DWORD len = GetFinalPathNameByHandleW(dir, final.data(),
                                                (DWORD)final.size(), 0);
-        if (len == 0 || len >= final.size()) break;
+        if (len == 0 || len >= final.size()) {
+            if (failure) *failure = ProtectedDirectoryFailure::final_path;
+            if (error) *error = len == 0 ? GetLastError() : ERROR_INSUFFICIENT_BUFFER;
+            break;
+        }
         final.resize(len);
         if (final.compare(0, 4, L"\\\\?\\") != 0) break;
         final.erase(0, 4);
         std::wstring normalized;
         if (!NormalizePath(path, &normalized) ||
-            _wcsicmp(final.c_str(), normalized.c_str()) != 0)
+            _wcsicmp(final.c_str(), normalized.c_str()) != 0) {
+            if (failure) *failure = ProtectedDirectoryFailure::path_mismatch;
+            if (error && *error == ERROR_SUCCESS) *error = GetLastError();
             break;
+        }
         if (finalPath) *finalPath = final;
         ok = true;
     } while (false);
@@ -410,7 +468,11 @@ bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPat
     return ok;
 }
 
-bool ApplyProtectedDacl(const std::wstring& path) {
+bool ApplyProtectedDacl(const std::wstring& path,
+                        ProtectedDirectoryFailure* failure = nullptr,
+                        DWORD* error = nullptr) {
+    if (failure) *failure = ProtectedDirectoryFailure::none;
+    if (error) *error = ERROR_SUCCESS;
     // Directory creation assigns the current token user as owner. The
     // protected-directory validator intentionally accepts only SYSTEM or the
     // Administrators group, so set the owner explicitly along with the
@@ -419,44 +481,117 @@ bool ApplyProtectedDacl(const std::wstring& path) {
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", SDDL_REVISION_1,
-            &sd, nullptr))
+            &sd, nullptr)) {
+        if (failure) *failure = ProtectedDirectoryFailure::descriptor;
+        if (error) *error = GetLastError();
         return false;
+    }
     PSID owner = nullptr;
     PACL dacl = nullptr;
     BOOL ownerDefaulted = FALSE, present = FALSE, defaulted = FALSE;
-    bool ok = GetSecurityDescriptorOwner(sd, &owner, &ownerDefaulted) &&
-              owner &&
-              GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) &&
-              present && dacl &&
-              SetNamedSecurityInfoW((LPWSTR)path.c_str(), SE_FILE_OBJECT,
-                  OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
-                      PROTECTED_DACL_SECURITY_INFORMATION,
-                  owner, nullptr, dacl, nullptr) == ERROR_SUCCESS;
+    bool descriptorOk =
+        GetSecurityDescriptorOwner(sd, &owner, &ownerDefaulted) && owner &&
+        GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) &&
+        present && dacl;
+    if (!descriptorOk) {
+        if (failure) *failure = ProtectedDirectoryFailure::owner_or_dacl;
+        if (error) *error = GetLastError();
+        LocalFree(sd);
+        return false;
+    }
+    DWORD status = SetNamedSecurityInfoW((LPWSTR)path.c_str(), SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+            PROTECTED_DACL_SECURITY_INFORMATION,
+        owner, nullptr, dacl, nullptr);
     LocalFree(sd);
-    return ok;
+    if (status != ERROR_SUCCESS) {
+        if (failure) *failure = ProtectedDirectoryFailure::set_security;
+        if (error) *error = status;
+        return false;
+    }
+    return true;
 }
 
-bool CreateProtectedSession(const std::wstring& tag, std::wstring* out) {
-    wchar_t programData[MAX_PATH];
-    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr, 0,
-                                programData)))
+enum class ProtectedSessionFailure {
+    none,
+    program_data,
+    root_create,
+    root_secure,
+    root_validate,
+    session_create,
+    session_secure,
+    session_validate,
+};
+
+const wchar_t* ProtectedSessionFailureName(ProtectedSessionFailure failure) {
+    switch (failure) {
+    case ProtectedSessionFailure::program_data: return L"resolve ProgramData";
+    case ProtectedSessionFailure::root_create: return L"create protected root";
+    case ProtectedSessionFailure::root_secure: return L"secure protected root";
+    case ProtectedSessionFailure::root_validate: return L"validate protected root";
+    case ProtectedSessionFailure::session_create: return L"create session directory";
+    case ProtectedSessionFailure::session_secure: return L"secure session directory";
+    case ProtectedSessionFailure::session_validate: return L"validate session directory";
+    default: return L"unknown";
+    }
+}
+
+bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
+                            ProtectedSessionFailure* failure = nullptr,
+                            const wchar_t** detail = nullptr,
+                            DWORD* error = nullptr) {
+    if (failure) *failure = ProtectedSessionFailure::none;
+    if (detail) *detail = L"none";
+    if (error) *error = ERROR_SUCCESS;
+    auto fail = [&](ProtectedSessionFailure where, const wchar_t* why,
+                    DWORD code) {
+        if (failure) *failure = where;
+        if (detail) *detail = why;
+        if (error) *error = code;
         return false;
+    };
+    wchar_t programData[MAX_PATH];
+    HRESULT hr = SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr, 0,
+                                  programData);
+    if (FAILED(hr))
+        return fail(ProtectedSessionFailure::program_data, L"SHGetFolderPathW",
+                    static_cast<DWORD>(hr));
     std::wstring base = std::wstring(programData) + L"\\AuraDSP-Setup-Protected";
     if (CreateDirectoryW(base.c_str(), nullptr)) {
-        if (!ApplyProtectedDacl(base)) return false;
+        ProtectedDirectoryFailure securityFailure;
+        DWORD code = ERROR_SUCCESS;
+        if (!ApplyProtectedDacl(base, &securityFailure, &code))
+            return fail(ProtectedSessionFailure::root_secure,
+                        ProtectedDirectoryFailureName(securityFailure), code);
     } else {
-        if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+        DWORD code = GetLastError();
+        if (code != ERROR_ALREADY_EXISTS)
+            return fail(ProtectedSessionFailure::root_create, L"CreateDirectoryW",
+                        code);
         // Never repair and then reuse an attacker-supplied root: its existing
         // owner, DACL, final path and reparse state must already be trusted.
     }
-    if (!ValidateProtectedDirectory(base, nullptr)) return false;
+    ProtectedDirectoryFailure validation;
+    DWORD code = ERROR_SUCCESS;
+    if (!ValidateProtectedDirectory(base, nullptr, &validation, &code))
+        return fail(ProtectedSessionFailure::root_validate,
+                    ProtectedDirectoryFailureName(validation), code);
     std::wstring session = base + L"\\" + tag + L"-" +
                            std::to_wstring(GetCurrentProcessId());
-    if (!CreateDirectoryW(session.c_str(), nullptr) ||
-        !ApplyProtectedDacl(session))
-        return false;
+    if (!CreateDirectoryW(session.c_str(), nullptr))
+        return fail(ProtectedSessionFailure::session_create, L"CreateDirectoryW",
+                    GetLastError());
+    ProtectedDirectoryFailure sessionSecurityFailure;
+    code = ERROR_SUCCESS;
+    if (!ApplyProtectedDacl(session, &sessionSecurityFailure, &code))
+        return fail(ProtectedSessionFailure::session_secure,
+                    ProtectedDirectoryFailureName(sessionSecurityFailure), code);
     std::wstring finalSession;
-    if (!ValidateProtectedDirectory(session, &finalSession)) return false;
+    validation = ProtectedDirectoryFailure::none;
+    code = ERROR_SUCCESS;
+    if (!ValidateProtectedDirectory(session, &finalSession, &validation, &code))
+        return fail(ProtectedSessionFailure::session_validate,
+                    ProtectedDirectoryFailureName(validation), code);
     *out = finalSession;
     return true;
 }
@@ -805,9 +940,19 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
 
     std::wstring session;
     if (elevation.resume) {
-        if (!CreateProtectedSession(std::wstring(shaTag, shaTag + 8), &session)) {
+        ProtectedSessionFailure failure;
+        const wchar_t* detail = nullptr;
+        DWORD error = ERROR_SUCCESS;
+        if (!CreateProtectedSession(std::wstring(shaTag, shaTag + 8), &session,
+                                    &failure, &detail, &error)) {
             CloseHandle(file);
-            return Fail(L"Cannot create the protected elevated session.");
+            wchar_t message[512];
+            swprintf_s(message, L"Cannot create the protected elevated session.\n\n"
+                       L"Stage: %s (%s)\nSystem error: %lu (0x%08lX)",
+                       ProtectedSessionFailureName(failure), detail,
+                       static_cast<unsigned long>(error),
+                       static_cast<unsigned long>(error));
+            return Fail(message);
         }
     } else {
         CloseHandle(file);
