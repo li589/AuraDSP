@@ -138,8 +138,10 @@ PLATFORM_ANY = {
     "smoke_ci_workflow.py",
     # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
     # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
-    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
-    "smoke_subprocess_encoding.py",
+    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。    "smoke_subprocess_encoding.py",
+    # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
+    # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
+    "smoke_rt_state_discipline.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
     # 全修轮次（2026-11-08）：调试体系两门禁自 WINDOWS 集移入——均为
@@ -777,8 +779,10 @@ def run_smoke_tests(only=None):
         "smoke_ci_workflow.py",
         # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
         # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
-        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
-        "smoke_subprocess_encoding.py",
+        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。        "smoke_subprocess_encoding.py",
+        # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
+        # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
+        "smoke_rt_state_discipline.py",
         # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
         "smoke_xdg_paths.py",
     "smoke_ir_block_jitter.py",

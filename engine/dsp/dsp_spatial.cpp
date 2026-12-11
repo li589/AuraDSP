@@ -448,6 +448,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     h->spat_mix_sm = spat_clampf(mix_sm, 0.0f, 1.0f);
     h->spat_headazim_sm = head;
 
+    /* R-03（2026-12-11）：控制线程请求复位自动增益平滑量，由 RT 消费。 */
+    if (h->spat_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
+        h->spat_ag_in = h->spat_ag_out = 0.0;
+        h->spat_ag_comp = 1.0;
+    }
+
     // 自动增益（与 reverb 同式；mix=0 时保持纯直通，不做增益改写）
     if (ag && mixTarget > 0.001f) {
         double e = 0.0;
@@ -646,6 +652,12 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     h->spat_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
     h->spat_mix_sm = spat_clampf(mix_sm, 0.0f, 1.0f);
     h->spat_headazim_sm = head;
+
+    /* R-03（2026-12-11）：同上，双耳路径消费复位请求。 */
+    if (h->spat_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
+        h->spat_ag_in = h->spat_ag_out = 0.0;
+        h->spat_ag_comp = 1.0;
+    }
 
     if (ag && mixTarget > 0.001f) {
         double e = 0.0;

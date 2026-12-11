@@ -138,6 +138,13 @@ void mc_reverb_process_mc(auradsp_handle h, float* io, int frames, int ch) {
         h->rev_g_sm = 1.0f;
     }
 
+    /* R-03（2026-12-11）：控制线程请求复位混响自动增益平滑量，由 RT 消费；
+     * 控制侧不再直写 RT 状态（P-047 L-02）。 */
+    if (h->rev_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
+        h->rev_ag_in = h->rev_ag_out = 0.0;
+        h->rev_ag_comp = 1.0;
+    }
+
     /* ---- 参数解析：预设表 / 自定义映射（§3.3 / §3.5） ---- */
     float rt60, room, damp_hz, wet, dry, width, pre_ms;
     if (preset == -2) {

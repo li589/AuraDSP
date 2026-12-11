@@ -781,6 +781,10 @@ struct auradsp_handle_s {
     /* 混响自动增益补偿平滑状态（RT 独占；vendor 与 MC FDN 共用） */
     double rev_ag_in = 0.0, rev_ag_out = 0.0, rev_ag_comp = 1.0;
     float  rev_g_sm = 1.0f;    /* 混响输出总增益一阶平滑状态（2ms 时间常数） */
+    /* R-03（2026-12-11）：控制线程只发复位请求，RT 线程消费。autogain 平滑量
+     * 是 RT 每块读改写的状态，控制侧直写违反 P-047 L-02（跨线程写 RT 状态）。
+     * 形态与 gate 的 gate_ag_reset_req 一致。 */
+    std::atomic<bool> rev_ag_reset_req{false};
 
     /* M5-b：低频搁架 biquad（版本化双槽系数；状态仅 RT 线程触碰；支持 8 声道） */
     struct ShelfBiquad {
@@ -934,6 +938,8 @@ struct auradsp_handle_s {
     int    spat_ap_pos[2][2];             // [耳][级] 写指针
     float  spat_lfe_lp = 0.0f;            // LFE 120Hz 低通状态
     double spat_ag_in = 0.0, spat_ag_out = 0.0, spat_ag_comp = 1.0; // 自动增益跟随
+    /* R-03（2026-12-11）：同上——控制线程发请求，RT 线程消费复位。 */
+    std::atomic<bool> spat_ag_reset_req{false};
     float  spat_g_sm = 1.0f;    /* 空间音效输出增益一阶平滑状态（2ms 时间常数） */
     float  spat_mix_sm = 1.0f;  /* 空间化干湿比平滑状态（2ms 时间常数） */
     float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms） */

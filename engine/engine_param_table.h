@@ -120,9 +120,10 @@ static void hook_fx_gains(auradsp_handle h) {
 static void hook_reverb_autogain(auradsp_handle h) {
     if (h->open.load()) {
         /* MC FDN 读 h->p.reverb_autogain + h->rev_ag_*（dsp_mc_reverb.cpp）；
-         * vendor 路径走 fx 槽 5（P-033 WP1）。两侧都要重置/下推。 */
-        h->rev_ag_in = h->rev_ag_out = 0.0;
-        h->rev_ag_comp = 1.0;
+         * vendor 路径走 fx 槽 5（P-033 WP1）。两侧都要重置/下推。
+         * R-03（2026-12-11）：rev_ag_* 是 RT 每块读改写的平滑量，控制线程
+         * 不得直写（P-047 L-02 跨线程写 RT 状态）→ 改发请求，由 RT 消费。 */
+        h->rev_ag_reset_req.store(true, std::memory_order_release);
         apply_fx_gains(h);
     }
 }
@@ -254,8 +255,9 @@ static void hook_spatial_style(auradsp_handle h) {
 }
 
 static void hook_spatial_autogain(auradsp_handle h) {
-    h->spat_ag_in = h->spat_ag_out = 0.0;
-    h->spat_ag_comp = 1.0;
+    /* R-03（2026-12-11）：spat_ag_* 是 RT 每块读改写的平滑量，控制线程
+     * 不得直写（P-047 L-02）→ 改发请求，由 RT 消费复位。 */
+    h->spat_ag_reset_req.store(true, std::memory_order_release);
 }
 
 static void hook_crossfeed_enable(auradsp_handle h) {
