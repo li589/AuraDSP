@@ -112,7 +112,7 @@ int main() {
         float inL[128] = {0}, inR[128] = {0}, outL[128] = {0}, outR[128] = {0};
         float* in[2] = {inL, inR};
         float* out[2] = {outL, outR};
-        mgr.processSlot(0, in, out, 128);  // 进入 process() 后滞留
+        mgr.processSlot(0, in, out, 128, 2, 2);  // 进入 process() 后滞留
     });
     // 等 RT 真正进入临界区并阻塞在 process 内（inFlight==1 且 inside）
     for (int i = 0; i < 3000; ++i) {

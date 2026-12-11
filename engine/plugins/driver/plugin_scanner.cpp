@@ -20,6 +20,8 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <cstdio>
+#include <random>
 #include <thread>
 #include <sstream>
 #include <string>
@@ -130,8 +132,11 @@ void fill32BitIncompatible(PluginMetadata& meta, const std::string& filePath,
 
 // 快扫元数据：PE 版本资源 + 路径/名称启发式（不加载 DLL）。
 // 与深扫/加载路共用 bundleName 与 is64Bit 判定规则（D2）。
-PluginMetadata makeQuickMeta(const std::string& pStr, const std::string& nStr, PluginFormat fmt) {
-    std::wstring wp = utf8ToWide(pStr);
+// PLG-23: identity path (bundle root, what load/session use) is
+// separate from the binary path (what PE/ELF reads use).
+PluginMetadata makeQuickMeta(const std::string& pStr, const std::string& binaryPath,
+                             const std::string& nStr, PluginFormat fmt) {
+    std::wstring wp = utf8ToWide(binaryPath);
     std::string peV = extractCompanyFromVersionInfo(wp);
     std::string copyV = extractVendorFromLegalCopyright(wp);
     std::string peVer = extractProductVersionFromVersionInfo(wp);
@@ -180,7 +185,7 @@ PluginMetadata makeQuickMeta(const std::string& pStr, const std::string& nStr, P
 std::vector<PluginMetadata> scanCandidateMeta(const PluginScanner::ScanCandidate& c, bool deepScan) {
     std::vector<PluginMetadata> out;
     if (!deepScan) {
-        out.push_back(makeQuickMeta(c.binaryPath, c.displayName, c.format));
+        out.push_back(makeQuickMeta(c.path, c.binaryPath, c.displayName, c.format));
         return out;
     }
 #if !defined(AURADSP_HOST_INPROC)
@@ -190,7 +195,7 @@ std::vector<PluginMetadata> scanCandidateMeta(const PluginScanner::ScanCandidate
      * 进程内一律只做 PE 快扫；深扫由 scanStep 按位数分派宿主（崩溃隔离在
      * 子进程）。宿主进程自身（AURADSP_HOST_INPROC=1）就是隔离区，允许深扫。 */
     if (c.format == PluginFormat::VST2) {
-        out.push_back(makeQuickMeta(c.binaryPath, c.displayName, c.format));
+        out.push_back(makeQuickMeta(c.path, c.binaryPath, c.displayName, c.format));
         return out;
     }
 #endif
@@ -198,10 +203,11 @@ std::vector<PluginMetadata> scanCandidateMeta(const PluginScanner::ScanCandidate
     if (driver) {
         std::vector<PluginMetadata> metas;
         if (PluginScanner::queryMetadata(c.binaryPath, c.format, metas) && !metas.empty()) {
+            for (auto& m : metas) m.path = c.path;  // PLG-23 identity
             return metas;
         }
     }
-    out.push_back(makeQuickMeta(c.binaryPath, c.displayName, c.format));
+    out.push_back(makeQuickMeta(c.path, c.binaryPath, c.displayName, c.format));
     return out;
 }
 
@@ -306,7 +312,9 @@ PluginMetadata fromRemoteInfo(const ipc::RemotePluginInfo& r, const std::string&
     m.version = r.version[0] ? r.version : "1.0";
     m.category = r.category[0] ? r.category : "AudioEffect";
     m.description = r.description;
-    m.format = static_cast<PluginFormat>(r.format);
+    m.format = (r.format <= static_cast<uint32_t>(PluginFormat::VST2))
+                   ? static_cast<PluginFormat>(r.format)
+                   : PluginFormat::Unknown;
     m.is64Bit = r.is64Bit != 0;
     m.latency = r.latency;
     m.isCompatible = r.isCompatible != 0;
@@ -374,22 +382,28 @@ std::vector<PluginScanner::ScanCandidate> PluginScanner::enumerate(const std::ve
     std::unordered_set<std::string> seen;
 
     for (const auto& dirPath : searchPaths) {
-        if (!fs::exists(dirPath)) continue;
+        std::error_code dirEc;
+        if (!fs::exists(dirPath, dirEc)) continue;
 
-        try {
-            for (auto it = fs::recursive_directory_iterator(dirPath, fs::directory_options::skip_permission_denied);
-                 it != fs::recursive_directory_iterator(); ++it) {
-                if (it.depth() > 6) {
-                    it.pop();
-                    continue;
-                }
-                const auto& entry = *it;
-                auto* driver = PluginDriverRegistry::instance().findForPath(entry.path().string());
-                if (!driver) continue;
+        // PLG-67: per-entry error_code handling -- one bad entry
+        // must not abandon the rest of the directory.
+        std::error_code ec;
+        fs::recursive_directory_iterator it(
+            dirPath, fs::directory_options::skip_permission_denied, ec);
+        const fs::recursive_directory_iterator end;
+        for (; !ec && it != end; it.increment(ec)) {
+            if (it.depth() > 6) {
+                it.pop(ec);
+                continue;
+            }
+            const auto& entry = *it;
+            auto* driver = PluginDriverRegistry::instance().findForPath(entry.path().string());
+            if (!driver) continue;
 
-                ScanCandidate c;
-                c.format = driver->format();
-                if (entry.is_directory()) {
+            ScanCandidate c;
+            c.format = driver->format();
+            std::error_code entryEc;
+            if (entry.is_directory(entryEc)) {
                     it.disable_recursion_pending();
                     c.binaryPath = driver->resolveBinary(entry.path().string());
                     if (c.binaryPath.empty()) continue;   // 目录以 .vst3 结尾但不是有效 bundle
@@ -405,10 +419,7 @@ std::vector<PluginScanner::ScanCandidate> PluginScanner::enumerate(const std::ve
                     c.displayName = entry.path().stem().string();
                 }
 
-                if (seen.insert(c.binaryPath).second) out.push_back(std::move(c));
-            }
-        } catch (...) {
-            // Guard filesystem iteration exceptions
+            if (seen.insert(c.binaryPath).second) out.push_back(std::move(c));
         }
     }
     return out;
@@ -432,7 +443,7 @@ std::vector<PluginMetadata> PluginScanner::scan(const std::vector<std::string>& 
             metas = scanCandidateMeta(c, deepScan);
         }
         if (!ok) {
-            PluginMetadata q = makeQuickMeta(c.binaryPath, c.displayName, c.format);
+            PluginMetadata q = makeQuickMeta(c.path, c.binaryPath, c.displayName, c.format);
             q.errorMessage = "深度扫描超时：插件无响应，已回退为快速信息";
             metas.push_back(std::move(q));
         }
@@ -451,6 +462,15 @@ std::vector<PluginMetadata> PluginScanner::scan(const std::vector<std::string>& 
 // PluginHostManager
 //------------------------------------------------------------------------------
 PluginHostManager::PluginHostManager() {
+#ifndef AURADSP_HOST_INPROC
+    {
+        // PLG-68: unpredictable per-manager iso temp token.
+        std::random_device rd;
+        char buf[17] = {};
+        std::snprintf(buf, sizeof(buf), "%08x%08x", rd(), rd());
+        m_isoTempToken = buf;
+    }
+#endif
 #ifndef AURADSP_HOST_INPROC
     /* D-2（2026-11-04）：X64 客户端允许「仅扫描」启动——AURA_PLUGIN_HOST_MODE
      * 未设 = 加载仍是进程内（m_remoteMode=false），但深扫可以借宿主做隔离。
@@ -597,13 +617,9 @@ PluginHostManager::~PluginHostManager() {
 }
 
 int PluginHostManager::scanPlugins(const std::string& extraDirsJson, bool deepScan) {
-    std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-
-    // 一次性扫描直接走分块管线的同一条实现（begin → 排空 → end），于是：
-    //   ① 结果与分块扫描逐条一致；② 同样命中元数据缓存；③ 结束同样刷新缓存。
-    // 早期版本这里单独调 PluginScanner::scan，绕过了缓存，导致"一次性 46ms /
-    // 分块 4ms"的观感差异——快慢并非实现不同，而是有没有命中缓存。
-    scanBegin(extraDirsJson, deepScan);          // recursive_mutex，可重入
+    // PLG-27: do not hold m_hostMutex across the whole scan;
+    // begin/step/end lock individually (step queries run unlocked).
+    scanBegin(extraDirsJson, deepScan);
     while (scanStep(256) > 0) {
     }
     return scanEnd();
@@ -646,47 +662,56 @@ int PluginHostManager::scanBegin(const std::string& extraDirsJson, bool deepScan
     // 结果渐进写入 m_scannedPlugins：扫描过程中 get_all 即返回已扫到的部分
     // （UI 边扫边长），scanEnd 只负责收尾与刷新缓存。
     m_scannedPlugins.clear();
+    ++m_scanGeneration;
     m_scanJob = std::move(job);
     return static_cast<int>(m_scanJob->candidates.size());
 }
 
 int PluginHostManager::scanStep(int maxItems) {
-    std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-    if (!m_scanJob) return 0;
+    // PLG-27: steps serialize on m_scanStepMutex, but per-item
+    // queries (up to 3s) run WITHOUT m_hostMutex so unload/editor/
+    // preset calls are not blocked behind a scan. Results are
+    // committed under m_hostMutex only if the scan generation is
+    // still current (a new scanBegin invalidates in-flight items).
+    std::lock_guard<std::mutex> stepLock(m_scanStepMutex);
     if (maxItems <= 0) maxItems = 1;
-
     int processed = 0;
-    auto& job = *m_scanJob;
-    while (processed < maxItems && job.cursor < job.candidates.size()) {
-        const auto& c = job.candidates[job.cursor++];
-        ++processed;
-
-        // 缓存复用：文件未变 + 缓存深度足够 → 直接复用，零 I/O（快扫）
-        // 或零 LoadLibrary（深扫）。这是"再扫一次"接近瞬时的关键。
-        std::pair<uint64_t, int64_t> stamp;
-        if (fileStamp(c.binaryPath, stamp)) {
-            auto itS = m_scanStamps.find(c.binaryPath);
-            auto itC = m_scanCache.find(c.binaryPath);
-            auto itD = m_scanCacheDeep.find(c.binaryPath);
-            if (itS != m_scanStamps.end() && itC != m_scanCache.end() &&
-                itS->second == stamp &&
-                itD != m_scanCacheDeep.end() && (itD->second || !job.deep)) {
-                // 复用该二进制下的**全部**条目（多插件 bundle 不会被折叠）。
-                for (const auto& cached : itC->second) m_scannedPlugins.push_back(cached);
-                continue;
+    while (processed < maxItems) {
+        PluginScanner::ScanCandidate c;
+        bool deep = false;
+        uint64_t generation = 0;
+        int abandonedThreads = 0;
+        {
+            std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+            if (!m_scanJob || m_scanJob->cursor >= m_scanJob->candidates.size())
+                return processed;
+            c = m_scanJob->candidates[m_scanJob->cursor++];
+            deep = m_scanJob->deep;
+            generation = m_scanGeneration;
+            abandonedThreads = m_scanJob->abandonedThreads;
+            ++processed;
+            // Cache reuse under lock (zero I/O on hit).
+            std::pair<uint64_t, int64_t> stamp;
+            if (fileStamp(c.binaryPath, stamp)) {
+                auto itS = m_scanStamps.find(c.binaryPath);
+                auto itC = m_scanCache.find(c.binaryPath);
+                auto itD = m_scanCacheDeep.find(c.binaryPath);
+                if (itS != m_scanStamps.end() && itC != m_scanCache.end() &&
+                    itS->second == stamp &&
+                    itD != m_scanCacheDeep.end() && (itD->second || !deep)) {
+                    for (const auto& cached : itC->second)
+                        m_scannedPlugins.push_back(cached);
+                    continue;
+                }
             }
         }
 
         std::vector<PluginMetadata> metas;
         bool ok = true;
         bool remoteHandled = false;
+        bool timedOutItem = false;
 #ifndef AURADSP_HOST_INPROC
-        /* D-1（2026-11-04）：深扫按候选位数借宿主做隔离——不再区分「只有
-         * 32 位 VST2 走桥」，也不再在 process 模式下把整轮扫描甩给 x64 宿主。
-         * 规则：优先 remoteScanClientFor（能加载它的那个进程）；宿主不可用时
-         * VST2 绝不回引擎（安全铁律 D-4），VST3/CLAP 保留进程内深扫（旧能力，
-         * 2500ms 超时 + 放弃线程上限）。 */
-        if (job.deep) {
+        if (deep) {
             if (auto client = remoteScanClientFor(c.binaryPath)) {
                 std::vector<ipc::RemotePluginInfo> infos;
                 if (client->queryMetadata(c.path, infos, kScanItemTimeoutMs)) {
@@ -696,35 +721,26 @@ int PluginHostManager::scanStep(int maxItems) {
                 }
                 remoteHandled = true;
                 if (metas.empty()) {
-                    /* 深扫未返回（插件拒绝/坏 magic/超时）→ 回退快扫。快扫元数据
-                     * 本身不是「不兼容」，errorMessage 保持为空——旧实现在这里
-                     * 塞告警文案，会污染本可正常挂载的条目（2026-11-04）。 */
-                    metas.push_back(makeQuickMeta(c.binaryPath, c.displayName, c.format));
+                    metas.push_back(makeQuickMeta(c.path, c.binaryPath,
+                                                  c.displayName, c.format));
                 }
             }
         }
 #endif
         if (!remoteHandled) {
-            if (job.deep) {
+            if (deep) {
 #ifndef AURADSP_HOST_INPROC
                 if (c.format == PluginFormat::VST2) {
-                    // 安全铁律（D-4）：没有可用宿主时，VST2 绝不在引擎进程内
-                    // LoadLibrary（实测真实插件在 VSTPluginMain/effOpen 直接 AV）。
-                    // 退化为快扫（errorMessage 保持为空：元数据浅不等于不兼容）。
-                    metas.push_back(makeQuickMeta(c.binaryPath, c.displayName, c.format));
+                    metas.push_back(makeQuickMeta(c.path, c.binaryPath,
+                                                  c.displayName, c.format));
                     remoteHandled = true;
                 }
 #endif
                 if (!remoteHandled) {
-                    if (job.abandonedThreads < kScanAbandonLimit) {
+                    if (abandonedThreads < kScanAbandonLimit) {
                         ok = queryMetaWithTimeout(c, true, kScanItemTimeoutMs, metas);
-                        if (!ok) {
-                            ++job.timedOut;
-                            ++job.abandonedThreads;
-                        }
+                        if (!ok) timedOutItem = true;
                     } else {
-                        // 放弃线程已达上限：停止深扫（降级快扫），并让上层把本轮
-                        // 标记为中断（Dart 侧保留上次结果 + 提示）。
                         ok = false;
                     }
                 }
@@ -733,9 +749,18 @@ int PluginHostManager::scanStep(int maxItems) {
             }
         }
         if (!ok) {
-            PluginMetadata q = makeQuickMeta(c.binaryPath, c.displayName, c.format);
+            PluginMetadata q = makeQuickMeta(c.path, c.binaryPath,
+                                             c.displayName, c.format);
             q.errorMessage = "深度扫描超时：插件无响应，已回退为快速信息";
             metas.push_back(std::move(q));
+        }
+        for (auto& m : metas) m.path = c.path;  // PLG-23 identity
+
+        std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+        if (!m_scanJob || generation != m_scanGeneration) return processed;
+        if (timedOutItem) {
+            ++m_scanJob->timedOut;
+            ++m_scanJob->abandonedThreads;
         }
         for (auto& m : metas) m_scannedPlugins.push_back(std::move(m));
     }
@@ -758,8 +783,9 @@ int PluginHostManager::scanEnd() {
     std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
     if (!m_scanJob) return static_cast<int>(m_scannedPlugins.size());
     const bool deep = m_scanJob->deep;
+    auto candidates = std::move(m_scanJob->candidates);
     m_scanJob.reset();
-    rebuildScanCacheFromResults(deep);
+    rebuildScanCacheFromResults(deep, candidates);
     return static_cast<int>(m_scannedPlugins.size());
 }
 
@@ -768,19 +794,32 @@ void PluginHostManager::scanAbort() {
     m_scanJob.reset();   // 已扫到的部分保留在 m_scannedPlugins 中
 }
 
-void PluginHostManager::rebuildScanCacheFromResults(bool deep) {
-    // 由当前结果重建缓存与文件指纹。仅缓存"成功且有效"的条目（有 id 或
-    // 至少 name 非空），避免把一次失败的中间态固化进缓存。
+void PluginHostManager::rebuildScanCacheFromResults(
+    bool deep, const std::vector<PluginScanner::ScanCandidate>& candidates) {
+    // PLG-23: cache key is the binary path (stampable file), while
+    // entries keep the identity (bundle) path. An entry set counts
+    // as deep only if every entry really came from a deep query --
+    // quick-scan fallbacks must not be frozen as deep results.
     m_scanCache.clear();
     m_scanStamps.clear();
     m_scanCacheDeep.clear();
+    std::unordered_map<std::string, std::string> binaryByIdentity;
+    for (const auto& c : candidates) binaryByIdentity[c.path] = c.binaryPath;
     for (const auto& m : m_scannedPlugins) {
-        if (m.path.empty()) continue;
+        if (m.path.empty() || m.name.empty()) continue;
+        auto it = binaryByIdentity.find(m.path);
+        const std::string binary = (it != binaryByIdentity.end()) ? it->second : m.path;
         std::pair<uint64_t, int64_t> stamp;
-        if (!fileStamp(m.path, stamp)) continue;
-        m_scanStamps[m.path] = stamp;
-        m_scanCache[m.path].push_back(m);   // 追加而非覆盖：保留多插件 bundle 的全部条目
-        m_scanCacheDeep[m.path] = deep;
+        if (!fileStamp(binary, stamp)) continue;
+        m_scanStamps[binary] = stamp;
+        m_scanCache[binary].push_back(m);
+        auto dit = m_scanCacheDeep.find(binary);
+        const bool entryDeep = deep && !m.fromQuickScan;
+        if (dit == m_scanCacheDeep.end()) {
+            m_scanCacheDeep[binary] = entryDeep;
+        } else {
+            dit->second = dit->second && entryDeep;
+        }
     }
 }
 

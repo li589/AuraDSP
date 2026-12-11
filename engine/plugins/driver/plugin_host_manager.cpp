@@ -115,6 +115,16 @@ bool editorIsolationMatch(const std::string& name, const std::string& path) {
     return matchAnyPattern(g_isolationPatterns, name, path);
 }
 
+std::string editorIsolationPatternsCsv() {
+    std::lock_guard<std::mutex> lk(g_isolationMutex);
+    std::string out;
+    for (size_t i = 0; i < g_isolationPatterns.size(); ++i) {
+        if (i) out += ',';
+        out += g_isolationPatterns[i];
+    }
+    return out;
+}
+
 extern "C" int auradsp_plugin_set_editor_isolation_list(const char* patterns) {
     pluginSetEditorIsolationList(patterns);
     return 1;
@@ -130,6 +140,10 @@ static inline uint32_t packFloat(float v) {
     uint32_t u = 0;
     std::memcpy(&u, &v, sizeof(u));
     return u;
+}
+
+static inline float finiteOrZero(float v) {
+    return std::isfinite(v) ? v : 0.0f;  // PLG-63: JSON has no NaN/Inf
 }
 
 static inline float unpackFloat(uint32_t u) {
@@ -212,6 +226,38 @@ int loadActivateGuarded(IPluginInstance* inst, const std::string* path,
         return 0;
     } catch (...) {
         return 3;
+    }
+#endif
+}
+
+/* PLG-05: reactivate 的 activate 同样需要 SEH 守卫（镜像
+ * loadActivateGuarded）。参数全 POD/指针，满足 MSVC C2712。
+ * 返回 0=成功 1=activate 返回 false 2=捕获异常。 */
+int reactivateGuarded(IPluginInstance* inst, int channelHint,
+                      double sampleRate, uint32_t maxBlockSize,
+                      uint32_t* latencyOut, bool* transportFailedOut,
+                      PluginBusInfo* busOut) {
+#if defined(_MSC_VER)
+    __try {
+        inst->setChannelHint(channelHint);
+        if (!inst->activate(sampleRate, maxBlockSize)) return 1;
+        *latencyOut = inst->getLatency();
+        *transportFailedOut = inst->hostTransportFailed();
+        *busOut = inst->busInfo();
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 2;
+    }
+#else
+    try {
+        inst->setChannelHint(channelHint);
+        if (!inst->activate(sampleRate, maxBlockSize)) return 1;
+        *latencyOut = inst->getLatency();
+        *transportFailedOut = inst->hostTransportFailed();
+        *busOut = inst->busInfo();
+        return 0;
+    } catch (...) {
+        return 2;
     }
 #endif
 }
@@ -348,7 +394,8 @@ void PluginHostManager::unloadPluginSlot(size_t slot) {
     /* PLUG-ISO-1：影子会话随主实例卸载一并收尾（先拉回最终状态
      * 再关——closeIsolatedEditorLocked 内含最终拉取）。 */
     if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
-        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        // PLG-30: close without m_hostMutex -- the final pull waits
+        // for the sync step, which itself needs m_hostMutex.
         closeIsolatedEditorLocked(slot);
     }
 #endif
@@ -366,7 +413,8 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
 #ifndef AURADSP_HOST_INPROC
     /* PLUG-ISO-1：同 submitSlotLoadAsync，换载前先收隔离会话。 */
     if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
-        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        // PLG-30: close without m_hostMutex -- the final pull waits
+        // for the sync step, which itself needs m_hostMutex.
         closeIsolatedEditorLocked(slot);
     }
 #endif
@@ -419,99 +467,44 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
     }
 #endif
 
-    std::unique_lock<std::recursive_mutex> lock(m_hostMutex);
-    std::unique_ptr<IPluginInstance> oldInstance = unloadPluginSlotLocked(slot);
-    lock.unlock();
-    destroyInstance(slot, std::move(oldInstance));
-    lock.lock();
-    try {
+    // PLG-27: heavy load/activate outside m_hostMutex via the same
+    // prepare/commit split as the async path; only detach/commit
+    // take the lock briefly.
+    std::unique_ptr<IPluginInstance> oldInstance;
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
         m_sampleRate = sampleRate;
         m_maxBlockSize = maxBlockSize;
-        ensureChannelScratch(maxBlockSize);
-
-        auto* driver = PluginDriverRegistry::instance().findForPath(path);
-        if (!driver) {
-            latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
-                           static_cast<int>(PluginFaultCategory::NotFound));
-            return false;
-        }
-        if (driver->resolveBinary(path).empty()) {
-            latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
-                           static_cast<int>(PluginFaultCategory::NotFound));
-            return false;
-        }
-
-        auto instance = driver->createInstance();
-        if (!instance) {
-            latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
-                           static_cast<int>(PluginFaultCategory::LoadFailed));
-            return false;
-        }
-
-        // 扫描期命中项作为种子传入：加载路以扫描值为基准，descriptor 只补空不覆盖，
-        // 于是「扫描值 == 加载值」对扫描期已有的字段恒成立（B1 的结构性保证）。
-        // 无种子（例如从会话恢复直接加载、或该路径从未扫描）时退化为纯描述符路径，
-        // 而两条路共用同一填充函数，优先级一致，结论仍相同。
-        const PluginMetadata* seed = nullptr;
-        for (const auto& p : m_scannedPlugins) {
-            if (p.path != path) continue;
-            if (!pluginId.empty() && !p.id.empty() && p.id != pluginId) continue;
-            seed = &p;
-            break;
-        }
-
-        // Q1：load/activate 经守卫执行（loadActivateGuarded）；
-        // 通道提示提前到加载前置位（原在 load/activate 之间，
-        // 提示只是实例侧存储的整数，前置无语义差）。
-        instance->setChannelHint(m_channelHint.load());
-        const int lr = loadActivateGuarded(instance.get(), &path, &pluginId,
-                                           seed, sampleRate, maxBlockSize);
-        AURADSP_DBG_S("[DBG PluginHost] loadActivateGuarded returned: " << lr);
-        if (lr != 0) {
-            int category;
-            if (lr == 3) {
-                // 加载期崩溃：实例状态未知，unload/析构都可能
-                // 再触雷——整体隔离，绝不再调用它的任何方法。
-                category = static_cast<int>(PluginFaultCategory::InitCrash);
-                quarantineAbandonedInstance(std::move(instance));
-                AURADSP_WARN("[DBG PluginHost] instance quarantined (crash during load/activate)");
-            } else if (lr == 1) {
-                category = classifyLoadFailure();
-                if (instance->abandoned()) {
-                    // load 阶段线程挂死 → 隔离区（同 unloadPluginSlotLocked）。
-                    quarantineAbandonedInstance(std::move(instance));
-                    AURADSP_WARN("[DBG PluginHost] instance quarantined (abandoned during load)");
-                }
-            } else {
-                category = static_cast<int>(PluginFaultCategory::LoadFailed);
-                instance->unload();
-                if (instance->abandoned()) {
-                    quarantineAbandonedInstance(std::move(instance));
-                    AURADSP_WARN("[DBG PluginHost] instance quarantined (abandoned during activate-unload)");
-                }
-            }
-            m_slots[slot].lastLoadCategory.store(category, std::memory_order_relaxed);
-            latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load), category);
-            return false;
-        }
-
-        commitInstanceLocked(slot, std::move(instance));
-        return true;
-    } catch (const std::exception& e) {
-        auto residual = unloadPluginSlotLocked(slot);
-        lock.unlock();
-        destroyInstance(slot, std::move(residual));
-        latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
-                       static_cast<int>(PluginFaultCategory::LoadFailed));
-        return false;
+        oldInstance = unloadPluginSlotLocked(slot);
+    }
+    destroyInstance(slot, std::move(oldInstance));
+    std::unique_ptr<IPluginInstance> instance;
+    try {
+        instance = prepareInstance(slot, path, pluginId, sampleRate, maxBlockSize);
     } catch (...) {
-        auto residual = unloadPluginSlotLocked(slot);
-        lock.unlock();
-        destroyInstance(slot, std::move(residual));
-        latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
-                       static_cast<int>(PluginFaultCategory::LoadFailed));
+        instance.reset();
+    }
+    if (!instance) {
+        int category = m_slots[slot].lastLoadCategory.load(
+            std::memory_order_relaxed);
+        if (category == 0)
+            category = static_cast<int>(PluginFaultCategory::LoadFailed);
+        latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load), category);
         return false;
     }
+    double currentRate;
+    uint32_t currentBlock;
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+        commitInstanceLocked(slot, std::move(instance));
+        currentRate = m_sampleRate;
+        currentBlock = m_maxBlockSize;
+    }
+    // PLG-31: format changed during prepare -- reactivate to current.
+    if (currentRate != sampleRate || currentBlock != maxBlockSize) {
+        reactivateSlot(slot, m_channelHint.load(), currentRate, currentBlock);
+    }
+    return true;
 }
 
 void PluginHostManager::setBypassSlot(size_t slot, bool bypass) {
@@ -607,9 +600,9 @@ std::string PluginHostManager::getStatusJsonSlot(size_t slot) const {
        << "\"insertStage\":" << m_slots[slot].insertStage.load() << ","
        << "\"channels\":" << m_slots[slot].channelMask.load() << ","
        << "\"processCalls\":" << m_slots[slot].processCalls.load(std::memory_order_relaxed) << ","
-       << "\"inRms\":" << unpackFloat(m_slots[slot].inRmsBits.load(std::memory_order_relaxed)) << ","
-       << "\"outRms\":" << unpackFloat(m_slots[slot].outRmsBits.load(std::memory_order_relaxed)) << ","
-       << "\"maxDiff\":" << unpackFloat(m_slots[slot].maxDiffBits.load(std::memory_order_relaxed)) << ","
+       << "\"inRms\":" << finiteOrZero(unpackFloat(m_slots[slot].inRmsBits.load(std::memory_order_relaxed))) << ","
+       << "\"outRms\":" << finiteOrZero(unpackFloat(m_slots[slot].outRmsBits.load(std::memory_order_relaxed))) << ","
+       << "\"maxDiff\":" << finiteOrZero(unpackFloat(m_slots[slot].maxDiffBits.load(std::memory_order_relaxed))) << ","
        << "\"lastFrames\":" << m_slots[slot].lastFrames.load(std::memory_order_relaxed) << ","
        << "\"isEditorOpen\":" << (editorOpen ? "true" : "false") << ","
        << "\"editorIsolated\":" << (isoActive ? "true" : "false") << ","
@@ -695,7 +688,7 @@ bool PluginHostManager::loadPresetSlot(size_t slot, const std::string& filePath)
          * 拉取周期把新预设盖回去。同步线程自己的应用不回推（其
          * 内容本就来自影子）。 */
         if (ok && m_editorIso[slot].active.load(std::memory_order_acquire) &&
-            !m_editorApplyingSync.load(std::memory_order_acquire) &&
+            !m_editorIso[slot].applyingSync.load(std::memory_order_acquire) &&
             m_editorClient) {
             if (m_editorClient->loadPreset(static_cast<uint32_t>(slot),
                                            filePath)) {
@@ -778,7 +771,8 @@ int PluginHostManager::getChannelHint() const {
     return m_channelHint.load(std::memory_order_acquire);
 }
 
-void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float* const* outChannels, uint32_t numFrames) {
+void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float* const* outChannels,
+                                    uint32_t numFrames, int inChannelCount, int outChannelCount) {
     if (slot >= kMaxPluginSlots) return;
     PluginSlot& s = m_slots[slot];
     /* 先计入 RT 临界区，再读 hasActive。控制线程的卸载顺序是
@@ -789,13 +783,15 @@ void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float
     s.inFlight.fetch_add(1, std::memory_order_acq_rel);
     InFlightGuard guard(s.inFlight, s.destroyPending);
 
-    const int chHint = (std::max)(1, (std::min)(64, m_channelHint.load(std::memory_order_seq_cst)));
+    // PLG-26: bound every array walk by the caller's actual widths.
+    const int copyChannels = (std::max)(0, (std::min)(inChannelCount, outChannelCount));
+    const int outCount = (std::max)(0, outChannelCount);
     if (!s.hasActive.load(std::memory_order_acquire) || s.bypassed.load(std::memory_order_acquire) ||
         !s.bypassReady.load(std::memory_order_acquire) ||
         m_channelHintApplying.load(std::memory_order_seq_cst) ||
         s.fault.load(std::memory_order_acquire)) {
         if (inChannels != outChannels && inChannels && outChannels) {
-            for (int ch = 0; ch < chHint; ++ch) {
+            for (int ch = 0; ch < copyChannels; ++ch) {
                 if (inChannels[ch] && outChannels[ch]) {
                     std::memcpy(outChannels[ch], inChannels[ch], numFrames * sizeof(float));
                 }
@@ -824,7 +820,7 @@ void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float
         latchSlotFault(slot, static_cast<int>(PluginFaultStage::Process),
                        static_cast<int>(PluginFaultCategory::ProcessCrash));
         if (inChannels != outChannels && inChannels && outChannels) {
-            for (int ch = 0; ch < chHint; ++ch) {
+            for (int ch = 0; ch < copyChannels; ++ch) {
                 if (inChannels[ch] && outChannels[ch]) {
                     std::memcpy(outChannels[ch], inChannels[ch], numFrames * sizeof(float));
                 }
@@ -835,7 +831,7 @@ void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float
 
     // 清洗 NaN / Inf 并钳位极限值，彻底阻止毒化传播到下游 JamesDSP 滤波器
     if (outChannels) {
-        for (int ch = 0; ch < chHint; ++ch) {
+        for (int ch = 0; ch < outCount; ++ch) {
             if (!outChannels[ch]) continue;
             float* dst = outChannels[ch];
             for (uint32_t i = 0; i < numFrames; ++i) {
@@ -856,15 +852,22 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
                                                 uint32_t numFrames, uint32_t channels,
                                                 uint32_t mask) {
     if (slot >= kMaxPluginSlots || !interleaved || numFrames == 0 || channels == 0) return;
-    if (channels > auradsp::limits::kBusChannels) {
-        channels = auradsp::limits::kBusChannels;
-    }
+    // Wider than the bus: pass through untouched rather than
+    // clamping the stride and corrupting every channel offset.
+    if (channels > auradsp::limits::kBusChannels) return;
     mask &= (1u << channels) - 1u;
     if (mask == 0) return;
     /* [审查 M6 2026-11-24] 本块只取一次当前代 scratch 并整块使用：
      * 控制侧扩容只换原子指针、旧代不释放，故整块内指针恒有效。 */
     ChannelScratch* sc = m_scratchCurrent.load(std::memory_order_acquire);
     if (!sc || numFrames > sc->block || !sc->in[0] || !sc->out[0] || !sc->zero) {
+        // PLG-25: do not silently pass through an active slot.
+        PluginSlot& fs = m_slots[slot];
+        if (fs.hasActive.load(std::memory_order_acquire) &&
+            !fs.fault.load(std::memory_order_acquire)) {
+            latchSlotFault(slot, static_cast<int>(PluginFaultStage::Process),
+                           static_cast<int>(PluginFaultCategory::ProcessCrash));
+        }
         return;
     }
     auto& scIn = sc->in;
@@ -1001,7 +1004,9 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
                 float* inPtrs[1] = {scIn[ch].get()};
                 float* outPtrs[8] = {};
                 for (int oc = 0; oc < outChannels; ++oc) outPtrs[oc] = scOut[oc].get();
-                processSlot(slot, inPtrs, outPtrs, numFrames);
+                processSlot(slot, inPtrs, outPtrs, numFrames,
+                            inChannels == 1 ? 1 : (inChannels == 2 ? 2 : inChannels),
+                            outChannels);
                 for (uint32_t i = 0; i < numFrames; ++i) {
                     interleaved[i * channels + ch] = scOut[0][i];
                 }
@@ -1024,7 +1029,9 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
                 float* inPtrs[2] = {scIn[srcL].get(), scIn[srcR].get()};
                 float* outPtrs[8] = {};
                 for (int oc = 0; oc < outChannels; ++oc) outPtrs[oc] = scOut[oc].get();
-                processSlot(slot, inPtrs, outPtrs, numFrames);
+                processSlot(slot, inPtrs, outPtrs, numFrames,
+                            inChannels == 1 ? 1 : (inChannels == 2 ? 2 : inChannels),
+                            outChannels);
                 for (uint32_t i = 0; i < numFrames; ++i) {
                     if (group & 1u) interleaved[i * channels + base] = scOut[0][i];
                     if (group & 2u) interleaved[i * channels + base + 1] = scOut[1][i];
@@ -1058,7 +1065,9 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
                                     static_cast<size_t>(numFrames) * sizeof(float));
                     }
                 }
-                processSlot(slot, inPtrs, outPtrs, numFrames);
+                processSlot(slot, inPtrs, outPtrs, numFrames,
+                            inChannels == 1 ? 1 : (inChannels == 2 ? 2 : inChannels),
+                            outChannels);
                 for (int j = 0; j < groupCount; ++j) {
                     const int oc = (std::min)(j, outChannels - 1);
                     for (uint32_t i = 0; i < numFrames; ++i) {
@@ -1124,6 +1133,7 @@ bool PluginHostManager::ensureChannelScratch(uint32_t maxBlockSize) {
      * 后原子换指针，旧代留置 m_scratchGenerations 不释放——RT 可能
      * 正读旧代，释放即 UAF（旧实现 reset 与 RT 无同步）。本函数只在
      * 控制线程（装载/格式路径）调用，代际表无需加锁。 */
+    std::lock_guard<std::mutex> scratchLock(m_scratchMutex);
     ChannelScratch* cur = m_scratchCurrent.load(std::memory_order_acquire);
     if (cur && cur->block >= maxBlockSize) return true;
     auto gen = std::make_unique<ChannelScratch>();
@@ -1164,35 +1174,33 @@ void PluginHostManager::reactivateSlot(size_t slot, int channelHint,
     }
     InFlightGuard execGuard(s.execInFlight, s.destroyPending);
     std::lock_guard<std::mutex> execLock(s.controlExecMutex);
-    bool activated = false;
-    try {
-        instance->setChannelHint(channelHint);
-        activated = instance->activate(sampleRate, maxBlockSize);
-        if (activated) {
-            s.latency.store(instance->getLatency(), std::memory_order_relaxed);
-            s.transportFailed.store(instance->hostTransportFailed(),
-                                    std::memory_order_relaxed);
-            const PluginBusInfo bus = instance->busInfo();
-            s.mainInChannels.store(bus.mainInChannels > 0 ? bus.mainInChannels : 2,
-                                   std::memory_order_relaxed);
-            s.mainOutChannels.store(
-                bus.mainOutChannels > 0 ? bus.mainOutChannels
-                                        : (bus.mainInChannels > 0 ? bus.mainInChannels : 2),
-                std::memory_order_relaxed);
-        }
-    } catch (...) {
+    uint32_t latency = 0;
+    bool transportFailed = false;
+    PluginBusInfo bus{};
+    const int rc = reactivateGuarded(instance, channelHint, sampleRate,
+                                     maxBlockSize, &latency,
+                                     &transportFailed, &bus);
+    if (rc != 0) {
         latchSlotFault(slot, static_cast<int>(PluginFaultStage::Process),
                        static_cast<int>(PluginFaultCategory::ProcessCrash));
         return;
     }
-    if (!activated) {
-        latchSlotFault(slot, static_cast<int>(PluginFaultStage::Process),
-                       static_cast<int>(PluginFaultCategory::ProcessCrash));
-        return;
+    s.latency.store(latency, std::memory_order_relaxed);
+    s.transportFailed.store(transportFailed, std::memory_order_relaxed);
+    s.mainInChannels.store(bus.mainInChannels > 0 ? bus.mainInChannels : 2,
+                           std::memory_order_relaxed);
+    s.mainOutChannels.store(
+        bus.mainOutChannels > 0 ? bus.mainOutChannels
+                                : (bus.mainInChannels > 0 ? bus.mainInChannels : 2),
+        std::memory_order_relaxed);
+    {
+        std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+        if (s.instance.get() == instance)
+            s.hasActive.store(true, std::memory_order_release);
     }
-    std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-    if (s.instance.get() == instance)
-        s.hasActive.store(true, std::memory_order_release);
+    // PLG-21: a bypass sync deferred during the inactive window
+    // must be retried now that the slot is active again.
+    notifyControlWorker();
 }
 
 void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
@@ -1200,7 +1208,17 @@ void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
         std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
         m_sampleRate = sampleRate;
         m_maxBlockSize = maxBlockSize;
-        ensureChannelScratch(maxBlockSize);
+        if (!ensureChannelScratch(maxBlockSize)) {
+            // PLG-25: scratch allocation failure must not leave
+            // slots silently passing through while showing active.
+            for (size_t slot = 0; slot < kMaxPluginSlots; ++slot) {
+                if (m_slots[slot].hasActive.load(std::memory_order_acquire)) {
+                    latchSlotFault(slot,
+                                   static_cast<int>(PluginFaultStage::Process),
+                                   static_cast<int>(PluginFaultCategory::ProcessCrash));
+                }
+            }
+        }
     }
 #ifndef AURADSP_HOST_INPROC
     if (m_remoteClient && m_remoteClient->alive()) {
@@ -1237,7 +1255,8 @@ void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
 
 // C3 两段式拆分：prepare（重活，锁外） / commit（微秒级，锁内）
 
-std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot, const std::string& path, const std::string& pluginId) {
+std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot, const std::string& path, const std::string& pluginId,
+                                                                     double sampleRate, uint32_t maxBlockSize) {
 #ifndef AURADSP_HOST_INPROC
     auto client = remoteClientFor(path);
     if (client && (m_remoteMode || client == m_remoteClientX86)) {
@@ -1249,15 +1268,23 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
         }
         if (oldInstance) destroyInstance(slot, std::move(oldInstance));
 
+        if (!ensureChannelScratch(maxBlockSize)) {
+            m_slots[slot].lastLoadCategory.store(
+                static_cast<int>(PluginFaultCategory::LoadFailed),
+                std::memory_order_relaxed);
+            return nullptr;
+        }
+        client->setChannelHint(
+            static_cast<uint32_t>(m_channelHint.load(std::memory_order_relaxed)));
         auto instance = std::make_unique<ProcessPluginProxy>(
-            client, slot, m_sampleRate, m_maxBlockSize);
+            client, slot, sampleRate, maxBlockSize);
         if (!instance->load(path, pluginId)) {
             m_slots[slot].lastLoadCategory.store(
                 static_cast<int>(PluginFaultCategory::LoadFailed),
                 std::memory_order_relaxed);
             return nullptr;
         }
-        client->updateFormat(m_sampleRate, m_maxBlockSize);
+        client->updateFormat(sampleRate, maxBlockSize);
         return instance;
     }
 #else
@@ -1300,11 +1327,20 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
         }
     }
 
+    // PLG-19/25: channel hint + scratch before activate, same as
+    // the synchronous path (hint default 2 otherwise sticks).
+    if (!ensureChannelScratch(maxBlockSize)) {
+        m_slots[slot].lastLoadCategory.store(
+            static_cast<int>(PluginFaultCategory::LoadFailed),
+            std::memory_order_relaxed);
+        return nullptr;
+    }
+    instance->setChannelHint(m_channelHint.load());
     // Q1：与同步路径同一守卫与分类（类别写入 lastLoadCategory，
     // 闩锁由 runControlTask 在任务失败点统一落）。
     const int lr = loadActivateGuarded(instance.get(), &path, &pluginId,
                                        hasSeed ? &seedCopy : nullptr,
-                                       m_sampleRate, m_maxBlockSize);
+                                       sampleRate, maxBlockSize);
     if (lr != 0) {
         int category;
         if (lr == 3) {
@@ -1442,7 +1478,10 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
 
 void PluginHostManager::destroyInstance(size_t slot, std::unique_ptr<IPluginInstance> instance) {
     if (!instance) return;
-#ifndef AURADSP_HOST_INPROC
+    // PLG-03: the abandon-list check applies in the editor
+    // sub-host too (HOST_INPROC) -- that is exactly where shadow
+    // instances of listed plugins are destroyed. Only the remote
+    // proxy exemption is engine-side.
     /* 特调名单插件的弃置卸载（2026-12-09，Carla 卸载闪退定罪后补）：
      * 命中编辑器隔离名单（open∪close 并集）或关闭隔离名单的插件，其
      * teardown 已被实证不可信（编辑器打开/关闭崩溃史）——卸载时不再跑
@@ -1453,18 +1492,25 @@ void PluginHostManager::destroyInstance(size_t slot, std::unique_ptr<IPluginInst
      * 以可控泄漏换不可控崩溃（与 abandoned 隔离同哲学）。
      * 远端代理实例除外：其 teardown 在宿主进程内执行，崩溃不伤本
      * 进程，照常销毁以免宿主侧槽位泄漏。 */
-    if (!dynamic_cast<ProcessPluginProxy*>(instance.get())) {
-        const PluginMetadata& dm = instance->getMetadata();
-        if (editorIsolationMatch(dm.name, dm.path) ||
-            editorQuarantineMatch(dm.name, dm.path)) {
-            instance->closeEditor();
-            quarantineAbandonedInstance(std::move(instance));
-            AURADSP_WARN_S("[DBG Slot] destroy[" << slot
-                            << "] listed plugin: teardown skipped (quarantined)");
-            return;
+    {
+#ifndef AURADSP_HOST_INPROC
+        const bool isProxy =
+            dynamic_cast<ProcessPluginProxy*>(instance.get()) != nullptr;
+#else
+        const bool isProxy = false;
+#endif
+        if (!isProxy) {
+            const PluginMetadata& dm = instance->getMetadata();
+            if (editorIsolationMatch(dm.name, dm.path) ||
+                editorQuarantineMatch(dm.name, dm.path)) {
+                instance->closeEditor();
+                quarantineAbandonedInstance(std::move(instance));
+                AURADSP_WARN_S("[DBG Slot] destroy[" << slot
+                                << "] listed plugin: teardown skipped (quarantined)");
+                return;
+            }
         }
     }
-#endif
     if (slot < kMaxPluginSlots && !waitQuiesce(m_slots[slot].execInFlight)) {
         quarantineAbandonedInstance(std::move(instance));
         AURADSP_WARN_S("[DBG Slot] destroy[" << slot
@@ -1504,6 +1550,12 @@ bool PluginHostManager::enqueueControlTask(ControlTask task) {
 }
 
 bool PluginHostManager::submitTaskLocked(ControlTask task) {
+    if (!m_controlRunning.load(std::memory_order_acquire)) {
+        // PLG-71: stopped manager must not accept tasks that would
+        // sit in taskState=1 forever.
+        m_slots[task.slot].taskState.store(3, std::memory_order_release);
+        return false;
+    }
     int expected = m_slots[task.slot].taskState.load(std::memory_order_acquire);
     do {
         if (expected == 1) return false;
@@ -1555,6 +1607,13 @@ bool PluginHostManager::processPendingBypass() {
                 }
                 s.bypassReadyCv.notify_all();
             } else {
+                // PLG-21: no instance / reactivate window -- keep the
+                // sync pending (same generation) instead of dropping
+                // it with bypassReady stuck false forever. Commit /
+                // reactivate notify the control worker to retry.
+                std::lock_guard<std::mutex> stateLock(s.bypassStateMutex);
+                if (s.bypassGeneration.load(std::memory_order_relaxed) == generation)
+                    s.bypassSyncPending.store(true, std::memory_order_release);
                 s.bypassReadyCv.notify_all();
             }
         } catch (...) {
@@ -1672,24 +1731,32 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
     if (t.slot >= kMaxPluginSlots) return;
     std::lock_guard<std::mutex> lifecycleLock(m_slotLifecycleMutex[t.slot]);
 
+    bool committed = false;
     try {
         if (t.type == ControlTask::Type::Load) {
-#ifndef AURADSP_HOST_INPROC
-            if (m_remoteMode || remoteClientFor(t.path) == m_remoteClientX86) {
-                std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-                m_sampleRate = t.sampleRate;
-                m_maxBlockSize = t.maxBlockSize;
-            }
-#endif
-            auto instance = prepareInstance(t.slot, t.path, t.pluginId);
-            std::unique_ptr<IPluginInstance> oldInstance;
+            // PLG-31: manager format is authoritative; the task's
+            // format is the submit-time snapshot. Prepare with the
+            // current format and never overwrite a newer
+            // updateFormat with the stale task values.
+            double rate;
+            uint32_t block;
             {
                 std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-                m_sampleRate = t.sampleRate;
-                m_maxBlockSize = t.maxBlockSize;
+                rate = m_sampleRate;
+                block = m_maxBlockSize;
+            }
+            auto instance = prepareInstance(t.slot, t.path, t.pluginId, rate, block);
+            std::unique_ptr<IPluginInstance> oldInstance;
+            double currentRate;
+            uint32_t currentBlock;
+            {
+                std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
+                currentRate = m_sampleRate;
+                currentBlock = m_maxBlockSize;
                 if (instance) {
                     oldInstance = detachInstanceLocked(t.slot);
                     commitInstanceLocked(t.slot, std::move(instance));
+                    committed = true;
                     m_slots[t.slot].taskState.store(2, std::memory_order_release);
                 } else {
                     m_slots[t.slot].taskState.store(3, std::memory_order_release);
@@ -1702,7 +1769,16 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
                 }
             }
             if (oldInstance) destroyInstance(t.slot, std::move(oldInstance));
+            if (committed && (currentRate != rate || currentBlock != block)) {
+                reactivateSlot(t.slot, m_channelHint.load(), currentRate,
+                               currentBlock);
+            }
         } else if (t.type == ControlTask::Type::Unload) {
+#ifndef AURADSP_HOST_INPROC
+            // PLG-22: async unload closes the isolated editor too.
+            if (m_editorIso[t.slot].active.load(std::memory_order_acquire))
+                closeIsolatedEditorLocked(t.slot);
+#endif
             std::unique_ptr<IPluginInstance> instance;
             {
                 std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
@@ -1712,9 +1788,11 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
             destroyInstance(t.slot, std::move(instance));
         }
     } catch (...) {
-        m_slots[t.slot].taskState.store(3, std::memory_order_release);
-        latchSlotFault(t.slot, static_cast<int>(PluginFaultStage::Load),
-                       static_cast<int>(PluginFaultCategory::LoadFailed));
+        if (!committed) {
+            m_slots[t.slot].taskState.store(3, std::memory_order_release);
+            latchSlotFault(t.slot, static_cast<int>(PluginFaultStage::Load),
+                           static_cast<int>(PluginFaultCategory::LoadFailed));
+        }
     }
 }
 
@@ -1729,7 +1807,8 @@ bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path
     /* PLUG-ISO-1：换载前先收隔离会话（影子属于旧插件）。同步卸载
      * 路径 loadPluginSlot/unloadPluginSlot 同口径各自处理。 */
     if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
-        std::lock_guard<std::recursive_mutex> isoLock(m_hostMutex);
+        // PLG-30: close without m_hostMutex -- the final pull waits
+        // for the sync step, which itself needs m_hostMutex.
         closeIsolatedEditorLocked(slot);
     }
 #endif
@@ -1745,6 +1824,10 @@ bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path
 
 bool PluginHostManager::submitSlotUnloadAsync(size_t slot) {
     if (slot >= kMaxPluginSlots) return false;
+#ifndef AURADSP_HOST_INPROC
+    if (m_editorIso[slot].active.load(std::memory_order_acquire))
+        closeIsolatedEditorLocked(slot);
+#endif
     ControlTask task;
     task.slot = slot;
     task.type = ControlTask::Type::Unload;
@@ -1789,13 +1872,13 @@ bool PluginHostManager::showEditorSlot(size_t slot, const std::string& title) {
 
 void PluginHostManager::closeEditorSlot(size_t slot) {
     if (slot >= kMaxPluginSlots) return;
-    std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
 #ifndef AURADSP_HOST_INPROC
     if (m_editorIso[slot].active.load(std::memory_order_acquire)) {
-        closeIsolatedEditorLocked(slot);
+        closeIsolatedEditorLocked(slot);  // PLG-30: no hostMutex held
         return;
     }
 #endif
+    std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
     if (m_slots[slot].instance) {
         m_slots[slot].instance->closeEditor();
         m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
@@ -1847,8 +1930,8 @@ std::string PluginHostManager::editorIsoTempPath(const char* kind,
     const unsigned long pid = (unsigned long)getpid();
 #endif
     const std::string name = "auradsp_iso_" + std::string(kind) + "_" +
-                             std::to_string(pid) + "_" +
-                             std::to_string(slot) + ".preset";
+                             std::to_string(pid) + "_" + m_isoTempToken +
+                             "_" + std::to_string(slot) + ".preset";
     return (dir / name).string();
 }
 
@@ -1883,8 +1966,17 @@ bool PluginHostManager::openIsolatedEditorLocked(size_t slot,
         session.active.store(false, std::memory_order_release);
         session.open.store(false, std::memory_order_release);
     }
-    /* 特殊卸载进隔离：把当前 close 名单送进子宿主落其实自身全局。 */
-    client->setEditorQuarantine(editorQuarantinePatternsCsv());
+    /* 特殊卸载进隔离：把 close∪isolation 名单并集送进子宿主落其
+     * 自身全局（PLG-03）；转发失败则拒绝打开（隔离失败不回落）。 */
+    {
+        std::string csv = editorQuarantinePatternsCsv();
+        const std::string iso = editorIsolationPatternsCsv();
+        if (!iso.empty()) {
+            if (!csv.empty()) csv += ',';
+            csv += iso;
+        }
+        if (!client->setEditorQuarantine(csv)) return false;
+    }
     const PluginMetadata& meta = m_slots[slot].instance->getMetadata();
     ipc::RemotePluginInfo info{};
     std::string err;
@@ -1925,15 +2017,23 @@ bool PluginHostManager::openIsolatedEditorLocked(size_t slot,
 }
 
 void PluginHostManager::closeIsolatedEditorLocked(size_t slot) {
+    // NOTE: despite the historical name, callers must NOT hold
+    // m_hostMutex (PLG-30): the final pull waits for the sync
+    // step, which needs m_hostMutex to apply.
     auto& session = m_editorIso[slot];
-    auto client = m_editorClient;
-    session.active.store(false, std::memory_order_release);
+    if (!session.active.exchange(false, std::memory_order_acq_rel)) return;
+    std::shared_ptr<PluginHostClient> client;
+    {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        client = m_editorClient;
+    }
     session.open.store(false, std::memory_order_release);
     m_slots[slot].editorOpen.store(false, std::memory_order_relaxed);
     if (!client) return;
     if (client->alive()) {
-        /* 最终拉取：把影子实例的最新状态应用回主实例再关窗。 */
-        editorSyncStep(slot);
+        /* 最终拉取：把影子实例的最新状态应用回主实例再关窗。
+         * PLG-30: wait for an in-flight step instead of skipping. */
+        editorSyncStep(slot, /*waitForStep=*/true);
         if (!client->closeEditor(static_cast<uint32_t>(slot)) ||
             !client->unload(static_cast<uint32_t>(slot))) {
             /* 关闭/卸载失联：直接停掉子进程（进程死亡即最终卸载），
@@ -1960,13 +2060,22 @@ void PluginHostManager::editorSyncLoop() {
     }
 }
 
-void PluginHostManager::editorSyncStep(size_t slot) {
+void PluginHostManager::editorSyncStep(size_t slot, bool waitForStep) {
     /* 步骤串行化：同步线程与关窗最终拉取可能并发同槽，两路拉取
-     * 共用同一临时文件，并发会读到撕裂状态。抢不到就跳过本轮。 */
-    std::unique_lock<std::mutex> stepLock(m_editorStepMutex, std::try_to_lock);
-    if (!stepLock.owns_lock()) return;
+     * 共用同一临时文件，并发会读到撕裂状态。周期步抢不到跳过；
+     * 关窗最终拉取必须等（PLG-30）。 */
+    std::unique_lock<std::mutex> stepLock(m_editorStepMutex, std::defer_lock);
+    if (waitForStep) {
+        stepLock.lock();
+    } else if (!stepLock.try_lock()) {
+        return;
+    }
     auto& session = m_editorIso[slot];
-    auto client = m_editorClient;
+    std::shared_ptr<PluginHostClient> client;
+    {
+        std::lock_guard<std::mutex> lk(m_editorIsoMutex);
+        client = m_editorClient;
+    }
     if (!client) return;
     if (!client->alive()) {
         /* 子进程崩溃/被杀：会话作废，一次性 editorCrash 标志等状态
@@ -1999,9 +2108,9 @@ void PluginHostManager::editorSyncStep(size_t slot) {
         std::lock_guard<std::mutex> lk(m_editorIsoMutex);
         if (bytes == session.lastAppliedState) return;
     }
-    m_editorApplyingSync.store(true, std::memory_order_release);
+    session.applyingSync.store(true, std::memory_order_release);
     const bool applied = loadPresetSlot(slot, pullPath);
-    m_editorApplyingSync.store(false, std::memory_order_release);
+    session.applyingSync.store(false, std::memory_order_release);
     if (applied) {
         std::lock_guard<std::mutex> lk(m_editorIsoMutex);
         session.lastAppliedState = std::move(bytes);

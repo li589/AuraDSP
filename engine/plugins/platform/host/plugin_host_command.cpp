@@ -186,7 +186,7 @@ bool handleHostCommand(const HostTransport& transport,
                  * 于是宿主 scratch 永远为零。 */
                 manager.updateFormat(sampleRate, maxBlock);
                 std::lock_guard<std::mutex> lifecycleLock(manager.m_slotLifecycleMutex[slot]);
-                auto instance = manager.prepareInstance(slot, path, pluginId);
+                auto instance = manager.prepareInstance(slot, path, pluginId, sampleRate, maxBlock);
                 if (instance) {
                     std::unique_ptr<IPluginInstance> oldInstance;
                     {
@@ -255,6 +255,8 @@ bool handleHostCommand(const HostTransport& transport,
             if (!r.u32(slot)) break;
             if (slot < PluginHostManager::kMaxPluginSlots) {
                 status = manager.isBypassedSlot(slot) ? 1 : 0;
+            } else {
+                status = -1;  // distinguish invalid slot from not-bypassed
             }
             break;
         }
@@ -374,6 +376,11 @@ bool handleHostCommand(const HostTransport& transport,
         body.clear();
     }
 
+    if (body.size() > kMaxControlPayload) {
+        // Never emit a response the client must reject wholesale.
+        body.clear();
+        status = -1;
+    }
     MsgResponse response = {};
     response.magic = kMagic;
     response.version = static_cast<uint16_t>(kProtocolVersion);
