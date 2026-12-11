@@ -18,6 +18,14 @@ import '../../core/theme.dart';
 import '../../core/ui_helpers.dart';
 import 'eel_editor_support.dart';
 
+/// APP2-61: 不区分大小写走 RegExp，偏移始终是原文坐标。
+List<(int, int)> findTextMatches(String text, String query,
+    {required bool matchCase}) {
+  if (query.isEmpty || text.isEmpty) return const [];
+  final re = RegExp(RegExp.escape(query), caseSensitive: matchCase);
+  return [for (final m in re.allMatches(text)) (m.start, m.end)];
+}
+
 class FindReplaceBar extends StatefulWidget {
   final TextEditingController codeController;
   final VoidCallback? onTextModified;
@@ -48,10 +56,12 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   /// 搜索会回写高亮并改选区，两者都会触发 codeController 监听；
   /// 重入守卫切断“回写→外部变更→再搜索”的同步环。
   bool _searching = false;
+  String? _lastCodeText;
 
   @override
   void initState() {
     super.initState();
+    _lastCodeText = widget.codeController.text;
     _findCtrl.addListener(_performSearch);
     widget.codeController.addListener(_onCodeChangedExternally);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -75,12 +85,17 @@ class FindReplaceBarState extends State<FindReplaceBar> {
   }
 
   void _onCodeChangedExternally() {
+    // APP2-56: 纯选区变化不重搜、不劫持选区；文本真变才刷新匹配，
+    // 且不移动用户光标。
+    final text = widget.codeController.text;
+    if (text == _lastCodeText) return;
+    _lastCodeText = text;
     if (_findCtrl.text.isNotEmpty) {
-      _performSearch();
+      _performSearch(moveSelection: false);
     }
   }
 
-  void _performSearch() {
+  void _performSearch({bool moveSelection = true}) {
     if (_searching) return;
     _searching = true;
     try {
@@ -95,16 +110,8 @@ class FindReplaceBarState extends State<FindReplaceBar> {
         return;
       }
 
-      final newMatches = <(int, int)>[];
-      var start = 0;
-      while (start < text.length) {
-        final idx = _matchCase
-            ? text.indexOf(query, start)
-            : text.toLowerCase().indexOf(query.toLowerCase(), start);
-        if (idx < 0) break;
-        newMatches.add((idx, idx + query.length));
-        start = idx + query.length;
-      }
+      final newMatches =
+          findTextMatches(text, query, matchCase: _matchCase);
 
       // Determine current index based on current selection
       final sel = widget.codeController.selection;
@@ -127,7 +134,8 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       });
       _syncHighlights();
 
-      if (foundIdx >= 0 && foundIdx < newMatches.length) {
+      _lastCodeText = text;
+      if (moveSelection && foundIdx >= 0 && foundIdx < newMatches.length) {
         _highlightMatch(foundIdx);
       }
     } finally {
