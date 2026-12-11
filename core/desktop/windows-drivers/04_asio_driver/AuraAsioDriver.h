@@ -105,6 +105,11 @@ private:
     const AsioDriverParamsBlock* m_params = nullptr;
     long m_lastParamSeq = 0;  // 上次应用的 writeSeq（v2 偶数稳定值）
     int m_paramsRetry = 0;
+    // WIN-50：几何请求失败重试（seq 未变时 Pull 原本直接返回，
+    // 一次失败即永久静音）。control 线程独占读写。
+    bool m_geometryRetry = false;
+    int32_t m_retryChannels = 2;
+    int32_t m_retryMode = 0;
     std::atomic<bool> m_paramsMuted{false};  // control worker 发布，pump 消费
 
     std::atomic<long> m_refCount{1};

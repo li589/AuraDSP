@@ -394,7 +394,14 @@ static float ReadSample(const void* buf, long type, long i) {
     }
 }
 
+// WIN-57：超幅/NaN 直接 lrintf 转换是 UB——先 sanitize 钳到 [-1,1]。
+static float SanitizeSample(float v) {
+    if (!(v >= -1.0f)) return v < -1.0f ? -1.0f : 0.0f;
+    return v > 1.0f ? 1.0f : v;
+}
+
 static void WriteSample(void* buf, long type, long i, float v) {
+    v = SanitizeSample(v);
     switch (type) {
     case ASIOSTFloat32LSB: static_cast<float*>(buf)[i] = v; break;
     case ASIOSTInt32LSB:   static_cast<int32_t*>(buf)[i] = (int32_t)lrintf(v * 2147483647.0f); break;
@@ -668,7 +675,7 @@ void AsioHost::process(long doubleBufferIndex) {
             for (long i = 0; i < n; ++i) {
                 float s = 0.0f;
                 if (tone) {
-                    s = amp * (float)sin(phase_);
+                    s = SanitizeSample(amp * (float)sin(phase_));
                     phase_ += dPhase;
                     if (phase_ >= 2.0 * _PI) phase_ -= 2.0 * _PI;
                 }
@@ -681,7 +688,7 @@ void AsioHost::process(long doubleBufferIndex) {
             for (long i = 0; i < n; ++i) {
                 float s = 0.0f;
                 if (tone) {
-                    s = amp * (float)sin(phase_);
+                    s = SanitizeSample(amp * (float)sin(phase_));
                     phase_ += dPhase;
                     if (phase_ >= 2.0 * _PI) phase_ -= 2.0 * _PI;
                 }
@@ -694,7 +701,7 @@ void AsioHost::process(long doubleBufferIndex) {
             for (long i = 0; i < n; ++i) {
                 float s = 0.0f;
                 if (tone) {
-                    s = amp * (float)sin(phase_);
+                    s = SanitizeSample(amp * (float)sin(phase_));
                     phase_ += dPhase;
                     if (phase_ >= 2.0 * _PI) phase_ -= 2.0 * _PI;
                 }
@@ -710,7 +717,7 @@ void AsioHost::process(long doubleBufferIndex) {
             for (long i = 0; i < n; ++i) {
                 float s = 0.0f;
                 if (tone) {
-                    s = amp * (float)sin(phase_);
+                    s = SanitizeSample(amp * (float)sin(phase_));
                     phase_ += dPhase;
                     if (phase_ >= 2.0 * _PI) phase_ -= 2.0 * _PI;
                 }

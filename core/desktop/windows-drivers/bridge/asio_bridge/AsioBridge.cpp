@@ -794,15 +794,20 @@ static DawTelemetryView ReadDawTelemetry() {
     }
     v.seen = true;
     v.frames = b->processedFrames;
-    v.peakIn = b->peakIn;
-    v.peakOut = b->peakOut;
+    // WIN-53：共享块可被抢占/陈旧——峰值非有限值不得进 status JSON。
+    auto finiteOr0 = [](double x) { return (x == x && x < 1e30 && x > -1e30) ? x : 0.0; };
+    v.peakIn = finiteOr0(b->peakIn);
+    v.peakOut = finiteOr0(b->peakOut);
     v.sr = b->sampleRate;
     v.ch = b->channels;
     v.sinkBits = b->sinkBits;
     v.sinkRate = b->sinkRate;
     v.sinkConfigured = b->sinkUsedConfigured != 0;
     char esc[512] = {0};
-    WideCharToMultiByte(CP_UTF8, 0, b->sinkEndpointId, -1, esc, sizeof(esc),
+    // WIN-53：端点串按定长拷贝并强制终止，不假设块内有 NUL。
+    wchar_t epId[96] = {0};
+    memcpy(epId, b->sinkEndpointId, sizeof(epId) - sizeof(wchar_t));
+    WideCharToMultiByte(CP_UTF8, 0, epId, -1, esc, sizeof(esc),
                         nullptr, nullptr);
     EscapeJsonA(esc, v.sinkEndpointUtf8, sizeof(v.sinkEndpointUtf8));
     const long hb = b->heartbeat;

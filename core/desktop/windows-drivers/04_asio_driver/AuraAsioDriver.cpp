@@ -222,7 +222,11 @@ void AuraAsioDriver::FinishEngineSetup() {
     const int mode = ParseParamInt(paramsSnapshot, "channels.mode", 0) != 0
                          ? 1
                          : 0;
-    (void)RequestEngineGeometry(channels, mode);
+    if (!RequestEngineGeometry(channels, mode)) {
+        m_geometryRetry = true;
+        m_retryChannels = channels;
+        m_retryMode = mode;
+    }
 }
 
 bool AuraAsioDriver::RequestEngineGeometry(int32_t channels, int32_t mode) {
@@ -688,6 +692,10 @@ void AuraAsioDriver::PullParamsFromBlock() {
     // v1 的"写毕才递增"在奇偶协议下会让长期停在奇数的序号永远被
     // 跳过，必须整体拒绝，安全降级为默认参数。
     if (m_params->version != ASIO_DRIVER_PARAMS_VERSION) return;
+    // WIN-50：上轮几何请求失败则每轮重试，不等参数 seq 变化。
+    if (m_geometryRetry &&
+        RequestEngineGeometry(m_retryChannels, m_retryMode))
+        m_geometryRetry = false;
     const long s1 = m_params->writeSeq;
     if ((s1 & 1) != 0) return;         // 写入中：本轮不碰
     if (s1 == m_lastParamSeq) return;  // 无新版本
@@ -730,7 +738,13 @@ void AuraAsioDriver::PullParamsFromBlock() {
     if (m_engine && !snapshot.empty()) {
         m_engineLoader.ApplyParamsString(m_engine, snapshot.c_str());
     }
-    (void)RequestEngineGeometry(requestedChannels, requestedMode);
+    if (!RequestEngineGeometry(requestedChannels, requestedMode)) {
+        m_geometryRetry = true;
+        m_retryChannels = requestedChannels;
+        m_retryMode = requestedMode;
+    } else {
+        m_geometryRetry = false;
+    }
 }
 
 void AuraAsioDriver::PublishTelemetrySinkState() {

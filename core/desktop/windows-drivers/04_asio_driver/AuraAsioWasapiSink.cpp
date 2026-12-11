@@ -17,6 +17,14 @@ AuraAsioWasapiSink::~AuraAsioWasapiSink() {
 
 bool AuraAsioWasapiSink::Open() {
     if (m_open) return true;
+    // WIN-55：指定端点 Activate/Initialize 等任一步失败都回落
+    // 系统默认端点重试一次，不再永久无声。
+    if (OpenOnce(true)) return true;
+    Close();
+    return OpenOnce(false);
+}
+
+bool AuraAsioWasapiSink::OpenOnce(bool allowConfigured) {
 
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -36,7 +44,8 @@ bool AuraAsioWasapiSink::Open() {
         wchar_t idBuf[256] = {0};
         DWORD idBytes = sizeof(idBuf);
         m_usedConfiguredEndpoint = false;
-        if (RegGetValueW(HKEY_CURRENT_USER, ASIO_DRIVER_REG_KEY,
+        if (allowConfigured &&
+            RegGetValueW(HKEY_CURRENT_USER, ASIO_DRIVER_REG_KEY,
                          ASIO_DRIVER_REG_RENDER_ENDPOINT, RRF_RT_REG_SZ,
                          nullptr, idBuf, &idBytes) == ERROR_SUCCESS &&
             idBuf[0] != L'\0') {
