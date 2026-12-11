@@ -164,9 +164,11 @@ def verify_apk(path: Path, tool: list[str] | None = None) -> SignatureInfo:
     out = (r.stdout or "") + (r.stderr or "")
     if r.returncode != 0:
         return SignatureInfo(True, False, detail=out.strip()[:400])
-    dn = _first_match(r"Signer #1 certificate DN:\s*(.+)", out)
+    # apksigner 输出格式随 build-tools 版本漂移（Signer #1 / V2
+    # Signer / Signer (minSdkVersion=…) 前缀），只锚定证书字段本身。
+    dn = _first_match(r"certificate DN:\s*(.+)", out)
     digest = _first_match(
-        r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
+        r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
     sha256 = digest.replace(":", "").lower()
     # INS-68：rc=0 不够——必须解析到 DN 与完整 SHA-256 摘要才 ok，
     # 防工具被劫持/输出格式变化/空输出时把未验包记为「正式签名」。

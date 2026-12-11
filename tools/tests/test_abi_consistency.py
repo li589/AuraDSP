@@ -99,7 +99,9 @@ class VizMirrorCriterion(unittest.TestCase):
 class CliArgs(unittest.TestCase):
     def _run(self, *args):
         return subprocess.run([sys.executable, str(SRC), *args],
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              timeout=120)
 
     def test_both_only_rejected(self):
         r = self._run("--viz-only", "--bridges-only")
