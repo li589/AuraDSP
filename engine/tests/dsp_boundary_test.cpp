@@ -1,6 +1,7 @@
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
 #include "legacy/jdsp/jdsp_header.h"
+#include "legacy/jdsp/Effects/aura_eel_ram.h"
 
 #include <algorithm>
 #include <climits>
@@ -486,6 +487,40 @@ int RunProbeBoundary() {
     Check(auradsp_probe_component_current("haas", 12.0, 384000.0,
                                           &dummy) == -2,
           "above-ceiling sample rate is an explicit -2");
+    return failures;
+}
+
+int RunEelRamBoundary() {
+    /* PLT-08: POSIX clear used to memset the full 64 MB, physically
+     * committing every page and defeating the lazy-commit design.
+     * After touching one page and clearing, resident growth must stay
+     * far below 64 MB, and cleared memory must read back as zero. */
+    float* ram = (float*)aura_eel_ram_alloc();
+    Check(ram != nullptr, "eel ram alloc");
+    if (!ram) return failures;
+    ram[0] = 1.0f;
+    ram[1000] = 2.0f;
+#if defined(__linux__)
+    auto resident_kb = []() -> long {
+        std::ifstream f("/proc/self/statm");
+        long total = 0, resident = 0;
+        if (f >> total >> resident) return resident * 4; /* 4K pages */
+        return -1;
+    };
+    const long before = resident_kb();
+    aura_eel_ram_clear(ram);
+    const long after = resident_kb();
+    if (before >= 0 && after >= 0)
+        Check(after - before < 16 * 1024,
+              "eel ram clear must not commit the full 64MB");
+#else
+    aura_eel_ram_clear(ram);
+#endif
+    Check(ram[0] == 0.0f && ram[1000] == 0.0f,
+          "eel ram clear zeroes touched pages");
+    ram[0] = 3.0f;
+    Check(ram[0] == 3.0f, "eel ram writable after clear");
+    aura_eel_ram_free(ram);
     return failures;
 }
 
@@ -1210,7 +1245,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();

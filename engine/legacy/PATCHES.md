@@ -1918,6 +1918,20 @@ yquist * 0.999，
   `offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0`（修复前双红）。
 - **上游同步冲突风险**：低。
 
+## P-084 jdsp/Effects/aura_eel_ram.c — POSIX gmem 惰性提交真落地（2026-12-12）
+
+- **位置**：非 Windows 分支 alloc/clear/free + 头注释。
+- **动机**：P-045 的惰性提交在 POSIX 侧被 clear 的全量 `memset(64MB)`
+  击穿（审查 PLT-08）：首次重编译即把 64MB 全部物理提交，每次脚本
+  加载再摸一遍，与头注释「只清已提交前缀」不符。
+- **改动**：`mmap(MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE)` 保留地址
+  空间；clear 用 `madvise(MADV_DONTNEED)` 整段回收（重读为零，与
+  gmem 清零语义等价）；free 用 `munmap`。Windows 分支不变。
+- **行为影响**：语义不变；Linux/Android 多实例常驻与脚本加载延迟下降。
+- **验收**：`dsp_boundary_test` RSS 钉子（touch 一页+clear 后常驻增长
+  <16MB，修复前 +64MB 判红）+ 清零/可写回读断言。
+- **上游同步冲突风险**：无（AuraDSP 自有文件）。
+
 ## 已知残余（本轮未改，非 gmem 主面）
 
 - FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、
