@@ -220,6 +220,49 @@ def test_dry_run_opens_no_progress_window():
     check("--dry-run 不开进度窗", rc == 0 and opened == [])
 
 
+def test_build_fixable_gates_and_fresh_artifacts():
+    """INS-04/06：--build 不被 bundle 门挡；旧产物不冒充本轮；哈希比对。"""
+    from packkit.release_api import Gate
+    gates = [Gate("bundle", "FAIL", "缺件"), Gate("平台", "FAIL", "x")]
+    check("INS-06 --build 时 bundle 门不阻塞",
+          [g.name for g in release.blocking_gates(gates, build=True)]
+          == ["平台"])
+    check("INS-06 无 --build 时 bundle 门阻塞",
+          len(release.blocking_gates(gates, build=False)) == 2)
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        tier = base / "full"
+        tier.mkdir()
+        old = tier / "AuraDSP-Setup.exe"
+        old.write_bytes(b"old")
+        expected = {"setup": old}
+        release.clear_expected_artifacts(expected)
+        check("INS-04 打包前清旧产物", not old.exists())
+        # 本轮未产出 -> 断言失败
+        try:
+            release.assert_fresh_artifacts(expected, since=0)
+            check("INS-04 未产出断言失败", False)
+        except SystemExit:
+            check("INS-04 未产出断言失败", True)
+        old.write_bytes(b"new")
+        try:
+            release.assert_fresh_artifacts(expected, since=9999999999)
+            check("INS-04 旧 mtime 断言失败", False)
+        except SystemExit:
+            check("INS-04 旧 mtime 断言失败", True)
+        release.assert_fresh_artifacts(expected, since=0)
+        check("INS-04 新产物通过", True)
+        # 上轮哈希比对
+        prev = base / "deliver-r1"
+        prev.mkdir()
+        (prev / "SHA256SUMS-r1.txt").write_text(
+            "A" * 64 + "  AuraDSP-Setup.exe\n", encoding="utf-8")
+        same = release.compare_with_previous_round(base, 2, [old])
+        check("INS-04 与上轮比对给出逐件结论",
+              same.get("AuraDSP-Setup.exe") in ("changed", "same", "new"),
+              str(same))
+
+
 def main() -> int:
     tests = (
         test_stage_delivery_creates_only_nonce_staging,
@@ -229,6 +272,7 @@ def main() -> int:
         test_final_appearing_during_post_check_is_not_replaced,
         test_failed_publish_names_staging_dir,
         test_dry_run_opens_no_progress_window,
+        test_build_fixable_gates_and_fresh_artifacts,
     )
     for fn in tests:
         print(f"== {fn.__name__} ==")
