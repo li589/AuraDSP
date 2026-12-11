@@ -282,7 +282,7 @@ print("=== [3] L-03 主卷积：arbMag.conv 原位刷新 vs RT 的 vendor stage�
 # 撕裂检测器：用**两条直流增益相同、频谱不同**的曲线交替刷新主卷积。
 #   合法换曲线 → 稳态直流输出不变（两曲线 DC 增益都是 0 dB）；
 #   撕裂的 IR  → 输出既不是 A 的也不是 B 的 → 幅度失控。
-# 反向验证实测（同一探针 tools/probe/probe_arbmag_tear.py、同一曲线对，
+# 反向验证实测（同一探针 tools/probes/probe_arbmag_tear.py、同一曲线对，
 # 4 次独立观测的块间最大相对偏离）：
 #   pre-fix （无锁，原位刷新）  2397% / 1002% / 3794% / 50810%   ← 撕裂
 #   post-fix（同持 jdsp_lock）  341.52% / 341.47% / 341.66% / 341.5%

@@ -3,7 +3,7 @@
 
 缺陷（全量审查 2026-10-24 / A1、A2、A3）：
     `auradsp_viz_frame` 的 ctypes 镜像在 `tools/` 与 `test/` 下**各有 8 份彼此
-    独立的手抄件**（`tools/build/verify_dll_copies.py`、`tools/probe/probe_viz_cost.py`
+    独立的手抄件**（`tools/build/verify_dll_copies.py`、`tools/probes/probe_viz_cost.py`
     和 6 个 `test/smoke/*.py`）。它们靠人肉同步。ABI v1→v2 让帧从 536B 长到
     1600B 时漏改了其中几份，那些脚本就按旧尺寸申请缓冲、引擎按新尺寸写 ——
     **堆越界，而且是静默的**（Python 不检查 ctypes 缓冲长度）。
@@ -106,7 +106,7 @@ KNOWN_IMPORTERS = [
     "test/smoke/smoke_viz_multichannel.py",
     "test/smoke/smoke_viz_controlled_signals.py",
     "tools/build/verify_dll_copies.py",
-    "tools/probe/probe_viz_cost.py",
+    "tools/probes/probe_viz_cost.py",
     "test/smoke/smoke_e4_stage16_crossmode.py",
     "test/smoke/smoke_linux_engine_process.py",
     "test/smoke/smoke_r49_mc_stage_meters.py",

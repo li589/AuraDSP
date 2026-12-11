@@ -8,8 +8,8 @@
 # 因此子进程必须剥离这三个变量。
 #
 # 用法：
-#   pwsh -File tools/probe/aoci_mcp.ps1 -Tool aoci_maintain -ArgsJson '{}'
-#   pwsh -File tools/probe/aoci_mcp.ps1 -Tool aoci_update_entry -ArgsJsonPath tmp\batch.json
+#   pwsh -File tools/probes/aoci_mcp.ps1 -Tool aoci_maintain -ArgsJson '{}'
+#   pwsh -File tools/probes/aoci_mcp.ps1 -Tool aoci_update_entry -ArgsJsonPath tmp\batch.json
 #
 # 输出：工具返回的 result 原文（JSON）。
 param(

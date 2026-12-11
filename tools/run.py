@@ -125,7 +125,7 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
     # 剥离不完整的 GIT_CONFIG_* 环境：宿主/沙箱可能只设 GIT_CONFIG_COUNT
     # 而缺 GIT_CONFIG_KEY_0，使任何 git 命令以
     # 「missing config key GIT_CONFIG_KEY_0」退出 128，让依赖 git 的门禁假红。
-    # 三者必须成对出现，缺一就整体剥掉（与 tools/probe/aoci_mcp.ps1 同口径）。
+    # 三者必须成对出现，缺一就整体剥掉（与 tools/probes/aoci_mcp.ps1 同口径）。
     gkeys = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]
     if not all(env.get(k) for k in gkeys):
         for k in gkeys:

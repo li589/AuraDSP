@@ -27,7 +27,7 @@ class Cal2VdcTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            cls.c = load("tools/calibration/cal2vdc.py", "cal2vdc_t")
+            cls.c = load("tools/themes/calibration/cal2vdc.py", "cal2vdc_t")
         except SystemExit:
             raise unittest.SkipTest("numpy/scipy 不可用")
 
@@ -47,7 +47,7 @@ class Cal2VdcTest(unittest.TestCase):
 class MilkdropSyncTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = load("tools/resource_pipeline/sync_milkdrop_assets.py",
+        cls.m = load("tools/themes/resource_pipeline/sync_milkdrop_assets.py",
                      "sync_milkdrop_t")
 
     def test_anomalies(self):
@@ -79,7 +79,7 @@ class MilkdropSyncTest(unittest.TestCase):
 class AndroidAssetsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = load("tools/resource_pipeline/build_android_assets.py",
+        cls.m = load("tools/themes/resource_pipeline/build_android_assets.py",
                      "build_android_t")
 
     def _zip(self, path, entries):

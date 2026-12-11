@@ -494,7 +494,7 @@ Send-UiStep "[3b/6] 编译 smoke 测试目标..."
 # 构建前镜像一份，避免"开发目录有、包里没有"的漂移。
 if (-not $SkipFlutter) {
     Write-Host "`n[3c/6] 同步 MilkDrop 脚本到 Flutter 资源..." -ForegroundColor Yellow
-    python "$ProjectRoot\tools\resource_pipeline\sync_milkdrop_assets.py"
+    python "$ProjectRoot\tools\themes\resource_pipeline\sync_milkdrop_assets.py"
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  -> 警告: MilkDrop 脚本镜像失败，包内预设可能缺件或与开发源不一致" -ForegroundColor DarkYellow
     }
@@ -696,9 +696,9 @@ else {
 # Step 6: 资源全量扩展包构建与最终打包归档
 # -------------------------------------------------------------------------
 if ($BuildAddons) {
-    Write-Host "`n[6/6] 生成独立扩展资源包 (tools/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] 生成独立扩展资源包 (tools/themes/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
 Send-UiStep "[6/6] 生成独立扩展资源包..."
-    python "$ProjectRoot\tools\resource_pipeline\build_packages.py"
+    python "$ProjectRoot\tools\themes\resource_pipeline\build_packages.py"
     if ($LASTEXITCODE -ne 0) {
         throw "build_packages.py failed (exit=$LASTEXITCODE)"
     }

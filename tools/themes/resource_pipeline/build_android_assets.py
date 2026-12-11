@@ -174,7 +174,7 @@ def main() -> int:
     for p in (src_core, src_ddc):
         if not p.is_file():
             print(f"错误: 缺输入 {p}，请先运行 "
-                  f"tools/resource_pipeline/build_packages.py")
+                  f"tools/themes/resource_pipeline/build_packages.py")
             return 1
 
     dst_core = ANDROID_RES / CORE_NAME

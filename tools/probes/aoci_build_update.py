@@ -2,7 +2,7 @@
 # 哈希一律程序读取、绝不手抄（2026-12-08 教训：手抄 64 位 sha256 丢字符导致三次拒绝）。
 #
 # 用法:
-#   python tools/probe/aoci_build_update.py <maintain_receipt.json> <entries.txt> <out.json>
+#   python tools/probes/aoci_build_update.py <maintain_receipt.json> <entries.txt> <out.json>
 #
 # maintain_receipt.json : aoci_maintain 的 MCP 结果（可含外层 JSON-RPC 信封）
 # entries.txt           : 每行一条完整 Entry，顺序须与回执 candidates 一致

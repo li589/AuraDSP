@@ -14,7 +14,7 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
+      - 'tools/themes/resource_pipeline/**'
       - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   pull_request:
@@ -24,7 +24,7 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
+      - 'tools/themes/resource_pipeline/**'
       - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   merge_group:

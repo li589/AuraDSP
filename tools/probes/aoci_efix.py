@@ -10,9 +10,9 @@
 #     每次必须重新领批次，不能复用旧回执。
 #
 # 用法:
-#   python tools/probe/aoci_efix.py --dry-run            # 只列下一批
-#   python tools/probe/aoci_efix.py --kind S>T           # 指定变化类型
-#   python tools/probe/aoci_efix.py --apply              # 领批 + 只改 E + 写入
+#   python tools/probes/aoci_efix.py --dry-run            # 只列下一批
+#   python tools/probes/aoci_efix.py --kind S>T           # 指定变化类型
+#   python tools/probes/aoci_efix.py --apply              # 领批 + 只改 E + 写入
 import json
 import os
 import subprocess

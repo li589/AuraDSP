@@ -8,8 +8,8 @@ Flutter 只能打包包内 `assets/` 下的文件，所以构建前必须镜像�
 出现"开发目录有、包里没有"的漂移。
 
 用法：
-    python tools/resource_pipeline/sync_milkdrop_assets.py           # 镜像
-    python tools/resource_pipeline/sync_milkdrop_assets.py --check   # 只核对
+    python tools/themes/resource_pipeline/sync_milkdrop_assets.py           # 镜像
+    python tools/themes/resource_pipeline/sync_milkdrop_assets.py --check   # 只核对
 
 `--check` 在 CI/构建脚本里用：有差异就返回 1，不写盘。
 """

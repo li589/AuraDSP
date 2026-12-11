@@ -1,5 +1,5 @@
 # 校验脚本：按 AOCI 配额算 Entry 的 rune/token，避免提交被拒。
-# 用法: python tools/probe/aoci_entry_lint.py < entries.txt
+# 用法: python tools/probes/aoci_entry_lint.py < entries.txt
 import re
 import sys
 

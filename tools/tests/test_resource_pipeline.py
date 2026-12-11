@@ -12,7 +12,7 @@ import tempfile
 import unittest
 import zipfile
 
-ROOT = pathlib.Path(__file__).resolve().parents[1] / "resource_pipeline"
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "themes" / "resource_pipeline"
 
 
 def load(name):

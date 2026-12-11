@@ -145,31 +145,31 @@
     },
     {
       "name": "mem",
-      "path": "probe/mem_quick.py",
+      "path": "probes/mem_quick.py",
       "group": "probe",
       "desc": "内存速览（mem_* 族入口）"
     },
     {
       "name": "viz-cost",
-      "path": "probe/probe_viz_cost.py",
+      "path": "probes/probe_viz_cost.py",
       "group": "probe",
       "desc": "量化引擎侧 viz（FFT + 32 带）开销"
     },
     {
       "name": "file-holders",
-      "path": "probe/find_file_holders.py",
+      "path": "probes/find_file_holders.py",
       "group": "probe",
       "desc": "查谁持有指定文件句柄"
     },
     {
       "name": "aoci-e-report",
-      "path": "probe/aoci_e_scale_report.py",
+      "path": "probes/aoci_e_scale_report.py",
       "group": "aoci",
       "desc": "E 档错配全量清单（绕过 v1 下被拒的 index score）"
     },
     {
       "name": "aoci-efix",
-      "path": "probe/aoci_efix.py",
+      "path": "probes/aoci_efix.py",
       "group": "aoci",
       "desc": "按 E 错配定向修一批"
     },

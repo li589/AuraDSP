@@ -75,7 +75,7 @@ def main():
     )
     # 2026-12-07（code_review_2026_12_05 Medium）：Android 插件宿主整体
     # 裁剪，桌面 .clap/.so 二进制永远不可加载，不得打进 APK（白背 ~9.7MB）。
-    # 由 tools/resource_pipeline/build_android_assets.py 派生保证。
+    # 由 tools/themes/resource_pipeline/build_android_assets.py 派生保证。
     core_z = os.path.join(ASSET_RES, PACKS[0])
     if os.path.isfile(core_z):
         with zipfile.ZipFile(core_z) as z:

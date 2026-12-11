@@ -2,7 +2,7 @@
 """summarize_trace.py — 汇总 DebugTrace JSONL，核对 UI→DSP 链路。
 
 用法：
-  python tools/debug/summarize_trace.py [trace.jsonl]
+  python tools/probes/debug/summarize_trace.py [trace.jsonl]
 
 输出：
   · 各类事件计数

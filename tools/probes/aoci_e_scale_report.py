@@ -4,7 +4,7 @@
 # 口径必须与 AOCI 校验一致：按文件实际行数映射
 #   T < 100 <= S < 200 <= M < 400 <= L
 #
-# 用法: python tools/probe/aoci_e_scale_report.py [--json out.json]
+# 用法: python tools/probes/aoci_e_scale_report.py [--json out.json]
 import json
 import re
 import sys

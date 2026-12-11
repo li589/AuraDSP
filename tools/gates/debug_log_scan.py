@@ -5,7 +5,7 @@
   1. app/auradsp_app/lib 下禁止直接 print( / debugPrint(；
      唯一例外是调试总线 debug_trace.dart（其内部仍用 debugPrint 报启动失败）。
   2. 必须存在统一调试总线 core/debug/debug_trace.dart；
-  3. 必须存在命令行启动器 tools/debug/run_debug.ps1。
+  3. 必须存在命令行启动器 tools/probes/debug/run_debug.ps1。
 
 不扫描 engine/legacy 第三方/厂商代码里的历史 printf；引擎宿主调试日志由
 编译期 AURADSP_DBG_LOG + 运行期 AURADSP_LOG 约束（engine/debug_log.h）。
@@ -25,7 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP_LIB = os.path.join(ROOT, 'app', 'auradsp_app', 'lib')
 TRACE = os.path.join(APP_LIB, 'core', 'debug', 'debug_trace.dart')
-RUNNER = os.path.join(ROOT, 'tools', 'debug', 'run_debug.ps1')
+RUNNER = os.path.join(ROOT, 'tools', 'probes\debug', 'run_debug.ps1')
 ALLOW = {'debug_trace.dart', 'debug_log.dart'}
 PAT = re.compile(r'\b(?:print|debugPrint)\s*\(')
 

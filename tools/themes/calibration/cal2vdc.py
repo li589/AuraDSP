@@ -14,16 +14,16 @@ cal2vdc.py — 麦克风 / 声卡校准曲线 → AuraDSP VDC 文件转换器
 依赖：numpy, scipy（本仓 Python 3.12 已具备）
 
 用法示例：
-  python tools/calibration/cal2vdc.py ^
+  python tools/themes/calibration/cal2vdc.py ^
       --in "D:/temp_desktop/Proj/校准" ^
       --out "D:/temp_desktop/Proj/校准/Output" ^
       --sections 8 --polarity compensate
 
   # 单文件，指定品牌型号
-  python tools/calibration/cal2vdc.py --in FILE.txt --brand BEHRINGER --model "ECM8000"
+  python tools/themes/calibration/cal2vdc.py --in FILE.txt --brand BEHRINGER --model "ECM8000"
 
   # 审计：回读已有 VDC，报告其频率响应（验证系数符号约定）
-  python tools/calibration/cal2vdc.py --inspect assets/ddc/AKG/AKG\ K240.vdc
+  python tools/themes/calibration/cal2vdc.py --inspect assets/ddc/AKG/AKG\ K240.vdc
 """
 
 import argparse

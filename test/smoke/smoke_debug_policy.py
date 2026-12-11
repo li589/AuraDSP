@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SCAN = os.path.join(ROOT, 'tools', 'gates', 'debug_log_scan.py')
 TRACE = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'core', 'debug', 'debug_trace.dart')
 HUD = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'features', 'debug', 'debug_hud.dart')
-RUNNER = os.path.join(ROOT, 'tools', 'debug', 'run_debug.ps1')
+RUNNER = os.path.join(ROOT, 'tools', 'probes\debug', 'run_debug.ps1')
 FAIL = []
 
 
