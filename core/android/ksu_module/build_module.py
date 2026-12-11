@@ -18,6 +18,7 @@ The .so is stripped at packaging time (the build keeps symbols for addr2line).
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -70,8 +71,12 @@ def _ndk_roots():
     for sdk in _sdk_roots():
         ndk = sdk / "ndk"
         if ndk.is_dir():
+            # 版本号数值序（字典序会把 9.x 排到 30.x 前，AND-35）。
+            def _ver_key(p):
+                return [int(x) if x.isdigit() else 0
+                        for x in re.split(r"[._-]", p.name)]
             roots.extend(sorted((p for p in ndk.iterdir() if p.is_dir()),
-                                key=lambda p: p.name, reverse=True))
+                                key=_ver_key, reverse=True))
         if (sdk / "toolchains" / "llvm").is_dir():
             roots.append(sdk)
     return [p for p in roots if p.is_dir()]
@@ -89,6 +94,84 @@ def find_strip():
     found = shutil.which("llvm-strip") or shutil.which(exe)
     return found
 
+REQUIRED_EXPORTS = ("createEffect", "destroyEffect", "queryEffect")
+EM_AARCH64 = 183
+
+
+def validate_so(path):
+    """AND-35：打包前验 .so 身份——ELF64/AArch64/DYN + 三导出齐全。
+
+    陈旧/错 ABI/spike 产物此前只查存在就进正式模块包，装机才暴露。
+    返回错误字符串，None = 通过。纯标准库解析，不依赖 readelf。
+    """
+    data = Path(path).read_bytes()
+    if len(data) < 64 or data[:4] != b"\x7fELF":
+        return "not an ELF file"
+    if data[4] != 2 or data[5] != 1:
+        return "not ELF64 little-endian"
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type != 3:
+        return f"not a shared object (e_type={e_type})"
+    if e_machine != EM_AARCH64:
+        return f"wrong ABI (e_machine={e_machine}, want AArch64)"
+    e_shoff = struct.unpack_from("<Q", data, 0x28)[0]
+    e_shentsize, e_shnum = struct.unpack_from("<HH", data, 0x3A)
+    if e_shoff == 0 or e_shentsize < 64 or e_shnum == 0:
+        return "no section headers (cannot verify exports)"
+    sections = []
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        if off + 64 > len(data):
+            return "truncated section headers"
+        sh_type = struct.unpack_from("<I", data, off + 4)[0]
+        sh_offset, sh_size = struct.unpack_from("<QQ", data, off + 24)
+        sh_link = struct.unpack_from("<I", data, off + 40)[0]
+        sh_entsize = struct.unpack_from("<Q", data, off + 56)[0]
+        sections.append((sh_type, sh_offset, sh_size, sh_link, sh_entsize))
+    exports = set()
+    for sh_type, sh_offset, sh_size, sh_link, sh_entsize in sections:
+        if sh_type != 11 or sh_entsize == 0:  # SHT_DYNSYM
+            continue
+        if sh_link >= len(sections):
+            return "dynsym strtab link out of range"
+        _, str_off, str_size, _, _ = sections[sh_link]
+        strtab = data[str_off:str_off + str_size]
+        for j in range(sh_size // sh_entsize):
+            soff = sh_offset + j * sh_entsize
+            if soff + 24 > len(data):
+                return "truncated dynsym"
+            st_name = struct.unpack_from("<I", data, soff)[0]
+            st_info = data[soff + 4]
+            st_shndx = struct.unpack_from("<H", data, soff + 6)[0]
+            if st_shndx == 0 or (st_info >> 4) not in (1, 2):
+                continue
+            end = strtab.find(b"\x00", st_name)
+            if end < 0:
+                continue
+            exports.add(strtab[st_name:end].decode("utf-8", "replace"))
+    missing = [name for name in REQUIRED_EXPORTS if name not in exports]
+    if missing:
+        return f"missing exports: {', '.join(missing)}"
+    return None
+
+
+def check_freshness(so_path):
+    """AND-35：.so 不得旧于 HAL 源码（陈旧产物假绿进包）。"""
+    hal = Path(ANDROID_DIR) / "hal"
+    newest = 0.0
+    newest_name = ""
+    for base in (hal / "effect", hal / "src", hal / "include"):
+        for f in base.rglob("*"):
+            if f.is_file() and f.suffix in (".cpp", ".h", ".txt"):
+                mtime = f.stat().st_mtime
+                if mtime > newest:
+                    newest, newest_name = mtime, str(f)
+    if Path(so_path).stat().st_mtime < newest:
+        return (f"stale .so: older than {newest_name} "
+                "(rebuild hal/effect, or pass --allow-stale)")
+    return None
+
+
 MODULE_FILES = [
     "module.prop",
     "post-fs-data.sh",
@@ -103,6 +186,15 @@ def main() -> int:
     if not os.path.isfile(SO_SRC):
         print(f"ERROR: missing {SO_SRC} — build hal/effect first")
         return 1
+    err = validate_so(SO_SRC)
+    if err:
+        print(f"ERROR: {SO_SRC}: {err}")
+        return 1
+    if "--allow-stale" not in sys.argv:
+        err = check_freshness(SO_SRC)
+        if err:
+            print(f"ERROR: {err}")
+            return 1
     prop = open(os.path.join(HERE, "module.prop"), encoding="utf-8").read()
     ver_match = re.search(r"^version=(.+)$", prop, re.M)
     code_match = re.search(r"^versionCode=(.+)$", prop, re.M)
@@ -111,6 +203,13 @@ def main() -> int:
         return 1
     ver = ver_match.group(1).strip()
     code = code_match.group(1).strip()
+    # AND-35：version 直接拼 zip 文件名，先白名单清洗防路径注入。
+    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]*", ver):
+        print(f"ERROR: unsafe version in module.prop: {ver!r}")
+        return 1
+    if not code.isdigit():
+        print(f"ERROR: versionCode not numeric: {code!r}")
+        return 1
 
     work = os.path.join(OUT, "pkg")
     shutil.rmtree(work, ignore_errors=True)
@@ -121,13 +220,13 @@ def main() -> int:
 
     so_dst = os.path.join(work, "files", "libauradsp_effect.so")
     strip = find_strip()
-    if strip:
-        subprocess.run([strip, "--strip-unneeded", SO_SRC, "-o", so_dst], check=True)
-        print(f"[pkg] stripped with {strip}: {os.path.getsize(SO_SRC)} "
-              f"-> {os.path.getsize(so_dst)} bytes")
-    else:
-        shutil.copy2(SO_SRC, so_dst)
-        print("[pkg] WARN: llvm-strip not found, packaging unstripped .so")
+    if not strip:
+        # AND-35：strip 缺失照常打包会改变体积与符号面，正式包拒绝。
+        print("ERROR: llvm-strip not found (set AURADSP_NDK/ANDROID_NDK)")
+        return 1
+    subprocess.run([strip, "--strip-unneeded", SO_SRC, "-o", so_dst], check=True)
+    print(f"[pkg] stripped with {strip}: {os.path.getsize(SO_SRC)} "
+          f"-> {os.path.getsize(so_dst)} bytes")
 
     # 双线版本规范：文件名只带版本号，不带 code（模块名 AuraDSP Engine）。
     # 老格式 auradsp_effect_<ver>_code<code>.zip 已废弃。
