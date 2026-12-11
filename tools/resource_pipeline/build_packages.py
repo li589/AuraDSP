@@ -26,9 +26,9 @@ import hashlib
 from pathlib import Path
 
 # 强制 UTF-8 输出
-if sys.stdout.encoding != 'utf-8':
+for _stream in (sys.stdout, sys.stderr):
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
+        _stream.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
@@ -69,38 +69,86 @@ class PackagingError(Exception):
     绝不静默跳过后照常宣称成功（LSP-4）。"""
 
 
+def _validate_rel_paths(zip_path: Path, items_to_include, root_dir: Path):
+    """入包路径守卫（TLS-158/162）：非空、相对、无穿越、resolve 后仍在
+    root 内（挡 symlink 穿透）、arcname 大小写不敏感唯一。返回规范化
+    [(rel, full_path)]。"""
+    items = list(items_to_include)
+    if not items:
+        raise PackagingError(f"{zip_path.name} 清单为空，拒绝出空包")
+    root_resolved = root_dir.resolve()
+    seen_lower = {}
+    validated = []
+    for rel in items:
+        norm = str(rel).replace("\\", "/")
+        p = Path(norm)
+        if p.is_absolute() or norm.startswith("/") or ":" in norm.split("/")[0]:
+            raise PackagingError(f"{zip_path.name} 含绝对路径，拒绝入包: {rel}")
+        if ".." in p.parts:
+            raise PackagingError(f"{zip_path.name} 含路径穿越，拒绝入包: {rel}")
+        full = root_dir / norm
+        try:
+            resolved = full.resolve()
+        except OSError as exc:
+            raise PackagingError(f"{zip_path.name} 路径无法解析: {rel} ({exc})")
+        if root_resolved != resolved and root_resolved not in resolved.parents:
+            raise PackagingError(
+                f"{zip_path.name} 路径逃逸 assets 根（symlink/穿越），"
+                f"拒绝入包: {rel}")
+        lower = norm.lower()
+        if lower in seen_lower:
+            raise PackagingError(
+                f"{zip_path.name} arcname 大小写碰撞: "
+                f"{seen_lower[lower]} vs {norm}")
+        seen_lower[lower] = norm
+        validated.append((norm, full))
+    return validated
+
+
 def build_zip(zip_path: Path, items_to_include, root_dir: Path, custom_manifest=None):
     # LSP-4：写包前先全量核对清单文件都在。旧实现边写边跳过缺失
     # 文件，manifest 的 total_files 仍按应含数写、与实际脱节，
     # 缺文件出包无人察觉。
-    missing = [rel for rel in items_to_include
-               if not (root_dir / rel).is_file()]
+    validated = _validate_rel_paths(zip_path, items_to_include, root_dir)
+    missing = [rel for rel, full in validated if not full.is_file()]
     if missing:
         raise PackagingError(
             f"{zip_path.name} 清单文件缺失 {len(missing)} 个: "
             + ", ".join(sorted(missing)[:8])
             + (" …" if len(missing) > 8 else ""))
     zip_path.parent.mkdir(parents=True, exist_ok=True)
-    if zip_path.exists():
-        zip_path.unlink()
 
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        added_paths = set()
-        for rel_path in items_to_include:
-            full_path = root_dir / rel_path
-            if full_path.exists() and full_path.is_file():
-                # 规范化 zip 内部相对路径 (统一使用正斜杠)
-                norm_rel = rel_path.replace("\\", "/")
+    # TLS-160：临时文件写完校验后原子 rename。旧实现先 unlink 旧包再
+    # 原地写，写一半失败/被杀就留残缺包且旧包已毁。
+    fd, tmp_name = tempfile.mkstemp(prefix=zip_path.name + ".",
+                                    suffix=".tmp", dir=str(zip_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for norm_rel, full_path in validated:
                 zf.write(full_path, arcname=norm_rel)
-                added_paths.add(norm_rel)
-
-        # 写入包级 manifest.json
+            if custom_manifest:
+                manifest_bytes = json.dumps(custom_manifest, indent=2, ensure_ascii=False).encode("utf-8")
+                zf.writestr("manifest.json", manifest_bytes)
+        # 写后复验：成员集必须与清单逐一对账
+        expected = {rel for rel, _ in validated}
         if custom_manifest:
-            manifest_bytes = json.dumps(custom_manifest, indent=2, ensure_ascii=False).encode("utf-8")
-            zf.writestr("manifest.json", manifest_bytes)
+            expected.add("manifest.json")
+        with zipfile.ZipFile(tmp_path, "r") as zf:
+            actual = set(zf.namelist())
+            bad = zf.testzip()
+        if actual != expected or bad is not None:
+            raise PackagingError(
+                f"{zip_path.name} 写后复验失败: 成员差集 "
+                f"{sorted(actual ^ expected)[:8]} 损坏成员 {bad}")
+        os.replace(tmp_path, zip_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     size_mb = zip_path.stat().st_size / (1024 * 1024)
-    print(f"  • 生成: {zip_path.name:<36} 体积: {size_mb:>6.2f} MB ({len(added_paths)} 文件)")
+    print(f"  • 生成: {zip_path.name:<36} 体积: {size_mb:>6.2f} MB ({len(validated)} 文件)")
     return zip_path
 
 
@@ -116,6 +164,65 @@ def run_packaging():
 
     items = manifest_data.get("items", [])
     print(f"加载主清单成功，共 {len(items)} 条元数据记录")
+
+    # TLS-162：枚举严格校验——tier/type/category 拼写错误旧实现静默
+    # 落入 full 包，错包随发行才被发现。
+    _tiers = {"core", "full"}
+    _types = {"convolver", "ddc", "liveprog", "plugin"}
+    _cats = {"01_headphone_correction", "02_spatial_3d",
+             "03_acoustic_spaces", "04_hardware_analog",
+             "05_bass_clarity", "06_mastering_signatures",
+             "07_speaker_devices", "08_community_classic"}
+    bad_enum = []
+    for it in items:
+        if it.get("tier", "full") not in _tiers:
+            bad_enum.append(f"{it.get('id')}: tier={it.get('tier')!r}")
+        if it.get("type", "") not in _types:
+            bad_enum.append(f"{it.get('id')}: type={it.get('type')!r}")
+        if it.get("type") == "convolver" and it.get("category") not in _cats:
+            # 未知 category 不硬失败（合成夹具/未来类目），但必须点名
+            # 警告：它不会被路由进任何 addon 包，只进 full。
+            print(f"警告: {it.get('id')} category={it.get('category')!r} "
+                  f"不在已知 8 类目内，只进 full 包不进 addon")
+    if bad_enum:
+        raise PackagingError("manifest 枚举值非法: "
+                             + "; ".join(bad_enum[:8]))
+
+    # TLS-153 消费侧兜底：现行 manifest 有同 relative_path 重复条目
+    # （同名不同内容撞路径，生成侧已修消歧）。包内 manifest 只保留
+    # 首条并点名计数，绝不把重复登记带进发行包。
+    _seen_rel = set()
+    _deduped = []
+    for it in items:
+        rel = it["relative_path"]
+        if rel in _seen_rel:
+            continue
+        _seen_rel.add(rel)
+        _deduped.append(it)
+    if len(_deduped) != len(items):
+        print(f"警告: manifest 含 {len(items) - len(_deduped)} 条重复 "
+              f"relative_path 登记，包内清单已去重（源 manifest 待"
+              f"在有源数据的机器上用修复后的 clean_and_organize 重生）")
+        items = _deduped
+
+    # TLS-161：入包前逐文件核对登记的 size/hash_md5，资产被换/损坏
+    # 不再照常出包。文件缺失由 build_zip 的清单核对硬失败，此处只
+    # 核存在文件的完整性。
+    mismatched = []
+    for it in items:
+        f = RESOURCE_DIR / it["relative_path"]
+        if not f.is_file():
+            continue
+        if it.get("size_bytes") is not None \
+                and f.stat().st_size != it["size_bytes"]:
+            mismatched.append(f"{it['relative_path']} (size)")
+        elif it.get("hash_md5") \
+                and calculate_md5_file(f) != it["hash_md5"]:
+            mismatched.append(f"{it['relative_path']} (md5)")
+    if mismatched:
+        raise PackagingError(
+            f"资产与 manifest 登记不一致 {len(mismatched)} 个: "
+            + ", ".join(mismatched[:8]))
 
     DIST_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -143,6 +250,13 @@ def run_packaging():
                 name.startswith("lsp-plugins-clap-")
                 if name.endswith(".clap")
                 else name.startswith("lsp-plugins"))
+            # TLS-162：平台标签只认 win/linux，未知标签的 .clap 旧实现
+            # 混入双平台 core/full 包。
+            if whitelisted and name.endswith(".clap"):
+                label = name[len("lsp-plugins-clap-"):-len(".clap")]
+                if label not in ("win", "linux"):
+                    raise PackagingError(
+                        f"随包插件平台标签未知: {p.name}（只认 win/linux）")
             if not whitelisted:
                 print(f"警告: 插件目录含非冻结命名文件，已排除不打包: "
                       f"{p.relative_to(RESOURCE_DIR).as_posix()}")
@@ -202,10 +316,11 @@ def run_packaging():
             elif cat in ["05_bass_clarity", "06_mastering_signatures", "08_community_classic"]:
                 community_addon_paths.add(rel)
 
-    # Liveprog 脚本默认全量纳入 Core 和 Full
+    # Liveprog 脚本默认全量纳入 Core 和 Full（TLS-159：扩展名大小写
+    # 不敏感，.EEL 不再漏包）
     for r, _, fs in os.walk(RESOURCE_DIR / "liveprog"):
         for f in fs:
-            if f.endswith(".eel"):
+            if f.lower().endswith(".eel"):
                 p = Path(r) / f
                 rel = str(p.relative_to(RESOURCE_DIR)).replace("\\", "/")
                 core_rel_paths.add(rel)
@@ -213,11 +328,16 @@ def run_packaging():
 
     # MilkDrop 脚本同口径全量纳入 Core 和 Full（开发源：assets/milkdrop/）。
     # 目录结构原样保留，安装后落到 milkdrop/ 下，选择器按 ≤2 级文件夹分类读取。
+    # TLS-159：超深目录选择器读不到，点名警告后跳过，不静默打包死文件。
     for r, _, fs in os.walk(RESOURCE_DIR / "milkdrop"):
         for f in fs:
             if f.lower().endswith((".milk", ".milkdrop")):
                 p = Path(r) / f
                 rel = str(p.relative_to(RESOURCE_DIR)).replace("\\", "/")
+                if len(Path(rel).parts) > 3:  # milkdrop/<分类>/<文件>
+                    print(f"警告: MilkDrop 预设目录超深（选择器只读 ≤2 级），"
+                          f"跳过不打包: {rel}")
+                    continue
                 core_rel_paths.add(rel)
                 full_rel_paths.add(rel)
 
@@ -240,29 +360,40 @@ def run_packaging():
         "tier": "core",
     } for rel in sorted(plugins_rel_paths)]
 
+    # TLS-160：本轮产出清单——SHA256SUMS 只登记这里产出的包，目录里
+    # 的陈旧 zip 不再被 glob 收集冒充本轮产物。
+    produced_zips = []
+
     # 1.1 生成 Core 核心精选包
+    # TLS-159：total_files 钉死为 zip 内文件数（不含 manifest.json，
+    # smoke_lsp4 契约）；manifest 条目数另记 manifest_items 对账。
+    core_items = [it for it in items
+                  if it["relative_path"] in core_rel_paths] + plugin_items
     core_manifest = {
         "package_type": "core",
         "description": "AuraDSP 核心精选开箱即用资源包",
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(core_rel_paths),
+        "manifest_items": len(core_items),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": [it for it in items if it["relative_path"] in core_rel_paths] + plugin_items
+        "items": core_items
     }
     core_zip = DIST_DIR / "auradsp-resource-core.zip"
-    build_zip(core_zip, core_rel_paths, RESOURCE_DIR, custom_manifest=core_manifest)
+    produced_zips.append(build_zip(core_zip, core_rel_paths, RESOURCE_DIR, custom_manifest=core_manifest))
 
     # 1.2 生成 Full 全量一体包
+    full_items = items + plugin_items
     full_manifest = {
         "package_type": "full",
         "description": "AuraDSP 全量完整声学资源库 (含全部脉冲、DDC耳机校准、Liveprog 与随包插件)",
         "parent_build_date": manifest_data.get("build_date"),
         "total_files": len(full_rel_paths),
+        "manifest_items": len(full_items),
         "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-        "items": items + plugin_items
+        "items": full_items
     }
     full_zip = DIST_DIR / "auradsp-resource-full.zip"
-    build_zip(full_zip, full_rel_paths, RESOURCE_DIR, custom_manifest=full_manifest)
+    produced_zips.append(build_zip(full_zip, full_rel_paths, RESOURCE_DIR, custom_manifest=full_manifest))
 
     # 1.25 独立分平台插件包（LSP-3，用户裁定 2026-11-30）：插件除随
     # core/full 完整携带外，另出独立形态 auradsp-plugins-{平台}-x64.zip
@@ -293,23 +424,34 @@ def run_packaging():
             print(f"  • 独立插件包 {plat}: 无本平台二进制，跳过")
             continue
         plat_all = plat_rels | set(plugin_companions)
+        plat_items = [it for it in plugin_items
+                      if it["relative_path"] in plat_rels]
         plat_manifest = {
             "package_type": "plugins",
             "platform": plat,
             "description": f"AuraDSP 随包 CLAP 插件独立分发包（{plat}）",
             "parent_build_date": manifest_data.get("build_date"),
             "total_files": len(plat_all),
+            "manifest_items": len(plat_items),
             "conflict_safety": "Canonical relative paths, idempotent overwrite supported",
-            "items": [it for it in plugin_items
-                      if it["relative_path"] in plat_rels],
+            "items": plat_items,
         }
-        build_zip(DIST_DIR / f"auradsp-plugins-{plat}-x64.zip",
-                  plat_all, RESOURCE_DIR, custom_manifest=plat_manifest)
+        produced_zips.append(build_zip(
+            DIST_DIR / f"auradsp-plugins-{plat}-x64.zip",
+            plat_all, RESOURCE_DIR, custom_manifest=plat_manifest))
 
-    # 1.3 生成独立 Addon 扩展包
-    build_zip(DIST_DIR / "auradsp-addon-headphone-ddc.zip", ddc_addon_paths, RESOURCE_DIR)
-    build_zip(DIST_DIR / "auradsp-addon-acoustic-spaces.zip", acoustic_addon_paths, RESOURCE_DIR)
-    build_zip(DIST_DIR / "auradsp-addon-community-tuning.zip", community_addon_paths, RESOURCE_DIR)
+    # 1.3 生成独立 Addon 扩展包（TLS-162：空 addon 不再出空 zip，
+    # 点名警告后跳过、不进 SHA256SUMS；build_zip 本身对空清单硬失败）
+    addon_zips = []
+    for _name, _paths in (
+            ("auradsp-addon-headphone-ddc.zip", ddc_addon_paths),
+            ("auradsp-addon-acoustic-spaces.zip", acoustic_addon_paths),
+            ("auradsp-addon-community-tuning.zip", community_addon_paths)):
+        if not _paths:
+            print(f"警告: {_name} 清单为空，跳过不出空包")
+            continue
+        addon_zips.append(build_zip(DIST_DIR / _name, _paths, RESOURCE_DIR))
+    produced_zips.extend(addon_zips)
 
     # 2. 自动化冲突与覆盖安全演练 (Conflict & Overwrite Safety Test)
     print("\n2. 正在执行冲突与覆盖安全演练 (Sandboxed Simulation)...")
@@ -331,42 +473,92 @@ def run_packaging():
             "recent": ["ir-05-clearloud-balanced"]
         }), encoding="utf-8")
 
+        # TLS-163：演练比对内容哈希而非只查路径存在；显式检查代替
+        # assert（-O 可关闭）。覆盖后每个 core 路径的内容必须与
+        # Full 包内同名成员逐字节一致。
+        def _zip_hashes(zpath):
+            with zipfile.ZipFile(zpath, "r") as zf:
+                return {n: hashlib.sha256(zf.read(n)).hexdigest()
+                        for n in zf.namelist()}
+
+        def _tree_hashes(base):
+            return {p.relative_to(base).as_posix():
+                    calculate_sha256_file(p)
+                    for p in base.rglob("*") if p.is_file()}
+
+        custom_ir_bytes = my_custom_ir.read_bytes()
+        pref_bytes = my_pref_json.read_bytes()
+
         # 步骤 A：解压 Core 包
         with zipfile.ZipFile(core_zip, "r") as zf:
             zf.extractall(app_assets_dir)
-        core_files_before = set(p.relative_to(app_assets_dir).as_posix() for p in app_assets_dir.rglob("*") if p.is_file())
-        print(f"  • [Step A] 核心包解压完毕: 释放 {len(core_files_before)} 个文件")
+        core_hashes = _tree_hashes(app_assets_dir)
+        print(f"  • [Step A] 核心包解压完毕: 释放 {len(core_hashes)} 个文件")
 
         # 步骤 B：模拟用户后续下载 Full 全量包，直接覆盖解压
         with zipfile.ZipFile(full_zip, "r") as zf:
             zf.extractall(app_assets_dir)
-        all_files_after = set(p.relative_to(app_assets_dir).as_posix() for p in app_assets_dir.rglob("*") if p.is_file())
-        print(f"  • [Step B] 全量包覆盖解压完毕: 总计 {len(all_files_after)} 个文件")
+        after_hashes = _tree_hashes(app_assets_dir)
+        print(f"  • [Step B] 全量包覆盖解压完毕: 总计 {len(after_hashes)} 个文件")
 
-        # 步骤 C：验证冲突与覆盖
-        # 1. 原 Core 中的所有相对路径必须无缝存在于 Full 中，且不产生任何分叉
-        missing_paths = [p for p in core_files_before if p not in all_files_after]
-        assert len(missing_paths) == 0, f"严重错误: 覆盖后丢失核心路径: {missing_paths}"
+        # 步骤 C：验证冲突与覆盖（内容级）
+        full_hashes = _zip_hashes(full_zip)
+        problems = []
+        for rel in core_hashes:
+            if rel not in after_hashes:
+                problems.append(f"覆盖后丢失核心路径: {rel}")
+            elif rel in full_hashes and after_hashes[rel] != full_hashes[rel]:
+                problems.append(f"覆盖后内容与 Full 包不一致: {rel}")
+        for rel, h in full_hashes.items():
+            if after_hashes.get(rel) != h:
+                problems.append(f"Full 成员落盘内容不一致: {rel}")
+        if my_custom_ir.read_bytes() != custom_ir_bytes:
+            problems.append("覆盖操作损坏了 user_data 自定义脉冲")
+        if my_pref_json.read_bytes() != pref_bytes:
+            problems.append("覆盖操作损坏了 user_data 偏好设置")
 
-        # 2. 验证用户私有数据完全未受影响
-        assert my_custom_ir.exists(), "严重错误: 覆盖操作损坏了 user_data 自定义脉冲！"
-        assert my_pref_json.exists(), "严重错误: 覆盖操作损坏了 user_data 偏好设置！"
+        # Addon 包同样演练：解压后逐文件与源资产哈希对账
+        for az in addon_zips:
+            addon_dir = sandbox_path / ("addon_" + az.stem)
+            addon_dir.mkdir()
+            with zipfile.ZipFile(az, "r") as zf:
+                zf.extractall(addon_dir)
+            got = _tree_hashes(addon_dir)
+            if not got:
+                problems.append(f"{az.name} 解压为空")
+            for rel, h in got.items():
+                src = RESOURCE_DIR / rel
+                if not src.is_file() or calculate_sha256_file(src) != h:
+                    problems.append(f"{az.name} 成员与源资产不一致: {rel}")
 
-        print("  • [Step C 验证] ✅ 相对路径 100% 确定性统一，无任何路径分叉或同名冲突！")
-        print("  • [Step C 验证] ✅ 用户私有数据 (user_data/) 100% 隔离安全！")
-        print("  • [Step C 验证] ✅ 全量包覆盖核心包呈现标准幂等特性！")
+        if problems:
+            raise PackagingError("覆盖演练失败: " + "; ".join(problems[:8]))
+
+        print("  • [Step C 验证] ✅ 相对路径与内容哈希 100% 确定性统一！")
+        print("  • [Step C 验证] ✅ 用户私有数据 (user_data/) 内容未受影响！")
+        print("  • [Step C 验证] ✅ 全量包覆盖核心包 + Addon 演练通过！")
 
     # 3. 生成 SHA256SUMS.txt（发行规范 §4 的校验执行点输入）：随资源
     # Release 一同发布；pack.py 合并时逐包对账、应用 Release 说明里
     # 钉住同一份哈希供用户手工导入前核对。包内 manifest 的 MD5 仅作
     # 变更检测，与此处的完整性校验口径分离（2026-11-08 审计·预设低3）。
     print("\n3. 正在生成 SHA256SUMS.txt ...")
-    zips = sorted(DIST_DIR.glob("auradsp-*.zip"))
+    # TLS-160：只登记本轮产出；目录内陈旧 zip 点名警告、不入清单，
+    # 绝不以新鲜哈希给陈旧包背书。
+    produced_names = {z.name for z in produced_zips}
+    stale = sorted(p.name for p in DIST_DIR.glob("auradsp-*.zip")
+                   if p.name not in produced_names)
+    if stale:
+        print(f"警告: dist 内有非本轮产出的陈旧 zip，未登记进 "
+              f"SHA256SUMS: {', '.join(stale)}")
+    zips = sorted(produced_zips, key=lambda z: z.name)
     sums_path = DIST_DIR / "SHA256SUMS.txt"
-    with open(sums_path, "w", encoding="utf-8") as f:
+    sums_tmp = sums_path.with_suffix(".txt.tmp")
+    with open(sums_tmp, "w", encoding="utf-8") as f:
         for z in zips:
             f.write(f"{calculate_sha256_file(z)}  {z.name}\n")
-    print(f"  • 已登记 {len(zips)} 个资源包 → {sums_path}")
+    os.replace(sums_tmp, sums_path)
+    print(f"  • 已登记 {len(zips)} 个本轮资源包 → {sums_path}")
 
     print(f"\n🎉 资源包打包与防冲突演练全部成功完成！生成目录: {DIST_DIR}")
     return True

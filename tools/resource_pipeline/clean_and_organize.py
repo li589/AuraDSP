@@ -20,9 +20,9 @@ from pathlib import Path
 from collections import defaultdict
 
 # 强制 UTF-8 输出
-if sys.stdout.encoding != 'utf-8':
+for _stream in (sys.stdout, sys.stderr):
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
+        _stream.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
@@ -99,25 +99,23 @@ KNOWN_BRANDS = [
 
 
 def inspect_wav_header(file_path: Path):
-    """验证文件是否为合法的 RIFF/WAVE 音频文件，并提取基础元数据"""
+    """按实际魔数分派体检（TLS-154）：RIFF/WAVE 须有合法 fmt 与非空
+    data 块；FLAC 须有 fLaC + STREAMINFO。旧实现 FLAC 恒判损坏、
+    无 fmt 的坏 WAV 用编造默认值全放行。"""
     try:
         size = file_path.stat().st_size
         if size < 128:
             return None
         with open(file_path, "rb") as f:
-            head = f.read(44)
-            if len(head) < 44:
+            head = f.read(12)
+            if len(head) < 12:
                 return None
-            riff = head[0:4]
-            wave = head[8:12]
-            if riff != b"RIFF" or wave != b"WAVE":
+            if head[0:4] == b"fLaC":
+                return _inspect_flac(f, size)
+            if head[0:4] != b"RIFF" or head[8:12] != b"WAVE":
                 return None
-            
-            channels = 2
-            sample_rate = 44100
-            bits_per_sample = 16
-            
-            # 扫描 fmt chunk
+            fmt = None
+            data_size = None
             f.seek(12)
             while True:
                 chunk_header = f.read(8)
@@ -126,21 +124,126 @@ def inspect_wav_header(file_path: Path):
                 chunk_id, chunk_size = struct.unpack("<4sI", chunk_header)
                 if chunk_id == b"fmt ":
                     fmt_data = f.read(min(chunk_size, 16))
-                    if len(fmt_data) >= 14:
-                        audio_format, channels, sample_rate, _, _, bits_per_sample = struct.unpack("<HHIIHH", fmt_data[:16])
+                    if len(fmt_data) < 16:
+                        return None
+                    fmt = struct.unpack("<HHIIHH", fmt_data[:16])
+                    # 跳过 fmt 剩余字节与奇数填充
+                    f.seek(chunk_size - len(fmt_data)
+                           + (chunk_size & 1), 1)
+                elif chunk_id == b"data":
+                    data_size = chunk_size
                     break
                 else:
-                    f.seek(chunk_size, 1)
-                    
+                    f.seek(chunk_size + (chunk_size & 1), 1)
+            if fmt is None or not data_size:
+                return None
+            audio_format, channels, sample_rate, _br, _ba, bits = fmt
+            if not (1 <= channels <= 64) or sample_rate <= 0 \
+                    or bits not in (8, 16, 24, 32, 64):
+                return None
             return {
                 "valid": True,
                 "size_bytes": size,
                 "channels": channels,
                 "sample_rate": sample_rate,
-                "bits_per_sample": bits_per_sample,
+                "bits_per_sample": bits,
             }
     except Exception:
         return None
+
+
+def _inspect_flac(f, size):
+    """FLAC 体检：首个 metadata block 必须是 STREAMINFO(34B)，
+    从中解析采样率/声道/位深并校验非零。"""
+    f.seek(4)
+    block_head = f.read(4)
+    if len(block_head) < 4:
+        return None
+    block_type = block_head[0] & 0x7F
+    block_len = int.from_bytes(block_head[1:4], "big")
+    if block_type != 0 or block_len < 34:
+        return None
+    info = f.read(34)
+    if len(info) < 34:
+        return None
+    packed = int.from_bytes(info[10:18], "big")
+    sample_rate = packed >> 44
+    channels = ((packed >> 41) & 0x7) + 1
+    bits = ((packed >> 36) & 0x1F) + 1
+    if sample_rate <= 0 or not (1 <= channels <= 8) or bits <= 0:
+        return None
+    return {
+        "valid": True,
+        "size_bytes": size,
+        "channels": channels,
+        "sample_rate": sample_rate,
+        "bits_per_sample": bits,
+    }
+
+
+def is_valid_vdc_text(text: str) -> bool:
+    """VDC 结构校验（TLS-155，与 cal2vdc/引擎 DDCParser 同口径）：
+    SR_44100 与 SR_48000 两段齐备、每段系数个数为 5 的倍数且
+    全部可解析为有限浮点。旧实现只查 size>32，任意文本入包。"""
+    import math
+    if not text:
+        return False
+    for rate in (44100, 48000):
+        key = "SR_%d:" % rate
+        idx = text.find(key)
+        if idx < 0:
+            return False
+        seg = text[idx + len(key):]
+        nxt = seg.find("SR_")
+        if nxt >= 0:
+            seg = seg[:nxt]
+        nums = [s for s in seg.strip().strip(",").split(",") if s.strip()]
+        if not nums or len(nums) % 5 != 0:
+            return False
+        try:
+            vals = [float(s) for s in nums]
+        except ValueError:
+            return False
+        if not all(math.isfinite(v) for v in vals):
+            return False
+    return True
+
+
+def disambiguate_collisions(items):
+    """同 relative_path/id 冲突消歧（TLS-153）：同路径同内容去重；
+    同路径不同内容按内容哈希后缀改名（确定性），id 同步消歧。
+    旧实现后写覆盖先写，现行 manifest 实测 46 组重复。"""
+    out = []
+    by_path = {}
+    used_ids = set()
+    for item in items:
+        item = dict(item)
+        rel = item["relative_path"]
+        h = item.get("hash_md5", "")
+        if rel in by_path:
+            if by_path[rel].get("hash_md5") == h:
+                continue  # 同路径同内容：真重复，去重
+            stem, dot, ext = rel.rpartition(".")
+            suffix = "-" + (h[:8] or "dup")
+            new_rel = (stem + suffix + dot + ext) if dot else rel + suffix
+            n = 2
+            while new_rel in by_path:
+                new_rel = ((stem + suffix + "-%d" % n + dot + ext)
+                           if dot else rel + suffix + "-%d" % n)
+                n += 1
+            item["relative_path"] = new_rel
+            rel = new_rel
+        if item.get("id") in used_ids:
+            item["id"] = item["id"] + "-" + (h[:8] or "dup")
+            n = 2
+            while item["id"] in used_ids:
+                item["id"] = item["id"] + "-%d" % n
+                n += 1
+        by_path[rel] = item
+        if item.get("id"):
+            used_ids.add(item["id"])
+        out.append(item)
+    return out
 
 
 def calculate_md5(file_path: Path) -> str:
@@ -213,22 +316,33 @@ def score_candidate_name(file_path: Path, stem: str) -> int:
     return score
 
 
+def _kw_match(keyword: str, text_lower: str) -> bool:
+    """关键词匹配（TLS-155）：纯 ASCII 关键词要求两侧非字母数字
+    （词边界），杜绝 car 命中 Cardioid、lg 命中 algorithm 的裸
+    子串误判；含中文的关键词按子串匹配。"""
+    kw = keyword.lower()
+    if kw.isascii():
+        pattern = r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])"
+        return re.search(pattern, text_lower) is not None
+    return kw in text_lower
+
+
 def classify_ir(clean_name: str, rel_path_str: str) -> str:
     """基于名称与语义进行 8 大声学功能类目映射"""
     text = f"{clean_name} {rel_path_str}".lower()
     for cat in CATEGORIES[:-1]:  # 排除 08_community_classic
         keywords = CATEGORY_RULES.get(cat, [])
         for kw in keywords:
-            if kw in text:
+            if _kw_match(kw, text):
                 return cat
     return "08_community_classic"
 
 
 def extract_brand_for_ddc(file_path: Path) -> str:
     """从 VDC 路径或文件名推导品牌"""
-    p_str = str(file_path)
+    p_str = str(file_path).lower()
     for b in KNOWN_BRANDS:
-        if b.lower() in p_str.lower():
+        if _kw_match(b, p_str):
             return b
     # 从父文件夹推导
     parent_name = file_path.parent.name
@@ -266,13 +380,18 @@ def run_pipeline(dry_run: bool = True):
                 junk_count += 1
                 continue
 
-            # 处理 DDC (.vdc)
+            # 处理 DDC (.vdc)：结构校验（TLS-155），任意文本不再入包
             if ext == '.vdc':
-                if f_path.stat().st_size > 32:
+                try:
+                    vdc_text = f_path.read_text(
+                        encoding="utf-8", errors="strict")
+                except (OSError, UnicodeDecodeError):
+                    vdc_text = ""
+                if is_valid_vdc_text(vdc_text):
                     h = calculate_md5(f_path)
                     ddc_groups[h].append(f_path)
                 else:
-                    junk_count += 1
+                    corrupt_count += 1
                 continue
 
             # 处理脉冲 (.wav / .irs / .flac)
@@ -383,6 +502,16 @@ def run_pipeline(dry_run: bool = True):
     print(f"  • 共归纳 {len(final_ddc_items)} 款耳机校准，涵盖 {len(brand_counts)} 个品牌")
     top_brands = sorted(brand_counts.items(), key=lambda x: x[1], reverse=True)[:8]
     print(f"  • 主要品牌分布: {', '.join(f'{b} ({c}款)' for b, c in top_brands)}")
+
+    # 3.5 冲突消歧（TLS-153）：同名不同内容不再撞同一 relative_path
+    # 后写覆盖；落盘与 manifest 都以消歧后的清单为准。
+    _before = len(final_ir_items) + len(final_ddc_items)
+    _combined = disambiguate_collisions(final_ir_items + final_ddc_items)
+    final_ir_items = [i for i in _combined if i["type"] == "convolver"]
+    final_ddc_items = [i for i in _combined if i["type"] == "ddc"]
+    if len(_combined) != _before:
+        print(f"  • 冲突消歧: {_before} -> {len(_combined)} 条"
+              f"（同路径同内容去重 {_before - len(_combined)} 条）")
 
     # 4. 统计与清单
     core_ir_count = sum(1 for item in final_ir_items if item["tier"] == "core")
