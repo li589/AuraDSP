@@ -10,6 +10,7 @@ of the mapping file object, driver destroy) clear it so the
 pipeline-mode loopback is never left muted by a dead bridge.
 """
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -39,8 +40,24 @@ check("pHeader->CaptureMuted != 0" in fn,
       "driver capture read honors the mute flag")
 check(fn.count("CaptureMuted") == 1,
       "mute check sits in the capture read only")
-check(drv.count("->CaptureMuted = 0") == 2,
-      "driver clears the flag on cleanup and on destroy")
+# WIN-16/17 后清零点增至四处：destroy、cleanup 兜底、UNMAP IOCTL、
+# 新鲜映射重盖。按函数切片逐处钉，任一处被删即红（旧精确计数 ==2
+# 已被新增清零点合法突破）。
+def section(start, end):
+    return drv.split(start, 1)[1].split(end, 1)[0]
+
+
+clear = re.compile(r"->CaptureMuted\s*=\s*0")
+check(len(clear.findall(section("AuraControlDevice_Destroy(",
+                                "AuraControlDevice_IsControlDevice"))) == 1,
+      "driver clears the flag on destroy")
+check(len(clear.findall(section("AuraControlDevice_DispatchCleanup(",
+                                "AuraControlDevice_DispatchDeviceControl"))) == 1,
+      "driver clears the flag on cleanup")
+ioctl = section("AuraControlDevice_DispatchDeviceControl(",
+                "AuraControlDevice_OnStreamStateChange")
+check(len(clear.findall(ioctl)) == 2,
+      "driver clears the flag on unmap and on fresh map (WIN-16/17)")
 
 bridge = read("core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp")
 check("pRingHeader->CaptureMuted = 1" in bridge,
