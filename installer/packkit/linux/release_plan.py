@@ -14,10 +14,12 @@
 
 from __future__ import annotations
 
+import io
 import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 from .. import paths
@@ -54,6 +56,8 @@ def _bundle_problems(bundle: Path) -> list[str]:
             problems.append(rel)
         elif rel == "auradsp_app" and not (p.stat().st_mode & 0o111):
             problems.append(f"{rel}（不可执行）")
+    from .bundle import bundle_link_problems
+    problems.extend(bundle_link_problems(bundle))
     return problems
 
 
@@ -220,32 +224,147 @@ class LinuxPlan:
         return items
 
     def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
-        names = LinuxArtifactNames(version=ver["AURADSP_VERSION"],
-                                   tag=ver["AURADSP_TAG"])
+        """INS-14：验内容不只验封装——版本、必需件、配置内容都核对。
+
+        未知文件名（含旧版本名）直接 die，不静默跳过；ver 缺失 die
+        而不是 KeyError。错包/旧包穿不过自检才算自检。
+        """
+        version = (ver or {}).get("AURADSP_VERSION")
+        tag = (ver or {}).get("AURADSP_TAG")
+        if not version or not tag:
+            raise die("post_check 缺版本号（AURADSP_VERSION/AURADSP_TAG），"
+                      "无法核对交付件内容")
+        names = LinuxArtifactNames(version=version, tag=tag)
+        expected = {names.build(m): m for m in LINUX_MODES}
         for p in files:
-            if p.name.endswith(".deb"):
-                log(f"deb 自检: {p.name}")
-                for flag in ("--info", "--contents"):
-                    r = subprocess.run(["dpkg-deb", flag, str(p)],
-                                       capture_output=True, text=True)
-                    if r.returncode != 0:
-                        raise die(f"dpkg-deb {flag} 失败: {p.name}："
-                                  f"{r.stderr.strip()[-300:]}")
-            elif p.name.endswith(".tar.gz"):
-                log(f"tar 自检: {p.name}")
-                r = subprocess.run(["tar", "-tzf", str(p)],
-                                   capture_output=True, text=True)
-                if r.returncode != 0:
-                    raise die(f"tar -tzf 失败: {p.name}：{r.stderr.strip()[-300:]}")
-                if "AuraDSP-Linux-x64/" not in r.stdout:
-                    raise die(f"便携包缺顶层目录 AuraDSP-Linux-x64/: {p.name}")
-            elif p.name == names.delivery("appimage"):
-                log(f"AppImage 自检: {p.name}")
-                if not (p.stat().st_mode & 0o111):
-                    raise die(f"AppImage 不可执行: {p.name}")
-                with p.open("rb") as fh:
-                    if fh.read(4) != b"\x7fELF":
-                        raise die(f"AppImage 不是 ELF 可执行文件: {p.name}")
+            mode = expected.get(p.name)
+            if mode is None:
+                raise die(f"交付自检遇到未知文件（非本轮四件之一）: {p.name}")
+            if not p.is_file():
+                raise die(f"交付件不存在: {p}")
+            if mode in ("deb", "driver"):
+                self._check_deb(p, mode, version)
+            elif mode == "portable":
+                self._check_portable(p)
+            else:
+                self._check_appimage(p)
+
+    @staticmethod
+    def _dpkg_deb(flag: str, p: Path, binary: bool = False):
+        r = subprocess.run(["dpkg-deb", flag, str(p)], capture_output=True,
+                           text=not binary)
+        if r.returncode != 0:
+            err = r.stderr if isinstance(r.stderr, str) else \
+                r.stderr.decode("utf-8", "replace")
+            raise die(f"dpkg-deb {flag} 失败: {p.name}：{err.strip()[-300:]}")
+        return r.stdout
+
+    def _check_deb(self, p: Path, mode: str, version: str) -> None:
+        log(f"deb 自检: {p.name}")
+        info = self._dpkg_deb("--info", p)
+        # dpkg-deb --info 字段行带一个前导空格；只认已知键、取首现，
+        # 避免 Description 续行里的冒号冒充字段。
+        fields = {}
+        for line in info.splitlines():
+            stripped = line.strip()
+            if ": " in stripped:
+                k, v = stripped.split(": ", 1)
+                if k in ("Package", "Version", "Architecture") \
+                        and k not in fields:
+                    fields[k] = v.strip()
+        want_pkg = "auradsp" if mode == "deb" else "auradsp-driver-loopback"
+        want_ver = f"{version}-1" if mode == "deb" else version
+        if fields.get("Package") != want_pkg:
+            raise die(f"deb 包名不对: {p.name} 是 "
+                      f"{fields.get('Package')!r}，应为 {want_pkg!r}")
+        if fields.get("Version") != want_ver:
+            raise die(f"deb Version 不对: {p.name} 是 "
+                      f"{fields.get('Version')!r}，应为 {want_ver!r}（旧包/错包）")
+        contents = self._dpkg_deb("--contents", p)
+        entries = set()
+        for line in contents.splitlines():
+            for tok in line.split():
+                if tok.startswith(("./", "/")):
+                    entries.add(tok.removeprefix("./").lstrip("/"))
+                    break
+        if mode == "deb":
+            required = {
+                "usr/lib/auradsp/auradsp_app",
+                "usr/lib/auradsp/lib/auradsp_projectm_bridge.so",
+                "usr/lib/auradsp/lib/libprojectM-4.so.4",
+            }
+        else:
+            required = {
+                "etc/modules-load.d/auradsp-loopback.conf",
+                "etc/modprobe.d/auradsp-loopback.conf",
+                "usr/lib/auradsp-driver-loopback/auradsp-loopback-check",
+            }
+        missing = sorted(required - entries)
+        if missing:
+            raise die(f"deb 缺必需件: {p.name} 缺 {', '.join(missing)}")
+        if mode == "driver":
+            # modprobe 配置内容也要验（配置漂移靠清单看不出来）
+            raw = self._dpkg_deb("--fsys-tarfile", p, binary=True)
+            conf = None
+            try:
+                with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
+                    for member in tf.getmembers():
+                        if member.name.removeprefix("./") == \
+                                "etc/modprobe.d/auradsp-loopback.conf":
+                            fh = tf.extractfile(member)
+                            conf = fh.read().decode("utf-8", "replace") \
+                                if fh else ""
+            except tarfile.TarError as exc:
+                raise die(f"driver deb 内容读不出: {p.name}（{exc}）")
+            if not conf or "options snd-aloop" not in conf:
+                raise die(f"driver deb 的 modprobe 配置不对: {p.name}"
+                          "（缺 options snd-aloop）")
+
+    @staticmethod
+    def _check_portable(p: Path) -> None:
+        log(f"tar 自检: {p.name}")
+        try:
+            with tarfile.open(p, "r:gz") as tf:
+                entries = {n.removeprefix("./").rstrip("/")
+                           for n in tf.getnames()}
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise die(f"便携包读不出: {p.name}（{exc}）")
+        required = {
+            "AuraDSP-Linux-x64/auradsp",
+            "AuraDSP-Linux-x64/auradsp_app",
+            "AuraDSP-Linux-x64/lib/auradsp_projectm_bridge.so",
+            "AuraDSP-Linux-x64/lib/libprojectM-4.so.4",
+        }
+        missing = sorted(required - entries)
+        if missing:
+            raise die(f"便携包缺必需件: {p.name} 缺 {', '.join(missing)}")
+
+    @staticmethod
+    def _check_appimage(p: Path) -> None:
+        log(f"AppImage 自检: {p.name}")
+        if not (p.stat().st_mode & 0o111):
+            raise die(f"AppImage 不可执行: {p.name}")
+        with p.open("rb") as fh:
+            head = fh.read(16)
+            if head[:4] != b"\x7fELF":
+                raise die(f"AppImage 不是 ELF 可执行文件: {p.name}")
+            # type2 AppImage 在 ELF 头偏移 8 处有 AI\x02 标记
+            if head[8:11] != b"AI\x02":
+                raise die(f"AppImage 缺 type2 标记（AI\\x02）: {p.name}")
+            # squashfs 载荷 magic（hsqs）分块扫，带重叠防跨块漏检
+            fh.seek(0)
+            tail = b""
+            found = False
+            while True:
+                chunk = fh.read(1 << 20)
+                if not chunk:
+                    break
+                if b"hsqs" in tail + chunk:
+                    found = True
+                    break
+                tail = chunk[-3:]
+            if not found:
+                raise die(f"AppImage 缺 squashfs 载荷（hsqs）: {p.name}")
 
 
 __all__ = ["LinuxPlan"]

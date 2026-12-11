@@ -17,8 +17,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
+import json
 import os
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -26,8 +30,11 @@ _INSTALLER = Path(__file__).resolve().parents[1]
 if str(_INSTALLER) not in sys.path:
     sys.path.insert(0, str(_INSTALLER))
 
-from packkit import naming  # noqa: E402
-from packkit.linux import appimage, deb, driver_deb, modes, perms, textio  # noqa: E402
+from packkit import defaults, naming  # noqa: E402
+from packkit.linux import (  # noqa: E402
+    appimage, build as pm_build, bundle as bundle_mod, deb, driver_deb,
+    modes, perms, portable, textio,
+)
 from packkit.linux.release_plan import LinuxPlan  # noqa: E402
 
 FAILURES: list[str] = []
@@ -306,9 +313,469 @@ def test_release_plan_contract() -> None:
           "; ".join(f"{g.name}={g.status}:{g.detail}" for g in gates[:2]))
 
 
+def _make_bundle(root: Path) -> Path:
+    """最小完整 bundle（必需件齐备，projectM 核心为相对 soname 链接）。"""
+    b = root / "bundle"
+    (b / "lib").mkdir(parents=True)
+    app = b / "auradsp_app"
+    app.write_bytes(b"\x7fELF" + b"\x00" * 60)
+    os.chmod(app, 0o755)
+    for rel in ("lib/libauradsp_engine.so", "lib/plugin_host_x64",
+                "lib/plugin_host_x86", "lib/auradsp_projectm_bridge.so",
+                "lib/libprojectM-4.so.4.2.0"):
+        (b / rel).write_bytes(b"\x7fELF" + b"\x00" * 32)
+    (b / "lib/libprojectM-4.so.4").symlink_to("libprojectM-4.so.4.2.0")
+    return b
+
+
+def _expect_die(name: str, fn) -> None:
+    try:
+        fn()
+        check(name, False, "未 die")
+    except SystemExit:
+        check(name, True)
+    except Exception as exc:  # noqa: BLE001 - 要区分 die 与裸异常
+        check(name, False, f"裸异常 {type(exc).__name__}: {exc}")
+
+
+def test_ins09_bundle_links() -> None:
+    print("== INS-09 bundle 逃逸链接 ==")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        b = _make_bundle(root)
+        try:
+            bundle_mod.check_bundle(b)
+            check("INS-09 相对内部 soname 链接放行", True)
+        except SystemExit as exc:
+            check("INS-09 相对内部 soname 链接放行", False, str(exc))
+        # 绝对链接（哪怕指向 bundle 内）也拒：进包即泄漏构建机路径
+        (b / "lib/abs.so").symlink_to(str(b / "lib/libauradsp_engine.so"))
+        _expect_die("INS-09 绝对链接拒绝", lambda: bundle_mod.check_bundle(b))
+        (b / "lib/abs.so").unlink()
+        # 相对逃逸链接
+        outside = root / "outside.so"
+        outside.write_bytes(b"x")
+        (b / "lib/esc.so").symlink_to("../../outside.so")
+        _expect_die("INS-09 相对逃逸链接拒绝",
+                    lambda: bundle_mod.check_bundle(b))
+        (b / "lib/esc.so").unlink()
+        # 必需件本身是逃逸链接：is_file 跟随放行也要拒
+        (b / "lib/libprojectM-4.so.4").unlink()
+        (b / "lib/libprojectM-4.so.4").symlink_to(str(outside))
+        _expect_die("INS-09 必需件为逃逸链接拒绝",
+                    lambda: bundle_mod.check_bundle(b))
+        # 目录链接逃逸同样拒
+        (b / "lib/libprojectM-4.so.4").unlink()
+        (b / "lib/libprojectM-4.so.4").symlink_to("libprojectM-4.so.4.2.0")
+        (b / "data-link").symlink_to(str(root))
+        _expect_die("INS-09 目录逃逸链接拒绝",
+                    lambda: bundle_mod.check_bundle(b))
+
+
+def test_ins13_appimage_tools() -> None:
+    print("== INS-13 AppImage 工具钉版/下载 ==")
+    from unittest import mock
+    sha = "a" * 64
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        dup = root / "dup.pins"
+        dup.write_text(f"t 1 {sha} https://x/t\nt 2 {sha} https://x/t2\n",
+                       encoding="utf-8")
+        _expect_die("INS-13 read_pins 重名拒绝",
+                    lambda: appimage.read_pins(dup))
+        nonhex = root / "nonhex.pins"
+        nonhex.write_text(f"t 1 {'z' * 64} https://x/t\n", encoding="utf-8")
+        _expect_die("INS-13 read_pins 非 hex sha 拒绝",
+                    lambda: appimage.read_pins(nonhex))
+        http = root / "http.pins"
+        http.write_text(f"t 1 {sha} http://x/t\n", encoding="utf-8")
+        _expect_die("INS-13 read_pins 非 https 拒绝",
+                    lambda: appimage.read_pins(http))
+        upper = root / "upper.pins"
+        upper.write_text(f"t 1 {'A' * 64} https://x/t\n", encoding="utf-8")
+        check("INS-13 大写 hex 归一小写",
+              appimage.read_pins(upper)["t"].sha256 == sha)
+
+        # 下载临时名唯一（并发不互截）
+        dest = root / "tool.bin"
+        p1, p2 = appimage._part_path(dest), appimage._part_path(dest)
+        check("INS-13 _part_path 唯一且同目录 .part",
+              p1 != p2 and p1.parent == root and p1.name.endswith(".part"))
+
+        # 缓存哈希不符：删后重新下载一次并成功（与预检文案一致）
+        good = b"good-tool"
+        tool = appimage.PinnedTool(
+            "t", "1", hashlib.sha256(good).hexdigest(), "https://x/tool.bin")
+        cache = root / "cache"
+        cache.mkdir()
+        (cache / "tool.bin").write_bytes(b"corrupt")
+        calls = []
+
+        def fake_download(url, d):
+            calls.append(url)
+            d.write_bytes(good)
+
+        with mock.patch.object(appimage, "_download", fake_download):
+            got = appimage.fetch_pinned(tool, cache)
+        check("INS-13 坏缓存重新下载后成功",
+              got.read_bytes() == good and len(calls) == 1)
+        # 刚下载就哈希不符：不再循环下载，直接 die
+        (cache / "tool.bin").unlink()
+        calls.clear()
+
+        def bad_download(url, d):
+            calls.append(url)
+            d.write_bytes(b"still-bad")
+
+        with mock.patch.object(appimage, "_download", bad_download):
+            _expect_die("INS-13 新下载哈希不符 die",
+                        lambda: appimage.fetch_pinned(tool, cache))
+        check("INS-13 新下载只下一次", len(calls) == 1)
+
+
+def test_ins14_post_check() -> None:
+    print("== INS-14 post_check 内容校验 ==")
+    from unittest import mock
+    plan = LinuxPlan()
+    ver = {"AURADSP_VERSION": "0.1.0", "AURADSP_TAG": "v0.1.0"}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        # ver 空：die 而非 KeyError
+        _expect_die("INS-14 ver 空 die 非 KeyError",
+                    lambda: plan.post_check([], {}))
+        # 未知后缀不静默跳过
+        mystery = root / "mystery.zip"
+        mystery.write_bytes(b"PK")
+        _expect_die("INS-14 未知文件类型 die",
+                    lambda: plan.post_check([mystery], ver))
+        # 旧版本文件名的 deb 拒
+        old = root / "auradsp_0.0.9_amd64.deb"
+        old.write_bytes(b"!<arch>\n")
+        _expect_die("INS-14 旧版本名 deb die",
+                    lambda: plan.post_check([old], ver))
+
+        def fake_dpkg(info: str, contents: str, conf: bytes = b""):
+            def run(cmd, **kw):
+                if "--info" in cmd:
+                    out = info
+                elif "--contents" in cmd:
+                    out = contents
+                elif "--fsys-tarfile" in cmd:
+                    buf = io.BytesIO()
+                    with tarfile.open(fileobj=buf, mode="w") as tf:
+                        data = conf
+                        ti = tarfile.TarInfo(
+                            "./etc/modprobe.d/auradsp-loopback.conf")
+                        ti.size = len(data)
+                        tf.addfile(ti, io.BytesIO(data))
+                    return mock.Mock(returncode=0, stdout=buf.getvalue(),
+                                     stderr=b"")
+                else:
+                    raise AssertionError(cmd)
+                return mock.Mock(returncode=0, stdout=out, stderr="")
+            return run
+
+        deb_path = root / "auradsp_0.1.0_amd64.deb"
+        deb_path.write_bytes(b"!<arch>\n")
+        good_contents = "\n".join(
+            f"-rwxr-xr-x root/root 1 2026-01-01 00:00 {p}" for p in (
+                "./usr/lib/auradsp/auradsp_app",
+                "./usr/lib/auradsp/lib/auradsp_projectm_bridge.so",
+                "./usr/lib/auradsp/lib/libprojectM-4.so.4"))
+        # 真实 dpkg-deb --info 字段行带前导空格
+        info = " Package: auradsp\n Version: 0.1.0-1\n Architecture: amd64\n"
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(info, good_contents)):
+            try:
+                plan.post_check([deb_path], ver)
+                check("INS-14 deb 版本+projectM 件齐备放行", True)
+            except SystemExit as exc:
+                check("INS-14 deb 版本+projectM 件齐备放行", False, str(exc))
+        bad_info = info.replace("0.1.0-1", "0.0.9-1")
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(bad_info, good_contents)):
+            _expect_die("INS-14 deb Version 不符 die",
+                        lambda: plan.post_check([deb_path], ver))
+        no_bridge = good_contents.replace(
+            "auradsp_projectm_bridge.so", "other.so")
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(info, no_bridge)):
+            _expect_die("INS-14 deb 缺 projectM 桥 die",
+                        lambda: plan.post_check([deb_path], ver))
+
+        # driver deb：modprobe 配置内容也要验
+        drv = root / "auradsp-driver-loopback_0.1.0_all.deb"
+        drv.write_bytes(b"!<arch>\n")
+        drv_info = (" Package: auradsp-driver-loopback\n Version: 0.1.0\n"
+                    " Architecture: all\n")
+        drv_contents = "\n".join(
+            f"-rw-r--r-- root/root 1 2026-01-01 00:00 {p}" for p in (
+                "./etc/modules-load.d/auradsp-loopback.conf",
+                "./etc/modprobe.d/auradsp-loopback.conf",
+                "./usr/lib/auradsp-driver-loopback/auradsp-loopback-check"))
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(drv_info, drv_contents,
+                                  b"options snd-aloop enable=1\n")):
+            try:
+                plan.post_check([drv], ver)
+                check("INS-14 driver deb 内容齐备放行", True)
+            except SystemExit as exc:
+                check("INS-14 driver deb 内容齐备放行", False, str(exc))
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(drv_info, drv_contents, b"# empty\n")):
+            _expect_die("INS-14 driver modprobe 内容不对 die",
+                        lambda: plan.post_check([drv], ver))
+
+        # portable tar：必需件集合
+        def make_tar(path: Path, names: list[str]) -> None:
+            with tarfile.open(path, "w:gz") as tf:
+                for n in names:
+                    data = b"x"
+                    ti = tarfile.TarInfo(n)
+                    ti.size = len(data)
+                    tf.addfile(ti, io.BytesIO(data))
+
+        tar_path = root / "AuraDSP-Linux-x64-v0.1.0.tar.gz"
+        make_tar(tar_path, ["AuraDSP-Linux-x64/auradsp",
+                            "AuraDSP-Linux-x64/auradsp_app",
+                            "AuraDSP-Linux-x64/lib/auradsp_projectm_bridge.so",
+                            "AuraDSP-Linux-x64/lib/libprojectM-4.so.4"])
+        try:
+            plan.post_check([tar_path], ver)
+            check("INS-14 portable 内容齐备放行", True)
+        except SystemExit as exc:
+            check("INS-14 portable 内容齐备放行", False, str(exc))
+        make_tar(tar_path, ["AuraDSP-Linux-x64/auradsp_app"])
+        _expect_die("INS-14 portable 缺 projectM 件 die",
+                    lambda: plan.post_check([tar_path], ver))
+
+        # AppImage：ELF + type2 标记 + squashfs magic
+        img = root / "AuraDSP-v0.1.0-x86_64.AppImage"
+        img.write_bytes(b"\x7fELF\x02\x01\x01\x00AI\x02" + b"\x00" * 64
+                        + b"hsqs" + b"\x00" * 64)
+        os.chmod(img, 0o755)
+        try:
+            plan.post_check([img], ver)
+            check("INS-14 AppImage 结构齐备放行", True)
+        except SystemExit as exc:
+            check("INS-14 AppImage 结构齐备放行", False, str(exc))
+        img.write_bytes(b"\x7fELF" + b"\x00" * 128)
+        os.chmod(img, 0o755)
+        _expect_die("INS-14 假 AppImage（仅 ELF）die",
+                    lambda: plan.post_check([img], ver))
+
+
+def test_ins15_atomic_outputs() -> None:
+    print("== INS-15 产物原子落位 ==")
+    from unittest import mock
+    import subprocess as sp
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        b = _make_bundle(root)
+        out = root / "out"
+        out.mkdir()
+
+        real_run = sp.run  # patch 的是全局 subprocess.run，先存原函数
+
+        def dispatch(fail_cmd: str, seen: list):
+            def run(cmd, **kw):
+                seen.append(list(cmd))
+                if cmd[0] == fail_cmd:
+                    # 工具把半成品写进它拿到的输出路径后失败
+                    Path(cmd[-1] if fail_cmd == "dpkg-deb"
+                         else cmd[2]).write_bytes(b"PARTIAL")
+                    return mock.Mock(returncode=1, stdout="",
+                                     stderr="boom")
+                return real_run(cmd, **kw)
+            return run
+
+        # deb 失败不毁旧包
+        final = out / "auradsp_0.1.0_amd64.deb"
+        final.write_bytes(b"GOOD-OLD")
+        seen: list = []
+        with mock.patch.object(deb.subprocess, "run",
+                               dispatch("dpkg-deb", seen)):
+            _expect_die("INS-15 deb 构建失败 die",
+                        lambda: deb.build(b, "0.1.0", out))
+        check("INS-15 deb 失败旧包完好", final.read_bytes() == b"GOOD-OLD")
+        check("INS-15 deb 输出先写临时名",
+              all(str(final) != c[-1] for c in seen if c[0] == "dpkg-deb"))
+        check("INS-15 deb 无临时残留",
+              not [p for p in out.iterdir() if p != final])
+
+        # driver deb 失败不毁旧包
+        dfinal = out / "auradsp-driver-loopback_0.1.0_all.deb"
+        dfinal.write_bytes(b"GOOD-OLD")
+        seen = []
+        with mock.patch.object(driver_deb.subprocess, "run",
+                               dispatch("dpkg-deb", seen)):
+            _expect_die("INS-15 driver 构建失败 die",
+                        lambda: driver_deb.build("0.1.0", out))
+        check("INS-15 driver 失败旧包完好",
+              dfinal.read_bytes() == b"GOOD-OLD")
+
+        # portable 失败不毁旧包（tar --help 探针放行真跑）
+        pfinal = out / "AuraDSP-Linux-x64-v0.1.0.tar.gz"
+        pfinal.write_bytes(b"GOOD-OLD")
+
+        def tar_run(cmd, **kw):
+            if "--help" in cmd:
+                return real_run(cmd, **kw)
+            Path(cmd[2]).write_bytes(b"PARTIAL")
+            return mock.Mock(returncode=1, stdout="", stderr="boom")
+
+        with mock.patch.object(portable.subprocess, "run", tar_run):
+            _expect_die("INS-15 portable 构建失败 die",
+                        lambda: portable.build(b, "0.1.0", out))
+        check("INS-15 portable 失败旧包完好",
+              pfinal.read_bytes() == b"GOOD-OLD")
+        check("INS-15 portable 无临时残留",
+              sorted(p.name for p in out.iterdir()) ==
+              sorted([final.name, dfinal.name, pfinal.name]))
+
+        # 成功路径：真 tar 落到最终名
+        got = portable.build(b, "0.1.0", out)
+        check("INS-15 portable 成功原子落位",
+              got == pfinal and pfinal.read_bytes()[:2] == b"\x1f\x8b")
+
+
+def test_ins12_defaults() -> None:
+    print("== INS-12 默认层标记/新鲜度 ==")
+    from unittest import mock
+    import subprocess as sp
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        app_dir = root / "app"
+        app_dir.mkdir()
+        work = root / "staging"
+        (work / "defaults").mkdir(parents=True)
+        (work / "defaults/manifest.json").write_text(
+            json.dumps({"version": "0.0.1", "files": []}), encoding="utf-8")
+        (work / "defaults/config.default.json").write_text("{}", "utf-8")
+
+        def no_emit(cmd, **kw):
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(defaults, "APP_DIR", app_dir), \
+                mock.patch.object(defaults.shutil, "which",
+                                  return_value="/usr/bin/flutter"), \
+                mock.patch.object(defaults.subprocess, "run", no_emit):
+            ok = defaults.apply_defaults(work, what_if=False, strict=False)
+        check("INS-12 陈旧 manifest 不冒充成功", ok is False)
+        check("INS-12 失败后不留陈旧 defaults",
+              not (work / "defaults/manifest.json").exists())
+        check("INS-12 标记文件已清理",
+              not (app_dir / ".auradsp_emit_defaults").exists())
+
+        seen_env = {}
+
+        def emit(cmd, **kw):
+            seen_env.update(kw.get("env") or {})
+            target = Path(seen_env["AURADSP_EMIT_DEFAULTS"])
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "manifest.json").write_text(
+                json.dumps({"version": "0.1.0", "files": ["config.default.json"]}),
+                encoding="utf-8")
+            (target / "config.default.json").write_text("{}", "utf-8")
+            check("INS-12 生成期标记指向本轮目标",
+                  (app_dir / ".auradsp_emit_defaults").read_text(
+                      encoding="utf-8") == str(target))
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(defaults, "APP_DIR", app_dir), \
+                mock.patch.object(defaults.shutil, "which",
+                                  return_value="/usr/bin/flutter"), \
+                mock.patch.object(defaults.subprocess, "run", emit):
+            ok = defaults.apply_defaults(work, what_if=False, strict=False)
+        check("INS-12 本轮生成成功", ok is True)
+        check("INS-12 环境通道同传目标",
+              seen_env.get("AURADSP_EMIT_DEFAULTS") ==
+              str((work / "defaults").resolve()))
+
+        def hang(cmd, **kw):
+            raise sp.TimeoutExpired(cmd, kw.get("timeout"))
+
+        with mock.patch.object(defaults, "APP_DIR", app_dir), \
+                mock.patch.object(defaults.shutil, "which",
+                                  return_value="/usr/bin/flutter"), \
+                mock.patch.object(defaults.subprocess, "run", hang):
+            ok = defaults.apply_defaults(work, what_if=False, strict=False)
+        check("INS-12 生成超时不无限等待", ok is False)
+
+        # 标记锁：已被占时第二方限时等待后放弃，不踩踏
+        with mock.patch.object(defaults, "APP_DIR", app_dir):
+            with defaults._marker_lock(timeout_s=1):
+                try:
+                    with defaults._marker_lock(timeout_s=0.2):
+                        check("INS-12 标记锁互斥", False, "第二方拿到锁")
+                except TimeoutError:
+                    check("INS-12 标记锁互斥", True)
+
+
+def test_ins10_projectm_stamp() -> None:
+    print("== INS-10 projectM SDK 印章 ==")
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "vendor"
+        (src / "src").mkdir(parents=True)
+        (src / "CMakeLists.txt").write_text("v1\n", encoding="utf-8")
+        (src / "src/a.cpp").write_text("int a;\n", encoding="utf-8")
+        install = root / "install"
+        (install / "lib").mkdir(parents=True)
+        (install / "include/projectM-4").mkdir(parents=True)
+        (install / "include/projectM-4/core.h").write_text("", "utf-8")
+        (install / "lib/libprojectM-4.so.4.2.0").write_bytes(b"so")
+        (install / "lib/libprojectM-4.so.4").symlink_to(
+            "libprojectM-4.so.4.2.0")
+        (install / "lib/libprojectM-4.so").symlink_to("libprojectM-4.so.4")
+
+        check("INS-10 无印章需重编",
+              pm_build._sdk_rebuild_reason(install, src) is not None)
+        pm_build._write_sdk_stamp(install, src)
+        check("INS-10 印章相符免重编",
+              pm_build._sdk_rebuild_reason(install, src) is None)
+        (src / "src/a.cpp").write_text("int a; // vendor 更新\n",
+                                       encoding="utf-8")
+        check("INS-10 vendor 变更触发重编",
+              pm_build._sdk_rebuild_reason(install, src) is not None)
+        pm_build._write_sdk_stamp(install, src)
+        (install / "lib/libprojectM-4.so.4").unlink()
+        check("INS-10 soname 链接缺失触发重编",
+              pm_build._sdk_rebuild_reason(install, src) is not None)
+
+        # _build_projectm：印章不符时先重编 SDK 再编桥；相符时不重编
+        (install / "lib/libprojectM-4.so.4").symlink_to(
+            "libprojectM-4.so.4.2.0")
+        fake_root = root / "repo"
+        (fake_root / "vendor/libprojectm").mkdir(parents=True)
+        # vendor 源码指到上面 src（符号链接目录）
+        (fake_root / "vendor/libprojectm/source").symlink_to(
+            src, target_is_directory=True)
+        bridge_so = root / "bridge.so"
+        bridge_so.write_bytes(b"so")
+        rebuilt = []
+        with mock.patch.object(pm_build, "ROOT", fake_root), \
+                mock.patch.object(pm_build, "PM_SDK_INSTALL", install), \
+                mock.patch.object(pm_build, "PM_BRIDGE_SO", bridge_so), \
+                mock.patch.object(pm_build, "_run", lambda *a: None), \
+                mock.patch.object(
+                    pm_build, "_build_pm_sdk",
+                    lambda: (rebuilt.append(1),
+                             pm_build._write_sdk_stamp(install, src))):
+            pm_build._build_projectm()
+            check("INS-10 印章相符不重编 SDK", rebuilt == [])
+            (src / "CMakeLists.txt").write_text("v2\n", encoding="utf-8")
+            pm_build._build_projectm()
+            check("INS-10 vendor 更新后重编 SDK", rebuilt == [1])
+
+
 def main() -> int:
     for fn in (test_naming, test_modes, test_perms, test_deb_meta,
-               test_tools_pins, test_textio, test_release_plan_contract):
+               test_tools_pins, test_textio, test_release_plan_contract,
+               test_ins09_bundle_links, test_ins13_appimage_tools,
+               test_ins14_post_check, test_ins15_atomic_outputs,
+               test_ins12_defaults, test_ins10_projectm_stamp):
         fn()
         print()
     if SKIPPED:

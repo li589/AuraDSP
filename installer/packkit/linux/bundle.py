@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -39,6 +40,33 @@ _HINTS = {
 }
 
 
+def bundle_link_problems(bundle: Path) -> list[str]:
+    """INS-09：列出 bundle 内绝对/逃逸符号链接（相对内部链接放行）。
+
+    staged/deb/appimage/portable 全部原样保留链接进包，绝对链接到用户机
+    即断链且泄漏构建机路径；必需件的 is_file() 跟随链接也会顺着逃逸
+    链接放行。判据用词法归一（不要求目标存在）：链接目标相对链接所在
+    目录归一后必须仍在 bundle 根内，绝对目标一律拒绝（哪怕指回 bundle
+    内——进包后指向的是构建机路径）。
+    """
+    problems: list[str] = []
+    root = bundle.resolve()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames + filenames:
+            link = Path(dirpath) / name
+            if not link.is_symlink():
+                continue
+            raw = os.readlink(link)
+            rel = link.relative_to(root).as_posix()
+            if os.path.isabs(raw):
+                problems.append(f"{rel} -> {raw}（绝对链接）")
+                continue
+            target = Path(os.path.normpath(link.parent / raw))
+            if target != root and root not in target.parents:
+                problems.append(f"{rel} -> {raw}（逃逸 bundle）")
+    return problems
+
+
 def check_bundle(bundle: Path) -> None:
     """四件载荷缺一即拒打包（2026-11-10 起 32 位桥不再降级为警告）。"""
     if not bundle.is_dir():
@@ -49,6 +77,10 @@ def check_bundle(bundle: Path) -> None:
         ok = target.is_file() and (rel != "auradsp_app" or target.stat().st_mode & 0o111)
         if not ok:
             raise die(f"{_HINTS[rel]}（路径: {target}）")
+    problems = bundle_link_problems(bundle)
+    if problems:
+        raise die("bundle 内有绝对/逃逸符号链接，拒绝打包（进包即断链）: "
+                  + "；".join(problems[:5]))
 
 
 @contextmanager
@@ -77,6 +109,11 @@ def staged_bundle(bundle: Path, out_dir: Path, resources: str,
                         platform="linux")
         log(f"resources: 档位 {resources}（已在 staging 副本合并）")
         apply_defaults(work, what_if=False, strict=False)
+        # INS-09：资源合并/默认层之后复检，合并引入的逃逸链接同样拒
+        problems = bundle_link_problems(work)
+        if problems:
+            raise die("staging 合并后有绝对/逃逸符号链接，拒绝打包: "
+                      + "；".join(problems[:5]))
         yield work
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)

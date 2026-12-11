@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -68,6 +70,61 @@ _PM_SDK_CMAKE_OPTS = [
 ]
 
 
+# INS-10：SDK 来源印章。现存 SDK 不再盲信——印章记录 vendor 源码树
+# 指纹 + 构建选项，任一不符（vendor 更新/异机拷贝/无印章旧 SDK）即
+# 重编，PM-NORM-1「三平台同源 vendor」才闭环到复用路径。
+_SDK_STAMP = ".auradsp-sdk-stamp.json"
+
+
+def _vendor_fingerprint(src: Path) -> str:
+    """vendor 源码树指纹：相对路径 + 内容哈希（链接记目标）。"""
+    h = hashlib.sha256()
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src).as_posix()
+        if path.is_symlink():
+            h.update(f"{rel}\0link:{os.readlink(path)}\0".encode())
+        elif path.is_file():
+            h.update(f"{rel}\0".encode())
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            h.update(b"\0")
+    return h.hexdigest()
+
+
+def _write_sdk_stamp(install: Path, src: Path) -> None:
+    stamp = {
+        "vendor_fingerprint": _vendor_fingerprint(src),
+        "cmake_opts": _PM_SDK_CMAKE_OPTS,
+        "platform": "linux-x64",
+    }
+    (install / _SDK_STAMP).write_text(
+        json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+
+
+def _sdk_rebuild_reason(install: Path, src: Path) -> str | None:
+    """SDK 可复用返回 None；否则返回需重编的原因（平实文案，直接打日志）。"""
+    lib = install / "lib"
+    if not (lib / "libprojectM-4.so").exists():
+        return "SDK 共享库缺失"
+    if not (lib / "libprojectM-4.so.4").exists():
+        return "SDK soname 链接 libprojectM-4.so.4 缺失"
+    if not (install / "include" / "projectM-4" / "core.h").exists():
+        return "SDK 头文件缺失"
+    stamp_path = install / _SDK_STAMP
+    if not stamp_path.is_file():
+        return "SDK 无来源印章（旧构建或异机拷贝）"
+    try:
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "SDK 来源印章损坏"
+    if stamp.get("cmake_opts") != _PM_SDK_CMAKE_OPTS:
+        return "SDK 构建选项已变更"
+    if stamp.get("vendor_fingerprint") != _vendor_fingerprint(src):
+        return "vendor/libprojectm 源码已更新"
+    return None
+
+
 def _build_pm_sdk() -> None:
     """自 vendor 源码构建 libprojectM SDK（原 tools/linux 脚本迁入）。
 
@@ -86,6 +143,9 @@ def _build_pm_sdk() -> None:
         raise die(f"libprojectM SDK 安装后头文件缺失: {PM_SDK_INSTALL}/include/projectM-4/core.h")
     if not (PM_SDK_INSTALL / "lib" / "libprojectM-4.so").exists():
         raise die(f"libprojectM SDK 安装后共享库缺失: {PM_SDK_INSTALL}/lib/libprojectM-4.so")
+    if not (PM_SDK_INSTALL / "lib" / "libprojectM-4.so.4").exists():
+        raise die(f"libprojectM SDK 安装后 soname 链接缺失: {PM_SDK_INSTALL}/lib/libprojectM-4.so.4")
+    _write_sdk_stamp(PM_SDK_INSTALL, src)
 
 
 def _build_projectm() -> None:
@@ -96,11 +156,17 @@ def _build_projectm() -> None:
     AURADSP_PROJECTM_ROOT 下的 include/ 与 lib/。桥是发行必需件
     （bundle 门禁同口径），构建失败或产物缺失直接 die，不降级。
     """
-    sdk_lib = PM_SDK_INSTALL / "lib" / "libprojectM-4.so"
-    if not sdk_lib.exists():
+    # INS-10：现存 SDK 先验印章，不符即自 vendor 重编（cmake 增量，
+    # 便宜）；重编后仍不符说明构建产出异常，die 不带病编桥。
+    vendor_src = ROOT / "vendor" / "libprojectm" / "source"
+    reason = _sdk_rebuild_reason(PM_SDK_INSTALL, vendor_src)
+    if reason is not None:
+        log(f"libprojectM SDK 需重编：{reason}")
         _build_pm_sdk()
-    if not (PM_SDK_INSTALL / "include" / "projectM-4" / "core.h").exists():
-        raise die(f"libprojectM SDK 头文件缺失: {PM_SDK_INSTALL}/include/projectM-4/core.h")
+        reason = _sdk_rebuild_reason(PM_SDK_INSTALL, vendor_src)
+        if reason is not None:
+            raise die(f"libprojectM SDK 重编后仍不合格：{reason}"
+                      f"（{PM_SDK_INSTALL}）")
     # RUNPATH 必须钉 $ORIGIN：桥与 libprojectM 在 bundle lib/ 同目录
     # 并置，不钉时 CMake 会把 SDK 安装目录的绝对路径写进构建 rpath，
     # 产物在本机能跑、到用户机器找不到 libprojectM-4.so.4（P4 审计
