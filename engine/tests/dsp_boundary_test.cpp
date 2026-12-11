@@ -267,6 +267,43 @@ int RunTubeDcBoundary() {
     return failures;
 }
 
+int RunVizFftBoundary() {
+    /* ENG-05: viz.fftSize=8192 is a legal value, but compute_bands
+     * capped nmag at 2048 bins (fs/4 at 48k), so every band above
+     * 12 kHz read exactly zero. A 16 kHz tone must light band 30. */
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create viz fft engine");
+    if (!h) return failures;
+    int32_t fft_size = 8192;
+    Check(auradsp_set_param(h, "viz.fftSize", &fft_size, 4) == AURADSP_OK,
+          "viz.fftSize=8192 accepted before first frame");
+    float in[512 * 2];
+    float out[512 * 2];
+    const double pi = std::acos(-1.0);
+    for (int block = 0; block < 40; ++block) {
+        for (int i = 0; i < 512; ++i) {
+            const float s = (float)(0.5 * std::sin(
+                2.0 * pi * 16000.0 * (block * 512 + i) / 48000.0));
+            in[i * 2] = s;
+            in[i * 2 + 1] = s;
+        }
+        auradsp_process(h, in, out, 512);
+    }
+    auradsp_viz_frame frames[64];
+    const uint32_t got = auradsp_viz_read(h, frames, 64);
+    Check(got > 0, "viz frames produced at fftSize=8192");
+    if (got > 0) {
+        const auradsp_viz_frame& f = frames[got - 1];
+        float top = 0.0f;
+        for (int b = 29; b < AURADSP_VIZ_BANDS; ++b)
+            top = (std::max)(top, f.eq_in_spectrum[b]);
+        Check(top > 0.1f,
+              "16kHz tone must appear in top bands at fftSize=8192");
+    }
+    auradsp_destroy(h);
+    return failures;
+}
+
 int RunSpatialBoundary() {
     const float front = spatial_itd_samples(179.999f, 48000.0f);
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
@@ -988,7 +1025,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();

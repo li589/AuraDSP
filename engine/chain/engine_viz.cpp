@@ -124,7 +124,10 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
                           float* out_bands) {
     const int mask = kN - 1;
     const int half = kN / 2;
-    const int nmag = half < 2048 ? half : 2048;
+    /* ENG-05: kN tops out at 8192 (viz.fftSize contract), so half tops
+     * out at 4096. The old 2048 cap silently zeroed every band above
+     * fs/4 when the user selected the legal 8192 size. */
+    const int nmag = half < 4096 ? half : 4096;
 
     /* 1) 按时间序提取整窗 + 汉宁窗（0 槽 = 全声道均值单声道化） */
     for (int i = 0; i < kN; ++i) {
@@ -159,7 +162,7 @@ static void compute_bands(auradsp_handle h, const float* hist, int pos, int kN,
 
     /* WDL 实 FFT：输出 kN/2 个复数，按 WDL_fft_permute(kN/2) 顺序存放 */
     const int32_t* perm = WDL_fft_permute_tab(half);
-    static thread_local float mag[2048];
+    static thread_local float mag[4096];
     for (int i = 0; i < nmag; ++i) {
         const int pi = perm ? perm[i] : i;
         const float re = scratch[pi * 2];
