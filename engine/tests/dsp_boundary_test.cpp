@@ -12,6 +12,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 #if defined(_WIN32)
 #include <process.h>
@@ -44,6 +45,18 @@ static_assert(alignof(stereoEnhancement) >= alignof(void*),
               "stereoEnhancement must align for WarpedPFB pointer fields");
 static_assert(offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0,
               "sterEnh must sit at a pointer-aligned offset");
+/* ENG-08: fields written by the RT thread and read from control/UI
+ * threads (auradsp_channel_peaks) must be atomic — plain fields are
+ * a formal data race (TSan) even when x86 hides it. */
+static_assert(std::is_same_v<decltype(auradsp_handle_s::gate_active),
+                             std::atomic<bool>>,
+              "gate_active must be atomic");
+static_assert(std::is_same_v<decltype(auradsp_handle_s::last_block_ch),
+                             std::atomic<int>>,
+              "last_block_ch must be atomic");
+static_assert(std::is_same_v<decltype(auradsp_handle_s::ch_out_peak),
+                             std::atomic<float>[AURADSP_CH_MAX]>,
+              "ch_out_peak must be atomic");
 int failures = 0;
 
 void Check(bool condition, const char* message) {

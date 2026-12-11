@@ -57,7 +57,9 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch) {
     }
     h->viz_lvl_l = lvl_l > 1e-6f ? 20.0f * log10f(lvl_l) : -120.0f;
     h->viz_lvl_r = lvl_r > 1e-6f ? 20.0f * log10f(lvl_r) : -120.0f;
-    for (int c = 0; c < AURADSP_CH_MAX; ++c) h->ch_out_peak[c] = (c < ch) ? pk_ch[c] : 0.0f;
+    for (int c = 0; c < AURADSP_CH_MAX; ++c)
+        h->ch_out_peak[c].store((c < ch) ? pk_ch[c] : 0.0f,
+                                std::memory_order_relaxed);
 }
 
 
@@ -102,7 +104,9 @@ void viz_scan_out_peak(auradsp_handle h, const float* out, int frames, int ch) {
             if (a > pk[c]) pk[c] = a;
         }
     }
-    for (int c = 0; c < AURADSP_CH_MAX; ++c) h->ch_out_peak[c] = (c < ch) ? pk[c] : 0.0f;
+    for (int c = 0; c < AURADSP_CH_MAX; ++c)
+        h->ch_out_peak[c].store((c < ch) ? pk[c] : 0.0f,
+                                std::memory_order_relaxed);
 }
 
 
@@ -304,11 +308,12 @@ void emit_viz(auradsp_handle h) {
      * vendor 段 0..11 中真 vendor 级仅 [0]/[1]、共享索引的自研
      * MC 级按 stage_peak_ch 全宽发列（第四十九轮 S1）；GR 段
      * 24..29 全 -120（作用域语义）。 */
-    const int blkCh = h->last_block_ch;
+    const int blkCh = h->last_block_ch.load(std::memory_order_relaxed);
     f.channel_count = (uint32_t)(blkCh > 0 ? blkCh : 0);
     for (int c = 0; c < AURADSP_CH_MAX; ++c) {
-        f.channel_levels[c] = (c < blkCh && h->ch_out_peak[c] > 1e-6f)
-            ? 20.0f * log10f(h->ch_out_peak[c]) : -120.0f;
+        const float pk_c = h->ch_out_peak[c].load(std::memory_order_relaxed);
+        f.channel_levels[c] = (c < blkCh && pk_c > 1e-6f)
+            ? 20.0f * log10f(pk_c) : -120.0f;
     }
     for (int i = 0; i < AURADSP_STAGE_MAX; ++i) {
         for (int c = 0; c < AURADSP_CH_MAX; ++c) {

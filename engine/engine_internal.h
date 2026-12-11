@@ -666,15 +666,17 @@ struct auradsp_handle_s {
     /* 最终输出（auradsp_process 的 out 缓冲）per-channel 线性峰值，
      * 由 viz_write 按块 stride 同一趟扫描记录（stereo 时 [0]/[1] 与
      * viz_lvl_l/r 同源）。emit_viz 转 dBFS 填 channel_levels。 */
-    float  ch_out_peak[AURADSP_CH_MAX] = {};
+    /* ENG-08: atomic — RT writes per block, control/UI reads via
+     * auradsp_channel_peaks. */
+    std::atomic<float> ch_out_peak[AURADSP_CH_MAX] = {};
     /* RT 线程每块记录的声道数（2/6/8），emit_viz 填 channel_count；0=尚无块。 */
-    int    last_block_ch = 0;
+    std::atomic<int> last_block_ch{0};  /* ENG-08: RT-written, UI-read */
     /* [P2 静音门控] 输入连续静音 ≥ hold 且本链输出残余 < -120 dBFS 时，
      * 跳过整条效果链、直出零（省 CPU/降功耗）；输入一旦有信号当块退出，
      * 无淡入淡出。仅 RT 线程读写；AURADSP_GATE=0 关闭，AURADSP_GATE_DB
      * 覆盖阈值（默认 -90 dBFS）。 */
     bool   gate_enabled = true;
-    bool   gate_active = false;
+    std::atomic<bool> gate_active{false};  /* ENG-08: RT-written, UI-read */
     int    gate_silent_frames = 0;   /* 连续静音帧数（封顶 hold，防溢出） */
     int    gate_hold_frames = 0;     /* = 2000ms × fs（create 时按实际 fs 定） */
     float  gate_peak_thresh = 3.16227766e-5f; /* -90 dBFS 线性 */
@@ -945,11 +947,18 @@ struct auradsp_handle_s {
     /* WP7: 防递归标志（hook_spatial_style 写 room/width/center 时不重置 style 为 3） */
     bool spatial_style_applying = false;
 
+    /* ENG-08: last_error is written by set_error (control thread)
+     * and read via auradsp_last_error from any thread; the mutex
+     * makes both sides race-free (leaf lock, never held across
+     * other acquisitions). */
     char   last_error[256] = {0};
+    std::mutex last_error_mutex;
 };
 
 inline void set_error(auradsp_handle h, const char* msg) {
-    if (h) { snprintf(h->last_error, sizeof(h->last_error), "%s", msg); }
+    if (!h) return;
+    std::lock_guard<std::mutex> lk(h->last_error_mutex);
+    snprintf(h->last_error, sizeof(h->last_error), "%s", msg);
 }
 
 inline 

@@ -54,12 +54,12 @@ bool read_env(const char* name, char* buf, size_t cap) {
  * 尾巴必须真的衰减完，否则切零会听到断崖）。退出只在块首输入扫描处发生。 */
 void gate_update(auradsp_handle h, float in_peak, float out_peak, int frames) {
     if (!h->gate_enabled) {
-        h->gate_active = false;
+        h->gate_active.store(false, std::memory_order_relaxed);
         h->gate_silent_frames = 0;
         h->gate_idle_frames = 0;
         return;
     }
-    if (h->gate_active) {
+    if (h->gate_active.load(std::memory_order_relaxed)) {
         h->gate_idle_frames += frames;
         return;
     }
@@ -74,7 +74,7 @@ void gate_update(auradsp_handle h, float in_peak, float out_peak, int frames) {
     }
     if (h->gate_silent_frames >= h->gate_hold_frames &&
         out_peak <= h->gate_resid_thresh) {
-        h->gate_active = true;
+        h->gate_active.store(true, std::memory_order_relaxed);
         h->gate_idle_frames = 0;
     }
 }
@@ -480,18 +480,18 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                     (size_t)(frames_in - frames) * (size_t)ch * sizeof(float));
     }
     const bool multichannel = (ch > 2);
-    h->last_block_ch = ch;   /* [Phase B] emit_viz 填 channel_count；与 ch_out_peak 同块同源 */
+    h->last_block_ch.store(ch, std::memory_order_relaxed);   /* [Phase B] emit_viz 填 channel_count；与 ch_out_peak 同块同源 */
 
     /* [P2 静音门控] 非处理态（旁路/停止）一律直通，门控状态清零重来——
      * 旁路时若沿用 gated 会把用户音频吞成零。 */
     if (st != AURADSP_STATE_PROCESSING) {
-        h->gate_active = false;
+        h->gate_active.store(false, std::memory_order_relaxed);
         h->gate_silent_frames = 0;
         h->gate_idle_frames = 0;
     }
     /* gated：整条效果链跳过，直出零。输入扫描是这里唯一的工作量，用于
      * 「信号回来当块退出」（无淡入）。 */
-    if (h->gate_active) {
+    if (h->gate_active.load(std::memory_order_relaxed)) {
         float in_peak = 0.0f;
         const int n_in = frames * ch;
         for (int i = 0; i < n_in; ++i) {
@@ -499,7 +499,7 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             if (a > in_peak) in_peak = a;
         }
         if (in_peak > h->gate_peak_thresh) {
-            h->gate_active = false;
+            h->gate_active.store(false, std::memory_order_relaxed);
             h->gate_silent_frames = 0;
             h->gate_idle_frames = 0;
         } else {
@@ -670,7 +670,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             float pk_in_max = 0.0f, pk_out_max = 0.0f;
             for (int c = 0; c < ch && c < AURADSP_CH_MAX; ++c) {
                 if (pk_in_ch[c] > pk_in_max) pk_in_max = pk_in_ch[c];
-                if (h->ch_out_peak[c] > pk_out_max) pk_out_max = h->ch_out_peak[c];
+                const float pk_c = h->ch_out_peak[c].load(std::memory_order_relaxed);
+                if (pk_c > pk_out_max) pk_out_max = pk_c;
             }
             gate_update(h, pk_in_max, pk_out_max, frames);
         }
@@ -722,8 +723,10 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     }
     gate_update(h,
                 pk_in_l > pk_in_r ? pk_in_l : pk_in_r,
-                h->ch_out_peak[0] > h->ch_out_peak[1] ? h->ch_out_peak[0]
-                                                      : h->ch_out_peak[1],
+                h->ch_out_peak[0].load(std::memory_order_relaxed) >
+                        h->ch_out_peak[1].load(std::memory_order_relaxed)
+                    ? h->ch_out_peak[0].load(std::memory_order_relaxed)
+                    : h->ch_out_peak[1].load(std::memory_order_relaxed),
                 frames);
     return AURADSP_OK;
 }
@@ -860,7 +863,17 @@ double auradsp_get_latency_ms(auradsp_handle h) {
 }
 
 const char* auradsp_last_error(auradsp_handle h) {
-    return h ? h->last_error : "null handle";
+    if (!h) return "null handle";
+    /* ENG-08: return a thread-local snapshot taken under the same
+     * mutex set_error writes with — the caller can never observe a
+     * half-written string, and the pointer stays valid until this
+     * thread's next call. */
+    thread_local char snapshot[256];
+    {
+        std::lock_guard<std::mutex> lk(h->last_error_mutex);
+        snprintf(snapshot, sizeof(snapshot), "%s", h->last_error);
+    }
+    return snapshot;
 }
 
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames) {
@@ -873,11 +886,12 @@ int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count) {
     /* 门控生效时输出整块被清零，ch_out_peak 停留在门控前的旧值——
      * 直接返回 0（该组本块无贡献），否则桥的跨组合并会把静音期的
      * 陈旧峰值重新点亮成"有声"。 */
-    if (h->gate_active) return 0;
-    const int ch = h->last_block_ch;
+    if (h->gate_active.load(std::memory_order_relaxed)) return 0;
+    const int ch = h->last_block_ch.load(std::memory_order_relaxed);
     if (ch <= 0) return 0;
     const int n = ch < count ? ch : count;
-    for (int c = 0; c < n; ++c) out[c] = h->ch_out_peak[c];
+    for (int c = 0; c < n; ++c)
+        out[c] = h->ch_out_peak[c].load(std::memory_order_relaxed);
     return n;
 }
 
