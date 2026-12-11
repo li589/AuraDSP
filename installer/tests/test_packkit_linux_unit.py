@@ -304,9 +304,11 @@ def test_release_plan_contract() -> None:
     check("INS-07 none 预检明示清空资源",
           g is not None and "core：bundle 自带" not in g.detail,
           g.detail if g else "缺 gate")
-    # INS-08：非 x86_64 架构预检 FAIL
+    # INS-08：非 x86_64 架构预检 FAIL（同时伪装 Linux 宿主，
+    # 否则 Windows 上先被宿主门短路、走不到架构门）
     with mock.patch("packkit.linux.release_plan.platform.machine",
-                    return_value="aarch64"):
+                    return_value="aarch64"), \
+            mock.patch("packkit.linux.release_plan.sys.platform", "linux"):
         gates = plan.preflight(["core"])
     check("INS-08 aarch64 平台门 FAIL",
           any(g.status == "FAIL" and "aarch64" in g.detail for g in gates),
@@ -340,6 +342,12 @@ def _expect_die(name: str, fn) -> None:
 
 def test_ins09_bundle_links() -> None:
     print("== INS-09 bundle 逃逸链接 ==")
+    if not POSIX:
+        # symlink/可执行位语义属 POSIX；Windows 上建链需特权且
+        # exec 位不存在，整组跳过（CI ubuntu job 全跑）。
+        print("  SKIP INS-09 整组（非 POSIX）")
+        SKIPPED.append("INS-09 bundle 逃逸链接")
+        return
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         b = _make_bundle(root)
@@ -554,15 +562,20 @@ def test_ins14_post_check() -> None:
         img.write_bytes(b"\x7fELF\x02\x01\x01\x00AI\x02" + b"\x00" * 64
                         + b"hsqs" + b"\x00" * 64)
         os.chmod(img, 0o755)
-        try:
-            plan.post_check([img], ver)
-            check("INS-14 AppImage 结构齐备放行", True)
-        except SystemExit as exc:
-            check("INS-14 AppImage 结构齐备放行", False, str(exc))
-        img.write_bytes(b"\x7fELF" + b"\x00" * 128)
-        os.chmod(img, 0o755)
-        _expect_die("INS-14 假 AppImage（仅 ELF）die",
-                    lambda: plan.post_check([img], ver))
+        if POSIX:
+            try:
+                plan.post_check([img], ver)
+                check("INS-14 AppImage 结构齐备放行", True)
+            except SystemExit as exc:
+                check("INS-14 AppImage 结构齐备放行", False, str(exc))
+            img.write_bytes(b"\x7fELF" + b"\x00" * 128)
+            os.chmod(img, 0o755)
+            _expect_die("INS-14 假 AppImage（仅 ELF）die",
+                        lambda: plan.post_check([img], ver))
+        else:
+            # AppImage 可执行位检查属 POSIX 语义，非 POSIX 跳过。
+            print("  SKIP INS-14 AppImage 两例（非 POSIX）")
+            SKIPPED.append("INS-14 AppImage")
 
 
 def test_ins15_atomic_outputs() -> None:
