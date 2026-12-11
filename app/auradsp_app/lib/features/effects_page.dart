@@ -247,6 +247,11 @@ class EffectsPage extends StatelessWidget {
 
 class ValueSlider extends StatefulWidget {
   final String label;
+
+  /// 录制/自动化定位 id。参数化滑块传 `param.<id>`；手写滑块为空时退回
+  /// 旧的 `slider.<label>`（后者会随本地化变化，只作兼容兜底）。
+  final String? controlId;
+  final String? controlSection;
   final double value;
   final double defaultValue;
   final double min, max;
@@ -266,6 +271,8 @@ class ValueSlider extends StatefulWidget {
   const ValueSlider({
     super.key,
     required this.label,
+    this.controlId,
+    this.controlSection,
     required this.value,
     required this.defaultValue,
     required this.min,
@@ -353,33 +360,44 @@ class _ValueSliderState extends State<ValueSlider> {
             ),
           );
 
-    final sliderWidget = Slider(
-      value: displayed.clamp(widget.min, widget.max),
-      min: widget.min,
-      max: widget.max,
-      divisions: widget.divisions,
-      onChanged: widget.enabled
-          ? (v) {
-              setState(() => _dragging = v);
-              // 几何上报（S2）：底层滑块的包装层，id 用 label（该层无 param id）。
-              DebugTrace.instance.controlHit(
-                'slider.${widget.label}',
-                context: context,
-                widget: 'rawSlider',
-                section: 'effects',
-                label: widget.label,
-                value: v,
-              );
-              DebugTrace.instance.uiControl(widget.label, v, widget: 'slider');
-              widget.onChanged(v);
-            }
-          : null,
-      onChangeEnd: widget.enabled
-          ? (v) {
-              setState(() => _dragging = null);
-              widget.onChangedEnd?.call(v);
-            }
-          : null,
+    final traceId = widget.controlId ?? 'slider.${widget.label}';
+    final sliderWidget = Builder(
+      builder: (sliderContext) => Slider(
+        // 手写 ValueSlider 没有稳定 param id，不按本地化 label 新增 key，
+        // 避免同屏重名 label 产生重复 ValueKey。
+        key: widget.controlId == null ? null : ValueKey(traceId),
+        value: displayed.clamp(widget.min, widget.max),
+        min: widget.min,
+        max: widget.max,
+        divisions: widget.divisions,
+        onChanged: widget.enabled
+            ? (v) {
+                setState(() => _dragging = v);
+                // 用 Slider 自身的 context：外层 context 属于整行（含标签、
+                // 读数与重置按钮），录出的矩形不是拖动目标。
+                DebugTrace.instance.controlHit(
+                  traceId,
+                  context: sliderContext,
+                  widget: widget.controlId == null ? 'rawSlider' : 'slider',
+                  section: widget.controlSection ?? 'effects',
+                  label: widget.label,
+                  value: v,
+                );
+                DebugTrace.instance.uiControl(
+                  widget.label,
+                  v,
+                  widget: 'slider',
+                );
+                widget.onChanged(v);
+              }
+            : null,
+        onChangeEnd: widget.enabled
+            ? (v) {
+                setState(() => _dragging = null);
+                widget.onChangedEnd?.call(v);
+              }
+            : null,
+      ),
     );
 
     return Padding(

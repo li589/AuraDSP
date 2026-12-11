@@ -643,6 +643,20 @@ set_target_properties(auradsp_test_latency PROPERTIES
     CXX_STANDARD 20
     MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
+# B 项端到端手测夹具（2026-12-11）：entry->init() 故意卡 >3s 的最小 CLAP
+# 插件，供「预检超时弹框」端到端手测（缺初始化卡死实物）。预检路径只走
+# entry->init + descriptor，故雷埋在入口 init；有限睡眠（默认 5s，env
+# AURADSP_PROBE_STALL_MS 可覆盖），非死循环，可反复复测。
+add_library(auradsp_probe_stall SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/smoke/probe_stall.c"
+)
+target_include_directories(auradsp_probe_stall PRIVATE "${PLUGIN_API}")
+target_compile_definitions(auradsp_probe_stall PRIVATE NDEBUG _CRT_SECURE_NO_WARNINGS)
+target_compile_options(auradsp_probe_stall PRIVATE /std:c11 /utf-8)
+set_target_properties(auradsp_probe_stall PROPERTIES
+    OUTPUT_NAME "probe_stall" PREFIX "" SUFFIX ".clap"
+    MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
 # C-07：插件控制调用不得在调用线程或状态轮询线程等待宿主锁。
 add_executable(test_plugin_control_async
     "${API}/plugins/tests/plugin_control_async.cpp"

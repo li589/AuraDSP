@@ -48,6 +48,12 @@ bool isPinnedGeometryId(const char* id) {
     return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
 }
 
+/* SPSC seq 是 uint64 单调计数。用前向差比较：等于旧 floor 拒绝，普通递增
+ * 接受，uint64 回绕到小序号时也不会被误判为旧帧；跨半程的异常大倒退仍拒绝。 */
+bool isNewerVizSeq(uint64_t candidate, uint64_t floor) {
+    return static_cast<int64_t>(candidate - floor) > 0;
+}
+
 /* 静音帧：attach 后尚未处理到音频时 App 的 40ms 轮询也应拿到合法帧，
  * 否则每次 GET 都会把框架/App 打成错误日志风暴（viz.frame 是 get-only
  * 遥测，不是失败路径）。电平/频谱/声道全部给诚实地板值。 */
@@ -106,6 +112,7 @@ bool AuradspEngine::open(int sampleRate, int channels, size_t framesPerBuffer) {
     mFramesSinceLog.store(0);
     fill_idle_viz(mIdleViz);
     mHasViz = false;
+    mVizFloorSeq = 0;
     /* 新会话从出厂态开始：影子随 closeLocked() 已清空，这里再明确一次，
      * 之后到达的参数按首次出现顺序重新积累。 */
     mParamShadow.clear();
@@ -227,8 +234,11 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
         return false;
     }
     mRate = sampleRate;
-    /* 新实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。 */
+    /* 新实例没有任何 viz 帧，旧帧属于上一代句柄（T8）。句柄的 viz_seq 从 1
+     * 重新计数，因此失效 floor 也必须随新代清零；旧句柄已销毁，不存在跨代
+     * 旧帧残留。 */
     mHasViz = false;
+    mVizFloorSeq = 0;
     mFramesSinceLog.store(0);
     const int replayed = replayParamsLocked();
     mLastReplayTotal = static_cast<int>(mParamShadow.size());
@@ -258,13 +268,18 @@ int AuradspEngine::replayFailedCount() const {
 
 void AuradspEngine::invalidateViz() {
     std::lock_guard<std::mutex> lk(mMutex);
-    /* R5：置失效而非清帧——getNamedParam 随即回 mIdleViz（seq=0）。旁通期间
-     * 引擎不再产生新帧，缓存的那一帧若继续返回，会在 App 会话边沿清屏之后
-     * 被 40ms 轮询重新发布，表现为旧频谱/电平"复活"。
-     * 锁顺序：HAL 侧两个调用点都在已达 mMutex（HAL）的路径上，与本函数
-     * 「HAL mMutex → 引擎 mMutex」的既有顺序一致（同 fillSessionStateLocked
-     * → getPinnedGeometry），不构成环。 */
+    /* R5：清缓存只是第一步。SPSC 里可能还压着失效前由 RT 发布、尚未被
+     * getNamedParam 读走的帧；只清 mHasViz 会在下一次轮询把它们当成“新帧”
+     * 重新发布。这里排空当前队列并记录最大 seq 作为旧代下限。队列容量为 64，
+     * 单帧临时变量在控制线程栈上复用；不触碰 RT 侧任何状态。 */
     mHasViz = false;
+    if (!mHandle) return;
+    auradsp_viz_frame f{};
+    for (uint32_t i = 0; i < 64 && auradsp_viz_read(mHandle, &f, 1) > 0; ++i) {
+        if (isNewerVizSeq(f.seq, mVizFloorSeq)) mVizFloorSeq = f.seq;
+    }
+    /* 锁顺序：HAL 侧调用点可能持 HAL mMutex，与本函数「HAL mMutex → 引擎
+     * mMutex」的既有顺序一致；RESET/重建路径则只持数据面块锁后进入。 */
 }
 
 void AuradspEngine::close() {
@@ -280,6 +295,7 @@ void AuradspEngine::closeLocked() {
     }
     /* 会话结束：缓存帧属于已销毁的句柄（T8），参数影子也不该跨会话复活。 */
     mHasViz = false;
+    mVizFloorSeq = 0;
     mParamShadow.clear();
     mParamShadowBytes = 0;
     mLastReplayTotal = 0;
@@ -461,10 +477,24 @@ bool AuradspEngine::getNamedParam(const char* id, void* out, size_t bytes) const
     if (std::strcmp(id, "viz.frame") == 0) {
         if (bytes < sizeof(auradsp_viz_frame)) return false;
         auto* frame = static_cast<auradsp_viz_frame*>(out);
-        if (mHandle && auradsp_viz_read(mHandle, frame, 1) > 0) {
-            mLastViz = *frame;
-            mHasViz = true;
-            return true;
+        if (mHandle) {
+            /* 取空当前 SPSC 积压，只发布严格新于失效下限的帧；逐条读到队尾，
+             * 使后排更新的帧不会被队首旧帧挡住。单帧暂存约 1.6 KiB，且全在
+             * binder/控制线程，绝不在 RT 侧。 */
+            bool accepted = false;
+            auradsp_viz_frame f{};
+            for (uint32_t i = 0; i < 64 && auradsp_viz_read(mHandle, &f, 1) > 0; ++i) {
+                if (isNewerVizSeq(f.seq, mVizFloorSeq)) {
+                    mVizFloorSeq = f.seq;
+                    mLastViz = f;
+                    mHasViz = true;
+                    accepted = true;
+                }
+            }
+            if (accepted) {
+                *frame = mLastViz;
+                return true;
+            }
         }
         *frame = mHasViz ? mLastViz : mIdleViz;
         return true;

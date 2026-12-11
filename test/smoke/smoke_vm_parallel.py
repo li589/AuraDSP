@@ -36,7 +36,7 @@ if not os.path.exists(EXE):
     sys.exit(1)
 
 try:
-    r = subprocess.run([EXE], capture_output=True, text=True, timeout=180)
+    r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=180)
 except subprocess.TimeoutExpired:
     check('exe finished (no deadlock)', False, 'timeout 180s — fan-in 挂死？')
     print('VMPARALLEL FAILURES:', FAIL)

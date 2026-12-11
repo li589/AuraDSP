@@ -342,17 +342,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             _StageBypassPill(
                               stageId: id,
                               isEnabled: isEnabled,
-                              onTap: () {
-                                DebugTrace.instance.controlHit(
-                                  'chain.stage.$id.bypass',
-                                  context: context,
-                                  widget: 'bypassPill',
-                                  section: 'chain',
-                                  label: id,
-                                  value: !isEnabled,
-                                );
-                                widget.model.toggleStage(id);
-                              },
+                              onTap: () => widget.model.toggleStage(id),
                             ),
                             const SizedBox(width: AuraSpace.md),
                           ] else ...[
@@ -385,28 +375,32 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             ),
                             const SizedBox(width: AuraSpace.sm),
                           ],
-                          InkWell(
-                            key: ValueKey<String>('chain.open.$id'),
-                            borderRadius: BorderRadius.circular(AuraRadius.xs),
-                            onTap: () {
-                              DebugTrace.instance.controlHit(
-                                'chain.open.$id',
-                                context: context,
-                                widget: 'chevron',
-                                section: 'chain',
-                                label: id,
-                              );
-                              _navigateToStage(id);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2.0,
-                                vertical: 4.0,
+                          Builder(
+                            builder: (chevronContext) => InkWell(
+                              key: ValueKey<String>('chain.open.$id'),
+                              borderRadius: BorderRadius.circular(
+                                AuraRadius.xs,
                               ),
-                              child: Icon(
-                                Icons.chevron_right_rounded,
-                                size: 16,
-                                color: p.textDim.withValues(alpha: 0.6),
+                              onTap: () {
+                                DebugTrace.instance.controlHit(
+                                  'chain.open.$id',
+                                  context: chevronContext,
+                                  widget: 'chevron',
+                                  section: 'chain',
+                                  label: id,
+                                );
+                                _navigateToStage(id);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2.0,
+                                  vertical: 4.0,
+                                ),
+                                child: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 16,
+                                  color: p.textDim.withValues(alpha: 0.6),
+                                ),
                               ),
                             ),
                           ),
@@ -450,7 +444,19 @@ class _StageBypassPill extends StatelessWidget {
     return InkWell(
       key: ValueKey('chain.stage.$stageId.bypass'),
       borderRadius: BorderRadius.circular(AuraRadius.xs),
-      onTap: onTap,
+      onTap: () {
+        // 用本胶囊自己的 context：外层 Stage 行的 context 会把整行
+        // （名称、电平表、展开箭头）的矩形当成点击目标。
+        DebugTrace.instance.controlHit(
+          'chain.stage.$stageId.bypass',
+          context: context,
+          widget: 'bypassPill',
+          section: 'chain',
+          label: stageId,
+          value: !isEnabled,
+        );
+        onTap();
+      },
       // R7-b：触屏命中盒 44，胶囊视觉不变（InkWell 在外侧才能吃到外圈点击）。
       child: AuraTouchTarget(
         child: AnimatedContainer(

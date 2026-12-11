@@ -31,7 +31,7 @@ if not os.path.exists(EXE):
     print('VMPUMP FAILURES:', FAIL)
     sys.exit(1)
 
-r = subprocess.run([EXE, '3'], capture_output=True, text=True, timeout=120)
+r = subprocess.run([EXE, '3'], capture_output=True, text=True, errors="replace", timeout=120)
 check('exit code 0', r.returncode == 0, 'rc=%d err=%s' % (r.returncode, r.stderr.strip()[:120]))
 try:
     d = json.loads(r.stdout.strip().splitlines()[-1])
@@ -68,7 +68,7 @@ if d is not None:
 # run2：参数下发面（tube 12dB）。声学断言是有条件的：总线静默时 bypass 接管，
 # maxDiff 恒 0 恰恰证明透传正确；只在有声（peakIn>0.1）时要求染色起量。
 r2 = subprocess.run([EXE, '4', '', '--seti', 'tube.enable=1', '--setf', 'tube.gain=12.0'],
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True, errors="replace", timeout=120)
 check('param run exit 0', r2.returncode == 0, 'rc=%d' % r2.returncode)
 try:
     d2 = json.loads(r2.stdout.strip().splitlines()[-1])
@@ -91,7 +91,7 @@ if d2 is not None:
 
 # run3：CHANGE 重建路径（--fake-change 每 1.5s 一次，6s → 3 次；重建不崩、帧继续走）。
 r3 = subprocess.run([EXE, '6', '', '--fake-change', '1500'],
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True, errors="replace", timeout=120)
 check('change run exit 0', r3.returncode == 0, 'rc=%d' % r3.returncode)
 try:
     d3 = json.loads(r3.stdout.strip().splitlines()[-1])

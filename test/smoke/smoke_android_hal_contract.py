@@ -1017,7 +1017,7 @@ def native_fixture():
             f.write(NATIVE)
         build = subprocess.run(
             [cxx, "-std=c++17", "-Wall", "-Werror", "-I", os.path.join(HAL, "include"),
-             src, "-o", exe], capture_output=True, text=True, timeout=120)
+             src, "-o", exe], capture_output=True, text=True, errors="replace", timeout=120)
         if build.stdout:
             sys.stdout.write(build.stdout)
         if build.stderr:
@@ -1026,7 +1026,7 @@ def native_fixture():
               "rc=%d" % build.returncode)
         if build.returncode != 0:
             return
-        run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+        run = subprocess.run([exe], capture_output=True, text=True, errors="replace", timeout=60)
         sys.stdout.write(run.stdout)
         if run.stderr:
             sys.stderr.write(run.stderr)

@@ -295,8 +295,13 @@ def launch(index, reverse):
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     try:
+        # 子进程按 PYTHONIOENCODING=utf-8 输出（含中文 PASS 行），父进程必须
+        # 显式按 UTF-8 解码：不指定 encoding 时跟随系统 ANSI 码页（中文 Windows
+        # 为 GBK），会在 communicate 的读线程里抛 UnicodeDecodeError，输出被丢、
+        # 用例退化成超时 → 本门禁在中文 Windows 上必红（2026-12-11 实测）。
         result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True,
-                                text=True, timeout=CASE_SECONDS, check=False)
+                                text=True, encoding="utf-8", errors="replace",
+                                timeout=CASE_SECONDS, check=False)
     except subprocess.TimeoutExpired:
         return None, "timeout after %ds" % CASE_SECONDS, False
     output = (result.stdout or "") + (result.stderr or "")

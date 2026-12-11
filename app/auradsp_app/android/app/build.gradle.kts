@@ -113,6 +113,7 @@ dependencies {
     // provider 负责 binder 分发（Manifest 里的 ShizukuProvider），api 提供 ping/授权/newProcess。
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

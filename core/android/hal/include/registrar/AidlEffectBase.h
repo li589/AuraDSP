@@ -149,6 +149,13 @@ private:
      * mState 仍是 INIT。并发的 open() 见到它即拒绝；close() 见到它不去动重建线程
      * 标志。受 mMutex 保护。 */
     bool mOpening = false;
+    /* open 新会话与 close 回收时递增。RESET 在数据锁内捕获它，发布前复核，
+     * 避免跨 close/open 覆盖新会话。控制面写、RESET 无 mMutex 读，故原子。 */
+    std::atomic<uint64_t> mSessionGeneration{0};
+    /* 每次 RESET/换率重建在数据锁内开始重配时递增。RESET 取自己的令牌并在
+     * 发布前要求仍是最新；换率发布若发现已有更新的重配（例如插入的 RESET），
+     * 只跳过 replay_failed 镜像，速率/旁通状态仍按本轮目标收敛。非 RT。 */
+    std::atomic<uint64_t> mRebuildGeneration{0};
 
     Parameter::Common mCommon;
     /* 数据面处理宽度 = open() 时验证通过的输入声道数（T7 第二子项，
@@ -184,18 +191,23 @@ private:
     /* 最近一次重建的参数影子重放失败条数（引擎 getter 的镜像）。遥测读路径因此
      * 不必去拿引擎控制面锁。受 mMutex 保护。 */
     int32_t mReplayFailed = 0;
-    /* 失败退避：同一目标率在 60s 内不再重试（§4.4 T5）。受 mMutex 保护。 */
+    /* 失败退避：同一目标率在 mRateFailUntil 前不重试；到期由既有重建线程
+     * wait_until 自动重试最新 mPendingRate。受 mMutex 保护。 */
     int32_t mRateFailRate = 0;
     std::chrono::steady_clock::time_point mRateFailUntil{};
     /* 重建线程（按需创建：open 不建、首次换率时建、close 时 join）。
-     * mRebuildMutex 只保护下面四个字段与 cv；线程在 cv 上等待时释放它，且从不在
-     * 持有它时去取 mMutex，所以「持 mMutex 再取 mRebuildMutex」不成环。 */
+     * mRebuildMutex 保护请求/退出/最早唤醒时间与 cv；线程等待时释放它，且从不在
+     * 持有它时去取 mMutex，所以「持 mMutex 再取 mRebuildMutex」不成环。
+     * mRebuildLifecycleMutex 串行化 stop 的“置退出 + join”，避免两个 close
+     * 同时 join 同一 std::thread；open 在确认旧线程已回收后才能重建对象。 */
     std::thread mRebuildThread;
     std::mutex mRebuildMutex;
+    std::mutex mRebuildLifecycleMutex;
     std::condition_variable mRebuildCv;
     bool mRebuildExit = false;
     bool mRebuildRequested = false;
     int32_t mRebuildRequestRate = 0;
+    std::chrono::steady_clock::time_point mRebuildNotBefore{};
 
     std::shared_ptr<StatusMQ> mStatusMQ;
     std::shared_ptr<DataMQ> mInputMQ;

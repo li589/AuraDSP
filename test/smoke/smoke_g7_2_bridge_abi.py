@@ -46,7 +46,7 @@ def note_skip(name):
 r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bin",
                                                   "abi_consistency.py"),
                     "--bridges-only"],
-                   capture_output=True, text=True, cwd=ROOT)
+                   capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace", cwd=ROOT)
 check("[A] abi_consistency --bridges-only 全绿", r.returncode == 0,
       (r.stdout + r.stderr).strip().splitlines()[-1] if r.returncode else "3 桥 103 符号")
 
@@ -138,7 +138,7 @@ __declspec(dllexport) int auradsp_viz_read(void* h, void* out, unsigned n) {
         rr = subprocess.run(
             [gcc, "-shared", "-O0", f"-DFAKE_ABI={fake_abi}", "-static",
              "-o", out, src],
-            capture_output=True, text=True)
+            capture_output=True, text=True, errors="replace")
         if rr.returncode != 0 or not os.path.exists(out):
             return None, rr.stderr.strip().splitlines()[-1:] if rr.stderr else ["cc failed"]
         return out, None

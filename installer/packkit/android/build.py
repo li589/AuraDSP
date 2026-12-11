@@ -74,8 +74,7 @@ def build_ksu(ksu: str = "auto") -> Path | None:
     _run([sys.executable, str(paths.ANDROID_KSU_DIR / "build_module.py")],
          paths.ROOT, "KSU module")
     prop = artifacts.read_module_prop()
-    out = (paths.ANDROID_KSU_OUT
-           / f"auradsp_effect_{prop['version']}_code{prop['versionCode']}.zip")
+    out = artifacts.ksu_zip_path(prop)
     if not out.is_file():
         raise die(f"KSU 模块打包后未找到产物: {out}")
     log(f"KSU 模块: {out.name}（{out.stat().st_size / 1e6:.1f} MB）")

@@ -29,7 +29,7 @@ def main():
         print('smoke_apo_engine: SKIP (missing %s)' %
               ', '.join(os.path.basename(p) for p in missing))
         return 0
-    r = subprocess.run([EXE], capture_output=True, text=True, timeout=300)
+    r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=300)
     sys.stdout.write(r.stdout)
     if r.stderr:
         sys.stderr.write(r.stderr)

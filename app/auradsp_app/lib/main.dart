@@ -5,7 +5,8 @@
  * AppModel 创建音频 isolate；UI 仅消费状态与发命令，不触 RT 路径。
  */
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher, FrameTiming, FramePhase;
+import 'dart:ui'
+    show PlatformDispatcher, FrameTiming, FramePhase, TimingsCallback;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
@@ -68,6 +69,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   /// FrameTiming 由系统埋点提供，无需自采样，开销可忽略。
   final List<FrameTiming> _frameTimings = <FrameTiming>[];
   Timer? _frameFlushTimer;
+  TimingsCallback? _frameTimingsCallback;
 
   /// 当前页面标签（性能采样用）：由 ShellGate 切换页面时写入。
   /// 只作分组标记，不参与逻辑判定。
@@ -89,9 +91,10 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   /// 采样窗口 500ms：足够平滑掉单帧抖动，又能让一次交互有 1-2 个采样点。
   void _initPerfSampling() {
     if (!DebugTrace.instance.enabled) return;
-    WidgetsBinding.instance.addTimingsCallback((timings) {
+    _frameTimingsCallback = (timings) {
       _frameTimings.addAll(timings);
-    });
+    };
+    WidgetsBinding.instance.addTimingsCallback(_frameTimingsCallback!);
     _frameFlushTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       final batch = List<FrameTiming>.from(_frameTimings);
       _frameTimings.clear();
@@ -273,6 +276,11 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   void dispose() {
     _frameFlushTimer?.cancel();
     _frameFlushTimer = null;
+    final timingsCallback = _frameTimingsCallback;
+    if (timingsCallback != null) {
+      WidgetsBinding.instance.removeTimingsCallback(timingsCallback);
+      _frameTimingsCallback = null;
+    }
     PlatformAdapters.instance.window.visibleListenable.removeListener(
       _onWindowVisibility,
     );

@@ -53,8 +53,11 @@ void main() {
         onError: errs.add,
       );
       expect(r.ok, isFalse);
-      expect(r.reason, contains('WASAPI Stop failed'),
-          reason: '原因要能写进 *status 事件的 note');
+      expect(
+        r.reason,
+        contains('WASAPI Stop failed'),
+        reason: '原因要能写进 *status 事件的 note',
+      );
       expect(rolledBack, 1, reason: '停不下来必须把已起来的新后端拆掉');
       expect(errs.length, 1);
       expect(errs.single, contains('halt-old failed'));
@@ -79,6 +82,44 @@ void main() {
         rollbackNew: () {},
       );
       expect(r.ok, isFalse);
+    });
+  });
+
+  group('Part A2 VAIO 自愈重试不反复打断已恢复的 WASAPI', () {
+    test('自动重试 + WASAPI 在跑：必须推迟，不得再次停旧', () {
+      expect(
+        shouldDeferVaioAutoRetry(automaticRetry: true, wasapiRunning: true),
+        isTrue,
+      );
+    });
+
+    test('WASAPI 未恢复：允许继续自愈重试', () {
+      expect(
+        shouldDeferVaioAutoRetry(automaticRetry: true, wasapiRunning: false),
+        isFalse,
+      );
+    });
+
+    test('用户显式切换：即使 WASAPI 在跑也必须走正常交接', () {
+      expect(
+        shouldDeferVaioAutoRetry(automaticRetry: false, wasapiRunning: true),
+        isFalse,
+      );
+    });
+
+    test('泵循环是唯一自动重试入口且带 automaticRetry 标记', () {
+      final isolate = _read('lib/engine/audio_isolate.dart');
+      final retryAt = isolate.indexOf('vaiomode: retrying start');
+      expect(retryAt, greaterThan(0));
+      final call = isolate.substring(retryAt, retryAt + 500);
+      expect(call, contains('startVaioBridge('));
+      expect(call, contains('automaticRetry: true'));
+      // 推迟发生在 runHandover/haltOld 之前，且不是跳过停旧直接 start。
+      final start = isolate.indexOf('void startVaioBridge({');
+      final handover = isolate.indexOf('final handover = runHandover(', start);
+      final defer = isolate.indexOf('shouldDeferVaioAutoRetry(', start);
+      expect(defer, greaterThan(start));
+      expect(defer, lessThan(handover));
     });
   });
 
@@ -108,12 +149,17 @@ void main() {
         // 「起新桥 + 起不来恢复旧输出」整段，窗口由 1200 放宽到 2400（实测
         // VAIO 段需 1453 字符）。顺序本身由下面「先停旧再起新桥」一条锁定，
         // 字符窗口只保证交接没有被挪到很远的地方。
-        final head =
-            isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
-        expect(head, contains('runHandover('),
-            reason: '$marker 之前没有 runHandover —— 切换又变回裸 stop');
-        expect(head, contains('if (!handover.ok)'),
-            reason: '$marker 之前没有失败分支 —— 停不下来照样起新后端（双声）');
+        final head = isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
+        expect(
+          head,
+          contains('runHandover('),
+          reason: '$marker 之前没有 runHandover —— 切换又变回裸 stop',
+        );
+        expect(
+          head,
+          contains('if (!handover.ok)'),
+          reason: '$marker 之前没有失败分支 —— 停不下来照样起新后端（双声）',
+        );
       }
     });
 
@@ -130,32 +176,39 @@ void main() {
         final head = isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
         final ho = head.lastIndexOf('runHandover(');
         final st = head.indexOf(pair.$1);
-        expect(ho, greaterThan(-1),
-            reason: '${pair.$2} 之前没有 runHandover');
-        expect(st, greaterThan(-1),
-            reason: '${pair.$2} 之前找不到 ${pair.$1}');
-        expect(ho, lessThan(st),
-            reason: 'R19 回归：${pair.$1} 出现在 runHandover 之前——又变回先起新桥');
+        expect(ho, greaterThan(-1), reason: '${pair.$2} 之前没有 runHandover');
+        expect(st, greaterThan(-1), reason: '${pair.$2} 之前找不到 ${pair.$1}');
+        expect(
+          ho,
+          lessThan(st),
+          reason: 'R19 回归：${pair.$1} 出现在 runHandover 之前——又变回先起新桥',
+        );
       }
     });
 
     test('不再有 try{wasapi?.stop()}catch(_){} 这种静默停机', () {
       final silent = RegExp(
-          r'try\s*\{\s*wasapi\?\.stop\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}');
-      expect(silent.hasMatch(isolate), isFalse,
-          reason: '三处切换点必须确认停旧结果，不能再吞异常');
+        r'try\s*\{\s*wasapi\?\.stop\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}',
+      );
+      expect(silent.hasMatch(isolate), isFalse, reason: '三处切换点必须确认停旧结果，不能再吞异常');
     });
 
     test('WasapiOut.stop 检查 HRESULT 且失败时保持 started', () {
-      expect(device, contains("_hr('Stop', hr)"),
-          reason: 'Stop 的 HRESULT 被丢弃 → 停不下来也当已停');
+      expect(
+        device,
+        contains("_hr('Stop', hr)"),
+        reason: 'Stop 的 HRESULT 被丢弃 → 停不下来也当已停',
+      );
       expect(device, contains('started = false;'));
       // AUDCLNT_E_DEVICE_INVALIDATED 白名单：端点已消失，不可能再出声
       expect(device, contains('_kAudclntEDeviceInvalidated = 0x88890004'));
       final body = device.substring(device.indexOf('void stop()'));
       final stopBody = body.substring(0, body.indexOf('\n  }'));
-      expect(stopBody.indexOf("_hr('Stop'"), lessThan(stopBody.indexOf('started = false;')),
-          reason: '必须先检查再清 started（顺序反了等于没检查）');
+      expect(
+        stopBody.indexOf("_hr('Stop'"),
+        lessThan(stopBody.indexOf('started = false;')),
+        reason: '必须先检查再清 started（顺序反了等于没检查）',
+      );
     });
 
     test('WasapiOut.start 检查 HRESULT', () {
@@ -170,11 +223,11 @@ void main() {
       final n = 'wasapi-resume-failed'.allMatches(isolate).length;
       // R19 起共六条恢复路径：三条 stop*Bridge，加三条 start*Bridge 起新桥
       // 失败后把旧输出拉回来（先停旧再起新的必然结果），每条都要上报。
-      expect(n, 6,
-          reason: '三条 stop*Bridge + 三条 start 失败各要一处上报，实际 $n');
+      expect(n, 6, reason: '三条 stop*Bridge + 三条 start 失败各要一处上报，实际 $n');
       // 三条 stop*Bridge 都不该再有裸 catch 包 start
       final silent = RegExp(
-          r'try\s*\{\s*wasapi\?\.start\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}');
+        r'try\s*\{\s*wasapi\?\.start\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}',
+      );
       expect(silent.hasMatch(isolate), isFalse);
     });
 

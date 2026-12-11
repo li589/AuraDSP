@@ -43,7 +43,7 @@ if not os.path.exists(EXE):
     print("DLLDIRS FAILURES:", FAIL)
     sys.exit(1)
 try:
-    r = subprocess.run([EXE], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=120)
 except subprocess.TimeoutExpired:
     check("exe finished", False, "timeout 120s")
     print("DLLDIRS FAILURES:", FAIL)

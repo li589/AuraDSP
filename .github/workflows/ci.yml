@@ -296,6 +296,10 @@ jobs:
       # Windows 范式专属的 4 个测试文件（ASIO/VAIO/插件宿主 UI）由
       # 脚本内的 WINDOWS_ONLY 清单在非 Windows 主机显式 SKIP-PLATFORM，
       # 与 Python 侧 runner.py 的 PLATFORM_WINDOWS 同口径（S4）。
+      # 退出码口径（2026-12-11 B13 结案）：0=全过；1=真实失败（断言/退出码异常）；
+      # 2=仅环境性失败（"did not complete" 形态——测试进程被宿主终止，文件实际
+      # 未被验证）。本步对 2 同样判红（未被验证 ≠ 已通过），但日志会标 [FAIL-ENV]
+      # 与产品回归分列，重跑确认即可。
       - name: Dart tests (serial + retry gate)
         run: python3 tools/bin/run_dart_tests.py
 
@@ -323,6 +327,7 @@ jobs:
         working-directory: app/auradsp_app
         run: flutter analyze
       - name: Dart tests
+        # 退出码口径同 J6：0=全过 / 1=真实失败 / 2=仅环境性失败（did not complete）。
         run: python tools/bin/run_dart_tests.py
 
   # J7 资源守卫 ---------------------------------------------------------

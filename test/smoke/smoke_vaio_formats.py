@@ -223,13 +223,13 @@ def main():
         exe = os.path.join(BUILD, 'vaio_formats_test')
         r = subprocess.run([cxx, '-std=c++17', '-O1', '-o', exe,
                             os.path.join(BUILD, 'main.cpp')],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, errors="replace", timeout=300)
         if r.returncode != 0:
             print(r.stdout)
             print(r.stderr)
             ok &= check(False, '宿主编译失败')
         else:
-            r = subprocess.run([exe], capture_output=True, text=True,
+            r = subprocess.run([exe], capture_output=True, text=True, errors="replace",
                                timeout=120)
             sys.stdout.write(r.stdout)
             if r.stderr:

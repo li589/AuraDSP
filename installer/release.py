@@ -149,8 +149,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     ap.add_argument("--sign", action="store_true",
-                    help="Windows：Setup 构建后签名（转发 pack --sign）；"
-                         "Android 签名走 AURADSP_KEYSTORE*，传此项会被拒绝")
+                    help="兼容旧入口：Windows 等效 --signature-mode production；"
+                         "Android 传此项会被拒绝")
+    ap.add_argument("--signature-mode", choices=("test", "production", "unsigned"),
+                    default=None, help="Windows：Setup 签名模式")
+    ap.add_argument("--setup-signature-check", choices=("verify", "skip"),
+                    default=None, help="Windows：提权续跑时校验或跳过 Setup Authenticode")
     ap.add_argument("--cert-thumbprint", default=None,
                     help="Windows：签名证书指纹（转发 pack "
                          "--cert-thumbprint；缺省时 pack 按 env/默认口径）")
@@ -338,7 +342,9 @@ def _main_impl(argv: list[str]) -> int:
             raise die("用户从进度窗取消发布")
         ui_step(f"打包档位 {tier}")
         plan.run_pack(tier, modes, out_dir, what_if=args.dry_run,
-                      sign=args.sign, cert_thumbprint=args.cert_thumbprint)
+                      sign=args.sign, cert_thumbprint=args.cert_thumbprint,
+                      signature_mode=args.signature_mode,
+                      setup_signature_check=args.setup_signature_check)
         # 产物名由各平台命名真相源给：编排层不猜名字
         tier_outputs[tier] = plan.expected_artifacts(tier, modes, out_dir, ver)
 

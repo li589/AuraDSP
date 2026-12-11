@@ -127,6 +127,67 @@ void main() {
     expect(listed == slotPlugin, isTrue, reason: '列表条目与插槽条目必须相等（列表才显示已挂载）');
   });
 
+  test('同包两槽挂不同条目：展开其中一个不得改写另一个槽的归属', () {
+    final manager = PluginManager();
+    const path = r'D:\plugins\lsp-plugins-clap-win.clap';
+    final entries = expandedEntries(path, 3);
+    manager.onPluginScanned(1, jsonEncode([quickEntry(path)]));
+
+    for (var slot = 0; slot < 2; slot++) {
+      final status = PluginHostStatus.fromJson({
+        'hasActive': true,
+        'plugin': entries[slot],
+      });
+      manager.onPluginSlotStatus(slot, jsonEncode(status.toJson()), 3);
+    }
+    expect(manager.getSlotPlugin(0)!.id, entries[0]['id']);
+    expect(manager.getSlotPlugin(1)!.id, entries[1]['id']);
+
+    // 预检/展开槽 0 时只带本次实际加载的 loadedId。
+    manager.onPluginProbeExpanded(
+      path,
+      entries,
+      loadedId: entries[0]['id'] as String,
+    );
+
+    expect(manager.getSlotPlugin(0)!.id, entries[0]['id']);
+    expect(
+      manager.getSlotPlugin(1)!.id,
+      entries[1]['id'],
+      reason:
+          '只按 path 匹配会把同包另一个槽也改写成 entries[0]，'
+          '导致持久化/恢复时加载错插件',
+    );
+  });
+
+  test('预检崩溃提示指向真实的二次点击强制重试，而不是不存在的设置页', () {
+    final commands = <Map<String, dynamic>>[];
+    final manager = PluginManager(commandSender: commands.add);
+    const path = r'D:\plugins\crash.clap';
+    const id = 'plugin-a';
+    manager.onPluginProbeCrashed(path, id, 'host-crashed', -1);
+    final meta = PluginMetadata.fromJson({
+      'id': id,
+      'name': 'Crash Plugin',
+      'format': 'CLAP',
+      'path': path,
+      'is64Bit': true,
+    });
+    commands.clear();
+
+    manager.loadPlugin(meta, slot: 0);
+    expect(manager.lastError, contains('再次点击「载入」'));
+    expect(manager.lastError, isNot(contains('设置')));
+    expect(commands.where((c) => c['cmd'] == 'pluginSlotLoad'), isEmpty);
+
+    // 同一插件第二次点击即强制尝试：这就是文案所指的真实出口。
+    manager.loadPlugin(meta, slot: 0);
+    final loads = commands.where((c) => c['cmd'] == 'pluginSlotLoad').toList();
+    expect(loads, hasLength(1));
+    expect(loads.single['path'], path);
+    expect(loads.single['id'], id);
+  });
+
   test('重复的展开事件是幂等的（每次挂载都会预检一次）', () {
     final manager = PluginManager();
     const path = r'D:\plugins\lsp-plugins-clap-win.clap';

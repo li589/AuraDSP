@@ -34,7 +34,7 @@ from .installer_build import build_staging
 from .modes import MODE_FUNCS
 from .payload import complete_payload_tree
 from .setup_image import verify as verify_setup
-from .signing import sign_file
+from .signing import resolve_signature_mode, sign_file
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -66,7 +66,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--version")
     ap.add_argument("--out", type=Path, default=DIST_DIR)
     ap.add_argument("--zip-level", type=int, default=6)
-    ap.add_argument("--sign", action="store_true")
+    ap.add_argument("--sign", action="store_true",
+                    help="兼容旧入口，等效 --signature-mode production")
+    ap.add_argument("--signature-mode", choices=("test", "production", "unsigned"),
+                    default=None, help="产物签名模式（默认 unsigned）")
+    ap.add_argument("--setup-signature-check", choices=("verify", "skip"),
+                    default=None, help="Setup 提权续跑时是否校验 Authenticode")
     ap.add_argument("--signtool", default="signtool.exe")
     ap.add_argument("--cert-thumbprint")
     ap.add_argument("--sha256sums", action="store_true")

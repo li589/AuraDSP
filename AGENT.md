@@ -5,7 +5,7 @@
 > 只是 Claude Code 的入口指针——两处都不再维护自有内容，智能体在本仓
 > 的一切自有规矩、教训与速查都以本文件为准、都只往本文件写。
 > 本文档专为 AI 编码智能体（Antigravity、Codex、Cursor、Claude、AutoDev 等）编写，旨在帮助智能体秒级熟悉项目全貌、架构铁律、目录规范与工作流。
-> **最近对齐**：**2026-11-04**（**插件扫描归属重构 + 崩溃隔离**：扫描不再整轮委托宿主——快扫本地、深扫按候选位数借「能加载它的那个宿主」做：64 位→懒启动 `plugin_host_x64`（可仅扫描用途）、32 位→`plugin_host_x86` 位桥，`AURA_PLUGIN_DEEP_SCAN=inproc` 回退引擎内深扫；协议 v4→v5，`Op::QueryMetadata` 一次返回 count + N × RemotePluginInfo（VST3 一包多插件完整返回），宿主改 `driver->queryMetadata` 直出；32 位条目 `isCompatible`/文案按位桥可用性判定，不再写死「请装 64 位版本」；宿主深扫加 SEH 兜底，AV 只废单候选不丢整轮；进程内/外扫描结果一致，VST2 冒烟 81 断言双模式全绿 → docs/20-执行/插件扫描归属重构与崩溃隔离-2026-11-04.md）；**2026-11-03**（**Windows VST2 64/32 位适配落地**：收编 Xaymar 净室 `vst.h`（BSD-3-Clause）到 `vendor/plugin-api/vst2/`，退役仓库内非净室 LSP 三头；新增 `VST2` 格式驱动/实例/元数据；64 位走进程内、32 位走 `plugin_host_x86` 位桥；32 位深扫新增 IPC `Op::QueryMetadata` 由桥宿主代查真实元数据；VST2 编辑器 `effEditIdle` 30ms 心跳、`AUR2`/`.fxp` 预设；自建探针 + `smoke_plugin_vst2.py` 77 项断言 × 进程内/外双路径全绿（142 项冒烟）。**安全策略**：64 位 VST2 进程内扫描只做 PE 快扫，绝不在引擎进程 `LoadLibrary` 未知厂商 VST2（实测 Blue Cat/FabFilter 深扫 AV 崩溃），真实元数据由加载路补齐 → [ADR-013](docs/adr/ADR-013-vst2-support-and-clean-room-header.md)、[实施计划](docs/20-执行/VST2插件适配实施计划-2026-11-03.md)）；**2026-11-02**（**Windows 32位位桥与双宿主实装全链跑通**：已完成 `plugin_host_x64.exe` 与 32 位位桥 `plugin_host_x86.exe` 编译分发与门禁落地；跨架构统一 VizFrame 守护 `1600 || 1596` 杜绝 ABI 静默漂移；攻克 32 位 VST3 `InitDll()`/`ExitDll()` 规范生命周期与模块初始化机制，真实 32 位 VST3 与 CLAP 插件加载、元数据解析与跨位数无锁环实时音频处理全链跑通；`smoke_win32_plugin_host.py` 19 项全绿通过；UI 插件搜索框已展长填满；**插件双宿主架构定案**：原 uradsp_plugin_host 明确重命名为 plugin_host_x64 并规划 32 位位桥宿主 plugin_host_x86，扩展名随平台自适应；Win 平台支持 VST3/CLAP/VST2，明确排除 AU 并在 UI 隐藏，LV2 暂缓；UI 插件列表搜索条自动展长占满、分类按钮紧凑靠右无空位 → docs/10-架构/插件双宿主架构与跨格式扩展方案-2026-11-02.md；**高危并发遗留对账**：L-01/02/03 早已于 10-31 晚由 ADR-011+P-047/P-048 彻底闭环，当前仅在册遗留为 L-04 混响参数平滑）；**2026-11-01**（**Linux 适配方案已出稿**：三轴全面取证（引擎 C++ / APP / 构建测试门禁）→ `docs/10-架构/Linux适配方案-2026-11-01.md`；**同日 owner 裁定 Linux 三项产品语义**（D-5 追求功能对等 / D-6 PulseAudio simple API 优先 / D-7 首期只做插件消费者并隐藏 Linux 插件目录 UI）→ [ADR-012](docs/adr/ADR-012-linux-platform-rulings-and-branch-policy.md)；**分支策略：`feature/linux → dev → main`**（单向；Linux 代码全在 `feature/linux`，验证通过后合 dev，**dev 决定是否合 main**）；台账：销账 13 项 / 仍在册 4 项 / 待裁定 1 项（仅 D-4））；2026-10-31（D-1 裁定：限幅器是内置信号链最后一道门，ADR-010 + 门禁 `smoke_limiter_final_gate.py`；D-2 `assets` 大二进制已闭环——`filter-repo` 重写全部历史并 force-push，本地 `.git` 203.6MB → 50.6MB，分支/标签历史中 `.irs`/`.vdc` 条目为 0，回归门禁 `tools/bin/assets_untracked_scan.py`；D-3 dev→main 已合并（PR #15））；2026-10-28（复核 Freeverb 退役、链页 20 级、VizFrame 1600B（ABI v2）；2026-10-19 已同步引擎尖端 Phase 1~3、多声道 Phase 1~3、空间音效 L1 + Phase A/B1/B2a/B2b/B2c/B3a/B3b/B3c（头跟踪/仰角/mix/OpenTrack、6/8ch 双耳虚拟环绕、VM 8ch、本地多声道入引擎、ASIO 双线 2/4/6/8 档多声道传输、FDN、全通散射、镜像源早期反射）、VizFrame 536B/21 节点电平、`graph.effects` 21 项、VAIO 4.0/5.1/7.1 与四模式驱动实况、`.irs`/`.vdc` 跟踪实况）。
+> **最近对齐**：**2026-12-11**（**B13 根因定论 + SDK 目录重整 + 文档链接门禁纪律 + 插件门禁旁路就绪纪律**：B13 根因归口**上游 Flutter 引擎缺陷 flutter/flutter#191069**（Windows 版 flutter_tester 被工具以 `--enable-dart-profiling` 启动 → Dart VM 采样分析器与 lazy deopt 竞态 → 访问冲突 0xC0000005 → 进程静默死亡 → 工具在 Windows 上忽略其退出码 → package:test 把仍 active 的用例统一判 `did not complete`）；已用**开发机 SDK 补丁** `tools/bin/patch_flutter_tester_profiler.py` 消除暴露（实测崩溃率 8/42 → 0/80），A5 升 3.50.3 后退役；门禁 `tools/bin/run_dart_tests.py` 增上游崩溃自动归因 + `--self-check` 离线自检；**Flutter SDK 目录重整**：旧 `C:\FreeRulesPrograms\BasicToolkits\flutter` → `BasicToolkits\Flutter\flutter-3.47.9`，3.50.3 并存 `Flutter\flutter-3.50.3`，用户 PATH 与仓内引用同步；**`check_doc_links.py` 不进 CI**（owner 裁定），但**大量文档/报告更新后必须手跑**）；**2026-11-04**（**插件扫描归属重构 + 崩溃隔离**：扫描不再整轮委托宿主——快扫本地、深扫按候选位数借「能加载它的那个宿主」做：64 位→懒启动 `plugin_host_x64`（可仅扫描用途）、32 位→`plugin_host_x86` 位桥，`AURA_PLUGIN_DEEP_SCAN=inproc` 回退引擎内深扫；协议 v4→v5，`Op::QueryMetadata` 一次返回 count + N × RemotePluginInfo（VST3 一包多插件完整返回），宿主改 `driver->queryMetadata` 直出；32 位条目 `isCompatible`/文案按位桥可用性判定，不再写死「请装 64 位版本」；宿主深扫加 SEH 兜底，AV 只废单候选不丢整轮；进程内/外扫描结果一致，VST2 冒烟 81 断言双模式全绿 → docs/20-执行/插件扫描归属重构与崩溃隔离-2026-11-04.md）；**2026-11-03**（**Windows VST2 64/32 位适配落地**：收编 Xaymar 净室 `vst.h`（BSD-3-Clause）到 `vendor/plugin-api/vst2/`，退役仓库内非净室 LSP 三头；新增 `VST2` 格式驱动/实例/元数据；64 位走进程内、32 位走 `plugin_host_x86` 位桥；32 位深扫新增 IPC `Op::QueryMetadata` 由桥宿主代查真实元数据；VST2 编辑器 `effEditIdle` 30ms 心跳、`AUR2`/`.fxp` 预设；自建探针 + `smoke_plugin_vst2.py` 77 项断言 × 进程内/外双路径全绿（142 项冒烟）。**安全策略**：64 位 VST2 进程内扫描只做 PE 快扫，绝不在引擎进程 `LoadLibrary` 未知厂商 VST2（实测 Blue Cat/FabFilter 深扫 AV 崩溃），真实元数据由加载路补齐 → [ADR-013](docs/adr/ADR-013-vst2-support-and-clean-room-header.md)、[实施计划](docs/20-执行/VST2插件适配实施计划-2026-11-03.md)）；**2026-11-02**（**Windows 32位位桥与双宿主实装全链跑通**：已完成 `plugin_host_x64.exe` 与 32 位位桥 `plugin_host_x86.exe` 编译分发与门禁落地；跨架构统一 VizFrame 守护 `1600 || 1596` 杜绝 ABI 静默漂移；攻克 32 位 VST3 `InitDll()`/`ExitDll()` 规范生命周期与模块初始化机制，真实 32 位 VST3 与 CLAP 插件加载、元数据解析与跨位数无锁环实时音频处理全链跑通；`smoke_win32_plugin_host.py` 19 项全绿通过；UI 插件搜索框已展长填满；**插件双宿主架构定案**：原 uradsp_plugin_host 明确重命名为 plugin_host_x64 并规划 32 位位桥宿主 plugin_host_x86，扩展名随平台自适应；Win 平台支持 VST3/CLAP/VST2，明确排除 AU 并在 UI 隐藏，LV2 暂缓；UI 插件列表搜索条自动展长占满、分类按钮紧凑靠右无空位 → docs/10-架构/插件双宿主架构与跨格式扩展方案-2026-11-02.md；**高危并发遗留对账**：L-01/02/03 早已于 10-31 晚由 ADR-011+P-047/P-048 彻底闭环，当前仅在册遗留为 L-04 混响参数平滑）；**2026-11-01**（**Linux 适配方案已出稿**：三轴全面取证（引擎 C++ / APP / 构建测试门禁）→ `docs/10-架构/Linux适配方案-2026-11-01.md`；**同日 owner 裁定 Linux 三项产品语义**（D-5 追求功能对等 / D-6 PulseAudio simple API 优先 / D-7 首期只做插件消费者并隐藏 Linux 插件目录 UI）→ [ADR-012](docs/adr/ADR-012-linux-platform-rulings-and-branch-policy.md)；**分支策略：`feature/linux → dev → main`**（单向；Linux 代码全在 `feature/linux`，验证通过后合 dev，**dev 决定是否合 main**）；台账：销账 13 项 / 仍在册 4 项 / 待裁定 1 项（仅 D-4））；2026-10-31（D-1 裁定：限幅器是内置信号链最后一道门，ADR-010 + 门禁 `smoke_limiter_final_gate.py`；D-2 `assets` 大二进制已闭环——`filter-repo` 重写全部历史并 force-push，本地 `.git` 203.6MB → 50.6MB，分支/标签历史中 `.irs`/`.vdc` 条目为 0，回归门禁 `tools/bin/assets_untracked_scan.py`；D-3 dev→main 已合并（PR #15））；2026-10-28（复核 Freeverb 退役、链页 20 级、VizFrame 1600B（ABI v2）；2026-10-19 已同步引擎尖端 Phase 1~3、多声道 Phase 1~3、空间音效 L1 + Phase A/B1/B2a/B2b/B2c/B3a/B3b/B3c（头跟踪/仰角/mix/OpenTrack、6/8ch 双耳虚拟环绕、VM 8ch、本地多声道入引擎、ASIO 双线 2/4/6/8 档多声道传输、FDN、全通散射、镜像源早期反射）、VizFrame 536B/21 节点电平、`graph.effects` 21 项、VAIO 4.0/5.1/7.1 与四模式驱动实况、`.irs`/`.vdc` 跟踪实况）。
 
 ---
 
@@ -22,7 +22,7 @@
 | **Windows 驱动套件** | `core/desktop/windows-drivers/` | Windows SDK（用户态）+ WDK（内核态，待） | 与 `engine/` 彻底解耦的传输/格式层：`02_voicemeeter_client/`（VM 回调泵）、`03_system_apo/`（自研 APO `AuraApo.dll` + Configurator/selftest/tone_play/诊断探针）、`bridge/`（无编号 FFI 桥：`common/PluginBridge.h` + `vm_bridge/` VB 桥 + `asio_bridge/` ASIO 桥 + `vaio_bridge/` VAIO 桥）。规则与现状见该目录 README |
 | **第三方源码** | `vendor/` | C / C++ | **只读**：仅剩 `plugin-api/{clap,steinberg}`（行业接口标准）。原 `libjamesdsp/` 已于 2026-10-16 收编至 `engine/legacy/`（见下「核心引擎」行与 `engine/legacy/PATCHES.md`）；补丁仍须 `[PATCHED-AuraDSP P-xxx]` 标注并登记 `engine/legacy/PATCHES.md` |
 | **运行资源** | `assets/` | IR / VDC / EEL | **P3b 后由 `resource/` 改名**：`convolver/`、`ddc/`、`liveprog/` + `manifest.json`。本地约 242.9MB（2501 文件）；`.irs`/`.vdc` **已彻底不在 git 中**（D-2，2026-10-31 夜：`filter-repo` 重写全部历史 + force-push，本地 `.git` 203.6MB → 50.6MB；重写前为 2443 个 / 241.6MB），走 release 附件（资源包现由 Release v0.5.0 挂 5 个资源包承载；独立版本线 `resources-v*` 首版 0.0.1 就绪后迁移，见 `installer/docs/01` §2.4，`dist/AuraDSP-Windows-x64.zip` 内嵌 `resources/`）；`manifest.json` + `README.md` 仍在版本控制内作台账；门禁 `tools/bin/assets_untracked_scan.py` 常驻守卫，**不得 `git add -f`** |
-| **应用前端** | `app/auradsp_app/` | Flutter 3.47.7+, Dart FFI | 现代暗黑精致音频工作站 UI；6 页导航体系（主页/效果/脚本/插件/处理链/可视化）；高频可视化与状态隔离 |
+| **应用前端** | `app/auradsp_app/` | Flutter 3.47.9+, Dart FFI | 现代暗黑精致音频工作站 UI；6 页导航体系（主页/效果/脚本/插件/处理链/可视化）；高频可视化与状态隔离 |
 | **无锁桥接** | `engine/auradsp_engine.h/.cpp` | SPSC 无锁环形缓冲区 | 引擎以 30fps 向 UI 单向推送 1600 字节定长 `VizFrame`（ABI v2；前 536B 与 v1 兼容；含 32 带输出频谱 + 32 带 EQ 输入频谱、总峰值及 21 节点 per-stage 电平/GR 槽位及 per-channel 电平；`sizeof == 1600` 断言守护 ABI，改动须同步全部 ctypes 镜像） |
 | **参考源码** | `source/` | C/C++/Java/Kotlin | 第三方参考代码库（只读，严禁嵌套 `.git`，严禁在此写代码） |
 
@@ -75,6 +75,23 @@
    - **状态先行保障**：在拖动任何滑块前，**必须先检测并确保卡片主开关处于打开激活状态**；开关关闭时滑块处于 disabled 状态，任何点击拖拽均为无效操作！
    - **像素级几何命中**：通过窗口矩形归一化与实际组件像素推导 Thumb 圆心位置，严禁盲目写死假坐标。
    - **视觉差分闭环断言**：每步操作前后必须比对截图区域像素差异（`assert_images_differ`），确保动作真正生效，杜绝假测试。
+4. **文档链接门禁 `tools/bin/check_doc_links.py`（owner 裁定 2026-12-11）**：
+   - **不进 CI**：链接检查依赖仓内文档树与本地路径约定，CI 环境不具备同等条件，硬接只会制造假红；**不得**再当作待定事项反复重议。
+   - **但必须手跑**：凡**大量文档 / 报告更新**（批量改写、增删章节、跨文档引用调整、路径搬迁）之后，**必须**执行 `python tools/bin/check_doc_links.py` 复核链接可达（活文档须 0 missing）；未跑不得声称该轮文档工作已完成。
+   - 现行口径与豁免清单见 `docs/README.md` §5.6，脚本自身范围与规则见脚本头注。
+5. **插件门禁解旁路必须等就绪（2026-12-11 owner 裁定：逐个实证后修并写进铁律）**：
+   - **事实**：`auradsp_plugin_slot_set_bypass(h, slot, 0)` 是**异步发布**——它只置 `bypassReady=false`
+     并唤醒控制线程 worker；真正的 `instance->setBypass()` 与 `bypassReady=true` 都在 worker 里做
+     （`engine/plugins/driver/plugin_host_manager.cpp:1375`、`:1531–1559`）。就绪前 `isBypassedSlot()`
+     恒返回 true（`:530–545`），`processSlot` 走直通早退且**不递增 `processCalls`**（`:790–808`）。
+     `status["bypassed"]` 字段就是这个判据（`:600`）。
+   - **纪律**：凡「解旁路后断言处理 / 延迟 / 电平 / `processCalls`」的门禁，**必须**先**有界轮询**
+     `status["bypassed"] == false` 再断言；超时（建议上限 2s）仍未就绪 → **判红**，不得无限等、
+     也不得用固定 `sleep` 冒充就绪。
+   - **依据与非空性**：C++ 侧同样先等——`engine/plugins/tests/plugin_chain_consistency.cpp:19`
+     的 `WaitBypassSettled()`（500ms 轮询）；`smoke_plugin_bypass_lifecycle.py` 用 `SETTLE_MS`。
+     反例：`smoke_plugin_chain_stages.py` 曾漏等，实测 **~2/13 假红**（跑 3 个微秒级块即断言，
+     而 worker 需约 2ms 发布）；补等待后 **20/20 全绿**，且「不解旁路必须判红」的负向对照成立。
 
 ### 3.5 UI 设计系统与跨端交互铁律（详见 `.ai/rules/ui_design_spec.md`）
 1. **统一问号徽标（`InfoBadge` 强制铁律）**：
@@ -180,6 +197,9 @@ python tools/bin/dist_manifest.py --check
 # 4d. 设计令牌：改 app/auradsp_app/design/tokens/aura.tokens.json 后重生成（tokens.g.dart 勿手改）
 python tools/gen_theme.py            # --check 只校验不写盘
 python tools/l10n_cjk_scan.py        # 硬编码中文扫描；--baseline 降基线（棘轮）
+
+# 4e. 文档相对链接检查（**不进 CI**：大量文档/报告更新后必须手跑）
+python tools/bin/check_doc_links.py
 
 # 5. 受限网络或 API 推送代码到远端
 python tools/bin/push_via_api.py main

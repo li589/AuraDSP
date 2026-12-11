@@ -201,12 +201,13 @@ void AuraAsioDriver::FinishEngineSetup() {
     if (!paramsSnapshot.empty()) {
         m_engineLoader.ApplyParamsString(m_engine, paramsSnapshot.c_str());
     }
-    // 参数串中的 count/mode 只决定请求，不在控制侧发布 active 宿主宽度。
-    const int fromParams =
-        ParseParamInt(paramsSnapshot, "channels.count", 0);
-    const int channels = fromParams > 0
-                             ? ClampEngineChannels(fromParams)
-                             : ClampEngineChannels((int)m_channels);
+    // [修复 2026-12-11 ASIO BR/BL] 引擎宽度必须以驱动档位 m_channels 为权威
+    // （=泵采集/分发用的 ch）。参数串 channels.count 若与 m_channels 分叉（如
+    // 运行的 App 当前 UI 档位与 DAW 协商档位不一致），旧实现会让引擎宽度跟随
+    // 参数串、把 8 声道流请求成 4 声道引擎——8 声道流被按 4 声道处理，BR/BL
+    // 丢失（user 实测"首次 BR/BL 不亮、重启 REAPER 恢复"）。宽度变更应由
+    // registry（→m_channels）驱动，不由参数串单方覆盖。
+    const int channels = ClampEngineChannels((int)m_channels);
     const int mode = ParseParamInt(paramsSnapshot, "channels.mode", 0) != 0
                          ? 1
                          : 0;
@@ -681,10 +682,12 @@ void AuraAsioDriver::PullParamsFromBlock() {
         std::lock_guard<std::mutex> lock(m_paramStringMutex);
         m_pendingParamString = snapshot;
     }
-    // W6：参数串是引擎请求宽度的权威；串里没有时跟流宽。这里只归一化
-    // 并请求完整几何，m_engineCh/m_channelMode 仍由 pump 的 active 快照发布。
-    const int requestedChannels = ClampEngineChannels(
-        ParseParamInt(snapshot, "channels.count", (int)m_channels));
+    // [修复 2026-12-11 ASIO BR/BL] 引擎宽度恒按驱动档位 m_channels，不被参数串
+    // channels.count 分叉覆盖。旧实现取参数串 count，运行中的 App 若写与 DAW
+    // 协商档位不一致的 count（如 App UI=4、DAW=8），会把引擎拉成 4 声道，8 声道
+    // 流被按 4 声道处理、BR/BL 丢失（user 实测"首次不亮、重启 REAPER 恢复"）。
+    // 宽度变更由 registry（→m_channels）驱动；mode 仍可由参数串控制。
+    const int requestedChannels = ClampEngineChannels((int)m_channels);
     const int requestedMode =
         ParseParamInt(snapshot, "channels.mode", 0) != 0 ? 1 : 0;
     // W7：端点序号变化即请求重开汇（reserved1[0]，旧 App 恒 0 不触发）。

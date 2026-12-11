@@ -136,7 +136,13 @@ class WindowsPlan:
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
-                 cert_thumbprint: str | None = None) -> None:
+                 cert_thumbprint: str | None = None,
+                 signature_mode: str | None = None,
+                 setup_signature_check: str | None = None) -> None:
+        if "setup" in modes and (signature_mode == "unsigned" or
+                                 setup_signature_check == "skip"):
+            raise die("发布编排拒绝 unsigned/skip Setup 策略；"
+                      "仅允许本地直接调用 pack.py 生成测试包")
         # INS-12（2026-11-30 增量审查）：未签名测试后门不得经发布
         # 编排进入发行 Setup。env 会被 pack 子进程逐层继承，构建机
         # 环境残留时旧行为只警告一行就把引导壳验签编成恒真，且
@@ -158,6 +164,10 @@ class WindowsPlan:
         # 隐式传递，编排日志里无迹可循、漏配无提示）。
         if sign:
             cmd.append("--sign")
+        if signature_mode:
+            cmd += ["--signature-mode", signature_mode]
+        if setup_signature_check:
+            cmd += ["--setup-signature-check", setup_signature_check]
         if cert_thumbprint:
             cmd += ["--cert-thumbprint", cert_thumbprint]
         if what_if:

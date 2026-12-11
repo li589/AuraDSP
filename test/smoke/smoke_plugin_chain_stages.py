@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll")
@@ -38,6 +39,8 @@ lib.auradsp_plugin_slot_get_status.argtypes = [ctypes.c_void_p, ctypes.c_int32,
 
 BLOCK = 512
 STAGES = 5
+# 解旁路是异步发布（见下方等待段注释）；上限给足但不无限等。
+BYPASS_SETTLE_TIMEOUT_S = 2.0
 h = lib.auradsp_create(48000.0, BLOCK)
 if not h:
     print("[FAIL] auradsp_create")
@@ -51,6 +54,30 @@ try:
     assert lib.auradsp_plugin_slot_set_bypass(h, 0, 0) == 1
 
     buf = ctypes.create_string_buffer(4096)
+
+    # 解旁路是**异步发布**：setBypassSlot 只置 bypassReady=false 并唤醒控制线程
+    # worker（plugin_host_manager.cpp:1375），真正的 instance->setBypass() 与
+    # bypassReady=true 都在 worker 里做（:1531-1559）。就绪前 isBypassedSlot()
+    # 恒返回 true（:530-545），processSlot 走直通早退、**不递增 processCalls**
+    # （:790-808）；status["bypassed"] 正是该判据（:600）。
+    # 故「解旁路后立刻跑几块就断言处理」会整批直通（实测约 2/13）——那不是
+    # 产品缺陷，是断言早于控制线程发布。C++ 侧同样先等就绪：
+    # engine/plugins/tests/plugin_chain_consistency.cpp 的 WaitBypassSettled()。
+    # 等待有界：超时仍未就绪 → 判红（不允许无限等，也不放宽判定）。
+    settle_deadline = time.time() + BYPASS_SETTLE_TIMEOUT_S
+    settled = False
+    while time.time() < settle_deadline:
+        n = lib.auradsp_plugin_slot_get_status(h, 0, buf, len(buf))
+        st = json.loads(buf.value[:n].decode("utf-8"))
+        if not st["bypassed"]:
+            settled = True
+            break
+        time.sleep(0.002)
+    if not settled:
+        print(f"[FAIL] bypass never settled within {BYPASS_SETTLE_TIMEOUT_S}s "
+              f"(status still bypassed; control worker did not publish bypassReady)")
+        sys.exit(1)
+
     previous_calls = 0
     for stage in range(STAGES):
         if lib.auradsp_plugin_slot_set_insert_stage(h, 0, stage) != 1:

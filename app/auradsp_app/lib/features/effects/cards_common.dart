@@ -46,54 +46,45 @@ class ParamSlider extends StatelessWidget {
     final val = model.getParam(param);
     final isEn = enabled ?? model.isSectionEnabled(param.section);
     DebugTrace.instance.registerControl(param.id, kind: 'slider');
-    // ValueKey 供生成式 UI 测试按参数 id 定位（文案可改、id 不变）。
+    // ValueKey 挂在真正的 Slider 上：录制 id、几何矩形与生成测试的
+    // find.byKey/expectRelRect 必须指向同一个 RenderBox。
     // 见 docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md §6.4
-    return KeyedSubtree(
-      key: ValueKey('param.${param.id}'),
-      child: ValueSlider(
-        label: customLabel ?? param.key,
-        infoMessage: infoMessage,
-        value: val,
-        defaultValue: param.defaultValue,
-        min: customMin ?? param.min,
-        max: customMax ?? param.max,
-        unit: customUnit ?? param.unit,
-        enabled: isEn,
-        format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
-        overridden: overridden,
-        overriddenNote: overriddenNote,
-        onResetToDefault:
-            onResetToDefault ?? () => model.setParam(param, param.defaultValue),
-        onChanged: (v) {
-          // 录制几何：UI 测试要靠它还原「滑块在屏幕上的位置」与「从哪拖的」。
-          DebugTrace.instance.controlHit(
-            'param.${param.id}',
-            context: context,
-            widget: 'slider',
-            section: param.section,
-            label: customLabel ?? param.key,
-            value: v,
-          );
-          DebugTrace.instance.uiControl(
-            param.id,
-            v,
-            widget: 'slider',
-            section: param.section,
-          );
-          model.setParam(param, v);
-          onChanged?.call(v);
-        },
-        onChangedEnd: (v) {
-          DebugTrace.instance.uiControl(
-            param.id,
-            v,
-            widget: 'slider.end',
-            section: param.section,
-          );
-          model.setParam(param, v);
-          onChangedEnd?.call(v);
-        },
-      ),
+    return ValueSlider(
+      controlId: 'param.${param.id}',
+      controlSection: param.section,
+      label: customLabel ?? param.key,
+      infoMessage: infoMessage,
+      value: val,
+      defaultValue: param.defaultValue,
+      min: customMin ?? param.min,
+      max: customMax ?? param.max,
+      unit: customUnit ?? param.unit,
+      enabled: isEn,
+      format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
+      overridden: overridden,
+      overriddenNote: overriddenNote,
+      onResetToDefault:
+          onResetToDefault ?? () => model.setParam(param, param.defaultValue),
+      onChanged: (v) {
+        DebugTrace.instance.uiControl(
+          param.id,
+          v,
+          widget: 'slider',
+          section: param.section,
+        );
+        model.setParam(param, v);
+        onChanged?.call(v);
+      },
+      onChangedEnd: (v) {
+        DebugTrace.instance.uiControl(
+          param.id,
+          v,
+          widget: 'slider.end',
+          section: param.section,
+        );
+        model.setParam(param, v);
+        onChangedEnd?.call(v);
+      },
     );
   }
 }
@@ -185,32 +176,36 @@ class ParamChoiceChips extends StatelessWidget {
       spacing: AuraSpace.sm,
       runSpacing: AuraSpace.xs,
       children: List.generate(opts.length, (idx) {
-        return AuraChoiceChip(
-          // 与 controlHit 的 id 同源，生成器才能按录制里的 id 定位。
-          key: ValueKey('${param.id}#$idx'),
-          label: opts[idx],
-          selected: cur == idx,
-          onTap: isEn
-              ? () {
-                  // 选项 chip 的 id 带序号：同一个参数的多个选项要能分别定位。
-                  DebugTrace.instance.controlHit(
-                    '${param.id}#$idx',
-                    context: context,
-                    widget: 'choice',
-                    section: param.section,
-                    label: opts[idx],
-                    value: idx,
-                  );
-                  DebugTrace.instance.uiControl(
-                    param.id,
-                    idx,
-                    widget: 'choice',
-                    section: param.section,
-                  );
-                  model.setParam(param, idx);
-                  onChanged?.call(idx);
-                }
-              : null,
+        return Builder(
+          builder: (chipContext) => AuraChoiceChip(
+            // 与 controlHit 的 id 同源，生成器才能按录制里的 id 定位。
+            key: ValueKey('${param.id}#$idx'),
+            label: opts[idx],
+            selected: cur == idx,
+            onTap: isEn
+                ? () {
+                    // 选项 chip 的 id 带序号：同一个参数的多个选项要能分别定位。
+                    // context 用 chip 内层 Builder 的，而不是整个选项 Wrap，
+                    // 否则每个选项录到的都是同一整块 Wrap 的矩形。
+                    DebugTrace.instance.controlHit(
+                      '${param.id}#$idx',
+                      context: chipContext,
+                      widget: 'choice',
+                      section: param.section,
+                      label: opts[idx],
+                      value: idx,
+                    );
+                    DebugTrace.instance.uiControl(
+                      param.id,
+                      idx,
+                      widget: 'choice',
+                      section: param.section,
+                    );
+                    model.setParam(param, idx);
+                    onChanged?.call(idx);
+                  }
+                : null,
+          ),
         );
       }),
     );
@@ -356,29 +351,31 @@ class ParamLabeledChoiceRow extends StatelessWidget {
       optionLabels: labels,
       options: [
         for (var i = 0; i < labels.length; i++)
-          AuraChoiceChip(
-            key: ValueKey('${param.id}#$i'),
-            label: labels[i],
-            selected: cur == i,
-            onTap: isEn
-                ? () {
-                    DebugTrace.instance.controlHit(
-                      '${param.id}#$i',
-                      context: context,
-                      widget: 'labeledChoice',
-                      section: param.section,
-                      label: labels[i],
-                      value: i,
-                    );
-                    DebugTrace.instance.uiControl(
-                      param.id,
-                      i,
-                      widget: 'choice',
-                      section: param.section,
-                    );
-                    model.setParam(param, i);
-                  }
-                : null,
+          Builder(
+            builder: (chipContext) => AuraChoiceChip(
+              key: ValueKey('${param.id}#$i'),
+              label: labels[i],
+              selected: cur == i,
+              onTap: isEn
+                  ? () {
+                      DebugTrace.instance.controlHit(
+                        '${param.id}#$i',
+                        context: chipContext,
+                        widget: 'labeledChoice',
+                        section: param.section,
+                        label: labels[i],
+                        value: i,
+                      );
+                      DebugTrace.instance.uiControl(
+                        param.id,
+                        i,
+                        widget: 'choice',
+                        section: param.section,
+                      );
+                      model.setParam(param, i);
+                    }
+                  : null,
+            ),
           ),
       ],
     );
@@ -408,32 +405,23 @@ class ParamAutoGainRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isEn = enabled ?? model.isSectionEnabled(param.section);
     DebugTrace.instance.registerControl(param.id, kind: 'autogain');
-    return KeyedSubtree(
-      key: ValueKey('param.${param.id}'),
-      child: _AutoGainRow(
-        label: label,
-        tooltip: tooltip,
-        value: model.getParam(param),
-        enabled: isEn,
-        onChanged: (v) {
-          DebugTrace.instance.controlHit(
-            'param.${param.id}',
-            context: context,
-            widget: 'autogain',
-            section: param.section,
-            label: label,
-            value: v,
-          );
-          DebugTrace.instance.uiControl(
-            param.id,
-            v,
-            widget: 'autogain',
-            section: param.section,
-          );
-          model.setParam(param, v);
-          onChanged?.call(v);
-        },
-      ),
+    return _AutoGainRow(
+      traceId: 'param.${param.id}',
+      traceSection: param.section,
+      label: label,
+      tooltip: tooltip,
+      value: model.getParam(param),
+      enabled: isEn,
+      onChanged: (v) {
+        DebugTrace.instance.uiControl(
+          param.id,
+          v,
+          widget: 'autogain',
+          section: param.section,
+        );
+        model.setParam(param, v);
+        onChanged?.call(v);
+      },
     );
   }
 }
@@ -472,6 +460,8 @@ class _AutoGainRow extends StatelessWidget {
   final String tooltip;
   final bool value;
   final bool enabled;
+  final String? traceId;
+  final String? traceSection;
   final ValueChanged<bool> onChanged;
 
   const _AutoGainRow({
@@ -479,6 +469,8 @@ class _AutoGainRow extends StatelessWidget {
     required this.tooltip,
     required this.value,
     required this.enabled,
+    this.traceId,
+    this.traceSection,
     required this.onChanged,
   });
 
@@ -507,7 +499,27 @@ class _AutoGainRow extends StatelessWidget {
                 ),
               ),
             ),
-            AuraSwitch(value: value, onChanged: enabled ? onChanged : null),
+            Builder(
+              builder: (switchContext) => AuraSwitch(
+                key: traceId == null ? null : ValueKey(traceId),
+                value: value,
+                onChanged: enabled
+                    ? (v) {
+                        // 手写 EQ/ArbMag/Reverb 行没有 param id；保留旧的
+                        // label 兜底，参数化路径则使用稳定 id。
+                        DebugTrace.instance.controlHit(
+                          traceId ?? 'autogain.$label',
+                          context: switchContext,
+                          widget: 'autogain',
+                          section: traceSection ?? 'effects',
+                          label: label,
+                          value: v,
+                        );
+                        onChanged(v);
+                      }
+                    : null,
+              ),
+            ),
           ],
         ),
       ),
