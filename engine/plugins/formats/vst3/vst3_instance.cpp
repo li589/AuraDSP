@@ -803,10 +803,26 @@ public:
         unload();
     }
 
+    // PLG-11: per-instance DLL-directory hold; setup/release pair once
+    // per instance regardless of repeated showEditor calls.
+    void acquireDllDirs(const std::string& path) {
+        if (m_dllDirsHeld) return;
+        setupPluginDllDirectories(path);
+        m_dllDirsPath = path;
+        m_dllDirsHeld = true;
+    }
+    void releaseDllDirs() {
+        if (!m_dllDirsHeld) return;
+        m_dllDirsHeld = false;
+        releasePluginDllDirectories(m_dllDirsPath);
+    }
+    bool m_dllDirsHeld = false;
+    std::string m_dllDirsPath;
+
     bool load(const std::string& path, const std::string& pluginId,
               const PluginMetadata* scanSeed = nullptr) override {
         unload();
-        setupPluginDllDirectories(path);
+        acquireDllDirs(path);
 
         m_meta = PluginMetadata{};
         /* 快扫种子是文件头启发式，不进加载路；深扫种子维持 B1「种子为准」。 */
@@ -1234,7 +1250,7 @@ public:
         // 放在 FreeLibrary 之后：目录只影响后续 LoadLibrary 解析，此时插件
         // 已卸载，不会再懒加载依赖。abandoned 路径在上面提前 return（隔离
         // 语义下不差这几个目录，且此刻动 Win32 状态无意义）。
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
         m_isLoaded = false;
     }
 
@@ -1849,7 +1865,7 @@ public:
     bool showEditor(const std::string& title = "") override {
         if (!m_isLoaded || !m_component) return false;
         m_editorTitle = title;
-        setupPluginDllDirectories(m_meta.path);
+        acquireDllDirs(m_meta.path);
         if (m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd && IsWindow(m_editorHwnd)) {
             ShowWindow(m_editorHwnd, SW_SHOW);
             // Z16：闪现置顶（SetForegroundWindow 跨进程常静默失败）。

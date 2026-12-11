@@ -18,37 +18,50 @@ void addExisting(std::vector<std::string>& paths, const std::string& path) {
     }
 }
 
-std::string envValue(const char* name) {
-    char buf[MAX_PATH * 2] = {0};
-    const DWORD n = GetEnvironmentVariableA(name, buf, static_cast<DWORD>(sizeof(buf)));
-    if (n == 0 || n >= sizeof(buf)) return {};
-    return std::string(buf, n);
+// PLG-54: wide APIs throughout; ANSI variants mangled non-ANSI paths
+// and silently truncated at MAX_PATH*2.
+std::string envValue(const wchar_t* name) {
+    DWORD need = GetEnvironmentVariableW(name, nullptr, 0);
+    if (need == 0) return {};
+    std::wstring buf(need, L'\0');
+    const DWORD n = GetEnvironmentVariableW(name, buf.data(), need);
+    if (n == 0 || n >= need) return {};
+    buf.resize(n);
+    return wideToUtf8(buf);
 }
 
-// VST2 传统安装位置由注册表登记（VSTPluginsPath）。分别读 HKCU / HKLM
-// 的 32 位与 64 位视图——老插件常把路径写进 WOW6432Node。
 std::string readVst2RegistryPath(HKEY root, REGSAM view) {
     HKEY key = nullptr;
-    if (RegOpenKeyExA(root, "SOFTWARE\\VST", 0, KEY_READ | view, &key) != ERROR_SUCCESS) {
+    if (RegOpenKeyExW(root, L"SOFTWARE\\VST", 0, KEY_READ | view, &key) != ERROR_SUCCESS) {
         return {};
     }
-    char buf[MAX_PATH * 2] = {0};
     DWORD type = 0;
-    DWORD size = static_cast<DWORD>(sizeof(buf));
-    const LONG rc = RegQueryValueExA(key, "VSTPluginsPath", nullptr, &type,
-                                     reinterpret_cast<LPBYTE>(buf), &size);
-    RegCloseKey(key);
-    if (rc != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size == 0) {
+    DWORD size = 0;
+    LONG rc = RegQueryValueExW(key, L"VSTPluginsPath", nullptr, &type,
+                               nullptr, &size);
+    if (rc != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) ||
+        size < sizeof(wchar_t)) {
+        RegCloseKey(key);
         return {};
     }
-    buf[sizeof(buf) - 1] = '\0';
+    std::wstring buf(size / sizeof(wchar_t), L'\0');
+    rc = RegQueryValueExW(key, L"VSTPluginsPath", nullptr, &type,
+                          reinterpret_cast<LPBYTE>(buf.data()), &size);
+    RegCloseKey(key);
+    if (rc != ERROR_SUCCESS) return {};
+    while (!buf.empty() && buf.back() == L'\0') buf.pop_back();
     if (type == REG_EXPAND_SZ) {
-        char expanded[MAX_PATH * 2] = {0};
-        if (ExpandEnvironmentStringsA(buf, expanded, static_cast<DWORD>(sizeof(expanded))) > 0) {
-            return std::string(expanded);
+        DWORD need = ExpandEnvironmentStringsW(buf.c_str(), nullptr, 0);
+        if (need > 0) {
+            std::wstring expanded(need, L'\0');
+            const DWORD n = ExpandEnvironmentStringsW(buf.c_str(), expanded.data(), need);
+            if (n > 0 && n <= need) {
+                expanded.resize(n - 1);
+                return wideToUtf8(expanded);
+            }
         }
     }
-    return std::string(buf);
+    return wideToUtf8(buf);
 }
 
 } // namespace
@@ -57,14 +70,14 @@ std::vector<std::string> defaultPluginSearchPaths() {
     std::vector<std::string> paths;
 
     // 1. %CommonProgramFiles%\VST3 / CLAP / VST2
-    const std::string commonPf = envValue("CommonProgramFiles");
+    const std::string commonPf = envValue(L"CommonProgramFiles");
     if (!commonPf.empty()) {
         addExisting(paths, commonPf + "\\VST3");
         addExisting(paths, commonPf + "\\CLAP");
         addExisting(paths, commonPf + "\\VST2");
     } else {
         // 路径兜底禁写死盘符（F1 反模式）：由 SystemDrive 派生。
-        const std::string sysDrive = envValue("SystemDrive");
+        const std::string sysDrive = envValue(L"SystemDrive");
         if (!sysDrive.empty()) {
             const std::string fallback = sysDrive + "\\Program Files\\Common Files";
             addExisting(paths, fallback + "\\VST3");
@@ -74,7 +87,7 @@ std::vector<std::string> defaultPluginSearchPaths() {
     }
 
     // 2. %LOCALAPPDATA%\Programs\Common\VST3 / CLAP / VST2
-    const std::string localApp = envValue("LOCALAPPDATA");
+    const std::string localApp = envValue(L"LOCALAPPDATA");
     if (!localApp.empty()) {
         addExisting(paths, localApp + "\\Programs\\Common\\VST3");
         addExisting(paths, localApp + "\\Programs\\Common\\CLAP");
@@ -82,9 +95,9 @@ std::vector<std::string> defaultPluginSearchPaths() {
     }
 
     // 3. VST2 传统目录：Program Files 与 Program Files (x86) 下的 VstPlugins
-    const std::string programFiles = envValue("ProgramFiles");
+    const std::string programFiles = envValue(L"ProgramFiles");
     if (!programFiles.empty()) addExisting(paths, programFiles + "\\VstPlugins");
-    const std::string programFilesX86 = envValue("ProgramFiles(x86)");
+    const std::string programFilesX86 = envValue(L"ProgramFiles(x86)");
     if (!programFilesX86.empty()) addExisting(paths, programFilesX86 + "\\VstPlugins");
 
     // 4. 注册表登记的 VST2 路径（HKCU/HKLM × 32/64 位视图）

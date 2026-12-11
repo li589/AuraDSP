@@ -224,8 +224,13 @@ bool queryVst3Metadata(const std::string& bundlePath,
                        const std::string& binaryPath,
                        std::vector<PluginMetadata>& outPlugins) {
     std::wstring wpath = utf8ToWide(binaryPath);
+    // PLG-11: probe loads the module too; register DLL dirs like load.
+    setupPluginDllDirectories(bundlePath);
     void* module = platform::module_open_utf8(binaryPath.c_str());
-    if (!module) return false;
+    if (!module) {
+        releasePluginDllDirectories(bundlePath);
+        return false;
+    }
 
     const size_t outStart = outPlugins.size();
     bool success = false;
@@ -275,6 +280,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
 #endif
                 if (!initOk) {
                     platform::module_close(module);
+                    releasePluginDllDirectories(bundlePath);
                     return false;
                 }
                 session->initialized = true;
@@ -317,6 +323,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
     }
     releaseHold();
     platform::module_close(module);
+    releasePluginDllDirectories(bundlePath);
     return success;
 }
 

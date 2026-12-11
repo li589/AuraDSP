@@ -273,6 +273,22 @@ public:
 
     ~Vst2Instance() override { unload(); }
 
+    // PLG-11: per-instance DLL-directory hold; setup/release pair once
+    // per instance regardless of repeated showEditor calls.
+    void acquireDllDirs(const std::string& path) {
+        if (m_dllDirsHeld) return;
+        setupPluginDllDirectories(path);
+        m_dllDirsPath = path;
+        m_dllDirsHeld = true;
+    }
+    void releaseDllDirs() {
+        if (!m_dllDirsHeld) return;
+        m_dllDirsHeld = false;
+        releasePluginDllDirectories(m_dllDirsPath);
+    }
+    bool m_dllDirsHeld = false;
+    std::string m_dllDirsPath;
+
     bool load(const std::string& path, const std::string& pluginId,
               const PluginMetadata* scanSeed = nullptr) override {
         unload();
@@ -296,26 +312,26 @@ public:
             return fail("VST2 file not found");
         }
 
-        setupPluginDllDirectories(path);
+        acquireDllDirs(path);
 
         const std::wstring wpath = utf8ToWide(path);
         const int hostBits = (sizeof(void*) == 8) ? 64 : 32;
         const int binBits = pluginBinaryBitness(wpath);
         m_meta.is64Bit = (binBits != 32);
         if (binBits != 0 && binBits != hostBits) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail(hostBits == 64
                             ? "32 位插件无法在 64 位宿主加载：请使用 32 位位桥宿主"
                             : "64 位插件无法在 32 位位桥宿主加载");
         }
         if (!peHasVst2Entry(wpath)) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Not a VST2 plugin (missing VSTPluginMain/main export)");
         }
 
         m_module = platform::module_open_utf8(path.c_str());
         if (!m_module) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Failed to load VST2 DLL: " +
                         std::string(platform::module_last_error_text()));
         }
@@ -329,7 +345,7 @@ public:
         if (!mainProc) {
             platform::module_abandon(m_module);
             m_module = nullptr;
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Missing VSTPluginMain/main export in VST2 binary");
         }
 
@@ -339,7 +355,7 @@ public:
             m_pump.reset();
             platform::module_abandon(m_module);
             m_module = nullptr;
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("VST2 main thread failed to start");
         }
 
@@ -452,7 +468,7 @@ public:
             m_module = nullptr;
         }
 
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
     }
 
     bool activate(double sampleRate, uint32_t maxBlockSize) override {
@@ -651,7 +667,7 @@ public:
         if (!(m_effect->flags & VST_EFFECT_FLAG_EDITOR)) return false;
 
         m_editorTitle = title;
-        setupPluginDllDirectories(m_meta.path);
+        acquireDllDirs(m_meta.path);
         if (m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd &&
             IsWindow(m_editorHwnd)) {
             ShowWindow(m_editorHwnd, SW_SHOW);
@@ -948,7 +964,7 @@ private:
             m_module = nullptr;
             m_pump.reset();
         }
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
     }
 
     intptr_t dispatch(int32_t opcode, int32_t index = 0, intptr_t value = 0,

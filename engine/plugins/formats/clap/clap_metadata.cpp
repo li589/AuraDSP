@@ -115,8 +115,13 @@ bool queryClapMetadata(const std::string& bundlePath,
                        const std::string& binaryPath,
                        std::vector<PluginMetadata>& outPlugins) {
     std::wstring wpath = utf8ToWide(binaryPath);
+    // PLG-11: probe loads the module too; register DLL dirs like load.
+    setupPluginDllDirectories(bundlePath);
     void* module = platform::module_open_utf8(binaryPath.c_str());
-    if (!module) return false;
+    if (!module) {
+        releasePluginDllDirectories(bundlePath);
+        return false;
+    }
 
     const size_t outStart = outPlugins.size();
     bool success = false;
@@ -146,6 +151,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                 if (!session->initialized) {
                     if (!entry->init(bundlePath.c_str())) {
                         platform::module_close(module);
+                        releasePluginDllDirectories(bundlePath);
                         return false;
                     }
                     session->initialized = true;
@@ -180,6 +186,7 @@ bool queryClapMetadata(const std::string& bundlePath,
     }
     releaseHold();
     platform::module_close(module);
+    releasePluginDllDirectories(bundlePath);
     return success;
 }
 

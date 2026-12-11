@@ -46,10 +46,26 @@ public:
         unload();
     }
 
+    // PLG-11: per-instance DLL-directory hold; setup/release pair once
+    // per instance regardless of repeated showEditor calls.
+    void acquireDllDirs(const std::string& path) {
+        if (m_dllDirsHeld) return;
+        setupPluginDllDirectories(path);
+        m_dllDirsPath = path;
+        m_dllDirsHeld = true;
+    }
+    void releaseDllDirs() {
+        if (!m_dllDirsHeld) return;
+        m_dllDirsHeld = false;
+        releasePluginDllDirectories(m_dllDirsPath);
+    }
+    bool m_dllDirsHeld = false;
+    std::string m_dllDirsPath;
+
     bool load(const std::string& path, const std::string& pluginId,
               const PluginMetadata* scanSeed = nullptr) override {
         unload();
-        setupPluginDllDirectories(path);
+        acquireDllDirs(path);
 
         m_meta = PluginMetadata{};
         /* 快扫种子是文件头启发式，不进加载路（压过描述符即假数据）；
@@ -308,7 +324,7 @@ public:
         }
         // F1：回收本插件登记过的 DLL 搜索目录（AddDllDirectory 的 cookie）。
         // 在 FreeLibrary 之后执行：目录只影响后续 LoadLibrary 解析。
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
         m_isLoaded = false;
         AURADSP_DBG("[DBG CLAP unload] complete");
     }

@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
 
 namespace {
 
@@ -31,6 +32,11 @@ bool WaitBypassSettled(auradsp::PluginHostManager& host, size_t slot) {
 
 int main() {
     const char* path = "C:\\Program Files\\Common Files\\VST3\\ConvologyXT_64.vst3";
+    // PLG-17: absent fixture plugin is a SKIP, not a failure.
+    if (!std::filesystem::exists(path)) {
+        std::printf("SKIP ConvologyXT not installed\n");
+        return 0;
+    }
     int failures = 0;
     auto check = [&](bool ok, const char* what) {
         std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);

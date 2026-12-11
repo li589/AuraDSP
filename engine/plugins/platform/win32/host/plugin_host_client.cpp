@@ -39,30 +39,32 @@ bool readAll(HANDLE pipe, void* data, size_t size) {
 
 /* 2026-10-28：带超时的读。先 PeekNamedPipe 看可读字节，再按可用量读；
  * 期间轮询宿主进程存活（进程死了立即失败，不空等到超时）。 */
-bool readAllTimeout(HANDLE pipe, void* data, size_t size, HANDLE proc,
+// PLG-20: three-state result (see POSIX client).
+enum class ReadResult { Ok, Timeout, Broken };
+ReadResult readAllTimeout(HANDLE pipe, void* data, size_t size, HANDLE proc,
                     int timeoutMs) {
     auto* p = static_cast<uint8_t*>(data);
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (size > 0) {
         DWORD avail = 0;
-        if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) return false;
+        if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) return ReadResult::Broken;
         if (avail > 0) {
             DWORD got = 0;
             const DWORD chunk = static_cast<DWORD>(
                 (size > 0x7fffffffu ? 0x7fffffffu : size) < avail
                     ? (size > 0x7fffffffu ? 0x7fffffffu : size)
                     : avail);
-            if (!ReadFile(pipe, p, chunk, &got, nullptr) || got == 0) return false;
+            if (!ReadFile(pipe, p, chunk, &got, nullptr) || got == 0) return ReadResult::Broken;
             p += got;
             size -= got;
             continue;
         }
-        if (proc && WaitForSingleObject(proc, 0) != WAIT_TIMEOUT) return false;
-        if (std::chrono::steady_clock::now() >= deadline) return false;
+        if (proc && WaitForSingleObject(proc, 0) != WAIT_TIMEOUT) return ReadResult::Broken;
+        if (std::chrono::steady_clock::now() >= deadline) return ReadResult::Timeout;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    return true;
+    return ReadResult::Ok;
 }
 
 /* 超时/失联的宿主不可复用：杀进程并让下次 ensureHostLocked 重启。 */
@@ -317,16 +319,16 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
     }
 
     ipc::MsgResponse response = {};
-    if (!readAllTimeout(m_pipe, &response, sizeof(response), m_process, timeoutMs)) {
+    const ReadResult hdrResult =
+        readAllTimeout(m_pipe, &response, sizeof(response), m_process, timeoutMs);
+    if (hdrResult != ReadResult::Ok) {
         // 超时或宿主死亡：杀进程（幂等）+ 标记管道失效。下次请求自动重启。
         //
         // 2026-12-10：杀进程**前**先探测一次存活——仍 WAIT_TIMEOUT 说明宿主本身
         // 还活着、只是这条请求在 timeoutMs 内没回（典型的「插件卡在 LoadLibrary/
         // 实例化」）→ 记 timedOut=true，供预检报 probe-timeout 而非 host-crashed，
         // 从而不把一次超时误当成崩溃拉进隔离名单。宿主真的死了才报崩溃。
-        if (timedOut) {
-            *timedOut = (m_process && WaitForSingleObject(m_process, 0) == WAIT_TIMEOUT);
-        }
+        if (timedOut) *timedOut = (hdrResult == ReadResult::Timeout);
         killHostOnTimeout(m_process);
         m_pipeHealthy = false;
         return false;
@@ -341,12 +343,10 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
     std::string body;
     if (response.payloadSize > 0) {
         body.resize(response.payloadSize);
-        if (!readAllTimeout(m_pipe, body.data(), body.size(), m_process,
-                            timeoutMs)) {
-            // body 阶段超时/失联：同一口径区分超时（宿主仍存活）与崩溃。
-            if (timedOut) {
-                *timedOut = (m_process && WaitForSingleObject(m_process, 0) == WAIT_TIMEOUT);
-            }
+        const ReadResult bodyResult = readAllTimeout(
+            m_pipe, body.data(), body.size(), m_process, timeoutMs);
+        if (bodyResult != ReadResult::Ok) {
+            if (timedOut) *timedOut = (bodyResult == ReadResult::Timeout);
             m_pipeHealthy = false;
             return false;
         }
