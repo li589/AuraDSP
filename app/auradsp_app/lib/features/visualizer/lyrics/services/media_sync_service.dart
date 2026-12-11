@@ -53,6 +53,9 @@ class MediaSyncService {
 
   StreamSubscription<MediaTrackMetadata>? _sessionSub;
 
+  /// 是否已挂授权状态监听（APP2-132），避免重复注册。
+  bool _permissionListening = false;
+
   /// 当前曲目的归一化键（title+artist）。SMTC 每秒快照可能出现空白/大小写/
   /// 多余空格抖动，用归一化键比较，避免把同一首歌误判成换曲。
   String? _trackKey;
@@ -151,6 +154,10 @@ class MediaSyncService {
 
   bool get needsSessionPermission => _permission?.needsPermission ?? false;
 
+  /// 当前是否已获授权；平台不需要额外授权时视为已授权。
+  bool get permissionGranted =>
+      _permission?.permissionGranted.value ?? true;
+
   /// 授权状态（仅 Android 非空）；UI 监听它以隐藏授权按钮。
   ValueListenable<bool>? get sessionPermission =>
       _permission?.permissionGranted;
@@ -160,6 +167,17 @@ class MediaSyncService {
     await _permission?.openPermissionSettings();
   }
 
+  /// 授权状态翻转：刚获得授权且已有曲目时，补一次自动检索（APP2-132）。
+  void _onPermissionChanged() {
+    if (_disposed || !permissionGranted) return;
+    final track = currentTrack.value;
+    if (track.hasContent &&
+        currentLyrics.value.isEmpty &&
+        lyricsState.value != LyricsSyncState.searching) {
+      unawaited(retryLyrics());
+    }
+  }
+
   /// 启动系统媒体传输控制 (SMTC / MPRIS) 监听，自动绑定歌词
   void startAutoSync() {
     if (_sessionSub == null) {
@@ -167,6 +185,12 @@ class MediaSyncService {
       _sessionSub = _provider.trackStream.listen((track) {
         updateTrack(track);
       });
+      // APP2-132：授权由「未授予」翻转为「已授予」时补一次检索。
+      final perm = _permission?.permissionGranted;
+      if (perm != null && !_permissionListening) {
+        perm.addListener(_onPermissionChanged);
+        _permissionListening = true;
+      }
     }
 
     // 无系统媒体会话服务（Linux/Android 等）：干净标注「暂不支持」，
@@ -333,6 +357,14 @@ class MediaSyncService {
     String key, {
     required bool manual,
   }) async {
+    // APP2-132：需要通知权限但尚未授予时，不做自动联网检索——否则
+    // 用户没启用歌词也把曲名/歌手发往在线源（隐私外发）。常驻媒体监听
+    // 保留（用户明确要靠它拿播放进度），只是暂不联网。授权后由
+    // [_onPermissionChanged] 触发补检索。手动重试是用户显式动作，放行。
+    if (!manual && needsSessionPermission && !permissionGranted) {
+      lyricsState.value = LyricsSyncState.notFound;
+      return;
+    }
     // APP2-137: 手动重试/换源不被在途旧检索吞掉。
     if (_inflightKey == key && !manual) return;
     final gen = ++_searchGen;
@@ -495,6 +527,10 @@ class MediaSyncService {
 
   void dispose() {
     _disposed = true;
+    if (_permissionListening) {
+      _permission?.permissionGranted.removeListener(_onPermissionChanged);
+      _permissionListening = false;
+    }
     stopAutoSync();
     _ticker?.cancel();
     _provider.dispose();
