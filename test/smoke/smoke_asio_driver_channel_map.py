@@ -157,8 +157,10 @@ def engine_fixtures():
         return lib.auradsp_set_param(
             handle, name.encode("ascii"), ctypes.byref(v), 4)
 
-    def process(mode, fill):
+    def process(mode, fill, fl=0.125, fr=0.25, lfe=0.375):
         h = lib.auradsp_create(48000.0, 64)
+        if not h:
+            raise RuntimeError("auradsp_create returned null")
         try:
             for name, value in (("channels.count", 8),
                                 ("channels.mode", mode),
@@ -168,27 +170,42 @@ def engine_fixtures():
                     raise RuntimeError("set_param failed: " + name)
             src = (ctypes.c_float * (64 * 8))()
             dst = (ctypes.c_float * (64 * 8))()
+            # FL != FR 且 LFE 非零：映射来源错位（左右互换、LFE 被
+            # 填充/被吞）都必须在精确期望上露馅（TST1-19）。旧写法
+            # FL==FR 且排除 LFE 索引 3、只验幅值阈值，错源也绿。
             for i in range(64):
-                for c in range(8):
-                    src[i * 8 + c] = 0.125 if c in (0, 1) else 0.0
+                src[i * 8 + 0] = fl
+                src[i * 8 + 1] = fr
+                src[i * 8 + 3] = lfe
             lib.auradsp_process(h, src, dst, 64)
             return [float(v) for v in dst]
         finally:
             lib.auradsp_destroy(h)
 
-    matrix_off = process(0, 0)
-    matrix_on = process(0, 1)
-    check("matrix upmix_fill=0 leaves unused targets silent in every frame",
-          all(abs(matrix_off[i * 8 + c]) < 1e-6
-              for i in range(64) for c in (2, 4, 5, 6, 7)))
-    check("matrix upmix_fill=1 expands mapped targets in every frame",
-          all(abs(matrix_on[i * 8 + c]) > 1e-4
-              for i in range(64) for c in (2, 4, 5, 6, 7)))
+    # mx_upmix 精确口径（engine_chain.cpp）：C=(L+R)/2*k、SL/BL=L*k、
+    # SR/BR=R*k、LFE 原样直通；fill=0 且源声道无活动时 C/SL/SR/BL/BR
+    # 写 0（LFE 不受门控）。
+    k = 0.70710678
+    fl, fr, lfe = 0.125, 0.25, 0.375
+    matrix_cases = [
+        (0, [fl, fr, 0.0, lfe, 0.0, 0.0, 0.0, 0.0]),
+        (1, [fl, fr, (fl + fr) * 0.5 * k, lfe,
+             fl * k, fr * k, fl * k, fr * k]),
+    ]
+    for fill, frame in matrix_cases:
+        got = process(0, fill, fl, fr, lfe)
+        expected = frame * 64
+        check(f"matrix upmix_fill={fill} exact 8ch frame every frame "
+              f"(incl. LFE passthrough, FL/FR sources)",
+              len(got) == len(expected) and
+              all(abs(a - b) < 1e-6 for a, b in zip(got, expected)),
+              f"frame0={got[:8]} want={frame}")
     for fill in (0, 1):
         discrete = process(1, fill)
-        expected = [0.125, 0.125, 0, 0, 0, 0, 0, 0] * 64
+        expected = [fl, fr, 0, lfe, 0, 0, 0, 0] * 64
         check(f"discrete upmix_fill={fill} preserves slot identity",
-              all(abs(a - b) < 1e-6 for a, b in zip(discrete, expected)))
+              all(abs(a - b) < 1e-6 for a, b in zip(discrete, expected)),
+              f"frame0={discrete[:8]}")
 
     try:
         remap = lib.auradsp_remap_channels
