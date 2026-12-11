@@ -108,6 +108,7 @@ static bool g_replace_attempted = false;
 static bool g_replace_succeeded = false;
 static bool g_verify_had_handle = false;
 static bool g_verify_share_read_only = false;
+static int g_owner_updates = 0;
 static int g_security_queries = 0;
 static int g_reparse_queries = 0;
 static int g_final_path_queries = 0;
@@ -163,7 +164,10 @@ static HANDLE TestOpenMutexW(DWORD, BOOL, LPCWSTR) {
     return g_existing_mutex ? reinterpret_cast<HANDLE>(1) : nullptr;
 }
 static DWORD TestSetNamedSecurityInfoW(LPWSTR, SE_OBJECT_TYPE,
-    SECURITY_INFORMATION, PSID, PSID, PACL, PACL) { return ERROR_SUCCESS; }
+    SECURITY_INFORMATION info, PSID, PSID, PACL, PACL) {
+    if (info & OWNER_SECURITY_INFORMATION) ++g_owner_updates;
+    return ERROR_SUCCESS;
+}
 static DWORD TestGetSecurityInfo(HANDLE h, SE_OBJECT_TYPE,
     SECURITY_INFORMATION, PSID*, PSID*, PACL*, PACL*,
     PSECURITY_DESCRIPTOR* out) {
@@ -228,8 +232,20 @@ static LONG TestWinVerifyTrust(HWND, GUID*, LPVOID data) {
     }
     return ERROR_SUCCESS;
 }
-static BOOL TestCryptQueryObject(DWORD, const void*, DWORD, DWORD, DWORD,
-    DWORD*, DWORD*, DWORD*, HCERTSTORE* store, HCRYPTMSG* msg, const void**) {
+static BOOL TestCryptQueryObject(DWORD objectType, const void* objectData,
+    DWORD contentFlags, DWORD formatFlags, DWORD flags, DWORD* encoding,
+    DWORD* contentType, DWORD* formatType, HCERTSTORE* store, HCRYPTMSG* msg,
+    const void* context) {
+    (void)objectType;
+    (void)objectData;
+    (void)formatFlags;
+    (void)flags;
+    (void)encoding;
+    (void)contentType;
+    (void)formatType;
+    (void)context;
+    if (!(contentFlags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED))
+        return FALSE;
     if (store) *store = reinterpret_cast<HCERTSTORE>(1);
     if (msg) *msg = reinterpret_cast<HCRYPTMSG>(1);
     return TRUE;
@@ -316,6 +332,7 @@ int wmain(int argc, wchar_t** argv) {
               << "\nSECURITY_QUERIES=" << g_security_queries
               << "\nREPARSE_QUERIES=" << g_reparse_queries
               << "\nFINAL_PATH_QUERIES=" << g_final_path_queries
+              << "\nOWNER_UPDATES=" << g_owner_updates
               << "\nVERIFY_HAD_HANDLE=" << (g_verify_had_handle ? 1 : 0)
               << "\nVERIFY_SHARE_READ_ONLY=" << (g_verify_share_read_only ? 1 : 0)
               << "\nREPLACE_ATTEMPTED=" << (g_replace_attempted ? 1 : 0)
@@ -525,7 +542,8 @@ def test_native_elevation(work: Path) -> None:
                  and str(root / "program-data").lower() in r.stdout.lower()
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "REPARSE_QUERIES=2" in r.stdout
-                 and "FINAL_PATH_QUERIES=2" in r.stdout)
+                 and "FINAL_PATH_QUERIES=2" in r.stdout
+                 and "OWNER_UPDATES=2" in r.stdout)
         check("正确摘要仅从新建保护 session 启动", valid, r.stdout.strip())
 
     # resume 状态摘要钉定（2026-12-09）：夹具文件保持原样、钉定摘要

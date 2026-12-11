@@ -292,8 +292,10 @@ bool VerifyTrustedPublisher(const std::wstring& path, HANDLE file) {
     HCERTSTORE store = nullptr;
     HCRYPTMSG message = nullptr;
     bool ok = CryptQueryObject(CERT_QUERY_OBJECT_FILE, path.c_str(),
-        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED, CERT_QUERY_FORMAT_FLAG_BINARY,
-        0, nullptr, nullptr, nullptr, &store, &message, nullptr) != 0;
+        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED |
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+        CERT_QUERY_FORMAT_FLAG_BINARY, 0, nullptr, nullptr, nullptr,
+        &store, &message, nullptr) != 0;
     PCCERT_CONTEXT signer = nullptr;
     DWORD signerCount = 0;
     DWORD signerCountSize = sizeof(signerCount);
@@ -409,18 +411,27 @@ bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPat
 }
 
 bool ApplyProtectedDacl(const std::wstring& path) {
+    // Directory creation assigns the current token user as owner. The
+    // protected-directory validator intentionally accepts only SYSTEM or the
+    // Administrators group, so set the owner explicitly along with the
+    // protected DACL. Without this, a first-run elevated setup creates a
+    // directory that it immediately rejects on its own validation pass.
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", SDDL_REVISION_1,
+            L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", SDDL_REVISION_1,
             &sd, nullptr))
         return false;
+    PSID owner = nullptr;
     PACL dacl = nullptr;
-    BOOL present = FALSE, defaulted = FALSE;
-    bool ok = GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) &&
+    BOOL ownerDefaulted = FALSE, present = FALSE, defaulted = FALSE;
+    bool ok = GetSecurityDescriptorOwner(sd, &owner, &ownerDefaulted) &&
+              owner &&
+              GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) &&
               present && dacl &&
               SetNamedSecurityInfoW((LPWSTR)path.c_str(), SE_FILE_OBJECT,
-                  DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                  nullptr, nullptr, dacl, nullptr) == ERROR_SUCCESS;
+                  OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+                      PROTECTED_DACL_SECURITY_INFORMATION,
+                  owner, nullptr, dacl, nullptr) == ERROR_SUCCESS;
     LocalFree(sd);
     return ok;
 }
