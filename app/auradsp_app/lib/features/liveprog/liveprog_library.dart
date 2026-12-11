@@ -3,6 +3,7 @@
  */
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../../core/config.dart';
 import '../../core/error_sink.dart';
@@ -58,7 +59,7 @@ abstract final class LiveprogLibrary {
     lastSkipped = 0;
 
     void collect(Directory d, {required bool external, required String folder}) {
-      for (final f in d.listSync().whereType<File>()) {
+      for (final f in d.listSync(followLinks: false).whereType<File>()) {
         final p = f.path.toLowerCase();
         if (!(p.endsWith('.eel') || p.endsWith('.txt'))) continue;
         // 坏文件隔离——跳过并计数，不中断整批。
@@ -90,7 +91,7 @@ abstract final class LiveprogLibrary {
         if (!d.existsSync()) continue;
         final segments = d.uri.pathSegments.where((s) => s.isNotEmpty);
         final folderName = segments.isNotEmpty ? segments.last : cDir;
-        for (final f in d.listSync(recursive: true).whereType<File>()) {
+        for (final f in d.listSync(recursive: true, followLinks: false).whereType<File>()) {
           final p = f.path.toLowerCase();
           if (!(p.endsWith('.eel') || p.endsWith('.txt'))) continue;
           if (gateCheck(f) != null) {
@@ -119,22 +120,23 @@ abstract final class LiveprogLibrary {
     required bool isExternal,
     required String folderName,
   }) async {
-    return Future(() {
+    // APP2-63: 真隔离执行，逐文件门检整读不占 UI isolate。
+    final (items, skipped) = await Isolate.run(() {
       final items = <LiveprogItem>[];
-      lastSkipped = 0;
+      var skipped = 0;
       try {
         final d = Directory(dirPath);
-        if (!d.existsSync()) return items;
+        if (!d.existsSync()) return (items, skipped);
 
         final files = isExternal
-            ? d.listSync(recursive: true).whereType<File>()
-            : d.listSync().whereType<File>();
+            ? d.listSync(recursive: true, followLinks: false).whereType<File>()
+            : d.listSync(followLinks: false).whereType<File>();
 
         for (final f in files) {
           final p = f.path.toLowerCase();
           if (!(p.endsWith('.eel') || p.endsWith('.txt'))) continue;
           if (gateCheck(f) != null) {
-            lastSkipped++;
+            skipped++;
             continue;
           }
           items.add(LiveprogItem(
@@ -149,8 +151,10 @@ abstract final class LiveprogLibrary {
       } catch (e, st) {
         swallow(e, st);
       }
-      return items;
+      return (items, skipped);
     });
+    lastSkipped = skipped;
+    return items;
   }
 
   static Future<String?> loadFromPath(String filePath) async {
@@ -158,12 +162,51 @@ abstract final class LiveprogLibrary {
     return read.ok ? read.text : null;
   }
 
-  /// 路径收敛：只允许操作本地库或已登记外部目录之下的文件
+  /// APP2-64/66: 脚本名归一化；非法返回 null。
+  /// 无扩展名补 .eel（rename 另补旧扩展名），大写扩展名不双拼，
+  /// Windows 保留名与尾随点拒绝。
+  static String? normalizeScriptName(String raw,
+      {String defaultExt = '.eel'}) {
+    final name = raw.trim();
+    if (name.isEmpty ||
+        name.contains(RegExp(r'[\\/:*?"<>|]')) ||
+        name.contains('..') ||
+        name.endsWith('.')) {
+      return null;
+    }
+    final stem = name.split('.').first.toUpperCase();
+    const reserved = {
+      'CON', 'PRN', 'AUX', 'NUL',
+      'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+      'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+    };
+    if (reserved.contains(stem)) return null;
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.eel') || lower.endsWith('.txt')) return name;
+    return '$name$defaultExt';
+  }
+
+  static String _resolved(String path) {
+    try {
+      return File(path).resolveSymbolicLinksSync();
+    } catch (_) {
+      try {
+        final f = File(path).absolute;
+        return '${f.parent.resolveSymbolicLinksSync()}'
+            '${Platform.pathSeparator}${f.uri.pathSegments.last}';
+      } catch (_) {
+        return File(path).absolute.path;
+      }
+    }
+  }
+
+  /// 路径收敛：只允许操作本地库或已登记外部目录之下的文件。
+  /// APP2-57: 先解析符号链接，链接指向库外即拒绝。
   static bool _isUnderLibrary(String filePath, List<String> customDirs) {
-    final abs = PlatformProfile.pathKey(File(filePath).absolute.path);
-    final roots = <String>[Directory(dir).absolute.path, ...customDirs];
+    final abs = PlatformProfile.pathKey(_resolved(filePath));
+    final roots = <String>[dir, ...customDirs];
     for (final r in roots) {
-      final root = PlatformProfile.pathKey(Directory(r).absolute.path);
+      final root = PlatformProfile.pathKey(_resolved(r));
       if (abs == root) continue;
       if (abs.startsWith(root + Platform.pathSeparator)) return true;
     }
@@ -185,20 +228,25 @@ abstract final class LiveprogLibrary {
   static bool renamePath(
       String oldPath, String newName, List<String> customDirs) {
     try {
-      if (newName.contains(RegExp(r'[\\/:*?"<>|]')) || newName.contains('..')) {
-        return false;
-      }
       if (!_isUnderLibrary(oldPath, customDirs)) return false;
       final old = File(oldPath);
       if (!old.existsSync() || gateCheck(old) != null) return false;
+      final oldLower = oldPath.toLowerCase();
+      final ext = oldLower.endsWith('.txt') ? '.txt' : '.eel';
+      final normalized = normalizeScriptName(newName, defaultExt: ext);
+      if (normalized == null) return false;
       final read = ResourceGate.readText(oldPath, maxBytes: maxScriptBytes);
       if (!read.ok) return false;
       final sep = Platform.pathSeparator;
       final parent = old.parent.path;
-      final target = '$parent$sep$newName';
-      if (ResourceGate.fileExists(target)) return false;
+      final target = '$parent$sep$normalized';
+      if (target == oldPath || ResourceGate.fileExists(target)) return false;
       if (!DocumentStore.writeText(target, read.text!)) return false;
-      DocumentStore.delete(oldPath);
+      if (!DocumentStore.delete(oldPath)) {
+        // APP2-64: 删旧失败回滚新文件，不报假成功。
+        DocumentStore.delete(target);
+        return false;
+      }
       return true;
     } catch (e, st) {
       swallow(e, st);
@@ -208,14 +256,16 @@ abstract final class LiveprogLibrary {
 
   static bool save(String name, String text, [String? targetDir]) {
     try {
-      if (name.contains(RegExp(r'[\\/:*?"<>|]')) || name.contains('..')) {
+      final normalized = normalizeScriptName(name);
+      if (normalized == null) return false;
+      if (utf8.encode(text).length > maxScriptBytes) return false;
+      // APP2-66: 指定目录不存在即失败，不静默改存本地库。
+      if (targetDir != null && !Directory(targetDir).existsSync()) {
         return false;
       }
-      if (utf8.encode(text).length > maxScriptBytes) return false;
-      final outDir = (targetDir != null && Directory(targetDir).existsSync())
-          ? targetDir
-          : dir;
-      return DocumentStore.writeText('$outDir${Platform.pathSeparator}$name', text);
+      final outDir = targetDir ?? dir;
+      return DocumentStore.writeText(
+          '$outDir${Platform.pathSeparator}$normalized', text);
     } catch (e, st) {
       swallow(e, st);
       return false;
