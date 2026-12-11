@@ -9,18 +9,35 @@ import 'package:flutter/services.dart';
 import '../port/root_effect.dart';
 
 class AndroidRootEffectPort implements RootEffectPort {
-  static const MethodChannel _channel =
-      MethodChannel('com.auradsp/root_effect');
+  AndroidRootEffectPort({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('com.auradsp/root_effect');
+
+  final MethodChannel _channel;
 
   /// 增强模式（Root 守护进程）在跑：参数与状态改走守护通道。
   /// 守护进程独立于 App 进程（后台冻结规避），经典模式仍走进程内桥。
+  /// APP3-14：只在原生确认后翻转——start 失败保留旧值（守护
+  /// 可能仍在跑），stop 确认后才清，detach 后清。
   bool _enhanced = false;
+
+  /// 全部操作串行化（APP3-14）：启停与参数并发时按调用序执行，
+  /// 参数选通道的时刻增强态已定版，不再走错通道。
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> _enqueue<T>(Future<T> Function() op) {
+    final result = _tail.then((_) => op());
+    _tail = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
 
   @override
   bool get supported => true;
 
   @override
-  Future<RootEffectAttachResult> attach({int session = 0, int priority = 0}) async {
+  Future<RootEffectAttachResult> attach({int session = 0, int priority = 0}) =>
+      _enqueue(() => _attach(session: session, priority: priority));
+
+  Future<RootEffectAttachResult> _attach({int session = 0, int priority = 0}) async {
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
         'attach',
@@ -38,7 +55,9 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<bool> detachSession(int session) async {
+  Future<bool> detachSession(int session) => _enqueue(() => _detachSession(session));
+
+  Future<bool> _detachSession(int session) async {
     try {
       final ok = await _channel
           .invokeMethod<bool>('detachSession', <String, Object?>{'session': session});
@@ -51,14 +70,17 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<bool> startWatcher(List<int> uids) async {
+  Future<bool> startWatcher(List<int> uids) => _enqueue(() => _startWatcher(uids));
+
+  Future<bool> _startWatcher(List<int> uids) async {
     try {
       final ok = await _channel
           .invokeMethod<bool>('watchStart', <String, Object?>{'uids': uids});
-      _enhanced = ok == true;
+      // APP3-14：只有确认启动才置位；失败保留旧值——此前已在跑
+      // 的守护不会因一次重复 start 失败就消失。
+      if (ok == true) _enhanced = true;
       return ok == true;
     } on PlatformException {
-      _enhanced = false;
       return false;
     } on MissingPluginException {
       _enhanced = false;
@@ -67,7 +89,10 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<void> updateWatcherUids(List<int> uids) async {
+  Future<void> updateWatcherUids(List<int> uids) =>
+      _enqueue(() => _updateWatcherUids(uids));
+
+  Future<void> _updateWatcherUids(List<int> uids) async {
     try {
       await _channel
           .invokeMethod<bool>('watchUids', <String, Object?>{'uids': uids});
@@ -80,19 +105,30 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<void> stopWatcher() async {
-    _enhanced = false;
+  Future<void> stopWatcher() => _enqueue(_stopWatcher);
+
+  Future<void> _stopWatcher() async {
     try {
-      await _channel.invokeMethod<bool>('watchStop');
+      final ok = await _channel.invokeMethod<bool>('watchStop');
+      if (ok == true) {
+        _enhanced = false;
+      } else {
+        // 未确认停止：以原生守望状态复核，不凭本地镜像猜。
+        final st = await _watcherStatus();
+        if (st != null) _enhanced = st.watching;
+      }
     } on PlatformException {
-      // 同上，停止失败由 detach/进程死亡兜底。
+      final st = await _watcherStatus();
+      if (st != null) _enhanced = st.watching;
     } on MissingPluginException {
-      // 旧壳无守望通道。
+      _enhanced = false;
     }
   }
 
   @override
-  Future<RootEnhancedStatus?> watcherStatus() async {
+  Future<RootEnhancedStatus?> watcherStatus() => _enqueue(_watcherStatus);
+
+  Future<RootEnhancedStatus?> _watcherStatus() async {
     try {
       final raw =
           await _channel.invokeMethod<Map<Object?, Object?>>('watchStatus');
@@ -127,9 +163,12 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<void> detach() async {
+  Future<void> detach() => _enqueue(_detach);
+
+  Future<void> _detach() async {
     try {
       await _channel.invokeMethod<bool>('detach');
+      _enhanced = false;
     } on PlatformException {
       // 释放失败只影响本次生命周期的干净程度；进程死亡时系统会兜底。
     } on MissingPluginException {
@@ -138,7 +177,9 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<bool> setEnabled(bool enabled) async {
+  Future<bool> setEnabled(bool enabled) => _enqueue(() => _setEnabled(enabled));
+
+  Future<bool> _setEnabled(bool enabled) async {
     try {
       final ok = await _channel
           .invokeMethod<bool>('setEnabled', <String, Object?>{'enabled': enabled});
@@ -151,7 +192,10 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<bool> setParam(String id, List<int> value) async {
+  Future<bool> setParam(String id, List<int> value) =>
+      _enqueue(() => _setParam(id, value));
+
+  Future<bool> _setParam(String id, List<int> value) async {
     try {
       final ok = await _channel.invokeMethod<bool>(
         _enhanced ? 'watchSetParam' : 'setParam',
@@ -166,8 +210,13 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<Uint8List?> getParam(String id, int capacity) async {
-    if (capacity <= 0) return null;
+  Future<Uint8List?> getParam(String id, int capacity) =>
+      _enqueue(() => _getParam(id, capacity));
+
+  Future<Uint8List?> _getParam(String id, int capacity) async {
+    // APP3-14：capacity 上限（viz 帧 1600B，64KiB 足够），
+    // 异常大值不把分配压力传给原生层。
+    if (capacity <= 0 || capacity > 65536) return null;
     try {
       return await _channel.invokeMethod<Uint8List>(
         _enhanced ? 'watchGetParam' : 'getParam',
@@ -181,7 +230,9 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<List<RootSessionInfo>?> sessions() async {
+  Future<List<RootSessionInfo>?> sessions() => _enqueue(_sessions);
+
+  Future<List<RootSessionInfo>?> _sessions() async {
     try {
       final raw = await _channel.invokeMethod<List<Object?>>('sessions');
       // 原生侧 null = su/dumpsys 失败（未知）；必须与「确实没会话」区分。
@@ -195,7 +246,9 @@ class AndroidRootEffectPort implements RootEffectPort {
   }
 
   @override
-  Future<RootEffectStatus> status() async {
+  Future<RootEffectStatus> status() => _enqueue(_status);
+
+  Future<RootEffectStatus> _status() async {
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>('status');
       if (raw == null) return RootEffectStatus.idle;
