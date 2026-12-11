@@ -165,13 +165,22 @@ def stage_driver_files(
         raise die(f"缺 install_driver.ps1: {install_ps1}")
 
     dest.mkdir(parents=True, exist_ok=True)
+    # INS-35：先清 dest 陈旧件——staging 历史遗留的额外
+    # .sys/.inf/.cer/devcon 原样进包、旧 .cer 还会被当本轮背书。
+    # dest 是 packkit 独占管理的 driver/，顶层文件全清后重组装；
+    # 子目录不动（非本模块产出，删之风险大于收益）。
+    for stale in sorted(dest.iterdir()):
+        if stale.is_file():
+            try:
+                stale.chmod(0o666)
+            except OSError:
+                pass
+            stale.unlink()
+            log(f"driver: 清理陈旧件 {stale.name}")
     copied = _copy_driver_binaries(dest, driver_dir)
     if copied == 0:
         raise die(f"驱动目录没有任何 .sys/.inf/.cat/.cer: {driver_dir}")
     _ensure_devcon(dest)
-
-    # 签名门在组装点验实际载荷（dest 里的 .cat/.cer）。
-    check_driver_payload_signed(dest, warn_only=sign_warn_only)
 
     copy2_overwrite(install_ps1, dest / install_ps1.name)
     # APO 运维资产：附加/状态工具 + APO 本体 + 端点刷新，与手动安装资产同组。
@@ -186,4 +195,7 @@ def stage_driver_files(
 
     _write_register_asio_ps1(dest)
     _copy_templates(dest)
+    # INS-35：签名门验最终 dest 全貌（组装完成后再验），
+    # 不在组装中段验半成品。
+    check_driver_payload_signed(dest, warn_only=sign_warn_only)
     return copied

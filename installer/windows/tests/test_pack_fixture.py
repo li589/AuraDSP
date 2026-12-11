@@ -68,6 +68,9 @@ def main() -> int:
         (staging / "resources" / "ddc").mkdir(parents=True)
         (staging / "auradsp_app.exe").write_bytes(b"MZ-app")
         (staging / "auradsp_engine.dll").write_bytes(b"MZ-engine")
+        # INS-30/PM-NORM-1：staging 必须含 projectM 桥对，缺桥拒包
+        (staging / "auradsp_projectm_bridge.dll").write_bytes(b"MZ-bridge")
+        (staging / "projectM-4.dll").write_bytes(b"MZ-projectm")
         (staging / "data" / "x.txt").write_text("x")
         (staging / "resources" / "manifest.json").write_text("{}")
         (staging / "resources" / "liveprog" / "a.eel").write_text("core")
