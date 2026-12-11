@@ -597,8 +597,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 设备事实三路）：状态层 chcap（分模式计算）/ 本地渲染
   /// devCh / ASIO 起桥预置。桥 viz 声道曾在 r44 短暂喂入，因
   /// 流几何回声棘轮已撤。变化才重派。
-  void updateCapabilityCh(int ch) {
-    if (ch == capabilityCh) return;
+  void updateCapabilityCh(int ch, {bool force = false}) {
+    if (ch == capabilityCh && !force) return;
     capabilityCh = ch;
     dbgLog('channels capability -> $ch (user=$userChCount)');
     redispatchChannels();
@@ -826,6 +826,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       params: paramMirror,
       paramsStr: paramStrMirror,
       bypass: bypass,
+      capabilityCh: capabilityCh, // APP1-14 回放钳制
     );
     // 总线掩码同步（model 持久化的选择；桥默认全开）。
     final maskRc = vb!.setBusMask(vbBusMask);
@@ -1020,6 +1021,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       params: paramMirror,
       paramsStr: paramStrMirror,
       bypass: bypass,
+      capabilityCh: channels, // APP1-14 先按请求 io 宽钳制
     );
     asioDriverInUse = drv;
     asioBufSize = bufSize;
@@ -1039,7 +1041,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     asioCh = liveCh > 0 ? liveCh : channels;
     // 第四十四轮 S1：ASIO io 声道在启动时即为确知能力，先于
     // 首帧 viz 预置钳制器（viz 流随后以同一真值持续校正）。
-    updateCapabilityCh(asioCh);
+    updateCapabilityCh(asioCh, force: true); // APP1-14 回放后按真值补钳
     dbgLog(
       'asiomode: started sr=${st?['sr']} nbs=${st?['nbs']} '
       'outPair=${st?['outPair']} ioCh=${st?['ioCh']} driver=${st?['driver']} '
@@ -1210,6 +1212,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       params: paramMirror,
       paramsStr: paramStrMirror,
       bypass: bypass,
+      capabilityCh: capabilityCh, // APP1-14 回放钳制
     );
     vaioOutputEndpointInUse = outputEndpointSubstr;
     vaioMirrorInUse = monitorMirror;

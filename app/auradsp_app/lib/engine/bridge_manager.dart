@@ -22,6 +22,7 @@ import 'audio_vaio_bridge.dart';
 import 'audio_vbridge.dart';
 import 'bridge_plugin_ffi.dart';
 import 'debug_log.dart';
+import 'local_channel_policy.dart';
 
 import '../core/error_sink.dart';
 
@@ -91,6 +92,21 @@ typedef _GetParamC = Int32 Function(Pointer<Utf8>, Int32, Pointer<Void>);
 typedef _GetParamDart = int Function(Pointer<Utf8>, int, Pointer<Void>);
 typedef _GetParamStrC = Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32);
 typedef _GetParamStrDart = int Function(Pointer<Utf8>, Pointer<Utf8>, int);
+
+/// 桥 setParam 成功判据（APP1-131）：VB 返回生效路数（>0 成功，
+/// 0=无引擎生效、负=错误）；ASIO/VAIO 返回状态码（0 成功、负失败）。
+bool bridgeSetParamOk(String? bridgeId, int rc) =>
+    bridgeId == 'vm' ? rc > 0 : rc == 0;
+
+/// 桥 setParamStr 成功判据（APP1-131）：VB 返回生效路数（>0）；
+/// ASIO/VAIO 返回状态码（0 成功，含 VAIO 空串清除）。
+bool bridgeSetParamStrOk(String? bridgeId, int rc) =>
+    bridgeId == 'vm' ? rc > 0 : rc == 0;
+
+/// 原生读数钳制（APP1-130）：返回值不得超过调用方缓冲容量，
+/// 负数/零归零——桥/引擎回归时防堆越界读。
+int clampBridgeReadCount(int n, int cap) =>
+    cap <= 0 || n <= 0 ? 0 : (n > cap ? cap : n);
 
 /// 三桥共用 FFI 实现：公共面按常量 `ab_*` 绑定（过渡期清理后唯一导出面），
 /// 方法体与旧三份拷贝逐字同构。绑定类只保留「桥专属导出」。
@@ -256,7 +272,7 @@ class AudioBridgeCore {
   Map<String, dynamic>? vizRead() {
     final buf = malloc<VizFrame>(4);
     try {
-      final n = _vizRead(buf.cast(), 4);
+      final n = clampBridgeReadCount(_vizRead(buf.cast(), 4), 4);
       if (n <= 0) return null;
       final fr = (buf + (n - 1)).ref;
       return {
@@ -293,8 +309,7 @@ class AudioBridgeCore {
     final fn = _pcmReadFn;
     if (fn == null || frames <= 0) return 0;
     try {
-      final n = fn(out, frames);
-      return n > 0 ? n : 0;
+      return clampBridgeReadCount(fn(out, frames), frames);
     } catch (e, st) {
       swallowThrottled(e, st, logTag);
       return 0;
@@ -487,12 +502,17 @@ class BridgeManager {
   }
 
   /// 桥 start 成功后按镜像回放浮点参数 + 字符串参数 + 旁路态。
+  /// [capabilityCh] 为当前输出路径声道能力：channels.count 镜像
+  /// 存用户原值，回放必须下发钳制生效值（APP1-14），否则能力
+  /// 钳制被回放绕过、且同值短路使钳制永不补发。
   void replaySession(AudioBridgeCommon b, {
     required Map<String, ({bool isFloat, double value})> params,
     required Map<String, String> paramsStr,
     required bool bypass,
+    int capabilityCh = 8,
   }) {
     var n = 0;
+    var failed = 0;
     ({bool isFloat, double value})? lpEnable;
     for (final e in params.entries) {
       // 脚本"已应用"位必须排在代码之后（加载顺序：效果器 → 编译 → 已应用）。
@@ -501,21 +521,44 @@ class BridgeManager {
         lpEnable = e.value;
         continue;
       }
-      b.setParam(e.key, isFloat: e.value.isFloat, value: e.value.value);
-      ++n;
+      final value = e.key == 'channels.count'
+          ? clampChannelsToCapability(e.value.value.toInt(), capabilityCh)
+              .toDouble()
+          : e.value.value;
+      final rc = b.setParam(e.key, isFloat: e.value.isFloat, value: value);
+      // APP1-131：只计真成功，失败留痕（此前恒增计数、静默未生效）。
+      if (bridgeSetParamOk(_activeId, rc)) {
+        ++n;
+      } else {
+        ++failed;
+        dbgLog('bridge(${_activeId ?? '?'}): replay setParam ${e.key} rc=$rc');
+      }
     }
     var ns = 0;
     for (final e in paramsStr.entries) {
-      if (b.setParamStr(e.key, e.value) >= 0) ++ns;
+      final rc = b.setParamStr(e.key, e.value);
+      if (bridgeSetParamStrOk(_activeId, rc)) {
+        ++ns;
+      } else {
+        ++failed;
+        dbgLog(
+            'bridge(${_activeId ?? '?'}): replay setParamStr ${e.key} rc=$rc');
+      }
     }
     if (lpEnable != null) {
-      b.setParam('liveprog.enable',
+      final rc = b.setParam('liveprog.enable',
           isFloat: lpEnable.isFloat, value: lpEnable.value);
-      ++n;
+      if (bridgeSetParamOk(_activeId, rc)) {
+        ++n;
+      } else {
+        ++failed;
+        dbgLog('bridge(${_activeId ?? '?'}): replay liveprog.enable rc=$rc');
+      }
     }
     final bypassRc = b.setBypass(bypass);
+    if (!bridgeSetParamOk(_activeId, bypassRc)) ++failed;
     dbgLog('bridge(${_activeId ?? '?'}): replay params=$n str=$ns '
-        'bypass=$bypass rc=$bypassRc');
+        'failed=$failed bypass=$bypass rc=$bypassRc');
   }
 
   /// 桥 start 成功后按插件槽镜像回放（桥内引擎是新建的空状态）。
@@ -530,18 +573,28 @@ class BridgeManager {
       if (!c.loaded) continue;
       final rc = pb.load(i, c.path, id: c.id);
       if (rc == 1) {
-        pb.setChannels(i, c.channels);
-        pb.setInsertStage(i, c.stage);
-        pb.setBypass(i, c.bypass);
-        c.stage = pb.getInsertStage(i);
-        c.bypass = pb.getBypass(i);
-        c.channels = pb.getChannels(i);
+        // APP1-131：setter 返回码（1=成功）必须查；失败不回读
+        // 覆盖镜像（回读是桥内默认值，会把用户镜像冲掉），
+        // 事件 rc 如实报 0 让 UI 知道未完全生效。
+        final chRc = pb.setChannels(i, c.channels);
+        final stageRc = pb.setInsertStage(i, c.stage);
+        final bypassRc = pb.setBypass(i, c.bypass);
+        final settersOk = chRc == 1 && stageRc == 1 && bypassRc == 1;
+        if (!settersOk) {
+          dbgLog('plugin: bridge replay slot $i setter rc '
+              'ch=$chRc stage=$stageRc bypass=$bypassRc');
+          ++failed;
+        } else {
+          c.stage = pb.getInsertStage(i);
+          c.bypass = pb.getBypass(i);
+          c.channels = pb.getChannels(i);
+        }
         ++ok;
         send({
           'evt': 'pluginSlotLoaded',
           'slot': i,
           'path': c.path,
-          'rc': 1,
+          'rc': settersOk ? 1 : 0,
           'status': pb.getStatus(i),
           'stage': c.stage,
           'busy': false,
@@ -550,7 +603,7 @@ class BridgeManager {
           'evt': 'pluginSlotBypass',
           'slot': i,
           'bypass': c.bypass,
-          'rc': 1,
+          'rc': settersOk ? 1 : 0,
           'status': pb.getStatus(i),
         });
       } else {
