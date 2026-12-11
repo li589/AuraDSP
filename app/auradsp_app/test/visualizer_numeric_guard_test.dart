@@ -2,6 +2,12 @@ import 'package:auradsp_app/features/visualizer/controllers/cava_feature_engine.
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
 import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
+import 'dart:ui' as ui;
+
+import 'package:auradsp_app/core/visualizer_types.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_spectrum_bars.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,5 +44,40 @@ void main() {
     expect(tornadoHueIndex(1.0), 0);
     expect(tornadoHueIndex(2.5), tornadoHueIndex(0.5));
     expect(tornadoHueIndex(double.nan), 0);
+  });
+
+  test('APP2-131 bloom=1 流体与空 bands 频谱柱 paint 不抛', () {
+    const palette = VisualizerPalette(
+      primary: Color(0xFF00E5FF),
+      secondary: Color(0xFFFF007F),
+      peak: Color(0xFFFFFFFF),
+      grid: Color(0x1A00E5FF),
+      glow: Color(0x8000E5FF),
+      gradient: [Color(0xFF0055FF), Color(0xFF00E5FF)],
+    );
+    void paintIt(CustomPainter painter) {
+      final recorder = ui.PictureRecorder();
+      painter.paint(Canvas(recorder), const Size(320, 180));
+      recorder.endRecording().dispose();
+    }
+
+    paintIt(
+      FluidDynamicsPainter(
+        bands: const [],
+        palette: palette,
+        bloom: 1.0,
+        animationTime: 0,
+      ),
+    );
+    paintIt(
+      SpectrumBarsPainter(
+        bands: const [],
+        peaks: const [],
+        palette: palette,
+        showGrid: true,
+        showPeaks: true,
+        bloom: 1.0,
+      ),
+    );
   });
 }
