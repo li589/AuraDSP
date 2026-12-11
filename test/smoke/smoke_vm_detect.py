@@ -30,7 +30,7 @@ if not os.path.exists(EXE):
     print('VMDETECT FAILURES:', FAIL)
     sys.exit(1)
 
-r = subprocess.run([EXE], capture_output=True, text=True, timeout=60)
+r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=60)
 check('exit code 0', r.returncode == 0, 'rc=%d err=%s' % (r.returncode, r.stderr.strip()[:120]))
 try:
     d = json.loads(r.stdout.strip().splitlines()[-1])

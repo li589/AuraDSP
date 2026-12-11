@@ -205,11 +205,11 @@ else:
     vdc_c = os.path.join(ROOT, 'engine', 'legacy', 'jdsp', 'Effects', 'vdc.c')
     inc = os.path.join(ROOT, 'engine', 'legacy', 'jdsp')
     r = subprocess.run([cc, '-O1', '-I', inc, '-o', exe, src_c, vdc_c, '-lm'],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         check('resampler C test compiles', False, r.stderr[-400:])
     else:
-        r2 = subprocess.run([exe], capture_output=True, text=True)
+        r2 = subprocess.run([exe], capture_output=True, text=True, errors="replace")
         print(r2.stdout.strip())
         check('resampler keeps kept sections (V-02)',
               r2.returncode == 0 and 'PASS' in r2.stdout,

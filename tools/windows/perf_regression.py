@@ -135,7 +135,7 @@ def log(msg: str) -> None:
 
 def kill_app() -> None:
     subprocess.run(["taskkill", "/F", "/IM", "auradsp_app.exe"],
-                   capture_output=True, text=True)
+                   capture_output=True, text=True, errors="replace")
     time.sleep(1.0)
 
 

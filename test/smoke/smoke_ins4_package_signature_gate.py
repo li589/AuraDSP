@@ -94,7 +94,7 @@ else:
     )
     proc = subprocess.run([powershell, "-NoProfile", "-NonInteractive",
                            "-Command", parser],
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, errors="replace", timeout=120)
     check("build_windows.ps1 通过 PowerShell 语法解析",
           proc.returncode == 0 and "PARSE_OK" in proc.stdout,
           (proc.stdout + proc.stderr)[-1000:])
@@ -124,7 +124,7 @@ Assert-DistPortableClean -Path $root
         env = dict(os.environ, AURA_PS1=PS1, AURA_TMP=td)
         proc = subprocess.run([powershell, "-NoProfile", "-NonInteractive",
                                "-Command", harness],
-                              capture_output=True, text=True, env=env,
+                              capture_output=True, text=True, errors="replace", env=env,
                               timeout=120)
         check("清洁门禁临时目录实测：空/不存在放行，残留文件 throw",
               proc.returncode == 0 and "CLEAN_GUARD_OK" in proc.stdout,

@@ -100,7 +100,7 @@ def generated_sample_for_toolchain(tmpdir):
     path = os.path.join(tmpdir, "toolchain_sample_test.dart")
     rc = subprocess.run(
         [sys.executable, GEN, "--spec", _write_json(spec, tmpdir),
-         "--out", path], capture_output=True, text=True, timeout=120)
+         "--out", path], capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace", timeout=120)
     if rc.returncode != 0:
         raise RuntimeError(f"生成器实跑失败: {rc.stderr[-800:]}")
     return path
@@ -270,7 +270,7 @@ def main():
         bad_cli_out = os.path.join(bad_cli_dir, "bad_test.dart")
         bad_cli = subprocess.run(
             [sys.executable, GEN, "--spec", bad_cli_path, "--out", bad_cli_out],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace", timeout=60)
         check("非法步骤走 main 统一错误并返回 2（无 traceback）",
               bad_cli.returncode == 2 and "步骤 1" in bad_cli.stderr
               and "Traceback" not in bad_cli.stderr,
@@ -359,7 +359,7 @@ def main():
     rc = subprocess.run(
         [sys.executable, COLLECT, "--trace", trace_path,
          "--out", spec_path, "--scenario", "smoke"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
     )
     check("采集器返回 0", rc.returncode == 0, rc.stderr[-300:])
     if os.path.exists(spec_path):
@@ -371,7 +371,7 @@ def main():
               f"实测 rel={step.get('rel')}")
         rc2 = subprocess.run(
             [sys.executable, GEN, "--spec", spec_path, "--out", out_path],
-            capture_output=True, text=True,
+            capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
         )
         check("生成器返回 0", rc2.returncode == 0, rc2.stderr[-300:])
         if os.path.exists(out_path):
@@ -391,7 +391,7 @@ def main():
         sample = generated_sample_for_toolchain(tmpdir)
         proc = subprocess.run(
             [dart, "format", "--output=none", "--set-exit-if-changed", sample],
-            cwd=DART_ROOT, capture_output=True, text=True, timeout=120,
+            cwd=DART_ROOT, capture_output=True, text=True, errors="replace", timeout=120,
         )
         check("生成样例通过 dart format 且无需重排", proc.returncode == 0,
               ((proc.stdout or "") + (proc.stderr or ""))[-800:])
@@ -419,13 +419,13 @@ def main():
             ])
             rc = subprocess.run(
                 [sys.executable, GEN, "--spec", _write_json(spec, tmpdir),
-                 "--out", local_sample], capture_output=True, text=True,
+                 "--out", local_sample], capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
                 timeout=120)
             check("CLI 生成 analyze 样例返回 0", rc.returncode == 0,
                   rc.stderr[-500:])
             proc = subprocess.run(
                 [flutter, "analyze", "--no-pub", local_sample],
-                cwd=DART_ROOT, capture_output=True, text=True, timeout=300,
+                cwd=DART_ROOT, capture_output=True, text=True, errors="replace", timeout=300,
             )
             check("生成样例通过 flutter analyze", proc.returncode == 0,
                   ((proc.stdout or "") + (proc.stderr or ""))[-1200:])

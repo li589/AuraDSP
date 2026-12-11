@@ -21,9 +21,9 @@ def git_anchor():
     """S1-2：报告头部固定输出代码锚点 + 工作区洁净度（E1 教训固化）。"""
     try:
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                              capture_output=True, text=True, timeout=10).stdout.strip()
+                              capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
         st = subprocess.run(["git", "status", "--short"], cwd=ROOT,
-                            capture_output=True, text=True, timeout=10).stdout.strip()
+                            capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
         clean = "工作区洁净" if not st else f"**⚠️ 工作区不洁净（{len(st.splitlines())} 个变更）**"
         return f"> 代码锚点：`{head}` ｜ {clean}"
     except Exception:

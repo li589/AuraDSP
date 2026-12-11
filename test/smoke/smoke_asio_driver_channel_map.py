@@ -120,7 +120,7 @@ def run_native_map():
             f.write(NATIVE)
         build = subprocess.run(
             [cxx, "-std=c++17", "-I", os.path.join(ROOT, "engine"), src,
-             "-o", exe], capture_output=True, text=True, timeout=120)
+             "-o", exe], capture_output=True, text=True, errors="replace", timeout=120)
         if build.stdout:
             sys.stdout.write(build.stdout)
         if build.stderr:
@@ -129,7 +129,7 @@ def run_native_map():
               f"rc={build.returncode}")
         if build.returncode != 0:
             return
-        run = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+        run = subprocess.run([exe], capture_output=True, text=True, errors="replace", timeout=60)
         sys.stdout.write(run.stdout)
         if run.stderr:
             sys.stderr.write(run.stderr)

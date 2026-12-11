@@ -136,6 +136,10 @@ PLATFORM_ANY = {
     # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
     "smoke_plugin_probe_api.py",
     "smoke_ci_workflow.py",
+    # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
+    # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
+    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+    "smoke_subprocess_encoding.py",
     # S5b（2026-11-02）：XDG 目录规范源码守护，两平台可跑。
     "smoke_xdg_paths.py",
     # 全修轮次（2026-11-08）：调试体系两门禁自 WINDOWS 集移入——均为
@@ -771,6 +775,10 @@ def run_smoke_tests(only=None):
         "smoke_projectm_bridge_runtime_linux.py",
         "smoke_sync_artifacts_tool.py",
         "smoke_ci_workflow.py",
+        # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
+        # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
+        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+        "smoke_subprocess_encoding.py",
         # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
         "smoke_xdg_paths.py",
     "smoke_ir_block_jitter.py",

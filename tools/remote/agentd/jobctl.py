@@ -44,7 +44,7 @@ class Transport:
             self.ssh_opts = ["-F", ssh_config]
 
     def _run(self, argv: list[str]) -> subprocess.CompletedProcess:
-        return subprocess.run(argv, capture_output=True, text=True,
+        return subprocess.run(argv, capture_output=True, text=True, errors="replace",
                               timeout=60)
 
     def put(self, local: Path, remote_rel: str) -> None:

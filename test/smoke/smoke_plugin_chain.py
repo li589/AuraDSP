@@ -9,7 +9,7 @@ if not os.path.isfile(EXE):
     print(f"FAIL  test_plugin_chain.exe exists  {EXE}")
     sys.exit(1)
 
-result = subprocess.run([EXE], cwd=ROOT, capture_output=True, text=True, timeout=120)
+result = subprocess.run([EXE], cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=120)
 print(result.stdout, end="")
 if result.stderr:
     print(result.stderr, file=sys.stderr, end="")

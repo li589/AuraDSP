@@ -115,7 +115,7 @@ def main() -> int:
     rep = subprocess.run([sys.executable, str(ROOT / "tools" / "probe" /
                                             "aoci_e_scale_report.py"),
                           "--json", str(ROOT / ".tmp" / "aoci" / "escale.json")],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")
     items = json.loads((ROOT / ".tmp" / "aoci" / "escale.json").read_text(encoding="utf-8"))
     if kind != "all":
         a, b = kind.split(">")

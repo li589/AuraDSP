@@ -183,7 +183,7 @@ def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
         [sys.executable, os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py'), '--check'],
-        capture_output=True, text=True)
+        capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")
     check(r.returncode == 0, 'gen_apo_param_layout --check 无漂移')
     for line in r.stdout.splitlines():
         print('    ' + line)

@@ -31,7 +31,7 @@ check('命令行启动器存在', os.path.isfile(RUNNER), RUNNER)
 
 if os.path.isfile(SCAN):
     r = subprocess.run([sys.executable, SCAN], cwd=ROOT,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")
     print(r.stdout.strip())
     check('无直接 print/debugPrint', r.returncode == 0, 'rc=%d' % r.returncode)
 else:

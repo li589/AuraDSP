@@ -822,7 +822,7 @@ else:
 
     # 验证 asio_probe 是否能识别 AuraDSP Driver
     if os.path.exists(PROBE_EXE):
-        r_probe = subprocess.run([PROBE_EXE, '--only', 'AuraDSP Driver'], capture_output=True, text=True, timeout=120)
+        r_probe = subprocess.run([PROBE_EXE, '--only', 'AuraDSP Driver'], capture_output=True, text=True, errors="replace", timeout=120)
         check('asio_probe finds AuraDSP Driver', 'AuraDSP Driver' in r_probe.stdout, r_probe.stdout)
 
     r_unreg = subprocess.run(['regsvr32', '/s', '/u', DLL_PATH], capture_output=True, timeout=120)

@@ -640,7 +640,7 @@ def compile_fixture(compiler, engine_lib, workdir):
     if platform == "linux":
         cmd.append("-Wl,-rpath," + os.path.dirname(engine_lib))
     cmd += ["-o", exe]
-    result = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True,
+    result = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, errors="replace",
                             timeout=COMPILE_SECONDS, check=False)
     return exe, result
 
@@ -653,7 +653,7 @@ def run_fixture(exe, engine_lib):
         env["PATH"] = os.path.dirname(engine_lib) + os.pathsep + env.get("PATH", "")
     try:
         result = subprocess.run([exe], cwd=os.path.dirname(exe), env=env,
-                                capture_output=True, text=True, timeout=RUN_SECONDS,
+                                capture_output=True, text=True, errors="replace", timeout=RUN_SECONDS,
                                 check=False)
     except subprocess.TimeoutExpired:
         return None, "timeout after %ds（疑似自锁，见 W5）" % RUN_SECONDS
