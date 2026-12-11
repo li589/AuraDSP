@@ -649,8 +649,8 @@ static void BackfillGroupsForMask(int added) {
             continue;
         for (int s = 0; s < auraplugin::kSlots; ++s) {
             if (BgJobInFlight(g, s)) continue;
-            char p[512] = {0};
-            char id[128] = {0};
+            char p[1024] = {0};
+            char id[256] = {0};
             int stage = 3, bypass = 1, ch = 0xFF;
             if (!g_pluginMirror.GetSlot(s, &stage, &bypass, &ch, p, sizeof(p), id,
                                         sizeof(id)) ||
@@ -707,8 +707,8 @@ static bool EnqueueGroupLoads(int g) {
     for (int s = 0; s < auraplugin::kSlots; ++s) {
         // 已在队列/正在装：不要再排（否则开关重复点击会二次实例化）。
         if (BgJobInFlight(g, s)) continue;
-        char p[512] = {0};
-        char id[128] = {0};
+        char p[1024] = {0};
+        char id[256] = {0};
         int stage = 3, bypass = 1, ch = 0xFF;
         if (!g_pluginMirror.GetSlot(s, &stage, &bypass, &ch, p,
                                     sizeof(p), id, sizeof(id)) ||
@@ -752,12 +752,17 @@ struct MirrorEnt {
 };
 MirrorEnt g_mirror[kMirrorMax];
 int g_mirrorN = 0;
+// WIN-87：数值/字符串镜像统一互斥（Dart vb_set_param 与 monitor
+// 重建回放并发）；回放锁内快照、锁外下发。
+static std::mutex g_mirrorMutex;
 
 // 记录/覆盖一条参数（控制线程；id 超长直接丢，不做截断歧义）。
 void MirrorSet(const char* id, bool isFloat, const void* v4) {
-    if (!id || !v4) return;
+    if (!id || !v4 || strlen(id) >= sizeof(MirrorEnt::id)) return;
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_mirrorN; ++i) {
         if (strcmp(g_mirror[i].id, id) == 0) {
+            g_mirror[i].isFloat = isFloat;  // WIN-87 类型随更新
             if (isFloat)
                 g_mirror[i].f = *(const float*)v4;
             else
@@ -920,10 +925,18 @@ void SyncWorkChFromMirror(FnEngSetParam) {
 }
 
 void MirrorReplay(FnEngSetParam setParam) {
-    if (!setParam || g_mirrorN <= 0) return;
+    if (!setParam) return;
+    MirrorEnt snap[kMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_mirrorN;
+        for (int i = 0; i < snapN; ++i) snap[i] = g_mirror[i];
+    }
+    if (snapN <= 0) return;
     int ok = 0, bad = 0;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        const MirrorEnt& e = g_mirror[i];
+    for (int i = 0; i < snapN; ++i) {
+        const MirrorEnt& e = snap[i];
         // 脚本启用位留到代码回放之后（加载顺序：效果器 → 脚本编译 → 已应用
         // 才启用）。这里先跳过，由 ApplyLiveprogEnableAll 收尾。
         if (strcmp(e.id, "liveprog.enable") == 0 ||
@@ -946,7 +959,7 @@ void MirrorReplay(FnEngSetParam setParam) {
     g_b.paramsApplied = ok;
     g_b.paramsFailed = bad;
     snprintf(g_b.note, sizeof(g_b.note), "rebuilt@%.0fHz p%d/%d",
-             (double)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 0), ok, g_mirrorN);
+             (double)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 0), ok, snapN);
 }
 
 // 字符串参数镜像（liveprog.code / arbmag.string）：与数值镜像同命运，重建回放。
@@ -971,12 +984,15 @@ void StrMirrorFree(StrMirrorEnt* e) {
 }
 
 void StrMirrorReset() {
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_strMirrorN; ++i) StrMirrorFree(&g_strMirror[i]);
     g_strMirrorN = 0;
 }
 
 void StrMirrorSet(const char* id, const char* utf8, int bytes) {
-    if (!id || !utf8 || bytes <= 0) return;
+    if (!id || !utf8 || bytes <= 0 || strlen(id) >= sizeof(StrMirrorEnt::id))
+        return;
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_strMirrorN; ++i) {
         if (strcmp(g_strMirror[i].id, id) == 0) {
             StrMirrorFree(&g_strMirror[i]);
@@ -1002,14 +1018,29 @@ void StrMirrorSet(const char* id, const char* utf8, int bytes) {
 // 重建后回放字符串镜像（主线程；与 MirrorReplay 同一次重建窗口内调用）。
 // 返回成功条数；单条失败不影响其他（新句柄该条留空，note 如实记录）。
 int StrMirrorReplay(FnEngSetParam setParam) {
-    if (!setParam || g_strMirrorN <= 0) return 0;
+    if (!setParam) return 0;
+    // WIN-87：锁内深拷贝快照、锁外下发。
+    struct Snap { char id[64]; std::string text; };
+    Snap snap[kStrMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_strMirrorN;
+        for (int i = 0; i < snapN; ++i) {
+            strncpy_s(snap[i].id, g_strMirror[i].id, _TRUNCATE);
+            snap[i].text.assign(g_strMirror[i].text,
+                                (size_t)g_strMirror[i].bytes);
+        }
+    }
+    if (snapN <= 0) return 0;
     int ok = 0;
-    for (int i = 0; i < g_strMirrorN; ++i) {
-        const StrMirrorEnt& e = g_strMirror[i];
+    for (int i = 0; i < snapN; ++i) {
+        const Snap& e = snap[i];
         bool all = LiveEngineCount() > 0;
         for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
             if (!g_b.ctx.eng[g]) continue;
-            if (setParam(g_b.ctx.eng[g], e.id, e.text, (unsigned)e.bytes) !=
+            if (setParam(g_b.ctx.eng[g], e.id, e.text.c_str(),
+                         (unsigned)e.text.size()) !=
                 0) {
                 all = false;
                 break;
@@ -1109,8 +1140,8 @@ void ReplayPluginsForEnabledGroups() {
                 g_grpLoaded[g].fetch_or(1u << s, std::memory_order_acq_rel);
                 g_grpFailed[g].fetch_and(~(1u << s), std::memory_order_acq_rel);
                 // 回放装的正是镜像内容：按镜像记身份，供替换扇出判定。
-                char rp[512] = {0};
-                char rid[128] = {0};
+                char rp[1024] = {0};
+                char rid[256] = {0};
                 int rstage = 3, rbypass = 1, rch = 0xFF;
                 if (g_pluginMirror.GetSlot(s, &rstage, &rbypass, &rch, rp,
                                            sizeof(rp), rid, sizeof(rid))) {
@@ -1142,8 +1173,15 @@ static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
     if (!e || !setP) return false;
     int32_t channels = 2;
     int32_t mode = 0;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        const MirrorEnt& m = g_mirror[i];
+    MirrorEnt snap[kMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_mirrorN;
+        for (int i = 0; i < snapN; ++i) snap[i] = g_mirror[i];
+    }
+    for (int i = 0; i < snapN; ++i) {
+        const MirrorEnt& m = snap[i];
         if (strcmp(m.id, "liveprog.enable") == 0) continue;
         if (!m.isFloat && strcmp(m.id, "channels.count") == 0) {
             channels = m.i;
@@ -1164,14 +1202,20 @@ static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
 // 仅编译未应用的脚本不在这里被隐式启用（2026-11-07 用户明确）。
 static void ApplyLiveprogEnable(void* e, FnEngSetParam setP) {
     if (!e || !setP) return;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        if (!g_mirror[i].isFloat &&
-            strcmp(g_mirror[i].id, "liveprog.enable") == 0) {
-            int32_t on = g_mirror[i].i;
-            setP(e, "liveprog.enable", &on, 4);
-            return;
+    int32_t on = 0;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        for (int i = 0; i < g_mirrorN; ++i) {
+            if (!g_mirror[i].isFloat &&
+                strcmp(g_mirror[i].id, "liveprog.enable") == 0) {
+                on = g_mirror[i].i;
+                found = true;
+                break;
+            }
         }
     }
+    if (found) setP(e, "liveprog.enable", &on, 4);
 }
 
 // CHANGE 重建路径：代码回放完成后，对全部在用句柄落"已应用"状态。
@@ -1662,7 +1706,10 @@ int vb_start(const char* engine_dll, const char* params_json) {
     InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
     g_b.paramsApplied = 0;
     g_b.paramsFailed = 0;
-    g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+    }
     StrMirrorReset();
     // 插件镜像同理：新会话从空开始，避免上一次桥会话的旧插件在
     // "用户已切走又切回"时抢跑。App 侧 start 成功后会按当前会话重放。

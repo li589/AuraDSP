@@ -112,19 +112,17 @@ MirrorEnt g_mirror[kMirrorMax];
 int g_mirrorN = 0;
 std::vector<MirrorStrEnt> g_strMirror;
 CRITICAL_SECTION g_mirrorCs;
-bool g_mirrorCsInit = false;
+std::once_flag g_mirrorCsOnce;  // WIN-87：懒初始化竞态消除
 // 非 RT 控制侧专用：worker 与 Dart 控制调用串行化 engine 请求及发布。
 std::mutex g_geometryMutex;
 
 void InitMirrorCs() {
-    if (!g_mirrorCsInit) {
-        InitializeCriticalSection(&g_mirrorCs);
-        g_mirrorCsInit = true;
-    }
+    std::call_once(g_mirrorCsOnce,
+                   [] { InitializeCriticalSection(&g_mirrorCs); });
 }
 
 void MirrorSet(const char* id, bool isFloat, const void* v4) {
-    if (!id || !v4) return;
+    if (!id || !v4 || strlen(id) >= sizeof(MirrorEnt::id)) return;
     InitMirrorCs();
     EnterCriticalSection(&g_mirrorCs);
     for (int i = 0; i < g_mirrorN; ++i) {
@@ -147,7 +145,8 @@ void MirrorSet(const char* id, bool isFloat, const void* v4) {
 }
 
 void MirrorSetStr(const char* id, const char* utf8, int bytes) {
-    if (!id || !utf8 || bytes < 0) return;
+    if (!id || !utf8 || bytes < 0 || strlen(id) >= sizeof(MirrorStrEnt::id))
+        return;
     InitMirrorCs();
     EnterCriticalSection(&g_mirrorCs);
     for (auto& e : g_strMirror) {
@@ -156,6 +155,10 @@ void MirrorSetStr(const char* id, const char* utf8, int bytes) {
             LeaveCriticalSection(&g_mirrorCs);
             return;
         }
+    }
+    if (g_strMirror.size() >= 64) {  // WIN-87 字符串镜像上限
+        LeaveCriticalSection(&g_mirrorCs);
+        return;
     }
     MirrorStrEnt ent;
     strncpy_s(ent.id, id, sizeof(ent.id) - 1);
