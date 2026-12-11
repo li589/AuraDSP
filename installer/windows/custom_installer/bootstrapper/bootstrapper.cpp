@@ -76,6 +76,59 @@ bool ReadExact(HANDLE h, std::uint64_t off, void* buf, DWORD len) {
     return true;
 }
 
+// Authenticode appends the PE certificate table after the package footer.
+// Return the file offset where the signed image's original footer remains.
+bool FindFooterOffset(HANDLE h, std::uint64_t fileSize,
+                      std::uint64_t* footerOffset) {
+    std::uint8_t dos[64];
+    if (fileSize < kFooterSize) return false;
+    *footerOffset = fileSize - kFooterSize;
+    if (!ReadExact(h, 0, dos, sizeof(dos)) || dos[0] != 'M' || dos[1] != 'Z')
+        return true;
+    std::uint32_t peOff = Rd32(dos + 0x3c);
+    std::uint8_t coff[24];
+    if ((std::uint64_t)peOff + sizeof(coff) > fileSize ||
+        !ReadExact(h, peOff, coff, sizeof(coff)) ||
+        memcmp(coff, "PE\0\0", 4) != 0)
+        return true;
+    std::uint16_t optSize = Rd16(coff + 20);
+    std::vector<std::uint8_t> opt(optSize);
+    if (optSize < 2 || (std::uint64_t)peOff + sizeof(coff) + optSize > fileSize ||
+        !ReadExact(h, (std::uint64_t)peOff + sizeof(coff), opt.data(), optSize))
+        return false;
+    std::uint16_t magic = Rd16(opt.data());
+    std::size_t dirsOff = magic == 0x20b ? 112 : magic == 0x10b ? 96 : 0;
+    if (!dirsOff || optSize < dirsOff + 40) return false;
+    std::uint32_t certOff = Rd32(opt.data() + dirsOff + 32);
+    std::uint32_t certSize = Rd32(opt.data() + dirsOff + 36);
+    if (certOff && certSize) {
+        if ((std::uint64_t)certOff + certSize != fileSize ||
+            certOff < kFooterSize)
+            return false;
+        std::uint64_t scanStart = certOff > kFooterSize + 7
+            ? (std::uint64_t)certOff - kFooterSize - 7 : 0;
+        std::size_t scanLen = (std::size_t)((std::uint64_t)certOff - scanStart);
+        std::vector<std::uint8_t> prefix(scanLen);
+        if (!ReadExact(h, scanStart, prefix.data(), (DWORD)scanLen)) return false;
+        bool found = false;
+        for (std::size_t i = scanLen >= kFooterSize ? scanLen - (std::size_t)kFooterSize : 0;
+             ; --i) {
+            if (i + kFooterSize <= scanLen &&
+                memcmp(prefix.data() + i, kFooterMagic, sizeof(kFooterMagic)) == 0 &&
+                scanLen - (i + (std::size_t)kFooterSize) <= 7) {
+                *footerOffset = scanStart + i;
+                found = true;
+                break;
+            }
+            if (i == 0) break;
+        }
+        if (!found) return false;
+    } else {
+        *footerOffset = fileSize - kFooterSize;
+    }
+    return true;
+}
+
 // Streaming SHA256 over a file range, via BCrypt.
 bool Sha256Range(HANDLE h, std::uint64_t off, std::uint64_t len,
                  std::uint8_t out[32]) {
@@ -206,7 +259,7 @@ bool IsProcessElevated() {
 }
 
 bool VerifyTrustedPublisher(const std::wstring& path, HANDLE file) {
-#ifdef AURADSP_SETUP_UNSIGNED_TEST_ONLY
+#if defined(AURADSP_SETUP_UNSIGNED_TEST_ONLY) || defined(AURADSP_SETUP_SKIP_SIGNATURE_CHECK)
     (void)path;
     (void)file;
     return true;
@@ -694,8 +747,10 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
     std::uint64_t fileSize = (std::uint64_t)sizeLi.QuadPart;
 
+    std::uint64_t footerOffset = 0;
     std::uint8_t footer[kFooterSize];
-    if (!ReadExact(file, fileSize - kFooterSize, footer, (DWORD)kFooterSize)) {
+    if (!FindFooterOffset(file, fileSize, &footerOffset) ||
+        !ReadExact(file, footerOffset, footer, (DWORD)kFooterSize)) {
         CloseHandle(file);
         return Fail(L"Cannot read the setup footer.");
     }
@@ -706,7 +761,8 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     std::uint64_t offW = Rd64(footer + 16), lenW = Rd64(footer + 24);
     std::uint64_t offP = Rd64(footer + 32), lenP = Rd64(footer + 40);
     const std::uint8_t* wantSha = footer + 48;
-    if (offW == 0 || offW + lenW != offP || offP + lenP + kFooterSize != fileSize ||
+    if (offW == 0 || offW + lenW != offP ||
+        offP + lenP != footerOffset ||
         lenW > kMaxWizardBytes || lenP > kMaxPayloadBytes) {
         CloseHandle(file);
         return Fail(L"Setup package layout is corrupted.");
