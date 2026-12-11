@@ -84,11 +84,20 @@ def mode_verify(args, ver: dict[str, str], out: Path) -> Path:
 
     build_windows.ps1 -Package 的直压路径在 Compress-Archive 前调
     本模式——此前该路径只有 staging 的 warn-only 检查，等于无门
-    （2026-11-29 未签名包成因）。staging 无 driver/ 时无载荷可验，
-    警告后通过（缺驱动的目录本身由 staging 步骤显式警告）。
+    （2026-11-29 未签名包成因）。
+
+    TLS-108：缺 driver/ 时旧行为是"无载荷可验，警告后通过"，于是
+    -Package 仍会产出无驱动 zip（签名门形同虚设）。发行路径传
+    --require-driver 后改为硬失败：必需载荷缺失不得静默出包
+    （与 PM-NORM-1 缺桥拒包同口径）。未传该开关时保留原语义，
+    供 staging 日常测试（确实可能不带驱动）使用。
     """
     driver_dir = args.staging / "driver"
     if not driver_dir.is_dir():
+        if getattr(args, "require_driver", False):
+            raise die(
+                f"verify: {driver_dir} 不存在，必需驱动载荷缺失——拒绝出包"
+                "（TLS-108；发行打包不得省略 driver/）")
         log(f"verify: {driver_dir} 不存在，无随包驱动载荷可验（跳过签名门）")
         return args.staging
     check_driver_payload_signed(driver_dir, warn_only=False)
