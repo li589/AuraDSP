@@ -321,6 +321,10 @@ PLATFORM_WINDOWS = {
     "smoke_exciter.py",
     "smoke_exciter_even.py",
     "smoke_fx_gain.py",
+# 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
+# （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
+# 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
+"smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_iir_shadow_contract.py",
@@ -781,6 +785,10 @@ def run_smoke_tests(only=None):
     "smoke_exciter.py",
     "smoke_exciter_even.py",
     "smoke_fx_gain.py",
+# 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
+# （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
+# 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
+"smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_iir_shadow_contract.py",

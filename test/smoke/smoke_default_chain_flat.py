@@ -1,0 +1,143 @@
+# -*- coding: utf-8 -*-
+"""smoke_default_chain_flat.py - the default 2ch chain must be flat when every
+effect is switched off (owner ruling 2026-12-11).
+
+Ruling: "the engine default 2ch chain should be flat (when nothing is enabled
+in the UI - the limiter has a switch too - and no plugin/script is loaded)".
+
+What "flat" means here: with every effect stage disabled the chain must not
+change the signal at all - unity gain and no colouring across the band. The
+off set is derived from the engine parameter table itself (every "*.enable"
+id), so a newly added effect is covered automatically instead of drifting
+into this gate as an unlisted exception.
+
+Method: a private engine instance (no shared parameter block, so this gate
+cannot pollute other smokes the way the shared block did during the
+2026-12-11 caliber experiments). Sines at 100 Hz / 1 kHz / 5 kHz are pushed
+through auradsp_process and the steady-state RMS plus the peak are compared
+against the injected level.
+
+Reverse self-check: enabling the bass stage must break the flatness
+assertion - otherwise the gate would be vacuous.
+"""
+import ctypes
+import math
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
+                   'auradsp_engine.dll')
+PARAM_TABLE = os.path.join(ROOT, 'engine', 'engine_param_table.h')
+
+SR = 48000.0
+BLOCK = 512
+AMP = 0.2
+TOL = 0.01  # +-1% unity
+
+FAIL = []
+
+
+def check(name, cond, detail=''):
+    print(('PASS  ' if cond else 'FAIL  ') + name +
+          ('  ' + detail if detail and not cond else ''))
+    if not cond:
+        FAIL.append(name)
+
+
+# ---- derive the off set from the engine parameter table --------------------
+table = open(PARAM_TABLE, encoding='utf-8').read()
+ENABLE_IDS = sorted(set(re.findall(r'"([a-z][a-z0-9.]*\.enable)"', table)))
+
+check('engine parameter table exposes effect enable ids',
+      len(ENABLE_IDS) >= 20, 'count=%d' % len(ENABLE_IDS))
+check('the limiter switch is part of the off set (owner ruling)',
+      'limiter.enable' in ENABLE_IDS)
+check('the script/plugin carriers are part of the off set',
+      all(i in ENABLE_IDS for i in ('liveprog.enable', 'arbmag.enable',
+                                    'convolver.enable', 'ddc.enable')))
+
+dll = ctypes.CDLL(DLL)
+dll.auradsp_create.restype = ctypes.c_void_p
+dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
+dll.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
+                                ctypes.POINTER(ctypes.c_float), ctypes.c_int]
+dll.auradsp_set_param.restype = ctypes.c_int
+dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                  ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
+
+h = dll.auradsp_create(SR, BLOCK)
+assert h, 'engine create failed'
+
+
+def set_i(pid, v):
+    return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(ctypes.c_int32(v)), 4)
+
+
+def set_f(pid, v):
+    return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(ctypes.c_float(v)), 4)
+
+
+def measure(freq, amp=AMP, blocks=40):
+    """returns (rms, peak) of the steady state tail.
+
+    The settle window matters: the chain applies a first order DC blocker
+    (corner about 8 Hz), so a short window still measures its settling
+    transient and reports a low band deficit that is not real coloration
+    (measured 2026-12-11: 16 blocks reported -1.25% at 100 Hz, 40 blocks
+    report +0.04%).
+    """
+    n0 = 0
+    rms = 0.0
+    peak = 0.0
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = amp * math.sin(2.0 * math.pi * freq * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(h, buf, out, BLOCK)
+        n0 += BLOCK
+        if b >= blocks - 8:
+            acc = sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK
+            rms += math.sqrt(acc)
+            pk = max(abs(out[i * 2]) for i in range(BLOCK))
+            peak = max(peak, pk)
+    return rms / 8.0, peak
+
+
+# ---- switch every effect stage off -----------------------------------------
+failed_set = []
+for pid in ENABLE_IDS:
+    if set_i(pid, 0) != 0:
+        failed_set.append(pid)
+check('every effect stage can be switched off through the public param API',
+      not failed_set, 'failed=%s' % failed_set)
+
+expect_rms = AMP / math.sqrt(2.0)
+for freq in (100.0, 1000.0, 5000.0, 10000.0):
+    rms, peak = measure(freq)
+    print('       %6d Hz  rms_ratio=%.4f  peak_ratio=%.4f' %
+          (int(freq), rms / expect_rms, peak / AMP))
+    check('chain is flat at %d Hz (RMS unity, +-1%%)' % int(freq),
+          abs(rms - expect_rms) / expect_rms < TOL,
+          'rms=%.6f expect=%.6f' % (rms, expect_rms))
+    check('chain is flat at %d Hz (peak unity, +-1%%)' % int(freq),
+          abs(peak - AMP) / AMP < TOL,
+          'peak=%.6f expect=%.6f' % (peak, AMP))
+
+# ---- reverse self-check: the flatness assertion must be able to fail ------
+set_i('bass.enable', 1)
+set_f('bass.gain', 10.0)
+rms_on, _ = measure(100.0)
+check('reverse self-check: enabling bass breaks flatness (gate is not vacuous)',
+      abs(rms_on - expect_rms) / expect_rms > TOL,
+      'rms=%.6f expect=%.6f' % (rms_on, expect_rms))
+
+dll.auradsp_destroy(h)
+
+print('RESULT: ' + ('PASS' if not FAIL else 'FAIL (%d)' % len(FAIL)))
+sys.exit(0 if not FAIL else 1)
