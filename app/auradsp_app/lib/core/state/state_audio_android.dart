@@ -120,6 +120,19 @@ class AndroidSessionState {
 }
 
 /// Android 无 Root 捕获的电源开关语义（其余平台走 toggleBypass）。
+/// SystemFx 同步签名（APP1-27，纯函数）：必须覆盖 _systemFxParams
+/// 全部字段——旧签名漏 freqs/bassCutoff，单独改动不触发同步。
+String systemFxSignature(Map<String, Object?> p) {
+  String nums(String k) => ((p[k] as List?) ?? const [])
+      .map((e) => (e as num).toStringAsFixed(2))
+      .join(',');
+  return '${nums('freqs')}|${nums('gains')}|${p['preampDb']}|'
+      '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
+      '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
+      '${p['compTimeconstant']}|${p['limiterOn']}|'
+      '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
+}
+
 extension AudioAndroidState on AppModel {
   /// 电源开关（主页方形按钮与窄屏底栏圆按钮共用）。
   ///
@@ -869,16 +882,7 @@ extension AudioAndroidState on AppModel {
     };
   }
 
-  String _systemFxSignatureOf() {
-    final p = _systemFxParams();
-    final gains = (p['gains'] as List<double>)
-        .map((g) => g.toStringAsFixed(2))
-        .join(',');
-    return '$gains|${p['preampDb']}|${p['bassOn']}|${p['bassGain']}|'
-        '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
-        '${p['compTimeconstant']}|${p['limiterOn']}|${p['limiterThreshold']}|'
-        '${p['limiterReleaseMs']}';
-  }
+  String _systemFxSignatureOf() => systemFxSignature(_systemFxParams());
 
   void _startSystemFxSync() {
     systemFxSyncTimer?.cancel();

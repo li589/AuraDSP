@@ -40,6 +40,7 @@ extension PluginManagerSlots on PluginManager {
     // C3：乐观置忙（引擎回执 pluginSlotBusy 会再确认一次）。
     _slotBusy[s] = true;
     _slotBusyAction[s] = 'load';
+    armSlotBusyWatchdog(s); // APP1-17
     _notify();
     _commandSender?.call({
       'cmd': 'pluginSlotLoad',
@@ -65,6 +66,7 @@ extension PluginManagerSlots on PluginManager {
     if (unloadingMeta != null) _journalPluginUnloading(unloadingMeta);
     _slotBusy[s] = true;
     _slotBusyAction[s] = 'unload';
+    armSlotBusyWatchdog(s); // APP1-17
     // 卸载接管全部过渡（含其内部下发的一次 bypass:true），在途标记失效。
     _bypassPendingTimers.remove(s)?.cancel();
     _slotBypassPending.remove(s);

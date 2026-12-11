@@ -1566,12 +1566,9 @@ extension StateEvents on AppModel {
         } else if (vaioActive) {
           lastVaioFailNote = '';
         }
-        if (vaioActive && channelsCountMode == 0 && raw['channels'] != null) {
-          final c = (raw['channels'] as num).toInt();
-          if (c == 2 || c == 4 || c == 6 || c == 8) {
-            channelsCount = c;
-          }
-        }
+        // APP1-22：自动档桥宽不回写 channelsCount 手动镜像
+        // （定案：手动镜像保持用户上次手动值，切回手动按它恢复；
+        // 生效宽由 autoEffectiveChannelCount/_sendChCap 派发）。
         if (vaioActive && !wasV) {
           // VAIO 上升沿：清残留帧，基线归零（统一实现另含 GR/
           // 逐声道/输入门控——旧 VAIO 块漏清 GR，本次补齐）。

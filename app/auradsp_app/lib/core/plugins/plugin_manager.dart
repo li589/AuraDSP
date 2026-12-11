@@ -205,6 +205,26 @@ class PluginManager extends ChangeNotifier {
   /// 同步秒级返回，正常远小于此；超时即恢复可点，按轮询状态如实显示）。
   final Map<int, bool> _slotBypassPending = {};
   final Map<int, Timer> _bypassPendingTimers = {};
+
+  /// 槽 busy 看门狗（APP1-17）：load/unload 无回执超时解楔，
+  /// 防命令丢失/引擎无响应时槽位永久 busy。可调以便测试。
+  Duration slotBusyTimeout = const Duration(seconds: 30);
+  final Map<int, Timer> _slotBusyTimers = {};
+
+  void armSlotBusyWatchdog(int slot) {
+    _slotBusyTimers.remove(slot)?.cancel();
+    _slotBusyTimers[slot] = Timer(slotBusyTimeout, () {
+      if (_slotBusy[slot] == true) {
+        _slotBusy[slot] = false;
+        _slotBusyAction.remove(slot);
+        _lastError = '插件操作超时未回执，槽位已解锁，可重试。';
+        notifyListeners();
+      }
+    });
+  }
+
+  void clearSlotBusyWatchdog(int slot) =>
+      _slotBusyTimers.remove(slot)?.cancel();
   String? _lastError;
   String? _lastNotice;
   int _lastScanCount = 0;
@@ -267,6 +287,7 @@ class PluginManager extends ChangeNotifier {
   void onPluginSlotBusy(int slot, bool busy) {
     if (slot < 0 || slot >= kMaxSlots) return;
     // 卸载终态回执：清除在途卸载日志（卸载崩溃学习环的正常收尾）。
+    if (!busy) clearSlotBusyWatchdog(slot);
     if (!busy && _slotBusyAction[slot] == 'unload') {
       _journalPluginUnloaded();
     }
@@ -513,6 +534,10 @@ class PluginManager extends ChangeNotifier {
       t.cancel();
     }
     _bypassPendingTimers.clear();
+    for (final t in _slotBusyTimers.values) {
+      t.cancel();
+    }
+    _slotBusyTimers.clear();
     super.dispose();
   }
 }

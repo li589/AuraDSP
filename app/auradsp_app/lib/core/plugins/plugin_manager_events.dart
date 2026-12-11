@@ -51,6 +51,7 @@ extension PluginManagerEvents on PluginManager {
     _journalPluginLoaded(path);
     if (slot >= 0 && slot < PluginManager.kMaxSlots) {
       _slotBusy[slot] = false; // C3：任务终态，忙态清除
+      clearSlotBusyWatchdog(slot);
       _slotBusyAction.remove(slot);
       _bypassPendingTimers.remove(slot)?.cancel();
       _slotBypassPending.remove(slot); // 挂载即出厂旁路语义，在途标记不残留
@@ -101,6 +102,7 @@ extension PluginManagerEvents on PluginManager {
   void onPluginSlotUnloaded(int slot, int rc, dynamic rawStatus) {
     if (slot >= 0 && slot < PluginManager.kMaxSlots) {
       _slotBusy[slot] = false; // C3：任务终态，忙态清除
+      clearSlotBusyWatchdog(slot);
       _slotBusyAction.remove(slot);
       _bypassPendingTimers.remove(slot)?.cancel();
       _slotBypassPending.remove(slot);
