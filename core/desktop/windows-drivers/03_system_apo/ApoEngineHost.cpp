@@ -182,6 +182,25 @@ bool ApoEngineHost::OpenTelemetry() {
         return false;
     }
     tele_ = (ApoTelemetryBlock*)v;
+    // WIN-28：首建初始化+身份盖章串行化——并发首开时后到者
+    // memset 可清掉胜者已 CAS 的 seatState，输家也可盖章。命名
+    // 互斥按块名派生（Global 前缀随块名），5s 上界失败关闭。
+    wchar_t mutexName[128];
+    _snwprintf_s(mutexName, _TRUNCATE, L"%s_init", name);
+    HANDLE hInitMutex = CreateMutexW(nullptr, FALSE, mutexName);
+    if (!hInitMutex ||
+        WaitForSingleObject(hInitMutex, 5000) != WAIT_OBJECT_0) {
+        if (hInitMutex) CloseHandle(hInitMutex);
+        UnmapViewOfFile(tele_);
+        tele_ = nullptr;
+        CloseHandle(hTeleMap_);
+        hTeleMap_ = nullptr;
+        return false;
+    }
+    struct InitMutexGuard {
+        HANDLE h;
+        ~InitMutexGuard() { ReleaseMutex(h); CloseHandle(h); }
+    } initGuard{hInitMutex};
     if (tele_->magic == APO_TELEMETRY_MAGIC &&
         tele_->version < APO_TELEMETRY_VERSION) {
         // Append-only ABI upgrade: never expose bytes left by a previous
@@ -200,8 +219,14 @@ bool ApoEngineHost::OpenTelemetry() {
         // 身份自证 + 碰撞防护：块内已盖了别的端点的章（FNV 碰撞
         // 或块名被占用）时拒绝使用本块——宁可本端点退回透传，也
         // 不污染另一端点的 telemetry/座位。未盖章则盖上。
+        // WIN-28：与截断后存储形态比较（超长 id 全串比较恒不符，
+        // 会把自己的块误判碰撞拒绝）；哈希一并核对防截断碰撞。
+        wchar_t truncId[80] = {0};
+        wcsncpy_s(truncId, endpointId_.c_str(), _TRUNCATE);
         if (tele_->endpointId[0] != 0 &&
-            wcscmp(tele_->endpointId, endpointId_.c_str()) != 0) {
+            (wcscmp(tele_->endpointId, truncId) != 0 ||
+             (tele_->endpointHash != 0 &&
+              tele_->endpointHash != endpointHash_))) {
             UnmapViewOfFile(tele_);
             tele_ = nullptr;
             CloseHandle(hTeleMap_);

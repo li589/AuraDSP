@@ -158,8 +158,11 @@ void CAuraApo::ReadEndpointProps(IPropertyStore* store) {
         PropVariantInit(&v);
         if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidMode), &v)) &&
             v.vt == VT_UI4) {
-            ep_mode_valid_ = true;
-            ep_mode_ = (int32_t)v.ulVal;
+            // WIN-35：非法 mode 值域不采纳（冻结几何防线）。
+            if (v.ulVal <= 1) {
+                ep_mode_valid_ = true;
+                ep_mode_ = (int32_t)v.ulVal;
+            }
         }
         PropVariantClear(&v);
     }
@@ -167,8 +170,10 @@ void CAuraApo::ReadEndpointProps(IPropertyStore* store) {
         PropVariantInit(&v);
         if (SUCCEEDED(store->GetValue(AuraEndpointPropKey(kAuraPropPidFill), &v)) &&
             v.vt == VT_UI4) {
-            ep_fill_valid_ = true;
-            ep_fill_ = (int32_t)v.ulVal;
+            if (v.ulVal <= 1) {
+                ep_fill_valid_ = true;
+                ep_fill_ = (int32_t)v.ulVal;
+            }
         }
         PropVariantClear(&v);
     }
