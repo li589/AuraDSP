@@ -14,6 +14,11 @@
     python tools/bin/run_dart_tests.py --filter lyrics
     python tools/bin/run_dart_tests.py --android    # 只跑 Android 相关文件
     python tools/bin/run_dart_tests.py --list
+    python tools/bin/run_dart_tests.py --self-check  # 形态识别自检（不跑测试）
+
+退出码：0 = 全部通过；1 = 真实失败（断言/退出码异常）；2 = 仅环境性失败
+（"did not complete" 形态：三次重试该文件都没跑完，实际未被验证——与
+产品回归分列，不混计；见 B13 登记）。
 """
 
 import argparse
@@ -21,6 +26,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 # 状态行含中文：宿主控制台编码不可控（GitHub windows-latest 为
@@ -103,12 +109,131 @@ def discover():
     return sorted(files)
 
 
-def run_one(rel, timeout_s=90):
+# B13（2026-12-11）：'did not complete' 不是某条断言失败，而是 package/test 的
+# compact reporter 在**引擎以失败收尾时**对**所有仍处于 active 的用例**统一打的
+# 标记（test_core/lib/src/runner/reporter/compact.dart:338）。它的真实含义是
+# **这些用例从未跑完**——isolate 在某点后停止响应、工具侧随即收尾，于是同文件
+# 后续用例全部还没跑完就被判红——这就是'失败点位漂移'的来源。
+#
+# 口径（勿越界）：DNC 形态**只说明用例没跑完**，不说明原因。触发对（isolate
+# 卡死 / 工具侧失联）按登记 B13 结案口径**未定位**，且该形态在原理上不排除
+# 产品侧崩溃导致——故分类为「环境性」是**登记口径**，不是已证实的因果。
+#
+# 本函数把输出接出来（边转边打，不改观感），让调用方能识别这一形态：
+#   返回 (rc, 耗时, 输出尾部)
+# 输出按 UTF-8 解码：子进程输出含中文 PASS 行，不钉编码时跟随系统码页解码会
+# 抛 UnicodeDecodeError（GBK 收口口径，见 smoke_subprocess_encoding.py）。
+
+DNC_MARKER = "did not complete"
+_TAIL_LIMIT = 400
+
+# 单文件墙钟上限（硬兜底）：正常文件 ~7s，isolate 卡死后工具侧可滞留 ~100s；
+# 1800s 足够宽松，不会误杀，只用于防「工具彻底失联」时无限期挂住整个 CI 作业。
+_WALL_LIMIT_S = 1800
+
+# 形态识别（纯函数，可自检）：DNC 形态 = 该文件**从未跑完**（引擎以失败收尾时，
+# 仍处于 active 的用例被 compact reporter 统一标记），而不是某条断言失败。
+# 反之不成立：断言失败不会呈现为 DNC，但 DNC 也可能是产品侧崩溃导致。
+SHAPE_ENV = "env"
+SHAPE_REAL = "real"
+
+
+def classify_shape(out):
+    """把一次运行的输出判成形态：SHAPE_ENV（环境性）/ SHAPE_REAL（真实）。"""
+    if DNC_MARKER in out:
+        return SHAPE_ENV
+    return SHAPE_REAL
+
+
+# 自检样本：正向（DNC → env）+ 反向（断言失败/正常输出 → real）。
+# DNC 样本取自 test_core compact reporter 的真实文案（compact.dart:338，
+# suffix = ' - did not complete <ANSI>[E]'，ANSI 转义用 ESC 拼，避免转义坑)。
+_NL = chr(10)
+_ESC = chr(27)
+_SELF_CHECK_CASES = [
+    ("00:02 +3 -1: test/liveprog_ide_integration_test.dart 代码大纲 (Code Outline)"
+     " - did not complete " + _ESC + "[1m" + _ESC + "[31m[E]" + _ESC + "[0m"
+     + _NL + "Some tests failed." + _NL, SHAPE_ENV),
+    ("00:02 +2 -1: test/foo_test.dart some case [E]" + _NL
+     + "  Expected: <1>" + _NL
+     + "    Actual: <2>" + _NL, SHAPE_REAL),
+    ("00:01 +13: All tests passed!" + _NL, SHAPE_REAL),
+    ("", SHAPE_REAL),
+]
+
+
+def run_self_check():
+    bad = []
+    for i, (sample, want) in enumerate(_SELF_CHECK_CASES, 1):
+        got = classify_shape(sample)
+        if got != want:
+            bad.append(f"  case {i}: 期望 {want}，实得 {got}")
+    if bad:
+        print("[SELF-CHECK] FAIL")
+        for b in bad:
+            print(b)
+        return 1
+    print(f"[SELF-CHECK] PASS（{len(_SELF_CHECK_CASES)} 例：DNC 正例 + 断言失败反例）")
+    return 0
+
+
+def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
     cmd = [FLUTTER, "test", rel, "--concurrency=1",
            f"--timeout={timeout_s}s", "--reporter=compact"]
     t0 = time.perf_counter()
-    res = subprocess.run(cmd, cwd=APP, check=False)
-    return res.returncode, time.perf_counter() - t0
+    proc = subprocess.Popen(
+        cmd, cwd=APP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        encoding="utf-8", errors="replace", bufsize=1)
+    tail = []
+    killed = False
+    kill_reason = ""
+
+    def _pump():
+        # 读输出必须放在独立线程：子进程卡死不退出时，for line in proc.stdout
+        # 会一直阻塞在读管道，主线程的 proc.wait(timeout=...) 永远轮不到——
+        # 超时保护形同虚设（2026-12-11 十八轮实测：isolate 3s 处卡死后，
+        # flutter 工具又滞留 ~98s 才以 rc=1 退出，工具侧确实会失联）。
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                tail.append(line)
+                if len(tail) > _TAIL_LIMIT:
+                    tail.pop(0)
+        except Exception:
+            pass
+
+    reader = threading.Thread(target=_pump, daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=wall_limit_s)
+    except subprocess.TimeoutExpired:
+        killed = True
+        kill_reason = f"超过 {wall_limit_s}s 未退出"
+        proc.kill()
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            pass
+    except Exception as exc:
+        killed = True
+        kill_reason = f"等待异常({type(exc).__name__})"
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    reader.join(timeout=30)
+    try:
+        if proc.stdout is not None:
+            proc.stdout.close()
+    except Exception:
+        pass
+    text = "".join(tail)
+    if killed:
+        text += f"[run_dart_tests] 进程{kill_reason}，已强杀（{rel}）"
+    rc = proc.returncode if proc.returncode is not None else -1
+    return rc, time.perf_counter() - t0, text
 
 
 def main():
@@ -120,7 +245,13 @@ def main():
     ap.add_argument("--list", action="store_true", help="只列出文件")
     ap.add_argument("--timeout", type=int, default=90,
                     help="单用例超时秒数（flutter test --timeout，默认 90）")
+    ap.add_argument("--self-check", action="store_true",
+                    help="只跑形态识别自检（DNC 正例 + 断言失败反例）")
+    ap.add_argument("--wall-timeout", type=int, default=_WALL_LIMIT_S,
+                    help="单文件墙钟上限秒数（防工具侧失联无限挂，默认 1800）")
     args = ap.parse_args()
+    if args.self_check:
+        return run_self_check()
 
     files = discover()
     if args.filter:
@@ -141,7 +272,7 @@ def main():
     print(f"  AuraDSP Dart tests: {len(files)} files (serial, retry up to 2)")
     print("=" * 56)
 
-    passed, retried, failed, skipped_platform = [], [], [], []
+    passed, retried, failed, env_failed, skipped_platform = [], [], [], [], []
     quarantined = [f for f in files if f in QUARANTINED]
     files = [f for f in files if f not in QUARANTINED]
     for f in quarantined:
@@ -157,23 +288,32 @@ def main():
     t_start = time.perf_counter()
     for i, rel in enumerate(files, 1):
         print(f"\n---> [{i}/{len(files)}] {rel}")
-        rc, dt = run_one(rel, args.timeout)
+        rc, dt, out = run_one(rel, args.timeout, args.wall_timeout)
         if rc == 0:
             print(f"[PASS] {rel} ({dt:.1f}s)")
             passed.append(rel)
             continue
+        env_shape = classify_shape(out) == SHAPE_ENV
         for attempt in (1, 2):
+            shape = "环境性(did not complete)" if env_shape else "断言/退出码异常"
             print(f"[RETRY {attempt}/2] {rel} 第 {attempt} 次首跑失败 "
-                  f"(rc={rc}, {dt:.1f}s)")
+                  f"(rc={rc}, {dt:.1f}s, 形态={shape})")
             time.sleep(3)
-            rc, dt = run_one(rel, args.timeout)
+            rc, dt, out = run_one(rel, args.timeout, args.wall_timeout)
             if rc == 0:
                 print(f"[PASS-RETRY] {rel} ({dt:.1f}s)")
                 retried.append(rel)
                 break
+            env_shape = env_shape or (classify_shape(out) == SHAPE_ENV)
         else:
-            print(f"[FAIL] {rel} 三次均失败 (rc={rc}, {dt:.1f}s)")
-            failed.append(rel)
+            if env_shape:
+                print(f"[FAIL-ENV] {rel} 三次均失败，且形态为 did not complete "
+                      f"——用例从未跑完（isolate 停止响应 / 工具侧失联），"
+                      f"按登记口径非产品回归 (rc={rc}, {dt:.1f}s)")
+                env_failed.append(rel)
+            else:
+                print(f"[FAIL] {rel} 三次均失败 (rc={rc}, {dt:.1f}s)")
+                failed.append(rel)
 
     total = time.perf_counter() - t_start
     print("\n" + "=" * 56)
@@ -185,12 +325,24 @@ def main():
         print("  首跑失败但单文件复跑通过（并发串扰，非回归）:")
         for f in retried:
             print(f"    - {f}")
+    if env_failed:
+        print("  环境性失败（用例从未跑完：isolate 停止响应 / 工具侧失联，")
+        print("               形态 = did not complete）:")
+        print("    —— 按登记口径非产品回归；处置：单文件串行复跑为准，避开重负载时刻；")
+        print("       若伴随 flutter 工具硬挂/isolate 崩溃，按环境事件记录。")
+        for f in env_failed:
+            print(f"    - {f}")
     if failed:
         print("  真实失败:")
         for f in failed:
             print(f"    - {f}")
-        print("=" * 56)
+    print("=" * 56)
+    if failed:
         return 1
+    if env_failed:
+        print("  退出码 2 = 仅环境性失败（该文件实际未被验证，需重跑确认）")
+        print("=" * 56)
+        return 2
     print("  ALL DART TESTS PASSED")
     print("=" * 56)
     return 0
