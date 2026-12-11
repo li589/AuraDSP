@@ -80,9 +80,9 @@ void PluginChainComponent::processInterleavedN(int stage, float* interleaved,
         channels == 0) {
         return;
     }
-    if (channels > auradsp::limits::kBusChannels) {
-        channels = auradsp::limits::kBusChannels;
-    }
+    // PLG-24/26: >8ch passes through whole; clamping the stride
+    // would process a misaligned subset of the interleaved block.
+    if (channels > auradsp::limits::kBusChannels) return;
     /* 链级开关：关闭时插件（含 PDC）整体不进路径，纯直通。 */
     if (!m_chainEnabled.load(std::memory_order_acquire)) return;
     /* [审查 L7] 块首消费控制线程的复位请求：延迟线与 m_lastMasks

@@ -103,14 +103,19 @@ int main() {
     f.Check(afterA == 6, "dir count after first setup", std::to_string(afterA));
     const size_t refsA = pluginDllDirectoryRefs();
 
-    // ---- 2) 幂等：反复 setup（等价于每次 showEditor 都调）不增长
-    for (int i = 0; i < 200; ++i) setupPluginDllDirectories(pluginA);
+    // ---- 2) PLG-11: second instance of same plugin holds too; dirs
+    // stable, and one release must not strip them.
+    setupPluginDllDirectories(pluginA);
     const size_t afterRepeat = pluginDllDirectoryCount();
     const size_t refsRepeat = pluginDllDirectoryRefs();
-    f.Check(afterRepeat == afterA, "idempotent: dir count stable over 200 calls",
+    f.Check(afterRepeat == afterA, "second holder: dir count stable",
             std::to_string(afterRepeat) + " vs " + std::to_string(afterA));
-    f.Check(refsRepeat == refsA, "idempotent: refs stable over 200 calls",
+    f.Check(refsRepeat == refsA, "second holder: dir refs stable",
             std::to_string(refsRepeat) + " vs " + std::to_string(refsA));
+    releasePluginDllDirectories(pluginA);
+    f.Check(pluginDllDirectoryCount() == afterA,
+            "first release keeps dirs while second instance holds",
+            std::to_string(pluginDllDirectoryCount()));
 
     // ---- 3) 共用父目录：第二个插件只新增自身目录，父目录引用计数 +1
     setupPluginDllDirectories(pluginA2);

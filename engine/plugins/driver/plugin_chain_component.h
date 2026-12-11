@@ -46,7 +46,13 @@ public:
     uint32_t totalLatency() const noexcept;
     bool hasActive(int slot) const noexcept;
 
-    void setPdc(bool enable) noexcept { m_pdcEnabled.store(enable, std::memory_order_release); }
+    void setPdc(bool enable) noexcept {
+        const bool previous = m_pdcEnabled.exchange(enable, std::memory_order_acq_rel);
+        // PLG-24: while PDC was off the delay lines recorded nothing;
+        // re-enabling must reset them (RT consumes at block head, same
+        // as setEnabled) instead of replaying stale audio.
+        if (enable && !previous) m_rtResetPending.store(true, std::memory_order_release);
+    }
     bool pdc() const noexcept { return m_pdcEnabled.load(std::memory_order_acquire); }
 
     /* 链级启用开关（VB 多总线按路插件处理，2026-10-22）。关闭 = 该 handle

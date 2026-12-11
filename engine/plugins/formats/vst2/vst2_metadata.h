@@ -1,5 +1,5 @@
 #pragma once
-// VST2 深扫元数据（2026-11-03）。只在 Windows 编译；实现见 vst2_metadata.cpp。
+// VST2 深扫元数据（2026-11-03）。双平台编译；实现见 vst2_metadata.cpp。
 
 #include "plugin_host.h"
 

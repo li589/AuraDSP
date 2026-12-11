@@ -329,7 +329,9 @@ public:
 private:
     // 分块扫描内部辅助：解析搜索目录；扫描结束后重建元数据缓存。
     std::vector<std::string> collectSearchPathsLocked(const std::string& extraDirsJson) const;
-    void rebuildScanCacheFromResults(bool deep);
+    void rebuildScanCacheFromResults(
+        bool deep,
+        const std::vector<PluginScanner::ScanCandidate>& candidates);
 
 public:
     size_t getScannedCount() const;
@@ -403,8 +405,11 @@ public:
     int slotTaskState(size_t slot) const;   // 0=无 1=进行中 2=成功 3=失败
     bool slotTaskPending(size_t slot) const;
 
-    // Process single slot (RT-Safe)
-    void processSlot(size_t slot, float* const* inChannels, float* const* outChannels, uint32_t numFrames);
+    // Process single slot (RT-Safe). PLG-26: caller array widths are
+    // explicit -- bypass copy / NaN scrub must never index past the
+    // arrays the caller actually passed (global channelHint races).
+    void processSlot(size_t slot, float* const* inChannels, float* const* outChannels,
+                     uint32_t numFrames, int inChannelCount, int outChannelCount);
     void processSlotInterleaved(size_t slot, float* interleaved, uint32_t numFrames,
                                 uint32_t channels, uint32_t mask);
     void recordTelemetry(size_t slot, float inRms, float outRms, float maxDiff, uint32_t frames);
@@ -446,7 +451,9 @@ public:
 
     /* 加载的两段式拆分（C3）：prepare 是重活（解析 bundle / LoadLibrary /
      * createInstance / activate），在锁外执行；commit 只把指针挂进槽位。 */
-    std::unique_ptr<IPluginInstance> prepareInstance(size_t slot, const std::string& path, const std::string& pluginId);
+    std::unique_ptr<IPluginInstance> prepareInstance(size_t slot, const std::string& path,
+                                                     const std::string& pluginId,
+                                                     double sampleRate, uint32_t maxBlockSize);
     void commitInstanceLocked(size_t slot, std::unique_ptr<IPluginInstance> instance);
 
     // ---- C3 异步挂载/卸载：控制线程 + 任务队列 ----
@@ -509,20 +516,23 @@ public:
         std::atomic<bool> active{false};
         std::atomic<bool> open{false};
         std::atomic<bool> crashPending{false};
+        // PLG-30: per-slot (was one global flag cross-talking slots)
+        std::atomic<bool> applyingSync{false};
         std::string lastAppliedState;
     };
     std::shared_ptr<PluginHostClient> m_editorClient;
     mutable std::array<EditorIsoSession, kMaxPluginSlots> m_editorIso;
     std::mutex m_editorIsoMutex;
     std::mutex m_editorStepMutex;
-    std::atomic<bool> m_editorApplyingSync{false};
+    // PLG-68: per-manager random token for iso temp paths.
+    std::string m_isoTempToken;
     std::thread m_editorSyncThread;
     std::atomic<bool> m_editorSyncStop{false};
     std::shared_ptr<PluginHostClient> ensureEditorClient();
     bool openIsolatedEditorLocked(size_t slot, const std::string& title);
     void closeIsolatedEditorLocked(size_t slot);
     void editorSyncLoop();
-    void editorSyncStep(size_t slot);
+    void editorSyncStep(size_t slot, bool waitForStep = false);
     std::string editorIsoTempPath(const char* kind, size_t slot) const;
 #endif
     double m_sampleRate{48000.0};
@@ -540,6 +550,7 @@ public:
     };
     std::atomic<ChannelScratch*> m_scratchCurrent{nullptr};
     std::vector<std::unique_ptr<ChannelScratch>> m_scratchGenerations;
+    std::mutex m_scratchMutex;  // PLG-25: generations vector guard
     /* [审查 M5 2026-11-24] 活动槽再激活协议：摘活 → 等在途排空 →
      * 触碰实例（setChannelHint/activate/延迟/总线回读）→ 复活；
      * 排空超时或激活失败则保持 inactive 并闩锁故障。调用方不持宿主锁。 */
@@ -570,7 +581,14 @@ public:
     /* 缓存条目是否是深扫产出（用于上面"深度足够"判定）。 */
     std::unordered_map<std::string, bool> m_scanCacheDeep;
     std::array<std::mutex, kMaxPluginSlots> m_slotLifecycleMutex;
+    // PLG-27: scan steps serialize against each other without
+    // holding m_hostMutex across per-item queries; generation
+    // invalidates results when a new scan replaces the job.
+    std::mutex m_scanStepMutex;
+    uint64_t m_scanGeneration = 0;  // guarded by m_hostMutex
 };
+
+std::string editorIsolationPatternsCsv();
 
 bool editorQuarantineMatch(const std::string& name, const std::string& path);
 void pluginSetEditorQuarantineList(const char* patterns);

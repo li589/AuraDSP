@@ -76,6 +76,11 @@ public:
     bool isReady() const { return m_ready.load(std::memory_order_acquire); }
     bool isAbandoned() const { return m_abandoned.load(std::memory_order_acquire); }
     DWORD threadId() const { return m_threadId; }
+    // PLG-44: true only on the pump (plugin main) thread itself.
+    bool isPumpThread() const {
+        return m_ready.load(std::memory_order_acquire) &&
+               GetCurrentThreadId() == m_threadId;
+    }
 
     // 提交任务到 plugin main 线程并等待完成（有界超时）。
     // 返回 false = 线程停摆/毒化或超时（调用方走废弃隔离路径）。
@@ -84,34 +89,97 @@ public:
             m_abandoned.load(std::memory_order_acquire)) {
             return false;
         }
+        // PLG-02: a failed PostThreadMessage must not leave the task
+        // queued for late execution after reporting failure.
+        auto state = std::make_shared<std::atomic<int>>(0);
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
-            m_tasks.emplace_back(std::move(fn));
+            if (m_tasks.size() >= kMaxQueuedTasks) return false;
+            m_tasks.emplace_back([fn = std::move(fn), state]() mutable {
+                int expected = 0;
+                if (state->compare_exchange_strong(
+                        expected, 1, std::memory_order_acq_rel)) {
+                    fn();
+                }
+            });
         }
-        return PostThreadMessageW(m_threadId, WM_APP_PUMP_TASK, 0, 0) != FALSE;
+        if (!PostThreadMessageW(m_threadId, WM_APP_PUMP_TASK, 0, 0)) {
+            int expected = 0;
+            state->compare_exchange_strong(expected, 2,
+                                           std::memory_order_acq_rel);
+            return false;
+        }
+        return true;
     }
 
+    // PLG-02: distinguish ran / threw-or-crashed / discarded /
+    // timed-out-before-start. Queued tasks that time out (or whose
+    // wakeup message cannot be posted) are cancelled and never
+    // execute -- callers capture stack state by reference. A task
+    // already running at the deadline is waited out and reported
+    // as failure; returning while it touches caller state is UAF.
     bool postTaskAndWait(Task fn, DWORD timeoutMs) {
+        if (m_ready.load(std::memory_order_acquire) &&
+            GetCurrentThreadId() == m_threadId) {
+            try {
+                fn();
+                return true;
+            } catch (...) {
+                m_abandoned.store(true, std::memory_order_release);
+                return false;
+            }
+        }
         if (m_stopRequested.load(std::memory_order_acquire) ||
             m_abandoned.load(std::memory_order_acquire)) {
             return false;
         }
-        auto task = std::make_shared<std::packaged_task<void()>>(std::move(fn));
+        // state: 0=queued 1=running 2=cancelled
+        auto state = std::make_shared<std::atomic<int>>(0);
+        auto task = std::make_shared<std::packaged_task<void()>>(
+            [fn = std::move(fn), state]() mutable {
+            int expected = 0;
+            if (!state->compare_exchange_strong(expected, 1,
+                                                std::memory_order_acq_rel)) {
+                return;
+            }
+                fn();
+            });
         auto fut = task->get_future();
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
+            if (m_tasks.size() >= kMaxQueuedTasks) return false;
             m_tasks.emplace_back([task]() { (*task)(); });
+            task.reset();  // queue owns the only reference now
         }
         if (!PostThreadMessageW(m_threadId, WM_APP_PUMP_TASK, 0, 0)) {
-            // Ready 已置位意味着 GetMessageW 已在跑、消息队列必已建立；
-            // 此分支仅防御极端时序，短暂重试一次。
             Sleep(20);
             if (!PostThreadMessageW(m_threadId, WM_APP_PUMP_TASK, 0, 0)) {
                 AURADSP_WARN_S("[DBG Pump] PostThreadMessage failed, err=" << GetLastError());
+                int expected = 0;
+                if (state->compare_exchange_strong(
+                        expected, 2, std::memory_order_acq_rel)) {
+                    return false;
+                }
+                fut.wait();  // started anyway; wait it out
                 return false;
             }
         }
-        return fut.wait_for(std::chrono::milliseconds(timeoutMs)) == std::future_status::ready;
+        if (fut.wait_for(std::chrono::milliseconds(timeoutMs)) ==
+            std::future_status::ready) {
+            try {
+                fut.get();
+                return state->load(std::memory_order_acquire) == 1;
+            } catch (...) {
+                return false;
+            }
+        }
+        int expected = 0;
+        if (state->compare_exchange_strong(expected, 2,
+                                           std::memory_order_acq_rel)) {
+            return false;
+        }
+        fut.wait();
+        return false;
     }
 
     // 编辑器窗口登记：泵线程异常退出（毒化/停摆）时兜底销毁这些容器，
@@ -161,6 +229,12 @@ private:
     // 请求线程退出并 join（有界）。返回 true = 已干净退出；
     // false = 挂死（调用方按泄漏处理，本对象不得 delete）。
     bool stop() {
+        // PLG-01: serialize stop() and remember detach forever; a
+        // second stop() after detach must keep reporting failure so
+        // PumpDeleter leaks instead of deleting a live-referenced
+        // object (start()-failure path calls stop() first).
+        std::lock_guard<std::mutex> stopLock(m_stopMutex);
+        if (m_detached) return false;
         if (!m_thread.joinable()) return true;   // 已 join 或从未启动
         m_stopRequested.store(true, std::memory_order_release);
         PostThreadMessageW(m_threadId, WM_QUIT, 0, 0);
@@ -170,6 +244,7 @@ private:
             return true;
         }
         m_abandoned.store(true, std::memory_order_release);
+        m_detached = true;
         m_thread.detach();   // 挂死线程仍引用 this —— 对象交由 PumpDeleter 泄漏
         return false;
     }
@@ -218,8 +293,9 @@ private:
             }
             runTaskGuarded(&task);
             if (m_abandoned.load(std::memory_order_acquire)) {
-                // 本任务崩溃：丢弃后续任务（其 packaged_task 永不兑现 →
-                // 等待方超时 → 实例隔离），避免在崩溃后的插件状态上继续执行。
+                // 本任务崩溃：丢弃后续任务（其 packaged_task 被销毁 →
+                // future 以 broken_promise 兑现，等待方立即判失败 →
+                // 实例隔离），避免在崩溃后的插件状态上继续执行。
                 std::lock_guard<std::mutex> lock(m_taskMutex);
                 m_tasks.clear();
                 return;
@@ -255,7 +331,10 @@ private:
         m_editors.clear();
     }
 
+    static constexpr size_t kMaxQueuedTasks = 1024;
     std::thread m_thread;
+    std::mutex m_stopMutex;
+    bool m_detached = false;  // guarded by m_stopMutex
     DWORD m_threadId = 0;
     std::atomic<bool> m_ready{false};
     std::atomic<bool> m_stopRequested{false};
