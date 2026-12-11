@@ -189,12 +189,14 @@ abstract final class LiveprogLibrary {
   static String _resolved(String path) {
     try {
       return File(path).resolveSymbolicLinksSync();
-    } catch (_) {
+    } catch (e) {
+      // swallow: 路径不存在/链接断裂是预期输入，逐级回落到绝对路径
       try {
         final f = File(path).absolute;
         return '${f.parent.resolveSymbolicLinksSync()}'
             '${Platform.pathSeparator}${f.uri.pathSegments.last}';
-      } catch (_) {
+      } catch (e2) {
+        // swallow: 父目录亦不可解析时以绝对路径兜底，不中断扫描
         return File(path).absolute.path;
       }
     }

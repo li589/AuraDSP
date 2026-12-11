@@ -294,9 +294,9 @@ final class WasapiOut implements AudioOut {
   void init({int? requestedSampleRate}) {
     try {
       _initImpl(requestedSampleRate: requestedSampleRate);
-    } catch (_) {
+    } catch (e) {
       dispose(); // APP1-75 init 失败释放已取得接口
-      rethrow;
+      rethrow; // 异常原样上抛调用方，不在此吞没
     }
   }
 
