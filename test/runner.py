@@ -153,6 +153,12 @@ PLATFORM_ANY = {
     "smoke_asio_driver_params.py",
     "smoke_asio_telemetry_contract.py",
     "smoke_audit_rulings_contract.py",
+    # 跨进程字符串参数承载契约（2026-12-11）：ASIO 共享块里的字符串型参数
+    # （graph.order 等）若落进 loader 的数值分支，会被 atoi 解析成 4 字节、
+    # 引擎判畸形拒收 → 参数静默不生效（实测：App 设的链顺序在 ASIO 路径
+    # 从未生效）。本门禁钉 loader 列表 ⊇ App 载荷集 ⊆ 引擎字符串承载集，
+    # 并带反向自检。纯源码扫描，两平台可跑。
+    "smoke_asio_string_params.py",
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_vb_bridge_contract.py",
@@ -589,6 +595,8 @@ def run_smoke_tests(only=None):
     "smoke_asio_driver_params.py",
     "smoke_asio_telemetry_contract.py",
     "smoke_apo_transit_contract.py",
+    # 跨进程字符串参数承载契约（2026-12-11）：见 PLATFORM_ANY 处的说明。
+    "smoke_asio_string_params.py",
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_audit_rulings_contract.py",

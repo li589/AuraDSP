@@ -200,10 +200,15 @@ public:
             if (strcmp(id, "channels.count") == 0 ||
                 strcmp(id, "channels.mode") == 0)
                 continue;
-            // graph.order is a set-only string parameter. Treating its comma
-            // separated value as an integer sends only four bytes to the
-            // engine setter, which correctly rejects it as malformed.
-            if (strcmp(id, "graph.order") == 0) {
+            // String-valued parameters must bypass the numeric heuristic
+            // below: a comma separated value parsed by atoi() is sent as
+            // four bytes, the engine setter rejects it as malformed, and
+            // the parameter is dropped without any visible error. The id
+            // list mirrors the engine's string carrier set (APO string
+            // slots, see ApoParamIndex.h); the invariant
+            // loader list superset-of App payload ids subset-of engine
+            // carrier set is enforced by test/smoke/smoke_asio_string_params.py.
+            if (IsStringParam(id)) {
                 if (m_pfnSetParam(handle, id, vs,
                                   (unsigned int)strlen(vs) + 1) == 0)
                     ++applied;
@@ -221,6 +226,25 @@ public:
     }
 
 private:
+    // String-valued parameter ids the ASIO shared block may carry.
+    // Source of truth for the engine side: the string carrier set
+    // (APO string slots in 03_system_apo/ApoParamIndex.h). Add an id
+    // here whenever the App starts mirroring that string into the ASIO
+    // payload - the contract smoke fails otherwise.
+    // Kept as a function-local table: MSVC rejects a class member array
+    // with an in-class initializer (C2864/C2070) on this project's
+    // language level.
+    static bool IsStringParam(const char* id) {
+        static const char* const kStringParamIds[] = {
+            "graph.order",
+        };
+        for (size_t i = 0;
+             i < sizeof(kStringParamIds) / sizeof(kStringParamIds[0]); ++i) {
+            if (strcmp(id, kStringParamIds[i]) == 0) return true;
+        }
+        return false;
+    }
+
     HMODULE m_hModule = nullptr;
     std::wstring m_loadedPath;
     FnEngCreate m_pfnCreate = nullptr;

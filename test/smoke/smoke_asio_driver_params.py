@@ -81,11 +81,14 @@ check("driver version parity guard",
       "m_params->version != ASIO_DRIVER_PARAMS_VERSION" in driver)
 check("driver applies via ApplyParamsString",
       "ApplyParamsString(m_engine, snapshot" in driver)
-check("loader sends graph.order as a NUL-terminated string",
-      'strcmp(id, "graph.order") == 0' in loader and
+# 字符串参数改走列表驱动通道（2026-12-11）：id 清单与引擎字符串承载集
+# 的一致性由 smoke_asio_string_params.py 独占断言（跨语言契约 + 反向
+# 自检）；此处只钉两个形状要点——按 NUL 结尾的文本下发、成功计数。
+check("loader sends string params as NUL-terminated text",
+      'IsStringParam(id)' in loader and
       'm_pfnSetParam(handle, id, vs' in loader and
       'strlen(vs) + 1' in loader)
-check("loader counts successful graph.order application",
+check("loader counts successful string param application",
       'strlen(vs) + 1) == 0' in loader and
       '++applied;' in loader)
 check("driver bypass from block",
