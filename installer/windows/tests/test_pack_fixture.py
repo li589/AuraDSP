@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -114,6 +115,18 @@ def main() -> int:
         (inst / "wizard" / "auradsp_setup.exe").write_bytes(b"MZ-wizard")
         (inst / "wizard" / "flutter_windows.dll").write_bytes(b"MZ-fl")
         (inst / "wizard" / "data" / "app.so").write_bytes(b"so")
+        # INS-26：复用 installer 目录必须带策略印章；fixture 按
+        # pack 默认策略（unsigned+skip、无 pin）落章，哈希对齐假件。
+        (inst / "installer-stamp.json").write_text(json.dumps({
+            "signatureMode": "unsigned",
+            "setupSignatureCheck": "skip",
+            "publisherThumbprint": "",
+            "bootstrapperSha256": hashlib.sha256(
+                (inst / "bootstrapper.exe").read_bytes()).hexdigest(),
+            "wizardSha256": hashlib.sha256(
+                (inst / "wizard" / "auradsp_setup.exe").read_bytes()
+            ).hexdigest(),
+        }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
         out = base / "out"
         common = ["--staging", str(staging), "--driver-dir", str(drv),
