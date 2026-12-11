@@ -807,10 +807,11 @@ class _SetupShellState extends State<SetupShell> {
     // 用户就看到一个永远关不掉的黑窗口。脚本顺便重试删除被占用文件。
     final session = widget.args.sessionDir ?? '';
     final leftovers = _result?.leftoverPaths ?? const <String>[];
-    if (session.isNotEmpty || leftovers.isNotEmpty) {
+    if (session.isNotEmpty || (!isElevated() && leftovers.isNotEmpty)) {
       try {
         final script = File(
-          p.join(Directory.systemTemp.path, 'auradsp-cleanup-$pid.ps1'),
+          p.join(session.isNotEmpty ? session : Directory.systemTemp.path,
+              'cleanup-$pid.ps1'),
         );
         // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径会乱码；
         // 手写 BOM + utf8 编码等价于 Python 的 utf-8-sig。

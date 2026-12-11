@@ -356,9 +356,82 @@ bool VerifyTrustedPublisher(const std::wstring& path, HANDLE file) {
 bool EnsureDir(const std::wstring& path);
 bool NormalizePath(const std::wstring& in, std::wstring* out);
 
-// Inspect the final object behind a directory handle, not just its path. The
-// SDDL comparison intentionally accepts exactly the owner/DACL emitted below:
-// no inheritance, no extra interactive-user ACE, and no reparse redirection.
+// Semantic ACL validation. SDDL text is a serialization format: the same ACL
+// can round-trip differently across Windows versions (FA -> 0x1f01ff, SID
+// abbreviations vs raw S-1-..., ACE flags, inheritance). Comparing raw SDDL
+// strings produced false "owner/DACL mismatch" failures on real machines.
+// Validate the security descriptor structurally instead:
+//   owner = SYSTEM or BUILTIN\Administrators
+//   DACL  = protected, exactly two ACCESS_ALLOWED ACEs (FILE_ALL_ACCESS)
+//           for SYSTEM and BUILTIN\Administrators, no foreign/inherited ACE.
+bool SidEqualsWellKnown(PSID sid, SID_IDENTIFIER_AUTHORITY authority,
+                        DWORD subAuthorityCount, const DWORD* subAuthorities) {
+    if (!sid || !IsValidSid(sid)) return false;
+    PSID wellKnown = nullptr;
+    if (!AllocateAndInitializeSid(&authority, (BYTE)subAuthorityCount,
+            subAuthorities[0], subAuthorities[1], subAuthorities[2],
+            subAuthorities[3], subAuthorities[4], subAuthorities[5],
+            subAuthorities[6], subAuthorities[7], &wellKnown))
+        return false;
+    bool equal = EqualSid(sid, wellKnown) != FALSE;
+    FreeSid(wellKnown);
+    return equal;
+}
+
+bool IsSystemSid(PSID sid) {
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    DWORD sub[8] = {SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0, 0, 0, 0, 0};
+    return SidEqualsWellKnown(sid, nt, 1, sub);
+}
+
+bool IsAdminSid(PSID sid) {
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    DWORD sub[8] = {SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                    0, 0, 0, 0, 0, 0};
+    return SidEqualsWellKnown(sid, nt, 2, sub);
+}
+
+bool IsTrustedProtectedDescriptor(PSECURITY_DESCRIPTOR sd) {
+    if (!sd) return false;
+    PSID owner = nullptr;
+    BOOL ownerDefaulted = FALSE;
+    if (!GetSecurityDescriptorOwner(sd, &owner, &ownerDefaulted) || !owner ||
+        (!IsSystemSid(owner) && !IsAdminSid(owner)))
+        return false;
+
+    PACL dacl = nullptr;
+    BOOL daclPresent = FALSE, daclDefaulted = FALSE;
+    if (!GetSecurityDescriptorDacl(sd, &daclPresent, &dacl, &daclDefaulted) ||
+        !daclPresent || !dacl)
+        return false;
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    if (!GetSecurityDescriptorControl(sd, &control, &revision) ||
+        !(control & SE_DACL_PROTECTED))
+        return false;
+    if (dacl->AceCount != 2) return false;
+
+    bool sawSystem = false, sawAdmin = false;
+    const BYTE allowedInherit =
+        OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE;
+    for (WORD i = 0; i < dacl->AceCount; ++i) {
+        PACE_HEADER header = nullptr;
+        if (!GetAce(dacl, i, reinterpret_cast<LPVOID*>(&header)) || !header)
+            return false;
+        if (header->AceType != ACCESS_ALLOWED_ACE_TYPE ||
+            (header->AceFlags & ~allowedInherit) != 0)
+            return false;
+        auto* ace = reinterpret_cast<PACCESS_ALLOWED_ACE>(header);
+        if (ace->Mask != FILE_ALL_ACCESS) return false;
+        PSID aceSid = reinterpret_cast<PSID>(&ace->SidStart);
+        if (IsSystemSid(aceSid)) sawSystem = true;
+        else if (IsAdminSid(aceSid)) sawAdmin = true;
+        else return false;
+    }
+    return sawSystem && sawAdmin;
+}
+
+// Inspect the final object behind a directory handle, not just its path.
 enum class ProtectedDirectoryFailure {
     none,
     descriptor,
@@ -425,19 +498,16 @@ bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPat
             if (error) *error = status;
             break;
         }
-        if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,
-                SDDL_REVISION_1,
-                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                &sddl, nullptr)) {
-            if (failure) *failure = ProtectedDirectoryFailure::security_text;
-            if (error) *error = GetLastError();
-            break;
-        }
-        const wchar_t* kSystem =
-            L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-        const wchar_t* kAdmins =
-            L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-        if (wcscmp(sddl, kSystem) != 0 && wcscmp(sddl, kAdmins) != 0) {
+        // Semantic ACL validation, independent of SDDL serialization format.
+        if (!IsTrustedProtectedDescriptor(sd)) {
+            if (ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,
+                    SDDL_REVISION_1,
+                    OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                    &sddl, nullptr) && sddl) {
+                OutputDebugStringW(L"AuraDSP protected ACL mismatch: ");
+                OutputDebugStringW(sddl);
+                OutputDebugStringW(L"\n");
+            }
             if (failure) *failure = ProtectedDirectoryFailure::owner_or_dacl;
             break;
         }
@@ -466,6 +536,15 @@ bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPat
     if (sd) LocalFree(sd);
     CloseHandle(dir);
     return ok;
+}
+
+bool CreateProtectedDirectory(const std::wstring& path) {
+    // Create with the current token's default owner. SetNamedSecurityInfoW
+    // below transfers ownership to Administrators and applies the protected
+    // DACL. Passing O:BA to CreateDirectoryW requires SeTakeOwnershipPrivilege
+    // at creation time and fails with ERROR_PRIVILEGE_NOT_HELD on ordinary
+    // elevated tokens.
+    return CreateDirectoryW(path.c_str(), nullptr) != FALSE;
 }
 
 bool ApplyProtectedDacl(const std::wstring& path,
@@ -514,7 +593,7 @@ bool ApplyProtectedDacl(const std::wstring& path,
 
 enum class ProtectedSessionFailure {
     none,
-    program_data,
+    temp_directory,
     root_create,
     root_secure,
     root_validate,
@@ -525,7 +604,7 @@ enum class ProtectedSessionFailure {
 
 const wchar_t* ProtectedSessionFailureName(ProtectedSessionFailure failure) {
     switch (failure) {
-    case ProtectedSessionFailure::program_data: return L"resolve ProgramData";
+    case ProtectedSessionFailure::temp_directory: return L"resolve temp directory";
     case ProtectedSessionFailure::root_create: return L"create protected root";
     case ProtectedSessionFailure::root_secure: return L"secure protected root";
     case ProtectedSessionFailure::root_validate: return L"validate protected root";
@@ -535,6 +614,9 @@ const wchar_t* ProtectedSessionFailureName(ProtectedSessionFailure failure) {
     default: return L"unknown";
     }
 }
+
+void DeleteTreeBestEffort(const std::wstring& dir);
+void DeleteProtectedSession(const std::wstring& session);
 
 bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
                             ProtectedSessionFailure* failure = nullptr,
@@ -550,48 +632,62 @@ bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
         if (error) *error = code;
         return false;
     };
-    wchar_t programData[MAX_PATH];
-    HRESULT hr = SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr, 0,
-                                  programData);
-    if (FAILED(hr))
-        return fail(ProtectedSessionFailure::program_data, L"SHGetFolderPathW",
-                    static_cast<DWORD>(hr));
-    std::wstring base = std::wstring(programData) + L"\\AuraDSP-Setup-Protected";
-    if (CreateDirectoryW(base.c_str(), nullptr)) {
-        ProtectedDirectoryFailure securityFailure;
-        DWORD code = ERROR_SUCCESS;
-        if (!ApplyProtectedDacl(base, &securityFailure, &code))
-            return fail(ProtectedSessionFailure::root_secure,
-                        ProtectedDirectoryFailureName(securityFailure), code);
-    } else {
-        DWORD code = GetLastError();
-        if (code != ERROR_ALREADY_EXISTS)
-            return fail(ProtectedSessionFailure::root_create, L"CreateDirectoryW",
-                        code);
-        // Never repair and then reuse an attacker-supplied root: its existing
-        // owner, DACL, final path and reparse state must already be trusted.
+    wchar_t tempRoot[MAX_PATH];
+    DWORD tempLength = GetTempPathW((DWORD)std::size(tempRoot), tempRoot);
+    if (!tempLength || tempLength >= std::size(tempRoot))
+        return fail(ProtectedSessionFailure::temp_directory, L"GetTempPathW",
+                    GetLastError());
+    std::uint8_t random[16];
+    if (BCryptGenRandom(nullptr, random, sizeof(random),
+                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
+        return fail(ProtectedSessionFailure::root_create, L"BCryptGenRandom",
+                    GetLastError());
+    static const wchar_t* kHex = L"0123456789abcdef";
+    std::wstring nonce(32, L'0');
+    for (size_t i = 0; i < sizeof(random); ++i) {
+        nonce[2 * i] = kHex[random[i] >> 4];
+        nonce[2 * i + 1] = kHex[random[i] & 15];
+    }
+    std::wstring base = std::wstring(tempRoot) + L"AuraDSP-Setup-" + nonce;
+    if (!CreateProtectedDirectory(base))
+        return fail(ProtectedSessionFailure::root_create, L"CreateDirectoryW",
+                    GetLastError());
+    ProtectedDirectoryFailure securityFailure;
+    DWORD createCode = ERROR_SUCCESS;
+    if (!ApplyProtectedDacl(base, &securityFailure, &createCode)) {
+        DeleteTreeBestEffort(base);
+        return fail(ProtectedSessionFailure::root_secure,
+                    ProtectedDirectoryFailureName(securityFailure), createCode);
     }
     ProtectedDirectoryFailure validation;
     DWORD code = ERROR_SUCCESS;
-    if (!ValidateProtectedDirectory(base, nullptr, &validation, &code))
+    if (!ValidateProtectedDirectory(base, nullptr, &validation, &code)) {
+        DeleteTreeBestEffort(base);
         return fail(ProtectedSessionFailure::root_validate,
                     ProtectedDirectoryFailureName(validation), code);
+    }
     std::wstring session = base + L"\\" + tag + L"-" +
                            std::to_wstring(GetCurrentProcessId());
-    if (!CreateDirectoryW(session.c_str(), nullptr))
+    if (!CreateProtectedDirectory(session)) {
+        DeleteTreeBestEffort(base);
         return fail(ProtectedSessionFailure::session_create, L"CreateDirectoryW",
                     GetLastError());
+    }
     ProtectedDirectoryFailure sessionSecurityFailure;
     code = ERROR_SUCCESS;
-    if (!ApplyProtectedDacl(session, &sessionSecurityFailure, &code))
+    if (!ApplyProtectedDacl(session, &sessionSecurityFailure, &code)) {
+        DeleteTreeBestEffort(base);
         return fail(ProtectedSessionFailure::session_secure,
                     ProtectedDirectoryFailureName(sessionSecurityFailure), code);
+    }
     std::wstring finalSession;
     validation = ProtectedDirectoryFailure::none;
     code = ERROR_SUCCESS;
-    if (!ValidateProtectedDirectory(session, &finalSession, &validation, &code))
+    if (!ValidateProtectedDirectory(session, &finalSession, &validation, &code)) {
+        DeleteTreeBestEffort(base);
         return fail(ProtectedSessionFailure::session_validate,
                     ProtectedDirectoryFailureName(validation), code);
+    }
     *out = finalSession;
     return true;
 }
@@ -622,8 +718,11 @@ void DeleteTreeBestEffort(const std::wstring& dir) {
                 wcscmp(fd.cFileName, L"..") == 0)
                 continue;
             std::wstring p = dir + L"\\" + fd.cFileName;
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
                 DeleteTreeBestEffort(p);
+                RemoveDirectoryW(p.c_str());
+            } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
                 RemoveDirectoryW(p.c_str());
             } else {
                 SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -633,6 +732,23 @@ void DeleteTreeBestEffort(const std::wstring& dir) {
         FindClose(h);
     }
     RemoveDirectoryW(dir.c_str());
+}
+
+void DeleteProtectedSession(const std::wstring& session) {
+    if (session.empty()) return;
+    DeleteTreeBestEffort(session);
+    const size_t slash = session.find_last_of(L'\\');
+    if (slash == std::wstring::npos) return;
+    const std::wstring root = session.substr(0, slash);
+    // The random root is normally exclusive, but never recursively delete it:
+    // a concurrent session must remain untouched. RemoveDirectoryW succeeds
+    // only when this root is empty and has no nested reparse redirection.
+    RemoveDirectoryW(root.c_str());
+}
+
+void CleanupSession(const std::wstring& session, bool protectedSession) {
+    if (protectedSession) DeleteProtectedSession(session);
+    else DeleteTreeBestEffort(session);
 }
 
 // Validate a zip entry name and convert to a Windows relative path.
@@ -924,10 +1040,10 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                     L"Please re-download the installer.");
     }
     char shaTag[9];
-    static const char* kHex = "0123456789abcdef";
+    static const char* kPayloadHex = "0123456789abcdef";
     for (int i = 0; i < 4; ++i) {
-        shaTag[2 * i] = kHex[gotSha[i] >> 4];
-        shaTag[2 * i + 1] = kHex[gotSha[i] & 15];
+        shaTag[2 * i] = kPayloadHex[gotSha[i] >> 4];
+        shaTag[2 * i + 1] = kPayloadHex[gotSha[i] & 15];
     }
     shaTag[8] = 0;
 
@@ -960,26 +1076,18 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         wchar_t tempRoot[MAX_PATH];
         if (!GetTempPathW((DWORD)std::size(tempRoot), tempRoot))
             return Fail(L"Cannot resolve the temp directory.");
-        std::wstring base = std::wstring(tempRoot) + L"AuraDSP-Setup";
-        EnsureDir(base);
-        // Best-effort sweep of stale session dirs from earlier runs.
-        {
-            WIN32_FIND_DATAW fd;
-            HANDLE h = FindFirstFileW((base + L"\\*").c_str(), &fd);
-            if (h != INVALID_HANDLE_VALUE) {
-                do {
-                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                        std::wstring name = fd.cFileName;
-                        if (name != L"." && name != L"..")
-                            DeleteTreeBestEffort(base + L"\\" + name);
-                    }
-                } while (FindNextFileW(h, &fd));
-                FindClose(h);
-            }
+        std::uint8_t random[16];
+        if (BCryptGenRandom(nullptr, random, sizeof(random),
+                            BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
+            return Fail(L"Cannot create a unique temp session.");
+        static const wchar_t* kHex = L"0123456789abcdef";
+        std::wstring nonce(32, L'0');
+        for (size_t i = 0; i < sizeof(random); ++i) {
+            nonce[2 * i] = kHex[random[i] >> 4];
+            nonce[2 * i + 1] = kHex[random[i] & 15];
         }
-        session = base + L"\\" + std::wstring(shaTag, shaTag + 8) + L"-" +
-                  std::to_wstring(GetCurrentProcessId());
-        if (!EnsureDir(session))
+        session = std::wstring(tempRoot) + L"AuraDSP-Setup-" + nonce;
+        if (!CreateDirectoryW(session.c_str(), nullptr))
             return Fail(L"Cannot create the temp extraction directory.");
     }
     std::wstring setupImage = self;
@@ -987,7 +1095,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         setupImage = session + L"\\setup-image.exe";
         if (!CopySetupImage(file, fileSize, setupImage)) {
             CloseHandle(file);
-            DeleteTreeBestEffort(session);
+            CleanupSession(session, elevation.resume);
             return Fail(L"Cannot protect the complete setup image.");
         }
         CloseHandle(file);
@@ -995,16 +1103,16 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
     std::wstring wizardDir = session + L"\\wizard";
     if (!EnsureDir(wizardDir)) {
-        DeleteTreeBestEffort(session);
+        CleanupSession(session, elevation.resume);
         return Fail(L"Cannot create the wizard extraction directory.");
     }
     if (!ExtractStoredZip(zipW.data(), zipW.size(), wizardDir)) {
-        DeleteTreeBestEffort(session);
+        CleanupSession(session, elevation.resume);
         return Fail(L"Failed to extract the wizard runtime.");
     }
     std::wstring wizardExe = wizardDir + L"\\auradsp_setup.exe";
     if (GetFileAttributesW(wizardExe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        DeleteTreeBestEffort(session);
+        CleanupSession(session, elevation.resume);
         return Fail(L"Wizard executable is missing from the package.");
     }
 
@@ -1025,7 +1133,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             L"install_manifest.json";
         std::wstring newManifest = session + L"\\install_manifest.json";
         if (!CopyFileW(oldManifest.c_str(), newManifest.c_str(), FALSE)) {
-            DeleteTreeBestEffort(session);
+            CleanupSession(session, elevation.resume);
             return Fail(L"Cannot protect the elevated uninstall manifest.");
         }
     }
@@ -1037,11 +1145,11 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         // which then installed with default options (default dir,
         // asio/vaio=true) via auto-start -- the opposite of fail-closed.
         if (GetFileAttributesW(oldState.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            DeleteTreeBestEffort(session);
+            CleanupSession(session, elevation.resume);
             return Fail(L"Elevated resume state is missing.");
         }
         if (!CopyFileW(oldState.c_str(), newState.c_str(), FALSE)) {
-            DeleteTreeBestEffort(session);
+            CleanupSession(session, elevation.resume);
             return Fail(L"Cannot protect the elevated resume state.");
         }
         // 内容认证（与载荷摘要同模式）：oldState 位于未提权会话目录，
@@ -1053,7 +1161,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                                            FILE_SHARE_READ, nullptr,
                                            OPEN_EXISTING, 0, nullptr);
             if (stateFile == INVALID_HANDLE_VALUE) {
-                DeleteTreeBestEffort(session);
+                CleanupSession(session, elevation.resume);
                 return Fail(L"Cannot open the protected resume state.");
             }
             LARGE_INTEGER stateSize{};
@@ -1067,7 +1175,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                 memcmp(stateSha, expectedResumeSha, 32) == 0;
             CloseHandle(stateFile);
             if (!stateOk) {
-                DeleteTreeBestEffort(session);
+                CleanupSession(session, elevation.resume);
                 return Fail(L"Elevated resume state integrity check failed "
                             L"(SHA256 mismatch).");
             }
@@ -1089,10 +1197,21 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(wizardExe.c_str(), cmdBuf.data(), nullptr, nullptr,
                         FALSE, 0, nullptr, wizardDir.c_str(), &si, &pi)) {
-        DeleteTreeBestEffort(session);
+        CleanupSession(session, elevation.resume);
         return Fail(L"Failed to launch the setup wizard.");
     }
     CloseHandle(pi.hThread);
+    if (elevation.resume) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        // Give the protected-session cleanup script time to remove locked files
+        // and its own session before the bootstrapper applies the final sweep.
+        for (int attempt = 0; attempt < 100 &&
+             GetFileAttributesW(session.c_str()) != INVALID_FILE_ATTRIBUTES;
+             ++attempt) {
+            Sleep(100);
+        }
+        CleanupSession(session, elevation.resume);
+    }
     CloseHandle(pi.hProcess);
     return 0;
 }

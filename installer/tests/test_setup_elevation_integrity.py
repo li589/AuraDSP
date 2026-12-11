@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -62,18 +63,21 @@ HARNESS = r'''
 #include <shlobj.h>
 #include <sddl.h>
 #include <aclapi.h>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
 
 static auto RealCreateFileW = &::CreateFileW;
+static auto RealCreateDirectoryW = &::CreateDirectoryW;
 
 #define AURADSP_SETUP_TEST_HARNESS
 #define wWinMain BootstrapperEntry
 #define GetModuleFileNameW TestGetModuleFileNameW
 #define GetCommandLineW TestGetCommandLineW
 #define GetTempPathW TestGetTempPathW
-#define SHGetFolderPathW TestSHGetFolderPathW
+#define BCryptGenRandom TestBCryptGenRandom
+#define CreateDirectoryW TestCreateDirectoryW
 #define CreateFileW TestCreateFileW
 #define CreateProcessW TestCreateProcessW
 #define MessageBoxW TestMessageBoxW
@@ -82,6 +86,8 @@ static auto RealCreateFileW = &::CreateFileW;
 #define GetSecurityInfo TestGetSecurityInfo
 #define GetFileInformationByHandleEx TestGetFileInformationByHandleEx
 #define GetFinalPathNameByHandleW TestGetFinalPathNameByHandleW
+#define WaitForSingleObject TestWaitForSingleObject
+#define Sleep TestSleep
 #ifdef AURADSP_SETUP_TEST_VERIFY_MOCKS
 #define WinVerifyTrust TestWinVerifyTrust
 #define CryptQueryObject TestCryptQueryObject
@@ -97,6 +103,7 @@ static std::wstring g_setup;
 static std::wstring g_replacement;
 static std::wstring g_temp;
 static std::wstring g_program_data;
+static std::wstring g_capture;
 static std::wstring g_command_line;
 static std::wstring g_launched_app;
 static std::wstring g_launched_cmd;
@@ -113,18 +120,28 @@ static int g_owner_updates = 0;
 static int g_security_queries = 0;
 static int g_reparse_queries = 0;
 static int g_final_path_queries = 0;
+static bool g_creation_sd_valid = true;
 static std::map<HANDLE, std::wstring> g_handle_paths;
 static std::map<HANDLE, DWORD> g_handle_shares;
 
 static std::wstring ProtectedBase() {
-    return g_program_data + L"\\AuraDSP-Setup-Protected";
+    return g_temp + L"AuraDSP-Setup-";
 }
 static bool IsProtectedPath(const std::wstring& path) {
     std::wstring base = ProtectedBase();
-    return _wcsicmp(path.c_str(), base.c_str()) == 0 ||
-           (path.size() > base.size() &&
-            _wcsnicmp(path.c_str(), base.c_str(), base.size()) == 0 &&
-            path[base.size()] == L'\\');
+    return path.size() >= base.size() + 32 &&
+           _wcsnicmp(path.c_str(), base.c_str(), base.size()) == 0;
+}
+static std::wstring SessionRoot(const std::wstring& path) {
+    return path.substr(0, ProtectedBase().size() + 32);
+}
+static bool IsProtectedCreationPath(const std::wstring& path) {
+    if (!IsProtectedPath(path)) return false;
+    std::wstring root = SessionRoot(path);
+    if (_wcsicmp(path.c_str(), root.c_str()) == 0) return true;
+    if (path.size() <= root.size() || path[root.size()] != L'\\') return false;
+    std::wstring remainder = path.substr(root.size());
+    return remainder.find(L'\\', 1) == std::wstring::npos;
 }
 static DWORD CopyPath(const std::wstring& src, LPWSTR dst, DWORD cap) {
     if (src.size() + 1 > cap) return 0;
@@ -147,16 +164,42 @@ static LPWSTR TestGetCommandLineW() { return g_command_line.data(); }
 static DWORD TestGetTempPathW(DWORD n, LPWSTR p) {
     return CopyPath(g_temp, p, n);
 }
-static HRESULT TestSHGetFolderPathW(HWND, int, HANDLE, DWORD, LPWSTR p) {
-    return CopyPath(g_program_data, p, MAX_PATH) ? S_OK : E_FAIL;
+static NTSTATUS WINAPI TestBCryptGenRandom(BCRYPT_ALG_HANDLE, PUCHAR buffer,
+    ULONG length, ULONG) {
+    for (ULONG i = 0; i < length; ++i) buffer[i] = static_cast<UCHAR>(i + 1);
+    return 0;
 }
+static BOOL TestCreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES attributes) {
+    // Production intentionally creates with default attributes, then applies
+    // the protected owner/DACL through SetNamedSecurityInfoW. An explicit SDDL
+    // here would fail on real tokens with ERROR_PRIVILEGE_NOT_HELD.
+    return RealCreateDirectoryW(path, attributes);
+}
+static DWORD WINAPI TestWaitForSingleObject(HANDLE, DWORD) {
+    return WAIT_OBJECT_0;
+}
+static DWORD WINAPI TestSleep(DWORD) { return 0; }
 static BOOL TestCreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES,
     LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW,
     LPPROCESS_INFORMATION pi) {
     g_launched = true;
     g_launched_app = app ? app : L"";
     g_launched_cmd = cmd ? cmd : L"";
-    pi->hProcess = nullptr;
+    std::wstring imagePath = g_launched_cmd;
+    const std::wstring marker = L"--setup-exe \"";
+    const auto imageStart = imagePath.find(marker);
+    if (imageStart != std::wstring::npos) {
+        const auto pathStart = imageStart + marker.size();
+        const auto pathEnd = imagePath.find(L'\"', pathStart);
+        if (pathEnd != std::wstring::npos && !g_capture.empty()) {
+            std::ifstream in(std::wstring(imagePath.begin() + pathStart,
+                                           imagePath.begin() + pathEnd),
+                             std::ios::binary);
+            std::ofstream out(g_capture, std::ios::binary);
+            out << in.rdbuf();
+        }
+    }
+    pi->hProcess = reinterpret_cast<HANDLE>(2);
     pi->hThread = nullptr;
     return TRUE;
 }
@@ -168,8 +211,14 @@ static HANDLE TestOpenMutexW(DWORD, BOOL, LPCWSTR) {
     return g_existing_mutex ? reinterpret_cast<HANDLE>(1) : nullptr;
 }
 static DWORD TestSetNamedSecurityInfoW(LPWSTR, SE_OBJECT_TYPE,
-    SECURITY_INFORMATION info, PSID, PSID, PACL, PACL) {
+    SECURITY_INFORMATION info, PSID owner, PSID, PACL dacl, PACL) {
     if (info & OWNER_SECURITY_INFORMATION) ++g_owner_updates;
+    if (!(info & OWNER_SECURITY_INFORMATION) ||
+        !(info & DACL_SECURITY_INFORMATION) ||
+        !(info & PROTECTED_DACL_SECURITY_INFORMATION) ||
+        !owner || !dacl) {
+        g_creation_sd_valid = false;
+    }
     return ERROR_SUCCESS;
 }
 static DWORD TestGetSecurityInfo(HANDLE h, SE_OBJECT_TYPE,
@@ -182,10 +231,10 @@ static DWORD TestGetSecurityInfo(HANDLE h, SE_OBJECT_TYPE,
     ++g_security_queries;
     const wchar_t* sddl =
         L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-    if (_wcsicmp(it->second.c_str(), ProtectedBase().c_str()) == 0 &&
+    if (_wcsicmp(it->second.c_str(), SessionRoot(it->second).c_str()) == 0 &&
         g_root_mode == L"existing-bad-owner") {
         sddl = L"O:S-1-5-21-1-2-3-1000D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-    } else if (_wcsicmp(it->second.c_str(), ProtectedBase().c_str()) == 0 &&
+    } else if (_wcsicmp(it->second.c_str(), SessionRoot(it->second).c_str()) == 0 &&
                g_root_mode == L"existing-extra-ace") {
         sddl = L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;BU)";
     }
@@ -202,9 +251,9 @@ static BOOL TestGetFileInformationByHandleEx(HANDLE h,
         tag->FileAttributes = FILE_ATTRIBUTE_DIRECTORY;
         tag->ReparseTag = 0;
         if ((g_root_mode == L"reparse-root" &&
-             _wcsicmp(it->second.c_str(), ProtectedBase().c_str()) == 0) ||
+             _wcsicmp(it->second.c_str(), SessionRoot(it->second).c_str()) == 0) ||
             (g_root_mode == L"reparse-session" &&
-             _wcsicmp(it->second.c_str(), ProtectedBase().c_str()) != 0)) {
+             _wcsicmp(it->second.c_str(), SessionRoot(it->second).c_str()) != 0)) {
             tag->FileAttributes |= FILE_ATTRIBUTE_REPARSE_POINT;
             tag->ReparseTag = IO_REPARSE_TAG_SYMLINK;
         }
@@ -311,8 +360,11 @@ int wmain(int argc, wchar_t** argv) {
     g_temp = argv[2];
     g_program_data = argv[3];
     std::wstring expected = argv[4];
-    g_command_line = L"\"fixture.exe\" --elevated-resume \"" + g_temp +
-        L"legacy-session\" --payload-sha256 \"" + expected +
+    if (g_temp.empty() || g_temp.back() != L'\\') g_temp += L'\\';
+    if (argc >= 11) g_capture = argv[10];
+    g_command_line = L"\"fixture.exe\" --elevated-resume \"" +
+        g_temp.substr(0, g_temp.size() - 1) + L"\\..\\legacy-session\" "
+        L"--payload-sha256 \"" + expected +
         L"\" --auto-start";
     if (argc >= 6 && wcscmp(argv[5], L"-") != 0) {
         g_command_line += L" --protected-session \"" + std::wstring(argv[5]) + L"\"";
@@ -338,6 +390,7 @@ int wmain(int argc, wchar_t** argv) {
               << "\nREPARSE_QUERIES=" << g_reparse_queries
               << "\nFINAL_PATH_QUERIES=" << g_final_path_queries
               << "\nOWNER_UPDATES=" << g_owner_updates
+              << "\nCREATION_SD_VALID=" << (g_creation_sd_valid ? 1 : 0)
               << "\nVERIFY_HAD_HANDLE=" << (g_verify_had_handle ? 1 : 0)
               << "\nVERIFY_SHARE_READ_ONLY=" << (g_verify_share_read_only ? 1 : 0)
               << "\nREPLACE_ATTEMPTED=" << (g_replace_attempted ? 1 : 0)
@@ -415,6 +468,7 @@ def make_case(root: Path) -> tuple[Path, str, int, int]:
     (root / "legacy-session" / "resume_options.json").write_text(
         RESUME_OPTIONS_TEXT, encoding="utf-8")
     (root / "program-data").mkdir()
+    (root / "Temp").mkdir()
     return setup, payload_sha, off_p, len_p
 
 
@@ -424,9 +478,10 @@ def run_case(harness: Path, root: Path, expected: str,
              root_mode: str = "new",
              replacement: Path | None = None,
              setup_path: Path | None = None,
-             resume_sha: str | None = None) -> subprocess.CompletedProcess[str]:
-    cmd = [str(harness), str(setup_path or root / "setup.exe"), str(root) + os.sep,
-           str(root / "program-data"), expected]
+             resume_sha: str | None = None,
+             capture: Path | None = None) -> subprocess.CompletedProcess[str]:
+    cmd = [str(harness), str(setup_path or root / "setup.exe"),
+           str(root / "Temp") + os.sep, str(root / "program-data"), expected]
     if protected is not None:
         cmd.append(str(protected))
     elif existing_mutex:
@@ -446,6 +501,8 @@ def run_case(harness: Path, root: Path, expected: str,
         cmd.append("-")
     cmd.append("-" if resume_sha == "omit"
                else (resume_sha or RESUME_OPTIONS_SHA))
+    if capture is not None:
+        cmd.append(str(capture))
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
 
@@ -505,32 +562,32 @@ def test_native_elevation(work: Path) -> None:
         check("验签后替换 Setup/ZIP-W 被持久只读共享句柄阻止", valid, r.stdout.strip())
 
     for mode, label in (
-        ("existing-bad-owner", "既有 protected 根目录所有者伪造"),
-        ("existing-extra-ace", "既有 protected 根目录含交互用户 ACE"),
-        ("reparse-root", "protected 根目录 reparse point"),
-        ("reparse-session", "新建 session reparse point"),
+        ("reparse-root", "随机临时保护根 reparse point"),
+        ("reparse-session", "随机临时 session reparse point"),
     ):
         with tempfile.TemporaryDirectory(dir=work) as td:
             root = Path(td)
             _setup, sha, _off, _len = make_case(root)
-            (root / "program-data" / "AuraDSP-Setup-Protected").mkdir()
             r = run_case(harness, root, sha, root_mode=mode)
             valid = r.returncode != 0 and "LAUNCHED=0" in r.stdout
-            if mode == "existing-bad-owner":
-                valid = valid and "Stage: validate protected root" in r.stdout \
-                    and "owner/DACL mismatch" in r.stdout
             check(f"拒绝{label}", valid, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)
         _setup, sha, _off, _len = make_case(root)
-        (root / "program-data" / "AuraDSP-Setup-Protected").mkdir()
-        r = run_case(harness, root, sha, root_mode="existing-good")
+        stale = root / "program-data" / "AuraDSP-Setup-Protected"
+        stale.mkdir()
+        r = run_case(harness, root, sha, existing_mutex=True)
         valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                 and str(root / "Temp" / "AuraDSP-Setup-").lower() in r.stdout.lower()
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "REPARSE_QUERIES=2" in r.stdout
-                 and "FINAL_PATH_QUERIES=2" in r.stdout)
-        check("既有根仅在真实所有者/受保护 DACL/最终路径全部可信时复用",
+                 and "FINAL_PATH_QUERIES=2" in r.stdout
+                 and "OWNER_UPDATES=2" in r.stdout
+                 and "CREATION_SD_VALID=1" in r.stdout
+                 and not list((root / "Temp").glob("AuraDSP-Setup-*"))
+                 and stale.is_dir())
+        check("随机 Temp 保护会话独立于历史 ProgramData 并在退出后清理",
               valid, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
@@ -547,7 +604,7 @@ def test_native_elevation(work: Path) -> None:
         valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
                  and "--protected-session" in r.stdout
                  and f"--payload-sha256 \"{sha}\"" in r.stdout.lower()
-                 and str(root / "program-data").lower() in r.stdout.lower()
+                 and str(root / "Temp" / "AuraDSP-Setup-").lower() in r.stdout.lower()
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "REPARSE_QUERIES=2" in r.stdout
                  and "FINAL_PATH_QUERIES=2" in r.stdout
@@ -581,11 +638,14 @@ def test_native_elevation(work: Path) -> None:
         setup.rename(uninstall)
         (root / "install_manifest.json").write_text(
             '{"version":"1.0.0","installDir":"C:\\\\AuraDSP"}', encoding="utf-8")
-        r = run_case(harness, root, sha, setup_path=uninstall)
-        protected_root = root / "program-data" / "AuraDSP-Setup-Protected"
-        sessions = list(protected_root.iterdir()) if protected_root.is_dir() else []
-        image = sessions[0] / "setup-image.exe" if len(sessions) == 1 else None
-        image_bytes = image.read_bytes() if image is not None and image.is_file() else b""
+        captured_image = root / "captured-setup-image.exe"
+        r = run_case(harness, root, sha, setup_path=uninstall,
+                     capture=captured_image)
+        sessions = list((root / "Temp").glob("AuraDSP-Setup-*"))
+        image_bytes = (captured_image.read_bytes()
+                       if captured_image.is_file() else b"")
+        image = Path(re.search(r'--setup-exe "([^"]+)"', r.stdout).group(1)) \
+            if re.search(r'--setup-exe "([^"]+)"', r.stdout) else None
         layout_ok = False
         if image_bytes:
             footer = struct.unpack(setup_image.FOOTER_FMT,
@@ -594,13 +654,13 @@ def test_native_elevation(work: Path) -> None:
                          and footer[5] == off_p and footer[6] == len_p
                          and footer[3] + footer[4] == off_p
                          and off_p + len_p + setup_image.FOOTER_SIZE == len(image_bytes))
-        valid = (len(sessions) == 1
+        valid = (not sessions
                  and r.returncode == 0 and "LAUNCHED=1" in r.stdout
                  and image_bytes == original_image and layout_ok
-                 and f'--setup-exe "{image}"' in r.stdout
-                 and "--mode uninstall" in r.stdout
-                 and (sessions[0] / "install_manifest.json").is_file())
-        check("卸载启动只消费 protected 完整 Setup 映像并自动进入卸载模式",
+                 and image is not None
+                 and "--setup-exe " in r.stdout
+                 and "--mode uninstall" in r.stdout)
+        check("卸载启动复制 protected 完整 Setup 映像并在向导退出后清理会话",
               valid, r.stdout.strip())
 
 
@@ -617,8 +677,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const root = r'C:\ProgramData\AuraDSP-Setup-Protected';
-  const session = r'C:\ProgramData\AuraDSP-Setup-Protected\abc-123';
+  const root = r'C:\Temp\AuraDSP-Setup-0123456789abcdef0123456789abcdef';
+  const session = r'C:\Temp\AuraDSP-Setup-0123456789abcdef0123456789abcdef\abc-123';
   const goodSddl = 'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)';
 
   SetupArgs args() => SetupArgs.parse([
@@ -639,6 +699,16 @@ void main() {
   test('提权 UI 复核根与 session 的真实安全描述符和最终路径', () {
     expect(() => args().validateProtectedSession(inspector: goodInspector),
         returnsNormally);
+    // 等价序列化：十六进制权限、原始 SID、OICIID 继承标记都表示同一 ACL。
+    const equivalent =
+        'O:S-1-5-32-544D:PAI(A;OICIID;0x1f01ff;;;S-1-5-18)'
+        '(A;OICIID;0x001F01FF;;;S-1-5-32-544)';
+    expect(
+      () => args().validateProtectedSession(
+        inspector: (path) => fixture(path, sddl: equivalent),
+      ),
+      returnsNormally,
+    );
     expect(
       () => args().validateProtectedSession(
         inspector: (path) => fixture(path,
@@ -851,6 +921,9 @@ def test_dart_integrity() -> None:
     check("向导提权参数钉定 resume 状态摘要",
           "--resume-options-sha256" in app
           and "sha256.convert(utf8.encode(stateText))" in app)
+    check("清理脚本写入当前 session 且不落到共享临时目录",
+          "p.join(session.isNotEmpty ? session : Directory.systemTemp.path" in app
+          and "cleanup-$pid.ps1" in app)
     boot = (BOOTSTRAPPER_DIR / "bootstrapper.cpp").read_text(encoding="utf-8")
     check("引导壳提权通道强制 resume 状态摘要",
           "--resume-options-sha256" in boot
