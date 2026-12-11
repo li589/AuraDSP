@@ -184,9 +184,11 @@ void main() {
       await tester.tap(consoleBtn);
       await tester.pumpAndSettle();
 
-      // 验证控制台展开并显示 VM 信息与就绪提示
+      // 验证控制台展开并显示 VM 信息；初始 lpStatus=0 未加载，
+      // APP2-60 后不再冒充编译成功，显示 idle 提示。
       expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
-      expect(find.textContaining('Script compiled successfully'), findsOneWidget);
+      expect(find.textContaining('Not loaded'), findsOneWidget);
+      expect(find.textContaining('Script compiled successfully'), findsNothing);
 
       // 再次点击关闭控制台
       await tester.tap(consoleBtn);
@@ -451,8 +453,13 @@ void main() {
       await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
       await tester.pumpAndSettle();
 
-      // 点击 Script Library 按钮
+      // 点击 Script Library 按钮。APP2-63 后目录枚举走 Isolate.run，
+      // fake-async 下真隔离永不完成、loading 动画使 pumpAndSettle
+      // 超时；先 runAsync 放行真实事件循环等枚举落定再 settle。
       await tester.tap(find.widgetWithText(AuraChip, 'Script Library'));
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 500)));
       await tester.pumpAndSettle();
 
       // 验证脚本库弹窗打开
