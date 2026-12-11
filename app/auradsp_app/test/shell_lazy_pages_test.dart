@@ -63,9 +63,10 @@ void main() {
     // 回首页再切回：仍复用同一实例（保活语义不因惰性化而丢失）
     await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.home')));
     await tester.pump();
-    // 保活比 State 身份而非 widget 身份：widget 每帧重建是常态，
-    // State 被重建才是保活失效（滚动位置/编辑草稿全丢）。
-    final effectsState = tester.state(
+    // 保活比 Element 身份而非 widget 身份：widget 每帧重建是常态，
+    // Element 被销毁重建才是保活失效（滚动位置/编辑草稿全丢）。
+    // EffectsPage 本身无状态（StatelessWidget），不能用 tester.state。
+    final effectsElement = tester.element(
       find.byType(EffectsPage, skipOffstage: false),
     );
     await tester.tap(
@@ -74,11 +75,11 @@ void main() {
     await tester.pump();
     expect(
       identical(
-        tester.state(find.byType(EffectsPage, skipOffstage: false)),
-        effectsState,
+        tester.element(find.byType(EffectsPage, skipOffstage: false)),
+        effectsElement,
       ),
       isTrue,
-      reason: '切页必须复用既有页面 State，不得重建',
+      reason: '切页必须复用既有页面 Element，不得销毁重建',
     );
     // 未访问页始终没有实例
     expect(find.byType(VisualizerPage, skipOffstage: false), findsNothing);
