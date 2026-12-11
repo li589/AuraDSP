@@ -20,6 +20,17 @@ import 'visualizer_types.dart';
 import '../platform/platform_profile.dart';
 
 import 'error_sink.dart';
+/// 配置字段安全取读（APP1-31）：类型损坏的合法 JSON 逐字段回落
+/// 默认，不抛 TypeError 崩启动（坏档隔离只管解析失败，管不了
+/// 类型损坏）。
+Map<String, dynamic> _cfgMap(Object? v) =>
+    v is Map ? Map<String, dynamic>.from(v) : {};
+String? _cfgStr(Object? v) => v is String ? v : null;
+int? _cfgInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+double? _cfgDouble(Object? v) =>
+    v is num && v.isFinite ? v.toDouble() : null;
+bool? _cfgBool(Object? v) => v is bool ? v : null;
+
 class AppConfig {
   /// 可视化帧率默认值。核显上 30fps 的全窗口重绘会把 GPU 顶到 ~70%
   ///（L-15 / §13.4.27.3），默认降到 20。
@@ -217,72 +228,77 @@ class AppConfig {
   }
 
   factory AppConfig.fromJson(Map<String, dynamic> json) {
-    final audio = (json['audio'] as Map<String, dynamic>?) ?? {};
-    final ui = (json['ui'] as Map<String, dynamic>?) ?? {};
-    final viz = (json['visualizer'] as Map<String, dynamic>?) ?? {};
-    final safety = (json['safety'] as Map<String, dynamic>?) ?? {};
-    final paths = (json['paths'] as Map<String, dynamic>?) ?? {};
+    final audio = _cfgMap(json['audio']);
+    final ui = _cfgMap(json['ui']);
+    final viz = _cfgMap(json['visualizer']);
+    final safety = _cfgMap(json['safety']);
+    final paths = _cfgMap(json['paths']);
 
-    final rawMode = (audio['audioMode'] as String?) ?? 'auto';
-    final rawCategory = audio['modeCategory'] as String?;
-    final rawAttach = audio['attachmentMode'] as String?;
-    final rawPipeIn = audio['pipelineInput'] as String?;
-    final rawPipeOut = audio['pipelineOutput'] as String?;
+    final rawMode = _cfgStr(audio['audioMode']) ?? 'auto';
+    final rawCategory = _cfgStr(audio['modeCategory']);
+    final rawAttach = _cfgStr(audio['attachmentMode']);
+    final rawPipeIn = _cfgStr(audio['pipelineInput']);
+    final rawPipeOut = _cfgStr(audio['pipelineOutput']);
 
     return AppConfig(
-      sampleRate: (audio['sampleRate'] as num?)?.toInt() ?? 48000,
-      maxBlockFrames: (audio['maxBlockFrames'] as num?)?.toInt() ?? 1024,
+      sampleRate: _cfgInt(audio['sampleRate']) ?? 48000,
+      maxBlockFrames: _cfgInt(audio['maxBlockFrames']) ?? 1024,
       audioMode: rawMode,
-      androidCaptureUids:
-          (audio['androidCaptureUids'] as List?)?.whereType<num>().map((e) => e.toInt()).toList() ??
-              const <int>[],
+      androidCaptureUids: audio['androidCaptureUids'] is List
+          ? (audio['androidCaptureUids'] as List)
+              .whereType<num>()
+              .where((e) => e.isFinite)
+              .map((e) => e.toInt())
+              .toList()
+          : const <int>[],
       rootlessExclusiveNoticeSeen:
-          (audio['rootlessExclusiveNoticeSeen'] as bool?) ?? false,
-      linuxAudioBackend: (audio['linuxAudioBackend'] as String?) ?? 'pulse',
-      alsaOutputDevice: (audio['alsaOutputDevice'] as String?) ?? '',
-      alsaCaptureDevice: (audio['alsaCaptureDevice'] as String?) ?? '',
-      linuxOutputSink: (audio['linuxOutputSink'] as String?) ?? '',
+          _cfgBool(audio['rootlessExclusiveNoticeSeen']) ?? false,
+      linuxAudioBackend: _cfgStr(audio['linuxAudioBackend']) ?? 'pulse',
+      alsaOutputDevice: _cfgStr(audio['alsaOutputDevice']) ?? '',
+      alsaCaptureDevice: _cfgStr(audio['alsaCaptureDevice']) ?? '',
+      linuxOutputSink: _cfgStr(audio['linuxOutputSink']) ?? '',
       modeCategory: rawCategory,
       attachmentMode: rawAttach,
       pipelineInput: rawPipeIn,
       pipelineOutput: rawPipeOut,
-      asioFlavor: audio['asioFlavor'] as String?,
-      asioRenderEndpoint: (audio['asioRenderEndpoint'] as String?) ?? '',
-      pipelineInputDevice: (audio['pipelineInputDevice'] as String?) ?? '',
-      pipelineOutputDevice: (audio['pipelineOutputDevice'] as String?) ?? '',
-      pipelineInputEnabled: (audio['pipelineInputEnabled'] as bool?) ?? true,
-      pipelineOutputEnabled: (audio['pipelineOutputEnabled'] as bool?) ?? true,
-      apoTargetEndpoint: (audio['apoTargetEndpoint'] as String?) ?? '',
-      monitorMirroring: (audio['monitorMirroring'] as bool?) ?? true,
-      asioDriver: (audio['asioDriver'] as String?) ?? '',
-      asioBufSize: (audio['asioBufSize'] as num?)?.toInt() ?? 0,
-      asioOutPair: (audio['asioOutPair'] as num?)?.toInt() ?? 0,
-      vbBusMask: (audio['vbBusMask'] as num?)?.toInt() ?? 0x03,
-      vbPluginGroupMask: (audio['vbPluginGroupMask'] as num?)?.toInt() ?? 0x03,
-      vbAutoProtect: (audio['vbAutoProtect'] as bool?) ?? true,
-      vaioOutputEndpoint: (audio['vaioOutputEndpoint'] as String?) ?? '',
-      vizFps: (audio['vizFps'] as num?)?.toInt() ?? defaultVizFps,
-      vizFftSize: (audio['vizFftSize'] as num?)?.toInt() ?? 4096,
-      stereoWidenMax: (audio['stereoWidenMax'] as num?)?.toDouble() ?? 0.75,
-      channelsCountMode: (audio['channelsCountMode'] as num?)?.toInt() ?? 0,
-      channelsCount: (audio['channelsCount'] as num?)?.toInt() ?? 2,
-      locale: (ui['locale'] as String?) ?? 'zh',
-      themeId: (ui['themeId'] as String?) ?? 'auraDark',
-      autoRestoreSession: (ui['autoRestoreSession'] as bool?) ?? true,
-      ambientSpectrum: (ui['ambientSpectrum'] as bool?) ?? true,
-      closeToTray: (ui['closeToTray'] as bool?) ?? true,
-      debugMode: (ui['debugMode'] as bool?) ?? false,
-      autoSaveDebounceMs: (ui['autoSaveDebounceMs'] as num?)?.toInt() ?? 500,
-      maxIrDurationSeconds: (safety['maxIrDurationSeconds'] as num?)?.toDouble() ?? 30.0,
-      maxFileSizeMb: (safety['maxFileSizeMb'] as num?)?.toDouble() ?? 64.0,
+      asioFlavor: _cfgStr(audio['asioFlavor']),
+      asioRenderEndpoint: _cfgStr(audio['asioRenderEndpoint']) ?? '',
+      pipelineInputDevice: _cfgStr(audio['pipelineInputDevice']) ?? '',
+      pipelineOutputDevice: _cfgStr(audio['pipelineOutputDevice']) ?? '',
+      pipelineInputEnabled: _cfgBool(audio['pipelineInputEnabled']) ?? true,
+      pipelineOutputEnabled: _cfgBool(audio['pipelineOutputEnabled']) ?? true,
+      apoTargetEndpoint: _cfgStr(audio['apoTargetEndpoint']) ?? '',
+      monitorMirroring: _cfgBool(audio['monitorMirroring']) ?? true,
+      asioDriver: _cfgStr(audio['asioDriver']) ?? '',
+      asioBufSize: _cfgInt(audio['asioBufSize']) ?? 0,
+      asioOutPair: _cfgInt(audio['asioOutPair']) ?? 0,
+      vbBusMask: _cfgInt(audio['vbBusMask']) ?? 0x03,
+      vbPluginGroupMask: _cfgInt(audio['vbPluginGroupMask']) ?? 0x03,
+      vbAutoProtect: _cfgBool(audio['vbAutoProtect']) ?? true,
+      vaioOutputEndpoint: _cfgStr(audio['vaioOutputEndpoint']) ?? '',
+      vizFps: _cfgInt(audio['vizFps']) ?? defaultVizFps,
+      vizFftSize: _cfgInt(audio['vizFftSize']) ?? 4096,
+      stereoWidenMax: _cfgDouble(audio['stereoWidenMax']) ?? 0.75,
+      channelsCountMode: _cfgInt(audio['channelsCountMode']) ?? 0,
+      channelsCount: _cfgInt(audio['channelsCount']) ?? 2,
+      locale: _cfgStr(ui['locale']) ?? 'zh',
+      themeId: _cfgStr(ui['themeId']) ?? 'auraDark',
+      autoRestoreSession: _cfgBool(ui['autoRestoreSession']) ?? true,
+      ambientSpectrum: _cfgBool(ui['ambientSpectrum']) ?? true,
+      closeToTray: _cfgBool(ui['closeToTray']) ?? true,
+      debugMode: _cfgBool(ui['debugMode']) ?? false,
+      autoSaveDebounceMs: _cfgInt(ui['autoSaveDebounceMs']) ?? 500,
+      maxIrDurationSeconds: _cfgDouble(safety['maxIrDurationSeconds']) ?? 30.0,
+      maxFileSizeMb: _cfgDouble(safety['maxFileSizeMb']) ?? 64.0,
       // 2026-10-28 改版：pluginScanDirs 为显式条目；旧配置只有
       // customPluginDirs（路径字符串），读入时一律迁移为「启用、非内置」。
       pluginScanDirs: _readPluginScanDirs(paths),
-      pluginScanDirsSeeded: (paths['pluginScanDirsSeeded'] as bool?) ?? false,
-      customScriptDirs: (paths['customScriptDirs'] as List?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [],
+      pluginScanDirsSeeded: _cfgBool(paths['pluginScanDirsSeeded']) ?? false,
+      customScriptDirs: paths['customScriptDirs'] is List
+          ? (paths['customScriptDirs'] as List)
+              .whereType<String>()
+              .toList()
+          : [],
       visualizerConfig: VisualizerConfig.fromJson(viz),
       visualizerPerStyle: _readVisualizerPerStyle(viz),
     );
@@ -543,7 +559,23 @@ abstract final class ConfigManager {
       final json = defaults.isEmpty
           ? userJson
           : DefaultsLayer.deepMergeUnder(defaults, userJson);
-      final cfg = AppConfig.fromJson(json);
+      AppConfig cfg;
+      try {
+        cfg = AppConfig.fromJson(json);
+      } catch (e, st) {
+        // APP1-31：fromJson 已逐字段容错，此处兜底任何残余抛错：
+        // 隔离坏档后走默认，绝不崩启动。
+        swallow(e, st);
+        try {
+          File(configPath).renameSync(
+              '$configPath.corrupt-${DateTime.now().millisecondsSinceEpoch}');
+        } catch (e2, st2) {
+          swallow(e2, st2);
+        }
+        cfg = AppConfig();
+        save(cfg);
+        return cfg;
+      }
       // v2 -> v3 迁移：可视化帧率旧默认 30 在核显上把 GPU 顶到 ~70%
       //（30fps 全窗口重绘，见 §13.4.27.3）。旧配置里 vizFps 恒为旧默认
       //（无 UI 可改），故按版本号安全强制降到新默认并落盘新版本。

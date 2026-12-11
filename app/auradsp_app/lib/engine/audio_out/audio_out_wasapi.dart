@@ -238,6 +238,34 @@ final class WasapiOut implements AudioOut {
   late final int Function(Pointer<Void>) startFn, stopFn;
 
   late final Pointer<Void> enumerator, device, client, renderClient;
+
+  // APP1-75：已取得 COM 接口记账，dispose/init 失败逆序 Release
+  final Set<String> _comHeld = {};
+
+  void _comRelease(Pointer<Void> obj) {
+    // IUnknown::Release = vtable 索引 2
+    _vt<NativeFunction<Uint32 Function(Pointer<Void>)>>(obj, 2)
+        .asFunction<int Function(Pointer<Void>)>()(obj);
+  }
+
+  /// 幂等释放全部 COM 接口（逆序）。stop 后实例丢弃/init 失败
+  /// 时调用；重复调用无操作。
+  void dispose() {
+    for (final name in ['renderClient', 'client', 'device', 'enumerator']) {
+      if (!_comHeld.remove(name)) continue;
+      try {
+        _comRelease(switch (name) {
+          'renderClient' => renderClient,
+          'client' => client,
+          'device' => device,
+          _ => enumerator,
+        });
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    started = false;
+  }
   late final WavFormatEx mix;
   @override
   late final int bufferFrames;
@@ -264,6 +292,15 @@ final class WasapiOut implements AudioOut {
 
   @override
   void init({int? requestedSampleRate}) {
+    try {
+      _initImpl(requestedSampleRate: requestedSampleRate);
+    } catch (_) {
+      dispose(); // APP1-75 init 失败释放已取得接口
+      rethrow;
+    }
+  }
+
+  void _initImpl({int? requestedSampleRate}) {
     dbgLog('WASAPI init: begin');
     final hr = coInitializeEx(0, 0x0); // COINIT_MULTITHREADED
     dbgLog('CoInitializeEx hr=$hr');
@@ -278,6 +315,7 @@ final class WasapiOut implements AudioOut {
       _hr('CoCreateInstance',
           coCreateInstance(clsid, nullptr, 23 /*CLSCTX_ALL*/, iidEnum, pEnum));
       enumerator = pEnum.value;
+      _comHeld.add('enumerator');
     } finally {
       malloc.free(clsid);
       malloc.free(iidEnum);
@@ -315,6 +353,7 @@ final class WasapiOut implements AudioOut {
       dbgLog('GetDefaultAudioEndpoint ok');
     }
     device = pDev.value;
+    _comHeld.add('device');
     malloc.free(pDev);
 
     // 端点实名（排障用：再报 DEVICE_INVALIDATED 时，日志直接写明是哪块设备，
@@ -416,6 +455,7 @@ final class WasapiOut implements AudioOut {
     _hr('Activate', activate(device, iidClient, 1, nullptr, pCli));
     malloc.free(iidClient);
     client = pCli.value;
+    _comHeld.add('client');
     malloc.free(pCli);
     dbgLog('Activate(IAudioClient) ok');
 
@@ -499,6 +539,7 @@ final class WasapiOut implements AudioOut {
     _hr('GetService', getServiceFn(client, iidRc, pRc));
     malloc.free(iidRc);
     renderClient = pRc.value;
+    _comHeld.add('renderClient');
     malloc.free(pRc);
     dbgLog('GetService(IAudioRenderClient) ok — init done');
 

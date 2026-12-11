@@ -119,54 +119,71 @@ extension PluginManagerTables on PluginManager {
   /// 并检查上一进程的崩溃日志做自动登记。
   Future<void> loadPluginTables() async {
     if (_tablesLoaded) return;
-    _tablesLoaded = true;
     Map<String, dynamic>? defaults;
     try {
       final raw = await rootBundle.loadString(
         'assets/presets/plugin_tables.json',
       );
-      defaults = jsonDecode(raw) as Map<String, dynamic>;
+      final decoded = jsonDecode(raw);
+      defaults = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
     } catch (e, st) {
       swallow(e, st);
       defaults = null;
     }
-    final vt = (defaults?['vendorTable'] as Map?)?.cast<String, dynamic>();
-    _vendorTable = vt?.map((k, v) => MapEntry(k, v as String)) ?? {};
-    final defQ = (defaults?['editorQuarantine'] as Map?) ?? {};
-    // 隔离名单：config 持久化优先；首次运行从资产默认值播种。
-    if (!PluginManager._quarantineConfigFile().existsSync()) {
-      _saveQuarantineLists(
-        close: (defQ['close'] as List?)?.cast<String>() ?? const [],
-        open: (defQ['open'] as List?)?.cast<String>() ?? const [],
-        // 资产默认值仍是字符串列表，按旧格式归一化后播种。
-        load: ((defQ['load'] as List?) ?? const [])
-            .map(LoadQuarantineEntry.fromJson)
-            .where((e) => !e.isEmpty)
-            .toList(),
-      );
+    // APP1-38：资产失败不播种空名单、不置已加载——下次调用重试，
+    // 出厂隔离（zebra2 等）不因一次资产抖动永久丢失。
+    if (defaults == null) {
+      dbgLog('[PluginManager] plugin tables asset unavailable; will retry');
+      return;
     }
-    final cfg = _readQuarantineConfig();
-    _closeQuarantine
-      ..clear()
-      ..addAll((cfg['close'] ?? const []).map((e) => e.toString()));
-    _openQuarantine
-      ..clear()
-      ..addAll((cfg['open'] ?? const []).map((e) => e.toString()));
-    // P3：旧字符串条目归一化成子串条目，新对象条目按 path+id 读入。
-    _loadQuarantine
-      ..clear()
-      ..addAll(
-        (cfg['load'] ?? const [])
-            .map(LoadQuarantineEntry.fromJson)
-            .where((e) => !e.isEmpty),
-      );
-    _autoRegisterFromCrashJournal();
-    _sendQuarantineToEngine();
-    // 启动时若存在遗留的未清扫条目，才开启周期清扫；若本来就无日志，保持静默避免多余后台轮询
-    if (PluginManager._editorJournalFile().existsSync()) {
-      _startJournalTimerIfNeeded();
+    try {
+      final vt = defaults['vendorTable'];
+      _vendorTable = vt is Map
+          ? {
+              for (final e in vt.entries)
+                if (e.value is String) '${e.key}': e.value as String,
+            }
+          : {};
+      final defQRaw = defaults['editorQuarantine'];
+      final defQ = defQRaw is Map ? defQRaw : const {};
+      List<String> strList(Object? v) =>
+          v is List ? v.whereType<String>().toList() : const [];
+      // 隔离名单：config 持久化优先；首次运行从资产默认值播种。
+      if (!PluginManager._quarantineConfigFile().existsSync()) {
+        _saveQuarantineLists(
+          close: strList(defQ['close']),
+          open: strList(defQ['open']),
+          load: (defQ['load'] is List ? defQ['load'] as List : const [])
+              .map(LoadQuarantineEntry.fromJson)
+              .where((e) => !e.isEmpty)
+              .toList(),
+        );
+      }
+      final cfg = _readQuarantineConfig();
+      _closeQuarantine
+        ..clear()
+        ..addAll((cfg['close'] ?? const []).map((e) => e.toString()));
+      _openQuarantine
+        ..clear()
+        ..addAll((cfg['open'] ?? const []).map((e) => e.toString()));
+      _loadQuarantine
+        ..clear()
+        ..addAll(
+          (cfg['load'] ?? const [])
+              .map(LoadQuarantineEntry.fromJson)
+              .where((e) => !e.isEmpty),
+        );
+      _autoRegisterFromCrashJournal();
+      _sendQuarantineToEngine();
+      if (PluginManager._editorJournalFile().existsSync()) {
+        _startJournalTimerIfNeeded();
+      }
+      _tablesLoaded = true; // APP1-38 全流程成功才置位
+      _notify();
+    } catch (e, st) {
+      swallow(e, st);
+      _tablesLoaded = false; // 失败可重试
     }
-    _notify();
   }
 
   /// 当前生效的编辑器关闭隔离名单（引擎跳过 removed()），小写子串。
@@ -280,7 +297,10 @@ extension PluginManagerTables on PluginManager {
         'pid': pid,
         'beat': now,
       };
-      DocumentStore.writeJson(path, [entry]);
+      DocumentStore.writeJson(
+          path,
+          journalAppend(
+              DocumentStore.readJsonList(path) ?? const [], entry));
       _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
@@ -298,6 +318,9 @@ extension PluginManagerTables on PluginManager {
   /// 同包其它插件不受牵连。
   void onPluginProbeCrashed(String path, String id, String err, int exitCode) {
     if (path.isEmpty) return;
+    // APP1-11：预检中止是正常终态，清 load journal，免得正常
+    // 退出被下次启动误登记 load-crash（隔离已由本函数登记）。
+    _journalPluginLoaded(path);
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final idx = _loadQuarantine.indexWhere((e) => e.path == path && e.id == id);
     if (idx >= 0) {
@@ -343,6 +366,15 @@ extension PluginManagerTables on PluginManager {
   /// 存储字段（pendingProbeTimeout）在主类，extension 不能加实例字段。
   void onPluginProbeTimeout(int slot, String path, String id) {
     if (path.isEmpty) return;
+    _journalPluginLoaded(path); // APP1-11 预检中止清 journal
+    // APP1-35：已有待决请求时不被后到者覆盖（身份保留先到者）。
+    final pending = pendingProbeTimeout;
+    if (pending != null &&
+        (pending.slot != slot || pending.path != path)) {
+      dbgLog('[PluginManager] probe timeout ignored, another pending: '
+          '${pending.path}');
+      return;
+    }
     pendingProbeTimeout = ProbeTimeoutRequest(slot: slot, path: path, id: id);
     _notify();
   }
@@ -469,13 +501,15 @@ extension PluginManagerTables on PluginManager {
     try {
       final jPath = PluginManager._loadJournalFile().path;
       final j = DocumentStore.readJsonList(jPath);
-      if (j != null) {
-        final foreignLive = j.any(
-          (e) => e is Map && _journalEntryForeignLive(e),
-        );
-        if (foreignLive) return; // 别人的在途日志，留给其主人处理
+      if (j == null) return;
+      // APP1-33：只删本进程匹配 path 的条目，其余（多槽并发/
+      // 外国实例）保留。
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
-      DocumentStore.delete(jPath);
     } catch (e, st) {
       swallow(e, st);
     }
@@ -498,7 +532,10 @@ extension PluginManagerTables on PluginManager {
         'pid': pid,
         'beat': now,
       };
-      DocumentStore.writeJson(path, [entry]);
+      DocumentStore.writeJson(
+          path,
+          journalAppend(
+              DocumentStore.readJsonList(path) ?? const [], entry));
       _startJournalBeatTimerIfNeeded();
     } catch (e, st) {
       swallow(e, st);
@@ -506,17 +543,17 @@ extension PluginManagerTables on PluginManager {
   }
 
   /// 卸载完成：清除在途卸载日志（只删自己写的，口径同挂载版）。
-  void _journalPluginUnloaded() {
+  void _journalPluginUnloaded([String? path]) {
     try {
       final jPath = PluginManager._unloadJournalFile().path;
       final j = DocumentStore.readJsonList(jPath);
-      if (j != null) {
-        final foreignLive = j.any(
-          (e) => e is Map && _journalEntryForeignLive(e),
-        );
-        if (foreignLive) return;
+      if (j == null) return;
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
-      DocumentStore.delete(jPath);
     } catch (e, st) {
       swallow(e, st);
     }
@@ -630,6 +667,24 @@ extension PluginManagerTables on PluginManager {
         DocumentStore.delete(path);
       } else {
         DocumentStore.writeJson(path, alive);
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
+  /// 编辑器正常关闭：立即移除本进程的 editor journal 条目
+  /// （APP1-11，不等 15s sweep，免得正常退出被误登记）。
+  void journalEditorClosed(String? path) {
+    try {
+      final jPath = PluginManager._editorJournalFile().path;
+      final j = DocumentStore.readJsonList(jPath);
+      if (j == null) return;
+      final rest = journalRemoveOwn(j, pid: pid, path: path);
+      if (rest.isEmpty) {
+        DocumentStore.delete(jPath);
+      } else {
+        DocumentStore.writeJson(jPath, rest);
       }
     } catch (e, st) {
       swallow(e, st);

@@ -724,6 +724,10 @@ class AppModel extends ChangeNotifier {
   /// 下一次失败可再通知。
   String lastVaioFailNote = '';
   bool? _lastVaioBridgeOutputVaio;
+
+  /// 上次下发的捕获链载荷签名（APP1-23）：运行中 WASAPI↔VAIO
+  /// 输出轴切换只改载荷不改合成链，靠签名变化触发 capturerestart。
+  String? _lastCapturePayloadSig;
   String lastAsioFailNote = '';
 
   /// ASIO 驱动请求重置的热切换在飞标记（全面复审 S4 / ASIO-6）：
@@ -1742,6 +1746,13 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   int get debugPreReadyParamCount => _preReadyParamQueue.length;
 
+  /// 就绪前插件命令暂存（APP1-17）：PluginManager 命令此前直发
+  /// _toIso，重启/连接窗口静默丢失且槽位永久 busy。FIFO 暂存，
+  /// isoReady 后按序补发（上限防失控堆积）。
+  final List<Map<String, dynamic>> _preReadyCommandQueue = [];
+  @visibleForTesting
+  int get debugPreReadyCommandCount => _preReadyCommandQueue.length;
+
   /// 回读对账（2026-10-16 决策 #4）：
   /// 防抖回读已发出、'params' 事件未归时置位；_readbackRequestedAt 为发出
   /// 时刻，_lastEditAt 为最近一次用户编辑时刻。若编辑晚于发出 → 该轮回读
@@ -1921,9 +1932,8 @@ class AppModel extends ChangeNotifier {
       orElse: () => AuraThemeId.auraDark,
     );
     pluginManager = PluginManager(
-      commandSender: (msg) {
-        _toIso?.send(msg);
-      },
+      // APP1-17：走 send() 统一暂存口径，不再直发 _toIso。
+      commandSender: (msg) => send(msg),
     );
     // F-3：启动即同步 VB 多总线标志（配置里已是 vbcallback 时，-1 路
     // 从一开始就不是合法路——不能等首次模式切换才生效）。
@@ -2265,7 +2275,7 @@ class AppModel extends ChangeNotifier {
     _disposed = true;
     // LNX-REV-03：退出前先卸 Linux 虚拟 sink（同步 PA 清理，
     // 赶在进程结束前完成；内部自吞异常）。
-    unloadLinuxVirtualSinkOnExit();
+    if (!_testing) unloadLinuxVirtualSinkOnExit(); // APP1-18
     _rootEffectOpGen++;
     _systemFxOpGen++;
     _captureOpGen++;

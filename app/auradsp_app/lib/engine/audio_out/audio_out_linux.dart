@@ -139,16 +139,19 @@ class PulseAudioOut implements AudioOut {
     final rate = (requestedSampleRate != null && requestedSampleRate > 0)
         ? requestedSampleRate
         : 48000;
-    // 声道协商：显式值优先；否则探默认 sink（探测失败 → 2，不阻断出声）。
+    // 声道协商（APP1-73）：显式能力值优先；显式选定 sink 只查
+    // 该 sink 本人；跟随默认不探默认 sink 宽度作能力（默认可能
+    // 就是虚拟 sink 本人，量自己宽度污染钳制）——按立体声开流，
+    // 引擎宽落定后 followPulseOutputWidth 重开跟随。
     var ch = 2;
     if (requestedChannels != null && requestedChannels! > 0) {
       ch = _norm(requestedChannels!);
-    } else {
+    } else if (device != null && device!.trim().isNotEmpty) {
       try {
-        ch = _norm(PulseContextService().defaultSinkChannels());
+        final probed =
+            PulseContextService().sinkChannelsFor(device!.trim());
+        if (probed != null) ch = _norm(probed);
       } catch (e, st) {
-        // swallow: 探测失败按立体声开流，出声优先——用户仍可手动改
-        // 声道设置让状态层下发更高的能力值。
         swallow(e, st);
         ch = 2;
       }

@@ -472,6 +472,15 @@ extension StateEvents on AppModel {
         }
         stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
         convMix = (raw['convMix'] as num).toDouble();
+        // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
+        // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
+        // telemetry 能置位）。与 convReady 同口径。
+        final ddcReadyRaw = raw['ddcReady'];
+        if (ddcReadyRaw is num) {
+          ddcReady = ddcReadyRaw != 0;
+        } else if (ddcReadyRaw is bool) {
+          ddcReady = ddcReadyRaw;
+        }
         // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
         // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
         if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
@@ -1515,6 +1524,7 @@ extension StateEvents on AppModel {
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
+        if (!captureActive) _lastCapturePayloadSig = null; // APP1-23
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {
@@ -1556,12 +1566,9 @@ extension StateEvents on AppModel {
         } else if (vaioActive) {
           lastVaioFailNote = '';
         }
-        if (vaioActive && channelsCountMode == 0 && raw['channels'] != null) {
-          final c = (raw['channels'] as num).toInt();
-          if (c == 2 || c == 4 || c == 6 || c == 8) {
-            channelsCount = c;
-          }
-        }
+        // APP1-22：自动档桥宽不回写 channelsCount 手动镜像
+        // （定案：手动镜像保持用户上次手动值，切回手动按它恢复；
+        // 生效宽由 autoEffectiveChannelCount/_sendChCap 派发）。
         if (vaioActive && !wasV) {
           // VAIO 上升沿：清残留帧，基线归零（统一实现另含 GR/
           // 逐声道/输入门控——旧 VAIO 块漏清 GR，本次补齐）。

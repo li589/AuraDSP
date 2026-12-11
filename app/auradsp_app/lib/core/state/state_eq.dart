@@ -635,7 +635,16 @@ extension EqState on AppModel {
     final curve = buffer.toString();
     // 内容完全相同时不再重推：Q 在平直频带上本就无声学意义，
     // 重推只会白白触发一次 EQ 卷积重建。
-    if (curve == _pendingEqCurve || curve == eqResponseCurve) {
+    if (curve == _pendingEqCurve) {
+      _notifyUi();
+      return;
+    }
+    if (curve == eqResponseCurve) {
+      // APP1-28：拖回已生效曲线时清 pending 并取消节流 timer，
+      // 否则尾部把中间旧 pending 发进引擎（与当前显示不一致）。
+      _pendingEqCurve = null;
+      _eqCurveTimer?.cancel();
+      _eqCurveTimer = null;
       _notifyUi();
       return;
     }

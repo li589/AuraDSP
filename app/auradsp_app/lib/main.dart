@@ -60,6 +60,27 @@ class AuraApp extends StatefulWidget {
 
 class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   AppModel? _model;
+
+  /// APP1-47：启动关键步失败的 fatal 信息（非空显重试页，
+  /// 不再永久转圈）。
+  String? _bootError;
+
+  /// 分段兜底：非关键步失败降级继续并记日志。
+  Future<void> _bootStep(String name, Future<void> Function() fn) async {
+    try {
+      await fn();
+    } catch (e, st) {
+      dbgLog('[boot] $name failed (degraded): $e');
+      DebugTrace.instance.log('error', 'BOOT $name: $e');
+      // ignore: avoid_print
+      assert(() {
+        // 调试期保留堆栈可见性
+        // ignore: avoid_print
+        print(st);
+        return true;
+      }());
+    }
+  }
   // theme 缓存：themeId 不变则复用 ThemeData 对象——AppModel 高频通知
   // （viz 帧/参数拖动）不应反复重建整棵主题（MaterialApp 重建热点）。
   AuraThemeId? _cachedThemeId;
@@ -215,7 +236,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     final adapters = PlatformAdapters.instance;
     // Android 等沙箱平台需在首帧加载 ConfigManager / DefaultsLayer 前注入
     // 私有存储目录（filesDir），避免 HOME 缺失回落到可被清理的系统缓存目录。
-    await adapters.storage.init();
+    await _bootStep('storage', adapters.storage.init);
     PlatformProfile.configureStorageDirs(
       configDir: adapters.storage.configBaseDir,
       dataDir: adapters.storage.dataBaseDir,
@@ -233,21 +254,22 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     // 出厂预设/默认基线资产预载：rootBundle 只有异步 API，而 listAll→
     // ensureInitialized 与 apply 全量复写都在同步路径。必须在 AppModel
     // 构造前完成，否则会话恢复/预设读取拿不到资产数据。
-    await PresetLibrary.preloadFactoryAssets();
+    await _bootStep('preload', PresetLibrary.preloadFactoryAssets);
     // 托盘/关窗拦截（非核心路径：失败不阻塞启动，仅不提供托盘）
     final startInTray =
         widget.args.contains('--tray') ||
         widget.args.contains('-tray') ||
         widget.args.contains('--minimized');
-    await adapters.window.init(startInTray: startInTray);
+    await _bootStep('window', () => adapters.window.init(startInTray: startInTray));
     if (!mounted) return;
     // 隐藏期图像内存释放（2026-11-12 优化指令）：窗口转入不可见
     // （托盘/最小化）时清图片缓存（含驻留图集），恢复可见后各
     // 图像按需重新解码——用一点恢复延迟换隐藏期的内存与显存。
     adapters.window.visibleListenable.addListener(_onWindowVisibility);
     // 平台端口在组合根注入：core 不 import 具体平台实现（门禁 F11）。
-    setState(
-      () => _model ??= AppModel(
+    try {
+      setState(
+        () => _model ??= AppModel(
         window: adapters.window,
         pluginDirs: adapters.pluginDirs,
         registry: adapters.registry,
@@ -257,9 +279,13 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         shizuku: adapters.shizuku,
         rootEffect: adapters.rootEffect,
         systemFx: adapters.systemFx,
-        testSource: adapters.testSource,
-      ),
-    );
+          testSource: adapters.testSource,
+        ),
+      );
+    } catch (e, st) {
+      dbgLog('[boot] AppModel construct failed: $e\n$st');
+      if (mounted) setState(() => _bootError = '$e');
+    }
   }
 
   /// 窗口可见性变化：仅在转入不可见时释放图像内存（转入可见
@@ -294,8 +320,33 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final model = _model;
     if (model == null) {
-      return const MaterialApp(
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+      final bootError = _bootError;
+      return MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: bootError == null
+                ? const CircularProgressIndicator()
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('AuraDSP 启动失败'),
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 32),
+                        child: Text(bootError, textAlign: TextAlign.center),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () {
+                          setState(() => _bootError = null);
+                          _boot();
+                        },
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
       );
     }
     // 只订阅「外观」计数（主题/语言）。此前监听整份 AppModel：任何参数拖动、
