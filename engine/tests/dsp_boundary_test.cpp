@@ -457,6 +457,30 @@ int RunLatencyRateBoundary() {
     return failures;
 }
 
+int RunProbeBoundary() {
+    /* ENG-15: fractional sample rates (device clocks rarely report
+     * exact integers through every stack) must round into the create
+     * domain instead of failing with -2; rates above the engine's
+     * 192 kHz ceiling are an explicit -2, not a silent clamp to a
+     * rate the measurement would then misreport. */
+    uint32_t samples = 0;
+    const int rc = auradsp_probe_component_current(
+        "haas", 12.0, 44100.5, &samples);
+    Check(rc == 0, "fractional sample rate probe must succeed");
+    Check(samples > 400 && samples < 700,
+          "haas 12ms at 44.1k measures ~529 samples");
+    uint32_t again = 0;
+    const int rc2 = auradsp_probe_component_current(
+        "haas", 12.0, 44100.5, &again);
+    Check(rc2 == 0 && again == samples,
+          "probe result repeatable (no cross-pass state residue)");
+    uint32_t dummy = 0;
+    Check(auradsp_probe_component_current("haas", 12.0, 384000.0,
+                                          &dummy) == -2,
+          "above-ceiling sample rate is an explicit -2");
+    return failures;
+}
+
 int RunSpatialBoundary() {
     const float front = spatial_itd_samples(179.999f, 48000.0f);
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
@@ -1178,7 +1202,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
