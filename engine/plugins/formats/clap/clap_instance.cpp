@@ -129,9 +129,17 @@ public:
                 return;
             }
 
+            if (!m_entry->get_factory) {
+                initErr = "clap_entry->get_factory is null";
+                releaseEntrySession();
+                m_entry = nullptr;
+                return;
+            }
             m_factory = reinterpret_cast<const clap_plugin_factory_t*>(
                 m_entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
-            if (!m_factory) {
+            if (!m_factory || !m_factory->get_plugin_count ||
+                !m_factory->get_plugin_descriptor ||
+                !m_factory->create_plugin) {
                 initErr = "Failed to retrieve CLAP_PLUGIN_FACTORY_ID";
                 releaseEntrySession();
                 m_entry = nullptr;
@@ -149,15 +157,23 @@ public:
             const clap_plugin_descriptor_t* targetDesc = nullptr;
             for (uint32_t i = 0; i < count; ++i) {
                 const clap_plugin_descriptor_t* d = m_factory->get_plugin_descriptor(m_factory, i);
-                if (!d) continue;
-                if (pluginId.empty() || std::string(d->id) == pluginId) {
+                if (!d || !d->id) continue;  // PLG-08/49 null id guard
+                if (pluginId.empty() || pluginId == d->id) {
                     targetDesc = d;
                     break;
                 }
             }
 
             if (!targetDesc) {
-                targetDesc = m_factory->get_plugin_descriptor(m_factory, 0);
+                // PLG-08: a specified pluginId that matches nothing
+                // must fail -- silently loading descriptor 0 loads
+                // the wrong plugin (session restore without scan).
+                initErr = pluginId.empty()
+                              ? "CLAP factory has no usable descriptor"
+                              : "CLAP plugin id not found: " + pluginId;
+                releaseEntrySession();
+                m_entry = nullptr;
+                return;
             }
 
             if (targetDesc) {
@@ -166,7 +182,9 @@ public:
             }
 
             initHostStruct();
-            m_plugin = m_factory->create_plugin(m_factory, &m_host, m_meta.id.c_str());
+            // Create by the descriptor's own id, not the (possibly
+            // seeded) meta id.
+            m_plugin = m_factory->create_plugin(m_factory, &m_host, targetDesc->id);
             if (!m_plugin) {
                 initErr = "factory->create_plugin() returned null for ID: " + m_meta.id;
                 releaseEntrySession();
@@ -174,7 +192,7 @@ public:
                 return;
             }
 
-            if (!m_plugin->init(m_plugin)) {
+            if (!m_plugin->init || !m_plugin->init(m_plugin)) {
                 initErr = "plugin->init() failed";
                 m_plugin->destroy(m_plugin);
                 m_plugin = nullptr;
