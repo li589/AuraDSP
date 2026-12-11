@@ -920,6 +920,9 @@ public:
 
             if (!found) {
                 initErr = "No compatible audio effect class (kVstAudioEffectClass) found in VST3";
+                // PLG-42: release factory here; nulling alone leaked it
+                // (caller cleanup only releases a non-null m_factory).
+                m_factory->release();
                 m_factory = nullptr;
                 return;
             }
@@ -940,7 +943,15 @@ public:
 
             // Initialize component with host application context
             AURADSP_DBG("[DBG VST3] Initializing component with hostApp...");
-            m_component->initialize(&m_hostApp);
+            // PLG-42: initialize failure is fatal, not ignored.
+            Steinberg::tresult compInitRes = m_component->initialize(&m_hostApp);
+            if (compInitRes != Steinberg::kResultOk) {
+                initErr = "VST3 component initialize failed, res: " +
+                          std::to_string(compInitRes);
+                m_component->release();
+                m_component = nullptr;
+                return;
+            }
 
             // Query IAudioProcessor
             AURADSP_DBG("[DBG VST3] Querying IAudioProcessor...");
@@ -965,6 +976,11 @@ public:
                 reinterpret_cast<void**>(&m_controller)
             );
             AURADSP_DBG_S("[DBG VST3] Query IEditController cRes=" << cRes << " ctrl=" << m_controller);
+            // PLG-41: single-component plugins expose IEditController on
+            // the component object itself; remember that so load skips
+            // self-connect and unload skips the second terminate().
+            m_controllerIsComponent =
+                (cRes == Steinberg::kResultOk && m_controller != nullptr);
             if (cRes != Steinberg::kResultOk || !m_controller) {
                 Steinberg::TUID controllerCID;
                 Steinberg::tresult cidRes = m_component->getControllerClassId(controllerCID);
@@ -981,6 +997,12 @@ public:
                         AURADSP_DBG("[DBG VST3] Initializing separate controller...");
                         Steinberg::tresult initRes = m_controller->initialize(&m_hostApp);
                         AURADSP_DBG_S("[DBG VST3] Controller initialize res=" << initRes);
+                        if (initRes != Steinberg::kResultOk) {
+                            // PLG-42: failed controller is dropped, audio
+                            // path continues without an editor.
+                            m_controller->release();
+                            m_controller = nullptr;
+                        }
                     }
                 }
             }
@@ -997,7 +1019,7 @@ public:
                 Steinberg::tresult q1 = m_component->queryInterface(Steinberg::Vst::IConnectionPoint::iid.toTUID(), reinterpret_cast<void**>(&compCP));
                 Steinberg::tresult q2 = m_controller->queryInterface(Steinberg::Vst::IConnectionPoint::iid.toTUID(), reinterpret_cast<void**>(&ctrlCP));
                 AURADSP_DBG_S("[DBG VST3] compCP=" << compCP << " (q1=" << q1 << ") ctrlCP=" << ctrlCP << " (q2=" << q2 << ")");
-                if (compCP && ctrlCP) {
+                if (compCP && ctrlCP && !m_controllerIsComponent) {
                     AURADSP_DBG("[DBG VST3] calling safeConnect(compCP, ctrlCP)...");
                     auto safeConnect = [](Steinberg::Vst::IConnectionPoint* a, Steinberg::Vst::IConnectionPoint* b) -> int {
 #if defined(_MSC_VER)
@@ -1157,7 +1179,7 @@ public:
             // 插件对象销毁在 plugin main 线程执行（与创建同线程）。
             AURADSP_DBG("[DBG VST3 unload] destroying plugin objects on main thread");
             bool destroyed = m_pump->postTaskAndWait([&]() {
-                if (m_controller && m_component) {
+                if (m_controller && m_component && !m_controllerIsComponent) {
                     Steinberg::Vst::IConnectionPoint* compCP = nullptr;
                     Steinberg::Vst::IConnectionPoint* ctrlCP = nullptr;
                     m_component->queryInterface(Steinberg::Vst::IConnectionPoint::iid, reinterpret_cast<void**>(&compCP));
@@ -1172,9 +1194,12 @@ public:
                 }
 
                 if (m_controller) {
-                    m_controller->terminate();
+                    // PLG-41: same object as component -> terminate once
+                    // (below, as component); only drop the QI reference.
+                    if (!m_controllerIsComponent) m_controller->terminate();
                     m_controller->release();
                     m_controller = nullptr;
+                    m_controllerIsComponent = false;
                 }
                 if (m_processor) {
                     m_processor->release();
@@ -1214,6 +1239,19 @@ public:
     }
 
     bool activate(double sampleRate, uint32_t maxBlockSize) override {
+        // PLG-39: lifecycle on the pump (plugin main) thread, same as
+        // bypass switching; first activate used to run on the caller.
+        if (m_pump && m_pump->isReady() && !m_pump->isPumpThread()) {
+            bool ok = false;
+            bool ran = m_pump->postTaskAndWait(
+                [&]() { ok = activateImpl(sampleRate, maxBlockSize); }, 10000);
+            if (!ran) m_threadAbandoned.store(true, std::memory_order_release);
+            return ran && ok;
+        }
+        return activateImpl(sampleRate, maxBlockSize);
+    }
+
+    bool activateImpl(double sampleRate, uint32_t maxBlockSize) {
         if (!m_isLoaded || !m_processor || !m_component) return false;
         if (m_isActive.load(std::memory_order_acquire)) deactivate();
 
@@ -1222,19 +1260,26 @@ public:
 
         int32_t numInBusses = m_component->getBusCount(Steinberg::Vst::kAudio, Steinberg::Vst::kInput);
         int32_t numOutBusses = m_component->getBusCount(Steinberg::Vst::kAudio, Steinberg::Vst::kOutput);
+        // PLG-48: clamp absurd bus counts (allocation bound) and never
+        // fabricate an output bus the plugin does not have.
         if (numInBusses < 0) numInBusses = 0;
-        if (numOutBusses <= 0) numOutBusses = 1;
+        if (numInBusses > 32) numInBusses = 32;
+        if (numOutBusses > 32) numOutBusses = 32;
+        if (numOutBusses <= 0) return false;
         m_numInputBusses = numInBusses;
         m_numOutputBusses = numOutBusses;
         std::vector<uint8_t> inDefault(static_cast<size_t>(numInBusses), 0);
         std::vector<uint8_t> inCV(static_cast<size_t>(numInBusses), 0);
         std::vector<uint8_t> outCV(static_cast<size_t>(numOutBusses), 0);
+        m_mainInBus = 0;
+        m_mainOutBus = 0;
         for (int32_t i = 0; i < numInBusses; ++i) {
             Steinberg::Vst::BusInfo bi = {};
             if (m_component->getBusInfo(Steinberg::Vst::kAudio, Steinberg::Vst::kInput, i, bi) ==
                 Steinberg::kResultOk) {
                 inDefault[i] = (bi.flags & Steinberg::Vst::BusInfo::kDefaultActive) ? 1 : 0;
                 inCV[i] = (bi.flags & Steinberg::Vst::BusInfo::kIsControlVoltage) ? 1 : 0;
+                if (bi.busType == Steinberg::Vst::kMain) m_mainInBus = i;
             }
         }
         for (int32_t i = 0; i < numOutBusses; ++i) {
@@ -1242,6 +1287,7 @@ public:
             if (m_component->getBusInfo(Steinberg::Vst::kAudio, Steinberg::Vst::kOutput, i, bi) ==
                 Steinberg::kResultOk) {
                 outCV[i] = (bi.flags & Steinberg::Vst::BusInfo::kIsControlVoltage) ? 1 : 0;
+                if (bi.busType == Steinberg::Vst::kMain) m_mainOutBus = i;
             }
         }
         /* process 在 RT 线程禁止堆分配：总线数在 activate 后不变，
@@ -1283,8 +1329,8 @@ public:
         const std::vector<Steinberg::Vst::SpeakerArrangement> defaultOutArrs = outArrs;
         const Steinberg::Vst::SpeakerArrangement mainArr =
             arrangementForChannels(m_channelHint);
-        if (numInBusses > 0) inArrs[0] = mainArr;
-        if (numOutBusses > 0) outArrs[0] = mainArr;
+        if (numInBusses > 0) inArrs[m_mainInBus] = mainArr;
+        if (numOutBusses > 0) outArrs[m_mainOutBus] = mainArr;
 
         Steinberg::tresult arrRes =
             m_processor->setBusArrangements(inArrs.data(), numInBusses, outArrs.data(), numOutBusses);
@@ -1312,13 +1358,13 @@ public:
         }
 
         for (int32_t i = 0; i < numInBusses; ++i) {
-            const bool want = (i == 0) || (inDefault[i] && !inCV[i]);
+            const bool want = (i == m_mainInBus) || (inDefault[i] && !inCV[i]);
             const Steinberg::tresult r =
                 m_component->activateBus(Steinberg::Vst::kAudio, Steinberg::Vst::kInput, i, want);
             m_inBusActive[i] = (want && r == Steinberg::kResultOk) ? 1 : 0;
         }
         for (int32_t i = 0; i < numOutBusses; ++i) {
-            const bool want = !outCV[i];
+            const bool want = (i == m_mainOutBus) || !outCV[i];
             const Steinberg::tresult r =
                 m_component->activateBus(Steinberg::Vst::kAudio, Steinberg::Vst::kOutput, i, want);
             m_outBusActive[i] = (want && r == Steinberg::kResultOk) ? 1 : 0;
@@ -1326,7 +1372,7 @@ public:
 
         if (numInBusses > 0) {
             Steinberg::Vst::SpeakerArrangement finalIn = Steinberg::Vst::SpeakerArr::kStereo;
-            if (m_processor->getBusArrangement(Steinberg::Vst::kInput, 0, finalIn) == Steinberg::kResultOk) {
+            if (m_processor->getBusArrangement(Steinberg::Vst::kInput, m_mainInBus, finalIn) == Steinberg::kResultOk) {
                 m_inChannels = Steinberg::Vst::SpeakerArr::getChannelCount(finalIn);
             } else {
                 m_inChannels = 2;
@@ -1335,12 +1381,12 @@ public:
             if (m_inChannels > auradsp::limits::kBusChannelsInt) {
                 m_inChannels = auradsp::limits::kBusChannelsInt;
             }
-            m_inBusChannels[0] = m_inChannels;
+            m_inBusChannels[m_mainInBus] = m_inChannels;
         } else {
             m_inChannels = 0;
         }
-        for (int32_t i = 1; i < numInBusses; ++i) {
-            if (!m_inBusActive[i]) continue;
+        for (int32_t i = 0; i < numInBusses; ++i) {
+            if (i == m_mainInBus || !m_inBusActive[i]) continue;
             Steinberg::Vst::SpeakerArrangement arr = Steinberg::Vst::SpeakerArr::kStereo;
             int32_t ch = 2;
             if (m_processor->getBusArrangement(Steinberg::Vst::kInput, i, arr) == Steinberg::kResultOk) {
@@ -1352,7 +1398,7 @@ public:
         }
 
         Steinberg::Vst::SpeakerArrangement finalOut = Steinberg::Vst::SpeakerArr::kStereo;
-        if (m_processor->getBusArrangement(Steinberg::Vst::kOutput, 0, finalOut) == Steinberg::kResultOk) {
+        if (m_processor->getBusArrangement(Steinberg::Vst::kOutput, m_mainOutBus, finalOut) == Steinberg::kResultOk) {
             m_outChannels = Steinberg::Vst::SpeakerArr::getChannelCount(finalOut);
         } else {
             m_outChannels = 2;
@@ -1361,9 +1407,9 @@ public:
         if (m_outChannels > auradsp::limits::kBusChannelsInt) {
             m_outChannels = auradsp::limits::kBusChannelsInt;
         }
-        m_outBusChannels[0] = m_outChannels;
-        for (int32_t i = 1; i < numOutBusses; ++i) {
-            if (!m_outBusActive[i]) continue;
+        m_outBusChannels[m_mainOutBus] = m_outChannels;
+        for (int32_t i = 0; i < numOutBusses; ++i) {
+            if (i == m_mainOutBus || !m_outBusActive[i]) continue;
             Steinberg::Vst::SpeakerArrangement arr = Steinberg::Vst::SpeakerArr::kStereo;
             int32_t ch = 2;
             if (m_processor->getBusArrangement(Steinberg::Vst::kOutput, i, arr) == Steinberg::kResultOk) {
@@ -1374,7 +1420,8 @@ public:
             m_outBusChannels[i] = ch;
         }
 
-        for (int32_t i = 1; i < numInBusses; ++i) {
+        for (int32_t i = 0; i < numInBusses; ++i) {
+            if (i == m_mainInBus) continue;
             const int32_t ch = m_inBusChannels[i];
             if (ch <= 0) continue;
             m_auxInBuffers[i].assign(static_cast<size_t>(ch),
@@ -1382,7 +1429,8 @@ public:
             m_auxInPtrs[i].resize(static_cast<size_t>(ch));
             for (int32_t c = 0; c < ch; ++c) m_auxInPtrs[i][c] = m_auxInBuffers[i][c].data();
         }
-        for (int32_t i = 1; i < numOutBusses; ++i) {
+        for (int32_t i = 0; i < numOutBusses; ++i) {
+            if (i == m_mainOutBus) continue;
             const int32_t ch = m_outBusChannels[i];
             if (ch <= 0) continue;
             m_auxOutBuffers[i].assign(static_cast<size_t>(ch),
@@ -1396,11 +1444,11 @@ public:
         m_busInfo.outputBuses = numOutBusses;
         m_busInfo.mainInChannels = m_inChannels;
         m_busInfo.mainOutChannels = m_outChannels;
-        for (int32_t i = 1; i < numInBusses; ++i) {
-            if (m_inBusActive[i] && m_inBusChannels[i] > 0) ++m_busInfo.auxInputBuses;
+        for (int32_t i = 0; i < numInBusses; ++i) {
+            if (i != m_mainInBus && m_inBusActive[i] && m_inBusChannels[i] > 0) ++m_busInfo.auxInputBuses;
         }
-        for (int32_t i = 1; i < numOutBusses; ++i) {
-            if (m_outBusActive[i] && m_outBusChannels[i] > 0) ++m_busInfo.auxOutputBuses;
+        for (int32_t i = 0; i < numOutBusses; ++i) {
+            if (i != m_mainOutBus && m_outBusActive[i] && m_outBusChannels[i] > 0) ++m_busInfo.auxOutputBuses;
         }
 
         // setProcessing 返回值语义（VST3）：
@@ -1438,6 +1486,17 @@ public:
     }
 
     void deactivate() override {
+        if (m_pump && m_pump->isReady() && !m_pump->isPumpThread() &&
+            m_isActive.load(std::memory_order_acquire)) {
+            bool ran = m_pump->postTaskAndWait(
+                [this]() { deactivateImpl(); }, 10000);
+            if (!ran) m_threadAbandoned.store(true, std::memory_order_release);
+            return;
+        }
+        deactivateImpl();
+    }
+
+    void deactivateImpl() {
         if (m_isActive.load(std::memory_order_acquire)) {
             if (m_processor) m_processor->setProcessing(false);
             if (m_component) m_component->setActive(false);
@@ -1502,14 +1561,33 @@ public:
             }
             if (m_paramChanges.add(k - 1, v)) {
                 any = true;
-                s.seq.fetch_add(1, std::memory_order_acq_rel);
-                s.key.store(0, std::memory_order_release);
-                s.seq.fetch_add(1, std::memory_order_acq_rel);
+                // PLG-40: clear only if no writer interleaved since the
+                // seq snapshot; otherwise the newer gesture value must
+                // survive for the next block instead of being erased.
+                uint64_t expected = s1;
+                if (s.seq.compare_exchange_strong(
+                        expected, s1 + 1, std::memory_order_acq_rel)) {
+                    s.key.store(0, std::memory_order_release);
+                    s.seq.store(s1 + 2, std::memory_order_release);
+                } else {
+                    leftPending = true;
+                }
             } else {
                 leftPending = true;  // 队列满，下块继续
             }
         }
-        if (!leftPending) m_guiEditsPending.store(false, std::memory_order_release);
+        if (!leftPending) {
+            // PLG-40: rescan instead of blind store(false) -- a writer
+            // may have recorded a fresh edit during the drain.
+            bool anyKey = false;
+            for (size_t i = 0; i < kGuiEditSlots; ++i) {
+                if (m_guiEdits[i].key.load(std::memory_order_acquire) != 0) {
+                    anyKey = true;
+                    break;
+                }
+            }
+            m_guiEditsPending.store(anyKey, std::memory_order_release);
+        }
         return any ? static_cast<Steinberg::Vst::IParameterChanges*>(&m_paramChanges)
                    : nullptr;
     }
@@ -1528,6 +1606,9 @@ public:
             std::chrono::steady_clock::now().time_since_epoch()).count();
         if (last != 0 && nowMs - last < 250) return;
         if (!m_isActive.load(std::memory_order_acquire) || !m_processor) return;
+        // PLG-40: mutual exclusion with a concurrent process() instead of
+        // relying on the 250ms heuristic alone.
+        if (m_inPluginProcess.load(std::memory_order_acquire)) return;
         const uint32_t frames = m_maxBlockSize > 0 ? m_maxBlockSize : 512;
         std::vector<float> zeros(frames, 0.0f);
         std::vector<float*> inPtrs;
@@ -1574,12 +1655,12 @@ public:
             auto& bus = m_inBusses[b];
             bus.silenceFlags = 0;
             if (!m_inBusActive[b] || m_inBusChannels[b] <= 0 ||
-                (b > 0 && m_auxInPtrs[b].empty())) {
+                (b != m_mainInBus && m_auxInPtrs[b].empty())) {
                 bus.numChannels = 0;
                 bus.channelBuffers32 = nullptr;
                 continue;
             }
-            if (b == 0) {
+            if (b == m_mainInBus) {
                 bus.numChannels = m_inChannels;
                 bus.channelBuffers32 = (Steinberg::Vst::Sample32**)inChannels;
             } else {
@@ -1596,12 +1677,12 @@ public:
             auto& bus = m_outBusses[b];
             bus.silenceFlags = 0;
             if (!m_outBusActive[b] || m_outBusChannels[b] <= 0 ||
-                (b > 0 && m_auxOutPtrs[b].empty())) {
+                (b != m_mainOutBus && m_auxOutPtrs[b].empty())) {
                 bus.numChannels = 0;
                 bus.channelBuffers32 = nullptr;
                 continue;
             }
-            if (b == 0) {
+            if (b == m_mainOutBus) {
                 bus.numChannels = m_outChannels;
                 bus.channelBuffers32 = (Steinberg::Vst::Sample32**)outChannels;
             } else {
@@ -1740,6 +1821,10 @@ public:
                         m_inPluginProcess.load(std::memory_order_acquire); ++i) {
             Sleep(1);
         }
+        // PLG-39: in-flight process did not exit -- abort the switch and
+        // keep the applied state (slot passes through meanwhile); the
+        // next toggle retries. Never setActive under a running process.
+        if (m_inPluginProcess.load(std::memory_order_acquire)) return;
         if (m_processor) {
             m_processor->setProcessing(!bypass);
         }
@@ -2077,6 +2162,7 @@ public:
         if (!m_pump || !m_pump->isReady()) return false;
         // getState 属插件 main 线程交互（B3：与 initialize/createView 同线程）。
         std::vector<uint8_t> data;
+        std::vector<uint8_t> ctrlData;
         bool got = m_pump->postTaskAndWait([&]() {
             // 先冲刷未被音频驱动的 GUI 编辑（影子实例），再取状态。
             flushGuiEditsIfIdle();
@@ -2084,6 +2170,16 @@ public:
             Steinberg::tresult res = m_component->getState(stream);
             if (res == Steinberg::kResultOk) data = stream->m_data;
             stream->release();
+            // PLG-79: controller state is part of the preset (editor-only
+            // parameters live there); single-component plugins share the
+            // component state, no second segment.
+            if (m_controller && !m_controllerIsComponent) {
+                auto cstream = new Vst3MemoryStream();
+                if (m_controller->getState(cstream) == Steinberg::kResultOk) {
+                    ctrlData = cstream->m_data;
+                }
+                cstream->release();
+            }
         }, 3000);
         if (!got || data.empty()) {
             if (!got) m_threadAbandoned.store(true, std::memory_order_release);
@@ -2097,10 +2193,22 @@ public:
 
         // 原子写 + 写流校验（2026-11-08 审计·预设中2/低1）：旧实现直写
         // 目标且不查流状态，磁盘满会留下截断文件却报成功。
+        // PLG-79 container: magic + u64 compLen + comp + u64 ctrlLen +
+        // ctrl. Legacy files (raw component state) still load below.
+        std::vector<uint8_t> file;
+        const char magic[10] = {'A','U','R','A','V','S','T','3','P','1'};
+        file.insert(file.end(), magic, magic + 10);
+        auto putLen = [&file](uint64_t n) {
+            for (int i = 0; i < 8; ++i) file.push_back(static_cast<uint8_t>(n >> (8 * i)));
+        };
+        putLen(data.size());
+        file.insert(file.end(), data.begin(), data.end());
+        putLen(ctrlData.size());
+        file.insert(file.end(), ctrlData.begin(), ctrlData.end());
         return preset_io::writeFileAtomic(
-            filePath, [&data](std::ofstream& ofs) {
-                ofs.write(reinterpret_cast<const char*>(data.data()),
-                          static_cast<std::streamsize>(data.size()));
+            filePath, [&file](std::ofstream& ofs) {
+                ofs.write(reinterpret_cast<const char*>(file.data()),
+                          static_cast<std::streamsize>(file.size()));
                 return ofs.good();
             });
     }
@@ -2130,6 +2238,32 @@ public:
         if (ifs.gcount() != static_cast<std::streamsize>(sz)) return false;
 
         // setState/setComponentState 属插件 main 线程交互（B3）。
+        // PLG-79: unwrap container if present; legacy raw component
+        // state passes through unchanged.
+        std::vector<uint8_t> ctrlBuf;
+        {
+            const char magic[10] = {'A','U','R','A','V','S','T','3','P','1'};
+            if (buf.size() >= 18 && std::memcmp(buf.data(), magic, 10) == 0) {
+                auto getLen = [&buf](size_t off) {
+                    uint64_t n = 0;
+                    for (int i = 0; i < 8; ++i) n |= uint64_t(buf[off + i]) << (8 * i);
+                    return n;
+                };
+                const uint64_t compLen = getLen(10);
+                if (compLen <= buf.size() - 18) {
+                    size_t ctrlOff = 18 + static_cast<size_t>(compLen);
+                    if (buf.size() >= ctrlOff + 8) {
+                        const uint64_t ctrlLen = getLen(ctrlOff);
+                        if (ctrlLen <= buf.size() - ctrlOff - 8) {
+                            ctrlBuf.assign(buf.begin() + ctrlOff + 8,
+                                           buf.begin() + ctrlOff + 8 + static_cast<size_t>(ctrlLen));
+                            buf.assign(buf.begin() + 18,
+                                       buf.begin() + 18 + static_cast<size_t>(compLen));
+                        }
+                    }
+                }
+            }
+        }
         bool ok = false;
         bool ran = m_pump->postTaskAndWait([&]() {
             auto stream = new Vst3MemoryStream();
@@ -2144,6 +2278,15 @@ public:
                 // 表示控制器无状态处理、不算失败。
                 ctrlOk = (cres == Steinberg::kResultOk ||
                           cres == Steinberg::kNotImplemented);
+                // PLG-79: restore controller segment when present.
+                if (ctrlOk && !ctrlBuf.empty() && !m_controllerIsComponent) {
+                    auto cstream = new Vst3MemoryStream();
+                    cstream->m_data = ctrlBuf;
+                    const Steinberg::tresult csRes = m_controller->setState(cstream);
+                    ctrlOk = (csRes == Steinberg::kResultOk ||
+                              csRes == Steinberg::kNotImplemented);
+                    cstream->release();
+                }
             }
             stream->release();
             ok = (res == Steinberg::kResultOk) && ctrlOk;
@@ -2165,6 +2308,9 @@ private:
     Steinberg::Vst::IComponent* m_component = nullptr;
     Steinberg::Vst::IAudioProcessor* m_processor = nullptr;
     Steinberg::Vst::IEditController* m_controller = nullptr;
+    bool m_controllerIsComponent = false;  // PLG-41
+    int32_t m_mainInBus = 0;               // PLG-48
+    int32_t m_mainOutBus = 0;              // PLG-48
 
     AuraComponentHandler m_componentHandler;
     AuraHostApplication m_hostApp;

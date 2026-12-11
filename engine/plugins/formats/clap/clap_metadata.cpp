@@ -118,39 +118,67 @@ bool queryClapMetadata(const std::string& bundlePath,
     void* module = platform::module_open_utf8(binaryPath.c_str());
     if (!module) return false;
 
+    const size_t outStart = outPlugins.size();
     bool success = false;
+    // PLG-38: hold a session reference for the whole probe. Whoever
+    // takes refs 0->1 inits; whoever drops it to 0 deinits -- probe and
+    // live instance can no longer race init/deinit (deinit poisoning).
+    auto session = moduleEntrySessions().acquire(
+        normalizeModuleKey(wpath), static_cast<const void*>(module));
+    bool held = false;
+    auto releaseHold = [&]() {
+        if (!held) return;
+        held = false;
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (--session->refs == 0 && session->initialized) {
+            auto entry = reinterpret_cast<const clap_plugin_entry_t*>(
+                platform::module_symbol(module, "clap_entry"));
+            if (entry && entry->deinit) entry->deinit();
+            session->initialized = false;
+        }
+    };
     try {
         auto entry = reinterpret_cast<const clap_plugin_entry_t*>(
             platform::module_symbol(module, "clap_entry"));
-        // 模块级入口会话存活时（同进程已有该模块的实例），工厂已被会话
-        // init 就绪：探针只读描述符，绝不能自行 init/deinit——deinit 会
-        // 把工厂永久作废、毒化存活实例所属模块（见
-        // module_entry_session.h）。无会话时维持自有 init/deinit 配对。
-        const bool sessionLive = moduleEntrySessions().hasLiveSession(
-            normalizeModuleKey(wpath));
-        if (entry && entry->init &&
-            (sessionLive || entry->init(bundlePath.c_str()))) {
-            auto factory = reinterpret_cast<const clap_plugin_factory_t*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
-            if (factory && factory->get_plugin_count) {
+        if (entry && entry->init && entry->get_factory) {  // PLG-49
+            {
+                std::lock_guard<std::mutex> lock(session->mutex);
+                if (!session->initialized) {
+                    if (!entry->init(bundlePath.c_str())) {
+                        platform::module_close(module);
+                        return false;
+                    }
+                    session->initialized = true;
+                }
+                session->refs += 1;
+                held = true;
+            }
+            auto factory = reinterpret_cast<const clap_plugin_factory_t*>(
+                entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
+            if (factory && factory->get_plugin_count &&
+                factory->get_plugin_descriptor) {  // PLG-49
                 uint32_t count = factory->get_plugin_count(factory);
                 for (uint32_t i = 0; i < count; ++i) {
-                    const clap_plugin_descriptor_t* d = factory->get_plugin_descriptor(factory, i);
+                    const clap_plugin_descriptor_t* d =
+                        factory->get_plugin_descriptor(factory, i);
                     if (!d) continue;
                     PluginMetadata meta;
                     meta.path = bundlePath;
                     const int binBitness = pluginBinaryBitness(wpath);
-                    meta.is64Bit = (binBitness != 32);  // B2：0=读不出，按 64 位处理（同 VST2 口径）
+                    meta.is64Bit = (binBitness != 32);
                     meta.isCompatible = true;
                     applyClapDescriptor(meta, d, wpath, bundlePath);
                     outPlugins.push_back(meta);
                     success = true;
                 }
             }
-            if (!sessionLive && entry->deinit) entry->deinit();
         }
     } catch (...) {
+        // PLG-38: roll back partial results on exception.
+        outPlugins.resize(outStart);
         success = false;
     }
+    releaseHold();
     platform::module_close(module);
     return success;
 }

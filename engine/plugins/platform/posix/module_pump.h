@@ -63,6 +63,12 @@ public:
     bool isReady() const { return m_ready.load(std::memory_order_acquire); }
     bool isAbandoned() const { return m_abandoned.load(std::memory_order_acquire); }
     DWORD threadId() const { return m_threadId; }
+    // PLG-44: true only on the pump (plugin main) thread itself.
+    bool isPumpThread() const {
+        return m_ready.load(std::memory_order_acquire) &&
+               m_pumpThreadId.load(std::memory_order_acquire) ==
+                   std::this_thread::get_id();
+    }
 
     // 提交任务到 plugin main 线程并等待完成（有界超时）。
     // 返回 false = 线程停摆/毒化或超时（调用方走废弃隔离路径）。

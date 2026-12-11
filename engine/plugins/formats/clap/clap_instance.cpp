@@ -314,6 +314,18 @@ public:
     }
 
     bool activate(double sampleRate, uint32_t maxBlockSize) override {
+        // PLG-39: lifecycle on pump (plugin main) thread.
+        if (m_pump && m_pump->isReady() && !m_pump->isPumpThread()) {
+            bool ok = false;
+            bool ran = m_pump->postTaskAndWait(
+                [&]() { ok = activateImpl(sampleRate, maxBlockSize); }, 10000);
+            if (!ran) m_threadAbandoned.store(true, std::memory_order_release);
+            return ran && ok;
+        }
+        return activateImpl(sampleRate, maxBlockSize);
+    }
+
+    bool activateImpl(double sampleRate, uint32_t maxBlockSize) {
         if (!m_isLoaded || !m_plugin) return false;
         if (m_isActive.load(std::memory_order_acquire)) deactivate();
 
@@ -403,12 +415,13 @@ public:
             if (i != m_mainOutPort && m_outPortChannels[i] > 0) ++m_busInfo.auxOutputBuses;
         }
 
-        if (!m_plugin->activate(m_plugin, sampleRate, 1, maxBlockSize)) {
+        if (!m_plugin->activate ||
+            !m_plugin->activate(m_plugin, sampleRate, 1, maxBlockSize)) {
             return false;
         }
 
         if (m_plugin->start_processing && !m_plugin->start_processing(m_plugin)) {
-            m_plugin->deactivate(m_plugin);
+            if (m_plugin->deactivate) m_plugin->deactivate(m_plugin);
             return false;
         }
 
@@ -427,11 +440,22 @@ public:
     }
 
     void deactivate() override {
+        if (m_pump && m_pump->isReady() && !m_pump->isPumpThread() &&
+            m_isActive.load(std::memory_order_acquire)) {
+            bool ran = m_pump->postTaskAndWait(
+                [this]() { deactivateImpl(); }, 10000);
+            if (!ran) m_threadAbandoned.store(true, std::memory_order_release);
+            return;
+        }
+        deactivateImpl();
+    }
+
+    void deactivateImpl() {
         if (m_isActive.load(std::memory_order_acquire) && m_plugin) {
             if (m_plugin->stop_processing) {
                 m_plugin->stop_processing(m_plugin);
             }
-            m_plugin->deactivate(m_plugin);
+            if (m_plugin->deactivate) m_plugin->deactivate(m_plugin);
             m_isActive.store(false, std::memory_order_release);
             m_lifecycleBypassed.store(true, std::memory_order_release);
         }
@@ -540,7 +564,7 @@ public:
             // （F-2）——用户下次切换旁路时由泵线程补齐，期间本槽直通。
             m_bypassed.store(true, std::memory_order_release);
         }
-        if (m_outChannels == 1 && outChannels[1]) {
+        if (m_outChannels == 1 && m_channelHint >= 2 && outChannels[1]) {
             std::memcpy(outChannels[1], outChannels[0], numFrames * sizeof(float));
         }
         t_pluginThreadRole = PluginThreadRole::Main;
@@ -592,6 +616,9 @@ public:
                         m_inPluginProcess.load(std::memory_order_acquire); ++i) {
             Sleep(1);
         }
+        // PLG-39: still processing after the wait -- abort switch, keep
+        // applied state, retry on next toggle.
+        if (m_inPluginProcess.load(std::memory_order_acquire)) return;
         if (bypass) {
             if (m_isActive.load(std::memory_order_acquire)) deactivate();
         } else if (!m_isActive.load(std::memory_order_acquire)) {
@@ -641,9 +668,15 @@ public:
 
     // showEditor 的实体（在 CLAP plugin main 线程内执行）。
     bool showEditorOnMainThread() {
+        // PLG-47: stale open state with a dead window -> close first.
+        if ((m_editorOpen.load(std::memory_order_acquire) ||
+             m_guiCreated.load(std::memory_order_acquire)) &&
+            (!m_editorHwnd || !IsWindow(m_editorHwnd))) {
+            closeEditorOnMainThread();
+        }
         auto gui = reinterpret_cast<const clap_plugin_gui_t*>(
             m_plugin->get_extension(m_plugin, CLAP_EXT_GUI));
-        if (!gui) return false;
+        if (!gui || !gui->create) return false;  // PLG-49
         // 编辑器窗口 API 按平台选：Win32 HWND / POSIX X11（E1）。
 #if defined(_WIN32)
         constexpr const char* kEditorApi = CLAP_WINDOW_API_WIN32;
@@ -744,7 +777,13 @@ public:
         // C4：部分插件在 set_parent/show 之后才布局出真实尺寸（iZotope RX
         // 系列为代表），所以再取一次并同步容器与子窗口；异步布局的插件由
         // 尺寸稳定化定时器继续校正。
-        if (setParentRes) pollEditorSizeClap(gui, width, height);
+        if (!setParentRes) {
+            // PLG-47: set_parent failed -- roll back instead of leaving
+            // an empty container reported as open.
+            closeEditorOnMainThread();
+            return false;
+        }
+        pollEditorSizeClap(gui, width, height);
         resetSettleTicks();
         SetTimer(hwnd, kSizeSettleTimerId, 100, nullptr);
 
@@ -755,9 +794,10 @@ public:
         {
             std::lock_guard<std::mutex> lock(m_timerMutex);
             for (auto& pair : m_timers) {
-                UINT_PTR wid = SetTimer(hwnd, static_cast<UINT_PTR>(pair.first), 20, NULL);
+                UINT_PTR wid = SetTimer(hwnd, static_cast<UINT_PTR>(pair.first),
+                                        pair.second.periodMs, NULL);
                 if (wid != 0) {
-                    pair.second = wid;
+                    pair.second.wid = wid;
                     m_timerIdMap[wid] = pair.first;
                 }
             }
@@ -856,7 +896,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(m_timerMutex);
             for (auto& pair : m_timers) {
-                if (hwnd && IsWindow(hwnd)) KillTimer(hwnd, pair.second);
+                if (hwnd && IsWindow(hwnd)) KillTimer(hwnd, pair.second.wid);
             }
             m_timerIdMap.clear();
         }
@@ -957,6 +997,7 @@ public:
                 preset_io::discardTmpFile(tmpPath);
             }
         }, 5000);
+        if (!done) m_threadAbandoned.store(true, std::memory_order_release);
         return done && ok;
     }
 
@@ -999,6 +1040,7 @@ public:
             clap_istream_t istream = { &ctx, clapIstreamRead };
             ok = stateExt->load(m_plugin, &istream);
         }, 5000);
+        if (!done) m_threadAbandoned.store(true, std::memory_order_release);
         return done && ok;
     }
 
@@ -1040,7 +1082,11 @@ private:
     }
 
     static bool CLAP_ABI hostThreadCheckIsMain(const clap_host_t* host) {
-        return t_pluginThreadRole != PluginThreadRole::Audio;
+        // PLG-44: main thread is the pump thread specifically, not
+        // merely "not audio".
+        if (!host || !host->host_data) return false;
+        auto* self = static_cast<ClapPluginInstance*>(host->host_data);
+        return self->m_pump && self->m_pump->isPumpThread();
     }
 
     static bool CLAP_ABI hostThreadCheckIsAudio(const clap_host_t* host) {
@@ -1056,13 +1102,12 @@ private:
         UINT period = (period_ms < 10) ? 10 : period_ms;
         if (self->m_editorHwnd && IsWindow(self->m_editorHwnd)) {
             UINT_PTR wid = SetTimer(self->m_editorHwnd, static_cast<UINT_PTR>(tid), period, NULL);
-            if (wid != 0) {
-                self->m_timers[tid] = wid;
-                self->m_timerIdMap[wid] = tid;
-                return true;
-            }
+            if (wid == 0) return false;  // PLG-44: report failure honestly
+            self->m_timers[tid] = TimerSlot{wid, period};
+            self->m_timerIdMap[wid] = tid;
+            return true;
         }
-        self->m_timers[tid] = static_cast<UINT_PTR>(tid);
+        self->m_timers[tid] = TimerSlot{static_cast<UINT_PTR>(tid), period};
         return true;
     }
 
@@ -1073,9 +1118,9 @@ private:
         auto it = self->m_timers.find(timer_id);
         if (it != self->m_timers.end()) {
             if (self->m_editorHwnd && IsWindow(self->m_editorHwnd)) {
-                KillTimer(self->m_editorHwnd, it->second);
+                KillTimer(self->m_editorHwnd, it->second.wid);
             }
-            self->m_timerIdMap.erase(it->second);
+            self->m_timerIdMap.erase(it->second.wid);
             self->m_timers.erase(it);
             return true;
         }
@@ -1163,9 +1208,37 @@ private:
         return nullptr;
     }
 
-    static void hostRequestRestart(const struct clap_host* host) {}
+    static void hostRequestRestart(const struct clap_host* host) {
+        // PLG-44: restart = deactivate/activate cycle on pump thread
+        // (covers latency/port changes), coalesced.
+        if (!host || !host->host_data) return;
+        auto* self = static_cast<ClapPluginInstance*>(host->host_data);
+        if (!self->m_pump || !self->m_pump->isReady()) return;
+        if (self->m_restartPending.exchange(true, std::memory_order_acq_rel)) return;
+        bool posted = self->m_pump->postTask([self]() {
+            self->m_restartPending.store(false, std::memory_order_release);
+            if (self->m_isActive.load(std::memory_order_acquire)) {
+                self->deactivateImpl();
+                (void)self->activateImpl(self->m_sampleRate, self->m_maxBlockSize);
+            }
+        });
+        if (!posted) self->m_restartPending.store(false, std::memory_order_release);
+    }
     static void hostRequestProcess(const struct clap_host* host) {}
-    static void hostRequestCallback(const struct clap_host* host) {}
+    static void hostRequestCallback(const struct clap_host* host) {
+        // PLG-44: deliver on_main_thread on the pump thread, coalesced.
+        if (!host || !host->host_data) return;
+        auto* self = static_cast<ClapPluginInstance*>(host->host_data);
+        if (!self->m_pump || !self->m_pump->isReady()) return;
+        if (self->m_callbackPending.exchange(true, std::memory_order_acq_rel)) return;
+        bool posted = self->m_pump->postTask([self]() {
+            self->m_callbackPending.store(false, std::memory_order_release);
+            if (self->m_plugin && self->m_plugin->on_main_thread) {
+                try { self->m_plugin->on_main_thread(self->m_plugin); } catch (...) {}
+            }
+        });
+        if (!posted) self->m_callbackPending.store(false, std::memory_order_release);
+    }
 
     void* m_module = nullptr;
     const clap_plugin_entry_t* m_entry = nullptr;
@@ -1188,7 +1261,8 @@ private:
     std::atomic<std::thread::id> m_audioThreadId{};
 
     std::mutex m_timerMutex;
-    std::unordered_map<clap_id, UINT_PTR> m_timers;
+    struct TimerSlot { UINT_PTR wid = 0; UINT periodMs = 20; };
+    std::unordered_map<clap_id, TimerSlot> m_timers;  // PLG-44 period kept
     std::unordered_map<UINT_PTR, clap_id> m_timerIdMap;
     clap_id m_nextTimerId = 1;
 
@@ -1206,6 +1280,8 @@ private:
     std::atomic<bool> m_bypassed{false};
     std::atomic<bool> m_lifecycleBypassed{false};
     std::atomic<bool> m_inPluginProcess{false};
+    std::atomic<bool> m_callbackPending{false};  // PLG-44
+    std::atomic<bool> m_restartPending{false};   // PLG-44
     double m_sampleRate = 48000.0;
     uint32_t m_maxBlockSize = 1024;
 
