@@ -516,6 +516,9 @@ public:
         std::atomic<bool> active{false};
         std::atomic<bool> open{false};
         std::atomic<bool> crashPending{false};
+        // PLG-04：隔离编辑器状态推送失败而被拒开时置位（读后清）。
+        // 供 UI 底栏 notice 告知用户「隔离编辑器打开失败，参数未改动」。
+        std::atomic<bool> pushFailed{false};
         // PLG-30: per-slot (was one global flag cross-talking slots)
         std::atomic<bool> applyingSync{false};
         std::string lastAppliedState;
