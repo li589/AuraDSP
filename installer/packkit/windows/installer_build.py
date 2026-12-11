@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +16,7 @@ from pathlib import Path
 
 from ..common import die, log
 from .signing import (export_test_certificate, resolve_signature_mode,
+                      resolve_setup_signature_check,
                       resolve_signer_thumbprint, sign_file)
 from ..paths import (
     BOOTSTRAPPER_SRC,
@@ -31,11 +34,10 @@ def installer_configure_args(args) -> list[str]:
                  "-B", str(BUILD_DIR / "installer" / "bootstrapper"),
                  "-A", "x64"]
     signature_mode = resolve_signature_mode(args)
+    # INS-31：策略先校验归一（unsigned+verify/未知值/大小写），
+    # 再解析指纹——校验失败不触发证书库查询。
+    check = resolve_setup_signature_check(args, signature_mode)
     publisher_thumb = resolve_signer_thumbprint(args)
-    requested_check = getattr(args, "setup_signature_check", None)
-    if requested_check is not None and not isinstance(requested_check, str):
-        requested_check = None
-    check = requested_check or ("skip" if signature_mode == "unsigned" else "verify")
     if check == "skip":
         log("警告: Setup 提权续跑关闭 Authenticode 校验；仅供明确选择的测试包使用")
     if publisher_thumb:
@@ -93,17 +95,66 @@ def build_installer_artifacts(args) -> Path:
     cert = dist / "AuraDSP_TestSign.cer"
     if signature_mode == "test":
         export_test_certificate(args, cert)
+    write_installer_stamp(args, dist)
     log(f"installer 构建汇集完成: {dist}")
     return dist
+
+
+STAMP_NAME = "installer-stamp.json"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _stamp_payload(args, dist: Path) -> dict:
+    mode = resolve_signature_mode(args)
+    return {
+        "signatureMode": mode,
+        "setupSignatureCheck": resolve_setup_signature_check(args, mode),
+        "publisherThumbprint": resolve_signer_thumbprint(args),
+        "bootstrapperSha256": _sha256_file(dist / "bootstrapper.exe"),
+        "wizardSha256": _sha256_file(dist / "wizard" / "auradsp_setup.exe"),
+    }
+
+
+def write_installer_stamp(args, dist: Path) -> Path:
+    """INS-26：构建完成落策略/新鲜度印章，复用时逐项核对。"""
+    stamp = dist / STAMP_NAME
+    stamp.write_text(json.dumps(_stamp_payload(args, dist),
+                                indent=2, sort_keys=True) + "\n",
+                     encoding="utf-8", newline="\n")
+    return stamp
 
 
 def resolve_installer_dir(args) -> Path:
     if args.build_installer:
         return build_installer_artifacts(args)
     p = Path(args.installer_build_dir) if args.installer_build_dir else INSTALLER_BUILD_DIR
-    if not (p / "bootstrapper.exe").is_file() or not (p / "wizard").is_dir():
+    if not (p / "bootstrapper.exe").is_file() or not (p / "wizard" / "auradsp_setup.exe").is_file():
         raise die(f"installer 构建目录不完整（需 bootstrapper.exe + wizard/）: {p}"
                   "；先 --build-installer 或用 --installer-build-dir 指定")
+    # INS-26：复用必须有印章且与本轮策略/产物哈希逐项相符——
+    # 旧 unsigned+skip 壳、旧 pin、被替换的向导不得与本轮签名
+    # 模式错配出包。无印章（旧构建）一律要求重建。
+    stamp = p / STAMP_NAME
+    if not stamp.is_file():
+        raise die(f"installer 构建目录缺 {STAMP_NAME} 印章（旧构建或手工拼凑）: {p}"
+                  "；改向导/策略后必须 --build-installer 重建")
+    try:
+        recorded = json.loads(stamp.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise die(f"installer 印章不可读: {stamp}（{e}）；--build-installer 重建")
+    expected = _stamp_payload(args, p)
+    mismatched = [k for k, v in expected.items() if recorded.get(k) != v]
+    if mismatched:
+        raise die("installer 复用印章与本轮不符（"
+                  + ", ".join(mismatched)
+                  + f"）: {p}；策略/向导已变，必须 --build-installer 重建")
     return p
 
 

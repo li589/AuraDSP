@@ -389,6 +389,54 @@ def test_driver_signature_gate() -> None:
             else:
                 check("Windows 有效签名行为保持", True)
 
+        # INS-28/74：状态矩阵——完整性失败不得被 .cer 背书放行，
+        # 仅链未受信类（UnknownError/NotTrusted）可背书。
+        (dest / "AuraDSP_TestSign.cer").write_bytes(b"cer")
+        for status, want_ok in (("HashMismatch", False),
+                                ("NotSigned", False),
+                                ("UnknownError", True),
+                                ("NotTrusted", True)):
+            with mock.patch.object(signing.sys, "platform", "win32"), \
+                    mock.patch.object(signing, "authenticode_info",
+                                      return_value=(status, "A" * 40)), \
+                    mock.patch.object(signing, "cert_thumbprint",
+                                      return_value="A" * 40):
+                try:
+                    signing.check_driver_payload_signed(dest, warn_only=False)
+                    ok = True
+                except SystemExit:
+                    ok = False
+            check(f"INS-28 .cat 状态 {status} 背书口径", ok == want_ok)
+        # 背书指纹不一致仍拒绝；Valid + .cer 不一致拒绝
+        for status in ("UnknownError", "Valid"):
+            with mock.patch.object(signing.sys, "platform", "win32"), \
+                    mock.patch.object(signing, "authenticode_info",
+                                      return_value=(status, "A" * 40)), \
+                    mock.patch.object(signing, "cert_thumbprint",
+                                      return_value="B" * 40):
+                try:
+                    signing.check_driver_payload_signed(dest, warn_only=False)
+                    ok = True
+                except SystemExit:
+                    ok = False
+            check(f"INS-74 {status} + .cer 指纹不一致拒绝", not ok)
+        # 多 .cat 逐验：第二只 HashMismatch 不得漏
+        (dest / "second.cat").write_bytes(b"fixture")
+        infos = {"auravaiodriver.cat": ("Valid", "A" * 40),
+                 "second.cat": ("HashMismatch", "A" * 40)}
+        with mock.patch.object(signing.sys, "platform", "win32"), \
+                mock.patch.object(
+                    signing, "authenticode_info",
+                    side_effect=lambda p: infos[p.name]), \
+                mock.patch.object(signing, "cert_thumbprint",
+                                  return_value="A" * 40):
+            try:
+                signing.check_driver_payload_signed(dest, warn_only=False)
+                ok = True
+            except SystemExit:
+                ok = False
+        check("INS-74 多 .cat 逐验不漏 HashMismatch", not ok)
+
 
 def test_release_setup_unsigned_env_guard() -> None:
     print("== 发布编排未签名后门拦截（INS-12） ==")
@@ -488,6 +536,141 @@ def test_signer_thumbprint_failures() -> None:
               thumb == "00112233445566778899AABBCCDDEEFF00112233")
 
 
+def test_signing_policy() -> None:
+    print("== 签名策略组合/产物分发 (INS-25/31/40/41) ==")
+    import types
+    def ns(**kw):
+        base = dict(signature_mode=None, sign=False, cert_thumbprint="",
+                    setup_signature_check=None, signtool="signtool.exe")
+        base.update(kw)
+        return types.SimpleNamespace(**base)
+    # INS-25：zip 不得送 signtool（test 模式也不崩）
+    with tempfile.TemporaryDirectory() as td:
+        z = Path(td) / "AuraDSP-driver.zip"
+        z.write_bytes(b"PK")
+        try:
+            signing.sign_file(ns(signature_mode="test"), z)
+            check("INS-25 zip 跳过 Authenticode 签名", True)
+        except SystemExit as e:
+            check("INS-25 zip 跳过 Authenticode 签名", False, str(e))
+    # INS-31：矛盾组合显式拒绝
+    for name, args in (
+            ("--sign + unsigned", ns(sign=True, signature_mode="unsigned")),
+            ("--sign + test", ns(sign=True, signature_mode="test")),
+            ("test + 显式 thumbprint",
+             ns(signature_mode="test", cert_thumbprint="A" * 40))):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            try:
+                signing.resolve_signature_mode(args)
+                signing.resolve_signer_thumbprint(args)
+                check(f"INS-31 矛盾组合拒绝: {name}", False)
+            except SystemExit:
+                check(f"INS-31 矛盾组合拒绝: {name}", True)
+    # unsigned + verify：configure 阶段即拒绝，不迟至 CMake
+    with mock.patch.dict(os.environ, {}, clear=True):
+        try:
+            installer_build.installer_configure_args(
+                ns(signature_mode="unsigned", setup_signature_check="verify"))
+            check("INS-31 unsigned+verify 拒绝", False)
+        except SystemExit:
+            check("INS-31 unsigned+verify 拒绝", True)
+        # 大写 SKIP 归一化，不得绕过 OFF/ON 判读
+        cfg = installer_build.installer_configure_args(
+            ns(signature_mode="unsigned", setup_signature_check="SKIP"))
+        check("INS-31 大写 SKIP 归一为 skip",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=OFF" in cfg
+              and "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON" in cfg)
+        try:
+            installer_build.installer_configure_args(
+                ns(signature_mode="test", setup_signature_check="bogus"))
+            check("INS-31 未知 setup_signature_check 拒绝", False)
+        except SystemExit:
+            check("INS-31 未知 setup_signature_check 拒绝", True)
+    # INS-40：production PFX 口令不得进 signtool argv
+    fake_os = mock.Mock()
+    fake_os.name = "nt"
+    fake_os.environ = {"AURADSP_SIGN_PFX": r"C:\x.pfx",
+                       "AURADSP_SIGN_PASS": "s3cret-value"}
+    if hasattr(signing, "_thumb_cache"):
+        signing._thumb_cache.clear()
+    with tempfile.TemporaryDirectory() as td:
+        exe = Path(td) / "AuraDSP-Setup.exe"
+        exe.write_bytes(b"MZ")
+        with mock.patch.object(signing, "os", fake_os), \
+                mock.patch.object(signing, "_resolve_signtool",
+                                  return_value="signtool.exe"), \
+                mock.patch.object(
+                    signing, "_run_ps",
+                    return_value=mock.Mock(
+                        returncode=0,
+                        stdout="00112233445566778899AABBCCDDEEFF00112233\n")), \
+                mock.patch.object(signing.subprocess, "run") as run_mock:
+            signing.sign_file(ns(signature_mode="production"), exe)
+        cmd = run_mock.call_args[0][0]
+        check("INS-40 signtool argv 无口令",
+              "s3cret-value" not in cmd and "/p" not in cmd, str(cmd))
+        check("INS-40 改走 /sha1 指纹签名", "/sha1" in cmd)
+    # INS-41：测试证书选取须查 EKU/生效期；指纹解析有缓存
+    if hasattr(signing, "_thumb_cache"):
+        signing._thumb_cache.clear()
+    with mock.patch.object(signing.os, "name", "nt"), \
+            mock.patch.object(
+                signing, "_run_ps",
+                return_value=mock.Mock(returncode=0, stdout="A" * 40 + "\n")) as ps_mock:
+        t1 = signing.resolve_signer_thumbprint(ns(signature_mode="test"))
+        t2 = signing.resolve_signer_thumbprint(ns(signature_mode="test"))
+    ps = ps_mock.call_args[0][0] if ps_mock.call_args else ""
+    check("INS-41 测试证书查代码签名 EKU", "1.3.6.1.5.5.7.3.3" in ps)
+    check("INS-41 指纹解析缓存（只查一次证书库）",
+          t1 == t2 == "A" * 40 and ps_mock.call_count == 1,
+          f"calls={ps_mock.call_count}")
+
+
+def test_installer_dir_stamp() -> None:
+    print("== installer 复用印章 (INS-26) ==")
+    import types
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        (d / "bootstrapper.exe").write_bytes(b"MZshell")
+        (d / "wizard").mkdir()
+        (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+        args = types.SimpleNamespace(
+            build_installer=False, installer_build_dir=str(d),
+            signature_mode="test", sign=False, cert_thumbprint="",
+            setup_signature_check="verify")
+        with mock.patch.object(
+                installer_build, "resolve_signer_thumbprint",
+                return_value="A" * 40):
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("INS-26 无印章复用拒绝", False)
+            except SystemExit:
+                check("INS-26 无印章复用拒绝", True)
+            installer_build.write_installer_stamp(args, d)
+            try:
+                got = installer_build.resolve_installer_dir(args)
+                check("INS-26 印章相符可复用", got == d)
+            except SystemExit as e:
+                check("INS-26 印章相符可复用", False, str(e))
+            # 策略错配（旧 unsigned 壳 + 本轮 test）拒绝
+            args2 = types.SimpleNamespace(
+                build_installer=False, installer_build_dir=str(d),
+                signature_mode="unsigned", sign=False, cert_thumbprint="",
+                setup_signature_check="skip")
+            try:
+                installer_build.resolve_installer_dir(args2)
+                check("INS-26 策略错配复用拒绝", False)
+            except SystemExit:
+                check("INS-26 策略错配复用拒绝", True)
+            # 向导被替换（哈希变）拒绝
+            (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZtampered")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("INS-26 向导哈希变化拒绝", False)
+            except SystemExit:
+                check("INS-26 向导哈希变化拒绝", True)
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -495,7 +678,8 @@ def main() -> int:
                test_release_setup_unsigned_env_guard,
                test_release_sign_forwarding,
                test_signer_thumbprint_failures,
-               test_driver_signature_gate):
+               test_driver_signature_gate, test_signing_policy,
+               test_installer_dir_stamp):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")
