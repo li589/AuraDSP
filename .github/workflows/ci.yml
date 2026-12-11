@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Version script freshness (.def -> .map)
-        run: python3 tools/gates/gen_engine_map.py --check
+        run: python3 tools/run.py engine-map --check
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate
@@ -139,7 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ABI consistency (.def / .h / Dart FFI / .map / viz / bridges)
-        run: python3 tools/gates/abi_consistency.py
+        run: python3 tools/run.py abi
 
   # J5 Windows 引擎构建 -------------------------------------------------
   build-engine-windows:
@@ -301,7 +301,7 @@ jobs:
       # 未被验证）。本步对 2 同样判红（未被验证 ≠ 已通过），但日志会标 [FAIL-ENV]
       # 与产品回归分列，重跑确认即可。
       - name: Dart tests (serial + retry gate)
-        run: python3 tools/gates/run_dart_tests.py
+        run: python3 tools/run.py dart-tests
 
   # J6b Windows Dart 测试与静态分析 -------------------------------------
   dart-tests-windows:
@@ -335,7 +335,7 @@ jobs:
         run: flutter analyze
       - name: Dart tests
         # 退出码口径同 J6：0=全过 / 1=真实失败 / 2=仅环境性失败（did not complete）。
-        run: python tools/gates/run_dart_tests.py
+        run: python tools/run.py dart-tests
 
   # J7 资源守卫 ---------------------------------------------------------
   asset-guard:
@@ -344,7 +344,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Untracked asset scan (.irs/.vdc must not be tracked)
-        run: python3 tools/gates/assets_untracked_scan.py
+        run: python3 tools/run.py assets
 
   # J8 App 本体构建 ------------------------------------------------------
   # J1–J7 没有一个 job 真正编译过 Flutter Linux 本体：runner 的 C++

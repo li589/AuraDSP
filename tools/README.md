@@ -19,8 +19,13 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 ```
 
 调用器负责：平台门禁（不支持的平台明确拒绝）、前置检查（缺前置报 SKIP
-而非 FAIL）、统一 UTF-8、剥离不成对的 `GIT_CONFIG_*`、日志落 `tools/logs/`、
-退出码透传（可直接 `run.py gate all || exit 1`）。
+而非 FAIL）、统一 UTF-8、剥离不成对的 `GIT_CONFIG_*`、日志落 `tools/logs/`
+（按工具保留最近 5 个）、退出码透传（可直接 `run.py gate all || exit 1`）。
+
+**CI 也已迁移到 `run.py`**（2026-12-12）：`ci.yml` 的 5 处门禁调用与
+`linux-pack.yml` 的归档校验步都改走统一入口。注意 `paths:` 过滤器
+**仍按具体工具路径**写（如 `tools/gates/dist_manifest.py`）——它匹配的是
+文件变更，不是调用，改成 `run.py` 会让触发条件失效。
 
 ## 2. 目录职责
 

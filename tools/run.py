@@ -21,7 +21,12 @@
   * 退出码透传：shell 里可直接 `run.py gate all || exit 1`。
 
 新增工具：先在 tools/registry.json 登记，再写脚本。未登记的脚本 run.py 调不到。
+
+兼容性：只用标准库；`from __future__ import annotations` 让 `dict | None`
+这类注解在 3.7+ 都不会被求值，CI 的 Ubuntu 默认 Python 版本变化不影响。
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
