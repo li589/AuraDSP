@@ -110,11 +110,9 @@ class _SingleLayerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SingleLayerPainter oldDelegate) =>
-      oldDelegate.main != main ||
-      oldDelegate.backdrop != backdrop ||
-      oldDelegate.ambience != ambience ||
-      oldDelegate.grid != grid;
+  // APP2-112: 数据驱动风格靠 spectrum 重建新 painter 推进帧，
+  // delegate 身份不变时旧判定恒 false，只剩 10Hz 氛围轴顺带重绘。
+  bool shouldRepaint(covariant _SingleLayerPainter oldDelegate) => true;
 }
 
 /// 视效主舞台活跃渲染画布视口
