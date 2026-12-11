@@ -12,7 +12,8 @@
  * 失败只置 ready=false，不抛异常、不阻塞启动——非核心路径）。
  * 退出走托盘菜单「退出」或应用内退出（dispose 移除图标并放行）。
  */
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, visibleForTesting;
 import 'package:nativeapi/nativeapi.dart'
     show ContextMenuTrigger, Menu, MenuItem, MenuItemClickedEvent,
         MenuItemState, MenuItemType, TrayIcon, TrayIconClickedEvent;
@@ -23,6 +24,26 @@ import '../../core/error_sink.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 import '../port/window.dart';
+
+/// applyLocale 的去重/延迟裁定（APP3-08，纯逻辑可单测）：
+/// 菜单未就绪时 locale 只登记待重放、不算已应用——旧实现先记
+/// _curLocale 再写空菜单项，init 后同语言被去重吞掉、菜单永
+/// 久停在英文标签。
+enum TrayLocaleAction { ignore, defer, apply }
+
+@visibleForTesting
+class TrayLocaleGate {
+  String _applied = '';
+
+  TrayLocaleAction decide(String localeTag, {required bool menuReady}) {
+    if (localeTag == _applied && menuReady) return TrayLocaleAction.ignore;
+    return menuReady ? TrayLocaleAction.apply : TrayLocaleAction.defer;
+  }
+
+  void markApplied(String localeTag) => _applied = localeTag;
+
+  void reset() => _applied = '';
+}
 
 /// 托盘服务（单例）。平台耦合实现（window_manager / nativeapi）。
 /// 同时实现 WindowPort：core 侧只经可见性契约暂停高频泵。
@@ -62,7 +83,8 @@ class TrayService implements WindowPort {
   MenuItem? _autostartItem;
   MenuItem? _quitItem;
   Menu? _menu;
-  String _curLocale = '';
+  final TrayLocaleGate _localeGate = TrayLocaleGate();
+  ({String tag, String show, String autostart, String quit})? _pendingLocale;
 
   /// 自启端口（组合根在 adapters 装配后注入，避免 tray ↔ adapters 循环依赖）。
   AutoStartPort? _autoStart;
@@ -186,6 +208,12 @@ class TrayService implements WindowPort {
 
       _icon = icon;
       _ready = true;
+      // APP3-08：init 前到达的 locale 在此重放（菜单项已就绪）。
+      final pending = _pendingLocale;
+      if (pending != null) {
+        _pendingLocale = null;
+        applyLocale(pending.tag, pending.show, pending.autostart, pending.quit);
+      }
     } catch (e, st) {
       swallow(e, st);
       _ready = false;
@@ -245,18 +273,37 @@ class TrayService implements WindowPort {
   @override
   void applyLocale(String localeTag, String showText, String autostartText,
       String quitText) {
-    if (localeTag == _curLocale) return;
-    _curLocale = localeTag;
-    _showItem?.label = showText;
-    _autostartItem?.label = autostartText;
-    _quitItem?.label = quitText;
+    final menuReady = _showItem != null && _autostartItem != null && _quitItem != null;
+    switch (_localeGate.decide(localeTag, menuReady: menuReady)) {
+      case TrayLocaleAction.ignore:
+        return;
+      case TrayLocaleAction.defer:
+        _pendingLocale = (
+          tag: localeTag,
+          show: showText,
+          autostart: autostartText,
+          quit: quitText,
+        );
+        return;
+      case TrayLocaleAction.apply:
+        _showItem!.label = showText;
+        _autostartItem!.label = autostartText;
+        _quitItem!.label = quitText;
+        _localeGate.markApplied(localeTag);
+        // APP3-08：label 写入与勾选写入同理——nativeapi Linux
+        // dbusmenu 不发条目变更通知，不重设菜单宿主就停在旧语言。
+        _refreshTrayMenu();
+    }
   }
 
   @override
   Future<void> dispose() async {
     _icon?.dispose();
     _icon = null;
+    _menu = null;
     _showItem = _autostartItem = _quitItem = null;
+    _pendingLocale = null;
+    _localeGate.reset();
     _ready = false;
   }
 }

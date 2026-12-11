@@ -2,13 +2,15 @@
 //
 // freedesktop Autostart 规范：把 .desktop 文件放进
 // $XDG_CONFIG_HOME/autostart/（未设时 ~/.config/autostart/），桌面环境
-// 登录时按 Exec 启动；删除文件即关闭。enabled 以文件存在为准。
+// 登录时按 Exec 启动；删除文件即关闭。enabled 以条目内容真值为准
+// （Hidden/X-GNOME-Autostart-enabled/Exec，APP3-11）。
 // Exec 指向真实启动目标（AppImage 场景为 AppImage 文件本身，而非临时
 // 挂载点里的可执行体，见 autostartLaunchPath），追加 --tray 参数以托盘
 // 静默启动。
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, visibleForTesting;
 
 import '../../core/error_sink.dart';
 import '../../engine/debug_log.dart';
@@ -66,36 +68,92 @@ String autostartLaunchPath({
   return resolvedExecutable;
 }
 
+/// .desktop 内容是否代表「自启开」（纯函数，APP3-11）：
+/// 文件存在不等于开——GNOME 关自启写 Hidden=true /
+/// X-GNOME-Autostart-enabled=false 而不删文件，Exec 缺失的
+/// 条目登录时也不会启动。只认三者齐备的真值。
+@visibleForTesting
+bool linuxAutostartEnabledFromContent(String? content) {
+  if (content == null || content.trim().isEmpty) return false;
+  var hasExec = false;
+  for (final raw in content.split('\n')) {
+    final line = raw.trim();
+    final eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    final key = line.substring(0, eq).trim();
+    final value = line.substring(eq + 1).trim();
+    switch (key) {
+      case 'Hidden':
+        if (value.toLowerCase() == 'true') return false;
+      case 'X-GNOME-Autostart-enabled':
+        if (value.toLowerCase() == 'false') return false;
+      case 'Exec':
+        if (value.isNotEmpty) hasExec = true;
+    }
+  }
+  return hasExec;
+}
+
 final class LinuxAutoStart implements AutoStartPort {
-  LinuxAutoStart() {
-    _enabledNotifier = ValueNotifier<bool>(enabled ?? false);
+  LinuxAutoStart({
+    String? autostartDirOverride,
+    bool? availableOverride,
+    String? launchPathOverride,
+  })  : _autostartDirOverride = autostartDirOverride,
+        _availableOverride = availableOverride,
+        _launchPathOverride = launchPathOverride {
+    _enabledNotifier = ValueNotifier<bool>(_readEnabled() ?? false);
   }
 
+  final String? _autostartDirOverride;
+  final bool? _availableOverride;
+  final String? _launchPathOverride;
   late final ValueNotifier<bool> _enabledNotifier;
+  bool _syncingNotifier = false;
 
   @override
-  bool get available => PlatformProfile.os == 'linux';
+  bool get available => _availableOverride ?? PlatformProfile.os == 'linux';
 
   @override
   ValueListenable<bool> get enabledListenable => _enabledNotifier;
 
   /// autostart 目录：$XDG_CONFIG_HOME/autostart（经
   /// PlatformProfile.xdgConfigHome 与 configDir 同源派生，规则不漂移）。
-  static String get _autostartDir =>
+  String get _autostartDir =>
+      _autostartDirOverride ??
       '${PlatformProfile.xdgConfigHome}${Platform.pathSeparator}autostart';
 
-  static String get _desktopPath =>
+  String get _desktopPath =>
       '$_autostartDir${Platform.pathSeparator}auradsp.desktop';
 
-  @override
-  bool? get enabled {
+  bool? _readEnabled() {
     if (!available) return null;
     try {
-      return File(_desktopPath).existsSync();
+      final file = File(_desktopPath);
+      if (!file.existsSync()) return false;
+      return linuxAutostartEnabledFromContent(file.readAsStringSync());
     } catch (e, st) {
       swallow(e, st);
       return null;
     }
+  }
+
+  @override
+  bool? get enabled {
+    final value = _readEnabled();
+    // APP3-11：外部修改（GNOME 开关等）经读取同步 notifier，
+    // 托盘/设置勾选不再长期停在旧值。
+    if (value != null && !_syncingNotifier) {
+      _syncingNotifier = true;
+      try {
+        if (_enabledNotifier.value != value) {
+          _enabledNotifier.value = value;
+        }
+      } finally {
+        _syncingNotifier = false;
+      }
+    }
+    return value;
   }
 
   @override
@@ -105,24 +163,29 @@ final class LinuxAutoStart implements AutoStartPort {
       final file = File(_desktopPath);
       if (!on) {
         if (file.existsSync()) file.deleteSync();
-        _enabledNotifier.value = false;
-        return true;
+        final ok = !file.existsSync();
+        if (ok) _enabledNotifier.value = false;
+        return ok;
       }
       // AppImage 下 resolvedExecutable 是临时挂载点里的文件，写进
-      // .desktop 会「勾了但重启不生效」，故先解析真实启动目标。
-      final launch = autostartLaunchPath(
-        envAppImage: Platform.environment['APPIMAGE'],
-        resolvedExecutable: Platform.resolvedExecutable,
-        envAppDir: Platform.environment['APPDIR'],
-      );
+      // .desktop 会「勾了但重启不生效」，故先解析真实启动目标；
+      // 拿不到真实路径拒绝写入（铁律）。
+      final launch = _launchPathOverride ??
+          autostartLaunchPath(
+            envAppImage: Platform.environment['APPIMAGE'],
+            resolvedExecutable: Platform.resolvedExecutable,
+            envAppDir: Platform.environment['APPDIR'],
+          );
       if (launch.isEmpty) {
-        // 认得是 AppImage 却拿不到真实路径：拒绝写入假条目。
         dbgLog('autostart: cannot resolve AppImage launch path '
             '(APPIMAGE/APPDIR unusable); refusing to write a broken entry');
         return false;
       }
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(
+      // 原子写：临时文件 + rename，避免半截条目被登录会话读到；
+      // 写后按真值复读裁定，不只查文件存在（APP3-11）。
+      final tmp = File('${file.path}.tmp-$pid');
+      tmp.writeAsStringSync(
         '[Desktop Entry]\n'
         'Type=Application\n'
         'Name=AuraDSP\n'
@@ -130,9 +193,11 @@ final class LinuxAutoStart implements AutoStartPort {
         'Icon=auradsp\n'
         'Terminal=false\n'
         'X-GNOME-Autostart-enabled=true\n',
+        flush: true,
       );
-      final ok = file.existsSync();
-      _enabledNotifier.value = ok;
+      tmp.renameSync(file.path);
+      final ok = _readEnabled() == true;
+      if (ok) _enabledNotifier.value = true;
       return ok;
     } catch (e, st) {
       swallow(e, st);
