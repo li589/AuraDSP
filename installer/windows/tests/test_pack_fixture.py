@@ -342,6 +342,28 @@ def main() -> int:
         check("版本覆盖生效", r.returncode == 0
               and (out / "AuraDSP-Windows-x64-v9.9.9.zip").exists())
 
+        print("== TLS-108 缺 driver/ 的 verify 门 ==")
+        bare = base / "staging-nodriver"
+        bare.mkdir()
+        # 只缺 driver/，其余必需件（桥对/资源）齐全，隔离出 TLS-108 的判定。
+        (bare / "auradsp_app.exe").write_bytes(b"MZ-app")
+        (bare / "auradsp_engine.dll").write_bytes(b"MZ-engine")
+        (bare / "auradsp_projectm_bridge.dll").write_bytes(b"MZ-bridge")
+        (bare / "projectM-4.dll").write_bytes(b"MZ-projectm")
+        (bare / "resources").mkdir()
+        (bare / "resources" / "manifest.json").write_text("{}")
+        (bare / "resources" / "liveprog").mkdir()
+        (bare / "resources" / "liveprog" / "a.eel").write_text("core")
+        (bare / "resources" / "ddc").mkdir()
+        (bare / "resources" / "ddc" / "core.vdc").write_bytes(b"core")
+        r = run_pack("--mode", "verify", "--staging", str(bare),
+                     "--require-driver")
+        check("--require-driver 缺 driver/ 时硬失败", r.returncode != 0,
+              r.stderr.strip()[-200:])
+        r = run_pack("--mode", "verify", "--staging", str(bare))
+        check("未传 --require-driver 时保留旧语义（staging 可无驱动）",
+              r.returncode == 0, r.stderr.strip()[-200:])
+
     print(f"\n{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")
     return 0 if not FAILURES else 1
 
