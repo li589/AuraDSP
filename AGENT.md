@@ -41,7 +41,7 @@
 | `app/` | Flutter 前端工程、L10n、各功能页、FFI 绑定 | 构建命令必须带 `--no-tree-shake-icons` |
 | `test/` | **全量测试套件**：`test/smoke/`（C++ 引擎单测）、`test/ui/`（UI 自动化置顶测试）、`test/data/`（测试数据）、`test/date/`（**日期任务归档区**） | 测试统一入口 `python test/runner.py` |
 | `test/date/` | **日期任务归档区**：`test/date/2026-XX-XX/<task>/`（如 `perf-baseline`、`perf-final`）；每个任务固定 `work/`（原始采样、临时构建、对照截图）+ `outputs/`（结论文档、机器可读总表） | **根目录不再新建日期目录**：所有按日期组织的任务产物一律落 `test/date/2026-XX-XX/<task>/`；`work/` 由 `.gitignore`（`test/date/**/work/`）忽略、不入库，`outputs/` 正常跟踪；跨目录引用必须写全 `test/date/...` 路径 |
-| `tools/` | **开发辅助工具与小组件**：`bin/push_via_api.py`、`probe/gen_test_irs.py`、`probe/diag_rail_icons.py`、`probe/bench_effects.py` 等；另有 `resource_pipeline/`（资源打包）与 `calibration/`（校准转换） | 纯工具性质，不包含测试用例；`probe/` 为一次性探针、`archive/` 为过程产物，均不进门禁 |
+| `tools/` | **开发辅助工具**：`run.py` 唯一入口 + `registry.json` 注册表；`gates/` 门禁 · `build/` 构建同步 · `gen/` 生成器 · `lib/` 共享模块 · `probes/` 诊断探针 · `themes/` 主题工具（calibration + resource_pipeline）· `remote/` 远程任务 · `uitest/` UI 录制 · `windows/` Windows 实现 · `tests/` 工具自身测试 · `bin/` 兼容转发层 | **调用一律走 `python tools/run.py <name>`**；新增工具必须先在 `registry.json` 登记否则调不到（注册即真相）。有断言能无人值守跑完的进 `test/` 并登记 `test/runner.py`；只观测取证留 `tools/` 并注册。运行产物落 `tools/logs/`、`tools/data/`，临时产物只落 `.tmp/`。详见 `tools/README.md` |
 | `docs/` | 架构方案、UI 设计规范、决策记录 (ADR)、阶段报告；含 `参考技术手册/`（第三方 PDF 手册本地只读区，约 220MB，仅 README 清单入库） | 方案先行，设计更新后必须同步文档；参考手册区只读，禁改禁搬，规则见 `docs/参考技术手册/README.md` |
 | `.ai/` | **AI 自治沉淀区**：`.ai/memory/`（**项目记忆唯一入库真相源**：`MEMORY.md` 长期范式 + `YYYY-MM-DD.md` 当日过程）、`.ai/rules/`（硬规则与 UI 设计规范） | 各类智能体共享知识，无需人工介入。**注意**：`.workbuddy/memory/` 被 `.gitignore` 忽略、跨智能体不可见，只能当热副本，阶段结束必须搬迁合并到 `.ai/memory/`（规则见 `.ai/README.md` 记忆分工） |
 | `.tmp/` | **临时与缓存工作区**：构建日志、一次性脚本输出、调试采样，以及**非项目主线任务**的草稿与中间产物；子目录按需自建（如 `irtest/`） | **会不时整体清理**——内容随时可丢，禁止存放唯一副本或需要入库的成果；已由 `.gitignore`（`.tmp/`）忽略。**不得在仓库内另建其它缓存/临时目录**（`tmp/`、`cache/`、`scratch/` 等一律不收）；**不得把文件、代码或临时目录放到桌面、用户主目录或仓库外**。所有临时产物只落 `.tmp/`；需要留档的结论走 `test/date/<日期>/<task>/outputs/`（`work/` 放过程产物，已被忽略） |
@@ -170,8 +170,15 @@ feature/linux  ──(实现代码，验证通过)──▶  dev  ──(dev 验
 ## 4. 常用命令速查
 
 ```powershell
+# 0. tools 统一入口（2026-12-12 重构）：所有脚本经注册表调用
+python tools/run.py list                  # 列出全部工具
+python tools/run.py gate all              # 跑全部门禁（skip manual_only / 缺前置）
+python tools/run.py test tools            # 跑工具自身测试
+python tools/run.py <name> [args...]      # 调任意已注册工具
+
 # 1. 运行底层 C++ 引擎全量单测 (100% PASS 门禁)
 python test/runner.py --smoke
+#    等价于：python tools/run.py smoke --smoke
 
 # 2. 运行 UI 自动化前置置顶测试
 python test/runner.py --ui
