@@ -368,8 +368,26 @@ bool ApoEngineHost::LoadEngine() {
 // ---------------------------------------------------------------------------
 // 生命周期
 // ---------------------------------------------------------------------------
+void ApoEngineHost::LatchFault() {
+    fault_.store(true);
+    if (tele_) tele_->fault = 1;
+}
+
 bool ApoEngineHost::TryStart(UINT32 rate, UINT32 streamChannels,
                              const EndpointContext& ep) {
+    // WIN-08：create/几何/set_param 等控制面引擎调用整体进 SEH；
+    // 故障闩锁回透传，绝不带崩 audiodg。部分状态由 Stop 的
+    // 守卫销毁路径收尾（销毁再故障则泄漏 DLL）。
+    __try {
+        return TryStartInner(rate, streamChannels, ep);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LatchFault();
+        return false;
+    }
+}
+
+bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
+                                  const EndpointContext& ep) {
     if (active_.load()) {
         // 全面复审 S4（APO-8）：已活跃时此前无条件 return true——
         // 同实例被以新格式（率/声道）重新 Lock 时，引擎仍按旧
@@ -633,12 +651,11 @@ void ApoEngineHost::ReleaseResources() {
         CloseHandle(hPluginMap_);
         hPluginMap_ = nullptr;
     }
-    if (engine_) {
-        if (fnDestroy_) fnDestroy_(engine_);
-        engine_ = nullptr;
-    }
+    // WIN-08：已故障引擎不再调用 destroy、DLL 泄漏保命（故障点
+    // 可能仍有线程/状态在模块内）；destroy 本身故障同口径。
+    const bool destroyOk = DestroyEngineGuarded();
     if (hEngineDll_) {
-        FreeLibrary(hEngineDll_);
+        if (destroyOk) FreeLibrary(hEngineDll_);
         hEngineDll_ = nullptr;
     }
     // APO-4：旧实现此处只清 fnLastError_ 一个；统一全量清零。
@@ -686,13 +703,29 @@ bool ApoEngineHost::Process(const float* src, float* dst, UINT32 frames) {
     return ProcessGuarded(src, dst, frames);
 }
 
+bool ApoEngineHost::DestroyEngineGuarded() {
+    if (!engine_) return !fault_.load(std::memory_order_relaxed);
+    if (fault_.load(std::memory_order_relaxed) || !fnDestroy_) {
+        engine_ = nullptr;  // 泄漏句柄+DLL，绝不再进已故障引擎
+        return false;
+    }
+    __try {
+        fnDestroy_(engine_);
+        engine_ = nullptr;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        engine_ = nullptr;
+        LatchFault();
+        return false;
+    }
+}
+
 bool ApoEngineHost::ProcessGuarded(const float* src, float* dst, UINT32 frames) {
     __try {
         ProcessDirect(src, dst, frames);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        fault_.store(true);
-        if (tele_) tele_->fault = 1;
+        LatchFault();
         return false;
     }
 }
@@ -820,8 +853,15 @@ void ApoEngineHost::ProcessDirect(const float* src, float* dst, UINT32 frames) {
 }
 
 double ApoEngineHost::LatencyMs() {
-    if (!active_.load() || !engine_ || !fnLatency_) return 0.0;
-    return fnLatency_(engine_);
+    if (!active_.load() || !engine_ || !fnLatency_ ||
+        fault_.load(std::memory_order_relaxed))
+        return 0.0;
+    __try {
+        return fnLatency_(engine_);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LatchFault();
+        return 0.0;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -861,6 +901,24 @@ void ApoEngineHost::WorkerLoop() {
             continue;
         }
 #endif
+        // WIN-08：fault 闩锁后 worker 停一切引擎调用（只等 stop），
+        // 不再每 50ms 踩已故障引擎。
+        if (fault_.load(std::memory_order_relaxed)) continue;
+        WorkerTickGuarded(snap.data());
+    }
+}
+
+bool ApoEngineHost::WorkerTickGuarded(uint8_t* snap) {
+    __try {
+        WorkerTick(snap);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LatchFault();
+        return false;
+    }
+}
+
+void ApoEngineHost::WorkerTick(uint8_t* snapData) {
         // 参数块视图在 TryStart 已建（本进程创建并保活）；App 侧
         // 写入经 seqlock 校验后才采信，撕裂帧下轮重试。
         if (paramView_) {
@@ -868,8 +926,8 @@ void ApoEngineHost::WorkerLoop() {
             uint32_t s1 = hdr->writeSeq;
             if ((s1 & 1u) == 0 && hdr->magic == APO_PARAMS_MAGIC &&
                 hdr->version == APO_PARAMS_VERSION) {
-                memcpy(snap.data(), paramView_, APO_BLOCK_USED_BYTES);
-                if (hdr->writeSeq == s1) ApplySnapshot(snap.data(), (const uint32_t*)snap.data());
+                memcpy(snapData, paramView_, APO_BLOCK_USED_BYTES);
+                if (hdr->writeSeq == s1) ApplySnapshot(snapData, (const uint32_t*)snapData);
             }
         }
         // 插件块应用（Part I Q2）：与参数同周期；通道不可用自跳过。
@@ -916,7 +974,6 @@ void ApoEngineHost::WorkerLoop() {
                 tele_->updateSeq++;
             }
         }
-    }
 }
 
 void ApoEngineHost::RecordFileError(uint32_t slot, auradsp_status status,
