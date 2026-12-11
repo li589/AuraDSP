@@ -278,6 +278,9 @@ static LONG TestWinVerifyTrust(HWND, GUID*, LPVOID data) {
     auto share = g_handle_shares.find(h);
     g_verify_share_read_only = g_verify_had_handle &&
         share != g_handle_shares.end() && share->second == FILE_SHARE_READ;
+    // INS-72: verify-fail mode exercises the publisher gate's
+    // failure path (previously the mock always succeeded).
+    if (g_root_mode == L"verify-fail") return 0x800B0100L;
     if (g_replace_after_verify && !g_replace_attempted) {
         g_replace_attempted = true;
         g_replace_succeeded = MoveFileExW(g_replacement.c_str(), g_setup.c_str(),
@@ -334,6 +337,9 @@ static BOOL TestCryptHashCertificate(HCRYPTPROV_LEGACY, ALG_ID, DWORD,
         0xaa,0xbb,0xcc,0xdd,0xee,0xff,0x00,0x11,0x22,0x33};
     if (*size < sizeof(thumb)) return FALSE;
     memcpy(out, thumb, sizeof(thumb));
+    // INS-72: bad-publisher mode returns a thumbprint that does
+    // not match the pinned trusted publisher.
+    if (g_root_mode == L"bad-publisher") out[0] ^= 0xFF;
     *size = sizeof(thumb);
     return TRUE;
 }
@@ -564,6 +570,11 @@ def test_native_elevation(work: Path) -> None:
     for mode, label in (
         ("reparse-root", "随机临时保护根 reparse point"),
         ("reparse-session", "随机临时 session reparse point"),
+        # INS-72: previously dead mock branches, now exercised --
+        # pre-existing protected root with wrong owner / extra ACE
+        # must fail closed.
+        ("existing-bad-owner", "既有保护根 owner 不符"),
+        ("existing-extra-ace", "既有保护根多余 ACE"),
     ):
         with tempfile.TemporaryDirectory(dir=work) as td:
             root = Path(td)
@@ -571,6 +582,21 @@ def test_native_elevation(work: Path) -> None:
             r = run_case(harness, root, sha, root_mode=mode)
             valid = r.returncode != 0 and "LAUNCHED=0" in r.stdout
             check(f"拒绝{label}", valid, r.stdout.strip())
+
+    # INS-72: publisher verification failure / wrong publisher
+    # must fail closed (mock previously always succeeded with the
+    # pinned thumbprint).
+    for mode, label in (
+        ("verify-fail", "WinVerifyTrust 失败"),
+        ("bad-publisher", "发布者指纹与 pin 不符"),
+    ):
+        with tempfile.TemporaryDirectory(dir=work) as td:
+            root = Path(td)
+            _setup, sha, _off, _len = make_case(root)
+            r = run_case(verify_race, root, sha, root_mode=mode)
+            check(f"拒绝{label}",
+                  r.returncode != 0 and "LAUNCHED=0" in r.stdout,
+                  r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)
