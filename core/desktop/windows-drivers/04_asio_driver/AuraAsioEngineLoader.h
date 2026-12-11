@@ -200,6 +200,15 @@ public:
             if (strcmp(id, "channels.count") == 0 ||
                 strcmp(id, "channels.mode") == 0)
                 continue;
+            // graph.order is a set-only string parameter. Treating its comma
+            // separated value as an integer sends only four bytes to the
+            // engine setter, which correctly rejects it as malformed.
+            if (strcmp(id, "graph.order") == 0) {
+                if (m_pfnSetParam(handle, id, vs,
+                                  (unsigned int)strlen(vs) + 1) == 0)
+                    ++applied;
+                continue;
+            }
             if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
                 const float f = (float)atof(vs);
                 if (m_pfnSetParam(handle, id, &f, sizeof(float)) == 0) ++applied;

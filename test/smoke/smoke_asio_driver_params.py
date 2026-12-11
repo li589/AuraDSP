@@ -81,6 +81,13 @@ check("driver version parity guard",
       "m_params->version != ASIO_DRIVER_PARAMS_VERSION" in driver)
 check("driver applies via ApplyParamsString",
       "ApplyParamsString(m_engine, snapshot" in driver)
+check("loader sends graph.order as a NUL-terminated string",
+      'strcmp(id, "graph.order") == 0' in loader and
+      'm_pfnSetParam(handle, id, vs' in loader and
+      'strlen(vs) + 1' in loader)
+check("loader counts successful graph.order application",
+      'strlen(vs) + 1) == 0' in loader and
+      '++applied;' in loader)
 check("driver bypass from block",
       "m_bypass.store(bypass != 0" in driver)
 check("driver absent-block retry", "m_paramsRetry" in driver)

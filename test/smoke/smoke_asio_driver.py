@@ -470,9 +470,9 @@ check('IASIO::future(kAuraAsioFutureIsDspLoaded) ASE_SUCCESS & loaded==1',
       res_dsp == ASE_SUCCESS and is_dsp_loaded.value == 1,
       f'res={hex(res_dsp)}, loaded={is_dsp_loaded.value}')
 
-# 旁路与参数：改走参数块（生产控制面）。先清场——空参数集的
-# 起点由发布 post.gain=0 + bypass=0 钉住（块 seq 触发整串替换
-# 应用，未列出的参数保持引擎现值，故显式复位用过的参数）。
+# 旁路与参数：改走参数块（生产控制面）。参数块是稀疏覆盖，
+# 未列出的参数保持引擎现值，因此这里测的是当前默认处理链，
+# 而非假设空效果链。
 if _block_ok:
     params_publish('post.gain=0.0', 0)
     time.sleep(0.06)
@@ -507,31 +507,40 @@ if _block_ok:
     check('Bypass=1 (via params block) dry waveform matches input peak 0.2 (+-2%)',
           abs(pk_a - inp_peak) < inp_peak * 0.02, f'peak={pk_a:.4f}')
 
-    # 测试 B：bypass=0 + 参数块 post.gain=+6dB，幅值应精确翻倍（ratio 2.0）
+    # 先读取处理态 0 dB 基线。旁路干声用于验证 ASIO 缓冲直通，
+    # 不能作为默认处理链的增益基线；默认链包含动态效果，需充分预热。
+    params_publish('post.gain=0.0', 0)
+    time.sleep(3.0)
+    FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
+    pk_0db = peak_of(out_l)
+    check('Active DSP 0dB baseline is measurable', pk_0db > 0.0,
+          f'peak={pk_0db:.4f}')
+
+    # 测试 B：与相同实例、相同处理链预热后的 0 dB 比较，保持 ±2% 比例容差。
     params_publish('post.gain=6.0', 0)
-    time.sleep(0.15)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
     pk_b = peak_of(out_l)
-    ratio = pk_b / pk_a if pk_a != 0 else 0.0
-    check('Bypass=0 DSP post.gain +6dB (via params block) doubles amplitude (ratio ~2.0 +-2%)',
+    ratio = pk_b / pk_0db if pk_0db != 0 else 0.0
+    check('Bypass=0 DSP post.gain +6dB (via params block) doubles active-chain amplitude (ratio ~2.0 +-2%)',
           abs(ratio - 2.0) < 0.04, f'peak={pk_b:.4f}, ratio={ratio:.4f}')
 
-    # 测试 C：参数块复位 post.gain=0.0dB，输出恢复基线峰值
+    # 测试 C：0 dB 复位后应回到同一处理态基线，而非旁路干声峰值。
     params_publish('post.gain=0.0', 0)
-    time.sleep(0.15)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
     pk_c = peak_of(out_l)
-    check('DSP post.gain 0dB (via params block) returns baseline amplitude (+-2%)',
-          abs(pk_c - pk_a) < pk_a * 0.02, f'peak={pk_c:.4f}, base={pk_a:.4f}')
+    check('DSP post.gain 0dB (via params block) returns to active-chain baseline (+-2%)',
+          abs(pk_c - pk_0db) < pk_0db * 0.02, f'peak={pk_c:.4f}, base={pk_0db:.4f}')
 
-    # 测试 D：多对参数串整串应用——bass 对随串下发，post.gain 项
-    # 以峰值翻倍验证整串已生效（波形即端到端证据）。
+    # 测试 D：多对参数串整串应用；仍以同一处理态 0 dB 基线
+    # 验证 post.gain 项的增益，不将旁路与默认处理链混比。
     params_publish('bass.enable=1;bass.gain=10.0;post.gain=6.0', 0)
-    time.sleep(0.15)
+    time.sleep(3.0)
     FutureFunc(pAsio.value, kAuraAsioFutureCopyLastOutputBlock, ctypes.byref(blk))
     pk_d = peak_of(out_l)
-    ratio_d = pk_d / pk_a if pk_a != 0 else 0.0
-    check('Multi-pair params string applied via block (post.gain term doubles amplitude)',
+    ratio_d = pk_d / pk_0db if pk_0db != 0 else 0.0
+    check('Multi-pair params string applied via block (post.gain term doubles active-chain amplitude)',
           abs(ratio_d - 2.0) < 0.04, f'peak={pk_d:.4f}, ratio={ratio_d:.4f}')
     params_publish('post.gain=0.0', 0)
     time.sleep(0.15)
