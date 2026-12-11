@@ -28,9 +28,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-if sys.stdout.encoding != "utf-8":
+for _stream in (sys.stdout, sys.stderr):
     try:
-        sys.stdout.reconfigure(encoding="utf-8")
+        _stream.reconfigure(encoding="utf-8")
     except Exception:
         pass
 
@@ -61,9 +61,14 @@ def derive_android_core(src: Path, dst: Path) -> tuple[int, int]:
     kept: list[tuple[str, bytes]] = []
     manifest: dict | None = None
 
+    seen_names: set[str] = set()
     with zipfile.ZipFile(src, "r") as zin:
         for info in zin.infolist():
-            name = info.filename
+            # TLS-166：路径归一（反斜杠写法）+ 重复条目报错
+            name = info.filename.replace("\\", "/")
+            if name in seen_names:
+                raise RuntimeError(f"{src.name} 含重复条目: {name}")
+            seen_names.add(name)
             if _is_desktop_plugin_binary(name):
                 dropped.append(name)
                 continue
@@ -76,10 +81,33 @@ def derive_android_core(src: Path, dst: Path) -> tuple[int, int]:
     if manifest is None:
         raise RuntimeError(f"{src.name} 缺 manifest.json，疑似非本流水线产物")
 
-    # manifest 同步剔除被删条目、修正 total_files。
+    # TLS-166：结构校验不止 plugins——类别齐备 + 确有剔除
+    if not dropped:
+        raise RuntimeError(
+            "未剔除任何桌面插件二进制：输入疑似非桌面 core 包"
+            "（或已是 Android 派生版）")
+    kept_names = [n for n, _ in kept]
+    # 类别口径对齐 resource_unpacker.dart kResourceRequiredKinds
+    for prefix in ("convolver/", "ddc/", "liveprog/", "plugins/",
+                   "milkdrop/"):
+        if not any(n.startswith(prefix) for n in kept_names):
+            raise RuntimeError(f"剔除后缺类别 {prefix}，拒绝派生残缺包")
+    if not any(n.lower().endswith(".vdc") for n in kept_names):
+        raise RuntimeError("core 包内无 .vdc 校准文件，拒绝派生残缺包")
+    # manifest 同步剔除被删条目、修正 total_files（路径归一后比对）。
     dropped_set = set(dropped)
     items = [it for it in manifest.get("items", [])
-             if it.get("relative_path") not in dropped_set]
+             if str(it.get("relative_path", "")).replace("\\", "/")
+             not in dropped_set]
+    seen_rel: set[str] = set()
+    deduped_items = []
+    for it in items:
+        rel = str(it.get("relative_path", ""))
+        if rel in seen_rel:
+            continue
+        seen_rel.add(rel)
+        deduped_items.append(it)
+    items = deduped_items
     manifest["items"] = items
     manifest["total_files"] = len(kept)
     manifest["description"] = (
@@ -109,11 +137,20 @@ def derive_android_core(src: Path, dst: Path) -> tuple[int, int]:
 
 
 def normalize_zip(src: Path, dst: Path) -> int:
-    """不改内容，只重打包为固定时间戳（消除 zip 元数据漂移）。"""
+    """不改内容，只重打包为固定时间戳（消除 zip 元数据漂移）。
+    TLS-166：重复条目报错、ddc 包必须含 .vdc。"""
     entries: list[tuple[str, bytes]] = []
+    seen: set[str] = set()
     with zipfile.ZipFile(src, "r") as zin:
         for info in zin.infolist():
-            entries.append((info.filename, zin.read(info.filename)))
+            name = info.filename.replace("\\", "/")
+            if name in seen:
+                raise RuntimeError(f"{src.name} 含重复条目: {name}")
+            seen.add(name)
+            entries.append((name, zin.read(info.filename)))
+    if src.name == DDC_NAME and not any(
+            n.lower().endswith(".vdc") for n, _ in entries):
+        raise RuntimeError(f"{src.name} 内无 .vdc 校准文件，拒绝派生")
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(".tmp")
     with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED,
@@ -142,12 +179,20 @@ def main() -> int:
 
     dst_core = ANDROID_RES / CORE_NAME
     before = _size_mb(dst_core) if dst_core.is_file() else "（不存在）"
-    dropped, kept = derive_android_core(src_core, dst_core)
+    try:
+        dropped, kept = derive_android_core(src_core, dst_core)
+    except (RuntimeError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        print(f"错误: {exc}")
+        return 1
     print(f"  • {CORE_NAME}: {before} -> {_size_mb(dst_core)} "
           f"（剔除桌面插件二进制 {dropped} 个，保留 {kept} 条）")
 
     dst_ddc = ANDROID_RES / DDC_NAME
-    n = normalize_zip(src_ddc, dst_ddc)
+    try:
+        n = normalize_zip(src_ddc, dst_ddc)
+    except (RuntimeError, zipfile.BadZipFile) as exc:
+        print(f"错误: {exc}")
+        return 1
     print(f"  • {DDC_NAME}: {_size_mb(dst_ddc)} "
           f"（{n} 条，仅归一化时间戳）")
 
