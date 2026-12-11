@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Thin wrapper (S4): implementation moved to the cross-platform
-  tools/sync_artifacts.py; this file only forwards -WhatIf / -PackZip
+  tools/build/sync_artifacts.py; this file only forwards -WhatIf / -PackZip
   so existing Windows command lines keep working unchanged.
 #>
 param(

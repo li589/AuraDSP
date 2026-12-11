@@ -215,8 +215,8 @@ check("SystemExit(0) 不误报失败（F-5）",
       _has("installer/release.py", "exc.code in (0, None)")
       and _has("installer/packkit/windows/cli.py", "exc.code in (0, None)"))
 check("build_windows.ps1 步骤镜像",
-      _has("tools/windows/build_windows.ps1", "AURADSP_PROGRESS_EVENTS")
-      and _has("tools/windows/build_windows.ps1", "Send-UiStep"))
+      _has("tools/build/windows/build_windows.ps1", "AURADSP_PROGRESS_EVENTS")
+      and _has("tools/build/windows/build_windows.ps1", "Send-UiStep"))
 
 # --- 11. --serve-file 喂 done 后自终止 ------------------------------------------
 import tempfile

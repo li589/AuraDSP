@@ -9,7 +9,7 @@
 - `ui/`：Win11 活动桌面严格前置置顶（HWND_TOPMOST + SetForegroundWindow）UI 自动化交互与像素断言回归。
 - `data/`：测试输入数据与音频基准样本（IR 脉冲、DDC 空间校正文件等；与下方历史日期证据目录 `date/` 区分）。
 - `fixtures/`：手工维护的微型测试插件源码（如 `vst2_gain`），供插件宿主类冒烟现场编译。
-- `prebuilt/`：测试运行时预置的第三方二进制依赖（非本仓构建产物）：`linux-x64/libprojectM-4.so.4` 为 projectM 桥运行时的核心库备件（正源为 SDK 安装树，`tools/sync_artifacts.py` 同步份仍落 test/ 根）。
+- `prebuilt/`：测试运行时预置的第三方二进制依赖（非本仓构建产物）：`linux-x64/libprojectM-4.so.4` 为 projectM 桥运行时的核心库备件（正源为 SDK 安装树，`tools/build/sync_artifacts.py` 同步份仍落 test/ 根）。
 - `vm/`：虚拟机内运行的验证执行器（APO 联调、ABI 校验），由宿主机侧脚本拷入 guest 后运行。
 - `date/<YYYY-MM-DD>/<task>/`：日期任务的过程目录——`work/` 放原始采样/临时构建/对照截图（已忽略不入库），结论文档正常入库。
 - `build/<name>/`：**编译验证子项目的唯一合法落点**（见下「构建树与临时产物规范」）。

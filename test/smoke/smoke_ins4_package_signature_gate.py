@@ -29,7 +29,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PS1 = os.path.join(ROOT, "tools", "windows", "build_windows.ps1")
+PS1 = os.path.join(ROOT, "tools", "build", "windows", "build_windows.ps1")
 MODES = os.path.join(ROOT, "installer", "packkit", "windows", "modes.py")
 
 FAIL = []

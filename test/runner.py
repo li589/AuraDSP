@@ -1193,7 +1193,7 @@ def run_ui_tests(target=None, timeout_s=None):
 
 def run_perf_regression(scenario="all", mode="sysapo", strict=False,
                         timeout_s=None):
-    """Windows 性能回归：转发 tools/perf_regression.py（实现位于 tools/windows/）。
+    """Windows 性能回归：转发 tools/bin/perf_regression.py（实现位于 tools/build/windows/）。
 
     不属于 --smoke 常驻门禁：会移动鼠标、最小化窗口，必须有前台桌面会话。
     产物默认落在 <repo>/.tmp/perf-regression/<时间戳>/（已 gitignore）。

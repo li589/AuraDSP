@@ -28,8 +28,11 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | :--- | :--- |
 | `run.py` | **唯一对外入口**（统一调用器） |
 | `registry.json` | **工具注册表**（唯一真相源，新增工具必登） |
+| `README.md` | 本文件 |
+| `Emergency_Fix_Audio.cmd` | 面向用户的音频急救工具；**刻意保留根级直达**，内容被 `test/smoke/smoke_remote_tooling.py` 钉住 |
 | `gates/` | 门禁扫描器：有断言、可无人值守跑完、进 `gate all` |
-| `build/` | 构建与同步编排（`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
+| `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
+| `build/windows/` | Windows-only 实现（`build_windows.ps1`、`perf_regression.py`、`gpu_sampler`、批处理入口） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |
 | `lib/` | 被 import 的共享模块（`viz_frame.py` = VizFrame 唯一 Python 镜像） |
 | `probes/` | 诊断探针（内存族、viz 开销、文件句柄、AOCI 维护工具） |
@@ -37,11 +40,14 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `themes/` | 主题工具（`calibration/` 校准换算、`resource_pipeline/` 资源包流水线） |
 | `remote/` | VM 远程执行/同步；`remote/agentd/` 是远程长任务监视器 |
 | `uitest/` | UI 录制与坐标化用例生成工具链 |
-| `windows/` | Windows-only 构建与同步实现（根级同名 `.ps1`/`.bat` 是薄转发） |
-| `bin/` | **兼容转发层**：P2-b 拆分前的位置，转发到新目录（见 §5） |
 | `tests/` | **工具自身测试**，经 `run.py test tools` 统一跑 |
+| `bin/` | **兼容转发层**：P2-b 拆分前的位置 + 原根级 8 个薄转发，全部转发到新目录（见 §5） |
 | `logs/` `data/` | 运行产物（gitignore，勿手工维护） |
 | `archive/` | 历史归档（gitignore）；`archive/tools-retired-2026-12/` 记已退役工具 |
+
+> **根级只允许 4 个文件**：`run.py` / `registry.json` / `README.md` /
+> `Emergency_Fix_Audio.cmd`。其余一律归入子目录——包括所有薄转发
+> （进 `bin/`），避免「根级散落脚本」回潮。
 
 ## 3. 登记规范
 
@@ -145,7 +151,7 @@ P1 把 `viz_frame.py` 移到 `lib/` 后，`bin/viz_frame.py` 是转发层。
 
 ## 7. 边界（勿越界）
 
-- **发行物只由 `installer/` 产**：`windows/build_windows.ps1` 是开发循环的
+- **发行物只由 `installer/` 产**：`build/windows/build_windows.ps1` 是开发循环的
   构建+测试+staging 编排，与发行打包是两回事。
 - **`Emergency_Fix_Audio.cmd` 保持根级直达**：面向用户的音频急救工具，
   内容被 `test/smoke/smoke_remote_tooling.py` 钉住。

@@ -64,7 +64,7 @@ $BuildPreset = "windows-x64-$($BuildType.ToLower())"
 $ConfigureArgs = @("--preset", "windows-x64")
 if ($SkipDrivers) { $ConfigureArgs += "-DAURADSP_BUILD_BRIDGES=OFF" } else { $ConfigureArgs += "-DAURADSP_BUILD_BRIDGES=ON" }
 
-# 项目根目录解析（M5：脚本位于 tools/windows/，仓库根为两级父目录）
+# 项目根目录解析（M5：脚本位于 tools/build/windows/，仓库根为两级父目录）
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = (Resolve-Path "$ScriptDir\..\..").Path
 Set-Location $ProjectRoot

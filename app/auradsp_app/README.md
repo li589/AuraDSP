@@ -27,7 +27,7 @@ flutter run -d linux
 Linux 构建依赖与 CI 同口径（`.github/workflows/ci.yml`）：Flutter
 3.47.9、libgtk-3-dev 等桌面依赖、PulseAudio（运行时与门禁）；
 引擎 `.so` 与插件宿主产物来自 `core/desktop/linux/out/Release/`，
-同步用 `python tools/sync_artifacts.py`（仓库根 `tools/`）。
+同步用 `python tools/build/sync_artifacts.py`（仓库根 `tools/`）。
 
 ## 验证
 

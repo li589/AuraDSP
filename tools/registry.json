@@ -72,7 +72,7 @@
     },
     {
       "name": "sync-artifacts",
-      "path": "sync_artifacts.py",
+      "path": "build/sync_artifacts.py",
       "group": "build",
       "desc": "引擎/宿主/桥产物三处分发（跨平台真源）"
     },
@@ -93,7 +93,7 @@
     },
     {
       "name": "build-windows",
-      "path": "windows/build_windows.ps1",
+      "path": "build/windows/build_windows.ps1",
       "group": "build",
       "platforms": [
         "win"

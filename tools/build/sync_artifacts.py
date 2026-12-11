@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sync_artifacts.py — 产物一键同步/覆盖（跨平台，S4）。
 
-取代原 PowerShell 实现（tools/windows/sync_artifacts.ps1，现降为 thin
+取代原 PowerShell 实现（tools/build/windows/sync_artifacts.ps1，现降为 thin
 wrapper 转发到本脚本）。语义与 PS1 版严格一致：
 
   把真源二进制传播到各消费端：
@@ -36,7 +36,7 @@ wrapper 转发到本脚本）。语义与 PS1 版严格一致：
 退出码：0 = 全部到位；2 = 有跳过项（需回看警告）。
 
 用法：
-    python tools/sync_artifacts.py [--what-if] [--pack-zip]
+    python tools/build/sync_artifacts.py [--what-if] [--pack-zip]
 """
 
 import argparse

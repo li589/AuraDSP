@@ -29,7 +29,7 @@ class PerfConfigTest(unittest.TestCase):
             stub.process_iter = lambda attrs=None: iter(())
             stub.cpu_count = lambda logical=True: 1
             sys.modules["psutil"] = stub
-        cls.m = load("tools/windows/perf_regression.py", "perf_t")
+        cls.m = load("tools/build/windows/perf_regression.py", "perf_t")
 
     def test_mode_category_and_restore(self):
         m = self.m

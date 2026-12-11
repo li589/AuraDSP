@@ -9,7 +9,7 @@
     → projectM 桥独立构建（照 Windows build_windows.ps1 的独立
       configure 口径，产物 build/projectm-bridge-linux/）
     → flutter build linux --release --no-tree-shake-icons
-    → tools/sync_artifacts.py（把引擎 .so 与双宿主同步进 bundle/lib）
+    → tools/build/sync_artifacts.py（把引擎 .so 与双宿主同步进 bundle/lib）
 
 两个刻意的口径：
 
