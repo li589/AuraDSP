@@ -10,7 +10,6 @@ import 'package:auradsp_app/features/chrome.dart';
 import 'package:auradsp_app/features/visualizer/controllers/cava_feature_engine.dart';
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
 import 'package:auradsp_app/ui/widgets.dart' show SpectrumView;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

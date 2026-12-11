@@ -35,9 +35,7 @@ bool windowsAutostartCommandTargetsAuraDsp(String? command) {
 
 final class WindowsAutoStart implements AutoStartPort {
   WindowsAutoStart(this._registry,
-      {bool? availableOverride, String? launchPathOverride})
-      : _availableOverride = availableOverride,
-        _launchPathOverride = launchPathOverride {
+      {this._availableOverride, this._launchPathOverride}) {
     _enabledNotifier = ValueNotifier<bool>(_readEnabled() ?? false);
   }
 

@@ -83,7 +83,7 @@ void main() {
   }
   final requireLib =
       Platform.environment['AURADSP_REQUIRE_ENGINE_LIB'] == '1';
-  final Object? probeSkip = lib != null
+  final Object probeSkip = lib != null
       ? false
       : (requireLib
           ? false // 强制环境下不跳过：下方用例会以加载错误判红

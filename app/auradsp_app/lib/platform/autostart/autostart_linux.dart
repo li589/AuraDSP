@@ -96,12 +96,10 @@ bool linuxAutostartEnabledFromContent(String? content) {
 
 final class LinuxAutoStart implements AutoStartPort {
   LinuxAutoStart({
-    String? autostartDirOverride,
-    bool? availableOverride,
-    String? launchPathOverride,
-  })  : _autostartDirOverride = autostartDirOverride,
-        _availableOverride = availableOverride,
-        _launchPathOverride = launchPathOverride {
+    this._autostartDirOverride,
+    this._availableOverride,
+    this._launchPathOverride,
+  }) {
     _enabledNotifier = ValueNotifier<bool>(_readEnabled() ?? false);
   }
 

@@ -20,7 +20,7 @@ import 'package:auradsp_app/core/error_sink.dart';
 import 'package:auradsp_app/engine/debug_log.dart';
 
 /// TST2-51：本文件用唯一日志角色隔离——debugLogUseRole 在首次
-/// dbgLog 前声明，日志落到 auradsp_debug_<role>.log，不再写
+/// dbgLog 前声明，日志落到 `auradsp_debug_<role>.log`，不再写
 /// 共享 TEMP 的 auradsp_debug.log（并行/历史行串扰、读全量大文件）。
 /// 生产无路径注入接缝，角色是既有公开入口。
 final String _logRole =
