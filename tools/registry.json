@@ -682,7 +682,7 @@
     },
     {
       "name": "check-toolchain",
-      "path": "../toolchain.py",
+      "path": "lib/toolchain.py",
       "group": "gate",
       "platforms": [
         "win",

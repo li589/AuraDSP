@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""toolchain.py — 仓库根 `toolchain.json` 的唯一读取入口。
+"""toolchain.py — 仓库根 `toolchain.json` 的唯一读取入口（Python 侧）。
+
+位置约定
+--------
+本模块在 `tools/lib/toolchain.py`（由 tools 统一管理，不在仓库根）。
+**配置 JSON 仍留在仓库根 `toolchain.json`**——它是给人改的，
+新设备部署第一眼就要看到的东西，埋进 tools/ 反而不便。
 
 为什么要这个模块
 ----------------
@@ -31,7 +37,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent
+# tools/lib/toolchain.py -> 上跳三层才是仓库根
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_PATH = REPO_ROOT / "toolchain.json"
 
 _cache: dict | None = None
@@ -114,7 +121,12 @@ def command(name: str, *extra: str) -> list[str]:
 
 
 def sdk(key: str) -> str:
-    """取 sdk.<key>；空值回落对应环境变量。"""
+    """取第三方 SDK 路径：sdk.<key>，留空则回落已知环境变量。
+
+    schema_version 2 起 sdk 段是扁平的「名字 -> 路径」登记区，只作记录与
+    查询用，**不会自动进编译路径**（编译路径由 CMakePresets 与各 CMakeLists
+    决定）。少数键有对应的标准环境变量，留空时回落以兼容系统安装。
+    """
     v = _section("sdk").get(key)
     if isinstance(v, str) and v.strip():
         return v
@@ -123,8 +135,30 @@ def sdk(key: str) -> str:
         "windows_sdk_version": "WindowsSDKVersion",
         "wdk_root": "WDKContentRoot",
         "vs_root": "VSINSTALLDIR",
+        "vulkan": "VULKAN_SDK",
+        "opencl": "OPENCL_ROOT",
     }
     return os.environ.get(env_map.get(key, ""), "")
+
+
+def sdk_dir() -> str:
+    """本机存放各类 SDK 的根目录（sdk_dir 字段）。"""
+    v = load().get("sdk_dir")
+    return v if isinstance(v, str) else ""
+
+
+def list_sdks() -> dict[str, str]:
+    """已登记且非空的第三方 SDK：{名字: 路径}。
+
+    用于 `check-toolchain` 展示与文档核对——只读，不产生副作用。
+    """
+    out = {}
+    for k, v in _section("sdk").items():
+        if k.startswith("_"):
+            continue
+        if isinstance(v, str) and v.strip():
+            out[k] = v
+    return out
 
 
 def android(key: str) -> str:
@@ -181,15 +215,17 @@ def overlay_env(base: dict | None = None) -> dict:
         else:
             env[k] = str(v)
 
-    # SDK / Android：只在配置里给了值时才覆盖，避免把环境里正确的值冲掉
-    if sdk("windows_sdk_root"):
+    # 只回填**环境里没有**的标准变量，不覆盖用户已经设好的值：
+    # sdk 段是登记区，不是权威来源。硬覆盖会把正确的系统配置冲掉。
+    if sdk("windows_sdk_root") and not env.get("WindowsSdkDir"):
         env["WindowsSdkDir"] = sdk("windows_sdk_root")
     if android("sdk_root"):
-        env["ANDROID_HOME"] = android("sdk_root")
         env.setdefault("ANDROID_SDK_ROOT", android("sdk_root"))
-    if android("ndk_root"):
+        if not env.get("ANDROID_HOME"):
+            env["ANDROID_HOME"] = android("sdk_root")
+    if android("ndk_root") and not env.get("ANDROID_NDK_ROOT"):
         env["ANDROID_NDK_ROOT"] = android("ndk_root")
-    if android("java_home"):
+    if android("java_home") and not env.get("JAVA_HOME"):
         env["JAVA_HOME"] = android("java_home")
 
     return env
@@ -245,6 +281,20 @@ def main() -> int:
             print(f"         {name:<12} {path}")
     print(f"  windows sdk: {sdk('windows_sdk_root') or '(未配置)'}")
     print(f"  android sdk: {android('sdk_root') or '(未配置)'}")
+
+    sdks = list_sdks()
+    if sdks:
+        print(f"  registered sdks ({len(sdks)})  —— 仅登记，不自动进编译路径:")
+        missing_sdk = []
+        for k in sorted(sdks):
+            p = Path(sdks[k])
+            exists = p.exists()
+            if not exists:
+                missing_sdk.append(k)
+            print(f"    {'    ' if exists else 'MISS'} {k:<18} {sdks[k]}")
+        if missing_sdk:
+            print(f"    （{len(missing_sdk)} 个路径在当前机器上不存在，"
+                  "换机器后按需更新）")
 
     if do_probe and missing:
         print(f"\n[toolchain] {len(missing)} 个工具暂不可用：{', '.join(missing)}")

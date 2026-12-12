@@ -20,7 +20,7 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 ```
 
 > **工具路径不要硬编码。** 全部工具位置在仓库根 `toolchain.json`，
-> 由 `toolchain.py`（Python）与 `tools/build/toolchain.ps1`（PowerShell）
+> 由 `tools/lib/toolchain.py`（Python）与 `tools/build/toolchain.ps1`（PowerShell）
 > 读取。换机器部署只需改那一个文件。详见
 > [`docs/20-执行/toolchain配置说明-2026-12-12.md`](../docs/20-执行/toolchain配置说明-2026-12-12.md)。
 
@@ -41,7 +41,8 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `registry.json` | **工具注册表**（唯一真相源，新增工具必登） |
 | `README.md` | 本文件 |
 | `gates/` | 门禁扫描器：有断言、可无人值守跑完、进 `gate all` |
-| `build/toolchain.ps1` | 工具链配置的 **PowerShell 侧读取器**（与仓库根 `toolchain.py` 同源） |
+| `lib/toolchain.py` | 工具链配置的 **Python 侧读取器**（与 `build/toolchain.ps1` 同源） |
+| `build/toolchain.ps1` | 工具链配置的 **PowerShell 侧读取器** |
 | `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
 | `build/windows/` | Windows-only 实现（`build_windows.ps1`、`perf_regression.py`、`gpu_sampler`、批处理入口） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |

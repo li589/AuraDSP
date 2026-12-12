@@ -2,76 +2,96 @@
   "_README": [
     "AuraDSP 工具链统一配置 —— 新设备部署只需改本文件。",
     "",
+    "本文件有三个用途：",
+    "  1. 声明工具位置（Python/CMake/Flutter/AOCI/Git/Gradle/Java…），",
+    "     自动加载到环境，供构建、测试、工具脚本统一取用；",
+    "  2. 登记第三方 SDK 位置（VST3/ASIO/Voicemeeter/projectM/JUCE/WDK/WinDbg…），",
+    "     供需要时查询，**不**自动加进编译路径；",
+    "  3. 指定本仓脚本优先用哪个 shell。",
+    "",
     "字段约定：",
-    "  <tool>           直接写可执行文件的绝对路径（推荐），或仅写命令名（走 PATH）",
-    "  <tool>.args      可选的固定前缀参数（如 java 的 -Xmx）",
-    "  search_dirs      <tool> 只写命令名时，额外在这些目录里找（先于 PATH 之前）",
-    "  env              额外环境变量；值为 null 表示从继承环境中删除该变量",
-    "  shell            本仓脚本调用 shell 时优先用哪个：powershell / pwsh / bash",
-    "  vars             任意自定义变量，脚本里用 tc.get('vars.xxx') 取",
+    "  tools.<名>.path    可执行文件绝对路径，或仅写命令名（走 PATH）",
+    "  tools.<名>.args    可选的固定前缀参数（如 java 的 -Xmx）",
+    "  search_dirs        tools 只写命令名时，额外在这些目录里找（先于 PATH）",
+    "  sdk_dir            本机存放各类 SDK 的根目录（便于相对引用）",
+    "  sdk.<名>           第三方 SDK 登记；路径只作记录/查询，不自动生效",
+    "  env                额外环境变量；值为 null 表示从继承环境删除该变量",
+    "  vars               任意自定义变量，脚本里用 tc.var('xxx') 取",
     "",
-    "所有路径建议写绝对路径。留空或不写表示「按名称在 PATH 中查找」。",
-    "解析优先级：<tool> 显式路径 → search_dirs → PATH。",
-    "",
-    "改完跑一次校验：python tools/run.py check-toolchain",
-    "（会逐个探测工具是否存在并打印版本；缺失只警告不失败）"
+    "解析优先级：tools.<名> 显式路径 → search_dirs → PATH。",
+    "改完跑一次校验：python tools/run.py check-toolchain --probe",
+    "（逐个探测工具并打印版本；缺失只警告不失败）"
   ],
 
-  "schema_version": 1,
+  "schema_version": 2,
 
   "shell": "powershell",
 
-  "search_dirs": [],
+  "search_dirs": [
+    "C:\\FreeRulesPrograms\\BasicToolkits\\CMake\\bin",
+    "C:\\FreeRulesPrograms\\BasicToolkits\\Git\\cmd",
+    "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin"
+  ],
+
+  "sdk_dir": "C:\\FreeRulesPrograms\\BasicToolkits",
 
   "tools": {
-    "python": {
-      "path": "C:\\Program Files\\Python\\Python312\\python.exe"
-    },
-    "git": {
-      "path": "git.exe"
-    },
-    "cmake": {
-      "path": "cmake"
-    },
-    "ninja": {
-      "path": "ninja"
-    },
-    "flutter": {
-      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Flutter\\flutter-3.47.9\\bin\\flutter.bat"
-    },
-    "dart": {
-      "path": ""
-    },
-    "gradle": {
-      "path": ""
-    },
-    "java": {
-      "path": "",
-      "args": []
-    },
-    "aoci": {
-      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\AOCI-Code\\aoci_0.1.1_windows_amd64\\aoci.exe"
-    },
-    "powershell": {
-      "path": "powershell.exe"
-    },
-    "pwsh": {
-      "path": "pwsh.exe"
-    },
-    "bash": {
-      "path": ""
-    },
-    "node": {
-      "path": ""
-    }
+    "python": { "path": "C:\\Program Files\\Python\\Python312\\python.exe" },
+    "git": { "path": "git.exe" },
+    "cmake": { "path": "cmake" },
+    "ninja": { "path": "ninja" },
+
+    "flutter": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Flutter\\flutter-3.47.9\\bin\\flutter.bat" },
+    "dart": { "path": "" },
+    "gradle": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Gradle\\gradle-8.13\\bin\\gradle.bat" },
+    "java": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Java\\jdk-17.0.19.10-hotspot\\bin\\java.exe", "args": [] },
+    "node": { "path": "" },
+
+    "aoci": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\AOCI-Code\\aoci_0.1.1_windows_amd64\\aoci.exe" },
+
+    "powershell": { "path": "powershell.exe" },
+    "pwsh": { "path": "pwsh.exe" },
+    "bash": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin\\bash.exe" },
+
+    "clang": { "path": "" },
+    "clangd": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\LLVM\\Clangd\\bin\\clangd.exe" },
+    "gcc": { "path": "" },
+    "gpp": { "path": "" },
+    "openssl": { "path": "" },
+
+    "signtool": { "path": "" },
+    "makecat": { "path": "" },
+    "inf2cat": { "path": "" },
+
+    "windbg": { "path": "C:\\Users\\likr\\AppData\\Local\\Microsoft\\WindowsApps\\WinDbgX.exe" },
+    "cdb": { "path": "" }
   },
 
   "sdk": {
     "_comment": [
-      "Windows SDK / WDK / MSVC 由 Visual Studio 安装器管理。",
-      "通常不需要手填：构建走 CMakePresets 的 Visual Studio generator，",
-      "VS 会自行定位。仅当要用特定版本或被脚本直接引用时才填。"
+      "第三方 SDK 登记区。**路径只作记录与查询，不自动加入编译路径**——",
+      "本仓的 compile 路径由 CMakePresets 与各 CMakeLists 决定，",
+      "这里的值供排查、文档、新设备对照使用。",
+      "脚本要取用：tc.sdk('vst3') 等。留空 = 本机未安装。"
     ],
+
+    "vst3": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\VST_SDK\\vst3sdk",
+    "vst2": "",
+    "asio": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\ASIOSDK",
+    "steinberg_root": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev",
+
+    "voicemeeter": "C:\\FreeRulesPrograms\\BasicToolkits\\Voicemeeter-SDK",
+    "projectm": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk",
+
+    "juce_windows": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-windows",
+    "juce_linux": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-linux",
+    "juce_osx": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-osx",
+
+    "vulkan": "",
+    "opencl": "",
+    "msys64": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64",
+    "openssl_win64": "C:\\FreeRulesPrograms\\BasicToolkits\\OpenSSL-Win64",
+
     "vs_root": "",
     "msvc_version": "",
     "windows_sdk_root": "C:\\Program Files (x86)\\Windows Kits\\10",
@@ -81,7 +101,7 @@
   },
 
   "android": {
-    "_comment": "留空则用 ANDROID_HOME / ANDROID_SDK_ROOT 环境变量。",
+    "_comment": "留空则用 ANDROID_HOME / ANDROID_SDK_ROOT / ANDROID_NDK_ROOT / JAVA_HOME 环境变量。",
     "sdk_root": "",
     "ndk_root": "",
     "java_home": ""
@@ -93,10 +113,12 @@
       "",
       "注意 GIT_CONFIG_* 不要写在这里：tools/run.py 已有更聪明的处理",
       "（三者齐备就保留，缺一才整体剥掉）。写死 null 会连正常配置一起删，",
-      "导致本仓自己的 git 调用无法传参——这条曾被 test_run_behaviour 抓到。",
-      "本段留空即可，按需添加其它变量。"
+      "导致本仓自己的 git 调用无法传参——这条曾被 test_run_behaviour 抓到。"
     ]
   },
 
-  "vars": {}
+  "vars": {
+    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。",
+    "path_sep_hint": "Windows 用 ; 分隔 PATH"
+  }
 }

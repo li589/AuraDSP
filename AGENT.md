@@ -15,17 +15,23 @@
 
 ### 工具链配置（新设备部署只看这一节）
 
-**仓库根 `toolchain.json` 是本项目全部工具路径的唯一真相源。** 换机器部署
-只需要改这一个文件：Python、CMake、Ninja、Git、Flutter/Dart、Gradle、Java、
-AOCI、PowerShell/pwsh/bash，以及 Windows SDK / WDK / MSVC / Android SDK
-的位置都在这里声明。
+**仓库根 `toolchain.json` 是本项目全部工具链配置的唯一真相源**（读取实现在
+`tools/lib/toolchain.py`，由 tools 统一管理）。换机器部署只需要改这一个文件。
+
+它是三合一：
+
+1. **工具自动加载**：Python、CMake、Ninja、Git、Flutter/Dart、Gradle、Java、
+   AOCI、PowerShell/pwsh/bash、clang/gcc/OpenSSL、signtool/Inf2Cat、WinDbg/cdb
+   的位置，`tools/run.py` 调用子进程时自动叠加到环境。
+2. **测试与编译自动加载**：`test/runner.py` 与构建脚本经同一份配置取工具路径。
+3. **第三方 SDK 登记区**：VST3/ASIO/Voicemeeter/projectM/JUCE/Windows SDK/WDK/
+   MSVC/Android/Vulkan/OpenCL 的位置记录。**只登记，不自动进编译路径**——
+   编译路径仍由 `CMakePresets.json` 与各 `CMakeLists.txt` 决定。
 
 ```bash
-python tools/run.py check-toolchain --probe   # 逐个探测并打印版本
+python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SDK 登记
 ```
 
-- 读取入口：`toolchain.py`（Python 侧，仓库根）与
-  `tools/build/toolchain.ps1`（PowerShell 侧），读同一份 JSON。
 - 解析优先级：显式路径 → `search_dirs` → `PATH`；显式路径即使不存在也
   原样返回（不让静默换版本）。
 - `GIT_CONFIG_*` **不要**写进 `env` 段——`tools/run.py` 已有「三者齐备才

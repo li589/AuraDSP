@@ -3,7 +3,7 @@
   toolchain.ps1 — 读取仓库根 toolchain.json 的 PowerShell 侧实现。
 
 .DESCRIPTION
-  与仓库根的 toolchain.py 读同一份配置，提供等价的查询能力，供 .ps1
+  与 tools/lib/toolchain.py 读同一份配置，提供等价的查询能力，供 .ps1
   构建脚本使用（避免每个脚本各写一遍路径解析）。
 
   用法：
@@ -12,7 +12,7 @@
     $env2  = Get-ToolchainEnv                 # 叠加 env 段后的环境哈希表
     Invoke-ToolchainTool 'cmake' @('--version')
 
-  设计取舍与 toolchain.py 一致：解析失败不抛异常打断构建，退回 PATH，
+  设计取舍与 tools/lib/toolchain.py 一致：解析失败不抛异常打断构建，退回 PATH，
   把诊断交给 `python tools/run.py check-toolchain`。唯一的例外是配置文件
   本身缺失/损坏——那会在 -Strict 模式下报错。
 #>

@@ -147,7 +147,7 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
         for k in gkeys:
             env.pop(k, None)
 
-    # 叠加 toolchain.json 的 env 段与 SDK/Android 变量
+    # 叠加 toolchain.json 的 env 段与 SDK/Android 变量（实现在 tools/lib/）
     try:
         _tc = _toolchain()
         if _tc is not None:
@@ -185,7 +185,7 @@ def _toolchain():
     """
     try:
         import importlib.util
-        path = ROOT / "toolchain.py"
+        path = TOOLS / "lib" / "toolchain.py"
         if not path.is_file():
             return None
         spec = importlib.util.spec_from_file_location("aura_toolchain", path)

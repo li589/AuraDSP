@@ -24,9 +24,55 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("toolchain", ROOT / "toolchain.py")
+spec = importlib.util.spec_from_file_location(
+    "toolchain", ROOT / "tools" / "lib" / "toolchain.py")
 tc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tc)
+
+
+class SdkRegistry(unittest.TestCase):
+    """sdk 段是「登记区」，不是编译路径来源。
+
+    它的语义必须钉死，否则会误导后来人以为改了这里就改了编译行为。
+    """
+
+    def setUp(self):
+        self._saved = tc._cache
+
+    def tearDown(self):
+        tc._cache = self._saved
+
+    def test_sdk_returns_registered_value(self):
+        tc._cache = {"sdk": {"vst3": "C:/fake/vst3sdk"}}
+        self.assertEqual(tc.sdk("vst3"), "C:/fake/vst3sdk")
+
+    def test_empty_sdk_falls_back_to_env(self):
+        tc._cache = {"sdk": {"wdk_root": ""}}
+        old = os.environ.get("WDKContentRoot")
+        try:
+            os.environ["WDKContentRoot"] = "C:/wkd-env"
+            self.assertEqual(tc.sdk("wdk_root"), "C:/wkd-env")
+        finally:
+            if old is None:
+                os.environ.pop("WDKContentRoot", None)
+            else:
+                os.environ["WDKContentRoot"] = old
+
+    def test_list_sdks_skips_comments_and_empty(self):
+        tc._cache = {"sdk": {"_comment": "说明", "vst3": "C:/a", "vst2": ""}}
+        self.assertEqual(tc.list_sdks(), {"vst3": "C:/a"})
+
+    def test_overlay_does_not_clobber_existing_env(self):
+        """sdk 里有值也不能覆盖环境里已有的正确设置。"""
+        tc._cache = {"sdk": {"windows_sdk_root": "C:/fake-kits"}}
+        out = tc.overlay_env({"WindowsSdkDir": "C:/real-kits"})
+        self.assertEqual(out["WindowsSdkDir"], "C:/real-kits",
+                         "已在环境里的值不应被 sdk 登记覆盖")
+
+    def test_overlay_fills_missing_env(self):
+        tc._cache = {"sdk": {"windows_sdk_root": "C:/fake-kits"}}
+        out = tc.overlay_env({})
+        self.assertEqual(out["WindowsSdkDir"], "C:/fake-kits")
 
 
 class ConfigShape(unittest.TestCase):
