@@ -130,6 +130,23 @@ def apply(verbose: bool = False) -> int:
             for dd in dropped:
                 print(f"[toolchain] 跳过 {dd}", file=sys.stderr)
 
+    # Android SDK / NDK / JAVA_HOME：只改 PATH 不够——installer 启动 Flutter
+    # 时继承的是本进程环境，clean checkout 上没有 android/local.properties，
+    # Flutter 只能靠 ANDROID_HOME / ANDROID_SDK_ROOT 发现 SDK。
+    # 若只在 toolchain 里配了 android.sdk_root 而没导出，Android 构建会失败
+    # （Codex review #45 P2 指出）。
+    try:
+        exported = tc.overlay_env()
+        for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_ROOT",
+                    "JAVA_HOME"):
+            val = exported.get(key)
+            if val and not os.environ.get(key):
+                os.environ[key] = val
+                if verbose:
+                    print(f"[toolchain] 导出 {key}={val}", file=sys.stderr)
+    except Exception:  # noqa: BLE001
+        pass
+
     # projectM：installer 的 projectm.py 也吃这个变量
     try:
         import importlib.util

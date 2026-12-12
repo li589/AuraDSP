@@ -87,9 +87,25 @@ def main() -> int:
     print("  三产品线版本一致性")
     print("=" * 64)
 
-    if not PUBSPEC.is_file() or not MODULE_PROP.is_file():
-        print(f"  SKIP 缺少 {PUBSPEC} 或 {MODULE_PROP}")
-        return 0
+    # 版本源文件是本门禁的**权威输入**，缺失必须判红——
+    # 返回 0 会让 check-version-lines 与 smoke 套件在没真正校验任何东西的
+    # 情况下显示成功（Codex review #45 P2 指出）。
+    def _rel(p: Path) -> str:
+        try:
+            return str(p.relative_to(ROOT))
+        except ValueError:
+            return str(p)          # 不在仓库下（或不存在）时直接给原路径
+
+    missing_inputs = [_rel(p) for p in (PUBSPEC, MODULE_PROP)
+                      if not p.is_file()]
+    check(not missing_inputs,
+          "[V0] 版本源文件存在"
+          + (f"  缺={missing_inputs}" if missing_inputs else ""))
+    if missing_inputs:
+        print("=" * 64)
+        print(f"smoke_version_lines: FAIL ({len(FAILS)})")
+        print("  版本门禁无法校验：源文件缺失。请确认路径未被移动。")
+        return 1
 
     app_ver = read_app_version()
     props = parse_props(MODULE_PROP.read_text(encoding="utf-8"))
