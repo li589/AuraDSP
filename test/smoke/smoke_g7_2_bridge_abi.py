@@ -65,8 +65,7 @@ BRIDGES = [
 ]
 engine_paths = [
     EA.resolve_engine_lib(),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                 "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
 ]
 eng_path = next((p for p in engine_paths if os.path.exists(p)), None)
 if not eng_path:

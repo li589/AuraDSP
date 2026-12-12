@@ -15,6 +15,12 @@ import os
 import re
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 # Windows CI runner 的控制台是 cp1252，打印中文检查名会直接
 # UnicodeEncodeError 崩掉门禁（2026-11-08 S2 进 CI 后 J5 首跑实证；
 # 与 installer pack.py 的 91efc67 同一坑）。强制 UTF-8 标准流。
@@ -26,8 +32,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ENGINE = os.path.join(ROOT, "engine")
-DLL_DEFAULT = os.path.join(ROOT, "core", "desktop", "windows", "out",
-                           "Release", "auradsp_engine.dll")
+DLL_DEFAULT = EA.resolve_engine_lib()
 
 FAIL = []
 

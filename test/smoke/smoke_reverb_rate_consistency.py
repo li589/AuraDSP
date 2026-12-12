@@ -44,7 +44,7 @@ check("[S] 未采用报告建议的 /44100 改法", "/ 44100" not in src)
 CANDS = [
     os.environ.get("AURADSP_ENGINE_DLL", ""),
     EA.resolve_engine_lib(),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
 ]
 CANDS = [p for p in CANDS if p]
 DLL = next((p for p in CANDS if os.path.exists(p)), None)

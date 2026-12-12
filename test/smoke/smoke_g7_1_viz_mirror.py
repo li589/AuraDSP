@@ -40,6 +40,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 BIN = ROOT / "tools" / "gates"
 LIB = ROOT / "tools" / "lib"   # viz_frame 真实实现所在（P1 重构）
@@ -49,7 +55,8 @@ MIRROR = ROOT / "tools" / "lib" / "viz_frame.py"
 # P1 重构（2026-12-12）：唯一镜像的实现移到 tools/lib/，tools/lib/viz_frame.py
 # 降为兼容转发层（仅供 18 处 `from viz_frame import VizFrame` 的旧引用继续可用）。
 # 门禁必须以实现处为准：拿转发层做字段篡改实验会「改不到任何东西」而假绿。
-DLL_PATH = ROOT / "core" / "desktop" / "windows" / "out" / "Release" / "auradsp_engine.dll"
+_EA_DLL = EA.resolve_engine_lib()
+DLL_PATH = Path(_EA_DLL) if _EA_DLL else Path()  # 本脚本用 Path API
 
 sys.path.insert(0, str(BIN))
 sys.path.insert(0, str(LIB))

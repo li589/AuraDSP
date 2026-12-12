@@ -123,8 +123,7 @@ if not det.get("found", False):
 
 ENG = EA.resolve_engine_lib()
 if not os.path.exists(ENG):
-    ENG = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                       "auradsp_engine.dll")
+    ENG = EA.resolve_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc == 1:
     print("NOTE out-slot-busy（让路，不断言）")

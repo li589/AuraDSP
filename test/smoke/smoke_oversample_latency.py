@@ -43,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 CANDS = [
     os.environ.get("AURADSP_ENGINE_DLL", ""),
     EA.resolve_engine_lib(),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
 ]
 CANDS = [p for p in CANDS if p]
 DLL = next((p for p in CANDS if os.path.exists(p)), None)

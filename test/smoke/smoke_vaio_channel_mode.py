@@ -176,8 +176,7 @@ check("restore channels.mode=0", set_int(b"channels.mode", 0) == 0)
 ENG_CANDS = [
     EA.resolve_engine_lib(),
     os.path.join(ROOT, "windows", "out", "Release", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                 "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
 ]
 eng_path = next((p for p in ENG_CANDS if os.path.exists(p)), "")
 

@@ -36,8 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def find_engine_dll():
     cands = [
         os.environ.get('AURADSP_ENGINE_DLL'),
-        os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
-                     'auradsp_engine.dll'),
+        EA.resolve_engine_lib(),
         EA.resolve_engine_lib(),
         os.path.join(HERE, 'auradsp_engine.dll'),
     ]
