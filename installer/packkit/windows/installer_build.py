@@ -168,11 +168,13 @@ def build_staging(args) -> None:
     log(f"构建 staging: build_windows.ps1 {' '.join(argv)}")
     # 经 run_ps_file：pwsh 优先。build_windows.ps1 无 BOM 含中文，5.1 按
     # ANSI 解码会解析期报错；且 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块。
-    r = run_ps_file(BUILD_WINDOWS_PS1, argv, cwd=ROOT)
+    # stream=True：全量构建可达数分钟，实时输出到终端（构建脚本自身也写
+    # build/reports/*.log），不把输出压到退出才吐（AGENT.md 构建输出口径）。
+    r = run_ps_file(BUILD_WINDOWS_PS1, argv, cwd=ROOT, stream=True)
     if r.returncode != 0:
         raise die(
-            f"build_windows.ps1 失败（exit={r.returncode}）：\n"
-            + (r.stdout or "")[-1600:] + (r.stderr or "")[-1600:])
+            f"build_windows.ps1 失败（exit={r.returncode}）：构建输出已实时打印，"
+            "详见上方终端与 build/reports/ 日志")
 
 
 def installer_dir_status(path: Path | None = None) -> str:

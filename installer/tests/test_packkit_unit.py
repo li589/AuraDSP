@@ -1007,6 +1007,29 @@ def test_run_ps_file_psmodulepath() -> None:
               out.strip()[:120])
 
 
+def test_run_ps_file_stream() -> None:
+    """run_ps_file 的 stream 语义（Codex review 2026-12-13）。
+
+    build_windows.ps1 这类长构建必须实时输出，不能 capture_output 压到退出
+    才吐（构建期间无进度、失败无实时诊断，违反 AGENT.md 构建输出口径）。
+    """
+    print("== run_ps_file stream 模式 ==")
+    if os.name != "nt":
+        check("非 Windows 跳过", True)
+        return
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "probe.ps1"
+        p.write_text('Write-Output "hello-stream"\n', encoding="utf-8-sig")
+        cap = signing.run_ps_file(p, stream=False)
+        check("stream=False 捕获输出",
+              "hello-stream" in (cap.stdout or "") and cap.returncode == 0)
+        live = signing.run_ps_file(p, stream=True)
+        check("stream=True 不捕获（实时输出）",
+              live.stdout is None and live.stderr is None
+              and live.returncode == 0)
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -1020,7 +1043,8 @@ def main() -> int:
                test_wizard_elevation_guards_contract,
                test_windows_pack_gates,
                test_paths_exist,
-               test_run_ps_file_psmodulepath):
+               test_run_ps_file_psmodulepath,
+               test_run_ps_file_stream):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")

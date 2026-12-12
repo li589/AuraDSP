@@ -65,19 +65,36 @@ def _ps_exe() -> tuple[str, bool]:
 def run_ps_file(script: Path, argv: list[str] | None = None, *,
                 cwd: Path | str | None = None,
                 timeout: int | None = None,
-                extra_env: dict[str, str] | None = None
+                extra_env: dict[str, str] | None = None,
+                stream: bool = False
                 ) -> subprocess.CompletedProcess[str]:
     """跨 PowerShell 版本安全地跑 `.ps1` 脚本（`-File` 模式）。
 
     与 `_run_ps` 同源的环境策略：pwsh 优先；退回 5.1 时剥离 PS7 模块路径，
     修掉「PSModulePath 污染 → 5.1 命令找不到」这类跨版本故障。
     调用方负责判定 returncode（脚本自身的退出码要能被看见，不做 check）。
+
+    stream 语义（2026-12-13，Codex review 指出）：
+    - ``False``（默认）：capture_output 捕获 stdout/stderr，返回完整文本。
+      适合短命令（读指纹、驱动签名等），调用方失败时能拼出诊断。
+    - ``True``：**不捕获**，子进程直接继承宿主 stdout/stderr，实时打印。
+      用于 build_windows.ps1 这类数分钟长构建——此前的 capture_output
+      会把整段构建输出压到退出时才吐出，构建期间无进度、失败无实时诊断。
+      这也是 AGENT.md 的既定口径：构建输出由被调脚本自理（build_windows.ps1
+      自身写 build/reports/*.log）或日志轮询判完成，不在宿主里重定向等待。
+      stream=True 时返回值的 stdout/stderr 为 None，失败诊断以 returncode
+      + 实时终端输出 + 被调脚本自身日志为准。
     """
     exe, needs_clean = _ps_exe()
     env = _ps_env(extra_env) if (needs_clean or extra_env) else None
     cmd = [exe, "-NoProfile", "-ExecutionPolicy", "Bypass",
            "-File", str(script)] + list(argv or [])
     try:
+        if stream:
+            # 继承宿主 stdout/stderr，实时输出；不设 text（未捕获）。
+            return subprocess.run(
+                cmd, cwd=str(cwd) if cwd else None, env=env,
+                timeout=timeout)
         return subprocess.run(
             cmd, capture_output=True, text=True, errors="replace",
             cwd=str(cwd) if cwd else None, env=env,

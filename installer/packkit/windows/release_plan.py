@@ -117,12 +117,13 @@ class WindowsPlan:
         log("全栈构建（build_windows.ps1）…")
         # 经 run_ps_file：pwsh 优先。裸 powershell 在 5.1 下会因继承 pwsh 7
         # 的 PSModulePath 加载错模块，且无 BOM 中文脚本按 ANSI 解析报错。
+        # stream=True：全栈构建数分钟，实时输出（构建脚本自身写 build/reports 日志）。
         r = run_ps_file(paths.BUILD_WINDOWS_PS1, ["-BuildType", "Release"],
-                        cwd=paths.ROOT)
+                        cwd=paths.ROOT, stream=True)
         if r.returncode != 0:
             raise die(
-                f"build_windows.ps1 失败（exit={r.returncode}）：\n"
-                + (r.stdout or "")[-1600:] + (r.stderr or "")[-1600:])
+                f"build_windows.ps1 失败（exit={r.returncode}）：构建输出已实时打印，"
+                "详见上方终端与 build/reports/ 日志")
         log("构建完成")
         self._verify_projectm_bridge()
 
