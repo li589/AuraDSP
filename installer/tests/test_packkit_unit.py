@@ -318,13 +318,24 @@ def test_installer_unsigned_test_mode() -> None:
         check("签名包关闭验签不打开 unsigned 宏",
               "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON" not in configure)
 
+    # test 默认不强制验签：自签证书链天然不受信，提权安装会误报
+    # （2026-12-13 owner 裁定 IN-?）。显式 verify 仍可开启。
+    test_default = mock.Mock(signature_mode="test", setup_signature_check=None,
+                             sign=False, cert_thumbprint="")
+    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
+                           return_value="00112233445566778899AABBCCDDEEFF00112233"), \
+            mock.patch.dict(os.environ, {}, clear=True):
+        configure = installer_build.installer_configure_args(test_default)
+        check("test 默认关闭 Setup 验签（自签链不受信，开箱即用提权）",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=OFF" in configure)
+
     verify = mock.Mock(signature_mode="test", setup_signature_check="verify",
                        sign=False, cert_thumbprint="")
     with mock.patch.object(installer_build, "resolve_signer_thumbprint",
                            return_value="00112233445566778899AABBCCDDEEFF00112233"), \
             mock.patch.dict(os.environ, {}, clear=True):
         configure = installer_build.installer_configure_args(verify)
-        check("签名包默认/显式验签开启",
+        check("test 显式验签开启",
               "-DAURADSP_SETUP_SIGNATURE_CHECK=ON" in configure)
 
     bad_env = mock.Mock(signature_mode="production", setup_signature_check="verify",

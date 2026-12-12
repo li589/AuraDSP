@@ -271,12 +271,23 @@ def resolve_signature_mode(args) -> str:
 
 def resolve_setup_signature_check(args, signature_mode: str) -> str:
     """归一 Setup 验签策略（INS-31）：大小写不敏感、未知值拒绝、
-    unsigned+verify 在配置期拒绝（无 pin 迟至 CMake 才 FATAL）。"""
+    unsigned+verify 在配置期拒绝（无 pin 迟至 CMake 才 FATAL）。
+
+    默认策略按签名模式区分（2026-12-13 owner 裁定）：
+    - production：默认 verify（正式证书链可信，提权续跑做 Authenticode
+      链校验是有效的安全门）。
+    - unsigned / test：默认 skip。unsigned 本无签名可验；test 用自签测试
+      证书，其链根天然不受信（除非目标机预导入），默认 verify 会让每个
+      test 包在提权安装时报「Setup Authenticode or publisher verification
+      failed」。测试包以「可安装性」优先，不把不可控的链信任当门禁——
+      防篡改/正式发布门禁由 production 模式的 verify 承担。
+    显式 --setup-signature-check verify 仍可对 test 生效（需自行信任证书）。
+    """
     raw = getattr(args, "setup_signature_check", None)
     if raw is not None and not isinstance(raw, str):
         raw = None
     check = (raw or "").strip().lower() or (
-        "skip" if signature_mode == "unsigned" else "verify")
+        "skip" if signature_mode in ("unsigned", "test") else "verify")
     if check not in {"verify", "skip"}:
         raise die("Setup 验签策略必须是 verify 或 skip")
     if signature_mode == "unsigned" and check == "verify":
