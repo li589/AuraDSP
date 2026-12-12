@@ -67,6 +67,35 @@ python tools/run.py smoke --only abi
 
 非本平台的用例会打印 `SKIP` 并计入 `SKIP` 计数，不算失败。
 
+## 资源锁：墙钟敏感的用例独占运行（2026-12-12）
+
+少数用例断言**墙钟性能**（如 `smoke_vm_parallel` 的并行加速比、straggler
+fan-in 截止）。机器同时在做构建或别的测试时，它们会**偶发红、单独跑必过**
+——这是最难判读的失败形态。runner 对这类用例加了跨进程独占锁 + CPU 空载等待：
+
+```python
+EXCLUSIVE_SMOKES = {"smoke_vm_parallel.py"}
+```
+
+执行前会：① 拿 `.tmp/locks/<name>.lock` 的独占锁（多 runner 互斥）；
+② 等到 CPU 占用连续两次采样低于 15%；③ 拿不到就**明确警告**再跑。
+
+被警告时判断方法：**先确认机器是否在并行构建**。若因此变红、单跑又绿，
+那是环境噪音而非回归。
+
+| 环境变量 | 默认 | 作用 |
+| :--- | :--- | :--- |
+| `AURADSP_LOCK_TIMEOUT_S` | 600 | 等待锁的上限，超时则警告后继续 |
+| `AURADSP_LOCK_STALE_S` | 3600 | 陈旧锁判据（持有者崩溃留下的锁，按 mtime 清理） |
+| `AURADSP_CPU_IDLE_WAIT_S` | 20 | 等 CPU 空载的上限，超时则警告后继续 |
+
+> ⚠️ `LOCK_TIMEOUT_S` 与 `LOCK_STALE_S` **语义不同**，不要混用。早期实现拿
+> 「等待上限」当陈旧阈值，导致 `TIMEOUT=1` 时刚被他人持有的锁 1 秒就被强删，
+> 互斥性直接失效（已由 `smoke_runner_lock.py` 钉住）。
+
+新增墙钟敏感用例时，把它加进 `EXCLUSIVE_SMOKES`，并确认
+`smoke_runner_lock.py` 的 `[L1]` 仍通过（它校验名单里的文件真实存在）。
+
 ## 测试二进制规范（T1，2026-12-12）
 
 **所有测试二进制集中在 `test/binaries/<platform>/`，路径只在

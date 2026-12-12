@@ -16,6 +16,7 @@ AURADSP_UI_TIMEOUT_S / AURADSP_PERF_TIMEOUT_S 分别覆盖（<=0 关闭，
 """
 
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
@@ -48,6 +49,8 @@ PLATFORM_ANY = {
     # D-2 assets 门禁端到端反向验证（2026-12-12）：在临时 git 仓库构造违规，
     # 只依赖 git 与标准库，跨平台可跑。
     "smoke_assets_gate_reverse.py",
+    # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
+    "smoke_runner_lock.py",
     # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
     "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
@@ -490,6 +493,170 @@ def platform_supported(required):
     return required == "any" or required == CURRENT_PLATFORM
 
 
+# ---------------------------------------------------------------------------
+# 资源锁：独占 CPU 的 smoke（2026-12-12）
+#
+# 问题：smoke_vm_parallel 这类用例断言**墙钟性能**（8 组 × 250µs 假插件成本，
+# 并行应 <60% 串行；straggler fan-in 2ms 截止）。runner 虽按文件串行执行，
+# 但同机上的其它工作负载（并行构建、其它测试进程、CI runner 上的邻居）
+# 会抢 CPU，导致 worker 来不及在 fan-in 截止前认领分组而失败：
+#     "worker did not claim g7 before fan-in timeout"
+# 本机实测：灌 8 个忙进程即可稳定复现，不灌则必过。
+#
+# 这类用例**单独跑必过、全量跑偶发红**，是最容易误判成回归的形态。
+# 处理方式：标记为独占，运行前拿一次跨进程锁并等到机器空载。
+#
+# 锁是**建议性**的（advisory）：只在 runner 之间互斥，挡不住用户手动开的
+# 构建。因此拿到锁后再等一次「CPU 空闲」确认，两者都满足才开跑。
+# ---------------------------------------------------------------------------
+
+EXCLUSIVE_SMOKES = {
+    # 断言并行加速比与 straggler fan-in 截止（墙钟敏感）
+    "smoke_vm_parallel.py",
+}
+
+_CPU_IDLE_SAMPLE_S = 0.25
+# 默认只等 20s：够等一个相邻 smoke 收尾，又不至于让一次全量跑多耗几分钟。
+# 机器真的长时间繁忙时，等到底也没意义——明确警告「墙钟断言可能不稳」
+# 比静默等 90s 更有用（使用者据此判断这条红是真回归还是环境噪音）。
+# 可用 AURADSP_CPU_IDLE_WAIT_S 调大。
+_CPU_IDLE_MAX_WAIT_S = 20.0
+# 阈值取 0.15（15%）：该用例要的是「近满核可用」而非「平均不忙」。
+# 实测 6 个忙进程在 16 核机上 GetSystemTimes 只报 0.245——全核平均会把
+# 争用稀释掉，用 0.35 会误判为空载（实测正是如此，锁形同虚设）。
+# 15% 意味着几乎只剩系统空转，才是墙钟断言能稳的条件。
+_CPU_IDLE_THRESHOLD = 0.15
+
+
+def _cpu_busy_ratio(sample_s=_CPU_IDLE_SAMPLE_S):
+    """采样窗口内的平均 CPU 占用率（0..1）。取不到时返回 0.0（放行）。"""
+    try:
+        import time as _t
+        if hasattr(_t, "process_time") and hasattr(_t, "perf_counter"):
+            pass
+        # Windows / POSIX 通用：用 psutil 不在依赖里，改用系统计数器
+        try:
+            if sys.platform.startswith("win"):
+                import ctypes
+                idle = ctypes.c_ulonglong()
+                kern = ctypes.c_ulonglong()
+                user = ctypes.c_ulonglong()
+                ctypes.windll.kernel32.GetSystemTimes(
+                    ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user))
+
+                def snap():
+                    i = ctypes.c_ulonglong()
+                    k = ctypes.c_ulonglong()
+                    u = ctypes.c_ulonglong()
+                    ctypes.windll.kernel32.GetSystemTimes(
+                        ctypes.byref(i), ctypes.byref(k), ctypes.byref(u))
+                    return i.value, k.value + u.value
+                i1, t1 = snap()
+                _t.sleep(sample_s)
+                i2, t2 = snap()
+                di, dt = i2 - i1, t2 - t1
+                return 0.0 if dt <= 0 else max(0.0, 1.0 - di / dt)
+            # POSIX：读 /proc/stat
+            def snap():
+                with open("/proc/stat") as f:
+                    parts = f.readline().split()[1:]
+                vals = [int(x) for x in parts]
+                idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+                return idle, sum(vals)
+            i1, t1 = snap()
+            _t.sleep(sample_s)
+            i2, t2 = snap()
+            di, dt = i2 - i1, t2 - t1
+            return 0.0 if dt <= 0 else max(0.0, 1.0 - di / dt)
+        except Exception:  # noqa: BLE001
+            return 0.0     # 拿不到就放行，不能让锁本身成为失败源
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def wait_for_idle_cpu(max_wait_s=_CPU_IDLE_MAX_WAIT_S):
+    """等到 CPU 占用持续低于阈值；超时返回 False（不阻断，只提示）。
+
+    要求**连续两次**采样都达标：单次采样在负载波动时可能偶然很低，
+    那会让锁形同虚设（实测 6 个忙进程时单采样曾报 0.245）。
+    """
+    import time as _t
+    deadline = _t.time() + max_wait_s
+    confirmed = 0
+    while _t.time() < deadline:
+        if _cpu_busy_ratio() <= _CPU_IDLE_THRESHOLD:
+            confirmed += 1
+            if confirmed >= 2:
+                return True
+        else:
+            confirmed = 0
+        _t.sleep(0.5)
+    return False
+
+
+@contextlib.contextmanager
+def exclusive_resource(name, log=print):
+    """跨进程独占锁 + CPU 空载等待。
+
+    锁文件放 .tmp/locks/<name>.lock（.tmp 已 gitignore）。用 O_EXCL 创建，
+    退出时删除；持有者崩溃留下的陈旧锁按 mtime 超过 timeout 判为失效。
+    """
+    import time as _t
+    lock_dir = os.path.join(ROOT_DIR, ".tmp", "locks")
+    os.makedirs(lock_dir, exist_ok=True)
+    lock_path = os.path.join(lock_dir, f"{name}.lock")
+    # timeout = 等待上限（拿不到就放行并警告）。
+    # stale_after = 陈旧判据（持有者崩溃留下的锁），与等待上限**无关**：
+    # 早期版本拿 timeout 当陈旧阈值，于是 AURADSP_LOCK_TIMEOUT_S=1 时
+    # 刚被别人拿走的锁 1 秒后就被当成陈旧强删，互斥性直接失效（实测踩中）。
+    timeout = float(os.environ.get("AURADSP_LOCK_TIMEOUT_S", "600"))
+    stale_after = float(os.environ.get("AURADSP_LOCK_STALE_S", "3600"))
+    deadline = _t.time() + timeout
+    acquired = False
+    waited = 0.0
+    while _t.time() < deadline:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            acquired = True
+            break
+        except FileExistsError:
+            # 陈旧锁：持有者已退出（mtime 超过 stale_after）
+            try:
+                age = _t.time() - os.path.getmtime(lock_path)
+                if age > stale_after:
+                    os.unlink(lock_path)
+                    log(f"  [lock] 清理陈旧锁 {name}（age={age:.0f}s）")
+                    continue
+            except OSError:
+                pass
+            if waited == 0:
+                log(f"  [lock] 等待独占锁 {name} ...")
+            _t.sleep(0.5)
+            waited += 0.5
+    try:
+        if not acquired:
+            log(f"  [lock] WARN 未能在 {timeout:.0f}s 内拿到 {name} 锁，"
+                "继续执行（墙钟断言可能不稳）")
+        else:
+            wait_s = float(os.environ.get("AURADSP_CPU_IDLE_WAIT_S",
+                                          str(_CPU_IDLE_MAX_WAIT_S)))
+            if not wait_for_idle_cpu(wait_s):
+                log(f"  [lock] WARN CPU 在 {wait_s:.0f}s 内未降到"
+                    f" {_CPU_IDLE_THRESHOLD:.0%} 以下，墙钟断言可能不稳"
+                    "（若因此变红，先确认机器是否在并行构建）")
+            else:
+                log(f"  [lock] 独占 {name}：CPU 已空载，开始执行")
+        yield acquired
+    finally:
+        if acquired:
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
+
+
 def list_smoke_tests():
     """`--list`：打印 smoke 清单与平台归属，不执行任何用例。
 
@@ -719,6 +886,8 @@ smoke_files = [
 # .irs/.vdc 违规，钉住「git 提取 → 判红 → 点名」整条链路。门禁原有 A5
 # 只验探测器函数，验不到扫描链路退化。
 "smoke_assets_gate_reverse.py",
+    # runner 资源锁行为回归（2026-12-12）
+    "smoke_runner_lock.py",
 "smoke_apo_plugin_layout.py",
 # ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
 # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
@@ -1142,9 +1311,18 @@ def run_smoke_tests(only=None, timeout_s=None):
         print(f"\n---> Running {sf}...")
         if ui:
             ui.step(sf)
-        rc, timed_out = _run_timed(
-            [sys.executable, path],
-            _resolve_timeout("AURADSP_SMOKE_TIMEOUT_S", 1800, timeout_s))
+        # 墙钟敏感的用例需独占 CPU：全量跑时邻居负载会让它们偶发红，
+        # 单独跑却必过，最容易被误判成回归（见 EXCLUSIVE_SMOKES 注释）。
+        smoke_timeout = _resolve_timeout("AURADSP_SMOKE_TIMEOUT_S", 1800,
+                                         timeout_s)
+        if sf in EXCLUSIVE_SMOKES:
+            _log = (lambda m: (print(m), ui.log(m)) if ui else print(m))
+            with exclusive_resource(sf, log=_log):
+                rc, timed_out = _run_timed(
+                    [sys.executable, path], smoke_timeout)
+        else:
+            rc, timed_out = _run_timed(
+                [sys.executable, path], smoke_timeout)
         if timed_out or rc != 0:
             print(f"[FAIL] {sf} " + ("timeout" if timed_out
                                      else f"returned code {rc}"))
