@@ -42,8 +42,8 @@ def expect_die(name: str, fn) -> None:
     check(name, False, "未抛 SystemExit")
 
 
-def test_find_adb(tmp: Path) -> None:
-    fake = tmp / "adb"
+def test_find_adb(tmp_path: Path) -> None:
+    fake = tmp_path / "adb"
     fake.write_text("#!/bin/sh\n")
     fake_env = {"AURADSP_ADB": str(fake)}
     check("find_adb: AURADSP_ADB 优先",
@@ -55,7 +55,7 @@ def test_find_adb(tmp: Path) -> None:
     check("find_adb: PATH 回退",
           deploy.find_adb(env={}, which=lambda _n: "/usr/bin/adb")
           == "/usr/bin/adb")
-    sdk = tmp / "sdk"
+    sdk = tmp_path / "sdk"
     (sdk / "platform-tools").mkdir(parents=True)
     (sdk / "platform-tools" / "adb.exe").write_text("x")
     check("find_adb: ANDROID_HOME 回退",
@@ -83,19 +83,19 @@ def test_serial_policy() -> None:
                    "BBB", {"AURADSP_ANDROID_ALLOWED_SERIALS": "AAA"}))
 
 
-def test_module_id(tmp: Path) -> None:
+def test_module_id(tmp_path: Path) -> None:
     prop = "id=auradsp_jdsp\nname=AuraDSP\n"
     check("module.prop 解析 id",
           deploy.parse_module_id(prop) == "auradsp_jdsp")
     check("module.prop 无 id 返回 None",
           deploy.parse_module_id("name=x\n") is None)
-    z = tmp / "m.zip"
+    z = tmp_path / "m.zip"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("module.prop", prop)
         zf.writestr("files/x.so", b"x")
     check("zip 内 module.prop 解析",
           deploy.read_module_id_from_zip(z) == "auradsp_jdsp")
-    bad = tmp / "bad.zip"
+    bad = tmp_path / "bad.zip"
     bad.write_bytes(b"not a zip")
     check("坏 zip 返回 None", deploy.read_module_id_from_zip(bad) is None)
     # R10：id 会进 root shell，不合 KSU 规则的一律当作没有 id。
@@ -106,15 +106,15 @@ def test_module_id(tmp: Path) -> None:
     check("module.prop 接受 a.module / module-101 形态",
           deploy.parse_module_id("id=a.module\n") == "a.module"
           and deploy.parse_module_id("id=m-101\n") == "m-101")
-    evil_zip = tmp / "evil.zip"
+    evil_zip = tmp_path / "evil.zip"
     with zipfile.ZipFile(evil_zip, "w") as zf:
         zf.writestr("module.prop", "id=x;reboot\n")
     check("zip 内非法 id 返回 None",
           deploy.read_module_id_from_zip(evil_zip) is None)
 
 
-def test_apk_resolution(tmp: Path) -> None:
-    d = tmp / "dist"
+def test_apk_resolution(tmp_path: Path) -> None:
+    d = tmp_path / "dist"
     d.mkdir()
     for name in ("AuraDSP-v0.1.0-android-arm64-v8a.apk",
                  "AuraDSP-v0.1.0-android-armeabi-v7a.apk",
@@ -130,14 +130,14 @@ def test_apk_resolution(tmp: Path) -> None:
     check("apk: 显式路径",
           deploy.resolve_apk(d, "arm64-v8a", explicit) == explicit)
     expect_die("apk: 显式路径缺失失败",
-               lambda: deploy.resolve_apk(d, None, tmp / "none.apk"))
-    empty = tmp / "empty"
+               lambda: deploy.resolve_apk(d, None, tmp_path / "none.apk"))
+    empty = tmp_path / "empty"
     empty.mkdir()
     expect_die("apk: 目录无产物失败", lambda: deploy.resolve_apk(empty, None))
 
     # INS-73：split 名不得硬编码 v0.1.0；新版本 split 须命中，
     # 多版本并存不得按 mtime 静默装错，版本参数可显式选定。
-    d2 = tmp / "dist2"
+    d2 = tmp_path / "dist2"
     d2.mkdir()
     (d2 / "AuraDSP-v0.2.0-android-arm64-v8a.apk").write_bytes(b"apk")
     (d2 / "AuraDSP-v0.1.0-android-universal.apk").write_bytes(b"old")
@@ -157,15 +157,15 @@ def test_apk_resolution(tmp: Path) -> None:
                lambda: deploy.resolve_apk(d2, "armeabi-v7a",
                                           version="0.2.0"))
     # 只有异 ABI split、无 universal：不得装错架构。
-    d3 = tmp / "dist3"
+    d3 = tmp_path / "dist3"
     d3.mkdir()
     (d3 / "AuraDSP-v0.2.0-android-armeabi-v7a.apk").write_bytes(b"apk")
     expect_die("INS-73 只有异 ABI split 时拒绝",
                lambda: deploy.resolve_apk(d3, "arm64-v8a"))
 
 
-def test_ksu_resolution(tmp: Path) -> None:
-    d = tmp / "ksu"
+def test_ksu_resolution(tmp_path: Path) -> None:
+    d = tmp_path / "ksu"
     d.mkdir()
     old = d / "AuraDSP-KSU-v0.1.0-code1.zip"
     new = d / "AuraDSP-KSU-v0.1.0-code2.zip"
@@ -175,7 +175,7 @@ def test_ksu_resolution(tmp: Path) -> None:
     check("ksu: 取最新 zip", deploy.resolve_ksu_zip(d) == new)
     check("ksu: 显式路径", deploy.resolve_ksu_zip(d, old) == old)
     expect_die("ksu: 无 zip 失败",
-               lambda: deploy.resolve_ksu_zip(tmp / "empty"))
+               lambda: deploy.resolve_ksu_zip(tmp_path / "empty"))
 
 
 def test_commands() -> None:
