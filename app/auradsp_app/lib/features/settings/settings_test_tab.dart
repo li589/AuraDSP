@@ -41,22 +41,34 @@ List<Widget> buildTestTab(BuildContext context, AppModel model) {
 /// 极简拖动条（轨道 + 圆钮）：频率对数标尺与文件进度共用。
 /// [value] 为 0..1 比率；拖动连续回调 onChanged，松手/点按
 /// 落点回调 onChangeEnd（文件定位只在落点发命令）。
-class _TestSlider extends StatelessWidget {
+class _TestSlider extends StatefulWidget {
   final double value;
   final bool enabled;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
+  final VoidCallback? onChangeCancel;
   const _TestSlider({
     required this.value,
     this.enabled = true,
     this.onChanged,
     this.onChangeEnd,
+    this.onChangeCancel,
   });
+
+  @override
+  State<_TestSlider> createState() => _TestSliderState();
+}
+
+class _TestSliderState extends State<_TestSlider> {
+  double? _lastRatio;
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    final v = value.clamp(0.0, 1.0).toDouble();
+    final enabled = widget.enabled;
+    final onChanged = widget.onChanged;
+    final onChangeEnd = widget.onChangeEnd;
+    final v = widget.value.clamp(0.0, 1.0).toDouble();
     return LayoutBuilder(
       builder: (context, c) {
         double ratioAt(double dx) =>
@@ -66,16 +78,24 @@ class _TestSlider extends StatelessWidget {
           onTapDown: enabled && onChanged != null
               ? (d) {
                   final r = ratioAt(d.localPosition.dx);
-                  onChanged!(r);
+                  onChanged(r);
                   onChangeEnd?.call(r);
                 }
               : null,
           onHorizontalDragUpdate: enabled && onChanged != null
-              ? (d) => onChanged!(ratioAt(d.localPosition.dx))
+              ? (d) {
+                  _lastRatio = ratioAt(d.localPosition.dx);
+                  onChanged(_lastRatio!);
+                }
               : null,
+          // APP2-87: 落点用拖动终点比率；取消必须复位拖动态。
           onHorizontalDragEnd: enabled && onChangeEnd != null
-              ? (_) => onChangeEnd!(v)
+              ? (_) => onChangeEnd(_lastRatio ?? v)
               : null,
+          onHorizontalDragCancel: () {
+            _lastRatio = null;
+            widget.onChangeCancel?.call();
+          },
           child: SizedBox(
             height: 28,
             child: Stack(
@@ -381,6 +401,8 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
                                   model.seekSource(r);
                                   setState(() => _seeking = false);
                                 },
+                                onChangeCancel: () =>
+                                    setState(() => _seeking = false),
                               ),
                             ),
                           ],

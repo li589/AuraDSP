@@ -16,11 +16,18 @@ import os
 import sys
 import time
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CANDS = [
-    os.path.join(ROOT, "test", "auravm_bridge.dll"),
+    EA.resolve_binary("auravm_bridge.dll"),
     os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Release",
                  "auravm_bridge.dll"),
 ]
@@ -92,7 +99,7 @@ if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
     sys.exit(0)
 
-ENG = os.path.join(ROOT, "test", "auradsp_engine.dll")
+ENG = EA.resolve_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc != 0:
     note(f"vb_start rc={rc}（让路/被占，优雅跳过）")

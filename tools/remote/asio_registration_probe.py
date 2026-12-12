@@ -10,8 +10,17 @@ InprocServer32 指向的 DLL（存在则报 mtime/大小，并粗查二进制内
 用法：python asio_registration_probe.py
 """
 import datetime
+import sys
 import os
 import winreg
+
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 CLSID = r'{4B617572-6144-5350-4153-494F44727631}'
 

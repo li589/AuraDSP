@@ -3,6 +3,7 @@
 #pragma once
 
 #include "auradsp_engine.h"
+#include "dsp/versioned_biquad.h"
 #ifndef AURADSP_NO_PLUGINS
 #include "plugins/integration/plugin_engine_state.h"
 #endif
@@ -577,62 +578,6 @@ inline double AsrcRingLatencyMs(double in_fs, double work_fs) {
 }
 
 
-struct BiquadCoefficients {
-    double b0;
-    double b1;
-    double b2;
-    double a1;
-    double a2;
-};
-
-/* Versioned double buffering prevents RT from observing a mixed pole set. */
-struct VersionedBiquad {
-    struct Slot {
-        std::atomic<double> b0{1.0}, b1{0.0}, b2{0.0}, a1{0.0}, a2{0.0};
-    } slots[2];
-    std::atomic<uint32_t> active{0};
-    std::atomic<uint64_t> version{0};
-    BiquadCoefficients rt{1.0, 0.0, 0.0, 0.0, 0.0};
-
-    void publish(const BiquadCoefficients& next) noexcept {
-        const uint32_t target = (active.load(std::memory_order_relaxed) ^ 1u) & 1u;
-        const uint64_t current = version.load(std::memory_order_relaxed) & ~1ULL;
-        version.store(current | 1u, std::memory_order_relaxed);
-        /* Prevent slot stores from reordering before the odd seqlock state on weak-memory CPUs. */
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        Slot& slot = slots[target];
-        slot.b0.store(next.b0, std::memory_order_relaxed);
-        slot.b1.store(next.b1, std::memory_order_relaxed);
-        slot.b2.store(next.b2, std::memory_order_relaxed);
-        slot.a1.store(next.a1, std::memory_order_relaxed);
-        slot.a2.store(next.a2, std::memory_order_relaxed);
-        active.store(target, std::memory_order_release);
-        version.store(current + 2u, std::memory_order_release);
-    }
-
-    BiquadCoefficients snapshot() noexcept {
-        const uint64_t before = version.load(std::memory_order_acquire);
-        if ((before & 1u) != 0)
-            return rt;
-        const uint32_t idx = active.load(std::memory_order_acquire) & 1u;
-        const Slot& slot = slots[idx];
-        const BiquadCoefficients next{
-            slot.b0.load(std::memory_order_relaxed),
-            slot.b1.load(std::memory_order_relaxed),
-            slot.b2.load(std::memory_order_relaxed),
-            slot.a1.load(std::memory_order_relaxed),
-            slot.a2.load(std::memory_order_relaxed),
-        };
-        /* Order coefficient loads before the closing version check on weak-memory CPUs. */
-        std::atomic_thread_fence(std::memory_order_acquire);
-        const uint64_t after = version.load(std::memory_order_relaxed);
-        if (after != before)
-            return rt;
-        rt = next;
-        return next;
-    }
-};
-
 /* handle (moved verbatim) */
 struct auradsp_handle_s {
     JamesDSPLib jdsp;
@@ -641,6 +586,15 @@ struct auradsp_handle_s {
     std::mutex ctrl_mutex;            /* 仅保护 init/teardown/参数应用，不进 process */
     std::atomic<int> state{AURADSP_STATE_BYPASS};
     std::atomic<bool> open{false};
+    /* ENG-10: RT in-flight drain for destroy. process_impl brackets
+     * each block with rt_in_flight inc/dec (lock-free atomics, RT
+     * legal); destroy sets destroying (new blocks bail with E_STATE)
+     * and waits bounded for the count to reach zero before teardown.
+     * The header contract still requires the host to stop issuing new
+     * calls once destroy starts — the drain only covers blocks that
+     * were already in flight. */
+    std::atomic<int> rt_in_flight{0};
+    std::atomic<bool> destroying{false};
     /* [PATCHED-AuraDSP P-047] 拓扑变更的 RT 状态重置请求（L-02）。
      * 值是要重置的目标 generation（0=无请求），不是无代际布尔位。控制线程
      * 完成控制侧准备后 release 写入；RT 只消费 active 代的请求，未来代请求
@@ -712,15 +666,17 @@ struct auradsp_handle_s {
     /* 最终输出（auradsp_process 的 out 缓冲）per-channel 线性峰值，
      * 由 viz_write 按块 stride 同一趟扫描记录（stereo 时 [0]/[1] 与
      * viz_lvl_l/r 同源）。emit_viz 转 dBFS 填 channel_levels。 */
-    float  ch_out_peak[AURADSP_CH_MAX] = {};
+    /* ENG-08: atomic — RT writes per block, control/UI reads via
+     * auradsp_channel_peaks. */
+    std::atomic<float> ch_out_peak[AURADSP_CH_MAX] = {};
     /* RT 线程每块记录的声道数（2/6/8），emit_viz 填 channel_count；0=尚无块。 */
-    int    last_block_ch = 0;
+    std::atomic<int> last_block_ch{0};  /* ENG-08: RT-written, UI-read */
     /* [P2 静音门控] 输入连续静音 ≥ hold 且本链输出残余 < -120 dBFS 时，
      * 跳过整条效果链、直出零（省 CPU/降功耗）；输入一旦有信号当块退出，
      * 无淡入淡出。仅 RT 线程读写；AURADSP_GATE=0 关闭，AURADSP_GATE_DB
      * 覆盖阈值（默认 -90 dBFS）。 */
     bool   gate_enabled = true;
-    bool   gate_active = false;
+    std::atomic<bool> gate_active{false};  /* ENG-08: RT-written, UI-read */
     int    gate_silent_frames = 0;   /* 连续静音帧数（封顶 hold，防溢出） */
     int    gate_hold_frames = 0;     /* = 2000ms × fs（create 时按实际 fs 定） */
     float  gate_peak_thresh = 3.16227766e-5f; /* -90 dBFS 线性 */
@@ -742,7 +698,15 @@ struct auradsp_handle_s {
     int    stage_ch_active = 2;
 
     /* Liveprog 状态 */
-    float* lp_slider_ptr[64] = {};    /* slider1..64 的 VM 寄存器指针（代码加载后刷新） */
+    /* ENG-09: slider publication mirrors the MC host (atomic value +
+     * generation). Control thread stores p.lp_param and bumps
+     * lp_param_gen; register pointers are published atomically on
+     * code load; only the RT thread dereferences/writes the VM
+     * registers (lp_sync_sliders_rt at stereo-chain block start).
+     * lp_applied_gen is RT-exclusive. */
+    std::atomic<float*> lp_slider_ptr[64] = {};
+    std::atomic<uint64_t> lp_param_gen[64] = {};
+    uint64_t lp_applied_gen[64] = {};
     int    lp_status = 0;             /* 0=无代码 1=编译成功 <0=LiveProgStringParser 错误码 */
     char*  lp_code = nullptr;         /* 已下发代码副本（get_param 回读用） */
     size_t lp_code_len = 0;
@@ -991,11 +955,18 @@ struct auradsp_handle_s {
     /* WP7: 防递归标志（hook_spatial_style 写 room/width/center 时不重置 style 为 3） */
     bool spatial_style_applying = false;
 
+    /* ENG-08: last_error is written by set_error (control thread)
+     * and read via auradsp_last_error from any thread; the mutex
+     * makes both sides race-free (leaf lock, never held across
+     * other acquisitions). */
     char   last_error[256] = {0};
+    std::mutex last_error_mutex;
 };
 
 inline void set_error(auradsp_handle h, const char* msg) {
-    if (h) { snprintf(h->last_error, sizeof(h->last_error), "%s", msg); }
+    if (!h) return;
+    std::lock_guard<std::mutex> lk(h->last_error_mutex);
+    snprintf(h->last_error, sizeof(h->last_error), "%s", msg);
 }
 
 inline 
@@ -1065,6 +1036,7 @@ extern std::atomic<int> g_conv_alloc_fail_countdown;
 void* conv_path_alloc(size_t bytes);
 void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
+void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
@@ -1088,6 +1060,10 @@ struct SpatialImageTap {
     float gL, gR;
 };
 float spatial_itd_samples(float degrees, float sample_rate);
+/* ENG-02: far-ear head-shadow lowpass cutoff (Hz) for a source at
+ * `degrees` azimuth (degrees, not radians): 8000 Hz dead ahead,
+ * falling linearly to 2500 Hz at |deg| >= 110. */
+float spatial_far_ear_fc(float degrees);
 void spatial_pinna_peak(float degrees, float far_weight,
                         float* frequency, float* gain_db);
 int spat_image_taps(float sample_rate, float room, float head,

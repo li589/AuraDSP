@@ -5,10 +5,14 @@ import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/engine/head_tracker.dart';
 
+/// 条件轮询（TST2-51）：超时必须判红——旧版静默 return，
+/// 条件永不成立时靠后续断言兜底，多处还没有终断言。
 Future<void> _until(bool Function() cond, {int timeoutMs = 3000}) async {
   final deadline = DateTime.now().add(Duration(milliseconds: timeoutMs));
   while (!cond()) {
-    if (DateTime.now().isAfter(deadline)) return;
+    if (DateTime.now().isAfter(deadline)) {
+      fail('_until 超时（${timeoutMs}ms）：条件未成立');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
@@ -141,6 +145,7 @@ void main() {
 
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isFalse);
     });
   });
 
@@ -207,8 +212,15 @@ void main() {
         m.setSpatialHeadTrack(i.isEven);
       }
       await _until(() => !m.headTrackerRunningForTesting);
-      // 给在途 bind 一个落定的机会，再断言没有迟到复活的监听。
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // 采样观察窗口：给在途 bind 落定的机会，期间监听不得
+      // 迟到复活（「一段时间不发生」只能采样观察，不能轮询到真）。
+      final observeUntil =
+          DateTime.now().add(const Duration(milliseconds: 200));
+      while (DateTime.now().isBefore(observeUntil)) {
+        expect(m.headTrackerRunningForTesting, isFalse,
+            reason: '快速关后监听不得迟到复活');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(m.spatialHeadTrack, isFalse);
       expect(m.headTrackerRunningForTesting, isFalse,
           reason: '快速关后不得有孤儿 UDP 监听残留');
@@ -276,6 +288,7 @@ void main() {
 
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
+      expect(m.headTrackerRunningForTesting, isFalse);
     });
   });
 }

@@ -42,6 +42,8 @@ class _PlayerState {
   String artist = '';
   String album = '';
   int lengthUs = 0;
+  double rate = 1.0;
+  String _identity = '';
   int anchorPosUs = 0;
   DateTime anchorTime = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -54,13 +56,16 @@ class _PlayerState {
     if (st != null) status = st;
     final meta = props['Metadata'];
     if (meta is DBusDict) _applyMetadata(meta);
-    final pos = _asInt(props['Position']);
-    anchorPosUs = pos ?? 0;
+    rate = _asRate(props['PlaybackRate']) ?? rate;
+    anchorPosUs = _clampUs(_asInt(props['Position']) ?? 0);
     anchorTime = now;
   }
 
   /// 应用一条 PropertiesChanged 增量（changedProperties 字典）。
+  int? _pendingPositionUs;
+
   void applyChanged(DBusDict changed, DateTime now) {
+    _pendingPositionUs = null;
     changed.children.forEach((k, v) {
       if (k is! DBusString || v is! DBusVariant) return;
       switch (k.value) {
@@ -72,24 +77,40 @@ class _PlayerState {
           if (st != null) status = st;
         case 'Metadata':
           if (v.value is DBusDict) {
+            // APP3-18：仅曲目身份变化才归零位置；同曲目封面/
+            // 专辑/艺术家修正不得把歌词位置打回 0。同一信号另
+            // 带 Position 时无论字典顺序如何，Position 在本轮
+            // 结束后统一覆盖锚（见下方 post-pass）。
+            final prevIdentity = _identity;
             _applyMetadata(v.value as DBusDict);
-            // 换歌惯例：位置归零（若同一信号里另带 Position，
-            // 其处理在后，会覆盖本锚）。
-            anchorPosUs = 0;
+            if (_identity != prevIdentity) {
+              anchorPosUs = 0;
+              anchorTime = now;
+            }
+          }
+        case 'PlaybackRate':
+          final r = _asRate(v.value);
+          if (r != null) {
+            anchorPosUs = positionUsAt(now);
             anchorTime = now;
+            rate = r;
           }
         case 'Position':
           final pos = _asInt(v.value);
-          if (pos != null) {
-            anchorPosUs = pos;
-            anchorTime = now;
-          }
+          if (pos != null) _pendingPositionUs = _clampUs(pos);
       }
     });
+    // Position 恒为本轮最终锚，与字典迭代顺序无关（APP3-18）。
+    final pending = _pendingPositionUs;
+    if (pending != null) {
+      anchorPosUs = pending;
+      anchorTime = now;
+      _pendingPositionUs = null;
+    }
   }
 
   void applySeeked(int posUs, DateTime now) {
-    anchorPosUs = posUs;
+    anchorPosUs = _clampUs(posUs);
     anchorTime = now;
   }
 
@@ -101,14 +122,31 @@ class _PlayerState {
     title = _asString(fields['xesam:title']) ?? '';
     artist = _asStringList(fields['xesam:artist']).join(', ');
     album = _asString(fields['xesam:album']) ?? '';
-    lengthUs = _asInt(fields['mpris:length']) ?? 0;
+    lengthUs = _clampUs(_asInt(fields['mpris:length']) ?? 0);
+    // 身份：优先 mpris:trackid；无则标题+艺术家（专辑/封面
+    // 修正不算换歌）。
+    final trackId = fields['mpris:trackid'];
+    _identity = trackId is DBusObjectPath
+        ? 'id:${trackId.value}'
+        : 'ta:$title\u0000$artist';
   }
 
   int positionUsAt(DateTime now) {
     if (!isPlaying) return anchorPosUs;
-    var p = anchorPosUs + now.difference(anchorTime).inMicroseconds;
+    final elapsed = now.difference(anchorTime).inMicroseconds;
+    var p = anchorPosUs + (elapsed * rate).round();
     if (lengthUs > 0 && p > lengthUs) p = lengthUs;
     return p < 0 ? 0 : p;
+  }
+
+  /// 微秒量钳制：负数与超大 uint64（>7 天）都不可信。
+  static int _clampUs(int v) =>
+      v < 0 ? 0 : (v > 7 * 24 * 3600 * 1000000 ? 7 * 24 * 3600 * 1000000 : v);
+
+  static double? _asRate(DBusValue? v) {
+    final r = v is DBusDouble ? v.value : null;
+    if (r == null || !r.isFinite) return null;
+    return r.clamp(0.0, 4.0);
   }
 
   MediaTrackMetadata at(DateTime now) {
@@ -168,6 +206,13 @@ class MprisProvider implements MediaSessionProvider {
   bool _disposed = false;
   bool _started = false;
 
+  /// 启停/总线代际（APP3-18）：stop 或总线故障后，旧 init/
+  /// _addPlayer 的异步续体一律失效，不再 stop 后重插播放器。
+  int _generation = 0;
+  Future<void>? _initInFlight;
+  int _initGen = -1;
+  final Map<String, int> _playerGen = {};
+
   /// 总线故障态：失败只在进入故障时记一次（审查 F2）——无桌面会话的
   /// 环境里若每轮重试都 swallow，会把错误汇刷满。
   bool _busDown = false;
@@ -186,6 +231,7 @@ class MprisProvider implements MediaSessionProvider {
   @override
   void stop() {
     _started = false;
+    _generation++;
     _teardownBus();
   }
 
@@ -200,8 +246,23 @@ class MprisProvider implements MediaSessionProvider {
 
   /// 建连 + 订阅 + 初始枚举。先订阅后枚举，避免间隙里丢事件
   /// （枚举到的播放器再按名去重合并）。
-  Future<void> _init() async {
-    if (_disposed || !_started) return;
+  Future<void> _init() {
+    if (_disposed || !_started) return Future<void>.value();
+    // 单飞：多个 stream error 不得并发建连/订阅（APP3-18）；
+    // 在飞的是旧代际（stop 后立刻 start）则排队新一轮。
+    final inFlight = _initInFlight;
+    if (inFlight != null) {
+      if (_initGen == _generation) return inFlight;
+      return inFlight.then((_) => _init());
+    }
+    _initGen = _generation;
+    return _initInFlight = _doInit().whenComplete(() {
+      _initInFlight = null;
+    });
+  }
+
+  Future<void> _doInit() async {
+    final gen = _generation;
     try {
       _client ??= DBusClient.session();
       final client = _client!;
@@ -222,8 +283,10 @@ class MprisProvider implements MediaSessionProvider {
         path: _path,
       ).listen(_onSeeked, onError: _onStreamError);
       final names = await client.listNames();
+      if (gen != _generation || _disposed || !_started) return;
       for (final name in names.where((n) => n.startsWith(_prefix))) {
-        await _addPlayer(name);
+        await _addPlayer(name, gen);
+        if (gen != _generation || _disposed || !_started) return;
       }
       _busDown = false;
       _refresh();
@@ -255,6 +318,7 @@ class MprisProvider implements MediaSessionProvider {
   /// 会话总线不可用（无桌面会话等）：静默降级为无曲目；旧客户端
   /// 先关再弃，故障只在进入时记一次（审查 F2）；慢速重试恢复。
   void _onBusFailure(Object e, StackTrace? st) {
+    _generation++;
     final stale = _client;
     _client = null;
     _teardownBus();
@@ -263,22 +327,32 @@ class MprisProvider implements MediaSessionProvider {
     if (!_disposed && !_busDown && st != null) swallow(e, st);
     _busDown = true;
     if (_started && !_disposed) {
+      _recovery?.cancel();
       _recovery = Timer(_recoveryDelay, () => unawaited(_init()));
     }
   }
 
-  Future<void> _addPlayer(String name) async {
+  Future<void> _addPlayer(String name, int gen) async {
     final client = _client;
     if (client == null || _disposed) return;
+    final playerGen = _playerGen[name] ?? 0;
     try {
       final owner = await client.getNameOwner(name);
       if (owner != null) _uniqueToName[owner] = name;
       final obj = DBusRemoteObject(client, name: name, path: _path);
       final props = await obj.getAllProperties(_playerIface);
-      final state = _PlayerState()..applyAll(props, DateTime.now());
-      if (!_disposed && _started) {
-        _players[name] = state;
+      // APP3-18：插入前复核代际与 owner——播放器已消失/换主
+      // 时旧状态不得在移除后被重新插入。
+      if (_disposed ||
+          !_started ||
+          gen != _generation ||
+          playerGen != (_playerGen[name] ?? 0)) {
+        return;
       }
+      final ownerNow = await client.getNameOwner(name);
+      if (ownerNow == null || (owner != null && ownerNow != owner)) return;
+      if (gen != _generation || playerGen != (_playerGen[name] ?? 0)) return;
+      _players[name] = _PlayerState()..applyAll(props, DateTime.now());
     } catch (e, st) {
       // 单个播放器读取失败（刚退出等）不拖垮整轮枚举。
       swallow(e, st);
@@ -288,13 +362,16 @@ class MprisProvider implements MediaSessionProvider {
   void _onNameOwnerChanged(DBusNameOwnerChangedEvent e) {
     if (_disposed || !_started || !e.name.startsWith(_prefix)) return;
     final newOwner = e.newOwner;
+    // 任一 owner 变化都使在飞的 _addPlayer 失效。
+    _playerGen[e.name] = (_playerGen[e.name] ?? 0) + 1;
     if (newOwner == null || newOwner.isEmpty) {
       _players.remove(e.name);
       _uniqueToName.removeWhere((_, v) => v == e.name);
       _refresh();
     } else {
       _uniqueToName[newOwner] = e.name;
-      unawaited(_addPlayer(e.name).then((_) => _refresh()));
+      final gen = _generation;
+      unawaited(_addPlayer(e.name, gen).then((_) => _refresh()));
     }
   }
 
@@ -326,7 +403,7 @@ class MprisProvider implements MediaSessionProvider {
   /// 按当前状态重选曲目并推送；同时管理本地外推计时器的启停
   /// （仅选中曲目处于 Playing 时才需要逐秒推进位置）。
   void _refresh() {
-    if (_disposed) return;
+    if (_disposed || !_started) return;
     _PlayerState? best;
     var bestScore = -1;
     for (final state in _players.values) {

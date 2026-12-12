@@ -79,6 +79,36 @@ void main() {
     expect(storage.builtinResourcesDir, isNull);
   });
 
+  test('APP3-01 library candidates are anchored to the executable dir', () {
+    final sep = Platform.pathSeparator;
+    final exeDir = '${sep}opt${sep}auradsp';
+    final prod = PlatformProfile.anchoredLibraryCandidates(
+      executableDir: exeDir,
+      installedRelative: const ['libx.so', 'lib/libx.so', 'engine/libx.so'],
+      devRelative: const ['build/libx.so'],
+      includeDevCandidates: false,
+    );
+    expect(prod, [
+      '$exeDir${sep}libx.so',
+      '$exeDir${sep}lib${sep}libx.so',
+      '$exeDir${sep}engine${sep}libx.so',
+    ]);
+    final dev = PlatformProfile.anchoredLibraryCandidates(
+      executableDir: exeDir,
+      installedRelative: const ['libx.so'],
+      devRelative: const ['build/libx.so'],
+      includeDevCandidates: true,
+      devBaseDir: '${sep}repo',
+    );
+    expect(dev.last, '${sep}repo${sep}build${sep}libx.so');
+    // 生产候选不得含裸名或 CWD 相对路径。
+    for (final c in PlatformProfile.engineLibraryCandidates) {
+      if (Platform.isAndroid) continue;
+      expect(c.startsWith(sep) || RegExp(r'^[A-Za-z]:').hasMatch(c), isTrue,
+          reason: c);
+    }
+  });
+
   test('BuiltinDirs and ResourceLocator safely handle injected builtinResourcesDir', () {
     final tmp = Directory.systemTemp.createTempSync('auradsp_b1_t3_');
     try {

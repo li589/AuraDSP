@@ -10,6 +10,14 @@ import os
 import sys
 import paramiko
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 def run_vm(cmd):
     known_hosts = os.environ.get("VM_KNOWN_HOSTS")
     if not known_hosts:

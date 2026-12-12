@@ -4,18 +4,14 @@
 // 按硬编码分桶重排，两者与引擎 process_stereo_chain 的真实执行序都
 // 不一致——跨桶拖动图上不动、拖自研级音频零变化。本组契约钉住：
 // vendor 子序提取/真序拼合纯函数的不变量 + 面板/链卡的接线形态。
-import 'dart:io';
-
 import 'package:auradsp_app/core/effect_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
+
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16），注释里的字样
+/// 不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
 
 /// 源码契约按「去空白」匹配：`dart format` 会按行长自由折行，
 /// 逐字面量匹配会把一次纯格式化误判成行为回归（2026-11-20 P3 实测踩到）。
@@ -170,12 +166,8 @@ void main() {
 
     test('setGraphOrder 改序后广播 UI 通知', () {
       final chain = _read('app/auradsp_app/lib/core/state/state_chain.dart');
-      final start = chain.indexOf('void setGraphOrder');
-      expect(start, greaterThanOrEqualTo(0));
-      // 函数体含 send({...}) 的花括号，不能按首个 } 切分；取定长窗口
-      // 并夹紧到文件长度（第六轮窗口越界教训）。
-      final end = (start + 700 > chain.length) ? chain.length : start + 700;
-      final body = chain.substring(start, end);
+      // 字符串感知括号配对取真实函数体（TST2-16），不用定长窗口。
+      final body = extractBodyAfter(chain, 'void setGraphOrder');
       expect(body.contains('scheduleAutoSave();'), isTrue);
       expect(body.contains('_notifyUi();'), isTrue);
     });

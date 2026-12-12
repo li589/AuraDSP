@@ -47,7 +47,7 @@ LINUX_CMAKE = os.path.join(ROOT, "core", "desktop", "linux", "CMakeLists.txt")
 CORE_SOURCES = os.path.join(ENGINE, "core_sources.cmake")
 CORE_CMAKE = os.path.join(ENGINE, "cmake", "auradsp_engine_core.cmake")
 
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "gates"))
 import gen_engine_map  # noqa: E402  复用其 .def 解析 / .map 渲染（单一真源）
 
 FAIL = []

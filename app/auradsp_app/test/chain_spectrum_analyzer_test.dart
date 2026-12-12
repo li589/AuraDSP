@@ -20,6 +20,18 @@ Widget _wrap(Widget child) => MaterialApp(
       home: Scaffold(body: SingleChildScrollView(child: child)),
     );
 
+/// 已编译 Windows 引擎 DLL 的路径（活体 FFI 用例前置条件）；
+/// 不存在时为 null，用例显式 skip 而非真空通过（TST2-17）。
+final String? _liveprogDllPath = () {
+  for (final c in const [
+    '../../core/desktop/windows/out/Release/auradsp_engine.dll',
+    'core/desktop/windows/out/Release/auradsp_engine.dll',
+  ]) {
+    if (File(c).existsSync()) return File(c).absolute.path;
+  }
+  return null;
+}();
+
 void main() {
   group('FullChainTransferCalculator 纯内存静音频响与延迟测试', () {
     test('对数频率轴均匀覆盖 20Hz ~ 20kHz', () {
@@ -90,6 +102,28 @@ void main() {
         closeTo(0.0, 0.3),
         reason: '节点 200Hz/0dB 处不得被 arbmag 抬升',
       );
+    });
+
+    test('APP2-07 shelf 异常 q 不产生 NaN', () {
+      for (final q in [20.0, 0.0, -1.0, double.nan, double.infinity]) {
+        for (final calc in [
+          FullChainTransferCalculator.calcLowShelfDb,
+          FullChainTransferCalculator.calcHighShelfDb,
+        ]) {
+          final v = calc(
+              f: 100, cutoff: 200, gainDb: 12, q: q, sampleRate: 48000);
+          expect(v.isFinite, isTrue, reason: 'q=$q');
+        }
+      }
+    });
+
+    test('APP2-06 极值不恒含 0dB', () {
+      final model = AppModel(testing: true);
+      model.postGain = 5.0;
+      final res = FullChainTransferCalculator.compute(
+          model: model, channel: 'stereo');
+      expect(res.minGain, greaterThan(4.0));
+      expect(res.maxGain, greaterThanOrEqualTo(res.minGain));
     });
 
     test('Filter 开启后高低切频响响应计算准确', () {
@@ -259,12 +293,36 @@ void main() {
       final resSpatial = FullChainTransferCalculator.compute(model: model, channel: 'FL');
       expect(resSpatial.maxGain, greaterThan(res0.maxGain));
 
-      // 2. Convolver 开启产生滤波增益变动
+      // 2. Convolver 开启产生滤波增益变动：给已知 IR 频谱（全频 +4 dB），
+      // 计算器按 specDb*0.5*mix 叠加 → 每点应恰比空间音效结果高 2 dB。
+      // （旧断言是 List 身份 !=，逐值全等也恒真，TST2-29。）
       model.convEnabled = true;
       model.convReady = true;
       model.convMix = 1.0;
+      model.convSpectrum = [List<double>.filled(64, 4.0)];
       final resConv = FullChainTransferCalculator.compute(model: model, channel: 'FL');
-      expect(resConv.gainsDb != resSpatial.gainsDb, isTrue);
+      expect(resConv.gainsDb, isNot(equals(resSpatial.gainsDb)));
+      for (var i = 0; i < resConv.gainsDb.length; i++) {
+        expect(resConv.gainsDb[i] - resSpatial.gainsDb[i], closeTo(2.0, 1e-9),
+            reason: '卷积叠加量在频点 $i 不符（IR +4dB × 0.5 × mix 1.0）');
+      }
+
+      // 2b. DDC 开启（无 VDC 文件 → 默认校准轮廓）：5 kHz 附近应压低
+      // 约 1.2 dB、低频端抬升，关掉后回到卷积结果。
+      model.ddcOn = true;
+      model.ddcReady = true;
+      model.ddcPath = 'nonexistent.vdc';
+      final resDdc = FullChainTransferCalculator.compute(model: model, channel: 'FL');
+      final idx5k = resDdc.frequencies.indexWhere((f) => f >= 5000.0);
+      expect(resDdc.gainsDb[idx5k] - resConv.gainsDb[idx5k],
+          closeTo(-1.2, 0.05),
+          reason: 'DDC 默认轮廓在 5kHz 应压低约 1.2dB');
+      expect(resDdc.gainsDb.first - resConv.gainsDb.first,
+          closeTo(0.8 * (1.0 - resDdc.frequencies.first / 200), 0.01),
+          reason: 'DDC 默认轮廓低频端应抬升');
+      model.ddcOn = false;
+      model.ddcReady = false;
+      model.ddcPath = null;
 
       // 3. Liveprog 无代码/直通时诚实无偏染色；启用 EqualizerAPO / RBJ 峰值 / 多声道 MC 时真实反应
       model.lpEnabled = true;
@@ -284,7 +342,7 @@ spl0 = eqL.process_biquad(spl0);
 spl1 = eqR.process_biquad(spl1);
 ''');
       final resLp = FullChainTransferCalculator.compute(model: model, channel: 'FL');
-      expect(resLp.gainsDb != resConv.gainsDb, isTrue);
+      expect(resLp.gainsDb, isNot(equals(resConv.gainsDb)));
       // Center around 1 kHz boosted ~ +6 dB compared to resConv
       final idx1k = resLp.frequencies.indexWhere((f) => f >= 1000.0);
       expect(resLp.gainsDb[idx1k] - resConv.gainsDb[idx1k], closeTo(6.0, 0.35));
@@ -394,21 +452,7 @@ spl2 *= g;
     });
 
     test('Dart FFI measureLiveprogResponse 与状态缓存全链端到端联动', () {
-      const candidates = [
-        '../../core/desktop/windows/out/Release/auradsp_engine.dll',
-        'core/desktop/windows/out/Release/auradsp_engine.dll',
-      ];
-      String? dllPath;
-      for (final c in candidates) {
-        if (File(c).existsSync()) {
-          dllPath = File(c).absolute.path;
-          break;
-        }
-      }
-      if (dllPath == null) {
-        return; // 无已编译 Windows DLL 的纯无头环境跳过原生活体联动
-      }
-      final lib = AuraDspLib.load(dllPath);
+      final lib = AuraDspLib.load(_liveprogDllPath!);
       const peakCode = '''
 slider1:1000<100,10000,10>Frequency (Hz)
 slider2:0.0<-18,18,0.5>Gain (dB)
@@ -486,6 +530,9 @@ spl2 *= gc;
       );
       expect(mcDb, isNotNull);
       expect(mcDb![mcDb.length ~/ 2], closeTo(-5.0, 0.15));
-    });
+    },
+        skip: _liveprogDllPath != null
+            ? false
+            : '无已编译 Windows 引擎 DLL，原生活体联动不执行');
   });
 }

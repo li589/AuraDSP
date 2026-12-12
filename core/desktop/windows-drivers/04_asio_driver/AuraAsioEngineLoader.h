@@ -72,9 +72,15 @@ public:
                 auto fnGetParam = (FnEngGetParam)GetProcAddress(h, "auradsp_get_param");
                 // viz 为可选绑定：缺失只丢频谱回传，不否决引擎装载。
                 auto fnVizRead = (FnEngVizRead)GetProcAddress(h, "auradsp_viz_read");
+                // WIN-49：ABI 强校验（同桥侧 P-028 口径）+ setParam
+                // 必备——系统安装的旧引擎优先命中时不得静默装载成
+                // 参数永不下发的半瘫引擎，继续试下一候选。
+                using FnEngAbi = uint32_t(__cdecl*)();
+                auto fnAbi = (FnEngAbi)GetProcAddress(h, "auradsp_abi");
+                const bool abiOk = fnAbi && fnAbi() == 2u;
 
-                if (fnCreate && fnDestroy && fnProcessGeometry &&
-                    fnRequestGeometry && fnGetActiveGeometry) {
+                if (abiOk && fnCreate && fnDestroy && fnProcessGeometry &&
+                    fnRequestGeometry && fnGetActiveGeometry && fnSetParam) {
                     m_hModule = h;
                     m_pfnCreate = fnCreate;
                     m_pfnDestroy = fnDestroy;

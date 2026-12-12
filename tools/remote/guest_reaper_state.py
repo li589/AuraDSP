@@ -9,7 +9,16 @@
 用法：python guest_reaper_state.py
 """
 import glob
+import sys
 import os
+
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 
 def main():

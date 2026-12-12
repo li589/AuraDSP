@@ -355,5 +355,8 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
     if (strcmp(mode, "race_iir") == 0) return RunIirRace();
     if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
-    return RunFrozenUpdate();
+    if (strcmp(mode, "frozen") == 0) return RunFrozenUpdate();
+    /* PLT-06: unknown mode must not silently run the default case. */
+    fprintf(stderr, "unknown mode: %s\n", mode);
+    return 2;
 }

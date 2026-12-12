@@ -14,8 +14,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
-      - 'tools/bin/win_env_sanitize.py'
+      - 'tools/themes/resource_pipeline/**'
+      - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   pull_request:
     paths:
@@ -24,8 +24,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
-      - 'tools/bin/win_env_sanitize.py'
+      - 'tools/themes/resource_pipeline/**'
+      - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   merge_group:
   workflow_dispatch:
@@ -42,6 +42,31 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+
+      # Windows runner 默认没有 unzip。subosito/flutter-action 在走缓存
+      # 恢复路径时会调用 `unzip`（setup.sh: unzip: command not found，
+      # exit 127），一旦该 runner 命中/未命中缓存的分支不同就间歇性失败。
+      # 这里放一个 PowerShell 包装的 unzip 到 PATH 上，供 action 调用。
+      # （2026-12-12：由 CI 失败日志定位，非代码问题。）
+      - name: 提供 unzip 兼容层（Windows runner 默认无 unzip）
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'unzip-shim'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          # 同时放 .sh（bash 调）与 .cmd（cmd 调），都转给 PowerShell
+          $shim = @'
+          param([Parameter(ValueFromRemainingArguments=$true)]$Args)
+          foreach ($a in $Args) {
+            if ($a -like '-*') { continue }   # 忽略 -o/-q 等开关
+            Expand-Archive -LiteralPath $a -DestinationPath . -Force
+          }
+          '@
+          Set-Content -LiteralPath (Join-Path $dir 'unzip.ps1') -Value $shim -Encoding utf8
+          # bash 用：#!/bin/sh 包装，转调 powershell
+          $shBody = "#!/bin/sh`nexec powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dir\\unzip.ps1`" `"`$@`"`n"
+          Set-Content -LiteralPath (Join-Path $dir 'unzip') -Value $shBody -Encoding utf8 -NoNewline
+          echo "$dir" >> $env:GITHUB_PATH
+          Write-Host "unzip shim 已就绪: $dir"
 
       - name: 安装 Flutter（与主 CI 同钉版 3.47.9）
         uses: subosito/flutter-action@v2
@@ -66,7 +91,9 @@ jobs:
       - name: 构建引导壳（CMake/MSVC）
         shell: pwsh
         run: |
-          cmake -S installer/windows/custom_installer/bootstrapper -B build/installer/bootstrapper -A x64
+          # CI 是测试 harness 而非发行构建：签名校验默认开且需发布者
+          # 指纹钉定（INS 提权链），CI 显式走 unsigned-test-only。
+          cmake -S installer/windows/custom_installer/bootstrapper -B build/installer/bootstrapper -A x64 -DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build build/installer/bootstrapper --config Release
           if ($LASTEXITCODE -ne 0) { throw "bootstrapper build failed" }

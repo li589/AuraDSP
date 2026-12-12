@@ -115,6 +115,18 @@ def mask_comments(text):
     n = len(text)
     while i < n:
         c = text[i]
+        if c in "'\"":  # 字符串内的 // 不是注释（TST1-36）
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == c:
+                    j += 1
+                    break
+                j += 1
+            i = j
+            continue
         if c == "/" and i + 1 < n and text[i + 1] == "/":
             j = text.find("\n", i)
             j = n if j < 0 else j
@@ -136,7 +148,7 @@ def mask_comments(text):
 
 def extract_block(text, masked, marker):
     """取 marker 之后第一个平衡花括号块的原文切片。"""
-    idx = text.find(marker)
+    idx = mask_comments(text).find(marker)  # 注释里的同形 marker 不算
     if idx < 0:
         return None
     bidx = masked.find("{", idx)
@@ -201,8 +213,7 @@ def main():
           not (branch_lits & WINDOWS_ONLY_IDS),
           str(sorted(branch_lits & WINDOWS_ONLY_IDS)))
     check("composeMode 的 linux 分支以 optionsFor(os) 判定候选合法性",
-          "optionsFor(os!)" in linux_branch.replace(" ", "")
-          or "optionsFor(os!)" in linux_branch)
+          "optionsFor(os!)" in linux_branch.replace(" ", ""))
 
     # ---------------- B. 设置页 OS 门控 ----------------
     gate_re = re.compile(

@@ -30,4 +30,12 @@ from .common import reconfigure_streams
 # packkit 即获得同一口径，不必各自重复。
 reconfigure_streams()
 
+# 工具链路径（2026-12-12 方案 C）：把仓库根 toolchain.json 登记的工具目录
+# 前置到 PATH。packkit 下 49 处外部调用（cmake / flutter / powershell /
+# signtool / java / adb / apksigner）写的是裸命令名，靠这一步统一命中
+# 配置里的版本，而不必逐个改成绝对路径。失败静默、幂等。
+from . import toolchain_bridge as _toolchain_bridge  # noqa: E402
+
+_toolchain_bridge.apply()
+
 __all__ = ["reconfigure_streams"]

@@ -17,7 +17,9 @@ abstract interface class WindowsSystemPort {
   /// 当前平台是否具备这套 Windows 系统工具。
   bool get available;
 
-  /// 从当前工作目录向上最多 4 层查找仓库内的文件（相对候选路径）。
+  /// 在显式环境变量 AURADSP_REPO_ROOT 指向的仓库根内查找文件
+  /// （相对候选路径）。APP3-05 后不再从 CWD 祖先隐式搜索：
+  /// 未设变量或根无仓库标记恒返回 null。
   String? findRepoFile(List<String> relativeCandidates);
 
   /// 以可执行文件所在目录为基准查找随包文件（安装版扁平布局）。
@@ -105,7 +107,8 @@ class ApoRunResult {
     this.toolMessage,
   });
 
-  /// 承载进程退出码（提权时为 PowerShell 的，不代表工具成败）。
+  /// 工具进程退出码（提权时经 -PassThru 回传子进程码；
+  /// 1223 = UAC 取消/拉起失败，APP3-03）。
   final int exitCode;
 
   /// 工具自报成败；null = 未取得工具裁定。

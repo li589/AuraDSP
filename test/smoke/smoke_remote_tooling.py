@@ -81,7 +81,8 @@ def test_parse_check():
 
 
 def test_emergency_guards():
-    path = ROOT / "tools" / "Emergency_Fix_Audio.cmd"
+    # 2026-12-12 tools 重构：急救工具归入 tools/recovery/（与恢复类工具同处）。
+    path = ROOT / "tools" / "recovery" / "Emergency_Fix_Audio.cmd"
     src = path.read_text(encoding="ascii").lower()
     check("net session" in src, "emergency script requires administrator rights")
     check("choice " in src, "emergency script requires explicit confirmation")

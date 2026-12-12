@@ -25,7 +25,9 @@ import 'package:auradsp_app/core/engine_error_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:crypto/crypto.dart';
 
+import '_source_guard.dart';
 import 'fixtures/param_defaults_contract.g.dart';
 
 // ---------------------------------------------------------------------------
@@ -349,31 +351,26 @@ const Map<String, String> kKnownRangeDivergences = {
 // 源码解析 helpers（静态链；不依赖缩进，全部括号配对）
 // ---------------------------------------------------------------------------
 
-/// Part H：定位 engine/ 目录（CWD 基准 ['', '../', '../../']，找不到即抛）。
+/// Part H：定位 engine/ 目录（锚定包根，不再多基准试读，TST2-16）。
 Directory _locateEngineDir() {
-  for (final base in const ['', '../', '../../']) {
-    final d = Directory('${base}engine');
-    if (d.existsSync()) return d;
+  final d = Directory('${packageRoot().path}/../../engine');
+  if (!d.existsSync()) {
+    throw StateError('engine/ 目录不存在（${d.path}）');
   }
-  throw StateError('engine/ 目录不存在（CWD 基准漂移？）');
+  return d;
 }
 
-/// Part I：定位 lib/ 目录（同上基准，找不到即抛）。
+/// Part I：定位 lib/ 目录（锚定包根）。
 Directory _locateLibDir() {
-  for (final base in const ['', '../', '../../']) {
-    final d = Directory('${base}lib');
-    if (d.existsSync()) return d;
+  final d = Directory('${packageRoot().path}/lib');
+  if (!d.existsSync()) {
+    throw StateError('lib/ 目录不存在（${d.path}）');
   }
-  throw StateError('lib/ 目录不存在（CWD 基准漂移？）');
+  return d;
 }
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+/// 读源码并剥注释（.arb/.json 原样）；路径锚定见 _source_guard.dart。
+String _read(String relPath) => readRepoSource(relPath);
 
 /// state.dart 入口 + lib/core/state/ 全部 part 文件拼成的单一库源码。
 ///
@@ -382,70 +379,72 @@ String _read(String relPath) {
 /// 不变量）必须覆盖整个库，否则解析面缺失——曾致 convolver.mix 的
 /// setFloat helper 断链、误判「无引擎下发」而红。
 String _readStateLibrary() {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('${base}app/auradsp_app/lib/core/state.dart');
-    if (!f.existsSync()) continue;
-    final src = f.readAsStringSync();
-    final dir = Directory('${base}app/auradsp_app/lib/core/state');
-    final parts = <String>[];
-    if (dir.existsSync()) {
-      final files = dir
-          .listSync()
-          .whereType<File>()
-          .where((e) => e.path.endsWith('.dart'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
-      for (final e in files) {
-        parts.add(e.readAsStringSync());
-      }
-    }
-    return [src, ...parts].join('\n');
+  final src = _read('lib/core/state.dart');
+  final dir = Directory('${packageRoot().path}/lib/core/state');
+  if (!dir.existsSync()) {
+    throw StateError('lib/core/state 目录不存在（${dir.path}）');
   }
-  throw StateError('找不到 state.dart（cwd=${Directory.current.path}）');
+  final files = dir
+      .listSync()
+      .whereType<File>()
+      .where((e) => e.path.endsWith('.dart'))
+      .toList()
+    ..sort((a, b) => a.path.compareTo(b.path));
+  final parts = [
+    for (final e in files)
+      stripSourceComments(e.readAsStringSync()),
+  ];
+  return [src, ...parts].join('\n');
 }
 
 List<String> _sorted(Set<String> s) => (s.toList()..sort());
 
 /// 去掉行注释与块注释（解析前必须剥离，否则注释里的 id 字样会污染链）。
-String _stripComments(String src) => src
-    .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), ' ')
-    .replaceAll(RegExp(r'//[^\n]*'), ' ');
+/// 字符串感知（TST2-38）：字符串内的 // 与 /* 不误伤——旧正则版会把
+/// 'https://…' 一类字面量后半截当注释吞掉，连带括号配对错位。
+String _stripComments(String src) => stripSourceComments(src);
 
 /// 圆括号配对：从 openIdx 处的 '(' 找到配对 ')'，返回内容区间 (start, end)。
-(int, int) _matchParens(String src, int openIdx) {
-  var depth = 0;
-  for (var j = openIdx; j < src.length; j++) {
-    final c = src[j];
-    if (c == '(') {
-      depth++;
-    } else if (c == ')') {
-      depth--;
-      if (depth == 0) return (openIdx + 1, j);
-    }
-  }
-  return (openIdx + 1, src.length);
-}
+/// 字符串/注释内的括号不计数（TST2-38）。
+(int, int) _matchParens(String src, int openIdx) =>
+    matchDelimiter(src, openIdx, '(', ')');
 
 /// 花括号配对：从 openIdx 处的 '{' 找到配对 '}'，返回内容区间。
-(int, int) _matchBraces(String src, int openIdx) {
-  var depth = 0;
-  for (var j = openIdx; j < src.length; j++) {
-    final c = src[j];
-    if (c == '{') {
-      depth++;
-    } else if (c == '}') {
-      depth--;
-      if (depth == 0) return (openIdx + 1, j);
-    }
-  }
-  return (openIdx + 1, src.length);
-}
+(int, int) _matchBraces(String src, int openIdx) =>
+    matchDelimiter(src, openIdx, '{', '}');
 
 class _SpecInfo {
   final String name;
   final String id;
   final String setter; // setter 表达式原文（块内、已剥注释）
   _SpecInfo(this.name, this.id, this.setter);
+}
+
+/// 从 ParamSpec 块中提取 setter 表达式原文（有界，TST2-38）。
+/// 旧实现取 `setter:` 到块尾——setter 之后若再加字段，其中的 id
+/// 字样会被误收进链。现按顶层逗号切分（括号/花括号/方括号与
+/// 字符串感知），只取 setter 本身。
+String? _extractSetter(String block) {
+  final m = RegExp(r'setter:\s*').firstMatch(block);
+  if (m == null) return null;
+  var depth = 0;
+  var i = m.end;
+  while (i < block.length) {
+    final c = block[i];
+    if (c == "'" || c == '"') {
+      i = skipStringLiteral(block, i);
+      continue;
+    }
+    if (c == '(' || c == '{' || c == '[') {
+      depth++;
+    } else if (c == ')' || c == '}' || c == ']') {
+      depth--;
+    } else if (c == ',' && depth == 0) {
+      break;
+    }
+    i++;
+  }
+  return block.substring(m.end, i).trim();
 }
 
 /// 静态解析 param_schema.dart 全部 `ParamSpec<T>(...)`（含未挂 section 的孤儿）。
@@ -457,11 +456,8 @@ List<_SpecInfo> _parseSpecs(String schemaSrc) {
     final (s, e) = _matchParens(schemaSrc, open);
     final block = _stripComments(schemaSrc.substring(s, e));
     final idm = RegExp(r"id: '([^']*)'").firstMatch(block);
-    final stm = RegExp(r'setter:\s*(.*)$', dotAll: true).firstMatch(block);
-    if (idm == null || stm == null) continue;
-    var setter = stm.group(1)!.trim();
-    // 块内容已排除 ParamSpec(...) 的外层括号，只需去掉行尾逗号
-    setter = setter.replaceFirst(RegExp(r',\s*$'), '').trim();
+    final setter = _extractSetter(block);
+    if (idm == null || setter == null) continue;
     out.add(_SpecInfo(m.group(1)!, idm.group(1)!, setter));
   }
   return out;
@@ -494,8 +490,19 @@ Map<String, String> _parseMethods(String stateSrc) {
       // 方法体 '{' 必须在参数表 ')' 之后（可选 {…} 命名参数的花括号不是体）
       final obr = body.indexOf('{', pe);
       if (obr < 0) continue;
+      // 抽象声明 `void foo();` 无函数体：分号先于 { 时跳过，
+      // 否则会把下一个方法的体误记到本名下。
+      final semi = body.indexOf(';', pe);
+      if (semi >= 0 && semi < obr) continue;
       final (ms, me) = _matchBraces(body, obr);
-      out[m.group(1)!] = _stripComments(body.substring(ms, me));
+      final name = m.group(1)!;
+      // 同名方法后写覆盖先写会让链解析悄悄换一份方法体（TST2-38）：
+      // 真同名（类与 extension 撞名）或解析越界都应响亮失败。
+      if (out.containsKey(name)) {
+        throw StateError('state 库方法同名重复解析: $name'
+            '（类/extension 撞名或括号配对越界）');
+      }
+      out[name] = _stripComments(body.substring(ms, me));
     }
   }
   return out;
@@ -577,6 +584,63 @@ Set<String> _chainIds(String code, Map<String, String> consts) {
   return ids;
 }
 
+/// 严格口径引擎 id 集合（TST2-38）：只认真实下发点——
+/// setInt/setFloat/setString/setStringParam 的首参、send map 的
+/// 'id': 值（含同体内 `final id = '…'` 局部变量解析）。
+/// 不可达分支/死代码里仅出现 id 字样、或只引用 ParamId 常量而
+/// 不下发，都不能满足严格链；宽口径 [_chainIds] 只保留作
+/// writesEngine 形态分类的召回层。
+Set<String> _strictChainIds(String code, Map<String, String> consts) {
+  final ids = <String>{};
+  final locals = <String, String>{};
+  for (final m in RegExp(r"(?:final|var|String)\s+(\w+)\s*=\s*'([^']*)'")
+      .allMatches(code)) {
+    locals[m.group(1)!] = m.group(2)!;
+  }
+  const arg = r"(ParamId\.\w+(?:\s*\(\s*\d+\s*\))?|'[^']*'|\w+)";
+  for (final re in [
+    RegExp(r'set(?:Int|Float|StringParam|String)\(\s*' + arg),
+    RegExp(r"'id':\s*" + arg),
+  ]) {
+    for (final m in re.allMatches(code)) {
+      final a = m.group(1)!;
+      if (a.startsWith("'") || a.startsWith('ParamId.')) {
+        ids.add(_resolveArg(a, consts));
+      } else if (locals.containsKey(a)) {
+        ids.add(locals[a]!);
+      }
+    }
+  }
+  return ids;
+}
+
+Set<String> _transitiveStrictChainIds(
+  String methodName,
+  Map<String, String> methods,
+  Map<String, String> consts, [
+  Set<String>? visited,
+  int depth = 0,
+]) {
+  visited ??= <String>{};
+  final body = methods[methodName];
+  if (body == null || depth > 4) return <String>{};
+  final ids = _strictChainIds(body, consts);
+  for (final m
+      in RegExp(r'(?:^|[^.\w$])([a-zA-Z_]\w*)\s*\(').allMatches(body)) {
+    final fn = m.group(1)!;
+    if (const {'if', 'for', 'while', 'switch', 'return', 'catch', 'setInt',
+              'setFloat', 'setString', 'setStringParam'}.contains(fn)) {
+      continue;
+    }
+    if (methods.containsKey(fn) && !visited.contains(fn)) {
+      visited.add(fn);
+      ids.addAll(
+          _transitiveStrictChainIds(fn, methods, consts, visited, depth + 1));
+    }
+  }
+  return ids;
+}
+
 /// 从 setter 方法体出发做传递方法追踪（深限 4，visited 防环），
 /// 汇总全部可达方法体的引擎 id 引用。
 Set<String> _transitiveChainIds(
@@ -622,9 +686,11 @@ Set<String> _expandTemplates(Iterable<String> ids) {
 
 class _ChainResult {
   final bool writesEngine; // false = setter 不向引擎下发任何参数
-  final Set<String> chain; // 展开后的引擎 id 集合（writesEngine 时非空）
+  final Set<String> chain; // 宽口径展开后的引擎 id 集合（形态分类用）
+  final Set<String> strictChain; // 严格口径（真实下发点）id 集合
   final String? shapeError; // 形态无法解析 / 方法体缺失的说明
-  _ChainResult(this.writesEngine, this.chain, this.shapeError);
+  _ChainResult(this.writesEngine, this.chain, this.shapeError,
+      [this.strictChain = const {}]);
 }
 
 /// setter 表达式的形态分类 + 引擎 id 链解析（Part B 两测试共用同一事实源）。
@@ -648,7 +714,8 @@ _ChainResult _resolveSetterChain(
   final inl =
       RegExp(r"""^m\.set(?:Int|Float|String)\('([^']*)'""").firstMatch(sexp);
   if (inl != null) {
-    return _ChainResult(true, _expandTemplates({inl.group(1)!}), null);
+    final ids = _expandTemplates({inl.group(1)!});
+    return _ChainResult(true, ids, null, ids);
   }
 
   // 形态 2/3/4：m.setX(v) / m.setX(N, v) / m.setX('UI短名', v)
@@ -668,22 +735,29 @@ _ChainResult _resolveSetterChain(
     if (chain.isEmpty) {
       return _ChainResult(false, <String>{}, null);
     }
-    return _ChainResult(true, chain, null);
+    final strict = _expandTemplates(
+        _transitiveStrictChainIds(target, methods, consts));
+    return _ChainResult(true, chain, null, strict);
   }
 
   // 形态 5：块体 { ... m.setXxx(...) ... }（如 arbmag.string）
   if (sexp.startsWith('{')) {
     final chain = <String>{};
+    // 块体内直写的 m.setFloat('id', v) 等下发点也要计入严格链。
+    final strict = _expandTemplates(_strictChainIds(sexp, consts));
     for (final m in RegExp(r'm\.(\w+)\s*\(').allMatches(sexp)) {
       if (methods.containsKey(m.group(1)!)) {
         chain.addAll(_expandTemplates(
             _transitiveChainIds(m.group(1)!, methods, consts)));
+        strict.addAll(_expandTemplates(
+            _transitiveStrictChainIds(m.group(1)!, methods, consts)));
       }
     }
+    chain.addAll(strict);
     if (chain.isEmpty) {
       return _ChainResult(false, <String>{}, null);
     }
-    return _ChainResult(true, chain, null);
+    return _ChainResult(true, chain, null, strict);
   }
 
   return _ChainResult(false, <String>{}, 'setter 形态无法解析（$sexp）');
@@ -859,9 +933,13 @@ void main() {
         // UI-only spec：引擎无对应 id，跳过期望断言（形态已由上面检测）
         if (kUiOnlySpecIds.contains(spec.id)) continue;
 
-        final missing = expected.where((e) => !r.chain.contains(e)).toList();
+        // 期望 id 必须出现在严格链（真实下发点）中：仅在死代码/
+        // 不可达分支里留 id 字样不能满足（TST2-38）。
+        final missing =
+            expected.where((e) => !r.strictChain.contains(e)).toList();
         if (missing.isNotEmpty) {
-          failures.add('${spec.id}: setter 链 [${_sorted(r.chain).join(', ')}] '
+          failures.add('${spec.id}: setter 严格链 '
+              '[${_sorted(r.strictChain).join(', ')}] '
               '不包含期望引擎 id ${missing.join(', ')}'
               '${kAliasToEngineId.containsKey(spec.id) ? '（已登记 alias）' : '（未登记 alias，若是合法差异请补）'}');
         }
@@ -885,6 +963,39 @@ void main() {
               '白名单多出: ${_sorted(kNoEngineWriteSpecIds.difference(detectedNoWrite))}');
     });
   });
+
+    test('Part B 运行时：关键 setter 真的下发期望引擎 id（发送记录）', () {
+      // 静态链再严也只是文本：抽各族代表 setter 真跑一遍，断言
+      // sentParamsForTesting 出现期望引擎 id 且值正确（TST2-38）。
+      // 覆盖形态：直连 float、alias（reverb/gate）、内联 setInt、
+      // helper 展开（stereo.bandN）、ParamId 函数式（input.balance.N）、
+      // 块体直写（convolver.mix）。
+      final m = AppModel(testing: true);
+      m.audioMode = 'virtual';
+      final cases = <String, ({Object probe, String engineId})>{
+        'tube.gain': (probe: 6.0, engineId: 'tube.gain'),
+        'limiter.threshold': (probe: -6.0, engineId: 'limiter.threshold'),
+        'comp.threshold': (probe: -12.0, engineId: 'comp.threshold'),
+        'reverb.decay': (probe: 0.7, engineId: 'freeverb.decay'),
+        'gate.hold': (probe: 120.0, engineId: 'gate.hold_ms'),
+        'bass.enable': (probe: true, engineId: 'bass.enable'),
+        'stereo.band3': (probe: 0.5, engineId: 'stereo.band3'),
+        'input.balance.1': (probe: 0.8, engineId: 'input.balance.1'),
+        'convolver.mix': (probe: 0.4, engineId: 'convolver.mix'),
+      };
+      for (final entry in cases.entries) {
+        final spec = ParamRegistry.byId[entry.key];
+        expect(spec, isNotNull, reason: 'spec ${entry.key} 不存在');
+        m.sentParamsForTesting.clear();
+        _invokeSetter(spec!, m, entry.value.probe);
+        final hits = m.sentParamsForTesting
+            .where((e) => e['id'] == entry.value.engineId)
+            .toList();
+        expect(hits, isNotEmpty,
+            reason: '${entry.key} setter 未下发 ${entry.value.engineId}'
+                '（实际下发 ${m.sentParamsForTesting.map((e) => e['id']).toList()}）');
+      }
+    });
 
   group('Part C — 引擎权威 id ↔ registry spec id 双向对账', () {
     test('差集必须与白名单精确相等（双向）', () {
@@ -928,6 +1039,37 @@ void main() {
   });
 
   group('Part D — 默认值一致性（P-4 回归门禁）', () {
+    test('fixture 内容哈希哨兵匹配（同行改默认值也必须重生）', () {
+      // TST2-01：行数哨兵挡不住同行改默认值/范围/成员映射。
+      // 哈希口径与 tools/gen/gen_param_contract.py 的 sha16 一致：
+      // CRLF 归一后 SHA-256 前 16 位，顺序 param_table/internal/create。
+      String sha16(String rel) {
+        final bytes = File('${packageRoot().path}/../../$rel')
+            .readAsBytesSync();
+        final normalized = <int>[];
+        for (var i = 0; i < bytes.length; i++) {
+          if (bytes[i] == 0x0D &&
+              i + 1 < bytes.length &&
+              bytes[i + 1] == 0x0A) {
+            continue;
+          }
+          normalized.add(bytes[i]);
+        }
+        return sha256.convert(normalized).toString().substring(0, 16);
+      }
+
+      final expected = [
+        sha16('engine/engine_param_table.h'),
+        sha16('engine/engine_internal.h'),
+        sha16('engine/auradsp_engine.cpp'),
+      ].join(':');
+      expect(kContractSourceHashes, expected,
+          reason: '引擎源码内容与 fixture 哈希哨兵不一致'
+              '（期望 $expected，fixture 为 $kContractSourceHashes）。'
+              '引擎源码有任何改动都请重跑 tools/gen/gen_param_contract.py '
+              '再生 fixture，并同步 spec 默认值');
+    });
+
     test('fixture 行数哨兵匹配（引擎源码变更未重生即失败）', () {
       final expected = 'param_table:${const LineSplitter().convert(engineParamTableSrc).length}'
           ';internal:${const LineSplitter().convert(engineInternalSrc).length}'
@@ -937,7 +1079,7 @@ void main() {
               '（期望 $expected，fixture 为 $kContractLineCounts）。'
               '若刚改过 engine_param_table.h / engine_internal.h / '
               'auradsp_engine.cpp，请重跑 '
-              'tools/gen_param_contract.py 再生 fixture');
+              'tools/gen/gen_param_contract.py 再生 fixture');
     });
 
     test('spec.defaultValue 与引擎默认全量一致（分歧须登记）', () {
@@ -1170,7 +1312,10 @@ void main() {
       for (final f in engineDir.listSync(recursive: true).whereType<File>()
           .where((f) => f.path.endsWith('.h') || f.path.endsWith('.hpp')
               || f.path.endsWith('.c') || f.path.endsWith('.cpp'))) {
-        final lines = f.readAsLinesSync();
+        // 剥注释后逐行扫（行号不变）：注释里的 set_error 示例
+        // 不得冒充真实字面量，也不得误报违规（TST2-16/38）。
+        final lines =
+            stripSourceComments(f.readAsStringSync()).split('\n');
         for (var n = 0; n < lines.length; n++) {
           for (final m in literal.allMatches(lines[n])) {
             checked++;
@@ -1191,9 +1336,19 @@ ${bad.join('\n')}''');
     });
 
     test('null handle 特殊返回仍登记（bare 白名单唯一成员）', () {
+      // ENG-08 后形态：早返回 bare "null handle" + 互斥锁下
+      // thread_local 快照（旧三元式 h->last_error : "null
+      // handle" 已不存在）。钉函数体不变量：null 兜底仍是
+      // bare token，且快照在 last_error_mutex 下取。
       final src = _read('engine/auradsp_engine.cpp');
-      expect(src, contains('h->last_error : "null handle"'),
+      final body = extractBodyAfter(
+          src, 'const char* auradsp_last_error(auradsp_handle h)');
+      expect(body, contains('if (!h) return "null handle";'),
           reason: 'auradsp_last_error 的 null-handle 兜底被改动（B-2 契约约束）');
+      expect(body, contains('h->last_error_mutex'),
+          reason: 'ENG-08：last_error 读取必须与 set_error 同锁');
+      expect(body, contains('thread_local'),
+          reason: 'ENG-08：返回指针须为 thread_local 快照');
     });
 
     test('arb 三语为全部 token 提供词条', () {
@@ -1223,7 +1378,8 @@ ${bad.join('\n')}''');
       for (final f in libDir.listSync(recursive: true).whereType<File>()
           .where((f) => f.path.endsWith('.dart')
               && !f.path.contains(engineBoundary))) {
-        final lines = f.readAsLinesSync();
+        final lines =
+            stripSourceComments(f.readAsStringSync()).split('\n');
         for (var n = 0; n < lines.length; n++) {
           if (aliasRe.hasMatch(lines[n])) {
             hits.add('${f.path.replaceFirst(libDir.path, 'lib')}:${n + 1}  '
@@ -1429,7 +1585,7 @@ ${hits.join('\n')}''');
             .values.cast<num>().toList();
         for (var c = 0; c < 17; c++) {
           expect(vals[c].toDouble(), closeTo(rows[i][c], 1e-6),
-              reason: '预设 $i 列 $c 与引擎源码不一致（跑 tools/bin/gen_reverb_presets.py 重生成）');
+              reason: '预设 $i 列 $c 与引擎源码不一致（跑 tools/gen/gen_reverb_presets.py 重生成）');
         }
       }
     });

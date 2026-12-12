@@ -3,19 +3,26 @@
 //   2) 音频停止后氛围频谱必须自行归零（看门狗 + stale 快速衰减）
 import 'dart:math' as math;
 
+import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/features/chrome.dart';
 import 'package:auradsp_app/features/visualizer/controllers/cava_feature_engine.dart';
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
-import 'package:flutter/foundation.dart';
+import 'package:auradsp_app/ui/widgets.dart' show SpectrumView;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 与 _SpectrumPainter 中一致的柱宽算法（最小柱宽 + 带内居中）。
-const minBarW = 3.0;
-const gap = 3.0;
+/// 记录画布：收集 painter 实际画出的圆角矩形（频谱柱 + 顶帽）。
+class _RRectRecordingCanvas implements Canvas {
+  final List<Rect> rrects = <Rect>[];
 
-double barWidth(double span, double gap, double minBarW) =>
-    math.max(minBarW, span - gap);
+  @override
+  void drawRRect(RRect rrect, Paint paint) => rrects.add(rrect.outerRect);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 typedef SpectrumStages = ({
   List<double> raw,
@@ -235,18 +242,52 @@ void main() {
       expect(top / mid, greaterThan(0.6));
     });
 
-    test('任意窄画布上柱宽都不小于最小柱宽', () {
-      for (final canvasW in [320.0, 400.0, 640.0, 1200.0]) {
+    testWidgets('任意窄画布上生产 painter 柱宽都不小于最小柱宽且带内居中',
+        (tester) async {
+      // TST2-44：旧版在测试内自抄柱宽公式断言恒真。现泵真实
+      // SpectrumView，取其 painter 画到记录画布，量实际柱矩形。
+      for (final canvasW in [160.0, 320.0, 640.0, 1200.0]) {
+        final spectrum =
+            ValueNotifier<List<double>>(List<double>.filled(32, 1.0));
+        addTearDown(spectrum.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            home: Scaffold(
+              body: SizedBox(
+                width: canvasW,
+                height: 100,
+                child: SpectrumView(
+                  spectrum: spectrum,
+                  barGap: 3,
+                  showGrid: false,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final paint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(SpectrumView),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        final canvas = _RRectRecordingCanvas();
+        paint.painter!.paint(canvas, Size(canvasW, 100));
+        // 柱体高 100（顶帽高 2 被滤掉）；32 带逐柱量宽与中心。
+        final bars = canvas.rrects.where((r) => r.height > 50).toList()
+          ..sort((a, b) => a.left.compareTo(b.left));
+        expect(bars.length, VizBands.count,
+            reason: 'canvas=$canvasW 应画满 32 柱');
         for (var i = 0; i < VizBands.count; i++) {
           final x0 = VizBands.edgeX(i) * canvasW;
           final x1 = VizBands.edgeX(i + 1) * canvasW;
-          final span = x1 - x0;
-          final bw = barWidth(span, gap, minBarW);
-          expect(bw, greaterThanOrEqualTo(minBarW),
-              reason: 'canvas=$canvasW band=$i 柱宽 $bw');
-          final x = x0 + (span - bw) / 2;
-          expect(x, greaterThanOrEqualTo(x0 - minBarW / 2));
-          expect(x + bw, lessThanOrEqualTo(x1 + minBarW / 2));
+          expect(bars[i].width, greaterThanOrEqualTo(3.0),
+              reason: 'canvas=$canvasW band=$i 柱宽 ${bars[i].width} '
+                  '低于最小柱宽 3px 会塌成发丝');
+          expect(bars[i].center.dx, closeTo((x0 + x1) / 2, 0.6),
+              reason: 'canvas=$canvasW band=$i 柱必须在带内居中');
         }
       }
     });

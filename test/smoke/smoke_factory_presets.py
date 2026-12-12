@@ -25,13 +25,10 @@ import random
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"),
-]
-CANDS = [p for p in CANDS if p]
-DLL = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL 不回落。
+DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)
@@ -153,6 +150,10 @@ def spec_map():
 
 
 SPEC_MAP = spec_map()
+# TST1-34 哨兵：spec 解析全坏时 SPEC_MAP 为空、每项都 skipped、
+# rejected=0 曾照样 PASS。实测映射 153 项，下限留余量但远离空转。
+check("SPEC_MAP 解析哨兵（映射项数 >= 100）", len(SPEC_MAP) >= 100,
+      "len=%d" % len(SPEC_MAP))
 
 
 def apply_params(h, flat):
@@ -239,9 +240,16 @@ for name in NAMES:
     assert h
     rejected, skipped = apply_params(h, flat)
     lat = dll.auradsp_get_latency_ms(h)
-    print("      %s: 引擎拒绝 %d 项（Dart 侧跳过 %d），延迟 %.2f ms"
-          % (name, rejected, skipped, lat))
+    applied = len(flat) - skipped
+    print("      %s: 引擎拒绝 %d 项（Dart 侧跳过 %d，实际下发 %d），延迟 %.2f ms"
+          % (name, rejected, skipped, applied, lat))
     check("%s 已映射参数零拒绝" % name, rejected == 0)
+    # TST1-34: skipped 只打印不判定时，映射解析退化会让下发数静默
+    # 缩水。实测每份 flat=199、applied=153、skipped=46（UI-only 等）；
+    # 哨兵要求下发占多数且 skipped 不超过实测的约 1.5 倍。
+    check("%s 下发覆盖哨兵（applied>=100 且 skipped<=70）" % name,
+          applied >= 100 and skipped <= 70,
+          "flat=%d applied=%d skipped=%d" % (len(flat), applied, skipped))
     check("%s 延迟上报有限非负" % name, math.isfinite(lat) and lat >= 0)
 
     if name == "Dynamic Tone Control":

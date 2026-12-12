@@ -2,9 +2,10 @@
 // 加载态 + APO 端点列表限高滚动。枚举走 isolate 消息不阻塞
 // UI；加载态旗标驱动面板在首轮枚举未回时呈加载行（不误报
 // 「无可用端点」），列表本体由 _ApoEndpointList 限高滚动。
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '_source_guard.dart';
 
 import 'package:auradsp_app/core/state.dart';
 
@@ -28,14 +29,12 @@ void main() {
     });
 
     test('面板源码契约：限高滚动列表 + 加载判据在位', () {
-      final src = File(
-              'lib/features/settings/panels/sections.dart')
-          .readAsStringSync();
+      final src =
+          readRepoSource('lib/features/settings/panels/sections.dart');
       expect(src.contains('class _ApoEndpointList'), isTrue);
       expect(src.contains('BoxConstraints(maxHeight: 164)'), isTrue);
       expect(src.contains('model.deviceScanInFlight'), isTrue);
-      final stateSrc =
-          File('lib/core/state/state_events.dart').readAsStringSync();
+      final stateSrc = readRepoSource('lib/core/state/state_events.dart');
       expect(stateSrc.contains('deviceScanInFlight = false'), isTrue);
       expect(stateSrc.contains('deviceScanDone = true'), isTrue);
     });

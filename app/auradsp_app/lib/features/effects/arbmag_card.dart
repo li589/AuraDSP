@@ -3,6 +3,8 @@
 part of '../effects_page.dart';
 /* ---- 07 ArbMag (任意响应均衡器 / AutoEq GraphicEQ) ---- */
 
+ResourceRead _readArbmagFile(String path) => ResourceGate.readText(path);
+
 class _ArbmagCard extends StatefulWidget {
   final AppModel model;
   const _ArbmagCard({required this.model});
@@ -35,8 +37,10 @@ class _ArbmagCardState extends State<_ArbmagCard> {
     }
     final current = widget.model.arbmagString;
     if (current != _lastModelArbmag) {
+      // APP2-42: 编辑框有未应用修改时不覆盖丢稿。
+      final editorDirty = _codeCtrl.text != _lastModelArbmag;
       _lastModelArbmag = current;
-      _codeCtrl.text = current;
+      if (!editorDirty) _codeCtrl.text = current;
     }
   }
 
@@ -96,6 +100,7 @@ class _ArbmagCardState extends State<_ArbmagCard> {
       return false;
     }
     widget.model.setArbmagString(cleaned);
+    _lastModelArbmag = cleaned;
     _codeCtrl.text = cleaned;
     return true;
   }
@@ -111,7 +116,8 @@ class _ArbmagCardState extends State<_ArbmagCard> {
       confirmLabel: l.arbmagImport,
     );
     if (path != null) {
-      final read = ResourceGate.readText(path);
+      // APP2-42: 大文件读移出 UI isolate。
+      final read = await compute(_readArbmagFile, path);
       if (!read.ok) {
         widget.model.postNotice(l.arbmagReadFailed('${read.issue}'),
             level: NoticeLevel.error);

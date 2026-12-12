@@ -284,25 +284,85 @@ Future<void> _preflightPayload(
     if (entries.length != rawFiles.length) {
       throw StateError('载荷中央目录与文件集合不一致');
     }
-    for (final entry in entries) {
-      final path = _payloadRelativePath(entry.name);
-      final expected = trusted[path.toLowerCase()]!;
-      final bytes = entry.readBytes();
-      if (bytes == null ||
-          bytes.length != entry.size ||
-          entry.size != expected.size) {
-        throw StateError('载荷条目大小与可信清单不一致: $path');
+    // INS-55：逐条目流式摘要，不再 readBytes 全量入内存。条目先
+    // 写临时文件（writeContent 分块解压落盘），再以 1MB 分块流
+    // 读回算 SHA——内存峰值与条目大小脱钩。大小先于解压核对，
+    // 超限条目不解压；总量上限与解压侧同口径。
+    final scratch = File(
+      p.join(
+        p.dirname(p.absolute(zipPath)),
+        '.auradsp-preflight-$pid.tmp',
+      ),
+    );
+    var totalBytes = 0;
+    try {
+      for (final entry in entries) {
+        final path = _payloadRelativePath(entry.name);
+        final expected = trusted[path.toLowerCase()]!;
+        if (entry.size != expected.size) {
+          throw StateError('载荷条目大小与可信清单不一致: $path');
+        }
+        totalBytes += entry.size;
+        if (totalBytes > _kMaxPayloadBytes) {
+          throw StateError('载荷解压总量超上限: $totalBytes');
+        }
+        final out = OutputFileStream(scratch.path);
+        try {
+          entry.writeContent(out);
+        } finally {
+          await out.close();
+        }
+        if (await scratch.length() != expected.size) {
+          throw StateError('载荷条目大小与可信清单不一致: $path');
+        }
+        final digest = await sha256.bind(scratch.openRead()).single;
+        if (digest.toString() != expected.sha256) {
+          throw StateError('载荷条目摘要与可信清单不一致: $path');
+        }
+        await entry.close();
       }
-      if (sha256.convert(bytes).toString() != expected.sha256) {
-        throw StateError('载荷条目摘要与可信清单不一致: $path');
-      }
-      await entry.close();
+    } finally {
+      try {
+        if (await scratch.exists()) await scratch.delete();
+      } catch (_) {}
     }
     if (actual.length != trusted.length) {
       throw StateError('载荷缺少可信清单条目');
     }
   } finally {
     await input.close();
+  }
+}
+
+/// 目标路径在 [root] 之下的组件链中首个链接（junction/symlink）
+/// 组件， 无则 null（INS-62）。词法 isWithin 挡不住链接重定向：
+/// 安装目录预置 driver/ junction 指向系统目录时，提权解压会跟随
+/// 写到目录外。root 本身是用户选定的安装目录，不查；只查其下
+/// 每个已存在组件（含目标文件本身）。[typeOf] 供单测注入。
+String? linkComponentInChain(
+  String root,
+  String targetPath, {
+  FileSystemEntityType Function(String path)? typeOf,
+}) {
+  final check = typeOf ??
+      (path) => FileSystemEntity.typeSync(path, followLinks: false);
+  final normalizedRoot = p.normalize(p.absolute(root));
+  final normalizedTarget = p.normalize(p.absolute(targetPath));
+  if (!p.isWithin(normalizedRoot, normalizedTarget)) return normalizedTarget;
+  var current = normalizedRoot;
+  for (final part in p.split(p.relative(normalizedTarget, from: normalizedRoot))) {
+    current = p.join(current, part);
+    if (check(current) == FileSystemEntityType.link) return current;
+  }
+  return null;
+}
+
+/// 写前守卫：组件链含链接即抛错拒绝（INS-62）。TOCTOU 窗口靠
+/// 解压前全量预查 + 每文件写前复查收窄，不能完全消除。
+void ensureNoLinkComponents(String root, String targetPath) {
+  final link = linkComponentInChain(root, targetPath);
+  if (link != null) {
+    throw StateError('目标路径含链接组件，拒绝跟随写入: $link');
   }
 }
 
@@ -335,6 +395,17 @@ Future<List<ManifestFile>> extractPayload(
   final total = entries.length;
   final written = <ManifestFile>[];
   final destRoot = Directory(destDir).absolute;
+  // INS-62：写任何文件之前先全量查父目录链链接——预置 junction
+  // 时整单拒绝，不写一半才发现逃逸。
+  for (final entry in entries) {
+    final rel = _payloadRelativePath(entry.name);
+    if (!include(rel)) continue;
+    final targetPath = p.normalize(p.join(destRoot.path, rel));
+    if (!p.isWithin(destRoot.path, targetPath)) {
+      throw StateError('载荷含越界路径: ${entry.name}');
+    }
+    ensureNoLinkComponents(destRoot.path, targetPath);
+  }
   var done = 0;
   var totalBytes = 0;
   try {
@@ -365,7 +436,12 @@ Future<List<ManifestFile>> extractPayload(
       // 安装的「跳过 = 保留旧版」成立。
       while (true) {
         try {
+          // INS-62 写前复查（收窄预查后的 TOCTOU 窗口）；链接逃逸
+          // 不是单文件可跳过的失败，StateError 在下方 catch 中
+          // 直接上抛、不进 onFileError 决策。
+          ensureNoLinkComponents(destRoot.path, targetPath);
           await target.parent.create(recursive: true);
+          ensureNoLinkComponents(destRoot.path, targetPath);
           await writeEntryResilient(
             entry,
             target,
@@ -393,7 +469,9 @@ Future<List<ManifestFile>> extractPayload(
           );
           break;
         } catch (e) {
-          if (onFileError == null || e is InstallCancelled) rethrow;
+          if (onFileError == null || e is InstallCancelled || e is StateError) {
+            rethrow;
+          }
           final decision = await onFileError(
             FileErrorPrompt(
               step: 'extract',

@@ -201,6 +201,19 @@ spl1 *= gain_r;
           src.split('\n').length);
     });
 
+    test('APP2-58 字符串内的 = 与 // 不被格式化改写', () {
+      const src = '@init\n'
+          'printf("x=1 // keep ;  spaces");\n'
+          'long_name = 1;\n'
+          'b = 2;\n'
+          'url = "http://a/b?x=1,2"; // note = here\n'
+          'c = 3;\n';
+      final out = EelFormatter.format(src);
+      expect(out, contains('printf("x=1 // keep ;  spaces");'));
+      expect(out, contains('"http://a/b?x=1,2"'));
+      expect(out, contains('// note = here'));
+    });
+
     test('空输入不崩', () {
       expect(EelFormatter.format(''), '');
       // 空文本缺两段 → 2 条 blocking 结构问题

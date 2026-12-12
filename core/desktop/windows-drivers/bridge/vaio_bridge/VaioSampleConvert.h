@@ -32,7 +32,9 @@ inline bool VaioRingFormatSupported(unsigned long kind,
     if (kind == 1) {  // PCM 整数
         if (containerBits == 16) return validBits == 0 || validBits == 16;
         if (containerBits == 24) return validBits == 0 || validBits == 24;
-        if (containerBits == 32) return true;  // 有效位深 8..32 通式可解
+        // WIN-13：有效位深合法集与注释一致 8..32（0=容器宽）；
+        // 1..7 的声明组合诚实拒绝，不进转换。
+        if (containerBits == 32) return validBits == 0 || validBits >= 8;
     }
     return false;
 }
@@ -55,8 +57,11 @@ inline void VaioConvertFloatToRing(const float* src, unsigned char* raw,
         std::memcpy(raw, src, (size_t)n * sizeof(float));
         return;
     }
+    // WIN-13：NaN 比较全 false 会穿透钳位、(long)NaN 为 UB；
+    // 先 sanitize：NaN→0，±Inf→±1。
     auto clampUnit = [](float v) {
-        return v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v);
+        if (!(v >= -1.0f)) return v < -1.0f ? -1.0f : 0.0f;
+        return v > 1.0f ? 1.0f : v;
     };
     if (containerBits == 16) {
         std::int16_t* s = reinterpret_cast<std::int16_t*>(raw);
@@ -78,12 +83,16 @@ inline void VaioConvertFloatToRing(const float* src, unsigned char* raw,
             p[2] = (unsigned char)((u >> 16) & 0xFF);
         }
     } else {  // 32 位容器：样本居高位
+        // WIN-13：validBits=32 时 scale=2^31，Windows 32 位 long
+        // 装不下、满幅正翻满幅负；全程 int64/double 量化再钳位，
+        // 左移也在 int64 内（负数左移 UB 一并消除）。
         const int shift = (int)(32 - validBits);
-        const float scale = (float)(1u << (validBits - 1));
+        const double scale = (double)(1ull << (validBits - 1));
+        const std::int64_t hi = (std::int64_t)((1ull << (validBits - 1)) - 1);
         std::int32_t* s = reinterpret_cast<std::int32_t*>(raw);
         for (int i = 0; i < n; ++i) {
-            long v = (long)(clampUnit(src[i]) * scale);
-            const long hi = (long)((1u << (validBits - 1)) - 1);
+            std::int64_t v =
+                (std::int64_t)((double)clampUnit(src[i]) * scale);
             if (v > hi) v = hi;
             if (v < -hi - 1) v = -hi - 1;
             s[i] = (std::int32_t)(v << shift);

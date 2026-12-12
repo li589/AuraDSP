@@ -151,7 +151,15 @@ class CavaFeatureEngine {
 
     for (var i = 0; i < _barCount; i++) {
       // 2. 频带权重（恒 1.0，见 _computeLogBands 注释）与手动灵敏度
-      var val = _resampled[i] * _eqWeights[i] * manualSensitivity;
+      final sens =
+          manualSensitivity.isFinite ? manualSensitivity : 1.0;
+      var val = _resampled[i] * _eqWeights[i] * sens;
+      // APP2-104: 非有限输入/状态自愈，不永久毒化。
+      if (!val.isFinite) val = 0.0;
+      if (!_cavaMem[i].isFinite) _cavaMem[i] = 0.0;
+      if (!_cavaPeak[i].isFinite) _cavaPeak[i] = 0.0;
+      if (!_prevOut[i].isFinite) _prevOut[i] = 0.0;
+      if (!_sens.isFinite) _sens = 1.0;
       if (val > 1e-4) silence = false;
 
       // 3. 灵敏度增益
@@ -177,11 +185,11 @@ class CavaFeatureEngine {
       _cavaMem[i] = val;
 
       // 6. 溢出检测 (Autosens 驱动)
-      if (val > 1.0) {
+      if (!val.isFinite || val < 0.0) {
+        val = 0.0;
+      } else if (val > 1.0) {
         overshoot = true;
         val = 1.0;
-      } else if (val < 0.0) {
-        val = 0.0;
       }
 
       _cavaOut[i] = val;

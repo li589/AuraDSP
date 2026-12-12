@@ -50,12 +50,20 @@ def check(name, cond, detail=""):
         FAIL.append(name)
 
 
+MISSING = []
+
+
 def read(path):
+    # 缺失不得回空串（not in 恒真假绿，TST1-36）：记录并在汇总判 FAIL。
     try:
         with open(path, encoding="utf-8") as f:
-            return f.read()
+            text = f.read()
     except OSError:
+        MISSING.append(path)
         return ""
+    if not text.strip():
+        MISSING.append(path + " (empty)")
+    return text
 
 
 def main():
@@ -501,7 +509,7 @@ def main():
     )
     check(
         "dex 构建脚本在位（android/daemon 源码 → assets）",
-        os.path.exists(os.path.join(ROOT, "tools", "bin", "build_watch_dex.py")),
+        os.path.exists(os.path.join(ROOT, "tools", "build", "build_watch_dex.py")),
     )
     check(
         "通道两侧一致：sessions / detachSession / 守护六通道",
@@ -547,6 +555,8 @@ def main():
         and "待开放" not in l10n_zh.split("androidModeEnhancedDesc")[1][:80],
     )
 
+    check("全部被读源文件存在且非空（缺失不回空串假绿）",
+          not MISSING, "; ".join(MISSING[:5]))
     print()
     if FAIL:
         print(f"FAILED {len(FAIL)}: " + ", ".join(FAIL))

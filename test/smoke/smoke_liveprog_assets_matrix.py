@@ -22,13 +22,10 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                 "auradsp_engine.dll"),
-]
-DLL = next((p for p in CANDS if p and os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL 不回落。
+DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)
@@ -88,8 +85,16 @@ def set_code_mc(h, code):
 
 def get_i(h, pid):
     v = ctypes.c_int32()
-    dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return v.value
+
+
+def enable_ok(h, pid="liveprog.enable", v=1):
+    # TST1-08: enable 的 rc 与回读都必须成立。旧版不查 set 返回值，
+    # enable 失败/脚本旁路时 process 只断言有限、直通也 PASS。
+    return set_i(h, pid, v) == 0 and get_i(h, pid) == v
 
 
 def last_err(h):
@@ -136,10 +141,10 @@ def rate_probe():
                 "spl0 = 0.2 * ok;\nspl1 = spl0;\n") % (int(work), int(fs))
         rc = set_code(h, code)
         st = get_i(h, "liveprog.status")
-        set_i(h, "liveprog.enable", 1)
+        en = enable_ok(h)
         src, dst, stats = run_blocks(h, 2, fs)
         v = stats[-1][100]  # 稳态样本，避开首块淡入
-        ok = rc == 0 and st == 1 and abs(v - 0.2) < 0.01
+        ok = rc == 0 and st == 1 and en and abs(v - 0.2) < 0.01
         check("[R] srate/dev_srate @%g Hz（work=%g）" % (fs, work), ok,
               "rc=%d st=%d out=%g err=%s" % (rc, st, v, last_err(h)))
         dll.auradsp_destroy(h)
@@ -158,16 +163,35 @@ def steady_baseline(h, fs, blocks=4):
     return [dst[i] for i in range(N * 2)]
 
 
+# TST1-08: 默认滑块下输出与旁路恒等的资产（实测四采样率 diff<1e-6）：
+# 中性位/概率 0/延迟 0/纯演示脚本。其余资产必须与同输入旁路基准
+# 有可测差异，否则脚本没真跑（enable 失败、旁路、直通）也会 PASS。
+IDENTITY_BY_DEFAULT = {
+    "spatial_stereo/stereoFieldManipulator.eel",
+    "spatial_stereo/stereoPhaseInvert.eel",
+    "utility/audioGlitchGenerator.eel",
+    "utility/hpfloat.eel",
+    "utility/timeAdjustment.eel",
+}
+
+
 def assets_matrix():
     paths = sorted(glob.glob(os.path.join(ASSET_DIR, "*", "*.eel")))
     if not paths:
         check("[A] assets/liveprog/*/*.eel 存在", False)
         return
+    names = {os.path.relpath(p, ASSET_DIR).replace("\\", "/") for p in paths}
+    check("[A] 恒等例外清单无过期条目", IDENTITY_BY_DEFAULT <= names,
+          "stale=%s" % sorted(IDENTITY_BY_DEFAULT - names))
     n_fail_before = len(FAIL)
     for fs in RATES:
         h_ref = dll.auradsp_create(fs, N)
         ref = steady_baseline(h_ref, fs)
+        # 同输入（440Hz 正弦）无脚本旁路基准，供逐资产差异判定。
+        _src, _dst, ref_stats = run_blocks(h_ref, 3, fs)
+        ref_sine = ref_stats[-1]
         dll.auradsp_destroy(h_ref)
+        n_diff = 0
         h = dll.auradsp_create(fs, N)
         if not h:
             check("[A] create @%g Hz" % fs, False)
@@ -182,20 +206,26 @@ def assets_matrix():
                 check("[A] compile %s @%g" % (name, fs), False,
                       "rc=%d st=%d err=%s" % (rc, st, last_err(h)))
                 continue
-            set_i(h, "liveprog.enable", 1)
+            en = enable_ok(h)
             src, dst, stats = run_blocks(h, 3, fs)
             bad = [v for v in stats[-1] if not math.isfinite(v)]
-            if bad:
-                check("[A] process %s @%g" % (name, fs), False,
-                      "non-finite: %r" % bad[:4])
-            else:
-                check("[A] process %s @%g" % (name, fs), True)
-            set_i(h, "liveprog.enable", 0)
+            diff = max(abs(stats[-1][i] - ref_sine[i]) for i in range(N * 2))
+            if diff > 1e-3:
+                n_diff += 1
+            # 非恒等资产必须真改变信号；恒等例外只免差异、仍须 enable 成功。
+            ok = en and not bad and (diff > 1e-3 or name in IDENTITY_BY_DEFAULT)
+            check("[A] process %s @%g" % (name, fs), ok,
+                  "enable_ok=%s diff=%.3g non-finite=%r" % (en, diff, bad[:4]))
+            if not enable_ok(h, v=0):
+                check("[A] disable %s @%g" % (name, fs), False)
             dis = steady_baseline(h, fs)
             diff = max(abs(dis[i] - ref[i]) for i in range(N * 2))
             if diff > 1e-6:
                 check("[A] bypass %s @%g" % (name, fs), False,
                       "maxdiff=%.3g" % diff)
+        # 聚合哨兵：实测 42/47 有差异；系统性旁路时此处必红。
+        check("[A] @%g Hz 至少 40 个资产真改变信号" % fs, n_diff >= 40,
+              "n_diff=%d/%d" % (n_diff, len(paths)))
         dll.auradsp_destroy(h)
         print("--- assets @ %g Hz done" % fs, flush=True)
     n_new = len(FAIL) - n_fail_before
@@ -207,15 +237,15 @@ def assets_matrix():
 def channel_probes():
     # 立体声隔离
     h = dll.auradsp_create(48000.0, N)
-    set_code(h, "@init\n@sample\nspl1 = 0;\nspl0 = spl0 * 0.5;\n")
-    set_i(h, "liveprog.enable", 1)
+    rc_c = set_code(h, "@init\n@sample\nspl1 = 0;\nspl0 = spl0 * 0.5;\n")
+    en_c = enable_ok(h)
     src = (ctypes.c_float * (N * 2))()
     dst = (ctypes.c_float * (N * 2))()
     for n in range(N):
         src[2 * n] = 0.3
         src[2 * n + 1] = -0.2
     dll.auradsp_process(h, src, dst, N)
-    ok = abs(dst[0] - 0.15) < 1e-6 and abs(dst[1]) < 1e-7
+    ok = rc_c == 0 and en_c and abs(dst[0] - 0.15) < 1e-6 and abs(dst[1]) < 1e-7
     check("[C] 立体声左右隔离（L×0.5, R=0）", ok,
           "L=%g R=%g" % (dst[0], dst[1]))
     dll.auradsp_destroy(h)
@@ -234,7 +264,7 @@ def channel_probes():
     script = "@init\n@sample\nspl5 = spl0 * 0.25;\nspl0 = spl0 * -1;\n"
     rc = set_code_mc(h, script)
     st = get_i(h, "liveprogmc.status")
-    set_i(h, "liveprogmc.enable", 1)
+    en_mc = enable_ok(h, "liveprogmc.enable")
     src = (ctypes.c_float * (N * CH))()
     dst = (ctypes.c_float * (N * CH))()
     vals = [0.06 * (c + 1) for c in range(CH)]
@@ -242,7 +272,7 @@ def channel_probes():
         for c in range(CH):
             src[n * CH + c] = vals[c]
     dll.auradsp_process(h, src, dst, N)
-    ok = (rc == 0 and st == 1 and
+    ok = (rc == 0 and st == 1 and en_mc and
           abs(dst[4 * CH + 0] + vals[0]) < 1e-6 and
           abs(dst[4 * CH + 5] - vals[0] * 0.25) < 1e-6 and
           all(abs(dst[4 * CH + c] - vals[c]) < 1e-6 for c in (1, 2, 3, 4)))
@@ -259,14 +289,14 @@ def stream_probe():
     set_code(h, "@init\ncnt = 0;\n@block\ncnt += 1;\n"
                 "@sample\nspl0 = (cnt == 5) ? 0.2 : 0;\nspl1 = spl0;\n")
     st = get_i(h, "liveprog.status")
-    set_i(h, "liveprog.enable", 1)
+    en_s = enable_ok(h)
     src, dst, stats = run_blocks(h, 3, 48000.0)
     early = max(stats[-1])
     src, dst, stats = run_blocks(h, 1, 48000.0)
     at5 = stats[-1][100]
     src, dst, stats = run_blocks(h, 1, 48000.0)
     at6 = stats[-1][100]
-    ok = (st == 1 and abs(early) < 1e-6 and abs(at5 - 0.2) < 0.01 and
+    ok = (st == 1 and en_s and abs(early) < 1e-6 and abs(at5 - 0.2) < 0.01 and
           abs(at6) < 1e-6)
     check("[S] @block 每次 process 推进一次（编译初跑 1 次 + 4 块）", ok,
           "st=%d early=%g at5=%g at6=%g" % (st, early, at5, at6))
@@ -321,11 +351,11 @@ def wav_roundtrip():
     ])
     rc = set_code(h, code)
     st = get_i(h, "liveprog.status")
-    set_i(h, "liveprog.enable", 1)
+    en_w = enable_ok(h)
     src = (ctypes.c_float * (N * 2))()
     dst = (ctypes.c_float * (N * 2))()
     dll.auradsp_process(h, src, dst, N)
-    ok = rc == 0 and st == 1 and abs(dst[0] - 0.2) < 1e-6
+    ok = rc == 0 and st == 1 and en_w and abs(dst[0] - 0.2) < 1e-6
     check("[W] WAV 写→读回环 + 48k→96k 解码重采样（480→960 帧）", ok,
           "rc=%d st=%d out=%g err=%s" % (rc, st, dst[0], last_err(h)))
     dll.auradsp_destroy(h)
@@ -372,12 +402,12 @@ def complex_scripts():
     for name, code in COMPLEX_OK.items():
         rc = set_code(h, code)
         st = get_i(h, "liveprog.status")
-        set_i(h, "liveprog.enable", 1)
+        en = enable_ok(h)
         src, dst, stats = run_blocks(h, 2, 48000.0)
-        ok = rc == 0 and st == 1 and stats_ok(stats[-1], 1e4)
+        ok = rc == 0 and st == 1 and en and stats_ok(stats[-1], 1e4)
         check("[X] 复杂脚本 %s" % name, ok,
-              "rc=%d st=%d err=%s" % (rc, st, last_err(h)))
-        set_i(h, "liveprog.enable", 0)
+              "rc=%d st=%d en=%s err=%s" % (rc, st, en, last_err(h)))
+        enable_ok(h, v=0)
     dll.auradsp_destroy(h)
 
 
@@ -398,12 +428,12 @@ def weird_scripts():
     for name, code in WEIRD_NO_CRASH.items():
         rc = set_code(h, code)
         st = get_i(h, "liveprog.status")
-        set_i(h, "liveprog.enable", 1)
+        en = enable_ok(h)
         src, dst, stats = run_blocks(h, 2, 48000.0)
-        # 只要求编译成功、处理不死；输出允许 inf/nan（EEL 语义）
-        check("[Y] 诡异脚本 %s 不崩溃" % name, rc == 0 and st == 1,
-              "rc=%d st=%d err=%s" % (rc, st, last_err(h)))
-        set_i(h, "liveprog.enable", 0)
+        # 只要求编译成功、enable 真生效、处理不死；输出允许 inf/nan（EEL 语义）
+        check("[Y] 诡异脚本 %s 不崩溃" % name, rc == 0 and st == 1 and en,
+              "rc=%d st=%d en=%s err=%s" % (rc, st, en, last_err(h)))
+        enable_ok(h, v=0)
         # 有限大值（1e18→钳 10）会给常开级的去直流/平滑留下有界瞬态，
         # 96 块（约 0.96 s）后回到稳态（实测 maxdiff ~1.4e-5）。
         dis = steady_baseline(h, 48000.0, blocks=96)

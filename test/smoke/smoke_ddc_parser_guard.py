@@ -101,6 +101,8 @@ class Eng:
     def get_i(self, pid):
         v = ctypes.c_int32(0)
         rc = dll.auradsp_get_param(self.h, pid.encode(), ctypes.byref(v), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return rc, v.value
 
     def load(self, path):
@@ -205,11 +207,11 @@ else:
     vdc_c = os.path.join(ROOT, 'engine', 'legacy', 'jdsp', 'Effects', 'vdc.c')
     inc = os.path.join(ROOT, 'engine', 'legacy', 'jdsp')
     r = subprocess.run([cc, '-O1', '-I', inc, '-o', exe, src_c, vdc_c, '-lm'],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace", timeout=600)
     if r.returncode != 0:
         check('resampler C test compiles', False, r.stderr[-400:])
     else:
-        r2 = subprocess.run([exe], capture_output=True, text=True, errors="replace")
+        r2 = subprocess.run([exe], capture_output=True, text=True, errors="replace", timeout=600)
         print(r2.stdout.strip())
         check('resampler keeps kept sections (V-02)',
               r2.returncode == 0 and 'PASS' in r2.stdout,

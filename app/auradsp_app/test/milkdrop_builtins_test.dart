@@ -167,13 +167,18 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().trim(), '4');
-        // 哨兵：戳有效时二次落盘不得重写任何文件。
+        expect(stamp.readAsStringSync().split('\n').first.trim(), '4');
+        // APP2-143: 截断残留（长度与清单不符）必须被修复重写；
+        // 完好文件二次落盘不重写（mtime 不变）。
         final target = File('$dirPath${sep}01_cosmic${sep}cosmic_warp.milk');
+        final goodMtime = target.lastModifiedSync();
+        MilkdropBuiltinStaging.debugResetLatch();
+        await MilkdropBuiltinStaging.ensureStaged();
+        expect(target.lastModifiedSync(), goodMtime);
         await target.writeAsString('sentinel');
         MilkdropBuiltinStaging.debugResetLatch();
         await MilkdropBuiltinStaging.ensureStaged();
-        expect(await target.readAsString(), 'sentinel');
+        expect(await target.readAsString(), isNot('sentinel'));
       } finally {
         ConfigManager.baseDirOverride = null;
         MilkdropBuiltinStaging.debugResetLatch();

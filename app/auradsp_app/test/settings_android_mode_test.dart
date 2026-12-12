@@ -63,11 +63,16 @@ void main() {
     expect(find.text('增强'), findsOneWidget);
     expect(find.textContaining('接管全系统声音，装好模块后'), findsOneWidget);
 
-    // 前置就绪时点经典磁贴 → setAudioMode 被调用（host 归一后落到平台默认，
-    // 断言模式字段确实发生变化即可）。
+    // 前置就绪时点经典磁贴 → setAudioMode('root') 被调用。host 非
+    // Android，归一精确落到本平台默认模式（TST2-52：旧断言只查
+    // != rootless，落到任意错误模式也绿）。
     await tester.tap(find.text('经典'));
     await tester.pumpAndSettle();
-    expect(model.audioMode, isNot('rootless'));
+    expect(
+      model.audioMode,
+      AudioModes.defaultFor(AudioModes.currentOs()),
+      reason: '经典磁贴必须请求 root，host 归一后精确落平台默认',
+    );
   });
 
   testWidgets('Root 分组前置缺失时显示不可用原因', (tester) async {
@@ -146,7 +151,7 @@ void main() {
    * 因此卡片把判据做成入参暴露（buildSampleRateCardForTest /
    * buildChannelCardForTest 的 `pinned`，与生产传参一一对应）：本组断言
    * `pinned: true` = Android 钉死态，`pinned: false` = 其余平台回归护栏。
-   * 平台判据接线的断言见本组末尾 `PlatformProfile.isAndroid == false` 一行。
+   * 平台判据接线由本组末尾的源码审计钉死传参表达式（TST2-52）。
    */
   group('Android 钉死态：采样率 / 声道（pinned）', () {
     Directory? tempDir;
@@ -288,9 +293,33 @@ void main() {
       expect(find.textContaining('宽度由系统会话决定'), findsNothing);
     });
 
-    test('生产判据接线：host 非 Android，卡片拿到 pinned=false', () {
-      // settings_audio_tab 里两处 `pinned: PlatformProfile.isAndroid`；
-      // Android 真机恒 true。本机（测试宿主）为 false，防止判据写反。
+    test('生产判据接线：两卡 pinned 表达式恒为 PlatformProfile.isAndroid', () {
+      // TST2-52：旧用例只断言宿主 isAndroid==false，不读生产传参——
+      // 生产写成 pinned:!isAndroid 或写死 true 都绿。host 上无法把
+      // 平台事实改成 Android，故审计生产源码的传参表达式本身：
+      // 采样率卡与声道卡各一处，且全文件不得出现取反/写死形式。
+      final src =
+          File('lib/features/settings/settings_audio_tab.dart')
+              .readAsStringSync();
+      final pinnedArgs =
+          RegExp(r'pinned:\s*([^,\n)]+)').allMatches(src).toList();
+      // 生产调用点恰两处（采样率/声道）；ForTest 壳的转发是
+      // `pinned: pinned`，同样不得取反。
+      final production = pinnedArgs
+          .map((m) => m.group(1)!.trim())
+          .where((expr) => expr != 'pinned')
+          .toList();
+      expect(
+        production,
+        <String>[
+          'PlatformProfile.isAndroid',
+          'PlatformProfile.isAndroid',
+        ],
+        reason: '两卡生产传参必须恒为 PlatformProfile.isAndroid，'
+            '取反或写死都会让 Android 钉死态在真机失效',
+      );
+      // 宿主事实自检：本机非 Android，上面两处在本机求值均为 false，
+      // 与 pinned=false 组的行为断言对应。
       expect(PlatformProfile.isAndroid, isFalse);
     });
   });

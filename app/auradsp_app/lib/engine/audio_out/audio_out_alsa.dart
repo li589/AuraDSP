@@ -103,8 +103,12 @@ class AlsaAudioOut implements AudioOut {
     _bufferFrames = neg.buffer;
     final prc = lib.prepare(_pcm);
     if (prc < 0) {
-      throw StateError(
-          'snd_pcm_prepare($_device): ${lib.errorText(prc)}');
+      // APP1-78：prepare 失败关闭 PCM 并清状态再抛——否则句柄
+      // 泄漏致 EBUSY，输出侧重试 init 还假成功。
+      final msg = lib.errorText(prc);
+      lib.close(_pcm);
+      _pcm = nullptr;
+      throw StateError('snd_pcm_prepare($_device): $msg');
     }
     dbgLog('ALSA init: open device=$_device rate=${neg.rate} '
         'ch=${neg.channels} '

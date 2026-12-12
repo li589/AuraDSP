@@ -31,15 +31,25 @@ class VaioBootGuard {
   /// 启动时消费标记：存在 = 上一会话带着在跑的 VAIO 桥非
   /// 正常结束。消费即删除（一次性跳过，下个会话恢复常态）。
   static bool consume(String dataDir) {
+    final f = _marker(dataDir);
+    bool present;
     try {
-      final f = _marker(dataDir);
-      if (!f.existsSync()) return false;
-      f.deleteSync();
-      return true;
+      present = FileSystemEntity.typeSync(f.path) !=
+          FileSystemEntityType.notFound;
     } catch (e, st) {
       swallow(e, st);
       return false;
     }
+    if (!present) return false;
+    try {
+      f.deleteSync();
+    } catch (e, st) {
+      // APP1-51：标记删不掉也必须判跳闸——返回 false 会让本
+      // 会话仍自动起桥，崩溃循环防护失效。标记残留的代价只是
+      // 下次再跳一次（用户手动接管可清），远小于死循环。
+      swallow(e, st);
+    }
+    return true;
   }
 
   /// 布防：桥已启动，本会话若非正常结束，下次启动将跳过。

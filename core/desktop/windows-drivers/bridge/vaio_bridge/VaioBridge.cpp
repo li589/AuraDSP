@@ -112,19 +112,17 @@ MirrorEnt g_mirror[kMirrorMax];
 int g_mirrorN = 0;
 std::vector<MirrorStrEnt> g_strMirror;
 CRITICAL_SECTION g_mirrorCs;
-bool g_mirrorCsInit = false;
+std::once_flag g_mirrorCsOnce;  // WIN-87：懒初始化竞态消除
 // 非 RT 控制侧专用：worker 与 Dart 控制调用串行化 engine 请求及发布。
 std::mutex g_geometryMutex;
 
 void InitMirrorCs() {
-    if (!g_mirrorCsInit) {
-        InitializeCriticalSection(&g_mirrorCs);
-        g_mirrorCsInit = true;
-    }
+    std::call_once(g_mirrorCsOnce,
+                   [] { InitializeCriticalSection(&g_mirrorCs); });
 }
 
 void MirrorSet(const char* id, bool isFloat, const void* v4) {
-    if (!id || !v4) return;
+    if (!id || !v4 || strlen(id) >= sizeof(MirrorEnt::id)) return;
     InitMirrorCs();
     EnterCriticalSection(&g_mirrorCs);
     for (int i = 0; i < g_mirrorN; ++i) {
@@ -147,7 +145,8 @@ void MirrorSet(const char* id, bool isFloat, const void* v4) {
 }
 
 void MirrorSetStr(const char* id, const char* utf8, int bytes) {
-    if (!id || !utf8 || bytes < 0) return;
+    if (!id || !utf8 || bytes < 0 || strlen(id) >= sizeof(MirrorStrEnt::id))
+        return;
     InitMirrorCs();
     EnterCriticalSection(&g_mirrorCs);
     for (auto& e : g_strMirror) {
@@ -156,6 +155,10 @@ void MirrorSetStr(const char* id, const char* utf8, int bytes) {
             LeaveCriticalSection(&g_mirrorCs);
             return;
         }
+    }
+    if (g_strMirror.size() >= 64) {  // WIN-87 字符串镜像上限
+        LeaveCriticalSection(&g_mirrorCs);
+        return;
     }
     MirrorStrEnt ent;
     strncpy_s(ent.id, id, sizeof(ent.id) - 1);
@@ -277,6 +280,10 @@ struct VaioBridgeCtl {
     std::string outEndpointName;
     UINT32 wasapiBufferFrames = 0;
     UINT32 wasapiChannels = 2;
+    // WIN-42：COM 初始化结果配平——DestroyWasapi 只在本次 start 的
+    // CoInitializeEx 成功时 CoUninitialize，失败（RPC_E_CHANGED_MODE
+    // 等）不得乱减宿主计数。E_FAIL = 本轮未初始化。
+    HRESULT comInitHr = E_FAIL;
     UINT32 wasapiSampleRate = 48000;
 
     // 预分配 RT 临时缓冲 (最大 4096 帧 * 8 声道 float32)
@@ -440,6 +447,10 @@ bool StopGeometryWorker() {
     return true;
 }
 
+// WIN-11：声道合法域 1..8（scratch 按 8 声道固定分配）。环/端点
+// 声明超界不得采纳为步进——动态快照忽略、启动期诚实失败。
+static bool ValidChannelCount(ULONG ch) { return ch >= 1 && ch <= 8; }
+
 void DestroyWasapi() {
     if (g_vaio.pAudioClient) {
         g_vaio.pAudioClient->Stop();
@@ -471,7 +482,8 @@ void DestroyWasapi() {
         g_vaio.pEnum->Release();
         g_vaio.pEnum = nullptr;
     }
-    CoUninitialize();
+    if (SUCCEEDED(g_vaio.comInitHr)) CoUninitialize();
+    g_vaio.comInitHr = E_FAIL;
 }
 
 void UnmapAndCloseRing() {
@@ -1094,12 +1106,12 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 // BlockAlign），桥会继续按旧块宽读环，帧内永久错位。
                 // snapAlign==0 是旧驱动的空值，不采纳、不触发。
                 const bool frameShapeChanged =
-                    (snapCh > 0 && snapCh != ringChannels) ||
+                    (ValidChannelCount(snapCh) && snapCh != ringChannels) ||
                     (snapBits > 0 && snapBits != ringBits) ||
                     (snapKind != 0 && snapKind != ringFmtKind) ||
                     (snapKind != 0 && snapValid != ringValidBits) ||
                     (snapAlign > 0 && snapAlign != g_vaio.ringBlockAlign);
-                if (snapCh > 0 && snapCh != ringChannels) {
+                if (ValidChannelCount(snapCh) && snapCh != ringChannels) {
                     ringChannels = snapCh;
                     g_vaio.ringChannels = ringChannels;
                     if (g_vaio.countMode.load(std::memory_order_acquire) == 0) {
@@ -1671,7 +1683,8 @@ int vaio_detect(char* out, int cap) {
     }
 
     // 2. 枚举 WASAPI 物理渲染端点
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const HRESULT hrCoDetect =
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // WIN-42 配平
     IMMDeviceEnumerator* pEnum = nullptr;
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -1718,7 +1731,7 @@ int vaio_detect(char* out, int cap) {
         }
         pEnum->Release();
     }
-    CoUninitialize();
+    if (SUCCEEDED(hrCoDetect)) CoUninitialize();
 
     // 2b. 加载状态三态（2026-11-23）：控制设备可开（或桥在跑）
     // = ready；打不开时区分「装了但加载失败」与「未安装」——查
@@ -2033,6 +2046,14 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                                                  : g_vaio.pRingHeader->DataSizeBytes;
     g_vaio.ringChannels = mapResp.Channels ? mapResp.Channels
                                            : (g_vaio.hdrChannels ? g_vaio.hdrChannels : 2);
+    if (!ValidChannelCount(g_vaio.ringChannels.load())) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note),
+                 "ring-channels-out-of-range: %lu",
+                 g_vaio.ringChannels.load());
+        UnmapAndCloseRing();
+        g_vaio.startRc = -13;
+        return -13;
+    }
     g_vaio.ringSampleRate = mapResp.SampleRate
                                 ? mapResp.SampleRate
                                 : (g_vaio.hdrSampleRate ? g_vaio.hdrSampleRate : 48000);
@@ -2101,7 +2122,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // VAIO 出 + 镜像开时本块照常打开镜像目标设备。
     const bool needWasapi = !g_vaio.outputVaio || g_vaio.monitorEnabled;
     if (needWasapi) {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    g_vaio.comInitHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
         __uuidof(IMMDeviceEnumerator), (void**)&g_vaio.pEnum
@@ -2111,6 +2132,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         snprintf(g_vaio.note, sizeof(g_vaio.note), "wasapi-co-create-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
+        DestroyWasapi();  // WIN-42：配平本轮 CoInitializeEx
         g_vaio.startRc = -4;
         return -4;
     }
@@ -2238,6 +2260,15 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     g_vaio.wasapiSampleRate = g_vaio.pMixFormat->nSamplesPerSec > 0 ? g_vaio.pMixFormat->nSamplesPerSec : 48000;
     g_vaio.wasapiChannels = g_vaio.pMixFormat->nChannels > 0 ? g_vaio.pMixFormat->nChannels : 2;
+    if (!ValidChannelCount(g_vaio.wasapiChannels)) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note),
+                 "wasapi-channels-out-of-range: %u", g_vaio.wasapiChannels);
+        UnmapAndCloseRing();
+        DestroyEngine();
+        DestroyWasapi();
+        g_vaio.startRc = -14;
+        return -14;
+    }
 
     // 混音格式分类（§1.2 写侧，口径见 ClassifyMixFormat）：不
     // 支持的格式在启动期明确失败，不再带病灌字节。

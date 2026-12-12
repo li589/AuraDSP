@@ -13,7 +13,7 @@ import sys
 TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(TEST_DIR)
 sys.path.insert(0, TEST_DIR)
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 
 from engine_artifact import find_engine_lib  # noqa: E402
 from viz_frame import VizFrame  # noqa: E402
@@ -149,6 +149,9 @@ def main():
             if any(value != 0.0 for frame in frames for value in frame):
                 failures.append("silence produced non-zero raw bands")
         elif kind == "tone10k":
+            if max(last) <= 0.05:
+                failures.append(
+                    "10 kHz peak magnitude too small: %.4f" % max(last))
             peak = max(range(BANDS), key=lambda i: last[i])
             # 10 kHz lies exactly on the 27/28 edge (8400-10000 / 10000-11900).
             # FFT bin centers and Hann leakage may legitimately light both.
@@ -161,12 +164,29 @@ def main():
             spikes = extreme_isolated_spikes(frames[-30:])
             if spikes:
                 failures.append("%s isolated raw spikes: %s" % (kind, spikes[:4]))
+            # 能量/幅值下限：全零谱此前也能过尖峰检查。口径相对
+            # tone 峰值（不假设归一化尺度）+ 绝对下限双保险；
+            # 活跃带数防单带假信号冒充宽带噪声。
+            if not all(math.isfinite(v) for v in mean):
+                failures.append("%s mean bands not finite" % kind)
+            tone_peak = max(mean_bands(captures["tone10k"][-30:]))
+            noise_peak = max(mean)
+            if noise_peak <= 0.01 or noise_peak < 0.1 * tone_peak:
+                failures.append(
+                    "%s mean peak %.4f too small (tone peak %.4f)"
+                    % (kind, noise_peak, tone_peak))
+            active = sum(1 for v in mean if v > 0.1 * noise_peak)
+            if active < 6:
+                failures.append(
+                    "%s only %d active mean bands (<6), not broadband"
+                    % (kind, active))
 
     if failures:
         for failure in failures:
             print("FAIL:", failure)
         return 1
-    print("PASS: silence=0; 10 kHz local to bands 27/28; white/pink have no unsupported isolated raw spike")
+    print("PASS: silence=0; 10 kHz local to bands 27/28 with magnitude; "
+          "white/pink broadband energy present, no unsupported isolated spike")
     return 0
 
 

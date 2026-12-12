@@ -26,7 +26,7 @@ TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(TEST_DIR)
 sys.path.insert(0, TEST_DIR)
 
-from engine_artifact import find_engine_lib  # noqa: E402
+from engine_artifact import resolve_engine_lib  # noqa: E402
 
 FS = 48000.0
 BLOCK = 512
@@ -43,7 +43,9 @@ def check(cond, msg):
 
 
 def main() -> int:
-    lib = find_engine_lib()
+    # TST1-24：find_engine_lib 永不返回空使 SKIP 为死分支、缺产物
+    # 实际 CDLL 抛错；改 resolve（缺失 None、env 错位判 FAIL）。
+    lib = resolve_engine_lib()
     if not lib:
         print("  SKIP 引擎产物缺失（未构建），按仓库惯例跳过")
         return 0

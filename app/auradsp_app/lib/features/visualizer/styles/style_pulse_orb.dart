@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
 import 'package:flutter/material.dart';
+import '../controllers/waveform_synthesizer.dart' show triBandEnergy;
 import '../models/visualizer_themes.dart';
 import 'visualizer_time_aware.dart';
 
@@ -72,12 +73,8 @@ class PulseOrbPainter extends CustomPainter implements VisualizerTimeAware {
     final baseRadius = minDim * 0.22;
 
     // 提取频段能量
-    var bass = 0.0, mid = 0.0, treble = 0.0;
-    if (bands.length >= 16) {
-      bass = (bands[0] + bands[1] + bands[2] + bands[3]) / 4.0;
-      mid = (bands[8] + bands[10] + bands[12]) / 3.0;
-      treble = (bands[20] + bands[24] + bands[28]) / 3.0;
-    }
+    final tri = triBandEnergy(bands);
+    final bass = tri.bass, mid = tri.mid, treble = tri.treble;
 
     // 核心受低音与中频能量冲击扩张
     final coreR = baseRadius * (0.8 + bass * 0.45 + mid * 0.15);

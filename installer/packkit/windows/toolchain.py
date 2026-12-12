@@ -22,14 +22,25 @@ ASIO_DLL_NAME = "auraasio_driver.dll"
 ASIO_DLL_ALIASES = (ASIO_DLL_NAME, "AuraAsioDriver.dll")
 
 
+def _pick_built(hits: list[Path]) -> Path | None:
+    """INS-34：Release 优先于 Debug（Debug 件再新也不得压过
+    Release）；同档取最新。"""
+    if not hits:
+        return None
+    release = [p for p in hits
+               if "release" in (part.lower() for part in p.parts)]
+    pool = release or hits
+    return max(pool, key=lambda p: p.stat().st_mtime)
+
+
 def find_asio_driver(explicit: str | None) -> Path | None:
     if explicit:
         p = Path(explicit)
         return p if p.is_file() else None
     for name in ASIO_DLL_ALIASES:
-        hits = [p for p in DRIVERS_ROOT.rglob(name)]
-        if hits:
-            return max(hits, key=lambda p: p.stat().st_mtime)
+        got = _pick_built([p for p in DRIVERS_ROOT.rglob(name)])
+        if got is not None:
+            return got
     return None
 
 
@@ -43,9 +54,7 @@ def find_built(name: str, explicit: str | None) -> Path | None:
         if p.is_file():
             return p
     if BRIDGES_OUT.is_dir():
-        hits = [p for p in BRIDGES_OUT.rglob(name)]
-        if hits:
-            return max(hits, key=lambda p: p.stat().st_mtime)
+        return _pick_built([p for p in BRIDGES_OUT.rglob(name)])
     return None
 
 
@@ -60,9 +69,7 @@ def find_engine_apo(explicit: str | None) -> Path | None:
         if p.is_file():
             return p
     if ENGINE_OUT.is_dir():
-        hits = [p for p in ENGINE_OUT.rglob(name)]
-        if hits:
-            return max(hits, key=lambda p: p.stat().st_mtime)
+        return _pick_built([p for p in ENGINE_OUT.rglob(name)])
     return None
 
 

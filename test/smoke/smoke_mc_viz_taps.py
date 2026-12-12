@@ -7,12 +7,17 @@ import random
 import sys
 import traceback
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from viz_frame import VizFrame  # noqa: E402
 
-DLL = os.environ.get("AURADSP_DLL", os.path.join(
-    ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"))
+DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p
 dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]

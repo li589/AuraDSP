@@ -35,13 +35,10 @@ from math import gcd
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"),
-]
-CANDS = [p for p in CANDS if p]
-DLL = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL 不回落。
+DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)
@@ -72,20 +69,39 @@ def read(p):
 
 def func_body(src, name):
     """取 name(...) { ... } 的函数体（花括号配对，零正则转义风险）。"""
-    pos = src.find(name + "(")
+    # 注释/字符串内的花括号不参与配对（TST1-36）
+    masked = []
+    i0, n = 0, len(src)
+    while i0 < n:
+        if src.startswith("//", i0):
+            j = src.find("\n", i0); j = n if j < 0 else j
+            masked.append(" " * (j - i0)); i0 = j
+        elif src.startswith("/*", i0):
+            j = src.find("*/", i0 + 2); j = n if j < 0 else j + 2
+            masked.append("".join("\n" if c == "\n" else " " for c in src[i0:j])); i0 = j
+        elif src[i0] in "\"'":
+            q = src[i0]; j = i0 + 1
+            while j < n and src[j] != q:
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n)
+            masked.append(" " * (j - i0)); i0 = j
+        else:
+            masked.append(src[i0]); i0 += 1
+    code = "".join(masked)
+    pos = code.find(name + "(")
     if pos < 0:
         return ""
-    i = src.find("{", pos)
+    i = code.find("{", pos)
     if i < 0:
         return ""
     start, depth = i, 0
-    while i < len(src):
-        if src[i] == "{":
+    while i < len(code):
+        if code[i] == "{":
             depth += 1
-        elif src[i] == "}":
+        elif code[i] == "}":
             depth -= 1
             if depth == 0:
-                return src[start:i + 1]
+                return code[start:i + 1]
         i += 1
     return ""
 
@@ -109,9 +125,9 @@ check("[A1] FFTCompanderProcessSamples 存在", bool(body_ps))
 check("[A2] ProcessSamples 有启动缺额分支（mOutputDeficit）",
       "mOutputDeficit" in body_ps)
 check("[A3] ProcessSamples 首次调用即定缺额（< 0 判定）",
-      "mOutputDeficit < 0" in body_ps or "mOutputDeficit<0" in body_ps)
+      __import__("re").search(r"mOutputDeficit\s*<\s*0", body_ps) is not None)
 check("[A4] ProcessSamples 单次至多推进一个 hop（防 FIFO 越界）",
-      "c > cm->ovpLen" in body_ps or "> cm->ovpLen" in body_ps)
+      __import__("re").search(r"\bc\s*>\s*cm->ovpLen\b", body_ps) is not None)
 
 body_chunk = func_body(dyn_src, "comp_process_chunk")
 check("[A5] comp_process_chunk 存在（填充→缺额→抽干）", bool(body_chunk))
@@ -223,10 +239,13 @@ for blk in (128, 192, 256, 441, 480, 512):
             continue
         _rep, _inp, out, total = r
         if D == 0:
-            # 无缺额时该层判定为空转，改用「首活位置不早于 frames/4」兜一层
+            # TST1-31: 无缺额不等于无断言。直通泄漏的特征是样本 0 即
+            # 原声（0.5）；合法管线首活必然晚于启动爬升段。实测四组合
+            # 首活 275..1792（tf=1 为 275，故 frames/4=896 不成立），
+            # 取 128 为下限：远离泄漏的 0，又给爬升留足余量。
             first = next((i for i in range(total) if abs(out[i * 2]) > 1e-7), -1)
-            check(f"48k blk={blk} tf={tf} D=0（无缺额，跳过启动断言）", True,
-                  f"首活={first}")
+            check(f"48k blk={blk} tf={tf} D=0 首活不早于 128（无直通泄漏）",
+                  first >= 128, f"首活={first}")
             continue
         peak = max(abs(out[i * 2]) for i in range(D))
         check(f"48k blk={blk} tf={tf} 启动段 {D} 样本为静音",

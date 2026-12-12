@@ -8,6 +8,16 @@
 // Using in: JamesDSPManager
 
 #include "../jdsp_header.h"
+
+/* [PATCHED-AuraDSP P-085] reverbActive acquire/release publication. */
+static sf_reverb_state_st *reverb_active_load(JamesDSPLib *jdsp)
+{
+	return (sf_reverb_state_st*)aura_ptr_load_acquire((void**)&jdsp->reverbActive);
+}
+static void reverb_active_store(JamesDSPLib *jdsp, sf_reverb_state_st *next)
+{
+	aura_ptr_store_release((void**)&jdsp->reverbActive, next);
+}
 #include <math.h>
 #include <string.h>
 #include <time.h>
@@ -1034,7 +1044,7 @@ static ReverbSlot *ReverbPickSlot(JamesDSPLib *jdsp)
 	for (int i = 0; i < AURA_REVERB_SLOTS; ++i)
 	{
 		ReverbSlot *s = &jdsp->reverbSlots[i];
-		if (&s->rv == jdsp->reverbActive)
+		if (&s->rv == reverb_active_load(jdsp))
 			continue;
 		if (inFlight != 0 && jdsp->reverbProcCount < s->retiredAt)
 			continue;
@@ -1061,7 +1071,7 @@ static ReverbSlot *ReverbPickSlotWait(JamesDSPLib *jdsp, double timeout_ms)
 void ReverbConstructor(JamesDSPLib *jdsp)
 {
 	memset(jdsp->reverbSlots, 0, sizeof(jdsp->reverbSlots));
-	jdsp->reverbActive = &jdsp->reverbSlots[0].rv;
+	reverb_active_store(jdsp, &jdsp->reverbSlots[0].rv);
 	jdsp->reverbProcCount = 0;
 	jdsp->reverbSwapProc = 0;
 	jdsp->reverbInFlight = 0;
@@ -1073,7 +1083,7 @@ void ReverbConstructor(JamesDSPLib *jdsp)
 
 void ReverbDestructor(JamesDSPLib *jdsp)
 {
-	jdsp->reverbActive = NULL;
+	reverb_active_store(jdsp, NULL);
 	jdsp->reverbEnabled = 0;
 }
 
@@ -1091,12 +1101,12 @@ void Reverb_SetParam(JamesDSPLib *jdsp, int presets)
 
 	ReverbSlot *prev = NULL;
 	for (int i = 0; i < AURA_REVERB_SLOTS; ++i) {
-		if (&jdsp->reverbSlots[i].rv == jdsp->reverbActive) {
+		if (&jdsp->reverbSlots[i].rv == reverb_active_load(jdsp)) {
 			prev = &jdsp->reverbSlots[i];
 			break;
 		}
 	}
-	jdsp->reverbActive = &target->rv;
+	reverb_active_store(jdsp, &target->rv);
 	target->retiredAt = 0;
 	const uint64_t q = jdsp->reverbProcCount;
 	if (prev && prev != target) {
@@ -1140,12 +1150,12 @@ void Reverb_SetNative(JamesDSPLib *jdsp, const AuraReverbNativeParams *p)
 
 	ReverbSlot *prev = NULL;
 	for (int i = 0; i < AURA_REVERB_SLOTS; ++i) {
-		if (&jdsp->reverbSlots[i].rv == jdsp->reverbActive) {
+		if (&jdsp->reverbSlots[i].rv == reverb_active_load(jdsp)) {
 			prev = &jdsp->reverbSlots[i];
 			break;
 		}
 	}
-	jdsp->reverbActive = &target->rv;
+	reverb_active_store(jdsp, &target->rv);
 	target->retiredAt = 0;
 	const uint64_t q = jdsp->reverbProcCount;
 	if (prev && prev != target) {
@@ -1170,7 +1180,7 @@ void ReverbProcess(JamesDSPLib *jdsp, size_t n)
 	rv_inflight_inc(&jdsp->reverbInFlight);
 	if (jdsp->reverbEnabled)
 	{
-		sf_reverb_state_st *rv = jdsp->reverbActive;
+		sf_reverb_state_st *rv = reverb_active_load(jdsp);
 		if (rv)
 		{
 			for (size_t i = 0; i < n; i++)

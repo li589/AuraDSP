@@ -81,8 +81,17 @@ class MapResponse(ctypes.Structure):
         for name in (
             "TotalMappedSizeBytes", "HeaderSizeBytes", "DataSizeBytes",
             "SampleRate", "Channels", "BitsPerSample", "BlockAlign",
+            # WIN-06: 格式升级一期尾部追加（AuraVaioIpc.h 同步），
+            # 缺此二字段 MAP 必 BUFFER_TOO_SMALL。
+            "FormatKind", "ValidBitsPerSample",
         )
     ]
+
+
+# 与 AuraVaioIpc.h AURA_VAIO_MAP_RESPONSE 尺寸自检（x64=48）。
+_ptr = ctypes.sizeof(ctypes.c_void_p)
+assert ctypes.sizeof(MapResponse) == ((_ptr + 9 * 4 + _ptr - 1) // _ptr) * _ptr, \
+    ctypes.sizeof(MapResponse)
 
 
 class UnmapRequest(ctypes.Structure):

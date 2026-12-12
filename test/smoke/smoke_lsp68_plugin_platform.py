@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
+SRC = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 PLUGINS = ROOT / "assets" / "plugins"
 sys.path.insert(0, str(ROOT / "installer"))
 
@@ -75,7 +75,8 @@ for platform, want, unwanted in (
          "lsp-plugins-clap-linux.clap"),
         ("linux", "lsp-plugins-clap-linux.clap",
          "lsp-plugins-clap-win.clap")):
-    base = Path(tempfile.mkdtemp(prefix=f"lsp6_{platform}_"))
+    _tmp_obj = tempfile.TemporaryDirectory(prefix=f"lsp6_{platform}_")
+    base = Path(_tmp_obj.name)
     staging = make_staging(base)
     packs = make_packs(base)
     try:
@@ -98,13 +99,13 @@ for platform, want, unwanted in (
               (staging / "resources" / "convolver" / "new.wav").is_file()
               and not (staging / "resources" / "convolver" / "old.wav")
               .exists())
+    _tmp_obj.cleanup()
 
 # ---- LSP-8：build_packages 扫描白名单（子进程黑盒） ----
 
 
-def make_tree(plugin_files: list[str]) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="lsp8_"))
-    script_dir = tmp / "tools" / "resource_pipeline"
+def make_tree(tmp: Path, plugin_files: list[str]) -> Path:
+    script_dir = tmp / "tools" / "themes" / "resource_pipeline"
     script_dir.mkdir(parents=True)
     shutil.copy(SRC, script_dir / "build_packages.py")
     assets = tmp / "assets"
@@ -132,36 +133,37 @@ def make_tree(plugin_files: list[str]) -> Path:
 
 
 def run_tree(tmp: Path):
-    script = tmp / "tools" / "resource_pipeline" / "build_packages.py"
+    script = tmp / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
     return subprocess.run(
         [sys.executable, str(script)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=300)
 
 
-# C：合规插件 + 杂散 random.so
-tmp = make_tree(["lsp-plugins-clap-win.clap", "random.so"])
-r = run_tree(tmp)
-check("LSP-8 C: 出包成功", r.returncode == 0,
-      f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
-zp = tmp / "dist" / "resources" / "auradsp-resource-core.zip"
-if zp.exists():
-    with zipfile.ZipFile(zp) as zf:
-        names = set(zf.namelist())
-    check("LSP-8 C: 合规插件入包",
-          "plugins/clap/lsp-plugins-clap-win.clap" in names,
-          f"names={sorted(n for n in names if 'plugins' in n)}")
-    check("LSP-8 C: random.so 不入包",
-          not any("random.so" in n for n in names),
-          f"names={sorted(n for n in names if 'plugins' in n)}")
-else:
-    check("LSP-8 C: core 包已生成", False)
-
-# D：只有杂散文件 → fail-closed
-tmp = make_tree(["random.so"])
-r = run_tree(tmp)
-check("LSP-8 D: 无合规插件时拒绝出包", r.returncode != 0,
-      f"rc={r.returncode}")
+with tempfile.TemporaryDirectory(prefix="lsp8_") as _tmp:
+    # C：合规插件 + 杂散 random.so
+    tmp = make_tree(Path(_tmp), ["lsp-plugins-clap-win.clap", "random.so"])
+    r = run_tree(tmp)
+    check("LSP-8 C: 出包成功", r.returncode == 0,
+          f"rc={r.returncode}, tail={r.stdout[-200:]!r}")
+    zp = tmp / "dist" / "resources" / "auradsp-resource-core.zip"
+    if zp.exists():
+        with zipfile.ZipFile(zp) as zf:
+            names = set(zf.namelist())
+        check("LSP-8 C: 合规插件入包",
+              "plugins/clap/lsp-plugins-clap-win.clap" in names,
+              f"names={sorted(n for n in names if 'plugins' in n)}")
+        check("LSP-8 C: random.so 不入包",
+              not any("random.so" in n for n in names),
+              f"names={sorted(n for n in names if 'plugins' in n)}")
+    else:
+        check("LSP-8 C: core 包已生成", False)
+with tempfile.TemporaryDirectory(prefix="lsp8_") as _tmp:
+    # D：只有杂散文件 → fail-closed
+    tmp = make_tree(Path(_tmp), ["random.so"])
+    r = run_tree(tmp)
+    check("LSP-8 D: 无合规插件时拒绝出包", r.returncode != 0,
+          f"rc={r.returncode}")
 
 print()
 if FAIL:

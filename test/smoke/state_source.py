@@ -20,9 +20,14 @@ def state_library_source(lib_dir):
     with open(main_path, encoding="utf-8-sig", errors="replace") as handle:
         main = handle.read()
     chunks = [main]
-    for rel in re.findall(r"^\s*part\s+['\"]([^'\"]+)['\"];", main, re.M):
+    parts = re.findall(r"^\s*part\s+['\"]([^'\"]+)['\"];", main, re.M)
+    if not parts:
+        raise ValueError("state.dart 无 part 指令：合并读取面为空（TST1-36）")
+    for rel in parts:
         path = os.path.normpath(os.path.join(core, rel))
-        if os.path.exists(path):
-            with open(path, encoding="utf-8-sig", errors="replace") as handle:
-                chunks.append(handle.read())
+        # part 缺失不得静默跳过：合并文本缺段会让 not-in 断言恒真。
+        if not os.path.isfile(path):
+            raise FileNotFoundError("state part 缺失: %s" % path)
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            chunks.append(handle.read())
     return "\n".join(chunks)

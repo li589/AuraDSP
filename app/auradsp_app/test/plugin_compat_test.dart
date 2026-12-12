@@ -72,11 +72,13 @@ void main() {
 
     test('Android 按 linux 口径比较（插件同样是 ELF）', () {
       // 直接构造判定所需的最小事实：Android 宿主 + linux 二进制。
-      // 非 Android 测试机上该条目不成立，跳过而不是伪造环境。
-      if (PlatformProfile.os != 'android') return;
+      // 非 Android 测试机上该条目不成立，显式 skip 而不是伪造环境。
       final m = _meta(isCompatible: true, binaryPlatform: 'linux');
       expect(m.isForeignPlatform, isFalse);
-    });
+    },
+        skip: PlatformProfile.os == 'android'
+            ? false
+            : 'Android 宿主口径仅在 Android 测试机成立');
   });
 
   group('32 位插件仍是独立原因', () {

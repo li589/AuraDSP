@@ -108,6 +108,14 @@ class ApoEngineHost {
     void ApplyPlugins();
     bool ApplyPluginState(int slot, const uint8_t* state, uint32_t bytes);
     bool ProcessGuarded(const float* src, float* dst, UINT32 frames);
+    // WIN-08：控制面/worker 引擎调用同 RT 一样进 SEH 守卫（守卫
+    // 函数体内无带析构对象，防 C2712）；fault 闩锁后停一切调用。
+    bool TryStartInner(UINT32 rate, UINT32 streamChannels,
+                       const EndpointContext& ep);
+    void WorkerTick(uint8_t* snap);
+    bool WorkerTickGuarded(uint8_t* snap);
+    bool DestroyEngineGuarded();  // false=故障，调用方泄漏 DLL 保命
+    void LatchFault();
     void ProcessDirect(const float* src, float* dst, UINT32 frames);
 
     static constexpr int kMaxBlock = 8192;

@@ -276,8 +276,10 @@ extension StateSession on AppModel {
         'value': stereoMix * stereoWidenMax * stereoK,
         'isFloat': true,
       });
+      // APP1-07：bandUsed 关闭态也要显式下发；只在 true 时发会让
+      // 引擎停在默认/旧值，与 UI 镜像分叉。
+      setInt('stereo.bandUsed', stereoBandUsed ? 1 : 0);
       if (stereoBandUsed) {
-        setInt('stereo.bandUsed', 1);
         for (var i = 0; i < 5; i++) {
           final bandId = 'stereo.band${i + 1}';
           _markSent(bandId);
@@ -339,6 +341,7 @@ extension StateSession on AppModel {
       setInt(ParamId.exciterEnable, exciterOn ? 1 : 0);
       setFloat(ParamId.exciterAmount, exciterAmount);
       setFloat(ParamId.exciterHifreq, exciterHifreq);
+      setFloat(ParamId.exciterEven, exciterEven); // APP1-07
       setInt(ParamId.exciterOversample, exciterOversample ? 1 : 0);
       // P-010：每效果输出增益门 + 自动补偿
       setFloat(ParamId.bassOutGain, bassOutputGain);
@@ -442,21 +445,24 @@ extension StateSession on AppModel {
       _pushEqCurve();
 
       // 4. 外部文件自校验重载
-      if (convIrPath != null &&
+      final convReady = convIrPath != null &&
           convIrPath!.isNotEmpty &&
-          File(convIrPath!).existsSync()) {
+          File(convIrPath!).existsSync();
+      if (convReady) {
         loadConvolverIr(convIrPath!);
-        if (convEnabled) setInt(ParamId.convEnable, 1);
       }
+      // APP1-07：资源缺失/关闭态显式下发 0，避免引擎停在默认或旧值。
+      setInt(ParamId.convEnable, convReady && convEnabled ? 1 : 0);
       // 干湿比有独立引擎参数，重启后必须重推，否则界面显示的混合比
       // 与引擎默认值不一致（“记忆与滑块打架”的成因之一）。
       setFloat('convolver.mix', convMix);
-      if (ddcPath != null &&
+      final ddcReady = ddcPath != null &&
           ddcPath!.isNotEmpty &&
-          File(ddcPath!).existsSync()) {
+          File(ddcPath!).existsSync();
+      if (ddcReady) {
         loadVdc(ddcPath!);
-        if (ddcOn) setInt(ParamId.ddcEnable, 1);
       }
+      setInt(ParamId.ddcEnable, ddcReady && ddcOn ? 1 : 0);
       if (lpCode != null && lpCode!.isNotEmpty) {
         setLiveprogCode(lpCode!);
         if (lpEnabled) setInt(ParamId.lpEnable, 1);
@@ -466,12 +472,19 @@ extension StateSession on AppModel {
           setFloat('liveprog.param${i + 1}', lpParams[i]);
         }
       }
-      if (arbmagString.isNotEmpty) {
-        setArbmagString(arbmagString);
-        if (arbmagOn) {
-          setInt(ParamId.arbmagEnable, 1);
+      // APP1-07：多声道 LiveProg 与立体声同构回放（旧清单全仓零命中）。
+      if (lpMcCode != null && lpMcCode!.isNotEmpty) {
+        setLiveprogMcCode(lpMcCode!);
+        if (lpMcEnabled) setInt(ParamId.lpMcEnable, 1);
+        for (var i = 0; i < 8 && i < lpMcParams.length; i++) {
+          setFloat('liveprogmc.param${i + 1}', lpMcParams[i]);
         }
       }
+      if (arbmagString.isNotEmpty) {
+        setArbmagString(arbmagString);
+      }
+      setInt(ParamId.arbmagEnable,
+          arbmagString.isNotEmpty && arbmagOn ? 1 : 0);
       if (graphOrder != null && graphOrder!.isNotEmpty) {
         setGraphOrder(graphOrder!);
       }
@@ -482,7 +495,8 @@ extension StateSession on AppModel {
 
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
-          if (item.path.isNotEmpty && File(item.path).existsSync()) {
+          // APP1-08：目录型 bundle（VST3）同样恢复，存在性走 pluginPathExists。
+          if (item.path.isNotEmpty && pluginPathExists(item.path)) {
             if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
@@ -536,7 +550,7 @@ extension StateSession on AppModel {
         }
       } else if (savedPluginPath != null &&
           savedPluginPath!.isNotEmpty &&
-          File(savedPluginPath!).existsSync()) {
+          pluginPathExists(savedPluginPath!)) {
         send({
           'cmd': 'pluginSlotLoad',
           'slot': 0,

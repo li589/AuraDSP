@@ -821,14 +821,18 @@ class _PluginListItem extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text(
+                  Flexible(
+                    child: Text(
                     plugin.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: isLoadedInThisSlot
                           ? FontWeight.bold
                           : FontWeight.w500,
                       color: isLoadedInThisSlot ? p.accent : p.text,
+                    ),
                     ),
                   ),
                   if (plugin.compatIssue != PluginCompatIssue.none) ...[

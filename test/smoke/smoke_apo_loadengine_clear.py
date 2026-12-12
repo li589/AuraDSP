@@ -73,5 +73,15 @@ old_partial = ("        fnCreate_ = nullptr;\n"
                "        fnSetParam_ = nullptr;")
 check("ABI 分支旧手工部分清零序列已移除", old_partial not in cpp)
 
+# WIN-08: 控制面/worker/Latency/Destroy 引擎调用全进 SEH，fault 后停调用。
+check("WIN-08 TryStart SEH guard", "return TryStartInner(rate, streamChannels, ep);" in cpp)
+check("WIN-08 worker tick SEH + fault gate",
+      "WorkerTickGuarded(snap.data())" in cpp and
+      "if (fault_.load(std::memory_order_relaxed)) continue;" in cpp)
+check("WIN-08 destroy guarded + DLL leak on fault",
+      "DestroyEngineGuarded()" in cpp and "if (destroyOk) FreeLibrary" in cpp)
+check("WIN-08 SEH sites >= 5", cpp.count("__except") >= 5,
+      "count=%d" % cpp.count("__except"))
+
 print("smoke_apo_loadengine_clear: %s" % ("FAIL" if FAIL else "PASS"))
 sys.exit(1 if FAIL else 0)

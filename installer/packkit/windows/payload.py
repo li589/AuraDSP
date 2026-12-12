@@ -35,6 +35,16 @@ def complete_payload_tree(work: Path, args, *, sign_warn_only: bool = False) -> 
         raise die("找不到 VAIO 驱动产物目录（含 .sys 的目录）；"
                   "先在 Windows 构建驱动，或用 --driver-dir 指定")
 
+    # INS-35：根目录旧 ASIO 副本与 2026-12-02 布局裁定冲突
+    # （driver/ 只放驱动、根不放），组装前清掉存量残留。
+    for stale_name in ("auraasio_driver.dll", "AuraAsioDriver.dll"):
+        stale = work / stale_name
+        if stale.is_file():
+            try:
+                stale.chmod(0o666)
+            except OSError:
+                pass
+            stale.unlink()
     stage_driver_files(
         work / "driver", driver_dir, asio, INSTALL_DRIVER_PS1, apo,
         include_asio_dll=True,

@@ -23,6 +23,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
 REL = os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Release")
 
 # (旧前缀, DLL, 能力自报名)。VM 的旧前缀是 vb，桥 id 报 "vm"。
@@ -149,7 +151,8 @@ else:
         except ValueError:
             return {}
 
-    eng = os.path.join(ROOT, "test", "auradsp_engine.dll")
+    # TST1-24：构建真相源优先于 test/ 副本（此前只用副本）。
+    eng = resolve_engine_lib(platform="windows") or ""
     rc = start(eng.encode("utf-8"), b"", b"{}")
     if rc != 0:
         note = get_status().get("note", "")

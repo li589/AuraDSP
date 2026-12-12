@@ -29,6 +29,32 @@ String normalizeInstallDir(String raw, String fallback) {
   return p.windows.join(s, kInstallDirLeaf);
 }
 
+/// INS-45：卸载清单的 installDir 必须恒等于 uninstall.exe 所在
+/// 目录。清单位于用户可写安装目录、无完整性钉定；不核对时改
+/// installDir 即可借一次 UAC 把提权删除/执行引到任意目录。
+/// 归一口径：分隔符统一、去尾斜杠、大小写不敏感（Windows）。
+bool manifestDirMatchesExeDir(String manifestDir, String exeDir) {
+  String norm(String v) {
+    var t = v.trim().replaceAll('/', r'\');
+    while (t.length > 3 && t.endsWith(r'\')) {
+      t = t.substring(0, t.length - 1);
+    }
+    return p.windows.normalize(t).toLowerCase();
+  }
+
+  if (manifestDir.trim().isEmpty || exeDir.trim().isEmpty) return false;
+  return norm(manifestDir) == norm(exeDir);
+}
+
+/// INS-47：清单相对路径必须是安全的相对路径——非空、非绝对
+/// （盘符/UNC/根相对）、无 `..` 段。备份/删除/验真共用。
+bool isSafeManifestRelPath(String rel) {
+  final t = rel.trim().replaceAll(r'\', '/');
+  if (t.isEmpty || t.startsWith('/')) return false;
+  if (RegExp(r'^[A-Za-z]:').hasMatch(t)) return false;
+  return !t.split('/').contains('..');
+}
+
 /// 版本号按数字段比较（支持 '.' 与 '+' 分隔），返回 -1 / 0 / 1。
 int compareVersion(String a, String b) {
   List<int> parts(String v) =>

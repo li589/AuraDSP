@@ -1,5 +1,5 @@
 /* auradsp_engine.map — Linux version script（ELF 导出控制）。
- * 由 tools/bin/gen_engine_map.py 从 engine/auradsp_engine.def 同源生成，
+ * 由 tools/gates/gen_engine_map.py 从 engine/auradsp_engine.def 同源生成，
  * 勿手改：改导出集请改 .def 后重跑生成脚本（--check 可作门禁校验）。
  * 匿名版本：global = .def 全部符号；local: * 收起其余符号，
  * 使 .so 动态导出集与 Windows .def 恒等（ADR-012 / Linux 方案 §3.5）。 */

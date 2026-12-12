@@ -39,7 +39,7 @@ import sys
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BIN = os.path.join(ROOT, "tools", "bin")
+BIN = os.path.join(ROOT, "tools", "gates")
 PATCHES = os.path.join(ROOT, "engine", "legacy", "PATCHES.md")
 
 sys.path.insert(0, BIN)

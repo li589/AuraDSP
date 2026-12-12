@@ -595,8 +595,10 @@ struct RegValue {
     Json ToJson() const {
         switch (type) {
             case REG_SZ:
-            case REG_EXPAND_SZ:
                 return Json::Str(WideToUtf8(sz));
+            case REG_EXPAND_SZ:
+                // WIN-34：类型保真，展开串不得降格 REG_SZ 还原。
+                return Json::Obj({{"__expand_sz", Json::Str(WideToUtf8(sz))}});
             case REG_MULTI_SZ: {
                 std::vector<Json> a;
                 for (const auto& s : multi) a.push_back(Json::Str(WideToUtf8(s)));
@@ -604,14 +606,49 @@ struct RegValue {
             }
             case REG_DWORD:
                 return Json::Num(static_cast<double>(dword));
-            default:
-                return Json::Str({});
+            default: {
+                // WIN-34：raw/其它类型 hex 保真，不再丢成空串。
+                static const char* kHex = "0123456789abcdef";
+                std::string hex;
+                hex.reserve(raw.size() * 2);
+                for (BYTE b : raw) {
+                    hex += kHex[b >> 4];
+                    hex += kHex[b & 0xF];
+                }
+                return Json::Obj(
+                    {{"__raw_type", Json::Num(static_cast<double>(type))},
+                     {"__raw_hex", Json::Str(hex)}});
+            }
         }
     }
     // 从磁盘 JSON 快照还原（Python 版 restore 的类型推断：list→MULTI_SZ，
     // 其余→REG_SZ；数值在注册表快照路径不会出现于 JSON 槽位）。
     static RegValue FromJson(const Json& j) {
         RegValue v;
+        if (j.type == Json::Type::Obj) {
+            if (const Json* e = j.Find("__expand_sz")) {
+                v.type = REG_EXPAND_SZ;
+                v.sz = Utf8ToWide(e->str);
+                return v;
+            }
+            if (const Json* t = j.Find("__raw_type")) {
+                v.type = static_cast<DWORD>(t->num);
+                const Json* hx = j.Find("__raw_hex");
+                const std::string hex = hx ? hx->str : "";
+                auto nib = [](char c) -> int {
+                    if (c >= '0' && c <= '9') return c - '0';
+                    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                    return -1;
+                };
+                for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+                    const int hi = nib(hex[i]), lo = nib(hex[i + 1]);
+                    if (hi < 0 || lo < 0) break;
+                    v.raw.push_back(static_cast<BYTE>((hi << 4) | lo));
+                }
+                return v;
+            }
+        }
         if (j.type == Json::Type::Arr) {
             v.type = REG_MULTI_SZ;
             for (const auto& e : j.arr) {
@@ -665,9 +702,11 @@ std::optional<RegValue> RegRead(HKEY root, const std::wstring& sub,
                 reinterpret_cast<const wchar_t*>(data.data());
             const wchar_t* const last = cur + cb / sizeof(wchar_t);
             while (cur < last && *cur != L'\0') {
-                const std::wstring s(cur);
-                v.multi.push_back(s);
-                cur += s.size() + 1;
+                // WIN-36：剩余长度内有界扫描，填满无 NUL 不越界读。
+                const wchar_t* end = cur;
+                while (end < last && *end != L'\0') ++end;
+                v.multi.emplace_back(cur, end);
+                cur = end + 1;
             }
             break;
         }
@@ -1404,6 +1443,19 @@ Json BackupEndpoint(const Endpoint& ep, const std::wstring& mode) {
     // 却无备份，比不变更更危险。
     const bool snapExists = RegKeyExists(HKEY_LOCAL_MACHINE, childSub);
     bool snapOk = true;
+    if (snapExists) {
+        // WIN-34：半写残缺快照补齐缺失键（不覆写已有首份值），
+        // 不再把残缺当首份永久保留。
+        auto fillMissing = [&](const std::wstring& name, const RegValue& v) {
+            if (!RegRead(HKEY_LOCAL_MACHINE, childSub, name))
+                snapOk &= RegWrite(HKEY_LOCAL_MACHINE, childSub, name, v);
+        };
+        fillMissing(L"Version", RegSz(L"2"));
+        fillMissing(L"EndpointId", RegSz(Utf8ToWide(ep.id)));
+        fillMissing(L"Direction", RegSz(ep.DirectionTitle()));
+        fillMissing(L"HadFxPropertiesKey", RegDword(hadKey ? 1 : 0));
+        for (const auto& [kn, v] : snapshot) fillMissing(kn, v);
+    }
     if (!snapExists) {
         snapOk &= RegWrite(HKEY_LOCAL_MACHINE, childSub, L"Version", RegSz(L"2"));
         snapOk &= RegWrite(HKEY_LOCAL_MACHINE, childSub, L"EndpointId",
@@ -1627,7 +1679,16 @@ RestoreResult RestoreEndpoint(const std::wstring& shortId) {
                                L"\\" + shortId + L"\\FxProperties";
 
     if (!hadKey) {
-        RegDeleteKeyW(HKEY_LOCAL_MACHINE, fxSub.c_str());
+        // WIN-34：原本无 FxProperties 键也不整键删除——其后厂商/
+        // 系统可能已写入新值；只删快照已知槽位与端点 props。
+        HKEY k = OpenFxKeyWritable(fxSub);
+        if (k) {
+            for (const auto& [kn, v] : stored) {
+                (void)v;
+                RegDeleteValueW(k, kn.c_str());
+            }
+            RegCloseKey(k);
+        }
     } else {
         // 打开走所有权接管退路（第九轮）：FxProperties 的 ACL
         // 拒绝管理员直写时，旧实现在此直接失败、卸载全链中断。
@@ -1835,10 +1896,23 @@ int WriteEndpointProps(const Endpoint& ep, bool clearAll,
     HKEY k = OpenFxKeyWritable(ep.FxSub());
     if (!k) return 1;
     if (clearAll) {
-        for (int pid : {2, 3, 4, 5}) RegDeleteValueW(k, propName(pid).c_str());
+        LONG worst = ERROR_SUCCESS;
+        for (int pid : {2, 3, 4, 5}) {
+            const LONG dr = RegDeleteValueW(k, propName(pid).c_str());
+            if (dr != ERROR_SUCCESS && dr != ERROR_FILE_NOT_FOUND)
+                worst = dr;
+        }
         RegCloseKey(k);
         if (flagsOut) *flagsOut = 0;
-        return 0;
+        return worst == ERROR_SUCCESS ? 0 : 1;  // WIN-35 不假报成功
+    }
+    // WIN-35：mode/fill 值域校验（keep/clear/0/1），非法拒绝写入。
+    auto validArg = [](const std::wstring& a) {
+        return a == L"keep" || a == L"clear" || a == L"0" || a == L"1";
+    };
+    if (!validArg(modeArg) || !validArg(fillArg)) {
+        RegCloseKey(k);
+        return 2;
     }
     DWORD flags = 0;
     DWORD sz = sizeof(flags);
@@ -2445,21 +2519,27 @@ int CmdDoctor(bool fix, bool asJson) {
                         : "AuraApo.dll 不在工具同级候选路径";
         checks.push_back(c);
     }
-    // 4. 引擎 DLL 在位（APO 目录锚定：apo 变体优先、普通版可达）
+    // 4. 引擎 DLL 在位（WIN-32/A2 铁律：只认 AuraApo.dll 同目录
+    // 纪律版 auradsp_engine_apo.dll，普通版在场不算合格——APO
+    // 缺纪律版即透传，doctor 不得假绿）。
     {
         DoctorCheck c;
         c.name = "engine_dll";
-        const std::wstring dir = ModuleDir();
+        const std::wstring dll = FindDll();
+        const size_t slash = dll.find_last_of(L"\\/");
+        const std::wstring dir =
+            slash == std::wstring::npos ? ModuleDir() : dll.substr(0, slash);
         const std::wstring apoDll = dir + L"\\auradsp_engine_apo.dll";
         const std::wstring plainDll = dir + L"\\auradsp_engine.dll";
         if (FileExists(apoDll)) {
             c.ok = true;
             c.detail = WideToUtf8(apoDll);
         } else if (FileExists(plainDll)) {
-            c.ok = true;
-            c.detail = WideToUtf8(plainDll) + "（普通版）";
+            c.ok = false;
+            c.detail = "仅普通版 auradsp_engine.dll 在场，纪律版 "
+                       "auradsp_engine_apo.dll 缺失（APO 将透传）";
         } else {
-            c.detail = "auradsp_engine_apo.dll / auradsp_engine.dll 均缺失";
+            c.detail = "auradsp_engine_apo.dll 缺失（APO 将透传）";
         }
         checks.push_back(c);
     }

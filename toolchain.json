@@ -1,0 +1,145 @@
+{
+  "_README": [
+    "AuraDSP 工具链配置。",
+    "",
+    "【两个文件】",
+    "  toolchain.json        本文件，模板，入库共享（所有键写通用值）",
+    "  toolchain.local.json  本机覆盖，不入库（.gitignore 已忽略）",
+    "",
+    "两者深合并：local 里写了的键覆盖模板，没写的沿用模板。",
+    "只需要改你这台机器的路径时，**只动 local**，不要改本文件——",
+    "本文件对他人都有效，改它容易冲突。",
+    "",
+    "【新设备部署】",
+    "  1. 在仓库根新建 toolchain.local.json，内容形如：",
+    "     {",
+    "       \"tools\": {",
+    "         \"python\":  { \"path\": \"C:\\\\Program Files\\\\Python\\\\Python312\\\\python.exe\" },",
+    "         \"flutter\": { \"path\": \"D:\\\\flutter\\\\bin\\\\flutter.bat\" },",
+    "         \"aoci\":    { \"path\": \"D:\\\\aoci\\\\aoci.exe\" }",
+    "       },",
+    "       \"search_dirs\": [\"D:\\\\cmake\\\\bin\"],",
+    "       \"sdk\": { \"vst3\": \"D:\\\\SDK\\\\vst3sdk\" }",
+    "     }",
+    "  2. 只写你要改的键；没写的沿用本模板（大多写命令名，走 PATH 即可）",
+    "  3. 跑：python tools/run.py check-toolchain --probe",
+    "     输出带 [local] 标记的项来自本机覆盖，无标记的来自模板",
+    "",
+    "【三个用途】",
+    "  1. 声明工具位置（Python/CMake/Flutter/AOCI/Git/Gradle/Java…），",
+    "     自动加载到环境，供构建、测试、工具脚本统一取用；",
+    "  2. 登记第三方 SDK 位置（VST3/ASIO/Voicemeeter/projectM/JUCE/WDK/WinDbg…），",
+    "     供需要时查询，**不**自动加进编译路径；",
+    "  3. 指定本仓脚本优先用哪个 shell。",
+    "",
+    "【字段约定】",
+    "  tools.<名>.path    可执行文件绝对路径，或仅写命令名（走 PATH）",
+    "  tools.<名>.args    可选的固定前缀参数（如 java 的 -Xmx）",
+    "  search_dirs        tools 只写命令名时，额外在这些目录里找（先于 PATH）",
+    "  sdk_dir            本机存放各类 SDK 的根目录（便于相对引用）",
+    "  sdk.<名>           第三方 SDK 登记；路径只作记录/查询，不自动生效",
+    "  env                额外环境变量；值为 null 表示从继承环境删除该变量",
+    "  vars               任意自定义变量，脚本里用 tc.var('xxx') 取",
+    "",
+    "解析优先级：tools.<名> 显式路径 → search_dirs → PATH。"
+  ],
+
+  "schema_version": 2,
+
+  "shell": "powershell",
+
+  "search_dirs": [],
+
+  "sdk_dir": "",
+
+  "tools": {
+    "python": { "path": "python" },
+    "git": { "path": "git" },
+    "cmake": { "path": "cmake" },
+    "ninja": { "path": "ninja" },
+
+    "flutter": { "path": "flutter" },
+    "dart": { "path": "dart" },
+    "gradle": { "path": "gradle" },
+    "java": { "path": "java", "args": [] },
+    "node": { "path": "node" },
+
+    "aoci": { "path": "aoci" },
+
+    "powershell": { "path": "powershell" },
+    "pwsh": { "path": "pwsh" },
+    "bash": { "path": "bash" },
+
+    "clang": { "path": "clang" },
+    "clangd": { "path": "clangd" },
+    "gcc": { "path": "gcc" },
+    "gpp": { "path": "g++" },
+    "openssl": { "path": "openssl" },
+
+    "signtool": { "path": "signtool" },
+    "makecat": { "path": "makecat" },
+    "inf2cat": { "path": "inf2cat" },
+
+    "windbg": { "path": "windbg" },
+    "cdb": { "path": "cdb" }
+  },
+
+  "sdk": {
+    "_comment": [
+      "第三方 SDK 登记区。**路径只作记录与查询，不自动加入编译路径**——",
+      "本仓的编译路径由 CMakePresets 与各 CMakeLists 决定，",
+      "这里的值供排查、文档、新设备对照使用。",
+      "脚本要取用：tc.sdk('vst3') 等。留空 = 本机未安装。"
+    ],
+
+    "vst3": "",
+    "vst2": "",
+    "asio": "",
+    "steinberg_root": "",
+
+    "voicemeeter": "",
+    "projectm": "",
+    "projectm_windows_x64_msvc": "",
+    "projectm_windows_x64_mingw": "",
+    "projectm_linux_x64": "",
+    "projectm_macos_x64": "",
+    "projectm_macos_arm64": "",
+
+    "juce_windows": "",
+    "juce_linux": "",
+    "juce_osx": "",
+
+    "vulkan": "",
+    "opencl": "",
+    "msys64": "",
+    "openssl_win64": "",
+
+    "vs_root": "",
+    "msvc_version": "",
+    "windows_sdk_root": "",
+    "windows_sdk_version": "",
+    "wdk_root": "",
+    "wdk_version": ""
+  },
+
+  "android": {
+    "_comment": "留空则用 ANDROID_HOME / ANDROID_SDK_ROOT / ANDROID_NDK_ROOT / JAVA_HOME 环境变量。",
+    "sdk_root": "",
+    "ndk_root": "",
+    "java_home": ""
+  },
+
+  "env": {
+    "_comment": [
+      "额外环境变量：值为字符串则设置，值为 null 则删除。",
+      "",
+      "注意 GIT_CONFIG_* 不要写在这里：tools/run.py 已有更聪明的处理",
+      "（三者齐备就保留，缺一才整体剥掉）。写死 null 会连正常配置一起删，",
+      "导致本仓自己的 git 调用无法传参——这条曾被 test_run_behaviour 抓到。"
+    ]
+  },
+
+  "vars": {
+    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。"
+  }
+}

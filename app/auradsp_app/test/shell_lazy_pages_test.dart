@@ -38,11 +38,14 @@ void main() {
     await tester.pump();
 
     expect(find.byType(HomePage), findsOneWidget);
-    expect(find.byType(EffectsPage), findsNothing);
-    expect(find.byType(LiveprogPage), findsNothing);
-    expect(find.byType(PluginsPage), findsNothing);
-    expect(find.byType(ChainPage), findsNothing);
-    expect(find.byType(VisualizerPage), findsNothing);
+    // TST2-45：外壳是 IndexedStack，非当前页即使已实例化也处于
+    // offstage——默认 finder（skipOffstage:true）对急切实例化零判别力。
+    // 五页一律 skipOffstage:false，未访问页必须连 offstage 实例都没有。
+    expect(find.byType(EffectsPage, skipOffstage: false), findsNothing);
+    expect(find.byType(LiveprogPage, skipOffstage: false), findsNothing);
+    expect(find.byType(PluginsPage, skipOffstage: false), findsNothing);
+    expect(find.byType(ChainPage, skipOffstage: false), findsNothing);
+    expect(find.byType(VisualizerPage, skipOffstage: false), findsNothing);
 
     // 首次访问 Effects：同一帧内实例化（无占位闪烁）。
     // 用导航 key 而非图标定位：<600 底栏与左栏同时保活时图标会重复。
@@ -52,12 +55,18 @@ void main() {
     await tester.pump();
     expect(model.visiblePage.value, AppPage.effects);
     expect(find.byType(EffectsPage), findsOneWidget);
-    expect(find.byType(VisualizerPage), findsNothing);
+    expect(find.byType(VisualizerPage, skipOffstage: false), findsNothing);
+    expect(find.byType(LiveprogPage, skipOffstage: false), findsNothing);
+    expect(find.byType(PluginsPage, skipOffstage: false), findsNothing);
+    expect(find.byType(ChainPage, skipOffstage: false), findsNothing);
 
     // 回首页再切回：仍复用同一实例（保活语义不因惰性化而丢失）
     await tester.tap(find.byKey(const ValueKey<String>('shell.railNav.home')));
     await tester.pump();
-    final effectsWidget = tester.widget(
+    // 保活比 Element 身份而非 widget 身份：widget 每帧重建是常态，
+    // Element 被销毁重建才是保活失效（滚动位置/编辑草稿全丢）。
+    // EffectsPage 本身无状态（StatelessWidget），不能用 tester.state。
+    final effectsElement = tester.element(
       find.byType(EffectsPage, skipOffstage: false),
     );
     await tester.tap(
@@ -66,11 +75,11 @@ void main() {
     await tester.pump();
     expect(
       identical(
-        tester.widget(find.byType(EffectsPage, skipOffstage: false)),
-        effectsWidget,
+        tester.element(find.byType(EffectsPage, skipOffstage: false)),
+        effectsElement,
       ),
       isTrue,
-      reason: '切页必须复用既有页面实例，不得重建',
+      reason: '切页必须复用既有页面 Element，不得销毁重建',
     );
     // 未访问页始终没有实例
     expect(find.byType(VisualizerPage, skipOffstage: false), findsNothing);

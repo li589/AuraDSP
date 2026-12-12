@@ -550,13 +550,37 @@ spl0 = 0;
       final editableState = tester.state<EditableTextState>(editableFinder);
       final scroll = editableState.widget.scrollController!;
 
+      // TST2-44：读 gutter 真实几何（旧版只断言算术恒等式）。
+      Finder lineNum(String n) => find.descendant(
+            of: find.byType(LineNumberGutter),
+            matching: find.text(n),
+          );
+      double relTop(String n) =>
+          tester.getTopLeft(lineNum(n)).dy -
+          tester.getTopLeft(find.byType(LineNumberGutter)).dy;
+
+      expect(lineNum('12'), findsOneWidget);
+      final before = relTop('12');
+
       // 模拟向下滚动 200px
       scroll.jumpTo(200.0);
       await tester.pump();
 
-      // 验证第 12 行 (index 11, y = 12.0 + 11 * 19.0 - 200.0 = 21.0)
-      final expectedY = 12.0 + 11 * 19.0 - 200.0;
-      expect(expectedY, 21.0);
+      expect(lineNum('12'), findsOneWidget);
+      expect(lineNum('13'), findsOneWidget);
+      final after = relTop('12');
+      // 行号随编辑器滚动 1:1 平移，无累积漂移。
+      expect(after - before, closeTo(-200.0, 0.5),
+          reason: '滚动 200px 后第 12 行行号必须恰好上移 200px');
+      // 绝对位置：contentPadding(AuraSpace.md) + 11 个行高 - 滚动量；
+      // 行高由相邻行号间距实测，不假设字号/行高常量。
+      final lineAdvance = relTop('13') - after;
+      expect(lineAdvance, greaterThan(0));
+      expect(
+        after,
+        closeTo(AuraSpace.md + 11 * lineAdvance - 200.0, 1.0),
+        reason: '第 12 行行号 Y 必须与代码行同坐标系',
+      );
     });
   });
 }

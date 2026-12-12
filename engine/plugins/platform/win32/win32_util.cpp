@@ -412,7 +412,11 @@ struct DllDirState {
     bool defaultsSet = false;
     bool envParsed = false;
     std::map<std::string, DllDirEntry> dirs;                 // 小写路径 → cookie/引用数
-    std::map<std::string, std::vector<std::string>> byPlugin;  // 插件键 → 其申请的目录
+    // PLG-11: holder count per plugin path -- two instances of the same
+    // plugin each hold; directories are removed only when the last
+    // holder releases (previously first release stripped them).
+    struct PluginHold { int holders = 0; std::vector<std::string> dirs; };
+    std::map<std::string, PluginHold> byPlugin;
 };
 
 DllDirState& dllDirState() {
@@ -443,13 +447,13 @@ void addDirLocked(DllDirState& st, const std::wstring& wdir, const std::string& 
     auto it = st.dirs.find(key);
     if (it != st.dirs.end()) {
         it->second.refs++;
-        if (!permanent) st.byPlugin[pluginKey].push_back(key);
+        if (!permanent) st.byPlugin[pluginKey].dirs.push_back(key);
         return;
     }
     DLL_DIRECTORY_COOKIE cookie = AddDllDirectory(wdir.c_str());
     if (!cookie) return;
     st.dirs[key] = DllDirEntry{cookie, 1, permanent};
-    if (!permanent) st.byPlugin[pluginKey].push_back(key);
+    if (!permanent) st.byPlugin[pluginKey].dirs.push_back(key);
 }
 
 /// 环境变量 AURADSP_PLUGIN_DLL_DIRS（分号分隔）——进程级永久目录。持锁调用。
@@ -486,7 +490,11 @@ void setupPluginDllDirectories(const std::string& pluginPath) {
         const std::wstring wpath = utf8ToWide(pluginPath);
         if (wpath.empty()) return;
         const std::string pluginKey = lowerKey(wpath);
-        if (st.byPlugin.find(pluginKey) != st.byPlugin.end()) return;  // 幂等：showEditor 反复调用不增长
+        auto existing = st.byPlugin.find(pluginKey);
+        if (existing != st.byPlugin.end()) {
+            existing->second.holders++;  // PLG-11: another instance holds
+            return;
+        }
 
         fs::path p(wpath);
         std::error_code ec;
@@ -506,8 +514,7 @@ void setupPluginDllDirectories(const std::string& pluginPath) {
                 addDirLocked(st, (parent / sub).wstring(), pluginKey, false);
             }
         }
-        // 占位：即使一个目录都没加上，也记住该插件已处理过（保证幂等）
-        st.byPlugin.emplace(pluginKey, std::vector<std::string>{});
+        st.byPlugin[pluginKey].holders = 1;
     } catch (...) {
     }
 }
@@ -520,7 +527,8 @@ void releasePluginDllDirectories(const std::string& pluginPath) {
         const std::string pluginKey = lowerKey(utf8ToWide(pluginPath));
         auto it = st.byPlugin.find(pluginKey);
         if (it == st.byPlugin.end()) return;
-        for (const auto& dirKey : it->second) {
+        if (--it->second.holders > 0) return;  // PLG-11: still held
+        for (const auto& dirKey : it->second.dirs) {
             auto d = st.dirs.find(dirKey);
             if (d == st.dirs.end()) continue;
             if (d->second.permanent) continue;   // 环境变量目录不回收

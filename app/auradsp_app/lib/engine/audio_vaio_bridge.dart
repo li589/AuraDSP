@@ -35,14 +35,17 @@ class AuraVaioBridge implements AudioBridgeCommon {
     Object? lastErr;
     for (final path in candidates) {
       try {
-        _cached = AuraVaioBridge._(DynamicLibrary.open(path));
+        // APP1-69：打开+核心符号+ABI 全校验通过才写缓存；
+        // 失败试下一候选，缓存不毒化、进程内可恢复。
+        final candidate = AuraVaioBridge._(DynamicLibrary.open(path));
+        AudioBridgeCore.verifyCoreSymbols(candidate.dylib);
+        BridgePluginFfi.assertBridgeAbi(candidate.dylib, 'vaio', path);
+        _cached = candidate;
+        return _cached!;
       } catch (e) {
         lastErr = e;
         continue;
       }
-      // §7-2（P-028）：桥 ABI 协商（老桥无导出→跳过；不符→抛错）
-      BridgePluginFfi.assertBridgeAbi(_cached!.dylib, 'vaio', path);
-      return _cached!;
     }
     throw StateError(
         '${candidates.isEmpty ? 'auravaio_bridge' : candidates.first} not found '

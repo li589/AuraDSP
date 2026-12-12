@@ -133,18 +133,47 @@ def safe_drag(hwnd, x0, y0, x1, y1):
     time.sleep(0.4)
 
 
+FAILURES = []
+
+
+def check(cond, msg):
+    print(("[PASS] " if cond else "[FAIL] ") + msg)
+    if not cond:
+        FAILURES.append(msg)
+    return cond
+
+
 def capture_screen(hwnd, filename):
+    """截图并校验落盘；失败记 failure 返回 None（不再静默继续假绿）。"""
     ensure_foreground(hwnd)
     try:
         switch_to_default_desktop()
         img = ImageGrab.grab()
         path = os.path.join(OUT, filename)
         img.save(path)
-        print(f"  -> Screenshot saved: {path}")
-        return img
-    except OSError as e:
-        print(f"  -> Screenshot error: {e}")
+    except Exception as e:
+        check(False, "截图 %s 失败: %s" % (filename, e))
         return None
+    check(os.path.isfile(path) and os.path.getsize(path) > 0,
+          "截图落盘非空: %s" % path)
+    print(f"  -> Screenshot saved: {path}")
+    return img
+
+
+def diff_pixels(img_a, img_b):
+    if img_a is None or img_b is None:
+        return None
+    if img_a.size != img_b.size:
+        return -1
+    a = img_a.convert("L").tobytes()
+    b = img_b.convert("L").tobytes()
+    return sum(1 for x, y in zip(a, b) if abs(x - y) > 15)
+
+
+def check_differ(img_a, img_b, label, min_diff=200):
+    d = diff_pixels(img_a, img_b)
+    check(d is not None and d >= min_diff,
+          "%s 画面差分 %s >= %d（控件确有响应）" % (label, d, min_diff))
 
 
 def main():
@@ -155,41 +184,52 @@ def main():
         print("ERROR: Failed to launch or locate AuraDSP window.")
         return 1
 
-    print(f"==> Located AuraDSP window (HWND={hwnd})")
-    ensure_foreground(hwnd)
-    time.sleep(1.0)
+    try:
+        print(f"==> Located AuraDSP window (HWND={hwnd})")
+        ensure_foreground(hwnd)
+        time.sleep(1.0)
 
-    # 1. 点击左侧导航栏切换至【处理链】页 (第 5 项，索引 4，坐标 x=100, y=465)
-    print("\n[Step 1] Switch to Chain page...")
-    safe_click(hwnd, 100, 465)
-    time.sleep(1.2)
+        # 1. 点击左侧导航栏切换至【处理链】页 (第 5 项，索引 4，坐标 x=100, y=465)
+        print("\n[Step 1] Switch to Chain page...")
+        img_home = capture_screen(hwnd, "29-chain-before-nav.png")
+        safe_click(hwnd, 100, 465)
+        time.sleep(1.2)
 
-    # 2. 截取初始处理链画面 (12 个 stage 电平表槽位与旁路胶囊)
-    print("\n[Step 2] Capture initial chain state with per-stage meters...")
-    capture_screen(hwnd, "30-chain-initial.png")
+        # 2. 截取初始处理链画面 (12 个 stage 电平表槽位与旁路胶囊)
+        print("\n[Step 2] Capture initial chain state with per-stage meters...")
+        img_initial = capture_screen(hwnd, "30-chain-initial.png")
+        check_differ(img_home, img_initial, "导航到处理链页前后")
 
-    # 3. 切换第 3 项低音增强的旁路/启用胶囊 (坐标 x=1800, y=640)
-    print("\n[Step 3] Toggle stage 3 (Bass Boost) bypass capsule to Enable...")
-    safe_click(hwnd, 1800, 640)
-    time.sleep(0.6)
-    capture_screen(hwnd, "31-chain-toggled-bypass.png")
+        # 3. 切换第 3 项低音增强的旁路/启用胶囊 (坐标 x=1800, y=640)
+        print("\n[Step 3] Toggle stage 3 (Bass Boost) bypass capsule to Enable...")
+        safe_click(hwnd, 1800, 640)
+        time.sleep(0.6)
+        img_toggled = capture_screen(hwnd, "31-chain-toggled-bypass.png")
+        check_differ(img_initial, img_toggled, "旁路胶囊切换前后",
+                     min_diff=50)
 
-    # 4. 模拟拖拽重新排序 (将第一个节点的拖拽手柄 x=460, y=520 向下拖拽到第三个位置 y=640)
-    print("\n[Step 4] Reorder stages via drag handle...")
-    safe_drag(hwnd, 460, 520, 460, 640)
-    time.sleep(0.6)
-    capture_screen(hwnd, "32-chain-reordered.png")
+        # 4. 模拟拖拽重新排序 (将第一个节点的拖拽手柄 x=460, y=520 向下拖拽到第三个位置 y=640)
+        print("\n[Step 4] Reorder stages via drag handle...")
+        safe_drag(hwnd, 460, 520, 460, 640)
+        time.sleep(0.6)
+        img_reordered = capture_screen(hwnd, "32-chain-reordered.png")
+        check_differ(img_toggled, img_reordered, "拖拽重排前后")
 
-    # 5. 点击右上角【恢复默认】顺序 (芯片坐标 x=1920, y=350)
-    print("\n[Step 5] Reset order to default...")
-    safe_click(hwnd, 1920, 350)
-    time.sleep(0.6)
-    capture_screen(hwnd, "33-chain-reset.png")
+        # 5. 点击右上角【恢复默认】顺序 (芯片坐标 x=1920, y=350)
+        print("\n[Step 5] Reset order to default...")
+        safe_click(hwnd, 1920, 350)
+        time.sleep(0.6)
+        img_reset = capture_screen(hwnd, "33-chain-reset.png")
+        check_differ(img_reordered, img_reset, "恢复默认顺序前后")
+    finally:
+        kill_auradsp()
 
+    if FAILURES:
+        print("\n[FAIL] Chain meter & bypass UI flow FAILED (%d): %s"
+              % (len(FAILURES), FAILURES))
+        return 1
     print("\n[PASS] Chain meter & bypass UI flow verification complete!")
-    kill_auradsp()
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

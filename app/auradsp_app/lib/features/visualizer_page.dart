@@ -249,7 +249,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
         'loose=${aliveFiles.length})',
       );
       // 顺带清掉已消失的单文件登记（低频、只在启动扫描后写一次）。
-      if (aliveFiles.length != looseFiles.length) {
+      // APP2-153: 扫描期间新登记的单文件不得被清理覆盖。
+      if (aliveFiles.length != looseFiles.length &&
+          PathMemory.milkdropFiles().length == looseFiles.length) {
         PathMemory.setMilkdropFiles(aliveFiles);
       }
       if (presets.isEmpty) {
@@ -268,7 +270,13 @@ class _VisualizerPageState extends State<VisualizerPage> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
       _builtinRoot = builtin;
-      setState(() => _milkdropPresets = presets);
+      // APP2-153: 合并扫描期间导入项，不整体覆盖。
+      final scannedPaths = presets.map((p) => p.filePath).toSet();
+      final merged = [
+        ...presets,
+        ..._milkdropPresets.where((p) => !scannedPaths.contains(p.filePath)),
+      ];
+      setState(() => _milkdropPresets = merged);
       _healStaleBuiltinPresetPath(presets, builtin);
     } catch (e, st) {
       // 落盘/路径解析失败不得吞掉 MilkDrop 入口：回退声明项。

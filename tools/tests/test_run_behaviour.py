@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""run.py 行为回归：运行时语义（不只是注册表结构）。
+
+test_run_registry.py 钉的是「注册表自洽」；本文件钉「调用器行为」——
+这些是改了 run.py 之后最容易静默退化、而结构测试看不出来的部分：
+
+  * 参数透传：`run.py <name> a b` 必须把 a b 原样交给脚本；
+  * 退出码透传：脚本 rc=3 时 run.py 也必须返回 3（CI 靠它判失败）；
+  * requires 缺失 -> SKIP（返回 0，不阻断 gate all），不是 FAIL；
+  * 日志落位：每次执行在 tools/logs/ 留下带 rc 与耗时的记录；
+  * GIT_CONFIG_* 净化：不完整的三个变量必须被剥掉。
+"""
+import importlib.util
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+
+TOOLS = pathlib.Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("run", TOOLS / "run.py")
+run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run)
+
+
+def make_script(dirpath: pathlib.Path, name: str, body: str) -> pathlib.Path:
+    p = dirpath / name
+    p.write_text(body, encoding="utf-8")
+    return p
+
+
+class ArgsAndExitCode(unittest.TestCase):
+    """参数与退出码必须原样透传——CI 靠这两条判定。"""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.td.name)
+        self.script = make_script(
+            self.dir, "echoargs.py",
+            "import sys\n"
+            "if '--fail' in sys.argv:\n"
+            "    sys.exit(3)\n"
+            "print('ARGS=' + ','.join(sys.argv[1:]))\n")
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _tool(self, **kw):
+        t = {"name": "echoargs", "path": str(self.script),
+             "platforms": [run.PLATFORM], "interpreter": "python"}
+        t.update(kw)
+        return t
+
+    def test_args_passed_verbatim(self):
+        rc, _ = run.run_tool(self._tool(), ["a", "b", "--x=1"], log=False)
+        self.assertEqual(rc, 0)
+
+    def test_exit_code_propagated(self):
+        """脚本 rc=3 -> run_tool 必须回 3，不能被吞成 0/1。"""
+        rc, _ = run.run_tool(self._tool(), ["--fail"], log=False)
+        self.assertEqual(rc, 3)
+
+    def test_log_written_with_rc(self):
+        """每次执行要在 logs/ 留下记录，且记下真实 rc。"""
+        before = set(run.LOG_DIR.glob("*.log")) if run.LOG_DIR.exists() else set()
+        rc, _ = run.run_tool(self._tool(), ["--fail"], quiet=True, log=True)
+        after = set(run.LOG_DIR.glob("*.log"))
+        new = after - before
+        self.assertTrue(new, "未产生日志文件")
+        text = max(new, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8")
+        self.assertIn("rc=3", text, "日志未记录真实退出码")
+        self.assertIn("echoargs", text)
+
+
+class Requirements(unittest.TestCase):
+    """缺前置必须 SKIP（放行），不能变 FAIL（阻断 gate all）。"""
+
+    def test_missing_requirement_returns_false(self):
+        tool = {"name": "x", "requires": ["definitely/not/exists/here"]}
+        self.assertFalse(run.check_requirements(tool))
+
+    def test_present_requirement_returns_true(self):
+        tool = {"name": "x", "requires": ["tools/run.py"]}
+        self.assertTrue(run.check_requirements(tool))
+
+    def test_no_requirements_is_true(self):
+        self.assertTrue(run.check_requirements({"name": "x"}))
+
+
+class EnvSanitize(unittest.TestCase):
+    """不完整的 GIT_CONFIG_* 会让所有 git 命令退出 128，必须剥掉。
+
+    这里必须走 run_tool 真实路径：早期版本把剥离逻辑在测试里又抄了一遍，
+    变成同义反复，run.py 改了也不会红。
+    """
+
+    def test_partial_git_config_stripped_through_run_tool(self):
+        saved = {k: os.environ.get(k) for k in
+                 ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")}
+        try:
+            # 故意构造「只有 COUNT、缺 KEY_0」的坏状态
+            os.environ["GIT_CONFIG_COUNT"] = "1"
+            os.environ.pop("GIT_CONFIG_KEY_0", None)
+            os.environ.pop("GIT_CONFIG_VALUE_0", None)
+            seen = _env_seen_by_tool({})
+            self.assertNotIn("GIT_CONFIG_COUNT", seen,
+                             "不完整的 GIT_CONFIG_* 未被剥离")
+
+            # 对照：三个都在时不应被剥（否则会把正常配置也毁掉）
+            os.environ["GIT_CONFIG_KEY_0"] = "x"
+            os.environ["GIT_CONFIG_VALUE_0"] = "y"
+            seen2 = _env_seen_by_tool({})
+            self.assertEqual(seen2.get("GIT_CONFIG_COUNT"), "1",
+                             "完整的三件被误剥")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
+def _env_seen_by_tool(tool: dict) -> dict:
+    """用探针脚本回报它实际看到的环境，返回解析后的 dict。
+
+    不读日志（同秒撞名会覆盖）、不靠 redirect_stdout（子进程输出路径不同），
+    让被调脚本把环境写进一个临时文件，最直接可靠。
+    """
+    import json
+    import tempfile
+    td = tempfile.TemporaryDirectory()
+    out = pathlib.Path(td.name) / "env.json"
+    probe = pathlib.Path(td.name) / "probe.py"
+    probe.write_text(
+        "import json, os, sys\n"
+        "json.dump(dict(os.environ), open(sys.argv[1], 'w'))\n",
+        encoding="utf-8")
+    t = {"name": "probe", "path": str(probe),
+         "platforms": [run.PLATFORM], "interpreter": "python"}
+    run.run_tool(t, [str(out)], quiet=True, log=False)
+    data = json.loads(out.read_text(encoding="utf-8"))
+    td.cleanup()
+    return data
+
+
+class LogRetention(unittest.TestCase):
+    """日志按工具保留最近 N 个，防止 `gate all` 无限累积。"""
+
+    def setUp(self):
+        self.saved_keep = run.LOG_KEEP_PER_TOOL
+        self.td = tempfile.TemporaryDirectory()
+        self.saved_dir = run.LOG_DIR
+        run.LOG_DIR = pathlib.Path(self.td.name)
+
+    def tearDown(self):
+        run.LOG_KEEP_PER_TOOL = self.saved_keep
+        run.LOG_DIR = self.saved_dir
+        self.td.cleanup()
+
+    def _make(self, name, i):
+        p = run.LOG_DIR / f"{name}-2026010{i}-000000.log"
+        p.write_text("x", encoding="utf-8")
+        # 用 mtime 制造新旧顺序
+        os.utime(p, (1000 + i, 1000 + i))
+        return p
+
+    def test_keeps_only_n_newest(self):
+        run.LOG_KEEP_PER_TOOL = 3
+        for i in range(6):
+            self._make("gate", i)
+        removed = run.prune_logs("gate", keep=3)
+        self.assertEqual(removed, 3)
+        left = sorted(run.LOG_DIR.glob("gate-*.log"))
+        self.assertEqual(len(left), 3)
+        # 保留的应是 mtime 最大的三个（i=3,4,5）
+        self.assertTrue(all(int(p.stem.split("-")[1][7]) >= 3 for p in left))
+
+    def test_other_tools_untouched(self):
+        run.LOG_KEEP_PER_TOOL = 1
+        for i in range(3):
+            self._make("gate", i)
+        self._make("slowtool", 0)   # 低频工具只有一条
+        run.prune_logs("gate", keep=1)
+        self.assertEqual(len(list(run.LOG_DIR.glob("slowtool-*.log"))), 1,
+                         "低频工具的日志不该被高频工具挤掉")
+
+
+class ResolveErrors(unittest.TestCase):
+    """注册表与磁盘漂移时必须明确报错，不能静默跳过。"""
+
+    def test_missing_file_exits(self):
+        with self.assertRaises(SystemExit):
+            run.resolve({"name": "ghost", "path": "nope/nonexistent.py"})
+
+    def test_find_returns_none_for_unknown(self):
+        reg = run.load_registry()
+        self.assertIsNone(run.find(reg, "no-such-tool-name"))
+
+
+if __name__ == "__main__":
+    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -15,6 +15,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#if defined(_MSC_VER)
+#include <excpt.h>
+#endif
 
 #include "plugin_metadata_util.h"
 #include "platform/port/module.h"
@@ -113,8 +116,10 @@ intptr_t VST_FUNCTION_INTERFACE descriptorCallback(vst_effect_t* effect, int32_t
         case VST_HOST_OPCODE_LANGUAGE:
             return 1;   // English
         case VST_HOST_OPCODE_GET_EFFECT_DIRECTORY:
+            // PLG-45: spec return is the char* directory pointer,
+            // not a boolean (plugin may dereference the result).
             copyHostString(ptr, value, g_descriptorDirectory.c_str());
-            return VST_STATUS_TRUE;
+            return reinterpret_cast<intptr_t>(g_descriptorDirectory.c_str());
         case VST_HOST_OPCODE_SUPPORTS:
             // 扫描期不承诺任何可选能力；插件通常只问版本/采样率。
             return VST_STATUS_FALSE;
@@ -125,16 +130,62 @@ intptr_t VST_FUNCTION_INTERFACE descriptorCallback(vst_effect_t* effect, int32_t
 
 struct TempModule {
     void* module = nullptr;
+    bool instantiated = false;
     ~TempModule() {
-        if (module) platform::module_close(module);
+        if (!module) return;
+        // PLG-06: once VSTPluginMain has run, the module is
+        // instantiated -- true unload (dlclose) poisons host
+        // process state (Carla conviction); abandon like the
+        // instance layer. Never-instantiated modules may close.
+        if (instantiated) {
+            platform::module_abandon(module);
+        } else {
+            platform::module_close(module);
+        }
     }
 };
 
+#if defined(_MSC_VER)
+vst_effect_t* safeCallMainProc(VstPluginMainProc proc, vst_host_callback_t cb) {
+    __try {
+        return proc(cb);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+intptr_t safeCallControl(vst_effect_t* effect, int32_t op, int32_t idx,
+                         intptr_t val, void* ptr, float opt) {
+    __try {
+        if (!effect || !effect->control) return 0;
+        return effect->control(effect, op, idx, val, ptr, opt);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+#else
+vst_effect_t* safeCallMainProc(VstPluginMainProc proc, vst_host_callback_t cb) {
+    try {
+        return proc(cb);
+    } catch (...) {
+        return nullptr;
+    }
+}
+intptr_t safeCallControl(vst_effect_t* effect, int32_t op, int32_t idx,
+                         intptr_t val, void* ptr, float opt) {
+    try {
+        if (!effect || !effect->control) return 0;
+        return effect->control(effect, op, idx, val, ptr, opt);
+    } catch (...) {
+        return 0;
+    }
+}
+#endif
+
 bool readEffectString(vst_effect_t* effect, int32_t opcode, std::string& out) {
     char buf[512] = {};
-    const intptr_t ok = effect->control(effect, opcode, 0, 0, buf, 0.0f);
+    const intptr_t ok = safeCallControl(effect, opcode, 0, 0, buf, 0.0f);
     if (ok == 0 && buf[0] == '\0') return false;
-    out.assign(buf);
+    out.assign(buf, strnlen(buf, sizeof(buf)));  // PLG-49 bounded
     return !out.empty();
 }
 
@@ -170,12 +221,9 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
     const fs::path p(binaryPath);
     g_descriptorDirectory = p.parent_path().string();
 
-    vst_effect_t* effect = nullptr;
-    try {
-        effect = mainProc(reinterpret_cast<vst_host_callback_t>(&descriptorCallback));
-    } catch (...) {
-        effect = nullptr;
-    }
+    module.instantiated = true;  // PLG-06: from here, abandon only
+    vst_effect_t* effect = safeCallMainProc(
+        mainProc, reinterpret_cast<vst_host_callback_t>(&descriptorCallback));
     if (!effect || effect->magic_number != static_cast<int32_t>(VST_MAGICNUMBER) ||
         !effect->control) {
         releasePluginDllDirectories(bundlePath);
@@ -186,7 +234,7 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
     effect->_unknown_00 = nullptr;
 
     auto ctl = [effect](int32_t op, int32_t idx, intptr_t val, void* ptr, float opt) {
-        return effect->control(effect, op, idx, val, ptr, opt);
+        return safeCallControl(effect, op, idx, val, ptr, opt);
     };
 
     // 标准生命周期：open → sample rate → block size。查询完 close。
@@ -205,10 +253,11 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
     std::string name;
     std::string vendor;
     std::string product;
-    if (readEffectString(effect, VST_EFFECT_OPCODE_NAME, name) ||
-        readEffectString(effect, VST_EFFECT_OPCODE_PRODUCT_NAME, product)) {
-        meta.name = !name.empty() ? name : product;
-    }
+    // Read both: short-circuit used to leave product (description)
+    // empty whenever name succeeded.
+    readEffectString(effect, VST_EFFECT_OPCODE_NAME, name);
+    readEffectString(effect, VST_EFFECT_OPCODE_PRODUCT_NAME, product);
+    meta.name = !name.empty() ? name : product;
     if (meta.name.empty()) meta.name = meta.bundleName;
 
     if (readEffectString(effect, VST_EFFECT_OPCODE_VENDOR_NAME, vendor)) {
@@ -233,12 +282,6 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
 
     meta.latency = effect->delay > 0 ? static_cast<uint32_t>(effect->delay) : 0u;
     meta.description = product;
-
-    PluginBusInfo bus;
-    bus.inputBuses = effect->num_inputs > 0 ? 1 : 0;
-    bus.outputBuses = effect->num_outputs > 0 ? 1 : 0;
-    bus.mainInChannels = effect->num_inputs > 0 ? effect->num_inputs : 0;
-    bus.mainOutChannels = effect->num_outputs > 0 ? effect->num_outputs : 0;
 
     out.push_back(std::move(meta));
 

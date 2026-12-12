@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """smoke_sync_artifacts_tool — 产物同步工具门禁（S4 补强，2026-11-01）。
 
-tools/sync_artifacts.py 是 S4 跨平台化的产物同步真源（PS1 已降为
+tools/build/sync_artifacts.py 是 S4 跨平台化的产物同步真源（PS1 已降为
 wrapper）。本门禁保证它在当前平台可被解释执行且语义稳定：
   - 文件可 py_compile
   - --what-if 干跑不抛异常；退出码只能是 0（全到位）或 2（有跳过，
@@ -15,7 +15,7 @@ import sys
 
 TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(TEST_DIR)
-SCRIPT = os.path.join(ROOT, "tools", "sync_artifacts.py")
+SCRIPT = os.path.join(ROOT, "tools", "build", "sync_artifacts.py")
 
 FAILS = []
 

@@ -35,7 +35,7 @@ static bool probe_init(const clap_plugin_t *plugin) {
 }
 
 static void probe_destroy(const clap_plugin_t *plugin) {
-    free((void *)plugin->plugin_data);
+    if (plugin) free((void *)plugin->plugin_data);
 }
 
 static bool probe_activate(const clap_plugin_t *plugin, double sample_rate,
@@ -53,12 +53,16 @@ static void probe_reset(const clap_plugin_t *plugin) { (void)plugin; }
 
 static clap_process_status probe_process(const clap_plugin_t *plugin,
                                          const clap_process_t *process) {
+    if (!plugin || !plugin->plugin_data || !process)
+        return CLAP_PROCESS_ERROR;
     probe_plugin_t *p = (probe_plugin_t *)plugin->plugin_data;
-    if (process->audio_inputs_count < 1 || process->audio_outputs_count < 1) {
+    if (process->audio_inputs_count < 1 || process->audio_outputs_count < 1 ||
+        !process->audio_inputs || !process->audio_outputs) {
         return CLAP_PROCESS_ERROR;
     }
     const clap_audio_buffer_t *in = &process->audio_inputs[0];
     clap_audio_buffer_t *out = &process->audio_outputs[0];
+    if (!in->data32 || !out->data32) return CLAP_PROCESS_ERROR;
     const uint32_t n = process->frames_count;
     for (uint32_t ch = 0; ch < in->channel_count && ch < out->channel_count;
          ++ch) {
@@ -87,13 +91,14 @@ static uint32_t ports_count(const clap_plugin_t *plugin, bool is_input) {
 static bool ports_get(const clap_plugin_t *plugin, uint32_t index,
                       bool is_input, clap_audio_port_info_t *info) {
     (void)plugin;
-    if (index != 0) return false;
+    if (index != 0 || !info) return false;
     info->id = 0;
     info->channel_count = 2;
     info->flags = CLAP_AUDIO_PORT_IS_MAIN;
     info->port_type = CLAP_PORT_STEREO;
     info->in_place_pair = is_input ? CLAP_INVALID_ID : 0;
     strncpy(info->name, is_input ? "in" : "out", sizeof(info->name) - 1);
+    info->name[sizeof(info->name) - 1] = '\0';  // strncpy 不保证 NUL（TST1-58）
     return true;
 }
 
@@ -103,7 +108,7 @@ static const clap_plugin_audio_ports_t kPortsImpl = {.count = ports_count,
 static const void *probe_get_extension(const clap_plugin_t *plugin,
                                        const char *id) {
     (void)plugin;
-    if (strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &kPortsImpl;
+    if (id && strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &kPortsImpl;
     (void)kAudioPorts;
     return NULL;
 }
@@ -114,7 +119,7 @@ static void probe_on_main_thread(const clap_plugin_t *plugin) {
 
 static const clap_plugin_t *factory_create(const clap_host_t *host,
                                            const char *plugin_id) {
-    if (strcmp(plugin_id, kDesc.id) != 0) return NULL;
+    if (!plugin_id || strcmp(plugin_id, kDesc.id) != 0) return NULL;
     probe_plugin_t *p = (probe_plugin_t *)calloc(1, sizeof(probe_plugin_t));
     if (!p) return NULL;
     p->host = host;
@@ -166,7 +171,8 @@ static bool entry_init(const char *plugin_path) {
 static void entry_deinit(void) {}
 
 static const void *entry_get_factory(const char *factory_id) {
-    if (strcmp(factory_id, CLAP_PLUGIN_FACTORY_ID) == 0) return &kFactory;
+    if (factory_id && strcmp(factory_id, CLAP_PLUGIN_FACTORY_ID) == 0)
+        return &kFactory;
     return NULL;
 }
 

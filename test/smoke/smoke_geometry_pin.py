@@ -284,7 +284,9 @@ def run_case(index, reverse):
         CASES[index][1](api)
     except Exception as exc:  # 子进程：任何异常都算该用例失败
         FAILURES.append(name)
-        print("FAIL  %s raised %r" % (name, exc))
+        # TST1-17: 异常用与断言失败不同的标记，反向自检不得把
+        # 崩溃/异常计为「按断言变红」。
+        print("EXCEPTION  %s raised %r" % (name, exc))
     return 1 if FAILURES else 0
 
 
@@ -336,7 +338,13 @@ def main():
         name = "反向自检 " + CASES[index][0]
         rc, output, sanitizer = launch(index, reverse=True)
         # 必须是断言变红：崩溃/超时/消毒器报告不算有鉴别力。
-        red_by_assertion = rc not in (None, 0) and "FAIL  G" in output
+        # TST1-17: 要求本用例的 FAIL 标记，且无异常/堆栈标记。
+        red_by_assertion = (
+            rc not in (None, 0)
+            and ("FAIL  G%d" % (index + 1)) in output
+            and "EXCEPTION" not in output
+            and "raised" not in output
+            and "Traceback" not in output)
         if red_by_assertion and not sanitizer:
             print("PASS  %s（替身下变红）" % name)
         else:

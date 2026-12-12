@@ -25,12 +25,18 @@ import math
 import os
 import sys
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CANDS = [
     os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                 "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
+    EA.resolve_engine_lib(),
 ]
 DLL = next((p for p in CANDS if p and os.path.exists(p)), None)
 if not DLL:
@@ -86,7 +92,9 @@ def set_str(h, pid, s):
 
 def get_i(h, pid):
     v = ctypes.c_int32()
-    dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return v.value
 
 

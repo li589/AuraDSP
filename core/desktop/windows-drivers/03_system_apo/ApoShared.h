@@ -17,6 +17,9 @@
 #include <cstdint>
 #include <windows.h>
 
+// ---- 共享块类型（决定创建时套用的 DACL，见下 SDDL 定义） ----
+enum class SharedBlockKind { params, telemetry, heartbeat, plugins };
+
 // ---- 共享对象名与安全描述符 ----
 #define AURA_APO_PARAMS_NAME L"Global\\AuraDSP_ApoParams"
 #define AURA_APO_TELEMETRY_NAME L"Global\\AuraDSP_ApoTelemetry"
@@ -30,7 +33,21 @@
 // （OWNER RIGHTS）：SSH/CI 等网络登录令牌不含 IU，创建者连自
 // 己建的对象都打不开（apo_engine_test 实测 err=5）；OW 只授
 // 对象所有者本人，不恢复 Everyone 面。
-#define AURA_APO_SHARED_SDDL L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GA;;;S-1-15-2-1)(A;;GA;;;S-1-15-2-2)"
+// WIN-07（2026-12-12 裁定）：参数块必须让 App（IU）写，但两个 LPAC 包
+// SID 只需读——旧口径对 LPAC 全 GA，任意沙箱应用可写参数块、注入
+// liveprog.code/graph.order 等字符串槽，等于向 audiodg 内引擎注入 EEL。
+// 现收紧：参数块 IU/OW 保持 GA（App 写 + 所有者），LPAC 降 GR（audiodg
+// 读参数即可）。写权限面只剩交互用户与 LocalService。
+#define AURA_APO_PARAMS_SDDL L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GR;;;S-1-15-2-1)(A;;GR;;;S-1-15-2-2)"
+
+// telemetry 块：真正的威胁是「任意沙箱应用（LPAC）抢占座位/伪造 fault」。
+// 把两个 LPAC 包 SID 从 GA 降 GR 即关闭该面；IU（App 自身运行身份）与
+// OW（所有者）保留 GA——App 需要写座位 CAS、受控测试宿主也以 IU 身份
+// 读写回传块。APO 侧 LS 保留 GA。
+#define AURA_APO_TELEMETRY_SDDL L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GR;;;S-1-15-2-1)(A;;GR;;;S-1-15-2-2)"
+
+// 心跳块同为 APO 写、App 读；LPAC 降 GR，IU/OW 保留 GA（同 telemetry）。
+#define AURA_APO_HEARTBEAT_SDDL L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)(A;;GR;;;S-1-15-2-1)(A;;GR;;;S-1-15-2-2)"
 
 // 插件块不再信任同用户写入：生产 App/OWNER RIGHTS 只读，LocalService
 // 保留创建与读取所需全权。参数块与 telemetry 块继续使用上面的协议
@@ -41,7 +58,10 @@
 // （微软 WELL_KNOWN_SID_TYPE 文档标 Win7 不可用；含该 ACE 的
 // SDDL 在 Win7 上的解析成败文档未载）。转换失败时退回本口径
 // ——LS/IU 两条在 Win7 语义完整，功能不受影响。
-#define AURA_APO_SHARED_SDDL_FALLBACK L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)"
+#define AURA_APO_PARAMS_SDDL_FALLBACK L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)"
+// telemetry/heartbeat 的 Win7 退路：无 LPAC ACE，IU/OW 保留 GA（与主口径
+// 的非 LPAC 部分一致，App 侧仍可读写自己的回传/心跳）。
+#define AURA_APO_READONLY_SDDL_FALLBACK L"D:(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;OW)"
 #define AURA_APO_PLUGINS_SDDL_FALLBACK L"D:(A;;GA;;;LS)(A;;GR;;;IU)(A;;GR;;;OW)"
 
 // ---- 参数块（App → APO） ----

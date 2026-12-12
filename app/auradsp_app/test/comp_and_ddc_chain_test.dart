@@ -1,6 +1,7 @@
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '_source_guard.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/features/chain_page.dart';
@@ -81,7 +82,7 @@ void main() {
         expect(l.compGranularityMaximum, isNotEmpty);
         expect(l.compTfresZeroLatency, isNotEmpty);
       }
-      final card = File('lib/features/effects/comp_card.dart').readAsStringSync();
+      final card = readRepoSource('lib/features/effects/comp_card.dart');
       expect(card.contains('l.compGranularityUltraFine'), isTrue);
       expect(card.contains('l.compGranularityMaximum'), isTrue);
       expect(card.contains('l.compTfresZeroLatency'), isTrue);

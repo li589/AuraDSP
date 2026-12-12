@@ -22,7 +22,7 @@ from pathlib import Path
 
 TEST_DIR = Path(__file__).resolve().parents[1]
 ROOT = TEST_DIR.parent
-TOOL = ROOT / "tools" / "bin" / "dist_manifest.py"
+TOOL = ROOT / "tools" / "gates" / "dist_manifest.py"
 
 FAILS = []
 

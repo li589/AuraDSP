@@ -1041,8 +1041,9 @@ class _FluidField {
       }
       // 只让高浓度区域显影：低浓度一律透明，画面才是一缕缕丝而不是一层雾
       final rampSpanT = ((t - rampStart) / rampSpan).clamp(0.0, 1.0).toDouble();
-      final alpha =
-          math.pow(rampSpanT, rampExponent).toDouble() * (0.95 + bloom * 0.1);
+      final alpha = (math.pow(rampSpanT, rampExponent).toDouble() *
+              (0.95 + bloom * 0.1))
+          .clamp(0.0, 1.0); // APP2-111
       table[i] = base.withValues(alpha: alpha).toARGB32();
     }
 

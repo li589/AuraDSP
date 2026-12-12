@@ -242,6 +242,8 @@ def test_setup_image() -> None:
             "wizard_manifest.json": json.dumps({
                 "payloadSha256": payload_sha,
                 "payloadFiles": setup_image.payload_file_manifest(payload),
+                "files": {"auradsp_setup.exe":
+                          hashing.sha256_bytes(b"MZ-wizard")},
             }).encode(),
         })
         shell = b"MZ-shell" + b"\0" * 64
@@ -389,6 +391,54 @@ def test_driver_signature_gate() -> None:
             else:
                 check("Windows 有效签名行为保持", True)
 
+        # INS-28/74：状态矩阵——完整性失败不得被 .cer 背书放行，
+        # 仅链未受信类（UnknownError/NotTrusted）可背书。
+        (dest / "AuraDSP_TestSign.cer").write_bytes(b"cer")
+        for status, want_ok in (("HashMismatch", False),
+                                ("NotSigned", False),
+                                ("UnknownError", True),
+                                ("NotTrusted", True)):
+            with mock.patch.object(signing.sys, "platform", "win32"), \
+                    mock.patch.object(signing, "authenticode_info",
+                                      return_value=(status, "A" * 40)), \
+                    mock.patch.object(signing, "cert_thumbprint",
+                                      return_value="A" * 40):
+                try:
+                    signing.check_driver_payload_signed(dest, warn_only=False)
+                    ok = True
+                except SystemExit:
+                    ok = False
+            check(f"INS-28 .cat 状态 {status} 背书口径", ok == want_ok)
+        # 背书指纹不一致仍拒绝；Valid + .cer 不一致拒绝
+        for status in ("UnknownError", "Valid"):
+            with mock.patch.object(signing.sys, "platform", "win32"), \
+                    mock.patch.object(signing, "authenticode_info",
+                                      return_value=(status, "A" * 40)), \
+                    mock.patch.object(signing, "cert_thumbprint",
+                                      return_value="B" * 40):
+                try:
+                    signing.check_driver_payload_signed(dest, warn_only=False)
+                    ok = True
+                except SystemExit:
+                    ok = False
+            check(f"INS-74 {status} + .cer 指纹不一致拒绝", not ok)
+        # 多 .cat 逐验：第二只 HashMismatch 不得漏
+        (dest / "second.cat").write_bytes(b"fixture")
+        infos = {"auravaiodriver.cat": ("Valid", "A" * 40),
+                 "second.cat": ("HashMismatch", "A" * 40)}
+        with mock.patch.object(signing.sys, "platform", "win32"), \
+                mock.patch.object(
+                    signing, "authenticode_info",
+                    side_effect=lambda p: infos[p.name]), \
+                mock.patch.object(signing, "cert_thumbprint",
+                                  return_value="A" * 40):
+            try:
+                signing.check_driver_payload_signed(dest, warn_only=False)
+                ok = True
+            except SystemExit:
+                ok = False
+        check("INS-74 多 .cat 逐验不漏 HashMismatch", not ok)
+
 
 def test_release_setup_unsigned_env_guard() -> None:
     print("== 发布编排未签名后门拦截（INS-12） ==")
@@ -446,8 +496,28 @@ def test_release_sign_forwarding() -> None:
             run_mock.reset_mock()
             plan.run_pack("full", ("setup",), out_dir, what_if=False)
             cmd = run_mock.call_args[0][0]
-            check("未要求签名时不转发",
-                  "--sign" not in cmd and "--cert-thumbprint" not in cmd)
+            # INS-24：编排默认改为 production 正式签名，不再静默 unsigned。
+            check("未显式指定时默认转发 production 签名",
+                  "--signature-mode" in cmd and
+                  cmd[cmd.index("--signature-mode") + 1] == "production" and
+                  "--setup-signature-check" in cmd and
+                  cmd[cmd.index("--setup-signature-check") + 1] == "verify")
+            check("默认路径不转发旧式 --sign", "--sign" not in cmd)
+            # 显式 test 仍走 test，不被默认覆盖。
+            run_mock.reset_mock()
+            plan.run_pack("full", ("setup",), out_dir, what_if=False,
+                          signature_mode="test")
+            cmd = run_mock.call_args[0][0]
+            check("显式 test 不被默认覆盖",
+                  cmd[cmd.index("--signature-mode") + 1] == "test")
+            # 显式 unsigned 仍被编排拒绝（INS-12 口径不变）。
+            try:
+                plan.run_pack("full", ("setup",), out_dir, what_if=False,
+                              signature_mode="unsigned")
+            except SystemExit:
+                check("显式 unsigned 仍被编排拒绝", True)
+            else:
+                check("显式 unsigned 仍被编排拒绝", False)
     ns = release_mod.parse_args(["--sign", "--cert-thumbprint", "ABC123",
                                  "--signature-mode", "test",
                                  "--setup-signature-check", "verify"])
@@ -488,6 +558,356 @@ def test_signer_thumbprint_failures() -> None:
               thumb == "00112233445566778899AABBCCDDEEFF00112233")
 
 
+def test_signing_policy() -> None:
+    print("== 签名策略组合/产物分发 (INS-25/31/40/41) ==")
+    import types
+    def ns(**kw):
+        base = dict(signature_mode=None, sign=False, cert_thumbprint="",
+                    setup_signature_check=None, signtool="signtool.exe")
+        base.update(kw)
+        return types.SimpleNamespace(**base)
+    # INS-25：zip 不得送 signtool（test 模式也不崩）
+    with tempfile.TemporaryDirectory() as td:
+        z = Path(td) / "AuraDSP-driver.zip"
+        z.write_bytes(b"PK")
+        try:
+            signing.sign_file(ns(signature_mode="test"), z)
+            check("INS-25 zip 跳过 Authenticode 签名", True)
+        except SystemExit as e:
+            check("INS-25 zip 跳过 Authenticode 签名", False, str(e))
+    # INS-31：矛盾组合显式拒绝
+    for name, args in (
+            ("--sign + unsigned", ns(sign=True, signature_mode="unsigned")),
+            ("--sign + test", ns(sign=True, signature_mode="test")),
+            ("test + 显式 thumbprint",
+             ns(signature_mode="test", cert_thumbprint="A" * 40))):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            try:
+                signing.resolve_signature_mode(args)
+                signing.resolve_signer_thumbprint(args)
+                check(f"INS-31 矛盾组合拒绝: {name}", False)
+            except SystemExit:
+                check(f"INS-31 矛盾组合拒绝: {name}", True)
+    # unsigned + verify：configure 阶段即拒绝，不迟至 CMake
+    with mock.patch.dict(os.environ, {}, clear=True):
+        try:
+            installer_build.installer_configure_args(
+                ns(signature_mode="unsigned", setup_signature_check="verify"))
+            check("INS-31 unsigned+verify 拒绝", False)
+        except SystemExit:
+            check("INS-31 unsigned+verify 拒绝", True)
+        # 大写 SKIP 归一化，不得绕过 OFF/ON 判读
+        cfg = installer_build.installer_configure_args(
+            ns(signature_mode="unsigned", setup_signature_check="SKIP"))
+        check("INS-31 大写 SKIP 归一为 skip",
+              "-DAURADSP_SETUP_SIGNATURE_CHECK=OFF" in cfg
+              and "-DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON" in cfg)
+        try:
+            installer_build.installer_configure_args(
+                ns(signature_mode="test", setup_signature_check="bogus"))
+            check("INS-31 未知 setup_signature_check 拒绝", False)
+        except SystemExit:
+            check("INS-31 未知 setup_signature_check 拒绝", True)
+    # INS-40：production PFX 口令不得进 signtool argv
+    fake_os = mock.Mock()
+    fake_os.name = "nt"
+    fake_os.environ = {"AURADSP_SIGN_PFX": r"C:\x.pfx",
+                       "AURADSP_SIGN_PASS": "s3cret-value"}
+    if hasattr(signing, "_thumb_cache"):
+        signing._thumb_cache.clear()
+    with tempfile.TemporaryDirectory() as td:
+        exe = Path(td) / "AuraDSP-Setup.exe"
+        exe.write_bytes(b"MZ")
+        with mock.patch.object(signing, "os", fake_os), \
+                mock.patch.object(signing, "_resolve_signtool",
+                                  return_value="signtool.exe"), \
+                mock.patch.object(
+                    signing, "_run_ps",
+                    return_value=mock.Mock(
+                        returncode=0,
+                        stdout="00112233445566778899AABBCCDDEEFF00112233\n")), \
+                mock.patch.object(signing.subprocess, "run") as run_mock:
+            signing.sign_file(ns(signature_mode="production"), exe)
+        cmd = run_mock.call_args[0][0]
+        check("INS-40 signtool argv 无口令",
+              "s3cret-value" not in cmd and "/p" not in cmd, str(cmd))
+        check("INS-40 改走 /sha1 指纹签名", "/sha1" in cmd)
+    # INS-41：测试证书选取须查 EKU/生效期；指纹解析有缓存
+    if hasattr(signing, "_thumb_cache"):
+        signing._thumb_cache.clear()
+    with mock.patch.object(signing.os, "name", "nt"), \
+            mock.patch.object(
+                signing, "_run_ps",
+                return_value=mock.Mock(returncode=0, stdout="A" * 40 + "\n")) as ps_mock:
+        t1 = signing.resolve_signer_thumbprint(ns(signature_mode="test"))
+        t2 = signing.resolve_signer_thumbprint(ns(signature_mode="test"))
+    ps = ps_mock.call_args[0][0] if ps_mock.call_args else ""
+    check("INS-41 测试证书查代码签名 EKU", "1.3.6.1.5.5.7.3.3" in ps)
+    check("INS-41 指纹解析缓存（只查一次证书库）",
+          t1 == t2 == "A" * 40 and ps_mock.call_count == 1,
+          f"calls={ps_mock.call_count}")
+
+
+def test_installer_dir_stamp() -> None:
+    print("== installer 复用印章 (INS-26) ==")
+    import types
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        (d / "bootstrapper.exe").write_bytes(b"MZshell")
+        (d / "wizard").mkdir()
+        (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+        args = types.SimpleNamespace(
+            build_installer=False, installer_build_dir=str(d),
+            signature_mode="test", sign=False, cert_thumbprint="",
+            setup_signature_check="verify")
+        with mock.patch.object(
+                installer_build, "resolve_signer_thumbprint",
+                return_value="A" * 40):
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("INS-26 无印章复用拒绝", False)
+            except SystemExit:
+                check("INS-26 无印章复用拒绝", True)
+            installer_build.write_installer_stamp(args, d)
+            try:
+                got = installer_build.resolve_installer_dir(args)
+                check("INS-26 印章相符可复用", got == d)
+            except SystemExit as e:
+                check("INS-26 印章相符可复用", False, str(e))
+            # 策略错配（旧 unsigned 壳 + 本轮 test）拒绝
+            args2 = types.SimpleNamespace(
+                build_installer=False, installer_build_dir=str(d),
+                signature_mode="unsigned", sign=False, cert_thumbprint="",
+                setup_signature_check="skip")
+            try:
+                installer_build.resolve_installer_dir(args2)
+                check("INS-26 策略错配复用拒绝", False)
+            except SystemExit:
+                check("INS-26 策略错配复用拒绝", True)
+            # 向导被替换（哈希变）拒绝
+            (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZtampered")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("INS-26 向导哈希变化拒绝", False)
+            except SystemExit:
+                check("INS-26 向导哈希变化拒绝", True)
+
+
+def test_install_vaio_contract() -> None:
+    """INS-29/39：ps1 静态契约（VM 无 Windows，待集成验证）。"""
+    print("== install_vaio.ps1 契约 (INS-29/39) ==")
+    ps1 = (_INSTALLER / "windows" / "custom_installer" / "driver"
+           / "install_vaio.ps1").read_bytes().decode("utf-8-sig")
+    install = ps1.split("if ($Action -eq 'install')", 1)[1] \
+                 .split("if ($Action -eq 'uninstall')", 1)[0]
+    check("INS-29 install 先删旧 DriverStore 包再 add-driver",
+          "Remove-StagedVaioPackages" in install
+          and install.index("Remove-StagedVaioPackages")
+          < install.index("/add-driver"))
+    check("INS-39 PnP 枚举只看 PresentOnly", "-PresentOnly" in ps1)
+    check("INS-39 bcdedit 退出码被检查",
+          "Get-TestSigning" in ps1 and "$LASTEXITCODE" in
+          ps1.split("function Get-TestSigning", 1)[1].split("function", 1)[0])
+    check("INS-39 devcon 判读不只靠英文成功串",
+          "$devsNow.Count -gt 0" in install
+          and "devconCode -eq 1" in install)
+
+
+def test_wizard_elevation_guards_contract() -> None:
+    """INS-45/46/47：向导提权守卫静态契约（Dart 单测待集成验证）。"""
+    print("== 向导提权守卫契约 (INS-45/46/47) ==")
+    wiz = _INSTALLER / "windows" / "custom_installer" / "wizard" / "lib"
+    app = (wiz / "src" / "app.dart").read_text(encoding="utf-8")
+    eng = (wiz / "src" / "engine" / "install_engine.dart").read_text(
+        encoding="utf-8")
+    pol = (wiz / "src" / "engine" / "update_policy.dart").read_text(
+        encoding="utf-8")
+    check("INS-45 纯守卫函数存在",
+          "manifestDirMatchesExeDir" in pol
+          and "isSafeManifestRelPath" in pol)
+    load = app.split("void _loadUninstallManifest()", 1)[1] \
+              .split("Future<void> _restoreResumeOptions", 1)[0]
+    check("INS-45 卸载清单 installDir 与 exe 目录核对",
+          "manifestDirMatchesExeDir" in load)
+    backup = eng.split("backupFiles", 1)[1].split("// 3)", 1)[0]
+    check("INS-47 备份步路径守卫",
+          "isSafeManifestRelPath" in backup and "_withinDir" in backup)
+    check("INS-46 执行前按清单 sha256 验真",
+          "_verifyManifestFile" in eng
+          and eng.count("_verifyManifestFile") >= 4)
+
+
+def test_windows_pack_gates() -> None:
+    """INS-30/32/33/34/35/36/37。"""
+    print("== Windows 打包门 (INS-30/32/33/34/35/36/37) ==")
+    import os as _os
+    import types
+    from packkit import staging as staging_mod
+    from packkit.windows import driver as driver_mod
+    from packkit.windows import modes as modes_mod
+    from packkit.windows import toolchain as toolchain_mod
+
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        # INS-30: staging 缺 projectM 桥对即拒绝
+        st = base / "staging"
+        st.mkdir()
+        (st / "auradsp_app.exe").write_bytes(b"MZ")
+        try:
+            staging_mod.check_staging(st)
+            check("INS-30 缺 projectM 桥对拒绝", False)
+        except SystemExit:
+            check("INS-30 缺 projectM 桥对拒绝", True)
+        (st / "auradsp_projectm_bridge.dll").write_bytes(b"MZ")
+        (st / "projectM-4.dll").write_bytes(b"MZ")
+        try:
+            staging_mod.check_staging(st)
+            check("INS-30 桥对齐备通过", True)
+        except SystemExit:
+            check("INS-30 桥对齐备通过", False)
+
+        # INS-32: what-if staging 不落盘
+        args = types.SimpleNamespace(
+            what_if=True, staging=st, build_driver=False,
+            allow_unsigned_driver=False)
+        before = sorted(x.name for x in st.iterdir())
+        with mock.patch.object(modes_mod, "complete_payload_tree") as cpt, \
+                mock.patch.object(modes_mod, "apply_defaults") as ad, \
+                mock.patch.object(modes_mod, "refresh_dist_manifest") as rm:
+            modes_mod.mode_staging(args, {}, base)
+        check("INS-32 what-if staging 无副作用",
+              not cpt.called and not ad.called and not rm.called
+              and sorted(x.name for x in st.iterdir()) == before)
+        # INS-32: what-if setup + build-installer 不真构建
+        args2 = types.SimpleNamespace(
+            what_if=True, staging=st, asio_driver=None, driver_dir=None,
+            build_installer=True, installer_build_dir=None,
+            resources="core")
+        with mock.patch.object(modes_mod, "find_asio_driver",
+                               return_value=base / "a.dll"), \
+                mock.patch.object(modes_mod, "find_driver_dir",
+                                  return_value=base), \
+                mock.patch.object(modes_mod, "resolve_apo_assets"), \
+                mock.patch.object(modes_mod, "resolve_installer_dir") as rid:
+            modes_mod.mode_setup(args2, {"AURADSP_TAG": "v0.1.0"}, base)
+        check("INS-32 what-if setup 不构建 installer", not rid.called)
+
+        # INS-33: .sys 比 .cat 新 = 目录脱钩
+        ddir = base / "drv"
+        ddir.mkdir()
+        sysf = ddir / driver_mod.DRIVER_SYS_NAME
+        catf = ddir / driver_mod.DRIVER_CAT_NAME
+        sysf.write_bytes(b"sys")
+        catf.write_bytes(b"cat")
+        _os.utime(catf, (1000000, 1000000))
+        _os.utime(sysf, (2000000, 2000000))
+        with mock.patch.object(driver_mod, "driver_source_files",
+                               return_value=[]):
+            probs = driver_mod.check_driver_freshness(ddir)
+        check("INS-33 sys 新于 cat 判脱钩", bool(probs), str(probs))
+        _os.utime(sysf, (1000000, 1000000))
+        _os.utime(catf, (2000000, 2000000))
+        with mock.patch.object(driver_mod, "driver_source_files",
+                               return_value=[]):
+            probs = driver_mod.check_driver_freshness(ddir)
+        check("INS-33 cat 不旧于 sys 通过", probs == [], str(probs))
+
+        # INS-34: Debug 件不得压过 Release；备份目录 touch 不劫持
+        rel = base / "out" / "Release"
+        dbg = base / "out" / "Debug"
+        rel.mkdir(parents=True)
+        dbg.mkdir(parents=True)
+        (rel / "auraasio_driver.dll").write_bytes(b"rel")
+        (dbg / "auraasio_driver.dll").write_bytes(b"dbg")
+        _os.utime(rel / "auraasio_driver.dll", (1000000, 1000000))
+        _os.utime(dbg / "auraasio_driver.dll", (3000000, 3000000))
+        with mock.patch.object(toolchain_mod, "DRIVERS_ROOT", base / "out"):
+            got = toolchain_mod.find_asio_driver(None)
+        check("INS-34 ASIO 优先 Release 而非最新 Debug",
+              got is not None and "Release" in str(got), str(got))
+
+        # INS-35: stage_driver_files 清陈旧件、签名门验最终 dest
+        from packkit.windows import driver_payload as dp_mod
+        dest = base / "driver"
+        dest.mkdir()
+        (dest / "stale_old.sys").write_bytes(b"old")
+        (dest / "AuraDSP_TestSign.cer").write_bytes(b"stale-cer")
+        src = base / "drvsrc"
+        src.mkdir()
+        for n in ("AuraVaioDriver.sys", "auravaiodriver.cat",
+                  "AuraVaioDriver.inf", "devcon.exe"):
+            (src / n).write_bytes(b"x")
+        apo = types.SimpleNamespace(
+            config_exe=base / "apo_config.exe", apo_dll=base / "AuraApo.dll",
+            inspect=base / "apo_inspect.exe",
+            engine_dll=base / "auradsp_engine_apo.dll")
+        for f in (apo.config_exe, apo.apo_dll, apo.inspect, apo.engine_dll):
+            f.write_bytes(b"x")
+        asio = base / "auraasio_driver.dll"
+        asio.write_bytes(b"x")
+        ps1 = base / "install_driver.ps1"
+        ps1.write_bytes(b"x")
+        gate_seen = []
+        def fake_gate(d, *, warn_only):
+            gate_seen.append(sorted(x.name for x in d.iterdir()))
+        with mock.patch.object(dp_mod, "check_driver_payload_signed",
+                               side_effect=fake_gate):
+            dp_mod.stage_driver_files(dest, src, asio, ps1, apo,
+                                      include_asio_dll=True)
+        names = sorted(x.name for x in dest.iterdir())
+        check("INS-35 陈旧 driver 件被清理",
+              "stale_old.sys" not in names
+              and "AuraDSP_TestSign.cer" not in names, str(names))
+        check("INS-35 签名门验最终 dest 全貌",
+              gate_seen and "install_vaio.ps1" in gate_seen[-1]
+              and "auraasio_driver.dll" in gate_seen[-1], str(gate_seen))
+
+        # INS-36: 向导被替换 / 偏移不闭合 / flags 非零 自检失败
+        payload = _stored_zip({"payload/auradsp_app.exe": b"MZ-app"})
+        psha = hashing.sha256_bytes(payload)
+        def wiz(exe_bytes, files_hash):
+            return _stored_zip({
+                "auradsp_setup.exe": exe_bytes,
+                "wizard_manifest.json": json.dumps({
+                    "payloadSha256": psha,
+                    "payloadFiles": setup_image.payload_file_manifest(payload),
+                    "files": {"auradsp_setup.exe": files_hash},
+                }).encode()})
+        shell = b"MZ-shell" + b"\0" * 64
+        good = base / "good.exe"
+        setup_image.assemble(good, shell,
+                             wiz(b"MZ-wizard", hashing.sha256_bytes(b"MZ-wizard")),
+                             payload)
+        check("INS-36 正常包自检通过", setup_image.verify(good))
+        tampered = base / "tampered.exe"
+        setup_image.assemble(tampered, shell,
+                             wiz(b"MZ-EVIL!!", hashing.sha256_bytes(b"MZ-wizard")),
+                             payload)
+        check("INS-36 向导被替换自检失败", not setup_image.verify(tampered))
+
+        # INS-37: PE 头超 4KB + 证书表尾块定位；RVA 目录数不足不误读
+        import struct as _st
+        pe = bytearray(8192)
+        pe[0:2] = b"MZ"
+        _st.pack_into("<I", pe, 0x3C, 6000)          # e_lfanew beyond 4KB
+        pe[6000:6004] = b"PE\0\0"
+        opt = 6000 + 24
+        _st.pack_into("<H", pe, opt, 0x20B)          # PE32+
+        _st.pack_into("<I", pe, opt + 108, 16)       # NumberOfRvaAndSizes
+        signed = base / "signed.exe"
+        meta = setup_image.assemble(signed, bytes(pe),
+                                    wiz(b"MZ-wizard",
+                                        hashing.sha256_bytes(b"MZ-wizard")),
+                                    payload)
+        cert = b"CERTBLOB" * 16
+        blob = signed.read_bytes()
+        # cert table points after footer
+        pe2 = bytearray(blob[:8192])
+        _st.pack_into("<II", pe2, opt + 112 + 32, len(blob), len(cert))
+        signed.write_bytes(bytes(pe2) + blob[8192:] + cert)
+        check("INS-37 大 PE 头签名包尾块定位", setup_image.verify(signed))
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -495,7 +915,11 @@ def main() -> int:
                test_release_setup_unsigned_env_guard,
                test_release_sign_forwarding,
                test_signer_thumbprint_failures,
-               test_driver_signature_gate):
+               test_driver_signature_gate, test_signing_policy,
+               test_installer_dir_stamp,
+               test_install_vaio_contract,
+               test_wizard_elevation_guards_contract,
+               test_windows_pack_gates):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")

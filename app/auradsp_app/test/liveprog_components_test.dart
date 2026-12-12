@@ -26,6 +26,33 @@ Widget _wrap(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
   home: Scaffold(body: child),
 );
 
+/// 点击一个禁用态控件并证明点击真的落在其矩形内（TST2-47）。
+///
+/// 旧写法带 warnIfMissed:false 点击后断言回调未触发：
+/// 按钮移位/被遮挡/finder 失效时点击为空操作也通过。这里先
+/// ensureVisible、断言命中点在控件矩形内、断言祖先 IgnorePointer
+/// 确实在拦截（生产禁用机制），再 tapAt 中心点。
+Future<void> _tapDisabled(WidgetTester tester, Finder finder) async {
+  expect(finder, findsOneWidget);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  final rect = tester.getRect(finder);
+  expect(rect.contains(rect.center), isTrue);
+  final ignorePointers = tester
+      .widgetList<IgnorePointer>(
+        find.ancestor(of: finder, matching: find.byType(IgnorePointer)),
+      )
+      .toList();
+  expect(
+    ignorePointers.any((w) => w.ignoring),
+    isTrue,
+    reason: '禁用态必须由 IgnorePointer(ignoring: true) 拦截，'
+        '否则点击未触发可能只是没点中',
+  );
+  await tester.tapAt(rect.center);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('Liveprog IDE Components UI Tests', () {
     testWidgets('FindReplaceBar 查找、导航与单处/全部替换功能验证', (tester) async {
@@ -251,15 +278,18 @@ spl0 = spl0;
       expect(find.text('Swap Channels (L ↔ R)'), findsOneWidget);
       expect(find.text('Invert Polarity (Phase 180°)'), findsOneWidget);
 
-      // 勾选极性反转
-      await tester.tap(
-        find.text('Invert Polarity (Phase 180°)'),
-        warnIfMissed: false,
-      );
+      // 勾选极性反转（TST2-47：不用 warnIfMissed 掩盖落空，
+      // 先 ensureVisible 再真实点击，并断言预览真的多了反相代码）
+      expect(find.textContaining('spl0 = -spl0;'), findsNothing);
+      await tester.ensureVisible(find.text('Invert Polarity (Phase 180°)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Invert Polarity (Phase 180°)'));
       await tester.pumpAndSettle();
 
-      // 预览区域渲染了 EEL2 脚本
+      // 预览区域渲染了 EEL2 脚本且含极性反转段
       expect(find.textContaining('process_biquad'), findsWidgets);
+      expect(find.textContaining('spl0 = -spl0;'), findsWidgets);
+      expect(find.textContaining('spl1 = -spl1;'), findsWidgets);
 
       // 验证仅 Preamp 时生成极简代码且显示纯前级增益模式
       final editorField = find.byType(TextField).first;
@@ -394,8 +424,7 @@ spl0 = spl0;
       expect(find.text('Console'), findsOneWidget);
 
       // 点击处于禁用态的应用按钮，不应触发回调
-      await tester.tap(find.text('Unapplied'), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await _tapDisabled(tester, find.text('Unapplied'));
       expect(toggleApplyCalled, isFalse);
 
       // 点击编译按钮，应触发回调
@@ -436,8 +465,7 @@ spl0 = spl0;
       expect(toggleApplyCalled, isTrue);
 
       // 应用状态下点击编译按钮，不应触发编译回调
-      await tester.tap(find.text('Compile'), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await _tapDisabled(tester, find.text('Compile'));
       expect(compileCalledWhenApplied, isFalse);
 
       // 3. 测试文件下拉菜单

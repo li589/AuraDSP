@@ -47,7 +47,7 @@ void main() {
         // CI J6 首跑实证（r50/r51 收口 CI 双红）：能力钳制入口
         // `_capabilityChForMode()` 首行有 `!PlatformProfile.isWindows
         // → null` 门控——Linux 上无 sysapo/管线能力计算，断言必落空。
-        // 与 tools/bin/run_dart_tests.py 的 WINDOWS_ONLY 同口径：
+        // 与 tools/gates/run_dart_tests.py 的 WINDOWS_ONLY 同口径：
         // 显式跳过、不静默（Linux 范式的能力由 Linux 专属测试覆盖）。
         skip: !PlatformProfile.isWindows
             ? 'Windows 范式专属：_capabilityChForMode 有 isWindows 门控'
