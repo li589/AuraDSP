@@ -157,6 +157,75 @@ class JobctlValidation(unittest.TestCase):
         self.assertNotEqual(cm.exception.code, 0)
 
 
+
+class WindowsTransport(unittest.TestCase):
+    """开发机默认 shell 是 PowerShell 5.1：mkdir/move/dir 是别名、
+    & 不是命令分隔符，jobctl 的 cmd 语法必须经 cmd /c 包装。"""
+
+    def _capture(self, remote_os):
+        t = jobctl.Transport("kavl", None, "agentd", remote_os)
+        calls = []
+
+        def fake_run(argv):
+            calls.append(argv)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        t._run = fake_run
+        return t, calls
+
+    def test_windows_ssh_wraps_cmd(self):
+        t, calls = self._capture("windows")
+        t.ssh(r"move /Y agentd\inbox\a.part agentd\inbox\a.json")
+        self.assertEqual(
+            calls[0][-1],
+            r'cmd /c "move /Y agentd\inbox\a.part agentd\inbox\a.json"')
+
+    def test_windows_ssh_rejects_inner_quotes(self):
+        t, _ = self._capture("windows")
+        with self.assertRaises(jobctl.TransportError):
+            t.ssh('echo "hi"')
+
+    def test_posix_ssh_unwrapped(self):
+        t, calls = self._capture("posix")
+        t.ssh("ls -1 ~/agentd/runs")
+        self.assertEqual(calls[0][-1], "ls -1 ~/agentd/runs")
+
+    def test_windows_deploy_mkdir_idempotent(self):
+        t, calls = self._capture("windows")
+        t.put = lambda *a: None
+        args = mock.Mock(start=False)
+        self.assertEqual(jobctl.cmd_deploy(t, args), 0)
+        cmd = calls[0][-1]
+        self.assertIn("if not exist", cmd)
+        self.assertNotIn("2>nul & mkdir", cmd)
+
+
+class AgentdWindowsRobustness(unittest.TestCase):
+    def test_log_survives_pythonw_none_stdout(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = agentd.Agentd(pathlib.Path(td))
+            with mock.patch.object(sys, "stdout", None):
+                d.log("hello")  # pythonw 下 sys.stdout 为 None，不得崩
+            self.assertIn("hello", (pathlib.Path(td) / "agentd.log")
+                          .read_text(encoding="utf-8"))
+
+    def test_atomic_write_retries_permission_error(self):
+        # Windows 上 status.json 被 scp 读取时 os.replace 可能撞
+        # PermissionError，须重试而不是丢状态。
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td) / "status.json"
+            real_replace = os.replace
+            calls = {"n": 0}
+
+            def flaky(src, dst):
+                calls["n"] += 1
+                if calls["n"] < 3:
+                    raise PermissionError("sharing violation")
+                return real_replace(src, dst)
+            with mock.patch("os.replace", side_effect=flaky), \
+                    mock.patch("time.sleep", lambda s: None):
+                agentd.atomic_write_json(p, {"state": "done"})
+            self.assertEqual(json.loads(p.read_text(encoding="utf-8")),
+                             {"state": "done"})
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         try:

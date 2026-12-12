@@ -100,7 +100,16 @@ def atomic_write_json(path: Path, data: dict) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1),
                    encoding="utf-8")
-    os.replace(tmp, path)
+    # Windows：目标文件正被 jobctl 的 scp 读取时 os.replace 会撞
+    # sharing violation（PermissionError），短重试而不是丢状态。
+    for attempt in range(10):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(0.2)
 
 
 def pid_alive(pid) -> bool:
@@ -255,7 +264,11 @@ class Agentd:
                 f.write(line)
         except OSError:
             pass
-        print(line, end="", flush=True)
+        try:
+            # pythonw 下 sys.stdout 为 None，print 会抛 AttributeError
+            print(line, end="", flush=True)
+        except Exception:
+            pass
 
     # -- startup ------------------------------------------------------
     def prepare(self) -> None:
@@ -450,7 +463,18 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--max-parallel", type=int, default=4)
     ap.add_argument("--poll-s", type=float, default=0.5)
     args = ap.parse_args(argv)
-    daemon = Agentd(Path(args.root).expanduser(),
+    root = Path(args.root).expanduser()
+    if sys.stdout is None or sys.stderr is None:
+        # pythonw（Windows 常驻形态）无控制台：stdout/stderr 为 None，
+        # 重定向到 root/agentd.out，未捕获异常也有落点。
+        root.mkdir(parents=True, exist_ok=True)
+        out = open(root / "agentd.out", "a", encoding="utf-8",
+                   buffering=1)
+        if sys.stdout is None:
+            sys.stdout = out
+        if sys.stderr is None:
+            sys.stderr = out
+    daemon = Agentd(root,
                     max_parallel=args.max_parallel, poll_s=args.poll_s)
     daemon.prepare()
     try:

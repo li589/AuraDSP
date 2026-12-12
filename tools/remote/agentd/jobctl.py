@@ -109,6 +109,22 @@ class Transport:
             return local.read_text(encoding="utf-8", errors="replace")
 
     def ssh(self, command: str) -> str:
+        # Windows 目标的默认 shell 可能是 PowerShell 5.1（开发机
+        # 实测）：mkdir/move/dir 是别名、& 不是分隔符。本文件生成的
+        # Windows 命令一律 cmd 语法，经 cmd /c 包装后两种默认 shell
+        # 都能跑。内层命令不得含双引号（路径已由 valid_root /
+        # valid_job_id 白名单保证无空格无引号）。
+        if self.remote_os == "windows":
+            if '"' in command:
+                raise TransportError(
+                    f"windows ssh command must not contain quotes: "
+                    f"{command!r}")
+            command = f'cmd /c "{command}"'
+        return self.ssh_raw(command)
+
+    def ssh_raw(self, command: str) -> str:
+        """不包装直发（Windows 上即 PowerShell 语法，deploy --start
+        的 schtasks 调用走这里）。"""
         r = self._run(["ssh", *self.ssh_opts, self.host, command])
         if r.returncode != 0:
             raise TransportError(f"ssh: {r.stderr.strip()}")
@@ -211,7 +227,9 @@ def cmd_status(t: Transport, args) -> int:
             st.get("state") == "running" else 1
     # list recent runs
     if t.remote_os == "windows":
-        out = t.ssh(f"dir /b {t.root.replace('/', chr(92))}\\runs")
+        # runs 为空时 dir /b 返回非零，& exit /b 0 把空表当正常
+        out = t.ssh(f"dir /b {t.root.replace('/', chr(92))}\\runs "
+                    f"2>nul & exit /b 0")
     else:
         out = t.ssh(f"ls -1 ~/{t.root}/runs 2>/dev/null | tail -20")
     ids = [ln.strip() for ln in out.splitlines() if ln.strip()]
@@ -270,12 +288,69 @@ def cmd_cancel(t: Transport, args) -> int:
     return 0
 
 
+WINDOWS_TASK = "AuraDSP-agentd"
+WINDOWS_LAUNCHER = (
+    "@echo off\r\n"
+    "rem AuraDSP agentd launcher (jobctl deploy --start, windows)\r\n"
+    'for /f "delims=" %%P in (\'where pythonw 2^>nul\') '
+    'do set "PYW=%%P"\r\n'
+    "if not defined PYW exit /b 1\r\n"
+    '"%PYW%" "%~dp0agentd.py" --root "%~dp0."\r\n'
+)
+
+
+def _deploy_start_windows(t: Transport) -> int:
+    """Windows 常驻：投递 launcher .cmd + 计划任务 ONLOGON 拉起
+    并立即运行一次。ssh 会话一断子进程树即被杀，agentd 必须脱离
+    ssh 会话（计划任务），不能 Start-Process 了事。"""
+    profile = t.ssh_raw("$env:USERPROFILE").strip()
+    if not re.match(r"^[A-Za-z]:\\[^\s\"]+$", profile):
+        print(f"deploy --start: unexpected USERPROFILE {profile!r}; "
+              "start manually via Task Scheduler: pythonw "
+              f"%USERPROFILE%\\{t.root}\\agentd.py "
+              f"--root %USERPROFILE%\\{t.root}", file=sys.stderr)
+        return 1
+    root_win = t.root.replace("/", chr(92))
+    with tempfile.TemporaryDirectory() as td:
+        local = Path(td) / "agentd-launch.cmd"
+        local.write_bytes(WINDOWS_LAUNCHER.encode("ascii"))
+        t.put(local, "agentd-launch.cmd")
+    before = (t.fetch_text("agentd.pid") or "").strip()
+    launcher = f"{profile}\\{root_win}\\agentd-launch.cmd"
+    t.ssh_raw(
+        f"schtasks /Create /TN {WINDOWS_TASK} /SC ONLOGON /F "
+        f'/TR "cmd /c {launcher}"; '
+        f"if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; "
+        f"schtasks /Run /TN {WINDOWS_TASK}; exit $LASTEXITCODE")
+    pid = ""
+    for _ in range(20):
+        pid = (t.fetch_text("agentd.pid") or "").strip()
+        if pid:
+            break
+        time.sleep(0.5)
+    if not pid:
+        print("deploy --start: task created and run, but no pidfile "
+              "appeared; check agentd.log / agentd.out on target",
+              file=sys.stderr)
+        return 1
+    if before and before == pid:
+        print(f"agentd already running (pid {pid}); updated agentd.py "
+              "takes effect after a restart (kill the pid, then "
+              f"schtasks /Run /TN {WINDOWS_TASK})")
+    else:
+        print(f"agentd started via task {WINDOWS_TASK} (ONLOGON), "
+              f"pid {pid}")
+    return 0
+
+
 def cmd_deploy(t: Transport, args) -> int:
     # Fresh targets have no agentd root yet; scp cannot create it.
     if t.remote_os == "windows":
-        t.ssh(f"mkdir {t.root.replace('/', chr(92))} 2>nul & mkdir "
-               f"{t.root.replace('/', chr(92))}\\inbox 2>nul & mkdir "
-               f"{t.root.replace('/', chr(92))}\\runs 2>nul")
+        root_win = t.root.replace("/", chr(92))
+        # if not exist 守卫使重复 deploy 幂等（mkdir 已存在目录
+        # 返回非零）；cmd mkdir 默认连带创建中间目录。
+        t.ssh(f"if not exist {root_win}\\inbox mkdir {root_win}\\inbox"
+              f" & if not exist {root_win}\\runs mkdir {root_win}\\runs")
     else:
         t.ssh(f"mkdir -p ~/{t.root}/inbox ~/{t.root}/runs")
     src = Path(__file__).with_name("agentd.py")
@@ -283,11 +358,7 @@ def cmd_deploy(t: Transport, args) -> int:
     print(f"agentd.py -> {t.host}:~/{t.root}/agentd.py")
     if args.start:
         if t.remote_os == "windows":
-            print("Windows: start it once via Task Scheduler / "
-                  "Invoke-DevTask, e.g. pythonw "
-                  f"%USERPROFILE%\\{t.root}\\agentd.py "
-                  f"--root %USERPROFILE%\\{t.root}")
-            return 0
+            return _deploy_start_windows(t)
         out = t.ssh(
             f"mkdir -p ~/{t.root} && "
             f"(nohup python3 ~/{t.root}/agentd.py --root ~/{t.root} "
