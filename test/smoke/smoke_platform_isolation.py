@@ -72,6 +72,7 @@ def iter_core_files():
     for rel in SCAN_DIRS:
         base = os.path.join(ENGINE, rel)
         if not os.path.isdir(base):
+            check(f"核心扫描目录存在: {rel or '.'}", False, base)
             continue
         for fn in sorted(os.listdir(base)):
             fp = os.path.join(base, fn)
@@ -80,18 +81,42 @@ def iter_core_files():
 
 
 def strip_comments(src):
-    # 去掉 /* */ 与 // 注释，避免注释里的示例/背景文本误判
-    src = re.sub(r"/\*.*?\*/", "", src, flags=re.DOTALL)
-    return "\n".join(line.split("//")[0] for line in src.splitlines())
+    """词法感知去注释：字符串内的 // 与 /* */ 不当注释（TST1-36，
+    旧版 line.split("//") 会吞掉字符串后同行的真违规）。等长替换。"""
+    out = list(src)
+    i, n = 0, len(src)
+    while i < n:
+        if src[i] in "\"'":
+            q = src[i]; i += 1
+            while i < n and src[i] != q:
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+        elif src.startswith("//", i):
+            while i < n and src[i] != "\n":
+                out[i] = " "; i += 1
+        elif src.startswith("/*", i):
+            end = src.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = end
+        else:
+            i += 1
+    return "".join(out)
 
 
 def core_scan():
     inc_hits, sym_hits = [], []
-    for fp in iter_core_files():
+    files = list(iter_core_files())
+    check("核心扫描面非空（扫 0 文件不得 PASS）", len(files) >= 30,
+          "共 %d 个" % len(files))
+    for fp in files:
         rel = os.path.relpath(fp, ENGINE).replace(os.sep, "/")
         try:
             src = open(fp, encoding="utf-8", errors="replace").read()
-        except OSError:
+        except OSError as exc:
+            check(f"核心源可读: {rel}", False, str(exc))
             continue
         lines = strip_comments(src).splitlines()
         for n, code in enumerate(lines, 1):
@@ -142,16 +167,20 @@ def m2_layout():
     # formats 的模块加载必须走 port/module.h，不得直接调 Win32 模块 API
     hits = []
     fmt_root = os.path.join(ENGINE, "plugins", "formats")
+    check("formats 目录存在", os.path.isdir(fmt_root), fmt_root)
+    fmt_files = 0
     for dirpath, _dirnames, filenames in os.walk(fmt_root):
         for fn in sorted(filenames):
             if not fn.endswith(SRC_EXTS):
                 continue
+            fmt_files += 1
             fp = os.path.join(dirpath, fn)
             rel = os.path.relpath(fp, ENGINE).replace(os.sep, "/")
             src = strip_comments(open(fp, encoding="utf-8", errors="replace").read())
             for n, code in enumerate(src.splitlines(), 1):
                 if DIRECT_MODULE_LOAD.search(code):
                     hits.append(f"{rel}:{n}")
+    check("formats 扫描面非空", fmt_files >= 5, "共 %d 个" % fmt_files)
     check("M2 formats 零直接模块加载 API（LoadLibrary/GetProcAddress/FreeLibrary）",
           not hits, "; ".join(hits[:6]))
 
@@ -162,17 +191,21 @@ def driver_os_isolation():
     该文件已改走 port/time.h，此断言防回潮。"""
     driver_dir = os.path.join(ENGINE, "plugins", "driver")
     hits = []
+    check("driver 目录存在", os.path.isdir(driver_dir), driver_dir)
+    driver_files = 0
     if os.path.isdir(driver_dir):
         for dirpath, _dirnames, filenames in os.walk(driver_dir):
             for fn in sorted(filenames):
                 if not fn.endswith(SRC_EXTS):
                     continue
+                driver_files += 1
                 fp = os.path.join(dirpath, fn)
                 rel = os.path.relpath(fp, ENGINE).replace(os.sep, "/")
                 src = strip_comments(open(fp, encoding="utf-8", errors="replace").read())
                 for n, code in enumerate(src.splitlines(), 1):
                     if OS_INCLUDE.search(code):
                         hits.append(f"{rel}:{n}")
+    check("driver 扫描面非空", driver_files >= 5, "共 %d 个" % driver_files)
     check("CP-12 driver 零直接 OS 头（Win32 入口须经 platform/win32/port）",
           not hits, "; ".join(hits[:6]))
 
@@ -181,6 +214,12 @@ def negative_self_test():
     bad = '#include <windows.h>\n#ifdef _WIN32\n'
     check("自检：扫描器能判红 OS 头", bool(OS_INCLUDE.search(bad)))
     check("自检：扫描器能判红 Win32 符号", bool(OS_SYMBOL.search(bad)))
+    sneaky = 'const char* u = "http://x";\n#include <windows.h>\n'
+    check("自检：字符串含 // 后同行/下行违规不被吞",
+          bool(OS_INCLUDE.search(strip_comments(sneaky))))
+    commented = "// #include <windows.h>\n"
+    check("自检：注释里的 OS 头不误报",
+          not OS_INCLUDE.search(strip_comments(commented)))
 
 
 def _cmake_call_block(src, start_pat):

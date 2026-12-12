@@ -21,7 +21,7 @@ project(auradsp_engine_linux LANGUAGES C CXX)
 #     auradsp_engine.cpp 的 global_init()/有意不调 Deallocation 策略双跑；
 #     它只是 Android effects HAL 入口，桌面引擎不需要。
 #   - 导出控制用 version script（E2）：engine/auradsp_engine.map 由 .def
-#     同源生成（tools/bin/gen_engine_map.py），其 local:* 条目使 .so 动态
+#     同源生成（tools/gates/gen_engine_map.py），其 local:* 条目使 .so 动态
 #     导出集 == .def 的 56 符号。注意不叠加 -fvisibility=hidden：本仓 ABI
 #     头没有 visibility 宏，hidden 会把 56 个 ABI 符号一并隐藏（S2 实测
 #     导出归零），version script 单独即可完成导出集收口。
@@ -407,18 +407,41 @@ if(AURADSP_ENABLE_PLUGINS)
         ${CMAKE_DL_LIBS}
         m
     )
-    foreach(case_name bypass status hint reuse fallback generation ready interleaved
+    foreach(case_name pump bypass status hint reuse fallback generation ready interleaved
         interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
     endforeach()
-    set_tests_properties(plugin_control_async_bypass plugin_control_async_status
+    set_tests_properties(plugin_control_async_pump plugin_control_async_bypass plugin_control_async_status
         plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
         plugin_control_async_generation plugin_control_async_ready
         plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
     set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
+
+    # PLG-24/63/74 钉子：delay 0 历史、JSON UTF-8 校验、POSIX Sleep/线程 id/UTF 严格。
+    add_executable(test_plugin_util_nails
+        "${API}/plugins/tests/plugin_util_nails.cpp"
+        "${API}/plugins/driver/plugin_json.cpp"
+    )
+    set_property(TARGET test_plugin_util_nails PROPERTY CXX_STANDARD 20)
+    target_compile_options(test_plugin_util_nails PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-include ${API}/auradsp_gcc_shim.h>
+    )
+    target_include_directories(test_plugin_util_nails PRIVATE
+        "${API}"
+        "${API}/chain"
+        "${API}/plugins/api"
+        "${API}/plugins/driver"
+        "${API}/plugins/platform/posix"
+        "${LEGACY}"
+        "${LEGACY}/jdsp"
+        "${PLUGIN_API}"
+    )
+    target_link_libraries(test_plugin_util_nails PRIVATE Threads::Threads)
+    add_test(NAME plugin_util_nails COMMAND test_plugin_util_nails)
+    set_tests_properties(plugin_util_nails PROPERTIES TIMEOUT 15)
 endif()
 
 if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)

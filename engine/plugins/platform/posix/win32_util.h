@@ -40,22 +40,28 @@ inline bool isWindowAliveNonBlocking(HWND hwnd) {
 
 // UTF-8 ↔ UTF-32（Linux wchar_t）逐码点转换。
 inline std::wstring utf8ToWide(const std::string& utf8) {
+    // PLG-74: strict UTF-8 validation; invalid/overlong/surrogate
+    // sequences become U+FFFD (advance one byte) instead of decoding
+    // garbage code points from unchecked continuation bytes.
     std::wstring out;
     for (size_t i = 0; i < utf8.size();) {
         unsigned char c = static_cast<unsigned char>(utf8[i]);
-        uint32_t cp = 0;
-        size_t n = 1;
-        if (c < 0x80) { cp = c; n = 1; }
-        else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; n = 2; }
-        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; n = 3; }
-        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; n = 4; }
-        else { cp = 0xFFFD; n = 1; }
-        for (size_t k = 1; k < n && i + k < utf8.size(); ++k) {
-            cp = (cp << 6) |
-                 (static_cast<unsigned char>(utf8[i + k]) & 0x3F);
+        if (c < 0x80) { out.push_back(static_cast<wchar_t>(c)); ++i; continue; }
+        size_t n = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        uint32_t cp = n == 2 ? (c & 0x1F) : n == 3 ? (c & 0x0F) : n == 4 ? (c & 0x07) : 0;
+        bool ok = n > 0 && i + n <= utf8.size();
+        for (size_t k = 1; ok && k < n; ++k) {
+            unsigned char cc = static_cast<unsigned char>(utf8[i + k]);
+            if ((cc & 0xC0) != 0x80) ok = false;
+            else cp = (cp << 6) | (cc & 0x3F);
         }
-        i += n;
+        if (ok) {
+            const uint32_t minCp = n == 2 ? 0x80 : n == 3 ? 0x800 : 0x10000;
+            ok = cp >= minCp && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF);
+        }
+        if (!ok) { out.push_back(static_cast<wchar_t>(0xFFFD)); ++i; continue; }
         out.push_back(static_cast<wchar_t>(cp));
+        i += n;
     }
     return out;
 }
@@ -64,6 +70,8 @@ inline std::string wideToUtf8(const std::wstring& wide) {
     std::string out;
     for (wchar_t wc : wide) {
         uint32_t cp = static_cast<uint32_t>(wc);
+        // PLG-74: surrogates / out-of-range become U+FFFD.
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
         if (cp < 0x80) {
             out.push_back(static_cast<char>(cp));
         } else if (cp < 0x800) {

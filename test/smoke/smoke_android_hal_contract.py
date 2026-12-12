@@ -132,7 +132,9 @@ def read(path):
 
 
 def function_body(text, signature):
-    """返回以 signature 起始的函数定义（签名行到配对的右花括号）；找不到返回 None。"""
+    """返回以 signature 起始的函数定义（签名行到配对的右花括号）；找不到返回 None。
+    先 blank 注释（TST1-21）：注释里的花括号/调用不得截断函数体或冒充实现。"""
+    text = blank_comments(text)
     start = text.find(signature)
     if start < 0:
         return None
@@ -149,6 +151,14 @@ def function_body(text, signature):
             if depth == 0:
                 return text[start:i + 1]
     return None
+
+
+def impl_body(text, impl_signature, signature):
+    """AND-12 异常屏障后 binder 入口是薄包装（open→openImpl 等），
+    契约不变量住在 Impl 体内：优先取 Impl，缺失时回退旧名
+    （反向自检的修复前夹具只有旧名形态）。"""
+    body = function_body(text, impl_signature)
+    return body if body is not None else function_body(text, signature)
 
 
 def blank_comments(text):
@@ -185,7 +195,7 @@ def lock_scopes(body, mutex_name):
     unique_lock 语句起，到它所在花括号块的右括号（在函数体直接加锁则到函数末尾）。
     模板参数可省略（CTAD：std::lock_guard lg(mMutex);）。"""
     scopes = []
-    pattern = (r"(?:lock_guard|unique_lock)(?:\s*<[^>]*>)?\s+\w+\s*\(\s*%s\s*\)"
+    pattern = (r"(?:lock_guard|unique_lock|scoped_lock)(?:\s*<[^>]*>)?\s+\w+\s*\(\s*%s\s*\)"
                % re.escape(mutex_name))
     for m in re.finditer(pattern, body):
         depth, opener, i = 0, -1, m.start() - 1
@@ -241,8 +251,9 @@ def a10_violations(effect_base_cpp, effect_base_h):
         v.append("A10.width_not_single_sourced")
     if "mChannels" not in effect_base_h:
         v.append("A10.width_not_single_sourced")
-    set_param = function_body(effect_base_cpp,
-                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    set_param = impl_body(effect_base_cpp,
+                          "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                          "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
     if not re.search(r"channelsNow\s*!=\s*mChannels", set_param):
         v.append("A10.width_not_single_sourced")
     return v
@@ -253,7 +264,8 @@ def a11_violations(effect_base_cpp, engine_cpp, engine_h):
     模式重钉、session.state 遥测。"""
     v = []
     base_open = blank_comments(
-        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+        impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                  "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
     # 1) 1/3/5/7ch、越界率、引擎失败都必须是"挂上但直通"，不再是 open 的拒绝理由。
     if ("mPassThrough = true" not in base_open or
             not all(tok in base_open for tok in ("kUnsupportedWidth", "kRateOutOfRange",
@@ -277,8 +289,13 @@ def a11_violations(effect_base_cpp, engine_cpp, engine_h):
     process = blank_comments(
         function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
     engine_call = process.find("mEngine->process(")
-    guard = process.find("!passThrough")
-    if "mPassThrough" not in process or engine_call < 0 or guard < 0 or guard > engine_call:
+    # 守卫形态（TST1-21）：engineActive 必须由 !passThrough 派生且
+    # process 必须落在 if (engineActive) 块内，守卫文本在场不够。
+    guard_ok = bool(re.search(
+        r"engineActive\s*=\s*!passThrough\b[^;]*;", process)) and bool(
+        re.search(r"if\s*\(\s*engineActive\s*\)\s*\{[^}]*mEngine\s*->\s*process\s*\(",
+                  process, re.S))
+    if "mPassThrough" not in process or engine_call < 0 or not guard_ok:
         v.append("A11.passthrough_not_in_data_plane")
 
     # 5) 几何命名参数在 HAL 侧拦截；mode 重钉在块锁内，且绝不 self-call close/open。
@@ -321,8 +338,9 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
     生命周期内存在；⑤ 慢调用只包在 mDataMutex 的临界段里。"""
     v = []
     set_param = blank_comments(
-        function_body(effect_base_cpp,
-                      "AidlEffectBase::setParameter(const Parameter& in_param)") or "")
+        impl_body(effect_base_cpp,
+                  "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                  "AidlEffectBase::setParameter(const Parameter& in_param)") or "")
     # ① 换率检测必须是"置旁通 + 排队"，不能什么都不做。
     if "mBypass" not in set_param or "requestRebuildLocked(" not in set_param:
         v.append("A12.rate_change_no_rebuild")
@@ -333,7 +351,7 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
     # ③ 数据面每块读旁通标志（relaxed 原子读），为真时不调引擎。
     process = blank_comments(
         function_body(effect_base_cpp, "void AidlEffectBase::processOnce()") or "")
-    if "mBypass.load(" not in process:
+    if not re.search(r"engineActive\s*=[^;]*!\s*mBypass\.load\s*\(", process):
         v.append("A12.bypass_not_in_data_plane")
 
     # ④ 重建线程的生命周期：按需创建（只在请求路径里 spawn）、close 前 join、
@@ -342,9 +360,12 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
         function_body(effect_base_cpp, "void AidlEffectBase::requestRebuildLocked(") or "")
     stop_body = blank_comments(
         function_body(effect_base_cpp, "void AidlEffectBase::stopRebuildThread()") or "")
-    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    close_body = blank_comments(
+        impl_body(effect_base_cpp, "AidlEffectBase::closeImpl()",
+                  "AidlEffectBase::close()") or "")
     open_body = blank_comments(
-        function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
+        impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                  "::ndk::ScopedAStatus AidlEffectBase::open(") or "")
     join_at = stop_body.find("mRebuildThread.join()")
     stop_at = close_body.find("stopRebuildThread(")
     release_at = close_body.find("releaseResourcesLocked(")
@@ -379,8 +400,15 @@ def a12_violations(effect_base_cpp, effect_base_h, engine_cpp, engine_h):
         v.append("A12.rebuilding_unreachable")
 
     # ⑧ 失败退避：请求路径与重建线程都用同一份 60 s 退避记录。
-    if not ("mRateFailUntil" in set_param and "mRateFailUntil" in loop_body and
-            "kRateRebuildBackoff" in effect_base_cpp):
+    # 退避字面值钉死 60s（TST1-49）：只查 token 时改 1/3600 照绿。
+    backoff_code = blank_comments(effect_base_cpp)
+    if not ("mRateFailUntil" in set_param and "mRateFailUntil" in loop_body
+            and re.search(r"#define\s+AURADSP_RATE_REBUILD_BACKOFF_SECONDS\s+60\b",
+                          backoff_code)
+            and re.search(r"kRateRebuildBackoff\s*=\s*std::chrono::seconds\s*\(\s*"
+                          r"AURADSP_RATE_REBUILD_BACKOFF_SECONDS\s*\)", backoff_code)
+            and re.search(r"mRateFailUntil\s*=\s*std::chrono::steady_clock::now\(\)"
+                          r"\s*\+\s*kRateRebuildBackoff", backoff_code)):
         v.append("A12.backoff_missing")
 
     return v
@@ -390,8 +418,9 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     """源码契约的纯函数形式：返回违反项代码列表（空 = 通过）。供反向自检复用。"""
     v = []
 
-    set_param = function_body(effect_base_cpp,
-                              "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
+    set_param = impl_body(effect_base_cpp,
+                          "AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+                          "AidlEffectBase::setParameter(const Parameter& in_param)") or ""
     if not re.search(r"case\s+Parameter::specific\s*:", set_param):
         v.append("A1.no_specific_case")
     if not all(re.search(r"case\s+Parameter::%s\s*:" % tag, set_param)
@@ -406,11 +435,13 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     if re.search(r"mOutputMQ\s*->\s*read\s*\(", effect_base_cpp):
         v.append("A2.output_mq_read")
 
-    if "dataPlaneWorkFloats(" not in effect_base_cpp or (
-            limits_h and "dataPlaneWorkFloats(" not in limits_h):
+    # A3 形态断言（TST1-21）：返回值必须被用——裸调用丢弃结果不算单源。
+    base_code = blank_comments(effect_base_cpp)
+    if not re.search(r"if\s*\(\s*!\s*dataPlaneWorkFloats\s*\(", base_code) or (
+            limits_h and "dataPlaneWorkFloats(" not in blank_comments(limits_h)):
         v.append("A3.sizing_not_single_sourced")
-    if "dataPlaneChunkFloats(" not in effect_base_cpp or (
-            limits_h and "dataPlaneChunkFloats(" not in limits_h):
+    if not re.search(r"=\s*dataPlaneChunkFloats\s*\(", base_code) or (
+            limits_h and "dataPlaneChunkFloats(" not in blank_comments(limits_h)):
         v.append("A3.chunk_not_single_sourced")
     if re.search(r"mInputMQ\s*->\s*read\s*\(\s*mWorkBuffer\.data\(\)\s*,\s*"
                  r"mInputMQ\s*->\s*availableToRead\s*\(\s*\)\s*\)", effect_base_cpp):
@@ -439,9 +470,12 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
         v.append("A4.process_not_pinned")
 
     set_named = function_body(engine_cpp, "bool AuradspEngine::setNamedParam(") or ""
-    if ("isPinnedGeometryId(" not in set_named or
-            not all('"%s"' % pid in engine_cpp
-                   for pid in ("channels.count", "channels.mode"))):
+    pinned_def = function_body(engine_cpp, "bool isPinnedGeometryId(") or ""
+    if (not re.search(r"if\s*\(\s*isPinnedGeometryId\s*\(\s*id\s*\)\s*\)\s*\{[^}]*return\s+false\s*;",
+                      set_named, re.S)
+            or not all(re.search(r'strcmp\s*\(\s*id\s*,\s*"%s"\s*\)\s*==\s*0' % pid,
+                                 pinned_def)
+                       for pid in ("channels.count", "channels.mode"))):
         v.append("A5.named_geometry_not_rejected")
 
     open_body = function_body(engine_cpp, "bool AuradspEngine::open(") or ""
@@ -453,11 +487,21 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
 
     # A7：AidlEffectBase::open 在引擎打开之后的三个失败出口（FMQ 无效、EventFlag
     # 创建失败、初始 specific 被拒）都必须回收资源；引擎打开挪到分配之前。
-    base_open = function_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::open(") or ""
+    base_open = impl_body(effect_base_cpp, "::ndk::ScopedAStatus AidlEffectBase::openImpl(",
+                          "::ndk::ScopedAStatus AidlEffectBase::open(") or ""
     engine_open_at = base_open.find("mEngine->open(")
     first_alloc_at = base_open.find("make_shared<StatusMQ>")
-    if (base_open.count("releaseResourcesLocked();") < 3 or engine_open_at < 0 or
-            first_alloc_at < 0 or engine_open_at > first_alloc_at):
+    cleanups = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(\s*\)\s*;",
+                                               base_open)]
+    # 每处回收须在失败分支内（前有 if 条件）且紧随 return 出口，
+    # 数次数不核对出口曾可被无条件回收凑数（TST1-21）。
+    def _cleanup_ok(at):
+        before = base_open[max(0, at - 400):at]
+        after = base_open[at:at + 160]
+        return "if" in before and "return" in after
+    if (len(cleanups) < 3 or not all(_cleanup_ok(at) for at in cleanups[:3])
+            or engine_open_at < 0 or first_alloc_at < 0
+            or engine_open_at > first_alloc_at):
         v.append("A7.open_failure_cleanup")
 
     # A8：锁模型（审查 T5）。控制面 mMutex 与数据面 mDataMutex 分工：
@@ -480,20 +524,25 @@ def violations(effect_base_cpp, engine_cpp, limits_h, effect_base_h=""):
     if not process_calls or any(not held(at, data_in_worker) for at in process_calls):
         v.append("A8.process_outside_data_mutex")
     command_body = blank_comments(
-        function_body(effect_base_cpp, "AidlEffectBase::command(CommandId in_commandId)") or "")
+        impl_body(effect_base_cpp, "AidlEffectBase::commandImpl(CommandId in_commandId)",
+                  "AidlEffectBase::command(CommandId in_commandId)") or "")
     resets = [m.start() for m in re.finditer(r"mEngine\s*->\s*reset\s*\(", command_body)]
     if (not resets or any(not held(at, lock_scopes(command_body, "mDataMutex"))
                           for at in resets)
             or any(held(at, lock_scopes(command_body, "mMutex")) for at in resets)):
         v.append("A8.reset_not_data_excluded")
-    for signature, forward in (
-            ("AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
-            ("AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
-        body = blank_comments(function_body(effect_base_cpp, signature) or "")
+    for impl_sig, signature, forward in (
+            ("AidlEffectBase::setParameterImpl(const Parameter& in_param)",
+             "AidlEffectBase::setParameter(const Parameter& in_param)", r"setParameterSpecific\s*\("),
+            ("AidlEffectBase::getParameterImpl(const Parameter::Id& in_paramId",
+             "AidlEffectBase::getParameter(const Parameter::Id& in_paramId", r"getParameterSpecific\s*\(")):
+        body = blank_comments(impl_body(effect_base_cpp, impl_sig, signature) or "")
         calls = [m.start() for m in re.finditer(forward, body)]
         if not calls or any(held(at, lock_scopes(body, "mMutex")) for at in calls):
             v.append("A8.param_forward_under_control_mutex")
-    close_body = blank_comments(function_body(effect_base_cpp, "AidlEffectBase::close()") or "")
+    close_body = blank_comments(
+        impl_body(effect_base_cpp, "AidlEffectBase::closeImpl()",
+                  "AidlEffectBase::close()") or "")
     joins = [m.start() for m in re.finditer(r"mThread\s*\.\s*join\s*\(", close_body)]
     releases = [m.start() for m in re.finditer(r"releaseResourcesLocked\s*\(|deleteEventFlag\s*\(", close_body)]
     if (not joins or any(held(at, lock_scopes(close_body, "mMutex")) for at in joins)
@@ -748,8 +797,8 @@ FIXED_EFFECT_BASE = (
     '    if (!mEfGroup) { releaseResourcesLocked(); return st; }\n'
     '    if (!st.isOk()) { releaseResourcesLocked(); return st; }\n'
     '    size_t workFloats, engineBlockFloats;\n'
-    '    dataPlaneWorkFloats(1024, 1024, 2, 2, &workFloats, &engineBlockFloats);\n'
-    '    dataPlaneChunkFloats(inAvailNow, outRoomNow, mWorkBuffer.size(), mEngineBlockFloats, 2);\n'
+    '    if (!dataPlaneWorkFloats(1024, 1024, 2, 2, &workFloats, &engineBlockFloats)) return st;\n'
+    '    const size_t chunk = dataPlaneChunkFloats(inAvailNow, outRoomNow, mWorkBuffer.size(), mEngineBlockFloats, 2);\n'
     '}\n'
     # A8：修复后的锁模型形态。
     '::ndk::ScopedAStatus AidlEffectBase::getParameter(const Parameter::Id& in_paramId,\n'
@@ -833,7 +882,7 @@ FIXED_ENGINE = (
     '    if (!pinGeometryLocked(mChannels, mPinned.mode)) return;\n'
     '}\n'
     'bool AuradspEngine::setNamedParam(const char* id, const void* value, size_t bytes) {\n'
-    '    if (isPinnedGeometryId(id)) return false;\n'
+    '    if (isPinnedGeometryId(id)) { return false; }\n'
     '    return true;\n'
     '}\n'
     'bool pinGeometryLocked(int channels, int mode) {\n'
@@ -869,6 +918,28 @@ def reverse_self_check():
     pre12 = a12_violations(PRE_P2_EFFECT_BASE, "", PRE_P2_ENGINE, "")
     check("反向自检：P2 前的 HAL 形态命中 A12 全部",
           sorted(pre12) == sorted(A12_TEXT.keys()), "got=%s" % pre12)
+    # TST1-21 变异：把修复形态整段注释掉 / 丢弃返回值，必须判红。
+    commented = "/*\n" + FIXED_EFFECT_BASE + "*/\n"
+    cv = violations(commented, FIXED_ENGINE,
+                    "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
+    check("反向自检：注释掉的修复形态不算实现（A1/A3/A7 命中）",
+          all(c in cv for c in ("A1.no_specific_case", "A3.sizing_not_single_sourced",
+                                "A7.open_failure_cleanup")), "got=%s" % cv)
+    discarded = FIXED_EFFECT_BASE.replace(
+        "if (!dataPlaneWorkFloats(", "dataPlaneWorkFloats(").replace(
+        "const size_t chunk = dataPlaneChunkFloats(", "dataPlaneChunkFloats(")
+    dv = violations(discarded, FIXED_ENGINE,
+                    "dataPlaneWorkFloats( dataPlaneChunkFloats(", FIXED_EFFECT_BASE_H)
+    check("反向自检：A3 丢弃返回值被抓住",
+          "A3.sizing_not_single_sourced" in dv
+          and "A3.chunk_not_single_sourced" in dv, "got=%s" % dv)
+    brace_comment = ("void AidlEffectBase::processOnce() { /* } */ "
+                     "std::lock_guard data(mDataMutex); "
+                     "mEngine->process(a,b,1,2); "
+                     "mStatusMQ->writeBlocking(&s,1,0); }")
+    check("反向自检：注释内花括号不截断函数体",
+          "writeBlocking" in (function_body(brace_comment,
+                                            "void AidlEffectBase::processOnce()") or ""))
 
 
 NATIVE = r'''
@@ -1070,6 +1141,21 @@ def legacy_param_bounds():
     check("R4 GET 写回前核对实际缓冲",
           "out->size() < kLegacyParamHeader + paddedPsize" in src)
     check("R4 常量上限存在", "kLegacyParamMaxVsize = 4u << 20" in src)
+    # 模型与源码对账（TST1-49）：常量/比较方向/64 位形态逐项钉源码，
+    # Python 复刻模型不再是唯一证据。
+    code = blank_comments(src)
+    check("R4 模型常量与源码一致（hdr/psize/vsize 上限）",
+          "kLegacyParamHeader = 3 * sizeof(uint32_t)" in code
+          and "kLegacyParamMaxPsize = 1u << 20" in code
+          and LEGACY_HDR == 12 and LEGACY_MAX_P == (1 << 20)
+          and LEGACY_MAX_V == (4 << 20))
+    check("R4 两处 64 位 padded 计算形态一致",
+          code.count("const uint64_t paddedPsize64 = "
+                     "(static_cast<uint64_t>(psize) + 3u) & ~uint64_t{3};") == 2)
+    check("R4 两处长度比较方向为 avail < padded+vsize 拒绝",
+          code.count("if (avail < paddedPsize64 + vsize)") == 2)
+    check("R4 两处 psize 上下限校验",
+          code.count("psize < sizeof(uint32_t) || psize > kLegacyParamMaxPsize") == 2)
 
     psize, vsize, buflen = 12, (1 << 32) - 12, 60
     check("R4 回绕构造在旧算法下确实绕过（对照）",

@@ -13,9 +13,14 @@ import math
 import os
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
-                   'auradsp_engine.dll')
+DLL = EA.resolve_engine_lib()
 
 SR = 48000.0
 BLOCK = 512
@@ -33,12 +38,17 @@ def check(name, cond, detail=''):
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p
 dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
+dll.auradsp_process.restype = None
 dll.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
                                 ctypes.POINTER(ctypes.c_float), ctypes.c_int]
 dll.auradsp_set_param.restype = ctypes.c_int
 dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_destroy.restype = None
 dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
+dll.auradsp_get_param.restype = ctypes.c_int
+dll.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                  ctypes.c_void_p, ctypes.c_uint32]
 dll.auradsp_viz_read.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
                                  ctypes.c_uint32]
 dll.auradsp_viz_read.restype = ctypes.c_uint32

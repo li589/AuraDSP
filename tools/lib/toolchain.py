@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""toolchain.py — 仓库根 `toolchain.json` 的唯一读取入口（Python 侧）。
+
+位置约定
+--------
+本模块在 `tools/lib/toolchain.py`（由 tools 统一管理，不在仓库根）。
+**配置 JSON 仍留在仓库根 `toolchain.json`**——它是给人改的，
+新设备部署第一眼就要看到的东西，埋进 tools/ 反而不便。
+
+为什么要这个模块
+----------------
+本仓的构建链跨 Python / PowerShell / Bash / CMake / Flutter / Gradle，
+工具路径此前散落在各处（`.mcp.json` 写死 AOCI、`signing.py` 写死 Windows
+Kits、教程里写死 Python 安装目录……）。换一台机器部署就要满仓翻找。
+
+现在所有工具位置只在**仓库根 `toolchain.json`** 里写一次，各脚本经本模块
+（或 shell 侧的同名逻辑）取。**新设备部署 = 改那一个文件。**
+
+设计取舍
+--------
+* 用 JSON 而不是 YAML/TOML：零第三方依赖（本仓其余工具都只用标准库）。
+* 只做「查表 + 落环境变量」，不替调用方决定怎么拼命令行——那因工具而异。
+* 解析失败一律**不抛异常打断构建**：找不到就退回 PATH，让具体工具自己报错；
+  真正的诊断交给 `python tools/run.py check-toolchain`。
+* 结果按文件内容缓存：同一进程内多次 import 不重复解析。
+
+shell 侧（PowerShell）有一个等价实现：
+`tools/build/toolchain.ps1` 的 `Get-ToolchainEnv`，两边读同一份 JSON。
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# tools/lib/toolchain.py -> 上跳三层才是仓库根
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+CONFIG_PATH = REPO_ROOT / "toolchain.json"            # 模板（入库）
+LOCAL_PATH = REPO_ROOT / "toolchain.local.json"       # 本机覆盖（gitignore）
+
+_cache: dict | None = None
+_cache_stamp: tuple | None = None
+# 测试用：强制走注入的 _cache，不比对文件 stamp
+_cache_pinned = False
+
+
+def _pin_cache(data: dict | None):
+    """把 _cache 钉住（测试用），使其不被 load() 的文件 stamp 覆盖。"""
+    global _cache, _cache_stamp, _cache_pinned
+    _cache = data
+    _cache_stamp = None
+    _cache_pinned = data is not None
+
+
+# ---------------------------------------------------------------------------
+# 读取与合并
+# ---------------------------------------------------------------------------
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """depth-first 合并：override 覆盖 base；dict 递归合并，其它类型直接替换。
+
+    为什么不是浅覆盖：本机只想改 `tools.flutter.path` 一行，不该被迫把
+    整个 tools 段照抄一遍（抄了就会跟着模板漂移）。
+    """
+    out = dict(base)
+    for k, v in override.items():
+        if k.startswith("_"):
+            continue
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def load(reload: bool = False) -> dict:
+    """读模板 + 本机覆盖并合并；任一文件缺失都不抛异常。
+
+    返回值 = toolchain.json 深合并 toolchain.local.json。
+    `_` 开头的键（`_README`/`_comment`）在本机覆盖里会被忽略——
+    它们只是给人看的说明，不该被覆盖或带入结果。
+    """
+    global _cache, _cache_stamp
+    if _cache is not None and _cache_pinned and not reload:
+        return _cache
+    try:
+        stamp = (CONFIG_PATH.stat().st_mtime_ns,
+                 LOCAL_PATH.stat().st_mtime_ns if LOCAL_PATH.is_file() else 0)
+    except OSError:
+        stamp = (0, 0)
+    if _cache is not None and not reload and _cache_stamp == stamp:
+        return _cache
+
+    base = _read_json(CONFIG_PATH)
+    local = _read_json(LOCAL_PATH)
+    _cache = _deep_merge(base, local) if local else base
+    _cache_stamp = stamp
+    return _cache
+
+
+def _section(name: str) -> dict:
+    v = load().get(name)
+    return v if isinstance(v, dict) else {}
+
+
+# ---------------------------------------------------------------------------
+# 工具解析
+# ---------------------------------------------------------------------------
+
+def tool(name: str) -> str:
+    """取工具路径。显式路径 → search_dirs → PATH；都没有则返回原名。
+
+    返回原名而不是空串：调用方（subprocess / cmd）会在 PATH 里再试一次，
+    这样「配置没填但环境可用」的场景不会因此失败。
+    """
+    entry = _section("tools").get(name)
+    raw = ""
+    if isinstance(entry, str):
+        raw = entry
+    elif isinstance(entry, dict):
+        raw = entry.get("path") or ""
+
+    if raw:
+        p = Path(raw)
+        if p.is_absolute() or (len(raw) > 1 and raw[1] == ":"):
+            return raw if p.exists() else raw   # 显式给的即使不存在也返回
+        found = shutil.which(raw)
+        if found:
+            return found
+
+    # search_dirs
+    for d in load().get("search_dirs") or []:
+        cand = Path(d) / (raw or name)
+        if cand.is_file():
+            return str(cand)
+        for ext in (".exe", ".bat", ".cmd"):
+            alt = Path(d) / ((raw or name) + ext)
+            if alt.is_file():
+                return str(alt)
+
+    return shutil.which(raw or name) or (raw or name)
+
+
+def tool_args(name: str) -> list[str]:
+    """<tool>.args 的固定前缀参数。"""
+    entry = _section("tools").get(name)
+    if isinstance(entry, dict):
+        a = entry.get("args")
+        if isinstance(a, list):
+            return [str(x) for x in a]
+    return []
+
+
+def command(name: str, *extra: str) -> list[str]:
+    """拼一条可直接交给 subprocess 的命令：tool + 固定 args + 追加 args。"""
+    return [tool(name), *tool_args(name), *[str(x) for x in extra]]
+
+
+def sdk(key: str) -> str:
+    """取第三方 SDK 路径：sdk.<key>，留空则回落已知环境变量。
+
+    schema_version 2 起 sdk 段是扁平的「名字 -> 路径」登记区，只作记录与
+    查询用，**不会自动进编译路径**（编译路径由 CMakePresets 与各 CMakeLists
+    决定）。少数键有对应的标准环境变量，留空时回落以兼容系统安装。
+    """
+    v = _section("sdk").get(key)
+    if isinstance(v, str) and v.strip():
+        return v
+    env_map = {
+        "windows_sdk_root": "WindowsSdkDir",
+        "windows_sdk_version": "WindowsSDKVersion",
+        "wdk_root": "WDKContentRoot",
+        "vs_root": "VSINSTALLDIR",
+        "vulkan": "VULKAN_SDK",
+        "opencl": "OPENCL_ROOT",
+    }
+    return os.environ.get(env_map.get(key, ""), "")
+
+
+def sdk_dir() -> str:
+    """本机存放各类 SDK 的根目录（sdk_dir 字段）。"""
+    v = load().get("sdk_dir")
+    return v if isinstance(v, str) else ""
+
+
+def list_sdks() -> dict[str, str]:
+    """已登记且非空的第三方 SDK：{名字: 路径}。
+
+    用于 `check-toolchain` 展示与文档核对——只读，不产生副作用。
+    """
+    out = {}
+    for k, v in _section("sdk").items():
+        if k.startswith("_"):
+            continue
+        if isinstance(v, str) and v.strip():
+            out[k] = v
+    return out
+
+
+def android(key: str) -> str:
+    """取 android.<key>；空值回落环境变量。"""
+    v = _section("android").get(key)
+    if isinstance(v, str) and v.strip():
+        return v
+    env_map = {
+        "sdk_root": "ANDROID_HOME",
+        "ndk_root": "ANDROID_NDK_ROOT",
+        "java_home": "JAVA_HOME",
+    }
+    default_env = env_map.get(key, "")
+    val = os.environ.get(default_env, "")
+    if not val and key == "sdk_root":
+        val = os.environ.get("ANDROID_SDK_ROOT", "")
+    return val
+
+
+def var(key: str, default: str = "") -> str:
+    """取 vars.<key>（任意自定义变量）。"""
+    v = _section("vars").get(key)
+    return v if isinstance(v, str) and v else default
+
+
+def preferred_shell() -> str:
+    """本仓脚本应优先使用的 shell 名：powershell / pwsh / bash。"""
+    return str(load().get("shell") or "powershell")
+
+
+def shell_path() -> str:
+    """preferred_shell() 对应的可执行文件路径。"""
+    name = preferred_shell()
+    return tool(name) if name in _section("tools") else (shutil.which(name) or name)
+
+
+# ---------------------------------------------------------------------------
+# 环境变量合成
+# ---------------------------------------------------------------------------
+
+def overlay_env(base: dict | None = None) -> dict:
+    """在原环境上叠加配置：env 段 + SDK/Android 的已知变量。
+
+    值为 null 的键从结果中删除（不是设成字符串 "None"）。
+    返回新 dict，不修改入参。
+    """
+    env = dict(os.environ if base is None else base)
+
+    for k, v in (_section("env") or {}).items():
+        if k.startswith("_"):
+            continue
+        if v is None:
+            env.pop(k, None)
+        else:
+            env[k] = str(v)
+
+    # 只回填**环境里没有**的标准变量，不覆盖用户已经设好的值：
+    # sdk 段是登记区，不是权威来源。硬覆盖会把正确的系统配置冲掉。
+    if sdk("windows_sdk_root") and not env.get("WindowsSdkDir"):
+        env["WindowsSdkDir"] = sdk("windows_sdk_root")
+    if android("sdk_root"):
+        env.setdefault("ANDROID_SDK_ROOT", android("sdk_root"))
+        if not env.get("ANDROID_HOME"):
+            env["ANDROID_HOME"] = android("sdk_root")
+    if android("ndk_root") and not env.get("ANDROID_NDK_ROOT"):
+        env["ANDROID_NDK_ROOT"] = android("ndk_root")
+    if android("java_home") and not env.get("JAVA_HOME"):
+        env["JAVA_HOME"] = android("java_home")
+
+    return env
+
+
+# ---------------------------------------------------------------------------
+# 自检（供 tools/run.py check-toolchain 使用）
+# ---------------------------------------------------------------------------
+
+def probe(name: str, timeout_s: float = 10.0) -> tuple[bool, str]:
+    """探测工具是否可执行，返回 (ok, 描述)。"""
+    path = tool(name)
+    if not path:
+        return False, "未配置且不在 PATH"
+    if not (shutil.which(path) or Path(path).exists()):
+        return False, f"不存在: {path}"
+    try:
+        r = subprocess.run([path, *tool_args(name), "--version"],
+                           capture_output=True, text=True, timeout=timeout_s,
+                           encoding="utf-8", errors="replace")
+        first = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
+        return True, (first[0][:90] if first else "(无版本输出)")
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"无法执行: {type(e).__name__} {e}"
+
+
+def main() -> int:
+    """CLI：打印解析结果，便于人工核对与 CI 记录。
+
+    --probe   逐个执行 `--version` 探测可用性；缺失只警告不失败
+              （新设备部署时用，看清哪些工具还没装）
+    """
+    argv = sys.argv[1:]
+    do_probe = "--probe" in argv or "--check" in argv
+
+    cfg = load()
+    if not cfg:
+        print(f"[toolchain] 未找到或无法解析 {CONFIG_PATH}")
+        return 1
+    local = _read_json(LOCAL_PATH)
+    print(f"[toolchain] 模板: {CONFIG_PATH}")
+    if local:
+        print(f"[toolchain] 本机覆盖: {LOCAL_PATH}")
+    else:
+        print(f"[toolchain] 本机覆盖: (无) —— 如需改路径，"
+              f"新建 {LOCAL_PATH.name}，只写要覆盖的键")
+    print(f"  shell      : {preferred_shell()} -> {shell_path()}")
+
+    # 标出哪些值来自本机覆盖，避免「我改了模板怎么没生效」的困惑
+    local_tools = (local.get("tools") or {}) if isinstance(local, dict) else {}
+    local_sdk = (local.get("sdk") or {}) if isinstance(local, dict) else {}
+
+    print("  tools:")
+    missing = []
+    for name in sorted(_section("tools")):
+        path = tool(name)
+        src = " [local]" if name in local_tools else ""
+        if do_probe:
+            ok, desc = probe(name)
+            mark = "OK  " if ok else "WARN"
+            if not ok:
+                missing.append(name)
+            print(f"    {mark} {name:<12} {desc}{src}")
+        else:
+            print(f"         {name:<12} {path}{src}")
+    print(f"  windows sdk: {sdk('windows_sdk_root') or '(未配置)'}")
+    print(f"  android sdk: {android('sdk_root') or '(未配置)'}")
+
+    sdks = list_sdks()
+    if sdks:
+        print(f"  registered sdks ({len(sdks)})  —— 仅登记，不自动进编译路径:")
+        missing_sdk = []
+        for k in sorted(sdks):
+            p = Path(sdks[k])
+            exists = p.exists()
+            if not exists:
+                missing_sdk.append(k)
+            src = " [local]" if k in local_sdk else ""
+            print(f"    {'    ' if exists else 'MISS'} {k:<18} {sdks[k]}{src}")
+        if missing_sdk:
+            print(f"    （{len(missing_sdk)} 个路径在当前机器上不存在，"
+                  "在 toolchain.local.json 里改）")
+
+    if do_probe and missing:
+        print(f"\n[toolchain] {len(missing)} 个工具暂不可用：{', '.join(missing)}")
+        print(f"  在本机覆盖文件 {LOCAL_PATH.name} 的 tools 段补上路径后重跑。")
+        print("  缺失不算失败（多数工具只在特定任务里用到）。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

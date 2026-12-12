@@ -1,6 +1,7 @@
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
 #include "legacy/jdsp/jdsp_header.h"
+#include "legacy/jdsp/Effects/aura_eel_ram.h"
 
 #include <algorithm>
 #include <climits>
@@ -10,7 +11,14 @@
 #include <fstream>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <type_traits>
 #include <vector>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 extern "C" void VTInit(VacuumTube* tube, double fs);
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
@@ -29,6 +37,31 @@ extern "C" void sf_reverb_process(sf_reverb_state_st* reverb, float inputL,
                                   float inputR, float* outputL, float* outputR);
 
 namespace {
+/* PLT-02: stereoEnhancement.subband is cast to WarpedPFB* (pointer
+ * fields, 8-byte alignment). The struct used to align to 4 and sit
+ * at offset 4 mod 8 inside JamesDSPLib — every PFB pointer access
+ * was misaligned UB. */
+static_assert(alignof(stereoEnhancement) >= alignof(void*),
+              "stereoEnhancement must align for WarpedPFB pointer fields");
+static_assert(offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0,
+              "sterEnh must sit at a pointer-aligned offset");
+/* ENG-08: fields written by the RT thread and read from control/UI
+ * threads (auradsp_channel_peaks) must be atomic — plain fields are
+ * a formal data race (TSan) even when x86 hides it. */
+static_assert(std::is_same_v<decltype(auradsp_handle_s::gate_active),
+                             std::atomic<bool>>,
+              "gate_active must be atomic");
+static_assert(std::is_same_v<decltype(auradsp_handle_s::last_block_ch),
+                             std::atomic<int>>,
+              "last_block_ch must be atomic");
+static_assert(std::is_same_v<decltype(auradsp_handle_s::ch_out_peak),
+                             std::atomic<float>[AURADSP_CH_MAX]>,
+              "ch_out_peak must be atomic");
+/* ENG-09: slider register pointers are published by the control
+ * thread (code load) and dereferenced only on the RT thread. */
+static_assert(std::is_same_v<decltype(auradsp_handle_s::lp_slider_ptr),
+                             std::atomic<float*>[64]>,
+              "lp_slider_ptr must be atomic");
 int failures = 0;
 
 void Check(bool condition, const char* message) {
@@ -261,11 +294,302 @@ int RunTubeDcBoundary() {
     return failures;
 }
 
+int RunVizFftBoundary() {
+    /* ENG-05: viz.fftSize=8192 is a legal value, but compute_bands
+     * capped nmag at 2048 bins (fs/4 at 48k), so every band above
+     * 12 kHz read exactly zero. A 16 kHz tone must light band 30. */
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create viz fft engine");
+    if (!h) return failures;
+    int32_t fft_size = 8192;
+    Check(auradsp_set_param(h, "viz.fftSize", &fft_size, 4) == AURADSP_OK,
+          "viz.fftSize=8192 accepted before first frame");
+    float in[512 * 2];
+    float out[512 * 2];
+    const double pi = std::acos(-1.0);
+    for (int block = 0; block < 40; ++block) {
+        for (int i = 0; i < 512; ++i) {
+            const float s = (float)(0.5 * std::sin(
+                2.0 * pi * 16000.0 * (block * 512 + i) / 48000.0));
+            in[i * 2] = s;
+            in[i * 2 + 1] = s;
+        }
+        auradsp_process(h, in, out, 512);
+    }
+    auradsp_viz_frame frames[64];
+    const uint32_t got = auradsp_viz_read(h, frames, 64);
+    Check(got > 0, "viz frames produced at fftSize=8192");
+    if (got > 0) {
+        const auradsp_viz_frame& f = frames[got - 1];
+        float top = 0.0f;
+        for (int b = 29; b < AURADSP_VIZ_BANDS; ++b)
+            top = (std::max)(top, f.eq_in_spectrum[b]);
+        Check(top > 0.1f,
+              "16kHz tone must appear in top bands at fftSize=8192");
+    }
+    auradsp_destroy(h);
+    return failures;
+}
+
+
+int RunAudioFileBoundary() {
+    /* ENG-04: MP3 decode must stay bounded (frame cap enforced during
+     * streaming decode) while ordinary files still decode to stereo.
+     * Fixture: 0.1 s 440 Hz mono sine, 8 kHz, generated with ffmpeg
+     * (-write_xing 0 -id3v2_version 0), embedded verbatim. */
+    static const unsigned char kMp3[] = {
+255,227,24,196,0,13,8,6,226,89,65,0,2,146,52,37,224,127,192,24,
+62,15,131,225,240,64,16,4,1,12,31,231,193,243,232,28,8,6,50,239,
+212,8,28,156,255,255,19,130,26,129,48,254,39,4,29,80,12,63,147,4,
+56,12,255,12,116,170,129,129,134,24,0,1,255,227,24,196,6,14,128,246,
+172,241,148,40,0,145,120,154,49,255,46,147,38,68,215,248,203,19,32,20,
+208,49,52,208,0,173,13,9,76,13,33,209,222,17,2,135,76,99,127,248,
+136,116,58,96,240,120,167,127,149,17,5,65,81,17,239,252,21,229,123,124,
+148,203,102,165,255,227,24,196,7,14,121,10,160,1,153,64,0,63,255,244,
+246,247,27,150,199,159,88,175,255,252,251,254,112,244,193,23,208,128,51,32,
+144,112,58,255,246,14,12,132,160,18,19,131,162,214,79,255,194,84,39,163,
+89,44,85,159,243,165,103,87,76,65,77,69,51,46,49,48,255,227,24,196,
+8,0,0,3,72,1,192,0,0,48,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,85,
+85,85,85,85,85,85,85,85,    };
+#if defined(_WIN32)
+    const long pid = (long)_getpid();
+#else
+    const long pid = (long)getpid();
+#endif
+    const std::string path =
+        "decode_fixture_" + std::to_string(pid) + ".mp3";
+    {
+        std::ofstream f(path, std::ios::binary);
+        f.write((const char*)kMp3, sizeof(kMp3));
+    }
+    int rate = 0;
+    uint64_t frames = 0;
+    float* pcm = auradsp_decode_audio_file(path.c_str(), &rate, &frames);
+    Check(pcm != nullptr, "embedded MP3 fixture decodes");
+    Check(rate == 8000, "MP3 sample rate reported");
+    Check(frames > 400 && frames < 4000, "MP3 frame count sane");
+    if (pcm) {
+        bool finite = true;
+        for (uint64_t i = 0; i < frames * 2; ++i)
+            finite = finite && std::isfinite(pcm[i]) &&
+                     pcm[i] >= -1.0f && pcm[i] <= 1.0f;
+        Check(finite, "MP3 output stereo, finite, clamped");
+        /* Mono source must be duplicated into both channels. */
+        bool duplicated = true;
+        for (uint64_t i = 0; i < frames; ++i)
+            duplicated = duplicated && pcm[i * 2] == pcm[i * 2 + 1];
+        Check(duplicated, "mono MP3 duplicated to stereo");
+        auradsp_free_audio_buffer(pcm);
+    }
+    std::remove(path.c_str());
+    /* Garbage input is rejected, not decoded unbounded. */
+    const std::string bad_path =
+        "decode_garbage_" + std::to_string(pid) + ".mp3";
+    {
+        std::ofstream f(bad_path, std::ios::binary);
+        for (int i = 0; i < 4096; ++i) f.put((char)(i * 37 + 11));
+    }
+    rate = 0;
+    frames = 0;
+    float* bad = auradsp_decode_audio_file(bad_path.c_str(), &rate, &frames);
+    Check(bad == nullptr, "garbage MP3 rejected");
+    if (bad) auradsp_free_audio_buffer(bad);
+    std::remove(bad_path.c_str());
+
+    /* ENG-14: a >2 GiB file must be measured with a 64-bit size. On
+     * Windows `long` is 32-bit, so ftell overflowed negative and the
+     * IR loader reported "file too small" for a huge file (and the
+     * gate.maxFileMb ceiling of 4096 was unreachable). Sparse file:
+     * no real disk blocks. With a 1 MiB gate the correct verdict is
+     * "too large", never "too small". */
+    const std::string big_path =
+        "decode_big_" + std::to_string(pid) + ".wav";
+    {
+        std::ofstream f(big_path, std::ios::binary);
+        f.seekp((std::streamoff)2684354560LL); /* 2.5 GiB */
+        f.put(0);
+    }
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create big-file engine");
+    if (h) {
+        float gate_mb = 1.0f;
+        auradsp_set_param(h, "gate.maxFileMb", &gate_mb, 4);
+        const auradsp_status st = auradsp_set_param(
+            h, "convolver.ir.path", big_path.c_str(),
+            (uint32_t)big_path.size());
+        Check(st == AURADSP_E_PARAM, "oversized IR rejected");
+        const char* err = auradsp_last_error(h);
+        Check(err && std::strstr(err, "too large") != nullptr,
+              ">2GiB IR must report too large, not too small");
+        auradsp_destroy(h);
+    }
+    std::remove(big_path.c_str());
+    return failures;
+}
+
+int RunChannelGuardBoundary() {
+    /* ENG-16: internal MC entry points must not shift by an unclamped
+     * channel count ((1u << ch) is UB for ch >= 32) nor clamp the row
+     * stride. Callers guarantee ch in {2,4,6,8} today; this pins the
+     * defense so widening the contract cannot silently UB. Run under
+     * UBSan this aborted before the fix. */
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.filter_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.shelf_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.tube_channels.store(0xFF, std::memory_order_relaxed);
+    h->p.tube_enable.store(1, std::memory_order_relaxed);
+    constexpr int kCh = 40;
+    float io[4 * kCh];
+    for (float& v : io) v = 0.25f;
+    filter_process_mc(h.get(), io, 4, kCh);
+    shelf_process_mc(h.get(), io, 4, kCh);
+    tube_process_mc(h.get(), io, 4, kCh);
+    bool tail_untouched = true;
+    for (int i = 0; i < 4; ++i)
+        for (int c = 8; c < kCh; ++c)
+            tail_untouched = tail_untouched && io[i * kCh + c] == 0.25f;
+    Check(tail_untouched,
+          "channels beyond the mask width must be left untouched");
+    return failures;
+}
+
+int RunLatencyRateBoundary() {
+    /* ENG-11: discrete + binaural fold consumes comp in the stereo
+     * chain at the work rate (jdsp.fs), so compute_latency must not
+     * price comp frames at the device rate. At 96k device / 48k work
+     * the folded figure is ~2x the discrete-MC figure. */
+    auto make = [](bool binaural) {
+        auto h = std::make_unique<auradsp_handle_s>();
+        h->sample_rate = 96000.0f;
+        h->jdsp.fs = 48000.0f;
+        h->pending_mode.store(1, std::memory_order_relaxed);
+        h->pending_channels.store(6, std::memory_order_relaxed);
+        h->p.comp_enable.store(1, std::memory_order_relaxed);
+        h->p.spatial_enable.store(1, std::memory_order_relaxed);
+        h->p.spatial_binaural.store(binaural ? 1 : 0,
+                                    std::memory_order_relaxed);
+        h->max_block = 512;
+        double ms = 0.0;
+        compute_latency(h.get(), &ms);
+        return ms;
+    };
+    const double discrete = make(false);
+    const double folded = make(true);
+    /* Spatial nominal 1 ms is common to both; comp dominates. */
+    Check(folded > discrete * 1.5,
+          "binaural fold must price comp latency at the work rate");
+    return failures;
+}
+
+int RunProbeBoundary() {
+    /* ENG-15: fractional sample rates (device clocks rarely report
+     * exact integers through every stack) must round into the create
+     * domain instead of failing with -2; rates above the engine's
+     * 192 kHz ceiling are an explicit -2, not a silent clamp to a
+     * rate the measurement would then misreport. */
+    uint32_t samples = 0;
+    const int rc = auradsp_probe_component_current(
+        "haas", 12.0, 44100.5, &samples);
+    Check(rc == 0, "fractional sample rate probe must succeed");
+    Check(samples > 400 && samples < 700,
+          "haas 12ms at 44.1k measures ~529 samples");
+    uint32_t again = 0;
+    const int rc2 = auradsp_probe_component_current(
+        "haas", 12.0, 44100.5, &again);
+    Check(rc2 == 0 && again == samples,
+          "probe result repeatable (no cross-pass state residue)");
+    uint32_t dummy = 0;
+    Check(auradsp_probe_component_current("haas", 12.0, 384000.0,
+                                          &dummy) == -2,
+          "above-ceiling sample rate is an explicit -2");
+    return failures;
+}
+
+int RunEelRamBoundary() {
+    /* PLT-08: POSIX clear used to memset the full 64 MB, physically
+     * committing every page and defeating the lazy-commit design.
+     * After touching one page and clearing, resident growth must stay
+     * far below 64 MB, and cleared memory must read back as zero. */
+    float* ram = (float*)aura_eel_ram_alloc();
+    Check(ram != nullptr, "eel ram alloc");
+    if (!ram) return failures;
+    ram[0] = 1.0f;
+    ram[1000] = 2.0f;
+#if defined(__linux__)
+    auto resident_kb = []() -> long {
+        std::ifstream f("/proc/self/statm");
+        long total = 0, resident = 0;
+        if (f >> total >> resident) return resident * 4; /* 4K pages */
+        return -1;
+    };
+    const long before = resident_kb();
+    aura_eel_ram_clear(ram);
+    const long after = resident_kb();
+    if (before >= 0 && after >= 0)
+        Check(after - before < 16 * 1024,
+              "eel ram clear must not commit the full 64MB");
+#else
+    aura_eel_ram_clear(ram);
+#endif
+    Check(ram[0] == 0.0f && ram[1000] == 0.0f,
+          "eel ram clear zeroes touched pages");
+    ram[0] = 3.0f;
+    Check(ram[0] == 3.0f, "eel ram writable after clear");
+    aura_eel_ram_free(ram);
+    return failures;
+}
+
+int RunLiveProgSliderBoundary() {
+    /* ENG-09: slider values publish through atomics + generation and
+     * are written into VM registers on the RT thread at block start.
+     * Behavior pin: gain follows slider1 across param changes. */
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create slider engine");
+    if (!h) return failures;
+    const char* code =
+        "@init\n@slider\n@sample\nspl0 *= slider1; spl1 *= slider1;\n";
+    Check(auradsp_set_param(h, "liveprog.code", code,
+                            (uint32_t)std::strlen(code)) == AURADSP_OK,
+          "load slider script");
+    int32_t one = 1;
+    auradsp_set_param(h, "liveprog.enable", &one, 4);
+    auto run_peak = [&](float slider) {
+        auradsp_set_param(h, "liveprog.param1", &slider, 4);
+        float in[512 * 2], out[512 * 2];
+        for (int i = 0; i < 512 * 2; ++i) in[i] = 0.25f;
+        float peak = 0.0f;
+        for (int b = 0; b < 8; ++b) {
+            auradsp_process(h, in, out, 512);
+            for (float v : out) peak = (std::max)(peak, std::fabs(v));
+        }
+        return peak;
+    };
+    const float half = run_peak(0.5f);
+    const float quarter = run_peak(0.25f);
+    Check(half > 0.01f, "slider1=0.5 produces output");
+    Check(quarter > 0.001f && quarter < half * 0.75f,
+          "slider1 change reaches the VM on a following block");
+    auradsp_destroy(h);
+    return failures;
+}
+
 int RunSpatialBoundary() {
     const float front = spatial_itd_samples(179.999f, 48000.0f);
     const float rear = spatial_itd_samples(-179.999f, 48000.0f);
     Check(std::fabs(front - rear) < 0.05f,
           "ITD must remain continuous across the +/-180 degree wrap");
+    /* ENG-02: far-ear cutoff must use degree units end to end. At 30
+     * degrees it is still ~6500 Hz; the old radian denominator saturated
+     * it at 2500 Hz for anything beyond ~1.92 degrees. */
+    Check(std::fabs(spatial_far_ear_fc(0.0f) - 8000.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(30.0f) - 6500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(-30.0f) - 6500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(110.0f) - 2500.0f) < 1.0f &&
+          std::fabs(spatial_far_ear_fc(150.0f) - 2500.0f) < 1.0f,
+          "far-ear lowpass cutoff must reach 2500Hz only at 110 degrees");
     Check(spatial_itd_samples(180.0f, 48000.0f) < 0.05f &&
           std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
                     spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,
@@ -783,10 +1107,28 @@ bool write_float_wav(const char* path, int sample_rate, int frames) {
 }
 
 void test_convolver_alloc_failure() {
-    const char* ir48 = "conv_alloc_ir48.wav";
-    const char* ir44 = "conv_alloc_ir44.wav";
-    Check(write_float_wav(ir48, 48000, 128), "write 48k IR fixture");
-    Check(write_float_wav(ir44, 44100, 128), "write 44.1k IR fixture");
+    /* PLT-07: fixture names carry the pid so parallel ctest runs (or a
+     * stale file from a crashed run) cannot collide in the CWD. */
+#if defined(_WIN32)
+    const long pid = (long)_getpid();
+#else
+    const long pid = (long)getpid();
+#endif
+    const std::string ir48_name =
+        "conv_alloc_ir48_" + std::to_string(pid) + ".wav";
+    const std::string ir44_name =
+        "conv_alloc_ir44_" + std::to_string(pid) + ".wav";
+    const char* ir48 = ir48_name.c_str();
+    const char* ir44 = ir44_name.c_str();
+    const bool wrote48 = write_float_wav(ir48, 48000, 128);
+    const bool wrote44 = write_float_wav(ir44, 44100, 128);
+    Check(wrote48, "write 48k IR fixture");
+    Check(wrote44, "write 44.1k IR fixture");
+    if (!wrote48 || !wrote44) {
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
 
     auto set_i = [](auradsp_handle h, const char* id, int v) {
         return auradsp_set_param(h, id, &v, 4);
@@ -826,12 +1168,26 @@ void test_convolver_alloc_failure() {
     /* Reference: fresh engine, IR loaded, fixed impulse sequence. */
     auradsp_handle ref = load_and_enable(ir48);
     Check(ref != nullptr, "create reference engine");
-    Check(get_i(ref, "convolver.ready") == 1, "reference IR ready");
+    /* PLT-07: bail out cleanly instead of dereferencing a null handle /
+     * empty ref_out and masking the real failure with a crash. */
+    if (!ref) {
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
+    const bool ref_ready = get_i(ref, "convolver.ready") == 1;
+    Check(ref_ready, "reference IR ready");
     Check(get_i(ref, "convolver.ir.frames") == 128, "reference IR frames");
+    if (!ref_ready) {
+        auradsp_destroy(ref);
+        std::remove(ir48);
+        std::remove(ir44);
+        return;
+    }
     std::vector<float> ref_out;
-    if (ref) run_sequence(ref, ref_out);
+    run_sequence(ref, ref_out);
     double tail = 0.0;
-    for (size_t i = 2; i < (size_t)kBlock * 2; ++i)
+    for (size_t i = 2; i < ref_out.size() && i < (size_t)kBlock * 2; ++i)
         tail += (double)ref_out[i] * ref_out[i];
     Check(tail > 1e-4, "convolver tail present (IR echo audible)");
 
@@ -941,12 +1297,18 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) failures += RunSpatialBoundary();
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) test_compressor();
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
-    else failures += RunLiveProgBoundary();
+    else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
+    else {
+        /* PLT-06: unknown mode must fail loudly, not silently run the
+         * default case (a typo'd CTest mode name used to pass green). */
+        std::fprintf(stderr, "unknown mode: %s\n", mode);
+        return 2;
+    }
     if (failures != 0) return 1;
     std::puts("dsp boundary safety: all checks passed");
     return 0;

@@ -9,7 +9,7 @@
  *   2) 接线对不对：同一个 tag 只登记一份计数器，reset 能归零。
  *   3) 端到端对不对：日志文件里真的能按 tag 捞到行——这是排障时唯一的行为。
  *
- * 第 3 条必须用唯一 tag（带时间戳后缀），否则历史运行的行会被算进来。
+ * 第 3 条用唯一 tag + 唯一日志角色文件（TST2-51），与共享日志隔离。
  */
 import 'dart:convert';
 import 'dart:io';
@@ -19,22 +19,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/error_sink.dart';
 import 'package:auradsp_app/engine/debug_log.dart';
 
-/// 等一次 flush 窗口（dbgLog 的 flush 间隔是 200ms），再补一条日志触发落盘。
-///
-/// 不能只 sleep：flush 只在「距上次 flush >= 200ms 的下一次写入」时发生，
-/// 没有后续写入时缓冲区里的尾巴会一直留着。
-Future<void> _pumpLog() async {
-  await Future<void>.delayed(const Duration(milliseconds: 260));
-  dbgLog('d4b-flush');
-}
+/// TST2-51：本文件用唯一日志角色隔离——debugLogUseRole 在首次
+/// dbgLog 前声明，日志落到 `auradsp_debug_<role>.log`，不再写
+/// 共享 TEMP 的 auradsp_debug.log（并行/历史行串扰、读全量大文件）。
+/// 生产无路径注入接缝，角色是既有公开入口。
+final String _logRole =
+    'tst51-$pid-${DateTime.now().microsecondsSinceEpoch}';
 
 String _logPath() {
   final tmp = Platform.environment['TEMP'] ?? Directory.systemTemp.path;
-  return '$tmp${Platform.pathSeparator}auradsp_debug.log';
+  return '$tmp${Platform.pathSeparator}auradsp_debug_$_logRole.log';
 }
 
-/// 读日志行。**必须容错解码**：这个文件是多个进程追加写的，历史内容里
-/// 混着引擎侧写入的非 UTF-8 字节，严格解码会直接抛 FileSystemException。
+/// 读日志行。**必须容错解码**：历史内容里可能混着非 UTF-8 字节，
+/// 严格解码会直接抛 FileSystemException。
 List<String> _readLogLines() {
   final f = File(_logPath());
   if (!f.existsSync()) return const <String>[];
@@ -46,7 +44,38 @@ int _countTag(String tag) {
   return _readLogLines().where((l) => l.contains(needle)).length;
 }
 
+/// 条件轮询等日志落盘到期望行数（TST2-51：旧版固定 sleep 260ms）。
+///
+/// dbgLog 的 flush 只在「距上次 flush >= 200ms 的下一次写入」时
+/// 发生，没有后续写入尾巴会一直留在缓冲——故轮询中持续补一条
+/// flush 探针日志驱动落盘，直到计数到达期望；超时 fail 判红
+/// 并报实际计数。
+Future<void> _untilLogCount(
+  int Function() count,
+  int expected,
+  String what,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (true) {
+    final actual = count();
+    if (actual == expected) return;
+    if (actual > expected || DateTime.now().isAfter(deadline)) {
+      fail('日志行数未收敛：$what 期望 $expected，实际 $actual');
+    }
+    dbgLog('d4b-flush-probe');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
 void main() {
+  // 必须在任何 dbgLog/swallow 之前声明角色，文件打开后改角色无效。
+  debugLogUseRole(_logRole);
+  tearDownAll(() {
+    try {
+      File(_logPath()).deleteSync();
+    } catch (_) {}
+  });
+
   group('ThrottledLog 策略', () {
     test('前 head 次全记，之后按 every 采样', () {
       final log = ThrottledLog('t', head: 20, every: 500);
@@ -115,7 +144,7 @@ void main() {
       for (var i = 0; i < 600; i++) {
         swallowThrottled(StateError('flood $i'), StackTrace.current, tag);
       }
-      await _pumpLog();
+      await _untilLogCount(() => _countTag(tag), 21, 'tag=$tag');
 
       expect(_countTag(tag), 21,
           reason: '前 20 次 + 第 500 次，共 21 行；多记会绑架泵线程，'
@@ -138,7 +167,8 @@ void main() {
         swallowThrottled(StateError('a'), StackTrace.current, t1);
         swallowThrottled(StateError('b'), StackTrace.current, t2);
       }
-      await _pumpLog();
+      await _untilLogCount(() => _countTag(t1), 20, 'tag=$t1');
+      await _untilLogCount(() => _countTag(t2), 20, 'tag=$t2');
       expect(_countTag(t1), 20, reason: 'head=20 且未到 500，故 20 行');
       expect(_countTag(t2), 20);
     });
@@ -148,7 +178,11 @@ void main() {
       for (var i = 0; i < 5; i++) {
         swallow(StateError('$marker $i'), StackTrace.current);
       }
-      await _pumpLog();
+      await _untilLogCount(
+        () => _readLogLines().where((l) => l.contains(marker)).length,
+        5,
+        'marker=$marker',
+      );
       final n = _readLogLines().where((l) => l.contains(marker)).length;
       expect(n, 5);
     });

@@ -65,7 +65,11 @@ void filter_process(auradsp_handle h, float* io, int frames) {
 void filter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
     const uint32_t mask = (uint32_t)h->p.filter_channels.load(std::memory_order_relaxed);
-    if ((mask & ((1u << ch) - 1u)) == 0) return;
+    /* ENG-16: clamp before shifting; (1u << ch) is UB for ch >= 32.
+     * Channels past the mask width have no mask bit and stay untouched
+     * (row stride remains the caller's ch). */
+    const int mask_ch = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    if ((mask & ((1u << mask_ch) - 1u)) == 0) return;
 
     const BiquadCoefficients coefficients = h->filter.coefficients.snapshot();
     const double b0 = coefficients.b0;

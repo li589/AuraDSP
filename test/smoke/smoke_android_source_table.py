@@ -26,7 +26,7 @@ ANDROID_CMAKE = os.path.join(ROOT, "core", "android", "engine", "CMakeLists.txt"
 CORE_SOURCES = os.path.join(ENGINE, "core_sources.cmake")
 CORE_CMAKE = os.path.join(ENGINE, "cmake", "auradsp_engine_core.cmake")
 
-sys.path.insert(0, os.path.join(ROOT, "tools", "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "gates"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_engine_map  # noqa: E402
 import smoke_linux_source_table as linux_gate  # noqa: E402

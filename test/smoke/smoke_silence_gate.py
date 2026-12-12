@@ -24,9 +24,14 @@ import subprocess
 import sys
 import time
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENGINE = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
-                      'auradsp_engine.dll')
+ENGINE = EA.resolve_engine_lib()
 GATE_TEST = os.path.join(ROOT, 'core', 'desktop', 'windows-drivers', 'out',
                          'Release', 'silence_gate_test.exe')
 
@@ -44,13 +49,13 @@ def check(name, cond, detail=''):
 
 # --- VizFrame 单一来源（§7-1 ABI 镜像门禁）---
 _VIZ_ROOT = os.path.dirname(os.path.abspath(__file__))
-while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'bin', 'viz_frame.py')):
+while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'lib', 'viz_frame.py')):
     _VIZ_PARENT = os.path.dirname(_VIZ_ROOT)
     if _VIZ_PARENT == _VIZ_ROOT:
-        raise ImportError('未找到 tools/bin/viz_frame.py（VizFrame 的唯一定义处）')
+        raise ImportError('未找到 tools/lib/viz_frame.py（VizFrame 的唯一定义处）')
     _VIZ_ROOT = _VIZ_PARENT
-if os.path.join(_VIZ_ROOT, 'tools', 'bin') not in sys.path:
-    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'bin'))
+if os.path.join(_VIZ_ROOT, 'tools', 'lib') not in sys.path:
+    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'lib'))
 from viz_frame import VizFrame  # noqa: E402
 
 
@@ -59,7 +64,7 @@ def run_bridge_state_machine():
         check('bridge_state_machine_exe_present', False, GATE_TEST)
         return
     p = subprocess.run([GATE_TEST], capture_output=True, text=True,
-                       encoding='utf-8', errors='replace')
+                       encoding='utf-8', errors='replace', timeout=600)
     out = (p.stdout or '') + (p.stderr or '')
     print(out.strip())
     check('bridge_state_machine_all_pass', p.returncode == 0,

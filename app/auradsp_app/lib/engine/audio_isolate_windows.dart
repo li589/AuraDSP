@@ -29,7 +29,7 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
       : _fifo = Float32List(
             _capFrames * (_capture.mix.channels > 0 ? _capture.mix.channels : 2)),
         _lastBlock = Float32List(
-            4096 * (_capture.mix.channels > 0 ? _capture.mix.channels : 2));
+            8192 * (_capture.mix.channels > 0 ? _capture.mix.channels : 2)); // APP1-63 与 maxBlockFrames 上限对齐
 
   final WasapiCapture _capture;
   bool _failed = false;
@@ -130,10 +130,11 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
       }
       _zeroFrom(out, produce, frames);
       final consumed = _frac + produce * ratio;
-      final drop = consumed.floor();
+      final (drop, frac) =
+          captureResampleDrop(consumed: consumed, inFifo: _n); // APP1-62
       _r = (_r + drop) % _capFrames;
       _n -= drop;
-      _frac = consumed - drop;
+      _frac = frac;
       _lastBlockFrames = produce;
       _lastBlockDeviceRate = deviceRate;
     }
@@ -193,10 +194,11 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
         }
       }
       final consumed = _frac + produce * ratio;
-      final drop = consumed.floor();
+      final (drop, frac) =
+          captureResampleDrop(consumed: consumed, inFifo: _n); // APP1-62
       _r = (_r + drop) % _capFrames;
       _n -= drop;
-      _frac = consumed - drop;
+      _frac = frac;
       if (produce < frames) {
         out.fillRange(produce * ch, frames * ch, 0.0);
       }
@@ -249,6 +251,7 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
   void dispose() {
     try {
       _capture.stop();
+      _capture.dispose(); // APP1-75
     } catch (e, st) {
       swallow(e, st);
     }

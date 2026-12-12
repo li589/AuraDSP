@@ -21,7 +21,9 @@ class StaticGridPainter extends CustomPainter {
   final VisualizerStyle style;
   final VisualizerPalette palette;
 
-  final Paint _gridPaint = Paint()..strokeWidth = 1;
+  final Paint _gridPaint = Paint()
+    ..strokeWidth = 1
+    ..style = PaintingStyle.stroke; // APP2-103 同心圈须描边
   final Paint _axisPaint = Paint()..strokeWidth = 1;
 
   /// 逐点缓冲跨帧复用（静态层只在参数变化时重绘，这里仅避免每次重绘分配）。

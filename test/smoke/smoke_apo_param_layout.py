@@ -34,7 +34,7 @@ def read(p):
 
 def check_compressor_law_ids_declared():
     """Remove each appended id in a temp source and require the real parser to reject it."""
-    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    generator_path = os.path.join(ROOT, 'tools', 'gen', 'gen_apo_param_layout.py')
     spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
     generator = importlib.util.module_from_spec(spec)
     old_dont_write_bytecode = sys.dont_write_bytecode
@@ -75,7 +75,7 @@ def check_file_effect_enable_ids_declared():
     追加，生成器从不断言其声明存在/类型——删/改名/改类型后
     --check 与 smoke 仍全绿（幽灵槽）。与 COMPRESSOR_LAW_IDS
     同口径：删声明或改类型都必须让生成器抛错且消息含 pid。"""
-    generator_path = os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py')
+    generator_path = os.path.join(ROOT, 'tools', 'gen', 'gen_apo_param_layout.py')
     spec = importlib.util.spec_from_file_location('gen_apo_param_layout', generator_path)
     generator = importlib.util.module_from_spec(spec)
     old_dont_write_bytecode = sys.dont_write_bytecode
@@ -182,7 +182,7 @@ def check_apply_priority_plan(c_h, dart):
 def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
-        [sys.executable, os.path.join(ROOT, 'tools', 'gen_apo_param_layout.py'), '--check'],
+        [sys.executable, os.path.join(ROOT, 'tools', 'gen', 'gen_apo_param_layout.py'), '--check'],
         capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace")
     check(r.returncode == 0, 'gen_apo_param_layout --check 无漂移')
     for line in r.stdout.splitlines():

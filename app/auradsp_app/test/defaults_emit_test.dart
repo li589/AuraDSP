@@ -102,6 +102,49 @@ void main() {
         'files': files,
       }),
     );
-    expect(File('${dir.path}${sep}config.default.json').existsSync(), isTrue);
+
+    // 生成模式自检（TST2-28）：三件套缺件/版本为空/清单与落盘
+    // 不符必须在此判红，不能等用户机或打包侧只验 manifest 存在。
+    expect(version, isNotEmpty,
+        reason: 'pubspec version 解析失败，manifest 不得带空版本出厂');
+    final cfgBack = jsonDecode(
+        File('${dir.path}${sep}config.default.json').readAsStringSync());
+    expect(cfgBack, equals(cfgJson),
+        reason: 'config.default.json 落盘内容与代码默认不一致');
+
+    final assetNames = srcDir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.toLowerCase().endsWith('.json'))
+        .map((f) => f.uri.pathSegments.last)
+        .toSet();
+    expect(assetNames, isNotEmpty, reason: '出厂预设资产目录为空');
+    final emittedNames = dstDir
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.uri.pathSegments.last)
+        .toSet();
+    expect(emittedNames, equals(assetNames),
+        reason: 'presets/ 落盘集合与资产目录不一致');
+    for (final name in assetNames) {
+      expect(File('${dstDir.path}$sep$name').readAsStringSync(),
+          File('${srcDir.path}$sep$name').readAsStringSync(),
+          reason: 'presets/$name 内容与资产不一致');
+    }
+
+    final manifest = jsonDecode(
+        File('${dir.path}${sep}manifest.json').readAsStringSync())
+        as Map<String, dynamic>;
+    expect(manifest['version'], version,
+        reason: 'manifest version 必须等于 pubspec version');
+    expect(manifest['defaultsVersion'], 1);
+    final manifestFiles =
+        (manifest['files'] as List).map((e) => e as String).toSet();
+    final onDisk = <String>{
+      'config.default.json',
+      for (final name in emittedNames) 'presets/$name',
+    };
+    expect(manifestFiles, equals(onDisk),
+        reason: 'manifest files 清单与实际落盘不一致');
   });
 }

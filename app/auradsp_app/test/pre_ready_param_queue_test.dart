@@ -31,7 +31,21 @@ class _IsoSink {
     model.handleMessageForTesting({'evt': 'isoReady', 'port': _port.sendPort});
   }
 
-  Future<void> flush() => Future<void>.delayed(Duration.zero);
+  /// 等到 [cond] 成立（轮询 + 超时判红）。ReceivePort 消息送达
+  /// 没有单次 Duration.zero 的同步保证，固定等一拍既脆又可能在
+  /// 消息未到时误判（TST2-22）。
+  Future<void> waitFor(bool Function() cond, String what) async {
+    final sw = Stopwatch()..start();
+    while (!cond()) {
+      if (sw.elapsed > const Duration(seconds: 5)) {
+        throw StateError('等待超时: $what（已收到 ${sent.length} 条）');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  List<Map<String, dynamic>> paramsFor(String id) =>
+      sent.where((e) => e['cmd'] == 'setParam' && e['id'] == id).toList();
 
   Future<void> close() async {
     await _sub.cancel();
@@ -89,23 +103,16 @@ void main() {
     expect(m.debugPreReadyParamCount, 3);
 
     final sink = _IsoSink(m);
-    await sink.flush();
-
-    final sentIds = sink.sent
-        .where((e) => e['cmd'] == 'setParam')
-        .map((e) => e['id'] as String)
-        .toSet();
-    expect(
-      sentIds,
-      containsAll(<String>[
-        'channels.count',
-        'channels.upmix_fill',
-        'channels.countMode',
-      ]),
-      reason:
-          'autoRestoreSession=false 时 ready 不重放会话，'
-          '这三项必须由启动前队列补发',
-    );
+    await sink.waitFor(
+        () =>
+            sink.paramsFor('channels.count').isNotEmpty &&
+            sink.paramsFor('channels.upmix_fill').isNotEmpty &&
+            sink.paramsFor('channels.countMode').isNotEmpty,
+        'channels 三项补发');
+    // 值与次数都要对：只查 id 集合时补发错值/重复补发不可见。
+    expect(sink.paramsFor('channels.count').map((e) => e['value']), [6]);
+    expect(sink.paramsFor('channels.upmix_fill').map((e) => e['value']), [1]);
+    expect(sink.paramsFor('channels.countMode').map((e) => e['value']), [1]);
     expect(m.debugPreReadyParamCount, 0);
 
     await sink.close();
@@ -135,6 +142,24 @@ void main() {
     }
   });
 
+  test('同 id 多次改动就绪后只补发最终值一次', () async {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+
+    m.setFloat('bass.gain', 1.0);
+    m.setFloat('bass.gain', 3.0);
+    m.setFloat('bass.gain', 5.0);
+    expect(m.debugPreReadyParamCount, 1);
+
+    final sink = _IsoSink(m);
+    await sink.waitFor(
+        () => sink.paramsFor('bass.gain').isNotEmpty, 'bass.gain 补发');
+    expect(sink.paramsFor('bass.gain').map((e) => e['value']), [5.0],
+        reason: '去重后只能补发最终值，旧值不得出现在端口上');
+    expect(m.debugPreReadyParamCount, 0);
+    await sink.close();
+  });
+
   test('isoReady 后暂存的参数真的被补发到端口', () async {
     final m = AppModel(testing: true);
     addTearDown(m.dispose);
@@ -146,16 +171,18 @@ void main() {
     expect(m.debugPreReadyParamCount, 3);
 
     final sink = _IsoSink(m);
-    await sink.flush();
-
-    // 补发必须真的出现在端口上，否则"暂存"只是换个地方丢。
-    final ids = sink.sent
-        .where((e) => e['cmd'] == 'setParam')
-        .map((e) => e['id'])
-        .toSet();
-    expect(ids.contains('bass.gain'), isTrue, reason: 'bass.gain 必须就绪后补发');
-    expect(ids.contains('bass.enable'), isTrue);
-    expect(ids.contains('ddc.enable'), isTrue);
+    await sink.waitFor(
+        () =>
+            sink.paramsFor('bass.gain').isNotEmpty &&
+            sink.paramsFor('bass.enable').isNotEmpty &&
+            sink.paramsFor('ddc.enable').isNotEmpty,
+        '暂存参数补发');
+    // 补发必须真的出现在端口上且值/次数正确，否则"暂存"只是
+    // 换个地方丢，或补发的是旧值/重复值（TST2-22）。
+    expect(sink.paramsFor('bass.gain').map((e) => e['value']), [6.5],
+        reason: 'bass.gain 必须就绪后按最终值恰补发一次');
+    expect(sink.paramsFor('bass.enable').map((e) => e['value']), [1]);
+    expect(sink.paramsFor('ddc.enable').map((e) => e['value']), [0]);
     // 补发后队列清空，避免下次 isoReady 重复发。
     expect(m.debugPreReadyParamCount, 0);
 

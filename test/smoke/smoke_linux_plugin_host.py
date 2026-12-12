@@ -24,6 +24,7 @@ FAIL 并提示构建口味不对（J2 默认产物为 ON 构建）。
 编辑器，独立 X 见证工具（x11_tree_check.c）在 X 树上核验容器
 与插件子窗口；无 DISPLAY 时自启 Xvfb，都没有则整节 SKIP。
 """
+import atexit
 import ctypes
 import json
 import os
@@ -48,6 +49,42 @@ def check(cond, msg):
     print(("  PASS " if cond else "  FAIL ") + msg)
     if not cond:
         FAILS.append(msg)
+
+
+def own_host_pids(name):
+    """本进程的直接子进程中名为 name 的宿主 pid 列表。
+
+    旧口径 pgrep 数全系统同名进程：残留/并行/泄漏的宿主都算本链
+    在位，生命周期回归假绿。引擎在本进程内，隔离宿主必为本进程
+    直接子进程，故按 ppid 过滤（读 /proc，不依赖 pgrep）。"""
+    pids = []
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(os.path.join("/proc", entry, "stat"),
+                      encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+            # comm 在括号内且可含空格/括号：从最后一个 ) 后解析
+            rparen = stat.rfind(")")
+            comm = stat[stat.find("(") + 1:rparen]
+            fields = stat[rparen + 2:].split()
+            ppid = int(fields[1])  # state 之后即 ppid
+            if ppid != os.getpid():
+                continue
+            if comm == name:
+                pids.append(int(entry))
+                continue
+            exe = os.readlink(os.path.join("/proc", entry, "exe"))
+            if os.path.basename(exe) == name:
+                pids.append(int(entry))
+        except (OSError, ValueError, IndexError):
+            continue
+    return pids
 
 
 def read(path):
@@ -191,7 +228,8 @@ def process_peak(lib, H, src, dst, expect=0.4, deadline_s=2.0):
 def run_chain(lib, plug_dir, mode):
     """一条完整的 C ABI 插件链（现行签名）。mode: inproc/remote。
     remote 模式下音频经共享内存环传输，结果按 E15 流水语义在
-    后续回调到达，故连跑数次取末次峰值；inproc 首调即断言。"""
+    后续回调到达，故连跑数次取末次峰值；inproc 首调即断言。
+    早退路径一律 destroy（finally），不泄漏宿主喂后续断言。"""
     lib.auradsp_create.restype = ctypes.c_void_p
     lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
     h = lib.auradsp_create(48000.0, 4096)
@@ -199,6 +237,13 @@ def run_chain(lib, plug_dir, mode):
     if not h:
         return
     H = ctypes.c_void_p(h)
+    try:
+        _run_chain_body(lib, plug_dir, mode, H)
+    finally:
+        lib.auradsp_destroy(H)
+
+
+def _run_chain_body(lib, plug_dir, mode, H):
     # 注意：auradsp_plugin_scan 是三参（h, dirs, deep_scan）。ctypes 不设
     # argtypes 时少传一参，deep_scan 读到的是寄存器残留值——本机曾因此
     # 在 remote 半拿到快扫元数据（寄存器残留恰为 0），CI 上残留恰为非 0
@@ -233,10 +278,9 @@ def run_chain(lib, plug_dir, mode):
     if mode == "remote":
         check(st.get("remoteMode") is True,
               "[remote] status remoteMode=true（确实走了隔离宿主）")
-        hosts = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x64"],
-                               capture_output=True, text=True, errors="replace").stdout.strip()
-        check(hosts.isdigit() and int(hosts) >= 1,
-              f"[remote] plugin_host_x64 进程在位（{hosts}）")
+        hosts = own_host_pids("plugin_host_x64")
+        check(len(hosts) >= 1,
+              f"[remote] 本进程子进程 plugin_host_x64 在位（pids={hosts}）")
     rc = lib.auradsp_plugin_slot_set_bypass(H, 0, 0)
     check(rc == 1, f"[{mode}] set_bypass(0) 成功（rc={rc}）")
     src = (ctypes.c_float * 2048)()
@@ -248,7 +292,6 @@ def run_chain(lib, plug_dir, mode):
           f"[{mode}] process 峰值 {peak:.4f} == 0.8×0.5（插件真实生效）")
     rc = lib.auradsp_plugin_slot_unload(H, 0)
     check(rc == 1, f"[{mode}] slot_unload 成功（rc={rc}）")
-    lib.auradsp_destroy(H)
 
 
 
@@ -265,7 +308,7 @@ def run_bundle_scan(lib, tmp, cc):
             [cc, *args, "-shared", "-fPIC", "-O2",
              "-I", os.path.join(ROOT, "vendor", "plugin-api"),
              os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-            capture_output=True, text=True, errors="replace")
+            capture_output=True, text=True, errors="replace", timeout=600)
         return r.returncode == 0
 
     bdir = os.path.join(tmp, "bundles")
@@ -348,6 +391,50 @@ def _wait_names(witness, env, want, timeout=4.0):
     return False
 
 
+def _tree_wins(witness, env):
+    """结构化见证行 -> [(id, parent, name)]（TST1-58）。"""
+    lines = _tree_names(witness, env)
+    if lines is None:
+        return None
+    wins = []
+    for line in lines:
+        if not line.startswith("#win id="):
+            continue
+        head, sep, name = line.partition(" name=")
+        if not sep:
+            continue
+        fields = dict(kv.split("=", 1) for kv in head.split()[1:]
+                      if "=" in kv)
+        try:
+            wins.append((int(fields["id"]), int(fields["parent"]), name))
+        except (KeyError, ValueError):
+            continue
+    return wins
+
+
+def _wait_child_in_container(witness, env, container, child, timeout=4.0):
+    """子窗口须真实挂在本轮容器窗口的父链下：残留同名窗口
+    （上轮未关/别的进程）只凭名字不能冒充（TST1-58）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        wins = _tree_wins(witness, env)
+        if wins:
+            parents = {wid: parent for wid, parent, _ in wins}
+            containers = {wid for wid, _, name in wins if name == container}
+            for wid, parent, name in wins:
+                if name != child:
+                    continue
+                seen = set()
+                cur = parent
+                while cur and cur not in seen:
+                    if cur in containers:
+                        return True
+                    seen.add(cur)
+                    cur = parents.get(cur, 0)
+        time.sleep(0.15)
+    return False
+
+
 def run_editor_chain(lib, tmp, cc, cxx):
     """[editor] 编辑器真链（E4）：三格式 GUI 探针经引擎真实通路
     （scan→load→show_editor）打开编辑器，以独立 X 见证工具断言
@@ -399,7 +486,7 @@ def run_editor_chain(lib, tmp, cc, cxx):
               "-l:libX11.so.6"], "VST2 探针"),
         ]
         for cmd, what in builds:
-            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+            r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=600)
             if r.returncode != 0:
                 print(f"  SKIP [editor] 节：{what}编译失败"
                       f"（{r.stderr.strip()[:120]}）")
@@ -409,7 +496,7 @@ def run_editor_chain(lib, tmp, cc, cxx):
             [cc, "-O2", "-I", TEST_DIR,
              os.path.join(TEST_DIR, "smoke", "x11_tree_check.c"),
              "-o", witness, "-l:libX11.so.6"],
-            capture_output=True, text=True, errors="replace")
+            capture_output=True, text=True, errors="replace", timeout=600)
         if r.returncode != 0 or _tree_names(witness, env) is None:
             print("  SKIP [editor] 节：见证工具不可用或显示不可达")
             return
@@ -456,8 +543,10 @@ def run_editor_chain(lib, tmp, cc, cxx):
                     return
                 ok = _wait_names(witness, env, title)
                 check(ok, f"[editor] {tag} 容器窗口 in X tree")
-                ok = _wait_names(witness, env, child_name)
-                check(ok, f"[editor] {tag} 插件子窗口 in X tree")
+                ok = _wait_child_in_container(witness, env, title,
+                                              child_name)
+                check(ok, f"[editor] {tag} 插件子窗口 in X tree"
+                          "（父链挂本轮容器）")
                 check(lib.auradsp_plugin_slot_is_editor_open(H, 0) == 1,
                       f"[editor] {tag} is_editor_open=1")
                 lib.auradsp_plugin_slot_close_editor(H, 0)
@@ -534,7 +623,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         r = subprocess.run([cxx, *args, "-shared", "-fPIC", "-O2",
                             "-std=c++17", "-D__cdecl=", "-I", inc,
                             fixture, "-o", out],
-                           capture_output=True, text=True, errors="replace")
+                           capture_output=True, text=True, errors="replace", timeout=600)
         return r.returncode == 0 and os.path.isfile(out)
 
     p64 = os.path.join(vdir, "Vst2Gain64.so")
@@ -544,7 +633,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     r = subprocess.run([cc, "-shared", "-fPIC", "-O2", "-I", inc,
                         os.path.join(TEST_DIR, "smoke", "probe_gain.c"),
                         "-o", os.path.join(vdir, "libdecoy.so")],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace", timeout=600)
     check(r.returncode == 0, "[vst2] 诱饵 .so 编译成功")
     p32 = os.path.join(vdir, "Vst2Gain32.so")
     have32 = build_vst2(["-m32"], p32)
@@ -555,11 +644,11 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         hello = os.path.join(tmp, "hello32_vst2")
         r = subprocess.run([cc, "-m32", "-xc", "-", "-o", hello],
                            input="int main(){return 42;}",
-                           capture_output=True, text=True, errors="replace")
+                           capture_output=True, text=True, errors="replace", timeout=600)
         if r.returncode == 0:
             try:
                 ia32_exec = subprocess.run(
-                    [hello], capture_output=True).returncode == 42
+                    [hello], capture_output=True, timeout=600).returncode == 42
             except OSError:
                 ia32_exec = False
 
@@ -688,12 +777,14 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     open(trp, "wb").write(tr)
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, trp.encode())
     check(rc == 0, f"[vst2] payloadSize 谎报的预设被拒（rc={rc}）")
-    # 标准 .fxp（FxCk，规范大端布局）：chunk=gain 0.25，加载后
-    # 峰值应变 0.8×0.25；fxID 不符的同形文件必须被拒。
+    # 标准 .fxp（vstfxstore.h 规范大端布局，PLG-07）：'FPCh' 才是
+    # opaque chunk 形态（chunkSize@56 + chunk@60），'FxCk' 是参数
+    # 形态（numParams@24、prgName[28] 后大端 float 数组@56）。
+    # chunk=gain 0.25，加载后回存应带出 0.25；fxID 不符必须被拒。
     chunk = struct.pack("<f", 0.25)
 
     def make_fxp(fxid):
-        return (b"CcnK" + struct.pack(">I", 52 + len(chunk)) + b"FxCk"
+        return (b"CcnK" + struct.pack(">I", 52 + len(chunk)) + b"FPCh"
                 + struct.pack(">IIII", 1, fxid, 1, 1)
                 + b"AuraTestVST2".ljust(28, b"\0")
                 + struct.pack(">I", len(chunk)) + chunk)
@@ -701,7 +792,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     fxp = os.path.join(pdir, "gain.fxp")
     open(fxp, "wb").write(make_fxp(0x41757261))
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxp.encode())
-    check(rc == 1, f"[vst2] 标准 .fxp(FxCk) 按规范布局加载（rc={rc}）")
+    check(rc == 1, f"[vst2] 标准 .fxp(FPCh chunk) 按规范布局加载（rc={rc}）")
     # chunk 生效的旁证：探针 process 增益写死 0.5（ABI 绊线设计），
     # 改以回存校验——加载 fxp 后再 save，参数形态应带出 gain=0.25，
     # 证明 setChunk 真的改了插件状态而非仅返回成功。
@@ -720,6 +811,24 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
     open(fxbad, "wb").write(make_fxp(0xDEADBEEF))
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxbad.encode())
     check(rc == 0, f"[vst2] fxID 不符的 .fxp 被拒（rc={rc}）")
+    # 'FxCk' 参数形态：numParams@24=1，参数大端 float@56 = 0.75。
+    fxparams = (b"CcnK" + struct.pack(">I", 52) + b"FxCk"
+                + struct.pack(">IIII", 1, 0x41757261, 1, 1)
+                + b"AuraTestVST2".ljust(28, b"\0")
+                + struct.pack(">f", 0.75))
+    fxp2 = os.path.join(pdir, "gain_params.fxp")
+    open(fxp2, "wb").write(fxparams)
+    rc = lib.auradsp_plugin_slot_load_preset(H, 0, fxp2.encode())
+    check(rc == 1, f"[vst2] 标准 .fxp(FxCk 参数) 按规范布局加载（rc={rc}）")
+    back2 = os.path.join(pdir, "back2.aurapreset")
+    rc = lib.auradsp_plugin_slot_save_preset(H, 0, back2.encode())
+    raw3 = open(back2, "rb").read()
+    gain_back2 = None
+    if len(raw3) >= 28 and struct.unpack_from("<I", raw3, 20)[0] >= 1:
+        gain_back2 = struct.unpack_from("<f", raw3, 24)[0]
+    check(rc == 1 and gain_back2 is not None
+          and abs(gain_back2 - 0.75) < 1e-6,
+          f"[vst2] .fxp 参数生效：回存 gain={gain_back2} == 0.75")
     # 还原探针状态（AUR2 正本）。
     rc = lib.auradsp_plugin_slot_load_preset(H, 0, aur2.encode())
     check(rc == 1, f"[vst2] AUR2 正本可再加载（rc={rc}）")
@@ -737,7 +846,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         print("  SKIP [vst2] 桥加载：引擎旁无 plugin_host_x86")
         return
     try:
-        probe = subprocess.run([host86], capture_output=True)
+        probe = subprocess.run([host86], capture_output=True, timeout=600)
         runnable = probe.returncode == 1
     except OSError:
         runnable = False
@@ -746,6 +855,7 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
               "（CI/真机执行）")
         return
     os.environ["AURA_PLUGIN_HOST_MODE"] = "process"
+    H = None
     try:
         h = lib.auradsp_create(48000.0, 4096)
         check(bool(h), "[vst2-x86] auradsp_create 成功")
@@ -755,17 +865,15 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         rc = lib.auradsp_plugin_slot_load(H, 0, p32.encode(), b"41757261")
         check(rc == 1, f"[vst2-x86] 32 位 VST2 经桥 slot_load 成功（rc={rc}）")
         if rc != 1:
-            lib.auradsp_destroy(H)
             return
         sbuf = ctypes.create_string_buffer(65536)
         lib.auradsp_plugin_slot_get_status(H, 0, sbuf, 65536)
         st = json.loads(sbuf.value.decode())
         check(st.get("remoteMode") is True,
               "[vst2-x86] status remoteMode=true（确实走了隔离宿主）")
-        n86 = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x86"],
-                             capture_output=True, text=True, errors="replace").stdout.strip()
-        check(n86.isdigit() and int(n86) >= 1,
-              f"[vst2-x86] plugin_host_x86 进程在位（{n86}）")
+        hosts86 = own_host_pids("plugin_host_x86")
+        check(len(hosts86) >= 1,
+              f"[vst2-x86] 本进程子进程 plugin_host_x86 在位（pids={hosts86}）")
         lib.auradsp_plugin_slot_set_bypass(H, 0, 0)
         src = (ctypes.c_float * 2048)()
         dst = (ctypes.c_float * 2048)()
@@ -775,8 +883,9 @@ def run_vst2_chain(lib, lib_path, tmp, cc, cxx):
         check(abs(peak - 0.4) < 1e-3,
               f"[vst2-x86] 跨位数环传输 process 峰值 {peak:.4f} == 0.8×0.5")
         lib.auradsp_plugin_slot_unload(H, 0)
-        lib.auradsp_destroy(H)
     finally:
+        if H is not None:
+            lib.auradsp_destroy(H)
         os.environ.pop("AURA_PLUGIN_HOST_MODE", None)
 
 
@@ -795,7 +904,7 @@ def run_vst3_chain(lib, tmp, cxx):
         [cxx, "-shared", "-fPIC", "-O2", "-std=c++17",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_vst3.cpp"), "-o", out],
-        capture_output=True, text=True, errors="replace")
+        capture_output=True, text=True, errors="replace", timeout=600)
     check(r.returncode == 0 and os.path.isfile(out),
           "[vst3] 探针编译成功" +
           ("" if r.returncode == 0 else f"（{r.stderr.strip()[:160]}）"))
@@ -878,7 +987,7 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
     def build(args, out):
         r = subprocess.run([cc, *args, "-shared", "-fPIC", "-O2",
                             "-I", inc, src, "-o", out],
-                           capture_output=True, text=True, errors="replace")
+                           capture_output=True, text=True, errors="replace", timeout=600)
         return r.returncode == 0
 
     p64 = os.path.join(ddir, "probe64.clap")
@@ -894,7 +1003,7 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
             return False
         r = subprocess.run([cxx, *args, "-shared", "-fPIC", "-O2",
                             "-std=c++17", "-I", inc, vst3_src, "-o", out],
-                           capture_output=True, text=True, errors="replace")
+                           capture_output=True, text=True, errors="replace", timeout=600)
         return r.returncode == 0 and os.path.isfile(out)
 
     v64 = os.path.join(ddir, "probe64.vst3")
@@ -915,11 +1024,11 @@ def run_deep_scan(lib, lib_path, tmp, cc, cxx):
         hello = os.path.join(tmp, "hello32")
         r = subprocess.run([cc, "-m32", "-xc", "-", "-o", hello],
                            input="int main(){return 42;}",
-                           capture_output=True, text=True, errors="replace")
+                           capture_output=True, text=True, errors="replace", timeout=600)
         if r.returncode == 0:
             try:
                 ia32_exec = subprocess.run(
-                    [hello], capture_output=True).returncode == 42
+                    [hello], capture_output=True, timeout=600).returncode == 42
             except OSError:
                 ia32_exec = False
 
@@ -1048,7 +1157,7 @@ def run_x86_bridge(lib, lib_path, cc):
     # 32 位可执行性探测：无参运行应以参数校验 rc=1 退出；
     # 段错误（如 VM 禁用 IA32 仿真）则本节活体半跳过。
     try:
-        probe = subprocess.run([host86], capture_output=True)
+        probe = subprocess.run([host86], capture_output=True, timeout=600)
     except OSError as e:
         print(f"  SKIP x86 桥活体半：plugin_host_x86 不可执行（{e}；"
               f"工件流转丢失 +x 时的预期形态，客户端已按缺失回落）")
@@ -1057,7 +1166,10 @@ def run_x86_bridge(lib, lib_path, cc):
         print(f"  SKIP x86 桥活体半：本机不可执行 32 位二进制"
               f"（探测 rc={probe.returncode}；真机/CI 另行验证）")
         return
-    tmp = tempfile.mkdtemp(prefix="auradsp_plug_gate32_")
+    tmp_obj = tempfile.TemporaryDirectory(prefix="auradsp_plug_gate32_",
+                                          ignore_cleanup_errors=True)
+    tmp = tmp_obj.name
+    atexit.register(tmp_obj.cleanup)  # 异常早退亦清理（cleanup 幂等）
     plug_dir = os.path.join(tmp, "plugins")
     os.makedirs(plug_dir)
     out = os.path.join(plug_dir, "ProbeGain32.clap")
@@ -1065,13 +1177,15 @@ def run_x86_bridge(lib, lib_path, cc):
         [cc, "-m32", "-shared", "-fPIC", "-O2",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-        capture_output=True, text=True, errors="replace")
+        capture_output=True, text=True, errors="replace", timeout=600)
     if r.returncode != 0:
         print("  SKIP x86 桥活体半：-m32 编译不可用（缺 multilib）")
+        tmp_obj.cleanup()
         return
     lib.auradsp_create.restype = ctypes.c_void_p
     lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
     os.environ["AURA_PLUGIN_HOST_MODE"] = "process"
+    H = None
     try:
         h = lib.auradsp_create(48000.0, 4096)
         check(bool(h), "[x86] auradsp_create 成功")
@@ -1087,11 +1201,11 @@ def run_x86_bridge(lib, lib_path, cc):
         lib.auradsp_plugin_slot_get_status(H, 0, sbuf, 65536)
         st = json.loads(sbuf.value.decode())
         check(st.get("remoteMode") is True, "[x86] status remoteMode=true")
-        n86 = subprocess.run(["pgrep", "-c", "-x", "plugin_host_x86"],
-                             capture_output=True, text=True, errors="replace").stdout.strip()
-        check(n86.isdigit() and int(n86) >= 1,
-              f"[x86] plugin_host_x86 进程在位（{n86}，路由命中桥宿主）")
-        assert lib.auradsp_plugin_slot_set_bypass(H, 0, 0) == 1
+        hosts86 = own_host_pids("plugin_host_x86")
+        check(len(hosts86) >= 1,
+              f"[x86] 本进程子进程 plugin_host_x86 在位（pids={hosts86}，路由命中桥宿主）")
+        check(lib.auradsp_plugin_slot_set_bypass(H, 0, 0) == 1,
+              "[x86] set_bypass(0) 成功")
         src = (ctypes.c_float * 2048)()
         dst = (ctypes.c_float * 2048)()
         for i in range(2048):
@@ -1099,10 +1213,13 @@ def run_x86_bridge(lib, lib_path, cc):
         peak = process_peak(lib, H, src, dst)
         check(abs(peak - 0.4) < 1e-3,
               f"[x86] 跨位数环传输 process 峰值 {peak:.4f} == 0.4")
-        assert lib.auradsp_plugin_slot_unload(H, 0) == 1
-        lib.auradsp_destroy(H)
+        check(lib.auradsp_plugin_slot_unload(H, 0) == 1,
+              "[x86] slot_unload 成功")
     finally:
+        if H is not None:
+            lib.auradsp_destroy(H)
         os.environ.pop("AURA_PLUGIN_HOST_MODE", None)
+        tmp_obj.cleanup()
 
 
 def live_chain():
@@ -1113,13 +1230,16 @@ def live_chain():
         return
     cc = None
     for cand in ("cc", "gcc", "clang"):
-        if subprocess.run(["which", cand], capture_output=True).returncode == 0:
+        if subprocess.run(["which", cand], capture_output=True, timeout=600).returncode == 0:
             cc = cand
             break
     if not cc:
         print("  SKIP 活体半：无 C 编译器可编译门禁插件资产")
         return
-    tmp = tempfile.mkdtemp(prefix="auradsp_plug_gate_")
+    tmp_obj = tempfile.TemporaryDirectory(prefix="auradsp_plug_gate_",
+                                          ignore_cleanup_errors=True)
+    tmp = tmp_obj.name
+    atexit.register(tmp_obj.cleanup)  # 异常早退亦清理（cleanup 幂等）
     plug_dir = os.path.join(tmp, "plugins")
     os.makedirs(plug_dir)
     out = os.path.join(plug_dir, "ProbeGain.clap")
@@ -1127,16 +1247,17 @@ def live_chain():
         [cc, "-shared", "-fPIC", "-O2",
          "-I", os.path.join(ROOT, "vendor", "plugin-api"),
          os.path.join(TEST_DIR, "smoke", "probe_gain.c"), "-o", out],
-        capture_output=True, text=True, errors="replace")
+        capture_output=True, text=True, errors="replace", timeout=600)
     check(r.returncode == 0 and os.path.isfile(out),
           "门禁 CLAP 资产编译成功" +
           ("" if r.returncode == 0 else f"（{r.stderr.strip()[:160]}）"))
     if r.returncode != 0:
+        tmp_obj.cleanup()
         return
 
     cxx = None
     for cand in ("g++", "c++", "clang++"):
-        if subprocess.run(["which", cand], capture_output=True).returncode == 0:
+        if subprocess.run(["which", cand], capture_output=True, timeout=600).returncode == 0:
             cxx = cand
             break
     lib = ctypes.CDLL(lib_path)
@@ -1166,7 +1287,10 @@ def live_chain():
     else:
         print("  SKIP remote 半：引擎旁无 plugin_host_x64 或引擎为"
               "进程内裁剪构建（REMOTE=OFF 时预期内）")
-    run_x86_bridge(lib, lib_path, cc)
+    try:
+        run_x86_bridge(lib, lib_path, cc)
+    finally:
+        tmp_obj.cleanup()
 
 
 def main():

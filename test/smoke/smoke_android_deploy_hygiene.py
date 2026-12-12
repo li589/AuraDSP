@@ -60,6 +60,52 @@ def main():
     check("stdin_text" in src, "inject() 支持 stdin 通道")
     check("read -r s" in src, "设备侧从 stdin 读凭据")
     check("回退为命令行传参" in src, "stdin 失败有回退且明确告警")
+    # 行为级验证（TST1-48）：捕获 inject 实际发出的 argv/input，
+    # secret 只许出现在 stdin，argv 里连形态都不许有。
+    import subprocess as _sp
+    captured = {}
+
+    class _Proc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def _fake_run(argv, **kw):
+        captured["argv"] = list(argv)
+        captured["input"] = kw.get("input")
+        return _Proc()
+
+    _orig_run = deploy.subprocess.run
+    deploy.subprocess.run = _fake_run
+    try:
+        d = deploy.Adb("adb", "fake-serial")
+        secret = "s3cr3t-pin-9876"
+        d.inject(["input", "text", secret], stdin_text=secret)
+        check(all(secret not in a for a in captured["argv"]),
+              "inject stdin 通道：argv 不含 secret")
+        check(captured["input"] == secret + "\n",
+              "inject stdin 通道：secret 只在 stdin input")
+        check(captured["argv"][-1] == 'read -r s; input text "$s"',
+              "inject stdin 通道：远端脚本为固定 read 形态")
+        # shell 构造器行为：远端路径固定、id 注入被拒（不只查文案）。
+        check(deploy.flash_push_argv("adb", "s", Path("/tmp/evil;rm.zip"))[-1]
+              == deploy.REMOTE_KSU_ZIP,
+              "flash_push_argv 远端路径固定为 REMOTE_KSU_ZIP")
+        check(deploy.REMOTE_KSU_ZIP in deploy.flash_install_shell()
+              and "evil" not in deploy.flash_install_shell(),
+              "flash_install_shell 只含固定远端路径")
+        try:
+            deploy.module_uninstall_shell("x; rm -rf /")
+            check(False, "module_uninstall_shell 拒绝注入 id")
+        except ValueError:
+            check(True, "module_uninstall_shell 拒绝注入 id")
+        try:
+            deploy.su_shell("echo 'hi'")
+            check(False, "su_shell 拒绝单引号")
+        except ValueError:
+            check(True, "su_shell 拒绝单引号")
+    finally:
+        deploy.subprocess.run = _orig_run
 
     print("R13 锁屏状态冲突")
     user_unlocked = "Started users state: {0=RUNNING_UNLOCKED}"
@@ -85,13 +131,28 @@ def main():
           "有基线等 id 改变；无基线先观察重启证据才接受 boot_completed")
 
     class FakeClock:
+        # TST1-26: cap total clock calls so a busy-wait regression in the
+        # code under test fails fast instead of hanging the whole gate
+        # (fake time only advances via sleep()).
+        MAX_CALLS = 100_000
+
         def __init__(self):
             self.now = 100.0
+            self.calls = 0
+
+        def _tick(self):
+            self.calls += 1
+            if self.calls > self.MAX_CALLS:
+                raise AssertionError(
+                    f"FakeClock call cap exceeded ({self.MAX_CALLS}); "
+                    "busy-wait regression in wait logic?")
 
         def __call__(self):
+            self._tick()
             return self.now
 
         def sleep(self, seconds):
+            self._tick()
             self.now += seconds
 
     def run_wait(states, completed, boot_ids, previous="", timeout=30):

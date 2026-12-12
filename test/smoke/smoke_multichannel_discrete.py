@@ -20,10 +20,16 @@ import math
 import os
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll"))
+DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
 if not os.path.exists(DLL):
     if os.path.exists("C:/AuraDSP/auradsp_engine.dll"):
         DLL = "C:/AuraDSP/auradsp_engine.dll"
@@ -64,6 +70,8 @@ def set_f32(h, k, v):
 def get_i32(h, k):
     out = ctypes.c_int32(0)
     rc = lib.auradsp_get_param(h, k.encode(), ctypes.byref(out), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {k!r} rc={rc}")  # TST1-28
     return rc, out.value
 
 def process(h, n_frames, n_ch):

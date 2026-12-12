@@ -1173,9 +1173,11 @@ static auradsp_status handle_indexed_param_set(auradsp_handle h, const char* id,
         const int idx = (int)(n - 1);
         const float v = *(const float*)value;
         if (!std::isfinite(v)) { set_error(h, "param: rejected (NaN/Inf input)"); return AURADSP_E_PARAM; }
+        /* ENG-09: publish via atomic + generation only; the RT
+         * thread writes the VM register at the next block start.
+         * Writing *lp_slider_ptr here raced script execution. */
         h->p.lp_param[idx].store(v, std::memory_order_relaxed);
-        if (h->lp_slider_ptr[idx])
-            *h->lp_slider_ptr[idx] = v;
+        h->lp_param_gen[idx].fetch_add(1, std::memory_order_release);
         return AURADSP_OK;
     }
     if (!strncmp(id, "liveprogmc.param", 16) && bytes >= 4) {

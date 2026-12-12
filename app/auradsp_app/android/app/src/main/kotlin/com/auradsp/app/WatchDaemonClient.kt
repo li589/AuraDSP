@@ -35,6 +35,9 @@ object WatchDaemonClient {
     private const val PING_TIMEOUT_MS = 1200
     private const val CMD_TIMEOUT_MS = 5000
 
+    /** 与守护进程 WatchDaemon.PROTO_VERSION 同步递增（AND-22）。 */
+    private const val DAEMON_PROTO = 1
+
     data class Reply(val ok: Boolean, val json: JSONObject?)
 
     /** 守护进程可达（socket 能应答 ping）。 */
@@ -43,7 +46,24 @@ object WatchDaemonClient {
     /** 确保守护进程在位后下发 start（幂等）；返回 false = 起不来。 */
     @Synchronized
     fun ensureAndStart(context: Context, uids: IntArray): Boolean {
-        if (!ping() && !spawnDaemon(context)) return false
+        val pingReply = request(JSONObject().put("cmd", "ping"), PING_TIMEOUT_MS)
+        if (pingReply?.ok == true) {
+            // AND-22：旧版守护进程在位时新 dex 永不部署。版本不符
+            // （含无 proto 字段的老版本）先 stop 旧进程再拉新 dex；
+            // stop 后等 socket 释放，避免新实例绑定失败自退。
+            val proto = pingReply.json?.optInt("proto", 0) ?: 0
+            if (proto != DAEMON_PROTO) {
+                Log.i(TAG, "watch daemon proto $proto != $DAEMON_PROTO, upgrading")
+                stop()
+                repeat(20) {
+                    if (!ping()) return@repeat
+                    Thread.sleep(100)
+                }
+                if (ping() || !spawnDaemon(context)) return false
+            }
+        } else if (!spawnDaemon(context)) {
+            return false
+        }
         val r = request(
             JSONObject().put("cmd", "start").put("uids", toJsonArray(uids)),
             CMD_TIMEOUT_MS,
@@ -61,6 +81,7 @@ object WatchDaemonClient {
         request(JSONObject().put("cmd", "status"), CMD_TIMEOUT_MS)?.takeIf { it.ok }?.json
 
     fun setParam(name: String, value: ByteArray?): Boolean {
+        if (!ParamGuard.nameOk(name) || !ParamGuard.valueOk(value)) return false
         val b64 = Base64.encodeToString(value ?: ByteArray(0), Base64.NO_WRAP)
         val r = request(
             JSONObject().put("cmd", "param").put("name", name).put("value", b64), 3000)
@@ -68,6 +89,7 @@ object WatchDaemonClient {
     }
 
     fun getParam(name: String, capacity: Int): ByteArray? {
+        if (!ParamGuard.nameOk(name) || !ParamGuard.capacityOk(capacity)) return null
         val r = request(
             JSONObject().put("cmd", "getparam").put("name", name)
                 .put("capacity", capacity), 3000) ?: return null
@@ -105,14 +127,32 @@ object WatchDaemonClient {
             }
             val process = ProcessBuilder("su", "-c", script)
                 .redirectErrorStream(true).start()
-            val out = process.inputStream.bufferedReader().readText()
+            // AND-22：读输出走读线程，waitFor 超时才真正可达——
+            // 此前 readText() 等 EOF，su 挂死时 6s 超时形同虚设，
+            // 还堵住单 rootExecutor。输出有界（只认 SPAWNED 标记）。
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    process.inputStream.bufferedReader().forEachLine { line ->
+                        synchronized(out) {
+                            if (out.length < 8192) out.appendLine(line)
+                        }
+                    }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
             if (!process.waitFor(6, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
+                reader.join(200)
                 Log.w(TAG, "watch daemon spawn timeout")
                 return false
             }
-            if (!out.contains("SPAWNED")) {
-                Log.w(TAG, "watch daemon spawn rejected: ${out.trim().take(200)}")
+            reader.join(300)
+            val outText = synchronized(out) { out.toString() }
+            if (process.exitValue() != 0 || !outText.contains("SPAWNED")) {
+                Log.w(TAG, "watch daemon spawn rejected: ${outText.trim().take(200)}")
                 return false
             }
             // 等抽象 socket 就绪（dex 加载 + ART 初始化，通常 <1s）。

@@ -12,14 +12,42 @@
       "description": "统一入口：引擎 + 插件宿主 + 桥；产物仍写回各子工程 out/<Config>/，构建树在 build/windows/x64。",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build/windows/x64"
+      "binaryDir": "${sourceDir}/build/windows/x64",
+      "environment": {
+        "AURADSP_PROJECTM_ROOT": "$penv{AURADSP_PROJECTM_ROOT}",
+        "AURADSP_BUILD_PROJECTM_BRIDGE": "$penv{AURADSP_BUILD_PROJECTM_BRIDGE}"
+      },
+      "cacheVariables": {
+        "AURADSP_PROJECTM_ROOT": {
+          "type": "PATH",
+          "value": "$env{AURADSP_PROJECTM_ROOT}"
+        },
+        "AURADSP_BUILD_PROJECTM_BRIDGE": {
+          "type": "BOOL",
+          "value": "$env{AURADSP_BUILD_PROJECTM_BRIDGE}"
+        }
+      }
     },
     {
       "name": "linux-x64",
       "displayName": "Linux x64 (Ninja)",
       "description": "S2 已转正（2026-11-01）：引擎 Linux 目标（core/desktop/linux），产物仍写回子工程 out/<BuildType>/，构建树在 build/linux/x64。单配置生成器缺省 Release（见 core/desktop/linux/CMakeLists.txt）。",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/linux/x64"
+      "binaryDir": "${sourceDir}/build/linux/x64",
+      "environment": {
+        "AURADSP_PROJECTM_ROOT": "$penv{AURADSP_PROJECTM_ROOT}",
+        "AURADSP_BUILD_PROJECTM_BRIDGE": "$penv{AURADSP_BUILD_PROJECTM_BRIDGE}"
+      },
+      "cacheVariables": {
+        "AURADSP_PROJECTM_ROOT": {
+          "type": "PATH",
+          "value": "$env{AURADSP_PROJECTM_ROOT}"
+        },
+        "AURADSP_BUILD_PROJECTM_BRIDGE": {
+          "type": "BOOL",
+          "value": "$env{AURADSP_BUILD_PROJECTM_BRIDGE}"
+        }
+      }
     },
     {
       "name": "android-arm64",

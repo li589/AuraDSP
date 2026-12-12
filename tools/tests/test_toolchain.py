@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""toolchain.json 解析回归（2026-12-12）。
+
+钉住的行为
+----------
+`toolchain.json` 是新设备部署时**唯一要改的文件**，因此它的解析语义必须稳：
+
+  * 配置文件可解析且 schema 可辨识；
+  * `tool()` 的解析顺序：显式路径 → search_dirs → PATH → 原名；
+  * 显式给的不存在路径**原样返回**（让调用方拿到确切路径去报错，
+    而不是静默退回 PATH 拿到另一个版本）；
+  * `env` 段值为 null 时**删除**该变量，不是设成字符串 "None"；
+  * 缺失配置文件不抛异常（构建链不能在换机器时直接炸）。
+
+这些点任意一条退化，都会让「只改一个文件就能部署」的承诺失效。
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location(
+    "toolchain", ROOT / "tools" / "lib" / "toolchain.py")
+tc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tc)
+
+
+class SdkRegistry(unittest.TestCase):
+    """sdk 段是「登记区」，不是编译路径来源。
+
+    它的语义必须钉死，否则会误导后来人以为改了这里就改了编译行为。
+    """
+
+    def setUp(self):
+        self._saved = tc._cache
+
+    def tearDown(self):
+        tc._pin_cache(None)
+        tc._cache = self._saved
+
+    def test_sdk_returns_registered_value(self):
+        tc._pin_cache({"sdk": {"vst3": "C:/fake/vst3sdk"}})
+        self.assertEqual(tc.sdk("vst3"), "C:/fake/vst3sdk")
+
+    def test_empty_sdk_falls_back_to_env(self):
+        tc._pin_cache({"sdk": {"wdk_root": ""}})
+        old = os.environ.get("WDKContentRoot")
+        try:
+            os.environ["WDKContentRoot"] = "C:/wkd-env"
+            self.assertEqual(tc.sdk("wdk_root"), "C:/wkd-env")
+        finally:
+            if old is None:
+                os.environ.pop("WDKContentRoot", None)
+            else:
+                os.environ["WDKContentRoot"] = old
+
+    def test_list_sdks_skips_comments_and_empty(self):
+        tc._pin_cache({"sdk": {"_comment": "说明", "vst3": "C:/a", "vst2": ""}})
+        self.assertEqual(tc.list_sdks(), {"vst3": "C:/a"})
+
+    def test_overlay_does_not_clobber_existing_env(self):
+        """sdk 里有值也不能覆盖环境里已有的正确设置。"""
+        tc._pin_cache({"sdk": {"windows_sdk_root": "C:/fake-kits"}})
+        out = tc.overlay_env({"WindowsSdkDir": "C:/real-kits"})
+        self.assertEqual(out["WindowsSdkDir"], "C:/real-kits",
+                         "已在环境里的值不应被 sdk 登记覆盖")
+
+    def test_overlay_fills_missing_env(self):
+        tc._pin_cache({"sdk": {"windows_sdk_root": "C:/fake-kits"}})
+        out = tc.overlay_env({})
+        self.assertEqual(out["WindowsSdkDir"], "C:/fake-kits")
+
+
+class Merge(unittest.TestCase):
+    """模板 + 本机覆盖的深合并语义。
+
+    拆分的目的是：模板入库共享，本机路径不入库。合并语义错了会出现
+    「我改了 local 怎么没生效」或「改一个键把整个段冲掉」。
+    """
+
+    def test_deep_merge_nested_dict(self):
+        base = {"tools": {"a": {"path": "x"}, "b": {"path": "y"}}}
+        local = {"tools": {"a": {"path": "z"}}}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["tools"]["a"]["path"], "z", "local 应覆盖同名键")
+        self.assertEqual(out["tools"]["b"]["path"], "y", "未覆盖的键应保留")
+
+    def test_merge_does_not_mutate_base(self):
+        base = {"tools": {"a": {"path": "x"}}}
+        tc._deep_merge(base, {"tools": {"a": {"path": "z"}}})
+        self.assertEqual(base["tools"]["a"]["path"], "x", "不能修改入参")
+
+    def test_underscore_keys_ignored_in_override(self):
+        """local 里的 _README 说明不该带进结果。"""
+        base = {"_README": ["template doc"], "shell": "powershell"}
+        local = {"_README": ["local doc"], "shell": "bash"}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["_README"], ["template doc"])
+        self.assertEqual(out["shell"], "bash")
+
+    def test_non_dict_value_replaces(self):
+        base = {"search_dirs": ["a"]}
+        local = {"search_dirs": ["b"]}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["search_dirs"], ["b"], "列表应整体替换而非拼接")
+
+
+class ProjectMRoot(unittest.TestCase):
+    """run._projectm_root 的可用性判据（toolchain → CMake 的接缝）。
+
+    这一层必须只认「真的能用」的目录：登记了路径但尚未 build 过的情况
+    很常见（Linux VM 实测 build/projectm-sdk 里只有 config.h 没有 .so）。
+    此时必须返回空串让桥保持关闭，而不是把坏路径交给 CMake 导致配置失败。
+    """
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.td.name)
+        rs = importlib.util.spec_from_file_location(
+            "loader_run", ROOT / "tools" / "run.py")
+        self.run = importlib.util.module_from_spec(rs)
+        rs.loader.exec_module(self.run)
+        self._saved_cache = tc._cache
+
+    def tearDown(self):
+        tc._cache = self._saved_cache
+        self.td.cleanup()
+
+    def _make_sdk(self, name, with_lib=True, with_header=True):
+        root = self.dir / name
+        if with_header:
+            h = root / "include" / "projectM-4"
+            h.mkdir(parents=True)
+            (h / "core.h").write_text("", encoding="utf-8")
+        if with_lib:
+            lib = root / "lib"
+            lib.mkdir(parents=True)
+            (lib / "libprojectM-4.so").write_text("", encoding="utf-8")
+        return root
+
+    def test_usable_root_returned(self):
+        root = self._make_sdk("good")
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), str(root))
+
+    def test_missing_lib_rejected(self):
+        """只有头、没有 .so（VM 上的真实状况）→ 必须判不可用。"""
+        root = self._make_sdk("headonly", with_lib=False)
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+    def test_missing_header_rejected(self):
+        root = self._make_sdk("libonly", with_header=False)
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+    def test_empty_registration_rejected(self):
+        tc._pin_cache({"sdk": {"projectm_linux_x64": ""}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+
+class ConfigShape(unittest.TestCase):
+    def test_config_parses(self):
+        cfg = tc.load()
+        self.assertIsInstance(cfg, dict)
+        self.assertIn("tools", cfg, "必须有 tools 段")
+        self.assertIn("shell", cfg, "必须有 shell 段")
+
+    def test_required_tools_present(self):
+        """业主点名的工具都必须出现在配置里（哪怕值为空）。"""
+        cfg = tc.load()
+        tools = cfg.get("tools", {})
+        for name in ("python", "cmake", "git", "flutter", "aoci",
+                     "java", "gradle", "powershell", "bash"):
+            self.assertIn(name, tools, f"toolchain.json 缺少 {name} 项")
+
+    def test_shell_is_known(self):
+        self.assertIn(tc.preferred_shell(), ("powershell", "pwsh", "bash"))
+
+
+class Resolution(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.td.name)
+        self._saved = tc._cache
+
+    def tearDown(self):
+        tc._pin_cache(None)
+        tc._cache = self._saved
+        self.td.cleanup()
+
+    def _install(self, cfg: dict):
+        tc._pin_cache(cfg)
+
+    def test_explicit_absolute_path_returned_even_if_missing(self):
+        """显式路径即使不存在也原样返回——不能静默换成 PATH 里的另一个。"""
+        ghost = str(self.dir / "no-such-tool.exe")
+        self._install({"tools": {"x": {"path": ghost}}, "search_dirs": []})
+        self.assertEqual(tc.tool("x"), ghost)
+
+    def test_search_dirs_used(self):
+        exe = self.dir / "mytool.exe"
+        exe.write_text("", encoding="utf-8")
+        self._install({"tools": {"x": {"path": "mytool"}},
+                       "search_dirs": [str(self.dir)]})
+        self.assertEqual(pathlib.Path(tc.tool("x")), exe)
+
+    def test_plain_name_falls_back_to_path(self):
+        """只写命令名且 search_dirs 里没有时，应走 PATH 找到真实路径。"""
+        self._install({"tools": {"git": {"path": "git"}}, "search_dirs": []})
+        got = tc.tool("git")
+        self.assertTrue(got, "git 应能从 PATH 解析到")
+
+    def test_string_form_supported(self):
+        """tools 段既能写对象也能写裸字符串，两种都要认。"""
+        exe = self.dir / "s.exe"
+        exe.write_text("", encoding="utf-8")
+        self._install({"tools": {"x": str(exe)}, "search_dirs": []})
+        self.assertEqual(tc.tool("x"), str(exe))
+
+
+class EnvOverlay(unittest.TestCase):
+    def setUp(self):
+        self._saved = tc._cache
+
+    def tearDown(self):
+        tc._pin_cache(None)
+        tc._cache = self._saved
+
+    def test_null_value_removes_var(self):
+        tc._pin_cache({"env": {"TO_DELETE": None, "TO_SET": "v1"}})
+        base = {"TO_DELETE": "present", "KEEP": "k"}
+        out = tc.overlay_env(base)
+        self.assertNotIn("TO_DELETE", out, "null 值应删除变量")
+        self.assertEqual(out["TO_SET"], "v1")
+        self.assertEqual(out["KEEP"], "k", "无关变量不能被冲掉")
+
+    def test_base_not_mutated(self):
+        tc._pin_cache({"env": {"X": "1"}})
+        base = {"A": "a"}
+        tc.overlay_env(base)
+        self.assertNotIn("X", base, "overlay_env 不能修改入参")
+
+
+class MissingConfig(unittest.TestCase):
+    def test_missing_file_returns_empty_not_raise(self):
+        """配置缺失时不能让构建脚本直接崩——只降级到 PATH 解析。"""
+        saved, saved_path, saved_local = tc._cache, tc.CONFIG_PATH, tc.LOCAL_PATH
+        try:
+            tc._cache = None
+            tc.CONFIG_PATH = ROOT / "definitely-no-such-toolchain.json"
+            tc.LOCAL_PATH = ROOT / "definitely-no-such-toolchain.local.json"
+            cfg = tc.load(reload=True)
+            self.assertEqual(cfg, {})
+            # 关键：后续查询不抛异常
+            self.assertIsInstance(tc.tool("python"), str)
+            self.assertIsInstance(tc.overlay_env(), dict)
+        finally:
+            tc._cache, tc.CONFIG_PATH, tc.LOCAL_PATH = (
+                saved, saved_path, saved_local)
+
+
+if __name__ == "__main__":
+    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

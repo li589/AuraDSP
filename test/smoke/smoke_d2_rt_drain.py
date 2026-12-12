@@ -24,6 +24,13 @@ import subprocess
 import sys
 import time
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -194,7 +201,7 @@ else:
 print("\n=== [C] ASIO 实测：test_stop 不再是固定 50ms 睡眠 ===")
 CANDS = [
     os.environ.get("AURADSP_ASIO_BRIDGE_DLL", ""),
-    os.path.join(ROOT, "test", "auraasio_bridge.dll"),
+    EA.resolve_binary("auraasio_bridge.dll"),
     os.path.join(OUT, "auraasio_bridge.dll"),
 ]
 CANDS = [p for p in CANDS if p]
@@ -233,7 +240,7 @@ else:
         if not drivers:
             print("SKIP（未检测到 ASIO 驱动）")
         else:
-            eng = os.path.join(ROOT, "test", "auradsp_engine.dll")
+            eng = EA.resolve_engine_lib()
             # 不是所有枚举到的驱动都能用：例如 "DSD 转码器" 报
             # buffers-failed: driver has 0 input channels (<2) → rc=-4。
             # 逐个试，取第一个能起来的（与 smoke_asio_bridge.py 的口径一致）。

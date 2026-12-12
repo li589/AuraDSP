@@ -64,13 +64,15 @@ void main() {
     });
 
     test('链路重组（applyPipelineChain）即清屏', () {
-      if (!PlatformProfile.supportsBridges) return; // 非桥平台该入口空转
       final m = _model();
       m.handleMessageForTesting(_vizFrame(level: -10, spec: 0.5));
       expect(m.levelL.value, -10);
       m.applyPipelineChain();
       expect(m.levelL.value, -90, reason: '切换即清屏，不等新源首帧');
       expect(m.spectrum.value.every((v) => v == 0.0), isTrue);
-    });
+    },
+        skip: PlatformProfile.supportsBridges
+            ? false
+            : '非桥平台 applyPipelineChain 入口空转，无可验行为');
   });
 }

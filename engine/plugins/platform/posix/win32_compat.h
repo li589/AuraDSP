@@ -29,6 +29,9 @@
 #include <cstdint>
 #include <cstring>
 #include <chrono>
+#include <ctime>
+#include <pthread.h>
+#include <sched.h>
 
 typedef void* HWND;
 typedef void* HMODULE;
@@ -80,7 +83,8 @@ typedef struct tagMSG { HWND hwnd; UINT message; WPARAM wParam; LPARAM lParam; }
 #define WS_SYSMENU 0x00080000L
 #define WS_MINIMIZEBOX 0x00020000L
 #define WS_MAXIMIZEBOX 0x00010000L
-#define WS_THICKFRAME 0x00040000L
+#define WS_THICKFRAME 0x00040000L
+
 #define WS_OVERLAPPEDWINDOW 0x00CF0000L
 #define HWND_TOP ((HWND)0)
 #define HWND_TOPMOST ((HWND)-1)
@@ -115,9 +119,24 @@ BOOL MoveWindow(HWND hwnd, int x, int y, int w, int h, BOOL repaint);
 BOOL AdjustWindowRect(RECT* rc, DWORD style, BOOL menu);
 HWND GetWindow(HWND hwnd, UINT cmd);
 BOOL SetForegroundWindow(HWND hwnd);
-static inline void Sleep(DWORD) {}
+// PLG-74: Sleep must really sleep -- bypass lifecycle waits poll with
+// Sleep(1); a no-op turned the in-flight wait into a busy spin that
+// exhausted its iteration budget instantly and force-switched.
+static inline void Sleep(DWORD ms) {
+    if (ms == 0) { sched_yield(); return; }
+    timespec ts{static_cast<time_t>(ms / 1000),
+                static_cast<long>(ms % 1000) * 1000000L};
+    while (nanosleep(&ts, &ts) != 0) {}
+}
 static inline HMODULE GetModuleHandleW(LPCWSTR) { return nullptr; }
-static inline DWORD GetCurrentThreadId() { return 0; }
+// PLG-74: distinct nonzero id per thread (was constant 0, breaking
+// thread-affinity comparisons). Hash of pthread_self, never 0.
+static inline DWORD GetCurrentThreadId() {
+    uintptr_t v = static_cast<uintptr_t>(pthread_self());
+    v ^= v >> 33; v *= 0xff51afd7ed558ccdULL; v ^= v >> 33;
+    DWORD id = static_cast<DWORD>(v);
+    return id ? id : 1;
+}
 static inline DWORD GetLastError() { return 0; }
 static inline HWND SetParent(HWND, HWND) { return nullptr; }
 static inline BOOL InvalidateRect(HWND, const RECT*, BOOL) { return FALSE; }

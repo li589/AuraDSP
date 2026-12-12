@@ -29,7 +29,7 @@ class FakePlayer extends DBusObject {
 
   int getAllCount = 0;
 
-  static DBusValue _metadata(String title) => DBusDict(
+  static DBusValue _metadata(String title, {String album = 'Original Sun Greatest Hits'}) => DBusDict(
         DBusSignature('s'),
         DBusSignature('v'),
         {
@@ -46,6 +46,13 @@ class FakePlayer extends DBusObject {
     props['Metadata'] = _metadata(title);
     await emitPropertiesChanged(iface, changedProperties: {
       'Metadata': _metadata(title),
+    });
+  }
+
+  Future<void> changeAlbum(String album) async {
+    props['Metadata'] = _metadata('Blue Suede Shoes', album: album);
+    await emitPropertiesChanged(iface, changedProperties: {
+      'Metadata': props['Metadata']!,
     });
   }
 
@@ -92,10 +99,6 @@ Future<bool> _waitFor(bool Function() cond,
 
 void main() {
   test('MprisProvider reads a live MPRIS player (signalized)', () async {
-    if (!Platform.isLinux ||
-        Platform.environment['DBUS_SESSION_BUS_ADDRESS'] == null) {
-      return; // 无会话总线：跳过（见文件头）。
-    }
     final server = DBusClient.session();
     final nameReply =
         await server.requestName('org.mpris.MediaPlayer2.fakeplayer');
@@ -132,6 +135,21 @@ void main() {
     );
     expect(fake.getAllCount, 1,
         reason: '外推期间发生了总线重读（仍在轮询）');
+
+    // APP3-18：同曲目仅专辑变化不得把位置锚重置为 0。
+    events.clear();
+    await fake.changeAlbum('Greatest Hits (Remaster)');
+    expect(
+      await _waitFor(
+          () => events.any((t) => t.album == 'Greatest Hits (Remaster)'),
+          timeout: const Duration(milliseconds: 1500)),
+      isTrue,
+      reason: '专辑更新未到达',
+    );
+    final albumEvt =
+        events.firstWhere((t) => t.album == 'Greatest Hits (Remaster)');
+    expect(albumEvt.position, greaterThanOrEqualTo(const Duration(seconds: 42)),
+        reason: '同曲目元数据更新重置了播放位置');
 
     // 元数据变化经 PropertiesChanged 即时到达（远快于旧 2 秒轮询）。
     events.clear();
@@ -182,5 +200,10 @@ void main() {
     await sub.cancel();
     provider.dispose();
     await server.close();
-  }, timeout: const Timeout(Duration(seconds: 45)));
+  },
+      timeout: const Timeout(Duration(seconds: 45)),
+      skip: (Platform.isLinux &&
+              Platform.environment['DBUS_SESSION_BUS_ADDRESS'] != null)
+          ? false
+          : 'MPRIS 活体需 Linux 会话总线（DBUS_SESSION_BUS_ADDRESS）');
 }

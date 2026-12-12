@@ -115,7 +115,7 @@ installer/
     控制 KSU（默认有 HAL 效果库就打包）；签名走 `AURADSP_KEYSTORE*` 四环境变量，
     缺一即回退 debug 并只告警，`--sign` 在 Android 上会被明确拒绝。
 - **发布未接线**：`--publish` 会明确失败。本轮（2026-11-20）只落工具，不产出、不上传、不投放。
-- **进度小窗**：`release.py` 与单平台 pack、测试 runner 默认打开进度小窗（`tools/bin/progress_ui.py`），`--no-progress-ui` 或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`）不开窗。
+- **进度小窗**：`release.py` 与单平台 pack、测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`），`--no-progress-ui` 或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`）不开窗。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。
 
 ---

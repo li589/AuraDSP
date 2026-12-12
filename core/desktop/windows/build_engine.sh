@@ -1,7 +1,7 @@
 #!/bin/bash
 # build_engine.sh — build auradsp_engine.dll (AuraDSP Engines Desktop v1, Win x64)
 #
-# 入口规范化（2026-11-05）：与 tools/build_windows.ps1、CI J5 共用根
+# 入口规范化（2026-11-05）：与 tools/build/windows/build_windows.ps1、CI J5 共用根
 # CMakePresets（windows-x64），构建树固定 build/windows/x64/；产物仍写回
 # core/desktop/windows/out/Release/（DLL 真相源），out/ 不再混入 vcxproj、
 # CMakeCache 与构建日志。子工程仍可独立 cmake -S/-B 配置（旧入口保留）。
@@ -49,9 +49,9 @@ ls -la "$DLL" "$OUT_DIR/auradsp_engine.lib"
 
 # [3/3] 产物同步：构建完成后把引擎 DLL + 宿主 EXE 自动覆盖分发到三处消费端点
 # （test/ 冒烟沙盒、app build runner、dist 发行包）。某端点缺失或单文件覆盖失败仅
-# 告警并跳过，不中止本次构建（详见 tools/sync_artifacts.py）。
+# 告警并跳过，不中止本次构建（详见 tools/build/sync_artifacts.py）。
 echo "=== [3/3] sync artifacts to consumers ==="
-SYNC_PS="tools/sync_artifacts.ps1"
+SYNC_PS="tools/build/windows/sync_artifacts.ps1"
 PWS="$(command -v powershell.exe || command -v pwsh || true)"
 if [ -n "$PWS" ] && [ -f "$SYNC_PS" ]; then
   "$PWS" -NoProfile -ExecutionPolicy Bypass -File "$SYNC_PS" || \

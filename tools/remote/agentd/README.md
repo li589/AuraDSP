@@ -33,10 +33,17 @@ agentd/
 
 ```
 # 操作端（VM）：
-python3 tools/remote/agentd/jobctl.py deploy li-kali --start
-python3 tools/remote/agentd/jobctl.py --remote-os windows deploy kavl
-# Windows 开发机：deploy 只投递文件，常驻进程用计划任务拉起一次：
-#   pythonw %USERPROFILE%\agentd\agentd.py --root %USERPROFILE%\agentd
+python3 tools/remote/agentd/jobctl.py --ssh-config ~/.ssh/config \
+    deploy li-kali --start
+python3 tools/remote/agentd/jobctl.py --ssh-config ~/.ssh/config \
+    --remote-os windows deploy kavl --start
+# Windows 开发机（2026-12-12 落地）：deploy --start 投递 agentd.py
+# 与 launcher（agentd-launch.cmd，where pythonw 解析解释器），并建
+# 计划任务 AuraDSP-agentd（ONLOGON）立即运行一次——ssh 会话一断
+# 子进程树即被杀，常驻必须脱离 ssh 会话。开发机默认 shell 是
+# PowerShell 5.1，jobctl 的 Windows 命令一律 cmd 语法经 cmd /c
+# 包装。重复 deploy 幂等；已在运行时新 agentd.py 须重启才生效
+# （杀 pidfile 里的 pid 后 schtasks /Run /TN AuraDSP-agentd）。
 # Linux 也可用 systemd --user 常驻（unit 自备 Restart=on-failure 即可，
 # 命令行同上、python3 全路径）。
 ```

@@ -132,7 +132,8 @@ def find_apksigner() -> list[str] | None:
         java = find_java()
         if java:
             return [java, "-jar", str(jar)]
-        return None
+        # INS-68：jar 在场但无 java 时继续试 PATH（模块头「jar → PATH」
+        # 口径），不得直接放弃验签。
 
     exe = shutil.which("apksigner") or shutil.which("apksigner.bat")
     return [exe] if exe else None
@@ -163,15 +164,25 @@ def verify_apk(path: Path, tool: list[str] | None = None) -> SignatureInfo:
     out = (r.stdout or "") + (r.stderr or "")
     if r.returncode != 0:
         return SignatureInfo(True, False, detail=out.strip()[:400])
-    dn = _first_match(r"Signer #1 certificate DN:\s*(.+)", out)
+    # apksigner 输出格式随 build-tools 版本漂移（Signer #1 / V2
+    # Signer / Signer (minSdkVersion=…) 前缀），只锚定证书字段本身。
+    dn = _first_match(r"certificate DN:\s*(.+)", out)
     digest = _first_match(
-        r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
+        r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
+    sha256 = digest.replace(":", "").lower()
+    # INS-68：rc=0 不够——必须解析到 DN 与完整 SHA-256 摘要才 ok，
+    # 防工具被劫持/输出格式变化/空输出时把未验包记为「正式签名」。
+    if not dn or len(sha256) != 64:
+        return SignatureInfo(
+            True, False, dn=dn, sha256=sha256,
+            detail="apksigner rc=0 但未解析到证书 DN/SHA-256 摘要"
+                   f"（DN={'有' if dn else '缺'}，摘要={'有' if sha256 else '缺'}）")
     return SignatureInfo(
         available=True,
         ok=True,
         debug=DEBUG_DN_MARKER in dn or DEBUG_DN_MARKER in out,
         dn=dn,
-        sha256=digest.replace(":", "").lower(),
+        sha256=sha256,
     )
 
 
@@ -188,11 +199,18 @@ def verify_aab(path: Path, tool: str | None = None) -> SignatureInfo:
         detail = "jar is unsigned" if unsigned else out.strip()[:400]
         return SignatureInfo(True, False, detail=detail)
     dn = _first_match(r"X\.509,\s*(.+)", out)
+    digest = _first_match(r"SHA-256 digest:\s*([0-9a-fA-F:]+)", out)
+    # INS-68：同 verify_apk，rc=0 但无证书 DN 不得 ok。
+    if not dn:
+        return SignatureInfo(
+            True, False,
+            detail="jarsigner rc=0 但未解析到证书 DN（X.509）")
     return SignatureInfo(
         available=True,
         ok=True,
         debug=DEBUG_DN_MARKER in out,
         dn=dn,
+        sha256=digest.replace(":", "").lower(),
     )
 
 

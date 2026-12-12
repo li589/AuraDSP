@@ -145,7 +145,7 @@
 
 | 项 | 口径 |
 | --- | --- |
-| 构建 | 2026-11-07 便携包（`tools/windows/build_windows.ps1 -Package`），HEAD `e59eec5dd8de31fd921d64447b77b57fadaa202d`（含 `04c68ff` 加载动画/路开关修复 + `07a8cb8`/`e59eec5` 可视化线） |
+| 构建 | 2026-11-07 便携包（`tools/build/windows/build_windows.ps1 -Package`），HEAD `e59eec5dd8de31fd921d64447b77b57fadaa202d`（含 `04c68ff` 加载动画/路开关修复 + `07a8cb8`/`e59eec5` 可视化线） |
 | 二进制 SHA256 | `auradsp_app.exe` `a180c0ae32c73617a3a22e5c0c494fd41c42f8a7576057f62ca4c2db8e151df1`（124 416 B）；`data/app.so` `92223d7a598c6ef5ffc934625e863679da88f72044eef372e50fe0099d9638ef`（10 158 984 B，mtime 16:32:15）；`auradsp_engine.dll` `4cbadb8ee873c341f05f664946d10c1493348a63dff25a855dddc241f85dd28b` |
 | 二进制一致性 | 包内与构建目录 `runner/Release/` 的同名文件哈希逐一相同（exe 的 mtime 仍是 00:16 是因为 Dart-only 改动未重链 runner；代码在 `app.so`）。测的就是包里那份 |
 | 窗口 | 外层 1400×900（截图 1400×900 物理像素）；系统 DPI 144（DPR 1.5），客户区 1361×862 物理像素（逻辑约 907×575）；`remote_session=0` |

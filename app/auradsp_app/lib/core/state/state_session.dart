@@ -482,7 +482,8 @@ extension StateSession on AppModel {
 
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
-          if (item.path.isNotEmpty && File(item.path).existsSync()) {
+          // APP1-08：目录型 bundle（VST3）同样恢复，存在性走 pluginPathExists。
+          if (item.path.isNotEmpty && pluginPathExists(item.path)) {
             if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
@@ -536,7 +537,7 @@ extension StateSession on AppModel {
         }
       } else if (savedPluginPath != null &&
           savedPluginPath!.isNotEmpty &&
-          File(savedPluginPath!).existsSync()) {
+          pluginPathExists(savedPluginPath!)) {
         send({
           'cmd': 'pluginSlotLoad',
           'slot': 0,

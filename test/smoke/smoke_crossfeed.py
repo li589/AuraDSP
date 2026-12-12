@@ -11,8 +11,14 @@ import ctypes
 import os
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release', 'auradsp_engine.dll')
+DLL = EA.resolve_engine_lib()
 
 SR = 48000.0
 BLOCK = 512
@@ -46,6 +52,8 @@ def set_i(pid, v):
 def get_i(pid):
     val = ctypes.c_int32(0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 def set_f(pid, v):
@@ -55,6 +63,8 @@ def set_f(pid, v):
 def get_f(pid):
     val = ctypes.c_float(0.0)
     rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(val), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return rc, val.value
 
 # 1. 默认参数回读

@@ -16,13 +16,11 @@ import 'package:auradsp_app/core/ports/null_ports.dart';
 import 'package:auradsp_app/platform/system/windows_system_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
+
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16），注释里的字样
+/// 不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
 
 void main() {
   // B3（2026-12-03）：Windows 范式块已迁 state_audio_pipeline.dart；
@@ -82,10 +80,9 @@ void main() {
   group('命令按脚本类型分支', () {
     test('vaioDriver 带 bundled 分支且 -Config 只在非随包口径拼接', () {
       expect(tools, contains('bool bundled = false'));
-      // 提权分支：bundled 时尾巴为空串而非 -Config
-      expect(tools, contains("bundled ? '' : \", '-Config', 'Release'\""));
-      // 非提权分支：-Config 受 !bundled 守卫
-      expect(tools, contains("if (!bundled) ...['-Config', 'Release']"));
+      // APP3-02 后提权/非提权共用同一参数表：-Config 受
+      // install && !bundled 守卫，随包脚本恒不传。
+      expect(tools, contains("if (install && !bundled) ...['-Config', 'Release']"));
     });
 
     test('随包 ASIO 走 -Unregister 开关口径', () {
@@ -100,7 +97,9 @@ void main() {
           _read('app/auradsp_app/lib/core/state/state_events.dart');
       final i = events.indexOf("case 'ready':");
       expect(i, greaterThanOrEqualTo(0));
-      final window = events.substring(i, i + 6000);
+      // 限定在 ready 分支内（到下一个 case 为止），不用固定字符窗口。
+      final next = events.indexOf("\n      case '", i + 1);
+      final window = events.substring(i, next < 0 ? events.length : next);
       expect(window, contains('PlatformProfile.supportsBridges'));
       expect(window, contains('refreshVaioDetect()'));
     });
@@ -134,7 +133,15 @@ void main() {
     test('VB 内部 token 语义化，不直接外显', () {
       expect(sections, contains('_vbNoteText'));
       expect(sections, contains('l.setVbNotEnabled'));
-      expect(sections, contains('no-voicemeeter-remote-dll'));
+      // 集成订正：token 已泛化为 slug 形正则统一映射（不再逐个
+      // 枚举 'no-voicemeeter-remote-dll' 等字面量，该字样现仅在
+      // 注释里，剥注释后不存在）。钉映射不变量：bridge-missing
+      // 前缀与 slug 形 note 一律映射 setVbNotEnabled，不外显。
+      final note = extractBodyAfter(
+          sections, 'String _vbNoteText(AppLocalizations l, Object? note)');
+      expect(note, contains("startsWith('bridge-missing')"));
+      expect(note, contains(r"RegExp(r'^[a-z0-9]+(-[a-z0-9]+)+$')"));
+      expect(note, contains('return l.setVbNotEnabled;'));
     });
 
     test('APO 模式语义说明在面板内明示', () {
@@ -270,11 +277,7 @@ void main() {
       expect(state, contains('bool _apoEndpointMatches('));
       // detach 先刷新清单、非空时以首个已附加端点为卸载对象，
       // 裁定按被卸端点复核（不用所选目标的 apoAttached）
-      final d = state.indexOf('Future<bool> detachSystemApo');
-      // detach 是文件尾函数，窗口必须夹紧到文件长（余 2274 字，
-      // 三针均已实测在内；不夹紧会 RangeError——S6 同型教训）。
-      final end = d + 4200 > state.length ? state.length : d + 4200;
-      final seg = state.substring(d, end);
+      final seg = extractBodyAfter(state, 'Future<bool> detachSystemApo');
       expect(seg, contains('apoInstalledEndpoints.isNotEmpty'));
       expect(seg, contains('stillThere'));
       expect(seg, isNot(contains('&& !apoAttached')));
@@ -284,8 +287,7 @@ void main() {
       // sections 变量只在 F5 组闭包内，本组自读。
       final sections =
           _read('app/auradsp_app/lib/features/settings/panels/sections.dart');
-      final s = sections.indexOf('class _SystemApoPanel');
-      final seg = sections.substring(s, s + 9000);
+      final seg = extractBodyAfter(sections, 'class _SystemApoPanel');
       expect(seg, contains('l.apoAttachedOn(model.apoAttachedName)'));
       expect(seg, contains('model.apoAnyAttached'));
     });
@@ -319,7 +321,18 @@ void main() {
     });
 
     test('inspectAudioDevices 带超时', () {
-      expect(tools, contains('.timeout(const Duration(seconds: 10))'));
+      // 集成订正（APP3-25）：超时改为经 _runTool 统一真杀子
+      // 进程（旧 Future.timeout 只弃 Future、挂死工具残留）。
+      // 钉不变量：inspect 传 10 秒超时，_runTool 超时 sigkill
+      // 后 rethrow，异常上抛由调用方置错。
+      final inspect = extractBodyAfter(
+          tools, 'Future<ProcessResult> inspectAudioDevices(String exePath)');
+      expect(inspect, contains('timeout: const Duration(seconds: 10)'));
+      final runTool =
+          extractBodyAfter(tools, 'Future<ProcessResult> _runTool(');
+      expect(runTool, contains('proc.exitCode.timeout(timeout)'));
+      expect(runTool, contains('proc.kill(ProcessSignal.sigkill)'));
+      expect(runTool, contains('rethrow;'));
     });
 
     test('刷新链全部埋点保持 sync 形（细审 R-D L9：防节流形静默退化）', () {
@@ -359,11 +372,11 @@ void main() {
 
   group('通知组件化接线（④）', () {
     Directory libDir() {
-      for (final base in const ['', '../', '../../']) {
-        final d = Directory('${base}app/auradsp_app/lib');
-        if (d.existsSync()) return d;
+      final d = Directory('${packageRoot().path}/lib');
+      if (!d.existsSync()) {
+        throw StateError('找不到 lib 目录（${d.path}）');
       }
-      throw StateError('找不到 lib 目录（cwd=${Directory.current.path}）');
+      return d;
     }
 
     test('全仓 showSnackBar 只许出现在 NoticeHost', () {
@@ -374,7 +387,8 @@ void main() {
         // 否则 NoticeHost 自身会被误判为违规（Windows 专属误报）。
         final path = entity.path.replaceAll('\\', '/');
         if (path.endsWith('features/notice_host.dart')) continue;
-        if (entity.readAsStringSync().contains('showSnackBar(')) {
+        if (stripSourceComments(entity.readAsStringSync())
+            .contains('showSnackBar(')) {
           offenders.add(entity.path);
         }
       }

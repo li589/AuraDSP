@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""run.py — tools/ 的唯一对外入口（统一调用器）。
+
+背景：tools/ 过去有 10+ 个平级子目录与 8 个根级薄转发，调用方各自拼路径，
+导致「脚本在哪」成为隐性契约（test/ 里 18 处写死 tools/lib/viz_frame.py）。
+本调用器把「位置」从调用方收回注册表，调用方只认名字。
+
+用法：
+    python tools/run.py list                 列出全部工具（按 group 分组）
+    python tools/run.py list --group gate    只看某一组
+    python tools/run.py gate abi             跑 ABI 门禁
+    python tools/run.py gate all             跑全部门禁（跳过 manual_only）
+    python tools/run.py test tools           跑工具自身测试
+    python tools/run.py <name> [args...]     调任意已注册工具，参数原样透传
+
+设计约定：
+  * 零第三方依赖：注册表是 JSON，只用标准库；
+  * 平台门禁：registry 里 platforms 不含当前平台时明确拒绝，不让脚本神秘失败；
+  * 编码统一：子进程一律 UTF-8，日志落 tools/logs/（不污染仓库根）；
+  * 退出码透传：shell 里可直接 `run.py gate all || exit 1`。
+
+新增工具：先在 tools/registry.json 登记，再写脚本。未登记的脚本 run.py 调不到。
+
+兼容性：只用标准库；`from __future__ import annotations` 让 `dict | None`
+这类注解在 3.7+ 都不会被求值，CI 的 Ubuntu 默认 Python 版本变化不影响。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+REGISTRY = TOOLS / "registry.json"
+LOG_DIR = TOOLS / "logs"
+
+# 日志保留策略：每次执行写一个 name-<ts>.log，`gate all` 一次就是 8 个。
+# 不清理会无限增长（94 个文件只用了几小时）。按「每个工具保留最近 N 次」
+# 而不是按时间，因为低频工具（一年跑一次）的日志也有诊断价值。
+LOG_KEEP_PER_TOOL = 5
+
+# 本进程的 stdout/stderr 钉 UTF-8：注册表与工具描述含中文，宿主控制台
+# 编码不可控（Windows 开发机 GBK、CI cp1252），不钉会在 print 时抛
+# UnicodeEncodeError 崩掉整个调用器（与 win_env_sanitize.py 同型教训）。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass  # 已被重定向到不支持重配的流时保持原样
+
+# 平台归一：registry 与这里用同一套名字
+PLATFORM = {"windows": "win", "linux": "linux", "darwin": "mac"}.get(
+    platform.system().lower(), platform.system().lower())
+
+
+def load_registry() -> dict:
+    """读注册表；缺失即失败（不允许静默降级成「随便找找」）。"""
+    if not REGISTRY.is_file():
+        sys.exit(f"[run.py] 缺少注册表 {REGISTRY}；tools 工具必经注册后调用")
+    data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    defaults = data.get("defaults", {})
+    for t in data["tools"]:
+        t.setdefault("platforms", defaults.get("platforms", ["win", "linux", "mac"]))
+        t.setdefault("interpreter", defaults.get("interpreter", "python"))
+        t.setdefault("kind", "tool")
+    return data
+
+
+def find(reg: dict, name: str) -> dict | None:
+    for t in reg["tools"]:
+        if t["name"] == name:
+            return t
+    return None
+
+
+def check_platform(tool: dict) -> None:
+    if PLATFORM in tool["platforms"]:
+        return
+    sys.exit(
+        f"[run.py] {tool['name']} 不支持当前平台 {PLATFORM}"
+        f"（仅 {', '.join(tool['platforms'])}）")
+
+
+def resolve(tool: dict) -> Path:
+    p = (TOOLS / tool["path"]).resolve()
+    if not p.is_file():
+        sys.exit(f"[run.py] 注册项 {tool['name']} 指向的文件不存在："
+                 f"{tool['path']}（注册表与磁盘已漂移）")
+    return p
+
+
+def command_for(tool: dict, path: Path) -> list[str]:
+    """按 interpreter 组装启动命令。"""
+    interp = tool["interpreter"]
+    if interp == "pwsh":
+        return ["pwsh", "-NoProfile", "-File", str(path)]
+    if interp == "bash":
+        return ["bash", str(path)]
+    if interp == "cmd":
+        # .bat/.cmd 必须经 cmd.exe /c 启动；直接执行会因找不到解释器失败。
+        return ["cmd", "/c", str(path)]
+    # python：Windows 上 `python`，其余 `python3` 优先
+    exe = sys.executable or ("python" if PLATFORM == "win" else "python3")
+    return [exe, str(path)]
+
+
+def check_requirements(tool: dict) -> bool:
+    """检查 requires 列出的前置路径；缺失时报 SKIP 而不是失败。
+
+    有些门禁需要先出包（如 dist-manifest 需要 dist/<产品>-<平台>/）。
+    把「环境没准备」和「内容有问题」分开，否则 gate all 会长期带假红。
+    """
+    missing = [r for r in tool.get("requires", [])
+               if not (ROOT / r).exists()]
+    if not missing:
+        return True
+    print(f"   SKIP 缺少前置：{', '.join(missing)}")
+    return False
+
+
+def run_tool(tool: dict, extra: list[str], quiet: bool = False,
+             log: bool = True) -> tuple[int, float]:
+    check_platform(tool)
+    path = resolve(tool)
+    cmd = command_for(tool, path) + extra
+
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    # 剥离不完整的 GIT_CONFIG_* 环境：宿主/沙箱可能只设 GIT_CONFIG_COUNT
+    # 而缺 GIT_CONFIG_KEY_0，使任何 git 命令以
+    # 「missing config key GIT_CONFIG_KEY_0」退出 128，让依赖 git 的门禁假红。
+    # 三者必须成对出现，缺一就整体剥掉（与 tools/probes/aoci_mcp.ps1 同口径）。
+    #
+    # 这是**默认行为**；toolchain.json 的 env 段可覆盖（值为 null 即删除，
+    # 见 toolchain.py 的 overlay_env）。新设备部署时不必改这里的代码。
+    gkeys = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]
+    if not all(env.get(k) for k in gkeys):
+        for k in gkeys:
+            env.pop(k, None)
+
+    # 叠加 toolchain.json 的 env 段与 SDK/Android 变量（实现在 tools/lib/）
+    try:
+        _tc = _toolchain()
+        if _tc is not None:
+            env = _tc.overlay_env(env)
+            # 把 toolchain 登记的 projectM 根导出成环境变量，
+            # 由 CMakePresets.json 的 windows-x64 / linux-x64 预设消费
+            # （预设里 cacheVariables 引用 $env{AURADSP_PROJECTM_ROOT}）。
+            # 这是「toolchain.json → 标准 cmake --preset 构建」的唯一接缝。
+            pm = _projectm_root(_tc)
+            if pm:
+                env["AURADSP_PROJECTM_ROOT"] = pm
+                env.setdefault("AURADSP_BUILD_PROJECTM_BRIDGE", "ON")
+    except Exception:  # noqa: BLE001  配置问题不得让调用器本身失败
+        pass
+
+    started = time.time()
+    proc = subprocess.run(cmd, cwd=str(ROOT), env=env,
+                          capture_output=log, text=True,
+                          encoding="utf-8", errors="replace")
+    elapsed = time.time() - started
+
+    if log:
+        if not quiet and (proc.stdout or proc.stderr):
+            sys.stdout.write(proc.stdout or "")
+            sys.stderr.write(proc.stderr or "")
+        LOG_DIR.mkdir(exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        logfile = LOG_DIR / f"{tool['name']}-{stamp}.log"
+        logfile.write_text(
+            f"# {tool['name']} -> {tool['path']}\n"
+            f"# argv: {' '.join(cmd)}\n"
+            f"# rc={proc.returncode} {elapsed:.1f}s\n\n"
+            f"{proc.stdout or ''}{proc.stderr or ''}", encoding="utf-8")
+        prune_logs(tool["name"])
+    return proc.returncode, elapsed
+
+
+def _toolchain():
+    """加载仓库根的 toolchain 模块；不可用时返回 None。
+
+    配置/模块问题绝不能使调用器本身失败——工具链配置缺失时应当
+    「按 PATH 继续跑」，诊断交给 `run.py check-toolchain`。
+    """
+    try:
+        import importlib.util
+        path = TOOLS / "lib" / "toolchain.py"
+        if not path.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("aura_toolchain", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _projectm_root(tc) -> str:
+    """按当前平台挑出可用的 projectM SDK 根；不可用返回空串。
+
+    只认「真的能用」的根：必须同时有 include/projectM-4/core.h 与
+    lib/ 下的 libprojectM-4 库（或 Windows 的 .lib）。
+    登记了路径但目录尚未 build 过的情况很常见（Linux VM 实测：
+    build/projectm-sdk/linux-x64/Release 只有 config.h，没有 .so），
+    此时返回空串，让 CMake 保持桥关闭而不是配置失败。
+    """
+    plat = PLATFORM
+    order = {
+        "win": ("projectm_windows_x64_msvc", "projectm_windows_x64_mingw",
+                "projectm"),
+        "linux": ("projectm_linux_x64", "projectm"),
+        "mac": ("projectm_macos_arm64", "projectm_macos_x64", "projectm"),
+    }.get(plat, ("projectm",))
+
+    for key in order:
+        root = tc.sdk(key)
+        if not root:
+            continue
+        r = Path(root)
+        if not r.is_dir():
+            continue
+        # 头文件
+        header = r / "include" / "projectM-4" / "core.h"
+        if not header.is_file():
+            # 也接受 <root>/include/projectM-4 在 <root>/Release/include 下的布局
+            alt = r / "Release" / "include" / "projectM-4" / "core.h"
+            if alt.is_file():
+                r = r / "Release"
+                header = alt
+            else:
+                continue
+        # 库文件
+        libdirs = [r / "lib", r / "bin", r / "Release" / "src" / "libprojectM"]
+        pats = ["libprojectM-4.so", "libprojectM-4.so.*", "projectM-4.lib",
+                "libprojectM-4.dll.a", "libprojectM-4.dylib"]
+        for d in libdirs:
+            if not d.is_dir():
+                continue
+            for pat in pats:
+                if any(d.glob(pat)):
+                    return str(r)
+    return ""
+
+
+def prune_logs(name: str, keep: int = LOG_KEEP_PER_TOOL) -> int:
+    """只保留该工具最近 keep 个日志，返回删除数。
+
+    按工具分别保留而不是全局按时间：低频工具（一年跑一次）的日志
+    也有诊断价值，不该被高频的 gate 挤掉。
+    """
+    try:
+        logs = sorted(LOG_DIR.glob(f"{name}-*.log"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return 0
+    removed = 0
+    for old in logs[keep:]:
+        try:
+            old.unlink()
+            removed += 1
+        except OSError:
+            pass  # 文件被占用（如正在查看）时保留，不阻断执行
+    return removed
+
+
+def cmd_list(reg: dict, group: str | None) -> int:
+    groups: dict[str, list[dict]] = {}
+    for t in reg["tools"]:
+        groups.setdefault(t["group"], []).append(t)
+    for g in sorted(groups):
+        if group and g != group:
+            continue
+        print(f"\n[{g}]")
+        for t in sorted(groups[g], key=lambda x: x["name"]):
+            mark = ""
+            if PLATFORM not in t["platforms"]:
+                mark = f"  (仅 {','.join(t['platforms'])})"
+            elif t.get("manual_only"):
+                mark = "  (手动专用)"
+            print(f"  {t['name']:<18} {t['desc']}{mark}")
+    return 0
+
+
+def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
+    """gate all / test tools 这类分组批量执行。"""
+    members = [t for t in reg["tools"]
+               if t["group"] == group and not t.get("manual_only")]
+    members = [t for t in members if PLATFORM in t["platforms"]]
+    if group == "test":
+        # test 组按需跑：test tools => tools/tests 下的 unittest
+        return run_tool_tests()
+
+    if targets == ["all"] or not targets:
+        if not members:
+            print(f"[run.py] 组 {group} 在当前平台没有可跑项")
+            return 0
+        results = []
+        print(f"[run.py] 跑 {group} 组：{len(members)} 项\n")
+        skipped = []
+        for t in members:
+            print(f"── {t['name']} ─ {t['desc']}")
+            if not check_requirements(t):
+                skipped.append(t["name"])
+                print()
+                continue
+            rc, sec = run_tool(t, [], log=True)
+            status = "PASS" if rc == 0 else f"FAIL(rc={rc})"
+            print(f"   {status}  {sec:.1f}s\n")
+            results.append((t["name"], rc))
+        failed = [n for n, rc in results if rc != 0]
+        print("=" * 50)
+        print(f"gate 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
+              + (f"，{len(skipped)} 项跳过（缺前置）" if skipped else ""))
+        if skipped:
+            print("跳过：" + ", ".join(skipped))
+        if failed:
+            print("失败：" + ", ".join(failed))
+        return 0 if not failed else 1
+
+    # 单个目标
+    tool = find(reg, targets[0])
+    if not tool:
+        sys.exit(f"[run.py] 未注册的工具：{targets[0]}（先查 run.py list）")
+    rc, _ = run_tool(tool, targets[1:])
+    return rc
+
+
+def run_tool_tests() -> int:
+    """跑 tools/tests/ 下全部 unittest（此前这 7 个测试无人调用，等同废测）。"""
+    tdir = TOOLS / "tests"
+    if not tdir.is_dir():
+        print("[run.py] 没有 tools/tests 目录")
+        return 0
+    files = sorted(tdir.rglob("test_*.py"))
+    if not files:
+        print("[run.py] tools/tests 下没有 test_*.py")
+        return 0
+    print(f"[run.py] 跑工具自身测试：{len(files)} 个文件\n")
+    failed = []
+    for f in files:
+        print(f"── {f.relative_to(TOOLS)}")
+        proc = subprocess.run([sys.executable, str(f)], cwd=str(ROOT),
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                   "PYTHONUTF8": "1"},
+                              text=True, encoding="utf-8", errors="replace")
+        print(f"   {'PASS' if proc.returncode == 0 else 'FAIL'} "
+              f"(rc={proc.returncode})\n")
+        if proc.returncode != 0:
+            failed.append(f.name)
+    print("=" * 50)
+    print(f"工具测试：{len(files) - len(failed)}/{len(files)} 通过")
+    if failed:
+        print("失败：" + ", ".join(failed))
+    return 0 if not failed else 1
+
+
+def main() -> int:
+    reg = load_registry()
+
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        print(f"当前平台：{PLATFORM}；已注册 {len(reg['tools'])} 个工具。")
+        return 0 if len(sys.argv) >= 2 else 1
+
+    first = sys.argv[1]
+    rest = sys.argv[2:]
+
+    if first == "list":
+        group = None
+        if "--group" in rest:
+            group = rest[rest.index("--group") + 1]
+        return cmd_list(reg, group)
+
+    if first in ("gate", "test", "build", "gen"):
+        return cmd_group(reg, first, rest)
+
+    tool = find(reg, first)
+    if not tool:
+        sys.exit(f"[run.py] 未注册的工具：{first}\n"
+                 f"        可用：python tools/run.py list")
+    rc, _ = run_tool(tool, rest)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

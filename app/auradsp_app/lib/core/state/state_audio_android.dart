@@ -120,6 +120,19 @@ class AndroidSessionState {
 }
 
 /// Android 无 Root 捕获的电源开关语义（其余平台走 toggleBypass）。
+/// SystemFx 同步签名（APP1-27，纯函数）：必须覆盖 _systemFxParams
+/// 全部字段——旧签名漏 freqs/bassCutoff，单独改动不触发同步。
+String systemFxSignature(Map<String, Object?> p) {
+  String nums(String k) => ((p[k] as List?) ?? const [])
+      .map((e) => (e as num).toStringAsFixed(2))
+      .join(',');
+  return '${nums('freqs')}|${nums('gains')}|${p['preampDb']}|'
+      '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
+      '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
+      '${p['compTimeconstant']}|${p['limiterOn']}|'
+      '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
+}
+
 extension AudioAndroidState on AppModel {
   /// 电源开关（主页方形按钮与窄屏底栏圆按钮共用）。
   ///
@@ -324,7 +337,9 @@ extension AudioAndroidState on AppModel {
     final op = ++_rootEffectOpGen;
     final ok = await rootEffect.startWatcher(config.androidCaptureUids);
     if (_disposed || op != _rootEffectOpGen || audioMode != mode.id) {
-      unawaited(rootEffect.stopWatcher());
+      // APP1-29：仍在增强模式说明新一轮 start 已接管守望，
+      // 旧完成不得 stopWatcher 误杀；仅切离模式才停。
+      if (audioMode != mode.id) unawaited(rootEffect.stopWatcher());
       // 起守望的半路被切走：电源没亮起来，显示面同样归零（否则
       // 上一轮attach/上一条链的旧帧会留在这条被作废的链上）。
       if (!_disposed) _clearVizState();
@@ -366,10 +381,20 @@ extension AudioAndroidState on AppModel {
   Future<void> adoptWatchDaemonIfRunning() async {
     if (_disposed || rootEffectAttached) return;
     if (audioMode != AndroidProcessingMode.rootEnhanced.id) return;
+    // APP1-29：等待期切模式/新 start 都会推进代际，旧 adopt
+    // 完成不得置 attached/启动轮询。
+    final op = _rootEffectOpGen;
     final st = await rootEffect
         .watcherStatus()
         .timeout(const Duration(seconds: 3), onTimeout: () => null);
-    if (_disposed || st == null || !st.watching) return;
+    if (_disposed ||
+        op != _rootEffectOpGen ||
+        audioMode != AndroidProcessingMode.rootEnhanced.id ||
+        rootEffectAttached ||
+        st == null ||
+        !st.watching) {
+      return;
+    }
     rootEffectAttached = true;
     _rootEnhancedSessions
       ..clear()
@@ -869,16 +894,7 @@ extension AudioAndroidState on AppModel {
     };
   }
 
-  String _systemFxSignatureOf() {
-    final p = _systemFxParams();
-    final gains = (p['gains'] as List<double>)
-        .map((g) => g.toStringAsFixed(2))
-        .join(',');
-    return '$gains|${p['preampDb']}|${p['bassOn']}|${p['bassGain']}|'
-        '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
-        '${p['compTimeconstant']}|${p['limiterOn']}|${p['limiterThreshold']}|'
-        '${p['limiterReleaseMs']}';
-  }
+  String _systemFxSignatureOf() => systemFxSignature(_systemFxParams());
 
   void _startSystemFxSync() {
     systemFxSyncTimer?.cancel();

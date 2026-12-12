@@ -196,6 +196,11 @@ typedef char auradsp_viz_frame_abi_size_check[
 
 /* ---- 生命周期（控制线程） ---- */
 auradsp_handle auradsp_create(float sample_rate, int max_block_frames);
+/* ENG-10 停流前置契约：调用 destroy 前宿主必须先停流——即保证不再
+ * 发起任何新的 auradsp_* 调用（process/set/get/viz_read 皆然），且
+ * 已返回的调用不再触碰 handle。destroy 内部会拒绝新进入的 RT 块
+ * 并有界等待已在途的 process 块排空，但它无法防住 destroy 开始后
+ * 才发起的调用（handle 释放后即悬垂）。destroy 返回后 handle 失效。 */
 void           auradsp_destroy(auradsp_handle h);
 
 /* ---- RT 音频（仅音频线程；stereo 或多声道交织，按 channels.count 解释） ---- */

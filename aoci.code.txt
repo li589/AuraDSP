@@ -2222,10 +2222,6 @@ vm_abi_check.py[TQ5T]: F:VM ABI检查：虚拟机内引擎ABI的核验件 | R:- 
 ===D:/temp_desktop/Proj/JamesDSP/tools/===
 README.md[XG5S]: F:tools 目录说明：职责边界、工具分组与入口索引 | R:- | A:工具区与 test 区的判据；bin 构建工程表（含 run_dart_tests、progress_ui、gen_engine_map）；根级生成器与远程助手；2026-12-09 增补构建与打包边界登记（发行打包只在 installer、build_windows 是开发循环）、Emergency_Fix_Audio.cmd 根级刻意落位例外与 agentd 指针；probe 两节按 B2 改写：29 件一次性探针删除、保留 mem_* 族/find_file_holders/probe_viz_cost 共 9 件；同日再登记多声道走带两件（mc_monitor_rec/run_mc_walk）与 paplay/parecord 多声道音量置零陷阱 | S:有断言且进回归门禁的工具必须归 test 并登记 runner.py，不入 tools；探针用完即删出工作树，结论沉淀进审查/取证文档
 build_windows.ps1[XV7T]: F:根构建包装脚本：Windows全量构建的统一入口，转发tools/windows实现 | R:- | A:构建基础设施 | S:构建一律走本根包装脚本，嵌套调用子目录脚本曾静默无产出致暂存旧构建混入打包
-gen_apo_param_layout.py[XV7L]: F:从参数表生成APO v7的C/Dart槽位、类型与块偏移 | R:code:engine/engine_param_table.h,code:test/smoke/smoke_apo_param_layout.py | A:解析标准/custom/动态参数，尾追加文件效果enable与comp.threshold/comp.ratio，生成六字符串槽和覆写偏移；--check只读比对 | S:参数变更须同轮重跑；既有数值槽不移位；未明确分类的id必须生成失败
-gen_param_contract.py[XV7M]: F:参数契约夹具生成：由参数表与引擎三文件行数派生契约夹具 | R:- | A:生成工具，param_contract_test的Part D行数哨兵守其产物 | S:改engine_param_table.h、engine_internal.h或auradsp_engine.cpp任一行数必须同轮重跑本工具，否则J6单点红
-gen_theme.py[XQ4S]: F:主题生成：由主题定义产出主题代码 | R:- | A:生成工具 | S:-
-l10n_cjk_scan.py[XQ5T]: F:CJK文案扫描：检出文案中的编码与缺键问题 | R:- | A:本地化卫生工具 | S:-
 out_build_engine.bat[XV4T]: F:引擎构建批处理：out目录构建的便利入口 | R:- | A:构建辅助 | S:-
 perf_regression.py[XQ5T]: F:性能回归工具：四场景性能回归的驱动与比对 | R:- | A:性能验证工具 | S:性能回归须人工前台会话跑
 remote_win10.ps1[XQ4T]: F:Win10虚拟机远程脚本：guest操作的便利入口 | R:- | A:远程验证基础设施 | S:-
@@ -2243,47 +2239,17 @@ dart_swallow_scan.py[XQ6M]: F:Dart静默异常扫描：检出未记录的catch�
 debug_log_scan.py[XQ5T]: F:调试日志扫描：检出违规进入RT路径的日志调用 | R:- | A:仓库卫生工具 | S:-
 dist_manifest.py[XO8M]: F:发行清单工具：为发行目录生成 build-info.txt（版本、提交、受管产物 SHA256），并提供目录与归档两级校验。 | R:code:installer/linux/pack.py,code:installer/release.py,code:.github/workflows/linux-pack.yml | A:collect 递归收受管产物并记相对 POSIX 路径；--check 校验目录；--check-archive 校验 zip 与 tar.gz 内成员与包内清单；--platform 覆盖产品名。 | S:清单必须递归收集而非只收顶层：Linux 产物全在 lib/，Windows 的 data/ 与 driver/ 同样是顶层盲区。退出码固定 0 通过、2 产物不符或缺失、1 清单缺失。归档成员可带一层发行名前缀，以清单所在目录为相对基准比对。
 fetch_via_api.py[XQ4M]: F:API抓取工具：经GitHub API获取远端信息 | R:- | A:辅助工具 | S:未认证API有速率限制，批量查询需节制
-fix_docs_links.py[XQ5S]: F:文档链接修复：批量修正文档互链 | R:- | A:文档卫生工具 | S:-
 gen_engine_map.py[XQ6T]: F:引擎导出图生成：由.def生成.map的工具 | R:- | A:导出登记的生成面 | S:改导出先改.def再经本工具生成.map，禁止手写.map
-gen_report.py[XQ5M]: F:报告生成工具：测试与验证报告的汇总产出 | R:- | A:辅助工具 | S:-
 gen_reverb_presets.py[XQ4T]: F:混响预设生成：由参数定义产出预设数据 | R:- | A:生成工具 | S:-
 patch_id_scan.py[XQ6S]: F:补丁编号扫描：核对legacy补丁注释与台账编号 | R:- | A:D6门禁的工具面 | S:-
 push_via_api.py[XQ4M]: F:API推送工具：经GitHub API推送的应急通道 | R:- | A:辅助工具 | S:仅在常规git通道不可用时使用
-rebuild_plugin_cache.py[XQ5S]: F:插件缓存重建：重建插件扫描缓存 | R:- | A:辅助工具 | S:-
 run_dart_tests.py[XO7M]: F:Dart 单测串行运行器：逐文件跑 flutter test，汇总通过数与平台跳过项，并隔离基线失效文件。 | R:code:app/auradsp_app/test | A:按文件串行执行（禁用全量并发）；QUARANTINED 名单内文件明示隔离、不计失败；汇总行含 SKIP-PLATFORM 与 QUARANTINE 计数。 | S:必须按文件串行跑，全量并发会互相抢占导致假红。基线失效文件只许登记 QUARANTINED 并在注释写明恢复路径，禁止放宽断言修绿。状态行含中文，标准流必须启动即钉 UTF-8，否则 cp1252/GBK 下 UnicodeEncodeError 会崩掉调用方。
-run_tests.py[XQ6T]: F:测试运行器：组织原生与烟测的批量执行 | R:- | A:测试基础设施 | S:两套全量不得同时跑
 scan_engine_strings.py[XQ5S]: F:引擎字符串扫描：检出引擎二进制内的标志字符串 | R:- | A:发行核验工具 | S:Dart AOT中文串为UTF-16LE，英文为UTF-8，扫描口径须分开
 verify_dll_copies.py[XQ6M]: F:DLL副本核验：核对各副本与构建产物的一致性 | R:- | A:发行核验工具 | S:构建驱动树后、跑runner前必须刷新副本，副本不入git
 viz_frame.py[XQ4T]: F:可视化帧工具：抓取与比对可视化帧 | R:- | A:调试辅助工具 | S:-
 win_env_sanitize.py[XO7M]: F:外部命令环境归一化启动器：合并 PATH 变体、剥离污染变量，并在启动前把标准流钉成 UTF-8。 | R:code:tools/windows/build_windows.ps1,code:.github/workflows/windows-installer.yml | A:收齐各 PATH 变体取并集；其余环境变量保留首次出现值；reconfigure 标准流为 utf-8 加 errors=replace 后 exec 目标命令。 | S:标准流必须钉 UTF-8 且 errors=replace：本工具打印含中文摘要，宿主控制台编码不可控（windows-latest 为 cp1252、开发机 GBK），不钉会 UnicodeEncodeError 崩掉调用方。构建脚本的外部命令都必须经它启动。
 progress_ui.py[XV9L]: F:长跑脚本的独立Tk进度小窗：JSON行经stdin旁观进度，stdout回传CANCEL，管道断裂时_safe_drop永久静默；非交互会话走事件文件中继+计划任务拉起查看器 | R:code:test/smoke/smoke_progress_ui.py,code:installer/packkit/common.py | A:pythonw子进程标准库零新依赖；宿主公开方法永不抛；EOF自终止不留孤儿窗；AURADSP_NO_UI全局禁用，--no-progress-ui等价；管道模式写侧走专用写线程加512有界队列，普通事件满即丢弃、done事件挤占队首保底、退出排空等待后收管 | S:管道断裂必须显式处理不得拖死宿主脚本；直挂假proc的测试路径保留同步发送，队列路径只在_attach建立后启用
 build_watch_dex.py[XV6S]: F:Root 守护进程 dex 构建脚本：javac 8 + jar + d8(min-api 26)，从 android/daemon 纯 Java 源码产出 assets/watch_daemon.dex。 | R:code:app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java,code:app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/WatchDaemonClient.kt | A:SDK 按 --sdk > ANDROID_HOME > ANDROID_SDK_ROOT > 本机默认解析，取最新 android.jar 与 d8.bat；临时目录 javac -source 8 -target 8 -bootclasspath 编译，jar cf 打包后 cmd /c d8 转 dex，成功才覆盖 asset；javac/jar 必须在 PATH。 | S:d8 不收目录输入，必须先 jar 打包；javac 高 source 版本与 -bootclasspath 冲突，故钉 source 8；源码必须纯 Java 无 lambda（app_process 的 CLASSPATH 无 kotlin-stdlib，android.jar 缺 LambdaMetafactory）。
-
-===D:/temp_desktop/Proj/JamesDSP/tools/calibration/===
-cal2vdc.py[XQ4L]: F:校准转VDC工具：把校准数据转为.vdc文件 | R:- | A:校准辅助工具 | S:-
-
-===D:/temp_desktop/Proj/JamesDSP/tools/debug/===
-README.md[XG4T]: F:debug工具说明：调试脚本的用途与入口 | R:- | A:工具区说明 | S:-
-run_debug.ps1[XQ4T]: F:调试运行脚本：拉起带调试日志的应用 | R:- | A:调试辅助工具 | S:-
-summarize_trace.py[XQ4T]: F:跟踪汇总：把调试跟踪日志汇成摘要 | R:- | A:调试辅助工具 | S:-
-
-===D:/temp_desktop/Proj/JamesDSP/tools/probe/===
-probe_viz_cost.py[XQ4S]: F:可视化成本探针：可视化渲染开销测量 | R:- | A:探针工具，非常驻门禁，按需手动运行 | S:-
-find_file_holders.py[XP5T]: F:找出打开了 dist 目录下文件的进程（含只有 section 映射的进程） | R:code:tools/probe/mem_mapped_all.py | A:枚举全机句柄或映射后按路径匹配，输出 pid 与进程名；能识别仅以 section 映射占用文件而不持有普通句柄的情形 | S:只读诊断，不得对被抑进程做写入或终止；只按普通句柄枚举会漏掉仅 section 映射的占用者
-mem_block_churn.py[XP5T]: F:连续采样大块地址集合，判断是持续新建（泄漏/未复用）还是地址复用 | R:code:tools/probe/mem_private_blocks.py | A:在多个时刻抓取 >=15MB 的 PRIVATE RW 块基址并比对集合差异：新增且旧的不消失为泄漏，地址复用为正常池化 | S:只读探针（VirtualQueryEx），不得带写权限打开目标；单次采样无法区分泄漏与池化，必须多时刻对照
-mem_block_content.py[XP5S]: F:对 PRIVATE 大块做内容采样，识别零填充、纹理数据或堆元数据 | R:code:tools/probe/mem_private_blocks.py | A:按页抽样读取字节并做零率/熵与特征字节统计，输出分类猜测供人工判断 | S:只读采样（ReadProcessMemory），不得写目标内存；内容分类只是启发式，结论必须与 GUI 资源与块数量交叉验证
-mem_gui_resources.py[XP5T]: F:目标暂停时统计图形相关句柄与堆分配，定位离屏层数量 | R:code:tools/probe/mem_private_blocks.py | A:暂停态下快照 USER/GDI 句柄计数与堆块，供离屏 surface 数量与内存对照 | S:必须在目标暂停（数据静止）时采样，运行中句柄在变会让计数无法复现
-mem_mapped_all.py[XP5T]: F:列出所有 MAPPED/IMAGE 段及其文件名，识别堆段与驱动内存 | R:code:tools/probe/mem_regions.py | A:按类型与 MappedFileName 归集占用，区分匿名堆段、镜像与文件映射 | S:匿名 MAPPED 段无文件名，不能当文件映射统计；只读枚举不得影响目标
-mem_private_blocks.py[XP5T]: F:统计 PRIVATE 可写大块的数量与总量分布，判断是否为规律性大分配 | R:code:tools/probe/mem_regions.py | A:按大小分档汇总 PRIVATE RW 块数与字节数，输出最大块列表与总量占比 | S:WorkingSet 包含共享可回收页，判断泄漏要看 PRIVATE 而不是仅看 WorkingSet
-mem_quick.py[XP5T]: F:切页前后对照测量：记录关键指标并计算差值 | R:code:tools/probe/mem_private_blocks.py | A:一次调用同时给出切页前/后快照与差值，输出 JSON 供脚本对比多轮 | S:必须在 UI 稳定后再采，带着动画帧的差值会把重绘开销误认为页面固有占用
-mem_regions.py[XP5S]: F:枚举目标进程虚拟内存区域，按类型与 MappedFileName 归集占用 | R:code:tools/probe/mem_private_blocks.py | A:用 VirtualQueryEx 走一遍地址空间，输出每类区域的数量与总字节；不需调试器附加的只读取证 | S:只读枚举，不得用需要写权限的 OpenProcess；归集必须区分 PRIVATE/MAPPED/IMAGE，否则无法回答占用落在哪类内存
-mc_monitor_rec.py[XP8T]: F:多声道 monitor 录制分析器：pa_simple FFI 按引擎声道序开 8 声道流，逐秒输出每声道 RMS 与最响声道 | R:code:tools/probe/run_mc_walk.sh,code:test/data/chwalk_7.1.wav | A:以引擎序 FL FR C LFE SL SR BL BR 的显式声道图开 48kHz float32 录制流读指定 source，逐秒聚合 RMS；供无 7.1 声卡/设备时数字判读多声道路由与声道序 | S:不得用 paplay/parecord 替代——二者在 PipeWire Pulse 服务上把自开流的非 FL/FR 声道音量置零、读数恒假；声道序以 engine/chain/channel_map.h 为单一真相，改序先改那里；必须以系统 python3 运行——miniconda python3.13 在 pa_simple_read 内段错误（2026-12-09 实证）
-run_mc_walk.sh[XW9T]: F:逐声道走带验证驱动：pw-play 把走带文件打进 8 声道 sink 并录其 monitor 判读走带序 | R:code:tools/probe/mc_monitor_rec.py,code:test/data/chwalk_7.1.wav | A:无参自建引擎序 8ch 门 sink（auradsp_gate8）自测毕卸载；给 sink 名则对现成 sink（如 App 运行中的 auradsp_virtual）走带并录其 monitor；期望走带序为文件序经声道名路由后落入的引擎序（序列见脚本头注释）；录制器一律以 /usr/bin/python3 调用 | S:播放只许 pw-play、录制只许 mc_monitor_rec（paplay 系多声道置零陷阱）；自建 sink 用完必卸载，给现成 sink 时不得动其生命周期
-aoci_build_update.py[XQ5T]: F:AOCI 维护辅助：从 aoci_maintain 回执构造 aoci_update_entry 批次参数，哈希与候选身份一律程序读取。 | R:code:tools/probe/aoci_mcp.ps1,code:tools/probe/aoci_entry_lint.py | A:解包 MCP JSON-RPC 信封取回执；按候选顺序配对 Entry 与 source_sha256/candidate_id；以 code_plan.batch_id 填 code_batch_id。 | S:载荷必须 ensure_ascii=True 输出纯 ASCII：中文路径以原始字节经 PowerShell 写 stdin 会被转成本地代码页，服务端判定 path 与候选不一致（2026-12-10 实测）。哈希绝不手抄，曾因手抄 sha256 丢字符被连拒三次。
-aoci_entry_lint.py[XQ6S]: F:AOCI Entry 配额预检：按 FRAS v2 逐条校验格式、Tag 字典、R 项数与规范身份、A 项数、S 按 C 档配额与字段长度。 | R:code:tools/probe/aoci_build_update.py,code:aoci.meta.txt | A:正则解析单行 Entry 为 A/B/C/D/E 与 F/R/A/S；校验 A/B/C/E 是否落在 Tag 字典内；按 C 值查 S 配额并汇总失败条数。 | S:S 配额口径取自 aoci.meta.txt 的 C9-8≤600 C7-4≤200 C3-1≤50，即 C4 属 C7-4 档上限 200，不是 50。Tag 字典必须逐字照抄 Meta，B=X/B=F/A=U 这类非法值会被服务端整批拒绝且只报第一条。
-aoci_mcp.ps1[XQ5T]: F:AOCI MCP 会话驱动器：起一次 stdin/stdout MCP 会话、完成握手并调用单个工具，返回原始结果。 | R:code:tools/probe/aoci_build_update.py | A:initialize 与 notifications/initialized 握手后发 tools/call，按 id 等待对应结果行后结束进程。 | S:本仓 AOCI 为 Volumes v1，CLI 的 index update 与 update-entry 均报「不支持修改Volumes v1正式认知」，写入只能走 mcp。子进程须剥离 GIT_CONFIG_COUNT/KEY_0/VALUE_0：三者不成对时内部 git 查询失败，scope 误判全失效。
-aoci_e_scale_report.py[XQ5T]: F:E 档错配清单生成器：直接解析 aoci.code.txt 并按文件实际行数复算应有规模字母，输出全量错配表。 | R:code:aoci.code.txt,code:tools/probe/aoci_entry_lint.py | A:按 ===目录=== 分段还原条目完整路径；按 T<100<=S<200<=M<400<=L 映射；可选 --json 输出明细并按档位变化分布汇总。 | S:本工具是为绕过 index score --dim escale 而写的——该命令在 Volumes v1 布局下返回「不支持修改Volumes v1正式认知」。行数以字节流统计换行，与 AOCI 口径一致；改映射边界必须与 aoci.meta.txt 的 E 字典同步。
-aoci_efix.py[XQ5S]: F:按 E 档错配定向修一批：选错配文件、领优化批、只改 E 字母并提交。 | R:code:tools/probe/aoci_efix.py,code:tools/probe/aoci_e_scale_report.py,code:tools/probe/aoci_mcp.ps1 | A:读 aoci_e_scale_report 的清单按 --kind 筛选；移除 optimization-active.json 使请求成为会话首请求；以 object_refs 领批后只替换标签的 E 位，其余逐字保留。 | S:object_refs 只在 optimization 会话首次请求有效，每批必须先移走 optimization-active.json，否则报 object_refs_only_allowed_on_initial_request。候选 source_sha256 会过期，复用旧回执会报身份无效，必须每批重领。
 
 ===D:/temp_desktop/Proj/JamesDSP/tools/remote/===
 sync_to_vm.py[XQ5S]: F:远程同步工具：把文件同步到虚拟机的通道脚本；凭据只从环境变量/参数取，并使用VM_KNOWN_HOSTS与RejectPolicy验证主机密钥 | R:- | A:连接前加载受控known_hosts并set_missing_host_key_policy(RejectPolicy)，逐文件sftp.put独立成败并逐个打印，任一失败整体非零退出 | S:大文件经中继须限速或走开发机直连；缺凭据即报错退出，不得回落内置口令；UnknownHost或key变更必须失败，禁止AutoAddPolicy自动信任
@@ -2298,13 +2264,6 @@ guest_file_info.py[XQ3T]: F:文件大小与SHA-256核对 | R:code:tools/remote/S
 guest_reaper_state.py[XQ3T]: F:宾机 REAPER 状态回读：按 %APPDATA% 定点路径定位 reaper.ini 并打印 [asiochan] 段的 ASIO 声道范围 | R:code:tools/remote/guest_telemetry.py | A:范围全开（0 7 0 7）只说明设备开路，轨道与主轨 Track channels 仍须各自设目标声道数 | S:-
 guest_telemetry.py[XO4T]: F:宾机 ASIO 遥测块采样器：读 Local\AuraDSP_AsioDriverTelemetry 打印 dawCh/running 与逐声道处理前/后峰值（须与DAW同交互会话运行） | R:code:tools/remote/Invoke-GuestScript.ps1 | A:--samples/--interval 可调；判读口径：入零为 DAW 路由侧、入有出零为引擎侧、出有而 App 不显为消费侧 | S:ctypes 调 kernel32 必须声明 restype/argtypes，否则 64 位句柄被截断、MapViewOfFile 访问违例
 parse_check.ps1[XQ3T]: F:PS1语法与编码检查 | R:code:tools/remote/README.md | A:扫描同目录或指定路径；报告错误；通过0、失败1 | S:不硬编码路径；非ASCII须BOM；只解析不执行
-
-===D:/temp_desktop/Proj/JamesDSP/tools/resource_pipeline/===
-build_packages.py[XV6M]: F:资源包构建：生成core与full双轨资源zip及包级manifest | R:code:assets/manifest.json,code:installer/packkit/resources.py | A:按manifest组装声学资源，实扫assets/plugins下CLAP/so并纳入core/full，递归收录assets/milkdrop脚本且保留目录结构 | S:资源内容变更才出新资源版；大插件二进制不入主manifest而由实扫与synthetic条目补齐；相对路径必须规范化以避免重复
-clean_and_organize.py[XQ5L]: F:资源整理：资源目录的清洗与组织 | R:- | A:资源管线工具 | S:-
-merge_resources.py[XQ5T]: F:资源合并：多来源资源的合并入管线 | R:- | A:资源管线工具 | S:-
-sync_milkdrop_assets.py[XV4T]: F:把仓库assets/milkdrop脚本镜像到Flutter包内assets/milkdrop | R:code:tools/windows/build_windows.ps1,code:app/auradsp_app/pubspec.yaml | A:递归收集.milk/.milkdrop，报告新增、变更与删除；默认复制并清理空目录，--check只核对不写盘 | S:开发源只有仓库assets/milkdrop；源为空必须失败；镜像侧多余脚本要被删除但不能回写开发源
-build_android_assets.py[XV6S]: F:由桌面资源包派生 Android 内置轻量包，剔除桌面 CLAP 二进制并重打包 | R:code:app/auradsp_app/lib/core/io/resource_unpacker.dart,code:test/smoke/smoke_android_resource_pack.py | A:读桌面 core 包并按白名单保留 Android 需要的类别，剔除 lsp-plugins-clap-win/linux 等桌面二进制后重新打包，输出到 AGP assets/resources | S:剔除内容后必须 bump kResourceBundleVersion，否则已装设备不会重解包而继续用旧包；zip 内路径不得背 flutter_assets 前缀
 
 ===D:/temp_desktop/Proj/JamesDSP/tools/windows/===
 build_host_x86.bat[XV5T]: F:x86隔离宿主构建批处理：plugin_host_x86的构建入口 | R:- | A:构建基础设施 | S:双宿主按位宽分开构建

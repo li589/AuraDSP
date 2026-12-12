@@ -268,33 +268,82 @@ abstract final class PlatformProfile {
         : '/path/to/file.${extension ?? 'ext'}';
   }
 
-  /// 引擎库候选（按加载顺序）。Windows 清单与 M3 前逐项一致。
+  /// 开发期仓库相对候选是否启用（APP3-01）：正式包恒关——候选
+  /// 一律锚定可执行文件目录，裸名/CWD 相对路径不再交给系统
+  /// 加载器（CWD 种植同名库即可劫持）。flutter test 与显式
+  /// 环境变量 AURADSP_DEV_LIBRARY_CANDIDATES=1 时才追加开发
+  /// 候选，且仍以绝对路径形式给出。
+  static bool get _devLibraryCandidates =>
+      isTestRun ||
+      Platform.environment['AURADSP_DEV_LIBRARY_CANDIDATES'] == '1';
+
+  /// 把相对候选锚定到 [executableDir]（纯函数，可单测）。
+  /// [installedRelative] 恒启用；[devRelative] 仅
+  /// [includeDevCandidates] 时以 [devBaseDir]（默认 CWD）为锚追加。
+  @visibleForTesting
+  static List<String> anchoredLibraryCandidates({
+    required String executableDir,
+    required List<String> installedRelative,
+    List<String> devRelative = const [],
+    bool includeDevCandidates = false,
+    String? devBaseDir,
+  }) {
+    final sep = Platform.pathSeparator;
+    String join(String base, String rel) =>
+        '$base$sep${rel.replaceAll('/', sep).replaceAll(r'\', sep)}';
+    return [
+      for (final rel in installedRelative) join(executableDir, rel),
+      if (includeDevCandidates)
+        for (final rel in devRelative)
+          join(devBaseDir ?? Directory.current.path, rel),
+    ];
+  }
+
+  static List<String> _anchored(
+    List<String> installedRelative, {
+    List<String> devRelative = const [],
+  }) =>
+      anchoredLibraryCandidates(
+        executableDir: executableDir,
+        installedRelative: installedRelative,
+        devRelative: devRelative,
+        includeDevCandidates: _devLibraryCandidates,
+      );
+
+  /// 引擎库候选（按加载顺序，APP3-01 后恒为绝对路径；
+  /// Android 例外：APK nativeLibraryDir 在链接器默认搜索路径上）。
   static List<String> get engineLibraryCandidates {
     if (Platform.isWindows) {
-      return const [
-        'auradsp_engine.dll', // exe 旁（bundle root）
-        'engine\\auradsp_engine.dll', // engine/ 子目录
-        'build\\windows\\x64\\runner\\Release\\auradsp_engine.dll', // 桌面 Release 构建产物
-        'build\\windows\\x64\\runner\\Debug\\auradsp_engine.dll', // 桌面 Debug 构建产物
-        '..\\..\\core\\desktop\\windows\\out\\Release\\auradsp_engine.dll', // 单测 CWD (app/auradsp_app)
-        'core\\desktop\\windows\\out\\Release\\auradsp_engine.dll', // 仓库根目录 CWD
-      ];
+      return _anchored(
+        const ['auradsp_engine.dll', r'engine\auradsp_engine.dll'],
+        devRelative: const [
+          r'build\windows\x64\runner\Release\auradsp_engine.dll',
+          r'build\windows\x64\runner\Debug\auradsp_engine.dll',
+          r'..\..\core\desktop\windows\out\Release\auradsp_engine.dll',
+          r'core\desktop\windows\out\Release\auradsp_engine.dll',
+        ],
+      );
     }
     if (Platform.isLinux) {
-      return const [
-        'libauradsp_engine.so', // 裸名：dlopen 经 runner/lib 的 RPATH 命中 bundle lib/
-        'lib/libauradsp_engine.so', // bundle 根为 CWD 时的 lib/ 子目录
-        'engine/libauradsp_engine.so',
-        'build/linux/x64/release/bundle/lib/libauradsp_engine.so',
-        '../../core/desktop/linux/out/Release/libauradsp_engine.so', // 单测 CWD (app/auradsp_app)
-        'core/desktop/linux/out/Release/libauradsp_engine.so', // 仓库根目录 CWD
-      ];
+      return _anchored(
+        const [
+          'lib/libauradsp_engine.so', // bundle 布局：exe 旁 lib/
+          'libauradsp_engine.so',
+          'engine/libauradsp_engine.so',
+        ],
+        devRelative: const [
+          'build/linux/x64/release/bundle/lib/libauradsp_engine.so',
+          '../../core/desktop/linux/out/Release/libauradsp_engine.so',
+          'core/desktop/linux/out/Release/libauradsp_engine.so',
+        ],
+      );
     }
     if (Platform.isAndroid) {
       return const ['libauradsp_engine.so'];
     }
     if (Platform.isMacOS) {
-      return const ['auradsp_engine.dylib', 'engine/auradsp_engine.dylib'];
+      return _anchored(
+          const ['auradsp_engine.dylib', 'engine/auradsp_engine.dylib']);
     }
     return const [];
   }
@@ -325,45 +374,45 @@ abstract final class PlatformProfile {
   /// 桥库覆盖环境变量名。未知 id 返回空串。
   static String bridgeEnvVar(String id) => _bridgeEnvVars[id] ?? '';
 
-  /// 桥库候选路径（按加载顺序）。Windows 清单与 M4 前逐项一致。
+  /// 桥库候选路径（按加载顺序，锚定 exe 目录，APP3-01）。
   static List<String> bridgeLibraryCandidates(String id) {
     final name = bridgeLibraryName(id);
     if (name.isEmpty) return const [];
-    return [name, Platform.isWindows ? 'engine\\$name' : 'engine/$name'];
+    return _anchored([name, 'lib/$name', 'engine/$name']);
   }
 
   /// Optional libprojectM bridge library candidates. The bridge is only
   /// enabled when the native build explicitly links an external projectM SDK.
+  /// Desktop candidates are anchored to the executable dir (APP3-01);
+  /// Android relies on the APK nativeLibraryDir search path.
   static List<String> get projectMBridgeLibraryCandidates {
     if (Platform.isAndroid) {
-      // APK nativeLibraryDir 在动态链接器默认搜索路径上：
-      // Gradle externalNativeBuild 产出 libauradsp_projectm_bridge.so
-      // （静态链接 vendor/libprojectm，EGL/GLES3 离屏渲染）。
       return const [
         'libauradsp_projectm_bridge.so',
         'auradsp_projectm_bridge.so',
       ];
     }
     if (Platform.isWindows) {
-      return const [
+      return _anchored(const [
         'auradsp_projectm_bridge.dll',
-        'engine\\auradsp_projectm_bridge.dll',
-      ];
+        r'engine\auradsp_projectm_bridge.dll',
+      ]);
     }
     if (Platform.isLinux) {
-      return const [
-        'auradsp_projectm_bridge.so',
+      return _anchored(const [
+        'lib/libauradsp_projectm_bridge.so',
         'libauradsp_projectm_bridge.so',
-        'engine/auradsp_projectm_bridge.so',
         'engine/libauradsp_projectm_bridge.so',
-      ];
+        'auradsp_projectm_bridge.so',
+        'engine/auradsp_projectm_bridge.so',
+      ]);
     }
     if (Platform.isMacOS) {
-      return const [
-        'auradsp_projectm_bridge.dylib',
+      return _anchored(const [
         'libauradsp_projectm_bridge.dylib',
+        'auradsp_projectm_bridge.dylib',
         'engine/auradsp_projectm_bridge.dylib',
-      ];
+      ]);
     }
     return const [];
   }

@@ -88,17 +88,19 @@ class ParamSpec<T> {
   T read(AppModel m) => getter(m);
   void write(AppModel m, T val) => setter(m, clamp(val));
 
-  /// 安全类型转换与兜底
+  /// 安全类型转换与兜底（APP1-32 全函数：任何输入不抛、
+  /// 非有限数值回落默认——字符串 "NaN"/"Infinity"、int 型
+  /// NaN/Infinity、blob 坏元素此前可抛或放行 NaN 下发）。
   T cast(dynamic raw) {
     if (raw == null) return defaultValue;
     if (type == ParamType.float) {
-      if (raw is num) return raw.toDouble() as T;
+      if (raw is num && raw.isFinite) return raw.toDouble() as T;
       if (raw is String) {
         final parsed = double.tryParse(raw);
-        if (parsed != null) return parsed as T;
+        if (parsed != null && parsed.isFinite) return parsed as T;
       }
     } else if (type == ParamType.int32) {
-      if (raw is num) return raw.toInt() as T;
+      if (raw is num && raw.isFinite) return raw.toInt() as T;
       if (raw is String) {
         final parsed = int.tryParse(raw);
         if (parsed != null) return parsed as T;
@@ -114,19 +116,23 @@ class ParamSpec<T> {
     } else if (type == ParamType.string) {
       return raw.toString() as T;
     } else if (type == ParamType.blob) {
-      if (raw is List) {
+      if (raw is List && raw.every((e) => e is num && e.isFinite)) {
         return raw.map((e) => (e as num).toDouble()).toList() as T;
       }
     }
     return defaultValue;
   }
 
-  /// 边界安全钳位
+  /// 边界安全钳位（NaN 回落默认，clamp 对 NaN 不收敛）。
   T clamp(T val) {
     if (type == ParamType.float && val is num) {
+      if (!val.isFinite) {
+        return val.isNaN ? defaultValue : (val > 0 ? max : min) as T;
+      }
       return (val.toDouble().clamp(min, max)) as T;
     }
     if (type == ParamType.int32 && val is num) {
+      if (!val.isFinite) return defaultValue;
       return (val.toInt().clamp(min.toInt(), max.toInt())) as T;
     }
     return val;

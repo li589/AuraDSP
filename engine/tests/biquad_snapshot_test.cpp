@@ -1,4 +1,7 @@
-#include "engine_internal.h"
+/* PLT-05: include only the unit under test. Including
+ * engine_internal.h here (with the target's unconditional
+ * AURADSP_NO_PLUGINS) was a BUILD-2-shaped handle-view trap. */
+#include "dsp/versioned_biquad.h"
 
 #include <atomic>
 #include <cstdio>
@@ -87,6 +90,11 @@ int Run(Biquad& biquad, const char* name) {
 
 int main() {
     if (CheckInitialIdentity() != 0) return 1;
-    auto handle = std::make_unique<auradsp_handle_s>();
-    return Run(handle->shelf, "shelf") + Run(handle->filter, "filter");
+    /* PLT-05: local holders instead of auradsp_handle_s — the test
+     * only ever exercised the coefficients member, and pulling in
+     * the handle definition is what created the view trap. */
+    struct Holder { VersionedBiquad coefficients; };
+    auto shelf = std::make_unique<Holder>();
+    auto filter = std::make_unique<Holder>();
+    return Run(*shelf, "shelf") + Run(*filter, "filter");
 }

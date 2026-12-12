@@ -81,14 +81,18 @@ bool hostExited(pid_t pid) {
 
 /* 带超时的读：poll 等可读，期间轮询宿主存活（语义同 Win32 版
  * readAllTimeout：宿主死了立即失败，不空等到超时）。 */
-bool readAllTimeout(int fd, void* data, size_t size, pid_t proc,
+// PLG-20: three-state read result; timedOut is only for a genuine
+// deadline expiry with the host still alive, never inferred from
+// kill(pid,0) (true for zombies) after a broken pipe.
+enum class ReadResult { Ok, Timeout, Broken };
+ReadResult readAllTimeout(int fd, void* data, size_t size, pid_t proc,
                     int timeoutMs) {
     auto* p = static_cast<uint8_t*>(data);
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (size > 0) {
         const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) return false;
+        if (now >= deadline) return ReadResult::Timeout;
         const int remain = static_cast<int>(
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
                 .count());
@@ -99,22 +103,22 @@ bool readAllTimeout(int fd, void* data, size_t size, pid_t proc,
         const int r = ::poll(&pfd, 1, slice);
         if (r < 0) {
             if (errno == EINTR) continue;
-            return false;
+            return ReadResult::Broken;
         }
         if (r > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
             const ssize_t n = ::recv(fd, p, size, 0);
             if (n < 0) {
                 if (errno == EINTR) continue;
-                return false;
+                return ReadResult::Broken;
             }
-            if (n == 0) return false;
+            if (n == 0) return ReadResult::Broken;
             p += n;
             size -= static_cast<size_t>(n);
             continue;
         }
-        if (proc > 0 && hostExited(proc)) return false;
+        if (proc > 0 && hostExited(proc)) return ReadResult::Broken;
     }
-    return true;
+    return ReadResult::Ok;
 }
 
 /* 超时/失联的宿主不可复用：杀进程并让下次 ensureHostLocked 重启。 */
@@ -417,15 +421,15 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
     }
 
     ipc::MsgResponse response = {};
-    if (!readAllTimeout(m_pipe, &response, sizeof(response), m_process, timeoutMs)) {
+    const ReadResult hdrResult =
+        readAllTimeout(m_pipe, &response, sizeof(response), m_process, timeoutMs);
+    if (hdrResult != ReadResult::Ok) {
         // 超时或宿主死亡：杀进程（幂等）+ 标记管道失效。下次请求自动重启。
         //
         // 2026-12-10：杀进程**前**先探测存活（kill(pid,0)==0 表示进程仍在）——仍存活
         // 说明只是这条请求超时（插件卡在 LoadLibrary/实例化），记 timedOut=true 供预检
         // 报 probe-timeout 而非 host-crashed，避免一次超时被误当崩溃拉进隔离名单。
-        if (timedOut) {
-            *timedOut = (m_process > 0 && ::kill(m_process, 0) == 0);
-        }
+        if (timedOut) *timedOut = (hdrResult == ReadResult::Timeout);
         killHostOnTimeout(m_process);
         m_pipeHealthy = false;
         return false;
@@ -440,12 +444,10 @@ bool PluginHostClient::requestLocked(ipc::Op op, const std::vector<uint8_t>& pay
     std::string body;
     if (response.payloadSize > 0) {
         body.resize(response.payloadSize);
-        if (!readAllTimeout(m_pipe, body.data(), body.size(), m_process,
-                            timeoutMs)) {
-            // body 阶段超时/失联：同一口径区分超时（宿主仍存活）与崩溃。
-            if (timedOut) {
-                *timedOut = (m_process > 0 && ::kill(m_process, 0) == 0);
-            }
+        const ReadResult bodyResult = readAllTimeout(
+            m_pipe, body.data(), body.size(), m_process, timeoutMs);
+        if (bodyResult != ReadResult::Ok) {
+            if (timedOut) *timedOut = (bodyResult == ReadResult::Timeout);
             m_pipeHealthy = false;
             return false;
         }

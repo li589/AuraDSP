@@ -1,5 +1,5 @@
 // GENERATED FILE — DO NOT EDIT.
-// 由 tools/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
+// 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
 // 覆盖引擎参数 238 个（含 29 个 set 分支动态 id）。
 
@@ -448,5 +448,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1612;internal:1128;create:875';
+const String kContractLineCounts = 'param_table:1616;internal:1110;create:916';
+
+/// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
+/// 顺序 param_table/internal/create）。TLS-50/TST2-01：
+/// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
+/// param_contract_test Part D 按同口径重算比对。
+const String kContractSourceHashes = '1b362cca3c4c1b93:74b8dacc350dc872:289ea642d372d311';
 

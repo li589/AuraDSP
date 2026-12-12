@@ -228,10 +228,9 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
               Expanded(
                 child: AuraDropdown<String>(
-                  value: model.linuxSinks
-                          .contains(model.config.linuxOutputSink)
-                      ? model.config.linuxOutputSink
-                      : '',
+                  // APP2-84: 存量配置如实呈现——离线 sink 显离线项、
+                  // 虚拟 sink 本人显虚拟项，不掩盖成「跟随默认」。
+                  value: model.config.linuxOutputSink,
                   items: [
                     DropdownMenuItem<String>(
                       value: '',
@@ -240,6 +239,22 @@ class _LinuxIoPanel extends StatelessWidget {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
+                    if (model.config.linuxOutputSink.isNotEmpty &&
+                        (model.config.linuxOutputSink ==
+                                model.linuxVirtualSinkName ||
+                            !model.linuxSinks
+                                .contains(model.config.linuxOutputSink)))
+                      DropdownMenuItem<String>(
+                        value: model.config.linuxOutputSink,
+                        child: Text(
+                          model.config.linuxOutputSink ==
+                                  model.linuxVirtualSinkName
+                              ? '${model.config.linuxOutputSink} [${l.linuxVirtualDevice}]'
+                              : l.setOfflineSuffix(
+                                  model.config.linuxOutputSink),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
                     for (final name in model.linuxSinks)
                       if (name.isNotEmpty &&
                           name != model.linuxVirtualSinkName)
@@ -275,6 +290,15 @@ class _LinuxIoPanel extends StatelessWidget {
               ),
             ],
           ),
+        if (!alsa &&
+            model.config.linuxOutputSink.isNotEmpty &&
+            model.config.linuxOutputSink == model.linuxVirtualSinkName) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.linuxFeedbackWarning,
+            style: TextStyle(fontSize: 11.5, color: p.warning),
+          ),
+        ],
         // 专家模式回路告警（2026-12-10）：ALSA 设备留 default 且
         // 系统默认输出是虚拟 sink 本人时，处理结果绕回采集端成环；
         // 通用 feedback-warning 在模式卡，这里贴设备行给正解。
@@ -1053,7 +1077,8 @@ class _SystemApoPanel extends StatelessWidget {
                     ? Icons.layers_rounded
                     : Icons.layers_outlined,
                 selected: model.apoCompositeMode,
-                onTap: model.isApoOperating
+                // APP2-88: 已附加后同样禁用（注释口径）。
+                onTap: model.isApoOperating || model.apoAnyAttached
                     ? null
                     : () => model.setApoCompositeMode(!model.apoCompositeMode),
               ),

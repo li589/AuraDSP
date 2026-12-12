@@ -12,6 +12,7 @@ String psQuote(String value) => "'${value.replaceAll("'", "''")}'";
 String buildCleanupScript({
   required String session,
   required List<String> leftovers,
+  bool selfDelete = true,
 }) {
   final lines = <String>[
     '# AuraDSP Setup post-exit cleanup (hidden window)',
@@ -21,14 +22,20 @@ String buildCleanupScript({
     '\$targets = @(${leftovers.map(psQuote).join(', ')})',
     'foreach (\$t in \$targets) {',
     '  for (\$i = 0; \$i -lt 8; \$i++) {',
-    '    try { Remove-Item -LiteralPath \$t -Force -ErrorAction Stop; break }',
+    // INS-59：目录型 leftover（数据根整删失败入列）无 -Recurse 会在
+    // 隐藏窗口触发确认提示无限挂起；-Recurse + -Confirm:$false 封死
+    // 交互，启动侧再带 -NonInteractive（spawnHiddenCleanup*）。
+    '    try { Remove-Item -LiteralPath \$t -Recurse -Force -Confirm:\$false -ErrorAction Stop; break }',
     '    catch { Start-Sleep -Milliseconds 500 }',
     '  }',
     '}',
     if (session.isNotEmpty)
       'Remove-Item -LiteralPath ${psQuote(session)} -Recurse -Force '
+          '-Confirm:\$false -ErrorAction SilentlyContinue',
+    // -EncodedCommand 形态无脚本文件，selfDelete=false 省略自删行。
+    if (selfDelete)
+      'Remove-Item -LiteralPath \$PSCommandPath -Force -Confirm:\$false '
           '-ErrorAction SilentlyContinue',
-    'Remove-Item -LiteralPath \$PSCommandPath -Force -ErrorAction SilentlyContinue',
   ];
   return '${lines.join('\n')}\n';
 }

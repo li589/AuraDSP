@@ -204,6 +204,7 @@ struct PumpCtx {
     volatile LONG nWorkers = 0;                // 实建 worker 数
     volatile LONG parallelOn = 0;              // 1=并行（RT 每块快照一次）；0=串行
     volatile LONG workerStop = 0;              // 1=请求退出（主线程置位 + SetEvent）
+    volatile LONG parallelQuarantined = 0;     // WIN-09：join 超时整池泄漏保命，禁 re-init
     volatile LONG rtInBlock = 0;               // RT 在途 BUFFER_OUT 计数（销毁句柄前等待归零）
     // 任务发布（RT 单写；worker 只读/认领；Interlocked 全屏障保序）：
     volatile LONG workGen = 0;        // 每块 +1：发布本块快照（RT 最后一步 bump）
@@ -1353,10 +1354,11 @@ static DWORD WINAPI VmWorkerMain(LPVOID param) {
 // Z17：worker 池生命周期（桥主线程调用；RT 只碰发布三件套）。
 // 单核/建池失败 → parallelOn 保持 0，泵走串行（scratchInG 已分配则保留——
 // 串行路径也用每组独占 scratch，见 ProcessGroupVm）。
-inline void VmParallelShutdown(PumpCtx* c);
+inline bool VmParallelShutdown(PumpCtx* c);
 
 inline bool VmParallelInit(PumpCtx* c) {
     if (!c) return false;
+    if (c->parallelQuarantined) return false;  // WIN-09：僵尸 worker 仍持 ctx
     if (c->nWorkers > 0) return true;
     // per-group scratch（串/并行都用；RT 禁分配，主线程一次性建）
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
@@ -1395,8 +1397,11 @@ inline bool VmParallelInit(PumpCtx* c) {
     return true;
 }
 
-inline void VmParallelShutdown(PumpCtx* c) {
-    if (!c) return;
+// 返回 true=池已干净收完；false=join 超时 quarantine（整池泄漏，
+// 调用方不得再 free scratch/销毁引擎/卸载模块，见 WIN-09/10）。
+inline bool VmParallelShutdown(PumpCtx* c) {
+    if (!c) return true;
+    if (c->parallelQuarantined) return false;
     InterlockedExchange(&c->parallelOn, 0);
     // 等在途块结束（含 fan-in：worker 持引擎句柄 process，绝不在销毁句柄
     // 途中还有 worker 在跑）
@@ -1408,7 +1413,15 @@ inline void VmParallelShutdown(PumpCtx* c) {
     if (c->workerWake) SetEvent(c->workerWake);
     const int nw = c->nWorkers;
     if (nw > 0) {
-        WaitForMultipleObjects((DWORD)nw, c->workerThreads, TRUE, 3000);
+        const DWORD wr =
+            WaitForMultipleObjects((DWORD)nw, c->workerThreads, TRUE, 3000);
+        if (wr != WAIT_OBJECT_0) {
+            // WIN-09：超时 quarantine——不关句柄/wake、不清 stuck、
+            // 不复位 workerStop、不 free scratch。被遗弃 worker 恢复
+            // 后仍在原地读写，整套池泄漏保命且禁 re-init。
+            InterlockedExchange(&c->parallelQuarantined, 1);
+            return false;
+        }
         for (int i = 0; i < nw; ++i) {
             CloseHandle(c->workerThreads[i]);
             c->workerThreads[i] = nullptr;
@@ -1433,6 +1446,7 @@ inline void VmParallelShutdown(PumpCtx* c) {
         free(c->scratchOutG[g]);
         c->scratchOutG[g] = nullptr;
     }
+    return true;
 }
 
 inline std::wstring ToWide(const std::string& s) {

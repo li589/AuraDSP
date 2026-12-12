@@ -18,6 +18,8 @@ import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_source_guard.dart';
+
 void main() {
   late Directory tempDir;
 
@@ -231,5 +233,99 @@ void main() {
     );
 
     expect(manager.plugins.length, 2, reason: 'bundle 目录层级的旧条目也要被替换，不能残留成第三条');
+  });
+
+  // ---- TST2-21：预检扩容真根因与展开边界 ----
+  // probePluginPath 的扩容阶梯没有 fake 接缝（AuraDspLib 是 final
+  // class、pluginProbe 为 late FFI 字段，无法注入假引擎），行为级
+  // buffer-too-small→扩容成功用例需产品侧先留接缝；在此之前用
+  // 剥注释后的函数体守卫钉住阶梯形态，防回退成固定 64 KiB。
+  test('预检缓冲按需扩容阶梯在位（64KiB 起步、4 倍重试、4MiB 上限）', () {
+    final body = extractBodyAfter(
+        readRepoSource('lib/engine/audio_isolate.dart'),
+        'probePluginPath(');
+    expect(body, contains('var outCap = 64 * 1024;'));
+    expect(body, contains("err == 'buffer-too-small'"));
+    expect(body, contains('outCap *= 4;'));
+    expect(body, contains('const maxCap = 4 * 1024 * 1024;'));
+    expect(body, contains('outCap < maxCap'),
+        reason: '超上限必须放弃重试而不是无限扩容');
+  });
+
+  test('大 JSON 展开结果（>64 KiB）完整消费不截断', () {
+    final manager = PluginManager();
+    const path = r'D:\plugins\lsp-plugins-clap-win.clap';
+    manager.onPluginScanned(1, jsonEncode([quickEntry(path)]));
+    // 每条塞长描述把总 JSON 顶过旧 64 KiB 固定缓冲（LSP 实测约 122 KiB）。
+    final entries = expandedEntries(path, 198);
+    for (final e in entries) {
+      e['description'] = 'x' * 512;
+    }
+    expect(jsonEncode(entries).length, greaterThan(64 * 1024),
+        reason: '前置条件：展开 JSON 必须真的超过旧固定缓冲');
+    manager.onPluginProbeExpanded(path, entries);
+    expect(manager.plugins.length, 198);
+    expect(manager.plugins.map((p) => p.id).toSet().length, 198);
+  });
+
+  test('空展开/非列表/畸形条目不破坏现有列表', () {
+    final manager = PluginManager();
+    const path = r'D:\plugins\a.clap';
+    manager.onPluginScanned(1, jsonEncode([quickEntry(path)]));
+    expect(manager.plugins.length, 1);
+
+    manager.onPluginProbeExpanded(path, const []);
+    expect(manager.plugins.length, 1, reason: '空展开不得清空列表');
+    manager.onPluginProbeExpanded(path, 'not-a-list');
+    expect(manager.plugins.length, 1, reason: '非列表载荷应被拒绝');
+    manager.onPluginProbeExpanded(path, const [
+      'junk',
+      42,
+      {'id': 123}, // id 类型错误：fromJson 抛错应被单条吞掉
+    ]);
+    expect(manager.plugins.length, 1,
+        reason: '全部畸形时不得用空结果替换现有条目');
+    expect(manager.plugins.first.id, isEmpty);
+  });
+
+  test('loadedId 不在展开结果中：插槽元数据保持原样', () {
+    final manager = PluginManager();
+    const path = r'D:\plugins\lsp-plugins-clap-win.clap';
+    manager.onPluginScanned(1, jsonEncode([quickEntry(path)]));
+    final slotStatus = PluginHostStatus.fromJson({
+      'hasActive': true,
+      'plugin': quickEntry(path),
+    });
+    manager.onPluginSlotStatus(0, jsonEncode(slotStatus.toJson()), 3);
+
+    manager.onPluginProbeExpanded(path, expandedEntries(path, 3),
+        loadedId: 'in.lsp-plug.does-not-exist');
+    expect(manager.plugins.length, 3);
+    expect(manager.getSlotPlugin(0)!.id, isEmpty,
+        reason: 'loadedId 无匹配时不得把插槽改写成任意一条');
+  });
+
+  test('bundle 前缀误匹配：同名前缀的兄弟路径不被替换', () {
+    final manager = PluginManager();
+    manager.onPluginScanned(
+      1,
+      jsonEncode([
+        quickEntry(r'D:\plugins\Bundle.vst3.backup'),
+        quickEntry(r'D:\plugins\Bundle.vst3'),
+      ]),
+    );
+    expect(manager.plugins.length, 2);
+
+    manager.onPluginProbeExpanded(
+      r'D:\plugins\Bundle.vst3\Contents\x86_64-win\Bundle.vst3',
+      expandedEntries(
+          r'D:\plugins\Bundle.vst3\Contents\x86_64-win\Bundle.vst3', 2),
+    );
+    // Bundle.vst3 目录条目被展开的 2 条替换，.backup 兄弟条目保留。
+    expect(manager.plugins.length, 3);
+    expect(
+        manager.plugins.any((p) => p.path.endsWith('Bundle.vst3.backup')),
+        isTrue,
+        reason: '前缀相同但非父子关系的路径不得被误判同源');
   });
 }

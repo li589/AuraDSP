@@ -28,8 +28,10 @@ std::string ReadRegSz(HKEY root, const std::wstring& sub, const std::wstring& va
     DWORD len = sizeof(buf), type = 0;
     std::string out;
     if (RegQueryValueExW(h, val.c_str(), nullptr, &type, (BYTE*)buf, &len) == ERROR_SUCCESS &&
-        (type == REG_SZ || type == REG_EXPAND_SZ))
+        (type == REG_SZ || type == REG_EXPAND_SZ)) {
+        buf[1023] = L'\0';  // WIN-36：填满无 NUL 时强制终止
         out = WideToUtf8(buf);
+    }
     RegCloseKey(h);
     return out;
 }
@@ -146,16 +148,21 @@ ApoEndpoint ReadEndpoint(IMMDevice* dev, const std::string& dir) {
         DWORD len = sizeof(buf), type = 0;
         ApoSlot slot{WideToUtf8(key.c_str()), {}};
         if (RegQueryValueExW(hFx, key.c_str(), nullptr, &type, (BYTE*)buf, &len) == ERROR_SUCCESS &&
-            (type == REG_SZ || type == REG_EXPAND_SZ))
+            (type == REG_SZ || type == REG_EXPAND_SZ)) {
+            buf[255] = L'\0';
             slot.value = WideToUtf8(buf);
+        }
         e.fx.push_back(slot);
     }
     {
         wchar_t buf[256] = {0};
         DWORD len = sizeof(buf), type = 0;
         if (RegQueryValueExW(hFx, L"{b725f130-47ef-101a-a5f1-02608c9eebac},10", nullptr, &type,
-                             (BYTE*)buf, &len) == ERROR_SUCCESS)
+                             (BYTE*)buf, &len) == ERROR_SUCCESS &&
+            (type == REG_SZ || type == REG_EXPAND_SZ)) {
+            buf[255] = L'\0';
             e.friendlyName = WideToUtf8(buf);
+        }
     }
     {
         DWORD dis = 0, len = sizeof(dis), type = 0;

@@ -4,7 +4,10 @@
   1. AuraApo.dll 存在；PE 导出表含 DllCanUnloadNow/DllGetClassObject/
      DllRegisterServer/DllUnregisterServer（纯 Python 解析，无需 dumpbin）。
   2. 非管理员 → 记 note 跳过注册往返（改系统状态，非提权不碰）。
-  3. 管理员 → regsvr32 注册→断言 HKCR 两键→反注册→断言键消失（自清洁）。
+  3. 管理员 → 先快照 APO/CLSID 两棵注册表树（值+子键递归），
+     regsvr32 注册→断言两键与 InprocServer32 指向本 DLL→反注册
+     →断言键消失；finally 无条件按快照还原原注册（装有正式版时
+     跑一遍不得删掉其 APO 注册，TST1-33），并回读比对还原结果。
 """
 import ctypes
 import os
@@ -109,29 +112,125 @@ for fn in ('DllCanUnloadNow', 'DllGetClassObject', 'DllRegisterServer',
            'DllUnregisterServer'):
     check('exports %s' % fn, fn in exps)
 
+ctypes.windll.shell32.IsUserAnAdmin.argtypes = []
+ctypes.windll.shell32.IsUserAnAdmin.restype = ctypes.c_bool
 is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
 if not is_admin:
     print('NOTE not admin: skip regsvr32 round-trip (system mutation)')
 else:
     apo_key = r'SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\%s' % CLSID
-    clsid_key = r'SOFTWARE\Classes\CLSID\%s\InprocServer32' % CLSID
+    clsid_base = r'SOFTWARE\Classes\CLSID\%s' % CLSID
+    clsid_key = clsid_base + r'\InprocServer32'
+    # DllRegisterServer 写 HKCR（管理员下落 HKLM\SOFTWARE\Classes）
+    # 的 APO 键与 CLSID 树；快照/还原覆盖这两棵树的全部值与子键。
+    reg_roots = (apo_key, clsid_base)
+    _ACCESS = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+
+    def snapshot_tree(sub):
+        """递归快照一棵注册表树；键不存在返回 None。"""
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub, 0,
+                                _ACCESS) as k:
+                values = []
+                i = 0
+                while True:
+                    try:
+                        name, data, typ = winreg.EnumValue(k, i)
+                    except OSError:
+                        break
+                    values.append((name, typ, data))
+                    i += 1
+                subkeys = {}
+                i = 0
+                while True:
+                    try:
+                        child = winreg.EnumKey(k, i)
+                    except OSError:
+                        break
+                    subkeys[child] = snapshot_tree(sub + '\\' + child)
+                    i += 1
+                return (tuple(sorted(values)), subkeys)
+        except FileNotFoundError:
+            return None
+
+    def delete_tree(sub):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub, 0,
+                                _ACCESS) as k:
+                children = []
+                i = 0
+                while True:
+                    try:
+                        children.append(winreg.EnumKey(k, i))
+                    except OSError:
+                        break
+                    i += 1
+        except FileNotFoundError:
+            return
+        for child in children:
+            delete_tree(sub + '\\' + child)
+        winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, sub,
+                           winreg.KEY_WOW64_64KEY, 0)
+
+    def restore_tree(sub, snap):
+        delete_tree(sub)
+        if snap is None:
+            return
+        values, subkeys = snap
+        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, sub, 0,
+                                winreg.KEY_WRITE
+                                | winreg.KEY_WOW64_64KEY) as k:
+            for name, typ, data in values:
+                winreg.SetValueEx(k, name, 0, typ, data)
+        for child, child_snap in subkeys.items():
+            restore_tree(sub + '\\' + child, child_snap)
 
     def key_exists(sub):
-        try:
-            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub)
-            winreg.CloseKey(k)
-            return True
-        except OSError:
-            return False
+        return snapshot_tree(sub) is not None
 
-    r = subprocess.run(['regsvr32', '/s', DLL], capture_output=True, timeout=120)
-    check('regsvr32 register rc=0', r.returncode == 0, 'rc=%d' % r.returncode)
-    check('AudioProcessingObjects key present', key_exists(apo_key))
-    check('CLSID InprocServer32 present', key_exists(clsid_key))
-    r = subprocess.run(['regsvr32', '/s', '/u', DLL], capture_output=True, timeout=120)
-    check('regsvr32 unregister rc=0', r.returncode == 0, 'rc=%d' % r.returncode)
-    check('APO key gone', not key_exists(apo_key))
-    check('CLSID key gone', not key_exists(clsid_key))
+    def key_value(sub, name):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub, 0,
+                                _ACCESS) as k:
+                return winreg.QueryValueEx(k, name)[0]
+        except OSError:
+            return None
+
+    saved = {sub: snapshot_tree(sub) for sub in reg_roots}
+    if any(snap is not None for snap in saved.values()):
+        print('NOTE pre-existing APO registration found; '
+              'round-trip will restore it verbatim')
+    try:
+        r = subprocess.run(['regsvr32', '/s', DLL], capture_output=True,
+                           timeout=120)
+        check('regsvr32 register rc=0', r.returncode == 0,
+              'rc=%d' % r.returncode)
+        check('AudioProcessingObjects key present', key_exists(apo_key))
+        check('CLSID InprocServer32 present', key_exists(clsid_key))
+        inproc = key_value(clsid_key, '')
+        check('InprocServer32 points at the built AuraApo.dll',
+              inproc is not None
+              and os.path.normcase(os.path.abspath(inproc))
+              == os.path.normcase(os.path.abspath(DLL)),
+              'inproc=%r' % (inproc,))
+        check('InprocServer32 ThreadingModel is Both',
+              key_value(clsid_key, 'ThreadingModel') == 'Both')
+        r = subprocess.run(['regsvr32', '/s', '/u', DLL],
+                           capture_output=True, timeout=120)
+        check('regsvr32 unregister rc=0', r.returncode == 0,
+              'rc=%d' % r.returncode)
+        check('APO key gone after unregister', not key_exists(apo_key))
+        check('CLSID InprocServer32 gone after unregister',
+              not key_exists(clsid_key))
+    finally:
+        # 无条件还原运行前注册：异常/超时/断言失败都不得把正式版
+        # APO 注册留在被删状态（TST1-33）。
+        for sub in reg_roots:
+            restore_tree(sub, saved[sub])
+        restored = {sub: snapshot_tree(sub) for sub in reg_roots}
+        check('pre-existing registration restored verbatim',
+              restored == saved,
+              'saved=%r restored=%r' % (saved, restored))
 
 print()
 if FAIL:

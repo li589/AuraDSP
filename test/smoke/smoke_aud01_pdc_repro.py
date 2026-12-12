@@ -26,9 +26,14 @@ import sys
 import tempfile
 import time
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENGINE_DLL = os.path.join(
-    ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll")
+ENGINE_DLL = EA.resolve_engine_lib()
 FIXTURE = os.path.join(
     ROOT, "core", "desktop", "windows", "out", "Release",
     "auradsp_test_latency.clap")

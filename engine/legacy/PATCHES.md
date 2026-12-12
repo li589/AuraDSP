@@ -6,7 +6,7 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
-> 门禁 `tools/bin/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
+> 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
 > 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
 
 ## P-001 liveprogWrapper.c — 宿主滑块注册（2026-10-09）
@@ -558,7 +558,7 @@ yquist * 0.999，
   （`FnEngAbi` + `kEngineAbiExpected`）、`bridge/asio_bridge/AsioBridge.cpp`、
   `bridge/vaio_bridge/VaioBridge.cpp`、`bridge/vm_bridge/VmBridge.cpp`
   （加载点校验 + `asio_abi`/`vaio_abi`/`vb_abi` 导出）、三桥 `.def`/`.h`、
-  `tools/bin/abi_consistency.py`（B4/B5）、`bridge_plugin_ffi.dart`
+  `tools/gates/abi_consistency.py`（B4/B5）、`bridge_plugin_ffi.dart`
   （`${prefix}_abi` 可选绑定 + assertBridgeAbi）、三桥 Dart load()。
 - **动机**（审查 §7-2）：桥按编译期 viz 帧布局（1600B）做内存透传，引擎 DLL
   若是另一 ABI 版本，同偏移读帧全体字段静默错位；三桥原样照单全收任何
@@ -1901,6 +1901,56 @@ yquist * 0.999，
   `sqrt(-1)`/`log(0)`、fft 误用）停用后回到稳态旁路；assets 矩阵与
   factory presets 全绿。
 - **上游同步冲突风险**：低。
+
+## P-083 jdsp/jdsp_header.h — stereoEnhancement 子带缓冲对齐（2026-12-12）
+
+- **位置**：`stereoEnhancement.subband` 声明 + 文件头 `AURA_ALIGNAS` 宏。
+- **动机**：`subband` 被强转为 `WarpedPFB*`（含指针字段，对齐要求 8），
+  但结构体成员全是 char/float、对齐仅 4，且在 `JamesDSPLib` 中偏移
+  4 mod 8（审查 PLT-02 实测）——全部 PFB 指针访问都是未对齐 UB，
+  UBSan alignment 必报，布局再漂移可能变真崩溃。
+- **改动**：`subband` 加 `AURA_ALIGNAS(8)`（C 用 `_Alignas`、C++ 用
+  `alignas` 的可移植宏，本头双语言包含）。结构体对齐随之升到 8，
+  `sterEnh` 偏移自动对齐。内部布局变更，不触 ABI。
+- **行为影响**：无（仅填充字节位置变化）。
+- **验收**：`dsp_boundary_test` 编译期 static_assert 钉
+  `alignof(stereoEnhancement) >= alignof(void*)` 与
+  `offsetof(JamesDSPLib, sterEnh) % alignof(void*) == 0`（修复前双红）。
+- **上游同步冲突风险**：低。
+
+## P-084 jdsp/Effects/aura_eel_ram.c — POSIX gmem 惰性提交真落地（2026-12-12）
+
+- **位置**：非 Windows 分支 alloc/clear/free + 头注释。
+- **动机**：P-045 的惰性提交在 POSIX 侧被 clear 的全量 `memset(64MB)`
+  击穿（审查 PLT-08）：首次重编译即把 64MB 全部物理提交，每次脚本
+  加载再摸一遍，与头注释「只清已提交前缀」不符。
+- **改动**：`mmap(MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE)` 保留地址
+  空间；clear 用 `madvise(MADV_DONTNEED)` 整段回收（重读为零，与
+  gmem 清零语义等价）；free 用 `munmap`。Windows 分支不变。
+- **行为影响**：语义不变；Linux/Android 多实例常驻与脚本加载延迟下降。
+- **验收**：`dsp_boundary_test` RSS 钉子（touch 一页+clear 后常驻增长
+  <16MB，修复前 +64MB 判红）+ 清零/可写回读断言。
+- **上游同步冲突风险**：无（AuraDSP 自有文件）。
+
+## P-085 jdsp/Effects/{liveprogWrapper,vdc,dynamic,reverb}.c + jdsp_header.h — 影子槽指针 acquire/release 发布（2026-12-12）
+
+- **位置**：`jdsp_header.h` 新增 `aura_ptr_load_acquire` /
+  `aura_ptr_store_release`；四文件各加类型化 load/store 包装，
+  活动指针（`eel` / `ddcActive` / `compActive[]` / `reverbActive`）
+  全部读写改经助手；`engine_chain.cpp` 的 eel 读取同口径。
+- **动机**：四处注释以「x86-64 对齐指针存即原子」论证裸指针发布
+  （审查 PLT-01）。单拷贝原子不是发布语义：弱序架构（Android
+  ARM64 为正式目标）允许影子槽字段写与指针写重排，RT 可见新指针
+  + 旧字段（已释放 codehandle / sosPointer 配旧 count）。mEQ 已在
+  P-064 用 acquire/release 收口，其余四处同范式未同步。
+- **改动**：Win32 `_InterlockedCompareExchangePointer` /
+  `_InterlockedExchangePointer`，POSIX `__atomic_load_n(ACQUIRE)` /
+  `__atomic_store_n(RELEASE)`，与 P-064 逐字同惯例。初始化/拆除
+  写入一并走 store 助手，无裸读写残留。纯发布语义修复，无行为变更。
+- **验收**：`test/smoke/smoke_shadow_publish_contract.py` 源码契约
+  （助手在位、四指针无裸读写、P-085 登记）；引擎全量构建 +
+  dsp_boundary liveprog/conv_alloc_fail 等模式回归。
+- **上游同步冲突风险**：中（四文件多点机械替换）。
 
 ## 已知残余（本轮未改，非 gmem 主面）
 

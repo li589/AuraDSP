@@ -210,6 +210,15 @@ class ApoParamPublisher {
   Pointer<Int32>? _i32;
   Pointer<Float>? _f32;
   bool _permFail = false;
+  int _mapFailCount = 0; // APP1-123 MapView 退避重试
+  int _mapRetryAfterMs = 0;
+
+  void _noteMapFailure(String message) {
+    _mapFailCount++;
+    final delay = _mapFailCount >= 5 ? 5000 : _mapFailCount * 1000;
+    _mapRetryAfterMs = DateTime.now().millisecondsSinceEpoch + delay;
+    if (_mapFailCount == 1) dbgLog(message);
+  }
   bool _loggedAbsent = false;
   Timer? _retryTimer;
   int _seq = 0;
@@ -256,6 +265,9 @@ class ApoParamPublisher {
   bool _ensure() {
     if (_view != null) return true;
     if (_permFail) return false;
+    if (DateTime.now().millisecondsSinceEpoch < _mapRetryAfterMs) {
+      return false; // APP1-123 退避中
+    }
     try {
       final w = _apoWin32();
       final name = _apoParamsName.toNativeUtf16();
@@ -277,8 +289,8 @@ class ApoParamPublisher {
       final view = w.mapViewOfFile(
           handle, _apoFileMapAllAccess, 0, 0, kApoBlockMappingBytes);
       if (view.address == 0) {
-        _permFail = true;
-        dbgLog('apo publisher: map view failed');
+        w.closeHandle(handle); // APP1-123 不泄漏句柄
+        _noteMapFailure('apo publisher: map view failed, will retry');
         return false;
       }
       _mapping = handle;
@@ -294,7 +306,7 @@ class ApoParamPublisher {
         _seq = 0;
         _u32![2] = 0;
       } else {
-        _seq = _u32![2];
+        _seq = adoptedSeqlockSeq(_u32![2]); // APP1-03 奇数采纳归一
         if (_u32![1] != kApoParamBlockVersion ||
             _u32![4] != kApoNumParamCount) {
           // 存量旧版块（布局版本不符）：字符串槽的有效位随数值槽
@@ -323,13 +335,24 @@ class ApoParamPublisher {
   }
 
   void _beginWrite() {
-    _seq += 1; // 奇数 = 写入中
+    _seq = beginSeqlockSeq(_seq); // 恒奇数 = 写入中（APP1-03）
     _u32![2] = _seq;
   }
 
   void _endWrite() {
-    _seq += 1; // 偶数 = 稳定
+    _seq = endSeqlockSeq(_seq); // 恒偶数 = 稳定（APP1-03）
     _u32![2] = _seq;
+  }
+
+  /// 写入跨度守卫：body 抛错也必须回到偶数稳定态，否则奇偶
+  /// 永久反转（APP1-03）。
+  void _writeSpan(void Function() body) {
+    _beginWrite();
+    try {
+      body();
+    } finally {
+      _endWrite();
+    }
   }
 
   void _setMaskBit(int bit) {
@@ -339,7 +362,7 @@ class ApoParamPublisher {
 
   void _writeNumeric(String id, double value) {
     final idx = kApoNumParamIndex[id];
-    if (idx == null) return;
+    if (idx == null || !value.isFinite) return; // NaN/Inf 不落块（APP1-03）
     _setMaskBit(idx);
     final t = kApoNumParamTypes[idx];
     final slot = kApoBlockValuesOffset ~/ 4 + idx;
@@ -400,9 +423,9 @@ class ApoParamPublisher {
       return;
     }
     if (!_ensure()) return;
-    _beginWrite();
-    _writeNumeric(id, value);
-    _endWrite();
+    _writeSpan(() {
+      _writeNumeric(id, value);
+    });
   }
 
   /// 单个字符串参数变更（setParamStr 镜像写入点调用）。
@@ -421,17 +444,17 @@ class ApoParamPublisher {
       effective = _convertFileEffect(id, text) ?? '';
     }
     if (!_ensure()) return;
-    _beginWrite();
-    _writeString(id, effective);
-    _endWrite();
+    _writeSpan(() {
+      _writeString(id, effective);
+    });
   }
 
   /// 旁路旗变更（'bypass' 命令点调用）。
   void onBypass(bool v) {
     if (!_ensure()) return;
-    _beginWrite();
-    _u32![3] = v ? 1 : 0;
-    _endWrite();
+    _writeSpan(() {
+      _u32![3] = v ? 1 : 0;
+    });
   }
 
   /// 共享块未就绪时的映射重试。块由 audiodg 内的 APO 首次锁定音频时
@@ -489,22 +512,22 @@ class ApoParamPublisher {
       }
       effectiveStrings[e.key] = text;
     }
-    _beginWrite();
-    _u32![3] = (_bypassOf?.call() ?? false) ? 1 : 0;
-    for (var i = 0; i < 64; i++) {
-      _view![kApoBlockMaskOffset + i] = 0;
-    }
-    for (final e in mirror.entries) {
-      _writeNumeric(e.key, e.value.value);
-    }
-    for (var s = 0; s < kApoStrSlotCaps.length; s++) {
-      _u32![5 + s] = 0;
-    }
-    for (final e in effectiveStrings.entries) {
-      _writeString(e.key, e.value);
-    }
-    _writeOverrideTable();
-    _endWrite();
+    _writeSpan(() {
+      _u32![3] = (_bypassOf?.call() ?? false) ? 1 : 0;
+      for (var i = 0; i < 64; i++) {
+        _view![kApoBlockMaskOffset + i] = 0;
+      }
+      for (final e in mirror.entries) {
+        _writeNumeric(e.key, e.value.value);
+      }
+      for (var s = 0; s < kApoStrSlotCaps.length; s++) {
+        _u32![5 + s] = 0;
+      }
+      for (final e in effectiveStrings.entries) {
+        _writeString(e.key, e.value);
+      }
+      _writeOverrideTable();
+    });
     _hasFlushed = true;
     dbgLog('apo publisher: full snapshot '
         '(${mirror.length} numeric, ${strMirror.length} strings)');
@@ -1019,6 +1042,15 @@ class ApoPluginPublisher {
   Pointer<Uint8>? _view;
   Pointer<Uint32>? _u32;
   bool _permFail = false;
+  int _mapFailCount = 0; // APP1-123 MapView 退避重试
+  int _mapRetryAfterMs = 0;
+
+  void _noteMapFailure(String message) {
+    _mapFailCount++;
+    final delay = _mapFailCount >= 5 ? 5000 : _mapFailCount * 1000;
+    _mapRetryAfterMs = DateTime.now().millisecondsSinceEpoch + delay;
+    if (_mapFailCount == 1) dbgLog(message);
+  }
   bool _loggedAbsent = false;
   int _seq = 0;
 
@@ -1122,6 +1154,9 @@ class ApoPluginPublisher {
     if (!trustedTestOnly) return false;
     if (_view != null) return true;
     if (_permFail) return false;
+    if (DateTime.now().millisecondsSinceEpoch < _mapRetryAfterMs) {
+      return false; // APP1-123 退避中
+    }
     try {
       final w = _apoWin32();
       final name = _mappingName.toNativeUtf16();
@@ -1142,8 +1177,8 @@ class ApoPluginPublisher {
       final view = w.mapViewOfFile(
           handle, _apoFileMapAllAccess, 0, 0, kApoPluginBlockBytes);
       if (view.address == 0) {
-        _permFail = true;
-        dbgLog('apo plugin publisher: map view failed');
+        w.closeHandle(handle);
+        _noteMapFailure('apo plugin publisher: map view failed, will retry');
         return false;
       }
       _mapping = handle;
@@ -1166,7 +1201,7 @@ class ApoPluginPublisher {
         }
         _hdrSeen = false;
       } else {
-        _seq = _u32![2];
+        _seq = adoptedSeqlockSeq(_u32![2]); // APP1-03 奇数采纳归一
       }
       dbgLog('apo plugin publisher: block mapped '
           '(seq=$_seq, handle=0x${_mapping!.address.toRadixString(16)})');
@@ -1179,13 +1214,23 @@ class ApoPluginPublisher {
   }
 
   void _beginWrite() {
-    _seq += 1;
+    _seq = beginSeqlockSeq(_seq); // 恒奇数 = 写入中（APP1-03）
     _u32![2] = _seq;
   }
 
   void _endWrite() {
-    _seq += 1;
+    _seq = endSeqlockSeq(_seq); // 恒偶数 = 稳定（APP1-03）
     _u32![2] = _seq;
+  }
+
+  /// 写入跨度守卫：body 抛错也必须回到偶数稳定态（APP1-03）。
+  void _writeSpan(void Function() body) {
+    _beginWrite();
+    try {
+      body();
+    } finally {
+      _endWrite();
+    }
   }
 
   void _writeSlotHeader(int slot) {
@@ -1236,84 +1281,84 @@ class ApoPluginPublisher {
     if (!_ensure()) return;
     currentTransitPaths.clear();
     var wrote = false;
-    _beginWrite();
-    if (!_hdrSeen || chainEnabled != _pubChain) {
-      _u32![4] = chainEnabled ? 1 : 0;
-      _pubChain = chainEnabled;
-      wrote = true;
-    }
-    if (!_hdrSeen || pdcEnabled != _pubPdc) {
-      _u32![5] = pdcEnabled ? 1 : 0;
-      _pubPdc = pdcEnabled;
-      wrote = true;
-    }
-    _hdrSeen = true;
-    for (var slot = 0; slot < kApoPluginSlots; slot++) {
-      final cfg = slot < mirror.length ? mirror[slot] : null;
-      final p = _pub[slot];
-      // N1 中转围栏（2026-11-22）：块里只下发中转根下的插件路径
-      // （宿主 ApoEngineHost 同口径校验）。中转失败 → 本槽按未占
-      // 用下发（空路径），绝不把原始路径写进块里假装可用——与
-      // 文件效果中转失败口径一致；UI 与配置仍保留原始路径。
-      final raw =
-          (cfg != null && cfg.loaded && cfg.path.isNotEmpty) ? cfg : null;
-      var path = '';
-      if (raw != null) {
-        final t = _transitCache[raw.path];
-        if (t != null) {
-          path = t;
-          currentTransitPaths.add(t);
-        } else if (!_transitFailed.contains(raw.path)) {
-          // 异步中转（2026-11-23）：本轮先按未占用下发，复制在
-          // 后台进行；落定回调 onTransitSettled 触发补同步把
-          // 路径补发进块。失败路径进 _transitFailed 后不再自动
-          // 重试（显式加载经 preparePluginTransit 清记重试）。
-          _kickTransit(raw.path);
-        }
-        if (path.isEmpty && _transitFailed.contains(raw.path)) {
-          dbgLog('apo plugin publisher: transit failed, slot $slot '
-              'withheld: ${raw.path}');
-        }
-      }
-      final occupied = path.isNotEmpty;
-      final id = occupied ? raw!.id : '';
-      final format = occupied ? _formatOf(path) : 0;
-      final identityChanged =
-          occupied != p.occupied || path != p.path || id != p.id ||
-              format != p.format;
-      if (identityChanged) {
-        p.occupied = occupied;
-        p.path = path;
-        p.id = id;
-        p.format = format;
-        p.loadGen += 1;
-        p.stateBytes = 0;
-        p.lastState = null;
-        p.baseline = null;
-        final base = apoPluginSlotOffset(slot);
-        _writeUtf8Region(base + kApoPluginSlotPathOffset,
-            kApoPluginPathBytes, path);
-        p.pathBytes = utf8.encode(path).length;
-        if (p.pathBytes > kApoPluginPathBytes - 1) {
-          p.pathBytes = kApoPluginPathBytes - 1;
-        }
-        _writeUtf8Region(
-            base + kApoPluginSlotIdOffset, kApoPluginIdBytes, id);
-        _writeSlotHeader(slot);
+    _writeSpan(() {
+      if (!_hdrSeen || chainEnabled != _pubChain) {
+        _u32![4] = chainEnabled ? 1 : 0;
+        _pubChain = chainEnabled;
         wrote = true;
       }
-      final stage = occupied ? raw!.stage : p.stage;
-      final mask = occupied ? raw!.channels : p.mask;
-      final bypass = occupied ? (raw!.bypass ? 1 : 0) : p.bypass;
-      if (stage != p.stage || mask != p.mask || bypass != p.bypass) {
-        p.stage = stage;
-        p.mask = mask;
-        p.bypass = bypass;
-        _writeSlotHeader(slot);
+      if (!_hdrSeen || pdcEnabled != _pubPdc) {
+        _u32![5] = pdcEnabled ? 1 : 0;
+        _pubPdc = pdcEnabled;
         wrote = true;
       }
-    }
-    _endWrite();
+      _hdrSeen = true;
+      for (var slot = 0; slot < kApoPluginSlots; slot++) {
+        final cfg = slot < mirror.length ? mirror[slot] : null;
+        final p = _pub[slot];
+        // N1 中转围栏（2026-11-22）：块里只下发中转根下的插件路径
+        // （宿主 ApoEngineHost 同口径校验）。中转失败 → 本槽按未占
+        // 用下发（空路径），绝不把原始路径写进块里假装可用——与
+        // 文件效果中转失败口径一致；UI 与配置仍保留原始路径。
+        final raw =
+            (cfg != null && cfg.loaded && cfg.path.isNotEmpty) ? cfg : null;
+        var path = '';
+        if (raw != null) {
+          final t = _transitCache[raw.path];
+          if (t != null) {
+            path = t;
+            currentTransitPaths.add(t);
+          } else if (!_transitFailed.contains(raw.path)) {
+            // 异步中转（2026-11-23）：本轮先按未占用下发，复制在
+            // 后台进行；落定回调 onTransitSettled 触发补同步把
+            // 路径补发进块。失败路径进 _transitFailed 后不再自动
+            // 重试（显式加载经 preparePluginTransit 清记重试）。
+            _kickTransit(raw.path);
+          }
+          if (path.isEmpty && _transitFailed.contains(raw.path)) {
+            dbgLog('apo plugin publisher: transit failed, slot $slot '
+                'withheld: ${raw.path}');
+          }
+        }
+        final occupied = path.isNotEmpty;
+        final id = occupied ? raw!.id : '';
+        final format = occupied ? _formatOf(path) : 0;
+        final identityChanged =
+            occupied != p.occupied || path != p.path || id != p.id ||
+                format != p.format;
+        if (identityChanged) {
+          p.occupied = occupied;
+          p.path = path;
+          p.id = id;
+          p.format = format;
+          p.loadGen += 1;
+          p.stateBytes = 0;
+          p.lastState = null;
+          p.baseline = null;
+          final base = apoPluginSlotOffset(slot);
+          _writeUtf8Region(base + kApoPluginSlotPathOffset,
+              kApoPluginPathBytes, path);
+          p.pathBytes = utf8.encode(path).length;
+          if (p.pathBytes > kApoPluginPathBytes - 1) {
+            p.pathBytes = kApoPluginPathBytes - 1;
+          }
+          _writeUtf8Region(
+              base + kApoPluginSlotIdOffset, kApoPluginIdBytes, id);
+          _writeSlotHeader(slot);
+          wrote = true;
+        }
+        final stage = occupied ? raw!.stage : p.stage;
+        final mask = occupied ? raw!.channels : p.mask;
+        final bypass = occupied ? (raw!.bypass ? 1 : 0) : p.bypass;
+        if (stage != p.stage || mask != p.mask || bypass != p.bypass) {
+          p.stage = stage;
+          p.mask = mask;
+          p.bypass = bypass;
+          _writeSlotHeader(slot);
+          wrote = true;
+        }
+      }
+    });
     if (wrote) dbgLog('apo plugin publisher: synced');
   }
 
@@ -1324,15 +1369,15 @@ class ApoPluginPublisher {
     if (!_ensure()) return;
     final p = _pub[slot];
     if (!p.occupied) return;
-    _beginWrite();
-    p.loadGen += 1;
-    final base = apoPluginSlotOffset(slot);
-    _writeUtf8Region(
-        base + kApoPluginSlotPathOffset, kApoPluginPathBytes, p.path);
-    _writeUtf8Region(
-        base + kApoPluginSlotIdOffset, kApoPluginIdBytes, p.id);
-    _writeSlotHeader(slot);
-    _endWrite();
+    _writeSpan(() {
+      p.loadGen += 1;
+      final base = apoPluginSlotOffset(slot);
+      _writeUtf8Region(
+          base + kApoPluginSlotPathOffset, kApoPluginPathBytes, p.path);
+      _writeUtf8Region(
+          base + kApoPluginSlotIdOffset, kApoPluginIdBytes, p.id);
+      _writeSlotHeader(slot);
+    });
     dbgLog('apo plugin publisher: force reload slot=$slot gen=${p.loadGen}');
   }
 
@@ -1348,18 +1393,20 @@ class ApoPluginPublisher {
     }
     if (!_ensure()) return false;
     final base = apoPluginSlotOffset(slot) + kApoPluginSlotStateOffset;
-    _beginWrite();
-    for (var i = 0; i < bytes.length; i++) {
-      _view![base + i] = bytes[i];
-    }
-    final p = _pub[slot];
-    p.stateBytes = bytes.length;
-    p.stateGen += 1;
-    p.lastState = List<int>.of(bytes);
-    _writeSlotHeader(slot);
-    _endWrite();
+    var publishedGen = 0;
+    _writeSpan(() {
+      for (var i = 0; i < bytes.length; i++) {
+        _view![base + i] = bytes[i];
+      }
+      final p = _pub[slot];
+      p.stateBytes = bytes.length;
+      p.stateGen += 1;
+      publishedGen = p.stateGen;
+      p.lastState = List<int>.of(bytes);
+      _writeSlotHeader(slot);
+    });
     dbgLog('apo plugin publisher: state slot=$slot '
-        'bytes=${bytes.length} gen=${p.stateGen}');
+        'bytes=${bytes.length} gen=$publishedGen');
     return true;
   }
 

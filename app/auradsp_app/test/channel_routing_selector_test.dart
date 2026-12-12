@@ -41,6 +41,23 @@ void main() {
     } catch (_) {}
   });
 
+  group('APP2-36 预设只改当前布局位', () {
+    test('2ch 点全部保留布局外位', () {
+      expect(
+          ChannelRoutingSelector.applyPreset(
+              currentMask: 0xF0, targetMask: 0x03, layoutMask: 0x03),
+          0xF3);
+      expect(
+          ChannelRoutingSelector.presetIsCurrent(
+              currentMask: 0xF3, targetMask: 0x03, layoutMask: 0x03),
+          isTrue);
+      expect(
+          ChannelRoutingSelector.presetIsCurrent(
+              currentMask: 0xF1, targetMask: 0x03, layoutMask: 0x03),
+          isFalse);
+    });
+  });
+
   group('WP9 U-7: layout_for(ch) 声道拓扑与全开掩码映射', () {
     test('channelsFor 与 fullMaskFor 对齐 2/4/6/8 声道布局', () {
       // 2ch: FL, FR
@@ -105,28 +122,29 @@ void main() {
       expect(find.text('仅后置'), findsOneWidget);
 
       // 点选仅后置 (BL/BR: bit2/3 = 0x0C，与 engine layout_for(4) 对齐)
+      // APP2-36：预设只改布局位，默认掩码 0xFF 的布局外位 0xF0 保留。
       await tester.tap(find.text('仅后置'));
       await tester.pumpAndSettle();
 
-      expect(model.mirrorInt('eq.channels', 0), 0x0C);
+      expect(model.mirrorInt('eq.channels', 0), 0xFC);
       expect(find.text('2/4 声道已选'), findsOneWidget);
 
-      // 点选全选 (0x0F)：四个声道全部处理（旧 0xC3 只覆盖 FL/FR）
+      // 点选全选：布局内四声道全开，布局外位仍保留（APP2-36）→ 0xFF
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
 
-      expect(model.mirrorInt('eq.channels', 0), 0x0F);
+      expect(model.mirrorInt('eq.channels', 0), 0xFF);
       expect(find.text('4/4 声道已选'), findsOneWidget);
 
-      // 单 chip 切换：FL 关 → 0x0E；再开 → 0x0F
+      // 单 chip 切换：FL 关 → 0xFE；再开 → 0xFF（布局外位保留）
       await tester.tap(find.text('FL'));
       await tester.pumpAndSettle();
-      expect(model.mirrorInt('eq.channels', 0), 0x0E);
+      expect(model.mirrorInt('eq.channels', 0), 0xFE);
       expect(find.text('3/4 声道已选'), findsOneWidget);
 
       await tester.tap(find.text('FL'));
       await tester.pumpAndSettle();
-      expect(model.mirrorInt('eq.channels', 0), 0x0F);
+      expect(model.mirrorInt('eq.channels', 0), 0xFF);
       expect(find.text('4/4 声道已选'), findsOneWidget);
     });
 
@@ -163,18 +181,18 @@ void main() {
       expect(find.text('无超低'), findsOneWidget);
       expect(find.text('仅环绕'), findsOneWidget);
 
-      // 点选仅环绕 (SL/SR: 0x30)
+      // 点选仅环绕 (SL/SR: 0x30；APP2-36 布局外位 0xC0 保留 → 0xF0)
       await tester.tap(find.text('仅环绕'));
       await tester.pumpAndSettle();
 
-      expect(model.mirrorInt('comp.channels', 0), 0x30);
+      expect(model.mirrorInt('comp.channels', 0), 0xF0);
       expect(find.text('2/6 声道已选'), findsOneWidget);
 
-      // 点选无超低 (0x3F & ~0x08 = 0x37)
+      // 点选无超低 (布局内 0x37，布局外 0xC0 保留 → 0xF7)
       await tester.tap(find.text('无超低'));
       await tester.pumpAndSettle();
 
-      expect(model.mirrorInt('comp.channels', 0), 0x37);
+      expect(model.mirrorInt('comp.channels', 0), 0xF7);
       expect(find.text('5/6 声道已选'), findsOneWidget);
     });
   });

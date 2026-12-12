@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../core/error_sink.dart';
 import '../../core/media_track.dart';
 import '../platform_profile.dart';
@@ -27,6 +29,11 @@ class WindowsSmtcProvider implements MediaSessionProvider {
   /// 启动中标记：Process.start 是异步的，防止并发 start() 拉起两个进程。
   bool _starting = false;
 
+  /// 启停代际（APP3-19）：每次 start/stop 递增。stop 后立刻
+  /// start 时，先到的旧进程按代际不符被杀、不得冒充新进程；
+  /// exit 回调只清理自身代际，不误清新进程簿记。
+  int _generation = 0;
+
   @override
   Stream<MediaTrackMetadata> get trackStream => _controller.stream;
 
@@ -37,6 +44,7 @@ class WindowsSmtcProvider implements MediaSessionProvider {
     if (PlatformProfile.os != 'windows') return;
     _stopped = false;
     _starting = true;
+    final gen = ++_generation;
 
     try {
       const psScript = r'''
@@ -91,8 +99,8 @@ try {
                     artist = $props.Artist
                     album = $props.AlbumTitle
                     isPlaying = $isPlaying
-                    positionSec = $tl.Position.TotalSeconds
-                    durationSec = $tl.EndTime.TotalSeconds
+                    positionSec = $tl.Position.TotalSeconds - $tl.StartTime.TotalSeconds
+                    durationSec = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds
                 } | ConvertTo-Json -Compress
             } else {
                 '{"empty":true}'
@@ -125,8 +133,8 @@ try {
         workingDirectory: Directory.systemTemp.path,
         mode: ProcessStartMode.normal,
       ).then((proc) {
-        _starting = false;
-        if (_disposed || _stopped) {
+        if (gen == _generation) _starting = false;
+        if (_disposed || _stopped || gen != _generation) {
           proc.kill();
           return;
         }
@@ -148,16 +156,18 @@ try {
         );
 
         proc.exitCode.then((_) {
-          _process = null;
-          // 仅在“未销毁且未被主动停止”时才自动重试；stop() 后彻底静默。
+          // APP3-19：只清理自身代际；旧进程退出不得清掉新进程
+          // 簿记或为新进程安排重复重启。
+          if (gen != _generation) return;
+          if (identical(_process, proc)) _process = null;
           if (!_disposed && !_stopped) {
             Future.delayed(const Duration(seconds: 10), () {
-              if (!_disposed && !_stopped) start();
+              if (!_disposed && !_stopped && gen == _generation) start();
             });
           }
         });
       }).catchError((e, st) {
-        _starting = false;
+        if (gen == _generation) _starting = false;
         swallow(e, st);
       });
     } catch (e, st) {
@@ -165,43 +175,54 @@ try {
     }
   }
 
-  void _handleOutputLine(String line) {
+  /// 解析一行 SMTC JSON（纯函数，APP3-19）：empty/坏行返回
+  /// null；负时长/位置钳制为 0；字段类型漂移不抛错。
+  @visibleForTesting
+  static MediaTrackMetadata? parseSmtcLine(String line) {
     final trimmed = line.trim();
-    if (trimmed.isEmpty) return;
-
+    if (trimmed.isEmpty) return null;
+    Object? decoded;
     try {
-      final json = jsonDecode(trimmed) as Map<String, dynamic>;
-      if (json['empty'] == true) {
-        if (_lastTrack.hasContent) {
-          _lastTrack = MediaTrackMetadata.empty;
-          if (!_controller.isClosed) _controller.add(_lastTrack);
-        }
-        return;
-      }
-
-      final title = (json['title'] as String?)?.trim() ?? '';
-      final artist = (json['artist'] as String?)?.trim() ?? '';
-      final album = (json['album'] as String?)?.trim() ?? '';
-      final isPlaying = json['isPlaying'] as bool? ?? false;
-      final posSec = (json['positionSec'] as num?)?.toDouble() ?? 0.0;
-      final durSec = (json['durationSec'] as num?)?.toDouble() ?? 0.0;
-
-      final track = MediaTrackMetadata(
-        title: title,
-        artist: artist,
-        album: album,
-        isPlaying: isPlaying,
-        position: Duration(milliseconds: (posSec * 1000).round()),
-        duration: Duration(milliseconds: (durSec * 1000).round()),
-      );
-
-      _lastTrack = track;
-      if (!_controller.isClosed) {
-        _controller.add(track);
-      }
-    } catch (e, st) {
-      swallow(e, st);
+      decoded = jsonDecode(trimmed);
+    } catch (e) {
+      // swallow: SMTC 行格式漂移/截断是预期输入，解析失败即无元数据
+      return null;
     }
+    if (decoded is! Map) return null;
+    final json = decoded;
+    if (json['empty'] == true) return null;
+    String str(String key) {
+      final v = json[key];
+      return v is String ? v.trim() : '';
+    }
+
+    double secs(String key) {
+      final v = json[key];
+      final d = v is num ? v.toDouble() : 0.0;
+      return d.isFinite && d > 0 ? d : 0.0;
+    }
+
+    return MediaTrackMetadata(
+      title: str('title'),
+      artist: str('artist'),
+      album: str('album'),
+      isPlaying: json['isPlaying'] == true,
+      position: Duration(milliseconds: (secs('positionSec') * 1000).round()),
+      duration: Duration(milliseconds: (secs('durationSec') * 1000).round()),
+    );
+  }
+
+  void _handleOutputLine(String line) {
+    final track = parseSmtcLine(line);
+    if (track == null) {
+      if (_lastTrack.hasContent) {
+        _lastTrack = MediaTrackMetadata.empty;
+        if (!_controller.isClosed) _controller.add(_lastTrack);
+      }
+      return;
+    }
+    _lastTrack = track;
+    if (!_controller.isClosed) _controller.add(track);
   }
 
   /// 主动停止监听子进程（关闭歌词 / 离开可视化页）。可再次 start() 恢复。
@@ -209,10 +230,16 @@ try {
   void stop() {
     _stopped = true;
     _starting = false;
+    _generation++;
     _stdoutSub?.cancel();
     _stdoutSub = null;
     _process?.kill();
     _process = null;
+    // APP3-19：stop 发 empty 并清状态，消费方不留旧曲目。
+    if (_lastTrack.hasContent) {
+      _lastTrack = MediaTrackMetadata.empty;
+      if (!_controller.isClosed) _controller.add(_lastTrack);
+    }
   }
 
   @override

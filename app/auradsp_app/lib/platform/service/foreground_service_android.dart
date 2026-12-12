@@ -39,7 +39,9 @@ final class AndroidForegroundService implements ForegroundServicePort {
     } catch (e, st) {
       // Android 12+ 前台服务启动限制（BackgroundServiceStartNotAllowed）
       // 与权限拒绝都会走到这里；调用方只关心"起没起来"。
+      // APP3-23：启动未确认即清旧态，不让 running 冒充在跑。
       swallow(e, st);
+      _running = false;
       return false;
     }
   }
@@ -47,11 +49,12 @@ final class AndroidForegroundService implements ForegroundServicePort {
   @override
   Future<void> stop() async {
     try {
-      await _channel.invokeMethod<bool>('stop');
+      final ok = await _channel.invokeMethod<bool>('stop');
+      // APP3-23：只有原生确认停止才清态；失败保留旧值，
+      // running 查询走原生真值复核，不假报已停。
+      if (ok != false) _running = false;
     } catch (e, st) {
       swallow(e, st);
-    } finally {
-      _running = false;
     }
   }
 }

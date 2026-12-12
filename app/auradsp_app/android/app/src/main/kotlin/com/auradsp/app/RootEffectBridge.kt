@@ -55,8 +55,9 @@ object RootEffectBridge {
             Thread(r, "auradsp-effect-reaper").apply { isDaemon = true }
         }
 
-    /** 最近一次 SET 的参数值（name → 值区字节）：新句柄创建后按序回放。 */
-    private val lastSetParams = LinkedHashMap<String, ByteArray>()
+    /** 最近一次 SET 的参数值（name → 值区字节）：新句柄创建后按序回放。
+     *  有界缓存（AND-18）：条数/总字节超限淘汰最旧，不无限膨胀。 */
+    private val lastSetParams = BoundedParamCache()
 
     @Volatile
     private var hiddenApiExempted = false
@@ -194,10 +195,10 @@ object RootEffectBridge {
 
     /** 把 [lastSetParams] 全部应用到单个句柄（新 attach 用；幂等）。 */
     private fun replayParamsLocked(e: AudioEffect, sessionId: Int) {
-        if (lastSetParams.isEmpty()) return
+        if (lastSetParams.size == 0) return
         val area = HashMap<String, ByteArray>(lastSetParams.size)
         var applied = 0
-        for ((name, value) in lastSetParams) {
+        for ((name, value) in lastSetParams.snapshot()) {
             try {
                 val bytesArea = area.getOrPut(name) { buildParamArea(name) }
                 if (setParamBytesMethod.invoke(e, bytesArea, value) as Int ==
@@ -258,10 +259,15 @@ object RootEffectBridge {
      */
     @Synchronized
     fun setParam(name: String, value: ByteArray?): Boolean {
-        if (name.isEmpty()) return false
+        // AND-18：入口限额先行。超长 name 此前在 buildParamArea 抛错
+        // 穿透 executor 使结果悬挂；超大 value 直达 HAL 也必然被拒。
+        if (!ParamGuard.nameOk(name) || !ParamGuard.valueOk(value)) {
+            Log.w(TAG, "root effect setParam rejected: bad name/value size")
+            return false
+        }
         // 缓存最近一次 SET（含尚无句柄时的待命期写入）：守望线程新 attach
         // 的会话实例据此回放，不依赖 Dart 侧再次全量推送。
-        lastSetParams[name] = (value ?: ByteArray(0)).copyOf()
+        lastSetParams.put(name, (value ?: ByteArray(0)).copyOf())
         if (effects.isEmpty()) return false
         val area = buildParamArea(name)
         var ok = false
@@ -284,7 +290,8 @@ object RootEffectBridge {
     @Synchronized
     fun getParam(name: String, capacity: Int): ByteArray? {
         val e = effects[primarySession] ?: effects.values.firstOrNull() ?: return null
-        if (capacity <= 0) return null
+        // AND-18：capacity 无上限直达 ByteArray 分配，先按 HAL vsize 上限钳住。
+        if (!ParamGuard.nameOk(name) || !ParamGuard.capacityOk(capacity)) return null
         return try {
             val value = ByteArray(capacity)
             // JNI native_getParameter 成功时返回读回的 vsize（>0），失败返回负错误码。
@@ -340,6 +347,12 @@ object RootEffectBridge {
     fun sessions(): List<Map<String, Any?>>? {
         val started = android.os.SystemClock.elapsedRealtime()
         val dump = rootExec("dumpsys media.audio_policy") ?: return null
+        // AND-06：退出码已在 rootExec 把关，这里再验特征段——su 授权页/
+        // 错误文本即便退出码为 0 也不能被解析成「确无会话」全量 detach。
+        if (!dump.contains("Players")) {
+            Log.w(TAG, "root sessions: dumpsys output lacks Players section")
+            return null
+        }
         val pkgMap = packageMap()
         val selfUid = android.os.Process.myUid()
         val parsed = SessionDump.parse(dump, selfUid) { uid -> pkgMap[uid] }
@@ -408,7 +421,15 @@ object RootEffectBridge {
                 reader.join(300)
                 val ms = android.os.SystemClock.elapsedRealtime() - t0
                 if (ms > 800) Log.i(TAG, "root exec slow: ${ms}ms $cmd")
-                out.toString()
+                // AND-06：非零退出 = 查询失败（null），绝不把错误输出当
+                // 成功结果解析——sessions() 的契约是失败保持 attach。
+                val exit = process.exitValue()
+                if (exit != 0) {
+                    Log.w(TAG, "root exec exit=$exit: $cmd")
+                    null
+                } else {
+                    out.toString()
+                }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "root exec failed: $cmd: ${t.message}")

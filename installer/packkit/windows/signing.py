@@ -39,9 +39,14 @@ def _run_ps(ps: str, extra_env: dict[str, str] | None = None
         env["PSModulePath"] = ";".join(paths)
         if extra_env:
             env.update(extra_env)
-    return subprocess.run(
-        [exe, "-NoProfile", "-Command", ps],
-        capture_output=True, text=True, errors="replace", timeout=60, env=env)
+    try:
+        return subprocess.run(
+            [exe, "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, errors="replace", timeout=60,
+            env=env)
+    except subprocess.TimeoutExpired:
+        # INS-41：超时按失败关闭的统一口径，不抛裸堆栈绕过门禁判读
+        raise RuntimeError("PowerShell 查询超时（60s）") from None
 
 
 def authenticode_info(path: Path) -> tuple[str, str]:
@@ -117,10 +122,20 @@ def check_driver_payload_signed(dest: Path, *, warn_only: bool) -> None:
                         "--build-driver；未签名的包在目标机报 Code 52、VAIO 不启动")
                     continue
                 if status != "Valid":
-                    # 测试签名在构建机未装测试根时 Status=UnknownError（签名
-                    # 脚本以「有签名者」为 OK 口径，见 sign_drivers.ps1）。
-                    # 门不把测试签名误杀，但收紧背书：随包 AuraDSP_TestSign.cer
-                    # 必须在场且指纹与签名者一致（装错证书等于没装）。
+                    # INS-28：只有链未受信类状态可走 .cer 背书——测试签名
+                    # 在构建机未装测试根时 Status=UnknownError/NotTrusted
+                    # （签名脚本以「有签名者」为 OK 口径，见 sign_drivers.ps1）。
+                    # HashMismatch/NotSigned 等完整性状态无条件拒绝：
+                    # 签名者存在不等于目录未被篡改，随包 .cer 救不回。
+                    if status not in ("UnknownError", "NotTrusted"):
+                        problems.append(
+                            f"随包 .cat 签名状态 {status}（完整性失败，"
+                            f".cer 背书不放行）: {cat.name}"
+                            "——目录在签名后被改动或与 .sys/.inf 脱钩，"
+                            "须重新 Inf2Cat + sign_drivers.ps1")
+                        continue
+                    # 背书收紧：随包 AuraDSP_TestSign.cer 必须在场且
+                    # 指纹与签名者一致（装错证书等于没装）。
                     cer = dest / "AuraDSP_TestSign.cer"
                     backed = False
                     if cer.is_file():
@@ -133,6 +148,11 @@ def check_driver_payload_signed(dest: Path, *, warn_only: bool) -> None:
                         problems.append(
                             f"随包 .cat 签名状态 {status} 且无随包测试证书背书"
                             f"（缺 AuraDSP_TestSign.cer 或指纹不一致）: {cat.name}")
+                        continue
+                    log(f"驱动签名门: {cat.name} 状态 {status}，"
+                        "随包测试证书背书放行")
+                    if "auravaio" in cat.name.lower() or not signer_thumb:
+                        signer_thumb = thumb
                     continue
                 if "auravaio" in cat.name.lower() or not signer_thumb:
                     signer_thumb = thumb
@@ -167,17 +187,45 @@ def check_driver_payload_signed(dest: Path, *, warn_only: bool) -> None:
 
 
 def resolve_signature_mode(args) -> str:
-    """解析签名模式：test / production / unsigned。"""
+    """解析签名模式：test / production / unsigned。
+
+    INS-31：矛盾组合显式拒绝，不静默改义——旧 --sign 等价
+    production，与显式非 production 模式同现即冲突；test 模式
+    证书由本机测试证决定，显式 thumbprint 会被忽略，同样拒绝。
+    """
     raw = getattr(args, "signature_mode", None)
     if raw is not None and isinstance(raw, str) and raw:
         mode = raw.lower()
+        if getattr(args, "sign", False) and mode != "production":
+            raise die("--sign（等价 production）与 "
+                      f"--signature-mode {mode} 矛盾，二选一")
     elif getattr(args, "sign", False):
         mode = "production"  # 兼容旧 --sign 入口
     else:
         mode = "unsigned"
     if mode not in {"test", "production", "unsigned"}:
         raise die("签名模式必须是 test、production 或 unsigned")
+    if mode == "test" and (getattr(args, "cert_thumbprint", "")
+                           or os.environ.get("AURADSP_CERT_THUMBPRINT", "")):
+        raise die("test 签名模式使用本机测试证书，"
+                  "不得同时给 --cert-thumbprint/AURADSP_CERT_THUMBPRINT")
     return mode
+
+
+def resolve_setup_signature_check(args, signature_mode: str) -> str:
+    """归一 Setup 验签策略（INS-31）：大小写不敏感、未知值拒绝、
+    unsigned+verify 在配置期拒绝（无 pin 迟至 CMake 才 FATAL）。"""
+    raw = getattr(args, "setup_signature_check", None)
+    if raw is not None and not isinstance(raw, str):
+        raw = None
+    check = (raw or "").strip().lower() or (
+        "skip" if signature_mode == "unsigned" else "verify")
+    if check not in {"verify", "skip"}:
+        raise die("Setup 验签策略必须是 verify 或 skip")
+    if signature_mode == "unsigned" and check == "verify":
+        raise die("unsigned 签名模式无发布者 pin，"
+                  "不能同时要求 --setup-signature-check verify")
+    return check
 
 
 def _test_cert_thumbprint() -> str:
@@ -187,7 +235,9 @@ def _test_cert_thumbprint() -> str:
     ps = (
         "$c = Get-ChildItem Cert:\\CurrentUser\\My | "
         "Where-Object { $_.Subject -eq 'CN=AuraDSP Test Signing' -and "
-        "$_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } | "
+        "$_.HasPrivateKey -and $_.NotBefore -le (Get-Date) -and "
+        "$_.NotAfter -gt (Get-Date) -and "
+        "($_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.3') } | "
         "Sort-Object NotAfter -Descending | Select-Object -First 1; "
         "if (-not $c) { $c = New-SelfSignedCertificate -Type CodeSigningCert "
         "-Subject 'CN=AuraDSP Test Signing' "
@@ -237,9 +287,36 @@ def _resolve_signtool(raw: str) -> str:
     raise die(f"找不到 signtool.exe: {raw}")
 
 
+_thumb_cache: dict[tuple, str] = {}
+
+
+def _pfx_stamp(pfx: str) -> tuple:
+    try:
+        st = Path(pfx).stat()
+        return (pfx, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (pfx, None, None)
+
+
 def resolve_signer_thumbprint(args) -> str:
-    """解析构建期发布者 pin；PFX 与显式 thumbprint 使用同一真相源。"""
+    """解析构建期发布者 pin；PFX 与显式 thumbprint 使用同一真相源。
+
+    INS-41：结果按 (模式, 显式指纹, PFX 文件印) 缓存——configure/
+    导出/逐产物签名共用同一指纹，并行打包新证不再使 pin 与
+    签名者分叉。
+    """
     mode = resolve_signature_mode(args)
+    cache_key = (mode, getattr(args, "cert_thumbprint", "") or "",
+                 os.environ.get("AURADSP_CERT_THUMBPRINT", ""),
+                 _pfx_stamp(os.environ.get("AURADSP_SIGN_PFX", "")))
+    if cache_key in _thumb_cache:
+        return _thumb_cache[cache_key]
+    thumb = _resolve_signer_thumbprint_uncached(args, mode)
+    _thumb_cache[cache_key] = thumb
+    return thumb
+
+
+def _resolve_signer_thumbprint_uncached(args, mode: str) -> str:
     if mode == "unsigned":
         return ""
     if mode == "test":
@@ -269,10 +346,46 @@ def resolve_signer_thumbprint(args) -> str:
     return thumb.upper()
 
 
+# Authenticode 可签的 PE/目录后缀；zip/tar 等无 SIP 提供者（INS-25）
+SIGNABLE_SUFFIXES = {".exe", ".dll", ".sys", ".cat", ".msi", ".ocx", ".cpl"}
+
+
+def _import_pfx_thumbprint(pfx: str) -> str:
+    """把 PFX 导入 CurrentUser 证书存储区并返回指纹（INS-40）。
+
+    signtool /f + /p 把口令放进 argv，进程列表可见；改导入证书
+    存储区后以 /sha1 签名，口令只经子进程环境进 PowerShell。
+    """
+    ps_path = pfx.replace("'", "''")
+    r = _run_ps(
+        "$c = Import-PfxCertificate -FilePath '" + ps_path + "' "
+        "-CertStoreLocation Cert:\\CurrentUser\\My "
+        "-Password (ConvertTo-SecureString $env:AURADSP_PFX_PASS_IN "
+        "-AsPlainText -Force); Write-Output $c.Thumbprint",
+        extra_env={"AURADSP_PFX_PASS_IN":
+                   os.environ.get("AURADSP_SIGN_PASS", "")})
+    out = (r.stdout or "").strip()
+    if r.returncode != 0 or not out:
+        raise die(f"无法导入 PFX 证书: {pfx}")
+    thumb = out.splitlines()[0].strip().replace(" ", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", thumb):
+        raise die("PFX 导入返回了无效 thumbprint")
+    return thumb.upper()
+
+
 def sign_file(args, path: Path) -> None:
-    """按显式签名模式签名产物；正式模式缺凭据直接失败。"""
+    """按显式签名模式签名产物；正式模式缺凭据直接失败。
+
+    INS-25：仅 PE 类产物送 signtool；driver/portable 的 zip
+    跳过并明示（完整性由 SHA256SUMS 清单承担），不再中途失败
+    留半成品。
+    """
     mode = resolve_signature_mode(args)
     if mode == "unsigned":
+        return
+    if path.suffix.lower() not in SIGNABLE_SUFFIXES:
+        log(f"sign[{mode}]: 跳过非 PE 产物 {path.name}"
+            "（Authenticode 无此格式 SIP，完整性靠 SHA256SUMS）")
         return
     if os.name != "nt":
         raise die(f"{mode} 签名只能在 Windows 上执行")
@@ -286,10 +399,9 @@ def sign_file(args, path: Path) -> None:
     cmd = [signtool, "sign", "/fd", "SHA256"]
     if mode == "production":
         cmd += ["/tr", "http://timestamp.digicert.com", "/td", "SHA256"]
-    if explicit_thumb or mode == "test":
-        cmd += ["/sha1", thumb]
-    else:
-        cmd += ["/f", pfx, "/p", os.environ.get("AURADSP_SIGN_PASS", "")]
+    if not thumb and pfx:
+        thumb = _import_pfx_thumbprint(pfx)
+    cmd += ["/sha1", thumb]
     cmd.append(str(path))
     log(f"sign[{mode}]: {path.name}")
     try:

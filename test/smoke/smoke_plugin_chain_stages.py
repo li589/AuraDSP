@@ -5,8 +5,14 @@ import os
 import sys
 import time
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll")
+DLL = EA.resolve_engine_lib()
 PLUGIN = r"C:\Program Files\Common Files\VST3\FabFilter\FabFilter Pro-Q 4.vst3"
 
 if not os.path.isfile(PLUGIN):
@@ -37,6 +43,37 @@ lib.auradsp_plugin_slot_get_status.restype = ctypes.c_int32
 lib.auradsp_plugin_slot_get_status.argtypes = [ctypes.c_void_p, ctypes.c_int32,
                                                ctypes.c_char_p, ctypes.c_int32]
 
+def get_status(buf):
+    """slot_get_status 并校验 rc：n<=0 或超缓冲即 FAIL 退出，
+    不再拿负数切片后 json 崩溃掩盖真因。"""
+    n = lib.auradsp_plugin_slot_get_status(h, 0, buf, len(buf))
+    if n <= 0 or n > len(buf):
+        print(f"[FAIL] slot_get_status rc={n}")
+        sys.exit(1)
+    try:
+        st = json.loads(buf.value[:n].decode("utf-8"))
+    except ValueError as e:
+        print(f"[FAIL] slot_get_status bad JSON: {e}")
+        sys.exit(1)
+    if not isinstance(st, dict):
+        print("[FAIL] slot_get_status JSON is not an object")
+        sys.exit(1)
+    return st
+
+
+def out_rms(out):
+    vals = [out[i] for i in range(BLOCK * 2)]
+    if not all(math.isfinite(v) for v in vals):
+        return float("nan")
+    return math.sqrt(sum(v * v for v in vals) / len(vals))
+
+
+# 输入 0.25 幅正弦 RMS=0.1768；Pro-Q 默认平直，输出 RMS 应同量级。
+# 旧阈值 1e-6 衰减千倍仍过；下限取期望的约 1/3、上限 3 倍。
+EXPECTED_RMS = 0.25 / math.sqrt(2.0)
+RMS_MIN = EXPECTED_RMS / 3.0
+RMS_MAX = EXPECTED_RMS * 3.0
+
 BLOCK = 512
 STAGES = 5
 # 解旁路是异步发布（见下方等待段注释）；上限给足但不无限等。
@@ -51,7 +88,9 @@ try:
         print("[FAIL] Pro-Q 4 load")
         sys.exit(1)
     # P-041 挂载即旁路：显式解旁路（旁路槽不进路径，stage 处理测不到）。
-    assert lib.auradsp_plugin_slot_set_bypass(h, 0, 0) == 1
+    if lib.auradsp_plugin_slot_set_bypass(h, 0, 0) != 1:
+        print("[FAIL] set_bypass(0)")
+        sys.exit(1)
 
     buf = ctypes.create_string_buffer(4096)
 
@@ -67,9 +106,8 @@ try:
     settle_deadline = time.time() + BYPASS_SETTLE_TIMEOUT_S
     settled = False
     while time.time() < settle_deadline:
-        n = lib.auradsp_plugin_slot_get_status(h, 0, buf, len(buf))
-        st = json.loads(buf.value[:n].decode("utf-8"))
-        if not st["bypassed"]:
+        st = get_status(buf)
+        if not st.get("bypassed"):
             settled = True
             break
         time.sleep(0.002)
@@ -93,25 +131,33 @@ try:
         for _ in range(3):
             lib.auradsp_process(h, inp, out, BLOCK)
 
-        n = lib.auradsp_plugin_slot_get_status(h, 0, buf, len(buf))
-        status = json.loads(buf.value[:n].decode("utf-8"))
-        calls = status["processCalls"]
-        print(f"stage={stage} calls={calls} outRms={status['outRms']:.6f} "
-              f"frames={status['lastFrames']} latency={status['latency']}")
-        if not status["hasActive"]:
+        status = get_status(buf)
+        calls = status.get("processCalls", 0)
+        rms = out_rms(out)
+        print(f"stage={stage} calls={calls} outRms={status.get('outRms')} "
+              f"bufRms={rms:.6f} frames={status.get('lastFrames')} "
+              f"latency={status.get('latency')}")
+        if not status.get("hasActive"):
             print(f"[FAIL] stage {stage}: plugin inactive")
             sys.exit(1)
-        if status["insertStage"] != stage:
-            print(f"[FAIL] stage {stage}: insertStage={status['insertStage']}")
+        if status.get("insertStage") != stage:
+            print(f"[FAIL] stage {stage}: insertStage={status.get('insertStage')}")
             sys.exit(1)
         if calls <= previous_calls:
             print(f"[FAIL] stage {stage}: processCalls did not advance")
             sys.exit(1)
-        if status["lastFrames"] != BLOCK:
-            print(f"[FAIL] stage {stage}: lastFrames={status['lastFrames']}")
+        if status.get("lastFrames") != BLOCK:
+            print(f"[FAIL] stage {stage}: lastFrames={status.get('lastFrames')}")
             sys.exit(1)
-        if status["outRms"] <= 1e-6:
-            print(f"[FAIL] stage {stage}: outRms={status['outRms']}")
+        # 量级断言：自报 outRms 与实际输出缓冲 RMS 都须同量级，
+        # 只读自报字段或 1e-6 阈值都挡不住路由/增益回归。
+        if not (RMS_MIN <= status.get("outRms", 0) <= RMS_MAX):
+            print(f"[FAIL] stage {stage}: outRms={status.get('outRms')} "
+                  f"outside [{RMS_MIN:.4f}, {RMS_MAX:.4f}]")
+            sys.exit(1)
+        if not (RMS_MIN <= rms <= RMS_MAX):
+            print(f"[FAIL] stage {stage}: output buffer RMS={rms} "
+                  f"outside [{RMS_MIN:.4f}, {RMS_MAX:.4f}]")
             sys.exit(1)
         previous_calls = calls
 
@@ -122,19 +168,23 @@ try:
     # 防止抽取机制自身的未来回归，而非修复前的红。
     for _ in range(40):
         lib.auradsp_process(h, inp, out, BLOCK)
-    n = lib.auradsp_plugin_slot_get_status(h, 0, buf, len(buf))
-    status = json.loads(buf.value[:n].decode("utf-8"))
-    calls_after = status["processCalls"]
+    status = get_status(buf)
+    calls_after = status.get("processCalls", 0)
     print(f"long-run: calls={calls_after} (+{calls_after - previous_calls}) "
-          f"outRms={status['outRms']:.6f}")
+          f"outRms={status.get('outRms')} bufRms={out_rms(out):.6f}")
     if calls_after < previous_calls + 40:
         print(f"[FAIL] long-run: processCalls advanced only {calls_after - previous_calls}")
         sys.exit(1)
-    if status["outRms"] <= 1e-6:
-        print(f"[FAIL] long-run: telemetry gate stuck, outRms={status['outRms']}")
+    if not (RMS_MIN <= status.get("outRms", 0) <= RMS_MAX):
+        print(f"[FAIL] long-run: telemetry gate stuck, outRms={status.get('outRms')}")
+        sys.exit(1)
+    if not (RMS_MIN <= out_rms(out) <= RMS_MAX):
+        print(f"[FAIL] long-run: output buffer RMS={out_rms(out)}")
         sys.exit(1)
 
-    lib.auradsp_plugin_slot_unload(h, 0)
+    if lib.auradsp_plugin_slot_unload(h, 0) != 1:
+        print("[FAIL] slot_unload")
+        sys.exit(1)
 finally:
     lib.auradsp_destroy(h)
 

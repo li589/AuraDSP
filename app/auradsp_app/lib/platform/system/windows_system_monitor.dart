@@ -62,6 +62,10 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   Map<String, dynamic>? _prevScan;
   Set<String>? _apoIds;
 
+  /// 外部基线代际（APP3-24）：tick 在飞期间 noteExternalScan
+  /// 写入的新基线不得被旧扫描覆盖，旧 tick 整体让行。
+  int _externalGen = 0;
+
   bool get running => _timer != null;
 
   bool _isCurrent(int generation) =>
@@ -71,6 +75,7 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   void start() {
     if (_timer != null) return;
     _stopped = false;
+    _consecutiveFailures = 0;
     _generation++;
     _timer = Timer.periodic(interval, (_) => tick());
   }
@@ -78,6 +83,7 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   @override
   void stop() {
     _stopped = true;
+    _consecutiveFailures = 0;
     _generation++;
     _timer?.cancel();
     _timer = null;
@@ -87,19 +93,47 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   /// 把同一变化重复分类上报。
   @override
   void noteExternalScan(Map<String, dynamic> scan) {
-    _prevScan = scan;
+    _externalGen++;
+    _prevScan = _deepCopyScan(scan);
+  }
+
+  /// 基线深拷贝（APP3-24）：调用方后续修改原 Map 不污染基线。
+  static Map<String, dynamic> _deepCopyScan(Map<String, dynamic> scan) {
+    Object? copy(Object? v) {
+      if (v is Map) {
+        return <String, dynamic>{
+          for (final e in v.entries) '${e.key}': copy(e.value),
+        };
+      }
+      if (v is List) return [for (final e in v) copy(e)];
+      return v;
+    }
+
+    return copy(scan) as Map<String, dynamic>;
+  }
+
+  void _dispatch(SysMonEvent e) {
+    try {
+      onEvent(e);
+    } catch (err, st) {
+      swallow(err, st);
+    }
   }
 
   /// 设备签名：默认端点身份 + 全部 ACTIVE 端点的 id 与 mix
   /// format（率/声道/位深）。系统里改默认、插拔、改声道数/采
   /// 样率/位深都会改变签名；纯粹改名不纳入（名称是显示面，
   /// 不是可用性面）。自状态层旧 _deviceSignatureOf 原样迁入。
+  static String _str(Object? v) => v is String ? v : '';
+
   static String signatureOf(Map<String, dynamic> json) {
-    final eps = (json['endpoints'] as List?) ?? const [];
+    final rawEps = json['endpoints'];
+    final eps = rawEps is List ? rawEps : const [];
     final rows = <String>[];
     for (final ep in eps) {
       if (ep is Map) {
-        final state = (ep['state'] as num?)?.toInt() ?? 1;
+        final stateRaw = ep['state'];
+        final state = stateRaw is num ? stateRaw.toInt() : 1;
         if (state != 1) continue;
         rows.add('${ep['id']}|${ep['rate'] ?? 0}|${ep['ch'] ?? 0}'
             '|${ep['bits'] ?? 0}');
@@ -107,8 +141,8 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
     }
     rows.sort();
     return <String>[
-      (json['defaultRender'] as String?) ?? '',
-      (json['defaultCapture'] as String?) ?? '',
+      _str(json['defaultRender']),
+      _str(json['defaultCapture']),
       ...rows,
     ].join('\n');
   }
@@ -116,12 +150,14 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   static Map<String, Map<String, dynamic>> _activeById(
       Map<String, dynamic> json) {
     final out = <String, Map<String, dynamic>>{};
-    final eps = (json['endpoints'] as List?) ?? const [];
+    final rawEps = json['endpoints'];
+    final eps = rawEps is List ? rawEps : const [];
     for (final ep in eps) {
       if (ep is Map) {
-        final state = (ep['state'] as num?)?.toInt() ?? 1;
+        final stateRaw = ep['state'];
+        final state = stateRaw is num ? stateRaw.toInt() : 1;
         if (state != 1) continue;
-        final id = (ep['id'] as String?) ?? '';
+        final id = _str(ep['id']);
         if (id.isNotEmpty) {
           out[id] = Map<String, dynamic>.from(ep);
         }
@@ -137,10 +173,10 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
     Map<String, dynamic> next,
   ) {
     final events = <SysMonEvent>[];
-    final prevDefR = (prev['defaultRender'] as String?) ?? '';
-    final nextDefR = (next['defaultRender'] as String?) ?? '';
-    final prevDefC = (prev['defaultCapture'] as String?) ?? '';
-    final nextDefC = (next['defaultCapture'] as String?) ?? '';
+    final prevDefR = _str(prev['defaultRender']);
+    final nextDefR = _str(next['defaultRender']);
+    final prevDefC = _str(prev['defaultCapture']);
+    final nextDefC = _str(next['defaultCapture']);
     if (prevDefR != nextDefR || prevDefC != nextDefC) {
       events.add(SysMonEvent(
         SysMonEventKind.defaultDeviceChanged,
@@ -185,8 +221,15 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
   Future<void> tick() async {
     if (_busy || _stopped) return;
     final generation = _generation;
+    final externalGen = _externalGen;
     if (gate != null) {
-      final allowed = gate!();
+      bool allowed;
+      try {
+        allowed = gate!();
+      } catch (e, st) {
+        swallow(e, st);
+        return;
+      }
       if (!allowed || !_isCurrent(generation)) return;
     }
     _busy = true;
@@ -199,30 +242,38 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
         scan = null;
       }
       if (!_isCurrent(generation)) return;
+      // APP3-24：外部基线已更新，本轮旧扫描整体让行。
+      if (externalGen != _externalGen) return;
       if (scan == null) {
         _consecutiveFailures++;
         return;
       }
-      if (_consecutiveFailures > 0) {
-        onEvent(SysMonEvent(
+      // APP3-24：连续失败 ≥2 后恢复才判服务重启，单次抖动不报。
+      if (_consecutiveFailures >= 2) {
+        _dispatch(SysMonEvent(
           SysMonEventKind.audioServiceRestarted,
           scan: scan,
           detail:
               'scan recovered after $_consecutiveFailures failed probe(s)',
         ));
         if (!_isCurrent(generation)) return;
-        _consecutiveFailures = 0;
       }
+      _consecutiveFailures = 0;
       final prev = _prevScan;
+      // 基线先推进再派发：onEvent 抛错/停机不重复上报。
+      _prevScan = _deepCopyScan(scan);
       if (prev != null && signatureOf(prev) != signatureOf(scan)) {
         for (final e in classify(prev, scan)) {
           if (!_isCurrent(generation)) return;
-          onEvent(e);
+          _dispatch(e);
           if (!_isCurrent(generation)) return;
         }
       }
-      _prevScan = scan;
-      onTick?.call(scan);
+      try {
+        onTick?.call(scan);
+      } catch (e, st) {
+        swallow(e, st);
+      }
       if (!_isCurrent(generation)) return;
       _tickCount++;
       final probe = apoProbe;
@@ -237,9 +288,10 @@ class WindowsSystemMonitor implements WindowsSystemMonitorPort {
         if (!_isCurrent(generation)) return;
         if (ids != null) {
           final old = _apoIds;
+          ids = Set<String>.of(ids);
           if (old != null &&
               (old.length != ids.length || !old.containsAll(ids))) {
-            onEvent(SysMonEvent(
+            _dispatch(SysMonEvent(
               SysMonEventKind.apoTopologyChanged,
               endpointIds: {
                 ...ids.difference(old),

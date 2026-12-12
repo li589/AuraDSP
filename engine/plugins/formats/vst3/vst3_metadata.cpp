@@ -31,14 +31,19 @@ namespace {
 // Steinberg::wscast 依赖 wchar_t==char16 的 Windows 前提，非 Windows
 // 不存在；classInfoW 的 name/vendor/version 是 char16 串，这里直接
 // char16→UTF-8（含代理对处理）。（二期阶段三，2026-11-02）
-std::string char16ToUtf8(const char16_t* str) {
+std::string char16ToUtf8(const char16_t* str, size_t cap = 128) {
+    // PLG-49: bounded read of fixed-size classInfoW arrays.
     std::string out;
     if (!str) return out;
-    for (const char16_t* p = str; *p; ++p) {
+    for (size_t idx = 0; idx < cap && str[idx]; ++idx) {
+        const char16_t* p = str + idx;
         uint32_t cp = *p;
-        if (cp >= 0xD800 && cp <= 0xDBFF && p[1] >= 0xDC00 && p[1] <= 0xDFFF) {
+        if (cp >= 0xD800 && cp <= 0xDBFF && idx + 1 < cap &&
+            p[1] >= 0xDC00 && p[1] <= 0xDFFF) {
             cp = 0x10000 + ((cp - 0xD800) << 10) + (p[1] - 0xDC00);
-            ++p;
+            ++idx;
+        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+            cp = 0xFFFD;  // lone surrogate
         }
         if (cp < 0x80) out.push_back(static_cast<char>(cp));
         else if (cp < 0x800) {
@@ -62,6 +67,14 @@ std::string char16ToUtf8(const char16_t* str) {
 
 /// 审查 L11：插件返回的定长 char 数组不保证 NUL 终止，直接构造
 /// std::string / strcmp 会越界读；一律按数组上限截断拷贝。
+#if defined(_WIN32)
+// PLG-49: bounded char16 field -> UTF-8 (wscast assumes NUL termination).
+std::string boundedWideField(const char16_t* p, size_t cap) {
+    std::wstring w;
+    for (size_t i = 0; i < cap && p[i]; ++i) w.push_back(static_cast<wchar_t>(p[i]));
+    return wideToUtf8(w);
+}
+#endif
 std::string boundedField(const char* p, size_t cap) {
     size_t n = 0;
     while (n < cap && p[n] != '\0') ++n;
@@ -135,25 +148,25 @@ bool applyVstAudioEffectClass(PluginMetadata& meta,
         if (factory3->getClassInfoUnicode(index, &classInfoW) == Steinberg::kResultOk) {
             if (classInfoW.name[0] != 0) {
                 #if defined(_WIN32)
-                std::string u = wideToUtf8(Steinberg::wscast(classInfoW.name));
+                std::string u = boundedWideField(classInfoW.name, sizeof(classInfoW.name) / sizeof(char16_t));
 #else
-                std::string u = char16ToUtf8(classInfoW.name);
+                std::string u = char16ToUtf8(classInfoW.name, sizeof(classInfoW.name) / sizeof(char16_t));
 #endif
                 put(meta.name, u);
             }
             if (classInfoW.vendor[0] != 0) {
                 #if defined(_WIN32)
-                std::string u = wideToUtf8(Steinberg::wscast(classInfoW.vendor));
+                std::string u = boundedWideField(classInfoW.vendor, sizeof(classInfoW.vendor) / sizeof(char16_t));
 #else
-                std::string u = char16ToUtf8(classInfoW.vendor);
+                std::string u = char16ToUtf8(classInfoW.vendor, sizeof(classInfoW.vendor) / sizeof(char16_t));
 #endif
                 put(meta.vendor, u);
             }
             if (classInfoW.version[0] != 0) {
                 #if defined(_WIN32)
-                std::string u = wideToUtf8(Steinberg::wscast(classInfoW.version));
+                std::string u = boundedWideField(classInfoW.version, sizeof(classInfoW.version) / sizeof(char16_t));
 #else
-                std::string u = char16ToUtf8(classInfoW.version);
+                std::string u = char16ToUtf8(classInfoW.version, sizeof(classInfoW.version) / sizeof(char16_t));
 #endif
                 put(meta.version, u);
             }
@@ -211,31 +224,70 @@ bool queryVst3Metadata(const std::string& bundlePath,
                        const std::string& binaryPath,
                        std::vector<PluginMetadata>& outPlugins) {
     std::wstring wpath = utf8ToWide(binaryPath);
+    // PLG-11: probe loads the module too; register DLL dirs like load.
+    setupPluginDllDirectories(bundlePath);
     void* module = platform::module_open_utf8(binaryPath.c_str());
-    if (!module) return false;
+    if (!module) {
+        releasePluginDllDirectories(bundlePath);
+        return false;
+    }
 
+    const size_t outStart = outPlugins.size();
     bool success = false;
-    try {
-        // 模块级入口会话存活时（同进程已有该模块的实例），工厂已被会话
-        // 初始化：探针只读类信息，绝不能自行 InitDll/ExitDll——ExitDll
-        // 会作废工厂、毒化存活实例所属模块（见
-        // module_entry_session.h）。无会话时维持自有配对。
-        const bool sessionLive = moduleEntrySessions().hasLiveSession(
-            normalizeModuleKey(wpath));
+    // PLG-38: session-reference hold for the whole probe (see CLAP
+    // metadata); init/exit strictly paired by refcount, init result
+    // checked, exception rolls back partial results.
+    auto session = moduleEntrySessions().acquire(
+        normalizeModuleKey(wpath), static_cast<const void*>(module));
+    bool held = false;
+    auto callExit = [&]() {
 #if defined(_WIN32)
-        typedef bool (PLUGIN_API *InitDllFunc)();
         typedef bool (PLUGIN_API *ExitDllFunc)();
-        auto initDll = reinterpret_cast<InitDllFunc>(
-            platform::module_symbol(module, "InitDll"));
-        if (!sessionLive && initDll) initDll();
+        auto exitDll = reinterpret_cast<ExitDllFunc>(
+            platform::module_symbol(module, "ExitDll"));
+        if (exitDll) exitDll();
 #elif !defined(__APPLE__)
-        typedef bool (*ModuleEntryFunc)(void*);
         typedef bool (*ModuleExitFunc)();
-        auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
-            platform::module_symbol(module, "ModuleEntry"));
-        if (!sessionLive && moduleEntry) moduleEntry(module);
+        auto moduleExit = reinterpret_cast<ModuleExitFunc>(
+            platform::module_symbol(module, "ModuleExit"));
+        if (moduleExit) moduleExit();
 #endif
-
+    };
+    auto releaseHold = [&]() {
+        if (!held) return;
+        held = false;
+        std::lock_guard<std::mutex> lock(session->mutex);
+        if (--session->refs == 0 && session->initialized) {
+            callExit();
+            session->initialized = false;
+        }
+    };
+    try {
+        {
+            std::lock_guard<std::mutex> lock(session->mutex);
+            if (!session->initialized) {
+                bool initOk = true;
+#if defined(_WIN32)
+                typedef bool (PLUGIN_API *InitDllFunc)();
+                auto initDll = reinterpret_cast<InitDllFunc>(
+                    platform::module_symbol(module, "InitDll"));
+                if (initDll) initOk = initDll();
+#elif !defined(__APPLE__)
+                typedef bool (*ModuleEntryFunc)(void*);
+                auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
+                    platform::module_symbol(module, "ModuleEntry"));
+                if (moduleEntry) initOk = moduleEntry(module);
+#endif
+                if (!initOk) {
+                    platform::module_close(module);
+                    releasePluginDllDirectories(bundlePath);
+                    return false;
+                }
+                session->initialized = true;
+            }
+            session->refs += 1;
+            held = true;
+        }
         typedef Steinberg::IPluginFactory* (PLUGIN_API *GetFactoryFunc)();
         auto getFactory = reinterpret_cast<GetFactoryFunc>(
             platform::module_symbol(module, "GetPluginFactory"));
@@ -252,9 +304,6 @@ bool queryVst3Metadata(const std::string& bundlePath,
                 for (Steinberg::int32 i = 0; i < classCount; ++i) {
                     PluginMetadata meta;
                     meta.path = bundlePath;
-                    // B2（2026-12-07）：0 = 读不出，不能据此标 32 位。与 VST2
-                    // 口径对齐（vst2_metadata 用 `!= 32`）：未知按 64 位处理，
-                    // 免得一包多插件在 UI 上被误标「32 位」并灰显。
                     meta.is64Bit = (binBitness != 32);
                     meta.isCompatible = true;
                     if (applyVstAudioEffectClass(meta, factory, factory2, factory3, i, wpath, bundlePath)) {
@@ -268,19 +317,13 @@ bool queryVst3Metadata(const std::string& bundlePath,
                 factory->release();
             }
         }
-#if defined(_WIN32)
-        auto exitDll = reinterpret_cast<ExitDllFunc>(
-            platform::module_symbol(module, "ExitDll"));
-        if (!sessionLive && exitDll) exitDll();
-#elif !defined(__APPLE__)
-        auto moduleExit = reinterpret_cast<ModuleExitFunc>(
-            platform::module_symbol(module, "ModuleExit"));
-        if (!sessionLive && moduleExit) moduleExit();
-#endif
     } catch (...) {
+        outPlugins.resize(outStart);
         success = false;
     }
+    releaseHold();
     platform::module_close(module);
+    releasePluginDllDirectories(bundlePath);
     return success;
 }
 

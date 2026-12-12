@@ -65,6 +65,17 @@ extension StateCore on AppModel {
           'send.dropped',
           data: {'id': m['id'], 'cmd': cmd, 'queued': true},
         );
+      } else if (cmd is String && cmd.startsWith('plugin')) {
+        // APP1-17：插件命令就绪前 FIFO 暂存（load/unload/编辑器/
+        // 预设等），就绪后按序补发；上限 64 防失控。
+        if (_preReadyCommandQueue.length < 64) {
+          _preReadyCommandQueue.add(Map<String, dynamic>.from(m));
+        }
+        DebugTrace.instance.event(
+          'command',
+          'send.queued',
+          data: {'cmd': cmd, 'queued': true},
+        );
       } else if (cmd is String) {
         DebugTrace.instance.event(
           'command',
@@ -289,6 +300,15 @@ extension StateCore on AppModel {
   /// 补发后清空队列——isolate 重启会重新走一遍 isoReady，届时的队列是
   /// 重启期间新产生的丢包，不含本批。
   void _flushPreReadyParams() {
+    // APP1-17：插件命令先按 FIFO 补发（与参数暂存相互独立，
+    // 参数队列为空时也要发）。
+    if (_preReadyCommandQueue.isNotEmpty) {
+      final cmds = List<Map<String, dynamic>>.from(_preReadyCommandQueue);
+      _preReadyCommandQueue.clear();
+      for (final c in cmds) {
+        send(c);
+      }
+    }
     if (_preReadyParamQueue.isEmpty) return;
     final pending = Map<String, Map<String, dynamic>>.from(_preReadyParamQueue);
     _preReadyParamQueue.clear();

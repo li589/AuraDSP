@@ -7,12 +7,11 @@ import 'package:auradsp_app/l10n/gen/app_localizations_ja.dart';
 
 void main() {
   group('1. 空间音效浮点精度与跳变防护', () {
-    test('单精度 0.7f (0.699999988079071) 百分比计算为 70% 而不是 69%', () {
-      const floatVal = 0.699999988079071;
-      expect((floatVal * 100).round(), 70);
-      expect((floatVal * 100).toInt(), 69, reason: '旧版的 toInt 确实会导致跳变成 69%');
-    });
-
+    // TST2-44 缺口登记：旧首条只验 Dart round/toInt 语义（恒真），
+    // 已删除。百分比文本在 spatial_card 私有 _SpatialStageView
+    // painter 内（(room*100).round()），无可达生产入口可断言；
+    // 根因侧由下一条钉死：引擎回读的单精度噪声在进模型时已被
+    // 清理为精确 0.7，百分比跳变无从发生。
     test('引擎回读单精度 float 时自动清理噪声', () {
       final m = AppModel(testing: true);
       addTearDown(m.dispose);

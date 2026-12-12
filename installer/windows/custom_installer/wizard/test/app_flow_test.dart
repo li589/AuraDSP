@@ -139,7 +139,9 @@ Future<void> _pumpShell(
         engineFactory: engineFactory,
         targetInspector: targetInspector ?? _FakeTargetInspector(),
         existingAppChecker: existingAppChecker ?? (_) => false,
-        protectedSessionValidator: protectedSessionValidator,
+        // INS-60：校验认真实令牌，CI runner 令牌可能已提权；
+        // widget 测试默认桩掉，显式传 validator 的用例不受影响。
+        protectedSessionValidator: protectedSessionValidator ?? () {},
       ),
     ),
   );

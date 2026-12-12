@@ -39,6 +39,33 @@ Widget _wrap(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
       home: Scaffold(body: child),
     );
 
+/// 点击一个禁用态控件并证明点击真的落在其矩形内（TST2-47）。
+///
+/// 旧写法带 warnIfMissed:false 点击后断言回调未触发：
+/// 按钮移位/被遮挡/finder 失效时点击为空操作也通过。这里先
+/// ensureVisible、断言命中点在控件矩形内、断言祖先 IgnorePointer
+/// 确实在拦截（生产禁用机制），再 tapAt 中心点。
+Future<void> _tapDisabled(WidgetTester tester, Finder finder) async {
+  expect(finder, findsOneWidget);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  final rect = tester.getRect(finder);
+  expect(rect.contains(rect.center), isTrue);
+  final ignorePointers = tester
+      .widgetList<IgnorePointer>(
+        find.ancestor(of: finder, matching: find.byType(IgnorePointer)),
+      )
+      .toList();
+  expect(
+    ignorePointers.any((w) => w.ignoring),
+    isTrue,
+    reason: '禁用态必须由 IgnorePointer(ignoring: true) 拦截，'
+        '否则点击未触发可能只是没点中',
+  );
+  await tester.tapAt(rect.center);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -157,9 +184,12 @@ void main() {
       await tester.tap(consoleBtn);
       await tester.pumpAndSettle();
 
-      // 验证控制台展开并显示 VM 信息与就绪提示
+      // 验证控制台展开并显示 VM 信息；初始 lpStatus=0 未加载，
+      // APP2-60 后不再冒充编译成功，显示 idle 提示。
       expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
-      expect(find.textContaining('Script compiled successfully'), findsOneWidget);
+      // 状态栏与控制台各一处 idle 文案（APP2-60 后不再冒充编译成功）。
+      expect(find.textContaining('Not loaded'), findsNWidgets(2));
+      expect(find.textContaining('Script compiled successfully'), findsNothing);
 
       // 再次点击关闭控制台
       await tester.tap(consoleBtn);
@@ -369,13 +399,27 @@ void main() {
       expect(model.lpEnabled, isFalse);
 
       // 点击未编译的应用按钮，因 IgnorePointer 事件被拦截，不改变状态
-      await tester.tap(find.text('Unapplied'), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      await _tapDisabled(tester, find.text('Unapplied'));
       expect(model.lpEnabled, isFalse);
 
-      // 点击编译按钮
+      // 点击编译按钮：先断言编译命令真的下发（liveprog.code），
+      // 再注入引擎完成状态（TST2-47：旧版手工写 lpStatus=1，
+      // Compile 按钮无接线也绿）。
+      model.sentStrParamsForTesting.clear();
       await tester.tap(find.text('Compile'));
       await tester.pump();
+      final codeSends = model.sentStrParamsForTesting
+          .where((e) => e['id'] == 'liveprog.code')
+          .toList();
+      expect(
+        codeSends.length,
+        1,
+        reason: '点击 Compile 必须恰好下发一次 liveprog.code',
+      );
+      expect(model.lpCode, isNotNull);
+      expect(model.lpCode, isNotEmpty);
+      expect(model.lpCode!.length, codeSends.single['len'],
+          reason: '下发长度与模型代码一致');
       // 模拟引擎编译完成
       model.lpStatus = 1;
       model.notifyListeners();
@@ -410,8 +454,13 @@ void main() {
       await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
       await tester.pumpAndSettle();
 
-      // 点击 Script Library 按钮
+      // 点击 Script Library 按钮。APP2-63 后目录枚举走 Isolate.run，
+      // fake-async 下真隔离永不完成、loading 动画使 pumpAndSettle
+      // 超时；先 runAsync 放行真实事件循环等枚举落定再 settle。
       await tester.tap(find.widgetWithText(AuraChip, 'Script Library'));
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 500)));
       await tester.pumpAndSettle();
 
       // 验证脚本库弹窗打开

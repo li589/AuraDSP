@@ -264,6 +264,9 @@ static std::mutex g_bgMutex;
 static std::condition_variable g_bgCv;
 static std::thread g_bgThread;
 static bool g_bgStop = false;
+// WIN-46：有界 join 用完成旗 + zombie 标记（超时 detach 后禁重启）。
+static std::atomic<bool> g_bgDone{true};
+static std::atomic<bool> g_bgZombie{false};
 
 struct PendingGroupLoad {
     uint32_t gen = 0;
@@ -289,6 +292,10 @@ static void EndBgActive() {
 
 // 引擎级互斥：后台补齐与 unload/同步 load 不得并发碰同一组引擎。
 static std::mutex g_engineMut;
+// WIN-09/10/14：quarantine 后整桥不可复用（僵尸线程仍持 ctx/引擎），
+// vb_start 必须拒绝而非 memset ctx；starting CAS 防并发双 start。
+static std::atomic<bool> g_quarantined{false};
+static std::atomic<bool> g_starting{false};
 
 // 每组已加载槽位位图（bit slot）：判定该组是否就绪（决定预设即时应用还是
 // 挂起）；由同步加载、后台补齐、卸载共同维护。
@@ -584,10 +591,15 @@ static void GroupLoadWorker() {
 }
 
 static void EnsureBgThread() {
+    if (g_bgZombie.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lk(g_bgMutex);
     if (!g_bgThread.joinable()) {
         g_bgStop = false;
-        g_bgThread = std::thread(GroupLoadWorker);
+        g_bgDone.store(false, std::memory_order_release);
+        g_bgThread = std::thread([] {
+            GroupLoadWorker();
+            g_bgDone.store(true, std::memory_order_release);
+        });
     }
 }
 
@@ -600,7 +612,23 @@ static void StopBgThread() {
         g_bgJobs.clear();
     }
     g_bgCv.notify_all();
-    if (g_bgThread.joinable()) g_bgThread.join();
+    if (g_bgThread.joinable()) {
+        // WIN-46：有界等待（插件 load 无上界时无限 join 会让
+        // stop/重建永久卡住）。超时 detach + 整桥 quarantine
+        // 泄漏保命，僵尸 worker 仍可能碰引擎、禁销毁/重启。
+        for (int i = 0; i < 500 &&
+                        !g_bgDone.load(std::memory_order_acquire); ++i)
+            Sleep(10);
+        if (g_bgDone.load(std::memory_order_acquire)) {
+            g_bgThread.join();
+        } else {
+            g_bgThread.detach();
+            g_bgZombie.store(true, std::memory_order_release);
+            g_quarantined.store(true, std::memory_order_release);
+            snprintf(g_b.note, sizeof(g_b.note), "bg-worker-quarantine");
+            return;
+        }
+    }
     // 兜底：worker 在 stop 前若卡在加载中，join 返回时批次已结束；清掉
     // 旁路标记并重放掩码（引擎此时仍有效，调用方随后才销毁）。
     if (InterlockedExchange(&g_loadSuspending, 0)) ApplyPluginGroupMask();
@@ -621,8 +649,8 @@ static void BackfillGroupsForMask(int added) {
             continue;
         for (int s = 0; s < auraplugin::kSlots; ++s) {
             if (BgJobInFlight(g, s)) continue;
-            char p[512] = {0};
-            char id[128] = {0};
+            char p[1024] = {0};
+            char id[256] = {0};
             int stage = 3, bypass = 1, ch = 0xFF;
             if (!g_pluginMirror.GetSlot(s, &stage, &bypass, &ch, p, sizeof(p), id,
                                         sizeof(id)) ||
@@ -679,8 +707,8 @@ static bool EnqueueGroupLoads(int g) {
     for (int s = 0; s < auraplugin::kSlots; ++s) {
         // 已在队列/正在装：不要再排（否则开关重复点击会二次实例化）。
         if (BgJobInFlight(g, s)) continue;
-        char p[512] = {0};
-        char id[128] = {0};
+        char p[1024] = {0};
+        char id[256] = {0};
         int stage = 3, bypass = 1, ch = 0xFF;
         if (!g_pluginMirror.GetSlot(s, &stage, &bypass, &ch, p,
                                     sizeof(p), id, sizeof(id)) ||
@@ -724,12 +752,17 @@ struct MirrorEnt {
 };
 MirrorEnt g_mirror[kMirrorMax];
 int g_mirrorN = 0;
+// WIN-87：数值/字符串镜像统一互斥（Dart vb_set_param 与 monitor
+// 重建回放并发）；回放锁内快照、锁外下发。
+static std::mutex g_mirrorMutex;
 
 // 记录/覆盖一条参数（控制线程；id 超长直接丢，不做截断歧义）。
 void MirrorSet(const char* id, bool isFloat, const void* v4) {
-    if (!id || !v4) return;
+    if (!id || !v4 || strlen(id) >= sizeof(MirrorEnt::id)) return;
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_mirrorN; ++i) {
         if (strcmp(g_mirror[i].id, id) == 0) {
+            g_mirror[i].isFloat = isFloat;  // WIN-87 类型随更新
             if (isFloat)
                 g_mirror[i].f = *(const float*)v4;
             else
@@ -892,10 +925,18 @@ void SyncWorkChFromMirror(FnEngSetParam) {
 }
 
 void MirrorReplay(FnEngSetParam setParam) {
-    if (!setParam || g_mirrorN <= 0) return;
+    if (!setParam) return;
+    MirrorEnt snap[kMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_mirrorN;
+        for (int i = 0; i < snapN; ++i) snap[i] = g_mirror[i];
+    }
+    if (snapN <= 0) return;
     int ok = 0, bad = 0;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        const MirrorEnt& e = g_mirror[i];
+    for (int i = 0; i < snapN; ++i) {
+        const MirrorEnt& e = snap[i];
         // 脚本启用位留到代码回放之后（加载顺序：效果器 → 脚本编译 → 已应用
         // 才启用）。这里先跳过，由 ApplyLiveprogEnableAll 收尾。
         if (strcmp(e.id, "liveprog.enable") == 0 ||
@@ -918,7 +959,7 @@ void MirrorReplay(FnEngSetParam setParam) {
     g_b.paramsApplied = ok;
     g_b.paramsFailed = bad;
     snprintf(g_b.note, sizeof(g_b.note), "rebuilt@%.0fHz p%d/%d",
-             (double)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 0), ok, g_mirrorN);
+             (double)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 0), ok, snapN);
 }
 
 // 字符串参数镜像（liveprog.code / arbmag.string）：与数值镜像同命运，重建回放。
@@ -943,12 +984,15 @@ void StrMirrorFree(StrMirrorEnt* e) {
 }
 
 void StrMirrorReset() {
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_strMirrorN; ++i) StrMirrorFree(&g_strMirror[i]);
     g_strMirrorN = 0;
 }
 
 void StrMirrorSet(const char* id, const char* utf8, int bytes) {
-    if (!id || !utf8 || bytes <= 0) return;
+    if (!id || !utf8 || bytes <= 0 || strlen(id) >= sizeof(StrMirrorEnt::id))
+        return;
+    std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_strMirrorN; ++i) {
         if (strcmp(g_strMirror[i].id, id) == 0) {
             StrMirrorFree(&g_strMirror[i]);
@@ -974,14 +1018,29 @@ void StrMirrorSet(const char* id, const char* utf8, int bytes) {
 // 重建后回放字符串镜像（主线程；与 MirrorReplay 同一次重建窗口内调用）。
 // 返回成功条数；单条失败不影响其他（新句柄该条留空，note 如实记录）。
 int StrMirrorReplay(FnEngSetParam setParam) {
-    if (!setParam || g_strMirrorN <= 0) return 0;
+    if (!setParam) return 0;
+    // WIN-87：锁内深拷贝快照、锁外下发。
+    struct Snap { char id[64]; std::string text; };
+    Snap snap[kStrMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_strMirrorN;
+        for (int i = 0; i < snapN; ++i) {
+            strncpy_s(snap[i].id, g_strMirror[i].id, _TRUNCATE);
+            snap[i].text.assign(g_strMirror[i].text,
+                                (size_t)g_strMirror[i].bytes);
+        }
+    }
+    if (snapN <= 0) return 0;
     int ok = 0;
-    for (int i = 0; i < g_strMirrorN; ++i) {
-        const StrMirrorEnt& e = g_strMirror[i];
+    for (int i = 0; i < snapN; ++i) {
+        const Snap& e = snap[i];
         bool all = LiveEngineCount() > 0;
         for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
             if (!g_b.ctx.eng[g]) continue;
-            if (setParam(g_b.ctx.eng[g], e.id, e.text, (unsigned)e.bytes) !=
+            if (setParam(g_b.ctx.eng[g], e.id, e.text.c_str(),
+                         (unsigned)e.text.size()) !=
                 0) {
                 all = false;
                 break;
@@ -1002,7 +1061,9 @@ void LeaveCtl(bool andUnreg) {
     g_b.remote = nullptr;
 }
 
-void DestroyEngines() {
+// 返回 true=全部句柄已销毁；false=排空/straggler 超时，句柄泄漏
+// 保命，调用方不得 FreeLibrary 引擎模块（WIN-10）。
+bool DestroyEngines() {
     // 后台补齐线程会碰引擎句柄：先停并 join（代际递增使在途任务作废）。
     g_bgGen.fetch_add(1);
     StopBgThread();
@@ -1011,11 +1072,23 @@ void DestroyEngines() {
     // 已是 rtInBlock 轮询；D2 起改用共用 WaitRtDrained：**按墙钟** 3s 上界。
     // 原 `for (i<3000) Sleep(1)` 名义 3s，实际因 Sleep(1) 粒度 5-15ms
     // 可拖到 15-45s——注释声称的上界从未成立。
-    vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    const bool drained = vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    // straggler（fan-in 超时仍在引擎内）同单组路径：等 workStuck
+    // 清零上限 500ms，仍不清则泄漏句柄不销毁（WIN-10）。
+    bool stuck = false;
+    for (int i = 0; i < 100; ++i) {
+        stuck = InterlockedCompareExchange(&g_b.ctx.workStuck, 0, 0) != 0;
+        if (!stuck) break;
+        Sleep(5);
+    }
+    const bool canDestroy = drained && !stuck;
+    if (!canDestroy)
+        snprintf(g_b.note, sizeof(g_b.note), "engines-busy-leak");
     // 与按路建/销串行：Dart 线程的 vb_set_bus_mask 可能同时在动单组句柄。
     std::lock_guard<std::mutex> eng(g_engineMut);
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g] && g_b.ctx.destroy) g_b.ctx.destroy(g_b.ctx.eng[g]);
+        if (canDestroy && g_b.ctx.eng[g] && g_b.ctx.destroy)
+            g_b.ctx.destroy(g_b.ctx.eng[g]);
         g_b.ctx.eng[g] = nullptr;
         g_grpLoaded[g].store(0);
         ClearGroupPlugins(g);
@@ -1030,6 +1103,7 @@ void DestroyEngines() {
         g_grpKill[g].store(false);
         g_grpCreate[g].store(false);
     }
+    return canDestroy;
 }
 
 // P3 静音门控：逐组配置（控制线程）。采样率未由 STARTING 送达时按 48k 配
@@ -1066,8 +1140,8 @@ void ReplayPluginsForEnabledGroups() {
                 g_grpLoaded[g].fetch_or(1u << s, std::memory_order_acq_rel);
                 g_grpFailed[g].fetch_and(~(1u << s), std::memory_order_acq_rel);
                 // 回放装的正是镜像内容：按镜像记身份，供替换扇出判定。
-                char rp[512] = {0};
-                char rid[128] = {0};
+                char rp[1024] = {0};
+                char rid[256] = {0};
                 int rstage = 3, rbypass = 1, rch = 0xFF;
                 if (g_pluginMirror.GetSlot(s, &rstage, &rbypass, &rch, rp,
                                            sizeof(rp), rid, sizeof(rid))) {
@@ -1099,8 +1173,15 @@ static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
     if (!e || !setP) return false;
     int32_t channels = 2;
     int32_t mode = 0;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        const MirrorEnt& m = g_mirror[i];
+    MirrorEnt snap[kMirrorMax];
+    int snapN = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        snapN = g_mirrorN;
+        for (int i = 0; i < snapN; ++i) snap[i] = g_mirror[i];
+    }
+    for (int i = 0; i < snapN; ++i) {
+        const MirrorEnt& m = snap[i];
         if (strcmp(m.id, "liveprog.enable") == 0) continue;
         if (!m.isFloat && strcmp(m.id, "channels.count") == 0) {
             channels = m.i;
@@ -1121,14 +1202,20 @@ static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
 // 仅编译未应用的脚本不在这里被隐式启用（2026-11-07 用户明确）。
 static void ApplyLiveprogEnable(void* e, FnEngSetParam setP) {
     if (!e || !setP) return;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        if (!g_mirror[i].isFloat &&
-            strcmp(g_mirror[i].id, "liveprog.enable") == 0) {
-            int32_t on = g_mirror[i].i;
-            setP(e, "liveprog.enable", &on, 4);
-            return;
+    int32_t on = 0;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        for (int i = 0; i < g_mirrorN; ++i) {
+            if (!g_mirror[i].isFloat &&
+                strcmp(g_mirror[i].id, "liveprog.enable") == 0) {
+                on = g_mirror[i].i;
+                found = true;
+                break;
+            }
         }
     }
+    if (found) setP(e, "liveprog.enable", &on, 4);
 }
 
 // CHANGE 重建路径：代码回放完成后，对全部在用句柄落"已应用"状态。
@@ -1212,7 +1299,7 @@ static void DestroyGroupEngineLocked(int g) {
     g_b.ctx.sigSame[g] = 0;
     if (!e) return;
     // mask 位已由调用方清零：等这一轮在途回调退出（新块不再进该组）。
-    vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
+    const bool drained = vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
     // 并行 fan-in 超时留下的 straggler 仍在引擎内：等它的 workStuck 位清零
     // （完成点在 ProcessGroupVm 完全返回之后）。上限 500ms；仍不归零则
     // 宁可不销毁（泄漏一个句柄）也不制造 UAF。
@@ -1223,7 +1310,7 @@ static void DestroyGroupEngineLocked(int g) {
         if (!stuck) break;
         Sleep(5);
     }
-    if (stuck) {
+    if (stuck || !drained) {
         snprintf(g_b.note, sizeof(g_b.note), "group%d-busy-leak", g);
         return;
     }
@@ -1279,7 +1366,11 @@ void RebuildEngines(int groups, float sr) {
     // 先用旧指针销毁（此刻回调已停），再从模块重解析——重建后不能依赖构建期
     // 缓存的函数指针：任何一处被置空都会让泵退化成"无引擎直通"，表现正是
     // "声音在但没处理"。
-    DestroyEngines();
+    if (!DestroyEngines()) {  // WIN-10：旧句柄泄漏保命，不再重建新引擎
+        g_quarantined.store(true, std::memory_order_release);
+        ClearProcessingAbi();
+        return;
+    }
     bool abiOk = false;
     if (g_b.eng) {
         g_b.create =
@@ -1330,7 +1421,8 @@ void RebuildEngines(int groups, float sr) {
     }
     if (!abiOk || !ProcessingAbiReady() || LiveEngineCount() == 0 ||
         !g_b.ctx.scratchIn || !g_b.ctx.scratchOut) {
-        DestroyEngines();
+        if (!DestroyEngines())
+            g_quarantined.store(true, std::memory_order_release);
         ClearProcessingAbi();
     }
     // 新句柄是空状态：idle 计数清零（否则可能直接判闲跳过 process），
@@ -1457,7 +1549,11 @@ DWORD WINAPI MonitorProc(LPVOID) {
             const long oldSr = g_b.ctx.sr;  // STARTING 迟到时的兜底，别退回 48k
             if (g_b.stop) g_b.stop();
             vmcore::WaitRtDrained(&g_b.ctx.rtInBlock);
-            DestroyEngines();
+            if (!DestroyEngines()) {  // WIN-10：quarantine，不再 restart
+                g_quarantined.store(true, std::memory_order_release);
+                g_b.ctx.process = nullptr;
+                break;
+            }
             g_b.ctx.process = nullptr;
             const LONG wantInfo =
                 InterlockedCompareExchange(&g_b.ctx.startInfo, 0, 0);
@@ -1589,12 +1685,31 @@ int vb_detect(char* out, int cap) {
 
 int vb_start(const char* engine_dll, const char* params_json) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 已在跑：幂等成功
+    // WIN-09/10/14：quarantine 后僵尸线程仍持 ctx，memset 即 UAF，
+    // 诚实拒绝（重启 App 恢复）；starting CAS 防并发双 start 双 memset。
+    if (g_quarantined.load(std::memory_order_acquire)) {
+        snprintf(g_b.note, sizeof(g_b.note), "bridge-quarantined");
+        return -5;
+    }
+    bool expectedStarting = false;
+    if (!g_starting.compare_exchange_strong(expectedStarting, true,
+                                            std::memory_order_acq_rel))
+        return -6;  // 另一线程正在 start
+    struct StartingGuard {
+        ~StartingGuard() { g_starting.store(false, std::memory_order_release); }
+    } startingGuard;
     memset(&g_b.ctx, 0, sizeof(g_b.ctx));
+    // WIN-45：SilenceGate 含 atomic，memset 后 placement-new 重建。
+    for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
+        new (&g_b.ctx.gate[g]) aurabridge::SilenceGate();
     // memset 清掉了 busMask：从 session 级保管恢复（App 进桥后还会再推一次）。
     InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
     g_b.paramsApplied = 0;
     g_b.paramsFailed = 0;
-    g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+    }
     StrMirrorReset();
     // 插件镜像同理：新会话从空开始，避免上一次桥会话的旧插件在
     // "用户已切走又切回"时抢跑。App 侧 start 成功后会按当前会话重放。
@@ -1755,8 +1870,11 @@ int vb_start(const char* engine_dll, const char* params_json) {
                          vmcore::kEngineAbiExpected, engAbi);
             // 任何 ABI/scratch/句柄校验失败都先销毁已创建句柄，再卸载模块；
             // 不能留下指向已卸载模块的函数指针或半发布句柄。
-            DestroyEngines();
-            FreeLibrary(g_b.eng);
+            if (DestroyEngines()) {
+                FreeLibrary(g_b.eng);
+            } else {  // WIN-10：句柄泄漏时模块一并泄漏，禁卸载
+                g_quarantined.store(true, std::memory_order_release);
+            }
             g_b.eng = nullptr;
             ClearProcessingAbi();
             g_pluginFns.Resolve(nullptr);
@@ -1768,13 +1886,28 @@ int vb_start(const char* engine_dll, const char* params_json) {
     ApplyParamsString(params_json);
     if (g_b.start() != 0) {
         snprintf(g_b.note, sizeof(g_b.note), "start-failed");
-        DestroyEngines();
+        // WIN-44：失败路径先收并行池再销毁引擎，否则旧 worker 持
+        // &ctx 跨会话、下次 memset 后成僵尸共同认领。
+        const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+        const bool engOk = DestroyEngines();
+        if (!poolOk || !engOk)
+            g_quarantined.store(true, std::memory_order_release);
         LeaveCtl(true);
         return -4;
     }
     // P3 静音门控：初始引擎已建（48k），此刻逐组启用；CHANGE 重建再按实际 sr。
     ConfigureGates((long long)(g_b.ctx.sr > 0 ? g_b.ctx.sr : 48000));
     g_b.monitor = CreateThread(nullptr, 0, MonitorProc, nullptr, 0, nullptr);
+    if (!g_b.monitor) {  // WIN-44：monitor 建失败不得置 running 假成功
+        snprintf(g_b.note, sizeof(g_b.note), "monitor-create-failed");
+        if (g_b.stop) g_b.stop();
+        const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+        const bool engOk = DestroyEngines();
+        if (!poolOk || !engOk)
+            g_quarantined.store(true, std::memory_order_release);
+        LeaveCtl(true);
+        return -7;
+    }
     InterlockedExchange(&g_b.running, 1);
     // 启动后应用按路插件掩码（新引擎出厂 = 链全开，会话掩码覆盖之）。
     // Z12：观测基准 + 守卫线程就位（守卫与后台补齐同线程，启动即需在岗）。
@@ -1787,17 +1920,36 @@ int vb_start(const char* engine_dll, const char* params_json) {
 int vb_stop() {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
     InterlockedExchange(&g_b.stopEvent, 1);
+    bool monitorOk = true;
     if (g_b.monitor) {
-        WaitForSingleObject(g_b.monitor, 3000);
-        CloseHandle(g_b.monitor);
-        g_b.monitor = nullptr;
+        // WIN-14：monitor 超时未退（CHANGE 重建/插件加载中）不得继续
+        // 拆解/FreeLibrary——整桥 quarantine 泄漏保命。
+        monitorOk =
+            WaitForSingleObject(g_b.monitor, 3000) == WAIT_OBJECT_0;
+        if (monitorOk) {
+            CloseHandle(g_b.monitor);
+            g_b.monitor = nullptr;
+        }
+    }
+    if (!monitorOk) {
+        snprintf(g_b.note, sizeof(g_b.note), "monitor-busy-quarantine");
+        g_quarantined.store(true, std::memory_order_release);
+        InterlockedExchange(&g_b.running, 0);
+        return 0;
     }
     if (g_b.stop) g_b.stop();
     FreeTestFile();
     // Z17：先收 worker 池（内部等 RT 在途块归零——fan-in 期间 worker 持
     // 引擎句柄 process，绝不能在它们还在跑时销毁句柄），再销毁引擎。
-    vmcore::VmParallelShutdown(&g_b.ctx);
-    DestroyEngines();
+    // WIN-09/10：任一超时 quarantine——不 free scratch、不卸载模块。
+    const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
+    const bool engOk = poolOk && DestroyEngines();
+    if (!poolOk || !engOk) {
+        g_quarantined.store(true, std::memory_order_release);
+        LeaveCtl(true);
+        InterlockedExchange(&g_b.running, 0);
+        return 0;
+    }
     if (g_b.ctx.scratchIn) free(g_b.ctx.scratchIn);
     if (g_b.ctx.scratchOut) free(g_b.ctx.scratchOut);
     g_b.ctx.scratchIn = g_b.ctx.scratchOut = nullptr;
@@ -2306,7 +2458,14 @@ int vb_set_bus_mask(int mask) {
 //   读操作与编辑器（status/latency/editor/savePreset）→ eng[0] 单实例
 //   （编辑器 GUI 的参数改动只作用于 A1 实例，不跨总线同步——各引擎内
 //   插件实例本就独立，这是 Voicemeeter 每总线独立 handle 架构的固有限制）。
+// WIN-12：槽号入口统一校验——未校验即 1u<<slot 移位/索引全局数组
+// 是 UB/OOB 写；Dart 正常传 0..3，导出 ABI 面必须自守。
+static bool ValidPluginSlot(int slot) {
+    return slot >= 0 && slot < auraplugin::kSlots;
+}
+
 int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_pluginFns.Ready()) return 0;
     if (!path || !*path) return 0;
@@ -2389,6 +2548,7 @@ int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
 }
 
 int vb_plugin_slot_unload(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 取消在途/排队中的后台补齐（代际递增），并与其互斥（不得并发碰引擎）。
     g_bgGen.fetch_add(1);
@@ -2438,6 +2598,7 @@ int vb_plugin_slot_unload(int slot) {
 }
 
 int vb_plugin_slot_set_bypass(int slot, int bypass) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 槽旁路只是处理层开关（2026-11-07 用户明确）：任何情况下都不卸载实例。
     // 没有在用句柄时仅更新镜像（下次开路按该状态落位）。
@@ -2455,6 +2616,7 @@ int vb_plugin_slot_set_bypass(int slot, int bypass) {
 }
 
 int vb_plugin_slot_get_bypass(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     int by = 1;
     if (!g_pluginMirror.GetSlot(slot, nullptr, &by, nullptr)) return 0;
@@ -2470,6 +2632,7 @@ int vb_plugin_slot_get_bypass(int slot) {
 }
 
 unsigned vb_plugin_slot_get_latency(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2477,6 +2640,7 @@ unsigned vb_plugin_slot_get_latency(int slot) {
 }
 
 int vb_plugin_slot_get_status(int slot, char* out, int cap) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) {
         if (out && cap > 0) out[0] = 0;
         return 0;
@@ -2486,6 +2650,7 @@ int vb_plugin_slot_get_status(int slot, char* out, int cap) {
 }
 
 int vb_plugin_slot_show_editor(int slot, const char* title) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2494,6 +2659,7 @@ int vb_plugin_slot_show_editor(int slot, const char* title) {
 
 /* 按路编辑器（作用于组 g 的引擎实例；group 越界/该组无引擎返回 0）。 */
 int vb_plugin_slot_show_editor_g(int slot, int group, const char* title) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2501,6 +2667,7 @@ int vb_plugin_slot_show_editor_g(int slot, int group, const char* title) {
 }
 
 int vb_plugin_slot_close_editor(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2508,6 +2675,7 @@ int vb_plugin_slot_close_editor(int slot) {
 }
 
 int vb_plugin_slot_close_editor_g(int slot, int group) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2515,6 +2683,7 @@ int vb_plugin_slot_close_editor_g(int slot, int group) {
 }
 
 int vb_plugin_slot_is_editor_open(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2522,6 +2691,7 @@ int vb_plugin_slot_is_editor_open(int slot) {
 }
 
 int vb_plugin_slot_is_editor_open_g(int slot, int group) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2529,6 +2699,7 @@ int vb_plugin_slot_is_editor_open_g(int slot, int group) {
 }
 
 int vb_plugin_slot_save_preset(int slot, const char* path) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2536,6 +2707,7 @@ int vb_plugin_slot_save_preset(int slot, const char* path) {
 }
 
 int vb_plugin_slot_load_preset(int slot, const char* path) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_pluginFns.Ready()) return 0;
     // 预设改变插件状态，必须同步到全部组引擎（与 load 同语义）
@@ -2553,6 +2725,7 @@ int vb_plugin_slot_load_preset(int slot, const char* path) {
 /* P2-1（v3.3 A/B 预设）：per-group state 读写。VB 各路 A/B 预设按
  * (slot, route) 独立存储，save/load 只作用该组实例；group 越界/无引擎 0。 */
 int vb_plugin_slot_save_preset_g(int slot, int group, const char* path) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2560,6 +2733,7 @@ int vb_plugin_slot_save_preset_g(int slot, int group, const char* path) {
 }
 
 int vb_plugin_slot_load_preset_g(int slot, int group, const char* path) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2585,6 +2759,7 @@ int vb_plugin_slot_load_preset_g(int slot, int group, const char* path) {
 }
 
 int vb_plugin_slot_set_insert_stage(int slot, int stage) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 镜像先行（无在用路时也只记状态，开路后按它落位）。
     g_pluginMirror.SetStage(slot, stage);
@@ -2602,6 +2777,7 @@ int vb_plugin_slot_set_insert_stage(int slot, int stage) {
 }
 
 int vb_plugin_slot_get_insert_stage(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 3;
     // 优先读"已装完该槽"的组；否则回答镜像（未开路/装载中）。
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
@@ -2615,6 +2791,7 @@ int vb_plugin_slot_get_insert_stage(int slot) {
 }
 
 int vb_plugin_slot_set_channels(int slot, int channels) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     g_pluginMirror.SetChannels(slot, channels);
     const int n = PluginEngineCount();
@@ -2632,6 +2809,7 @@ int vb_plugin_slot_set_channels(int slot, int channels) {
 }
 
 int vb_plugin_slot_get_channels(int slot) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0xFF;
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         if (!(g_grpLoaded[g].load(std::memory_order_acquire) & (1u << slot)))
@@ -2645,6 +2823,7 @@ int vb_plugin_slot_get_channels(int slot) {
 
 /* P1-3 per-group Ch 下发（VB 具体路独立记忆；group 越界/无引擎返回 0）。 */
 int vb_plugin_slot_set_channels_g(int slot, int group, int channels) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2683,6 +2862,7 @@ int vb_plugin_group_mask() {
 }
 
 int vb_plugin_slot_group_ready(int slot, int group) {
+    if (!ValidPluginSlot(slot)) return 0;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (slot < 0 || slot >= auraplugin::kSlots) return 0;
     if (group < 0 || group >= PumpCtx::kMaxGroups) return 0;

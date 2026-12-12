@@ -28,6 +28,19 @@ class ChannelRoutingSelector extends StatefulWidget {
 
   static int fullMaskFor(int ch) => channelFullMask(ch);
 
+  /// APP2-36: 预设只改当前布局位，布局外路由保留（缩宽切回不丢）。
+  static int applyPreset(
+          {required int currentMask,
+          required int targetMask,
+          required int layoutMask}) =>
+      (currentMask & ~layoutMask) | (targetMask & layoutMask);
+
+  static bool presetIsCurrent(
+          {required int currentMask,
+          required int targetMask,
+          required int layoutMask}) =>
+      (currentMask & layoutMask) == (targetMask & layoutMask);
+
   @override
   State<ChannelRoutingSelector> createState() => _ChannelRoutingSelectorState();
 }
@@ -250,24 +263,24 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildPresetChip(
-                                    p, l.routingPresetAll, channelFullMask(ch), mask),
+                                    p, l.routingPresetAll, channelFullMask(ch), mask, channelFullMask(ch)),
                                 if (ch == 4) ...[
                                   _buildPresetChip(
-                                      p, l.routingPresetFront, 0x03, mask),
+                                      p, l.routingPresetFront, 0x03, mask, channelFullMask(ch)),
                                   _buildPresetChip(
-                                      p, l.routingPresetBack, 0x0C, mask),
+                                      p, l.routingPresetBack, 0x0C, mask, channelFullMask(ch)),
                                 ] else ...[
                                   _buildPresetChip(
-                                      p, l.routingPresetStereo, 0x03, mask),
+                                      p, l.routingPresetStereo, 0x03, mask, channelFullMask(ch)),
                                   if (ch >= 6)
                                     _buildPresetChip(p, l.routingPresetNoLfe,
-                                        channelFullMask(ch) & ~0x08, mask),
+                                        channelFullMask(ch) & ~0x08, mask, channelFullMask(ch)),
                                   if (ch == 6)
                                     _buildPresetChip(
-                                        p, l.routingPresetSurround, 0x30, mask),
+                                        p, l.routingPresetSurround, 0x30, mask, channelFullMask(ch)),
                                   if (ch >= 8)
                                     _buildPresetChip(
-                                        p, l.routingPresetSurround, 0xF0, mask),
+                                        p, l.routingPresetSurround, 0xF0, mask, channelFullMask(ch)),
                                 ],
                               ],
                             ),
@@ -352,11 +365,18 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
     );
   }
 
-  Widget _buildPresetChip(AuraPalette p, String label, int targetMask, int currentMask) {
-    final isCurrent = currentMask == targetMask;
+  Widget _buildPresetChip(AuraPalette p, String label, int targetMask,
+      int currentMask, int layoutMask) {
+    final isCurrent = ChannelRoutingSelector.presetIsCurrent(
+        currentMask: currentMask,
+        targetMask: targetMask,
+        layoutMask: layoutMask);
     return InkWell(
       borderRadius: BorderRadius.circular(4),
-      onTap: () => _updateMask(targetMask),
+      onTap: () => _updateMask(ChannelRoutingSelector.applyPreset(
+          currentMask: currentMask,
+          targetMask: targetMask,
+          layoutMask: layoutMask)),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(

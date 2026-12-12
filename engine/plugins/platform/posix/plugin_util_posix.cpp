@@ -115,7 +115,8 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
     // 上界比较必须走 int64_t：32 位进程里 long 只有 32 位，(1L << 31)
     // 溢出为负数会让一切正常文件都被判超限拒读（x86 宿主首跑实测：
     // 32 位 VST2 深扫全数回退快扫值，CI J3 抓到）。
-    if (fsize < 64 || static_cast<int64_t>(fsize) > (static_cast<int64_t>(1) << 31)) {
+    // PLG-33: cap whole-file read at 512MiB (was 2GiB).
+    if (fsize < 64 || static_cast<int64_t>(fsize) > (static_cast<int64_t>(512) << 20)) {
         std::fclose(f);
         return false;
     }
@@ -151,6 +152,10 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
     if (phoff == 0 || phnum == 0 || phnum > 128 || phentsize < (is64 ? 56u : 32u)) {
         return false;
     }
+    // PLG-33: overflow-safe program-header table bounds.
+    if (phoff > n || static_cast<uint64_t>(phnum) * phentsize > n - phoff) {
+        return false;
+    }
     struct Seg { uint64_t vaddr, offset, filesz; };
     std::vector<Seg> loads;
     uint64_t dynOff = 0, dynSize = 0;
@@ -171,13 +176,16 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
         }
     }
     if (dynOff == 0 || dynSize == 0) return false;
-    auto v2o = [&](uint64_t vaddr) -> uint64_t {
+    if (dynOff > n || dynSize > n - dynOff) return false;  // PLG-33
+    // PLG-33: bool+out so a legit file offset 0 is not the failure value.
+    auto v2o = [&](uint64_t vaddr, uint64_t& out) -> bool {
         for (const Seg& s : loads) {
             if (vaddr >= s.vaddr && vaddr - s.vaddr < s.filesz) {
-                return s.offset + (vaddr - s.vaddr);
+                out = s.offset + (vaddr - s.vaddr);
+                return out < n;
             }
         }
-        return 0;
+        return false;
     };
     uint64_t symtab = 0, strtab = 0, strsz = 0, hash = 0, gnuHash = 0;
     const size_t dynEnt = is64 ? 16 : 8;
@@ -195,19 +203,20 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
         else if (tag == 0x6ffffef5) gnuHash = val;  // DT_GNU_HASH
     }
     if (!symtab || !strtab || !strsz || (!hash && !gnuHash)) return false;
-    const uint64_t symOff = v2o(symtab), strOff = v2o(strtab);
-    if (!symOff || !strOff) return false;
+    uint64_t symOff = 0, strOff = 0;
+    if (!v2o(symtab, symOff) || !v2o(strtab, strOff)) return false;
+    if (strOff > n || strsz > n - strOff) return false;  // PLG-33
     uint32_t nsyms = 0;
     if (hash) {
-        const uint64_t hashOff = v2o(hash);
-        if (!hashOff || hashOff + 8 > n) return false;
+        uint64_t hashOff = 0;
+        if (!v2o(hash, hashOff) || hashOff + 8 > n) return false;
         nsyms = rd32(static_cast<size_t>(hashOff) + 4);  // nchain
     } else {
         // DT_GNU_HASH：符号数由桶链推导（取最大桶值后沿链走到
         // 链尾）。现代发行版工具链默认只发 GNU 哈希（无 DT_HASH），
         // 这是主路径而非边角。
-        const uint64_t gOff = v2o(gnuHash);
-        if (!gOff || gOff + 16 > n) return false;
+        uint64_t gOff = 0;
+        if (!v2o(gnuHash, gOff) || gOff + 16 > n) return false;
         const uint32_t nbuckets = rd32(static_cast<size_t>(gOff));
         const uint32_t symndx = rd32(static_cast<size_t>(gOff) + 4);
         const uint32_t bloomSize = rd32(static_cast<size_t>(gOff) + 8);
@@ -221,6 +230,9 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
             if (bv > maxSym) maxSym = bv;
         }
         if (maxSym < symndx) return false;
+        // PLG-33: chain base must not underflow.
+        if (bucketsOff + static_cast<uint64_t>(nbuckets) * 4 <
+            static_cast<uint64_t>(symndx) * 4) return false;
         const uint64_t chainOff = bucketsOff +
             static_cast<uint64_t>(nbuckets) * 4 -
             static_cast<uint64_t>(symndx) * 4;

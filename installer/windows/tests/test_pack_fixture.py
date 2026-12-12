@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -68,6 +69,9 @@ def main() -> int:
         (staging / "resources" / "ddc").mkdir(parents=True)
         (staging / "auradsp_app.exe").write_bytes(b"MZ-app")
         (staging / "auradsp_engine.dll").write_bytes(b"MZ-engine")
+        # INS-30/PM-NORM-1：staging 必须含 projectM 桥对，缺桥拒包
+        (staging / "auradsp_projectm_bridge.dll").write_bytes(b"MZ-bridge")
+        (staging / "projectM-4.dll").write_bytes(b"MZ-projectm")
         (staging / "data" / "x.txt").write_text("x")
         (staging / "resources" / "manifest.json").write_text("{}")
         (staging / "resources" / "liveprog" / "a.eel").write_text("core")
@@ -111,6 +115,18 @@ def main() -> int:
         (inst / "wizard" / "auradsp_setup.exe").write_bytes(b"MZ-wizard")
         (inst / "wizard" / "flutter_windows.dll").write_bytes(b"MZ-fl")
         (inst / "wizard" / "data" / "app.so").write_bytes(b"so")
+        # INS-26：复用 installer 目录必须带策略印章；fixture 按
+        # pack 默认策略（unsigned+skip、无 pin）落章，哈希对齐假件。
+        (inst / "installer-stamp.json").write_text(json.dumps({
+            "signatureMode": "unsigned",
+            "setupSignatureCheck": "skip",
+            "publisherThumbprint": "",
+            "bootstrapperSha256": hashlib.sha256(
+                (inst / "bootstrapper.exe").read_bytes()).hexdigest(),
+            "wizardSha256": hashlib.sha256(
+                (inst / "wizard" / "auradsp_setup.exe").read_bytes()
+            ).hexdigest(),
+        }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
         out = base / "out"
         common = ["--staging", str(staging), "--driver-dir", str(drv),
@@ -325,6 +341,28 @@ def main() -> int:
         r = run_pack("--mode", "portable", "--version", "9.9.9", *common)
         check("版本覆盖生效", r.returncode == 0
               and (out / "AuraDSP-Windows-x64-v9.9.9.zip").exists())
+
+        print("== TLS-108 缺 driver/ 的 verify 门 ==")
+        bare = base / "staging-nodriver"
+        bare.mkdir()
+        # 只缺 driver/，其余必需件（桥对/资源）齐全，隔离出 TLS-108 的判定。
+        (bare / "auradsp_app.exe").write_bytes(b"MZ-app")
+        (bare / "auradsp_engine.dll").write_bytes(b"MZ-engine")
+        (bare / "auradsp_projectm_bridge.dll").write_bytes(b"MZ-bridge")
+        (bare / "projectM-4.dll").write_bytes(b"MZ-projectm")
+        (bare / "resources").mkdir()
+        (bare / "resources" / "manifest.json").write_text("{}")
+        (bare / "resources" / "liveprog").mkdir()
+        (bare / "resources" / "liveprog" / "a.eel").write_text("core")
+        (bare / "resources" / "ddc").mkdir()
+        (bare / "resources" / "ddc" / "core.vdc").write_bytes(b"core")
+        r = run_pack("--mode", "verify", "--staging", str(bare),
+                     "--require-driver")
+        check("--require-driver 缺 driver/ 时硬失败", r.returncode != 0,
+              r.stderr.strip()[-200:])
+        r = run_pack("--mode", "verify", "--staging", str(bare))
+        check("未传 --require-driver 时保留旧语义（staging 可无驱动）",
+              r.returncode == 0, r.stderr.strip()[-200:])
 
     print(f"\n{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")
     return 0 if not FAILURES else 1

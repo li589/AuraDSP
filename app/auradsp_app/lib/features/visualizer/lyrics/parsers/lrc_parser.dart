@@ -23,12 +23,13 @@ abstract final class LrcParser {
     final rawLines = <_RawLine>[];
 
     for (final rawLine in lrcContent.split('\n')) {
-      final line = rawLine.trim();
+      var line = rawLine.trim();
       if (line.isEmpty) continue;
 
-      // Parse metadata header tags
-      final tagMatch = _tagRegex.firstMatch(line);
-      if (tagMatch != null) {
+      // Parse metadata header tags (APP2-139: 同行后续歌词不丢)
+      while (true) {
+        final tagMatch = _tagRegex.firstMatch(line);
+        if (tagMatch == null) break;
         final key = tagMatch.group(1)?.toLowerCase();
         final val = tagMatch.group(2)?.trim() ?? '';
         switch (key) {
@@ -46,19 +47,30 @@ abstract final class LrcParser {
             offset = Duration(milliseconds: ms);
             break;
         }
-        continue;
+        line = line.substring(tagMatch.end).trim();
+        if (line.isEmpty) break;
       }
+      if (line.isEmpty) continue;
 
-      // Parse timestamp tags
-      final timeMatches = _timeRegex.allMatches(line).toList();
+      // 只认行首连续时间戳；行内时间戳是歌词文本 (APP2-139)
+      final timeMatches = <RegExpMatch>[];
+      var pos = 0;
+      while (true) {
+        final m = _timeRegex.matchAsPrefix(line, pos);
+        if (m == null) break;
+        timeMatches.add(m as RegExpMatch);
+        pos = m.end;
+        while (pos < line.length && line[pos] == ' ') {
+          pos++;
+        }
+      }
       if (timeMatches.isEmpty) continue;
+      final textPart = line.substring(pos).trim();
 
-      // Extract the text after all initial timestamps
-      final lastMatch = timeMatches.last;
-      final textPart = line.substring(lastMatch.end).trim();
-
-      // Check for enhanced karaoke syllable tags: <mm:ss.xx>word
-      final syllables = _parseSyllables(textPart);
+      final firstTime = _parseTimestamp(
+          timeMatches.first.group(1)!, timeMatches.first.group(2)!,
+          timeMatches.first.group(3));
+      final syllables = _parseSyllables(textPart, firstTime);
       final plainText = syllables.isNotEmpty
           ? syllables.map((s) => s.text).join()
           : textPart;
@@ -69,10 +81,21 @@ abstract final class LrcParser {
           tm.group(2)!,
           tm.group(3),
         );
+        // APP2-139: 重复行音节绝对时间随行时间平移。
+        final shift = duration - firstTime;
         rawLines.add(_RawLine(
           startTime: duration,
           text: plainText,
-          syllables: syllables.isNotEmpty ? syllables : null,
+          syllables: syllables.isEmpty
+              ? null
+              : [
+                  for (final sy in syllables)
+                    LyricSyllable(
+                      startTime: sy.startTime + shift,
+                      endTime: sy.endTime + shift,
+                      text: sy.text,
+                    ),
+                ],
         ));
       }
     }
@@ -117,11 +140,21 @@ abstract final class LrcParser {
     );
   }
 
-  static List<LyricSyllable> _parseSyllables(String text) {
+  static List<LyricSyllable> _parseSyllables(String text, Duration lineStart) {
     final matches = _syllableRegex.allMatches(text).toList();
     if (matches.isEmpty) return const [];
 
     final result = <LyricSyllable>[];
+    // APP2-139: 首个音节标签前的文本保留。
+    final prefix = text.substring(0, matches.first.start);
+    if (prefix.isNotEmpty) {
+      result.add(LyricSyllable(
+        startTime: lineStart,
+        endTime: _parseTimestamp(matches.first.group(1)!,
+            matches.first.group(2)!, matches.first.group(3)),
+        text: prefix,
+      ));
+    }
     for (var i = 0; i < matches.length; i++) {
       final m = matches[i];
       final start = _parseTimestamp(m.group(1)!, m.group(2)!, m.group(3));

@@ -80,21 +80,18 @@ extension PluginManagerAb on PluginManager {
       final id = _abPluginKey(slot);
       final dir = _abDir(id);
       dir.createSync(recursive: true);
-      final slots = <String, dynamic>{};
       final seenRoutes = <int>{};
-      for (final k in _abActive.keys) {
+      // 内存键为 'slot|route'（route 为数值串），直接解析数值
+      // （APP1-09：旧实现把数值喂只认磁盘键 rm1/rN 的转换）。
+      for (final k in [..._abActive.keys, ..._abMeta.keys]) {
         final parts = k.split('|');
-        if (parts[0] != '$slot') continue;
-        seenRoutes.add(_routeFromKey(parts[1]));
+        if (parts.length < 2 || parts[0] != '$slot') continue;
+        final route = int.tryParse(parts[1]);
+        if (route != null) seenRoutes.add(route);
       }
-      for (final k in _abMeta.keys) {
-        final parts = k.split('|');
-        if (parts[0] != '$slot') continue;
-        seenRoutes.add(_routeFromKey(parts[1]));
-      }
+      final routeData = <String, dynamic>{};
       for (final route in seenRoutes) {
-        final rk = _routeKey(route);
-        slots[rk] = {
+        routeData[_routeKey(route)] = {
           'active': _abActive[_abKey(slot, route)] ?? 'A',
           'A': _abMeta[_abKey2(slot, route, 'A')] ??
               {'hasState': false, 'source': 'custom', 'chMask': 0xFF},
@@ -102,7 +99,12 @@ extension PluginManagerAb on PluginManager {
               {'hasState': false, 'source': 'custom', 'chMask': 0xFF},
         };
       }
-      DocumentStore.writeJson(_abMetaPath(id), {'slots': slots});
+      // 合并既有文件：同插件另一槽的 meta 不得被本槽覆盖。
+      final read = DocumentStore.readJson(_abMetaPath(id));
+      DocumentStore.writeJson(
+        _abMetaPath(id),
+        mergeAbMetaSlots(read.ok ? read.data : null, slot, routeData),
+      );
     } catch (e) {
       dbgLog('[PluginManager] ab persist error: $e');
     }
@@ -160,6 +162,8 @@ extension PluginManagerAb on PluginManager {
   /// 该源预设（state 文件拷贝 + Ch 继承），复制后与源无关。
   void selectAb(int slot, {int group = -1, required String ab, String? inheritFrom}) {
     if (ab != 'A' && ab != 'B') return;
+    if (!isValidPluginGroup(group)) return; // APP1-34
+    if (group < 0 && _vbMultiBus) return; // APP1-34 VB 未选路
     if (!isSlotActive(slot)) return;
     _ensureAbLoaded(slot);
     // 离开当前状态前存回激活槽（不丢调音）。
@@ -218,6 +222,8 @@ extension PluginManagerAb on PluginManager {
   /// 复原：清除该槽预设（回空；继承的源预设不动）。
   void resetAb(int slot, {int group = -1, required String ab}) {
     if (ab != 'A' && ab != 'B') return;
+    if (!isValidPluginGroup(group)) return; // APP1-34
+    if (group < 0 && _vbMultiBus) return; // APP1-34 VB 未选路
     _ensureAbLoaded(slot);
     try {
       final f = File(_abFile(slot, group, ab));

@@ -73,12 +73,6 @@ void main() {
     });
   });
 
-  if (!PlatformProfile.isWindows) {
-    test('non-windows: capability matrix is windows-scoped', () {
-      expect(PlatformProfile.isWindows, isFalse);
-    });
-    return;
-  }
   group('第四十五轮 S2：分模式声道能力矩阵', () {
     test('VAIO 未选输出端点：本体 8，不钳（症状 1 回归）', () {
       final m = _vaioModel();
@@ -200,7 +194,7 @@ void main() {
       m.setChannelsCount(8);
       expect(m.displayChannelCount, 8);
     });
-  });
+  }, skip: PlatformProfile.isWindows ? false : '声道能力矩阵/APO 三态为 Windows 管线语义，非 Windows 不执行');
 
   group('第四十六轮 S1：流真值按生效宽钳制', () {
     AppModel sysapo({required int epCh, required int mode, int count = 8}) {
@@ -244,7 +238,7 @@ void main() {
       m.setChannelsCount(6);
       expect(m.clampStreamChForDisplay(8), 6);
     });
-  });
+  }, skip: PlatformProfile.isWindows ? false : '声道能力矩阵/APO 三态为 Windows 管线语义，非 Windows 不执行');
 
   group('第四十六轮 S3：APO 三态状态机（状态层）', () {
     test('排队切换：空→勾→空', () {
@@ -291,5 +285,5 @@ void main() {
       m.toggleApoLocked(_out71);
       expect(m.apoDetachLockedTargets(), [_in20]);
     });
-  });
+  }, skip: PlatformProfile.isWindows ? false : '声道能力矩阵/APO 三态为 Windows 管线语义，非 Windows 不执行');
 }

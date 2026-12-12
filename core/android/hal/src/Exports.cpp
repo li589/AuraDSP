@@ -56,7 +56,12 @@ binder_exception_t RegistrarEntry::createEffect(
         ALOGE("%s createEffect: null out param", mDescriptor.common.name.c_str());
         return EX_ILLEGAL_ARGUMENT;
     }
-    *instance_ptr = ::ndk::SharedRefBase::make<AidlEffectBase>(mDescriptor, mEngineFactory());
+    try {
+        *instance_ptr = ::ndk::SharedRefBase::make<AidlEffectBase>(mDescriptor, mEngineFactory());
+    } catch (...) {
+        ALOGE("%s createEffect: exception", mDescriptor.common.name.c_str());
+        return EX_ILLEGAL_STATE;
+    }
     ALOGI("%s createEffect: instance %p created", mDescriptor.common.name.c_str(),
           instance_ptr->get());
     return EX_NONE;
@@ -67,7 +72,11 @@ binder_exception_t RegistrarEntry::destroyEffect(const std::shared_ptr<IEffect>&
         return EX_ILLEGAL_ARGUMENT;
     }
     ALOGI("destroyEffect: releasing effect instance");
-    in_handle->close();
+    try {
+        in_handle->close();
+    } catch (...) {
+        return EX_ILLEGAL_STATE;
+    }
     return EX_NONE;
 }
 
@@ -80,7 +89,11 @@ binder_exception_t RegistrarEntry::queryEffect(const AudioUuid* in_impl_uuid,
     if (!_aidl_return) {
         return EX_ILLEGAL_ARGUMENT;
     }
-    *_aidl_return = mDescriptor;
+    try {
+        *_aidl_return = mDescriptor;
+    } catch (...) {
+        return EX_ILLEGAL_STATE;
+    }
     ALOGI("queryEffect: %s descriptor returned", mDescriptor.common.name.c_str());
     return EX_NONE;
 }

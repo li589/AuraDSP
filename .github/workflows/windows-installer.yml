@@ -14,8 +14,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
-      - 'tools/bin/win_env_sanitize.py'
+      - 'tools/themes/resource_pipeline/**'
+      - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   pull_request:
     paths:
@@ -24,8 +24,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
-      - 'tools/resource_pipeline/**'
-      - 'tools/bin/win_env_sanitize.py'
+      - 'tools/themes/resource_pipeline/**'
+      - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   merge_group:
   workflow_dispatch:
@@ -66,7 +66,9 @@ jobs:
       - name: 构建引导壳（CMake/MSVC）
         shell: pwsh
         run: |
-          cmake -S installer/windows/custom_installer/bootstrapper -B build/installer/bootstrapper -A x64
+          # CI 是测试 harness 而非发行构建：签名校验默认开且需发布者
+          # 指纹钉定（INS 提权链），CI 显式走 unsigned-test-only。
+          cmake -S installer/windows/custom_installer/bootstrapper -B build/installer/bootstrapper -A x64 -DAURADSP_SETUP_UNSIGNED_TEST_ONLY=ON
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build build/installer/bootstrapper --config Release
           if ($LASTEXITCODE -ne 0) { throw "bootstrapper build failed" }

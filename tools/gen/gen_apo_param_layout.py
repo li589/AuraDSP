@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""gen_apo_param_layout.py — System APO 共享参数块的索引布局生成器。
+
+事实源：engine/engine_param_table.h（引擎权威参数表）。
+APO 参数块（设计：docs/10-架构/SystemAPO引擎嵌入设计-2026-11-10.md
+D4）以「序号槽」承载数值参数：块内第 i 个 u32 槽恒对应第 i 个参数
+id，C 侧（AuraApo worker）与 Dart 侧（isolate publisher）必须共用
+同一序号表——本脚本从引擎表机械生成两份产物，杜绝手写漂移：
+
+  core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h
+    kApoNumParamIds[] / kApoNumParamTypes[]（0=float,1=int,2=bool）
+  app/auradsp_app/lib/engine/apo_param_index.dart
+    kApoNumParamIndex（id→序号）/ kApoNumParamTypes / 块布局常量
+
+应用顺序元数据（不改变块布局）：bass.mode 的引擎 hook 会写入谐波配方，
+因此 worker 必须先应用它，再按序号应用显式 harmonics/harmonicblend，
+保证会话/预设保存的显式值最终获胜。优先槽成功变化时还须强制重放其
+依赖槽，避免增量快照被 diff 抑制；依赖清单只允许 harmonics/harmonicblend。
+
+收录规则（与设计 D4 对齐）：
+  - 静态数值项：表内 PARAM_FLOAT / PARAM_INT / PARAM_BOOL 宏条目
+    （custom_set 为空、值走 Params 原子字段的标准路径），按表序；
+  - 动态展开项（引擎以 strncmp 分支处理、不在静态表）：stereo.band1..5、
+    input.balance.1..8、liveprog.param1..64、liveprogmc.param1..64，
+    均为 float，追加在静态项之后（顺序与 gen_param_contract 的
+    DYNAMIC_IDS 口径一致并扩到 64）；
+  - 自定义 setter 数值项（全面复审 S3 / APO-1，块版本 2 起）：
+    PARAM_CUSTOM_SET_STANDARD_GET（类型取声明 ParamType）与
+    PARAM_CUSTOM 白名单（值类型经 setter 代码核对），**追加**在
+    上述全部序号之后——存量序号永不移位；豁免清单 EXEMPT 与
+    分类完备性断言见 parse_numeric_params。
+字符串槽（定长，id 与容量在本脚本内登记，属布局契约的一部分）：
+  eq.curve 4K / arbmag.string 4K / liveprog.code 16K / graph.order 1K /
+  convolver.ir.path 1K / ddc.load 1K（后两槽 v5 起追加在末尾）。
+  liveprogmc.code 不入块（设计 §1 非目标）。convolver.ir.path 与
+  ddc.load 本是 P4 计划书（2026-11-10）的中转专用通道，但生成器
+  一直漏登记——APO 侧围栏与 Dart 侧中转换算俱在、唯独无槽可落，
+  文件效果在 sysapo 下静默不生效（2026-11-24 审查 Dart-F1 定罪，
+  v5 补登记修复）。
+
+块布局（u32 对齐，两侧共用，改布局必须同步 ApoShared.h 并由
+smoke_apo_param_layout 交叉断言）：
+  header 64B（magic/version/writeSeq/bypass/numCount/strUsed[6]+预留）
+  valid 区：64B 有效位图——bit i 对应数值槽 i，字符串槽 s 的位
+    在数值槽总数之后；只有置位的槽会被 APO worker 应用（未置
+    位 = 该参数从未被 App 写过，引擎保持其默认值，严禁以块内
+    零值覆盖——首帧全量应用若不设此门会把未触碰参数清零）
+  values 区：数值槽总数 * 4B（v1=325 槽，v2=339 槽，
+    v4=340 槽：channels.count 入块，追加末尾不移位；
+    v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位；
+    v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位）
+  strings 区：各槽按上表顺序紧密排列
+  映射大小：32768B（向上取整）。
+
+用法：python3 tools/gen/gen_apo_param_layout.py [--check]
+  --check 只比对不写文件，不一致退出码 1（供 smoke 门调用）。
+"""
+import hashlib
+import os
+import re
+import sys
+
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/gen/<x>.py -> <repo>
+PARAM_TABLE = os.path.join(ROOT, 'engine', 'engine_param_table.h')
+OUT_C = os.path.join(ROOT, 'core', 'desktop', 'windows-drivers',
+                     '03_system_apo', 'ApoParamIndex.h')
+OUT_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'engine',
+                        'apo_param_index.dart')
+
+TYPE_CODE = {'FLOAT': 0, 'INT': 1, 'BOOL': 2}
+
+DYNAMIC_FLOAT_IDS = (
+    [f'stereo.band{i}' for i in range(1, 6)]
+    + [f'input.balance.{i}' for i in range(1, 9)]
+    + [f'liveprog.param{i}' for i in range(1, 65)]
+    + [f'liveprogmc.param{i}' for i in range(1, 65)]
+)
+
+# (id, cap bytes) —— 顺序即块内排列顺序，属布局契约。
+# 新槽只许追加在末尾（存量槽偏移永不移位）。
+STRING_SLOTS = (
+    ('eq.curve', 4096),
+    ('arbmag.string', 4096),
+    ('liveprog.code', 16384),
+    ('graph.order', 1024),
+    # v5（2026-11-24 审查 Dart-F1）：APO 文件类中转通道（P4 计划书
+    # 原定新增、漏登记至今）——路径串 1K 足够（中转副本路径短）。
+    ('convolver.ir.path', 1024),
+    ('ddc.load', 1024),
+)
+
+HEADER_BYTES = 64
+MASK_BYTES = 64
+MAPPING_BYTES = 32768
+# v3 尾段：分端点声道覆写表（TLS-53：提为常量，layout 断言与
+# gen_c/gen_dart 共用，不再散落 8*24 魔数）
+EP_OVERRIDE_COUNT = 8
+EP_OVERRIDE_ENTRY_BYTES = 24
+EP_OVERRIDE_BYTES = EP_OVERRIDE_COUNT * EP_OVERRIDE_ENTRY_BYTES
+
+
+def sha16(path):
+    # 摘要必须与检出行尾无关（第六轮 CI 实证）：Windows 检出
+    # （autocrlf）把 LF 变 CRLF 时原始字节摘要随之而变，生成
+    # 物在 Win 生成、CI（LF）核验必漂移。先归一化 CRLF→LF
+    # 再摘要，任何检出口径下摘要恒定。
+    data = open(path, 'rb').read().replace(b'\r\n', b'\n')
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+# 全面复审 S3（APO-1）：此前生成器只收 PARAM_FLOAT/INT/BOOL，
+# 自定义 setter 家族（PARAM_CUSTOM_SET_STANDARD_GET 等）的数值参数
+# 全部不在块内——APO 模式下改这些参数只动影子引擎（如 comp.mode、
+# channels.mode、reverb.preset、bassmono.*、convolver.mix 等 14 项）。
+# 收录规则：标准宏 ∪ CSSG（类型取声明 ParamType）∪ PARAM_CUSTOM
+# 白名单（值类型经引擎 setter 代码核对）；新收录 id 一律**追加**在
+# 既有布局之后（存量序号 0..324 永不移位），块版本升至 2——消费端
+# 版本全等校验使旧 DLL 对新块整体拒绝（安全降级，绝不误用错位）。
+# v3（第四十一轮）：布局主体不变，尾部（v2 USED_BYTES 起）追加
+# 分端点声道覆写表（8 条 × 24B：idHash u64 + mode i32 + fill i32
+# + flags u32），USED_BYTES 相应扩大；worker 接受 v2/v3（v2 无表）。
+# v5（2026-11-24 审查 Dart-F1）：字符串槽 4→6——convolver.ir.path /
+# ddc.load 追加在字符串区末尾（存量槽偏移不变），分端点覆写表随之
+# 后移（偏移由本生成器统一计算）；头部 strUsed[4]→[6]（reserved
+# 相应 7→5，头仍 64B）。数值槽不变（340）。消费端版本全等校验使
+# 旧 DLL 对 v5 块整体拒绝（安全降级）。
+# v6（Task 18 / H10）：convolver.enable 与 ddc.enable 追加为数值槽
+# 340/341。sysapo 的 ModeCaps.fileEffects 已开放，但旧豁免使开关永远无法
+# 到达真实 APO；字符串先应用、enable 后应用才能保证冷启动与恢复可听。
+# v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
+# 342/343；参数虽声明在 comp 分组，APO 仍须追加末尾以保持全部旧序号。
+# v8（R-G04-1）：exciter.even 追加为数值槽 344；消费端版本全等
+# 校验使旧 DLL 对 v8 块整体拒绝（安全降级）。
+PARAMS_VERSION = 8
+
+CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
+
+# PARAM_CUSTOM 全自定义行中值类型已核对、可入数值块的白名单。
+CUSTOM_NUMERIC = {
+    'bass.intensity': 0,     # set_bass_intensity: float
+    'gate.maxIrSeconds': 0,  # set_gate_float_param: float
+    'gate.maxFileMb': 0,     # set_gate_float_param: float
+    'viz.fftSize': 1,        # set_viz_fft_size: int32
+    # set_channels_count: int32（第四十七轮 S3 自 EXEMPT 移入：
+    # 旧豁免理由「几何由音频流格式唯一决定」已被第四十六轮
+    # 生效宽口径推翻——APO 必须消费 channels.count 才能让
+    # 声道数量设置在 APO 模式生效；r46 宿主决议分支此前因
+    # 本豁免成死代码，宾机实证输出恒为流宽。）
+    'channels.count': 1,
+    # set/get_channels_mode: int32；几何 pending/active 改造后改用
+    # PARAM_CUSTOM，仍须保留原有 APO 数值槽与块布局。
+    'channels.mode': 1,
+}
+
+# Task 18 v6 新增开关必须在既有 340 槽之后追加，不能按参数表中的
+# 声明位置插入而移动 convolver.mix 等既有槽。此处登记顺序即槽序。
+FILE_EFFECT_ENABLE_IDS = ('convolver.enable', 'ddc.enable')
+
+# Task 1 v7：真实压缩阈值/比率只许追加在既有 342 槽之后。
+COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
+
+# R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
+# 既有 344 槽之后（345 槽起），存量序号永不移位。
+EXCITER_EVEN_IDS = ('exciter.even',)
+
+# 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
+# 这是顺序契约，不是新槽；现有索引与块版本保持不变。
+APPLY_PRIORITY_IDS = ('bass.mode',)
+
+# 优先槽成功应用后必须强制重放的依赖槽。顺序即生成产物中的平坦顺序；
+# 每个优先槽的依赖数量另行生成，worker 不得猜测映射。
+APPLY_DEPENDENT_IDS = {
+    'bass.mode': ('bass.harmonics', 'bass.harmonicblend'),
+}
+
+# 明确豁免（不入块）及理由——分类完备性断言要求表中每个 id 必须
+# 恰好落入「入块 / 豁免 / 只读 / 字符串槽」之一，新增参数不分类即
+# 生成失败，杜绝下一批静默缺席。
+EXEMPT = {
+    'reverb.engine': '只读派生（getter 由 reverb.preset 计算，setter 占位）',
+    'mode.latency': 'ADR-006 墓碑：setter 恒返回 E_PARAM',
+    'liveprogmc.code': '字符串通道；多声道脚本由 ModeCaps.mcScript 门控，不入块',
+    'convolver.ir.path': '文件路径字符串通道，不入数值块',
+    'ddc.load': '文件路径字符串通道（载入命令型），不入数值块',
+    'convolver.clear': '命令型 set-only，无值语义',
+    'liveprog.unload': '命令型 set-only，无值语义',
+    'liveprogmc.unload': '命令型 set-only，无值语义',
+}
+
+
+def parse_numeric_params():
+    src = open(PARAM_TABLE, encoding='utf-8').read()
+    i = src.find('kEngineParamTable[]')
+    assert i > 0, 'kEngineParamTable not found'
+    body = src[i:]
+    numeric = [(m.group(2), TYPE_CODE[m.group(1)])
+               for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)]
+    numeric_ids = [x[0] for x in numeric]
+    assert len(numeric_ids) == len(set(numeric_ids)), 'duplicate numeric param id'
+    declared = dict(numeric)
+    missing = set(COMPRESSOR_LAW_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_LAW_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_LAW_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_LAW_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(EXCITER_EVEN_IDS) - declared.keys()
+    assert not missing, \
+        f'EXCITER_EVEN_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in EXCITER_EVEN_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'EXCITER_EVEN_IDS 必须为 PARAM_FLOAT: {pid}'
+    # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
+    # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
+    # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
+    # 同口径钉死：必须以 PARAM_CUSTOM_SET_STANDARD_GET + kBool
+    # 声明在参数表中。
+    cssg_declared = {
+        m.group(1): m.group(2)
+        for m in re.finditer(
+            r'PARAM_CUSTOM_SET_STANDARD_GET\(\s*"([^"]+)",\s*\w+,\s*'
+            r'ParamType::(kFloat|kInt32|kBool)', body)
+    }
+    for pid in FILE_EFFECT_ENABLE_IDS:
+        assert pid in cssg_declared, \
+            f'FILE_EFFECT_ENABLE_IDS 未在引擎参数表声明: {pid}'
+        assert cssg_declared[pid] == 'kBool', \
+            f'FILE_EFFECT_ENABLE_IDS 必须为 ParamType::kBool: {pid}'
+    out = [(pid, typ) for pid, typ in numeric
+           if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS]
+    ids = [x[0] for x in out]
+    for dyn in DYNAMIC_FLOAT_IDS:
+        assert dyn not in ids, f'dynamic id collides with static: {dyn}'
+        out.append((dyn, 0))
+    # —— S3 追加段（存量序号之后，按表中出现顺序）——
+    have = set(ids) | set(DYNAMIC_FLOAT_IDS)
+    extra = []
+    for m in re.finditer(
+            'PARAM_CUSTOM_SET_STANDARD_GET\\(\\s*"([^"]+)",\\s*\\w+,\\s*'
+            'ParamType::(kFloat|kInt32|kBool)|PARAM_CUSTOM\\(\\s*"([^"]+)"',
+            body):
+        pid = m.group(1) or m.group(3)
+        if pid in FILE_EFFECT_ENABLE_IDS:
+            continue
+        if pid in EXEMPT or pid in have:
+            continue
+        if m.group(2):
+            extra.append((pid, CSSG_TYPE[m.group(2)]))
+        elif pid in CUSTOM_NUMERIC:
+            extra.append((pid, CUSTOM_NUMERIC[pid]))
+        have.add(pid)
+    out.extend(extra)
+    out.extend((pid, TYPE_CODE['BOOL']) for pid in FILE_EFFECT_ENABLE_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_LAW_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in EXCITER_EVEN_IDS)
+    # —— 分类完备性断言 ——
+    all_ids = {m.group(1) for m in
+               re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}
+    get_only = {m.group(1) for m in re.finditer(
+        r'PARAM_CUSTOM_GET_ONLY\(\s*"([^"]+)"', body)}
+    str_ids = {sid for sid, _ in STRING_SLOTS}
+    covered = {pid for pid, _ in out} | set(EXEMPT) | get_only | str_ids
+    unclassified = all_ids - covered
+    assert not unclassified, \
+        f'未分类参数 id（须入块或登记 EXEMPT）: {sorted(unclassified)}'
+    stale = set(EXEMPT) - all_ids
+    assert not stale, f'EXEMPT 登记了表中不存在的 id: {sorted(stale)}'
+    return out
+
+
+def apply_priority_indices(params):
+    """Resolve priority ids against the stable numeric layout, failing closed."""
+    assert len(APPLY_PRIORITY_IDS) == len(set(APPLY_PRIORITY_IDS)), \
+        'APPLY_PRIORITY_IDS 必须唯一'
+    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
+    assert len(index_by_id) == len(params), 'duplicate numeric param id'
+    missing = set(APPLY_PRIORITY_IDS) - index_by_id.keys()
+    assert not missing, \
+        f'APPLY_PRIORITY_IDS 未在 APO 数值槽声明: {sorted(missing)}'
+    return [index_by_id[pid] for pid in APPLY_PRIORITY_IDS]
+
+
+def apply_dependent_indices(params):
+    """Resolve per-priority dependent slots without changing numeric order."""
+    assert set(APPLY_DEPENDENT_IDS) == set(APPLY_PRIORITY_IDS), \
+        'APPLY_DEPENDENT_IDS 必须与每个优先槽一一对应'
+    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
+    counts = []
+    indices = []
+    for pid in APPLY_PRIORITY_IDS:
+        dependents = APPLY_DEPENDENT_IDS[pid]
+        assert len(dependents) == len(set(dependents)), \
+            f'APPLY_DEPENDENT_IDS 依赖槽必须唯一: {pid}'
+        assert not set(dependents) & set(APPLY_PRIORITY_IDS), \
+            f'APPLY_DEPENDENT_IDS 不得引用优先槽: {pid}'
+        missing = set(dependents) - index_by_id.keys()
+        assert not missing, \
+            f'APPLY_DEPENDENT_IDS 未在 APO 数值槽声明: {sorted(missing)}'
+        counts.append(len(dependents))
+        indices.extend(index_by_id[did] for did in dependents)
+    assert len(indices) == len(set(indices)), \
+        'APPLY_DEPENDENT_IDS 不得跨优先槽重复登记依赖槽'
+    return counts, indices
+
+
+def layout(params):
+    values_off = HEADER_BYTES + MASK_BYTES
+    strings_off = values_off + 4 * len(params)
+    slot_offs = []
+    p = strings_off
+    for _sid, cap in STRING_SLOTS:
+        slot_offs.append(p)
+        p += cap
+    total = p
+    # TLS-53：mask 位宽与 v3 尾段纳入断言——参数追加到临界点时
+    # 先越界的是 mask（位写入 values 区）或 USED 超映射，
+    # 生成器不得产出「合法」的越界布局。
+    mask_bits = MASK_BYTES * 8
+    assert len(params) + len(STRING_SLOTS) <= mask_bits, \
+        f'mask overflow: {len(params)} params + {len(STRING_SLOTS)} ' \
+        f'string slots > {mask_bits} bits'
+    assert total + EP_OVERRIDE_BYTES <= MAPPING_BYTES, \
+        f'block {total}+tail {EP_OVERRIDE_BYTES} exceeds mapping {MAPPING_BYTES}'
+    return values_off, strings_off, slot_offs, total
+
+
+def gen_c(params, values_off, strings_off, slot_offs, total, digest,
+          priority_indices, dependent_counts, dependent_indices):
+    total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
+    ids = ',\n    '.join(f'"{pid}"' for pid, _ in params)
+    types = ', '.join(str(t) for _, t in params)
+    priority = ', '.join(str(i) for i in priority_indices)
+    dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
+    dependents = ', '.join(str(i) for i in dependent_indices)
+    str_ids = ',\n    '.join(f'"{sid}"' for sid, _ in STRING_SLOTS)
+    str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
+    str_offs = ', '.join(str(o) for o in slot_offs)
+    return f"""// GENERATED by tools/gen/gen_apo_param_layout.py — do not edit by hand.
+// Source: engine/engine_param_table.h sha256[:16]={digest}
+// Regenerate: python3 tools/gen/gen_apo_param_layout.py
+#pragma once
+
+// APO 参数块序号表（设计 D4）：块内第 i 个 u32 数值槽恒对应
+// kApoNumParamIds[i]；类型 0=float 1=int32 2=bool（值均占 4B）。
+#define APO_NUM_PARAM_COUNT {len(params)}
+static const char* const kApoNumParamIds[APO_NUM_PARAM_COUNT] = {{
+    {ids}
+}};
+static const unsigned char kApoNumParamTypes[APO_NUM_PARAM_COUNT] = {{
+    {types}
+}};
+
+// 应用优先槽（不改动上面的数值槽序）：先应用 bass.mode 的引擎配方 hook，
+// 再按数值顺序应用显式 harmonics/harmonicblend，确保保存的显式值获胜。
+#define APO_PRIORITY_PARAM_COUNT {len(priority_indices)}
+static const unsigned int kApoPriorityParamIndices[APO_PRIORITY_PARAM_COUNT] = {{ {priority} }};
+
+// 每个优先槽的依赖数量及平坦依赖槽表：优先槽成功应用后，worker 强制
+// 重放有效依赖槽并在普通循环中跳过它们，避免首帧重复应用。
+#define APO_DEPENDENT_PARAM_COUNT {len(dependent_indices)}
+static const unsigned int kApoPriorityDependentCounts[APO_PRIORITY_PARAM_COUNT] = {{ {dependent_counts_s} }};
+static const unsigned int kApoDependentParamIndices[APO_DEPENDENT_PARAM_COUNT] = {{ {dependents} }};
+
+// 字符串定长槽（顺序即块内排列）。
+#define APO_STR_SLOT_COUNT {len(STRING_SLOTS)}
+static const char* const kApoStrSlotIds[APO_STR_SLOT_COUNT] = {{
+    {str_ids}
+}};
+static const unsigned int kApoStrSlotCaps[APO_STR_SLOT_COUNT] = {{ {str_caps} }};
+static const unsigned int kApoStrSlotOffsets[APO_STR_SLOT_COUNT] = {{ {str_offs} }};
+
+// 参数块版本（须与 ApoShared.h 的 APO_PARAMS_VERSION 全等；
+// 消费端以版本全等为门，版本不符即整块拒绝——布局演进的安全阀）。
+#define APO_PARAM_BLOCK_VERSION {PARAMS_VERSION}
+
+// 块布局常量（与 ApoShared.h / Dart apo_param_index.dart 三方一致，
+// smoke_apo_param_layout 交叉断言）。
+#define APO_BLOCK_HEADER_BYTES {HEADER_BYTES}
+#define APO_BLOCK_MASK_OFFSET {HEADER_BYTES}
+#define APO_BLOCK_VALUES_OFFSET {values_off}
+#define APO_BLOCK_STRINGS_OFFSET {strings_off}
+#define APO_BLOCK_USED_BYTES {total3}
+#define APO_BLOCK_MAPPING_BYTES {MAPPING_BYTES}
+
+// v3 尾段：分端点声道覆写表（条目布局见 ApoShared.h
+// ApoEndpointOverride；flags bit0=mode 有效 bit1=fill 有效）。
+#define APO_EP_OVERRIDE_OFFSET {total}
+#define APO_EP_OVERRIDE_COUNT {EP_OVERRIDE_COUNT}
+#define APO_EP_OVERRIDE_ENTRY_BYTES {EP_OVERRIDE_ENTRY_BYTES}
+"""
+
+
+def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
+             priority_indices, dependent_counts, dependent_indices):
+    total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
+    entries = ',\n  '.join(f"'{pid}': {i}" for i, (pid, _) in enumerate(params))
+    types = ', '.join(str(t) for _, t in params)
+    priority = ', '.join(str(i) for i in priority_indices)
+    dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
+    dependents = ', '.join(str(i) for i in dependent_indices)
+    str_entries = ',\n  '.join(
+        f"'{sid}': {i}" for i, (sid, _) in enumerate(STRING_SLOTS))
+    str_caps = ', '.join(str(c) for _, c in STRING_SLOTS)
+    str_offs = ', '.join(str(o) for o in slot_offs)
+    return f"""// GENERATED by tools/gen/gen_apo_param_layout.py — do not edit by hand.
+// Source: engine/engine_param_table.h sha256[:16]={digest}
+// Regenerate: python3 tools/gen/gen_apo_param_layout.py
+
+/// APO 参数块序号表（设计 D4）：块内第 i 个 u32 数值槽恒对应
+/// kApoNumParamIds 第 i 项（C 侧同名表）；本表为 id→序号。
+const int kApoNumParamCount = {len(params)};
+const Map<String, int> kApoNumParamIndex = {{
+  {entries}
+}};
+
+/// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序）。
+const List<int> kApoNumParamTypes = [{types}];
+
+/// 应用优先槽（不改动数值槽序）：bass.mode 先写引擎配方，显式谐波值后覆盖。
+const int kApoPriorityParamCount = {len(priority_indices)};
+const List<int> kApoPriorityParamIndices = [{priority}];
+
+/// 每个优先槽的依赖数量及平坦依赖槽表；worker 仅在优先槽成功应用后
+/// 强制重放有效依赖槽，并在普通循环中跳过已重放槽。
+const List<int> kApoPriorityDependentCounts = [{dependent_counts_s}];
+const int kApoDependentParamCount = {len(dependent_indices)};
+const List<int> kApoDependentParamIndices = [{dependents}];
+
+/// 字符串定长槽：id→槽序号（顺序即块内排列）。
+const Map<String, int> kApoStrSlotIndex = {{
+  {str_entries}
+}};
+const List<int> kApoStrSlotCaps = [{str_caps}];
+const List<int> kApoStrSlotOffsets = [{str_offs}];
+
+/// 参数块版本（须与 ApoShared.h 的 APO_PARAMS_VERSION 全等）。
+const int kApoParamBlockVersion = {PARAMS_VERSION};
+
+/// 块布局常量（与 ApoShared.h / ApoParamIndex.h 三方一致，
+/// smoke_apo_param_layout 交叉断言）。
+const int kApoBlockHeaderBytes = {HEADER_BYTES};
+const int kApoBlockMaskOffset = {HEADER_BYTES};
+const int kApoBlockValuesOffset = {values_off};
+const int kApoBlockStringsOffset = {strings_off};
+const int kApoBlockUsedBytes = {total3};
+const int kApoBlockMappingBytes = {MAPPING_BYTES};
+
+/// v3 尾段：分端点声道覆写表（见 ApoShared.h ApoEndpointOverride）。
+const int kApoEpOverrideOffset = {total};
+const int kApoEpOverrideCount = 8;
+const int kApoEpOverrideEntryBytes = 24;
+"""
+
+
+def main():
+    check = '--check' in sys.argv
+    params = parse_numeric_params()
+    priority_indices = apply_priority_indices(params)
+    dependent_counts, dependent_indices = apply_dependent_indices(params)
+    values_off, strings_off, slot_offs, total = layout(params)
+    digest = sha16(PARAM_TABLE)
+    outs = [
+        (OUT_C, gen_c(params, values_off, strings_off, slot_offs, total, digest,
+                      priority_indices, dependent_counts, dependent_indices)),
+        (OUT_DART, gen_dart(params, values_off, strings_off, slot_offs, total,
+                            digest, priority_indices, dependent_counts,
+                            dependent_indices)),
+    ]
+    rc = 0
+    for path, content in outs:
+        if check:
+            cur = open(path, encoding='utf-8').read() if os.path.exists(path) else None
+            if cur != content:
+                print(f'DRIFT: {os.path.relpath(path, ROOT)} 与引擎表不一致，请重跑生成器')
+                rc = 1
+            else:
+                print(f'OK: {os.path.relpath(path, ROOT)}')
+        else:
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(content)
+            print(f'WROTE: {os.path.relpath(path, ROOT)}')
+    print(f'numeric params: {len(params)} '
+          f'(dynamic {len(DYNAMIC_FLOAT_IDS)}), '
+          f'block used {total} / {MAPPING_BYTES} bytes')
+    return rc
+
+
+if __name__ == '__main__':
+    sys.exit(main())

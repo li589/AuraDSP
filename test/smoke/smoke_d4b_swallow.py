@@ -49,7 +49,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 APP = os.path.join(ROOT, "app", "auradsp_app")
 LIB = os.path.join(APP, "lib")
 SINK = os.path.join(LIB, "core", "error_sink.dart")
-TOOLS = os.path.join(ROOT, "tools", "bin")   # 门禁扫描器在 bin/（同 abi_consistency.py）
+TOOLS = os.path.join(ROOT, "tools", "gates")   # 门禁扫描器在 gates/（同 abi_consistency.py）
 
 sys.path.insert(0, TOOLS)
 import dart_swallow_scan as S  # noqa: E402

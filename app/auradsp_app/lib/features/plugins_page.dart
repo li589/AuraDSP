@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import '../core/design.dart';
 import '../core/debug/debug_trace.dart';
 import '../core/nav.dart';
+import '../core/notice.dart';
 import '../core/path_memory.dart';
 import '../core/plugins/plugin_manager.dart';
 import '../core/state.dart';
@@ -91,14 +92,23 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
         ],
       );
       final mgr = widget.model.pluginManager;
-      mgr.clearPendingProbeTimeout();
+      // APP2-12: 只清自己这条，弹框期间到达的新请求保留并接着弹。
+      if (identical(mgr.pendingProbeTimeout, req)) {
+        mgr.clearPendingProbeTimeout();
+      }
       _showingProbeTimeout = false;
-      if (choice == true) {
+      if (choice == true && mounted) {
         final meta = mgr.findScannedPlugin(req.path, req.id);
         if (meta != null) {
           // 仍要尝试：跳过预检直接加载（skipProbe），避免再次超时死循环。
           mgr.loadPlugin(meta, slot: req.slot, skipProbe: true);
+        } else {
+          widget.model.postNotice(l.plugUnsupported,
+              level: NoticeLevel.error);
         }
+      }
+      if (mounted && mgr.pendingProbeTimeout != null) {
+        _onPluginManagerChanged();
       }
     });
   }

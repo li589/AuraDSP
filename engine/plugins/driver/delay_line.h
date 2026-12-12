@@ -55,7 +55,8 @@ public:
     void pushOnly(const float* interleaved, uint32_t frames, uint32_t channels,
                   uint32_t mask) {
         if (!interleaved || m_size == 0 || !m_bufs[0] || channels == 0) return;
-        if (channels > kMaxChannels) channels = kMaxChannels;
+        // PLG-24: >8ch must not clamp the stride (misaligns history).
+        if (channels > kMaxChannels) return;
         const uint32_t useMask = mask & ((1u << channels) - 1u);
         if (useMask == 0) return;
         for (uint32_t i = 0; i < frames; ++i) {
@@ -71,9 +72,12 @@ public:
     void process(float* interleaved, uint32_t frames, uint32_t channels,
                  uint32_t mask) {
         if (!interleaved || !m_bufs[0] || channels == 0) return;
-        if (channels > kMaxChannels) channels = kMaxChannels;
+        if (channels > kMaxChannels) return;
         const uint32_t useMask = mask & ((1u << channels) - 1u);
-        if (useMask == 0 || m_delay == 0) return;
+        if (useMask == 0) return;
+        // PLG-24: delay==0 still records history, so a later latency
+        // increase replays current audio instead of stale samples.
+        if (m_delay == 0) { pushOnly(interleaved, frames, channels, mask); return; }
         for (uint32_t i = 0; i < frames; ++i) {
             for (uint32_t ch = 0; ch < channels; ++ch) {
                 if (!(useMask & (1u << ch))) continue;

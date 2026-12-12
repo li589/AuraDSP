@@ -248,9 +248,11 @@ class _LiveprogLibraryDialogState extends State<LiveprogLibraryDialog> {
     final rawName = _saveNameController.text.trim();
     if (rawName.isEmpty) return;
 
-    final fileName = rawName.endsWith('.eel') || rawName.endsWith('.txt')
-        ? rawName
-        : '$rawName.eel';
+    final fileName = LiveprogLibrary.normalizeScriptName(rawName);
+    if (fileName == null) {
+      widget.model.postNotice(l.errIoFailed, level: NoticeLevel.error);
+      return;
+    }
 
     // 保存目标不得落安装内置目录（随包内容只读语义，资源计划
     // P2）：选中它时回退本地库。

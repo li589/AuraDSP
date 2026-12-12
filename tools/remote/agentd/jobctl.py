@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -32,10 +34,40 @@ from pathlib import Path
 
 TERMINAL = {"done", "failed", "timeout", "cancelled", "orphaned", "rejected"}
 
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+# TLS-76/77：与 agentd 同口径的 id 正则；host/root 白名单形态校验，
+# 挡 scp 路径穿越、ssh 命令注入与 host 选项注入（-oProxyCommand）。
+JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]*$")
+_ROOT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+
+def valid_job_id(job_id) -> bool:
+    return isinstance(job_id, str) and bool(JOB_ID_RE.match(job_id))
+
+
+def valid_host(host) -> bool:
+    return isinstance(host, str) and bool(_HOST_RE.match(host))
+
+
+def valid_root(root) -> bool:
+    if not isinstance(root, str) or not _ROOT_RE.match(root):
+        return False
+    return ".." not in root.split("/")
+
 
 class Transport:
     def __init__(self, host: str, ssh_config: str | None, root: str,
                  remote_os: str):
+        if not valid_host(host):
+            raise TransportError(f"invalid host: {host!r}")
+        if not valid_root(root.strip("/")):
+            raise TransportError(f"invalid root: {root!r}")
         self.host = host
         self.root = root.strip("/")
         self.remote_os = remote_os
@@ -53,6 +85,19 @@ class Transport:
         if r.returncode != 0:
             raise TransportError(f"scp put {remote_rel}: {r.stderr.strip()}")
 
+    def put_atomic(self, local: Path, remote_rel: str) -> None:
+        """TLS-84：先传临时名再远端 rename 入位，agentd 永不读到
+        半截 JSON。临时名不以 .json 结尾，inbox 扫描不会误收。"""
+        tmp_rel = remote_rel + f".part-{secrets.token_hex(4)}"
+        self.put(local, tmp_rel)
+        if self.remote_os == "windows":
+            src = f"{self.root}/{tmp_rel}".replace("/", chr(92))
+            dst = f"{self.root}/{remote_rel}".replace("/", chr(92))
+            self.ssh(f"move /Y {src} {dst}")
+        else:
+            self.ssh("mv -- " + shlex.quote(f"~/{self.root}/{tmp_rel}")
+                     + " " + shlex.quote(f"~/{self.root}/{remote_rel}"))
+
     def fetch_text(self, remote_rel: str) -> str | None:
         with tempfile.TemporaryDirectory() as td:
             local = Path(td) / "f"
@@ -64,6 +109,22 @@ class Transport:
             return local.read_text(encoding="utf-8", errors="replace")
 
     def ssh(self, command: str) -> str:
+        # Windows 目标的默认 shell 可能是 PowerShell 5.1（开发机
+        # 实测）：mkdir/move/dir 是别名、& 不是分隔符。本文件生成的
+        # Windows 命令一律 cmd 语法，经 cmd /c 包装后两种默认 shell
+        # 都能跑。内层命令不得含双引号（路径已由 valid_root /
+        # valid_job_id 白名单保证无空格无引号）。
+        if self.remote_os == "windows":
+            if '"' in command:
+                raise TransportError(
+                    f"windows ssh command must not contain quotes: "
+                    f"{command!r}")
+            command = f'cmd /c "{command}"'
+        return self.ssh_raw(command)
+
+    def ssh_raw(self, command: str) -> str:
+        """不包装直发（Windows 上即 PowerShell 语法，deploy --start
+        的 schtasks 调用走这里）。"""
         r = self._run(["ssh", *self.ssh_opts, self.host, command])
         if r.returncode != 0:
             raise TransportError(f"ssh: {r.stderr.strip()}")
@@ -89,8 +150,17 @@ def read_status(t: Transport, job_id: str) -> dict | None:
 
 
 def cmd_submit(t: Transport, args) -> int:
+    # TLS-86：job_file 与 -- cmd 并存必须报错，不静默丢 cmd
+    if args.job_file and args.cmd:
+        print("submit: give either a job.json file or -- cmd..., not both",
+              file=sys.stderr)
+        return 1
     if args.job_file:
         spec = json.loads(Path(args.job_file).read_text(encoding="utf-8"))
+        if not isinstance(spec, dict):
+            print("submit: job file must contain a JSON object",
+                  file=sys.stderr)
+            return 1
     else:
         if not args.cmd:
             print("submit: give a job.json file or -- cmd...", file=sys.stderr)
@@ -103,11 +173,25 @@ def cmd_submit(t: Transport, args) -> int:
         if args.timeout:
             spec["timeout_s"] = args.timeout
     spec.setdefault("id", gen_job_id())
+    # TLS-76：id 拼路径前必须过正则（本地+远端双向穿越）
+    if not valid_job_id(spec["id"]):
+        print(f"submit: invalid job id: {spec['id']!r}", file=sys.stderr)
+        return 1
+    if not isinstance(spec.get("cmd"), list) or not spec["cmd"] \
+            or not all(isinstance(c, str) for c in spec["cmd"]):
+        print("submit: cmd must be a non-empty argv array of strings",
+              file=sys.stderr)
+        return 1
+    # TLS-84：同 id 已有任务时报错，不静默覆写排队/运行中的任务
+    if read_status(t, spec["id"]) is not None:
+        print(f"submit: job id already exists: {spec['id']}",
+              file=sys.stderr)
+        return 1
     with tempfile.TemporaryDirectory() as td:
         local = Path(td) / f"{spec['id']}.json"
         local.write_text(json.dumps(spec, ensure_ascii=False),
                          encoding="utf-8")
-        t.put(local, f"inbox/{spec['id']}.json")
+        t.put_atomic(local, f"inbox/{spec['id']}.json")
     print(spec["id"])
     return 0
 
@@ -130,6 +214,9 @@ def fmt_status(st: dict) -> str:
 
 
 def cmd_status(t: Transport, args) -> int:
+    if args.job_id and not valid_job_id(args.job_id):
+        print(f"invalid job id: {args.job_id!r}", file=sys.stderr)
+        return 1
     if args.job_id:
         st = read_status(t, args.job_id)
         if st is None:
@@ -140,7 +227,9 @@ def cmd_status(t: Transport, args) -> int:
             st.get("state") == "running" else 1
     # list recent runs
     if t.remote_os == "windows":
-        out = t.ssh(f"dir /b {t.root.replace('/', chr(92))}\\runs")
+        # runs 为空时 dir /b 返回非零，& exit /b 0 把空表当正常
+        out = t.ssh(f"dir /b {t.root.replace('/', chr(92))}\\runs "
+                    f"2>nul & exit /b 0")
     else:
         out = t.ssh(f"ls -1 ~/{t.root}/runs 2>/dev/null | tail -20")
     ids = [ln.strip() for ln in out.splitlines() if ln.strip()]
@@ -151,6 +240,9 @@ def cmd_status(t: Transport, args) -> int:
 
 
 def cmd_log(t: Transport, args) -> int:
+    if not valid_job_id(args.job_id):
+        print(f"invalid job id: {args.job_id!r}", file=sys.stderr)
+        return 1
     name = "stderr.log" if args.stderr else "stdout.log"
     text = t.fetch_text(f"runs/{args.job_id}/{name}")
     if text is None:
@@ -164,6 +256,9 @@ def cmd_log(t: Transport, args) -> int:
 
 
 def cmd_wait(t: Transport, args) -> int:
+    if not valid_job_id(args.job_id):
+        print(f"invalid job id: {args.job_id!r}", file=sys.stderr)
+        return 1
     deadline = time.time() + args.timeout if args.timeout else None
     last_state = None
     while True:
@@ -182,6 +277,9 @@ def cmd_wait(t: Transport, args) -> int:
 
 
 def cmd_cancel(t: Transport, args) -> int:
+    if not valid_job_id(args.job_id):
+        print(f"invalid job id: {args.job_id!r}", file=sys.stderr)
+        return 1
     with tempfile.TemporaryDirectory() as td:
         local = Path(td) / "cancel"
         local.write_bytes(b"")
@@ -190,12 +288,69 @@ def cmd_cancel(t: Transport, args) -> int:
     return 0
 
 
+WINDOWS_TASK = "AuraDSP-agentd"
+WINDOWS_LAUNCHER = (
+    "@echo off\r\n"
+    "rem AuraDSP agentd launcher (jobctl deploy --start, windows)\r\n"
+    'for /f "delims=" %%P in (\'where pythonw 2^>nul\') '
+    'do set "PYW=%%P"\r\n'
+    "if not defined PYW exit /b 1\r\n"
+    '"%PYW%" "%~dp0agentd.py" --root "%~dp0."\r\n'
+)
+
+
+def _deploy_start_windows(t: Transport) -> int:
+    """Windows 常驻：投递 launcher .cmd + 计划任务 ONLOGON 拉起
+    并立即运行一次。ssh 会话一断子进程树即被杀，agentd 必须脱离
+    ssh 会话（计划任务），不能 Start-Process 了事。"""
+    profile = t.ssh_raw("$env:USERPROFILE").strip()
+    if not re.match(r"^[A-Za-z]:\\[^\s\"]+$", profile):
+        print(f"deploy --start: unexpected USERPROFILE {profile!r}; "
+              "start manually via Task Scheduler: pythonw "
+              f"%USERPROFILE%\\{t.root}\\agentd.py "
+              f"--root %USERPROFILE%\\{t.root}", file=sys.stderr)
+        return 1
+    root_win = t.root.replace("/", chr(92))
+    with tempfile.TemporaryDirectory() as td:
+        local = Path(td) / "agentd-launch.cmd"
+        local.write_bytes(WINDOWS_LAUNCHER.encode("ascii"))
+        t.put(local, "agentd-launch.cmd")
+    before = (t.fetch_text("agentd.pid") or "").strip()
+    launcher = f"{profile}\\{root_win}\\agentd-launch.cmd"
+    t.ssh_raw(
+        f"schtasks /Create /TN {WINDOWS_TASK} /SC ONLOGON /F "
+        f'/TR "cmd /c {launcher}"; '
+        f"if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}; "
+        f"schtasks /Run /TN {WINDOWS_TASK}; exit $LASTEXITCODE")
+    pid = ""
+    for _ in range(20):
+        pid = (t.fetch_text("agentd.pid") or "").strip()
+        if pid:
+            break
+        time.sleep(0.5)
+    if not pid:
+        print("deploy --start: task created and run, but no pidfile "
+              "appeared; check agentd.log / agentd.out on target",
+              file=sys.stderr)
+        return 1
+    if before and before == pid:
+        print(f"agentd already running (pid {pid}); updated agentd.py "
+              "takes effect after a restart (kill the pid, then "
+              f"schtasks /Run /TN {WINDOWS_TASK})")
+    else:
+        print(f"agentd started via task {WINDOWS_TASK} (ONLOGON), "
+              f"pid {pid}")
+    return 0
+
+
 def cmd_deploy(t: Transport, args) -> int:
     # Fresh targets have no agentd root yet; scp cannot create it.
     if t.remote_os == "windows":
-        t.ssh(f"mkdir {t.root.replace('/', chr(92))} 2>nul & mkdir "
-               f"{t.root.replace('/', chr(92))}\\inbox 2>nul & mkdir "
-               f"{t.root.replace('/', chr(92))}\\runs 2>nul")
+        root_win = t.root.replace("/", chr(92))
+        # if not exist 守卫使重复 deploy 幂等（mkdir 已存在目录
+        # 返回非零）；cmd mkdir 默认连带创建中间目录。
+        t.ssh(f"if not exist {root_win}\\inbox mkdir {root_win}\\inbox"
+              f" & if not exist {root_win}\\runs mkdir {root_win}\\runs")
     else:
         t.ssh(f"mkdir -p ~/{t.root}/inbox ~/{t.root}/runs")
     src = Path(__file__).with_name("agentd.py")
@@ -203,11 +358,7 @@ def cmd_deploy(t: Transport, args) -> int:
     print(f"agentd.py -> {t.host}:~/{t.root}/agentd.py")
     if args.start:
         if t.remote_os == "windows":
-            print("Windows: start it once via Task Scheduler / "
-                  "Invoke-DevTask, e.g. pythonw "
-                  f"%USERPROFILE%\\{t.root}\\agentd.py "
-                  f"--root %USERPROFILE%\\{t.root}")
-            return 0
+            return _deploy_start_windows(t)
         out = t.ssh(
             f"mkdir -p ~/{t.root} && "
             f"(nohup python3 ~/{t.root}/agentd.py --root ~/{t.root} "
@@ -266,14 +417,22 @@ def main(argv: list[str]) -> int:
     p.add_argument("host")
     p.add_argument("--start", action="store_true")
 
+    # TLS-86：手工 -- 切分只对 submit 生效（job argv 在首个 -- 后）；
+    # 其它子命令的尾随参数交给 argparse 报错，不再被静默吞掉。
     job_cmd: list[str] = []
-    if "--" in argv:
+    ops = {"submit", "status", "log", "wait", "cancel", "deploy"}
+    op = next((a for a in argv if a in ops), None)
+    if op == "submit" and "--" in argv:
         idx = argv.index("--")
         job_cmd = argv[idx + 1:]
         argv = argv[:idx]
     args = ap.parse_args(argv)
     args.cmd = job_cmd
-    t = Transport(args.host, args.ssh_config, args.root, args.remote_os)
+    try:
+        t = Transport(args.host, args.ssh_config, args.root, args.remote_os)
+    except TransportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     handler = {
         "submit": cmd_submit, "status": cmd_status, "log": cmd_log,
         "wait": cmd_wait, "cancel": cmd_cancel, "deploy": cmd_deploy,

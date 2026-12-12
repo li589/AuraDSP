@@ -19,7 +19,7 @@ extension PluginManagerSlots on PluginManager {
     if (!force && isLoadCrashKnown(plugin)) {
       if (_lastBlockedByQuarantine == plugin) {
         _lastBlockedByQuarantine = null;
-        loadPlugin(plugin, slot: slot, force: true);
+        loadPlugin(plugin, slot: slot, force: true, skipProbe: skipProbe); // APP1-35
         return;
       }
       _lastBlockedByQuarantine = plugin;
@@ -40,6 +40,7 @@ extension PluginManagerSlots on PluginManager {
     // C3：乐观置忙（引擎回执 pluginSlotBusy 会再确认一次）。
     _slotBusy[s] = true;
     _slotBusyAction[s] = 'load';
+    armSlotBusyWatchdog(s); // APP1-17
     _notify();
     _commandSender?.call({
       'cmd': 'pluginSlotLoad',
@@ -65,6 +66,7 @@ extension PluginManagerSlots on PluginManager {
     if (unloadingMeta != null) _journalPluginUnloading(unloadingMeta);
     _slotBusy[s] = true;
     _slotBusyAction[s] = 'unload';
+    armSlotBusyWatchdog(s); // APP1-17
     // 卸载接管全部过渡（含其内部下发的一次 bypass:true），在途标记失效。
     _bypassPendingTimers.remove(s)?.cancel();
     _slotBypassPending.remove(s);
@@ -263,6 +265,8 @@ extension PluginManagerSlots on PluginManager {
     int group = -1,
   }) {
     final s = slot ?? _selectedSlot;
+    if (!isValidPluginGroup(group)) return; // APP1-34
+    if (group < 0 && _vbMultiBus) return; // APP1-34 VB 未选路
     final meta = getSlotPlugin(s);
     if (meta != null && !meta.hasEditor) {
       _lastNotice = '${meta.name}：纯算法效果器 (Headless)，无原生图形界面。';
@@ -297,6 +301,8 @@ extension PluginManagerSlots on PluginManager {
   /// 关闭插件原生 GUI 编辑器窗口（group 语义同 [showEditor]）。
   void closeEditor({int? slot, int group = -1}) {
     final s = slot ?? _selectedSlot;
+    if (!isValidPluginGroup(group)) return; // APP1-34
+    if (group < 0 && _vbMultiBus) return; // APP1-34 VB 未选路
     _commandSender?.call({
       'cmd': 'pluginSlotCloseEditor',
       'slot': s,
@@ -317,6 +323,7 @@ extension PluginManagerSlots on PluginManager {
       }
     } else if (action == 'close' && ok) {
       _slotEditorOpen[slot] = false;
+      journalEditorClosed(getSlotPlugin(slot)?.path); // APP1-11
       final r = _editorRoute[slot];
       _editorRoute[slot] = -1;
       // P2 自动记录：编辑器关闭即把当前调音落盘到激活 A/B 槽。

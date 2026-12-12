@@ -22,6 +22,14 @@ import sys
 import time
 from ctypes import wintypes
 
+# TLS-01: pin UTF-8 so Chinese status output cannot crash on
+# cp1252/GBK consoles.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 BLOCK_NAME = r'Local\AuraDSP_AsioDriverTelemetry'
 FILE_MAP_READ = 0x0004
 # v3 块内偏移（单位：u32 下标）——magic 0 / version 1 / running 3 /

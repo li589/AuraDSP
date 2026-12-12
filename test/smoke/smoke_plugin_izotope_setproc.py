@@ -30,8 +30,14 @@ import math
 import os
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL_PATH = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release", "auradsp_engine.dll")
+DLL_PATH = EA.resolve_engine_lib()
 assert os.path.exists(DLL_PATH), f"Engine DLL not found: {DLL_PATH}"
 
 # 进程内模式：iZotope wrapper 的失败与宿主进程形态无关（已由 izoprobe 对照排除），

@@ -7,7 +7,7 @@
 // 产物：build/tmp/ambient_{dark_music,dark_bass,light_music,dark_silent}.png
 //
 // 之所以放在 tool/probe/ 而不是 test/：`flutter test` 只扫 test/，本文件
-// 不会被门禁执行（与 tools/probe/* 的既有定位一致）。
+// 不会被门禁执行（与 tools/probes/* 的既有定位一致）。
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;

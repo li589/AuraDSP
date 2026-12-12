@@ -7,9 +7,12 @@
  * "ProbeVST3EditorChild"，填充品红色便于真机肉眼确认），removed()
  * 时销毁。宿主侧由 host_vst3_gui.cpp 以 XQueryTree 跨连接核验。
  */
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "x11_min.h"
 
@@ -25,19 +28,43 @@
 #include <steinberg/vst3/vst/IComponent.h>
 #include <steinberg/vst3/vst/IComponentHandler.h>
 #include <steinberg/vst3/vst/IEditController.h>
+#include <steinberg/vst3/vst/IParameterChanges.h>
+#include <steinberg/vst3/vst/IParamValueQueue.h>
 #include <steinberg/vst3/vst/ProcessData.h>
 #include <steinberg/vst3/vst/Speaker.h>
 
 namespace st = Steinberg;
 namespace vst = Steinberg::Vst;
 
+// X 错误处理（TST1-58）：默认 handler 遇 BadWindow 等直接 exit 宿主
+// 进程。探针装自己的 handler 只记录+打印，attached 后 XSync 同步
+// 暴露错误并回失败。x11_min.h 未声明这两函数，按稳定 ABI 自带声明。
+extern "C" {
+typedef int (*ProbeXErrorHandler)(Display*, void*);
+ProbeXErrorHandler XSetErrorHandler(ProbeXErrorHandler handler);
+int XSync(Display* dpy, int discard);
+}
+static std::atomic<bool> g_xError{false};
+static int probeXError(Display*, void*) {
+    g_xError.store(true);
+    std::fprintf(stderr, "[probe-vst3-gui] X error (ignored)\n");
+    return 0;
+}
+static void installXErrorHandler() {
+    static std::atomic<bool> installed{false};
+    if (!installed.exchange(true)) XSetErrorHandler(&probeXError);
+}
+
+// 与 probe_vst3.cpp 的 CID 必须不同（末四字节 VSTG vs VST3，TST1-58）：
+// 相同 CID 会让宿主去重时把无编辑器探针当成本探针（或反之）。
 static const st::TUID kProbeCid = {0x41, 0x75, 0x72, 0x61, 0x44, 0x53, 0x50, 0x50,
-                                   0x72, 0x6f, 0x62, 0x65, 0x56, 0x53, 0x54, 0x33};
+                                   0x72, 0x6f, 0x62, 0x65, 0x56, 0x53, 0x54, 0x47};
 static constexpr vst::ParamID kGainId = 100;
 static constexpr int kEditorW = 320;
 static constexpr int kEditorH = 200;
 
 static bool iidEq(const st::TUID a, const st::TUID b) {
+    if (!a || !b) return false;  // 空指针 memcmp 防护（TST1-58）
     return std::memcmp(a, b, sizeof(st::TUID)) == 0;
 }
 
@@ -80,9 +107,15 @@ public:
                    ? st::kResultTrue
                    : st::kResultFalse;
     }
+    ~ProbeView() { removed(); }  // 宿主未调 removed 就 release 也不泄漏
+
     st::tresult PLUGIN_API attached(void* parent, st::FIDString type) override {
-        if (!type || std::strcmp(type, st::kPlatformTypeX11EmbedWindowID) != 0)
+        if (!type || std::strcmp(type, st::kPlatformTypeX11EmbedWindowID) != 0 ||
+            !parent)
             return st::kInvalidArgument;
+        removed();  // 重入 attached 先销毁旧窗口/连接（TST1-58）
+        installXErrorHandler();
+        g_xError.store(false);
         m_dpy = XOpenDisplay(nullptr);
         if (!m_dpy) return st::kResultFalse;
         Window parentWin = reinterpret_cast<Window>(parent);
@@ -91,7 +124,11 @@ public:
         XStoreName(m_dpy, m_win, "ProbeVST3EditorChild");
         XSelectInput(m_dpy, m_win, ExposureMask | StructureNotifyMask);
         XMapWindow(m_dpy, m_win);
-        XFlush(m_dpy);
+        XSync(m_dpy, 0);
+        if (g_xError.load()) {
+            removed();
+            return st::kResultFalse;
+        }
         std::fprintf(stderr, "[probe-view] attached: child=%lu in parent=%lu\n",
                      static_cast<unsigned long>(m_win),
                      static_cast<unsigned long>(parentWin));
@@ -122,10 +159,15 @@ public:
         return st::kResultOk;
     }
     st::tresult PLUGIN_API onSize(st::ViewRect* newSize) override {
-        if (m_dpy && m_win && newSize) {
+        if (!newSize) return st::kInvalidArgument;
+        if (m_dpy && m_win) {
+            // 钳到 [1, 8192]：0/负尺寸 XResize 会报 BadValue。
+            auto clampDim = [](st::int32 v) {
+                return static_cast<unsigned>(v < 1 ? 1 : (v > 8192 ? 8192 : v));
+            };
             XResizeWindow(m_dpy, m_win,
-                          static_cast<unsigned>(newSize->right - newSize->left),
-                          static_cast<unsigned>(newSize->bottom - newSize->top));
+                          clampDim(newSize->right - newSize->left),
+                          clampDim(newSize->bottom - newSize->top));
             XFlush(m_dpy);
         }
         return st::kResultOk;
@@ -219,22 +261,79 @@ public:
     st::uint32 PLUGIN_API getLatencySamples() override { return 0; }
     st::tresult PLUGIN_API setupProcessing(vst::ProcessSetup&) override { return st::kResultOk; }
     st::tresult PLUGIN_API setProcessing(st::TBool) override { return st::kResultOk; }
-    st::tresult PLUGIN_API process(vst::ProcessData& data) override {
-        if (data.numOutputs >= 1 && data.outputs[0].channelBuffers32) {
-            vst::AudioBusBuffers& out = data.outputs[0];
-            vst::AudioBusBuffers* in =
-                (data.numInputs >= 1 && data.inputs[0].channelBuffers32) ? &data.inputs[0] : nullptr;
-            for (st::int32 c = 0; c < out.numChannels; ++c) {
-                float* dst = out.channelBuffers32[c];
-                const float* src = (in && c < in->numChannels) ? in->channelBuffers32[c] : nullptr;
-                if (!dst) continue;
-                if (src) {
-                    for (st::int32 i = 0; i < data.numSamples; ++i) dst[i] = src[i] * m_gain;
-                } else {
-                    std::memset(dst, 0, sizeof(float) * static_cast<size_t>(data.numSamples));
-                }
+
+    // inputParameterChanges 里的增益点（TST1-58）：按样本偏移排序返回，
+    // 并把末点值落到 m_gain（后续块与 getParamNormalized 同步）。
+    std::vector<std::pair<st::int32, float>> gainPoints(vst::ProcessData& data) {
+        std::vector<std::pair<st::int32, float>> points;
+        if (!data.inputParameterChanges) return points;
+        const st::int32 queues = data.inputParameterChanges->getParameterCount();
+        for (st::int32 i = 0; i < queues; ++i) {
+            vst::IParamValueQueue* queue =
+                data.inputParameterChanges->getParameterData(i);
+            if (!queue || queue->getParameterId() != kGainId) continue;
+            const st::int32 count = queue->getPointCount();
+            for (st::int32 j = 0; j < count; ++j) {
+                st::int32 offset = 0;
+                vst::ParamValue value = 0;
+                if (queue->getPoint(j, offset, value) == st::kResultOk)
+                    points.emplace_back(offset, static_cast<float>(value));
             }
         }
+        std::sort(points.begin(), points.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (!points.empty()) m_gain.store(points.back().second);
+        return points;
+    }
+
+    st::tresult PLUGIN_API process(vst::ProcessData& data) override {
+        // 负样本数/负总线数是宿主错误：旧实现 memset 巨值直接崩（TST1-58）。
+        if (data.numSamples < 0 || data.numInputs < 0 || data.numOutputs < 0)
+            return st::kInvalidArgument;
+        const float blockGain = m_gain.load();  // 点前样本的增益
+        const auto points = gainPoints(data);
+        if (data.numOutputs < 1) return st::kResultOk;
+        if (!data.outputs) return st::kInvalidArgument;
+        vst::AudioBusBuffers& out = data.outputs[0];
+        if (!out.channelBuffers32 || out.numChannels < 0) return st::kResultOk;
+        vst::AudioBusBuffers* in =
+            (data.numInputs >= 1 && data.inputs && data.inputs[0].channelBuffers32)
+                ? &data.inputs[0] : nullptr;
+        // 有增益点时逐样本取增益（点前用块首增益），否则整块标量。
+        std::vector<float> gains;
+        if (!points.empty() && data.numSamples > 0) {
+            gains.assign(static_cast<size_t>(data.numSamples), blockGain);
+            float current = points.front().first <= 0 ? points.front().second
+                                                      : blockGain;
+            size_t next = 0;
+            for (st::int32 i = 0; i < data.numSamples; ++i) {
+                while (next < points.size() && points[next].first <= i) {
+                    current = points[next].second;
+                    ++next;
+                }
+                gains[static_cast<size_t>(i)] = current;
+            }
+        }
+        const float g = blockGain;
+        for (st::int32 c = 0; c < out.numChannels; ++c) {
+            float* dst = out.channelBuffers32[c];
+            if (!dst) continue;
+            const float* src = (in && c < in->numChannels && in->numChannels >= 0)
+                                   ? in->channelBuffers32[c] : nullptr;
+            if (src) {
+                if (gains.empty()) {
+                    for (st::int32 i = 0; i < data.numSamples; ++i)
+                        dst[i] = src[i] * g;
+                } else {
+                    for (st::int32 i = 0; i < data.numSamples; ++i)
+                        dst[i] = src[i] * gains[static_cast<size_t>(i)];
+                }
+            } else {
+                std::memset(dst, 0,
+                            sizeof(float) * static_cast<size_t>(data.numSamples));
+            }
+        }
+        out.silenceFlags = in ? 0 : ~0ull;
         return st::kResultOk;
     }
     st::uint32 PLUGIN_API getTailSamples() override { return 0; }
@@ -265,7 +364,7 @@ public:
     }
     st::tresult PLUGIN_API getParamValueByString(vst::ParamID, st::char16*,
                                                  vst::ParamValue& value) override {
-        value = m_gain;
+        value = m_gain.load();
         return st::kResultOk;
     }
     vst::ParamValue PLUGIN_API normalizedParamToPlain(vst::ParamID, vst::ParamValue v) override {
@@ -275,11 +374,11 @@ public:
         return v;
     }
     vst::ParamValue PLUGIN_API getParamNormalized(vst::ParamID id) override {
-        return id == kGainId ? m_gain : 0.0;
+        return id == kGainId ? m_gain.load() : 0.0;
     }
     st::tresult PLUGIN_API setParamNormalized(vst::ParamID id, vst::ParamValue v) override {
         if (id != kGainId) return st::kInvalidArgument;
-        m_gain = static_cast<float>(v);
+        m_gain.store(static_cast<float>(v));
         return st::kResultOk;
     }
     st::IPlugView* PLUGIN_API createView(st::FIDString) override {
@@ -289,7 +388,7 @@ public:
 
 private:
     std::atomic<st::int32> m_ref{1};
-    float m_gain = 0.5f;
+    std::atomic<float> m_gain{0.5f};  // 控制/音频线程共享（TST1-58）
 };
 
 // ---------------------------------------------------------------- 工厂
@@ -312,9 +411,14 @@ public:
     }
     st::uint32 PLUGIN_API addRef() override { return static_cast<st::uint32>(++m_ref); }
     st::uint32 PLUGIN_API release() override {
-        st::uint32 n = static_cast<st::uint32>(--m_ref);
-        if (n == 0) delete this;
-        return n;
+        // 工厂是静态单例（见 GetPluginFactory）：永不 delete，引用计数
+        // 归零后复位到静态持有的一份，下次 GetPluginFactory 不悬垂。
+        st::int32 n = --m_ref;
+        if (n <= 0) {
+            m_ref.store(1);
+            return 0;
+        }
+        return static_cast<st::uint32>(n);
     }
     st::tresult PLUGIN_API getFactoryInfo(st::PFactoryInfo* info) override {
         if (!info) return st::kInvalidArgument;
@@ -337,7 +441,7 @@ public:
                                           void** obj) override {
         if (!obj) return st::kInvalidArgument;
         *obj = nullptr;
-        if (std::memcmp(cid, kProbeCid, sizeof(st::TUID)) != 0) return st::kInvalidArgument;
+        if (!cid || !_iid || std::memcmp(cid, kProbeCid, sizeof(st::TUID)) != 0) return st::kInvalidArgument;
         auto* comp = new ProbeComponent();
         const st::TUID& wanted = *reinterpret_cast<const st::TUID*>(_iid);
         st::tresult r = comp->queryInterface(wanted, obj);
@@ -376,7 +480,6 @@ private:
     std::atomic<st::int32> m_ref{1};
 };
 
-static st::IPluginFactory* g_factory = nullptr;
 
 extern "C" {
 
@@ -390,9 +493,11 @@ PROBE_EXPORT bool ModuleEntry(void*) { return true; }
 PROBE_EXPORT bool ModuleExit() { return true; }
 
 PROBE_EXPORT st::IPluginFactory* GetPluginFactory() {
-    if (!g_factory) g_factory = new ProbeFactory();
-    g_factory->addRef();
-    return g_factory;
+    // 静态单例（TST1-58）：旧实现堆工厂 release 到 0 后 delete this
+    // 却不清 g_factory，下次调用返回悬垂指针。
+    static ProbeFactory factory;
+    factory.addRef();
+    return &factory;
 }
 
 }  // extern "C"

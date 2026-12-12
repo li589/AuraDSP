@@ -28,9 +28,14 @@ import random
 import re
 import sys
 
+# --- engine_artifact：引擎产物路径的唯一解析入口（P2，2026-12-12）---
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                   "auradsp_engine.dll")
+DLL = EA.resolve_engine_lib()
 SRC = os.path.join(ROOT, "engine", "engine_internal.h")
 
 FS = 48000.0
@@ -67,18 +72,18 @@ def load_band_edges():
 
 
 # --- VizFrame 单一来源（§7-1 ABI 镜像门禁）---
-# ctypes 镜像只在 tools/bin/viz_frame.py 定义一次，这里不再手抄。
+# ctypes 镜像只在 tools/lib/viz_frame.py 定义一次，这里不再手抄。
 # 手抄件的危险：头文件 sizeof 改了却漏改某个脚本 → 脚本按旧尺寸申请缓冲、
 # 引擎按新尺寸写 → 静默堆越界（审查 A1/A2/A3 三处即此）。viz_frame 导入时
 # 自带 sizeof / ABI 版本哨兵，出错就地抛 AssertionError。
 _VIZ_ROOT = os.path.dirname(os.path.abspath(__file__))
-while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'bin', 'viz_frame.py')):
+while not os.path.isfile(os.path.join(_VIZ_ROOT, 'tools', 'lib', 'viz_frame.py')):
     _VIZ_PARENT = os.path.dirname(_VIZ_ROOT)
     if _VIZ_PARENT == _VIZ_ROOT:
-        raise ImportError('未找到 tools/bin/viz_frame.py（VizFrame 的唯一定义处）')
+        raise ImportError('未找到 tools/lib/viz_frame.py（VizFrame 的唯一定义处）')
     _VIZ_ROOT = _VIZ_PARENT
-if os.path.join(_VIZ_ROOT, 'tools', 'bin') not in sys.path:
-    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'bin'))
+if os.path.join(_VIZ_ROOT, 'tools', 'lib') not in sys.path:
+    sys.path.insert(0, os.path.join(_VIZ_ROOT, 'tools', 'lib'))
 from viz_frame import VizFrame  # noqa: E402
 
 
@@ -180,12 +185,16 @@ def main() -> int:
     print("band   centerHz   in(dBFS)  out(dBFS)   H(dB)   resid")
     worst = 0.0
     worst_band = -1
+    participated = 0
+    skipped = []
     for b in range(BAND_LO, BAND_HI):
         hz = math.sqrt(edges[b] * edges[b + 1])
         vin = acc_in[b] / frames
         vout = acc_out[b] / frames
         if vin <= 0.002 or vout <= 0.002:
-            continue                      # 该带无有效信号，不参与判定
+            skipped.append(b)             # 该带无有效信号，不参与判定
+            continue
+        participated += 1
         d_in, d_out = to_db(vin), to_db(vout)
         hq = resp_db_at(hz)
         resid = d_out - (d_in + hq)
@@ -200,6 +209,18 @@ def main() -> int:
     if peak_in <= 0.05:
         print("[FAIL] eq_in_spectrum 全线接近 0（peak=%.4f）：EQ 输入 tap 没生效"
               % peak_in)
+        return 1
+    # TST1-30: out tap 全零时每 band 都被跳过、worst 初值 0 会假绿。
+    # 白噪声下 19 个判定 band 应全部参与（实测 19/19），下限留 2 个余量；
+    # peak_out 与 peak_in 同口径断言。
+    if peak_out <= 0.05:
+        print("[FAIL] spectrum（整链输出）全线接近 0（peak=%.4f）：out tap 断线"
+              % peak_out)
+        return 1
+    if participated < (BAND_HI - BAND_LO) - 2:
+        print("[FAIL] 只有 %d/%d 个 band 参与判定（跳过 %s）："
+              "信号太弱或 tap 断线，worst 无意义"
+              % (participated, BAND_HI - BAND_LO, skipped))
         return 1
 
     # --- 断言 2：合成公式成立 ---

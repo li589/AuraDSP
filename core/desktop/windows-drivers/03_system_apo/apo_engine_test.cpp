@@ -576,6 +576,10 @@ int RunApoEngineSuite(bool trustedFixture) {
     Sleep(700);
 
     // telemetry：座位应已被本进程（宿主进程）的 APO 实例抢到。
+    // WIN-07：生产 APO 已把 telemetry 对 IU 收紧为只读（GR），App 侧
+    // 只读回传即可。旧测试用 ALL_ACCESS 打开在收紧后失败（返回 null，
+    // 连带后续所有 tele-> 断言读不到值）。改为 READ；需要写注入的
+    // 受控副本走 TrustedTest DLL 的宽口径块（见下方 trustedFixture 段）。
     HANDLE hTele = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, AuraApoTelemetryName());
     check("telemetry mapping exists", hTele != nullptr);
     const ApoTelemetryBlock* tele = nullptr;
