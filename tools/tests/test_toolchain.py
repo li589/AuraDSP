@@ -110,6 +110,53 @@ class Merge(unittest.TestCase):
         self.assertEqual(out["search_dirs"], ["b"], "列表应整体替换而非拼接")
 
 
+class BuildChainExport(unittest.TestCase):
+    """`--export` 是 build 脚本取工具路径的唯一接缝。
+
+    它的输出会被 build_engine.sh 等 `eval`，格式错一处整条构建就断。
+    这里的断言钉住：关键变量存在、格式可被 shell 解析、配置错误可见。
+    """
+
+    def setUp(self):
+        self._saved = tc._cache
+
+    def tearDown(self):
+        tc._cache = self._saved
+
+    def test_exports_key_tools(self):
+        text = tc.export_shell()
+        for var in ("CMAKE=", "FLUTTER=", "PYTHON=", "NINJA=", "GIT="):
+            self.assertIn(var, text, f"--export 缺少 {var}")
+
+    def test_every_line_is_shell_safe(self):
+        """每行必须是注释、KEY="value"、export 或 unset——不能有裸文字。"""
+        import re
+        for line in tc.export_shell().splitlines():
+            if not line.strip():
+                continue
+            ok = bool(re.match(
+                r'^(#|[A-Z0-9_]+="[^"]*"|export [A-Z0-9_]+="[^"]*"'
+                r'|unset [A-Z0-9_]+)', line))
+            self.assertTrue(ok, f"无法被 shell 安全解析的行: {line!r}")
+
+    def test_broken_path_is_reported(self):
+        """登记成绝对路径但文件不存在 → 必须导出 BROKEN 计数。
+
+        这是 A/B 对照暴露的坑：配置写错却静默回落到系统 PATH 里的同名
+        工具，错误永远不暴露。
+        """
+        tc._pin_cache({"tools": {"ghost": {
+            "path": r"C:\nonexistent\ghost.exe"}}})
+        text = tc.export_shell()
+        self.assertIn('TOOLCHAIN_BROKEN_COUNT="1"', text)
+        self.assertIn('TOOLCHAIN_BROKEN_LIST="ghost"', text)
+
+    def test_healthy_config_has_no_broken_marker(self):
+        tc._pin_cache({"tools": {"python": {"path": "python"}}})
+        text = tc.export_shell()
+        self.assertNotIn("TOOLCHAIN_BROKEN_COUNT", text)
+
+
 class ProjectMRoot(unittest.TestCase):
     """run._projectm_root 的可用性判据（toolchain → CMake 的接缝）。
 

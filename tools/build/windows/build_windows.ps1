@@ -33,10 +33,19 @@ param(
     # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
     # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
     [switch]$SkipTestTargets = $false,
-    [switch]$Force = $true
+    # switch 带默认值 $true 在 PowerShell 里会**让脚本无法被调用**
+    # （报「多次指定了参数 'Force'」）。此处保留 switch 无默认值，
+    # 函数体里按「未显式传入则视为开启」处理原意。
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
+
+# 保持原意：默认自动终止占用 DLL 的应用（原 [switch]$Force = $true 想表达的）。
+# switch 不能带默认值，故在函数体里显式赋值。
+if (-not $PSBoundParameters.ContainsKey('Force')) {
+    $Force = $true
+}
 
 # TLS-111: Debug must not produce a same-named release zip with
 # mixed-config payloads (Debug app + Release bridges).
@@ -72,6 +81,98 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 #   多出 "tools\tools\..." 一层，cmake 配置直接 exit=2。）
 $ProjectRoot = (Resolve-Path "$ScriptDir\..\..\..").Path
 Set-Location $ProjectRoot
+
+# --- toolchain.json 统一工具链（2026-12-12）---
+# 本脚本内部一律用裸命令名（flutter / python / cmake …）交给 Invoke-Clean，
+# 因此这里把 toolchain 解析出的路径**所在目录**并入 PATH，而不是逐个替换
+# 调用点。这样：
+#   * 配置里登记的工具优先于系统 PATH 里的同名工具；
+#   * 新增调用点无需再改（Invoke-Clean 照常按名字找）；
+#   * 换机器只改 toolchain.local.json。
+$ToolchainPs1 = Join-Path $ProjectRoot "tools\build\toolchain.ps1"
+if (Test-Path -LiteralPath $ToolchainPs1) {
+    . $ToolchainPs1
+    $tcEnv = Export-ToolchainEnv
+    $broken = $tcEnv['__broken__']
+    if ($broken -and $broken.Count -gt 0) {
+        # 配置里有不可执行路径：这是**配置错误**，不能静默用系统 PATH 顶上。
+        # A/B 对照实测过：把 flutter 改错后构建仍成功（系统 PATH 里有同名工具），
+        # 配置错误因此永远不暴露。这里明确中止，让人去改 toolchain.local.json。
+        Write-Host ""
+        Write-Host "  [toolchain] 以下工具登记了路径但不可执行：" -ForegroundColor Red
+        foreach ($name in $broken.Keys) {
+            Write-Host ("    {0,-12} {1}" -f $name, $broken[$name]) -ForegroundColor Red
+        }
+        Write-Host "  修正 toolchain.local.json 后重试。" -ForegroundColor Red
+        Write-Host "  （构建不会回退到系统 PATH 里的同名工具——那会让配置错误隐形）" -ForegroundColor DarkGray
+        throw "工具链配置错误：$($broken.Count) 个工具的登记路径不存在"
+    }
+    # 把 toolchain 登记的工具目录前置到 PATH，但有两条纪律：
+    #
+    # 1. **不能遮蔽关键解释器**。实测踩过：gcc/g++ 登记在
+    #    msys64\ucrt64\bin，该目录里也有 python.exe（msys 自带版，缺本项目
+    #    需要的环境），整体前置后构建脚本里的 `python` 被劫持成它，
+    #    Invoke-Clean 调 sanitizer 直接 9009，cmake 配置全灭。
+    #    因此只前置「配置里真正登记了可执行文件」的目录，且若该目录里
+    #    同时含 python.exe/git.exe 而我们登记的那几个工具不在此目录，就跳过。
+    #
+    # 2. 被跳过的目录不丢功能：对应工具仍可用 $env:GCC / $env:GPP 等
+    #    绝对路径直接调用。
+    $criticalNames = @('python.exe', 'python3.exe', 'git.exe')
+    $registeredIn = @{}     # 目录 -> 该目录下登记的工具 exe 名（小写）
+    foreach ($k in $tcEnv.Keys) {
+        if ($k -eq '__broken__') { continue }
+        $v = $tcEnv[$k]
+        if ($v -and (Test-Path -LiteralPath $v -PathType Leaf)) {
+            $d = Split-Path -Parent $v
+            if (-not $registeredIn.ContainsKey($d)) { $registeredIn[$d] = @() }
+            $registeredIn[$d] += (Split-Path -Leaf $v).ToLower()
+        }
+    }
+    # python / python3 是同一解释器的两个入口：登记了其中任一个，就视为
+    # 本目录是「我们要的 Python」，允许前置（否则会把真正的 Python 目录
+    # 也一并跳过，导致 python 只剩系统 PATH 里的偶然版本）。
+    $pythonEntries = @('python.exe', 'python3.exe')
+
+    $safeDirs = @()
+    $dropped = @()
+    foreach ($d in $registeredIn.Keys) {
+        $shadow = $null
+        foreach ($crit in $criticalNames) {
+            if (-not (Test-Path -LiteralPath (Join-Path $d $crit) -PathType Leaf)) {
+                continue
+            }
+            # 该目录里「登记过的」同名工具
+            $declared = $registeredIn[$d]
+            $covered = $false
+            if ($crit -in $pythonEntries) {
+                $covered = ($declared | Where-Object { $_ -in $pythonEntries }).Count -gt 0
+            }
+            else {
+                $covered = $declared -contains $crit.ToLower()
+            }
+            if (-not $covered) { $shadow = $crit; break }
+        }
+        if ($shadow) { $dropped += "$d（含未登记的 $shadow）" }
+        else { $safeDirs += $d }
+    }
+
+    if ($safeDirs.Count -gt 0) {
+        $env:PATH = ($safeDirs -join ";") + ";" + $env:PATH
+        Write-Host "  [toolchain] 已前置 $($safeDirs.Count) 个工具目录到 PATH" -ForegroundColor DarkGray
+    }
+    foreach ($dd in $dropped) {
+        Write-Host "  [toolchain] 跳过前置 $dd —— 会遮蔽同名关键工具" -ForegroundColor DarkGray
+    }
+    if ($env:AURADSP_PROJECTM_ROOT) {
+        Write-Host "  [toolchain] projectM = $env:AURADSP_PROJECTM_ROOT" -ForegroundColor DarkGray
+    } else {
+        Write-Host "  [toolchain] projectM 未登记或不可用 —— 视效桥将不参与构建" -ForegroundColor DarkYellow
+    }
+}
+else {
+    Write-Warning "未找到 $ToolchainPs1，工具路径按系统 PATH 解析"
+}
 
 # 本次构建起点：用于判定产物是不是"这次编出来的"。
 # 编译失败时 cmake 会留下旧产物，只看文件存在就会误报就绪（见下方 freshness 校验）。
@@ -339,7 +440,7 @@ Send-UiStep "[2/6] 编译 C++ 核心引擎..."
     # 注意：不能再写 test\ 根——smoke_layout_contract 会判红（实测踩中）。
     $BinDir = Join-Path $ProjectRoot "test\binaries\windows"
     $null = New-Item -ItemType Directory -Force -Path $BinDir
-    Copy-Item -LiteralPath $EngineDll -Destination (Join-Path $BinDir "auradsp_engine.dll") -Force -Force
+    Copy-Item -LiteralPath $EngineDll -Destination (Join-Path $BinDir "auradsp_engine.dll") -Force
 
     if ($ApoEngine) {
         $ApoEngineDll = Join-Path $EngineOutDir "$BuildType\auradsp_engine_apo.dll"
