@@ -106,6 +106,32 @@ AuraControlDevice_OnFormatChange(
     _In_ ULONG ValidBitsPerSample
     );
 
+//
+// WIN-21（2026-12-13）：捕获 pin 只发布环的规范格式（48000/2ch/float32），
+// 建流时由这里校验并登记；读端按"环几何 → 捕获几何"换算，环本身始终按
+// 渲染端点的速率推进，不再让捕获端点时钟拖着环走。
+//
+NTSTATUS
+AuraControlDevice_SetCaptureFormat(
+    _In_ ULONG SampleRate,
+    _In_ ULONG Channels,
+    _In_ ULONG BitsPerSample,
+    _In_ ULONG FormatKind,
+    _In_ ULONG ValidBitsPerSample
+    );
+
+//
+// 只读快照：共享头/桥/捕获换算共用的渲染环几何真值。
+//
+VOID
+AuraControlDevice_GetRingGeometry(
+    _Out_opt_ ULONG * SampleRate,
+    _Out_opt_ ULONG * Channels,
+    _Out_opt_ ULONG * BitsPerSample,
+    _Out_opt_ ULONG * FormatKind,
+    _Out_opt_ ULONG * ValidBitsPerSample
+    );
+
 VOID
 AuraControlDevice_WriteRenderSamples(
     _In_reads_bytes_(ByteCount) const BYTE * Buffer,

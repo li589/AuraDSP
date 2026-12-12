@@ -148,7 +148,36 @@ CMiniportWaveRTStream::Init(
 
         ULONG fmtKind, validBits;
         AuraExtractFormatKind(wfx, &fmtKind, &validBits);
-        AuraControlDevice_OnFormatChange(Capture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+
+        //
+        // WIN-21 (2026-12-13): a capture stream only ever carries the single
+        // format published by the capture pin (48 kHz / 2 ch / float32), which
+        // is also the canonical ring geometry.  DataRangeIntersection already
+        // rejects deviating proposals; land the format through the validating
+        // entry point as well so a stack that bypasses range negotiation
+        // fails closed instead of silently feeding an untested geometry to the
+        // read path.  Render keeps publishing its negotiated geometry.
+        //
+        if (Capture)
+        {
+            NTSTATUS captureStatus = AuraControlDevice_SetCaptureFormat(
+                wfx->nSamplesPerSec,
+                wfx->nChannels,
+                wfx->wBitsPerSample,
+                fmtKind,
+                validBits);
+            if (!NT_SUCCESS(captureStatus))
+            {
+                AURA_TRACE("capture stream rejected: %u Hz %u ch %u bit kind=%u -> 0x%08X",
+                           wfx->nSamplesPerSec, wfx->nChannels,
+                           wfx->wBitsPerSample, fmtKind, captureStatus);
+                return captureStatus;
+            }
+        }
+        else
+        {
+            AuraControlDevice_OnFormatChange(Capture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+        }
     }
 
     m_pMiniport   = Miniport;
@@ -208,9 +237,6 @@ CMiniportWaveRTStream::SetFormat(
             return STATUS_INVALID_PARAMETER;
         }
 
-        m_ulBlockAlign      = wfx->nBlockAlign;
-        m_ulBytesPerSecond  = wfx->nAvgBytesPerSec;
-
         // 白噪声专项 S3（2026-11-12）：换格式不重置时钟偏移——
         // 偏移的绝对相位无意义（桥按 WO/TW 锚相对读取、引擎按
         // 上报位置重同步），毒性只来自非帧倍数的丢弃/重复；此后
@@ -220,7 +246,36 @@ CMiniportWaveRTStream::SetFormat(
 
         ULONG fmtKind, validBits;
         AuraExtractFormatKind(wfx, &fmtKind, &validBits);
-        AuraControlDevice_OnFormatChange(m_bCapture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+
+        //
+        // WIN-21 (2026-12-13): same split as Init().  A capture stream must keep
+        // the single published format; a mismatching in-place renegotiation is
+        // refused (fail closed) rather than letting the read path convert from
+        // an unadvertised capacity.  Render publishes the new ring geometry.
+        //
+        if (m_bCapture)
+        {
+            NTSTATUS captureStatus = AuraControlDevice_SetCaptureFormat(
+                wfx->nSamplesPerSec,
+                wfx->nChannels,
+                wfx->wBitsPerSample,
+                fmtKind,
+                validBits);
+            if (!NT_SUCCESS(captureStatus))
+            {
+                AURA_TRACE("capture SetFormat rejected: %u Hz %u ch %u bit kind=%u -> 0x%08X",
+                           wfx->nSamplesPerSec, wfx->nChannels,
+                           wfx->wBitsPerSample, fmtKind, captureStatus);
+                return captureStatus;
+            }
+        }
+        else
+        {
+            AuraControlDevice_OnFormatChange(m_bCapture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+        }
+
+        m_ulBlockAlign      = wfx->nBlockAlign;
+        m_ulBytesPerSecond  = wfx->nAvgBytesPerSec;
     }
 
     return STATUS_SUCCESS;

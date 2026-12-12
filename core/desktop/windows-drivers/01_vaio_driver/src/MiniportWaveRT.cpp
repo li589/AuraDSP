@@ -205,10 +205,12 @@ CMiniportWaveRT::DataRangeIntersection(
     ULONG reqSampleRate = 0;
     DWORD reqChannelMask = 0;
     BOOLEAN isExtensible = FALSE;
+    BOOLEAN isConcrete = FALSE;   // WIN-21: client supplied a full WAVEFORMATEX, not a range probe
 
     if (ClientDataRange->FormatSize >= sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE))
     {
         PKSDATAFORMAT_WAVEFORMATEXTENSIBLE clientWfe = (PKSDATAFORMAT_WAVEFORMATEXTENSIBLE)ClientDataRange;
+        isConcrete = TRUE;
         reqChannels = clientWfe->WaveFormatExt.Format.nChannels;
         reqBits = clientWfe->WaveFormatExt.Format.wBitsPerSample;
         // 格式升级一期：有效位深单独保留——24-in-32 的容器位深是 32、
@@ -242,6 +244,7 @@ CMiniportWaveRT::DataRangeIntersection(
     else if (ClientDataRange->FormatSize == sizeof(KSDATAFORMAT_WAVEFORMATEX))
     {
         PKSDATAFORMAT_WAVEFORMATEX clientWfx = (PKSDATAFORMAT_WAVEFORMATEX)ClientDataRange;
+        isConcrete = TRUE;
         reqChannels = clientWfx->WaveFormatEx.nChannels;
         reqBits = clientWfx->WaveFormatEx.wBitsPerSample;
         reqValidBits = reqBits;   // 非扩展格式没有填充位概念
@@ -293,6 +296,32 @@ CMiniportWaveRT::DataRangeIntersection(
     else
     {
         RETURN_STATUS(STATUS_NO_MATCH);
+    }
+
+    //
+    // WIN-21 (2026-12-13): the capture pin publishes exactly one format
+    // (48000 Hz / 2 ch / 32-bit IEEE float, see AuraWaveCaptureDataRangesStream)
+    // because that is the canonical ring geometry.  A concrete proposal that
+    // deviates is rejected outright with STATUS_NO_MATCH - we never rewrite a
+    // different proposal back to the client (the old behaviour let Windows pin
+    // capture at 44.1 kHz while the ring ran at 48 kHz, which detuned the
+    // microphone and overflowed the ring).  Range probes are left to the
+    // generic intersection below, which can only resolve to the same format
+    // because the published range is a single point.
+    //
+    if (PinId == KSPIN_WAVE_CAPTURE_SINK && isConcrete)
+    {
+        if (reqSampleRate != AURA_DEFAULT_SAMPLE_RATE ||
+            reqChannels   != AURA_DEFAULT_CHANNELS ||
+            reqBits       != AURA_DEFAULT_BITS_PER_SAMPLE ||
+            reqValidBits  != AURA_DEFAULT_BITS_PER_SAMPLE ||
+            (!IsEqualGUIDAligned(clientSubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) &&
+             !IsEqualGUIDAligned(clientSubFormat, KSDATAFORMAT_SUBTYPE_WILDCARD)))
+        {
+            RETURN_STATUS(STATUS_NO_MATCH);
+        }
+        /* Wildcard subformat resolves to the only published one. */
+        clientSubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
     }
 
     if (IS_VALID_WAVEFORMATEX_GUID(&clientSubFormat))

@@ -10,7 +10,10 @@
 // Build (VS2017+ x64, from this directory):
 //   cl /utf-8 /EHsc /O2 vaio_fmt_probe.cpp /link ole32.lib uuid.lib
 //
-// Usage: vaio_fmt_probe [endpoint-name-substring]   (default: AuraVAIO)
+// Usage: vaio_fmt_probe [endpoint-name-substring] [render|capture]
+//   (default: AuraVAIO / render; WIN-21 adds the capture direction so the
+//   locked 48000/2ch/float32 capture pin can be verified together with the
+//   rejections around it)
 // Output: one ASCII line per case:
 //   CASE <tag> ch=<n> rate=<r> cont=<c> valid=<v> type=<pcm|float>
 //        excl=0x........ shared=0x........
@@ -21,6 +24,7 @@
 #include <functiondiscoverykeys_devpkey.h>
 #include <ks.h>
 #include <ksmedia.h>
+#include <cctype>
 #include <cstdio>
 #include <string>
 
@@ -56,6 +60,18 @@ int main(int argc, char** argv) {
         std::string a = argv[1];
         needle.assign(a.begin(), a.end());
     }
+    // WIN-21: optional trailing direction, default render (old call sites).
+    BOOL capture = FALSE;
+    if (argc >= 3) {
+        std::string dir = argv[2];
+        for (auto& ch : dir) ch = (char)tolower((unsigned char)ch);
+        if (dir == "capture") capture = TRUE;
+        else if (dir != "render") {
+            printf("direction must be render or capture\n");
+            return 1;
+        }
+    }
+    const EDataFlow flow = capture ? eCapture : eRender;
     CoInitialize(nullptr);
     IMMDeviceEnumerator* en = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -64,7 +80,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     IMMDeviceCollection* col = nullptr;
-    en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col);
+    en->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &col);
     IMMDevice* dev = nullptr;
     UINT n = 0;
     col->GetCount(&n);
@@ -95,18 +111,30 @@ int main(int argc, char** argv) {
         printf("activate failed\n");
         return 3;
     }
-    TestOne(client, "ctl_f32_2",   2, 48000, 32, 32, true,  KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "ctl_pcm16_2", 2, 48000, 16, 16, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "in32_2_48",   2, 48000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "in32_2_96",   2, 96000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "in32_2_192",  2, 192000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "int32_2_48",  2, 48000, 32, 32, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "p20_2_48",    2, 48000, 32, 20, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "p24_2_44",    2, 44100, 24, 24, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "p24_2_48",    2, 48000, 24, 24, false, KSAUDIO_SPEAKER_STEREO);
-    TestOne(client, "in32_6_48",   6, 48000, 32, 24, false, KSAUDIO_SPEAKER_5POINT1_SURROUND);
-    TestOne(client, "p24_6_48",    6, 48000, 24, 24, false, KSAUDIO_SPEAKER_5POINT1_SURROUND);
-    TestOne(client, "in32_8_48",   8, 48000, 32, 24, false, KSAUDIO_SPEAKER_7POINT1_SURROUND);
+    if (capture) {
+        // WIN-21: exactly one advertised format, everything else must be
+        // rejected by the capture pin (IsFormatSupported returns not-supported).
+        TestOne(client, "cap_f32_2_48", 2, 48000, 32, 32, true,  KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "cap_f32_2_44", 2, 44100, 32, 32, true,  KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "cap_f32_2_96", 2, 96000, 32, 32, true,  KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "cap_pcm16_2_48", 2, 48000, 16, 16, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "cap_in32_2_48", 2, 48000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "cap_f32_1_48", 1, 48000, 32, 32, true,  KSAUDIO_SPEAKER_MONO);
+        TestOne(client, "cap_f32_6_48", 6, 48000, 32, 32, true,  KSAUDIO_SPEAKER_5POINT1_SURROUND);
+    } else {
+        TestOne(client, "ctl_f32_2",   2, 48000, 32, 32, true,  KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "ctl_pcm16_2", 2, 48000, 16, 16, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "in32_2_48",   2, 48000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "in32_2_96",   2, 96000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "in32_2_192",  2, 192000, 32, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "int32_2_48",  2, 48000, 32, 32, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "p20_2_48",    2, 48000, 32, 20, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "p24_2_44",    2, 44100, 24, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "p24_2_48",    2, 48000, 24, 24, false, KSAUDIO_SPEAKER_STEREO);
+        TestOne(client, "in32_6_48",   6, 48000, 32, 24, false, KSAUDIO_SPEAKER_5POINT1_SURROUND);
+        TestOne(client, "p24_6_48",    6, 48000, 24, 24, false, KSAUDIO_SPEAKER_5POINT1_SURROUND);
+        TestOne(client, "in32_8_48",   8, 48000, 32, 24, false, KSAUDIO_SPEAKER_7POINT1_SURROUND);
+    }
     client->Release();
     dev->Release();
     col->Release();

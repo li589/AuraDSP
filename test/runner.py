@@ -200,6 +200,10 @@ PLATFORM_ANY = {
     # （无宿主编译器时 SKIP）。
     "smoke_vaio_clock_grid.py",
     "smoke_vaio_formats.py",
+    # WIN-21 捕获格式锁与读端换算门（2026-12-13）：捕获 pin 只发布
+    # 48k/2ch/float32、交集严格拒绝偏离提案、读端按环几何线性插值；
+    # 宿主编译真实 AuraCaptureConvert.h 实跑音高/声道/位深断言。
+    "smoke_vaio_capture_lock.py",
     # win_env_sanitize 环境块截断门（2026-11-11）：合成缓冲实测
     # parse_block 在双 NUL 终止符处截断（幻影条目不得入净化结果），
     # 纯 Python，两平台可跑。
@@ -913,6 +917,7 @@ smoke_files = [
 "smoke_round6_vaio_unmap.py",
 "smoke_vaio_clock_grid.py",
 "smoke_vaio_formats.py",
+"smoke_vaio_capture_lock.py",
 "smoke_win_env_sanitize.py",
 "smoke_ps1_bom.py",
 "smoke_round7_vaio_fmt.py",

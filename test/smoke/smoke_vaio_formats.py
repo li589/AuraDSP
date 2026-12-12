@@ -306,8 +306,19 @@ def main():
     ok = True
 
     tables = read(os.path.join(DRV, 'AuraVaoTables.h'))
-    ok &= check(tables.count('sizeof(KSDATARANGE_AUDIO),') == 16,
-                '引脚表：streaming 范围共 16 条（8 旧 + 8 新）')
+    ok &= check(tables.count('sizeof(KSDATARANGE_AUDIO),') == 17,
+                '引脚表：streaming 范围共 17 条（渲染 16 条 + 捕获固定 1 条）')
+    # WIN-21：捕获 pin 只发布 48000/2ch/float32 一条固定范围；渲染的
+    # 16 条宽范围表仍由上面的精确序列断言守住。
+    cap_at = tables.find('KSDATARANGE_AUDIO AuraWaveCaptureDataRangesStream[]')
+    cap_ptrs = tables.find('AuraWaveCaptureDataRangePointersStream[]')
+    cap_tbl = tables[cap_at:cap_ptrs] if cap_at >= 0 and cap_ptrs > cap_at else ''
+    ok &= check(cap_tbl.count('sizeof(KSDATARANGE_AUDIO),') == 1 and
+                cap_tbl.count('AURA_DEFAULT_SAMPLE_RATE') == 2,
+                '捕获表：单条范围、采样率上下限同为 AURA_DEFAULT_SAMPLE_RATE')
+    ok &= check(tables.count(
+                'SIZEOF_ARRAY(AuraWaveCaptureDataRangePointersStream)') == 1,
+                '捕获 pin：DataRange 指针表指向唯一固定范围')
     # 去注释后逐条解析 (子类型, 位深下限, 位深上限) 精确序列：
     # 每声道数 float32/PCM16 各一（旧）+ PCM24 紧密/PCM32 容器
     # 各一（新）。旧计数 '32-bit PCM container' 只命中注释，
