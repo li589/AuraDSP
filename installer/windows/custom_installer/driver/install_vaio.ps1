@@ -177,6 +177,217 @@ function Test-DriverFiles {
     return $true
 }
 
+#=============================================================================
+# 捕获端点格式校正（WIN-21，2026-12-13）
+#=============================================================================
+#
+# 捕获 pin 只发布 48000/2ch/float32（AuraVaoTables.h 的
+# AuraWaveCaptureDataRangesStream）。Windows 把端点「设备格式」持久化在
+# 注册表里；旧驱动时代协商出的 44.1k 在换驱动后仍会保留，导致捕获端点
+# 建不出流。安装末尾用与声音设置「高级」页相同的 IPolicyConfig::
+# SetDeviceFormat 校正回规范格式，并回读确认。
+#
+# 用 Add-Type 内联 C# 调 COM，不新增二进制：vaio_set_format.exe 是开发
+# 工具、按约定不进发行包。
+$AuraCaptureFormatCs = @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class AuraCaptureFormat
+{
+    [ComImport]
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr fmt);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.Bool)] bool isDefault, out IntPtr fmt);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
+    }
+
+    private static void U16(byte[] b, int off, int v)
+    {
+        b[off] = (byte)v;
+        b[off + 1] = (byte)(v >> 8);
+    }
+
+    private static void U32(byte[] b, int off, int v)
+    {
+        b[off] = (byte)v;
+        b[off + 1] = (byte)(v >> 8);
+        b[off + 2] = (byte)(v >> 16);
+        b[off + 3] = (byte)(v >> 24);
+    }
+
+    private static IPolicyConfig Create()
+    {
+        Type t = Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"));
+        return (IPolicyConfig)Activator.CreateInstance(t);
+    }
+
+    // WAVEFORMATEXTENSIBLE: 48000 Hz / 2 ch / 32-bit IEEE float / 32 valid
+    private static byte[] Canonical()
+    {
+        byte[] b = new byte[40];
+        U16(b, 0, 0xFFFE);
+        U16(b, 2, 2);
+        U32(b, 4, 48000);
+        U32(b, 8, 48000 * 8);
+        U16(b, 12, 8);
+        U16(b, 14, 32);
+        U16(b, 16, 22);
+        U16(b, 18, 32);
+        U32(b, 20, 3);
+        b[24] = 0x03;
+        b[30] = 0x10;
+        b[32] = 0x80;
+        b[33] = 0x00;
+        b[34] = 0x00;
+        b[35] = 0xAA;
+        b[36] = 0x00;
+        b[37] = 0x38;
+        b[38] = 0x9B;
+        b[39] = 0x71;
+        return b;
+    }
+
+    public static string Describe(byte[] b)
+    {
+        if (b == null || b.Length < 18) return "unreadable";
+        int tag = b[0] | (b[1] << 8);
+        int ch = b[2] | (b[3] << 8);
+        int rate = b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24);
+        int cont = b[14] | (b[15] << 8);
+        int valid = cont;
+        string sub = tag == 3 ? "float" : (tag == 1 ? "pcm" : "tag" + tag);
+        if (tag == 0xFFFE && b.Length >= 40)
+        {
+            valid = b[18] | (b[19] << 8);
+            bool isFloat = b[24] == 0x03 && b[25] == 0x00 && b[26] == 0x00 && b[27] == 0x00 &&
+                           b[28] == 0x00 && b[29] == 0x00 && b[30] == 0x10 && b[31] == 0x00 &&
+                           b[32] == 0x80 && b[33] == 0x00 && b[34] == 0x00 && b[35] == 0xAA &&
+                           b[36] == 0x00 && b[37] == 0x38 && b[38] == 0x9B && b[39] == 0x71;
+            sub = isFloat ? "float" : "pcm";
+        }
+        if (valid == 0) valid = cont;
+        return string.Format("rate={0} ch={1} container={2} valid={3} type={4}", rate, ch, cont, valid, sub);
+    }
+
+    public static string Get(string deviceId)
+    {
+        IPolicyConfig cfg = Create();
+        IntPtr p;
+        try
+        {
+            int hr = cfg.GetDeviceFormat(deviceId, false, out p);
+            if (hr != 0) return "GetDeviceFormat failed 0x" + hr.ToString("X8");
+            try
+            {
+                int cb = Marshal.ReadInt16(p, 16);
+                int total = 18 + cb;
+                if (total < 18) total = 18;
+                if (total > 40) total = 40;
+                byte[] b = new byte[total];
+                Marshal.Copy(p, b, 0, total);
+                return Describe(b);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(p);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(cfg);
+        }
+    }
+
+    public static string SetCanonical(string deviceId)
+    {
+        IPolicyConfig cfg = Create();
+        byte[] raw = Canonical();
+        IntPtr p = Marshal.AllocHGlobal(raw.Length);
+        try
+        {
+            Marshal.Copy(raw, 0, p, raw.Length);
+            int hr = cfg.SetDeviceFormat(deviceId, p, IntPtr.Zero);
+            if (hr != 0) return "SetDeviceFormat failed 0x" + hr.ToString("X8");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(p);
+            Marshal.ReleaseComObject(cfg);
+        }
+        return Get(deviceId);
+    }
+
+    public static bool IsCanonical(string s)
+    {
+        return s == "rate=48000 ch=2 container=32 valid=32 type=float";
+    }
+}
+'@
+
+function Get-AuraCaptureEndpointKey {
+    $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'
+    foreach ($k in @(Get-ChildItem $root -ErrorAction SilentlyContinue)) {
+        $desc = (Get-ItemProperty -Path (Join-Path $k.PSPath 'Properties') -ErrorAction SilentlyContinue).'{b3f8fa53-0004-438e-9003-51a46e139bfc},6'
+        if ($desc -notlike '*AuraVAIO*') { continue }
+        # 换驱动/Cleanup 后旧节点的端点键会短暂保留（DeviceState 仍为 1），
+        # 优先只认活动端点，避免把格式写到一个已移除的设备上。
+        $state = (Get-ItemProperty -Path $k.PSPath -ErrorAction SilentlyContinue).DeviceState
+        if ($null -ne $state -and $state -ne 1) { continue }
+        return $k
+    }
+    return $null
+}
+
+function Get-AuraCaptureFormatRaw {
+    $k = Get-AuraCaptureEndpointKey
+    if (-not $k) { return $null }
+    $raw = (Get-ItemProperty -Path (Join-Path $k.PSPath 'Properties') -ErrorAction SilentlyContinue).'{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0'
+    if (-not $raw -or $raw.Length -lt 26) { return $null }
+    # 属性存储里的 REG_BINARY 带 8 字节 PROPVARIANT 头（41 00 00 00 01 00 00 00），
+    # WAVEFORMATEX 从偏移 8 开始；不剥掉会把 tag 读成 0x41。
+    if ($raw[0] -eq 0x41 -and $raw[1] -eq 0 -and $raw[2] -eq 0 -and $raw[3] -eq 0) {
+        return [byte[]]($raw[8..($raw.Length - 1)])
+    }
+    return [byte[]]$raw
+}
+
+function Get-AuraCaptureFormatSummary {
+    $raw = Get-AuraCaptureFormatRaw
+    if (-not $raw -or $raw.Length -lt 18) { return '<无捕获端点>' }
+    if (-not ('AuraCaptureFormat' -as [type])) { Add-Type -TypeDefinition $AuraCaptureFormatCs -Language CSharp }
+    return [AuraCaptureFormat]::Describe([byte[]]$raw)
+}
+
+function Set-VaioCaptureFormat {
+    if (-not ('AuraCaptureFormat' -as [type])) { Add-Type -TypeDefinition $AuraCaptureFormatCs -Language CSharp }
+    $k = $null
+    for ($i = 0; $i -lt 15 -and -not $k; $i++) {
+        $k = Get-AuraCaptureEndpointKey
+        if (-not $k) { Start-Sleep -Seconds 1 }
+    }
+    if (-not $k) {
+        Write-Log "WARN: AuraVAIO capture endpoint not found; skipped format correction."
+        return $false
+    }
+    $id = '{0.0.1.00000000}.' + $k.PSChildName
+    $before = [AuraCaptureFormat]::Get($id)
+    if ([AuraCaptureFormat]::IsCanonical($before)) {
+        Write-Log "Capture endpoint format already canonical: $before"
+        return $true
+    }
+    $after = [AuraCaptureFormat]::SetCanonical($id)
+    if ([AuraCaptureFormat]::IsCanonical($after)) {
+        Write-Log "Capture endpoint format corrected: $before -> $after"
+        return $true
+    }
+    Write-Log "WARN: capture format correction did not stick: $before -> $after"
+    return $false
+}
 Write-Log "AuraVAIO $Action | $Root"
 
 if ($Action -eq 'status') {
@@ -186,6 +397,15 @@ if ($Action -eq 'status') {
     Write-Log "  testsigning         : $(Get-TestSigning)"
     $devs = @(Get-VaioDevices)
     Write-Log "  installed devices   : $($devs.Count)"
+    try {
+        $capFmt = Get-AuraCaptureFormatSummary
+        Write-Log "  capture format      : $capFmt"
+        if ($capFmt -ne 'rate=48000 ch=2 container=32 valid=32 type=float') {
+            Write-Log "WARN: capture endpoint format should be rate=48000 ch=2 container=32 valid=32 type=float; re-run -Action install to correct it."
+        }
+    } catch {
+        Write-Log "WARN: cannot read capture endpoint format: $_"
+    }
     exit 0
 }
 
@@ -262,11 +482,13 @@ if ($Action -eq 'install') {
             Write-Log 'Installed. NOTE: the previous driver is still loaded in memory,'
             Write-Log '      so a REBOOT is required before the new driver takes effect.'
             Write-Log '      (devcon exit 1 here means reboot-required, not failure.)'
+            Set-VaioCaptureFormat | Out-Null
             exit 8
         }
         Write-Log "ERROR: devcon install failed (exit $devconCode)."
         exit 6
     }
+    Set-VaioCaptureFormat | Out-Null
     Write-Log 'Done. Check Device Manager / Windows Sound settings for AuraVAIO.'
     exit 0
 }
