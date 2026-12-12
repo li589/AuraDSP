@@ -1,6 +1,6 @@
 id=auradsp_jdsp
 name=AuraDSP Engine
 version=0.1.0
-versionCode=1
+versionCode=1000
 author=AuraDSP Project
-description=AuraDSP Engine (Root) — AuraDSP C ABI engine packaged as an AIDL effects HAL library. Registers libauradsp_effect.so into the system effects factory on boot via tmpfs overlay, on-device audio_effects_config.xml bind-mount and SELinux rules for FMQ memfd sharing. No default effect chain is installed (fail-safe); processing requires explicit attach. Independent version line; companion app AuraDSP embeds its own engine.
+description=AuraDSP Engine (Root) — AuraDSP C ABI engine packaged as an AIDL effects HAL library. Registers libauradsp_effect.so into the system effects factory on boot via tmpfs overlay, on-device audio_effects_config.xml bind-mount and SELinux rules for FMQ memfd sharing. No default effect chain is installed (fail-safe); processing requires explicit attach. Version tracks the AuraDSP app by default (pre-releases use -rc1/-rc2); the companion app embeds its own engine and does not require this module.

@@ -249,6 +249,8 @@ PLATFORM_ANY = {
     # 活体、产物缺失自 SKIP，与 geometry_pin 同口径）。
     "smoke_remote_security.py",
     "smoke_pcm_tap.py",
+    # 版本一致性：纯文件解析，跨平台
+    "smoke_version_lines.py",
 }
 
 # Android 静态契约门禁（2026-12-04，M-A5 发版工程化）：这些门禁扫描源码/
@@ -1269,6 +1271,8 @@ smoke_files = [
     "smoke_plugin_probe_api.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
     "smoke_layout_contract.py",
+    # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
+    "smoke_version_lines.py",
 ]
 
 
