@@ -34,7 +34,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
 DIST_DIR = PROJECT_ROOT / "dist" / "resources"
 ANDROID_RES = (PROJECT_ROOT / "app" / "auradsp_app" / "android" / "app"
                / "src" / "main" / "assets" / "resources")

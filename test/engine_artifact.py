@@ -55,16 +55,70 @@ def engine_lib_path(root=None, platform=None, config="Release"):
 
 
 def engine_lib_candidates(root=None, platform=None, config="Release"):
-    """候选位置，顺序即优先级：构建真相源 → test/ 运行副本。
+    """候选位置，顺序即优先级：构建真相源 → binaries/ → test/ 旧根。
 
-    test/<lib> 是 verify_dll_copies 的分发副本位置（Windows 既有政策）；
-    Linux 暂无分发政策，候选保留同构位置，缺失自动跳过。
+    T1（2026-12-12 test 整理）：测试二进制集中到 `test/binaries/<platform>/`
+    （由 sync_artifacts / build_engine.sh 写入）。旧位置 `test/<lib>` 保留在
+    候选末尾作为兼容期回落，等全部同步脚本切换完成后再移除。
     """
     root = root or REPO_ROOT
+    platform = platform or current_platform()
+    name = engine_lib_name(platform)
     return [
         engine_lib_path(root, platform, config),
-        os.path.join(root, "test", engine_lib_name(platform)),
+        binaries_path(name, root, platform),
+        os.path.join(root, "test", name),          # 兼容期：旧位置
     ]
+
+
+# ---------------------------------------------------------------------------
+# 测试二进制集中区（T1，2026-12-12）
+#
+# 背景：test/ 根过去散着 10 个二进制（引擎库、插件宿主 exe、三桥 dll、
+# nativeapi、两个测试插件 exe），与 smoke/ui/ 等源码目录混在一起。
+# 现在统一到 test/binaries/<platform>/，路径只在本模块定义一次。
+# ---------------------------------------------------------------------------
+
+def binaries_dir(root=None, platform=None):
+    """`test/binaries/<platform>/` 的绝对路径（目录可能不存在）。"""
+    root = root or REPO_ROOT
+    platform = platform or current_platform()
+    return os.path.join(root, "test", "binaries", platform)
+
+
+def binaries_path(name, root=None, platform=None):
+    """某个测试二进制在新位置 `test/binaries/<platform>/<name>`。"""
+    return os.path.join(binaries_dir(root, platform), name)
+
+
+def binary_candidates(name, root=None, platform=None, config="Release",
+                      truth_path=None):
+    """任意测试二进制的候选顺序：构建真相源 → binaries/ → test/ 旧根。
+
+    truth_path 给定时（如插件宿主 exe 的真实构建位置）放在最前，
+    与 engine_lib_candidates 的语义一致：真相源优先，副本回落并告警。
+    """
+    root = root or REPO_ROOT
+    platform = platform or current_platform()
+    cands = []
+    if truth_path:
+        cands.append(truth_path if os.path.isabs(truth_path)
+                     else os.path.join(root, truth_path))
+    cands.append(binaries_path(name, root, platform))
+    cands.append(os.path.join(root, "test", name))  # 兼容期：旧位置
+    return cands
+
+
+def resolve_binary(name, root=None, platform=None, truth_path=None,
+                   env_var=None, label=None, config="Release"):
+    """解析任意测试二进制；缺失返回 None（调用方按惯例 SKIP）。
+
+    与 resolve_engine_lib 同口径：env 显式指定错误时抛 ArtifactError，
+    不静默回落旧副本；回落非真相源候选时会告警。
+    """
+    cands = binary_candidates(name, root, platform, config, truth_path)
+    return resolve_artifact_or_fail(cands, env_var=env_var,
+                                    label=label or name)
 
 
 class ArtifactError(RuntimeError):

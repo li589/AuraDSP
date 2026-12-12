@@ -4,7 +4,7 @@
 正式位置只剩 3 处：
   真相源  core/desktop/windows/out/Release/auradsp_engine.dll（构建产物）
   运行副本 app/auradsp_app/windows/runner/auradsp_engine.dll（随 flutter 打包）
-  运行副本 test/auradsp_engine.dll（smoke 用）
+  运行副本 test/binaries/windows/auradsp_engine.dll（smoke 用）
 其余散落副本已删除。流程：真相源 → 分发到 2 运行副本 → 功能断言全验。
 不信时间戳/哈希，直接跑功能断言：eq_in_spectrum 必须非零。
 这能区分「文件是旧的」和「文件是新的但进程里跑的是旧的」。
@@ -38,7 +38,7 @@ TRUTH = os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
 RUNTIME = [
     os.path.join(ROOT, "app", "auradsp_app", "windows", "runner",
                  "auradsp_engine.dll"),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
+    os.path.join(ROOT, "test", "binaries", "windows", "auradsp_engine.dll"),
 ]
 
 
@@ -172,7 +172,7 @@ BRIDGE_TRUTH = os.path.join(ROOT, "core", "desktop", "windows-drivers", "out",
 BRIDGE_RUNTIME = [
     os.path.join(ROOT, "app", "auradsp_app", "windows", "runner",
                  "auravm_bridge.dll"),
-    os.path.join(ROOT, "test", "auravm_bridge.dll"),
+    os.path.join(ROOT, "test", "binaries", "windows", "auravm_bridge.dll"),
 ]
 print("== VB 桥分发 ==")
 if os.path.exists(BRIDGE_TRUTH):
@@ -217,7 +217,7 @@ ASIO_TRUTH = os.path.join(ROOT, "core", "desktop", "windows-drivers", "out",
 ASIO_RUNTIME = [
     os.path.join(ROOT, "app", "auradsp_app", "windows", "runner",
                  "auraasio_bridge.dll"),
-    os.path.join(ROOT, "test", "auraasio_bridge.dll"),
+    os.path.join(ROOT, "test", "binaries", "windows", "auraasio_bridge.dll"),
 ]
 print("== ASIO 桥分发 ==")
 if os.path.exists(ASIO_TRUTH):

@@ -29,7 +29,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
 SRC = ROOT / "assets" / "milkdrop"
 DST = ROOT / "app" / "auradsp_app" / "assets" / "milkdrop"
 EXTS = (".milk", ".milkdrop")

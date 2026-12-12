@@ -50,7 +50,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # tools/build/windows/ -> repo
 BUILD_DIR = ROOT / "app" / "auradsp_app" / "build" / "windows" / "x64" / "runner" / "Release"
 APP_EXE = BUILD_DIR / "auradsp_app.exe"
 GPU_PS1 = Path(__file__).resolve().parent / "gpu_sampler.ps1"

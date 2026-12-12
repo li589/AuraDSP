@@ -54,7 +54,10 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-ROOT = Path(__file__).resolve().parent.parent
+# tools/build/sync_artifacts.py -> 上跳三层才是仓库根（T1 修正：原为
+# tools/sync_artifacts.py 时是两层，迁移到 build/ 后未同步，导致所有目标
+# 路径被解析到 tools/ 下）。
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def platform_layout():
@@ -72,7 +75,9 @@ def platform_layout():
             (drivers_src, "auravaio_bridge.dll"),
         ]
         targets = [
-            ROOT / "test",
+            # T1（2026-12-12 test 整理）：测试二进制集中到 test/binaries/<platform>/，
+            # 不再散落在 test/ 根。engine_artifact.binary_candidates 会优先查这里。
+            ROOT / "test" / "binaries" / "windows",
             ROOT / "app/auradsp_app/build/windows/x64/runner/Release",
             ROOT / "dist/AuraDSP-Windows-x64",
         ]
@@ -95,7 +100,8 @@ def platform_layout():
              "libprojectM-4.so.4"),
         ]
         targets = [
-            ROOT / "test",
+            # 同 Windows：测试二进制落 test/binaries/<platform>/
+            ROOT / "test" / "binaries" / "linux",
             ROOT / "app/auradsp_app/build/linux/x64/release/bundle/lib",
             ROOT / "dist/AuraDSP-Linux-x64",
         ]
@@ -168,6 +174,14 @@ def main() -> int:
         if tgt == dist_dir and (tgt / "lib").is_dir():
             eff = tgt / "lib"
         print(f"\n--- Target: {eff}")
+        # test/binaries/<platform>/ 可能是新建仓库里尚不存在的目录；
+        # 其余目标（app runner、dist）不存在时跳过是既有政策，保持一致。
+        if "binaries" in tgt.parts and not tgt.is_dir():
+            if args.what_if:
+                print(f"  [WhatIf] would create {tgt}")
+            else:
+                tgt.mkdir(parents=True, exist_ok=True)
+                print(f"  created {tgt}")
         if not tgt.is_dir():
             planned += len(sources)
             skipped += len(sources)

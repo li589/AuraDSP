@@ -25,6 +25,13 @@ import subprocess
 import sys
 import tempfile
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPECTED_ABI = 2
 
@@ -57,7 +64,7 @@ BRIDGES = [
     ("vb", "auravm_bridge.dll", "vb_abi"),
 ]
 engine_paths = [
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
     os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
                  "auradsp_engine.dll"),
 ]
@@ -152,7 +159,7 @@ __declspec(dllexport) int auradsp_viz_read(void* h, void* out, unsigned n) {
             (c for c in [
                 os.path.join(ROOT, "core", "desktop", "windows-drivers",
                              "out", "Release", "auraasio_bridge.dll"),
-                os.path.join(ROOT, "test", "auraasio_bridge.dll")]
+                EA.resolve_binary("auraasio_bridge.dll")]
              if os.path.exists(c)), None)
         if not asio_path:
             note_skip("[C] auraasio_bridge.dll 不存在")

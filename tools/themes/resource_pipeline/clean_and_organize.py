@@ -27,7 +27,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 SOURCE_IMPULSE_DIR = Path(r"D:\myPrograms\AudioEffect\Impulse")
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 LIVEPROG_SRC_DIR = PROJECT_ROOT / "source"
 

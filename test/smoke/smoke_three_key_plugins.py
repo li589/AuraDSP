@@ -19,6 +19,13 @@ import os
 import sys
 import time
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 sys.stdout.reconfigure(line_buffering=True)
 sys.stderr.reconfigure(line_buffering=True)
 
@@ -31,7 +38,7 @@ def find_engine_dll():
         os.environ.get('AURADSP_ENGINE_DLL'),
         os.path.join(ROOT, 'core', 'desktop', 'windows', 'out', 'Release',
                      'auradsp_engine.dll'),
-        os.path.join(ROOT, 'test', 'auradsp_engine.dll'),
+        EA.resolve_engine_lib(),
         os.path.join(HERE, 'auradsp_engine.dll'),
     ]
     for p in cands:

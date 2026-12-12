@@ -22,6 +22,13 @@ import os
 import sys
 import time
 
+# --- engine_artifact：测试二进制路径的唯一解析入口（T1，2026-12-12）---
+# 二进制已集中到 test/binaries/<platform>/，禁止再拼 test/ 根字面路径。
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CANDS = [
     os.environ.get("AURADSP_VAIO_BRIDGE_DLL", ""),
@@ -30,7 +37,7 @@ CANDS = [
                  "auravaio_bridge.dll"),
     os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Debug",
                  "auravaio_bridge.dll"),
-    os.path.join(ROOT, "test", "auravaio_bridge.dll"),
+    EA.resolve_binary("auravaio_bridge.dll"),
 ]
 CANDS = [p for p in CANDS if p]
 
@@ -167,7 +174,7 @@ check("restore channels.mode=0", set_int(b"channels.mode", 0) == 0)
 #    手动档位在停止态可回读还不够——启动后必须真的落到引擎 active，
 #    否则"停止态配置"只是假象。活体段依赖驱动与引擎 DLL，缺失时自 SKIP。
 ENG_CANDS = [
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
+    EA.resolve_engine_lib(),
     os.path.join(ROOT, "windows", "out", "Release", "auradsp_engine.dll"),
     os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
                  "auradsp_engine.dll"),

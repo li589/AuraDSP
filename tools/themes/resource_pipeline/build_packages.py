@@ -32,7 +32,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 DIST_DIR = PROJECT_ROOT / "dist" / "resources"
 

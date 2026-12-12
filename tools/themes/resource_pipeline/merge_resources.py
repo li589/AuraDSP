@@ -22,7 +22,7 @@ import argparse
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
 _INSTALLER = ROOT / "installer"
 if str(_INSTALLER) not in sys.path:
     sys.path.insert(0, str(_INSTALLER))
