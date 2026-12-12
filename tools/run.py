@@ -205,48 +205,56 @@ def _toolchain():
 
 
 def _projectm_root(tc) -> str:
-    """按当前平台挑出可用的 projectM SDK 根；不可用返回空串。
+    """按当前平台/ABI 挑出可用的 projectM SDK 根；不可用返回空串。
 
-    只认「真的能用」的根：必须同时有 include/projectM-4/core.h 与
-    lib/ 下的 libprojectM-4 库（或 Windows 的 .lib）。
-    登记了路径但目录尚未 build 过的情况很常见（Linux VM 实测：
-    build/projectm-sdk/linux-x64/Release 只有 config.h，没有 .so），
-    此时返回空串，让 CMake 保持桥关闭而不是配置失败。
+    判据三条，缺一即不可用：
+      1. 目录存在；
+      2. 有 include/projectM-4/core.h（或 Release/include/...）；
+      3. lib/（或 bin/、Release/src/libprojectM/）下有**与本 ABI 匹配**的库。
+
+    **ABI 必须匹配，绝不跨族回退**：Windows 上 MSVC 只认 `projectM-4.lib`，
+    MinGW 只认 `libprojectM-4.dll.a`。实测把 mingw 版喂给 MSVC 构建，
+    CMake 得到 `AURADSP_PROJECTM_LIBRARY-NOTFOUND` 且 configure rc=1。
+    宁可判定「不可用、桥关闭」，也不要让链接器拿到错误的库。
+
+    登记了路径但尚未 build 过的情况很常见（Linux VM 实测：
+    build/projectm-sdk/linux-x64/Release 里只有 config.h、没有 .so），
+    此时返回空串，让桥保持关闭而不是让整个配置失败。
     """
     plat = PLATFORM
-    order = {
-        "win": ("projectm_windows_x64_msvc", "projectm_windows_x64_mingw",
-                "projectm"),
-        "linux": ("projectm_linux_x64", "projectm"),
-        "mac": ("projectm_macos_arm64", "projectm_macos_x64", "projectm"),
-    }.get(plat, ("projectm",))
+    is_mingw = bool(os.environ.get("MSYSTEM") or os.environ.get("MINGW_PREFIX"))
+
+    # 候选顺序按平台；Windows 上**回退策略本身**就受 ABI 约束
+    if plat == "win":
+        order = (("projectm_windows_x64_mingw",)
+                 if is_mingw else ("projectm_windows_x64_msvc",))
+        allowed_libs = (["libprojectM-4.dll.a"] if is_mingw
+                        else ["projectM-4.lib"])
+    elif plat == "linux":
+        order = ("projectm_linux_x64", "projectm")
+        allowed_libs = ["libprojectM-4.so"]
+    else:
+        order = ("projectm_macos_arm64", "projectm_macos_x64", "projectm")
+        allowed_libs = ["libprojectM-4.dylib", "libprojectM-4.so"]
 
     for key in order:
         root = tc.sdk(key)
-        if not root:
+        if not root or not Path(root).is_dir():
             continue
         r = Path(root)
-        if not r.is_dir():
-            continue
-        # 头文件
-        header = r / "include" / "projectM-4" / "core.h"
-        if not header.is_file():
-            # 也接受 <root>/include/projectM-4 在 <root>/Release/include 下的布局
+        if not (r / "include" / "projectM-4" / "core.h").is_file():
             alt = r / "Release" / "include" / "projectM-4" / "core.h"
-            if alt.is_file():
-                r = r / "Release"
-                header = alt
-            else:
+            if not alt.is_file():
                 continue
-        # 库文件
-        libdirs = [r / "lib", r / "bin", r / "Release" / "src" / "libprojectM"]
-        pats = ["libprojectM-4.so", "libprojectM-4.so.*", "projectM-4.lib",
-                "libprojectM-4.dll.a", "libprojectM-4.dylib"]
-        for d in libdirs:
-            if not d.is_dir():
+            r = r / "Release"
+        for libdir in (r / "lib", r / "bin", r / "Release" / "src" / "libprojectM"):
+            if not libdir.is_dir():
                 continue
-            for pat in pats:
-                if any(d.glob(pat)):
+            for name in allowed_libs:
+                if (libdir / name).is_file():
+                    return str(r)
+                # 版本化 soname：libprojectM-4.so.4.2.0
+                if any(libdir.glob(name + ".*")) and name.endswith(".so"):
                     return str(r)
     return ""
 

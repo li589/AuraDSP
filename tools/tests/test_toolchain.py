@@ -167,6 +167,60 @@ class ProjectMRoot(unittest.TestCase):
         self.run.PLATFORM = "linux"
         self.assertEqual(self.run._projectm_root(tc), "")
 
+    def test_windows_abi_mismatch_rejected(self):
+        """MSVC 构建不能吃 MinGW 的 .dll.a（实测 configure rc=1）。
+
+        这是 A/B 对照实验发现的：登记项坏掉时旧实现会回退到 mingw 版，
+        把 ABI 不符的库交给 MSVC 链接器，CMake 得到 LIBRARY-NOTFOUND。
+        正确行为是判定「不可用」，让桥保持关闭。
+        """
+        root = self.dir / "mingw_only"
+        h = root / "include" / "projectM-4"
+        h.mkdir(parents=True)
+        (h / "core.h").write_text("", encoding="utf-8")
+        lib = root / "lib"
+        lib.mkdir()
+        (lib / "libprojectM-4.dll.a").write_text("", encoding="utf-8")
+
+        old_platform = self.run.PLATFORM
+        old_mingw = {k: os.environ.pop(k, None)
+                     for k in ("MSYSTEM", "MINGW_PREFIX")}
+        try:
+            self.run.PLATFORM = "win"
+            # 只有 msvc 槽位登记了 mingw 版目录 -> 应判不可用
+            tc._pin_cache({"sdk": {"projectm_windows_x64_msvc": str(root)}})
+            self.assertEqual(self.run._projectm_root(tc), "",
+                             "MSVC 不得接受 .dll.a")
+
+            # 同一目录当作 mingw 槽位 + mingw 环境 -> 应可用
+            tc._pin_cache({"sdk": {"projectm_windows_x64_mingw": str(root)}})
+            os.environ["MSYSTEM"] = "MINGW64"
+            self.assertEqual(self.run._projectm_root(tc), str(root))
+        finally:
+            self.run.PLATFORM = old_platform
+            os.environ.pop("MSYSTEM", None)
+            for k, v in old_mingw.items():
+                if v is not None:
+                    os.environ[k] = v
+
+    def test_msvc_lib_accepted(self):
+        """MSVC 的 projectM-4.lib 必须被接受。"""
+        root = self.dir / "msvc"
+        h = root / "include" / "projectM-4"
+        h.mkdir(parents=True)
+        (h / "core.h").write_text("", encoding="utf-8")
+        lib = root / "lib"
+        lib.mkdir()
+        (lib / "projectM-4.lib").write_text("", encoding="utf-8")
+
+        old_platform = self.run.PLATFORM
+        try:
+            self.run.PLATFORM = "win"
+            tc._pin_cache({"sdk": {"projectm_windows_x64_msvc": str(root)}})
+            self.assertEqual(self.run._projectm_root(tc), str(root))
+        finally:
+            self.run.PLATFORM = old_platform
+
 
 class ConfigShape(unittest.TestCase):
     def test_config_parses(self):
