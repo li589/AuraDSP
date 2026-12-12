@@ -25,7 +25,10 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP_LIB = os.path.join(ROOT, 'app', 'auradsp_app', 'lib')
 TRACE = os.path.join(APP_LIB, 'core', 'debug', 'debug_trace.dart')
-RUNNER = os.path.join(ROOT, 'tools', 'probes\debug', 'run_debug.ps1')
+# 2026-12-12 修正：原写法把 'probes\debug' 当成单个路径段，在 Linux 上拼出
+# `tools/probes\debug/run_debug.ps1`（反斜杠成了文件名的一部分），门禁假红。
+# os.path.join 必须每段一个参数。
+RUNNER = os.path.join(ROOT, 'tools', 'probes', 'debug', 'run_debug.ps1')
 ALLOW = {'debug_trace.dart', 'debug_log.dart'}
 PAT = re.compile(r'\b(?:print|debugPrint)\s*\(')
 

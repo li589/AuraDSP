@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     AuraDSP Windows 一键全栈构建、产物整理与资源打包工具 (build_windows.ps1)
 
@@ -66,7 +66,11 @@ if ($SkipDrivers) { $ConfigureArgs += "-DAURADSP_BUILD_BRIDGES=OFF" } else { $Co
 
 # 项目根目录解析（M5：脚本位于 tools/build/windows/，仓库根为两级父目录）
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ProjectRoot = (Resolve-Path "$ScriptDir\..\..").Path
+# 本脚本在 tools/build/windows/ —— 上跳三层才是仓库根。
+# （2026-12-12 修正：tools 重构把它从 tools/windows/ 移到 tools/build/windows/，
+#   原写法 $ScriptDir\..\.. 只到 tools/，导致所有 Join-Path $ProjectRoot 的路径
+#   多出 "tools\tools\..." 一层，cmake 配置直接 exit=2。）
+$ProjectRoot = (Resolve-Path "$ScriptDir\..\..\..").Path
 Set-Location $ProjectRoot
 
 # 本次构建起点：用于判定产物是不是"这次编出来的"。
@@ -329,10 +333,13 @@ Send-UiStep "[2/6] 编译 C++ 核心引擎..."
     $EngineSize = $EngineItem.Length
     Write-Host "  -> 核心引擎就绪: auradsp_engine.dll ($([math]::Round($EngineSize / 1MB, 2)) MB)" -ForegroundColor Green
 
-    # smoke 的引擎 DLL 第一候选是 test\auradsp_engine.dll（本地放置的
-    # 便捷副本）：每轮构建后以新鲜产物覆盖，防止旧副本遮蔽新构建
+    # smoke 的引擎 DLL 来自 test/binaries/windows/（T1，2026-12-12 起集中存放）：
+    # 每轮构建后以新鲜产物覆盖，防止旧副本遮蔽新构建
     # （2026-11-24 批A 门禁实踩：冻结旧副本令 liveprog/gmem 冒烟跑旧 DLL）。
-    Copy-Item -LiteralPath $EngineDll -Destination (Join-Path $ProjectRoot "test\auradsp_engine.dll") -Force
+    # 注意：不能再写 test\ 根——smoke_layout_contract 会判红（实测踩中）。
+    $BinDir = Join-Path $ProjectRoot "test\binaries\windows"
+    $null = New-Item -ItemType Directory -Force -Path $BinDir
+    Copy-Item -LiteralPath $EngineDll -Destination (Join-Path $BinDir "auradsp_engine.dll") -Force -Force
 
     if ($ApoEngine) {
         $ApoEngineDll = Join-Path $EngineOutDir "$BuildType\auradsp_engine_apo.dll"
