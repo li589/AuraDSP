@@ -691,6 +691,18 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_PROJECTION) {
             val pending = pendingCapture
             pendingCapture = null
+            // 2026-12-12（Codex review #46 P2）：迟到的授权必须忽略。
+            // 若用户在授权弹窗期间调用了 stop，stop 已把 pendingCapture 置空
+            // 并回了 "cancelled"；此时用户再点同意，下面仍会 startCapture，
+            // 于是「已经返回 cancelled 的 start」之后服务却真的开始捕获。
+            // pending 为 null 即表示这次请求已被取消/被取代，直接返回。
+            if (pending == null) {
+                android.util.Log.i(
+                    "AuraDSP",
+                    "忽略迟到的投影授权（请求已取消或已被取代）",
+                )
+                return
+            }
             if (resultCode == Activity.RESULT_OK && data != null) {
                 try {
                     AuraForegroundService.startCapture(
@@ -704,13 +716,13 @@ class MainActivity : FlutterActivity() {
                         pendingMuteMedia,
                         pendingUids,
                     )
-                    pending?.success(mapOf("started" to true, "error" to null))
+                    pending.success(mapOf("started" to true, "error" to null))
                 } catch (e: Exception) {
-                    pending?.error("capture_start_failed", e.message ?: "start failed", null)
+                    pending.error("capture_start_failed", e.message ?: "start failed", null)
                 }
             } else {
                 // 用户拒绝：如实回 false，Dart 侧保持旁路态并给出说明
-                pending?.success(mapOf("started" to false, "error" to "denied"))
+                pending.success(mapOf("started" to false, "error" to "denied"))
             }
             return
         }
