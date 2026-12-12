@@ -10,11 +10,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
 if str(_INSTALLER) not in sys.path:
@@ -133,6 +135,34 @@ def test_apk_resolution(tmp: Path) -> None:
     empty.mkdir()
     expect_die("apk: 目录无产物失败", lambda: deploy.resolve_apk(empty, None))
 
+    # INS-73：split 名不得硬编码 v0.1.0；新版本 split 须命中，
+    # 多版本并存不得按 mtime 静默装错，版本参数可显式选定。
+    d2 = tmp / "dist2"
+    d2.mkdir()
+    (d2 / "AuraDSP-v0.2.0-android-arm64-v8a.apk").write_bytes(b"apk")
+    (d2 / "AuraDSP-v0.1.0-android-universal.apk").write_bytes(b"old")
+    check("INS-73 新版本 split 命中（非硬编码 v0.1.0）",
+          deploy.resolve_apk(d2, "arm64-v8a").name
+          == "AuraDSP-v0.2.0-android-arm64-v8a.apk")
+    (d2 / "AuraDSP-v0.1.0-android-arm64-v8a.apk").write_bytes(b"old")
+    expect_die("INS-73 多版本 split 并存拒绝静默选包",
+               lambda: deploy.resolve_apk(d2, "arm64-v8a"))
+    check("INS-73 版本参数选定 split",
+          deploy.resolve_apk(d2, "arm64-v8a", version="0.2.0").name
+          == "AuraDSP-v0.2.0-android-arm64-v8a.apk")
+    check("INS-73 版本参数接受 v 前缀",
+          deploy.resolve_apk(d2, "arm64-v8a", version="v0.1.0").name
+          == "AuraDSP-v0.1.0-android-arm64-v8a.apk")
+    expect_die("INS-73 指定版本缺 split 不回落旧 universal",
+               lambda: deploy.resolve_apk(d2, "armeabi-v7a",
+                                          version="0.2.0"))
+    # 只有异 ABI split、无 universal：不得装错架构。
+    d3 = tmp / "dist3"
+    d3.mkdir()
+    (d3 / "AuraDSP-v0.2.0-android-armeabi-v7a.apk").write_bytes(b"apk")
+    expect_die("INS-73 只有异 ABI split 时拒绝",
+               lambda: deploy.resolve_apk(d3, "arm64-v8a"))
+
 
 def test_ksu_resolution(tmp: Path) -> None:
     d = tmp / "ksu"
@@ -243,6 +273,136 @@ def test_build_status() -> None:
           rows5["应用"][0] is False and "pm enable" in rows5["应用"][1])
 
 
+class _FakeTime:
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+_LOCKED = ("isKeyguardShowing=true\n", "")
+_UNLOCKED = ("isKeyguardShowing=false\nmDreamingLockscreen=false\n",
+             "Started users state: {0=RUNNING_UNLOCKED}")
+_UNKNOWN = ("", "")
+
+
+class _FakeAdb:
+    """cmd_unlock 假 Adb：unlock_on 决定哪条通道的 text 注入能解锁。"""
+
+    def __init__(self, initial=_LOCKED, unlock_on="stdin"):
+        self.initial = initial
+        self.unlock_on = unlock_on
+        self.unlocked = initial is _UNLOCKED
+        self.injected = []  # (argv, stdin_text)
+
+    def lock_dumps(self):
+        return _UNLOCKED if self.unlocked else self.initial
+
+    def screen_size(self):
+        return (1080, 2400)
+
+    def inject(self, argv, *, stdin_text=None):
+        self.injected.append((list(argv), stdin_text))
+        if argv[:2] == ["input", "text"]:
+            channel = "stdin" if stdin_text is not None else "argv"
+            if channel == self.unlock_on:
+                self.unlocked = True
+
+
+def _run_unlock(fake):
+    warns = []
+    with mock.patch.object(deploy, "time", _FakeTime()), \
+            mock.patch.object(deploy, "warn", warns.append), \
+            mock.patch.object(deploy, "log", lambda *_a: None):
+        rc = deploy.cmd_unlock(fake, "pin", "1234", 1)
+    return rc, warns
+
+
+def _text_injects(fake):
+    return [(a, s) for a, s in fake.injected if a[:2] == ["input", "text"]]
+
+
+def test_cmd_unlock() -> None:
+    # INS-78：假 Adb 钉口径。smoke R12 明示保留 argv 回退+告警，
+    # R13 明示 unknown 继续注入复验；故不改 stdin-only，只钉行为。
+    fake = _FakeAdb(initial=_UNLOCKED)
+    rc, _ = _run_unlock(fake)
+    check("INS-78 已解锁绝不注入", rc == 0 and fake.injected == [])
+
+    fake = _FakeAdb(unlock_on="stdin")
+    rc, warns = _run_unlock(fake)
+    texts = _text_injects(fake)
+    check("INS-78 stdin 解锁成功不回退 argv",
+          rc == 0 and len(texts) == 1 and texts[0][1] == "1234"
+          and all("1234" not in a for a, _s in fake.injected)
+          and warns == [], f"rc={rc} texts={texts} warns={warns}")
+
+    fake = _FakeAdb(unlock_on="argv")
+    rc, warns = _run_unlock(fake)
+    texts = _text_injects(fake)
+    check("INS-78 stdin 失败只回退 argv 一次且告警",
+          rc == 0 and len(texts) == 2
+          and texts[0][1] == "1234" and texts[1][1] is None
+          and sum("1234" in a for a, _s in fake.injected) == 1
+          and any("回退" in w for w in warns),
+          f"rc={rc} texts={texts} warns={warns}")
+
+    fake = _FakeAdb(unlock_on="never")
+    rc, warns = _run_unlock(fake)
+    texts = _text_injects(fake)
+    check("INS-78 两通道都失败 rc=3 且总尝试两次",
+          rc == 3 and len(texts) == 2
+          and any("回退" in w for w in warns),
+          f"rc={rc} texts={texts}")
+
+    fake = _FakeAdb(initial=_UNKNOWN, unlock_on="stdin")
+    rc, _ = _run_unlock(fake)
+    check("INS-78 unknown 仍注入复验（R13 口径）",
+          rc == 0 and len(_text_injects(fake)) == 1)
+
+
+def test_wait_boot_offline_evidence() -> None:
+    # INS-79：adb 真实报错走 stderr 且格式为 error: device '…' not found。
+    check("INS-79 离线证据认真实 adb 格式",
+          deploy.Adb._offline_evidence(
+              "error: device 'fake-serial' not found"))
+    check("INS-79 离线证据认 error: closed",
+          deploy.Adb._offline_evidence("error: closed"))
+    check("INS-79 device 状态不是离线证据",
+          not deploy.Adb._offline_evidence("device"))
+
+    d = deploy.Adb("adb", "fake-serial")
+    proc = subprocess.CompletedProcess(
+        args=["adb"], returncode=1, stdout="",
+        stderr="error: device 'fake-serial' not found\n")
+    with mock.patch.object(deploy.subprocess, "run", return_value=proc):
+        out = d.run(["adb", "-s", "fake-serial", "get-state"], check=False)
+    check("INS-79 Adb.run 失败时把 stderr 纳入证据",
+          "error: device 'fake-serial' not found" in out, repr(out))
+    ok_proc = subprocess.CompletedProcess(
+        args=["adb"], returncode=0, stdout="device\n", stderr="warn\n")
+    with mock.patch.object(deploy.subprocess, "run", return_value=ok_proc):
+        out = d.run(["adb", "-s", "fake-serial", "get-state"], check=False)
+    check("INS-79 Adb.run 成功时只回 stdout", out == "device\n", repr(out))
+
+    clock = _FakeTime()
+    states = iter(["error: device 'fake-serial' not found", "device"])
+
+    def run(argv, *, check=True):
+        if argv[-1] == "get-state":
+            return next(states, "device")
+        return "1"
+
+    result = d.wait_boot(30, previous_boot_id="", clock=clock.time,
+                         sleep=clock.sleep, run=run,
+                         read_boot_id=lambda: "new-boot")
+    check("INS-79 真实离线格式可作重启证据", result is True)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -254,6 +414,8 @@ def main() -> int:
         test_commands()
         test_dumpsys_parse()
         test_build_status()
+    test_cmd_unlock()
+    test_wait_boot_offline_evidence()
     print()
     if FAILURES:
         print(f"FAILED {len(FAILURES)}: {FAILURES}")

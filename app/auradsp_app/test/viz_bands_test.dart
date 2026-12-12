@@ -12,10 +12,19 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
+import 'package:auradsp_app/ui/chrome.dart' show AmbientEnvelope;
 
 void main() {
   group('VizBands 频带边界与对数横坐标', () {
     test('边界表与引擎 kBandEdges 一致：33 个边界 / 32 条频带', () {
+      // TST2-55：逐值钉死 engine/engine_internal.h 的 kBandEdges
+      // 字面量——只查首尾/单调性时中段边界漂移（与 C 侧不一致）
+      // 全绿，频谱横坐标会与引擎聚合口径悄悄错位。
+      expect(VizBands.edges, const <double>[
+        20, 25, 31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, //
+        630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, //
+        5950, 7070, 8400, 10000, 11900, 14100, 16800, 20000,
+      ]);
       expect(VizBands.edges.length, VizBands.count + 1);
       expect(VizBands.count, 32);
       expect(VizBands.edges.first, VizBands.minHz);
@@ -74,8 +83,9 @@ void main() {
     test('回归：72 根氛围条应线性映射到 32 带索引，非幂律拉伸', () {
       // 旧实现 pow(t, 1.6)：t=0.5 时 idx≈0.33*(31)=10.2，
       // 而 0.5 处对应 632Hz，正确应落在边界表 500~630 那条附近（索引≈13~14）。
-      const bars = 72;
-      expect(bars, 72); // 氛围条根数（_AmbientPainter._bars）
+      // 氛围条根数读生产常量（原本地 const 自证恒真，TST2-55）。
+      expect(AmbientEnvelope.bars, 72);
+      expect(AmbientEnvelope.sourceBands.length, AmbientEnvelope.bars);
       final mid = VizBands.sampleIndex(0.5);
       // 0.5 处应在中段而非 1/3 处
       expect(mid, greaterThan(12.0));

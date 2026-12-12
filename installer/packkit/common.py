@@ -37,7 +37,7 @@ def log(msg: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 进度小窗（2026-11-24）：tools/bin/progress_ui.py 的 ProgressUI 按路径加载，
+# 进度小窗（2026-11-24）：tools/build/progress_ui.py 的 ProgressUI 按路径加载，
 # 注册到本模块后 log() 自动镜像、入口可用 ui_step() 推进度。UI 全程旁观：
 # 加载/发送任何失败都静默无窗，命令行输出一字不变（见该文件隔离纪律）。
 # ---------------------------------------------------------------------------
@@ -56,7 +56,7 @@ def open_progress_ui(title: str, total: int | None = None):
             from packkit.paths import ROOT
 
             spec = importlib.util.spec_from_file_location(
-                "auradsp_progress_ui", ROOT / "tools" / "bin" / "progress_ui.py")
+                "auradsp_progress_ui", ROOT / "tools" / "build" / "progress_ui.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)  # type: ignore[union-attr]
             _ui_cls = mod.ProgressUI

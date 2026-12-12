@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "x11_min.h"
@@ -18,11 +19,48 @@
 
 static const char kId[] = "com.auradsp.probe.gain.gui";
 
-static Display *g_dpy = NULL;
-static Window g_win = 0;
-static bool g_created = false;
+/* 实例状态（TST1-58）：旧实现 GUI 状态全在全局单例，第二个实例
+ * create/set_parent 覆盖第一个的 Display/窗口且永不释放。 */
+typedef struct {
+    clap_plugin_t plugin;
+    float gain;
+    Display *dpy;
+    Window win;
+    bool created;
+} probe_t;
 
-static float clamp_gain(float g) { return g < 0.0f ? 0.0f : (g > 1.0f ? 1.0f : g); }
+static probe_t *self_of(const clap_plugin_t *plugin) {
+    return plugin ? (probe_t *)plugin->plugin_data : NULL;
+}
+
+/* X 错误处理（TST1-58）：默认 handler 遇 BadWindow 直接 exit 宿主。
+ * 只记录+打印，set_parent 后 XSync 同步暴露错误并回失败。 */
+typedef int (*probe_x_error_handler)(Display *, void *);
+probe_x_error_handler XSetErrorHandler(probe_x_error_handler handler);
+int XSync(Display *dpy, int discard);
+static volatile int g_x_error = 0;
+static int probe_x_error(Display *dpy, void *event) {
+    (void)dpy;
+    (void)event;
+    g_x_error = 1;
+    fprintf(stderr, "[probe-clap-gui] X error (ignored)\n");
+    return 0;
+}
+static void install_x_error_handler(void) {
+    static int installed = 0;
+    if (!installed) {
+        installed = 1;
+        XSetErrorHandler(probe_x_error);
+    }
+}
+static void gui_close_window(probe_t *p) {
+    if (p->dpy) {
+        if (p->win) XDestroyWindow(p->dpy, p->win);
+        XCloseDisplay(p->dpy);
+        p->dpy = NULL;
+        p->win = 0;
+    }
+}
 
 // ------------------------------------------------------------------ gui
 static bool gui_is_api_supported(const clap_plugin_t *plugin, const char *api,
@@ -32,21 +70,17 @@ static bool gui_is_api_supported(const clap_plugin_t *plugin, const char *api,
 }
 
 static bool gui_create(const clap_plugin_t *plugin, const char *api, bool is_floating) {
-    (void)plugin;
-    if (!gui_is_api_supported(plugin, api, is_floating)) return false;
-    g_created = true;
+    probe_t *p = self_of(plugin);
+    if (!p || !gui_is_api_supported(plugin, api, is_floating)) return false;
+    p->created = true;
     return true;
 }
 
 static void gui_destroy(const clap_plugin_t *plugin) {
-    (void)plugin;
-    if (g_dpy) {
-        if (g_win) XDestroyWindow(g_dpy, g_win);
-        XCloseDisplay(g_dpy);
-        g_dpy = NULL;
-        g_win = 0;
-    }
-    g_created = false;
+    probe_t *p = self_of(plugin);
+    if (!p) return;
+    gui_close_window(p);
+    p->created = false;
 }
 
 static bool gui_set_scale(const clap_plugin_t *plugin, double scale) {
@@ -56,8 +90,8 @@ static bool gui_set_scale(const clap_plugin_t *plugin, double scale) {
 }
 
 static bool gui_get_size(const clap_plugin_t *plugin, uint32_t *w, uint32_t *h) {
-    (void)plugin;
-    if (!g_created) return false;
+    probe_t *p = self_of(plugin);
+    if (!p || !p->created || !w || !h) return false;
     *w = 300;
     *h = 180;
     return true;
@@ -83,28 +117,37 @@ static bool gui_adjust_size(const clap_plugin_t *plugin, uint32_t *w, uint32_t *
 }
 
 static bool gui_set_size(const clap_plugin_t *plugin, uint32_t w, uint32_t h) {
-    (void)plugin;
-    if (g_dpy && g_win) {
-        XResizeWindow(g_dpy, g_win, w, h);
-        XFlush(g_dpy);
+    probe_t *p = self_of(plugin);
+    if (!p || w == 0 || h == 0) return false;  // 0 尺寸 XResize 报 BadValue
+    if (p->dpy && p->win) {
+        XResizeWindow(p->dpy, p->win, w, h);
+        XFlush(p->dpy);
         return true;
     }
     return false;
 }
 
 static bool gui_set_parent(const clap_plugin_t *plugin, const clap_window_t *window) {
-    (void)plugin;
-    if (!g_created || !window || strcmp(window->api, CLAP_WINDOW_API_X11) != 0)
+    probe_t *p = self_of(plugin);
+    if (!p || !p->created || !window || !window->api ||
+        strcmp(window->api, CLAP_WINDOW_API_X11) != 0)
         return false;
-    g_dpy = XOpenDisplay(NULL);
-    if (!g_dpy) return false;
+    gui_close_window(p);  // 重入 set_parent 先销毁旧窗口/连接
+    install_x_error_handler();
+    g_x_error = 0;
+    p->dpy = XOpenDisplay(NULL);
+    if (!p->dpy) return false;
     Window parent = (Window)window->x11;
-    g_win = XCreateSimpleWindow(g_dpy, parent, 0, 0, 300, 180, 0, 0x00cccc, 0x00cccc);
-    XStoreName(g_dpy, g_win, "ProbeCLAPEditorChild");
-    XSelectInput(g_dpy, g_win, ExposureMask | StructureNotifyMask);
-    XFlush(g_dpy);
+    p->win = XCreateSimpleWindow(p->dpy, parent, 0, 0, 300, 180, 0, 0x00cccc, 0x00cccc);
+    XStoreName(p->dpy, p->win, "ProbeCLAPEditorChild");
+    XSelectInput(p->dpy, p->win, ExposureMask | StructureNotifyMask);
+    XSync(p->dpy, 0);
+    if (g_x_error) {
+        gui_close_window(p);
+        return false;
+    }
     fprintf(stderr, "[probe-clap-gui] set_parent: child=%lu in parent=%lu\n",
-            (unsigned long)g_win, (unsigned long)parent);
+            (unsigned long)p->win, (unsigned long)parent);
     return true;
 }
 
@@ -121,18 +164,18 @@ static void gui_suggest_title(const clap_plugin_t *plugin, const char *title) {
 }
 
 static bool gui_show(const clap_plugin_t *plugin) {
-    (void)plugin;
-    if (!g_dpy || !g_win) return false;
-    XMapWindow(g_dpy, g_win);
-    XFlush(g_dpy);
+    probe_t *p = self_of(plugin);
+    if (!p || !p->dpy || !p->win) return false;
+    XMapWindow(p->dpy, p->win);
+    XFlush(p->dpy);
     return true;
 }
 
 static bool gui_hide(const clap_plugin_t *plugin) {
-    (void)plugin;
-    if (!g_dpy || !g_win) return false;
-    XUnmapWindow(g_dpy, g_win);
-    XFlush(g_dpy);
+    probe_t *p = self_of(plugin);
+    if (!p || !p->dpy || !p->win) return false;
+    XUnmapWindow(p->dpy, p->win);
+    XFlush(p->dpy);
     return true;
 }
 
@@ -154,17 +197,16 @@ static const clap_plugin_gui_t kGui = {
 };
 
 // ------------------------------------------------------------------ plugin
-typedef struct {
-    clap_plugin_t plugin;
-    float gain;
-} probe_t;
 
 static bool plug_init(const clap_plugin_t *plugin) {
     (void)plugin;
     return true;
 }
 static void plug_destroy(const clap_plugin_t *plugin) {
-    (void)plugin;
+    probe_t *p = self_of(plugin);
+    if (!p) return;
+    gui_close_window(p);  // 宿主未调 gui.destroy 也不泄漏窗口/连接
+    free(p);
 }
 static bool plug_activate(const clap_plugin_t *plugin, double sr, uint32_t minf,
                           uint32_t maxf) {
@@ -184,12 +226,15 @@ static void plug_reset(const clap_plugin_t *plugin) { (void)plugin; }
 
 static clap_process_status plug_process(const clap_plugin_t *plugin,
                                         const clap_process_t *process) {
-    probe_t *p = (probe_t *)plugin->plugin_data;
-    if (process->audio_inputs_count < 1 || process->audio_outputs_count < 1)
+    probe_t *p = self_of(plugin);
+    if (!p || !process) return CLAP_PROCESS_ERROR;
+    if (process->audio_inputs_count < 1 || process->audio_outputs_count < 1 ||
+        !process->audio_inputs || !process->audio_outputs)
         return CLAP_PROCESS_CONTINUE;
     const clap_audio_buffer_t *in = &process->audio_inputs[0];
     clap_audio_buffer_t *out = &process->audio_outputs[0];
     uint32_t n = process->frames_count;
+    if (!in->data32 || !out->data32) return CLAP_PROCESS_CONTINUE;
     for (uint32_t c = 0; c < out->channel_count; ++c) {
         float *dst = out->data32[c];
         const float *src =
@@ -259,11 +304,12 @@ static const clap_plugin_t *factory_create_plugin(const clap_plugin_factory_t *f
     (void)factory;
     (void)host;
     if (!plugin_id || strcmp(plugin_id, kId) != 0) return NULL;
-    static probe_t probe;
-    probe.plugin = kPluginTemplate;
-    probe.plugin.plugin_data = &probe;
-    probe.gain = 0.5f;
-    return &probe.plugin;
+    probe_t *probe = (probe_t *)calloc(1, sizeof(probe_t));
+    if (!probe) return NULL;
+    probe->plugin = kPluginTemplate;
+    probe->plugin.plugin_data = probe;
+    probe->gain = 0.5f;
+    return &probe->plugin;
 }
 
 static const clap_plugin_factory_t kFactory = {

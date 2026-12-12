@@ -58,7 +58,7 @@ dll_path = engine_lib_path()
 if not os.path.exists(dll_path):
     print(f"SKIP behavioral (engine artifact missing: {dll_path})")
 else:
-    _VIZ_BIN = os.path.join(ROOT, "tools", "bin")
+    _VIZ_BIN = os.path.join(ROOT, "tools", "lib")
     if _VIZ_BIN not in sys.path:
         sys.path.insert(0, _VIZ_BIN)
     from viz_frame import VizFrame  # noqa: E402

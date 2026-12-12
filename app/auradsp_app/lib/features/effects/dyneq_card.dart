@@ -315,14 +315,18 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             label: '$bandLabel Attack',
             infoMessage: l.dqHintBandAttack,
             value: band == 0 ? m.dyneqB1Attack : (band == 1 ? m.dyneqB2Attack : m.dyneqB3Attack),
-            defaultValue: 2.0,
+            defaultValue: band == 0
+                ? ParamDefaults.dyneqB1Attack
+                : (band == 1
+                    ? ParamDefaults.dyneqB2Attack
+                    : ParamDefaults.dyneqB3Attack),
             onResetToDefault: () {
               if (band == 0) {
-                m.setDyneqB1Attack(2.0);
+                m.setDyneqB1Attack(ParamDefaults.dyneqB1Attack);
               } else if (band == 1) {
-                m.setDyneqB2Attack(2.0);
+                m.setDyneqB2Attack(ParamDefaults.dyneqB2Attack);
               } else {
-                m.setDyneqB3Attack(2.0);
+                m.setDyneqB3Attack(ParamDefaults.dyneqB3Attack);
               }
             },
             min: 0.1,
@@ -345,14 +349,18 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             label: '$bandLabel Release',
             infoMessage: l.dqHintBandRelease,
             value: band == 0 ? m.dyneqB1Release : (band == 1 ? m.dyneqB2Release : m.dyneqB3Release),
-            defaultValue: 120.0,
+            defaultValue: band == 0
+                ? ParamDefaults.dyneqB1Release
+                : (band == 1
+                    ? ParamDefaults.dyneqB2Release
+                    : ParamDefaults.dyneqB3Release),
             onResetToDefault: () {
               if (band == 0) {
-                m.setDyneqB1Release(120.0);
+                m.setDyneqB1Release(ParamDefaults.dyneqB1Release);
               } else if (band == 1) {
-                m.setDyneqB2Release(120.0);
+                m.setDyneqB2Release(ParamDefaults.dyneqB2Release);
               } else {
-                m.setDyneqB3Release(120.0);
+                m.setDyneqB3Release(ParamDefaults.dyneqB3Release);
               }
             },
             min: 10,

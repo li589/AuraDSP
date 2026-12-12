@@ -45,9 +45,9 @@ INSTALLER_BUILD_DIR = BUILD_DIR / "installer" / "dist"
 
 # 工具
 BUILD_WINDOWS_PS1 = ROOT / "tools" / "windows" / "build_windows.ps1"
-RESOURCE_PIPELINE = ROOT / "tools" / "resource_pipeline" / "build_packages.py"
-DIST_MANIFEST = ROOT / "tools" / "bin" / "dist_manifest.py"
-ENV_SANITIZER = ROOT / "tools" / "bin" / "win_env_sanitize.py"
+RESOURCE_PIPELINE = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
+DIST_MANIFEST = ROOT / "tools" / "gates" / "dist_manifest.py"
+ENV_SANITIZER = ROOT / "tools" / "build" / "win_env_sanitize.py"
 VERSION_RESOLVER = INSTALLER_DIR / "shared" / "version_resolver.py"
 
 # ---- Linux 平台（packkit/linux 的输入） ----

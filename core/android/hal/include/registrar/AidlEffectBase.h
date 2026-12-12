@@ -71,6 +71,18 @@ private:
     using DataMQ = ::android::AidlMessageQueue<float, SynchronizedReadWrite>;
     using EventFlag = ::android::hardware::EventFlag;
 
+    /* AND-12：IEffect 入口异常屏障——实现体在 *Impl，公开入口只做
+     * try/catch 转状态码，C++ 异常绝不穿透 binder 边界拖崩 HAL 进程。 */
+    ::ndk::ScopedAStatus openImpl(const Parameter::Common& common,
+                                  const std::optional<Parameter::Specific>& specific,
+                                  OpenEffectReturn* ret);
+    ::ndk::ScopedAStatus closeImpl();
+    ::ndk::ScopedAStatus commandImpl(CommandId in_commandId);
+    ::ndk::ScopedAStatus setParameterImpl(const Parameter& in_param);
+    ::ndk::ScopedAStatus getParameterImpl(const Parameter::Id& in_paramId,
+                                          Parameter* _aidl_return);
+    ::ndk::ScopedAStatus reopenImpl(OpenEffectReturn* _aidl_return);
+
     void threadLoop();
     /* 工作线程的一次数据面周期：持 mMutex 拷贝句柄即释放 → 无锁等事件 →
      * 每个「读-处理-写」块持 mDataMutex → 无锁回写状态。音频路径不碰慢速引擎
@@ -129,7 +141,10 @@ private:
      *
      * mMutex 控制面：状态迁移、回读字段（mCommon 等）、数据面句柄（三条 MQ、
      *   EventFlag、工作缓冲）的生命周期。工作线程每次被唤醒只在里面拷贝句柄就
-     *   释放；持它期间不调引擎、不 join 工作线程。
+     *   释放。持它期间不调引擎慢路径（open/close/invalidateViz 均已移到
+     *   锁外，AND-11）、不 join 工作线程——唯一例外是 open() 末尾对旧
+     *   工作线程的 join：可达路径上它恒为不可 join（close 已 join 或
+     *   从未启动），属防御性空操作。
      * mDataMutex 数据面：把一个「读-处理-写」块与 command(RESET) 的引擎重建、
      *   输入排空互斥。工作线程按块持有（RESET 至多等一个块），事件等待与状态
      *   回写都在它之外；RESET 持它时不持 mMutex。几何模式重钉（2026-12-06 P1）

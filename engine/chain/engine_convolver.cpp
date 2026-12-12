@@ -51,15 +51,21 @@ char* read_text_file(auradsp_handle h, const char* path, long max_bytes,
         }
         return nullptr;
     }
-    fseek(fp, 0, SEEK_END);
-    const long sz = ftell(fp);
-    if (sz <= 0 || sz > max_bytes) {
+    /* ENG-14: 64-bit size (Windows long/ftell overflow past 2 GiB);
+     * seek failure is an I/O error, distinct from empty/too large. */
+    const long long sz = auradsp::platform::file_size_64(fp);
+    if (sz < 0) {
+        fclose(fp);
+        set_error(h, "convolver.ir: io failed (seek failed)");
+        *st = AURADSP_E_IO;
+        return nullptr;
+    }
+    if (sz == 0 || sz > (long long)max_bytes) {
         fclose(fp);
         set_error(h, "convolver.ir: parse failed (empty or too large)");
         *st = AURADSP_E_PARAM;
         return nullptr;
     }
-    rewind(fp);
     char* buf = (char*)malloc((size_t)sz + 1);
     if (!buf) { fclose(fp); set_error(h, "convolver.ir: out of memory"); *st = AURADSP_E_IO; return nullptr; }
     const size_t got = fread(buf, 1, (size_t)sz, fp);
@@ -181,8 +187,10 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
         set_error(h, "convolver.ir: io failed (cannot open file)");
         return AURADSP_E_IO;
     }
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); set_error(h, "convolver.ir: io failed (seek failed)"); return AURADSP_E_IO; }
-    const long fsize = ftell(fp);
+    /* ENG-14: 64-bit size; ftell overflowed negative past 2 GiB on
+     * Windows and huge IRs were misreported as "file too small". */
+    const long long fsize = auradsp::platform::file_size_64(fp);
+    if (fsize < 0) { fclose(fp); set_error(h, "convolver.ir: io failed (seek failed)"); return AURADSP_E_IO; }
     if (fsize <= 44) { fclose(fp); set_error(h, "convolver.ir: file too small"); return AURADSP_E_PARAM; }
     const long long maxFileBytes = gate_file_bytes(h);
     if (fsize > maxFileBytes) {
@@ -190,7 +198,6 @@ auradsp_status load_ir_file(auradsp_handle h, const char* path) {
         set_error(h, "convolver.ir: file too large (exceeds configured gate.maxFileMb)");
         return AURADSP_E_PARAM;
     }
-    rewind(fp);
     unsigned char* bytes = (unsigned char*)conv_path_alloc((size_t)fsize);
     if (!bytes) { fclose(fp); h->ir_load_failed_oom = true; set_error(h, "convolver.ir: out of memory"); return AURADSP_E_IO; }
     const size_t got = fread(bytes, 1, (size_t)fsize, fp);

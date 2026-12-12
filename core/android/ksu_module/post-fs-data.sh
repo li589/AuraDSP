@@ -26,6 +26,18 @@ mkdir -p "$LOGDIR"
   XML_DST=/odm/etc/audio_effects_config.xml
   XML_PATCHED=$LOGDIR/audio_effects_config.xml
 
+  # AND-34：快照与当前系统 fingerprint 不符（OTA/厂商更新后旧快照）
+  # 或快照无绑定记录（旧版模块）时，整段跳过 overlay 与 xml 注入——
+  # 宁可效果不挂，也不用旧 vendor 库覆盖新系统。重装模块刷新快照。
+  SNAP_FP=$(cat "$MODDIR/soundfx_orig.fingerprint" 2>/dev/null)
+  CUR_FP=$(getprop ro.build.fingerprint)
+  if [ -z "$SNAP_FP" ] || [ "$SNAP_FP" != "$CUR_FP" ]; then
+    echo "WARN: snapshot fingerprint mismatch (snap='$SNAP_FP' cur='$CUR_FP')"
+    echo "WARN: skipping overlay; reinstall module to refresh snapshot"
+    echo "=== post-fs-data done (skipped) ==="
+    exit 0
+  fi
+
   # ---- 1. tmpfs overlay on soundfx ----
   if ! grep -q " $SFX tmpfs" /proc/mounts; then
     # 不用 context= 挂载：Enforcing 下 context=vendor_file 会让 HAL 对该
@@ -41,10 +53,15 @@ mkdir -p "$LOGDIR"
   fi
 
   # Restore stock soundfx + libauradsp_effect (idempotent)
-  rm -f "$SFX"/*
+  # AND-33：清/拷都保结构——子目录、隐藏文件、符号链接一个不丢
+  # （此前 glob rm/cp 丢非平坦结构，chmod 644 还剥目录 x 位）。
+  for entry in "$SFX"/* "$SFX"/.[!.]* "$SFX"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    rm -rf "$entry"
+  done
   # 恢复失败必须卸载 tmpfs 再退出，否则留下半空的 soundfx 目录
   # （service.sh 见 tmpfs 已挂载不会自愈，五域 G4-2）。
-  if ! cp "$MODDIR/soundfx_orig/"* "$SFX/"; then
+  if ! cp -a "$MODDIR/soundfx_orig/." "$SFX/"; then
     echo "FATAL: soundfx restore failed" >&2
     umount "$SFX" 2>/dev/null
     exit 1
@@ -54,10 +71,10 @@ mkdir -p "$LOGDIR"
     umount "$SFX" 2>/dev/null
     exit 1
   fi
-  chmod 644 "$SFX"/*
-  chcon u:object_r:vendor_file:s0 "$SFX"/* 2>/dev/null
-  chcon u:object_r:vendor_file:s0 "$SFX" 2>/dev/null
-  echo "soundfx restored: $(ls "$SFX" | wc -l) files"
+  # 文件 644 / 目录 755（X 只给目录与本就可执行者加 x）。
+  chmod -R u=rwX,go=rX "$SFX"
+  chcon -R u:object_r:vendor_file:s0 "$SFX" 2>/dev/null
+  echo "soundfx restored: $(ls -A "$SFX" | wc -l) entries"
 
   # ---- 2. patch stock odm xml (library + effect entries only) ----
   # 已挂载时 $XML_PATCHED 与 $XML_DST 是同一 inode（service.sh 会重跑本脚本）：

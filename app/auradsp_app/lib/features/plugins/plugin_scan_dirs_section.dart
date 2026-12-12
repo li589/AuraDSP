@@ -9,6 +9,9 @@
 //   [每行] 复选框 | 路径（内置条目带「内置」角标） | 打开文件夹 | 移除该条
 // 内置目录不可移除（按钮禁用），但**可以取消勾选**（2026-10-28 修正：
 // 只禁止删除，不禁止取消扫描，否则全选/清除无法表达真实全选语义）。
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
 import '../../core/design.dart';
@@ -19,6 +22,8 @@ import '../../core/theme.dart';
 import '../../platform/adapters.dart';
 import '../../ui/wheel_scroll.dart';
 import '../widgets.dart';
+
+bool _scanDirExists(String path) => ResourceGate.directoryExists(path);
 
 class PluginScanDirsSection extends StatefulWidget {
   final AppModel model;
@@ -38,6 +43,28 @@ class PluginScanDirsSection extends StatefulWidget {
 
 class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
   final ScrollController _scrollCtrl = ScrollController();
+  // APP2-74: 存在性异步缓存，build 不做同步 stat；重扫防抖合并。
+  final Map<String, bool> _existsCache = {};
+  Timer? _rescanTimer;
+
+  void _scheduleRescan() {
+    _rescanTimer?.cancel();
+    _rescanTimer = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) widget.onRescan();
+    });
+  }
+
+  void _ensureExists(List<PluginScanDirEntry> entries) {
+    for (final e in entries) {
+      if (_existsCache.containsKey(e.path)) continue;
+      _existsCache[e.path] = true; // 占位防重复发起，回来再校正
+      compute(_scanDirExists, e.path).then((v) {
+        if (mounted && _existsCache[e.path] != v) {
+          setState(() => _existsCache[e.path] = v);
+        }
+      });
+    }
+  }
 
   AppModel get model => widget.model;
   VoidCallback get onAddDir => widget.onAddDir;
@@ -45,6 +72,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
 
   @override
   void dispose() {
+    _rescanTimer?.cancel();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -54,6 +82,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
     final p = paletteOf(context);
     final l = l10nOf(context);
     final entries = model.config.pluginScanDirs;
+    _ensureExists(entries);
 
     final allOn = entries.isNotEmpty && entries.every((e) => e.enabled);
     final allOff = entries.every((e) => !e.enabled);
@@ -83,9 +112,10 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                 child: Checkbox(
                   value: allOn ? true : (allOff ? false : null),
                   tristate: true,
-                  onChanged: (v) {
-                    model.setAllPluginScanDirsEnabled(v ?? false);
-                    onRescan();
+                  onChanged: (_) {
+                    // APP2-74: 混合态点击先全选，而非 tristate 循环全清。
+                    model.setAllPluginScanDirsEnabled(!allOn);
+                    _scheduleRescan();
                   },
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -105,7 +135,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                     ? null
                     : () {
                         model.setAllPluginScanDirsEnabled(false);
-                        onRescan();
+                        _scheduleRescan();
                       },
                 icon: const Icon(Icons.deselect_rounded, size: 16),
                 visualDensity: VisualDensity.compact,
@@ -163,9 +193,10 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                       final e = entries[index];
                       return _ScanDirRow(
                         entry: e,
+                        exists: _existsCache[e.path] ?? true,
                         onToggle: (v) {
                           model.setPluginScanDirEnabled(e.path, v);
-                          onRescan();
+                          _scheduleRescan();
                         },
                         onOpen: () =>
                             PlatformAdapters.instance.shell.openPath(e.path),
@@ -173,7 +204,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                             ? null
                             : () {
                                 model.removePluginScanDir(e.path);
-                                onRescan();
+                                _scheduleRescan();
                               },
                       );
                     },
@@ -189,12 +220,14 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
 
 class _ScanDirRow extends StatelessWidget {
   final PluginScanDirEntry entry;
+  final bool exists;
   final ValueChanged<bool> onToggle;
   final VoidCallback onOpen;
   final VoidCallback? onRemove;
 
   const _ScanDirRow({
     required this.entry,
+    required this.exists,
     required this.onToggle,
     required this.onOpen,
     required this.onRemove,
@@ -204,7 +237,6 @@ class _ScanDirRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
-    final exists = ResourceGate.directoryExists(entry.path);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -274,7 +306,7 @@ class _ScanDirRow extends StatelessWidget {
           ],
           IconButton(
             tooltip: l.plugOpenFolder,
-            onPressed: onOpen,
+            onPressed: exists ? onOpen : null,
             icon: const Icon(Icons.folder_open_rounded, size: 15),
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,

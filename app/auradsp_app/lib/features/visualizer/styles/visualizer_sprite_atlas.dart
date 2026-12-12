@@ -129,9 +129,11 @@ class VisualizerSpriteAtlas {
       // D4-b 口径（2026-11-08 全修轮次顺带修复）：匿名丢弃异常是
       // R3 违规——图集损坏必须在调试日志里留痕，不能静默失踪。
       swallow(e, st);
-      _failed = true;
+      // APP2-108: 旧代次失败不得毒化新代次。
+      if (gen == _generation) _failed = true;
     } finally {
-      _loading = null;
+      // APP2-108: 旧代次 finally 不得清新代次的在飞标记。
+      if (gen == _generation) _loading = null;
     }
   }
 

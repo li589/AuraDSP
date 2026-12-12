@@ -19,6 +19,7 @@
 // 面不持有），故 formatChanged 在 Linux 侧不产生。
 import 'dart:async';
 
+import '../../core/error_sink.dart';
 import '../port/system_monitor.dart';
 
 typedef LinuxSysMonProbe = LinuxAudioSnapshot Function();
@@ -55,13 +56,36 @@ class LinuxSystemMonitor implements LinuxSystemMonitorPort {
   void stop() {
     _timer?.cancel();
     _timer = null;
+    // APP3-24：停后清基线/故障态，重启不拿陈旧快照分类。
+    _prev = null;
+    _wasDown = false;
   }
 
   /// isolate linuxstatus 事件已带来新真值时同步基线。
   @override
   void noteExternalSnapshot(LinuxAudioSnapshot snap) {
+    // APP3-24：外部快照同样参与塌空/恢复判定——旧实现塌空时
+    // 不置 _wasDown、恢复时直接清，服务重启被漏报。
+    final prev = _prev;
+    if (prev != null && prev.populated && snap.collapsed) {
+      _wasDown = true;
+    }
     _prev = snap;
-    if (snap.populated) _wasDown = false;
+    if (_wasDown && snap.populated) {
+      _wasDown = false;
+      _dispatch(const SysMonEvent(
+        SysMonEventKind.audioServiceRestarted,
+        detail: 'pulse/pipewire probe recovered (external)',
+      ));
+    }
+  }
+
+  void _dispatch(SysMonEvent e) {
+    try {
+      onEvent(e);
+    } catch (err, st) {
+      swallow(err, st);
+    }
   }
 
   /// 两份快照的变化分类（纯函数）：默认 sink 变更 / 设备集
@@ -92,22 +116,32 @@ class LinuxSystemMonitor implements LinuxSystemMonitorPort {
   }
 
   /// 一轮监听（定时器与测试共用入口）。
+  /// APP3-24：onTick/probe/onEvent 异常全部收敛，基线在派发
+  /// 前推进——任一回调抛错不穿透 Timer、不重复上报。
   void tick() {
-    onTick?.call();
-    final snap = probe();
+    try {
+      onTick?.call();
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    final LinuxAudioSnapshot snap;
+    try {
+      snap = probe();
+    } catch (e, st) {
+      swallow(e, st);
+      return;
+    }
     final prev = _prev;
+    final events = <SysMonEvent>[];
     if (prev != null && snap != prev) {
-      // 塌空→恢复的服务重启判定优先于普通分类。
       if (_wasDown && snap.populated) {
-        onEvent(const SysMonEvent(
+        events.add(const SysMonEvent(
           SysMonEventKind.audioServiceRestarted,
           detail: 'pulse/pipewire probe recovered',
         ));
         _wasDown = false;
       } else {
-        for (final e in classify(prev, snap)) {
-          onEvent(e);
-        }
+        events.addAll(classify(prev, snap));
       }
     }
     if (snap.populated) _wasDown = false;
@@ -115,5 +149,8 @@ class LinuxSystemMonitor implements LinuxSystemMonitorPort {
       _wasDown = true;
     }
     _prev = snap;
+    for (final e in events) {
+      _dispatch(e);
+    }
   }
 }

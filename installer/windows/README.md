@@ -36,7 +36,12 @@ python tools/resource_pipeline/build_packages.py
 python installer/windows/pack.py --build-installer --mode all --resources core
 ```
 
-要点：ASIO 驱动的规范文件名是 `auraasio_driver.dll`（ADR-008；pack.py 按此名收集、入包归一化，`AuraAsioDriver.dll` 别名仅兼容识别）；setup 模式缺该 DLL 或 VAIO 产物会直接报错并指明构建路径。驱动正式签名（Attestation/EV）未完成前，产物为测试签名口径，见 05 号规划风险项。编译与打包逻辑的持续验证见 `.github/workflows/windows-installer.yml`。
+要点（INS-97 操作纪律）：改向导必须带 `--build-installer` 并核对
+installer 印章/向导哈希（复用旧构建目录时印章不符即拒绝）；pack
+输入是 staging（`dist/AuraDSP-Windows-x64/`）不是 runner 输出，
+直接打包前先同步 staging；打包后抽验包内 app.so/向导哈希与本轮
+构建一致，四件与上一轮比哈希（Setup 相同即事故，除非本轮确无
+载荷变化并已说明）。ASIO 驱动的规范文件名是 `auraasio_driver.dll`（ADR-008；pack.py 按此名收集、入包归一化，`AuraAsioDriver.dll` 别名仅兼容识别）；setup 模式缺该 DLL 或 VAIO 产物会直接报错并指明构建路径。驱动正式签名（Attestation/EV）未完成前，产物为测试签名口径，见 05 号规划风险项。编译与打包逻辑的持续验证见 `.github/workflows/windows-installer.yml`。
 
 ### 3.1 一轮完整交付（推荐入口）
 

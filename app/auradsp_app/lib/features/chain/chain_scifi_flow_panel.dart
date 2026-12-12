@@ -104,7 +104,9 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       _isExpanded = !_isExpanded;
       if (_isExpanded) {
         _expandCtrl.forward();
-        _circuitPulseCtrl.repeat();
+        if (PlatformAdapters.instance.window.isVisible) {
+          _circuitPulseCtrl.repeat();
+        }
       } else {
         _expandCtrl.reverse();
         _circuitPulseCtrl.stop();
@@ -311,10 +313,8 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
           SizeTransition(
             sizeFactor: _expandAnim,
             alignment: Alignment.topCenter,
-            child: AnimatedBuilder(
-              animation: _circuitPulseCtrl,
-              builder: (context, _) {
-                return Container(
+            // APP2-10: 脉冲只驱动背景 painter，节点树不逐帧重建。
+            child: Container(
                   height: 240,
                   decoration: BoxDecoration(
                     color: p.bg.withValues(alpha: 0.94),
@@ -329,10 +329,13 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                     children: [
                       // 背景有机电路走线与电流流光粒子
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: _CircuitBoardPainter(
-                            palette: p,
-                            pulseProgress: _circuitPulseCtrl.value,
+                        child: AnimatedBuilder(
+                          animation: _circuitPulseCtrl,
+                          builder: (context, _) => CustomPaint(
+                            painter: _CircuitBoardPainter(
+                              palette: p,
+                              pulseProgress: _circuitPulseCtrl.value,
+                            ),
                           ),
                         ),
                       ),
@@ -434,8 +437,6 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       ),
                     ],
                   ),
-                );
-              },
             ),
           ),
         ],

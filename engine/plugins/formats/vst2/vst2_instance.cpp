@@ -92,9 +92,10 @@ using VstPluginMainProc = vst_effect_t*(VST_FUNCTION_INTERFACE*)(vst_host_callba
 class Vst2Instance;
 
 /* VSTPluginMain 构造期间 AEffect 尚不存在，回调里的 effect 可能为空；
- * 此时用 thread_local 和全局原子后备指向正在构造的实例，兼顾主线程与后台工作线程。 */
+ * 此时用 thread_local 指向正在构造的实例（PLG-45：全局后备会在并发
+ * load 时串扰到另一实例，已移除——插件后台线程在构造期的回调拿不到
+ * 身份时按未知处理，返回 0 是安全退化）。 */
 thread_local Vst2Instance* g_constructing = nullptr;
-static std::atomic<Vst2Instance*> s_latestConstructing{nullptr};
 
 #if defined(_MSC_VER)
 static vst_effect_t* safeCallMainProc(VstPluginMainProc proc, vst_host_callback_t cb) {
@@ -272,6 +273,22 @@ public:
 
     ~Vst2Instance() override { unload(); }
 
+    // PLG-11: per-instance DLL-directory hold; setup/release pair once
+    // per instance regardless of repeated showEditor calls.
+    void acquireDllDirs(const std::string& path) {
+        if (m_dllDirsHeld) return;
+        setupPluginDllDirectories(path);
+        m_dllDirsPath = path;
+        m_dllDirsHeld = true;
+    }
+    void releaseDllDirs() {
+        if (!m_dllDirsHeld) return;
+        m_dllDirsHeld = false;
+        releasePluginDllDirectories(m_dllDirsPath);
+    }
+    bool m_dllDirsHeld = false;
+    std::string m_dllDirsPath;
+
     bool load(const std::string& path, const std::string& pluginId,
               const PluginMetadata* scanSeed = nullptr) override {
         unload();
@@ -295,26 +312,26 @@ public:
             return fail("VST2 file not found");
         }
 
-        setupPluginDllDirectories(path);
+        acquireDllDirs(path);
 
         const std::wstring wpath = utf8ToWide(path);
         const int hostBits = (sizeof(void*) == 8) ? 64 : 32;
         const int binBits = pluginBinaryBitness(wpath);
         m_meta.is64Bit = (binBits != 32);
         if (binBits != 0 && binBits != hostBits) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail(hostBits == 64
                             ? "32 位插件无法在 64 位宿主加载：请使用 32 位位桥宿主"
                             : "64 位插件无法在 32 位位桥宿主加载");
         }
         if (!peHasVst2Entry(wpath)) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Not a VST2 plugin (missing VSTPluginMain/main export)");
         }
 
         m_module = platform::module_open_utf8(path.c_str());
         if (!m_module) {
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Failed to load VST2 DLL: " +
                         std::string(platform::module_last_error_text()));
         }
@@ -328,7 +345,7 @@ public:
         if (!mainProc) {
             platform::module_abandon(m_module);
             m_module = nullptr;
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("Missing VSTPluginMain/main export in VST2 binary");
         }
 
@@ -338,19 +355,18 @@ public:
             m_pump.reset();
             platform::module_abandon(m_module);
             m_module = nullptr;
-            releasePluginDllDirectories(path);
+            releaseDllDirs();
             return fail("VST2 main thread failed to start");
         }
 
         bool ok = false;
         const bool ran = m_pump->postTaskAndWait(
             [&]() {
+                Vst2Instance* previousConstructing = g_constructing;
                 g_constructing = this;
-                s_latestConstructing.store(this, std::memory_order_release);
                 vst_effect_t* effect = safeCallMainProc(
                     mainProc, reinterpret_cast<vst_host_callback_t>(&Vst2Instance::hostCallback));
-                g_constructing = nullptr;
-                s_latestConstructing.store(nullptr, std::memory_order_release);
+                g_constructing = previousConstructing;
 
                 if (!effect || effect->magic_number != static_cast<int32_t>(VST_MAGICNUMBER) ||
                     !effect->control) {
@@ -394,6 +410,18 @@ public:
     }
 
     void unload() override {
+        if (m_threadAbandoned.load(std::memory_order_acquire)) {
+            // PLG-51: abandoned instance -- pump thread may still be
+            // inside plugin code. Skip every teardown touch (editor,
+            // dispatcher, module, DLL directories); the manager
+            // quarantines the whole instance.
+            m_active.store(false, std::memory_order_release);
+            m_loaded.store(false, std::memory_order_release);
+            m_effect = nullptr;
+            m_module = nullptr;
+            m_pump.reset();
+            return;
+        }
         closeEditor();
 
         if (m_effect && m_pump && m_pump->isReady() &&
@@ -440,7 +468,7 @@ public:
             m_module = nullptr;
         }
 
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
     }
 
     bool activate(double sampleRate, uint32_t maxBlockSize) override {
@@ -451,13 +479,17 @@ public:
         m_maxBlockSize = maxBlockSize > 0 ? maxBlockSize : 1024;
         ensureScratch(m_maxBlockSize);
 
+        if (!m_pump || !m_pump->isReady()) {
+            // PLG-51: task never submitted -- recoverable, do not
+            // permanently quarantine the instance.
+            return false;
+        }
         bool ok = false;
         // [2026-12-10 Carla 定罪] 已激活时先补一个完整停用序列再激活：
         // 链重建（采样率/后端切换）可能对已激活实例再调 activate()，
         // DPF 类插件断言 activate 要求 !fIsActive（:958）。
         const bool wasActive = m_active.load(std::memory_order_acquire);
-        const bool ran = m_pump && m_pump->isReady() &&
-                         m_pump->postTaskAndWait(
+        const bool ran = m_pump->postTaskAndWait(
                              [&, wasActive]() {
                                  if (wasActive) {
                                      dispatch(VST_EFFECT_OPCODE_PROCESS_END);
@@ -478,6 +510,10 @@ public:
                              },
                              5000);
         if (!ran || !ok) {
+            // Timed out mid-sequence: plugin may be suspended while
+            // m_active still reads true -- clear it so process()
+            // never calls into a half-stopped effect.
+            m_active.store(false, std::memory_order_release);
             m_threadAbandoned.store(true, std::memory_order_release);
             return false;
         }
@@ -631,7 +667,7 @@ public:
         if (!(m_effect->flags & VST_EFFECT_FLAG_EDITOR)) return false;
 
         m_editorTitle = title;
-        setupPluginDllDirectories(m_meta.path);
+        acquireDllDirs(m_meta.path);
         if (m_editorOpen.load(std::memory_order_acquire) && m_editorHwnd &&
             IsWindow(m_editorHwnd)) {
             ShowWindow(m_editorHwnd, SW_SHOW);
@@ -689,6 +725,10 @@ public:
                     size = dispatch(VST_EFFECT_OPCODE_GET_CHUNK_DATA, 0, 0, &chunk);
                 }
                 if (size > 0 && chunk) {
+                    // PLG-46: plugin-reported chunk size is untrusted;
+                    // cap before copying (load side caps at 64MiB
+                    // file / 256MiB stream -- save uses the same top).
+                    if (size > 256LL * 1024 * 1024) return;
                     payload.assign(static_cast<uint8_t*>(chunk),
                                    static_cast<uint8_t*>(chunk) + size);
                     kind = kAur2KindChunk;
@@ -711,7 +751,11 @@ public:
                 }
             },
             3000);
-        if (!got || payload.empty()) return false;
+        if (!got) {
+            m_threadAbandoned.store(true, std::memory_order_release);
+            return false;
+        }
+        if (payload.empty()) return false;
 
         fs::path p(filePath);
         std::error_code ec;
@@ -758,8 +802,9 @@ public:
         // 文件声明的插件身份（AUR2 头 uniqueId / .fxp 的 fxID）；0 = 无
         // 从对账。装载前在泵线程内与当前插件对账（审计·预设中1）。
         uint32_t expectedPluginId = 0;
-        // .fxp 的 FPCh 参数形态：无 count 前缀、float 大端序。
+        // .fxp 的 FxCk 参数形态：无 count 前缀、float 大端序。
         bool paramsBigEndianNoCount = false;
+        uint32_t fxpParamCount = 0;  // FxCk numParams@24 (0 = derive)
 
         if (file.size() >= sizeof(Aur2Header) &&
             std::memcmp(file.data(), kAur2Magic, 4) == 0) {
@@ -773,12 +818,13 @@ public:
             payloadSize = header.payloadSize;
         } else if (file.size() >= 60 &&
                    std::memcmp(file.data(), "CcnK", 4) == 0) {
-            // 标准 .fxp（VST2 fxProgram 布局，字段全部大端）：
+            // 标准 .fxp（vstfxstore.h 布局，字段全部大端）：
             //   'CcnK' | byteSize | fxMagic | version | fxID | fxVersion |
-            //   numPrograms | prgName[28] | (FxCk: chunkSize + chunk)
-            // fxMagic='FxCk' 为 chunk 形态、'FPCh' 为参数形态。
-            // 2026-11-08 审计修正：旧实现按小端在偏移 4 读 chunkSize、
-            // 偏移 20 取数据，与规范布局不符，真实 .fxp 恒被拒绝。
+            //   numParams@24 | prgName[28]@28 | payload@56
+            // fxMagic='FxCk' 为参数形态（payload = 大端 float 数组，
+            // 个数 numParams）；'FPCh' 为 opaque chunk 形态
+            // （payload = chunkSize@56 + chunk@60）。PLG-07：旧实现
+            // 两者写反，真实 .fxp 恒被误解析。
             auto be32 = [&file](size_t off) -> uint32_t {
                 return (static_cast<uint32_t>(file[off]) << 24) |
                        (static_cast<uint32_t>(file[off + 1]) << 16) |
@@ -787,18 +833,19 @@ public:
             };
             const uint32_t fxMagic = be32(8);
             expectedPluginId = be32(16);
-            if (fxMagic == 0x4678436Bu) {  // 'FxCk'
+            if (fxMagic == 0x46504368u) {  // 'FPCh' chunk
                 const uint32_t chunkSize = be32(56);
                 if (chunkSize == 0 || chunkSize > file.size() - 60)
                     return false;
                 kind = kAur2KindChunk;
                 payload = file.data() + 60;
                 payloadSize = chunkSize;
-            } else if (fxMagic == 0x46504368u) {  // 'FPCh'
+            } else if (fxMagic == 0x4678436Bu) {  // 'FxCk' params
                 kind = kAur2KindParams;
                 payload = file.data() + 56;
                 payloadSize = file.size() - 56;
                 paramsBigEndianNoCount = true;
+                fxpParamCount = be32(24);
             } else {
                 return false;
             }
@@ -829,7 +876,7 @@ public:
                     }
                 } else if (m_effect->set_parameter) {
                     // 参数形态两种：AUR2（count 前缀 + 原生端 float）与
-                    // .fxp FPCh（无前缀、大端 float）。下标按目标插件
+                    // .fxp FxCk（无前缀、大端 float）。下标按目标插件
                     // num_params 夹取、值夹到 [0,1]、非有限数归零
                     // （审计·预设中1：旧实现只按文件长度夹取 count，
                     // 畸形文件可送越界下标与任意 float）。
@@ -838,6 +885,8 @@ public:
                     if (paramsBigEndianNoCount) {
                         count = static_cast<uint32_t>(payloadSize /
                                                       sizeof(float));
+                        if (fxpParamCount > 0 && fxpParamCount < count)
+                            count = fxpParamCount;
                         floats = payload;
                     } else if (payloadSize >= sizeof(uint32_t)) {
                         std::memcpy(&count, payload, sizeof(count));
@@ -915,7 +964,7 @@ private:
             m_module = nullptr;
             m_pump.reset();
         }
-        releasePluginDllDirectories(m_meta.path);
+        releaseDllDirs();
     }
 
     intptr_t dispatch(int32_t opcode, int32_t index = 0, intptr_t value = 0,
@@ -951,7 +1000,8 @@ private:
         char buf[512] = {};
         const intptr_t r = dispatch(opcode, 0, 0, buf);
         if (r == 0 && buf[0] == '\0') return false;
-        out.assign(buf);
+        // PLG-49: plugin may fill all 512 bytes without a NUL.
+        out.assign(buf, strnlen(buf, sizeof(buf)));
         return !out.empty();
     }
 
@@ -1015,6 +1065,16 @@ private:
 
     bool showEditorOnPumpThread() {
         if (!m_effect || !m_effect->control) return false;
+        // PLG-47: window died but state residue remains -- run the
+        // old teardown before creating a second editor.
+        if (m_editorOpen.load(std::memory_order_acquire) || m_editorHwnd) {
+            if (m_editorHwnd && IsWindow(m_editorHwnd)) {
+                ShowWindow(m_editorHwnd, SW_SHOW);
+                FlashEditorToFront(m_editorHwnd);
+                return true;
+            }
+            closeEditorOnPumpThread();
+        }
         EnsureVst2WindowClassRegistered();
 
         vst_rect_t* rect = nullptr;
@@ -1041,8 +1101,15 @@ private:
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         m_pump->registerEditor(hwnd);
 
-        dispatch(VST_EFFECT_OPCODE_EDITOR_OPEN, 0, 0, reinterpret_cast<void*>(hwnd));
-        if (!IsWindow(hwnd)) {
+        const intptr_t opened = dispatch(VST_EFFECT_OPCODE_EDITOR_OPEN, 0, 0,
+                                         reinterpret_cast<void*>(hwnd));
+        if (!IsWindow(hwnd) ||
+            (opened == 0 && !GetWindow(hwnd, GW_CHILD))) {
+            // PLG-47: EDITOR_OPEN failed and no child appeared --
+            // do not mark a dead editor as open.
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            if (m_pump) m_pump->unregisterEditor(hwnd);
+            if (IsWindow(hwnd)) DestroyWindow(hwnd);
             m_editorHwnd = nullptr;
             m_editorOpen.store(false, std::memory_order_release);
             return false;
@@ -1205,15 +1272,12 @@ private:
             case VST_HOST_OPCODE_SUPPORTS: { /* 37 */
                 if (!ptr) return VST_STATUS_FALSE;
                 const char* canDo = static_cast<const char*>(ptr);
-                if (std::strcmp(canDo, "sendVstEvents") == 0 ||
-                    std::strcmp(canDo, "sendVstMidiEvent") == 0 ||
-                    std::strcmp(canDo, "receiveVstEvents") == 0 ||
-                    std::strcmp(canDo, "receiveVstMidiEvent") == 0 ||
-                    std::strcmp(canDo, "sizeWindow") == 0 ||
+                // PLG-45: only claim what process()/lifecycle really
+                // do -- no event/MIDI delivery, no IO-change rebuild,
+                // no shell hosting.
+                if (std::strcmp(canDo, "sizeWindow") == 0 ||
                     std::strcmp(canDo, "sendVstTimeInfo") == 0 ||
-                    std::strcmp(canDo, "acceptIOChanges") == 0 ||
                     std::strcmp(canDo, "startStopProcess") == 0 ||
-                    std::strcmp(canDo, "shellCategory") == 0 ||
                     std::strcmp(canDo, "supplyIdle") == 0) {
                     return VST_STATUS_TRUE;
                 }
@@ -1246,9 +1310,14 @@ private:
                                                         int32_t index, intptr_t value,
                                                         void* ptr, float opt) {
         Vst2Instance* self = nullptr;
-        if (effect && effect->_unknown_00) self = static_cast<Vst2Instance*>(effect->_unknown_00);
+        // PLG-45: only trust the reserved field on a well-formed
+        // AEffect (magic checked); a plugin that left it uninitialised
+        // must not hand us a wild pointer.
+        if (effect && effect->magic_number == static_cast<int32_t>(VST_MAGICNUMBER) &&
+            effect->_unknown_00) {
+            self = static_cast<Vst2Instance*>(effect->_unknown_00);
+        }
         if (!self) self = g_constructing;
-        if (!self) self = s_latestConstructing.load(std::memory_order_acquire);
         if (!self) return 0;
         return self->handleHostCallback(opcode, index, value, ptr, opt);
     }

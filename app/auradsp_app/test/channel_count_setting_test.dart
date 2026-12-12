@@ -250,7 +250,6 @@ void main() {
     });
 
     testWidgets('手动值高于输出路径能力：显示生效钳制说明', (tester) async {
-      if (!PlatformProfile.isWindows) return;
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -278,6 +277,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('最多 2 声道'), findsOneWidget);
-    });
+    },
+        skip: !PlatformProfile.isWindows); // VAIO 钳制说明仅 Windows 形态
   });
 }

@@ -143,6 +143,18 @@ class WindowsPlan:
                                  setup_signature_check == "skip"):
             raise die("发布编排拒绝 unsigned/skip Setup 策略；"
                       "仅允许本地直接调用 pack.py 生成测试包")
+        # INS-24 / A3 裁定（2026-12-12）：编排未显式选模式时，旧行为是
+        # 什么都不转发，pack 侧 resolve_signature_mode 默认 unsigned + skip，
+        # 于是正式发布忘带 --sign 就静默产出不验签的 Setup。改为：setup
+        # 模式下未显式指定即默认 production（正式签名）；test/unsigned
+        # 仍须显式参数，绝不静默降级。
+        if "setup" in modes and signature_mode is None and not sign \
+                and not what_if:
+            signature_mode = "production"
+            if setup_signature_check is None:
+                setup_signature_check = "verify"
+            log("编排默认采用 production 正式签名"
+                "（调试/测试签名或无签名请显式指定 --signature-mode）")
         # INS-12（2026-11-30 增量审查）：未签名测试后门不得经发布
         # 编排进入发行 Setup。env 会被 pack 子进程逐层继承，构建机
         # 环境残留时旧行为只警告一行就把引导壳验签编成恒真，且

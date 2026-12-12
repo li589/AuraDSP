@@ -58,6 +58,12 @@ function Test-Admin {
 
 function Get-TestSigning {
     $out = & $BcdEdit /enum '{current}' 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        # INS-39: query failure is not "testsigning off" -- return
+        # $null so callers fail closed instead of misreporting.
+        Write-Log "WARN: bcdedit query failed (exit $LASTEXITCODE); testsigning state unknown."
+        return $null
+    }
     return [bool]($out | Select-String -Pattern '^\s*testsigning\s+Yes')
 }
 
@@ -87,7 +93,9 @@ function Get-VaioDevices {
     # never matches (status used to always report 0 devices). Match
     # the friendly name / hardware IDs instead.
     $found = @()
-    $cands = @(Get-PnpDevice -ErrorAction SilentlyContinue |
+    # INS-39: -PresentOnly -- ghost (non-present) nodes must not
+    # pollute status / 259 / uninstall-residue verdicts.
+    $cands = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
                Where-Object { $_.InstanceId -like 'ROOT\*' -or $_.Class -eq 'MEDIA' })
     foreach ($d in $cands) {
         $hit = $false
@@ -117,6 +125,46 @@ function Remove-DevconDevices {
         # stays loaded in the kernel.
         if ($rmOut | Select-String -Pattern 'reboot') { $script:VaioRemovePended = $true }
     }
+}
+
+function Get-StagedVaioPackages {
+    # Published oemXX.inf names of staged AuraVaioDriver packages.
+    # Parse /enum-drivers in per-driver blocks, tolerant of localized
+    # (zh-CN / en-US) pnputil key names.
+    $enumOut = & $PnpUtil /enum-drivers 2>&1 | Out-String
+    $drvBlocks = [regex]::Split($enumOut, "(?=\u53d1\u5e03\u540d\u79f0\s*:|Published Name\s*:)")
+    $oemNames = @()
+    foreach ($b in $drvBlocks) {
+        if ($b -notmatch 'auravaiodriver\.inf') { continue }
+        $pub = ([regex]::Match($b, '(?:\u53d1\u5e03\u540d\u79f0|Published Name)\s*:\s*(\S+)')).Groups[1].Value
+        if ($pub) { $oemNames += $pub }
+    }
+    return @($oemNames | Select-Object -Unique)
+}
+
+function Remove-StagedVaioPackages {
+    # INS-29: delete already-staged AuraVaioDriver packages.
+    # DriverStore package identity (INF + file Authenticode hashes)
+    # does NOT include the catalog signature, so a same-version
+    # re-signed repair package is judged "already exists" and the
+    # old unsigned .cat keeps serving (Code 52, r52). Install must
+    # delete the old package first, exactly like uninstall.
+    $failed = $false
+    $oemNames = @(Get-StagedVaioPackages)
+    if ($oemNames.Count -eq 0) {
+        Write-Log 'No staged AuraVaioDriver package in DriverStore.'
+    } else {
+        foreach ($oem in $oemNames) {
+            $delOut = & $PnpUtil /delete-driver $oem /uninstall /force 2>&1
+            $delCode = $LASTEXITCODE
+            $delOut | ForEach-Object { Write-Log "  pnputil($oem): $_" }
+            if ($delCode -ne 0) {
+                Write-Log "WARN: pnputil /delete-driver $oem failed (exit $delCode)."
+                $failed = $true
+            }
+        }
+    }
+    return (-not $failed)
 }
 
 function Test-DriverFiles {
@@ -155,6 +203,15 @@ if ($Action -eq 'install') {
     }
     Install-TestCertificate
     Remove-DevconDevices   # clean stale node, matches the DRV convention
+    # INS-29: delete staged package(s) BEFORE add-driver, or a
+    # re-signed repair package is skipped by package identity and
+    # the old unsigned .cat survives. Failure is fatal: continuing
+    # would report success while the broken package stays staged.
+    if (-not (Remove-StagedVaioPackages)) {
+        Write-Log 'ERROR: could not delete the previously staged driver package;'
+        Write-Log '       refusing to install over it (stale .cat would survive).'
+        exit 5
+    }
 
     & $PnpUtil /add-driver $Inf /install 2>&1 | ForEach-Object { Write-Log "  pnputil: $_" }
     if ($LASTEXITCODE -ne 0) {
@@ -195,9 +252,13 @@ if ($Action -eq 'install') {
         # Judge by the resulting system state, not the exit code
         # alone (same approach as the dev script install_driver.ps1,
         # which counts device nodes after devcon).
+        # INS-39: do not rely on the English success string alone
+        # (localized devcon output). We removed the old node before
+        # pnputil, so a present device after devcon install means
+        # the node was (re)created; exit 1 then is reboot-required.
         $devconOk = [bool]($devconOut | Select-String -SimpleMatch 'Drivers installed successfully')
         $devsNow = @(Get-VaioDevices)
-        if ($devconOk -and $devsNow.Count -gt 0) {
+        if ($devconCode -eq 1 -and $devsNow.Count -gt 0) {
             Write-Log 'Installed. NOTE: the previous driver is still loaded in memory,'
             Write-Log '      so a REBOOT is required before the new driver takes effect.'
             Write-Log '      (devcon exit 1 here means reboot-required, not failure.)'
@@ -212,41 +273,9 @@ if ($Action -eq 'install') {
 
 if ($Action -eq 'uninstall') {
     Remove-DevconDevices
-    # Resolve the published oemXX.inf names instead of guessing:
-    # pnputil /delete-driver needs published names, not the original
-    # INF name. Parse /enum-drivers in per-driver blocks, tolerant of
-    # localized (zh-CN / en-US) pnputil key names. The previous
-    # English-only line parse silently resolved nothing on Chinese
-    # Windows, and the delete-by-original-name fallback is rejected
-    # by pnputil -- the package (and its endpoints) survived
-    # uninstall (real-machine report 2026-11-09). Same block-parse
-    # approach as the dev script's Get-AuraDriverPackages.
-    $enumOut = & $PnpUtil /enum-drivers 2>&1 | Out-String
-    $drvBlocks = [regex]::Split($enumOut, "(?=发布名称\s*:|Published Name\s*:)")
-    $oemNames = @()
-    foreach ($b in $drvBlocks) {
-        if ($b -notmatch 'auravaiodriver\.inf') { continue }
-        $pub = ([regex]::Match($b, '(?:发布名称|Published Name)\s*:\s*(\S+)')).Groups[1].Value
-        if ($pub) { $oemNames += $pub }
-    }
-    # Deletion results are checked per package (review R-D
-    # L1): previously $LASTEXITCODE was never read and the
-    # final line claimed success unconditionally -- the log
-    # now tells the truth per package and in the summary.
-    $pkgDeleteFailed = $false
-    if ($oemNames.Count -eq 0) {
-        Write-Log 'WARN: no published AuraVaioDriver package found in DriverStore (already removed?).'
-    } else {
-        foreach ($oem in ($oemNames | Select-Object -Unique)) {
-            $delOut = & $PnpUtil /delete-driver $oem /uninstall /force 2>&1
-            $delCode = $LASTEXITCODE
-            $delOut | ForEach-Object { Write-Log "  pnputil($oem): $_" }
-            if ($delCode -ne 0) {
-                Write-Log "WARN: pnputil /delete-driver $oem failed (exit $delCode)."
-                $pkgDeleteFailed = $true
-            }
-        }
-    }
+    # Delete staged packages via the shared helper (INS-29): the
+    # same enumeration install uses before add-driver.
+    $pkgDeleteFailed = -not (Remove-StagedVaioPackages)
 
     if ($RemoveTestCert) {
         $thumb = $null

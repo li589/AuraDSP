@@ -25,8 +25,8 @@ DART_ROOT = os.path.join(ROOT, "app", "auradsp_app")
 TRACE = os.path.join(DART_ROOT, "lib", "core", "debug", "debug_trace.dart")
 PROBE = os.path.join(DART_ROOT, "test", "_ui_probe.dart")
 MAIN = os.path.join(DART_ROOT, "lib", "main.dart")
-COLLECT = os.path.join(ROOT, "tools", "uitest", "ui_trace_collect.py")
-GEN = os.path.join(ROOT, "tools", "uitest", "ui_case_gen.py")
+COLLECT = os.path.join(ROOT, "tools", "gen", "uitest", "ui_trace_collect.py")
+GEN = os.path.join(ROOT, "tools", "gen", "uitest", "ui_case_gen.py")
 WINDOW_PORT = os.path.join(DART_ROOT, "lib", "platform", "port", "window.dart")
 LIST_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_list.dart")
 SLOT_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_slots.dart")
@@ -128,7 +128,8 @@ def main():
           "'localPoint':" in trace,
           "缺 localPoint 就无法复现滑块起点位置")
     check("controlHit 记录 viewport（归一化基准）", "'viewport':" in trace)
-    check("controlHit 记录 dpr", "'dpr': dpr" in trace or "'dpr':" in trace)
+    check("controlHit 记录 dpr（值须为 dpr 变量，非任意字面量）",
+          trace.count("'dpr': dpr") >= 2)
     check("controlHit 不记录用户输入内容",
           "text:" not in trace and "TextField" not in trace,
           "调试总线里出现了文本内容采集")
@@ -183,7 +184,8 @@ def main():
           "toleranceKind" in gen and "strict" in gen)
     check("缺视口时拒绝生成（坐标会全错）",
           "缺少 logicalSize" in gen)
-    check("文件名不重复追加 _test", "_test' " in gen or "stem[:-5]" in gen)
+    check("文件名不重复追加 _test",
+          "stem[:-5] if stem.endswith('_test')" in gen)
 
     print("生成器：页面映射、单场景顺序执行与字面量安全")
     for section, expected in (("settings", "settings"), ("liveprog", "liveprog"),
@@ -356,25 +358,40 @@ def main():
         f.write(json.dumps(hit, ensure_ascii=False) + "\n")
         f.write("{broken line\n")  # 半行必须被跳过
 
-    rc = subprocess.run(
-        [sys.executable, COLLECT, "--trace", trace_path,
-         "--out", spec_path, "--scenario", "smoke"],
-        capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
-    )
-    check("采集器返回 0", rc.returncode == 0, rc.stderr[-300:])
-    if os.path.exists(spec_path):
+    try:
+        rc = subprocess.run(
+            [sys.executable, COLLECT, "--trace", trace_path,
+             "--out", spec_path, "--scenario", "smoke"],
+            capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        check("采集器在 60s 内完成", False, "timeout")
+        rc = None
+    if rc is not None:
+        check("采集器返回 0", rc.returncode == 0, rc.stderr[-300:])
+    # 产物缺失即 FAIL（TST1-11）：旧写法 exists 守卫使整段断言静默跳过。
+    check("采集器产出 spec 文件", os.path.isfile(spec_path), spec_path)
+    if os.path.isfile(spec_path):
         spec = json.loads(read(spec_path))
         step = spec["steps"][0] if spec.get("steps") else {}
         check("场景脚本步骤产出", bool(spec.get("steps")))
         check("步骤坐标已归一化（<1 的比例值）",
               step.get("rel", {}).get("w", 9) < 1.0,
               f"实测 rel={step.get('rel')}")
-        rc2 = subprocess.run(
-            [sys.executable, GEN, "--spec", spec_path, "--out", out_path],
-            capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
-        )
-        check("生成器返回 0", rc2.returncode == 0, rc2.stderr[-300:])
-        if os.path.exists(out_path):
+        try:
+            rc2 = subprocess.run(
+                [sys.executable, GEN, "--spec", spec_path, "--out", out_path],
+                capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, encoding="utf-8", errors="replace",
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            check("生成器在 60s 内完成", False, "timeout")
+            rc2 = None
+        if rc2 is not None:
+            check("生成器返回 0", rc2.returncode == 0, rc2.stderr[-300:])
+        check("生成器产出测试文件", os.path.isfile(out_path), out_path)
+        if os.path.isfile(out_path):
             generated = read(out_path)
             check("生成物含相对矩形断言", "expectRelRect(" in generated)
             check("生成物不含绝对像素",

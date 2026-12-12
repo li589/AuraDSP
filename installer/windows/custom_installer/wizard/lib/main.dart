@@ -12,7 +12,15 @@ import 'src/engine/models.dart';
 Future<void> main(List<String> argv) async {
   WidgetsFlutterBinding.ensureInitialized();
   final args = SetupArgs.parse(argv);
-  args.validateProtectedSession();
+  // INS-60：提权校验失败关闭，但须给用户可见说明——此前抛错未捕获，
+  // 进程以未处理异常退出、无从诊断（右键以管理员运行向导即命中）。
+  try {
+    args.validateProtectedSession();
+  } catch (e) {
+    await windowManager.ensureInitialized();
+    runApp(_FatalApp(message: '$e'));
+    return;
+  }
 
   await windowManager.ensureInitialized();
   const options = WindowOptions(
@@ -51,4 +59,50 @@ WizardManifest _loadWizardManifest() {
     payloadSha256: '',
     payloadFiles: [],
   );
+}
+
+/// 提权入口校验失败时的最小错误页（失败关闭 + 可诊断）。
+class _FatalApp extends StatelessWidget {
+  const _FatalApp({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'AuraDSP Setup cannot start in this mode.',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Please run the installer normally (without '
+                  '"Run as administrator"); it will request elevation '
+                  'itself when needed.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  message,
+                  style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => windowManager.close(),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

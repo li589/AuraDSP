@@ -27,7 +27,11 @@ from __future__ import annotations
 
 import os
 import stat
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
+
+from ..common import die
 
 ELF_MAGIC = b"\x7fELF"
 
@@ -97,3 +101,22 @@ def normalize_tree(root: Path) -> dict[str, int]:
 def describe(stats: dict[str, int]) -> str:
     return (f"目录 {stats['dirs']} / ELF {stats['elf']} / "
             f"普通 {stats['files']} / 链接 {stats['symlinks']}")
+
+
+@contextmanager
+def atomic_output(target: Path):
+    """INS-15：产物先写同目录唯一临时名，成功后 os.replace 原子落位。
+
+    与 AppImage 同口径：工具中途失败（磁盘满/Ctrl-C）只留临时文件并被
+    清理，最终路径上的上一份好包完好。临时名带 pid+随机后缀，并发
+    打包不互踩；与目标同目录保证 replace 不跨文件系统。
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.parent / f".{target.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    try:
+        yield tmp
+        if not tmp.is_file():
+            raise die(f"打包工具未产出文件: {target.name}")
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)

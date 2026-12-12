@@ -24,6 +24,7 @@ class SetupArgs {
     this.autoStart = false,
     this.autoUninstall = false,
     this.keepData,
+    this.uninstallDir,
   });
 
   final SetupMode mode;
@@ -62,6 +63,12 @@ class SetupArgs {
   /// 提权重启时继承的「保留用户数据」选择；null = 使用 UI 默认值。
   final bool? keepData;
 
+  /// INS-45：提权 resume 时引导壳本地构造的原 uninstall.exe
+  /// 目录（清单被拷入受保护 session，setupExe 指向 session 内
+  /// setup-image.exe，清单 installDir 须与此目录核对而非 session）。
+  /// 提权通道 allowlist 不转发调用方同名参数，此值只来自引导壳。
+  final String? uninstallDir;
+
   bool get hasPayload =>
       setupExe != null && payloadOff != null && payloadLen != null;
 
@@ -70,8 +77,14 @@ class SetupArgs {
   /// Administrators owner/DACL、无 reparse，并与声明路径一致。
   void validateProtectedSession({
     ProtectedDirectoryInspector inspector = inspectProtectedDirectory,
+    bool Function()? tokenElevatedChecker,
   }) {
-    if (!elevated) return;
+    // INS-60：真实提权态以令牌为准，不认 --elevated 标志——用户右键
+    // 以管理员运行提取出的向导、或第三方以管理员启动并传任意
+    // --setup-exe/摘要时，标志缺失也必须走受保护 session 校验，
+    // 否则载荷摘要与 wizard_manifest 仅自洽、不证明来源。
+    final tokenElevated = tokenElevatedChecker?.call() ?? isElevated();
+    if (!elevated && !tokenElevated) return;
     final protectedDir = protectedSession;
     if (protectedDir == null ||
         protectedDir.isEmpty ||
@@ -83,6 +96,15 @@ class SetupArgs {
         !p.isAbsolute(current) ||
         !p.equals(p.normalize(current), p.normalize(protectedDir))) {
       throw StateError('elevated wizard session is not protected');
+    }
+    // INS-60：提权时 setupExe 必须位于受保护 session 内（bootstrapper
+    // 正常传 session\\setup-image.exe）；session 外的 setupExe 即使
+    // 摘要自洽也不得作为提权载荷/卸载器来源。
+    final setup = setupExe;
+    if (setup == null ||
+        !p.isAbsolute(setup) ||
+        !p.isWithin(p.normalize(protectedDir), p.normalize(setup))) {
+      throw StateError('setup exe is outside the protected session');
     }
     final resume = resumeOptions;
     if (resume != null &&
@@ -125,6 +147,7 @@ class SetupArgs {
     var autoStart = false;
     var autoUninstall = false;
     bool? keepData;
+    String? uninstallDir;
 
     String? valueAfter(int i) =>
         i + 1 < argv.length && !argv[i + 1].startsWith('--')
@@ -175,6 +198,9 @@ class SetupArgs {
           keepData = true;
         case '--no-keep-data':
           keepData = false;
+        case '--uninstall-dir':
+          uninstallDir = valueAfter(i);
+          i++;
       }
     }
     return SetupArgs(
@@ -191,6 +217,7 @@ class SetupArgs {
       autoStart: autoStart,
       autoUninstall: autoUninstall,
       keepData: keepData,
+      uninstallDir: uninstallDir,
     );
   }
 }

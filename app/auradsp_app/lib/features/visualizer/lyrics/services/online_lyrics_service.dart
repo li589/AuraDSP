@@ -58,6 +58,46 @@ class OnlineLyricsService {
     _missCache.clear();
   }
 
+  /// APP2-136: 候选匹配评分。标题不符为负分（拒绝），
+  /// 歌手/时长相符加分。
+  @visibleForTesting
+  static int candidateScore({
+    required String track,
+    required String artist,
+    required String candTitle,
+    String candArtist = '',
+    int? candDurationSec,
+    int? durationSec,
+  }) {
+    String norm(String v) =>
+        v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]'), '');
+    final t = norm(track);
+    final ct = norm(candTitle);
+    if (t.isEmpty || ct.isEmpty) return 0;
+    var score = 0;
+    if (ct == t) {
+      score += 4;
+    } else if (ct.contains(t) || t.contains(ct)) {
+      score += 2;
+    } else {
+      return -1;
+    }
+    final a = norm(artist);
+    final ca = norm(candArtist);
+    if (a.isNotEmpty && ca.isNotEmpty) {
+      if (ca == a || ca.contains(a) || a.contains(ca)) score += 2;
+    }
+    if (candDurationSec != null && durationSec != null && durationSec > 0) {
+      final diff = (candDurationSec - durationSec).abs();
+      if (diff <= 3) {
+        score += 2;
+      } else if (diff > 15) {
+        score -= 2;
+      }
+    }
+    return score;
+  }
+
   /// 检索同步歌词（按 preference 分派；auto 模式依次回退）。
   /// [force] = 用户手动重试，跳过负命中缓存。
   Future<LyricDocument?> fetchLyrics({
@@ -71,9 +111,10 @@ class OnlineLyricsService {
     if (cleanTrack.isEmpty) return null;
 
     final queryKey =
-        '${preference.id}|${cleanTrack.toLowerCase()}_${cleanArtist.toLowerCase()}';
+        '${preference.id}|${cleanTrack.toLowerCase()}_${cleanArtist.toLowerCase()}|${duration?.inSeconds ?? 0}';
     final cached = _cache[queryKey];
-    if (cached != null) return cached;
+    // APP2-136: 手动重试绕过正缓存，错歌词可刷新。
+    if (cached != null && !force) return cached;
     if (!force) {
       final missAt = _missCache[queryKey];
       if (missAt != null &&
@@ -91,8 +132,12 @@ class OnlineLyricsService {
     final completer = Completer<LyricDocument?>();
     var pending = sources.length;
     void settle(LyricDocument? doc) {
-      if (doc != null && doc.isNotEmpty && !completer.isCompleted) {
-        completer.complete(doc);
+      if (doc != null && doc.isNotEmpty) {
+        // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
+        _cache[queryKey] = doc;
+        _missCache.remove(queryKey);
+        if (!completer.isCompleted) completer.complete(doc);
+        pending--;
         return;
       }
       pending--;
@@ -117,7 +162,8 @@ class OnlineLyricsService {
       _missCache.remove(queryKey);
       return doc;
     }
-    _missCache[queryKey] = DateTime.now();
+    // 仍有源在途（总超时）时不记负命中，迟到结果由 settle 入缓存。
+    if (pending == 0) _missCache[queryKey] = DateTime.now();
     return null;
   }
 
@@ -129,9 +175,9 @@ class OnlineLyricsService {
   ) =>
       switch (source) {
         LyricsSource.lrclib => _fetchFromLrcLib(track, artist, duration),
-        LyricsSource.netease => _fetchFromNetEase(track, artist),
-        LyricsSource.qq => _fetchFromQqMusic(track, artist),
-        LyricsSource.kugou => _fetchFromKugou(track, artist),
+        LyricsSource.netease => _fetchFromNetEase(track, artist, duration),
+        LyricsSource.qq => _fetchFromQqMusic(track, artist, duration),
+        LyricsSource.kugou => _fetchFromKugou(track, artist, duration),
         LyricsSource.auto => Future<LyricDocument?>.value(null),
       };
 
@@ -140,12 +186,33 @@ class OnlineLyricsService {
   /// 酷狗 song_search_v2 响应解析：取首条候选的 FileHash 与 Duration。
   @visibleForTesting
   static ({String hash, String? duration})? parseKugouSearch(
-    Map<String, dynamic>? json,
-  ) {
+    Map<String, dynamic>? json, {
+    String track = '',
+    String artist = '',
+    int? durationSec,
+  }) {
     final lists = json?['data']?['lists'];
     if (lists is! List || lists.isEmpty) return null;
-    final first = lists.first;
-    if (first is! Map) return null;
+    Map? first;
+    var bestScore = -2;
+    for (final item in lists) {
+      if (item is! Map) continue;
+      final score = track.isEmpty
+          ? 0
+          : candidateScore(
+              track: track,
+              artist: artist,
+              candTitle: '${item['SongName'] ?? item['FileName'] ?? ''}',
+              candArtist: '${item['SingerName'] ?? ''}',
+              candDurationSec: (item['Duration'] as num?)?.toInt(),
+              durationSec: durationSec,
+            );
+      if (score > bestScore) {
+        bestScore = score;
+        first = item;
+      }
+    }
+    if (first == null || bestScore < 0) return null;
     final hash = first['FileHash'];
     if (hash is! String || hash.isEmpty) return null;
     final duration = first['Duration'];
@@ -154,13 +221,52 @@ class OnlineLyricsService {
 
   /// QQ 音乐 smartbox 联想检索响应解析：取首条歌曲的 mid。
   @visibleForTesting
-  static String? parseQqSmartboxMid(Map<String, dynamic>? json) {
+  static String? parseQqSmartboxMid(Map<String, dynamic>? json,
+      {String track = '', String artist = ''}) {
     final items = json?['data']?['song']?['itemlist'];
     if (items is! List || items.isEmpty) return null;
-    final first = items.first;
-    if (first is! Map) return null;
+    Map? first;
+    var bestScore = -2;
+    for (final item in items) {
+      if (item is! Map) continue;
+      final score = track.isEmpty
+          ? 0
+          : candidateScore(
+              track: track,
+              artist: artist,
+              candTitle: '${item['name'] ?? ''}',
+              candArtist: '${item['singer'] ?? ''}',
+            );
+      if (score > bestScore) {
+        bestScore = score;
+        first = item;
+      }
+    }
+    if (first == null || bestScore < 0) return null;
     final mid = first['mid'];
     return (mid is String && mid.isNotEmpty) ? mid : null;
+  }
+
+  static const int _maxBodyBytes = 1024 * 1024;
+
+  /// APP2-135: 响应体字节上限，超限/超时中止请求。
+  Future<String?> _readBodyCapped(
+      HttpClientRequest req, HttpClientResponse resp, Duration timeout) async {
+    final chunks = <int>[];
+    try {
+      await for (final chunk in resp.timeout(timeout)) {
+        chunks.addAll(chunk);
+        if (chunks.length > _maxBodyBytes) {
+          req.abort();
+          return null;
+        }
+      }
+    } catch (e, st) {
+      swallow(e, st);
+      req.abort();
+      return null;
+    }
+    return utf8.decode(chunks);
   }
 
   Future<Map<String, dynamic>?> _getJson(
@@ -180,10 +286,8 @@ class OnlineLyricsService {
         await resp.drain<void>().timeout(timeout, onTimeout: () {});
         return null;
       }
-      final body = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(timeout);
+      final body = await _readBodyCapped(req, resp, timeout);
+      if (body == null) return null;
       final decoded = jsonDecode(body);
       return decoded is Map<String, dynamic> ? decoded : null;
     } catch (e, st) {
@@ -224,13 +328,28 @@ class OnlineLyricsService {
     });
     final list = await _getJsonList(searchUri, headers: baseHeaders);
     if (list != null) {
+      Map? best;
+      var bestScore = -1;
       for (final item in list) {
         if (item is! Map) continue;
         final lrc = item['syncedLyrics'] as String?;
-        if (lrc != null && lrc.trim().isNotEmpty) {
-          final doc = LrcParser.parse(lrc);
-          if (doc.isNotEmpty) return doc;
+        if (lrc == null || lrc.trim().isEmpty) continue;
+        final score = candidateScore(
+          track: trackName,
+          artist: artistName,
+          candTitle: '${item['trackName'] ?? ''}',
+          candArtist: '${item['artistName'] ?? ''}',
+          candDurationSec: (item['duration'] as num?)?.toInt(),
+          durationSec: duration?.inSeconds,
+        );
+        if (score > bestScore) {
+          bestScore = score;
+          best = item;
         }
+      }
+      if (best != null && bestScore >= 0) {
+        final doc = LrcParser.parse(best['syncedLyrics'] as String);
+        if (doc.isNotEmpty) return doc;
       }
     }
     return null;
@@ -253,10 +372,8 @@ class OnlineLyricsService {
         await resp.drain<void>().timeout(timeout, onTimeout: () {});
         return null;
       }
-      final body = await resp
-          .transform(utf8.decoder)
-          .join()
-          .timeout(timeout);
+      final body = await _readBodyCapped(req, resp, timeout);
+      if (body == null) return null;
       final decoded = jsonDecode(body);
       return decoded is List ? decoded : null;
     } catch (e, st) {
@@ -270,6 +387,7 @@ class OnlineLyricsService {
   Future<LyricDocument?> _fetchFromNetEase(
     String trackName,
     String artistName,
+    Duration? duration,
   ) async {
     final keyword = artistName.isNotEmpty ? '$trackName $artistName' : trackName;
     final headers = {
@@ -290,8 +408,28 @@ class OnlineLyricsService {
     );
     final songs = search?['result']?['songs'] as List<dynamic>?;
     if (songs == null || songs.isEmpty) return null;
-    final first = songs.first;
-    if (first is! Map) return null;
+    Map? first;
+    var bestScore = -1;
+    for (final song in songs) {
+      if (song is! Map) continue;
+      final artists = song['artists'];
+      final candArtist = artists is List && artists.isNotEmpty
+          ? '${(artists.first as Map?)?['name'] ?? ''}'
+          : '';
+      final score = candidateScore(
+        track: trackName,
+        artist: artistName,
+        candTitle: '${song['name'] ?? ''}',
+        candArtist: candArtist,
+        candDurationSec: ((song['duration'] as num?)?.toInt() ?? 0) ~/ 1000,
+        durationSec: duration?.inSeconds,
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        first = song;
+      }
+    }
+    if (first == null || bestScore < 0) return null;
     final id = first['id'];
     if (id == null) return null;
 
@@ -319,6 +457,7 @@ class OnlineLyricsService {
   Future<LyricDocument?> _fetchFromQqMusic(
     String trackName,
     String artistName,
+    Duration? duration,
   ) async {
     final keyword = artistName.isNotEmpty ? '$trackName $artistName' : trackName;
     final headers = {
@@ -335,7 +474,7 @@ class OnlineLyricsService {
       }),
       headers: headers,
     );
-    final songMid = parseQqSmartboxMid(search);
+    final songMid = parseQqSmartboxMid(search, track: trackName, artist: artistName);
     if (songMid == null) return null;
 
     final lyric = await _getJson(
@@ -361,6 +500,7 @@ class OnlineLyricsService {
   Future<LyricDocument?> _fetchFromKugou(
     String trackName,
     String artistName,
+    Duration? duration,
   ) async {
     final keyword = artistName.isNotEmpty ? '$trackName $artistName' : trackName;
     final headers = {
@@ -385,10 +525,10 @@ class OnlineLyricsService {
       }),
       headers: headers,
     );
-    final parsed = parseKugouSearch(search);
+    final parsed = parseKugouSearch(search, track: trackName, artist: artistName, durationSec: duration?.inSeconds);
     if (parsed == null) return null;
     final hash = parsed.hash;
-    final duration = parsed.duration;
+    final kugouDuration = parsed.duration;
     if (hash.isEmpty) return null;
 
     // 2. 歌词候选（返回 id + accesskey）
@@ -398,7 +538,7 @@ class OnlineLyricsService {
         'man': 'yes',
         'client': 'mobi',
         'keyword': keyword,
-        'duration': ?duration,
+        'duration': ?kugouDuration,
         'hash': hash,
       }),
       headers: headers,

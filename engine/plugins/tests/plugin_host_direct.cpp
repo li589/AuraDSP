@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
         if (iterations < 1) iterations = 1;
     }
     std::cout << "iterations per plugin: " << iterations << std::endl;
+    int failures = 0;  // PLG-17: FAIL must reach the exit code
 
     for (const auto& tc : cases) {
         std::cout << "\n----------------------------------------" << std::endl;
@@ -130,7 +131,7 @@ int main(int argc, char** argv) {
             if (!ok0 || !ok1) {
                 mgr.unloadPluginSlot(0);
                 mgr.unloadPluginSlot(1);
-                std::cout << "FAIL: dual load" << std::endl;
+                std::cout << "FAIL: dual load" << std::endl; ++failures;
                 continue;
             }
 
@@ -142,7 +143,7 @@ int main(int argc, char** argv) {
                       << " open0=" << mgr.isEditorOpenSlot(0)
                       << " open1=" << mgr.isEditorOpenSlot(1) << std::endl;
             if (!e0 || !e1 || !mgr.isEditorOpenSlot(0) || !mgr.isEditorOpenSlot(1)) {
-                std::cout << "FAIL: dual editors" << std::endl;
+                std::cout << "FAIL: dual editors" << std::endl; ++failures;
             }
             Sleep(500);
 
@@ -151,7 +152,7 @@ int main(int argc, char** argv) {
             std::cout << "after close: open0=" << mgr.isEditorOpenSlot(0)
                       << " open1=" << mgr.isEditorOpenSlot(1) << std::endl;
             if (mgr.isEditorOpenSlot(0) || !mgr.isEditorOpenSlot(1)) {
-                std::cout << "FAIL: slot1 editor must survive slot0 close" << std::endl;
+                std::cout << "FAIL: slot1 editor must survive slot0 close" << std::endl; ++failures;
             }
             Sleep(300);
 
@@ -159,7 +160,7 @@ int main(int argc, char** argv) {
             mgr.unloadPluginSlot(0);
             std::cout << "after unload0: open1=" << mgr.isEditorOpenSlot(1) << std::endl;
             if (!mgr.isEditorOpenSlot(1)) {
-                std::cout << "FAIL: slot1 editor must survive slot0 unload" << std::endl;
+                std::cout << "FAIL: slot1 editor must survive slot0 unload" << std::endl; ++failures;
             }
             Sleep(300);
 
@@ -172,5 +173,5 @@ int main(int argc, char** argv) {
         stage("dual-slot test done");
     }
     stage("all cases done");
-    return 0;
+    return failures == 0 ? 0 : 1;
 }

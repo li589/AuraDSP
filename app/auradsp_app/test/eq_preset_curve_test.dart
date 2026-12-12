@@ -4,102 +4,131 @@
 // 再按下标灌 gains。预设保存于 48k/31 段，载回到 24k/15 段时，
 // 第 i 个增益会贴到完全不同的频点上 —— 曲线形状被彻底打乱。
 //
-// 这里的断言全部针对「按频率重映射」这一语义，
-// 且刻意覆盖两端：完全一致的网格必须逐点相等，
-// 裁剪后的网格必须只丢高频段、其余逐点不动。
-import 'dart:math' as math;
+// TST2-43：旧版在测试内复刻最近邻重映射（remap 副本），生产退回
+// 按下标灌增益也全绿。现全部穿透生产入口：AppModel.applyEqCurve
+// 与 PresetLibrary.snapshot/apply，断言落到 model.eqGains 的实值。
+import 'dart:io';
 
+import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 对「预设曲线」执行与 AppModel.applyEqCurve 相同的重映射。
-List<double> remap(List<double> targetGrid, List<double> srcFreqs,
-    List<double> srcGains) {
-  final out = List<double>.filled(targetGrid.length, 0.0);
-  for (var i = 0; i < targetGrid.length; i++) {
-    final f = targetGrid[i];
-    var bi = 0;
-    var best = double.infinity;
-    for (var k = 0; k < srcFreqs.length; k++) {
-      final d = (srcFreqs[k] - f).abs();
-      if (d < best) {
-        best = d;
-        bi = k;
-      }
-    }
-    out[i] = srcGains[bi];
+/// 与真实用户目录隔离的 AppModel（构造会读写配置与会话）。
+void _withIsolatedModel(void Function(AppModel m) body) {
+  final dir = Directory.systemTemp.createTempSync('auradsp_eq_preset_test');
+  ConfigManager.baseDirOverride = dir.path;
+  final m = AppModel(testing: true);
+  try {
+    body(m);
+  } finally {
+    m.dispose();
+    ConfigManager.baseDirOverride = null;
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {}
   }
-  return out;
 }
 
 void main() {
-  test('网格一致时按频率重映射 == 按下标还原（无损）', () {
-    final grid = eqGridFor(15, 48000);
-    final gains = List<double>.generate(grid.length, (i) => (i - 7) * 1.5);
-    final out = remap(grid, grid, gains);
-    for (var i = 0; i < grid.length; i++) {
-      expect(out[i], closeTo(gains[i], 1e-9),
-          reason: '第 $i 点在网格一致时必须原样保留');
-    }
+  test('网格一致时 applyEqCurve 逐点还原（无损）且钳到 ±18', () {
+    _withIsolatedModel((m) {
+      final grid = eqGridFor(15, 48000);
+      expect(m.eqFrequencies, grid, reason: '前提：默认 15 段/48k 网格');
+      final gains = List<double>.generate(grid.length, (i) => (i - 7) * 1.5);
+      m.applyEqCurve(grid, gains);
+      for (var i = 0; i < grid.length; i++) {
+        expect(m.eqGains[i], closeTo(gains[i], 1e-9),
+            reason: '第 $i 点在网格一致时必须原样保留');
+      }
+      // 越界增益经生产钳位，不得原样落进 eqGains。
+      m.applyEqCurve(grid, List<double>.filled(grid.length, 99.0));
+      expect(m.eqGains.every((g) => g == 18.0), isTrue);
+    });
   });
 
-  test('从 31 段/48k 载到 15 段/48k，低频段增益必须对齐', () {
-    final srcF = eqGridFor(31, 48000);
-    final srcG = List<double>.generate(srcF.length, (i) => i * 0.5);
-    final dstF = eqGridFor(15, 48000);
+  test('从 31 段/48k 载到 15 段/48k，增益按频率对齐而非按下标', () {
+    _withIsolatedModel((m) {
+      final srcF = eqGridFor(31, 48000);
+      final srcG = List<double>.generate(srcF.length, (i) => i * 0.5 - 7.0);
+      final dstF = eqGridFor(15, 48000);
+      expect(m.eqFrequencies, dstF);
 
-    // 目标网格的每个频点在源网格里都应能找到**自身**
-    // （两张出厂网格都是 ISO 三倍频程，15 段是 31 段的子集）
-    for (final f in dstF) {
-      final exact = srcF.any((s) => (s - f).abs() < 1e-9);
-      expect(exact, isTrue, reason: '$f Hz 应同时存在于 31 段与 15 段网格');
-    }
+      // 前提（oracle 依据）：15 段网格是 31 段网格的真子集，
+      // 每点期望值 = 源曲线在同一频率上的增益（精确查表，
+      // 不是复刻生产的最近邻算法）。
+      for (final f in dstF) {
+        expect(srcF.contains(f), isTrue,
+            reason: '$f Hz 应同时存在于 31 段与 15 段网格');
+      }
 
-    final out = remap(dstF, srcF, srcG);
-    final si = srcF.indexOf(dstF[0]);
-    expect(out[0], closeTo(srcG[si], 1e-9));
+      m.applyEqCurve(srcF, srcG);
+      for (var i = 0; i < dstF.length; i++) {
+        expect(m.eqGains[i], closeTo(srcG[srcF.indexOf(dstF[i])], 1e-9),
+            reason: '${dstF[i]} Hz 应取源曲线同频增益；'
+                '按下标灌入会取到 ${srcG[i]}');
+      }
+      // 判别力自检：首点按下标与按频率的期望确实不同。
+      expect(srcG[0], isNot(closeTo(m.eqGains[0], 1e-9)));
+    });
   });
 
-  test('跨采样率（48k -> 24k）不得错位，低频段必须完全一致', () {
-    final srcF = eqGridFor(31, 48000);
-    // 造一条有辨识度的曲线：只在 1 kHz 附近抬起
-    final srcG = srcF
-        .map((f) => math.exp(-math.pow((math.log(f) - math.log(1000)) / 0.6, 2)) * 12.0)
-        .toList();
-    final dstF = eqGridFor(31, 24000);
+  test('预设 snapshot/apply 跨采样率（48k/31 段 → 24k）：只裁高频段', () {
+    _withIsolatedModel((m) {
+      m.setEqBandsCount(31);
+      final srcF = eqGridFor(31, 48000);
+      expect(m.eqFrequencies, srcF);
+      final srcG = List<double>.generate(srcF.length, (i) => i * 0.5 - 7.0);
+      m.applyEqGains(srcG);
+      final snap = PresetLibrary.snapshot(m, name: '__eq_cross_rate__');
+      final eq = snap.params['eq'] as Map;
+      expect(eq['frequencies'], srcF, reason: 'snapshot 必须写出频点表');
+      expect(eq['gains'], srcG);
 
-    // 目标网格是源网格的前缀（低采样率只裁高频）
-    expect(dstF.length, lessThan(srcF.length));
-    for (var i = 0; i < dstF.length; i++) {
-      expect(dstF[i], closeTo(srcF[i], 1e-9),
-          reason: '第 $i 个频点必须仍是源网格的第 $i 个（只裁尾部）');
-    }
-    final out = remap(dstF, srcF, srcG);
-    for (var i = 0; i < dstF.length; i++) {
-      expect(out[i], closeTo(srcG[i], 1e-9),
-          reason: '第 $i 点增益不得因采样率变化而移位');
-    }
+      // 设备换到 24k 且当前 15 段，再载入该预设：apply 先按
+      // eqBandsCount 在 24k 下重建网格（裁掉 Nyquist 以上频带），
+      // 再经 postApply 的 applyEqCurve 按频率落增益。
+      m.config.sampleRate = 24000;
+      m.setEqBandsCount(15);
+      PresetLibrary.apply(m, snap);
+
+      final dstF = eqGridFor(31, 24000);
+      expect(dstF.length, lessThan(srcF.length));
+      expect(m.eqFrequencies, dstF, reason: '网格按 24k 裁剪');
+      expect(m.eqGains.length, dstF.length);
+      for (var i = 0; i < dstF.length; i++) {
+        expect(m.eqGains[i], closeTo(srcG[i], 1e-9),
+            reason: '第 $i 点（${dstF[i]} Hz）增益不得因采样率变化移位');
+      }
+    });
   });
 
-  test('极窄网格（16kHz 采样率）也不得错位', () {
-    final srcF = eqGridFor(31, 48000);
-    final srcG = List<double>.generate(srcF.length, (i) => (i % 5) * 2.0 - 4.0);
-    final dstF = eqGridFor(31, 16000);
-    expect(dstF, isNotEmpty);
-    for (var i = 0; i < dstF.length; i++) {
-      expect(dstF[i], closeTo(srcF[i], 1e-9));
-    }
-    final out = remap(dstF, srcF, srcG);
-    for (var i = 0; i < dstF.length; i++) {
-      expect(out[i], closeTo(srcG[i], 1e-9));
-    }
+  test('极窄网格（16kHz 采样率）applyEqCurve 也不得错位', () {
+    _withIsolatedModel((m) {
+      m.config.sampleRate = 16000;
+      m.setEqBandsCount(31);
+      final dstF = eqGridFor(31, 16000);
+      expect(m.eqFrequencies, dstF);
+      expect(dstF, isNotEmpty);
+
+      final srcF = eqGridFor(31, 48000);
+      final srcG = List<double>.generate(srcF.length, (i) => (i % 5) * 2.0 - 4.0);
+      m.applyEqCurve(srcF, srcG);
+      for (var i = 0; i < dstF.length; i++) {
+        expect(m.eqGains[i], closeTo(srcG[i], 1e-9),
+            reason: '第 $i 点（${dstF[i]} Hz）只裁尾部、不得移位');
+      }
+    });
   });
 
-  test('预设频率与目标网格无交集时退化为常量而非崩���', () {
-    final out = remap(<double>[20, 25], <double>[18000, 19000], <double>[6, 3]);
-    expect(out, hasLength(2));
-    expect(out.every((v) => v >= 3.0 && v <= 6.0), isTrue,
-        reason: '无交集时应取最接近者，不应产生 NaN 或越界值');
+  test('预设频率与目标网格无交集时取最近频点而非崩溃/NaN', () {
+    _withIsolatedModel((m) {
+      // 当前网格最高 16k，源频点全在其上方：最近者恒为 18k 的 +6。
+      m.applyEqCurve(const <double>[18000, 19000], const <double>[6, 3]);
+      expect(m.eqGains.length, m.eqFrequencies.length);
+      expect(m.eqGains.every((g) => g == 6.0), isTrue,
+          reason: '无交集时应取最接近者，不应产生 NaN 或越界值');
+    });
   });
 
   test('等比网格的频率严格升序（重映射的前提）', () {

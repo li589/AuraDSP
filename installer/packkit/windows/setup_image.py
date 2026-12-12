@@ -102,20 +102,39 @@ def assemble(dest: Path, shell: bytes, wizard_bytes: bytes,
 
 
 def _footer_offset(path: Path, data_len: int) -> int:
-    """签名 PE 的证书表附加在尾块之后；按 PE 安全目录定位原尾块。"""
+    """签名 PE 的证书表附加在尾块之后；按 PE 安全目录定位原尾块。
+
+    INS-37：PE 头可超 4KB（e_lfanew 任意），按需读到可选头
+    数据目录为止；NumberOfRvaAndSizes<=4 时无安全目录，
+    不得越界误读。
+    """
     with path.open("rb") as fh:
-        head = fh.read(4096)
-    if len(head) < 64 or head[:2] != b"MZ":
+        head = fh.read(64)
+        if len(head) < 64 or head[:2] != b"MZ":
+            return data_len - FOOTER_SIZE
+        pe_off = struct.unpack_from("<I", head, 0x3C)[0]
+        if pe_off + 24 > data_len:
+            return data_len - FOOTER_SIZE
+        fh.seek(pe_off)
+        pe_head = fh.read(24 + 112 + 40)
+    if len(pe_head) < 24 or pe_head[:4] != b"PE\0\0":
         return data_len - FOOTER_SIZE
-    pe_off = struct.unpack_from("<I", head, 0x3C)[0]
-    if pe_off + 24 > len(head) or head[pe_off:pe_off + 4] != b"PE\0\0":
+    opt = pe_head[24:]
+    if len(opt) < 2:
         return data_len - FOOTER_SIZE
-    opt_off = pe_off + 24
-    magic = struct.unpack_from("<H", head, opt_off)[0]
-    data_dir_off = 112 if magic == 0x20B else 96 if magic == 0x10B else 0
-    if not data_dir_off or opt_off + data_dir_off + 40 > len(head):
+    magic = struct.unpack_from("<H", opt, 0)[0]
+    if magic == 0x20B:
+        num_dirs_off, data_dir_off = 108, 112
+    elif magic == 0x10B:
+        num_dirs_off, data_dir_off = 92, 96
+    else:
         return data_len - FOOTER_SIZE
-    cert_off, cert_size = struct.unpack_from("<II", head, opt_off + data_dir_off + 32)
+    if len(opt) < data_dir_off + 40:
+        return data_len - FOOTER_SIZE
+    num_dirs = struct.unpack_from("<I", opt, num_dirs_off)[0]
+    if num_dirs <= 4:
+        return data_len - FOOTER_SIZE
+    cert_off, cert_size = struct.unpack_from("<II", opt, data_dir_off + 32)
     if cert_off and cert_size and cert_off + cert_size <= data_len:
         scan_start = max(0, cert_off - FOOTER_SIZE - 7)
         with path.open("rb") as fh:
@@ -139,7 +158,7 @@ def verify(path: Path) -> bool:
         log("verify: 文件小于尾块尺寸")
         return False
 
-    magic, fmt, _flags, off_w, len_w, off_p, len_p, sha = struct.unpack(
+    magic, fmt, flags, off_w, len_w, off_p, len_p, sha = struct.unpack(
         FOOTER_FMT, footer)
     ok = True
 
@@ -150,8 +169,15 @@ def verify(path: Path) -> bool:
 
     check("magic", magic == FOOTER_MAGIC)
     check("fmtVer", fmt == FOOTER_VERSION, f"(={fmt})")
-    check("offsets", 0 < off_w < off_p and off_p + len_p == footer_off,
+    # INS-36：偏移须闭合（W 尾 == P 头、P 尾 == 尾块头），
+    # flags 现行恒 0，非零即未知格式拒绝。
+    check("flags", flags == 0, f"(={flags})")
+    check("offsets",
+          0 < off_w < off_p and off_w + len_w == off_p
+          and off_p + len_p == footer_off,
           f"(W@{off_w}+{len_w}, P@{off_p}+{len_p}, file={data_len})")
+    if not ok:
+        return False
 
     with path.open("rb") as fh:
         fh.seek(off_p)
@@ -182,6 +208,21 @@ def verify(path: Path) -> bool:
                 check("manifest payloadFiles",
                       payload_files is not None and actual_files == expected_files,
                       f"({len(actual_files)} entries)")
+                # INS-36：向导文件清单哈希逐一复核——ZIP-W 内向导
+                # 被替换时自检不得假绿（清单同在 ZIP-W 内，只能
+                # 抓意外损坏/半替换，蓄意同改靠 Setup 签名）。
+                recorded = man.get("files")
+                wizard_ok = isinstance(recorded, dict) and bool(recorded)
+                if wizard_ok:
+                    names = {n for n in zf.namelist()
+                             if not n.endswith("/")}
+                    wizard_ok = names == set(recorded) | {"wizard_manifest.json"}
+                    if wizard_ok:
+                        for name, want in recorded.items():
+                            if sha256_bytes(zf.read(name)) != want:
+                                wizard_ok = False
+                                break
+                check("manifest wizard files", wizard_ok)
         except Exception as exc:  # noqa: BLE001
             check(f"{label} zip", False, f"({exc})")
     return ok

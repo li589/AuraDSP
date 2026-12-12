@@ -34,13 +34,10 @@ import tempfile
 import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_ENGINE_DLL", ""),
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
-                 "auradsp_engine.dll"),
-]
-DLL = next((p for p in CANDS if p and os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import resolve_engine_lib  # noqa: E402
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL 不回落。
+DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(0)
@@ -82,7 +79,9 @@ def set_str(h, pid, s):
 
 def get_i(h, pid):
     v = ctypes.c_int32()
-    dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    rc = dll.auradsp_get_param(h, pid.encode(), ctypes.byref(v), 4)
+    if rc != 0:
+        raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
     return v.value
 
 
@@ -114,10 +113,11 @@ def case(name, code, expect_peak=0.2, tol=0.02, blocks=2):
         return
     rc = set_str(h, "liveprog.code", code)
     st = get_i(h, "liveprog.status")
-    set_i(h, "liveprog.enable", 1)
+    en_rc = set_i(h, "liveprog.enable", 1)
+    en = get_i(h, "liveprog.enable")
     pk = peak_of(h, blocks)
     dll.auradsp_destroy(h)
-    ok = rc == 0 and st == 1 and math.isfinite(pk)
+    ok = rc == 0 and st == 1 and en_rc == 0 and en == 1 and math.isfinite(pk)
     if expect_peak is not None:
         ok = ok and abs(pk - expect_peak) <= tol
     check(name, ok, "rc=%d st=%d peak=%r" % (rc, st, pk))
@@ -138,25 +138,39 @@ case("[G1] maxVec/meanVec 池尾按剩余长度钳位，非法基址拒绝", "\n
 ]))
 
 # ---- [G2] fft 系：负偏移 / 池尾跨度 ----
-case("[G2] fft/fft_real/fft_permute 负偏移与池尾跨度拒绝", "\n".join([
+# TST1-12: 池尾哨兵 + 合法 fft 能量入 ok。旧版输出无条件 0.2，
+# 非法调用被静默接受（改写池尾）也 PASS。
+case("[G2] fft/fft_real/fft_permute 负偏移与池尾跨度拒绝，合法 fft 有能量", "\n".join([
     "@init",
+    "gmem[16777214] = 0.77; gmem[16777215] = -0.33;",
     "fft(-1, 32);",
     "fft_real(16777214, 32);",
     "fft_permute(16777216, 16);",
+    "i = 0; loop(32, (gmem[100 + i] = 0; i += 1;)); gmem[100] = 1;",
+    "fft(100, 16);",
+    "s = 0; i = 0; loop(32, (s += gmem[100 + i] * gmem[100 + i]; i += 1;));",
+    "ok = (gmem[16777214] == 0.77) && (gmem[16777215] == -0.33) &&",
+    "     (abs(s - 16) < 0.01) ? 1 : 0;",
     "@sample",
-    "spl0 = 0.2;",
-    "spl1 = 0.2;",
+    "spl0 = 0.2 * ok;",
+    "spl1 = spl0;",
 ]))
 
 # ---- [G3] circshift ----
-case("[G3] circshift n=0/超大 n 不除零不越界", "\n".join([
+case("[G3] circshift n=0/超大 n 拒绝（哨兵不变），合法旋转正确", "\n".join([
     "@init",
+    "gmem[16777214] = 0.77; gmem[16777215] = -0.33;",
     "circshift(16777214, 1000000, 16);",
     "circshift(0, 0, 0);",
     "circshift(0, 7, 1);",
+    "gmem[100] = 10; gmem[101] = 20; gmem[102] = 30; gmem[103] = 40;",
+    "circshift(100, 1, 4);",
+    "ok = (gmem[16777214] == 0.77) && (gmem[16777215] == -0.33) &&",
+    "     (gmem[100] == 40) && (gmem[101] == 10) &&",
+    "     (gmem[102] == 20) && (gmem[103] == 30) ? 1 : 0;",
     "@sample",
-    "spl0 = 0.2;",
-    "spl1 = 0.2;",
+    "spl0 = 0.2 * ok;",
+    "spl1 = spl0;",
 ]))
 
 # ---- [G4] vectorize ----
@@ -174,12 +188,17 @@ case("[G4] vectorize* 结果/输入段越界拒绝，合法调用仍写对", "\n
 ]))
 
 # ---- [G5] 窗函数 ----
-case("[G5] getCosineWindows/getAsymmetricCosine 跨度校验", "\n".join([
+case("[G5] getCosineWindows/getAsymmetricCosine 跨度校验，合法 hann 形状正确", "\n".join([
     "@init",
+    "gmem[16777214] = 0.77; gmem[16777215] = -0.33;",
     "getCosineWindows(16777214, 1000000, \"hann\");",
     "getAsymmetricCosine(16777214, 16777214, 64, 64, 1);",
     "getCosineWindows(300, 32, \"hann\");",
-    "ok = gmem[300] == 0 ? 1 : 0;",
+    # TST1-12: hann 首样本恒 0 是平凡判据；查中心≈1、四分点≈0.5
+    # 证明合法调用真写了窗，池尾哨兵证明非法调用被拒。
+    "ok = (gmem[16777214] == 0.77) && (gmem[16777215] == -0.33) &&",
+    "     (abs(gmem[300]) < 0.001) && (gmem[316] > 0.99) &&",
+    "     (abs(gmem[308] - 0.5) < 0.01) ? 1 : 0;",
     "@sample",
     "spl0 = 0.2 * ok;",
     "spl1 = spl0;",
@@ -370,13 +389,23 @@ case("[G14] writeWav 参数越界拒绝且不落盘", "\n".join([
 check("[G14] 拒绝时未创建 WAV 文件", not os.path.exists(guard_wav))
 
 # ---- [G15] HPF 输出段 ----
-case("[G15] xfrexp/xsfmod 输出段越界拒绝", "\n".join([
+# TST1-12: 输出段固定 2 元素，16777214 恰好落池（旧用例其实合法）；
+# 真越界是 16777215。哨兵不变 + 合法 frexp/sfmod 值入 ok。
+case("[G15] xfrexp/xsfmod 输出段越界拒绝，合法分解正确", "\n".join([
     "@init",
-    "xfrexp(xFloatF(1.0), 16777214);",
-    "xsfmod(xFloatF(1.0), 16777214);",
+    "gmem[16777215] = 0.77;",
+    "xfrexp(xFloatF(6.0), 16777215);",
+    "xsfmod(xFloatF(6.0), 16777215);",
+    "xfrexp(xFloatF(6.0), 1000);",
+    "m1 = xF2f32(gmem[1000]); e1 = xF2f32(gmem[1001]);",
+    "xsfmod(xFloatF(6.5), 1100);",
+    "m2 = xF2f32(gmem[1100]); e2 = xF2f32(gmem[1101]);",
+    "ok = (gmem[16777215] == 0.77) && (abs(m1 - 0.75) < 0.001) &&",
+    "     (abs(e1 - 3) < 0.001) && (abs(m2 - 0.5) < 0.001) &&",
+    "     (abs(e2 - 6) < 0.001) ? 1 : 0;",
     "@sample",
-    "spl0 = 0.2;",
-    "spl1 = 0.2;",
+    "spl0 = 0.2 * ok;",
+    "spl1 = spl0;",
 ]))
 
 # ---- [G16] WAV 解码 base 校验 ----

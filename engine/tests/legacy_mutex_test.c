@@ -242,8 +242,13 @@ int main(int argc, char **argv)
         rc = check_block_swap(0);
     else if (strcmp(argv[1], "rate_swap") == 0)
         rc = check_block_swap(1);
-    else
+    else if (strcmp(argv[1], "sample_rate") == 0)
         rc = check_sample_rate_and_free();
+    else {
+        /* PLT-06: unknown mode must not silently run the default case. */
+        fprintf(stderr, "unknown mode: %s\n", argv[1]);
+        return 2;
+    }
     if (rc != 0)
     {
         fprintf(stderr, "legacy mutex case failed: %d\n", rc);

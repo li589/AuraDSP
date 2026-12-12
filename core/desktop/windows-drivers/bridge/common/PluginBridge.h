@@ -144,9 +144,13 @@ public:
         ReleaseSRWLockExclusive(&lock_);
     }
 
-    void SetLoad(int slot, const char* path, const char* id, int stage,
+    // WIN-86：超长 path/id 拒绝登记（静默截断致身份永不匹配）。
+    bool SetLoad(int slot, const char* path, const char* id, int stage,
                  int bypass, int channels) {
-        if (slot < 0 || slot >= kSlots || !path) return;
+        if (slot < 0 || slot >= kSlots || !path) return false;
+        if (strlen(path) >= sizeof(Cfg::path) ||
+            strlen(id ? id : "") >= sizeof(Cfg::id))
+            return false;
         AcquireSRWLockExclusive(&lock_);
         Cfg& c = cfg_[slot];
         c.loaded = true;
@@ -156,6 +160,7 @@ public:
         c.bypass = bypass;
         c.channels = channels;
         ReleaseSRWLockExclusive(&lock_);
+        return true;
     }
 
     void SetUnload(int slot) {
@@ -227,9 +232,14 @@ public:
         if (ok) *ok = 0;
         if (failed) *failed = 0;
         if (!engine || !fns.Ready()) return;
+        // WIN-86：锁内快照、锁外 load——持 SRW 独占锁调插件 load
+        // （2-4s）会堵全部镜像读写且回调镜像即死锁。
+        Cfg snap[kSlots];
         AcquireSRWLockExclusive(&lock_);
+        for (int i = 0; i < kSlots; ++i) snap[i] = cfg_[i];
+        ReleaseSRWLockExclusive(&lock_);
         for (int i = 0; i < kSlots; ++i) {
-            const Cfg c = cfg_[i];
+            const Cfg c = snap[i];
             if (!c.loaded) continue;
             if (fns.load(engine, i, c.path, c.id) != 1) {
                 if (failed) ++*failed;
@@ -240,7 +250,6 @@ public:
             fns.setBypass(engine, i, c.bypass);
             if (ok) ++*ok;
         }
-        ReleaseSRWLockExclusive(&lock_);
     }
 
     // 逐槽回放（调用方已确保音频线程不接触 engine）。
@@ -253,10 +262,8 @@ public:
         if (!engine || !fns.Ready() || slot < 0 || slot >= kSlots) return false;
         AcquireSRWLockExclusive(&lock_);
         const Cfg c = cfg_[slot];
-        if (!c.loaded) {
-            ReleaseSRWLockExclusive(&lock_);
-            return false;
-        }
+        ReleaseSRWLockExclusive(&lock_);  // WIN-86 锁外 load
+        if (!c.loaded) return false;
         if (mounted) *mounted = true;
         const bool ok = fns.load(engine, slot, c.path, c.id) == 1;
         if (ok) {
@@ -264,7 +271,6 @@ public:
             fns.setStage(engine, slot, c.stage);
             fns.setBypass(engine, slot, c.bypass);
         }
-        ReleaseSRWLockExclusive(&lock_);
         return ok;
     }
 
@@ -278,6 +284,9 @@ inline int SlotLoad(void* e, const Fns& f, Mirror& m, int slot,
                     const char* path, const char* id) {
     if (!e || !f.Ready() || slot < 0 || slot >= kSlots || !path || !*path)
         return 0;
+    if (strlen(path) >= sizeof(Cfg::path) ||
+        strlen(id ? id : "") >= sizeof(Cfg::id))
+        return 0;  // WIN-86 超长拒绝，不截断
     const int rc = f.load(e, slot, path, id ? id : "");
     if (rc == 1) {
         m.SetLoad(slot, path, id, f.getStage(e, slot), f.getBypass(e, slot),

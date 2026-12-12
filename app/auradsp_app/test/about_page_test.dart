@@ -5,18 +5,14 @@
 //   - 设置页第 5 分类《关于》接线（case 4 / buildAboutTab / catAbout）；
 //   - 关于页外链经 ShellOpenPort.openUrl，参考项目五条地址齐全；
 //   - 左栏底部单行「ABI v… · formLabel」，旧两行文案不得回归。
-import 'dart:io';
-
 import 'package:auradsp_app/core/app_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
+
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16），注释里的字样
+/// 不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
 
 void main() {
   group('关于页（2026-11-09）', () {

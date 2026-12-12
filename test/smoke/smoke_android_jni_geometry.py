@@ -35,6 +35,34 @@ COMPILE_SECONDS = 180
 RUN_SECONDS = 60
 SANITIZER_TOKENS = ("addresssanitizer", "undefinedbehaviorsanitizer", "asan:", "ubsan:",
                     "runtime error:")
+# TST1-50：当前变体通过判据须核对断言名全集与 ALL PASS 汇总——只看
+# rc=0/无 FAIL 时驱动提前 return 0、检查被删光也全绿。
+EXPECTED_PASS = (
+    "J1 engine created",
+    "J1 script compiled",
+    "J1 script enabled",
+    "J1 processed: output = 0.5 * input",
+    "J1 guard beyond stereo untouched",
+    "J1 active geometry stays 2ch",
+    "J2 6ch pending published",
+    "J2 processed at stereo despite 6ch pending",
+    "J2 guard untouched under pending",
+    "J2 pending stays unactivated",
+    "J3 activate 6ch via process_geometry",
+    "J3 active is 6ch now",
+    "J3 passthrough when active geometry is not stereo",
+    "J3 guard untouched in passthrough",
+    "J3 passthrough does not change geometry",
+)
+# 反向对照必须红在判别断言上（任意 FAIL 如引擎创建失败不算信号活）。
+DISCRIMINATING_FAIL = (
+    "J2 processed at stereo despite 6ch pending",
+    "J2 guard untouched under pending",
+    "J2 pending stays unactivated",
+    "J3 passthrough when active geometry is not stereo",
+    "J3 guard untouched in passthrough",
+    "J3 passthrough does not change geometry",
+)
 
 JNI_SHIM = r'''#pragma once
 /* 最小 JNI 垫片：泵只用到 GetDirectBufferAddress；jobject 直接当作数据指针。 */
@@ -270,6 +298,14 @@ def main():
         if rc != 0 or "FAIL  " in output:
             print("FAIL  夹具 rc=%d" % rc)
             return 1
+        missing = [label for label in EXPECTED_PASS
+                   if ("PASS  " + label) not in output.splitlines()]
+        if missing or "==== ALL PASS (fail=0)" not in output.splitlines() \
+                or output.count("PASS  ") < len(EXPECTED_PASS):
+            print("FAIL  夹具断言不全（缺 %s；PASS 数 %d/%d；ALL PASS 汇总 %s）"
+                  % (missing, output.count("PASS  "), len(EXPECTED_PASS),
+                     "有" if "==== ALL PASS (fail=0)" in output else "无"))
+            return 1
         if any(token in output.lower() for token in SANITIZER_TOKENS):
             print("FAIL  夹具输出了消毒器报告")
             return 1
@@ -288,8 +324,11 @@ def main():
             return 1
         pre_rc, pre_output = run_fixture(pre_exe, engine_lib, workdir)
         pre_fail_lines = [line for line in pre_output.splitlines() if line.startswith("FAIL  ")]
-        if pre_rc is None or pre_rc == 0 or not pre_fail_lines:
-            print("FAIL  反向对照：修复前源码竟然通过（rc=%s）" % pre_rc)
+        discriminating = [line for line in pre_fail_lines
+                          if line[len("FAIL  "):] in DISCRIMINATING_FAIL]
+        if pre_rc is None or pre_rc == 0 or not discriminating:
+            print("FAIL  反向对照：修复前源码未在判别断言上变红（rc=%s，FAIL 行 %s）"
+                  % (pre_rc, pre_fail_lines))
             for line in pre_output.splitlines():
                 if line.startswith(("PASS", "FAIL", "====")):
                     print("      " + line)

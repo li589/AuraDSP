@@ -51,6 +51,7 @@ extension PluginManagerEvents on PluginManager {
     _journalPluginLoaded(path);
     if (slot >= 0 && slot < PluginManager.kMaxSlots) {
       _slotBusy[slot] = false; // C3：任务终态，忙态清除
+      clearSlotBusyWatchdog(slot);
       _slotBusyAction.remove(slot);
       _bypassPendingTimers.remove(slot)?.cancel();
       _slotBypassPending.remove(slot); // 挂载即出厂旁路语义，在途标记不残留
@@ -76,8 +77,15 @@ extension PluginManagerEvents on PluginManager {
         } else {
           _lastError = _describeLoadFailure(path);
         }
+        _slotStages[slot] = stage;
+        _parseStatusJsonForSlot(slot, rawStatus);
       } else {
         _lastError = null;
+        // APP1-10：先把新插件 status 落槽，再恢复 A/B——恢复按
+        // getSlotPlugin 身份定预设库，先恢复会读到旧/空槽身份，
+        // 把旧插件 state 灌入新插件（冷启动空槽则永不恢复）。
+        _slotStages[slot] = stage;
+        _parseStatusJsonForSlot(slot, rawStatus);
         // P2 边界：挂载成功后自动应用激活 A/B 预设（若有记录）——
         // 模式切换/重挂后插件是出厂态，不恢复会丢调音。
         _restoreAbAfterLoad(slot);
@@ -87,8 +95,6 @@ extension PluginManagerEvents on PluginManager {
         // 旁路）。UI 状态直接跟随引擎回读：挂载后 isSlotBypassed==true，
         // 用户手动取消旁路才生效。
       }
-      _slotStages[slot] = stage;
-      _parseStatusJsonForSlot(slot, rawStatus);
       _notify();
     }
   }
@@ -96,6 +102,7 @@ extension PluginManagerEvents on PluginManager {
   void onPluginSlotUnloaded(int slot, int rc, dynamic rawStatus) {
     if (slot >= 0 && slot < PluginManager.kMaxSlots) {
       _slotBusy[slot] = false; // C3：任务终态，忙态清除
+      clearSlotBusyWatchdog(slot);
       _slotBusyAction.remove(slot);
       _bypassPendingTimers.remove(slot)?.cancel();
       _slotBypassPending.remove(slot);

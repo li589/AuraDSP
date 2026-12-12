@@ -18,6 +18,7 @@ import 'dart:ffi' as ffi;
 import 'package:ffi/ffi.dart' show malloc;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
+import 'package:auradsp_app/engine/viz/viz_hub.dart' show VizWire, kVizFloorDb;
 
 void main() {
   group('VizFrame ABI v2 多声道电平镜像', () {
@@ -116,21 +117,59 @@ void main() {
     });
   });
 
-  group('per-channel 遥测消息规范（state_events 侧契约复算）', () {
-    test('裁剪公式：stage-major 展开后 grid[s*8+c] == sc[s*n+c]', () {
-      const n = 8; // MC 7.1
-      final sc = List<double>.generate(21 * n, (i) => i.toDouble());
-      final grid = List<double>.filled(21 * 8, -120.0);
-      for (var s = 0; s < 21; s++) {
-        for (var c = 0; c < n; c++) {
-          grid[s * 8 + c] = sc[s * n + c];
-        }
-      }
-      for (var s = 0; s < 21; s++) {
+  group('per-channel 遥测消息规范（VizWire.decode 生产展开）', () {
+    // TST2-44：旧版在测试内展开网格再断言等于自身。现穿透生产
+    // 解码器 VizWire.decode：线上 stage-major 21×chCount 规范成
+    // 定长 21×8，缺列地板值。
+    test('chCount=8：21×8 全量 stage-major 透传', () {
+      const n = 8;
+      final sc = List<double>.generate(21 * n, (i) => -i.toDouble());
+      final frame = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(32, 0.0),
+        'l': -6.0,
+        'r': -7.0,
+        'chCount': n,
+        'stageCh': sc,
+      })!;
+      expect(frame.channelCount, n);
+      expect(frame.stageChLevels.length, 21 * 8);
+      for (var stage = 0; stage < 21; stage++) {
         for (var c = 0; c < 8; c++) {
-          expect(grid[s * 8 + c], sc[s * n + c]);
+          expect(frame.stageChLevels[stage * 8 + c], sc[stage * n + c],
+              reason: 'stage $stage ch $c');
         }
       }
+    });
+
+    test('chCount=2：只填前两列，其余地板值；短列整块地板值', () {
+      final sc = List<double>.generate(21 * 2, (i) => -i.toDouble());
+      final frame = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(32, 0.0),
+        'l': -6.0,
+        'r': -7.0,
+        'chCount': 2,
+        'stageCh': sc,
+      })!;
+      for (var stage = 0; stage < 21; stage++) {
+        expect(frame.stageChLevels[stage * 8], sc[stage * 2]);
+        expect(frame.stageChLevels[stage * 8 + 1], sc[stage * 2 + 1]);
+        for (var c = 2; c < 8; c++) {
+          expect(frame.stageChLevels[stage * 8 + c], kVizFloorDb,
+              reason: 'stage $stage 未用声道 $c 必须地板值');
+        }
+      }
+      // 线上列短于 21×chCount：整块地板值，不得半填错位。
+      final short = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(32, 0.0),
+        'l': -6.0,
+        'r': -7.0,
+        'chCount': 8,
+        'stageCh': <double>[-1.0, -2.0],
+      })!;
+      expect(
+        short.stageChLevels.every((v) => v == kVizFloorDb),
+        isTrue,
+      );
     });
   });
 }

@@ -33,6 +33,11 @@ using namespace auradsp;
 namespace {
 
 std::atomic<int> g_dtorCount{0};
+// PLG-17: teardown counts in globals -- reading them off the instance
+// after unload destroyed it was a use-after-free in the test itself.
+std::atomic<int> g_closes{0};
+std::atomic<int> g_unloads{0};
+std::atomic<int> g_deactivates{0};
 std::atomic<int> g_destroyedWhileInside{0};
 
 // 假实例：gate 非空时 process() 阻塞到事件（10s 兜底自愈，防测试自身挂死）。
@@ -46,9 +51,9 @@ public:
     bool load(const std::string&, const std::string&, const PluginMetadata*) override {
         return true;
     }
-    void unload() override { ++m_unloads; }
+    void unload() override { ++m_unloads; g_unloads.fetch_add(1); }
     bool activate(double, uint32_t) override { return true; }
-    void deactivate() override { ++m_deactivates; }
+    void deactivate() override { ++m_deactivates; g_deactivates.fetch_add(1); }
     void process(float* const*, float* const*, uint32_t) override {
         m_inside.store(true);
         if (m_gate) WaitForSingleObject(m_gate, 10000);
@@ -60,7 +65,7 @@ public:
     uint32_t getLatency() const override { return 0; }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     bool showEditor(const std::string&) override { return false; }
-    void closeEditor() override { ++m_closes; }
+    void closeEditor() override { ++m_closes; g_closes.fetch_add(1); }
     bool isEditorOpen() const override { return false; }
     bool savePreset(const std::string&) override { return false; }
     bool loadPreset(const std::string&) override { return false; }
@@ -112,7 +117,7 @@ int main() {
         float inL[128] = {0}, inR[128] = {0}, outL[128] = {0}, outR[128] = {0};
         float* in[2] = {inL, inR};
         float* out[2] = {outL, outR};
-        mgr.processSlot(0, in, out, 128);  // 进入 process() 后滞留
+        mgr.processSlot(0, in, out, 128, 2, 2);  // 进入 process() 后滞留
     });
     // 等 RT 真正进入临界区并阻塞在 process 内（inFlight==1 且 inside）
     for (int i = 0; i < 3000; ++i) {
@@ -159,7 +164,7 @@ int main() {
     mgr.unloadPluginSlot(0);
     const auto dtor2 = g_dtorCount.load();
     f.Check(dtor2 == 1, "quiesced unload did not destroy instance");
-    f.Check(fake2->Closes() == 1 && fake2->Unloads() == 1 && fake2->Deactivates() == 1,
+    f.Check(g_closes.load() == 1 && g_unloads.load() == 1 && g_deactivates.load() == 1,
             "quiesced unload did not run teardown calls");
 
     CloseHandle(gate);

@@ -25,19 +25,25 @@ abstract final class MilkdropBuiltinStaging {
   /// Flutter 资产清单中的内置脚本前缀。
   static const String _assetPrefix = 'assets/milkdrop/';
   static bool _done = false;
-  static bool _inFlight = false;
+  static Future<void>? _inFlightFuture;
 
   /// 测试缝（VIZ-7）：静态闩锁使同一进程内无法重演「冷启动落盘」，
   /// 用例以临时数据目录 + 清闩模拟全新启动。
   @visibleForTesting
   static void debugResetLatch() {
     _done = false;
-    _inFlight = false;
+    _inFlightFuture = null;
   }
 
-  static Future<void> ensureStaged() async {
-    if (_done || _inFlight) return;
-    _inFlight = true;
+  /// APP2-143: 并发调用共享同一 Future，不提前返回。
+  static Future<void> ensureStaged() {
+    if (_done) return Future.value();
+    return _inFlightFuture ??= _stage().whenComplete(() {
+      _inFlightFuture = null;
+    });
+  }
+
+  static Future<void> _stage() async {
     try {
       final dirPath = ConfigManager.path('milkdrop_builtins');
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
@@ -59,29 +65,56 @@ abstract final class MilkdropBuiltinStaging {
         final sep = Platform.pathSeparator;
         final stampFile = File('${dir.path}$sep.version');
         var stamp = '';
+        final recorded = <String, int>{};
         if (stampFile.existsSync()) {
-          stamp = stampFile.readAsStringSync().trim();
+          final lines = stampFile.readAsStringSync().split('\n');
+          stamp = lines.first.trim();
+          for (final line in lines.skip(1)) {
+            final i = line.lastIndexOf(':');
+            if (i > 0) {
+              final len = int.tryParse(line.substring(i + 1).trim());
+              if (len != null) recorded[line.substring(0, i)] = len;
+            }
+          }
         }
         final stale = stamp != '$_contentVersion';
         final missing = <String>[];
+        final lengths = <String, int>{};
         for (final asset in assets) {
           final rel = asset.substring(_assetPrefix.length);
           final out = File('$dirPath$sep${rel.replaceAll('/', sep)}');
-          if (!stale && out.existsSync()) continue;
+          // APP2-143: 长度与清单不符（截断残留）视为缺失重写。
+          if (!stale &&
+              out.existsSync() &&
+              (recorded[rel] == null ||
+                  out.lengthSync() == recorded[rel])) {
+            lengths[rel] = out.lengthSync();
+            continue;
+          }
           missing.add(rel);
         }
-        return (stale: stale, missing: missing);
+        return (stale: stale, missing: missing, lengths: lengths);
       });
       final sep = Platform.pathSeparator;
+      final lengths = Map<String, int>.of(prepared.lengths);
       for (final rel in prepared.missing) {
         final asset = '$_assetPrefix$rel';
         final data = await rootBundle.load(asset);
+        final bytes =
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         final out = File('$dirPath$sep${rel.replaceAll('/', sep)}');
         await out.parent.create(recursive: true);
-        await out.writeAsBytes(
-          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          flush: true,
-        );
+        // APP2-143: 临时文件 + rename 原子落盘。
+        final tmpFile = File('${out.path}.tmp');
+        await tmpFile.writeAsBytes(bytes, flush: true);
+        try {
+          await tmpFile.rename(out.path);
+        } on FileSystemException {
+          // Windows rename 不覆盖已存在目标。
+          if (await out.exists()) await out.delete();
+          await tmpFile.rename(out.path);
+        }
+        lengths[rel] = bytes.length;
       }
       if (prepared.stale) {
         // 只清理 v2 及更早版本留下的三只平铺副本；分类树和目录中的
@@ -93,10 +126,15 @@ abstract final class MilkdropBuiltinStaging {
             if (legacy.existsSync()) legacy.deleteSync();
           }
         });
-        // VIZ-7：戳文件名必须与读侧一致（.version），否则每次冷启动
-        // 都判 stale、整个内置库被无意义重写。
-        await File('$dirPath$sep.version').writeAsString('$_contentVersion');
       }
+      // VIZ-7：戳文件名必须与读侧一致（.version）。首行版本，其后
+      // rel:length 清单供截断检测（APP2-143）。
+      final stampLines = <String>[
+        '$_contentVersion',
+        for (final e in lengths.entries) '${e.key}:${e.value}',
+      ];
+      await File('$dirPath$sep.version')
+          .writeAsString(stampLines.join('\n'));
       // builtinDir 在文件全部落盘后才回填：此前先回填，首帧可能
       // 拿到尚不存在的路径去 select（靠控制器冷却重试自愈）。
       MilkdropPreset.builtinDir = dirPath;
@@ -106,8 +144,6 @@ abstract final class MilkdropBuiltinStaging {
       // 审查 F4：_done 只在成功后置位——失败不闩锁，后续调用
       // （如下次进入可视化页）会重试落盘；_inFlight 防并发重入。
       swallow(e, st);
-    } finally {
-      _inFlight = false;
     }
   }
 }

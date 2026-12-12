@@ -363,8 +363,8 @@ python tools/perf_regression.py --mode voicemeeter_api --scenario viz
 
 | 路径 | 作用 |
 | --- | --- |
-| `tools/windows/perf_regression.py` | Windows 专用实现（Win32 点击/窗口、psutil、GPU 采样编排） |
-| `tools/windows/gpu_sampler.ps1` | GPU 计数器采样（ASCII-only，避免 PowerShell 5.1 解析崩溃） |
+| `tools/build/windows/perf_regression.py` | Windows 专用实现（Win32 点击/窗口、psutil、GPU 采样编排） |
+| `tools/build/windows/gpu_sampler.ps1` | GPU 计数器采样（ASCII-only，避免 PowerShell 5.1 解析崩溃） |
 | `tools/perf_regression.py` | 根目录薄转发，命令行不变 |
 | `test/runner.py` | `--perf/--perf-mode/--perf-strict` 编排入口（非 `--smoke` 常驻门禁） |
 
@@ -383,7 +383,7 @@ python tools/perf_regression.py --mode voicemeeter_api --scenario viz
 
 判定顺序建议：先看 `stage_*.png` 是否到了正确页面 → 再看 `stages.csv` 的 RSS/CPU/GPU → 异常时用 `proc_*.json` 看是否瞬态/漂移。
 
-### 8.4 阈值（`tools/windows/perf_regression.py` 顶部）
+### 8.4 阈值（`tools/build/windows/perf_regression.py` 顶部）
 
 参考值 `REFERENCE` 与软门禁 `THRESHOLDS`（RSS 均值 / CPU 单核均值 / GPU 3D 均值）：
 

@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
 
 namespace {
 
@@ -31,6 +32,11 @@ bool WaitBypassSettled(auradsp::PluginHostManager& host, size_t slot) {
 
 int main() {
     const char* path = "C:\\Program Files\\Common Files\\VST3\\ConvologyXT_64.vst3";
+    // PLG-17: absent fixture plugin is a SKIP, not a failure.
+    if (!std::filesystem::exists(path)) {
+        std::printf("SKIP ConvologyXT not installed\n");
+        return 0;
+    }
     int failures = 0;
     auto check = [&](bool ok, const char* what) {
         std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
@@ -98,7 +104,7 @@ int main() {
             std::memcpy(directInR.data(), inR.data() + off, kBlock * sizeof(float));
             float* directIn[2] = {directInL.data(), directInR.data()};
             float* directOut[2] = {directL.data(), directR.data()};
-            direct.processSlot(0, directIn, directOut, kBlock);
+            direct.processSlot(0, directIn, directOut, kBlock, 2, 2);
 
             std::memcpy(block.data(), interleaved.data() + off * 2,
                         kBlock * 2 * sizeof(float));
@@ -152,9 +158,9 @@ int main() {
         std::memcpy(directInR.data(), inR.data() + off, kBlock * sizeof(float));
         float* firstIn[2] = {directInL.data(), directInR.data()};
         float* firstOut[2] = {stageL.data(), stageR.data()};
-        direct.processSlot(0, firstIn, firstOut, kBlock);
+        direct.processSlot(0, firstIn, firstOut, kBlock, 2, 2);
         float* secondOut[2] = {directL.data(), directR.data()};
-        direct.processSlot(1, firstOut, secondOut, kBlock);
+        direct.processSlot(1, firstOut, secondOut, kBlock, 2, 2);
 
         std::memcpy(block.data(), interleaved.data() + off * 2,
                     kBlock * 2 * sizeof(float));

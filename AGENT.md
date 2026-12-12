@@ -13,6 +13,36 @@
 
 **AuraDSP** 是一款面向跨平台（Windows 11 / Android）的下一代高品质音频 DSP 引擎与现代控制台套件。
 
+### 工具链配置（新设备部署只看这一节）
+
+**仓库根 `toolchain.json` 是本项目全部工具链配置的模板**（读取实现在
+`tools/lib/toolchain.py`，由 tools 统一管理）。本机路径写在
+`toolchain.local.json`（**不入库**），两者深合并。
+
+**新设备部署**：`cp toolchain.local.example.json toolchain.local.json`
+→ 改里面的路径 → `python tools/run.py check-toolchain --probe`。
+
+它是三合一：
+
+1. **工具自动加载**：Python、CMake、Ninja、Git、Flutter/Dart、Gradle、Java、
+   AOCI、PowerShell/pwsh/bash、clang/gcc/OpenSSL、signtool/Inf2Cat、WinDbg/cdb
+   的位置，`tools/run.py` 调用子进程时自动叠加到环境。
+2. **测试与编译自动加载**：`test/runner.py` 与构建脚本经同一份配置取工具路径。
+3. **第三方 SDK 登记区**：VST3/ASIO/Voicemeeter/projectM/JUCE/Windows SDK/WDK/
+   MSVC/Android/Vulkan/OpenCL 的位置记录。**只登记，不自动进编译路径**——
+   编译路径仍由 `CMakePresets.json` 与各 `CMakeLists.txt` 决定。
+
+```bash
+python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SDK 登记
+```
+
+- 解析优先级：显式路径 → `search_dirs` → `PATH`；显式路径即使不存在也
+  原样返回（不让静默换版本）。
+- `GIT_CONFIG_*` **不要**写进 `env` 段——`tools/run.py` 已有「三者齐备才
+  保留」的智能处理，写死 `null` 会连正常配置一起删。
+- 新脚本请直接用，**禁止再硬编码工具路径**。
+- 详见 [`docs/20-执行/toolchain配置说明-2026-12-12.md`](docs/20-执行/toolchain配置说明-2026-12-12.md)。
+
 ### 技术栈与分层
 
 | 层次 | 路径 | 核心技术 | 职责与契约 |
@@ -39,9 +69,9 @@
 | `vendor/` | **行业接口标准只读源码**：`plugin-api/`（CLAP / Steinberg VST3 官方头 / **VST2 Xaymar 净室 `vst.h`**）。原 `libjamesdsp/` 已于 2026-10-16 迁至 `engine/legacy/`（`a81dc04`） | 补丁必须 `[PATCHED-AuraDSP P-xxx]` + `engine/legacy/PATCHES.md` 登记；升级即重新提取覆盖。**VST2 编译只认 `vst2/vst.h`（BSD-3-Clause）；Steinberg 官方 2.4 归档仅 `source/` 只读，严禁入 vendor/Release** |
 | `assets/` | **运行资源**：`convolver/`、`ddc/`、`liveprog/` + `manifest.json`（本地 242.9MB，原 `resource/`，P3b 改名） | 打包与盘点走 `tools/resource_pipeline/`；勿把 python 脚本或日志混进资源树；`.irs`/`.vdc` **已不在 git 中**（D-2，2026-10-31 夜 `filter-repo` 重写全部历史 + force-push；重写前为 2443 个 / 241.6MB），门禁 `tools/bin/assets_untracked_scan.py` 守卫，**勿 `git add -f`** |
 | `app/` | Flutter 前端工程、L10n、各功能页、FFI 绑定 | 构建命令必须带 `--no-tree-shake-icons` |
-| `test/` | **全量测试套件**：`test/smoke/`（C++ 引擎单测）、`test/ui/`（UI 自动化置顶测试）、`test/data/`（测试数据）、`test/date/`（**日期任务归档区**） | 测试统一入口 `python test/runner.py` |
+| `test/` | **全量测试套件**：`smoke/` C++ 引擎单测 · `ui/` UI 自动化 · `uispec/` 录制场景 · `data/` 测试数据 · `fixtures/` 微型插件源码 · `prebuilt/` 第三方预置库 · `vm/` 虚拟机执行器 · `date/` 日期任务归档 · `build/` 编译验证临时树 · `binaries/<platform>/` **测试二进制集中区**（不入库）· `archive/` **下载物归档**（不入库）· `engine_artifact.py` **二进制路径唯一解析器** | 唯一入口 `python test/runner.py`（`--list` 看清单、`--only` 定向、`--platform` 覆盖平台）。**测试二进制一律经 `engine_artifact` 定位，禁止拼字面路径**；新增 smoke 必须在 `runner.py` 登记 `smoke_files` 与平台集合。详见 `test/README.md` |
 | `test/date/` | **日期任务归档区**：`test/date/2026-XX-XX/<task>/`（如 `perf-baseline`、`perf-final`）；每个任务固定 `work/`（原始采样、临时构建、对照截图）+ `outputs/`（结论文档、机器可读总表） | **根目录不再新建日期目录**：所有按日期组织的任务产物一律落 `test/date/2026-XX-XX/<task>/`；`work/` 由 `.gitignore`（`test/date/**/work/`）忽略、不入库，`outputs/` 正常跟踪；跨目录引用必须写全 `test/date/...` 路径 |
-| `tools/` | **开发辅助工具与小组件**：`bin/push_via_api.py`、`probe/gen_test_irs.py`、`probe/diag_rail_icons.py`、`probe/bench_effects.py` 等；另有 `resource_pipeline/`（资源打包）与 `calibration/`（校准转换） | 纯工具性质，不包含测试用例；`probe/` 为一次性探针、`archive/` 为过程产物，均不进门禁 |
+| `tools/` | **开发辅助工具**：`run.py` 唯一入口 + `registry.json` 注册表；`gates/` 门禁 · `build/` 构建同步 · `gen/` 生成器 · `lib/` 共享模块 · `probes/` 诊断探针 · `themes/` 主题工具（calibration + resource_pipeline）· `remote/` 远程任务 · `recovery/` 恢复急救 · `tests/` 工具自身测试 | **调用一律走 `python tools/run.py <name>`**；新增工具必须先在 `registry.json` 登记否则调不到（注册即真相）。有断言能无人值守跑完的进 `test/` 并登记 `test/runner.py`；只观测取证留 `tools/` 并注册。运行产物落 `tools/logs/`、`tools/data/`，临时产物只落 `.tmp/`。详见 `tools/README.md` |
 | `docs/` | 架构方案、UI 设计规范、决策记录 (ADR)、阶段报告；含 `参考技术手册/`（第三方 PDF 手册本地只读区，约 220MB，仅 README 清单入库） | 方案先行，设计更新后必须同步文档；参考手册区只读，禁改禁搬，规则见 `docs/参考技术手册/README.md` |
 | `.ai/` | **AI 自治沉淀区**：`.ai/memory/`（**项目记忆唯一入库真相源**：`MEMORY.md` 长期范式 + `YYYY-MM-DD.md` 当日过程）、`.ai/rules/`（硬规则与 UI 设计规范） | 各类智能体共享知识，无需人工介入。**注意**：`.workbuddy/memory/` 被 `.gitignore` 忽略、跨智能体不可见，只能当热副本，阶段结束必须搬迁合并到 `.ai/memory/`（规则见 `.ai/README.md` 记忆分工） |
 | `.tmp/` | **临时与缓存工作区**：构建日志、一次性脚本输出、调试采样，以及**非项目主线任务**的草稿与中间产物；子目录按需自建（如 `irtest/`） | **会不时整体清理**——内容随时可丢，禁止存放唯一副本或需要入库的成果；已由 `.gitignore`（`.tmp/`）忽略。**不得在仓库内另建其它缓存/临时目录**（`tmp/`、`cache/`、`scratch/` 等一律不收）；**不得把文件、代码或临时目录放到桌面、用户主目录或仓库外**。所有临时产物只落 `.tmp/`；需要留档的结论走 `test/date/<日期>/<task>/outputs/`（`work/` 放过程产物，已被忽略） |
@@ -170,8 +200,15 @@ feature/linux  ──(实现代码，验证通过)──▶  dev  ──(dev 验
 ## 4. 常用命令速查
 
 ```powershell
+# 0. tools 统一入口（2026-12-12 重构）：所有脚本经注册表调用
+python tools/run.py list                  # 列出全部工具
+python tools/run.py gate all              # 跑全部门禁（skip manual_only / 缺前置）
+python tools/run.py test tools            # 跑工具自身测试
+python tools/run.py <name> [args...]      # 调任意已注册工具
+
 # 1. 运行底层 C++ 引擎全量单测 (100% PASS 门禁)
 python test/runner.py --smoke
+#    等价于：python tools/run.py smoke --smoke
 
 # 2. 运行 UI 自动化前置置顶测试
 python test/runner.py --ui

@@ -47,13 +47,18 @@ def load_dll():
     return dll
 
 
+def require(cond, msg):
+    """显式检查（assert 会被 python -O 抹除）。"""
+    if not cond:
+        raise AssertionError(msg)
+    return cond
+
+
 def get_status(dll, handle):
     buf = ctypes.create_string_buffer(16384)
-    dll.auradsp_plugin_get_status(handle, buf, len(buf))
-    try:
-        return json.loads(buf.value.decode("utf-8"))
-    except Exception:
-        return {}
+    rc = dll.auradsp_plugin_get_status(handle, buf, len(buf))
+    require(rc > 0 and rc <= len(buf), "get_status rc=%s" % rc)
+    return json.loads(buf.value[:rc].decode("utf-8"))
 
 
 def wait_bypass_settled(dll, handle, expected, timeout=2.0):
@@ -72,87 +77,105 @@ def process_blocks(dll, handle, frames=256, blocks=16):
     n = frames * 2
     tone = [0.25 * math.sin(2.0 * math.pi * 440.0 * i / 48000.0)
             for i in range(frames)]
-    in_arr = (ctypes.c_float * n)(*(tone + tone))
+    interleaved = [v for sample in tone for v in (sample, sample)]
+    in_arr = (ctypes.c_float * n)(*interleaved)
     out_arr = (ctypes.c_float * n)()
     for _ in range(blocks):
         dll.auradsp_process(handle, in_arr, out_arr, frames)
     return list(out_arr)
 
 
-def check_vst3(dll, handle):
-    assert dll.auradsp_plugin_load(handle, VST3_PATH.encode("utf-8"), b"") == 1, \
-        "BC PatchWork load failed"
-    # P-041 挂载即旁路：显式解旁路（旁路槽不进路径，bus 处理测不到）。
-    assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
-    wait_bypass_settled(dll, handle, 0)
-    status = get_status(dll, handle)
-    bus = status.get("busInfo") or {}
-    print(f"  VST3 busInfo: {bus}")
-    assert bus.get("inputs", 0) >= 2, "expected main + aux input buses"
-    assert bus.get("outputs", 0) >= 1, "expected at least one output bus"
-    assert bus.get("auxInputs", 0) >= 1, "expected an active auxiliary input bus"
-    assert bus.get("mainInChannels") == 2, "main input bus should be stereo"
-    assert bus.get("mainOutChannels") == 2, "main output bus should be stereo"
+def _check_format(dll, handle, path, label, blocks, want):
+    """单格式 bus 检查；无论断言成败，finally 都 unload（不泄漏
+    进程外宿主占槽）。want: (inputs, outputs, aux_in, aux_out) 下限。"""
+    loaded = False
+    try:
+        require(dll.auradsp_plugin_load(
+            handle, path.encode("utf-8"), b"") == 1,
+            "%s load failed" % label)
+        loaded = True
+        # P-041 挂载即旁路：显式解旁路（旁路槽不进路径，bus 处理测不到）。
+        require(dll.auradsp_plugin_set_bypass(handle, 0) == 1,
+                "%s set_bypass(0)" % label)
+        wait_bypass_settled(dll, handle, 0)
+        status = get_status(dll, handle)
+        bus = status.get("busInfo") or {}
+        print(f"  {label} busInfo: {bus}")
+        require(bus.get("inputs", 0) >= want[0],
+                "%s expected >=%d input buses/ports" % (label, want[0]))
+        require(bus.get("outputs", 0) >= want[1],
+                "%s expected >=%d output buses/ports" % (label, want[1]))
+        require(bus.get("auxInputs", 0) >= want[2],
+                "%s expected >=%d active auxiliary inputs" % (label, want[2]))
+        if want[3]:
+            require(bus.get("auxOutputs", 0) >= want[3],
+                    "%s expected >=%d auxiliary outputs" % (label, want[3]))
+        require(bus.get("mainInChannels") == 2,
+                "%s main input bus should be stereo" % label)
+        require(bus.get("mainOutChannels") == 2,
+                "%s main output bus should be stereo" % label)
 
-    out = process_blocks(dll, handle)
-    assert all(v == v and abs(v) < 10.0 for v in out), "non-finite plugin output"
-    peak = max(abs(v) for v in out)
-    print(f"  VST3 processed peak = {peak:.6f}")
-    assert peak > 1e-3, f"main bus audio did not reach output (peak={peak})"
-    status = get_status(dll, handle)
-    assert status.get("processCalls", 0) >= 16, "plugin process was not called"
-    assert status.get("outRms", 0) > 0.01, "output RMS is silent"
-    assert dll.auradsp_plugin_unload(handle) == 1
+        out = process_blocks(dll, handle, blocks=blocks)
+        require(all(math.isfinite(v) and abs(v) < 10.0 for v in out),
+                "%s non-finite plugin output" % label)
+        peak = max(abs(v) for v in out)
+        print(f"  {label} processed peak = {peak:.6f}")
+        # 输入 0.25 幅正弦：峰值须同量级，1e-3 挡不住衰减回归。
+        require(0.02 <= peak <= 2.0,
+                "%s main bus audio peak magnitude (peak=%s)" % (label, peak))
+        status = get_status(dll, handle)
+        require(status.get("processCalls", 0) >= blocks,
+                "%s plugin process was not called" % label)
+        require(status.get("outRms", 0) > 0.01,
+                "%s output RMS is silent" % label)
+    finally:
+        if loaded:
+            rc = dll.auradsp_plugin_unload(handle)
+            require(rc == 1, "%s unload rc=%s" % (label, rc))
+
+
+def check_vst3(dll, handle):
+    _check_format(dll, handle, VST3_PATH, "VST3", 16, (2, 1, 1, 0))
 
 
 def check_clap(dll, handle):
-    assert dll.auradsp_plugin_load(handle, CLAP_PATH.encode("utf-8"), b"") == 1, \
-        "KV-Element-FX load failed"
-    # P-041 挂载即旁路：显式解旁路。
-    assert dll.auradsp_plugin_set_bypass(handle, 0) == 1
-    wait_bypass_settled(dll, handle, 0)
-    status = get_status(dll, handle)
-    bus = status.get("busInfo") or {}
-    print(f"  CLAP busInfo: {bus}")
-    assert bus.get("inputs", 0) >= 2, "expected multiple CLAP input ports"
-    assert bus.get("outputs", 0) >= 2, "expected multiple CLAP output ports"
-    assert bus.get("auxInputs", 0) >= 1, "expected CLAP auxiliary input ports"
-    assert bus.get("auxOutputs", 0) >= 1, "expected CLAP auxiliary output ports"
-    assert bus.get("mainInChannels") == 2
-    assert bus.get("mainOutChannels") == 2
-
-    out = process_blocks(dll, handle, blocks=8)
-    assert all(v == v and abs(v) < 10.0 for v in out), "non-finite CLAP output"
-    status = get_status(dll, handle)
-    assert status.get("processCalls", 0) >= 8, "CLAP process was not called"
-    assert dll.auradsp_plugin_unload(handle) == 1
+    _check_format(dll, handle, CLAP_PATH, "CLAP", 8, (2, 2, 1, 1))
 
 
 def main():
     mode = os.environ.get("AURA_PLUGIN_HOST_MODE", "inproc")
     print(f"=== smoke_plugin_bus ({mode} mode) ===")
-    if not os.path.exists(VST3_PATH):
-        print(f"[SKIP] VST3 bus test plugin not installed: {VST3_PATH}")
+    formats = [("VST3", VST3_PATH, check_vst3),
+               ("CLAP", CLAP_PATH, check_clap)]
+    present = [(fmt, fn) for fmt, path, fn in formats
+               if os.path.exists(path)]
+    skipped = [fmt for fmt, path, _fn in formats
+               if not os.path.exists(path)]
+    for fmt in skipped:
+        print(f"  [SKIP] {fmt} bus test plugin not installed")
+    if not present:
+        print("[SKIP] no bus test plugin installed")
         return 0
     if not os.path.exists(DLL_PATH):
-        print(f"[SKIP] engine DLL not found: {DLL_PATH}")
-        return 0
+        print(f"[FAIL] bus plugin installed but engine DLL missing: {DLL_PATH}")
+        return 1
 
     dll = load_dll()
     handle = dll.auradsp_create(48000.0, 1024)
-    assert handle, "auradsp_create failed"
+    require(handle, "auradsp_create failed")
     try:
-        assert dll.auradsp_plugin_scan(handle, b"", 0) > 0, "scan failed"
-        check_vst3(dll, handle)
-        if os.path.exists(CLAP_PATH):
-            check_clap(dll, handle)
-        else:
-            print(f"  [SKIP] CLAP bus test plugin not installed: {CLAP_PATH}")
-        dll.auradsp_destroy(handle)
-        print("ALL TESTS PASSED: bus/multichannel smoke OK")
-        return 0
+        require(dll.auradsp_plugin_scan(handle, b"", 0) > 0, "scan failed")
+        for _fmt, fn in present:
+            fn(dll, handle)
     finally:
-        pass
+        dll.auradsp_destroy(handle)
+    if skipped:
+        print("PARTIAL PASS: bus/multichannel smoke OK for %s; "
+              "not installed: %s"
+              % (",".join(fmt for fmt, _ in present), ",".join(skipped)))
+    else:
+        print("ALL TESTS PASSED: bus/multichannel smoke OK (VST3+CLAP)")
+    return 0
 
 
 if __name__ == "__main__":

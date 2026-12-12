@@ -9,20 +9,16 @@
 //   - IPC 协议层与宿主不得回退到字面量。
 // 任何一侧单独修改都会让本测试失败。
 
-import 'dart:io';
 
 import 'package:auradsp_app/core/plugins/plugin_manager.dart' show PluginManager;
 import 'package:auradsp_app/engine/auradsp_ffi.dart' show kVizChannelMax;
 import 'package:flutter_test/flutter_test.dart';
 
-/// 从包根目录（app/auradsp_app）向上找 engine 源码；兼容从仓库根运行。
-String _readEngine(String rel) {
-  for (final base in const ['', '../', '../../']) {
-    final file = File('$base' 'engine/$rel');
-    if (file.existsSync()) return file.readAsStringSync();
-  }
-  fail('找不到 engine/$rel（测试工作目录异常）');
-}
+import '_source_guard.dart';
+
+/// 读 engine 源码：锚定包根 + 剥注释（TST2-16），注释里的
+/// constexpr 字样不能冒充定义，cwd 不同也不会读到错误副本。
+String _readEngine(String rel) => readRepoSource('engine/$rel');
 
 /// 读取 `constexpr <type> <name> = <digits>[u];` 形式的整数常量。
 int _intConst(String src, String name) {

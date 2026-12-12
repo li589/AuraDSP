@@ -380,16 +380,16 @@ extension AudioModesState on AppModel {
   /// 协商变化（各 setter、设备刷新、vbstatus、isolate ready）。
   void _sendChCap() {
     final cap = _capabilityChForMode();
-    if (cap != null) {
-      _toIso?.send({'cmd': 'chcap', 'ch': cap});
+    // APP1-06：cap=null（不钳制）也要下发（按上限 8），否则 isolate
+    // 保留上一模式的旧能力，切回后仍被旧值钳死。
+    _toIso?.send({'cmd': 'chcap', 'ch': capabilityCommandChannels(cap)});
+    if (cap != null && channelsCountMode == 1) {
       // 取证（2026-12-10 偶发「切声道数无效」）：设置值高于当前
       // 输出路径能力时留痕，下次复现可直接从日志读出钳制来源。
-      if (channelsCountMode == 1) {
-        final eff = clampChannelsToCapability(channelsCount, cap);
-        if (eff < channelsCount) {
-          dbgLog('chcap: user=$channelsCount clamped to $eff '
-              '(cap=$cap mode=$audioMode)');
-        }
+      final eff = clampChannelsToCapability(channelsCount, cap);
+      if (eff < channelsCount) {
+        dbgLog('chcap: user=$channelsCount clamped to $eff '
+            '(cap=$cap mode=$audioMode)');
       }
     }
     // 自动档统一生效值下发（2026-12-03）：capture/vaio 链在

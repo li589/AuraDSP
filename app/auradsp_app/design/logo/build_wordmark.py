@@ -12,8 +12,9 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-SRC = os.path.join(ROOT, r"app\auradsp_app\assets\fonts\BricolageGrotesque.ttf")
-OUT = os.path.join(ROOT, r"app\auradsp_app\design\logo")
+SRC = os.path.join(ROOT, "app", "auradsp_app", "assets", "fonts",
+                     "BricolageGrotesque.ttf"))
+OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo"))
 
 CAP_PX = 100.0
 # 以下字距均为 font units（upem=1000），渲染时按 cap_px 缩放。

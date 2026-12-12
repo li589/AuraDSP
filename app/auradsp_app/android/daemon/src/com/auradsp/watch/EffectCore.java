@@ -44,6 +44,25 @@ public final class EffectCore {
     private final LinkedHashMap<Integer, AudioEffect> effects = new LinkedHashMap<>();
     private int primarySession = -1;
     private final LinkedHashMap<String, byte[]> lastSetParams = new LinkedHashMap<>();
+    private long lastSetParamsBytes = 0;
+
+    /* AND-18：与 App 侧 ParamGuard 同口径的入口限额（守护进程无
+     * kotlin-stdlib，常量在此复刻；改一处必须改另一处）。
+     * 4 MiB 对齐 HAL legacy 包 vsize 上限。 */
+    static final int MAX_NAME_BYTES = 255;
+    static final int MAX_VALUE_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_CACHE_ENTRIES = 512;
+    private static final long MAX_CACHE_BYTES = 8L * 1024 * 1024;
+
+    static boolean nameOk(String name) {
+        if (name == null || name.isEmpty()) return false;
+        byte[] bytes = name.getBytes(java.nio.charset.Charset.forName("UTF-8"));
+        if (bytes.length > MAX_NAME_BYTES) return false;
+        for (byte b : bytes) {
+            if (b == 0) return false;
+        }
+        return true;
+    }
 
     private final ExecutorService releaseExecutor =
         Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
@@ -167,9 +186,25 @@ public final class EffectCore {
     /* -------------------------------------------------------------- 参数 */
 
     public synchronized boolean setParam(String name, byte[] value) {
-        if (name == null || name.isEmpty()) return false;
+        if (!nameOk(name)) return false;
+        if (value != null && value.length > MAX_VALUE_BYTES) return false;
         byte[] copy = value == null ? new byte[0] : value.clone();
-        lastSetParams.put(name, copy);
+        // 有界缓存：超限淘汰最旧，单条超总上限不入缓存（仍下发）。
+        if (copy.length <= MAX_CACHE_BYTES) {
+            byte[] old = lastSetParams.remove(name);
+            if (old != null) lastSetParamsBytes -= old.length;
+            while (lastSetParams.size() >= MAX_CACHE_ENTRIES
+                    || lastSetParamsBytes + copy.length > MAX_CACHE_BYTES) {
+                java.util.Iterator<Map.Entry<String, byte[]>> it =
+                    lastSetParams.entrySet().iterator();
+                if (!it.hasNext()) break;
+                Map.Entry<String, byte[]> eldest = it.next();
+                lastSetParamsBytes -= eldest.getValue().length;
+                it.remove();
+            }
+            lastSetParams.put(name, copy);
+            lastSetParamsBytes += copy.length;
+        }
         if (effects.isEmpty()) return false;
         byte[] area = buildParamArea(name);
         boolean ok = false;
@@ -186,7 +221,9 @@ public final class EffectCore {
     }
 
     public synchronized byte[] getParam(String name, int capacity) {
-        if (capacity <= 0 || effects.isEmpty()) return null;
+        // capacity 来自 socket JSON，无上限直达分配是 root 进程 OOM 面。
+        if (!nameOk(name) || capacity <= 0 || capacity > MAX_VALUE_BYTES
+                || effects.isEmpty()) return null;
         AudioEffect e = effects.get(primarySession);
         if (e == null) e = effects.values().iterator().next();
         try {
@@ -269,6 +306,11 @@ public final class EffectCore {
     public List<SessionParser.Entry> sessionList() {
         String dump = exec("/system/bin/dumpsys media.audio_policy");
         if (dump == null) return null;
+        // AND-06：特征段校验——失败输出不得被解析成「无会话」全量 detach。
+        if (!dump.contains("Players")) {
+            Log.w(TAG, "daemon sessions: dumpsys output lacks Players section");
+            return null;
+        }
         HashMap<Integer, String> pkgMap = packageMap();
         return SessionParser.parse(dump, android.os.Process.myUid(), pkgMap);
     }
@@ -335,6 +377,12 @@ public final class EffectCore {
                 return null;
             }
             reader.join(300);
+            // AND-06：非零退出 = 查询失败（null），调用方保持 attach 不动。
+            int exit = process.exitValue();
+            if (exit != 0) {
+                Log.w(TAG, "daemon exec exit=" + exit + ": " + cmd);
+                return null;
+            }
             return out.toString();
         } catch (Throwable t) {
             Log.w(TAG, "daemon exec failed: " + cmd + ": " + t);

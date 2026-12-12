@@ -17,7 +17,7 @@ from PIL import Image
 import build_wordmark as W
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-OUT = os.path.join(ROOT, r"app\auradsp_app\design\logo")
+OUT = os.path.join(ROOT, "app", "auradsp_app", "design", "logo"))
 ICONS = os.path.join(OUT, "icons")
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 

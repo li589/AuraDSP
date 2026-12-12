@@ -51,6 +51,41 @@ Future<void> _withIsolatedModelAsync(
   }
 }
 
+
+/// 解析一条 eq.curve 串：`eqm:<interp>:<mode>;f:g;f:g;...`。
+({String prefix, List<double> freqs, List<double> gains}) _parseEqCurve(
+    String curve) {
+  final parts = curve.split(';');
+  final freqs = <double>[];
+  final gains = <double>[];
+  for (final part in parts.skip(1)) {
+    final kv = part.split(':');
+    freqs.add(double.parse(kv[0]));
+    gains.add(double.parse(kv[1]));
+  }
+  return (prefix: parts.first, freqs: freqs, gains: gains);
+}
+
+/// 条件轮询等 eq.curve 真正下发（50ms 节流尾部补发），带超时判红；
+/// 并断言下发记录的长度与 [expectedCurve] 一致——sentStrParamsForTesting
+/// 只记 id+len，长度对齐是「发出去的就是捕获的这条」的证据（TST2-49）。
+Future<void> _untilEqCurveSent(AppModel m, String expectedCurve) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 3));
+  while (true) {
+    final sent =
+        m.sentStrParamsForTesting.where((e) => e['id'] == 'eq.curve').toList();
+    if (sent.isNotEmpty) {
+      expect(sent.last['len'], expectedCurve.length,
+          reason: '实际下发的 eq.curve 必须就是捕获的这条曲线');
+      return;
+    }
+    if (DateTime.now().isAfter(deadline)) {
+      fail('eq.curve 在 3s 内未下发');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 /// 一条平坦（0 dB）的响应曲线，长度与引擎探针一致。
 List<double> flatResponse() => List<double>.filled(129, 0.0);
 
@@ -367,11 +402,30 @@ void main() {
     test('旁路对比不下发 eq.enable，开关与卡片状态不变', () async {
       await _withIsolatedModelAsync((m) async {
         m.eqOn = true;
+        // 先推一条非平曲线占住 50ms 节流窗口，紧接着切旁路：
+        // 旁路曲线留在 pending 可读内容（TST2-49：旧版只断言
+        // eq.curve 有下发，压平失败/发旧曲线也绿）。
+        m.applyEqPreset('pop');
         m.sentParamsForTesting.clear();
         m.sentStrParamsForTesting.clear();
         m.setEqBypass(true);
-        // 曲线下发有 50ms 节流，等一个补发周期再判断。
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+        final bypassCurve = m.currentEqCurveSignature;
+        expect(bypassCurve, isNotNull);
+        final parsed = _parseEqCurve(bypassCurve!);
+        expect(
+          parsed.prefix,
+          'eqm:${m.eqInterp}:${eqOpModeForFilter(m.eqFilter)}',
+          reason: '旁路曲线前缀编码插值/架构',
+        );
+        expect(parsed.gains.every((g) => g == 0.0), isTrue,
+            reason: '旁路必须把目标曲线逐点压平，实际 ${parsed.gains}');
+        expect(parsed.freqs.first, 20.0);
+        expect(parsed.freqs.last, 20000.0);
+        for (var i = 1; i < parsed.freqs.length; i++) {
+          expect(parsed.freqs[i], greaterThan(parsed.freqs[i - 1]),
+              reason: '曲线频率轴严格升序');
+        }
+        await _untilEqCurveSent(m, bypassCurve);
         expect(m.eqBypass, isTrue);
         expect(m.eqOn, isTrue, reason: '旁路对比不能把效果器开关关掉');
         expect(m.isEqActive, isFalse);
@@ -380,32 +434,57 @@ void main() {
           isEmpty,
           reason: '旁路只切目标曲线，不碰 eq.enable',
         );
-        expect(m.sentStrParamsForTesting.any((e) => e['id'] == 'eq.curve'),
-            isTrue,
-            reason: '旁路必须真的把曲线压平下发');
+        // 解除旁路：曲线恢复非平（pop 增益），同样验内容+下发。
+        // 先切架构占节流窗口（旁路中仍是平线），保证解除后的
+        // 曲线留在 pending 可读，不受轮询唤醒延迟影响。
+        m.sentStrParamsForTesting.clear();
+        m.setEqFilter(1);
         m.setEqBypass(false);
+        final restored = m.currentEqCurveSignature;
+        expect(restored, isNotNull);
+        expect(
+          _parseEqCurve(restored!).gains.any((g) => g != 0.0),
+          isTrue,
+          reason: '解除旁路必须恢复原曲线，不得继续发平线',
+        );
+        await _untilEqCurveSent(m, restored);
         expect(m.eqOn, isTrue);
         expect(m.isEqActive, isTrue);
       });
     });
 
-    test('滤波器架构 / 插值切换会重推 eq.curve', () async {
+    test('滤波器架构 / 插值切换会重推 eq.curve 且前缀编码正确', () async {
       await _withIsolatedModelAsync((m) async {
+        // TST2-49：验下发曲线的前缀内容，不只验「有 eq.curve」。
+        // 同步块内先推 pop 占节流窗口，再切架构，曲线留在 pending。
         m.applyEqPreset('pop');
         m.sentStrParamsForTesting.clear();
         m.setEqFilter(1);
         expect(m.eqFilter, 1);
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(m.sentStrParamsForTesting.any((e) => e['id'] == 'eq.curve'),
-            isTrue,
-            reason: 'IIR6 模式编码在 eq.curve 前缀，必须下发');
+        final iirCurve = m.currentEqCurveSignature;
+        expect(iirCurve, isNotNull);
+        final iir = _parseEqCurve(iirCurve!);
+        expect(iir.prefix, 'eqm:${m.eqInterp}:2',
+            reason: 'IIR6 的 operatingMode=2 必须编码进 eq.curve 前缀');
+        expect(iir.gains.any((g) => g != 0.0), isTrue,
+            reason: '切架构不得把曲线压平');
+        await _untilEqCurveSent(m, iirCurve);
+
+        // 切插值：先切架构到 IIR12 占节流窗口，再切插值，
+        // pending 曲线前缀应为 eqm:0:5 且增益列不变。
         m.sentStrParamsForTesting.clear();
+        m.setEqFilter(2);
         m.setEqInterp(0);
         expect(m.eqInterp, 0);
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(m.sentStrParamsForTesting.any((e) => e['id'] == 'eq.curve'),
-            isTrue,
-            reason: '插值算法同样在 eq.curve 前缀，必须下发');
+        final pchipCurve = m.currentEqCurveSignature;
+        expect(pchipCurve, isNotNull);
+        final pchip = _parseEqCurve(pchipCurve!);
+        expect(pchip.prefix, 'eqm:0:5',
+            reason: '插值 PCHIP=0 与 IIR12 mode=5 必须编码进前缀');
+        expect(pchip.freqs, iir.freqs);
+        expect(pchip.gains, iir.gains,
+            reason: '架构/插值切换只改前缀，目标增益列不变');
+        await _untilEqCurveSent(m, pchipCurve);
       });
     });
   });

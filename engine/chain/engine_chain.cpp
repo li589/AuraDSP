@@ -20,7 +20,17 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     const double sr = (double)h->sample_rate;          /* 设备/流采样率 */
     const double wsr = (double)h->jdsp.fs;             /* 工作采样率（=sr 除非 ASRC） */
     const double lat_sr = (wsr > 0.0) ? wsr : sr;      /* 结构性帧数的换算基准 */
-    const bool mcIndependent = h->pending_mode.load(std::memory_order_relaxed) == 1;
+    /* ENG-11: same binaural-fold reading as apply_comp (R-C04-A).
+     * Discrete + binaural folds into the stereo chain and consumes
+     * comp/arbmag at the work rate, so pricing them at the device
+     * rate under-reported latency ~2x at 96k. */
+    const bool binaural_fold =
+        h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->pending_channels.load(std::memory_order_relaxed) >= 4;
+    const bool mcIndependent =
+        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+        !binaural_fold;
     const double compLatSr = mcIndependent ? sr : lat_sr;
     const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
     /* 心理声学低音：vendor basspsycho 使用 192 帧（48k 下 4ms）线性相位
@@ -995,19 +1005,23 @@ void arbmag_pool_process_strided(auradsp_handle h, float* io, int frames,
  * 定义置于 MC 链之前：调用点在定义前，static inline 亦须先声明后使用。 */
 static inline void sample_stage_peak_mc(auradsp_handle h, int stage_idx,
                                         const float* interleaved, int frames, int ch) {
-    if (ch > AURADSP_CH_MAX) ch = AURADSP_CH_MAX;
+    /* ENG-16: keep the caller's row stride; only the sampled column
+     * count clamps. Clamping ch itself read interleaved rows at the
+     * wrong stride whenever ch > AURADSP_CH_MAX. */
+    if (ch <= 0 || frames <= 0) return;
+    const int cols = ch > AURADSP_CH_MAX ? AURADSP_CH_MAX : ch;
     float pk[AURADSP_CH_MAX] = {};
     for (int i = 0; i < frames; ++i) {
         const float* row = interleaved + (size_t)i * ch;
-        for (int c = 0; c < ch; ++c) {
+        for (int c = 0; c < cols; ++c) {
             const float a = fabsf(row[c]);
             if (a > pk[c]) pk[c] = a;
         }
     }
-    for (int c = 0; c < ch; ++c) h->stage_peak_ch[stage_idx][c] = pk[c];
-    for (int c = ch; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[stage_idx][c] = 0.0f;
+    for (int c = 0; c < cols; ++c) h->stage_peak_ch[stage_idx][c] = pk[c];
+    for (int c = cols; c < AURADSP_CH_MAX; ++c) h->stage_peak_ch[stage_idx][c] = 0.0f;
     h->stage_peak_l[stage_idx] = pk[0];
-    h->stage_peak_r[stage_idx] = ch > 1 ? pk[1] : pk[0];
+    h->stage_peak_r[stage_idx] = cols > 1 ? pk[1] : pk[0];
 }
 
 
@@ -1251,20 +1265,43 @@ void apply_params_locked(auradsp_handle h) {
  * B1：eel 为活动快照指针——编译成功后已被 LiveProgCompileAndSwap 换到
  * 新槽，此处自然取到新 VM 的 slider 寄存器。 */
 void lp_refresh_sliders(auradsp_handle h) {
-    LiveProg* eel = h->jdsp.eel;
+    /* PLT-01/P-085: acquire-load the published snapshot pointer. */
+    LiveProg* eel =
+        (LiveProg*)aura_ptr_load_acquire((void**)&h->jdsp.eel);
     if (!eel || !eel->vm) return;
     for (int i = 0; i < 64; ++i) {
         char nm[16];
         snprintf(nm, sizeof(nm), "slider%d", i + 1);
-        h->lp_slider_ptr[i] = NSEEL_VM_regvar(eel->vm, nm);
-        if (h->lp_slider_ptr[i])
-            *h->lp_slider_ptr[i] = h->p.lp_param[i].load(std::memory_order_relaxed);
+        /* ENG-09: publish the register pointer atomically and bump
+         * the generation; the RT thread writes the host value into
+         * the (possibly new) VM at the next block start. The control
+         * thread never dereferences VM registers — after a slot swap
+         * the active VM may already be executing on the RT thread. */
+        h->lp_slider_ptr[i].store(NSEEL_VM_regvar(eel->vm, nm),
+                                  std::memory_order_release);
+        h->lp_param_gen[i].fetch_add(1, std::memory_order_release);
     }
     /* [审查 M11 2026-11-24] 此处不再由控制线程直接 execute @slider：
      * 换槽后活动 VM 可能正被 RT 块使用，并发执行同一 VM 会撕裂
-     * @slider 结果。滑块值已写回寄存器，立体声处理路径每块开头在
-     * RT 线程执行 slider 段（liveprogWrapper 块首），新值下一块即
-     * 生效；加载期影子槽上的一次执行在编译路径内已完成。 */
+     * @slider 结果。立体声处理路径每块开头在 RT 线程先同步滑块
+     * 寄存器（lp_sync_sliders_rt）、再执行 slider 段
+     * （liveprogWrapper 块首），新值下一块即生效；加载期影子槽上
+     * 的一次执行在编译路径内已完成。 */
+}
+
+/* ENG-09: RT-thread slider sync. Writes only registers whose
+ * generation advanced since the last block; steady state is 64
+ * relaxed-ish atomic loads and no writes. */
+void lp_sync_sliders_rt(auradsp_handle h) {
+    for (int i = 0; i < 64; ++i) {
+        const uint64_t gen =
+            h->lp_param_gen[i].load(std::memory_order_acquire);
+        if (gen == h->lp_applied_gen[i]) continue;
+        float* reg = h->lp_slider_ptr[i].load(std::memory_order_acquire);
+        if (reg)
+            *reg = h->p.lp_param[i].load(std::memory_order_relaxed);
+        h->lp_applied_gen[i] = gen;
+    }
 }
 
 
@@ -1420,7 +1457,11 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
     if (!h->p.tube_enable.load(std::memory_order_relaxed)) return;
     const uint32_t mask = (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
-    if ((mask & ((1u << ch) - 1u)) == 0) return;
+    /* ENG-16: clamp before shifting; (1u << ch) is UB for ch >= 32.
+     * Channels past the mask width have no mask bit and stay untouched
+     * (row stride remains the caller's ch). */
+    const int mask_ch = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    if ((mask & ((1u << mask_ch) - 1u)) == 0) return;
 
     const float gain_db = h->p.tube_gain.load(std::memory_order_relaxed);
     const float pregain = powf(10.0f, gain_db * 0.05f);
@@ -1922,6 +1963,9 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
                                  int frames, bool skip_spatial) {
+    /* ENG-09: publish pending slider values into the VM registers
+     * on the RT thread before the vendor chain executes the script. */
+    lp_sync_sliders_rt(h);
     /* [Phase B] 立体声链只产生 L/R 两列 stage 数据——把有效列数钉回 2，
      * 阻断矩阵/双耳模式下读到上一次 MC 模式的陈旧 stage_peak_ch。 */
     h->stage_ch_active = 2;

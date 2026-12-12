@@ -23,9 +23,16 @@ param(
     [string]$Key = 'C:\Users\likr\guest_key',
     [Parameter(Mandatory = $true)][string]$KnownHostsFile,
     [string]$WorkDir = 'C:\Users\likr',
-    [string]$PyArgs = ''
+    [string]$PyArgs = '',
+    [int]$TimeoutSec = 1800
 )
 $ErrorActionPreference = 'Stop'
+# TLS-94: parameter whitelist (Tag feeds file names, Script a guest path)
+if ($Tag -notmatch '^[A-Za-z0-9_-]+$') { throw "invalid Tag: $Tag" }
+if ($Script -notmatch '^[A-Za-z0-9_-]+\.py$') {
+    throw "invalid Script (plain .py basename only): $Script"
+}
+if ($TimeoutSec -lt 1) { throw "TimeoutSec must be >= 1" }
 if (-not (Test-Path $KnownHostsFile)) { throw "known_hosts not found: $KnownHostsFile" }
 $src = Join-Path $PSScriptRoot $Script
 if (-not (Test-Path $src)) { throw "script not found: $src" }
@@ -44,9 +51,22 @@ $remote = "python C:\Users\$GuestUser\$Script$pyArgSuffix"
 # F-7: ServerAlive bounds a wedged relay to ~60s instead of the
 # tens-of-minutes hang this script's header warns about; ConnectTimeout
 # alone only covers connection establishment.
-$p = Start-Process ssh -ArgumentList '-i', $Key, '-o', 'StrictHostKeyChecking=yes', '-o', ('"UserKnownHostsFile={0}"' -f $KnownHostsFile), '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', ("{0}@{1}" -f $GuestUser, $GuestHost), $remote -Wait -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog -NoNewWindow
-"ssh rc=$($p.ExitCode)" | Out-File $resultLog -Append
-Get-Content $outLog -ErrorAction SilentlyContinue | Out-File $resultLog -Append
-Get-Content $errLog -ErrorAction SilentlyContinue | Select-Object -First 5 | Out-File $resultLog -Append
-"DONE" | Out-File $resultLog -Append
-Get-Content $resultLog
+$p = Start-Process ssh -ArgumentList '-i', $Key, '-o', 'StrictHostKeyChecking=yes', '-o', ('"UserKnownHostsFile={0}"' -f $KnownHostsFile), '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', ("{0}@{1}" -f $GuestUser, $GuestHost), $remote -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog -NoNewWindow
+# TLS-94: total timeout - a wedged guest run must not hang forever
+if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+    try { $p.Kill() } catch {}
+    "TIMEOUT after ${TimeoutSec}s; ssh client killed" | Out-File $resultLog -Append -Encoding utf8
+    Get-Content $outLog -Encoding UTF8 -ErrorAction SilentlyContinue | Out-File $resultLog -Append -Encoding utf8
+    Get-Content $errLog -Encoding UTF8 -ErrorAction SilentlyContinue | Out-File $resultLog -Append -Encoding utf8
+    Get-Content $resultLog -Encoding UTF8
+    exit 124
+}
+"ssh rc=$($p.ExitCode)" | Out-File $resultLog -Append -Encoding utf8
+Get-Content $outLog -Encoding UTF8 -ErrorAction SilentlyContinue | Out-File $resultLog -Append -Encoding utf8
+# TLS-94: stderr in full - the traceback tail is the diagnostic part
+# (old version kept only the first 5 lines)
+Get-Content $errLog -Encoding UTF8 -ErrorAction SilentlyContinue | Out-File $resultLog -Append -Encoding utf8
+"DONE" | Out-File $resultLog -Append -Encoding utf8
+Get-Content $resultLog -Encoding UTF8
+# TLS-94: propagate the guest exit code (old version always exited 0)
+exit $p.ExitCode

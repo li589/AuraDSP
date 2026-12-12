@@ -81,6 +81,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     ap.add_argument("--verify", type=Path,
                     help="校验已生成的 Setup exe 后退出")
+    ap.add_argument("--require-driver", action="store_true",
+                    help="verify 模式下 driver/ 缺失即失败（发行打包用；"
+                         "TLS-108：此前缺 driver 会静默跳过签名门仍出包）")
     return ap.parse_args(argv)
 
 

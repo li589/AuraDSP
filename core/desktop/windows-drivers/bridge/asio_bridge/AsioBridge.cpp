@@ -186,6 +186,11 @@ struct BridgeCtl {
     // 运行态
     volatile LONG running = 0;
     volatile LONG userBypass = 0;
+    // WIN-03 quarantine：stop 排空超时（RT 卡在已释放路径）时整会话隔离。
+    // 置位后跳过 close/DestroyEngine（不释放 RT 仍可能踩的 scratch/代码），
+    // 会话不可复用；下次 start 检测到该标志即整会话重建（丢弃旧句柄而非
+    // 复用），用可控句柄泄漏换不可控崩溃。
+    bool quarantined = false;
     int startRc = -99;
     char note[128] = {};
     int paramsApplied = 0;
@@ -428,7 +433,10 @@ void DestroyEngine() {
     g_b.gate.enabled = false;
 }
 
-void FreeTestFile() {
+/// 清测试音源缓冲。返回是否已确定性排空（true=RT 已退出、可安全 free；
+/// false=3s 内仍有回调在跑，调用方须整会话 quarantine，不得再释放任何
+/// RT 可能触碰的资源）。
+bool FreeTestFile() {
     // D2：清 kind 后**确定性**等在途回调退出，替代原来的 Sleep(50) 猜测。
     // 清 kind 后下一块回调不再触碰 testFile，故「rtInBlock 归零」即
     // 「testFile 无人读」，可以安全 free。
@@ -436,7 +444,7 @@ void FreeTestFile() {
     if (!vmcore::WaitRtDrained(&g_b.tc.rtInBlock)) {
         // 极端：3s 内 RT 没退出（驱动卡死 / 野指针）。此时 free 会踩在途读，
         // 故整块保留不释放——与 B3 quarantine 同一哲学：可控泄漏换不可控崩溃。
-        return;
+        return false;
     }
     if (g_b.tc.testFile) {
         free((void*)g_b.tc.testFile);
@@ -444,6 +452,7 @@ void FreeTestFile() {
     }
     g_b.tc.testFrames = 0;
     g_b.tc.testPos = 0;
+    return true;
 }
 
 void ResetSession() {
@@ -507,6 +516,28 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
                   const char* params_json, long buf_size, long out_pair,
                   long channels) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等成功
+    // WIN-03：上次 stop 排空超时已整会话 quarantine——旧 host/engine/scratch
+    // 可能仍被卡住的 RT 持有，绝不复用。整会话重建：把旧句柄从桥状态里
+    // 摘掉（故意不 close/destroy，交给仍存活的 RT 自然结束时由 OS 回收），
+    // 然后全新 open/load。这样新会话不共享任何旧资源。
+    if (g_b.quarantined) {
+        g_b.host.abandon();
+        g_b.engMod = nullptr;   // 旧模块句柄故意不 FreeLibrary
+        g_b.engine = nullptr;
+        g_b.create = nullptr;
+        g_b.processGeometry = nullptr;
+        g_b.requestGeometry = nullptr;
+        g_b.getActiveGeometry = nullptr;
+        g_b.destroy = nullptr;
+        g_b.setParam = nullptr;
+        g_b.getParam = nullptr;
+        g_b.vizRead = nullptr;
+        g_b.pcmRead = nullptr;
+        g_b.engIn = nullptr;    // 旧 scratch 故意不 free
+        g_b.engOut = nullptr;
+        g_b.scratchFrames = 0;
+        g_b.quarantined = false;
+    }
     ResetSession();
 
     // 1) 驱动名映射：用户传 UTF-8 显示名（detect 的 name），内部按 SDK 语义
@@ -720,7 +751,18 @@ int asio_stop() {
         InterlockedExchange(&g_b.running, 0);
         // 停止时序（防 RT 踩已释放引擎，同 05）：stop → 等在途回调 → dispose/exit
         g_b.host.stop();
-        FreeTestFile();
+        const bool drained = FreeTestFile();
+        if (!drained) {
+            // WIN-03：RT 仍卡在 BridgeSink→processGeometry，此时 close()/
+            // DestroyEngine() 会释放 scratch/DLL，回调返回即踩已释放内存。
+            // 整会话 quarantine：不 close、不销毁引擎、不释放驱动对象，
+            // 全部句柄故意保留（可控泄漏）；标记会话不可复用，下次 start
+            // 据此整会话重建（丢弃旧句柄而非复用）。
+            g_b.quarantined = true;
+            snprintf(g_b.note, sizeof(g_b.note),
+                     "stop quarantined: RT drain timeout, session not reusable");
+            return 0;
+        }
         g_b.host.close();
         // 显式释放驱动 COM 对象（SDK 单例 asioDrivers 仍在，下次 start 的
         // loadDriver 会自行 removeCurrentDriver；此处主动释放避免跨会话占着驱动）。
@@ -794,15 +836,20 @@ static DawTelemetryView ReadDawTelemetry() {
     }
     v.seen = true;
     v.frames = b->processedFrames;
-    v.peakIn = b->peakIn;
-    v.peakOut = b->peakOut;
+    // WIN-53：共享块可被抢占/陈旧——峰值非有限值不得进 status JSON。
+    auto finiteOr0 = [](double x) { return (x == x && x < 1e30 && x > -1e30) ? x : 0.0; };
+    v.peakIn = finiteOr0(b->peakIn);
+    v.peakOut = finiteOr0(b->peakOut);
     v.sr = b->sampleRate;
     v.ch = b->channels;
     v.sinkBits = b->sinkBits;
     v.sinkRate = b->sinkRate;
     v.sinkConfigured = b->sinkUsedConfigured != 0;
     char esc[512] = {0};
-    WideCharToMultiByte(CP_UTF8, 0, b->sinkEndpointId, -1, esc, sizeof(esc),
+    // WIN-53：端点串按定长拷贝并强制终止，不假设块内有 NUL。
+    wchar_t epId[96] = {0};
+    memcpy(epId, b->sinkEndpointId, sizeof(epId) - sizeof(wchar_t));
+    WideCharToMultiByte(CP_UTF8, 0, epId, -1, esc, sizeof(esc),
                         nullptr, nullptr);
     EscapeJsonA(esc, v.sinkEndpointUtf8, sizeof(v.sinkEndpointUtf8));
     const long hb = b->heartbeat;

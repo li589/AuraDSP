@@ -32,6 +32,12 @@ cp -a /vendor/lib64/soundfx/. "$MODPATH/soundfx_orig/" || abort "! failed to sna
 SNAP_COUNT=$(ls -A "$MODPATH/soundfx_orig" | wc -l)
 [ "$SNAP_COUNT" -gt 0 ] || abort "! snapshot empty — refusing to install"
 ui_print "  $SNAP_COUNT files snapshotted"
+# AND-34：快照绑定 build fingerprint。模块跨 OTA 存续时 post-fs-data
+# 比对不符即跳过 overlay，旧 vendor 库不得覆盖新系统。
+getprop ro.build.fingerprint > "$MODPATH/soundfx_orig.fingerprint" \
+  || abort "! cannot record build fingerprint"
+[ -s "$MODPATH/soundfx_orig.fingerprint" ] \
+  || abort "! empty build fingerprint — refusing to install"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/post-fs-data.sh"  0 0 0755

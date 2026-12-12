@@ -276,7 +276,9 @@ def run_case(case):
 
     def get_i(handle, pid):
         value = ctypes.c_int32()
-        dll.auradsp_get_param(handle, pid.encode(), ctypes.byref(value), 4)
+        rc = dll.auradsp_get_param(handle, pid.encode(), ctypes.byref(value), 4)
+        if rc != 0:
+            raise AssertionError(f"get_param {pid!r} rc={rc}")  # TST1-28
         return value.value
 
     handle = dll.auradsp_create(SR, N)

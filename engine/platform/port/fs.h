@@ -27,5 +27,25 @@ enum class FsOpenError {
 FILE* fopen_utf8(const char* utf8_path, const char* mode,
                  FsOpenError* err = nullptr);
 
+/// ENG-14: 64-bit file size via seek-to-end + tell, rewound to the
+/// start on success. Returns -1 on seek/tell failure. Plain
+/// fseek/ftell must not be used for sizes: Windows `long` is 32-bit,
+/// so ftell overflows negative past 2 GiB and a huge file was
+/// misreported as empty/too small (gate.maxFileMb's 4096 ceiling
+/// was unreachable there). Control thread only, like fopen_utf8.
+inline long long file_size_64(FILE* fp) {
+    if (!fp) return -1;
+#if defined(_WIN32)
+    if (_fseeki64(fp, 0, SEEK_END) != 0) return -1;
+    const long long size = (long long)_ftelli64(fp);
+#else
+    if (fseeko(fp, 0, SEEK_END) != 0) return -1;
+    const long long size = (long long)ftello(fp);
+#endif
+    if (size < 0) return -1;
+    rewind(fp);
+    return size;
+}
+
 } // namespace platform
 } // namespace auradsp

@@ -241,8 +241,8 @@ abstract final class EelFormatter {
       var l = raw.replaceFirst(RegExp(r'^[\t ]+'), '');
       l = l.replaceFirst(RegExp(r'[\t ]+$'), '');
 
-      // 清理分号前多余空格: a = 1 ; -> a = 1;
-      l = l.replaceAll(RegExp(r'\s+;'), ';');
+      // 清理分号前多余空格: a = 1 ; -> a = 1;（字符串/注释内不动，APP2-58）
+      l = _collapseSpaceBeforeSemicolons(l);
 
       final isSection = l.startsWith('@') || l.startsWith('desc:');
       final isCommentOnly = l.startsWith('//') || l.startsWith('/*');
@@ -283,17 +283,108 @@ abstract final class EelFormatter {
     return _alignAssignments(processedLines).join('\n');
   }
 
-  /// 剥离行内字符串与注释，避免括号配对受干扰
-  static String _stripCodeForIndent(String line) {
-    var s = line;
-    final commentIdx = s.indexOf('//');
-    if (commentIdx >= 0) s = s.substring(0, commentIdx);
-    // 移除字符串内容
-    s = s.replaceAll(RegExp(r'"(\\.|[^"\\])*"'), '""');
-    // 移除多行注释片段
-    s = s.replaceAll(RegExp(r'/\*.*?\*/'), '');
-    return s;
+  /// 等长遮罩字符串与注释内容（空格填充），供定位真实代码符号。
+  /// APP2-58：先按 // 切分会把字符串内的 // 当注释起点，必须状态机扫描。
+  static String _maskNonCode(String line) {
+    final out = line.split('');
+    var i = 0;
+    while (i < line.length) {
+      final ch = line[i];
+      if (ch == '"') {
+        out[i] = ' ';
+        i++;
+        while (i < line.length) {
+          out[i] = ' ';
+          if (line[i] == '\\') {
+            if (i + 1 < line.length) out[i + 1] = ' ';
+            i += 2;
+            continue;
+          }
+          i++;
+          if (line[i - 1] == '"') break;
+        }
+      } else if (ch == '/' && i + 1 < line.length && line[i + 1] == '/') {
+        for (var j = i; j < line.length; j++) {
+          out[j] = ' ';
+        }
+        break;
+      } else if (ch == '/' && i + 1 < line.length && line[i + 1] == '*') {
+        final end = line.indexOf('*/', i + 2);
+        final stop = end < 0 ? line.length : end + 2;
+        for (var j = i; j < stop; j++) {
+          out[j] = ' ';
+        }
+        i = stop;
+      } else {
+        i++;
+      }
+    }
+    return out.join();
   }
+
+  /// 真实行注释起点（字符串/块注释内的 // 不算），无则 -1。
+  static int _lineCommentIndex(String line) {
+    var i = 0;
+    while (i < line.length) {
+      if (line[i] == '"') {
+        i++;
+        while (i < line.length && line[i] != '"') {
+          i += line[i] == '\\' ? 2 : 1;
+        }
+        i++;
+      } else if (line.startsWith('/*', i)) {
+        final end = line.indexOf('*/', i + 2);
+        if (end < 0) return -1;
+        i = end + 2;
+      } else if (line.startsWith('//', i)) {
+        return i;
+      } else {
+        i++;
+      }
+    }
+    return -1;
+  }
+
+  static String _collapseSpaceBeforeSemicolons(String line) {
+    final out = StringBuffer();
+    var pendingSpace = '';
+    var i = 0;
+    while (i < line.length) {
+      final ch = line[i];
+      if (ch == '"' || line.startsWith('//', i) || line.startsWith('/*', i)) {
+        out.write(pendingSpace);
+        pendingSpace = '';
+        final int end;
+        if (ch == '"') {
+          var j = i + 1;
+          while (j < line.length && line[j] != '"') {
+            j += line[j] == '\\' ? 2 : 1;
+          }
+          end = j < line.length ? j + 1 : line.length;
+        } else if (line.startsWith('//', i)) {
+          end = line.length;
+        } else {
+          final close = line.indexOf('*/', i + 2);
+          end = close < 0 ? line.length : close + 2;
+        }
+        out.write(line.substring(i, end));
+        i = end;
+      } else if (ch == ' ' || ch == '\t') {
+        pendingSpace += ch;
+        i++;
+      } else {
+        if (ch != ';') out.write(pendingSpace);
+        pendingSpace = '';
+        out.write(ch);
+        i++;
+      }
+    }
+    out.write(pendingSpace);
+    return out.toString();
+  }
+
+  /// 剥离行内字符串与注释，避免括号配对受干扰
+  static String _stripCodeForIndent(String line) => _maskNonCode(line);
 
   /// 计算本行开启符与闭合符的净增量 (包括 { } 以及函数/控制语句括号 ( ) )
   static int _countDelimDelta(String stripped) {
@@ -309,14 +400,18 @@ abstract final class EelFormatter {
 
   /// 单行操作符周围规范化空格
   static String _formatOperatorsInLine(String line) {
-    // 保护行内注释
-    final commentIdx = line.indexOf('//');
+    // 保护行内注释：注释起点以遮罩后的代码为准（字符串内 // 不是注释）。
+    final commentIdx = _lineCommentIndex(line);
     String codePart = commentIdx >= 0 ? line.substring(0, commentIdx) : line;
     final commentPart = commentIdx >= 0 ? line.substring(commentIdx) : '';
 
     // 保护字符串（防止字符串内的 == 或 = 或 , 被误动）
     final strings = <String>[];
     codePart = codePart.replaceAllMapped(RegExp(r'"(\\.|[^"\\])*"'), (m) {
+      strings.add(m.group(0)!);
+      return '__STR_${strings.length - 1}__';
+    });
+    codePart = codePart.replaceAllMapped(RegExp(r'/\*.*?\*/'), (m) {
       strings.add(m.group(0)!);
       return '__STR_${strings.length - 1}__';
     });
@@ -341,18 +436,20 @@ abstract final class EelFormatter {
     // 逗号后补规范空格
     codePart = codePart.replaceAll(RegExp(r'\s*,\s*'), ', ');
 
-    // 还原受保护字符串
-    for (var k = 0; k < strings.length; k++) {
-      codePart = codePart.replaceAll('__STR_${k}__', strings[k]);
-    }
-
-    // 清理连续多余空格（单行内，但保留前导空格）
+    // 清理连续多余空格（单行内，但保留前导空格）。必须在还原
+    // 字符串占位符之前做，否则字符串/块注释内的连续空格会被
+    // 一并折叠（APP2-58 修复不完整：printf("...;  spaces")）。
     final leadingSpaces =
         RegExp(r'^[\t ]*').matchAsPrefix(codePart)?.group(0) ?? '';
     final rest = codePart
         .substring(leadingSpaces.length)
         .replaceAll(RegExp(r'[ ]{2,}'), ' ');
     codePart = '$leadingSpaces$rest';
+
+    // 还原受保护字符串（内容逐字保留）
+    for (var k = 0; k < strings.length; k++) {
+      codePart = codePart.replaceAll('__STR_${k}__', strings[k]);
+    }
 
     return commentPart.isNotEmpty ? '$codePart $commentPart' : codePart;
   }
@@ -377,13 +474,13 @@ abstract final class EelFormatter {
           // 找出当前 block 中等号前的最大宽度
           var maxEqPos = 0;
           for (final b in block) {
-            final eqIdx = b.indexOf('=');
+            final eqIdx = _maskNonCode(b).indexOf('=');
             final prefix = b.substring(0, eqIdx).trimRight();
             if (prefix.length > maxEqPos) maxEqPos = prefix.length;
           }
 
           for (final b in block) {
-            final eqIdx = b.indexOf('=');
+            final eqIdx = _maskNonCode(b).indexOf('=');
             final prefix = b.substring(0, eqIdx).trimRight();
             final suffix = b.substring(eqIdx + 1).trimLeft();
             final padding = ' ' * (maxEqPos - prefix.length);
@@ -402,7 +499,8 @@ abstract final class EelFormatter {
   }
 
   static bool _isAlignableAssignment(String line) {
-    final trimmed = line.trim();
+    // 字符串/注释内的 =、{、== 等不参与判定（APP2-58）。
+    final trimmed = _maskNonCode(line).trim();
     if (trimmed.isEmpty || trimmed.startsWith('//') || trimmed.startsWith('@')) {
       return false;
     }

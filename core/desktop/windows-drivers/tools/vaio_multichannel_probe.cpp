@@ -39,8 +39,21 @@ void TestTopologyDirectKS() {
         PSP_DEVICE_INTERFACE_DETAIL_DATA_W detail = (PSP_DEVICE_INTERFACE_DETAIL_DATA_W)buf.data();
         detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
 
-        if (SetupDiGetDeviceInterfaceDetailW(hDevInfo, &ifData, detail, reqSize, nullptr, nullptr)) {
-            if (wcsstr(detail->DevicePath, L"root#media") != nullptr || wcsstr(detail->DevicePath, L"ROOT#MEDIA") != nullptr) {
+        SP_DEVINFO_DATA devInfo = {sizeof(SP_DEVINFO_DATA)};
+        if (SetupDiGetDeviceInterfaceDetailW(hDevInfo, &ifData, detail, reqSize, nullptr, &devInfo)) {
+            // WIN-60：root#media 只是 root 枚举 MEDIA 类，任何软件
+            // 音频设备都命中；须按硬件 ID 认自家设备才改配置。
+            wchar_t hwIds[512] = {0};
+            SetupDiGetDeviceRegistryPropertyW(
+                hDevInfo, &devInfo, SPDRP_HARDWAREID, nullptr,
+                (PBYTE)hwIds, sizeof(hwIds) - sizeof(wchar_t), nullptr);
+            bool ours = false;
+            for (const wchar_t* h = hwIds; *h; h += wcslen(h) + 1) {
+                if (_wcsicmp(h, L"Root\\AuraVAIO") == 0 ||
+                    _wcsicmp(h, L"Root\\AuraVaioDriver") == 0)
+                    ours = true;
+            }
+            if (ours) {
                 printf("[+] 发现 AuraVAIO 拓扑设备接口: %ls\n", detail->DevicePath);
                 found = true;
 
@@ -116,6 +129,7 @@ void TestTopologyDirectKS() {
                            ok ? "SUCCESS" : "FAILED", config.ActiveSpeakerPositions);
                 }
 
+                const ULONG origPositions = config.ActiveSpeakerPositions;
                 // 4. 测试 SET (设置为 0x33 Quad)
                 prop.Flags = KSPROPERTY_TYPE_SET;
                 config.ActiveSpeakerPositions = KSAUDIO_SPEAKER_QUAD; // 0x33
@@ -130,18 +144,18 @@ void TestTopologyDirectKS() {
                     printf("  -> [Filter SET ChannelConfig -> Quad 0x33]: %s\n", ok ? "SUCCESS" : "FAILED");
                 }
 
-                // 5. 恢复为 7.1 (0x63F)
+                // 5. 恢复 GET 到的原配置（WIN-60 不写死 7.1）
                 prop.Flags = KSPROPERTY_TYPE_SET;
-                config.ActiveSpeakerPositions = KSAUDIO_SPEAKER_7POINT1_SURROUND; // 0x63F
+                config.ActiveSpeakerPositions = origPositions;
                 ok = DeviceIoControl(hDev, IOCTL_KS_PROPERTY, &prop, sizeof(prop),
                                      &config, sizeof(config), &bytesRet, nullptr);
                 if (!ok) {
                     pinReq.Property.Flags = KSPROPERTY_TYPE_SET;
                     ok = DeviceIoControl(hDev, IOCTL_KS_PROPERTY, &pinReq, sizeof(pinReq),
                                          &config, sizeof(config), &bytesRet, nullptr);
-                    printf("  -> [Pin 1 RESTORE SET -> 7.1 0x63F]: %s\n", ok ? "SUCCESS" : "FAILED");
+                    printf("  -> [Pin 1 RESTORE SET -> orig 0x%08lX]: %s\n", origPositions, ok ? "SUCCESS" : "FAILED");
                 } else {
-                    printf("  -> [Filter RESTORE SET -> 7.1 0x63F]: %s\n", ok ? "SUCCESS" : "FAILED");
+                    printf("  -> [Filter RESTORE SET -> orig 0x%08lX]: %s\n", origPositions, ok ? "SUCCESS" : "FAILED");
                 }
 
                 CloseHandle(hDev);

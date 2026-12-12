@@ -18,17 +18,15 @@ import time
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
 # 旧写法为作者机绝对路径（见 test/engine_artifact.py 说明）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CANDS = [
-    os.environ.get("AURADSP_VAIO_BRIDGE_DLL", ""),
-    os.path.join(ROOT, "test", "auravaio_bridge.dll"),
-    os.path.join(ROOT, "core", "desktop", "windows-drivers", "out", "Release",
-                 "auravaio_bridge.dll"),
-    r"C:\Users\likr\Desktop\Projects\AuraDSP\bin\auravaio_bridge.dll",
-    r"C:\Users\li\Desktop\Projects\AuraDSP\bin\auravaio_bridge.dll",
-]
-CANDS = [p for p in CANDS if p]
-
-path = next((p for p in CANDS if os.path.exists(p)), None)
+sys.path.insert(0, os.path.join(ROOT, "test"))
+from engine_artifact import (  # noqa: E402
+    bridge_lib_candidates, resolve_artifact_or_fail,
+    resolve_engine_lib)
+# TST1-24：构建真相源优先于 test/ 副本；env 显式不存在判 FAIL
+# 不回落；桌面硬编码回退已删除。
+path = resolve_artifact_or_fail(
+    bridge_lib_candidates("auravaio_bridge.dll"), env_var="AURADSP_VAIO_BRIDGE_DLL",
+    label="auravaio_bridge.dll")
 if not path:
     print("SKIP（auravaio_bridge.dll 不存在，未构建 windows-drivers）")
     sys.exit(0)
@@ -124,13 +122,7 @@ if not driver_found:
 
 # 3. 驱动已安装环境（如 Win10 / Win7 目标机）
 print("[SMOKE_VAIO] 检测到已安装驱动，启动完整端到端测试...")
-ENG_CANDS = [
-    os.path.join(ROOT, "test", "auradsp_engine.dll"),
-    os.path.join(ROOT, "windows", "out", "Release", "auradsp_engine.dll"),
-    r"C:\Users\likr\Desktop\Projects\AuraDSP\bin\auradsp_engine.dll",
-    r"C:\Users\li\Desktop\Projects\AuraDSP\bin\auradsp_engine.dll",
-]
-eng_path = next((p for p in ENG_CANDS if os.path.exists(p)), "")
+eng_path = resolve_engine_lib(platform="windows") or ""
 print(f"[SMOKE_VAIO] Engine path: {eng_path}")
 
 init_params = b"tube.gain=f6.0;bass.enable=i1"

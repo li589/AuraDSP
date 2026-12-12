@@ -54,10 +54,16 @@ def find_driver_dir(explicit: str | None) -> Path | None:
     if not candidates:
         return None
 
-    def score(d: Path) -> tuple[int, float]:
-        kinds = {e.suffix.lower() for e in d.iterdir() if e.is_file()}
-        return (len(kinds & {".sys", ".inf", ".cat"}), max(
-            (e.stat().st_mtime for e in d.iterdir() if e.is_file()), default=0))
+    def score(d: Path) -> tuple[int, int, float]:
+        # INS-34：只比载荷三件自身的 mtime（备份目录里无关文件
+        # 被 touch 不得劫持选件）；Release 目录优先于 Debug。
+        payload = [d / DRIVER_SYS_NAME, d / DRIVER_CAT_NAME]
+        payload += [e for e in d.iterdir()
+                    if e.is_file() and e.suffix.lower() == ".inf"]
+        kinds = {e.suffix.lower() for e in payload}
+        is_release = 1 if "release" in (part.lower() for part in d.parts) else 0
+        return (len(kinds & {".sys", ".inf", ".cat"}), is_release, max(
+            (e.stat().st_mtime for e in payload if e.is_file()), default=0))
 
     return max(candidates, key=score)
 
@@ -65,7 +71,8 @@ def find_driver_dir(explicit: str | None) -> Path | None:
 def driver_source_files() -> list[Path]:
     """驱动相关的全部输入（源码 + IPC 头 + inf + 工程文件）。"""
     out: list[Path] = []
-    for pat in ("src/**/*.cpp", "src/**/*.h", "src/*.inf"):
+    for pat in ("src/**/*.cpp", "src/**/*.c", "src/**/*.h",
+                "src/**/*.hpp", "src/**/*.rc", "src/*.inf"):
         out.extend(DRIVER_SRC_ROOT.glob(pat))
     out.extend((DRIVER_SRC_ROOT.parent / "common").glob("*.h"))
     out.extend(DRIVER_SRC_ROOT.glob("modern/*.vcxproj"))
@@ -80,6 +87,16 @@ def check_driver_freshness(driver_dir: Path) -> list[str]:
     if missing:
         return [f"驱动产物缺失: {', '.join(missing)}"]
 
+    # INS-33：目录哈希绑定——.sys 在 Inf2Cat 后重编（源码更旧也
+    # 照样）会使 .cat 与 .sys 脱钩，mtime 新鲜度门看不见。要求
+    # .cat 不旧于 .sys（容差 2s 防同批落盘时序）。
+    sys_mtime = products[0].stat().st_mtime
+    cat_mtime = products[1].stat().st_mtime
+    if sys_mtime > cat_mtime + 2:
+        problems.append(
+            f"{DRIVER_SYS_NAME} 比 {DRIVER_CAT_NAME} 新 "
+            f"{int(sys_mtime - cat_mtime)}s：目录与驱动脱钩"
+            "（.sys 在 Inf2Cat 后被重编），须重跑 Inf2Cat + sign_drivers.ps1")
     oldest_product = min(p.stat().st_mtime for p in products)
     newer: list[Path] = []
     for src in driver_source_files():

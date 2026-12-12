@@ -7,9 +7,16 @@
 3. Windows 性能回归（人工前台会话，四场景）: python test/runner.py --perf
 4. Android 静态契约门禁（主机可跑，不连设备）: python test/runner.py --android
 5. 默认全量验证 (smoke): python test/runner.py
+
+单文件超时（TST1-26）：每类子进程都有墙钟上限，超时判 FAIL 并杀
+进程树，不再无限挂死整批。默认 smoke/UI 各 1800s、perf 3600s；
+--timeout 秒数统一覆盖，或环境变量 AURADSP_SMOKE_TIMEOUT_S /
+AURADSP_UI_TIMEOUT_S / AURADSP_PERF_TIMEOUT_S 分别覆盖（<=0 关闭，
+仅限人工调试，门禁环境不得关闭）。
 """
 
 import argparse
+import contextlib
 import os
 import subprocess
 import sys
@@ -36,6 +43,18 @@ UI_DIR = os.path.join(TEST_DIR, "ui")
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
+    # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
+    "smoke_plugin_iso_push_contract.py",
+    # D-2 assets 门禁端到端反向验证（2026-12-12）：在临时 git 仓库构造违规，
+    # 只依赖 git 与标准库，跨平台可跑。
+    "smoke_assets_gate_reverse.py",
+    "smoke_layout_contract.py",
+    # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
+    "smoke_runner_lock.py",
+    # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
+    # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
+    "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
     "smoke_viz_lifecycle.py",
     # Task 19：受控 PCM 经真实原生 FFT/频带路径；engine_artifact 解析产物，
@@ -204,6 +223,32 @@ PLATFORM_ANY = {
     # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
     # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
     "smoke_ddc_parser_guard.py",
+    # TST1-27（2026-12-12）：18 件纯源码门自 PLATFORM_WINDOWS 迁入——
+    # 无 ctypes/Win32/产物依赖，此前 Linux CI 永不执行、Windows CI 又
+    # 不跑 smoke 套件；逐个在 Linux 实跑通过后迁移。
+    "smoke_apo_loadengine_clear.py",
+    "smoke_apo_mode_retry.py",
+    "smoke_asio_stop_contract.py",
+    "smoke_capture_auto_channels.py",
+    "smoke_d5_slot_timeout.py",
+    "smoke_dis3_throttle.py",
+    "smoke_freeverb_width_contract.py",
+    "smoke_iir_shadow_contract.py",
+    "smoke_ins1_resume_fail_closed.py",
+    "smoke_lsp125_plugin_licenses.py",
+    "smoke_lsp3_plugin_standalone.py",
+    "smoke_lsp4_resource_fail_closed.py",
+    "smoke_lsp68_plugin_platform.py",
+    "smoke_vaio_monitor_gate_contract.py",
+    "smoke_vaio_retry_cancel.py",
+    "smoke_vb_geometry_convergence.py",
+    "smoke_vb_replace_backfill.py",
+    "smoke_vb_viz_merge_gate.py",
+    # TST1-04（2026-12-12）：此前不在任何平台集合、靠默认 any 兜底的
+    # 两件显式登记（remote_security 纯静态门；pcm_tap 引擎 ctypes
+    # 活体、产物缺失自 SKIP，与 geometry_pin 同口径）。
+    "smoke_remote_security.py",
+    "smoke_pcm_tap.py",
 }
 
 # Android 静态契约门禁（2026-12-04，M-A5 发版工程化）：这些门禁扫描源码/
@@ -220,6 +265,9 @@ ANDROID_SMOKES = {
     "smoke_android_hal_engine_host.py",
     "smoke_android_hal_lock_model.py",
     "smoke_android_jni_geometry.py",
+    # TST1-04：deploy_hygiene 是 Android 部署/解锁静态门，此前漏登记
+    # 本集，--android 子集漏跑（全量仍经 PLATFORM_ANY 执行）。
+    "smoke_android_deploy_hygiene.py",
 }
 
 # PLATFORM_LINUX（2026-11-01，测试补强轮）：与 PLATFORM_WINDOWS 对称的
@@ -295,11 +343,9 @@ PLATFORM_WINDOWS = {
     "smoke_dll_dirs.py",
     "smoke_d2_rt_drain.py",
     "smoke_d3_vaio_pump_wait.py",
-    "smoke_vaio_monitor_gate_contract.py",
     "smoke_b1d_comp_startup.py",
     "smoke_d1_latency_sr.py",
     "smoke_d7_asrc_consistency.py",
-    "smoke_d5_slot_timeout.py",
     # smoke_d4b_swallow.py：2026-11-08 移至 PLATFORM_ANY（见文件头各
     # 集合），故自 PLATFORM_WINDOWS 摘除。
     "smoke_d6_patch_ids.py",
@@ -334,12 +380,6 @@ PLATFORM_WINDOWS = {
 "smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
-    "smoke_iir_shadow_contract.py",
-    "smoke_vb_replace_backfill.py",
-    "smoke_vb_geometry_convergence.py",
-    "smoke_vb_viz_merge_gate.py",
-    "smoke_vaio_retry_cancel.py",
-    "smoke_capture_auto_channels.py",
     "smoke_dll_search_order.py",
     "smoke_oversample_latency.py",
     "smoke_psycho_mc.py",
@@ -405,17 +445,7 @@ PLATFORM_WINDOWS = {
     "smoke_mc_comp_rate.py",
     "smoke_mc_comp_binaural_rate.py",
     "smoke_bass_mode_resend.py",
-    "smoke_apo_mode_retry.py",
-    "smoke_apo_loadengine_clear.py",
-    "smoke_dis3_throttle.py",
     "smoke_ins4_package_signature_gate.py",
-    "smoke_ins1_resume_fail_closed.py",
-    "smoke_lsp4_resource_fail_closed.py",
-    "smoke_lsp3_plugin_standalone.py",
-    "smoke_lsp125_plugin_licenses.py",
-    "smoke_lsp68_plugin_platform.py",
-    "smoke_asio_stop_contract.py",
-    "smoke_freeverb_width_contract.py",
     "smoke_freeverb_width_widen.py",
     "smoke_mc_chain_consistency.py",
     "smoke_mc_eq_persch.py",
@@ -435,6 +465,10 @@ PLATFORM_WINDOWS = {
     "bench_scan_c2.py",
     "bench_load_async_c3.py",
     "test_editor_size_c4.py",
+    # TST1-04：projectM Windows 桥运行时门（WGL 隐藏窗口 + 桥 DLL），
+    # 此前无平台集合、Linux 上靠 env 缺失自 SKIP 计 PASS；显式登记
+    # WINDOWS 后非 Windows 主机由 runner 明示 SKIP 单列。
+    "smoke_projectm_bridge_runtime.py",
 }
 
 if sys.platform.startswith("win"):
@@ -461,18 +495,214 @@ def platform_supported(required):
     return required == "any" or required == CURRENT_PLATFORM
 
 
+# ---------------------------------------------------------------------------
+# 资源锁：独占 CPU 的 smoke（2026-12-12）
+#
+# 问题：smoke_vm_parallel 这类用例断言**墙钟性能**（8 组 × 250µs 假插件成本，
+# 并行应 <60% 串行；straggler fan-in 2ms 截止）。runner 虽按文件串行执行，
+# 但同机上的其它工作负载（并行构建、其它测试进程、CI runner 上的邻居）
+# 会抢 CPU，导致 worker 来不及在 fan-in 截止前认领分组而失败：
+#     "worker did not claim g7 before fan-in timeout"
+# 本机实测：灌 8 个忙进程即可稳定复现，不灌则必过。
+#
+# 这类用例**单独跑必过、全量跑偶发红**，是最容易误判成回归的形态。
+# 处理方式：标记为独占，运行前拿一次跨进程锁并等到机器空载。
+#
+# 锁是**建议性**的（advisory）：只在 runner 之间互斥，挡不住用户手动开的
+# 构建。因此拿到锁后再等一次「CPU 空闲」确认，两者都满足才开跑。
+# ---------------------------------------------------------------------------
+
+EXCLUSIVE_SMOKES = {
+    # 断言并行加速比与 straggler fan-in 截止（墙钟敏感）
+    "smoke_vm_parallel.py",
+}
+
+_CPU_IDLE_SAMPLE_S = 0.25
+# 默认只等 20s：够等一个相邻 smoke 收尾，又不至于让一次全量跑多耗几分钟。
+# 机器真的长时间繁忙时，等到底也没意义——明确警告「墙钟断言可能不稳」
+# 比静默等 90s 更有用（使用者据此判断这条红是真回归还是环境噪音）。
+# 可用 AURADSP_CPU_IDLE_WAIT_S 调大。
+_CPU_IDLE_MAX_WAIT_S = 20.0
+# 阈值取 0.15（15%）：该用例要的是「近满核可用」而非「平均不忙」。
+# 实测 6 个忙进程在 16 核机上 GetSystemTimes 只报 0.245——全核平均会把
+# 争用稀释掉，用 0.35 会误判为空载（实测正是如此，锁形同虚设）。
+# 15% 意味着几乎只剩系统空转，才是墙钟断言能稳的条件。
+_CPU_IDLE_THRESHOLD = 0.15
+
+
+def _cpu_busy_ratio(sample_s=_CPU_IDLE_SAMPLE_S):
+    """采样窗口内的平均 CPU 占用率（0..1）。取不到时返回 0.0（放行）。"""
+    try:
+        import time as _t
+        if hasattr(_t, "process_time") and hasattr(_t, "perf_counter"):
+            pass
+        # Windows / POSIX 通用：用 psutil 不在依赖里，改用系统计数器
+        try:
+            if sys.platform.startswith("win"):
+                import ctypes
+                idle = ctypes.c_ulonglong()
+                kern = ctypes.c_ulonglong()
+                user = ctypes.c_ulonglong()
+                ctypes.windll.kernel32.GetSystemTimes(
+                    ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user))
+
+                def snap():
+                    i = ctypes.c_ulonglong()
+                    k = ctypes.c_ulonglong()
+                    u = ctypes.c_ulonglong()
+                    ctypes.windll.kernel32.GetSystemTimes(
+                        ctypes.byref(i), ctypes.byref(k), ctypes.byref(u))
+                    return i.value, k.value + u.value
+                i1, t1 = snap()
+                _t.sleep(sample_s)
+                i2, t2 = snap()
+                di, dt = i2 - i1, t2 - t1
+                return 0.0 if dt <= 0 else max(0.0, 1.0 - di / dt)
+            # POSIX：读 /proc/stat
+            def snap():
+                with open("/proc/stat") as f:
+                    parts = f.readline().split()[1:]
+                vals = [int(x) for x in parts]
+                idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+                return idle, sum(vals)
+            i1, t1 = snap()
+            _t.sleep(sample_s)
+            i2, t2 = snap()
+            di, dt = i2 - i1, t2 - t1
+            return 0.0 if dt <= 0 else max(0.0, 1.0 - di / dt)
+        except Exception:  # noqa: BLE001
+            return 0.0     # 拿不到就放行，不能让锁本身成为失败源
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def wait_for_idle_cpu(max_wait_s=_CPU_IDLE_MAX_WAIT_S):
+    """等到 CPU 占用持续低于阈值；超时返回 False（不阻断，只提示）。
+
+    要求**连续两次**采样都达标：单次采样在负载波动时可能偶然很低，
+    那会让锁形同虚设（实测 6 个忙进程时单采样曾报 0.245）。
+    """
+    import time as _t
+    deadline = _t.time() + max_wait_s
+    confirmed = 0
+    while _t.time() < deadline:
+        if _cpu_busy_ratio() <= _CPU_IDLE_THRESHOLD:
+            confirmed += 1
+            if confirmed >= 2:
+                return True
+        else:
+            confirmed = 0
+        _t.sleep(0.5)
+    return False
+
+
+@contextlib.contextmanager
+def exclusive_resource(name, log=print):
+    """跨进程独占锁 + CPU 空载等待。
+
+    锁文件放 .tmp/locks/<name>.lock（.tmp 已 gitignore）。用 O_EXCL 创建，
+    退出时删除；持有者崩溃留下的陈旧锁按 mtime 超过 timeout 判为失效。
+    """
+    import time as _t
+    lock_dir = os.path.join(ROOT_DIR, ".tmp", "locks")
+    os.makedirs(lock_dir, exist_ok=True)
+    lock_path = os.path.join(lock_dir, f"{name}.lock")
+    # timeout = 等待上限（拿不到就放行并警告）。
+    # stale_after = 陈旧判据（持有者崩溃留下的锁），与等待上限**无关**：
+    # 早期版本拿 timeout 当陈旧阈值，于是 AURADSP_LOCK_TIMEOUT_S=1 时
+    # 刚被别人拿走的锁 1 秒后就被当成陈旧强删，互斥性直接失效（实测踩中）。
+    timeout = float(os.environ.get("AURADSP_LOCK_TIMEOUT_S", "600"))
+    stale_after = float(os.environ.get("AURADSP_LOCK_STALE_S", "3600"))
+    deadline = _t.time() + timeout
+    acquired = False
+    waited = 0.0
+    while _t.time() < deadline:
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            acquired = True
+            break
+        except FileExistsError:
+            # 陈旧锁：持有者已退出（mtime 超过 stale_after）
+            try:
+                age = _t.time() - os.path.getmtime(lock_path)
+                if age > stale_after:
+                    os.unlink(lock_path)
+                    log(f"  [lock] 清理陈旧锁 {name}（age={age:.0f}s）")
+                    continue
+            except OSError:
+                pass
+            if waited == 0:
+                log(f"  [lock] 等待独占锁 {name} ...")
+            _t.sleep(0.5)
+            waited += 0.5
+    try:
+        if not acquired:
+            log(f"  [lock] WARN 未能在 {timeout:.0f}s 内拿到 {name} 锁，"
+                "继续执行（墙钟断言可能不稳）")
+        else:
+            wait_s = float(os.environ.get("AURADSP_CPU_IDLE_WAIT_S",
+                                          str(_CPU_IDLE_MAX_WAIT_S)))
+            if not wait_for_idle_cpu(wait_s):
+                log(f"  [lock] WARN CPU 在 {wait_s:.0f}s 内未降到"
+                    f" {_CPU_IDLE_THRESHOLD:.0%} 以下，墙钟断言可能不稳"
+                    "（若因此变红，先确认机器是否在并行构建）")
+            else:
+                log(f"  [lock] 独占 {name}：CPU 已空载，开始执行")
+        yield acquired
+    finally:
+        if acquired:
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
+
+
+def list_smoke_tests():
+    """`--list`：打印 smoke 清单与平台归属，不执行任何用例。
+
+    T3（2026-12-12）：多平台支持的可见入口。配合 `--platform linux`
+    可在 Windows 上预览 Linux 清单（CI 排查用），不需要真的跑。
+    """
+    print("=" * 72)
+    print(f"  AuraDSP smoke 清单  (platform={CURRENT_PLATFORM})")
+    print("=" * 72)
+    buckets = {}
+    for f in smoke_files:
+        req = required_platform(f)
+        buckets.setdefault(req, []).append(f)
+
+    for req in sorted(buckets, key=lambda r: (r != "any", r)):
+        files = buckets[req]
+        runs = platform_supported(req)
+        tag = "本平台执行" if runs else "本平台跳过"
+        print(f"\n[{req}] {len(files)} 个（{tag}）")
+        for f in sorted(files):
+            mark = "  " if runs else "  -"
+            print(f"{mark} {f}")
+
+    total = len(smoke_files)
+    runnable = sum(1 for f in smoke_files if platform_supported(
+        required_platform(f)))
+    print("\n" + "-" * 72)
+    print(f"合计 {total} 个，本平台可跑 {runnable} 个，跳过 {total - runnable} 个")
+    print("提示：--only <pattern> 定向执行；--platform linux 预览他平台清单")
+    return 0
+
+
 def _progress_ui(title, total=None):
-    """按路径加载 tools/bin/progress_ui.py 的 ProgressUI（进度小窗）。
+    """按路径加载 tools/build/progress_ui.py 的 ProgressUI（进度小窗）。
 
     加载/构造任何失败都返回 None：小窗全程旁观，runner 照常跑
-    （隔离纪律见 tools/bin/progress_ui.py，2026-11-24）。
+    （隔离纪律见 tools/build/progress_ui.py，2026-11-24）。
     """
     try:
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
             "auradsp_progress_ui",
-            os.path.join(ROOT_DIR, "tools", "bin", "progress_ui.py"))
+            os.path.join(ROOT_DIR, "tools", "build", "progress_ui.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod.ProgressUI(title, total=total)
@@ -480,509 +710,583 @@ def _progress_ui(title, total=None):
         return None
 
 
-def run_smoke_tests(only=None):
-    print("========================================")
-    print("  Running AuraDSP Engine Smoke Tests   ")
-    print("========================================")
-    smoke_files = [
-        "smoke_convolver_spectrum.py",
-        "smoke_chain_meter.py",
-        "smoke_convolver.py",
-        "smoke_guard_flow.py",
-        "smoke_liveprog.py",
-        # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
-        "smoke_liveprog_gmem.py",
-        # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
-        "smoke_liveprog_gmem_guards.py",
-        # P-080..P-082（2026-12-10）：资产编译/处理矩阵 + 声道/流/采样率探针。
-        "smoke_liveprog_assets_matrix.py",
-        # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
-        "smoke_eel_matrix_safety.py",
-        # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
-        "smoke_liveprog_iir_guard.py",
-        # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽，
-        # 效果库 HAL 几何钉死所依赖的引擎语义；引擎产物活体 + 内置反向自检。
-        "smoke_geometry_pin.py",
-        "smoke_viz_lowfreq.py",
-        "smoke_viz_multichannel.py",
-        # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
-        "smoke_viz_controlled_signals.py",
-        "smoke_latency_probe.py",
-        "smoke_block1056.py",
-        "smoke_plugin_host.py",
-        "smoke_plugin_host_process.py",
-        "smoke_plugin_host_editor.py",
-        # iZotope Ozone/RX 12 加载契约：setProcessing 返回 kNotImplemented 不得致命，
-        # 且 process() 音频必须存活；机器上无 iZotope 插件时自动 SKIP
-        "smoke_plugin_izotope_setproc.py",
-        # T-01：三大商业插件（Pro-Q 3 / Ozone 12 / Element FX）load→unload
-        # 全链路。默认无 GUI（`--gui` 才开编辑器）；本机未安装目标插件时 SKIP。
-        "smoke_three_key_plugins.py",
-        "smoke_plugin_pdc.py",
-        "smoke_aud01_pdc_repro.py",
-        "smoke_plugin_bus.py",
-        "smoke_plugin_chain.py",
-        "smoke_plugin_chain_stages.py",
-        "smoke_plugin_channels.py",
-        "smoke_plugin_metadata.py",
-        "smoke_plugin_arch_detect.py",
-        # VST2 64/32 位（2026-11-03）：快扫/深扫/加载/音频/编辑器/预设/拒绝路径。
-        "smoke_plugin_vst2.py",
-        # 同套断言走进程外：x64 沙箱 + x86 位桥 + 重载清环。
-        "smoke_plugin_vst2_process.py",
-    "smoke_win32_plugin_host.py",
-        "smoke_multislot_and_stages.py",
-        # E9 跨模式一致性（进程内 vs 进程外逐位比对）。历史：建门禁时对 HEAD
-        # 报红抓出 E12 P0（missStreak 自毁）；E12/E13 修复后转绿，现为常驻
-        # 回归守卫（slot 健康 + processCalls 推进 + 对齐逐位一致）。
-        "smoke_cross_mode_consistency.py",
-        # E14 预热直通双发门禁：直通块不得被宿主回放（prime 补位机制守卫）
-        "smoke_plugin_prime_no_double_send.py",
-        # 链级启用开关（VB 按路插件处理底层）：关=逐位直通+latency 归零，
-        # 重启用=延迟线复位后效果恢复，槽位挂载状态全程保留
-        "smoke_plugin_chain_enable.py",
-        # F-2 真旁路生命周期门禁：旁路=空链同值（链层跳过槽位）、取消旁路
-        # 必须恢复激活处理（泵线程生命周期切换 + 在途 process 握手）
-        "smoke_plugin_bypass_lifecycle.py",
-        # 桥挂载提速门禁（2026-10-23）：eng[0] 同步 + 其余组后台补齐；
-        # 掩码外组不加载、掩码新使能组自动补挂。App 占槽时自动让路。
-        "smoke_vm_plugin_load_fast.py",
-        # F-4 裁定守卫（2026-10-23）：宿主进程 BELOW_NORMAL 不得外溢到 RT
-        # 音频线程（实测音频线程仍 15=TIME_CRITICAL，降级只作用于工作线程）。
-        "smoke_plugin_host_priority.py",
-        # B3 卸载隔离门禁（2026-10-24）：RT 滞留（假实例 process 阻塞）时卸载
-        # 必须按墙钟上界返回并保留实例，不得硬清零后照常销毁（use-after-free）。
-        "smoke_plugin_quarantine.py",
-        "smoke_config_and_matrix.py",
-        # ADR-003 Phase B 多声道电平门禁（2026-10-24）：ABI v2 尺寸/版本 +
-        # ch=8/6 逐声道异幅电平 + gate 动态行更新 + vendor/GR 作用域语义 +
-        # stereo 回归（MC→stereo 切换无残留泄漏）
-        "smoke_mc_channel_levels.py",
-        # B4 门禁（2026-10-24）：RT 不得改写 vendor 开关（lost update）。
-        # 源码不变式 + 调用级门控接线（comp FL/FR mask）+ 60 轮竞态
-        # （MC 处理中翻转 tube.enable，结束后 vendor 开关必须为 0）。
-        "smoke_rt_vendor_flags.py",
-        # F1 门禁（2026-10-24）：插件 DLL 目录通用化 + AddDllDirectory cookie
-        # 引用计数回收。不得识别任何厂商名（源码不变式），卸载必须 RemoveDllDirectory
-        # 否则进程搜索路径单调增长 → 后续插件解析同名 DLL 绑到私有副本 → ABI 崩溃。
-        "smoke_dll_dirs.py",
-        # D2 门禁（2026-10-24）：三桥释放前的 Sleep(50) 猜测改 rtInBlock 确定
-        # 性排空（含审查漏点 VmBridge.FreeTestFile）。三层：源码不变式 /
-        # guard+排空单测 / ASIO 实测 test_stop 不再是固定 50ms。
-        "smoke_d2_rt_drain.py",
-        "smoke_d3_vaio_pump_wait.py",
-        # 监听镜像门禁（ASIO-2 补全，2026-11-14）：VAIO 桥第二路渲染
-        # 真接线（config mirror 键 → vaio_start → 泵内分路）+ 喂流规划
-        # 守恒/钳制单测。防「开关只落盘无消费端」的装饰实现回潮。
-        "smoke_vaio_monitor_gate_contract.py",
-        # B1-d 门禁（2026-10-24）：comp 启动段原声直通。旧实现的抽干循环在
-        # 管线首块产出前不执行，输出缓冲里仍是未处理输入（调用方 in==out）；
-        # 块长不整除 hop 时还会周期性复发。改为显式启动缺额 D（吐静音）+
-        # 抽干不足补静音，延迟 = frames + D 且计入上报。
-        "smoke_b1d_comp_startup.py",
-        # D1 门禁（2026-10-24）：延迟表口径——结构性帧数不再当毫秒常量。
-        # D7（同日）修正其换算基准为工作采样率，具体标定值移入 D7 门禁。
-        "smoke_d1_latency_sr.py",
-        # D7 门禁（2026-10-24）：ASRC taps 单点定义（64/32 分叉已收）+ 延迟口径
-        # 按工作采样率域 + comp 剖面随 tf 变（块长口径后来被 B1-d 推翻并重写，
-        # 见下）+ limiter 按 lookahead 模式（默认 0ms）+ ASRC 环形缓冲分量 +
-        # 上报值==脉冲实测。
-        "smoke_d7_asrc_consistency.py",
-        # Batch 1 C-01/E-01: isolated low-rate and near-neighbor ASRC safety.
-        "smoke_asrc_safety.py",
-        # D5 门禁（2026-10-24）：插件槽异步等待上界 150s → 5s + 墙钟收口 +
-        # 超时兜底（同步 unload）+ timedOut 上报。数值与链路任一项回退即红。
-        "smoke_d5_slot_timeout.py",
-        # D4-b 门禁（2026-10-24）：全仓静默异常。四类分治 + 四条规则
-        # （R1 空块必留痕/R2 循环包壳必限流/R3 禁匿名 catch/R4 理由
-        # 不得敷衍），含规则引擎单测、全仓扫描、接线完整性与反向判红。
-        # 平台分类在 PLATFORM_ANY（2026-11-08 自 WINDOWS 集移入：
-        # 纯源码扫描，Linux CI 必须实跑）。
-        "smoke_d4b_swallow.py",
-        "smoke_apo_param_layout.py",
-    "smoke_apo_plugin_layout.py",
-    # ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
-    # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
-    "smoke_asio_driver_params.py",
-    "smoke_asio_telemetry_contract.py",
-    "smoke_apo_transit_contract.py",
-    # 跨进程字符串参数承载契约（2026-12-11）：见 PLATFORM_ANY 处的说明。
-    "smoke_asio_string_params.py",
-    "smoke_vaio_capture_mute_contract.py",
-    "smoke_vaio_processed_ring_contract.py",
-    "smoke_audit_rulings_contract.py",
-    # r43 门禁（2026-11-17）：ACL 接管合并原 DACL + props clear
-    # 容忍值不存在（宾机全机无声/附加误判实证）。平台分类在
-    # PLATFORM_ANY：纯源码扫描，Linux CI 必须实跑。
-    "smoke_apo_config_acl_props.py",
-    "smoke_round5_forensics.py",
-    "smoke_round6_vaio_unmap.py",
-    "smoke_vaio_clock_grid.py",
-    "smoke_vaio_formats.py",
-    "smoke_win_env_sanitize.py",
-    "smoke_ps1_bom.py",
-    "smoke_round7_vaio_fmt.py",
-        # EEL 手册防漂移门禁（2026-11-08）：手册 92 条 ↔ VM fnTable1
-        # 200 函数的存在性与定长签名比对（freembuf 幽灵条目、mldivide /
-        # quadprog 等签名个数错误、num_ch 等宿主条目缺失的全量比对收口）。
-        "smoke_eel_manual.py",
-        # 多声道 EEL 脚本级门禁（2026-11-09，方案 B）：8 声道 spl 读写、
-        # 逐声道增益、滑块与立体声隔离、回读/状态、未使能直通。
-        "smoke_liveprog_mc.py",
-        # 多声道 EEL 边界/竞态门禁（2026-11-09，方案 B）：越界声道、
-        # num_ch 切换、坏脚本保旧码、unload、比特精确、非有限卫士、
-        # @block 语义、小块长、换码竞态压测。
-        "smoke_liveprog_mc_stress.py",
-        # 多声道 EEL 范例实测（2026-11-09，方案 B）：增益矩阵/环绕
-        # 延迟填充/中置增强/LFE 保护四个可投产脚本逐个加载断言。
-        "smoke_liveprog_mc_examples.py",
-        # D6 门禁（2026-10-24）：补丁编号单点化。77 处 PATCHED 标记里 45 处不带
-        # P-NNN，PATCHES.md 号称唯一真相源却九套编号并存（拿代码里的 B5 去查表
-        # 查不到；P2.4 全仓只命中一处 PDF）。P-NNN 成为唯一权威标识，专项代号
-        # 降级为别名。含两种真实漏网形态（编号写在说明文字里 / 日期在编号前）的
-        # 判红断言——它们按行 grep 都看着"有编号"。
-        "smoke_d6_patch_ids.py",
-        # P-029/P-030 门禁（2026-10-24）：采样率域一致性 + 两个静默失效。
-        # 自研 DSP 链在 ASRC 之外却用工作率算系数 → 96k 下 filter -3dB 漂到
-        # 2000Hz、192k 漂到 3986Hz（对照组 vendor EQ 三档恒定）；eq.enable=0
-        # 关不掉 vendor EQ（上游 Enable 无 else）；多声道 IR（3/5/6/7/8ch）
-        # 曾"加载成功但无卷积"，现须显式拒绝。
-        "smoke_sr_rate_alignment.py",
-        "smoke_eq_response.py",
-        "smoke_liveprog_response.py",
-        "smoke_latency_real_resource.py",
-        # §7-1 门禁（2026-10-24）：viz 帧的 Python 镜像单源。改造前
-        # tools/ 与 test/ 下各有 8 份彼此独立的手抄 ctypes 定义，ABI v1→v2
-        # 时漏改其中几份 → 脚本按旧尺寸申请缓冲、引擎按新尺寸写 → 静默堆
-        # 越界（审查 A1/A2/A3 三处其实是同一个 bug 的三个副本）。现在镜像
-        # 只在 tools/bin/viz_frame.py 定义一次，M1 抓第二份定义、M2 逐字段比
-        # 偏移（只比 sizeof 会放行"字段顺序错但总长凑巧相同"）、M3 管版本联动。
-        # 含四级反向判红 + 0xCD 哨兵包裹缓冲的越界活体守卫。
-        "smoke_g7_1_viz_mirror.py",
-        # §7-2 门禁（T-02 登记）：三桥 abi 与引擎 auradsp_abi 同代际 + gcc
-        # 合成假引擎验证 ABI 不匹配拒绝 / 匹配放行。
-        "smoke_g7_2_bridge_abi.py",
-        # §7-5 门禁（2026-10-24）：三座桥的 .def ↔ 头文件 ↔ Dart 绑定。实测
-        # 三桥全漂且方向不同：asio/vaio 各漏导出 slot_{set,get}_channels（Dart
-        # 硬 lookup，ASIO/VAIO 后端下插件槽构造即抛 ArgumentError 再被上层吞
-        # 掉）、vb 的 auto_protect/protect_test 一直在 .def 里导出而头文件没
-        # 声明。含活体层：真相源 DLL 必须真的导出 Dart 硬绑定符号（.def 改了
-        # 没重新编译，纯清单门禁照样绿——只有这一层能抓到）。
-        "smoke_g7_5_bridge_exports.py",
-        # E4 门禁（2026-10-24）：viz Stage 16 采样点跨模式同语义。MC 侧原在
-        # basspsycho 之后采样、stereo 在之前——同一 "BassMono" 槽两种模式量的
-        # 不是同一链位置，切模式该柱跳变（实测 pre-fix MC 虚高 1.47dB）。判红
-        # 原理：采样点在 basspsycho 之前 ⇔ bass 开/关两态 stage16 读数逐位相等；
-        # 另附输出 RMS 非空转证明与 stereo 回归守卫。
-        "smoke_e4_stage16_crossmode.py",
-        "smoke_abi_consistency.py",
-        # P5 统一桥契约（2026-10-29）：清单门禁之外，查真相源 DLL 是否真导出
-        # 14 个 ab_*、ab_abi_version、capabilities 自报、ab_detect 与旧前缀同源，
-        # 以及 VM 运行态 ab_start→status(gated/idleMs)→ab_stop。
-        "smoke_bridge_unified_abi.py",
-        # B-1 调试串门禁：源码零 cout [DBG + Release DLL 无 [DBG（计划 D1 §3.3）
-        "smoke_release_strings.py",
-        "smoke_apo_engine_binary.py",
-        "smoke_apo_engine.py",
-        "smoke_apo_plan.py",
-        "smoke_apo_doctor.py",
-        # M1 平台隔离门禁（2026-10-29）：引擎可移植核心零 OS 头/Win32 符号；
-        # 端口头纯声明 + Windows 实现存在 + 扫描器反向自检。
-        "smoke_platform_isolation.py",
-        # 进度小窗隔离纪律（2026-11-24）：UI 子进程永不带崩宿主脚本。
-        "smoke_progress_ui.py",
-        # M4 Dart 平台隔离门禁（2026-10-29）：lib/ 业务文件零 Platform.is；
-        # PlatformProfile 成员齐全；AudioOut 端口/工厂/WASAPI 实现归位。
-        "smoke_dart_platform_quarantine.py",
-        # r44 S4 测试页三段化结构门禁（2026-11-17）：WaveSource 取代
-        # ToneSource、isolate 传输三命令、setSource 跨源保留路径、
-        # 测试页三卡与旧芯片退役，纯源码扫描。
-        "smoke_dart_test_wave.py",
-        # 2026-11-24 审查 F-1 补登记：以下 8 条自 r47/r49 登记日起只在
-        # PLATFORM_ANY 分类里、从未进执行清单（静默假绿），本轮补入；
-        # 防复发自检见 smoke_runner_registry.py。
-        "smoke_runner_registry.py",
-        # Task 12：证书身份与 SSH 主机密钥必须失败关闭；无网络/信任库副作用。
-        "smoke_remote_security.py",
-        # 本地工具维护：旧快照清理、分块哈希、PS1 解析与应急脚本守卫。
-        "smoke_remote_tooling.py",
-        # Task 13：停止监听后在途回调失效，退出释放可视化资源。
-        "smoke_viz_lifecycle.py",
-        "smoke_dart_chcap_authority.py",
-        "smoke_apo_engch_truncate.py",
-        "smoke_dart_r46_display_list.py",
-        "smoke_r47_vb_channel_discipline.py",
-        "smoke_r47_vaio_selfheal.py",
-        "smoke_r47_input_metering.py",
-        "smoke_r49_mc_stage_meters.py",
-        "smoke_r49_vb_testfile_channels.py",
-        # S2 Linux 源表门禁（2026-11-01，ADR-012 §4.3）：Linux 编译闭包不含
-        # jamesdsp.c / Win32 源、gcc shim 与 stdint 前置注入在场、.map 同源。
-        # 2026-11-20 重校：闭包从 CMake 派生（插件子系统 2026-11-02 立项后
-        # 默认 ON），真实源表 + 可达本地头的守卫感知 Win32 扫描。
-        "smoke_linux_source_table.py",
-        # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 16KB/符号契约门禁。
-        "smoke_android_source_table.py",
-        # 补登（2026-12-04，review finding-5）：捕获独占/Shizuku、资源包、
-        # SAF/前台服务组合根三条 Android 契约门禁，纯源码/资源扫描。
-        "smoke_android_capture.py",
-        "smoke_android_resource_pack.py",
-        "smoke_android_runtime_base.py",
-        # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
-        # 平台注册的静态契约，防止打包套件回退成空头。
-        "smoke_android_installer_contract.py",
-        # 五域审查 P0（2026-12-05）：效果库 HAL 契约门禁（tag 路由 / 数据面
-        # 容量与分块 / 几何钉死），静态契约 + 主机夹具，不依赖 NDK/adb。
-        "smoke_android_hal_contract.py",
-        # 五域审查 P0（2026-12-05）：AuradspEngine 包装层主机行为夹具（真实
-        # 源码 + 真实引擎产物），几何钉死 / reset 重钉 / 重开不自锁。
-        "smoke_android_hal_engine_host.py",
-        # 五域审查 T5（2026-12-05）：AidlEffectBase 锁模型主机并发夹具（真实
-        # registrar 源码 + 垫片 AIDL/fmq），控制面不被数据面挡住 / RESET 与
-        # process 互斥 / close 不死锁；含反向对照与 Linux 上的 ThreadSanitizer。
-        "smoke_android_hal_lock_model.py",
-        # 五域审查 T9（2026-12-05）：Android JNI 泵几何钉死主机夹具（真实泵
-        # 源码 + 真实引擎产物），pending 不被激活 / 非 2 声道直通；含反向对照。
-        "smoke_android_jni_geometry.py",
-        # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
-        # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
-        # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
-        # 「能力把关不硬编码平台」+「不导出自身 LV2/CLAP」）。纯源码扫描。
-        "smoke_audio_modes_linux.py",
-        "smoke_linux_plugin_ui.py",
-        # S1 Linux 引擎功能门禁（2026-11-01）：.so 信号链真实跑通（EQ tap
-        # 非零，与 verify_dll_copies 同口径）；产物经 engine_artifact 解析，
-        # 缺失时自 SKIP。Windows 上该产物不存在 → 自 SKIP 不误红。
-        "smoke_linux_engine_process.py",
-        # 测试补强轮（2026-11-01）：Linux 三门禁（PLATFORM_LINUX，非 Linux
-        # 主机由 runner 自动 SKIP）——.so 导出集 == .def 恒等、PulseAudio
-        # 输出通路契约、发布 bundle 布局；外加两条跨平台工具门禁：
-        # sync_artifacts 干跑语义、CI 工作流骨架。
-        "smoke_linux_engine_exports.py",
-        "smoke_linux_pulse_output.py",
-        "smoke_linux_bundle_layout.py",
-        # S5a：virtual 模式平台机制（null-sink + monitor 采集链路）。
-        "smoke_linux_virtual_sink.py",
-        # S5a 真机补强（2026-11-02）：driver 模式 snd-aloop 回环采集链路；
-        # 模块未加载或无回环设备时自 SKIP。
-        "smoke_linux_driver_loopback.py",
-        # 二期 A3（2026-11-02）：ALSA 专家模式——源码不变量 + libasound
-        # 对 null 设备的活体契约（协商/writei/readi/delay/缺设备错误面）。
-        "smoke_linux_alsa_backend.py",
-        # 二期插件阶段四（2026-11-02）：插件宿主——posix 平台层/App 接线
-        # 源码不变量 + 现场编译 CLAP 资产经 C ABI 全链活体断言。
-        "smoke_linux_plugin_host.py",
-        # Part I Q1（2026-11-10）：逐槽故障闩锁（加载闩锁/恢复闭环/
-        # 隔离宿主崩溃外墙）。
-        "smoke_plugin_fault_latch.py",
-        "smoke_projectm_bridge_runtime_linux.py",
-        "smoke_sync_artifacts_tool.py",
-        "smoke_ci_workflow.py",
-        # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
-        # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
-        # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
-        "smoke_subprocess_encoding.py",
-        # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
-        # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
-        "smoke_rt_state_discipline.py",
-        # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
-        "smoke_xdg_paths.py",
-    "smoke_ir_block_jitter.py",
-    "smoke_eq_viz_tap.py",
-    "smoke_mc_viz_taps.py",
-    "smoke_pcm_tap.py",
-    "smoke_projectm_bridge_runtime.py",
-    "smoke_bassmono.py",
-    "smoke_haas.py",
-    "smoke_spatial.py",
-    "smoke_spatial_binaural.py",
-    "smoke_exciter.py",
-    "smoke_exciter_even.py",
-    "smoke_fx_gain.py",
+def _resolve_timeout(env_name, default_s, override_s=None):
+    """超时秒数解析：--timeout 覆盖 > 环境变量 > 默认；<=0 表示关闭。"""
+    raw = override_s
+    if raw is None:
+        raw = os.environ.get(env_name)
+    if raw is None or raw == "":
+        return default_s
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        print(f"[WARN] {env_name}={raw!r} 非数字，按默认 {default_s}s")
+        return default_s
+    return value if value > 0 else None
+
+
+def _kill_process_tree(proc):
+    """杀整棵进程树（smoke 会再拉宿主/探针子进程，只杀直接子进程
+    会留残留占槽）。Windows taskkill /T，POSIX 进程组 SIGKILL。"""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=30, check=False)
+        else:
+            import signal
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=30)
+    except Exception:
+        pass
+
+
+def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
+    """跑子进程并返回 (returncode, timed_out)。TST1-26：无超时时
+    单点挂死拖死整批且 CI 外层整杀丢汇总定位。"""
+    kwargs = {"cwd": cwd}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kwargs)
+    try:
+        return proc.wait(timeout=timeout_s), False
+    except subprocess.TimeoutExpired:
+        print(f"[TIMEOUT] 超过 {timeout_s}s 未退出，杀进程树: {cmd}")
+        _kill_process_tree(proc)
+        return proc.returncode if proc.returncode is not None else -1, True
+
+
+# T3（2026-12-12）：smoke 清单提升到模块级，供 --list / --only 复用
+smoke_files = [
+    "smoke_convolver_spectrum.py",
+    "smoke_chain_meter.py",
+    "smoke_convolver.py",
+    "smoke_guard_flow.py",
+    "smoke_liveprog.py",
+    # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
+    "smoke_liveprog_gmem.py",
+    # P-076..P-079（2026-12-10）：gmem 偏移/跨度、结构体指针与 region 句柄守卫。
+    "smoke_liveprog_gmem_guards.py",
+    # P-080..P-082（2026-12-10）：资产编译/处理矩阵 + 声道/流/采样率探针。
+    "smoke_liveprog_assets_matrix.py",
+    # C1：矩阵负/零形状、求解器维度失败与输出尺寸契约；子进程隔离崩溃。
+    "smoke_eel_matrix_safety.py",
+    # P-074（2026-12-04）：IIRBandSplitter varparm 参数门卫，子进程隔离崩溃回归。
+    "smoke_liveprog_iir_guard.py",
+    # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽，
+    # 效果库 HAL 几何钉死所依赖的引擎语义；引擎产物活体 + 内置反向自检。
+    "smoke_geometry_pin.py",
+    "smoke_viz_lowfreq.py",
+    "smoke_viz_multichannel.py",
+    # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
+    "smoke_viz_controlled_signals.py",
+    "smoke_latency_probe.py",
+    "smoke_block1056.py",
+    "smoke_plugin_host.py",
+    "smoke_plugin_host_process.py",
+    "smoke_plugin_host_editor.py",
+    # iZotope Ozone/RX 12 加载契约：setProcessing 返回 kNotImplemented 不得致命，
+    # 且 process() 音频必须存活；机器上无 iZotope 插件时自动 SKIP
+    "smoke_plugin_izotope_setproc.py",
+    # T-01：三大商业插件（Pro-Q 3 / Ozone 12 / Element FX）load→unload
+    # 全链路。默认无 GUI（`--gui` 才开编辑器）；本机未安装目标插件时 SKIP。
+    "smoke_three_key_plugins.py",
+    "smoke_plugin_pdc.py",
+    "smoke_aud01_pdc_repro.py",
+    "smoke_plugin_bus.py",
+    "smoke_plugin_chain.py",
+    "smoke_plugin_chain_stages.py",
+    "smoke_plugin_channels.py",
+    "smoke_plugin_metadata.py",
+    "smoke_plugin_arch_detect.py",
+    # VST2 64/32 位（2026-11-03）：快扫/深扫/加载/音频/编辑器/预设/拒绝路径。
+    "smoke_plugin_vst2.py",
+    # 同套断言走进程外：x64 沙箱 + x86 位桥 + 重载清环。
+    "smoke_plugin_vst2_process.py",
+"smoke_win32_plugin_host.py",
+    "smoke_multislot_and_stages.py",
+    # E9 跨模式一致性（进程内 vs 进程外逐位比对）。历史：建门禁时对 HEAD
+    # 报红抓出 E12 P0（missStreak 自毁）；E12/E13 修复后转绿，现为常驻
+    # 回归守卫（slot 健康 + processCalls 推进 + 对齐逐位一致）。
+    "smoke_cross_mode_consistency.py",
+    # E14 预热直通双发门禁：直通块不得被宿主回放（prime 补位机制守卫）
+    "smoke_plugin_prime_no_double_send.py",
+    # 链级启用开关（VB 按路插件处理底层）：关=逐位直通+latency 归零，
+    # 重启用=延迟线复位后效果恢复，槽位挂载状态全程保留
+    "smoke_plugin_chain_enable.py",
+    # F-2 真旁路生命周期门禁：旁路=空链同值（链层跳过槽位）、取消旁路
+    # 必须恢复激活处理（泵线程生命周期切换 + 在途 process 握手）
+    "smoke_plugin_bypass_lifecycle.py",
+    # 桥挂载提速门禁（2026-10-23）：eng[0] 同步 + 其余组后台补齐；
+    # 掩码外组不加载、掩码新使能组自动补挂。App 占槽时自动让路。
+    "smoke_vm_plugin_load_fast.py",
+    # F-4 裁定守卫（2026-10-23）：宿主进程 BELOW_NORMAL 不得外溢到 RT
+    # 音频线程（实测音频线程仍 15=TIME_CRITICAL，降级只作用于工作线程）。
+    "smoke_plugin_host_priority.py",
+    # B3 卸载隔离门禁（2026-10-24）：RT 滞留（假实例 process 阻塞）时卸载
+    # 必须按墙钟上界返回并保留实例，不得硬清零后照常销毁（use-after-free）。
+    "smoke_plugin_quarantine.py",
+    "smoke_config_and_matrix.py",
+    # ADR-003 Phase B 多声道电平门禁（2026-10-24）：ABI v2 尺寸/版本 +
+    # ch=8/6 逐声道异幅电平 + gate 动态行更新 + vendor/GR 作用域语义 +
+    # stereo 回归（MC→stereo 切换无残留泄漏）
+    "smoke_mc_channel_levels.py",
+    # B4 门禁（2026-10-24）：RT 不得改写 vendor 开关（lost update）。
+    # 源码不变式 + 调用级门控接线（comp FL/FR mask）+ 60 轮竞态
+    # （MC 处理中翻转 tube.enable，结束后 vendor 开关必须为 0）。
+    "smoke_rt_vendor_flags.py",
+    # F1 门禁（2026-10-24）：插件 DLL 目录通用化 + AddDllDirectory cookie
+    # 引用计数回收。不得识别任何厂商名（源码不变式），卸载必须 RemoveDllDirectory
+    # 否则进程搜索路径单调增长 → 后续插件解析同名 DLL 绑到私有副本 → ABI 崩溃。
+    "smoke_dll_dirs.py",
+    # D2 门禁（2026-10-24）：三桥释放前的 Sleep(50) 猜测改 rtInBlock 确定
+    # 性排空（含审查漏点 VmBridge.FreeTestFile）。三层：源码不变式 /
+    # guard+排空单测 / ASIO 实测 test_stop 不再是固定 50ms。
+    "smoke_d2_rt_drain.py",
+    "smoke_d3_vaio_pump_wait.py",
+    # 监听镜像门禁（ASIO-2 补全，2026-11-14）：VAIO 桥第二路渲染
+    # 真接线（config mirror 键 → vaio_start → 泵内分路）+ 喂流规划
+    # 守恒/钳制单测。防「开关只落盘无消费端」的装饰实现回潮。
+    "smoke_vaio_monitor_gate_contract.py",
+    # B1-d 门禁（2026-10-24）：comp 启动段原声直通。旧实现的抽干循环在
+    # 管线首块产出前不执行，输出缓冲里仍是未处理输入（调用方 in==out）；
+    # 块长不整除 hop 时还会周期性复发。改为显式启动缺额 D（吐静音）+
+    # 抽干不足补静音，延迟 = frames + D 且计入上报。
+    "smoke_b1d_comp_startup.py",
+    # D1 门禁（2026-10-24）：延迟表口径——结构性帧数不再当毫秒常量。
+    # D7（同日）修正其换算基准为工作采样率，具体标定值移入 D7 门禁。
+    "smoke_d1_latency_sr.py",
+    # D7 门禁（2026-10-24）：ASRC taps 单点定义（64/32 分叉已收）+ 延迟口径
+    # 按工作采样率域 + comp 剖面随 tf 变（块长口径后来被 B1-d 推翻并重写，
+    # 见下）+ limiter 按 lookahead 模式（默认 0ms）+ ASRC 环形缓冲分量 +
+    # 上报值==脉冲实测。
+    "smoke_d7_asrc_consistency.py",
+    # Batch 1 C-01/E-01: isolated low-rate and near-neighbor ASRC safety.
+    "smoke_asrc_safety.py",
+    # D5 门禁（2026-10-24）：插件槽异步等待上界 150s → 5s + 墙钟收口 +
+    # 超时兜底（同步 unload）+ timedOut 上报。数值与链路任一项回退即红。
+    "smoke_d5_slot_timeout.py",
+    # D4-b 门禁（2026-10-24）：全仓静默异常。四类分治 + 四条规则
+    # （R1 空块必留痕/R2 循环包壳必限流/R3 禁匿名 catch/R4 理由
+    # 不得敷衍），含规则引擎单测、全仓扫描、接线完整性与反向判红。
+    # 平台分类在 PLATFORM_ANY（2026-11-08 自 WINDOWS 集移入：
+    # 纯源码扫描，Linux CI 必须实跑）。
+    "smoke_d4b_swallow.py",
+    "smoke_apo_param_layout.py",
+# D-2 assets 门禁的端到端反向验证（2026-12-12）：在临时 git 仓库构造
+# .irs/.vdc 违规，钉住「git 提取 → 判红 → 点名」整条链路。门禁原有 A5
+# 只验探测器函数，验不到扫描链路退化。
+"smoke_assets_gate_reverse.py",
+    # runner 资源锁行为回归（2026-12-12）
+    "smoke_runner_lock.py",
+"smoke_apo_plugin_layout.py",
+# ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
+# PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
+"smoke_asio_driver_params.py",
+"smoke_asio_telemetry_contract.py",
+"smoke_apo_transit_contract.py",
+# 跨进程字符串参数承载契约（2026-12-11）：见 PLATFORM_ANY 处的说明。
+"smoke_asio_string_params.py",
+"smoke_vaio_capture_mute_contract.py",
+"smoke_vaio_processed_ring_contract.py",
+"smoke_audit_rulings_contract.py",
+# PLG-04（2026-12-12）：隔离编辑器推送失败重试→拒开→notice，纯源码契约。
+"smoke_plugin_iso_push_contract.py",
+# r43 门禁（2026-11-17）：ACL 接管合并原 DACL + props clear
+# 容忍值不存在（宾机全机无声/附加误判实证）。平台分类在
+# PLATFORM_ANY：纯源码扫描，Linux CI 必须实跑。
+"smoke_apo_config_acl_props.py",
+"smoke_round5_forensics.py",
+"smoke_round6_vaio_unmap.py",
+"smoke_vaio_clock_grid.py",
+"smoke_vaio_formats.py",
+"smoke_win_env_sanitize.py",
+"smoke_ps1_bom.py",
+"smoke_round7_vaio_fmt.py",
+    # EEL 手册防漂移门禁（2026-11-08）：手册 92 条 ↔ VM fnTable1
+    # 200 函数的存在性与定长签名比对（freembuf 幽灵条目、mldivide /
+    # quadprog 等签名个数错误、num_ch 等宿主条目缺失的全量比对收口）。
+    "smoke_eel_manual.py",
+    # 多声道 EEL 脚本级门禁（2026-11-09，方案 B）：8 声道 spl 读写、
+    # 逐声道增益、滑块与立体声隔离、回读/状态、未使能直通。
+    "smoke_liveprog_mc.py",
+    # 多声道 EEL 边界/竞态门禁（2026-11-09，方案 B）：越界声道、
+    # num_ch 切换、坏脚本保旧码、unload、比特精确、非有限卫士、
+    # @block 语义、小块长、换码竞态压测。
+    "smoke_liveprog_mc_stress.py",
+    # 多声道 EEL 范例实测（2026-11-09，方案 B）：增益矩阵/环绕
+    # 延迟填充/中置增强/LFE 保护四个可投产脚本逐个加载断言。
+    "smoke_liveprog_mc_examples.py",
+    # D6 门禁（2026-10-24）：补丁编号单点化。77 处 PATCHED 标记里 45 处不带
+    # P-NNN，PATCHES.md 号称唯一真相源却九套编号并存（拿代码里的 B5 去查表
+    # 查不到；P2.4 全仓只命中一处 PDF）。P-NNN 成为唯一权威标识，专项代号
+    # 降级为别名。含两种真实漏网形态（编号写在说明文字里 / 日期在编号前）的
+    # 判红断言——它们按行 grep 都看着"有编号"。
+    "smoke_d6_patch_ids.py",
+    # P-029/P-030 门禁（2026-10-24）：采样率域一致性 + 两个静默失效。
+    # 自研 DSP 链在 ASRC 之外却用工作率算系数 → 96k 下 filter -3dB 漂到
+    # 2000Hz、192k 漂到 3986Hz（对照组 vendor EQ 三档恒定）；eq.enable=0
+    # 关不掉 vendor EQ（上游 Enable 无 else）；多声道 IR（3/5/6/7/8ch）
+    # 曾"加载成功但无卷积"，现须显式拒绝。
+    "smoke_sr_rate_alignment.py",
+    "smoke_eq_response.py",
+    "smoke_liveprog_response.py",
+    "smoke_latency_real_resource.py",
+    # §7-1 门禁（2026-10-24）：viz 帧的 Python 镜像单源。改造前
+    # tools/ 与 test/ 下各有 8 份彼此独立的手抄 ctypes 定义，ABI v1→v2
+    # 时漏改其中几份 → 脚本按旧尺寸申请缓冲、引擎按新尺寸写 → 静默堆
+    # 越界（审查 A1/A2/A3 三处其实是同一个 bug 的三个副本）。现在镜像
+    # 只在 tools/lib/viz_frame.py 定义一次，M1 抓第二份定义、M2 逐字段比
+    # 偏移（只比 sizeof 会放行"字段顺序错但总长凑巧相同"）、M3 管版本联动。
+    # 含四级反向判红 + 0xCD 哨兵包裹缓冲的越界活体守卫。
+    "smoke_g7_1_viz_mirror.py",
+    # §7-2 门禁（T-02 登记）：三桥 abi 与引擎 auradsp_abi 同代际 + gcc
+    # 合成假引擎验证 ABI 不匹配拒绝 / 匹配放行。
+    "smoke_g7_2_bridge_abi.py",
+    # §7-5 门禁（2026-10-24）：三座桥的 .def ↔ 头文件 ↔ Dart 绑定。实测
+    # 三桥全漂且方向不同：asio/vaio 各漏导出 slot_{set,get}_channels（Dart
+    # 硬 lookup，ASIO/VAIO 后端下插件槽构造即抛 ArgumentError 再被上层吞
+    # 掉）、vb 的 auto_protect/protect_test 一直在 .def 里导出而头文件没
+    # 声明。含活体层：真相源 DLL 必须真的导出 Dart 硬绑定符号（.def 改了
+    # 没重新编译，纯清单门禁照样绿——只有这一层能抓到）。
+    "smoke_g7_5_bridge_exports.py",
+    # E4 门禁（2026-10-24）：viz Stage 16 采样点跨模式同语义。MC 侧原在
+    # basspsycho 之后采样、stereo 在之前——同一 "BassMono" 槽两种模式量的
+    # 不是同一链位置，切模式该柱跳变（实测 pre-fix MC 虚高 1.47dB）。判红
+    # 原理：采样点在 basspsycho 之前 ⇔ bass 开/关两态 stage16 读数逐位相等；
+    # 另附输出 RMS 非空转证明与 stereo 回归守卫。
+    "smoke_e4_stage16_crossmode.py",
+    "smoke_abi_consistency.py",
+    # P5 统一桥契约（2026-10-29）：清单门禁之外，查真相源 DLL 是否真导出
+    # 14 个 ab_*、ab_abi_version、capabilities 自报、ab_detect 与旧前缀同源，
+    # 以及 VM 运行态 ab_start→status(gated/idleMs)→ab_stop。
+    "smoke_bridge_unified_abi.py",
+    # B-1 调试串门禁：源码零 cout [DBG + Release DLL 无 [DBG（计划 D1 §3.3）
+    "smoke_release_strings.py",
+    "smoke_apo_engine_binary.py",
+    "smoke_apo_engine.py",
+    "smoke_apo_plan.py",
+    "smoke_apo_doctor.py",
+    # M1 平台隔离门禁（2026-10-29）：引擎可移植核心零 OS 头/Win32 符号；
+    # 端口头纯声明 + Windows 实现存在 + 扫描器反向自检。
+    "smoke_platform_isolation.py",
+    # 进度小窗隔离纪律（2026-11-24）：UI 子进程永不带崩宿主脚本。
+    "smoke_progress_ui.py",
+    # M4 Dart 平台隔离门禁（2026-10-29）：lib/ 业务文件零 Platform.is；
+    # PlatformProfile 成员齐全；AudioOut 端口/工厂/WASAPI 实现归位。
+    "smoke_dart_platform_quarantine.py",
+    # r44 S4 测试页三段化结构门禁（2026-11-17）：WaveSource 取代
+    # ToneSource、isolate 传输三命令、setSource 跨源保留路径、
+    # 测试页三卡与旧芯片退役，纯源码扫描。
+    "smoke_dart_test_wave.py",
+    # 2026-11-24 审查 F-1 补登记：以下 8 条自 r47/r49 登记日起只在
+    # PLATFORM_ANY 分类里、从未进执行清单（静默假绿），本轮补入；
+    # 防复发自检见 smoke_runner_registry.py。
+    "smoke_runner_registry.py",
+    # Task 12：证书身份与 SSH 主机密钥必须失败关闭；无网络/信任库副作用。
+    "smoke_remote_security.py",
+    # 本地工具维护：旧快照清理、分块哈希、PS1 解析与应急脚本守卫。
+    "smoke_remote_tooling.py",
+    # Task 13：停止监听后在途回调失效，退出释放可视化资源。
+    "smoke_viz_lifecycle.py",
+    "smoke_dart_chcap_authority.py",
+    "smoke_apo_engch_truncate.py",
+    "smoke_dart_r46_display_list.py",
+    "smoke_r47_vb_channel_discipline.py",
+    "smoke_r47_vaio_selfheal.py",
+    "smoke_r47_input_metering.py",
+    "smoke_r49_mc_stage_meters.py",
+    "smoke_r49_vb_testfile_channels.py",
+    # S2 Linux 源表门禁（2026-11-01，ADR-012 §4.3）：Linux 编译闭包不含
+    # jamesdsp.c / Win32 源、gcc shim 与 stdint 前置注入在场、.map 同源。
+    # 2026-11-20 重校：闭包从 CMake 派生（插件子系统 2026-11-02 立项后
+    # 默认 ON），真实源表 + 可达本地头的守卫感知 Win32 扫描。
+    "smoke_linux_source_table.py",
+    # Batch 1 B1-T2（2026-12-03）：Android CMake 编译闭包与 16KB/符号契约门禁。
+    "smoke_android_source_table.py",
+    # 补登（2026-12-04，review finding-5）：捕获独占/Shizuku、资源包、
+    # SAF/前台服务组合根三条 Android 契约门禁，纯源码/资源扫描。
+    "smoke_android_capture.py",
+    "smoke_android_resource_pack.py",
+    "smoke_android_runtime_base.py",
+    # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
+    # 平台注册的静态契约，防止打包套件回退成空头。
+    "smoke_android_installer_contract.py",
+    # 五域审查 P0（2026-12-05）：效果库 HAL 契约门禁（tag 路由 / 数据面
+    # 容量与分块 / 几何钉死），静态契约 + 主机夹具，不依赖 NDK/adb。
+    "smoke_android_hal_contract.py",
+    # 五域审查 P0（2026-12-05）：AuradspEngine 包装层主机行为夹具（真实
+    # 源码 + 真实引擎产物），几何钉死 / reset 重钉 / 重开不自锁。
+    "smoke_android_hal_engine_host.py",
+    # 五域审查 T5（2026-12-05）：AidlEffectBase 锁模型主机并发夹具（真实
+    # registrar 源码 + 垫片 AIDL/fmq），控制面不被数据面挡住 / RESET 与
+    # process 互斥 / close 不死锁；含反向对照与 Linux 上的 ThreadSanitizer。
+    "smoke_android_hal_lock_model.py",
+    # 五域审查 T9（2026-12-05）：Android JNI 泵几何钉死主机夹具（真实泵
+    # 源码 + 真实引擎产物），pending 不被激活 / 非 2 声道直通；含反向对照。
+    "smoke_android_jni_geometry.py",
+    # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 由 composeMode
+    # 产出且不落 Windows id、设置页按 OS 门控不出现 Windows 专有选项；
+    # Linux 插件能力现行边界（2026-11-02 立项后 D-7 隐藏已解除，改钉
+    # 「能力把关不硬编码平台」+「不导出自身 LV2/CLAP」）。纯源码扫描。
+    "smoke_audio_modes_linux.py",
+    "smoke_linux_plugin_ui.py",
+    # S1 Linux 引擎功能门禁（2026-11-01）：.so 信号链真实跑通（EQ tap
+    # 非零，与 verify_dll_copies 同口径）；产物经 engine_artifact 解析，
+    # 缺失时自 SKIP。Windows 上该产物不存在 → 自 SKIP 不误红。
+    "smoke_linux_engine_process.py",
+    # 测试补强轮（2026-11-01）：Linux 三门禁（PLATFORM_LINUX，非 Linux
+    # 主机由 runner 自动 SKIP）——.so 导出集 == .def 恒等、PulseAudio
+    # 输出通路契约、发布 bundle 布局；外加两条跨平台工具门禁：
+    # sync_artifacts 干跑语义、CI 工作流骨架。
+    "smoke_linux_engine_exports.py",
+    "smoke_linux_pulse_output.py",
+    "smoke_linux_bundle_layout.py",
+    # S5a：virtual 模式平台机制（null-sink + monitor 采集链路）。
+    "smoke_linux_virtual_sink.py",
+    # S5a 真机补强（2026-11-02）：driver 模式 snd-aloop 回环采集链路；
+    # 模块未加载或无回环设备时自 SKIP。
+    "smoke_linux_driver_loopback.py",
+    # 二期 A3（2026-11-02）：ALSA 专家模式——源码不变量 + libasound
+    # 对 null 设备的活体契约（协商/writei/readi/delay/缺设备错误面）。
+    "smoke_linux_alsa_backend.py",
+    # 二期插件阶段四（2026-11-02）：插件宿主——posix 平台层/App 接线
+    # 源码不变量 + 现场编译 CLAP 资产经 C ABI 全链活体断言。
+    "smoke_linux_plugin_host.py",
+    # Part I Q1（2026-11-10）：逐槽故障闩锁（加载闩锁/恢复闭环/
+    # 隔离宿主崩溃外墙）。
+    "smoke_plugin_fault_latch.py",
+    "smoke_projectm_bridge_runtime_linux.py",
+    "smoke_sync_artifacts_tool.py",
+    "smoke_ci_workflow.py",
+    # 子进程输出解码口径（2026-12-11）：文本模式 subprocess 必须显式
+    # 给 encoding=/errors=，否则中文 Windows 上按 GBK 解码 UTF-8 会抛
+    # UnicodeDecodeError 并把子进程输出丢掉（假红）。两平台可跑。
+    "smoke_subprocess_encoding.py",
+    # RT 状态纪律（2026-12-11，R-03 销项）：参数钩子不得直写 RT 线程每块
+    # 读改写的状态；autogain 复位走「控制线程发请求、RT 消费」。两平台可跑。
+    "smoke_rt_state_discipline.py",
+    # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
+    "smoke_xdg_paths.py",
+"smoke_ir_block_jitter.py",
+"smoke_eq_viz_tap.py",
+"smoke_mc_viz_taps.py",
+"smoke_pcm_tap.py",
+"smoke_projectm_bridge_runtime.py",
+"smoke_bassmono.py",
+"smoke_haas.py",
+"smoke_spatial.py",
+"smoke_spatial_binaural.py",
+"smoke_exciter.py",
+"smoke_exciter_even.py",
+"smoke_fx_gain.py",
 # 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
 # （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
 # 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
 "smoke_default_chain_flat.py",
-    "smoke_arbmag.py",
-    "smoke_arbmag_freqpoints.py",
-    "smoke_iir_shadow_contract.py",
-    "smoke_vb_replace_backfill.py",
-    "smoke_vb_geometry_convergence.py",
-    "smoke_vb_viz_merge_gate.py",
-    "smoke_vaio_retry_cancel.py",
-    "smoke_capture_auto_channels.py",
-    "smoke_dll_search_order.py",
-    "smoke_oversample_latency.py",
-    "smoke_psycho_mc.py",
-    "smoke_factory_presets.py",
-    "smoke_reverb_rate_consistency.py",
-    "smoke_comp_workblock_depth.py",
-    "smoke_mc_comp_gr.py",
-    "smoke_post_trim_scope.py",
-    "smoke_string_readback.py",
-    "smoke_gate_deesser.py",
-    "smoke_dyneq.py",
-    "smoke_mp3.py",
-        "smoke_vm_detect.py",
-        "smoke_vm_pump.py",
-        "smoke_vb_bridge_contract.py",
-        "smoke_vm_bridge.py",
-        # Z12 超预算自动保护门禁（2026-10-23）：注入观测值 → 收窄到热组 →
-        # 回落自动恢复；手动改掩码立即取消；关保护不进入。App 占槽时让路。
-        "smoke_vm_protect.py",
-        # Z17 组间并行处理门禁（2026-10-24）：串/并行双路位级对账 + 语义断言
-        # + 遥测相等 + 墙钟（8 组 × 250µs 假插件：并行 <60% 串行）。不依赖 VM 在线。
-        "smoke_vm_parallel.py",
-    "smoke_apo_inspect.py",
-    "smoke_apo_register.py",
-    "smoke_apo_selftest.py",
-    # ASIO 宿主（Phase 1）：枚举对账注册表 + 双驱动发声；无 ASIO 驱动时自动 SKIP
-    "smoke_asio_probe.py",
-    "smoke_asio_tone.py",
-    # ASIO 自研驱动（Driver 线 Phase 1）：COM In-Proc Server 握手 + 能力协商 + MMCSS 双缓冲泵
-    "smoke_asio_driver.py",
-    # Task 16：真实 remap ABI + channel_map 宿主夹具；引擎 DLL 依赖使其 Windows 专属。
-    "smoke_asio_driver_channel_map.py",
-    # ASIO 常驻桥（Phase 2）：VM 虚拟 ASIO 上 10s，bypass 开/关峰值差 +
-    # vizGrp/peak 断言 + slot 被占优雅让路（-3 语义同 05）
-    "smoke_asio_bridge.py",
-    # ASIO 多声道传输（B2c）：asio_start_ex(Nch) + 引擎 channels.count 对齐 +
-    # 6ch 文件注入/bypass + 驱动能力降级；无 in/out>=6 驱动时自动 SKIP
-    "smoke_asio_multichannel.py",
-    # ASIO 桥跨线程重开回归（r57 P0）：主线程 start/stop 后从新线程再启——
-    # IASIO 的 STA 套间约束；修复前二启必失败，无驱动/被占时自动让路
-    "smoke_asio_restart_threads.py",
-    # AuraVAIO 虚拟声卡桥（Mode 1）：探测端点与无驱动防御 / 有驱动回环断言
-    "smoke_vaio_bridge.py",
-    # AuraVAIO 声道模式协商契约（2026-11-05）：auto/manual 切换下有效档位
-    # 回读、非法值拒绝与 auto 下写 count 不改变有效档位。
-    "smoke_vaio_channel_mode.py",
-    "smoke_channel_map.py",
-    "smoke_crossfeed.py",
-    "smoke_basspsycho.py",
-    "smoke_filter.py",
-    "smoke_loudness.py",
-    "smoke_tube.py",
-    "smoke_stereo.py",
-    "smoke_shelf.py",
-    "smoke_input.py",
-    "smoke_bass.py",
-    "smoke_comp.py",
-    # E-01 门禁：comp 频点交叉/等值/全 20000Hz 时输出有限 + 参数回读不变；
-    # 子进程日志层断言 pchip 不再刷 "Abscissas..." 报警。
-    "smoke_comp_band_order.py",
-    # Z13 compander 控制线程/RT 竞争门禁（2026-10-23）：双 UI 线程高频拖
-    # comp.gain*/结构参数 + RT 连续 process。修复前实测访问违例（生产崩溃
-    # 同根：FFTCompanderInit 重置 count/指针表与 RT 消耗循环无互斥）。
-    "smoke_comp_race.py",
-    # Z14 DDC 控制线程/RT 竞争门禁（2026-10-23）：高频 ddc.enable +
-    # 交替 ddc.load 两份大 VDC + RT 连续 process。修复前 enable 落入
-    # DDCStringParser 解析瞬窗即误拒；修复后控制侧同锁零误拒。
-    "smoke_ddc_race.py",
-    # DDC 解析/文件门回归（2026-11-20 审查 V-02/V-03/V-04）：畸形 DDC
-    # （nan/inf、越节、个数不等、非 5 倍数）必须被拒；DDC 上限服从
-    # gate.maxFileMb；重采样跳节错位由内嵌 C 直测锁定（无编译器 SKIP）。
-    "smoke_ddc_parser_guard.py",
-    # B1 liveprog 影子 VM 编译门禁（2026-10-24）：RT 连续 process 逐块
-    # 计时 + UI 线程高频加载重脚本（~26ms 编译）/坏脚本/变增益脚本。
-    # 修复前（持 jdsp_lock 原地编译）RT 每窗口被挡 ~26ms、总产出仅 ~400
-    # 块、最大块 ~50ms；修复后产出 ~74k 块、最大块 <1ms、编译窗口内
-    # 每窗口 ~300 块，且停流连发加载经 eelInFlight==0 守卫全部成功。
-    "smoke_liveprog_race.py",
-    "smoke_limiter.py",
-    "smoke_lookahead_limiter.py",
-    # ADR-010 门禁（2026-10-31 D-1 裁定）：限幅器是链尾最后一道门——
-    # 总输出增益 / 逐声道 trim 必须排在限幅器之前。四条路径（立体声 / 矩阵 /
-    # 双耳 / 离散多声道）各跑「限幅开 → 峰值 ≤ 门限」与「限幅关 → 峰值显著
-    # 超门限」两组对照，后者是反向验证：post gain 若被挪到限幅器之后，
-    # 前者必红而后者仍绿 → 门禁非空转。此前该不变量只写在注释里，无人执行。
-    "smoke_limiter_final_gate.py",
-    # P-047 逐声道卷积池 / 主卷积 / 拓扑重置的并发门禁（L-01 / L-02 / L-03）：
-    # 控制线程高频改 EQ/arbmag 曲线与开关（触发池重载）+ 切 channels.mode/
-    # count/spatial（触发 reset_channel_state），RT 线程连续 process。
-    # 修复前为单池实现：控制线程 LoadImpulseResponse 释放池内卷积器内存与 RT
-    # 的 Process 竞争 ⇒ UAF（访问违例 / 输出被野指针污染）。
-    "smoke_pool_race.py",
-    "smoke_dynamic_gr_and_gate.py",
-    "smoke_multichannel_discrete.py",
-    # B 轮补充：全参数扫描（159 有界参数 roundtrip/clamp/NaN/默认回读）+ 多声道掩码
-    # （8 按声道效果器 mask=0 不变式 + arbmag/comp/eq 立体声实现语义登记）
-    "smoke_effects_allparams.py",
-    # 调试体系门禁（2026-11-01）：禁止业务代码直接 print/debugPrint；
-    # DebugTrace/HUD/命令行启动器必须存在。平台分类在 PLATFORM_ANY
-    # （2026-11-08 自 WINDOWS 集移入，理由同 D4-b）。
-    "smoke_debug_policy.py",
-    "smoke_oversample_aliasing.py",
-    "smoke_reverb.py",
-    # WP0 脚手架（多声道重构与混响边界 2026-10-25）：新参数默认/往返/越界拒绝、
-    # reverb.engine 只读与路径映射、stereo 逐位不变。后续 WP 的 smoke 骨架
-    # 一并登记（当前打印 SKIP 退出 0，实现后转真断言）。
-    "smoke_wp0_scaffold.py",
-    "smoke_reverb_boundary.py",
-    "smoke_mc_reverb.py",
-    "smoke_reverb_native_params.py",
-    "smoke_spatial_fdn_removed.py",
-    "smoke_mc_comp_persch.py",
-    "smoke_mc_comp_rate.py",
-    "smoke_mc_comp_binaural_rate.py",
-    "smoke_bass_mode_resend.py",
-    "smoke_apo_mode_retry.py",
-    "smoke_apo_loadengine_clear.py",
-    "smoke_dis3_throttle.py",
-    "smoke_ins4_package_signature_gate.py",
-    "smoke_ins1_resume_fail_closed.py",
-    "smoke_lsp4_resource_fail_closed.py",
-    "smoke_lsp3_plugin_standalone.py",
-    "smoke_lsp125_plugin_licenses.py",
-    "smoke_lsp68_plugin_platform.py",
-    "smoke_asio_stop_contract.py",
-    "smoke_freeverb_width_contract.py",
-    "smoke_freeverb_width_widen.py",
-    "smoke_mc_chain_consistency.py",
-    "smoke_mc_eq_persch.py",
-    "smoke_bassmono_pairs.py",
-    "smoke_postgain_persch.py",
-    "smoke_channel_switch_reset.py",
-    # X-6 修复（2026-10-26）：dyneq/exciter no-LFE 默认掩码随 channels.count
-    # 按布局平移（4ch 0x0F / 6ch 0x37）+ 自定义掩码保留 + 4ch BR 音频级断言。
-    "smoke_channel_mask_default_follow.py",
-    "smoke_spatial_style_custom.py",
-    "smoke_eq_freq_clamp.py",
-    "smoke_vb_8x8_budget.py",
-    # P2/P3 静音门控（2026-10-29）：引擎 gated 快路径（hold 2s + 残量
-    # -120dB 双条件、同块退出、viz 照常发射、开效果器后 gated 耗时
-    # <25%）+ 桥层状态机单测（silence_gate_test.exe，三桥共用头）。
-    "smoke_silence_gate.py",
-    "smoke_graph_order.py",
-    "smoke_ddc.py",
-        "test_editor_topology.py",
-        "probe_component.py",
-        "test_cross_system_verify.py",
-        # C2：扫描基准（无插件环境自动 SKIP，故可值守）
-        "bench_scan_c2.py",
-        # C3：异步挂载/卸载（无插件环境自动 SKIP，故可值守）
-        "bench_load_async_c3.py",
-        # C4：编辑器容器与子窗口尺寸一致 + 拉伸跟随（无插件环境自动 SKIP）
-        "test_editor_size_c4.py",
-        # 2026-12-07 登记补齐：以下文件已在 PLATFORM_ANY 且两平台可跑，
-        # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
-        # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
-        "smoke_dist_manifest_recursive.py",
-        "smoke_dist_manifest_archive.py",
-        "smoke_android_deploy_hygiene.py",
-        "smoke_plugin_bitness_truth.py",
-        "smoke_plugin_platform_truth.py",
-        "smoke_ui_trace_contract.py",
-        "smoke_plugin_probe_api.py",
-    ]
+"smoke_arbmag.py",
+"smoke_arbmag_freqpoints.py",
+"smoke_iir_shadow_contract.py",
+"smoke_shadow_publish_contract.py",
+"smoke_vb_replace_backfill.py",
+"smoke_vb_geometry_convergence.py",
+"smoke_vb_viz_merge_gate.py",
+"smoke_vaio_retry_cancel.py",
+"smoke_capture_auto_channels.py",
+"smoke_dll_search_order.py",
+"smoke_oversample_latency.py",
+"smoke_psycho_mc.py",
+"smoke_factory_presets.py",
+"smoke_reverb_rate_consistency.py",
+"smoke_comp_workblock_depth.py",
+"smoke_mc_comp_gr.py",
+"smoke_post_trim_scope.py",
+"smoke_string_readback.py",
+"smoke_gate_deesser.py",
+"smoke_dyneq.py",
+"smoke_mp3.py",
+    "smoke_vm_detect.py",
+    "smoke_vm_pump.py",
+    "smoke_vb_bridge_contract.py",
+    "smoke_vm_bridge.py",
+    # Z12 超预算自动保护门禁（2026-10-23）：注入观测值 → 收窄到热组 →
+    # 回落自动恢复；手动改掩码立即取消；关保护不进入。App 占槽时让路。
+    "smoke_vm_protect.py",
+    # Z17 组间并行处理门禁（2026-10-24）：串/并行双路位级对账 + 语义断言
+    # + 遥测相等 + 墙钟（8 组 × 250µs 假插件：并行 <60% 串行）。不依赖 VM 在线。
+    "smoke_vm_parallel.py",
+"smoke_apo_inspect.py",
+"smoke_apo_register.py",
+"smoke_apo_selftest.py",
+# ASIO 宿主（Phase 1）：枚举对账注册表 + 双驱动发声；无 ASIO 驱动时自动 SKIP
+"smoke_asio_probe.py",
+"smoke_asio_tone.py",
+# ASIO 自研驱动（Driver 线 Phase 1）：COM In-Proc Server 握手 + 能力协商 + MMCSS 双缓冲泵
+"smoke_asio_driver.py",
+# Task 16：真实 remap ABI + channel_map 宿主夹具；引擎 DLL 依赖使其 Windows 专属。
+"smoke_asio_driver_channel_map.py",
+# ASIO 常驻桥（Phase 2）：VM 虚拟 ASIO 上 10s，bypass 开/关峰值差 +
+# vizGrp/peak 断言 + slot 被占优雅让路（-3 语义同 05）
+"smoke_asio_bridge.py",
+# ASIO 多声道传输（B2c）：asio_start_ex(Nch) + 引擎 channels.count 对齐 +
+# 6ch 文件注入/bypass + 驱动能力降级；无 in/out>=6 驱动时自动 SKIP
+"smoke_asio_multichannel.py",
+# ASIO 桥跨线程重开回归（r57 P0）：主线程 start/stop 后从新线程再启——
+# IASIO 的 STA 套间约束；修复前二启必失败，无驱动/被占时自动让路
+"smoke_asio_restart_threads.py",
+# AuraVAIO 虚拟声卡桥（Mode 1）：探测端点与无驱动防御 / 有驱动回环断言
+"smoke_vaio_bridge.py",
+# AuraVAIO 声道模式协商契约（2026-11-05）：auto/manual 切换下有效档位
+# 回读、非法值拒绝与 auto 下写 count 不改变有效档位。
+"smoke_vaio_channel_mode.py",
+"smoke_channel_map.py",
+"smoke_crossfeed.py",
+"smoke_basspsycho.py",
+"smoke_filter.py",
+"smoke_loudness.py",
+"smoke_tube.py",
+"smoke_stereo.py",
+"smoke_shelf.py",
+"smoke_input.py",
+"smoke_bass.py",
+"smoke_comp.py",
+# E-01 门禁：comp 频点交叉/等值/全 20000Hz 时输出有限 + 参数回读不变；
+# 子进程日志层断言 pchip 不再刷 "Abscissas..." 报警。
+"smoke_comp_band_order.py",
+# Z13 compander 控制线程/RT 竞争门禁（2026-10-23）：双 UI 线程高频拖
+# comp.gain*/结构参数 + RT 连续 process。修复前实测访问违例（生产崩溃
+# 同根：FFTCompanderInit 重置 count/指针表与 RT 消耗循环无互斥）。
+"smoke_comp_race.py",
+# Z14 DDC 控制线程/RT 竞争门禁（2026-10-23）：高频 ddc.enable +
+# 交替 ddc.load 两份大 VDC + RT 连续 process。修复前 enable 落入
+# DDCStringParser 解析瞬窗即误拒；修复后控制侧同锁零误拒。
+"smoke_ddc_race.py",
+# DDC 解析/文件门回归（2026-11-20 审查 V-02/V-03/V-04）：畸形 DDC
+# （nan/inf、越节、个数不等、非 5 倍数）必须被拒；DDC 上限服从
+# gate.maxFileMb；重采样跳节错位由内嵌 C 直测锁定（无编译器 SKIP）。
+"smoke_ddc_parser_guard.py",
+# B1 liveprog 影子 VM 编译门禁（2026-10-24）：RT 连续 process 逐块
+# 计时 + UI 线程高频加载重脚本（~26ms 编译）/坏脚本/变增益脚本。
+# 修复前（持 jdsp_lock 原地编译）RT 每窗口被挡 ~26ms、总产出仅 ~400
+# 块、最大块 ~50ms；修复后产出 ~74k 块、最大块 <1ms、编译窗口内
+# 每窗口 ~300 块，且停流连发加载经 eelInFlight==0 守卫全部成功。
+"smoke_liveprog_race.py",
+"smoke_limiter.py",
+"smoke_lookahead_limiter.py",
+# ADR-010 门禁（2026-10-31 D-1 裁定）：限幅器是链尾最后一道门——
+# 总输出增益 / 逐声道 trim 必须排在限幅器之前。四条路径（立体声 / 矩阵 /
+# 双耳 / 离散多声道）各跑「限幅开 → 峰值 ≤ 门限」与「限幅关 → 峰值显著
+# 超门限」两组对照，后者是反向验证：post gain 若被挪到限幅器之后，
+# 前者必红而后者仍绿 → 门禁非空转。此前该不变量只写在注释里，无人执行。
+"smoke_limiter_final_gate.py",
+# P-047 逐声道卷积池 / 主卷积 / 拓扑重置的并发门禁（L-01 / L-02 / L-03）：
+# 控制线程高频改 EQ/arbmag 曲线与开关（触发池重载）+ 切 channels.mode/
+# count/spatial（触发 reset_channel_state），RT 线程连续 process。
+# 修复前为单池实现：控制线程 LoadImpulseResponse 释放池内卷积器内存与 RT
+# 的 Process 竞争 ⇒ UAF（访问违例 / 输出被野指针污染）。
+"smoke_pool_race.py",
+"smoke_dynamic_gr_and_gate.py",
+"smoke_multichannel_discrete.py",
+# B 轮补充：全参数扫描（159 有界参数 roundtrip/clamp/NaN/默认回读）+ 多声道掩码
+# （8 按声道效果器 mask=0 不变式 + arbmag/comp/eq 立体声实现语义登记）
+"smoke_effects_allparams.py",
+# 调试体系门禁（2026-11-01）：禁止业务代码直接 print/debugPrint；
+# DebugTrace/HUD/命令行启动器必须存在。平台分类在 PLATFORM_ANY
+# （2026-11-08 自 WINDOWS 集移入，理由同 D4-b）。
+"smoke_debug_policy.py",
+"smoke_oversample_aliasing.py",
+"smoke_reverb.py",
+# WP0 脚手架（多声道重构与混响边界 2026-10-25）：新参数默认/往返/越界拒绝、
+# reverb.engine 只读与路径映射、stereo 逐位不变。后续 WP 的 smoke 骨架
+# 一并登记（当前打印 SKIP 退出 0，实现后转真断言）。
+"smoke_wp0_scaffold.py",
+"smoke_reverb_boundary.py",
+"smoke_mc_reverb.py",
+"smoke_reverb_native_params.py",
+"smoke_spatial_fdn_removed.py",
+"smoke_mc_comp_persch.py",
+"smoke_mc_comp_rate.py",
+"smoke_mc_comp_binaural_rate.py",
+"smoke_bass_mode_resend.py",
+"smoke_apo_mode_retry.py",
+"smoke_apo_loadengine_clear.py",
+"smoke_dis3_throttle.py",
+"smoke_ins4_package_signature_gate.py",
+"smoke_ins1_resume_fail_closed.py",
+"smoke_lsp4_resource_fail_closed.py",
+"smoke_lsp3_plugin_standalone.py",
+"smoke_lsp125_plugin_licenses.py",
+"smoke_lsp68_plugin_platform.py",
+"smoke_asio_stop_contract.py",
+"smoke_freeverb_width_contract.py",
+"smoke_freeverb_width_widen.py",
+"smoke_mc_chain_consistency.py",
+"smoke_mc_eq_persch.py",
+"smoke_bassmono_pairs.py",
+"smoke_postgain_persch.py",
+"smoke_channel_switch_reset.py",
+# X-6 修复（2026-10-26）：dyneq/exciter no-LFE 默认掩码随 channels.count
+# 按布局平移（4ch 0x0F / 6ch 0x37）+ 自定义掩码保留 + 4ch BR 音频级断言。
+"smoke_channel_mask_default_follow.py",
+"smoke_spatial_style_custom.py",
+"smoke_eq_freq_clamp.py",
+"smoke_vb_8x8_budget.py",
+# P2/P3 静音门控（2026-10-29）：引擎 gated 快路径（hold 2s + 残量
+# -120dB 双条件、同块退出、viz 照常发射、开效果器后 gated 耗时
+# <25%）+ 桥层状态机单测（silence_gate_test.exe，三桥共用头）。
+"smoke_silence_gate.py",
+"smoke_graph_order.py",
+"smoke_ddc.py",
+    "test_editor_topology.py",
+    "probe_component.py",
+    "test_cross_system_verify.py",
+    # C2：扫描基准（无插件环境自动 SKIP，故可值守）
+    "bench_scan_c2.py",
+    # C3：异步挂载/卸载（无插件环境自动 SKIP，故可值守）
+    "bench_load_async_c3.py",
+    # C4：编辑器容器与子窗口尺寸一致 + 拉伸跟随（无插件环境自动 SKIP）
+    "test_editor_size_c4.py",
+    # 2026-12-07 登记补齐：以下文件已在 PLATFORM_ANY 且两平台可跑，
+    # 但从未进入执行清单（与 r47/r49 同类静默假绿）。registry 门禁
+    # 要求磁盘、平台集、执行清单三者对齐，缺一即红。
+    "smoke_dist_manifest_recursive.py",
+    "smoke_dist_manifest_archive.py",
+    "smoke_android_deploy_hygiene.py",
+    "smoke_plugin_bitness_truth.py",
+    "smoke_plugin_platform_truth.py",
+    "smoke_ui_trace_contract.py",
+    "smoke_plugin_probe_api.py",
+    # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
+    "smoke_layout_contract.py",
+]
+
+
+def run_smoke_tests(only=None, timeout_s=None):
+    print("========================================")
+    print("  Running AuraDSP Engine Smoke Tests   ")
+    print("========================================")
+    # T3：只有筛选时才建局部副本——直接给 `smoke_files` 赋值会让它成为
+    # 局部名，然后 `sf for sf in smoke_files` 自我引用报 UnboundLocalError。
+    selected = smoke_files
     if only is not None:
-        smoke_files = [sf for sf in smoke_files if sf in only]
+        selected = [sf for sf in smoke_files if sf in only]
     all_pass = True
     passed = skipped = failed = 0
     skipped_files = []
-    ui = _progress_ui("AuraDSP Smoke Tests", total=len(smoke_files))
+    ui = _progress_ui("AuraDSP Smoke Tests", total=len(selected))
     cancelled_run = False
-    for sf in smoke_files:
+    for sf in selected:
         if ui and ui.cancelled():
             print("\n[CANCEL] 进度窗取消：跳过剩余 smoke")
             all_pass = False
@@ -990,10 +1294,14 @@ def run_smoke_tests(only=None):
             break
         path = os.path.join(SMOKE_DIR, sf)
         if not os.path.exists(path):
-            print(f"[WARN] File not found: {sf}")
+            # TST1-01：清单条目缺失（拼写错误/删除/重命名）必须判
+            # FAIL——此前只 WARN 并 continue，汇总仍可 ALL PASSED。
+            print(f"[FAIL] File not found: {sf}（执行清单条目缺失）")
+            failed += 1
+            all_pass = False
             if ui:
                 ui.advance()
-                ui.log(f"[WARN] {sf} not found")
+                ui.log(f"[FAIL] {sf} not found")
             continue
         req = required_platform(sf)
         if not platform_supported(req):
@@ -1007,14 +1315,26 @@ def run_smoke_tests(only=None):
         print(f"\n---> Running {sf}...")
         if ui:
             ui.step(sf)
-        res = subprocess.run([sys.executable, path], cwd=ROOT_DIR, check=False)
-        if res.returncode != 0:
-            print(f"[FAIL] {sf} returned code {res.returncode}")
+        # 墙钟敏感的用例需独占 CPU：全量跑时邻居负载会让它们偶发红，
+        # 单独跑却必过，最容易被误判成回归（见 EXCLUSIVE_SMOKES 注释）。
+        smoke_timeout = _resolve_timeout("AURADSP_SMOKE_TIMEOUT_S", 1800,
+                                         timeout_s)
+        if sf in EXCLUSIVE_SMOKES:
+            _log = (lambda m: (print(m), ui.log(m)) if ui else print(m))
+            with exclusive_resource(sf, log=_log):
+                rc, timed_out = _run_timed(
+                    [sys.executable, path], smoke_timeout)
+        else:
+            rc, timed_out = _run_timed(
+                [sys.executable, path], smoke_timeout)
+        if timed_out or rc != 0:
+            print(f"[FAIL] {sf} " + ("timeout" if timed_out
+                                     else f"returned code {rc}"))
             failed += 1
             all_pass = False
             if ui:
                 ui.advance()
-                ui.log(f"[FAIL] {sf} (rc={res.returncode})")
+                ui.log(f"[FAIL] {sf} (rc={rc})")
         else:
             print(f"[PASS] {sf}")
             passed += 1
@@ -1037,7 +1357,7 @@ def run_smoke_tests(only=None):
     return 0 if all_pass else 1
 
 
-def run_ui_tests(target=None):
+def run_ui_tests(target=None, timeout_s=None):
     print("========================================")
     print("  Running AuraDSP UI Automation Tests  ")
     print("========================================")
@@ -1057,6 +1377,9 @@ def run_ui_tests(target=None):
         targets = [target_path]
     else:
         targets = [
+            # TST1-05: ui_assert was unregistered; it asserts on committed
+            # screenshots and now exits nonzero on failure.
+            os.path.join(UI_DIR, "ui_assert.py"),
             os.path.join(UI_DIR, "ui_verify_slider_reset.py"),
             os.path.join(UI_DIR, "ui_verify_chain_meter.py"),
             os.path.join(UI_DIR, "ui_verify_effects_3d.py"),
@@ -1086,17 +1409,21 @@ def run_ui_tests(target=None):
             all_pass = False
             continue
         print(f"\n---> Running UI verification: {name} (Top-most & Activated)...")
-        res = subprocess.run([sys.executable, tp], cwd=ROOT_DIR, check=False)
-        if res.returncode != 0:
-            print(f"[FAIL] {name} failed with code {res.returncode}")
+        rc, timed_out = _run_timed(
+            [sys.executable, tp],
+            _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s))
+        if timed_out or rc != 0:
+            print(f"[FAIL] {name} " + ("timeout" if timed_out
+                                        else f"failed with code {rc}"))
             all_pass = False
         else:
             print(f"[PASS] {name}")
     return 0 if all_pass else 1
 
 
-def run_perf_regression(scenario="all", mode="sysapo", strict=False):
-    """Windows 性能回归：转发 tools/perf_regression.py（实现位于 tools/windows/）。
+def run_perf_regression(scenario="all", mode="sysapo", strict=False,
+                        timeout_s=None):
+    """Windows 性能回归：转发 tools/build/windows/perf_regression.py（实现位于 tools/build/windows/）。
 
     不属于 --smoke 常驻门禁：会移动鼠标、最小化窗口，必须有前台桌面会话。
     产物默认落在 <repo>/.tmp/perf-regression/<时间戳>/（已 gitignore）。
@@ -1125,8 +1452,12 @@ def run_perf_regression(scenario="all", mode="sysapo", strict=False):
     if strict:
         cmd.append("--strict")
     print(f"[perf] mode={mode} scenario={scenario} strict={strict}")
-    res = subprocess.run(cmd, cwd=ROOT_DIR, check=False)
-    return res.returncode
+    rc, timed_out = _run_timed(
+        cmd, _resolve_timeout("AURADSP_PERF_TIMEOUT_S", 3600, timeout_s))
+    if timed_out:
+        print("[FAIL] perf 回归超时，已杀进程树")
+        return 1
+    return rc
 
 
 def main():
@@ -1143,21 +1474,49 @@ def main():
                         help="Perf regression audio mode (default: sysapo)")
     parser.add_argument("--perf-strict", action="store_true",
                         help="Perf regression exits non-zero when thresholds are exceeded")
+    parser.add_argument("--timeout", type=float, default=None,
+                        help="单文件超时秒数（覆盖各类别默认与环境变量；"
+                             "<=0 关闭，仅人工调试）")
     parser.add_argument("--no-progress-ui", action="store_true",
                         help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
+    # T3（2026-12-12 test 整理）：多平台与定向执行
+    parser.add_argument("--list", action="store_true",
+                        help="列出 smoke 清单与平台归属后退出（不执行）")
+    parser.add_argument("--only", default=None, metavar="PATTERN",
+                        help="只跑名字包含 PATTERN 的 smoke（逗号分隔多个）")
+    parser.add_argument("--platform", default=None,
+                        choices=["windows", "linux", "macos", "other", "auto"],
+                        help="覆盖平台判定（auto=按本机）；可在 Windows 上"
+                             "预览 Linux 清单，或显式跑跨平台用例")
     args = parser.parse_args()
     if args.no_progress_ui:
         os.environ["AURADSP_NO_UI"] = "1"
 
+    # 平台覆盖必须先于任何 platform_supported() 调用生效
+    global CURRENT_PLATFORM
+    if args.platform and args.platform != "auto":
+        CURRENT_PLATFORM = args.platform
+
+    if args.list:
+        return list_smoke_tests()
+
     if args.perf:
-        return run_perf_regression(args.perf, args.perf_mode, args.perf_strict)
+        return run_perf_regression(args.perf, args.perf_mode, args.perf_strict,
+                                   timeout_s=args.timeout)
     if args.android:
-        return run_smoke_tests(only=ANDROID_SMOKES)
+        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout)
     if args.ui:
         target = None if args.ui == "all" else args.ui
-        return run_ui_tests(target)
+        return run_ui_tests(target, timeout_s=args.timeout)
     else:
-        return run_smoke_tests()
+        only = None
+        if args.only:
+            pats = [p.strip() for p in args.only.split(",") if p.strip()]
+            only = [f for f in smoke_files if any(p in f for p in pats)]
+            if not only:
+                print(f"[ERROR] --only {args.only!r} 没匹配到任何 smoke")
+                return 1
+        return run_smoke_tests(only=only, timeout_s=args.timeout)
 
 
 if __name__ == "__main__":

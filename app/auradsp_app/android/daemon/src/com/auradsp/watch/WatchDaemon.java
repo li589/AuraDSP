@@ -38,6 +38,18 @@ public final class WatchDaemon {
     private static final String PKG = "com.auradsp.app";
     private static final long WATCH_INTERVAL_MS = 2000L;
 
+    /* AND-21：客户端面有界。合法客户端是 App 的单 rootExecutor
+     * （一条命令一条连接），8 并发绰绰有余；行长上限覆盖 4 MiB
+     * 参数值的 base64（约 5.6M 字符）加 JSON 开销。 */
+    private static final int MAX_CLIENTS = 8;
+    private static final int MAX_LINE_CHARS = 8 * 1024 * 1024;
+    private static final int CLIENT_SO_TIMEOUT_MS = 15_000;
+    /* 协议版本（AND-22）：App 侧 ping 校验，不符则 stop 后重拉新 dex。
+     * 改命令/回包语义时递增，并同步 WatchDaemonClient.DAEMON_PROTO。 */
+    static final int PROTO_VERSION = 1;
+    private final java.util.concurrent.Semaphore clientSlots =
+        new java.util.concurrent.Semaphore(MAX_CLIENTS);
+
     private final EffectCore core = new EffectCore();
 
     private volatile Thread watcherThread = null;
@@ -71,11 +83,23 @@ public final class WatchDaemon {
         pkgWatch.start();
         while (!stopping) {
             LocalSocket client = server.accept();
+            if (!clientSlots.tryAcquire()) {
+                Log.w(TAG, "watch daemon: client limit reached, rejecting");
+                try {
+                    client.close();
+                } catch (Throwable ignored) {
+                }
+                continue;
+            }
             final LocalSocket c = client;
             Thread handler = new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    serve(c);
+                    try {
+                        serve(c);
+                    } finally {
+                        clientSlots.release();
+                    }
                 }
             }, "auradsp-watch-client");
             handler.setDaemon(true);
@@ -116,13 +140,29 @@ public final class WatchDaemon {
 
     /* ------------------------------------------------------------ 客户端 */
 
+    /** 有界读行：超限返回 null 并断开（AND-21 长行撑内存防护）。 */
+    private String readLineLimited(BufferedReader in) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        int ch;
+        while ((ch = in.read()) != -1) {
+            if (ch == '\n') return sb.toString();
+            sb.append((char) ch);
+            if (sb.length() > MAX_LINE_CHARS) {
+                Log.w(TAG, "watch daemon: command line too long, dropping client");
+                return null;
+            }
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
     private void serve(LocalSocket client) {
         try {
+            client.setSoTimeout(CLIENT_SO_TIMEOUT_MS);
             BufferedReader in = new BufferedReader(new InputStreamReader(
                 client.getInputStream(), Charset.forName("UTF-8")));
             OutputStream out = client.getOutputStream();
             String line;
-            while ((line = in.readLine()) != null) {
+            while ((line = readLineLimited(in)) != null) {
                 String reply;
                 try {
                     reply = dispatch(new JSONObject(line)).toString();
@@ -153,6 +193,7 @@ public final class WatchDaemon {
             case "ping":
                 reply.put("ok", true);
                 reply.put("pid", android.os.Process.myPid());
+                reply.put("proto", PROTO_VERSION);
                 break;
             case "start": {
                 if (!core.effectLibPresent()) {
@@ -222,8 +263,9 @@ public final class WatchDaemon {
         Set<Integer> uids = new LinkedHashSet<>();
         JSONArray arr = cmd.optJSONArray("uids");
         if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                uids.add(arr.optInt(i, -1));
+            for (int i = 0; i < arr.length() && uids.size() < 1024; i++) {
+                int uid = arr.optInt(i, -1);
+                if (uid >= 0) uids.add(uid);
             }
         }
         allowedUids = uids;

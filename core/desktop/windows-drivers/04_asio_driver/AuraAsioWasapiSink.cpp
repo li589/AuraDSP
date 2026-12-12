@@ -17,6 +17,14 @@ AuraAsioWasapiSink::~AuraAsioWasapiSink() {
 
 bool AuraAsioWasapiSink::Open() {
     if (m_open) return true;
+    // WIN-55：指定端点 Activate/Initialize 等任一步失败都回落
+    // 系统默认端点重试一次，不再永久无声。
+    if (OpenOnce(true)) return true;
+    Close();
+    return OpenOnce(false);
+}
+
+bool AuraAsioWasapiSink::OpenOnce(bool allowConfigured) {
 
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -36,7 +44,8 @@ bool AuraAsioWasapiSink::Open() {
         wchar_t idBuf[256] = {0};
         DWORD idBytes = sizeof(idBuf);
         m_usedConfiguredEndpoint = false;
-        if (RegGetValueW(HKEY_CURRENT_USER, ASIO_DRIVER_REG_KEY,
+        if (allowConfigured &&
+            RegGetValueW(HKEY_CURRENT_USER, ASIO_DRIVER_REG_KEY,
                          ASIO_DRIVER_REG_RENDER_ENDPOINT, RRF_RT_REG_SZ,
                          nullptr, idBuf, &idBytes) == ERROR_SUCCESS &&
             idBuf[0] != L'\0') {
@@ -93,6 +102,9 @@ bool AuraAsioWasapiSink::Open() {
     } else {
         m_isFloat = false;
     }
+    // WIN-93：Float64 等非 32 位浮点不得按 float32 写半缓冲；
+    // 降为整数路径按位深转换（24/32 分支），仍不支持则静音兜底。
+    if (m_isFloat && m_bitsPerSample != 32) m_isFloat = false;
     // 有效位深：extensible 格式以 ValidBits 为准（24-in-32 容器时
     // wBitsPerSample=32 而有效仅 24，转换须按 24 缩放后左移对齐）。
     m_validBitsPerSample = m_bitsPerSample;
@@ -178,8 +190,21 @@ void AuraAsioWasapiSink::Close() {
     m_fifoCount = 0;
 }
 
+// WIN-93 时钟漂移伺服：泵标称率与端点真实时钟差会让 FIFO 单调
+// 爬升至满（延迟爬升后周期丢新帧）。高水位时丢最旧帧回落到
+// 半满，延迟有界；生产偏慢时 FIFO 自然见底、WASAPI 欠载静音，
+// 不造假数据。泵线程单写，零分配。
+void AuraAsioWasapiSink::TrimFifoDrift() {
+    if (m_fifoCount > kFifoCapacity * 3 / 4) {
+        const size_t drop = m_fifoCount - kFifoCapacity / 2;
+        m_fifoRead = (m_fifoRead + drop) % kFifoCapacity;
+        m_fifoCount -= drop;
+    }
+}
+
 void AuraAsioWasapiSink::PushSamples(const float* inL, const float* inR, long count, double sourceSampleRate) {
     if (!m_open || count <= 0) return;
+    TrimFifoDrift();
 
     const int stride = m_fifoStride;
     // 写一帧：单声道端点取 (L+R)/2，其余端点前两声道直写、更宽时
@@ -227,6 +252,7 @@ void AuraAsioWasapiSink::PushSamples(const float* inL, const float* inR, long co
 void AuraAsioWasapiSink::PushSamplesInterleaved(const float* interleaved, int srcCh,
                                                long count, double sourceSampleRate) {
     if (!m_open || count <= 0 || !interleaved || srcCh <= 0) return;
+    TrimFifoDrift();
 
     const int stride = m_fifoStride;
     const int copyCh = (srcCh < stride) ? srcCh : stride;
@@ -309,12 +335,12 @@ void AuraAsioWasapiSink::DrainToWasapi() {
 
             if (outCh == 1) {
                 float v = src[0];
-                if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
+                if (!(v >= -1.0f)) v = v < -1.0f ? -1.0f : 0.0f; else if (v > 1.0f) v = 1.0f;
                 dst[i] = (int16_t)(v * 32767.0f);
             } else {
                 for (int c = 0; c < outCh; ++c) {
                     float v = (c < stride) ? src[c] : 0.0f;
-                    if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
+                    if (!(v >= -1.0f)) v = v < -1.0f ? -1.0f : 0.0f; else if (v > 1.0f) v = 1.0f;
                     dst[(size_t)i * outCh + c] = (int16_t)(v * 32767.0f);
                 }
             }
@@ -342,7 +368,7 @@ void AuraAsioWasapiSink::DrainToWasapi() {
 
             for (int c = 0; c < outCh; ++c) {
                 float v = (c < stride) ? src[c] : 0.0f;
-                if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
+                if (!(v >= -1.0f)) v = v < -1.0f ? -1.0f : 0.0f; else if (v > 1.0f) v = 1.0f;
                 // double 乘法：float 表示不了 2^31-1，满幅会溢出成
                 // 负满幅单点爆音。
                 int64_t s = (int64_t)((double)v * scale);
@@ -353,6 +379,20 @@ void AuraAsioWasapiSink::DrainToWasapi() {
                 for (int b = 0; b < containerBytes; ++b) {
                     dst[b] = (BYTE)((u >> (8 * b)) & 0xFF);
                 }
+            }
+        }
+    } else if (m_bitsPerSample == 8) {
+        // WIN-93：8 位无符号 PCM 真转换，不再落静音兜底。
+        for (UINT32 i = 0; i < framesToWrite; ++i) {
+            const float* src = &m_fifo[(size_t)m_fifoRead * (size_t)stride];
+            m_fifoRead = (m_fifoRead + 1) % kFifoCapacity;
+            m_fifoCount--;
+            for (int c = 0; c < outCh; ++c) {
+                float v = (c < stride) ? src[c] : 0.0f;
+                if (!(v >= -1.0f)) v = v < -1.0f ? -1.0f : 0.0f;
+                else if (v > 1.0f) v = 1.0f;
+                pData[(size_t)i * outCh + c] =
+                    (BYTE)(128 + (int)(v * 127.0f));
             }
         }
     } else {

@@ -99,6 +99,13 @@ public:
     // stop → disposeBuffers → ASIOExit → removeDriver；幂等，可反复调用。
     void close();
 
+    // WIN-03 quarantine：放弃本地句柄但不 teardown——不 stop、不 dispose、
+    // 不 Exit、不 removeDriver。用于 stop 排空超时、RT 仍可能卡在回调里的
+    // 场景：此时 close() 会释放 RT 即将访问的 scratch/buffers。放弃后对象
+    // 视为空（opened()=false），下次 open() 重建全新会话；旧驱动对象句柄
+    // 故意泄漏交给 RT 自然结束/进程退出回收。
+    void abandon();
+
     bool opened() const { return opened_; }
 
     // 能力查询（open 成功后）

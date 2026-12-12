@@ -6,7 +6,7 @@
 configure 到 build/projectm-bridge。桥 + projectM-4.dll 是发行
 必需件：任一步失败即 SystemExit，不存在降级路径。
 
-由 tools/windows/build_windows.ps1 以
+由 tools/build/windows/build_windows.ps1 以
 ``python installer/packkit/windows/projectm.py <staging 目录>``
 调用；也可单独运行做桥对的构建与落盘核验。
 """

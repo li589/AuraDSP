@@ -17,12 +17,22 @@ from .manifest import refresh_build_info
 from .resources import apply_resources
 
 
+# PM-NORM-1 发行必需件：桥 + 核心，缺一拒包（INS-30：直调 pack
+# 与复用 staging 的发布路径同样受门，不只编排 --build 时复验）。
+PROJECTM_PAIR = ("auradsp_projectm_bridge.dll", "projectM-4.dll")
+
+
 def check_staging(staging: Path) -> None:
     if not staging.is_dir():
         raise die(f"staging 目录不存在: {staging}"
                   "（先跑 build_windows.ps1 或 --build-staging）")
     if not (staging / "auradsp_app.exe").is_file():
         raise die(f"staging 缺 auradsp_app.exe: {staging}")
+    missing = [n for n in PROJECTM_PAIR if not (staging / n).is_file()]
+    if missing:
+        raise die(f"staging 缺 projectM 发行必需件 {', '.join(missing)}: "
+                  f"{staging}（PM-NORM-1 缺桥拒包；先跑 build_windows.ps1 "
+                  "或 packkit/windows/projectm.py 落盘桥对）")
 
 
 def prepare_staging_copy(args) -> tuple[tempfile.TemporaryDirectory, Path]:

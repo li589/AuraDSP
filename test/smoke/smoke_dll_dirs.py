@@ -67,17 +67,26 @@ print("=== [2] 源码不变式：不识别任何厂商名 / 无硬编码安装�
 def strip_comments(src):
     """去掉 // 与 /* */ 注释。注释里写历史厂商名是允许的（patched 留痕需要
     写清"原来特判谁"），代码里出现才是硬置入。"""
-    out = []
+    # 词法感知：字符串内的 // 不当注释（TST1-36）
+    out = list(src)
     i, n = 0, len(src)
     while i < n:
-        if src.startswith("//", i):
-            j = src.find("\n", i)
-            i = n if j < 0 else j
+        if src[i] in "\"'":
+            q = src[i]; i += 1
+            while i < n and src[i] != q:
+                i += 2 if src[i] == "\\" else 1
+            i += 1
+        elif src.startswith("//", i):
+            while i < n and src[i] != "\n":
+                out[i] = " "; i += 1
         elif src.startswith("/*", i):
-            j = src.find("*/", i + 2)
-            i = n if j < 0 else j + 2
+            end = src.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = end
         else:
-            out.append(src[i])
             i += 1
     return "".join(out)
 
@@ -91,14 +100,36 @@ check("不再有 6 条字面量目录表", "izDirs" not in strip_comments(txt), 
 
 # ---------------------------------------------------------------- [3] 成对回收
 print("=== [3] 源码不变式：卸载路径必须回收 cookie ===")
+def _func_body(src, marker):
+    code = strip_comments(src)
+    pos = code.find(marker)
+    if pos < 0:
+        return ""
+    i = code.find("{", pos)
+    if i < 0:
+        return ""
+    depth, start = 0, i
+    while i < len(code):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[start:i + 1]
+        i += 1
+    return ""
+
+
 for p in INSTANCES:
+    check("%s 存在" % os.path.basename(p), os.path.isfile(p), p)
     src = open(p, encoding="utf-8", errors="replace").read()
     name = os.path.basename(p)
-    check("%s 调用 releasePluginDllDirectories" % name, "releasePluginDllDirectories" in src)
-    i_setup = src.find("setupPluginDllDirectories")
-    i_rel = src.find("releasePluginDllDirectories")
-    check("%s setup/release 均在实例内（加载/卸载成对）" % name, i_setup > 0 and i_rel > 0,
-          "setup@%d release@%d" % (i_setup, i_rel))
+    # release 必须在 unload() 函数体内（全文件子串可被注释/无关代码满足）
+    unload_body = _func_body(src, "void unload()")
+    check("%s unload() 调用 releasePluginDllDirectories" % name,
+          "releasePluginDllDirectories(m_meta.path)" in unload_body)
+    check("%s setup 在实例内" % name,
+          "setupPluginDllDirectories(" in strip_comments(src))
 
 if FAIL:
     print("DLLDIRS FAILURES:", FAIL)

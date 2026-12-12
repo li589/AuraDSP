@@ -85,26 +85,36 @@ def elf_load_alignments(data: bytes) -> list[int]:
         phoff = struct.unpack_from(endian + "Q", data, 0x20)[0]
         phentsize = struct.unpack_from(endian + "H", data, 0x36)[0]
         phnum = struct.unpack_from(endian + "H", data, 0x38)[0]
-        align_offset, align_fmt = 48, "Q"
+        align_offset, align_fmt, min_phentsize = 48, "Q", 56
     elif ei_class == 1:
         if len(data) < 52:
             raise ValueError("ELF32 头截断")
         phoff = struct.unpack_from(endian + "I", data, 0x1C)[0]
         phentsize = struct.unpack_from(endian + "H", data, 0x2A)[0]
         phnum = struct.unpack_from(endian + "H", data, 0x2C)[0]
-        align_offset, align_fmt = 28, "I"
+        align_offset, align_fmt, min_phentsize = 28, "I", 32
     else:
         raise ValueError("未知 ELF class")
 
+    # INS-75：phentsize 小于 phdr 结构时 p_align 读取必然越界/读垃圾，
+    # 先按结构下限拒绝；其余畸形偏移的 struct.error 一律转 ValueError，
+    # 让调用方报 problem 而非 traceback。
+    if phnum and phentsize < min_phentsize:
+        raise ValueError(
+            f"ELF phentsize={phentsize} 小于 program header 结构"
+            f"（{min_phentsize}）")
     aligns: list[int] = []
-    for i in range(phnum):
-        off = phoff + i * phentsize
-        if off + phentsize > len(data):
-            raise ValueError("ELF program header 截断")
-        p_type = struct.unpack_from(endian + "I", data, off)[0]
-        if p_type == 1:  # PT_LOAD
-            aligns.append(struct.unpack_from(
-                endian + align_fmt, data, off + align_offset)[0])
+    try:
+        for i in range(phnum):
+            off = phoff + i * phentsize
+            if off + phentsize > len(data):
+                raise ValueError("ELF program header 截断")
+            p_type = struct.unpack_from(endian + "I", data, off)[0]
+            if p_type == 1:  # PT_LOAD
+                aligns.append(struct.unpack_from(
+                    endian + align_fmt, data, off + align_offset)[0])
+    except struct.error as exc:
+        raise ValueError(f"ELF program header 畸形（{exc}）") from exc
     if not aligns:
         raise ValueError("ELF 没有 PT_LOAD 段")
     return aligns
@@ -113,7 +123,7 @@ def elf_load_alignments(data: bytes) -> list[int]:
 def _check_elf_entry(z: zipfile.ZipFile, entry: str, problems: list[str]) -> None:
     try:
         aligns = elf_load_alignments(z.read(entry))
-    except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+    except (ValueError, KeyError, zipfile.BadZipFile, struct.error) as exc:
         problems.append(f"{entry}: ELF 解析失败（{exc}）")
         return
     if min(aligns) < MIN_PAGE_ALIGN:
@@ -179,10 +189,22 @@ def check_aab(path: Path, expected_abis: tuple[str, ...]) -> list[str]:
             problems.append(f"{path.name}: 缺少 base/manifest/AndroidManifest.xml")
         actual = _actual_abis(entries, "base/lib/")
         missing = set(expected_abis) - actual
+        extra = actual - set(expected_abis)
         if missing:
             problems.append(f"{path.name}: 缺少 ABI {', '.join(sorted(missing))}")
+        # INS-76 集成订正：AGP 对 app bundle 不应用 abiFilters，
+        # 依赖 AAR 的 x86_64 .so 恒被打进 base（CI 实证），拒绝即
+        # 恒红。发行 ABI 仍须齐全且必需库齐备；多余 ABI 的每个
+        # .so 逐个做 ELF/16KB 对齐校验（不要求必需库齐备），
+        # 未经校验的 .so 不放行的意图不变。是否在 gradle 侧
+        # packaging excludes 掉 x86_64 待 user 裁定（模拟器取舍）。
         for abi in expected_abis:
             _check_libs(z, "base/lib/", abi, problems)
+        for abi in sorted(extra):
+            for entry in entries:
+                if entry.startswith(f"base/lib/{abi}/") \
+                        and entry.endswith(".so"):
+                    _check_elf_entry(z, entry, problems)
     return problems
 
 
@@ -212,17 +234,29 @@ def check_ksu_zip(path: Path, expected_version: str,
             prop_text = z.read("module.prop").decode("utf-8", errors="replace")
         except KeyError:
             prop_text = ""
-        version = ""
-        code = ""
+        # INS-71：缺键/空值/重复键即 problem（与 read_module_prop 对
+        # 源 prop 的守卫同口径），不得因 falsy 跳过版本比对放行。
+        seen: dict[str, list[str]] = {"version": [], "versionCode": []}
         for line in prop_text.splitlines():
-            if line.startswith("version="):
-                version = line.split("=", 1)[1].strip()
-            elif line.startswith("versionCode="):
-                code = line.split("=", 1)[1].strip()
-        if version and version != expected_version:
-            problems.append(f"{path.name}: module.prop version={version} != {expected_version}")
-        if code and code != expected_code:
-            problems.append(f"{path.name}: module.prop versionCode={code} != {expected_code}")
+            stripped = line.strip()
+            for key in seen:
+                if stripped.startswith(f"{key}="):
+                    seen[key].append(stripped.split("=", 1)[1].strip())
+        for key, expected in (("version", expected_version),
+                              ("versionCode", expected_code)):
+            values = seen[key]
+            if not values:
+                problems.append(f"{path.name}: module.prop 缺少 {key}")
+            elif len(values) > 1:
+                problems.append(
+                    f"{path.name}: module.prop {key} 重复定义"
+                    f"（{len(values)} 次）")
+            elif not values[0]:
+                problems.append(f"{path.name}: module.prop {key} 为空")
+            elif values[0] != expected:
+                problems.append(
+                    f"{path.name}: module.prop {key}={values[0]}"
+                    f" != {expected}")
     return problems
 
 
@@ -268,14 +302,25 @@ def validate_sources(sources: dict[str, Path], prop: dict[str, str]) -> list[str
 
 def validate_files(files: list[Path], names: AndroidArtifactNames,
                    prop: dict[str, str]) -> list[str]:
-    """按交付名反查模式并校验（release.py 的 post_check 用）。"""
+    """按交付名反查模式并校验（release.py 的 post_check 用）。
+
+    INS-67：空集/未知交付名/同模式重复一律报 problem——文件集本身
+    错了（缺件、改名漂移）时 post_check 不得假绿。模式子集合法
+    （如 ksu=skip/auto 缺席），故不要求五模式齐备。
+    """
     by_name = {names.build(mode): mode for mode in
                ("arm64-v8a", "armeabi-v7a", "universal", "aab", "ksu")}
     sources: dict[str, Path] = {}
     problems: list[str] = []
+    if not files:
+        problems.append("交付文件集为空（无任何 Android 产物可校验）")
     for p in files:
         mode = by_name.get(p.name)
         if mode is None:
+            problems.append(f"未知交付文件名: {p.name}（不在期望产物名内）")
+            continue
+        if mode in sources:
+            problems.append(f"交付文件重复: {p.name}（模式 {mode} 出现多次）")
             continue
         sources[mode] = p
     problems += validate_sources(sources, prop)

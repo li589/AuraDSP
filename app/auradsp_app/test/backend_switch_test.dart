@@ -13,18 +13,14 @@
 //       停旧成功 → 不得回滚。
 //   [B] 源码不变式：三处切换点走 runHandover（不再有裸 catch 包 stop）、
 //       WasapiOut.start/stop 检查 HRESULT、恢复 WASAPI 失败要上报。
-import 'dart:io';
-
 import 'package:auradsp_app/engine/backend_switch.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _read(String relPath) {
-  for (final base in const ['', '../', '../../']) {
-    final f = File('$base$relPath');
-    if (f.existsSync()) return f.readAsStringSync();
-  }
-  throw StateError('找不到 $relPath（cwd=${Directory.current.path}）');
-}
+import '_source_guard.dart';
+
+/// 源码不变式读取：锚定包根 + 剥注释（TST2-16）。注释/死代码里的
+/// 字样不再能满足断言，cwd 不同也不会读到错误副本。
+String _read(String relPath) => readRepoSource(relPath);
 
 void main() {
   group('Part A runHandover 失败语义', () {
@@ -111,15 +107,17 @@ void main() {
       final isolate = _read('lib/engine/audio_isolate.dart');
       final retryAt = isolate.indexOf('vaiomode: retrying start');
       expect(retryAt, greaterThan(0));
+      // 重试调用必须紧跟日志（同一语句块），不是文件别处的同名字样。
       final call = isolate.substring(retryAt, retryAt + 500);
       expect(call, contains('startVaioBridge('));
       expect(call, contains('automaticRetry: true'));
-      // 推迟发生在 runHandover/haltOld 之前，且不是跳过停旧直接 start。
-      final start = isolate.indexOf('void startVaioBridge({');
-      final handover = isolate.indexOf('final handover = runHandover(', start);
-      final defer = isolate.indexOf('shouldDeferVaioAutoRetry(', start);
-      expect(defer, greaterThan(start));
-      expect(defer, lessThan(handover));
+      // 推迟判定在 startVaioBridge 函数体内、且在 runHandover 之前。
+      final body = extractBodyAfter(isolate, 'void startVaioBridge({');
+      final defer = body.indexOf('shouldDeferVaioAutoRetry(');
+      final handover = body.indexOf('final handover = runHandover(');
+      expect(defer, greaterThanOrEqualTo(0));
+      expect(handover, greaterThan(defer),
+          reason: '推迟必须发生在停旧之前');
     });
   });
 
@@ -129,60 +127,51 @@ void main() {
     final switchSrc = _read('lib/engine/backend_switch.dart');
 
     test('runHandover 实现含「停旧→回滚」两条路径', () {
-      expect(switchSrc, contains('HandoverResult.ok()'));
-      expect(switchSrc, contains('rollbackNew()'));
-      expect(switchSrc, contains('rollback-new failed'));
+      final body = extractBodyAfter(switchSrc, 'HandoverResult runHandover({');
+      expect(body, contains('haltOld()'));
+      expect(body, contains('HandoverResult.ok()'));
+      expect(body, contains('rollbackNew()'));
+      expect(body, contains('rollback-new failed'));
+      // 顺序：先停旧，失败才回滚。
+      expect(body.indexOf('haltOld()'),
+          lessThan(body.indexOf('rollbackNew()')));
     });
 
-    test('三处切换点都走 runHandover（VB / ASIO / VAIO）', () {
-      // 每个切换点后面紧跟 manager.switchTo 的唯一记账，用 it 定位段落再查
-      // runHandover（isolate 不再维护 vbActive/asioActive/vaioActive 副本）。
-      for (final marker in const [
-        "bridgeManager.switchTo('vm', vb!);",
-        "bridgeManager.switchTo('asio', ab!);",
-        "bridgeManager.switchTo('vaio', vaio!);",
-      ]) {
-        final at = isolate.indexOf(marker);
-        expect(at, greaterThan(0), reason: '找不到 $marker');
-        // 该切换点前面 2400 字符内必须有 runHandover（= 交接已成显式步骤）。
-        // R19 把交接提到 start 之前后，runHandover 与 switchTo 之间多了
-        // 「起新桥 + 起不来恢复旧输出」整段，窗口由 1200 放宽到 2400（实测
-        // VAIO 段需 1453 字符）。顺序本身由下面「先停旧再起新桥」一条锁定，
-        // 字符窗口只保证交接没有被挪到很远的地方。
-        final head = isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
-        expect(
-          head,
-          contains('runHandover('),
-          reason: '$marker 之前没有 runHandover —— 切换又变回裸 stop',
-        );
-        expect(
-          head,
-          contains('if (!handover.ok)'),
-          reason: '$marker 之前没有失败分支 —— 停不下来照样起新后端（双声）',
-        );
+    // 三处切换的真实函数体（剥注释后提取）：断言限定在函数体内，
+    // 注释/死代码/别处同名字样不能冒充（TST2-16）。
+    final startBodies = <String, String>{
+      'void startVbBridge()': 'vb!.start(',
+      'void startAsioBridge({': 'ab!.start(',
+      'void startVaioBridge({': 'vaio!.start(',
+    };
+
+    test('三处切换点都走 runHandover 且失败分支在位（VB / ASIO / VAIO）', () {
+      for (final fn in startBodies.keys) {
+        final body = extractBodyAfter(isolate, fn);
+        expect(body, contains('final handover = runHandover('),
+            reason: '$fn 内没有 runHandover —— 切换又变回裸 stop');
+        expect(body, contains('if (!handover.ok)'),
+            reason: '$fn 内没有失败分支 —— 停不下来照样起新后端（双声）');
+        expect(body, contains('bridgeManager.switchTo('),
+            reason: '$fn 内没有 switchTo 记账');
       }
     });
 
     test('三处切换点必须先停旧、再起新桥（R19）', () {
-      // R19：旧实现是 start → replay → 停旧，start 到 haltOld 之间两路真实
-      // 同开。现在 runHandover 必须出现在对应 start 之前。
-      for (final pair in const [
-        ('vb!.start(', "bridgeManager.switchTo('vm', vb!);"),
-        ('ab!.start(', "bridgeManager.switchTo('asio', ab!);"),
-        ('vaio!.start(', "bridgeManager.switchTo('vaio', vaio!);"),
-      ]) {
-        final at = isolate.indexOf(pair.$2);
-        expect(at, greaterThan(0), reason: '找不到 ${pair.$2}');
-        final head = isolate.substring(at - 2400 < 0 ? 0 : at - 2400, at);
-        final ho = head.lastIndexOf('runHandover(');
-        final st = head.indexOf(pair.$1);
-        expect(ho, greaterThan(-1), reason: '${pair.$2} 之前没有 runHandover');
-        expect(st, greaterThan(-1), reason: '${pair.$2} 之前找不到 ${pair.$1}');
-        expect(
-          ho,
-          lessThan(st),
-          reason: 'R19 回归：${pair.$1} 出现在 runHandover 之前——又变回先起新桥',
-        );
+      // 旧实现是 start → replay → 停旧，start 到 haltOld 之间两路真实
+      // 同开。函数体内顺序：runHandover < 失败分支 < 桥 start < switchTo。
+      for (final entry in startBodies.entries) {
+        final body = extractBodyAfter(isolate, entry.key);
+        final ho = body.indexOf('runHandover(');
+        final failBranch = body.indexOf('if (!handover.ok)');
+        final st = body.indexOf(entry.value);
+        final sw = body.indexOf('bridgeManager.switchTo(');
+        expect(ho, greaterThanOrEqualTo(0), reason: '${entry.key} 无交接');
+        expect(st, greaterThan(failBranch),
+            reason: 'R19 回归：${entry.value} 在失败分支之前就起桥');
+        expect(failBranch, greaterThan(ho));
+        expect(sw, greaterThan(st),
+            reason: '${entry.key} switchTo 记账应在桥 start 之后');
       }
     });
 
@@ -194,37 +183,45 @@ void main() {
     });
 
     test('WasapiOut.stop 检查 HRESULT 且失败时保持 started', () {
-      expect(
-        device,
-        contains("_hr('Stop', hr)"),
-        reason: 'Stop 的 HRESULT 被丢弃 → 停不下来也当已停',
-      );
-      expect(device, contains('started = false;'));
-      // AUDCLNT_E_DEVICE_INVALIDATED 白名单：端点已消失，不可能再出声
-      expect(device, contains('_kAudclntEDeviceInvalidated = 0x88890004'));
-      final body = device.substring(device.indexOf('void stop()'));
-      final stopBody = body.substring(0, body.indexOf('\n  }'));
+      final stopBody = extractBodyAfter(device, 'void stop()');
+      expect(stopBody, contains("_hr('Stop', hr)"),
+          reason: 'Stop 的 HRESULT 被丢弃 → 停不下来也当已停');
+      expect(stopBody, contains('_kAudclntEDeviceInvalidated'),
+          reason: '端点已消失白名单必须在 stop 体内参与判定');
       expect(
         stopBody.indexOf("_hr('Stop'"),
         lessThan(stopBody.indexOf('started = false;')),
         reason: '必须先检查再清 started（顺序反了等于没检查）',
       );
+      expect(device, contains('_kAudclntEDeviceInvalidated = 0x88890004'));
     });
 
-    test('WasapiOut.start 检查 HRESULT', () {
-      final i = device.indexOf('void start()');
-      expect(i, greaterThan(0));
-      final startBody = device.substring(i, i + 160);
+    test('WasapiOut.start 检查 HRESULT 且在置 started 之前', () {
+      final startBody = extractBodyAfter(device, 'void start()');
       expect(startBody, contains("_hr('Start'"));
+      expect(startBody.indexOf("_hr('Start'"),
+          lessThan(startBody.indexOf('started = true;')));
     });
 
     test('恢复 WASAPI 失败必须上报（不能静默失声）', () {
       expect(isolate, contains('String? resumeWasapi('));
-      final n = 'wasapi-resume-failed'.allMatches(isolate).length;
-      // R19 起共六条恢复路径：三条 stop*Bridge，加三条 start*Bridge 起新桥
-      // 失败后把旧输出拉回来（先停旧再起新的必然结果），每条都要上报。
-      expect(n, 6, reason: '三条 stop*Bridge + 三条 start 失败各要一处上报，实际 $n');
-      // 三条 stop*Bridge 都不该再有裸 catch 包 start
+      // 六条恢复路径逐函数体核：三条 stop*Bridge + 三条 start*Bridge
+      // 起新桥失败后把旧输出拉回来，每条恰一处上报（全文件计数
+      // 会被别处字样凑数，TST2-16）。
+      for (final fn in const [
+        'void stopVbBridge()',
+        'void stopAsioBridge()',
+        'void stopVaioBridge()',
+        'void startVbBridge()',
+        'void startAsioBridge({',
+        'void startVaioBridge({',
+      ]) {
+        final body = extractBodyAfter(isolate, fn);
+        expect('wasapi-resume-failed'.allMatches(body).length, 1,
+            reason: '$fn 内恢复失败上报应恰一处');
+        expect(body, contains('resumeWasapi('),
+            reason: '$fn 内应真的调用 resumeWasapi');
+      }
       final silent = RegExp(
         r'try\s*\{\s*wasapi\?\.start\(\);\s*\}\s*catch\s*\(_\)\s*\{\s*\}',
       );

@@ -59,19 +59,19 @@ def build(bundle: Path, version: str, out_dir: Path) -> Path:
         log(f"权限规范化: {perms.describe(stats)}")
         perms.make_executable(launcher)
 
-        out_dir.mkdir(parents=True, exist_ok=True)
         tar_path = out_dir / f"AuraDSP-Linux-x64-v{version}.tar.gz"
 
-        cmd = ["tar", "-czf", str(tar_path)]
-        if _tar_supports_sort():
-            cmd.append("--sort=name")
-        else:
-            warn("tar 不支持 --sort=name，条目顺序随目录序（不影响可用性）")
-        cmd += ["-C", str(work), TOP_DIR]
+        with perms.atomic_output(tar_path) as tmp_tar:
+            cmd = ["tar", "-czf", str(tmp_tar)]
+            if _tar_supports_sort():
+                cmd.append("--sort=name")
+            else:
+                warn("tar 不支持 --sort=name，条目顺序随目录序（不影响可用性）")
+            cmd += ["-C", str(work), TOP_DIR]
 
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            raise die(f"tar 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0:
+                raise die(f"tar 失败（rc={r.returncode}）：{r.stderr.strip()[-400:]}")
         log(f"built: {tar_path}")
         return tar_path
     finally:

@@ -84,11 +84,20 @@ def mode_verify(args, ver: dict[str, str], out: Path) -> Path:
 
     build_windows.ps1 -Package 的直压路径在 Compress-Archive 前调
     本模式——此前该路径只有 staging 的 warn-only 检查，等于无门
-    （2026-11-29 未签名包成因）。staging 无 driver/ 时无载荷可验，
-    警告后通过（缺驱动的目录本身由 staging 步骤显式警告）。
+    （2026-11-29 未签名包成因）。
+
+    TLS-108：缺 driver/ 时旧行为是"无载荷可验，警告后通过"，于是
+    -Package 仍会产出无驱动 zip（签名门形同虚设）。发行路径传
+    --require-driver 后改为硬失败：必需载荷缺失不得静默出包
+    （与 PM-NORM-1 缺桥拒包同口径）。未传该开关时保留原语义，
+    供 staging 日常测试（确实可能不带驱动）使用。
     """
     driver_dir = args.staging / "driver"
     if not driver_dir.is_dir():
+        if getattr(args, "require_driver", False):
+            raise die(
+                f"verify: {driver_dir} 不存在，必需驱动载荷缺失——拒绝出包"
+                "（TLS-108；发行打包不得省略 driver/）")
         log(f"verify: {driver_dir} 不存在，无随包驱动载荷可验（跳过签名门）")
         return args.staging
     check_driver_payload_signed(driver_dir, warn_only=False)
@@ -105,6 +114,12 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
     # [加固 2026-11-30] --build-driver 此前只在 cli 里定义、无人消费——
     # 帮助文本承诺「打包前重编并测试签名」而实际什么都不做（实踩：驱动
     # 未签名时按提示加了开关仍被签名门拒绝）。这里接上真实行为。
+    if args.what_if:
+        # INS-32：dry-run 不 dry 是事故面——staging 模式的全部
+        # 副作用（重编驱动/补齐载荷/默认层/清单刷新）一律跳过。
+        log(f"what-if: staging 补齐 ← {args.staging}"
+            f"（build_driver={bool(getattr(args, 'build_driver', False))}）")
+        return args.staging
     if getattr(args, "build_driver", False):
         build_driver()
     complete_payload_tree(args.staging, args, sign_warn_only=True)
@@ -127,15 +142,18 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
     if driver_dir is None:
         raise die("setup 模式必须有 VAIO 驱动产物（payload 的 driver/ 子目录）；"
                   "用 --driver-dir 指定")
-    inst_dir = resolve_installer_dir(args)
     # 资产校验前置到 what-if 之前（细审 R-C L-6，同 portable）。
     if not INSTALL_DRIVER_PS1.is_file():
         raise die(f"缺 install_driver.ps1: {INSTALL_DRIVER_PS1}")
     resolve_apo_assets(args)
     if args.what_if:
-        log(f"what-if: setup ← shell {inst_dir} + staging {args.staging} "
-            f"+ asio {asio} + driver {driver_dir}")
+        # INS-32：what-if 不得触发 --build-installer 真构建
+        # （含 rmtree installer dist 毁待复用构建）。
+        log(f"what-if: setup ← staging {args.staging} "
+            f"+ asio {asio} + driver {driver_dir}"
+            f"（installer {'将构建' if getattr(args, 'build_installer', False) else '复用现成'}）")
         return dest
+    inst_dir = resolve_installer_dir(args)
 
     td, work = prepare_staging_copy(args)
     with td:

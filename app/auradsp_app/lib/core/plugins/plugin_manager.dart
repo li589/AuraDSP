@@ -49,6 +49,51 @@ bool pluginPathExists(String path) =>
     path.isNotEmpty &&
     FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
 
+/// A/B meta 落盘合并（APP1-09，纯函数）：文件结构为
+/// {slots: {slot: {routeKey: {...}}}}，写本槽时保留同插件
+/// 其它槽的 meta（旧实现只写当前槽且 route 键错位，重启
+/// hasState 全丢）。
+Map<String, dynamic> mergeAbMetaSlots(
+  Map<String, dynamic>? existing,
+  int slot,
+  Map<String, dynamic> routeData,
+) {
+  final slots = <String, dynamic>{};
+  final raw = existing?['slots'];
+  if (raw is Map) {
+    raw.forEach((k, v) {
+      if (v is Map) slots['$k'] = Map<String, dynamic>.from(v);
+    });
+  }
+  slots['$slot'] = routeData;
+  return {'slots': slots};
+}
+
+/// journal 追加（APP1-33，纯函数）：多槽并发各记一条不互覆；
+/// 同 pid+path+id 重写视为更新。
+List<dynamic> journalAppend(List<dynamic> existing, Map<String, dynamic> entry) {
+  final out = existing.where((e) {
+    if (e is! Map) return false;
+    return !(e['pid'] == entry['pid'] &&
+        e['path'] == entry['path'] &&
+        e['id'] == entry['id']);
+  }).toList();
+  out.add(entry);
+  return out;
+}
+
+/// journal 清除（APP1-11/33，纯函数）：只删本进程且 path 匹配
+/// 的条目（path 为空删本进程全部），外国条目保留。
+List<dynamic> journalRemoveOwn(List<dynamic> existing,
+    {required int pid, String? path}) {
+  return existing.where((e) {
+    if (e is! Map) return false;
+    if (e['pid'] != pid) return true;
+    if (path != null && path.isNotEmpty && e['path'] != path) return true;
+    return false;
+  }).toList();
+}
+
 /// 插件管理器
 class PluginManager extends ChangeNotifier {
   static const int kMaxSlots = 4;
@@ -160,6 +205,26 @@ class PluginManager extends ChangeNotifier {
   /// 同步秒级返回，正常远小于此；超时即恢复可点，按轮询状态如实显示）。
   final Map<int, bool> _slotBypassPending = {};
   final Map<int, Timer> _bypassPendingTimers = {};
+
+  /// 槽 busy 看门狗（APP1-17）：load/unload 无回执超时解楔，
+  /// 防命令丢失/引擎无响应时槽位永久 busy。可调以便测试。
+  Duration slotBusyTimeout = const Duration(seconds: 30);
+  final Map<int, Timer> _slotBusyTimers = {};
+
+  void armSlotBusyWatchdog(int slot) {
+    _slotBusyTimers.remove(slot)?.cancel();
+    _slotBusyTimers[slot] = Timer(slotBusyTimeout, () {
+      if (_slotBusy[slot] == true) {
+        _slotBusy[slot] = false;
+        _slotBusyAction.remove(slot);
+        _lastError = '插件操作超时未回执，槽位已解锁，可重试。';
+        notifyListeners();
+      }
+    });
+  }
+
+  void clearSlotBusyWatchdog(int slot) =>
+      _slotBusyTimers.remove(slot)?.cancel();
   String? _lastError;
   String? _lastNotice;
   int _lastScanCount = 0;
@@ -222,6 +287,7 @@ class PluginManager extends ChangeNotifier {
   void onPluginSlotBusy(int slot, bool busy) {
     if (slot < 0 || slot >= kMaxSlots) return;
     // 卸载终态回执：清除在途卸载日志（卸载崩溃学习环的正常收尾）。
+    if (!busy) clearSlotBusyWatchdog(slot);
     if (!busy && _slotBusyAction[slot] == 'unload') {
       _journalPluginUnloaded();
     }
@@ -468,6 +534,10 @@ class PluginManager extends ChangeNotifier {
       t.cancel();
     }
     _bypassPendingTimers.clear();
+    for (final t in _slotBusyTimers.values) {
+      t.cancel();
+    }
+    _slotBusyTimers.clear();
     super.dispose();
   }
 }

@@ -1,7 +1,7 @@
 # smoke_win_env_sanitize.py — win_env_sanitize 环境块截断门禁
 # （2026-11-11 定罪修复）。
 #
-# tools/bin/win_env_sanitize.py 旧实现读原生环境块时只查「双 NUL
+# tools/build/win_env_sanitize.py 旧实现读原生环境块时只查「双 NUL
 # 终止符存在」却不截断，终止符之后的堆残留被当成环境条目解析：
 # SSH 派生进程里幻影条目实测 350–4378 条，合并环境块超 CreateProcess
 # 的 32K 上限后子进程以 WinError 87 起不来（build_windows.ps1 与
@@ -21,7 +21,7 @@ except Exception:
     pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MOD_PATH = os.path.join(ROOT, 'tools', 'bin', 'win_env_sanitize.py')
+MOD_PATH = os.path.join(ROOT, 'tools', 'build', 'win_env_sanitize.py')
 
 
 def load_module():
@@ -109,14 +109,21 @@ def main():
     check(mod.parse_block(bare) == [('ONLY', '1')],
           'parse_block without terminator parses whole buffer')
 
-    # 6) 源码接线：read_raw_block 必须经 find_block_end 探测 +
-    #    parse_block 截断（Linux 上无法实跑 Win32 路径，以此钉住）。
+    # 6) 源码接线（TLS-28 后口径）：read_raw_block 逐串 wstring_at
+    #    读取、空串（双 NUL）终止、finally 释放环境块，且不得再
+    #    定长 memmove 整块（块尾越界访问违例）。Linux 上无法实跑
+    #    Win32 路径，以函数切片钉住。
     with open(MOD_PATH, encoding='utf-8') as f:
         src = f.read()
-    check('find_block_end(data) >= 0' in src,
-          'read_raw_block probes with find_block_end')
-    check('return parse_block(data)' in src,
-          'read_raw_block returns parse_block(data)')
+    body = src.split('def read_raw_block():', 1)[1].split('\ndef ', 1)[0]
+    check('ctypes.wstring_at(ptr + offset)' in body,
+          'read_raw_block reads per-string via wstring_at')
+    check('if not s:' in body and 'break' in body,
+          'read_raw_block stops at empty-string terminator')
+    check('FreeEnvironmentStringsW(ptr)' in body,
+          'read_raw_block frees the block in finally')
+    check('ctypes.memmove' not in body and 'parse_block' not in body,
+          'read_raw_block does no fixed-size block copy (TLS-28)')
 
     if fails:
         print('smoke_win_env_sanitize: FAIL (%d)' % len(fails))
