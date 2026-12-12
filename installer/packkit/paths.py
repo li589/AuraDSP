@@ -44,7 +44,10 @@ DRIVER_TEMPLATE_DIR = CUSTOM_INSTALLER_DIR / "driver"
 INSTALLER_BUILD_DIR = BUILD_DIR / "installer" / "dist"
 
 # 工具
-BUILD_WINDOWS_PS1 = ROOT / "tools" / "windows" / "build_windows.ps1"
+# 注意：构建脚本在 tools/build/ 下（提交 f7e36561 由 tools/ 根迁入）。
+# 迁移只同步了 tools/registry.json，paths.py 这两处曾漏改，导致
+# --build-staging 与 Linux sync 直接指向不存在的文件。
+BUILD_WINDOWS_PS1 = ROOT / "tools" / "build" / "windows" / "build_windows.ps1"
 RESOURCE_PIPELINE = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 DIST_MANIFEST = ROOT / "tools" / "gates" / "dist_manifest.py"
 ENV_SANITIZER = ROOT / "tools" / "build" / "win_env_sanitize.py"
@@ -62,7 +65,7 @@ LINUX_RESERVED_MANIFESTS = (
 )
 ICONS_DIR = ROOT / "app" / "auradsp_app" / "design" / "logo" / "icons"
 ICON_SVG = ROOT / "app" / "auradsp_app" / "design" / "logo" / "auradsp-app-icon.svg"
-SYNC_ARTIFACTS = ROOT / "tools" / "sync_artifacts.py"
+SYNC_ARTIFACTS = ROOT / "tools" / "build" / "sync_artifacts.py"
 
 # bundle 里必须存在的宿主侧载荷（缺一件即拒打包，2026-11-10 口径）
 LINUX_BUNDLE_REQUIRED = (
