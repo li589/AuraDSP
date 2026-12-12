@@ -69,11 +69,23 @@ class OnlineLyricsService {
     int? candDurationSec,
     int? durationSec,
   }) {
-    String norm(String v) =>
-        v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]'), '');
+    // 归一化：保留所有语言的**字母与数字**，剥离标点/空白。
+    // 2026-12-12 修正（Codex review #46 P2）：原字符类
+    //   [^a-z0-9\u4e00-\u9fff]
+    // 只认 ASCII 与 CJK 统一汉字，把**假名 / 谚文 / 西里尔 / 阿拉伯文**
+    // 等全部剥掉。当日文或韩文曲名归一化后变成空串时，下面的
+    // `return 0` 会让评分器「不拒绝」——调用方按 >0 筛选就会接受
+    // 搜索结果里的第一首，显示**别的歌**的歌词。
+    // 改用 Unicode 属性类 \p{L}（任何语言的字母）与 \p{N}（数字）。
+    String norm(String v) => v.toLowerCase().replaceAll(
+          RegExp(r'[^\p{L}\p{N}]', unicode: true),
+          '',
+        );
     final t = norm(track);
     final ct = norm(candTitle);
-    if (t.isEmpty || ct.isEmpty) return 0;
+    // 归一化后为空 = 无法比较。必须**明确拒绝**（-1），不能返回 0——
+    // 0 会被调用方当作「可用但无加分」而接受。
+    if (t.isEmpty || ct.isEmpty) return -1;
     var score = 0;
     if (ct == t) {
       score += 4;

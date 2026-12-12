@@ -517,11 +517,23 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
         std::lock_guard data(mDataMutex);
         std::lock_guard lg(mMutex);
         releaseResourcesLocked();
-        mClosing = false;
+        /* 注意：mClosing **不在**这里清除，见下方 close() 之后。
+         * 2026-12-12（Codex review #46 P2）：原实现在本块内就把 mClosing 置
+         * false，而 mEngine->close() 在锁外执行——存在窗口：open() 抢在两者
+         * 之间进来，看到 mClosing==false 便打开共享引擎；紧接着这里对
+         * **同一个共享引擎**调用 close()，把刚建立的新会话句柄销毁，
+         * 而新会话仍被标记为 processing，音频被静默透传。
+         * 关闭闸门必须保持到 close() 完成之后。 */
     }
     /* AND-11：引擎 close 在全部锁外（代际已递增，在途几何请求会
      * 因代际不符被拒，不会摸到正在销毁的句柄）。 */
     mEngine->close();
+    {
+        /* close() 已完成，此时才放开重建闸门：此后到达的 open() 看到的是
+         * 一个干净收尾的引擎，不会与本次销毁竞争。 */
+        std::lock_guard lg(mMutex);
+        mClosing = false;
+    }
     ALOGI("%s close: OK", mName.c_str());
     return ::ndk::ScopedAStatus::ok();
 }

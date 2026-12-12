@@ -1458,17 +1458,26 @@ void main() {
         // 后代已被树杀的直接证据：按 pid 轮询进程消失（taskkill /T
         // 同步杀树，进程表项清除可有短暂滞后，给 10s 轮询窗）。
         // 不再单靠「等后代睡醒写标记」的时序推断判存活。
+        //
+        // 2026-12-12 修正「本地化文案」缺陷：原判定是
+        //   stdout.contains('No tasks')
+        // 但 tasklist 的提示语随**系统语言**变化——中文 Windows 输出
+        //   「信息: 没有运行的任务匹配指定标准。」
+        // 于是该断言在中文环境永远不成立，测试必红（本机实测复现；
+        // CI 的 windows-latest 亦为多语言 runner，同样不可靠）。
+        // 改为语言无关的判据：输出里是否**仍出现这个 PID**。
+        // 进程在 → 列表里有该 pid 行；进程不在 → 只有提示语，无该 pid。
         final childPid = (await pidFile.readAsString()).trim();
         var childGone = false;
         for (var i = 0; i < 20 && !childGone; i++) {
           final probe = await Process.run(
               'tasklist.exe', ['/FI', 'PID eq $childPid', '/NH']);
-          childGone = probe.stdout.toString().contains('No tasks');
+          final text = probe.stdout.toString();
+          childGone = !text.contains(childPid);
           if (!childGone) {
             await Future<void>.delayed(const Duration(milliseconds: 500));
           }
-        }
-        expect(
+        }        expect(
           childGone,
           isTrue,
           reason: 'descendant must be killed by taskkill /T /F',
