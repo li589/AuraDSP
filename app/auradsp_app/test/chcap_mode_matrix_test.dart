@@ -39,6 +39,12 @@ AppModel _vaioModel({String outName = '', int outCh = 0}) {
 
 void main() {
   group('isolate 生效声道重派', () {
+    test('APP1-06 能力为空时下发清除值 8，撤销旧模式钳制', () {
+      expect(capabilityCommandChannels(null), 8);
+      expect(capabilityCommandChannels(2), 2);
+      expect(capabilityCommandChannels(6), 6);
+    });
+
     test('8→6 能力钳制把 6 发给 ASIO，且不改写用户 8', () {
       final applied = <int>[];
       final apo = <double>[];

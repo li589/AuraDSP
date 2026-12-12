@@ -5,6 +5,7 @@
 python3 tools/tests/test_resource_pipeline.py
 """
 import importlib.util
+import json
 import pathlib
 import struct
 import sys
@@ -184,6 +185,93 @@ class CollisionDisambiguation(unittest.TestCase):
              "hash_md5": "a" * 32},
         ]
         self.assertEqual(len(co.disambiguate_collisions(items)), 1)
+
+
+class ExecuteGuards(unittest.TestCase):
+    """TLS-152：--execute 空源下限与 manifest 原子写。"""
+
+    def test_empty_ir_rejected(self):
+        with self.assertRaises(co.EmptySourceError):
+            co.guard_execute_counts(0, 10, 10)
+
+    def test_empty_liveprog_rejected(self):
+        with self.assertRaises(co.EmptySourceError):
+            co.guard_execute_counts(10, 10, 0)
+
+    def test_counts_ok(self):
+        co.guard_execute_counts(10, 10, 10)
+
+    def test_allow_empty_opt_in(self):
+        co.guard_execute_counts(0, 0, 0, allow_empty=True)
+
+    def test_atomic_manifest_failure_keeps_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "manifest.json"
+            path.write_text("OLD", encoding="utf-8")
+            with self.assertRaises(TypeError):
+                co.write_json_atomic(path, {"bad": object()})
+            self.assertEqual(path.read_text(encoding="utf-8"), "OLD")
+
+    def test_atomic_manifest_replaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "manifest.json"
+            path.write_text("OLD", encoding="utf-8")
+            co.write_json_atomic(path, {"ok": 1})
+            self.assertIn('"ok"', path.read_text(encoding="utf-8"))
+
+
+class ExecutePipelineAtomicity(unittest.TestCase):
+    """TLS-152：空源/缺 liveprog 时任何落盘前中止，旧 manifest 不动。"""
+
+    def _patch_dirs(self, src, out, liveprog):
+        for name, value in (("SOURCE_IMPULSE_DIR", src),
+                            ("RESOURCE_DIR", out),
+                            ("LIVEPROG_SRC_DIR", liveprog)):
+            old = getattr(co, name)
+            setattr(co, name, value)
+            self.addCleanup(setattr, co, name, old)
+
+    def _seed_source(self, root):
+        (root / "imp.wav").write_bytes(wav_bytes())
+        (root / "hp.vdc").write_text(
+            "SR_44100:1,0,0,0,0,SR_48000:1,0,0,0,0", encoding="utf-8")
+
+    def test_missing_liveprog_aborts_before_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            self._seed_source(src)
+            out = tmp / "assets"
+            out.mkdir()
+            (out / "manifest.json").write_text("OLD", encoding="utf-8")
+            liveprog = tmp / "source"
+            liveprog.mkdir()  # 无 .eel
+            self._patch_dirs(src, out, liveprog)
+            with self.assertRaises(co.EmptySourceError):
+                co.run_pipeline(dry_run=False)
+            self.assertEqual(
+                (out / "manifest.json").read_text(encoding="utf-8"), "OLD")
+            self.assertFalse((out / "convolver").exists())
+
+    def test_happy_path_writes_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            self._seed_source(src)
+            out = tmp / "assets"
+            liveprog = tmp / "source"
+            liveprog.mkdir()
+            (liveprog / "demo.eel").write_text(
+                "@init\nx = 0;\n@sample\nx = x;\n", encoding="utf-8")
+            self._patch_dirs(src, out, liveprog)
+            co.run_pipeline(dry_run=False)
+            manifest = json.loads(
+                (out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["summary"]["total_convolver"], 1)
+            self.assertEqual(manifest["summary"]["total_ddc"], 1)
+            self.assertEqual(manifest["summary"]["total_liveprog"], 1)
 
 
 if __name__ == "__main__":

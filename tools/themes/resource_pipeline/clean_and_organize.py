@@ -351,7 +351,106 @@ def extract_brand_for_ddc(file_path: Path) -> str:
     return "Others"
 
 
-def run_pipeline(dry_run: bool = True):
+class EmptySourceError(RuntimeError):
+    pass
+
+
+def guard_execute_counts(ir_count, ddc_count, liveprog_count,
+                         allow_empty=False):
+    """TLS-152：--execute 落盘前要求三类源均非空。
+
+    .irs/.vdc 在 .gitignore 内，空/残缺源覆盖 assets/ 与 manifest 后
+    无法用 git 恢复；确认空跑必须显式 --allow-empty。
+    """
+    if allow_empty:
+        return
+    missing = []
+    if ir_count <= 0:
+        missing.append("脉冲(.irs)")
+    if ddc_count <= 0:
+        missing.append("耳机校准(.vdc)")
+    if liveprog_count <= 0:
+        missing.append("Liveprog(.eel)")
+    if missing:
+        raise EmptySourceError(
+            "源集合为空（%s）：--execute 会覆盖 assets/ 且 .irs/.vdc 不在 "
+            "git 跟踪内，已中止。确认要空跑请加 --allow-empty。"
+            % "、".join(missing))
+
+
+def write_json_atomic(path, data):
+    """TLS-152：同目录临时文件 + os.replace，失败不毁旧清单。"""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def plan_liveprog_items():
+    """枚举 Liveprog 源（不落盘），供 execute 前的空源下限判定。"""
+    items = []
+    if not LIVEPROG_SRC_DIR.exists():
+        return items
+    for r, _, fs in os.walk(LIVEPROG_SRC_DIR):
+        for f in fs:
+            if not f.endswith('.eel'):
+                continue
+            src_f = Path(r) / f
+            cat = "utility"
+            p_lower = str(src_f).lower()
+            if "filter" in p_lower or "eq" in p_lower:
+                cat = "filters_eq"
+            elif ("dynamic" in p_lower or "comp" in p_lower
+                  or "drx" in p_lower):
+                cat = "dynamics"
+            elif ("spatial" in p_lower or "stereo" in p_lower
+                  or "width" in p_lower):
+                cat = "spatial_stereo"
+            elif ("reverb" in p_lower or "hadamard" in p_lower
+                  or "fdn" in p_lower):
+                cat = "reverb"
+            elif ("mod" in p_lower or "chorus" in p_lower
+                  or "flange" in p_lower):
+                cat = "modulation_time"
+            elif "distort" in p_lower or "lofi" in p_lower:
+                cat = "distortion_lofi"
+            items.append({
+                "src_path": str(src_f),
+                "relative_path": "liveprog/%s/%s" % (cat, f),
+                "category": cat,
+                "name": f[:-4],
+                "filename": f,
+            })
+    return items
+
+
+def materialize_liveprog(items):
+    out = []
+    for item in items:
+        dest = RESOURCE_DIR / item["relative_path"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item["src_path"], dest)
+        out.append({
+            "id": "eel-%s" % hashlib.md5(
+                item["filename"].encode('utf-8')).hexdigest()[:8],
+            "type": "liveprog",
+            "category": item["category"],
+            "name": item["name"],
+            "relative_path": item["relative_path"],
+            "hash_md5": calculate_md5(dest),
+            "tier": "core",
+        })
+    return out
+
+
+def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     print(f"=== AuraDSP 音频资产自动化数据治理管线启动 ===")
     print(f"源路径 (只读): {SOURCE_IMPULSE_DIR}")
     print(f"目标工程路径: {RESOURCE_DIR}")
@@ -520,10 +619,17 @@ def run_pipeline(dry_run: bool = True):
     print(f"  • Core 核心包精选: {core_ir_count} 款 .irs 脉冲 + {core_ddc_count} 款耳机 DDC + 全量 Liveprog 脚本")
     print(f"  • Full 全量一体包: {len(final_ir_items)} 款 .irs 脉冲 + {len(final_ddc_items)} 款耳机 DDC")
 
+    liveprog_plan = plan_liveprog_items()
+    print(f"  • 计划同步 {len(liveprog_plan)} 款官方 EEL 脚本")
+
     if dry_run:
         print("\n>>> DRY-RUN 检查通过！无任何错误，未向磁盘写入文件。")
         print("若要正式执行落盘治理，请运行: python clean_and_organize.py --execute")
         return
+
+    # TLS-152：落盘前先验空源下限，任何写入之前中止。
+    guard_execute_counts(len(final_ir_items), len(final_ddc_items),
+                         len(liveprog_plan), allow_empty=allow_empty)
 
     # 5. 正式落盘执行
     print(f"\n5. 开始正式向工程盘落盘 ({RESOURCE_DIR})...")
@@ -545,50 +651,10 @@ def run_pipeline(dry_run: bool = True):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(item["src_path"], dest)
 
-    # 5.3 整理 Liveprog 脚本
+    # 5.3 整理 Liveprog 脚本（计划已在落盘前枚举并过空源下限）
     print("\n5.3 正在同步官方 Liveprog EEL2 脚本到 assets/liveprog...")
-    liveprog_dest = RESOURCE_DIR / "liveprog"
-    liveprog_dest.mkdir(parents=True, exist_ok=True)
-    liveprog_items = []
-    
-    # 优先使用项目自身 source/ 目录下的官方脚本
-    liveprog_found = 0
-    if LIVEPROG_SRC_DIR.exists():
-        for r, _, fs in os.walk(LIVEPROG_SRC_DIR):
-            for f in fs:
-                if f.endswith('.eel'):
-                    src_f = Path(r) / f
-                    # 识别子目录类别
-                    cat = "utility"
-                    p_lower = str(src_f).lower()
-                    if "filter" in p_lower or "eq" in p_lower:
-                        cat = "filters_eq"
-                    elif "dynamic" in p_lower or "comp" in p_lower or "drx" in p_lower:
-                        cat = "dynamics"
-                    elif "spatial" in p_lower or "stereo" in p_lower or "width" in p_lower:
-                        cat = "spatial_stereo"
-                    elif "reverb" in p_lower or "hadamard" in p_lower or "fdn" in p_lower:
-                        cat = "reverb"
-                    elif "mod" in p_lower or "chorus" in p_lower or "flange" in p_lower:
-                        cat = "modulation_time"
-                    elif "distort" in p_lower or "lofi" in p_lower:
-                        cat = "distortion_lofi"
-                        
-                    rel_dest = f"liveprog/{cat}/{f}"
-                    out_f = RESOURCE_DIR / rel_dest
-                    out_f.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src_f, out_f)
-                    liveprog_items.append({
-                        "id": f"eel-{hashlib.md5(f.encode('utf-8')).hexdigest()[:8]}",
-                        "type": "liveprog",
-                        "category": cat,
-                        "name": f[:-4],
-                        "relative_path": rel_dest,
-                        "hash_md5": calculate_md5(out_f),
-                        "tier": "core"
-                    })
-                    liveprog_found += 1
-    print(f"  • 已同步 {liveprog_found} 款官方 EEL 脚本")
+    liveprog_items = materialize_liveprog(liveprog_plan)
+    print(f"  • 已同步 {len(liveprog_items)} 款官方 EEL 脚本")
 
     # 5.4 生成全局索引清单 manifest.json
     print("\n5.4 正在生成标准 manifest.json 清单...")
@@ -623,8 +689,7 @@ def run_pipeline(dry_run: bool = True):
     }
 
     manifest_path = RESOURCE_DIR / "manifest.json"
-    with open(manifest_path, "w", encoding="utf-8") as mf:
-        json.dump(manifest_data, mf, indent=2, ensure_ascii=False)
+    write_json_atomic(manifest_path, manifest_data)
 
     print(f"\n✅ 治理完成！所有纯净音频资源已成功落盘至: {RESOURCE_DIR}")
     print(f"  • 总脉冲响应 (.irs): {len(final_ir_items)} 款 (0 歌词、0 损坏、统一 .irs)")
@@ -635,4 +700,5 @@ def run_pipeline(dry_run: bool = True):
 
 if __name__ == "__main__":
     is_exec = "--execute" in sys.argv
-    run_pipeline(dry_run=not is_exec)
+    run_pipeline(dry_run=not is_exec,
+                 allow_empty="--allow-empty" in sys.argv)

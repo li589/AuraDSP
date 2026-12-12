@@ -80,8 +80,38 @@ def ident(raw_commit, key):
             "date": dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
+class BranchMismatch(RuntimeError):
+    pass
+
+
+def guard_branch(requested, current):
+    """TLS-38：目标分支必须等于当前检出分支。
+
+    本脚本以本地 HEAD 内容重放，并在成功后对当前分支 reset --hard；
+    允许 `push main` 而当前在 feature 分支就会把 feature 重置到 main。
+    """
+    target = requested or current
+    if target != current:
+        raise BranchMismatch(
+            "目标分支 %s 与当前检出分支 %s 不一致：脚本以 HEAD 内容重放，"
+            "并可能对当前分支执行 reset --hard，已中止。请先 git checkout %s，"
+            "或省略分支参数按当前分支推送。" % (target, current, target))
+    return target
+
+
+def self_heal_allowed(expected_branch, current_branch, porcelain):
+    """TLS-38：reset 前复核分支未变且工作区仍干净（fetch 窗口竞态）。"""
+    return expected_branch == current_branch and not porcelain.strip()
+
+
 def main():
-    branch = sys.argv[1] if len(sys.argv) > 1 else sh("rev-parse", "--abbrev-ref", "HEAD")
+    requested = sys.argv[1] if len(sys.argv) > 1 else None
+    current_branch = sh("rev-parse", "--abbrev-ref", "HEAD")
+    try:
+        branch = guard_branch(requested, current_branch)
+    except BranchMismatch as exc:
+        print("== %s" % exc)
+        return 2
     repo = sh("remote", "get-url", "origin")
     for pre in ("https://github.com/", "git@github.com:"):
         if repo.startswith(pre):
@@ -237,8 +267,10 @@ def main():
     # 推送成功后 fetch 并 reset --hard 到远端分支，让本地 == 远端，
     # GitLens / 原生 git 不再报 ahead/behind。工作区有未提交改动时跳过
     # （避免 reset 丢失），由调用方手动处理。
-    if sh("status", "--porcelain"):
-        print("  [自愈] 工作区有未提交改动，跳过自动对齐；请手动："
+    if not self_heal_allowed(branch,
+                             sh("rev-parse", "--abbrev-ref", "HEAD"),
+                             sh("status", "--porcelain")):
+        print("  [自愈] 分支已变化或工作区有未提交改动，跳过自动对齐；请手动："
               "git fetch origin %s && git reset --hard origin/%s" % (branch, branch))
     else:
         # 原生 fetch 在 github.com:443 不通时必定失败（本脚本存在的理由就是它不通），
