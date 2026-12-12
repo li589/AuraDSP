@@ -123,7 +123,8 @@ test/archive/*
 test/smoke/*.clap
 # test/binaries/：测试二进制集中区（构建/同步产物，勿入库）
 # 由 tools/build/sync_artifacts.py 与 build_engine.sh 写入
-test/binaries/
+test/binaries/*
+!test/binaries/README.md
 # 插件宿主二进制：Linux 测试运行时同步到 test/ 根（与被 *.so 规则覆盖的
 # test/libauradsp_engine.so 同为引擎工件旁置产物），构建产物勿入库
 /test/plugin_host_x64
