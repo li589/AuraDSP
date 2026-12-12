@@ -270,7 +270,7 @@ function Invoke-Cleanup {
 # 捕获端点格式校正（WIN-21，2026-12-13）
 #=============================================================================
 #
-# 捕获 pin 只发布 48000/2ch/float32（AuraVaoTables.h 的
+# 捕获 pin 只发布 48000/2ch（PCM16/24/32 或 float32，AuraVaoTables.h 的
 # AuraWaveCaptureDataRangesStream）。Windows 把端点「设备格式」持久化在
 # 注册表里；旧驱动时代协商出的 44.1k 在换驱动后仍会保留，导致捕获端点
 # 建不出流。安装末尾用与声音设置「高级」页相同的 IPolicyConfig::
@@ -315,20 +315,20 @@ public static class AuraCaptureFormat
         return (IPolicyConfig)Activator.CreateInstance(t);
     }
 
-    // WAVEFORMATEXTENSIBLE: 48000 Hz / 2 ch / 32-bit IEEE float / 32 valid
-    private static byte[] Canonical()
+    // WAVEFORMATEXTENSIBLE builder: fixed 48000 Hz / 2 ch, requested bit depth.
+    private static byte[] Build(ushort bits, ushort valid, bool isFloat)
     {
         byte[] b = new byte[40];
         U16(b, 0, 0xFFFE);
         U16(b, 2, 2);
         U32(b, 4, 48000);
-        U32(b, 8, 48000 * 8);
-        U16(b, 12, 8);
-        U16(b, 14, 32);
+        U32(b, 8, 48000 * 2 * (bits / 8));
+        U16(b, 12, 2 * (bits / 8));
+        U16(b, 14, bits);
         U16(b, 16, 22);
-        U16(b, 18, 32);
+        U16(b, 18, valid);
         U32(b, 20, 3);
-        b[24] = 0x03;
+        b[24] = isFloat ? (byte)0x03 : (byte)0x01;
         b[30] = 0x10;
         b[32] = 0x80;
         b[33] = 0x00;
@@ -392,10 +392,10 @@ public static class AuraCaptureFormat
         }
     }
 
-    public static string SetCanonical(string deviceId)
+    private static string SetOne(string deviceId, ushort bits, ushort valid, bool isFloat)
     {
         IPolicyConfig cfg = Create();
-        byte[] raw = Canonical();
+        byte[] raw = Build(bits, valid, isFloat);
         IntPtr p = Marshal.AllocHGlobal(raw.Length);
         try
         {
@@ -411,9 +411,37 @@ public static class AuraCaptureFormat
         return Get(deviceId);
     }
 
+    public static string SetCanonical(string deviceId)
+    {
+        string current = Get(deviceId);
+        if (IsCanonical(current)) return current;
+        // Prefer float32; fall back to PCM16/24 when the audio service refuses
+        // a float device format for a microphone endpoint.
+        string r = SetOne(deviceId, 32, 32, true);
+        if (IsCanonical(r)) return r;
+        r = SetOne(deviceId, 16, 16, false);
+        if (IsCanonical(r)) return r;
+        r = SetOne(deviceId, 24, 24, false);
+        return r;
+    }
+
     public static bool IsCanonical(string s)
     {
-        return s == "rate=48000 ch=2 container=32 valid=32 type=float";
+        if (s == null || !s.StartsWith("rate=48000 ch=2 ")) return false;
+        if (s == "rate=48000 ch=2 container=32 valid=32 type=float") return true;
+        if (s == "rate=48000 ch=2 container=16 valid=16 type=pcm") return true;
+        if (s == "rate=48000 ch=2 container=24 valid=24 type=pcm") return true;
+        if (!s.StartsWith("rate=48000 ch=2 container=32 ") || !s.EndsWith(" type=pcm")) return false;
+        int p = s.IndexOf("valid=");
+        if (p < 0) return false;
+        p += 6;
+        int v = 0;
+        while (p < s.Length && s[p] >= '0' && s[p] <= '9')
+        {
+            v = v * 10 + (s[p] - '0');
+            p++;
+        }
+        return v >= 8 && v <= 32;
     }
 }
 '@
@@ -570,16 +598,16 @@ function Show-Status {
     }
 
     Write-Host ''
-    Write-Host '[7] 捕获端点设备格式（WIN-21：应为 48000/2ch/float32）'
+    Write-Host '[7] 捕获端点设备格式（WIN-21：应为 48000/2ch，float32 或受支持 PCM）'
     try {
         $capFmt = Get-AuraCaptureFormatSummary
         Write-Host ("  {0}" -f $capFmt)
-        if ($capFmt -eq 'rate=48000 ch=2 container=32 valid=32 type=float') {
-            Write-Host '  → 捕获 pin 与环几何一致，读端无需换算' -ForegroundColor Green
-        } elseif ($capFmt -eq '<无捕获端点>') {
+        if ($capFmt -eq '<无捕获端点>') {
             Write-Host '  → 捕获端点尚未就绪（刚安装时偶发，稍后重跑 status）' -ForegroundColor Yellow
+        } elseif ([AuraCaptureFormat]::IsCanonical($capFmt)) {
+            Write-Host '  → 采样率/声道已锁定，位深受支持；读端按几何换算' -ForegroundColor Green
         } else {
-            Write-Host '  → 与捕获 pin 的固定格式不一致：重跑 -Action install 自动校正；' -ForegroundColor Yellow
+            Write-Host '  → 与捕获 pin 的 48k/2ch 锁定不一致：重跑 -Action install 自动校正；' -ForegroundColor Yellow
             Write-Host '     或 tools\vaio_set_format.exe set AuraVAIO 48000 2 32 32 float capture' -ForegroundColor Yellow
         }
     } catch {
@@ -679,7 +707,7 @@ function Invoke-Install {
     Write-Host  '  2) 幂等清理       : 移除全部 AuraVAIO 节点 + 全部同名 oem 包'
     Write-Host "  3) 驱动入 DriverStore: pnputil /add-driver `"$InfPath`" /install"
     Write-Host "  4) 创建设备节点 + 收敛到单节点: devcon install `"$InfPath`" $HwId"
-    Write-Host  '  5) 校正捕获端点格式   : IPolicyConfig 48000/2ch/float32 + 回读'
+    Write-Host  '  5) 校正捕获端点格式   : IPolicyConfig 48000/2ch（优先 float32）+ 回读'
     Write-Host ''
 
     # 预演模式不签名（签名会改写 .cat），也不要求 signtool / testsigning。
@@ -731,7 +759,7 @@ function Invoke-Install {
     Invoke-Cleanup
 
     Write-Host ''
-    Write-Host '[5/5] 校正捕获端点设备格式（WIN-21：48000/2ch/float32）' -ForegroundColor Cyan
+    Write-Host '[5/5] 校正捕获端点设备格式（WIN-21：48000/2ch，优先 float32）' -ForegroundColor Cyan
     Set-AuraCaptureFormat | Out-Null
 
     Show-Status

@@ -7,7 +7,7 @@
 # 环后整段前跳 2.74 s。
 #
 # 修复后的契约：
-#   ① 捕获 pin 只发布一条固定范围 48000/2ch/float32（AuraVaoTables.h）；
+#   ① 捕获 pin 只发布 48k/2ch 的 PCM16/24/32 与 float32 范围（AuraVaoTables.h）；
 #   ② DataRangeIntersection 对捕获 pin 的具体格式提案严格校验，不一致返回
 #      STATUS_NO_MATCH，绝不改写提案后返回（MiniportWaveRT.cpp）；
 #   ③ Init/SetFormat 捕获方向走 AuraControlDevice_SetCaptureFormat 再校验一次
@@ -342,6 +342,46 @@ int main() {
         std::vector<float> fp;
         decodeAll(outp.data(), pp, cg, fp);
         chkNear(fp[0], -0.5, 1e-7, "packed pcm24 -0.5");
+
+        /* f32 环 -> PCM16 捕获：端点构建器可能选 16 位设备格式 */
+        {
+            AURA_CAP_GEOMETRY rf = G(48000, 2, 32, 32, 2);
+            AURA_CAP_GEOMETRY cp16 = G(48000, 2, 16, 16, 1);
+            std::vector<unsigned char> r(4 * AuraCapFrameBytes(&rf));
+            float v[2] = {0.5f, -0.5f};
+            putConst(r, rf, 4, v);
+            AURA_CAP_XFORM xf;
+            AuraCapXformReset(&xf, &rf, &cp16);
+            std::vector<unsigned char> o(4 * AuraCapFrameBytes(&cp16));
+            unsigned long cc = 0;
+            const unsigned long p = AuraCapProduceRing(
+                &xf, r.data(), (unsigned long)r.size(), 0, 4,
+                o.data(), 4, &cc);
+            std::vector<float> ff;
+            decodeAll(o.data(), p, cp16, ff);
+            chkNear(ff[0], 0.5, 1e-4, "f32 ring -> pcm16 cap +0.5");
+            chkNear(ff[1], -0.5, 1e-4, "f32 ring -> pcm16 cap -0.5");
+        }
+
+        /* f32 环 -> PCM24 紧密捕获 */
+        {
+            AURA_CAP_GEOMETRY rf = G(48000, 2, 32, 32, 2);
+            AURA_CAP_GEOMETRY cp24 = G(48000, 2, 24, 24, 1);
+            std::vector<unsigned char> r(4 * AuraCapFrameBytes(&rf));
+            float v[2] = {0.25f, -0.25f};
+            putConst(r, rf, 4, v);
+            AURA_CAP_XFORM xf;
+            AuraCapXformReset(&xf, &rf, &cp24);
+            std::vector<unsigned char> o(4 * AuraCapFrameBytes(&cp24));
+            unsigned long cc = 0;
+            const unsigned long p = AuraCapProduceRing(
+                &xf, r.data(), (unsigned long)r.size(), 0, 4,
+                o.data(), 4, &cc);
+            std::vector<float> ff;
+            decodeAll(o.data(), p, cp24, ff);
+            chkNear(ff[0], 0.25, 1e-5, "f32 ring -> pcm24 cap +0.25");
+            chkNear(ff[1], -0.25, 1e-5, "f32 ring -> pcm24 cap -0.25");
+        }
     }
 
     /* ---------- 7. 几何一致快路与回绕 ---------- */
@@ -458,16 +498,16 @@ def main():
     i = tables.find('KSDATARANGE_AUDIO AuraWaveCaptureDataRangesStream[]')
     j = tables.find('AuraWaveCaptureDataRangePointersStream[]')
     cap = tables[i:j] if i >= 0 and j > i else ''
-    ok &= check(i >= 0 and j > i, '捕获范围表存在且为单条数组')
-    ok &= check(cap.count('sizeof(KSDATARANGE_AUDIO),') == 1,
-                '捕获范围表恰好一条 KSDATARANGE_AUDIO')
-    ok &= check(cap.count('AURA_DEFAULT_CHANNELS') == 1 and
-                cap.count('AURA_DEFAULT_BITS_PER_SAMPLE') == 2 and
-                cap.count('AURA_DEFAULT_SAMPLE_RATE') == 2,
-                '捕获范围表用 AURA_DEFAULT_* 生成（声道 2 / 位深 32 / 采样率上下限一致）')
-    ok &= check('44100' not in cap and '192000' not in cap and
-                'KSDATAFORMAT_SUBTYPE_PCM' not in cap,
-                '捕获范围表不再含 44.1k/192k/PCM 等宽范围残留')
+    ok &= check(i >= 0 and j > i, '捕获范围表存在')
+    ok &= check(cap.count('sizeof(KSDATARANGE_AUDIO),') == 4,
+                '捕获范围表恰好四条（PCM16/PCM24/PCM32/float32）')
+    ok &= check(cap.count('AURA_DEFAULT_CHANNELS') == 4 and
+                cap.count('AURA_DEFAULT_SAMPLE_RATE') == 8 and
+                'KSDATAFORMAT_SUBTYPE_PCM' in cap and
+                'KSDATAFORMAT_SUBTYPE_IEEE_FLOAT' in cap,
+                '捕获范围表用 AURA_DEFAULT_* 生成（全部 2ch、采样率上下限 48k，含 PCM 与 float）')
+    ok &= check('44100' not in cap and '192000' not in cap,
+                '捕获范围表不再含 44.1k/192k 宽范围残留')
     ok &= check(tables.count(
                 'SIZEOF_ARRAY(AuraWaveCaptureDataRangePointersStream)') == 1,
                 '捕获 pin 的 DataRange 指针表指向唯一范围')
@@ -481,16 +521,15 @@ def main():
                           gate) is not None and
                 re.search(r'reqChannels\s*!=\s*AURA_DEFAULT_CHANNELS',
                           gate) is not None and
-                re.search(r'reqBits\s*!=\s*AURA_DEFAULT_BITS_PER_SAMPLE',
-                          gate) is not None,
-                '交集：捕获具体提案严格校验 48k/2ch/32bit')
+                'AuraCaptureFormatAllowed(clientSubFormat, reqBits, reqValidBits)' in gate,
+                '交集：捕获具体提案校验 48k/2ch + 受支持位深')
     ok &= check('STATUS_NO_MATCH' in gate,
                 '交集：不一致提案返回 STATUS_NO_MATCH（不改写提案）')
     ok &= check(re.search(r'reqSampleRate\s*=', gate) is None and
                 re.search(r'reqChannels\s*=', gate) is None,
                 '交集：捕获闸内不回写请求几何（绝不把别的格式改写后返回）')
-    ok &= check('clientSubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;' in gate,
-                '交集：wildcard 子格式只归一为唯一的 float32')
+    ok &= check('clientSubFormat = KSDATAFORMAT_SUBTYPE_PCM;' in gate,
+                '交集：wildcard 子格式归一到 PCM 族（位深由范围决定）')
 
     stream = read(os.path.join(DRV, 'MiniportWaveRTStream.cpp'))
     ok &= check(stream.count('AuraControlDevice_SetCaptureFormat(') == 2,
@@ -517,9 +556,13 @@ def main():
                 '读端：换算产出不足时尾部补零（不越界、不跳读）')
     ok &= check(ctrl.count('ReadCaptureFromRing(') >= 3,
                 '读端：原始环与处理后环共用同一换算实现')
-    ok &= check('FormatKind != AURA_VAIO_FMT_FLOAT' in ctrl and
+    ok &= check('SampleRate == AURA_DEFAULT_SAMPLE_RATE' in ctrl and
+                'Channels == AURA_DEFAULT_CHANNELS' in ctrl and
+                'FormatKind == AURA_VAIO_FMT_FLOAT' in ctrl and
+                'FormatKind == AURA_VAIO_FMT_PCM' in ctrl and
+                'valid >= 8 && valid <= 32' in ctrl and
                 'return STATUS_INVALID_PARAMETER' in ctrl,
-                'SetCaptureFormat：非 48k/2ch/float32 一律拒绝')
+                'SetCaptureFormat：非 48k/2ch 或不受支持位深一律拒绝')
 
     ctrlh = read(os.path.join(DRV, 'ControlDevice.h'))
     ok &= check('AuraControlDevice_SetCaptureFormat(' in ctrlh and

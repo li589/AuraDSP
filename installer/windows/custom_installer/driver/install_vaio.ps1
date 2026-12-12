@@ -181,7 +181,7 @@ function Test-DriverFiles {
 # 捕获端点格式校正（WIN-21，2026-12-13）
 #=============================================================================
 #
-# 捕获 pin 只发布 48000/2ch/float32（AuraVaoTables.h 的
+# 捕获 pin 只发布 48000/2ch（PCM16/24/32 或 float32，AuraVaoTables.h 的
 # AuraWaveCaptureDataRangesStream）。Windows 把端点「设备格式」持久化在
 # 注册表里；旧驱动时代协商出的 44.1k 在换驱动后仍会保留，导致捕获端点
 # 建不出流。安装末尾用与声音设置「高级」页相同的 IPolicyConfig::
@@ -226,20 +226,20 @@ public static class AuraCaptureFormat
         return (IPolicyConfig)Activator.CreateInstance(t);
     }
 
-    // WAVEFORMATEXTENSIBLE: 48000 Hz / 2 ch / 32-bit IEEE float / 32 valid
-    private static byte[] Canonical()
+    // WAVEFORMATEXTENSIBLE builder: fixed 48000 Hz / 2 ch, requested bit depth.
+    private static byte[] Build(ushort bits, ushort valid, bool isFloat)
     {
         byte[] b = new byte[40];
         U16(b, 0, 0xFFFE);
         U16(b, 2, 2);
         U32(b, 4, 48000);
-        U32(b, 8, 48000 * 8);
-        U16(b, 12, 8);
-        U16(b, 14, 32);
+        U32(b, 8, 48000 * 2 * (bits / 8));
+        U16(b, 12, 2 * (bits / 8));
+        U16(b, 14, bits);
         U16(b, 16, 22);
-        U16(b, 18, 32);
+        U16(b, 18, valid);
         U32(b, 20, 3);
-        b[24] = 0x03;
+        b[24] = isFloat ? (byte)0x03 : (byte)0x01;
         b[30] = 0x10;
         b[32] = 0x80;
         b[33] = 0x00;
@@ -303,10 +303,10 @@ public static class AuraCaptureFormat
         }
     }
 
-    public static string SetCanonical(string deviceId)
+    private static string SetOne(string deviceId, ushort bits, ushort valid, bool isFloat)
     {
         IPolicyConfig cfg = Create();
-        byte[] raw = Canonical();
+        byte[] raw = Build(bits, valid, isFloat);
         IntPtr p = Marshal.AllocHGlobal(raw.Length);
         try
         {
@@ -322,9 +322,37 @@ public static class AuraCaptureFormat
         return Get(deviceId);
     }
 
+    public static string SetCanonical(string deviceId)
+    {
+        string current = Get(deviceId);
+        if (IsCanonical(current)) return current;
+        // Prefer float32; fall back to PCM16/24 when the audio service refuses
+        // a float device format for a microphone endpoint.
+        string r = SetOne(deviceId, 32, 32, true);
+        if (IsCanonical(r)) return r;
+        r = SetOne(deviceId, 16, 16, false);
+        if (IsCanonical(r)) return r;
+        r = SetOne(deviceId, 24, 24, false);
+        return r;
+    }
+
     public static bool IsCanonical(string s)
     {
-        return s == "rate=48000 ch=2 container=32 valid=32 type=float";
+        if (s == null || !s.StartsWith("rate=48000 ch=2 ")) return false;
+        if (s == "rate=48000 ch=2 container=32 valid=32 type=float") return true;
+        if (s == "rate=48000 ch=2 container=16 valid=16 type=pcm") return true;
+        if (s == "rate=48000 ch=2 container=24 valid=24 type=pcm") return true;
+        if (!s.StartsWith("rate=48000 ch=2 container=32 ") || !s.EndsWith(" type=pcm")) return false;
+        int p = s.IndexOf("valid=");
+        if (p < 0) return false;
+        p += 6;
+        int v = 0;
+        while (p < s.Length && s[p] >= '0' && s[p] <= '9')
+        {
+            v = v * 10 + (s[p] - '0');
+            p++;
+        }
+        return v >= 8 && v <= 32;
     }
 }
 '@
@@ -400,8 +428,10 @@ if ($Action -eq 'status') {
     try {
         $capFmt = Get-AuraCaptureFormatSummary
         Write-Log "  capture format      : $capFmt"
-        if ($capFmt -ne 'rate=48000 ch=2 container=32 valid=32 type=float') {
-            Write-Log "WARN: capture endpoint format should be rate=48000 ch=2 container=32 valid=32 type=float; re-run -Action install to correct it."
+        if ($capFmt -eq '<无捕获端点>') {
+            Write-Log "WARN: capture endpoint not found yet; retry -Action status after the device settles."
+        } elseif (-not [AuraCaptureFormat]::IsCanonical($capFmt)) {
+            Write-Log "WARN: capture endpoint should be rate=48000 ch=2 (float32 or supported PCM); re-run -Action install to correct it."
         }
     } catch {
         Write-Log "WARN: cannot read capture endpoint format: $_"

@@ -344,36 +344,91 @@ PKSDATARANGE AuraWavePinDataRangePointersStream[] =
 //=============================================================================
 
 //
-// WIN-21 (2026-12-13): the capture pin advertises exactly ONE format -
-// 48 kHz / 2 ch / 32-bit float - matching the canonical ring geometry
-// (AURA_DEFAULT_*).  The old table reused the 16 render ranges, so Windows
-// negotiated the capture endpoint at 44.1 kHz while the ring was clocked by
-// the render endpoint at 48 kHz; the read path then copied bytes straight
-// through, which detuned the microphone by -8.1% and overflowed the ring.
+// WIN-21 (2026-12-13): the capture pin publishes only 48 kHz / 2 ch formats.
+// The sample rate is the part that must be locked: the old table reused the 16
+// render ranges, so Windows negotiated the capture endpoint at 44.1 kHz while
+// the ring was clocked by the render endpoint at 48 kHz, and the read path
+// copied bytes straight through - the microphone ran 8.1% slow and the ring
+// overflowed every ~33.7 s.
 //
-// DataRangeIntersection (MiniportWaveRT.cpp) additionally rejects any
-// non-exact proposal for the capture pin with STATUS_NO_MATCH, and the read
-// path converts arbitrary ring geometries to this format
-// (common/AuraCaptureConvert.h), so render-side changes never break capture.
+// The bit depth is NOT locked to float32: the Windows capture-endpoint builder
+// proposes a PCM format (typically 16-bit) when it creates a microphone
+// endpoint.  A float-only table makes endpoint creation fail outright (the
+// endpoint key appears with DeviceState=NOTPRESENT and no default format), so
+// the pin publishes the same 16/24/32-bit PCM and 32-bit float formats the
+// read path can encode (AuraCaptureConvert.h).  Every range is fixed at
+// 48000 Hz / 2 ch; DataRangeIntersection rejects any other rate/channel and
+// then defers to the published bit-depth ranges.
+//
+// The installer prefers float32 and falls back to PCM16/24 if the audio
+// service refuses to set a float device format.
 //
 static
 KSDATARANGE_AUDIO AuraWaveCaptureDataRangesStream[] =
 {
-    {   // 0 : 32-bit IEEE float (stereo, 2 channels, fixed 48000 Hz)
+    {   // 0 : 16-bit PCM (first range: endpoint builder default)
         {
             sizeof(KSDATARANGE_AUDIO),
             0,                                              // Flags
             0,                                              // SampleSize (don't care)
             0,                                              // Reserved
             STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
-            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT),
+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
             STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
         },
         AURA_DEFAULT_CHANNELS,                              // MaximumChannels (2)
-        AURA_DEFAULT_BITS_PER_SAMPLE,                       // Min bits per sample (32)
-        AURA_DEFAULT_BITS_PER_SAMPLE,                       // Max bits per sample (32)
+        16,                                                 // Min bits per sample
+        16,                                                 // Max bits per sample
         AURA_DEFAULT_SAMPLE_RATE,                           // Min sample rate (48000)
         AURA_DEFAULT_SAMPLE_RATE                            // Max sample rate (48000)
+    },
+    {   // 1 : 24-bit PCM (packed 3 bytes)
+        {
+            sizeof(KSDATARANGE_AUDIO),
+            0,
+            0,
+            0,
+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+        },
+        AURA_DEFAULT_CHANNELS,
+        24,
+        24,
+        AURA_DEFAULT_SAMPLE_RATE,
+        AURA_DEFAULT_SAMPLE_RATE
+    },
+    {   // 2 : 32-bit PCM container (valid bits supplied by the concrete format)
+        {
+            sizeof(KSDATARANGE_AUDIO),
+            0,
+            0,
+            0,
+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_PCM),
+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+        },
+        AURA_DEFAULT_CHANNELS,
+        AURA_DEFAULT_BITS_PER_SAMPLE,                       // 32
+        AURA_DEFAULT_BITS_PER_SAMPLE,
+        AURA_DEFAULT_SAMPLE_RATE,
+        AURA_DEFAULT_SAMPLE_RATE
+    },
+    {   // 3 : 32-bit IEEE float
+        {
+            sizeof(KSDATARANGE_AUDIO),
+            0,
+            0,
+            0,
+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO),
+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT),
+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX)
+        },
+        AURA_DEFAULT_CHANNELS,
+        AURA_DEFAULT_BITS_PER_SAMPLE,
+        AURA_DEFAULT_BITS_PER_SAMPLE,
+        AURA_DEFAULT_SAMPLE_RATE,
+        AURA_DEFAULT_SAMPLE_RATE
     }
 };
 

@@ -1087,17 +1087,33 @@ AuraControlDevice_SetCaptureFormat(
 {
     KIRQL oldIrql;
 
-    /* WIN-21：捕获 pin 只发布 AURA_DEFAULT_* 这一种格式
-     * （AuraVaoTables.h 的 AuraWaveCaptureDataRangesStream）。数据范围
-     * 求交已经挡过一次，这里在建流路径再钉一次——表将来被放宽也不能
-     * 把未经验证的几何悄悄塞进读端换算。 */
-    if (SampleRate != AURA_DEFAULT_SAMPLE_RATE ||
-        Channels != AURA_DEFAULT_CHANNELS ||
-        BitsPerSample != AURA_DEFAULT_BITS_PER_SAMPLE ||
-        FormatKind != AURA_VAIO_FMT_FLOAT ||
-        (ValidBitsPerSample != 0 && ValidBitsPerSample != BitsPerSample))
+    /* WIN-21：捕获 pin 只发布 48000/2ch 的 PCM16/24/32 与 float32
+     * （AuraVaoTables.h 的 AuraWaveCaptureDataRangesStream）。速率与声道
+     * 必须锁死；位深按读端换算支持集校验。数据范围求交已经挡过一次，
+     * 这里在建流路径再钉一次——表将来被放宽也不能把未经验证的几何
+     * 悄悄塞进读端换算。 */
     {
-        return STATUS_INVALID_PARAMETER;
+        const ULONG valid = (ValidBitsPerSample == 0) ? BitsPerSample
+                                                      : ValidBitsPerSample;
+        BOOLEAN supported = FALSE;
+        if (SampleRate == AURA_DEFAULT_SAMPLE_RATE &&
+            Channels == AURA_DEFAULT_CHANNELS)
+        {
+            if (FormatKind == AURA_VAIO_FMT_FLOAT)
+            {
+                supported = (BitsPerSample == 32 && valid == 32);
+            }
+            else if (FormatKind == AURA_VAIO_FMT_PCM)
+            {
+                supported = (BitsPerSample == 16 && valid == 16) ||
+                            (BitsPerSample == 24 && valid == 24) ||
+                            (BitsPerSample == 32 && valid >= 8 && valid <= 32);
+            }
+        }
+        if (!supported)
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
     }
 
     KeAcquireSpinLock(&g_RingLock, &oldIrql);
