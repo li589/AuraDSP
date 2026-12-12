@@ -788,17 +788,27 @@ Map<int, String> parseProcessPaths(String output) {
 /// 关键：`auradsp_app.exe` / `plugin_host_x64.exe` 都是通用名，网上存在同名软件；
 /// 按进程名匹配会误杀。这里以 Win32_Process.ExecutablePath 为准，并排除
 /// 系统 PID 与向导自身，避免 PID 复用或自杀。
+///
+/// **镜像白名单（2026-12-12）**：路径在安装目录下还不够——安装目录里可能
+/// 被用户放入任意可执行文件（自建脚本、第三方工具）。只有 [kGuardedImages]
+/// 里的镜像才允许被关闭，其余一律不动。此前的 PowerShell 查询带这个过滤，
+/// 改用原生枚举时漏掉了，等于放宽了「只关 AuraDSP 自己的进程」的契约。
 Set<int> ownedProcessPids(Map<int, String> paths, String installDir) {
   if (installDir.trim().isEmpty) return <int>{};
   final root =
       p.windows.normalize(installDir.replaceAll('/', r'\')).toLowerCase();
   final prefix = root.endsWith(r'\') ? root : '$root\\';
+  final guarded = kGuardedImages.map((e) => e.toLowerCase()).toSet();
   final owned = <int>{};
   paths.forEach((id, exePath) {
     if (id <= 4 || id == pid) return;
     final normalized =
         p.windows.normalize(exePath.replaceAll('/', r'\')).toLowerCase();
-    if (normalized.startsWith(prefix)) owned.add(id);
+    if (!normalized.startsWith(prefix)) return;
+    // 目录归属之外还要看镜像名：安装目录里的非白名单可执行文件不动
+    final image = p.windows.basename(normalized).toLowerCase();
+    if (!guarded.contains(image)) return;
+    owned.add(id);
   });
   return owned;
 }

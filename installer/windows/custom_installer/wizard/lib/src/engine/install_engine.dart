@@ -985,11 +985,19 @@ class InstallEngine {
               );
             case RollbackAction.restoreAppKey:
               if (appKeySnapshot != null) {
-                registryWriteValues(
-                  _hive,
-                  r'Software\AuraDSP',
-                  restoreTypedRegValues(appKeySnapshot!),
-                );
+                if (appKeySnapshot.isEmpty) {
+                  // 升级自没有 Software\AuraDSP 的旧版本时，快照是**空 map**
+                  // 而不是 null。此时「写回空值」什么也不做，会让本次升级
+                  // 新建的注册项残留在回滚之后。空快照 = 原键不存在，
+                  // 应整树删除。
+                  registryDeleteTree(_hive, r'Software\AuraDSP');
+                } else {
+                  registryWriteValues(
+                    _hive,
+                    r'Software\AuraDSP',
+                    restoreTypedRegValues(appKeySnapshot),
+                  );
+                }
               }
             case RollbackAction.deleteManifestAndUninstaller:
               await File(

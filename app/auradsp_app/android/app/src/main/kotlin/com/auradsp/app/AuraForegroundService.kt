@@ -738,12 +738,25 @@ class AuraForegroundService : Service() {
             pumpAlive = thread.isAlive
         }
         if (session != null) {
-            if (pumpAlive) {
-                // AND-04：join 超时不得宣称泵已停。标记僵尸代际阻止
-                // 新捕获并发；设备仍释放以逼泵退出（其 finally 按
-                // 身份释放，不会误放新一轮设备）。
-                synchronized(releaseLock) { pumpGate.markStuck(session.generation) }
-                Log.w(TAG, "capture pump still alive after join timeout; restart gated")
+            // AND-04：join 超时不得宣称泵已停。标记僵尸代际阻止新捕获并发；
+            // 设备仍释放以逼泵退出（其 finally 按身份释放，不会误放新一轮设备）。
+            //
+            // 竞态修复（2026-12-12）：`isAlive` 采样与 markStuck 必须在**同一把
+            // releaseLock** 内完成，且与泵的 finally（markFinished）互斥。
+            // 否则存在窗口：采样到 alive → 泵在这期间正常退出并 markFinished
+            // （此时 stuckGeneration 还是 0，什么也没清）→ 这里才 markStuck，
+            // 于是记录了一个**已经死掉**的代际，canStart() 永久 false，
+            // 之后每次捕获都判 pump_stuck。
+            val joinTimedOut = thread != null &&
+                thread != Thread.currentThread() && pumpAlive
+            if (joinTimedOut) {
+                synchronized(releaseLock) {
+                    // 锁内重新采样：若泵在本块执行前已退出，不再记录僵尸代际
+                    if (thread.isAlive) {
+                        pumpGate.markStuck(session.generation)
+                        Log.w(TAG, "capture pump still alive after join timeout; restart gated")
+                    }
+                }
             }
             releaseSessionDevices(session)
             if (activeSession === session) activeSession = null

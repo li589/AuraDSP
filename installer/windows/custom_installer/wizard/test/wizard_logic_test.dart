@@ -831,6 +831,24 @@ void main() {
       expect(ownedProcessPids(paths, ''), isEmpty, reason: '没有安装目录时宁可不杀');
     });
 
+    test('ownedProcessPids 只认 kGuardedImages 白名单镜像', () {
+      // 2026-12-12 Codex review P2：改用原生枚举时漏掉了镜像白名单，
+      // 导致安装目录下任何 exe 都会被 taskkill。用户自己放进安装目录的
+      // 工具（自建脚本、第三方 exe）绝不能被关。
+      final paths = <int, String>{
+        100: r'C:\Program Files\AuraDSP\auradsp_app.exe', // 白名单
+        101: r'C:\Program Files\AuraDSP\plugin_host_x64.exe', // 白名单
+        102: r'C:\Program Files\AuraDSP\plugin_host_x86.exe', // 白名单
+        // 以下路径合法在安装目录下，但镜像不在白名单 —— 一律不动
+        300: r'C:\Program Files\AuraDSP\my_script.exe',
+        301: r'C:\Program Files\AuraDSP\tools\ffmpeg.exe',
+        302: r'C:\Program Files\AuraDSP\uninstall.exe',
+      };
+      final owned = ownedProcessPids(paths, r'C:\Program Files\AuraDSP');
+      expect(owned, <int>{100, 101, 102},
+          reason: '安装目录下非白名单镜像不得被关闭');
+    });
+
     test('大小写与斜杠归一', () {
       final owned = ownedProcessPids(<int, String>{
         300: 'c:/program files/auradsp/PLUGIN_HOST_X64.EXE'.replaceAll(

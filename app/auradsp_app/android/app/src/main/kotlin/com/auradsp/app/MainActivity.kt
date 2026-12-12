@@ -70,7 +70,11 @@ class MainActivity : FlutterActivity() {
             executor.execute {
                 try {
                     val value = task()
-                    value
+                    // 成功路径必须回传：MethodChannel.Result 只能被调用一次，
+                    // Dart 侧的 Future 靠它 settle。此前这里只写了 `value`
+                    // （无副作用），导致所有经 submit 的成功调用（root 效果、
+                    // Shizuku 会话、媒体会话状态）的 Future 永久挂起。
+                    runOnUiThread { result.success(value) }
                 } catch (t: Throwable) {
                     android.util.Log.w("AuraDSP", "channel task failed: $t")
                     runOnUiThread {
