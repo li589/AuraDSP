@@ -169,13 +169,15 @@
 - 建议：非 0 掩码校验等于该宽度期望掩码，否则 STATUS_NO_MATCH（或回写期望掩码）。
 - 需裁定：是（是否接受异序掩码属产品口径）
 
-### WIN-21 [中] VAIO 捕获/渲染格式可独立协商，环回读端字节直拷无格式约束
+### WIN-21 [已修复] VAIO 捕获/渲染格式可独立协商，环回读端字节直拷无格式约束
 - 位置：windows-drivers/01_vaio_driver/src/AuraVaoTables.h（捕获/渲染针共用数据范围）；src/ControlDevice.cpp ReadCaptureSamples/ReadProcessedCaptureSamples；OnFormatChange 对 Capture 直接返回
 - 类别：正确性
 - 证据：麦克风可协商 44.1k/2ch/16bit 而扬声器 48k/8ch/float，捕获 DMA 按自身时钟从渲染字节流取数，无重采样/声道/位深转换，也无格式相等交集约束。
 - 影响：两端点格式不一致时回环变调/噪声/错位，处理后环同理。
 - 建议：文档明示约束并在捕获交集或桥侧提示；或格式不一致时喂静音而非垃圾字节。
 - 需裁定：是
+- 修复（2026-12-13）：捕获 pin 只发布 48k/2ch 位深族（PCM16/24/32/float32，`AuraVaoTables.h`）；`DataRangeIntersection` 锁速率/声道并校验位深（`AuraCaptureFormatAllowed`）；`Init`/`SetFormat` 经 `AuraControlDevice_SetCaptureFormat` 再校验（fail-closed）；读端新增 `common/AuraCaptureConvert.h`（采样率线性插值 + 声道映射 + PCM16/24/24-in-32/float32 编解码），积压超 100 ms 时把游标贴到 20 ms。
+- 验证（2026-12-13）：`smoke_vaio_formats` / `smoke_vaio_capture_lock` / `smoke_round7_vaio_fmt` 绿；本机 48k/44.1k/96k 渲染 → 48k 捕获均为 **1000.000 Hz**，40 s 无掉点、无 33.7 s 跳变；捕获设备格式落在 48k/2ch/16 PCM（Windows capture 端点策略），`GetMixFormat` 为 48k/float32。计划书：`docs/20-执行/VAIO捕获格式锁与麦克风音质修复-实施计划-2026-12-13.md`。
 
 ### WIN-22 [中] VAIO SetFormat/SetState/FreeAudioBuffer 与 GetPosition 共享成员无锁（存疑）
 - 位置：windows-drivers/01_vaio_driver/src/MiniportWaveRTStream.cpp:211-227,281,301,511,540
