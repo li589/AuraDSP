@@ -679,6 +679,17 @@
         "linux",
         "mac"
       ]
+    },
+    {
+      "name": "check-toolchain",
+      "path": "../toolchain.py",
+      "group": "gate",
+      "platforms": [
+        "win",
+        "linux",
+        "mac"
+      ],
+      "desc": "工具链配置自检：逐个探测 toolchain.json 里的工具是否可用"
     }
   ],
   "_excluded_from_registry": {

@@ -139,10 +139,21 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
     # 而缺 GIT_CONFIG_KEY_0，使任何 git 命令以
     # 「missing config key GIT_CONFIG_KEY_0」退出 128，让依赖 git 的门禁假红。
     # 三者必须成对出现，缺一就整体剥掉（与 tools/probes/aoci_mcp.ps1 同口径）。
+    #
+    # 这是**默认行为**；toolchain.json 的 env 段可覆盖（值为 null 即删除，
+    # 见 toolchain.py 的 overlay_env）。新设备部署时不必改这里的代码。
     gkeys = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"]
     if not all(env.get(k) for k in gkeys):
         for k in gkeys:
             env.pop(k, None)
+
+    # 叠加 toolchain.json 的 env 段与 SDK/Android 变量
+    try:
+        _tc = _toolchain()
+        if _tc is not None:
+            env = _tc.overlay_env(env)
+    except Exception:  # noqa: BLE001  配置问题不得让调用器本身失败
+        pass
 
     started = time.time()
     proc = subprocess.run(cmd, cwd=str(ROOT), env=env,
@@ -164,6 +175,25 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
             f"{proc.stdout or ''}{proc.stderr or ''}", encoding="utf-8")
         prune_logs(tool["name"])
     return proc.returncode, elapsed
+
+
+def _toolchain():
+    """加载仓库根的 toolchain 模块；不可用时返回 None。
+
+    配置/模块问题绝不能使调用器本身失败——工具链配置缺失时应当
+    「按 PATH 继续跑」，诊断交给 `run.py check-toolchain`。
+    """
+    try:
+        import importlib.util
+        path = ROOT / "toolchain.py"
+        if not path.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("aura_toolchain", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def prune_logs(name: str, keep: int = LOG_KEEP_PER_TOOL) -> int:

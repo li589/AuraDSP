@@ -12,7 +12,7 @@
 用法：
   python tools/gen/uitest/ui_trace_collect.py \
       --trace %TEMP%/auradsp_debug_trace.jsonl \
-      --out   test/uispec/plugins_bundle.json \
+      --out   test/ui/uispec/plugins_bundle.json \
       [--session <session-id>] [--scenario <name>]
 
 输出：场景脚本 JSON（格式见 docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md §6.2）

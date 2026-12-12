@@ -13,7 +13,7 @@
 5. **产出可读**：生成的 dart 必须 `dart format` 不再改动，便于 code review。
 
 用法：
-  python tools/gen/uitest/ui_case_gen.py --spec test/uispec/plugins_bundle.json \
+  python tools/gen/uitest/ui_case_gen.py --spec test/ui/uispec/plugins_bundle.json \
       --out app/auradsp_app/test/generated/plugins_bundle_test.dart \
       [--strict]
 """

@@ -13,6 +13,26 @@
 
 **AuraDSP** 是一款面向跨平台（Windows 11 / Android）的下一代高品质音频 DSP 引擎与现代控制台套件。
 
+### 工具链配置（新设备部署只看这一节）
+
+**仓库根 `toolchain.json` 是本项目全部工具路径的唯一真相源。** 换机器部署
+只需要改这一个文件：Python、CMake、Ninja、Git、Flutter/Dart、Gradle、Java、
+AOCI、PowerShell/pwsh/bash，以及 Windows SDK / WDK / MSVC / Android SDK
+的位置都在这里声明。
+
+```bash
+python tools/run.py check-toolchain --probe   # 逐个探测并打印版本
+```
+
+- 读取入口：`toolchain.py`（Python 侧，仓库根）与
+  `tools/build/toolchain.ps1`（PowerShell 侧），读同一份 JSON。
+- 解析优先级：显式路径 → `search_dirs` → `PATH`；显式路径即使不存在也
+  原样返回（不让静默换版本）。
+- `GIT_CONFIG_*` **不要**写进 `env` 段——`tools/run.py` 已有「三者齐备才
+  保留」的智能处理，写死 `null` 会连正常配置一起删。
+- 新脚本请直接用，**禁止再硬编码工具路径**。
+- 详见 [`docs/20-执行/toolchain配置说明-2026-12-12.md`](docs/20-执行/toolchain配置说明-2026-12-12.md)。
+
 ### 技术栈与分层
 
 | 层次 | 路径 | 核心技术 | 职责与契约 |

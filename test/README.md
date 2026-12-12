@@ -11,7 +11,7 @@
 | `engine_artifact.py` | **测试二进制路径的唯一解析器**。禁止再拼字面路径 |
 | `smoke/` | C++ 音频引擎冒烟（约 260 个，`ctypes` 直载引擎库） |
 | `ui/` | Win11 活动桌面严格前置置顶 UI 自动化与像素断言 |
-| `uispec/` | UI 录制场景描述（`ui_case_gen` 的输入） |
+| `ui/uispec/` | UI 录制场景描述（`ui_case_gen` 的输入） |
 | `data/` | 测试输入数据与音频基准（IR 脉冲、DDC 校正文件等） |
 | `fixtures/` | 手工维护的微型测试插件**源码**（如 `vst2_gain`），现场编译 |
 | `prebuilt/` | 第三方预置**二进制依赖**（如 `libprojectM-4.so.4`），有明确消费方 |

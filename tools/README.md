@@ -15,8 +15,14 @@ python tools/run.py list --group gate     # 只看某组
 python tools/run.py gate all              # 跑全部门禁（跳过 manual_only）
 python tools/run.py gate abi              # 跑单项
 python tools/run.py test tools            # 跑工具自身的测试
+python tools/run.py check-toolchain --probe  # 探测工具链配置（新设备部署先跑这个）
 python tools/run.py <name> [args...]      # 调任意已注册工具，参数透传
 ```
+
+> **工具路径不要硬编码。** 全部工具位置在仓库根 `toolchain.json`，
+> 由 `toolchain.py`（Python）与 `tools/build/toolchain.ps1`（PowerShell）
+> 读取。换机器部署只需改那一个文件。详见
+> [`docs/20-执行/toolchain配置说明-2026-12-12.md`](../docs/20-执行/toolchain配置说明-2026-12-12.md)。
 
 调用器负责：平台门禁（不支持的平台明确拒绝）、前置检查（缺前置报 SKIP
 而非 FAIL）、统一 UTF-8、剥离不成对的 `GIT_CONFIG_*`、日志落 `tools/logs/`
@@ -35,6 +41,7 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `registry.json` | **工具注册表**（唯一真相源，新增工具必登） |
 | `README.md` | 本文件 |
 | `gates/` | 门禁扫描器：有断言、可无人值守跑完、进 `gate all` |
+| `build/toolchain.ps1` | 工具链配置的 **PowerShell 侧读取器**（与仓库根 `toolchain.py` 同源） |
 | `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
 | `build/windows/` | Windows-only 实现（`build_windows.ps1`、`perf_regression.py`、`gpu_sampler`、批处理入口） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |

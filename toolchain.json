@@ -1,0 +1,102 @@
+{
+  "_README": [
+    "AuraDSP 工具链统一配置 —— 新设备部署只需改本文件。",
+    "",
+    "字段约定：",
+    "  <tool>           直接写可执行文件的绝对路径（推荐），或仅写命令名（走 PATH）",
+    "  <tool>.args      可选的固定前缀参数（如 java 的 -Xmx）",
+    "  search_dirs      <tool> 只写命令名时，额外在这些目录里找（先于 PATH 之前）",
+    "  env              额外环境变量；值为 null 表示从继承环境中删除该变量",
+    "  shell            本仓脚本调用 shell 时优先用哪个：powershell / pwsh / bash",
+    "  vars             任意自定义变量，脚本里用 tc.get('vars.xxx') 取",
+    "",
+    "所有路径建议写绝对路径。留空或不写表示「按名称在 PATH 中查找」。",
+    "解析优先级：<tool> 显式路径 → search_dirs → PATH。",
+    "",
+    "改完跑一次校验：python tools/run.py check-toolchain",
+    "（会逐个探测工具是否存在并打印版本；缺失只警告不失败）"
+  ],
+
+  "schema_version": 1,
+
+  "shell": "powershell",
+
+  "search_dirs": [],
+
+  "tools": {
+    "python": {
+      "path": "C:\\Program Files\\Python\\Python312\\python.exe"
+    },
+    "git": {
+      "path": "git.exe"
+    },
+    "cmake": {
+      "path": "cmake"
+    },
+    "ninja": {
+      "path": "ninja"
+    },
+    "flutter": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Flutter\\flutter-3.47.9\\bin\\flutter.bat"
+    },
+    "dart": {
+      "path": ""
+    },
+    "gradle": {
+      "path": ""
+    },
+    "java": {
+      "path": "",
+      "args": []
+    },
+    "aoci": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\AOCI-Code\\aoci_0.1.1_windows_amd64\\aoci.exe"
+    },
+    "powershell": {
+      "path": "powershell.exe"
+    },
+    "pwsh": {
+      "path": "pwsh.exe"
+    },
+    "bash": {
+      "path": ""
+    },
+    "node": {
+      "path": ""
+    }
+  },
+
+  "sdk": {
+    "_comment": [
+      "Windows SDK / WDK / MSVC 由 Visual Studio 安装器管理。",
+      "通常不需要手填：构建走 CMakePresets 的 Visual Studio generator，",
+      "VS 会自行定位。仅当要用特定版本或被脚本直接引用时才填。"
+    ],
+    "vs_root": "",
+    "msvc_version": "",
+    "windows_sdk_root": "C:\\Program Files (x86)\\Windows Kits\\10",
+    "windows_sdk_version": "",
+    "wdk_root": "",
+    "wdk_version": ""
+  },
+
+  "android": {
+    "_comment": "留空则用 ANDROID_HOME / ANDROID_SDK_ROOT 环境变量。",
+    "sdk_root": "",
+    "ndk_root": "",
+    "java_home": ""
+  },
+
+  "env": {
+    "_comment": [
+      "额外环境变量：值为字符串则设置，值为 null 则删除。",
+      "",
+      "注意 GIT_CONFIG_* 不要写在这里：tools/run.py 已有更聪明的处理",
+      "（三者齐备就保留，缺一才整体剥掉）。写死 null 会连正常配置一起删，",
+      "导致本仓自己的 git 调用无法传参——这条曾被 test_run_behaviour 抓到。",
+      "本段留空即可，按需添加其它变量。"
+    ]
+  },
+
+  "vars": {}
+}
