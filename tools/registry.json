@@ -690,6 +690,17 @@
         "mac"
       ],
       "desc": "工具链配置自检：逐个探测 toolchain.json 里的工具是否可用"
+    },
+    {
+      "name": "check-version-lines",
+      "path": "../test/smoke/smoke_version_lines.py",
+      "group": "gate",
+      "platforms": [
+        "win",
+        "linux",
+        "mac"
+      ],
+      "desc": "三产品线版本一致性：versionCode 可计算、模块跟随 App、模块 ID 不变"
     }
   ],
   "_excluded_from_registry": {

@@ -19,8 +19,8 @@
 `tools/lib/toolchain.py`，由 tools 统一管理）。本机路径写在
 `toolchain.local.json`（**不入库**），两者深合并。
 
-**新设备部署**：`cp toolchain.local.example.json toolchain.local.json`
-→ 改里面的路径 → `python tools/run.py check-toolchain --probe`。
+**新设备部署**：在仓库根新建 `toolchain.local.json`（只写要改的键）
+→ `python tools/run.py check-toolchain --probe`。
 
 它是三合一：
 

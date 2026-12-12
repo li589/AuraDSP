@@ -513,7 +513,11 @@ def run_case(harness: Path, root: Path, expected: str,
                           errors="replace", timeout=30)
 
 
-def test_native_elevation(work: Path) -> None:
+def test_native_elevation(tmp_path: Path) -> None:
+    # 2026-12-12：原签名 `work: Path` 把内部辅助函数的参数名当成了 pytest
+    # fixture（pytest 没有 work，报 fixture 'work' not found，整个用例在
+    # setup 阶段就 error）。tmp_path 是内置 fixture。
+    work = tmp_path
     print("== elevated bootstrapper：真实 wWinMain + 拦截进程启动 ==")
     harness, signed_gate, verify_race = build_harness(work)
 

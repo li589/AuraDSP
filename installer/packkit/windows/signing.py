@@ -273,17 +273,58 @@ def export_test_certificate(args, dest: Path) -> None:
 
 
 def _resolve_signtool(raw: str) -> str:
-    """解析 signtool.exe；支持未加入 PATH 的 Windows SDK 安装。"""
+    """解析 signtool.exe；支持未加入 PATH 的 Windows SDK 安装。
+
+    查找顺序（2026-12-12 接入 toolchain）：
+      1. toolchain.json 的 tools.signtool 登记路径（换机器只改配置）
+      2. `raw` 若本身是可用路径 / 能在 PATH 找到
+      3. Windows Kits 根目录下按版本扫描（toolchain 登记为空时的兜底）
+
+    第 3 步原来硬编码 `C:\\Program Files (x86)\\Windows Kits`，换 SDK 安装
+    位置或非系统盘时就断；现在根目录也优先取 toolchain 的
+    sdk.windows_sdk_root / 环境变量 WindowsSdkDir。
+    """
+    # 1. toolchain 登记
+    try:
+        from .. import toolchain_bridge as _tb
+        resolved = _tb.tool_path("signtool")
+        if resolved and resolved != "signtool":
+            p = Path(resolved)
+            if p.is_file():
+                return str(p)
+    except Exception:  # noqa: BLE001  配置问题不阻断签名流程
+        pass
+
+    # 2. 调用方显式给的名字
     found = shutil.which(raw)
     if found:
         return found
     candidate = Path(raw)
     if candidate.is_file():
         return str(candidate)
-    root = Path(r"C:\\Program Files (x86)\\Windows Kits")
-    matches = sorted(root.glob("10/bin/*/x64/signtool.exe")) if root.is_dir() else []
-    if matches:
-        return str(matches[-1])
+
+    # 3. Windows Kits 兜底：根目录优先来自 toolchain / 环境变量
+    roots: list[Path] = []
+    try:
+        from .. import toolchain_bridge as _tb
+        tc = _tb._load_toolchain()
+        if tc is not None:
+            sdk_root = tc.sdk("windows_sdk_root")
+            if sdk_root:
+                roots.append(Path(sdk_root))
+    except Exception:  # noqa: BLE001
+        pass
+    env_root = os.environ.get("WindowsSdkDir")
+    if env_root:
+        roots.append(Path(env_root))
+    roots.append(Path(r"C:\Program Files (x86)\Windows Kits\10"))
+
+    for root in roots:
+        base = root if root.name == "10" else root / "10"
+        matches = sorted(base.glob("bin/*/x64/signtool.exe")) \
+            if base.is_dir() else []
+        if matches:
+            return str(matches[-1])
     raise die(f"找不到 signtool.exe: {raw}")
 
 

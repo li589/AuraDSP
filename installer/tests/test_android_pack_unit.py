@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
 import tempfile
@@ -439,11 +440,21 @@ def test_signing_verify() -> None:
         script.write_text(
             "print('jar verified.')\n"
             "print('X.509, CN=AuraDSP, O=AuraDSP')\n", encoding="utf-8")
-        # verify_aab 的 tool 是单个可执行路径；用 python 脚本需可执行包装。
-        wrapper = Path(td) / "jarsigner"
-        wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n",
-                           encoding="utf-8")
-        wrapper.chmod(0o755)
+        # verify_aab 的 tool 是单个可执行路径。
+        # 2026-12-12：原实现写死 `#!/bin/sh ... exec python ...`，在 Windows
+        # 上执行会 WinError 193（不是有效的 Win32 应用程序）。改为跨平台：
+        # Windows 用 .cmd 批处理，POSIX 用 sh 脚本，两者都 exec python。
+        if os.name == "nt":
+            wrapper = Path(td) / "jarsigner.cmd"
+            wrapper.write_text(
+                f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n',
+                encoding="utf-8")
+        else:
+            wrapper = Path(td) / "jarsigner"
+            wrapper.write_text(
+                f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n',
+                encoding="utf-8")
+            wrapper.chmod(0o755)
         ok_aab = signing.verify_aab(aab, tool=str(wrapper))
         check("INS-68 AAB 有 DN ok",
               ok_aab.ok and "CN=AuraDSP" in ok_aab.dn, str(ok_aab))

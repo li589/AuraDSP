@@ -11,8 +11,16 @@
 **跨平台全局音频效果系统** —— 一套 Flutter 界面 + 一族自研引擎，把系统级音频链路接管下来做实时 DSP。
 UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不感知引擎形态，也不感知引擎在哪个进程。
 
-> **项目状态**：Windows 成品级（主力形态）· Linux 功能对等已交付 · Android Rootless / Root 双形态可用 ·
-> 首个正式版 **v0.1.0**（Windows + Linux，只从 `main` 构建）筹备中。
+> **项目状态**：首个正式发行版 **v0.1.0** —— **Android / Linux / Windows 三平台同时发布**，
+> 只从 `main` 构建。
+>
+> | 产品线 | 首版 | 说明 |
+> | :--- | :--- | :--- |
+> | **主线 App** | `0.1.0` | Windows 10/11 · Linux（Debian/Ubuntu 系）· Android（Rootless + Root） |
+> | **Root 模块**（Magisk/KernelSU） | `0.1.0` | 独立包，通常与 App 同版本，预发布加 `-rc1`/`-rc2` |
+> | **资源包** | `0.0.1` | 独立版本线：IR / DDC / EEL2 / MilkDrop / CLAP 插件 |
+>
+> 版本约定详见 [`docs/10-架构/版本线与发行规范-2026-12-12.md`](docs/10-架构/版本线与发行规范-2026-12-12.md)。
 
 ![AuraDSP 主页](promo-site/assets/images/home.webp)
 
@@ -80,7 +88,9 @@ Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚�
 - **Windows**：单文件安装向导（含 AuraVAIO 驱动与系统 APO 注册），见 `installer/`；
   驱动签名与发行口径见 [`installer/docs/06_安装向导更新与驱动签名-2026-11-06.md`](installer/docs/06_安装向导更新与驱动签名-2026-11-06.md)。
 - **Linux**：deb（另附驱动 deb）、AppImage、tar.gz 三种产物，由 `installer/linux/pack.sh` 一键打包。
-- **Android**：Root 模块与 Rootless APK 两种形态可用，上架渠道未定，暂经仓库 Release 分发。
+- **Android**：**Rootless**（普通独占 / Shizuku / 系统全局三种接入）与 **Root**
+  （Magisk / KernelSU 模块，走独立版本线，默认与 App 同版本）两种形态；
+  v0.1.0 起与 Win / Linux 同时发行，经仓库 Release 分发。
 
 ## 快速开始（从源码构建）
 
@@ -123,10 +133,10 @@ assets/        运行资源（convolver / ddc / liveprog + manifest.json）
 core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASIO 与三桥 · linux CMake
 app/auradsp_app/  Flutter UI（效果卡 / 处理链 / 插件页 / 脚本 IDE / 可视化）
 promo-site/     AuraDSP 产品主页：单文件、零依赖静态 HTML；设计契约见 `promo-site/DESIGN.md`
-installer/     双平台安装器：windows 单文件向导 · linux deb/AppImage 打包链
-test/          smoke/ 冒烟门禁脚本 · uispec/ UI 录制与坐标化测试 · prebuilt/ 平台备件
-tools/         bin 门禁工具 · resource_pipeline 资源包流水线 · remote 远程实测通道
-docs/          00-总览 10-架构 20-执行 30-审查 40-回顾 90-归档 + adr/
+installer/     三平台安装器：windows 单文件向导 · linux deb/AppImage · android apk/磁力模块打包
+test/          runner.py 唯一入口 · smoke/ 冒烟门禁 · ui/ 自动化与录制场景 · binaries/ 测试二进制
+tools/         run.py 唯一入口 + registry.json · gates/ 门禁 · build/ 构建 · gen/ 生成器 · probes/ 探针
+docs/          00-总览 10-架构 20-执行 30-审查 40-回顾 90-归档 + adr/ · toolchain.json 工具链单一配置
 source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 git）
 ```
 
