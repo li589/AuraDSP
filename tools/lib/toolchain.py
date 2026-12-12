@@ -39,27 +39,76 @@ from pathlib import Path
 
 # tools/lib/toolchain.py -> 上跳三层才是仓库根
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-CONFIG_PATH = REPO_ROOT / "toolchain.json"
+CONFIG_PATH = REPO_ROOT / "toolchain.json"            # 模板（入库）
+LOCAL_PATH = REPO_ROOT / "toolchain.local.json"       # 本机覆盖（gitignore）
 
 _cache: dict | None = None
+_cache_stamp: tuple | None = None
+# 测试用：强制走注入的 _cache，不比对文件 stamp
+_cache_pinned = False
+
+
+def _pin_cache(data: dict | None):
+    """把 _cache 钉住（测试用），使其不被 load() 的文件 stamp 覆盖。"""
+    global _cache, _cache_stamp, _cache_pinned
+    _cache = data
+    _cache_stamp = None
+    _cache_pinned = data is not None
 
 
 # ---------------------------------------------------------------------------
-# 读取
+# 读取与合并
 # ---------------------------------------------------------------------------
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """depth-first 合并：override 覆盖 base；dict 递归合并，其它类型直接替换。
+
+    为什么不是浅覆盖：本机只想改 `tools.flutter.path` 一行，不该被迫把
+    整个 tools 段照抄一遍（抄了就会跟着模板漂移）。
+    """
+    out = dict(base)
+    for k, v in override.items():
+        if k.startswith("_"):
+            continue
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 
 def load(reload: bool = False) -> dict:
-    """读并缓存 toolchain.json；文件缺失返回空结构（不抛异常）。"""
-    global _cache
-    if _cache is not None and not reload:
+    """读模板 + 本机覆盖并合并；任一文件缺失都不抛异常。
+
+    返回值 = toolchain.json 深合并 toolchain.local.json。
+    `_` 开头的键（`_README`/`_comment`）在本机覆盖里会被忽略——
+    它们只是给人看的说明，不该被覆盖或带入结果。
+    """
+    global _cache, _cache_stamp
+    if _cache is not None and _cache_pinned and not reload:
         return _cache
     try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    _cache = data
-    return data
+        stamp = (CONFIG_PATH.stat().st_mtime_ns,
+                 LOCAL_PATH.stat().st_mtime_ns if LOCAL_PATH.is_file() else 0)
+    except OSError:
+        stamp = (0, 0)
+    if _cache is not None and not reload and _cache_stamp == stamp:
+        return _cache
+
+    base = _read_json(CONFIG_PATH)
+    local = _read_json(LOCAL_PATH)
+    _cache = _deep_merge(base, local) if local else base
+    _cache_stamp = stamp
+    return _cache
 
 
 def _section(name: str) -> dict:
@@ -265,20 +314,32 @@ def main() -> int:
     if not cfg:
         print(f"[toolchain] 未找到或无法解析 {CONFIG_PATH}")
         return 1
-    print(f"[toolchain] {CONFIG_PATH}")
+    local = _read_json(LOCAL_PATH)
+    print(f"[toolchain] 模板: {CONFIG_PATH}")
+    if local:
+        print(f"[toolchain] 本机覆盖: {LOCAL_PATH}")
+    else:
+        print(f"[toolchain] 本机覆盖: (无) —— 如需改路径，"
+              f"新建 {LOCAL_PATH.name}，只写要覆盖的键")
     print(f"  shell      : {preferred_shell()} -> {shell_path()}")
+
+    # 标出哪些值来自本机覆盖，避免「我改了模板怎么没生效」的困惑
+    local_tools = (local.get("tools") or {}) if isinstance(local, dict) else {}
+    local_sdk = (local.get("sdk") or {}) if isinstance(local, dict) else {}
+
     print("  tools:")
     missing = []
     for name in sorted(_section("tools")):
         path = tool(name)
+        src = " [local]" if name in local_tools else ""
         if do_probe:
             ok, desc = probe(name)
             mark = "OK  " if ok else "WARN"
             if not ok:
                 missing.append(name)
-            print(f"    {mark} {name:<12} {desc}")
+            print(f"    {mark} {name:<12} {desc}{src}")
         else:
-            print(f"         {name:<12} {path}")
+            print(f"         {name:<12} {path}{src}")
     print(f"  windows sdk: {sdk('windows_sdk_root') or '(未配置)'}")
     print(f"  android sdk: {android('sdk_root') or '(未配置)'}")
 
@@ -291,14 +352,15 @@ def main() -> int:
             exists = p.exists()
             if not exists:
                 missing_sdk.append(k)
-            print(f"    {'    ' if exists else 'MISS'} {k:<18} {sdks[k]}")
+            src = " [local]" if k in local_sdk else ""
+            print(f"    {'    ' if exists else 'MISS'} {k:<18} {sdks[k]}{src}")
         if missing_sdk:
             print(f"    （{len(missing_sdk)} 个路径在当前机器上不存在，"
-                  "换机器后按需更新）")
+                  "在 toolchain.local.json 里改）")
 
     if do_probe and missing:
         print(f"\n[toolchain] {len(missing)} 个工具暂不可用：{', '.join(missing)}")
-        print("  新设备部署：在 toolchain.json 的 tools 段补上路径后重跑。")
+        print(f"  在本机覆盖文件 {LOCAL_PATH.name} 的 tools 段补上路径后重跑。")
         print("  缺失不算失败（多数工具只在特定任务里用到）。")
     return 0
 

@@ -1,3 +1,8 @@
+# --- toolchain 本机覆盖 ---
+# 含本机用户名与软件安装路径，不入库。
+# 模板 toolchain.json 与示例 toolchain.local.example.json 正常入库。
+toolchain.local.json
+
 # --- 第三方源码克隆区 ---
 # 源码快照不入主库；仅保留 ORIGIN.md（记录各仓库 git 链接与 HEAD）作为溯源凭证。
 source/*

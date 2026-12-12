@@ -1,6 +1,11 @@
 {
   "_README": [
-    "AuraDSP 工具链统一配置 —— 新设备部署只需改本文件。",
+    "AuraDSP 工具链配置 —— 本文件是【模板】，入库共享。",
+    "",
+    "本机路径请写在同目录的 toolchain.local.json（不入库，.gitignore 已忽略）。",
+    "两者深合并：local 里写了的键覆盖模板，没写的沿用模板。",
+    "  → 新设备部署：cp toolchain.local.example.json toolchain.local.json",
+    "     然后把里面的路径改成你这台机器的实际位置。",
     "",
     "本文件有三个用途：",
     "  1. 声明工具位置（Python/CMake/Flutter/AOCI/Git/Gradle/Java…），",
@@ -19,82 +24,82 @@
     "  vars               任意自定义变量，脚本里用 tc.var('xxx') 取",
     "",
     "解析优先级：tools.<名> 显式路径 → search_dirs → PATH。",
-    "改完跑一次校验：python tools/run.py check-toolchain --probe",
-    "（逐个探测工具并打印版本；缺失只警告不失败）"
+    "改完跑一次校验：python tools/run.py check-toolchain --probe"
   ],
 
   "schema_version": 2,
 
   "shell": "powershell",
 
-  "search_dirs": [
-    "C:\\FreeRulesPrograms\\BasicToolkits\\CMake\\bin",
-    "C:\\FreeRulesPrograms\\BasicToolkits\\Git\\cmd",
-    "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin"
-  ],
+  "search_dirs": [],
 
-  "sdk_dir": "C:\\FreeRulesPrograms\\BasicToolkits",
+  "sdk_dir": "",
 
   "tools": {
-    "python": { "path": "C:\\Program Files\\Python\\Python312\\python.exe" },
-    "git": { "path": "git.exe" },
+    "python": { "path": "python" },
+    "git": { "path": "git" },
     "cmake": { "path": "cmake" },
     "ninja": { "path": "ninja" },
 
-    "flutter": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Flutter\\flutter-3.47.9\\bin\\flutter.bat" },
-    "dart": { "path": "" },
-    "gradle": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Gradle\\gradle-8.13\\bin\\gradle.bat" },
-    "java": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Java\\jdk-17.0.19.10-hotspot\\bin\\java.exe", "args": [] },
-    "node": { "path": "" },
+    "flutter": { "path": "flutter" },
+    "dart": { "path": "dart" },
+    "gradle": { "path": "gradle" },
+    "java": { "path": "java", "args": [] },
+    "node": { "path": "node" },
 
-    "aoci": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\AOCI-Code\\aoci_0.1.1_windows_amd64\\aoci.exe" },
+    "aoci": { "path": "aoci" },
 
-    "powershell": { "path": "powershell.exe" },
-    "pwsh": { "path": "pwsh.exe" },
-    "bash": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin\\bash.exe" },
+    "powershell": { "path": "powershell" },
+    "pwsh": { "path": "pwsh" },
+    "bash": { "path": "bash" },
 
-    "clang": { "path": "" },
-    "clangd": { "path": "C:\\FreeRulesPrograms\\BasicToolkits\\LLVM\\Clangd\\bin\\clangd.exe" },
-    "gcc": { "path": "" },
-    "gpp": { "path": "" },
-    "openssl": { "path": "" },
+    "clang": { "path": "clang" },
+    "clangd": { "path": "clangd" },
+    "gcc": { "path": "gcc" },
+    "gpp": { "path": "g++" },
+    "openssl": { "path": "openssl" },
 
-    "signtool": { "path": "" },
-    "makecat": { "path": "" },
-    "inf2cat": { "path": "" },
+    "signtool": { "path": "signtool" },
+    "makecat": { "path": "makecat" },
+    "inf2cat": { "path": "inf2cat" },
 
-    "windbg": { "path": "C:\\Users\\likr\\AppData\\Local\\Microsoft\\WindowsApps\\WinDbgX.exe" },
-    "cdb": { "path": "" }
+    "windbg": { "path": "windbg" },
+    "cdb": { "path": "cdb" }
   },
 
   "sdk": {
     "_comment": [
       "第三方 SDK 登记区。**路径只作记录与查询，不自动加入编译路径**——",
-      "本仓的 compile 路径由 CMakePresets 与各 CMakeLists 决定，",
+      "本仓的编译路径由 CMakePresets 与各 CMakeLists 决定，",
       "这里的值供排查、文档、新设备对照使用。",
       "脚本要取用：tc.sdk('vst3') 等。留空 = 本机未安装。"
     ],
 
-    "vst3": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\VST_SDK\\vst3sdk",
+    "vst3": "",
     "vst2": "",
-    "asio": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\ASIOSDK",
-    "steinberg_root": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev",
+    "asio": "",
+    "steinberg_root": "",
 
-    "voicemeeter": "C:\\FreeRulesPrograms\\BasicToolkits\\Voicemeeter-SDK",
-    "projectm": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk",
+    "voicemeeter": "",
+    "projectm": "",
+    "projectm_windows_x64_msvc": "",
+    "projectm_windows_x64_mingw": "",
+    "projectm_linux_x64": "",
+    "projectm_macos_x64": "",
+    "projectm_macos_arm64": "",
 
-    "juce_windows": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-windows",
-    "juce_linux": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-linux",
-    "juce_osx": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-osx",
+    "juce_windows": "",
+    "juce_linux": "",
+    "juce_osx": "",
 
     "vulkan": "",
     "opencl": "",
-    "msys64": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64",
-    "openssl_win64": "C:\\FreeRulesPrograms\\BasicToolkits\\OpenSSL-Win64",
+    "msys64": "",
+    "openssl_win64": "",
 
     "vs_root": "",
     "msvc_version": "",
-    "windows_sdk_root": "C:\\Program Files (x86)\\Windows Kits\\10",
+    "windows_sdk_root": "",
     "windows_sdk_version": "",
     "wdk_root": "",
     "wdk_version": ""
@@ -118,7 +123,6 @@
   },
 
   "vars": {
-    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。",
-    "path_sep_hint": "Windows 用 ; 分隔 PATH"
+    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。"
   }
 }

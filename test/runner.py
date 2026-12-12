@@ -49,8 +49,10 @@ PLATFORM_ANY = {
     # D-2 assets 门禁端到端反向验证（2026-12-12）：在临时 git 仓库构造违规，
     # 只依赖 git 与标准库，跨平台可跑。
     "smoke_assets_gate_reverse.py",
+    "smoke_layout_contract.py",
     # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
     "smoke_runner_lock.py",
+    # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
     # PLT-01/P-085：影子槽指针 acquire/release 发布契约，纯源码扫描。
     "smoke_shadow_publish_contract.py",
     # Task 13：Windows 监听与可视化释放契约，纯源码扫描。
@@ -1265,6 +1267,8 @@ smoke_files = [
     "smoke_plugin_platform_truth.py",
     "smoke_ui_trace_contract.py",
     "smoke_plugin_probe_api.py",
+    # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
+    "smoke_layout_contract.py",
 ]
 
 

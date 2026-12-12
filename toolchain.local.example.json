@@ -1,0 +1,58 @@
+{
+  "_README": [
+    "本机 toolchain 覆盖【示例】。复制为 toolchain.local.json 后按本机实际路径修改。",
+    "toolchain.local.json 不入库（.gitignore 已忽略），本示例文件入库供他人参考。",
+    "只写要覆盖的键；与 toolchain.json 深合并，未写的沿用模板。",
+    "改完跑：python tools/run.py check-toolchain --probe"
+  ],
+  "tools": {
+    "python": {
+      "path": "C:\\Program Files\\Python\\Python312\\python.exe"
+    },
+    "flutter": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Flutter\\flutter-3.47.9\\bin\\flutter.bat"
+    },
+    "gradle": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Gradle\\gradle-8.13\\bin\\gradle.bat"
+    },
+    "java": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\Java\\jdk-17.0.19.10-hotspot\\bin\\java.exe"
+    },
+    "aoci": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\AOCI-Code\\aoci_0.1.1_windows_amd64\\aoci.exe"
+    },
+    "bash": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin\\bash.exe"
+    },
+    "clangd": {
+      "path": "C:\\FreeRulesPrograms\\BasicToolkits\\LLVM\\Clangd\\bin\\clangd.exe"
+    },
+    "windbg": {
+      "path": "C:\\Users\\likr\\AppData\\Local\\Microsoft\\WindowsApps\\WinDbgX.exe"
+    }
+  },
+  "sdk": {
+    "vst3": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\VST_SDK\\vst3sdk",
+    "asio": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev\\ASIOSDK",
+    "steinberg_root": "C:\\FreeRulesPrograms\\BasicToolkits\\SteinbergDev",
+    "voicemeeter": "C:\\FreeRulesPrograms\\BasicToolkits\\Voicemeeter-SDK",
+    "projectm": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk",
+    "juce_windows": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-windows",
+    "juce_linux": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-linux",
+    "juce_osx": "C:\\FreeRulesPrograms\\BasicToolkits\\JUCE-SDK\\juce-9.0.6-osx",
+    "msys64": "C:\\FreeRulesPrograms\\BasicToolkits\\msys64",
+    "openssl_win64": "C:\\FreeRulesPrograms\\BasicToolkits\\OpenSSL-Win64",
+    "windows_sdk_root": "C:\\Program Files (x86)\\Windows Kits\\10",
+    "projectm_windows_x64_msvc": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk\\windows-x64-msvc",
+    "projectm_windows_x64_mingw": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk\\windows-x64-mingw",
+    "projectm_linux_x64": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk\\linux-x64",
+    "projectm_macos_x64": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk\\macos-x64",
+    "projectm_macos_arm64": "C:\\FreeRulesPrograms\\BasicToolkits\\projectm-sdk\\macos-arm64"
+  },
+  "sdk_dir": "C:\\FreeRulesPrograms\\BasicToolkits",
+  "search_dirs": [
+    "C:\\FreeRulesPrograms\\BasicToolkits\\CMake\\bin",
+    "C:\\FreeRulesPrograms\\BasicToolkits\\Git\\cmd",
+    "C:\\FreeRulesPrograms\\BasicToolkits\\msys64\\usr\\bin"
+  ]
+}

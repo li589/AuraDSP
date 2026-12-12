@@ -40,14 +40,15 @@ class SdkRegistry(unittest.TestCase):
         self._saved = tc._cache
 
     def tearDown(self):
+        tc._pin_cache(None)
         tc._cache = self._saved
 
     def test_sdk_returns_registered_value(self):
-        tc._cache = {"sdk": {"vst3": "C:/fake/vst3sdk"}}
+        tc._pin_cache({"sdk": {"vst3": "C:/fake/vst3sdk"}})
         self.assertEqual(tc.sdk("vst3"), "C:/fake/vst3sdk")
 
     def test_empty_sdk_falls_back_to_env(self):
-        tc._cache = {"sdk": {"wdk_root": ""}}
+        tc._pin_cache({"sdk": {"wdk_root": ""}})
         old = os.environ.get("WDKContentRoot")
         try:
             os.environ["WDKContentRoot"] = "C:/wkd-env"
@@ -59,20 +60,54 @@ class SdkRegistry(unittest.TestCase):
                 os.environ["WDKContentRoot"] = old
 
     def test_list_sdks_skips_comments_and_empty(self):
-        tc._cache = {"sdk": {"_comment": "说明", "vst3": "C:/a", "vst2": ""}}
+        tc._pin_cache({"sdk": {"_comment": "说明", "vst3": "C:/a", "vst2": ""}})
         self.assertEqual(tc.list_sdks(), {"vst3": "C:/a"})
 
     def test_overlay_does_not_clobber_existing_env(self):
         """sdk 里有值也不能覆盖环境里已有的正确设置。"""
-        tc._cache = {"sdk": {"windows_sdk_root": "C:/fake-kits"}}
+        tc._pin_cache({"sdk": {"windows_sdk_root": "C:/fake-kits"}})
         out = tc.overlay_env({"WindowsSdkDir": "C:/real-kits"})
         self.assertEqual(out["WindowsSdkDir"], "C:/real-kits",
                          "已在环境里的值不应被 sdk 登记覆盖")
 
     def test_overlay_fills_missing_env(self):
-        tc._cache = {"sdk": {"windows_sdk_root": "C:/fake-kits"}}
+        tc._pin_cache({"sdk": {"windows_sdk_root": "C:/fake-kits"}})
         out = tc.overlay_env({})
         self.assertEqual(out["WindowsSdkDir"], "C:/fake-kits")
+
+
+class Merge(unittest.TestCase):
+    """模板 + 本机覆盖的深合并语义。
+
+    拆分的目的是：模板入库共享，本机路径不入库。合并语义错了会出现
+    「我改了 local 怎么没生效」或「改一个键把整个段冲掉」。
+    """
+
+    def test_deep_merge_nested_dict(self):
+        base = {"tools": {"a": {"path": "x"}, "b": {"path": "y"}}}
+        local = {"tools": {"a": {"path": "z"}}}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["tools"]["a"]["path"], "z", "local 应覆盖同名键")
+        self.assertEqual(out["tools"]["b"]["path"], "y", "未覆盖的键应保留")
+
+    def test_merge_does_not_mutate_base(self):
+        base = {"tools": {"a": {"path": "x"}}}
+        tc._deep_merge(base, {"tools": {"a": {"path": "z"}}})
+        self.assertEqual(base["tools"]["a"]["path"], "x", "不能修改入参")
+
+    def test_underscore_keys_ignored_in_override(self):
+        """local 里的 _README 说明不该带进结果。"""
+        base = {"_README": ["template doc"], "shell": "powershell"}
+        local = {"_README": ["local doc"], "shell": "bash"}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["_README"], ["template doc"])
+        self.assertEqual(out["shell"], "bash")
+
+    def test_non_dict_value_replaces(self):
+        base = {"search_dirs": ["a"]}
+        local = {"search_dirs": ["b"]}
+        out = tc._deep_merge(base, local)
+        self.assertEqual(out["search_dirs"], ["b"], "列表应整体替换而非拼接")
 
 
 class ConfigShape(unittest.TestCase):
@@ -101,11 +136,12 @@ class Resolution(unittest.TestCase):
         self._saved = tc._cache
 
     def tearDown(self):
+        tc._pin_cache(None)
         tc._cache = self._saved
         self.td.cleanup()
 
     def _install(self, cfg: dict):
-        tc._cache = cfg
+        tc._pin_cache(cfg)
 
     def test_explicit_absolute_path_returned_even_if_missing(self):
         """显式路径即使不存在也原样返回——不能静默换成 PATH 里的另一个。"""
@@ -139,10 +175,11 @@ class EnvOverlay(unittest.TestCase):
         self._saved = tc._cache
 
     def tearDown(self):
+        tc._pin_cache(None)
         tc._cache = self._saved
 
     def test_null_value_removes_var(self):
-        tc._cache = {"env": {"TO_DELETE": None, "TO_SET": "v1"}}
+        tc._pin_cache({"env": {"TO_DELETE": None, "TO_SET": "v1"}})
         base = {"TO_DELETE": "present", "KEEP": "k"}
         out = tc.overlay_env(base)
         self.assertNotIn("TO_DELETE", out, "null 值应删除变量")
@@ -150,7 +187,7 @@ class EnvOverlay(unittest.TestCase):
         self.assertEqual(out["KEEP"], "k", "无关变量不能被冲掉")
 
     def test_base_not_mutated(self):
-        tc._cache = {"env": {"X": "1"}}
+        tc._pin_cache({"env": {"X": "1"}})
         base = {"A": "a"}
         tc.overlay_env(base)
         self.assertNotIn("X", base, "overlay_env 不能修改入参")
@@ -159,17 +196,19 @@ class EnvOverlay(unittest.TestCase):
 class MissingConfig(unittest.TestCase):
     def test_missing_file_returns_empty_not_raise(self):
         """配置缺失时不能让构建脚本直接崩——只降级到 PATH 解析。"""
-        saved, saved_path = tc._cache, tc.CONFIG_PATH
+        saved, saved_path, saved_local = tc._cache, tc.CONFIG_PATH, tc.LOCAL_PATH
         try:
             tc._cache = None
             tc.CONFIG_PATH = ROOT / "definitely-no-such-toolchain.json"
+            tc.LOCAL_PATH = ROOT / "definitely-no-such-toolchain.local.json"
             cfg = tc.load(reload=True)
             self.assertEqual(cfg, {})
             # 关键：后续查询不抛异常
             self.assertIsInstance(tc.tool("python"), str)
             self.assertIsInstance(tc.overlay_env(), dict)
         finally:
-            tc._cache, tc.CONFIG_PATH = saved, saved_path
+            tc._cache, tc.CONFIG_PATH, tc.LOCAL_PATH = (
+                saved, saved_path, saved_local)
 
 
 if __name__ == "__main__":

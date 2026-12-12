@@ -15,8 +15,12 @@
 
 ### 工具链配置（新设备部署只看这一节）
 
-**仓库根 `toolchain.json` 是本项目全部工具链配置的唯一真相源**（读取实现在
-`tools/lib/toolchain.py`，由 tools 统一管理）。换机器部署只需要改这一个文件。
+**仓库根 `toolchain.json` 是本项目全部工具链配置的模板**（读取实现在
+`tools/lib/toolchain.py`，由 tools 统一管理）。本机路径写在
+`toolchain.local.json`（**不入库**），两者深合并。
+
+**新设备部署**：`cp toolchain.local.example.json toolchain.local.json`
+→ 改里面的路径 → `python tools/run.py check-toolchain --probe`。
 
 它是三合一：
 
