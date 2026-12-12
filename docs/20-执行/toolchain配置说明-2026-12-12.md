@@ -2,23 +2,35 @@
 
 > **新设备部署 = 复制示例文件、改里面的路径。** 模板本身入库共享。
 
-## 两个文件
+## 只有两个文件
 
 | 文件 | 入库 | 作用 |
 | :--- | :--- | :--- |
 | `toolchain.json` | ✅ | **模板**：结构、注释、通用默认值（多数键写命令名走 PATH） |
-| `toolchain.local.example.json` | ✅ | **示例**：给人抄的样板，含本机常见路径 |
-| `toolchain.local.json` | ❌ | **本机覆盖**：只写你这台机器要改的键（gitignore 已忽略） |
+| `toolchain.local.json` | ❌ | **本机覆盖**：只写你要改的键（gitignore 已忽略） |
 
 **深合并**：`local` 里写了的键覆盖模板，没写的沿用模板。
 只改一个工具不必把整个 `tools` 段抄一遍。
 
 ## 部署新设备
 
-```bash
-cp toolchain.local.example.json toolchain.local.json
-# 编辑 toolchain.local.json，把路径改成这台机器的实际位置
+在仓库根新建 `toolchain.local.json`，只写要改的键：
 
+```json
+{
+  "tools": {
+    "python":  { "path": "C:\\Program Files\\Python\\Python312\\python.exe" },
+    "flutter": { "path": "D:\\flutter\\bin\\flutter.bat" },
+    "aoci":    { "path": "D:\\aoci\\aoci.exe" }
+  },
+  "search_dirs": ["D:\\cmake\\bin"],
+  "sdk": { "vst3": "D:\\SDK\\vst3sdk" }
+}
+```
+
+没写的键沿用模板（大多写命令名，走 PATH 即可）。然后：
+
+```bash
 python tools/run.py check-toolchain --probe
 ```
 
@@ -65,17 +77,45 @@ python tools/run.py check-toolchain --probe
 显式路径即使不存在也原样返回（让调用方拿到确切路径去报错，而不是静默换成
 PATH 里的另一个版本）。
 
-### `sdk` 段：只是登记
+### `sdk` 段：只是登记（但 projectM 有一处例外）
 
-**不自动加入编译路径。** 编译路径由 `CMakePresets.json` 与各
+**普通登记项不会自动加入编译路径。** 编译路径由 `CMakePresets.json` 与各
 `CMakeLists.txt` 决定。这个段的用途：
 
 - 新设备部署时对照「我机器上这些东西在哪」；
 - 脚本查询（`tc.sdk('projectm')`）；
 - `check-toolchain` 校验路径存在性。
 
-`overlay_env()` 只**回填环境里没有的**标准变量，**不覆盖**已有值——
-sdk 是登记区不是权威来源。
+**例外：projectM。** `tools/run.py` 会把登记里**真正可用**的那个根导出成
+`AURADSP_PROJECTM_ROOT`，并置 `AURADSP_BUILD_PROJECTM_BRIDGE=ON`；
+`CMakePresets.json` 的 `windows-x64` / `linux-x64` 预设通过
+`cacheVariables` 消费这两个环境变量。
+
+「真正可用」的判据（`run._projectm_root`）：
+
+1. 目录存在；
+2. 有 `include/projectM-4/core.h`（或 `Release/include/...`）；
+3. `lib/` 或 `bin/` 下有 `libprojectM-4.so*` / `projectM-4.lib` /
+   `libprojectM-4.dll.a` / `libprojectM-4.dylib`。
+
+**任一条不满足就返回空串，桥保持关闭**——登记了路径但尚未 build 过的
+目录很常见（Linux VM 实测 `build/projectm-sdk/linux-x64/Release` 里只有
+`config.h` 没有 `.so`），把坏路径交给 CMake 会让整个配置失败。
+
+验证链路：
+
+```bash
+python tools/run.py check-toolchain        # 看 projectm 登记项是否 MISS
+# 手工验证一次（以 Linux 为例）：
+export AURADSP_PROJECTM_ROOT=<sdk 根>
+export AURADSP_BUILD_PROJECTM_BRIDGE=ON
+cmake --preset linux-x64 && cmake --build build/linux/x64 --target projectm_bridge
+# 产物：build/linux/x64/core/desktop/visualizer/projectm_bridge/auradsp_projectm_bridge.so
+```
+
+> **注意**：默认 `AURADSP_BUILD_PROJECTM_BRIDGE=OFF`。工具链登记有效时由
+> `run.py` 自动置 ON；直接用 `cmake --preset` 而不经 `run.py` 时需要自己
+> export 这两个变量。
 
 ## 怎么用
 
@@ -122,11 +162,21 @@ projectm-sdk/
   legacy-flat/         早期的平铺布局（保留备查）
 ```
 
-各平台在 `toolchain.local.json` 的 `sdk` 段登记为
-`projectm_<平台>`。构建桥时把它传给 CMake：
+各平台在 `toolchain.local.json` 的 `sdk` 段登记为 `projectm_<平台>`
+（`projectm_windows_x64_msvc` / `projectm_linux_x64` / `projectm_macos_arm64` …）。
+`run.py` 按当前平台挑第一个**可用**的根交给 CMake，见上「`sdk` 段」的例外说明。
+
+**Linux 上补齐 projectM 的方法**（本机实测可行）：
 
 ```bash
-cmake -DAURADSP_PROJECTM_ROOT="<projectm-sdk>/windows-x64-msvc" ...
+# 1. 编 projectM 4.x 并安装到一个自包含目录
+cmake -S <projectm-source> -B build/pm -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=<sdk>/linux-x64/release-install
+cmake --build build/pm -j
+cmake --install build/pm
+# 2. 目录里应有 include/projectM-4/ 与 lib/libprojectM-4.so
+# 3. 在 toolchain.local.json 登记
+#    "sdk": { "projectm_linux_x64": "<sdk>/linux-x64/release-install" }
 ```
 
 ## 常见问题

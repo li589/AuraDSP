@@ -110,6 +110,64 @@ class Merge(unittest.TestCase):
         self.assertEqual(out["search_dirs"], ["b"], "列表应整体替换而非拼接")
 
 
+class ProjectMRoot(unittest.TestCase):
+    """run._projectm_root 的可用性判据（toolchain → CMake 的接缝）。
+
+    这一层必须只认「真的能用」的目录：登记了路径但尚未 build 过的情况
+    很常见（Linux VM 实测 build/projectm-sdk 里只有 config.h 没有 .so）。
+    此时必须返回空串让桥保持关闭，而不是把坏路径交给 CMake 导致配置失败。
+    """
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.td.name)
+        rs = importlib.util.spec_from_file_location(
+            "loader_run", ROOT / "tools" / "run.py")
+        self.run = importlib.util.module_from_spec(rs)
+        rs.loader.exec_module(self.run)
+        self._saved_cache = tc._cache
+
+    def tearDown(self):
+        tc._cache = self._saved_cache
+        self.td.cleanup()
+
+    def _make_sdk(self, name, with_lib=True, with_header=True):
+        root = self.dir / name
+        if with_header:
+            h = root / "include" / "projectM-4"
+            h.mkdir(parents=True)
+            (h / "core.h").write_text("", encoding="utf-8")
+        if with_lib:
+            lib = root / "lib"
+            lib.mkdir(parents=True)
+            (lib / "libprojectM-4.so").write_text("", encoding="utf-8")
+        return root
+
+    def test_usable_root_returned(self):
+        root = self._make_sdk("good")
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), str(root))
+
+    def test_missing_lib_rejected(self):
+        """只有头、没有 .so（VM 上的真实状况）→ 必须判不可用。"""
+        root = self._make_sdk("headonly", with_lib=False)
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+    def test_missing_header_rejected(self):
+        root = self._make_sdk("libonly", with_header=False)
+        tc._pin_cache({"sdk": {"projectm_linux_x64": str(root)}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+    def test_empty_registration_rejected(self):
+        tc._pin_cache({"sdk": {"projectm_linux_x64": ""}})
+        self.run.PLATFORM = "linux"
+        self.assertEqual(self.run._projectm_root(tc), "")
+
+
 class ConfigShape(unittest.TestCase):
     def test_config_parses(self):
         cfg = tc.load()

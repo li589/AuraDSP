@@ -152,6 +152,14 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
         _tc = _toolchain()
         if _tc is not None:
             env = _tc.overlay_env(env)
+            # 把 toolchain 登记的 projectM 根导出成环境变量，
+            # 由 CMakePresets.json 的 windows-x64 / linux-x64 预设消费
+            # （预设里 cacheVariables 引用 $env{AURADSP_PROJECTM_ROOT}）。
+            # 这是「toolchain.json → 标准 cmake --preset 构建」的唯一接缝。
+            pm = _projectm_root(_tc)
+            if pm:
+                env["AURADSP_PROJECTM_ROOT"] = pm
+                env.setdefault("AURADSP_BUILD_PROJECTM_BRIDGE", "ON")
     except Exception:  # noqa: BLE001  配置问题不得让调用器本身失败
         pass
 
@@ -194,6 +202,53 @@ def _toolchain():
         return mod
     except Exception:  # noqa: BLE001
         return None
+
+
+def _projectm_root(tc) -> str:
+    """按当前平台挑出可用的 projectM SDK 根；不可用返回空串。
+
+    只认「真的能用」的根：必须同时有 include/projectM-4/core.h 与
+    lib/ 下的 libprojectM-4 库（或 Windows 的 .lib）。
+    登记了路径但目录尚未 build 过的情况很常见（Linux VM 实测：
+    build/projectm-sdk/linux-x64/Release 只有 config.h，没有 .so），
+    此时返回空串，让 CMake 保持桥关闭而不是配置失败。
+    """
+    plat = PLATFORM
+    order = {
+        "win": ("projectm_windows_x64_msvc", "projectm_windows_x64_mingw",
+                "projectm"),
+        "linux": ("projectm_linux_x64", "projectm"),
+        "mac": ("projectm_macos_arm64", "projectm_macos_x64", "projectm"),
+    }.get(plat, ("projectm",))
+
+    for key in order:
+        root = tc.sdk(key)
+        if not root:
+            continue
+        r = Path(root)
+        if not r.is_dir():
+            continue
+        # 头文件
+        header = r / "include" / "projectM-4" / "core.h"
+        if not header.is_file():
+            # 也接受 <root>/include/projectM-4 在 <root>/Release/include 下的布局
+            alt = r / "Release" / "include" / "projectM-4" / "core.h"
+            if alt.is_file():
+                r = r / "Release"
+                header = alt
+            else:
+                continue
+        # 库文件
+        libdirs = [r / "lib", r / "bin", r / "Release" / "src" / "libprojectM"]
+        pats = ["libprojectM-4.so", "libprojectM-4.so.*", "projectM-4.lib",
+                "libprojectM-4.dll.a", "libprojectM-4.dylib"]
+        for d in libdirs:
+            if not d.is_dir():
+                continue
+            for pat in pats:
+                if any(d.glob(pat)):
+                    return str(r)
+    return ""
 
 
 def prune_logs(name: str, keep: int = LOG_KEEP_PER_TOOL) -> int:
