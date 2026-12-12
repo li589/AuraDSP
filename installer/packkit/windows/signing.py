@@ -22,6 +22,71 @@ from pathlib import Path
 from ..common import die, log
 
 
+def _ps_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
+    """构造 PowerShell 子进程环境：剥离 PS7 模块路径，避免 5.1 误加载。
+
+    从 pwsh 7 会话（或任何 PS7 进程）经 Python `subprocess` 拉起
+    `powershell.exe`（5.1）时会**继承被污染的 PSModulePath**——前几段是
+    `...\\PowerShell\\7\\Modules`。5.1 先命中 PS7 版的
+    Microsoft.PowerShell.Security，导致 `Get-AuthenticodeSignature` 等命令
+    `CommandNotFoundException`（2026-12-12 驱动重签实测）。直接
+    `& powershell.exe` 不出这个问题，因为 PowerShell 宿主会重置路径；
+    Python subprocess 不会。
+
+    Windows 环境变量大小写不敏感，`os.environ` 里真实键名可能是
+    `PSMODULEPATH`（全大写）。必须大小写无关地定位、并删掉所有变体，
+    否则残留的 `PSMODULEPATH` 仍会把污染带进子进程。
+    """
+    env = os.environ.copy()
+    # 大小写无关地找出所有 psmodulepath 变体
+    keys = [k for k in env if k.lower() == "psmodulepath"]
+    raw = env[keys[0]] if keys else ""
+    for k in keys:
+        del env[k]
+    paths = [p for p in raw.split(";") if "powershell\\7" not in p.lower()]
+    env["PSModulePath"] = ";".join(paths)
+    if extra_env:
+        env.update(extra_env)
+    return env
+
+
+def _ps_exe() -> tuple[str, bool]:
+    """选 PowerShell 可执行文件，返回 (路径, 是否需清洗 PSModulePath)。
+
+    优先 pwsh 7（原生 UTF-8、无 5.1 模块污染）；退回 5.1 时必须清洗环境。
+    """
+    pwsh = shutil.which("pwsh")
+    if pwsh:
+        return pwsh, False
+    ps = shutil.which("powershell") or "powershell"
+    return ps, True
+
+
+def run_ps_file(script: Path, argv: list[str] | None = None, *,
+                cwd: Path | str | None = None,
+                timeout: int | None = None,
+                extra_env: dict[str, str] | None = None
+                ) -> subprocess.CompletedProcess[str]:
+    """跨 PowerShell 版本安全地跑 `.ps1` 脚本（`-File` 模式）。
+
+    与 `_run_ps` 同源的环境策略：pwsh 优先；退回 5.1 时剥离 PS7 模块路径，
+    修掉「PSModulePath 污染 → 5.1 命令找不到」这类跨版本故障。
+    调用方负责判定 returncode（脚本自身的退出码要能被看见，不做 check）。
+    """
+    exe, needs_clean = _ps_exe()
+    env = _ps_env(extra_env) if (needs_clean or extra_env) else None
+    cmd = [exe, "-NoProfile", "-ExecutionPolicy", "Bypass",
+           "-File", str(script)] + list(argv or [])
+    try:
+        return subprocess.run(
+            cmd, capture_output=True, text=True, errors="replace",
+            cwd=str(cwd) if cwd else None, env=env,
+            timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            f"PowerShell 脚本超时（{timeout}s）: {script.name}") from None
+
+
 def _run_ps(ps: str, extra_env: dict[str, str] | None = None
             ) -> subprocess.CompletedProcess[str]:
     """跨 PowerShell 版本安全运行命令（pwsh 优先，Windows PowerShell 则隔离 PSModulePath）。
@@ -29,16 +94,8 @@ def _run_ps(ps: str, extra_env: dict[str, str] | None = None
     extra_env 合入子进程环境——敏感值（PFX 口令）走环境传递，
     绝不拼进 -Command 命令串（进程列表可见，INS-13）。
     """
-    exe = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
-    env = None
-    if exe.lower().endswith("powershell.exe") or exe.lower() == "powershell" \
-            or extra_env:
-        env = os.environ.copy()
-        # 避免 Windows PowerShell 5.1 误加载 PS7 模块导致 FormatXmlUpdateException
-        paths = [p for p in env.get("PSModulePath", "").split(";") if "powershell\\7" not in p.lower()]
-        env["PSModulePath"] = ";".join(paths)
-        if extra_env:
-            env.update(extra_env)
+    exe, needs_clean = _ps_exe()
+    env = _ps_env(extra_env) if (needs_clean or extra_env) else None
     try:
         return subprocess.run(
             [exe, "-NoProfile", "-Command", ps],

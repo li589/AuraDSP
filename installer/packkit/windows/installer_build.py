@@ -17,7 +17,7 @@ from pathlib import Path
 from ..common import die, log
 from .signing import (export_test_certificate, resolve_signature_mode,
                       resolve_setup_signature_check,
-                      resolve_signer_thumbprint, sign_file)
+                      resolve_signer_thumbprint, run_ps_file, sign_file)
 from ..paths import (
     BOOTSTRAPPER_SRC,
     BUILD_DIR,
@@ -162,12 +162,17 @@ def build_staging(args) -> None:
     """透传 build_windows.ps1 做全量构建（引擎/桥/ASIO/App → dist）。"""
     if os.name != "nt":
         raise die("--build-staging 只能在 Windows 上执行（build_windows.ps1）")
-    cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File",
-           str(BUILD_WINDOWS_PS1), "-BuildType", args.build_type]
+    argv = ["-BuildType", args.build_type]
     if args.skip_drivers:
-        cmd.append("-SkipDrivers")
-    log(f"构建 staging: {' '.join(cmd)}")
-    subprocess.run(cmd, check=True, cwd=ROOT)
+        argv.append("-SkipDrivers")
+    log(f"构建 staging: build_windows.ps1 {' '.join(argv)}")
+    # 经 run_ps_file：pwsh 优先。build_windows.ps1 无 BOM 含中文，5.1 按
+    # ANSI 解码会解析期报错；且 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块。
+    r = run_ps_file(BUILD_WINDOWS_PS1, argv, cwd=ROOT)
+    if r.returncode != 0:
+        raise die(
+            f"build_windows.ps1 失败（exit={r.returncode}）：\n"
+            + (r.stdout or "")[-1600:] + (r.stderr or "")[-1600:])
 
 
 def installer_dir_status(path: Path | None = None) -> str:

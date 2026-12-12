@@ -908,6 +908,94 @@ def test_windows_pack_gates() -> None:
         check("INS-37 大 PE 头签名包尾块定位", setup_image.verify(signed))
 
 
+def test_paths_exist() -> None:
+    """工具脚本类路径常量必须指向真实文件（防「路径回潮」）。
+
+    2026-12-12 实测：f7e36561 把 tools/windows/* 迁到 tools/build/windows/*，
+    registry.json 同步了，installer/packkit/paths.py 的 BUILD_WINDOWS_PS1 /
+    SYNC_ARTIFACTS 漏改，导致 pack.py --build-staging 与 Linux sync 直接指向
+    不存在的文件。这里只校验「工具/脚本」类常量，构建产物目录（Linux bundle、
+    Android dist）允许缺席。
+    """
+    print("== paths 工具常量存在性 ==")
+    from packkit import paths as P
+    from pathlib import Path as _Path
+    artifact_dirs = {
+        "LINUX_BUNDLE", "ANDROID_DIST_DIR", "ANDROID_APK_DIR",
+        "ANDROID_BUNDLE_DIR", "LINUX_APPDIR",
+    }
+    missing = []
+    for name in ("BUILD_WINDOWS_PS1", "RESOURCE_PIPELINE", "DIST_MANIFEST",
+                 "ENV_SANITIZER", "VERSION_RESOLVER", "SYNC_ARTIFACTS"):
+        val = getattr(P, name, None)
+        if not isinstance(val, _Path):
+            missing.append(f"{name} 不是 Path")
+        elif not val.is_file():
+            try:
+                rel = val.relative_to(P.ROOT)
+            except Exception:
+                rel = val
+            missing.append(f"{name} -> {rel}")
+    check("工具脚本常量全部存在", not missing,
+          "" if not missing else "缺失: " + "; ".join(missing))
+    # 反向：这些常量必须落在 tools/ 或 installer/ 内，不能指到仓库外
+    for name in ("BUILD_WINDOWS_PS1", "SYNC_ARTIFACTS"):
+        val = getattr(P, name)
+        inside = str(val).startswith(str(P.ROOT))
+        check(f"{name} 落在仓库内", inside, str(val))
+
+
+def test_run_ps_file_psmodulepath() -> None:
+    """run_ps_file 在退回 5.1 时会清洗 PS7 污染，Authenticode 命令仍可加载。
+
+    根因：从 pwsh 7 会话经 Python subprocess 拉起 powershell 5.1 时，
+    子进程继承 PS7 的 PSModulePath，5.1 先命中 PS7 版
+    Microsoft.PowerShell.Security → Get-AuthenticodeSignature
+    CommandNotFoundException（2026-12-12 驱动重签实测）。
+    选中 pwsh 时不清洗（pwsh 原生兼容 PS7 模块）；退回 5.1 时 _ps_env 剥离。
+    """
+    print("== run_ps_file PSModulePath 隔离 ==")
+    if os.name != "nt":
+        check("非 Windows 跳过", True)
+        return
+    # 1) 纯逻辑：_ps_env 必须剥掉 PS7 路径
+    polluted = r"C:\Program Files\PowerShell\7\Modules;C:\Windows\System32\WindowsPowerShell\v1.0\Modules"
+    orig = os.environ.get("PSModulePath", "")
+    os.environ["PSModulePath"] = polluted
+    try:
+        cleaned = signing._ps_env().get("PSModulePath", "")
+    finally:
+        os.environ["PSModulePath"] = orig
+    check("_ps_env 剥离 PS7 模块路径",
+          "powershell\\7" not in cleaned.lower(), cleaned[:120])
+    # 保留项：非 PS7 的路径原样留着（不能把 PSModulePath 清空）
+    check("_ps_env 未清空其余模块路径",
+          cleaned.strip() != "" and
+          "windowspowershell" in cleaned.lower(), cleaned[:120])
+
+    # 2) 端到端：强制走 5.1 分支，验证 Authenticode 命令可加载
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        script = Path(td) / "probe.ps1"
+        script.write_text(
+            "try { Get-AuthenticodeSignature -FilePath "
+            "$env:SystemRoot\\System32\\notepad.exe -EA Stop | Out-Null; "
+            "Write-Output 'SIG_OK' } "
+            "catch { Write-Output ('SIG_FAIL:' + $_.Exception.GetType().Name) }\n",
+            encoding="utf-8-sig")
+        os.environ["PSModulePath"] = polluted
+        try:
+            # 只让 5.1 可选：mock 掉 _ps_exe 强制返回 powershell + needs_clean
+            with mock.patch.object(signing, "_ps_exe",
+                                   return_value=("powershell", True)):
+                r = signing.run_ps_file(script)
+        finally:
+            os.environ["PSModulePath"] = orig
+        out = (r.stdout or "") + (r.stderr or "")
+        check("5.1 下 Authenticode 命令可加载", "SIG_OK" in out,
+              out.strip()[:120])
+
+
 def main() -> int:
     for fn in (test_naming, test_round, test_hashing, test_delivery,
                test_resources_order, test_light_resource_completeness,
@@ -919,7 +1007,9 @@ def main() -> int:
                test_installer_dir_stamp,
                test_install_vaio_contract,
                test_wizard_elevation_guards_contract,
-               test_windows_pack_gates):
+               test_windows_pack_gates,
+               test_paths_exist,
+               test_run_ps_file_psmodulepath):
         fn()
         print()
     print(f"{'ALL PASS' if not FAILURES else 'FAILURES: ' + ', '.join(FAILURES)}")
