@@ -90,17 +90,21 @@ String _cfgStr(Map<String, dynamic> cfg, String key, String fallback) {
 /// 属已知 MVP 限制。类定义在 bridge_manager.dart（P1 收敛）。
 const int _kPluginSlots = 4;
 
-/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
-///
-/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
-/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
-/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
-/// 这一点（一崩全崩，什么信息都留不下）。
-///
-/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
-/// 调用方应降级为「不预检、直接加载」。
-({bool ok, List<dynamic> plugins, String err}) probePluginPath(
-  AuraDspLib l,
+/// `auradsp_plugin_probe` 的 Dart 可调用形态（即 [AuraDspLib.pluginProbe]）。
+typedef PluginProbeFn = int Function(
+    Pointer<Void> h,
+    Pointer<Utf8> path,
+    Pointer<Uint8> out,
+    int outCap,
+    Pointer<Uint8> err,
+    int errCap);
+
+/// [probePluginPath] 的扩容阶梯本体：探针函数作参，生产传引擎导出、
+/// 测试传假引擎（TST2-21——阶梯此前只有函数体字样守卫，因为
+/// `AuraDspLib` 是 final class、构造器私有、`pluginProbe` 为 late FFI
+/// 字段，注入不了「容量不足」的假引擎）。
+({bool ok, List<dynamic> plugins, String err}) probePluginWith(
+  PluginProbeFn probe,
   Pointer<Void> h,
   String path,
 ) {
@@ -120,7 +124,7 @@ const int _kPluginSlots = 4;
       final pOut = malloc<Uint8>(outCap);
       final pErr = malloc<Uint8>(errCap);
       try {
-        final rc = l.pluginProbe(h, pPath, pOut, outCap, pErr, errCap);
+        final rc = probe(h, pPath, pOut, outCap, pErr, errCap);
         final err = pErr.cast<Utf8>().toDartString();
         if (rc == 1) {
           final decoded = jsonDecode(pOut.cast<Utf8>().toDartString());
@@ -147,6 +151,22 @@ const int _kPluginSlots = 4;
     malloc.free(pPath);
   }
 }
+
+/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
+///
+/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
+/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
+/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
+/// 这一点（一崩全崩，什么信息都留不下）。
+///
+/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
+/// 调用方应降级为「不预检、直接加载」。扩容阶梯见 [probePluginWith]。
+({bool ok, List<dynamic> plugins, String err}) probePluginPath(
+  AuraDspLib l,
+  Pointer<Void> h,
+  String path,
+) =>
+    probePluginWith(l.pluginProbe, h, path);
 
 /// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
 /// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
@@ -2001,8 +2021,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 m['id'] as String,
                 m['text'] as String,
               );
-              // 各桥返回约定：VB >0=生效，ASIO 0=ok，VAIO >=0=ok；0/<0 均记一笔。
-              if (brc <= 0) {
+              // 成功判据与回放同源（APP1-68/APP1-131）：VB 回生效路数（>0
+              // 成功），ASIO/VAIO 回状态码（0 成功）。此前写成 `brc <= 0`
+              // 记一笔，把 ASIO/VAIO 的成功回执也当异常打日志。
+              if (!bridgeSetParamStrOk(bridgeManager.activeId, brc)) {
                 dbgLog(
                   '${bridgeManager.activeId}: setParamStr ${m['id']} '
                   'rc=$brc',
@@ -3664,6 +3686,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitAttempts = 0;
   var outReinitNextAt = 0;
   var pumpRounds = 0;
+  // WIN-21 后续：VAIO 捕获端点跟随引擎速率/声道。现有设置（采样率、
+  // channels.count/mode、输入/输出模式）变化后由泵每 500ms 检测一次，
+  // 不新增 UI 控件；COM 调用放到独立 isolate，避免卡音频泵。
+  var lastVaioSyncRate = 0;
+  var lastVaioSyncCh = 0;
+  var lastVaioSyncCheckMs = 0;
   var procRounds = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
@@ -3765,6 +3793,45 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       }
       await Future<void>.delayed(Duration(milliseconds: pumpDelayMs));
       pumpRounds++;
+      // 捕获端点格式跟随：引擎速率/声道变化才触发，500ms 节流。
+      {
+        final nowSync = DateTime.now().millisecondsSinceEpoch;
+        if (nowSync - lastVaioSyncCheckMs >= 500) {
+          lastVaioSyncCheckMs = nowSync;
+          final l = lib;
+          final h = handle;
+          if (l != null && h != null) {
+            final outRate = audioOut?.sampleRate ?? 0;
+            final rate = outRate > 0
+                ? outRate
+                : (engineRateHz > 0 ? engineRateHz.round() : 0);
+            var userCh = 2;
+            var userMode = 0;
+            try {
+              userCh = AuraDspLib.getInt(l, h, 'channels.count');
+              userMode = AuraDspLib.getInt(l, h, 'channels.mode');
+            } catch (e, st) {
+              // 读不到就沿用上面的默认值（2ch）；泵循环体内的 catch 按 D4-b
+              // 门禁必须限流留痕，不能静默吞掉。
+              swallowThrottled(e, st, 'vaio-sync');
+            }
+            // channels.mode 0 = matrix（按 count），非 0 = stereo 等下混到 2ch。
+            final syncCh = (userMode == 0 && userCh > 2) ? 8 : 2;
+            if (rate > 0 &&
+                (rate != lastVaioSyncRate || syncCh != lastVaioSyncCh)) {
+              lastVaioSyncRate = rate;
+              lastVaioSyncCh = syncCh;
+              dbgLog('vaio sync start: rate=$rate ch=$syncCh');
+              try {
+                final rc = AuraVaioBridge.syncFormatsDirect(rate, syncCh);
+                dbgLog('vaio sync done: rate=$rate ch=$syncCh rc=$rc');
+              } catch (e, st) {
+                swallowThrottled(e, st, 'vaio-sync');
+              }
+            }
+          }
+        }
+      }
       // 桥模式：WASAPI 泵暂停（设备已 stop），可视化与状态走当前后端。
       // P1：三桥共用一段（互斥保证只有一个 active）；P4：gated 时降载。
       // VAIO 启动失败自愈重试（第四十七轮 S4）：失败时桥不在

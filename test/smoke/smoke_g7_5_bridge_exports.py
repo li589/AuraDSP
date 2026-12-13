@@ -75,7 +75,7 @@ print("== [A] 解析单元 ==")
 # 2026-12-04（review-83caf966 finding-10）：vb 29→30——ab 公共面扩到
 # 15 项（ab_pcm_read 2026-11-24 入列）后，vb 头随 ab_pcm_read 一并新增
 # 声明；此前只改 AB_EXPORTS 漏改 vb 基数，导致 kAba 计数假红。
-N_HEADER = {"asio": 16, "vaio": 16, "vb": 30}      # 旧前缀公共面已于 2026-10-30 下线
+N_HEADER = {"asio": 16, "vaio": 17, "vb": 30}      # VAIO +vaio_sync_formats（WIN-21 格式同步）
 # 统一契约 ab_*（common/aurabridge.h）15 项：声明只出现在 AB_COMMON_H，
 # 由 abi_consistency.py 参与 B1 双向比对。ab_pcm_read 于 2026-11-24
 # 加入公共面（ASIO 真读桥内引擎 PCM；VM/VAIO 诚实返回 0）。

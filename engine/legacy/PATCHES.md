@@ -1952,6 +1952,33 @@ yquist * 0.999，
   dsp_boundary liveprog/conv_alloc_fail 等模式回归。
 - **上游同步冲突风险**：中（四文件多点机械替换）。
 
+## P-086 jdsp/Effects/eel2/nseel-compiler.c — STFT tf_res 先钳后量化（2026-12-13）
+
+- **位置**：`STFT_DynConstructor` 里 `indexFw[5]` 量化前的一段钳位。
+- **动机**：`stftCheckMemoryRequirement` 入口只拦 `|tf_res| > 1e6`，而
+  `(int32_t)(tf_res * 32767)` 在 `tf_res >= 65536` 时超出 int32 可表示
+  范围，是 C 的未定义行为。实测（Windows 引擎）：x86 得 INT_MIN，下游按
+  -65536 处理，分析窗发散，STFT 往返输出塌成 0。ARM64 上按指令语义
+  （`fcvtzs` 饱和）会得 INT_MAX，再被下游钳成 9、一切正常——这一半是
+  推断，未在 ARM 实机实测。同一段参数两平台行为分叉，Windows 一侧是
+  坏的。随包预置（`stftFilter`、`stftDenoise` 等 6 个脚本）只用 1～2，
+  日常踩不到。
+- **改动**：`tf_res > 9` 先钳到 9 再量化——下游 `getAsymmetricWindow`
+  本就把大于 9 的钳成 9，所以 `9 < tf_res < 65536` 这一段量化值逐位
+  不变；负值侧没有下游钳位，在 int32 可量化下界 -65535 饱和。原有有
+  定义的输入全部不变；只有原先的未定义段取得确定值：`[65536, 1e6]`
+  按 9，`[-1e6, -65536]` 按 -65535（与 x86 原先的实际表现同为退化，
+  仅去掉未定义性）。负值仍不赋予设计语义。
+- **行为影响**：Windows 上 `tf_res >= 65536` 的脚本由「输出塌成 0」变为
+  「按 9 处理」；合法预设逐样本不变。
+- **验收**：`smoke_liveprog_gmem_guards.py` 新增 [G18a–e]。修前红：
+  `tf_res=100000` 与 `1e6` 往返 peak=0（旧 DLL 实测）；修后与 `tf_res=9`
+  一致。回归：guard smoke 25/25；`smoke_liveprog_assets_matrix` 223/223
+  （含 `stftFilter`、`stftDenoise` 等 STFT 预置的多采样率处理）；
+  `smoke_liveprog_gmem`、`smoke_liveprog_mc`、`smoke_liveprog_response`、
+  `smoke_liveprog_iir_guard` 全绿。
+- **上游同步冲突风险**：低（单点数行，无签名变化）。
+
 ## 已知残余（本轮未改，非 gmem 主面）
 
 - FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、
@@ -1959,14 +1986,18 @@ yquist * 0.999，
   EEL 设计函数的下层实现，OOM 时仍可能空指针解引用。本轮只钉住
   入口工作缓冲（`h_opt`/`f_def`）与 PFB 生命周期，完整加固需逐算法
   改造，留作后续专项。
+  - **【2026-12-13 细审，未开工】** 实测范围：四个文件 83 个函数、96 处分配、仅 8 处判空；接口全部是不回状态的 `void`，结果经出参写出。只有 `generalFdesign.c` 被 EEL 内建直接调用（`nseel-compiler.c` 22 处），其余三个是它的下层。判定它不属于「修法明确的小修」：(a) 失败要经 `void` 接口逐层传回内建层，得先定「返回 int」的统一约定并改完全部调用点；(b) 现有守卫冒烟全是「非法输入拒绝」路径，没有分配失败注入手段，逐处加判空也无法用执行验证，得先给数值库建一个测试期分配器接缝。建议单独立项：先做 (b)，再逐算法加固。下条 HPFloat 同属此专项。
 - HPFloat 深层转换（`atox`/`xpr_asprint` 内部数组）同属数值库，
   `xpr_asprint` 返回 NULL 已在调用点处理，但其内部中途 OOM 未逐个
   加固。
+  - **【2026-12-13 细审，未开工】** 并入上条专项（数值库 OOM 加固），理由同上。
 - `arburgTrainModel` 的 `to` 仍只受池长约束，最坏 CPU 量约
   `coeff × to`；属计算预算问题，非内存越界，本轮未加迭代上限。
+  - **【2026-12-13 细审，未开工】** 加迭代上限会静默截断训练区间、改变模型结果，上限取多少是语义决策，需 owner 定；未动。
 - `stftCheckMemoryRequirement` 的 `tf_res` 上限 1e6 超出
   `(int32_t)(tf_res*32767)` 的安全量化范围，超大值会出现
   实现定义的整数转换（该字段随后被 clamp 到 9，非内存安全问题）。
+  - **【2026-12-13 已修复】** P-086：先钳后量化。两点更正本条原判：该转换在 C 里是**未定义行为**而非「实现定义」；Windows 上实测得 INT_MIN、按 -65536 处理，输出塌成 0，并非「随后被 clamp 到 9」。
 - `dataSectionToRamDisk` 当前无调用方，已加参数守卫仅作防御。
 - 本构建无 JIT/原生后端，守卫只覆盖字节码解释器路径；如未来接入
   JIT，需在代码生成层复用同一跨度契约。

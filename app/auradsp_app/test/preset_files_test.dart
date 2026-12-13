@@ -97,13 +97,26 @@ void main() {
   });
 
   group('导入闸门', () {
+    // 每份导入文件放进临时目录下新建的专属子目录，唯一性由操作系统保证。
+    // 原先拿微秒时间戳拼文件名：CI 虚拟机上时钟刻度粗，连续两次 writeTemp
+    // 可能拿到同一微秒，后写的把先写的覆盖掉——J6b 在 2026-12-12 与
+    // 2026-12-13 两次出现「4.5 应被拒」却导入成功（拿到的其实是 4.0 那份
+    // 的内容）；本机刻度细，从不复现。把文件名换成一个常量即可稳定复现。
+    final tempDirs = <Directory>[];
     String writeTemp(Map<String, dynamic> json) {
-      final f = File('${Directory.systemTemp.path}'
-          '${Platform.pathSeparator}aura_import_'
-          '${DateTime.now().microsecondsSinceEpoch}.json');
+      final dir = Directory.systemTemp.createTempSync('aura_import_');
+      tempDirs.add(dir);
+      final f = File('${dir.path}${Platform.pathSeparator}preset.json');
       f.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(json));
       return f.path;
     }
+
+    tearDown(() {
+      for (final d in tempDirs) {
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      }
+      tempDirs.clear();
+    });
 
     test('版本高于当前 schema 的文件被拒绝（不当成空预设导入）', () {
       final path = writeTemp({

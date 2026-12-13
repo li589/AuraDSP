@@ -42,11 +42,13 @@ class _AsioIoPanel extends StatelessWidget {
               ],
             ),
             AuraSwitch(
+              // 录制 id（S2 约定 `<分节>.<名字>`）：生成式 UI 测试与回归
+              // 用例都靠它定位——页面上「ASIO 模式」文字有两处（范式
+              // 选择器 + 本面板标题），按文字找开关不稳。
+              key: const ValueKey('settings.asioChain'),
               value: enabled,
-              onChanged: (v) {
-                model.setPipelineInputEnabled(v);
-                model.setPipelineOutputEnabled(v);
-              },
+              // APP2-90：两枚使能一次落地，不经过「输入开/输出关」的半态。
+              onChanged: model.setAsioChainEnabled,
             ),
           ],
         ),

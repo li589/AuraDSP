@@ -53,6 +53,8 @@ class _ConvolverCard extends StatelessWidget {
           return Opacity(
             opacity: blocked ? 0.35 : 1.0,
             child: AuraSwitch(
+              key: const ValueKey('param.convolver.enable'),
+              traceSection: 'convolver',
               value: blocked ? false : model.convEnabled,
               onChanged:
                   blocked ? null : (v) => model.setConvolverEnabled(v),
@@ -71,7 +73,12 @@ class _ConvolverCard extends StatelessWidget {
                   icon: Icons.folder_open_outlined,
                   title: l.convIrTitle,
                   actions: [
-                    AuraChip(l.convOpenIr, icon: Icons.folder_open_outlined,
+                    // 「打开 IR」在无文件 / 已加载两个分支各出现一次（互斥，
+                    // 同一时刻只有一个在树上），是同一个动作，共用一个 id。
+                    AuraChip(l.convOpenIr,
+                        key: const ValueKey('convolver.openIr'),
+                        traceSection: 'convolver',
+                        icon: Icons.folder_open_outlined,
                         onTap: () => _pickIr(context)),
                   ],
                 ),
@@ -102,9 +109,16 @@ class _ConvolverCard extends StatelessWidget {
                     : l.convIrTitle,
                 detail: '${model.convChannels}ch · $dur',
                 actions: [
-                  AuraChip(l.convOpenIr, icon: Icons.folder_open_outlined,
+                  AuraChip(l.convOpenIr,
+                      key: const ValueKey('convolver.openIr'),
+                      traceSection: 'convolver',
+                      icon: Icons.folder_open_outlined,
                       onTap: () => _pickIr(context)),
-                  AuraChip(l.convClear, icon: Icons.delete_outline, danger: true,
+                  AuraChip(l.convClear,
+                      key: const ValueKey('convolver.clearIr'),
+                      traceSection: 'convolver',
+                      icon: Icons.delete_outline,
+                      danger: true,
                       onTap: () => model.clearConvolver()),
                 ],
               ),
@@ -117,6 +131,8 @@ class _ConvolverCard extends StatelessWidget {
                 const SizedBox(height: AuraSpace.md),
               ],
               ValueSlider(
+                controlId: 'param.convolver.mix',
+                controlSection: 'convolver',
                 label: l.convMix,
                 infoMessage: l.convHintMix,
                 value: model.convMix,

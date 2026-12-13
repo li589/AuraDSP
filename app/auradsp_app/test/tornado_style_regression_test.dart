@@ -808,12 +808,15 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    // APP2-102 色相改色环取模（旧 clamp 长播饱和到 LUT 末端）后，
-    // 固定时刻渲染合法变化，golden 基线过期。VM 无 Flutter 工具链
-    // 无法再生 PNG，按基线失效口径单用例明示隔离（不放宽容差）。
-    // 恢复路径：开发机跑
+    // 固定时刻的软件黄金图：从 0.75s 起按 30fps 走 91 帧后截 480×320，
+    // 钉住粒子龙卷风的粒子分布与配色。它是精确像素比对，动过
+    // style_tornado.dart 的渲染路径后必跑；确属预期变化才在开发机跑
     //   flutter test --update-goldens test/tornado_style_regression_test.dart
-    // 目检新图确为色相环绕而非渲染损坏后提交 PNG 并移除本 skip。
+    // 再生，并且先看新旧差异图、确认变化可解释，再提交 PNG。
+    // 历史：APP2-102 把色相由 clamp 改成色环取模后旧基线过期，曾按
+    // 「基线失效」口径单用例 skip 隔离；2026-12-13 在开发机再生并目检后
+    // 解除——新旧亮度图相关系数 0.995、背景逐像素不变，变化只在粒子
+    // 配色（色带沿高度绕环约 0.74 圈），是修复的预期效果而非渲染损坏。
     testWidgets('particle tornado matches a fixed-time software golden', (
       tester,
     ) async {
@@ -829,7 +832,7 @@ void main() {
         find.byKey(const Key('tornado-capture')),
         matchesGoldenFile('goldens/tornado_fixed_time.png'),
       );
-    }, skip: true); // APP2-102 色相取模后 golden 基线过期，待开发机 --update-goldens 再生目检后移除
+    });
   });
 }
 

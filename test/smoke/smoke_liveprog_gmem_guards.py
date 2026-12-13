@@ -23,6 +23,8 @@ STFT/arburg/polyphase 字段做了整段校验；非法输入整次拒绝或按�
   [G15] xfrexp/xsfmod 输出段校验
   [G16] WAV 解码 base>=池尾拒绝、合法解码仍工作
   [G17] region 句柄索引越界/类型不符拒绝（字符串/HPF/线程）
+  [G18] STFT tf_res 量化边界：9 以上一律按 9（含 >=65536 的越界段），
+        |tf_res| > 1e6 仍拒绝（P-086）
 
 用法：python test/smoke/smoke_liveprog_gmem_guards.py（退出码 0 = 全绿）
 """
@@ -300,6 +302,44 @@ case("[G10] STFT 字段伪造/池尾偏移拒绝，合法 init/fft 往返输出�
     "spl0 = 0.2 * ok;",
     "spl1 = spl0;",
 ]))
+
+# ---- [G18] STFT tf_res 量化边界（P-086）----
+# 入口只拦 |tf_res| > 1e6，而 (int32_t)(tf_res*32767) 在 tf_res >= 65536 时
+# 越界转换（未定义行为）：x86 得 INT_MIN，下游按 -65536 处理，分析窗发散、
+# 往返输出塌成 0；ARM64 饱和到 INT_MAX 后被钳成 9，一切正常。修后先钳 9
+# 再量化：9 < tf_res <= 1e6 一律按 9，往返输出与 tf_res=9 一致。
+def _stft_roundtrip(tf):
+    return "\n".join([
+        "@init",
+        "idx1 = 0;",
+        "struct1 = 200;",
+        "memreq = stftCheckMemoryRequirement(idx1, 64, 4, %r);" % tf,
+        "required = stftInit(idx1, struct1);",
+        "inBuf = 2000;",
+        "outBuf = 3000;",
+        "bufpos = 0;",
+        "mx = 0;",
+        "@sample",
+        "inBuf[bufpos] = 0.25;",
+        "bufpos += 1;",
+        "bufpos >= required ? (",
+        "  e1 = stftForward(inBuf, idx1, struct1, 1);",
+        "  e2 = stftBackward(inBuf, idx1, struct1, 1);",
+        "  i = 0;",
+        "  loop(required, outBuf[i] = inBuf[i]; mx = max(mx, abs(inBuf[i])); i += 1);",
+        "  bufpos = 0;",
+        ");",
+        # NaN 比较为假：往返一旦出非有限值，这里输出 0 而不是 0.2。
+        "spl0 = (mx > 0.1) ? 0.2 : 0;",
+        "spl1 = spl0;",
+    ])
+
+
+case("[G18a] tf_res=9 往返输出正常", _stft_roundtrip(9.0))
+case("[G18b] tf_res=100000（越界段）按 9 处理，往返输出正常", _stft_roundtrip(100000.0))
+case("[G18c] tf_res=1e6（入口上界）按 9 处理，往返输出正常", _stft_roundtrip(1000000.0))
+case("[G18d] tf_res=-100000（越界段）输出有限", _stft_roundtrip(-100000.0), expect_peak=None)
+case("[G18e] tf_res=1.1e6 入口拒绝，无输出", _stft_roundtrip(1100000.0), expect_peak=0.0)
 
 # ---- [G11] PinkNoise ----
 case("[G11] InitPinkNoise/GeneratePinkNoise 结构跨度校验", "\n".join([

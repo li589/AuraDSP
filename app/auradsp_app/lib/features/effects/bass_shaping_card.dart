@@ -30,6 +30,10 @@ class BassShapingCard extends StatelessWidget {
       trailing: Opacity(
         opacity: model.systemFxCardBlocked('bass_shaping') ? 0.35 : 1.0,
         child: AuraSwitch(
+          // 总开关是纯 UI 虚拟开关（重定向到 shelf.enable，无独立引擎
+          // 参数），所以不带 param. 前缀；下面两个模块开关是真引擎参数。
+          key: const ValueKey('bass_shaping.enable'),
+          traceSection: 'bass_shaping',
           value: model.systemFxCardBlocked('bass_shaping')
               ? false
               : model.bassShapingOn,
@@ -80,6 +84,8 @@ class BassShapingCard extends StatelessWidget {
               ),
             ),
             AuraSwitch(
+              key: const ValueKey('param.shelf.enable'),
+              traceSection: 'bass_shaping',
               value: model.shelfOn,
               onChanged: (v) => model.setShelfEnabled(v),
             ),
@@ -258,6 +264,8 @@ class BassShapingCard extends StatelessWidget {
                   ),
                 ),
                 AuraSwitch(
+                  key: const ValueKey('param.bassmono.enable'),
+                  traceSection: 'bass_shaping',
                   value: model.bassmonoOn,
                   onChanged: (v) => model.setBassmonoEnabled(v),
                 ),
@@ -300,6 +308,8 @@ class BassShapingCard extends StatelessWidget {
                 SizedBox(
                   width: context.isMobile ? 150 : 196,
                   child: AuraSegmented<int>(
+                    key: const ValueKey('bass_shaping.bassmonoMerge'),
+                    traceSection: 'bass_shaping',
                     dense: context.isMobile,
                     segments: [
                       AuraSegment(0, l.bassMonoMergePerPair),

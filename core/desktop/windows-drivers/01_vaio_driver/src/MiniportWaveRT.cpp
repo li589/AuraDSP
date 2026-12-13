@@ -118,6 +118,35 @@ CMiniportWaveRT::GetDescription(
     return STATUS_SUCCESS;
 }
 
+// WIN-21: the capture pin publishes only 48 kHz / 2 ch, but the bit depth is
+// deliberately open (16/24/32-bit PCM and 32-bit float).  The Windows capture
+// endpoint builder proposes a PCM format when it creates a microphone
+// endpoint; a float-only gate makes endpoint creation fail with no default
+// format.  Rate and channel count are still enforced by the caller.
+static BOOLEAN
+AuraCaptureFormatAllowed(
+    _In_ const GUID & SubFormat,
+    _In_ ULONG        BitsPerSample,
+    _In_ ULONG        ValidBitsPerSample
+    )
+{
+    if (IsEqualGUIDAligned(SubFormat, KSDATAFORMAT_SUBTYPE_WILDCARD))
+    {
+        return TRUE;
+    }
+    if (IsEqualGUIDAligned(SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT))
+    {
+        return BitsPerSample == 32 && ValidBitsPerSample == 32;
+    }
+    if (IsEqualGUIDAligned(SubFormat, KSDATAFORMAT_SUBTYPE_PCM))
+    {
+        if (BitsPerSample == 16) return ValidBitsPerSample == 16;
+        if (BitsPerSample == 24) return ValidBitsPerSample == 24;
+        if (BitsPerSample == 32) return ValidBitsPerSample >= 8 && ValidBitsPerSample <= 32;
+    }
+    return FALSE;
+}
+
 #pragma code_seg("PAGE")
 STDMETHODIMP_(NTSTATUS)
 CMiniportWaveRT::DataRangeIntersection(
@@ -205,10 +234,12 @@ CMiniportWaveRT::DataRangeIntersection(
     ULONG reqSampleRate = 0;
     DWORD reqChannelMask = 0;
     BOOLEAN isExtensible = FALSE;
+    BOOLEAN isConcrete = FALSE;   // WIN-21: client supplied a full WAVEFORMATEX, not a range probe
 
     if (ClientDataRange->FormatSize >= sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE))
     {
         PKSDATAFORMAT_WAVEFORMATEXTENSIBLE clientWfe = (PKSDATAFORMAT_WAVEFORMATEXTENSIBLE)ClientDataRange;
+        isConcrete = TRUE;
         reqChannels = clientWfe->WaveFormatExt.Format.nChannels;
         reqBits = clientWfe->WaveFormatExt.Format.wBitsPerSample;
         // 格式升级一期：有效位深单独保留——24-in-32 的容器位深是 32、
@@ -242,6 +273,7 @@ CMiniportWaveRT::DataRangeIntersection(
     else if (ClientDataRange->FormatSize == sizeof(KSDATAFORMAT_WAVEFORMATEX))
     {
         PKSDATAFORMAT_WAVEFORMATEX clientWfx = (PKSDATAFORMAT_WAVEFORMATEX)ClientDataRange;
+        isConcrete = TRUE;
         reqChannels = clientWfx->WaveFormatEx.nChannels;
         reqBits = clientWfx->WaveFormatEx.wBitsPerSample;
         reqValidBits = reqBits;   // 非扩展格式没有填充位概念
@@ -293,6 +325,34 @@ CMiniportWaveRT::DataRangeIntersection(
     else
     {
         RETURN_STATUS(STATUS_NO_MATCH);
+    }
+
+    //
+    // WIN-21 (2026-12-13): the capture pin publishes only 48 kHz / 2 ch
+    // formats (16/24/32-bit PCM and 32-bit float, see
+    // AuraWaveCaptureDataRangesStream).  A concrete proposal with a different
+    // rate or channel count is rejected outright with STATUS_NO_MATCH - we
+    // never rewrite a different proposal back to the client (that is how
+    // Windows ended up pinning capture at 44.1 kHz while the ring ran at
+    // 48 kHz).  Bit depth is handled by AuraCaptureFormatAllowed because the
+    // endpoint builder legitimately proposes PCM; the read path converts any
+    // of the published bit depths to the requested capture stream geometry.
+    // Range probes are left to the generic intersection below.
+    //
+    if (PinId == KSPIN_WAVE_CAPTURE_SINK && isConcrete)
+    {
+        if (!AURA_CAPTURE_RATE_ALLOWED(reqSampleRate) ||
+            !AURA_CAPTURE_CHANNELS_ALLOWED(reqChannels) ||
+            !AuraCaptureFormatAllowed(clientSubFormat, reqBits, reqValidBits))
+        {
+            RETURN_STATUS(STATUS_NO_MATCH);
+        }
+        /* Wildcard resolves to the PCM family; the published bit-depth ranges
+         * then decide whether this specific proposal is acceptable. */
+        if (IsEqualGUIDAligned(clientSubFormat, KSDATAFORMAT_SUBTYPE_WILDCARD))
+        {
+            clientSubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+        }
     }
 
     if (IS_VALID_WAVEFORMATEX_GUID(&clientSubFormat))

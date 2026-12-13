@@ -59,6 +59,9 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
       trailing: Opacity(
         opacity: m.systemFxCardBlocked('reverb') ? 0.35 : 1.0,
         child: AuraSwitch(
+          // 录制 id 与注册表 reverb.enable 同名：同一个引擎开关，手写绑定而已。
+          key: const ValueKey('param.reverb.enable'),
+          traceSection: 'reverb',
           value: m.systemFxCardBlocked('reverb') ? false : isEnabled,
           onChanged: m.systemFxCardBlocked('reverb')
               ? null
@@ -88,6 +91,10 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
               for (var i = 0; i < kReverbCuratedPresets.length; i++)
                 AuraChip(
                   labels[i],
+                  // 选项类 id 不带 param. 前缀、按固定 curated 顺序编序号，
+                  // 与 ParamChoiceChips 的 `<引擎 id>#<序号>` 同口径。
+                  key: ValueKey('reverb.preset#$i'),
+                  traceSection: 'reverb',
                   selected: isEnabled &&
                       m.reverbPreset == kReverbCuratedPresets[i],
                   onTap: () => m.selectReverbPreset(kReverbCuratedPresets[i]),
@@ -95,11 +102,15 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
               if (legacyId != null)
                 AuraChip(
                   l.reverbLegacyPreset(legacyId),
+                  key: const ValueKey('reverb.preset#legacy'),
+                  traceSection: 'reverb',
                   selected: isEnabled,
                   onTap: () => m.selectReverbPreset(legacyId),
                 ),
               AuraChip(
                 l.reverbCustom,
+                key: const ValueKey('reverb.preset#custom'),
+                traceSection: 'reverb',
                 icon: Icons.tune_rounded,
                 selected: isEnabled && m.reverbPreset == -2,
                 onTap: () {
@@ -137,6 +148,8 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
 
           // 4. 核心滑块：混响干湿比 (Wet/Dry Mix)
           ValueSlider(
+            controlId: 'param.reverb.wet',
+            controlSection: 'reverb',
             label: l.reverbMix,
             infoMessage: l.reverbHintMix,
             value: m.fvWet,
@@ -202,6 +215,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
         children: [
           // WP2：预延迟在立体声与多声道自定义混响均支持。
           ValueSlider(
+            controlId: 'param.reverb.predelay',
+            controlSection: 'reverb',
             label: l.reverbPredelay,
             infoMessage: l.reverbPredelayInfo,
             value: m.reverbPredelay,
@@ -217,6 +232,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: m.setReverbPredelay,
           ),
           ValueSlider(
+            controlId: 'param.reverb.roomSize',
+            controlSection: 'reverb',
             label: l.reverbRoomSize,
             infoMessage: l.reverbHintSize,
             value: m.fvRoomSize,
@@ -232,6 +249,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('roomSize', v),
           ),
           ValueSlider(
+            controlId: 'param.reverb.decay',
+            controlSection: 'reverb',
             label: l.fvDecayLabel,
             infoMessage: l.reverbHintDecay,
             value: m.fvDecay,
@@ -247,7 +266,11 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('decay', v),
           ),
           ValueSlider(
+            // 外层 key 供 reverb_width_ui_test 取 ValueSlider 本体；
+            // 录制 id 落在内层 Slider 上（ValueSlider 自行挂 key）。
             key: const ValueKey('reverbWidthSlider'),
+            controlId: 'param.reverb.width',
+            controlSection: 'reverb',
             label: l.reverbStereoWidth,
             infoMessage:
                 m.reverbMcPath ? l.reverbHintWidthMc : l.reverbHintWidth,
@@ -264,6 +287,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('width', v),
           ),
           ValueSlider(
+            controlId: 'param.reverb.damp',
+            controlSection: 'reverb',
             label: l.fvDampLabel,
             infoMessage: l.reverbHintDamp,
             value: m.fvDamp,
@@ -279,6 +304,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             onChangedEnd: (v) => m.setReverbCustomParam('damp', v),
           ),
           ValueSlider(
+            controlId: 'param.reverb.dry',
+            controlSection: 'reverb',
             label: l.fvDryLabel,
             infoMessage: l.reverbHintDry,
             value: m.fvDry,
@@ -298,6 +325,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
             child: Column(
               children: [
                 _AutoGainRow(
+                  traceId: 'param.reverb.autogain',
+                  traceSection: 'reverb',
                   label: l.autoGainCompensation,
                   tooltip: l.autoGainCompensationTooltip,
                   value: m.reverbAutoGain,
@@ -306,6 +335,8 @@ class _SpatialReverbAdvanced extends StatelessWidget {
                 ),
                 const SizedBox(height: AuraSpace.xs),
                 ValueSlider(
+                  controlId: 'param.reverb.outgain',
+                  controlSection: 'reverb',
                   label: l.outputGainGate,
                   infoMessage: l.outputGainGateTooltip,
                   value: m.reverbOutputGain,

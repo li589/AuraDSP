@@ -78,6 +78,9 @@ class DebugTrace {
   final Set<String> _controls = <String>{};
   final Set<String> _acked = <String>{};
 
+  /// 本会话实际产生过 control.hit 的可录控件（覆盖率的分子）。
+  final Set<String> _hitSeen = <String>{};
+
   final StringBuffer _pending = StringBuffer();
   RandomAccessFile? _file;
   int _bytesWritten = 0;
@@ -90,6 +93,9 @@ class DebugTrace {
   List<DebugEvent> get lastEvents => List<DebugEvent>.unmodifiable(_last);
   int get controlCount => _controls.length;
   int get ackCount => _acked.length;
+
+  /// 已被点过的可录控件数；与 [controlCount] 之比即录制覆盖率。
+  int get hitCount => _hitSeen.length;
   Set<String> get controls => Set<String>.unmodifiable(_controls);
 
   /// 命令行入口；无 --debug 时完全不产生文件/定时器。
@@ -243,6 +249,7 @@ class DebugTrace {
     _last.clear();
     _controls.clear();
     _acked.clear();
+    _hitSeen.clear();
     _seq = 0;
     _initialized = false;
   }
@@ -274,29 +281,33 @@ class DebugTrace {
     }
   }
 
-  /// UI 控件登记：首次出现记一条 register，供覆盖率面板统计。
+  /// 可录控件登记：首次出现记一条 register，是录制覆盖率的分母。
+  ///
+  /// **登记 id 必须与该控件 [controlHit] 上报的 id 逐字相同**（单通道约定，
+  /// 2026-12-13 owner 裁定「只留一套、不要冗余」）。覆盖率 = 命中 ∩ 登记 /
+  /// 登记，两边同口径才可算。此前这里还登记参数绑定控件的裸引擎 id（如
+  /// `reverb.wet`），而命中用的是 `param.reverb.wet`：裸 id 永远等不到命中，
+  /// 特效页点遍也到不了 90%，HUD 的计数还被同一控件重复贡献两次。
+  ///
+  /// 在控件**构建期**登记：带 `ValueKey<String>` 的基础控件由
+  /// `registerBaseControl` 统一处理，自己上报的控件各自在 build 里调。这样
+  /// 没被点到的控件也进得了分母——只在命中时才登记的话，覆盖率对这类控件
+  /// 恒为 100%，等于没测。[controlHit] 里那次登记只是兜底。
+  ///
+  /// 参数绑定控件的引擎参数 id 不走这里：由 [controlHit] 的 `param` 参数写进
+  /// `control.hit`，供 UI→DSP 链路核对（tools/probes/debug/summarize_trace.py）
+  /// 按引擎 id 与 `param.send` / `engine.ack` 对账。
   void registerControl(String id, {String kind = 'param'}) {
     if (!enabled || id.isEmpty || _controls.contains(id)) return;
     _controls.add(id);
     event('ui', 'control.register', data: {'id': id, 'kind': kind});
   }
 
-  /// 用户实际操作：滑块拖动、开关切换、chip 点击等。
-  void uiControl(
-    String id,
-    Object? value, {
-    String widget = 'param',
-    String? section,
-  }) {
-    if (!enabled) return;
-    registerControl(id, kind: widget);
-    event(
-      'ui',
-      'control',
-      data: {'id': id, 'widget': widget, 'value': value, 'section': ?section},
-    );
-  }
-
+  /// 没接 key 的控件的兜底上报：只有类别与可读 label，没有稳定 id、没有几何，
+  /// 不能回放，也不进覆盖率。
+  ///
+  /// 接了 key 的控件只发 [controlHit]，不再发 tap——一次交互只出一条 ui 控件
+  /// 事件。此前基础控件在已接 key 时两条都发，是同一类冗余（2026-12-13 清）。
   void tap(String widget, String label) {
     if (!enabled) return;
     event('ui', 'tap', data: {'widget': widget, 'label': label});
@@ -304,8 +315,9 @@ class DebugTrace {
 
   /// 用户实际操作控件时的**完整事实**（2026-12-07，UI 测试自动化基础）。
   ///
-  /// 与 [uiControl] 的区别：那个只记「id + 值」，本方法额外记录**几何**，
-  /// 让离线工具能把一次真实点击换算成不依赖分辨率的相对坐标。
+  /// 这是 ui 控件事件的**唯一**通道（2026-12-13 起单通道，旧通道 `uiControl`
+  /// 已删）：一次交互只出一条 `control.hit`，同时带稳定 id、几何与值，离线
+  /// 工具据此把一次真实点击换算成不依赖分辨率的相对坐标。
   ///
   /// 实现要点：
   /// - 用 `context.findRenderObject()` 取 RenderBox。控件没挂载（dispose
@@ -313,17 +325,26 @@ class DebugTrace {
   /// - 坐标一律**逻辑像素**（Flutter 内部口径）；物理像素与系统缩放另记，
   ///   供回放时还原 DPI 环境（§5 坐标模型）。
   /// - 只记录控件矩形与点击点，**不记录任何用户输入内容**（隐私边界）。
+  ///
+  /// [param] 是参数绑定控件的引擎参数 id（如 `reverb.wet`），写进 `control.hit`
+  /// 的 `param` 字段：UI→DSP 链路核对据此按引擎 id 与 `param.send` /
+  /// `engine.ack` 对账（原先由旧通道 `uiControl` 另发一条事件承担，已并入）。
+  /// 只有拿得到 `ParamSpec` 的调用方才传——手写控件的录制 id 形如
+  /// `param.xxx` 只是命名约定，不保证等于引擎 id，不传就不写这个字段，
+  /// 免得核对脚本报出假的「缺回执」。
   void controlHit(
     String id, {
     required BuildContext context,
     String widget = 'param',
     String? section,
+    String? param,
     String? label,
     Object? value,
     Offset? globalPoint,
   }) {
     if (!enabled || id.isEmpty) return;
     registerControl(id, kind: widget);
+    _hitSeen.add(id);
 
     // 非 final：try 与 catch 两个分支各自赋值（Dart 不允许 final 局部变量
     // 在 try/catch 中重复赋值）。默认值即「未取到」的诚实表示。
@@ -338,6 +359,7 @@ class DebugTrace {
             'id': id,
             'widget': widget,
             'section': ?section,
+            'param': ?param,
             'label': ?label,
             'value': ?value,
             'geometry': 'unavailable',
@@ -379,6 +401,7 @@ class DebugTrace {
         'id': id,
         'widget': widget,
         'section': ?section,
+        'param': ?param,
         'label': ?label,
         'value': ?value,
         'geo': geo,
@@ -619,4 +642,65 @@ class DebugTrace {
     }
     return out;
   }
+}
+
+/* ---- 基础交互控件的录制接入（UI 录制 S2，2026-12-13 合并为单通道）----
+ *
+ * 这是 ui 控件事件的**唯一**机制：基础控件带 `ValueKey<String>` 时，key 就是
+ * 录制 id，控件自己在**构建期登记**、在**被点到时自报**（带自身几何）。
+ * 调用方只管把 key、`traceSection`（回放时加载哪一页/哪一类）和参数绑定
+ * 控件的 `traceParam`（引擎参数 id）传进来，不再各自手写 controlHit。
+ * 2026-12-13 之前 ParamSwitch / ParamChoiceChips 等由调用方自报、key 挂在
+ * 外层 KeyedSubtree 上，两套写法并存，是重复上报的来源（owner 裁定
+ * 「只留一套、不要冗余」）。
+ *
+ * 没接 key 的实例不上报、不登记，只退化发一条 `ui.tap`（类别 + 可读
+ * label）供调试面板看个大概，不能回放；接了 key 的只出 `control.hit`。
+ *
+ * id 与 key 必须同源：生成器对每一步做 `find.byKey(ValueKey(id))`，并断言
+ * 该控件的矩形等于录制矩形（设计文档 §6.4）。id 另起一套名字就会
+ * 「录得到、找不到」。
+ *
+ * `traceSection` 原样写进 `control.hit` 的 section：生成器据它决定回放时
+ * 加载哪一页、特效页加载哪一类；不传则按特效页 front 类处理，卡在别的类
+ * 里的控件会找不到。
+ *
+ * 适用：AuraSwitch / AuraChip / AuraChoiceChip / AuraSegmented / AuraDropdown
+ * （lib/ui/chrome.dart、lib/ui/widgets.dart）。自己绘制、拿不到基础控件的
+ * （ValueSlider、外壳的导航与电源键、插件页的行内控件）直接调
+ * `DebugTrace.controlHit`，口径相同。
+ */
+
+/// 控件带 `ValueKey<String>` 时返回它作为录制 id，否则 null。
+String? baseControlTraceId(Key? key) =>
+    key is ValueKey<String> ? key.value : null;
+
+/// 基础控件构建期登记：覆盖率分母才含未被点到的控件。[traceId] 为 null 时
+/// 什么都不做。
+void registerBaseControl(String? traceId, {required String widget}) {
+  if (traceId == null) return;
+  DebugTrace.instance.registerControl(traceId, kind: widget);
+}
+
+/// 基础控件的几何自报；[traceId] 为 null（未接 key）时什么都不做。
+/// [param] 是参数绑定控件的引擎参数 id，原样写进 `control.hit`。
+void baseControlHit(
+  String? traceId, {
+  required BuildContext context,
+  required String widget,
+  String? section,
+  String? param,
+  String? label,
+  Object? value,
+}) {
+  if (traceId == null) return;
+  DebugTrace.instance.controlHit(
+    traceId,
+    context: context,
+    widget: widget,
+    section: section,
+    param: param,
+    label: label,
+    value: value,
+  );
 }

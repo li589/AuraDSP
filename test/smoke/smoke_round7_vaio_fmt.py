@@ -66,7 +66,9 @@ check("start 清零 fmtResyncs",
 check("SetFormat 镜像 Init 发布几何（OnFormatChange x2+）",
       DRV.count("AuraControlDevice_OnFormatChange") >= 2)
 sf = DRV.find("CMiniportWaveRTStream::SetFormat")
-sf_seg = DRV[sf:sf + 2400] if sf >= 0 else ""
+# WIN-21（2026-12-13）：捕获分支让 SetFormat 变长，窗口从 2400 放宽到
+# 3600；断言本身不变（仍在函数体内找到几何发布与成员更新）。
+sf_seg = DRV[sf:sf + 3600] if sf >= 0 else ""
 check("SetFormat 段内含几何发布与成员更新",
       "AuraControlDevice_OnFormatChange" in sf_seg
       and "m_ulBlockAlign" in sf_seg)

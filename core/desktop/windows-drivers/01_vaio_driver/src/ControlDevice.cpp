@@ -16,6 +16,8 @@ Abstract:
 
 #include "ControlDevice.h"
 #include "RingCursor.h"
+#include "../../common/AuraCaptureConvert.h"
+#include "../../common/AuraRingGrid.h"
 #include <wdmsec.h>
 
 //=============================================================================
@@ -72,6 +74,25 @@ static ULONG                    g_ulCurrentValidBits    = AURA_DEFAULT_BITS_PER_
 static ULONG                    g_ulRingDataSize        = 0;
 static ULONGLONG                g_ullTotalFramesWritten = 0;
 static ULONGLONG                g_ullTotalFramesRead    = 0;
+
+// WIN-21（2026-12-13）：捕获端点发布/协商的几何（环之外的唯一合法目标）。
+// 默认值与捕获 pin 的 AuraWaveCaptureDataRangesStream 同源（AURA_DEFAULT_*）。
+static ULONG                    g_ulCaptureSampleRate   = AURA_DEFAULT_SAMPLE_RATE;
+static ULONG                    g_ulCaptureChannels     = AURA_DEFAULT_CHANNELS;
+static ULONG                    g_ulCaptureBitsPerSample= AURA_DEFAULT_BITS_PER_SAMPLE;
+static ULONG                    g_ulCaptureFormatKind   = AURA_VAIO_FMT_FLOAT;
+static ULONG                    g_ulCaptureValidBits    = AURA_DEFAULT_BITS_PER_SAMPLE;
+// 环 → 捕获的换算状态（相位跨块保留）。受 g_RingLock 保护；环几何或
+// 捕获几何变化时整组重建（AuraCapXformReset）。
+static AURA_CAP_XFORM           g_CaptureXform;
+static BOOLEAN                  g_bCaptureXformValid    = FALSE;
+
+// 录制读端的低延迟闸（WIN-21）：环由渲染流持续写入，麦克风流一旦在
+// 「环里已有大量积压」时启动（或渲染格式重协商），读游标会停在最旧的
+// 数据上；读写同速时这个积压永不自行缩小——表现为固定 2.7 s 的监听
+// 延迟。积压超过 SNAP 时一次性丢弃旧数据、贴到最近 TARGET 毫秒上。
+#define AURA_CAPTURE_LAG_SNAP_MS    100
+#define AURA_CAPTURE_LAG_TARGET_MS   20
 
 static AURA_DEBUG_LOG           g_DebugLog;
 static KSPIN_LOCK               g_DebugLock;
@@ -1056,6 +1077,80 @@ AuraControlDevice_OnFormatChange(
     KeReleaseSpinLock(&g_RingLock, oldIrql);
 }
 
+NTSTATUS
+AuraControlDevice_SetCaptureFormat(
+    _In_ ULONG SampleRate,
+    _In_ ULONG Channels,
+    _In_ ULONG BitsPerSample,
+    _In_ ULONG FormatKind,
+    _In_ ULONG ValidBitsPerSample
+    )
+{
+    KIRQL oldIrql;
+
+    /* WIN-21：捕获 pin 只发布 48000/2ch 的 PCM16/24/32 与 float32
+     * （AuraVaoTables.h 的 AuraWaveCaptureDataRangesStream）。速率与声道
+     * 必须锁死；位深按读端换算支持集校验。数据范围求交已经挡过一次，
+     * 这里在建流路径再钉一次——表将来被放宽也不能把未经验证的几何
+     * 悄悄塞进读端换算。 */
+    {
+        const ULONG valid = (ValidBitsPerSample == 0) ? BitsPerSample
+                                                      : ValidBitsPerSample;
+        BOOLEAN supported = FALSE;
+        if (AURA_CAPTURE_RATE_ALLOWED(SampleRate) &&
+            AURA_CAPTURE_CHANNELS_ALLOWED(Channels))
+        {
+            if (FormatKind == AURA_VAIO_FMT_FLOAT)
+            {
+                supported = (BitsPerSample == 32 && valid == 32);
+            }
+            else if (FormatKind == AURA_VAIO_FMT_PCM)
+            {
+                supported = (BitsPerSample == 16 && valid == 16) ||
+                            (BitsPerSample == 24 && valid == 24) ||
+                            (BitsPerSample == 32 && valid >= 8 && valid <= 32);
+            }
+        }
+        if (!supported)
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
+    }
+
+    KeAcquireSpinLock(&g_RingLock, &oldIrql);
+    g_ulCaptureSampleRate    = SampleRate;
+    g_ulCaptureChannels      = Channels;
+    g_ulCaptureBitsPerSample = BitsPerSample;
+    g_ulCaptureFormatKind    = FormatKind;
+    g_ulCaptureValidBits     = (ValidBitsPerSample == 0) ? BitsPerSample
+                                                         : ValidBitsPerSample;
+    /* 下一次读按新捕获几何重建换算状态（相位归零）。 */
+    g_bCaptureXformValid     = FALSE;
+    KeReleaseSpinLock(&g_RingLock, oldIrql);
+
+    return STATUS_SUCCESS;
+}
+
+VOID
+AuraControlDevice_GetRingGeometry(
+    _Out_opt_ ULONG * SampleRate,
+    _Out_opt_ ULONG * Channels,
+    _Out_opt_ ULONG * BitsPerSample,
+    _Out_opt_ ULONG * FormatKind,
+    _Out_opt_ ULONG * ValidBitsPerSample
+    )
+{
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&g_RingLock, &oldIrql);
+    if (SampleRate != NULL)         *SampleRate         = g_ulCurrentSampleRate;
+    if (Channels != NULL)           *Channels           = g_ulCurrentChannels;
+    if (BitsPerSample != NULL)      *BitsPerSample      = g_ulCurrentBitsPerSample;
+    if (FormatKind != NULL)         *FormatKind         = g_ulCurrentFormatKind;
+    if (ValidBitsPerSample != NULL) *ValidBitsPerSample = g_ulCurrentValidBits;
+    KeReleaseSpinLock(&g_RingLock, oldIrql);
+}
+
 VOID
 AuraControlDevice_WriteRenderSamples(
     _In_reads_bytes_(ByteCount) const BYTE * Buffer,
@@ -1068,6 +1163,8 @@ AuraControlDevice_WriteRenderSamples(
     ULONG dataSize;
     ULONG writeOffset;
     ULONG chunk1, chunk2;
+    ULONG blockAlign;
+    ULONG drop;
 
     if (g_pRingBuffer == NULL || Buffer == NULL || ByteCount == 0) return;
 
@@ -1087,11 +1184,25 @@ AuraControlDevice_WriteRenderSamples(
 
     writeOffset = pHeader->WriteOffset % dataSize;
 
-    if (ByteCount >= dataSize)
+    /* DRV-03：帧真值只取内核侧几何（与下方帧计数同一表达式）。 */
+    blockAlign = g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
+
+    // Wrap overflow: keep the latest (just under) dataSize bytes.
+    // 白噪声专项 S2 待闭环项（DRV-TASK-02-1，2026-12-13）：丢弃量必须
+    // 落在帧格上，否则环字节流相对帧格被旋转（机理与取整方式见
+    // AuraRingGrid.h）。调用方已贴帧时结果与旧实现逐字节相同。
+    drop = AuraRingGridOverflowDrop(ByteCount, dataSize, blockAlign);
+    if (drop != 0)
     {
-        // Wrap overflow: keep latest dataSize bytes
-        Buffer += (ByteCount - dataSize);
-        ByteCount = dataSize;
+        AURA_TRACE("ring overflow trim: drop %lu keep %lu of %lu bytes (frame=%lu)\n",
+                   drop, ByteCount - drop, ByteCount, blockAlign);
+        Buffer += drop;
+        ByteCount -= drop;
+        if (ByteCount == 0)
+        {
+            KeReleaseSpinLock(&g_RingLock, oldIrql);
+            return;
+        }
     }
 
     chunk1 = dataSize - writeOffset;
@@ -1111,12 +1222,8 @@ AuraControlDevice_WriteRenderSamples(
     pHeader->WriteOffset = writeOffset;
     pHeader->TotalBytesWritten += ByteCount;
     /* DRV-03：帧计数同样只用内核侧格式真值，不读共享头 BlockAlign。 */
-    {
-        const ULONG blockAlign =
-            g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
-        if (blockAlign > 0)
-            g_ullTotalFramesWritten += (ByteCount / blockAlign);
-    }
+    if (blockAlign > 0)
+        g_ullTotalFramesWritten += (ByteCount / blockAlign);
 
     KeReleaseSpinLock(&g_RingLock, oldIrql);
 }
@@ -1127,19 +1234,205 @@ AuraControlDevice_WriteRenderSamples(
 // 在 g_RingLock 内更新 WriteOffset/TotalBytesWritten:volatile 单
 // 调计数保证此处读到的差值只会偏小、不会越界（与桥读渲染环时
 // 读内核计数同式）。
+//
+// WIN-21（2026-12-13）：两环共用同一套读端实现（直拷 / 换算）。
+// 处理后环的几何恒跟随渲染流（OnFormatChange 同步镜像），换算状态
+// 在两种源之间可以连续复用；切换源时内容本就跳变，相位连续不引入
+// 额外失真。
+
+// 环积压过大时把读游标贴到最近 AURA_CAPTURE_LAG_TARGET_MS 上。
+// 只在积压超过 SNAP 阈值时触发（正常抖动/短时停泵不会命中），
+// 用于消除「麦克风流在环已积压时启动」留下的固定高延迟。
+static VOID
+AuraCaptureResyncLocked(
+    _Inout_ PAURA_VAIO_SHARED_HEADER pHeader,
+    _In_ ULONG DataSize,
+    _In_ ULONG RingFrameBytes
+    )
+{
+    ULONGLONG totalWritten;
+    ULONGLONG totalRead;
+    ULONGLONG diff;
+    ULONGLONG snapBytes;
+    ULONGLONG targetBytes;
+
+    if (pHeader == NULL || DataSize == 0 || RingFrameBytes == 0) return;
+
+    totalWritten = pHeader->TotalBytesWritten;
+    totalRead    = pHeader->TotalBytesRead;
+    if (totalWritten <= totalRead) return;
+
+    diff = totalWritten - totalRead;
+    snapBytes = ((ULONGLONG)g_ulCurrentSampleRate * (ULONGLONG)RingFrameBytes *
+                 AURA_CAPTURE_LAG_SNAP_MS) / 1000;
+    if (snapBytes < (ULONGLONG)RingFrameBytes) snapBytes = RingFrameBytes;
+    if (diff <= snapBytes) return;
+
+    targetBytes = ((ULONGLONG)g_ulCurrentSampleRate * (ULONGLONG)RingFrameBytes *
+                   AURA_CAPTURE_LAG_TARGET_MS) / 1000;
+    if (targetBytes > (ULONGLONG)DataSize) targetBytes = DataSize;
+    targetBytes -= targetBytes % (ULONGLONG)RingFrameBytes;
+
+    pHeader->TotalBytesRead = totalWritten - targetBytes;
+    pHeader->ReadOffset = (pHeader->WriteOffset + DataSize - (ULONG)targetBytes) % DataSize;
+
+    AURA_TRACE("capture resync: lag %llu -> %llu bytes (rate=%lu frame=%lu)\n",
+               (unsigned long long)diff, (unsigned long long)targetBytes,
+               g_ulCurrentSampleRate, RingFrameBytes);
+}
+
+// 从一个环读取 ByteCount 字节到捕获 DMA：几何一致走直拷，不一致走
+// AuraCapProduceRing 的速率/声道/位深换算。调用方负责源选择与静音。
+static VOID
+ReadCaptureFromRing(
+    _Inout_ PAURA_VAIO_SHARED_HEADER pHeader,
+    _In_reads_bytes_(DataSize) PBYTE pPayload,
+    _In_ ULONG DataSize,
+    _Out_writes_bytes_(ByteCount) BYTE * Buffer,
+    _In_ ULONG ByteCount
+    )
+{
+    KIRQL oldIrql;
+    AURA_CAP_GEOMETRY ring;
+    AURA_CAP_GEOMETRY cap;
+    ULONG ringFrameBytes;
+    ULONG capFrameBytes;
+    ULONG outFrames;
+    ULONG bytesCopied = 0;
+    ULONGLONG totalWritten;
+    ULONGLONG totalRead;
+    ULONGLONG availBytes;
+    ULONG availFrames;
+
+    if (Buffer == NULL || ByteCount == 0) return;
+
+    if (pHeader == NULL || pPayload == NULL || DataSize == 0)
+    {
+        RtlZeroMemory(Buffer, ByteCount);
+        return;
+    }
+
+    KeAcquireSpinLock(&g_RingLock, &oldIrql);
+
+    /* 几何快照与换算状态全部在锁内取：OnFormatChange 也走同一把锁。 */
+    ring.SampleRate    = g_ulCurrentSampleRate;
+    ring.Channels      = g_ulCurrentChannels;
+    ring.ContainerBits = g_ulCurrentBitsPerSample;
+    ring.ValidBits     = g_ulCurrentValidBits;
+    ring.FormatKind    = g_ulCurrentFormatKind;
+
+    cap.SampleRate    = g_ulCaptureSampleRate;
+    cap.Channels      = g_ulCaptureChannels;
+    cap.ContainerBits = g_ulCaptureBitsPerSample;
+    cap.ValidBits     = g_ulCaptureValidBits;
+    cap.FormatKind    = g_ulCaptureFormatKind;
+
+    ringFrameBytes = AuraCapFrameBytes(&ring);
+    capFrameBytes  = AuraCapFrameBytes(&cap);
+    outFrames      = (capFrameBytes != 0) ? (ByteCount / capFrameBytes) : 0;
+
+    if (!AuraCapFormatSupported(&ring) || !AuraCapFormatSupported(&cap) ||
+        ringFrameBytes == 0 || capFrameBytes == 0 || outFrames == 0)
+    {
+        KeReleaseSpinLock(&g_RingLock, oldIrql);
+        RtlZeroMemory(Buffer, ByteCount);
+        return;
+    }
+
+    if (!g_bCaptureXformValid ||
+        !AuraCapGeometryEqual(&g_CaptureXform.Ring, &ring) ||
+        !AuraCapGeometryEqual(&g_CaptureXform.Cap, &cap))
+    {
+        AuraCapXformReset(&g_CaptureXform, &ring, &cap);
+        g_bCaptureXformValid = TRUE;
+    }
+
+    AuraCaptureResyncLocked(pHeader, DataSize, ringFrameBytes);
+
+    totalWritten = pHeader->TotalBytesWritten;
+    totalRead    = pHeader->TotalBytesRead;
+    availBytes   = (totalWritten > totalRead) ? (totalWritten - totalRead) : 0;
+
+    if (availBytes > (ULONGLONG)DataSize)
+    {
+        /* 防御性兜底：正常已由 Resync 收敛；共享头的写游标可能落后
+         * 于 TotalBytesWritten（volatile 读序），这里只按内核尺寸钳。 */
+        availBytes = DataSize;
+        pHeader->TotalBytesRead = totalWritten - availBytes;
+        pHeader->ReadOffset = (pHeader->WriteOffset + DataSize - (ULONG)availBytes) % DataSize;
+    }
+
+    availFrames = (ULONG)(availBytes / (ULONGLONG)ringFrameBytes);
+
+    if (g_CaptureXform.Convert == 0)
+    {
+        ULONG copyBytes = (ByteCount < availBytes) ? ByteCount : (ULONG)availBytes;
+        ULONG readOffset;
+        ULONG chunk1;
+        ULONG chunk2;
+
+        copyBytes -= copyBytes % capFrameBytes;
+
+        if (copyBytes > 0)
+        {
+            readOffset = pHeader->ReadOffset % DataSize;
+            chunk1 = DataSize - readOffset;
+            if (chunk1 >= copyBytes)
+            {
+                RtlCopyMemory(Buffer, pPayload + readOffset, copyBytes);
+                readOffset = (readOffset + copyBytes) % DataSize;
+            }
+            else
+            {
+                chunk2 = copyBytes - chunk1;
+                RtlCopyMemory(Buffer, pPayload + readOffset, chunk1);
+                RtlCopyMemory(Buffer + chunk1, pPayload, chunk2);
+                readOffset = chunk2 % DataSize;
+            }
+
+            pHeader->ReadOffset = readOffset;
+            pHeader->TotalBytesRead += copyBytes;
+            g_ullTotalFramesRead += (copyBytes / capFrameBytes);
+        }
+        bytesCopied = copyBytes;
+    }
+    else
+    {
+        ULONG consumed = 0;
+        ULONG produced = AuraCapProduceRing(
+            &g_CaptureXform,
+            pPayload,
+            DataSize,
+            pHeader->ReadOffset % DataSize,
+            availFrames,
+            Buffer,
+            outFrames,
+            &consumed);
+
+        if (consumed > 0)
+        {
+            ULONG advance = consumed * ringFrameBytes;
+            pHeader->ReadOffset = (pHeader->ReadOffset + advance) % DataSize;
+            pHeader->TotalBytesRead += advance;
+            g_ullTotalFramesRead += consumed;
+        }
+        bytesCopied = produced * capFrameBytes;
+    }
+
+    KeReleaseSpinLock(&g_RingLock, oldIrql);
+
+    if (bytesCopied < ByteCount)
+    {
+        RtlZeroMemory(Buffer + bytesCopied, ByteCount - bytesCopied);
+    }
+}
+
 static VOID
 ReadProcessedCaptureSamples(
     _Out_writes_bytes_(ByteCount) BYTE * Buffer,
     _In_ ULONG ByteCount
     )
 {
-    KIRQL oldIrql;
-    PAURA_VAIO_SHARED_HEADER pHeader;
-    PBYTE pPayload;
-    ULONG dataSize;
-    ULONG readOffset;
-    ULONG chunk1, chunk2;
-
     if (g_pProcRingBuffer == NULL || g_ulProcRingDataSize == 0 ||
         g_ulProcRingTotalSize <= sizeof(AURA_VAIO_SHARED_HEADER))
     {
@@ -1147,64 +1440,12 @@ ReadProcessedCaptureSamples(
         return;
     }
 
-    pHeader = reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pProcRingBuffer);
-    pPayload = g_pProcRingBuffer + sizeof(AURA_VAIO_SHARED_HEADER);
-    dataSize = g_ulProcRingDataSize;
-
-    KeAcquireSpinLock(&g_RingLock, &oldIrql);
-
-    ULONGLONG totalWritten = pHeader->TotalBytesWritten;
-    ULONGLONG totalRead    = pHeader->TotalBytesRead;
-    ULONG     available    = 0;
-
-    if (totalWritten > totalRead)
-    {
-        ULONGLONG diff = totalWritten - totalRead;
-        if (diff > (ULONGLONG)dataSize)
-        {
-            diff = (ULONGLONG)dataSize;
-            pHeader->ReadOffset = (pHeader->WriteOffset + dataSize - (ULONG)diff) % dataSize;
-            pHeader->TotalBytesRead = totalWritten - diff;
-        }
-        available = (ULONG)diff;
-    }
-
-    ULONG bytesToCopy  = (ByteCount < available) ? ByteCount : available;
-    ULONG silenceBytes = ByteCount - bytesToCopy;
-
-    if (bytesToCopy > 0)
-    {
-        readOffset = pHeader->ReadOffset % dataSize;
-        chunk1 = dataSize - readOffset;
-        if (chunk1 >= bytesToCopy)
-        {
-            RtlCopyMemory(Buffer, pPayload + readOffset, bytesToCopy);
-            readOffset = (readOffset + bytesToCopy) % dataSize;
-        }
-        else
-        {
-            chunk2 = bytesToCopy - chunk1;
-            RtlCopyMemory(Buffer, pPayload + readOffset, chunk1);
-            RtlCopyMemory(Buffer + chunk1, pPayload, chunk2);
-            readOffset = chunk2 % dataSize;
-        }
-
-        pHeader->ReadOffset = readOffset;
-        pHeader->TotalBytesRead += bytesToCopy;
-        {
-            const ULONG blockAlign =
-                g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
-            if (blockAlign > 0)
-                g_ullTotalFramesRead += (bytesToCopy / blockAlign);
-        }
-    }
-
-    if (silenceBytes > 0)
-    {
-        RtlZeroMemory(Buffer + bytesToCopy, silenceBytes);
-    }
-
-    KeReleaseSpinLock(&g_RingLock, oldIrql);
+    ReadCaptureFromRing(
+        reinterpret_cast<PAURA_VAIO_SHARED_HEADER>(g_pProcRingBuffer),
+        g_pProcRingBuffer + sizeof(AURA_VAIO_SHARED_HEADER),
+        g_ulProcRingDataSize,
+        Buffer,
+        ByteCount);
 }
 
 VOID
@@ -1213,12 +1454,7 @@ AuraControlDevice_ReadCaptureSamples(
     _In_ ULONG ByteCount
     )
 {
-    KIRQL oldIrql;
     PAURA_VAIO_SHARED_HEADER pHeader;
-    PBYTE pPayload;
-    ULONG dataSize;
-    ULONG readOffset;
-    ULONG chunk1, chunk2;
 
     if (Buffer == NULL || ByteCount == 0) return;
 
@@ -1259,69 +1495,13 @@ AuraControlDevice_ReadCaptureSamples(
         RtlZeroMemory(Buffer, ByteCount);
         return;
     }
-    pPayload = g_pRingBuffer + sizeof(AURA_VAIO_SHARED_HEADER);
-    dataSize = g_ulRingDataSize;   // 格式升级一期：288 贴格后的内核真值
 
-    if (dataSize == 0)
-    {
-        RtlZeroMemory(Buffer, ByteCount);
-        return;
-    }
-
-    KeAcquireSpinLock(&g_RingLock, &oldIrql);
-
-    ULONGLONG totalWritten = pHeader->TotalBytesWritten;
-    ULONGLONG totalRead    = pHeader->TotalBytesRead;
-    ULONG     available    = 0;
-
-    if (totalWritten > totalRead)
-    {
-        ULONGLONG diff = totalWritten - totalRead;
-        if (diff > (ULONGLONG)dataSize)
-        {
-            diff = (ULONGLONG)dataSize;
-            pHeader->ReadOffset = (pHeader->WriteOffset + dataSize - (ULONG)diff) % dataSize;
-            pHeader->TotalBytesRead = totalWritten - diff;
-        }
-        available = (ULONG)diff;
-    }
-
-    ULONG bytesToCopy  = (ByteCount < available) ? ByteCount : available;
-    ULONG silenceBytes = ByteCount - bytesToCopy;
-
-    if (bytesToCopy > 0)
-    {
-        readOffset = pHeader->ReadOffset % dataSize;
-        chunk1 = dataSize - readOffset;
-        if (chunk1 >= bytesToCopy)
-        {
-            RtlCopyMemory(Buffer, pPayload + readOffset, bytesToCopy);
-            readOffset = (readOffset + bytesToCopy) % dataSize;
-        }
-        else
-        {
-            chunk2 = bytesToCopy - chunk1;
-            RtlCopyMemory(Buffer, pPayload + readOffset, chunk1);
-            RtlCopyMemory(Buffer + chunk1, pPayload, chunk2);
-            readOffset = chunk2 % dataSize;
-        }
-
-        pHeader->ReadOffset = readOffset;
-        pHeader->TotalBytesRead += bytesToCopy;
-        {
-            const ULONG blockAlign =
-                g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
-            if (blockAlign > 0)
-                g_ullTotalFramesRead += (bytesToCopy / blockAlign);
-        }
-    }
-
-    if (silenceBytes > 0)
-    {
-        RtlZeroMemory(Buffer + bytesToCopy, silenceBytes);
-    }
-
-    KeReleaseSpinLock(&g_RingLock, oldIrql);
+    ReadCaptureFromRing(
+        pHeader,
+        g_pRingBuffer + sizeof(AURA_VAIO_SHARED_HEADER),
+        g_ulRingDataSize,
+        Buffer,
+        ByteCount);
 }
 
 VOID

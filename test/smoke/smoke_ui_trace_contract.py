@@ -32,6 +32,14 @@ LIST_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_list.da
 SLOT_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_slots.dart")
 SHELL_UI = os.path.join(DART_ROOT, "lib", "features", "shell.dart")
 CARDS_UI = os.path.join(DART_ROOT, "lib", "features", "effects", "cards_common.dart")
+CHROME_UI = os.path.join(DART_ROOT, "lib", "ui", "chrome.dart")
+WIDGETS_UI = os.path.join(DART_ROOT, "lib", "ui", "widgets.dart")
+PLUG_TRACE_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_trace.dart")
+HERO_UI = os.path.join(DART_ROOT, "lib", "features", "plugins", "plugins_hero.dart")
+SCAN_DIRS_UI = os.path.join(
+    DART_ROOT, "lib", "features", "plugins", "plugin_scan_dirs_section.dart")
+EFFECTS_DIR = os.path.join(DART_ROOT, "lib", "features", "effects")
+S2_TEST = os.path.join(DART_ROOT, "test", "ui_trace_s2_test.dart")
 
 _spec = importlib.util.spec_from_file_location("ui_case_gen", GEN)
 ui_case_gen = importlib.util.module_from_spec(_spec)
@@ -51,6 +59,37 @@ def check(name, cond, detail=""):
 def read(path):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         return f.read()
+
+
+def call_args(text, name):
+    """控件构造调用点的实参文本列表（多行感知；跳过类声明）。"""
+    out = []
+    for m in re.finditer(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?:<[^()]*?>)?\(", text):
+        before = text[max(0, m.start() - 8):m.start()]
+        if re.search(r"class\s+$", before):
+            continue
+        i, depth, n = m.end(), 1, len(text)
+        arg0 = i
+        while i < n and depth:
+            c = text[i]
+            if c in "'\"":
+                q = c
+                i += 1
+                while i < n and text[i] != q:
+                    if text[i] == "\\":
+                        i += 1
+                    i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "/":
+                while i < n and text[i] != "\n":
+                    i += 1
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            i += 1
+        if depth == 0:
+            out.append(text[arg0:i - 1])
+    return out
 
 
 def base_step(idx="gate.enable", **overrides):
@@ -130,8 +169,13 @@ def main():
     check("controlHit 记录 viewport（归一化基准）", "'viewport':" in trace)
     check("controlHit 记录 dpr（值须为 dpr 变量，非任意字面量）",
           trace.count("'dpr': dpr") >= 2)
+    # 匹配 `text:` 与 `'text':` 两种写法，且要求 text 前是词边界：
+    # `context:` 的尾部也是 "text:"，裸子串判据会把传 context 的调用误判成
+    # 采集文本（2026-12-13 基础控件辅助函数引入后实测误伤）；而旧判据
+    # 又拦不住 Dart 里更常见的带引号 map 键 `'text': …`。
     check("controlHit 不记录用户输入内容",
-          "text:" not in trace and "TextField" not in trace,
+          not re.search(r"['\"]?\btext['\"]?\s*:", trace) and
+          "TextField" not in trace,
           "调试总线里出现了文本内容采集")
     check("几何失败时安静降级", "'geometry': 'unavailable'" in trace)
     check("sessionHeader 存在", "void sessionHeader(" in trace)
@@ -305,8 +349,25 @@ def main():
           and "找不到 ${appPage.name} 的导航入口" in probe)
 
     print("S2 覆盖：可点击面均已接入几何上报与语义 key")
-    check("包裹头有 ValueKey", "ValueKey('plug.bundle.header')" in listing)
-    check("包内子项有按 id 的 ValueKey", "ValueKey('plug.item.${plugin.id}')" in listing)
+    # 2026-12-13 S2 收尾：两枚 key 都补了逐实例后缀。旧实现里包裹头是
+    # const 同名 key、快扫条目（id 为空）全叫 plug.item.——页面上有两个就
+    # 重名，而生成器每步断言 findsOneWidget，必红。
+    check("包裹头的 key 逐包裹唯一（带包路径后缀）",
+          "ValueKey('plug.bundle.header#$bundlePath')" in listing and
+          "const ValueKey('plug.bundle.header')" not in listing,
+          "const 同名 key 在多个包裹时重名")
+    check("包裹头上报几何（InkWell 自身的 context）",
+          "widget: 'bundleHeader'" in listing and
+          "baseControlTraceId(key)" in listing)
+    check("列表项的 key 逐条唯一（无 id 时退回路径）",
+          "_pluginItemId(plugin)" in listing and
+          "const ValueKey('plug.item." not in listing and
+          "plugin.id.isNotEmpty ? plugin.id : plugin.path" in listing)
+    check("厂商头 / 筛选药丸 / 紧凑按钮都上报几何",
+          "widget: 'vendorHeader'" in listing and
+          "widget: 'pill'" in listing and
+          listing.count("baseControlHit(") >= 4,
+          "列表区手写控件有漏接")
     shell = read(SHELL_UI)
     check("侧栏导航上报几何", "widget: 'navRail'" in shell)
     check("底部导航上报几何", "widget: 'navBottom'" in shell)
@@ -319,19 +380,132 @@ def main():
           "widget: 'slotTab'" in slots,
           "用了外层 context 会拿到 LayoutBuilder 的 box 而非插槽本身")
     cards = read(CARDS_UI)
-    check("EffectSwitchCard / LabeledChoice 上报几何",
-          "widget: 'labeledChoice'" in cards and "widget: 'autogain'" in cards)
     effects_page = read(os.path.join(
         DART_ROOT, "lib", "features", "effects_page.dart"))
-    check("cards_common 里交互点均有几何（拖动终态事件除外）",
-          # ParamSlider 的几何在 ValueSlider 内层 Slider 统一上报；
-          # cards_common 只剩 switch/choice/autogain 三类自身回调。
-          cards.count("controlHit(") + 1 >= cards.count("uiControl(") - 1
-          and "controlId: 'param.${param.id}'" in cards
-          and "DebugTrace.instance.controlHit(" in effects_page
-          and "context: sliderContext" in effects_page,
-          "仍有无几何的交互点；slider 必须由 ValueSlider 内层 Slider "
-          "用 sliderContext 上报，slider.end 只记值")
+    # 单通道（2026-12-13 owner 裁定「只留一套、不要冗余」）：cards_common 里的
+    # 参数控件不再自己写上报/登记，key 直接挂在基础控件上，由控件在构建期
+    # 登记、被点到时自报。此前是「调用方自报 + key 挂外层 KeyedSubtree」，
+    # 与基础控件自报两套写法并存，是重复上报与覆盖率算不准的来源。
+    check("cards_common 不再手写上报/登记（统一走基础控件）",
+          "controlHit(" not in cards and "registerControl(" not in cards and
+          "KeyedSubtree(" not in cards and "uiControl(" not in cards,
+          "参数控件自己写上报会与基础控件自报并存；回退成两套须先改这条")
+    check("参数开关 / 选项组 / 自动增益行的 key 直接挂在基础控件上",
+          re.search(r"AuraSwitch\(\s*key: ValueKey\('param\.\$\{param\.id\}'\),"
+                    r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+          and re.search(r"AuraChoiceChip\(\s*key: ValueKey\('\$\{param\.id\}#\$idx'\),"
+                        r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+          and re.search(r"AuraChoiceChip\(\s*key: ValueKey\('\$\{param\.id\}#\$i'\),"
+                        r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+          and re.search(r"AuraSwitch\(\s*key: ValueKey\(traceId\),"
+                        r"\s*traceSection: traceSection \?\? 'effects',"
+                        r"\s*traceParam: traceParam,", cards),
+          "key 不在控件本体上，控件就不会登记/自报，覆盖率分母里没有它")
+    check("手写滑块：构建期登记 + 拖动时上报都由 ValueSlider 完成，带引擎参数 id",
+          "controlParam: param.id," in cards and
+          "param: widget.controlParam," in effects_page and
+          "DebugTrace.instance.registerControl(traceId, kind: 'slider');" in effects_page and
+          "context: sliderContext" in effects_page and ".uiControl(" not in effects_page,
+          "滑块必须由 ValueSlider 内层 Slider 用 sliderContext 上报；"
+          "以本地化 label 为 id 的旧值事件已随单通道合并去掉（APP2-51）")
+
+    print("S2 收尾（2026-12-13）：基础控件录制约定")
+    # 约定正文见 debug_trace.dart 的 baseControlTraceId。这里钉它的几个硬点：
+    chrome = read(CHROME_UI)
+    widgets = read(WIDGETS_UI)
+    check("基础控件约定的辅助函数在调试总线上（五个控件共用）",
+          "String? baseControlTraceId(Key? key)" in trace and
+          "void registerBaseControl(" in trace and
+          "void baseControlHit(" in trace and
+          "没接 key 的实例不上报" in trace)
+    check("AuraSwitch / AuraChip / AuraSegmented / AuraDropdown / AuraChoiceChip 都自报",
+          chrome.count("baseControlHit(") == 4 and
+          all(k in chrome for k in ("widget: 'auraSwitch'", "widget: 'chip'",
+                                    "widget: 'segment'", "widget: 'dropdown'")) and
+          "widget: 'choice'" in widgets)
+    check("id 取自 ValueKey<String>：五个控件都用 baseControlTraceId",
+          chrome.count("baseControlTraceId(") == 4 and
+          "baseControlTraceId(key)" in widgets)
+    check("分段控件每段一枚 key（#序号），用分段内层 context",
+          "ValueKey('$traceId#$k')" in chrome and "context: segContext" in chrome,
+          "用外层 context 会录到整条控件，分不出点了哪一段")
+    # 一次交互只出一条 ui 控件事件：已接 key 的只出 control.hit，`tap` 只在
+    # 未接 key 时发（2026-12-13 之前基础控件接了 key 也两条都发）。
+    tap_guard = re.compile(r"if \(traceId == null\)(?:\s*\{)?\s*DebugTrace\.instance\.tap\(")
+    check("已接 key 的基础控件只出 control.hit（tap 仅作未接 key 的兜底）",
+          chrome.count("DebugTrace.instance.tap(") == 3 and
+          widgets.count("DebugTrace.instance.tap(") == 1 and
+          len(tap_guard.findall(chrome)) == 3 and len(tap_guard.findall(widgets)) == 1,
+          "接了 key 还发 tap 就是同一次交互两条事件")
+    print("单通道（2026-12-13）：ui 控件事件只有 control.hit 一条通道")
+    lib_ui_calls = []
+    for base, _dirs, files in os.walk(os.path.join(DART_ROOT, "lib")):
+        for fn in files:
+            if fn.endswith(".dart") and ".uiControl(" in read(os.path.join(base, fn)):
+                lib_ui_calls.append(fn)
+    check("旧通道 uiControl 已删，lib 内无调用",
+          "void uiControl(" not in trace and not lib_ui_calls,
+          "仍有 uiControl 调用：%s" % lib_ui_calls)
+    check("登记 id ≡ 命中 id：controlHit 登记的就是它上报的 id，并计入命中集合",
+          re.search(r"registerControl\(id, kind: widget\);\s*_hitSeen\.add\(id\);",
+                    trace) is not None,
+          "登记与命中不同口径，覆盖率 = 命中 ∩ 登记 / 登记 就算不准")
+    check("control.hit 带引擎参数 id（param 字段，UI→DSP 链路核对用）",
+          trace.count("'param': ?param,") == 2 and "String? param," in trace,
+          "旧通道并进来时唯一的独有信息就是引擎参数 id，不能丢")
+    check("AuraTracedAction：回调不带 context 的手写控件的录制包装",
+          "class AuraTracedAction extends StatelessWidget" in widgets and
+          "key: ValueKey(id)," in widgets and "typedef TracedReport" in widgets)
+    plug_trace = read(PLUG_TRACE_UI)
+    hero = read(HERO_UI)
+    check("插件页手写按钮 / 下拉经 _PlugTraced 接入，section 固定 plugins",
+          "super(section: 'plugins')" in plug_trace and
+          hero.count("_PlugTraced(") >= 8 and
+          "plug.hero.bypass" in hero and "plug.hero.autoApply" in hero)
+    scan_dirs = read(SCAN_DIRS_UI)
+    check("扫描目录区：行内控件按列表序号编号（不把本机目录写进录制）",
+          "'plug.scanDirs.row#$rowIndex'" in scan_dirs and
+          scan_dirs.count("AuraTracedAction(") >= 5)
+
+    print("S2 收尾（2026-12-13）：特效页控件都带稳定 id")
+    # 特效页（S2 的完成定义范围）：手写滑块必须 controlId + controlSection 成对
+    # （section 决定生成器回放时加载哪一类，缺了会落到 front 类而找不到控件）；
+    # 基础控件必须自带 key，没有例外——cards_common.dart 的参数控件也是把 key
+    # 直接挂在 AuraSwitch / AuraChoiceChip 上（2026-12-13 单通道合并之前有三处
+    # 把 key 挂在外层包装上，由调用方自己上报）。
+    unpaired, unkeyed = [], []
+    for fn in sorted(os.listdir(EFFECTS_DIR)):
+        if not fn.endswith(".dart"):
+            continue
+        src = read(os.path.join(EFFECTS_DIR, fn))
+        for a in call_args(src, "ValueSlider"):
+            # controlSection 既可是字面量（手写卡），也可是表达式（ParamSlider 的 param.section）。
+            if not re.search(r"controlId: '[^']+',\s*controlSection: ('[a-z_]+'|\w+\.section),", a):
+                unpaired.append(fn)
+        for w in ("AuraSwitch", "AuraChip", "AuraChoiceChip", "AuraSegmented", "AuraDropdown"):
+            for a in call_args(src, w):
+                if not re.search(r"\bkey\s*:\s*(const )?ValueKey\s*\(", a):
+                    unkeyed.append("%s:%s" % (fn, w))
+    interactive = read(os.path.join(DART_ROOT, "lib", "features", "interactive_eq.dart"))
+    page_src = read(os.path.join(DART_ROOT, "lib", "features", "effects_page.dart"))
+    for a in call_args(interactive + "\n" + page_src, "AuraChip") + \
+            call_args(interactive + "\n" + page_src, "AuraChoiceChip") + \
+            call_args(interactive + "\n" + page_src, "AuraDropdown"):
+        if not re.search(r"\bkey\s*:\s*(const )?ValueKey\s*\(", a):
+            unkeyed.append("interactive_eq/effects_page")
+    check("手写滑块 controlId 与 controlSection 成对",
+          not unpaired, "不成对：%s" % sorted(set(unpaired)))
+    check("特效页基础控件都带 ValueKey（录制 id 即 key）",
+          not unkeyed, "缺 key：%s" % sorted(set(unkeyed)))
+    check("行为门在位：ui_trace_s2_test.dart（不重名 / 不重复上报 / 矩形一致）",
+          os.path.isfile(S2_TEST) and "录制 id 不重名" in read(S2_TEST) and
+          "不重复上报" in read(S2_TEST))
+    single_test = os.path.join(DART_ROOT, "test", "ui_trace_single_channel_test.dart")
+    single_src = read(single_test) if os.path.isfile(single_test) else ""
+    check("行为门在位：ui_trace_single_channel_test.dart（一次交互一条 / 构建期登记 / param）",
+          "一次交互恰好一条 ui 控件事件" in single_src and
+          "必须在构建期登记" in single_src and "须带引擎参数 id" in single_src,
+          "单通道契约的三个硬点各有一条行为断言")
 
     print("端到端实跑：样例录制 → 场景脚本 → 生成测试")
     sample = {

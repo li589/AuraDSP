@@ -65,6 +65,8 @@ AB_API int ab_status(char* out, int cap);
 AB_API int ab_set_param(const char* id, int isFloat, const void* v4);
 
 // 字符串参数（UTF-8 字节串，不含 NUL；调用返回后调用方缓冲可释放）。
+// bytes==0 是「清除」（IR / VDC / ArbMag 的卸载都走空串，引擎当显式
+// 卸载）；负长度与空指针拒绝。三桥同口径（APP1-68）。
 AB_API int ab_set_param_str(const char* id, const char* utf8, int bytes);
 
 // 参数回读（group0）：out4 为 4 字节缓冲；0=ok，<0=失败。

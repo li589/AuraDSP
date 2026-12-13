@@ -750,6 +750,18 @@ extension AudioPipelineState on AppModel {
     _notifyUi();
   }
 
+  /// ASIO 范式总闸（APP2-90，审查登记 2026-12-12）：输入/输出两枚使能
+  /// **一次落地**。此前面板顺序调上面两个 setter，各自 applyPipelineChain
+  /// + 落盘 + 通知——开闸时先以「输入开/输出关」的半态把在跑的链拆一次，
+  /// 再以全开组合重建（可闻断续、双倍落盘，监听方还会看到一次半态）。
+  void setAsioChainEnabled(bool enabled) {
+    config.pipelineInputEnabled = enabled;
+    config.pipelineOutputEnabled = enabled;
+    applyPipelineChain();
+    persistRoutingChange();
+    _notifyUi();
+  }
+
   // ---- 设备枚举 ----
 
   /// 刷新所有 WASAPI 端点与音频设备。

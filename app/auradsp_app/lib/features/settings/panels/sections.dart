@@ -787,7 +787,8 @@ class _SystemApoPanel extends StatelessWidget {
         // 起收进本行的悬停气泡，不再单独占一行。
         // 「处理中」绿字行已按业主 2026-11-12 裁定移除：正常处
         // 理是常态、不需要一行常驻文案；故障/加载失败/等待仍显。
-        if (model.audioMode == 'sysapo' &&
+        // 处理位置在 APO（ModeCaps，I.4——不写模式字符串）时才看 APO 引擎。
+        if (model.modeCaps.pluginProcessing == PluginProcessing.apo &&
             model.apoAnyAttached &&
             !(model.apoEngineActive && !model.apoEngineFault && !apoLoadFailed))
           Padding(

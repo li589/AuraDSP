@@ -24,6 +24,7 @@
 - 需裁定：否
 
 ### WIN-03 [高] ASIO 桥 stop 排空超时后仍销毁引擎、卸载 DLL、释放 scratch
+**【2026-12-13 复核已完成】** 已由 `381e6492`（fix(asio): WIN-03 quarantine whole session when stop drain times out）修复，登记册此前未回标。
 - 位置：windows-drivers/bridge/asio_bridge/AsioBridge.cpp:437-453,719-732；04_asio_client/AsioHost.cpp:248-275
 - 类别：内存安全
 - 证据：FreeTestFile 在 rtInBlock 3s 未归零时 quarantine 保留 testFile，但 asio_stop 随即 host.close() 释放 scratch + DestroyEngine 毁引擎并 FreeLibrary。RT 若仍卡在 BridgeSink→processGeometry，返回后踩已释放 scratch 与已卸载代码。注释宣称「超限保留缓冲不 free」，实现只保留 testFile。
@@ -40,6 +41,9 @@
 - 需裁定：是（守卫范围与故障后直通 vs 静音）
 
 ### WIN-05 [高] VAIO 控制设备未钩 READ/WRITE 等 MajorFunction，IRP 落入 PortCls 分发（存疑，需真机验证）
+
+**【2026-12-13 复核】仍存疑（高）**：只覆写五类 MajorFunction、CREATE 窗口期、控制设备扩展 0 均属实（`Driver.cpp:133,143-147`、`ControlDevice.cpp:130-141`）。缺 PortCls 对外来设备对象的行为这一外部契约。需要真机对控制设备发 `ReadFile`/`WriteFile`（建议同时开 Driver Verifier），或查 WDK 文档；防御性修法（覆写全部 MajorFunction 到统一分发，并把覆写移到创建控制设备之前）不依赖验证。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/Driver.cpp:143-147；src/ControlDevice.cpp:260
 - 类别：安全
 - 证据：只覆写 PNP/CREATE/CLOSE/CLEANUP/DEVICE_CONTROL，其余保留 PcInitializeAdapterDriver 的 PortCls 分发；控制设备扩展大小 0、SDDL 允许 IU 打开。用户态 ReadFile/WriteFile 把外来 DEVICE_OBJECT 送进 PortCls 按其上下文解引用空扩展。且 Create 内即清 DO_DEVICE_INITIALIZING，分发覆写在 Create 返回之后，窗口期 CREATE 也走 PortCls。
@@ -56,6 +60,8 @@
 - 需裁定：否
 
 ### WIN-07 [高] APO 参数/telemetry/心跳共享块对 IU 与全部 AppContainer 包授予 GA
+
+**【2026-12-13 复核已完成】** 已由 `8ea2a75a`（fix(apo): WIN-07 tighten shared-block DACLs for sandbox apps）修复，登记册此前未回标。
 - 位置：windows-drivers/03_system_apo/ApoShared.h:33；AuraApo.cpp:316
 - 类别：安全
 - 证据：SDDL 含 IU GA 与 S-1-15-2-1/2（ALL APPLICATION PACKAGES，非 audiodg 专属）。参数块含 liveprog.code/graph.order/eq.curve 字符串槽，worker 无条件 fnSetParam_ 下发，仅 IR/DDC 有围栏；telemetry 可写可抢占/释放座位、伪造 fault/ready；心跳可伪造。插件块已按同威胁模型收紧，参数块未收紧。
@@ -169,15 +175,20 @@
 - 建议：非 0 掩码校验等于该宽度期望掩码，否则 STATUS_NO_MATCH（或回写期望掩码）。
 - 需裁定：是（是否接受异序掩码属产品口径）
 
-### WIN-21 [中] VAIO 捕获/渲染格式可独立协商，环回读端字节直拷无格式约束
+### WIN-21 [已修复] VAIO 捕获/渲染格式可独立协商，环回读端字节直拷无格式约束
 - 位置：windows-drivers/01_vaio_driver/src/AuraVaoTables.h（捕获/渲染针共用数据范围）；src/ControlDevice.cpp ReadCaptureSamples/ReadProcessedCaptureSamples；OnFormatChange 对 Capture 直接返回
 - 类别：正确性
 - 证据：麦克风可协商 44.1k/2ch/16bit 而扬声器 48k/8ch/float，捕获 DMA 按自身时钟从渲染字节流取数，无重采样/声道/位深转换，也无格式相等交集约束。
 - 影响：两端点格式不一致时回环变调/噪声/错位，处理后环同理。
 - 建议：文档明示约束并在捕获交集或桥侧提示；或格式不一致时喂静音而非垃圾字节。
 - 需裁定：是
+- 修复（2026-12-13）：捕获 pin 只发布 48k/2ch 位深族（PCM16/24/32/float32，`AuraVaoTables.h`）；`DataRangeIntersection` 锁速率/声道并校验位深（`AuraCaptureFormatAllowed`）；`Init`/`SetFormat` 经 `AuraControlDevice_SetCaptureFormat` 再校验（fail-closed）；读端新增 `common/AuraCaptureConvert.h`（采样率线性插值 + 声道映射 + PCM16/24/24-in-32/float32 编解码），积压超 100 ms 时把游标贴到 20 ms。
+- 验证（2026-12-13）：`smoke_vaio_formats` / `smoke_vaio_capture_lock` / `smoke_round7_vaio_fmt` 绿；本机 48k/44.1k/96k 渲染 → 48k 捕获均为 **1000.000 Hz**，40 s 无掉点、无 33.7 s 跳变；捕获设备格式落在 48k/2ch/16 PCM（Windows capture 端点策略），`GetMixFormat` 为 48k/float32；后续扩到 2/8ch、44.1/48/96k，并由 App 在采样率/声道数/声道模式/输入输出模式变化时经 `vaio_sync_formats` 自动同步（8ch 实测 1000.000 Hz）。计划书：`docs/20-执行/VAIO捕获格式锁与麦克风音质修复-实施计划-2026-12-13.md`。
 
 ### WIN-22 [中] VAIO SetFormat/SetState/FreeAudioBuffer 与 GetPosition 共享成员无锁（存疑）
+
+**【2026-12-13 复核】仍存疑**：`SetFormat`/`SetState`/`FreeAudioBuffer` 仍在 `PositionLock` 外写共享成员，`GetPosition` 在锁内读。缺 PortCls 的串行化契约；防御性修法：成员更新纳入 `m_PositionLock`。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/MiniportWaveRTStream.cpp:211-227,281,301,511,540
 - 类别：并发与RT
 - 证据：注释承认运行中原地换格式是真实路径；SetFormat 改 BlockAlign/BytesPerSecond、Clock.Start 与 m_KsState 写、FreeAudioBuffer 置空 m_pDmaBuffer 均在 PositionLock 外，Advance/GetPosition 在锁内读。换格式瞬间新旧几何混用；Free 与在途 GetPosition 并发为 UAF 面，靠调用序兜底。存疑点：PortCls 串行化保证未核实。
@@ -202,6 +213,9 @@
 - 需裁定：否
 
 ### WIN-25 [中] VAIO DriverUnload 在任意进程上下文 MmUnmapLockedPages 并释放环（存疑）
+
+**【2026-12-13 复核】仍存疑**：Destroy 仍无条件 `MmUnmapLockedPages`（`ControlDevice.cpp:305,325`）。仓内没有任何强制卸载的实测记录；需要真机保持映射存活时尝试卸载。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/ControlDevice.cpp:275-345；src/Driver.cpp DriverUnload
 - 类别：内存安全
 - 证据：Destroy 发现映射仍在直接 MmUnmapLockedPages，用户态映射解映射要求映射进程上下文，Unload 通常 System 上下文，__try 兜不住；随后释放环/MDL，读写路径只查全局指针非空无引用计数同步。通常句柄未关不卸载、Cleanup 先行，触发面窄。
@@ -210,6 +224,9 @@
 - 需裁定：否
 
 ### WIN-26 [中] VAIO legacy 轨 NonPagedPool 可执行池 + MdlMappingNoExecute 在 Win7 语义（存疑）
+
+**【2026-12-13 复核】存疑 → 误报（证伪，发行包口径）**：packkit 明确排除 legacy 驱动（`installer/packkit/windows/driver.py:38-39`），发行产物恒为 modern 轨（NX 池）。若 legacy 轨入发行包则复活。遗留一处文档不一致待 owner：`Windows通用底层音频驱动与四模式架构方案-2026-10-13.md` 的目标系统仍列 Windows 7 SP1，需二选一（明确不支持 / 入包前 Win7 实测）。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/NewDelete.h:47-53；src/ControlDevice.cpp:601,742
 - 类别：安全
 - 证据：legacy 用 NonPagedPool（Win7 可执行）分配环并映射用户态；MdlMappingNoExecute 为 Win8+ 标志，Win7 未知位语义未交代，若被忽略用户映射为 RWX 内核池页。
@@ -250,6 +267,9 @@
 - 需裁定：否
 
 ### WIN-31 [中] APO 中转围栏只做词法检查，不防 junction/symlink 与中转根 ACL 漂移（存疑）
+
+**【2026-12-13 复核】存疑 → 确认（需裁定）**：围栏只做词法规范化（`ApoEngineHost.cpp:67-78`，`GetFullPathNameW` 不碰文件系统）；中转根由 App 以当前用户身份新建、未加固 DACL（`apo_transit.dart:86-98`，只给 LocalService 加读）。参数块写方（同一用户的进程）正是围栏自述威胁模型里「写方被劫持」的主体，可在根内植 junction，词法围栏照过。跨用户可写性仍需真机 `icacls` 取证后再定中/低。未修；修法：建根后加固 DACL + APO 侧按最终路径复核。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/03_system_apo/ApoEngineHost.cpp:51-79；apo_config.cpp:2559-2587
 - 类别：安全
 - 证据：IsUnderTransitRoot 用 GetFullPathNameW 词法规范化不解析 reparse point，apo-assets 内/本身 junction 指向外部时前缀检查仍过；doctor 只保证根存在且 LocalService 可读，不校验普通用户写权；App 侧 icacls 授权不在本分区未核实。
@@ -314,6 +334,9 @@
 - 需裁定：是（引擎内是否已有逐槽 SEH 托管）
 
 ### WIN-39 [中] VB 回调 nbi/nbo<8 时仍访问组内 8 个指针槽（存疑）
+
+**【2026-12-13 复核】仍存疑**：`nbi`/`nbo` 小于 8 时强制 `ng=1` 后访问组内 8 槽属实（`VmPumpCore.h:1031-1032`、`:726-728`）。缺 Voicemeeter 契约，仓内只见 8 组（Potato）记录。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/02_voicemeeter_client/VmPumpCore.h:1021,1030-1031,725-728,756-758
 - 类别：内存安全
 - 证据：入口只要求 nbo>=2，ng=min(nbi,nbo)/8 为 0 时强制 ng=1；随后预拷贝/清零 base+2..base+7 的 r/w（有空守卫）。槽在结构体数组内，风险取决于 VB 是否清零未用槽——注释称未路由总线可给空指针，槽内容不可全信。
@@ -514,6 +537,9 @@
 - 需裁定：是（ABI 变更）
 
 ### WIN-64 [中] projectM Android EGL：destroy 一实例 eglTerminate 共享 display 波及其它实例
+
+**【2026-12-13 复核】存疑 → 误报（证伪，现 App 口径）**：库层每实例 `eglTerminate` 无引用计数属实，但 Dart 侧 `ProjectMBridgeFactory` 是进程级单例且同时只持一个 native 句柄（`projectm_native_bridge.dart:625-638`、`:229-232`），「多实例并存、销毁其一」在现 App 不可达。可选加固：`EglContext` 对 display 做进程级引用计数。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：visualizer/projectm_bridge/projectm_bridge.cpp:265-285,200-207
 - 类别：错误处理
 - 证据：每实例独立 init/terminate 同一 EGL_DEFAULT_DISPLAY 无引用计数；多实例并存销毁其一使其它 context/surface 失效。WGL/GLX 无此问题。存疑：现 App 是否单实例。
@@ -564,6 +590,9 @@
 - 需裁定：否
 
 ### WIN-70 [低] VAIO DataRangeIntersection/Init/SetFormat 格式字段防御校验不足（存疑）
+
+**【2026-12-13 复核】仍存疑，范围收窄**：捕获半已由 `e37bebdb`（WIN-21）改为校验后失败关闭（`MiniportWaveRTStream.cpp:161-176`、`ControlDevice.cpp:1080-1118`）。渲染半未修：`MiniportWaveRTStream.cpp:141` 只查 `nBlockAlign`/`nAvgBytesPerSec` 非零即发布共享头，`ControlDevice.cpp:1029-1078` 不校验。仍缺 PortCls 是否只递协商格式的契约证据。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/MiniportWaveRT.cpp:146,209；src/MiniportWaveRTStream.cpp:140-150,205-215
 - 类别：正确性
 - 证据：仅凭 FormatSize 声明读 WAVEFORMATEXTENSIBLE 字段；Init/SetFormat 不校验声道∈{2,4,6,8}/位深/采样率，也不校验 nBlockAlign/nAvgBytesPerSec 自洽即发布共享头；NewStream 不校验 Pin 与 Capture 方向一致。PortCls 通常只递协商格式，故存疑。
@@ -580,6 +609,9 @@
 - 需裁定：否
 
 ### WIN-72 [低] VAIO PnpHandler 对 STOP 也释放 AdapterCommon，重启重复注册子设备（存疑）
+
+**【2026-12-13 复核】仍存疑**：STOP 仍与 REMOVE/SURPRISE 同走 Cleanup+Release（`Driver.cpp:433-444`）。仓内没有禁用/启用真机记录。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：windows-drivers/01_vaio_driver/src/Driver.cpp:434-448
 - 类别：错误处理
 - 证据：REMOVE/SURPRISE/STOP 同处理 Cleanup+Release；STOP 后 START 再次 InstallSubdevice→PcRegisterSubdevice 同名注册，PortCls 无注销 API、子设备通常只在 Remove 回收。WDK 示例只在 Remove 清理。禁用/启用、资源再平衡走 STOP/START 可能注册失败或双份子设备。

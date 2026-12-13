@@ -358,8 +358,8 @@ Widget _channelCard(BuildContext context, AppModel model,
                   if (v == 0) {
                     model.setChannelsCountMode(0);
                   } else {
-                    model.setChannelsCountMode(1);
-                    model.setChannelsCount(v);
+                    // APP2-90：档位 + 数值一次落地，不先按存量旧值重派。
+                    model.setManualChannelsCount(v);
                   }
                 },
         ),

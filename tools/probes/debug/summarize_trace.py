@@ -8,7 +8,12 @@
   · 各类事件计数
   · 出现过的参数控件数
   · 有 ui/param 但无 engine.ack 的 id（说明回执缺失）
-  · 有 engine.ack 但无 ui.control 的 id（可能是预设/会话恢复下发，非用户操作）
+  · 有 engine.ack 但无 ui 操作的 id（可能是预设/会话恢复下发，非用户操作）
+
+UI 侧的引擎参数 id 取自 `control.hit` 的 `param` 字段（2026-12-13 ui 事件
+合并成单通道后，旧的 `ui.control` 事件不再产生；旧录制里的 `ui.control`
+行仍兼容读取）。只有拿得到 ParamSpec 的控件才带 `param`：手写控件的录制
+id 形如 `param.xxx` 只是命名约定，不拿来当引擎 id，免得报出假的「缺回执」。
 """
 import json
 import os
@@ -51,14 +56,21 @@ def main():
     rejected = []
     for r in rows:
         data = r.get('data') or {}
+        cat, action = r.get('cat'), r.get('action')
+        if cat == 'ui' and action == 'control.hit':
+            # 只有拿得到 ParamSpec 的控件才带 param（引擎参数 id）。
+            pid = data.get('param')
+            if isinstance(pid, str) and pid:
+                ui_ids.add(pid)
         rid = data.get('id')
-        if not isinstance(rid, str):
+        if not isinstance(rid, str) or not rid:
             continue
-        if r.get('cat') == 'ui' and r.get('action') == 'control':
+        if cat == 'ui' and action == 'control':
+            # 旧录制的兼容：单通道合并前 ui.control 的 id 就是引擎参数 id。
             ui_ids.add(rid)
-        elif r.get('cat') == 'param' and r.get('action') == 'send':
+        elif cat == 'param' and action == 'send':
             param_ids.add(rid)
-        elif r.get('cat') == 'engine' and r.get('action') == 'ack':
+        elif cat == 'engine' and action == 'ack':
             if data.get('rc') == 0:
                 ack_ids.add(rid)
             else:
@@ -80,7 +92,7 @@ def main():
         for rid in missing_ack[:30]:
             print('  ' + rid)
     if ack_without_ui:
-        print('\nACK without ui.control (%d, preset/session writes):' % len(ack_without_ui))
+        print('\nACK without ui.control.hit (%d, preset/session writes):' % len(ack_without_ui))
         for rid in ack_without_ui[:20]:
             print('  ' + rid)
     print('\nRESULT: %s' % ('PASS (every ui/param id has an ack)' if not missing_ack else 'FAIL'))

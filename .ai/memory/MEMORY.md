@@ -612,3 +612,68 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **模块覆盖安装顺序**：卸载 → 重启回 stock → 安装 → 重启（`ksud module install` 要求包内含 stock 快照）。设备侧操作一律走 `installer/android/deploy.py`（`--status/--install-app/--flash-module/--uninstall-module/--reboot/--unlock`），命令速查见 `docs/20-执行/Android构建部署速查-2026-12-06.md`。
 - **解锁**：`isKeyguardShowing=true` 是"能不能 am start"的权威——FBE 息屏只重锁 Keyguard，用户态可仍 `RUNNING_UNLOCKED`。图案注入在 D2（ColorOS）未生效（事件未达图案盘），指纹无法注入；换数字 PIN 可验证注入链路。凭据只走 `AURADSP_UNLOCK_*` 环境变量/仓库外文件，图案序列不入库。
 - **真机音频路径**：`test/data/` 有 5.1/7.1/96k/冒烟源（清单见速查 §10）；本机无 6/8ch 物理出口与 96k mixer，6/8ch 与 AC-05/AC-07 靠主机夹具 + 引擎直喂。
+
+## 审查条目的完成标注（2026-12-13 owner 裁定，勿漏）
+
+- **规则**：审查文档里的问题条目，修好之后必须在**该条标题正下方**紧贴补
+  `**【YYYY-MM-DD 已修复】** <怎么修的> <提交号> <验证>`；复核时发现某条早已
+  完成却没标注，补 `**【YYYY-MM-DD 复核已完成】** <依据>`，日期写复核当天。
+  原文一字不动；这是追加完成事实，**与「不修改历史」不冲突**（owner 明确）。
+  细则见 `AGENT.md` §3.10。
+- **为什么**：12-12 的审查登记里 WIN-07 / TST1-16 当天就修了（`8ea2a75a` /
+  `2356675a`），TLS-108 / WIN-03 / PLG-04 / INS-24 也是（`477cc39c` /
+  `381e6492` / `b7d11ed3` / `73eee09b`），登记册却没回标。次日的多个代理据此
+  把它们当成仍开放的高危重新盘点，计数口径全部对不上。只改汇总数字、不在
+  原条目处标注，下一轮读登记册的人照样会被误导。
+- **怎么落盘**：标题行不要手抄——中文终端输出是乱码，照着抄必错（2026-12-13
+  实测 6 条里 5 条抄错，靠写盘前的「恰好一次」校验拦住）。按行首 `### <编号> `
+  锚定、程序读出整行再插入，全部校验通过才写盘；标注幂等（已有「已完成」
+  标注的条目跳过）。
+- **写标注前先核验**：`git log -1 <提交号>` 确认提交存在且主题行对得上；
+  对不上就写「待核验」，不写「已完成」。
+
+## 待开工债清理批（2026-12-13，多条勿回退）
+
+- **桥字符串参数：`bytes==0` 是显式清除**（APP1-68）：`ab_set_param_str(id, utf8, bytes)`
+  只拒 `bytes<0` 与空指针；空串透传给引擎去清 IR / DDC / ARBMAG。VB 的字符串
+  镜像必须同样记录清除，否则一次 CHANGE 重建后旧 IR 会复活。isolate 派发点的
+  回执判读走 `bridgeSetParamStrOk`（VB 回存活引擎数，>0 为成功；ASIO/VAIO 回
+  状态码，0 为成功），不要拿同一种比较去套三座桥。
+- **ASIO 总闸与手动声道数走原子 setter**（APP2-90）：UI 一律调
+  `setAsioChainEnabled(bool)` / `setManualChannelsCount(int)`，不要分别翻
+  `pipelineInputEnabled` / `pipelineOutputEnabled`，也不要先置档位再设数值——
+  分两步落会让引擎收到中间态（实测点 7.1 时引擎实收 `[2, 8]`）。
+- **audioMode 散点只进 ModeCaps**：判定某个模式的能力用
+  `AudioModes.capsFor(mode)`（pluginProcessing / routeSelector / fileEffects /
+  mcScript），不要再手写 `audioMode == '…'` 字面量比较。
+  `test/mode_caps_ratchet_test.dart` 是只减不增的棘轮：新增散点必须迁走，或进
+  带理由的残留白名单。
+- **桌面像素基线**（P4-b）：`test/desktop_golden_baseline_test.dart` 钉住
+  1200×900 五页。动过桌面布局后必跑；再生（`--update-goldens`）之后**逐张
+  目检**再提交 PNG。CI 默认不比对（`CI=true` 即跳过，`AURA_GOLDEN_ENFORCE=1`
+  强制），基线以开发机 + Flutter 3.47.9 为准，升级后须重生成。细则见
+  `.ai/rules/ui_design_spec.md` §7 与窄屏立项 §9.3 补记。
+- **龙卷风黄金图**：`tornado_style_regression_test.dart` 的 `tornado_fixed_time` 是
+  固定时刻（0.75s 起 30fps 走 91 帧）的 480×320 精确像素比对，2026-12-13 再生恢复
+  （此前因 APP2-102 色相取模后基线过期被单用例 skip）。动过 `style_tornado.dart`
+  的渲染路径后必跑。再生前先看新旧差异图并确认变化可解释——这次是用「亮度图
+  相关 0.995、背景逐像素不变、色带沿高度绕环 0.36 → 0.74 圈」证明是配色变化
+  而非渲染损坏；只看「测试绿了」不算目检。
+- **PE 纪律门禁覆盖三个二进制**：`smoke_apo_engine_binary.py` 审 engine、
+  AuraApo.dll 与 control——x64、导出齐全、无动态 CRT、导入表走白名单 ∪
+  `api-ms-win-*` / `ext-ms-*`、Load Config + GuardFlags 0x100 + CF 数 >0。
+  新增 Win32 导入先改 `ALLOWED_IMPORTS`；CI J5b 在 J5 的构建产物上跑。
+- **legacy 数值库的 OOM 加固是专项，别当小修接**：FilterDesign 四个文件 83 个
+  函数、96 处分配，接口全是不回状态的 `void`；现有守卫冒烟都是「非法输入
+  拒绝」路径，没有分配失败注入手段，逐处加判空也无法用执行验证。前置条件是
+  先给数值库建一个测试期分配器接缝，再定「返回 int」的统一约定，逐算法改。
+  登记在 `engine/legacy/PATCHES.md`「已知残余」。
+- **float→int32 越界转换是未定义行为，不是「实现定义」**（P-086 教训）：
+  `(int32_t)(x * 32767)` 在 `x >= 65536` 时越界；x86 实测得 INT_MIN，ARM64 按
+  指令语义饱和——同一输入两平台结果不同。量化前先按下游有效范围钳位。
+  残留清单原先把它写成「实现定义的整数转换…非内存安全问题」，低估了：
+  Windows 上 STFT 往返输出会直接塌成 0（旧 DLL 实测）。
+- **测试里的临时文件用专属子目录，不用时间戳拼名**：`DateTime.now().microsecondsSinceEpoch` 在 CI 虚拟机上会重号（时钟刻度粗），同一用例连写两份就互相覆盖——`preset_files_test` 在 J6b 两次偶发「4.5 应被拒却导入成功」，实为拿到了后写的 4.0 那份。一律 `Directory.systemTemp.createTempSync(...)`，唯一性交给操作系统。
+- **新增 Dart 用例要按 J6（Linux）想一遍前置条件**：本机全绿不等于 J6 绿。前置落在设备事实 / 平台分支上的（声道能力、端点、驱动、sink），要么在用例里把两平台的输入都补齐，要么显式 `skip` 并写原因。声道能力两平台来源不同：Windows 的 vaio 链端点未知回落 8；Linux 只有**显式选定**的实体 sink 提供能力，跟随默认恒 null。
+- **本机复现只在 Linux 才走到的分支**：把产品代码里的 `PlatformProfile.isLinux` 判断临时改成 `true` 跑一遍，跑完还原；配套的纯函数（如 `linuxOutputCapabilityCh`）与平台无关，可直接在用例里断言。全量门禁运行期间要单跑文件，用隔离 worktree（`git worktree add --detach .tmp/<新名> HEAD` 后 `git diff HEAD` 套上去），同目录并发会抢 `build/unit_test_assets`。
+- **D4-b 冒烟钉的是精确清单**：改过 catch 出口必跑 `smoke_d4b_swallow.py` 并同步清单（C 类数、限流出口数、tag 集合）。`87ed4b7f` 之后的口径：C 类 3、限流出口 14、tag 多一个 `vaio-sync`（泵循环里的捕获端点格式跟随）。泵循环内的 catch 即使已经 `swallow(` 留痕也算违规（R2），必须 `swallowThrottled(`。

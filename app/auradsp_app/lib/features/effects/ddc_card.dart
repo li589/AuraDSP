@@ -33,6 +33,8 @@ class _DdcCard extends StatelessWidget {
           return Opacity(
             opacity: blocked ? 0.35 : 1.0,
             child: AuraSwitch(
+              key: const ValueKey('param.ddc.enable'),
+              traceSection: 'ddc',
               value: blocked ? false : model.ddcOn,
               onChanged: blocked ? null : (v) => model.setDdcEnabled(v),
             ),
@@ -59,11 +61,18 @@ class _DdcCard extends StatelessWidget {
                     )
                   : null,
               actions: [
-                AuraChip(l.ddcOpen, icon: Icons.folder_open_outlined,
+                AuraChip(l.ddcOpen,
+                    key: const ValueKey('ddc.openVdc'),
+                    traceSection: 'ddc',
+                    icon: Icons.folder_open_outlined,
                     onTap: () => _pickVdc(context)),
                 if (model.ddcFileName != null)
-                  AuraChip(l.ddcClearVdc, icon: Icons.delete_outline,
-                      danger: true, onTap: model.clearVdc),
+                  AuraChip(l.ddcClearVdc,
+                      key: const ValueKey('ddc.clearVdc'),
+                      traceSection: 'ddc',
+                      icon: Icons.delete_outline,
+                      danger: true,
+                      onTap: model.clearVdc),
               ],
             ),
             if (model.ddcFileName == null) ...[

@@ -11,6 +11,22 @@ restype/argtypes 仍可（同一函数对象），但不得再回到无签名状
 """
 import ctypes
 import json
+import struct
+
+
+def write_delta_ir_wav(path, rate=48000, frames=480):
+    """写一枚 16-bit 立体声 delta IR（左首样本满幅、其余为 0）。
+
+    APP1-68 空串清除回归用：FileGate 可过、加载后 `convolver.ir.frames`
+    == frames；卷积即直通，不改后续电平断言（用例结束前会清掉）。
+    """
+    data = b"".join(
+        struct.pack("<hh", 32767 if i == 0 else 0, 0) for i in range(frames))
+    hdr = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE"
+    hdr += b"fmt " + struct.pack("<IHHIIHH", 16, 1, 2, rate, rate * 4, 4, 16)
+    hdr += b"data" + struct.pack("<I", len(data))
+    with open(path, "wb") as f:
+        f.write(hdr + data)
 
 COMMON = ("detect", "stop", "status", "set_param", "set_param_str",
           "get_param", "get_param_str", "viz_read", "test_start",

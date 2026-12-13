@@ -12,7 +12,9 @@
 import ctypes
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
@@ -35,7 +37,7 @@ print(f"[SMOKE_VAIO] Using bridge: {path}")
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bridge_compat import alias_common, start_vaio  # noqa: E402
+from bridge_compat import alias_common, start_vaio, write_delta_ir_wav  # noqa: E402
 
 alias_common(b, "vaio")
 b.vaio_start = start_vaio(b)
@@ -162,6 +164,41 @@ check("set_param_str rc==0", rc_sp == 0, f"rc={rc_sp}")
 str_buf = ctypes.create_string_buffer(512)
 rc_gstr = b.vaio_get_param_str(b"liveprog.code", str_buf, 512)
 check("get_param_str rc>0", rc_gstr > 0, f"bytes={rc_gstr}")
+
+# 6b. APP1-68：空串清除语义（三桥同口径钉住；VAIO 本就放行 bytes==0）。
+# IR / VDC / ArbMag 的清除走空串，引擎把 bytes==0 当显式卸载。负长度与
+# 空指针仍是坏参数（本桥回 -1），且不得把已加载的 IR 清掉。
+IRP = b"convolver.ir.path"
+ir_dir = tempfile.mkdtemp(prefix="auradsp_app1_68_")
+try:
+    ir_file = os.path.join(ir_dir, "delta48.wav")
+    write_delta_ir_wav(ir_file)
+    irb = ir_file.encode("utf-8")
+    rc_ir = b.vaio_set_param_str(IRP, irb, len(irb))
+    check("APP1-68 ir load via string channel", rc_ir == 0, f"rc={rc_ir}")
+
+    def ir_frames():
+        v = ctypes.c_int32(0)
+        rc = b.vaio_get_param(b"convolver.ir.frames", 0, ctypes.byref(v))
+        return rc, v.value
+
+    rc_ir, fr = ir_frames()
+    check("APP1-68 precondition: ir loaded", rc_ir == 0 and fr > 0,
+          f"rc={rc_ir} frames={fr}")
+    check("APP1-68 negative bytes still rejected",
+          b.vaio_set_param_str(IRP, b"", -1) == -1)
+    check("APP1-68 null utf8 still rejected",
+          b.vaio_set_param_str(IRP, None, 0) == -1)
+    rc_ir, fr = ir_frames()
+    check("APP1-68 bad args kept the ir", rc_ir == 0 and fr > 0,
+          f"rc={rc_ir} frames={fr}")
+    rc_ir = b.vaio_set_param_str(IRP, b"", 0)
+    check("APP1-68 EMPTY-STRING CLEAR ACCEPTED", rc_ir == 0, f"rc={rc_ir}")
+    rc_ir, fr = ir_frames()
+    check("APP1-68 ir cleared in engine", rc_ir == 0 and fr == 0,
+          f"rc={rc_ir} frames={fr}")
+finally:
+    shutil.rmtree(ir_dir, ignore_errors=True)
 
 # 7. 可视化帧读取
 # [Phase B] 2026-10-24 ABI v2：viz 帧 536B → 1600B（桥透传引擎帧）。

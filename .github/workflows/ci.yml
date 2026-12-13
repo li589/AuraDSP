@@ -221,6 +221,14 @@ jobs:
         run: cmake -S core/desktop/windows-drivers -B build/windows/apo-only -G "Visual Studio 18 2026" -A x64 -DAURADSP_DRIVERS_APO_ONLY=ON
       - name: Build
         run: cmake --build build/windows/apo-only --config Release
+      # PE 纪律门补到 AuraApo.dll（2026-12-13）：此前只有 J5 审引擎，而
+      # AuraApo.dll 在本作业构建、CI 里对它没有任何导入表审计（Part I 收口
+      # 第 6 条登记的缺口）。引擎 DLL 指向上面从 J5 下载的那份，两个住
+      # audiodg 的产物一起审（导入白名单 + 无动态 CRT + CFG）。退出码即裁定。
+      - name: APO binary discipline gate (engine + AuraApo.dll)
+        env:
+          AURADSP_APO_DLL: core/desktop/windows-drivers/out/Release/auradsp_engine_apo.dll
+        run: python test/smoke/smoke_apo_engine_binary.py
       # 安装计划矩阵单测（Part II W1）：纯逻辑 exe，退出码即裁定。
       - name: APO install plan matrix test
         run: core/desktop/windows-drivers/out/Release/apo_plan_test.exe

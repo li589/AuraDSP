@@ -47,6 +47,9 @@ core/android/aidl-gen/
 **/.dart_tool/
 **/windows/flutter/ephemeral/
 **/.plugin_symlinks/
+# Flutter 黄金图判红时写出的对比图（desktop_golden_baseline_test.dart 一失败就生成）：
+# 排查用的临时产物，不入库。
+**/test/failures/
 *.o
 *.obj
 *.a
