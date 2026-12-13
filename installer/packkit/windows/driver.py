@@ -10,12 +10,12 @@
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
 from ..common import die, log
 from ..paths import DRIVER_SRC_ROOT
+from .signing import run_ps_file
 
 # 驱动产物规范名（WDK 工程实际输出，modern/x64/Release/AuraVaioDriver/）。
 # 旧名 AuraVaio.* 会让新鲜度门误报「产物缺失」（2026-11-09 CI 实锤）。
@@ -139,10 +139,15 @@ def build_driver(track: str = "modern", config: str = "Release") -> None:
         if not p.is_file():
             raise die(f"缺少驱动构建脚本: {p}")
         log(f"驱动构建: {script} {' '.join(argv)}")
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(p)] + argv,
-            check=True, cwd=str(DRIVER_SRC_ROOT))
+        # 经 run_ps_file 跑：pwsh 优先，退回 5.1 时剥离 PS7 模块路径。
+        # 裸 subprocess.run(["powershell",...]) 会继承 pwsh 7 的 PSModulePath，
+        # 让 5.1 加载 PS7 版 Microsoft.PowerShell.Security 失败
+        # （Get-AuthenticodeSignature → CommandNotFoundException）。
+        r = run_ps_file(p, argv, cwd=DRIVER_SRC_ROOT)
+        if r.returncode != 0:
+            raise die(
+                f"驱动脚本失败（{script} exit={r.returncode}）：\n"
+                + (r.stdout or "")[-1600:] + (r.stderr or "")[-1600:])
         if script == "build_drivers.ps1":
             if sys_path is None:
                 # 处女树（构建前全树无 .sys）时 sys_path 捕获为 None；

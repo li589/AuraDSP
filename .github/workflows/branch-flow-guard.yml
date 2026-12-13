@@ -1,0 +1,54 @@
+# 分支流转方向强制：feature/linux -> dev -> main（owner 裁定 2026-12-13）
+#
+# GitHub 原生不支持“限制 PR 只能从某分支来”，本 workflow 补这一缺口：
+# 监听指向 dev / main 的 PR，校验 head 是否为唯一合法的上一层分支。
+# 违规即 check 失败；配合分支保护把 flow-guard 设为 required，违规 PR
+# 无法合并，从而实现单向流转。
+#
+#   base=dev  -> head 必须 feature/linux
+#   base=main -> head 必须 dev
+#
+# 注意：只在 PR 上生效。直接 push 绕过本校验，故 dev/main 必须同时开启
+# “禁止直推（Require a pull request）”。feature/linux 是开发源头，保留直推。
+name: branch-flow-guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  flow-guard:
+    name: flow-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce linux -> dev -> main
+        shell: bash
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          echo "PR: ${HEAD} -> ${BASE}"
+          case "${BASE}" in
+            dev)
+              if [ "${HEAD}" != "feature/linux" ]; then
+                echo "::error::dev 只接受来自 feature/linux 的 PR（当前 head=${HEAD}）"
+                exit 1
+              fi
+              ;;
+            main)
+              if [ "${HEAD}" != "dev" ]; then
+                echo "::error::main 只接受来自 dev 的 PR（当前 head=${HEAD}）"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::未预期的 base 分支：${BASE}"
+              exit 1
+              ;;
+          esac
+          echo "方向校验通过：${HEAD} -> ${BASE}"

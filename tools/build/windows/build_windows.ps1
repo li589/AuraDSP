@@ -739,7 +739,9 @@ if ($DdcCount -eq 0 -or $LiveprogCount -eq 0 -or $ConvCount -eq 0) {
 $PackPy = Join-Path $ProjectRoot "installer\windows\pack.py"
 if (Get-Command python -ErrorAction SilentlyContinue) {
     Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
-    python $PackPy --mode staging --staging $DistPortable
+    # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
+    # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
+    python $PackPy --mode staging --staging $DistPortable --no-progress-ui
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
     }
@@ -824,7 +826,7 @@ if ($Package) {
     Write-Host "  打包前驱动签名验证 (pack.py --mode verify)..."
     # TLS-108：发行打包传 --require-driver，缺 driver/ 硬失败——
     # 旧行为是"无载荷可验，警告后通过"，仍出无驱动 zip（签名门形同虚设）。
-    python $PackPy --mode verify --require-driver --staging $DistPortable
+    python $PackPy --mode verify --require-driver --staging $DistPortable --no-progress-ui
     if ($LASTEXITCODE -ne 0) {
         throw "驱动签名验证未通过 (exit=$LASTEXITCODE)，拒绝打包——详见上方 pack 输出"
     }
