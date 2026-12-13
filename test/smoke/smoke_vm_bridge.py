@@ -8,7 +8,9 @@ OUT 槽被占（rc=1）时记 note 优雅通过（泵同式让路不断言）。
 import ctypes
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
@@ -30,7 +32,7 @@ if not path:
 b = ctypes.CDLL(path)
 # 2026-10-30 过渡期清理：公共面只导出 ab_*，测试沿用旧名做局部别名。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bridge_compat import alias_common, start_vm  # noqa: E402
+from bridge_compat import alias_common, start_vm, write_delta_ir_wav  # noqa: E402
 
 alias_common(b, "vb")
 b.vb_start = start_vm(b)
@@ -248,6 +250,59 @@ check("LIVEPROG SURVIVED REBUILD", n > 0 and back == LP_CODE,
 # 复位：关闭 liveprog（与 ASIO 侧同款 hygiene，避免下游断言被 slider1=0 静音）。
 rc = b.vb_set_param(b"liveprog.enable", 0, ctypes.byref(ctypes.c_int32(0)))
 check("liveprog disable (downstream restore)", rc and rc > 0, f"rc={rc}")
+
+# ---- APP1-68：空串清除语义（bytes==0 = 显式清除，不是坏参数）----
+# IR / VDC / ArbMag 的清除都走空串；引擎把 bytes==0（或单个 NUL）当显式
+# 卸载（engine_param_table.h：set_convolver_ir_path / set_ddc_load /
+# set_arbmag_string）。桥此前以 bytes<=0 判坏参数（回 -2）：清除在 VB
+# 模式永不生效；字符串镜像 StrMirrorSet 同步拒收，CHANGE 重建后新句柄
+# 还会把用户已清掉的 IR 按旧镜像装回来（镜像分裂）。
+IRP = b"convolver.ir.path"
+_ir_dir = tempfile.mkdtemp(prefix="auradsp_app1_68_")
+try:
+    _ir_file = os.path.join(_ir_dir, "delta48.wav")
+    write_delta_ir_wav(_ir_file)
+    _irb = _ir_file.encode("utf-8")
+    n = b.vb_set_param_str(IRP, _irb, len(_irb))
+    check("APP1-68 ir load via string channel", n == live_eng,
+          f"n={n} live_eng={live_eng}")
+    rc, ir_frames = get_param("convolver.ir.frames")
+    check("APP1-68 precondition: ir loaded", rc == 0 and ir_frames > 0,
+          f"rc={rc} frames={ir_frames}")
+    # 放行的是 0：负长度与空指针仍是坏参数，且不得把已加载的 IR 清掉。
+    check("APP1-68 negative bytes still rejected",
+          b.vb_set_param_str(IRP, b"", -1) == -2)
+    check("APP1-68 null utf8 still rejected",
+          b.vb_set_param_str(IRP, None, 0) == -2)
+    rc, ir_frames = get_param("convolver.ir.frames")
+    check("APP1-68 bad args kept the ir", rc == 0 and ir_frames > 0,
+          f"rc={rc} frames={ir_frames}")
+    # 清除本体。
+    n = b.vb_set_param_str(IRP, b"", 0)
+    check("APP1-68 EMPTY-STRING CLEAR ACCEPTED", n == live_eng,
+          f"n={n} live_eng={live_eng}")
+    rc, ir_frames = get_param("convolver.ir.frames")
+    check("APP1-68 ir cleared in engine", rc == 0 and ir_frames == 0,
+          f"rc={rc} frames={ir_frames}")
+    # 镜像必须记下「已清除」：重建后新句柄不得把 IR 装回来。
+    ch_ir = get_status().get("changes", 0)
+    note_ir = get_status().get("note", "")
+    rc = b.vb_test_change()
+    check("APP1-68 test_change (ir) accepted", rc == 0, f"rc={rc}")
+    rebuilt_ir = False
+    for _ in range(80):
+        time.sleep(0.25)
+        st = get_status()
+        if st.get("changes", 0) > ch_ir and st.get("note", "") != note_ir:
+            rebuilt_ir = True
+            break
+    rc, ir_frames = get_param("convolver.ir.frames")
+    check("APP1-68 IR CLEARED STATE SURVIVED REBUILD",
+          rebuilt_ir and rc == 0 and ir_frames == 0,
+          f"rebuilt={rebuilt_ir} rc={rc} frames={ir_frames} "
+          f"note={st.get('note')}")
+finally:
+    shutil.rmtree(_ir_dir, ignore_errors=True)
 
 # ---- 总线掩码：关 g0 直通不断流，不断言音质只断言不崩 + 状态回显 ----
 rc = b.vb_set_bus_mask(0xFE)

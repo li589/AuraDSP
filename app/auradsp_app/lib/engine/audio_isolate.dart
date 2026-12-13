@@ -2001,8 +2001,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 m['id'] as String,
                 m['text'] as String,
               );
-              // 各桥返回约定：VB >0=生效，ASIO 0=ok，VAIO >=0=ok；0/<0 均记一笔。
-              if (brc <= 0) {
+              // 成功判据与回放同源（APP1-68/APP1-131）：VB 回生效路数（>0
+              // 成功），ASIO/VAIO 回状态码（0 成功）。此前写成 `brc <= 0`
+              // 记一笔，把 ASIO/VAIO 的成功回执也当异常打日志。
+              if (!bridgeSetParamStrOk(bridgeManager.activeId, brc)) {
                 dbgLog(
                   '${bridgeManager.activeId}: setParamStr ${m['id']} '
                   'rc=$brc',

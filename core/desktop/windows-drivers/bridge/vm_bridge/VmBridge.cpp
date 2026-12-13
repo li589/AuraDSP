@@ -990,7 +990,9 @@ void StrMirrorReset() {
 }
 
 void StrMirrorSet(const char* id, const char* utf8, int bytes) {
-    if (!id || !utf8 || bytes <= 0 || strlen(id) >= sizeof(StrMirrorEnt::id))
+    // APP1-68：空串清除也要入镜像（存成 0 字节）。此前按 bytes<=0 拒收，
+    // 用户清掉的 IR / VDC 会在下一次 CHANGE 重建时被旧镜像装回来。
+    if (!id || !utf8 || bytes < 0 || strlen(id) >= sizeof(StrMirrorEnt::id))
         return;
     std::lock_guard<std::mutex> lk(g_mirrorMutex);
     for (int i = 0; i < g_strMirrorN; ++i) {
@@ -2186,7 +2188,10 @@ int vb_set_param(const char* id, int isFloat, const void* v4) {
 
 int vb_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
-    if (!id || !utf8 || bytes <= 0 || bytes > 256 * 1024) return -2;
+    // APP1-68：bytes==0（空串）是「清除」而不是坏参数——IR / VDC / ArbMag
+    // 的卸载都走空串，引擎把它当显式清除（engine_param_table.h）。此前按
+    // bytes<=0 回 -2，VB 模式下清除永不生效。负长度与空指针照旧拒绝。
+    if (!id || !utf8 || bytes < 0 || bytes > 256 * 1024) return -2;
     if (!g_b.eng) return -3;
     auto setParam = (FnEngSetParam)GetProcAddress(g_b.eng, "auradsp_set_param");
     if (!setParam) return -4;

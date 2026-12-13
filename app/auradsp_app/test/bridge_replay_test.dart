@@ -6,6 +6,8 @@ import 'package:auradsp_app/engine/bridge_manager.dart';
 import 'package:auradsp_app/engine/bridge_plugin_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_source_guard.dart';
+
 class _FakeBridge implements AudioBridgeCommon {
   final List<({String id, double value})> params = [];
   final Map<String, int> paramRc = {};
@@ -89,5 +91,18 @@ void main() {
     expect(clampBridgeReadCount(0, 4), 0);
     expect(clampBridgeReadCount(-2, 4), 0);
     expect(clampBridgeReadCount(100, 0), 0);
+  });
+
+  test('APP1-68 setParamStr 派发点的桥回执判读与回放同源', () {
+    // isolate 的 setParamStr 处理器把字符串参数同路由给当前桥，回执判读
+    // 必须走 bridgeSetParamStrOk。此前写成 `brc <= 0` 记一笔：把 ASIO/VAIO
+    // 的成功回执（0）也当异常打日志，读日志的人会以为每次设置都失败。
+    final src = stripSourceComments(
+        readRepoSource('lib/engine/audio_isolate.dart'));
+    final start = src.indexOf("case 'setParamStr':");
+    expect(start, greaterThanOrEqualTo(0), reason: '找不到 setParamStr 分支');
+    final body = src.substring(start, src.indexOf("case '", start + 10));
+    expect(body, contains('bridgeSetParamStrOk('));
+    expect(body, isNot(contains('brc <= 0')));
   });
 }

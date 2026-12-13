@@ -953,7 +953,10 @@ int asio_set_param(const char* id, int isFloat, const void* v4) {
 
 int asio_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
-    if (!id || !utf8 || bytes <= 0 || bytes > 256 * 1024) return -2;
+    // APP1-68：bytes==0（空串）是「清除」而不是坏参数（IR / VDC / ArbMag
+    // 的卸载都走空串，引擎当显式清除）。此前按 bytes<=0 回 -2，ASIO 模式
+    // 下清除永不生效。负长度与空指针照旧拒绝。
+    if (!id || !utf8 || bytes < 0 || bytes > 256 * 1024) return -2;
     if (!g_b.setParam || !g_b.engine) return -3;
     // 引擎内部拷贝编译，返回后调用方缓冲可释放；失败时引擎保留旧程序。
     return (g_b.setParam(g_b.engine, id, utf8, (unsigned)bytes) == 0) ? 0
