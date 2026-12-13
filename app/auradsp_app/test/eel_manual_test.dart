@@ -2,7 +2,7 @@ import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
 import 'package:auradsp_app/core/liveprog/eel_manual_registry.dart';
 import 'package:auradsp_app/core/liveprog/eel_templates.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart' show Locale;
+import 'package:material_ui/material_ui.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 final AppLocalizations _zh = lookupAppLocalizations(const Locale('zh'));

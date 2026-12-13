@@ -7,7 +7,7 @@
  * 2. 输入通道 (Input Channels, 8 通道)：8 声道统一架构前级平衡 (0.0~2.0x) 与全局输入增益 (-15dB~+15dB)
  * 3. 输出通道 (Output Channels, 8 通道)：8 声道后级独立增益补偿 (-15dB~+15dB) 与全局输出增益 (-15dB~+15dB)
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
 import '../../../core/param_schema.dart';

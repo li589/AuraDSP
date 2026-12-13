@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../plugins/projectm_bridge_contract.dart';
 import 'style_milkdrop.dart';

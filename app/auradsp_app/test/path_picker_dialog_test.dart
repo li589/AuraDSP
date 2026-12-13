@@ -10,7 +10,7 @@ import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/platform/adapters.dart';
 import 'package:auradsp_app/platform/port/file_dialog.dart';
 import 'package:auradsp_app/ui/path_picker_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeDialog implements FileDialogPort {

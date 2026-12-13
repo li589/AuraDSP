@@ -12,7 +12,7 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 窄屏底栏可达页（顺序即底栏从左到右，中心是电源开关不占项）。

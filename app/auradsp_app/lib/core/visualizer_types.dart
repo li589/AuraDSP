@@ -6,7 +6,7 @@
  * 而分层铁律（layering_guard_test）禁止 core/ 依赖 features/。
  * 旧路径保留为薄 export 壳，特性侧 import 无需改动。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 

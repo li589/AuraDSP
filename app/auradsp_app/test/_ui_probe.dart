@@ -19,7 +19,7 @@ import 'package:auradsp_app/features/plugins_page.dart';
 import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 被测页面标识。settings 不是 AppPage：它由顶栏按钮以对话框打开。

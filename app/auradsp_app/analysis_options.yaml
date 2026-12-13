@@ -17,6 +17,11 @@ analyzer:
     - linux/**
     # 停放代码（业主裁定抽出、不接线）：见 parked/ 各目录 README。
     - parked/**
+    # 生成的 l10n 代码（A5，2026-12-14）：Flutter 3.50 的 gen-l10n 模板仍引用
+    # `flutter_localizations` 里已弃用的 GlobalMaterialLocalizations（新口径在
+    # package:material_ui），该文件由工具生成、库里也原样提交；零问题口径只
+    # 约束手写代码。模板更新后移除本排除并重生成复核。
+    - lib/l10n/gen/**
 
 linter:
   # The lint rules applied to this project can be customized in the

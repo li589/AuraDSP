@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0
 
 environment:
-  sdk: ^3.13.7
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -20,6 +20,8 @@ dependencies:
   ffi: ^2.1.4
   path: ^1.9.1
   crypto: ^3.0.6
+  # A5（2026-12-14）：Flutter 3.50 起 Material 库从 SDK 拆到独立包。
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:

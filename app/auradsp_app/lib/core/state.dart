@@ -15,7 +15,7 @@ import 'package:ffi/ffi.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Color, Locale;
+import 'package:material_ui/material_ui.dart' show Color, Locale;
 import 'package:flutter/scheduler.dart';
 
 import '../engine/audio_isolate.dart';

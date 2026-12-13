@@ -2,7 +2,7 @@
  * param_schema_test.dart — 全链路参数元数据注册中心与 AppModel 数据驱动对账测试 (Phase 3)
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/param_schema.dart';

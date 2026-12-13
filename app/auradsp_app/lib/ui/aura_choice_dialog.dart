@@ -26,7 +26,7 @@
  * 非阻塞式（不拦背景）：showAuraChoiceDialog(..., blocking: false)。
  * 无论如何返回值都是「用户最后点的按钮 value」，点背景/ESC 视 blocking 而定。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../core/theme.dart';

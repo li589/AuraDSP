@@ -9,7 +9,7 @@
 //   1. 列表可滚时：滚轮滚列表到底，页面 offset 恒 0；
 //   2. 列表无滚动区间时：不冻结，滚轮照常滚页面。
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:auradsp_app/ui/wheel_scroll.dart';

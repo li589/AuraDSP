@@ -4,7 +4,7 @@ publish_to: "none"
 version: 0.1.0
 
 environment:
-  sdk: ^3.13.5
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -17,8 +17,14 @@ dependencies:
   ffi: ^2.1.0
   crypto: ^3.0.0
   window_manager: ^0.5.2
-  nativeapi: ^0.5.2
-  nativeapi_flutter: ^0.5.2
+  # A5（2026-12-14）：0.6.x 起要求 sdk ^3.14.0 / Flutter 3.50；0.5.10 内部用了
+  # Dart 3.14 移除的 Isolate.create，在 3.50 上编译不过（强制同批升级）。
+  nativeapi: ^0.6.3
+  nativeapi_flutter: ^0.6.3
+  # A5（2026-12-14）：Flutter 3.50 起 Material 库从 SDK 拆到独立包
+  # `material_ui`，`package:flutter/material.dart` 弃用（analyzer 145 条
+  # deprecated_member_use 即此）。全仓 import 同步迁移。
+  material_ui: ^1.13.0
   # Linux 媒体会话（MPRIS over 会话总线，S5b）：纯 Dart D-Bus 客户端。
   dbus: ^0.8.0
 

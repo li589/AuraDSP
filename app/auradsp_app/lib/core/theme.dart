@@ -8,7 +8,7 @@
  *   - 正文/控件用系统黑体（雅黑/Noto），**绝不**用得意黑——斜切海报体只服务标题
  *   - 数值读数一律 AuraMono + tabular figures
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'tokens.g.dart';
 

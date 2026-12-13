@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:auradsp_app/core/debug/debug_trace.dart';
 import 'package:auradsp_app/engine/debug_log.dart';
 import 'package:auradsp_app/features/debug/debug_hud.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

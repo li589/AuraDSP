@@ -10,7 +10,7 @@
  * 6. 手册：EEL2 规范参考手册。
  * 7. 控制台：切换控制台诊断面板展示。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
 import '../../../core/theme.dart';

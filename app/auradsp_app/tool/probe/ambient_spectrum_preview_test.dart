@@ -15,7 +15,7 @@ import 'dart:ui' as ui;
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/ui/chrome.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 List<double> _shape({required double bassGain}) {

@@ -10,7 +10,7 @@
  * 5. 完整保留 InkWell、Icon 与 Text 原生交互，支持错误行标红与点击跳转。
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
 import '../../core/theme.dart';

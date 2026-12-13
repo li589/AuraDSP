@@ -22,7 +22,7 @@
  * 时 Theme.of 仍返回旧主题（Tween.transform(0) → begin）——切主题后必须
  * pump(>=250ms) 再断言，否则测到的是动画起点而非终点。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';

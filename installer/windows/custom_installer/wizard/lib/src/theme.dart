@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 极光主题令牌（取自主应用 lib/core/tokens.g.dart 的 aurora 实值，
 /// 与主程序视觉同源；向导自维护一份，避免跨工程依赖）。
