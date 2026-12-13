@@ -31,6 +31,19 @@ void aura_eel_ram_clear(void *base);
 /* 释放（调用方须保证没有在途访问，影子槽换出守卫已保证）。 */
 void aura_eel_ram_free(void *base);
 
+/* 区表账目（P-087 / 审查登记 PLT-09，2026-12-13）。Windows 的 VEH 方案有
+ * 一张固定上限的区表；表满后 alloc 返回 NULL，调用方只能当「内存不足」
+ * 处理。这里把账目摊开，供引擎在编译失败时报出确切原因、供测试读峰值。
+ * 只读、任意线程可调、不加锁：三个计数各自是单次对齐读，彼此略有不
+ * 一致无妨。不能持锁读——RT 线程的缺页由 VEH 在同进程内取同一把锁。 */
+typedef struct {
+    int limit;    /* 区表上限；0 = 本平台没有表上限 */
+    int current;  /* 当前在册的区数 */
+    int peak;     /* 进程生命周期内在册区数的峰值（只增不减） */
+    int failed;   /* alloc 返回 NULL 的累计次数（只增不减） */
+} AuraRamStats;
+void aura_eel_ram_stats(AuraRamStats *out);
+
 #ifdef __cplusplus
 }
 #endif

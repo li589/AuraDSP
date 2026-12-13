@@ -1979,6 +1979,75 @@ yquist * 0.999，
   `smoke_liveprog_iir_guard` 全绿。
 - **上游同步冲突风险**：低（单点数行，无签名变化）。
 
+## P-087 jdsp/Effects/aura_eel_ram.{c,h} — gmem 区表账目与失败可诊断（2026-12-13）
+
+- **位置**：Windows 分支 alloc 的三条失败出口与成功路径 + 新增
+  `aura_eel_ram_stats`；POSIX 分支同口径记账；`AURA_RAM_MAX_REGIONS`
+  改为可被测试覆盖。引擎侧 `engine_param_table.h` 的两个 liveprog.code
+  setter 读账目报错（AuraDSP 自有代码，不在本表登记）。
+- **动机**：审查登记 PLT-09。Windows 的 VEH 方案有一张固定 64 行的区表，
+  表满后 `aura_eel_ram_alloc` 静默返回 NULL，调用方只能当「内存不足」，
+  看不出是表满。而且 P-075 之后每个编译过的 VM 都占一个区（编译开头
+  无条件分配，与脚本是否用到 gmem 无关），同进程 64 个编译过的 VM 即
+  满。编译只在两个非活动槽之间轮换，每台引擎立体声、多声道各最多 2
+  个区：16 台双脚本引擎，或 64 台只载一次脚本的引擎（P-087 实测）。
+- **改动**：在册区数峰值 `peak` 与 alloc 失败次数 `failed` 两个只增不减
+  的计数，连同 `limit` / `current` 经 `aura_eel_ram_stats` 只读暴露。
+  读取不加锁（RT 线程的缺页由 VEH 在同进程内取同一把锁，持锁读会
+  自锁），三个计数各自是单次对齐读；`failed` 的递增用原子（两条早退
+  路径在锁外）。
+- **行为影响**：分配、提交、清零、释放语义不变，只多了计数。引擎在
+  `liveprog.code` / `liveprogmc.code` 编译失败且期间有分配失败时，
+  `auradsp_last_error` 在原错误码后面追加确切原因，例如
+  `Syntax error at @init section; gmem region unavailable:
+  per-process region table full (limit 64, live 64); every compiled
+  Liveprog VM holds one region`。原错误码保留：编译开头那次分配是
+  无条件的，表满时连语法错误的脚本也会在窗口内失败一次，替换掉原
+  错误码会把真正的语法错误盖掉。非 gmem 脚本在表满时照常编译（VM
+  没有 gmem 区），既有行为，本补丁不改。
+- **验收**：`smoke_gmem_region_table.py`（Windows 与 Linux 实跑）。主机夹具
+  直接驱动真实分配器：Windows 以 `-DAURA_RAM_MAX_REGIONS=4` 走满表路径，
+  9 项全绿，「去掉峰值更新」「满表路径不计失败」两个变异副本各自变红；
+  Linux 走无上限分支，8 项全绿，「去掉峰值更新」变异变红。引擎级耗尽
+  测量（Windows 引擎产物，子进程）实测每台引擎立体声、多声道各最多 2
+  个区：只载一次 64 台、载两次 32 台、双脚本 16 台即满；非 gmem 脚本
+  同样占区，不载代码不占区。回归：liveprog 系列冒烟 13 件、
+  `dsp_boundary_test`（含 P-084 的常驻内存钉子）、`patch_id_scan`、
+  `smoke_d6_patch_ids`。
+- **上游同步冲突风险**：无（AuraDSP 自有文件）。
+
+## P-088 jdsp/Effects/eel2/nseel-compiler.c — gmem 区拿不到时 x[y] 访问让编译失败（2026-12-13）
+
+- **位置**：`nseel_createMemoryAccess` 开头（`x[y]` 与 `x[]` 两条语法规则
+  的唯一汇合点；`FN_MEMORY` 只在这里产生）。
+- **动机**：做 PLT-09 实测时发现——Windows 区表满后（64 个区在册），第
+  65 台引擎加载含 `gmem[0] = 1` 的脚本，引擎不是报编译错误，而是
+  `@init` 一执行就对空基址寻址，宿主进程访问违例（cdb：
+  `mov dword ptr [r15],eax`，r15 = 0，调用栈
+  `auradsp_set_param → LiveProgStringParser → LiveProgCompileInto →
+  NSEEL_code_execute`）。原因：`x[y]` 在运行时拿 `handle->ramPtr`
+  （= `ctx->ram_state`）做基址，P-054 的注释写明「编译期必须确保 gmem
+  区已分配，否则第一次读写就 AV」，但 P-075 在编译开头的无条件分配与
+  本函数里的 `EEL_RAM(ctx)` 都不看结果。内建函数那条路
+  （`NSEEL_PProc_RAM`）一直有检查，直接下标没有。
+- **改动**：`EEL_RAM(ctx)` 返回 NULL 时置 `errVar`（偏移取当前读入位置，
+  错误定位落在出错的 `x[y]` 上）、追加错误串 `gmem region unavailable`，
+  并返回一个占位常量节点——不往语法树里塞空节点；`errVar` 已置，这棵树
+  不会被编译。编译以 NULL 返回，包装层按原有错误码口径报
+  `Syntax error at @init/@sample section`，确切原因由 P-087 的引擎侧
+  报文追加。
+- **行为影响**：只在「区分配失败」这条此前必崩的路径上有变化：由宿主
+  进程访问违例变为编译失败、活动快照不变（B1 的既有语义）。区分配成功
+  时逐位不变；非 gmem 脚本不受影响。
+- **验收**：`smoke_gmem_region_table.py` [E2–E5]。修前红（DLL 只含
+  P-087 时实测）：第 65 台引擎加载 gmem 脚本，子进程访问违例退出，cdb
+  栈见上。修后：编译失败，`auradsp_last_error` 为
+  `Syntax error at @init section; gmem region unavailable: per-process
+  region table full (limit 64, live 64); every compiled Liveprog VM holds
+  one region`（liveprog 与 liveprogmc 两条 setter 均如此）；表满时语法
+  错误的原错误码仍在；非 gmem 脚本照常编译；销毁引擎后区归还。
+- **上游同步冲突风险**：低（单点十余行，无签名变化）。
+
 ## 已知残余（本轮未改，非 gmem 主面）
 
 - FilterDesign 数值库（`cos_fib_paraunitary.c`、`firls.c`、

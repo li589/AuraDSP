@@ -312,7 +312,10 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
     if (h->mc_lp) mc_liveprog_set_channels(h->mc_lp, cur_ch > 0 ? cur_ch : 2);
 
     /* 5. 请求 RT 侧清理独占状态。几何请求显式携带下一代；非几何重置
-     * 绑定当前 pending（准备期间则绑定仍在本 RT 生效的 active）。 */
+     * 绑定当前 pending（准备期间则绑定仍在本 RT 生效的 active）。
+     * 后果（ENG-24 契约）：pending 已发布而宿主仍按旧代处理时，这里的
+     * 非几何重置不会执行——RT 只消费 active 代，claim 会把它原样放回。
+     * 上面 1–4 步不受影响；RT 独占状态要等宿主采纳新代才清理。 */
     if (target_generation == 0) {
         target_generation = h->pending_generation.load(std::memory_order_seq_cst);
         if (target_generation == 0)

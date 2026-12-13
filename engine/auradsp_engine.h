@@ -224,6 +224,19 @@ auradsp_status auradsp_process_geometry(
     auradsp_handle h, const float* in, float* out, int frames,
     const auradsp_geometry* expected);
 
+/* ENG-24 契约（审查登记 2026-12-12）：宿主**可以**停留在旧代，但停留有代价。
+ * expected == active 时引擎无限期保留该代，即使新 pending 已经发布——这是
+ * 合法且受支持的用法（宿主仍持有旧宽度的精确缓冲）。代价是：request 之后、
+ * 宿主采纳新代之前，参数钩子发起的非几何重置（engine_param_table.h 的
+ * hook_spatial_enable / hook_spatial_binaural → reset_channel_state）会绑定到
+ * pending 代，而 RT 只消费 active 代的重置。这类重置被**推迟**而不是丢失：
+ * 控制侧的池重载、混响重建、liveprog 声道通知照常立即执行；RT 独占的逐声道/
+ * 逐块状态清理要等宿主采纳新代，在该块内执行。几何请求自带的重置绑定它
+ * 请求的那一代，采纳时同块消费，不受影响。
+ * 因此 request 之后宿主应在下一块以 expected == pending 或 expected == NULL
+ * 处理（NULL 入口在下一块直接采纳 pending）。长期停留旧代不会破坏引擎状态，
+ * 但期间切换空间/双耳时 RT 独占状态会一直保持旧值，直到采纳新代。 */
+
 /* 请求只发布 pending；成功时 generation 非空则返回新代号。下一 RT 块开始
  * 才激活完整几何。active 查询为定常时间、无分配/无锁，可在块边界调用；
  * 发布中的瞬时状态返回 AURADSP_E_STATE，调用方须保留上一份完整快照。 */
