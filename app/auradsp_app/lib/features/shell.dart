@@ -214,7 +214,6 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _selectPage(AppPage page) {
-    DebugTrace.instance.tap('nav', page.name);
     if (_page == page) {
       // 重复点击当前页：只把自动收起的底栏叫回来（常见"点一下看看"手势）。
       if (_barHidden) {
@@ -748,6 +747,7 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    DebugTrace.instance.registerControl('shell.bottomPower', kind: 'power');
     return ListenableBuilder(
       listenable: widget.model,
       builder: (_, _) {
@@ -769,51 +769,66 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
               button: true,
               toggled: processing,
               label: processing ? l.stateProcessing : l.stateBypass,
-              child: GestureDetector(
-                key: const ValueKey<String>('shell.bottomPower'),
-                // opaque：整圆可点，未 hover 的透明边也不能漏命中
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _down = true),
-                onTapUp: (_) => setState(() => _down = false),
-                onTapCancel: () => setState(() => _down = false),
-                onTap: () {
-                  DebugTrace.instance.tap('power', 'bottomCenter');
-                  // Android：这一步同时起停无 Root 捕获（授权框在这里弹）
-                  widget.model.togglePower();
-                },
-                child: AnimatedScale(
-                  duration: AuraDur.instant,
-                  scale: _down ? 0.92 : 1.0,
-                  child: AnimatedContainer(
-                    duration: AuraDur.base,
-                    curve: AuraCurve.emphasized,
-                    width: _kBottomPowerD,
-                    height: _kBottomPowerD,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: processing ? p.accent : p.panelRaised,
-                      border: Border.all(
-                        color: processing
-                            ? p.accent
-                            : (_hover
-                                  ? p.textDim.withValues(alpha: 0.5)
-                                  : p.hairline),
-                      ),
-                      // 处理中给一圈柔和光晕：手机上没有延迟读数，
-                      // 这颗开关就是唯一"正在出声"的强信号。
-                      boxShadow: processing
-                          ? [
-                              BoxShadow(
-                                color: p.accent.withValues(
-                                  alpha: _hover ? 0.42 : 0.30,
+              // Builder 给出带 key 的 GestureDetector 自己的 context：录制矩形、
+              // ValueKey 与回放时的 find.byKey 必须同指一个 RenderBox（§6.4）。
+              child: Builder(
+                builder: (powerCtx) => GestureDetector(
+                  key: const ValueKey<String>('shell.bottomPower'),
+                  // opaque：整圆可点，未 hover 的透明边也不能漏命中
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _down = true),
+                  onTapUp: (_) => setState(() => _down = false),
+                  onTapCancel: () => setState(() => _down = false),
+                  onTap: () {
+                    DebugTrace.instance.controlHit(
+                      'shell.bottomPower',
+                      context: powerCtx,
+                      widget: 'power',
+                      section: 'shell',
+                      label: processing ? l.stateProcessing : l.stateBypass,
+                      value: !processing,
+                    );
+                    // Android：这一步同时起停无 Root 捕获（授权框在这里弹）
+                    widget.model.togglePower();
+                  },
+                  child: AnimatedScale(
+                    duration: AuraDur.instant,
+                    scale: _down ? 0.92 : 1.0,
+                    child: AnimatedContainer(
+                      duration: AuraDur.base,
+                      curve: AuraCurve.emphasized,
+                      width: _kBottomPowerD,
+                      height: _kBottomPowerD,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: processing ? p.accent : p.panelRaised,
+                        border: Border.all(
+                          color: processing
+                              ? p.accent
+                              : (_hover
+                                    ? p.textDim.withValues(alpha: 0.5)
+                                    : p.hairline),
+                        ),
+                        // 处理中给一圈柔和光晕：手机上没有延迟读数，
+                        // 这颗开关就是唯一"正在出声"的强信号。
+                        boxShadow: processing
+                            ? [
+                                BoxShadow(
+                                  color: p.accent.withValues(
+                                    alpha: _hover ? 0.42 : 0.30,
+                                  ),
+                                  blurRadius: 16,
+                                  spreadRadius: 1,
                                 ),
-                                blurRadius: 16,
-                                spreadRadius: 1,
-                              ),
-                            ]
-                          : null,
+                              ]
+                            : null,
+                      ),
+                      child: Icon(
+                        Icons.power_settings_new,
+                        size: 24,
+                        color: fg,
+                      ),
                     ),
-                    child: Icon(Icons.power_settings_new, size: 24, color: fg),
                   ),
                 ),
               ),
@@ -849,6 +864,11 @@ class _BottomNavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final fg = selected ? p.accent : p.textDim;
+    // 构建期按录制 id 登记（与下方 controlHit 同源），没点到的导航项也进分母。
+    DebugTrace.instance.registerControl(
+      _traceIdFromKey(key, 'shell.nav.$label'),
+      kind: 'navBottom',
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -1012,6 +1032,7 @@ class _RailToggleState extends State<_RailToggle> {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    DebugTrace.instance.registerControl('shell.railToggle', kind: 'railToggle');
     return Tooltip(
       message: widget.collapsed
           ? l10nOf(context).railExpandTip
@@ -1023,40 +1044,50 @@ class _RailToggleState extends State<_RailToggle> {
           _hover = false;
           _down = false;
         }),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _down = true),
-          onTapUp: (_) => setState(() => _down = false),
-          onTapCancel: () => setState(() => _down = false),
-          onTap: () {
-            DebugTrace.instance.tap(
-              'rail',
-              widget.collapsed ? 'expand' : 'collapse',
-            );
-            widget.onTap();
-          },
-          child: AnimatedScale(
-            duration: AuraDur.instant,
-            scale: _down ? 0.92 : 1.0,
-            child: AnimatedContainer(
-              duration: AuraDur.fast,
-              width: 28,
-              height: 32,
-              decoration: BoxDecoration(
-                // 收起态按钮悬浮在 rail 空白上，用浮层面板色 + 边框做出"实体感"
-                color: _hover ? hoverOn(p, alpha: 0.10) : p.panelRaised,
-                borderRadius: BorderRadius.circular(AuraRadius.sm),
-                border: Border.all(
-                  color: _hover ? p.accent.withValues(alpha: 0.6) : p.hairline,
-                  width: 1,
+        // 同电源按钮：Builder 给出带 key 的 GestureDetector 自己的 context。
+        child: Builder(
+          builder: (toggleCtx) => GestureDetector(
+            key: const ValueKey<String>('shell.railToggle'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => setState(() => _down = true),
+            onTapUp: (_) => setState(() => _down = false),
+            onTapCancel: () => setState(() => _down = false),
+            onTap: () {
+              DebugTrace.instance.controlHit(
+                'shell.railToggle',
+                context: toggleCtx,
+                widget: 'railToggle',
+                section: 'shell',
+                label: widget.collapsed ? 'expand' : 'collapse',
+                value: !widget.collapsed,
+              );
+              widget.onTap();
+            },
+            child: AnimatedScale(
+              duration: AuraDur.instant,
+              scale: _down ? 0.92 : 1.0,
+              child: AnimatedContainer(
+                duration: AuraDur.fast,
+                width: 28,
+                height: 32,
+                decoration: BoxDecoration(
+                  // 收起态按钮悬浮在 rail 空白上，用浮层面板色 + 边框做出"实体感"
+                  color: _hover ? hoverOn(p, alpha: 0.10) : p.panelRaised,
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  border: Border.all(
+                    color: _hover
+                        ? p.accent.withValues(alpha: 0.6)
+                        : p.hairline,
+                    width: 1,
+                  ),
                 ),
-              ),
-              child: Icon(
-                widget.collapsed
-                    ? Icons.chevron_right_rounded
-                    : Icons.chevron_left_rounded,
-                size: 20,
-                color: _hover ? p.accent : p.text,
+                child: Icon(
+                  widget.collapsed
+                      ? Icons.chevron_right_rounded
+                      : Icons.chevron_left_rounded,
+                  size: 20,
+                  color: _hover ? p.accent : p.text,
+                ),
               ),
             ),
           ),
@@ -1097,6 +1128,11 @@ class _NavItemState extends State<_NavItem> {
     // 悬停底色与面板同 RGB、只动 alpha：避免 Colors.transparent（透明黑）插值到
     // 不透明浅色时，中途合成出一层灰（浅色主题「先灰后白」）。
     final hoverBg = hoverOn(p, alpha: 0.045);
+    // 构建期按录制 id 登记（与下方 controlHit 同源），没点到的导航项也进分母。
+    DebugTrace.instance.registerControl(
+      _traceIdFromKey(widget.key, 'nav.${widget.label}'),
+      kind: 'navRail',
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1114,7 +1150,6 @@ class _NavItemState extends State<_NavItem> {
             section: 'shell',
             label: widget.label,
           );
-          DebugTrace.instance.tap('nav', widget.label);
           widget.onTap();
         },
         child: AnimatedContainer(
@@ -1337,6 +1372,11 @@ class _IconActionState extends State<_IconAction> {
     final hit = context.usesTouchInput ? 48.0 : 32.0;
     // 同 _NavItem：避免透明黑 → 不透明浅色插值在浅色主题闪灰。
     final hoverBg = hoverOn(p, alpha: 0.07);
+    // 构建期按录制 id 登记（与下方 controlHit 同源），没点到的入口也进分母。
+    DebugTrace.instance.registerControl(
+      _traceIdFromKey(widget.key, 'shell.topAction.${widget.tooltip}'),
+      kind: 'iconAction',
+    );
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
@@ -1354,8 +1394,8 @@ class _IconActionState extends State<_IconAction> {
           onTapCancel: () => setState(() => _down = false),
           onTap: () {
             // 顶栏图标动作统一在此上报（S2）：预设/主题/设置/插件四个入口
-            // 都走 _IconAction，一处接入即全覆盖。id 优先取稳定 ValueKey，
-            // tooltip 只作为没有 key 时的兜底（会随 locale 变化）。
+            // 都走 _IconAction，一处接入即全覆盖。四个入口都带稳定 ValueKey
+            // （shell.topAction.<name>）；tooltip 只作没有 key 时的兜底。
             DebugTrace.instance.controlHit(
               _traceIdFromKey(widget.key, 'shell.topAction.${widget.tooltip}'),
               context: context,
@@ -1363,7 +1403,6 @@ class _IconActionState extends State<_IconAction> {
               section: 'shell',
               label: widget.tooltip,
             );
-            DebugTrace.instance.tap('icon', widget.tooltip);
             widget.onTap();
           },
           child: SizedBox(

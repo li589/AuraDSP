@@ -108,9 +108,9 @@ class MediaSyncService {
   /// 可注入缩短预算（单元测试验证兜底路径）。
   final Duration _searchBudget;
 
-  /// 当前平台是否具备系统媒体会话服务（Windows SMTC）。Linux/Android 等
-  /// 平台尚无对应提供者时，UI 用干净的「暂不支持」标注替代「未检测到媒体」，
-  /// 避免用户误以为有媒体在放却匹配不到。
+  /// 当前平台是否具备系统媒体会话服务（Windows SMTC / Linux MPRIS /
+  /// Android MediaSession）。未接入的操作系统上，UI 用干净的「暂不支持」
+  /// 标注替代「未检测到媒体」，避免用户误以为有媒体在放却匹配不到。
   final bool _hasSystemMediaSession;
 
   MediaSyncService({
@@ -193,7 +193,7 @@ class MediaSyncService {
       }
     }
 
-    // 无系统媒体会话服务（Linux/Android 等）：干净标注「暂不支持」，
+    // 未接入系统媒体会话的操作系统：干净标注「暂不支持」，
     // 仍保留本地 LRC 手动加载能力。
     if (!_hasSystemMediaSession && currentLyrics.value.isEmpty) {
       lyricsState.value = LyricsSyncState.unsupported;

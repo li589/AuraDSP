@@ -106,6 +106,9 @@ class _InteractiveSpectrumEQPanelState
             // 频段规格切换
             for (final b in const [7, 10, 15, 31])
               AuraChoiceChip(
+                // 录制 id 用段数本身作后缀（7/10/15/31 是固定规格）。
+                key: ValueKey('eq.bandsCount#$b'),
+                traceSection: 'eq',
                 label: l.eqBands(b),
                 selected: model.eqBandsCount == b,
                 onTap: () => model.setEqBandsCount(b),
@@ -116,13 +119,18 @@ class _InteractiveSpectrumEQPanelState
             // 预设风格选择
             _PresetDropdown(model: model),
             // 动作按钮：平直复位与旁路对比
+            // 宽 / 窄两套布局互斥，同一动作共用一个录制 id。
             AuraChip(
               l.eqFlat,
+              key: const ValueKey('eq.flat'),
+              traceSection: 'eq',
               icon: Icons.horizontal_rule_rounded,
               onTap: model.flattenEq,
             ),
             AuraChip(
               l.eqBypass,
+              key: const ValueKey('eq.bypass'),
+              traceSection: 'eq',
               icon: model.eqBypass
                   ? Icons.visibility_off_rounded
                   : Icons.visibility_rounded,
@@ -221,6 +229,8 @@ class _InteractiveSpectrumEQPanelState
             SizedBox(
               width: 96,
               child: AuraDropdown<int>(
+                key: const ValueKey('eq.bandsCount'),
+                traceSection: 'eq',
                 value: model.eqBandsCount,
                 height: 30,
                 items: [
@@ -253,12 +263,16 @@ class _InteractiveSpectrumEQPanelState
           children: [
             AuraChip(
               l.eqResetShort,
+              key: const ValueKey('eq.flat'),
+              traceSection: 'eq',
               icon: Icons.horizontal_rule_rounded,
               onTap: model.flattenEq,
             ),
             const SizedBox(width: AuraSpace.sm),
             AuraChip(
               l.eqBypassShort,
+              key: const ValueKey('eq.bypass'),
+              traceSection: 'eq',
               icon: model.eqBypass
                   ? Icons.visibility_off_rounded
                   : Icons.visibility_rounded,

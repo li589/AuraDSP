@@ -17,6 +17,7 @@ Abstract:
 #include "ControlDevice.h"
 #include "RingCursor.h"
 #include "../../common/AuraCaptureConvert.h"
+#include "../../common/AuraRingGrid.h"
 #include <wdmsec.h>
 
 //=============================================================================
@@ -1162,6 +1163,8 @@ AuraControlDevice_WriteRenderSamples(
     ULONG dataSize;
     ULONG writeOffset;
     ULONG chunk1, chunk2;
+    ULONG blockAlign;
+    ULONG drop;
 
     if (g_pRingBuffer == NULL || Buffer == NULL || ByteCount == 0) return;
 
@@ -1181,11 +1184,25 @@ AuraControlDevice_WriteRenderSamples(
 
     writeOffset = pHeader->WriteOffset % dataSize;
 
-    if (ByteCount >= dataSize)
+    /* DRV-03：帧真值只取内核侧几何（与下方帧计数同一表达式）。 */
+    blockAlign = g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
+
+    // Wrap overflow: keep the latest (just under) dataSize bytes.
+    // 白噪声专项 S2 待闭环项（DRV-TASK-02-1，2026-12-13）：丢弃量必须
+    // 落在帧格上，否则环字节流相对帧格被旋转（机理与取整方式见
+    // AuraRingGrid.h）。调用方已贴帧时结果与旧实现逐字节相同。
+    drop = AuraRingGridOverflowDrop(ByteCount, dataSize, blockAlign);
+    if (drop != 0)
     {
-        // Wrap overflow: keep latest dataSize bytes
-        Buffer += (ByteCount - dataSize);
-        ByteCount = dataSize;
+        AURA_TRACE("ring overflow trim: drop %lu keep %lu of %lu bytes (frame=%lu)\n",
+                   drop, ByteCount - drop, ByteCount, blockAlign);
+        Buffer += drop;
+        ByteCount -= drop;
+        if (ByteCount == 0)
+        {
+            KeReleaseSpinLock(&g_RingLock, oldIrql);
+            return;
+        }
     }
 
     chunk1 = dataSize - writeOffset;
@@ -1205,12 +1222,8 @@ AuraControlDevice_WriteRenderSamples(
     pHeader->WriteOffset = writeOffset;
     pHeader->TotalBytesWritten += ByteCount;
     /* DRV-03：帧计数同样只用内核侧格式真值，不读共享头 BlockAlign。 */
-    {
-        const ULONG blockAlign =
-            g_ulCurrentChannels * (g_ulCurrentBitsPerSample / 8);
-        if (blockAlign > 0)
-            g_ullTotalFramesWritten += (ByteCount / blockAlign);
-    }
+    if (blockAlign > 0)
+        g_ullTotalFramesWritten += (ByteCount / blockAlign);
 
     KeReleaseSpinLock(&g_RingLock, oldIrql);
 }

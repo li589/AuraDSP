@@ -378,6 +378,9 @@
 - 需裁定：否
 
 ### APP2-51 [低] ParamSlider 拖动一次产生两条 uiControl 记录（label id + param id），录制几何接缝残留
+
+**【2026-12-13 已修复】** 随「ui 事件合并为单通道」解决（owner 裁定「只留一套、不要冗余」），比本条建议走得更远：旧通道 `uiControl` 整体删除，ValueSlider 不再发以本地化 label 为 id 的值事件（不论 controlId 是否为空）；UI→DSP 链路核对改读 `control.hit` 的 `param` 字段。门禁：`ui_trace_single_channel_test.dart`（一次交互恰好一条 ui 控件事件）、`smoke_ui_trace_contract.py`「旧通道 uiControl 已删，lib 内无调用」。
+
 - 位置：cards_common.dart:65-82（onChanged 内 uiControl(param.id)）；对照 effects_page.dart:380-389（ValueSlider.onChanged 内另 uiControl(label) + controlHit(param.id)）
 - 类别：契约一致性/测试缺口
 - 证据：owner 近期 diff 已把 ParamSlider 的 controlHit 移除、key 下沉到真 Slider（接缝本身正确：key/controlHit/几何同指 Slider 的 RenderBox；ParamAutoGainRow key 下沉到 AuraSwitch、ParamChoiceChips/ParamLabeledChoiceRow 改 Builder 取 chip 自身 context 均无误）。但 uiControl 双发未清：一次拖动事件流里交替出现 id=本地化 label 与 id=param.id 两条 control 事件，label 还会随语言变。

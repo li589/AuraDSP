@@ -208,6 +208,12 @@
       "desc": "由录制 JSONL 生成坐标化 dart 测试"
     },
     {
+      "name": "ui-perf-report",
+      "path": "gen/uitest/ui_perf_report.py",
+      "group": "gen",
+      "desc": "UI 录制性能基线：帧性能 / 交互延迟 / 引擎回执 / 录制覆盖率汇总与对比"
+    },
+    {
       "name": "progress-ui",
       "path": "build/progress_ui.py",
       "group": "build",

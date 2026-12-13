@@ -5,6 +5,10 @@ part of '../effects_page.dart';
  * 主卡 = 总开关 + 包络时间（attack/release 全局共用）；
  * 三段（Low shelf / Mid bell / High shelf）各：开关 + 频率 + Q +
  * 静态增益 + 动态量 + 阈值。阈下只做静态整形，超阈后按 range 衰减该频段。 */
+
+// 三段频带在录制 id 里的名字（低架 / 中钟 / 高架），下标同 _DyneBand.band。
+const _kDyneqBandNames = ['low', 'mid', 'high'];
+
 class _DyneCard extends StatelessWidget {
   final AppModel model;
   const _DyneCard({required this.model});
@@ -32,6 +36,8 @@ class _DyneCard extends StatelessWidget {
       trailing: Opacity(
         opacity: m.systemFxCardBlocked('dyneq') ? 0.35 : 1.0,
         child: AuraSwitch(
+          key: const ValueKey('param.dyneq.enable'),
+          traceSection: 'dyneq',
           value: m.systemFxCardBlocked('dyneq') ? false : m.dyneqOn,
           onChanged:
               m.systemFxCardBlocked('dyneq') ? null : m.setDyneqEnabled,
@@ -45,6 +51,8 @@ class _DyneCard extends StatelessWidget {
           const SizedBox(height: AuraSpace.sm),
           // 包络时间（全局共用）
           ValueSlider(
+            controlId: 'param.dyneq.attack',
+            controlSection: 'dyneq',
             label: l.dyneqAttack,
             infoMessage: l.dqHintAttack,
             value: m.dyneqAttackMs,
@@ -61,6 +69,8 @@ class _DyneCard extends StatelessWidget {
           ),
           const SizedBox(height: AuraSpace.sm),
           ValueSlider(
+            controlId: 'param.dyneq.release',
+            controlSection: 'dyneq',
             label: l.dyneqRelease,
             infoMessage: l.dqHintRelease,
             value: m.dyneqReleaseMs,
@@ -102,6 +112,7 @@ class _DyneBand extends StatelessWidget {
     final l = l10nOf(context);
     final p = paletteOf(context);
     final m = model;
+    final String bandName = _kDyneqBandNames[band];
     final String bandLabel =
         band == 0 ? l.dyneqBandLow : (band == 1 ? l.dyneqBandMid : l.dyneqBandHigh);
     final bool bandOn = band == 0 ? m.dyneqLowOn : (band == 1 ? m.dyneqMidOn : m.dyneqHighOn);
@@ -168,6 +179,8 @@ class _DyneBand extends StatelessWidget {
               const SizedBox(width: AuraSpace.sm),
             ],
             AuraSwitch(
+              key: ValueKey('param.dyneq.$bandName.enable'),
+              traceSection: 'dyneq',
               value: bandOn,
               onChanged: m.dyneqOn ? setBandOn : null,
             ),
@@ -175,6 +188,8 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         ValueSlider(
+          controlId: 'param.dyneq.$bandName.freq',
+          controlSection: 'dyneq',
           label: l.dyneqFreq,
           value: freq,
           defaultValue: defFreq,
@@ -189,6 +204,8 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         ValueSlider(
+          controlId: 'param.dyneq.$bandName.q',
+          controlSection: 'dyneq',
           label: l.dyneqQ,
           infoMessage: l.dqShapeNote,
           value: q,
@@ -204,6 +221,8 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         ValueSlider(
+          controlId: 'param.dyneq.$bandName.gain',
+          controlSection: 'dyneq',
           label: l.dyneqGain,
           infoMessage: l.dqHintStaticGain,
           value: gain,
@@ -219,6 +238,8 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         ValueSlider(
+          controlId: 'param.dyneq.$bandName.range',
+          controlSection: 'dyneq',
           label: l.dyneqRange,
           infoMessage: l.dqHintRange,
           value: range,
@@ -234,6 +255,8 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         ValueSlider(
+          controlId: 'param.dyneq.$bandName.threshold',
+          controlSection: 'dyneq',
           label: l.dyneqThreshold,
           infoMessage: l.dqHintThreshold,
           value: threshold,
@@ -285,6 +308,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
     final l = l10nOf(context);
     final m = widget.model;
     final band = widget.band;
+    final bandName = _kDyneqBandNames[band];
     final bandLabel = widget.bandLabel;
     final en = widget.enabled;
 
@@ -312,6 +336,8 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
         if (_expanded) ...[
           const SizedBox(height: AuraSpace.xs),
           ValueSlider(
+            controlId: 'param.dyneq.$bandName.attack',
+            controlSection: 'dyneq',
             label: '$bandLabel Attack',
             infoMessage: l.dqHintBandAttack,
             value: band == 0 ? m.dyneqB1Attack : (band == 1 ? m.dyneqB2Attack : m.dyneqB3Attack),
@@ -346,6 +372,8 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ),
           const SizedBox(height: AuraSpace.xs),
           ValueSlider(
+            controlId: 'param.dyneq.$bandName.release',
+            controlSection: 'dyneq',
             label: '$bandLabel Release',
             infoMessage: l.dqHintBandRelease,
             value: band == 0 ? m.dyneqB1Release : (band == 1 ? m.dyneqB2Release : m.dyneqB3Release),

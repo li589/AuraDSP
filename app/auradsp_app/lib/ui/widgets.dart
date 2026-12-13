@@ -1182,23 +1182,42 @@ class AuraChoiceChip extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
 
+  /// 录制 section（可选）；仅当本控件带 `ValueKey<String>` 时才有意义。
+  final String? traceSection;
+
+  /// 引擎参数 id（可选）：参数绑定的选项组传进来，`control.hit` 才带 `param`
+  /// 字段，UI→DSP 链路核对据此与 `engine.ack` 对账。
+  final String? traceParam;
+
   const AuraChoiceChip({
     super.key,
     required this.label,
     required this.selected,
-    required this.onTap,
+    this.onTap,
+    this.traceSection,
+    this.traceParam,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    // 录制接入约定见 debug_trace.dart 的 baseControlTraceId：带 key 才自报。
+    final traceId = baseControlTraceId(key);
+    registerBaseControl(traceId, widget: 'choice');
     return InkWell(
-      // 调试总线：选项 chip 没有参数语义（多数经 setter 间接触发），
-      // 至少留下可读 label，避免调试面板只看到坐标兜底事件。
+      // 未接 key 才退化为 tap（只留可读 label）；接了 key 的只出 control.hit。
       onTap: onTap == null
           ? null
           : () {
-              DebugTrace.instance.tap('choice', label);
+              if (traceId == null) DebugTrace.instance.tap('choice', label);
+              baseControlHit(
+                traceId,
+                context: context,
+                widget: 'choice',
+                section: traceSection,
+                param: traceParam,
+                label: label,
+              );
               onTap!();
             },
       borderRadius: BorderRadius.circular(AuraRadius.xs),
@@ -1214,6 +1233,68 @@ class AuraChoiceChip extends StatelessWidget {
         child: Text(
           label,
           style: monoOf(p, size: 11, color: selected ? p.accent : p.textDim),
+        ),
+      ),
+    );
+  }
+}
+
+/// [AuraTracedAction] 回传给 builder 的上报回调；可选 [value] 写进 control.hit。
+typedef TracedReport = void Function([Object? value]);
+
+/// 给「回调不带 context」的手写控件（Material 按钮、Checkbox、
+/// DropdownButton）补录制。
+///
+/// 约定见 debug_trace.dart 的 [baseControlTraceId]：[id] 既是录制 id，树上
+/// 也要有同源的 `ValueKey`——这里由本包装自己挂（KeyedSubtree），调用方只写
+/// 一次 id。builder 拿到的 context 属于紧包控件的 Builder，`findRenderObject()`
+/// 就是控件自身的 box，与 `find.byKey(ValueKey(id))` 定位到的是同一个；
+/// 操作时先调 [report] 上报几何，再做原来的动作。
+///
+/// 有 context 的手写控件（InkWell / GestureDetector 作根）不用它，直接在
+/// 自己的 build 里上报。
+class AuraTracedAction extends StatelessWidget {
+  final String id;
+
+  /// 写进 control.hit 的 section：生成器据它决定回放时加载哪一页。
+  final String section;
+
+  /// 写进 control.hit 的 widget 字段（默认 button）。
+  final String widget;
+
+  /// 写进 control.hit 的 label / value；都没给就不写 value。
+  final String? label;
+  final Object? value;
+
+  final Widget Function(BuildContext context, TracedReport report) builder;
+
+  const AuraTracedAction({
+    super.key,
+    required this.id,
+    required this.section,
+    this.widget = 'button',
+    this.label,
+    this.value,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // 构建期登记：包进来的按钮没点过也进覆盖率的分母（与下面的上报同 id、同 kind）。
+    registerBaseControl(id, widget: widget);
+    return Builder(
+      builder: (ctx) => KeyedSubtree(
+        key: ValueKey(id),
+        child: builder(
+          ctx,
+          ([Object? hitValue]) => baseControlHit(
+            id,
+            context: ctx,
+            widget: widget,
+            section: section,
+            label: label,
+            value: hitValue ?? value,
+          ),
         ),
       ),
     );

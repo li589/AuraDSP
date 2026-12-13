@@ -90,14 +90,22 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
     return SectionCard(
       title: l.plugCustomTitle,
       hint: l.plugCustomHint,
-      trailing: OutlinedButton.icon(
-        onPressed: onAddDir,
-        icon: const Icon(Icons.create_new_folder_rounded, size: 15),
-        label: Text(l.plugCustomAdd),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: p.accent,
-          side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-          visualDensity: VisualDensity.compact,
+      trailing: AuraTracedAction(
+        id: 'plug.scanDirs.add',
+        section: 'plugins',
+        label: l.plugCustomAdd,
+        builder: (_, report) => OutlinedButton.icon(
+          onPressed: () {
+            report();
+            onAddDir();
+          },
+          icon: const Icon(Icons.create_new_folder_rounded, size: 15),
+          label: Text(l.plugCustomAdd),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.accent,
+            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+            visualDensity: VisualDensity.compact,
+          ),
         ),
       ),
       child: Column(
@@ -109,15 +117,22 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
               SizedBox(
                 width: 30,
                 height: 30,
-                child: Checkbox(
-                  value: allOn ? true : (allOff ? false : null),
-                  tristate: true,
-                  onChanged: (_) {
-                    // APP2-74: 混合态点击先全选，而非 tristate 循环全清。
-                    model.setAllPluginScanDirsEnabled(!allOn);
-                    _scheduleRescan();
-                  },
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                child: AuraTracedAction(
+                  id: 'plug.scanDirs.selectAll',
+                  section: 'plugins',
+                  widget: 'checkbox',
+                  label: l.plugScanDirsSelectAll,
+                  builder: (_, report) => Checkbox(
+                    value: allOn ? true : (allOff ? false : null),
+                    tristate: true,
+                    onChanged: (_) {
+                      // APP2-74: 混合态点击先全选，而非 tristate 循环全清。
+                      report(!allOn);
+                      model.setAllPluginScanDirsEnabled(!allOn);
+                      _scheduleRescan();
+                    },
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
               ),
               Flexible(
@@ -129,18 +144,27 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                 ),
               ),
               const SizedBox(width: 4),
-              IconButton(
-                tooltip: l.plugScanDirsClear,
-                onPressed: allOff
-                    ? null
-                    : () {
-                        model.setAllPluginScanDirsEnabled(false);
-                        _scheduleRescan();
-                      },
-                icon: const Icon(Icons.deselect_rounded, size: 16),
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              AuraTracedAction(
+                id: 'plug.scanDirs.clearAll',
+                section: 'plugins',
+                label: l.plugScanDirsClear,
+                builder: (_, report) => IconButton(
+                  tooltip: l.plugScanDirsClear,
+                  onPressed: allOff
+                      ? null
+                      : () {
+                          report();
+                          model.setAllPluginScanDirsEnabled(false);
+                          _scheduleRescan();
+                        },
+                  icon: const Icon(Icons.deselect_rounded, size: 16),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 26,
+                    minHeight: 26,
+                  ),
+                ),
               ),
               // 计数贴右：Spacer 让位，仅计数文本可弹性收缩（窄屏只截断计数）。
               const Spacer(),
@@ -193,6 +217,9 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                       final e = entries[index];
                       return _ScanDirRow(
                         entry: e,
+                        // 录制 id 用列表序号而不是目录路径（S2）：路径是用户的
+                        // 本机目录，不进调试录制。
+                        rowIndex: index,
                         exists: _existsCache[e.path] ?? true,
                         onToggle: (v) {
                           model.setPluginScanDirEnabled(e.path, v);
@@ -220,6 +247,9 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
 
 class _ScanDirRow extends StatelessWidget {
   final PluginScanDirEntry entry;
+
+  /// 在列表里的序号，只用来派生本行三个控件的录制 id。
+  final int rowIndex;
   final bool exists;
   final ValueChanged<bool> onToggle;
   final VoidCallback onOpen;
@@ -227,6 +257,7 @@ class _ScanDirRow extends StatelessWidget {
 
   const _ScanDirRow({
     required this.entry,
+    required this.rowIndex,
     required this.exists,
     required this.onToggle,
     required this.onOpen,
@@ -237,6 +268,7 @@ class _ScanDirRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final rowId = 'plug.scanDirs.row#$rowIndex';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -245,10 +277,18 @@ class _ScanDirRow extends StatelessWidget {
           SizedBox(
             width: 30,
             height: 30,
-            child: Checkbox(
-              value: entry.enabled,
-              onChanged: (v) => onToggle(v ?? false),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            child: AuraTracedAction(
+              id: '$rowId.enable',
+              section: 'plugins',
+              widget: 'checkbox',
+              builder: (_, report) => Checkbox(
+                value: entry.enabled,
+                onChanged: (v) {
+                  report(v ?? false);
+                  onToggle(v ?? false);
+                },
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ),
           Icon(
@@ -304,26 +344,46 @@ class _ScanDirRow extends StatelessWidget {
               ),
             ),
           ],
-          IconButton(
-            tooltip: l.plugOpenFolder,
-            onPressed: exists ? onOpen : null,
-            icon: const Icon(Icons.folder_open_rounded, size: 15),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          AuraTracedAction(
+            id: '$rowId.open',
+            section: 'plugins',
+            label: l.plugOpenFolder,
+            builder: (_, report) => IconButton(
+              tooltip: l.plugOpenFolder,
+              onPressed: exists
+                  ? () {
+                      report();
+                      onOpen();
+                    }
+                  : null,
+              icon: const Icon(Icons.folder_open_rounded, size: 15),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
           ),
-          IconButton(
-            tooltip: onRemove == null
-                ? l.plugScanDirsBuiltinHint
-                : l.plugScanDirsRemove,
-            onPressed: onRemove,
-            icon: const Icon(Icons.remove_circle_outline_rounded, size: 15),
-            color: onRemove == null
-                ? p.textDim.withValues(alpha: 0.35)
-                : p.error,
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          AuraTracedAction(
+            id: '$rowId.remove',
+            section: 'plugins',
+            label: l.plugScanDirsRemove,
+            builder: (_, report) => IconButton(
+              tooltip: onRemove == null
+                  ? l.plugScanDirsBuiltinHint
+                  : l.plugScanDirsRemove,
+              onPressed: onRemove == null
+                  ? null
+                  : () {
+                      report();
+                      onRemove!();
+                    },
+              icon: const Icon(Icons.remove_circle_outline_rounded, size: 15),
+              color: onRemove == null
+                  ? p.textDim.withValues(alpha: 0.35)
+                  : p.error,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            ),
           ),
         ],
       ),

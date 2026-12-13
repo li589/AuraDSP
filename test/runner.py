@@ -151,6 +151,11 @@ PLATFORM_ANY = {
     # 这条链路一旦失守会静默失效（坐标全偏或跑不起来），不报错的坏比报错
     # 的更危险。含端到端实跑（采集器 → 生成器），无设备、无编译器可跑。
     "smoke_ui_trace_contract.py",
+    # 2026-12-13 UI 测试体系 S6：性能基线汇总器（ui_perf_report.py）口径门。
+    # 汇总器出错不报错、只给一份看着合理的错数，之后还被拿去当基线和
+    # 「覆盖率 ≥ 90%」的判据。钉事件名与 Dart 发射端一致、自检未被掏空、
+    # 命令行端到端（期望值在门里独立手算）。纯 Python，两平台可跑。
+    "smoke_ui_perf_report.py",
     # 2026-12-07 P1：挂载前预检（auradsp_plugin_probe）的接线与隔离语义——
     # 预检一旦退回进程内加载就失去意义（插件崩会把引擎带走）。
     "smoke_plugin_probe_api.py",
@@ -204,6 +209,10 @@ PLATFORM_ANY = {
     # 48k/2ch/float32、交集严格拒绝偏离提案、读端按环几何线性插值；
     # 宿主编译真实 AuraCaptureConvert.h 实跑音高/声道/位深断言。
     "smoke_vaio_capture_lock.py",
+    # VAIO 环回分析脚本口径门（2026-12-13，C4/B7 验收判据）：转跑
+    # vaio_bridge_loopback_analyze.py --self-test（已知失真读数、-80dB
+    # 判据边界、字节序颠倒反向对照），纯 Python，两平台可跑。
+    "smoke_vaio_loopback_analyze.py",
     # win_env_sanitize 环境块截断门（2026-11-11）：合成缓冲实测
     # parse_block 在双 NUL 终止符处截断（幻影条目不得入净化结果），
     # 纯 Python，两平台可跑。
@@ -918,6 +927,7 @@ smoke_files = [
 "smoke_vaio_clock_grid.py",
 "smoke_vaio_formats.py",
 "smoke_vaio_capture_lock.py",
+"smoke_vaio_loopback_analyze.py",
 "smoke_win_env_sanitize.py",
 "smoke_ps1_bom.py",
 "smoke_round7_vaio_fmt.py",
@@ -1273,6 +1283,7 @@ smoke_files = [
     "smoke_plugin_bitness_truth.py",
     "smoke_plugin_platform_truth.py",
     "smoke_ui_trace_contract.py",
+    "smoke_ui_perf_report.py",
     "smoke_plugin_probe_api.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
     "smoke_layout_contract.py",
@@ -1444,7 +1455,9 @@ def run_perf_regression(scenario="all", mode="sysapo", strict=False,
         print(f"  SKIPPED (requires windows, current {CURRENT_PLATFORM})")
         print("========================================")
         return 0
-    tool = os.path.join(ROOT_DIR, "tools", "perf_regression.py")
+    # tools 重构（a1199b56，2026-12-12）把根级散落文件归位到
+    # tools/build/windows/；此处曾漏跟，--perf 入口自此必然报「入口缺失」。
+    tool = os.path.join(ROOT_DIR, "tools", "build", "windows", "perf_regression.py")
     if not os.path.exists(tool):
         print(f"[ERROR] 性能回归入口缺失: {tool}")
         return 1

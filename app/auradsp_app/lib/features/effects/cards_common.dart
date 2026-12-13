@@ -45,13 +45,16 @@ class ParamSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     final val = model.getParam(param);
     final isEn = enabled ?? model.isSectionEnabled(param.section);
-    DebugTrace.instance.registerControl(param.id, kind: 'slider');
     // ValueKey 挂在真正的 Slider 上：录制 id、几何矩形与生成测试的
     // find.byKey/expectRelRect 必须指向同一个 RenderBox。
     // 见 docs/20-执行/UI交互录制与坐标化UI测试体系-设计-2026-12-07.md §6.4
+    // 登记与命中都由 ValueSlider 按 controlId 完成：构建期登记、拖动时上报，
+    // 并带上引擎参数 id 供 UI→DSP 链路核对。这里不再另发一条值事件
+    // （单通道约定，2026-12-13；见 DebugTrace.registerControl）。
     return ValueSlider(
       controlId: 'param.${param.id}',
       controlSection: param.section,
+      controlParam: param.id,
       label: customLabel ?? param.key,
       infoMessage: infoMessage,
       value: val,
@@ -66,22 +69,10 @@ class ParamSlider extends StatelessWidget {
       onResetToDefault:
           onResetToDefault ?? () => model.setParam(param, param.defaultValue),
       onChanged: (v) {
-        DebugTrace.instance.uiControl(
-          param.id,
-          v,
-          widget: 'slider',
-          section: param.section,
-        );
         model.setParam(param, v);
         onChanged?.call(v);
       },
       onChangedEnd: (v) {
-        DebugTrace.instance.uiControl(
-          param.id,
-          v,
-          widget: 'slider.end',
-          section: param.section,
-        );
         model.setParam(param, v);
         onChangedEnd?.call(v);
       },
@@ -117,33 +108,21 @@ class ParamSwitch extends StatelessWidget {
         (param.key == 'enable' || param.key == 'on'
             ? true
             : model.isSectionEnabled(param.section));
-    DebugTrace.instance.registerControl(param.id, kind: 'switch');
-    return KeyedSubtree(
-      key: ValueKey('param.${param.id}'),
-      child: Opacity(
-        opacity: sfxBlocked ? 0.35 : 1.0,
-        child: AuraSwitch(
-          value: sfxBlocked ? false : val,
-          onChanged: (sfxBlocked || !isEn)
-              ? null
-              : (v) {
-                  DebugTrace.instance.controlHit(
-                    'param.${param.id}',
-                    context: context,
-                    widget: 'switch',
-                    section: param.section,
-                    value: v,
-                  );
-                  DebugTrace.instance.uiControl(
-                    param.id,
-                    v,
-                    widget: 'switch',
-                    section: param.section,
-                  );
-                  model.setParam(param, v);
-                  onChanged?.call(v);
-                },
-        ),
+    // 录制走基础控件的统一机制：key 即录制 id，AuraSwitch 自己在构建期
+    // 登记、被点到时自报（见 debug_trace.dart 的 baseControlTraceId）。
+    return Opacity(
+      opacity: sfxBlocked ? 0.35 : 1.0,
+      child: AuraSwitch(
+        key: ValueKey('param.${param.id}'),
+        traceSection: param.section,
+        traceParam: param.id,
+        value: sfxBlocked ? false : val,
+        onChanged: (sfxBlocked || !isEn)
+            ? null
+            : (v) {
+                model.setParam(param, v);
+                onChanged?.call(v);
+              },
       ),
     );
   }
@@ -171,43 +150,27 @@ class ParamChoiceChips extends StatelessWidget {
     final cur = model.getParam(param);
     final opts = labels ?? param.options ?? const [];
     final isEn = enabled ?? model.isSectionEnabled(param.section);
-    DebugTrace.instance.registerControl(param.id, kind: 'choice');
+    // 每个选项是一枚独立的可录控件：id 带序号（`<参数 id>#<序号>`），同一
+    // 个参数的多个选项才能分别定位。登记与自报都由 AuraChoiceChip 完成。
     return Wrap(
       spacing: AuraSpace.sm,
       runSpacing: AuraSpace.xs,
-      children: List.generate(opts.length, (idx) {
-        return Builder(
-          builder: (chipContext) => AuraChoiceChip(
-            // 与 controlHit 的 id 同源，生成器才能按录制里的 id 定位。
+      children: [
+        for (var idx = 0; idx < opts.length; idx++)
+          AuraChoiceChip(
             key: ValueKey('${param.id}#$idx'),
+            traceSection: param.section,
+            traceParam: param.id,
             label: opts[idx],
             selected: cur == idx,
             onTap: isEn
                 ? () {
-                    // 选项 chip 的 id 带序号：同一个参数的多个选项要能分别定位。
-                    // context 用 chip 内层 Builder 的，而不是整个选项 Wrap，
-                    // 否则每个选项录到的都是同一整块 Wrap 的矩形。
-                    DebugTrace.instance.controlHit(
-                      '${param.id}#$idx',
-                      context: chipContext,
-                      widget: 'choice',
-                      section: param.section,
-                      label: opts[idx],
-                      value: idx,
-                    );
-                    DebugTrace.instance.uiControl(
-                      param.id,
-                      idx,
-                      widget: 'choice',
-                      section: param.section,
-                    );
                     model.setParam(param, idx);
                     onChanged?.call(idx);
                   }
                 : null,
           ),
-        );
-      }),
+      ],
     );
   }
 }
@@ -349,33 +312,21 @@ class ParamLabeledChoiceRow extends StatelessWidget {
       label: label,
       infoMessage: infoMessage,
       optionLabels: labels,
+      // 每个选项是一枚独立的可录控件（`<参数 id>#<序号>`）：登记与自报都由
+      // AuraChoiceChip 完成。
       options: [
         for (var i = 0; i < labels.length; i++)
-          Builder(
-            builder: (chipContext) => AuraChoiceChip(
-              key: ValueKey('${param.id}#$i'),
-              label: labels[i],
-              selected: cur == i,
-              onTap: isEn
-                  ? () {
-                      DebugTrace.instance.controlHit(
-                        '${param.id}#$i',
-                        context: chipContext,
-                        widget: 'labeledChoice',
-                        section: param.section,
-                        label: labels[i],
-                        value: i,
-                      );
-                      DebugTrace.instance.uiControl(
-                        param.id,
-                        i,
-                        widget: 'choice',
-                        section: param.section,
-                      );
-                      model.setParam(param, i);
-                    }
-                  : null,
-            ),
+          AuraChoiceChip(
+            key: ValueKey('${param.id}#$i'),
+            traceSection: param.section,
+            traceParam: param.id,
+            label: labels[i],
+            selected: cur == i,
+            onTap: isEn
+                ? () {
+                    model.setParam(param, i);
+                  }
+                : null,
           ),
       ],
     );
@@ -404,21 +355,15 @@ class ParamAutoGainRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isEn = enabled ?? model.isSectionEnabled(param.section);
-    DebugTrace.instance.registerControl(param.id, kind: 'autogain');
     return _AutoGainRow(
       traceId: 'param.${param.id}',
       traceSection: param.section,
+      traceParam: param.id,
       label: label,
       tooltip: tooltip,
       value: model.getParam(param),
       enabled: isEn,
       onChanged: (v) {
-        DebugTrace.instance.uiControl(
-          param.id,
-          v,
-          widget: 'autogain',
-          section: param.section,
-        );
         model.setParam(param, v);
         onChanged?.call(v);
       },
@@ -460,8 +405,15 @@ class _AutoGainRow extends StatelessWidget {
   final String tooltip;
   final bool value;
   final bool enabled;
-  final String? traceId;
+
+  /// 录制 id：每个调用方都必须给（与同文件其它控件同一约定），key 直接挂在
+  /// 开关上。此前没有 id 时按本地化 label 兜底，那种 id 录得到却没法按 key
+  /// 找到，已去掉。
+  final String traceId;
   final String? traceSection;
+
+  /// 引擎参数 id；手写行没有 `ParamSpec`，不传。
+  final String? traceParam;
   final ValueChanged<bool> onChanged;
 
   const _AutoGainRow({
@@ -469,8 +421,9 @@ class _AutoGainRow extends StatelessWidget {
     required this.tooltip,
     required this.value,
     required this.enabled,
-    this.traceId,
+    required this.traceId,
     this.traceSection,
+    this.traceParam,
     required this.onChanged,
   });
 
@@ -499,26 +452,14 @@ class _AutoGainRow extends StatelessWidget {
                 ),
               ),
             ),
-            Builder(
-              builder: (switchContext) => AuraSwitch(
-                key: traceId == null ? null : ValueKey(traceId),
-                value: value,
-                onChanged: enabled
-                    ? (v) {
-                        // 手写 EQ/ArbMag/Reverb 行没有 param id；保留旧的
-                        // label 兜底，参数化路径则使用稳定 id。
-                        DebugTrace.instance.controlHit(
-                          traceId ?? 'autogain.$label',
-                          context: switchContext,
-                          widget: 'autogain',
-                          section: traceSection ?? 'effects',
-                          label: label,
-                          value: v,
-                        );
-                        onChanged(v);
-                      }
-                    : null,
-              ),
+            // 录制走基础控件的统一机制：key 即录制 id，AuraSwitch 自己在
+            // 构建期登记、被点到时自报。
+            AuraSwitch(
+              key: ValueKey(traceId),
+              traceSection: traceSection ?? 'effects',
+              traceParam: traceParam,
+              value: value,
+              onChanged: enabled ? onChanged : null,
             ),
           ],
         ),

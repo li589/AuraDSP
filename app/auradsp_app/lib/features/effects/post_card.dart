@@ -220,6 +220,9 @@ class _PostChannelTrimSection extends StatelessWidget {
                 const SizedBox(height: AuraSpace.xs),
                 for (var c = 0; c < chCount; c++)
                   ValueSlider(
+                    // id 即引擎参数名 post.gain.c<n>（与下方 setFloat 同源）。
+                    controlId: 'param.post.gain.c$c',
+                    controlSection: 'post',
                     label: labels[c],
                     value: trims[c],
                     defaultValue: 0.0,

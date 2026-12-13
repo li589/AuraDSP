@@ -2,15 +2,14 @@
  * debug_hud.dart — `--debug` 启动时的实时调试面板（仅调试构建/启动参数）
  *
  * 面板刻意用英文，避免 l10n 硬编码门禁；显示最近 UI/param/engine 事件，
- * 以及「已出现控件 / 参数注册表总数 / 已收到引擎回执」覆盖率。
- * 点击标题折叠，避免遮挡具体控件。
+ * 以及录制覆盖率「已点过的可录控件 / 构建期登记的可录控件」与已收到引擎
+ * 回执的参数数。点击标题折叠，避免遮挡具体控件。
  */
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../core/debug/debug_trace.dart';
-import '../../core/param_schema.dart';
 
 class DebugTraceHud extends StatefulWidget {
   const DebugTraceHud({super.key});
@@ -55,16 +54,6 @@ class _DebugTraceHudState extends State<DebugTraceHud> {
     return events.isEmpty ? 0 : events.last.seq;
   }
 
-  int get _totalControls {
-    var n = 0;
-    for (final s in ParamRegistry.sections) {
-      for (final spec in s.specs) {
-        if (!spec.isDerivation) n++;
-      }
-    }
-    return n;
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -98,7 +87,12 @@ class _DebugTraceHudState extends State<DebugTraceHud> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'DEBUG TRACE  ·  UI ${DebugTrace.instance.controlCount}/$_totalControls'
+                        // 录制覆盖率 = 已点过的可录控件 / 构建期登记的可录控件
+                        // （S2「点遍全页」的实时读数）。分母不再是 ParamRegistry
+                        // 的参数总数：2026-12-13 ui 事件合并成单通道后，登记的
+                        // 是录制 id，与引擎参数个数不是同一口径。
+                        'DEBUG TRACE  ·  UI ${DebugTrace.instance.hitCount}'
+                        '/${DebugTrace.instance.controlCount}'
                         '  ·  ACK ${DebugTrace.instance.ackCount}',
                         style: TextStyle(
                           fontSize: 11,

@@ -24,49 +24,14 @@ class _FilterPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = paletteOf(context);
-
     Widget pill(String id, String label, int count, {bool comingSoon = false}) {
-      final isSel = selected == id;
-      final body = GestureDetector(
+      final body = _FilterPill(
+        // 录制 id 即 key（S2）：all / vst3 / clap / … 是格式代号，不随本地化变。
+        key: ValueKey('plug.filter.$id'),
+        label: label,
+        count: count,
+        selected: selected == id,
         onTap: () => onSelect(id),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: isSel ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
-            borderRadius: BorderRadius.circular(AuraRadius.sm),
-            border: Border.all(color: isSel ? p.accent : p.hairline),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                  color: isSel ? p.accent : p.text,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: isSel ? p.accent : p.hairline,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: isSel ? p.accentContrast : p.textDim,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       );
       if (!comingSoon) return body;
       // 预留格式（AU/LV2）：按钮可见、灰显、不可点——扫描/挂载驱动
@@ -94,6 +59,79 @@ class _FilterPills extends StatelessWidget {
         const SizedBox(width: 6),
         pill('lv2', 'LV2', countLv2, comingSoon: true),
       ],
+    );
+  }
+}
+
+/// 单个筛选药丸。独立成类是为了录制：点击时要用**药丸自身**的 context 取
+/// 矩形（S2），闭包里拿不到；与插槽 tab（_SlotTab）同式。
+class _FilterPill extends StatelessWidget {
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterPill({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    // 构建期登记（与下面的命中同 id、同 kind）：没点过的筛选项也进分母。
+    registerBaseControl(baseControlTraceId(key), widget: 'pill');
+    return GestureDetector(
+      onTap: () {
+        baseControlHit(
+          baseControlTraceId(key),
+          context: context,
+          widget: 'pill',
+          section: 'plugins',
+          label: label,
+        );
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          border: Border.all(color: selected ? p.accent : p.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected ? p.accent : p.text,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected ? p.accent : p.hairline,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: selected ? p.accentContrast : p.textDim,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -235,6 +273,9 @@ class _PluginListViewState extends State<_PluginListView> {
               final row = rows[index];
               if (row.header) {
                 return _VendorHeader(
+                  // 录制 id 即 key（S2）。厂商名为空的所有条目同属一个
+                  // 「未知厂商」组，所以空名也不会在页面上撞 key。
+                  key: ValueKey('plug.vendor.${row.vendor}'),
                   vendor: row.vendor,
                   count: row.vendorCount,
                   collapsed: _collapsed.contains(row.vendor),
@@ -248,6 +289,9 @@ class _PluginListViewState extends State<_PluginListView> {
               if (row.bundleHeader) {
                 final collapsed = _collapsedBundles.contains(row.bundleKey);
                 return _BundleBlock(
+                  // 包裹的身份是插件文件路径：页面上可以有多个包裹，
+                  // 录制 id 必须逐个区分（原先全部共用一个 const key）。
+                  bundlePath: row.bundleKey,
                   name: row.bundleName,
                   count: row.bundleCount,
                   collapsed: collapsed,
@@ -400,6 +444,8 @@ String _bundleDisplayName(List<PluginMetadata> group) {
 /// 对齐：头行的图标列与子项的格式徽章列同为 46px，名称从同一个 x 起排；
 /// 两端的 padding 也一致，所以「含 N 个」与挂载按钮落在同一条右边线上。
 class _BundleBlock extends StatelessWidget {
+  /// 包裹的插件文件路径（同包多条目共享），只用来派生包裹头的录制 id。
+  final String bundlePath;
   final String name;
   final int count;
   final bool collapsed;
@@ -412,6 +458,7 @@ class _BundleBlock extends StatelessWidget {
   final Widget Function(PluginMetadata plugin, bool isLast) itemBuilder;
 
   const _BundleBlock({
+    required this.bundlePath,
     required this.name,
     required this.count,
     required this.collapsed,
@@ -444,15 +491,14 @@ class _BundleBlock extends StatelessWidget {
           children: [
             // ValueKey 供生成式 UI 测试定位（见 docs/20-执行/UI交互录制
             // 与坐标化UI测试体系-设计-2026-12-07.md §6.4）。文案会变，
-            // 这个 key 不变。
-            KeyedSubtree(
-              key: const ValueKey('plug.bundle.header'),
-              child: _BundleHeader(
-                name: name,
-                count: count,
-                collapsed: collapsed,
-                onTap: onToggle,
-              ),
+            // 这个 key 不变。带路径后缀：每个包裹一枚，页面上有多个包裹时
+            // 仍能被 find.byKey 唯一定位（原先 const 同名 key 会全撞）。
+            _BundleHeader(
+              key: ValueKey('plug.bundle.header#$bundlePath'),
+              name: name,
+              count: count,
+              collapsed: collapsed,
+              onTap: onToggle,
             ),
             if (!collapsed)
               for (var i = 0; i < plugins.length; i++)
@@ -483,6 +529,7 @@ class _BundleHeader extends StatelessWidget {
   static const double _badgeColumnWidth = 46;
 
   const _BundleHeader({
+    super.key,
     required this.name,
     required this.count,
     required this.collapsed,
@@ -493,8 +540,22 @@ class _BundleHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    // 构建期登记（与下面的命中同 id、同 kind）：没点过的包裹头也进分母。
+    registerBaseControl(baseControlTraceId(key), widget: 'bundleHeader');
     return InkWell(
-      onTap: onTap,
+      // 折叠 / 展开包裹。几何自报（S2）：InkWell 是本控件的根，build 的
+      // context 即它的 box，与 find.byKey 定位到的是同一个。
+      onTap: () {
+        baseControlHit(
+          baseControlTraceId(key),
+          context: context,
+          widget: 'bundleHeader',
+          section: 'plugins',
+          label: name,
+          value: collapsed,
+        );
+        onTap();
+      },
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         decoration: BoxDecoration(
@@ -566,6 +627,7 @@ class _VendorHeader extends StatelessWidget {
   final VoidCallback onTap;
 
   const _VendorHeader({
+    super.key,
     required this.vendor,
     required this.count,
     required this.collapsed,
@@ -576,8 +638,21 @@ class _VendorHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final label = vendor.isEmpty ? l10nOf(context).plugUnknownVendor : vendor;
+    // 构建期登记（与下面的命中同 id、同 kind）：没点过的厂商组头也进分母。
+    registerBaseControl(baseControlTraceId(key), widget: 'vendorHeader');
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        // 折叠 / 展开厂商组。几何自报（S2），口径同 _BundleHeader。
+        baseControlHit(
+          baseControlTraceId(key),
+          context: context,
+          widget: 'vendorHeader',
+          section: 'plugins',
+          label: label,
+          value: collapsed,
+        );
+        onTap();
+      },
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(2, AuraSpace.sm, 2, AuraSpace.xs),
@@ -687,6 +762,12 @@ class _ScanningPlaceholderState extends State<_ScanningPlaceholder>
   }
 }
 
+/// 列表条目的稳定标识（录制 id / ValueKey 用）。优先插件 id；快扫与旧缓存
+/// 条目只有文件级 path、id 为空，此时退回 path——否则所有无 id 条目都会
+/// 撞成同一个 key，`find.byKey` 无法唯一定位。
+String _pluginItemId(PluginMetadata plugin) =>
+    plugin.id.isNotEmpty ? plugin.id : plugin.path;
+
 /// 单个插件列表项
 class _PluginListItem extends StatelessWidget {
   final PluginMetadata plugin;
@@ -785,6 +866,23 @@ class _PluginListItem extends StatelessWidget {
     // C3：该槽挂载/卸载进行中——两个操作按钮都要禁用，避免重复下发
     // （引擎侧也会拒绝，但提前禁用让 UI 不闪一下再失败）。
     final isBusy = busy;
+
+    // 录制 id（S2）：这一行的载入 / 卸载按钮互斥出现，共用一个 id。按钮
+    // 回调不带 context，取不到按钮自身的矩形，由调用处的 Builder 内层补。
+    final itemId = 'plug.item.${_pluginItemId(plugin)}';
+    // 构建期登记：没点过载入/卸载的条目也进覆盖率的分母。
+    DebugTrace.instance.registerControl(itemId, kind: 'button');
+    void press(BuildContext btnCtx, VoidCallback action) {
+      baseControlHit(
+        itemId,
+        context: btnCtx,
+        widget: 'button',
+        section: 'plugins',
+        label: plugin.name,
+        value: isLoadedInThisSlot ? 'unload' : 'load',
+      );
+      action();
+    }
 
     final content = Row(
       children: [
@@ -933,8 +1031,10 @@ class _PluginListItem extends StatelessWidget {
                 ? l.plugUnloadFromSlot
                 : l.plugLoadToSlot(slot + 1),
             child: _CompactActionButton(
-              // 每个包内条目一个唯一 key，供 UI 测试按插件 id 定位那一行。
-              key: ValueKey('plug.item.${plugin.id}'),
+              // 每个条目一个唯一 key，供 UI 测试与录制回放定位那一行（S2）。
+              key: ValueKey(itemId),
+              traceLabel: plugin.name,
+              traceValue: isLoadedInThisSlot ? 'unload' : 'load',
               icon: isLoadedInThisSlot
                   ? Icons.eject_rounded
                   : Icons.arrow_upward_rounded,
@@ -944,8 +1044,10 @@ class _PluginListItem extends StatelessWidget {
             ),
           )
         else if (isLoadedInThisSlot)
-          ElevatedButton.icon(
-            onPressed: isBusy ? null : onUnload,
+          Builder(
+            builder: (btnCtx) => ElevatedButton.icon(
+            key: ValueKey(itemId),
+            onPressed: isBusy ? null : () => press(btnCtx, onUnload),
             icon: isBusy
                 ? const SizedBox(
                     width: 14,
@@ -960,10 +1062,13 @@ class _PluginListItem extends StatelessWidget {
               elevation: 0,
               visualDensity: VisualDensity.compact,
             ),
+          ),
           )
         else
-          ElevatedButton.icon(
-            onPressed: isBusy ? null : onLoad,
+          Builder(
+            builder: (btnCtx) => ElevatedButton.icon(
+            key: ValueKey(itemId),
+            onPressed: isBusy ? null : () => press(btnCtx, onLoad),
             icon: const Icon(Icons.arrow_upward_rounded, size: 14),
             label: Text(l.plugLoadToSlot(slot + 1)),
             style: ElevatedButton.styleFrom(
@@ -971,6 +1076,7 @@ class _PluginListItem extends StatelessWidget {
               foregroundColor: p.accentContrast,
               visualDensity: VisualDensity.compact,
             ),
+          ),
           ),
       ],
     );
@@ -1043,17 +1149,24 @@ class _CompactActionButton extends StatelessWidget {
   final bool busy;
   final VoidCallback? onTap;
 
+  /// 录制用（S2）：写进 control.hit 的 label / value；key 即录制 id。
+  final String? traceLabel;
+  final String? traceValue;
+
   const _CompactActionButton({
     super.key,
     required this.icon,
     required this.color,
     required this.busy,
     required this.onTap,
+    this.traceLabel,
+    this.traceValue,
   });
 
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
+    if (enabled) registerBaseControl(baseControlTraceId(key), widget: 'button');
     return SizedBox(
       width: 34,
       height: 28,
@@ -1061,7 +1174,21 @@ class _CompactActionButton extends StatelessWidget {
         color: color.withValues(alpha: enabled ? 0.16 : 0.07),
         borderRadius: BorderRadius.circular(6),
         child: InkWell(
-          onTap: onTap,
+          onTap: onTap == null
+              // 几何自报：build 的 context 即根 SizedBox（34×28 命中区），
+              // 与 find.byKey 定位到的是同一个 box。
+              ? null
+              : () {
+                  baseControlHit(
+                    baseControlTraceId(key),
+                    context: context,
+                    widget: 'button',
+                    section: 'plugins',
+                    label: traceLabel,
+                    value: traceValue,
+                  );
+                  onTap!();
+                },
           borderRadius: BorderRadius.circular(6),
           child: Center(
             child: busy

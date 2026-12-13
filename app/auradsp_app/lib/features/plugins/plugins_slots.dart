@@ -70,6 +70,11 @@ class _SlotTab extends StatelessWidget {
         // 2026-10-28：窄宽度下文字必然溢出插槽边界——退化为「大圈号居中」
         // 的紧凑形态（用户定案：圈 1 / 圈 2 那种序号标记）。
         final compact = constraints.maxWidth < 150;
+        // 构建期登记（与下面的命中同 id、同 kind）：没点过的插槽页签也进分母。
+        DebugTrace.instance.registerControl(
+          'plug.slot.${slotIdx + 1}',
+          kind: 'slotTab',
+        );
         return InkWell(
           // 几何上报用 builder 内层的 context（S2）：外层那个属于
           // LayoutBuilder，findRenderObject 会拿到布局代理而非插槽本身。
