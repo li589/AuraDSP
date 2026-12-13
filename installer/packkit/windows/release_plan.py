@@ -24,6 +24,7 @@ from ..staging import describe_staging
 from . import driver as driver_mod
 from . import installer_build, toolchain
 from .setup_image import verify as verify_setup
+from .signing import run_ps_file
 
 PACK_PY = paths.WINDOWS_DIR / "pack.py"
 
@@ -114,10 +115,15 @@ class WindowsPlan:
         if sys.platform != "win32":
             raise die("--build 只能在 Windows 上执行（build_windows.ps1）")
         log("全栈构建（build_windows.ps1）…")
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-File", str(paths.BUILD_WINDOWS_PS1), "-BuildType", "Release"],
-            cwd=paths.ROOT, check=True)
+        # 经 run_ps_file：pwsh 优先。裸 powershell 在 5.1 下会因继承 pwsh 7
+        # 的 PSModulePath 加载错模块，且无 BOM 中文脚本按 ANSI 解析报错。
+        # stream=True：全栈构建数分钟，实时输出（构建脚本自身写 build/reports 日志）。
+        r = run_ps_file(paths.BUILD_WINDOWS_PS1, ["-BuildType", "Release"],
+                        cwd=paths.ROOT, stream=True)
+        if r.returncode != 0:
+            raise die(
+                f"build_windows.ps1 失败（exit={r.returncode}）：构建输出已实时打印，"
+                "详见上方终端与 build/reports/ 日志")
         log("构建完成")
         self._verify_projectm_bridge()
 
