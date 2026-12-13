@@ -24,6 +24,11 @@ numeric one) turns this smoke red.
 It also pins why the other three bridges (ASIO client / VAIO / VM) stay
 outside this contract: their id=value string only ever carries numeric
 ids, while strings travel through their dedicated setParamStr channel.
+
+It also pins (APP1-64, 2026-12-13) the wiring that keeps an over-long
+payload visible: graph.order travels first so the tail cut never drops
+it, and a truncation is reported publisher -> isolate event ->
+state-layer notice instead of only being logged.
 """
 import os
 import re
@@ -37,6 +42,7 @@ DART_ASIO = "app/auradsp_app/lib/engine/audio_isolate_asio.dart"
 DART_ISO = "app/auradsp_app/lib/engine/audio_isolate.dart"
 DART_VAIO = "app/auradsp_app/lib/engine/audio_vaio_bridge.dart"
 DART_VB = "app/auradsp_app/lib/engine/audio_vbridge.dart"
+DART_STATE = "app/auradsp_app/lib/core/state/state_events.dart"
 BRIDGE_CLIENT = "core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp"
 BRIDGE_VAIO = "core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp"
 BRIDGE_VM = "core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp"
@@ -70,6 +76,7 @@ dart_asio = read(DART_ASIO)
 dart_iso = read(DART_ISO)
 dart_vaio = read(DART_VAIO)
 dart_vb = read(DART_VB)
+dart_state = read(DART_STATE)
 
 loader_ids = quoted_ids(loader, "kStringParamIds")
 engine_ids = quoted_ids(apo_idx, "kApoStrSlotIds")
@@ -125,6 +132,39 @@ check("App replays bridge string params through the dedicated string channel",
       "paramsStr: paramStrMirror" in dart_iso
       and "setParamStr" in dart_vaio and "setParamStr" in dart_vb)
 
+# ---- APP1-64 (2026-12-13): an over-long payload must stay visible ----
+# The payload is cut at its tail when it does not fit the 8 KB block. The
+# order (graph.order first) and the cut itself are pinned by
+# asio_params_payload_size_test.dart; what only source can pin is the wiring
+# that keeps the cut from going silent again: publisher -> callback (once per
+# truncation episode) -> isolate event -> state-layer notice.
+
+
+def order_entry_first(text):
+    at = text.find("parts.add('graph.order=$order');")
+    sort_at = text.find("final ids = mirror.keys.toList()..sort();")
+    return at >= 0 and sort_at >= 0 and at < sort_at
+
+
+def case_posts_notice(text, evt):
+    at = text.find("case '%s':" % evt)
+    if at < 0:
+        return False
+    body = text[at:text.find("break;", at)]
+    return "postNotice(" in body and "NoticeLevel.warning" in body
+
+
+check("App puts graph.order first in the ASIO payload (a tail cut never drops it)",
+      order_entry_first(dart_asio))
+check("publisher packs through packAsioParamPayload and reports once per episode",
+      "packAsioParamPayload(_serialize(), _asioParamsPayloadCap)" in dart_asio
+      and "if (change.started) _truncatedOf?.call(change.dropped.length);" in dart_asio)
+check("isolate forwards the truncation report as asioPayloadTruncated",
+      "truncatedOf: (count) =>" in dart_iso
+      and "send({'evt': 'asioPayloadTruncated', 'count': count})" in dart_iso)
+check("state layer surfaces asioPayloadTruncated as a warning notice",
+      case_posts_notice(dart_state, "asioPayloadTruncated"))
+
 # Reverse self-check: synthetic drift must be reported, so the gate above
 # is not vacuous.
 check("reverse self-check: app mirrors an id the loader does not know -> violation",
@@ -133,6 +173,12 @@ check("reverse self-check: loader drops a registered id -> violation",
       violations(app_ids, [i for i in (loader_ids or []) if i != "graph.order"], engine_ids) != [])
 check("reverse self-check: loader id outside the engine carrier set -> violation",
       violations(app_ids, (loader_ids or []) + ["not.engine.param"], engine_ids) != [])
+check("reverse self-check: graph.order appended after the numeric ids -> not first",
+      not order_entry_first("final ids = mirror.keys.toList()..sort();\n"
+                            "parts.add('graph.order=$order');"))
+check("reverse self-check: an event case without a notice -> not surfaced",
+      not case_posts_notice("case 'asioPayloadTruncated':\n  dbgLog('x');\n  break;",
+                            "asioPayloadTruncated"))
 
 print("RESULT: " + ("PASS" if not fails else f"FAIL ({len(fails)})"))
 sys.exit(0 if not fails else 1)

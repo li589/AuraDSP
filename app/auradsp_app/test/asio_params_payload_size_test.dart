@@ -1,10 +1,15 @@
 // asio_params_payload_size_test.dart — APP1-64（审查登记 2026-12-12）：
-// 虚拟 ASIO 参数块载荷的长度分布测量。
+// 虚拟 ASIO 参数块载荷的长度分布测量与超限形态。
 //
-// 缺口：AsioParamPublisher.flushAll 把参数镜像序列化成 "id=value;…" 写进
+// AsioParamPublisher.flushAll 把参数镜像序列化成 "id=value;…" 写进
 // Local\AuraDSP_AsioDriverParams，载荷上限 8127 字节（块 8192 − 头 64 −
-// 终止符 1）。超限按字母序在 cap 内最后一个 ';' 处截断：graph.order 追加
-// 在末尾，恒最先被丢；状态层无感知，只记一条日志。
+// 终止符 1）。装不下时在 cap 内最后一个 ';' 处截断，丢的是载荷尾部。
+//
+// 2026-12-13 修（owner 裁定只改 App 侧，不动驱动契约）：graph.order 从
+// 末尾挪到最前——它记的是链里有哪些模块、什么顺序，此前恒第一个被丢，
+// DAW 侧继续跑旧链；截断不再无声——被丢的参数点名进日志，每段超限向
+// 界面报一次（AsioTruncationRun → asioPayloadTruncated 事件）。驱动逐项
+// 解析、不分先后，位置对读者无差别。
 //
 // 存疑点是「真实镜像到底有多大」。本文件不估算：镜像取自真实的
 // replaySessionToEngine 下发清单与真实出厂预设，序列化走真实的
@@ -16,13 +21,13 @@
 //     + 两套脚本各 56 个滑块           7556 字节（余 571）
 //     + 两套脚本各 64 个滑块           8132 字节（超 5）
 //   出厂预设 + 两套脚本各 64 个滑块    8225 字节（13 份里 2 份超限）
-//   上界：全部数值 schema + 动态族满编 331 条  9026 字节（超 899，丢 38 条）
+//   上界：全部数值 schema + 动态族满编 331 条  9026 字节（超 899）
 //
 // 结论：真实镜像可达上限——两套 Liveprog 脚本同时用满 64 个滑块、会话较
-// 满时触发，属于极端但可达的配置。触发后字母序尾部的参数静默不达 DAW
-// 侧引擎，graph.order 恒是第一个被丢的。本文件钉住这组事实：出厂预设
-// 单独用远低于上限（不会被无关的默认值微调触发），极端配置确实超限，
-// 丢弃形态是字母序尾部。
+// 满时触发，属于极端但可达的配置。触发后字母序尾部的数值参数不达 DAW
+// 侧引擎，graph.order 不在其中，界面有提示。本文件钉住这组事实：出厂
+// 预设单独用远低于上限（不会被无关的默认值微调触发），极端配置确实
+// 超限，丢弃形态是字母序尾部且不含 graph.order，超限段只报一次。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -95,25 +100,10 @@ Map<String, _Entry> _schemaWide() {
   return out;
 }
 
-/// 复刻 flushAll 的截断规则，返回被丢掉的参数 id（按载荷原序）。
-List<String> _droppedIds(String payload, int cap) {
-  final bytes = utf8.encode(payload);
-  if (bytes.length <= cap) return const [];
-  var end = cap;
-  while (end > 0 && bytes[end] != 0x3B) {
-    end--;
-  }
-  final keptIds = utf8
-      .decode(bytes.sublist(0, end))
-      .split(';')
-      .map((e) => e.split('=').first)
-      .toSet();
-  return payload
-      .split(';')
-      .map((e) => e.split('=').first)
-      .where((id) => !keptIds.contains(id))
-      .toList();
-}
+String _idOf(String part) => part.split('=').first;
+
+List<String> _idsOf(String payload) =>
+    payload.split(';').map(_idOf).toList();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -214,23 +204,97 @@ void main() {
     expect(over, isNotEmpty, reason: '真实出厂预配上极端脚本可达上限');
   });
 
-  test('上界超限，丢弃形态是字母序尾部且 graph.order 恒在其中', () {
+  test('上界超限：丢弃形态是字母序尾部，graph.order 恒保留', () {
     final wide = _schemaWide();
     final payload = payloadOf(wide);
-    final bytes = utf8.encode(payload).length;
-    final dropped = _droppedIds(payload, cap);
+    final all = utf8.encode(payload);
+    final pack = packAsioParamPayload(payload, cap);
+    final dropped = pack.dropped;
     // ignore: avoid_print
-    print('APP1-64 上界 ${wide.length} 条 $bytes 字节，被丢 ${dropped.length} 条，'
-        '前几条 ${dropped.take(4).toList()}');
+    print('APP1-64 上界 ${wide.length} 条 ${all.length} 字节，被丢 ${dropped.length} 条：'
+        '${dropped.join(',')}');
 
     // 余量近 900 字节：schema 略有增减不改变「上界超限」这个事实。
-    expect(bytes, greaterThan(cap + 400), reason: '上界确实超限');
+    expect(all.length, greaterThan(cap + 400), reason: '上界确实超限');
 
-    // 载荷顺序 = 字母序的数值参数 + 末尾的 graph.order；截断掉的必是它的尾部。
-    final order = [...wide.keys.toList()..sort(), 'graph.order'];
-    expect(payload.split(';').map((e) => e.split('=').first).toList(), order);
-    expect(dropped, order.sublist(order.length - dropped.length));
-    expect(dropped.last, 'graph.order',
-        reason: 'graph.order 追加在末尾，恒是第一个被丢的');
+    // 载荷顺序 = 首位的 graph.order + 字母序的数值参数；截断掉的必是它的尾部。
+    final numeric = wide.keys.toList()..sort();
+    expect(_idsOf(payload), ['graph.order', ...numeric]);
+    expect(dropped, numeric.sublist(numeric.length - dropped.length));
+    expect(dropped, isNot(contains('graph.order')),
+        reason: 'graph.order 排在最前，恒保留');
+
+    // 写进块的字节：以 graph.order 整条开头，留下的每条参数都完整（驱动
+    // 按 ';' 切分，半条会被当成坏参数）。
+    final kept = utf8.decode(pack.bytes);
+    expect(kept.startsWith('graph.order=$vendorOrder;'), isTrue);
+    expect(_idsOf(kept), ['graph.order', ...numeric.take(numeric.length - dropped.length)]);
+    for (final part in kept.split(';')) {
+      expect(part, contains('='), reason: '留下的每条参数都完整');
+    }
+
+    // 截断规则不变：与修前内联在 flushAll 的算法（cap 内最后一个 ';'
+    // 处截断、不含那个 ';'）逐字节一致——本次只改顺序与提示。
+    var end = cap;
+    while (end > 0 && all[end] != 0x3B) {
+      end--;
+    }
+    expect(pack.bytes, all.sublist(0, end));
+  });
+
+  test('数值部分装得下、加上 graph.order 才超限时，丢的仍是末尾的数值参数', () {
+    // 修前 graph.order 追加在末尾：这种形态下它恒被丢，DAW 侧拿不到链。
+    final orderEntry = 'graph.order=$vendorOrder';
+    final mirror = <String, _Entry>{};
+    for (var n = 0;; n++) {
+      mirror['zz.param$n'] = (isFloat: true, value: 0.7);
+      if (utf8.encode(serializeAsioParamPayload(mirror, const {})).length +
+              1 +
+              orderEntry.length >
+          cap) {
+        break;
+      }
+    }
+    final numericBytes =
+        utf8.encode(serializeAsioParamPayload(mirror, const {})).length;
+    final pack = packAsioParamPayload(
+        serializeAsioParamPayload(mirror, {'graph.order': vendorOrder}), cap);
+    expect(numericBytes, lessThan(cap), reason: '数值部分自己装得下');
+    expect(pack.dropped, isNotEmpty, reason: '加上 graph.order 才超限');
+    expect(pack.dropped.last, startsWith('zz.param'),
+        reason: '丢的是字母序尾部的数值参数');
+    expect(pack.dropped, isNot(contains('graph.order')));
+    expect(utf8.decode(pack.bytes).startsWith('$orderEntry;'), isTrue);
+  });
+
+  test('装得下时原样返回，dropped 为空', () {
+    final payload = 'graph.order=a,b;c=1;d=2.5';
+    final pack = packAsioParamPayload(payload, utf8.encode(payload).length);
+    expect(utf8.decode(pack.bytes), payload);
+    expect(pack.dropped, isEmpty);
+  });
+
+  test('cap 内没有任何 ; 时整条丢、写入为空（退化分支）', () {
+    // 唯一一条比 cap 还长、且没有分隔符：没有可截断的点，一条完整参数都
+    // 保不住（实际载荷里 graph.order 远短于 cap，这条只钉算法本身）。
+    final payload = List.filled(cap + 10, 'x').join();
+    final pack = packAsioParamPayload(payload, cap);
+    expect(pack.bytes, isEmpty);
+    expect(pack.dropped, [payload]);
+  });
+
+  test('AsioTruncationRun：每段超限只在段首报一次', () {
+    final run = AsioTruncationRun();
+    expect(run.note(const []), isNull, reason: '一直装得下：什么都不用做');
+    expect(run.note(const ['a', 'b'])!.started, isTrue, reason: '段首');
+    expect(run.note(const ['a', 'b']), isNull, reason: '段内同集合不重复');
+    final grown = run.note(const ['a', 'b', 'c'])!;
+    expect(grown.started, isFalse, reason: '段内集合变化：记日志，不再报界面');
+    expect(grown.dropped, ['a', 'b', 'c']);
+    final fit = run.note(const [])!;
+    expect(fit.started, isFalse);
+    expect(fit.dropped, isEmpty, reason: '段尾');
+    expect(run.note(const []), isNull);
+    expect(run.note(const ['a'])!.started, isTrue, reason: '下一段再报');
   });
 }

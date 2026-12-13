@@ -47,12 +47,24 @@ const String _asioSharedSddl = 'D:(A;;GA;;;IU)(A;;GA;;;OW)';
 
 /// 参数块载荷序列化。effectiveChannels 只覆盖 channels.count 的发送值，
 /// 不修改镜像中的用户原值；能力恢复后可由 isolate 重新派发。
+///
+/// graph.order 排在最前（APP1-64）：它记的是链里有哪些模块、什么顺序，
+/// 丢不得；装不下时丢的是载荷尾部（packAsioParamPayload），排最后就恒
+/// 第一个被丢——DAW 侧继续跑旧链且无提示。驱动逐项解析、不分先后
+/// （AuraAsioEngineLoader.h 的 ApplyParamsString），位置对读者无差别。
 String serializeAsioParamPayload(
   Map<String, ({bool isFloat, double value})> mirror,
   Map<String, String>? strMirror, {
   int? effectiveChannels,
 }) {
   final parts = <String>[];
+  final order = strMirror?['graph.order'];
+  if (order != null &&
+      order.isNotEmpty &&
+      !order.contains(';') &&
+      !order.contains('=')) {
+    parts.add('graph.order=$order');
+  }
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
@@ -66,14 +78,57 @@ String serializeAsioParamPayload(
       parts.add('$id=${value.toInt()}');
     }
   }
-  final order = strMirror?['graph.order'];
-  if (order != null &&
-      order.isNotEmpty &&
-      !order.contains(';') &&
-      !order.contains('=')) {
-    parts.add('graph.order=$order');
-  }
   return parts.join(';');
+}
+
+/// 载荷装进参数块的结果（APP1-64）：bytes 是真正写进块的字节，dropped
+/// 是因此没发出去的参数 id（按载荷原序）。装得下时 dropped 为空。
+typedef AsioPayloadPack = ({Uint8List bytes, List<String> dropped});
+
+/// 把载荷装进参数块：装得下原样返回；装不下在 cap 内最后一个 ';' 处
+/// 截断，保每条参数完整（驱动按 ';' 切分，半条会被当成坏参数）。
+AsioPayloadPack packAsioParamPayload(String payload, int cap) {
+  final bytes = utf8.encode(payload);
+  if (bytes.length <= cap) return (bytes: bytes, dropped: const []);
+  var end = cap;
+  while (end > 0 && bytes[end] != 0x3B) {
+    end--;
+  }
+  // 截断点不含那个 ';'：留下的完整条数 = 留下的 ';' 数 + 1（end 归零
+  // 时一条都留不下）。
+  var kept = end > 0 ? 1 : 0;
+  for (var i = 0; i < end; i++) {
+    if (bytes[i] == 0x3B) kept++;
+  }
+  final dropped = <String>[];
+  var index = 0;
+  for (final part in payload.split(';')) {
+    if (index++ >= kept) dropped.add(part.split('=').first);
+  }
+  return (bytes: bytes.sublist(0, end), dropped: dropped);
+}
+
+/// 超限段（APP1-64）。镜像每变一次就落一次块，超限期间每次都截断——
+/// 逐次记日志会刷屏，逐次报界面更是。一段超限从首次截断到再次装得下：
+/// 段首报界面一次；被丢的集合有变化时返回变化供记日志，没变返回 null。
+class AsioTruncationRun {
+  List<String> _dropped = const [];
+
+  /// [dropped] 为空表示这次装得下了（段尾）。
+  ({bool started, List<String> dropped})? note(List<String> dropped) {
+    if (_same(dropped, _dropped)) return null;
+    final started = dropped.isNotEmpty && _dropped.isEmpty;
+    _dropped = dropped;
+    return (started: started, dropped: dropped);
+  }
+
+  static bool _same(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 /// 参数块发布者（虚拟形态激活；Client 形态下恒空操作）。
@@ -82,6 +137,8 @@ class AsioParamPublisher {
   Map<String, String>? _strMirror;
   bool Function()? _bypassOf;
   bool Function()? _muteOf;
+  void Function(int dropped)? _truncatedOf;
+  final _truncation = AsioTruncationRun();
 
   /// 虚拟形态控制模式开关（isolate 的 asiomode 分支维护）。
   bool active = false;
@@ -103,11 +160,13 @@ class AsioParamPublisher {
     required Map<String, String> strMirror,
     required bool Function() bypassOf,
     required bool Function() muteOf,
+    void Function(int dropped)? truncatedOf,
   }) {
     _mirror = mirror;
     _strMirror = strMirror;
     _bypassOf = bypassOf;
     _muteOf = muteOf;
+    _truncatedOf = truncatedOf;
   }
 
   Pointer<Void> _createMapping(_ApoWin32 w, Pointer<Utf16> name) {
@@ -225,15 +284,20 @@ class AsioParamPublisher {
   void flushAll() {
     if (!active) return;
     if (!_ensure()) return;
-    var bytes = utf8.encode(_serialize());
-    if (bytes.length > _asioParamsPayloadCap) {
-      // 在 cap 内最后一个 ';' 处截断，保每条参数完整。
-      var end = _asioParamsPayloadCap;
-      while (end > 0 && bytes[end] != 0x3B) {
-        end--;
+    final pack = packAsioParamPayload(_serialize(), _asioParamsPayloadCap);
+    final bytes = pack.bytes;
+    // 截断不再无声（APP1-64）：被丢的参数点名进日志，每段超限向界面报
+    // 一次（truncatedOf，isolate 转成事件给状态层）。此前只有一行不点名
+    // 的日志，状态层无感知。
+    final change = _truncation.note(pack.dropped);
+    if (change != null) {
+      if (change.dropped.isEmpty) {
+        dbgLog('asio publisher: payload fits again');
+      } else {
+        dbgLog('asio publisher: payload truncated to ${bytes.length} bytes; '
+            'not sent (${change.dropped.length}): ${change.dropped.join(',')}');
+        if (change.started) _truncatedOf?.call(change.dropped.length);
       }
-      bytes = bytes.sublist(0, end);
-      dbgLog('asio publisher: payload truncated to $end bytes');
     }
     final view = _view!;
     // 1) 进入写入态：seq 变奇（(x+1)|1 保证奇数，含上次中断的奇值）。

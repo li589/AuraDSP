@@ -383,6 +383,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       strMirror: paramStrMirror,
       bypassOf: () => bypass,
       muteOf: () => asioMuted,
+      // APP1-64：每段超限报一次，状态层弹提示（被丢的参数名只进日志）。
+      truncatedOf: (count) =>
+          send({'evt': 'asioPayloadTruncated', 'count': count}),
     );
   final asioTelemetry = AsioTelemetryReader();
   // 虚拟形态控制模式在场标志（asiomode 分支维护）：为真时不存
