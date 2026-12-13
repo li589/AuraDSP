@@ -18,6 +18,9 @@
 - 需裁定：否
 
 ### PLG-02 [高] postTaskAndWait 把任务被丢弃报成成功；超时/投递失败的任务还会迟到执行（Win32/POSIX 同构）
+
+**【2026-12-13 复核】** 主体已由 `939d4fc7` 修复，逐点核对在位：`postTaskAndWait` 区分 ran / threw / discarded / 超时未启动（排队超时先取消、永不执行；已开跑的等它跑完再报失败，不再迟到执行）；毒化丢弃不再报成功；CLAP save/loadPreset、VST2 savePreset、VST3 getState 超时均置 abandoned。**残留 1 处（既有设计口径，本次未改）**：CLAP/VST3 的 `scheduleBypassLifecycle` 以 `(void)` 忽略任务回执——超时或泵死时既不内联重放也不置 abandoned，生命周期切换留待泵恢复。超时是否要置 abandoned，需 owner 定。
+
 - 位置：engine/plugins/platform/win32/module_pump.h:94-114,217-225；engine/plugins/platform/posix/module_pump_posix.h（同构 packaged_task 路径）；调用方引用捕获点：formats/clap/clap_instance.cpp:127,615,878,915,973，formats/vst2/vst2_instance.cpp:346,644,683，formats/vst3/vst3_instance.cpp:881,1159,1784,2015,2080,2134
 - 类别：正确性/并发与RT/内存安全
 - 证据：毒化时 `m_tasks.clear()` 销毁未执行 packaged_task，future 以 broken_promise 就绪，`wait_for()==ready` 使函数返回 true——任务根本没跑却报成功；WM_QUIT 残留队列同理。超时返回 false 后任务仍在队列，之后照常执行；调用方多处 `[&]` 捕获，迟到执行可悬垂引用。`PostThreadMessageW` 失败时任务已入队，之后仍会执行。POSIX 侧 `wait_for()==ready` 后同样不取 future 异常，表面同构。格式层全部 `postTaskAndWait([&]{...})` 引用捕获栈变量（initErr/ok/filePath/data/buf/payload），超时后任务迟到执行即读写已销毁栈帧，置 abandoned 隔离实例救不了栈变量；任务抛 C++ 异常时 future 直接 ready、调用方从不 get()，CLAP/VST3 load 因 initErr 为空报成功、实例半初始化（VST2 有 ok 标志守卫相对安全）；CLAP save/loadPreset、VST2 savePreset 超时甚至不置 abandoned。
@@ -104,6 +107,9 @@
 - 需裁定：否
 
 ### PLG-12 [中] 毒化泵被新泵替换后同 DLL 出现两条 main 线程；acquire 持注册表锁启动线程
+
+**【2026-12-13 复核】仍存疑**：abandoned 泵不复用是明示设计（`module_pump.h:44`）；挂死旧线程与新泵并发、持注册表锁启动（最长约 2 s）的实际影响需真实插件实测。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：engine/plugins/platform/win32/module_pump.h:52-73
 - 类别：并发与RT/契约一致性
 - 证据：旧泵 abandoned 但仍有实例持有时新建泵并覆盖注册表，破坏「同模块单 main 线程」不变量；`start()` 最长数秒且在 `s_registryMutex` 内，阻塞所有模块 acquire。
@@ -580,6 +586,9 @@
 - 需裁定：否
 
 ### PLG-71 [低] 析构可被挂死任务无限阻塞
+
+**【2026-12-13 复核】** `d3ef202f` 修了「控制线程停止后 submit 永远报 queued」。**析构无界 join 仍在**：`plugin_scanner.cpp` 的 `~PluginHostManager` 对编辑器同步线程与控制线程各一处 `join()` 无超时，插件挂死时退出无限阻塞。修它需要「挂死即 detach 并泄漏管理器」的隔离设计（泵线程 PLG-01 的同款做法），不是小改，未动，待立项。
+
 - 位置：engine/plugins/driver/plugin_scanner.cpp:585-598
 - 类别：并发与RT/错误处理
 - 证据：控制线程 join 前会先执行队列中挂死的 load 任务，编辑器同步线程 join 无超时；管理器停止后 submit 的任务 taskState 恒为 1。

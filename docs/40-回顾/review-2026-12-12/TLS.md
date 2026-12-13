@@ -1229,6 +1229,9 @@
 - 需裁定：否
 
 ### TLS-149 [中]cal2vdc 只在 44.1k 拟合校验，48k 响应从未核对
+
+**【2026-12-13 复核】仍存疑**：拟合与回读校验仍只在 44.1k（`tools/themes/calibration/cal2vdc.py:429-453`），`conversion_report.csv` 没有 48k 偏差列。需要纯计算的 48k 偏差测量加 owner 的可接受阈值。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：tools/calibration/cal2vdc.py:382-450
 - 类别：正确性
 - 证据：拟合与校验只在 44.1kHz 做，48kHz（更常见播放采样率）下响应偏差从未核对；缺证据：48k 偏差量级实测数据。

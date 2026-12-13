@@ -631,3 +631,39 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   标注的条目跳过）。
 - **写标注前先核验**：`git log -1 <提交号>` 确认提交存在且主题行对得上；
   对不上就写「待核验」，不写「已完成」。
+
+## 待开工债清理批（2026-12-13，多条勿回退）
+
+- **桥字符串参数：`bytes==0` 是显式清除**（APP1-68）：`ab_set_param_str(id, utf8, bytes)`
+  只拒 `bytes<0` 与空指针；空串透传给引擎去清 IR / DDC / ARBMAG。VB 的字符串
+  镜像必须同样记录清除，否则一次 CHANGE 重建后旧 IR 会复活。isolate 派发点的
+  回执判读走 `bridgeSetParamStrOk`（VB 回存活引擎数，>0 为成功；ASIO/VAIO 回
+  状态码，0 为成功），不要拿同一种比较去套三座桥。
+- **ASIO 总闸与手动声道数走原子 setter**（APP2-90）：UI 一律调
+  `setAsioChainEnabled(bool)` / `setManualChannelsCount(int)`，不要分别翻
+  `pipelineInputEnabled` / `pipelineOutputEnabled`，也不要先置档位再设数值——
+  分两步落会让引擎收到中间态（实测点 7.1 时引擎实收 `[2, 8]`）。
+- **audioMode 散点只进 ModeCaps**：判定某个模式的能力用
+  `AudioModes.capsFor(mode)`（pluginProcessing / routeSelector / fileEffects /
+  mcScript），不要再手写 `audioMode == '…'` 字面量比较。
+  `test/mode_caps_ratchet_test.dart` 是只减不增的棘轮：新增散点必须迁走，或进
+  带理由的残留白名单。
+- **桌面像素基线**（P4-b）：`test/desktop_golden_baseline_test.dart` 钉住
+  1200×900 五页。动过桌面布局后必跑；再生（`--update-goldens`）之后**逐张
+  目检**再提交 PNG。CI 默认不比对（`CI=true` 即跳过，`AURA_GOLDEN_ENFORCE=1`
+  强制），基线以开发机 + Flutter 3.47.9 为准，升级后须重生成。细则见
+  `.ai/rules/ui_design_spec.md` §7 与窄屏立项 §9.3 补记。
+- **PE 纪律门禁覆盖三个二进制**：`smoke_apo_engine_binary.py` 审 engine、
+  AuraApo.dll 与 control——x64、导出齐全、无动态 CRT、导入表走白名单 ∪
+  `api-ms-win-*` / `ext-ms-*`、Load Config + GuardFlags 0x100 + CF 数 >0。
+  新增 Win32 导入先改 `ALLOWED_IMPORTS`；CI J5b 在 J5 的构建产物上跑。
+- **legacy 数值库的 OOM 加固是专项，别当小修接**：FilterDesign 四个文件 83 个
+  函数、96 处分配，接口全是不回状态的 `void`；现有守卫冒烟都是「非法输入
+  拒绝」路径，没有分配失败注入手段，逐处加判空也无法用执行验证。前置条件是
+  先给数值库建一个测试期分配器接缝，再定「返回 int」的统一约定，逐算法改。
+  登记在 `engine/legacy/PATCHES.md`「已知残余」。
+- **float→int32 越界转换是未定义行为，不是「实现定义」**（P-086 教训）：
+  `(int32_t)(x * 32767)` 在 `x >= 65536` 时越界；x86 实测得 INT_MIN，ARM64 按
+  指令语义饱和——同一输入两平台结果不同。量化前先按下游有效范围钳位。
+  残留清单原先把它写成「实现定义的整数转换…非内存安全问题」，低估了：
+  Windows 上 STFT 往返输出会直接塌成 0（旧 DLL 实测）。

@@ -544,6 +544,9 @@
 - 需裁定：否
 
 ### APP2-71 [中] 包裹块在 ListView 单行内急切构建全部子项，大包使懒构建失效
+
+**【2026-12-13 复核】** 问题属实、未修：包裹块仍是 ListView 的单个条目，`Column` 内急切构建全部子项。登记册建议的「子项打平为独立行」会动 2026-12-07 业主定的「整包一个圆角容器」样式；可保留样式的替代是包内分页（先建前 N 行 +「显示其余 X 项」）。两条路都改交互或外观，需 owner 选用哪条。
+
 - 位置：plugins/plugins_list.dart:182-272,438-466
 - 类别：性能
 - 证据：列表注释称「保持 ListView 懒构建」，但一个包裹被打平为**一行** `_BundleBlock`，其 `Column` 内 `for` 循环急切构建全部子插件行（注释自述一包可达 198 个）。展开大包时单帧构建上百行、且滚动时整包作为一个 item 无法回收。每次 build 还全量重打平 groups/byPath。
@@ -699,6 +702,9 @@
 - 需裁定：否
 
 ### APP2-90 [中] 单个开关顺序调用两个状态 setter，中间态被真实应用两次
+
+**【2026-12-13 已修复】** 状态层新增两个原子组合 setter：`setAsioChainEnabled`（输入/输出两枚使能一次落地，一次 applyPipelineChain + 一次落盘 + 一次通知）与`setManualChannelsCount`（手动档位 + 数值一次落地，不再按存量旧手动值重派）；ASIO 总闸与声道卡改单次调用，总闸挂录制 key `settings.asioChain`。验证：新增 `atomic_composite_setters_test.dart` 6 例（修前红：声道卡点 7.1 时引擎实收 `[2, 8]`），4 个变异全红；相关既有用例 81 例全绿，analyze 0。修于 `798251f5`。
+
 - 位置：app/auradsp_app/lib/features/settings/panels/hardware_io_asio.dart:47-50；settings_audio_tab.dart:356-364
 - 类别：并发与RT
 - 证据：ASIO 总闸依次 `setPipelineInputEnabled(v)`、`setPipelineOutputEnabled(v)`，每个 setter 都立即 `applyPipelineChain()`+落盘+通知——开闸时先以「输入开/输出关」的中间组合拆建一次链，再以全开组合再建一次。声道卡同型：`setChannelsCountMode(1)` 先按存量旧手动值重派工作宽，随后 `setChannelsCount(v)` 再派新值，中间宽度被真实下发。
@@ -1151,6 +1157,9 @@
 - 证据 / 影响 / 建议 / 需裁定：否。`_loadMilkdropLibrary` 无代际校验，`_milkdropPickGeneration` 只防 pick 之间竞态：启动扫描在途时用户导入文件/目录，扫描返回后 `setState(_milkdropPresets = presets)` 整体替换，用户刚导入项从列表消失（登记已持久化，重启才回来），`_healStaleBuiltinPresetPath` 还可能改写其刚选的配置。建议扫描与 pick 共用代际或扫描结果与当前列表合并。
 
 ### APP2-154 [中] 键盘监听不判页面激活，保活页可能在其它页面响应 F11/Esc（存疑）
+
+**【2026-12-13 复核】存疑 → 误报（证伪）**：所钉 Flutter 3.47.9 的 `IndexedStack` 对未选中子项包 `ExcludeFocus(excluding: !isSelected)`（`indexed_stack.dart:104-110`），切页即解除后代焦点，被排除期间 `autofocus` 也取不到焦点；可视化页唯一宿主就是 `shell.dart:367-384` 的 `IndexedStack`。若将来把页面移出 `IndexedStack`（如改 Navigator 路由）需重新评估。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/features/visualizer_page.dart:472-486,528-537
 - 类别：正确性
 - 证据 / 影响 / 建议 / 需裁定：否。KeyboardListener autofocus:true 且 `_handleKeyEvent` 不查 visiblePage/active；页面在 IndexedStack 保活时若焦点未被 shell 收走，在其它页按 F11/Esc 会切换可视化显示档/关抽屉。是否实际发生取决于 shell 焦点管理，登记存疑；建议 handler 内加 active 门控、非激活时不 autofocus。

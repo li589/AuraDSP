@@ -188,6 +188,9 @@
 - 需裁定：否
 
 ### ENG-24 [低] geometry reset 请求在代际竞态下可被丢弃（存疑）
+
+**【2026-12-13 复核】存疑 → 确认（机制修正）**：原登记的「CAS 放回失败丢旧请求」本身无害——被丢弃的旧值已被更新的请求取代。真正的缺口是确定性的：`auradsp_engine.h:218-222` 的契约允许宿主停留在旧代，此时非几何重置被绑到 pending 代（`engine_chain.cpp:316-321`），而 RT 只消费 active 代（`auradsp_engine.cpp:461-462`），该重置在宿主采纳新代前永不执行。现网宿主都在下一块采纳（暴露窗口 ≤ 1 块），缺陷在引擎对外契约层。未修；修法：(a) 把现行为写成契约，或 (b) 非几何重置不分代立即消费（不能简单改绑 active，会冲掉 pending 代的几何重置）。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：`engine/geometry_snapshot.h:109-122`
 - 类别：并发与RT
 - 证据：claim 先 exchange 取走请求，若 claimed≠active 再 CAS 放回；放回窗口内控制侧写入更新代 reset 时 CAS 失败、旧 claimed 被丢弃（注释称有意不覆盖新 reset）。若宿主此后长期以 expected=旧代 process（不激活新代），旧代的 reset 永不执行、RT 状态不清。缺的证据：宿主是否保证新代请求后必然激活新代。

@@ -510,6 +510,9 @@
 - 需裁定：否
 
 ### INS-61 [中] 卸载数据根整目录递归删除不查 reparse，安装目录内链接实体不清理（原 C-17）
+
+**【2026-12-13 复核】存疑 → 确认（降为低）**：「数据根被预置为 junction 即误删目标」不成立——所钉 Dart SDK 3.13.7 的文档契约：递归删除不跟随链接、只删链接本身（`io/directory.dart:289-292`）。成立的只有「链接残留」半：卸载枚举只处理 File/Directory，Link 实体永不删除（`install_engine.dart:1570-1571`、`:1671-1689`）。未修；修法：枚举补 `Link` 分支。未做 Windows 运行时验证。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：wizard/lib/src/engine/install_engine.dart:1478-1495（dataRoots delete recursive）、1433-1476（枚举删文件）、1508-1526（_pruneEmptyDirs）
 - 类别：安全
 - 证据：%APPDATA%\AuraDSP / %LOCALAPPDATA%\AuraDSP 若被预置为 junction 指向其它目录，keepData=false 时 Directory.delete(recursive:true) 会跟随删除目标内容（提权卸载时权限放大）；删除前不查 Link/reparse。反之安装目录枚举 followLinks:false 且只处理 File，符号链接/junction 实体永不删除，_pruneEmptyDirs 只删 Directory，根目录删不掉且静默，留下指向外部的链接残骸。
