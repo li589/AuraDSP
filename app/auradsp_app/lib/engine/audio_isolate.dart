@@ -90,17 +90,21 @@ String _cfgStr(Map<String, dynamic> cfg, String key, String fallback) {
 /// 属已知 MVP 限制。类定义在 bridge_manager.dart（P1 收敛）。
 const int _kPluginSlots = 4;
 
-/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
-///
-/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
-/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
-/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
-/// 这一点（一崩全崩，什么信息都留不下）。
-///
-/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
-/// 调用方应降级为「不预检、直接加载」。
-({bool ok, List<dynamic> plugins, String err}) probePluginPath(
-  AuraDspLib l,
+/// `auradsp_plugin_probe` 的 Dart 可调用形态（即 [AuraDspLib.pluginProbe]）。
+typedef PluginProbeFn = int Function(
+    Pointer<Void> h,
+    Pointer<Utf8> path,
+    Pointer<Uint8> out,
+    int outCap,
+    Pointer<Uint8> err,
+    int errCap);
+
+/// [probePluginPath] 的扩容阶梯本体：探针函数作参，生产传引擎导出、
+/// 测试传假引擎（TST2-21——阶梯此前只有函数体字样守卫，因为
+/// `AuraDspLib` 是 final class、构造器私有、`pluginProbe` 为 late FFI
+/// 字段，注入不了「容量不足」的假引擎）。
+({bool ok, List<dynamic> plugins, String err}) probePluginWith(
+  PluginProbeFn probe,
   Pointer<Void> h,
   String path,
 ) {
@@ -120,7 +124,7 @@ const int _kPluginSlots = 4;
       final pOut = malloc<Uint8>(outCap);
       final pErr = malloc<Uint8>(errCap);
       try {
-        final rc = l.pluginProbe(h, pPath, pOut, outCap, pErr, errCap);
+        final rc = probe(h, pPath, pOut, outCap, pErr, errCap);
         final err = pErr.cast<Utf8>().toDartString();
         if (rc == 1) {
           final decoded = jsonDecode(pOut.cast<Utf8>().toDartString());
@@ -147,6 +151,22 @@ const int _kPluginSlots = 4;
     malloc.free(pPath);
   }
 }
+
+/// 挂载前预检的 Dart 侧封装（P1，2026-12-07）。
+///
+/// 走引擎的 `auradsp_plugin_probe`——它**强制经外部宿主**解析目标元数据，
+/// 不建实例、不占槽、不在本进程加载。因此插件崩在模块初始化里时，本进程
+/// 仍然活着，能把 `host-crashed` 报回 UI 并登记隔离名单；进程内探测做不到
+/// 这一点（一崩全崩，什么信息都留不下）。
+///
+/// 返回 `ok=false` 且 `err=host-unavailable` 表示宿主不在位（裁剪构建），
+/// 调用方应降级为「不预检、直接加载」。扩容阶梯见 [probePluginWith]。
+({bool ok, List<dynamic> plugins, String err}) probePluginPath(
+  AuraDspLib l,
+  Pointer<Void> h,
+  String path,
+) =>
+    probePluginWith(l.pluginProbe, h, path);
 
 /// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
 /// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
