@@ -85,7 +85,9 @@ class AuraVaioBridge implements AudioBridgeCommon {
         } finally {
           malloc.free(buf);
         }
-      } catch (_) {}
+      } catch (e) {
+        // swallow: 候选路径逐个试探，DLL 不在该路径是预期结果，换下一个
+      }
     }
     return -98;
   }

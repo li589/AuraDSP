@@ -29,9 +29,9 @@
   [A] 规则引擎单元：构造 8 段片段，逐条验证 R1/R2/R3/R4 判红、注释与字符串排除
   [B] 全仓门禁：0 违规，且规模非空转
   [C] 覆盖证据：代码级 `catch (_)` 仅剩 1 处（debug_log 自引用，带标记）；
-      热路径 12 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
-      桥管理收敛后 11；2026-11-30 DIS-3 修订为 12，见 [C] 注释）；
-      swallow 调用 ≥ 70
+      热路径 14 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
+      桥管理收敛后 11；2026-11-30 DIS-3 修订为 12；2026-12-13 WIN-21 后续
+      修订为 14，见 [C] 注释）；swallow 调用 ≥ 70
   [D] 反向验证：把真实源码里已修的一处改回 `catch (_) {}`，门禁必须判红
       （不做这层，就无法排除「扫描器什么都没扫到也算通过」的空转）
   [E] 接线完整性：每个调用 swallow 的文件（或其 part 所属 library）都 import 了
@@ -139,7 +139,10 @@ check("扫描规模非空转（>= 140 处 catch）", len(all_sites) >= 140, f"�
 by_class = {}
 for s in all_sites:
     by_class[s["class"]] = by_class.get(s["class"], 0) + 1
-check("存在 C 类（循环包壳）且已全部转 throttled", by_class.get("C", 0) == 1,
+# C 类是精确清单，不是「≥1」：泵循环单点 1 处，加上 2026-12-13（87ed4b7f，
+# WIN-21 后续的捕获端点格式跟随）在泵循环里新增的 2 处（读用户声道档位、
+# 调同步），同源共用 'vaio-sync' → 3。多一处少一处都要过目。
+check("存在 C 类（循环包壳）且已全部转 throttled", by_class.get("C", 0) == 3,
       f"分类={by_class}")
 
 # 子进程口径也必须一致（防止模块内与 CLI 判定漂移）
@@ -169,7 +172,10 @@ throttled = sum(1 for s in all_sites if "swallowThrottled(" in s["logged"])
 # 2026-11-30 构成修订（DIS-3）：vizChannelPeaks 的 catch 由裸 swallow
 # 改 swallowThrottled（按 viz 帧率调用的热路径）——
 # 12 = 7(bridge_manager) + 3(bridge-plugin-ffi) + 1(state_eq) + 1(audio_isolate)。
-check("热路径限流出口 12 处", throttled == 12, f"实际 {throttled}")
+# 2026-12-13 构成修订（87ed4b7f，WIN-21 后续）：泵循环里捕获端点格式跟随
+# 新增 2 处限流出口（tag 'vaio-sync'），都落在 audio_isolate——
+# 14 = 12 + 2(audio_isolate: vaio-sync)。
+check("热路径限流出口 14 处", throttled == 14, f"实际 {throttled}")
 
 plain = sum(1 for s in all_sites if "swallow(" in s["logged"])
 check("普通留痕出口 >= 70 处", plain >= 70, f"实际 {plain}")
@@ -184,7 +190,9 @@ for p in iter_dart(LIB):
     tags.update(t for t in re.findall(
         r"swallowThrottled\(e, st, '([^']+)'\)", src) if '$' not in t)
     tags.update(re.findall(r"logTag:\s*'([^']+)'", src))
-WANT_TAGS = {"vb-ffi", "ab-ffi", "vaio-ffi", "bridge-plugin-ffi", "eq-probe"}
+# 2026-12-13：'vaio-sync' = 泵循环里 VAIO 捕获端点格式跟随（87ed4b7f）。
+WANT_TAGS = {"vb-ffi", "ab-ffi", "vaio-ffi", "bridge-plugin-ffi", "eq-probe",
+             "vaio-sync"}
 check("限流 tag 覆盖各自独立来源（多余或缺失都不行）",
       tags == WANT_TAGS,
       f"缺={sorted(WANT_TAGS - tags)} 多={sorted(tags - WANT_TAGS)}")

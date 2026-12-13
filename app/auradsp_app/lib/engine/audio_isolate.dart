@@ -3810,7 +3810,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             try {
               userCh = AuraDspLib.getInt(l, h, 'channels.count');
               userMode = AuraDspLib.getInt(l, h, 'channels.mode');
-            } catch (_) {}
+            } catch (e, st) {
+              // 读不到就沿用上面的默认值（2ch）；泵循环体内的 catch 按 D4-b
+              // 门禁必须限流留痕，不能静默吞掉。
+              swallowThrottled(e, st, 'vaio-sync');
+            }
             // channels.mode 0 = matrix（按 count），非 0 = stereo 等下混到 2ch。
             final syncCh = (userMode == 0 && userCh > 2) ? 8 : 2;
             if (rate > 0 &&
@@ -3822,8 +3826,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 final rc = AuraVaioBridge.syncFormatsDirect(rate, syncCh);
                 dbgLog('vaio sync done: rate=$rate ch=$syncCh rc=$rc');
               } catch (e, st) {
-                dbgLog('vaio sync error: $e');
-                swallow(e, st);
+                swallowThrottled(e, st, 'vaio-sync');
               }
             }
           }
