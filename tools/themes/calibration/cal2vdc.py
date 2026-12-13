@@ -408,6 +408,29 @@ def guess_names(path, meta, brand=None, model=None):
     return b, m
 
 
+def rate_deviation_stats(freqs, mags, fs, sos):
+    """给定采样率下，级联响应对源曲线的偏差（dB）。TLS-149（2026-12-13）。
+
+    口径与报告里 44.1k 的 rms_db / data_rms_db 一致：rms_db 是全网格按
+    拟合权重加权的 RMS（含两端 taper 区），data_rms_db / data_max_db 只看
+    数据区。mags 须已是补偿极性（已取反）。
+
+    数据区随采样率变：源数据高于 44.1k 可见上限（21.6 kHz）的部分只在
+    48k 列里计入。与 44.1k 列比较时注意这一点（库内只有 GENERIC EXAMPLE
+    的源数据高于 21.6 kHz，其 48k 最大偏差落在 21.6～23.5 kHz）。
+    """
+    grid, target, _rng, fit_w = build_target(freqs, mags, fs)
+    err = np.abs(sos_cascade_db(grid, fs, sos) - target)
+    data = fit_w >= 1.0
+    return {
+        "rms_db": round(float(np.sqrt(np.average(err ** 2, weights=fit_w))), 3),
+        "data_rms_db": round(float(np.sqrt(np.average(err[data] ** 2))), 3)
+        if data.any() else float("nan"),
+        "data_max_db": round(float(np.max(err[data])), 3)
+        if data.any() else float("nan"),
+    }
+
+
 # ---------------------------------------------------------------- 主流程
 
 def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
@@ -457,6 +480,23 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
     data_err_db = round(data_rms, 3)
     n44 = parsed[TARGET_RATES[0]].shape[0]
     n48 = parsed[TARGET_RATES[1]].shape[0]
+    # TLS-149（2026-12-13）：第二个采样率同样回读并登记偏差。此前只回读
+    # 首采样率，48k（更常见的播放采样率）下的响应从未核对。两件事分开：
+    # (1) 序列化回读——48k 段解析后的响应必须与同一组 (gain, fc, q) 在 48k
+    #     下的级联响应一致，不一致即判失败、不落盘；
+    # (2) 偏差登记——48k 响应对源曲线的偏差写进报告。只登记不设阈：
+    #     可接受阈值属于拟合口径，待裁定。
+    other_rates = {}
+    for fs in TARGET_RATES[1:]:
+        if fs not in parsed:
+            raise ValueError("回读校验失败：缺 SR_%d 段" % fs)
+        grid_fs, _target_fs, _rng_fs, _w_fs = build_target(freqs, mags, fs)
+        drift = float(np.max(np.abs(sos_cascade_db(grid_fs, fs, parsed[fs])
+                                    - cascade_db(grid_fs, fs, params))))
+        if not math.isfinite(drift) or drift > 0.01:
+            raise ValueError("回读校验失败：SR_%d 段与拟合参数的最大偏差 %.4f dB"
+                             % (fs, drift))
+        other_rates[fs] = rate_deviation_stats(freqs, mags, fs, parsed[fs])
 
     os.makedirs(dst_dir, exist_ok=True)
     tmp = dst + ".tmp"
@@ -486,6 +526,11 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
         "roundtrip": check,
         "name_hint": name_hint,
     }
+    for fs, stats in other_rates.items():
+        tag = "%dk" % (fs // 1000)
+        row["rms_%s_db" % tag] = stats["rms_db"]
+        row["data_rms_%s_db" % tag] = stats["data_rms_db"]
+        row["data_max_%s_db" % tag] = stats["data_max_db"]
     report_rows.append(row)
     return row
 
