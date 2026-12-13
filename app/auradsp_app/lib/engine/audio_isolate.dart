@@ -3664,6 +3664,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitAttempts = 0;
   var outReinitNextAt = 0;
   var pumpRounds = 0;
+  // WIN-21 后续：VAIO 捕获端点跟随引擎速率/声道。现有设置（采样率、
+  // channels.count/mode、输入/输出模式）变化后由泵每 500ms 检测一次，
+  // 不新增 UI 控件；COM 调用放到独立 isolate，避免卡音频泵。
+  var lastVaioSyncRate = 0;
+  var lastVaioSyncCh = 0;
+  var lastVaioSyncCheckMs = 0;
   var procRounds = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
@@ -3765,6 +3771,42 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       }
       await Future<void>.delayed(Duration(milliseconds: pumpDelayMs));
       pumpRounds++;
+      // 捕获端点格式跟随：引擎速率/声道变化才触发，500ms 节流。
+      {
+        final nowSync = DateTime.now().millisecondsSinceEpoch;
+        if (nowSync - lastVaioSyncCheckMs >= 500) {
+          lastVaioSyncCheckMs = nowSync;
+          final l = lib;
+          final h = handle;
+          if (l != null && h != null) {
+            final outRate = audioOut?.sampleRate ?? 0;
+            final rate = outRate > 0
+                ? outRate
+                : (engineRateHz > 0 ? engineRateHz.round() : 0);
+            var userCh = 2;
+            var userMode = 0;
+            try {
+              userCh = AuraDspLib.getInt(l, h, 'channels.count');
+              userMode = AuraDspLib.getInt(l, h, 'channels.mode');
+            } catch (_) {}
+            // channels.mode 0 = matrix（按 count），非 0 = stereo 等下混到 2ch。
+            final syncCh = (userMode == 0 && userCh > 2) ? 8 : 2;
+            if (rate > 0 &&
+                (rate != lastVaioSyncRate || syncCh != lastVaioSyncCh)) {
+              lastVaioSyncRate = rate;
+              lastVaioSyncCh = syncCh;
+              dbgLog('vaio sync start: rate=$rate ch=$syncCh');
+              try {
+                final rc = AuraVaioBridge.syncFormatsDirect(rate, syncCh);
+                dbgLog('vaio sync done: rate=$rate ch=$syncCh rc=$rc');
+              } catch (e, st) {
+                dbgLog('vaio sync error: $e');
+                swallow(e, st);
+              }
+            }
+          }
+        }
+      }
       // 桥模式：WASAPI 泵暂停（设备已 stop），可视化与状态走当前后端。
       // P1：三桥共用一段（互斥保证只有一个 active）；P4：gated 时降载。
       // VAIO 启动失败自愈重试（第四十七轮 S4）：失败时桥不在

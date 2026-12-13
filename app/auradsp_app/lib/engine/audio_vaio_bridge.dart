@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io' show Platform;
 
+import 'package:ffi/ffi.dart';
+
 import '../platform/platform_profile.dart';
 import 'bridge_manager.dart';
 import 'bridge_plugin_ffi.dart';
@@ -50,6 +52,42 @@ class AuraVaioBridge implements AudioBridgeCommon {
     throw StateError(
         '${candidates.isEmpty ? 'auravaio_bridge' : candidates.first} not found '
         '(tried: ${candidates.join(", ")}) — $lastErr');
+  }
+
+  /// 把 AuraVAIO 捕获端点 DeviceFormat 对齐到 App 当前引擎速率/声道。
+  /// 0 = 成功/无捕获端点，-1 = 找不到端点，-2 = 设置失败；失败不抛。
+  int syncFormats(int rate, int channels) {
+    final fn = dylib.lookupFunction<
+        Int32 Function(Int32, Int32, Pointer<Uint8>, Int32),
+        int Function(int, int, Pointer<Uint8>, int)>('vaio_sync_formats');
+    const cap = 256;
+    final buf = malloc<Uint8>(cap);
+    try {
+      return fn(rate, channels, buf, cap);
+    } finally {
+      malloc.free(buf);
+    }
+  }
+
+  /// 直接加载桥 DLL 调 `vaio_sync_formats`（不经过 ABI 校验/桥核心），
+  /// 供音频泵的独立 isolate 使用；失败返回 -98/-99，不抛。
+  static int syncFormatsDirect(int rate, int channels) {
+    for (final path in PlatformProfile.bridgeLibraryCandidates('vaio')) {
+      try {
+        final lib = DynamicLibrary.open(path);
+        final fn = lib.lookupFunction<
+            Int32 Function(Int32, Int32, Pointer<Uint8>, Int32),
+            int Function(int, int, Pointer<Uint8>, int)>('vaio_sync_formats');
+        const cap = 256;
+        final buf = malloc<Uint8>(cap);
+        try {
+          return fn(rate, channels, buf, cap);
+        } finally {
+          malloc.free(buf);
+        }
+      } catch (_) {}
+    }
+    return -98;
   }
 
   /// 检测驱动存在性并获取物理端点列表。

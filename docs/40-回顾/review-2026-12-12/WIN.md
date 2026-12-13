@@ -177,7 +177,7 @@
 - 建议：文档明示约束并在捕获交集或桥侧提示；或格式不一致时喂静音而非垃圾字节。
 - 需裁定：是
 - 修复（2026-12-13）：捕获 pin 只发布 48k/2ch 位深族（PCM16/24/32/float32，`AuraVaoTables.h`）；`DataRangeIntersection` 锁速率/声道并校验位深（`AuraCaptureFormatAllowed`）；`Init`/`SetFormat` 经 `AuraControlDevice_SetCaptureFormat` 再校验（fail-closed）；读端新增 `common/AuraCaptureConvert.h`（采样率线性插值 + 声道映射 + PCM16/24/24-in-32/float32 编解码），积压超 100 ms 时把游标贴到 20 ms。
-- 验证（2026-12-13）：`smoke_vaio_formats` / `smoke_vaio_capture_lock` / `smoke_round7_vaio_fmt` 绿；本机 48k/44.1k/96k 渲染 → 48k 捕获均为 **1000.000 Hz**，40 s 无掉点、无 33.7 s 跳变；捕获设备格式落在 48k/2ch/16 PCM（Windows capture 端点策略），`GetMixFormat` 为 48k/float32。计划书：`docs/20-执行/VAIO捕获格式锁与麦克风音质修复-实施计划-2026-12-13.md`。
+- 验证（2026-12-13）：`smoke_vaio_formats` / `smoke_vaio_capture_lock` / `smoke_round7_vaio_fmt` 绿；本机 48k/44.1k/96k 渲染 → 48k 捕获均为 **1000.000 Hz**，40 s 无掉点、无 33.7 s 跳变；捕获设备格式落在 48k/2ch/16 PCM（Windows capture 端点策略），`GetMixFormat` 为 48k/float32；后续扩到 2/8ch、44.1/48/96k，并由 App 在采样率/声道数/声道模式/输入输出模式变化时经 `vaio_sync_formats` 自动同步（8ch 实测 1000.000 Hz）。计划书：`docs/20-执行/VAIO捕获格式锁与麦克风音质修复-实施计划-2026-12-13.md`。
 
 ### WIN-22 [中] VAIO SetFormat/SetState/FreeAudioBuffer 与 GetPosition 共享成员无锁（存疑）
 - 位置：windows-drivers/01_vaio_driver/src/MiniportWaveRTStream.cpp:211-227,281,301,511,540

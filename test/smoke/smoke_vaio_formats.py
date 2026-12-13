@@ -306,16 +306,21 @@ def main():
     ok = True
 
     tables = read(os.path.join(DRV, 'AuraVaoTables.h'))
-    ok &= check(tables.count('sizeof(KSDATARANGE_AUDIO),') == 20,
-                '引脚表：streaming 范围共 20 条（渲染 16 条 + 捕获 48k/2ch 4 条）')
+    ok &= check(tables.count('sizeof(KSDATARANGE_AUDIO),') == 17 and
+                tables.count('AURA_CAPTURE_RANGE(') == 25,  # 1 macro + 24 entries
+                '引脚表：渲染 16 条 + 捕获 24 条（3 速率 x 2/8ch x 4 位深）')
     # WIN-21：捕获 pin 只发布 48000/2ch/float32 一条固定范围；渲染的
     # 16 条宽范围表仍由上面的精确序列断言守住。
     cap_at = tables.find('KSDATARANGE_AUDIO AuraWaveCaptureDataRangesStream[]')
     cap_ptrs = tables.find('AuraWaveCaptureDataRangePointersStream[]')
     cap_tbl = tables[cap_at:cap_ptrs] if cap_at >= 0 and cap_ptrs > cap_at else ''
-    ok &= check(cap_tbl.count('sizeof(KSDATARANGE_AUDIO),') == 4 and
-                cap_tbl.count('AURA_DEFAULT_SAMPLE_RATE') == 8,
-                '捕获表：4 条范围、每条采样率上下限同为 AURA_DEFAULT_SAMPLE_RATE')
+    ok &= check(cap_tbl.count('AURA_CAPTURE_RANGE(') == 24 and
+                cap_tbl.count('48000') == 8 and
+                cap_tbl.count('44100') == 8 and
+                cap_tbl.count('96000') == 8 and
+                cap_tbl.count('AURA_CAPTURE_RANGE(2,') == 12 and
+                cap_tbl.count('AURA_CAPTURE_RANGE(8,') == 12,
+                '捕获表：24 条（48k/44.1k/96k x 2/8ch x PCM16/24/32/float）')
     ok &= check(tables.count(
                 'SIZEOF_ARRAY(AuraWaveCaptureDataRangePointersStream)') == 1,
                 '捕获 pin：DataRange 指针表指向 48k/2ch 范围族')

@@ -1096,8 +1096,8 @@ AuraControlDevice_SetCaptureFormat(
         const ULONG valid = (ValidBitsPerSample == 0) ? BitsPerSample
                                                       : ValidBitsPerSample;
         BOOLEAN supported = FALSE;
-        if (SampleRate == AURA_DEFAULT_SAMPLE_RATE &&
-            Channels == AURA_DEFAULT_CHANNELS)
+        if (AURA_CAPTURE_RATE_ALLOWED(SampleRate) &&
+            AURA_CAPTURE_CHANNELS_ALLOWED(Channels))
         {
             if (FormatKind == AURA_VAIO_FMT_FLOAT)
             {

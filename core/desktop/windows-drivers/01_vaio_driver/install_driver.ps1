@@ -270,7 +270,7 @@ function Invoke-Cleanup {
 # 捕获端点格式校正（WIN-21，2026-12-13）
 #=============================================================================
 #
-# 捕获 pin 只发布 48000/2ch（PCM16/24/32 或 float32，AuraVaoTables.h 的
+# 捕获 pin 只发布 44.1/48/96k、2/8ch（PCM16/24/32 或 float32，AuraVaoTables.h 的
 # AuraWaveCaptureDataRangesStream）。Windows 把端点「设备格式」持久化在
 # 注册表里；旧驱动时代协商出的 44.1k 在换驱动后仍会保留，导致捕获端点
 # 建不出流。安装末尾用与声音设置「高级」页相同的 IPolicyConfig::
@@ -427,21 +427,43 @@ public static class AuraCaptureFormat
 
     public static bool IsCanonical(string s)
     {
-        if (s == null || !s.StartsWith("rate=48000 ch=2 ")) return false;
-        if (s == "rate=48000 ch=2 container=32 valid=32 type=float") return true;
-        if (s == "rate=48000 ch=2 container=16 valid=16 type=pcm") return true;
-        if (s == "rate=48000 ch=2 container=24 valid=24 type=pcm") return true;
-        if (!s.StartsWith("rate=48000 ch=2 container=32 ") || !s.EndsWith(" type=pcm")) return false;
-        int p = s.IndexOf("valid=");
+        if (s == null) return false;
+        int rate = 0, ch = 0, p;
+        p = s.IndexOf("rate=");
         if (p < 0) return false;
-        p += 6;
-        int v = 0;
+        p += 5;
         while (p < s.Length && s[p] >= '0' && s[p] <= '9')
         {
-            v = v * 10 + (s[p] - '0');
+            rate = rate * 10 + (s[p] - '0');
             p++;
         }
-        return v >= 8 && v <= 32;
+        p = s.IndexOf(" ch=");
+        if (p < 0) return false;
+        p += 4;
+        while (p < s.Length && s[p] >= '0' && s[p] <= '9')
+        {
+            ch = ch * 10 + (s[p] - '0');
+            p++;
+        }
+        if (!(rate == 44100 || rate == 48000 || rate == 96000)) return false;
+        if (!(ch == 2 || ch == 8)) return false;
+        if (s.Contains(" container=32 valid=32 type=float")) return true;
+        if (s.Contains(" container=16 valid=16 type=pcm")) return true;
+        if (s.Contains(" container=24 valid=24 type=pcm")) return true;
+        if (s.Contains(" container=32 ") && s.EndsWith(" type=pcm"))
+        {
+            int v = 0;
+            p = s.IndexOf("valid=");
+            if (p < 0) return false;
+            p += 6;
+            while (p < s.Length && s[p] >= '0' && s[p] <= '9')
+            {
+                v = v * 10 + (s[p] - '0');
+                p++;
+            }
+            return v >= 8 && v <= 32;
+        }
+        return false;
     }
 }
 '@
@@ -598,7 +620,7 @@ function Show-Status {
     }
 
     Write-Host ''
-    Write-Host '[7] 捕获端点设备格式（WIN-21：应为 48000/2ch，float32 或受支持 PCM）'
+    Write-Host '[7] 捕获端点设备格式（WIN-21：44.1/48/96k、2/8ch，float32 或受支持 PCM）'
     try {
         $capFmt = Get-AuraCaptureFormatSummary
         Write-Host ("  {0}" -f $capFmt)
@@ -707,7 +729,7 @@ function Invoke-Install {
     Write-Host  '  2) 幂等清理       : 移除全部 AuraVAIO 节点 + 全部同名 oem 包'
     Write-Host "  3) 驱动入 DriverStore: pnputil /add-driver `"$InfPath`" /install"
     Write-Host "  4) 创建设备节点 + 收敛到单节点: devcon install `"$InfPath`" $HwId"
-    Write-Host  '  5) 校正捕获端点格式   : IPolicyConfig 48000/2ch（优先 float32）+ 回读'
+    Write-Host  '  5) 校正捕获端点格式   : IPolicyConfig 48k/2ch（优先 float32）+ 回读'
     Write-Host ''
 
     # 预演模式不签名（签名会改写 .cat），也不要求 signtool / testsigning。

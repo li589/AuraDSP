@@ -362,6 +362,7 @@ target_link_libraries(auravm_bridge PRIVATE version)
 # 通过共享内存零拷贝连接 AuraVaioDriver 内核驱动，实时拉取音频进入 auradsp_engine，并输出到 WASAPI 物理设备。
 add_library(auravaio_bridge SHARED
     "${VAIOBRIDGE}/VaioBridge.cpp"
+    "${VAIOBRIDGE}/VaioFormatSync.cpp"
     "${VAIOBRIDGE}/VaioBridge.def"
 )
 target_include_directories(auravaio_bridge PRIVATE

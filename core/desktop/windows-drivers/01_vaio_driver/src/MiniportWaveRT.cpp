@@ -341,8 +341,8 @@ CMiniportWaveRT::DataRangeIntersection(
     //
     if (PinId == KSPIN_WAVE_CAPTURE_SINK && isConcrete)
     {
-        if (reqSampleRate != AURA_DEFAULT_SAMPLE_RATE ||
-            reqChannels   != AURA_DEFAULT_CHANNELS ||
+        if (!AURA_CAPTURE_RATE_ALLOWED(reqSampleRate) ||
+            !AURA_CAPTURE_CHANNELS_ALLOWED(reqChannels) ||
             !AuraCaptureFormatAllowed(clientSubFormat, reqBits, reqValidBits))
         {
             RETURN_STATUS(STATUS_NO_MATCH);

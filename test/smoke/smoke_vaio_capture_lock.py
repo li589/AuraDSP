@@ -499,15 +499,16 @@ def main():
     j = tables.find('AuraWaveCaptureDataRangePointersStream[]')
     cap = tables[i:j] if i >= 0 and j > i else ''
     ok &= check(i >= 0 and j > i, '捕获范围表存在')
-    ok &= check(cap.count('sizeof(KSDATARANGE_AUDIO),') == 4,
-                '捕获范围表恰好四条（PCM16/PCM24/PCM32/float32）')
-    ok &= check(cap.count('AURA_DEFAULT_CHANNELS') == 4 and
-                cap.count('AURA_DEFAULT_SAMPLE_RATE') == 8 and
-                'KSDATAFORMAT_SUBTYPE_PCM' in cap and
-                'KSDATAFORMAT_SUBTYPE_IEEE_FLOAT' in cap,
-                '捕获范围表用 AURA_DEFAULT_* 生成（全部 2ch、采样率上下限 48k，含 PCM 与 float）')
-    ok &= check('44100' not in cap and '192000' not in cap,
-                '捕获范围表不再含 44.1k/192k 宽范围残留')
+    ok &= check(cap.count('AURA_CAPTURE_RANGE(') == 24,
+                '捕获范围表 24 条（3 速率 x 2/8ch x 4 位深）')
+    ok &= check(cap.count('AURA_CAPTURE_RANGE(2,') == 12 and
+                cap.count('AURA_CAPTURE_RANGE(8,') == 12 and
+                cap.count('48000') == 8 and cap.count('44100') == 8 and
+                cap.count('96000') == 8 and
+                'PCM' in cap and 'IEEE_FLOAT' in cap,
+                '捕获范围表覆盖 44.1/48/96k、2/8ch、PCM/float')
+    ok &= check('192000' not in cap,
+                '捕获范围表不再含 192k 宽范围残留')
     ok &= check(tables.count(
                 'SIZEOF_ARRAY(AuraWaveCaptureDataRangePointersStream)') == 1,
                 '捕获 pin 的 DataRange 指针表指向唯一范围')
@@ -517,12 +518,10 @@ def main():
     gate = inter[gate_at:gate_at + 1400] if gate_at >= 0 else ''
     ok &= check(gate_at >= 0,
                 '交集：捕获 pin 区分具体格式提案与范围探询')
-    ok &= check(re.search(r'reqSampleRate\s*!=\s*AURA_DEFAULT_SAMPLE_RATE',
-                          gate) is not None and
-                re.search(r'reqChannels\s*!=\s*AURA_DEFAULT_CHANNELS',
-                          gate) is not None and
+    ok &= check('AURA_CAPTURE_RATE_ALLOWED(reqSampleRate)' in gate and
+                'AURA_CAPTURE_CHANNELS_ALLOWED(reqChannels)' in gate and
                 'AuraCaptureFormatAllowed(clientSubFormat, reqBits, reqValidBits)' in gate,
-                '交集：捕获具体提案校验 48k/2ch + 受支持位深')
+                '交集：捕获具体提案校验速率/声道白名单 + 受支持位深')
     ok &= check('STATUS_NO_MATCH' in gate,
                 '交集：不一致提案返回 STATUS_NO_MATCH（不改写提案）')
     ok &= check(re.search(r'reqSampleRate\s*=', gate) is None and
@@ -556,13 +555,18 @@ def main():
                 '读端：换算产出不足时尾部补零（不越界、不跳读）')
     ok &= check(ctrl.count('ReadCaptureFromRing(') >= 3,
                 '读端：原始环与处理后环共用同一换算实现')
-    ok &= check('SampleRate == AURA_DEFAULT_SAMPLE_RATE' in ctrl and
-                'Channels == AURA_DEFAULT_CHANNELS' in ctrl and
+    ok &= check('AURA_CAPTURE_RATE_ALLOWED(SampleRate)' in ctrl and
+                'AURA_CAPTURE_CHANNELS_ALLOWED(Channels)' in ctrl and
                 'FormatKind == AURA_VAIO_FMT_FLOAT' in ctrl and
                 'FormatKind == AURA_VAIO_FMT_PCM' in ctrl and
                 'valid >= 8 && valid <= 32' in ctrl and
                 'return STATUS_INVALID_PARAMETER' in ctrl,
-                'SetCaptureFormat：非 48k/2ch 或不受支持位深一律拒绝')
+                'SetCaptureFormat：速率/声道不在发布集或位深不支持一律拒绝')
+    vaio = read(os.path.join(DRV, 'AuraVaio.h'))
+    ok &= check('AURA_CAPTURE_RATE_ALLOWED' in vaio and
+                'AURA_CAPTURE_CHANNELS_ALLOWED' in vaio and
+                '44100' in vaio and '96000' in vaio,
+                'AuraVaio.h：速率/声道白名单与捕获表同源')
 
     ctrlh = read(os.path.join(DRV, 'ControlDevice.h'))
     ok &= check('AuraControlDevice_SetCaptureFormat(' in ctrlh and

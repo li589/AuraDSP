@@ -31,6 +31,11 @@ extern "C" {
 // 当前 2）。加载桥后与引擎 auradsp_abi() 比对；不一致时调用方不得解析 viz 帧。
 VAB_API unsigned vaio_abi(void);
 
+// 把捕获端点 DeviceFormat 对齐到 App 当前引擎速率/声道（2/8ch）。
+// 返回 0：成功或没有捕获端点；-1：找不到捕获端点；-2：设置失败。
+// out 写入实际格式（UTF-8），cap 为缓冲区字节数。
+VAB_API int vaio_sync_formats(int rate, int channels, char* out, int cap);
+
 // ---- 插件槽（单引擎）----
 // 与 auradsp_plugin_slot_* 同语义（1=成功/0=失败）；桥未运行或无引擎时 0。
 VAB_API int vaio_plugin_slot_load(int slot, const char* path,
