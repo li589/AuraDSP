@@ -705,6 +705,8 @@
 
 **【2026-12-13 已修复】** 状态层新增两个原子组合 setter：`setAsioChainEnabled`（输入/输出两枚使能一次落地，一次 applyPipelineChain + 一次落盘 + 一次通知）与`setManualChannelsCount`（手动档位 + 数值一次落地，不再按存量旧手动值重派）；ASIO 总闸与声道卡改单次调用，总闸挂录制 key `settings.asioChain`。验证：新增 `atomic_composite_setters_test.dart` 6 例（修前红：声道卡点 7.1 时引擎实收 `[2, 8]`），4 个变异全红；相关既有用例 81 例全绿，analyze 0。修于 `798251f5`。
 
+**【2026-12-13 CI 补记】** 推送后 J6（Linux）上该文件「自动档派发过统一生效值后切手动」一例必现失败（三次重试一致）：用例把 Windows 的声道能力回落（端点未选/未扫到 → 8）当成了通用前提，而 Linux 只有显式选定的实体 sink 提供能力、跟随默认为 null，自动档不派发统一生效值。已在该用例里显式设定 `linuxOutputSink` / `linuxSinkChannels`，并加纯函数断言 `linuxOutputCapabilityCh(...) == 8`（与平台无关，Windows 上即可算出 Linux 分支的结果）；被测断言未动。验证：本机把产品代码的 Linux 分支强制打开后，旧用例复现同一失败（`134:7`），修后 6/6；顺序双 setter 变异仍判红；analyze 0。Linux 真机结果以推送后的 J6 为准。
+
 - 位置：app/auradsp_app/lib/features/settings/panels/hardware_io_asio.dart:47-50；settings_audio_tab.dart:356-364
 - 类别：并发与RT
 - 证据：ASIO 总闸依次 `setPipelineInputEnabled(v)`、`setPipelineOutputEnabled(v)`，每个 setter 都立即 `applyPipelineChain()`+落盘+通知——开闸时先以「输入开/输出关」的中间组合拆建一次链，再以全开组合再建一次。声道卡同型：`setChannelsCountMode(1)` 先按存量旧手动值重派工作宽，随后 `setChannelsCount(v)` 再派新值，中间宽度被真实下发。

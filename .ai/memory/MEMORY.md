@@ -673,3 +673,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   指令语义饱和——同一输入两平台结果不同。量化前先按下游有效范围钳位。
   残留清单原先把它写成「实现定义的整数转换…非内存安全问题」，低估了：
   Windows 上 STFT 往返输出会直接塌成 0（旧 DLL 实测）。
+- **测试里的临时文件用专属子目录，不用时间戳拼名**：`DateTime.now().microsecondsSinceEpoch` 在 CI 虚拟机上会重号（时钟刻度粗），同一用例连写两份就互相覆盖——`preset_files_test` 在 J6b 两次偶发「4.5 应被拒却导入成功」，实为拿到了后写的 4.0 那份。一律 `Directory.systemTemp.createTempSync(...)`，唯一性交给操作系统。
+- **新增 Dart 用例要按 J6（Linux）想一遍前置条件**：本机全绿不等于 J6 绿。前置落在设备事实 / 平台分支上的（声道能力、端点、驱动、sink），要么在用例里把两平台的输入都补齐，要么显式 `skip` 并写原因。声道能力两平台来源不同：Windows 的 vaio 链端点未知回落 8；Linux 只有**显式选定**的实体 sink 提供能力，跟随默认恒 null。
+- **本机复现只在 Linux 才走到的分支**：把产品代码里的 `PlatformProfile.isLinux` 判断临时改成 `true` 跑一遍，跑完还原；配套的纯函数（如 `linuxOutputCapabilityCh`）与平台无关，可直接在用例里断言。全量门禁运行期间要单跑文件，用隔离 worktree（`git worktree add --detach .tmp/<新名> HEAD` 后 `git diff HEAD` 套上去），同目录并发会抢 `build/unit_test_assets`。
+- **D4-b 冒烟钉的是精确清单**：改过 catch 出口必跑 `smoke_d4b_swallow.py` 并同步清单（C 类数、限流出口数、tag 集合）。`87ed4b7f` 之后的口径：C 类 3、限流出口 14、tag 多一个 `vaio-sync`（泵循环里的捕获端点格式跟随）。泵循环内的 catch 即使已经 `swallow(` 留痕也算违规（R2），必须 `swallowThrottled(`。
