@@ -8,7 +8,8 @@
      参数；sourceparam/sourcepause/sourceseek 三命令在册；
      桥波形渲染注入（renderBridgeWave/injectBridgeWave）与
      桥文件缓存（bridgeFileData）在册；本地泵暂停门
-     （filePaused 填静音）在册。
+     （filePaused 填静音）在册；桥 test_start 的返回值必须被
+     接住（失败上报 reportBridgeTestStart，不得静默发 playing）。
   3. 状态层：setSource 跨源保留 sourcePath（不再对非 file
      清空）；波形/传输方法齐全（setWaveShape/setWaveFreq/
      setWaveSweep/toggleWave/toggleFilePlay/seekSource）；
@@ -78,6 +79,33 @@ def main():
         check(f"isolate {sym}", sym in isolate)
     check("tone 参数下发（状态层）",
           "'wave': waveShape" in core and "'sweep': waveSweep" in core)
+
+    # 2b. testStart 返回值必须被接住（2026-12-14）：三处调用此前丢弃返回值，
+    #     -1…-5 全静默，失败后仍发 playing: true（界面显示在播、实际无声）。
+    def discarded_test_start(text):
+        """行首即接收者的 testStart 调用 = 返回值被当语句丢弃。"""
+        return re.findall(r"(?m)^\s*(?:srcBridge|b)\.testStart\(", text)
+
+    check("testStart 返回值无丢弃（三处调用点全部接住）",
+          not discarded_test_start(isolate))
+    check("失败上报 helper 在册且发出 error 事件",
+          "bool reportBridgeTestStart(String what, int? rc)" in isolate
+          and "'测试音启动失败（$what，桥返回 $rc）'" in isolate)
+    for needle in (
+        "if (reportBridgeTestStart('文件', rc)) break;",
+        "if (reportBridgeTestStart('波形', injectBridgeWave())) break;",
+        "if (reportBridgeTestStart('测试音', srcBridge.testStart(tk))) {",
+        "() => reportBridgeTestStart('波形', injectBridgeWave()),",
+    ):
+        check("接线 " + needle[:56].replace("\n", " "), needle in isolate)
+    check("暂停恢复/定位两处重注入都经上报",
+          isolate.count(
+              "reportBridgeTestStart(\n                  '文件',\n"
+              "                  injectBridgeFileAt(bridgeFileBaseFrame),\n") == 2)
+    # 反向自检：裸 testStart 语句可判红（扫描器非恒真）。
+    check("反向自检（裸 testStart 语句可判红）",
+          bool(discarded_test_start("  srcBridge.testStart(tk);")) and
+          bool(discarded_test_start("      b.testStart(3, pcm: p);")))
 
     # 3. 状态层
     check("setSource 不再清空路径",
