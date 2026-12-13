@@ -33,6 +33,9 @@ const int _asioParamsVersion = 2;
 const int _asioParamsBytes = 8192;
 const int _asioParamsPayloadOffset = 64;
 const int _asioParamsPayloadCap = _asioParamsBytes - _asioParamsPayloadOffset - 1;
+
+/// 载荷上限（字节）。公开只为宿主侧单测测量长度（APP1-64）。
+int get asioParamsPayloadCap => _asioParamsPayloadCap;
 const int _asioTelemetryMagic = 0x54444141; // 'AADT'
 const int _asioTelemetryBytes = 4096;
 // 参数块读者是同用户的 DAW 进程：IU（交互用户）口径——App 与
