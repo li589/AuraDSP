@@ -653,6 +653,12 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   目检**再提交 PNG。CI 默认不比对（`CI=true` 即跳过，`AURA_GOLDEN_ENFORCE=1`
   强制），基线以开发机 + Flutter 3.47.9 为准，升级后须重生成。细则见
   `.ai/rules/ui_design_spec.md` §7 与窄屏立项 §9.3 补记。
+- **龙卷风黄金图**：`tornado_style_regression_test.dart` 的 `tornado_fixed_time` 是
+  固定时刻（0.75s 起 30fps 走 91 帧）的 480×320 精确像素比对，2026-12-13 再生恢复
+  （此前因 APP2-102 色相取模后基线过期被单用例 skip）。动过 `style_tornado.dart`
+  的渲染路径后必跑。再生前先看新旧差异图并确认变化可解释——这次是用「亮度图
+  相关 0.995、背景逐像素不变、色带沿高度绕环 0.36 → 0.74 圈」证明是配色变化
+  而非渲染损坏；只看「测试绿了」不算目检。
 - **PE 纪律门禁覆盖三个二进制**：`smoke_apo_engine_binary.py` 审 engine、
   AuraApo.dll 与 control——x64、导出齐全、无动态 CRT、导入表走白名单 ∪
   `api-ms-win-*` / `ext-ms-*`、Load Config + GuardFlags 0x100 + CF 数 >0。
