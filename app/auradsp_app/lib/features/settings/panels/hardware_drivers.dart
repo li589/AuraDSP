@@ -267,11 +267,14 @@ class _EngineEffectiveBlockState extends State<_EngineEffectiveBlock> {
     );
   }
 
-  /// 当前模式主引擎是否有回读（标题行指示灯口径）：sysapo 看
-  /// APO 引擎在座，其余优先桥、次本机。
+  /// 当前模式主引擎是否有回读（标题行指示灯口径）：处理位置在 APO
+  /// （ModeCaps，I.4——不写模式字符串）时看 APO 引擎在座，其余优先桥、
+  /// 次本机。
   bool get _primaryHasReadback {
     final m = widget.model;
-    if (m.audioMode == 'sysapo') return m.apoEngineActive;
+    if (m.modeCaps.pluginProcessing == PluginProcessing.apo) {
+      return m.apoEngineActive;
+    }
     return m.bridgeEffValues != null || m.localEffValues != null;
   }
 
