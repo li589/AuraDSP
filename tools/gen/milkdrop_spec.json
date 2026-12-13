@@ -1,0 +1,2323 @@
+{
+ "presets": [
+  {
+   "name": "aurora_curtain",
+   "shape": "curtain",
+   "old_category": "06_aurora",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.2,
+     1.0,
+     0.62
+    ],
+    [
+     0.35,
+     0.45,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "hypnos",
+   "shape": "curtain",
+   "old_category": "11_dream",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.55,
+     0.45,
+     1.0
+    ],
+    [
+     0.95,
+     0.35,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "polar_dawn",
+   "shape": "curtain",
+   "old_category": "06_aurora",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.25,
+     0.85,
+     1.0
+    ],
+    [
+     0.55,
+     1.0,
+     0.45
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "quasar_jet",
+   "shape": "curtain",
+   "old_category": "01_cosmic",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.25,
+     0.85,
+     1.0
+    ],
+    [
+     0.55,
+     1.0,
+     0.45
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "silk_waves",
+   "shape": "curtain",
+   "old_category": "05_fluid",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.2,
+     1.0,
+     0.62
+    ],
+    [
+     0.35,
+     0.45,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "solar_wind",
+   "shape": "curtain",
+   "old_category": "06_aurora",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.55,
+     0.45,
+     1.0
+    ],
+    [
+     0.95,
+     0.35,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "velvet_haze",
+   "shape": "curtain",
+   "old_category": "11_dream",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.72,
+     0.78,
+     0.92
+    ],
+    [
+     0.3,
+     0.48,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 5.2,
+   "amp": 0.1,
+   "width": 0.05
+  },
+  {
+   "name": "deep_currents",
+   "shape": "flow",
+   "old_category": "05_fluid",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.95,
+     0.32,
+     0.58
+    ],
+    [
+     0.55,
+     0.92,
+     1.0
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "graphite",
+   "shape": "flow",
+   "old_category": "12_mono",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.16,
+     0.18,
+     0.24
+    ],
+    [
+     0.72,
+     0.76,
+     0.84
+    ],
+    [
+     0.95,
+     0.95,
+     0.98
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "ink_current",
+   "shape": "flow",
+   "old_category": "05_fluid",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ],
+    [
+     0.85,
+     0.72,
+     1.0
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "liquid_dream",
+   "shape": "flow",
+   "old_category": "11_dream",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ],
+    [
+     0.85,
+     0.72,
+     1.0
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "moonlight_tide",
+   "shape": "flow",
+   "old_category": "06_aurora",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ],
+    [
+     0.85,
+     0.72,
+     1.0
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "smoke_ribbon",
+   "shape": "flow",
+   "old_category": "05_fluid",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.06,
+     0.38,
+     0.32
+    ],
+    [
+     0.95,
+     0.62,
+     0.24
+    ],
+    [
+     0.62,
+     1.0,
+     0.82
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "stellar_tide",
+   "shape": "flow",
+   "old_category": "01_cosmic",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.95,
+     0.32,
+     0.58
+    ],
+    [
+     0.55,
+     0.92,
+     1.0
+    ]
+   ],
+   "reactivity": 0.18,
+   "scale": 2.4,
+   "freqx": 2.1,
+   "freqy": 1.7,
+   "warp": 0.28,
+   "twist": 0.9,
+   "bands": 1.0
+  },
+  {
+   "name": "fractal_lace",
+   "shape": "fractal",
+   "old_category": "07_fractal",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.15,
+   "cx": -0.72,
+   "cy": 0.27,
+   "iters": 14
+  },
+  {
+   "name": "julia_echo",
+   "shape": "fractal",
+   "old_category": "07_fractal",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.15,
+   "cx": -0.72,
+   "cy": 0.27,
+   "iters": 14
+  },
+  {
+   "name": "recursive_bloom",
+   "shape": "fractal",
+   "old_category": "07_fractal",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.15,
+   "cx": -0.72,
+   "cy": 0.27,
+   "iters": 14
+  },
+  {
+   "name": "asteroid_belt",
+   "shape": "grid",
+   "old_category": "01_cosmic",
+   "speed": 0.355,
+   "colors": [
+    [
+     1.0,
+     0.55,
+     0.25
+    ],
+    [
+     0.95,
+     0.25,
+     0.55
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "crystal_lattice",
+   "shape": "grid",
+   "old_category": "04_geometry",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.18,
+     0.85,
+     0.95
+    ],
+    [
+     0.95,
+     0.28,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "floating_city",
+   "shape": "grid",
+   "old_category": "11_dream",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.95,
+     0.72,
+     0.35
+    ],
+    [
+     0.45,
+     0.55,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "infinite_corridor",
+   "shape": "grid",
+   "old_category": "07_fractal",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.35,
+     0.85,
+     1.0
+    ],
+    [
+     0.95,
+     0.45,
+     0.75
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "kaleidoscope",
+   "shape": "grid",
+   "old_category": "04_geometry",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.35,
+     0.95,
+     0.85
+    ],
+    [
+     0.95,
+     0.35,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "kick_rings",
+   "shape": "grid",
+   "old_category": "02_beat",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.35,
+     0.95,
+     0.85
+    ],
+    [
+     0.95,
+     0.35,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "midnight_signs",
+   "shape": "grid",
+   "old_category": "03_neon",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.72,
+     0.52,
+     1.0
+    ],
+    [
+     0.95,
+     0.78,
+     0.35
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "neon_grid",
+   "shape": "grid",
+   "old_category": "03_neon",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.15,
+     0.95,
+     0.85
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "pixel_dance",
+   "shape": "grid",
+   "old_category": "10_retro",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.2,
+     0.85,
+     0.95
+    ],
+    [
+     0.95,
+     0.3,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "sacred_hex",
+   "shape": "grid",
+   "old_category": "04_geometry",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.65,
+     0.55,
+     1.0
+    ],
+    [
+     0.12,
+     0.55,
+     0.45
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.35,
+   "cols": 12,
+   "rows": 5
+  },
+  {
+   "name": "bio_pulsar",
+   "shape": "minimal",
+   "old_category": "02_beat",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "chrome_pulse",
+   "shape": "minimal",
+   "old_category": "03_neon",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "crt_dreams",
+   "shape": "minimal",
+   "old_category": "10_retro",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.25,
+     1.0,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "horizon",
+   "shape": "minimal",
+   "old_category": "08_minimal",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.95,
+     0.72,
+     0.42
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "hyperbolic_web",
+   "shape": "minimal",
+   "old_category": "07_fractal",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.3,
+     0.95,
+     0.85
+    ],
+    [
+     0.95,
+     0.35,
+     0.7
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "laser_lanes",
+   "shape": "minimal",
+   "old_category": "03_neon",
+   "speed": 0.45,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "liquid_chrome",
+   "shape": "minimal",
+   "old_category": "05_fluid",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "mandelbrot_dream",
+   "shape": "minimal",
+   "old_category": "07_fractal",
+   "speed": 0.355,
+   "colors": [
+    [
+     1.0,
+     0.72,
+     0.3
+    ],
+    [
+     1.0,
+     0.35,
+     0.28
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "melting_clock",
+   "shape": "minimal",
+   "old_category": "11_dream",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "negative_space",
+   "shape": "minimal",
+   "old_category": "08_minimal",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.78,
+     0.88,
+     0.96
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "oscilloscope_76",
+   "shape": "minimal",
+   "old_category": "10_retro",
+   "speed": 0.45,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "plasma_eddy",
+   "shape": "minimal",
+   "old_category": "05_fluid",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "soft_circle",
+   "shape": "minimal",
+   "old_category": "08_minimal",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.62,
+     0.95,
+     0.78
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "synthwave_sun",
+   "shape": "minimal",
+   "old_category": "03_neon",
+   "speed": 0.45,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "tessellation",
+   "shape": "minimal",
+   "old_category": "04_geometry",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.72,
+     0.52,
+     1.0
+    ],
+    [
+     0.35,
+     0.75,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "tidal_flow",
+   "shape": "minimal",
+   "old_category": "05_fluid",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "two_points",
+   "shape": "minimal",
+   "old_category": "08_minimal",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.78,
+     0.88,
+     0.96
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "vector_scope",
+   "shape": "minimal",
+   "old_category": "10_retro",
+   "speed": 0.45,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "voltage_arcs",
+   "shape": "minimal",
+   "old_category": "03_neon",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.45,
+     0.8,
+     1.0
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.2,
+   "freqx": 4.0
+  },
+  {
+   "name": "confetti_burst",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.369,
+   "colors": [
+    [
+     1.0,
+     0.72,
+     0.32
+    ],
+    [
+     1.0,
+     0.35,
+     0.18
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "cosmic_rays",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.45,
+     0.8,
+     1.0
+    ],
+    [
+     0.2,
+     0.35,
+     0.65
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "cosmic_warp",
+   "shape": "particles",
+   "old_category": "01_cosmic",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.45,
+     0.72,
+     1.0
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "ember_field",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.45,
+     0.95,
+     1.0
+    ],
+    [
+     0.55,
+     0.45,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "firefly_dance",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.72,
+     1.0,
+     0.55
+    ],
+    [
+     0.2,
+     0.85,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "ion_storm",
+   "shape": "particles",
+   "old_category": "06_aurora",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.72,
+     1.0,
+     0.55
+    ],
+    [
+     0.2,
+     0.85,
+     0.62
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "rain_of_light",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.62,
+     1.0,
+     0.78
+    ],
+    [
+     0.12,
+     0.38,
+     0.3
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "sand_storm",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.355,
+   "colors": [
+    [
+     1.0,
+     0.72,
+     0.42
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "snare_fracture",
+   "shape": "particles",
+   "old_category": "02_beat",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.2,
+     0.95,
+     0.85
+    ],
+    [
+     1.0,
+     0.3,
+     0.65
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "star_dust",
+   "shape": "particles",
+   "old_category": "09_particles",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.62,
+     1.0,
+     0.86
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "starfall",
+   "shape": "particles",
+   "old_category": "06_aurora",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.72,
+     0.52,
+     1.0
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "tempo_pulses",
+   "shape": "particles",
+   "old_category": "02_beat",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.45,
+     0.95,
+     1.0
+    ],
+    [
+     0.55,
+     0.45,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.32,
+   "scale": 18.0,
+   "spread": 0.6,
+   "dotsize": 0.09
+  },
+  {
+   "name": "chalk_dust",
+   "shape": "ring",
+   "old_category": "12_mono",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.86,
+     0.86,
+     0.86
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "electric_bloom",
+   "shape": "ring",
+   "old_category": "03_neon",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.95,
+     0.45,
+     0.75
+    ],
+    [
+     0.3,
+     0.85,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "lunar_eclipse",
+   "shape": "ring",
+   "old_category": "12_mono",
+   "speed": 0.383,
+   "colors": [
+    [
+     0.85,
+     0.88,
+     0.92
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "monochrome_line",
+   "shape": "ring",
+   "old_category": "08_minimal",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.86,
+     0.86,
+     0.86
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "nebula_ring",
+   "shape": "ring",
+   "old_category": "01_cosmic",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.3,
+     0.85,
+     1.0
+    ],
+    [
+     1.0,
+     0.55,
+     0.82
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "orbital_polygons",
+   "shape": "ring",
+   "old_category": "04_geometry",
+   "speed": 0.383,
+   "colors": [
+    [
+     1.0,
+     0.72,
+     0.32
+    ],
+    [
+     0.55,
+     0.95,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "phosphor_green",
+   "shape": "ring",
+   "old_category": "10_retro",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.72,
+     0.82,
+     0.92
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "pulsar_orbit",
+   "shape": "ring",
+   "old_category": "01_cosmic",
+   "speed": 0.376,
+   "colors": [
+    [
+     0.55,
+     0.82,
+     1.0
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "quiet_grid",
+   "shape": "ring",
+   "old_category": "08_minimal",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.85,
+     0.88,
+     0.92
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "radial_mandala",
+   "shape": "ring",
+   "old_category": "04_geometry",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.72,
+     0.52,
+     1.0
+    ],
+    [
+     0.55,
+     1.0,
+     0.78
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "shadow_play",
+   "shape": "ring",
+   "old_category": "12_mono",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.86,
+     0.86,
+     0.88
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "silver_halide",
+   "shape": "ring",
+   "old_category": "12_mono",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.82,
+     0.84,
+     0.88
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "spectrum_ladder",
+   "shape": "ring",
+   "old_category": "02_beat",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.95,
+     0.45,
+     0.75
+    ],
+    [
+     0.3,
+     0.85,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "steel_waves",
+   "shape": "ring",
+   "old_category": "12_mono",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.85,
+     0.88,
+     0.92
+    ],
+    [
+     0.55,
+     0.6,
+     0.68
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "surreal_garden",
+   "shape": "ring",
+   "old_category": "11_dream",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.84,
+     0.88,
+     0.94
+    ],
+    [
+     0.45,
+     0.55,
+     0.68
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "tape_delay",
+   "shape": "ring",
+   "old_category": "10_retro",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.8,
+     0.7,
+     0.6
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "twilight_veil",
+   "shape": "ring",
+   "old_category": "06_aurora",
+   "speed": 0.362,
+   "colors": [
+    [
+     0.82,
+     0.72,
+     1.0
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.3,
+   "radius": 0.32,
+   "dots": 24,
+   "dotsize": 0.02,
+   "inner": 0.55
+  },
+  {
+   "name": "andromeda_drift",
+   "shape": "ripple",
+   "old_category": "01_cosmic",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.75,
+     0.45,
+     1.0
+    ],
+    [
+     0.25,
+     0.85,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "bass_heartbeat",
+   "shape": "ripple",
+   "old_category": "02_beat",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.25,
+     0.85,
+     1.0
+    ],
+    [
+     0.95,
+     0.45,
+     0.8
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "dragon_spiral",
+   "shape": "ripple",
+   "old_category": "07_fractal",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.75,
+     0.45,
+     1.0
+    ],
+    [
+     0.25,
+     0.85,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "drop_vortex",
+   "shape": "ripple",
+   "old_category": "02_beat",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.35,
+     0.8,
+     1.0
+    ],
+    [
+     0.55,
+     0.3,
+     0.85
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "lucid_tunnel",
+   "shape": "ripple",
+   "old_category": "11_dream",
+   "speed": 0.39,
+   "colors": [
+    [
+     1.0,
+     0.55,
+     0.35
+    ],
+    [
+     1.0,
+     0.85,
+     0.45
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "mono_ink",
+   "shape": "ripple",
+   "old_category": "12_mono",
+   "speed": 0.39,
+   "colors": [
+    [
+     0.9,
+     0.9,
+     0.95
+    ],
+    [
+     0.45,
+     0.55,
+     0.7
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "single_arc",
+   "shape": "ripple",
+   "old_category": "08_minimal",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.78,
+     0.84,
+     0.9
+    ],
+    [
+     0.25,
+     0.32,
+     0.38
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "spiral_grid",
+   "shape": "ripple",
+   "old_category": "04_geometry",
+   "speed": 0.355,
+   "colors": [
+    [
+     0.35,
+     1.0,
+     0.72
+    ],
+    [
+     0.25,
+     0.55,
+     1.0
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "supernova_bloom",
+   "shape": "ripple",
+   "old_category": "01_cosmic",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.25,
+     1.0,
+     0.72
+    ],
+    [
+     0.15,
+     0.35,
+     0.55
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "treble_sparks",
+   "shape": "ripple",
+   "old_category": "02_beat",
+   "speed": 0.355,
+   "colors": [
+    [
+     1.0,
+     0.55,
+     0.35
+    ],
+    [
+     1.0,
+     0.85,
+     0.45
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.28,
+   "rings": 7.0
+  },
+  {
+   "name": "analog_sunset",
+   "shape": "sunset",
+   "old_category": "10_retro",
+   "speed": 0.369,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.22,
+   "radius": 0.24,
+   "sun_y": 0.1,
+   "horizon_y": 0.34
+  },
+  {
+   "name": "neon_vortex",
+   "shape": "sunset",
+   "old_category": "03_neon",
+   "speed": 0.348,
+   "colors": [
+    [
+     0.42,
+     0.12,
+     0.62
+    ],
+    [
+     0.08,
+     0.42,
+     0.72
+    ],
+    [
+     0.2,
+     0.85,
+     0.68
+    ]
+   ],
+   "reactivity": 0.22,
+   "radius": 0.24,
+   "sun_y": 0.1,
+   "horizon_y": 0.34
+  }
+ ]
+}

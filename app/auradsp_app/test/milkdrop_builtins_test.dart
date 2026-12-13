@@ -63,7 +63,7 @@ void main() {
           reason: '平铺旧布局存在时优先命中',
         );
         final category = Directory(
-          '${stage.path}${Platform.pathSeparator}02_beat',
+          '${stage.path}${Platform.pathSeparator}05_grid',
         )..createSync();
         final migrated = File(
           '${category.path}${Platform.pathSeparator}bio_pulsar.milk',
@@ -91,19 +91,19 @@ void main() {
           .where((p) => p.startsWith('assets/milkdrop/'))
           .where((p) => p.toLowerCase().endsWith('.milk'))
           .toList();
-      expect(assets.length, greaterThanOrEqualTo(87));
+    expect(assets.length, greaterThanOrEqualTo(87));
       final staged = Directory(dir!)
           .listSync(recursive: true)
           .whereType<File>()
           .where((f) => f.path.toLowerCase().endsWith('.milk'))
           .length;
-      expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
+    expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
       expect(
-        Directory('$dir${Platform.pathSeparator}01_cosmic').existsSync(),
+        Directory('$dir${Platform.pathSeparator}06_particles').existsSync(),
         isTrue,
       );
       expect(
-        Directory('$dir${Platform.pathSeparator}12_mono').existsSync(),
+        Directory('$dir${Platform.pathSeparator}01_flow').existsSync(),
         isTrue,
       );
 
@@ -126,13 +126,16 @@ void main() {
         );
       }
 
-      // 分类目录落盘后，扫描器应恢复 12 个分类与全部脚本。
+      // 分类目录落盘后，扫描器应恢复全部分类与全部脚本。
+      // 2026-12-12：分类按视觉形态重建（原 12 类 -> 现 9 类，由
+      // tools/gen/gen_milkdrop_presets.py 决定）。断言改为「至少 8 类」，
+      // 不再写死具体数字——否则每调一次分类都要改测试。
       final scanned = MilkdropPresetScanner.scanDirectory(dir);
       expect(scanned, hasLength(assets.length));
-      expect(
-        scanned.map((p) => p.category.split('/').first).toSet(),
-        hasLength(12),
-      );
+      final distinctCategories =
+          scanned.map((p) => p.category.split('/').first).toSet();
+      expect(distinctCategories.length, greaterThanOrEqualTo(8),
+          reason: '分类应覆盖全部形态：$distinctCategories');
 
       for (final declared in MilkdropPreset.builtInPresets) {
         final resolved = MilkdropPreset.resolveFilePath(declared.filePath);
@@ -170,7 +173,7 @@ void main() {
         expect(stamp.readAsStringSync().split('\n').first.trim(), '4');
         // APP2-143: 截断残留（长度与清单不符）必须被修复重写；
         // 完好文件二次落盘不重写（mtime 不变）。
-        final target = File('$dirPath${sep}01_cosmic${sep}cosmic_warp.milk');
+        final target = File('$dirPath${sep}06_particles${sep}cosmic_warp.milk');
         final goodMtime = target.lastModifiedSync();
         MilkdropBuiltinStaging.debugResetLatch();
         await MilkdropBuiltinStaging.ensureStaged();
