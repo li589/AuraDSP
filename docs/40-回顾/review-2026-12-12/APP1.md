@@ -530,6 +530,8 @@
 
 **【2026-12-13 复核】转正（低）**：写了宿主侧测量 `asio_params_payload_size_test.dart`（镜像取自真实 `replaySessionToEngine` 下发清单与 13 份出厂预设，序列化走真实 `serializeAsioParamPayload`）。cap = 8127：出厂会话回放 155 条 / 2876 字节（float32 展开 3104）；出厂预设最大 3657 字节（展开 3971）；出厂预设并集 193 条 / 3878 字节，叠加两套脚本各 56 个滑块 7556 字节、各 64 个滑块 8132 字节（超 5）；出厂预设叠加各 64 个滑块最大 8225 字节，13 份里 2 份超限；上界 331 条 / 9026 字节，丢 38 条且 `graph.order` 恒在其中。结论：日常配置远低于上限，触发条件是「两套 Liveprog 脚本同时用满 64 个滑块且会话较满」——极端但可达。修法三选一待裁定：载荷里把 `graph.order` 放首位、超限改显式报错、扩块（驱动契约变更）。
 
+**【2026-12-14 已修复（只改 App 侧，owner 裁定）】** 驱动契约未动。`serializeAsioParamPayload` 把 `graph.order` 提到载荷首位（此前排末尾、超限必丢）；新增 `packAsioParamPayload`（cap 内最后一个 `;` 处截断并报出被丢 id，写入字节与旧规则逐字节一致）与 `AsioTruncationRun`（每段超限只在段首报一次）；`flushAll` 截断时点名进日志，段首经`asioPayloadTruncated` 事件由状态层 `postNotice` 提示。`asio_params_payload_size_test.dart` 7 例的上界为 9026 字节、丢 41 条（shelf/spatial/stereo/tube/visualizer，不含 `graph.order`）；`smoke_asio_string_params.py` 补 4 条源码接线 + 2 条反向自检；7 条变异各变红。
+
 - 位置：app/auradsp_app/lib/engine/audio_isolate_asio.dart:49-72,228-235
 - 类别：契约一致性/数据错
 - 证据：载荷超限按字母序截断，graph.order 追加最后恒最先被丢，状态层无感知。缺载荷实际大小分布证据，故存疑。

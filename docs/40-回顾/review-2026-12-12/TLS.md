@@ -1235,6 +1235,8 @@
 
 **【2026-12-13 复核】影响假设证伪；核对缺口已补**：对 8 条真实库曲线做了纯计算测量（源文件在本机仓外；用它们重算 44.1k 的两项统计量与报告逐位一致，配对无误）。两采样率共同频段（≤21.6 kHz）的数据区 RMS：44.1k 0.012–0.306 dB，48k 0.062–0.379 dB（稀疏 8 点的 StudioSixDigital 两采样率都约 2.5 dB）。大的最大偏差两个采样率下一样、都在 10 kHz 以下，是 8 节拟合对低频陡降的极限，与采样率无关（ECM8000 LUOLAN-2 1.92 / 1.92 dB，StudioSixDigital 10.0 / 10.4 dB）。采样率本身带来的响应差 RMS 0.03–0.22 dB（稀疏的 StudioSixDigital 0.49 dB），主要在 10 kHz 以上。「48k 下系统性不准」不成立；相对退化明显的是 3 条——ECM8000 D1303397118 最大 0.18 → 0.51 dB、GENERIC EXAMPLE 0.28 → 0.90 dB、MM1 BEYERFACTORY RMS 0.084 → 0.153 dB，此前无人可见。缺口照建议的前半补上（无需裁定）：换算器对第二个采样率也做序列化回读（48k 段与同一组参数的 48k 级联响应不一致即判失败、不落盘）并把偏差写进报告——`conversion_report.csv` 新增 `rms_48k_db` / `data_rms_48k_db` / `data_max_48k_db` 三列；`smoke_cal2vdc_48k_readback.py` 钉住（含三条反向）。注意 48k 列的数据区延伸到 23.5 kHz（GENERIC EXAMPLE 的源数据有到 30 kHz 的点，其 48k 最大偏差 2.49 dB 落在 21.6–23.5 kHz）。待裁定：可接受阈值，以及是否改双采样率拟合——实测 48k 原生拟合能把 48k 数据区 RMS 压回 44.1k 水平（如 ECM8000 LUOLAN-2 0.379 → 0.144、D1303397118 0.142 → 0.034），收益主要在 10 kHz 以上。
 
+**【2026-12-14 已修复（方案 B：每采样率各自拟合）】** `cal2vdc.py` 对每个采样率各做一次`build_target`+`fit_peaks`，`build_vdc_text` 收 `{fs: params}`；回读逐段与该采样率自己的参数比对（>0.01 dB 判失败、不落盘）。库内 8 个 VDC 重转并原地覆盖：`SR_44100` 段逐字节不变，仅 `SR_48000` 段变；`assets/manifest.json` 的 md5/大小与 `build_date` 同步。48k 数据区 RMS（≤21.6 kHz）：LUOLAN-2 0.379→0.144、D1303397118 0.143→0.034、GENERIC 0.176→0.013、ISEMCON 0.062→0.026，MM1 BEYERFACTORY 0.153→0.127（最大偏差 0.47→0.55）。`smoke_cal2vdc_48k_readback.py` 9 项含两个变异副本。
+
 - 位置：tools/calibration/cal2vdc.py:382-450
 - 类别：正确性
 - 证据：拟合与校验只在 44.1kHz 做，48kHz（更常见播放采样率）下响应偏差从未核对；缺证据：48k 偏差量级实测数据。
