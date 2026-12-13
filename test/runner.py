@@ -126,9 +126,9 @@ PLATFORM_ANY = {
     # 只对 Windows 引擎产物做（子进程里量各载入形态的耗尽点），Linux 上自
     # SKIP。缺 C 编译器时夹具段自 SKIP。
     "smoke_gmem_region_table.py",
-    # TLS-149（2026-12-13）：校准换算器对第二个采样率回读并登记偏差；库内报告
-    # 带 48k 三列。纯源码 / 文件检查任意平台可跑；行为段需 numpy / scipy，
-    # 缺失时自 SKIP。含反向对照。
+    # TLS-149（2026-12-13）：校准换算器每个采样率各自拟合、逐段回读并登记偏差；
+    # 库内报告带 48k 三列且 48k 偏差与 44.1k 同量级。纯源码 / 文件检查任意
+    # 平台可跑；行为段需 numpy / scipy，缺失时自 SKIP。含反向对照与两个变异副本。
     "smoke_cal2vdc_48k_readback.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
@@ -820,7 +820,8 @@ smoke_files = [
     # P-087/P-088（2026-12-13，审查登记 PLT-09）：gmem 区表账目与耗尽可诊断；
     # 真实分配器主机夹具（含反向对照）+ Windows 引擎产物的耗尽测量。
     "smoke_gmem_region_table.py",
-    # TLS-149（2026-12-13）：校准换算器对第二个采样率回读并登记偏差；含反向对照。
+    # TLS-149（2026-12-13）：校准换算器每个采样率各自拟合、逐段回读并登记偏差；
+    # 含反向对照。
     "smoke_cal2vdc_48k_readback.py",
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",

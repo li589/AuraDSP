@@ -4,7 +4,9 @@ r"""
 cal2vdc.py — 麦克风 / 声卡校准曲线 → AuraDSP VDC 文件转换器
 
 把第三方校准数据（频率-幅度表）拟合为级联二阶节（biquad peaking）滤波器，
-输出 libjamesdsp / ViPER DDC 兼容的 .vdc 文件。
+输出 libjamesdsp / ViPER DDC 兼容的 .vdc 文件。文件里 SR_44100 与 SR_48000
+两段的系数各自独立拟合（TLS-149 方案 B，2026-12-13）：每个采样率对着
+自己的目标曲线优化一次，节数相同。
 
 支持的输入格式（自动识别，无需手工指定）：
   1. REW / LUOLAN 导出：制表符分隔，4 列 Frequency/Magnitude/Phase/Coherence
@@ -285,8 +287,11 @@ def _fmt(v):
     return s
 
 
-def build_vdc_text(params):
-    """params: (N,3)。生成 VDC 文本。
+def build_vdc_text(params_by_rate):
+    """生成 VDC 文本。
+
+    params_by_rate: {fs: (N,3)}，各采样率用自己的拟合参数（TLS-149 方案
+    B）；也接受一组各采样率共用的 (N,3)。各段节数必须相等。
 
     格式：SR_44100:b0,b1,b2,a1,a2,...,SR_48000:...
     系数符号：引擎 DDCParser 对 a1/a2 **取负**后存入 DirectForm2，
@@ -294,10 +299,12 @@ def build_vdc_text(params):
     SR_44100 必须在前：DDCParser 用 SR_48000 之后的逗号总数反推节数，
     若 48000 段在前会把两段逗号一起数进去，节数翻倍。
     """
+    if not isinstance(params_by_rate, dict):
+        params_by_rate = {fs: params_by_rate for fs in TARGET_RATES}
     segs = []
     for fs in TARGET_RATES:
         nums = []
-        for gain_db, fc, q in params:
+        for gain_db, fc, q in params_by_rate[fs]:
             b0, b1, b2, a1, a2 = peaking_coeffs(fs, float(gain_db), float(fc), float(q))
             nums.extend([_fmt(b0), _fmt(b1), _fmt(b2), _fmt(-a1), _fmt(-a2)])
         segs.append("SR_%d:%s" % (fs, ",".join(nums)))
@@ -449,10 +456,25 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
     if offset_db:
         mags = mags + offset_db
 
-    grid, target, (f_lo, f_hi), fit_w = build_target(freqs, mags, TARGET_RATES[0])
-    params, rms, maxerr = fit_peaks(grid, target, fit_w, TARGET_RATES[0], nsec, max_gain)
+    # 每个采样率各自拟合（TLS-149 方案 B，2026-12-13 owner 裁定）。此前
+    # 只在 44.1k 拟合一次，把同一组 (gain, fc, q) 按各采样率数字化——48k
+    # 段从未对着 48k 的目标优化过，实测 3 条曲线在 48k 下明显退化（如
+    # ECM8000 D1303397118 数据区最大偏差 0.18 → 0.51 dB）。VDC 两段系数
+    # 本来就各自独立，各拟合各的；节数相同，文件结构不变。代价是切换
+    # 采样率时校正曲线有零点几 dB 的差别（两段都比此前更贴近目标）。
+    # 报告里的 rms_db / data_rms_db / max_err_db 仍是 44.1k 那次拟合的。
+    fit = {}
+    for fs in TARGET_RATES:
+        grid_fs, target_fs, rng_fs, w_fs = build_target(freqs, mags, fs)
+        params_fs, rms_fs, maxerr_fs = fit_peaks(grid_fs, target_fs, w_fs, fs, nsec, max_gain)
+        fit[fs] = {"grid": grid_fs, "target": target_fs, "w": w_fs, "rng": rng_fs,
+                   "params": params_fs, "rms": rms_fs, "maxerr": maxerr_fs}
+    first = fit[TARGET_RATES[0]]
+    grid, target, fit_w = first["grid"], first["target"], first["w"]
+    params, rms, maxerr = first["params"], first["rms"], first["maxerr"]
+    f_lo, f_hi = first["rng"]
 
-    text = build_vdc_text(params)
+    text = build_vdc_text({fs: fit[fs]["params"] for fs in TARGET_RATES})
     safe_b = re.sub(r'[\\/:*?"<>|\t\r\n]', " ", b).strip() or "Others"
     safe_m = re.sub(r'[\\/:*?"<>|\t\r\n]', " ", m).strip()
     dst_dir = os.path.join(outdir, "ddc", safe_b)
@@ -480,21 +502,18 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
     data_err_db = round(data_rms, 3)
     n44 = parsed[TARGET_RATES[0]].shape[0]
     n48 = parsed[TARGET_RATES[1]].shape[0]
-    # TLS-149（2026-12-13）：第二个采样率同样回读并登记偏差。此前只回读
-    # 首采样率，48k（更常见的播放采样率）下的响应从未核对。两件事分开：
-    # (1) 序列化回读——48k 段解析后的响应必须与同一组 (gain, fc, q) 在 48k
-    #     下的级联响应一致，不一致即判失败、不落盘；
-    # (2) 偏差登记——48k 响应对源曲线的偏差写进报告。只登记不设阈：
-    #     可接受阈值属于拟合口径，待裁定。
+    # TLS-149（2026-12-13）：除首采样率外的每一段都做两件事——
+    # (1) 序列化回读：该段解析后的响应必须与**该采样率自己的**拟合参数
+    #     的级联响应一致，不一致即判失败、不落盘（48k 段里写成 44.1k 的
+    #     参数就是这里要拦的）；
+    # (2) 偏差登记：响应对源曲线的偏差写进报告。只登记不设阈。
     other_rates = {}
     for fs in TARGET_RATES[1:]:
-        if fs not in parsed:
-            raise ValueError("回读校验失败：缺 SR_%d 段" % fs)
-        grid_fs, _target_fs, _rng_fs, _w_fs = build_target(freqs, mags, fs)
+        grid_fs, params_fs = fit[fs]["grid"], fit[fs]["params"]
         drift = float(np.max(np.abs(sos_cascade_db(grid_fs, fs, parsed[fs])
-                                    - cascade_db(grid_fs, fs, params))))
+                                    - cascade_db(grid_fs, fs, params_fs))))
         if not math.isfinite(drift) or drift > 0.01:
-            raise ValueError("回读校验失败：SR_%d 段与拟合参数的最大偏差 %.4f dB"
+            raise ValueError("回读校验失败：SR_%d 段与该采样率拟合参数的最大偏差 %.4f dB"
                              % (fs, drift))
         other_rates[fs] = rate_deviation_stats(freqs, mags, fs, parsed[fs])
 
@@ -504,7 +523,8 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
         fp.write(text)
     os.replace(tmp, dst)
 
-    peak = float(np.max(np.abs(params[:, 0])))
+    # 峰增益 / 峰 Q 取各采样率拟合里的较大者：任一段撞上限都是过拟合。
+    peak = float(max(np.max(np.abs(fit[fs]["params"][:, 0])) for fs in TARGET_RATES))
     if peak >= max_gain * 0.98:
         check += " [WARN: 增益撞上限，疑似过拟合]"
     row = {
@@ -520,7 +540,8 @@ def convert_one(src, outdir, nsec, polarity, max_gain, offset_db, brand, model,
         "data_rms_db": data_err_db,
         "max_err_db": round(maxerr, 3),
         "peak_gain_db": round(peak, 2),
-        "peak_q": round(float(np.max(params[:, 2])), 2),
+        "peak_q": round(float(max(np.max(fit[fs]["params"][:, 2])
+                                  for fs in TARGET_RATES)), 2),
         "smooth_oct": smooth or 0,
         "polarity": polarity,
         "roundtrip": check,
