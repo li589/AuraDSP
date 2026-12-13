@@ -124,6 +124,7 @@ AuraDSP 采用跨平台自适应响应系统：
 - **必须全部可见的等价控件**（页签、分段控件）窄屏用 `FittedBox(fit: BoxFit.scaleDown)` 等比缩小，不要藏进横向滚动。
 - **可折行的控件组**（视效 HUD、量程胶囊）窄屏用 `Wrap` 折行；禁止用 `SingleChildScrollView` 把主操作藏到视口外。
 - 降级允许压缩/截断次级文本，**不允许为了过测试隐藏主操作**。新增页面必须在 `test/narrow_pages_test.dart` 的 `_pageNames` 对应档位补 360 回归。
+- **桌面像素回归基线（P4-b，2026-12-13）**：`test/desktop_golden_baseline_test.dart` 钉住 1200×900 下主页/效果/脚本/插件/处理链五页的像素。动了桌面布局、间距、配色或断点之后必须跑它；确属预期变化才用 `flutter test --update-goldens test/desktop_golden_baseline_test.dart` 再生，并且**逐张目检后**才提交 `test/goldens/desktop_1200x900/*.png`。新增宽屏页面要同步入镜并生成基线（有守卫用例把关）。它是回归基线而非实机像素照（测试环境没有平台字体）；CI 默认不比对，以开发机为准。缘由与边界见 `docs/10-架构/窄屏适配研究与立项-2026-11-20.md` §9.3 补记。
 
 ---
 
