@@ -90,6 +90,8 @@ AB_API int ab_pcm_read(void* out, int frames);
 AB_API int ab_bypass(int on);
 
 // 测试注入：kind 1=正弦440 2=粉噪 3=文件（pcm 交织 float32，桥内拷贝）。
+// 0=已开始；<0=未开始（-1 未运行、-2 kind 非法、-3 参数非法、-4 分配失败、
+// -5 上一个测试源排空超时——回调卡住超过 3s，见 WIN-03 的 quarantine 口径）。
 AB_API int ab_test_start(int kind, const float* pcm, int frames, int ch,
                          int rate);
 AB_API int ab_test_stop(void);
