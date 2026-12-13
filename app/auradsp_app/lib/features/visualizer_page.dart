@@ -170,7 +170,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
   void _toggleLyrics() {
     final cfg = widget.model.visualizerConfig.value;
-    // 启停媒体监听由 _onVisualizerConfigChanged 统一响应（预设/会话同路径）
+    // 歌词显示开关只控制舞台覆盖层；媒体监听常驻（AppShell 启动即开，
+    // 见 shell.dart 的 initState），切换本开关不启停监听。预设与会话走
+    // 同一条 applyVisualizerEdit 路径。
     widget.model.applyVisualizerEdit(cfg.copyWith(showLyrics: !cfg.showLyrics));
   }
 

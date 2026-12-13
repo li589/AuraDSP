@@ -153,6 +153,8 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ][model.compGranularity.clamp(0, 4)],
                   child: ValueSlider(
                     key: const ValueKey('compGranularitySlider'),
+                    controlId: 'param.comp.granularity',
+                    controlSection: 'comp',
                     label: l.compGranularity,
                     infoMessage: l.compHintBandwidth,
                     value: model.compGranularity.clamp(0, 4).toDouble(),
@@ -185,6 +187,8 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ][compTfresEngineToUi(model.compTfresolution)],
                   child: ValueSlider(
                     key: const ValueKey('compTfresolutionSlider'),
+                    controlId: 'param.comp.tfresolution',
+                    controlSection: 'comp',
                     label: l.compTfresolution,
                     infoMessage: l.compHintTiming,
                     value: compTfresEngineToUi(model.compTfresolution)
@@ -232,6 +236,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                     ),
                     AuraSwitch(
                       key: const ValueKey('compMultibandSwitch'),
+                      traceSection: 'comp',
                       value: _showMultiband,
                       onChanged: (v) => setState(() => _showMultiband = v),
                     ),
@@ -257,6 +262,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                       const SizedBox(width: AuraSpace.xs),
                       AuraSwitch(
                         key: const ValueKey('compFreeFrequencySwitch'),
+                        traceSection: 'comp',
                         value: _freeFrequency,
                         onChanged: (v) => setState(() => _freeFrequency = v),
                       ),

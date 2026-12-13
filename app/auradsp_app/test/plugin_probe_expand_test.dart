@@ -12,13 +12,61 @@
  * 事件必须幂等，路径比较要能吃下 Windows 的大小写与斜杠差异。
  */
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
+import 'package:auradsp_app/engine/audio_isolate.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '_source_guard.dart';
+
+/// 假引擎的 `auradsp_plugin_probe`，严格按 plugin_abi.cpp 的实现口径：
+/// 容量够则写入 JSON（含 NUL）、err 置空串，回 1；不够则 err 写
+/// `buffer-too-small` 回 0。成功路径也必须给 err 落终止符——调用方先读
+/// err 再判 rc，引擎正是这么保证的（`err_out[0] = '\0'`）。
+PluginProbeFn _fakeProbe(
+  String json, {
+  List<int>? caps,
+  List<String>? paths,
+}) =>
+    (h, path, out, outCap, err, errCap) {
+      caps?.add(outCap);
+      paths?.add(path.toDartString());
+      final bytes = utf8.encode(json);
+      if (bytes.length + 1 > outCap) {
+        _writeCStr(err, errCap, 'buffer-too-small');
+        return 0;
+      }
+      _writeCStr(out, outCap, json);
+      _writeCStr(err, errCap, '');
+      return 1;
+    };
+
+/// 假引擎恒回某个失败原因（不写 out）。
+PluginProbeFn _failingProbe(String reason, {List<int>? caps}) =>
+    (h, path, out, outCap, err, errCap) {
+      caps?.add(outCap);
+      _writeCStr(err, errCap, reason);
+      return 0;
+    };
+
+void _writeCStr(Pointer<Uint8> p, int cap, String s) {
+  final bytes = utf8.encode(s);
+  expect(bytes.length + 1, lessThanOrEqualTo(cap),
+      reason: '测试桩自身越界：写入长度超过缓冲容量');
+  p.asTypedList(bytes.length + 1).setAll(0, [...bytes, 0]);
+}
+
+/// 给每条包内条目塞一段长描述，把 JSON 顶到指定量级（纯 ASCII，字符数 = 字节数）。
+String _padJson(List<Map<String, dynamic>> entries, int pad) {
+  for (final e in entries) {
+    e['description'] = 'x' * pad;
+  }
+  return jsonEncode(entries);
+}
 
 void main() {
   late Directory tempDir;
@@ -236,20 +284,108 @@ void main() {
   });
 
   // ---- TST2-21：预检扩容真根因与展开边界 ----
-  // probePluginPath 的扩容阶梯没有 fake 接缝（AuraDspLib 是 final
-  // class、pluginProbe 为 late FFI 字段，无法注入假引擎），行为级
-  // buffer-too-small→扩容成功用例需产品侧先留接缝；在此之前用
-  // 剥注释后的函数体守卫钉住阶梯形态，防回退成固定 64 KiB。
+  // 根因（文件头）是「固定 64 KiB 预检缓冲 + 引擎回 buffer-too-small」，
+  // 修法是按需扩容。阶梯此前只有下面的函数体守卫（钉字样），因为
+  // AuraDspLib 是 final class、构造器私有、pluginProbe 为 late FFI 字段，
+  // 注入不了假引擎。现把阶梯本体拆成 probePluginWith（探针函数作参，
+  // probePluginPath 只是薄封装），后半段用假引擎按引擎契约真跑阶梯。
   test('预检缓冲按需扩容阶梯在位（64KiB 起步、4 倍重试、4MiB 上限）', () {
     final body = extractBodyAfter(
         readRepoSource('lib/engine/audio_isolate.dart'),
-        'probePluginPath(');
+        'probePluginWith(');
     expect(body, contains('var outCap = 64 * 1024;'));
     expect(body, contains("err == 'buffer-too-small'"));
     expect(body, contains('outCap *= 4;'));
     expect(body, contains('const maxCap = 4 * 1024 * 1024;'));
     expect(body, contains('outCap < maxCap'),
         reason: '超上限必须放弃重试而不是无限扩容');
+  });
+
+  group('TST2-21 扩容阶梯（行为级，假引擎按引擎契约回 buffer-too-small）', () {
+    const path = r'D:\plugins\lsp-plugins-clap-win.clap';
+    const k64k = 64 * 1024;
+    const k256k = 256 * 1024;
+    const k1m = 1024 * 1024;
+    const k4m = 4 * 1024 * 1024;
+
+    test('64 KiB 装得下：一次成功，不重试', () {
+      final caps = <int>[];
+      final r = probePluginWith(_fakeProbe(_padJson(expandedEntries(path, 8), 64), caps: caps), nullptr, path);
+      expect(r.ok, isTrue, reason: r.err);
+      expect(r.plugins.length, 8);
+      expect(caps, [k64k]);
+    });
+
+    test('业主实测形态：约 122 KiB → 扩到 256 KiB 成功，198 条完整解码', () {
+      final json = _padJson(expandedEntries(path, 198), 512);
+      expect(json.length, greaterThan(k64k), reason: '前置条件：必须真超旧固定缓冲');
+      expect(json.length, lessThanOrEqualTo(k256k), reason: '前置条件：一档就该装下');
+      final caps = <int>[];
+      final paths = <String>[];
+      final r = probePluginWith(_fakeProbe(json, caps: caps, paths: paths), nullptr, path);
+      expect(r.ok, isTrue, reason: r.err);
+      expect(r.plugins.length, 198, reason: '扩容后必须整包拿到，不能截断');
+      expect((r.plugins.first as Map)['id'], 'in.lsp-plug.plugin_0');
+      expect((r.plugins.last as Map)['id'], 'in.lsp-plug.plugin_197');
+      expect(caps, [k64k, k256k], reason: '64KiB 起步、4 倍一档');
+      expect(paths, everyElement(path), reason: '重试必须带同一个 path');
+    });
+
+    test('超过 256 KiB：继续按 4 倍阶梯扩到 1 MiB', () {
+      final json = _padJson(expandedEntries(path, 900), 512);
+      expect(json.length, greaterThan(k256k));
+      expect(json.length, lessThanOrEqualTo(k1m));
+      final caps = <int>[];
+      final r = probePluginWith(_fakeProbe(json, caps: caps), nullptr, path);
+      expect(r.ok, isTrue, reason: r.err);
+      expect(r.plugins.length, 900);
+      expect(caps, [k64k, k256k, k1m]);
+    });
+
+    test('恰好装进 4 MiB 上限：最后一档成功', () {
+      // JSON 字节数 + NUL == maxCap（`[` `"` x… `"` `]` 共占 4 个字符）：
+      // 上限档本身必须被允许。
+      final json = '[${'"${'x' * (k4m - 5)}"'}]';
+      expect(utf8.encode(json).length + 1, k4m);
+      final caps = <int>[];
+      final r = probePluginWith(_fakeProbe(json, caps: caps), nullptr, path);
+      expect(r.ok, isTrue, reason: r.err);
+      expect(caps, [k64k, k256k, k1m, k4m]);
+    });
+
+    test('超过 4 MiB 上限：如实放弃，4 次调用后返回，不无限扩容', () {
+      final json = _padJson(expandedEntries(path, 1000), 8192);
+      expect(json.length, greaterThan(k4m), reason: '前置条件：必须真超上限');
+      final caps = <int>[];
+      final r = probePluginWith(_fakeProbe(json, caps: caps), nullptr, path);
+      expect(r.ok, isFalse);
+      expect(r.err, 'buffer-too-small');
+      expect(r.plugins, isEmpty);
+      expect(caps, [k64k, k256k, k1m, k4m],
+          reason: '到顶即止：不得再申请 16 MiB');
+    });
+
+    test('引擎报其它失败（host-crashed）：原样透传，不触发扩容重试', () {
+      final caps = <int>[];
+      final r = probePluginWith(_failingProbe('host-crashed', caps: caps), nullptr, path);
+      expect(r.ok, isFalse);
+      expect(r.err, 'host-crashed',
+          reason: '调用方据 host-crashed 登记隔离名单，文案不得被改写');
+      expect(caps, [k64k], reason: '非容量问题不得重试');
+    });
+
+    test('回 1 但 JSON 畸形：降级为失败，不抛出、不吞成空展开', () {
+      final r = probePluginWith(_fakeProbe('[{"id": "in.lsp.plug.a",'), nullptr, path);
+      expect(r.ok, isFalse, reason: '畸形载荷不得当成功');
+      expect(r.plugins, isEmpty);
+      expect(r.err, startsWith('probe-exception:'));
+    });
+
+    test('回 1 但不是数组：算成功、零条展开（调用方按「无展开」继续加载）', () {
+      final r = probePluginWith(_fakeProbe('{"plugins": []}'), nullptr, path);
+      expect(r.ok, isTrue, reason: r.err);
+      expect(r.plugins, isEmpty);
+    });
   });
 
   test('大 JSON 展开结果（>64 KiB）完整消费不截断', () {

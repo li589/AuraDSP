@@ -36,6 +36,7 @@ import 'plugins/plugin_scan_dirs_section.dart';
 part 'plugins/plugins_slots.dart';
 part 'plugins/plugins_hero.dart';
 part 'plugins/plugins_list.dart';
+part 'plugins/plugins_trace.dart';
 
 class PluginsPage extends StatefulWidget {
   final AppModel model;
@@ -214,12 +215,20 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
         final deepRow = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Checkbox(
-              value: _deepScan,
-              onChanged: manager.isScanning
-                  ? null
-                  : (v) => setState(() => _deepScan = v ?? false),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            _PlugTraced(
+              id: 'plug.page.deepScan',
+              widget: 'checkbox',
+              label: l.plugDeepScan,
+              builder: (_, report) => Checkbox(
+                value: _deepScan,
+                onChanged: manager.isScanning
+                    ? null
+                    : (v) {
+                    report(v ?? false);
+                    setState(() => _deepScan = v ?? false);
+                  },
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
             Flexible(
               child: Text(
@@ -233,26 +242,33 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
             InfoBadge(message: l.plugScanNoVerify),
           ],
         );
-        final scanBtn = ElevatedButton.icon(
-          onPressed: manager.isScanning
-              ? null
-              : () => manager.scan(deep: _deepScan),
-          icon: manager.isScanning
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.refresh_rounded, size: 16),
-          label: Text(manager.isScanning ? l.plugScanning : l.plugScan),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: p.accent,
-            foregroundColor: p.accentContrast,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AuraSpace.md,
-              vertical: AuraSpace.xs,
+        final scanBtn = _PlugTraced(
+          id: 'plug.page.scan',
+          label: manager.isScanning ? l.plugScanning : l.plugScan,
+          builder: (_, report) => ElevatedButton.icon(
+            onPressed: manager.isScanning
+                ? null
+                : () {
+                    report();
+                    manager.scan(deep: _deepScan);
+                  },
+            icon: manager.isScanning
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 16),
+            label: Text(manager.isScanning ? l.plugScanning : l.plugScan),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: p.accent,
+              foregroundColor: p.accentContrast,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AuraSpace.md,
+                vertical: AuraSpace.xs,
+              ),
+              visualDensity: VisualDensity.compact,
             ),
-            visualDensity: VisualDensity.compact,
           ),
         );
         return PageScaffold(
@@ -352,15 +368,19 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                               ),
                             ),
                             if (_searchCtrl.text.isNotEmpty)
-                              GestureDetector(
-                                onTap: () {
-                                  _searchCtrl.clear();
-                                  manager.setSearchQuery('');
-                                },
-                                child: Icon(
-                                  Icons.clear_rounded,
-                                  size: 16,
-                                  color: p.textDim,
+                              _PlugTraced(
+                                id: 'plug.page.searchClear',
+                                builder: (_, report) => GestureDetector(
+                                  onTap: () {
+                                    report();
+                                    _searchCtrl.clear();
+                                    manager.setSearchQuery('');
+                                  },
+                                  child: Icon(
+                                    Icons.clear_rounded,
+                                    size: 16,
+                                    color: p.textDim,
+                                  ),
                                 ),
                               ),
                           ],

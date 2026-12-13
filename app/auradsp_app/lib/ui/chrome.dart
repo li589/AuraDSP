@@ -967,11 +967,29 @@ class _PulseDotState extends State<PulseDot>
 
 /* ==================== 4. 自定义控件 ==================== */
 
+/* 本节的基础交互控件（AuraSwitch / AuraSegmented / AuraChip / AuraDropdown，
+ * 以及 widgets.dart 的 AuraChoiceChip）的录制接入约定见
+ * debug_trace.dart 的 `baseControlTraceId`：带 `ValueKey<String>` 才自报，
+ * id 即 key。 */
+
 /// 紧凑开关：尺寸固定 38×22（8pt 网格内），滑动有明确反馈
 class AuraSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
-  const AuraSwitch({super.key, required this.value, this.onChanged});
+
+  /// 录制 section（可选）；仅当本控件带 `ValueKey<String>` 时才有意义。
+  final String? traceSection;
+
+  /// 引擎参数 id（可选）：参数绑定的开关传进来，`control.hit` 才带 `param`
+  /// 字段，UI→DSP 链路核对据此与 `engine.ack` 对账。
+  final String? traceParam;
+  const AuraSwitch({
+    super.key,
+    required this.value,
+    this.onChanged,
+    this.traceSection,
+    this.traceParam,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -982,11 +1000,27 @@ class AuraSwitch extends StatelessWidget {
         : p.hairline;
     // R7-b：触屏命中区抬到 44，视觉轨道仍 38×22。
     final hitH = context.touchTargetAtLeast(40);
+    final traceId = baseControlTraceId(key);
+    registerBaseControl(traceId, widget: 'auraSwitch');
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: enabled ? () => onChanged!(!value) : null,
+        onTap: enabled
+            ? () {
+                // 本 build 的 context 即整块命中区（MouseRegion 的 box），
+                // 与 find.byKey 定位到的 RenderBox 是同一个。
+                baseControlHit(
+                  traceId,
+                  context: context,
+                  widget: 'auraSwitch',
+                  section: traceSection,
+                  param: traceParam,
+                  value: !value,
+                );
+                onChanged!(!value);
+              }
+            : null,
         child: Padding(
           // 命中区按输入能力取值（指针 40 / 触屏 44，8pt 网格）
           padding: EdgeInsets.symmetric(
@@ -1042,12 +1076,16 @@ class AuraSegmented<T> extends StatelessWidget {
   /// 窄屏（触屏触发的 44 高整条）不再撑大，宽屏默认样式不变。
   final bool dense;
 
+  /// 录制 section（可选）；仅当本控件带 `ValueKey<String>` 时才有意义。
+  final String? traceSection;
+
   const AuraSegmented({
     super.key,
     required this.segments,
     required this.selected,
     this.onChanged,
     this.dense = false,
+    this.traceSection,
   });
 
   @override
@@ -1059,6 +1097,15 @@ class AuraSegmented<T> extends StatelessWidget {
     // R7-b：触屏整条抬到 44，滑块与文字同步放大（分段控件是输入件，不是装饰）。
     // dense 模式为卡片内密集排布而设，维持 30 高、不随触屏放大。
     final h = dense ? 30.0 : context.touchTargetAtLeast(_h);
+    // 每个分段一枚 id（`<控件 key>#<序号>`）：整条控件只有一个 key，
+    // 定位不到具体点了哪一段。序号口径与 ParamChoiceChips 的 `#idx` 一致。
+    final traceId = baseControlTraceId(key);
+    for (var k = 0; k < n; k++) {
+      registerBaseControl(
+        traceId == null ? null : '$traceId#$k',
+        widget: 'segment',
+      );
+    }
 
     return Container(
       height: h,
@@ -1091,66 +1138,85 @@ class AuraSegmented<T> extends StatelessWidget {
                 children: [
                   for (var k = 0; k < n; k++)
                     Expanded(
+                      key: traceId == null ? null : ValueKey('$traceId#$k'),
                       child: MouseRegion(
                         cursor: enabled
                             ? SystemMouseCursors.click
                             : SystemMouseCursors.basic,
-                        child: () {
-                          Widget btn = GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: enabled
-                                ? () {
-                                    DebugTrace.instance.tap(
-                                      'segment',
-                                      segments[k].label,
-                                    );
-                                    onChanged!(segments[k].value);
-                                  }
-                                : null,
-                            child: Center(
-                              child: AnimatedDefaultTextStyle(
-                                duration: AuraDur.fast,
-                                style: dense
-                                    ? monoOf(
-                                        p,
-                                        size: 11,
-                                        color: k == i
-                                            ? (enabled
-                                                ? p.accentContrast
-                                                : p.textDim)
-                                            : p.textDim,
-                                      ).copyWith(
-                                        fontWeight: k == i
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
-                                      )
-                                    : TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: k == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: k == i
-                                            ? (enabled ? p.accentContrast : p.textDim)
-                                            : p.textDim,
-                                      ),
-                                child: Text(
-                                  segments[k].label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                        child: Builder(
+                          builder: (segContext) => () {
+                            Widget btn = GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: enabled
+                                  ? () {
+                                      // 未接 key 才退化为 tap；接了 key 的只出
+                                      // 下面那一条 control.hit（一次交互一条）。
+                                      if (traceId == null) {
+                                        DebugTrace.instance.tap(
+                                          'segment',
+                                          segments[k].label,
+                                        );
+                                      }
+                                      // 用分段内层 context：外层 context 属于
+                                      // 整条控件，录出的矩形分不出点了哪一段。
+                                      baseControlHit(
+                                        traceId == null ? null : '$traceId#$k',
+                                        context: segContext,
+                                        widget: 'segment',
+                                        section: traceSection,
+                                        label: segments[k].label,
+                                        value: segments[k].value,
+                                      );
+                                      onChanged!(segments[k].value);
+                                    }
+                                  : null,
+                              child: Center(
+                                child: AnimatedDefaultTextStyle(
+                                  duration: AuraDur.fast,
+                                  style: dense
+                                      ? monoOf(
+                                          p,
+                                          size: 11,
+                                          color: k == i
+                                              ? (enabled
+                                                    ? p.accentContrast
+                                                    : p.textDim)
+                                              : p.textDim,
+                                        ).copyWith(
+                                          fontWeight: k == i
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                        )
+                                      : TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: k == i
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: k == i
+                                              ? (enabled
+                                                    ? p.accentContrast
+                                                    : p.textDim)
+                                              : p.textDim,
+                                        ),
+                                  child: Text(
+                                    segments[k].label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                          final tip = segments[k].tooltip;
-                          if (tip != null && tip.isNotEmpty) {
-                            return Tooltip(
-                              message: tip,
-                              waitDuration: const Duration(milliseconds: 300),
-                              child: btn,
                             );
-                          }
-                          return btn;
-                        }(),
+                            final tip = segments[k].tooltip;
+                            if (tip != null && tip.isNotEmpty) {
+                              return Tooltip(
+                                message: tip,
+                                waitDuration: const Duration(milliseconds: 300),
+                                child: btn,
+                              );
+                            }
+                            return btn;
+                          }(),
+                        ),
                       ),
                     ),
                 ],
@@ -1184,6 +1250,9 @@ class AuraChip extends StatefulWidget {
   /// 以底色/描边的周期明暗示「异常」——当前唯一消费者是故障
   /// 闩锁中的插件旁路 chip。
   final bool pulse;
+
+  /// 录制 section（可选）；仅当本控件带 `ValueKey<String>` 时才有意义。
+  final String? traceSection;
   const AuraChip(
     this.label, {
     super.key,
@@ -1194,6 +1263,7 @@ class AuraChip extends StatefulWidget {
     this.busy = false,
     this.warning = false,
     this.pulse = false,
+    this.traceSection,
   });
 
   @override
@@ -1277,6 +1347,9 @@ class _AuraChipState extends State<AuraChip>
               ? tint.withValues(alpha: 0.55)
               : (_hover ? p.textDim.withValues(alpha: 0.45) : p.hairline));
 
+    final traceId = baseControlTraceId(widget.key);
+    registerBaseControl(traceId, widget: 'chip');
+
     return MouseRegion(
       cursor: widget.onTap == null
           ? MouseCursor.defer
@@ -1288,7 +1361,19 @@ class _AuraChipState extends State<AuraChip>
         onTap: widget.onTap == null
             ? null
             : () {
-                DebugTrace.instance.tap('chip', widget.label);
+                // 未接 key 才退化为 tap；接了 key 的只出 control.hit。
+                if (traceId == null) {
+                  DebugTrace.instance.tap('chip', widget.label);
+                }
+                // chip 点完是选中还是取消由调用方的 onTap 决定，控件自身
+                // 不知道新状态，所以不报 value（宁缺勿错）。
+                baseControlHit(
+                  traceId,
+                  context: context,
+                  widget: 'chip',
+                  section: widget.traceSection,
+                  label: widget.label,
+                );
                 widget.onTap!();
               },
         child: AuraTouchTarget(
@@ -1437,6 +1522,9 @@ class AuraDropdown<T> extends StatefulWidget {
   final bool isExpanded;
   final Widget? icon;
 
+  /// 录制 section（可选）；仅当本控件带 `ValueKey<String>` 时才有意义。
+  final String? traceSection;
+
   const AuraDropdown({
     super.key,
     required this.value,
@@ -1446,6 +1534,7 @@ class AuraDropdown<T> extends StatefulWidget {
     this.height = 32.0,
     this.isExpanded = true,
     this.icon,
+    this.traceSection,
   });
 
   @override
@@ -1470,6 +1559,9 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
     final bg = enabled
         ? (_hover ? hoverOn(p) : p.panelRaised)
         : p.panelRaised.withValues(alpha: 0.35);
+
+    final traceId = baseControlTraceId(widget.key);
+    registerBaseControl(traceId, widget: 'dropdown');
 
     // 1. 无可用项时的留空占位状态
     if (widget.items.isEmpty) {
@@ -1538,9 +1630,22 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
             items: uniqueItems,
             onChanged: enabled
                 ? (v) {
-                    DebugTrace.instance.tap(
-                      'dropdown',
-                      '${widget.value ?? '-'} -> $v',
+                    // 未接 key 才退化为 tap；接了 key 的只出 control.hit。
+                    if (traceId == null) {
+                      DebugTrace.instance.tap(
+                        'dropdown',
+                        '${widget.value ?? '-'} -> $v',
+                      );
+                    }
+                    // 录的是收起的下拉本体（点它才弹菜单），value 是
+                    // 选中的项。菜单项的几何不在此上报：回放点到本体
+                    // 只会弹出菜单，不会代选——这是录制回放的已知边界。
+                    baseControlHit(
+                      traceId,
+                      context: context,
+                      widget: 'dropdown',
+                      section: widget.traceSection,
+                      value: v,
                     );
                     widget.onChanged!(v);
                   }

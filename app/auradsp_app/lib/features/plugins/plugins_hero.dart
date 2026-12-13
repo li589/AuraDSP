@@ -34,6 +34,8 @@ class _PluginChannelStrip extends StatelessWidget {
             children: [
               for (var ch = 0; ch < 8; ++ch)
                 _ChannelChip(
+                  // 录制 id 即 key（S2）：通道代号（L/R/C/LFE/…）不随本地化变。
+                  key: ValueKey('plug.hero.channel.${_labels[ch]}'),
                   label: _labels[ch],
                   selected: (mask & (1 << ch)) != 0,
                   enabled: (interactiveMask & (1 << ch)) != 0,
@@ -70,6 +72,7 @@ class _ChannelChip extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ChannelChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -98,8 +101,21 @@ class _ChannelChip extends StatelessWidget {
         ),
       );
     }
+    registerBaseControl(baseControlTraceId(key), widget: 'chip');
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        // 几何自报（S2）：GestureDetector 是可点形态的根，build 的 context
+        // 即它的 box，与 find.byKey 定位到的是同一个。
+        baseControlHit(
+          baseControlTraceId(key),
+          context: context,
+          widget: 'chip',
+          section: 'plugins',
+          label: label,
+          value: !selected,
+        );
+        onTap();
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
@@ -324,28 +340,39 @@ class _AbPresetBar extends StatelessWidget {
                 : p.textDim;
     return Tooltip(
       message: ab == 'A' ? l10nOf(context).abSlotA : l10nOf(context).abSlotB,
-      child: InkWell(
-        onTap: locked ? null : () => _onTapAb(context, ab),
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        child: Container(
-          width: 26,
-          height: 22,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active && !locked
-                ? p.accent.withValues(alpha: 0.18)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AuraRadius.sm),
-            border: Border.all(
-              color: active && !locked ? p.accent : p.hairline,
+      // 录制接入（S2）：key 即录制 id。InkWell 的回调不带 context，由外层
+      // Builder 的内层 context 取按钮自身的 box。
+      child: _PlugTraced(
+        id: 'plug.hero.ab.$ab',
+        label: ab,
+        builder: (_, report) => InkWell(
+          onTap: locked
+              ? null
+              : () {
+                  report();
+                  _onTapAb(context, ab);
+                },
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          child: Container(
+            width: 26,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active && !locked
+                  ? p.accent.withValues(alpha: 0.18)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AuraRadius.sm),
+              border: Border.all(
+                color: active && !locked ? p.accent : p.hairline,
+              ),
             ),
-          ),
-          child: Text(
-            ab, // 用户定案：按钮始终显示 A / B
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w800,
-              color: color,
+            child: Text(
+              ab, // 用户定案：按钮始终显示 A / B
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
             ),
           ),
         ),
@@ -368,22 +395,26 @@ class _AbPresetBar extends StatelessWidget {
           message: l10nOf(context).abReset,
           // IconButton 自带 32×32 触达区域（此前 20px InkWell 太小点不中）；
           // 清槽后 SnackBar 轻反馈（此前无可见变化被读成「点不动」）。
-          child: IconButton(
-            onPressed: locked
-                ? null
-                : () {
-                    manager.resetAb(slot, group: group, ab: active);
-                    model.postNotice(l10nOf(context).abResetDone);
-                  },
-            icon: Icon(
-              Icons.restart_alt_rounded,
-              size: 16,
-              color: locked ? p.textDim.withValues(alpha: 0.4) : p.textDim,
+          child: _PlugTraced(
+            id: 'plug.hero.ab.reset',
+            builder: (_, report) => IconButton(
+              onPressed: locked
+                  ? null
+                  : () {
+                      report();
+                      manager.resetAb(slot, group: group, ab: active);
+                      model.postNotice(l10nOf(context).abResetDone);
+                    },
+              icon: Icon(
+                Icons.restart_alt_rounded,
+                size: 16,
+                color: locked ? p.textDim.withValues(alpha: 0.4) : p.textDim,
+              ),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              tooltip: l10nOf(context).abReset,
             ),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            tooltip: l10nOf(context).abReset,
           ),
         ),
       ],
@@ -521,28 +552,35 @@ class _ActivePluginHero extends StatelessWidget {
           ],
           // 原生 GUI 打开按钮（v2：VB 模式跟随总线下拉选中的路；
           // 「全部」= 打开主实例界面）
-          ElevatedButton.icon(
-            // C1：同一插件可挂多槽，标题必须带槽位号区分两个编辑器窗口。
-            // VB 无有效路（通道全关/插件全不勾）时禁用——没有路可打开。
-            onPressed: isBusy || (isVb && openGroup < 0)
-                ? null
-                : () => manager.showEditor(
-                    slot: slot,
-                    title: l10nOf(context)
-                        .plugEditorTitleNamed(slot + 1, active.name),
-                    group: openGroup,
-                  ),
-            icon: const Icon(Icons.open_in_new_rounded, size: 15),
-            label: Text(l10nOf(context).plugOpenGuiBtn),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: p.accent,
-              foregroundColor: p.accentContrast,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AuraSpace.md,
-                vertical: AuraSpace.xs,
+          _PlugTraced(
+            id: 'plug.hero.openEditor',
+            label: active.name,
+            builder: (_, report) => ElevatedButton.icon(
+              // C1：同一插件可挂多槽，标题必须带槽位号区分两个编辑器窗口。
+              // VB 无有效路（通道全关/插件全不勾）时禁用——没有路可打开。
+              onPressed: isBusy || (isVb && openGroup < 0)
+                  ? null
+                  : () {
+                      report();
+                      manager.showEditor(
+                        slot: slot,
+                        title: l10nOf(context)
+                            .plugEditorTitleNamed(slot + 1, active.name),
+                        group: openGroup,
+                      );
+                    },
+              icon: const Icon(Icons.open_in_new_rounded, size: 15),
+              label: Text(l10nOf(context).plugOpenGuiBtn),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.accent,
+                foregroundColor: p.accentContrast,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.md,
+                  vertical: AuraSpace.xs,
+                ),
+                visualDensity: VisualDensity.compact,
               ),
-              visualDensity: VisualDensity.compact,
-            ),
+          ),
           ),
           const SizedBox(width: AuraSpace.sm),
           // v2：预设按钮位改「总线下拉」——仅 VB 模式显示（其余模式单引擎
@@ -564,56 +602,61 @@ class _ActivePluginHero extends StatelessWidget {
                   border: Border.all(color: p.hairline),
                 ),
                 child: DropdownButtonHideUnderline(
-                  child: DropdownButton<int>(
-                    isExpanded: true,
-                    // 值必须同时满足「路号合法」与「当前生效掩码包含该路」，
-                    // 否则 DropdownButton 会因 value 不在 items 里触发断言，
-                    // 或显示空白（关掉总线后编辑器目标路未回落）。
-                    value: editorGroup >= 0 &&
-                            editorGroup < routeCount &&
-                            (routeMask & (1 << editorGroup)) != 0
-                        ? editorGroup
-                        : null,
-                    isDense: true,
-                    dropdownColor: p.panelRaised,
-                    style: labelOf(p),
-                    hint: Text(
-                      l10nOf(context).plugRouteBypassed,
-                      style: labelOf(p, size: 12, color: p.textDim),
-                    ),
-                    disabledHint: Text(
-                      manager.isSlotEditorOpen(slot)
-                          ? l10nOf(context).plugRouteLocked
-                          : l10nOf(context).plugRouteBypassed,
-                      style: labelOf(p, size: 12, color: p.textDim),
-                    ),
-                    icon: Icon(Icons.arrow_drop_down_rounded, color: p.accent),
-                    items: [
-                      for (var g = 0; g < routeCount; g++)
-                        if ((routeMask & (1 << g)) != 0)
-                          DropdownMenuItem<int>(
-                            value: g,
-                            child: Text(
-                              routeNames[g],
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: g == editorGroup ? p.accent : p.text,
-                                fontWeight: g == editorGroup
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
+                  child: _PlugTraced(
+                    id: 'plug.hero.route',
+                    widget: 'dropdown',
+                    builder: (_, report) => DropdownButton<int>(
+                      isExpanded: true,
+                      // 值必须同时满足「路号合法」与「当前生效掩码包含该路」，
+                      // 否则 DropdownButton 会因 value 不在 items 里触发断言，
+                      // 或显示空白（关掉总线后编辑器目标路未回落）。
+                      value: editorGroup >= 0 &&
+                              editorGroup < routeCount &&
+                              (routeMask & (1 << editorGroup)) != 0
+                          ? editorGroup
+                          : null,
+                      isDense: true,
+                      dropdownColor: p.panelRaised,
+                      style: labelOf(p),
+                      hint: Text(
+                        l10nOf(context).plugRouteBypassed,
+                        style: labelOf(p, size: 12, color: p.textDim),
+                      ),
+                      disabledHint: Text(
+                        manager.isSlotEditorOpen(slot)
+                            ? l10nOf(context).plugRouteLocked
+                            : l10nOf(context).plugRouteBypassed,
+                        style: labelOf(p, size: 12, color: p.textDim),
+                      ),
+                      icon: Icon(Icons.arrow_drop_down_rounded, color: p.accent),
+                      items: [
+                        for (var g = 0; g < routeCount; g++)
+                          if ((routeMask & (1 << g)) != 0)
+                            DropdownMenuItem<int>(
+                              value: g,
+                              child: Text(
+                                routeNames[g],
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: g == editorGroup ? p.accent : p.text,
+                                  fontWeight: g == editorGroup
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
                               ),
                             ),
-                          ),
-                    ],
-                    onChanged:
-                        (routeMask == 0 || locked)
-                        ? null // 路由锁定：仅编辑器打开时禁切换（busy 中可切看各路）
-                        : (val) {
-                            if (val == null) return;
-                            // P2 自动记录：离开当前路由前落盘 A/B 激活槽。
-                            manager.autoSaveAb(slot, group: editorGroup);
-                            model.setVbPluginEditorGroup(val);
-                          },
+                      ],
+                      onChanged:
+                          (routeMask == 0 || locked)
+                          ? null // 路由锁定：仅编辑器打开时禁切换（busy 中可切看各路）
+                          : (val) {
+                              if (val == null) return;
+                              report(val);
+                              // P2 自动记录：离开当前路由前落盘 A/B 激活槽。
+                              manager.autoSaveAb(slot, group: editorGroup);
+                              model.setVbPluginEditorGroup(val);
+                            },
+                  ),
                   ),
                 ),
               ),
@@ -624,6 +667,8 @@ class _ActivePluginHero extends StatelessWidget {
           // 三态：已旁路（danger）/ 部分旁路（warning，Z15 保护旁路的当前路）
           // / 生效中（selected）。语义与数据源见上方 partialBypass 注释。
           AuraChip(
+            key: const ValueKey('plug.hero.bypass'),
+            traceSection: 'plugins',
             isBypassed
                 ? l10nOf(context).chainBypassed
                 : (partialBypass
@@ -643,21 +688,28 @@ class _ActivePluginHero extends StatelessWidget {
           ),
           const SizedBox(width: AuraSpace.sm),
           // 卸载按钮（旁路切换在途时同样禁点，避免重挂竞态）
-          OutlinedButton.icon(
-            onPressed: (isBusy || manager.isSlotBypassPending(slot))
-                ? null
-                : () => manager.unloadPlugin(slot: slot),
-            icon: const Icon(Icons.eject_rounded, size: 15),
-            label: Text(l10nOf(context).dlgUnload),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.error,
-              side: BorderSide(color: p.error.withValues(alpha: 0.4)),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AuraSpace.md,
-                vertical: AuraSpace.xs,
+          _PlugTraced(
+            id: 'plug.hero.unload',
+            label: l10nOf(context).dlgUnload,
+            builder: (_, report) => OutlinedButton.icon(
+              onPressed: (isBusy || manager.isSlotBypassPending(slot))
+                  ? null
+                  : () {
+                      report();
+                      manager.unloadPlugin(slot: slot);
+                    },
+              icon: const Icon(Icons.eject_rounded, size: 15),
+              label: Text(l10nOf(context).dlgUnload),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: p.error,
+                side: BorderSide(color: p.error.withValues(alpha: 0.4)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.md,
+                  vertical: AuraSpace.xs,
+                ),
+                visualDensity: VisualDensity.compact,
               ),
-              visualDensity: VisualDensity.compact,
-            ),
+          ),
           ),
         ],
       ),
@@ -701,15 +753,21 @@ class _ActivePluginHero extends StatelessWidget {
                       style: labelOf(p, size: 11.5, color: p.textDim),
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        manager.applyEditorStateNow(slot: slot),
-                    icon: const Icon(Icons.check_rounded, size: 14),
-                    label: Text(l10nOf(context).plugApplyNow),
-                    style: TextButton.styleFrom(
-                      foregroundColor: p.accent,
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  _PlugTraced(
+                    id: 'plug.hero.applyNow',
+                    label: l10nOf(context).plugApplyNow,
+                    builder: (_, report) => TextButton.icon(
+                      onPressed: () {
+                        report();
+                        manager.applyEditorStateNow(slot: slot);
+                      },
+                      icon: const Icon(Icons.check_rounded, size: 14),
+                      label: Text(l10nOf(context).plugApplyNow),
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.accent,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ),
                   ),
                   const SizedBox(width: AuraSpace.sm),
                   Text(
@@ -718,20 +776,29 @@ class _ActivePluginHero extends StatelessWidget {
                   ),
                   const SizedBox(width: AuraSpace.xs),
                   AuraSwitch(
+                    key: const ValueKey('plug.hero.autoApply'),
+                    traceSection: 'plugins',
                     value: manager.isEditorAutoApply(slot),
                     onChanged: (v) =>
                         manager.setEditorAutoApply(v, slot: slot),
                   ),
                   const SizedBox(width: AuraSpace.sm),
-                  OutlinedButton.icon(
-                    onPressed: manager.isEditorBaselineReady(slot)
-                        ? () => manager.restoreEditorBaseline(slot: slot)
-                        : null,
-                    icon: const Icon(Icons.restore_rounded, size: 14),
-                    label: Text(l10nOf(context).plugRestoreOpen),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  _PlugTraced(
+                    id: 'plug.hero.restore',
+                    label: l10nOf(context).plugRestoreOpen,
+                    builder: (_, report) => OutlinedButton.icon(
+                      onPressed: manager.isEditorBaselineReady(slot)
+                          ? () {
+                              report();
+                              manager.restoreEditorBaseline(slot: slot);
+                            }
+                          : null,
+                      icon: const Icon(Icons.restore_rounded, size: 14),
+                      label: Text(l10nOf(context).plugRestoreOpen),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ),
                   ),
                 ],
               ),
@@ -864,38 +931,43 @@ class _ActivePluginHero extends StatelessWidget {
                     border: Border.all(color: p.hairline),
                   ),
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                    isExpanded: true,
-                      value: currentStage,
-                      isDense: true,
-                      dropdownColor: p.panelRaised,
-                      style: labelOf(p),
-                      icon: Icon(
-                        Icons.arrow_drop_down_rounded,
-                        color: p.accent,
+                    child: _PlugTraced(
+                      id: 'plug.hero.stage',
+                      widget: 'dropdown',
+                      builder: (_, report) => DropdownButton<int>(
+                        isExpanded: true,
+                          value: currentStage,
+                          isDense: true,
+                          dropdownColor: p.panelRaised,
+                          style: labelOf(p),
+                          icon: Icon(
+                            Icons.arrow_drop_down_rounded,
+                            color: p.accent,
+                          ),
+                          items: PluginInsertStage.values.map((stg) {
+                                return DropdownMenuItem<int>(
+                                  value: stg,
+                                  child: Text(
+                                    PluginInsertStage.labelOf(stg),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: stg == currentStage
+                                          ? p.accent
+                                          : p.text,
+                                      fontWeight: stg == currentStage
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              report(val);
+                              manager.setInsertStage(val, slot: slot);
+                            }
+                          },
                       ),
-                      items: PluginInsertStage.values.map((stg) {
-                            return DropdownMenuItem<int>(
-                              value: stg,
-                              child: Text(
-                                PluginInsertStage.labelOf(stg),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: stg == currentStage
-                                      ? p.accent
-                                      : p.text,
-                                  fontWeight: stg == currentStage
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          manager.setInsertStage(val, slot: slot);
-                        }
-                      },
                     ),
                   ),
                 ),

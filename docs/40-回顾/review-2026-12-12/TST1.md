@@ -125,6 +125,8 @@
 - 需裁定：否
 
 ### TST1-16 [高] ASIO driver smoke 可劫持生产参数共享块并残留稀疏项
+
+**【2026-12-13 复核已完成】** 已由 `2356675a`（test(smoke): TST1-16 reject active external writer on ASIO params block）修复，登记册此前未回标。
 - 位置：test/smoke/smoke_asio_driver.py:310-346、test/smoke/smoke_asio_driver.py:769-790
 - 类别：并发与RT
 - 证据：撞上既有共享块不验 magic/version 直接读 seq 继续写；既有 seq 为奇数时发布奇偶反转；与运行中 App 并发写同块 seq 竞态；段末只复位 channels.mode，upmix_fill 等稀疏项残留。

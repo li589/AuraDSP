@@ -25,6 +25,8 @@ class _EqualizerCard extends StatelessWidget {
           : null,
       latencyTick: model.getComponentLatencyTick('eq'),
       trailing: AuraSwitch(
+        key: const ValueKey('param.eq.enable'),
+        traceSection: 'eq',
         value: model.eqOn,
         onChanged: (v) => model.setInt('eq.enable', v ? 1 : 0),
       ),
@@ -75,6 +77,10 @@ class _EqualizerAdvanced extends StatelessWidget {
                       ? SizedBox(
                           width: 150,
                           child: AuraDropdown<int>(
+                            // 窄屏下拉与宽屏选项 chip 是同一个参数的两种呈现，
+                            // 录制 id 同源：下拉 eq.filter，chip eq.filter#<序号>。
+                            key: const ValueKey('eq.filter'),
+                            traceSection: 'eq',
                             value: m.eqFilter,
                             height: 30,
                             items: [
@@ -112,16 +118,22 @@ class _EqualizerAdvanced extends StatelessWidget {
                           alignment: WrapAlignment.end,
                           children: [
                             AuraChoiceChip(
+                              key: const ValueKey('eq.filter#0'),
+                              traceSection: 'eq',
                               label: l.eqFilterMinphase,
                               selected: m.eqFilter == 0,
                               onTap: () => m.setEqFilter(0),
                             ),
                             AuraChoiceChip(
+                              key: const ValueKey('eq.filter#1'),
+                              traceSection: 'eq',
                               label: l.eqFilterIir6,
                               selected: m.eqFilter == 1,
                               onTap: () => m.setEqFilter(1),
                             ),
                             AuraChoiceChip(
+                              key: const ValueKey('eq.filter#2'),
+                              traceSection: 'eq',
                               label: l.eqFilterIir12,
                               selected: m.eqFilter == 2,
                               onTap: () => m.setEqFilter(2),
@@ -149,6 +161,8 @@ class _EqualizerAdvanced extends StatelessWidget {
                         ? SizedBox(
                             width: 150,
                             child: AuraDropdown<int>(
+                              key: const ValueKey('eq.interp'),
+                              traceSection: 'eq',
                               value: m.eqInterp,
                               height: 30,
                               items: [
@@ -180,6 +194,8 @@ class _EqualizerAdvanced extends StatelessWidget {
                             alignment: WrapAlignment.end,
                             children: [
                               AuraChoiceChip(
+                                key: const ValueKey('eq.interp#0'),
+                                traceSection: 'eq',
                                 label: l.eqInterpMakima,
                                 selected: m.eqInterp == 1,
                                 onTap: m.eqFilter == 0
@@ -187,6 +203,8 @@ class _EqualizerAdvanced extends StatelessWidget {
                                     : null,
                               ),
                               AuraChoiceChip(
+                                key: const ValueKey('eq.interp#1'),
+                                traceSection: 'eq',
                                 label: l.eqInterpPchip,
                                 selected: m.eqInterp == 0,
                                 onTap: m.eqFilter == 0
@@ -207,6 +225,8 @@ class _EqualizerAdvanced extends StatelessWidget {
             child: Column(
               children: [
                 _AutoGainRow(
+                  traceId: 'param.eq.autogain',
+                  traceSection: 'eq',
                   label: l.autoGainCompensation,
                   tooltip: l.autoGainCompensationTooltip,
                   value: m.eqAutoGain,
@@ -215,6 +235,8 @@ class _EqualizerAdvanced extends StatelessWidget {
                 ),
                 const SizedBox(height: AuraSpace.xs),
                 ValueSlider(
+                  controlId: 'param.eq.outgain',
+                  controlSection: 'eq',
                   label: l.outputGainGate,
                   infoMessage: l.outputGainGateTooltip,
                   value: m.eqOutputGain,

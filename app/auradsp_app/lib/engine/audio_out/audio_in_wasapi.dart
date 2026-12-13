@@ -42,6 +42,8 @@ Pointer<T> _vt<T extends NativeType>(Pointer<Void> obj, int index) {
 /// （COM 对象字段 late final），换端点须新建实例（与
 /// WasapiOut 同口径）。
 final class WasapiCapture {
+  // 40 ms shared-mode buffer (was 20 ms): same rationale as WasapiOut.
+  static const int _kSharedBuffer100Ns = 400000;
   final DynamicLibrary ole32 = DynamicLibrary.open('ole32.dll');
 
   late final int Function(
@@ -320,7 +322,7 @@ final class WasapiCapture {
       requestedRateApplied = true;
     }
 
-    var hrInit = initializeFn(client, 0, flags, 200000, 0, fmtPtr, nullptr);
+    var hrInit = initializeFn(client, 0, flags, _kSharedBuffer100Ns, 0, fmtPtr, nullptr);
     if (hrInit != 0 && requestedRateApplied) {
       dbgLog(
         'WASAPI-IN Initialize(rate=$requestedSampleRate) rejected '
@@ -330,7 +332,7 @@ final class WasapiCapture {
       customFmt = null;
       requestedRateApplied = false;
       fmtPtr = pFmt.value;
-      hrInit = initializeFn(client, 0, flags, 200000, 0, fmtPtr, nullptr);
+      hrInit = initializeFn(client, 0, flags, _kSharedBuffer100Ns, 0, fmtPtr, nullptr);
       malloc.free(rejected);
     }
     if (requestedRateApplied) {

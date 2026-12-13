@@ -6,12 +6,14 @@
 // 仅开发验证用途，不进发行包。
 //
 // 用法：
-//   vaio_set_format show <端点名子串>
-//       打印端点的设备格式与当前混音格式。
-//   vaio_set_format set <端点名子串> <采样率> <声道> <容器位深> <有效位深> <pcm|float>
+//   vaio_set_format show <端点名子串> [render|capture]
+//       打印端点的设备格式与当前混音格式。方向默认 render；WIN-21 起
+//       捕获端点也需要校正到 48000/2ch/float32。
+//   vaio_set_format set <端点名子串> <采样率> <声道> <容器位深> <有效位深> <pcm|float> [render|capture]
 //       例：vaio_set_format set AuraVAIO 96000 2 32 24 pcm   （24-in-32）
 //           vaio_set_format set AuraVAIO 44100 2 24 24 pcm   （24 紧密）
 //           vaio_set_format set AuraVAIO 48000 6 32 32 float （5.1 float）
+//           vaio_set_format set AuraVAIO 48000 2 32 32 float capture
 //       声道掩码按 2=立体声 / 4=四声道 / 6=5.1 SURROUND / 8=7.1 SURROUND。
 //
 // 构建：cl /utf-8 /EHsc /O2 vaio_set_format.cpp /link ole32.lib uuid.lib
@@ -85,13 +87,27 @@ static DWORD MaskForChannels(int ch) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        printf("usage: vaio_set_format show <name-substr>\n"
+        printf("usage: vaio_set_format show <name-substr> [render|capture]\n"
                "       vaio_set_format set <name-substr> <rate> <ch> "
-               "<containerBits> <validBits> <pcm|float>\n");
+               "<containerBits> <validBits> <pcm|float> [render|capture]\n");
         return 2;
     }
     const bool doSet = _wcsicmp(argv[1], L"set") == 0;
     const std::wstring needle = argv[2];
+
+    // WIN-21：方向为尾随可选项，缺省 render 保持旧调用兼容。
+    EDataFlow flow = eRender;
+    {
+        const int dirArg = doSet ? 8 : 3;
+        if (argc > dirArg) {
+            if (_wcsicmp(argv[dirArg], L"capture") == 0) flow = eCapture;
+            else if (_wcsicmp(argv[dirArg], L"render") != 0) {
+                printf("direction must be render or capture\n");
+                return 2;
+            }
+        }
+    }
+    const char* flowLabel = (flow == eCapture) ? "capture" : "render";
 
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hr)) { printf("CoInitializeEx failed 0x%08lx\n", (unsigned long)hr); return 1; }
@@ -102,7 +118,7 @@ int wmain(int argc, wchar_t** argv) {
     if (FAILED(hr)) { printf("enumerator failed 0x%08lx\n", (unsigned long)hr); return 1; }
 
     IMMDeviceCollection* coll = nullptr;
-    hr = en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &coll);
+    hr = en->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &coll);
     if (FAILED(hr)) { printf("enum failed 0x%08lx\n", (unsigned long)hr); return 1; }
 
     IMMDevice* dev = nullptr;
@@ -133,8 +149,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     coll->Release();
     en->Release();
-    if (!dev) { printf("no active render endpoint matches the substring\n"); return 1; }
-    printf("endpoint: %ls\n", devName.c_str());
+    if (!dev) { printf("no active %s endpoint matches the substring\n", flowLabel); return 1; }
+    printf("endpoint (%s): %ls\n", flowLabel, devName.c_str());
 
     IPolicyConfig* pol = nullptr;
     hr = CoCreateInstance(CLSID_PolicyConfigClient, nullptr, CLSCTX_ALL,

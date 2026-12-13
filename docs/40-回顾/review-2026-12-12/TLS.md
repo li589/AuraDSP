@@ -889,6 +889,8 @@
 ## E 组：windows/build_windows.ps1、windows/perf_regression.py、uitest/ui_case_gen.py、uitest/ui_trace_collect.py
 
 ### TLS-108 [高] build_windows -Package 无 driver/ 时签名门被跳过仍出无驱动 zip
+
+**【2026-12-13 复核已完成】** 已由 `477cc39c`（fix(installer): TLS-108 require driver/ for packaging verify gate）修复，登记册此前未回标。
 - 位置：tools/windows/build_windows.ps1:587-591,647-658
 - 类别：契约一致性
 - 证据：-Package 时 driver/ 缺失只警告、staging 失败降级，verify 跳过签名门，最终仍产出无驱动 zip 并报成功——与脚本注释承诺（发行必需、缺件拒包）相悖。驱动 .cat 签名正是 r52 事故后「出包前必在位验签名者」的红线。
@@ -1227,6 +1229,9 @@
 - 需裁定：否
 
 ### TLS-149 [中]cal2vdc 只在 44.1k 拟合校验，48k 响应从未核对
+
+**【2026-12-13 复核】仍存疑**：拟合与回读校验仍只在 44.1k（`tools/themes/calibration/cal2vdc.py:429-453`），`conversion_report.csv` 没有 48k 偏差列。需要纯计算的 48k 偏差测量加 owner 的可接受阈值。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：tools/calibration/cal2vdc.py:382-450
 - 类别：正确性
 - 证据：拟合与校验只在 44.1kHz 做，48kHz（更常见播放采样率）下响应偏差从未核对；缺证据：48k 偏差量级实测数据。

@@ -162,6 +162,8 @@ class _ArbmagCardState extends State<_ArbmagCard> {
       trailing: Opacity(
         opacity: m.systemFxCardBlocked('arbmag') ? 0.35 : 1.0,
         child: AuraSwitch(
+          key: const ValueKey('param.arbmag.enable'),
+          traceSection: 'arbmag',
           value: m.systemFxCardBlocked('arbmag') ? false : m.arbmagOn,
           onChanged:
               m.systemFxCardBlocked('arbmag') ? null : m.setArbmagEnabled,
@@ -188,6 +190,8 @@ class _ArbmagCardState extends State<_ArbmagCard> {
               SizedBox(
                 width: context.isMobile ? 148 : 180,
                 child: AuraDropdown<String>(
+                  key: const ValueKey('arbmag.preset'),
+                  traceSection: 'arbmag',
                   value: m.arbmagString == _kPresetHarman
                       ? 'harman'
                       : m.arbmagString == _kPresetDiffuse
@@ -627,6 +631,8 @@ class _ArbmagAdvanced extends StatelessWidget {
             child: Column(
               children: [
                 _AutoGainRow(
+                  traceId: 'param.arbmag.autogain',
+                  traceSection: 'arbmag',
                   label: l.autoGainCompensation,
                   tooltip: l.autoGainCompensationTooltip,
                   value: m.arbmagAutoGain,
@@ -635,6 +641,8 @@ class _ArbmagAdvanced extends StatelessWidget {
                 ),
                 const SizedBox(height: AuraSpace.xs),
                 ValueSlider(
+                  controlId: 'param.arbmag.outgain',
+                  controlSection: 'arbmag',
                   label: l.outputGainGate,
                   infoMessage: l.outputGainGateTooltip,
                   value: m.arbmagOutputGain,

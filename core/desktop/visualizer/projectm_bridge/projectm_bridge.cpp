@@ -1008,7 +1008,7 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     if (!std::isfinite(fps) || fps <= 0.0f) fps = 60.0f;
 #if !AURADSP_PM_HAS_GL_PLATFORM
     (void)width; (void)height; (void)fps; (void)active;
-    return nullptr;  // GL platform layer is Windows/WGL or Android/EGL only.
+    return nullptr;  // No GL platform layer (WGL / EGL / GLX) in this build.
 #else
     auto ctx = std::make_shared<auradsp_projectm_context>();
     if (!ctx) return nullptr;
@@ -1453,7 +1453,7 @@ AURADSP_PROJECTM_EXPORT int auradsp_projectm_load_preset(
 
 AURADSP_PROJECTM_EXPORT int auradsp_projectm_has_current_gl_context(void) {
     // Amended semantics (W3): the bridge owns the context now; this
-    // reports that a built-in GL platform layer (WGL / EGL) exists.
+    // reports that a built-in GL platform layer (WGL / EGL / GLX) exists.
     // Per-instance readiness is observable through create() succeeding.
 #if !AURADSP_PM_HAS_GL_PLATFORM
     return 0;

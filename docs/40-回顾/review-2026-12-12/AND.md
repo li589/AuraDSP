@@ -5,6 +5,9 @@
 - AOCI_READ_MODE: NONE（直接读源码）。
 
 ### AND-01 [高] Root 守望守护进程抽象 socket 无对端认证，任意本地进程可下发 start/uids/param/stop
+
+**【2026-12-13 复核】存疑 → 确认**：accept 后直接 serve（`WatchDaemon.java:84-107`、`:158`），全链路无对端凭据校验（全仓 Java/Kotlin 无 `getPeerCredentials`）。仓内唯一真机记录是 SELinux Permissive（`.ai/memory/2026-12-06.md`），抽象 socket 对任意本地应用同等可达。未做第三方 App 实连复现，Enforcing 设备上的可达性未取证——不影响「无对端认证」成立。未修；最小修法：`serve()` 入口校验对端 uid。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java:61-85,119-219；app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/WatchDaemonClient.kt:25,136-161
 - 类别：安全
 - 证据：守护进程以 root app_process 常驻，`new LocalServerSocket("auradsp-watch")` 后 accept 即 serve，dispatch 不查 `client.getPeerCredentials()`（uid/pid），命令含 start（改 UID 名单并 attach 效果）、param（任意命名参数下发到效果实例）、stop（detach 全部并退出）。客户端注释称「抽象 socket 无需文件权限」——这恰恰意味着没有文件权限这道门。存疑：SELinux 是否阻止 untrusted_app 连接该 root 域的抽象 socket 未在代码层保证、也未见注释论证；同域/系统进程与已 root 的其它应用确定可达。
@@ -13,6 +16,9 @@
 - 需裁定：否
 
 ### AND-02 [高] HAL 命名参数面无调用方区分：能创建 EQ 型效果的应用即可下发任意引擎参数（含脚本/文件路径类）存疑
+
+**【2026-12-13 复核】存疑 → 确认（高，需裁定）**：命名参数除几何 id 外直达引擎（`AidlEffectBase.cpp:1299-1302`），参数表含 `liveprog.code` 与 `convolver.ir.path`；HAL 以标准 EQ type 注册（`effect/main.cpp:21`）、无任何调用方判定（`core/android/hal` 无 `getCallingUid` 类检查）。产品自己的普通 App 进程已在真机走通同一路径（`RootEffectBridge.kt:142-152`），第三方 App 与之在框架和 HAL 眼里同为普通应用。未修；待 owner 裁定 allowlist 范围（是否允许其它应用调参）。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：core/android/hal/src/AidlEffectBase.cpp:1041-1121（applyVendorExt 全量转发）；core/android/hal/effect/AuradspEngine.cpp:459-467（setNamedParam 直达 auradsp_set_param）；core/android/hal/src/Exports.cpp:42-44（type=EQ、INSERT）
 - 类别：安全
 - 证据：效果以标准 EQ type UUID 注册，applyVendorExt 对 paramId=0x100 的命名参数只做长度校验便转发引擎参数面，引擎侧仅拦截 channels.count/mode 两个几何 id。参数集合包含 liveprog.code（EEL 脚本，注释见 AidlEffectBase.cpp:53）、文件路径类参数等高权限面，执行进程是 hal_audio_default/audioserver。存疑：AudioEffect 创建所需的 MODIFY_AUDIO_SETTINGS 为 normal 权限（安装即授），且 session 0 全局 attach 的实际可达性需真机验证；若可达，任意应用可让特权进程执行脚本/读文件路径。
@@ -117,6 +123,9 @@
 - 需裁定：否
 
 ### AND-15 [中] 描述符声明 Volume::CTRL 但 volumeStereo 只记录不路由，音量控制契约存疑
+
+**【2026-12-13 复核】存疑 → 误报（证伪）**：复查行说「未见」的实测记录在仓内——`.ai/memory/2026-10-09.md`：未路由时框架仍外施音量（用户音量正常）。AOSP 默认软件效果同为 `CTRL` + 只存不施加（`EqualizerSw.cpp:95`、`BassBoostSw.cpp:74`、`EffectContext.cpp:155-161`）。不需要改 Flags，也不需要路由。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：core/android/hal/src/Exports.cpp:44；core/android/hal/src/AidlEffectBase.cpp:803-809（"accepted, not routed"）
 - 类别：契约一致性
 - 证据：flags.volume=CTRL 表示效果接管音量，框架把 volumeStereo 下发给效果并期望其施加；实现仅存回读值。存疑：该 ROM/AudioFlinger 是否仍在效果外施加音量未见验证记录。

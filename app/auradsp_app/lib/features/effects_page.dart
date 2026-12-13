@@ -192,6 +192,8 @@ class EffectsPage extends StatelessWidget {
         builder: (_, _) => SizedBox(
           width: 168,
           child: AuraDropdown<String>(
+            key: const ValueKey('effects.category'),
+            traceSection: 'effects',
             value: model.effectsCategory,
             isExpanded: true,
             items: [
@@ -252,6 +254,11 @@ class ValueSlider extends StatefulWidget {
   /// 旧的 `slider.<label>`（后者会随本地化变化，只作兼容兜底）。
   final String? controlId;
   final String? controlSection;
+
+  /// 引擎参数 id（`ParamSlider` 传 `param.id`）：写进 `control.hit` 的 `param`
+  /// 字段，UI→DSP 链路核对据此与 `param.send` / `engine.ack` 对账。手写滑块
+  /// 没有 `ParamSpec`，不传。
+  final String? controlParam;
   final double value;
   final double defaultValue;
   final double min, max;
@@ -273,6 +280,7 @@ class ValueSlider extends StatefulWidget {
     required this.label,
     this.controlId,
     this.controlSection,
+    this.controlParam,
     required this.value,
     required this.defaultValue,
     required this.min,
@@ -361,6 +369,11 @@ class _ValueSliderState extends State<ValueSlider> {
           );
 
     final traceId = widget.controlId ?? 'slider.${widget.label}';
+    if (widget.controlId != null) {
+      // 与 ParamSlider 同口径：构建期按稳定 id 登记，覆盖率分母才含未被
+      // 拖动过的手写滑块（无 id 的仍只在命中时按 label 兜底登记）。
+      DebugTrace.instance.registerControl(traceId, kind: 'slider');
+    }
     final sliderWidget = Builder(
       builder: (sliderContext) => Slider(
         // 手写 ValueSlider 没有稳定 param id，不按本地化 label 新增 key，
@@ -375,18 +388,17 @@ class _ValueSliderState extends State<ValueSlider> {
                 setState(() => _dragging = v);
                 // 用 Slider 自身的 context：外层 context 属于整行（含标签、
                 // 读数与重置按钮），录出的矩形不是拖动目标。
+                // 这一条就是本次改动的全部上报：此前这里另发一条以本地化
+                // label 为 id 的 uiControl，与 controlHit 重复且 id 随语言变
+                // （审查登记 APP2-51），2026-12-13 随单通道合并去掉。
                 DebugTrace.instance.controlHit(
                   traceId,
                   context: sliderContext,
                   widget: widget.controlId == null ? 'rawSlider' : 'slider',
                   section: widget.controlSection ?? 'effects',
+                  param: widget.controlParam,
                   label: widget.label,
                   value: v,
-                );
-                DebugTrace.instance.uiControl(
-                  widget.label,
-                  v,
-                  widget: 'slider',
                 );
                 widget.onChanged(v);
               }

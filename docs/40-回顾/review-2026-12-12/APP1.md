@@ -163,6 +163,9 @@
 - 需裁定：否
 
 ### APP1-20 [中][存疑] LiveProg 整数步进/enum 滑块拖动绕过 35ms 节流，每 tick 同步编译整段代码
+
+**【2026-12-13 复核】存疑 → 确认**：`state.dart:1483-1487` 整数/enum 滑块走 `_sendLiveprogCodeNow`，绕过 35 ms 节流，isolate 内同步编译。仓内留档编译耗时 24–38 ms、大脚本更长（`smoke_liveprog_race.py`），且 `audio_out_wasapi.dart:211-216` 记录「一次超过一个周期的 isolate 停顿即爆音」。`b215d3e7`（共享缓冲 20 → 40 ms）是缓解不是修复。未修；修法二选一：同样走节流（整数/enum 滑块最多延迟 35 ms），或把 EEL 编译移出音频 isolate。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/core/state.dart:1476,1488
 - 类别：性能/并发与RT
 - 证据：整数步进/enum 滑块拖动不走节流，每 tick 下发整段代码并在音频 isolate 同步编译。缺单次 EEL 编译耗时与 underrun 定量证据，故存疑。
@@ -419,6 +422,9 @@
 - 需裁定：否
 
 ### APP1-52 [中][存疑] builtin_dirs rel 未做穿越校验，../ 可把插件扫描目录指到安装根外
+
+**【2026-12-13 复核】存疑 → 误报（证伪）**：登记文件只从安装目录读（`builtin_dirs.dart:37-44`），`rel` 由打包器固定生成；能改写它的人已具备安装目录写权限。而「扫描目录在安装根之外」本就是用户经 UI 可做的既有能力（`state_session.dart:108-119`）。没有被绕过的信任边界；`../` 校验至多是加固项。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/core/io/builtin_dirs.dart:39-69
 - 类别：安全/正确性
 - 证据：rel 未校验穿越，../ 可越出安装根；空 rel 登记根身；首根损坏/空表遮蔽后续候选根。缺登记文件信任边界定案，故存疑。
@@ -515,6 +521,9 @@
 - 需裁定：否
 
 ### APP1-64 [中][存疑] ASIO 参数载荷 8127B 按字母序截断丢尾，graph.order 恒最先丢
+
+**【2026-12-13 复核】仍存疑**：截断机制属实（`audio_isolate_asio.dart:47-74`、`:222-234`）；静态估算全量载荷 7.0–11.3 KB，跨过 8127 上限，取决于真实镜像的浮点文本长度。需要实测截断前的 `bytes.length` 分布。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/engine/audio_isolate_asio.dart:49-72,228-235
 - 类别：契约一致性/数据错
 - 证据：载荷超限按字母序截断，graph.order 追加最后恒最先被丢，状态层无感知。缺载荷实际大小分布证据，故存疑。
@@ -547,6 +556,9 @@
 - 需裁定：否
 
 ### APP1-68 [中] 空字符串清除语义在 VB/ASIO 桥被 bytes<=0 拒绝，IR/VDC/ArbMag 清除不生效
+
+**【2026-12-13 已修复】** VB 桥入口 `vb_set_param_str` 与字符串镜像 `StrMirrorSet`、ASIO 桥入口 `asio_set_param_str` 把 `bytes<=0` 放宽为 `bytes<0`：空串（bytes==0）作为显式清除透传给引擎，负长度与空指针仍拒；isolate `setParamStr` 派发点的桥回执判读改走 `bridgeSetParamStrOk`（原先把 ASIO/VAIO 的成功回执也当异常打日志）；`aurabridge.h` 契约注释同步。Dart 侧计数判读此前已由 APP1-131 修掉。验证：`smoke_vm_bridge` / `smoke_asio_bridge` / `smoke_vaio_bridge` 新增空串清除断言（修前红：回 -2、IR 仍挂着；只放开入口不放镜像时，VB 一次 CHANGE 重建后 IR 复活），修后三桥全绿；`bridge_replay_test` 新增派发点守卫。修于 `3bf471cc`。
+
 - 位置：app/auradsp_app/lib/engine/bridge_manager.dart:318-326,509
 - 类别：正确性/契约一致性
 - 证据：桥侧以 bytes<=0 判失败，空字符串清除被拒；回放计数混淆 VB 0=失败与 ASIO/VAIO 0=成功。
@@ -635,6 +647,9 @@
 - 需裁定：否
 
 ### APP1-79 [中][存疑] WASAPI 格式解析不校验位深/声道掩码，非 float32/16/32 格式被按 int32 误读误写
+
+**【2026-12-13 复核】仍存疑**：解析与转换未变（`audio_out_wasapi.dart:82-102`、`:177-188`）；仓内只有一条捕获端点 `GetMixFormat` = float32 的留档。需要多机采集共享模式 `GetMixFormat` 的位深与 SubFormat 分布。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/engine/audio_out/audio_out_wasapi.dart:82-101,177-187；app/auradsp_app/lib/engine/audio_out/audio_in_wasapi.dart:397-401
 - 类别：正确性/平台条件
 - 证据：WavFormatEx.read 只取 tag/ch/rate/bits 与 SubFormat 是否 float，不读 dwChannelMask/validBits/blockAlign，不校验 cbSize。转换仅区分 float、16 位、其余一律 int32：24 位 packed、8 位、float64 被以 4 字节步长误处理；6ch 后置对掩码无从分辨。共享模式通常 float32，现网概率低，故存疑。
@@ -789,6 +804,9 @@
 - 需裁定：是（enable 存意图还是生效态）
 
 ### APP1-99 [低][存疑] MilkDrop 用户/内置绝对路径随预设导出，未统一转 builtin: 可移植引用
+
+**【2026-12-13 复核】仍存疑**：内置半已转 `builtin:`，用户文件绝对路径仍随预设导出（`param_schema.dart:1811-1819`）。需要 owner 给产品口径：预设是否携带 MilkDrop 选择、携带时取什么形态。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/core/param_schema.dart:1805-1813,2140-2146；app/auradsp_app/lib/core/visualizer_types.dart:356-411；app/auradsp_app/lib/core/session_memory.dart:119；app/auradsp_app/lib/core/presets.dart:547-551
 - 类别：契约一致性/数据错
 - 证据：预设/会话边界未统一把 MilkDrop 路径转 builtin:<分类/文件> 可移植引用，用户文件绝对路径随预设导出到他机失效。缺预设携带 MilkDrop 选择的口径定案，故存疑。
@@ -966,6 +984,9 @@
 - 需裁定：否
 
 ### APP1-124 [低][存疑] ASIO telemetry version>4 整块拒绝并报 absent
+
+**【2026-12-13 复核】仍存疑**：读方对 `version > 4` 整块拒绝（`audio_isolate_asio.dart:332-336`）；v2→v3→v4 确为尾部追加，但仓内没有「v5 只追加、读方向前兼容」的成文承诺。需要 owner 确认 telemetry 版本契约。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/engine/audio_isolate_asio.dart:334,520-535
 - 类别：契约一致性
 - 证据：版本高于已知即整块拒绝，新驱动旧 App 时误报 DAW 缺席。缺 v5 只追加承诺，故存疑。

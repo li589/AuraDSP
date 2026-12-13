@@ -12,7 +12,9 @@ test_stop → stop（running=false）。
 import ctypes
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 # S1（2026-11-01）：仓库根由 __file__ 推导，替代作者机硬编码
@@ -34,7 +36,8 @@ if not path:
 b = ctypes.CDLL(path)
 # 2026-10-30 过渡期清理：公共面只导出 ab_*，测试沿用旧名做局部别名。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bridge_compat import alias_common, start_asio  # noqa: E402
+from bridge_compat import (  # noqa: E402
+    alias_common, start_asio, write_delta_ir_wav)
 
 alias_common(b, "asio")
 b.asio_start = start_asio(b)
@@ -174,6 +177,37 @@ check("liveprog code roundtrip", n > 0 and back == LP_CODE,
 # 复位：关闭 liveprog（slider1 默认 0 会静音后续 tone 断言），下游回归出厂条件。
 rc = b.asio_set_param(b"liveprog.enable", 0, ctypes.byref(ctypes.c_int32(0)))
 check("liveprog disable (downstream restore)", rc == 0, f"rc={rc}")
+
+# ---- APP1-68：空串清除语义（与 VB 桥同款回归）----
+# IR / VDC / ArbMag 的清除走空串，引擎把 bytes==0 当显式卸载；桥此前以
+# bytes<=0 判坏参数（-2），清除在 ASIO 模式永不生效。
+IRP = b"convolver.ir.path"
+_ir_dir = tempfile.mkdtemp(prefix="auradsp_app1_68_")
+try:
+    _ir_file = os.path.join(_ir_dir, "delta48.wav")
+    write_delta_ir_wav(_ir_file)
+    _irb = _ir_file.encode("utf-8")
+    rc = b.asio_set_param_str(IRP, _irb, len(_irb))
+    check("APP1-68 ir load via string channel", rc == 0, f"rc={rc}")
+    rc, ir_frames = asio_get_int("convolver.ir.frames")
+    check("APP1-68 precondition: ir loaded", rc == 0 and ir_frames > 0,
+          f"rc={rc} frames={ir_frames}")
+    # 放行的是 0：负长度与空指针仍是坏参数，且不得把已加载的 IR 清掉。
+    check("APP1-68 negative bytes still rejected",
+          b.asio_set_param_str(IRP, b"", -1) == -2)
+    check("APP1-68 null utf8 still rejected",
+          b.asio_set_param_str(IRP, None, 0) == -2)
+    rc, ir_frames = asio_get_int("convolver.ir.frames")
+    check("APP1-68 bad args kept the ir", rc == 0 and ir_frames > 0,
+          f"rc={rc} frames={ir_frames}")
+    # 清除本体。
+    rc = b.asio_set_param_str(IRP, b"", 0)
+    check("APP1-68 EMPTY-STRING CLEAR ACCEPTED", rc == 0, f"rc={rc}")
+    rc, ir_frames = asio_get_int("convolver.ir.frames")
+    check("APP1-68 ir cleared in engine", rc == 0 and ir_frames == 0,
+          f"rc={rc} frames={ir_frames}")
+finally:
+    shutil.rmtree(_ir_dir, ignore_errors=True)
 
 # [Phase B] 2026-10-24 ABI v2：viz 帧 536B → 1600B（桥透传引擎帧）。
 viz = ctypes.create_string_buffer(1600 * 4)

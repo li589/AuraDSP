@@ -340,6 +340,107 @@ PKSDATARANGE AuraWavePinDataRangePointersStream[] =
 };
 
 //=============================================================================
+// Wave filter - capture (host read) pin
+//=============================================================================
+
+//
+// WIN-21 (2026-12-13): the capture pin publishes only the formats the read
+// path can encode, but the rate/channel set is deliberately wider than the
+// render default:
+//   rates    : 44100 / 48000 / 96000
+//   channels : 2 / 8
+//   depths   : PCM16 / PCM24 / PCM32 / float32
+// The first entry (48k / 2ch / PCM16) is the endpoint-builder default.
+//
+// Why 8 channels: the App can switch the engine to 4/6/8 channels and the
+// VAIO mic should be able to follow (VB / DAW multi-track capture).  The
+// read path maps ring channel c -> capture channel c; a 2ch capture of an 8ch
+// ring keeps FL/FR, an 8ch capture of a 2ch ring zero-fills the extra channels.
+//
+// Why the bit depth is not float-only: the Windows capture-endpoint builder
+// proposes a PCM format (typically 16-bit) when it creates a microphone
+// endpoint.  A float-only table makes endpoint creation fail outright (the
+// endpoint key appears with DeviceState=NOTPRESENT and no default format).
+//
+// The installer prefers float32 and falls back to PCM16/24 if the audio
+// service refuses to set a float device format.
+//
+#define AURA_CAPTURE_RANGE(Ch, Rate, MinBits, MaxBits, Sub) \
+    { \
+        { \
+            sizeof(KSDATARANGE_AUDIO), \
+            0, \
+            0, \
+            0, \
+            STATICGUIDOF(KSDATAFORMAT_TYPE_AUDIO), \
+            STATICGUIDOF(KSDATAFORMAT_SUBTYPE_##Sub), \
+            STATICGUIDOF(KSDATAFORMAT_SPECIFIER_WAVEFORMATEX) \
+        }, \
+        (Ch), (MinBits), (MaxBits), (Rate), (Rate) \
+    }
+
+static
+KSDATARANGE_AUDIO AuraWaveCaptureDataRangesStream[] =
+{
+    /* 48000 Hz: 2ch and 8ch, each PCM16/PCM24/PCM32/float32 */
+    AURA_CAPTURE_RANGE(2, 48000, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(2, 48000, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(2, 48000, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(2, 48000, 32, 32, IEEE_FLOAT),
+    AURA_CAPTURE_RANGE(8, 48000, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(8, 48000, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(8, 48000, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(8, 48000, 32, 32, IEEE_FLOAT),
+    /* 44100 Hz */
+    AURA_CAPTURE_RANGE(2, 44100, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(2, 44100, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(2, 44100, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(2, 44100, 32, 32, IEEE_FLOAT),
+    AURA_CAPTURE_RANGE(8, 44100, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(8, 44100, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(8, 44100, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(8, 44100, 32, 32, IEEE_FLOAT),
+    /* 96000 Hz */
+    AURA_CAPTURE_RANGE(2, 96000, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(2, 96000, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(2, 96000, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(2, 96000, 32, 32, IEEE_FLOAT),
+    AURA_CAPTURE_RANGE(8, 96000, 16, 16, PCM),
+    AURA_CAPTURE_RANGE(8, 96000, 24, 24, PCM),
+    AURA_CAPTURE_RANGE(8, 96000, 32, 32, PCM),
+    AURA_CAPTURE_RANGE(8, 96000, 32, 32, IEEE_FLOAT)
+};
+
+static
+PKSDATARANGE AuraWaveCaptureDataRangePointersStream[] =
+{
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[0]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[1]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[2]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[3]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[4]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[5]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[6]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[7]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[8]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[9]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[10]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[11]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[12]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[13]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[14]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[15]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[16]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[17]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[18]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[19]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[20]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[21]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[22]),
+    PKSDATARANGE(&AuraWaveCaptureDataRangesStream[23])
+};
+
+//=============================================================================
 // Wave filter / topology filter - bridge (analog) pins
 //=============================================================================
 
@@ -441,8 +542,8 @@ PCPIN_DESCRIPTOR AuraWaveMiniportPins[] =
             NULL,
             0,
             NULL,
-            SIZEOF_ARRAY(AuraWavePinDataRangePointersStream),
-            AuraWavePinDataRangePointersStream,
+            SIZEOF_ARRAY(AuraWaveCaptureDataRangePointersStream),
+            AuraWaveCaptureDataRangePointersStream,
             KSPIN_DATAFLOW_OUT,                     // Host reads from here
             KSPIN_COMMUNICATION_SINK,
             &KSCATEGORY_AUDIO,

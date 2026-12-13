@@ -69,6 +69,9 @@ owner 最近 62 提交在本分区只动了 legacy 7 文件（PATCHES.md、nseel
 - 需裁定：否
 
 ### PLT-09 [中]（存疑）Windows gmem VEH 区域表上限 64，超限后 VM 分配静默失败
+
+**【2026-12-13 复核】仍存疑，更正复查行口径**：每引擎 VM 上限是 6 而非 3——产品引擎每台都建 MC 宿主（`auradsp_engine.cpp:319`、`dsp_mc_liveprog.cpp:27` 3 槽），复查行「MC 宿主产品路径从不 load」与源码不符。满载阈值是同进程 ≥ 11 台引擎且每台 6 槽都编译过 gmem 脚本；audiodg 内引擎数随装了 APO 的端点数，仓内无常量上界。需要的测量：`aura_eel_ram_alloc` 加峰值计数。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：`engine/legacy/jdsp/Effects/aura_eel_ram.c:23`（`AURA_RAM_MAX_REGIONS 64`）、`:90-95`（超限 VirtualFree 后返回 NULL）。
 - 类别：正确性 / 错误处理
 - 证据：每引擎 stereo 3 槽 VM + MC liveprog 3 槽 VM（`AURA_LIVEPROG_SLOTS 3`、`dsp_mc_liveprog.cpp` kMcSlots=3），gmem 在编译期分配（P-075）。VB 模式 9 引擎同进程时若 stereo+MC 都编译过脚本即 54 区，再加 APO 影子/插件宿主同进程实例可逼近或超过 64；超限表现为 aura_eel_ram_alloc 返回 NULL → NSEEL_VM_alloc 失败 → 该槽 liveprog 不可用，诊断面只有「脚本加载失败」。缺证据：未实测单进程实际 VM/gmem 区峰值计数（MC 宿主是否每引擎一份、9 引擎是否都建 MC 宿主需引擎侧确认）。

@@ -378,6 +378,9 @@
 - 需裁定：否
 
 ### APP2-51 [低] ParamSlider 拖动一次产生两条 uiControl 记录（label id + param id），录制几何接缝残留
+
+**【2026-12-13 已修复】** 随「ui 事件合并为单通道」解决（owner 裁定「只留一套、不要冗余」），比本条建议走得更远：旧通道 `uiControl` 整体删除，ValueSlider 不再发以本地化 label 为 id 的值事件（不论 controlId 是否为空）；UI→DSP 链路核对改读 `control.hit` 的 `param` 字段。门禁：`ui_trace_single_channel_test.dart`（一次交互恰好一条 ui 控件事件）、`smoke_ui_trace_contract.py`「旧通道 uiControl 已删，lib 内无调用」。
+
 - 位置：cards_common.dart:65-82（onChanged 内 uiControl(param.id)）；对照 effects_page.dart:380-389（ValueSlider.onChanged 内另 uiControl(label) + controlHit(param.id)）
 - 类别：契约一致性/测试缺口
 - 证据：owner 近期 diff 已把 ParamSlider 的 controlHit 移除、key 下沉到真 Slider（接缝本身正确：key/controlHit/几何同指 Slider 的 RenderBox；ParamAutoGainRow key 下沉到 AuraSwitch、ParamChoiceChips/ParamLabeledChoiceRow 改 Builder 取 chip 自身 context 均无误）。但 uiControl 双发未清：一次拖动事件流里交替出现 id=本地化 label 与 id=param.id 两条 control 事件，label 还会随语言变。
@@ -541,6 +544,9 @@
 - 需裁定：否
 
 ### APP2-71 [中] 包裹块在 ListView 单行内急切构建全部子项，大包使懒构建失效
+
+**【2026-12-13 复核】** 问题属实、未修：包裹块仍是 ListView 的单个条目，`Column` 内急切构建全部子项。登记册建议的「子项打平为独立行」会动 2026-12-07 业主定的「整包一个圆角容器」样式；可保留样式的替代是包内分页（先建前 N 行 +「显示其余 X 项」）。两条路都改交互或外观，需 owner 选用哪条。
+
 - 位置：plugins/plugins_list.dart:182-272,438-466
 - 类别：性能
 - 证据：列表注释称「保持 ListView 懒构建」，但一个包裹被打平为**一行** `_BundleBlock`，其 `Column` 内 `for` 循环急切构建全部子插件行（注释自述一包可达 198 个）。展开大包时单帧构建上百行、且滚动时整包作为一个 item 无法回收。每次 build 还全量重打平 groups/byPath。
@@ -696,6 +702,11 @@
 - 需裁定：否
 
 ### APP2-90 [中] 单个开关顺序调用两个状态 setter，中间态被真实应用两次
+
+**【2026-12-13 已修复】** 状态层新增两个原子组合 setter：`setAsioChainEnabled`（输入/输出两枚使能一次落地，一次 applyPipelineChain + 一次落盘 + 一次通知）与`setManualChannelsCount`（手动档位 + 数值一次落地，不再按存量旧手动值重派）；ASIO 总闸与声道卡改单次调用，总闸挂录制 key `settings.asioChain`。验证：新增 `atomic_composite_setters_test.dart` 6 例（修前红：声道卡点 7.1 时引擎实收 `[2, 8]`），4 个变异全红；相关既有用例 81 例全绿，analyze 0。修于 `798251f5`。
+
+**【2026-12-13 CI 补记】** 推送后 J6（Linux）上该文件「自动档派发过统一生效值后切手动」一例必现失败（三次重试一致）：用例把 Windows 的声道能力回落（端点未选/未扫到 → 8）当成了通用前提，而 Linux 只有显式选定的实体 sink 提供能力、跟随默认为 null，自动档不派发统一生效值。已在该用例里显式设定 `linuxOutputSink` / `linuxSinkChannels`，并加纯函数断言 `linuxOutputCapabilityCh(...) == 8`（与平台无关，Windows 上即可算出 Linux 分支的结果）；被测断言未动。验证：本机把产品代码的 Linux 分支强制打开后，旧用例复现同一失败（`134:7`），修后 6/6；顺序双 setter 变异仍判红；analyze 0。Linux 真机结果以推送后的 J6 为准。
+
 - 位置：app/auradsp_app/lib/features/settings/panels/hardware_io_asio.dart:47-50；settings_audio_tab.dart:356-364
 - 类别：并发与RT
 - 证据：ASIO 总闸依次 `setPipelineInputEnabled(v)`、`setPipelineOutputEnabled(v)`，每个 setter 都立即 `applyPipelineChain()`+落盘+通知——开闸时先以「输入开/输出关」的中间组合拆建一次链，再以全开组合再建一次。声道卡同型：`setChannelsCountMode(1)` 先按存量旧手动值重派工作宽，随后 `setChannelsCount(v)` 再派新值，中间宽度被真实下发。
@@ -795,6 +806,9 @@
 - 需裁定：否
 
 ### APP2-102 [高] Tornado 色相用 clamp 而非取模，约一分钟后全部粒子饱和成峰值色
+
+**【2026-12-13 复核已完成】** 修复在 `0ce9135d`（色相取模）与 `03de232c`（高度主导的有序色环，`66103db0` 同主题在先）：`tornadoHueIndex` 沿闭合色环取模，`_flow` 不再让色相饱和到 LUT 末端。遗留的黄金图基线也已于同日恢复：`e45068ab` 因基线过期把 `tornado_fixed_time` 单用例 skip 隔离，现已在开发机再生 PNG 并解除 skip。先复现红（11.29%，17346 像素不一致），新旧对比确认不是渲染损坏——亮度图相关系数 0.995、亮区重心偏移不到 2 像素、左右远端背景逐像素零差异、99% 的差异像素在漏斗区内；变化只在粒子配色（有颜色的粒子像素 306 → 1130，色带沿高度绕环 0.36 → 0.74 圈），即本条修复的预期效果。两遍再生逐字节一致，色带宽度与顶部淡出两条变异均判红，该文件 18/18 全绿。提交号见本行 blame。
+
 - 位置：styles/style_tornado.dart:575-585（hue 计算）、346（`_flow` 累积）
 - 类别：正确性
 - 证据：`hue = ((colorPhase + u*0.32 + _flow*0.025 + colorShift + colorPulse) * 255).round().clamp(0, 255)`。`_flow` 单调累积（约 0.5·speedFactor/s），`_flow*0.025` 约 60~80 秒后单独即 >1，此后所有粒子 hue 恒 255 = LUT 末端 peak 近白色，注释宣称的「色环随音频流动」永久失效；且 colorPhase∈[0,1)、u·0.32、colorShift 叠加使相当一部分粒子从首帧起就已饱和。`_flow` 仅在 time 回退 `_reset()` 时清零，正常播放不回退。
@@ -1148,6 +1162,9 @@
 - 证据 / 影响 / 建议 / 需裁定：否。`_loadMilkdropLibrary` 无代际校验，`_milkdropPickGeneration` 只防 pick 之间竞态：启动扫描在途时用户导入文件/目录，扫描返回后 `setState(_milkdropPresets = presets)` 整体替换，用户刚导入项从列表消失（登记已持久化，重启才回来），`_healStaleBuiltinPresetPath` 还可能改写其刚选的配置。建议扫描与 pick 共用代际或扫描结果与当前列表合并。
 
 ### APP2-154 [中] 键盘监听不判页面激活，保活页可能在其它页面响应 F11/Esc（存疑）
+
+**【2026-12-13 复核】存疑 → 误报（证伪）**：所钉 Flutter 3.47.9 的 `IndexedStack` 对未选中子项包 `ExcludeFocus(excluding: !isSelected)`（`indexed_stack.dart:104-110`），切页即解除后代焦点，被排除期间 `autofocus` 也取不到焦点；可视化页唯一宿主就是 `shell.dart:367-384` 的 `IndexedStack`。若将来把页面移出 `IndexedStack`（如改 Navigator 路由）需重新评估。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/lib/features/visualizer_page.dart:472-486,528-537
 - 类别：正确性
 - 证据 / 影响 / 建议 / 需裁定：否。KeyboardListener autofocus:true 且 `_handleKeyEvent` 不查 visiblePage/active；页面在 IndexedStack 保活时若焦点未被 shell 收走，在其它页按 F11/Esc 会切换可视化显示档/关抽屉。是否实际发生取决于 shell 焦点管理，登记存疑；建议 handler 内加 active 门控、非激活时不 autofocus。

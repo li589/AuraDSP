@@ -959,6 +959,17 @@ int32_t STFT_DynConstructor(float *indexer, int32_t fftLen, int32_t analysisOvp,
 	indexFw[2] = sampleShift;
 	indexFw[3] = ovpSmps;
 	indexFw[4] = 0;
+	// [PATCHED-AuraDSP P-086] tf_res 先钳后量化。下游 getAsymmetricWindow
+	// 把大于 9 的值钳成 9，所以 9 以上的入口值本就等价于 9；但原先直接
+	// (int32_t)(tf_res * 32767)，tf_res >= 65536 时越界转换是未定义行为：
+	// x86 得 INT_MIN（下游按 -65536 处理，分析窗发散、输出塌成 0），ARM64
+	// 饱和到 INT_MAX（再被钳成 9）。入口只拦 |x| > 1e6，这一段两平台行为
+	// 分叉且 Windows 一侧是坏的。负值侧没有下游钳位，只在 int32 可量化
+	// 下界饱和，不改变任何原有有定义的行为。
+	if (tf_res > 9.0f)
+		tf_res = 9.0f;
+	else if (tf_res < -65535.0f)
+		tf_res = -65535.0f;
 	indexFw[5] = (int32_t)(tf_res * (float)32767);
 	return ((fftLen * 6) + ovpSmps + ovpSmps + (int32_t)((float)(fftLen * sizeof(uint32_t)) / (float)(sizeof(float) / sizeof(uint32_t))));
 }

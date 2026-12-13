@@ -168,6 +168,9 @@
 - 需裁定：是
 
 ### TST2-21 [中] plugin_probe_expand 未测文件头所述 64 KiB 预检扩容真根因
+
+**【2026-12-13 已修复】** 扩容阶梯本体拆成 `probePluginWith(probe, h, path)`（探针函数作参，`probePluginPath` 成薄封装），测试可注入假引擎、按引擎契约回 buffer-too-small。新增 8 条行为用例：64 KiB 够用不重试 / 约 122 KiB 扩到 256 KiB 且 198 条完整 / 超 256 KiB 扩到 1 MiB / 恰好 4 MiB 上限成功 / 超上限 4 次后如实放弃 / host-crashed 原样透传不重试 / 畸形 JSON 降级为失败 / 非数组算零条展开；7 个变异（固定缓冲、上限缩小、起步改小、倍率改 2、非容量失败也重试、吞异常、非数组当失败）全红。列表态边界（空展开 / 畸形 / loadedId 不存在 / 前缀误匹配）上一批已补。修于 `2b2d825b`。
+
 - 位置：app/auradsp_app/test/plugin_probe_expand_test.dart:1
 - 类别：测试缺口
 - 证据：文件头根因是 64 KiB 预检缓冲与按需扩容，但测试只测 PluginManager 展开状态，没有覆盖大 JSON、buffer-too-small、扩容上限或畸形/空展开结果；空展开、重复 id、loadedId 不存在、bundle 前缀误匹配等边界也未覆盖。
@@ -297,6 +300,9 @@
 - 需裁定：否
 
 ### TST2-37 [低] 若干数值/计数断言过宽（存疑，收紧目标需裁定）
+
+**【2026-12-13 复核】仍存疑**：宽松断言原样未动。收紧目标值需 owner 给出。取证见 `verify-doubtful-25-2026-12-13.md`。
+
 - 位置：app/auradsp_app/test/cava_feature_engine_test.dart:35；app/auradsp_app/test/chain_spectrum_analyzer_test.dart:47；app/auradsp_app/test/debug_trace_test.dart:25；app/auradsp_app/test/android_root_param_route_test.dart:97；app/auradsp_app/test/about_page_test.dart:75
 - 类别：测试缺口
 - 证据：CAVA 平坦比容差 ±33%；默认直通只要求每点 |g|<0.5dB、EQ 只要求 maxGain>4 不查峰位；debug 只查 any 存在与计数≥1；root 回放只查总数>20 且含 2 个 id；图标表只查 ≥5 而非与分类数相等。

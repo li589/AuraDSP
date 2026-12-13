@@ -104,6 +104,14 @@ enum
 #define AURA_DEFAULT_BITS_PER_SAMPLE    32          // IEEE float
 #define AURA_DEFAULT_VALID_BITS         32
 #define AURA_DEFAULT_SAMPLE_RATE        48000
+
+// WIN-21: the capture pin publishes only these rates/channels
+// (AuraVaoTables.h).  Keep the contract in one place; the
+// conversion layer supports a wider set, but the endpoint does not.
+#define AURA_CAPTURE_RATE_ALLOWED(r) \
+    ((r) == 44100 || (r) == 48000 || (r) == 96000)
+#define AURA_CAPTURE_CHANNELS_ALLOWED(c) \
+    ((c) == 2 || (c) == 8)
 #define AURA_DEFAULT_CHANNEL_MASK       KSAUDIO_SPEAKER_STEREO
 
 //=============================================================================

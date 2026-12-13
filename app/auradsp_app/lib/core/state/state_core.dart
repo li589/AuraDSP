@@ -1460,6 +1460,29 @@ extension StateCore on AppModel {
     }
   }
 
+  /// 手动声道档位 + 数值一次落地（APP2-90，审查登记 2026-12-12）。
+  ///
+  /// 此前面板顺序调 [setChannelsCountMode](1) 与 [setChannelsCount]：
+  /// 切回手动时前者会先按**存量旧手动值**重派一次工作宽（见其
+  /// pipelineEff 分支），后者再派新值——中间宽度被真实下发到引擎。
+  /// 这里档位先落、不重派，直接按目标值走唯一写入口。
+  void setManualChannelsCount(int count) {
+    if (count != 2 && count != 4 && count != 6 && count != 8) return;
+    _displayGen++; // S3：显示合成代际（与 setChannelsCountMode 同口径）
+    channelsCountMode = 1;
+    config.channelsCountMode = 1;
+    setInt('channels.countMode', 1);
+    // 虚拟 ASIO 形态：驱动注册表是档位真源，切档只发能力、不动工作宽
+    // （与 setChannelsCountMode 的 virtualAsio 分支一致）。
+    if (audioMode == 'asio' && config.asioFlavor == AudioModes.asioVirtual) {
+      _sendChCap();
+    }
+    // 落盘、能力发布、typed channels.count 派发都在这一步内，只发生一次。
+    _applyChannelsCount(count, syncAsioRegistry: true);
+    // 注册表写失败时上一步整体不动（数值保持旧值）：档位已切，照旧落盘。
+    if (channelsCount != count) ConfigManager.save(config);
+  }
+
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套
   /// config/UI/typed channels.count/能力发布路径，且不递归调用 setter。
   void _applyChannelsCount(int count, {required bool syncAsioRegistry}) {

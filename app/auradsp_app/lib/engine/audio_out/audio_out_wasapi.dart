@@ -208,6 +208,12 @@ void _writeToDevice(WavFormatEx mix, Pointer<Float> devOut, int frames,
 
 /// WASAPI 输出（COM vtable 直调，全部显式 Dart 签名）
 final class WasapiOut implements AudioOut {
+  // 40 ms shared-mode buffer (was 20 ms): the pump polls every 5 ms and
+  // the engine returned 1056 frames (22 ms). A single isolate stall over
+  // one period produced an audible dropout. 40 ms absorbs typical command/
+  // GC jitter while keeping interaction latency far below the old ring
+  // backlog. Both Initialize calls (native + requested-rate fallback) use it.
+  static const int _kSharedBuffer100Ns = 400000;
   @override
   bool get supportsInvalidationReinit => true;
 
@@ -492,7 +498,7 @@ final class WasapiOut implements AudioOut {
       requestedRateApplied = true;
     }
 
-    var hrInit = initializeFn(client, 0, 0, 200000, 0, fmtPtr, nullptr);
+    var hrInit = initializeFn(client, 0, 0, _kSharedBuffer100Ns, 0, fmtPtr, nullptr);
     if (hrInit != 0 && requestedRateApplied) {
       // 设备不接受该格式（部分声卡/驱动会拒），退回设备原生混音格式
       dbgLog('Initialize(rate=$requestedSampleRate) rejected '
@@ -501,7 +507,7 @@ final class WasapiOut implements AudioOut {
       customFmt = null;
       requestedRateApplied = false;
       fmtPtr = pFmt.value;
-      hrInit = initializeFn(client, 0, 0, 200000, 0, fmtPtr, nullptr);
+      hrInit = initializeFn(client, 0, 0, _kSharedBuffer100Ns, 0, fmtPtr, nullptr);
       malloc.free(rejected);
     }
     // mix 必须反映**实际协商到的**格式，后续 write 的位深换算依赖它

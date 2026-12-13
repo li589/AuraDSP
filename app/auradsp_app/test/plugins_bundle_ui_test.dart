@@ -49,6 +49,16 @@ String _foreignLabel() {
   }
 }
 
+/// 页面上全部包裹头。
+///
+/// key 形如 `plug.bundle.header#<包路径>`，逐包裹唯一（2026-12-13 起；
+/// 此前是 const 同名 key，页面上有两个包裹就重名），所以按前缀找。
+final _bundleHeaders = find.byWidgetPredicate(
+  (w) =>
+      w.key is ValueKey<String> &&
+      (w.key as ValueKey<String>).value.startsWith('plug.bundle.header#'),
+);
+
 void main() {
   testWidgets('外来平台显示平台角标，而不是 32 位角标', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -134,7 +144,7 @@ void main() {
     //
     // 不用 find.text('包')：测试固定英文 locale，该断言既不能覆盖本地化
     // 角标回潮，也不能证明包裹容器不存在。直接钉包裹头的稳定 key。
-    expect(find.byKey(const ValueKey('plug.bundle.header')), findsNothing);
+    expect(_bundleHeaders, findsNothing);
     // 尚未展开：不应出现包裹头（"N plugins"）。
     expect(find.text(l.plugBundleContains(2)), findsNothing);
   });
@@ -222,6 +232,24 @@ void main() {
     expect(find.text(l.plugBundleContains(2)), findsOneWidget);
     expect(find.text('Sub A'), findsOneWidget);
     expect(find.text('Sub B'), findsOneWidget);
+
+    // 录制 id 即 key（UI 录制 S2）：包裹头带包路径后缀，子项按插件 id，
+    // 都能被 find.byKey 唯一定位。
+    expect(_bundleHeaders, findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey<String>('plug.bundle.header#/plugins/Bundle.clap'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('plug.item.bundle-a')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('plug.item.bundle-b')),
+      findsOneWidget,
+    );
 
     // 头行没有挂载按钮：挂载动作只出现在子项上（包裹内用紧凑图标按钮，
     // 语义由 tooltip 承载）。整页该 tooltip 的数量应等于子项数量。
