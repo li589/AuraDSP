@@ -126,13 +126,36 @@ void main() {
     test('手动声道：自动档派发过统一生效值后切手动，同样不重派旧手动值', () {
       final model = _pipelineVaioModel();
       addTearDown(model.dispose);
+      // 能力是设备事实，两平台来源不同：Windows 的 vaio 链在端点未选/
+      // 未扫到时回落 8；Linux 只有用户显式选定的实体 sink 提供能力，
+      // 跟随默认（出厂值）恒 null（_capabilityChForMode →
+      // linuxOutputCapabilityCh）。不补这一步，Linux 上自动档不派发
+      // 统一生效值，下面的前置断言就是空集（J6 2026-12-13 三次重试
+      // 必现）。Windows 不读这两个输入，写了不改变其口径。
+      model.config.linuxOutputSink = 'app2_90_physical_sink';
+      model.linuxSinkChannels = const {'app2_90_physical_sink': 8};
+      // linuxOutputCapabilityCh 是与平台无关的纯函数，在 Windows 上同样
+      // 能算出 Linux 分支的结果：算不出 8，说明这组输入在 J6 上仍是
+      // null，本机就该先红，不必等 CI。
+      expect(
+        linuxOutputCapabilityCh(
+          selectedSink: model.config.linuxOutputSink,
+          virtualSinkName: model.linuxVirtualSinkName,
+          sinkChannels: model.linuxSinkChannels,
+        ),
+        8,
+        reason: 'Linux 分支的输出能力必须由这组输入确定地给出',
+      );
       // 第二条触发路径：自动档期间 _sendChCap 真的下发过统一生效值
       // （_autoEffChSent != 0）。setChannelsCountMode(0) 的 else 分支会发
       // chcap，足以把这条路径走到。
       model.setChannelsCountMode(0);
+      final eff = model.autoEffectiveChannelCount;
+      expect(eff, isNotNull, reason: '前置条件：本平台必须确知自动档统一生效值');
       final autoEff = _countDispatches(model);
       expect(autoEff, isNotEmpty, reason: '前置条件：自动档统一生效值必须真的派发过');
-      final eff = autoEff.last as int;
+      expect(autoEff.last, eff,
+          reason: '最后一次 channels.count 派发必须是统一生效值本人');
       // 目标值避开生效值：setInt 同值短路，撞上就不产生可数的派发。
       final target = eff == 6 ? 8 : 6;
       final from = model.sentParamsForTesting.length;
