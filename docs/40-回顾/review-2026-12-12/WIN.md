@@ -24,6 +24,7 @@
 - 需裁定：否
 
 ### WIN-03 [高] ASIO 桥 stop 排空超时后仍销毁引擎、卸载 DLL、释放 scratch
+**【2026-12-13 复核已完成】** 已由 `381e6492`（fix(asio): WIN-03 quarantine whole session when stop drain times out）修复，登记册此前未回标。
 - 位置：windows-drivers/bridge/asio_bridge/AsioBridge.cpp:437-453,719-732；04_asio_client/AsioHost.cpp:248-275
 - 类别：内存安全
 - 证据：FreeTestFile 在 rtInBlock 3s 未归零时 quarantine 保留 testFile，但 asio_stop 随即 host.close() 释放 scratch + DestroyEngine 毁引擎并 FreeLibrary。RT 若仍卡在 BridgeSink→processGeometry，返回后踩已释放 scratch 与已卸载代码。注释宣称「超限保留缓冲不 free」，实现只保留 testFile。
@@ -56,6 +57,8 @@
 - 需裁定：否
 
 ### WIN-07 [高] APO 参数/telemetry/心跳共享块对 IU 与全部 AppContainer 包授予 GA
+
+**【2026-12-13 复核已完成】** 已由 `8ea2a75a`（fix(apo): WIN-07 tighten shared-block DACLs for sandbox apps）修复，登记册此前未回标。
 - 位置：windows-drivers/03_system_apo/ApoShared.h:33；AuraApo.cpp:316
 - 类别：安全
 - 证据：SDDL 含 IU GA 与 S-1-15-2-1/2（ALL APPLICATION PACKAGES，非 audiodg 专属）。参数块含 liveprog.code/graph.order/eq.curve 字符串槽，worker 无条件 fnSetParam_ 下发，仅 IR/DDC 有围栏；telemetry 可写可抢占/释放座位、伪造 fault/ready；心跳可伪造。插件块已按同威胁模型收紧，参数块未收紧。

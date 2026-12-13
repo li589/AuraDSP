@@ -208,6 +208,8 @@
 - 需裁定：否
 
 ### INS-24 [高] 发布编排默认（未显式选模式）仍产出关闭验签的 unsigned Setup，绕过新加的 unsigned/skip 拦截（原 B-01）
+
+**【2026-12-13 复核已完成】** 已由 `73eee09b`（fix(installer): INS-24 default orchestration to production signing）修复，登记册此前未回标。
 - 位置：installer/packkit/windows/release_plan.py:142-145；installer/packkit/windows/cli.py:71-72；installer/packkit/windows/installer_build.py:38-54；installer/packkit/windows/signing.py:169-177
 - 类别：安全
 - 证据：`run_pack` 只拒绝显式 `signature_mode=="unsigned"` 或 `setup_signature_check=="skip"`；两者为 `None`（release.py 默认）时不转发任何签名参数，pack 侧 `resolve_signature_mode` 默认 `unsigned`，`installer_configure_args` 随之默认 `check="skip"` 并打开 `AURADSP_SETUP_UNSIGNED_TEST_ONLY=ON`。改动前此路径是 CMake 因「验签 ON + 无 pin」失败关闭（bootstrapper/CMakeLists.txt:20-23），本轮改为静默降级。既有单测只覆盖显式 unsigned 与 env 残留，未覆盖编排默认值。

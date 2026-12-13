@@ -34,6 +34,8 @@
 - 需裁定：否
 
 ### PLG-04 [高] 隔离编辑器状态推送失败 → 同步线程用影子默认状态覆盖主实例
+
+**【2026-12-13 复核已完成】** 已由 `b7d11ed3`（fix(plugins): PLG-04 refuse isolated editor when state push fails）修复，登记册此前未回标。
 - 位置：engine/plugins/driver/plugin_host_manager.cpp:1898-1915,1963-2010
 - 类别：正确性（数据错）
 - 证据：打开隔离会话时先 `lastAppliedState.clear()`，`savePresetSlot` 或子宿主 `loadPreset` 失败仅「降级默认状态开窗」不拦截；随后 `editorSyncStep` 拉取影子预设，字节与空的 `lastAppliedState` 必不同，于是 `loadPresetSlot` 把影子默认状态应用回主实例。
