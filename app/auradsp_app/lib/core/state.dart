@@ -1480,11 +1480,13 @@ class AppModel extends ChangeNotifier {
         if (lpDraftCode == oldCode || lpDraftCode == null) {
           lpDraftCode = code;
         }
-        if (m.enumOptions.isNotEmpty || m.step >= 1.0) {
-          _sendLiveprogCodeNow(code);
-        } else {
-          _scheduleLiveprogCodeReload(code);
-        }
+        // APP1-20：整数步进与 enum 下拉同样走 35ms 节流。此前离散取值绕过
+        // 节流立即下发整段代码，而每次下发都要在音频 isolate 里同步编译整段
+        // 脚本（大脚本 24–38ms）——整数滑块每 tick、恢复默认的整批滑块各编译
+        // 一次，泵循环被编译占满。节流是前沿 + 尾沿：窗口外的首次取值照常
+        // 立即下发（单次点选下拉无感知差异），窗口内的合并为一次，末值由
+        // 定时器补发必达；界面值与 lpCode 始终即时更新。
+        _scheduleLiveprogCodeReload(code);
       }
     }
   }

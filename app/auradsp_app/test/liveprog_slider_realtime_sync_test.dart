@@ -15,6 +15,19 @@ Widget _wrap(Widget child) => MaterialApp(
       home: Scaffold(body: child),
     );
 
+/// 条件轮询等待字符串参数下发数到达 [target]（节流补发走真实定时器），
+/// 3s 未到达判红并带上实际计数。
+Future<void> waitForStrSends(AppModel model, int target) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 3));
+  while (model.sentStrParamsForTesting.length < target) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('节流补发在 3s 内未到达：'
+          'sent=${model.sentStrParamsForTesting.length} target=$target');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -126,7 +139,8 @@ spl0 = spl0;
       expect(model.lpSliderValues[1], equals(1.0));
       expect(model.lpCode, contains('dPreset = 1;'));
 
-      // 离散参数无防抖，立即下发 setParamStr
+      // APP1-20 后离散取值也走 35ms 节流；这是窗口外的首次取值，前沿照常
+      // 立即下发——单次点选下拉与修前无感知差异。
       expect(model.sentStrParamsForTesting.length, equals(initialSentCount + 1));
       // 同时作为 slider1 也会向 engine 参数表下发 setFloat
       expect(
@@ -182,6 +196,147 @@ spl0 = spl0;
           .toList();
       expect(paramSends.last['value'], 6.0);
       expect(model.lpSliderValues[1], 6.0);
+    });
+
+    test('APP1-20：enum 下拉窗口内连续取值合并为一次，末值经补发必达', () async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+
+      const script = '''
+slider1:0<0,2,1{Flat,Punchy,Deep}>dPreset
+@init
+dPreset = 0;
+@sample
+spl0 = spl0;
+''';
+
+      model.setLiveprogCode(script);
+      final initialSentCount = model.sentStrParamsForTesting.length;
+      final meta = model.lpSliderMetas[1]!;
+
+      // 窗口外首次取值：前沿立即下发。
+      model.setLiveprogSliderVal(1, 2.0, meta: meta);
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 1);
+      // 窗口内再连续两次取值：不得各下发一次整段代码（修前每 tick 编译一次）。
+      model.setLiveprogSliderVal(1, 1.0, meta: meta);
+      model.setLiveprogSliderVal(1, 0.0, meta: meta);
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 1,
+          reason: '窗口内的离散取值不得立即下发整段代码');
+      expect(model.lpCode, contains('dPreset = 0;'),
+          reason: '界面状态与 lpCode 即时更新，不经节流');
+
+      await waitForStrSends(model, initialSentCount + 2);
+      // 留出远超节流窗口的时间，确认没有第三次下发。
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2,
+          reason: '三次取值合计只应下发两次（前沿 + 尾沿）');
+      expect(model.sentStrParamsForTesting.last['len'], model.lpCode!.length,
+          reason: '末次下发的必须是含末值的代码');
+    });
+
+    test('APP1-20：整数步进滑块连续拖动只按节流下发，末值必达', () async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+
+      const script = '''
+slider1:0<0,100,1>dBassGain
+@init
+dBassGain = 0;
+@sample
+spl0 = spl0;
+''';
+
+      model.setLiveprogCode(script);
+      final initialSentCount = model.sentStrParamsForTesting.length;
+      final meta = model.lpSliderMetas[1]!;
+
+      // 模拟拖动：同一帧内连续五个 tick。
+      for (final v in const [10.0, 20.0, 30.0, 40.0, 50.0]) {
+        model.setLiveprogSliderVal(1, v, meta: meta);
+      }
+      expect(model.lpCode, contains('dBassGain = 50;'));
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 1,
+          reason: '五个 tick 里只有前沿那一次立即下发');
+
+      await waitForStrSends(model, initialSentCount + 2);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2,
+          reason: '五个 tick 合计两次下发；修前是五次整段代码编译');
+      expect(model.sentStrParamsForTesting.last['len'], model.lpCode!.length);
+    });
+
+    test('APP1-20：整批离散滑块一起改值（恢复默认的形态）只下发两次', () async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+
+      const script = '''
+slider1:0<0,2,1{A,B,C}>mode
+slider2:0<0,100,1>amount
+slider3:0<0,10,1>count
+@init
+mode = 0;
+amount = 0;
+count = 0;
+@sample
+spl0 = spl0;
+''';
+
+      model.setLiveprogCode(script);
+      final initialSentCount = model.sentStrParamsForTesting.length;
+
+      // 滑块面板「恢复默认」就是在一次点击里对全部滑块逐个调本方法。
+      for (final meta in model.lpSliderMetas.values.toList()) {
+        model.setLiveprogSliderVal(meta.index, meta.defaultVal + 1, meta: meta);
+      }
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 1,
+          reason: '整批里只有第一次取值立即下发');
+
+      await waitForStrSends(model, initialSentCount + 2);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2,
+          reason: '三个离散滑块合计两次下发；修前是三次');
+      expect(model.lpCode, contains('mode = 1;'));
+      expect(model.lpCode, contains('amount = 1;'));
+      expect(model.lpCode, contains('count = 1;'));
+      expect(model.sentStrParamsForTesting.last['len'], model.lpCode!.length);
+    });
+
+    test('APP1-20：应用新代码取消挂起的节流补发，不重复下发', () async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+
+      const script = '''
+slider1:0<0,2,1{Flat,Punchy,Deep}>dPreset
+@init
+dPreset = 0;
+@sample
+spl0 = spl0;
+''';
+      // 多一行注释：长度与第一份不同，便于确认末次下发的是哪一份。
+      const nextScript = '''
+slider1:0<0,2,1{Flat,Punchy,Deep}>dPreset
+@init
+// second version
+dPreset = 0;
+@sample
+spl0 = spl0;
+''';
+
+      model.setLiveprogCode(script);
+      final initialSentCount = model.sentStrParamsForTesting.length;
+      final meta = model.lpSliderMetas[1]!;
+
+      model.setLiveprogSliderVal(1, 2.0, meta: meta); // 前沿，立即下发
+      model.setLiveprogSliderVal(1, 1.0, meta: meta); // 窗口内，补发挂起
+      model.setLiveprogCode(nextScript); // 直接下发新代码，并应取消挂起的补发
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2);
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(model.sentStrParamsForTesting.length, initialSentCount + 2,
+          reason: '挂起的补发只会把同一份新代码再编译一次');
+      expect(model.sentStrParamsForTesting.last['len'],
+          model.lpCode!.length);
+      expect(model.lpCode, contains('// second version'));
     });
   });
 
