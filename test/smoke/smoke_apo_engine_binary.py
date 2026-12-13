@@ -1,15 +1,23 @@
-# smoke_apo_engine_binary.py — APO 专用引擎 DLL 的二进制纪律门（设计 D2）
+# smoke_apo_engine_binary.py — 住 audiodg 的两个产物的二进制纪律门（设计 D2）
 #
-# auradsp_engine_apo.dll 要住进 audiodg（全 CFG 进程 + LPAC）：两条
-# 定罪纪律必须在产物层成立，光看 CMake 旗标不够——本门纯 Python
+# auradsp_engine_apo.dll 与 AuraApo.dll 都要住进 audiodg（全 CFG 进程 +
+# LPAC）：纪律必须在产物层成立，光看 CMake 旗标不够——本门纯 Python
 # 解析 PE 本体断言：
-#   ① 导出面：auradsp_create / auradsp_abi 在位（.def 表面未丢）；
+#   ① 导出面：引擎的 auradsp_create / auradsp_abi、COM 入口的
+#      DllGetClassObject 等四件在位（.def 表面未丢）；
 #   ② 导入表：不得出现动态 CRT（vcruntime140*/msvcp140*/concrt140/
 #      vccorlib140）——/MT 的证据；ucrtbase 是 Windows 系统组件，不禁；
-#   ③ Load Config：CFG 函数表在位（GuardFlags 的
-#      IMAGE_GUARD_CF_FUNCTION_TABLE_PRESENT + 函数计数 > 0）。
-# 文件缺失（非 Windows 构建环境）→ SKIP。J5 在默认构建后显式调用
-# （与 smoke_release_strings 同位），runner 登记 PLATFORM_WINDOWS。
+#   ③ 导入面：每一条导入都必须已登记（ALLOWED_IMPORTS）或是系统 API 集
+#      （api-ms-win-* / ext-ms-*）——新导入先登记、再进产物；
+#   ④ Load Config：CFG 函数表在位（GuardFlags 的
+#      IMAGE_GUARD_CF_FUNCTION_TABLE_PRESENT + 函数计数 > 0）；
+#   ⑤ 反向对照：同一套规则审本地引擎（/MD、不设防 CFG）必须判红——
+#      审计器自己失效时本门跟着红，不会静默变绿。
+#
+# 来历：2026-11-10 Part I 收口第 6 条把「CI 无导入表审计步骤、AuraApo.dll
+# 未做导入表单列复核」登记为已知缺口——J5 只构建引擎，AuraApo.dll 在 J5b
+# 构建而那里没有 PE 门。2026-12-13 补齐：两个产物各自独立 SKIP（文件缺席
+# 不拖累另一个），J5 与 J5b 各在构建后调用；runner 登记 PLATFORM_WINDOWS。
 import os
 import struct
 import sys
@@ -24,11 +32,29 @@ except Exception:
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DLL = os.path.join(
     ROOT, 'core', 'desktop', 'windows', 'out', 'Release', 'auradsp_engine_apo.dll')
+# COM 入口 DLL：路径口径同 smoke_apo_register.py（windows-drivers 构建真相源）。
+DEFAULT_COM_DLL = os.path.join(
+    ROOT, 'core', 'desktop', 'windows-drivers', 'out', 'Release', 'AuraApo.dll')
+# 反向对照样本：本地引擎（住 App 进程，/MD）。只用于证明规则会咬，缺席即跳过对照。
+DEFAULT_CONTROL_DLL = os.path.join(
+    ROOT, 'core', 'desktop', 'windows', 'out', 'Release', 'auradsp_engine.dll')
 BANNED_IMPORTS = {
     'vcruntime140.dll', 'vcruntime140_1.dll', 'vcruntime140d.dll',
     'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140d.dll',
+    'msvcp140_atomic_wait.dll',
     'concrt140.dll', 'vccorlib140.dll',
 }
+# 导入白名单（2026-12-13 实测登记）：audiodg 内只许系统组件。实测
+# auradsp_engine_apo.dll = version/kernel32/user32/ole32 +
+# api-ms-win-core-synch，AuraApo.dll = ole32/kernel32。API 集
+# （api-ms-win-* / ext-ms-*）随 SDK 版本增减，按前缀放行；其余任何新
+# 导入都要先写进这张表——门会红着等人来登记。
+ALLOWED_IMPORTS = {
+    'kernel32.dll', 'ole32.dll', 'user32.dll', 'advapi32.dll', 'version.dll',
+}
+ENGINE_EXPORTS = ('auradsp_create', 'auradsp_abi')
+COM_EXPORTS = ('DllCanUnloadNow', 'DllGetClassObject',
+               'DllRegisterServer', 'DllUnregisterServer')
 FAIL = []
 
 
@@ -113,32 +139,75 @@ class PE:
         return flags, count
 
 
-def main():
-    path = os.environ.get('AURADSP_APO_DLL', DEFAULT_DLL)
-    if not os.path.exists(path):
-        print(f'smoke_apo_engine_binary: SKIP (missing {path})')
-        return 0
-    print(f'target: {path}')
+def is_api_set(name):
+    return name.startswith('api-ms-win-') or name.startswith('ext-ms-')
+
+
+R_NO_CRT = '导入表无动态 CRT（/MT 证据）'
+R_ALLOWLIST = '导入面全部已登记（白名单 + API 集）'
+R_CFG_FLAG = 'CFG 函数表标志在位'
+R_CFG_COUNT = 'CFG 函数计数 > 0'
+
+
+def audit(label, path, need_exports, quiet=False):
+    """按 audiodg 纪律审一个 PE。→ {规则名: 通过与否}；quiet 只算不打印。"""
     pe = PE(open(path, 'rb').read())
-    check(pe.machine == 0x8664, 'machine x64')
-
     exps = pe.exports()
-    check('auradsp_create' in exps, 'export auradsp_create 在位')
-    check('auradsp_abi' in exps, 'export auradsp_abi 在位')
-
     imps = pe.imports()
-    print('    imports: ' + ', '.join(imps))
-    check('kernel32.dll' in imps, 'imports 含 kernel32.dll（解析健全性）')
-    bad = [i for i in imps if i in BANNED_IMPORTS]
-    check(not bad, f'导入表无动态 CRT（/MT 证据）{": " + str(bad) if bad else ""}')
-
     guard = pe.load_config_guard()
-    check(guard is not None, 'Load Config 目录在位')
-    if guard is not None:
-        flags, count = guard
-        check(bool(flags & 0x100),
-              f'CFG 函数表标志在位 (GuardFlags={flags:#x})')
-        check(count > 0, f'CFG 函数计数 > 0 (count={count})')
+    bad = sorted(set(imps) & BANNED_IMPORTS)
+    unregistered = sorted(
+        i for i in imps if i not in ALLOWED_IMPORTS and not is_api_set(i))
+    rules = {
+        'machine x64': pe.machine == 0x8664,
+        **{'export ' + e + ' 在位': e in exps for e in need_exports},
+        'imports 含 kernel32.dll（解析健全性）': 'kernel32.dll' in imps,
+        R_NO_CRT: not bad,
+        R_ALLOWLIST: not unregistered,
+        'Load Config 目录在位': guard is not None,
+        R_CFG_FLAG: bool(guard and guard[0] & 0x100),
+        R_CFG_COUNT: bool(guard and guard[1] > 0),
+    }
+    if quiet:
+        return rules
+    print(f'target[{label}]: {path}')
+    print('    imports: ' + ', '.join(imps))
+    detail = {
+        R_NO_CRT: (': ' + str(bad)) if bad else '',
+        R_ALLOWLIST: (': ' + str(unregistered)) if unregistered else '',
+        R_CFG_FLAG: f' (GuardFlags={guard[0]:#x})' if guard else '',
+        R_CFG_COUNT: f' (count={guard[1]})' if guard else '',
+    }
+    for name, ok in rules.items():
+        check(ok, f'[{label}] {name}' + detail.get(name, ''))
+    return rules
+
+
+def main():
+    engine = os.environ.get('AURADSP_APO_DLL', DEFAULT_DLL)
+    com = os.environ.get('AURADSP_APO_COM_DLL', DEFAULT_COM_DLL)
+    control = os.environ.get('AURADSP_MD_CONTROL_DLL', DEFAULT_CONTROL_DLL)
+    audited = 0
+    for label, path, exps in (('engine', engine, ENGINE_EXPORTS),
+                              ('apo-com', com, COM_EXPORTS)):
+        if not os.path.exists(path):
+            # 只跳过缺席的那个产物，另一个照审（J5 没有 AuraApo.dll、
+            # J5b 没有 windows/out 下的引擎，两个作业各审各的）。
+            print(f'  SKIP [{label}] (missing {path})')
+            continue
+        audit(label, path, exps)
+        audited += 1
+
+    if os.path.exists(control):
+        rules = audit('control', control, ENGINE_EXPORTS, quiet=True)
+        check(not rules[R_NO_CRT], f'[control] /MD 样本被判「{R_NO_CRT}」')
+        check(not rules[R_CFG_COUNT], f'[control] 不设防样本被判「{R_CFG_COUNT}」')
+        check(not rules[R_ALLOWLIST], f'[control] /MD 样本被判「{R_ALLOWLIST}」')
+    elif audited == 0:
+        print(f'smoke_apo_engine_binary: SKIP (no target; {engine})')
+        return 0
+    else:
+        print(f'  SKIP [control] (missing {control})')
 
     print('smoke_apo_engine_binary: ' + ('FAIL' if FAIL else 'PASS'))
     return 1 if FAIL else 0
