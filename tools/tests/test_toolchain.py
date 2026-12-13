@@ -251,7 +251,13 @@ class ProjectMRoot(unittest.TestCase):
                     os.environ[k] = v
 
     def test_msvc_lib_accepted(self):
-        """MSVC 的 projectM-4.lib 必须被接受。"""
+        """MSVC 的 projectM-4.lib 必须被接受。
+
+        MSVC 场景必须钉住「不在 MinGW 环境里」：`_projectm_root` 以
+        MSYSTEM / MINGW_PREFIX 判定当前是不是 mingw 壳（Git Bash 会导出
+        MSYSTEM=MINGW64），不排除时 msvc 槽位根本不会被查询——本机
+        （Git Bash）实测因此恒失败。CI 不跑 pytest，这条只在本地生效。
+        """
         root = self.dir / "msvc"
         h = root / "include" / "projectM-4"
         h.mkdir(parents=True)
@@ -261,12 +267,17 @@ class ProjectMRoot(unittest.TestCase):
         (lib / "projectM-4.lib").write_text("", encoding="utf-8")
 
         old_platform = self.run.PLATFORM
+        old_mingw = {k: os.environ.pop(k, None)
+                     for k in ("MSYSTEM", "MINGW_PREFIX")}
         try:
             self.run.PLATFORM = "win"
             tc._pin_cache({"sdk": {"projectm_windows_x64_msvc": str(root)}})
             self.assertEqual(self.run._projectm_root(tc), str(root))
         finally:
             self.run.PLATFORM = old_platform
+            for k, v in old_mingw.items():
+                if v is not None:
+                    os.environ[k] = v
 
 
 class ConfigShape(unittest.TestCase):
