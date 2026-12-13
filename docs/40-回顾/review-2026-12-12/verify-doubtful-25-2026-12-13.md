@@ -18,6 +18,8 @@
 
 ## AND-01 [中] Root 守望守护进程抽象 socket 无对端认证，任意本地进程可下发 start/uids/param/stop
 
+- **【2026-12-13 已修复】**对端 uid 鉴权已落地（`PeerAuth.java` + `PROTO_VERSION` 2，dex 重建），详见 `AND.md` 本条与 `.ai/memory/2026-12-13.md`。真机未测。
+
 - 级别：原登记 高 → 复查新定级 中（本次维持 中）。
 - 原条目位置：`docs/40-回顾/review-2026-12-12/AND.md:7-13`；复查行 `verify-AND.md:8`。
 - 证据摘要：守护进程以 root app_process 常驻，`new LocalServerSocket("auradsp-watch")` 后 accept 即 serve，dispatch 不查 peer credentials；命令含 start/uids/param/stop。
@@ -81,6 +83,8 @@
 
 ## APP1-20 [中] LiveProg 整数步进/enum 滑块拖动绕过 35ms 节流，每 tick 同步编译整段代码
 
+- **【2026-12-13 已修复】**按修法一（并入 35 ms 节流，并取消挂起的补发）；修法二（编译移出音频 isolate）未做。详见 `APP1.md` 本条。
+
 - 级别：原登记 中 → 复查新定级 中。
 - 原条目位置：`APP1.md:165-171`；复查行 `verify-APP1.md:96`。
 - 证据摘要：整数步进/enum 滑块不走节流，每 tick 下发整段代码并在音频 isolate 同步编译；缺单次 EEL 编译耗时与 underrun 定量证据。
@@ -133,6 +137,8 @@
 - 近两日改动交集：无（`builtin_dirs.dart` 自基线 0 提交）。
 
 ## APP1-64 [低] ASIO 参数载荷 8127B 按字母序截断丢尾，graph.order 恒最先丢
+
+- **【2026-12-13 复核】存疑 → 确认（低）**：实测日常配置远低于上限，两套脚本各用满 64 个滑块时达到并超过；修法待裁定。详见 `APP1.md` 本条。
 
 - 级别：原登记 中 → 复查新定级 低。
 - 原条目位置：`APP1.md:517-523`；复查行 `verify-APP1.md:140`。
@@ -225,6 +231,8 @@
 
 ## ENG-24 [低] geometry reset 请求在代际竞态下可被丢弃（存疑）
 
+- **【2026-12-13 已修复】**按修法 (a) 写成契约并加契约测试（178 checks）；修法 (b) 未做。详见 `ENG.md` 本条。
+
 - 级别：原登记 低 → 复查新定级 低。
 - 原条目位置：`ENG.md:190-196`；复查行 `verify-ENG.md:32`。
 - 证据摘要：claim 先 exchange 取走，claimed≠active 再 CAS 放回；放回窗口内被新请求覆盖则旧 claimed 丢弃；若宿主长期按旧代 process，reset 永不执行。
@@ -244,6 +252,8 @@
 - 近两日改动交集：无。`geometry_snapshot.h`、`geometry_atomic_test.cpp` 自基线 0 提交；`engine_chain.cpp` / `auradsp_engine.cpp` / `auradsp_engine.h` 仅被 12-11 的 ENG-08/09/10/11/16、PLT-01 修复批改过，reset 绑定与 claim 逻辑未动。
 
 ## INS-61 [中] 卸载数据根整目录递归删除不查 reparse，安装目录内链接实体不清理（原 C-17）
+
+- **【2026-12-13 已修复】**保留的「链接残留」半已补 `Link` 分支并补上 Windows 运行时验证（5 例）。详见 `INS.md` 本条。
 
 - 级别：原登记 中 → 复查新定级 中。
 - 原条目位置：`INS.md:512-518`；复查行 `verify-INS.md:140`。
@@ -280,6 +290,8 @@
 
 ## PLT-09 [低] （存疑）Windows gmem VEH 区域表上限 64，超限后 VM 分配静默失败
 
+- **【2026-12-13 复核】存疑 → 确认并已修复**：实测更正两处口径（每台引擎最多 4 个区而非 6；满表的真实表现是宿主进程访问违例而非静默失败）。P-087 + P-088，详见 `PLT.md` 本条。
+
 - 级别：原登记 中 → 复查新定级 低。
 - 原条目位置：`PLT.md:71-77`；复查行 `verify-PLT.md:15`。
 - 证据摘要：每引擎 stereo 3 槽 + MC 3 槽 VM，多引擎同进程可逼近或超过 64 区；超限表现为静默 NULL。
@@ -297,6 +309,8 @@
 - 近两日改动交集：无（`aura_eel_ram.c` 仅 `f86a6c93`，12-11，POSIX 分支 PLT-08）。
 
 ## TLS-149 [低] cal2vdc 只在 44.1k 拟合校验，48k 响应从未核对
+
+- **【2026-12-13 复核】存疑 → 确认并已补核对**：「48k 系统性不准」的影响假设证伪；换算器补 48k 回读与报告列。阈值与双采样率拟合待裁定。详见 `TLS.md` 本条。
 
 - 级别：原登记 中 → 复查新定级 低。
 - 原条目位置：`TLS.md:1231-1237`；复查行 `verify-TLS.md:247`（附注 `:436`）。
@@ -519,4 +533,5 @@
 | WIN-72 | 低 | 仍存疑 | STOP 仍与 REMOVE/SURPRISE 同走 Cleanup+Release；无禁用/启用真机记录 |
 
 - 合计 25：转正 5（AND-01、AND-02、APP1-20、ENG-24、WIN-31）；证伪 6（AND-15、APP1-52、APP2-154、INS-61、WIN-26、WIN-64）；已修复 0；仍存疑 14（APP1-64、APP1-79、APP1-99、APP1-124、PLG-12、PLT-09、TLS-149、TST2-37、WIN-05、WIN-22、WIN-25、WIN-39、WIN-70、WIN-72）。
+- **【2026-12-13 复核】第二批处理后**：已修复 6（AND-01、APP1-20、ENG-24 修法 (a)、INS-61 的链接残留半、PLT-09、TLS-149 的核对缺口）；转正待裁定修法 1（APP1-64）。存疑 14 → 11：PLT-09、APP1-64、TLS-149 三条由存疑转确认（均为低）。TLS-149 的「48k 系统性不准」这一影响假设证伪，但「48k 从未核对」的缺口属实并已补。
 - 与近两日提交有交集的条目：APP1-20（`b215d3e7` 缓解）、APP1-79（同文件缓冲改动）、APP1-99 与 APP2-154 与 TST2-37 与 WIN-25 与 WIN-64（`9631761a` 触及文件但未触及关注点）、WIN-22 与 WIN-70 与 WIN-05（WIN-21 系列提交 `e37bebdb` / `5c8a32a6` / `87ed4b7f`；其中只有 WIN-70 捕获半被修复）。`f5ab89ac` 只改文档。

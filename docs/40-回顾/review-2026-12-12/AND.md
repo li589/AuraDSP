@@ -8,6 +8,9 @@
 
 **【2026-12-13 复核】存疑 → 确认**：accept 后直接 serve（`WatchDaemon.java:84-107`、`:158`），全链路无对端凭据校验（全仓 Java/Kotlin 无 `getPeerCredentials`）。仓内唯一真机记录是 SELinux Permissive（`.ai/memory/2026-12-06.md`），抽象 socket 对任意本地应用同等可达。未做第三方 App 实连复现，Enforcing 设备上的可达性未取证——不影响「无对端认证」成立。未修；最小修法：`serve()` 入口校验对端 uid。取证见 `verify-doubtful-25-2026-12-13.md`。
 
+
+**【2026-12-13 已修复】**新增无依赖的 `PeerAuth.java`（`parseOwnerUid` / `ownerUidValid` / `isAllowed`）；`WatchDaemon` 启动参数带所有者 uid（缺失或非法退出码 2），`serve()` 读任何输入之前先取 `LocalSocket.getPeerCredentials().getUid()`，非所有者直接返回并记日志（root / system / shell 一律拒绝）；`WatchDaemonClient` 拉起时附 `android.os.Process.myUid()`；`PROTO_VERSION` / `DAEMON_PROTO` 1 → 2，在位的旧守护进程由既有的版本失配通道替换。入库 dex 重建；新增 `smoke_android_daemon_peer_auth.py`（源码接线 8 项、dex 新鲜度代理、主机 JVM 夹具 15 个标签，含两条反向）并登记 ANDROID_SMOKES；`:app:compileDebugKotlin` 通过。真机未测。
+
 - 位置：app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java:61-85,119-219；app/auradsp_app/android/app/src/main/kotlin/com/auradsp/app/WatchDaemonClient.kt:25,136-161
 - 类别：安全
 - 证据：守护进程以 root app_process 常驻，`new LocalServerSocket("auradsp-watch")` 后 accept 即 serve，dispatch 不查 `client.getPeerCredentials()`（uid/pid），命令含 start（改 UID 名单并 attach 效果）、param（任意命名参数下发到效果实例）、stop（detach 全部并退出）。客户端注释称「抽象 socket 无需文件权限」——这恰恰意味着没有文件权限这道门。存疑：SELinux 是否阻止 untrusted_app 连接该 root 域的抽象 socket 未在代码层保证、也未见注释论证；同域/系统进程与已 root 的其它应用确定可达。
@@ -174,6 +177,8 @@
 - 需裁定：否
 
 ### AND-21 [中] 守护进程客户端面无界：每连接一线程、readLine 无长度上限、无 socket 超时
+**【2026-12-13 补记】**本条的守护进程侧修复（`e3a9293e`，12-11）当时没有重建入库的 `watch_daemon.dex`——dex 自 12-07（`949ad5b3`）起就是旧的，修复从未随包发出；旧 dex 的协议号 0 与客户端的 1 不等，每次拉起都走「停旧起新」的替换路径。2026-12-13 随 AND-01 重建 dex（23,516 → 26,112 字节）后才一并入库。`smoke_android_daemon_peer_auth.py` 以源码日志串做新鲜度代理，防再漏。
+
 - 位置：app/auradsp_app/android/daemon/src/com/auradsp/watch/WatchDaemon.java:72-85,119-147
 - 类别：安全
 - 证据：accept 后无条件起新线程，serve 里 BufferedReader.readLine 无上限、无 soTimeout，单连接可发超长行撑内存或慢速占用线程；param 的 base64 value 同样无上限（与 AND-18 叠加）。

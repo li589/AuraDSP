@@ -513,6 +513,9 @@
 
 **【2026-12-13 复核】存疑 → 确认（降为低）**：「数据根被预置为 junction 即误删目标」不成立——所钉 Dart SDK 3.13.7 的文档契约：递归删除不跟随链接、只删链接本身（`io/directory.dart:289-292`）。成立的只有「链接残留」半：卸载枚举只处理 File/Directory，Link 实体永不删除（`install_engine.dart:1570-1571`、`:1671-1689`）。未修；修法：枚举补 `Link` 分支。未做 Windows 运行时验证。取证见 `verify-doubtful-25-2026-12-13.md`。
 
+
+**【2026-12-13 已修复】**「链接残留」半：`install_engine.dart` 的卸载枚举 `Directory.list(recursive: true, followLinks: false)` 补 `Link` 分支，新增静态 `deleteUninstallEntries`（保留判定沿用 `shouldPreserveOnUninstall` / `classifyUninstallPath`，350 ms × 4 次重试），`_pruneEmptyDirs` 提为公开静态 `pruneEmptyDirs`。Windows 运行时验证补上（原缺）：`wizard_logic_test.dart` 新增 5 例——junction 删除而目标完好、目录符号链接与文件符号链接、随包链接恒删而 keepData 下的用户链接保留、INS-3 的 driver/ 链接保留、数据根递归删除不跟随 junction（SDK 契约实测）。向导全量 112/112、analyze 0；两条变异（只收 File、跟随链接删目标内容）各变红。
+
 - 位置：wizard/lib/src/engine/install_engine.dart:1478-1495（dataRoots delete recursive）、1433-1476（枚举删文件）、1508-1526（_pruneEmptyDirs）
 - 类别：安全
 - 证据：%APPDATA%\AuraDSP / %LOCALAPPDATA%\AuraDSP 若被预置为 junction 指向其它目录，keepData=false 时 Directory.delete(recursive:true) 会跟随删除目标内容（提权卸载时权限放大）；删除前不查 Link/reparse。反之安装目录枚举 followLinks:false 且只处理 File，符号链接/junction 实体永不删除，_pruneEmptyDirs 只删 Directory，根目录删不掉且静默，留下指向外部的链接残骸。

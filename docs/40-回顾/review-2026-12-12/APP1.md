@@ -166,6 +166,9 @@
 
 **【2026-12-13 复核】存疑 → 确认**：`state.dart:1483-1487` 整数/enum 滑块走 `_sendLiveprogCodeNow`，绕过 35 ms 节流，isolate 内同步编译。仓内留档编译耗时 24–38 ms、大脚本更长（`smoke_liveprog_race.py`），且 `audio_out_wasapi.dart:211-216` 记录「一次超过一个周期的 isolate 停顿即爆音」。`b215d3e7`（共享缓冲 20 → 40 ms）是缓解不是修复。未修；修法二选一：同样走节流（整数/enum 滑块最多延迟 35 ms），或把 EEL 编译移出音频 isolate。取证见 `verify-doubtful-25-2026-12-13.md`。
 
+
+**【2026-12-13 已修复】**按修法一：`setLiveprogSliderVal` 的整数/enum 分支改走 `_scheduleLiveprogCodeReload`，与浮点滑块同一套先发后补节流（35 ms）；`setLiveprogCode` 开头取消挂起的补发定时器，避免新代码已应用、旧代码的补发随后又到。`liveprog_slider_realtime_sync_test.dart` 新增 4 例（enum 窗口合并且补发末值；整数步进 5 tick → 2 次下发；一组离散滑块 → 2 次；应用新代码取消挂起补发），文件 10/10；三条变异（恢复旁路、去掉补发、去掉取消）各变红。残留：每次下发仍在音频 isolate 内同步编译，只是频次降到至多每 35 ms 一次；修法二（把 EEL 编译移出音频 isolate）是架构项，未做。
+
 - 位置：app/auradsp_app/lib/core/state.dart:1476,1488
 - 类别：性能/并发与RT
 - 证据：整数步进/enum 滑块拖动不走节流，每 tick 下发整段代码并在音频 isolate 同步编译。缺单次 EEL 编译耗时与 underrun 定量证据，故存疑。
@@ -523,6 +526,9 @@
 ### APP1-64 [中][存疑] ASIO 参数载荷 8127B 按字母序截断丢尾，graph.order 恒最先丢
 
 **【2026-12-13 复核】仍存疑**：截断机制属实（`audio_isolate_asio.dart:47-74`、`:222-234`）；静态估算全量载荷 7.0–11.3 KB，跨过 8127 上限，取决于真实镜像的浮点文本长度。需要实测截断前的 `bytes.length` 分布。取证见 `verify-doubtful-25-2026-12-13.md`。
+
+
+**【2026-12-13 复核】转正（低）**：写了宿主侧测量 `asio_params_payload_size_test.dart`（镜像取自真实 `replaySessionToEngine` 下发清单与 13 份出厂预设，序列化走真实 `serializeAsioParamPayload`）。cap = 8127：出厂会话回放 155 条 / 2876 字节（float32 展开 3104）；出厂预设最大 3657 字节（展开 3971）；出厂预设并集 193 条 / 3878 字节，叠加两套脚本各 56 个滑块 7556 字节、各 64 个滑块 8132 字节（超 5）；出厂预设叠加各 64 个滑块最大 8225 字节，13 份里 2 份超限；上界 331 条 / 9026 字节，丢 38 条且 `graph.order` 恒在其中。结论：日常配置远低于上限，触发条件是「两套 Liveprog 脚本同时用满 64 个滑块且会话较满」——极端但可达。修法三选一待裁定：载荷里把 `graph.order` 放首位、超限改显式报错、扩块（驱动契约变更）。
 
 - 位置：app/auradsp_app/lib/engine/audio_isolate_asio.dart:49-72,228-235
 - 类别：契约一致性/数据错
