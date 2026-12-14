@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
@@ -247,6 +248,23 @@ class _VisualizerStageState extends State<VisualizerStage> {
   @override
   void didUpdateWidget(VisualizerStage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 切页过渡（2026-12-14）：页面在 IndexedStack 里保活，切走再回来本组件
+    // 不会重建，_hudVisible 与自动隐藏计时都维持离开时的状态。这会造成两种
+    // 观感问题：
+    //   * 离开时底栏可见、3s 计时在后台走完 → 切回瞬间底栏已经消失，
+    //     像是"闪了一下"；
+    //   * 离开时正在进行节流窗口 → 切回后的第一次滚动被误判为重复事件。
+    // 因此离开时清掉计时并复位节流时间戳（不隐藏底栏，保留用户离开时的
+    // 状态），回来时重开 3s 计时，让底栏有完整的可见窗口。
+    if (oldWidget.active && !widget.active) {
+      // 离开页面：停掉计时。否则它在后台走完，切回瞬间底栏已消失，
+      // 看起来像"闪了一下"。
+      _hudHideTimer?.cancel();
+      _hudHideTimer = null;
+    } else if (!oldWidget.active && widget.active) {
+      // 回到页面：重开完整的 3s 可见窗口。
+      _startHudTimer();
+    }
     if (oldWidget.spectrum != widget.spectrum) {
       oldWidget.spectrum.removeListener(_onSpectrumFrame);
       widget.spectrum.addListener(_onSpectrumFrame);
@@ -285,10 +303,29 @@ class _VisualizerStageState extends State<VisualizerStage> {
     super.dispose();
   }
 
+  /// 唤回底栏并重置自动隐藏计时。
+  ///
+  /// 幂等设计（2026-12-14，替代早期含糊的「节流」写法）：
+  /// 本方法会被多个来源在同一帧内重复调用——一次滚轮里
+  /// ScrollNotification 与 onPointerSignal 都会到达，触屏拖动会连续
+  /// 派发 ScrollUpdate，鼠标移动则高频触发 onHover。
+  ///
+  /// 关键在于两件事分开处理，不再用时间窗去吞事件：
+  ///   * **计时器必须每次重置**。早期实现把节流窗内的调用直接 return，
+  ///     结果是「用户还在滚，3s 到了底栏照样隐退」——这才是真正的闪烁
+  ///     形态。现在无条件续命。
+  ///   * **只在状态真正翻转时 setState**。底栏已可见时重复调用不带任何
+  ///     重建，因此高频事件不会引入额外帧，也不会产生明暗跳变。
+  ///
+  /// Timer 的 cancel+新建在 Dart 里是廉价操作，且每帧至多几次，
+  /// 不需要额外节流；可靠性优先于这点开销。
   void _onUserPointerActivity() {
     if (!_hudVisible) {
-      setState(() => _hudVisible = true);
+      _startHudTimer();
+      if (mounted) setState(() => _hudVisible = true);
+      return;
     }
+    // 已可见：只续命，不重建。
     _startHudTimer();
   }
 
@@ -534,92 +571,125 @@ class _VisualizerStageState extends State<VisualizerStage> {
     final palette = VisualizerPalette.resolve(widget.config.colorTheme, p);
     final expanded = widget.displayMode.isExpanded;
 
-    return MouseRegion(
-      onHover: (_) => _onUserPointerActivity(),
-      child: Listener(
-        onPointerDown: (_) => _onUserPointerActivity(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _onUserPointerActivity,
-          onDoubleTap: widget.onToggleStageMode,
-          child: AnimatedContainer(
-            duration: AuraDur.base,
-            curve: AuraCurve.emphasized,
-            decoration: BoxDecoration(
-              color: p.bg,
-              borderRadius: BorderRadius.circular(expanded ? 0 : AuraRadius.md),
-              border: Border.all(
-                color: widget.playing
-                    ? palette.primary.withValues(alpha: 0.28)
-                    : p.hairline,
-                width: 1,
+    // 滚动唤回底栏（2026-12-14 owner 裁定）：窄屏下该页几乎没有可纵向滑动
+    // 的内容，底栏自动隐退后只剩「滑歌词」和「滑可视化工具浮岛」两种办法把
+    // 它叫回来——而这两处滚动**都被内层 Scrollable 消费**，外层 Listener 的
+    // onPointerDown 收不到（指针信号由最内层先处理，处理完不再向外冒泡），
+    // 于是用户在空白处滚轮/下滑毫无反应，底栏出不来。
+    //
+    // ScrollNotification 是内层 Scrollable 主动向上派发的，能可靠到达这里。
+    // 只要收到任何滚动（滚轮、触屏拖动、惯性），就唤回底栏；其余自动隐藏、
+    // 计时重置等逻辑完全不变（仍走 _onUserPointerActivity）。
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        // notification 只是「发生了滚动」，不拦截——继续向上传递，
+        // 以免影响祖先的滚动吸顶/回弹等既有行为。
+        _onUserPointerActivity();
+        return false;
+      },
+      child: MouseRegion(
+        onHover: (_) => _onUserPointerActivity(),
+        child: Listener(
+          onPointerDown: (_) => _onUserPointerActivity(),
+          // 空白处（不可滚动区域）滚轮也要能唤回：Scrollable 只在自己的
+          // 命中范围内派发通知，画面空白区不会有 ScrollNotification。
+          //
+          // 与 ScrollNotification 的关系（2026-12-14）：一次落在可滚动区域
+          // 内的滚轮，**两个回调都会收到**——指针信号沿命中链逐层传递
+          // （Listener 不消费它，Scrollable 消费后外层 Listener 仍会执行），
+          // 随后 Scrollable 再派发 ScrollNotification。这里不区分来源，
+          // 统一交给 _onUserPointerActivity 的节流窗去重，因此不会重复
+          // 重置计时，也不会造成底栏闪烁。
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent) {
+              _onUserPointerActivity();
+            }
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _onUserPointerActivity,
+            onDoubleTap: widget.onToggleStageMode,
+            child: AnimatedContainer(
+              duration: AuraDur.base,
+              curve: AuraCurve.emphasized,
+              decoration: BoxDecoration(
+                color: p.bg,
+                borderRadius: BorderRadius.circular(
+                  expanded ? 0 : AuraRadius.md,
+                ),
+                border: Border.all(
+                  color: widget.playing
+                      ? palette.primary.withValues(alpha: 0.28)
+                      : p.hairline,
+                  width: 1,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // 主画面渲染视口
-                if (widget.playing)
-                  VisualizerCanvasViewport(
-                    time: _time,
-                    spectrum: _gatedSpectrum,
-                    levelL: widget.levelL,
-                    levelR: widget.levelR,
-                    projectmPcm: widget.projectmPcm,
-                    projectMBridge: widget.projectMBridge,
-                    config: widget.config,
-                    palette: palette,
-                    backgroundColor: p.bg,
-                    peakEngine: _peakEngine,
-                    waveformSynth: _waveformSynth,
-                  )
-                // 歌词层开启时空闲占位让位：歌词层自带曲目/状态呈现，
-                // 两层空态同屏会让占位图标与文案透过半透明歌词层与歌词
-                // 行重叠互扰（2026-11-11 真机实报）。
-                else if (!widget.config.showLyrics)
-                  VisualizerIdlePlaceholder(emptyText: widget.emptyText),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 主画面渲染视口
+                  if (widget.playing)
+                    VisualizerCanvasViewport(
+                      time: _time,
+                      spectrum: _gatedSpectrum,
+                      levelL: widget.levelL,
+                      levelR: widget.levelR,
+                      projectmPcm: widget.projectmPcm,
+                      projectMBridge: widget.projectMBridge,
+                      config: widget.config,
+                      palette: palette,
+                      backgroundColor: p.bg,
+                      peakEngine: _peakEngine,
+                      waveformSynth: _waveformSynth,
+                    )
+                  // 歌词层开启时空闲占位让位：歌词层自带曲目/状态呈现，
+                  // 两层空态同屏会让占位图标与文案透过半透明歌词层与歌词
+                  // 行重叠互扰（2026-11-11 真机实报）。
+                  else if (!widget.config.showLyrics)
+                    VisualizerIdlePlaceholder(emptyText: widget.emptyText),
 
-                // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
-                if (widget.config.showLyrics && widget.mediaSync != null)
-                  Positioned.fill(child: _buildLyricsLayer(context, p)),
+                  // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
+                  if (widget.config.showLyrics && widget.mediaSync != null)
+                    Positioned.fill(child: _buildLyricsLayer(context, p)),
 
-                // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
-                // 不参与画布层的光栅，避免把静态/动态画面拖入重绘。
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
-                    child: RepaintBoundary(
-                      child: VisualizerHud(
-                        config: widget.config,
-                        displayMode: widget.displayMode,
-                        visible: _hudVisible,
-                        onStyleChanged: (style) {
-                          _onUserPointerActivity();
-                          widget.onStyleChanged(style);
-                        },
-                        onDisplayModeChanged: (mode) {
-                          _onUserPointerActivity();
-                          widget.onDisplayModeChanged(mode);
-                        },
-                        onToggleLyrics: () {
-                          _onUserPointerActivity();
-                          widget.onToggleLyrics();
-                        },
-                        onOpenDrawer: () {
-                          _onUserPointerActivity();
-                          widget.onOpenDrawer();
-                        },
-                        onPickMilkdropFile: widget.onPickMilkdropFile,
-                        onPickMilkdropFolder: widget.onPickMilkdropFolder,
-                        milkdropPresets: widget.milkdropPresets,
-                        onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
+                  // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
+                  // 不参与画布层的光栅，避免把静态/动态画面拖入重绘。
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
+                      child: RepaintBoundary(
+                        child: VisualizerHud(
+                          config: widget.config,
+                          displayMode: widget.displayMode,
+                          visible: _hudVisible,
+                          onStyleChanged: (style) {
+                            _onUserPointerActivity();
+                            widget.onStyleChanged(style);
+                          },
+                          onDisplayModeChanged: (mode) {
+                            _onUserPointerActivity();
+                            widget.onDisplayModeChanged(mode);
+                          },
+                          onToggleLyrics: () {
+                            _onUserPointerActivity();
+                            widget.onToggleLyrics();
+                          },
+                          onOpenDrawer: () {
+                            _onUserPointerActivity();
+                            widget.onOpenDrawer();
+                          },
+                          onPickMilkdropFile: widget.onPickMilkdropFile,
+                          onPickMilkdropFolder: widget.onPickMilkdropFolder,
+                          milkdropPresets: widget.milkdropPresets,
+                          onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

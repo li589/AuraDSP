@@ -594,6 +594,37 @@ void TestGenerationTaggedResetClaimCannotLoseNewerReset() {
           "restoring a stale reset cannot overwrite a newer generation reset");
 }
 
+/* ENG-24 契约（审查登记 2026-12-12；2026-12-13 写成契约）：宿主可以停留在
+ * 旧代。停留期间绑定 pending 代的重置每块都被原样放回——不消费、不丢失；
+ * 宿主采纳新代后的第一块才消费，且只消费一次。 */
+void TestHostMayStayOnOldGenerationDefersPendingBoundReset() {
+    std::atomic<uint64_t> reset{0};
+    constexpr uint64_t kOldGeneration = 7;
+    constexpr uint64_t kPendingGeneration = 8;
+    const auto host_block = [&](uint64_t active) {
+        return auradsp_detail::claim_geometry_reset(reset, active);
+    };
+
+    /* request 已发布代 8；宿主仍按代 7 处理时参数钩子发起非几何重置。 */
+    reset.store(kPendingGeneration, std::memory_order_seq_cst);
+    bool ever_consumed = false;
+    bool ever_lost = false;
+    for (int block = 0; block < 1000; ++block) {
+        ever_consumed = ever_consumed || host_block(kOldGeneration);
+        ever_lost = ever_lost ||
+                    reset.load(std::memory_order_seq_cst) != kPendingGeneration;
+    }
+    Check(!ever_consumed && !ever_lost,
+          "staying on the old generation defers a pending-bound reset without losing it");
+
+    Check(host_block(kPendingGeneration) &&
+              reset.load(std::memory_order_seq_cst) == 0,
+          "the deferred reset is consumed on the block that adopts the new generation");
+    Check(!host_block(kPendingGeneration) &&
+              reset.load(std::memory_order_seq_cst) == 0,
+          "the deferred reset is consumed exactly once");
+}
+
 void TestGenerationExhaustionFailsClosed() {
     uint64_t next = 123;
     Check(!auradsp_detail::next_geometry_generation(0, &next) && next == 123,
@@ -626,6 +657,7 @@ int main() {
         TestPendingSnapshotWriterReaderPhases,
         TestActiveSnapshotWriterReaderPhases,
         TestGenerationTaggedResetClaimCannotLoseNewerReset,
+        TestHostMayStayOnOldGenerationDefersPendingBoundReset,
         TestGenerationExhaustionFailsClosed,
     };
     for (TestFn test : tests) test();

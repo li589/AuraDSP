@@ -6,7 +6,7 @@
  * 4. 插件原生 GUI 窗口唤起与槽位 PDC 自动延迟补偿开关
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/audio_modes.dart';
 import '../../core/design.dart';

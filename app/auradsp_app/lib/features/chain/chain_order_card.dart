@@ -7,7 +7,7 @@
  * 5. 内嵌科幻全局信号流全景展开面板
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/debug/debug_trace.dart';
 import '../../core/design.dart';

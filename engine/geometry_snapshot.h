@@ -104,7 +104,9 @@ inline bool finish_geometry_publication(std::atomic<uint64_t>& generation,
 }
 
 /* reset_req 存目标 generation 而非布尔位。RT 只消费 active 代的 reset；
- * 若claim 期间控制侧发布更新代，恢复旧值时 CAS 失败，绝不覆盖新 reset。 */
+ * 若claim 期间控制侧发布更新代，恢复旧值时 CAS 失败，绝不覆盖新 reset。
+ * 宿主停留在旧代期间（ENG-24 契约，见 auradsp_engine.h），绑定 pending 代
+ * 的 reset 每块都被原样放回：不消费、不丢失，等宿主采纳新代的那一块消费。 */
 template <typename AfterClaim>
 inline bool claim_geometry_reset(std::atomic<uint64_t>& reset_request,
                                  uint64_t active_generation,

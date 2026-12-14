@@ -12,7 +12,7 @@
  */
 
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // P1：EelSliderMeta/EelSliderParser 已下沉到 core/eel_slider_parser.dart
 // （解 core→features 倒挂）；此处转 export，老调用方 import 不变。

@@ -22,7 +22,7 @@
  * 非当前页——切页全量重建 + initState 重跑；保活后切页零重建、状态保留，
  * 离屏代价由 hbTick 级联 + visiblePage 定时器门控 + TickerMode 抵消）。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/debug/debug_trace.dart';
 import '../core/design.dart';

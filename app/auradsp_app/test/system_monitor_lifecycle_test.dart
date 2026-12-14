@@ -160,14 +160,24 @@ void main() {
       final model = AppModel(testing: true);
       model.dispose();
 
-      expect(() => model.vizChannelCount.value = 1, throwsAssertionError);
+      // A5（2026-12-14）：Flutter 3.50 起 ChangeNotifier 在 dispose 之后改用
+      // StateError（3.47 及以前是 AssertionError 的 debug 断言）。这里钉的是
+      // 「用已释放的通知器必抛」这个不变式，异常类型随 SDK 口径更新。
+      final throwsDisposed = throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('disposed'),
+        ),
+      );
+      expect(() => model.vizChannelCount.value = 1, throwsDisposed);
       expect(
         () => model.vizChannelLevels.value = <double>[],
-        throwsAssertionError,
+        throwsDisposed,
       );
       expect(
         () => model.vizStageChLevels.value = <double>[],
-        throwsAssertionError,
+        throwsDisposed,
       );
     });
   });

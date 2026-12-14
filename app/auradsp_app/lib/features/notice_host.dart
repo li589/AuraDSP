@@ -9,7 +9,7 @@
  * UI 排查结论）；队列保证同帧连发不互相吞掉，逐条排队呈现。
  * 投递方禁止再自行 ScaffoldMessenger.showSnackBar（契约测试钉死）。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../core/engine_error_map.dart';

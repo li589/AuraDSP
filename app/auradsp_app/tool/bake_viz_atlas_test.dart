@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:auradsp_app/features/visualizer/styles/visualizer_atlas_bake.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 离线图集生成器（不属于常规测试套件，需显式指定文件运行）：

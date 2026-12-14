@@ -383,6 +383,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       strMirror: paramStrMirror,
       bypassOf: () => bypass,
       muteOf: () => asioMuted,
+      // APP1-64：每段超限报一次，状态层弹提示（被丢的参数名只进日志）。
+      truncatedOf: (count) =>
+          send({'evt': 'asioPayloadTruncated', 'count': count}),
     );
   final asioTelemetry = AsioTelemetryReader();
   // 虚拟形态控制模式在场标志（asiomode 分支维护）：为真时不存
@@ -706,21 +709,33 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     return buf;
   }
 
-  /// 桥波形注入（渲染 → kind3）。桥未活时静默（与既有测试
-  /// 注入的失败口径一致：状态层以 playing 回执缺失表意）。
-  void injectBridgeWave() {
+  /// 桥波形注入（渲染 → kind3）。返回值为桥的启动返回码；null = 无桥或
+  /// 无波形（保持既有静默口径：桥未活时不注入，状态层以 playing 回执
+  /// 缺失表意）。失败上报见 reportBridgeTestStart。
+  int? injectBridgeWave() {
     final b = bridgeManager.active;
     final w = bridgeWave;
-    if (b == null || w == null) return;
+    if (b == null || w == null) return null;
     final rate = requestedRate > 0 ? requestedRate : 48000;
     final pcm = renderBridgeWave(w, rate);
     final ptr = malloc<Float>(pcm.length);
     try {
       ptr.asTypedList(pcm.length).setAll(0, pcm);
-      b.testStart(3, pcm: ptr, frames: pcm.length ~/ 2, ch: 2, rate: rate);
+      return b.testStart(3, pcm: ptr, frames: pcm.length ~/ 2, ch: 2, rate: rate);
     } finally {
       malloc.free(ptr);
     }
+  }
+
+  /// 桥测试源启动失败的统一上报（2026-12-14，APP1-xx）：三处 `testStart`
+  /// 此前丢弃返回值——-1…-5 全静默，失败后仍发 `playing: true`，界面显示
+  /// 在播、实际无声。rc == null（无桥/无源）不算失败；返回 true = 已上报，
+  /// 调用方须跳过 playing 回执与该源的状态更新。
+  bool reportBridgeTestStart(String what, int? rc) {
+    if (rc == null || rc == 0) return false;
+    dbgLog('bridge test source ($what): start failed rc=$rc');
+    send({'evt': 'error', 'msg': '测试音启动失败（$what，桥返回 $rc）'});
+    return true;
   }
 
   /// 桥文件当前位置估算（帧）：基点 + 墙钟流逝（桥泵按内容
@@ -735,11 +750,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     return (bridgeFileBaseFrame + adv) % bridgeFileFrames;
   }
 
-  /// 桥文件按帧偏移重注入（暂停恢复/定位共用）。
-  void injectBridgeFileAt(int fromFrame) {
+  /// 桥文件按帧偏移重注入（暂停恢复/定位共用）。返回值同 injectBridgeWave：
+  /// null = 无桥/无数据；0 = 已开始；其余 = 未开始，注入基点不更新。
+  int? injectBridgeFileAt(int fromFrame) {
     final b = bridgeManager.active;
     final data = bridgeFileData;
-    if (b == null || data == null || bridgeFileFrames <= 0) return;
+    if (b == null || data == null || bridgeFileFrames <= 0) return null;
     final ch = bridgeFileCh;
     final start = fromFrame.clamp(0, bridgeFileFrames - 1);
     final frames = bridgeFileFrames - start;
@@ -749,14 +765,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       (start + frames) * ch,
     );
     final ptr = malloc<Float>(view.length);
+    int rc;
     try {
       ptr.asTypedList(view.length).setAll(0, view);
-      b.testStart(3, pcm: ptr, frames: frames, ch: ch, rate: bridgeFileRate);
+      rc = b.testStart(3, pcm: ptr, frames: frames, ch: ch, rate: bridgeFileRate);
     } finally {
       malloc.free(ptr);
     }
+    if (rc != 0) return rc;
     bridgeFileBaseFrame = start;
     bridgeFileStartedAtMs = DateTime.now().millisecondsSinceEpoch;
+    return rc;
   }
 
   /// 测试源位置回执（状态层驱动进度条与暂停态呈现）：本地
@@ -2140,9 +2159,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
                 final n = decoded.data.length ~/ ch;
                 final ptr = malloc<Float>(decoded.data.length);
+                int rc;
                 try {
                   ptr.asTypedList(decoded.data.length).setAll(0, decoded.data);
-                  srcBridge.testStart(
+                  rc = srcBridge.testStart(
                     3,
                     pcm: ptr,
                     frames: n,
@@ -2152,6 +2172,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } finally {
                   malloc.free(ptr);
                 }
+                // 桥拒绝启动（如 WIN-03 的 -5 排空超时）：不更新文件源状态、
+                // 不发 playing 回执——error 事件已由上报处发出。
+                if (reportBridgeTestStart('文件', rc)) break;
                 // 第四十四轮 S4：缓存解码 PCM 供暂停/定位（偏
                 // 移重注入）；波形态清零（互斥：文件源接管）。
                 bridgeWave = null;
@@ -2173,11 +2196,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'freq': (m['freq'] as num?)?.toDouble() ?? 440,
                 'sweep': m['sweep'] == true,
               };
-              injectBridgeWave();
+              if (reportBridgeTestStart('波形', injectBridgeWave())) break;
             } else if (tk != 0) {
               bridgeWave = null;
               bridgeFileData = null;
-              srcBridge.testStart(tk);
+              if (reportBridgeTestStart('测试音', srcBridge.testStart(tk))) {
+                break;
+              }
             }
             send({'evt': 'playing', 'playing': true});
             break;
@@ -2281,7 +2306,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             bridgeWaveDebounce?.cancel();
             bridgeWaveDebounce = Timer(
               const Duration(milliseconds: 200),
-              injectBridgeWave,
+              () => reportBridgeTestStart('波形', injectBridgeWave()),
             );
           }
           break;
@@ -2295,7 +2320,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 bridgeManager.active!.testStop();
               } else if (!paused && bridgeFilePaused) {
                 bridgeFilePaused = false;
-                injectBridgeFileAt(bridgeFileBaseFrame);
+                reportBridgeTestStart(
+                  '文件',
+                  injectBridgeFileAt(bridgeFileBaseFrame),
+                );
               }
               sendSourcePos();
             } else {
@@ -2312,7 +2340,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (bridgeManager.active != null && bridgeFileData != null) {
               bridgeFileBaseFrame = (ratio * bridgeFileFrames).round();
               if (!bridgeFilePaused) {
-                injectBridgeFileAt(bridgeFileBaseFrame);
+                reportBridgeTestStart(
+                  '文件',
+                  injectBridgeFileAt(bridgeFileBaseFrame),
+                );
               }
               sendSourcePos();
             } else if (source is FileSource) {

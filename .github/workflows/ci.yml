@@ -292,10 +292,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # 必须钉版本（与开发机/VM 一致）：只写 channel 会装最新
-          # stable，其 Dart 移除实验 API 后锁定的 nativeapi 编译
-          # 不过（2026-11-12 J6/J8 全红定罪，第十八轮附带项）。
-          flutter-version: '3.47.9'
+          # 必须钉版本（与开发机/VM 一致）：A5（2026-12-14）锁 3.50.3 /
+          # Dart 3.14.3，nativeapi 0.6.3 要求 sdk ^3.14.0；只写 channel 会装
+          # 最新 stable，版本漂移会让 lock 与 SDK 口径分裂（2026-11-12
+          # J6/J8 全红的同一条教训）。
+          flutter-version: '3.50.3'
       - name: Pub get
         working-directory: app/auradsp_app
         run: flutter pub get
@@ -333,7 +334,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.47.9'
+          flutter-version: '3.50.3'
           cache: true
       - name: Pub get
         working-directory: app/auradsp_app
@@ -392,8 +393,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # 同 J6：钉 3.47.9，勿随 stable 漂移（nativeapi 实验 API）。
-          flutter-version: '3.47.9'
+          # 同 J6：钉 3.50.3（A5，2026-12-14），勿随 stable 漂移。
+          flutter-version: '3.50.3'
       - name: Pub get
         working-directory: app/auradsp_app
         run: flutter pub get
@@ -484,7 +485,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.47.9'
+          flutter-version: '3.50.3'
       - name: Pub get
         working-directory: app/auradsp_app
         run: flutter pub get

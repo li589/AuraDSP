@@ -4,7 +4,7 @@
 // 极光冻结开关启停不抛错。视觉数值本身不在此断言（人工目检
 // 口径），这里只保证新定时器接线不会把向导带崩。
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_setup/src/aurora_background.dart';
 

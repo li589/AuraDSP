@@ -15,7 +15,7 @@ import 'package:auradsp_app/features/liveprog/new_script_wizard_dialog.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
 import 'package:auradsp_app/features/liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _wrap(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(

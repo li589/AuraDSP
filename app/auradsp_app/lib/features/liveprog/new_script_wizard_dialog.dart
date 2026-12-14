@@ -7,7 +7,7 @@
  * - 确认后一键替换当前编辑器内容并触发即时 Lint
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
 import '../../core/liveprog/eel_templates.dart';

@@ -15,7 +15,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, visibleForTesting;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/debug/debug_trace.dart';
 import '../core/design.dart';

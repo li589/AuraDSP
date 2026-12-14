@@ -35,8 +35,9 @@ object WatchDaemonClient {
     private const val PING_TIMEOUT_MS = 1200
     private const val CMD_TIMEOUT_MS = 5000
 
-    /** 与守护进程 WatchDaemon.PROTO_VERSION 同步递增（AND-22）。 */
-    private const val DAEMON_PROTO = 1
+    /** 与守护进程 WatchDaemon.PROTO_VERSION 同步递增（AND-22）。
+     *  2 = 对端 uid 鉴权（AND-01）：守护进程启动参数带本进程 uid，且只认这个 uid 的连接。 */
+    private const val DAEMON_PROTO = 2
 
     data class Reply(val ok: Boolean, val json: JSONObject?)
 
@@ -120,8 +121,11 @@ object WatchDaemonClient {
                 // 不做旧实例清理：抽象 socket 随进程死亡自动释放，能走到这里
                 // 说明上次 ping 已失败；若确有卡死残留，新实例绑定会失败自退，
                 // 不在脚本里用 pkill——它会把包含同字串的 su shell 自己杀掉。
+                // AND-01：把本进程 uid 作为守护进程的唯一所有者带进去
+                // （纯数字，无需转义）。守护进程只认这个 uid 的连接。
                 append("setsid sh -c 'CLASSPATH=").append(DEX_PATH)
                     .append(" exec app_process /system/bin ").append(DAEMON_CLASS)
+                    .append(" ").append(android.os.Process.myUid())
                     .append("' </dev/null >/dev/null 2>&1 & ")
                 append("echo SPAWNED")
             }

@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/features/visualizer/lyrics/models/lyric_models.dart';
 import 'package:auradsp_app/features/visualizer/lyrics/parsers/lrc_parser.dart';
@@ -12,6 +13,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 /// 条件轮询等待（TST2-51）：固定 sleep 在负载下假红、且下界断言
@@ -628,6 +630,147 @@ void main() {
 
       service.dispose();
     });
+
+    // 回归（2026-12-14 owner 实测）：歌词定在第一行、手动滚走又跳回。
+    // 部分播放器 SMTC 时间轴冻结（Position 恒 0），旧实现只比较「快照 vs
+    // 单调时钟」，每 3s 把时钟拨回冻结位置 → 行指针永远到不了第二行。
+    test('冻结时间轴持续轮询不再把行指针钉回首行（>3s）', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:01.00]L1
+[00:02.00]L2
+[00:03.00]L3
+[00:04.00]L4
+[00:05.00]L5
+''');
+      final mockProvider = MockMediaSessionProvider();
+      final service = MediaSyncService(
+        provider: mockProvider,
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      service.startAutoSync();
+
+      const frozen = MediaTrackMetadata(
+        title: 'Frozen Timeline',
+        artist: 'Artist',
+        position: Duration.zero,
+        isPlaying: true,
+      );
+      mockProvider.emitTrack(frozen);
+      await _until(
+        () => service.currentLyrics.value.lines.length == 6,
+        '歌词加载',
+      );
+
+      // 每 80ms 一次静止快照，远超旧实现的 3s 回拨窗口：单调时钟必须
+      // 继续前进到第 4 行，而不是被反复拨回 0。
+      final pump = Timer.periodic(const Duration(milliseconds: 80), (_) {
+        mockProvider.emitTrack(frozen);
+      });
+      try {
+        await _until(
+          () => service.activeLineIndex.value >= 4,
+          '冻结快照下单调时钟应继续推进到第 4 行',
+          timeout: const Duration(seconds: 8),
+        );
+      } finally {
+        pump.cancel();
+      }
+
+      // 再采样 400ms：行指针不得回退（旧实现在此之前已被拨回 0）。
+      final observeUntil =
+          DateTime.now().add(const Duration(milliseconds: 400));
+      while (DateTime.now().isBefore(observeUntil)) {
+        expect(service.activeLineIndex.value, greaterThanOrEqualTo(4),
+            reason: '冻结时间轴不得回拨行指针');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      service.dispose();
+    });
+
+    test('快照锚点决议：冻结/重复快照保持单调时钟，真实回拖与前跳才重锚', () {
+      Duration? decide({
+        required bool playingNow,
+        required bool wasPlaying,
+        required Duration reported,
+        required Duration estimated,
+        Duration? previousReport,
+      }) =>
+          MediaSyncService.resolveSnapshotAnchor(
+            playingNow: playingNow,
+            wasPlaying: wasPlaying,
+            reported: reported,
+            estimated: estimated,
+            previousReport: previousReport,
+          );
+
+      // 播放中，快照恒 0（与上一帧相同）：保持时钟（null 表示不重锚）。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 30),
+          previousReport: Duration.zero,
+        ),
+        isNull,
+      );
+      // 首次同曲快照（无上一帧）：同样不反向锚定。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 30),
+        ),
+        isNull,
+      );
+      // 快照之间真实回拖（30s → 10s）：必须重锚。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: const Duration(seconds: 10),
+          estimated: const Duration(seconds: 35),
+          previousReport: const Duration(seconds: 30),
+        ),
+        const Duration(seconds: 10),
+      );
+      // 真实前跳（seek）：必须重锚。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: const Duration(minutes: 2),
+          estimated: const Duration(seconds: 10),
+          previousReport: const Duration(seconds: 9),
+        ),
+        const Duration(minutes: 2),
+      );
+      // 暂停时冻结快照：保持估计并刷新时钟基，不得跳回 0。
+      expect(
+        decide(
+          playingNow: false,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 20),
+          previousReport: Duration.zero,
+        ),
+        const Duration(seconds: 20),
+      );
+      // 暂停中拖拽 seek（快照变化且明显偏离）：跟随快照。
+      expect(
+        decide(
+          playingNow: false,
+          wasPlaying: true,
+          reported: const Duration(seconds: 40),
+          estimated: const Duration(seconds: 20),
+          previousReport: const Duration(seconds: 20),
+        ),
+        const Duration(seconds: 40),
+      );
+    });
   });
 
   group('LyricView Widget Tests', () {
@@ -789,6 +932,109 @@ void main() {
         lessThanOrEqualTo(viewRect.bottom + 1),
         reason: '当前行必须回到可视区内',
       );
+    });
+
+    // 回归（2026-12-14 owner 实测「歌词定在第一行」）：当前行切换必须
+    // 驱动列表滚到新行，而不是停在首行。
+    testWidgets('切换当前行会把列表滚到新行（不得钉在首行）', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                height: 320,
+                child: LyricView(document: doc, activeIndex: active),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+
+      await tester.pumpWidget(build(10));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      expect(
+        scrollable.position.pixels,
+        greaterThan(100),
+        reason: '切到第 10 行必须滚离首行',
+      );
+
+      final viewRect = tester.getRect(find.byType(LyricView));
+      final lineRect = tester.getRect(find.text('Line 10'));
+      expect(lineRect.top, greaterThanOrEqualTo(viewRect.top - 1));
+      expect(
+        lineRect.bottom,
+        lessThanOrEqualTo(viewRect.bottom + 1),
+        reason: '新当前行必须落在可视区内',
+      );
+
+      // 再切到第 20 行：必须继续跟随，而不是卡在第一次的位置。
+      await tester.pumpWidget(build(20));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final lineRect20 = tester.getRect(find.text('Line 20'));
+      expect(lineRect20.top, greaterThanOrEqualTo(viewRect.top - 1));
+      expect(
+        lineRect20.bottom,
+        lessThanOrEqualTo(viewRect.bottom + 1),
+        reason: '后续行切换同样必须跟随',
+      );
+    });
+
+    // 回归（2026-12-14 owner 实测「手动调位置来回跳」）：当前行仍在
+    // 可视区内时，手动滚动后的延迟归位不得抢回用户的位置。
+    testWidgets('当前行仍可见时手动滚动位置不被抢走', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                height: 320,
+                child: LyricView(document: doc, activeIndex: active),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+      // 先让第 3 行成为当前行并居中。
+      await tester.pumpWidget(build(3));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      // 小幅上滚：当前行仍在可视区内。
+      await tester.drag(find.byType(ListView), const Offset(0, -24));
+      await tester.pumpAndSettle();
+      final before = scrollable.position.pixels;
+
+      // 越过 900ms 归位判定：不许抢回居中位置。
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pumpAndSettle();
+      final after = scrollable.position.pixels;
+      expect((after - before).abs(), lessThan(2),
+          reason: '当前行仍可见时不得抢回滚动位置');
     });
   });
 
@@ -1040,6 +1286,218 @@ void main() {
       await _until(() => online.calls == 2, '换源后应立即用新来源重试');
 
       service.dispose();
+    });
+  });
+
+  group('VisualizerStage 滚动唤回底栏（窄屏优化）', () {
+    // 2026-12-14 owner 裁定：窄屏下该页几乎没有可纵向滑动的内容，底栏
+    // 自动隐退后，只有「滑歌词」或「滑可视化工具浮岛」能把它叫回来——
+    // 而这两处滚动都被内层 Scrollable 消费，外层 Listener 的
+    // onPointerDown 收不到，于是滚轮毫无反应。
+    // 修法：NotificationListener<ScrollNotification> + onPointerSignal。
+
+    /// 构造一个窄屏的 VisualizerStage 测试环境。
+    Future<ValueNotifier<bool>> pumpStage(
+      WidgetTester tester, {
+      required bool active,
+      ValueNotifier<List<double>>? spectrum,
+      ValueNotifier<double>? level,
+      MediaSyncService? service,
+    }) async {
+      tester.view.physicalSize = const Size(420, 720); // 窄屏
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final activeNotifier = ValueNotifier<bool>(active);
+      addTearDown(activeNotifier.dispose);
+
+      // 用 ValueListenableBuilder 驱动 active 变化：切页测试只需改
+      // notifier.value，子树即以新的 active 重建（触发 didUpdateWidget），
+      // 与生产里 IndexedStack 保活 + visiblePage 变化的形态一致。
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: activeNotifier,
+              builder: (context, isActive, _) => VisualizerStage(
+                playing: false,
+                spectrum: spectrum!,
+                levelL: level!,
+                levelR: level,
+                config: const VisualizerConfig(),
+                onStyleChanged: (_) {},
+                onToggleStageMode: () {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                onOpenLocalLrc: () {},
+                mediaSync: service,
+                emptyText: 'No audio',
+                active: isActive,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return activeNotifier;
+    }
+
+    /// 读取 HUD 的目标透明度（1=可见，0=隐藏）。
+    double hudOpacity(WidgetTester tester) {
+      final hud = find.byType(VisualizerHud);
+      if (hud.evaluate().isEmpty) return -1;
+      final opacity = tester.widget<AnimatedOpacity>(
+        find.descendant(of: hud, matching: find.byType(AnimatedOpacity)).first,
+      );
+      return opacity.opacity;
+    }
+
+    testWidgets('滚轮后 HUD 重新出现', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
+
+      // 等待自动隐藏（3s 计时器）
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(hudOpacity(tester), 0.0, reason: '空闲 4s 后底栏应已隐退');
+
+      // 在画面中央滚动滚轮：HUD 应被唤回
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, -60)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(hudOpacity(tester), 1.0, reason: '滚轮唤回后底栏应可见');
+    });
+
+    testWidgets('连续高频滚轮不得让底栏闪烁', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      // 模拟真实滚轮连发：每 16ms 一条，共 30 条（约 0.5s 的快速滚动）。
+      // 预期：底栏在第一次事件后就可见，并且**全程保持可见**，
+      // 不会出现「显示→隐藏→显示」的闪烁。
+      var flips = 0;
+      double? prev;
+      for (var i = 0; i < 30; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+              position: center, scrollDelta: const Offset(0, -40)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        final op = hudOpacity(tester);
+        if (prev != null && op != prev) flips++;
+        prev = op;
+        if (i >= 1) {
+          expect(op, 1.0,
+              reason: '第 ${i + 1} 次滚动时底栏必须可见（不得闪烁）');
+        }
+      }
+      // 允许 1 次翻转（0→1 的首次出现），之后必须稳定
+      expect(flips, lessThanOrEqualTo(1),
+          reason: '连续滚动期间透明度翻转次数应 <= 1，实际 $flips');
+    });
+
+    testWidgets('持续滚动超过 3s，底栏必须始终可见（不得滚着滚着隐退）',
+        (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(hudOpacity(tester), 0.0);
+
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      // 持续滚动 5 秒（每次 200ms 一条事件），跨越自动隐退的 3s 窗口。
+      // 关键断言：只要用户还在滚，底栏就**不能**隐退。
+      // 这能捕获「节流窗内不重置计时器」这类缺陷——用户明明在操作，
+      // 底栏却到点消失，是比闪烁更严重的体感问题。
+      for (var i = 0; i < 25; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+              position: center, scrollDelta: const Offset(0, -40)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(hudOpacity(tester), 1.0,
+            reason: '持续滚动第 ${i + 1} 次（${(i + 1) * 200}ms）时底栏必须可见');
+      }
+    });
+
+    testWidgets('切页离开再回来，底栏有完整可见窗口（不闪）', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      // 以 active=true 进入：底栏初始可见
+      final notifier = await pumpStage(tester,
+          active: true, spectrum: spectrum, level: level, service: service);
+      expect(hudOpacity(tester), 1.0);
+
+      // 立刻切走（模拟用户快速切页）：此时 3s 计时尚未走完
+      notifier.value = false;
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // 在后台停留足够久，覆盖原计时的 3s
+      await tester.pump(const Duration(seconds: 5));
+
+      // 切回：应重新获得完整的 3s 可见窗口，而不是切回瞬间就隐藏
+      notifier.value = true;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(hudOpacity(tester), 1.0,
+          reason: '切回后底栏应可见（原计时已作废）');
+
+      // 2.5s 后仍应可见（在 3s 窗口内）
+      await tester.pump(const Duration(milliseconds: 2500));
+      expect(hudOpacity(tester), 1.0,
+          reason: '切回后 2.5s 内底栏应仍可见');
     });
   });
 }

@@ -99,7 +99,7 @@ def build(tokens):
     L.append("// 生成: python tools/gen/gen_theme.py（改 JSON 后必须重跑）")
     L.append("// 漂移防线: test/tokens_parity_test.dart（JSON vs 运行时常量逐项比对）")
     L.append("")
-    L.append("import 'package:flutter/material.dart';")
+    L.append("import 'package:material_ui/material_ui.dart';")
     L.append("")
     L.append("/// 配色（3 套主题 × 14 色）。")
     L.append("class TokColor {")

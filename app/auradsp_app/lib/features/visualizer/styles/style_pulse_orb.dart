@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../controllers/waveform_synthesizer.dart' show triBandEnergy;
 import '../models/visualizer_themes.dart';
 import 'visualizer_time_aware.dart';

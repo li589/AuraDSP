@@ -1366,6 +1366,58 @@ $s.Save()
   // 卸载流
   // ------------------------------------------------------------------
 
+  /// 卸载第 6 步的枚举与逐项删除（可单测；INS-61）。
+  ///
+  /// 只做不跟随的枚举：符号链接与 junction 在 `Directory.list` 里既不是
+  /// [File] 也不是 [Directory]，而是 [Link]。此前枚举只收 File、
+  /// [pruneEmptyDirs] 只收 Directory，链接实体永不删除，所在目录因非空
+  /// 删不掉，安装根目录静默残留。链接只删链接本身（[Link.delete] 不触碰
+  /// 目标），并走与文件相同的分类：清单内的总是删，清单外的在 keepData
+  /// 时按用户数据保留；INS-3 的 driver/ 整目录保留同样覆盖链接。
+  /// 返回删不掉的实体，由调用方换算相对路径并入 failed / leftovers。
+  static Future<List<FileSystemEntity>> deleteUninstallEntries(
+    String installDir, {
+    required Set<String> programPaths,
+    required bool keepData,
+    required bool vaioManualRemedyPending,
+    required List<String> keptPaths,
+  }) async {
+    final entries = <FileSystemEntity>[];
+    try {
+      await for (final e in Directory(installDir).list(
+          recursive: true, followLinks: false)) {
+        if (e is File || e is Link) entries.add(e);
+      }
+    } catch (_) {}
+    final undeletable = <FileSystemEntity>[];
+    for (final e in entries) {
+      final rel = p
+          .relative(e.path, from: installDir)
+          .replaceAll(r'\', '/');
+      // INS-3：VAIO 待手动清理时 driver/ 整目录保留。
+      if (shouldPreserveOnUninstall(
+        rel,
+        vaioManualRemedyPending: vaioManualRemedyPending,
+      )) {
+        keptPaths.add(e.path);
+        continue;
+      }
+      final action = classifyUninstallPath(rel, programPaths, keepData);
+      if (action == UninstallAction.keepUserData) continue;
+      var deleted = false;
+      for (var attempt = 0; attempt < 4 && !deleted; attempt++) {
+        try {
+          await e.delete();
+          deleted = true;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+      }
+      if (!deleted) undeletable.add(e);
+    }
+    return undeletable;
+  }
+
   Future<EngineResult> uninstall(
     InstallManifest manifest, {
     required bool keepData,
@@ -1565,41 +1617,21 @@ $s.Save()
       final programPaths = manifest.files.map((f) => f.path).toSet();
       final dir = Directory(manifest.installDir);
       if (await dir.exists()) {
-        final allFiles = <File>[];
-        try {
-          await for (final e in dir.list(recursive: true, followLinks: false)) {
-            if (e is File) allFiles.add(e);
-          }
-        } catch (_) {}
-        for (final e in allFiles) {
-          final rel = p
-              .relative(e.path, from: manifest.installDir)
-              .replaceAll(r'\', '/');
-          // INS-3：VAIO 待手动清理时 driver/ 整目录保留。
-          if (shouldPreserveOnUninstall(
-            rel,
-            vaioManualRemedyPending: vaioManualRemedyPending,
-          )) {
-            keptPaths.add(e.path);
-            continue;
-          }
-          final action = classifyUninstallPath(rel, programPaths, keepData);
-          if (action == UninstallAction.keepUserData) continue;
-          var deleted = false;
-          for (var attempt = 0; attempt < 4 && !deleted; attempt++) {
-            try {
-              await e.delete();
-              deleted = true;
-            } catch (_) {
-              await Future<void>.delayed(const Duration(milliseconds: 350));
-            }
-          }
-          if (!deleted) {
-            failed.add(rel);
-            leftovers.add(e.path); // 退出后由隐藏清理脚本重试
-          }
+        for (final e in await deleteUninstallEntries(
+          manifest.installDir,
+          programPaths: programPaths,
+          keepData: keepData,
+          vaioManualRemedyPending: vaioManualRemedyPending,
+          keptPaths: keptPaths,
+        )) {
+          failed.add(
+            p
+                .relative(e.path, from: manifest.installDir)
+                .replaceAll(r'\', '/'),
+          );
+          leftovers.add(e.path); // 退出后由隐藏清理脚本重试
         }
-        await _pruneEmptyDirs(manifest.installDir);
+        await pruneEmptyDirs(manifest.installDir);
       }
       if (keepData && await dir.exists()) keptPaths.add(manifest.installDir);
 
@@ -1668,7 +1700,10 @@ $s.Save()
   }
 
   /// 自底向上回收空目录；仍有用户数据的目录删除会失败并被忽略（保留）。
-  Future<void> _pruneEmptyDirs(String root) async {
+  /// 链接实体不在这里处理：该删的已由 [deleteUninstallEntries] 删掉，
+  /// 被保留的链接（INS-3 / 用户数据）会让所在目录保持非空而一并留下。
+  /// 静态公开只为单测能跑真实回收逻辑（INS-61），不依赖实例状态。
+  static Future<void> pruneEmptyDirs(String root) async {
     final dirs = <Directory>[];
     try {
       await for (final e in Directory(

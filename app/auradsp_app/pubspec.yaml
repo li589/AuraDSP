@@ -4,7 +4,7 @@ publish_to: "none"
 version: 0.1.0
 
 environment:
-  sdk: ^3.13.5
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -16,9 +16,17 @@ dependencies:
   file_selector: ^1.0.3
   ffi: ^2.1.0
   crypto: ^3.0.0
-  window_manager: ^0.5.2
-  nativeapi: ^0.5.2
-  nativeapi_flutter: ^0.5.2
+  # A5 后迁移（2026-12-14，owner 立项）：0.6 起重写为 nativeapi 窗口核，
+  # 0.5.x API 移入 legacy.dart（全弃用）；这里直接走 native API。
+  window_manager: ^0.7.2
+  # A5（2026-12-14）：0.6.x 起要求 sdk ^3.14.0 / Flutter 3.50；0.5.10 内部用了
+  # Dart 3.14 移除的 Isolate.create，在 3.50 上编译不过（强制同批升级）。
+  nativeapi: ^0.6.3
+  nativeapi_flutter: ^0.6.3
+  # A5（2026-12-14）：Flutter 3.50 起 Material 库从 SDK 拆到独立包
+  # `material_ui`，`package:flutter/material.dart` 弃用（analyzer 145 条
+  # deprecated_member_use 即此）。全仓 import 同步迁移。
+  material_ui: ^1.13.0
   # Linux 媒体会话（MPRIS over 会话总线，S5b）：纯 Dart D-Bus 客户端。
   dbus: ^0.8.0
 
@@ -35,19 +43,18 @@ flutter:
   assets:
     - assets/presets/defaults.json
     - assets/presets/factory/
-    # Flutter 的目录声明不递归：12 个分类子目录必须逐项列出。
-    - assets/milkdrop/01_cosmic/
-    - assets/milkdrop/02_beat/
-    - assets/milkdrop/03_neon/
-    - assets/milkdrop/04_geometry/
-    - assets/milkdrop/05_fluid/
-    - assets/milkdrop/06_aurora/
+    # Flutter 的目录声明不递归：分类子目录必须逐项列出。
+    # 2026-12-12：分类按视觉形态重建，由 tools/gen/gen_milkdrop_presets.py
+    # 生成后自动同步（改分类请重跑生成器，不要手改本列表）。
+    - assets/milkdrop/01_flow/
+    - assets/milkdrop/02_ripple/
+    - assets/milkdrop/03_ring/
+    - assets/milkdrop/05_grid/
+    - assets/milkdrop/06_particles/
     - assets/milkdrop/07_fractal/
-    - assets/milkdrop/08_minimal/
-    - assets/milkdrop/09_particles/
-    - assets/milkdrop/10_retro/
-    - assets/milkdrop/11_dream/
-    - assets/milkdrop/12_mono/
+    - assets/milkdrop/08_curtain/
+    - assets/milkdrop/09_sunset/
+    - assets/milkdrop/10_minimal/
     - assets/presets/plugin_tables.json
     - assets/tray_icon.ico
     - assets/tray_icon.png

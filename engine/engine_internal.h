@@ -1007,7 +1007,9 @@ int reverb_path_kind(auradsp_handle h);
 /* WP0 脚手架：拓扑变化时的统一状态清理入口。
  * [PATCHED-AuraDSP P-047] 拆为控制侧（本函数，控制线程）+ RT 侧
  * （reset_channel_state_rt，音频线程）：控制线程不再直清 RT 正在使用的
- * 非原子状态（L-02）。逐模块清单见 engine_chain.cpp 的函数体注释。 */
+ * 非原子状态（L-02）。逐模块清单见 engine_chain.cpp 的函数体注释。
+ * target_generation = 0 表示非几何重置：绑定当前 pending 代，宿主停留旧代
+ * 期间被推迟到采纳新代时执行（ENG-24 契约，auradsp_engine.h）。 */
 void reset_channel_state(auradsp_handle h, uint64_t target_generation = 0);
 /* [PATCHED-AuraDSP P-047] L-02：RT 侧状态清理。只在音频线程调用
  * （auradsp_process 入口消费 reset_req 时）。 */

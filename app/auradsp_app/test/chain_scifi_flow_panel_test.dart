@@ -6,7 +6,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/chain/chain_scifi_flow_panel.dart';
 import 'package:auradsp_app/features/chain_page.dart' show kDefaultCoreOrder;
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _wrap(Widget child) => MaterialApp(

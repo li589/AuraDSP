@@ -18,7 +18,7 @@ import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/platform/adapters.dart';
 import 'package:auradsp_app/platform/port/window.dart';
 import 'package:auradsp_app/ui/widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 typedef _BackendCase = ({String name, String source, String? asioFlavor});

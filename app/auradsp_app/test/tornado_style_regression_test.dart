@@ -16,7 +16,7 @@ import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispat
 import 'package:auradsp_app/features/visualizer/styles/visualizer_sprite_atlas.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_time_aware.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _palette = VisualizerPalette(

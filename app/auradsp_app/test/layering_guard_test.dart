@@ -111,7 +111,7 @@ import 'dart:io';
         'ui');
     expect(_targetLayer('lib/ui/a.dart', '../features/b.dart'), 'features');
     expect(_targetLayer('lib/core/a.dart', 'dart:io'), isNull);
-    expect(_targetLayer('lib/core/a.dart', 'package:flutter/material.dart'),
+    expect(_targetLayer('lib/core/a.dart', 'package:material_ui/material_ui.dart'),
         isNull);
   });
 

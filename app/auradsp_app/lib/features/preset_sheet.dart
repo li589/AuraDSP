@@ -8,7 +8,7 @@
 /// - 保存沿用旧卡片的语义（同名覆盖有明示），删除走二次确认。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../core/notice.dart';

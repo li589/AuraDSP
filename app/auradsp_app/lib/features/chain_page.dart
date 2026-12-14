@@ -5,7 +5,7 @@
  * 3. 第三方插件挂载顺序（ChainPluginSlotsCard）：四槽位独立管理、阶段插入调整、PDC 延迟补偿
  */
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/effect_registry.dart';
 import '../core/nav.dart';

@@ -7,7 +7,7 @@ import 'package:auradsp_setup/src/engine/install_engine.dart';
 import 'package:auradsp_setup/src/engine/models.dart';
 import 'package:auradsp_setup/src/engine/update_policy.dart';
 import 'package:auradsp_setup/src/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _wizard = WizardManifest(

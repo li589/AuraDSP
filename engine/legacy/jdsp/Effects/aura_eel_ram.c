@@ -21,7 +21,11 @@
 #define AURA_RAM_PRECOMMIT_BYTES (1u * 1024u * 1024u)
 #endif
 #define AURA_RAM_PAGE_BYTES (64u * 1024u) /* Windows 最小提交粒度 */
+/* [PATCHED-AuraDSP P-087 2026-12-13] 上限可被测试覆盖：主机夹具用小上限
+ * 走满表路径（test/smoke/smoke_gmem_region_table.py）。产品构建不定义它。 */
+#ifndef AURA_RAM_MAX_REGIONS
 #define AURA_RAM_MAX_REGIONS 64
+#endif
 
 typedef struct {
     void *base;
@@ -30,6 +34,10 @@ typedef struct {
 
 static AuraRamRegion g_regions[AURA_RAM_MAX_REGIONS];
 static int g_region_count = 0;
+/* [PATCHED-AuraDSP P-087 2026-12-13] 账目：在册区数峰值、alloc 失败次数。
+ * peak 只在锁内写；failed 用原子递增（两条早退路径还没拿锁）。 */
+static int g_region_peak = 0;
+static volatile LONG g_alloc_failed = 0;
 static SRWLOCK g_regions_lock = SRWLOCK_INIT;
 static INIT_ONCE g_veh_once = INIT_ONCE_STATIC_INIT;
 static PVOID g_veh_handle = NULL;
@@ -86,12 +94,16 @@ void *aura_eel_ram_alloc(void) {
     InitOnceExecuteOnce(&g_veh_once, aura_ram_init_veh, NULL, NULL);
 
     void *base = VirtualAlloc(NULL, AURA_RAM_BYTES, MEM_RESERVE, PAGE_NOACCESS);
-    if (!base) return NULL;
+    if (!base) {
+        InterlockedIncrement(&g_alloc_failed);
+        return NULL;
+    }
 
     size_t pre = AURA_RAM_PRECOMMIT_BYTES;
     if (pre > AURA_RAM_BYTES) pre = AURA_RAM_BYTES;
     if (!VirtualAlloc(base, pre, MEM_COMMIT, PAGE_READWRITE)) {
         VirtualFree(base, 0, MEM_RELEASE);
+        InterlockedIncrement(&g_alloc_failed);
         return NULL;
     }
 
@@ -99,13 +111,24 @@ void *aura_eel_ram_alloc(void) {
     if (g_region_count >= AURA_RAM_MAX_REGIONS) {
         ReleaseSRWLockExclusive(&g_regions_lock);
         VirtualFree(base, 0, MEM_RELEASE);
+        InterlockedIncrement(&g_alloc_failed);
         return NULL;
     }
     g_regions[g_region_count].base = base;
     g_regions[g_region_count].committed = pre;
     ++g_region_count;
+    if (g_region_count > g_region_peak) g_region_peak = g_region_count;
     ReleaseSRWLockExclusive(&g_regions_lock);
     return base;
+}
+
+/* [PATCHED-AuraDSP P-087 2026-12-13] 只读账目，不取区表锁（理由见头文件）。 */
+void aura_eel_ram_stats(AuraRamStats *out) {
+    if (!out) return;
+    out->limit = AURA_RAM_MAX_REGIONS;
+    out->current = g_region_count;
+    out->peak = g_region_peak;
+    out->failed = (int)InterlockedCompareExchange(&g_alloc_failed, 0, 0);
 }
 
 void aura_eel_ram_clear(void *base) {
@@ -147,10 +170,27 @@ void aura_eel_ram_free(void *base) {
  * mmap(MAP_NORESERVE) reserves without commit; clear() madvise
  * (MADV_DONTNEED) drops resident pages back to the zero page, which
  * is exactly the gmem "cleared" semantics, and free() munmaps. */
+/* [PATCHED-AuraDSP P-087 2026-12-13] POSIX 分支没有区表上限，账目口径与
+ * Windows 一致：在册区数与峰值照记，mmap 失败计入 failed。gcc/clang
+ * 内建原子，不要求 C11（NDK 与各发行版的 -std 不一）。 */
+static int g_posix_count = 0;
+static int g_posix_peak = 0;
+static int g_alloc_failed = 0;
+
 void *aura_eel_ram_alloc(void) {
     void *base = mmap(NULL, AURA_RAM_BYTES, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    return base == MAP_FAILED ? NULL : base;
+    if (base == MAP_FAILED) {
+        __atomic_add_fetch(&g_alloc_failed, 1, __ATOMIC_SEQ_CST);
+        return NULL;
+    }
+    const int now = __atomic_add_fetch(&g_posix_count, 1, __ATOMIC_SEQ_CST);
+    int peak = __atomic_load_n(&g_posix_peak, __ATOMIC_SEQ_CST);
+    while (now > peak &&
+           !__atomic_compare_exchange_n(&g_posix_peak, &peak, now, 0,
+                                        __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+    }
+    return base;
 }
 
 void aura_eel_ram_clear(void *base) {
@@ -158,7 +198,17 @@ void aura_eel_ram_clear(void *base) {
 }
 
 void aura_eel_ram_free(void *base) {
-    if (base) (void)munmap(base, AURA_RAM_BYTES);
+    if (!base) return;
+    __atomic_sub_fetch(&g_posix_count, 1, __ATOMIC_SEQ_CST);
+    (void)munmap(base, AURA_RAM_BYTES);
+}
+
+void aura_eel_ram_stats(AuraRamStats *out) {
+    if (!out) return;
+    out->limit = 0;
+    out->current = __atomic_load_n(&g_posix_count, __ATOMIC_SEQ_CST);
+    out->peak = __atomic_load_n(&g_posix_peak, __ATOMIC_SEQ_CST);
+    out->failed = __atomic_load_n(&g_alloc_failed, __ATOMIC_SEQ_CST);
 }
 
 #endif

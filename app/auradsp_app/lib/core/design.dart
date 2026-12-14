@@ -10,7 +10,7 @@
  *   - 数值读数走等宽 + tabular figures（见 theme.dart monoOf）
  *   - 正文绝不用得意黑（AuraDisplayCJK）——那是斜切海报体，只服务标题/品牌
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 import 'tokens.g.dart';

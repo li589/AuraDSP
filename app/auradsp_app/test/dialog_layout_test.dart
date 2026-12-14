@@ -12,7 +12,7 @@ import 'package:auradsp_app/features/liveprog/library/liveprog_library_dialog.da
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/ui/aura_dialog.dart';
 import 'package:auradsp_app/ui/path_picker_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _app({double maxWidth = 780, double maxHeight = 600}) => MaterialApp(

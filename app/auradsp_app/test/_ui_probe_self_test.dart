@@ -15,7 +15,7 @@ import 'package:auradsp_app/features/chain_page.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/plugins_page.dart';
 import 'package:auradsp_app/features/settings_page.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '_ui_probe.dart';

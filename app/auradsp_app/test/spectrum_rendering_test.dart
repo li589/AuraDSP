@@ -10,7 +10,7 @@ import 'package:auradsp_app/features/chrome.dart';
 import 'package:auradsp_app/features/visualizer/controllers/cava_feature_engine.dart';
 import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.dart';
 import 'package:auradsp_app/ui/widgets.dart' show SpectrumView;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 记录画布：收集 painter 实际画出的圆角矩形（频谱柱 + 顶帽）。

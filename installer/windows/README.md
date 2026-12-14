@@ -25,7 +25,7 @@ Windows 平台支持两种平行的分发模式：
 
 ## 3. 一键构建三件（Windows 本机）
 
-前置（一次性）：Visual Studio（MSVC）+ Flutter 3.47.9 + Python 3；Steinberg ASIO SDK 解压到 `windows-drivers/CMakeLists.txt` 中 `ASIO_SDK_ROOT` 指向的路径（换机改该 cache 变量）；VAIO 内核驱动先在 VS + WDK 里构建 `01_vaio_driver/modern/AuraVaioDriver.vcxproj`（.sys/.inf/.cat 产物由 pack.py 自动发现）。
+前置（一次性）：Visual Studio（MSVC）+ Flutter 3.50.3（Dart 3.14.3）+ Python 3；Steinberg ASIO SDK 解压到 `windows-drivers/CMakeLists.txt` 中 `ASIO_SDK_ROOT` 指向的路径（换机改该 cache 变量）；VAIO 内核驱动先在 VS + WDK 里构建 `01_vaio_driver/modern/AuraVaioDriver.vcxproj`（.sys/.inf/.cat 产物由 pack.py 自动发现）。
 
 ```powershell
 # 1) 全量构建 staging（引擎/三桥/ASIO 驱动 auraasio_driver/App 本体）

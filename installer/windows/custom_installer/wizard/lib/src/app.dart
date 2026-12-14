@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
@@ -870,7 +870,7 @@ class _SetupShellState extends State<SetupShell> {
         }
       } catch (_) {}
     }
-    await windowManager.close();
+    WindowManager.instance.getCurrent()?.close();
   }
 
   // ------------------------------------------------------------------
@@ -947,7 +947,7 @@ class _SetupShellState extends State<SetupShell> {
             ),
           ),
           IconButton(
-            onPressed: () => windowManager.minimize(),
+            onPressed: () => WindowManager.instance.getCurrent()?.minimize(),
             icon: const Icon(Icons.remove, size: 16, color: Aurora.textDim),
           ),
           IconButton(

@@ -1017,7 +1017,10 @@ int asio_bypass(int on) {
 int asio_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
     if (kind < 1 || kind > 3) return -2;
-    FreeTestFile();
+    // WIN-03 同口径：上一个测试源排空超时（回调卡住超过 3s）时 RT 可能正在
+    // 块内按缓存的旧帧数/声道数读 testFile。此时开始新的测试源 = 拿新指针
+    // 配旧上界（越界读），旧缓冲也被覆盖而没人释放。不开始，报错。
+    if (!FreeTestFile()) return -5;
     if (kind == 3) {
         // 文件 PCM 拷贝（交织 float32）。B2c：支持 1..8 声道源；单声道铺双声道，
         // 多声道按 ch 原样存储（FillTestSignalN 按 io 声道数取用/补零；同 05 语义）。

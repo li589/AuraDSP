@@ -12,12 +12,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 
 #include "auradsp_engine.h"
 #include "engine_internal.h"
 #include "plugins/integration/plugin_chain_adapter.h"
+#include "legacy/jdsp/Effects/aura_eel_ram.h"   /* PLT-09：gmem 区表账目 */
 
 enum class ParamType : uint8_t {
     kFloat,
@@ -959,6 +961,31 @@ static auradsp_status get_eq_curve(auradsp_handle h, void* out_value, uint32_t b
     return AURADSP_OK;
 }
 
+/* PLT-09（P-087，2026-12-13）：gmem 区分配失败可诊断。每个编译过的 VM 都占
+ * 一个 gmem 区（P-075 在编译开头无条件分配，与脚本是否用到 gmem 无关）；
+ * Windows 的区表上限 64，满了之后用到 gmem 的脚本编译失败（P-088；此前
+ * 是执行时对空基址寻址、宿主进程访问违例），报文只有「Syntax error at
+ * @init section」，与真写错脚本无从分辨。这里在编译前后各取一次
+ * 分配器账目：期间有过分配失败，就在原错误码后面追加确切原因。原错误码
+ * 必须保留——编译开头那次分配是无条件的，表满时连语法错误的脚本也会
+ * 在窗口内失败一次，替换掉原错误码会把真正的语法错误盖掉。账目是
+ * 进程级的：同进程其它线程恰在此窗口内分配失败会被归到本次调用上，
+ * 诊断用途可以接受。 */
+static std::string liveprogLoadError(int rc, int failedBefore) {
+    AuraRamStats now;
+    aura_eel_ram_stats(&now);
+    std::string msg = checkErrorCode(rc);
+    if (now.failed == failedBefore) return msg;
+    msg += (now.limit > 0 && now.current >= now.limit)
+        ? "; gmem region unavailable: per-process region table full (limit "
+        : "; gmem region unavailable: allocation failed (limit ";
+    msg += std::to_string(now.limit);
+    msg += ", live ";
+    msg += std::to_string(now.current);
+    msg += "); every compiled Liveprog VM holds one region";
+    return msg;
+}
+
 static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uint32_t bytes) {
     if (bytes == 0 || bytes > 256 * 1024) {
         set_error(h, "liveprog.code: invalid length (1..256KiB)");
@@ -978,12 +1005,14 @@ static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uin
     }
     memcpy(lp_new, value, bytes);
     lp_new[bytes] = 0;
+    AuraRamStats ramBefore;
+    aura_eel_ram_stats(&ramBefore);
     const int rc = LiveProgStringParser(&h->jdsp, buf);
     free(buf);
     if (rc != 1) {
         free(lp_new);
         h->lp_status = rc;
-        set_error(h, checkErrorCode(rc));
+        set_error(h, liveprogLoadError(rc, ramBefore.failed).c_str());
         return AURADSP_E_PARAM;
     }
     lp_refresh_sliders(h);
@@ -1041,12 +1070,14 @@ static auradsp_status set_liveprogmc_code(auradsp_handle h, const void* value, u
     }
     memcpy(lp_new, value, bytes);
     lp_new[bytes] = 0;
+    AuraRamStats ramBefore;
+    aura_eel_ram_stats(&ramBefore);
     const int rc = mc_liveprog_load(h->mc_lp, buf);
     free(buf);
     if (rc != 1) {
         free(lp_new);
         h->lp_mc_status = rc;
-        set_error(h, checkErrorCode(rc));
+        set_error(h, liveprogLoadError(rc, ramBefore.failed).c_str());
         return AURADSP_E_PARAM;
     }
     mc_lp_refresh_sliders(h);
