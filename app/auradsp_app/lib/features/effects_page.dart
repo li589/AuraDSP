@@ -22,6 +22,8 @@ import '../core/design.dart';
 import '../core/nav.dart';
 import '../core/param_schema.dart';
 import '../core/io/resource_gate.dart';
+import '../core/selection/resource_library.dart';
+import '../ui/resource_library_dialog.dart';
 import '../core/path_memory.dart';
 import '../core/notice.dart';
 import '../core/state.dart';

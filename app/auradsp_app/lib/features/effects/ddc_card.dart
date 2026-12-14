@@ -87,16 +87,20 @@ class _DdcCard extends StatelessWidget {
 
   Future<void> _pickVdc(BuildContext context) async {
     final l = l10nOf(context);
-    final path = await AuraPathPickerDialog.show(
-      context,
-      title: l.ddcFilterTitle,
-      prompt: l.ddcVdcPrompt,
-      allowedExtensions: const ['vdc'],
-      memorySlot: PathMemory.slotDdcVdc,
-      confirmLabel: l.ddcLoadVdc,
+    // 2026-12-15（业主裁定）：DDC 从「单文件选择对话框」升级为完整的
+    // 「库」界面——支持多目录管理（内置目录带锁不可移除）、搜索、
+    // 以及跨目录聚合。内核见 core/selection/resource_library.dart。
+    final picked = await showResourceLibraryDialog(
+      context: context,
+      spec: ResourceLibrary.specFor(
+        kind: 'ddc',
+        extensions: const ['.vdc'],
+        maxFileBytes: ResourceLimits.ddcBytes,
+        displayName: l.ddcFilterTitle,
+      ),
     );
-    if (path != null) {
-      model.loadVdc(path);
+    if (picked != null) {
+      model.loadVdc(picked.path);
     }
   }
 }

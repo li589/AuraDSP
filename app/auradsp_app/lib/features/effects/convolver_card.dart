@@ -197,16 +197,19 @@ class _ConvolverCard extends StatelessWidget {
 
   Future<void> _pickIr(BuildContext context) async {
     final l = l10nOf(context);
-    final path = await AuraPathPickerDialog.show(
-      context,
-      title: l.convIrTitle,
-      prompt: l.convIrPrompt,
-      allowedExtensions: const ['irs', 'wav', 'flac'],
-      memorySlot: PathMemory.slotConvolverIr,
-      confirmLabel: l.convLoadIr,
+    // 2026-12-15（业主裁定）：卷积脉冲同样从单文件对话框升级为完整「库」
+    // 界面（多目录管理 + 内置目录带锁不可移除 + 搜索）。
+    final picked = await showResourceLibraryDialog(
+      context: context,
+      spec: ResourceLibrary.specFor(
+        kind: 'convolver',
+        extensions: const ['.irs', '.wav', '.flac'],
+        maxFileBytes: ResourceLimits.convolutionBytes,
+        displayName: l.convIrTitle,
+      ),
     );
-    if (path != null) {
-      model.loadConvolverIr(path);
+    if (picked != null) {
+      model.loadConvolverIr(picked.path);
     }
   }
 }
