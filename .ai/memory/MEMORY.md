@@ -688,3 +688,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **cal2vdc 现在每个采样率各自拟合**（TLS-149 方案 B，2026-12-14）：`SR_44100` 与 `SR_48000` 段互不相同；48k 段也是引擎对 96k / 192k 等非 44.1k 家族采样率的重采样来源（`vdc.c:430-449`）。报告列 `rms_48k_db` 等只登记、不拦截。
 - **变异校验脚本还原要按文件只取一次原件**：同一文件多处替换时若按单处替换取「原件」，第二次会把第一次替换后的内容记成原件——还原后文件停在半改状态（2026-12-13 实测把 `serializeAsioParamPayload` 还原成`graph.order` 缺失）。
 - **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。
+- **Flutter 3.50 把 Material 拆到 pub 包**（A5，2026-12-14）：新 Dart 文件一律 `import 'package:material_ui/material_ui.dart';`——`package:flutter/material.dart` 已弃用，`flutter analyze` 会红；生成器模板（uitest / theme）也要同步，否则「生成样例再 analyze」的门禁会红。
+- **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
+- **`smoke_vm_parallel` 的 geometry 前置对负载敏感**（要求 worker 在 2 ms fan-in 窗口内认领 g7）：单跑常过、全量套件内可偶发红。已改为整只 exe 最多重试 3 次，只在前置未满足时重跑（retention 断言不放宽）。
+- **Dart 门禁在 3.50 下的异常类型口径**：`ChangeNotifier`/`ValueNotifier` dispose 后抛 `StateError`（3.47 及以前是 AssertionError）；断言「用已释放对象必抛」时按新类型写。
