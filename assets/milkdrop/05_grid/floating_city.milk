@@ -46,5 +46,5 @@ comp_11=`float3 c1 = float3(0.9500, 0.7200, 0.3500);
 comp_12=`float3 c2 = float3(0.4500, 0.5500, 1.0000);
 comp_13=`float3 col = line * fade * c1;
 comp_14=`col += c2 * (1.0 - smoothstep(0.0, 0.5, uv.y)) * 0.10;
-comp_15=`ret = col * q11;
+comp_15=`ret = col * (0.75 + 0.25 * q11);
 comp_16=`}

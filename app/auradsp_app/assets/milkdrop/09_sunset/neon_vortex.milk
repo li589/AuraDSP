@@ -34,7 +34,7 @@ per_frame_3=q8=if(above(q1,q5), min(1, q8 + (q1-q5)*0.0176), q8*0.8150);q9=if(ab
 per_frame_4=q11 = 0.85 + q6*0.0220 + q9*0.0352; q12 = 1.0 - (q5*0.0022 + q8*0.0031); q13 = (q5*0.0044 + q8*0.0066);
 comp_1=`shader_body
 comp_2=`{
-comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`float sun = 1.0 - smoothstep(0.143, 0.163, length(p - float2(0.0, 0.17)));
 comp_5=`float cut = step(0.45, fract(uv.y * 18.0 - time * 0.093));
 comp_6=`sun *= cut;
@@ -48,5 +48,5 @@ comp_13=`float3 reflCol = float3(0.2000, 0.8500, 0.6800);
 comp_14=`float3 col = sunCol * sun * 0.95;
 comp_15=`col += horCol * horizon * 0.55;
 comp_16=`col += reflCol * reflection * 0.35;
-comp_17=`ret = col * q11;
+comp_17=`ret = col * (0.75 + 0.25 * q11);
 comp_18=`}

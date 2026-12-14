@@ -48,6 +48,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -705,11 +706,23 @@ struct auradsp_projectm_context {
 
 namespace {
 
-void on_preset_load_failed(const char*, const char*, void* user_data) {
+void on_preset_load_failed(const char* preset_filename, const char* message,
+                           void* user_data) {
     auto* ctx = static_cast<auradsp_projectm_context*>(user_data);
     if (ctx != nullptr) {
         ctx->preset_load_failed.store(true, std::memory_order_release);
     }
+    // 2026-12-14：此前这个回调把 message 整个丢弃，只剩一个 bool，
+    // 于是「预设加载/着色器编译失败」在日志里完全不可见——表现就是
+    // 过渡动画之后一片漆黑，无法定位。这里把 projectM 的原始错误
+    // 原样打到 stderr（该桥没有引入 ALOG 宏，stderr 在 Windows/Linux
+    // 都能被启动器与控制台捕获）。
+    std::fprintf(stderr,
+                 "[projectm-bridge] preset load FAILED: %s\n"
+                 "                  file: %s\n",
+                 message != nullptr ? message : "(no message)",
+                 preset_filename != nullptr ? preset_filename : "(no filename)");
+    std::fflush(stderr);
 }
 
 // ---------------------------------------------------------------------------

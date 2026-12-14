@@ -22,7 +22,11 @@ BUILTINS = {
     "sign", "true", "false", "break", "continue", "else", "while", "const",
     # 成员访问 .x/.y/.z/.w 的右侧不是独立标识符
     "x", "y", "z", "w", "xy", "xyz", "zw",
+    # projectM comp shader 的 uniform（来自 PresetShaderHeaderGlsl330.inc）
+    "rand_frame", "rand_preset", "uv_orig", "hue_shader",
 }
+# _c0.._c13 是 projectM 提供的通用常量槽；_c7.xy ≈ 屏幕分辨率
+BUILTINS |= {f"_c{i}" for i in range(14)}
 
 
 def check(path: pathlib.Path) -> list[str]:
@@ -62,6 +66,18 @@ def check(path: pathlib.Path) -> list[str]:
     for ln in body.splitlines():
         for m in re.finditer(r"\b(?:float[234]?|int|bool)\s+(\w+)", ln):
             declared.add(m.group(1))
+
+    # projectM 在 comp shader 开头用 #define 注入这些名字，
+    # 局部变量再用同名会被预处理器替换成语法错误（`float ang = …` →
+    # `float _rad_ang.y = …`），整个预设渲染成纯色。
+    # 2026-12-14 实测：ring 模板用了 ang，17 个预设因此黑屏。
+    RESERVED = {"uv", "uv_orig", "rad", "ang", "hue_shader"}
+    for ln in body.splitlines():
+        for m in re.finditer(r"\b(?:float[234]?|int|bool)\s+(\w+)\s*=", ln):
+            if m.group(1) in RESERVED:
+                problems.append(
+                    f"局部变量用了 projectM 保留名 {m.group(1)!r}（会被 #define 破坏）")
+
     used = set(re.findall(r"\b([A-Za-z_]\w*)\b", body))
     undeclared = sorted(
         u for u in used
@@ -69,6 +85,10 @@ def check(path: pathlib.Path) -> list[str]:
         and not re.fullmatch(r"q\d+", u) and not u.isdigit())
     if undeclared:
         problems.append(f"comp 引用未定义标识符：{undeclared}")
+
+    # texsize 在 comp shader 里**不存在**（只在 warp 侧），引用即编译失败。
+    if "texsize" in body:
+        problems.append("comp 引用了 texsize（comp 域无此 uniform，应用 _c7.xy）")
 
     return problems
 

@@ -119,7 +119,7 @@ def shape_flow(s: dict) -> list[str]:
     """流动等值线：域内连续噪声，等值线不掉块。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         f"p *= {s['scale']:.2f};",
         # 连续域扭曲：用 sin/cos 组合，不做 floor 分格 →
         # 等值线跨格自然连续（原实现的最大缺陷）
@@ -139,7 +139,7 @@ def shape_flow(s: dict) -> list[str]:
         f"float3 rim = float3({s['rim']});",
         "float3 col = lerp(c1 * 0.16, c2 * 0.72, n);",
         # 亮度只用平滑量 + 有界脉冲
-        "ret = col * q11 + rim * edge * (0.55 + 0.30 * q8);",
+        "ret = col * (0.75 + 0.25 * q11) + rim * edge * (0.55 + 0.30 * q8);",
     ]
 
 
@@ -147,7 +147,7 @@ def shape_ring(s: dict) -> list[str]:
     """同心/轨道圆环：小点严格沿半径运行（修「点不在轨道上」）。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         "float r = length(p);",
         "float a = atan2(p.y, p.x);",
         f"float3 c1 = float3({s['c1']});",
@@ -160,8 +160,12 @@ def shape_ring(s: dict) -> list[str]:
         "col += rim * ring * 0.55;",
         # 轨道上的运行点：角度随时间线性推进、半径**严格等于轨道半径**
         # → 点必然在线上（原实现点与轨半径各自独立变化，故跑偏）
-        f"float ang = a - (time * {sp * 1.6:.3f});",
-        f"float slot = fract(ang / 6.2831 * {s['dots']:.0f});",
+        # 注意：**不能**把这个变量叫 ang —— projectM 在 comp shader 开头
+        # 就 `#define ang _rad_ang.y`，写成 `float ang = ...` 会被预处理器
+        # 替换成 `float _rad_ang.y = ...`，直接语法错误 → 整个预设纯色。
+        # 同理保留字：uv / uv_orig / rad / ang / hue_shader。
+        f"float spin = a - (time * {sp * 1.6:.3f});",
+        f"float slot = fract(spin / 6.2831 * {s['dots']:.0f});",
         f"float dotd = length(float2(cos(slot * 6.2831), sin(slot * 6.2831))"
         f" * r0 - p);",
         f"col += c2 * (1.0 - smoothstep(0.0, {s['dotsize']:.3f}, dotd))"
@@ -170,7 +174,7 @@ def shape_ring(s: dict) -> list[str]:
         f"float r1 = r0 * {s['inner']:.2f};",
         "float ring1 = 1.0 - smoothstep(0.0, 0.008, abs(r - r1));",
         "col += c2 * ring1 * 0.28;",
-        "ret = col * q11;",
+        "ret = col * (0.75 + 0.25 * q11);",
     ]
 
 
@@ -178,10 +182,10 @@ def shape_spectrum(s: dict) -> list[str]:
     """频谱柱：逐柱高度由平滑量驱动，柱宽自适应画幅（修「左右没渲染全」）。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         f"float n = {s['bars']:.0f};",
         # 全宽映射：x 从 -halfw..+halfw 正好覆盖画幅，柱不越界
-        "float halfw = texsize.x / texsize.y * 0.5;",
+        "float halfw = (_c7.x / max(_c7.y, 1.0)) * 0.5;",
         "float frac_x = (p.x / halfw) * 0.5 + 0.5;",
         "frac_x = clamp(frac_x, 0.0, 0.9999);",
         "float idx = floor(frac_x * n);",
@@ -207,7 +211,7 @@ def shape_radial_bars(s: dict) -> list[str]:
     """放射状柱（spectrum_ladder 类）：半径有上限，不越界。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         "float r = length(p);",
         "float a = atan2(p.y, p.x);",
         f"float n = {s['bars']:.0f};",
@@ -246,7 +250,7 @@ def shape_grid(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         "float3 col = line * fade * c1;",
         "col += c2 * (1.0 - smoothstep(0.0, 0.5, uv.y)) * 0.10;",
-        "ret = col * q11;",
+        "ret = col * (0.75 + 0.25 * q11);",
     ]
 
 
@@ -254,7 +258,7 @@ def shape_particles(s: dict) -> list[str]:
     """粒子星野：位置由格子哈希决定，只在格子内轻微漂移。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         f"p *= {s['scale']:.2f};",
         "float2 ip = floor(p);",
         "float2 fp = frac(p) - 0.5;",
@@ -271,7 +275,7 @@ def shape_particles(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = lerp(c1, c2, b) * star * twinkle;",
-        "ret = col * q11 * 0.9;",
+        "ret = col * (0.70 + 0.30 * q11);",
     ]
 
 
@@ -279,7 +283,7 @@ def shape_minimal(s: dict) -> list[str]:
     """极简：单条曲线/单个圆，大留白。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         f"float shape = 0.0;",
         # 单条正弦曲线
         f"float yv = 0.10 * sin(p.x * {s['freqx']:.2f} + time * {sp:.3f});",
@@ -289,7 +293,7 @@ def shape_minimal(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = c1 * halo * 0.22 + c2 * shape * 0.85;",
-        "ret = col * q11;",
+        "ret = col * (0.75 + 0.25 * q11);",
     ]
 
 
@@ -297,7 +301,7 @@ def shape_fractal(s: dict) -> list[str]:
     """分形迭代（Julia 族），迭代次数固定、结果做色调映射。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0) * 2.30;",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0) * 2.30;",
         f"float t = time * {sp:.3f};",
         f"float2 c = float2({s['cx']:.3f} + 0.10 * sin(t),"
         f" {s['cy']:.3f} + 0.08 * cos(t * 1.3));",
@@ -312,7 +316,7 @@ def shape_fractal(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = lerp(c2 * 0.75, c1 * 0.10, v);",
-        "ret = col * q11;",
+        "ret = col * (0.75 + 0.25 * q11);",
     ]
 
 
@@ -320,7 +324,7 @@ def shape_ripple(s: dict) -> list[str]:
     """同心波纹：等距环沿半径推进，环距固定不随音量变。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         "float r = length(p);",
         # 环的相位只由时间与固定环距决定；音量只调**亮度**，
         # 绝不乘进相位（原实现 q1*0.35 直接进相位 → 环随音量乱跳）
@@ -333,14 +337,14 @@ def shape_ripple(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
         "float3 col = c1 * center * 0.55 + c2 * line * 0.70;",
-        "ret = col * q11 + rim * line * (0.10 + 0.25 * q8);",    ]
+        "ret = col * (0.75 + 0.25 * q11) + rim * line * (0.10 + 0.25 * q8);",    ]
 
 
 def shape_curtain(s: dict) -> list[str]:
     """多层波浪带：沿 x 拼接的正弦带，层间平滑过渡。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         # 三层不同频率的波浪中心线
         f"float w1 = sin(uv.x * {s['freqx']:.2f} + time * {sp:.3f}) * {s['amp']:.3f};",
         f"float w2 = sin(uv.x * {s['freqx'] * 2.5:.2f} - time * {sp * 0.7:.3f}"
@@ -355,7 +359,7 @@ def shape_curtain(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
         "float3 col = c1 * band1 * 0.55 + c2 * band2 * 0.45;",
-        "ret = col * q11 + rim * (band1 * 0.18 + band2 * 0.12) * (0.6 + 0.4 * q9);",
+        "ret = col * (0.75 + 0.25 * q11) + rim * (band1 * 0.18 + band2 * 0.12) * (0.6 + 0.4 * q9);",
     ]
 
 
@@ -363,7 +367,7 @@ def shape_sunset(s: dict) -> list[str]:
     """太阳 + 地平线 + 水面反射（analog_sunset 一类）。"""
     sp = s["speed"]
     return [
-        "float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);",
+        "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         f"float sun = 1.0 - smoothstep({s['radius']:.3f}, {s['radius'] + 0.02:.3f},"
         f" length(p - float2(0.0, {s['sun_y']:.2f})));",
         # 太阳上的横向扫描割裂（retro 质感），相位只走时间
@@ -381,7 +385,7 @@ def shape_sunset(s: dict) -> list[str]:
         "float3 col = sunCol * sun * 0.95;",
         "col += horCol * horizon * 0.55;",
         "col += reflCol * reflection * 0.35;",
-        "ret = col * q11;",
+        "ret = col * (0.75 + 0.25 * q11);",
     ]
 
 

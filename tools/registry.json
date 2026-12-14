@@ -707,6 +707,15 @@
         "mac"
       ],
       "desc": "三产品线版本一致性：versionCode 可计算、模块跟随 App、模块 ID 不变"
+    },
+    {
+      "name": "smoke-milkdrop-render",
+      "path": "../test/smoke/smoke_milkdrop_render.py",
+      "group": "test",
+      "platforms": [
+        "win"
+      ],
+      "desc": "MilkDrop 预设逐个渲染实证（全新实例 + 等过渡结束，防黑帧误判）"
     }
   ],
   "_excluded_from_registry": {

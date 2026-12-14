@@ -34,7 +34,7 @@ per_frame_3=q8=if(above(q1,q5), min(1, q8 + (q1-q5)*0.0160), q8*0.8200);q9=if(ab
 per_frame_4=q11 = 0.85 + q6*0.0200 + q9*0.0320; q12 = 1.0 - (q5*0.0020 + q8*0.0028); q13 = (q5*0.0040 + q8*0.0060);
 comp_1=`shader_body
 comp_2=`{
-comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`float shape = 0.0;
 comp_5=`float yv = 0.10 * sin(p.x * 3.79 + time * 0.351);
 comp_6=`shape = 1.0 - smoothstep(0.0, 0.012, abs(p.y - yv));
@@ -42,5 +42,5 @@ comp_7=`float halo = 1.0 - smoothstep(0.0, 0.34, length(p));
 comp_8=`float3 c1 = float3(0.9500, 0.7200, 0.4200);
 comp_9=`float3 c2 = float3(0.0800, 0.4200, 0.7200);
 comp_10=`float3 col = c1 * halo * 0.22 + c2 * shape * 0.85;
-comp_11=`ret = col * q11;
+comp_11=`ret = col * (0.75 + 0.25 * q11);
 comp_12=`}

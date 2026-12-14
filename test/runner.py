@@ -499,6 +499,7 @@ PLATFORM_WINDOWS = {
     # 此前无平台集合、Linux 上靠 env 缺失自 SKIP 计 PASS；显式登记
     # WINDOWS 后非 Windows 主机由 runner 明示 SKIP 单列。
     "smoke_projectm_bridge_runtime.py",
+    "smoke_milkdrop_render.py",
 }
 
 if sys.platform.startswith("win"):
@@ -1312,6 +1313,9 @@ smoke_files = [
     "smoke_layout_contract.py",
     # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
     "smoke_version_lines.py",
+    # MilkDrop 预设运行时实证（2026-12-14）：每个预设用全新实例
+    # 加载并等过渡结束，确认真的出画面（不是黑帧）
+    "smoke_milkdrop_render.py",
 ]
 
 

@@ -34,7 +34,7 @@ per_frame_3=q8=if(above(q1,q5), min(1, q8 + (q1-q5)*0.0240), q8*0.7950);q9=if(ab
 per_frame_4=q11 = 0.85 + q6*0.0300 + q9*0.0480; q12 = 1.0 - (q5*0.0030 + q8*0.0042); q13 = (q5*0.0060 + q8*0.0090);
 comp_1=`shader_body
 comp_2=`{
-comp_3=`float2 p = (uv - 0.5) * float2(texsize.x / texsize.y, 1.0);
+comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`float r = length(p);
 comp_5=`float a = atan2(p.y, p.x);
 comp_6=`float3 c1 = float3(0.8000, 0.7000, 0.6000);
@@ -44,12 +44,12 @@ comp_9=`float3 col = c1 * 0.06;
 comp_10=`float r0 = 0.376 + 0.012 * sin(time * 0.381);
 comp_11=`float ring = 1.0 - smoothstep(0.0, 0.010, abs(r - r0) - 0.002);
 comp_12=`col += rim * ring * 0.55;
-comp_13=`float ang = a - (time * 0.609);
-comp_14=`float slot = fract(ang / 6.2831 * 15);
+comp_13=`float spin = a - (time * 0.609);
+comp_14=`float slot = fract(spin / 6.2831 * 15);
 comp_15=`float dotd = length(float2(cos(slot * 6.2831), sin(slot * 6.2831)) * r0 - p);
 comp_16=`col += c2 * (1.0 - smoothstep(0.0, 0.025, dotd)) * (0.8 + 0.2 * q9);
 comp_17=`float r1 = r0 * 0.50;
 comp_18=`float ring1 = 1.0 - smoothstep(0.0, 0.008, abs(r - r1));
 comp_19=`col += c2 * ring1 * 0.28;
-comp_20=`ret = col * q11;
+comp_20=`ret = col * (0.75 + 0.25 * q11);
 comp_21=`}
