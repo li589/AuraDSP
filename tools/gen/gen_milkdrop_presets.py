@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import math
 import sys
 from pathlib import Path
@@ -607,6 +608,49 @@ def sync_pubspec(categories: list[str], check_only: bool = False) -> bool:
     return True
 
 
+def content_fingerprint(planned: dict[Path, str]) -> str:
+    """预设内容的指纹（与文件名、路径无关，只看内容）。"""
+    h = hashlib.sha256()
+    for p in sorted(planned, key=lambda x: x.name):
+        h.update(p.name.encode("utf-8"))
+        h.update(planned[p].encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def sync_content_version(fingerprint: str, check_only: bool = False) -> bool:
+    """把内容指纹写进 milkdrop_builtins.dart 的 _contentVersion 常量。
+
+    **为什么必须有这一步**（2026-12-14 业主实测定罪）：
+    `MilkdropBuiltinStaging._stage()` 用版本戳判断「是否需要整表重写」，
+    戳一致就**全部跳过**。我改了 87 个 .milk 的文件内容却忘了 bump，
+    结果用户数据目录里上一次落盘的旧副本永远不会被覆盖——新包装上去，
+    App 读的仍是旧脚本，画面依旧黑屏，而包内资产明明是对的。
+
+    修法：版本号从内容指纹派生，改动预设自动 bump，不需要人记得。
+    返回 True 表示有改动。
+    """
+    dart = (ROOT / "app" / "auradsp_app" / "lib" / "features" /
+            "visualizer" / "plugins" / "milkdrop_builtins.dart")
+    if not dart.is_file():
+        return False
+    text = dart.read_text(encoding="utf-8")
+    m = re.search(r"static const int _contentVersion = (\d+);", text)
+    if not m:
+        return False
+    current = int(m.group(1))
+    # 指纹前 6 位转整数（保 1e6 量级，可读且足够区分）
+    wanted = int(fingerprint[:6], 16) % 1000000
+    if current == wanted:
+        return False
+    if check_only:
+        return True
+    text = text.replace(
+        f"static const int _contentVersion = {current};",
+        f"static const int _contentVersion = {wanted};")
+    dart.write_text(text, encoding="utf-8", newline="\n")
+    return True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="生成 AuraDSP 内置 MilkDrop 预设")
     ap.add_argument("--check", action="store_true", help="只校验，不写盘")
@@ -649,10 +693,14 @@ def main() -> int:
                  if p.resolve() not in planned_resolved]
         cats = sorted({p.parent.name for p in planned})
         pubspec_stale = sync_pubspec(cats, check_only=True)
-        if stale or extra or pubspec_stale:
+        fp = content_fingerprint(planned)
+        version_stale = sync_content_version(fp, check_only=True)
+        if stale or extra or pubspec_stale or version_stale:
             print(f"[gen_milkdrop] 漂移：{len(stale)} 个待更新，"
                   f"{len(extra)} 个多余"
-                  + ("，pubspec assets 与实际分类不符" if pubspec_stale else ""))
+                  + ("，pubspec assets 与实际分类不符" if pubspec_stale else "")
+                  + ("，_contentVersion 未随内容更新（落盘不会重写！）"
+                     if version_stale else ""))
             for p in stale[:10]:
                 print(f"   需更新 {p.relative_to(out_root)}")
             for p in extra[:10]:
@@ -691,6 +739,9 @@ def main() -> int:
     cats = sorted({p.parent.name for p in planned})
     if sync_pubspec(cats):
         print("   已同步 pubspec.yaml 的 assets/milkdrop 声明")
+    fp = content_fingerprint(planned)
+    if sync_content_version(fp):
+        print("   已 bump milkdrop_builtins.dart 的 _contentVersion（落盘将重写）")
     for cat in cats:
         n = sum(1 for p in planned if p.parent.name == cat)
         print(f"   {cat}  ({CATEGORY_TITLES[cat]})  {n} 个")
