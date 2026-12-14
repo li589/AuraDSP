@@ -17,7 +17,7 @@
 - **git 提交纪律**：提交前 `git status --short` 全量核对；勿按子树 add 而提交信息声明树外文件（曾漏 registrar/include|src/ 靠补提交修复）。
 
 ## AuraDSP Win11 APP（2026-10-09 全链路打通）
-- Flutter SDK：**C:\FreeRulesPrograms\BasicToolkits\Flutter\flutter-3.47.9**（3.47.9 stable；迁移链 C:\dev\flutter → BasicToolkits\flutter（2026-10-09）→ BasicToolkits\Flutter\flutter-3.47.9（2026-12-11），已入用户 PATH，规范文档 §5.1 有环境表）；并存 3.50.3 于 Flutter\flutter-3.50.3（A5 用）；APP 工程 app/auradsp_app；引擎 DLL 产物 core/desktop/windows/out/Release/auradsp_engine.dll。
+- Flutter SDK：**C:\FreeRulesPrograms\BasicToolkits\Flutter\flutter-3.50.3**（3.50.3 stable / Dart 3.14.3，A5 2026-12-14 钉版；本机 toolchain.local.json 已指向；用户 PATH 仍为旧 3.47.9，待 owner 切换；迁移链 C:\dev\flutter → BasicToolkits\flutter（2026-10-09）→ BasicToolkits\Flutter\flutter-3.47.9（2026-12-11），已入用户 PATH，规范文档 §5.1 有环境表）；并存 3.50.3 于 Flutter\flutter-3.50.3（A5 用）；APP 工程 app/auradsp_app；引擎 DLL 产物 core/desktop/windows/out/Release/auradsp_engine.dll。
 - 构建：`flutter build windows --release`（约 40s，analyze 0 error）；产物 build/windows/x64/runner/Release/（exe+DLL 随包，install 链在 windows/CMakeLists.txt，DLL 路径三级向上 `../../../core/...`）。
 - 引擎 handle 独占音频 isolate（lib/engine/audio_isolate.dart，WASAPI shared 轮询推）；UI 不触 RT 路径；viz 经 ValueNotifier 30fps。
 - **viz 频谱三连坑（2026-10-09 定位）**：① emit_viz 只在发射时写环形历史 → 每两块丢一块产生梳状混叠假峰（已拆 viz_write 每块写 + emit 只做 FFT）；② FFT 1024@48k 分辨率 46.9Hz，20-50Hz 对数带分不到 bin → 提到 4096；③ 直流/块不连续经汉宁窗泄漏进最低带 → FFT 前去均值。烟囱测试必须用相位连续信号（复用 240 帧块缓冲会产生 0.2 级直流假象）。
@@ -692,3 +692,5 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
 - **`smoke_vm_parallel` 的 geometry 前置对负载敏感**（要求 worker 在 2 ms fan-in 窗口内认领 g7）：单跑常过、全量套件内可偶发红。已改为整只 exe 最多重试 3 次，只在前置未满足时重跑（retention 断言不放宽）。
 - **Dart 门禁在 3.50 下的异常类型口径**：`ChangeNotifier`/`ValueNotifier` dispose 后抛 `StateError`（3.47 及以前是 AssertionError）；断言「用已释放对象必抛」时按新类型写。
+- **window_manager 0.7.2 走 nativeapi 窗口核（2026-12-14 迁移）**：`WindowManager.instance.getCurrent()` 是平台「当前（焦点）窗口」，启动瞬间失焦或隐藏到托盘后可解析为 null——主窗口要解析一次并缓存（`getAll()` 兜底）；关窗拦截 = 监听 `WindowCloseRequestedEvent` 后 `event.request.cancel()`（不是 setPreventClose）；托盘退出用 `Application.instance.quit(0)`（`window.close()` 会走关窗请求被拦截）；0.7 无每平台插件（生成注册表里无条目）；向导没有 `waitUntilReadyToShow`，启动先 hide、首帧后 show+focus。
+- **歌词行指针的单调时钟不能被「冻结的 SMTC 快照」拨回**（2026-12-14 owner 实测「定在第一行、手动滚来跳去」）：部分播放器 `Position` 恒为 0（与上一帧完全相同）；旧实现只比「快照 vs 单调时钟」，每 3s 把时钟拨回 0 → 行指针永远到不了第二行。`MediaSyncService.resolveSnapshotAnchor` 现在只在「前跳 >400ms」或「快照之间真实后退 >500ms（回拖/单曲循环）」时重锚，与上一帧完全相同的快照判未刷新、一律保持时钟；手动滚动后 900ms 归位只在当前行离开可视区时才动作，拖拽中绝不插动画。

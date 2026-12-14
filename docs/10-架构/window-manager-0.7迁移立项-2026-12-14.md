@@ -82,3 +82,51 @@ Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3，满足 0.7.x 的门槛
 ## 六、工作量
 
 约 1–2 人日（2 个文件约 18 处调用）+ 真机手验。
+
+## 七、执行记录（2026-12-14，S1–S4 完成）
+
+**结论**：两工程已切 `window_manager ^0.7.2`（lock 0.7.2），零 legacy 桥；主应用 TrayService
+与安装向导全部走 nativeapi 窗口核。
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze`（app / 向导） | 0 / 0 |
+| 向导测试 | 112/112 |
+| 官方 Dart 门禁（最终 HEAD，含同日歌词修复） | **199/199**（0 失败，1034 s；隔离 1 条不变） |
+| Windows 应用 release 构建 | 成功（88.7 s，`auradsp_app.exe`） |
+| 向导 Windows 构建 | 成功（94.4 s，`auradsp_setup.exe`） |
+| 全量冒烟 | **259 / 9 跳 / 0 败**（与基线一致） |
+
+**实现要点**
+
+1. **主窗口解析**（`TrayService._window`）：`getCurrent()` 是平台「当前（焦点）窗口」
+   （nativeapi CHANGELOG：Linux 语义为 focused），启动瞬间失焦或隐藏到托盘后可能解析不到
+   （0.5 bridge 内部有同义回退）——启动解析一次并缓存，`getAll()` 兜底取首扇，监听/隐藏/
+   恢复/退出始终作用于同一扇主窗口。
+2. **关窗→托盘**：删 `setPreventClose`/`_WindowCloseListener`，`WindowCloseRequestedEvent`
+   → `handleWindowClose()`，为真则 `event.request.cancel()`（与 0.7 README 的 await 后
+   cancel 模式一致）；托盘未就绪/偏好关时仍走 `_quitApp()` 真退。
+3. **最小化语义保持**：`WindowMinimizedEvent` 只 `setWindowVisible(false)`（泵降频，窗口
+   仍留任务栏）；`Restored/Maximized/Focused/Resized/Moved` 恢复可见。0.7 无 Unmaximize
+   事件，取消最大化归入 `WindowRestoredEvent`。
+4. **退出**：`Application.instance.quit(0)`（`window.close()` 会走关闭请求并被拦截）。
+   全屏 `window.isFullScreen = enabled`；删 `ensureInitialized`。
+5. **向导**：`getCurrent()` 逐项设 size/center/title/无系统按钮/hidden 标题栏/frameless/
+   不可缩放；启动先 `hide()`，首帧 `addPostFrameCallback` 后 `show()+focus()` 替代
+   `waitUntilReadyToShow` 防白屏；`_FatalApp` 关闭与最小化/关闭按钮改用 `Window` 方法；
+   `DragToMoveArea` 不变。
+6. **生成物**：0.7 无每平台插件——windows/linux 注册表与 cmake 中 window_manager 条目由
+   生成器删除（净删 26 行）；Release 目录里旧构建的 `window_manager_plugin.dll` /
+   `screen_retriever_windows_plugin.dll` 是陈旧残留（新注册表不加载），已手动清除。
+
+**风险落实**：事件合并（resize/move 单发）对本仓无影响（未监听）；回退 = 两份 pubspec +
+2 个源文件 revert。
+
+**待真机手验（owner 桌面）**
+
+- app：关窗按钮 → 隐藏到托盘且音乐继续；托盘左键 /「显示主窗口」→ restore+show+focus；
+  托盘「退出」→ 进程真退；最小化 → 泵降频且任务栏可见，恢复/最大化 → 泵恢复；全屏切换；
+  `--start-in-tray`（自启静默）启动即隐藏、托盘可恢复。
+- 向导：启动无白屏闪烁；标题栏拖拽移动；关闭按钮退出；最小化；窗口固定 920×600 不可缩放；
+  提权失败错误页可关闭。
+- Linux：托盘图标/菜单/Activate 恢复（与 A5 残留的 on-device 检查合并）。
