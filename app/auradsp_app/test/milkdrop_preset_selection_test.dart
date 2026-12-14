@@ -195,10 +195,14 @@ void main() {
   });
 
   testWidgets(
-    'the bundled 87-preset library renders 12 category rows instead of a blank page',
+    'the bundled 87-preset library renders one row per category instead of a blank page',
     (tester) async {
       final presets = MilkdropPresetScanner.scanDirectory('assets/milkdrop');
       expect(presets, hasLength(87));
+      // 分类数随库重分类变化（2026-12-14 写生成器重做后 12 → 9）：按扫描结果
+      // 动态取。这道门禁钉的是「每个分类一行、且一级列表非空白」，不是固定数量。
+      final categories = {for (final p in presets) p.category};
+      expect(categories, isNotEmpty);
       await tester.pumpWidget(
         _app(
           VisualizerHud(
@@ -218,7 +222,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // 分类一级列表必须实际可见（旧版底栏空白问题的回归门禁）。
-      expect(find.byType(MilkdropCategoryMenuItem), findsNWidgets(12));
+      expect(find.byType(MilkdropCategoryMenuItem),
+          findsNWidgets(categories.length));
       expect(find.byType(MilkdropPresetMenuItem), findsNothing);
 
       // 进入第一个分类后能看到该分类的预设。
