@@ -50,12 +50,24 @@ flutter:
     - assets/milkdrop/02_ripple/
     - assets/milkdrop/03_ring/
     - assets/milkdrop/04_spectrum/
-    - assets/milkdrop/05_grid/
-    - assets/milkdrop/06_particles/
-    - assets/milkdrop/07_fractal/
-    - assets/milkdrop/08_curtain/
-    - assets/milkdrop/09_sunset/
-    - assets/milkdrop/10_minimal/
+    - assets/milkdrop/05_radial/
+    - assets/milkdrop/06_grid/
+    - assets/milkdrop/07_particles/
+    - assets/milkdrop/08_fractal/
+    - assets/milkdrop/09_curtain/
+    - assets/milkdrop/10_sunset/
+    - assets/milkdrop/11_minimal/
+    - assets/milkdrop/12_mandala/
+    - assets/milkdrop/13_tunnel/
+    - assets/milkdrop/14_moire/
+    - assets/milkdrop/15_crystal/
+    - assets/milkdrop/16_vortex/
+    - assets/milkdrop/17_glyph/
+    - assets/milkdrop/18_bokeh/
+    - assets/milkdrop/19_lattice/
+    - assets/milkdrop/20_strata/
+    - assets/milkdrop/21_pulse/
+    - assets/milkdrop/22_weave/
     - assets/presets/plugin_tables.json
     - assets/tray_icon.ico
     - assets/tray_icon.png
