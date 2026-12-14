@@ -628,6 +628,147 @@ void main() {
 
       service.dispose();
     });
+
+    // 回归（2026-12-14 owner 实测）：歌词定在第一行、手动滚走又跳回。
+    // 部分播放器 SMTC 时间轴冻结（Position 恒 0），旧实现只比较「快照 vs
+    // 单调时钟」，每 3s 把时钟拨回冻结位置 → 行指针永远到不了第二行。
+    test('冻结时间轴持续轮询不再把行指针钉回首行（>3s）', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:01.00]L1
+[00:02.00]L2
+[00:03.00]L3
+[00:04.00]L4
+[00:05.00]L5
+''');
+      final mockProvider = MockMediaSessionProvider();
+      final service = MediaSyncService(
+        provider: mockProvider,
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      service.startAutoSync();
+
+      const frozen = MediaTrackMetadata(
+        title: 'Frozen Timeline',
+        artist: 'Artist',
+        position: Duration.zero,
+        isPlaying: true,
+      );
+      mockProvider.emitTrack(frozen);
+      await _until(
+        () => service.currentLyrics.value.lines.length == 6,
+        '歌词加载',
+      );
+
+      // 每 80ms 一次静止快照，远超旧实现的 3s 回拨窗口：单调时钟必须
+      // 继续前进到第 4 行，而不是被反复拨回 0。
+      final pump = Timer.periodic(const Duration(milliseconds: 80), (_) {
+        mockProvider.emitTrack(frozen);
+      });
+      try {
+        await _until(
+          () => service.activeLineIndex.value >= 4,
+          '冻结快照下单调时钟应继续推进到第 4 行',
+          timeout: const Duration(seconds: 8),
+        );
+      } finally {
+        pump.cancel();
+      }
+
+      // 再采样 400ms：行指针不得回退（旧实现在此之前已被拨回 0）。
+      final observeUntil =
+          DateTime.now().add(const Duration(milliseconds: 400));
+      while (DateTime.now().isBefore(observeUntil)) {
+        expect(service.activeLineIndex.value, greaterThanOrEqualTo(4),
+            reason: '冻结时间轴不得回拨行指针');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      service.dispose();
+    });
+
+    test('快照锚点决议：冻结/重复快照保持单调时钟，真实回拖与前跳才重锚', () {
+      Duration? decide({
+        required bool playingNow,
+        required bool wasPlaying,
+        required Duration reported,
+        required Duration estimated,
+        Duration? previousReport,
+      }) =>
+          MediaSyncService.resolveSnapshotAnchor(
+            playingNow: playingNow,
+            wasPlaying: wasPlaying,
+            reported: reported,
+            estimated: estimated,
+            previousReport: previousReport,
+          );
+
+      // 播放中，快照恒 0（与上一帧相同）：保持时钟（null 表示不重锚）。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 30),
+          previousReport: Duration.zero,
+        ),
+        isNull,
+      );
+      // 首次同曲快照（无上一帧）：同样不反向锚定。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 30),
+        ),
+        isNull,
+      );
+      // 快照之间真实回拖（30s → 10s）：必须重锚。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: const Duration(seconds: 10),
+          estimated: const Duration(seconds: 35),
+          previousReport: const Duration(seconds: 30),
+        ),
+        const Duration(seconds: 10),
+      );
+      // 真实前跳（seek）：必须重锚。
+      expect(
+        decide(
+          playingNow: true,
+          wasPlaying: true,
+          reported: const Duration(minutes: 2),
+          estimated: const Duration(seconds: 10),
+          previousReport: const Duration(seconds: 9),
+        ),
+        const Duration(minutes: 2),
+      );
+      // 暂停时冻结快照：保持估计并刷新时钟基，不得跳回 0。
+      expect(
+        decide(
+          playingNow: false,
+          wasPlaying: true,
+          reported: Duration.zero,
+          estimated: const Duration(seconds: 20),
+          previousReport: Duration.zero,
+        ),
+        const Duration(seconds: 20),
+      );
+      // 暂停中拖拽 seek（快照变化且明显偏离）：跟随快照。
+      expect(
+        decide(
+          playingNow: false,
+          wasPlaying: true,
+          reported: const Duration(seconds: 40),
+          estimated: const Duration(seconds: 20),
+          previousReport: const Duration(seconds: 20),
+        ),
+        const Duration(seconds: 40),
+      );
+    });
   });
 
   group('LyricView Widget Tests', () {
@@ -789,6 +930,109 @@ void main() {
         lessThanOrEqualTo(viewRect.bottom + 1),
         reason: '当前行必须回到可视区内',
       );
+    });
+
+    // 回归（2026-12-14 owner 实测「歌词定在第一行」）：当前行切换必须
+    // 驱动列表滚到新行，而不是停在首行。
+    testWidgets('切换当前行会把列表滚到新行（不得钉在首行）', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                height: 320,
+                child: LyricView(document: doc, activeIndex: active),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+
+      await tester.pumpWidget(build(10));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      expect(
+        scrollable.position.pixels,
+        greaterThan(100),
+        reason: '切到第 10 行必须滚离首行',
+      );
+
+      final viewRect = tester.getRect(find.byType(LyricView));
+      final lineRect = tester.getRect(find.text('Line 10'));
+      expect(lineRect.top, greaterThanOrEqualTo(viewRect.top - 1));
+      expect(
+        lineRect.bottom,
+        lessThanOrEqualTo(viewRect.bottom + 1),
+        reason: '新当前行必须落在可视区内',
+      );
+
+      // 再切到第 20 行：必须继续跟随，而不是卡在第一次的位置。
+      await tester.pumpWidget(build(20));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      final lineRect20 = tester.getRect(find.text('Line 20'));
+      expect(lineRect20.top, greaterThanOrEqualTo(viewRect.top - 1));
+      expect(
+        lineRect20.bottom,
+        lessThanOrEqualTo(viewRect.bottom + 1),
+        reason: '后续行切换同样必须跟随',
+      );
+    });
+
+    // 回归（2026-12-14 owner 实测「手动调位置来回跳」）：当前行仍在
+    // 可视区内时，手动滚动后的延迟归位不得抢回用户的位置。
+    testWidgets('当前行仍可见时手动滚动位置不被抢走', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                height: 320,
+                child: LyricView(document: doc, activeIndex: active),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+      // 先让第 3 行成为当前行并居中。
+      await tester.pumpWidget(build(3));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      // 小幅上滚：当前行仍在可视区内。
+      await tester.drag(find.byType(ListView), const Offset(0, -24));
+      await tester.pumpAndSettle();
+      final before = scrollable.position.pixels;
+
+      // 越过 900ms 归位判定：不许抢回居中位置。
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pumpAndSettle();
+      final after = scrollable.position.pixels;
+      expect((after - before).abs(), lessThan(2),
+          reason: '当前行仍可见时不得抢回滚动位置');
     });
   });
 
