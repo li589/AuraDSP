@@ -16,7 +16,9 @@ dependencies:
   file_selector: ^1.0.3
   ffi: ^2.1.0
   crypto: ^3.0.0
-  window_manager: ^0.5.2
+  # A5 后迁移（2026-12-14，owner 立项）：0.6 起重写为 nativeapi 窗口核，
+  # 0.5.x API 移入 legacy.dart（全弃用）；这里直接走 native API。
+  window_manager: ^0.7.2
   # A5（2026-12-14）：0.6.x 起要求 sdk ^3.14.0 / Flutter 3.50；0.5.10 内部用了
   # Dart 3.14 移除的 Isolate.create，在 3.50 上编译不过（强制同批升级）。
   nativeapi: ^0.6.3

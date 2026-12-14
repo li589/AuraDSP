@@ -870,7 +870,7 @@ class _SetupShellState extends State<SetupShell> {
         }
       } catch (_) {}
     }
-    await windowManager.close();
+    WindowManager.instance.getCurrent()?.close();
   }
 
   // ------------------------------------------------------------------
@@ -947,7 +947,7 @@ class _SetupShellState extends State<SetupShell> {
             ),
           ),
           IconButton(
-            onPressed: () => windowManager.minimize(),
+            onPressed: () => WindowManager.instance.getCurrent()?.minimize(),
             icon: const Icon(Icons.remove, size: 16, color: Aurora.textDim),
           ),
           IconButton(

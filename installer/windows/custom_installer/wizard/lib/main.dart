@@ -12,32 +12,31 @@ import 'src/engine/models.dart';
 Future<void> main(List<String> argv) async {
   WidgetsFlutterBinding.ensureInitialized();
   final args = SetupArgs.parse(argv);
+  // 窗口（0.7 native API）：先隐藏，配置完成后首帧再显示——替代 0.5 的
+  // waitUntilReadyToShow（无边框/固定尺寸就绪前不露白）。
+  final window = WindowManager.instance.getCurrent();
+  if (window != null) {
+    window.hide();
+    window.setSize(const Size(920, 600).toNative(), false);
+    window.center();
+    window.title = 'AuraDSP Setup';
+    window.isWindowControlButtonsVisible = false;
+    window.titleBarStyle = TitleBarStyle.hidden;
+    window.setFrameless(true);
+    window.isResizable = false;
+  }
   // INS-60：提权校验失败关闭，但须给用户可见说明——此前抛错未捕获，
   // 进程以未处理异常退出、无从诊断（右键以管理员运行向导即命中）。
   try {
     args.validateProtectedSession();
+    runApp(SetupApp(args: args, wizard: _loadWizardManifest()));
   } catch (e) {
-    await windowManager.ensureInitialized();
     runApp(_FatalApp(message: '$e'));
-    return;
   }
-
-  await windowManager.ensureInitialized();
-  const options = WindowOptions(
-    size: Size(920, 600),
-    center: true,
-    title: 'AuraDSP Setup',
-    windowButtonVisibility: false,
-    titleBarStyle: TitleBarStyle.hidden,
-  );
-  windowManager.waitUntilReadyToShow(options, () async {
-    await windowManager.setAsFrameless();
-    await windowManager.setResizable(false);
-    await windowManager.show();
-    await windowManager.focus();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    window?.show();
+    window?.focus();
   });
-
-  runApp(SetupApp(args: args, wizard: _loadWizardManifest()));
 }
 
 /// 读向导运行时根目录的 wizard_manifest.json（pack.py 写入 ZIP-W）。
@@ -95,7 +94,8 @@ class _FatalApp extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
-                  onPressed: () => windowManager.close(),
+                  onPressed: () =>
+                      WindowManager.instance.getCurrent()?.close(),
                   child: const Text('Close'),
                 ),
               ],
