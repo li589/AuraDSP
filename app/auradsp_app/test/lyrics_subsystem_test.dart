@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 /// 条件轮询等待（TST2-51）：固定 sleep 在负载下假红、且下界断言
@@ -1284,6 +1286,85 @@ void main() {
       await _until(() => online.calls == 2, '换源后应立即用新来源重试');
 
       service.dispose();
+    });
+  });
+
+  group('VisualizerStage 滚动唤回底栏（窄屏优化）', () {
+    // 2026-12-14 owner 裁定：窄屏下该页几乎没有可纵向滑动的内容，底栏
+    // 自动隐退后，只有「滑歌词」或「滑可视化工具浮岛」能把它叫回来——
+    // 而这两处滚动都被内层 Scrollable 消费，外层 Listener 的
+    // onPointerDown 收不到，于是滚轮毫无反应。
+    // 修法：NotificationListener<ScrollNotification> + onPointerSignal。
+    testWidgets('滚轮/滚动后 HUD 重新出现', (tester) async {
+      tester.view.physicalSize = const Size(420, 720); // 窄屏
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      final spectrum = ValueNotifier<List<double>>(
+        List<double>.filled(32, 0.0),
+      );
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: VisualizerStage(
+              playing: false,
+              spectrum: spectrum,
+              levelL: level,
+              levelR: level,
+              config: const VisualizerConfig(),
+              onStyleChanged: (_) {},
+              onToggleStageMode: () {},
+              onDisplayModeChanged: (_) {},
+              onToggleLyrics: () {},
+              onOpenDrawer: () {},
+              onOpenLocalLrc: () {},
+              emptyText: 'No audio',
+              active: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 等待自动隐藏（3s 计时器）
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      // 在画面中央滚动滚轮：HUD 应被唤回
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, -60)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // HUD 用 AnimatedOpacity 控制显隐，断言其目标透明度
+      final hud = find.byType(VisualizerHud);
+      expect(hud, findsOneWidget);
+      final opacity = tester.widget<AnimatedOpacity>(
+        find.descendant(of: hud, matching: find.byType(AnimatedOpacity)).first,
+      );
+      expect(
+        opacity.opacity,
+        1.0,
+        reason: '滚轮唤回后 HUD 应重新可见（opacity=1）',
+      );
     });
   });
 }
