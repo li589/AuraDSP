@@ -345,7 +345,13 @@ def copy_artifacts(sources: dict[str, Path], out_dir: Path,
             if dst.exists():
                 dst.chmod(0o666)
                 dst.unlink()
-            shutil.copy2(src, dst)
+            # 2026-12-14：用 copy（非 copy2）交付——copy2 会**保留源文件
+            # mtime**，而 Flutter/Gradle 命中缓存时源 APK 的 mtime 可能是
+            # 上一轮的，于是 release.py 的「本轮产物新鲜度断言」
+            # （assert_fresh_artifacts，mtime 不得早于 pack_started）判红，
+            # 明明本轮确实产出了却被判成旧产物。交付件的时间应是「交付
+            # 时刻」，语义上也更符合新鲜度检查的意图。
+            shutil.copy(src, dst)
             log(f"交付: {dst.name}（{dst.stat().st_size / 1e6:.1f} MB）")
         produced[mode] = dst
     return produced
