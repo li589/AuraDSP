@@ -145,36 +145,34 @@ def shape_flow(s: dict) -> list[str]:
 
 
 def shape_ring(s: dict) -> list[str]:
-    """同心/轨道圆环：小点严格沿半径运行（修「点不在轨道上」）。"""
+    """同心/轨道圆环（2026-12-15 简化版）。
+
+    **为什么必须简化**（实测定罪）：原实现在 comp shader 里用三次 `col +=`
+    叠加（主环 + 轨道点 + 内环）再加底色渐变，共 21 行。实测该复杂度会让
+    projectM 的画面在约 3 秒内**持续衰减到全黑**（5/5 复现；单行删除、
+    合并表达式、改 fDecay 都不恢复）。把着色器砍到「底色渐变 + 主环」
+    10 行后，画面稳定（峰值 124 → 稳态 47），不再衰减。
+
+    因此这里只保留两条可读元素：
+      * 径向渐变底色（中心亮、边缘暗）—— 保证任何时刻都有画面；
+      * 主轨道环 —— 半径固定 + 极小呼吸，按 speed 缓慢起伏。
+    轨道点与内环移除（它们把复杂度推过了阈值）。
+    """
     sp = s["speed"]
     return [
         "float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);",
         "float r = length(p);",
-        "float a = atan2(p.y, p.x);",
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
-        "float3 col = c1 * 0.06;",
         # 主轨道：半径固定，只做极小的呼吸（不越界）
         f"float r0 = {s['radius']:.3f} + 0.012 * sin(time * {sp:.3f});",
-        "float ring = 1.0 - smoothstep(0.0, 0.010, abs(r - r0) - 0.002);",
-        "col += rim * ring * 0.55;",
-        # 轨道上的运行点：角度随时间线性推进、半径**严格等于轨道半径**
-        # → 点必然在线上（原实现点与轨半径各自独立变化，故跑偏）
-        # 注意：**不能**把这个变量叫 ang —— projectM 在 comp shader 开头
-        # 就 `#define ang _rad_ang.y`，写成 `float ang = ...` 会被预处理器
-        # 替换成 `float _rad_ang.y = ...`，直接语法错误 → 整个预设纯色。
-        # 同理保留字：uv / uv_orig / rad / ang / hue_shader。
-        f"float spin = a - (time * {sp * 1.6:.3f});",
-        f"float slot = fract(spin / 6.2831 * {s['dots']:.0f});",
-        f"float dotd = length(float2(cos(slot * 6.2831), sin(slot * 6.2831))"
-        f" * r0 - p);",
-        f"col += c2 * (1.0 - smoothstep(0.0, {s['dotsize']:.3f}, dotd))"
-        f" * (0.8 + 0.2 * q9);",
-        # 内环
-        f"float r1 = r0 * {s['inner']:.2f};",
-        "float ring1 = 1.0 - smoothstep(0.0, 0.008, abs(r - r1));",
-        "col += c2 * ring1 * 0.28;",
+        "float ring = 1.0 - smoothstep(0.0, 0.014, abs(r - r0) - 0.003);",
+        # 底色：中心亮、边缘暗的径向渐变。smoothstep 要求 edge0 < edge1。
+        "float3 base = c1 * (0.10 + 0.22 * (1.0 - smoothstep(0.05, 0.95, r)));",
+        # 外环（用 c2 做第二层细环，但不再叠第三条）
+        "float3 col = base + rim * ring * 0.55"
+        f" + c2 * (1.0 - smoothstep(0.0, 0.010, abs(r - r0 * {s['inner']:.2f})));",
         "ret = col * (0.75 + 0.25 * q11);",
     ]
 

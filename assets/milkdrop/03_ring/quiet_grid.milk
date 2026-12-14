@@ -36,20 +36,12 @@ comp_1=`shader_body
 comp_2=`{
 comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`float r = length(p);
-comp_5=`float a = atan2(p.y, p.x);
-comp_6=`float3 c1 = float3(0.8500, 0.8800, 0.9200);
-comp_7=`float3 c2 = float3(0.0800, 0.4200, 0.7200);
-comp_8=`float3 rim = float3(0.2000, 0.8500, 0.6800);
-comp_9=`float3 col = c1 * 0.06;
-comp_10=`float r0 = 0.293 + 0.012 * sin(time * 0.402);
-comp_11=`float ring = 1.0 - smoothstep(0.0, 0.010, abs(r - r0) - 0.002);
-comp_12=`col += rim * ring * 0.55;
-comp_13=`float spin = a - (time * 0.643);
-comp_14=`float slot = fract(spin / 6.2831 * 15);
-comp_15=`float dotd = length(float2(cos(slot * 6.2831), sin(slot * 6.2831)) * r0 - p);
-comp_16=`col += c2 * (1.0 - smoothstep(0.0, 0.016, dotd)) * (0.8 + 0.2 * q9);
-comp_17=`float r1 = r0 * 0.56;
-comp_18=`float ring1 = 1.0 - smoothstep(0.0, 0.008, abs(r - r1));
-comp_19=`col += c2 * ring1 * 0.28;
-comp_20=`ret = col * (0.75 + 0.25 * q11);
-comp_21=`}
+comp_5=`float3 c1 = float3(0.8500, 0.8800, 0.9200);
+comp_6=`float3 c2 = float3(0.0800, 0.4200, 0.7200);
+comp_7=`float3 rim = float3(0.2000, 0.8500, 0.6800);
+comp_8=`float r0 = 0.293 + 0.012 * sin(time * 0.402);
+comp_9=`float ring = 1.0 - smoothstep(0.0, 0.014, abs(r - r0) - 0.003);
+comp_10=`float3 base = c1 * (0.10 + 0.22 * (1.0 - smoothstep(0.05, 0.95, r)));
+comp_11=`float3 col = base + rim * ring * 0.55 + c2 * (1.0 - smoothstep(0.0, 0.010, abs(r - r0 * 0.56)));
+comp_12=`ret = col * (0.75 + 0.25 * q11);
+comp_13=`}
