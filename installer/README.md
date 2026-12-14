@@ -4,7 +4,11 @@
 
 本项目目录汇总了 AuraDSP 面向所有支持平台的安装包制作、打包脚本、元数据管理，以及**自主研发的 Windows 安装向导子项目**。所有发行产物均遵循统一的工程标准，最终成果集中输出至根目录下的 `dist/` 目录。
 
-> **当前状态（2026-12-04）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**三侧均已落地到「拉取即可构建发行包」**：Linux 入口 `linux/pack.sh --build`（一键：引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 打包入口 `windows/pack.py`（CLI 契约不变，实现见 `packkit/windows/`）；Android 入口 `android/pack.py`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。未决外部项：Windows 驱动正式签名（Attestation/EV，现为测试签名，见 05 号规划风险项）；Android 真机安装/播放验收暂未接入 CI（2026-12-04 裁定）。
+> **当前状态（2026-12-14 更新）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**三侧均已落地到「拉取即可构建发行包」**：Linux 入口 `linux/pack.sh --build`（一键：引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 全量构建入口 `tools/build/windows/build_windows.ps1`（引擎/桥/APO→Flutter→staging 补齐，非交互），打包入口 `windows/pack.py`（CLI 契约不变，实现见 `packkit/windows/`）；Android 入口 `android/pack.py`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。
+>
+> **工具链版本（A5，2026-12-14）**：Flutter 3.50.3 / Dart 3.14.3（CI 钉版，两工程 `pubspec.yaml` 钉 `sdk: ^3.14.0`）、Gradle wrapper 9.9.1 + AGP 9.1.1 + JDK 17；各工具路径与第三方 SDK 登记见仓库根 `toolchain.json`（本机覆盖 `toolchain.local.json`，不入库），用 `python tools/run.py check-toolchain --probe` 探测。
+>
+> **未决外部项**：Windows 驱动正式签名（Attestation/EV，现为测试签名，见 05 号规划风险项）；Android 真机安装/播放验收**已有工具但暂未接入 CI**——`android/deploy.py` 支持安装/卸载 APK、刷入/卸载 KSU 模块、重启与只读状态，设备须显式 `--serial`，命令与已知坑见 `docs/20-执行/Android构建部署速查-2026-12-06.md`（2026-12-04「真机验收暂未接入 CI」裁定不变：工具在手、CI 不跑真机）。
 
 ---
 

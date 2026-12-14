@@ -3,13 +3,15 @@
 ![version](https://img.shields.io/badge/version-0.1.0-2f81f7?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows_10%2F11_%7C_Linux_%7C_Android-0078d6?style=flat-square)
 ![engine](https://img.shields.io/badge/engine-C%2B%2B20-00599c?style=flat-square)
-![ui](https://img.shields.io/badge/UI-Flutter_3.47-02569b?style=flat-square)
+![ui](https://img.shields.io/badge/UI-Flutter_3.50-02569b?style=flat-square)
 ![dsp](https://img.shields.io/badge/DSP-23_units-8957e5?style=flat-square)
 ![plugins](https://img.shields.io/badge/plugins-VST3_%7C_CLAP_%7C_VST2-4b8bbe?style=flat-square)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square)
 
 **跨平台全局音频效果系统** —— 一套 Flutter 界面 + 一族自研引擎，把系统级音频链路接管下来做实时 DSP。
 UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不感知引擎形态，也不感知引擎在哪个进程。
+
+![AuraDSP 主页](promo-site/assets/images/home.webp)
 
 > **项目状态**：首个正式发行版 **v0.1.0** —— **Android / Linux / Windows 三平台同时发布**，
 > 只从 `main` 构建。
@@ -22,9 +24,20 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 >
 > 版本约定详见 [`docs/10-架构/版本线与发行规范-2026-12-12.md`](docs/10-架构/版本线与发行规范-2026-12-12.md)。
 
-![AuraDSP 主页](promo-site/assets/images/home.webp)
+## 目录
 
-![可视化](promo-site/assets/images/visualization.webp)
+- [特性](#特性)
+- [快速开始](#快速开始)
+- [开发环境与 SDK 版本](#开发环境与-sdk-版本)
+- [从源码构建](#从源码构建)
+- [打包发行](#打包发行)
+- [形态矩阵](#形态矩阵)
+- [音频链路](#音频链路)
+- [质量门禁](#质量门禁)
+- [仓库结构](#仓库结构)
+- [文档入口](#文档入口)
+- [参与贡献](#参与贡献)
+- [许可证与致谢](#许可证与致谢)
 
 ## 特性
 
@@ -38,13 +51,138 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 - **多声道全链**：2 / 4 / 6 / 8 声道（立体声 / 4.0 / 5.1 / 7.1）从采集、处理到输出全程贯通，
   声道序以引擎 `channel_map.h` 为单一真相。
 - **系统级集成**：自研 AuraVAIO 内核虚拟声卡（多声道 WaveRT）、虚拟 ASIO、系统 APO、Voicemeeter 回调桥。
-- **工程纪律**：RT 线程零分配零锁零 IO；CI 11 个 job；240+ 冒烟脚本与多道脚本门禁。
+- **工程纪律**：RT 线程零分配零锁零 IO；CI 12 个 job；262 个冒烟脚本与多道脚本门禁。
 
 三条贯穿全仓的约束（细节见 [`AGENT.md`](AGENT.md)）：
 
 1. **C ABI 是唯一边界** —— UI 只能经 `engine/auradsp_engine.h` 与引擎通信，符号多处对齐由脚本门禁强制。
 2. **RT 线程绝对禁区** —— 音频回调内不分配、不加锁、不做 IO；控制侧改动走影子快照 + 块边界原子换指针。
 3. **数据驱动，禁止硬置入** —— 参数、预设、效果注册表以引擎参数表 / `graph.effects` / JSON 资产为真源。
+
+## 快速开始
+
+### 安装发行包
+
+从仓库 [Releases](https://github.com/li589/AuraDSP/releases) 下载对应平台的安装包：
+
+| 平台 | 推荐产物 | 说明 |
+| :--- | :--- | :--- |
+| Windows | `AuraDSP-Setup-x64-v<ver>.exe` | 单文件安装向导，含 AuraVAIO 驱动与系统 APO 注册；测试签名版本需在系统信任测试证书 |
+| Windows | `AuraDSP-Windows-x64-v<ver>.zip` | 绿色便携版，解压即用、不写注册表 |
+| Linux | `.deb` / `.AppImage` / `.tar.gz` | deb 面向 APT 系；AppImage 跨发行版免安装 |
+| Android | `AuraDSP-v<ver>-android-arm64-v8a.apk` | Rootless 普通安装即可；Root 全局效果另需 Magisk / KernelSU 模块 |
+
+> 测试签名 / debug 签名的包仅供本地功能验证，**不可作为正式发行**。正式版签名口径见
+> [`installer/android/README.md`](installer/android/README.md) 与
+> [`installer/docs/06_安装向导更新与驱动签名-2026-11-06.md`](installer/docs/06_安装向导更新与驱动签名-2026-11-06.md)。
+
+资源包（IR / 脚本等运行资源）走独立版本线，Release notes 会注明配对资源版本与固定下载地址。
+
+## 开发环境与 SDK 版本
+
+仓库用 [`toolchain.json`](toolchain.json)（入库模板）+ `toolchain.local.json`（本机覆盖，不入库）统一管理
+工具位置与第三方 SDK 登记，两者深合并。**首次配置或个人机器路径变化时只改 `toolchain.local.json`**，
+不要改入库模板。配置后用下面的命令探测，输出带 `[local]` 标记的即本机覆盖项。
+
+### 推荐版本（与 CI 钉版一致）
+
+| 类别 | 工具 / SDK | 推荐版本 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 运行时 | Python | **3.12.x**（3.10+） | 全仓脚本；本机探测 3.12.9 |
+| 工具 | Git / CMake / Ninja | Git 2.55+ / CMake 3.22+ / Ninja 1.13+ | Android NDK 构建固定用 NDK 自带 CMake 3.22.1 |
+| UI | **Flutter** | **3.50.3**（Dart **3.14.3**） | A5（2026-12-14）钉版，CI 五处 + 两工程 `pubspec.yaml` 均钉 `sdk: ^3.14.0`；旧 3.47.9 仅作回退 |
+| Android | JDK | **17** | Gradle / AGP 运行要求，CI `java-version: '17'` |
+| Android | Gradle（wrapper） | **9.9.1** | `android/gradle/wrapper/gradle-wrapper.properties`；须带独立 `GRADLE_USER_HOME`（见下） |
+| Android | AGP / Kotlin 插件 | **9.1.1** / 2.4.0 | Flutter 3.50.3 最低要求 AGP 9.1.1（9.1.0 会被依赖校验拒绝） |
+| Android | NDK / API | **30.0.14904198** / android-34 | HAL 效果库 `libauradsp_effect.so` 交叉编译 |
+| Windows | MSVC / Windows SDK / WDK | VS 2026 MSVC x64（14.52+）/ 10.0.28000 / WDK | 引擎、驱动、引导壳；SDK 版本实际以本机 WDK 安装为准 |
+| 第三方 SDK | VST3 · ASIO · Voicemeeter · projectM · JUCE 9 | 见 [`toolchain.json`](toolchain.json) `sdk` 段 | 只登记路径、不自动进编译路径；ASIO SDK 必须，缺它时构建加 `-DAURADSP_BUILD_BRIDGES=OFF` |
+
+Dart 关键依赖（两工程 `pubspec.yaml`）：`window_manager ^0.7.2`（native 窗口核，无 legacy 桥）、
+`nativeapi` / `nativeapi_flutter ^0.6.3`、`material_ui ^1.13.0`（Flutter 3.50 拆包后 `material.dart` 的替代）。
+
+### 环境检测
+
+```bash
+python tools/run.py check-toolchain --probe   # 探测工具版本 + SDK 登记；带 [local] 的是本机覆盖
+python tools/run.py list                      # 列出全部已注册工具与门禁名
+```
+
+`tools/run.py` 是 `tools/` 的唯一对外入口：调用方只认注册名（如 `gate abi`、`sync-artifacts`），
+脚本实际位置由注册表收回，不再写死路径。
+
+> **版本漂移是最常见的构建失败源**。A5（2026-12-14）从 Flutter 3.47.9 升到 3.50.3 后，
+> 若仍把旧 SDK 手动塞进 PATH，Dart 3.13.7 会顶上来导致 pub 解析失败；CI 已五处钉版，
+> 本机请同步切换 PATH / IDE，并以 `check-toolchain --probe` 结果为准。详见
+> [`docs/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/20-执行/A5工具链升级执行记录-2026-12-14.md)。
+
+## 从源码构建
+
+### Windows
+
+```powershell
+# 一键：引擎 + 桥 + 引擎 APO + Flutter 桌面端 + 资源同步（非交互，推荐）
+.\tools\build\windows\build_windows.ps1 -BuildType Release
+# 单组件手动构建
+cmake --preset windows-x64
+cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64
+cd app/auradsp_app
+flutter build windows --release --no-tree-shake-icons   # 该 flag 必须带，否则图标被裁空白
+```
+
+`build_windows.ps1` 会自行前置工具目录到 PATH、处理文件锁并补齐 dist staging；是其内部调用的
+`pack.py` 一律以非交互方式运行，不会弹进度窗等待。
+
+### Linux
+
+依赖口径与 CI 相同（`.github/workflows/ci.yml`）：Flutter 3.50.3、libgtk-3-dev 等桌面依赖、
+PulseAudio（运行时与门禁）。
+
+```bash
+cmake --preset linux-x64
+cmake --build --preset linux-x64-release   # 产物 core/desktop/linux/out/Release/libauradsp_engine.so
+cd app/auradsp_app && flutter build linux --release --no-tree-shake-icons
+python tools/run.py sync-artifacts          # 引擎/宿主/桥产物同步进 bundle
+```
+
+### Android
+
+```bash
+# 1) HAL 效果库（Root 模块用，NDK 交叉编译）
+NDK=<Android SDK>/ndk/30.0.14904198
+CM=<Android SDK>/cmake/3.22.1/bin/cmake
+"$CM" -S core/android/hal/effect -B core/android/hal/effect/build -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release
+"$CM" --build core/android/hal/effect/build -j 8
+
+# 2) App（debug 快验或 release 正式）
+cd app/auradsp_app && flutter build apk --debug
+# 正式三形态由 pack.py --build 统一驱动，不要手工拼命令（见「打包发行」）
+```
+
+## 打包发行
+
+打包体系只做搬运、校验、封装，不重新编译核心代码；产物统一归集到 `dist/`。
+单平台入口 `installer/<platform>/pack.py`，一轮完整交付用 `installer/release.py`。
+
+```bash
+# Windows：全量构建后打包（test 签名 + 测试证书默认免提权验签；production 默认 verify）
+python installer/windows/pack.py --mode all --signature-mode test --build-installer --sha256sums --no-progress-ui
+
+# Linux：deb / AppImage / tar.gz 一键
+bash installer/linux/pack.sh --build
+
+# Android：split + universal APK + AAB + 可选 KSU 模块
+export GRADLE_USER_HOME=<独立 gradle home>   # 避免污染默认 ~/.gradle
+python installer/android/pack.py --build --ksu require
+```
+
+- 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量，缺一则回退 debug 并**告警**（不可发布）；
+  Windows Setup 走 `--signature-mode production`。私钥严禁入库。
+- 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），
+  操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
+- 进度小窗默认开启，`--no-progress-ui` 或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
 
 ## 形态矩阵
 
@@ -80,48 +218,17 @@ Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚�
 内置手册（与 VM 函数表门禁对账）；脚本经 `spl0/spl1` 处理前两声道，宿主以 `num_ch`
 告知当前链路声道数（2/4/6/8）。完整参数语义以代码为准——引擎参数表 + `graph.effects` 注册表。
 
-## 下载与安装
+![可视化](promo-site/assets/images/visualization.webp)
 
-发行规则：正式版只从 `main` 构建、全部关卡通过后发布；每平台提供驱动包、便携包与正式安装包三件。
-资源包（IR / 脚本等运行资源）走独立版本线，Release notes 会注明配对资源版本与固定下载地址。
+## 质量门禁
 
-- **Windows**：单文件安装向导（含 AuraVAIO 驱动与系统 APO 注册），见 `installer/`；
-  驱动签名与发行口径见 [`installer/docs/06_安装向导更新与驱动签名-2026-11-06.md`](installer/docs/06_安装向导更新与驱动签名-2026-11-06.md)。
-- **Linux**：deb（另附驱动 deb）、AppImage、tar.gz 三种产物，由 `installer/linux/pack.sh` 一键打包。
-- **Android**：**Rootless**（普通独占 / Shizuku / 系统全局三种接入）与 **Root**
-  （Magisk / KernelSU 模块，走独立版本线，默认与 App 同版本）两种形态；
-  v0.1.0 起与 Win / Linux 同时发行，经仓库 Release 分发。
-
-## 快速开始（从源码构建）
-
-**Windows**（VS 2026 + MSVC x64 / CMake / Flutter 3.47.9 / Python 3.10+）
-
-```powershell
-cmake --preset windows-x64
-cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64
-# 未装 Steinberg ASIO SDK 时追加 -DAURADSP_BUILD_BRIDGES=OFF
-cd app/auradsp_app
-flutter build windows --release --no-tree-shake-icons   # 该 flag 必须带，否则图标被裁
-```
-
-**Linux**（依赖口径与 CI 相同，见 `.github/workflows/ci.yml`）
-
-```bash
-cmake --preset linux-x64
-cmake --build --preset linux-x64-release   # 产物 core/desktop/linux/out/Release/libauradsp_engine.so
-cd app/auradsp_app && flutter build linux --release --no-tree-shake-icons
-python tools/sync_artifacts.py              # 引擎/宿主产物同步进 bundle
-```
-
-**验证**
-
-```bash
-flutter analyze                             # 要求零问题
-python test/runner.py                       # 引擎冒烟（按平台自动切换清单）
-python tools/bin/run_dart_tests.py          # Dart 单测（按文件串行，勿全量并发）
-python tools/bin/abi_consistency.py         # ABI 符号多处对齐
-bash installer/linux/pack.sh --build        # Linux 一键打包（deb / AppImage / tar.gz）
-```
+| 门禁 | 覆盖 |
+|---|---|
+| `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6/J8，`python tools/run.py gate dart-tests`） |
+| 引擎冒烟 `test/runner.py` | 262 个冒烟脚本（含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
+| 脚本门禁 | `python tools/run.py gate all`：ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 · 资源守卫 |
+| CI（`.github/workflows/`） | 12 个 job（`ci.yml` 11 + `windows-installer.yml` 1）：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器 |
+| 文档链接 | `python tools/run.py gate doc-links`（owner 裁定不进 CI；大量文档更新后**必须手跑**，活文档须 0 missing） |
 
 ## 仓库结构
 
@@ -131,33 +238,29 @@ engine/        桌面引擎（C++20）：auradsp_engine.{h,cpp,def} C ABI · cha
 vendor/        第三方接口头只读（CLAP / VST3 / VST2 净室头 + libprojectM 头）
 assets/        运行资源（convolver / ddc / liveprog + manifest.json）
 core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASIO 与三桥 · linux CMake
+core/android/  HAL effects HAL · ksu_module/ Root 模块打包
 app/auradsp_app/  Flutter UI（效果卡 / 处理链 / 插件页 / 脚本 IDE / 可视化）
 promo-site/     AuraDSP 产品主页：单文件、零依赖静态 HTML；设计契约见 `promo-site/DESIGN.md`
-installer/     三平台安装器：windows 单文件向导 · linux deb/AppImage · android apk/磁力模块打包
+installer/     三平台发行：windows 单文件向导 · linux deb/AppImage · android APK/KSU 模块
 test/          runner.py 唯一入口 · smoke/ 冒烟门禁 · ui/ 自动化与录制场景 · binaries/ 测试二进制
 tools/         run.py 唯一入口 + registry.json · gates/ 门禁 · build/ 构建 · gen/ 生成器 · probes/ 探针
-docs/          00-总览 10-架构 20-执行 30-审查 40-回顾 90-归档 + adr/ · toolchain.json 工具链单一配置
+docs/          00-总览 10-架构 20-执行 30-审查 40-回顾 90-归档 + adr/
+toolchain.json 工具链与 SDK 唯一配置（本机覆盖放 toolchain.local.json，不入库）
 source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 git）
 ```
-
-## 质量门禁
-
-| 门禁 | 覆盖 |
-|---|---|
-| `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6） |
-| 引擎冒烟 `test/runner.py` | 243 个冒烟脚本（2026-12-10 Windows 实点，含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
-| 脚本门禁 | ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 |
-| CI（`ci.yml` + `windows-installer.yml`） | 11 个 job：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器 |
 
 ## 文档入口
 
 | 文档 | 定位 |
 |---|---|
 | [`AGENT.md`](AGENT.md) | 智能体协作总纲：铁律 / 目录规范 / 命令速查 |
+| [`CLAUDE.md`](CLAUDE.md) | 构建与测试命令速查 |
 | [`docs/README.md`](docs/README.md) | `docs/` 完整导航索引 |
 | [`docs/00-总览/项目架构与开发规范.md`](docs/00-总览/项目架构与开发规范.md) | 工程唯一真相源：目录 / 分层 / 构建 / 已验证决策 |
 | [`docs/00-总览/产品架构总览.md`](docs/00-总览/产品架构总览.md) | 产品与品牌真相源：命名体系 / 形态矩阵 |
-| [`docs/30-审查/`](docs/30-审查/) | 历轮审查报告与收口记录 |
+| [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md) | Android 构建 / 打包 / 真机部署命令表与已知坑 |
+| [`docs/20-执行/A5工具链升级执行记录-2026-12-14.md`](docs/20-执行/A5工具链升级执行记录-2026-12-14.md) | Flutter 3.50.3 / Dart 3.14.3 钉版与全量验证记录 |
+| [`installer/README.md`](installer/README.md) | 三平台发行与安装程序体系总纲 |
 | [`installer/docs/01_distribution_architecture.md`](installer/docs/01_distribution_architecture.md) | 发行架构：版本规范 / 双平台产物 / 资源包独立版本线 |
 | [`promo-site/DESIGN.md`](promo-site/DESIGN.md) | 产品主页设计契约：视觉、排版、交互、性能与静态发布约束 |
 
@@ -167,8 +270,9 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 
 - 动手前先读 [`AGENT.md`](AGENT.md)（铁律、目录规范、命令速查）与
   [`docs/00-总览/项目架构与开发规范.md`](docs/00-总览/项目架构与开发规范.md)。
-- 分支流：功能分支 → `dev` → `main`（发布分支）；正式版只从 `main` 构建。
-- 提交前在本机跑通「验证」一节的门禁；引擎改动注意参数表/契约类生成脚本的同轮再生要求（见 AGENT.md）。
+- 分支流：功能分支（`feature/linux` 等）→ `dev` → `main`（发布分支，单向合并）；正式版只从 `main` 构建。
+- 提交前在本机跑通「质量门禁」一节的检查；引擎改动注意参数表/契约类生成脚本的同轮再生要求（见 AGENT.md）。
+- 大量文档 / 报告更新后手跑 `python tools/run.py gate doc-links`，活文档须 0 missing。
 - 借用第三方代码必须先登记来源与许可证（`source/` + `ORIGIN.md`），与 GPL-3.0 不兼容者仅可阅读、不得并入。
 
 ## 许可证与致谢
