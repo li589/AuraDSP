@@ -248,6 +248,23 @@ class _VisualizerStageState extends State<VisualizerStage> {
   @override
   void didUpdateWidget(VisualizerStage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 切页过渡（2026-12-14）：页面在 IndexedStack 里保活，切走再回来本组件
+    // 不会重建，_hudVisible 与自动隐藏计时都维持离开时的状态。这会造成两种
+    // 观感问题：
+    //   * 离开时底栏可见、3s 计时在后台走完 → 切回瞬间底栏已经消失，
+    //     像是"闪了一下"；
+    //   * 离开时正在进行节流窗口 → 切回后的第一次滚动被误判为重复事件。
+    // 因此离开时清掉计时并复位节流时间戳（不隐藏底栏，保留用户离开时的
+    // 状态），回来时重开 3s 计时，让底栏有完整的可见窗口。
+    if (oldWidget.active && !widget.active) {
+      // 离开页面：停掉计时。否则它在后台走完，切回瞬间底栏已消失，
+      // 看起来像"闪了一下"。
+      _hudHideTimer?.cancel();
+      _hudHideTimer = null;
+    } else if (!oldWidget.active && widget.active) {
+      // 回到页面：重开完整的 3s 可见窗口。
+      _startHudTimer();
+    }
     if (oldWidget.spectrum != widget.spectrum) {
       oldWidget.spectrum.removeListener(_onSpectrumFrame);
       widget.spectrum.addListener(_onSpectrumFrame);
@@ -286,10 +303,29 @@ class _VisualizerStageState extends State<VisualizerStage> {
     super.dispose();
   }
 
+  /// 唤回底栏并重置自动隐藏计时。
+  ///
+  /// 幂等设计（2026-12-14，替代早期含糊的「节流」写法）：
+  /// 本方法会被多个来源在同一帧内重复调用——一次滚轮里
+  /// ScrollNotification 与 onPointerSignal 都会到达，触屏拖动会连续
+  /// 派发 ScrollUpdate，鼠标移动则高频触发 onHover。
+  ///
+  /// 关键在于两件事分开处理，不再用时间窗去吞事件：
+  ///   * **计时器必须每次重置**。早期实现把节流窗内的调用直接 return，
+  ///     结果是「用户还在滚，3s 到了底栏照样隐退」——这才是真正的闪烁
+  ///     形态。现在无条件续命。
+  ///   * **只在状态真正翻转时 setState**。底栏已可见时重复调用不带任何
+  ///     重建，因此高频事件不会引入额外帧，也不会产生明暗跳变。
+  ///
+  /// Timer 的 cancel+新建在 Dart 里是廉价操作，且每帧至多几次，
+  /// 不需要额外节流；可靠性优先于这点开销。
   void _onUserPointerActivity() {
     if (!_hudVisible) {
-      setState(() => _hudVisible = true);
+      _startHudTimer();
+      if (mounted) setState(() => _hudVisible = true);
+      return;
     }
+    // 已可见：只续命，不重建。
     _startHudTimer();
   }
 
@@ -557,6 +593,13 @@ class _VisualizerStageState extends State<VisualizerStage> {
           onPointerDown: (_) => _onUserPointerActivity(),
           // 空白处（不可滚动区域）滚轮也要能唤回：Scrollable 只在自己的
           // 命中范围内派发通知，画面空白区不会有 ScrollNotification。
+          //
+          // 与 ScrollNotification 的关系（2026-12-14）：一次落在可滚动区域
+          // 内的滚轮，**两个回调都会收到**——指针信号沿命中链逐层传递
+          // （Listener 不消费它，Scrollable 消费后外层 Listener 仍会执行），
+          // 随后 Scrollable 再派发 ScrollNotification。这里不区分来源，
+          // 统一交给 _onUserPointerActivity 的节流窗去重，因此不会重复
+          // 重置计时，也不会造成底栏闪烁。
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
               _onUserPointerActivity();

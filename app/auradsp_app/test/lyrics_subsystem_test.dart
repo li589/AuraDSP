@@ -1295,21 +1295,25 @@ void main() {
     // 而这两处滚动都被内层 Scrollable 消费，外层 Listener 的
     // onPointerDown 收不到，于是滚轮毫无反应。
     // 修法：NotificationListener<ScrollNotification> + onPointerSignal。
-    testWidgets('滚轮/滚动后 HUD 重新出现', (tester) async {
+
+    /// 构造一个窄屏的 VisualizerStage 测试环境。
+    Future<ValueNotifier<bool>> pumpStage(
+      WidgetTester tester, {
+      required bool active,
+      ValueNotifier<List<double>>? spectrum,
+      ValueNotifier<double>? level,
+      MediaSyncService? service,
+    }) async {
       tester.view.physicalSize = const Size(420, 720); // 窄屏
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final service = MediaSyncService(provider: MockMediaSessionProvider());
-      addTearDown(service.dispose);
+      final activeNotifier = ValueNotifier<bool>(active);
+      addTearDown(activeNotifier.dispose);
 
-      final spectrum = ValueNotifier<List<double>>(
-        List<double>.filled(32, 0.0),
-      );
-      final level = ValueNotifier<double>(-60.0);
-      addTearDown(spectrum.dispose);
-      addTearDown(level.dispose);
-
+      // 用 ValueListenableBuilder 驱动 active 变化：切页测试只需改
+      // notifier.value，子树即以新的 active 重建（触发 didUpdateWidget），
+      // 与生产里 IndexedStack 保活 + visiblePage 变化的形态一致。
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('en'),
@@ -1317,29 +1321,57 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           theme: withAuraExtension(ThemeData.dark(), auraDark),
           home: Scaffold(
-            body: VisualizerStage(
-              playing: false,
-              spectrum: spectrum,
-              levelL: level,
-              levelR: level,
-              config: const VisualizerConfig(),
-              onStyleChanged: (_) {},
-              onToggleStageMode: () {},
-              onDisplayModeChanged: (_) {},
-              onToggleLyrics: () {},
-              onOpenDrawer: () {},
-              onOpenLocalLrc: () {},
-              emptyText: 'No audio',
-              active: false,
+            body: ValueListenableBuilder<bool>(
+              valueListenable: activeNotifier,
+              builder: (context, isActive, _) => VisualizerStage(
+                playing: false,
+                spectrum: spectrum!,
+                levelL: level!,
+                levelR: level,
+                config: const VisualizerConfig(),
+                onStyleChanged: (_) {},
+                onToggleStageMode: () {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                onOpenLocalLrc: () {},
+                mediaSync: service,
+                emptyText: 'No audio',
+                active: isActive,
+              ),
             ),
           ),
         ),
       );
       await tester.pump();
+      return activeNotifier;
+    }
+
+    /// 读取 HUD 的目标透明度（1=可见，0=隐藏）。
+    double hudOpacity(WidgetTester tester) {
+      final hud = find.byType(VisualizerHud);
+      if (hud.evaluate().isEmpty) return -1;
+      final opacity = tester.widget<AnimatedOpacity>(
+        find.descendant(of: hud, matching: find.byType(AnimatedOpacity)).first,
+      );
+      return opacity.opacity;
+    }
+
+    testWidgets('滚轮后 HUD 重新出现', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
 
       // 等待自动隐藏（3s 计时器）
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
+      expect(hudOpacity(tester), 0.0, reason: '空闲 4s 后底栏应已隐退');
 
       // 在画面中央滚动滚轮：HUD 应被唤回
       final center = tester.getCenter(find.byType(VisualizerStage));
@@ -1354,17 +1386,118 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // HUD 用 AnimatedOpacity 控制显隐，断言其目标透明度
-      final hud = find.byType(VisualizerHud);
-      expect(hud, findsOneWidget);
-      final opacity = tester.widget<AnimatedOpacity>(
-        find.descendant(of: hud, matching: find.byType(AnimatedOpacity)).first,
-      );
-      expect(
-        opacity.opacity,
-        1.0,
-        reason: '滚轮唤回后 HUD 应重新可见（opacity=1）',
-      );
+      expect(hudOpacity(tester), 1.0, reason: '滚轮唤回后底栏应可见');
+    });
+
+    testWidgets('连续高频滚轮不得让底栏闪烁', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      // 模拟真实滚轮连发：每 16ms 一条，共 30 条（约 0.5s 的快速滚动）。
+      // 预期：底栏在第一次事件后就可见，并且**全程保持可见**，
+      // 不会出现「显示→隐藏→显示」的闪烁。
+      var flips = 0;
+      double? prev;
+      for (var i = 0; i < 30; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+              position: center, scrollDelta: const Offset(0, -40)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        final op = hudOpacity(tester);
+        if (prev != null && op != prev) flips++;
+        prev = op;
+        if (i >= 1) {
+          expect(op, 1.0,
+              reason: '第 ${i + 1} 次滚动时底栏必须可见（不得闪烁）');
+        }
+      }
+      // 允许 1 次翻转（0→1 的首次出现），之后必须稳定
+      expect(flips, lessThanOrEqualTo(1),
+          reason: '连续滚动期间透明度翻转次数应 <= 1，实际 $flips');
+    });
+
+    testWidgets('持续滚动超过 3s，底栏必须始终可见（不得滚着滚着隐退）',
+        (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      await pumpStage(tester,
+          active: false, spectrum: spectrum, level: level, service: service);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(hudOpacity(tester), 0.0);
+
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: center);
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      // 持续滚动 5 秒（每次 200ms 一条事件），跨越自动隐退的 3s 窗口。
+      // 关键断言：只要用户还在滚，底栏就**不能**隐退。
+      // 这能捕获「节流窗内不重置计时器」这类缺陷——用户明明在操作，
+      // 底栏却到点消失，是比闪烁更严重的体感问题。
+      for (var i = 0; i < 25; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+              position: center, scrollDelta: const Offset(0, -40)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(hudOpacity(tester), 1.0,
+            reason: '持续滚动第 ${i + 1} 次（${(i + 1) * 200}ms）时底栏必须可见');
+      }
+    });
+
+    testWidgets('切页离开再回来，底栏有完整可见窗口（不闪）', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(List<double>.filled(32, 0.0));
+      final level = ValueNotifier<double>(-60.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(level.dispose);
+      final service = MediaSyncService(provider: MockMediaSessionProvider());
+      addTearDown(service.dispose);
+
+      // 以 active=true 进入：底栏初始可见
+      final notifier = await pumpStage(tester,
+          active: true, spectrum: spectrum, level: level, service: service);
+      expect(hudOpacity(tester), 1.0);
+
+      // 立刻切走（模拟用户快速切页）：此时 3s 计时尚未走完
+      notifier.value = false;
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // 在后台停留足够久，覆盖原计时的 3s
+      await tester.pump(const Duration(seconds: 5));
+
+      // 切回：应重新获得完整的 3s 可见窗口，而不是切回瞬间就隐藏
+      notifier.value = true;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(hudOpacity(tester), 1.0,
+          reason: '切回后底栏应可见（原计时已作废）');
+
+      // 2.5s 后仍应可见（在 3s 窗口内）
+      await tester.pump(const Duration(milliseconds: 2500));
+      expect(hudOpacity(tester), 1.0,
+          reason: '切回后 2.5s 内底栏应仍可见');
     });
   });
 }
