@@ -120,9 +120,36 @@ per_frame_2=rot = 0.002;
 """
 
 
+def _resolve_artifact(name: str) -> str:
+    """未设环境变量时按 toolchain.json 的 artifacts 段自动解析。
+
+    业主口径（2026-12-15）：跑测试不该要求先在命令行设一堆环境变量。
+    解析不到返回空串，调用方维持 SKIP 语义。
+    """
+    try:
+        repo_root = os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))))
+        tools_lib = os.path.join(repo_root, "tools", "lib")
+        if tools_lib not in sys.path:
+            sys.path.insert(0, tools_lib)
+        import toolchain  # noqa: PLC0415
+
+        return toolchain.resolve_artifact(name)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def main() -> int:
     bridge_path = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
     sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
+    if not bridge_path or not os.path.isfile(bridge_path):
+        # 环境变量没给（或指了不存在的路径）→ 尝试 toolchain 自动解析
+        auto_bridge = _resolve_artifact("projectm_bridge")
+        if auto_bridge:
+            bridge_path = auto_bridge
+            if not sdk_bin:
+                sdk_bin = _resolve_artifact("projectm_sdk_bin")
+            print(f"  (自动解析产物: {bridge_path})")
     if not bridge_path or not os.path.isfile(bridge_path):
         print("  SKIP AURADSP_PM_BRIDGE_DLL 未设置或不存在，按惯例跳过")
         return 0

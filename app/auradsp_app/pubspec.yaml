@@ -49,6 +49,7 @@ flutter:
     - assets/milkdrop/01_flow/
     - assets/milkdrop/02_ripple/
     - assets/milkdrop/03_ring/
+    - assets/milkdrop/04_spectrum/
     - assets/milkdrop/05_grid/
     - assets/milkdrop/06_particles/
     - assets/milkdrop/07_fractal/

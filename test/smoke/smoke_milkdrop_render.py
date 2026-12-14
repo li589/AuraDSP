@@ -41,11 +41,37 @@ SETTLE_MAX_S = 2.5
 SETTLE_SAMPLES = 3
 
 
+def _resolve_from_toolchain() -> tuple[str, str]:
+    """未设环境变量时按 toolchain.json 的 artifacts 段自动解析。
+
+    业主口径（2026-12-15）：跑测试不该要求先在命令行设一堆环境变量。
+    解析不到就返回空串，调用方维持 SKIP 语义。
+    """
+    try:
+        import sys as _sys
+        tools_lib = str(ROOT / "tools" / "lib")
+        if tools_lib not in _sys.path:
+            _sys.path.insert(0, tools_lib)
+        import toolchain  # noqa: PLC0415
+
+        return (toolchain.resolve_artifact("projectm_bridge"),
+                toolchain.resolve_artifact("projectm_sdk_bin"))
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
 def main() -> int:
     bridge = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
     sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
     if not bridge or not sdk_bin:
-        print("SKIP: 未设置 AURADSP_PM_BRIDGE_DLL / AURADSP_PM_SDK_BIN")
+        auto_bridge, auto_sdk = _resolve_from_toolchain()
+        bridge = bridge or auto_bridge
+        sdk_bin = sdk_bin or auto_sdk
+        if bridge and sdk_bin:
+            print(f"[milkdrop-render] 自动解析产物：{bridge}")
+    if not bridge or not sdk_bin:
+        print("SKIP: 未设置 AURADSP_PM_BRIDGE_DLL / AURADSP_PM_SDK_BIN，"
+              "且 toolchain.json 未解析到")
         return 0
     if not pathlib.Path(bridge).is_file():
         print(f"SKIP: 找不到桥 {bridge}")

@@ -28,7 +28,7 @@ abstract final class MilkdropBuiltinStaging {
   ///
   /// 历史：v4 = 87 个预设按构图重做 + 统一署名；v3 = 落盘扩展为递归
   /// 分类树（bump 后清理旧平铺副本）。
-  static const int _contentVersion = 72363;
+  static const int _contentVersion = 113061;
 
   /// Flutter 资产清单中的内置脚本前缀。
   static const String _assetPrefix = 'assets/milkdrop/';
