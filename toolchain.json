@@ -205,5 +205,28 @@
       "windows": "build/windows/Release/plugin_host_x86.exe",
       "basename": "plugin_host_x86.exe"
     }
+  },
+  "signing": {
+    "_README": [
+      "发布签名配置（2026-12-15）。真实值写 toolchain.local.json（不入库）。",
+      "",
+      "优先级：命令行 --signature-mode 等 > 环境变量 > 本配置。",
+      "  * 环境变量四件套：AURADSP_KEYSTORE / AURADSP_KEYSTORE_PASSWORD /",
+      "    AURADSP_KEY_ALIAS / AURADSP_KEY_PASSWORD（CI 与向后兼容用）",
+      "  * 推荐用 *_password_cmd 而非明文密码：执行命令取其 stdout 首行作密码。",
+      "",
+      "behavior:",
+      "  * 本地 `--platform android --build`：缺密钥时 WARN + 回退 debug 签名",
+      "  * `--platform android --build --signature-mode production`：",
+      "    缺密钥**硬失败**（防止 debug 签名溜进发布产物）"
+    ],
+    "android": {
+      "keystore": "",
+      "key_alias": "",
+      "store_password": "",
+      "key_password": "",
+      "store_password_cmd": "",
+      "key_password_cmd": ""
+    }
   }
 }

@@ -39,6 +39,111 @@ SIGNING_ENV_VARS = (
 DEBUG_DN_MARKER = "CN=Android Debug"
 
 
+def _toolchain_signing() -> dict:
+    """读 toolchain.json / toolchain.local.json 的 signing.android 段。
+
+    业主口径（2026-12-15）：发布相关配置应能在根目录 json 里配好，
+    不必每次在命令行定义一堆环境变量；环境变量仍是兜底且**优先级最高**。
+
+    配置形如：
+        "signing": { "android": {
+            "keystore": "D:/keys/a.jks",
+            "store_password_cmd": "python tools/lib/secret.py get ks",
+            "key_alias": "auradsp",
+            "key_password_cmd": "..." } }
+    `*_password_cmd` 取命令 stdout 末行作密码（避免明文入库）。
+    """
+    try:
+        import importlib.util
+
+        here = Path(__file__).resolve()
+        # installer/packkit/android/signing.py -> 仓库根
+        root = here.parents[3]
+        mod_path = root / "tools" / "lib" / "toolchain.py"
+        if not mod_path.is_file():
+            return {}
+        spec = importlib.util.spec_from_file_location(
+            "aura_tc_signing", mod_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sec = (mod.load().get("signing") or {})
+        if isinstance(sec, dict):
+            android = sec.get("android")
+            return android if isinstance(android, dict) else {}
+        return {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+_PASSWORD_KEYS = {
+    "AURADSP_KEYSTORE_PASSWORD": ("store_password", "store_password_cmd"),
+    "AURADSP_KEY_PASSWORD": ("key_password", "key_password_cmd"),
+}
+
+
+def _password_from_cmd(cmd: str) -> str:
+    """执行取密码命令，返回 stdout 首行。失败返回空（不抛）。"""
+    try:
+        import subprocess as _sp
+
+        r = _sp.run(cmd, shell=True, capture_output=True, text=True,
+                    timeout=30)
+        if r.returncode != 0:
+            return ""
+        out = (r.stdout or "").strip().splitlines()
+        return out[0].strip() if out else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def effective_signing_env(
+    env: dict[str, str] | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """合成「有效的签名环境」：**环境变量优先，toolchain 配置兜底**。
+
+    返回 (合成后的映射, 每个值的来源说明)。来源可能为
+    `env` / `toolchain` / `toolchain_cmd` / `missing`。
+    """
+    source = dict(os.environ if env is None else env)
+    cfg = _toolchain_signing()
+    merged: dict[str, str] = {}
+    origins: dict[str, str] = {}
+
+    for var in SIGNING_ENV_VARS:
+        v = (source.get(var) or "").strip()
+        if v:
+            merged[var] = v
+            origins[var] = "env"
+            continue
+        if var in _PASSWORD_KEYS:
+            plain, cmd_key = _PASSWORD_KEYS[var]
+            p = str(cfg.get(plain) or "").strip()
+            if p:
+                merged[var] = p
+                origins[var] = "toolchain"
+                continue
+            c = str(cfg.get(cmd_key) or "").strip()
+            if c:
+                pv = _password_from_cmd(c)
+                if pv:
+                    merged[var] = pv
+                    origins[var] = "toolchain_cmd"
+                    continue
+        else:
+            # keystore / alias：配置键名与变量名一一对应（小写下划线）
+            key = {"AURADSP_KEYSTORE": "keystore",
+                   "AURADSP_KEY_ALIAS": "key_alias"}.get(var, "")
+            if key:
+                p = str(cfg.get(key) or "").strip()
+                if p:
+                    merged[var] = p
+                    origins[var] = "toolchain"
+                    continue
+        origins[var] = "missing"
+
+    return merged, origins
+
+
 @dataclass(frozen=True)
 class SignatureInfo:
     """一次验签结论。`available=False` 表示工具缺失，不是签名无效。"""
@@ -52,17 +157,24 @@ class SignatureInfo:
 
 
 def signing_env_status(env: dict[str, str] | None = None) -> tuple[bool, list[str]]:
-    """返回 (四变量是否齐备, 缺失变量名列表)。"""
-    source = os.environ if env is None else env
+    """返回 (四变量是否齐备, 缺失变量名列表)。
+
+    2026-12-15：改为「环境变量优先，toolchain.json 的 signing.android 兜底」。
+    环境变量显式给了就用它，否则读根目录 json 配置（含 *_password_cmd）。
+    """
+    merged, _origins = effective_signing_env(env)
     missing = [name for name in SIGNING_ENV_VARS
-               if not (source.get(name) or "").strip()]
+               if not (merged.get(name) or "").strip()]
     return (not missing, missing)
 
 
 def signing_env_detail(env: dict[str, str] | None = None) -> str:
+    merged, origins = effective_signing_env(env)
     complete, missing = signing_env_status(env)
     if complete:
-        return "四变量齐备（release 使用正式签名）"
+        srcs = sorted({origins.get(v, "?") for v in SIGNING_ENV_VARS})
+        via = "环境变量" if srcs == ["env"] else "toolchain.json"
+        return f"四变量齐备（{via}，release 使用正式签名）"
     return ("缺 " + ", ".join(missing)
             + "；Gradle 将回退 debug 签名（仅本地验证，发布产物必须带齐）")
 
