@@ -53,24 +53,34 @@ SPEC_PATH = Path(__file__).with_name("milkdrop_spec.json")
 # 包络：把瞬时音量变成平滑值
 # ---------------------------------------------------------------------------
 #
-# projectM 每帧执行 per_frame_N；这里给每个音乐分量派生两条平滑量：
-#   sN = 慢速跟随（视觉主体尺度/亮度用，几乎不闪）
-#   pN = 快速脉冲（只在真正的瞬态时短暂抬高，随即回落）
+# projectM 的变量作用域（2026-12-14 踩坑定罪）
+# --------------------------------------------
+# per_frame_N 里算出的中间变量**不会**自动进入 comp 着色器；comp 只能访问
+# `q1..q32` 这些 shared 变量。此前生成器用了 `q5/q8/q11/q12/q13` 这类自定义名，
+# comp 里引用 `q11` 直接编译失败 → 整个预设黑屏（进入动画后一片漆黑）。
 #
-# 关键：脉冲的上升快、下降慢，且**下限被钳**，所以不会「随音量快速闪动」。
-# 灵敏度 k 由风格给定：calm 形态 k 很小（≈0.05），punchy 形态较大（≈0.5）。
+# 因此这里把所有派生量**显式写入 q 区间**：
+#   q1..q4   音乐分量（bass_att/mid_att/treb_att/vol —— 用 _att 平滑版）
+#   q5..q7   慢速跟随 s1..s3
+#   q8..q10  脉冲 p1..p3
+#   q11      亮度 lum
+#   q12      缩放 sc
+#   q13      位移 mv
+#
+# 只用 bass_att/mid_att/treb_att/vol，不用瞬时 bass/mid/treb —— 这也是
+# 「亮度随音量快速闪动」的又一来源（_att 自带衰减）。
 
 ENVELOPE_PERFRAME = [
-    # 1: 读取分量 + 初始化
-    ("q1=bass; q2=mid; q3=treb; q4=vol;", None),
-    # 2: 慢速跟随（一阶低通，系数由 slowness 决定）
-    ("s1=if(above(s1,0), s1 + (q1-s1)*{slow}, q1);"
-     "s2=if(above(s2,0), s2 + (q2-s2)*{slow}, q2);"
-     "s3=if(above(s3,0), s3 + (q3-s3)*{slow}, q3);", "slow"),
-    # 3: 脉冲（仅高于慢速量时抬升，回落系数小）
-    ("p1=if(above(q1,s1), min(1, p1 + (q1-s1)*{rise}), p1*{fall});"
-     "p2=if(above(q2,s2), min(1, p2 + (q2-s2)*{rise}), p2*{fall});"
-     "p3=if(above(q3,s3), min(1, p3 + (q3-s3)*{rise}), p3*{fall});", None),
+    # 1: 读取分量（用 _att 平滑值，不是瞬时值）
+    ("q1=bass_att; q2=mid_att; q3=treb_att; q4=vol;", None),
+    # 2: 慢速跟随（一阶低通）
+    ("q5=if(above(q5,0), q5 + (q1-q5)*{slow}, q1);"
+     "q6=if(above(q6,0), q6 + (q2-q6)*{slow}, q2);"
+     "q7=if(above(q7,0), q7 + (q3-q7)*{slow}, q3);", "slow"),
+    # 3: 脉冲（快升慢落）
+    ("q8=if(above(q1,q5), min(1, q8 + (q1-q5)*{rise}), q8*{fall});"
+     "q9=if(above(q2,q6), min(1, q9 + (q2-q6)*{rise}), q9*{fall});"
+     "q10=if(above(q3,q7), min(1, q10 + (q3-q7)*{rise}), q10*{fall});", None),
 ]
 
 
@@ -84,12 +94,13 @@ def envelope_lines(style: dict) -> list[str]:
         line = text.format(slow=f"{slow:.4f}", rise=f"{rise:.4f}",
                            fall=f"{fall:.4f}")
         out.append(line)
-    # 4: 本帧位移/缩放的调制量（全部基于平滑量，不用瞬时 q）
+    # 4: 本帧的亮度/缩放/位移调制量——必须写进 q 变量，
+    #    comp 着色器才看得见（见上方作用域说明）。
     k = style["reactivity"]
     out.append(
-        f"mv = (s1*{0.020 * k:.4f} + p1*{0.030 * k:.4f});"
-        f" sc = 1.0 - (s1*{0.010 * k:.4f} + p1*{0.014 * k:.4f});"
-        f" lum = 0.85 + s2*{0.10 * k:.4f} + p2*{0.16 * k:.4f};"
+        f"q11 = 0.85 + q6*{0.10 * k:.4f} + q9*{0.16 * k:.4f};"
+        f" q12 = 1.0 - (q5*{0.010 * k:.4f} + q8*{0.014 * k:.4f});"
+        f" q13 = (q5*{0.020 * k:.4f} + q8*{0.030 * k:.4f});"
     )
     return out
 
@@ -128,7 +139,7 @@ def shape_flow(s: dict) -> list[str]:
         f"float3 rim = float3({s['rim']});",
         "float3 col = lerp(c1 * 0.16, c2 * 0.72, n);",
         # 亮度只用平滑量 + 有界脉冲
-        "ret = col * lum + rim * edge * (0.55 + 0.30 * p1);",
+        "ret = col * q11 + rim * edge * (0.55 + 0.30 * q8);",
     ]
 
 
@@ -154,12 +165,12 @@ def shape_ring(s: dict) -> list[str]:
         f"float dotd = length(float2(cos(slot * 6.2831), sin(slot * 6.2831))"
         f" * r0 - p);",
         f"col += c2 * (1.0 - smoothstep(0.0, {s['dotsize']:.3f}, dotd))"
-        f" * (0.8 + 0.2 * p2);",
+        f" * (0.8 + 0.2 * q9);",
         # 内环
         f"float r1 = r0 * {s['inner']:.2f};",
         "float ring1 = 1.0 - smoothstep(0.0, 0.008, abs(r - r1));",
         "col += c2 * ring1 * 0.28;",
-        "ret = col * lum;",
+        "ret = col * q11;",
     ]
 
 
@@ -179,7 +190,7 @@ def shape_spectrum(s: dict) -> list[str]:
         # 柱高：正弦族 + 平滑音量，避免逐帧乱跳
         f"float h = 0.30 + 0.42 * (0.5 + 0.5 * sin(idx * {s['detune']:.3f}"
         f" + time * {sp:.3f}));",
-        "h = h * (0.55 + 0.45 * lum) + 0.10 * p1 * (1.0 - abs(center - 0.5) * 2.0);",
+        "h = h * (0.55 + 0.45 * q11) + 0.10 * q8 * (1.0 - abs(center - 0.5) * 2.0);",
         "h = clamp(h, 0.06, 0.94);",
         "float2 q = float2(abs(frac_x - center) , -p.y + 0.5);",
         "float bar = step(0.0, q.x) * step(q.x, width) * step(0.0, q.y) * step(q.y, h);",
@@ -204,7 +215,7 @@ def shape_radial_bars(s: dict) -> list[str]:
         "float idx = floor(slot);",
         f"float h = 0.16 + 0.26 * (0.5 + 0.5 * sin(idx * {s['detune']:.3f}"
         f" - time * {sp:.3f}));",
-        "h = h * (0.60 + 0.40 * lum) + 0.05 * p1;",
+        "h = h * (0.60 + 0.40 * q11) + 0.05 * q8;",
         "h = clamp(h, 0.06, 0.46);",
         f"float r0 = {s['radius']:.3f};",
         "float in_bar = step(r0, r) * step(r, r0 + h);",
@@ -235,7 +246,7 @@ def shape_grid(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         "float3 col = line * fade * c1;",
         "col += c2 * (1.0 - smoothstep(0.0, 0.5, uv.y)) * 0.10;",
-        "ret = col * lum;",
+        "ret = col * q11;",
     ]
 
 
@@ -260,7 +271,7 @@ def shape_particles(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = lerp(c1, c2, b) * star * twinkle;",
-        "ret = col * lum * 0.9;",
+        "ret = col * q11 * 0.9;",
     ]
 
 
@@ -278,7 +289,7 @@ def shape_minimal(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = c1 * halo * 0.22 + c2 * shape * 0.85;",
-        "ret = col * lum;",
+        "ret = col * q11;",
     ]
 
 
@@ -301,7 +312,7 @@ def shape_fractal(s: dict) -> list[str]:
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         "float3 col = lerp(c2 * 0.75, c1 * 0.10, v);",
-        "ret = col * lum;",
+        "ret = col * q11;",
     ]
 
 
@@ -322,7 +333,7 @@ def shape_ripple(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
         "float3 col = c1 * center * 0.55 + c2 * line * 0.70;",
-        "ret = col * lum + rim * line * (0.10 + 0.25 * p1);",    ]
+        "ret = col * q11 + rim * line * (0.10 + 0.25 * q8);",    ]
 
 
 def shape_curtain(s: dict) -> list[str]:
@@ -344,7 +355,7 @@ def shape_curtain(s: dict) -> list[str]:
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
         "float3 col = c1 * band1 * 0.55 + c2 * band2 * 0.45;",
-        "ret = col * lum + rim * (band1 * 0.18 + band2 * 0.12) * (0.6 + 0.4 * p2);",
+        "ret = col * q11 + rim * (band1 * 0.18 + band2 * 0.12) * (0.6 + 0.4 * q9);",
     ]
 
 
@@ -370,7 +381,7 @@ def shape_sunset(s: dict) -> list[str]:
         "float3 col = sunCol * sun * 0.95;",
         "col += horCol * horizon * 0.55;",
         "col += reflCol * reflection * 0.35;",
-        "ret = col * lum;",
+        "ret = col * q11;",
     ]
 
 
